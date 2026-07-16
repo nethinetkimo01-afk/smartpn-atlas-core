@@ -437,6 +437,32 @@ MIGRATIONS = [
             'CREATE TABLE IF NOT EXISTS recalc_lock (id INTEGER PRIMARY KEY, ts TEXT)',
         ]
     },
+    {
+        'id': 'M016',
+        'desc': ('IE-VER B3-4：ie_version —— 鞋型顯示名的單一真相來源（中樞裁准 D8，2026-07-16）。'
+                 '★為什麼要一張新表、而不是直接改 ob_header.model_name：'
+                 'model_name 是匯入來源的原文（含 EOLR/Target Output 尾巴），改掉它＝把來源證據抹掉，'
+                 '之後對不回帳、也回不去。ie_version 存「清理後的顯示名」，原文原樣留在 ob_header。'
+                 '★鍵是 header_id（＝版本×ART，header↔ART 嚴格 1:1）而**不是鞋型名**：'
+                 '中樞裁定 2026-07-16「鞋型名只是顯示層分組，不是儲存鍵」；17 群名稱收斂鞋型本來就同名，'
+                 '拿名字當鍵就會把不同 ART 的不同產品併成一列（那正是 B3 停過一次的原因）。'
+                 '★M015 跳號：中樞 2026-07-16 指示 M015 保留給 IE 真快照那批（實測目前程式碼中為空號，'
+                 '批次代號與 migration id 撞名所致），避免該批落地時撞號。')
+        ,
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS ie_version (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                header_id    INTEGER NOT NULL REFERENCES ob_header(id) ON DELETE CASCADE,
+                display_name TEXT    NOT NULL,
+                source_name  TEXT,
+                cleaned_by   TEXT,
+                updated_at   TEXT,
+                UNIQUE(header_id)
+            )''',
+            'CREATE INDEX IF NOT EXISTS idx_ie_version_hdr ON ie_version(header_id)',
+            'CREATE INDEX IF NOT EXISTS idx_ie_version_name ON ie_version(display_name)',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):

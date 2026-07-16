@@ -2133,6 +2133,9 @@ def save_ie_process_group(header_id, segment, zone, stage_id, process_ids, headc
             INSERT INTO ie_process_group (header_id, segment, zone, stage_id, process_ids, headcount, note)
             VALUES (?,?,?,?,?,?,?)
         ''', (header_id, segment, zone, eff_stage, _json.dumps([int(p) for p in process_ids]), headcount, note))
+        # B3-3：新群組的合併人數同步落格（與實際人數並行）。舊欄 headcount 保留不動。
+        _sync_group_headcount_cell(conn, conn.execute('SELECT last_insert_rowid()').fetchone()[0],
+                                   headcount)
 
         # Reorder seq so merged processes sit adjacent (at the position of the earliest merged process).
         # actual_operators on each ie_process row is NOT touched — values survive merge/unmerge. (同版)
@@ -2162,11 +2165,40 @@ def save_ie_process_group(header_id, segment, zone, stage_id, process_ids, headc
         conn.close()
 
 
+def _sync_group_headcount_cell(conn, group_id, headcount):
+    """B3-3：合併人數同步落格到 ie_group_headcount(group_id, eolr)——與實際人數並行。
+
+    ★為什麼合併人數也要分格：
+      實際人數已經是「版本×ART×EOLR 一格一列」(ie_process_actual)。合併人數若還是
+      ie_process_group.headcount 一個單值，同一個群組在 60 / 120 兩種產線下就只能有一個數字，
+      分格的意義在它身上等於沒有——兩邊會對不起來，而且是**安靜地**對不起來。
+
+    ★ie_process_group.headcount 保留不動（只加不改）：
+      舊欄留著才有東西可對帳（子表逐格 vs 舊欄），也才回得去。同 ie_process.actual_operators。
+
+    ★EOLR 從 group 的 header 取：group 屬於某個 header，header↔ART 1:1、每 ART 今日恰一 EOLR。
+      取不到 eolr → 不寫格（不猜座標），舊欄照常寫，不讓主流程失敗。
+    """
+    row = conn.execute(
+        'SELECT h.eolr FROM ie_process_group g JOIN ob_header h ON h.id = g.header_id '
+        'WHERE g.id = ?', (group_id,)).fetchone()
+    eolr = row['eolr'] if row else None
+    if eolr is None:
+        return False
+    conn.execute(
+        'INSERT INTO ie_group_headcount (group_id, eolr, headcount, updated_at) VALUES (?,?,?,?) '
+        'ON CONFLICT(group_id, eolr) DO UPDATE SET headcount=excluded.headcount, '
+        'updated_at=excluded.updated_at',
+        (group_id, int(eolr), headcount, now_iso()))
+    return True
+
+
 def update_ie_process_group(group_id, headcount):
-    """Update headcount for an existing group."""
+    """Update headcount for an existing group（同步落格 ie_group_headcount，B3-3）。"""
     conn = get_conn()
     try:
         conn.execute('UPDATE ie_process_group SET headcount=? WHERE id=?', (headcount, group_id))
+        _sync_group_headcount_cell(conn, group_id, headcount)
         conn.commit()
         return {'ok': True}
     except Exception as e:

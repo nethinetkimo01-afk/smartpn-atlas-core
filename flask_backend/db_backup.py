@@ -114,6 +114,17 @@ def backup(src=DB, dst_dir=BACKUP_DIR, offsite=None, keep_days=None):
 
     ts = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
     dst = os.path.join(dst_dir, f'atlas_{ts}.db')
+    # ★檔名必須唯一，秒解析度不夠（2026-07-16 實測踩到，後果極嚴重）：
+    #   restore() 會先「備份當下」再覆蓋。若還原發生在原備份的**同一秒**內，
+    #   這份保命備份會用同一個檔名 → **直接覆蓋掉你正要還原的那份備份**，
+    #   然後 restore 把剛被覆蓋的檔案（＝誤刪後的狀態）複製回 DB。
+    #   結果是「還原成功」但什麼都沒還原，備份也沒了，而且 verify 會過
+    #   （它比對的兩個檔案已經是同一份）。安靜地毀掉資料 + 毀掉退路。
+    #   先前自測會過純屬時序運氣（剛好跨秒）。
+    n = 0
+    while os.path.exists(dst):
+        n += 1
+        dst = os.path.join(dst_dir, f'atlas_{ts}_{n}.db')
 
     # 一致性快照（backup API；來源全程唯讀，不寫正式庫）
     # ★快照前後各量一次來源列數，把快照「夾」在中間（見 verify_snapshot）。
@@ -381,9 +392,18 @@ def restore(backup_path, target=DB, backup_dir=None):
     ok, detail = verify(backup_path, backup_path)   # 自檢：能開、integrity ok
     if not ok:
         raise RuntimeError(f'❌ 這份備份本身是壞的，拒絕還原：{detail}')
+    # ★先把「要還原成什麼」記下來，之後拿它驗收（防線，不只靠檔名唯一）：
+    #   下面會先做保命備份，那一步曾經（檔名撞秒時）把 backup_path 覆蓋掉，
+    #   而事後的 verify(backup_path, target) 比的是「被改過的來源 vs 目標」→ 兩邊一樣就過關，
+    #   於是「還原成功但什麼都沒還原」看起來完全正常。先取指紋就抓得到來源被動過。
+    want_counts, _ = _counts(backup_path)
     pre = None
     if os.path.isfile(target):
         pre = backup(target, backup_dir)['path']    # 還原前先保住現況
+        if os.path.abspath(pre) == os.path.abspath(backup_path):
+            raise RuntimeError(
+                '❌ 還原中止：保命備份與來源備份撞名（%s）——再做下去會覆蓋掉你要還原的那份。'
+                % os.path.basename(pre))
     shutil.copy2(backup_path, target)
     # 舊 WAL 會在下次開啟時重播、蓋掉還原結果，必須清掉。
     # Windows 上只要還有任何連線（含 Flask server）開著這個 DB，就刪不掉 → 明確擋下，
@@ -402,6 +422,15 @@ def restore(backup_path, target=DB, backup_dir=None):
     ok2, detail2 = verify(backup_path, target)
     if not ok2:
         raise RuntimeError(f'❌ 還原後驗證失敗：{detail2}')
+    # 用「動手之前」取的指紋驗收：目標必須變成當初那份備份的樣子。
+    # 這條在來源備份中途被改掉時會叫——上面的 verify 不會（它比的是改過的來源）。
+    got_counts, _ = _counts(target)
+    drift = [f'{t}: 還原前備份有 {want_counts[t]}、還原後目標是 {got_counts.get(t)}'
+             for t in want_counts
+             if want_counts[t] is not None and got_counts.get(t) != want_counts[t]]
+    if drift:
+        raise RuntimeError('❌ 還原後與「動手前的那份備份」對不上（來源可能中途被改）：'
+                           + '; '.join(drift))
     return {'ok': True, 'restored_from': backup_path, 'pre_restore_backup': pre, 'detail': detail2}
 
 
