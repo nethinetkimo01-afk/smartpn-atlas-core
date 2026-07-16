@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IE 標準化界面</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;background:#f0f2f5;color:#1a1a2e;min-height:100vh}
+
+:root{--ph-h:40px;--tb-h:44px}
+
+.page-header{background:#1a2744;color:#fff;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.page-header h1{font-size:15px;font-weight:600}
+.header-right{display:flex;gap:8px;align-items:center}
+.version{font-size:11px;color:#7a9bcc;background:#243356;padding:3px 8px;border-radius:4px}
+
+.toolbar{background:#fff;border-bottom:1px solid #e4e9f2;padding:8px 20px;display:flex;gap:12px;align-items:center;position:sticky;top:var(--ph-h);z-index:90;box-shadow:0 1px 4px rgba(0,0,0,.05)}
+.search-inp{border:1px solid #d0d5e0;border-radius:5px;padding:5px 10px;font-size:12px;width:260px;outline:none}
+.search-inp:focus{border-color:#4a6cf7;box-shadow:0 0 0 2px rgba(74,108,247,.12)}
+.stats{font-size:11px;color:#888;margin-left:8px}
+
+.btn{display:inline-flex;align-items:center;gap:4px;padding:5px 12px;border:none;border-radius:5px;cursor:pointer;font-size:12px;font-weight:500;transition:background .15s;outline:none}
+.btn-refresh{background:#4a6cf7;color:#fff}.btn-refresh:hover{background:#3a5ce7}
+.btn-link{background:#5c6bc0;color:#fff;text-decoration:none;padding:5px 12px;border-radius:5px;font-size:12px;font-weight:500}.btn-link:hover{background:#3949ab}
+
+.lang-group{display:flex;gap:2px;background:#243356;border-radius:5px;padding:2px}
+.btn-lang{background:transparent;color:#8aaedd;border:none;border-radius:3px;padding:3px 9px;font-size:11px;font-weight:600;cursor:pointer;transition:background .12s}
+.btn-lang:hover{background:#3a5080;color:#fff}
+.btn-lang.active{background:#4a6cf7;color:#fff}
+
+.table-wrap{overflow:auto;margin:14px 20px;border-radius:8px;box-shadow:0 1px 8px rgba(0,0,0,.1);max-height:calc(100vh - var(--ph-h) - var(--tb-h) - 28px)}
+table{width:100%;border-collapse:collapse;background:#fff;font-size:12px;min-width:780px}
+
+thead tr th{
+  background:#1a2744;color:#fff;padding:7px 8px;
+  text-align:center;font-weight:700;white-space:nowrap;font-size:11px;
+  border-right:1px solid #2e3d5c;
+  position:sticky;top:0;z-index:5
+}
+thead th.th-left{text-align:left}
+thead th:last-child{border-right:none}
+
+/* Paired model rows */
+.tr-eolr td{
+  padding:5px 7px;border-bottom:1px solid #edf0f7;vertical-align:middle
+}
+.tr-model-first td{border-top:2px solid #c5cfe8}
+.tr-model-second td{border-top:1px dashed #d0d8ec}
+.tr-model-second .season-cell,.tr-model-second .model-cell,
+.tr-model-second .arts-cell,.tr-model-second .mat-cell{color:#aaa;font-size:10px}
+.tr-single td{border-top:2px solid #c5cfe8}
+.tr-eolr:hover td{background:#f0f4ff!important}
+
+/* Left shared cells */
+.season-cell{text-align:center;font-size:11px;font-weight:600;color:#1a4a7a;white-space:nowrap;border-right:1px solid #e4e9f2;vertical-align:middle!important}
+.model-cell{max-width:210px;word-break:break-word;font-size:11px;color:#333;line-height:1.5;border-right:1px solid #e4e9f2;text-align:left!important;vertical-align:middle!important}
+.model-link{text-decoration:none;color:inherit}
+.model-link:hover .model-short{color:#4a6cf7;text-decoration:underline}
+.model-short{font-weight:700;color:#1a2744;font-size:12px}
+.detail-link{font-size:10px;color:#7a9bcc;margin-left:4px;text-decoration:none;display:inline-block;margin-top:2px}
+.detail-link:hover{color:#4a6cf7;text-decoration:underline}
+
+.arts-cell{min-width:140px;border-right:1px solid #e4e9f2;padding:5px 7px;text-align:left!important;vertical-align:middle!important}
+.art-chip{display:inline-block;background:#e8f0fe;color:#1a2744;border-radius:10px;padding:1px 8px;font-size:11px;font-weight:600;margin:1px 2px 1px 0}
+
+.mat-cell{min-width:100px;border-right:1px solid #e4e9f2;text-align:left!important;padding:5px 7px;vertical-align:middle!important}
+
+/* EOLR badge cell */
+.eolr-cell{text-align:center;border-right:1px solid #e4e9f2;white-space:nowrap;padding:4px 8px}
+.eolr-60 {display:inline-block;background:#fff3e0;color:#c84b00;border:1px solid #ffb74d;border-radius:4px;padding:2px 10px;font-size:11px;font-weight:700}
+.eolr-120{display:inline-block;background:#e8f5e9;color:#1b5e20;border:1px solid #81c784;border-radius:4px;padding:2px 10px;font-size:11px;font-weight:700}
+
+/* MP cells */
+.mp-cell{min-width:72px;text-align:right;padding:4px 10px;border-right:1px solid #e8ecf4;font-family:Consolas,monospace}
+.mp-cell:last-child{border-right:none}
+.mp-val{font-size:12px;font-weight:700;color:#1a2744}
+.mp-zero{font-size:12px;color:#bbb}
+.mp-na{font-size:11px;color:#ddd}
+
+.loading{text-align:center;padding:40px;color:#888}
+.empty{text-align:center;padding:30px;color:#aaa;font-size:12px}
+.badge-assigned{display:inline-block;background:#e8f5e9;color:#1b5e20;border:1px solid #81c784;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700;margin-left:4px;vertical-align:middle}
+.btn-my-assign{background:#1b5e20;color:#fff}.btn-my-assign:hover{background:#2e7d32}
+.btn-my-assign.inactive{background:#e8f5e9;color:#1b5e20;border:1px solid #81c784}
+
+.act-cell{text-align:center;padding:2px 4px;white-space:nowrap;border-right:1px solid #e4e9f2;vertical-align:middle}
+.btn-dot-menu{background:transparent;border:none;cursor:pointer;font-size:15px;font-weight:700;border-radius:3px;padding:1px 6px;line-height:1.5;color:#888;letter-spacing:1px}
+.btn-dot-menu:hover{background:#e8eaf6;color:#1a2744}
+.row-menu{position:absolute;left:0;top:24px;background:#fff;border:1px solid #ddd;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.15);z-index:100;min-width:160px;padding:4px 0;white-space:nowrap}
+.row-menu div{padding:7px 14px;font-size:13px;cursor:pointer;color:#222}.row-menu div:hover{background:#f5f7ff}
+.row-menu .menu-danger{color:#c62828}.row-menu .menu-danger:hover{background:#ffebee}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:200;align-items:center;justify-content:center}
+.modal-box{background:#fff;border-radius:10px;padding:28px;box-shadow:0 8px 32px rgba(0,0,0,.3)}
+.modal-title{color:#1a2744;margin-bottom:16px;font-size:16px;font-weight:600}
+.form-label{display:block;font-size:12px;color:#666;margin-bottom:3px;margin-top:10px}
+.form-inp{width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;font-size:14px;box-sizing:border-box}
+.form-inp:focus{border-color:#4a6cf7;outline:none}
+.form-row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.modal-hint{font-size:11px;color:#aaa;margin-top:3px}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.modal-errmsg{font-size:12px;color:#c00;min-height:16px;margin-top:8px}
+</style>
+</head>
+<body>
+
+<div class="page-header" id="page-header">
+  <h1 id="page-title">IE 標準化界面 · MP 一覽</h1>
+  <div class="header-right">
+    <div class="lang-group">
+      <button class="btn-lang active" data-lang="zh" onclick="setLang('zh')">中</button>
+      <button class="btn-lang"        data-lang="en" onclick="setLang('en')">EN</button>
+      <button class="btn-lang"        data-lang="vi" onclick="setLang('vi')">VI</button>
+    </div>
+    <a href="/ie/matrix" class="btn-link" style="background:#0e7490">矩陣</a>
+    <a href="/admin/users" class="btn-link" id="btn-admin-users" style="display:none;background:#5c6bc0">帳號管理</a>
+    <a href="/admin/equipment-types" class="btn-link" id="btn-equip-types" style="display:none;background:#4b6584">設備種類</a>
+    <a href="/admin/recalc-cutting" class="btn-link" id="btn-recalc-cutting" style="display:none;background:#8a5a2b">裁斷重算</a>
+    <a href="/" class="btn-link" id="btn-back">← DS-03</a>
+    <div id="status-dot" title="伺服器狀態" style="width:8px;height:8px;border-radius:50%;background:#aaa;display:inline-block;flex-shrink:0;cursor:default"></div>
+    <button id="btn-reconnect" onclick="reconnect()" style="display:none;background:#ef4444;color:#fff;border:none;border-radius:4px;padding:3px 9px;font-size:11px;cursor:pointer;font-weight:500">重新連線</button>
+    <button id="btn-update" onclick="doUpdate()" style="display:none;border:none;border-radius:4px;padding:3px 9px;font-size:11px;cursor:pointer;font-weight:500;background:#aaa;color:#fff" title="程式版本狀態">已是最新</button>
+    <span class="version">v2.0</span>
+  </div>
+</div>
+
+<div class="toolbar" id="toolbar">
+  <input id="search" class="search-inp" type="text" placeholder="搜尋鞋型 / ART..." oninput="filterTable()">
+  <button id="btn-reload" class="btn btn-refresh" onclick="loadData()">重新載入</button>
+  <button id="btn-new-model" class="btn btn-refresh" onclick="openNewModelModal()" style="display:none;background:#1a2744;color:#fff">＋ 新增鞋型</button>
+  <button id="btn-review-queue" class="btn btn-refresh" onclick="location.href='/ie/reviews'" style="display:none;background:#2a4a8a;color:#fff">🗂 審核佇列</button>
+  <button id="btn-export-capacity" class="btn btn-refresh" onclick="exportCapacity()" style="display:none;background:#0a7d55;color:#fff" title="導出 IE 產能彙總表（36 欄，欄名回源自 數據源-IE标准）。產能/人數欄需 IE 鎖定版+撥人資料，缺資料時該欄留空、不報錯。">⬇ IE產能導出</button>
+  <button id="btn-my-assign" class="btn btn-my-assign" onclick="toggleMyAssign()" style="display:none">✓ 我的指派</button>
+  <span id="user-badge" style="font-size:12px;color:#555;padding:0 6px"></span>
+  <a id="btn-logout" href="#" onclick="doLogout()" style="display:none;font-size:12px;color:#888;text-decoration:none">登出</a>
+  <span id="stats" class="stats">—</span>
+</div>
+
+<!-- New Model Modal -->
+<div id="modal-new-model" class="modal-overlay">
+  <div class="modal-box" style="width:420px">
+    <h3 class="modal-title">新增鞋型</h3>
+    <label class="form-label">鞋型名稱 *</label>
+    <input id="nm-name" class="form-inp" type="text" placeholder="e.g. 型體名稱">
+    <label class="form-label">ART（多個用逗號分隔）*</label>
+    <input id="nm-art" class="form-inp" type="text" placeholder="e.g. XX-0000, XX-0001">
+    <div class="form-row2" style="margin-top:10px">
+      <div>
+        <label class="form-label" style="margin-top:0">EOLR</label>
+        <select id="nm-eolr" class="form-inp">
+          <option value="120">120（量產）</option>
+          <option value="60">60（試產）</option>
+        </select>
+      </div>
+      <div>
+        <label class="form-label" style="margin-top:0">生產季度</label>
+        <input id="nm-season" class="form-inp" type="text" placeholder="FW26">
+      </div>
+    </div>
+    <label class="form-label">材料類</label>
+    <input id="nm-material" class="form-inp" type="text" placeholder="越文/English/中文">
+    <div class="modal-hint">多語系用「/」分隔，例：Da tổng hợp/Synthetic/合成革</div>
+    <label class="form-label">階段（版本名稱）</label>
+    <input id="nm-stage" class="form-inp" type="text" placeholder="量產（留空可後續建立）">
+    <div class="modal-errmsg" id="nm-msg"></div>
+    <div class="modal-actions">
+      <button onclick="closeNewModelModal()" style="padding:7px 16px;border:1px solid #ccc;border-radius:4px;cursor:pointer;background:#fff">取消</button>
+      <button onclick="submitNewModel()" style="padding:7px 16px;background:#1a2744;color:#fff;border:none;border-radius:4px;cursor:pointer">建立</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Meta Modal (season + material) -->
+<div id="modal-meta" class="modal-overlay">
+  <div class="modal-box" style="width:380px">
+    <h3 class="modal-title" id="meta-title">修改季度 / 材料類</h3>
+    <label class="form-label">生產季度</label>
+    <input id="meta-season" class="form-inp" type="text" placeholder="FW26">
+    <label class="form-label">材料類</label>
+    <input id="meta-material" class="form-inp" type="text" placeholder="越文/English/中文">
+    <div class="modal-hint">多語系用「/」分隔，例：Da tổng hợp/Synthetic/合成革</div>
+    <div class="modal-errmsg" id="meta-msg"></div>
+    <div class="modal-actions">
+      <button onclick="closeMetaModal()" style="padding:7px 16px;border:1px solid #ccc;border-radius:4px;cursor:pointer;background:#fff">取消</button>
+      <button onclick="submitMeta()" style="padding:7px 16px;background:#1a2744;color:#fff;border:none;border-radius:4px;cursor:pointer">儲存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Assign Modal -->
+<div id="modal-assign" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:200;align-items:center;justify-content:center">
+  <div style="background:#fff;border-radius:10px;padding:28px;width:380px;box-shadow:0 8px 32px rgba(0,0,0,.3)">
+    <h3 style="color:#1a2744;margin-bottom:6px;font-size:16px" id="assign-title">指派鞋型</h3>
+    <div style="font-size:12px;color:#888;margin-bottom:14px" id="assign-model-name"></div>
+    <div id="assign-list" style="max-height:200px;overflow-y:auto;border:1px solid #eee;border-radius:4px;padding:8px;margin-bottom:12px;font-size:13px"></div>
+    <label style="font-size:12px;color:#666">新增指派（選擇帳號）</label>
+    <select id="assign-user-sel" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;font-size:14px;margin-top:4px;margin-bottom:10px">
+      <option value="">— 選擇資料建立帳號 —</option>
+    </select>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button onclick="closeAssignModal()" style="padding:7px 16px;border:1px solid #ccc;border-radius:4px;cursor:pointer;background:#fff">關閉</button>
+      <button onclick="submitAssign()" style="padding:7px 16px;background:#1a2744;color:#fff;border:none;border-radius:4px;cursor:pointer">指派</button>
+    </div>
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th style="width:46px;text-align:center;border-right:1px solid #c8d5ed;padding:4px 2px"></th>
+        <th id="th-season" style="min-width:70px">生產季度</th>
+        <th id="th-model"  class="th-left" style="min-width:180px">鞋型</th>
+        <th id="th-arts"   class="th-left" style="min-width:140px">ART 列表</th>
+        <th id="th-mat"    class="th-left" style="min-width:100px">材料類</th>
+        <th id="th-eolr"   style="min-width:60px">EOLR</th>
+        <th id="th-cut"    style="min-width:72px">裁斷MP</th>
+        <th id="th-stitch" style="min-width:72px">針車MP</th>
+        <th id="th-asm"    style="min-width:72px">成型MP</th>
+        <th id="th-sf"     style="min-width:72px">貼底</th>
+      </tr>
+    </thead>
+    <tbody id="ie-tbody">
+      <tr><td colspan="10" class="loading">載入中...</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<script>
+const LANGS = {
+  zh:{
+    title:'IE 標準化界面 · MP 一覽',
+    col_season:'生產季度',col_model:'鞋型',col_arts:'ART 列表',col_mat:'材料類',
+    col_eolr:'EOLR',col_cut:'裁斷MP',col_stitch:'針車MP',col_asm:'成型MP',col_sf:'貼底',
+    search_ph:'搜尋鞋型 / ART...',btn_reload:'重新載入',btn_new:'＋ 新增鞋型',
+    stats:(n,m)=>`共 ${n} 款鞋型 · ${m} 款缺 MP`,
+    loading:'載入中...',offline:'伺服器離線',empty:'無記錄',back:'← DS-03',
+    detail:'▶ 細表',
+  },
+  en:{
+    title:'IE Interface · MP Overview',
+    col_season:'Season',col_model:'Model Name',col_arts:'ART List',col_mat:'Material',
+    col_eolr:'EOLR',col_cut:'Cutting MP',col_stitch:'Stitching MP',col_asm:'Assembly MP',col_sf:'Stockfitting',
+    search_ph:'Search model / ART...',btn_reload:'Reload',btn_new:'+ New Model',
+    stats:(n,m)=>`${n} models · ${m} missing MP`,
+    loading:'Loading...',offline:'Server offline',empty:'No records',back:'← DS-03',
+    detail:'▶ Detail',
+  },
+  vi:{
+    title:'Giao diện IE · Tổng quan MP',
+    col_season:'Mùa',col_model:'Tên giày',col_arts:'Danh sách ART',col_mat:'Nguyên liệu',
+    col_eolr:'EOLR',col_cut:'MP Cắt',col_stitch:'MP May',col_asm:'MP Lắp ráp',col_sf:'Stockfitting',
+    search_ph:'Tìm kiểu giày / ART...',btn_reload:'Tải lại',btn_new:'+ Thêm kiểu',
+    stats:(n,m)=>`${n} kiểu giày · ${m} thiếu MP`,
+    loading:'Đang tải...',offline:'Máy chủ offline',empty:'Không có dữ liệu',back:'← DS-03',
+    detail:'▶ Chi tiết',
+  },
+};
+let currentLang = localStorage.getItem('ie_lang') || 'zh';
+let allRecords = [];
+let allGroups  = [];
+let MY_ASSIGNED_IDS = new Set();
+let showOnlyAssigned = false;
+function L(k){ return LANGS[currentLang][k]; }
+
+function setLang(lang){
+  currentLang = lang;
+  localStorage.setItem('ie_lang', lang);
+  const d = LANGS[lang];
+  document.getElementById('page-title').textContent  = d.title;
+  document.title = d.title;
+  document.getElementById('th-season').textContent   = d.col_season;
+  document.getElementById('th-model').textContent    = d.col_model;
+  document.getElementById('th-arts').textContent     = d.col_arts;
+  document.getElementById('th-mat').textContent      = d.col_mat;
+  document.getElementById('th-eolr').textContent     = d.col_eolr;
+  document.getElementById('th-cut').textContent      = d.col_cut;
+  document.getElementById('th-stitch').textContent   = d.col_stitch;
+  document.getElementById('th-asm').textContent      = d.col_asm;
+  document.getElementById('th-sf').textContent       = d.col_sf;
+  document.getElementById('search').placeholder      = d.search_ph;
+  document.getElementById('btn-reload').textContent  = d.btn_reload;
+  document.getElementById('btn-back').textContent    = d.back;
+  document.getElementById('btn-new-model').textContent = d.btn_new;
+  document.querySelectorAll('.btn-lang').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+  updateStats();
+  // Re-render to update detail link text
+  if (allGroups.length) renderGroupedTable(allGroups);
+}
+
+function fixStickyOffsets(){
+  const ph = document.getElementById('page-header').getBoundingClientRect().height;
+  const tb = document.getElementById('toolbar').getBoundingClientRect().height;
+  document.documentElement.style.setProperty('--ph-h', Math.round(ph) + 'px');
+  document.documentElement.style.setProperty('--tb-h', Math.round(tb) + 'px');
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function fmtModel(name){
+  if(!name) return '<span class="model-short" style="color:#aaa">—</span>';
+  const short = name.replace(/\s+Target Output.*$/i,'').replace(/\s{2,}/g,' ').trim();
+  return `<span class="model-short">${esc(short)}</span>`;
+}
+
+function mpText(v){
+  if(v===null||v===undefined||parseFloat(v)===0) return '<span class="mp-zero">—</span>';
+  return `<span class="mp-val">${parseFloat(v).toFixed(1)}</span>`;
+}
+
+function matText(v){
+  if(!v) return '<span style="color:#aaa;font-size:11px">—</span>';
+  return v.split('/').map(s=>s.trim()).filter(Boolean)
+    .map(s=>`<span style="font-size:10px;display:block;line-height:1.5;color:#444">${esc(s)}</span>`).join('');
+}
+
+function isMissing(r){
+  return !r||((!r.cutting||parseFloat(r.cutting)===0)&&(!r.stitching||parseFloat(r.stitching)===0)&&(!r.assembly||parseFloat(r.assembly)===0));
+}
+
+// ── Grouping ──────────────────────────────────────────────────────────────────
+function normKey(name){
+  return (name||'').replace(/\s+Target Output.*$/i,'').replace(/\s{2,}/g,' ').trim().toLowerCase();
+}
+
+function groupByModel(records){
+  const map = new Map();
+  records.forEach(r=>{
+    const key = normKey(r.model_name);
+    if(!map.has(key)) map.set(key,{model_name:r.model_name||'',arts:[],mat:'',season:'',r60:null,r120:null,id60:null,id120:null});
+    const g = map.get(key);
+    (r.arts||[]).forEach(a=>{ if(!g.arts.includes(a)) g.arts.push(a); });
+    if(!g.mat && r.material) g.mat = r.material;
+    if(!g.season && r.season) g.season = r.season;
+    const eolr = parseInt(r.eolr, 10);
+    if(eolr===60)  { g.r60=r;  g.id60=r.id; }
+    if(eolr===120) { g.r120=r; g.id120=r.id; }
+  });
+  const groups = [...map.values()];
+  groups.sort((a,b)=>normKey(a.model_name).localeCompare(normKey(b.model_name)));
+  return groups;
+}
+
+// ── Render ────────────────────────────────────────────────────────────────────
+function mpRow(r){
+  if(!r) return '<td class="mp-cell"><span class="mp-na">—</span></td>'.repeat(4);
+  return `<td class="mp-cell">${mpText(r.cutting)}</td>`+
+         `<td class="mp-cell">${mpText(r.stitching)}</td>`+
+         `<td class="mp-cell">${mpText(r.assembly)}</td>`+
+         `<td class="mp-cell">${mpText(r.stock)}</td>`;
+}
+
+function renderGroup(g){
+  const has60  = !!g.r60;
+  const has120 = !!g.r120;
+  const both   = has60 && has120;
+  const linkId = g.id120 || g.id60 || 0;
+
+  const chips      = g.arts.map(a=>`<span class="art-chip">${esc(a)}</span>`).join('');
+  const detailHref = linkId ? `/ie/${linkId}/detail` : '#';
+  const detailTxt  = L('detail');
+  const isMyAssigned = [g.id60, g.id120].some(id => id && MY_ASSIGNED_IDS.has(id));
+  const assignedBadge = isMyAssigned ? '<span class="badge-assigned">我的指派</span>' : '';
+
+  const seasonVal = esc(g.season||'—');
+  const modelVal  = `<a href="/ie/${linkId}" class="model-link">${fmtModel(g.model_name)}</a>${assignedBadge}`+
+    (linkId ? `<br><a href="${detailHref}" class="detail-link">${esc(detailTxt)}</a>` : '');
+  const artsVal   = chips || '<span style="color:#aaa;font-size:11px">—</span>';
+  const matVal    = matText(g.mat);
+  const modelJ    = esc(JSON.stringify(g.model_name));
+
+  function leftCells(rs){
+    const r = rs ? ' rowspan="2"' : '';
+    return `<td class="season-cell"${r}>${seasonVal}</td>`+
+           `<td class="model-cell"${r}>${modelVal}</td>`+
+           `<td class="arts-cell"${r}>${artsVal}</td>`+
+           `<td class="mat-cell"${r}>${matVal}</td>`;
+  }
+
+  let rows = '';
+
+  const canEdit = CURRENT_USER && ['admin','manager'].includes(CURRENT_USER.role);
+  const menuId  = `menu-${linkId}`;
+  const actBtn  = canEdit
+    ? `<button class="btn-dot-menu" onclick="toggleMenu('${menuId}',event)" title="操作選單">···</button>`
+    : '';
+  const actMenu = canEdit
+    ? `<div id="${menuId}" class="row-menu" style="display:none">
+        <div onclick="addArtToModel(${linkId},${modelJ})">＋ 新增 ART</div>
+        <div onclick="removeArtFromModel(${linkId})">－ 移除 ART</div>
+        <div onclick="changeEolrModal(${linkId})">⇄ 修改 EOLR</div>
+        <div onclick="openMetaModal(${linkId},${modelJ})">✎ 修改季度 / 材料類</div>
+        <div onclick="openAssignModal(${linkId},${modelJ})">👤 指派帳號</div>
+        <div class="menu-danger" onclick="delIeRecord(${linkId},${modelJ})">✕ 刪除鞋型</div>
+       </div>`
+    : '';
+
+  if(has60){
+    const rs = both ? ' rowspan="2"' : '';
+    rows += `<tr class="tr-eolr ${both ? 'tr-model-first' : 'tr-single'}">
+      <td class="act-cell"${rs} style="position:relative">${actBtn}${actMenu}</td>
+      ${leftCells(both)}
+      <td class="eolr-cell"><span class="eolr-60">60</span></td>
+      ${mpRow(g.r60)}
+    </tr>`;
+  }
+
+  if(has120){
+    rows += `<tr class="tr-eolr ${both ? 'tr-model-second' : 'tr-single'}">
+      ${!has60 ? `<td class="act-cell" style="position:relative">${actBtn}${actMenu}${leftCells(false)}` : ''}
+      <td class="eolr-cell"><span class="eolr-120">120</span></td>
+      ${mpRow(g.r120)}
+    </tr>`;
+  }
+
+  if(!has60 && !has120){
+    rows = `<tr class="tr-eolr tr-single">
+      <td class="act-cell" style="position:relative">${actBtn}${actMenu}</td>
+      ${leftCells(false)}
+      <td class="eolr-cell">—</td>
+      <td class="mp-cell" colspan="4"><span class="mp-na">—</span></td>
+    </tr>`;
+  }
+
+  return rows;
+}
+
+function updateStats(){
+  if(!allGroups.length){ document.getElementById('stats').textContent='—'; return; }
+  const missing = allGroups.filter(g=>isMissing(g.r60)&&isMissing(g.r120)).length;
+  document.getElementById('stats').textContent = L('stats')(allGroups.length, missing);
+}
+
+// ── Data ──────────────────────────────────────────────────────────────────────
+async function loadData(){
+  document.getElementById('ie-tbody').innerHTML=`<tr><td colspan="10" class="loading">${esc(L('loading'))}</td></tr>`;
+  try{
+    const res  = await fetch('/api/ie/list');
+    const data = await res.json();
+    allRecords = data.ok ? (data.records||[]) : [];
+    MY_ASSIGNED_IDS = new Set(allRecords.filter(r=>r.my_assigned).map(r=>r.id));
+    allGroups  = groupByModel(allRecords);
+    renderGroupedTable(allGroups);
+    updateStats();
+    fixStickyOffsets();
+  }catch(e){
+    document.getElementById('ie-tbody').innerHTML=`<tr><td colspan="10" class="empty">${esc(L('offline'))}</td></tr>`;
+  }
+}
+
+function renderGroupedTable(groups){
+  const tbody = document.getElementById('ie-tbody');
+  let visible = groups;
+  if(showOnlyAssigned && MY_ASSIGNED_IDS.size > 0){
+    visible = groups.filter(g=>[g.id60,g.id120].some(id=>id && MY_ASSIGNED_IDS.has(id)));
+  }
+  if(!visible.length){ tbody.innerHTML=`<tr><td colspan="10" class="empty">${esc(L('empty'))}</td></tr>`; return; }
+  tbody.innerHTML = visible.map(renderGroup).join('');
+}
+
+function filterTable(){
+  const q = document.getElementById('search').value.toLowerCase();
+  if(!q){ renderGroupedTable(allGroups); return; }
+  const filtered = allRecords.filter(r=>
+    (r.model_name||'').toLowerCase().includes(q)||
+    (r.arts||[]).some(a=>a.toLowerCase().includes(q))
+  );
+  renderGroupedTable(groupByModel(filtered));
+}
+
+function toggleMyAssign(){
+  showOnlyAssigned = !showOnlyAssigned;
+  const btn = document.getElementById('btn-my-assign');
+  if(showOnlyAssigned){ btn.classList.remove('inactive'); btn.textContent='✓ 我的指派'; }
+  else { btn.classList.add('inactive'); btn.textContent='全部鞋型'; }
+  filterTable();
+}
+
+// ── Auth ─────────────────────────────────────────────────────────────────────
+let CURRENT_USER = null;
+
+async function initAuth(){
+  try{
+    const r = await fetch('/api/me');
+    const d = await r.json();
+    CURRENT_USER = d.ok ? d.user : null;
+  }catch{ CURRENT_USER = null; }
+  const badge = document.getElementById('user-badge');
+  const logoutBtn = document.getElementById('btn-logout');
+  const newBtn = document.getElementById('btn-new-model');
+  if(CURRENT_USER){
+    badge.textContent = CURRENT_USER.display_name || CURRENT_USER.username;
+    logoutBtn.style.display = 'inline';
+    if(['admin','manager'].includes(CURRENT_USER.role)){
+      newBtn.style.display = 'inline-block';
+      const rq = document.getElementById('btn-review-queue');   // 送審審核：待審佇列/歷史
+      if (rq) rq.style.display = 'inline-block';
+      checkVersionStatus();
+      setInterval(checkVersionStatus, 5*60*1000);
+      const adminBtn = document.getElementById('btn-admin-users');
+      if (adminBtn) adminBtn.style.display = 'inline-block';
+      const expBtn = document.getElementById('btn-export-capacity');  // IE產能導出：admin/manager 限定
+      if (expBtn) expBtn.style.display = 'inline-block';
+      const eqBtn = document.getElementById('btn-equip-types');  // Task K 設備種類管理：admin/manager 限定
+      if (eqBtn) eqBtn.style.display = 'inline-block';
+      if (CURRENT_USER.role === 'admin') {  // Task N 裁斷重算：admin 限定
+        const rcBtn = document.getElementById('btn-recalc-cutting');
+        if (rcBtn) rcBtn.style.display = 'inline-block';
+      }
+    }
+    if(CURRENT_USER.role === 'data_entry'){
+      const myBtn = document.getElementById('btn-my-assign');
+      if(myBtn){ myBtn.style.display = 'inline-flex'; myBtn.classList.add('inactive'); myBtn.textContent='全部鞋型'; }
+    }
+  }
+}
+
+async function checkVersionStatus(){
+  const btn = document.getElementById('btn-update');
+  if(!btn) return;
+  try{
+    const r = await fetch('/api/system/version_status');
+    const d = await r.json();
+    if(!d.ok) return;
+    btn.style.display = 'inline-block';
+    if(d.up_to_date){
+      btn.textContent = '已是最新';
+      btn.style.background = '#aaa';
+    } else {
+      btn.textContent = '有新版本，點擊更新';
+      btn.style.background = '#f97316';
+    }
+  }catch{}
+}
+
+async function doUpdate(){
+  const btn = document.getElementById('btn-update');
+  if(!confirm('確認更新程式並重啟伺服器？')) return;
+  btn.disabled = true;
+  btn.textContent = '更新中…';
+  try{
+    const r = await fetch('/api/system/update',{method:'POST'});
+    const d = await r.json();
+    if(d.ok){
+      btn.textContent = '更新完成，重啟中，請稍候…';
+      btn.style.background = '#22c55e';
+      setTimeout(()=>location.reload(), 4000);
+    } else {
+      alert('更新失敗：' + (d.error||'未知錯誤'));
+      btn.disabled = false;
+      btn.textContent = '有新版本，點擊更新';
+    }
+  }catch(e){
+    alert('更新失敗：' + e);
+    btn.disabled = false;
+  }
+}
+
+async function doLogout(){
+  await fetch('/api/logout', {method:'POST'});
+  window.location.href = '/login';
+}
+
+// ── Row menu ──────────────────────────────────────────────────────────────────
+function toggleMenu(menuId, ev){
+  ev.stopPropagation();
+  document.querySelectorAll('.row-menu').forEach(m=>{ if(m.id!==menuId) m.style.display='none'; });
+  const m = document.getElementById(menuId);
+  if(!m) return;
+  m.style.display = m.style.display==='none' ? 'block' : 'none';
+}
+document.addEventListener('click', ()=>document.querySelectorAll('.row-menu').forEach(m=>m.style.display='none'));
+
+// ── Actions ───────────────────────────────────────────────────────────────────
+async function addArtToModel(headerId, modelName){
+  const art = prompt(`新增 ART（鞋型：${modelName}）：`);
+  if(!art||!art.trim()) return;
+  const r = await fetch('/api/ie/add_art',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({header_id:headerId, art:art.trim()})});
+  const j = await r.json();
+  if(j.ok) loadData(); else alert('新增失敗：'+(j.error||''));
+}
+
+// Task O：選擇視窗（不再手打）。Task O-1：列表列＝model 群組（EOLR 60/120 兩 header 合併），
+// 選單資料源改為「該群組全部 header 的 ART 聯集」，每個 ART 帶其實際所屬 header_id(可多個)。
+function removeArtFromModel(headerId){
+  const rec = (allRecords||[]).find(r => r.id === headerId);
+  if(!rec){ alert('此鞋型查無 ART'); return; }
+  const key = normKey(rec.model_name);
+  const sibs = (allRecords||[]).filter(r => normKey(r.model_name) === key);   // 同群組全部 header
+  const map = new Map();   // art → [header_ids]（同一 ART 掛多個 header 時逐一記）
+  sibs.forEach(r => (r.arts||[]).forEach(a => {
+    if(!map.has(a)) map.set(a, []);
+    if(!map.get(a).includes(r.id)) map.get(a).push(r.id);
+  }));
+  const arts = [...map.keys()];
+  if(!arts.length){ alert('此鞋型查無 ART'); return; }
+  document.getElementById('artRemoveModal')?.remove();
+  const isLast = arts.length <= 1;   // 以群組聯集計數
+  const btns = arts.map(a =>
+    `<button class="art-pick-btn" data-art="${esc(a)}" data-hids="${map.get(a).join(',')}" onclick="doRemoveArt(this.getAttribute('data-art'),this.getAttribute('data-hids'),${arts.length})"
+       style="display:block;width:100%;text-align:left;margin:4px 0;padding:8px 12px;border:1px solid #ccd;border-radius:6px;background:#fff;cursor:pointer;font-size:13px">${esc(a)}</button>`).join('');
+  const ov = document.createElement('div');
+  ov.id = 'artRemoveModal';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:9999;display:flex;align-items:center;justify-content:center';
+  ov.innerHTML = `<div style="background:#fff;border-radius:10px;padding:18px;min-width:280px;max-width:90vw">
+      <div style="font-weight:600;margin-bottom:8px">選擇要移除的 ART</div>
+      ${isLast ? '<div style="color:#b26a00;font-size:12px;margin-bottom:6px">⚠ 此鞋型只有一個 ART，移除將刪除整個鞋型。</div>' : ''}
+      <div>${btns}</div>
+      <div style="text-align:right;margin-top:10px"><button onclick="document.getElementById('artRemoveModal').remove()"
+        style="padding:6px 14px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer">取消</button></div>
+    </div>`;
+  ov.addEventListener('click', e => { if(e.target === ov) ov.remove(); });
+  document.body.appendChild(ov);
+}
+// Task O-1：帶「該 ART 實際所屬的 header_id」（可多個，逐 header 移除）；不是入口點那個 header
+async function doRemoveArt(art, hidsCsv, count){
+  const isLast = count <= 1;
+  const msg = isLast
+    ? `「${art}」是最後一個 ART，移除將刪除整個鞋型，確定？`
+    : `確認移除 ART：${art}？`;
+  if(!confirm(msg)) return;
+  document.getElementById('artRemoveModal')?.remove();
+  const hids = String(hidsCsv||'').split(',').map(s=>parseInt(s,10)).filter(Boolean);
+  let okAny=false, err='';
+  for(const hid of hids){   // 同一 ART 掛多個 header → 逐一移除；某 header 清空由後端級聯刪，另一 EOLR 不受影響
+    const r = await fetch('/api/ie/remove_art',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({header_id:hid, art})});
+    const j = await r.json();
+    if(j.ok) okAny=true; else err = j.error||err;
+  }
+  if(okAny) loadData(); else alert('移除失敗：'+(err||''));
+}
+
+async function changeEolrModal(headerId){
+  const eolrStr = prompt('新的 EOLR（60 或 120）：','120');
+  const eolr = parseInt(eolrStr);
+  if(![60,120].includes(eolr)){ alert('EOLR 只能是 60 或 120'); return; }
+  const r = await fetch(`/api/ie/${headerId}/update_eolr`,{method:'POST',
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify({eolr})});
+  const j = await r.json();
+  if(j.ok) loadData(); else alert('修改失敗：'+(j.error||''));
+}
+
+async function delIeRecord(id, modelName){
+  const label = modelName || '此鞋型';
+  if(!confirm(`確認刪除「${label}」？所有相關 IE 資料將一併標記刪除，此操作不可復原。`)) return;
+  const r = await fetch('/api/ie/'+id+'/delete',{method:'POST'});
+  const j = await r.json();
+  if(j.ok) loadData();
+  else alert('刪除失敗：'+(j.error||''));
+}
+
+// ── New Model Modal ────────────────────────────────────────────────────────────
+function openNewModelModal(){
+  ['nm-name','nm-art','nm-season','nm-material','nm-stage'].forEach(id=>{ document.getElementById(id).value=''; });
+  document.getElementById('nm-eolr').value='120';
+  document.getElementById('nm-msg').textContent='';
+  document.getElementById('modal-new-model').style.display='flex';
+  document.getElementById('nm-name').focus();
+}
+function closeNewModelModal(){ document.getElementById('modal-new-model').style.display='none'; }
+async function submitNewModel(){
+  const name     = document.getElementById('nm-name').value.trim();
+  const artRaw   = document.getElementById('nm-art').value.trim();
+  const eolr     = parseInt(document.getElementById('nm-eolr').value);
+  const season   = document.getElementById('nm-season').value.trim();
+  const material = document.getElementById('nm-material').value.trim();
+  const stage    = document.getElementById('nm-stage').value.trim();
+  const msg      = document.getElementById('nm-msg');
+  if(!name || !artRaw){ msg.textContent='鞋型名稱和ART不能空白'; return; }
+  // Parse ARTs (comma-separated)
+  const arts = artRaw.split(',').map(s=>s.trim()).filter(Boolean);
+  if(!arts.length){ msg.textContent='請輸入至少一個 ART'; return; }
+  // Create with first ART
+  const r = await fetch('/api/ie/create_record',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({art:arts[0], model_name:name, eolr})});
+  const j = await r.json();
+  if(!j.ok){ msg.textContent = j.error||'建立失敗'; return; }
+  const hid = j.header_id;
+  // Add additional ARTs
+  for(let i=1;i<arts.length;i++){
+    await fetch('/api/ie/add_art',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({header_id:hid, art:arts[i]})});
+  }
+  // Update season + material
+  if(season || material){
+    await fetch(`/api/ie/${hid}/update_meta`,{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({season:season||null, material:material||null})});
+  }
+  // Create initial stage if provided
+  if(stage){
+    await fetch(`/api/ie/stages/${hid}`,{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({stage_name:stage})});
+  }
+  closeNewModelModal();
+  loadData();
+}
+
+// ── Edit Meta Modal (season + material) ──────────────────────────────────────
+let _metaHeaderId = null;
+function openMetaModal(headerId, modelName){
+  _metaHeaderId = headerId;
+  document.getElementById('meta-title').textContent = `修改季度 / 材料類 — ${modelName}`;
+  // Pre-fill from current group data
+  const g = allGroups.find(x=>x.id60===headerId||x.id120===headerId);
+  document.getElementById('meta-season').value   = (g && g.season)   ? g.season   : '';
+  document.getElementById('meta-material').value = (g && g.mat)      ? g.mat      : '';
+  document.getElementById('meta-msg').textContent = '';
+  document.getElementById('modal-meta').style.display='flex';
+  document.getElementById('meta-season').focus();
+}
+function closeMetaModal(){ document.getElementById('modal-meta').style.display='none'; }
+async function submitMeta(){
+  const season   = document.getElementById('meta-season').value.trim();
+  const material = document.getElementById('meta-material').value.trim();
+  const msg      = document.getElementById('meta-msg');
+  const r = await fetch(`/api/ie/${_metaHeaderId}/update_meta`,{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({season:season||null, material:material||null})});
+  const j = await r.json();
+  if(j.ok){ closeMetaModal(); loadData(); }
+  else { msg.textContent = j.error||'儲存失敗'; }
+}
+
+// ── Assign Modal ────────────────────────────────────────────────────────────────
+let _assignHeaderId = null, _assignModelName = '';
+async function openAssignModal(headerId, modelName){
+  _assignHeaderId = headerId; _assignModelName = modelName;
+  document.getElementById('assign-model-name').textContent = modelName;
+  document.getElementById('assign-title').textContent = `指派鞋型 — ${modelName}`;
+  const [assignRes, usersRes] = await Promise.all([
+    fetch(`/api/ie/${headerId}/assignments`).then(r=>r.json()),
+    fetch('/api/users').then(r=>r.json()),
+  ]);
+  // Current assignments
+  const listEl = document.getElementById('assign-list');
+  const assignments = assignRes.assignments||[];
+  listEl.innerHTML = assignments.length
+    ? assignments.map(a=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0">
+        <span>${esc(a.display_name)} (${esc(a.username)})</span>
+        <button onclick="doUnassign(${headerId},${a.user_id})" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px">移除</button>
+      </div>`).join('')
+    : '<span style="color:#aaa;font-size:12px">（尚未指派）</span>';
+  // User dropdown — only data_entry
+  const sel = document.getElementById('assign-user-sel');
+  const editors = (usersRes.users||[]).filter(u=>u.role==='data_entry'&&u.active&&!assignments.find(a=>a.user_id===u.id));
+  sel.innerHTML = '<option value="">— 選擇資料建立帳號 —</option>' +
+    editors.map(u=>`<option value="${u.id}">${esc(u.display_name)} (${esc(u.username)})</option>`).join('');
+  document.getElementById('modal-assign').style.display='flex';
+}
+function closeAssignModal(){ document.getElementById('modal-assign').style.display='none'; }
+async function doUnassign(headerId, userId){
+  const r = await fetch(`/api/ie/${headerId}/unassign`,{method:'POST',
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify({user_id:userId})});
+  const j = await r.json();
+  if(j.ok) openAssignModal(headerId, _assignModelName);
+}
+async function submitAssign(){
+  const uid = parseInt(document.getElementById('assign-user-sel').value);
+  if(!uid){ alert('請選擇帳號'); return; }
+  const r = await fetch(`/api/ie/${_assignHeaderId}/assign`,{method:'POST',
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify({user_id:uid})});
+  const j = await r.json();
+  if(j.ok) openAssignModal(_assignHeaderId, _assignModelName);
+  else alert('指派失敗：'+(j.error||''));
+}
+
+// ── Health check ──────────────────────────────────────────────────────────────
+let _healthTimer = null;
+
+async function _doFetch(){
+  const ctrl = new AbortController();
+  const tid = setTimeout(()=>ctrl.abort(), 5000);
+  try{
+    const r = await fetch('/api/health', {signal:ctrl.signal});
+    clearTimeout(tid);
+    return !!(await r.json()).ok;
+  }catch(e){ clearTimeout(tid); return false; }
+}
+
+async function checkHealth(){
+  let ok = await _doFetch();
+  if(!ok){ await new Promise(r=>setTimeout(r,2000)); ok = await _doFetch(); }
+  const dot = document.getElementById('status-dot');
+  const btn = document.getElementById('btn-reconnect');
+  dot.style.background = ok ? '#22c55e' : '#ef4444';
+  dot.title = ok ? '伺服器正常' : '伺服器離線';
+  if(btn) btn.style.display = ok ? 'none' : 'inline-block';
+  if(_healthTimer) clearTimeout(_healthTimer);
+  _healthTimer = setTimeout(checkHealth, 30000);
+}
+
+async function reconnect(){
+  const dot = document.getElementById('status-dot');
+  const btn = document.getElementById('btn-reconnect');
+  dot.style.background = '#f59e0b'; dot.title = '連線中...';
+  if(btn) btn.style.display = 'none';
+  await checkHealth();
+  loadData();
+}
+
+// IE 產能彙總表導出（admin/manager 限定，後端 _require_manager 亦強制擋）
+// 無資料時：後端仍回 36 欄表頭的 xlsx（產能/人數欄留空），不報錯；權限不足才提示。
+async function exportCapacity(){
+  const btn = document.getElementById('btn-export-capacity');
+  const old = btn ? btn.textContent : '';
+  if(btn){ btn.disabled = true; btn.textContent = '導出中…'; }
+  try{
+    const r = await fetch('/api/ie/export/capacity');
+    if(!r.ok){
+      let msg = '導出失敗';
+      if(r.status === 403) msg = '需要管理員或主管權限才能導出';
+      else { try{ msg = (await r.json()).error || msg; }catch(_){} }
+      alert(msg);
+      return;
+    }
+    const blob = await r.blob();
+    if(!blob || blob.size === 0){ alert('目前無 IE 產能資料可導出'); return; }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'IE產能彙總表.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 1000);
+  }catch(e){
+    alert('導出失敗：' + (e && e.message ? e.message : e));
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = old; }
+  }
+}
+
+setLang(currentLang);
+fixStickyOffsets();
+initAuth().then(()=>loadData());
+checkHealth();
+</script>
+</body>
+</html>

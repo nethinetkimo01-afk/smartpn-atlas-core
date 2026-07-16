@@ -1,0 +1,2371 @@
+﻿<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>IE 細表</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;background:#FFFFFF;color:#1C1C1E;min-height:100vh}
+
+/* ── Topbar ───────────────────────────────────────── */
+.topbar{background:#F5F5F7;color:#1D1D1F;padding:9px 18px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:100;border-bottom:1px solid #E5E5EA;flex-wrap:wrap}
+.topbar-model{font-size:14px;font-weight:700;white-space:nowrap}
+.topbar-meta{font-size:11px;color:#8E8E93;white-space:nowrap}
+.eolr-badge{font-size:10px;background:#F5F5F7;color:#1D1D1F;border:1px solid #C7C7CC;border-radius:4px;padding:2px 7px;font-weight:700;white-space:nowrap}
+.topbar-spacer{flex:1}
+.stage-select{background:#F5F5F7;color:#1D1D1F;border:1px solid #C7C7CC;border-radius:4px;padding:3px 8px;font-size:11px;cursor:pointer;min-width:90px}
+.stage-select option{background:#fff;color:#1D1D1F}
+.toggle-group{display:flex;gap:2px;background:#E5E5EA;border-radius:6px;padding:3px}
+.tg-btn{background:transparent;color:#8E8E93;border:none;border-radius:4px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;transition:all .15s}
+.tg-btn.active{background:#007AFF;color:#fff}
+.tg-btn.lang-active{background:#34C759;color:#fff}
+.btn-sm{background:#007AFF;color:#fff;border:none;border-radius:5px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer}
+.btn-sm:hover{background:#0066CC}
+.btn-outline{background:transparent;color:#1D1D1F;border:1px solid #C7C7CC;border-radius:5px;padding:5px 12px;font-size:12px;cursor:pointer}
+.btn-outline:hover{background:#E5E5EA;color:#1D1D1F}
+.back-link{color:#1D1D1F;text-decoration:none;font-size:11px;display:flex;align-items:center;gap:4px}
+.back-link:hover{color:#0066CC}
+
+/* ── Tab bar ──────────────────────────────────────── */
+.tab-bar{background:#fff;border-bottom:1px solid #E5E5EA;padding:0 18px;display:flex;overflow-x:auto;position:sticky;top:46px;z-index:90}
+.tab-btn{padding:9px 16px;border:none;background:transparent;font-size:12px;font-weight:600;color:#8E8E93;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap;transition:color .12s,border-color .12s}
+.tab-btn:hover{color:#007AFF}
+.tab-btn.active{color:#007AFF;border-bottom-color:#007AFF}
+
+/* ── Content / Zone ───────────────────────────────── */
+.content{padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.zone-card{background:#fff;border-radius:8px;border:1px solid #E5E5EA;overflow:hidden}
+.zone-header{display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:#F5F5F7;border-bottom:1px solid #E5E5EA}
+.zone-header.ws{background:#F5F5F7;border-bottom-color:#E5E5EA}
+.zone-header.offline{background:#F5F5F7;border-bottom-color:#E5E5EA}
+.zone-left{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.zone-name{font-size:12px;font-weight:700;color:#1C1C1E}
+.zone-header.ws .zone-name{color:#1C1C1E}
+.zone-header.offline .zone-name{color:#1C1C1E}
+.zone-count{font-size:10px;color:#8E8E93}
+.badge{font-size:10px;border-radius:3px;padding:1px 6px;font-weight:600}
+.badge-lock{background:#F2F2F7;color:#8E8E93}
+.badge-ws{background:#F2F2F7;color:#3A3A3C}
+.badge-off{background:#F2F2F7;color:#3A3A3C}
+.badge-pend{background:#FFF3E0;color:#E65100}
+.zone-actions{display:flex;align-items:center;gap:6px}
+.btn-add{background:#007AFF;color:#fff;border:none;border-radius:4px;padding:3px 9px;font-size:11px;font-weight:700;cursor:pointer}
+.btn-add:hover{background:#0066CC}
+.btn-group{background:#007AFF;color:#fff;border:none;border-radius:4px;padding:3px 9px;font-size:11px;font-weight:600;cursor:pointer}
+.btn-group:hover{background:#0066CC}
+.zone-body{overflow-x:auto}
+
+/* ── proc-table ───────────────────────────────────── */
+.proc-table{border-collapse:collapse;width:100%;font-size:11px;border:1px solid #E5E5EA}
+.proc-table th{background:#1C1C1E;color:#fff;padding:5px 8px;text-align:center;font-size:10px;font-weight:600;white-space:nowrap;border:1px solid #3A3A3C}
+.proc-table th.left{text-align:left}
+.proc-table th.th-theory{background:#1C1C1E;color:#8E8E93}
+.proc-table th.th-actual{background:#1C1C1E;color:#fff}
+.proc-table td{padding:4px 8px;border:1px solid #E5E5EA;vertical-align:middle;white-space:nowrap;color:#1C1C1E;background:#fff}
+.proc-table tr:hover td{background:#fff}
+.proc-table td.seq{text-align:center;color:#8E8E93;font-weight:600;min-width:30px}
+.proc-table td.name{text-align:left;min-width:120px;max-width:220px;white-space:normal;line-height:1.4;color:#1C1C1E}
+
+/* 手工格：框由內層 input.cell-inp 提供；td 本身不依賴 border */
+.proc-table td.num{text-align:right;min-width:60px;color:#1C1C1E;font-family:Consolas,monospace;background:#fff;border:1px solid #C7C7CC;cursor:text;padding:1px 2px}
+.proc-table td.num:focus-within{border-color:#007AFF}
+
+/* 公式格：無框、無底色，純文字顯示（黑字與手工格同） */
+.formula-cell{color:#000000;text-align:right;min-width:60px;font-family:Consolas,monospace;cursor:default;background:transparent!important;border:none!important}
+
+/* 實際人數格（手工） */
+.actual-cell{color:#1C1C1E;text-align:right;min-width:60px;font-family:Consolas,monospace;font-weight:600;background:#fff;border:1px solid #C7C7CC;padding:1px 2px}
+.actual-cell.clickable{cursor:text}
+.actual-cell input{width:100%;box-sizing:border-box;border:1px solid #C7C7CC;border-radius:2px;padding:1px 4px;font-size:11px;font-family:Consolas,monospace;text-align:right;outline:none;background:#fff;-moz-appearance:textfield}
+.actual-cell input:focus{border-color:#007AFF}
+.actual-cell input::-webkit-outer-spin-button,.actual-cell input::-webkit-inner-spin-button{-webkit-appearance:none}
+.cut-act-inp{border:1px solid #C7C7CC;border-radius:2px;padding:1px 3px;font-size:10px;text-align:right;outline:none;width:44px;background:#fff;-moz-appearance:textfield}
+.cut-act-inp:focus{border-color:#007AFF}
+.cut-act-inp::-webkit-outer-spin-button,.cut-act-inp::-webkit-inner-spin-button{-webkit-appearance:none}
+.cut-merge-btn{background:transparent;border:1px solid #C7C7CC;border-radius:2px;color:#000000;font-size:9px;cursor:pointer;padding:1px 3px;flex-shrink:0;line-height:1.4}
+.cut-merge-btn:hover{border-color:#007AFF;color:#007AFF}
+/* 區塊總計列（唯讀公式格，各欄加總） */
+.proc-table tr.zone-total-row td{background:#F2F2F7!important;border-top:2px solid #8E8E93!important;border-bottom:1px solid #C7C7CC!important;font-weight:700;padding:5px 8px;cursor:default}
+.proc-table tr.zone-total-row .zt-title{text-align:right;color:#1C1C1E;font-weight:700}
+.proc-table tr.zone-total-row .formula-cell{color:#000;font-weight:700;background:#F2F2F7!important;border:none!important}
+/* 常駐顯示手工輸入格 */
+.cell-inp{width:100%;box-sizing:border-box;border:1px solid #C7C7CC;border-radius:2px;padding:2px 4px;font-size:11px;font-family:Consolas,monospace;text-align:right;outline:none;background:#fff;color:#000000;-moz-appearance:textfield}
+.cell-inp:focus{border-color:#007AFF}
+.cell-inp::-webkit-outer-spin-button,.cell-inp::-webkit-inner-spin-button{-webkit-appearance:none}
+
+/* 鎖定格：同公式格樣式（灰字） */
+.locked-cell{background:#fff;color:#8E8E93;cursor:default;border:1px solid #E5E5EA!important}
+
+/* 刪除格 */
+.del-cell{width:40px;text-align:center;padding:2px 3px;border:1px solid #E5E5EA;white-space:nowrap}
+.btn-del{background:transparent;border:none;color:#000000;font-size:14px;cursor:pointer;padding:0 2px;border-radius:3px;line-height:1}
+.btn-del:hover{color:#FF3B30;background:#FFF2F1}
+.btn-ins{background:transparent;border:none;color:#000000;font-size:12px;cursor:pointer;padding:0 2px;border-radius:3px;line-height:1}
+.btn-ins:hover{color:#007AFF;background:#F0F7FF}
+
+/* 合併格 */
+.group-cell{background:#fff;color:#1C1C1E;font-weight:700;text-align:right;font-family:Consolas,monospace;border:1px solid #C7C7CC}
+.group-badge{font-size:9px;background:#F2F2F7;color:#8E8E93;border-radius:3px;padding:0 4px;margin-left:4px;font-weight:600}
+
+/* 手工小計列 */
+.hand-total{padding:10px 14px;background:#FFFFFF;border-top:1px solid #E5E5EA;display:flex;align-items:center;gap:12px}
+.hand-total-label{font-size:12px;font-weight:700;color:#1C1C1E}
+.hand-total-val{font-size:18px;font-weight:700;color:#1C1C1E;font-family:Consolas,monospace}
+
+/* ── Save bar ─────────────────────────────────────── */
+.save-bar{position:sticky;bottom:0;background:#fff;border-top:1px solid #E5E5EA;padding:10px 18px;display:flex;gap:10px;align-items:center;z-index:80;box-shadow:0 -2px 8px rgba(0,0,0,.06)}
+.save-bar-msg{flex:1;font-size:12px;color:#8E8E93}
+.pdot{display:inline-block;width:8px;height:8px;background:#FF9F0A;border-radius:50%;margin-right:4px}
+.btn-save-all{background:#007AFF;color:#fff;border:none;border-radius:6px;padding:7px 18px;font-size:12px;font-weight:700;cursor:pointer}
+.btn-save-all:hover{background:#0066CC}
+.btn-save-all:disabled{background:#C7C7CC;cursor:not-allowed}
+
+/* ── Modals ───────────────────────────────────────── */
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:200;align-items:center;justify-content:center}
+.modal-box{background:#fff;border-radius:12px;padding:24px;min-width:380px;max-width:520px;max-height:80vh;overflow-y:auto;box-shadow:0 8px 32px rgba(0,0,0,.15)}
+.modal-title{font-size:14px;font-weight:700;color:#1C1C1E;margin-bottom:16px}
+.modal-label{font-size:11px;color:#8E8E93;font-weight:600;margin-bottom:4px;display:block}
+.modal-input{width:100%;border:1px solid #C7C7CC;border-radius:6px;padding:6px 10px;font-size:12px;margin-bottom:12px;outline:none}
+.modal-input:focus{border-color:#007AFF}
+.proc-check-list{border:1px solid #E5E5EA;border-radius:6px;padding:8px;max-height:220px;overflow-y:auto;margin-bottom:12px}
+.proc-check-item{display:flex;align-items:flex-start;gap:8px;padding:4px 0;border-bottom:1px solid #F2F2F7;font-size:11px}
+.proc-check-item:last-child{border-bottom:none}
+.proc-check-item input{margin-top:2px;flex-shrink:0}
+.modal-footer{display:flex;gap:8px;justify-content:flex-end;margin-top:4px}
+.btn-mcancel{background:transparent;border:1px solid #C7C7CC;border-radius:6px;padding:6px 14px;font-size:12px;cursor:pointer;color:#1C1C1E}
+.btn-mok{background:#007AFF;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer}
+
+/* ── Loading / Error ──────────────────────────────── */
+.loading-msg{padding:40px;text-align:center;color:#8E8E93;font-size:13px}
+.error-msg{padding:20px;color:#FF3B30;font-size:12px}
+
+/* ── cut-table (Cutting 段 4 列表頭) ──────────────── */
+.cut-table th{background:#1C1C1E;color:#fff;padding:3px 5px;text-align:center;font-size:9px;font-weight:600;white-space:nowrap;border:1px solid #3A3A3C}
+/* ── 資料列共用：只橫線到底，無欄直線（cutting + stitching/assembly/STF）── */
+/* 表頭(th)不動；add-trigger-row/add-row-inline 不套用                       */
+.cut-table tbody tr:not(.add-trigger-row):not(.add-row-inline) td,
+.proc-table tbody tr:not(.add-trigger-row):not(.add-row-inline) td{border-left:none!important;border-right:none!important;border-top:none!important;border-bottom:1px solid #E5E5EA!important}
+.cut-table th.left{text-align:left}
+.th-cut-group{background:#1C1C1E;color:#fff;text-align:center;font-size:10px;font-weight:700}
+.th-post-group{background:#1C1C1E;color:#fff;text-align:center;font-size:10px;font-weight:700}
+.th-vi{background:#1C1C1E;color:#6E6E73;font-size:9px;font-weight:400;font-style:italic}
+.th-en{background:#1C1C1E;color:#6E6E73;font-size:9px;font-weight:400;font-style:italic}
+.th-zh{background:#1C1C1E;color:#fff;font-size:9px;font-weight:600}
+.th-zh.th-formula-col{background:#1C1C1E;color:#8E8E93}
+.th-zh.th-theory-col{background:#1C1C1E;color:#8E8E93}
+.th-zh.th-actual-col{background:#1C1C1E;color:#fff;font-weight:700}
+.name-zh{font-size:9px;color:#000000;margin-top:1px}
+
+/* ── Inline add row ───────────────────────────────── */
+.add-row-inline td{background:#FFFFFF!important;padding:2px 3px}
+.add-inp{width:100%;border:1px solid #C7C7CC;border-radius:2px;padding:1px 3px;font-size:10px;background:#fff;outline:none}
+.add-inp:focus{border-color:#007AFF}
+.btn-inline-ok{background:#007AFF;color:#fff;border:none;border-radius:3px;padding:2px 7px;font-size:10px;cursor:pointer;font-weight:700}
+.btn-inline-ok:hover{background:#0066CC}
+.btn-inline-cancel{background:#F2F2F7;color:#1C1C1E;border:none;border-radius:3px;padding:2px 5px;font-size:10px;cursor:pointer;margin-left:2px}
+
+/* ── + trigger row ────────────────────────────────── */
+.add-trigger-row td{background:transparent;border:none;padding:0}
+.add-trigger-cell{text-align:center;padding:1px 2px!important;width:22px;min-width:22px}
+.btn-add-zone{background:transparent;border:1px dashed #C7C7CC;border-radius:3px;color:#000000;font-size:13px;font-weight:700;cursor:pointer;padding:1px 6px;line-height:1.6}
+.btn-add-zone:hover{color:#007AFF;border-color:#007AFF;background:#F0F7FF}
+
+/* ── Group-action mini popup ──────────────────────── */
+.group-action-popup{position:fixed;background:#fff;border:1px solid #E5E5EA;border-radius:8px;padding:10px;z-index:400;box-shadow:0 4px 16px rgba(0,0,0,.12);min-width:170px}
+.gap-title{font-size:11px;font-weight:700;color:#1C1C1E;margin-bottom:8px}
+.gap-row{display:flex;gap:4px;margin-bottom:6px;align-items:center}
+.gap-label{font-size:10px;color:#8E8E93;white-space:nowrap}
+.gap-inp{width:64px;border:1px solid #C7C7CC;border-radius:4px;padding:3px 6px;font-size:11px;font-family:Consolas,monospace;text-align:right;outline:none}
+.gap-inp:focus{border-color:#007AFF}
+.gap-btn-save{background:#1C1C1E;color:#fff;border:none;border-radius:4px;padding:4px 8px;font-size:10px;cursor:pointer;flex-shrink:0}
+.gap-btn-del{background:transparent;color:#FF3B30;border:1px solid #FFCCCC;border-radius:4px;padding:5px;font-size:10px;cursor:pointer;width:100%;margin-top:4px}
+.gap-btn-del:hover{background:#FFF2F1}
+
+/* ── Import button ────────────────────────────────── */
+.btn-import{background:transparent;color:#1C1C1E;border:1px solid #C7C7CC;border-radius:4px;padding:3px 9px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn-import:hover{border-color:#007AFF;color:#007AFF;background:#F0F7FF}
+.imp-step{display:none}
+.imp-step.active{display:block}
+.imp-search-inp{width:100%;border:1px solid #C7C7CC;border-radius:6px;padding:7px 10px;font-size:12px;outline:none;margin-bottom:8px}
+.imp-search-inp:focus{border-color:#007AFF}
+.imp-list{border:1px solid #E5E5EA;border-radius:6px;max-height:200px;overflow-y:auto;margin-bottom:10px}
+.imp-item{padding:8px 12px;cursor:pointer;font-size:12px;border-bottom:1px solid #F2F2F7;display:flex;align-items:center;gap:8px}
+.imp-item:last-child{border-bottom:none}
+.imp-item:hover{background:#F5F5F7}
+.imp-item.selected{background:#E8F0FE;color:#007AFF}
+.imp-item-model{font-weight:600;color:#1C1C1E}
+.imp-item-art{font-size:10px;color:#8E8E93}
+.imp-empty{padding:16px;text-align:center;font-size:12px;color:#8E8E93}
+.imp-step-title{font-size:12px;font-weight:600;color:#8E8E93;margin-bottom:8px}
+
+/* ── SUM_C2B panel ─────────────────────────────────── */
+#sumC2bPanel{padding:16px 18px}
+.sumc2b-notice{background:#fff8e1;border:1px solid #ffc107;border-radius:5px;padding:7px 12px;margin-bottom:12px;font-size:11px;color:#7a5c00}
+.sumc2b-wrap{overflow-x:auto;border-radius:6px;box-shadow:0 1px 6px rgba(0,0,0,.09)}
+.sumc2b-tbl{width:100%;border-collapse:collapse;background:#fff;font-size:12px}
+.sumc2b-tbl thead th{background:#244166;color:#fff;padding:7px 10px;text-align:center;font-weight:600;white-space:nowrap;font-size:11px;border:1px solid #1a2744}
+.sumc2b-tbl thead th:first-child{text-align:left;padding-left:10px;width:160px}
+.sumc2b-tbl tbody td{padding:5px 8px;border-bottom:1px solid #edf0f7;text-align:center;vertical-align:middle}
+tr.sumc2b-grp td{background:#2a3a60!important;color:#8eb8e8;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;padding:5px 10px;border-top:2px solid #1a2744}
+tr.sumc2b-sub td{background:#d8e5fb!important;font-weight:700;border-top:1px solid #afc6f2}
+tr.sumc2b-grand td{background:#b8cef5!important;font-weight:800;border-top:2px solid #2a4aaa;color:#0d1a44}
+td.sumc2b-dept{font-weight:600;color:#1a2744;text-align:left;padding-left:10px}
+td.sumc2b-sub-dept{color:#1a2744;font-weight:700;text-align:left;padding-left:18px;font-style:italic}
+td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:10px}
+.sumc2b-eff-good{color:#1a7a40;font-weight:700}
+.sumc2b-eff-warn{color:#d07000;font-weight:700}
+.sumc2b-eff-bad{color:#cc2222;font-weight:700}
+.sumc2b-diff-pos{color:#cc2222}
+.sumc2b-diff-neg{color:#1a7a40}
+
+/* ── Custom tooltip ───────────────────────────────── */
+#cellTip{position:fixed;background:#1C1C1E;color:#fff;font-size:10px;padding:2px 8px;border-radius:4px;pointer-events:none;z-index:500;display:none;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+
+/* ── Save dropdown ────────────────────────────────── */
+.save-dropdown{position:relative;display:inline-block}
+.save-dropdown-menu{position:absolute;right:0;top:calc(100% + 4px);background:#fff;border:1px solid #C7C7CC;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);z-index:300;min-width:140px;padding:4px 0}
+.save-dropdown-menu button{display:block;width:100%;padding:8px 16px;border:none;background:transparent;text-align:left;font-size:12px;cursor:pointer;color:#1D1D1F;white-space:nowrap}
+.save-dropdown-menu button:hover{background:#F5F5F7}
+</style>
+</head>
+<body>
+<div id="cellTip"></div>
+
+<div class="topbar">
+  <a class="back-link" href="/ie">← 返回列表</a>
+  <div class="topbar-model" id="modelName">載入中…</div>
+  <div class="eolr-badge" id="eolrBadge">EOLR 120</div>
+  <div class="topbar-meta" id="modelMeta"></div>
+  <div class="topbar-spacer"></div>
+  <select class="stage-select" id="stageSelect" onchange="switchStage(this.value)">
+    <option value="">— 版本 —</option>
+  </select>
+  <div class="toggle-group">
+    <button class="tg-btn" id="langZH" onclick="setLang('zh')">中</button>
+    <button class="tg-btn" id="langVI"  onclick="setLang('vi')">越</button>
+  </div>
+  <div class="toggle-group">
+    <button class="tg-btn" id="eolr60"  onclick="setEolr(60)">EOLR 60</button>
+    <button class="tg-btn active" id="eolr120" onclick="setEolr(120)">EOLR 120</button>
+  </div>
+  <a href="/admin/users" class="btn-outline" id="btn-admin-users" style="display:none">帳號管理</a>
+  <span id="lock-badge" style="display:none;font-size:11px;padding:3px 8px;border-radius:10px;background:#fdecea;color:#b71c1c;font-weight:600">🔒 鎖定版</span>
+  <div class="save-dropdown" id="saveDropdown">
+    <button class="btn-sm" onclick="toggleSaveDropdown()">儲存 ▼</button>
+    <div class="save-dropdown-menu" id="saveDropdownMenu" style="display:none">
+      <button id="btn-save-current" onclick="saveSilent();closeSaveDropdown()">儲存</button>
+      <button onclick="newStage();closeSaveDropdown()">另存新階段</button>
+    </div>
+  </div>
+  <button class="btn-outline" id="btn-submit-review" onclick="submitForReview()" style="display:none;border-color:#1d9e6b;color:#1d9e6b">送審</button>
+  <button class="btn-outline" id="btn-withdraw-review" onclick="withdrawReview()" style="display:none;border-color:#e67e22;color:#e67e22">取消審核</button>
+  <button class="btn-outline" id="btn-review-queue" onclick="window.open('/ie/reviews','_blank')" style="display:none;border-color:#2a4a8a;color:#2a4a8a">審核佇列</button>
+  <button class="btn-sm" id="btn-approve-stage" onclick="approveCurrentStage()" style="display:none;background:#1d9e6b">🔒 設為鎖定版</button>
+  <button class="btn-sm" id="btn-unlock-stage" onclick="unlockStage()" style="display:none;background:#e67e22">🔓 解鎖</button>
+  <button class="btn-sm" id="btn-delete-stage" onclick="deleteStage()" style="display:none;background:#d0342c">🗑 刪除此版本</button>
+  <button class="btn-outline" id="btn-lock-hist" onclick="showLockHistory()" style="display:none">鎖定版歷史</button>
+  <span id="review-status-badge" style="font-size:11px;padding:3px 8px;border-radius:10px;display:none"></span>
+  <button id="btn-update" onclick="doUpdate()" style="display:none;border:none;border-radius:5px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;background:#aaa;color:#fff" title="程式版本狀態">已是最新</button>
+</div>
+
+<div class="tab-bar">
+  <button class="tab-btn active" data-seg="cutting"  onclick="switchSeg('cutting')">裁斷 Cutting</button>
+  <button class="tab-btn" data-seg="stitching" onclick="switchSeg('stitching')">針車 Stitching</button>
+  <button class="tab-btn" data-seg="assembly"  onclick="switchSeg('assembly')">成型 Assembly</button>
+  <button class="tab-btn" data-seg="stf"       onclick="switchSeg('stf')">STF</button>
+  <div style="width:1px;background:#E5E5EA;margin:8px 4px;align-self:stretch"></div>
+  <button class="tab-btn" data-seg="sum_c2b"   onclick="switchSeg('sum_c2b')" style="color:#b36a00;font-weight:700">SUM_C2B</button>
+</div>
+
+<div class="content" id="mainContent">
+  <div class="loading-msg">載入中…</div>
+</div>
+
+<!-- SUM_C2B 彙總頁 -->
+<div id="sumC2bPanel" style="display:none">
+  <div class="sumc2b-notice">⚠ 唯讀彙總（Read-only）。數值自 IE 各製程即時彙總（get_ie_sum）。外移(離線)工序另列、不計入 ∑/GRAND 主線。E-PPH 為 DS-02 外部值，目前未帶入以「—」顯示。</div>
+  <div class="sumc2b-wrap">
+    <table class="sumc2b-tbl">
+      <thead><tr>
+        <th>部門</th>
+        <th>MP (Ops)</th><th>PPH</th><th>E-PPH</th><th>Diff PPH</th><th>Eff %</th>
+      </tr></thead>
+      <tbody id="sumC2bBody">
+        <tr><td colspan="6" style="padding:18px;color:#8E8E93;text-align:center">切到本頁時載入…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="save-bar" id="saveBar" style="display:none">
+  <div class="save-bar-msg" id="saveBarMsg"><span class="pdot"></span>有 <span id="pendingCount">0</span> 項待儲存</div>
+  <button class="btn-save-all" id="btnSaveAll" onclick="saveSilent()">儲存</button>
+</div>
+
+<!-- 合併實際人數 Modal（Cutting段） -->
+<div class="modal-overlay" id="mergeModal">
+  <div class="modal-box">
+    <div class="modal-title" id="mergeModalTitle">設定實際人數</div>
+    <div style="font-size:11px;color:#666;margin-bottom:10px">勾選需合併的工序，填入合計人數；只選一個工序 = 單獨設定</div>
+    <label class="modal-label">本區工序清單</label>
+    <div class="proc-check-list" id="mergeProcList"></div>
+    <label class="modal-label">合計人數</label>
+    <input class="modal-input" type="text" id="mergeHeadcount" placeholder="例如: 2"
+      onkeydown="if(event.key==='Enter')submitMerge()">
+    <div class="modal-footer">
+      <button class="btn-mcancel" onclick="closeMergeModal()">取消</button>
+      <button class="btn-mok" onclick="submitMerge()">儲存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 新增工序 Modal（非cutting段用） -->
+<div class="modal-overlay" id="addRowModal">
+  <div class="modal-box">
+    <div class="modal-title" id="addRowTitle">新增工序</div>
+    <label class="modal-label">工序名稱 *</label>
+    <input class="modal-input" type="text" id="addProcessName" placeholder="例: 車縫鞋頭">
+    <label class="modal-label">部件名稱（選填）</label>
+    <input class="modal-input" type="text" id="addPartName" placeholder="例: 鞋頭面料">
+    <label class="modal-label">TCT 秒/雙（選填）</label>
+    <input class="modal-input" type="text" id="addTCT" placeholder="例: 30">
+    <div class="modal-footer">
+      <button class="btn-mcancel" onclick="closeAddModal()">取消</button>
+      <button class="btn-mok" onclick="submitAddRow()">新增</button>
+    </div>
+  </div>
+</div>
+
+<!-- 匯入製程區塊 Modal -->
+<div class="modal-overlay" id="importModal" onclick="if(event.target===this)closeImportModal()">
+  <div class="modal-box" style="min-width:420px">
+    <div class="modal-title" id="importModalTitle">⬇ 匯入工序區塊</div>
+
+    <!-- Step 1: search -->
+    <div class="imp-step active" id="impStep1">
+      <div class="imp-step-title">步驟 1／3　搜尋來源鞋型</div>
+      <input class="imp-search-inp" id="impSearchInp" placeholder="輸入鞋型名稱或 ART…"
+        oninput="impSearchDebounce()" autocomplete="off">
+      <div class="imp-list" id="impSearchList"><div class="imp-empty">請輸入關鍵字搜尋</div></div>
+    </div>
+
+    <!-- Step 2: choose zone -->
+    <div class="imp-step" id="impStep2">
+      <div class="imp-step-title">步驟 2／3　選擇來源區塊</div>
+      <div style="font-size:11px;color:#8E8E93;margin-bottom:8px" id="impSourceLabel"></div>
+      <div class="imp-list" id="impZoneList"><div class="imp-empty">載入中…</div></div>
+    </div>
+
+    <!-- Step 3: confirm -->
+    <div class="imp-step" id="impStep3">
+      <div class="imp-step-title">步驟 3／3　確認匯入</div>
+      <div style="font-size:12px;color:#1C1C1E;margin-bottom:12px" id="impConfirmText"></div>
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn-mcancel" id="impBtnBack" onclick="impGoBack()" style="display:none">← 返回</button>
+      <button class="btn-mcancel" onclick="closeImportModal()">取消</button>
+      <button class="btn-mok" id="impBtnApply" onclick="doImport(false)" style="display:none">匯入</button>
+    </div>
+  </div>
+</div>
+
+<!-- 版本控制 Step 2: 鎖定版歷史彈窗 -->
+<div id="lockHistModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:9999;align-items:center;justify-content:center">
+  <div style="background:#fff;border-radius:10px;max-width:640px;width:90%;max-height:70vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.3)">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid #eee">
+      <b>🔒 鎖定版變更歷史</b>
+      <button onclick="closeLockHistory()" style="border:none;background:none;font-size:18px;cursor:pointer">✕</button>
+    </div>
+    <div id="lockHistBody" style="padding:8px 12px">載入中…</div>
+  </div>
+</div>
+
+<script>
+const PATH = window.location.pathname;
+const HID  = parseInt(PATH.split('/')[2]) || 0;
+let EOLR   = 120;
+let SEG    = 'cutting';
+let STAGE  = null;
+let STAGES_BY_ID = {};   // 版本控制 Step 2: id -> {id, stage_name, is_approved}
+let EQUIP_TYPES = [];    // 設備種類選項清單(名稱陣列)，init() 從 /api/equipment_types 快取一次
+let DATA   = null;
+let EDITS  = {};
+let _storedLang = localStorage.getItem('ie_lang') || 'zh';
+let LANG   = (_storedLang === 'en') ? 'zh' : _storedLang; // ie_cell only supports ZH/VI
+let ZONE_ROWS = {};
+let CAN_EDIT  = false;
+let ADD_ZONE   = null;
+let INSERT_AFTER_PID = null;   // 非 null 時，新增 modal 進入「插入到此列下方」模式
+
+const MACHINE_ZONES = new Set(['裁斷機','ATOM','Laser','EMMA','YINGHUI','移印','轉印']);
+const WS = '水蜘蛛';
+const OFFLINE_MAP = {
+  cutting:   ['水蜘蛛'],
+  stitching: ['電腦針車','折边','水蜘蛛'],
+  assembly:  ['水蜘蛛','成型UV'],
+  stf:       ['水蜘蛛'],
+};
+const COL_LABELS = {
+  seq:'#', process_name:'工序名稱', part_name:'部件/素材',
+  cut_per_hour:'刀數/H', qty_per_pair:'件數/雙', layers_per_cut:'層數',
+  equipment_type:'設備種類',
+  normal_time:'正常時間', allowance_pct:'寬放%', standard_time:'標準時間',
+  production_target:'生産目標',
+  theory_operators:'理論人數', actual_operators:'實際人數',
+};
+// Task J：STF 段「區塊共用表頭」欄名覆蓋層。只改「顯示名稱」（欄位 key/DB/公式/導出/合併鈕全不動）。
+// STF 段所有區塊（打粗/照射/水洗/貼底/水蜘蛛…及未來新增區）自動繼承——不逐區硬寫。
+// 三語：中/英/越。裁斷/針車/成型段不受影響（只 seg==='stf' 生效）。
+const SEG_COL_LABELS = {
+  stf: {
+    actual_operators: { zh:'EOLR=190 實際人數', en:'EOLR=190 Actual operators', vi:'EOLR=190 Số người thực tế' },
+  },
+};
+
+// Task Z（Jim 2026-07-14 定案，見 27_WORKING_RULES）：區塊內製程分組標題規則。
+// 依「分組工序類型」判斷（非依分組數量）——分組工序＝該段本身主工序（機台分區）→ 不渲染標題
+// （頁簽與區塊名已表明，重複＝噪音）；分組工序＝非本段主工序（印線/削皮/貼補強/塗邊烘毛邊/熱壓…）
+// → 標題必須保留。共用表頭定義層一處實作，未來新區塊/新段自動適用。
+const SEG_OWN_GROUP_TITLES = {
+  cutting:   new Set(['裁断','裁斷','裁断手工','裁斷手工','裁断本身','裁斷本身']),
+  stitching: new Set(['针车','針車','车缝','車縫']),
+  assembly:  new Set(['成型','组装','組裝']),
+  stf:       new Set(['STF','贴底','貼底','stockfitting','Stockfitting']),
+};
+function segGroupTitle(seg, rawTitle) {
+  // 回傳應顯示的分組標題文字（本段主工序 → 空字串＝不渲染；其他工序 → 原標題保留）
+  const own = SEG_OWN_GROUP_TITLES[seg];
+  const t = String(rawTitle == null ? '' : rawTitle).trim();
+  return (own && own.has(t)) ? '' : rawTitle;
+}
+const EDITABLE_COLS = new Set(['cut_per_hour','normal_time','qty_per_pair','layers_per_cut']);
+
+// Cutting zones WITHOUT post-process data (ATOM/Laser/YINGHUI use normal_time formula)
+const CUTTING_NO_POST = new Set(['ATOM','Laser','YINGHUI']);
+
+function getZoneCols(seg, zone) {
+  if (zone === '_summary') return null;
+  if (zone === WS) return ['process_name','actual_operators'];
+  if (seg === 'cutting') {
+    if (zone === '裁斷機') {
+      return ['process_name','part_name','layers_per_cut','qty_per_pair','cut_per_hour','standard_time','theory_operators','actual_operators'];
+    }
+    return ['process_name','standard_time','actual_operators'];
+  }
+  // Task L：STF 段欄位組與 assembly 完全一致（不另立 STF 版本）
+  if (seg === 'stitching' || seg === 'assembly' || seg === 'stf') {
+    return ['process_name','equipment_type','normal_time','allowance_pct','standard_time','production_target','theory_operators','actual_operators'];
+  }
+  return ['process_name','standard_time','theory_operators','actual_operators'];
+}
+
+// ── Auth & Review ─────────────────────────────────────────────────────────────
+let CELL_USER = null;
+
+async function initCellAuth() {
+  try {
+    const r = await fetch('/api/me');
+    const d = await r.json();
+    CELL_USER = d.ok ? d.user : null;
+  } catch { CELL_USER = null; }
+  if (CELL_USER) {
+    // 送審：編輯員(data_entry)或 admin（送審/取消審核由 loadReviewStatus 依 pending 切換顯示）
+    if (['data_entry','admin'].includes(CELL_USER.role)) {
+      // 先不強制顯示；loadReviewStatus 依有無 pending 決定顯示「送審」或「取消審核」
+    }
+    if (['admin','manager'].includes(CELL_USER.role)) {
+      // 經理/管理員：可進審核佇列
+      const rq = document.getElementById('btn-review-queue');
+      if (rq) rq.style.display = 'inline-block';
+      // 鎖定版歷史：經理可看；設鎖定版/解鎖鈕由 refreshLockUI 依鎖定狀態控制
+      const lh = document.getElementById('btn-lock-hist');
+      if (lh) lh.style.display = 'inline-block';
+      checkVersionStatus();
+      setInterval(checkVersionStatus, 5*60*1000);
+      const adminBtn = document.getElementById('btn-admin-users');
+      if (adminBtn) adminBtn.style.display = 'inline-block';
+    }
+  }
+  refreshLockUI();   // CELL_USER 就緒後刷新鎖定版按鈕（設鎖定版/解鎖）
+  loadReviewStatus();
+}
+
+async function checkVersionStatus(){
+  const btn = document.getElementById('btn-update');
+  if(!btn) return;
+  try{
+    const r = await fetch('/api/system/version_status');
+    const d = await r.json();
+    if(!d.ok) return;
+    btn.style.display = 'inline-block';
+    if(d.up_to_date){
+      btn.textContent = '已是最新';
+      btn.style.background = '#aaa';
+    } else {
+      btn.textContent = '有新版本，點擊更新';
+      btn.style.background = '#f97316';
+    }
+  }catch{}
+}
+
+async function doUpdate(){
+  const btn = document.getElementById('btn-update');
+  if(!confirm('確認更新程式並重啟伺服器？')) return;
+  btn.disabled = true;
+  btn.textContent = '更新中…';
+  try{
+    const r = await fetch('/api/system/update',{method:'POST'});
+    const d = await r.json();
+    if(d.ok){
+      btn.textContent = '更新完成，重啟中，請稍候…';
+      btn.style.background = '#22c55e';
+      setTimeout(()=>location.reload(), 4000);
+    } else {
+      alert('更新失敗：' + (d.error||'未知錯誤'));
+      btn.disabled = false;
+      btn.textContent = '有新版本，點擊更新';
+    }
+  }catch(e){
+    alert('更新失敗：' + e);
+    btn.disabled = false;
+  }
+}
+
+async function loadReviewStatus() {
+  // Task I：送審/取消審核也依 CAN_EDIT 範圍（無權 editor 對無權鞋型不顯示送審）
+  const isEditor = CAN_EDIT && CELL_USER && ['data_entry','admin'].includes(CELL_USER.role);
+  const subBtn = document.getElementById('btn-submit-review');
+  const wdBtn  = document.getElementById('btn-withdraw-review');
+  const badge  = document.getElementById('review-status-badge');
+  try {
+    const r = await fetch('/api/ie/review/list?header_id=' + HID);
+    const d = await r.json();
+    const reviews = (d.reviews || []);
+    const pending = reviews.find(rv => rv.status === 'pending');
+    const last    = reviews[0];
+    // 送審/取消審核 按鈕（編輯員/admin）：pending → 顯示「取消審核」；否則顯示「送審」
+    if (isEditor) {
+      if (subBtn) subBtn.style.display = pending ? 'none' : 'inline-block';
+      if (wdBtn)  wdBtn.style.display  = pending ? 'inline-block' : 'none';
+    } else {
+      if (subBtn) subBtn.style.display = 'none';
+      if (wdBtn)  wdBtn.style.display  = 'none';
+    }
+    // 狀態徽章（含被駁回原因，供編輯員看到後修改重送）
+    if (pending) {
+      badge.textContent = '審核中（送審版本：' + (pending.stage_name || '') + '）';
+      badge.style.cssText = 'display:inline-block;background:#fff3e0;color:#e65100;font-size:11px;padding:3px 8px;border-radius:10px';
+    } else if (last && last.status === 'rejected') {
+      badge.textContent = '已駁回：' + (last.reject_reason || '(未填原因)');
+      badge.style.cssText = 'display:inline-block;background:#fce4ec;color:#c62828;font-size:11px;padding:3px 8px;border-radius:10px';
+    } else if (last && last.status === 'approved') {
+      badge.textContent = '審核已通過';
+      badge.style.cssText = 'display:inline-block;background:#e8f5e9;color:#1b5e20;font-size:11px;padding:3px 8px;border-radius:10px';
+    } else if (last && last.status === 'withdrawn') {
+      badge.textContent = '已撤回送審';
+      badge.style.cssText = 'display:inline-block;background:#eceff1;color:#546e7a;font-size:11px;padding:3px 8px;border-radius:10px';
+    } else {
+      badge.style.display = 'none';
+    }
+  } catch {}
+}
+
+async function submitForReview() {
+  if (!confirm(`確認將版本「${STAGE?.stage_name || '—'}」送審？（送審審核與鎖定版是兩件獨立的事）`)) return;
+  const r = await fetch('/api/ie/review/submit', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({header_id: HID, stage_id: STAGE?.id})
+  });
+  const j = await r.json();
+  if (j.ok) { alert('已送審，等待經理審核'); loadReviewStatus(); }
+  else alert('送審失敗：' + (j.error || ''));
+}
+
+async function withdrawReview() {
+  if (!confirm('確認取消（撤回）這筆送審？撤回後會從經理待審清單移除。')) return;
+  const r = await fetch('/api/ie/review/withdraw', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({header_id: HID})
+  });
+  const j = await r.json();
+  if (j.ok) { alert('已取消審核'); loadReviewStatus(); }
+  else alert('取消失敗：' + (j.error || ''));
+}
+
+async function approveCurrentStage() {
+  if (!STAGE) { alert('請先選擇版本'); return; }
+  if (!confirm(`確認將版本「${STAGE.stage_name}」設為鎖定版（對外基準）？\n同鞋型只能有一個鎖定版，會自動解除舊的。`)) return;
+  const note = prompt('備註（選填，例如：套用於 7 月編制）：', '') || '';
+  const r = await fetch(`/api/ie/stages/${HID}/${STAGE.id}/approve`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({note})
+  });
+  const j = await r.json();
+  if (j.ok) { alert('已設為鎖定版 🔒'); await reloadStages(STAGE.id); }
+  else alert('操作失敗：' + (j.error || ''));
+}
+
+// ── Bootstrap ─────────────────────────────────────────────────────────────────
+applyLangUI(LANG);
+initCellAuth();
+
+async function init() {
+  const [sr, lr, cr, er] = await Promise.all([
+    fetch('/api/ie/stages/' + HID).then(r => r.json()).catch(() => ({})),
+    fetch('/api/ie/detail/' + HID).then(r => r.json()).catch(() => ({})),
+    fetch('/api/ie/' + HID + '/can_edit').then(r => r.json()).catch(() => ({can_edit: false})),
+    fetch('/api/equipment_types').then(r => r.json()).catch(() => ({options: []})),  // 設備種類選項(快取一次)
+  ]);
+  EQUIP_TYPES = (er && er.ok && Array.isArray(er.options)) ? er.options.map(o => o.name) : [];
+  CAN_EDIT = !!(cr && cr.can_edit);
+  // 唯讀帳號：直接隱藏「儲存▼」入口（不靠 renderZones；沒鎖定版時也不會殘留）
+  if (!CAN_EDIT) { const sd = document.getElementById('saveDropdown'); if (sd) sd.style.display = 'none'; }
+
+  if (sr.ok && sr.stages && sr.stages.length) {
+    const sel = document.getElementById('stageSelect');
+    sel.innerHTML = '';
+    STAGES_BY_ID = {};
+    for (const st of sr.stages) {
+      STAGES_BY_ID[st.id] = st;
+      const opt = document.createElement('option');
+      opt.value = st.id;
+      opt.textContent = (st.is_approved ? '🔒 ' : '') + st.stage_name;
+      sel.appendChild(opt);
+      // 版本控制: 預設選鎖定版；沒鎖定版才選第一個
+      if (!STAGE || st.is_approved) STAGE = st;
+    }
+    if (STAGE) sel.value = STAGE.id;
+    refreshLockUI();
+  }
+
+  if (lr.ok && lr.header) {
+    const rec = lr.header;
+    const cleanName = (rec.model_name || '').replace(/\s+Target Output.*$/i, '').trim();
+    document.getElementById('modelName').textContent = cleanName;
+    const parts = [];
+    if (rec.season)   parts.push(rec.season);
+    if (rec.material) parts.push(rec.material.substring(0, 30));
+    document.getElementById('modelMeta').textContent = parts.join('  |  ');
+    document.title = cleanName + ' — IE 細表';
+  }
+  loadSegment('cutting');
+}
+
+async function switchStage(stageId) {
+  if (!stageId) return;
+  // Task D: 保留攔截確認，但改為「先存到目前版本」不丟資料；存失敗則不切
+  const pendingCount = Object.values(EDITS).reduce((n, f) => n + Object.keys(f).length, 0);
+  if (pendingCount > 0) {
+    if (!confirm(`有 ${pendingCount} 項尚未儲存，切換版本前將先儲存到目前版本。確定繼續？`)) {
+      const sel = document.getElementById('stageSelect');
+      if (STAGE) sel.value = STAGE.id;
+      return;
+    }
+    const fr = await flushPendingEdits();
+    if (!fr.ok) { const sel = document.getElementById('stageSelect'); if (STAGE) sel.value = STAGE.id; return; }
+  }
+  const sid = parseInt(stageId);
+  // 版本控制: 從 STAGES_BY_ID 取得含 is_approved 的完整版本物件
+  STAGE = STAGES_BY_ID[sid] || {id: sid,
+    stage_name: document.getElementById('stageSelect').selectedOptions[0].textContent.replace('🔒 ','')};
+  refreshLockUI();
+  // 切版本要真的重載該版工序（各版資料獨立）
+  loadSegment(SEG);
+}
+
+// ── 版本控制 Step 2: 鎖定版 UI ────────────────────────────────────────────────
+function isManager() {
+  return CELL_USER && ['admin', 'manager'].includes(CELL_USER.role);
+}
+function refreshLockUI() {
+  const locked = !!(STAGE && STAGE.is_approved);
+  // 儲存鈕：鎖定版失效（灰掉）；一般版可用
+  const savBtn = document.getElementById('btn-save-current');
+  const savAll = document.getElementById('btnSaveAll');
+  [savBtn, savAll].forEach(b => { if (b) { b.disabled = locked; b.title = locked ? '鎖定版不能覆蓋，請另存新版本' : ''; } });
+  // 鎖定狀態標示
+  const badge = document.getElementById('lock-badge');
+  if (badge) badge.style.display = locked ? 'inline-block' : 'none';
+  // 設為合格版 / 解鎖：只有 admin/manager 看得到；依鎖定狀態切換
+  const appBtn = document.getElementById('btn-approve-stage');
+  const unlBtn = document.getElementById('btn-unlock-stage');
+  if (appBtn) appBtn.style.display = (isManager() && !locked) ? 'inline-block' : 'none';
+  if (unlBtn) unlBtn.style.display = (isManager() &&  locked) ? 'inline-block' : 'none';
+  // 刪除此版本：admin/manager 才顯示；鎖定版時 disable（要先解鎖）
+  const delBtn = document.getElementById('btn-delete-stage');
+  if (delBtn) {
+    delBtn.style.display = isManager() ? 'inline-block' : 'none';
+    delBtn.disabled = locked;
+    delBtn.title = locked ? '鎖定版不能刪除，請先解鎖' : '';
+    delBtn.style.opacity = locked ? '0.5' : '1';
+  }
+}
+
+async function deleteStage() {
+  if (!STAGE) return;
+  if (STAGE.is_approved) { alert('這是鎖定版，請先解鎖再刪除'); return; }
+  if (!confirm(`確定刪除版本「${STAGE.stage_name}」？\n此動作不可復原（該版所有工序將一併刪除）。`)) return;
+  const r = await fetch(`/api/ie/stages/${HID}/${STAGE.id}/delete`, {method: 'POST'});
+  const j = await r.json();
+  if (!j.ok) { alert('刪除失敗：' + (j.error || '')); return; }
+  alert('已刪除版本 ✓');
+  // 刪除後切到剩餘的某個版本（最新），重載
+  const sr = await fetch('/api/ie/stages/' + HID).then(r => r.json()).catch(() => ({}));
+  if (sr.ok && sr.stages && sr.stages.length) {
+    const last = sr.stages[sr.stages.length - 1];
+    STAGE = last;
+    await reloadStages(last.id);
+    loadSegment(SEG);
+  }
+}
+
+async function reloadStages(keepId) {
+  const sr = await fetch('/api/ie/stages/' + HID).then(r => r.json()).catch(() => ({}));
+  if (!sr.ok || !sr.stages) return;
+  const sel = document.getElementById('stageSelect');
+  sel.innerHTML = '';
+  STAGES_BY_ID = {};
+  for (const st of sr.stages) {
+    STAGES_BY_ID[st.id] = st;
+    const opt = document.createElement('option');
+    opt.value = st.id;
+    opt.textContent = (st.is_approved ? '🔒 ' : '') + st.stage_name;
+    sel.appendChild(opt);
+  }
+  const wantId = keepId || (STAGE && STAGE.id);
+  if (wantId && STAGES_BY_ID[wantId]) {
+    STAGE = STAGES_BY_ID[wantId];
+    sel.value = wantId;
+  }
+  refreshLockUI();
+}
+
+async function unlockStage() {
+  if (!STAGE) return;
+  if (!confirm(`確認解鎖版本「${STAGE.stage_name}」？解鎖後此版本即可再次「儲存」覆蓋。`)) return;
+  const r = await fetch(`/api/ie/stages/${HID}/unlock`, {method: 'POST'});
+  const j = await r.json();
+  if (j.ok) { alert('已解鎖 ✓'); await reloadStages(STAGE.id); }
+  else alert('解鎖失敗：' + (j.error || ''));
+}
+
+async function showLockHistory() {
+  const r = await fetch(`/api/ie/stages/${HID}/lock_history`).then(r => r.json()).catch(() => ({}));
+  const box = document.getElementById('lockHistBody');
+  if (!r.ok) { box.innerHTML = '<div style="padding:12px;color:#c00">載入失敗</div>'; }
+  else if (!r.history.length) { box.innerHTML = '<div style="padding:12px;color:#888">尚無鎖定版歷史</div>'; }
+  else {
+    let h = '<table style="width:100%;border-collapse:collapse;font-size:13px">'
+          + '<tr style="background:#F5F5F7"><th style="text-align:left;padding:6px">生效時間</th>'
+          + '<th style="text-align:left;padding:6px">版本</th>'
+          + '<th style="text-align:left;padding:6px">設定者</th>'
+          + '<th style="text-align:left;padding:6px">備註</th></tr>';
+    for (const it of r.history) {
+      h += `<tr style="border-top:1px solid #eee"><td style="padding:6px">${esc(it.effective_at||'')}</td>`
+         + `<td style="padding:6px">${esc(it.stage_name||'')}</td>`
+         + `<td style="padding:6px">${esc(it.set_by||'')}</td>`
+         + `<td style="padding:6px">${esc(it.note||'')}</td></tr>`;
+    }
+    h += '</table>';
+    box.innerHTML = h;
+  }
+  document.getElementById('lockHistModal').style.display = 'flex';
+}
+function closeLockHistory() { document.getElementById('lockHistModal').style.display = 'none'; }
+
+async function loadSegment(seg) {
+  EDITS = {};
+  updateSaveBar();
+  document.getElementById('mainContent').innerHTML = '<div class="loading-msg">載入中…</div>';
+  try {
+    // 版本控制: 帶上當前版本，只讀該版工序
+    const stageQ = (STAGE && STAGE.id) ? ('&stage_id=' + STAGE.id) : '';
+    const resp = await fetch('/api/ie/cell/' + HID + '?segment=' + seg + '&eolr=' + EOLR + stageQ);
+    DATA = await resp.json();
+  } catch(e) {
+    document.getElementById('mainContent').innerHTML = '<div class="error-msg">網路錯誤</div>';
+    return;
+  }
+  if (!DATA.ok) {
+    document.getElementById('mainContent').innerHTML =
+      '<div class="error-msg">載入失敗: ' + esc(DATA.error || '') + '</div>';
+    return;
+  }
+  // 唯讀帳號：此鞋型尚無鎖定版 → 不給看一般版，顯示提示
+  if (DATA.no_locked) {
+    document.getElementById('mainContent').innerHTML =
+      '<div class="loading-msg" style="padding:40px;text-align:center;color:#8E8E93">' +
+      '🔒 此鞋型尚無鎖定版<br><span style="font-size:12px">目前沒有可檢視的對外基準版本，請待管理者設定鎖定版。</span></div>';
+    return;
+  }
+  renderZones(DATA);
+}
+
+// ── Render dispatcher ──────────────────────────────────────────────────────────
+const CUTTING_ZONE_ORDER = ['裁斷機','裁斷手工','ATOM','EMMA','Laser','YINGHUI','移印','轉印'];
+const INTERLOCK_OPTIONS = [1,2,4,6,8,16];   // Task H 連刀下拉，默認 1（H-2 加 6）
+
+function renderZones(data) {
+  ZONE_ROWS = {};
+  for (const z of data.zones) {
+    ZONE_ROWS[z.zone] = z.rows.map(r => ({
+      id: r.id,
+      name: (LANG === 'vi' && r.process_name_vi) ? r.process_name_vi : (r.process_name || ''),
+    }));
+  }
+  let html = data.segment === 'cutting'
+    ? renderCuttingTab(data)
+    : (() => { let h = ''; for (const z of data.zones) h += renderZoneCard(z, data.segment, data.eolr); return h; })();
+  document.getElementById('mainContent').innerHTML = html;
+  if (!CAN_EDIT) applyReadOnlyDOM();
+}
+
+// ── renderCuttingTab ── 七個區固定顯示，照 xlsx Cutting_TC B-T欄 ─────────────
+function renderCuttingTab(data) {
+  const eolr    = data.eolr || EOLR;
+  const zoneMap = new Map((data.zones || []).map(z => [z.zone, z]));
+  let h = '';
+  for (const name of CUTTING_ZONE_ORDER) {
+    h += renderCuttingZoneCard(zoneMap.get(name) || { zone: name, rows: [] }, eolr);
+  }
+  const smry = zoneMap.get('_summary');
+  if (smry) h += renderZoneCard(smry, 'cutting', eolr);
+  h += renderZoneCard(zoneMap.get(WS) || { zone: WS, rows: [] }, 'cutting', eolr);
+  return h;
+}
+
+// ── Cutting zone card — 各區欄位照 27_WORKING_RULES.md 定案 ──────────────────
+// A=裁斷機(19) B=ATOM/EMMA(18) C=Laser(8) D=YINGHUI(12) E=移印/轉印(5)
+// Task H 定案：裁斷手工 插在 ①裁斷機 之後、ATOM 之前，編號順延；ATOM/EMMA 精簡為 C 型(5欄)
+const CUTTING_ZONE_NUM  = {'裁斷機':'①','裁斷手工':'②','ATOM':'③','EMMA':'④','Laser':'⑤','YINGHUI':'⑥','移印':'⑦','轉印':'⑧'};
+const CUTTING_ZONE_TYPE = {'裁斷機':'A','裁斷手工':'M','ATOM':'C','EMMA':'C','Laser':'C','YINGHUI':'D','移印':'E','轉印':'E'};
+
+function renderCuttingZoneCard(z, eolr) {
+  const zone  = z.zone;
+  const zoneJ = esc(JSON.stringify(zone));
+  const num   = CUTTING_ZONE_NUM[zone] || '';
+  const type  = CUTTING_ZONE_TYPE[zone] || 'A';
+  const rows  = z.rows || [];
+  let h = `<div class="zone-card">
+  <div class="zone-header">
+    <div class="zone-left">
+      <span class="zone-name">${num ? num + ' ' : ''}${esc(zone)}</span>
+      <span class="zone-count">${rows.length} 道</span>
+    </div>
+    <div class="zone-actions">${CAN_EDIT ? `<button class="btn-import" onclick="openImportModal(${zoneJ},'cutting')">⬇ 匯入</button>` : ''}</div>
+  </div>
+  <div class="zone-body"><table class="proc-table cut-table">
+  <thead>${_cutHead(type)}</thead>
+  <tbody id="tbody-cut-${esc(zone)}">`;
+  // Pre-compute group sizes for rowspan
+  const groupSize = new Map(), groupFirstId = new Map();
+  for (const row of rows) {
+    if (row.group_info) {
+      const gid = row.group_info.group_id;
+      if (!groupFirstId.has(gid)) groupFirstId.set(gid, row.id);
+      groupSize.set(gid, (groupSize.get(gid) || 0) + 1);
+    }
+  }
+  for (const row of rows) h += renderCuttingRow(row, zone, type, eolr, groupFirstId, groupSize);
+  h += renderAddTriggerRow(zone, 'cutting');
+  h += renderCuttingTotalRow(z, zone, type, eolr);
+  h += '</tbody></table></div></div>';
+  return h;
+}
+
+// ── 表頭生成器 (R3 群組行 + R4越文 + R5英文 + R6中文) ────────────────────────
+function _cutHead(type) {
+  // Task Z：分組標題經共用規則過濾——'裁断'(本段主工序)→ 不渲染(空)；印线/削皮…(非裁斷)→ 保留。
+  // colspan 不變 → 欄位對齊/總計列位置全不受影響。
+  const G  = (n, t) => `<th colspan="${n}" class="th-cut-group">${segGroupTitle('cutting', t)}</th>`;
+  const GP = (n, t) => `<th colspan="${n}" class="th-post-group">${segGroupTitle('cutting', t)}</th>`;
+  const GB = ()     => `<th class="th-cut-group" style="background:#1C1C1E;color:#3A3A3C"></th>`;
+  const vi = (t)    => `<th class="th-vi">${t}</th>`;
+  const en = (t)    => `<th class="th-en">${t}</th>`;
+  const zh = (t, c) => `<th class="th-zh${c ? ' '+c : ''}">${t}</th>`;
+  const DEL = '<th rowspan="4" style="width:22px;padding:2px"></th>';
+  const B3  = GB()+'<th class="th-cut-group left" style="background:#1C1C1E;color:#3A3A3C;min-width:110px"></th>';
+  const V3  = vi('Phân loại<br>NL')+`<th class="th-vi left">Tên phối kiện</th>`;
+  const E3  = en('Classification<br>Material')+`<th class="th-en left">Name of Parts</th>`;
+  const Z3  = zh('材料類別','')+zh('部件名稱','left');
+  const P5G = GP(2,'印线/画线')+GP(2,'削皮')+GP(2,'贴补强')+GP(2,'涂边/烘毛边')+GP(2,'热压');
+  const P5V = (vi('TC<br>thời gian')+vi('Số người<br>lý luận')).repeat(5);
+  const P5E = (en('Std time<br>(Secs)')+en('Operators<br>theory')).repeat(5);
+  const P5Z = (zh('標准時間','th-formula-col')+zh('理論人數','th-theory-col')).repeat(5);
+  // Type-A (裁斷機) only: 6th post-process 磨皮 appended after 热压
+  const P6G = P5G+GP(2,'磨皮');
+  const P6V = (vi('TC<br>thời gian')+vi('Số người<br>lý luận')).repeat(6);
+  const P6E = (en('Std time<br>(Secs)')+en('Operators<br>theory')).repeat(6);
+  const P6Z = (zh('標准時間','th-formula-col')+zh('理論人數','th-theory-col')).repeat(6);
+  const CV  = vi('Số<br>lớp')+vi('Số pk<br>/đôi')+vi('TC<br>thời gian')+vi('Số người<br>lý luận')+vi('Yêu cầu<br>máy cắt');
+  const CE  = en('No.of<br>Layer')+en('Qty<br>(1Prs)')+en('Std time<br>(Secs)')+en('Operators<br>theory')+en('No.of<br>Oper.');
+  const CZ  = zh('層數','')+zh('件數','')+zh('標准時間','')+zh('理論人數','th-theory-col')+zh('裁機<br>要求人數','th-actual-col');
+  let r3,r4,r5,r6;
+  if (type === 'A') {
+    // Task H-1：連刀移到「層數」左邊（連刀｜層數｜件數｜刀數/H｜標時…）
+    r3 = DEL+B3+G(7,'裁断')+P6G;
+    r4 = V3+vi('Dao<br>liền')+vi('Số<br>lớp')+vi('Số pk<br>/đôi')+vi('Số<br>dao/H')+vi('TC<br>thời gian')+vi('Số người<br>lý luận')+vi('Yêu cầu<br>máy cắt')+P6V;
+    r5 = E3+en('Inter<br>lock')+en('No.of<br>Layer')+en('Qty<br>(1Prs)')+en('Cut<br>(Pr/H)')+en('Std time<br>(Secs)')+en('Operators<br>theory')+en('No.of<br>Oper.')+P6E;
+    r6 = Z3+zh('連刀','')+zh('層數','')+zh('件數','')+zh('刀數/H','')+zh('標准時間<br><span style="font-size:8px;font-weight:400">(秒/雙)</span>','th-formula-col')+zh('理論人數','th-theory-col')+zh('裁機<br>要求人數','th-actual-col')+P6Z;
+  } else if (type === 'M') {
+    // Task H 裁斷手工：流程名稱(手工) / 標準時間(手工) / 理論人數(公式,灰) / 要求人數(手工)
+    const nameH = '<th rowspan="4" class="th-cut-group left" style="background:#1C1C1E;color:#3A3A3C;min-width:120px">流程名稱</th>';
+    r3 = DEL+nameH+G(3,'裁断手工');
+    r4 = vi('TC<br>thời gian')+vi('Số người<br>lý luận')+vi('Yêu cầu<br>người');
+    r5 = en('Std time<br>(Secs)')+en('Operators<br>theory')+en('No.of<br>Oper.');
+    r6 = zh('標准時間','th-formula-col')+zh('理論人數','th-theory-col')+zh('要求人數','th-actual-col');
+  } else if (type === 'B') {
+    r3 = DEL+B3+G(5,'裁断')+P5G;
+    r4 = V3+CV+P5V; r5 = E3+CE+P5E; r6 = Z3+CZ+P5Z;
+  } else if (type === 'C') {
+    r3 = DEL+B3+G(5,'裁断');
+    r4 = V3+CV; r5 = E3+CE; r6 = Z3+CZ;
+  } else if (type === 'D') {
+    r3 = DEL+B3+G(5,'裁断')+GP(2,'烘鞋垫')+GP(2,'轉印鞋垫');
+    r4 = V3+CV+vi('TC<br>thời gian')+vi('Số người<br>lý luận')+vi('TC<br>thời gian')+vi('Số người<br>lý luận');
+    r5 = E3+CE+en('Std time<br>(Secs)')+en('Operators<br>theory')+en('Std time<br>(Secs)')+en('Operators<br>theory');
+    r6 = Z3+CZ+zh('烘鞋垫<br>標時','th-formula-col')+zh('理論人數','th-theory-col')+zh('轉印鞋垫<br>標時','th-formula-col')+zh('理論人數','th-theory-col');
+  } else {
+    r3 = DEL+B3+G(2,'裁断');
+    r4 = V3+vi('TC<br>thời gian')+vi('Số người<br>lý luận');
+    r5 = E3+en('Std time<br>(Secs)')+en('Operators<br>theory');
+    r6 = Z3+zh('標准時間','')+zh('理論人數','th-theory-col');
+  }
+  return `<tr>${r3}</tr><tr>${r4}</tr><tr>${r5}</tr><tr>${r6}</tr>`;
+}
+
+// ── 資料行渲染 — 依 type 決定欄位 ───────────────────────────────────────────
+function renderCuttingRow(row, zone, type, eolr, groupFirstId, groupSize) {
+  const pid     = row.id;
+  const divisor = 3600 / eolr;
+  const dv  = (v)   => (v != null && v !== '') ? fmtNum(v) : '';
+  const ops = (std) => { const s = parseFloat(std); return (!isNaN(s)&&s>0) ? fmtNum(parseFloat((s/divisor).toFixed(4))) : ''; };
+  const edM  = (fld, v) => `<td class="num" style="padding:0"><input class="cell-inp" value="${dv(v)}" onblur="commitEditStatic(this,${pid},'${fld}')" onkeydown="if(event.key==='Enter')this.blur()"></td>`;
+  // Type-A cutting inputs: carry data-cfield + oninput for live std recalc
+  const edMA = (fld, v) => `<td class="num" style="padding:0"><input class="cell-inp" data-cfield="${fld}" value="${dv(v)}" onblur="commitEditStatic(this,${pid},'${fld}')" onkeydown="if(event.key==='Enter')this.blur()" oninput="recalcCuttingStdByPid(${pid})"></td>`;
+  const fmC  = (v)      => `<td class="formula-cell">${dv(v)}</td>`;
+  const thC  = (std)    => `<td class="formula-cell theory-cell" data-stdtime="${std??''}" data-zone="${esc(zone)}">${ops(std)}</td>`;
+  // Type-A live std/theory cells — ignore DB standard_time, compute from three fields (Task H: ÷連刀)
+  const fmCutA = () => {
+    const lay = parseFloat(row.layers_per_cut), qty = parseFloat(row.qty_per_pair), cph = parseFloat(row.cut_per_hour);
+    const il  = parseFloat(row.interlock_cut) || 1;
+    const v = (lay > 0 && qty > 0 && cph > 0) ? fmtNum(3600 / cph / lay * qty * 1.0 / il) : '';
+    return `<td class="formula-cell cutting-std-a" data-pid="${pid}">${v}</td>`;
+  };
+  const thCA = () => {
+    const lay = parseFloat(row.layers_per_cut), qty = parseFloat(row.qty_per_pair), cph = parseFloat(row.cut_per_hour);
+    const il  = parseFloat(row.interlock_cut) || 1;
+    const divisor = 3600 / eolr;
+    let stdRaw = '', thVal = '';
+    if (lay > 0 && qty > 0 && cph > 0) { stdRaw = 3600 / cph / lay * qty * 1.0 / il; thVal = fmtNum(stdRaw / divisor); }
+    return `<td class="formula-cell theory-cell cutting-th-a" data-pid="${pid}" data-stdtime="${stdRaw}" data-zone="${esc(zone)}">${thVal}</td>`;
+  };
+  // Task H 連刀下拉（1/2/4/8/16，默認1）— onchange 即時重算+存值，不 reload（迴歸 Task D flush）
+  const ilSel = () => {
+    const cur = parseInt(row.interlock_cut) || 1;
+    const opts = INTERLOCK_OPTIONS.map(n => `<option value="${n}"${n===cur?' selected':''}>${n}</option>`).join('');
+    return `<td class="num" style="padding:0"><select class="cell-inp cut-interlock" data-pid="${pid}" onchange="onInterlockChange(${pid},this.value)">${opts}</select></td>`;
+  };
+  const zoneJ = esc(JSON.stringify(zone));
+  // Task IE-2：後製標時＝手工輸入 → oninput 即時重算該格理論人數 + 該組小計（規則6）
+  const edP = (fld, v) => `<td class="num" style="padding:0"><input class="cell-inp" data-pid="${pid}" data-pfield="${fld}" value="${dv(v)}" onblur="commitEditStatic(this,${pid},'${fld}')" onkeydown="if(event.key==='Enter')this.blur()" oninput="recalcPostByPid(${pid},'${fld}')"></td>`;
+  const thP = (fld, v) => `<td class="formula-cell th-post-ops-cell" data-pid="${pid}" data-pfield-th="${fld}" data-poststd="${v??''}">${ops(v)}</td>`;
+  const postCells = (flds) => flds.map(fld => edP(fld,row[fld]) + thP(fld,row[fld])).join('');
+  const post5 = () => postCells(POST_ALL.slice(0,5));
+  // Type-A only: 磨皮 = 6th post-process (手工標時 + 理論人數公式), appended after 热压
+  const post6 = () => postCells(POST_ALL);
+  const std = row.standard_time;
+  const zhN  = esc(row.process_name||row.process_name_zh||'');
+  const vi2  = esc(row.process_name_vi||'');
+  const viet = (LANG==='vi'&&vi2) ? vi2 : zhN;
+  const zh2  = esc(row.process_name_zh||'');
+  const nmC  = zh2
+    ? `<td class="name left" style="white-space:normal" data-pid="${pid}" data-zh="${zhN}" data-vi="${vi2}">${viet}<div class="name-zh">${zh2}</div></td>`
+    : `<td class="name left" style="white-space:normal" data-pid="${pid}" data-zh="${zhN}" data-vi="${vi2}">${viet}</td>`;
+  // Only the actual_operators column uses rowspan group logic; all other columns always render
+  let actTd;
+  if (row.group_info) {
+    const gi  = row.group_info;
+    const gid = gi.group_id;
+    const isFirst = groupFirstId?.get(gid) === row.id;
+    actTd = isFirst
+      ? renderGroupActualCell(gi, groupSize?.get(gid) || 1, zone, 'cutting')
+      : '';  // first row's rowspan covers this position
+  } else {
+    actTd = `<td class="actual-cell" style="padding:2px 4px">
+      <div style="display:flex;align-items:center;gap:2px;justify-content:flex-end">
+        <input type="text" class="cut-act-inp" data-pid="${pid}"
+          value="${row.actual_operators ?? ''}" placeholder=""
+          onblur="saveSingleActual(this,${pid})"
+          onkeydown="if(event.key==='Enter')this.blur()">
+        <button class="cut-merge-btn" onclick="openMergeModal(${zoneJ},${pid},'cutting')" title="合併多工序">合</button>
+      </div></td>`;
+  }
+  let h = '<tr>';
+  h += `<td class="del-cell"><button class="btn-ins" onclick="insertRowAfter(${pid})" title="在此列下方插入工序">插</button><button class="btn-del" onclick="deleteRow(${pid})" title="刪除">×</button></td>`;
+  // Task H: 裁斷手工(type M) 無材料類別欄，只有 流程名稱/標時/理論/要求人數
+  if (type !== 'M')
+    h += `<td class="num" style="cursor:text;font-size:9px;min-width:50px" onclick="startTextEdit(this,${pid},'mat_cat')" data-tip="點擊編輯">${esc(row.mat_cat||'')}</td>`;
+  h += nmC;
+  if (type === 'A') {
+    h += ilSel()+edMA('layers_per_cut',row.layers_per_cut)+edMA('qty_per_pair',row.qty_per_pair)+edMA('cut_per_hour',row.cut_per_hour)+fmCutA()+thCA()+actTd+post6();
+  } else if (type === 'M') {
+    h += edM('standard_time',std)+thC(std)+actTd;
+  } else if (type === 'B') {
+    h += edM('layers_per_cut',row.layers_per_cut)+edM('qty_per_pair',row.qty_per_pair)+edM('standard_time',std)+thC(std)+actTd+post5();
+  } else if (type === 'C') {
+    h += edM('layers_per_cut',row.layers_per_cut)+edM('qty_per_pair',row.qty_per_pair)+edM('standard_time',std)+thC(std)+actTd;
+  } else if (type === 'D') {
+    h += edM('layers_per_cut',row.layers_per_cut)+edM('qty_per_pair',row.qty_per_pair)+edM('standard_time',std)+thC(std)+actTd;
+    h += postCells(postFieldsOf('D'));
+  } else {
+    h += edM('standard_time',std)+thC(std);
+  }
+  h += '</tr>';
+  return h;
+}
+
+// ── Inline 新增行 — 依 zone type 顯示對應欄位 ────────────────────────────────
+function addCuttingRow(zone) {
+  const tbody = document.getElementById('tbody-cut-'+zone);
+  if (!tbody) return;
+  if (tbody.querySelector('.add-row-inline')) { tbody.querySelector('.add-inp')?.focus(); return; }
+  const type = CUTTING_ZONE_TYPE[zone] || 'A';
+  const zJ   = esc(JSON.stringify(zone));
+  const zE   = esc(zone);
+  const fm   = () => `<td class="formula-cell" style="font-size:9px">公式</td>`;
+  const ni   = (id, ph) => `<td><input class="add-inp add-num" id="${id}" type="text" placeholder="${ph}" style="min-width:28px"></td>`;
+  const ok   = `<td style="white-space:nowrap"><button class="btn-inline-ok" onclick="confirmAddCuttingRow(${zJ})">✓</button></td>`;
+  const cancelTd = `<td class="del-cell"><button class="btn-del" onclick="cancelAddCuttingRow(${zJ})" title="取消">✕</button></td>`;
+  // Task H: 裁斷手工(M) 無材料欄，只有 流程名稱 lead
+  let c = (type === 'M')
+    ? cancelTd + `<td><input class="add-inp" id="add-name-${zE}" placeholder="流程名稱" style="min-width:120px"></td>`
+    : cancelTd + `<td><input class="add-inp" id="add-mat-${zE}" placeholder="材料" style="min-width:46px;font-size:10px"></td><td></td><td><input class="add-inp" id="add-name-${zE}" placeholder="部件名稱" style="min-width:90px"></td>`;
+  if (type === 'A') {
+    const ilSel = `<td><select class="add-inp cut-interlock" id="add-il-${zE}" style="min-width:40px">${INTERLOCK_OPTIONS.map(n=>`<option value="${n}"${n===1?' selected':''}>${n}</option>`).join('')}</select></td>`;
+    c += ilSel+ni('add-lay-'+zE,'層')+ni('add-qty-'+zE,'件')+ni('add-cph-'+zE,'刀/H')+fm()+fm()+ni('add-act-'+zE,'人');   // Task H-1: 連刀在最左
+    c += `<td colspan="12" style="background:#f1f8e9;text-align:center;font-size:9px;color:#aaa;border:1px dashed #c8e6c9">後製工序（新增後填入）</td>`;
+  } else if (type === 'M') {
+    c += ni('add-std-'+zE,'標時')+fm()+ni('add-act-'+zE,'人');
+  } else if (type === 'B') {
+    c += ni('add-lay-'+zE,'層')+ni('add-qty-'+zE,'件')+ni('add-std-'+zE,'標時')+fm()+ni('add-act-'+zE,'人');
+    c += `<td colspan="10" style="background:#f1f8e9;text-align:center;font-size:9px;color:#aaa;border:1px dashed #c8e6c9">後製工序（新增後填入）</td>`;
+  } else if (type === 'C') {
+    c += ni('add-lay-'+zE,'層')+ni('add-qty-'+zE,'件')+ni('add-std-'+zE,'標時')+fm()+ni('add-act-'+zE,'人');
+  } else if (type === 'D') {
+    c += ni('add-lay-'+zE,'層')+ni('add-qty-'+zE,'件')+ni('add-std-'+zE,'標時')+fm()+ni('add-act-'+zE,'人');
+    c += `<td colspan="4" style="background:#f1f8e9;text-align:center;font-size:9px;color:#aaa;border:1px dashed #c8e6c9">烘/轉印鞋垫（新增後填入）</td>`;
+  } else {
+    c += ni('add-std-'+zE,'標時')+fm();
+  }
+  c += ok;
+  const tr = document.createElement('tr');
+  tr.className = 'add-row-inline';
+  tr.innerHTML = c;
+  const trigger = tbody.querySelector('.add-trigger-row');
+  if (trigger) tbody.insertBefore(tr, trigger); else tbody.appendChild(tr);
+  tr.addEventListener('keydown', e => { if(e.key==='Enter') confirmAddCuttingRow(zone); if(e.key==='Escape') cancelAddCuttingRow(zone); });
+  document.getElementById('add-name-'+zE)?.focus();
+}
+
+async function confirmAddCuttingRow(zone) {
+  const type = CUTTING_ZONE_TYPE[zone] || 'A';
+  const zE   = esc(zone);
+  const name = document.getElementById('add-name-'+zE)?.value?.trim();
+  if (!name) { alert(type==='M' ? '請輸入流程名稱' : '請輸入部件名稱'); return; }
+  if (!(await flushPendingEdits()).ok) return;   // Task D: 新增前先存未提交編輯
+  const payload = {header_id:HID, segment:SEG, zone, stage_id:STAGE?.id, user:'demo', process_name:name};
+  const mat = document.getElementById('add-mat-'+zE)?.value?.trim()||null;
+  const g = (id) => parseFloat(document.getElementById(id)?.value)||null;
+  if (type!=='M') Object.assign(payload, {mat_cat:mat});
+  if (type==='A') Object.assign(payload, {layers_per_cut:g('add-lay-'+zE),qty_per_pair:g('add-qty-'+zE),cut_per_hour:g('add-cph-'+zE),interlock_cut:g('add-il-'+zE)||1,actual_operators:g('add-act-'+zE)});
+  else if (type==='M') Object.assign(payload, {standard_time:g('add-std-'+zE),actual_operators:g('add-act-'+zE)});
+  else if (type==='B'||type==='C'||type==='D') Object.assign(payload, {layers_per_cut:g('add-lay-'+zE),qty_per_pair:g('add-qty-'+zE),standard_time:g('add-std-'+zE),actual_operators:g('add-act-'+zE)});
+  else Object.assign(payload, {standard_time:g('add-std-'+zE)});
+  const r = await fetch('/api/ie/cell/add_row', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const j = await r.json();
+  if (j.ok) loadSegment(SEG); else alert('新增失敗: '+(j.error||''));
+}
+
+function cancelAddCuttingRow(zone) {
+  document.getElementById('tbody-cut-'+esc(zone))?.querySelector('.add-row-inline')?.remove();
+}
+
+
+// ── Generic zone card (stitching / assembly / stf / WS / _summary) ─────────────
+function renderZoneCard(z, seg, eolr) {
+  const zone = z.zone;
+  const cols = getZoneCols(seg, zone);
+  const isSummary = zone === '_summary';
+  const isWS      = zone === WS;
+  const offlines  = OFFLINE_MAP[seg] || [];
+  const isOffline = offlines.includes(zone) && !isWS;
+  const isLocked  = z.rows.length > 0 && z.rows.every(r => r.is_locked);
+  const hasPending = z.rows.some(r => r.flag === '待手工');
+
+  const hdrCls = isWS ? 'zone-header ws' : isOffline ? 'zone-header offline' : 'zone-header';
+  const zLabel = esc(zoneLabel(zone, seg));
+  const zoneJ  = esc(JSON.stringify(zone));
+
+  let h = `<div class="zone-card"><div class="${hdrCls}">
+    <div class="zone-left">
+      <span class="zone-name">${zLabel}</span>
+      <span class="zone-count">${z.rows.length} 道</span>
+      ${isLocked   ? '<span class="badge badge-lock">鎖定</span>' : ''}
+      ${isWS       ? '<span class="badge badge-ws">Water Spider</span>' : ''}
+      ${isOffline  ? '<span class="badge badge-off">離線統計</span>' : ''}
+      ${hasPending ? '<span class="badge badge-pend">待手工</span>' : ''}
+    </div>
+    <div class="zone-actions">${(CAN_EDIT && !isSummary && !isWS) ? `<button class="btn-import" onclick="openImportModal(${zoneJ},${esc(JSON.stringify(seg))})">⬇ 匯入</button>` : ''}</div>`;
+
+  // Task IE-3：只關 .zone-header——原本這裡多關了一層，等於在加表格前就把 .zone-card 收掉，
+  // 導致 .zone-body(整張表) 變成 .zone-card 的兄弟而非子元素；.zone-card 的 border+overflow:hidden
+  // 只框住標題列、表格露在框外。收尾的 `h += '</div>'` 才是 .zone-card 的收尾。
+  // （裁斷段 renderCuttingZoneCard 巢狀本來就正確，不動。）
+  h += `</div>`;
+
+  if (isSummary) {
+    const total = calcHandTotal(z);
+    h += `<div class="hand-total">
+      <div class="hand-total-label">∑ 手工理論人數（非裁斷機）</div>
+      <div class="hand-total-val" id="handTotalVal">${fmtNum(total)}</div>
+    </div>`;
+  } else {
+    const segJ = esc(JSON.stringify(seg));
+    h += '<div class="zone-body"><table class="proc-table"><thead><tr>';
+    h += `<th style="width:22px"></th>`;
+    for (const col of cols) {
+      const isLeft = col === 'process_name' || col === 'part_name';
+      const cls = (col === 'theory_operators' || col === 'production_target') ? 'th-theory' : col === 'actual_operators' ? 'th-actual' : isLeft ? 'left' : '';
+      // Task J：STF 段共用表頭覆蓋（含三語 data-*，供 setLang 即時切換）
+      const ov = (SEG_COL_LABELS[seg] || {})[col];
+      let lbl, langAttr = '';
+      if (ov) {
+        lbl = ov[LANG] || ov.zh;
+        langAttr = ` data-seg-th data-zh="${esc(ov.zh)}" data-en="${esc(ov.en)}" data-vi="${esc(ov.vi)}"`;
+      } else {
+        lbl = COL_LABELS[col] || col;
+      }
+      h += `<th${cls ? ` class="${cls}"` : ''}${langAttr}>${lbl}</th>`;
+    }
+    h += `</tr></thead><tbody id="tbody-gen-${esc(zone)}">`;
+
+    // Pre-compute group sizes for rowspan
+    const gSize = new Map(), gFirst = new Map();
+    for (const row of z.rows) {
+      if (row.group_info) {
+        const gid = row.group_info.group_id;
+        if (!gFirst.has(gid)) gFirst.set(gid, row.id);
+        gSize.set(gid, (gSize.get(gid) || 0) + 1);
+      }
+    }
+
+    for (const row of z.rows) {
+      h += '<tr>';
+      h += row.is_locked
+        ? '<td class="del-cell"></td>'
+        : `<td class="del-cell"><button class="btn-ins" onclick="insertRowAfter(${row.id})" title="在此列下方插入工序">插</button><button class="btn-del" onclick="deleteRow(${row.id})" title="刪除">×</button></td>`;
+      for (const col of cols) {
+        if (col === 'actual_operators' && row.group_info) {
+          const gid = row.group_info.group_id;
+          if (gFirst.get(gid) === row.id) {
+            h += renderGroupActualCell(row.group_info, gSize.get(gid) || 1, zone, seg);
+          } else {
+            h += renderGroupPlaceholder();
+          }
+        } else {
+          h += renderCell(row, col, zone, seg, eolr);
+        }
+      }
+      h += '</tr>';
+    }
+    h += renderAddTriggerRow(zone, seg);
+    h += renderZoneTotalRow(z, seg, zone, eolr, cols);
+    h += '</tbody></table></div>';
+  }
+  h += '</div>';
+  return h;
+}
+
+function renderCell(row, col, zone, seg, eolr) {
+  const val = row[col];
+  const pid = row.id;
+  const locked = row.is_locked;
+
+  if (col === 'process_name') {
+    const isVi = LANG === 'vi' && row.process_name_vi;
+    const main = esc(isVi ? row.process_name_vi : (row.process_name || ''));
+    const sub  = isVi ? `<div style="font-size:9px;color:#aaa;margin-top:1px">${esc(row.process_name || '')}</div>` : '';
+    return `<td class="name" data-pid="${pid}" data-zh="${esc(row.process_name||'')}" data-vi="${esc(row.process_name_vi||'')}">${main}${sub}</td>`;
+  }
+
+  if (col === 'part_name') return `<td class="name" style="color:#888;font-size:10px">${esc(val ?? '')}</td>`;
+
+  if (col === 'equipment_type') {
+    // 設備種類：選項來自可管理清單 EQUIP_TYPES(/api/equipment_types，init 快取一次)。
+    // 即時存 onchange → ie_process（survives reload/merge/另存複製）。
+    const cur = val ?? '';
+    const base = Array.isArray(EQUIP_TYPES) ? EQUIP_TYPES : [];
+    // 第一項空白「-」(可不選) + API 選項 + 當前值若不在清單也保留(相容舊資料)
+    const opts = ['', ...base, ...(cur && !base.includes(cur) ? [cur] : [])];
+    const o = opts.map(v => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${v === '' ? '-' : esc(v)}</option>`).join('');
+    if (locked) return `<td class="num locked-cell">${esc(cur)}</td>`;
+    return `<td class="num" style="padding:0"><select class="cell-inp" onchange="saveSingleField(this,${pid},'equipment_type')">${o}</select></td>`;
+  }
+
+  if (col === 'production_target') {
+    let st = parseFloat(row.standard_time);
+    // Task L：STF 併入 stitching/assembly 的公式路徑（正常時間×(1+寬放/100)）
+    if ((seg === 'stitching' || seg === 'assembly' || seg === 'stf') && row.normal_time != null) {
+      const allow = row.allowance_pct != null ? row.allowance_pct : 10;
+      st = row.normal_time * (1 + allow / 100);
+    }
+    const pt = (!isNaN(st) && st > 0) ? fmtNum(Math.round((3600 / st) * 10) / 10) : '';
+    return `<td class="formula-cell">${pt}</td>`;
+  }
+
+  if (col === 'standard_time') {
+    let computed = val;
+    // Task L：STF 與 stitching/assembly 一致——標準時間=公式(灰底)；normal_time 缺→顯示存值(舊資料相容)
+    if (seg === 'stitching' || seg === 'assembly' || seg === 'stf') {
+      if (row.normal_time != null) {
+        const allow = row.allowance_pct != null ? row.allowance_pct : 10;
+        computed = row.normal_time * (1 + allow / 100);
+      }
+      const display = computed != null ? fmtNum(parseFloat(computed.toFixed(4))) : '';
+      return `<td class="formula-cell">${display}</td>`;
+    }
+    const display = computed != null ? fmtNum(parseFloat(computed.toFixed(4))) : '';
+    return `<td class="formula-cell">${display}</td>`;
+  }
+
+  if (col === 'theory_operators') {
+    let st;
+    if (seg === 'stitching' || seg === 'assembly' || seg === 'stf') {
+      st = (row.normal_time != null)
+        ? row.normal_time * (1 + (row.allowance_pct != null ? row.allowance_pct : 10) / 100)
+        : parseFloat(row.standard_time);
+    } else {
+      st = parseFloat(row.standard_time);
+    }
+    const stNum = parseFloat(st);
+    const th = (!isNaN(stNum) && stNum > 0) ? fmtNum(stNum / (3600 / eolr)) : '';
+    return `<td class="formula-cell theory-cell" data-pid="${pid}" data-stdtime="${stNum || ''}" data-zone="${esc(zone)}">${th}</td>`;
+  }
+
+  if (col === 'actual_operators') {
+    // group_info rows are handled by group-aware callers (renderZoneCard/renderCuttingRow); skip here
+    if (row.group_info) return '';
+    if (locked) return `<td class="actual-cell locked-cell">${fmtNum(val)}</td>`;
+    if (row.flag === '待手工') return `<td class="actual-cell" style="background:#fff3e0;color:#e65100;text-align:center">⚠ 待手工</td>`;
+    if (zone === WS) {
+      return `<td class="actual-cell" style="padding:0"><input class="cell-inp" style="font-weight:600" value="${fmtNum(val)}" onblur="saveSingleActual(this,${pid})" onkeydown="if(event.key==='Enter')this.blur()"></td>`;
+    }
+    const zoneJ = esc(JSON.stringify(zone));
+    const segJ  = esc(JSON.stringify(seg));
+    return `<td class="actual-cell" style="padding:2px 4px">
+      <div style="display:flex;align-items:center;gap:2px;justify-content:flex-end">
+        <input type="text" class="cut-act-inp" value="${fmtNum(val)}" placeholder=""
+          onblur="saveSingleActual(this,${pid})"
+          onkeydown="if(event.key==='Enter')this.blur()">
+        <button class="cut-merge-btn" onclick="openMergeModal(${zoneJ},${pid},${segJ})" title="合併多工序">合</button>
+      </div></td>`;
+  }
+
+  if (col === 'allowance_pct') {
+    const defaultAllow = (seg === 'stitching' || seg === 'assembly' || seg === 'stf') ? 10 : null;  // Task L
+    const display = val != null ? fmtNum(val) : (defaultAllow != null ? fmtNum(defaultAllow) : '');
+    if (locked) return `<td class="num locked-cell">${display}</td>`;
+    return `<td class="num" style="padding:0"><input class="cell-inp" value="${display}" onblur="commitEditStatic(this,${pid},'allowance_pct')" onkeydown="if(event.key==='Enter')this.blur()"></td>`;
+  }
+
+  if (EDITABLE_COLS.has(col)) {
+    if (locked) return `<td class="num locked-cell">${fmtNum(val)}</td>`;
+    return `<td class="num" style="padding:0"><input class="cell-inp" value="${fmtNum(val)}" onblur="commitEditStatic(this,${pid},'${col}')" onkeydown="if(event.key==='Enter')this.blur()"></td>`;
+  }
+
+  return `<td class="num">${fmtNum(val)}</td>`;
+}
+
+function zoneLabel(z, seg) {
+  if (seg === 'assembly' && z === WS) return '水蜘蛛/品包';  // assembly WS 顯示水蜘蛛/品包(內部值不變)
+  const m = {'_summary':'∑ 手工小計','待分區':'[待分區]','水蜘蛛':'水蜘蛛 (WS)','折边':'折邊組'};
+  return m[z] || z;
+}
+
+function calcHandTotal(summaryZone) {
+  if (!DATA) return 0;
+  const divisor = 3600 / EOLR;
+  let total = 0;
+  for (const z of DATA.zones) {
+    if (z.zone === '_summary' || z.zone === '待分區' || MACHINE_ZONES.has(z.zone) || z.zone === WS) continue;
+    for (const row of z.rows) {
+      const st = parseFloat(row.standard_time);
+      if (!isNaN(st) && st > 0) total += st / divisor;
+    }
+  }
+  return total;
+}
+
+// ── Task IE-2：後製分組欄位（每組＝標時 + 理論人數，各自獨立小計，橫向對齊該組）──────
+// 顯示順序須與 _cutHead / renderCuttingRow 完全一致，總計才會對齊該組。
+const POST_ALL = ['post_marking_std','post_skiving_std','post_attach_std','post_edge_std','post_heat_std','post_polish_std'];
+// 各 zone type 實際渲染的後製分組（A=6組含磨皮 / B=5組 / D=烘鞋垫+轉印鞋垫 / 其餘無）
+function postFieldsOf(type) {
+  if (type === 'A') return POST_ALL;                                        // 印线画线/削皮/贴补强/涂边烘毛边/热压/磨皮
+  if (type === 'B') return POST_ALL.slice(0, 5);                            // 同上不含磨皮
+  if (type === 'D') return ['post_marking_std','post_skiving_std'];         // 烘鞋垫 / 轉印鞋垫
+  return [];
+}
+
+// ── 區塊總計 ── 加總該區塊 標準時間 / 理論人數 / 實際人數（唯讀公式，空值當0）──────
+// 每列 standard_time 依各製程/區塊的顯示公式推算（與 renderCell / renderCuttingRow 一致）。
+function _rowStd(row, seg, zone) {
+  if (seg === 'cutting') {
+    if (zone === '裁斷機') {
+      const lay = parseFloat(row.layers_per_cut), qty = parseFloat(row.qty_per_pair), cph = parseFloat(row.cut_per_hour);
+      const il  = parseFloat(row.interlock_cut) || 1;
+      return (lay > 0 && qty > 0 && cph > 0) ? (3600 / cph / lay * qty * 1.0 / il) : NaN;   // Task H: ÷連刀
+    }
+    return parseFloat(row.standard_time);   // 裁斷手工/ATOM/EMMA/Laser… 手工標時
+  }
+  // Task L：STF 併入 stitching/assembly 公式（正常時間×(1+寬放/100)，缺 normal_time→存值）
+  if (seg === 'stitching' || seg === 'assembly' || seg === 'stf') {
+    return (row.normal_time != null)
+      ? row.normal_time * (1 + (row.allowance_pct != null ? row.allowance_pct : 10) / 100)
+      : parseFloat(row.standard_time);
+  }
+  return parseFloat(row.standard_time);
+}
+// 加總一個區塊；合併群組的人數只計一次（與畫面 rowspan 顯示一致）。空/NULL 當 0，不 NaN。
+function calcZoneTotals(z, seg, zone, eolr) {
+  const divisor = 3600 / eolr;
+  let std = 0, theory = 0, actual = 0;
+  // Task IE-2：後製各分組獨立小計（空/NULL 當 0）
+  const post = {};
+  for (const f of POST_ALL) post[f] = { std: 0, theory: 0 };
+  const seen = new Set();
+  const rows = (z && z.rows) || [];
+  for (const row of rows) {
+    if (row.flag === 'deleted') continue;
+    const st = _rowStd(row, seg, zone);
+    if (!isNaN(st) && st > 0) { std += st; theory += st / divisor; }
+    for (const f of POST_ALL) {
+      const pv = parseFloat(row[f]);
+      if (!isNaN(pv) && pv > 0) { post[f].std += pv; post[f].theory += pv / divisor; }
+    }
+    if (row.group_info) {
+      const gid = row.group_info.group_id;
+      if (!seen.has(gid)) { seen.add(gid); const hc = parseFloat(row.group_info.headcount); if (!isNaN(hc)) actual += hc; }
+    } else {
+      const a = parseFloat(row.actual_operators);
+      if (!isNaN(a)) actual += a;
+    }
+  }
+  return { std, theory, actual, post };
+}
+// 一般製程（stitching/assembly/stf/WS）總計列：對齊 cols，只在存在的欄放加總。
+function renderZoneTotalRow(z, seg, zone, eolr, cols) {
+  const t = calcZoneTotals(z, seg, zone, eolr);
+  let h = `<tr class="zone-total-row" data-total-seg="${esc(seg)}" data-total-zone="${esc(zone)}"><td class="zt-cell"></td>`;
+  for (const col of cols) {
+    if (col === 'standard_time')          h += `<td class="formula-cell zt-cell zt-std">${fmtNum(t.std)}</td>`;
+    else if (col === 'theory_operators')  h += `<td class="formula-cell zt-cell zt-theory">${fmtNum(t.theory)}</td>`;
+    else if (col === 'actual_operators')  h += `<td class="formula-cell zt-cell zt-actual">${fmtNum(t.actual)}</td>`;
+    else if (col === 'process_name')      h += `<td class="zt-cell zt-title">總計</td>`;
+    else                                  h += `<td class="zt-cell"></td>`;
+  }
+  return h + '</tr>';
+}
+// 裁斷製程總計列：依 zone type 的欄位排列放加總（其餘欄空）。
+function renderCuttingTotalRow(z, zone, type, eolr) {
+  const t   = calcZoneTotals(z, 'cutting', zone, eolr);
+  const std = `<td class="formula-cell zt-cell zt-std">${fmtNum(t.std)}</td>`;
+  const th  = `<td class="formula-cell zt-cell zt-theory">${fmtNum(t.theory)}</td>`;
+  const ac  = `<td class="formula-cell zt-cell zt-actual">${fmtNum(t.actual)}</td>`;
+  const E   = `<td class="zt-cell"></td>`;
+  // Task IE-2：後製分組小計——每組 2 格(標時/理論人數)，格數與表頭分組完全一致 → 橫向對齊該組
+  const postT = (fields) => fields.map(f =>
+      `<td class="formula-cell zt-cell zt-post-std" data-total-field="${f}">${fmtNum(t.post[f].std)}</td>`
+    + `<td class="formula-cell zt-cell zt-post-theory" data-total-field="${f}">${fmtNum(t.post[f].theory)}</td>`
+  ).join('');
+  // Task H: 裁斷手工(M) 無材料欄 → lead 只有 del + 總計(name)
+  const lead = (type === 'M')
+    ? E + `<td class="zt-cell zt-title">總計</td>`
+    : E + E + `<td class="zt-cell zt-title">總計</td>`;   // del, mat_cat, name
+  let mid, tail = '';
+  if (type === 'A')      { mid = E + E + E + E + std + th + ac; tail = postT(postFieldsOf('A')); } // 層/件/刀/連刀 + 6 組後製
+  else if (type === 'M') { mid = std + th + ac; }                  // 裁斷手工: 標時/理論/要求人數
+  else if (type === 'B') { mid = E + E + std + th + ac;     tail = postT(postFieldsOf('B')); }
+  else if (type === 'C') { mid = E + E + std + th + ac; }
+  else if (type === 'D') { mid = E + E + std + th + ac;     tail = postT(postFieldsOf('D')); }
+  else                   { mid = std + th; }                       // type E: 只有 std/theory
+  return `<tr class="zone-total-row" data-total-seg="cutting" data-total-zone="${esc(zone)}">${lead}${mid}${tail}</tr>`;
+}
+// 即時更新某區塊總計（填值/合併未 reload 時用）
+function refreshZoneTotals(seg, zone) {
+  if (!DATA || !DATA.zones) return;
+  const z = DATA.zones.find(x => x.zone === zone);
+  if (!z) return;
+  const t = calcZoneTotals(z, seg, zone, EOLR);
+  const tr = [...document.querySelectorAll('.zone-total-row')]
+    .find(r => r.dataset.totalSeg === seg && r.dataset.totalZone === zone);
+  if (!tr) return;
+  const s = tr.querySelector('.zt-std');    if (s) s.textContent = fmtNum(t.std);
+  const h = tr.querySelector('.zt-theory'); if (h) h.textContent = fmtNum(t.theory);
+  const a = tr.querySelector('.zt-actual'); if (a) a.textContent = fmtNum(t.actual);
+  // Task IE-2：後製各分組小計即時更新
+  tr.querySelectorAll('.zt-post-std').forEach(td => {
+    const f = td.dataset.totalField; if (t.post[f]) td.textContent = fmtNum(t.post[f].std);
+  });
+  tr.querySelectorAll('.zt-post-theory').forEach(td => {
+    const f = td.dataset.totalField; if (t.post[f]) td.textContent = fmtNum(t.post[f].theory);
+  });
+}
+function refreshAllZoneTotals() {
+  if (!DATA || !DATA.zones) return;
+  const seg = DATA.segment || SEG;
+  for (const z of DATA.zones) refreshZoneTotals(seg, z.zone);
+}
+// 由 process id 反查 DATA 中的列（供即時更新總計時同步資料模型）
+function findDataRow(pid) {
+  if (!DATA || !DATA.zones) return null;
+  for (const z of DATA.zones) {
+    for (const row of (z.rows || [])) if (row.id === pid) return { z, row };
+  }
+  return null;
+}
+
+function recalcCuttingStdByPid(pid) {
+  const stdCell = document.querySelector(`.cutting-std-a[data-pid="${pid}"]`);
+  const thCell  = document.querySelector(`.cutting-th-a[data-pid="${pid}"]`);
+  if (!stdCell) return;
+  const tr = stdCell.closest('tr');
+  let lay = NaN, qty = NaN, cph = NaN;
+  tr.querySelectorAll('input.cell-inp[data-cfield]').forEach(inp => {
+    const v = parseFloat(inp.value);
+    if (inp.dataset.cfield === 'layers_per_cut') lay = v;
+    if (inp.dataset.cfield === 'qty_per_pair')   qty = v;
+    if (inp.dataset.cfield === 'cut_per_hour')   cph = v;
+  });
+  const selIl = tr.querySelector('select.cut-interlock');
+  const il    = selIl ? (parseFloat(selIl.value) || 1) : (parseFloat(findDataRow(pid)?.row?.interlock_cut) || 1);
+  const divisor = 3600 / EOLR;
+  if (lay > 0 && qty > 0 && cph > 0) {
+    const std = 3600 / cph / lay * qty * 1.0 / il;   // Task H: ÷連刀
+    stdCell.textContent = fmtNum(std);
+    if (thCell) { thCell.dataset.stdtime = std; thCell.textContent = fmtNum(std / divisor); }
+  } else {
+    stdCell.textContent = '';
+    if (thCell) { thCell.dataset.stdtime = ''; thCell.textContent = ''; }
+  }
+  // 同步 DATA 並即時更新該區塊總計（裁斷機 typeA 現場改層/件/刀數/連刀）
+  const dr = findDataRow(pid);
+  if (dr) {
+    dr.row.layers_per_cut = isNaN(lay) ? null : lay;
+    dr.row.qty_per_pair   = isNaN(qty) ? null : qty;
+    dr.row.cut_per_hour   = isNaN(cph) ? null : cph;
+    dr.row.interlock_cut  = il;
+    refreshZoneTotals(DATA.segment || SEG, dr.z.zone);
+  }
+}
+
+// Task IE-2：後製標時手工輸入 → 即時重算該格理論人數、同步 DATA、即時更新該組小計。
+// 不 reload（迴歸 Task D flush：不丟未存編輯）。空值→理論人數空、小計當 0。
+function recalcPostByPid(pid, fld) {
+  const inp = document.querySelector(`input[data-pfield="${fld}"][data-pid="${pid}"]`);
+  if (!inp) return;
+  const v  = parseFloat(inp.value);
+  const th = document.querySelector(`td[data-pfield-th="${fld}"][data-pid="${pid}"]`);
+  if (th) {
+    const okv = !isNaN(v) && v > 0;
+    th.dataset.poststd = okv ? v : '';
+    th.textContent     = okv ? fmtNum(v / (3600 / EOLR)) : '';
+  }
+  const dr = findDataRow(pid);
+  if (dr) {
+    dr.row[fld] = isNaN(v) ? null : v;
+    refreshZoneTotals(DATA.segment || SEG, dr.z.zone);
+  }
+}
+
+// Task H 連刀下拉 onchange：即時重算 std/theory + 區塊總計，並即時存值（不 reload → 不丟未存編輯）
+function onInterlockChange(pid, val) {
+  const dr = findDataRow(pid);
+  if (dr) dr.row.interlock_cut = parseInt(val) || 1;
+  recalcCuttingStdByPid(pid);
+  const sel = document.querySelector(`select.cut-interlock[data-pid="${pid}"]`);
+  if (sel) saveSingleField(sel, pid, 'interlock_cut');
+}
+
+function updateTheoryAndTotal() {
+  const divisor = 3600 / EOLR;
+  let total = 0;
+  document.querySelectorAll('.theory-cell[data-stdtime]').forEach(el => {
+    const st = parseFloat(el.dataset.stdtime);
+    if (!isNaN(st) && st > 0) {
+      const th = st / divisor;
+      el.textContent = fmtNum(th);
+      const zone = el.dataset.zone;
+      if (zone && !MACHINE_ZONES.has(zone) && zone !== WS && zone !== '_summary' && zone !== '待分區') {
+        total += th;
+      }
+    } else {
+      el.textContent = '';
+    }
+  });
+  // Update cutting post-process ops cells
+  document.querySelectorAll('.th-post-ops-cell[data-poststd]').forEach(el => {
+    const ps = parseFloat(el.dataset.poststd);
+    el.textContent = (!isNaN(ps) && ps > 0) ? fmtNum(parseFloat((ps / divisor).toFixed(4))) : '';
+  });
+  const ht = document.getElementById('handTotalVal');
+  if (ht) ht.textContent = fmtNum(total);
+  // EOLR 切換 → 理論人數變 → 區塊總計跟著重算
+  refreshAllZoneTotals();
+}
+
+// ── EOLR toggle ───────────────────────────────────────────────────────────────
+function setEolr(v) {
+  if (EOLR === v) return;
+  EOLR = v;
+  document.getElementById('eolr60').classList.toggle('active', v === 60);
+  document.getElementById('eolr120').classList.toggle('active', v === 120);
+  document.getElementById('eolrBadge').textContent = 'EOLR ' + v;
+  updateTheoryAndTotal();
+  if (SEG === 'sum_c2b') loadSumC2b();   // SUM_C2B 頁：EOLR 變 → target_output 變 → 重抓
+}
+
+// ── Language toggle ───────────────────────────────────────────────────────────
+function setLang(l) {
+  LANG = l;
+  localStorage.setItem('ie_lang', l);
+  applyLangUI(l);
+  // Update name cells in-place — never re-render (would wipe unsaved inputs)
+  document.querySelectorAll('td.name[data-zh]').forEach(td => {
+    const zh = td.dataset.zh || '';
+    const vi = td.dataset.vi || '';
+    const show = (l === 'vi' && vi) ? vi : zh;
+    if (l === 'vi' && vi) {
+      td.innerHTML = show + `<div style="font-size:9px;color:#aaa;margin-top:1px">${zh}</div>`;
+    } else {
+      td.textContent = zh;
+    }
+  });
+  // Task J：STF 共用表頭（EOLR=190 實際人數）三語即時切換，不 re-render
+  document.querySelectorAll('th[data-seg-th]').forEach(th => {
+    th.textContent = th.dataset[l] || th.dataset.zh || th.textContent;
+  });
+}
+function applyLangUI(l) {
+  const isVi = (l === 'vi');
+  document.getElementById('langZH').className = 'tg-btn' + (!isVi ? ' lang-active' : '');
+  document.getElementById('langVI').className  = 'tg-btn' + (isVi  ? ' lang-active' : '');
+}
+
+// ── Read-only enforcement ─────────────────────────────────────────────────────
+function applyReadOnly() {
+  CAN_EDIT = false;
+  applyReadOnlyDOM();
+}
+// Task I：角色感知全灰渲染。read_only 或無權 editor（CAN_EDIT=false）→
+// 手工格/下拉一律變灰底純文字（含連刀 select），所有操作鈕不顯示。後端 403 為第二層防線。
+function applyReadOnlyDOM() {
+  const mc = document.getElementById('mainContent');
+  if (!mc) return;
+  // 1) 手工輸入格 / 下拉（含連刀）→ 灰底純文字，不渲染 input/select
+  mc.querySelectorAll('input,textarea,select').forEach(el => {
+    if (el.type === 'checkbox' || el.type === 'radio') { el.disabled = true; el.style.pointerEvents = 'none'; return; }
+    let val;
+    if (el.tagName === 'SELECT') { const o = el.options[el.selectedIndex]; val = o ? o.text : el.value; }
+    else val = el.value;
+    const span = document.createElement('span');
+    span.textContent = (val == null ? '' : String(val));
+    span.style.cssText = 'color:#000;font-size:11px';
+    const td = el.closest('td');
+    if (td) { td.classList.add('formula-cell'); td.replaceChildren(span); }
+    else el.replaceWith(span);
+  });
+  // 2) 所有操作鈕一律不顯示：插/×/合/內聯確認/匯入/＋新增觸發列
+  mc.querySelectorAll('button.btn-del,button.btn-ins,button.cut-merge-btn,button.btn-inline-ok,button.btn-import,button.btn-add,.add-trigger-row,.add-row-inline').forEach(el => { el.style.display = 'none'; });
+  // 3) 可點編輯格（mat_cat 等）拔掉 onclick
+  mc.querySelectorAll('[onclick]').forEach(el => { el.removeAttribute('onclick'); el.style.cursor = 'default'; });
+  // 4) 頂部操作入口一律不顯示：儲存▼ / 送審 / 取消審核 / 設為鎖定版
+  ['saveDropdown','btn-submit-review','btn-withdraw-review','btn-approve-stage'].forEach(id => {
+    const e = document.getElementById(id); if (e) e.style.display = 'none';
+  });
+}
+
+// ── SUM_C2B 彙總 ── 唯讀，數值來自後端 get_ie_sum（/api/ie/<hid>/sum）────────────
+const SUM_DASH = '—';
+function _sumMP(v) {   // MP(Ops)：實數(含0)顯示數字；null/NaN→—
+  if (v == null || isNaN(v)) return SUM_DASH;
+  const n = Number(v);
+  return Number.isInteger(n) ? String(n) : parseFloat(n.toFixed(1)).toString();
+}
+function _sumPPH(v) {  // PPH：null(MP=0)→— 不 NaN
+  if (v == null || isNaN(v)) return SUM_DASH;
+  return parseFloat(Number(v).toFixed(2)).toString();
+}
+// 一列：部門 | MP | PPH | E-PPH | Diff PPH | Eff%  （E-PPH 目前無值→Diff/Eff 皆 —）
+function _sumRow(rowCls, label, deptCls, mp, pph, epph) {
+  const P = _sumPPH(pph);
+  const E = (epph == null || isNaN(epph)) ? SUM_DASH : _sumPPH(epph);
+  let diff = SUM_DASH, effHtml = SUM_DASH;
+  if (epph != null && !isNaN(epph) && pph != null && !isNaN(pph) && epph !== 0) {
+    diff = parseFloat((pph - epph).toFixed(2)).toString();
+    const e = pph / epph * 100;
+    const cls = e >= 100 ? 'sumc2b-eff-good' : e >= 90 ? 'sumc2b-eff-warn' : 'sumc2b-eff-bad';
+    effHtml = `<span class="${cls}">${parseFloat(e.toFixed(1))}%</span>`;
+  }
+  return `<tr${rowCls ? ` class="${rowCls}"` : ''}>`
+    + `<td class="${deptCls}">${esc(label)}</td>`
+    + `<td>${_sumMP(mp)}</td><td>${P}</td><td>${E}</td><td>${diff}</td><td>${effHtml}</td></tr>`;
+}
+const SUMC2B_SEG_LABEL = { cutting: 'Cutting', stitching: 'Stitching', assembly: 'Assembly', stf: 'STF' };
+function renderSumC2b(d) {
+  let h = '';
+  for (const seg of ['cutting', 'stitching', 'assembly', 'stf']) {
+    const s = d[seg] || {};
+    h += `<tr class="sumc2b-grp"><td colspan="6">${SUMC2B_SEG_LABEL[seg]}</td></tr>`;
+    // 外移(離線)工序：另列，不併入主線 ∑
+    const offs = (d.offline || []).filter(o => (o.name || '').split('/')[0] === seg);
+    for (const o of offs) {
+      const zn = (o.name || '').split('/').slice(1).join('/') || o.name;
+      h += _sumRow('', '↳ ' + zn + ' (外移)', 'sumc2b-sub-dept', o.operators, o.pph, null);
+    }
+    // 主線 ∑（get_ie_sum 的 seg operators/pph，已排除外移）
+    h += _sumRow('sumc2b-sub', '∑ ' + SUMC2B_SEG_LABEL[seg], 'sumc2b-sub-dept', s.operators, s.pph, null);
+  }
+  const t = d.total || {};
+  h += _sumRow('sumc2b-grand', 'GRAND TOTAL（主線）', 'sumc2b-grand-dept', t.operators, t.pph, null);
+  return h;
+}
+async function loadSumC2b() {
+  const tbody = document.getElementById('sumC2bBody');
+  if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="6" style="padding:18px;color:#8E8E93;text-align:center">載入中…</td></tr>';
+  let d;
+  try {
+    const r = await fetch(`/api/ie/${HID}/sum?eolr=${EOLR}`);
+    d = await r.json();
+  } catch (e) {
+    tbody.innerHTML = '<tr><td colspan="6" style="padding:18px;color:#c00;text-align:center">載入失敗（網路）</td></tr>';
+    return;
+  }
+  if (!d || !d.ok) {
+    tbody.innerHTML = `<tr><td colspan="6" style="padding:18px;color:#c00;text-align:center">無資料：${esc((d && d.error) || '')}</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = renderSumC2b(d);
+}
+
+// ── Segment switch ────────────────────────────────────────────────────────────
+async function switchSeg(seg) {
+  if (!(await flushPendingEdits()).ok) return;   // Task D: 切製程tab前先存未提交編輯
+  SEG = seg;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.seg === seg));
+  const sumPanel    = document.getElementById('sumC2bPanel');
+  const mainContent = document.getElementById('mainContent');
+  if (seg === 'sum_c2b') {
+    mainContent.style.display = 'none';
+    sumPanel.style.display    = 'block';
+    document.getElementById('saveBar').style.display = 'none';
+    loadSumC2b();   // 切到此頁即時重抓 get_ie_sum
+  } else {
+    mainContent.style.display = '';
+    sumPanel.style.display    = 'none';
+    loadSegment(seg);
+  }
+}
+
+// ── Add row (non-cutting: opens modal) ────────────────────────────────────────
+function addRow(zone) {
+  ADD_ZONE = zone;
+  INSERT_AFTER_PID = null;   // 一般新增模式（非插入）
+  document.getElementById('addRowTitle').textContent = '新增工序 — ' + zoneLabel(zone, DATA?.segment);
+  document.getElementById('addProcessName').value = '';
+  document.getElementById('addPartName').value = '';
+  document.getElementById('addTCT').value = '';
+  document.getElementById('addRowModal').style.display = 'flex';
+  setTimeout(() => document.getElementById('addProcessName').focus(), 50);
+}
+function closeAddModal() {
+  document.getElementById('addRowModal').style.display = 'none';
+  ADD_ZONE = null;
+  INSERT_AFTER_PID = null;
+}
+// 在指定工序「下方」插入一列 —— 複用新增 modal，只是進入插入模式
+function insertRowAfter(pid) {
+  INSERT_AFTER_PID = pid;
+  ADD_ZONE = null;
+  document.getElementById('addRowTitle').textContent = '在此列下方插入工序';
+  document.getElementById('addProcessName').value = '';
+  document.getElementById('addPartName').value = '';
+  document.getElementById('addTCT').value = '';
+  document.getElementById('addRowModal').style.display = 'flex';
+  setTimeout(() => document.getElementById('addProcessName').focus(), 50);
+}
+async function submitAddRow() {
+  const name = document.getElementById('addProcessName').value.trim();
+  if (!name) { alert('請輸入工序名稱'); return; }
+  if (!(await flushPendingEdits()).ok) return;   // Task D: 插入/新增前先存未提交編輯
+  const partName = document.getElementById('addPartName').value.trim() || null;
+  const tctVal = document.getElementById('addTCT').value;
+  const tct = tctVal ? parseFloat(tctVal) : null;
+  // 插入模式：走 insert_row（zone/segment 由後端依 after 列推得），否則走一般新增(加在最後)
+  const url = INSERT_AFTER_PID != null ? '/api/ie/cell/insert_row' : '/api/ie/cell/add_row';
+  const body = INSERT_AFTER_PID != null
+    ? { after_process_id: INSERT_AFTER_PID, stage_id: STAGE?.id, user: 'demo',
+        process_name: name, part_name: partName, tct }
+    : { header_id: HID, segment: SEG, zone: ADD_ZONE, stage_id: STAGE?.id, user: 'demo',
+        process_name: name, part_name: partName, tct };
+  const r = await fetch(url, {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(body),
+  });
+  const j = await r.json();
+  if (j.ok) { closeAddModal(); loadSegment(SEG); }
+  else alert((INSERT_AFTER_PID != null ? '插入失敗: ' : '新增失敗: ') + (j.error || ''));
+}
+
+// ── Delete row ────────────────────────────────────────────────────────────────
+async function deleteRow(pid) {
+  if (!confirm('確定刪除此工序？此操作無法復原。')) return;
+  if (!(await flushPendingEdits()).ok) return;   // Task D: 刪除前先存未提交編輯
+  const r = await fetch('/api/ie/cell/delete_row', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({process_id:pid, stage_id:STAGE?.id, user:'demo'}),
+  });
+  const j = await r.json();
+  if (j.ok) loadSegment(SEG);
+  else alert('刪除失敗: ' + (j.error || ''));
+}
+
+// ── 合併人數：Modal + Group Action popup ──────────────────────────────────────
+let MERGE_ZONE = null;
+let MERGE_SEG  = null;
+
+// Render a grouped actual_operators cell with rowspan spanning all merged rows
+function renderGroupActualCell(gi, rowspan, zone, seg) {
+  const zoneJ = esc(JSON.stringify(zone));
+  const segJ  = esc(JSON.stringify(seg));
+  return `<td class="actual-cell group-cell" rowspan="${rowspan}" style="cursor:pointer;vertical-align:middle;text-align:right;background:#fff;color:#1C1C1E;border:1px solid #C7C7CC"
+    onclick="openGroupAction(event,${gi.group_id},${gi.headcount},${zoneJ},${segJ})"
+    title="點擊修改人數或解除合併">${fmtNum(gi.headcount)}</td>`;
+}
+// Non-first rows in a group emit no cell — covered by the rowspan above
+function renderGroupPlaceholder() {
+  return '';
+}
+
+// Mini popup for editing / unmerging an existing group
+function openGroupAction(event, groupId, headcount, zone, seg) {
+  event.stopPropagation();
+  closeGroupAction();
+  const px = Math.min(event.clientX, window.innerWidth - 210);
+  const py = Math.min(event.clientY + 4, window.innerHeight - 130);
+  const p = document.createElement('div');
+  p.id = 'groupActionPopup';
+  p.className = 'group-action-popup';
+  p.style.left = px + 'px';
+  p.style.top  = py + 'px';
+  p.innerHTML = `
+    <div class="gap-title">合併格 · ${esc(zone)}</div>
+    <div class="gap-row">
+      <span class="gap-label">人數</span>
+      <input class="gap-inp" id="gapHc" type="text" value="${headcount}">
+      <button class="gap-btn-save" onclick="saveGroupHc(${groupId})">更新</button>
+    </div>
+    <button class="gap-btn-del" onclick="unmergeGroup(${groupId})">解除合併</button>`;
+  document.body.appendChild(p);
+  const inp = document.getElementById('gapHc');
+  inp.focus(); inp.select();
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter')  saveGroupHc(groupId);
+    if (e.key === 'Escape') closeGroupAction();
+  });
+  setTimeout(() => {
+    document.addEventListener('click', function _cls(ev) {
+      if (!p.contains(ev.target)) { closeGroupAction(); document.removeEventListener('click', _cls); }
+    });
+  }, 0);
+}
+
+function closeGroupAction() {
+  document.getElementById('groupActionPopup')?.remove();
+}
+
+async function saveGroupHc(groupId) {
+  const hcVal = document.getElementById('gapHc')?.value ?? '';
+  const hc = parseFloat(hcVal);
+  if (isNaN(hc) || hc < 0) { alert('請填寫正確人數'); return; }
+  closeGroupAction();
+  if (!(await flushPendingEdits()).ok) return;   // Task D: 更新合併人數前先存未提交編輯
+  const r = await fetch('/api/ie/cell/update_group', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({group_id: groupId, headcount: hc})
+  });
+  const j = await r.json();
+  if (j.ok) loadSegment(SEG);
+  else alert('更新失敗: ' + (j.error || ''));
+}
+
+async function unmergeGroup(groupId) {
+  closeGroupAction();
+  if (!(await flushPendingEdits()).ok) return;   // Task D: 解除合併前先存未提交編輯
+  const r = await fetch('/api/ie/cell/delete_group', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({group_id: groupId})
+  });
+  const j = await r.json();
+  if (j.ok) loadSegment(SEG);
+  else alert('解除失敗: ' + (j.error || ''));
+}
+
+// Merge modal: open for any unmerged actual_operators cell (all segments)
+function openMergeModal(zone, clickedPid, seg) {
+  MERGE_ZONE = zone;
+  MERGE_SEG  = seg || SEG;
+  document.getElementById('mergeModalTitle').textContent = `設定實際人數 — ${zone}`;
+
+  const zoneData = DATA?.zones?.find(z => z.zone === zone);
+  const rows = zoneData?.rows || [];
+
+  // Only show rows that are NOT already in a group (this call is only for unmerged rows)
+  const eligible = rows.filter(r => !r.group_info);
+  const clickedRow = rows.find(r => r.id === clickedPid);
+  const preHc = clickedRow?.actual_operators ?? '';
+
+  const list = document.getElementById('mergeProcList');
+  list.innerHTML = eligible.length
+    ? eligible.map((r, i) => `<div class="proc-check-item">
+        <input type="checkbox" id="mp${i}" value="${r.id}" ${r.id === clickedPid ? 'checked' : ''}>
+        <label for="mp${i}" style="cursor:pointer">${esc(r.process_name || '工序 ' + r.id)}</label>
+      </div>`).join('')
+    : '<div style="color:#aaa;font-size:11px;padding:8px">此區無可合併工序</div>';
+
+  document.getElementById('mergeHeadcount').value = preHc;
+  document.getElementById('mergeModal').style.display = 'flex';
+  setTimeout(() => document.getElementById('mergeHeadcount').focus(), 50);
+}
+
+function closeMergeModal() {
+  document.getElementById('mergeModal').style.display = 'none';
+  MERGE_ZONE = null;
+  MERGE_SEG  = null;
+}
+
+async function submitMerge() {
+  const checked = [...document.querySelectorAll('#mergeProcList input:checked')].map(cb => parseInt(cb.value));
+  const hcStr = document.getElementById('mergeHeadcount').value;
+  if (!checked.length) { alert('請選擇至少一道工序'); return; }
+  if (hcStr === '') { alert('請填寫人數'); return; }
+  const headcount = parseFloat(hcStr);
+  if (isNaN(headcount) || headcount < 0) { alert('請填寫正確人數'); return; }
+  if (!(await flushPendingEdits()).ok) return;   // Task D: 合併前先存未提交編輯(層/件/刀)
+
+  if (checked.length === 1) {
+    // Single process: save directly to actual_operators field
+    const r = await fetch('/api/ie/cell/save', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({cell_id: checked[0], stage_id: STAGE?.id, field: 'actual_operators', value: headcount, user: 'demo_user'})
+    });
+    const j = await r.json();
+    if (j.ok) { closeMergeModal(); loadSegment(SEG); }
+    else alert('儲存失敗: ' + (j.error || ''));
+  } else {
+    // Multiple processes: save to ie_process_group (rowspan display)
+    const r = await fetch('/api/ie/cell/save_group', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({header_id: HID, segment: MERGE_SEG, zone: MERGE_ZONE,
+        stage_id: STAGE?.id, process_ids: checked, headcount, note: ''})
+    });
+    const j = await r.json();
+    if (j.ok) { closeMergeModal(); loadSegment(SEG); }
+    else alert('儲存失敗: ' + (j.error || ''));
+  }
+}
+
+// Cutting WS / direct inline save (blur)
+async function saveSingleActual(inp, pid) {
+  // 版本控制 Step 2: 鎖定版不即時存
+  if (STAGE && STAGE.is_approved) { alert('鎖定版不能覆蓋，請用「另存新階段」建立新版本'); return; }
+  const val = inp.value.trim();
+  if (val === '') return;
+  const r = await fetch('/api/ie/cell/save', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({cell_id: pid, stage_id: STAGE?.id, field: 'actual_operators', value: val, user: 'demo_user'})
+  });
+  const j = await r.json();
+  if (!j.ok) alert('儲存失敗: ' + (j.error || ''));
+  else {
+    inp.style.borderColor = '#007AFF'; setTimeout(() => { inp.style.borderColor = '#C7C7CC'; }, 1500);
+    // 即時更新該區塊總計（實際人數改變）
+    const dr = findDataRow(pid);
+    if (dr) { dr.row.actual_operators = val; refreshZoneTotals(DATA.segment || SEG, dr.z.zone); }
+  }
+}
+
+// Generic instant-save for a single field (e.g. equipment_type select onchange).
+// Unlike saveSingleActual, empty value IS saved (allows clearing back to '-').
+async function saveSingleField(el, pid, field) {
+  // 版本控制 Step 2: 鎖定版不即時存
+  if (STAGE && STAGE.is_approved) { alert('鎖定版不能覆蓋，請用「另存新階段」建立新版本'); return; }
+  const val = el.value;
+  const r = await fetch('/api/ie/cell/save', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({cell_id: pid, stage_id: STAGE?.id, field: field, value: val, user: 'demo_user'})
+  });
+  const j = await r.json();
+  if (!j.ok) alert('儲存失敗: ' + (j.error || ''));
+  else { el.style.borderColor = '#007AFF'; setTimeout(() => { el.style.borderColor = '#C7C7CC'; }, 1500); }
+}
+
+// ── Inline editing ────────────────────────────────────────────────────────────
+function startEdit(td, pid, field) {
+  const cur = td.textContent.trim();
+  td.innerHTML = `<input type="text" value="${esc(cur)}"
+    style="width:100%;box-sizing:border-box;border:1px solid #007AFF;border-radius:2px;padding:1px 4px;font-size:11px;text-align:right;outline:none;background:#fff"
+    onblur="commitEdit(this,${pid},'${field}')"
+    onkeydown="editKey(event,this,${pid},'${field}')">`;
+  td.querySelector('input').focus();
+}
+function startTextEdit(td, pid, field) {
+  const cur = td.textContent.trim();
+  td.innerHTML = `<input type="text" value="${esc(cur)}"
+    style="width:100%;border:1px solid #007AFF;border-radius:2px;padding:1px 3px;font-size:11px;background:#fff;outline:none"
+    onblur="commitEdit(this,${pid},'${field}')"
+    onkeydown="editKey(event,this,${pid},'${field}')">`;
+  td.querySelector('input').focus();
+}
+function editKey(e, inp, pid, field) {
+  if (e.key === 'Enter')  commitEdit(inp, pid, field);
+  if (e.key === 'Escape') { inp.closest('td').textContent = inp.value || ''; }
+}
+function commitEdit(inp, pid, field) {
+  const newVal = inp.value.trim();
+  const td = inp.closest('td');
+  td.textContent = newVal || '';
+  if (!EDITS[pid]) EDITS[pid] = {};
+  EDITS[pid][field] = newVal;
+  td.style.outline = '1px solid #007AFF';
+  updateSaveBar();
+}
+function commitEditStatic(inp, pid, field) {
+  const newVal = inp.value.trim();
+  if (!EDITS[pid]) EDITS[pid] = {};
+  EDITS[pid][field] = newVal;
+  updateSaveBar();
+}
+
+// ── Save bar ──────────────────────────────────────────────────────────────────
+function updateSaveBar() {
+  const count = Object.values(EDITS).reduce((n, f) => n + Object.keys(f).length, 0);
+  document.getElementById('saveBar').style.display = count > 0 ? 'flex' : 'none';
+  const el = document.getElementById('pendingCount');
+  if (el) el.textContent = count;
+}
+async function submitAllEdits() {
+  const btn = document.getElementById('btnSaveAll');
+  btn.disabled = true; btn.textContent = '提交中…';
+  const stageId = STAGE ? STAGE.id : null;
+  let ok = 0, fail = 0;
+  for (const [pid, fields] of Object.entries(EDITS)) {
+    for (const [field, value] of Object.entries(fields)) {
+      const r = await fetch('/api/ie/cell/save', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({cell_id:parseInt(pid), stage_id:stageId, field, value, user:'demo_user'}),
+      });
+      const j = await r.json();
+      j.ok ? ok++ : fail++;
+    }
+  }
+  EDITS = {}; updateSaveBar();
+  btn.disabled = false; btn.textContent = '提交審核';
+  alert(`提交完成：${ok} 項成功，${fail} 項失敗`);
+}
+function showSaveModal() {
+  const count = Object.values(EDITS).reduce((n,f) => n + Object.keys(f).length, 0);
+  if (count === 0) { alert('目前沒有修改項目'); return; }
+  if (confirm(`確認提交 ${count} 項修改至版本「${STAGE?.stage_name || '—'}」？`)) submitAllEdits();
+}
+// ── Task D (2026-07-12 Jim 定案 修法A強化版) ──────────────────────────────────
+// 通用「先存後動」：任何會觸發 loadSegment() 重載的動作（合併/解除/插入/刪除/切tab/
+// 切版本）進來前先呼叫，把未 blur / 未存的層/件/刀等編輯先落地，避免重載清空 EDITS 丟資料。
+// 回傳 {ok, saved, fail}。任一存檔失敗 → ok:false 且「不清空 EDITS」(保留未存資料不丟)。
+async function flushPendingEdits() {
+  // 1) 逼正在編輯中的輸入框 blur → 觸發 onblur(commitEditStatic/commitEdit) 把值寫進 EDITS
+  const ae = document.activeElement;
+  if (ae && typeof ae.blur === 'function' && ae.classList && ae.classList.contains('cell-inp')) ae.blur();
+  const count = Object.values(EDITS).reduce((n, f) => n + Object.keys(f).length, 0);
+  if (count === 0) return { ok: true, saved: 0, fail: 0 };
+  // 2) 鎖定版不能覆蓋(後端會擋)：有未存編輯卻在鎖定版 → 明確擋下、保留、不靜默丟
+  if (STAGE && STAGE.is_approved) {
+    alert('鎖定版不能覆蓋未存的修改，請改用「另存新階段」。未存修改已保留。');
+    return { ok: false, saved: 0, fail: count, locked: true };
+  }
+  const stageId = STAGE ? STAGE.id : null;
+  let ok = 0, fail = 0;
+  const remain = {};
+  for (const [pid, fields] of Object.entries(EDITS)) {
+    for (const [field, value] of Object.entries(fields)) {
+      let good = false;
+      try {
+        const r = await fetch('/api/ie/cell/save', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cell_id: parseInt(pid), stage_id: stageId, field, value, user: 'demo_user' })
+        });
+        const j = await r.json();
+        good = !!j.ok;
+      } catch (e) { good = false; }
+      if (good) ok++;
+      else { fail++; if (!remain[pid]) remain[pid] = {}; remain[pid][field] = value; }  // 失敗的保留
+    }
+  }
+  EDITS = remain;
+  updateSaveBar();
+  if (fail > 0) {
+    alert(`有 ${fail} 項未存修改儲存失敗，已保留、未執行後續操作。請檢查後重試。`);
+    return { ok: false, saved: ok, fail };
+  }
+  return { ok: true, saved: ok, fail: 0 };
+}
+
+async function saveSilent() {
+  // 版本控制 Step 2: 鎖定版不可覆蓋，只能另存新版本
+  if (STAGE && STAGE.is_approved) { alert('鎖定版不能覆蓋，請用「另存新階段」建立新版本'); return; }
+  const count = Object.values(EDITS).reduce((n, f) => n + Object.keys(f).length, 0);
+  if (count === 0) return;
+  const btn = document.getElementById('btnSaveAll');
+  if (btn) { btn.disabled = true; btn.textContent = '儲存中…'; }
+  const stageId = STAGE ? STAGE.id : null;
+  let ok = 0, fail = 0;
+  for (const [pid, fields] of Object.entries(EDITS)) {
+    for (const [field, value] of Object.entries(fields)) {
+      const r = await fetch('/api/ie/cell/save', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({cell_id:parseInt(pid), stage_id:stageId, field, value, user:'demo_user'}),
+      });
+      const j = await r.json();
+      j.ok ? ok++ : fail++;
+    }
+  }
+  EDITS = {};
+  const bar = document.getElementById('saveBar');
+  const msgEl = document.getElementById('saveBarMsg');
+  if (msgEl) msgEl.innerHTML = `<span style="color:#34C759;font-weight:600">已儲存 ✓${fail>0?' ('+fail+' 項失敗)':''}</span>`;
+  if (btn) btn.style.display = 'none';
+  if (bar) {
+    bar.style.display = 'flex';
+    setTimeout(() => {
+      bar.style.transition = 'opacity .5s';
+      bar.style.opacity = '0';
+      setTimeout(() => {
+        bar.style.display = 'none';
+        bar.style.opacity = '1';
+        bar.style.transition = '';
+        if (btn) { btn.style.display = ''; btn.disabled = false; btn.textContent = '儲存'; }
+        updateSaveBar();
+      }, 500);
+    }, 1800);
+  } else {
+    if (btn) { btn.style.display = ''; btn.disabled = false; btn.textContent = '儲存'; }
+  }
+}
+window.addEventListener('beforeunload', e => {
+  const count = Object.values(EDITS).reduce((n, f) => n + Object.keys(f).length, 0);
+  if (count > 0) { e.preventDefault(); e.returnValue = ''; }
+});
+async function newStage() {
+  const name = prompt('請輸入新版本名稱:');
+  if (!name) return;
+  if (!(await flushPendingEdits()).ok) return;   // Task D: 另存新版本前先把目前版本未存編輯存好
+  // 版本控制: 另存新版本 = 複製「當前正在看的版本」的所有工序成獨立副本
+  fetch('/api/ie/stages/' + HID, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({stage_name:name, source_stage_id: STAGE ? STAGE.id : null}),
+  }).then(r=>r.json()).then(async j => {
+    if (j.ok) {
+      // 新版本是「一般版」(未鎖定)；用後端回傳的實際名稱(防呆後可能加序號)
+      STAGE = {id:j.stage_id, stage_name:(j.stage_name || name), is_approved:0};
+      await reloadStages(j.stage_id);
+      // 切到新版本並載入其（複製來的）工序
+      loadSegment(SEG);
+    } else alert('建立失敗: ' + (j.error || ''));
+  });
+}
+
+// ── + trigger row ─────────────────────────────────────────────────────────────
+function renderAddTriggerRow(zone, seg) {
+  const zJ   = esc(JSON.stringify(zone));
+  const segJ = esc(JSON.stringify(seg));
+  const fn   = (seg === 'cutting' && zone !== WS) ? `addCuttingRow(${zJ})` : `addRowInline(${zJ},${segJ})`;
+  return `<tr class="add-trigger-row"><td class="add-trigger-cell"><button class="btn-add-zone" onclick="${fn}">＋</button></td><td colspan="100"></td></tr>`;
+}
+
+// ── Inline add for non-cutting zones ─────────────────────────────────────────
+function addRowInline(zone, seg) {
+  const tbodyId = 'tbody-gen-' + zone;
+  const tbody = document.getElementById(tbodyId);
+  if (!tbody) return;
+  if (tbody.querySelector('.add-row-inline')) { tbody.querySelector('.add-row-inline input')?.focus(); return; }
+  const cols = getZoneCols(seg, zone);
+  if (!cols) return;
+  const zJ   = esc(JSON.stringify(zone));
+  const segJ = esc(JSON.stringify(seg));
+  let cells = `<td class="del-cell"><button class="btn-del" onclick="cancelAddRowInline(${zJ})" title="取消">✕</button></td>`;
+  for (const col of cols) {
+    if (col === 'process_name') {
+      cells += `<td><input class="add-inp" id="add-gen-pname-${esc(zone)}" placeholder="工序名稱" style="min-width:110px"></td>`;
+    } else if (col === 'normal_time') {
+      cells += `<td><input class="add-inp add-num" id="add-gen-nt-${esc(zone)}" type="text" placeholder="正常時間" style="min-width:55px"></td>`;
+    } else if (col === 'allowance_pct') {
+      cells += `<td><input class="add-inp add-num" id="add-gen-ap-${esc(zone)}" type="text" value="10" placeholder="10" style="min-width:35px"></td>`;
+    } else if (col === 'standard_time') {
+      const isFormula = (seg === 'stitching' || seg === 'assembly' || seg === 'stf');  // Task L：STF 標時=公式
+      cells += isFormula
+        ? `<td class="formula-cell" style="font-size:9px">公式</td>`
+        : `<td><input class="add-inp add-num" id="add-gen-std-${esc(zone)}" type="text" placeholder="TCT" style="min-width:55px"></td>`;
+    } else if (col === 'production_target' || col === 'theory_operators') {
+      cells += `<td class="formula-cell" style="font-size:9px">公式</td>`;
+    } else if (col === 'actual_operators') {
+      cells += `<td><input class="add-inp add-num" id="add-gen-act-${esc(zone)}" type="text" placeholder="人數" style="min-width:40px"></td>`;
+    } else {
+      cells += `<td></td>`;
+    }
+  }
+  cells += `<td style="white-space:nowrap;border:1px solid #c8e6c9"><button class="btn-inline-ok" onclick="confirmAddRowInline(${zJ},${segJ})">✓</button></td>`;
+  const tr = document.createElement('tr');
+  tr.className = 'add-row-inline';
+  tr.innerHTML = cells;
+  const trigger = tbody.querySelector('.add-trigger-row');
+  if (trigger) tbody.insertBefore(tr, trigger); else tbody.appendChild(tr);
+  tr.addEventListener('keydown', e => {
+    if (e.key === 'Enter')  confirmAddRowInline(zone, seg);
+    if (e.key === 'Escape') cancelAddRowInline(zone);
+  });
+  document.getElementById('add-gen-pname-' + zone)?.focus();
+}
+
+async function confirmAddRowInline(zone, seg) {
+  const name = document.getElementById('add-gen-pname-' + zone)?.value?.trim();
+  if (!name) { alert('請輸入工序名稱'); return; }
+  if (!(await flushPendingEdits()).ok) return;   // Task D: 新增前先存未提交編輯
+  const payload = {header_id:HID, segment:seg, zone, stage_id:STAGE?.id, user:'demo', process_name:name};
+  const nt  = parseFloat(document.getElementById('add-gen-nt-'  + zone)?.value) || null;
+  const ap  = parseFloat(document.getElementById('add-gen-ap-'  + zone)?.value) || null;
+  const std = parseFloat(document.getElementById('add-gen-std-' + zone)?.value) || null;
+  const act = parseFloat(document.getElementById('add-gen-act-' + zone)?.value) || null;
+  if (nt  != null) payload.normal_time = nt;
+  if (ap  != null) payload.allowance_pct = ap;
+  if (std != null) payload.standard_time = std;
+  if (act != null) payload.actual_operators = act;
+  const r = await fetch('/api/ie/cell/add_row', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(payload),
+  });
+  const j = await r.json();
+  if (j.ok) loadSegment(seg);
+  else alert('新增失敗: ' + (j.error || ''));
+}
+
+function cancelAddRowInline(zone) {
+  const tbody = document.getElementById('tbody-gen-' + zone);
+  if (tbody) tbody.querySelector('.add-row-inline')?.remove();
+}
+
+// ── Custom tooltip（跟隨滑鼠） ────────────────────────────────────────────────
+(function(){
+  const TIP = document.getElementById('cellTip');
+  document.addEventListener('mouseover', e => {
+    const cell = e.target.closest('[data-tip]');
+    if (!cell) { TIP.style.display = 'none'; return; }
+    TIP.textContent = cell.dataset.tip;
+    TIP.style.display = 'block';
+  });
+  document.addEventListener('mousemove', e => {
+    if (TIP.style.display === 'none') return;
+    TIP.style.left = (e.clientX + 14) + 'px';
+    TIP.style.top  = (e.clientY - 32) + 'px';
+  });
+  document.addEventListener('mouseout', e => {
+    if (!e.relatedTarget?.closest('[data-tip]')) TIP.style.display = 'none';
+  });
+})();
+
+// ── Utils ─────────────────────────────────────────────────────────────────────
+function fmtNum(v) {
+  if (v == null) return '';
+  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : parseFloat(v.toFixed(1)).toString();
+  const n = parseFloat(v);
+  return isNaN(n) ? String(v) : (Number.isInteger(n) ? String(n) : parseFloat(n.toFixed(1)).toString());
+}
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Save dropdown ─────────────────────────────────────────────────────────────
+function toggleSaveDropdown() {
+  const m = document.getElementById('saveDropdownMenu');
+  const isOpen = m.style.display !== 'none';
+  m.style.display = isOpen ? 'none' : 'block';
+  if (!isOpen) {
+    setTimeout(() => document.addEventListener('click', _closeSaveDDOutside), 0);
+  }
+}
+function closeSaveDropdown() {
+  document.getElementById('saveDropdownMenu').style.display = 'none';
+  document.removeEventListener('click', _closeSaveDDOutside);
+}
+function _closeSaveDDOutside(e) {
+  if (!e.target.closest('#saveDropdown')) closeSaveDropdown();
+}
+
+// Close merge modal on overlay click
+document.getElementById('mergeModal').addEventListener('click', function(e) {
+  if (e.target === this) closeMergeModal();
+});
+
+// ── IE Zone Import ─────────────────────────────────────────────────────────────
+let _impZone = null, _impSeg = null, _impStep = 1;
+let _impSourceHid = null, _impSourceName = null, _impSourceZone = null;
+let _impSearchTimer = null;
+
+function openImportModal(zone, seg) {
+  _impZone = zone; _impSeg = seg; _impStep = 1;
+  _impSourceHid = null; _impSourceName = null; _impSourceZone = null;
+  document.getElementById('importModalTitle').textContent = `⬇ 匯入工序區塊 — ${zone}`;
+  document.getElementById('impSearchInp').value = '';
+  document.getElementById('impSearchList').innerHTML = '<div class="imp-empty">請輸入關鍵字搜尋</div>';
+  document.getElementById('impSourceLabel').textContent = '';
+  document.getElementById('impZoneList').innerHTML = '<div class="imp-empty">載入中…</div>';
+  document.getElementById('impConfirmText').textContent = '';
+  _impShowStep(1);
+  document.getElementById('importModal').style.display = 'flex';
+  setTimeout(() => document.getElementById('impSearchInp').focus(), 50);
+}
+
+function closeImportModal() {
+  document.getElementById('importModal').style.display = 'none';
+}
+
+function _impShowStep(n) {
+  _impStep = n;
+  [1,2,3].forEach(i => {
+    document.getElementById('impStep' + i).classList.toggle('active', i === n);
+  });
+  document.getElementById('impBtnBack').style.display = n > 1 ? '' : 'none';
+  document.getElementById('impBtnApply').style.display = n === 3 ? '' : 'none';
+}
+
+function impGoBack() {
+  if (_impStep > 1) _impShowStep(_impStep - 1);
+}
+
+function impSearchDebounce() {
+  clearTimeout(_impSearchTimer);
+  _impSearchTimer = setTimeout(impDoSearch, 280);
+}
+
+async function impDoSearch() {
+  const q = document.getElementById('impSearchInp').value.trim();
+  const list = document.getElementById('impSearchList');
+  if (!q) { list.innerHTML = '<div class="imp-empty">請輸入關鍵字搜尋</div>'; return; }
+  list.innerHTML = '<div class="imp-empty">搜尋中…</div>';
+  try {
+    const r = await fetch('/api/ie/import/search?q=' + encodeURIComponent(q) + '&exclude=' + HID);
+    const d = await r.json();
+    if (!d.ok || !d.results.length) {
+      list.innerHTML = '<div class="imp-empty">找不到鞋型</div>'; return;
+    }
+    list.innerHTML = d.results.map(item =>
+      `<div class="imp-item" onclick="impSelectSource(${item.header_id},${esc(JSON.stringify(item.model_name + (item.art ? ' / ' + item.art : '')))})">
+        <div>
+          <div class="imp-item-model">${esc(item.model_name)}</div>
+          ${item.art ? `<div class="imp-item-art">ART: ${esc(item.art)}</div>` : ''}
+        </div>
+      </div>`
+    ).join('');
+  } catch { list.innerHTML = '<div class="imp-empty">搜尋失敗，請重試</div>'; }
+}
+
+async function impSelectSource(hid, label) {
+  _impSourceHid = hid; _impSourceName = label;
+  document.getElementById('impSourceLabel').textContent = '來源：' + label;
+  _impShowStep(2);
+  const list = document.getElementById('impZoneList');
+  list.innerHTML = '<div class="imp-empty">載入中…</div>';
+  try {
+    const r = await fetch('/api/ie/import/zones?source_header_id=' + hid + '&segment=' + encodeURIComponent(_impSeg));
+    const d = await r.json();
+    if (!d.ok || !d.zones.length) {
+      list.innerHTML = '<div class="imp-empty">來源鞋型此製程無資料</div>'; return;
+    }
+    list.innerHTML = d.zones.map(z =>
+      `<div class="imp-item" onclick="impSelectZone(${esc(JSON.stringify(z))})">${esc(z)}</div>`
+    ).join('');
+  } catch { list.innerHTML = '<div class="imp-empty">載入失敗，請重試</div>'; }
+}
+
+function impSelectZone(zone) {
+  _impSourceZone = zone;
+  document.getElementById('impConfirmText').textContent =
+    `將「${_impSourceName}」的【${zone}】區塊匯入到目前鞋型的【${_impZone}】區塊。確定繼續？`;
+  _impShowStep(3);
+}
+
+async function doImport(overwrite) {
+  const btn = document.getElementById('impBtnApply');
+  btn.disabled = true;
+  btn.textContent = '匯入中…';
+  try {
+    const r = await fetch('/api/ie/import/apply', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        target_header_id: HID,
+        source_header_id: _impSourceHid,
+        segment: _impSeg,
+        zone: _impSourceZone,
+        overwrite: overwrite,
+      })
+    });
+    const d = await r.json();
+    if (!d.ok && d.need_confirm) {
+      if (confirm(`目前【${_impZone}】已有資料，匯入將覆蓋現有工序，確定？`)) {
+        btn.disabled = false; btn.textContent = '匯入';
+        doImport(true);
+      } else {
+        btn.disabled = false; btn.textContent = '匯入';
+      }
+      return;
+    }
+    if (!d.ok) { alert('匯入失敗：' + (d.error || '未知錯誤')); btn.disabled = false; btn.textContent = '匯入'; return; }
+    closeImportModal();
+    showToast(`已匯入 ${d.imported_count} 道工序 ✓`);
+    loadSegment(_impSeg);
+  } catch(e) {
+    alert('匯入失敗：' + e); btn.disabled = false; btn.textContent = '匯入';
+  }
+}
+
+function showToast(msg) {
+  let t = document.getElementById('_impToast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = '_impToast';
+    t.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#1C1C1E;color:#fff;padding:8px 20px;border-radius:20px;font-size:12px;font-weight:600;z-index:600;pointer-events:none;opacity:0;transition:opacity .2s';
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.style.opacity = '1';
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => { t.style.opacity = '0'; }, 2500);
+}
+
+init();
+</script>
+</body>
+</html>
