@@ -7,7 +7,9 @@ Step 3: Output gap report xlsx
 import sqlite3, sys, re, os
 sys.stdout.reconfigure(encoding='utf-8')
 
-DB = os.path.join(os.path.dirname(__file__), 'data', 'atlas.db')
+# ATLAS_DB：與 database.py 同一慣例。沒有這行的話，設了 ATLAS_DB 跑匯入會寫進預設庫——
+# 「以為在隔離副本上跑，其實動到正式庫」是不可逆的（坑2-4）。
+DB = os.environ.get('ATLAS_DB') or os.path.join(os.path.dirname(__file__), 'data', 'atlas.db')
 OUT_DIR = os.path.join(os.path.dirname(__file__), 'test_output')
 os.makedirs(OUT_DIR, exist_ok=True)
 

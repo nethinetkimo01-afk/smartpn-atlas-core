@@ -16,7 +16,9 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-DB_PATH    = os.path.join(os.path.dirname(__file__), 'data', 'atlas.db')
+# ATLAS_DB：與 database.py 同一慣例。沒有這行的話，設了 ATLAS_DB 跑匯入會寫進預設庫——
+# 「以為在隔離副本上跑，其實動到正式庫」是不可逆的（坑2-4）。
+DB_PATH    = os.environ.get('ATLAS_DB') or os.path.join(os.path.dirname(__file__), 'data', 'atlas.db')
 # 來源 IE 資料夾：本機路徑，以 SMARTPN_IE_DIRS 提供（os.pathsep 分隔），不寫死於 repo。
 IE_DIRS    = [p for p in os.environ.get('SMARTPN_IE_DIRS', '').split(os.pathsep) if p]
 OUT_DIR    = os.path.join(os.path.dirname(__file__), 'test_output')

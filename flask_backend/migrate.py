@@ -245,6 +245,114 @@ MIGRATIONS = [
                        ON a.process_id = p.id AND a.eolr = e.eolr''',
         ]
     },
+    {
+        'id': 'M013',
+        'desc': 'ie_process / bianche_lean_hc 納入單一真相來源（原只存在於匯入腳本與執行期建表）',
+        # ★為什麼要有這支（坑3：兩條血脈的最後兩塊）：
+        #   ie_process ＝ 標時／實際人數的核心表，但它的 DDL 從來不在 schema.sql、也不在
+        #   MIGRATIONS——只寫在 ie_import_cutting.py:create_table（一支匯入腳本）裡。
+        #   後果：expected_schema()＝schema.sql＋MIGRATIONS **不含 ie_process** →
+        #   開機守門從來沒守過核心表；全新 DB 不跑那支匯入就永遠沒這張表，而守門說一切正常。
+        #   bianche_lean_hc 同病：只由 database._ensure_bianche_ext 在執行期 CREATE IF NOT EXISTS，
+        #   守門不知道它存在 → 指到缺表的庫會被靜默補一張空表 → 編制表回 0（坑2-3）。
+        #   收進來之後：建庫、守門期望、執行期要求 三者共用同一份定義。
+        #
+        # 欄位以現場正式庫的實際 DDL 為準（本表歷年由 ALTER 長出來，非臆造）。
+        # IF NOT EXISTS：既有庫已有此表 → no-op，不動任何現場資料。
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS ie_process (
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                header_id        INTEGER NOT NULL,
+                art              TEXT    NOT NULL,
+                segment          TEXT    NOT NULL,
+                zone             TEXT    NOT NULL,
+                stage            INTEGER NOT NULL DEFAULT 1,
+                seq              INTEGER,
+                process_name     TEXT,
+                process_name_vi  TEXT,
+                process_name_zh  TEXT,
+                part_name        TEXT,
+                flag             TEXT,
+                normal_time      REAL,
+                allowance_pct    REAL,
+                standard_time    REAL,
+                actual_operators REAL,
+                machine          TEXT,
+                cut_per_hour     REAL,
+                qty_per_pair     REAL,
+                layers_per_cut   REAL,
+                tct              REAL,
+                value_type       TEXT,
+                is_locked        INTEGER DEFAULT 0,
+                source_sheet     TEXT,
+                source_row       INTEGER,
+                formula          TEXT,
+                mat_cat          TEXT,
+                post_marking_std REAL,
+                post_marking_ops REAL,
+                post_skiving_std REAL,
+                post_skiving_ops REAL,
+                post_attach_std  REAL,
+                post_attach_ops  REAL,
+                post_edge_std    REAL,
+                post_edge_ops    REAL,
+                post_heat_std    REAL,
+                post_heat_ops    REAL,
+                post_polish_std  REAL,
+                post_polish_ops  REAL,
+                theory_operators REAL,
+                group_info       TEXT,
+                equipment_type   TEXT,
+                stage_id         INTEGER
+            )''',
+            'CREATE INDEX IF NOT EXISTS idx_iep_hdr ON ie_process(header_id)',
+            'CREATE INDEX IF NOT EXISTS idx_iep_seg ON ie_process(segment, zone)',
+            # ★上面的 CREATE TABLE IF NOT EXISTS 只救得了「全新 DB」——對**既有** ie_process
+            #   是 no-op，一根欄位都不會補。這件事很致命，因為 ie_process 一旦進了
+            #   expected_schema，守門就會逐欄檢查它：既有庫只要少一欄就當場拒絕開機，
+            #   而 migrate.py 又補不出來 → 現場升級後直接變磚，且沒有前進的路。
+            #   （實測 2026-07-16：樣本庫的 ie_process 少 group_info/theory_operators，
+            #     只有 CREATE IF NOT EXISTS 時 serve.py exit 3，migrate.py 跑完照樣 exit 3。）
+            #   所以這裡把「後來長出來的欄」逐欄補上。ie_process 歷年是靠 ALTER 長大的，
+            #   欄位順序不重要、缺哪欄才重要。
+            #   重複欄位會丟 duplicate column → apply_all 已統一吞掉，故可安全重跑。
+            'ALTER TABLE ie_process ADD COLUMN process_name_vi TEXT',
+            'ALTER TABLE ie_process ADD COLUMN process_name_zh TEXT',
+            'ALTER TABLE ie_process ADD COLUMN normal_time REAL',
+            'ALTER TABLE ie_process ADD COLUMN allowance_pct REAL',
+            'ALTER TABLE ie_process ADD COLUMN standard_time REAL',
+            'ALTER TABLE ie_process ADD COLUMN actual_operators REAL',
+            'ALTER TABLE ie_process ADD COLUMN machine TEXT',
+            'ALTER TABLE ie_process ADD COLUMN cut_per_hour REAL',
+            'ALTER TABLE ie_process ADD COLUMN qty_per_pair REAL',
+            'ALTER TABLE ie_process ADD COLUMN layers_per_cut REAL',
+            'ALTER TABLE ie_process ADD COLUMN is_locked INTEGER DEFAULT 0',
+            'ALTER TABLE ie_process ADD COLUMN mat_cat TEXT',
+            'ALTER TABLE ie_process ADD COLUMN post_marking_std REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_marking_ops REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_skiving_std REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_skiving_ops REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_attach_std REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_attach_ops REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_edge_std REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_edge_ops REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_heat_std REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_heat_ops REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_polish_std REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_polish_ops REAL',
+            'ALTER TABLE ie_process ADD COLUMN theory_operators REAL',
+            'ALTER TABLE ie_process ADD COLUMN group_info TEXT',
+            'ALTER TABLE ie_process ADD COLUMN equipment_type TEXT',
+            'ALTER TABLE ie_process ADD COLUMN stage_id INTEGER',
+            '''CREATE TABLE IF NOT EXISTS bianche_lean_hc (
+                lean       TEXT NOT NULL,
+                month      TEXT NOT NULL,
+                headcount  REAL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(lean, month)
+            )''',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):

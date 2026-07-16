@@ -157,6 +157,13 @@ def _parse_cols(body):
     return out
 
 
+class SchemaSourceError(RuntimeError):
+    """期望 schema 的真相來源（schema.sql / migrate.py）讀不到或建不起來。
+
+    獨立成一類，讓 check_schema 能把「無法舉證」與「舉證後發現缺表」分開報，
+    但兩者對外都是不通過——fail-closed。"""
+
+
 def expected_schema():
     """現行程式期望的 schema：schema.sql 的 CREATE TABLE ＋ migrate.py MIGRATIONS 的增修。
 
@@ -172,23 +179,40 @@ def expected_schema():
     try:
         with open(SCHEMA_SQL, 'r', encoding='utf-8') as f:
             mem.executescript(f.read())
-    except Exception:
-        pass
+    except Exception as e:
+        # ★不可以 except: pass（坑3）：這裡吞掉例外 → exp 變成空 dict →
+        #   check_schema 逐表比對時一圈都跑不到 → problems 空 → 回報「schema 正常」。
+        #   也就是說：**守門在自己壞掉的時候，會說一切正常**，而且是對每一份 DB 都說。
+        #   讀不到期望 schema ≠ schema 沒問題。無法舉證＝不算過，往外拋讓呼叫端擋下。
+        mem.close()
+        raise SchemaSourceError('讀不到 schema.sql（%s）：%s' % (SCHEMA_SQL, e))
 
     try:
         import importlib.util
         spec = importlib.util.spec_from_file_location('_mig', os.path.join(BASE, 'migrate.py'))
         mig = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mig)
-        for m in getattr(mig, 'MIGRATIONS', []):
-            for stmt in m.get('sql', []):
-                try:
-                    mem.execute(stmt)
-                except Exception:
-                    # duplicate column / already exists → 該欄本來就在 schema.sql 裡，不是問題
-                    pass
-    except Exception:
-        pass
+        migrations = getattr(mig, 'MIGRATIONS', None)
+        if migrations is None:
+            raise SchemaSourceError('migrate.py 沒有 MIGRATIONS')
+    except SchemaSourceError:
+        mem.close()
+        raise
+    except Exception as e:
+        # 同理：migrate.py 掛了就代表期望 schema 只有一半（缺 MIGRATIONS 的增修），
+        # 拿半份期望去比對＝守門把「缺欄」看成「沒缺」。一律擋。
+        mem.close()
+        raise SchemaSourceError('載入 migrate.py 失敗：%s' % e)
+
+    for m in migrations:
+        for stmt in m.get('sql', []):
+            try:
+                mem.execute(stmt)
+            except Exception:
+                # 這層 pass 是對的：duplicate column / already exists ＝ 該欄本來就在
+                # schema.sql 裡，兩份真相來源重疊是預期的，不是錯誤。
+                # 與上面兩個 pass 的差別：這裡失敗不影響期望 schema 的完整性。
+                pass
 
     exp = {}
     for (t,) in mem.execute("SELECT name FROM sqlite_master WHERE type='table'"):
@@ -196,6 +220,9 @@ def expected_schema():
             continue
         exp[t] = {r[1] for r in mem.execute(f'PRAGMA table_info({t})')}
     mem.close()
+    if not exp:
+        # 兩份真相來源都讀到了卻一張表都建不出來 → 內容不對，同樣不能當「沒問題」。
+        raise SchemaSourceError('期望 schema 是空的（schema.sql + MIGRATIONS 建不出任何表）')
     return exp
 
 
@@ -211,10 +238,17 @@ def actual_schema(db_path):
 
 
 def check_schema(db_path):
-    """回傳 (ok, problems, detail)。只驗『該有的有沒有』，多出來的一律放行。"""
+    """回傳 (ok, problems, detail)。只驗『該有的有沒有』，多出來的一律放行。
+
+    期望 schema 建不起來 → 直接判不過（fail-closed，見 expected_schema 的說明）。
+    """
     if not os.path.exists(db_path):
         return False, [f'DB 不存在：{db_path}'], {}
-    exp, act = expected_schema(), actual_schema(db_path)
+    try:
+        exp = expected_schema()
+    except SchemaSourceError as e:
+        return False, ['期望 schema 建構失敗，無法舉證這份 DB 配得上現行程式：%s' % e], {}
+    act = actual_schema(db_path)
     missing_tables, missing_cols = [], []
     for t, cols in exp.items():
         if t not in act:

@@ -1,0 +1,355 @@
+# STATUS — 坑2／坑3 根治
+
+最後更新：2026-07-16 ｜ repo：`Jimforsmartpn/smartpn-core`
+
+本檔只記**實跑過的自測**。每項寫「實跑什麼／斷言什麼／綠或紅」。
+不寫「已完成」——那四個字不構成證據。
+
+重跑方式（fixture 為真實 DB 副本，依入規27 不進 repo）：
+
+```
+cp <正式庫> /tmp/real.db   && ATLAS_DB=/tmp/real.db   python flask_backend/migrate.py
+python flask_backend/db_identity.py --brand production --db /tmp/real.db
+cp <樣本庫> /tmp/sample.db && ATLAS_DB=/tmp/sample.db python flask_backend/migrate.py
+python flask_backend/db_identity.py --brand sample --db /tmp/sample.db
+
+SELFTEST_REAL_DB=/tmp/real.db SELFTEST_SAMPLE_DB=/tmp/sample.db \
+  python flask_backend/tests/selftest_pit2_pit3.py
+```
+
+**測試 fixture 的實際指標**（本輪實測，這組數字本身就是坑2-2 的由來）：
+
+| | ie_process | actual header | actual 總和 | 檔案大小 |
+|---|---|---|---|---|
+| 樣本庫 | 8,295 | 3 | 262.5 | **82 MB** |
+| 正式庫 | 20,434 | 140 | 76,357.19 | **16 MB** |
+
+樣本庫比正式庫**大 5 倍**。2026-07-15 的稽核就是拿「檔案大小≈78MB」當真庫判準而判反的。
+教訓落成程式：`db_identity` 只看內容指標，不看檔案大小。
+
+---
+
+## 總結果：14/14 綠
+
+| # | 項目 | 結果 |
+|---|---|---|
+| 坑2-1a | serve.py 守門：樣本庫冒充正式庫啟動 → 拒絕 | 🟢 |
+| 坑2-1b | serve.py 守門：真庫 → 放行 | 🟢 |
+| 坑2-2a | DB 身分烙印：樣本庫冒充 production → 被擋 | 🟢 |
+| 坑2-2b | DB 身分烙印：內容指紋縮水 → 被擋 | 🟢 |
+| 坑2-2c | DB 身分烙印：未烙印 → 被擋（fail-closed） | 🟢 |
+| 坑2-2d | 破壞者攻：全新安裝 → 開得起來且自動烙印 | 🟢 |
+| 坑2-2e | 破壞者攻：既有 DB 不得被自動烙印 | 🟢 |
+| 坑2-3 | 編制表靜默 0：缺表 → 報錯而非回 0 | 🟢 |
+| 坑2-3b | 破壞者攻：alloc_get_lock 缺表 → 不得竄成 traceback | 🟢 |
+| 坑2-4 | 匯入腳本吃 ATLAS_DB → 寫副本不寫預設庫 | 🟢 |
+| 坑3-1 | expected_schema fail-closed | 🟢 |
+| 坑3-2 | ie_process／bianche_lean_hc 納入單一真相 | 🟢 |
+| 坑3-3 | 半新程式配舊 DB 啟動 → 拒絕且給回滾指令 | 🟢 |
+| 坑3-4 | pull 完卡 409 後斷電重開 → 能回滾、不白畫面 | 🟢 |
+
+---
+
+## 坑2-1　serve.py 守門
+
+**壞在哪**：`guard_or_die` 早就存在，但只有 `app.py` 的 `__main__` 呼叫——而現場跑的是
+`serve.py`（waitress，`start.bat` 啟動的那支），`app.py __main__` 只是開發後備。
+**有守門的是開發路徑，生產路徑裸奔。**
+
+**改了什麼**：`serve.py` 的 `__main__` 補上 schema guard + identity guard，任一不過 → `exit 3`。
+
+### 坑2-1a
+- **實跑**：`ATLAS_DB=<樣本庫 8,295列/3 actual header/82MB> ATLAS_DB_KIND=production python -u serve.py`
+- **斷言**：exit==3、無 `starting on`、**且由身分守門擋下**（被 schema guard 擋下不算過）
+- **結果**：🟢 綠
+```
+exit=3  booted=False  由身分守門擋下=True
+[X] 拒絕啟動：DB 身分驗證失敗（db_identity guard）
+  - I2 身分不符：這份 DB 烙印為 sample，但此處要求 production
+```
+> **這項首輪是假綠。** 第一次跑時 exit=3 通過了，但看訊息是 **schema guard** 擋的——
+> 身分守門根本沒被執行到。原因是樣本庫 schema 落後，第一關就被擋下。
+> 修法：fixture 先跑 `migrate.py` 升到現行 schema，讓待測的那一關真的被執行到；
+> 斷言也加上「必須由身分守門擋下」。**綠燈比紅燈更需要懷疑。**
+
+### 坑2-1b
+- **實跑**：`ATLAS_DB=<正式庫 20,434列/140 actual header> ATLAS_DB_KIND=production python -u serve.py`
+- **斷言**：正常開機、印出 `starting on`、exit != 3（守門不能擋掉正常開機）
+- **結果**：🟢 綠
+```
+exit=-999(逾時仍在跑=正常服務中)  booted=True
+Atlas Data System (waitress, threads=8) starting on http://0.0.0.0:10113
+```
+
+---
+
+## 坑2-2　DB 身分烙印
+
+**壞在哪**：系統根本沒有「這份 DB 是誰」的概念。把樣本庫放到 `data/atlas.db`，
+serve.py 照常開機、頁面照常顯示，只是所有數字都是樣本的——**沒有人會發現**。
+
+**改了什麼**：新增 `flask_backend/db_identity.py`。DB 帶一張 `db_identity` 單列表
+（kind／db_uuid／branded_at／metrics）。驗身三關，fail-closed：
+
+- **I1 有烙印**　　未烙印 → 擋（不知道這是誰 ≠ 這是對的）
+- **I2 身分相符**　kind != `ATLAS_DB_KIND`（預設 production）→ 擋
+- **I3 內容指紋**　現測 vs 烙印時：**只准長大，不准縮水**
+
+> I3 為什麼不是「必須相等」：正常匯入會讓列數增加，要求相等 ＝ 每次匯入都得重烙，
+> 沒人會照做，守門遲早被關掉。但「資料變少」在正式庫沒有正當理由——那是截斷、誤刪、
+> 或有人把小庫改名頂替上來。抓縮水既擋得住換庫，又不擋正常作業。
+
+> 指標值不進 repo：那是真實生產統計＝入規27 定義的真實生產資料，一律存在 DB 自己身上。
+
+### 坑2-2a
+- **實跑**：`python db_identity.py --verify --expect production --db <樣本庫>`
+- **斷言**：exit==1 且指出 I2（不得因「找不到檔案」之類理由假性失敗）
+- **結果**：🟢 綠
+```
+exit=1
+  - I2 身分不符：這份 DB 烙印為 sample，但此處要求 production
+```
+> 首輪這項也是假綠：當時 `db_identity.py` 還不存在，exit=2 是「找不到檔案」，
+> 不是「驗身擋下」。斷言因此改成必須 exit==1 且訊息含 I2。
+
+### 坑2-2b
+- **實跑**：正式庫烙印後刪掉 10,000 列 `ie_process`（20,434→10,434）→ 再驗身
+- **斷言**：exit==1 且指出 I3 內容指紋縮水
+- **結果**：🟢 綠
+```
+exit=1
+  - I3 內容指紋縮水：ie_process_rows 烙印時 20434 → 現在 10434（資料變少＝截斷／誤刪／換庫）
+  - I3 內容指紋縮水：actual_headers 烙印時 140 → 現在 75（資料變少＝截斷／誤刪／換庫）
+  - I3 內容指紋縮水：actual_rows 烙印時 16501 → 現在 8551（資料變少＝截斷／誤刪／換庫）
+```
+
+### 坑2-2c
+- **實跑**：把正式庫的 `db_identity` 表刪掉 → 驗身
+- **斷言**：exit==1 且指出 I1 沒有身分烙印
+- **結果**：🟢 綠
+```
+exit=1
+  - I1 這份 DB 沒有身分烙印（db_identity 缺表或無資料）
+```
+
+### 坑2-2d（破壞者攻）
+- **實跑**：`ATLAS_DB=<不存在的路徑> python -u serve.py`（＝全新安裝）
+- **斷言**：正常開機（不得被 I1 擋死）且該 DB 被自動烙印為 production
+- **結果**：🟢 綠
+```
+exit=-999 booted=True
+身分     ：production
+```
+> **這是我自己挖出來的坑，破壞者攻抓到的。** I1 對「未烙印」一律擋，
+> 但全新安裝建出來的 DB 當然沒有烙印 → 一開機就被自己的守門擋掉 → 新機裝不起來。
+> 這與 `a06de1e` 修過的「全新DB開不了機」是**同一個形狀**：守門的期望與建庫流程不交會。
+> 實測確認：加守門後、加自動烙印前，全新 DB 起 serve.py → `I1` → exit 3。
+> 修法：`init_db` 在 `_is_new` 時自動烙印（與同處 `apply_all` 限定 `_is_new` 同一理由）。
+
+### 坑2-2e（破壞者攻）
+- **實跑**：既有樣本庫（已烙印 sample）→ `ATLAS_DB_KIND=production python -u serve.py`
+- **斷言**：仍須被 I2 擋下（`init_db` 的自動烙印不得覆蓋既有身分）
+- **結果**：🟢 綠
+```
+exit=3 booted=False
+  - I2 身分不符：這份 DB 烙印為 sample，但此處要求 production
+```
+> 配套斷言：自動烙印若對既有 DB 也生效，樣本庫頂替上來就會被自動烙成 production
+> ＝**守門把自己架空**。故限定 `_is_new`。
+
+---
+
+## 坑2-3　編制表靜默 0
+
+**壞在哪**：`_ensure_bianche_ext` 是 `CREATE TABLE IF NOT EXISTS` ×4。
+指到缺表的 DB 時，它會**安靜地補出四張空表**，編制表查出 0 筆、頁面顯示 0 人。
+看起來像「這個月還沒填」，實際是「你連到了錯的 DB」。
+廠務編制表回 0 人會被當成「資料還沒進來」，不會有人去查 DB 對不對。
+
+**改了什麼**：改為「要求存在、缺表即 raise `BiancheSchemaError`」，**絕不自己補建**。
+建表責任移到 `migrate.py` M013（單一真相來源）。
+
+### 坑2-3
+- **實跑**：刪掉正式庫的 `bianche_*` 四張表 → 呼叫 `database.get_bianche_lean_hcs('6.2026')`
+- **斷言**：`ok:False` 且錯誤訊息指出缺哪些表（不得靜默建空表回 0）
+- **結果**：🟢 綠
+
+改之前（實測）：
+```
+{"ok": true, "lean_hc": {}}
+```
+完全正常的成功回應，數字是錯的，沒有任何訊號。
+
+改之後（實測）：
+```
+{"ok": false, "error": "編制表所需的表不存在：bianche_model_manual, bianche_dept_hc,
+ bianche_lean_hc, alloc_lock。這通常代表連到了錯的 DB，或這份 DB 尚未升級。
+ 請確認 ATLAS_DB 指向正確的正式庫，或執行 python flask_backend/migrate.py 升級。"}
+```
+
+### 坑2-3b（破壞者攻）
+- **實跑**：刪掉正式庫的 `alloc_lock` 表 → 呼叫 `database.alloc_get_lock('6.2026')`
+- **斷言**：回 `ok:False`，不得出現未接住的例外
+- **結果**：🟢 綠
+```
+RESULT={"ok": false, "error": "編制表所需的表不存在：alloc_lock。..."}
+```
+> 破壞者攻掃過全部 12 個呼叫點，發現 `alloc_get_lock` 原本**只有 try/finally 沒有 except**——
+> 在「靜默建表」年代不會出事，改成缺表即 raise 之後會竄成 500 traceback。已補 except。
+
+---
+
+## 坑2-4　匯入腳本吃 ATLAS_DB
+
+**壞在哪**：9 支匯入／遷移腳本寫死 `os.path.join(dirname(__file__), 'data', 'atlas.db')`，
+**完全無視 `ATLAS_DB`**。你以為在隔離副本上跑，其實寫進了正式庫——而這不可逆。
+（`import_ds01/02/03_batch` 因為走 `database` 模組所以間接吃得到。）
+
+**改了什麼**：9 支全部改為 `os.environ.get('ATLAS_DB') or os.path.join(...)`，與 `database.py:6` 同慣例。
+
+### 坑2-4
+- **實跑**：`ATLAS_DB=<隔離副本>` 匯入 6 支腳本 → 讀各自解析到的 DB 路徑
+- **斷言**：每一支都解析到隔離副本（不得落在 `flask_backend/data/atlas.db`）
+- **結果**：🟢 綠
+
+改之前（實測）：
+```
+ie_bulk_import → D:\smartpn-core-clean\flask_backend\data\atlas.db   ← 預設庫，不是副本
+```
+改之後（實測）：
+```
+ie_bulk_import         → 副本 ✔
+ie_import_cutting      → 副本 ✔
+ie_stage1_full         → 副本 ✔
+populate_ie_material   → 副本 ✔
+regroup_ob_articles    → 副本 ✔
+migrate_ob_articles    → 副本 ✔
+```
+
+---
+
+## 坑3-1　expected_schema fail-closed
+
+**壞在哪**：`expected_schema()` 讀 `schema.sql` 與載入 `migrate.py` 時各有一個 `except: pass`。
+吞掉例外 → `exp` 變成空 dict → `check_schema` 逐表比對時一圈都跑不到 → `problems` 空 → 回報
+「schema 正常」。也就是說：**守門在自己壞掉的時候，會對每一份 DB 都說一切正常。**
+
+**改了什麼**：兩處改為 raise `SchemaSourceError`；`check_schema` 接住並判不過。
+`exp` 為空也視為不過。（`migrate` 逐句執行的那個 `except: pass` **保留**——
+duplicate column／already exists 是兩份真相來源重疊的預期現象，不影響期望 schema 的完整性。）
+
+### 坑3-1
+- **實跑**：暫時移走 `schema.sql` → `release_gate.check_schema(<正式庫>)`
+- **斷言**：回 False 且說明「無法舉證」（讀不到期望 schema ≠ schema 沒問題）
+- **結果**：🟢 綠
+```
+CHECK_OK=False
+PROBLEMS=["期望 schema 建構失敗，無法舉證這份 DB 配得上現行程式：
+          讀不到 schema.sql（...flask_backend\schema.sql）：[Errno 2] No such file or directory"]
+```
+
+---
+
+## 坑3-2　ie_process／bianche_lean_hc 納入單一真相
+
+**壞在哪**：`ie_process` ＝ 標時／實際人數的**核心表**，但它的 DDL 從來不在 `schema.sql`、
+也不在 `MIGRATIONS`——只寫在 `ie_import_cutting.py:create_table`（一支匯入腳本）裡。
+後果：`expected_schema()`＝schema.sql＋MIGRATIONS **不含 ie_process** →
+**開機守門從來沒守過核心表**；全新 DB 不跑那支匯入就永遠沒這張表，而守門說一切正常。
+`bianche_lean_hc` 同病：只由 `_ensure_bianche_ext` 在執行期建，守門不知道它存在。
+
+**改了什麼**：`migrate.py` 新增 M013，把兩張表的 DDL 收進單一真相來源。
+欄位以現場正式庫的實際 DDL 為準（本表歷年由 ALTER 長出來，非臆造）。
+
+### 坑3-2
+- **實跑**：`release_gate.expected_schema()`（＝schema.sql＋MIGRATIONS 實建於 `:memory:`）
+- **斷言**：期望 schema 必須包含 `ie_process` 與 `bianche_lean_hc`
+- **結果**：🟢 綠
+```
+HAS_IE_PROCESS=True
+HAS_BIANCHE_LEAN=True
+IE_COLS=43
+```
+
+> **M013 首版會把現場變磚，實測抓到後才修好。**
+> 初版只寫 `CREATE TABLE IF NOT EXISTS ie_process (...)`。對**既有** `ie_process` 是 no-op，
+> 一根欄位都不會補。但 `ie_process` 一旦進了 `expected_schema`，守門就會逐欄檢查它：
+> 既有庫只要少一欄就當場拒絕開機，而 `migrate.py` 又補不出來 → **升級後直接變磚，且沒有前進的路**。
+> 實測：樣本庫的 `ie_process` 少 `group_info`／`theory_operators`，
+> 只有 CREATE IF NOT EXISTS 時 serve.py exit 3，`migrate.py` 跑完照樣 exit 3。
+> 修法：M013 補上 28 句 `ALTER TABLE ie_process ADD COLUMN`（duplicate column 由
+> `apply_all` 統一吞掉，可安全重跑）。
+
+---
+
+## 坑3-3　半新程式配舊 DB 啟動
+
+- **實跑**：正式庫刪掉 `ie_review` 表（模擬舊 DB）→ `python -u serve.py`
+- **斷言**：exit==3、不開機、訊息含明確原因與一鍵回滾指令（不得白畫面）
+- **結果**：🟢 綠
+```
+exit=3 booted=False
+[X] 拒絕啟動：DB schema 與現行程式不符（開機守門 schema guard）
+    - 缺表：ie_review
+    (2) 一鍵回滾上一版程式（現場優先，先讓系統跑起來）：
+        python flask_backend\rollback_release.py
+        → 回滾到 last_good_commit = dbbf2cd
+```
+
+> **`init_db` 的 `apply_all` 維持限定 `_is_new`，沒有改成無條件套用。**
+> 中樞原指令是「init_db 最後呼叫 migrate.apply_all 消滅兩條血脈」，但那一行**已經存在**
+> （`a06de1e` 做的），只是限定全新 DB。這個限定是刻意的，且與本項斷言互為表裡：
+> 對既有 DB 每次開機自動遷移 ＝ app 一啟動就偷改現場正式庫，牴觸 R4（回滾只回滾程式碼、
+> 不碰 DB），也會讓本項「半新程式配舊 DB 須被擋」直接失效——變成自動遷移後照常啟動。
+> 真正沒被消滅的兩條血脈是 `ie_process`／`bianche_lean_hc`（坑3-2），已收進 M013。
+
+---
+
+## 坑3-4　pull 完卡 409 後斷電重開
+
+**壞在哪**：`/api/system/update` 拉完程式碼後驗 schema，不過就回 409。
+但**回 409 時磁碟上已經是新程式了**，只是記憶體還跑舊的。
+接下來只要機器重開（斷電、排程重啟、有人關視窗），serve.py 就會用新程式配舊 DB 啟動 →
+exit 3 → 現場白畫面，而且沒人會知道是因為早上按過那顆更新鈕。
+**409 擋得住「主動重啟」，擋不住斷電。**
+
+**改了什麼**：pull 前記下 commit；schema 驗不過 → `git reset --hard <pull前>`，
+讓磁碟狀態與記憶體裡跑的一致，任何時候重開都還是那份配得上這份 DB 的舊程式。
+**只 reset 程式碼，絕不碰 DB**（R4：程式碼可逆，DB 不可逆）。
+
+### 坑3-4
+- **實跑**：隔離 git sandbox（bare origin + 工作 clone，不碰 main）：
+  pull 到新程式 → 驗 schema 不過 → `git reset --hard` 回 pull 前 → **再真的起 serve.py**（＝模擬斷電後重開）
+- **斷言**：pull 確實拉到新版；失敗後程式碼回到 pull 前；DB 未被更動；重開仍能正常啟動
+- **結果**：🟢 綠
+```
+pull 拉到新版      : True
+程式碼已回滾到舊版: True（磁碟現在是 'OLD CODE'）
+DB 未被更動        : True（mtime/size 不變）
+重開後能啟動       : True（exit=-999）
+```
+
+---
+
+## 本輪改動檔案
+
+| 檔案 | 改了什麼 |
+|---|---|
+| `flask_backend/db_identity.py` | **新增**。身分烙印 + 三關驗身 + `guard_or_die` + CLI |
+| `flask_backend/serve.py` | 補 schema guard + identity guard（生產路徑原本零守門） |
+| `flask_backend/database.py` | `_ensure_bianche_ext` 改缺表即 raise；`alloc_get_lock` 補 except；`init_db` 全新 DB 自動烙印 |
+| `flask_backend/migrate.py` | M013：`ie_process`（含 28 句補欄 ALTER）／`bianche_lean_hc` 收進單一真相 |
+| `flask_backend/release_gate.py` | `expected_schema` 兩處 `except: pass` → `SchemaSourceError`；`check_schema` fail-closed |
+| `flask_backend/app.py` | `/pull` schema 不過 → `git reset --hard` 回滾程式碼（不碰 DB） |
+| 匯入腳本 ×9 | 改吃 `ATLAS_DB` |
+| `flask_backend/tests/selftest_pit2_pit3.py` | **新增**。本檔全部斷言的可重跑自測 |
+
+## 本輪的三個教訓
+
+1. **綠燈比紅燈更需要懷疑。** 首輪 6 項有 2 項是假綠：一項是待測模組還不存在（exit=2 被
+   當成「擋下了」），一項是路徑跳脫寫錯（走了「DB 不存在」分支）。斷言必須指定**是哪一關**擋的。
+2. **守門會在自己壞掉時放行。** `expected_schema` 的 `except: pass` 就是這個形狀——
+   它不是「沒檢查到問題」，是「檢查器死了但回報一切正常」。
+3. **加守門本身會製造新的擋死。** 加了 I1 就擋死全新安裝，加了 ie_process 到期望 schema
+   就擋死欄位較舊的既有庫。兩個都是實測撞到、不是想出來的。
+   守門的每一條新規則都要問：**第一次裝的人、還沒升級的人，會不會被這條規則鎖在門外？**

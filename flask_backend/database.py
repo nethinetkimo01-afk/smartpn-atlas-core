@@ -270,6 +270,26 @@ def init_db():
 
     conn.close()
 
+    # ── 全新 DB 自動烙印身分（坑2-2 的配套）────────────────────────────────────
+    # ★為什麼一定要有這段：
+    #   db_identity 守門對「沒有烙印」一律擋（I1，fail-closed：不知道這是誰 ≠ 這是對的）。
+    #   但全新安裝建出來的 DB 當然沒有烙印 → 一開機就被自己的身分守門擋掉 → 裝不起來。
+    #   這正是 a06de1e 修過的「全新DB開不了機」同一個形狀：守門的期望與建庫流程不交會。
+    #   實測 2026-07-16：沒有這段時，全新 DB 起 serve.py → I1 → exit 3。
+    #
+    # ★為什麼限定 _is_new（跟上面 apply_all 同一個理由）：
+    #   對既有 DB 自動烙印 ＝ 把「這份 DB 是誰」這件事偷偷蓋掉，那守門就永遠不會響——
+    #   樣本庫頂替上來也會被自動烙成 production。全新 DB 沒有資料、也沒有身分可冒充，
+    #   烙的是「這台機器自己剛建的空庫」，安全。既有 DB 要（重）烙印一律人工：
+    #   python flask_backend/db_identity.py --brand <kind> [--force]
+    if _is_new:
+        try:
+            import db_identity as _ident
+            _ident.brand(DB_PATH, _ident.expected_kind())
+        except Exception:
+            # 烙印失敗不該擋住建庫本身（守門會在下一步把話講清楚並給出 --brand 指令）。
+            pass
+
 # ── User management ──────────────────────────────────────────────────────────
 
 def _hash_pw(pw: str) -> str:
@@ -3707,32 +3727,42 @@ DEPT_GROUPS = {
 }
 
 
+class BiancheSchemaError(RuntimeError):
+    """編制表所需的表不存在。刻意獨立成一類，讓呼叫端能明確回報「缺表」而不是含糊的 Exception。"""
+
+
+_BIANCHE_TABLES = ('bianche_model_manual', 'bianche_dept_hc', 'bianche_lean_hc', 'alloc_lock')
+
+
 def _ensure_bianche_ext(conn):
-    conn.executescript('''
-    CREATE TABLE IF NOT EXISTS bianche_model_manual (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        lean TEXT NOT NULL, model_name TEXT NOT NULL, month TEXT NOT NULL,
-        manager_mp REAL DEFAULT 0, headcount REAL DEFAULT 0,
-        updated_by TEXT DEFAULT '', updated_at TEXT NOT NULL,
-        UNIQUE(lean, model_name, month)
-    );
-    CREATE TABLE IF NOT EXISTS bianche_dept_hc (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        dept TEXT NOT NULL, group_name TEXT NOT NULL,
-        shoe_detail TEXT DEFAULT '', month TEXT NOT NULL,
-        headcount REAL DEFAULT 0, updated_by TEXT DEFAULT '', updated_at TEXT NOT NULL,
-        UNIQUE(dept, group_name, month)
-    );
-    CREATE TABLE IF NOT EXISTS bianche_lean_hc (
-        lean TEXT NOT NULL, month TEXT NOT NULL,
-        headcount REAL DEFAULT 0, updated_at TEXT NOT NULL,
-        PRIMARY KEY(lean, month)
-    );
-    CREATE TABLE IF NOT EXISTS alloc_lock (
-        month TEXT PRIMARY KEY, locked_at TEXT NOT NULL, locked_by TEXT DEFAULT ''
-    );
-    ''')
-    conn.commit()
+    """要求編制表相關的表存在；缺表＝大聲失敗，**絕不自己補建**（坑2-3）。
+
+    ★這支原本是 CREATE TABLE IF NOT EXISTS ×4，為什麼改掉：
+      指到一份缺表的 DB 時，舊寫法會安靜地補出四張空表，於是編制表查出 0 筆、
+      頁面顯示 0 人——看起來像「這個月還沒填」，實際上是「你連到了錯的 DB」。
+      實測（2026-07-16）：把真庫的 bianche_* 刪掉再呼叫 get_bianche_lean_hcs('6.2026')，
+      舊寫法回 {"ok": true, "lean_hc": {}} ——完全正常的成功回應，數字是錯的，沒有任何訊號。
+      廠務編制表回 0 人是會被當成「資料還沒進來」的，不會有人去查 DB 對不對。
+      安靜的錯比大聲的錯危險得多，所以這裡寧可整頁報錯。
+
+    ★建表的責任移到哪：migrate.py M013（單一真相來源）。
+      建庫 → init_db 呼叫 apply_all 建齊；既有庫 → 人工跑 migrate.py 升級。
+      執行期只「要求」不「建立」——執行期建表正是兩條血脈的來源：
+      守門的期望 schema 不知道這些表，執行期卻偷偷把它們生出來。
+    """
+    missing = []
+    for t in _BIANCHE_TABLES:
+        r = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (t,)
+        ).fetchone()
+        if not r:
+            missing.append(t)
+    if missing:
+        raise BiancheSchemaError(
+            '編制表所需的表不存在：%s。這通常代表連到了錯的 DB，或這份 DB 尚未升級。'
+            '請確認 ATLAS_DB 指向正確的正式庫，或執行 python flask_backend/migrate.py 升級。'
+            % ', '.join(missing)
+        )
 
 
 def get_bianche_lean_hcs(month):
@@ -3963,6 +3993,12 @@ def alloc_get_lock(month):
         _ensure_bianche_ext(conn)
         r = conn.execute('SELECT locked_at, locked_by FROM alloc_lock WHERE month=?', (month,)).fetchone()
         return {'ok': True, 'locked': bool(r), 'locked_at': r['locked_at'] if r else None, 'locked_by': r['locked_by'] if r else None}
+    except Exception as e:
+        # 本函式原本只有 try/finally，沒有 except——在 _ensure_bianche_ext 還是
+        # 「靜默建表」的年代不會出事。改成缺表即 raise 之後，這裡會讓例外直接往上竄成
+        # 500 traceback（同批其餘 11 個呼叫點都有接，只有這支漏了）。
+        # 與其他呼叫點一致：回 ok:False，把原因講清楚。
+        return {'ok': False, 'error': str(e)}
     finally:
         conn.close()
 
