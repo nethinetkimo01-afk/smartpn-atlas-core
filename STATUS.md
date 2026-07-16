@@ -593,3 +593,161 @@ DB 未被更動        : True（mtime/size 不變）
    `python flask_backend\restore.py --file "<步驟1記下的備份路徑>"` → 重啟服務。
 
 **首按之後**：程式碼已含新安全鏈，之後每次按更新都自動「備份→驗份→pull→migrate→守門→失敗即還原」，不再需要手動 bootstrap_backup（但留著隨時可用）。
+
+---
+
+# 夜間批次（2026-07-16 夜，中樞離線自主連跑）
+
+> 環境：本機 `D:\smartpn-core-clean`（今日新 clone）。**ATLAS_LEAK_VOCAB 詞庫檔不在本機**
+> → 依中樞指示：工作照做、commit 照打、**push 全部延到明早對帳後**。
+> 實證（非推測）：`python data_leak_gate.py` → **exit 2**、訊息
+> 「❌ 讀不到詞庫檔（ATLAS_LEAK_VOCAB=未設）→ 擋 push ... 入規27 fail-closed」。
+> 閘門是 fail-closed 擋住的，**沒有為了 push 去弱化或繞過它**（沒有設假詞庫、沒有跳過閘門）。
+> 全部工作在分支上，未 merge main，留中樞早上對帳。
+
+## 129 首次更新兩支腳本（中樞已裁，直接做）
+
+branch：`me129-first-update`　commit：`2f65455`（兩支腳本）+ `61a5a7a`（真跑修出的 4 個破口）
+
+### 交付物
+
+| 檔 | 職責 | 硬約束 |
+|---|---|---|
+| `flask_backend/me129_preflight.py` | 129 上跑的**純唯讀**體檢，出單一報告檔 | 零寫入 |
+| `flask_backend/me129_first_update.py` | 首次專用一鍵監督式，**取代首按** | 任一步失敗自動還原 |
+
+### 自測：真跑真斷言（樣本庫全流程，非搜字串）
+
+模擬環境**忠實複製 129 首按實況**：129 停在舊版 `4499e64`（不含這兩支腳本）、腳本以
+**未追蹤檔**交付、假 origin 的 `release` 為新版、樣本庫「停在 M012／未烙印／34 表」。
+
+**① preflight 零寫入（紅向可證）**
+
+| 斷言 | 實得 |
+|---|---|
+| DB 位元完全未變 | sha256 前 `726e5c7ac3034f59` == 後 `726e5c7ac3034f59` ✅ |
+| DB mtime 未觸碰 | 前 == 後 ✅ |
+| 無 `-wal`/`-shm` 殘留（＝真的沒開寫連線） | 目錄只有 `atlas.db` ✅ |
+| 報告內容正確 | 缺 9 項（7 表 + ie_process 缺 23 欄）／未烙印／`last_applied=M012, pending=M013,M014`／指紋 `ie_process=200・actual-header=3・Σ=261.75` ✅ |
+
+報告落 `real_db_for_recon/`（gitignored）＝真實生產統計不進 git（入規27）。
+
+**② first_update 成功路徑（15/15 綠，真 HTTP）**
+
+```
+[OK] 前置：工作樹乾淨（已追蹤檔）／回滾錨點有效 prev_commit=4499e64
+[OK] 前置：拍更新前快照 — HEAD=4499e64 表數=34 ie_process=200 actual-header=3 Σ=261.75
+[OK] 1. 備份 DB + 驗份 — pre_update_FINAL1.db（35 表、integrity=ok）
+[OK] 2. 停看門狗 + 停服務
+[OK] 3a. 讓開撞名的未追蹤檔 → 移到 backup
+[OK] 3. git pull --ff-only origin release — 4499e64 → 1c117ff
+[OK] 4. migrate 補表補欄 — 表 34 → 42（補 8 張），已套遷移 14 支（最後 M014）
+[OK] 5. check_schema 守門 — 新程式配得上這份 DB
+[OK] 6. 一次性烙印 production（首次專用，之後不再烙）
+[OK] 7. 重啟服務（新版）— pid=6724，HTTP 200 {"ok":true,"version":"1.6"}
+[OK] 8-1 斷言期望的 41 張表全在 — 實得 43 張（多 2 張執行期表，依守門慣例放行）
+[OK] 8-2 斷言 identity 驗身過 — production 過三關
+[OK] 8-3 斷言 /api/health 200 — HTTP 200 {"ok":true,"version":"1.6"}
+[OK] 8-4 斷言資料零損失 — ie_process=200 actual-header=3 Σ=261.75（與更新前相同）
+```
+
+**③ 強制失敗 → 自動還原（紅向實證，獨立驗證不採信腳本自述）**
+
+先讓**舊版服務真的在跑**（PID 5724、health 200），再 `--simulate-fail schema` 強制在守門階段失敗：
+
+| 獨立驗證項 | 結果 |
+|---|---|
+| HEAD 退回更新前 | `4499e64` ✅ |
+| DB **位元完全相同** | sha256 `debb11c27b407bc3` → `debb11c27b407bc3` ✅ |
+| 舊版服務起回來 | `/api/health` → **HTTP 200** ✅ |
+| Jim 放的腳本檔沒被吃掉 | 還在原位 ✅ |
+| 腳本自述 | `還原斷言全過` ✅ |
+
+**④ 回歸（我動了共用的 `update_release.git`）**：`test_update_safety_chain` **10 PASS / 0 FAIL**、
+`test_update_chain_git` **7 PASS / 0 FAIL**。`py_compile` 4 支全過。
+
+### 真跑逼出來的 4 個真破口（都已修，非紙上談兵）
+
+1. **cp950 回滾地雷（最嚴重）**——`update_release.git` 用 `text=True`＝系統預設 cp950 解碼。
+   129 是繁中 Windows；`git reset --hard` 會印出 commit 標題，而 `4499e64` 的標題正是
+   `RELEASE_GATE: approved_commit → 1ee582d（…）`——那個 `→` 是 0xe2 →
+   `UnicodeDecodeError` 炸在 subprocess 讀取執行緒，**正好炸在回滾那一刻**。
+   後果不是訊息醜，是**擷取不到 git 輸出**：`head_commit()` 回空字串，而那個空字串就是回滾錨點。
+   修：git 呼叫一律 `encoding='utf-8', errors='replace'`。紅→綠：修正前 drill 有 traceback、修正後 **0 次**。
+2. **交付悖論**——腳本在新版 release 裡、129 還在舊版 → Jim 手上必然是未追蹤檔，
+   而原本「工作樹乾淨」的前置會**拒跑它自己**。改成只擋已追蹤改動（理由：`reset --hard` 不動未追蹤檔）。
+3. **未追蹤檔撞名 → `git pull` 直接 abort**。加 park/unpark。原本漏了 unpark →
+   Jim 的畫面會是「腳本跑完就不見了」，想重跑都沒得跑。
+4. **pull 改 `--ff-only`**——129 是 release 的鏡像不該有自己的歷史；允許 merge 一旦分岔就生
+   merge commit，還可能死在 `Committer identity unknown`（實測踩到）。快轉不了＝分岔＝該讓中樞看。
+
+另補：回滾錨點 fail-closed（`prev_commit` 需符合 `^[0-9a-f]{7,40}$` 才准開始）；
+8-1 由「表數 ≥ 41」改為「41 張表逐一都在」——比數量的話，缺 `sys_users` 但多兩張執行期表
+照樣湊到 41，斷言會綠燈放行。41 不寫死，取 `expected_schema()` 實算（M014 單一真相來源）。
+
+---
+
+## 📋 操作卡：129 首次更新（Jim 視角）
+
+> **你只會用到兩條命令。** 失敗不用你處理——它會自己還原，你只要把畫面貼給中樞。
+> 全程在 129 上、命令列用 **cmd**（不要用 PowerShell，`>` 存檔的編碼會壞）。
+
+### 第 0 步：把兩支腳本拿到 129（一次性，因為 129 還在舊版、身上還沒有它們）
+
+```cmd
+cd /d <129 的 repo 目錄>
+git fetch origin release
+git show origin/release:flask_backend/me129_preflight.py    > flask_backend\me129_preflight.py
+git show origin/release:flask_backend/me129_first_update.py > flask_backend\me129_first_update.py
+```
+（已實測：這樣取得的檔案是「未追蹤檔」，腳本設計就吃得下這個形態，不會擋自己。）
+
+### 第 1 條命令：體檢（唯讀，絕不改任何東西）
+
+```cmd
+python flask_backend\me129_preflight.py
+```
+
+- **畫面**：印出一份報告 + 最後一行 `[OK] 報告已寫出：...\real_db_for_recon\me129_preflight_<時間>.md`
+- **你要做的**：把那個檔案的內容**傳給中樞**（不要 commit，裡面是真實生產數字）。
+- 這步**零寫入**，跑幾次都無所謂，不會動到系統。
+
+### 第 2 條命令：首次更新（真的會更新，會自動重啟服務）
+
+```cmd
+python flask_backend\me129_first_update.py
+```
+
+**成功長這樣**（每行前面都是 `[OK]`，最後一段）：
+```
+[OK] 首次更新完成：<舊commit> → <新commit>，表數 43，identity=production（本次烙印），
+     健康頁 200，資料零損失
+     系統已在新版上跑，可以照常用。
+```
+→ 直接照常用系統即可。順手把畫面貼給中樞。
+
+**失敗長這樣**（中間某行變 `[X]`，最後一段）：
+```
+[X] 更新沒有成功 —— 但系統已自動還原到更新前，可以照常用。
+    原因：<一句白話原因>
+    備份：...\backup\pre_update_<時間>.db
+    請把上面整段畫面貼給中樞，不要再按第二次。
+```
+→ **系統已經自己還原好了**：程式碼退回舊版、DB 用備份還原、舊版服務已重新起來。
+  你**不需要做任何補救動作**，不用找備份、不用下還原指令。把畫面貼給中樞就好。
+
+**唯一需要提高警覺的一行**：若看到
+```
+    ★還原斷言有紅 → 請立刻聯絡中樞，不要再按第二次。
+```
+→ 表示「還原」這件事本身有一項沒驗過（極少見）。**立刻聯絡中樞**，不要再按。
+
+**其他你可能看到的**：
+- `[X] 更新中止：...（中止＝還沒動到程式碼/DB，系統維持原狀。）`
+  → 連更新都還沒開始就停了（例如工作樹有沒提交的改動、或 pull 快轉不了）。系統完好，貼給中樞。
+
+**不會發生的事**（設計上已擋掉，寫出來讓你安心）：
+- 不會白畫面：斷言在「還沒把新版交給使用者」之前就做完了，不過就退回去。
+- 不會弄丟資料：動 DB 之前一定先備份**並驗過那份備份打得開**，備份驗不過就直接不更新。
+- 不會被看門狗攪局：更新期間會先把看門狗停掉，做完再放回去。
+
