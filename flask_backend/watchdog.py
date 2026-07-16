@@ -1,16 +1,64 @@
 #!/usr/bin/env python3
-"""Watchdog: every 30s checks port 5000; restarts the server (serve.py) if down."""
-import socket, subprocess, time, os, sys, datetime, atexit
+"""Watchdog: every 30s checks port 5000; restarts the server (serve.py) if down.
+
+B1-C（2026-07-16）補三件現場會咬人的事：
+  1. 重啟不無限重試：連續失敗 MAX_FAILS 次就停手 + 寫狀態檔。
+     ★為什麼要停手：服務起不來通常是「起不來的原因還在」（守門擋、port 被占、DB 壞）。
+       每 30s 重試一次不會讓它變好，只會每 30s 生一個新進程、洗掉 log、把 CPU 吃滿，
+       真正的錯誤訊息被自己的重試洗到看不見。停手不是放棄，是把現場**留在可診斷的狀態**。
+  2. 狀態檔 watchdog_status.json：管理頁/中樞看得到「它還在守 / 它放棄了、為什麼」。
+     沒有狀態檔的看門狗＝安靜地死掉，跟沒有看門狗一樣。
+  3. log rotation：watchdog.log / flask_boot.log 無限長大會塞爆磁碟（正是 B1 要防的）。
+"""
+import socket, subprocess, time, os, sys, datetime, atexit, json
 
 # Launch via waitress (serve.py), not app.py — see test_output/ie_stress_waitress.md.
 SERVE_PY  = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'serve.py')
 BOOT_LOG  = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_boot.log')
 LOCK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'watchdog.lock')
-PORT     = 5000
-INTERVAL = 30
+STATUS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'watchdog_status.json')
+PORT     = int(os.environ.get('ATLAS_PORT', '5000'))   # 與 serve.py 同一個來源，自測才能用別的 port
+INTERVAL = int(os.environ.get('ATLAS_WATCHDOG_INTERVAL', '30'))
+MAX_FAILS = int(os.environ.get('ATLAS_WATCHDOG_MAX_FAILS', '5'))   # 連續失敗幾次後停手
+LOG_MAX_BYTES = int(os.environ.get('ATLAS_LOG_MAX_BYTES', str(5 * 1024 * 1024)))
+LOG_KEEP = int(os.environ.get('ATLAS_LOG_KEEP', '3'))
 _proc    = None
+_fails   = 0
 
 PYTHON = sys.executable
+
+
+def rotate_log(path, max_bytes=LOG_MAX_BYTES, keep=LOG_KEEP):
+    """超過 max_bytes 就把 x.log 轉存成 x.log.1（.1→.2…），只留 keep 份。
+
+    ★自己寫而不用 logging.RotatingFileHandler：這些 log 是**子進程用 shell 重導向寫的**
+      （start.bat 的 >> flask_boot.log），檔案握把不在 Python 手上，RotatingFileHandler
+      管不到。輪替只能在「開檔前」這個時間點做，所以放在這裡。
+    """
+    try:
+        if not os.path.isfile(path) or os.path.getsize(path) < max_bytes:
+            return False
+        for i in range(keep, 0, -1):
+            older, newer = f'{path}.{i}', (f'{path}.{i-1}' if i > 1 else path)
+            if os.path.isfile(newer):
+                if i == keep and os.path.isfile(older):
+                    os.remove(older)        # 最舊的丟掉
+                os.replace(newer, older)
+        return True
+    except OSError:
+        return False   # 輪替失敗不能讓看門狗掛掉——它的本業是守服務
+
+
+def write_status(state, detail=''):
+    """狀態檔：giving_up / watching / restarting。管理頁與中樞靠它知道看門狗還活著沒。"""
+    try:
+        with open(STATUS_FILE, 'w', encoding='utf-8') as f:
+            json.dump({'state': state, 'detail': detail, 'fails': _fails,
+                       'pid': os.getpid(), 'port': PORT,
+                       'at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')},
+                      f, ensure_ascii=False)
+    except OSError:
+        pass
 
 
 def log(msg):
@@ -27,8 +75,10 @@ def port_alive():
 
 
 def start_flask():
+    """起服務並回報「真的起來了沒」（以 port 為準，不以 Popen 沒丟例外為準）。"""
     global _proc
     log('Starting server serve.py (waitress) ...')
+    rotate_log(BOOT_LOG)      # 開檔前輪替：這是唯一握把不在別人手上的時機
     boot_fh = open(BOOT_LOG, 'a')
     _proc = subprocess.Popen(
         [PYTHON, SERVE_PY],
@@ -39,8 +89,13 @@ def start_flask():
     time.sleep(5)
     if port_alive():
         log(f'Server started (pid={_proc.pid})')
-    else:
-        log('WARNING: Server started but port 5000 still not responding')
+        return True
+    rc = _proc.poll()
+    # ★serve.py 守門不過會 exit 3 —— 那不是「慢，再等等」，是「這份 DB/程式配不起來」，
+    #   重試一百次也一樣。把退出碼講出來，讓 log 有得查。
+    log('WARNING: server not responding on port %d%s'
+        % (PORT, f'（進程已退出 exit={rc}）' if rc is not None else '（進程還在，但沒起來）'))
+    return False
 
 
 # ── 防多開機制 (single-instance guard) ────────────────────────────────────────
@@ -98,18 +153,49 @@ def acquire_or_exit():
     log(f'取得 watchdog 控制權 (pid={os.getpid()})')
 
 
-if __name__ == '__main__':
-    acquire_or_exit()
-    log('Watchdog started — monitoring port 5000 every 30s')
-    while True:
+def main_loop(max_iterations=None):
+    """看門狗主迴圈。max_iterations 給自測用（不給＝永遠跑，正式現場的樣子）。"""
+    global _fails
+    n = 0
+    while max_iterations is None or n < max_iterations:
+        n += 1
         if port_alive():
-            log('OK (port 5000 alive)')
+            if _fails:
+                log(f'服務恢復（先前連續失敗 {_fails} 次）')
+            _fails = 0
+            write_status('watching', f'port {PORT} alive')
+        elif _fails >= MAX_FAILS:
+            # 停手：不再重試，但**繼續守著**——服務若被人手動修好，下一圈就會偵測到並歸零。
+            # 停的是「重啟」，不是「監看」。
+            write_status('giving_up',
+                         f'連續 {_fails} 次重啟後 port {PORT} 仍無回應 → 已停止重試，'
+                         f'等待人工處理（詳見 flask_boot.log）。修好後本程式會自動恢復監看。')
+            log(f'已停止重試（連續失敗 {_fails} 次）— 狀態寫入 {os.path.basename(STATUS_FILE)}')
         else:
-            log('Port 5000 down — restarting Flask ...')
+            log(f'Port {PORT} down — restarting Flask ...（第 {_fails + 1} 次）')
             if _proc:
                 try:
                     _proc.terminate()
                 except Exception:
                     pass
-            start_flask()
-        time.sleep(INTERVAL)
+            write_status('restarting', f'第 {_fails + 1} 次重啟')
+            if start_flask():
+                _fails = 0
+                write_status('watching', '重啟成功')
+            else:
+                _fails += 1
+                write_status('restarting', f'第 {_fails} 次重啟失敗')
+        rotate_log(LOG_FILE)
+        if max_iterations is None or n < max_iterations:
+            time.sleep(INTERVAL)
+    return _fails
+
+
+LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'watchdog.log')
+
+if __name__ == '__main__':
+    acquire_or_exit()
+    log(f'Watchdog started — monitoring port {PORT} every {INTERVAL}s'
+        f'（連續失敗 {MAX_FAILS} 次即停止重試並寫狀態檔）')
+    write_status('watching', 'started')
+    main_loop()

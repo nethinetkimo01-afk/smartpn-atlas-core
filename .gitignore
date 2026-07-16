@@ -65,3 +65,7 @@ real_db_for_recon/
 *_eolr_evidence*.md
 *_blocker_*.md
 __pycache__/
+# 看門狗狀態檔（runtime，local only；B1-C）
+flask_backend/watchdog_status.json
+# log rotation 產物
+flask_backend/*.log.[0-9]

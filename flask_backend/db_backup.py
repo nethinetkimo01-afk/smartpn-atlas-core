@@ -30,11 +30,19 @@ BACKUP_DIR = os.environ.get('ATLAS_BACKUP_DIR', os.path.join(HERE, 'data', 'auto
 # 異地備份點：優先讀「管理頁設定」(app_settings)，其次環境變數。未設＝只做本機備份。
 OFFSITE_DIR = os.environ.get('ATLAS_BACKUP_OFFSITE', '')
 KEEP_DAYS = int(os.environ.get('ATLAS_BACKUP_KEEP_DAYS', '30'))
+# 輪替（B1）：近 14 天每天一份 + 再往前 8 週各一份。理由見 prune_gfs。
+KEEP_DAILY = int(os.environ.get('ATLAS_BACKUP_KEEP_DAILY', '14'))
+KEEP_WEEKLY = int(os.environ.get('ATLAS_BACKUP_KEEP_WEEKLY', '8'))
+# 備份前磁碟門檻（GB）。低於此值 → 告警 + 先清舊，但備份照跑（見 disk_check）。
+MIN_FREE_GB = float(os.environ.get('ATLAS_BACKUP_MIN_FREE_GB', '2'))
 
 # 設定鍵（管理頁「備份設定」寫入 app_settings；全程畫面操作，不碰命令列）
 K_OFFSITE = 'backup.offsite_dir'
 K_FREQ = 'backup.frequency'      # 'daily' | 'every12h'
 K_KEEP = 'backup.keep_days'
+K_KEEP_DAILY = 'backup.keep_daily'
+K_KEEP_WEEKLY = 'backup.keep_weekly'
+K_MIN_FREE = 'backup.min_free_gb'
 FREQ_HOURS = {'daily': 24, 'every12h': 12}
 
 
@@ -42,16 +50,21 @@ def settings():
     """讀管理頁設定，讀不到就退回環境變數/預設值。
     DB 讀不到不能讓備份整條掛掉 → 一律有可用預設。"""
     off, freq, keep = OFFSITE_DIR, 'daily', KEEP_DAYS
+    kd, kw, mf = KEEP_DAILY, KEEP_WEEKLY, MIN_FREE_GB
     try:
         import database as _db
         off = _db.get_setting(K_OFFSITE, OFFSITE_DIR) or ''
         freq = _db.get_setting(K_FREQ, 'daily') or 'daily'
         keep = int(_db.get_setting(K_KEEP, KEEP_DAYS) or KEEP_DAYS)
+        kd = int(_db.get_setting(K_KEEP_DAILY, KEEP_DAILY) or KEEP_DAILY)
+        kw = int(_db.get_setting(K_KEEP_WEEKLY, KEEP_WEEKLY) or KEEP_WEEKLY)
+        mf = float(_db.get_setting(K_MIN_FREE, MIN_FREE_GB) or MIN_FREE_GB)
     except Exception:
         pass
     if freq not in FREQ_HOURS:
         freq = 'daily'
     return {'offsite_dir': off, 'frequency': freq, 'keep_days': keep,
+            'keep_daily': kd, 'keep_weekly': kw, 'min_free_gb': mf,
             'stale_hours': FREQ_HOURS[freq] + 2}   # 寬限 2h 才告警，避免排程剛好慢幾分鐘就紅
 
 # 驗證用：這些表的列數必須與來源完全相同，任一不符即判定壞備份
@@ -86,10 +99,25 @@ def backup(src=DB, dst_dir=BACKUP_DIR, offsite=None, keep_days=None):
     if not os.path.isfile(src):
         raise FileNotFoundError(f'找不到來源資料庫：{src}')
     os.makedirs(dst_dir, exist_ok=True)
+
+    # ── 備份前磁碟容量檢查（B1-B）──────────────────────────────────────────────
+    # 低於門檻 → 告警 + **先清舊騰空間**，然後備份照跑。
+    # ★順序是刻意的：磁碟快滿時停止備份，等於用「今天沒備份」去解決「空間不夠」，
+    #   而這兩件事的代價差了一個數量級。清舊之後再量一次，讓 log 留下清完剩多少。
+    disk = disk_check(dst_dir, cfg['min_free_gb'], src)
+    disk_pruned = []
+    if disk['low']:
+        print(f'[backup] ⚠ 磁碟空間低：{disk["msg"]} → 先清舊備份再備（備份不中斷）')
+        disk_pruned = prune_gfs(dst_dir, cfg['keep_daily'], cfg['keep_weekly'])
+        disk = disk_check(dst_dir, cfg['min_free_gb'], src)
+        print(f'[backup]   清掉 {len(disk_pruned)} 份 → {disk["msg"]}')
+
     ts = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
     dst = os.path.join(dst_dir, f'atlas_{ts}.db')
 
     # 一致性快照（backup API；來源全程唯讀，不寫正式庫）
+    # ★快照前後各量一次來源列數，把快照「夾」在中間（見 verify_snapshot）。
+    pre_counts, _ = _counts(src)
     uri = 'file:' + src.replace('\\', '/').replace('?', '%3f').replace('#', '%23') + '?mode=ro'
     s = sqlite3.connect(uri, uri=True)
     d = sqlite3.connect(dst)
@@ -99,21 +127,73 @@ def backup(src=DB, dst_dir=BACKUP_DIR, offsite=None, keep_days=None):
     finally:
         s.close()
         d.close()
+    post_counts, _ = _counts(src)
 
-    ok, detail = verify(src, dst)
+    ok, detail = verify_snapshot(dst, pre_counts, post_counts)
     if not ok:
         bad = dst + '.BAD'
         os.replace(dst, bad)
         raise RuntimeError(f'❌ 備份驗證失敗，已標記為 {os.path.basename(bad)}：{detail}')
 
     off_status = _copy_offsite(dst, offsite)
-    pruned = prune(dst_dir, keep_days)
+    # 輪替改走日14/週8（見 prune_gfs）；異地那份同步輪替，否則異地會無限長大。
+    pruned = prune_gfs(dst_dir, cfg['keep_daily'], cfg['keep_weekly'])
+    if offsite and os.path.isdir(offsite):
+        try:
+            prune_gfs(offsite, cfg['keep_daily'], cfg['keep_weekly'])
+        except OSError as e:
+            print(f'[backup] ⚠ 異地輪替失敗（不影響本次備份）：{e}')
     return {'ok': True, 'path': dst, 'size': os.path.getsize(dst),
-            'at': ts, 'detail': detail, 'offsite': off_status, 'pruned': pruned}
+            'at': ts, 'detail': detail, 'offsite': off_status,
+            'pruned': disk_pruned + pruned, 'disk': disk}
+
+
+def verify_snapshot(dst, pre_counts, post_counts):
+    """驗「線上 DB 的快照」：integrity=ok，且各表列數落在快照前後量到的區間內。
+
+    ★為什麼不能沿用 verify(src, dst)（＝副本列數必須等於來源當下列數）：
+      129 是線上服務，備份時很可能正好有人在存檔。快照拍的是時間 T 的一致狀態，
+      而 verify 比的是 T+1 的來源——兩者本來就不會相等。實測（自測②，2026-07-16）：
+      邊寫邊備 → 來源 377 列 vs 快照 354 列 → **一份完全正常的備份被判失敗、
+      改名 .BAD 並發告警**。後果不只誤報：.BAD 越積越多、告警天天紅，
+      最後沒人理告警——那比沒有告警更危險。
+
+    ★夾擠是嚴謹的、不是放寬：快照必然是「開始備份」到「備份結束」之間某一刻的真實狀態，
+      所以 min(pre,post) <= 快照 <= max(pre,post) 必成立。落在區間外＝真的有問題
+      （截斷、寫壞、複製到別份庫）。DB 靜止時 pre==post，這條就退化成今天的嚴格相等。
+      區間用 min/max 而非直接 pre<=x<=post：期間也可能有刪除，方向不能寫死。
+    """
+    if not os.path.isfile(dst):
+        return False, '副本不存在'
+    try:
+        dc, integrity = _counts(dst)
+    except sqlite3.DatabaseError as e:
+        return False, f'副本無法開啟（可能是撕裂的複製）：{e}'
+    if integrity != 'ok':
+        return False, f'副本 integrity_check={integrity}'
+    diffs = []
+    for t, pre in pre_counts.items():
+        post, got = post_counts.get(t), dc.get(t)
+        if pre is None or post is None or got is None:
+            continue
+        lo, hi = min(pre, post), max(pre, post)
+        if not (lo <= got <= hi):
+            diffs.append(f'{t}: 快照{got} 不在備份前後區間 [{lo}, {hi}] 內')
+    if diffs:
+        return False, '列數異常 → ' + '; '.join(diffs)
+    moved = [t for t in pre_counts
+             if pre_counts[t] is not None and post_counts.get(t) is not None
+             and pre_counts[t] != post_counts[t]]
+    note = f'（備份期間 {", ".join(moved)} 有寫入，屬正常）' if moved else ''
+    return True, ' '.join(f'{t}={dc[t]}' for t in dc if dc[t] is not None) + note
 
 
 def verify(src, dst):
-    """斷言副本各表列數 == 來源，且副本 integrity_check=ok。不符即壞備份。"""
+    """斷言副本各表列數 == 來源，且副本 integrity_check=ok。不符即壞備份。
+
+    ★只適用「來源是靜止檔」的比對（異地副本 vs 本地備份、還原後 vs 備份檔）。
+      來源是**線上 DB** 時請用 verify_snapshot——理由見該函式。
+    """
     if not os.path.isfile(dst):
         return False, '副本不存在'
     try:
@@ -144,7 +224,7 @@ def _copy_offsite(path, offsite):
 
 
 def prune(dst_dir=BACKUP_DIR, keep_days=KEEP_DAYS):
-    """保留最近 keep_days 天，刪更舊的，避免塞爆磁碟。至少永遠留最新一份。"""
+    """（相容舊呼叫）保留最近 keep_days 天，刪更舊的。至少永遠留最新一份。"""
     files = sorted(glob.glob(os.path.join(dst_dir, 'atlas_*.db')), key=os.path.getmtime)
     cutoff = datetime.datetime.now().timestamp() - keep_days * 86400
     removed = []
@@ -153,6 +233,64 @@ def prune(dst_dir=BACKUP_DIR, keep_days=KEEP_DAYS):
             os.remove(f)
             removed.append(os.path.basename(f))
     return removed
+
+
+def prune_gfs(dst_dir=BACKUP_DIR, keep_daily=KEEP_DAILY, keep_weekly=KEEP_WEEKLY):
+    """輪替：保留「最近 keep_daily 天的日備份」+「再往前 keep_weekly 週各留一份」，其餘刪除。
+
+    ★為什麼不是單純「留 N 天」（舊 prune 的做法）：
+      留 30 天 ＝ 30 天前的錯誤永遠救不回來；而要留久一點又會塞爆磁碟（每份都是整個庫）。
+      日14/週8 ＝ 近兩週任一天都回得去（誤刪通常當天就發現），再往前兩個月每週有一個點
+      （慢性損壞、匯入錯了兩個月才發現這種）。用約 22 份的空間買到 ~10 週的回溯深度。
+
+    ★同一週留「最新的那份」而不是最舊：那一份離該週結束最近，含的資料最完整。
+    ★最新一份永不刪——刪到一份不剩的輪替等於沒有備份。
+    """
+    files = sorted(glob.glob(os.path.join(dst_dir, 'atlas_*.db')), key=os.path.getmtime)
+    if len(files) <= 1:
+        return []
+    now = datetime.datetime.now()
+    daily_cutoff = now.timestamp() - keep_daily * 86400
+    keep = set()
+    weekly = {}
+    for f in files:
+        mt = os.path.getmtime(f)
+        if mt >= daily_cutoff:
+            keep.add(f)                      # 近 keep_daily 天：全留
+            continue
+        d = datetime.datetime.fromtimestamp(mt)
+        wk = d.isocalendar()[:2]             # (ISO 年, ISO 週)
+        # 同週留最新一份（files 已按時間排序，後面的會蓋掉前面的）
+        weekly[wk] = f
+    for wk in sorted(weekly)[-keep_weekly:]:  # 只留最近 keep_weekly 週
+        keep.add(weekly[wk])
+    keep.add(files[-1])                       # 最新一份永不刪
+    removed = []
+    for f in files:
+        if f not in keep:
+            os.remove(f)
+            removed.append(os.path.basename(f))
+    return removed
+
+
+def disk_check(dst_dir=BACKUP_DIR, min_free_gb=None, src=DB):
+    """備份前的磁碟容量檢查。回傳 dict：free_gb / need_gb / low（是否低於門檻）/ msg。
+
+    ★這支只「看」，不決定備份跑不跑——決策在 backup() 裡，而且答案是**照跑**：
+      磁碟快滿時最不該做的事就是停止備份。沒空間是運維問題，沒備份是資料全損問題。
+      正確順序是「先告警 → 清舊的騰空間 → 備份照跑」，而不是「空間不夠 → 今天不備了」。
+    """
+    os.makedirs(dst_dir, exist_ok=True)
+    if min_free_gb is None:
+        min_free_gb = settings()['min_free_gb']
+    usage = shutil.disk_usage(dst_dir)
+    free_gb = usage.free / (1024 ** 3)
+    # 需要的空間 ≈ 一份 DB 大小（再抓 1.2 倍餘裕，WAL/暫存）
+    need_gb = (os.path.getsize(src) / (1024 ** 3) * 1.2) if os.path.isfile(src) else 0.0
+    low = free_gb < min_free_gb or free_gb < need_gb
+    msg = '可用 %.2f GB / 門檻 %.2f GB / 本次約需 %.2f GB' % (free_gb, min_free_gb, need_gb)
+    return {'free_gb': round(free_gb, 2), 'need_gb': round(need_gb, 3),
+            'min_free_gb': min_free_gb, 'low': low, 'msg': msg}
 
 
 def status(dst_dir=BACKUP_DIR, offsite=None):
@@ -165,6 +303,14 @@ def status(dst_dir=BACKUP_DIR, offsite=None):
     # 異地未設定＝單機壞掉就全損 → 管理頁必須紅字，不能靜靜地過。
     if not offsite:
         alerts.append('異地備份未設定，資料有全損風險')
+
+    # 磁碟門檻（B1-B）：低於門檻要在管理頁紅字，不能等到某天備份真的失敗才知道。
+    try:
+        disk = disk_check(dst_dir, cfg['min_free_gb'])
+        if disk['low']:
+            alerts.append(f'磁碟空間低：{disk["msg"]}（備份仍會照跑，但請儘快清理）')
+    except OSError as e:
+        disk = {'msg': f'量不到：{e}', 'low': False}
 
     files = sorted(glob.glob(os.path.join(dst_dir, 'atlas_*.db')), key=os.path.getmtime)
     bad = glob.glob(os.path.join(dst_dir, 'atlas_*.db.BAD'))
@@ -200,7 +346,7 @@ def status(dst_dir=BACKUP_DIR, offsite=None):
             'last_ok': last_ok, 'ie_process_rows': rows,
             'offsite_configured': bool(offsite), 'offsite_dir': offsite,
             'offsite_ok': offsite_ok, 'bad_count': len(bad),
-            'settings': cfg, 'alerts': alerts,
+            'settings': cfg, 'alerts': alerts, 'disk': disk,
             'msg': '正常' if not alerts else '；'.join(alerts)}
 
 
@@ -221,8 +367,15 @@ def list_backups(dst_dir=BACKUP_DIR, offsite=None):
     return out
 
 
-def restore(backup_path, target=DB):
-    """還原：先備份當前(防還原本身變成災難) → 驗證來源備份 → 覆蓋。"""
+def restore(backup_path, target=DB, backup_dir=None):
+    """還原：先備份當前(防還原本身變成災難) → 驗證來源備份 → 覆蓋。
+
+    backup_dir＝「還原前那份保命備份」要放哪（預設 BACKUP_DIR）。
+    ★之所以能指定：原本寫死 BACKUP_DIR，於是不管呼叫端在操作哪一份 DB，保命備份一律
+      落到正式的 auto_backup 目錄——自測跑一跑就把檔案丟進真實備份區，
+      而真實備份區的內容正是 status()/輪替在算的東西（自己污染自己要看的數字）。
+    """
+    backup_dir = backup_dir or BACKUP_DIR
     if not os.path.isfile(backup_path):
         raise FileNotFoundError(f'找不到備份：{backup_path}')
     ok, detail = verify(backup_path, backup_path)   # 自檢：能開、integrity ok
@@ -230,7 +383,7 @@ def restore(backup_path, target=DB):
         raise RuntimeError(f'❌ 這份備份本身是壞的，拒絕還原：{detail}')
     pre = None
     if os.path.isfile(target):
-        pre = backup(target, BACKUP_DIR)['path']    # 還原前先保住現況
+        pre = backup(target, backup_dir)['path']    # 還原前先保住現況
     shutil.copy2(backup_path, target)
     # 舊 WAL 會在下次開啟時重播、蓋掉還原結果，必須清掉。
     # Windows 上只要還有任何連線（含 Flask server）開著這個 DB，就刪不掉 → 明確擋下，
