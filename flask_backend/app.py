@@ -270,7 +270,10 @@ def _api_safety_net(e):
 
 # ── Global login guard ───────────────────────────────────────────────────────
 
-_OPEN_PATHS = {'/login', '/api/login', '/api/allocation/login'}
+# /api/health 對外免登入（中樞裁示 2026-07-16 核可）：更新安全鏈重啟後要對它打真 HTTP
+# 健康探針，外部監控也一樣。限制：回應只允許 {ok, version} 兩鍵、零業務資料（見 health()）。
+# 這是本次唯一新增的免登入端點；其餘受保護端點未登入仍 401（見 test_health_open.py 斷言）。
+_OPEN_PATHS = {'/login', '/api/login', '/api/allocation/login', '/api/health'}
 
 @app.before_request
 def _require_login():

@@ -34,9 +34,8 @@ sys.path.insert(0, BE)
 import update_release as U  # noqa: E402
 
 TEST_PORT = 5178                      # 不是 5000；避開 ME129/現場
-# /api/health 目前在登入牆後（未授權改 auth）；改用公開的 /login 頁當健康+真頁面訊號。
-HEALTH = f'http://127.0.0.1:{TEST_PORT}/login'
-INDEX = f'http://127.0.0.1:{TEST_PORT}/login'
+HEALTH = f'http://127.0.0.1:{TEST_PORT}/api/health'   # 裁示1 已開放免登入 → 更新鏈健康探針打它
+INDEX = f'http://127.0.0.1:{TEST_PORT}/login'          # 公開真頁面（服務真的在服務 HTML）
 M014_TABLES = ['ie_stage', 'ie_edit_log', 'ie_process_group',
                'bianzhi_unit_manual', 'bianzhi_monthly_manual']  # init_db 不會自動補的（模舊庫）
 results = []
@@ -97,20 +96,8 @@ def http_get(url, timeout=5):
 
 
 def wait_health(timeout=25):
-    # 真 HTTP：輪詢公開登入頁直到回 200 且是 HTML（服務真的起來在服務頁面）。
-    import time as _t
-    deadline = _t.time() + timeout
-    last = ''
-    while _t.time() < deadline:
-        try:
-            st, body = http_get(HEALTH, timeout=5)
-            if st == 200 and '<' in body and len(body) > 100:
-                return True, f'HTTP {st} HTML {len(body)}B'
-            last = f'HTTP {st} len={len(body)}'
-        except Exception as e:
-            last = str(e)
-        _t.sleep(1.0)
-    return False, f'逾時（{timeout}s）：{last}'
+    # 真 HTTP：輪詢 /api/health 直到回 200 且 body 含 ok（裁示1 已開放免登入）。
+    return U.health_check(HEALTH, timeout=timeout)
 
 
 def boot_log(p):
