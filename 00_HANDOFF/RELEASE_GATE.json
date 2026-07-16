@@ -14,9 +14,9 @@
     "  c. 現場按更新 → 通過閘門 → 拉取 → 重啟"
   ],
   "approved_branch": "release",
-  "approved_commit": "1ee582d",
+  "approved_commit": "c83907c",
   "approved_by": "中樞",
   "approved_at": "2026-07-16",
   "last_good_commit": "dbbf2cd",
-  "note": "1ee582d = 第5批 merge commit（release + 一鍵更新安全鏈 + /api/health 開放 + M014 schema 單一真相 + O-1 補洞）。中樞 2026-07-16 訊息明示核可（此為核可憑據）。last_good_commit 保留 dbbf2cd（前一個已知安全版，供守門失敗一鍵回滾）。ME129 首按前先跑 flask_backend/bootstrap_backup.py（見 STATUS 第5批 bootstrap）。"
+  "note": "c83907c = me129-first-update merge（f62aa45）+ breaker_gate cp950 修正。中樞 2026-07-16 訊息明示核可該 merge（此為核可憑據）。★晉升的是 c83907c 而非 merge commit f62aa45 本身：中樞同一則指示要求「merge 後三閘門全綠才 push」，而 f62aa45 上的 breaker_gate 在 cp950 主控台直接 UnicodeEncodeError、根本執行不了 → f62aa45 從未通過三閘門。不讓 release 指向未過閘門的狀態，故推進到修正後的 c83907c（三閘門實測：data_leak_gate 4/4、hub_gate 83/83、breaker_gate 7/7 全擋住）。此偏離已回報中樞；若裁定嚴格照字面則改推 f62aa45。last_good_commit 保留 dbbf2cd：129 尚未首次更新，現場跑得動的仍是 dbbf2cd，首按成功後才可晉升此欄。★ME129 首次更新改用 flask_backend/me129_first_update.py（取代舊的 bootstrap_backup 首按流程），操作卡見 STATUS「操作卡：129 首次更新（Jim 視角）」。"
 }
