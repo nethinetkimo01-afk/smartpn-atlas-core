@@ -1342,7 +1342,36 @@ set ATLAS_RECON_DIR=D:\smartpn-secrets\real_db_for_recon
 | 4 | **血緣表完成枚舉** | `/eolr-settings`、`/allocation`、bianche 區塊 B 鞋型明細、bianzhi 手填、月度參數；**衍生欄可手改的全部鎖死**（D-25）。已知①：`ds04.html` 新增表單開了 `部門`/`LEAN` 等非源頭欄 |
 | 5 | **【重點】B6 編製表驗收跑（今晚就做，全程本機不需 129）** | 合成 IE + 合成排程餵進**真系統** end-to-end：匯入→鎖定→eolr→勾選→bianche 計算→匯出。**逐格斷言＝側算**：需求人數公式、**勾選回扣**、**外包歸零**、**STF 留白**、**抓不到 IE 紅底不擋**。**這是 Jim 定的驗收線，全對＝計算驗收通過** |
 | 6 | **B5 首波** | 統一**手填色/灰底鎖**、未填**紅點**已填**綠勾**、每月開帳導引頁（**五處 + 單位滿載率，STF 標「未納入（待定義）」**）、模擬亂按亂填**防呆**（壞輸入不壞庫+明確提示）；**成熟 auth 方案選型評估報告（先評不換，換屬 PENDING）** |
-| 7 | 行有餘力 | FOB vs IE 比較表（**D-29／R16**，前置 J-04）；B7 收尾（lazy-create dedup、MPV builder.json commit 回填）；**B4 合併在本機演練到待部署狀態（不碰 129）**——現場輸入已驗明＝`C:\smartpn-atlas-coreeal_db_for_recon\me129_atlas.db.db`（10,295 列／18 actual-header／Σ1836.18） |
+| 7 | 行有餘力 | FOB vs IE 比較表（**D-29／R16**，前置 J-04）；B7 收尾（lazy-create dedup、MPV builder.json commit 回填）；**B4 合併在本機演練到待部署狀態（不碰 129）**——現場輸入已驗明＝`C:\smartpn-atlas-core
+eal_db_for_recon\me129_atlas.db.db`（10,295 列／18 actual-header／Σ1836.18） |
+
+## 結果出口（A+B 雙保險；夜跑**結束時**由當時的 session 重出一份最新的）
+
+**只出 STATUS 這一個檔。secrets／庫檔／含真名文件絕不離開原位置。**
+
+| 出口 | 狀態 | 說明 |
+|---|---|---|
+| **A. Google Drive** | ⏭ **跳過（本機無 Drive）** | 2026-07-16 實測：無 `G:\`；無 `GoogleDriveFS.exe` 程序；無 DriveFS 安裝目錄（`C:\Program Files\Google` 下只有 Chrome）；`Y:` / `Z:` 是**公司網芳**（`\\172.16.1.222\ME_Storage`、`\\evmfile.evm.com.vn\Files`）**不是 Drive**。→ 依指令記錄並跳過，不阻塞。 |
+| **B. 本機 Desktop** | ✅ **已出** | `C:\Users\jim\Desktop\STATUS_20260718.md`（出口前 leak 探描 **0-hit** 才寫出）|
+
+**夜跑結束時必做**（出口程序，照抄）：
+
+```cmd
+set ATLAS_LEAK_VOCAB=D:\smartpn-secrets\leak_vocab.txt
+cd /d D:\smartpn-core-clean
+python -c "import sys;sys.path.insert(0,'.');import data_leak_gate as G;v,_=G.load_shoe_vocab();h=G.scan_text(open('STATUS.md',encoding='utf-8').read(),v);print('hits=%d'%len(h));sys.exit(0 if not h else 1)"
+copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
+```
+
+**leak 探描 0-hit 才准出口**（非 0 → 先修 STATUS，不得出口）。完成後印一行 `EXPORT B WRITTEN: <路徑>`。
+
+★**待中樞裁（保守預設已採用，不停等）**：
+
+1. 本機**有 OneDrive 資料夾**（`C:\Users\jim\OneDrive`）。指令指定的是 **Google Drive**
+   → **未自作主張改推 OneDrive**（把 STATUS 推到指令沒指定的另一朵雲是**決策**，不是預設）。
+   若中樞同意用 OneDrive 當 A 出口，改指路徑即可。
+2. **檔名日期**：指令指定 `STATUS_20260718.md`，而本機系統日期為 **2026-07-16**。
+   **照指令的檔名出**（未自行改名），差異記此供明早複核。
 
 ## 待辦（依中樞裁定順序）
 
