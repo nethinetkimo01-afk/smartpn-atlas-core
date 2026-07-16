@@ -14,9 +14,9 @@
     "  c. 現場按更新 → 通過閘門 → 拉取 → 重啟"
   ],
   "approved_branch": "release",
-  "approved_commit": "c83907c",
+  "approved_commit": "dd4ee0c",
   "approved_by": "中樞",
   "approved_at": "2026-07-16",
   "last_good_commit": "dbbf2cd",
-  "note": "c83907c = me129-first-update merge（f62aa45）+ breaker_gate cp950 修正。中樞 2026-07-16 訊息明示核可該 merge（此為核可憑據）。★晉升的是 c83907c 而非 merge commit f62aa45 本身：中樞同一則指示要求「merge 後三閘門全綠才 push」，而 f62aa45 上的 breaker_gate 在 cp950 主控台直接 UnicodeEncodeError、根本執行不了 → f62aa45 從未通過三閘門。不讓 release 指向未過閘門的狀態，故推進到修正後的 c83907c（三閘門實測：data_leak_gate 4/4、hub_gate 83/83、breaker_gate 7/7 全擋住）。此偏離已回報中樞；若裁定嚴格照字面則改推 f62aa45。last_good_commit 保留 dbbf2cd：129 尚未首次更新，現場跑得動的仍是 dbbf2cd，首按成功後才可晉升此欄。★ME129 首次更新改用 flask_backend/me129_first_update.py（取代舊的 bootstrap_backup 首按流程），操作卡見 STATUS「操作卡：129 首次更新（Jim 視角）」。"
+  "note": "dd4ee0c = b3-ie-ver-step-b merge（B3 step B 1/2/3/4/7 + 中樞職能內建化 D-21 + 源頭欄/衍生欄二分律 D-25 + ★一鍵還原資料遺失修復）。中樞 2026-07-16 放行 P-01（此訊息即核可），並明示「還原撞名修復必須進 release，129 首次更新前就位」。★該修復是本次晉升的核心：備份檔名秒解析度撞名時，restore() 的保命備份會覆蓋掉正要還原的那份 → 「還原成功」但什麼都沒還原、備份也沒了；129 首按的回滾鏈依賴 restore，故必須先就位。三閘門在 dd4ee0c 實測：data_leak_gate 4/4、hub_gate 83/83、breaker_gate 7/7 全擋住。★晉升的是分支 tip（含 c4d2e3f 之後的 5170814＝中樞本批下令的 D-25 二分律文件，純文件無程式碼），差異已回報中樞。last_good_commit 仍為 dbbf2cd：129 尚未首按。前一版紀錄：c83907c = me129-first-update merge + breaker_gate cp950 修正。中樞 2026-07-16 訊息明示核可該 merge（此為核可憑據）。★晉升的是 c83907c 而非 merge commit f62aa45 本身：中樞同一則指示要求「merge 後三閘門全綠才 push」，而 f62aa45 上的 breaker_gate 在 cp950 主控台直接 UnicodeEncodeError、根本執行不了 → f62aa45 從未通過三閘門。不讓 release 指向未過閘門的狀態，故推進到修正後的 c83907c（三閘門實測：data_leak_gate 4/4、hub_gate 83/83、breaker_gate 7/7 全擋住）。此偏離已回報中樞；若裁定嚴格照字面則改推 f62aa45。last_good_commit 保留 dbbf2cd：129 尚未首次更新，現場跑得動的仍是 dbbf2cd，首按成功後才可晉升此欄。★ME129 首次更新改用 flask_backend/me129_first_update.py（取代舊的 bootstrap_backup 首按流程），操作卡見 STATUS「操作卡：129 首次更新（Jim 視角）」。"
 }
