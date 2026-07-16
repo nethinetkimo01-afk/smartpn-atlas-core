@@ -38,6 +38,7 @@ import argparse
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import sqlite3
@@ -92,7 +93,9 @@ def pids_on_port(port):
     """誰在聽這個 port。★服務不是本腳本的子進程（是 start.bat 起的），所以只能從 port 反查 PID。"""
     pids = set()
     try:
-        out = subprocess.run(['netstat', '-ano'], capture_output=True, text=True, timeout=30).stdout or ''
+        # encoding 寫死：129 是 cp950，系統指令輸出可能含非 cp950 字元（見 update_release.git 註解）。
+        out = subprocess.run(['netstat', '-ano'], capture_output=True,
+                             encoding='utf-8', errors='replace', timeout=30).stdout or ''
     except Exception:
         return []
     for line in out.splitlines():
@@ -110,7 +113,7 @@ def pids_on_port(port):
 def kill_pid(pid):
     try:
         subprocess.run(['taskkill', '/PID', str(pid), '/F', '/T'],
-                       capture_output=True, text=True, timeout=30)
+                       capture_output=True, encoding='utf-8', errors='replace', timeout=30)
         return True
     except Exception as e:
         log('⚠ 殺不掉 pid=%s：%s' % (pid, e))
@@ -223,14 +226,25 @@ def fingerprint(db_path):
     return out
 
 
-def expected_table_count():
-    """期望表數＝schema.sql + MIGRATIONS 建得出來的表數（現行為 41）。
+def expected_tables():
+    """期望的表**名集合**＝schema.sql + MIGRATIONS 建得出來的表（現行 41 張）。
 
     ★不寫死 41：41 是**算出來的結果**，不是憲法。寫死的那天有人加一張表，
       斷言就會對著舊數字說「不對」，然後被關掉。真相來源只有一個（M014 的教訓）。
+    ★回傳集合而不是數字：斷言「41 張表都在」要比的是**哪些表**，不是幾張。
+      比數量的話，缺了 sys_users 但多了兩張執行期表 → 數字照樣湊到 41，斷言綠燈放行。
     """
     import release_gate
-    return len(release_gate.expected_schema())
+    return set(release_gate.expected_schema())
+
+
+def actual_tables(db_path):
+    c = ro(db_path)
+    try:
+        return {r[0] for r in c.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+    finally:
+        c.close()
 
 
 def db_kind(db_path):
@@ -263,17 +277,31 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
         step('前置：DB 存在', False, r['detail'])
         return r
 
-    dirty = ur.git(root, 'status', '--porcelain').stdout.strip()
-    if dirty:
-        # 回滾會 git reset --hard；工作樹有未提交的東西＝回滾會把它吃掉。
-        # 現場檔案不是我們能替 Jim 決定丟掉的 → 寧可不跑。
-        r['detail'] = ('工作樹不乾淨，拒跑（回滾用 git reset --hard 會丟掉這些改動）：\n' +
-                       '\n'.join('      ' + ln for ln in dirty.splitlines()[:10]))
-        step('前置：工作樹乾淨', False, '有未提交改動 → 先請中樞處理，不自動丟棄')
+    # ★只擋「已追蹤的改動」，不擋未追蹤檔（?? 開頭）——理由是 reset --hard 的實際語義：
+    #   它只還原已追蹤檔，未追蹤檔一根寒毛都不會動。擋未追蹤檔＝擋到我們自己：
+    #   129 首按時跑的正是這兩支腳本，而它們在**新版 release 裡**、129 還在舊版 →
+    #   Jim 手上這份必然是先複製過去的未追蹤檔。連自己都跑不起來的前置檢查沒有意義。
+    tracked_dirty = [ln for ln in ur.git(root, 'status', '--porcelain').stdout.splitlines()
+                     if ln.strip() and not ln.startswith('??')]
+    if tracked_dirty:
+        r['detail'] = ('工作樹有已追蹤檔的未提交改動，拒跑（回滾用 git reset --hard 會丟掉它們）：\n' +
+                       '\n'.join('      ' + ln for ln in tracked_dirty[:10]))
+        step('前置：工作樹乾淨（已追蹤檔）', False, '有未提交改動 → 先請中樞處理，不自動丟棄')
         return r
-    step('前置：工作樹乾淨', True)
+    step('前置：工作樹乾淨（已追蹤檔）', True, '未追蹤檔不擋：reset --hard 不會動到它們')
 
     r['prev_commit'] = ur.head_commit(root)
+    # ★錨點必須先驗過才准往下走：prev_commit 是「出事時退回哪裡」的唯一依據。
+    #   git 讀不到／輸出被吃掉時它會是空字串，而空字串一路帶到回滾就變成
+    #   `git reset --hard ''`——回滾自己壞掉，卻要等到出事那一刻才發現。
+    #   fail-closed：拿不出有效錨點就不要開始更新。
+    if not re.fullmatch(r'[0-9a-f]{7,40}', r['prev_commit'] or ''):
+        r['detail'] = ('拿不到有效的回滾錨點（git rev-parse HEAD 回傳 %r）→ 不敢開始更新。'
+                       % r['prev_commit'])
+        step('前置：回滾錨點有效', False, r['detail'])
+        return r
+    step('前置：回滾錨點有效', True, 'prev_commit=%s' % r['prev_commit'])
+
     pre = fingerprint(db_path)
     r['pre'] = pre
     kind_before = db_kind(db_path)
@@ -283,15 +311,17 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
           pre['actual_headers'], pre['actual_sum']))
 
     if simulate_fail:
-        # 演練用。★守住唯一該守的東西：不准對「本來就已經是 production 的庫」演練。
-        #   129 真庫在首按前是未烙印的；已烙印 production ＝ 這是已上線的真庫，
-        #   拿它演練強制失敗＝故意在真庫上製造失敗。直接拒跑。
+        # 演練用。★防呆靠「明示開關」而不是靠猜：
+        #   本來想用「已烙印 production 就拒跑」當防線，但想清楚就知道那條防線是空的——
+        #   129 真庫在**首按前正是未烙印**，正好穿過該條件。真正該擋的是「手滑帶到這個參數」，
+        #   所以要求另外設 ATLAS_DRILL=1：那是演練環境才會有的東西，Jim 的操作卡上沒有。
         if simulate_fail not in FAIL_STAGES:
             r['detail'] = '--simulate-fail 只接受：%s' % '/'.join(FAIL_STAGES)
             step('演練參數', False, r['detail'])
             return r
-        if kind_before == 'production':
-            r['detail'] = '這份 DB 已烙印 production（＝已上線真庫），拒絕在其上演練強制失敗。'
+        if os.environ.get('ATLAS_DRILL') != '1':
+            r['detail'] = ('--simulate-fail 是演練參數，需同時設 ATLAS_DRILL=1 才會生效。'
+                           '（正式首按不該用到它——若你是 Jim 且看到這行，請照操作卡跑不帶參數的那條。）')
             step('演練防呆', False, r['detail'])
             return r
         _emit('')
@@ -306,7 +336,7 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
                        'migrate 補表補欄 → check_schema → %s → 重啟 → 斷言(表數=%s/identity/health) '
                        '；任一步失敗自動回滾到 %s' %
                        (branch, '一次性 brand production' if not kind_before else '身分已是 %s（不重烙）' % kind_before,
-                        expected_table_count(), r['prev_commit']))
+                        len(expected_tables()), r['prev_commit']))
         _emit('')
         _emit(r['detail'])
         return r
@@ -344,6 +374,9 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
         _emit('  ' + '=' * 60)
         stop_service(port, timeout=30)
         ur._rollback(root, db_path, r['prev_commit'], bpath)
+        # ★reset --hard 回到舊版後，release 帶進來的那份腳本也跟著沒了；Jim 原本自己放的
+        #   那份又還在 backup/ 裡（步驟 3a 挪走的）→ 不放回去的話兩份都不見，他連重跑都沒得跑。
+        unpark(moved, root)
         back_commit = ur.head_commit(root)
         step('還原：程式碼退回 %s' % r['prev_commit'], back_commit == r['prev_commit'],
              'HEAD=%s' % back_commit)
@@ -367,14 +400,28 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
 
     # ── 3. git pull ──
     r['stage'] = 'pull'
+    # 先 fetch：撞名判斷要拿**最新**的 release 檔案清單去比，拿舊的 ref 比會漏掉新檔。
+    ur.git(root, 'fetch', 'origin', branch, timeout=120)
+    moved = park_colliding_untracked(root, branch, backup_dir)
+    if moved:
+        step('3a. 讓開撞名的未追蹤檔', True,
+             '%s → 已移到 %s（release 會把正式版帶進來）' %
+             ('、'.join(os.path.basename(m) for m in moved), os.path.basename(backup_dir)))
     if simulate_fail == 'pull':
         pull_rc, pull_msg = 1, '（演練）強制 pull 失敗'
     else:
-        p = ur.git(root, 'pull', 'origin', branch, timeout=120)
+        # ★--ff-only：129 是 release 的鏡像，不該有自己的歷史。允許 merge 的話，
+        #   一旦 129 上有人 commit 過，pull 就會生一個 merge commit（還可能因為
+        #   這台沒設 git user.name/email 直接死在「Committer identity unknown」——實測踩過）。
+        #   快轉不了＝這台跟 release 分岔了＝該讓中樞看，不是自動 merge 蓋過去。
+        p = ur.git(root, 'pull', '--ff-only', 'origin', branch, timeout=120)
         pull_rc, pull_msg = p.returncode, (p.stderr or p.stdout).strip()[:200]
     if pull_rc != 0:
         # 程式碼還沒變、DB 還沒動 → 不必回滾，起回服務就好。
-        step('3. git pull origin %s' % branch, False, pull_msg)
+        unpark(moved, root)
+        step('3. git pull --ff-only origin %s' % branch, False, pull_msg)
+        if moved:
+            step('3b. 撞名檔已放回原位', True, '（更新前狀態＝連你放進去的檔案都回來）')
         sok, sdetail = start_service(port, db_path, health_url, timeout=60)
         step('中止：服務起回原狀', sok, sdetail)
         if had_watchdog:
@@ -382,7 +429,7 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
         r['detail'] = 'git pull 失敗（程式碼未變、DB 未動，已起回原服務）：%s' % pull_msg
         return r
     r['new_commit'] = ur.head_commit(root)
-    step('3. git pull origin %s' % branch, True, '%s → %s' % (r['prev_commit'], r['new_commit']))
+    step('3. git pull --ff-only origin %s' % branch, True, '%s → %s' % (r['prev_commit'], r['new_commit']))
 
     # ── 4. migrate（自動補缺表 + 補欄）──
     r['stage'] = 'migrate'
@@ -436,10 +483,18 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
     r['stage'] = 'assert'
     post = fingerprint(db_path)
     r['post'] = post
-    exp_tables = expected_table_count()
+    exp = expected_tables()
+    act = actual_tables(db_path)
 
-    a1 = post['table_count'] >= exp_tables
-    step('8-1 斷言表數 = %d' % exp_tables, a1, '實得 %d' % post['table_count'])
+    # ★重啟「之後」再驗一次表：步驟 5 的 check_schema 是重啟前的照片，而 serve.py 開機會跑
+    #   init_db()（executescript(schema.sql) + 就地補欄）——表在重啟那一刻還會再動一次。
+    #   要斷言的是「現在服務正在用的這份 DB 41 張表都在」，不是「重啟前曾經都在」。
+    missing = sorted(exp - act)
+    a1 = not missing
+    extra = len(act - exp)
+    step('8-1 斷言期望的 %d 張表全在' % len(exp), a1,
+         ('實得 %d 張（多出 %d 張執行期表，依守門慣例放行）' % (len(act), extra)) if a1
+         else '缺 %d 張：%s' % (len(missing), '、'.join(missing[:6])))
 
     iok, iproblems, _ = db_identity.verify(db_path, 'production')
     step('8-2 斷言 identity 驗身過', iok, '；'.join(iproblems) if iproblems else 'production 過三關')
@@ -461,7 +516,7 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
     if not (a1 and iok and a3 and nolost):
         fails = []
         if not a1:
-            fails.append('表數 %d≠%d' % (post['table_count'], exp_tables))
+            fails.append('缺表 %d 張' % len(missing))
         if not iok:
             fails.append('identity 不過')
         if not a3:
@@ -478,6 +533,59 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
                    (r['prev_commit'], r['new_commit'], post['table_count'],
                     '（本次烙印）' if r['branded'] else ''))
     return r
+
+
+def park_colliding_untracked(root, branch, backup_dir):
+    """把「未追蹤、但 release 裡有同名追蹤檔」的檔案挪到備份區，讓 pull 走得過去。
+
+    ★為什麼需要這步（實測會炸）：
+      129 首按時，這兩支腳本是先複製過去的**未追蹤檔**（它們還在新版 release 裡，129 拉不到）。
+      而 release 裡有同路徑的追蹤檔 → git pull 直接 abort：
+        「error: The following untracked working tree files would be overwritten by merge」
+      更新鏈第一步就死在自己身上，而且畫面是 Jim 看不懂的 git 英文。
+      挪走而不是刪掉：萬一 pull 失敗，檔案還在備份區，找得回來。
+      挪走是安全的——release 帶進來的是同一份的正式版（本來就是從那裡複製出去的）。
+    """
+    ls = ur.git(root, 'ls-tree', '-r', '--name-only', 'origin/%s' % branch)
+    if ls.returncode != 0:
+        return []
+    incoming = set(ls.stdout.split())
+    st = ur.git(root, 'status', '--porcelain')
+    moved = []
+    os.makedirs(backup_dir, exist_ok=True)
+    for ln in st.stdout.splitlines():
+        if not ln.startswith('??'):
+            continue
+        rel = ln[3:].strip().strip('"')
+        if rel not in incoming:
+            continue
+        src = os.path.join(root, rel.replace('/', os.sep))
+        if not os.path.isfile(src):
+            continue
+        dst = os.path.join(backup_dir, 'parked_' + os.path.basename(rel))
+        try:
+            shutil.move(src, dst)
+            moved.append(dst)
+        except Exception as e:
+            log('⚠ 挪不動撞名的未追蹤檔 %s：%s' % (rel, e))
+    return moved
+
+
+def unpark(moved, root):
+    """pull 沒成功時把挪走的未追蹤檔放回原位。
+
+    ★為什麼一定要有這支（實測踩到）：pull 失敗後我們讓系統回到「更新前」，但**檔案沒放回去**——
+      Jim 的畫面會是「腳本跑完就不見了」，第二次想重跑時檔案已經不在，只能打電話。
+      「回到更新前」要連他放進去的檔案都算數。
+      （pull 成功時不必放回：release 已經把同路徑的正式版帶進來了，放回去反而是拿舊的蓋新的。）
+    """
+    for dst in moved:
+        src = os.path.join(root, 'flask_backend', os.path.basename(dst).replace('parked_', '', 1))
+        try:
+            if not os.path.exists(src):
+                shutil.move(dst, src)
+        except Exception as e:
+            log('⚠ 放不回 %s：%s（檔案仍在 %s，可手動搬回）' % (src, e, dst))
 
 
 def ensure_schema(db_path, force_fail=False):

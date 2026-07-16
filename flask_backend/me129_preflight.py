@@ -171,7 +171,12 @@ def build_report(db_path, stamp):
     A('')
     A(f'- 結果：{"✅ 過（現行程式配得上這份 DB）" if s["ok"] else "❌ 不過（首按前會被開機守門擋）"}')
     if d:
-        A(f'- 期望表數：{d.get("expected_tables")}　實際表數：{d.get("actual_tables")}')
+        # ★這兩個數的口徑不同，不標會被誤讀成「對不起來」：
+        #   expected_tables 來自 expected_schema()（已濾掉 sqlite_ 內部表）；
+        #   actual_tables 是 release_gate.actual_schema() 的原始表數，**含 sqlite_sequence**。
+        #   ④ 的「使用者表數」才是與期望同口徑的那個數。
+        A(f'- 期望表數（不含 sqlite_ 內部表）：{d.get("expected_tables")}')
+        A(f'- 實際表數（含 sqlite_ 內部表，故可能比 ④ 多 1）：{d.get("actual_tables")}')
     if s['problems']:
         A(f'- 缺口 {len(s["problems"])} 項：')
         for p in s['problems']:
@@ -219,7 +224,7 @@ def build_report(db_path, stamp):
     f = probe_fingerprint(db_path)
     A('')
     A(f'- integrity_check：{f["integrity_check"]}')
-    A(f'- 使用者表數：**{f["table_count"]}**')
+    A(f'- 使用者表數（不含 sqlite_ 內部表；與 ① 的期望表數同口徑）：**{f["table_count"]}**')
     A(f'- ie_process 列數：**{f["ie_process_rows"]:,}**' if isinstance(f['ie_process_rows'], int)
       else '- ie_process 列數：(缺表)')
     A(f'- ob_header 列數：{f["ob_header_rows"]:,}' if isinstance(f['ob_header_rows'], int)
