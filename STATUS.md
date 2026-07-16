@@ -353,3 +353,80 @@ DB 未被更動        : True（mtime/size 不變）
 3. **加守門本身會製造新的擋死。** 加了 I1 就擋死全新安裝，加了 ie_process 到期望 schema
    就擋死欄位較舊的既有庫。兩個都是實測撞到、不是想出來的。
    守門的每一條新規則都要問：**第一次裝的人、還沒升級的人，會不會被這條規則鎖在門外？**
+
+---
+
+# STATUS — TaskO-1 補洞 + data_leak_gate 改造（遷移自舊 repo）
+
+最後更新：2026-07-16 ｜ repo：`Jimforsmartpn/smartpn-core` ｜ 分支：`o1-same-eolr-siblings`
+
+> 這批工作**原誤做在舊 repo**（`nethinetkimo01-afk/smartpn-atlas-core`，commit `fcb4135` 留作封存備份、
+> 不再往舊 repo 推）。程式改動重新套用到本新 repo，並依「真庫永不進工作區」重寫反洩漏閘門。
+
+## 遷移的 commit
+
+| commit | 內容 |
+|---|---|
+| `8ced48c` | TaskO-1：同 EOLR 兄弟 header 的 ART 進選單 + 跨兄弟移除 + 孤兒清理 + 刪鞋型 manager 確認關卡 |
+| `b6fb99c` | `data_leak_gate` 改造：詞庫改讀 repo 外檔案（真庫永不進工作區）+ L4 DB 檔閘門 |
+
+## O-1 缺陷（根因）
+
+`list_ie_records` 以 `ROW_NUMBER() PARTITION BY (model_name, eolr)` 把兄弟 header 收斂成一筆（rn=1），
+但 ART 只查 rn=1 那顆 → 兄弟 header 上的 ART 從未進到前端，列表/移除選單都看不到，使用者永遠刪不掉。
+前端群組聯集只解 EOLR 60↔120 跨組（`allRecords` 每組只有一筆），解不了同 EOLR 兄弟——不同的洞。
+
+**改了什麼**（`flask_backend/database.py` 三處 + `app.py`/`ie_interface.html`）：
+- `list_ie_records`：ART 改取同 `(model_name, eolr)` 兄弟 header 的聯集（`IS` 比對對齊 `PARTITION BY`；`GROUP BY UPPER(TRIM(art))` 去重、`MIN(a.id)` 定序）。
+- `remove_art_from_header`：跨兄弟解析（先自己再兄弟），找出 ART 實際所屬 header 才刪；否則前端傳代表 header → 選單列得出來、按下去回「找不到該 ART」。
+- `_purge_header`（抽出、與 `delete_ie_header` 共用）：修掉孤兒缺陷——原本 header 清空只刪 `epph/rows/header`，`ie_process/ie_stage/ie_review…` 全留孤兒。
+- **刪鞋型確認關卡**：移除某 header 最後一個 ART 會連同該鞋型 IE 資料一起刪 → 後端先回 `needs_confirm` + 實際筆數，manager 確認（`confirm_delete`）才執行，不再靜默刪。筆數由後端數。
+
+### 自測 `test_o1_same_eolr_siblings.py`（隔離 5099，自帶 seed/teardown、schema-only DB、無真實生產資料）
+- **實跑**：seed 三顆同 `(model, eolr)` 兄弟 header（ART 分掛）+ 兄弟 header 塞 3 筆假 IE 工序 → 真開瀏覽器點列表/移除選單/確認關卡。
+- **斷言/結果（6 PASS / 0 FAIL）**：
+  - 🟢 列表 chips 顯示整組兄弟 ART 聯集
+  - 🟢 移除選單列出同 EOLR 兄弟 header 的 ART
+  - 🟢 移除最後一個 ART 有 manager 確認關卡，提示帶出**真實筆數 3**
+  - 🟢 manager 按**取消 → 完全不動手**（ART 仍在、IE 3 筆仍在）
+  - 🟢 manager **確認 → 真的刪到兄弟 header**（不是代表 header）
+  - 🟢 該 header 清空後級聯刪除、IE 資料**不留孤兒**（殘留 0 筆）
+- **反向驗證**：抽掉 fix 立刻紅（選單只剩代表 header 的 ART）——證明這支測試真的抓得到這個洞。
+
+## data_leak_gate 改造（真庫永不進工作區）
+
+**壞在哪**：舊版 gate 直接在工作區找 `atlas.db` 當詞庫來源（`DB_CANDIDATES` 都在 repo 內）＝
+為了證明沒外洩，先要求把真庫放進最容易外洩的地方。
+
+**改了什麼**：
+- `scripts/build_leak_vocab.py`：`sqlite` URI 唯讀模式（`mode=ro` + `PRAGMA query_only=ON`，零寫入、零複製）從真庫抽敏感詞（欄位名探索、不寫死表名），輸出到 **repo 外**詞庫檔；拒絕寫入任何 git 工作區。
+- `data_leak_gate.py`：詞庫改讀環境變數 `ATLAS_LEAK_VOCAB` 指向的 repo 外檔案；不存在 → 維持 fail-closed `exit 2`；詞庫落在工作區內 → 一樣 `exit 2`（拒用洩漏源）。新增 **L4**：本次 push 出現 `*.db/*.sqlite/*.sqlite3/*.db-wal/*.db-shm` → 紅。
+- `.gitignore`：全樹加 `*.db /*.sqlite /*.sqlite3 /*.db-wal /*.db-shm`（與 L4 同步）。
+
+### 自測 `test_leak_gate_selftest.py`（真跑真斷言、臨時 git repo、不碰真庫/不碰本工作區歷史）
+- 🟢 A 塞入合成假客戶名 + commit → 閘門紅 `exit 1`
+- 🟢 B 乾淨 commit（無合成客戶名）→ 閘門綠 `exit 0`
+- 🟢 C 假 `.db` 檔 commit → 閘門紅 `exit 1`，且命中 **L4**
+- 🟢 D 未設 `ATLAS_LEAK_VOCAB` → fail-closed `exit 2`
+- 🟢 E 詞庫檔落在工作區內 → 拒用 `exit 2`
+- **合計 6 PASS / 0 FAIL。**
+
+### 真 vocab 0-hit 證據
+- `build_leak_vocab.py` 對真庫（唯讀 `mode=ro`）抽出 **278 個敏感詞**，輸出到 `D:\smartpn-secrets\leak_vocab.txt`（repo 外）；真庫 mtime 未變（未寫入、未複製）。
+- `data_leak_gate.py` 用該 vocab 掃本批 push 範圍（2 顆 commit、8 個新 blob）：**L1/L2/L3/L4 全綠，`exit 0`**。
+
+## 舊工作區停用（收尾坑1）
+
+| 路徑 | remote | 狀態 |
+|---|---|---|
+| `D:\smartpn-core-clean` | `Jimforsmartpn/smartpn-core` | ✅ **唯一工作區**（本批在此） |
+| `C:\smartpn-atlas-core` | `nethinetkimo01-afk/…`（舊） | ⛔ 停用（含備份 commit `fcb4135`） |
+| `D:\smartpn-atlas-core` | `nethinetkimo01-afk/…`（舊） | ⛔ 停用（`dev-iever`；亦為本機真庫所在，唯讀） |
+
+- **實跑/斷言**：兩個舊工作區各放 `DO_NOT_USE.md`，並把 push URL 設為無效值（`git remote set-url --push origin DO_NOT_PUSH_OLD_REPO`）→ 誤推立即失敗。可逆、不動歷史、不影響正在跑的服務。
+  （執行結果見下方「舊工作區停用斷言」。）
+
+## 待中樞裁示 / 已知遺留
+
+1. **舊 repo `fcb4135` 是未爆彈**：其 `STATUS.md` 含 **11 個真實 ART 料號 + 真實鞋型名**，且**不在任何 remote**——當初 403 反而擋掉一次入規27 外洩。留作備份可以，**永遠不能推**。本新 repo 的 STATUS 只用合成名（如 `ZZO1-*`/`ZZFAKEBRANDX`）。
+2. **`origin/main` 既有洞（非本批造成）**：`ie_stage`/`ie_edit_log`/`ie_process_group` 在 `schema.sql` 與 `migrate.py` 都**無 CREATE TABLE**，全新 DB 起不來這三張。本批測試用的隔離 DB 由舊隔離測試庫補了這三張 DDL（純 schema、0 列）。建議另開一批修進 `migrate.py`。
