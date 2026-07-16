@@ -1,0 +1,74 @@
+# CLAUDE.md — 每個 session 自動載入
+
+## 先讀這個（不是選讀）
+
+**開工前必讀 [`HUB_PROTOCOL.md`](HUB_PROTOCOL.md)。** 它是中樞所有裁決固化成的可執行規則
+＋裁決帳本，是規則的**單一真相來源**。本檔只是入口與速查，規則細節與理由一律以 HUB_PROTOCOL 為準。
+
+> 中樞職能已內建化（D-21）：規則在 repo 裡，不靠人逐批重貼。
+> 你不需要等人告訴你規矩——規矩在 HUB_PROTOCOL 裡，照著做。
+
+## 三條紅線（無條件即停，不得自行判斷繞過）
+
+1. **零損失斷言失敗**
+2. **非預期資料衝突**（含同名碰撞、資料模型前提被真資料推翻）
+3. **leak-scan 非 0**
+
+停手不是失敗，是唯一正確的動作。
+
+## 升級分流（決定「我自己做，還是要人」）
+
+| 類別 | 處置 |
+|---|---|
+| ① 例行批（寫碼/測試/隔離副本上的資料工作/push 工作分支）| **稽核過即自行推進，不需任何人** |
+| ② merge main／release 推進／RELEASE_GATE 異動／**任何碰 129 的動作**／force-push | 排進 STATUS 的 `PENDING_RELEASE` 段，**不得自行執行** |
+| ③ 業務真相（只有 Jim 知道的事實）| 列入 STATUS 的 `JIM_QUESTIONS` 段，**不阻塞其餘工作** |
+| ④ 三紅線 | 即停回報 |
+
+## 環境（本機資產一律 repo 外）
+
+```
+工作區    D:\smartpn-core-clean          唯一工作區；repo = Jimforsmartpn/smartpn-core
+機密資產  D:\smartpn-secrets\            真庫/詞庫/基準庫/真統計報告，永不進 git
+禁用      C:\smartpn-atlas-core          舊血統，程式碼禁用（只讀其 DB；見該處 DO_NOT_USE.md）
+```
+
+```cmd
+set ATLAS_LEAK_VOCAB=D:\smartpn-secrets\leak_vocab.txt
+set ATLAS_RECON_DIR=D:\smartpn-secrets\real_db_for_recon
+```
+
+沒設這兩個變數 → `data_leak_gate` 與 `ie_ver_a0_verify` 會 **fail-closed 擋下**。
+那是**正確行為**，不是故障：不能舉證「不含真實資料」≠「不含真實資料」。
+**絕不為了讓它過而弱化或繞過閘門。**
+
+## 每批的固定動作
+
+```cmd
+python data_leak_gate.py                    # push 前必須 0-hit
+python ie_ver_a0_verify.py                  # 資料批的前置關卡（每次續跑必先過）
+python hub_audit.py --batch <批名>          # 批次完成後強制稽核（乾淨 context、全票制）
+```
+
+三閘門（merge 後全部重跑，全綠才 push）：
+`data_leak_gate.py`、`hub_gate.py`（需隔離 server + admin 帳號）、`breaker_gate.py`
+
+STATUS 每批要記：**批目標 / 各項綠紅 / 關鍵斷言（含實得數字）/ branch+commit / 下一步**。
+**不要寫「已完成」**——那四個字不構成證據。
+
+## 最容易踩的三個坑（都是實測踩過的）
+
+1. **cp950**：129 是繁中 Windows。所有 print 要 `errors='replace'`；所有 subprocess 讀取要
+   `encoding='utf-8'`，**不可用 `text=True` 的系統預設**。後果不是字醜，是**擷取不到輸出**
+   （`head_commit()` 回空字串，而空字串就是回滾錨點）。
+2. **綠燈不等於證據**：「寫入中備份」曾在**寫入 0 列**時綠燈通過。測「X 情況下 Y」前，
+   先斷言 X 真的發生了。斷言若從未紅過，它可能根本沒在測東西。
+3. **假紅同樣有害**：斷言誤判會逼人去關掉斷言，比沒有斷言更糟。修完假紅要再做紅向實證，
+   證明不是「調成永遠綠燈」。
+
+## 資料模型（IE-VER）速查
+
+- 儲存鍵＝**版本×ART×EOLR**；**鞋型名只是顯示層分組，不是儲存鍵**。
+- 名稱收斂同名的鞋型**永不去重**；碰撞＝不同儲存鍵被迫映射到同一列（同名**不算**碰撞）。
+- **只加不改**：舊欄一律保留（才有東西對帳、才回得去）。**逐格對舊欄**，不只比總和
+  （總和相等可能兩邊互相抵消）。
