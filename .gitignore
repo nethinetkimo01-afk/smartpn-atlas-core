@@ -1,3 +1,9 @@
+# ── 入規27：資料庫檔一律不進 git（全樹，不限目錄）——與 data_leak_gate L4 同步 ──
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
 flask_backend/*.log
 flask_backend/data/*.db
 # IE source xlsx (large — kept locally, not pushed to GitHub)

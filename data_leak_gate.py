@@ -76,29 +76,41 @@ def git(*args):
                           stderr=subprocess.PIPE).stdout
 
 
+VOCAB_ENV = 'ATLAS_LEAK_VOCAB'
+
+
 def load_shoe_vocab():
-    """從本機真庫即時取鞋型清單。回傳 (set, db路徑)；讀不到回 (None, None) → fail-closed。"""
-    for db in DB_CANDIDATES:
-        if not os.path.isfile(db):
-            continue
-        try:
-            c = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
-            c.execute('PRAGMA query_only=ON')
-            names = [r[0] for r in c.execute(
-                'SELECT model_name FROM ob_header WHERE model_name IS NOT NULL') if r[0]]
-            c.close()
-        except sqlite3.Error:
-            continue
-        vocab = set()
-        for n in names:
-            # 與 ie_ver_recon.py 同法：去掉 'Target Output ...' 尾巴 + 收斂空白 + 轉大寫
-            key = re.split(r'Target\s*Output', n, flags=re.I)[0]
-            key = re.sub(r'\s+', ' ', key).strip().upper()
-            if len(key) >= MIN_SHOE_LEN:
-                vocab.add(key)
-        if vocab:
-            return vocab, db
-    return None, None
+    """讀詞庫檔（由 scripts/build_leak_vocab.py 從真庫唯讀抽出、放 repo 外）。
+    回傳 (vocab, 路徑)；讀不到回 (None, path)、詞庫落在工作區內回 ('IN_WORKTREE', path) → fail-closed。
+    ★真庫不再需要在場：閘門只依賴這個 repo 外的詞庫檔，真庫永不進工作區。"""
+    path = os.environ.get(VOCAB_ENV)
+    if not path or not os.path.isfile(path):
+        return None, path
+    # 詞庫檔本身含真實資料 → 一旦落在 git 工作區就是洩漏源，拒用。
+    d = os.path.abspath(os.path.dirname(path))
+    while True:
+        if os.path.exists(os.path.join(d, '.git')):
+            return 'IN_WORKTREE', path
+        parent = os.path.dirname(d)
+        if parent == d:
+            break
+        d = parent
+    try:
+        with open(path, encoding='utf-8') as f:
+            vocab = {ln.strip().upper() for ln in f if len(ln.strip()) >= MIN_SHOE_LEN}
+    except OSError:
+        return None, path
+    return (vocab or None), path
+
+
+# 資料庫檔副檔名：任何一個進本次 push ＝紅（整顆真庫或其片段最容易這樣外洩）。
+DB_FILE_EXT = {'.db', '.sqlite', '.sqlite3', '.db-wal', '.db-shm'}
+
+
+def staged_db_files(rng):
+    """本次 push 會送出的新 blob 裡，副檔名屬 DB_FILE_EXT 的路徑清單。"""
+    return [p for p, _ in new_objects(rng)
+            if os.path.splitext(p)[1].lower() in DB_FILE_EXT]
 
 
 def push_range():
@@ -186,15 +198,19 @@ def main():
     print('data_leak_gate — 真實生產資料外洩閘門（入規27；hub_ci 閘門15）')
     print('=' * 68)
 
-    vocab, db = load_shoe_vocab()
+    vocab, path = load_shoe_vocab()
+    if vocab == 'IN_WORKTREE':
+        print(f'❌ 詞庫檔落在 git 工作區內 → 拒用（{path}）')
+        print(f'   詞庫含真實資料，放進工作區就是洩漏源。請移到 repo 外再設 {VOCAB_ENV}。')
+        return 2
     if not vocab:
-        # fail-closed：沒有真庫就無法比對鞋型 → 不准 push
-        print('❌ 讀不到本機真庫（找不到/開不起來），無法建立鞋型清單 → 擋 push')
-        print('   候選：' + ' / '.join(DB_CANDIDATES))
+        # fail-closed：沒有詞庫就無法比對鞋型 → 不准 push（真庫永不進工作區，改由詞庫檔舉證）
+        print(f'❌ 讀不到詞庫檔（{VOCAB_ENV}={path or "未設"}）→ 擋 push')
+        print('   先跑：python scripts/build_leak_vocab.py   （從真庫唯讀抽詞、輸出到 repo 外）')
         print('   入規27 fail-closed：無法舉證「不含真實資料」≠「不含真實資料」')
         return 2
-    print(f'鞋型清單來源（唯讀，本機 gitignored）：{db}')
-    print(f'鞋型 key：{len(vocab)} 個（清單只在記憶體，不寫入任何檔案）')
+    print(f'鞋型/敏感詞來源（repo 外詞庫檔）：{path}')
+    print(f'敏感詞 key：{len(vocab)} 個（只在記憶體，不印出內容）')
 
     rng = push_range()
     shas = commits_in_range(rng)
@@ -226,8 +242,14 @@ def main():
 
     rec('L3 無 real_db_for_recon/ 檔案進入任何待 push commit', not bad_path,
         '' if not bad_path else f'{len(bad_path)} 個檔案')
-    for path in bad_path[:10]:
-        print(f'       {path}')
+    for p in bad_path[:10]:
+        print(f'       {p}')
+
+    db_files = [p for p, _ in objs if os.path.splitext(p)[1].lower() in DB_FILE_EXT]
+    rec('L4 無 .db/.sqlite/.sqlite3 資料庫檔進入本次 push', not db_files,
+        '' if not db_files else f'{len(db_files)} 個 DB 檔')
+    for p in db_files[:10]:
+        print(f'       {p}')
 
     art_bad = [b for b in bad_content if any(h[0] == 'ART料號' for h in b[1])]
     shoe_bad = [b for b in bad_content if any(h[0] == '鞋型' for h in b[1])]
