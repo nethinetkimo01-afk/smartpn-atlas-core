@@ -186,6 +186,27 @@ def t3(tmp):
         not not_pinned)
 
 
+def t4():
+    """M 編號全庫唯一（中樞 2026-07-16 指示：防撞號）。
+
+    ★為什麼這條斷言值得存在：
+      MIGRATIONS 是 append-only 的清單，兩個人（或兩批工作）同時往後加，很容易都挑到同一個下一號。
+      撞號的後果是**安靜的**：apply_all 用 id 當「套過沒」的鍵，兩支同 id 的遷移只會跑到第一支，
+      第二支永遠被當成「已套用」跳過——欄位缺著、沒有任何錯誤訊息。
+      實測背景：M015 是批次代號與 migration id 撞名，正是這類混淆。
+    """
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('_mig_uniq', os.path.join(BE, 'migrate.py'))
+    mig = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mig)
+    ids = [m['id'] for m in mig.MIGRATIONS]
+    dups = sorted({i for i in ids if ids.count(i) > 1})
+    rec(f"T4 M 編號全庫唯一（{len(ids)} 支，重複={dups or '無'}）", not dups)
+    # 每支都要有 id 和 sql，否則 apply_all 會在現場才炸
+    bad = [m.get('id', '(無 id)') for m in mig.MIGRATIONS if not m.get('id') or not m.get('sql')]
+    rec(f"T4 每支遷移都有 id 與 sql（缺={bad or '無'}）", not bad)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         print("### T1 全新空 DB → 服務起得來 + 表齊")
@@ -194,6 +215,8 @@ def main():
         t2(tmp)
         print("### T3 抽掉任一 CREATE → 變紅")
         t3(tmp)
+        print("### T4 M 編號全庫唯一（防撞號）")
+        t4()
     npass = sum(results)
     print(f"\n  合計 {npass} PASS / {len(results) - npass} FAIL / {len(results)} 項")
     return 0 if all(results) else 1
