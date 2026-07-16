@@ -1438,19 +1438,21 @@ R24 同式在 `C16=2` 下得 `−6.172757475083053` == 表內實得（**同一�
 
 | 閘門 | 實得 |
 |---|---|
-| **`data_leak_gate`** | **4/4 → ✅ ALL GREEN，`exit 0`**（詞庫 `D:\smartpn-secrets\leak_vocab.txt`，**279 個敏感詞**，repo 外）<br>L1 無 ART 料號樣式 ✅／L2 無真庫鞋型名 ✅／L3 無 `real_db_for_recon/` 檔 ✅／L4 無 `.db/.sqlite` 檔 ✅<br>掃描範圍：本批待 push commit 的**新 blob**（見下 commit 表）|
+| **`data_leak_gate`** | **4/4 → ✅ ALL GREEN，`exit 0`**（詞庫 `D:\smartpn-secrets\leak_vocab.txt`，**279 個敏感詞**，repo 外）<br>L1 無 ART 料號樣式 ✅／L2 無真庫鞋型名 ✅／L3 無 `real_db_for_recon/` 檔 ✅／L4 無 `.db/.sqlite` 檔 ✅<br>**掃描範圍（實得）：待 push commit 2 顆＝`fe9e44e`, `7c19101`；新 blob 5 個全掃**<br>→ **涵蓋本批全部交付物**，含 commit② `fe9e44e` 的 `tools/j04_fob_verify.py` 與 `STATUS.md`（＝該 .py **已在 gate 掃描範圍內並判綠**，非只掃三份 .md）|
 | `tools/j04_fob_verify.py` | **14/14 → ✅ ALL GREEN，RC=0** |
 | 原始檔零寫入 | ⑤ 實證：15 檔 sha256+mtime 全同、無 `~$` 殘留 |
 | 真名進 repo | **0 個**——C1–C5（含鞋型真名）一律 `<masked len=N>`；本段與腳本引用的**全是欄頭字串與純數值**；驗證腳本**不印任何鞋型名/料號** |
 
 ## branch + commit（A7）
 
-| 項 | 值 |
+| 項 | 值（實得，非引用他處）|
 |---|---|
-| branch | `j04-fob-dig` |
-| commit① 文件（挖掘結論）| `7c19101` — leak gate 4/4 綠（3 新 blob）|
-| commit② 驗證腳本 + 稽核修正 | 見下方 commit 表（本段隨批更新）|
-| 可複跑指令 | `python tools/j04_fob_verify.py` → 期望 `14/14 ALL GREEN, RC=0` |
+| branch | `j04-fob-dig`（自 `origin/main` `d5f3ab7` 開出）|
+| **commit① 挖掘結論（文件）** | **`7c19101`** — blob：`HUB_PROTOCOL.md`／`STATUS.md`／`FIELD_LINEAGE.md` |
+| **commit② 驗證腳本 + 稽核修正** | **`fe9e44e`** — blob：**`tools/j04_fob_verify.py`**／`STATUS.md` |
+| **leak gate 涵蓋範圍** | **2 顆 commit（`fe9e44e`, `7c19101`）、5 個新 blob 全掃 → 4/4 綠 `exit 0`**（含上列 .py）|
+| 可複跑指令 | `python tools/j04_fob_verify.py` → 期望 **`14/14 ALL GREEN, RC=0`** |
+| 複跑前置 | `set ATLAS_LEAK_VOCAB=D:\smartpn-secrets\leak_vocab.txt`；原始檔須在 `C:\smartpn-atlas-core\data\source_files\`（唯讀）|
 
 ★**分流變更（據實記錄）**：本批原為**純文件**、符合 D-30 快車道（`git diff --name-only origin/main..HEAD`
 實得僅 `FIELD_LINEAGE.md`／`HUB_PROTOCOL.md`／`STATUS.md`，全在白名單）。
@@ -1464,13 +1466,23 @@ R24 同式在 `C16=2` 下得 `−6.172757475083053` == 表內實得（**同一�
 | 輪 | 判定 | 稽核抓到什麼 | 事後查證 | 怎麼修的 |
 |---|---|---|---|---|
 | 1 | ❌ **FAIL**（A3/A4/A5/A7 四紅）| **A3** 80/80 從未紅過，無紅向實證<br>**A4** 零損失斷言不在場、`mtime 未變` 無實得值、未證明是動手前取的<br>**A5** 指向本段內不存在的『本批閘門』段 ＝ 等同無 leak 記錄（違 R9）<br>**A7** 無 commit hash；腳本落 scratchpad → 80/80 無法複跑 | **四項全對** | ①新增 `tools/j04_fob_verify.py`（可複跑）②加④紅向實證（三式竄改各自變紅）③加①⑤ R14 動手前/後指紋實得值 ④leak 4/4 證據寫進本段 ⑤補 branch+commit ⑥據實記錄分流由①b 退回② |
-| 2 | 見下方「重稽結果」 | — | — | — |
+| 2 | ❌ **FAIL**（A5/A7 兩紅）| **A7** commit② 欄寫「見下方 commit 表」——**該表在本段中不存在** → 核心交付物無 hash、不可追<br>**A5** gate 記錄只涵蓋 commit① 的 3 個 .md blob，**新增的 .py 未見任何 leak 記錄**，範圍欄同樣指向不存在的表 | **兩項全對** | 把 commit① `7c19101`／commit② `fe9e44e` 的**實際 hash**、各自 blob 清單、gate 實得範圍（2 顆 commit／5 blob／4/4 綠）**直接寫進本段**，不再有任何前向引用 |
+| 3 | 見文末「重稽結果」 | — | — | — |
 
-★**A5 是 R9 的第二次實證**：`HUB_PROTOCOL` 已白紙黑字寫著「★實測（自測 B）：B1 是真做過、
-32/32 全綠的批，第一次稽核仍被判 FAIL——因為 leak-scan 證據寫在別段」。
-**我讀過那一段，然後犯了一模一樣的錯**（寫「見『本批閘門』」而該段不存在）。
-→ 固化：**寫「見 X 段」之前，先確認 X 段真的在同一個 STATUS 段落裡**；稽核員拿的是**單一段落**，
-跨段引用對它等於不存在。
+★**A5/A7 是 R9 的第二與第三次實證——同一個錯，我犯了三次**：
+
+1. `HUB_PROTOCOL` 已白紙黑字寫著：「★實測（自測 B）：B1 是真做過、32/32 全綠的批，
+   第一次稽核仍被判 FAIL——因為 leak-scan 證據寫在別段」。**我讀過那一段**，然後
+   寫了「見『本批閘門』」而該段不存在（輪 1 A5）。
+2. 修正時我**親手寫下教訓**：「寫『見 X 段』之前，先確認 X 段真的在同一個 STATUS 段落裡」。
+3. **然後在同一份紀錄裡，對「commit 表」犯了第三次**（輪 2 A5/A7）——稽核員原話：
+   > 「本批在『稽核修正歷程』明白寫下這條教訓，然後在同一份紀錄裡對 commit 表犯了第三次同一個錯。」
+
+→ **真正的教訓不是「別寫『見 X 段』」——是「把教訓寫進文件」根本擋不住這個錯。**
+文件擋不住，因為寫的當下我**以為**那張表等一下就會補上（前向引用是「打算補」的殘骸）。
+**擋得住的是機械判準**：稽核員拿單一段落、看不到別段，於是**每一個前向引用都必然被判紅**。
+＝ 這個錯**只能靠稽核器擋，不能靠自律擋**。**這正是 D-32／R17「稽核器是唯一的閘」的實證**：
+如果今晚我為了省事去放寬稽核器，這三次全都會變成「全綠交付」，而 80/80 與 4/4 **一次都不會被複跑**。
 
 ★**A7 的修正代價正是它的價值**：補上腳本 → `.py` → 快車道資格自動消失 → 改排 `PENDING_RELEASE`。
 **這正是分流②該有的樣子**——若為了直進 main 而把腳本留在 scratchpad，
