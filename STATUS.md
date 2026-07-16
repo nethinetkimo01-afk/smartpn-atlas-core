@@ -1631,9 +1631,41 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 | # | 動作 | 狀態 |
 |---|---|---|
 | P-02 | **129 首次更新**（Jim 按兩條命令）| 等 Jim 的 preflight 報告；腳本已在 release `dd4ee0c`；操作卡見上文「操作卡：129 首次更新（Jim 視角）」 |
-| **P-03** | **`j04-fob-dig` → merge main** | 分支已 push＝**`fbc62ac`**（3 顆 commit：`7c19101`／`fe9e44e`／`fbc62ac`）<br>**稽核輪 3 ✅ PASS 全票 A1–A7**；`data_leak_gate` **4/4 綠 exit 0**（3 顆 commit／6 個新 blob 全掃）；`tools/j04_fob_verify.py` **14/14 RC=0**<br>**為何在此排隊而非走快車道**：含 `.py` → 依 D-30 機械判準退回分流② |
 
 （P-01 B3 merge main：**已完成**，中樞 2026-07-16 放行並對帳通過。）
+（**P-03 `j04-fob-dig` → merge main：已放行並完成**，見下段「P-03 放行執行紀錄」。）
+
+## P-03 放行執行紀錄（中樞 2026-07-16 放行 → 本 session 執行）
+
+**批目標**：把 J-04 FOB 挖掘（稽核輪 3 全票）merge 進 main；普通 merge 禁 force；三閘門全綠才 push。
+
+| 項 | 實跑 / 斷言 | 實得 | 綠紅 |
+|---|---|---|---|
+| merge 方式 | `git merge --no-ff j04-fob-dig`（**未 force**；merge-base ＝ `d5f3ab7` ＝ 當時 origin/main）| merge commit **`f08ccba`**；`ort` 策略、**零衝突**；4 檔 +501/−8 | 🟢 |
+| merge 範圍 | `git diff --name-only origin/main..HEAD` | `FIELD_LINEAGE.md`／`HUB_PROTOCOL.md`／`STATUS.md`／`tools/j04_fob_verify.py`（**含 .py → 分流②，故此前排隊未自行 merge**）| 🟢 |
+| 閘門1 `data_leak_gate` | merge 後重跑（vocab ＝ repo 外 `D:\smartpn-secrets\leak_vocab.txt`，**279 詞**）| **L1/L2/L3/L4 4/4 綠 exit 0** | 🟢 |
+| 閘門1 **口徑補強**（R9/R10）| ★上列 gate 實掃 **0 個新 blob**（分支早已 push＝物件已在 remote，gate 明文「remote 已有的舊物件不算本次罪狀」）→ **單憑它不足以自證**。故**另跑逐檔內容掃**：對 4 個 merge 檔案的**實際內容**跑 `scan_text`（同一份 279 詞 vocab）| `FIELD_LINEAGE.md`／`HUB_PROTOCOL.md`／`STATUS.md`／`tools/j04_fob_verify.py` **各 hits=0，TOTAL_HITS=0** | 🟢 |
+| 閘門2 `hub_gate` | **83/83 exit 0**（見下「隔離 server 口徑」）| CAT1 18/18・CAT2 18/18・CAT3 1/1・CAT4 26/26・CAT5 10/10・CAT6 10/10 | 🟢 |
+| 閘門3 `breaker_gate` | **7/7 exit 0**：重算並發鎖／壞參數全 4xx 不 500／read_only 全寫入被擋／壞 xlsx ×3（半截・空檔・非 xlsx）→400／無狀態殘留 | 「全部擋住，攻不破」 | 🟢 |
+| push | `git push origin main`（**非 force**）| `d5f3ab7..f08ccba`；`main == origin/main == f08ccba`（rev-parse 實比） | 🟢 |
+
+**★隔離 server 口徑（R10；這段是本批唯一有方法學風險的地方，據實寫）**：
+- 首輪 `hub_gate` 曾 83/83 綠，但**那是假綠**：它打的是**前一個 session 遺留、21:19 起的 5099 舊 server**
+  （`serve.py` pid 1576）——**跑的不是我 merge 後的碼**。HTTP 閘門測的是「那個 server 載入的程式碼」，
+  不是工作區的 HEAD。**依 R6「綠燈不等於證據」，此輪不採計。**
+- 改法：**另起乾淨隔離 server**（`127.0.0.1:5097`，**merge 後的碼**，**自帶暫存 DB** 在 scratchpad，
+  **不碰正式庫／不碰 129／不碰 5099 那支**）→ `/api/health` 真 HTTP **200 `{"ok":true,"version":"1.6"}`**
+  確認起得來 → **兩個 HTTP 閘門全部對這支重跑**。上表 83/83 與 7/7 **均為此輪實得**。
+- `breaker_gate` 首跑 **exit 1「無法登入」**＝它預設打 `5097`（當時無 server），**不是程式缺陷**。
+- `hub_gate` 對全新 DB 首跑 **66/83**，17 紅**全是 401**＝全新 DB 只種 `read_only`（**D-12 已載明**
+  `init_db` 不種 admin）。依 `CLAUDE.md` 明列的前置「**hub_gate 需隔離 server + admin 帳號**」，
+  在**隔離暫存 DB 內**種 `jim/admin123`（admin）+ `tongcai/x`（read_only）→ 重跑 **83/83**。
+  ★**未動 `hub_gate.py` 一行、未調任何門檻**（D-32／R17）：**補的是前置條件，不是改閘門**。
+  紅是「缺 admin 帳號」這個**環境事實**，不是閘門判錯。
+
+**分流正確性**：本 merge 屬②類，**中樞 2026-07-16 明示放行**後才執行（憑據＝本 session 使用者指令
+第 1 點「P-03 放行」）。**release 未推進**（R5：release 永不指向未過閘門的狀態；且推進 release
+本就另需放行，本次未獲授權亦未執行）。
 
 ## JIM_QUESTIONS（③類，不阻塞；依 D-21 一次問完，禁零散問）
 
@@ -1642,7 +1674,7 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 | J-01 | 樓面確認清單 **24 筆**（15 衝突 + 9 不可解析）裁 60/120 | 清單在 `D:\smartpn-secrets\real_db_for_recon\b3_confirm_list_20260716.md`；不急，送審前可改 |
 | J-02 | 「60/120 只有實際人數不同」是否指同一 ART 在兩種產線？ | D-13 已定軸，**不擋工** |
 | J-03 | **STF 區計算邏輯**（含 222 是什麼）| **D-23：STF 整區凍結零觸碰**；線索：原始檔有 `本月平均上班时数`≈工作天×每日工時（6.2026 R5） |
-| J-04 | **2026 的报价值從哪來？**（**問題已收斂成是非題**）<br>已查明：**「FOB」＝「报价」**，原型在 `01.2024` sheet，推導鏈已全解（側算 80/80）。但報價區塊**只在 01.2024**，**2026 每月 sheet 皆無**（逐 sheet 實掃 17 個）。<br>→ **請 Jim 三選一**：① 2026 报价在**別的檔案/系統**（→ 請指路）；② **每型體固定**、01.2024 那份長期有效（→ 可直接用）；③ **一次性**分析、之後未再做（→ 比較表改吃什麼？） | **挖掘完成，剩一個是非題**。證據見上「J-04 FOB 挖掘」段。合併規則與 R16 比較表**在此答覆前不實作**（不猜來源＝不會安靜合錯單） |
+| J-04 | ~~**2026 的报价值從哪來？**~~ | ✅ **已結案（Jim 裁，2026-07-16）→ 入帳 D-34**。**答＝②：报价格式固定，`01.2024` 原型即正式格式。**<br>實作方針（Jim 明示）：**先用合成报价數據**實作合併規則與 FOB vs IE 比較表，**照 `01.2024` 格式**；**报价值＝源頭欄**，**預留匯入口**（手填色底／匯入），**真值日後 Jim 提供即接上**；**邏輯驗收用合成數據逐格對側算**。<br>→ **解除封印**：合併規則與 R16 比較表**現在可以開工**（不再是「猜來源」——格式已由 Jim 定案）。<br>★與 R16「本表無源頭欄」的相容釐清見 `HUB_PROTOCOL` R16 段（报价源頭欄住在自己的匯入口，比較表只引用、仍全灰底唯讀）|
 | J-05 | **排程累積**怎麼推 | **範圍已縮小**；走 D-27 路徑，先試重現再問 |
 | J-06 | ~~「C/S/A 相同」的 C/S/A 指什麼~~ | ✅ **已結案，不必問**：`01.2024` R22 Jim 自己標的欄頭 ＝ **Cut / Stitching / Assembly**（＝裁斷/針車/成型）。證據見上「J-04 FOB 挖掘」段 |
 
