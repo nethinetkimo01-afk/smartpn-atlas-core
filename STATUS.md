@@ -1340,9 +1340,15 @@ set ATLAS_RECON_DIR=D:\smartpn-secrets\real_db_for_recon
 4. **J-05（D-27 路徑）**：排程累積**可能不是欄而是推導**（每日排量×工時的累計）→ 用合成例驗能否
    重現說明頁的完成日期答案；重現得了**自行結案**入血緣表，重現不了才問。
    排程來源已定位：`IE編製\制令調度.xlsx` → sheet `數據源-生管排程表`（18 欄）。
-5. **血緣表待枚舉**：`/eolr-settings`、`/allocation`、bianche 區塊 B 鞋型明細、bianzhi 手填、
+5. **客戶 FOB vs IE 人數比較表（D-29／R16）** —— **前置：J-04 必須先結案**。
+   純衍生報表（零輸入、全灰底唯讀，依 D-25 每一欄都是衍生欄）。每型體/ART 一列：
+   FOB 報價含人力（C/S/A 人數、報價效率工時）vs IE 實算需求（目標效率工時，沿用既有需求鏈
+   ：勾選回扣、外包歸零），差額 + 差額%。顏色：報價 > IE ＝綠(margin)、< ＝紅(虧在人工)；
+   對不到 IE 鎖定版紅底不擋。公式引 `工時評估` 的報價效率/目標效率**自動計算欄**（即原型），
+   逐欄入血緣表。驗收：每格等於側算／真點任一格不可編輯／改任一源頭→自動更新。
+6. **血緣表待枚舉**：`/eolr-settings`、`/allocation`、bianche 區塊 B 鞋型明細、bianzhi 手填、
    `ie_cell_detail`、`ie_matrix`、`admin_users`、`import_admin`、`backup_admin`。
-6. B3 剩餘：B3-5（鞋型改名功能 UI）、B3-6（BZ-VER 版本命名匯入/匯出）、B3-9（IE-3 邊框）。
+7. B3 剩餘：B3-5（鞋型改名功能 UI）、B3-6（BZ-VER 版本命名匯入/匯出）、B3-9（IE-3 邊框）。
 
 ## PENDING_RELEASE（②類，不得自行執行）
 
