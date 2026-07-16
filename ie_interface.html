@@ -616,21 +616,27 @@ function removeArtFromModel(headerId){
 }
 // Task O-1：帶「該 ART 實際所屬的 header_id」（可多個，逐 header 移除）；不是入口點那個 header
 async function doRemoveArt(art, hidsCsv, count){
-  const isLast = count <= 1;
-  const msg = isLast
-    ? `「${art}」是最後一個 ART，移除將刪除整個鞋型，確定？`
-    : `確認移除 ART：${art}？`;
-  if(!confirm(msg)) return;
+  if(!confirm(`確認移除 ART：${art}？`)) return;
   document.getElementById('artRemoveModal')?.remove();
   const hids = String(hidsCsv||'').split(',').map(s=>parseInt(s,10)).filter(Boolean);
   let okAny=false, err='';
   for(const hid of hids){   // 同一 ART 掛多個 header → 逐一移除；某 header 清空由後端級聯刪，另一 EOLR 不受影響
-    const r = await fetch('/api/ie/remove_art',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({header_id:hid, art})});
-    const j = await r.json();
+    let j = await postRemoveArt(hid, art, false);
+    // 確認關卡：這是該 header 最後一個 ART → 後端不動手，先回實際 IE 筆數，manager 確認才真的刪。
+    // 筆數由後端數（前端的 count 只是選單聯集數，看不出該 header 底下有多少 IE 資料）。
+    if(j.needs_confirm){
+      const n = j.ie_rows;
+      if(!confirm(`「${art}」是此鞋型最後一個 ART。\n\n這會連同該鞋型 IE 資料一起刪除（${n} 筆），確定？`)) continue;
+      j = await postRemoveArt(hid, art, true);
+    }
     if(j.ok) okAny=true; else err = j.error||err;
   }
-  if(okAny) loadData(); else alert('移除失敗：'+(err||''));
+  if(okAny) loadData(); else if(err) alert('移除失敗：'+err);
+}
+async function postRemoveArt(hid, art, confirmDelete){
+  const r = await fetch('/api/ie/remove_art',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({header_id:hid, art, confirm_delete:confirmDelete})});
+  return await r.json();
 }
 
 async function changeEolrModal(headerId){

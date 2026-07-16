@@ -382,7 +382,10 @@ def ie_remove_art():
     header_id = data.get('header_id')
     if not art or not header_id:
         return jsonify({'ok': False, 'error': 'art and header_id required'}), 400
-    return jsonify(db.remove_art_from_header(art, int(header_id)))
+    # confirm_delete：移除最後一個 ART 會連同該鞋型 IE 資料一起刪 → 需 manager 二次確認才放行。
+    # 本路由上面已 _require_manager()，能帶 confirm 進來的必為 manager/admin。
+    return jsonify(db.remove_art_from_header(
+        art, int(header_id), confirm_delete=bool(data.get('confirm_delete'))))
 
 
 @app.route('/api/ie/<int:header_id>/delete', methods=['POST'])

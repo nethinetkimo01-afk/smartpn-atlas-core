@@ -957,8 +957,18 @@ def list_ie_records(header_ids=None):
             rows = conn.execute(base_q + ' ORDER BY r.model_name, r.eolr, r.id').fetchall()
         result = []
         for r in rows:
+            # Task O-1：一筆 record 代表整組 (model_name, eolr) 兄弟 header（上面 rn=1 收斂），
+            # 所以 ART 要取整組兄弟的聯集；只取 rn=1 那顆 header 的話，兄弟 header 上的 ART
+            # 在列表與「移除 ART」選單都看不到，使用者永遠刪不掉。
+            # model_name/eolr 用 IS 比對（NULL 也要成組），與上面 PARTITION BY 的分組語意一致。
             arts = [x['art'] for x in conn.execute(
-                'SELECT art FROM ob_articles WHERE header_id=? ORDER BY id', (r['id'],)
+                '''SELECT a.art
+                     FROM ob_articles a
+                     JOIN ob_header  h2 ON h2.id = a.header_id
+                    WHERE h2.model_name IS ? AND h2.eolr IS ?
+                    GROUP BY UPPER(TRIM(a.art))
+                    ORDER BY MIN(a.id)''',
+                (r['model_name'], r['eolr'])
             ).fetchall()]
             result.append({
                 'id':         r['id'],
@@ -1162,25 +1172,62 @@ def add_art_to_header(art, header_id):
     finally:
         conn.close()
 
-def remove_art_from_header(art, header_id):
-    """Remove one ART from a header. Deletes the header if it becomes empty.
-    Task O：比對寬鬆（TRIM＋不分大小寫）＋檢查 rowcount（刪到 0 列→回 ok:false，不再靜默成功）。"""
+def remove_art_from_header(art, header_id, confirm_delete=False):
+    """Remove one ART from a header (or from any same-(model_name, eolr) sibling header).
+
+    Task O：比對寬鬆（TRIM＋不分大小寫）＋檢查 rowcount（刪到 0 列→回 ok:false，不再靜默成功）。
+    Task O-1：list_ie_records 把同 (model_name, eolr) 的兄弟 header 收斂成一筆、ART 取聯集，
+    傳進來的 header_id 只是那組的代表；ART 可能掛在兄弟 header 上，所以要跨兄弟找，
+    否則選單列得出來、按下去卻回「找不到該 ART」。
+    確認關卡：移掉這個 ART 會讓該 header 清空＝連同該鞋型 IE 資料一起刪。
+    不再靜默刪 —— 先回 needs_confirm + 實際筆數，由 manager 確認（confirm_delete=True）才執行。
+    """
     conn = get_conn()
     try:
+        hdr = conn.execute(
+            'SELECT model_name, eolr FROM ob_header WHERE id=?', (header_id,)).fetchone()
+        if hdr is None:
+            return {'ok': False, 'error': '找不到此鞋型'}
+        sib_ids = [x[0] for x in conn.execute(
+            'SELECT id FROM ob_header WHERE model_name IS ? AND eolr IS ?',
+            (hdr['model_name'], hdr['eolr'])).fetchall()]
+        # 先找自己，再找兄弟：同一 ART 若同時掛在多顆 header 上，優先刪使用者當下這顆。
+        target = next(
+            (hid for hid in sorted(sib_ids, key=lambda x: (x != header_id, x))
+             if conn.execute(
+                 'SELECT 1 FROM ob_articles WHERE UPPER(TRIM(art))=UPPER(TRIM(?)) AND header_id=?',
+                 (art, hid)).fetchone()),
+            None)
+        if target is None:
+            return {'ok': False, 'error': '此鞋型中找不到該 ART'}
+        # 這顆 header 上除了要移的這個，還有沒有別的 ART？沒有＝移完就清空＝整顆連 IE 資料刪掉。
+        others = conn.execute(
+            'SELECT COUNT(*) FROM ob_articles '
+            'WHERE header_id=? AND UPPER(TRIM(art))<>UPPER(TRIM(?))', (target, art)
+        ).fetchone()[0]
+        will_delete_header = (others == 0)
+        if will_delete_header and not confirm_delete:
+            ie_rows = conn.execute(
+                'SELECT COUNT(*) FROM ie_process WHERE header_id=?', (target,)).fetchone()[0]
+            return {'ok': False, 'needs_confirm': True, 'art': art,
+                    'header_id': target, 'model_name': hdr['model_name'],
+                    'ie_rows': ie_rows,
+                    'error': f'「{art}」是此鞋型最後一個 ART，'
+                             f'移除會連同該鞋型 IE 資料一起刪除（{ie_rows} 筆）。'}
         cur = conn.execute(
             'DELETE FROM ob_articles WHERE UPPER(TRIM(art))=UPPER(TRIM(?)) AND header_id=?',
-            (art, header_id))
+            (art, target))
         if cur.rowcount == 0:
             conn.rollback()
             return {'ok': False, 'error': '此鞋型中找不到該 ART'}
         remaining = conn.execute(
-            'SELECT COUNT(*) FROM ob_articles WHERE header_id=?', (header_id,)
+            'SELECT COUNT(*) FROM ob_articles WHERE header_id=?', (target,)
         ).fetchone()[0]
         deleted_header = False
         if remaining == 0:
-            conn.execute('DELETE FROM ob_epph  WHERE header_id=?', (header_id,))
-            conn.execute('DELETE FROM ob_rows  WHERE header_id=?', (header_id,))
-            conn.execute('DELETE FROM ob_header WHERE id=?',       (header_id,))
+            # 空 header 連同 IE 資料一併清掉（原本只刪 epph/rows/header，會在
+            # ie_process/ie_stage/ie_review… 留下孤兒；跨兄弟刪後更容易踩到）。
+            _purge_header(conn, target)
             deleted_header = True
         conn.commit()
         return {'ok': True, 'deleted_header': deleted_header}
@@ -1191,28 +1238,33 @@ def remove_art_from_header(art, header_id):
         conn.close()
 
 
+def _purge_header(conn, header_id):
+    """Delete one ob_header and ALL its related data on an open conn（呼叫端負責 commit）。
+    含版本/送審/合併/稽核，避免刪鞋型留孤兒 ie_stage/ie_review/ie_process_group/ie_edit_log/lock_history。"""
+    # ie_edit_log 綁 process_id / stage_id：先由本 header 的 process/stage 反查清除
+    pids = [r[0] for r in conn.execute('SELECT id FROM ie_process WHERE header_id=?', (header_id,)).fetchall()]
+    sids = [r[0] for r in conn.execute('SELECT id FROM ie_stage   WHERE header_id=?', (header_id,)).fetchall()]
+    if pids:
+        conn.execute(f"DELETE FROM ie_edit_log WHERE process_id IN ({','.join('?'*len(pids))})", pids)
+    if sids:
+        conn.execute(f"DELETE FROM ie_edit_log WHERE stage_id IN ({','.join('?'*len(sids))})", sids)
+    conn.execute('DELETE FROM ie_process_group WHERE header_id=?', (header_id,))
+    conn.execute('DELETE FROM ie_process       WHERE header_id=?', (header_id,))
+    conn.execute('DELETE FROM ie_stage         WHERE header_id=?', (header_id,))
+    conn.execute('DELETE FROM ie_review        WHERE header_id=?', (header_id,))
+    conn.execute('DELETE FROM lock_history     WHERE header_id=?', (header_id,))
+    conn.execute('DELETE FROM ie_assignments   WHERE header_id=?', (header_id,))
+    conn.execute('DELETE FROM ob_articles      WHERE header_id=?', (header_id,))
+    conn.execute('DELETE FROM ob_epph          WHERE header_id=?', (header_id,))
+    conn.execute('DELETE FROM ob_rows          WHERE header_id=?', (header_id,))
+    conn.execute('DELETE FROM ob_header        WHERE id=?',        (header_id,))
+
+
 def delete_ie_header(header_id):
-    """Delete a single ob_header record and ALL its related data (含版本/送審/合併/稽核，
-    避免刪鞋型留孤兒 ie_stage/ie_review/ie_process_group/ie_edit_log/lock_history)。"""
+    """Delete a single ob_header record and ALL its related data."""
     conn = get_conn()
     try:
-        # ie_edit_log 綁 process_id / stage_id：先由本 header 的 process/stage 反查清除
-        pids = [r[0] for r in conn.execute('SELECT id FROM ie_process WHERE header_id=?', (header_id,)).fetchall()]
-        sids = [r[0] for r in conn.execute('SELECT id FROM ie_stage   WHERE header_id=?', (header_id,)).fetchall()]
-        if pids:
-            conn.execute(f"DELETE FROM ie_edit_log WHERE process_id IN ({','.join('?'*len(pids))})", pids)
-        if sids:
-            conn.execute(f"DELETE FROM ie_edit_log WHERE stage_id IN ({','.join('?'*len(sids))})", sids)
-        conn.execute('DELETE FROM ie_process_group WHERE header_id=?', (header_id,))
-        conn.execute('DELETE FROM ie_process       WHERE header_id=?', (header_id,))
-        conn.execute('DELETE FROM ie_stage         WHERE header_id=?', (header_id,))
-        conn.execute('DELETE FROM ie_review        WHERE header_id=?', (header_id,))
-        conn.execute('DELETE FROM lock_history     WHERE header_id=?', (header_id,))
-        conn.execute('DELETE FROM ie_assignments   WHERE header_id=?', (header_id,))
-        conn.execute('DELETE FROM ob_articles      WHERE header_id=?', (header_id,))
-        conn.execute('DELETE FROM ob_epph          WHERE header_id=?', (header_id,))
-        conn.execute('DELETE FROM ob_rows          WHERE header_id=?', (header_id,))
-        conn.execute('DELETE FROM ob_header        WHERE id=?',        (header_id,))
+        _purge_header(conn, header_id)
         conn.commit()
         return {'ok': True}
     except Exception as e:
