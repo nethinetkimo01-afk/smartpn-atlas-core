@@ -204,7 +204,7 @@ System 2 — IE 分析系統
 各品牌差異：
 VF：AI 數據產品 + 供應鏈 domain，翻譯官角色
 Nike：數據產品生命週期，工具經驗
-Adidas：SCM 流程和系統 Product Owner
+BrandA：SCM 流程和系統 Product Owner
 ON Running：高速成長，供應鏈 AI 轉型
 
 現階段符合的職缺：

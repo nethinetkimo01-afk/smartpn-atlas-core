@@ -1,3 +1,6 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task R-1 — FSM 空脈絡例外修復
 // 1) 空脈絡直接呼叫依賴脈絡的函式 → 不噴例外(安靜return)
 // 2) 全頁亂點兩遍(空脈絡) → 0 pageerror
@@ -5,7 +8,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://127.0.0.1:8099';
-const OUT = 'D:\\smartpn-atlas-core\\test_screenshots\\taskR1_fsm';
+const OUT = path.join(REPO, 'test_screenshots', 'taskR1_fsm');
 const EXE = process.env.PW_CHROME || 'C:\\Users\\user\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe';
 fs.mkdirSync(OUT, { recursive: true });
 const result = { scenarios: {}, errors: [] };

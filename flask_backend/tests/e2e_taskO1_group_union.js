@@ -1,3 +1,6 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task O-1 — 移除 ART 選單缺漏修復（群組聯集）
 // 1) 選單列出群組聯集全部 ART（含掛在另一 header 的 ARTX-60ONLY）
 // 2) 移除掛 h201 的 ARTX-60ONLY → h201 級聯刪、h202(eolr120) 仍在、徽章即時消失
@@ -6,7 +9,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://127.0.0.1:5058';
-const OUT = 'D:\\smartpn-atlas-core\\test_screenshots\\taskO1_group';
+const OUT = path.join(REPO, 'test_screenshots', 'taskO1_group');
 const EXE = process.env.PW_CHROME || 'C:\\Users\\user\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe';
 const H60 = 201, H120 = 202;
 fs.mkdirSync(OUT, { recursive: true });

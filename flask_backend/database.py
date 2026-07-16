@@ -1782,7 +1782,17 @@ def get_ie_cell_data(header_id, segment='cutting', eolr=120, stage_id=None, lock
             'hand_total': round(hand_total, 4),
         }
     except Exception as e:
-        return {'ok': False, 'erroos.environ.get('SMARTPN_IE_FOLDER', '')輔助值', '季度', 'Layout时产能', 'Layout类型', 'Article', '鞋型名称', '标准PPH',
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+# ── Task E (2026-07-12): IE 產能彙總表導出（規格回源，欄名讀自真實來源，非臆造）──────
+# 來源 = data/source_files/IE編製/廠務編製自動計算.xlsx 之「數據源-IE标准」sheet 表頭（36 欄）。
+# 註：原規格檔 IE产能导入格式规格_20260625.md 不存在；回源後實際欄數為 36（非 29）→ 待 Jim 定案
+#     要 36 全欄或指定 29 欄子集。這裡照「真實 36 欄」輸出，不臆造欄位。
+IE_CAPACITY_COLS = [
+    '輔助值', '季度', 'Layout时产能', 'Layout类型', 'Article', '鞋型名称', '标准PPH',
     '贴底CT', '电脑针车CT', '折边自动裁断CT', '同材共裁CT', '移印YingHuiCT', '贴补强转印CT',
     '打粗水洗UV照射CT', 'StockfittingEOLR', 'Stockfitting贴底人数',
     'Stockfitting打粗水洗UV照射人数', 'StockfittingSTF标准人数',

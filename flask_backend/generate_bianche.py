@@ -22,9 +22,13 @@ import build_result_table as brt
 import database as db
 from full_compare_report import load_bianche
 
+# 路徑一律相對本檔（絕不指回舊 repo）；DB 沿用 database.py 慣例：ATLAS_DB 覆寫，否則 data/atlas.db。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_OUT  = os.path.join(_HERE, 'test_output')
+
 BIANCHE_ORIG = os.environ.get('SMARTPN_BIANCHE', '')
 BIANCHE_TMP  = r'C:\Users\user\AppData\Local\Temp\bianche_gen.xlsx'
-OUT_PATH     = r'D:\smartpn-atlas-core\flask_backend\test_output\auto_bianche.xlsx'
+OUT_PATH     = os.path.join(_OUT, 'auto_bianche.xlsx')
 
 # Patch brt file paths to temp copies (source files may be locked by Excel)
 import tempfile

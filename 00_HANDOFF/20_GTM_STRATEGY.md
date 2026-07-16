@@ -102,7 +102,7 @@ Scope: manages data and analytics for  annual footwear materials negotiations
 Insight: this role exists because material data governance is a real pain point at Nike
 Entry: whoever holds this role is experiencing the Standard Zero Zone daily
 
-Adidas ??publicly committed to developing material transparency tools
+BrandA ??publicly committed to developing material transparency tools
 Entry: they are building something we already have upstream of what they need
 
 ### Priority 4: Podcast

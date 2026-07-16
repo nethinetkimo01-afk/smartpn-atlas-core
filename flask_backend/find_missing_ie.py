@@ -5,13 +5,17 @@ Extracts ALL ART codes from each filename (not just the first).
 """
 import os, re, sys
 
+# 路徑一律相對本檔（絕不指回舊 repo）；DB 沿用 database.py 慣例：ATLAS_DB 覆寫，否則 data/atlas.db。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_OUT  = os.path.join(_HERE, 'test_output')
+
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 _ART_RE = re.compile(r'[A-Z]{2}\d{4,6}')
 
 IE_FOLDER = os.environ.get('SMARTPN_IE_FOLDER', '')
-MISSING_TXT = r"D:\smartpn-atlas-core\flask_backend\test_output\missing_ie_files.txt"
+MISSING_TXT = os.path.join(_OUT, 'missing_ie_files.txt')
 
 # Parse missing ARTs from txt
 missing_arts = set()

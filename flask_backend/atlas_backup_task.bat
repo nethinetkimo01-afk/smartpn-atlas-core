@@ -7,10 +7,10 @@ REM 異地路徑/頻率/保留天數 一律讀「管理頁 → 備份與還原 �
 REM 不在這裡寫死 → Jim 改設定不需要碰這個檔。
 REM
 REM 【安裝】在 ME129 上用系統管理員開 cmd，跑一次（每日 02:00）：
-REM   schtasks /create /tn "Atlas 每日備份" /tr "\"D:\smartpn-atlas-core\flask_backend\atlas_backup_task.bat\"" /sc daily /st 02:00 /rl highest /f
+REM   schtasks /create /tn "Atlas 每日備份" /tr "\"<REPO>\flask_backend\atlas_backup_task.bat\"" /sc daily /st 02:00 /rl highest /f
 REM
 REM 若管理頁設「每 12 小時」，改用（02:00 起每 12 小時）：
-REM   schtasks /create /tn "Atlas 每12小時備份" /tr "\"D:\smartpn-atlas-core\flask_backend\atlas_backup_task.bat\"" /sc hourly /mo 12 /st 02:00 /rl highest /f
+REM   schtasks /create /tn "Atlas 每12小時備份" /tr "\"<REPO>\flask_backend\atlas_backup_task.bat\"" /sc hourly /mo 12 /st 02:00 /rl highest /f
 REM
 REM 【檢查】排程有沒有在跑：  schtasks /query /tn "Atlas 每日備份" /v /fo list
 REM 【手動測一次】           直接雙擊本檔，看 backup_task.log

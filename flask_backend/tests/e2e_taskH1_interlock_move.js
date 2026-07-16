@@ -1,3 +1,6 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task H-1 — 連刀移到「層數」左邊
 // 1) 欄序：連刀 在 層數 左邊（表頭+資料列）
 // 2) 迴歸：連刀切4→標時÷4；切換不丟未存值
@@ -6,7 +9,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://127.0.0.1:5059';
-const OUT = 'D:\\smartpn-atlas-core\\test_screenshots\\taskH1_interlock';
+const OUT = path.join(REPO, 'test_screenshots', 'taskH1_interlock');
 const EXE = process.env.PW_CHROME || 'C:\\Users\\user\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe';
 fs.mkdirSync(OUT, { recursive: true });
 const result = { scenarios: {}, errors: [] };

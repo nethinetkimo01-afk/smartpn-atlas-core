@@ -1,9 +1,12 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task B — test the hypothesis: merge's loadSegment() full-reload DISCARDS uncommitted
 // 層數/數量/刀數 edits (they only persist on blur via commitEditStatic). Merge before blur => values vanish.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://localhost:5057';
-const OUT = 'C:\\smartpn-atlas-core\\test_screenshots\\cutting_merge_diag';
+const OUT = path.join(REPO, 'test_screenshots', 'cutting_merge_diag');
 
 (async () => {
   const browser = await chromium.launch();

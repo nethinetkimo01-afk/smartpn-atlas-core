@@ -198,7 +198,7 @@ def run(logger):
         if updated:
             logger.log('[ACTION REQUIRED] Project files updated - Jim must re-upload to DATA SYSTEM Project:')
             for name in updated:
-                logger.log(f'  - D:\\smartpn-atlas-core\\00_HANDOFF\\{name}')
+                logger.log('  - ' + os.path.join(ROOT, '00_HANDOFF', name))
             stored.update({n: current[n] for n in updated if current[n]})
             with open(HASH_STATE, 'w', encoding='utf-8') as f:
                 json.dump(stored, f, indent=2)

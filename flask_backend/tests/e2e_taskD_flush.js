@@ -1,9 +1,12 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task D — verify flushPendingEdits() prevents loss of unsaved 層/件/刀 on
 // merge / tab-switch / delete / insert, keeps regression correct, and on backend-500 does NOT lose data + alerts.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://localhost:5057';
-const OUT = 'C:\\smartpn-atlas-core\\test_screenshots\\cutting_merge_diag';
+const OUT = path.join(REPO, 'test_screenshots', 'cutting_merge_diag');
 // HIDs seeded fresh: 3=merge 4=tab 5=delete 6=insert 7=fail500 8=regression
 const H = { merge: 3, tab: 4, del: 5, ins: 6, fail: 7, regr: 8 };
 

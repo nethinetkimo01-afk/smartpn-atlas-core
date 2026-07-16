@@ -155,8 +155,8 @@ S01-S17 PPT 的數據依 16 號規格 LOCKED（Data 1/2/3/4、spu-01 等通用�
 
 ---
 
-## adidas.com 參考學習（2026-06-16）
-Jim 確認 adidas 越南官網的分區分類展示方式值得參考。
+## BrandA 官網參考學習（2026-06-16）
+Jim 確認 BrandA 越南官網的分區分類展示方式值得參考。
 
 應用到 SMARTPN_DEMO.html：
 1. 左側完整 Filter 欄：材料分類 / DPP-ready / 單價範圍 / Max LT / 供應商 / 評分

@@ -72,7 +72,7 @@ Email 格式：First.Last@trustrace.com
 [Contact Route]
 - 官網 "speaking with the TrusTrace team" 入口
 - 已有 4.3 節 TrusTrace 草稿，本文件 Part 3 有最終版
-- 注意：不在第一封信提 adidas / ASICS 等客戶名（風險規則 8.4）
+- 注意：不在第一封信提 BrandA / ASICS 等客戶名（風險規則 8.4）
 
 ---
 

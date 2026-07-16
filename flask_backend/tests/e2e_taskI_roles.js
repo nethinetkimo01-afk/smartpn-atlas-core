@@ -1,3 +1,6 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task I — 前端角色感知渲染 adversarial E2E（每個角色真登入跑一輪）
 // 1) tongcai(read_only) 細表: 0 input/select/操作鈕; 數值可讀
 // 2) test_editor(data_entry): 無權鞋型(h3) 全灰; 有權鞋型(h32) 編輯框正常
@@ -6,7 +9,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://127.0.0.1:5058';
-const OUT = 'D:\\smartpn-atlas-core\\test_screenshots\\taskI_roles';
+const OUT = path.join(REPO, 'test_screenshots', 'taskI_roles');
 const EXE = process.env.PW_CHROME || 'C:\\Users\\user\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe';
 fs.mkdirSync(OUT, { recursive: true });
 const result = { scenarios: {}, errors: [] };

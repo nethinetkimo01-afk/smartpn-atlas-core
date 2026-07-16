@@ -6,7 +6,7 @@ REM  Tasks run daily at 20:00 and 23:00.
 REM ============================================================
 
 SET PYTHON=python
-SET SCRIPT=D:\smartpn-atlas-core\nightly\run_nightly.py
+SET SCRIPT=%~dp0run_nightly.py
 SET TASKNAME_1=Atlas_Nightly_2000
 SET TASKNAME_2=Atlas_Nightly_2300
 
@@ -55,6 +55,6 @@ echo To run manually:   schtasks /run /tn "%TASKNAME_1%"
 echo To check status:   schtasks /query /tn "%TASKNAME_1%" /fo list
 echo To remove tasks:   schtasks /delete /tn "%TASKNAME_1%" /f
 echo.
-echo Log location: D:\smartpn-atlas-core\nightly\logs\
+echo Log location: %~dp0logs\
 echo.
 pause

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Nightly automation runner for smartpn-atlas-core.
+Nightly automation runner for smartpn-core.
 
 Features:
   - Loads all task modules from nightly/tasks/*.py

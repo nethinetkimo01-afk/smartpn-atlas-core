@@ -19,9 +19,13 @@ import re as _re
 import generate_bianche as gb
 from full_compare_report import load_bianche
 
+# 路徑一律相對本檔（絕不指回舊 repo）；DB 沿用 database.py 慣例：ATLAS_DB 覆寫，否則 data/atlas.db。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_OUT  = os.path.join(_HERE, 'test_output')
+
 _ART_RE_PLAIN = _re.compile(r'[A-Z]{2}\d{4,6}')
 
-OUT_DIR    = r'D:\smartpn-atlas-core\flask_backend\test_output'
+OUT_DIR    = _OUT
 DETAIL_TXT = os.path.join(OUT_DIR, 'ds04_order_detail.txt')
 DIFF_TXT   = os.path.join(OUT_DIR, 'ds04_vs_bianche.txt')
 W = 120

@@ -1,8 +1,11 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task E — Playwright: login, GET the IE capacity export, save it.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://localhost:5057';
-const OUT = 'C:\\smartpn-atlas-core\\flask_backend\\test_output\\ie_capacity_export.xlsx';
+const OUT = path.join(REPO, 'flask_backend', 'test_output', 'ie_capacity_export.xlsx');
 
 (async () => {
   const browser = await chromium.launch();

@@ -1,3 +1,6 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task K — 設備種類管理頁（manager/admin）adversarial E2E
 // 1) manager 看得到入口→開頁→新增/停用/排序
 // 2) 已引用列：改名/刪除鈕反灰(disabled)+顯示引用數；硬打 API→409
@@ -7,7 +10,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://127.0.0.1:5058';
-const OUT = 'D:\\smartpn-atlas-core\\test_screenshots\\taskK_equip';
+const OUT = path.join(REPO, 'test_screenshots', 'taskK_equip');
 const EXE = process.env.PW_CHROME || 'C:\\Users\\user\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe';
 fs.mkdirSync(OUT, { recursive: true });
 const result = { scenarios: {}, errors: [] };

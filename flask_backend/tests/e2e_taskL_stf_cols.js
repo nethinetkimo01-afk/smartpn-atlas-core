@@ -1,3 +1,6 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task L — STF 段欄位標準化（向 Assembly 看齊）
 // 1) STF 每區塊 8 欄（=assembly）；標準時間/生產目標/理論=公式格(灰)
 // 2) 打粗 nt100/ap10 → 標時 110、target/theory 連動
@@ -8,7 +11,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://127.0.0.1:5058';
-const OUT = 'D:\\smartpn-atlas-core\\test_screenshots\\taskL_stf';
+const OUT = path.join(REPO, 'test_screenshots', 'taskL_stf');
 const EXE = process.env.PW_CHROME || 'C:\\Users\\user\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe';
 fs.mkdirSync(OUT, { recursive: true });
 const result = { scenarios: {}, errors: [] };

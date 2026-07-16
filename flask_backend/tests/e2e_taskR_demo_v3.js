@@ -1,9 +1,12 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task R — SmartPN Demo v3 acceptance (v1 全功能 + 議會定案 + Boss + 引導腳本)
 // v2 acceptance + 功能迴歸(V1_PARITY 全存在) + 引導5步 + Boss(無錯/無毛利率) + 3違規=0 + MOCK_WORLD一致
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://127.0.0.1:8099';
-const OUT = 'D:\\smartpn-atlas-core\\test_screenshots\\taskR_demo_v3';
+const OUT = path.join(REPO, 'test_screenshots', 'taskR_demo_v3');
 const EXE = process.env.PW_CHROME || 'C:\\Users\\user\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe';
 fs.mkdirSync(OUT, { recursive: true });
 const result = { brand: {}, supplier: {}, boss: {}, errors: [] };

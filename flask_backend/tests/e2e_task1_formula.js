@@ -1,8 +1,11 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task 1 — verify cutting std formula is now ×1.0 (層1件11刀1 -> 39600, theory eolr120 -> 1320).
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://localhost:5057';
-const OUT = 'C:\\smartpn-atlas-core\\test_screenshots\\bianche_e2e';
+const OUT = path.join(REPO, 'test_screenshots', 'bianche_e2e');
 const HID = process.argv[2] || '2';
 
 (async () => {

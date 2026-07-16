@@ -1,7 +1,8 @@
 """
 Daily backup script — runs at 2:00 AM, keeps last 30 days.
 Register with Windows Task Scheduler:
-  schtasks /create /tn "AtlasBackup" /tr "python D:\smartpn-atlas-core\flask_backend\daily_backup.py" /sc DAILY /st 02:00 /f
+  schtasks /create /tn "AtlasBackup" /tr "python <REPO>\flask_backend\daily_backup.py" /sc DAILY /st 02:00 /f
+  （<REPO> 換成本機 clone 的實際路徑）
 """
 import os, shutil, sys
 from datetime import datetime, timedelta

@@ -1,5 +1,5 @@
 """
-Non-interactive ClaudeSync setup for smartpn-atlas-core.
+Non-interactive ClaudeSync setup for smartpn-core.
 
 Usage:
     $env:CLAUDE_SESSION_KEY = "sk-ant-..."
@@ -17,7 +17,8 @@ import os, sys, json, subprocess
 from pathlib import Path
 from datetime import datetime, timedelta
 
-HANDOFF = Path(r"D:\smartpn-atlas-core\00_HANDOFF")
+# 相對本檔定位（nightly/ 在 repo 根底下），絕不寫死、絕不指回舊 repo
+HANDOFF = Path(__file__).resolve().parent.parent / "00_HANDOFF"
 SSH_DIR = Path.home() / ".ssh"
 SSH_KEY = SSH_DIR / "id_ed25519"
 CS_EXE  = Path(r"C:\Users\user\AppData\Local\Python\pythoncore-3.14-64\Scripts\claudesync.exe")
@@ -111,7 +112,7 @@ def find_or_create_project(org, cfg, provider):
         if not target:
             print("  Creating 'DATA SYSTEM' project...")
             target = provider.create_project(
-                org["id"], "DATA SYSTEM", "smartpn-atlas-core handoff documents"
+                org["id"], "DATA SYSTEM", "smartpn-core handoff documents"
             )
             print(f"  Created: {target['name']} ({target['id']})")
         else:

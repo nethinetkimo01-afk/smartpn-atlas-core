@@ -1,5 +1,5 @@
 @echo off
-cd /d D:\smartpn-atlas-core
+cd /d "%~dp0.."
 REM serve.py = waitress(threads=8)，取代 app.py 開發伺服器（見 test_output\ie_stress_waitress.md）
 start "" /min cmd /c "python flask_backend\serve.py >> flask_backend\flask_boot.log 2>&1"
 timeout /t 5 /nobreak >nul

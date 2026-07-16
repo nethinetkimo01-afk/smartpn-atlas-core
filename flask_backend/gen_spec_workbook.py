@@ -14,9 +14,13 @@ import openpyxl
 from openpyxl.styles import PatternFill, Font, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
-DB       = r"D:\smartpn-atlas-core\flask_backend\data\atlas.db"
-OUT_XL   = r"D:\smartpn-atlas-core\flask_backend\test_output\sheet規格定義_待Jim審核.xlsx"
-OUT_TXT  = r"D:\smartpn-atlas-core\flask_backend\test_output\formula_variants.txt"
+# 路徑一律相對本檔（絕不指回舊 repo）；DB 沿用 database.py 慣例：ATLAS_DB 覆寫，否則 data/atlas.db。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_OUT  = os.path.join(_HERE, 'test_output')
+
+DB       = os.environ.get('ATLAS_DB') or os.path.join(_HERE, 'data', 'atlas.db')
+OUT_XL   = os.path.join(_OUT, 'sheet規格定義_待Jim審核.xlsx')
+OUT_TXT  = os.path.join(_OUT, 'formula_variants.txt')
 TARGET   = 32   # header_id for 型體D
 
 COMMON_TYPES = ['tongcai','cutting','atom','computer_stitch','stitching',

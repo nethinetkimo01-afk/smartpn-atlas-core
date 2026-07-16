@@ -1,1 +1,1 @@
-# smartpn-atlas-core
+# smartpn-core

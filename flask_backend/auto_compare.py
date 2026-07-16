@@ -15,9 +15,13 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 import openpyxl
 
-RESULT_DEFAULT  = r'D:\smartpn-atlas-core\flask_backend\test_output\result_table_v2.xlsx'
+# 路徑一律相對本檔（絕不指回舊 repo）；DB 沿用 database.py 慣例：ATLAS_DB 覆寫，否則 data/atlas.db。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_OUT  = os.path.join(_HERE, 'test_output')
+
+RESULT_DEFAULT  = os.path.join(_OUT, 'result_table_v2.xlsx')
 BIANCHE_DEFAULT = os.environ.get('SMARTPN_BIANCHE', '')
-OUT_DEFAULT     = r'D:\smartpn-atlas-core\flask_backend\test_output\compare_result.txt'
+OUT_DEFAULT     = os.path.join(_OUT, 'compare_result.txt')
 MONTH_SH        = '6.2026'
 OCS_SECTIONS    = ['組底配套', '自動化', '電腦針車', '印刷', '設備工程']
 _ART_RE         = re.compile(r'[A-Z]{2}\d{4,6}')

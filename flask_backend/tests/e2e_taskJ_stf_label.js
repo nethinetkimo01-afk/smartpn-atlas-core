@@ -1,9 +1,12 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task J — STF 段所有區塊「實際人數」→「EOLR=190 實際人數」(三語)
 // 逐一列出 STF 每個區塊表頭結果；三語切換；其他段未波及；填值迴歸；read_only 同步
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://127.0.0.1:5058';
-const OUT = 'D:\\smartpn-atlas-core\\test_screenshots\\taskJ_stf';
+const OUT = path.join(REPO, 'test_screenshots', 'taskJ_stf');
 const EXE = process.env.PW_CHROME || 'C:\\Users\\user\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe';
 const HID = 32;
 fs.mkdirSync(OUT, { recursive: true });

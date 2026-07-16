@@ -1,3 +1,6 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task H — 裁斷段界面改版 adversarial E2E
 // 1) 裁斷機 連刀: default 1; 層1件11刀1→39600; 連刀4→9900(理論/4); 回1→還原; 連刀切換不丟未存值(Task D flush)
 // 2) ATOM/EMMA: 只剩 5 欄+名稱, 無後製欄; 舊資料載入不報錯; 總計不含被移除欄
@@ -6,7 +9,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://127.0.0.1:5058';
-const OUT = 'D:\\smartpn-atlas-core\\test_screenshots\\taskH_cutting';
+const OUT = path.join(REPO, 'test_screenshots', 'taskH_cutting');
 const HID = 32;
 fs.mkdirSync(OUT, { recursive: true });
 

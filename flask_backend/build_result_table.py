@@ -16,12 +16,16 @@ from openpyxl.styles import (PatternFill, Font, Alignment, Border, Side,
 from openpyxl.utils import get_column_letter
 import database as db
 
+# 路徑一律相對本檔（絕不指回舊 repo）；DB 沿用 database.py 慣例：ATLAS_DB 覆寫，否則 data/atlas.db。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_OUT  = os.path.join(_HERE, 'test_output')
+
 SCHEDULE  = os.environ.get('SMARTPN_SCHEDULE', '')
 BIANCHE   = os.environ.get('SMARTPN_BIANCHE', '')
 DS05_FILE = os.environ.get('SMARTPN_DS05', '')
 MONTH_SH  = '6.2026'
 EOLR      = 120
-OUTPUT    = r'D:\smartpn-atlas-core\flask_backend\test_output\result_table_v1.xlsx'
+OUTPUT    = os.path.join(_OUT, 'result_table_v1.xlsx')
 
 _ART_RE = re.compile(r'[A-Z]{2}\d{4,6}')
 _QTY_RE = re.compile(r'--(\d+)\s*\(')

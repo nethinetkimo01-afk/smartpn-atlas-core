@@ -1,3 +1,6 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task O — 移除 ART 靜默失敗修復 + 選擇視窗 adversarial E2E
 // 1) 選擇視窗列出 ART 正確；點選移除 → 列表即時消失
 // 2) 大小寫/含空白的髒 ART 也能移除（seed '  DirtyCase_ZZ  '）
@@ -7,7 +10,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://127.0.0.1:5058';
-const OUT = 'D:\\smartpn-atlas-core\\test_screenshots\\taskO_removeart';
+const OUT = path.join(REPO, 'test_screenshots', 'taskO_removeart');
 const EXE = process.env.PW_CHROME || 'C:\\Users\\user\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe';
 fs.mkdirSync(OUT, { recursive: true });
 const result = { scenarios: {}, errors: [] };

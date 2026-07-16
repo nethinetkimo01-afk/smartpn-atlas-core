@@ -20,8 +20,12 @@ from full_compare_report import (
     _ART_RE,
 )
 
-RESULT_PATH = r'D:\smartpn-atlas-core\flask_backend\test_output\result_table_v2.xlsx'
-OUT_PATH    = r'D:\smartpn-atlas-core\flask_backend\test_output\column_compare_report.txt'
+# 路徑一律相對本檔（絕不指回舊 repo）
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_OUT  = os.path.join(_HERE, 'test_output')
+
+RESULT_PATH = os.path.join(_OUT, 'result_table_v2.xlsx')
+OUT_PATH    = os.path.join(_OUT, 'column_compare_report.txt')
 W = 120
 
 

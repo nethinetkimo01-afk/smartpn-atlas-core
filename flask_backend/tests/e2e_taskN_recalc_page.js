@@ -1,3 +1,6 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task N — 裁斷重算管理頁 /admin/recalc-cutting adversarial E2E
 // 1) admin: 預覽筆數=實改筆數; 執行後 39600-config 列 std=39600; 還原後復原
 // 2) 執行中鎖: 並發 apply → 不雙重執行(一個 changed>0, 另一個 busy 或 changed=0)
@@ -5,7 +8,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://127.0.0.1:5058';
-const OUT = 'D:\\smartpn-atlas-core\\test_screenshots\\taskN_recalc';
+const OUT = path.join(REPO, 'test_screenshots', 'taskN_recalc');
 const EXE = process.env.PW_CHROME || 'C:\\Users\\user\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe';
 const SEED_PID = 33060;
 fs.mkdirSync(OUT, { recursive: true });

@@ -5,9 +5,11 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 
 const BASE = 'http://localhost:5057';
-const SHOTS = 'C:\\smartpn-atlas-core\\test_screenshots\\bianche_e2e';
+const SHOTS = path.join(REPO, 'test_screenshots', 'bianche_e2e');
 const RESULTS = path.join(SHOTS, 'e2e_results.json');
 const MONTH = '2026-06';
 

@@ -1,10 +1,13 @@
+const path = require('path');
+// repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
+const REPO = path.resolve(__dirname, '..', '..');
 // Task H-2 — 連刀下拉新增 6
 // 1) 下拉出現 6（順序 1/2/4/6/8/16）；2) 選 6 → 標時 39600/6=6600、理論連動；
 // 3) 連刀切換不丟未存值（flush 迴歸）；4) read_only 顯示文字（迴歸）
 const { chromium } = require('playwright');
 const fs = require('fs');
 const BASE = 'http://127.0.0.1:5058';
-const OUT = 'D:\\smartpn-atlas-core\\test_screenshots\\taskH2_interlock6';
+const OUT = path.join(REPO, 'test_screenshots', 'taskH2_interlock6');
 const EXE = process.env.PW_CHROME || 'C:\\Users\\user\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe';
 const HID = 32;
 fs.mkdirSync(OUT, { recursive: true });

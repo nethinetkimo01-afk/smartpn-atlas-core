@@ -4,11 +4,16 @@
 """
 import sys, re
 from collections import defaultdict
+import os
+
+# 路徑一律相對本檔（絕不指回舊 repo）；DB 沿用 database.py 慣例：ATLAS_DB 覆寫，否則 data/atlas.db。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_OUT  = os.path.join(_HERE, 'test_output')
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
-PATH = r'D:\smartpn-atlas-core\flask_backend\test_output\diff_report_jim.txt'
+PATH = os.path.join(_OUT, 'diff_report_jim.txt')
 
 
 def parse_val(s):

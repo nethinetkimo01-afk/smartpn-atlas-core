@@ -83,7 +83,7 @@ This makes data maintenance not only a compliance task, but also a business oppo
 SmartPN's opportunity: help TextileGenesis scale SCM into real manufacturing-side supplier environments, especially in Southeast Asia.
 3.2 TrusTrace
 TrusTrace is strong in: brand-led traceability, compliance, certificate management, supplier mapping, DPP / regulatory readiness.
-Public sports brand cases: adidas, ASICS, Brooks Running, New Balance, Lululemon.
+Public sports brand cases: BrandA, ASICS, Brooks Running, New Balance, Lululemon.
 SmartPN should say:
 > **SmartPN Atlas can strengthen the upstream manufacturing-side data foundation before traceability, compliance, or DPP systems consume the data.**
 3.3 Kezzler
@@ -187,7 +187,7 @@ Where SmartPN Complements Them — map complement based on company type (see Sec
 First Priority
 GTS — already connected, handle with care, preserve trust
 TextileGenesis / Lectra — SCM angle, On case
-TrusTrace — adidas / ASICS / Brooks / New Balance / Lululemon
+TrusTrace — BrandA / ASICS / Brooks / New Balance / Lululemon
 Sourcemap — Deckers / HOKA connection
 Avery Dennison atma.io — product identity / RFID / QR / DPP infrastructure
 TTRI / Taiwan textile ecosystem — institutional route

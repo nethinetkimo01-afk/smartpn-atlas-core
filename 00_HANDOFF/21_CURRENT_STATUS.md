@@ -512,7 +512,7 @@ Status: Confirmed 2026-06-06
 Priority targets:
 1. GTS — already connected, handle with care
 2. TextileGenesis / Lectra — SCM angle, On case
-3. TrusTrace — adidas / ASICS / Brooks / New Balance / Lululemon
+3. TrusTrace — BrandA / ASICS / Brooks / New Balance / Lululemon
 4. Sourcemap — Deckers / HOKA connection
 
 Next steps:

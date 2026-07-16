@@ -8,6 +8,10 @@ import openpyxl
 import database as db
 import build_result_table as brt
 
+# 路徑一律相對本檔（絕不指回舊 repo）；DB 沿用 database.py 慣例：ATLAS_DB 覆寫，否則 data/atlas.db。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_OUT  = os.path.join(_HERE, 'test_output')
+
 
 def _use_temp_copy(orig_path):
     """Copy file to temp dir if original path raises PermissionError."""
@@ -21,7 +25,7 @@ def _use_temp_copy(orig_path):
 
 
 db.init_db()
-OUTPUT_NEW = r'D:\smartpn-atlas-core\flask_backend\test_output\result_table_v2.xlsx'
+OUTPUT_NEW = os.path.join(_OUT, 'result_table_v2.xlsx')
 os.makedirs(os.path.dirname(OUTPUT_NEW), exist_ok=True)
 
 # Copy potentially-locked source files to temp paths

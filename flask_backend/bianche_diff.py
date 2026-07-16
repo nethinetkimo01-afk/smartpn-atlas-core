@@ -18,8 +18,12 @@ from full_compare_report import (
 )
 import build_result_table as brt
 
-AUTO_PATH = r'D:\smartpn-atlas-core\flask_backend\test_output\auto_bianche.xlsx'
-OUT_PATH  = r'D:\smartpn-atlas-core\flask_backend\test_output\bianche_diff.txt'
+# 路徑一律相對本檔（絕不指回舊 repo）；DB 沿用 database.py 慣例：ATLAS_DB 覆寫，否則 data/atlas.db。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_OUT  = os.path.join(_HERE, 'test_output')
+
+AUTO_PATH = os.path.join(_OUT, 'auto_bianche.xlsx')
+OUT_PATH  = os.path.join(_OUT, 'bianche_diff.txt')
 OCS_SECTIONS = ['組底配套', '自動化', '電腦針車', '印刷', '設備工程']
 W = 120
 

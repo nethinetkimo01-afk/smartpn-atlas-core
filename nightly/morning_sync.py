@@ -1,7 +1,7 @@
 """
 SmartPN Atlas — 結果機晨間自動同步 (morning_sync.py)
 
-每天早上 8:00 在「結果機 (D:\\smartpn-atlas-core)」自動：
+每天早上 8:00 在「結果機」的 repo 根目錄自動：
   1. git pull origin main   （拉取 Code 機昨晚推送的程式碼）
   2. 重啟 Flask              （關閉舊 python.exe Flask，啟動新的）
 
@@ -18,7 +18,8 @@ import os
 import sys
 import subprocess
 
-ROOT = r'D:\smartpn-atlas-core'
+# ROOT＝本檔的上一層（nightly/ 在 repo 根底下）；絕不寫死路徑、絕不指回舊 repo。
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, 'flask_backend', 'app.py')
 LOG = os.path.join(ROOT, 'flask_backend', 'flask_boot.log')
 TASK_NAME = 'Atlas_Morning_Sync'

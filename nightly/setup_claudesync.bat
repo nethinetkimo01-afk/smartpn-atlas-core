@@ -1,7 +1,7 @@
 @echo off
 setlocal
 echo ============================================================
-echo  ClaudeSync Setup for smartpn-atlas-core
+echo  ClaudeSync Setup for smartpn-core
 echo ============================================================
 echo.
 echo  To get your session key:
@@ -18,5 +18,5 @@ if "%CLAUDE_SESSION_KEY%"=="" (
 echo.
 echo Running setup...
 set CLAUDE_SESSION_KEY=%CLAUDE_SESSION_KEY%
-python D:\smartpn-atlas-core\nightly\claudesync_setup.py
+python "%~dp0claudesync_setup.py"
 pause

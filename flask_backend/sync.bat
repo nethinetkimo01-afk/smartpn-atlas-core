@@ -2,13 +2,13 @@
 chcp 65001 >nul
 REM ============================================================
 REM  SmartPN Atlas — 結果機同步 (sync.bat)
-REM  結果機 (D:\smartpn-atlas-core) 早上手動雙擊執行：
+REM  結果機早上手動雙擊執行（自動定位到本 repo 根）：
 REM    1) git pull 拉取 Code 機昨晚的程式碼
 REM    2) 重啟 Flask
 REM  ※ DB (*.db) 為「手動同步」：用隨身碟從 Code 機複製到
 REM     flask_backend\data\，本腳本不碰 DB。
 REM ============================================================
-cd /d D:\smartpn-atlas-core
+cd /d "%~dp0.."
 
 echo ============================================
 echo  SmartPN Atlas - 結果機同步

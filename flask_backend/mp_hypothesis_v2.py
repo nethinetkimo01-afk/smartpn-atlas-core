@@ -8,12 +8,16 @@ import sys, os, re, sqlite3
 from datetime import date, datetime
 from statistics import mean, median
 
+# 路徑一律相對本檔（絕不指回舊 repo）；DB 沿用 database.py 慣例：ATLAS_DB 覆寫，否則 data/atlas.db。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_OUT  = os.path.join(_HERE, 'test_output')
+
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
-DB_PATH  = r"D:\smartpn-atlas-core\flask_backend\data\atlas.db"
+DB_PATH  = os.environ.get('ATLAS_DB') or os.path.join(_HERE, 'data', 'atlas.db')
 BIANCHE  = os.environ.get('SMARTPN_BIANCHE', '')
 SHEET    = "6.2026"
-OUTPUT   = r"D:\smartpn-atlas-core\flask_backend\test_output\mp_hypothesis_test.txt"
+OUTPUT   = os.path.join(_OUT, 'mp_hypothesis_test.txt')
 
 # Actual EOLR per LEAN (from 電腦針車手工表 M 欄)
 LEAN_ACTUAL_EOLR = {
