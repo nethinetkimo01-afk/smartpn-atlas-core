@@ -2397,56 +2397,39 @@ def system_update():
         if dirty:
             return jsonify({'ok': False, 'error': '本地有已追蹤檔案的改動，請聯絡管理員',
                             'dirty': dirty}), 409
-        # pull 前先記下現在的 commit：驗 schema 不過時要靠它把程式碼退回去（見下方）。
-        prev_commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=root,
-                                     capture_output=True, text=True).stdout.strip()
-
-        pull = subprocess.run(['git', 'pull', 'origin', branch], cwd=root,
-                              capture_output=True, text=True, timeout=60)
-        if pull.returncode != 0:
-            return jsonify({'ok': False, 'error': pull.stderr.strip() or pull.stdout.strip()}), 500
-        new_commit = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'],
-                                    cwd=root, capture_output=True, text=True).stdout.strip()
-
-        # 拉完先驗 schema 再重啟：拉到的程式若配不上這份 DB，重啟就是白畫面。
-        sok, sproblems, _ = release_gate.check_schema(db.DB_PATH)
-        if not sok:
-            # ★只回 409 是不夠的（坑3）：
-            #   回 409 時服務還在跑舊程式，看似安全——但**磁碟上已經是新程式了**。
-            #   接下來只要機器重開（斷電、排程重啟、有人關視窗），serve.py 就會用
-            #   新程式配舊 DB 啟動 → 開機守門 exit 3 → 現場白畫面，而且沒人知道
-            #   是因為早上按過那顆更新鈕。409 擋得住「主動重啟」，擋不住斷電。
-            #   所以這裡必須把程式碼**退回 pull 之前**，讓磁碟狀態和記憶體裡跑的一致，
-            #   這樣任何時候重開都還是那份配得上這份 DB 的舊程式。
-            #
-            # ★只 reset 程式碼，絕不碰 DB（R4）：
-            #   程式碼可逆（git 記得每個版本），DB 不可逆（現場的真實輸入，改了回不來）。
-            #   要讓新程式跑起來，正解是人工跑 migrate.py 升級 DB（那支會先備份），
-            #   而不是在這裡自動遷移現場的正式庫。
-            rb = subprocess.run(['git', 'reset', '--hard', prev_commit], cwd=root,
-                                capture_output=True, text=True, timeout=60)
-            now_commit = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=root,
-                                        capture_output=True, text=True).stdout.strip()
-            rolled_back = (rb.returncode == 0 and now_commit == prev_commit[:len(now_commit)])
-            return jsonify({'ok': False, 'blocked_by': 'schema_guard',
-                            'error': '更新已拉取，但 DB schema 與新程式不符。'
-                                     + ('程式碼已自動回滾到更新前的版本（DB 未更動），現場服務不受影響。'
-                                        if rolled_back else
-                                        '⚠ 程式碼自動回滾失敗，請立即執行 '
-                                        'python flask_backend\\rollback_release.py。')
-                                     + '要套用這版更新，請先執行 python flask_backend\\migrate.py 升級 DB。',
-                            'problems': sproblems,
-                            'pulled_commit': new_commit,
-                            'rolled_back_to': now_commit,
-                            'rolled_back': rolled_back,
-                            'db_touched': False,
-                            'service': 'running'}), 409
+        # ── 一鍵更新安全鏈（第5批）──────────────────────────────────────────
+        # 舊行為（R4 原版）：絕不 migrate，schema 不合就只 reset 程式碼、叫人工跑 migrate.py。
+        # 演進（中樞授權）：改成「可以 migrate，但先備份、驗份、任一步失敗即還原 DB+程式碼」。
+        #   R4 底線不變——DB 動之前一定先備份且驗過那份備份，倒了都能還原。
+        # reversible_update 做完整可逆段：備份→驗份→pull→migrate→開機守門，
+        #   任一步失敗它**已就地回滾程式碼(reset --hard)+還原 DB 備份**，回到更新前狀態。
+        #   只有全過（ready_to_restart）才往下重啟——絕不會重啟進「新碼配舊庫」的白畫面。
+        import datetime as _dt
+        import update_release as _upd
+        stamp = _dt.datetime.now().strftime('%Y%m%d_%H%M%S')
+        r = _upd.reversible_update(root, db.DB_PATH, branch, stamp)
+        if not r['ok']:
+            rolled = r.get('rolled_back', False)
+            # backup/pull 階段失敗＝DB 還沒動；migrate/schema_guard 階段失敗＝已還原
+            db_touched = r['stage'] in ('migrate', 'schema_guard')
+            code = 409 if r['stage'] in ('migrate', 'schema_guard', 'pull') else 500
+            return jsonify({'ok': False, 'blocked_by': r['stage'],
+                            'error': r['detail'],
+                            'problems': r.get('problems', []),
+                            'pulled_commit': r.get('new_commit'),
+                            'prev_commit': r.get('prev_commit'),
+                            'backup_path': r.get('backup_path'),
+                            'rolled_back': rolled,
+                            'db_restored': db_touched and rolled,
+                            'service': 'running'}), code
 
         import threading
         def _restart():
             import time; time.sleep(1); os._exit(0)
         threading.Thread(target=_restart, daemon=True).start()
-        return jsonify({'ok': True, 'new_commit': new_commit, 'approved_commit': approved})
+        return jsonify({'ok': True, 'new_commit': r.get('new_commit'),
+                        'approved_commit': approved, 'backup_path': r.get('backup_path'),
+                        'migrated': True})
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 500
 

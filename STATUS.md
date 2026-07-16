@@ -478,3 +478,62 @@ DB 未被更動        : True（mtime/size 不變）
 
 - `db_identity` / `schema_migrations` **刻意不進 expected_schema**：前者由 `db_identity.py` 擁有（含 `CHECK(id=1)` + brand 耦合），後者是 `migrate.py` 自身的施工紀錄（apply_all 建）。兩者皆在 fresh DB 恆在（T1 已間接驗 `db_identity` guard 過）。
 - `sys_users`/`recalc_lock`/`bianzhi_*` 目前仍保留 `init_db` 命令式 / `_ensure_bianzhi_ext` lazy 建表（bootstrap 順序：seed 早於 migrations）。M014 已是它們的單一權威定義來源；命令式建表僅作 bootstrap，與 M014 為 byte-identical `IF NOT EXISTS`，T1「fresh 欄位 == expected_schema」即為防分歧護欄。若中樞要求物理移除命令式建表（真正 dedup），屬需重排 seed 順序的後續小批。
+
+---
+
+# STATUS — 第 5 批：release + 一鍵更新安全鏈（ME129 更新最後前置）
+
+最後更新：2026-07-16 ｜ repo：`Jimforsmartpn/smartpn-core` ｜ 分支：`release-update-safety-chain`
+全程在中樞機 `D:\smartpn-core-clean` 演練，**不碰 ME129 / 正式庫 / port 5000**（drill 用 port 5178 + 臨時 DB）。
+
+## 1. release 分支（ME129 只追 release，不追 main）
+
+- 建 `release` 分支 @ `origin/main`（37f6c56，已核可的 main）並 push。以後 ME129 的更新目標＝release（見既有 `RELEASE_GATE.json` / `check_release`，fail-closed）。
+- **RELEASE_GATE.json 的 `approved_commit` 不由我改**（該檔明文：只能中樞核可後填）。release 分支往前推進＝中樞在本批 merge 後決定。
+
+## 2. 一鍵更新安全鏈（`flask_backend/update_release.py` + `/api/system/update` 擴充）
+
+**演進的 R4 立場**：舊 `/pull` 絕不 migrate（schema 不合只 reset 程式碼、叫人工跑 migrate）。
+本批（中樞授權）改成「**可以 migrate，但先備份、驗份、任一步失敗即還原 DB+程式碼**」。R4 底線不變——DB 動之前一定先備份且**驗過那份備份可開可讀**，倒了都能還原。
+
+`update_release.reversible_update` 的可逆鏈：
+```
+0 記 prev_commit（回滾錨點）
+1 備份 DB（時間戳）→ 立刻 verify_db_readable（開連線+sqlite_master+integrity_check(1)）；驗不過→中止，什麼都沒動
+2 git pull origin release（失敗→中止，程式碼未變）
+3 migrate（apply_all；失敗→回滾）
+4 開機守門 check_schema（新程式配不上這份 DB→回滾）
+   回滾 = git reset --hard prev + 還原 DB 備份 → 回到更新前
+只有全過(ready_to_restart)才重啟——絕不重啟進「新碼配舊庫」的白畫面。
+```
+`/api/system/update` 端點改為呼叫 `reversible_update`：全過才起重啟執行緒；未過回傳 `blocked_by`/`rolled_back`/`db_restored`/`backup_path`。重啟後的健康驗證由監督層（watchdog/演練）負責——端點自己是被重啟的進程，無法在同一請求裡驗重啟後健康，故可逆鏈設計成「重啟前就把配不上的狀況擋掉並回滾」。
+
+## 3. 三場景演練 `test_update_safety_chain.py`（真跑真斷言 + **真 HTTP**，隔離 port 5178 + 臨時 DB）
+
+每場景結尾都：**真的起 serve.py（waitress）→ 對公開 `/login` 頁發真 HTTP → 200 + HTML（3281 bytes）**，不是搜字串。
+（註：`/api/health` 目前在登入牆後，未獲授權改動 auth，故健康訊號改用公開 `/login` 頁——同樣是真 HTTP 真頁面。見「待中樞裁示」。）
+
+- **S1 舊 DB + 新程式未 migrate → 守門擋下 + 提示明確 → migrate 復原**（3 綠）：
+  舊庫（缺 M014 表）起 serve.py → 健康頁**起不來**（守門 exit 3，`urlopen WinError 10061`）+ boot log 指名缺表/schema + 給 migrate 指令 → 跑 migrate → 服務起得來 + 真 HTTP 200 HTML。
+- **S2 更新到一半強殺（模擬斷電）→ 冪等重跑復原**（4 綠）：
+  migrate 途中 `kill` 進程 → DB 仍可開可讀（`integrity=ok`；SQLite 每句 commit）→ 冪等重跑 migrate 補齊 5/5 表 + sentinel 完好 → 服務起得來 + 真頁面。
+- **S3 還原演練 → sentinel before == after**（3 綠）：
+  備份→立刻驗份→破壞現場（刪 sentinel + drop 表）→還原 → sentinel `before == after` → 服務起得來 + 真頁面。
+- **合計 10 PASS / 0 FAIL。**
+
+## 4. git pull + 回滾段 `test_update_chain_git.py`（臨時 git repo：bare origin + 工作副本，不碰真 remote）
+
+- **C1 happy path**（4 綠）：`reversible_update` 全鏈 → `ready_to_restart`；HEAD 前進到 release、備份檔存在且可讀、prev_commit 記對。
+- **C2 任一步失敗 → 自動回滾**（3 綠）：強制 migrate 失敗（測試期 monkeypatch，不改真碼）→ `reversible_update` 自動 `git reset --hard` 回 prev + 還原 DB；HEAD 退回 prev、DB sentinel 完好且可讀。
+- **合計 7 PASS / 0 FAIL。**
+
+## 閘門
+
+- py_compile 全部 .py：**119 檔 / 0 失敗**；`node --check` 全部 .js：**22 檔 / 0 失敗**。
+- M014 迴歸 `test_schema_single_source.py`：**11 PASS**（本批未動 schema，確認無迴歸）。
+- `data_leak_gate`（真 vocab 278 詞）：本批新 blob **全綠 exit 0**（見 push 記錄）。
+
+## 待中樞裁示
+
+1. **`/api/health` 目前在登入牆後**（`_OPEN_PATHS` 不含它）。更新鏈重啟後的健康探針、外部監控要打它都會吃 401。我原想把它列入 `_OPEN_PATHS`（它只回 `{ok, version}`、不洩生產資料），但那是**改動 auth 控制**、未在工單明列，故**沒有自行改**，改用公開 `/login` 頁當健康訊號。建議中樞裁示是否把 `/api/health` 開放免登入（監控/更新鏈慣例）。
+2. **release 往前推進**：本批 merge 後，release 要不要推進到含「新安全鏈」的 commit（ME129 得先有新 `/api/system/update` 才用得到新鏈——bootstrap 一次），由中樞決定並更新 `RELEASE_GATE.json`。
