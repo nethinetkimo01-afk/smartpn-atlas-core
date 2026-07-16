@@ -429,4 +429,52 @@ DB 未被更動        : True（mtime/size 不變）
 ## 待中樞裁示 / 已知遺留
 
 1. **舊 repo `fcb4135` 是未爆彈**：其 `STATUS.md` 含 **11 個真實 ART 料號 + 真實鞋型名**，且**不在任何 remote**——當初 403 反而擋掉一次入規27 外洩。留作備份可以，**永遠不能推**。本新 repo 的 STATUS 只用合成名（如 `ZZO1-*`/`ZZFAKEBRANDX`）。
-2. **`origin/main` 既有洞（非本批造成）**：`ie_stage`/`ie_edit_log`/`ie_process_group` 在 `schema.sql` 與 `migrate.py` 都**無 CREATE TABLE**，全新 DB 起不來這三張。本批測試用的隔離 DB 由舊隔離測試庫補了這三張 DDL（純 schema、0 列）。建議另開一批修進 `migrate.py`。
+2. **`origin/main` 既有洞（非本批造成）**：`ie_stage`/`ie_edit_log`/`ie_process_group` 在 `schema.sql` 與 `migrate.py` 都**無 CREATE TABLE**，全新 DB 起不來這三張。本批測試用的隔離 DB 由舊隔離測試庫補了這三張 DDL（純 schema、0 列）。建議另開一批修進 `migrate.py`。→ **已由下方「第 4 批」根治。**
+
+---
+
+# STATUS — 第 4 批：schema 單一真相來源補洞（M014）
+
+最後更新：2026-07-16 ｜ repo：`Jimforsmartpn/smartpn-core` ｜ 分支：`schema-single-source-audit`
+
+## 全庫掃差集（做法）
+
+程式碼引用到的表 vs `expected_schema()`（＝schema.sql + MIGRATIONS 真的建進 `:memory:` 讀回）能建出的，列差集。
+掃 `.py/.html/.js`（排除 `.git/__pycache__/node_modules/test_output/scripts`），比對每個 `CREATE TABLE` 定義與 SQL 動詞引用。
+
+**差集結論**：expected_schema 原本 **34 表**，下列 **7 張**被程式碼實際讀寫卻建不出來：
+
+| 表 | 原本只存在於 | 症狀 |
+|---|---|---|
+| `ie_stage` / `ie_edit_log` / `ie_process_group` | `ie_import_header_full.py`（匯入腳本）+ 測試 | 全新 DB 不跑匯入就永遠沒有 → 版本/合併/稽核一用就炸；開機守門從來沒守過 |
+| `bianzhi_unit_manual` / `bianzhi_monthly_manual` | `database._ensure_bianzhi_ext`（執行期 lazy create） | 坑2-3 同型：守門不知道 → 指到缺表的庫被靜默補空表 |
+| `sys_users` / `recalc_lock` | `init_db` 命令式建表 | expected_schema 不含 → 開機守門不守（帳號表沒被守到） |
+
+## 改了什麼
+
+- **`flask_backend/migrate.py` 新增 M014**：`CREATE TABLE IF NOT EXISTS` 這 7 張表（DDL 以正式庫實際 schema 為準，由 test_isolated 副本 `sqlite_master` 讀出，非臆造），後長出來的欄（`ie_stage.is_approved` / `sys_users.permissions`）逐欄 `ALTER` 補上。
+- 沿用 M013 已證明的形態：`IF NOT EXISTS`（既有庫 no-op、不動現場資料）+ `ALTER`（既有庫缺欄才補）+ `apply_all` 吞 duplicate column → 可安全重跑。
+- **不抄一份進 `schema.sql`**：本 repo 既有架構 `init_db` 末段對全新 DB 會呼叫 `apply_all`（見 `database.py` 註解「讓建庫呼叫同一份 MIGRATIONS，只留一個真相來源；抄一份＝又生出第二條血脈」）。故 M014 一處即同時覆蓋 **建庫 / 既有庫升級 / 開機守門期望** 三條路。`expected_schema()` 自動把 M014 納入 → 從 34 表增為 **41 表**（release_gate 現在守得到這 7 張）。
+
+## 三項嚴格自測 `test_schema_single_source.py`（隔離臨時 DB、自建自刪、不碰正式庫/ME129）
+
+- **T1 全新空 DB → 服務起得來 + 表齊**（4 綠）：`init_db`（末段自動 `apply_all`）→ `release_gate.check_schema` 綠（期望 41 表）＋ `db_identity.verify` guard 綠 ＋ expected_schema 全 41 表在 fresh DB 存在且欄位齊 ＋ 本批 7 張新表全在。
+- **T2 舊 DB 升級 → 不炸 + 零資料損失**（4 綠）：模一個「缺這 7 張表、但有既有 `ob_header`/`ob_articles`/`lookup` 資料」的舊庫 → `apply_all` 不炸 → 7 張補齊 → 既有資料逐筆 sentinel 比對 **before == after**。
+- **T3 抽掉任一 CREATE → 變紅**（3 綠）：對 7 張表逐一在 fresh DB `DROP` → `check_schema` 全部變紅且指名該表；對照組完整 fresh DB 綠（無假陽性）；且 7 張表被 `expected_schema` 釘住（移除 M014 任一 CREATE 即紅）。
+- **合計 11 PASS / 0 FAIL。**
+- **紅向實證**：暫時抽掉 M014 的 `ie_stage` CREATE 重跑 → T1「7 張新表全在」與 T2「升級後補齊」立刻紅（缺 `ie_stage`）→ 還原。
+
+## 安全性
+
+- 對**既有正式庫零風險**：M014 全是 `CREATE TABLE IF NOT EXISTS` / `ALTER`（duplicate 被吞）。已核對 test_isolated（正式庫 clone）本就含全部 7 張表 → M014 對正式庫是純 no-op，只補全新 DB。
+- 對**既有 DB 升級路徑**：與 M013 同一形態（M013 已在 main 上線），既有機器 deploy 後跑 `python flask_backend/migrate.py` 即補齊，零資料損失（T2 實證）。
+
+## 閘門
+
+- py_compile 全部 .py：**116 檔 / 0 失敗**；`node --check` 全部 .js：**22 檔 / 0 失敗**。
+- `data_leak_gate`（真 vocab 278 詞）：本批新 blob **全綠 exit 0**。
+
+## 已知遺留（本批範圍界定）
+
+- `db_identity` / `schema_migrations` **刻意不進 expected_schema**：前者由 `db_identity.py` 擁有（含 `CHECK(id=1)` + brand 耦合），後者是 `migrate.py` 自身的施工紀錄（apply_all 建）。兩者皆在 fresh DB 恆在（T1 已間接驗 `db_identity` guard 過）。
+- `sys_users`/`recalc_lock`/`bianzhi_*` 目前仍保留 `init_db` 命令式 / `_ensure_bianzhi_ext` lazy 建表（bootstrap 順序：seed 早於 migrations）。M014 已是它們的單一權威定義來源；命令式建表僅作 bootstrap，與 M014 為 byte-identical `IF NOT EXISTS`，T1「fresh 欄位 == expected_schema」即為防分歧護欄。若中樞要求物理移除命令式建表（真正 dedup），屬需重排 seed 順序的後續小批。

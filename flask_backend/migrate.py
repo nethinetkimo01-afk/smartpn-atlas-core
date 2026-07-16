@@ -353,6 +353,90 @@ MIGRATIONS = [
             )''',
         ]
     },
+    {
+        'id': 'M014',
+        'desc': 'schema 單一真相補洞：ie_stage/ie_edit_log/ie_process_group/'
+                'bianzhi_unit_manual/bianzhi_monthly_manual/sys_users/recalc_lock '
+                '收進 MIGRATIONS（原只存在於匯入腳本、init_db 命令式建表、或執行期 lazy create）',
+        # ★為什麼要有這支（接續 M013：把剩下沒進單一真相的表全收乾淨）：
+        #   全庫掃差集（程式碼引用到的表 vs schema.sql+MIGRATIONS 能建出的）後，
+        #   下列表**建不出來**卻被程式碼實際讀寫：
+        #     ie_stage / ie_edit_log / ie_process_group —— 只由 ie_import_header_full.py（匯入腳本）
+        #        與測試建；全新 DB 不跑匯入就永遠沒有，版本/合併/稽核一用就炸。
+        #        （expected_schema 也不含它們 → 開機守門從來沒守過這三張。）
+        #     bianzhi_unit_manual / bianzhi_monthly_manual —— 只由 database._ensure_bianzhi_ext
+        #        執行期 lazy create（坑2-3 同型：守門不知道 → 指到缺表的庫被靜默補空表）。
+        #     sys_users / recalc_lock —— 只由 init_db 命令式建；expected_schema 不含 → 守門不守。
+        #   收進來後：建庫(init_db 末段 apply_all)、既有庫升級(migrate.py)、開機守門期望 三者共用同一份定義。
+        #
+        # 欄位以現場正式庫實際 DDL 為準（本批由 test_isolated 副本的 sqlite_master 讀出，非臆造）。
+        # IF NOT EXISTS：既有庫已有此表 → no-op，不動任何現場資料。
+        # 後長出來的欄（ie_stage.is_approved / sys_users.permissions 原本靠 ALTER）逐欄補上；
+        # 既有庫缺欄才補得到，重複欄位由 apply_all 統一吞掉 duplicate column，可安全重跑。
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS ie_stage (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                header_id  INTEGER NOT NULL,
+                stage_name TEXT    NOT NULL,
+                created_at TEXT    DEFAULT CURRENT_TIMESTAMP,
+                is_approved INTEGER DEFAULT 0
+            )''',
+            'ALTER TABLE ie_stage ADD COLUMN is_approved INTEGER DEFAULT 0',
+            'CREATE INDEX IF NOT EXISTS idx_ie_stage_hdr ON ie_stage(header_id)',
+            '''CREATE TABLE IF NOT EXISTS ie_edit_log (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                process_id INTEGER NOT NULL,
+                stage_id   INTEGER,
+                field      TEXT NOT NULL,
+                old_value  TEXT,
+                new_value  TEXT,
+                user       TEXT,
+                status     TEXT DEFAULT 'pending',
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )''',
+            'CREATE INDEX IF NOT EXISTS idx_ie_edit_log_pid ON ie_edit_log(process_id)',
+            '''CREATE TABLE IF NOT EXISTS ie_process_group (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                header_id   INTEGER NOT NULL,
+                segment     TEXT    NOT NULL,
+                zone        TEXT    NOT NULL,
+                stage_id    INTEGER,
+                process_ids TEXT,
+                headcount   REAL,
+                note        TEXT
+            )''',
+            'CREATE INDEX IF NOT EXISTS idx_ie_pgroup_hdr ON ie_process_group(header_id)',
+            '''CREATE TABLE IF NOT EXISTS bianzhi_unit_manual (
+                month   TEXT NOT NULL,
+                unit    TEXT NOT NULL,
+                field   TEXT NOT NULL,
+                value   REAL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (month, unit, field)
+            )''',
+            '''CREATE TABLE IF NOT EXISTS bianzhi_monthly_manual (
+                month   TEXT NOT NULL,
+                key     TEXT NOT NULL,
+                value   REAL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (month, key)
+            )''',
+            '''CREATE TABLE IF NOT EXISTS sys_users (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                username     TEXT    NOT NULL UNIQUE,
+                display_name TEXT    NOT NULL DEFAULT '',
+                role         TEXT    NOT NULL DEFAULT 'read_only',
+                password_hash TEXT   NOT NULL DEFAULT '',
+                active       INTEGER NOT NULL DEFAULT 1,
+                locked       INTEGER NOT NULL DEFAULT 0,
+                created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+                updated_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+                permissions  TEXT DEFAULT NULL
+            )''',
+            'ALTER TABLE sys_users ADD COLUMN permissions TEXT DEFAULT NULL',
+            'CREATE TABLE IF NOT EXISTS recalc_lock (id INTEGER PRIMARY KEY, ts TEXT)',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):
