@@ -35,7 +35,8 @@
 | 類別 | 處置 |
 |---|---|
 | ① 例行批（寫碼/測試/隔離副本上的資料工作/push 工作分支）| **稽核過即自行推進，不需任何人** |
-| ② merge main／release 推進／RELEASE_GATE 異動／**任何碰 129 的動作**／force-push | 排進 STATUS 的 `PENDING_RELEASE` 段，**不得自行執行** |
+| ①b **文件快車道**（D-30）：**零程式碼變更**的 `HUB_PROTOCOL`/`CLAUDE.md`/`STATUS`/`FIELD_LINEAGE`/`00_HANDOFF/*.md` | leak gate 0-hit → **直進 main 不排隊**。先跑 `git diff --name-only origin/main..HEAD` 驗全部落在白名單（**機械判準，不靠人判斷**）；出現 .py/.js/.sql/.html/.json 即退回② |
+| ② merge main（**含程式碼/schema/資料**）／**release 推進**／RELEASE_GATE 異動／**任何碰 129 的動作**／force-push | 排進 STATUS 的 `PENDING_RELEASE` 段，**不得自行執行** |
 | ③ 業務真相（只有 Jim 知道的事實）| 列入 STATUS 的 `JIM_QUESTIONS` 段，**不阻塞其餘工作** |
 | ④ 三紅線 | 即停回報 |
 
