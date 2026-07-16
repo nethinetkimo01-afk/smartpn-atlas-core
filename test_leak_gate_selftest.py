@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+data_leak_gate 改造自測（真跑真斷言，不搜字串）。
+
+在一個**臨時 git repo**（非本工作區）裡真的 commit、真的呼叫 data_leak_gate.py，
+以 exit code 斷言。合成詞庫用假客戶名，全程不碰真庫、不碰本工作區歷史。
+
+情境：
+  A. 詞庫含合成假客戶名 + 測試檔塞入該字串 + git add/commit → 閘門紅（L2 命中）
+  B. 把該字串移除 → 閘門綠
+  C. 假 .db 檔 git add/commit → 閘門紅（L4）
+  D. 未設 ATLAS_LEAK_VOCAB → 閘門 exit 2（fail-closed）
+  E. 詞庫檔放在工作區內 → 閘門 exit 2（拒用洩漏源）
+
+跑法： python test_leak_gate_selftest.py
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+GATE_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data_leak_gate.py')
+FAKE_BRAND = 'ZZFAKEBRANDX'   # 合成假客戶名（絕不可能是真資料）
+results = []
+
+
+def rec(msg, ok):
+    results.append(ok)
+    print(f"  {'PASS' if ok else 'FAIL'} — {msg}", flush=True)
+
+
+def run(cwd, *args, env=None):
+    # 閘門用 ROOT=__file__ 的目錄當 git cwd，所以要把它「複製進 sandbox」才驗得到 sandbox，
+    # 而不是驗到本工作區自己。gate 是 stdlib-only 單檔，複製即可獨立執行。
+    gate = os.path.join(cwd, 'data_leak_gate.py')
+    if not os.path.isfile(gate):
+        shutil.copy2(GATE_SRC, gate)
+    return subprocess.run([sys.executable, gate, *args], cwd=cwd,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          env=env)
+
+
+def git(cwd, *args, env=None):
+    subprocess.run(['git', *args], cwd=cwd, check=True,
+                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = os.path.join(tmp, 'sandbox_repo')
+        os.makedirs(repo)
+        genv = dict(os.environ,
+                    GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t',
+                    GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')
+        git(repo, 'init', '-q', env=genv)
+        git(repo, 'checkout', '-q', '-b', 'main', env=genv)
+        # 建一個假的 "origin/main"（空 baseline）讓 new_objects 的 --not --remotes 有基準
+        with open(os.path.join(repo, 'README'), 'w') as f:
+            f.write('baseline\n')
+        git(repo, 'add', 'README', env=genv)
+        git(repo, 'commit', '-qm', 'baseline', env=genv)
+        # 造一個 remote 指向自己現況，讓「已 push」= baseline
+        bare = os.path.join(tmp, 'origin.git')
+        git(repo, 'clone', '-q', '--bare', repo, bare, env=genv)
+        git(repo, 'remote', 'add', 'origin', bare, env=genv)
+        git(repo, 'fetch', '-q', 'origin', env=genv)
+
+        # 詞庫檔放 repo 外（tmp 根，非 sandbox_repo 內）
+        vocab = os.path.join(tmp, 'leak_vocab.txt')
+        with open(vocab, 'w', encoding='utf-8') as f:
+            f.write(FAKE_BRAND + '\n')
+        env_ok = dict(genv, ATLAS_LEAK_VOCAB=vocab)
+
+        # ── D. 未設 ATLAS_LEAK_VOCAB → exit 2 ──
+        env_noenv = dict(genv)
+        env_noenv.pop('ATLAS_LEAK_VOCAB', None)
+        r = run(repo, env=env_noenv)
+        rec(f'D 未設 ATLAS_LEAK_VOCAB → fail-closed exit 2（實得 {r.returncode}）', r.returncode == 2)
+
+        # ── E. 詞庫落在工作區內 → exit 2 ──
+        vocab_in = os.path.join(repo, 'leak_vocab.txt')
+        with open(vocab_in, 'w', encoding='utf-8') as f:
+            f.write(FAKE_BRAND + '\n')
+        r = run(repo, env=dict(genv, ATLAS_LEAK_VOCAB=vocab_in))
+        rec(f'E 詞庫檔在工作區內 → 拒用 exit 2（實得 {r.returncode}）', r.returncode == 2)
+        os.remove(vocab_in)
+
+        # ── A. 測試檔含假客戶名 → 紅（exit 1）──
+        leaky = os.path.join(repo, 'leak_me.txt')
+        with open(leaky, 'w', encoding='utf-8') as f:
+            f.write(f'this file mentions {FAKE_BRAND} on purpose\n')
+        git(repo, 'add', 'leak_me.txt', env=genv)
+        git(repo, 'commit', '-qm', 'add leaky', env=genv)
+        r = run(repo, env=env_ok)
+        rec(f'A 塞入合成客戶名 + commit → 閘門紅 exit 1（實得 {r.returncode}）', r.returncode == 1)
+
+        # ── B. 綠路徑（exit 0）：回到乾淨 baseline 再 commit 乾淨檔。
+        # 不能只是「在 A 上面覆蓋」——A 那顆 leaky blob 仍在歷史裡、仍是 remote 沒有的新物件，
+        # 閘門本就會抓（HEAD 乾淨、中間 commit 髒也要紅）。所以先 reset 掉 A，讓它不可達。
+        git(repo, 'reset', '-q', '--hard', 'origin/main', env=genv)
+        with open(os.path.join(repo, 'clean.txt'), 'w', encoding='utf-8') as f:
+            f.write('this file is clean\n')
+        git(repo, 'add', 'clean.txt', env=genv)
+        git(repo, 'commit', '-qm', 'clean commit', env=genv)
+        r = run(repo, env=env_ok)
+        rec(f'B 乾淨 commit（無合成客戶名）→ 閘門綠 exit 0（實得 {r.returncode}）', r.returncode == 0)
+
+        # ── C. 假 .db 檔 → 紅（L4，exit 1）──
+        # 用 -f 硬加，繞過任何 .gitignore（模擬有人硬把 db 加進來）
+        dbf = os.path.join(repo, 'sneaky.db')
+        with open(dbf, 'wb') as f:
+            f.write(b'SQLite format 3\x00fake')
+        git(repo, 'add', '-f', 'sneaky.db', env=genv)
+        git(repo, 'commit', '-qm', 'add db', env=genv)
+        r = run(repo, env=env_ok)
+        out = r.stdout.decode('utf-8', 'replace')
+        rec(f'C 假 .db 檔 commit → 閘門紅 exit 1（實得 {r.returncode}）', r.returncode == 1)
+        rec('C 紅因命中 L4（.db 檔）', 'L4' in out and 'sneaky.db' in out)
+
+    npass = sum(results)
+    print(f"\n  合計 {npass} PASS / {len(results) - npass} FAIL / {len(results)} 項")
+    return 0 if all(results) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
