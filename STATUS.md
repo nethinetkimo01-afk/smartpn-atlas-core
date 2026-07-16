@@ -1018,3 +1018,80 @@ Jim 定案的前提「60 和 120 只有實際人數不同，其餘 100% 相同�
 
 另：上一輪 D5 記載「版本×ART 下無同名碰撞（C1/C2/C3=0）」、D8「ie_version 淨新表待裁」
 → B3-4 的改名寫入目標（`ie_version`）**尚未建表**，寫入本就待裁。
+
+---
+
+## B3 續跑（中樞 2026-07-16 定案後）：第 1 / 2 / 7 項 ✅
+
+branch：`b3-ie-ver-step-b`　工作副本：`D:\smartpn-secrets\real_db_for_recon\b3_work_20260716.db`
+（自基準庫複製；**基準庫本身與正式庫全程未動**）
+
+中樞定案（本批據此執行）：儲存模型＝版本×ART×EOLR；17 個名稱收斂鞋型**永不去重**、
+鞋型名只是顯示層分組不是儲存鍵；斷言＝每（版本,ART）每 EOLR ≤1 列 + 96 個受影響 header 零觸碰。
+
+**重要盤點結果：M012 早已實作了中樞今天裁定的模型**——`ie_process_actual(process_id, eolr)`
+UNIQUE(process_id,eolr) 一格一列、`ie_group_headcount`、`ie_eolr_confirm`、`v_ie_process_cell`
+（CROSS JOIN 60/120 → 格子必有；LEFT JOIN → 空即空不繼承）。
+M012 的描述白紙黑字寫著「識別單位＝版本×ART（鞋型名僅顯示分組），遷移不合併任何 header」
+＝與今日裁定一致。**schema 面（第 1 項）本來就在，本批不另造。**
+
+上一輪的 B3 腳本只存在**舊 repo**（`ie_ver_b3_land.py` 等 5 支）。舊 repo 程式碼禁用，
+且決策紀錄 D3 記著「B3 腳本洩漏補救〔待裁〕」＝**那些腳本本身就是洩漏源**，正是禁用的理由。
+故**不移植、重寫乾淨版**：真值一律從 repo 外 `ATLAS_RECON_DIR/baseline_expect.json` 讀，
+腳本內不寫死任何真實數字（比照 `ie_ver_a0_verify`）。
+
+### B3-1 schema 升級 ✅
+
+用 `me129_first_update.ensure_schema`（schema.sql 補表 + MIGRATIONS 補欄）——同一套，不另造。
+
+| 斷言 | 實得 |
+|---|---|
+| 表數 | 36 → **42**（補 6 張：app_settings / ie_eolr_confirm / ie_group_headcount / ie_process_actual / recalc_lock / schema_migrations）|
+| 遷移 | 14 支全套，最後 M014 |
+| **零損失** | ie_process 20,434 / actual-hdr 140 / Σ 76357.1897042778 — **升級前後完全相同** |
+| **基準獨有表原樣保留** | 升級後消失的表 = **0 個** |
+
+### B3-2 落格（實際人數 → 版本×ART×EOLR）✅ **15/15**
+
+`python ie_ver_b3_land.py --db <工作副本>`
+
+| 斷言 | 實得 |
+|---|---|
+| 落格列數 == 來源格數 == 基準 actual_count | **16,501** |
+| Σ 子表 == 基準 Σ | **76357.1897042778**（±0.01）|
+| **逐格比對：每一格 == 舊欄**（非只比總和——總和相等可能兩邊互相抵消）| **0 格不符** |
+| 每（版本,ART）每 EOLR ≤ 1 列 | 0 組重複 |
+| 每 ART 恰一 EOLR（今日真資料；>1 非錯誤＝真上兩產線）| 0 個 ART 有多 EOLR |
+| **名稱收斂的 96 個 header 零觸碰**（未去重、未改標時/工序）| **0 個被動到** |
+| 只加不改：ie_process 列數/actual-hdr/舊欄 Σ 全部不變 | 20,434 / 140 / 76357.1897042778 |
+| **空即空不繼承**（未落格的格子是 NULL）| 0 格憑空有值 |
+| **格子必有** | 40,868 格（20,434×2）；有值 16,501、空 24,367（空格正常：每 ART 今日只屬一個 EOLR）|
+
+★`ie_process.actual_operators` **保留不動**：舊欄留著才有東西可對帳（零丟值＝子表逐格 vs 舊欄），
+也才回得去。B3 不 DROP、不 UPDATE 任何既有欄位。
+
+### B3-7 樓面確認清單 ✅（交 Jim，唯一需要他裁的）
+
+`python ie_ver_b3_confirm_list.py --db <工作副本>` → 落 `ie_eolr_confirm` + 出清單。
+
+| | 數量 |
+|---|---:|
+| 有 actual 的 header | 140 |
+| 兩軸一致（不勞煩 Jim） | 116 |
+| ❗**衝突**（eolr 欄 vs 標題判定不一致）| **15** |
+| ❓**標題不可解析** | **9** |
+| **需 Jim 確認合計** | **24** |
+
+**15 + 9 與主檔預期的「15 衝突 + 9 不可解析」完全吻合** → 獨立佐證主檔數字。
+斷言：落表 24 筆 == 需確認筆數；每 header 最多一筆（UNIQUE）；**ruling 全空**（本檔不替 Jim 做決定）。
+兩軸判定規則沿用 `ie_ver_eolr_evidence.py` 同一套（R1 括號每小時 / R2 8H產能÷8），不另立規則。
+
+清單（含真名 → repo 外）：`D:\smartpn-secrets\real_db_for_recon\b3_confirm_list_20260716.md`
+Jim 只要在「你的裁定」欄填 60 或 120，不急，送審前都能改。
+
+### 待續：B3-3（合併人數匯入）、B3-4（鞋名清理 + ie_version M015）
+
+D8 已裁准 `ie_version` 由新 M 編號 migration 建。B3-4 的「同名碰撞即停」在新模型下需明確定義：
+17 群名稱收斂鞋型**本來就同名**且中樞已裁「永不去重」→ 那不是碰撞。
+真正該停的碰撞＝清理後兩個**不同儲存鍵**（版本×ART）被迫映射到同一列。
+今日資料 header↔ART 嚴格 1:1 → 結構上不可能，但仍會真查一次（結構約束哪天被改掉，斷言要先叫）。
