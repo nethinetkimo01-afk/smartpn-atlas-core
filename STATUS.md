@@ -756,7 +756,16 @@ python flask_backend\me129_first_update.py
 
 ## B1 運維基線批（災備 + 監控 + 自恢復）
 
-branch：`me129-first-update`　commit：`55ee3c7`　自測：`python test_b1_ops_baseline.py` → **32 PASS / 0 FAIL / 32 項**
+**branch + commit（本批橫跨兩個 commit，稽核 A7 紅後補齊）**：
+
+| 狀態 | branch | commit | 自測 |
+|---|---|---|---|
+| 初版（補缺口）| `me129-first-update` | `55ee3c7` | `test_b1_ops_baseline.py` → **32 PASS / 0 FAIL / 32 項** |
+| **現行（含還原 bug 修復 + ②b 夾擠紅向）** | `b3-ie-ver-step-b` | **`2eccb20`** | `test_b1_ops_baseline.py` → **37 PASS / 0 FAIL / 37 項** |
+
+★兩者**不是同一份程式碼**：`55ee3c7` 是修復前；一鍵還原的兩層修法（檔名唯一化 +
+`restore()` 事前指紋驗收 + 撞名中止 + 永久斷言④）與 ②b 夾擠紅向實證都在 **`2eccb20`**。
+（`debug_restore.py` 是 scratchpad 的診斷腳本，**不在 repo**，故不是待 push 的 blob。）
 
 ### 批目標與結果
 
@@ -883,7 +892,10 @@ pre_restore_backup : atlas_20260716_210209.db   ← 同一個檔案
    詞庫不在本機 → **fail-closed 擋下，push 依規則延後**。未弱化、未繞過。
 2. **隔日解鎖後（真詞庫 279 詞在場）**：對含本批 `55ee3c7` 在內的 8 顆 commit、16 個新 blob 重跑
    → **`data_leak_gate: 4/4 → ✅ ALL GREEN`**（L1 無 ART 料號樣式／L2 無真庫鞋型名／
-   L3 無 `real_db_for_recon/` 檔／L4 無 `.db` 檔）。**本批 blob 0-hit 已舉證。**
+   L3 無 `real_db_for_recon/` 檔／L4 無 `.db` 檔）。
+3. **修復後（`2eccb20`，稽核 A7 紅後補）**：上述 4/4 錨在**修復前**的狀態，故對現行分支
+   `b3-ie-ver-step-b` 的待 push 範圍（3 顆 commit、**12 個新 blob**，含還原修復與 ②b）重跑
+   → **`data_leak_gate: 4/4 → ✅ ALL GREEN`**。**修復所新增的 blob 0-hit 亦已舉證。**
 
 ★本批 STATUS 出現的 377 / 354 / 828 等數字是**合成隔離庫**的列數（`test_b1_ops_baseline.py`
 自建的 200 列樣本庫 + 測試期間寫入），不是真庫統計——真庫從未進入本批的任何測試。
