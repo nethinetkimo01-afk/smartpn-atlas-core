@@ -65,3 +65,10 @@ real_db_for_recon/
 *_eolr_evidence*.md
 *_blocker_*.md
 __pycache__/
+# 看門狗狀態檔（runtime，local only；B1-C）
+flask_backend/watchdog_status.json
+# log rotation 產物
+flask_backend/*.log.[0-9]
+# 中樞主檔／夜間工單：含真實鞋型名（入規27）→ 永不追蹤。
+# 2026-07-16 實測：抄主檔內容進 STATUS.md 導致 leak gate L2 擋下 push（真的會發生）。
+NIGHT_MASTER_PLAN_*.md

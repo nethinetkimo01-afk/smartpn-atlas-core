@@ -34,7 +34,13 @@ import sqlite3
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-CFG = os.path.join(ROOT, 'real_db_for_recon', 'baseline_expect.json')
+# ★基準庫與期望值一律放 repo 外（ATLAS_RECON_DIR），與詞庫 ATLAS_LEAK_VOCAB 同一套做法。
+#   為什麼不留在工作區內的 real_db_for_recon/：那份真資料當時只靠 .gitignore 擋著——
+#   一次 `git add -f`、一次 .gitignore 手滑，真庫就進 git 了，而洩漏是不可逆的。
+#   放到工作區外，「不小心 commit 進去」這件事在物理上就不成立（閘門 L4 是第二道，不是第一道）。
+#   未設環境變數時維持舊路徑，既有用法不受影響。
+RECON_DIR = os.environ.get('ATLAS_RECON_DIR') or os.path.join(ROOT, 'real_db_for_recon')
+CFG = os.path.join(RECON_DIR, 'baseline_expect.json')
 
 ACTUAL_COND = 'actual_operators IS NOT NULL AND actual_operators <> 0'
 
@@ -68,7 +74,16 @@ def main():
     with open(CFG, 'r', encoding='utf-8') as f:
         exp = json.load(f)['baseline']
 
-    db = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, *exp['db'].split('/'))
+    if len(sys.argv) > 1:
+        db = sys.argv[1]
+    else:
+        # 設定檔裡的 db 是相對路徑（如 real_db_for_recon/atlas.db）。設了 ATLAS_RECON_DIR
+        # 就以它為基準解析——否則會回頭去工作區找那份「本來就不該在工作區」的庫。
+        parts = exp['db'].split('/')
+        if parts[0] == 'real_db_for_recon':
+            db = os.path.join(RECON_DIR, *parts[1:])
+        else:
+            db = os.path.join(ROOT, *parts)
     if not os.path.isfile(db):
         print(f'❌ 找不到 DB：{db}')
         return 2

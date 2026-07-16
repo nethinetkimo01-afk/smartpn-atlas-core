@@ -83,7 +83,14 @@ def verify_db_readable(db_path):
 
 
 def git(root, *args, timeout=120):
-    return subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, timeout=timeout)
+    # ★encoding 必須寫死 utf-8 + errors='replace'，不能用 text=True 的系統預設：
+    #   129 是 cp950 的繁中 Windows，git 只要吐出一個非 cp950 字元（commit 訊息裡的中文、
+    #   甚至一個 →）就會 UnicodeDecodeError 炸在 subprocess 的讀取執行緒——
+    #   實測 2026-07-16 的首次更新演練就踩到（'cp950' codec can't decode byte 0xe2）。
+    #   炸掉的後果不是「訊息醜」而是**擷取不到輸出**：head_commit() 會回空字串，
+    #   而那個空字串正是回滾錨點 → 回滾會 reset --hard 到「空」。寧可字醜，不可錨點掉。
+    return subprocess.run(['git', *args], cwd=root, capture_output=True,
+                          encoding='utf-8', errors='replace', timeout=timeout)
 
 
 def head_commit(root, short=True):

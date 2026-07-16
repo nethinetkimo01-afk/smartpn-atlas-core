@@ -29,7 +29,9 @@ DRY = '--dry-run' in sys.argv
 
 
 def git(args):
-    p = subprocess.run(['git'] + args, cwd=ROOT, capture_output=True, text=True)
+    # encoding 寫死 utf-8：129 是 cp950，git 吐中文會 UnicodeDecodeError（見 update_release.git 註解）。
+    p = subprocess.run(['git'] + args, cwd=ROOT, capture_output=True,
+                       encoding='utf-8', errors='replace')
     return p.returncode, (p.stdout or '').strip(), (p.stderr or '').strip()
 
 
