@@ -46,12 +46,12 @@ Reports:
 
 24_DATA_SYSTEM.md update method (ONLY method):
 1. Claude outputs full file content
-2. Jim opens https://github.com/nethinetkimo01-afk/smartpn-atlas-core/blob/main/00_HANDOFF/24_DATA_SYSTEM.md
+2. Jim opens https://github.com/Jimforsmartpn/smartpn-core/blob/main/00_HANDOFF/24_DATA_SYSTEM.md
 3. Click pencil icon to edit
 4. Select all, delete, paste new content
 5. Commit
 
-Other files: cd /d D:\smartpn-atlas-core && git add . && git commit -m "desc" && git push https://[TOKEN]@github.com/nethinetkimo01-afk/smartpn-atlas-core.git main
+Other files: cd /d D:\smartpn-core && git add . && git commit -m "desc" && git push https://[TOKEN]@github.com/Jimforsmartpn/smartpn-core.git main
 
 ---
 
@@ -456,7 +456,7 @@ API endpoints:
 ## Claude Code Operating Rules
 
 - Always start with: claude --dangerously-skip-permissions
-- Standard start: cd /d D:\smartpn-atlas-core && claude --dangerously-skip-permissions
+- Standard start: cd /d D:\smartpn-core && claude --dangerously-skip-permissions
 - All git/bash commands: auto-execute, never stop to ask confirmation
 - Run all tasks to completion without stopping
 - If Claude Code stops: Jim types 從現在開始所有指令自動執行，不要停下來問我確認，跑到所有任務完成

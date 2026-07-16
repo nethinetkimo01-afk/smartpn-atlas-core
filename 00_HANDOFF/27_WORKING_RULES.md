@@ -396,7 +396,7 @@ Step 5：驗收
 
 ### 備份機制
 - **每日凌晨2點**：`flask_backend/daily_backup.py` 自動備份，保留30天
-  - 排程指令：`schtasks /create /tn "AtlasBackup" /tr "python D:\smartpn-atlas-core\flask_backend\daily_backup.py" /sc DAILY /st 02:00 /f`
+  - 排程指令：`schtasks /create /tn "AtlasBackup" /tr "python D:\smartpn-core\flask_backend\daily_backup.py" /sc DAILY /st 02:00 /f`
 - **git pull 前**：執行 `flask_backend/pre_update.bat`（取代直接 git pull）
   - 自動備份 → 備份成功 → git pull
 - **還原**：`python flask_backend/restore.py --date 20260616`

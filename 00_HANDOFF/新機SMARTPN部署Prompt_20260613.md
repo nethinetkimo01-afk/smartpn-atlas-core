@@ -28,8 +28,8 @@
 
 ### Step 1：環境
 1. 確認/安裝 Python 3.14（官網 installer，勾 Add to PATH，避免 Windows Store Python）
-2. git clone https://github.com/nethinetkimo01-afk/smartpn-atlas-core.git 到 D:\smartpn-atlas-core
-   （無 D 槽則 C:\smartpn-atlas-core，後續路徑同步調整）
+2. git clone https://github.com/Jimforsmartpn/smartpn-core.git 到 D:\smartpn-core
+   （無 D 槽則 C:\smartpn-core，後續路徑同步調整）
 3. pip install flask openpyxl（及 requirements 其他依賴）
 
 ### Step 2：電腦名稱

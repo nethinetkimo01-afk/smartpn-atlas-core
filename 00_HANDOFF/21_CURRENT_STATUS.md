@@ -240,7 +240,7 @@ Claude 是中樞不是打字機：自行思考、主動 web_search 查市面成�
 ### 系統架構
 - 三台電腦：中樞電腦（白天開）/ ME129（主DB，172.16.1.29:5000）/ 不關機Code機
 - ME129 已部署，開機自動 git pull + 啟動 Flask
-- DB 在中樞電腦 D:\smartpn-atlas-core\flask_backend\data\atlas.db（81MB）
+- DB 在中樞電腦 D:\smartpn-core\flask_backend\data\atlas.db（81MB）
 - 待做：把中樞電腦 atlas.db 複製到 ME129
 
 ### IE 表系統現狀

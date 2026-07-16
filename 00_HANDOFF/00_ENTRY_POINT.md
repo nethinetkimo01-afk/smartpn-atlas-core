@@ -6,7 +6,7 @@ Status: MANDATORY. Read ALL files before starting any work.
 
 ## Data Architecture
 
-GitHub repo: https://github.com/nethinetkimo01-afk/smartpn-atlas-core
+GitHub repo: https://github.com/Jimforsmartpn/smartpn-core
 All files in: 00_HANDOFF/
 This is the ONLY source of truth. All sessions read from here. All sessions write back here.
 
@@ -103,7 +103,7 @@ When Jim confirms any decision:
 1. Write content to appropriate file in 00_HANDOFF/
 2. Generate .ps1 script for Jim to execute
 3. Jim runs: powershell -ExecutionPolicy Bypass -File [script]
-4. Jim pushes: cd /d D:\smartpn-atlas-core && git add . && git commit -m "description" && git push [token]@github.com/nethinetkimo01-afk/smartpn-atlas-core.git main
+4. Jim pushes: cd /d D:\smartpn-core && git add . && git commit -m "description" && git push [token]@github.com/Jimforsmartpn/smartpn-core.git main
 5. Confirm success before moving on
 
 NEVER write tokens or API keys in any GitHub file.

@@ -73,10 +73,10 @@ Never apologize after failure - fix and report the result.
 
 When Jim types "繼續 DATA SYSTEM", Claude immediately executes these 4 steps without asking anything:
 
-1. Read memory index (Claude Code: `C:\Users\user\.claude\projects\D--smartpn-atlas-core\memory\MEMORY.md`)
+1. Read memory index (Claude Code: `C:\Users\user\.claude\projects\D--smartpn-core\memory\MEMORY.md`)
 2. Claude Code reads local files and brings full content into the claude.ai window:
-   - `D:\smartpn-atlas-core\00_HANDOFF\24_DATA_SYSTEM.md`
-   - `D:\smartpn-atlas-core\00_HANDOFF\07_RULES.md`
+   - `D:\smartpn-core\00_HANDOFF\24_DATA_SYSTEM.md`
+   - `D:\smartpn-core\00_HANDOFF\07_RULES.md`
 3. Report in this exact format:
    ```
    版本：24_DATA_SYSTEM.md vX.X | 07_RULES.md vX.X
@@ -127,10 +127,10 @@ Claude chat web_fetch reads cached pages - NOT live content. Do not use to verif
 raw.githubusercontent.com also has CDN cache - not reliable for immediate verification.
 
 ONLY reliable method:
-Claude Code reads local file: type "D:\smartpn-atlas-core\00_HANDOFF\{filename}"
+Claude Code reads local file: type "D:\smartpn-core\00_HANDOFF\{filename}"
 
 Session start procedure:
-1. Claude Code runs: type "D:\smartpn-atlas-core\00_HANDOFF\24_DATA_SYSTEM.md"
+1. Claude Code runs: type "D:\smartpn-core\00_HANDOFF\24_DATA_SYSTEM.md"
 2. Claude Code confirms version number
 3. Claude chat receives confirmation and begins work
 
@@ -139,7 +139,7 @@ Jim verification: Jim states version number directly. Claude accepts this as fin
 ## Rule 13: Claude Code Operating Rules
 
 Always start with: claude --dangerously-skip-permissions
-Standard start: cd /d D:\smartpn-atlas-core && claude --dangerously-skip-permissions
+Standard start: cd /d D:\smartpn-core && claude --dangerously-skip-permissions
 Auto mode in /config is NOT enough - still stops for bash/git commands
 First prompt: select "2. Yes, I accept"
 If still stopping: exit and restart with --dangerously-skip-permissions

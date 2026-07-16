@@ -267,7 +267,7 @@ For more detail, contact: jim.kao@smartpn.com.tw
 # 給 Claude Code 的存檔指令（Jim 回來後貼）
 
 ```
-在 D:\smartpn-atlas-core\00_HANDOFF\ 建立 29_OUTREACH_WORK_PACKAGE.md，
+在 D:\smartpn-core\00_HANDOFF\ 建立 29_OUTREACH_WORK_PACKAGE.md，
 內容為 Jim 提供的完整文件，
 然後更新 00_ENTRY_POINT.md Layer 3 加入：
 29_OUTREACH_WORK_PACKAGE.md — intelligence reports, Kate final, GTS note, GATE analysis, S02 LinkedIn draft
