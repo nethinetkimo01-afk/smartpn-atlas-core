@@ -184,6 +184,54 @@ def main():
     rec('② 寫入中做的備份 integrity=ok', integ == 'ok', f'integrity={integ}，期間寫入 {written} 列')
     rec('② 該備份打得開且驗得過', B.verify(r2['path'], r2['path'])[0], '自我一致')
 
+    # ── ②b 夾擠語義本身的紅向實證 ────────────────────────────────────────
+    head('②b 夾擠斷言 min(pre,post) <= 快照 <= max(pre,post)：正向 + 紅向')
+    # ★為什麼非測不可（2026-07-16 稽核 A3 紅指出）：
+    #   本批把「快照列數 == 來源當下列數」放寬成區間。放寬之後，「什麼才算壞」那條線
+    #   （列數落在區間外）如果從未被測試觸及，這條斷言就可能根本沒在測東西——
+    #   ⑤ 的紅是 integrity_check 給的，跟夾擠邏輯無關，區辨不出它有效還是被調成永遠綠燈。
+    snap_dir = os.path.join(tmp, 'bracket')
+    os.makedirs(snap_dir, exist_ok=True)
+    pre_counts, _ = B._counts(db)                      # 快照前的來源列數
+    snap = os.path.join(snap_dir, 'atlas_snap.db')
+    s = sqlite3.connect('file:' + db.replace(os.sep, '/') + '?mode=ro', uri=True)
+    d = sqlite3.connect(snap)
+    with d:
+        s.backup(d)                                    # 一致性快照（此刻 = pre）
+    s.close()
+    d.close()
+    w2 = sqlite3.connect(db)                           # 快照「之後」再寫入 → post > pre
+    w2.executemany('INSERT INTO ie_process (header_id, art, segment, zone, seq, process_name, tct)'
+                   ' VALUES (1,"ARTB","cutting","Z8",?,?,1.0)',
+                   [(20000 + i, 'b%d' % i) for i in range(37)])
+    w2.commit()
+    w2.close()
+    post_counts, _ = B._counts(db)
+    # 前提斷言：pre 與 post 必須真的不同，否則區間退化成相等，測不到夾擠
+    rec('②b 前提：pre != post（區間真的有寬度，非退化）',
+        pre_counts['ie_process'] != post_counts['ie_process'],
+        'pre=%s post=%s' % (pre_counts['ie_process'], post_counts['ie_process']))
+    ok_in, det_in = B.verify_snapshot(snap, pre_counts, post_counts)
+    rec('②b 正向：快照落在區間內 → 綠', ok_in,
+        '快照=%s 區間=[%s, %s]' % (B._counts(snap)[0]['ie_process'],
+                                   pre_counts['ie_process'], post_counts['ie_process']))
+    # 紅向：把快照的列數弄到區間外（模擬「複製到別份庫/資料被截掉」）——
+    # 這種壞法 integrity_check 抓不到（檔案結構完好），只有夾擠抓得到。
+    bad_snap = os.path.join(snap_dir, 'atlas_out_of_range.db')
+    shutil.copy2(snap, bad_snap)
+    bs = sqlite3.connect(bad_snap)
+    bs.execute('DELETE FROM ie_process WHERE id IN (SELECT id FROM ie_process LIMIT 60)')
+    bs.commit()
+    integ_bad = bs.execute('PRAGMA integrity_check(1)').fetchone()[0]
+    bs.close()
+    out_n = B._counts(bad_snap)[0]['ie_process']
+    ok_out, det_out = B.verify_snapshot(bad_snap, pre_counts, post_counts)
+    rec('②b 對照：該壞備份的 integrity 仍是 ok（integrity_check 抓不到這種壞）',
+        integ_bad == 'ok', 'integrity=%s' % integ_bad)
+    rec('②b 紅向：快照落在區間外 → 必須紅（證明夾擠不是裝飾）', not ok_out,
+        '快照=%s 區間=[%s, %s] → %s' % (out_n, pre_counts['ie_process'],
+                                        post_counts['ie_process'], det_out[:44]))
+
     # ── ③ 輪替舊份真刪（日14/週8）──────────────────────────────────────────
     head('③ 輪替舊份真刪（日14/週8）')
     rdir = os.path.join(tmp, 'rot')
@@ -287,6 +335,15 @@ def main():
     rec('④ 還原前有先備當下（留退路）且該備份可讀',
         pre_readable and len([f for f in os.listdir(bdir) if f.endswith('.db')]) > n_pre,
         f'{os.path.basename(pre_path) if pre_path else "無"}')
+    # ★釘住 2026-07-16 抓到的真 bug：備份檔名是秒解析度，還原若發生在備份的同一秒內，
+    #   保命備份會用同一個檔名覆蓋掉「正要還原的那份」→ restore 把誤刪後的狀態複製回去，
+    #   卻回報成功（verify 比對的兩個檔案已是同一份）。安靜地毀資料 + 毀退路。
+    #   本測試的 backup→restore 本來就在同一秒內發生，正是那個情境；沒有這條斷言，
+    #   下次時序一變（多一支 migration 就夠）它會再溜回來。
+    rec('④ 保命備份沒有蓋掉來源備份（同秒撞名 → 檔名須唯一）',
+        pre_path and os.path.abspath(pre_path) != os.path.abspath(r4['path']),
+        '來源=%s / 保命=%s' % (os.path.basename(r4['path']),
+                              os.path.basename(pre_path) if pre_path else '無'))
     kill_port(PORT)
     env4 = dict(os.environ, ATLAS_DB=db, ATLAS_PORT=str(PORT), SKIP_SCHEMA_GUARD='1')
     proc = subprocess.Popen([sys.executable, os.path.join(BE, 'serve.py')], cwd=BE, env=env4,

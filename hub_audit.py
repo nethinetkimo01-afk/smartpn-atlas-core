@@ -101,21 +101,69 @@ def run_audit(protocol, evidence, batch):
     if not exe:
         return None, 'claude CLI 不在 PATH，無法起乾淨 context 稽核員'
     try:
+        # ★prompt 走 stdin 而不是命令列參數：Windows CreateProcess 命令列上限 ≈32,767 字元，
+        #   而 HUB_PROTOCOL 的裁決帳本**每批都會長**——遲早撐爆，而且會以難懂的方式失敗。
+        #   stdin 沒有這個上限。
         p = subprocess.run(
-            [exe, '-p', prompt, '--output-format', 'text'],
-            capture_output=True, encoding='utf-8', errors='replace', timeout=600)
+            [exe, '-p', '--output-format', 'text'],
+            input=prompt, capture_output=True,
+            encoding='utf-8', errors='replace', timeout=900)
     except FileNotFoundError:
         return None, 'claude CLI 執行失敗：%s' % exe
     except subprocess.TimeoutExpired:
         return None, '稽核逾時'
     out = (p.stdout or '').strip()
-    m = re.search(r'\{.*\}', out, re.S)
-    if not m:
-        return None, '稽核員未回傳 JSON：%s' % out[:200]
+    # ★原始回覆一律留檔：解析失敗時看不到稽核員實際說了什麼＝無法診斷，
+    #   只能瞎猜（第一版就是這樣，只拿到一行 JSONDecodeError）。
+    raw_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.hub_audit_raw.txt')
     try:
-        return json.loads(m.group(0)), None
-    except ValueError as e:
-        return None, 'JSON 解析失敗：%s' % e
+        with open(raw_path, 'w', encoding='utf-8') as f:
+            f.write('rc=%s\n\n--- stdout ---\n%s\n\n--- stderr ---\n%s' % (p.returncode, out, p.stderr))
+    except OSError:
+        pass
+    obj = extract_json(out)
+    if obj is None:
+        return None, ('稽核員回覆不是可解析的 JSON（rc=%s）。原始回覆已留：%s\n     開頭：%s'
+                      % (p.returncode, raw_path, out[:160].replace('\n', ' ')))
+    return obj, None
+
+
+def extract_json(out):
+    """從回覆裡撈出 JSON 物件。容忍 markdown 圍欄與前後說明文字。
+
+    ★不能用 re.search(r'\\{.*\\}', ...)：那會從**第一個** { 貪婪吃到**最後一個** }，
+      只要回覆裡有任何說明文字帶大括號就整段爛掉。改成從每個 { 起算括號平衡。
+    """
+    if not out:
+        return None
+    s = re.sub(r'^```(?:json)?\s*|\s*```$', '', out.strip(), flags=re.M)
+    for start in (i for i, c in enumerate(s) if c == '{'):
+        depth, in_str, esc = 0, False, False
+        for i in range(start, len(s)):
+            c = s[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif c == '\\':
+                    esc = True
+                elif c == '"':
+                    in_str = False
+                continue
+            if c == '"':
+                in_str = True
+            elif c == '{':
+                depth += 1
+            elif c == '}':
+                depth -= 1
+                if depth == 0:
+                    try:
+                        obj = json.loads(s[start:i + 1])
+                    except ValueError:
+                        break
+                    if isinstance(obj, dict) and 'overall' in obj:
+                        return obj
+                    break
+    return None
 
 
 def main():
