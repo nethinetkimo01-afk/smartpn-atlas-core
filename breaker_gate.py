@@ -3,6 +3,15 @@
 # 不問「有沒有」,只問「弄不弄得壞」。攻擊:並發/壞資料/邊界/權限繞過/狀態殘留
 import sys, json, threading, io, time
 import urllib.request as U, http.cookiejar as CJ
+
+# ★這幾行不是排版潔癖：本檔用 🔴/🟢 印結果，而繁中 Windows 主控台是 cp950 →
+#   print('🟢…') 直接 UnicodeEncodeError 炸掉，閘門在第一個「擋住」就死（實測 2026-07-16）。
+#   在生產語系下跑不起來的閘門等於沒有閘門。同 release_gate._emit / db_identity._emit 的教訓。
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5097'
 BUGS = []
 def bug(name, evidence):
