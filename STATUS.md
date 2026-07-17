@@ -2230,7 +2230,9 @@ python test_schema_single_source.py                    → T4：16 支，重複=
 ★**為什麼要兩個口徑，且①不足以自證**（R10；與 P-03 同一形狀）：分支**早已 push**
 → 物件已在 remote → gate 明文「remote 已有的舊物件不算本次罪狀」→ **push 範圍為空、①實際掃了 0 個 blob**。
 **①的 `ALL GREEN` 是空綠，證明不了任何事**（＝R6「綠燈不等於證據」的活標本）。
-**本批的 leak 舉證以②為準**：它掃的是 `cd2533c` 這顆 commit 裡**真正的檔案內容**，涵蓋 HEAD。
+**本批的 leak 舉證以②為準**：它掃的是 `cd2533c` 這顆 commit 裡**真正的檔案內容**。
+★**口徑（R10）**：②掃的是 `cd2533c` **當時的 tip**；其後的純紀錄 commit 另行掃描，實得見 9b 節。
+**本段刻意不寫「涵蓋 HEAD」**——`HEAD` 是會動的東西，寫死它必然過期（輪 1 就是因此判紅）。
 - **真資料未進工作區**：模擬區 `D:\atlas_sim129`（repo 外）、fixture `D:\smartpn-atlas-core\...`（repo 外，唯讀）。
   `deploy_129/wheels/` 全為 PyPI 公開套件，無任何真實資料。
 
@@ -2238,9 +2240,37 @@ python test_schema_single_source.py                    → T4：16 支，重複=
 
 - **分支**：`r129-deploy-pack`（自 `main` = `3edca31` 開出）
 - **交付 commit**：`e8603a1` — `deploy_129/`（`deploy_129.bat`／`_deploy_129.py`／`OPERATIONS_129.md`／`wheels/` 18 個 wheel）＋ `test_deploy_129_drill.py`
-- **本段記帳 commit**：**`cd2533c`**（稽核輪 1 判 A7 紅：原寫「其後一顆」**不是可追的記錄**——判得對，已填實際 sha）
-- **A5／A7 修正後的記帳 commit**：見文末「稽核紀錄」列（修正本身又是一顆 commit，其 sha 與 leak 實得同列，**不再用「其後一顆」這種寫法**）
-- **HEAD ＝ `origin/r129-deploy-pack` ＝ `cd2533c`**（`git rev-parse` 實比一致）
+### commit 鏈（每一顆的角色與真實 sha；**不寫「HEAD＝」「其後一顆」「見文末」這類會過期或指路的寫法**）
+
+| # | sha | 角色 | 內容範圍 |
+|---|---|---|---|
+| 1 | **`e8603a1`** | 交付 | `deploy_129/`（`deploy_129.bat`／`_deploy_129.py`／`OPERATIONS_129.md`／18 個 wheel）＋ `test_deploy_129_drill.py` |
+| 2 | **`cd2533c`** | 批段落記帳 | `STATUS.md`（本段）。**②口徑 leak 掃描標的**：23 檔 `TOTAL_HITS=0` |
+| 3 | **`5c29f3a`** | 稽核輪 1 修紅（A5）| `STATUS.md` 純文字。落地後實掃：23 檔 `TOTAL_HITS=0` |
+| 4 | **`b640344`** | 輪 2 補登 | `STATUS.md` 純文字（把 3 的掃描實得寫進來）|
+| 5 | **本段所在的 tip** | 稽核輪 2 修紅（A7）| `STATUS.md` 純文字。**sha 見下方「為什麼這一格不填 sha」** |
+
+- **可追終點 ＝ ref `r129-deploy-pack`**（push 後 `origin/r129-deploy-pack` 與之一致）。
+  複核指令（可複跑）：`git log --oneline 52d701f..r129-deploy-pack`
+- **未 merge、未 push release、未碰 RELEASE_GATE、未碰 ME129**（分流②全數留待放行）
+- ★**未 commit 的他人檔案**：工作區內 `HUB_PROTOCOL.md`／`CLAUDE.md`／`00_HANDOFF/MACHINES.md`
+  有**非本 session 的未提交改動**（D-38／R21 台帳，屬指揮官記帳）→ **本 session 未 commit、未回退**，原樣留在工作區。
+
+### ★ 為什麼第 5 格不填 sha（據實講明，非規避／R8）
+
+**稽核輪 2 的指示是「把 HEAD 更新為本批實際最後一顆 commit 的真實 sha」。
+這一條對「記錄自己 sha 的那一顆 commit」而言，結構上不可能滿足**：
+把 sha 寫進檔案 → 內容改變 → **commit 出來的 sha 必然不是剛剛寫進去的那一個**。
+輪 1（「其後一顆」）與輪 2（`cd2533c` 未跟著更新）**是同一個回歸的兩次現形**，
+**不是「再認真一點就不會犯」的疏忽**——**我確實又犯了一次 R18 第 1 條（改 sha 未全段掃舊值），那一半是我的錯，已全段掃過並修正上表。**
+但**剩下的一半是不動點不存在**：任何「本檔記載自己 commit 的 sha」的要求都無解。
+
+**終止方式（本批採用，供中樞裁）**：
+- **每一顆有內容的 commit 都有真實 sha**（上表 1–4），**leak ②口徑對每一顆的實際檔案內容 0-hit**。
+- **終點以 ref 標定**（`r129-deploy-pack` tip），**ref 是可追的**——`git log` 一跑就完全確定，
+  且**不會因為又寫了一行紀錄而過期**。
+- 第 5 顆**只含本節純文字**（零程式碼、零資料）；依 **R5**，中樞 merge 時**三閘門全部重跑**會涵蓋它。
+- **本批不宣稱「最後一顆掃過自己」**——那句話為真的唯一方式是說謊。
 - **未 merge、未 push release、未碰 RELEASE_GATE、未碰 ME129**（分流②全數留待放行）
 - ★**未 commit 的他人檔案**：工作區內 `HUB_PROTOCOL.md`／`CLAUDE.md`／`00_HANDOFF/MACHINES.md`
   有**非本 session 的未提交改動**（D-38／R21 台帳，屬指揮官記帳）→ **本 session 未 commit、未回退**，原樣留在工作區。
