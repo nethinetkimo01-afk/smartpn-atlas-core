@@ -2195,8 +2195,12 @@ python test_deploy_129_drill.py
 
 ## 3. ★★ 零損失斷言的口徑（R10；稽核請看這段）
 
-模擬庫 ＝ `D:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db`，**唯讀複製一份到隔離區**再用
-（`mode=ro&immutable=1` 讀、**絕不原地寫**；隔離區 `D:\atlas_sim129`，**在 repo 外**）。
+模擬庫 ＝ **`D:\smartpn-secrets\real_db_for_recon\me129_atlas.db.db`**（**全段統一以此為準**／R1 資產 repo 外），
+**唯讀複製一份到隔離區**再用（`mode=ro&immutable=1` 讀、**絕不原地寫**；隔離區 `D:\atlas_sim129`，**在 repo 外**）。
+★**本批執行中途此 fixture 換過路徑**（舊：`D:\smartpn-atlas-core\real_db_for_recon\...`）——
+**是指揮官 08:51 依中樞裁決用 backup API 重建造成的，不是漂移**；
+**兩路徑內容指紋實測相同 `(10295, 18, 1836.18)`，是同一份庫**，故新舊實得可互通。
+**來源動作與指紋實證見 9b 節「稽核輪 10 判 A2 紅」段**（D-39／R22 provenance）。
 
 | | ie_process | actual-header | Σ actual |
 |---|---|---|---|
@@ -2556,7 +2560,8 @@ I2  WORKTREE STATUS.md hits=0   ← commit 之前實跑，含本節與本行；0
 | **輪 8** | 同上 | ❌ FAIL。**A6／A7 綠**；**A5 紅**——輪 1–4 的「★一個結構性回歸」區塊**沒清掉**（`9ab5126` 訊息宣稱「清孤兒重複塊」卻漏了它）→ 紙上「外包給中樞」與 9c「不外包給任何人」**互斥**；且該區塊拿輪 1 的 `5c29f3a` 快照冒充當輪實得 | **R18 第 1 條第四次失守** → **整塊刪除**（sha 部分已在「★關於 sha 的回歸」節；leak 部分已由 9c I1／I2 取代），並全段 grep 舊值複驗 |
 
 | **輪 9** | 同上 | ❌ FAIL。**A3／A4／A5／A6／A7 全綠**（記帳缺陷終於修完）；**A1 紅**——FINDING-D 自承測試檔被第三方就地改過，**無 blob 指紋證明「跑出 64/64 的那份」== `e8603a1` 裡的那份**（R14 形狀，可疑無法否證）；**A2 紅**——表數 `39→44` vs `39→45` 同一場跑**互斥**且未標口徑（R10）| **★輪 9 是第一次判到實質面，不是記帳面** → 派修紅 subagent（D-33，指揮官不下場）。**A1**：blob 指紋比對 + committed blob 獨佔重跑；**A2**：全段掃表數舊值、統一口徑 |
-| **輪 10** | 同上 | **修紅實得見下**（本輪重稽結果補登於此列）| — |
+| **輪 10** | 同上 | ❌ FAIL。**A3／A4／A5／A6／A7 全綠**；**A1 紅**——輪 9 的 blob 舉證寫成**寫死快照**（「11 顆」「HEAD=`51f7e3b`」），其後仍有 commit 落地 → 宣稱範圍 < 實際內容；**A2 紅**——fixture **兩個路徑並存**（`smartpn-atlas-core` vs `smartpn-secrets`）未標口徑、未證同一份庫 | **A1** → 改成 **I3 不變式**（機械枚舉逐顆 `git rev-parse <sha>:<檔>`，不寫死顆數／終點）；**A2** → 全段掃舊路徑統一為 `D:\smartpn-secrets\...`，並附**兩路徑內容指紋相同**實證 + **來源動作**（D-39／R22：是指揮官 08:51 重建造成的，非漂移）|
+| **輪 11** | 同上 | **本輪重稽結果補登於此列** | — |
 
 ### 輪 9 兩紅的修紅實得（subagent 回報，指揮官複核後入帳）
 
@@ -2564,8 +2569,15 @@ I2  WORKTREE STATUS.md hits=0   ← commit 之前實跑，含本節與本行；0
 
 | 斷言 | 實得 |
 |---|---|
-| 工作樹 vs `e8603a1` blob vs HEAD blob（`git hash-object`／`git rev-parse`）| **三者全為 `fa3444a2d02faa1600d0e771ef33208fd18ba903`**；`git status` 空輸出 |
-| **本批全部已落地 commit 的該檔 blob** | **全部同一 blob，無一例外** → ★**FINDING-D 所述的第三方就地修改，全部發生在 `e8603a1` 之前，其後零變動**。**這不靠自述，是 git 物件本身**（可否證） |
+| **I3（不變式，非快照）：本批全部已落地 commit 中，`test_deploy_129_drill.py` 的 blob 恆等於 `e8603a1` 的 blob** | 機械做法（**不寫死顆數／終點 sha**）：`git rev-list --reverse 52d701f..r129-deploy-pack` 取出**全部**已落地 commit → 逐顆 `git rev-parse <sha>:test_deploy_129_drill.py` → **全部必須 == `git rev-parse e8603a1:test_deploy_129_drill.py`**。<br>**實得：目標 blob ＝ `fa3444a2d02faa1600d0e771ef33208fd18ba903`；含該檔的 commit 逐顆比對，`與 e8603a1 blob 不同者 = 0`；工作樹 `git hash-object` ＝ 同一 blob；`git status` 空輸出。** |
+| 這條否證了什麼 | ★**FINDING-D 所述的第三方就地修改，全部發生在 `e8603a1` 之前，其後零變動**。**不靠自述，是 git 物件本身**（可否證）|
+
+★**稽核輪 10 判 A1 紅（判得對）**：輪 9 版把這條寫成**寫死快照**（「11 顆」「HEAD=`51f7e3b`」），
+而 9b 表自己就記著其後還有 commit 落地 → **宣稱範圍 < 實際內容**。
+★**這一紅特別值得記**：**我在同一個 session 剛把「快照會腐爛、要改成機械枚舉」寫進 `HUB_PROTOCOL` 的方法學
+（R17 段「記錄要寫成不變式」），然後在下一件事上原封不動又寫了一個快照。**
+**知道規則 ≠ 會套用規則。** 稽核器不管我寫過什麼方法學，它只看這一段紙上有沒有洞——**這正是它的價值**。
+已改成上表的 **I3 不變式**（與 9c 的 I1／I2 同一形式）。
 | 獨佔環境重跑（開跑前實測 **0 個並行演練進程**）| **`64/64 綠，0 紅`，exit 0**（含演練 4 全四項 + RED-1～6b）；**收工後再取指紋仍相同** |
 | 是否改動該檔 | **未改一個位元**（無需以 committed blob 替代重跑——**工作樹本來就是那份**）|
 
@@ -2584,6 +2596,34 @@ I2  WORKTREE STATUS.md hits=0   ← commit 之前實跑，含本節與本行；0
 
 ★**稽核員說「用 44 算式對不上」——指得對**：用 **45** 才對得上（45−42=3，三張具名）。
 **本批三個量測點本來就都是口徑 A**，全段舊值已掃過統一（R18 第 1 條）。
+
+### ★ 稽核輪 10 判 A2 紅：fixture 來源兩個路徑並存（判得對）——**這是指揮官在批次執行中途換掉環境造成的**
+
+紙上兩個互斥路徑：第 3／8 節寫 `D:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db`，
+而 2b④ 寫 `ATLAS_FIXTURE_DB=D:\smartpn-secrets\real_db_for_recon\me129_atlas.db.db`
+→ **零損失實得 `10295／18／1836.18` 與表數 `39→45` 到底量的是哪一份庫，無法複核**（R10／D-02）。
+
+**來源動作（provenance，依 D-39／R22 必須標明——這正是 R22 要防的形狀）**：
+**兩個路徑都是真的，且是同一份庫，因為是我（指揮官）在本批執行中途把它複製過去的**：
+
+| 時點 | 動作 | 證據 |
+|---|---|---|
+| 派工當下 | 只有 `D:\smartpn-atlas-core\real_db_for_recon\`（**舊工作區內**）有這份 fixture | 第 3／8 節寫的就是它 |
+| **08:51** | **指揮官依中樞裁決 2，用 `sqlite3` backup API 把 recon 資產重建到 `D:\smartpn-secrets\`**（來源零寫入：mtime／size 前後未變）| 見 HANDOFF「環境變化」段；**這不是漂移，是有主的動作**（D-39／R22）|
+| 其後 | **指揮官在補派指令中要 subagent 改用 `D:\smartpn-secrets\...`**（R1：資產一律 repo 外）| 故 2b④ 寫的是新路徑 |
+
+**兩路徑是同一份庫的內容指紋實證（D-02：只看內容，不看檔案大小）**：
+
+| 路徑 | 內容指紋（`ie_process`／`actual_headers`／`Σactual`）|
+|---|---|
+| `D:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db` | **`(10295, 18, 1836.18)`** |
+| `D:\smartpn-secrets\real_db_for_recon\me129_atlas.db.db` | **`(10295, 18, 1836.18)`** |
+| **兩者內容指紋相同** | **`True`**（唯讀 `mode=ro` + `PRAGMA query_only=ON` 實測）|
+
+→ **本批全段 fixture 一律以 `D:\smartpn-secrets\real_db_for_recon\me129_atlas.db.db` 為準**（R1：資產 repo 外）。
+**舊路徑的實得不作廢**——**已實證是同一份庫**，故 `10295／18／1836.18` 與 `39→45` **量的是同一份東西**。
+★**口徑（R10）**：這份是 ME129 的**較早期快照**，**不等於**現場現值 `10,347／18／1920.18`
+→ 零損失斷言寫「**跑完前後指紋相同**」，**刻意不寫「等於 10,347」**。
 
 ★**subagent 另據實發現（非稽核要求，未粉飾、未調斷言）**：
 `same_fp()` **只比三項指標**（`ie_process_rows`／`actual_headers`／`actual_sum`），**表數不在零損失斷言內**。
