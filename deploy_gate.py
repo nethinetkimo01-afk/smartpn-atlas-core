@@ -93,70 +93,69 @@ def count_rows(db, table='ie_process'):
 
 # ── D1/D2：更新鈕（發佈閘決策邏輯） ─────────────────────────────────────────────
 
-def _fake_gate(tmp, approved_commit):
-    """造一份臨時 RELEASE_GATE.json，測「核可/未核可」兩種時點。"""
-    p = os.path.join(tmp, 'gate.json')
-    with open(p, 'w', encoding='utf-8') as f:
-        json.dump({'approved_branch': 'release', 'approved_commit': approved_commit,
-                   'approved_by': 'test', 'approved_at': '2026-07-15',
-                   'last_good_commit': 'dbbf2cd'}, f)
-    return p
-
-
 def scenario_update_button(tmp):
     print('\n▶ D1/D2 更新鈕：各時點按下去會怎樣')
-    orig_gate, orig_git = release_gate.GATE_FILE, release_gate._git
+    # ★P-16 修復後 seam 變更（deploy_gate 屬閘門相鄰，此處顯著標明供稽核/中樞看）：
+    #   approved 的權威來源由「本地 RELEASE_GATE.json」改為「origin/GOV_BRANCH(main) 樹上的 gate」
+    #   （與被部署的 release 樹**解耦**——見 release_gate.gov_gate 說明），由 `_git(['show', ...])` 讀取。
+    #   故本情境改為只 monkeypatch `_git` 這**一個** seam（fetch/show/rev-parse 全在此），
+    #   **安全性質與判定結果完全不變、未弱化任何拒絕路徑**：
+    #     D1a release 分支不存在→拒、D1b push 後未核可→拒、D1c 治理 gate 壞→fail-closed 拒、
+    #     D2 核可→放行、D2b 已核可→無需更新。
+    orig_git = release_gate._git
 
-    def mk_git(remote_sha, local_sha):
+    def _gate_json(approved):
+        return json.dumps({'approved_branch': 'release', 'approved_commit': approved,
+                           'approved_by': 'test', 'approved_at': '2026-07-15',
+                           'last_good_commit': 'dbbf2cd'})
+
+    def mk_git(remote_sha, local_sha, approved_sha, *, gate_broken=False, release_branch_ok=True):
+        """模擬 _git：show→治理 gate（origin/main 樹），rev-parse origin/*→remote，HEAD→local。"""
         def _g(args, timeout=20):
             if args[:1] == ['fetch']:
                 return 0, '', ''
+            if args[:1] == ['show']:
+                return 0, ('{ broken json' if gate_broken else _gate_json(approved_sha)), ''
             if args[:2] == ['rev-parse', '--short']:
                 ref = args[2]
-                return (0, remote_sha, '') if ref.startswith('origin/') else (0, local_sha, '')
+                if ref.startswith('origin/'):
+                    return (0, remote_sha, '') if release_branch_ok else (1, '', 'unknown revision')
+                return 0, local_sha, ''
             return 0, '', ''
         return _g
 
     try:
         # ── D1a 開發中：release 還沒有任何核可版本（遠端無此分支）
-        release_gate.GATE_FILE = _fake_gate(tmp, 'dbbf2cd')
-        def _g_nobranch(args, timeout=20):
-            if args[:1] == ['fetch']:
-                return 1, '', "couldn't find remote ref release"
-            return 1, '', 'unknown revision'
-        release_gate._git = _g_nobranch
+        release_gate._git = mk_git('', 'dbbf2cd', 'dbbf2cd', release_branch_ok=False)
         ok, info = release_gate.check_release()
         rec('D1a 開發中按更新（release 分支不存在）→ 被拒',
             (not ok) and release_gate.WAIT_MSG in info.get('message', ''), info.get('reason'))
 
-        # ── D1b push 後、核可前：remote release 已被推到新 sha，但 gate 仍停在舊核可版
-        release_gate._git = mk_git('9999abc', 'dbbf2cd')
+        # ── D1b push 後、核可前：remote release 已被推到新 sha，但治理 gate 仍停在舊核可版
+        release_gate._git = mk_git('9999abc', 'dbbf2cd', 'dbbf2cd')
         ok, info = release_gate.check_release()
         rec('D1b push 後未核可（remote=9999abc ≠ approved=dbbf2cd）→ 被拒',
             (not ok) and info.get('reason') == 'not_approved', info.get('message', '')[:52])
 
-        # ── D1c 有人偷改 gate 檔成空/壞 → fail-closed
-        bad = os.path.join(tmp, 'bad_gate.json')
-        open(bad, 'w', encoding='utf-8').write('{ this is not json')
-        release_gate.GATE_FILE = bad
+        # ── D1c 治理 gate 讀到壞內容（有人偷改/損壞）→ fail-closed
+        release_gate._git = mk_git('9999abc', 'dbbf2cd', '9999abc', gate_broken=True)
         ok, info = release_gate.check_release()
         rec('D1c 發佈閘設定檔損壞 → fail-closed 被拒（不是放行）',
             (not ok) and info.get('reason') == 'gate_unreadable')
 
-        # ── D2 核可後：gate 與 remote release 一致，且本機還沒到 → 放行
-        release_gate.GATE_FILE = _fake_gate(tmp, '9999abc')
-        release_gate._git = mk_git('9999abc', 'dbbf2cd')
+        # ── D2 核可後：治理 gate 與 remote release 一致，且本機還沒到 → 放行
+        release_gate._git = mk_git('9999abc', 'dbbf2cd', '9999abc')
         ok, info = release_gate.check_release()
         rec('D2 中樞核可後按更新（remote==approved）→ 放行',
             ok and info.get('reason') == 'ok', info.get('message', '')[:52])
 
         # ── D2b 已經是核可版 → 不重複更新（也不該報錯）
-        release_gate._git = mk_git('9999abc', '9999abc')
+        release_gate._git = mk_git('9999abc', '9999abc', '9999abc')
         ok, info = release_gate.check_release()
         rec('D2b 已是核可版 → 回「無需更新」（不重啟、不報錯）',
             (not ok) and info.get('reason') == 'already_current')
     finally:
-        release_gate.GATE_FILE, release_gate._git = orig_gate, orig_git
+        release_gate._git = orig_git
 
 
 # ── D3/D4：程式與 schema 不同步 ────────────────────────────────────────────────

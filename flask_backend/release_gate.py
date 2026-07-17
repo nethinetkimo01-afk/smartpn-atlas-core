@@ -32,6 +32,12 @@ SCHEMA_SQL = os.path.join(BASE, 'schema.sql')
 
 WAIT_MSG = '等待中樞核可'
 
+# ★治理來源（P-16 修復，D-32 授權）：權威 approved_commit 只由中樞在治理分支 main 填。
+#   RELEASE_GATE.json 在**樹內**的相對路徑；發佈閘一律從 origin/GOV_BRANCH 的樹上讀它，
+#   **不從被部署的樹（=release）讀**——否則鏡像 release 機讀到的永遠是舊值（見 check_release 說明）。
+GOV_BRANCH = 'main'
+GATE_PATH_IN_TREE = '00_HANDOFF/RELEASE_GATE.json'
+
 
 # ── 發佈閘 ────────────────────────────────────────────────────────────────────
 
@@ -59,17 +65,61 @@ def _short(sha):
     return (sha or '').strip()[:7]
 
 
+def gov_gate():
+    """讀**治理來源**（origin/GOV_BRANCH 的樹）上的 RELEASE_GATE.json＝權威核可值。
+
+    ★P-16 修復核心（D-32 授權）——為什麼不能讀本地/被部署的樹：
+      `approved_commit` 住在 RELEASE_GATE.json，而該檔又在 release 樹**之內**。鏡像 release 機
+      （HEAD==origin/release、無自有歷史）拉的就是 release，於是本地檔案裡的 approved 永遠是
+      **該 release commit 建立之前的舊值**——一顆 commit 無法在自己的樹裡寫下自己的 sha
+      （寫入什麼值，得到的 commit sha 就一定不是那個值，已被 f793334≠3142f15 機械證明）。
+      故 `remote(release tip) != approved(舊值)` 恆成立 → 鏡像機永遠回 not_approved，
+      ok／already_current 結構性不可達。
+      解法：把核可來源與**被部署的樹**解耦——只從中樞治理分支 main 的樹讀 approved（D-03：
+      approved_commit 只由中樞在 main 填）。main 上「核可 X」是一顆在 X **之後**的 main commit，
+      它的樹能合法地含有 X → 不再有自我指涉悖論。
+
+    回傳解析後的 dict；讀不到／壞掉／未填 approved_commit → None（呼叫端一律當『不准更新』，fail-closed）。
+    ★seam：走 `_git(['show', ...])`，deploy_gate 等測試可 monkeypatch `_git` 注入治理 gate。
+    """
+    rc, out, _ = _git(['show', 'origin/%s:%s' % (GOV_BRANCH, GATE_PATH_IN_TREE)])
+    if rc != 0 or not out:
+        return None
+    try:
+        g = json.loads(out)
+    except Exception:
+        return None
+    if not isinstance(g, dict) or not g.get('approved_commit'):
+        return None
+    return g
+
+
 def check_release(fetch=True):
     """回傳 (ok, info)。ok=True 才准更新。
 
-    fail-closed：任何一步不確定（gate 檔壞、fetch 失敗、分支不存在）一律 ok=False，
+    語義（P-16 修復後）：
+      remote   = origin/<approved_branch>（要被部署的 tip）
+      approved = **origin/GOV_BRANCH（main）樹上**的 approved_commit（權威、當前值；與被部署樹解耦）
+      remote == approved  → 部署目標已獲中樞核可（INV1：release 超前未核可即擋）
+      local  == approved  → already_current（已在核可版）；否則 → ok（可更新至核可版）
+
+    fail-closed（INV3）：任何一步不確定（治理 gate 讀不到/壞、fetch 失敗、分支不存在）一律 ok=False，
     因為「不更新」永遠比「更新到未核可的版本」安全——現場服務本來就還在跑。
     """
-    g = load_gate()
+    # ① 先取治理分支（approved 的權威來源），再依它宣告的 approved_branch 取部署 tip。
+    if fetch:
+        rc, _, err = _git(['fetch', 'origin', GOV_BRANCH])
+        if rc != 0:
+            return False, {'reason': 'fetch_failed',
+                           'message': f'{WAIT_MSG}：取不到治理分支 {GOV_BRANCH}（{err[:120]}）',
+                           'approved_branch': GOV_BRANCH}
+
+    g = gov_gate()
     if not g:
         return False, {'reason': 'gate_unreadable',
-                       'message': f'{WAIT_MSG}：發佈閘設定檔讀不到或未填 approved_commit',
-                       'gate_file': GATE_FILE}
+                       'message': f'{WAIT_MSG}：治理來源 origin/{GOV_BRANCH} 的發佈閘設定檔讀不到'
+                                  f'或未填 approved_commit',
+                       'gov_branch': GOV_BRANCH, 'gate_path': GATE_PATH_IN_TREE}
     branch = g.get('approved_branch') or 'release'
     approved = _short(g.get('approved_commit'))
 
@@ -93,6 +143,7 @@ def check_release(fetch=True):
             'remote_commit': remote, 'local_commit': local,
             'approved_by': g.get('approved_by', ''), 'approved_at': g.get('approved_at', ''),
             'last_good_commit': _short(g.get('last_good_commit')),
+            'gov_branch': GOV_BRANCH,
             'up_to_date': local == approved}
 
     if remote != approved:
