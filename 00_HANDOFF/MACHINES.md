@@ -70,22 +70,33 @@
 
 ---
 
-## 機器 B：`jim-Acer`（第 3 棒所在）
+## 機器 B：`jim-Acer`（第 3 棒所在；**2026-07-17 夜 首次實測＝hostname `NB-Jim`**）
 
-★**以下為第 3／4 棒 HANDOFF 的轉錄，第 5 棒未在該機實測**（本檔規則：不得用別台的值冒充實測）。
+★**指紋列已於 2026-07-17 夜（本棒）在該機首次實跑補齊**（先前為第 3／4 棒 HANDOFF 轉錄、未在該機實測）。
+下表「實得」欄為本機實跑值；`handoff.py` 辨機需要 `whoami`／`hostname` 命中本段，故補上。
 
-| 探針 | 記載值 |
+| 探針（本棒實跑）| 實得 |
 |---|---|
+| `whoami` | **`nb-jim\jim`** |
+| `hostname` | **`NB-Jim`**（先前只有人稱「jim-Acer」，hostname 未記；本棒實測補上）|
 | `%USERPROFILE%` | **`C:\Users\jim`** |
-| 桌面 | `C:\Users\jim\Desktop`（**存在**，與機器 A 相反）|
-| OneDrive | `C:\Users\jim\OneDrive` 存在 |
+| 桌面 | 🟢 **`C:\Users\jim\Desktop` 存在**（與機器 A 相反，實測確認）|
+| OneDrive | 🟢 `C:\Users\jim\OneDrive` 存在；`OneDrive\Desktop` **不存在**（真桌面＝`C:\Users\jim\Desktop`）|
+| 磁碟 | `C:` ＋ `D:` 皆在 |
 
-| 項 | 記載值 |
+| 項 | 實得（2026-07-17 夜 本棒實測；未實測者標明）|
 |---|---|
-| 工作區 | `D:\smartpn-core-clean` |
-| 詞庫 | `D:\smartpn-secrets\leak_vocab.txt`（279 詞）|
-| 基準庫 | `D:\smartpn-secrets\real_db_for_recon\atlas.db`（A0 8/8）；另有 B3 工作副本 `b3_work_20260716.db` |
-| Google Drive | ❌ **無**（2026-07-16 實測：無 `G:\`、無 `GoogleDriveFS.exe`、`Y:`/`Z:` 是公司網芳非 Drive）→ 結果出口只走本機桌面 |
+| **工作區** | **`D:\smartpn-core-clean`**（`main` 本棒開場落後 origin/main **32 commit** → 已 `--ff-only` 對齊 `28d83f1`；非 force、純本地）|
+| **Python** | **3.14.6**，實體 ＝ `C:\Users\jim\AppData\Local\Programs\Python\Python314\python.exe`（**有 flask**，≠129 形態）|
+| **詞庫** `ATLAS_LEAK_VOCAB` | 🟢 `D:\smartpn-secrets\leak_vocab.txt` — **279 詞**（`data_leak_gate.load_shoe_vocab()` 實得，非手寫）|
+| **基準庫** `ATLAS_RECON_DIR` | 🟢 `D:\smartpn-secrets\real_db_for_recon\atlas.db` — **A0 驗身實跑 8/8 全綠 exit 0**；同目錄有 `baseline_expect.json` |
+| **`D:\smartpn-secrets` 內容** | `real_db_for_recon`、`leak_vocab.txt`、`leak_vocab_baseline.txt`、`leak_vocab_me129.txt`、`candidate_fingerprints.md`、`deident_map_20260716.json`、`NIGHT_MASTER_PLAN_20260716.md` |
+| **git identity（repo scope）** | `Claude Code <noreply@anthropic.com>`（與既有歷史一致）|
+| **local `release` 分支** | **無**（只有 `origin/release`＝`3142f15`）|
+| **port 5000** | 🟢 **空**（本機無自啟 `serve.py`／`watchdog`，與機器 A 相反——機器 A 有 Jim 開機自啟服務佔 5000）|
+| **`C:\smartpn-atlas-core`** | 存在且含 `DO_NOT_USE.md` ＝ **停用舊區**（程式碼禁用，只讀其 DB／原始檔）|
+| Google Drive | ❌ **無**（2026-07-16 記載：無 `G:\`、無 `GoogleDriveFS.exe`、`Y:`/`Z:` 是公司網芳非 Drive）→ 結果出口只走本機桌面 |
+| **角色定位（2026-07-17 夜 本棒中樞裁）** | ★**非 r129 作業機**。r129 加固（`origin/r129-ops-hardening`／P-14）、deploy-pack、handoff.py(P-13) 皆在**機器 A（`user`）**發生並 push origin。**本機接手時：不得從規格重建（會分叉已稽核成果），全②類 hold，等中樞按排**（中樞分流 (b)）|
 | 已知事故 | **稽核 CLI（`claude.exe`）曾與該機 Windows 不相容** → `hub_audit.py` 起不動稽核員（fail-closed）。根因 ＝ native binary 套件 `@anthropic-ai\claude-code-win32-x64` 缺席；**已於該棒修復**（`claude --version` ＝ 2.1.212）。追認案 ＝ `PENDING_RELEASE` P-08 |
 
 ---
