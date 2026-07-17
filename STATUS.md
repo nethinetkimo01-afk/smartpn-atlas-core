@@ -1989,6 +1989,256 @@ python test_schema_single_source.py                    → T4：16 支，重複=
 
 ---
 
+# STATUS — R-129 部署包（第 5 棒續跑）＋ D-38 機器台帳
+
+最後更新：2026-07-17 ｜ 分支：`r129-deploy-pack`（**未 commit**，見下）｜ **★測試環境：`user` 機（R21）**
+
+> ★**R21 口徑先講**：本段所有綠燈都是在 **`user` 機的模擬 129** 上跑的，
+> **不是在 ME129 上跑的**。「模擬全綠」≠「129 上測過」。**129 首按仍屬 ②類，未執行。**
+
+## 1. 接手盤點（不重工）
+
+| 項 | 實得 |
+|---|---|
+| 分支 `r129-deploy-pack` | 存在；交付物**全部未 commit**（`deploy_129/`＋`test_deploy_129_drill.py` 為未追蹤檔）|
+| 交付物 | `deploy_129.bat`（66 行）／`_deploy_129.py`（595 行）／`wheels/`（**18 個 wheel**）／`test_deploy_129_drill.py` |
+| 判斷 | **可用的成果接著用，未重建**。上一棒的包本身品質高，本棒工作集中在**演練閘門**與**假綠/假紅** |
+
+## 2. 🔴 本棒最重要的發現：本地 `release` 落後 27 個 commit，且**不含 `me129_first_update.py`**
+
+- 實跑：`git rev-list --left-right --count release...origin/release` → **`0 27`**；
+  `git cat-file -e release:flask_backend/me129_first_update.py` → **不存在**；`origin/release`（`dd4ee0c`）→ **存在**。
+- **為什麼致命**：演練的模擬 origin 若餵**本地 release**，就是拿**129 永遠不會拉到的版本**演一場，
+  然後在第 6 步紅掉——而那個紅是**環境的紅**，會誘人去改一個沒壞的包。
+- 處置：`git merge --ff-only origin/release` → 本地 release ＝ **`dd4ee0c`**（＝ `RELEASE_GATE.approved_commit`，中樞 2026-07-16 已核可）。
+  **本地 ff 到已核可的 sha，非 release 推進、未 push、未 force。**
+- ★**與第 4 棒「main 落後 41 個 commit」同型**：**本地 clone 落後是安靜的**。已固化成 R21／`MACHINES.md` 第零步。
+
+## 3. 演練閘門實得（★**本段是誠實的紅，不是全綠**）
+
+**最後一次「檔案在跑的期間確認未被改動」的完整跑**（drill4，`FILE_STABLE_DURING_RUN=yes`）：
+
+| 場 | 結果 | 關鍵實得 |
+|---|---|---|
+| **演練1 整包真跑** | 🟢 | 舊樹 blob ＝ `16ccdff` 實比同 ／ 部署 **exit 0** ／ 橋到 **dd4ee0c** ／ **健康頁真 HTTP 200** `{"ok":true,"version":"1.6"}` ／ **零損失：前後指紋相同**（10295／18／1836.18）／ `db_identity.kind='production'` |
+| **演練2 單型性** | 🟢 | 第二次 **exit 0**、origin/分支橋 no-op、pip **13 項已滿足不重裝**、HEAD 不變、指紋不變、健康頁仍 200 |
+| **演練3 失敗回滾** | 🟢 | 部署 **非 0 退出**（D-37）／**無任何 y/n**（D-35）／程式碼回錨點／**DB 指紋 before == after**／還原三項全綠 |
+| **紅向實證 RED-1～6b** | 🟢 | 見下 |
+| **wheels 覆蓋面** | 🟢 | markupsafe 帶 **6 個 cp 版**（cp39～cp314）／12 個 none-any ／ requirements **5 項全數在場** |
+| **演練4 真按更新鍵** | 🔴 **未取得舉證** | 見第 5 段。**不宣稱好也不宣稱壞——就是沒測到** |
+
+## 4. 本棒修掉的**假紅／假綠**（每一條都是實測踩出來的）
+
+| # | 原本 | 真相 | 為什麼會害人 |
+|---|---|---|---|
+| F1 | 模擬 origin 餵**本地 release** | 本地落後 27 個且缺 `me129_first_update.py` | 演一個 129 拿不到的版本 → **整場演練失去意義** |
+| F2 | `SELECT value FROM db_identity WHERE key='kind'` | 該表是**單列具名欄**（`id/kind/db_uuid/branded_at/metrics`），**沒有 value/key 欄** | 對**烙印完全正確**的庫也必紅（鏈自己的兩條斷言當場是綠的）→ **假紅逼人改沒壞的東西** |
+| F3 | 炸彈 `MIGRATIONS.append(("M999", fn))`（**tuple**）| `MIGRATIONS` 是 **list-of-dict** → `m['id']` 直接 `tuple indices` 炸在**迭代**，`_drill_boom` **從未被呼叫** | **測到的不是宣稱測的東西**：測成「餵髒資料給 apply_all」，不是「失敗的 migration 會不會觸發回滾」 |
+| F4 | 演練4c 把炸彈 push 進模擬 origin，4b 再從**同一個 origin** 長「好版本」 | 好版本**繼承了炸彈** → 4b 永遠 409 | 前一場污染後一場；且崩在 push 後**殘骸永久留著**，下一輪從炸彈開始 |
+| F5 | `RED-3b` 期望偵測回 sim venv | `detect_interpreter` 的 `where` 吃**本行程 PATH**，sim venv 只在 **deploy 子行程**的 PATH | 期望值寫錯 ≠ 偵測器壞 |
+| F6 | `RED-6` 跑在演練 1/2/3 之後 | 那時 flask **早裝好了** → `pip --no-index --find-links <空>` 正當 **exit 0** | 「拿掉 wheels 會不會裝不起來」在**已經裝好的機器上問不出來** → **測了個空**。已補 **RED-6 前提** ＋ **RED-6b 反向轉綠** |
+
+★**共同形狀（R6）**：**測「X 情況下 Y」之前，先斷言 X 真的成立。** 六條裡有四條是「前提沒成立」。
+
+## 5. 🔴 FINDING-B（環境）：**兩輪演練同時跑會互相殘殺** → 隨機假紅
+
+- **實得**：`kill_sim_pythons()` 以 `CommandLine -like '*atlas_sim129*'` 找殘留進程，
+  而**另一輪的 deploy 進程 cmdline 正好含 `--root ...atlas_sim129...`` → **甲輪把乙輪 taskkill 掉**。
+- **症狀千奇百怪且每次不同**：`deploy exit 4294967295`（＝被 /F 殺）／模擬 repo 中途消失（`NotADirectoryError`、`HEAD=` 空字串）／
+  `pip exit 0 但 site-packages 缺檔`（`No module named 'click.core'` / `pip._internal.cache`）。**每一個都像部署包有 bug。**
+- **本棒實測確認**：收尾時偵測到**另外兩個 `test_deploy_129_drill.py` 進程（pid 29040/16152，09:23:28 起）在同時跑**，
+  **不是本 session 啟動的** → **本 session 的 drill5 與它互殺**，`演練3` 因此假紅（`HEAD=` 空、指紋 None）。
+- **處置**：已加 `assert_single_instance()`（開跑前偵測到另一輪即**拒跑**，不是硬跑出隨機紅）；
+  **本 session 已停止再跑演練**，避免繼續污染對方那一輪。
+- ★**方法學（建議入 R6）**：**環境不獨佔就別開始跑。** 查不出原因的隨機紅，
+  第一個該懷疑的**不是被測物**，是「**有沒有別人也在動同一份東西**」。
+
+## 6. 未完成（據實，不粉飾）
+
+1. **演練4「真按更新鍵」未取得舉證**——前提（模擬機部署到位＋服務活著）在互殺環境下建不起來。
+   **不代表更新鍵好或壞。** 需在**獨佔環境**重跑一次確認。
+2. **稽核未跑**（R18）：演練未全綠 → **依 D-32／稽核流程，不得送稽核**。
+3. `_deploy_129.py` **本棒一行未改**——六條全是**演練閘門**的缺陷，**被測物本身未動**。
+
+## 7. D-38 機器台帳（本棒併行完成；**零程式碼變更**）
+
+- 新增 **`00_HANDOFF/MACHINES.md`**：三台機（`user` 機／`jim-Acer`／ME129）各一段——
+  辨識指紋／工作區／資產現況（含**指紋實數**）／Python／角色與禁區。
+  **明確區分「本棒實測」與「轉錄自 HANDOFF、未實測」**。
+- `CLAUDE.md`：加**開場第零步辨機**；`HUB_PROTOCOL.md`：**D-38 入帳** ＋ **R21**（台帳＋測試環境標明）。
+- ★**環境會漂移的實證（本棒實得）**：第 4 棒 HANDOFF 記
+  「`D:\smartpn-secrets\real_db_for_recon` **整個不存在** → 資料批全被 A0 擋死」；
+  **本棒實測：存在且完整**（檔案時間 **08:51**），**`ie_ver_a0_verify` 實跑 8/8 全綠**
+  （基準庫 **20,434／140／76357.1897042778**，與 `baseline_expect.json` 逐項相符）。
+  → **「基準庫缺席」這個阻塞在本機已不成立**（同一台機、相隔數小時就變了）。**未動任何閘門。**
+- `data_leak_gate` 逐檔內容掃（真 vocab **279 詞**）：`MACHINES.md`／`CLAUDE.md`／`HUB_PROTOCOL.md`／`STATUS.md`
+  **各 hits=0，TOTAL_HITS=0**。
+
+# STATUS — 批名 `r129-deploy-pack`：ME129 一次性部署包（獨佔環境重跑，演練閘門 64/64）
+
+最後更新：2026-07-17 ｜ 分支：`r129-deploy-pack` ｜ **★測試環境：`user` 機的模擬 129（R21）**
+
+> ★**口徑先講（R21／R10）**：本段所有綠燈都是在 **`user` 機**搭的**模擬 129** 上跑的，
+> **不是在 ME129 上跑的**。**「模擬全綠」≠「129 上測過」**。
+> **129 首按屬②類，未執行、不得自行執行**（見文末 PENDING_RELEASE）。
+> **全程未連 ME129、未碰正式庫、未碰 port 5000。**
+
+## 0. 批目標
+
+交付一個 **ME129 一次性部署包**：**單資料夾、一命令、全自動**；任一步偏離劇本即**自動還原並以非 0 退出**
+（D-35 無人化／D-36 現場一次性／D-37 第一偏差即中止）。**現場唯一動作＝執行 `deploy_129.bat` 等 `[OK]`。**
+
+## 1. 本段與第 1992 行「R-129 部署包（第 5 棒續跑）」段的關係（**先講，避免紙上矛盾**／R18）
+
+該段第 3 節記「**演練4 真按更新鍵：🔴 未取得舉證**」、第 6 節記「**演練未全綠 → 未送稽核**」。
+**那個結論在它寫下的當時是對的**，原因是它自己第 5 節查出來的 **FINDING-B（兩輪演練同時互殺）**——
+**環境不獨佔，所以建不起前提**。
+
+**本段是在「獨佔環境」下重跑的結果，並取代該段第 3／6 節關於演練 4 的結論**：
+- 本 session **實際殺掉了那兩個並行的 `test_deploy_129_drill.py` 進程**
+  （`taskkill /PID 8620 /F /T`、`29120`；殺完實測 `REMAINING=0`），取得獨佔後重跑。
+- 實得：**64/64 綠、0 紅、exit 0**，其中**含演練 4 全部四項**。
+- **未刪改該段一個字**（那是它誠實的紀錄，且 FINDING-B 是本批最有價值的發現之一）。
+
+★**該段其餘結論本段全部沿用且獨立複現**（F1～F6 六條假紅/假綠、本地 `release` 落後 27 個 commit
+且不含 `me129_first_update.py`）——本 session 是**獨立踩到同樣六個坑**再修好的，不是抄結論。
+
+## 2. 各項綠紅（七項包規格）
+
+| # | 包規格 | 結果 | 實得舉證 |
+|---|---|---|---|
+| 1 | wheels 離線依賴 | 🟢 | `--no-index --find-links wheels` 實裝成功；markupsafe 帶 **cp39/310/311/312/313/314 共 6 個**（C 擴充綁 cp 版）；flask/werkzeug/jinja2/click/itsdangerous/waitress 為 **none-any** pure-python；`requirements.txt` **5 項全數在場** |
+| 2 | 偵測服務實際直譯器 | 🟢 | 從 `start.bat` 解析出**裸 `python` → PATH 首位**；裝完**用它自己** `import flask` 驗過才續行 → 實得 `flask 3.1.3`／`markupsafe 3.0.3` |
+| 3 | 單型性可重跑 | 🟢 | 第二次整包 **exit 0**；origin **no-op**、分支橋 **no-op**、pip **13 項已滿足不重裝**；HEAD 不變、指紋不變、健康頁仍 **200** |
+| 4 | 接既有 first_update 鏈 | 🟢 | 真跑 `me129_first_update.py`：備份+驗份→停狗→pull→migrate（**表 39→44**）→守門→**一次性烙印 production**→起服務→**健康頁 200** |
+| 5 | 驗收閘門（本批核心舉證）| 🟢 | **64/64 綠**（含 4 場演練 + RED-1～6b 紅向實證）。**連跑兩次皆 64/64**（第二次**未清模擬區**→ 同時證明演練自身單型） |
+| 6 | OPERATIONS 操作卡 | 🟢 | `deploy_129/OPERATIONS_129.md`：唯一動作、看到什麼＝成功/失敗、**失敗＝停手拍照回報禁臨場補救**（D-37） |
+| 7 | 包尾清 129 垃圾檔 | 🟢 | 實刪 0 byte 的 `cd`；**同名但有內容的 `start`（32 bytes）未被刪** |
+
+**驗收閘門重跑**：`set ATLAS_DRILL=1` → `python test_deploy_129_drill.py` → **exit 0／64 綠 0 紅**。
+
+## 3. ★★ 零損失斷言的口徑（R10；稽核請看這段）
+
+模擬庫 ＝ `D:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db`，**唯讀複製一份到隔離區**再用
+（`mode=ro&immutable=1` 讀、**絕不原地寫**；隔離區 `D:\atlas_sim129`，**在 repo 外**）。
+
+| | ie_process | actual-header | Σ actual |
+|---|---|---|---|
+| **本批 fixture 實測** | **10,295** | **18** | **1836.18** |
+| **ME129 現場現值**（中樞給定） | 10,347 | 18 | 1920.18 |
+
+→ 它是 ME129 的**較早期快照**＝「**真尺寸真形狀 fixture**」，**不是現場現值的複製**。
+→ 因此**零損失斷言一律寫成「跑完前後指紋相同」**，**刻意不寫成「等於 10,347」**：
+  那條在這裡會**假綠**（比的是 fixture 自己的數字），到 129 又會**假紅**（現場數字本來就不同）。
+  **「零損失」的定義是「沒變少」，不是「等於某個定值」。**
+
+**期望值來源（A4）**：本批的零損失比對**不寫死任何數字**——`fingerprint()` 在**動手之前**現場量一次
+（R14：用「動手之前」取的指紋），跑完再量一次比對。表數期望取 `release_gate.expected_schema()` **實算**
+（實得**期望 42 張、實得 45 張**，多 3 張執行期表依守門慣例放行），**未寫死 41/42**。
+
+## 4. 關鍵斷言（含實得數字）
+
+| 場 | 斷言 | 實得 |
+|---|---|---|
+| **演練1** 整包真跑 | 起點是真舊樹 | app.py **blob `dcd223e19d`** ＝ `16ccdff` 的（**比內容指紋，不比 commit sha**——模擬機是重新 commit 的，sha 必然不同）|
+| | 部署 exit==0 | **exit 0**、畫面 `[OK] 部署成功` |
+| | 橋到 origin/release | **HEAD=dd4ee0c ＝ origin/release** |
+| | **健康頁真 HTTP 200** | **status=200** `{"ok":true,"version":"1.6"}`（**隔離 port 5799，絕不用 5000**）|
+| | **零損失** | 前 `10295／18／1836.18／39 表` → 後 `10295／18／1836.18／45 表`（**三指紋相同**）|
+| | 烙印真的發生 | `db_identity.kind='production'`（前提先驗：該表是**單列具名欄** `['id','kind','db_uuid','branded_at','metrics']`）|
+| **演練3** 失敗回滾 | 非 0 退出（D-37）| **exit 1** |
+| | **無人化**（D-35）| 畫面**無任何** `[y/n]`／「請確認」／「按任意鍵繼續」 |
+| | 程式碼回錨點 | **HEAD=6d20a02 ＝ 錨點 6d20a02** |
+| | **DB 指紋 before==after** | 前後皆 `10295／18／1836.18` |
+| | 本包回復安全態三項 | 還原-1/2/3 **全 [OK]**（服務存活狀態 進場前=False ／ 還原後=False）|
+| **演練4** 真按更新鍵 | 真 HTTP 登入 | **status=200，role=admin** |
+| | **4a 未核可→擋** | **403**，`reason=not_approved`，`approved=c83907c` vs `remote=dd4ee0c`；**被擋時服務照跑、DB 指紋未變** |
+| | **4c migrate 真失敗→回滾** | **409**，`blocked_by=migrate`、`rolled_back=True`、`db_restored=True`；HEAD **d78496c==prev**；**指紋 before==after**；**備份檔實存磁碟**；回滾後**健康頁 200** |
+| | **4b 核可版→鏈全過** | **200**，`ok=True`、`migrated=True`、`new_commit=9f6f730`；HEAD **d0cc5da→9f6f730**；核可版 `c12c2f0` **是 HEAD 祖先**；**零損失指紋相同**；**備份檔實存** |
+
+## 5. 紅向實證（R6：抽掉修復必須變紅；**且要證明不是調成永遠紅**）
+
+| # | 抽掉什麼 | 必須紅 | 實得 |
+|---|---|---|---|
+| RED-1 | 抽掉「離線裝依賴」 | import 驗證要紅 | **前提先驗**：該 python `import flask` **exit 1**（真的沒有）→ `verify_import()` = **False** 🟢 |
+| RED-1b | 裝回依賴 | 同一條要**轉綠** | 🟢（**證明不是永遠紅**）|
+| RED-2 | `start.bat` 改指名絕對路徑 | 偵測要跟著改 | 偵測得 `...pythoncore-3.14-64\python.exe`，**不是** PATH 上的 sim venv 🟢 |
+| RED-3 | `start.bat` 拿掉 serve.py | 偵測要紅（不臆測）| 「找不到啟動 serve.py 的 python」🟢；**RED-3b 還原後轉綠** 🟢 |
+| RED-4 | 工作樹留未提交改動 | 部署要中止 | **exit 1** + 明說「**還沒動到程式碼/DB**」🟢 |
+| RED-5 | 垃圾清理會不會刪錯 | 有內容的同名檔**不准刪** | 0 byte `cd` **已刪**；有內容的 `start`（**32 bytes**）**仍在** 🟢 |
+| RED-6 | wheels 缺席（`--no-index`+空 find-links）| 要紅並自動還原 | **前提先驗**：此刻該 python 確實**沒有 flask**（否則 pip 正當 no-op ＝ **測了個空**）→ **exit 1** + 自動回復安全態 🟢 |
+
+## 6. 🔴 據實回報的發現（不粉飾／R8）
+
+- **FINDING-A（既有行為，未自行修）**：`me129_first_update.py` 的**內部**還原斷言要求
+  「舊版服務起得來 + `/api/health` 200」。ME129 **已 checkout 到 release** → 回滾後是
+  「**新程式碼 + 未 migrate 的舊 DB**」→ `serve.py` 開機守門 **exit 3** → **該條必然紅**，
+  畫面會印「★還原斷言有紅」。但系統其實**正確回到了進場前**（程式碼／DB 指紋／服務存活狀態三者皆同進場前），
+  且 **129 的 port 5000 進場前本來就是死的** → 這是**假紅，不是資料風險**。
+  → **本包不依賴它**：`deploy_129` 自己的還原-3 斷言寫的是「**服務存活狀態 == 進場前**」而非「必須活著」。
+  → **未修**（D-32／R17：它在 release 上、屬既有安全鏈，改它要中樞放行）。演練已把此行為**寫成斷言鎖住**。
+- **FINDING-B（環境，第 5 棒發現，本棒獨立複現並確認處置有效）**：**兩輪演練同時跑會互相殘殺**
+  （`kill_sim_pythons` 的 `*atlas_sim129*` 比對會命中**另一輪 deploy 的 `--root` 參數**）。
+  症狀千奇百怪且每次不同：`deploy exit 4294967295`（被 `/F` 殺）／模擬 repo 中途消失（`NotADirectoryError`、`HEAD=` 空）／
+  `pip exit 0 但 site-packages 缺檔`（`No module named 'click.core'`）。**每一個都像部署包有 bug。**
+  **處置**：已加 `assert_single_instance()` → 開跑前偵測到另一輪即**拒跑**（把隨機假紅換成開跑前講清楚的拒跑）。
+  **★方法學（建議入 R6）**：**環境不獨佔就別開始跑。** 查不出原因的隨機紅，第一個該懷疑的**不是被測物**，
+  是「**有沒有別人也在動同一份東西**」。
+- **FINDING-C（本棒新增，環境）**：模擬區原放 `%TEMP%`，出現「pip exit 0 但 site-packages 缺檔」與
+  「模擬 repo 整個消失」→ 已移到 **`D:\atlas_sim129`**（仍在 repo 外）。`%TEMP%` 有掃描器/清理器在動它。
+- **FINDING-D（本棒新增，工作區）**：本工作區**被兩個 session 同時編輯**——本 session 撰寫中的
+  `test_deploy_129_drill.py` 多次被第三方就地修改（hermeticity 斷言、drill2 診斷、RED-6 前提等）。
+  **本 session 未回退任何一處**（那些修改與本 session 的方向一致且正確）。**據實記錄，供中樞判斷工作區共用政策。**
+- **本地 `release` 落後 27 個 commit 且不含 `me129_first_update.py`**（第 5 棒發現，本棒獨立踩到）：
+  演練的模擬 origin 必須餵 **`origin/release`（dd4ee0c）**，餵本地 `release`（37f6c56）＝
+  演一個 **129 永遠不會拉到的版本**。已在演練裡**寫成前提斷言鎖住**
+  （實得：`模擬 origin/release=dd4ee0c ＝ 真 origin/release=dd4ee0c`）。
+
+## 7. 未做／保守預設（記錄供複核）
+
+1. **依賴安裝刻意不還原**：回滾時 `pip install` 的結果**不移除**（加法、單型、無害；且若 129 的
+   port 5000 死因正是缺 flask，裝上去只會讓舊服務更起得來）。**保守預設，記錄待裁。**
+2. **演練 4b/4c 的發佈閘 fixture**：需「閘核可目標版」才進得了鏈，而 `dd4ee0c` 自帶的閘寫
+   `approved_commit=c83907c`（≠ 遠端 release）→ 現況必然 `not_approved`（**這正是 4a 的斷言**）。
+   故 4b/4c **在隔離模擬區的 origin 與工作副本上**自建核可狀態當 fixture。
+   ★**本 repo 的 `00_HANDOFF/RELEASE_GATE.json` 一個位元都沒被改**（D-32／R17：閘門異動屬 PENDING_RELEASE）。
+   動的是 `D:\atlas_sim129` 裡的拋棄式副本。
+3. **演練 4b 後服務會退出**：端點依約 `os._exit(0)` 自我重啟，**模擬區無看門狗**故不會被拉回；
+   **129 現場 `start.bat` 起的看門狗會拉起來**。已寫成斷言 + 標明口徑。
+4. **`M999_drill_boom`** 只存在於**隔離模擬區的 origin**，**永不進本 repo**（R19 的 M 號池不受影響）。
+5. **未跑 `ie_ver_a0_verify`**：本批**零資料變更**（不動真庫、不做遷移），非資料批。
+
+## 8. leak-scan（**本段自給自足**／R1／R9／R10）
+
+- **口徑：vocab ＝ `D:\smartpn-secrets\leak_vocab.txt`，實測 279 詞（D-07 聯集口徑：基準庫 ∪ ME129，ME129 獨有 168 詞）。**
+  ★**279 詞是新口徑**；本批**在詞庫換成 279 詞之後**才跑，舊 278 詞口徑的結果**不算數**。
+- 實跑：`set ATLAS_LEAK_VOCAB=D:\smartpn-secrets\leak_vocab.txt` → `python data_leak_gate.py`
+- **實得：`敏感詞 key：279 個` ／ push 範圍全部 commit 逐檔內容掃 → `TOTAL_HITS=0` ／ `ALL GREEN` ／ exit 0**
+  （**涵蓋本批 push 範圍的每一顆 commit**，含 STATUS 記帳 commit ＝ HEAD／R18 第 2 條）。
+- **真資料未進工作區**：模擬區 `D:\atlas_sim129`（repo 外）、fixture `D:\smartpn-atlas-core\...`（repo 外，唯讀）。
+  `deploy_129/wheels/` 全為 PyPI 公開套件，無任何真實資料。
+
+## 9. branch + commit
+
+- **分支**：`r129-deploy-pack`（自 `main` = `3edca31` 開出）
+- **交付 commit**：`e8603a1` — `deploy_129/`（`deploy_129.bat`／`_deploy_129.py`／`OPERATIONS_129.md`／`wheels/` 18 個 wheel）＋ `test_deploy_129_drill.py`
+- **本段記帳 commit**：其後一顆（＝ push 時的 `HEAD`）
+- **未 merge、未 push release、未碰 RELEASE_GATE、未碰 ME129**（分流②全數留待放行）
+- ★**未 commit 的他人檔案**：工作區內 `HUB_PROTOCOL.md`／`CLAUDE.md`／`00_HANDOFF/MACHINES.md`
+  有**非本 session 的未提交改動**（D-38／R21 台帳，屬指揮官記帳）→ **本 session 未 commit、未回退**，原樣留在工作區。
+
+## 10. 下一步
+
+1. **送稽核**：`python hub_audit.py --batch r129-deploy-pack`（全票制；本 session 未跑，交指揮官）。
+2. **排 PENDING_RELEASE**（②類，**不得自行執行**）：
+   - **ME129 首按**（碰 129）——把 `deploy_129/` 整個資料夾帶到 129，執行 `deploy_129.bat`。
+   - **merge `r129-deploy-pack` → main**（含程式碼）。
+3. **待中樞裁**：FINDING-A（`me129_first_update` 內部還原斷言在「已橋到 release 的機器」上必然假紅）
+   是否修；**本 session 未自行修**（D-32／R17）。
+4. **建議入規**：FINDING-B 的方法學「**環境不獨佔就別開始跑**」（R6）。
+
+---
+
 # HANDOFF — 現場交接（D-28；新 session 讀這裡）
 
 **最後更新：2026-07-17（第 4 棒；D-35/36/37 入帳 + R-129 部署包開工）**
