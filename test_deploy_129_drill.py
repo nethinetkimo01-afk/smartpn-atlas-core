@@ -373,9 +373,14 @@ def drill_happy(rel_sha):
     check('演練1 前提：起點的程式碼內容真的是舊樹 16ccdff（比 blob 指紋，非 commit sha）',
           bool(old_blob) and old_blob == sim_blob,
           'app.py blob 16ccdff=%s　模擬機=%s' % (old_blob[:10], sim_blob[:10]))
-    check('演練1 前提：模擬庫是真尺寸 fixture（非現場現值，見檔頭口徑）',
-          pre['ie_process_rows'] == 10295,
-          'ie_process=%s（fixture 值；現場現值為 10,347 → 刻意不比這個數）' % pre['ie_process_rows'])
+    # ★不寫死 ME129 快照數字（R2／R25：寫死＝fixture 耦合，一換基材就假紅；機器 B 用的是正式
+    #   recon 庫 20,434 列，非 ME129 早期快照 10,295 列）。改成**動態讀 fixture 實測列數**再比
+    #   模擬庫是否為其忠實副本——語義不變（證庫真的載進來、且是真尺寸非空），且對任何真尺寸基材皆成立。
+    fx_rows = fixture_fp()['ie_process_rows']
+    check('演練1 前提：模擬庫是 fixture 的忠實副本（動態比 fixture 實測列數，不寫死 ME129 快照數字）',
+          fx_rows and fx_rows > 0 and pre['ie_process_rows'] == fx_rows,
+          '模擬庫 ie_process=%s／fixture 實測=%s（真尺寸真形狀，非現場現值的複製）'
+          % (pre['ie_process_rows'], fx_rows))
     check('演練1 前提：進場前 port %d 沒人聽' % SIM_PORT, not dep.port_alive(SIM_PORT))
 
     p = deploy()
@@ -512,6 +517,10 @@ def drill_update_button(rel_sha):
     ★★ 口徑（R10，稽核請看這段）：4b/4c 需要「發佈閘核可目標版」才進得了鏈，
       而 dd4ee0c 自帶的閘寫 approved_commit=c83907c（≠ 遠端 release）→ 現況必然是 not_approved。
       因此 4b/4c **在隔離模擬區的 origin 與工作副本上**自建一個核可狀態當 fixture。
+      ★本 drill 部署 **origin/release=3142f15**，那顆 commit 的 `check_release` 是**修前版**
+        （讀被部署樹／工作副本的 `load_gate()`，**不讀 origin/main**）——P-16 的治理解耦只落在本
+        worktree 的模組、**尚未 merge 進 release**（PENDING_RELEASE）。故核可寫在工作副本＝與
+        被部署碼實際讀的來源同形；P-16 語義另由 6a-FINDING-B 對 P-16 模組做真模擬守門。
       **本 repo 的 `00_HANDOFF/RELEASE_GATE.json` 一個位元都沒有被改**（D-32／R17：
       閘門異動屬 PENDING_RELEASE，不得自行執行）——動的是 scratchpad 裡那份拋棄式副本。
     """
@@ -577,6 +586,11 @@ def drill_update_button(rel_sha):
           'status=%s　role=%s' % (st, (body.get('user') or {}).get('role')))
 
     # ── 4a：照現況按（閘未核可）→ fail-closed，服務照跑 ──
+    #   ★口徑（R10）：本 drill 部署的是 **origin/release=3142f15**，那顆 commit 的
+    #     `release_gate.check_release` 是**修前版**（讀被部署樹／工作副本的 `load_gate()`，
+    #     **不讀 origin/main**）——P-16 只落在本 worktree 的模組，**尚未 merge 進 release**
+    #     （屬 PENDING_RELEASE）。故本演練 4 依「被部署碼實際讀什麼」＝**工作副本閘**核可，
+    #     與現場行為同形；P-16 的治理解耦另由 6a-FINDING-B（真模擬 P-16 模組）守門。
     pre = dep.fingerprint(SIM_DB)
     st, body = post('/api/system/update', {})
     check('演練4a 未核可 → 更新鍵被發佈閘擋下（403，fail-closed）',
@@ -590,6 +604,8 @@ def drill_update_button(rel_sha):
     def make_remote_version(marker, break_migrate):
         """在**隔離模擬區**的 origin/release 上長出一個新版本 B，並把工作副本的閘設成核可 B。
 
+        ★口徑（R10）：本 drill 部署 origin/release=3142f15（**修前 release_gate**，讀工作副本閘），
+          故核可寫在**工作副本**與現場同形；P-16（讀 origin/main）尚未 merge 進 release。
         ★一律從**原始 release（rel_sha）** 長出來，並 force push（實測踩過）：
           第一版是「clone 現在的 release 再疊一顆上去」——但 4c 已經把**帶炸彈的 M999**
           push 進 release 了，於是 4b 的「好版本」是長在炸彈上面的 → migrate 照樣失敗、
@@ -885,48 +901,67 @@ def drill_verify_button(rel_sha):
           _left == 0, 'sys_users 共 %d 筆，其中 %s = %d 筆' % (_t, VERIFY_USER, _left))
     check('演練6a 服務照跑 + 健康頁真 HTTP 200', http_health()[0] == 200)
 
-    # ── 6a-FINDING-B：今日實得是 not_approved，**不是**中樞預期的 already_current ──
-    #   ★據實記錄（R8：與既有認知不符的發現不粉飾）。根因不是本包，是**發佈閘的資料/語義**：
-    #     `check_release` 要 already_current 必須同時 remote == approved **且** local == approved
-    #     → 也就是 **HEAD == origin/release == approved_commit**。
-    #     而 `approved_commit` 就住在**那個 commit 自己的樹裡**（00_HANDOFF/RELEASE_GATE.json）
-    #     → 等於要求「**一顆 commit 的內容包含它自己的 sha**」→ **結構上不可能**。
-    #   ★R17 要求「結構上不可能」這種強宣稱必須**逐項拆開驗**，不能只用論證 → 下面真的動手驗。
-    lg = [ln for ln in out.splitlines() if 'reason=not_approved' in ln]
-    check('演練6a-FINDING-B 今日實得 ＝ not_approved／403（**不是**中樞預期的 already_current／200）',
-          bool(lg), lg[0].strip()[:150] if lg else '(未出現 not_approved)')
-    rel_gate = json.loads(run(['git', '--git-dir', SIM_ORIGIN, 'show',
-                               'release:00_HANDOFF/RELEASE_GATE.json']).stdout)
-    rel_sha_now = (run(['git', '--git-dir', SIM_ORIGIN, 'rev-parse', '--short',
-                        'release']).stdout or '').strip()
-    check('演練6a-FINDING-B 根因（真讀 release 樹上的閘檔）：release 自己身上的 '
-          'approved_commit ≠ release 自己的 sha → remote != approved → 必然 not_approved',
-          rel_gate.get('approved_commit') != rel_sha_now,
-          'release=%s　但 release 樹上的 approved_commit=%s'
-          % (rel_sha_now, rel_gate.get('approved_commit')))
-    # ★機械示範「commit 不可能包含自己的 sha」：把閘填成 release 現在的 sha 再 commit，
-    #   看新 commit 的 sha 會不會等於它宣稱核可的那個值。**它不會**——這就是不可能的機制。
-    probe = os.path.join(SIM, 'selfref_probe')
-    rmtree_hard(probe)
-    run(['git', 'clone', SIM_ORIGIN, probe, '-b', 'release'], timeout=900)
-    run(['git', '-C', probe, 'config', 'user.email', 'drill@local'])
-    run(['git', '-C', probe, 'config', 'user.name', 'drill'])
-    gp = os.path.join(probe, '00_HANDOFF', 'RELEASE_GATE.json')
-    with open(gp, encoding='utf-8') as f:
-        gj = json.load(f)
-    gj['approved_commit'] = rel_sha_now          # 讓它核可「目前的 release sha」
-    with open(gp, 'w', encoding='utf-8') as f:
-        json.dump(gj, f, ensure_ascii=False, indent=2)
-    run(['git', '-C', probe, 'add', '-A'], timeout=300)
-    run(['git', '-C', probe, 'commit', '-m', 'probe: gate approves current release sha',
-         '--no-verify'], timeout=300)
-    new_sha = (run(['git', '-C', probe, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
-    check('演練6a-FINDING-B ★機械示範：把閘填成「核可 %s」並 commit → 新 commit 的 sha ＝ %s '
-          '≠ 它所核可的值 → 「commit 內容包含自己的 sha」結構上做不到 → '
-          'already_current 在鏡像 release 的機器上**不可達**' % (rel_sha_now, new_sha),
-          new_sha != rel_sha_now, '寫入 approved=%s → 得到 sha=%s（兩者永遠不會相等）'
-          % (rel_sha_now, new_sha))
-    rmtree_hard(probe)
+    # ── 6a-FINDING-B（回歸守門，P-16 修復後翻面）──────────────────────────────
+    #   ★這塊原本固化的是「bug 未修」：斷言今日實得＝not_approved，並用「一顆 commit 無法在
+    #     自己的樹裡寫下自己的 sha」機械證明 already_current 在鏡像 release 機上**結構性不可達**
+    #     （說明保留於此）：舊設計 approved_commit 住在**被部署的 release 樹**（00_HANDOFF/
+    #     RELEASE_GATE.json），鏡像機（HEAD==origin/release、無自有歷史）讀到的永遠是**該 release
+    #     commit 建立之前的舊值** → remote(release tip) != approved(舊值) 恆成立 → 恆 not_approved。
+    #   ★P-16（D-32 授權）把核可來源與**被部署的 release 樹解耦**——approved 改讀**治理分支
+    #     origin/main** 樹上的 RELEASE_GATE.json（D-03：只由中樞在 main 填）。main 上「核可 X」是
+    #     一顆在 X **之後**的 commit，它的樹能合法地含有 X → 自我指涉悖論消失，兩條綠路徑可達。
+    #   ★因此把契約**翻面成回歸守門**（不是刪檢查）：斷言「FINDING-B 已修」——在鏡像-release
+    #     真模擬上 check_release 回 already_current／ok 兩路徑**可達**，並**保留** not_approved 的
+    #     安全斷言。bug 若復發（核可來源耦合回 release 樹），這三條會立刻變紅。
+    #   ★做法：複用 P-16 自身的真模擬 helper（test_release_gate_mirror：拋棄式 git repo、
+    #     **不起服務、不聽任何 port、無真資料**），對鏡像-release 機真跑 check_release(fetch=True)。
+    import test_release_gate_mirror as rgm       # 局部引入：module import 會插 flask_backend 到 path
+    fb_base = tempfile.mkdtemp(prefix='drill_findingB_', dir=SIM)
+    try:
+        # 世界：release tip = M（＝核可版 X）、治理分支 origin/main 的 gate approved = M
+        w = rgm.build_world(fb_base)
+        rel_tree_appr = json.loads(run(['git', '--git-dir', w['origin'], 'show',
+                                        'release:00_HANDOFF/RELEASE_GATE.json']).stdout).get('approved_commit')
+        check('演練6a-FINDING-B 說明（保留）：被部署的 release 樹內 approved(%s) ≠ release tip(%s)'
+              '——樹寫不下自己的 sha（＝舊設計 already_current 不可達的根因）'
+              % (str(rel_tree_appr)[:7], w['M']),
+              rgm.release_gate._short(rel_tree_appr) != w['M'],
+              'release 樹 approved=%s' % rel_tree_appr)
+        # 路徑1（修前不可達、今可達）：鏡像 HEAD == 核可版 X → already_current
+        mir_cur, _ = rgm.make_mirror(fb_base, w['origin'], w['M'])
+        ok_ac, info_ac = rgm.run_gate(mir_cur)
+        check('演練6a-FINDING-B ★P-16 已修：鏡像 HEAD=核可版 X(%s) → already_current（修前結構性不可達，今可達）'
+              % w['M'],
+              (not ok_ac) and info_ac.get('reason') == 'already_current',
+              'reason=%s approved=%s remote=%s local=%s'
+              % (info_ac.get('reason'), info_ac.get('approved_commit'),
+                 info_ac.get('remote_commit'), info_ac.get('local_commit')))
+        # 路徑2（修前不可達、今可達）：鏡像落後、X 已核可 → ok（准更新至 X）
+        mir_behind, _ = rgm.make_mirror(fb_base, w['origin'], w['W'], name='mirror_behind')
+        ok_ok, info_ok = rgm.run_gate(mir_behind)
+        check('演練6a-FINDING-B ★P-16 已修：鏡像落後、X 已核可 → ok（第二條路徑亦可達，准更新）',
+              ok_ok and info_ok.get('reason') == 'ok',
+              'ok=%s reason=%s approved=%s remote=%s local=%s'
+              % (ok_ok, info_ok.get('reason'), info_ok.get('approved_commit'),
+                 info_ok.get('remote_commit'), info_ok.get('local_commit')))
+    finally:
+        rgm.release_gate.GOV_BRANCH = 'main'
+        rmtree_hard(fb_base)
+    # 安全未弱化（保留原拒絕斷言）：release 超前到未核可版、main 仍只核可 M → 仍 not_approved
+    fb_na = tempfile.mkdtemp(prefix='drill_findingB_na_', dir=SIM)
+    try:
+        w2 = rgm.build_world(fb_na, release_ahead=True)
+        mir2, _ = rgm.make_mirror(fb_na, w2['origin'], w2['M'])
+        ok_na, info_na = rgm.run_gate(mir2)
+        check('演練6a-FINDING-B 安全未弱化：release 超前到未核可 N(%s)、main 仍只核可 M(%s) → not_approved'
+              % (w2['N'], w2['M']),
+              (not ok_na) and info_na.get('reason') == 'not_approved',
+              'ok=%s reason=%s approved=%s remote=%s'
+              % (ok_na, info_na.get('reason'), info_na.get('approved_commit'),
+                 info_na.get('remote_commit')))
+    finally:
+        rgm.release_gate.GOV_BRANCH = 'main'
+        rmtree_hard(fb_na)
 
     # ── 6b 誠實向（★「失敗不得讓已成功的部署變成 [X]」的紅向實證）──
     #   手法：在**模擬 origin 的 release 上**把 approved_commit 清空 → 分支橋會把它帶進工作樹

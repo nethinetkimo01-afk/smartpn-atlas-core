@@ -1428,7 +1428,12 @@ D8 已裁准 `ie_version` 由新 M 編號 migration 建。B3-4 的「同名碰�
 > - **紅向實證**：把 `GOV_BRANCH` 由 `main` 改回 `release`（＝抽掉修復、耦合回被部署樹）→ `already_current`／`ok` 兩情境**立刻雙雙回 `not_approved`**；還原 `main` → `already_current` 綠燈回來。**證明測試真在測這個洞、非永遠綠燈。**
 >
 > **迴歸**：`deploy_gate` D1/D2 隔離跑 **5/5 綠**（D1a `branch_missing`／D1b `not_approved`／D1c `gate_unreadable`／D2 `ok`／D2b `already_current`，全數保留）；leak **逐檔內容掃 TOTAL_HITS=0**（vocab 279）。
-> ★**`test_deploy_129_drill.py` 我未跑（據實）**：它用 **port 5799 ＋ 真 ME129 fixture DB**，兩者都在本任務**明令禁碰**之列；且該 drill 的**演練 4** 以「工作副本 gate」核可、**演練 6a-FINDING-B** 明文斷言「bug 未修（`reason=not_approved`＋自我指涉機械證明）」——**本修復必然使該兩演練變紅**（它們固化的是修前契約）。重寫演練 4／6 屬**閘門相鄰的驗收契約再造**，超出本任務最小足跡 → **列為殘留請中樞裁**（見 PENDING P-16）。
+> ★**`test_deploy_129_drill.py` 已在本機（機器 B）跑完 ＝ `結果：97/97 綠，0 紅`（2026-07-18 本棒，前景獨佔跑，`ATLAS_DRILL=1`，EXIT=0）**：
+> - **fixture 口徑（R10）**：機器 B **無** ME129 快照 `me129_atlas.db.db`，改用**正式 recon 庫 `atlas.db`（實測 ie_process=20,434／actual-header=140／Σ=76357.1897042778）** 當基材（`mode=ro&immutable=1` 唯讀 clone 到隔離區，本體零觸碰、不進 repo）；隔離 port **5800**、隔離區 `D:\atlas_sim129`（用完清）、舊樹來源 `C:\smartpn-atlas-core`（只讀 16ccdff）。零損失斷言一律比「前後指紋相同」不比定值 → 對此更大基材同樣成立。
+> - **演練 4／6a 已對齊修後契約**（不再是「必然變紅」）：**演練 1** fixture 列數斷言改**動態讀 fixture 實測**（不寫死 ME129 快照數字，R2／R25）；**演練 6a-FINDING-B 翻面為回歸守門**——用 `test_release_gate_mirror` 真模擬（拋棄式 git repo、不起服務、無真資料）斷言「FINDING-B 已修」：鏡像 HEAD＝核可版 X → **`already_current`**（實得 `approved=remote=local=f5eab77`）、鏡像落後 → **`ok`**（`approved=remote=f5eab77`／`local=a519a52`），並**保留** not_approved 安全斷言（release 超前未核可 N、main 只核可 M → `not_approved`）。**演練 4** 依「被部署碼實際讀什麼」核可（drill 部署 `origin/release=3142f15`＝**修前** `check_release`，故用工作副本 gate，與現場同形；P-16 治理語義由 6a 守）。
+> - **step 3 三證據實得**（drill 部署 `release=3142f15`＝修前，故按鍵路徑顯示「鏈可用但閘尚未對齊」＝修前正確狀態）：`[OK] 部署成功`（4c78b04→3142f15，ie_process=20434／140／76357.19／表數 44）；健康頁真 HTTP **200** `{"ok":true,"version":"1.6"}`；`按鍵路徑` 走完全鏈得具名裁決 **403 `not_approved`**（`approved=dd4ee0c` remote=3142f15，＝修前 release 正確 fail-closed）。→ **release 推進到含 P-16 的最終 sha 後另做最終 129 重驗**，屆時按鍵路徑轉 `already_current`／200。
+> - **redteam 全綠**（RED-1〜7）＋ `offline_proof`（wheels 覆蓋）＝紅向實證在場（抽掉保護會紅）。leak **逐檔 TOTAL_HITS=0**（vocab 279）、`data_leak_gate` **4/4 綠**。
+> - ★**方法學（環境，本棒實得）**：此 drill **只能前景獨佔跑**——它起 `serve.py` 子程序並用 `os._exit(0)` 自我重啟，**背景任務追蹤會誤殺整棵樹**（本棒實得三次 `killed`／`hang`）；**兩輪 drill 並跑會互殺**（＝FINDING-B「環境不獨佔就別開始跑」，R26／R6）。**前景獨佔一次即 97/97。**（此註記另回寫 `MACHINES.md` 供後棒。）
 >
 > ↓ 以下為修復前的原始根因診斷，保留不動（R8：誠實紀錄）。
 
