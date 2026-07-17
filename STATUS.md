@@ -2242,13 +2242,22 @@ python test_schema_single_source.py                    → T4：16 支，重複=
 - **交付 commit**：`e8603a1` — `deploy_129/`（`deploy_129.bat`／`_deploy_129.py`／`OPERATIONS_129.md`／`wheels/` 18 個 wheel）＋ `test_deploy_129_drill.py`
 ### commit 鏈（每一顆的角色與真實 sha；**不寫「HEAD＝」「其後一顆」「見文末」這類會過期或指路的寫法**）
 
-| # | sha | 角色 | 內容範圍 |
-|---|---|---|---|
-| 1 | **`e8603a1`** | 交付 | `deploy_129/`（`deploy_129.bat`／`_deploy_129.py`／`OPERATIONS_129.md`／18 個 wheel）＋ `test_deploy_129_drill.py` |
-| 2 | **`cd2533c`** | 批段落記帳 | `STATUS.md`（本段）。**②口徑 leak 掃描標的**：23 檔 `TOTAL_HITS=0` |
-| 3 | **`5c29f3a`** | 稽核輪 1 修紅（A5）| `STATUS.md` 純文字。落地後實掃：23 檔 `TOTAL_HITS=0` |
-| 4 | **`b640344`** | 輪 2 補登 | `STATUS.md` 純文字（把 3 的掃描實得寫進來）|
-| 5 | **本段所在的 tip** | 稽核輪 2 修紅（A7）| `STATUS.md` 純文字。**sha 見下方「為什麼這一格不填 sha」** |
+| # | sha | 角色 | 內容範圍 | **②口徑 leak 實得（逐顆落地後實掃）** |
+|---|---|---|---|---|
+| 1 | **`e8603a1`** | 交付 | `deploy_129/`（`deploy_129.bat`／`_deploy_129.py`／`OPERATIONS_129.md`／18 個 wheel）＋ `test_deploy_129_drill.py` | **掃 22 檔，`TOTAL_HITS=0`** |
+| 2 | **`cd2533c`** | 批段落記帳 | `STATUS.md`（本段）| **掃 23 檔，`TOTAL_HITS=0`** |
+| 3 | **`5c29f3a`** | 稽核輪 1 修紅（A5）| `STATUS.md` 純文字 | **掃 23 檔，`TOTAL_HITS=0`** |
+| 4 | **`b640344`** | 輪 2 補登 | `STATUS.md` 純文字 | **掃 23 檔，`TOTAL_HITS=0`** |
+| 5 | **本段所在的 tip** | 稽核輪 3 修紅（A5）| `STATUS.md` 純文字 | **未掃**（見下方「為什麼第 5 格不填 sha」）|
+
+**上表 1–4 的掃描實跑**（一次跑完四顆，可複跑）：對每個 sha 取 `git diff --name-only 52d701f..<sha>`
+的每一個檔，讀 `git show <sha>:<檔>` 的**實際內容**跑 `scan_text`（vocab ＝ **279 詞**，D-07 聯集口徑）。
+**實得：`vocab=279 詞`；四顆分別 22／23／23／23 檔；`TOTAL_HITS=0` × 4；`SCAN_EXIT=0`。**
+
+★**宣稱範圍 ＝ 實得範圍（稽核輪 3 判 A5 紅的就是這件事，判得對）**：
+輪 3 之前這裡寫「1–4 每一顆 0-hit」，但實得**只給了 `cd2533c` 與 `5c29f3a` 兩顆**，
+`e8603a1`／`b640344` **拿不出數字** ＝ **涵蓋範圍大於實得範圍**——又是「先有宣稱、後無掃描」。
+稽核員並指出 `b640344` **不受第 5 格那個「不動點不存在」的豁免保護**（`5c29f3a` 就是做對的樣板，照做即可）——**這一點它完全正確**。已補掃四顆，**現在上表每一格的宣稱都有對應實得**。
 
 - **可追終點 ＝ ref `r129-deploy-pack`**（push 後 `origin/r129-deploy-pack` 與之一致）。
   複核指令（可複跑）：`git log --oneline 52d701f..r129-deploy-pack`
