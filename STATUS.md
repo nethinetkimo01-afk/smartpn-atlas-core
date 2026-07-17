@@ -1991,6 +1991,63 @@ python test_schema_single_source.py                    → T4：16 支，重複=
 
 # HANDOFF — 現場交接（D-28；新 session 讀這裡）
 
+**最後更新：2026-07-17（第 4 棒；D-35/36/37 入帳 + R-129 部署包開工）**
+
+## ★ 骨架驗證（第 4 棒開場，中樞裁示：不猜，先驗證）
+
+**結論：骨架一直都在 `origin/main`。是本地 clone 落後 41 個 commit。**（＝中樞裁示的情況 2）
+
+| 實跑 | 實得 |
+|---|---|
+| `git rev-parse --abbrev-ref HEAD` / `--short HEAD`（fetch 前）| `main` @ **`4499e64`** |
+| 工作區絕對路徑 | `D:\smartpn-core-clean` |
+| `git log --oneline -3 origin/main` | `3edca31`（D-24 重稽全票+四批全數稽核過）／`6d9b90e`（unit-mapping-j05+b3-finish-569 入帳、R19 配 M 號）／`5d9b128`（D-24 入帳、稽核 CLI 損毀事故）|
+| `git ls-tree -r --name-only origin/main \| findstr /i "HUB_PROTOCOL CLAUDE.md overnight_runner OPERATIONS"` | **`CLAUDE.md` ✅、`HUB_PROTOCOL.md` ✅**；`overnight_runner` ❌、`OPERATIONS` ❌（**兩者確實不存在**）|
+| `git rev-list --left-right --count main...origin/main` | **`0	41`** ＝ 本地 0 ahead／**41 behind**，工作區乾淨 |
+| 處置 | `git merge --ff-only origin/main` → 本地 main ＝ **`3edca31`**（無 force、無衝突）|
+
+**據實回報，不粉飾**：第 4 棒開場**誤報過一次**——查無 HUB_PROTOCOL/D 帳本後，回報「治理骨架從未落地」
+並提議改用 G 帳。**那是錯的，錯因是只查本地工作區與本機其他路徑、沒有先 `git fetch` 查 origin。**
+依 **D-37（第一偏差即中止）** 當時**沒有臨場補救、沒有自行造帳本**，而是停下回報 → 中樞裁「先驗證再說」→ 查明真相。
+★**方法學入帳**：**「本地找不到」≠「不存在」。查缺件一律先 `git fetch` + 查 origin，再下結論。**
+本地 clone 落後是**安靜的**——工作區看起來完全正常，只是少了 41 個 commit。
+
+★**`R-00 換場器`／`runner`／自跑全隊列：origin/main 上確實不存在**（ls-tree 0 命中）。
+交接指名「續 R-00 換場器（若未完）」→ **實得＝未開工，無任何檔案**。**不是本地舊了，是真的沒有。**
+本棒**未自行開工**（未列在中樞本次派工的 R-129 之後的優先序內即開＝擅自擴大戰場）；列此供中樞裁。
+
+## ★ 環境變化（第 4 棒 ≠ 第 3 棒那台機器，重要）
+
+**本機使用者是 `user`，不是 `jim`。** 前幾棒的 HANDOFF 寫的路徑在本機**全部不存在**：
+
+| 項 | HANDOFF 記載（第 3 棒，`jim` 機）| 本機（第 4 棒，`user` 機）實得 |
+|---|---|---|
+| 使用者家目錄 | `C:\Users\jim` | **不存在**；本機 ＝ `C:\Users\user`（`USERPROFILE` 實測）|
+| Desktop 出口 | `C:\Users\jim\Desktop\STATUS_20260718.md` | `C:\Users\user\Desktop` **不存在**；本機桌面 ＝ **`C:\Users\user\OneDrive\Desktop`**（Desktop 已被 OneDrive 接管）|
+| `ATLAS_RECON_DIR` 基準庫 | `D:\smartpn-secrets\real_db_for_recon\atlas.db` | 🔴 **`D:\smartpn-secrets\` 下只有 `leak_vocab.txt`，`real_db_for_recon\` 整個不存在** |
+| `ATLAS_LEAK_VOCAB` 詞庫 | `D:\smartpn-secrets\leak_vocab.txt`（279 詞）| ✅ **存在**（本棒未重數詞數，未跑 gate → **不宣稱 0-hit**，口徑：僅確認檔案在）|
+| `C:\smartpn-atlas-core` | 129 的 repo（remote 已改新、release `dd4ee0c`）| **本機這支是停用的舊工作區**：`fcb4135`、remote ＝ 舊 repo `nethinetkimo01-afk`、push URL ＝ `DO_NOT_PUSH_OLD_REPO`。**同路徑、不同機器——絕不可混為一談** |
+
+🔴 **後果（下一棒必看）**：**基準庫缺席 → `ie_ver_a0_verify.py`（A0 驗身）與 R2 零損失的 repo 外期望值
+（`baseline_expect.json`）在本機取不到 → 依 fail-closed，資料批的前置關卡會擋。**
+這**不是故障，是正確行為**（不能舉證 ≠ 沒問題）。**絕不為了跑而弱化或繞過**（R1/D-32）。
+→ **本機可做的**：程式碼批、隔離副本上的工作、模擬環境演練（R-129 用的是另一份 fixture，見下）。
+→ **本機不可做的**：需要基準庫的資料批（A0 前置）。**列 PENDING：請中樞裁基準庫是否要在本機重建。**
+
+★**可用的真尺寸 fixture（本棒實測）**：`D:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db`
+＝ ME129 的**較早期快照**，唯讀實測 **`ie_process` ＝ 10,295**。
+**口徑（R10）**：**不等於**現場現值（10,347／18／1920.18）→ 它是「真尺寸真形狀 fixture」，
+**不是現場現值的複製**。R-129 驗收閘門用它，斷言寫「跑完前後指紋相同（零損失）」，**不寫「等於 10,347」**。
+
+## ★ 本棒入帳的三條新裁決（中樞 2026-07-17）
+
+**D-35 無人化原則**／**D-36 現場作業一次性**／**D-37 第一偏差即中止** → 已入 `HUB_PROTOCOL` 裁決帳本
+並固化成 **R20 現場作業三律**（含機械判準）。
+★**取號說明**：帳本既有最大 ＝ **D-34** → 本三條取 **D-35／D-36／D-37**（下一個空號 ＝ **D-38**）。
+**未動 G 帳**（`00_HANDOFF/47_GOAL_LEDGER.md` 的 G-NN 是另一本、屬 Jim 關帳範圍，本棒零觸碰）。
+
+## ★ 第 3 棒交接（以下為上一棒原文，仍有效）
+
 **最後更新：2026-07-17（第 3 次夜跑 session；D-33 指揮官模式首度啟用）**
 
 ## ★ 本 session（第 3 棒）實際完成什麼（給下一棒的誠實交代）
