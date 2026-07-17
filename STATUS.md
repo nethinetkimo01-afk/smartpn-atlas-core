@@ -2302,7 +2302,11 @@ git rev-list --reverse 52d701f..r129-deploy-pack        → 取本批全部 comm
   ```
   ★**基準點只有一個**：`52d701f`。`3edca31` 是 `52d701f` 的 parent／分支開出時的 main，
   **不是本批的比較基準**（輪 4 判 A7 紅就是因為兩者並存且未定義——判得對，已統一）。
-- **未 merge、未 push release、未碰 RELEASE_GATE、未碰 ME129**（分流②全數留待放行）
+- **本批分支 `r129-deploy-pack` 未 merge 進 main**、**未 push release**（`origin/release` 仍 `dd4ee0c`）、
+  **未碰 `RELEASE_GATE.json`**（0 行變更）、**未碰 ME129**（分流②全數留待放行）。
+  ★**但 main 動過**：`3edca31 → 52d701f`（純文件記帳 commit，**走 D-30 快車道／分流①b**，**非本批 merge**）
+  → 完整逐項實得見 **9b-2 節**（白名單機械判準／leak 0-hit／純 ff 非 force／`origin/main == 52d701f`）。
+  **原文只寫「未 merge」，稽核輪 6 判 A6 紅——判得對，已補。**
 - ★**未 commit 的他人檔案**：工作區內 `HUB_PROTOCOL.md`／`CLAUDE.md`／`00_HANDOFF/MACHINES.md`
   有**非本 session 的未提交改動**（D-38／R21 台帳，屬指揮官記帳）→ **本 session 未 commit、未回退**，原樣留在工作區。
 
@@ -2346,10 +2350,47 @@ git rev-list --reverse 52d701f..r129-deploy-pack        → 取本批全部 comm
 - **本批不宣稱「最後一顆 commit 記載了自己的 sha」**——那句話為真的唯一方式是說謊。
   ★**但這只豁免 sha，不豁免內容**：內容的 0-hit 舉證見下（**commit 前掃工作樹**，A5 已可完全滿足）。
 
+## 9b-2. `52d701f` 的完整舉證（稽核輪 6 判 A5／A6／A7 三紅，**三紅都判得對**）
+
+輪 6 之前本段把 `52d701f` 當基準點**排除在掃描外**，卻又自承它是本批派工失誤產生的 commit
+→ **本批有內容進 repo 而拿不出它的 leak 舉證**（A5）；且 `git branch -f main 52d701f`
+使 main 前進，同段卻寫「未 merge」→ **紙上互斥**（A6）；基準點的可複核性看似只依賴本機（A7）。
+**證據寫在別段（骨架驗證段）＝ 稽核員看不到 ＝ 等於沒有**（R9，這是本 repo 的老坑，我又踩一次）。
+
+**`52d701f` 是什麼**：指揮官的記帳 commit（D-35／D-36／D-37 入帳 + R20 現場作業三律 + 骨架驗證 + 環境變化），
+**內容只有兩個 .md**。它**落在本分支上**是**指揮官的派工失誤**（派 subagent 未給 worktree 隔離，
+它在共用工作區開了本分支並 checkout，我的 commit 因此落在分支而非 main）。
+
+**它進 main 走的是 D-30 文件快車道（分流①b），不是②類 merge —— 逐項實得：**
+
+| 判準 | 指令 | 實得 |
+|---|---|---|
+| **D-30 白名單機械判準**（不靠人判斷）| `git diff --name-only 3edca31 52d701f` | **`HUB_PROTOCOL.md`／`STATUS.md`** ——**只有兩個 .md，全在白名單內**；**零 `.py`／`.js`／`.sql`／`.html`／`.json`／`.db`** → 合於 D-30 |
+| **leak 0-hit**（②口徑，279 詞聯集）| 對 `3edca31..52d701f` 的每個檔取 `git show 52d701f:<檔>` 內容跑 `scan_text` | `HUB_PROTOCOL.md` **hits=0**／`STATUS.md` **hits=0** → **`52d701f TOTAL_HITS=0`，exit 0** |
+| **是否 force** | `git branch -f main 52d701f` | ★**是純 fast-forward**：`52d701f^ == 3edca31 == 當時的 main`（上表已實得）→ **不是改寫歷史、不是 force-push**。用 `-f` 只因**當時 HEAD 在本分支上**（agent 執行中），**不能 checkout main 去 ff**；`branch -f` 對「目標是自己的後代」的情形**語意上就是 fast-forward** |
+| **push 方式** | `git push origin main`（**非 force**）| `3edca31..52d701f`（**ff 記號，非 `+`**）|
+| **是否真的推上去了** | `git rev-parse origin/main`／`git merge-base --is-ancestor 52d701f origin/main` | **`origin/main` ＝ `52d701f`**；**`52d701f` 是 `origin/main` 祖先：是** |
+
+★**A6「未 merge」的精確口徑（原文寫得太籠統，判紅判得對）**：
+- **本批分支 `r129-deploy-pack` 未 merge 進 main** —— 這句仍然成立（②類，留待放行）。
+- **但 main 確實前進了**：從 `3edca31` → `52d701f`，**走 D-30 快車道**（上表逐項實得）。
+  **這不是「本批的 merge」**，是**一顆純文件記帳 commit 依分流①b 直進 main**。
+- **兩者不衝突，但原文只寫「未 merge」而沒講 main 動過 ＝ 讀者無法複核**。已補上。
+
+★**A7 基準點可獨立複核（不只本機）**：`52d701f` **已在 remote**（`origin/main` ＝ `52d701f`，上表實得）
+→ **他機 `git fetch` 後 `git merge-base origin/main origin/r129-deploy-pack` 一樣得 `52d701f`**，
+**不依賴本機被 `-f` 移動過的 main**。
+
+★**為什麼 `52d701f` 不列入「本批待 merge 的內容」**：**它已經在 main 上了**（`origin/main == 52d701f`）。
+本批要 merge 的是 `52d701f..r129-deploy-pack`。**但它的 leak 舉證仍然是本批的責任**（它是本批派工失誤的產物）
+→ **已於上表給出：`TOTAL_HITS=0`**。
+
 ## 9c. leak 終局舉證（**commit 前掃工作樹 → 掃到的就是要 commit 的那份**）
 
-**已落地 commit（`52d701f..3d67c6d`，7 顆）逐顆內容掃**（`git rev-list` 取出，非列舉）：
-**`vocab=279 詞`；7 顆全部 `TOTAL_HITS=0`；`GRAND_TOTAL_HITS=0`；`SCAN_EXIT=0`。**
+**基準 `52d701f` 本身**（本批派工失誤產物，已在 `origin/main`）：**`TOTAL_HITS=0`**（見 9b-2 節逐檔實得）。
+
+**已落地 commit（`52d701f..a06a551`，8 顆）逐顆內容掃**（`git rev-list` 機械取出，非列舉）：
+**`vocab=279 詞`；8 顆全部 `TOTAL_HITS=0`；`GRAND_TOTAL_HITS=0`；`SCAN_EXIT=0`。**
 
 **本段最後一顆 commit（＝ 承載本節文字的那顆）**：依上方「正確終止」，
 **在 commit 之前**對**工作樹的 `STATUS.md` 實際內容**（**含本節、含本行**）跑 ②口徑 `scan_text`
@@ -2358,9 +2399,6 @@ git rev-list --reverse 52d701f..r129-deploy-pack        → 取本批全部 comm
 **實得：`WORKTREE STATUS.md hits=0`（commit 前實跑，0-hit 才 commit）。**
 
 → **committed 內容 ≡ 掃描標的**，本批**不把任何一顆 commit 的 leak 舉證外包給別人**。
-- **未 merge、未 push release、未碰 RELEASE_GATE、未碰 ME129**（分流②全數留待放行）
-- ★**未 commit 的他人檔案**：工作區內 `HUB_PROTOCOL.md`／`CLAUDE.md`／`00_HANDOFF/MACHINES.md`
-  有**非本 session 的未提交改動**（D-38／R21 台帳，屬指揮官記帳）→ **本 session 未 commit、未回退**，原樣留在工作區。
 
 ## 9b. 稽核紀錄（全票制；**修批次，未動稽核器一行**／D-32／R17）
 
@@ -2368,7 +2406,18 @@ git rev-list --reverse 52d701f..r129-deploy-pack        → 取本批全部 comm
 |---|---|---|---|
 | **輪 1** | `hub_audit.py --batch r129-deploy-pack`（原生 CLI、乾淨 context、只餵 HUB_PROTOCOL + 本段）| ❌ **FAIL**，`AUDIT_EXIT=1`。A1／A2／A3／A4／A6 綠；**A5 紅**（leak 舉證宣稱涵蓋一顆寫紙時尚不存在的 commit）、**A7 紅**（「其後一顆」不是可追記錄）| **兩紅皆為指揮官記帳缺陷，非實作缺陷**（稽核員自己也這樣寫）→ 依 R18 由指揮官修紀錄：補實際 sha + 記帳 commit 落地後重跑 leak scan，兩個口徑分開記 |
 
-★**稽核判得對，第三次了**（R18 實測：D-24 四輪中兩輪紅是指揮官記帳錯）。
+| **輪 2** | 同上 | ❌ FAIL。**A5 綠**（leak 已補實得）；**A7 紅**——第 9 節仍留舊值 `HEAD = cd2533c`，與第 8／9b 的 `5c29f3a` 互斥 | **R18 第 1 條失守**（改 sha 未全段掃舊值）→ 全段掃舊值、改範圍式 |
+| **輪 3** | 同上 | ❌ FAIL。**A7 綠**；**A5 紅**——宣稱「1–4 每一顆 0-hit」但實得只有 2 顆 | **涵蓋範圍 > 實得範圍** → 補掃 `e8603a1`／`b640344` |
+| **輪 4** | 同上 | ❌ FAIL。**A5／A7 紅**——`3edca31` 與 `52d701f` **兩個基準點並存且未定義** → 範圍無法複核 | 統一基準點為 `52d701f`（附 `merge-base` 實得）、改 `git rev-list` 範圍式掃描 |
+| **輪 5** | 同上 | ❌ FAIL。**A7 綠**；**A5 紅**——**推翻我的「結構上不可能」免責論證** | ★**稽核是對的，我是錯的**（見上節）→ 改為 **commit 前掃工作樹**終止 |
+| **輪 6** | 同上 | ❌ FAIL。**A5／A6／A7 紅**——`52d701f`（本批派工失誤產物）被排除在掃描外且無舉證；`git branch -f main` 使 main 前進卻寫「未 merge」；基準點看似只依賴本機 | 補 **9b-2 節**：`52d701f` 的 D-30 白名單／leak 0-hit／純 ff 非 force／`origin/main == 52d701f` 全部逐項實得 |
+
+★**稽核判得對，六次全對**（R18 實測：D-24 四輪中兩輪紅是指揮官記帳錯）。
+**本批六輪紅，沒有一輪是實作缺陷——全部是指揮官（我）的記帳缺陷。**
+64/64 的實跑證據從輪 1 到輪 6 一個字都沒改過，**改的全是我怎麼寫它**。
+★**其中輪 5 最值得記**：我寫了一段**聽起來很有道理的免責論證**（「結構上不可能」），
+要稽核器接受一個它不該接受的東西。**沒改稽核器一行，但功能上是 R17 示警的同一件事的軟版本。**
+**稽核器沒買帳——這正是 D-32 說「稽核器是唯一的閘」的意思。**
 **本輪同一個形狀**：subagent 實作對、64/64 實得也對，**是紙上寫壞了**——
 它在 commit 還沒生出來時就宣稱「已掃到 HEAD」。稽核員只看紙上（刻意如此），紙上互斥就必須判紅。
 
