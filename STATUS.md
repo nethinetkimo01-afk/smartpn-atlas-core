@@ -1234,6 +1234,22 @@ D8 已裁准 `ie_version` 由新 M 編號 migration 建。B3-4 的「同名碰�
 **分流**：②（碰 129 的交付物）→ **排 PENDING_RELEASE P-14／P-15**（另 FINDING-B 請裁 ＝ P-16）；**未自行 merge、未推 release、
 未改 `00_HANDOFF/RELEASE_GATE.json` 一個位元**。
 
+### ★ branch + commit（A7：釘住被稽核的那一顆，事後可複核）
+
+| 項 | 值 |
+|---|---|
+| branch | **`r129-ops-hardening`**（自 `main` ＝ **`40222be`** 開；`git merge-base origin/main r129-ops-hardening` 實得 `40222be`）|
+| ★**本批實作 commit（一切實得數字的出處）** | **`b5145b8`** —— **`96/96 綠 0 紅`、`I1=0`、`I2=0`、`I3=0` 全部在這一顆上量到**，已 push（`origin/r129-ops-hardening` ＝ `b5145b8`）|
+| 其後 | **只有 STATUS.md 的記帳 commit（零程式碼變更）**——本表即該記帳的內容 |
+| origin/main／origin/release | **`40222be`／`3142f15`，零觸碰**（本批未 merge、未推 release）|
+
+★**為什麼要寫死這一顆、而 leak 範圍卻寫成不變式**（兩者不衝突，口徑不同／R10）：
+**A7 要的是「可追的 sha」**——那是**一個歷史事實**，釘住它才複核得了「96/96 是在哪一顆上得到的」，
+它**不會過期**（`b5145b8` 永遠是 `b5145b8`）。
+**A5 要的是「內容 0-hit」**——範圍的**終點會被我下一顆 commit 推著走**，所以它**必須**寫成
+`git rev-list <base>..<ref>` 的**機械枚舉**，寫死顆數才會腐爛（R25）。
+**釘住起點與被驗收的顆 ≠ 寫死掃描範圍。**
+
 ---
 
 ## ★ 測試環境（R21：沒標環境的「已測試」視同未測）
@@ -1468,8 +1484,27 @@ fixture 是**真 ME129 快照**，那是**真員工帳號**，會被**整串印�
   （★R17 實得：A5 要的是「**進 repo 的內容** 0-hit」，內容在 commit 前就完全確定
   → **掃工作樹即可，沒有回歸**）。
 
-**實得**：**`I1 = 0`／`I2 = 0` → PASS (0-hit)**。
-★**未修改 `data_leak_gate.py` 一行**（D-32／R17）—— 只 `import` 它的 `scan_text`／`load_shoe_vocab` **唯讀使用**。
+- **I3（★人名口徑 —— 補 FINDING-D 自證的缺口）**：
+  ★**為什麼非補不可**：本批的 **FINDING-D 自己證明**「`data_leak_gate` 的詞庫是**鞋型名／ART**、
+  **不是人名**」→ **`I1／I2` 結構上證不到「真員工帳號沒進 repo」**。
+  **自己指出了洞卻不補，等於知道有洞還宣稱沒有洞。**
+  **做法**：詞源改用 **repo 外 fixture `me129_atlas.db.db` 的 `sys_users`**（username + display_name，
+  **唯讀 `immutable=1` 開啟；只計數、永不列印任何真名**）→ 對 `git rev-list --reverse <base>..<ref>`
+  的**每顆每檔 committed 內容**掃描。
+  ★**口徑（R10，關鍵）**：「命中」≠「本批洩漏」——`jim` 這種名字**本來就合法遍布 repo**
+  （他是產品負責人，不是被洩漏的員工）→ 故先算出**在 `base` 上本來就出現**的詞（＝既存合法），
+  只盯**「base 上沒有、卻被本批帶進來」**的真名。
+
+**實得**：
+| 不變式 | 實得 |
+|---|---|
+| **I1**（鞋型／ART 口徑，committed 內容逐顆逐檔）| **`GRAND_TOTAL_HITS = 0`** |
+| **I2**（commit 前掃工作樹）| **`WORKTREE_HITS = 0`** |
+| **I3**（人名口徑）| 詞源 **27 詞**；其中 **13 詞在 `base`(`40222be`) 上本來就出現**（既存合法）→ 實際盯 **14 詞**；**`COMMITTED_NAME_HITS = 0`／`WORKTREE_NAME_HITS = 0`** → **本批未把任何 base 上沒有的真名帶進 repo** |
+
+→ **三個口徑全部 0-hit**。
+★**未修改 `data_leak_gate.py` 一行**（D-32／R17）—— 只 `import` 它的 `scan_text`／`load_shoe_vocab` **唯讀使用**；
+I3 的詞源與掃描是**另外寫的**（repo 外 scratchpad），**沒有動閘門去遷就批次**。
 
 ---
 
@@ -1477,7 +1512,7 @@ fixture 是**真 ME129 快照**，那是**真員工帳號**，會被**整串印�
 
 | 檔 | 狀態 |
 |---|---|
-| `hub_audit.py`／`data_leak_gate.py`／`breaker_gate.py`／`hub_gate.py`／`00_HANDOFF/RELEASE_GATE.json` | **一行都沒動** —— 機械複核：`git diff --name-only <merge-base> r129-ops-hardening` 不含這五個檔名 |
+| `hub_audit.py`／`data_leak_gate.py`／`breaker_gate.py`／`hub_gate.py`／`00_HANDOFF/RELEASE_GATE.json` | **一行都沒動** —— 機械複核：`git diff --name-only 40222be b5145b8` 實得**只有 6 個檔**（`STATUS.md`、`deploy_129/OPERATIONS_129.md`、`deploy_129/_deploy_129.py`、`deploy_129/deploy_129.bat`、`flask_backend/rollback_release.py`、`test_deploy_129_drill.py`）→ **不含這五個檔名中的任何一個** |
 | 模擬區改的閘門檔 | ★**只動 `D:\atlas_sim129` 隔離區裡那份拋棄式副本**（每場 `build_sim_repo()` 整個重建，且 6b 用完 `_restore_release` 還原模擬 origin）；**本 repo 的 `00_HANDOFF/RELEASE_GATE.json` 一個位元都沒被改** |
 | ME129／正式庫／port 5000 的 `serve.py` | **零觸碰**（演練一律隔離 port 5799 + 隔離區 `D:\atlas_sim129`）|
 
