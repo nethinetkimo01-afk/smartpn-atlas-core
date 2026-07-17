@@ -544,16 +544,44 @@ def render(m, g, v, r, oi, ident):
     return '\n'.join(L)
 
 
+def detect_eol(text):
+    """檔案**現行**的行尾（實得多數決；**不猜、不改**）。整檔無換行 → 預設 LF。"""
+    crlf = text.count('\r\n')
+    lf = text.count('\n') - crlf
+    if crlf == 0 and lf == 0:
+        return '\n'
+    return '\r\n' if crlf >= lf else '\n'
+
+
 def write_back(status_text, block):
     """整段重生：兩個標記之間**整塊換掉**，不往上疊新的手寫交接。
 
-    找不到標記 → 回 None（fail-closed：**絕不猜位置亂插**，那會生出第二份 HANDOFF）。
+    ★**零損失（R2／三紅線之一）：標記段以外一個 byte 都不准動。**
+      標記段**以內**允許變（那正是它的工作）；**以外一律不准變**。
+
+    *實得（本批稽核輪 2 修紅時真跑逼出來的真 bug，不是假設）*：
+      本機 `core.autocrlf=true` 且 repo 無 `.gitattributes` → 工作區 `STATUS.md` 是
+      **CRLF（3311 行、281918 bytes）**。舊寫法用 **universal-newline 讀**（`open(p, encoding=...)`
+      預設 `newline=None` → `\\r\\n` 在記憶體裡被吃成 `\\n`）、再以 `newline='\\n'` **寫出去**，
+      會把**整本帳** CRLF→LF：**標記段以外 3311 行、3311 個 byte 全被改掉，檔案短 3311 bytes**，
+      而且**畫面上完全看不出來**（diff 全檔飄紅、git 也照收）。
+      **這支工具的失敗模式就是吃掉整本帳** —— 故讀寫一律 `newline=''`（保留原檔行尾），
+      產生的 block 轉成**該檔現行行尾**再植入。
+
+    fail-closed（**絕不猜位置亂插**，那會生出第二份 HANDOFF）→ 一律回 None：
+      - **找不到標記**
+      - **標記重複**（不只一對）：歧義不猜（同 FINDING-1「兩份 PENDING_RELEASE」的形狀）
+      - **標記順序顛倒**（END 在 BEGIN 之前）：舊寫法在此丟未捕捉的 ValueError
     """
-    if BEGIN_MARK not in status_text or END_MARK not in status_text:
+    if status_text.count(BEGIN_MARK) != 1 or status_text.count(END_MARK) != 1:
         return None
-    head, rest = status_text.split(BEGIN_MARK, 1)
-    _, tail = rest.split(END_MARK, 1)
-    return head + block + tail
+    b = status_text.index(BEGIN_MARK)
+    e = status_text.index(END_MARK)
+    if e < b:
+        return None
+    eol = detect_eol(status_text)
+    body = block.replace('\r\n', '\n').replace('\n', eol)
+    return status_text[:b] + body + status_text[e + len(END_MARK):]
 
 
 def build(repo=ROOT, fetch=True):
@@ -592,14 +620,16 @@ def main(argv):
         return 0
 
     # I2：commit／寫入之前掃工作樹內容，hits=0 才寫。
-    with open(STATUS_PATH, encoding='utf-8') as f:
+    # ★ newline=''：**保留原檔行尾**（見 write_back 的零損失註）。universal-newline 讀
+    #   ＋ newline='\n' 寫 ＝ 把整本帳 CRLF→LF，標記段以外全毀。
+    with open(STATUS_PATH, encoding='utf-8', newline='') as f:
         st = f.read()
     new = write_back(st, block)
     if new is None:
-        _emit('[handoff] 🔴 fail-closed：STATUS.md 找不到 HANDOFF 標記 → 不猜位置、不亂插')
+        _emit('[handoff] 🔴 fail-closed：STATUS.md 的 HANDOFF 標記缺席／重複／順序顛倒 → 不猜位置、不亂插')
         return 2
     tmp = STATUS_PATH + '.handoff.tmp'
-    with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
+    with open(tmp, 'w', encoding='utf-8', newline='') as f:
         f.write(new)
     targets = [tmp, os.path.join(ROOT, 'handoff.py')]
     total, per = leak_scan_worktree(targets)

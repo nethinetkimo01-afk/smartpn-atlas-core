@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
@@ -380,7 +381,273 @@ def t_e2e():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-for fn in (t_machine, t_behind, t_sha_reconcile, t_vocab, t_recon, t_parse, t_write_back, t_cp950, t_e2e):
+# ═════ 10. ★零損失：`--write` 之後，標記段**以外**的每一個 byte 必須與寫入前完全相同 ═════
+#
+# ★期望值來源（A4 明列，據實寫，不留白）：
+#   本項的期望值 ＝ **STATUS.md 在動手之前的自身內容**（`_fingerprint_outside()` 在跑 `--write`
+#   **之前**現場量，R14），**不是** repo 外基準庫。**理由（結構性，不是做不到）**：
+#   本項的命題是「**這個檔案的非標記段沒有被這次寫入改動**」——它是一個**前後對照**命題，
+#   其唯一正確的基準就是**同一個檔案寫入前的那一版**。
+#   若改用 repo 外的 `baseline_expect.json` 之類外部基準，等於把「STATUS.md 該長什麼樣」
+#   **抄第二份到 repo 外**：那份一旦與 STATUS.md 不同步就是 **D-42／R25 的第二份權威表述**
+#   （而「重複即腐爛」），且它**根本測不到本項要測的東西**（外部快照過期時，兩邊不等會變成假紅；
+#   兩邊都爛時會變成假綠）。
+#   ★口徑對照：**R2 說的「期望值從 repo 外 `baseline_expect.json` 讀、不寫死在程式碼」，
+#   其標的是資料遷移的三項基準**（`ie_process` 列數／actual-header 數／Σ`actual_operators`）——
+#   那是**跨程序、跨時間的固定事實**，故必須外置。**本項不是那個形狀。**
+#   R2 真正管到本項的是另兩條，且**本節逐條照做**：
+#     「**逐格對舊欄，不只比總和**」→ 本節逐行（byte 級、含行尾）比，**不用單一 sha／不用總長度**
+#       （*理由*：**總和相等可能兩邊互相抵消**）；
+#     「**期望值不寫死在程式碼**」→ 本節零寫死：3311、281918 等數字**一個都不寫進斷言**，
+#       全部由 `_fingerprint_outside()` 當場量（見 10a 前提斷言）。
+#
+# 測試環境（R21）：機器 A（`user` 機，whoami ＝ user）／本機 `sys.executable`／
+#   真工作區 `D:\smartpn-core-clean\.claude\worktrees\agent-ac6e3d22676445dc2` 的**真 STATUS.md**／
+#   詞庫 ＝ `ATLAS_LEAK_VOCAB`／**未碰 port 5000 的 serve.py、未碰 129、未碰正式庫、零真資料**。
+
+def _fingerprint_outside(path):
+    """★動手**之前**現場量（R14）：標記段**以外**的內容 → **逐行 byte 級指紋**（含行尾）。
+
+    回 (head_lines, tail_lines)。★**不用總長度、不用單一 sha**——R2：**總和相等可能兩邊互相抵消**，
+    **逐格比**才抓得到「這裡多一行、那裡少一行」。
+    """
+    raw = open(path, 'rb').read()
+    bm, em = H.BEGIN_MARK.encode('utf-8'), H.END_MARK.encode('utf-8')
+    b, e = raw.index(bm), raw.index(em) + len(em)
+    return raw[:b].splitlines(keepends=True), raw[e:].splitlines(keepends=True)
+
+
+def _diff_cells(a, b):
+    """逐格比對 → 回**所有**不同的格 [(格號, 前, 後)]。相等 ＝ 零損失。"""
+    return [(i, a[i] if i < len(a) else None, b[i] if i < len(b) else None)
+            for i in range(max(len(a), len(b)))
+            if (a[i] if i < len(a) else None) != (b[i] if i < len(b) else None)]
+
+
+def _run_write(*extra):
+    return H.run([sys.executable, os.path.join(H.ROOT, 'handoff.py'), '--write', '--no-fetch']
+                 + list(extra), cwd=H.ROOT)
+
+
+def t_zero_loss():
+    S = H.STATUS_PATH
+    before_raw = open(S, 'rb').read()
+
+    # ── 10a 前提斷言（R6：測「X 情況下 Y」之前先斷言 X 真的發生了）──
+    #    沒這條，10c 可能只是在一個「本來就沒有 CRLF」的檔上空轉綠燈。
+    crlf_before = before_raw.count(b'\r\n')
+    lf_before = before_raw.count(b'\n') - crlf_before
+    check('10a 前提：真 STATUS.md 存在、有標記、且行尾型態當場量得（不寫死）',
+          H.BEGIN_MARK.encode('utf-8') in before_raw and H.END_MARK.encode('utf-8') in before_raw
+          and (crlf_before + lf_before) > 0,
+          '%d bytes｜CRLF=%d 行、bare LF=%d 行（實得，非寫死）' % (
+              len(before_raw), crlf_before, lf_before))
+
+    # ★動手之前取指紋（R14）——期望值就是這一份。
+    head0, tail0 = _fingerprint_outside(S)
+
+    try:
+        # ── 10b/10c 真跑 `--write`（真起子行程，非搜字串）──
+        rc, out, err = _run_write()
+        after_raw = open(S, 'rb').read()
+        check('10b 前提：`--write` 真的跑完且真的重生了 HANDOFF 段（否則 10c 是空轉）',
+              rc == 0 and 'HANDOFF 段已整段重生' in out, 'rc=%d｜%s' % (rc, (out + err).strip()[-90:]))
+
+        head1, tail1 = _fingerprint_outside(S)
+        dh, dt = _diff_cells(head0, head1), _diff_cells(tail0, tail1)
+        check('10c ★零損失：`--write` 後標記段**以外**逐行 byte 全等（頭 %d 行＋尾 %d 行，逐格比）'
+              % (len(head0), len(tail0)),
+              not dh and not dt,
+              '不同的格：頭 %d 格、尾 %d 格｜首個差異 = %r' % (
+                  len(dh), len(dt), (dh + dt)[0] if (dh + dt) else None))
+
+        crlf_after = after_raw.count(b'\r\n')
+        check('10d ★行尾未被改（CRLF 行數不變＝整本帳沒被偷偷換行尾）',
+              crlf_after == crlf_before,
+              'CRLF：前 %d → 後 %d（差 %d）' % (crlf_before, crlf_after, crlf_after - crlf_before))
+
+        # ── 10e 冪等：再跑一次，標記段以外仍逐格全等 ──
+        _run_write()
+        head2, tail2 = _fingerprint_outside(S)
+        check('10e 冪等：連跑兩次 `--write`，標記段以外仍逐格全等（不會每跑一次啃掉一點）',
+              not _diff_cells(head0, head2) and not _diff_cells(tail0, tail2),
+              '不同的格：頭 %d、尾 %d' % (len(_diff_cells(head0, head2)), len(_diff_cells(tail0, tail2))))
+
+        # ── 10f 🔴紅向（本節核心）：**抽掉修復** → 斷言必須變紅 ──
+        #    這正是修紅前的真寫法：universal-newline 讀 ＋ newline='\n' 寫。
+        #    ★沒有這一條，10c/10d 可能只是「調成永遠綠燈」。
+        with open(S, encoding='utf-8') as f:          # ← 舊寫法：universal newline（吃掉 \r）
+            st_bad = f.read()
+        bad = st_bad[:st_bad.index(H.BEGIN_MARK)] + H.BEGIN_MARK + '\nX\n' + H.END_MARK \
+            + st_bad[st_bad.index(H.END_MARK) + len(H.END_MARK):]
+        bad_path = S + '.redtest'
+        with open(bad_path, 'w', encoding='utf-8', newline='\n') as f:   # ← 舊寫法：強制 LF
+            f.write(bad)
+        try:
+            hb, tb = _fingerprint_outside(bad_path)
+            n_bad = len(_diff_cells(head0, hb)) + len(_diff_cells(tail0, tb))
+            # ★口徑（R10）：只算**標記段以外**的 byte 差，**不把段內縮水算進來**
+            #   （段內本來就允許變＝那是它的工作；混在一起報會把數字灌水）。
+            out_before = sum(map(len, head0)) + sum(map(len, tail0))
+            out_bad = sum(map(len, hb)) + sum(map(len, tb))
+            check('10f 🔴紅向：還原成修紅前的寫法（universal 讀＋newline=\'\\n\' 寫）→ 斷言**真的變紅**',
+                  n_bad > 0,
+                  '舊寫法弄髒標記段**以外** %d 行／共 %d 行，該區短 %d bytes'
+                  '（＝每行的 \\r 全被吃掉；這就是被修掉的真 bug）' % (
+                      n_bad, len(head0) + len(tail0), out_before - out_bad))
+        finally:
+            os.remove(bad_path)
+
+        # ── 10g/10h 🔴紅向：故意多刪一行／少留一行 → 斷言必須變紅（證明它抓得到增刪）──
+        check('10g 🔴紅向：故意**刪掉**標記段外一行 → 逐格比對真的抓到（不是永遠綠）',
+              len(_diff_cells(head0, head0[:-1])) > 0, '抓到 %d 格' % len(_diff_cells(head0, head0[:-1])))
+        check('10h 🔴紅向：故意**多留**一行 → 逐格比對真的抓到',
+              len(_diff_cells(head0, head0 + [b'EXTRA\r\n'])) > 0,
+              '抓到 %d 格' % len(_diff_cells(head0, head0 + [b'EXTRA\r\n'])))
+        # 10i ★證明「逐格」不是裝飾：一個**總長度相等**的互相抵消（R2：總和相等可能互相抵消）。
+        swapped = list(head0)
+        if len(swapped) >= 2:
+            swapped[0], swapped[1] = swapped[1], swapped[0]
+        check('10i 🔴紅向：兩行互換（**總長度／總和完全相等**）→ 逐格比對仍抓到＝總和比抓不到的那種',
+              sum(map(len, swapped)) == sum(map(len, head0)) and len(_diff_cells(head0, swapped)) > 0,
+              '總長度相等 = %s，逐格抓到 %d 格' % (
+                  sum(map(len, swapped)) == sum(map(len, head0)), len(_diff_cells(head0, swapped))))
+
+    finally:
+        # 真 STATUS.md 一律還原成動手前那一份（本測不留痕）。
+        with open(S, 'wb') as f:
+            f.write(before_raw)
+    check('10j 收尾：真 STATUS.md 已還原成動手前的 byte（本測零殘留）',
+          open(S, 'rb').read() == before_raw, '%d bytes' % len(before_raw))
+
+
+# ═════ 11. 邊界情境真測（D-31 第 3 條）：這支工具的失敗模式是**吃掉整本帳** ═════
+
+def t_boundaries():
+    body = 'AAA\nBBB\n%s\nOLD\n%s\nCCC\nDDD\n'
+
+    # 11a 無標記 → fail-closed（不猜位置亂插；亂插會生出第二份 HANDOFF）
+    check('11a 無標記 → 回 None（fail-closed，不猜位置）',
+          H.write_back('完全沒有標記的帳本\nAAA\n', 'NEW') is None, 'None')
+
+    # 11b 標記重複 → 歧義不猜（同 FINDING-1「兩份 PENDING_RELEASE」的形狀）
+    dup = (body % (H.BEGIN_MARK, H.END_MARK)) + (body % (H.BEGIN_MARK, H.END_MARK))
+    check('11b 🔴標記**重複**（兩對）→ 回 None（歧義不猜；舊寫法會只換第一對、留下第二份 HANDOFF）',
+          H.write_back(dup, 'NEW') is None,
+          'BEGIN 出現 %d 次 → %r' % (dup.count(H.BEGIN_MARK), H.write_back(dup, 'NEW')))
+
+    # 11c 標記**順序顛倒**（END 在 BEGIN 之前）→ 回 None，且**不得丟未捕捉的例外**
+    rev = 'AAA\n%s\n中間\n%s\nBBB\n' % (H.END_MARK, H.BEGIN_MARK)
+    try:
+        got = H.write_back(rev, 'NEW')
+        ok, why = got is None, repr(got)
+    except Exception as ex:                     # 舊寫法在這裡丟 ValueError（未捕捉）
+        ok, why = False, '丟例外 %s: %s' % (type(ex).__name__, ex)
+    check('11c 🔴標記**順序顛倒** → 回 None 且不丟未捕捉例外', ok, why)
+
+    # 11d 檔尾無換行 → 標記段外的「無換行」原樣保留（不得偷加一個 \n）
+    tail_no_nl = 'AAA\n%s\nOLD\n%s\n檔尾沒有換行' % (H.BEGIN_MARK, H.END_MARK)
+    out = H.write_back(tail_no_nl, H.BEGIN_MARK + '\nNEW\n' + H.END_MARK)
+    check('11d 檔尾**無換行** → 原樣保留（沒被偷加 \\n，也沒被吃掉）',
+          out.endswith('檔尾沒有換行') and not out.endswith('\n'), repr(out[-14:]))
+
+    # 11e CRLF 檔 → 標記段外**每一個 \r\n 原封不動**，且產生的段落跟著用 CRLF（不混行尾）
+    crlf = ('AAA\r\nBBB\r\n%s\r\nOLD\r\n%s\r\nCCC\r\nDDD\r\n' % (H.BEGIN_MARK, H.END_MARK))
+    o = H.write_back(crlf, H.BEGIN_MARK + '\nNEW\n' + H.END_MARK)
+    outside_ok = o.startswith('AAA\r\nBBB\r\n') and o.endswith('\r\nCCC\r\nDDD\r\n')
+    check('11e ★CRLF 檔 → 標記段外 \\r\\n 原封不動，且新段落跟著用 CRLF（不混行尾）',
+          outside_ok and '\r\nNEW\r\n' in o and o.count('\n') == o.count('\r\n'),
+          '外圍保住=%s｜段內 CRLF=%s｜孤兒 LF=%d' % (
+              outside_ok, '\r\nNEW\r\n' in o, o.count('\n') - o.count('\r\n')))
+
+    # 11f LF 檔 → 保持 LF（**不得**反過來被強制成 CRLF；修復不能矯枉過正）
+    lf = 'AAA\nBBB\n%s\nOLD\n%s\nCCC\n' % (H.BEGIN_MARK, H.END_MARK)
+    o2 = H.write_back(lf, H.BEGIN_MARK + '\nNEW\n' + H.END_MARK)
+    check('11f LF 檔 → 仍是 LF（修復沒有反過來把 LF 檔強制成 CRLF）',
+          '\r' not in o2 and o2.startswith('AAA\nBBB\n') and o2.endswith('\nCCC\n'), repr(o2[:12]))
+
+    # 11g ★寫入中途**真殺進程**（D-31 第 3 條「真殺進程」）→ **絕不可毀掉 STATUS.md**
+    #     做法：真起 `handoff.py --write` 子行程，在**橫跨整個寫入時窗**的各時點真的 kill 它，
+    #     每次都斷言真 STATUS.md **標記段外與動手前逐格全等**（os.replace 原子 → 要嘛舊、要嘛整份新）。
+    #
+    # ★★ 本條的**假綠事故**（本次修紅當場逼出來的，留檔警惕 R6「綠燈不等於證據」）：
+    #    初版用 `stdout=subprocess.PIPE` **卻從不讀那個 pipe** → 子行程印到一半**卡在滿掉的
+    #    pipe buffer 上**，`--write` **根本沒跑到寫入那一步**就被殺。結果是 **6/6「完整」全綠**，
+    #    但它測到的是「一個卡住的行程不會寫檔」——**這不是寫入中被殺，是根本沒開始寫**。
+    #    實測 `--write` 全程僅 **0.79s**，而初版連 **1.2s** 的那次都還「沒跑完」＝ 破綻。
+    #    修正：stdout → DEVNULL（不製造 pipe 死結）＋ **前提斷言**（下方 11g-pre）強制證明
+    #    這一輪**真的橫跨了寫入時點**：必須**同時**觀察到「被殺」與「跑完」兩種結局，
+    #    否則本條判紅——**不准再用一個沒跑到寫入的迴圈換綠燈**。
+    #    ★11g-pre 加上去之後**當場又抓到第二次假綠**：改用 DEVNULL 後仍 12/12「被殺」、0 次跑完
+    #    （掃到 0.95s 都沒跑完）＝ 迴圈**還是**沒摸到寫入那一刻 → 前提斷言判紅、拒絕給分。
+    #    故 kill 時點**不寫死秒數**（寫死的秒數換一台機就爛，且那是寫死期望值）：
+    #    **當場先實測一次全程耗時 T，再以 T 的比例掃 0.1T～1.3T** → 結構上保證橫跨寫入時點。
+    S = H.STATUS_PATH
+    snap = open(S, 'rb').read()
+    snap_path = S + '.snapshot'
+    try:
+        with open(snap_path, 'wb') as f:
+            f.write(snap)
+        hs, ts = _fingerprint_outside(snap_path)      # 動手前的期望值（R14）
+
+        # ★當場實測全程耗時 T（不寫死秒數；換機自動跟著變）。
+        #   取**兩次的最大值**：單次取樣會被快取／機器負載騙（實得：校準跑 0.88s，
+        #   但迴圈內每次都要 ~1.3s → 掃到 1.3T 竟仍 0 次跑完 ＝ 前提斷言第三次抓到空轉）。
+        cal = []
+        for _ in range(2):
+            t0 = time.time()
+            subprocess.Popen([sys.executable, os.path.join(H.ROOT, 'handoff.py'), '--write', '--no-fetch'],
+                             cwd=H.ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
+            cal.append(time.time() - t0)
+        T = max(cal)
+
+        survived, killed_n, done_n, details = 0, 0, 0, []
+        delays = [round(T * k, 3) for k in
+                  (0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.05, 1.2, 1.5, 1.9, 2.4, 3.0)]
+        for delay in delays:
+            p = subprocess.Popen([sys.executable, os.path.join(H.ROOT, 'handoff.py'),
+                                  '--write', '--no-fetch'],
+                                 cwd=H.ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                p.wait(timeout=delay)
+                killed = False
+                done_n += 1
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+                killed = True
+                killed_n += 1
+            cur = open(S, 'rb').read()
+            # 判準：檔案必須**完整**（頭尾標記都在、非空、非截斷），且標記段外與動手前**逐格全等**。
+            intact = (H.BEGIN_MARK.encode('utf-8') in cur and H.END_MARK.encode('utf-8') in cur
+                      and len(cur) > 0)
+            if intact:
+                h0, t0 = _fingerprint_outside(S)
+                intact = not _diff_cells(hs, h0) and not _diff_cells(ts, t0)
+            survived += bool(intact)
+            details.append('%.2fs:%s%s' % (delay, '完整' if intact else '**毀了**',
+                                           '(殺)' if killed else '(跑完)'))
+        # 11g-pre ★前提斷言（R6）：先證明這一輪**真的橫跨了寫入時點**，否則 11g 是空轉。
+        check('11g-pre 前提：kill 時點**真的橫跨寫入時窗**（同時觀察到「被殺」與「跑完」兩種結局）',
+              killed_n > 0 and done_n > 0,
+              '實測全程 T=%.2fs（當場量，非寫死）→ 掃 %.2f～%.2fs：被殺 %d 次、跑完 %d 次'
+              '（各 >0 才代表掃過了寫入那一刻）｜%s' % (
+                  T, delays[0], delays[-1], killed_n, done_n, '、'.join(details)))
+        check('11g ★寫入中途**真殺進程** %d 次 → STATUS.md 每次都完整、標記段外零損失（絕不吃掉整本帳）'
+              % len(delays),
+              survived == len(delays), '%d/%d 完整' % (survived, len(delays)))
+    finally:
+        with open(S, 'wb') as f:
+            f.write(snap)
+        for junk in (S + '.handoff.tmp', snap_path):
+            if os.path.exists(junk):
+                os.remove(junk)
+    check('11h 收尾：真殺進程測完，STATUS.md 已還原且無殘留 tmp',
+          open(S, 'rb').read() == snap and not os.path.exists(S + '.handoff.tmp'), 'OK')
+
+
+for fn in (t_machine, t_behind, t_sha_reconcile, t_vocab, t_recon, t_parse, t_write_back, t_cp950,
+           t_e2e, t_zero_loss, t_boundaries):
     print('\n──── %s ────' % fn.__name__)
     fn()
 
