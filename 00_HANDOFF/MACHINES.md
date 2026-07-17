@@ -1,0 +1,125 @@
+# MACHINES.md — 機器台帳（D-38）
+
+**用途**：每場開工的**第零步**先辨機，然後**只讀本檔**取得該機的帳號／路徑／資產現況，
+**不再重新考古**。台帳沒記的才探，探完**回寫本檔**。
+
+> **為什麼要有這本**（D-38 的由來，2026-07-17 中樞裁）：本專案跨**三台機器**，
+> 帳號、家目錄、磁碟、資產、Python 全都不同，而每一棒都在**重新考古一次**——
+> 第 4 棒甚至因此誤報「治理骨架從未落地」（真相是本地 clone 落後 41 個 commit）。
+> 考古吃掉的是每一棒最貴的東西：**開場的 context 與時間**。
+>
+> ★**本檔記的是「事實」，不是「假設」。** 每格都標**誰、哪天、在哪台、實跑什麼**測到的。
+> 沒實測的一律寫「**未實測**」，**不准用另一台的值填**——那正是本檔要根治的病。
+
+---
+
+## ★ 台帳的三條使用規則（照做，別憑印象）
+
+1. **先辨機再動工**：用下面的「辨識指紋」判定你在哪台。判不出來 → **停，先探，再回寫本檔**，
+   不要假設你在上一棒那台。
+2. **台帳已記的不重探**：本檔寫了的事實直接用。要重探的唯一理由是**它與你眼前的實得矛盾**——
+   那代表環境變了，**以你的實得為準並立刻回寫本檔**（見「環境會漂移」）。
+3. **回寫是義務不是好意**：探到台帳沒有的事實 → 當場補進來。下一棒少考古一次，就是本檔的全部價值。
+
+## ★ 環境會漂移（血的教訓，2026-07-17 實得）
+
+**同一台機器、相隔數小時，資產狀態就變了**：
+
+| 項 | 第 4 棒 HANDOFF 記載（2026-07-17 稍早）| 第 5 棒實得（2026-07-17 09:0x）|
+|---|---|---|
+| `D:\smartpn-secrets\real_db_for_recon\` | 🔴 **「整個不存在」** → 判定「資料批全部被 A0 擋死」 | ✅ **存在且完整**（`atlas.db`＋`baseline_expect.json`＋fixture，檔案時間 **08:51**）→ **A0 實跑 8/8 全綠，資料批不再被擋** |
+
+**結論**：台帳的每一格都有**保鮮期**。**與你的實得矛盾時，一律以實得為準**，並回寫本檔＋註明日期。
+**這不是台帳失效，這正是台帳的用法**：它讓你「查一次就知道該不該重查」，而不是每次從零考古。
+
+---
+
+## 機器 A：`user` 機（第 4／5 棒所在；**本檔撰寫當下的這台**）
+
+**辨識指紋**（第 5 棒 2026-07-17 實跑 `whoami` / `hostname` / `ls`）：
+
+| 探針 | 實得 |
+|---|---|
+| `whoami` | **`user`** |
+| `%USERPROFILE%` | **`C:\Users\user`** |
+| `hostname` | `LAPTOP-8K8NQUUT` |
+| 桌面 | 🔴 **`C:\Users\user\Desktop` 不存在**；真桌面 ＝ **`C:\Users\user\OneDrive\Desktop`**（已被 OneDrive 接管）|
+| 磁碟 | `C:` ＋ `D:` 皆在 |
+
+| 項 | 實得（第 5 棒 2026-07-17 實測）|
+|---|---|
+| **工作區** | **`D:\smartpn-core-clean`**（唯一工作區；repo ＝ `Jimforsmartpn/smartpn-core`）|
+| **Python** | **3.14.5**。`where python` 首位 ＝ `C:\Users\user\AppData\Local\Microsoft\WindowsApps\python.exe`（shim）；實體 ＝ `C:\Users\user\AppData\Local\Python\pythoncore-3.14-64\python.exe`。**主 python 有 flask**（≠ 129 的形態）|
+| **詞庫** `ATLAS_LEAK_VOCAB` | ✅ `D:\smartpn-secrets\leak_vocab.txt` — **279 詞**（實數）|
+| **基準庫** `ATLAS_RECON_DIR` | ✅ `D:\smartpn-secrets\real_db_for_recon\atlas.db` — **16 MB**，指紋 **ie_process=20,434／actual-header=140／Σ=76357.1897042778**。**A0 驗身實跑 8/8 全綠** ★**2026-07-17 08:51 才出現**（第 4 棒當時記為「不存在」）|
+| **A0 期望值** | ✅ `D:\smartpn-secrets\real_db_for_recon\baseline_expect.json`（repo 外，入規27）|
+| **R-129 fixture** | ✅ `D:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db` — 82 MB，指紋 **10,295／18／1836.18**。★**口徑（R10）：ME129 的較早期快照，≠ 現場現值（10,347／18／1920.18）**。同一份亦已出現在 `D:\smartpn-secrets\real_db_for_recon\` |
+| **角色** | 程式碼批、隔離副本上的資料工作、模擬環境演練（R-129）。**基準庫已就位 → 資料批的 A0 前置本機可過** |
+
+**禁區（本機專屬，別跟別台混）**：
+
+| 路徑 | 本機實得 | 處置 |
+|---|---|---|
+| `C:\smartpn-atlas-core` | **停用的舊工作區**：`fcb4135`、分支 `taskO1-same-eolr-siblings`、remote ＝ 舊 repo `nethinetkimo01-afk`、**push URL ＝ `DO_NOT_PUSH_OLD_REPO`** | ⛔ **程式碼禁用**。只讀其 DB／原始檔。★**R-129 演練的舊樹 `16ccdff` 由此取**（`git archive`）|
+| `D:\smartpn-atlas-core` | 舊 `dev-iever` 工作區，`a06de1e`；**R-129 fixture 所在** | ⛔ 程式碼禁用；只讀 |
+| **port 5000** | 🟡 **有一支 `serve.py`（pid 3956）＋ `watchdog.py` 在跑，08:22 起，聽 `0.0.0.0:5000`** | **本棒零觸碰**（不是 129，是本機既有服務）。★注意 `_deploy_129.py` 的 `DEFAULT_PORT=5000`／`DEFAULT_REPO=C:\smartpn-atlas-core` —— **在本機裸跑 deploy_129 會打到它**。演練一律 `--port 5799 --root <模擬區>` |
+
+> ★**同路徑 ≠ 同東西**：`C:\smartpn-atlas-core` 在**機器 C（129）**上是**正式現場 repo**，
+> 在**本機**是**停用的舊區**。**絕不可因為路徑一樣就套用另一台的結論。**
+
+---
+
+## 機器 B：`jim-Acer`（第 3 棒所在）
+
+★**以下為第 3／4 棒 HANDOFF 的轉錄，第 5 棒未在該機實測**（本檔規則：不得用別台的值冒充實測）。
+
+| 探針 | 記載值 |
+|---|---|
+| `%USERPROFILE%` | **`C:\Users\jim`** |
+| 桌面 | `C:\Users\jim\Desktop`（**存在**，與機器 A 相反）|
+| OneDrive | `C:\Users\jim\OneDrive` 存在 |
+
+| 項 | 記載值 |
+|---|---|
+| 工作區 | `D:\smartpn-core-clean` |
+| 詞庫 | `D:\smartpn-secrets\leak_vocab.txt`（279 詞）|
+| 基準庫 | `D:\smartpn-secrets\real_db_for_recon\atlas.db`（A0 8/8）；另有 B3 工作副本 `b3_work_20260716.db` |
+| Google Drive | ❌ **無**（2026-07-16 實測：無 `G:\`、無 `GoogleDriveFS.exe`、`Y:`/`Z:` 是公司網芳非 Drive）→ 結果出口只走本機桌面 |
+| 已知事故 | **稽核 CLI（`claude.exe`）曾與該機 Windows 不相容** → `hub_audit.py` 起不動稽核員（fail-closed）。根因 ＝ native binary 套件 `@anthropic-ai\claude-code-win32-x64` 缺席；**已於該棒修復**（`claude --version` ＝ 2.1.212）。追認案 ＝ `PENDING_RELEASE` P-08 |
+
+---
+
+## 機器 C：`ME129`（正式現場；**任何動作皆屬②類，不得自行執行**）
+
+★**本檔撰寫者從未登入過這台**。以下全為 HANDOFF／規格轉錄 ＋ R-129 演練所**假設並模擬**的形態。
+**「模擬過」不等於「在 129 上測過」**（見 R21）。
+
+| 項 | 記載／假設值 | 來源 |
+|---|---|---|
+| OS | **繁中 Windows（cp950）** | R7 的由來；坑1 |
+| repo | **`C:\smartpn-atlas-core`**（＝現場正式 repo，**與機器 A 的同名路徑完全不同**）| `_deploy_129.py` `DEFAULT_REPO` |
+| 服務 port | **5000** | `DEFAULT_PORT` |
+| 啟動形態 | `flask_backend\start.bat` 用**裸 `python`** 起 `serve.py` | 舊樹 `16ccdff` 實讀 |
+| Python | PATH 上的 `python`，**沒有 flask**（＝ deploy_129 帶 wheels 離線裝的理由）| R-129 模擬前提 |
+| 更新目標 | **`release` 分支**（不追 main）；`release` ＝ `dd4ee0c`；`RELEASE_GATE.approved_commit` ＝ `dd4ee0c` | STATUS 第 5 批 |
+| `last_good_commit` | `dbbf2cd` —— **129 尚未首按**，首按成功後才可晉升 | STATUS |
+| 現場現值指紋 | **ie_process=10,347／actual-header=18／Σ=1920.18** | HANDOFF；★**不等於** fixture 的 10,295／18／1836.18 |
+| 進場前服務狀態 | **port 5000 進場前就是死的**（既有故障，非本包造成）| `_deploy_129.py` 「安全態」定義的由來 |
+
+---
+
+## 開場第零步：辨機程序（照抄）
+
+```cmd
+whoami                         :: user → 機器 A ／ jim → 機器 B
+echo %USERPROFILE%
+dir /b D:\smartpn-secrets      :: 詞庫/基準庫在不在
+git -C D:\smartpn-core-clean rev-parse --abbrev-ref HEAD
+git -C D:\smartpn-core-clean fetch origin & git -C D:\smartpn-core-clean rev-list --left-right --count main...origin/main
+```
+
+★**最後一行不可省**（第 4 棒的教訓）：**「本地找不到」≠「不存在」**。
+本地 clone 落後是**安靜的**——工作區看起來完全正常，只是少了 41 個 commit。
+**查缺件一律先 `git fetch` 查 origin 再下結論。**
+（第 5 棒同型實得：本地 `release` 落後 `origin/release` **27 個 commit**，
+且**不含 `me129_first_update.py`** —— 差點讓 R-129 演練對著一份 129 永遠不會拿到的版本演。）
