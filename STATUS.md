@@ -2110,12 +2110,88 @@ python test_schema_single_source.py                    → T4：16 支，重複=
 | 1 | wheels 離線依賴 | 🟢 | `--no-index --find-links wheels` 實裝成功；markupsafe 帶 **cp39/310/311/312/313/314 共 6 個**（C 擴充綁 cp 版）；flask/werkzeug/jinja2/click/itsdangerous/waitress 為 **none-any** pure-python；`requirements.txt` **5 項全數在場** |
 | 2 | 偵測服務實際直譯器 | 🟢 | 從 `start.bat` 解析出**裸 `python` → PATH 首位**；裝完**用它自己** `import flask` 驗過才續行 → 實得 `flask 3.1.3`／`markupsafe 3.0.3` |
 | 3 | 單型性可重跑 | 🟢 | 第二次整包 **exit 0**；origin **no-op**、分支橋 **no-op**、pip **13 項已滿足不重裝**；HEAD 不變、指紋不變、健康頁仍 **200** |
-| 4 | 接既有 first_update 鏈 | 🟢 | 真跑 `me129_first_update.py`：備份+驗份→停狗→pull→migrate（**表 39→44**）→守門→**一次性烙印 production**→起服務→**健康頁 200** |
-| 5 | 驗收閘門（本批核心舉證）| 🟢 | **64/64 綠**（含 4 場演練 + RED-1～6b 紅向實證）。**連跑兩次皆 64/64**（第二次**未清模擬區**→ 同時證明演練自身單型） |
+| 4 | 接既有 first_update 鏈 | 🟢 | 真跑 `me129_first_update.py`：備份+驗份→停狗→pull→migrate（**表 39→45**，★口徑＝**不含** `sqlite_sequence`；見第 3 節「表數口徑」）→守門→**一次性烙印 production**→起服務→**健康頁 200** |
+| 5 | 驗收閘門（本批核心舉證）| 🟢 | **64/64 綠**（含 4 場演練 + RED-1～6b 紅向實證）。**連跑兩次皆 64/64**（第二次**未清模擬區**→ 同時證明演練自身單型）。★**輪 9 判 A1 紅後，已對 `e8603a1` 的 committed blob 重跑並取指紋舉證：實得 64/64 綠 0 紅 exit 0** —— 見下段「2b」|
 | 6 | OPERATIONS 操作卡 | 🟢 | `deploy_129/OPERATIONS_129.md`：唯一動作、看到什麼＝成功/失敗、**失敗＝停手拍照回報禁臨場補救**（D-37） |
 | 7 | 包尾清 129 垃圾檔 | 🟢 | 實刪 0 byte 的 `cd`；**同名但有內容的 `start`（32 bytes）未被刪** |
 
 **驗收閘門重跑**：`set ATLAS_DRILL=1` → `python test_deploy_129_drill.py` → **exit 0／64 綠 0 紅**。
+
+## 2b. ★★ 64/64 的**產生環境獨佔**與**blob 同一性**舉證（**稽核輪 9 判 A1 紅逼出來的，判得對**）
+
+> **輪 9 的紅字**：FINDING-D 自承核心測試檔 `test_deploy_129_drill.py` 撰寫期間**被第三方多次就地修改且未回退**，
+> 而本批**未提出任何 blob 指紋證明「跑出 64/64 的那份 ＝ `e8603a1` 裡的那份」**。
+> **這是本批自己寫下的 FINDING-B ＋ R14 指著的形狀 → 可疑而無法否證 ＝ 紅。**
+> **修法（本段）**：**對 commit 的 blob 重跑一次演練 + 記錄 `git hash-object` 實得。**
+
+**★ 本段全部為本輪（2026-07-17）在 `user` 機重新實跑實得，不是沿用舊數字**（R21：測試環境＝`user` 機的模擬 129）。
+
+### ① R14：**動手之前**先取指紋（不是事後才取）
+
+| 量測 | 指令 | 實得 |
+|---|---|---|
+| 工作樹那份 | `git hash-object test_deploy_129_drill.py` | **`fa3444a2d02faa1600d0e771ef33208fd18ba903`** |
+| **`e8603a1` 裡的那份**（輪 9 指名的 commit）| `git rev-parse e8603a1:test_deploy_129_drill.py` | **`fa3444a2d02faa1600d0e771ef33208fd18ba903`** |
+| HEAD（`51f7e3b`）裡的那份 | `git rev-parse 51f7e3b:test_deploy_129_drill.py` | **`fa3444a2d02faa1600d0e771ef33208fd18ba903`** |
+| 工作樹 vs index/HEAD 是否有未提交改動 | `git status --short test_deploy_129_drill.py` | **空輸出（＝乾淨、無改動）** |
+
+→ **三者逐位元相同（同一個 blob sha）** → **「跑的那份」＝「`e8603a1` 裡的那份」＝「HEAD 裡的那份」，已否證「跑的是別份」。**
+
+### ② 更強的一條：**本批全部 11 顆已落地 commit，這個檔案是同一個 blob**
+
+```cmd
+for %s in (git rev-list 52d701f..r129-deploy-pack) do git rev-parse %s:test_deploy_129_drill.py
+```
+**實得：11 顆 commit（`e8603a1`…`51f7e3b`）全部回 `fa3444a2d02faa1600d0e771ef33208fd18ba903`，無一例外。**
+→ 該檔**自 `e8603a1` 首次落地後，在本批歷史上一個位元都沒再變過**。
+→ **FINDING-D 所述的第三方就地修改，全部發生在 `e8603a1` 之前**（＝已被該 commit 收進去），
+  **`e8603a1` 之後沒有任何一次**。**這一條不靠記憶、不靠自述，是 git 物件本身。**
+
+### ③ 環境獨佔的**前提斷言**（FINDING-B：不獨佔就別開始跑）
+
+| 檢查 | 指令 | 實得 |
+|---|---|---|
+| 有無別輪演練在跑 | `Get-CimInstance Win32_Process`＋`assert_single_instance()` 自檢 | **0 個** `test_deploy_129_drill` 進程（**演練自己也判定可開跑，未拒跑**）|
+| 同機其他 python 進程是誰 | 逐 PID 讀 `CommandLine` | **4 個，全是 `flask_backend\serve.py`／`watchdog.py`**（PID 9044／3956／29392／16808）——**不是演練進程**，`assert_single_instance()` 的比對字串命中不到 |
+| port 5000 | `netstat -ano` | **有人聽（PID 3956）→ 全程未碰**（演練用**隔離 port 5799**，程式頂端 `assert SIM_PORT != 5000` 硬鎖）|
+
+★**據實記錄（不粉飾）**：本機 port 5000 上**確實有一個 serve.py 在跑**（本機模擬服務，**非 ME129**）。
+**本輪全程未碰它**——演練隔離在 port 5799 + `D:\atlas_sim129`，且 `kill_sim_pythons()` 只殺
+cmdline 含 `atlas_sim129` 的進程（上述 4 個都不含）→ **不會誤殺**。
+
+### ④ 對 committed blob 重跑的**實得**（★輪 9 要的就是這個數字）
+
+```cmd
+set ATLAS_LEAK_VOCAB=D:\smartpn-secrets\leak_vocab.txt
+set ATLAS_RECON_DIR=D:\smartpn-secrets\real_db_for_recon
+set ATLAS_FIXTURE_DB=D:\smartpn-secrets\real_db_for_recon\me129_atlas.db.db
+set ATLAS_DRILL=1
+python test_deploy_129_drill.py
+```
+
+| 項 | 實得 |
+|---|---|
+| **結果** | **`結果：64/64 綠，0 紅`** |
+| **退出碼** | **exit 0** |
+| 含演練 4 全部四項 | **是**（4 真登入 200/role=admin、4a 403 `not_approved`、4b 200 `migrated=True`、4c 409 `rolled_back=True`）|
+| 含 RED-1～6b 紅向實證 | **是**（RED-1 `import flask` exit 1 → `verify_import()`=False；RED-1b 裝回轉綠）|
+
+### ⑤ R14 收工後再取一次指紋：**證明跑的過程中沒有人動它**
+
+| 量測 | 實得 |
+|---|---|
+| 跑**之前** `git hash-object` | `fa3444a2d02faa1600d0e771ef33208fd18ba903` |
+| 跑**之後** `git hash-object` | **`fa3444a2d02faa1600d0e771ef33208fd18ba903`（相同）** |
+| 跑完 `git status --short` | **空輸出（仍乾淨）** |
+| 跑完 vs `e8603a1` blob | **相同** |
+
+→ **結論（三段合起來才成立，缺一不可）**：
+  **跑之前**的那份 ＝ `e8603a1` 的 blob（①②）→ **獨佔環境**下跑（③）→ 實得 **64/64 綠 0 紅 exit 0**（④）
+  → **跑之後**那份**仍是同一個 blob**（⑤）。
+  **∴「64/64 是 `e8603a1` 這份檔案跑出來的」已可否證地成立**，不再是「可疑而無法否證」。
+
+★**若本輪重跑不是 64/64，本段就會照實寫實得多少**（R8：不寫「已完成」、不為了對上舊數字調斷言）。
+  **實得就是 64/64**，故照寫 64/64；**未改動 `test_deploy_129_drill.py` 一個位元**（blob 前後相同即為證）。
 
 ## 3. ★★ 零損失斷言的口徑（R10；稽核請看這段）
 
@@ -2133,8 +2209,50 @@ python test_schema_single_source.py                    → T4：16 支，重複=
   **「零損失」的定義是「沒變少」，不是「等於某個定值」。**
 
 **期望值來源（A4）**：本批的零損失比對**不寫死任何數字**——`fingerprint()` 在**動手之前**現場量一次
-（R14：用「動手之前」取的指紋），跑完再量一次比對。表數期望取 `release_gate.expected_schema()` **實算**
-（實得**期望 42 張、實得 45 張**，多 3 張執行期表依守門慣例放行），**未寫死 41/42**。
+（R14：用「動手之前」取的指紋），跑完再量一次比對。表數期望取 `release_gate.expected_schema()` **實算**，
+**未寫死 41/42**。
+
+### ★★ 表數口徑（R10；**稽核輪 9 判 A2 紅就是這裡，判得對**）
+
+**輪 9 之前紙上兩個數字互斥**：第 2 節第 4 項寫「表 39→**44**」，第 3／4 節同一場真跑寫「39→**45**」。
+**「44」是舊值、是錯的**（無任何口徑能得出 44）。**本輪重新實測，全段統一為 39→45**，口徑如下。
+
+**本專案的表數一律有兩種口徑，本段全部採【口徑 A】**：
+
+| 口徑 | 定義 | 實測（本輪重量） |
+|---|---|---|
+| **【口徑 A】不含 `sqlite_sequence`**（★**本段所有表數皆此口徑**）| `sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'` | fixture 進場 **39** → migrate 後 **45** |
+| 【口徑 B】含 `sqlite_sequence` | `sqlite_master WHERE type='table'` | fixture 進場 **40** → migrate 後 **46** |
+
+**為什麼統一採口徑 A**：本批三個量測點**本來就都是口徑 A**，紙上的 44 只是抄錯——
+- `_deploy_129.fingerprint()`：`name NOT LIKE 'sqlite_%'` → **39 / 45**
+- `me129_first_update.actual_tables()`：`name NOT LIKE 'sqlite_%'` → **45**
+- `release_gate.expected_schema()`：`if t.startswith('sqlite_'): continue` → **42**
+
+**本輪重量實得（可複跑，指令與實得數字如下）**：
+
+| 量測 | 指令 | 實得 |
+|---|---|---|
+| 期望表數（本分支）| `release_gate.expected_schema()` 實算 | **42**（口徑 A）|
+| 期望表數（`dd4ee0c`＝演練實際部署的 `origin/release`）| 同上，取 `dd4ee0c` 的三份真相來源實算 | **42**（口徑 A；**與本分支一致**）|
+| fixture 進場 | `sqlite_master` 直接數 | **39**（口徑 A）／ **40**（口徑 B）|
+| migrate 後 | 同上，對 `D:\atlas_sim129\...\atlas.db` | **45**（口徑 A）／ **46**（口徑 B）|
+
+**「多 3 張執行期表」的算式（口徑 A 下對得上；輪 9 指出用 44 對不上，指得對）**：
+**45（實得）− 42（期望）＝ 3**，且**實測 `expected − actual` ＝ 空集合（一張不缺）**。
+這 3 張具名列出（**不是「大約 3 張」**）：**`db_identity`、`ie_cell_part`、`schema_migrations`**
+——皆為**執行期**建立（`serve.py` 開機 `init_db()`／migrate 自己的記帳表），
+**不在 `schema.sql` ＋ `MIGRATIONS` 裡**，故 `expected_schema()` 算不到它們，屬**多出來的**，依守門慣例放行
+（`check_schema` 明文「只驗『該有的有沒有』，多出來的一律放行」）。
+
+★**口徑 B 為什麼會多 1**：唯一的差額就是 **`sqlite_sequence`**（SQLite 對 `AUTOINCREMENT` 自建的內部表），
+兩個時點都在 → 兩邊各 +1（39→40、45→46），**不影響「多 3 張」的算式**。
+
+★**「零損失」不含表數（口徑，避免誤讀）**：`same_fp()` 只比 **`ie_process` 列數／actual-header 數／Σ actual**
+**三項**（原始碼：`all(a[k]==b[k] for k in ('ie_process_rows','actual_headers','actual_sum'))`），
+**表數是併排列出的參考值、不是零損失斷言的一部分**。
+故第 4 節演練 3 出現「前 39 表／後 40 表」**不是零損失失敗**——三項指標前後完全相同，
+差的那一張是還原後執行期重建的表（**只加不改**，R2）。**據實記錄，不粉飾。**
 
 ## 4. 關鍵斷言（含實得數字）
 
@@ -2144,12 +2262,12 @@ python test_schema_single_source.py                    → T4：16 支，重複=
 | | 部署 exit==0 | **exit 0**、畫面 `[OK] 部署成功` |
 | | 橋到 origin/release | **HEAD=dd4ee0c ＝ origin/release** |
 | | **健康頁真 HTTP 200** | **status=200** `{"ok":true,"version":"1.6"}`（**隔離 port 5799，絕不用 5000**）|
-| | **零損失** | 前 `10295／18／1836.18／39 表` → 後 `10295／18／1836.18／45 表`（**三指紋相同**）|
+| | **零損失** | 前 `10295／18／1836.18／39 表` → 後 `10295／18／1836.18／45 表`（**三指紋相同**；★表數為**口徑 A**＝不含 `sqlite_sequence`，且**表數不是零損失斷言的一部分**——見第 3 節「表數口徑」）|
 | | 烙印真的發生 | `db_identity.kind='production'`（前提先驗：該表是**單列具名欄** `['id','kind','db_uuid','branded_at','metrics']`）|
 | **演練3** 失敗回滾 | 非 0 退出（D-37）| **exit 1** |
 | | **無人化**（D-35）| 畫面**無任何** `[y/n]`／「請確認」／「按任意鍵繼續」 |
 | | 程式碼回錨點 | **HEAD=6d20a02 ＝ 錨點 6d20a02** |
-| | **DB 指紋 before==after** | 前後皆 `10295／18／1836.18` |
+| | **DB 指紋 before==after** | 前後皆 `10295／18／1836.18`（**零損失三項相同＝綠**）。★**據實併記**：同一場的**表數**為 **39 表 → 40 表**（口徑 A），**非零損失失敗**——`same_fp()` 只比三項，表數不在內；差的一張是還原後**執行期重建**的表（只加不改／R2）。**口徑見第 3 節。** |
 | | 本包回復安全態三項 | 還原-1/2/3 **全 [OK]**（服務存活狀態 進場前=False ／ 還原後=False）|
 | **演練4** 真按更新鍵 | 真 HTTP 登入 | **status=200，role=admin** |
 | | **4a 未核可→擋** | **403**，`reason=not_approved`，`approved=c83907c` vs `remote=dd4ee0c`；**被擋時服務照跑、DB 指紋未變** |
@@ -2189,6 +2307,9 @@ python test_schema_single_source.py                    → T4：16 支，重複=
 - **FINDING-D（本棒新增，工作區）**：本工作區**被兩個 session 同時編輯**——本 session 撰寫中的
   `test_deploy_129_drill.py` 多次被第三方就地修改（hermeticity 斷言、drill2 診斷、RED-6 前提等）。
   **本 session 未回退任何一處**（那些修改與本 session 的方向一致且正確）。**據實記錄，供中樞判斷工作區共用政策。**
+  → ★**輪 9 判 A1 紅：FINDING-D 自承檔案被第三方多次就地修改，本批卻拿不出「跑出 64/64 的那份 ＝ `e8603a1` 裡的那份」的指紋證明。判得對**
+    ——那正是 FINDING-B 方法學（「環境不獨佔就別開始跑」）與 **R14**（驗收要用動手之前取的指紋）指著的形狀：
+    **可疑而無法否證 ＝ 紅**，不是「我知道沒事」就能過。**修法＝對 commit 的 blob 重跑，見下段。**
 - **本地 `release` 落後 27 個 commit 且不含 `me129_first_update.py`**（第 5 棒發現，本棒獨立踩到）：
   演練的模擬 origin 必須餵 **`origin/release`（dd4ee0c）**，餵本地 `release`（37f6c56）＝
   演一個 **129 永遠不會拉到的版本**。已在演練裡**寫成前提斷言鎖住**
