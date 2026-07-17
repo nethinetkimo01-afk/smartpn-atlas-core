@@ -2240,27 +2240,68 @@ python test_schema_single_source.py                    → T4：16 支，重複=
 
 - **分支**：`r129-deploy-pack`（自 `main` = `3edca31` 開出）
 - **交付 commit**：`e8603a1` — `deploy_129/`（`deploy_129.bat`／`_deploy_129.py`／`OPERATIONS_129.md`／`wheels/` 18 個 wheel）＋ `test_deploy_129_drill.py`
-### commit 鏈（每一顆的角色與真實 sha；**不寫「HEAD＝」「其後一顆」「見文末」這類會過期或指路的寫法**）
+### ★ 基準點：`3edca31` 與 `52d701f` 各是什麼（稽核輪 4 判 A5／A7 紅的就是這裡，判得對）
 
-| # | sha | 角色 | 內容範圍 | **②口徑 leak 實得（逐顆落地後實掃）** |
-|---|---|---|---|---|
-| 1 | **`e8603a1`** | 交付 | `deploy_129/`（`deploy_129.bat`／`_deploy_129.py`／`OPERATIONS_129.md`／18 個 wheel）＋ `test_deploy_129_drill.py` | **掃 22 檔，`TOTAL_HITS=0`** |
-| 2 | **`cd2533c`** | 批段落記帳 | `STATUS.md`（本段）| **掃 23 檔，`TOTAL_HITS=0`** |
-| 3 | **`5c29f3a`** | 稽核輪 1 修紅（A5）| `STATUS.md` 純文字 | **掃 23 檔，`TOTAL_HITS=0`** |
-| 4 | **`b640344`** | 輪 2 補登 | `STATUS.md` 純文字 | **掃 23 檔，`TOTAL_HITS=0`** |
-| 5 | **本段所在的 tip** | 稽核輪 3 修紅（A5）| `STATUS.md` 純文字 | **未掃**（見下方「為什麼第 5 格不填 sha」）|
+輪 4 之前本段**同時存在兩個基準點且都沒定義**：第 9 節寫「自 `main` = `3edca31` 開出」，
+而 leak ②口徑與複核指令用 `52d701f` → **紙上無法判定本批的 commit 範圍**，
+「逐顆 0-hit」涵蓋不涵蓋全部變更**無法複核**。**這是 R18 第 1 條（改基準要全段掃舊值）第三次在本段落失守。**
 
-**上表 1–4 的掃描實跑**（一次跑完四顆，可複跑）：對每個 sha 取 `git diff --name-only 52d701f..<sha>`
-的每一個檔，讀 `git show <sha>:<檔>` 的**實際內容**跑 `scan_text`（vocab ＝ **279 詞**，D-07 聯集口徑）。
-**實得：`vocab=279 詞`；四顆分別 22／23／23／23 檔；`TOTAL_HITS=0` × 4；`SCAN_EXIT=0`。**
+**機械實得（可複跑）**：
 
-★**宣稱範圍 ＝ 實得範圍（稽核輪 3 判 A5 紅的就是這件事，判得對）**：
-輪 3 之前這裡寫「1–4 每一顆 0-hit」，但實得**只給了 `cd2533c` 與 `5c29f3a` 兩顆**，
-`e8603a1`／`b640344` **拿不出數字** ＝ **涵蓋範圍大於實得範圍**——又是「先有宣稱、後無掃描」。
-稽核員並指出 `b640344` **不受第 5 格那個「不動點不存在」的豁免保護**（`5c29f3a` 就是做對的樣板，照做即可）——**這一點它完全正確**。已補掃四顆，**現在上表每一格的宣稱都有對應實得**。
+| 事實 | 指令 | 實得 |
+|---|---|---|
+| 分支開出時的 main | — | **`3edca31`**（agent 派工當下的 main）|
+| `52d701f` 的 parent | `git rev-parse 52d701f^` | **`3edca31`** |
+| `52d701f` 是否在本分支上 | `git merge-base --is-ancestor 52d701f r129-deploy-pack` | **是** |
+| 現在的 main | `git rev-parse main` | **`52d701f`** |
+| **本批 merge-base** | `git merge-base main r129-deploy-pack` | **`52d701f`** |
+
+**兩者都是真的，關係是**：分支確實自 `3edca31` 開出；**其後指揮官的記帳 commit `52d701f`
+（D-35/36/37 + R20）落在本分支上**——★**那是指揮官的派工失誤**：派 subagent 時**未給 worktree 隔離**，
+它在共用工作區開了本分支並 checkout，導致記帳 commit 落在分支而非 main。
+處置：`git branch -f main 52d701f`（**因 `52d701f^ == 3edca31 == 當時的 main`，是純 fast-forward**；
+**未 force-push、未動 HEAD、未干擾執行中的 agent**）→ **main 現在 == `52d701f` == 本批 merge-base**。
+
+→ **全段統一基準點 ＝ `52d701f`**（＝ 現在的 main ＝ merge-base）。
+**本批的變更 ＝ `52d701f..r129-deploy-pack`。** `3edca31` 只是歷史起點，**不是本批的比較基準**。
+
+### commit 鏈（**範圍式，不逐顆列舉**——列舉會被自己的修紅 commit 追著跑，輪 2／輪 3 各失守一次）
+
+**實跑指令（可複跑，不含任何寫死的 sha 清單）**：
+```
+git rev-list --reverse 52d701f..r129-deploy-pack        → 取本批全部 commit
+對每一顆：git diff --name-only 52d701f <sha> 的每個檔 → git show <sha>:<檔> 的實際內容 → scan_text（279 詞 vocab）
+```
+
+**實得（掃描當下 tip ＝ `5436249`）**：
+
+| commit | 掃描檔數 | TOTAL_HITS |
+|---|---|---|
+| `e8603a1` 交付（`deploy_129/` + 18 wheel + `test_deploy_129_drill.py`）| 22 | **0** |
+| `cd2533c` 批段落記帳 | 23 | **0** |
+| `5c29f3a` 輪 1 修紅 | 23 | **0** |
+| `b640344` 輪 2 補登 | 23 | **0** |
+| `d81cc9a` 輪 2 修紅（A7）| 23 | **0** |
+| `5436249` 輪 3 修紅（A5）| 23 | **0** |
+| **合計** | **6 顆全部** | **`GRAND_TOTAL_HITS=0`，`SCAN_EXIT=0`** |
+
+★**宣稱範圍 ＝ 實得範圍**（輪 3 判 A5 紅、輪 4 再判 A5 紅，**兩次都判得對**）：
+- 輪 3 之前寫「1–4 每一顆 0-hit」，實得**只有兩顆** → 涵蓋範圍 > 實得範圍。
+- 輪 4 之前基準點沒定義（`3edca31` vs `52d701f` 並存）→ **22／23 檔是否涵蓋全部變更無法複核**。
+- **現在**：基準點統一為 `52d701f`（上表已定義），範圍 `52d701f..r129-deploy-pack`
+  **由 `git rev-list` 機械取出、不靠我列舉**，**掃描當下存在的 6 顆全部有實得**。
+
+★**逐顆掃而不是只掃 tip 的理由（R1）**：「新 commit 刪除不夠——歷史裡還在」。
+只掃 tip 會漏掉「中間某顆曾含真名、後來被刪」的情形。故**逐顆掃該顆的檔案內容**。
 
 - **可追終點 ＝ ref `r129-deploy-pack`**（push 後 `origin/r129-deploy-pack` 與之一致）。
-  複核指令（可複跑）：`git log --oneline 52d701f..r129-deploy-pack`
+  **複核指令（可複跑，基準點與上表一致 ＝ `52d701f` ＝ merge-base ＝ main）**：
+  ```
+  git merge-base main r129-deploy-pack        → 應得 52d701f（本批基準，已定義於上表）
+  git log --oneline 52d701f..r129-deploy-pack → 本批全部 commit
+  ```
+  ★**基準點只有一個**：`52d701f`。`3edca31` 是 `52d701f` 的 parent／分支開出時的 main，
+  **不是本批的比較基準**（輪 4 判 A7 紅就是因為兩者並存且未定義——判得對，已統一）。
 - **未 merge、未 push release、未碰 RELEASE_GATE、未碰 ME129**（分流②全數留待放行）
 - ★**未 commit 的他人檔案**：工作區內 `HUB_PROTOCOL.md`／`CLAUDE.md`／`00_HANDOFF/MACHINES.md`
   有**非本 session 的未提交改動**（D-38／R21 台帳，屬指揮官記帳）→ **本 session 未 commit、未回退**，原樣留在工作區。
