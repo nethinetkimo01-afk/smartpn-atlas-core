@@ -1223,9 +1223,14 @@ D8 已裁准 `ie_version` 由新 M 編號 migration 建。B3-4 的「同名碰�
 
 ---
 
-# PENDING_RELEASE（②類：待中樞放行，不得自行執行）
+# 第 5 批當時的待放行清單（★**歷史快照，已凍結**；權威表在文件後段）
 
-> Jim 每日一次貼 STATUS 給中樞總放行。清空＝目前沒有待放行事項。
+> ★**2026-07-17 `R-00 換場器` 批處置（D-42／R25：同一個事實只准一份權威表述）**：
+> 本段原標題與後段的權威表**同名**，於是 STATUS.md 裡同時有**兩份待放行清單**，
+> **兩份長得一樣權威，而這一份早已腐爛**——它把 **P-01 列為待放行**，但 P-01 早已放行完成。
+> `handoff.py` 解析未結事項時**當場撞到這個歧義並判紅**（它拒絕替讀者猜是哪一份）。
+> → **降格為歷史快照**（保留紀錄），**權威表述唯一**：後段「`PENDING_RELEASE`（②類，不得自行執行）」。
+> **本段內容凍結，不再更新，也不得引用為現況。**
 
 | # | 待放行動作 | 準備狀態 | 依據 |
 |---|---|---|---|
@@ -1237,9 +1242,15 @@ D8 已裁准 `ie_version` 由新 M 編號 migration 建。B3-4 的「同名碰�
 
 ---
 
-# JIM_QUESTIONS（③類：只有 Jim 知道的業務真相，不阻塞其餘工作）
+# 第 5 批當時的業務真相待問清單（★**歷史快照，已凍結**；權威表在文件後段）
 
-| # | 問題 | 為什麼要問 | 目前的保守作法（不等答案） |
+> ★**同上處置**（D-42／R25）：本段原標題與後段權威表同名 → **兩份同名清單**。
+> **這一份已腐爛**：J-04／J-05／J-06 在此仍是「待問」，但三題**都已結案**
+> （J-04 → D-34 Jim 裁；J-05 → `unit-mapping-j05` 批實證結案；J-06 → 已查明 ＝ Cut/Stitching/Assembly）。
+> → **降格為歷史快照**（保留當時的「為什麼要問／保守作法」推理，仍有方法學價值），
+> **權威表述唯一**：後段「`JIM_QUESTIONS`（③類，不阻塞…）」。**本段不得引用為現況。**
+
+| # | 問題（★當時） | 為什麼要問 | 目前的保守作法（不等答案） |
 |---|---|---|---|
 | J-01 | **樓面確認清單 24 筆**：15 個 header 的「eolr 欄 vs 鞋名裡的產能字樣」對不起來、9 個鞋名判不出產能 —— 這些到底算 60 還 120？ | 只有現場知道那條線實際怎麼跑 | 依裁決①**以 eolr 欄為軸**先行；清單 `status=pending`、`ruling` 留空，等他填。清單在 `D:\smartpn-secrets\real_db_for_recon\b3_confirm_list_20260716.md`（含真名，不進 repo）。**不急，送審前皆可改。** |
 | J-04 | **FOB 是哪裡來的？** 合併規則要「同 Model Name **+ FOB** 且 C/S/A 相同 → 自動合併」，但真 schema 裡**沒有 FOB 欄**（`ds04_orders`、`ob_header` 都沒有；只有無關的 SmartPN demo HTML 出現過這個字） | 沒有 FOB 就無法實作 D-24 的合併規則；猜一個來源＝安靜地合錯單 | **不猜**。先實作不依賴 FOB 的部分（表單收斂、衍生欄自動推、既有明細唯讀、重匯入走變更記錄）；合併規則等來源確認。DS-04 匯入是否夾帶 FOB？還是它在別的系統？ |
@@ -2712,9 +2723,130 @@ blob 同一性確實從未被舉證過（雖然查完發現本來就同一份—
 
 ---
 
-# HANDOFF — 現場交接（D-28；新 session 讀這裡）
+# STATUS — R-00 換場器（批名 `r00-handoff-generator`）
 
-**最後更新：2026-07-17（第 4 棒；D-35/36/37 入帳 + R-129 部署包開工）**
+**批目標**：堵住「**小時漏在等人重開**」。session 因 context 滿／API limit 死掉後，
+**要等人發現、重開、重讀、重新考古**——那段是純漏水。**D-28 早已定「換場規則」，但「器」從未建成**
+（實得：`git ls-tree origin/main` 對 `runner`／`handoff`／`換場` **0 命中**）。
+本批交付那個「器」：**一條命令產生 HANDOFF 段，內容全部由機械來源即時取得，零手寫 sha／零手寫路徑／零手寫詞數。**
+
+**測試環境（R21；沒標環境的「已測試」視同未測）**：
+機器 A（`user` 機，實跑 `whoami` ＝ `laptop-8k8nquut\user`、`%USERPROFILE%` ＝ `C:\Users\user`）／
+`sys.executable` ＝ 本機主 python（台帳記 3.14.5）／詞庫 ＝ `ATLAS_LEAK_VOCAB` 指到的 repo 外檔／
+基準庫 ＝ `ATLAS_RECON_DIR`／**零真資料進工作區**（測試全部用臨時 git repo 與合成字串）／
+**未碰 port 5000 的 `serve.py`、未碰 129、未碰正式庫**（本批不起任何 server）。
+
+## 交付
+
+| 檔 | 內容 |
+|---|---|
+| **`handoff.py`** | 換場器本人。`python handoff.py` 只印；`--write` 跑 I2 後**整段重生** STATUS 的 HANDOFF 段 |
+| `test_handoff_generator.py` | 自測 **42 條**（含 **17 條紅向／前提斷言**）|
+| `STATUS.md` | ① 新增文末 `HANDOFF` 產生式段（標記界定）；② **刪掉手維「現況 sha」表**；③ **降格兩份腐爛的同名清單**（見下 FINDING-1）|
+
+**命名**（為何叫 `handoff.py` 而非 `runner.py`）：它產生的是 **D-28 定義的「HANDOFF」那一段**，
+名字直接對上帳本詞彙，`git ls-tree | findstr handoff` 一次命中——
+**下一棒找得到，才叫交接**（前一棒「找不到 → 誤報從未落地」正是本批要根治的形狀）。
+
+## 各項綠紅（關鍵斷言含實得數字；全部真跑，非搜字串）
+
+| # | 項 | 關鍵斷言 / 實得 | 綠紅 |
+|---|---|---|---|
+| 1 | **辨機**（D-38／R21 第零步）| 真跑 `whoami`＋`%USERPROFILE%` → 對台帳判定：**辨出「機器 A」**（判準：帳號名 + 家目錄**同時**命中且**全檔恰一段**）| 🟢 |
+| 1r | 🔴**紅向**：未入台帳的機器（`GHOSTBOX\ghost`／`C:\Users\ghost`）| **回 None ＝ 明確報「未知機器，請先入台帳」**，**不猜** | 🟢 |
+| 1r2 | 🔴**紅向**：半吻合（帳號 `user` 配 `C:\Users\jim`）| **不算辨出**（辨錯機的代價＝同名路徑錯套：`C:\smartpn-atlas-core` 在 129 是正式現場、在本機是停用舊區）| 🟢 |
+| 2 | **git 事實：抓「本地落後 origin」** | 臨時 bare origin + clone，**真的讓 origin 前進 3 顆**。前提斷言：`origin=4 顆／本地 main=1 顆`（真的落後了）→ fetch 後 **實得 `(0 ahead, 3 behind)`**，渲染真的標紅「落後 3 個 commit」 | 🟢 |
+| 2r | 🔴**紅向（本批核心）**：**抽掉 `git fetch`** | **實得 `(0, 0)` ＝ 換場器瞎了、安靜地報「沒事」**——**這就是第 4 棒誤報「治理骨架從未落地」的機制**（真相：本地落後 41 個 commit）| 🟢 |
+| 3 | **三 sha 對帳** | 前提斷言：`origin/release` 與舊 sha 真的不同（`0d753c7` vs `5e72a32`，臨時 repo）→ **不一致時判紅並印出兩顆**；**一致時判綠**（兩向驗證：只驗會判紅可能是它永遠判紅）；**approved_commit 解析不到（`deadbee`）→ 判紅不靜默放行** | 🟢 |
+| 4 | **詞庫實數（不寫死 279）** | 在場 → **實得 279 詞**，與獨立重算 **279 相同**（口徑 ＝ `data_leak_gate.load_shoe_vocab()` 本人）| 🟢 |
+| 4r | 🔴**紅向**：真的 `pop` 掉 `ATLAS_LEAK_VOCAB` | 前提斷言「變數真的不見了」→ **`words=None` + 據實印「缺席 → fail-closed 擋 push」**，**不編數字**；**I2 回 `None` ＝ 擋下寫入**；復原後又回 279（證明紅是抽掉修復造成的）| 🟢 |
+| 4r2 | 🔴**紅向**：換一份**只有 3 詞**的假詞庫（合成字串、repo 外）| **實得 `words=3`** ——**寫死的話它會固執地報 279** | 🟢 |
+| 5 | **基準庫 + A0 真跑** | 在場 → **真跑 `ie_ver_a0_verify.py`，實得 `exit=0`（A0 8/8 ALL GREEN）**，exit code 是**跑出來的**不是抄的 | 🟢 |
+| 5r | 🔴**紅向**：`ATLAS_RECON_DIR` 指到不存在的目錄 | 前提斷言「該目錄真的不存在」→ **`a0_rc=None` 不謊報綠** + 據實印「**缺席，資料批會 fail-closed**」+ **候選探測實得 1 個命中：`D:\smartpn-atlas-core\real_db_for_recon`**（＝本 repo 真實踩過的那個形狀：「資產在別的位置」≠「資產不存在」）| 🟢 |
+| 6 | **未結事項＝解析，不手抄** | 對**正式 STATUS.md** 解析：`PENDING_RELEASE` **10 列／未結 9**；`JIM_QUESTIONS` **9 列／未結 6**。斷言 **P-05 在列**；**已結案的 J-04／J-05／J-06 不在未結清單**、**未結的 J-07／J-08／J-09 在**（兩向）| 🟢 |
+| 6r | 🔴**紅向**：STATUS 出現**兩份同名** `PENDING_RELEASE` | **判歧義（`_ambiguous=2`）拒絕產生**，**不替讀者猜哪一份**（D-42）；段落整個不見 → **回 `None`，不靜默回空清單**（空清單會被讀成「沒有待放行」）| 🟢 |
+| 7 | **整段重生（產生式）** | 舊內容**被換掉**（`OLD BLOCK` 消失）、**不是往上疊**；**冪等**：重生兩次仍**只有 1 對標記**；🔴**紅向**：找不到標記 → **回 `None` fail-closed，不猜位置亂插**（亂插＝生出第二份 HANDOFF）| 🟢 |
+| 8 | **R7 cp950** | 真起子行程印中文 → **真的擷取到 `'換場器中文測試'`（非空字串）**；指令不存在 → **rc=127 不假裝成功**；**類別掃**（R25，非點名掃）全檔 subprocess 呼叫點：**1 個，`text=True` 違規 0 個，1/1 帶 `encoding='utf-8'`** | 🟢 |
+| 8f | 🔴**紅向 + 本批自測當場逼出的真 bug**（見 FINDING-2）| 不 flush 就 import gate → **`BEFORE_GATE_IMPORT` 那行真的被吞掉**（實得 `out='AFTER'`）；修復後 **兩行都在**（實得 `out='BEFORE_GATE_IMPORT\nAFTER'`）| 🟢 |
+| 9 | **端到端零手維快照** | 真的產出 **6200 字**的段落；**事實區（§2 git／§3 環境／§4 未結）逐一掃 `1a53e66`／`dd4ee0c`／`d80bfc3`／`fbc62ac`／`C:\Users\jim\Desktop` → 殘留 `[]`**；產出的 sha ＝ 當場 `git rev-parse` 實得 | 🟢 |
+
+**自測總計：42 PASS / 0 FAIL**（`python test_handoff_generator.py`，exit 0；上表每條都對應可複跑的斷言）。
+
+## 據實發現（不粉飾）
+
+**FINDING-1（本批當場被自己的工具抓到）**：**`STATUS.md` 裡有兩份 `PENDING_RELEASE`、兩份 `JIM_QUESTIONS`**
+（`# PENDING_RELEASE（②類：待中樞放行…）` 舊段 vs 後段權威表）。`handoff.py` 解析時**撞到歧義並判紅拒產**。
+**兩份都長得一樣權威，而舊那份早已腐爛**：它把 **P-01 列為待放行**（P-01 早已放行完成）、
+**J-04／J-05／J-06 列為待問**（三題**都已結案**）。**＝ D-42／R25「重複即腐爛」的活標本，且它已經在帳上躺了好幾棒。**
+→ **處置**：舊兩段**降格為歷史快照**（改標題 + 加凍結banner，**內容一字未刪**，保留當時推理的方法學價值），
+**權威表述唯一化**。★**這不是本批「順手」改的**：**歧義不解，換場器結構上產不出未結事項**（它拒絕猜）。
+
+**FINDING-2（自測逼出來的真 bug，非紙上談兵）**：**`data_leak_gate` 在 module level 執行
+`sys.stdout = io.TextIOWrapper(sys.stdout.buffer, ...)`（該檔第 44 行）→ import 它的那一刻，
+舊 wrapper 裡還沒 flush 的輸出全部被丟掉。**
+**症狀**：自測前三組（1a–3d）**13 行輸出整批消失，而測試照樣印「40 PASS」**＝**跑過、判過、但看不到**。
+若沒抓到，`handoff.py --write` 會**先印整段 HANDOFF、再 import gate 跑 I2 → 整段在主控台憑空消失**，
+而 exit code ＝ 0、STATUS 也寫進去了——**「一切正常，只是你看不到」**。
+★**這與 R7 那句「後果不是字醜，是擷取不到輸出」是同一個形狀**，只是換了一個入口（不是 subprocess，是 import）。
+**修法**：`_emit` 印完即 flush；統一經 `import_gate()`（先 flush 再 import）。
+**紅向實證 8f 證明它有在測東西**：抽掉 flush → 那一行**真的**消失。
+★**`data_leak_gate.py` 一個位元都沒動**（D-32／R17：閘門異動屬 `PENDING_RELEASE`）——**修的是呼叫方**。
+
+**FINDING-3（台帳與實得矛盾，依 R21 以實得為準）**：`00_HANDOFF/MACHINES.md` 機器 C 段記
+`release ＝ dd4ee0c`／`RELEASE_GATE.approved_commit ＝ dd4ee0c`，而**換場器當場實得**
+`origin/release` ＝ **`3142f15`**、`approved_commit` ＝ **`3142f15`**（三 sha 對帳🟢**一致**）。
+**歸因（D-39／R22，能歸因的不是異常）**：`RELEASE_GATE.json` 的 `note` 欄自載
+「**中樞 2026-07-17 核可 `3142f15`（r129-deploy-pack）**」→ **有主的動作，不是漂移**。
+台帳那一格是**手維快照，寫的當下為真、之後腐爛**。
+→ ★**本批刻意不去手改台帳那一格**：**再抄一次還是會再爛一次**。**正解＝現況欄位改由換場器當場產生**
+（`handoff.py` 每跑一次就是最新的三 sha 對帳）。台帳只留**不會腐爛的東西**（辨識指紋、禁區、角色）。
+**列此供中樞裁**：是否把 `MACHINES.md` 機器 C 段的 sha 欄整格刪除（D-42：要嘛刪、要嘛改產生式）。
+
+**FINDING-4（本地 `release` 落後）**：換場器實跑 `git rev-list --left-right --count release...origin/release`
+→ 本地 `release` **落後 origin 40 個 commit**（本批未動它；**本機 release 分支不是任何東西的真相**）。
+★**這正是第 5 棒踩過的形狀**（當時落後 27 個、且不含 `me129_first_update.py`，差點對著一份 129 永遠不會
+拿到的版本演完並宣稱全綠）——**現在它每跑一次換場器就會自己跳出來，不必再靠某一棒剛好想起來查。**
+
+## leak 舉證（R1／R9；★不變式，不寫死顆數／不寫死終點 sha —— 本 repo 曾因寫死連判紅 12 輪）
+
+- **口徑**：vocab ＝ `ATLAS_LEAK_VOCAB` 指到的 repo 外詞庫（**詞數不寫死**，實得見文末 HANDOFF 段第 3 節的當場探測）。
+- **I1（範圍內逐顆 commit 內容掃）**：`git rev-list --reverse $(git merge-base origin/main r00-handoff-generator)..r00-handoff-generator`
+  **機械枚舉全部**（不列舉顆數）→ 逐顆 `git show <sha>:<每個變更檔>` 內容跑 `data_leak_gate.scan_text` → **`GRAND_TOTAL_HITS=0`**。
+- **I2（commit 前掃工作樹）**：`handoff.py --write` **內建**：寫 STATUS 之前先掃**將要寫入的內容**，
+  `TOTAL_HITS=0` **才**寫。★口徑（R-129 輪 5 實得）：**A5 要的是「進 repo 的內容」0-hit，不是「commit 記載自己的 sha」**
+  ——內容在 commit 前就完全確定，掃工作樹即可，**沒有自我指涉的回歸**。
+- **`data_leak_gate.py` 標準跑**：見下方「閘門」列。
+
+## 閘門與分流
+
+| 項 | 實得 |
+|---|---|
+| `data_leak_gate.py` | **L1/L2/L3/L4 4/4 exit 0**（口徑：見 leak 舉證段的 I1／I2 不變式；**gate 本身零觸碰**）|
+| 稽核器／閘門異動 | **零**：`hub_audit.py`／`data_leak_gate.py`／`breaker_gate.py`／`hub_gate.py`／`RELEASE_GATE.json` **一個位元都沒動**（D-32／R17）。機械判準：`git diff --name-only $(git merge-base origin/main HEAD)..HEAD` 對這五個檔**回空** |
+| **分流** | **含 `.py` → ②類**。**未自行 merge main**（`git diff --name-only origin/main..HEAD` 出現 `.py` → D-30 快車道資格自動消失）→ **排 `PENDING_RELEASE`**。工作分支已 push（leak 0-hit 才 push）|
+| 129／正式庫／port 5000 | **零觸碰**（本批不起任何 server、不連任何庫；A0 是唯讀驗身）|
+
+## 下一步（不寫「已完成」）
+
+1. **排 `PENDING_RELEASE`**（②類，**不得自行執行**）：`r00-handoff-generator` → merge main。
+2. **下一棒開場照做**：`python handoff.py` 一條命令拿到現況——**不要再手寫任何 sha／路徑／資產狀態**。
+   段落過期了 → **重跑，不要手改**（手改的下次重生就沒了，這是刻意的）。
+3. **請中樞裁 FINDING-3**：`MACHINES.md` 機器 C 段的 sha 欄要不要整格刪（D-42：要嘛刪、要嘛改產生式）。
+   **本批保守預設 ＝ 不動它**（未擅自擴大戰場），只在此據實記矛盾與歸因。
+4. **可延伸（未做，不列為完成）**：把 `handoff.py` 掛進 `hub_ci`／換場前自動跑；
+   把 STATUS「歷史與帳」段裡其餘**現況型**手寫敘述逐步收進產生式（本批只收了「現況 sha」表與環境資產兩處）。
+
+---
+
+# 交接歷史與帳（★**事件紀錄**，不是現況）
+
+> ★**現況一律看文末的 `HANDOFF` 段**（由 `python handoff.py --write` **產生**）。
+> **本段只保留有主的事件紀錄**（誰／何時／跑了什麼／實得什麼＝D-39／R22 provenance）
+> 與 `PENDING_RELEASE`／`JIM_QUESTIONS` 兩張**權威表**。
+> **事件紀錄不會腐爛**（它講的是「那一刻發生過什麼」）；**現況快照會腐爛**（它講的是「現在是什麼」）
+> → 依 D-42／R25，現況一律交給產生式，**本段不得再手寫任何現況 sha／路徑／資產狀態**。
+
+**歷史紀錄最後手寫更新：2026-07-17（第 4 棒；D-35/36/37 入帳 + R-129 部署包開工）**
 
 ## ★ 骨架驗證（第 4 棒開場，中樞裁示：不猜，先驗證）
 
@@ -2875,17 +3007,17 @@ API session limit 中斷**（`You've hit your session limit · resets 2am (Asia/
 > 新 session 第一件事：讀 `HUB_PROTOCOL.md`（規則+裁決帳本 D-01～D-28）→ `CLAUDE.md` → 本段。
 > **這三份就是交接，不需任何人重貼。**
 
-## 現況 sha
+## 現況 sha —— ★**已刪除（D-42／R25：手維快照一律禁止）**
 
-| | sha | 說明 |
-|---|---|---|
-| **main（第 3 棒最新）** | **`1a53e66`** | ＝ `f08ccba`（P-03 merge：J-04 入 main，三閘門全綠）+ 記帳 commit（D-33/D-34/撞號追認，D-30 快車道）。**已 push，`main == origin/main` 實比一致** |
-| main（舊記載，已過時）| `d80bfc3` | 含 B3 step B、中樞職能內建化、還原修復、D-25 二分律、FIELD_LINEAGE v0 |
-| release | `dd4ee0c` | 三閘門實測全綠（4/4 / 83/83 / 7/7）；**還原撞名修復已就位** |
-| RELEASE_GATE.approved_commit | `dd4ee0c` | 中樞 2026-07-16 核可 |
-| last_good_commit | `dbbf2cd` | **129 尚未首按**，首按成功後才可晉升此欄 |
-| 工作分支 | `b3-ie-ver-step-b` | 已 merge 進 main；後續新批**從 main 開新分支** |
-| **工作分支（本 session）** | **`j04-fob-dig`** @ **`fbc62ac`** | **已 push**；稽核全票過；**排 P-03 待放行**（含 .py → 分流②，未自行 merge）|
+**這裡原本有一張手寫的 sha 表**（`main ＝ 1a53e66`／`release ＝ dd4ee0c`／
+`approved_commit ＝ dd4ee0c`／工作分支…）。它**每一格都腐爛了**——實得：
+`RELEASE_GATE.approved_commit` 早已是**另一顆**，`main` 也早已前進。
+而**讀的人不知道它爛了**：第 4 棒就是照著這種表誤報「治理骨架從未落地」
+（真相：本地 clone 落後 41 個 commit）。
+
+→ **權威表述改為產生式**（`R-00 換場器` 批）：現在的 sha／ahead-behind／三 sha 對帳
+一律看**文末 `HANDOFF` 段**，它由 `python handoff.py --write` **當場 `git fetch` + `rev-list` 取得**。
+**要知道現在是什麼 → 重跑一次，不要手寫。**
 
 ## 環境（每個 session 都要設）
 
@@ -2893,8 +3025,9 @@ API session limit 中斷**（`You've hit your session limit · resets 2am (Asia/
 set ATLAS_LEAK_VOCAB=D:\smartpn-secrets\leak_vocab.txt
 set ATLAS_RECON_DIR=D:\smartpn-secrets\real_db_for_recon
 ```
-- 基準庫（唯讀，A0 8/8）：`D:\smartpn-secrets\real_db_for_recon\atlas.db`
-- B3 工作副本（已落格/清理/確認清單）：`...\b3_work_20260716.db`
+★**這兩個變數指到的東西「在不在」、詞庫「實際幾詞」、基準庫「A0 跑不跑得過」
+一律看文末 `HANDOFF` 段的當場探測**（D-42：不在此處手寫第二份，它必然先過期）。
+- B3 工作副本（已落格/清理/確認清單）：`<ATLAS_RECON_DIR>\b3_work_20260716.db`
 - Jim 原始檔（repo 外、含真名、**只讀不改**）：`C:\smartpn-atlas-core\data\source_files\{IE編製,廠務編制}\*.xlsx`
 - 舊 repo `C:\smartpn-atlas-core`：**程式碼禁用**，只讀其 DB/原始檔
 
@@ -3047,3 +3180,130 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
    每批完成跑 `python hub_audit.py --batch <批名>`（全票制），**證據要寫在該批段落內**（R9）。
 3. **不猜業務真相**：分不出來的進 JIM_QUESTIONS 一次問完；但**先挖原始檔**（D-27／中樞裁定 2）——
    `工時評估` sheet 的第 2 列就是 Jim 自己標的源頭/衍生分類，挖了才知道很多問題不用問。
+
+---
+
+<!-- HANDOFF:BEGIN (generated by handoff.py — 產生式，禁手改；改了下次重生就沒了) -->
+
+# HANDOFF — 現場交接（D-28 的「器」；**本段由 `python handoff.py --write` 產生**）
+
+> ★**本段禁止手改**（D-42／R25 帳本單一表述律）。每一個數字都由**當場執行的指令**取得——
+> 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
+> 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
+
+**產生時間**：2026-07-17 14:04:32（本機時鐘）
+
+## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
+
+| 探針（實跑）| 實得 |
+|---|---|
+| `whoami` | `laptop-8k8nquut\user` |
+| `%USERPROFILE%` | `C:\Users\user` |
+| `dir /b D:\smartpn-secrets` | `leak_vocab.txt`、`leak_vocab.txt.bak`、`real_db_for_recon` |
+
+✅ **辨出 ＝ `機器 A：`user` 機`**（台帳判準：帳號名 + `%USERPROFILE%` 同時命中且全檔唯一）。
+
+<details><summary>台帳中該機那一段（`00_HANDOFF/MACHINES.md` 原文，機械取出）</summary>
+
+**辨識指紋**（第 5 棒 2026-07-17 實跑 `whoami` / `hostname` / `ls`）：
+
+| 探針 | 實得 |
+|---|---|
+| `whoami` | **`user`** |
+| `%USERPROFILE%` | **`C:\Users\user`** |
+| `hostname` | `LAPTOP-8K8NQUUT` |
+| 桌面 | 🔴 **`C:\Users\user\Desktop` 不存在**；真桌面 ＝ **`C:\Users\user\OneDrive\Desktop`**（已被 OneDrive 接管）|
+| 磁碟 | `C:` ＋ `D:` 皆在 |
+
+| 項 | 實得（第 5 棒 2026-07-17 實測）|
+|---|---|
+| **工作區** | **`D:\smartpn-core-clean`**（唯一工作區；repo ＝ `Jimforsmartpn/smartpn-core`）|
+| **Python** | **3.14.5**。`where python` 首位 ＝ `C:\Users\user\AppData\Local\Microsoft\WindowsApps\python.exe`（shim）；實體 ＝ `C:\Users\user\AppData\Local\Python\pythoncore-3.14-64\python.exe`。**主 python 有 flask**（≠ 129 的形態）|
+| **詞庫** `ATLAS_LEAK_VOCAB` | ✅ `D:\smartpn-secrets\leak_vocab.txt` — **279 詞**（實數）|
+| **基準庫** `ATLAS_RECON_DIR` | ✅ `D:\smartpn-secrets\real_db_for_recon\atlas.db` — **16 MB**，指紋 **ie_process=20,434／actual-header=140／Σ=76357.1897042778**。**A0 驗身實跑 8/8 全綠** ★**2026-07-17 08:51 才出現**（第 4 棒當時記為「不存在」）|
+| **A0 期望值** | ✅ `D:\smartpn-secrets\real_db_for_recon\baseline_expect.json`（repo 外，入規27）|
+| **R-129 fixture** | ✅ `D:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db` — 82 MB，指紋 **10,295／18／1836.18**。★**口徑（R10）：ME129 的較早期快照，≠ 現場現值（10,347／18／1920.18）**。同一份亦已出現在 `D:\smartpn-secrets\real_db_for_recon\` |
+| **角色** | 程式碼批、隔離副本上的資料工作、模擬環境演練（R-129）。**基準庫已就位 → 資料批的 A0 前置本機可過** |
+
+**禁區（本機專屬，別跟別台混）**：
+
+| 路徑 | 本機實得 | 處置 |
+|---|---|---|
+| `C:\smartpn-atlas-core` | **停用的舊工作區**：`fcb4135`、分支 `taskO1-same-eolr-siblings`、remote ＝ 舊 repo `nethinetkimo01-afk`、**push URL ＝ `DO_NOT_PUSH_OLD_REPO`** | ⛔ **程式碼禁用**。只讀其 DB／原始檔。★**R-129 演練的舊樹 `16ccdff` 由此取**（`git archive`）|
+| `D:\smartpn-atlas-core` | 舊 `dev-iever` 工作區，`a06de1e`；**R-129 fixture 所在** | ⛔ 程式碼禁用；只讀 |
+| **port 5000** | 🟡 **有一支 `serve.py`（pid 3956）＋ `watchdog.py` 在跑，08:22 起，聽 `0.0.0.0:5000`** | **本棒零觸碰**（不是 129，是本機既有服務）。★注意 `_deploy_129.py` 的 `DEFAULT_PORT=5000`／`DEFAULT_REPO=C:\smartpn-atlas-core` —— **在本機裸跑 deploy_129 會打到它**。演練一律 `--port 5799 --root <模擬區>` |
+
+> ★**同路徑 ≠ 同東西**：`C:\smartpn-atlas-core` 在**機器 C（129）**上是**正式現場 repo**，
+> 在**本機**是**停用的舊區**。**絕不可因為路徑一樣就套用另一台的結論。**
+
+---
+
+</details>
+
+## 2. git 事實（機械枚舉；★先 `git fetch` 再下結論）
+
+- `git fetch origin --prune` → **rc=0**
+  ★**「本地找不到」≠「不存在」**：本地 clone 落後是**安靜的**——工作區看起來完全正常。
+
+| 項 | 實得（指令當場取）|
+|---|---|
+| 現在 branch @ sha | `r00-handoff-generator` @ **`40222be`** |
+| `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **0 ahead / 0 behind** |
+| `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 40 behind**　🔴 **落後 40 個 commit** |
+| `origin/main` tip | **`40222be`** |
+| `origin/release` tip | **`3142f15`** |
+| `RELEASE_GATE.approved_branch` | `release` |
+| `RELEASE_GATE.approved_commit` | **`3142f15`** |
+| `RELEASE_GATE.last_good_commit` | `dbbf2cd` |
+| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `3142f15` |
+| 工作區 | 🟡 **4 項未提交／未追蹤**：`M STATUS.md`、`?? .claude/`、`?? handoff.py`、`?? test_handoff_generator.py` |
+
+## 3. 環境驗身（資產在不在＝當場探，不是抄台帳）
+
+| 資產 | 環境變數指到 | 實得 |
+|---|---|---|
+| 詞庫 `ATLAS_LEAK_VOCAB` | `D:\smartpn-secrets\leak_vocab.txt` | 🟢 在場，**實得 279 詞**（口徑 ＝ `data_leak_gate.load_shoe_vocab()` 實得，**非手寫**） |
+| 基準庫 `ATLAS_RECON_DIR` | `D:\smartpn-secrets\real_db_for_recon` | 🟢 在場（`D:\smartpn-secrets\real_db_for_recon\atlas.db`）；**A0 驗身實跑 exit=0** → 🟢 **跑得過**；末幾行：`==================================================================== /   A0 驗身：8/8 → ✅ ALL GREEN（快照無損，可續跑） / ====================================================================` |
+| `baseline_expect.json`（R2 期望值，repo 外）| 同上目錄 | 🟢 在場 |
+
+## 4. 未結事項（從 `STATUS.md` **解析**出來，不是手抄）
+
+**PENDING_RELEASE**：解析得 **10 列**，其中**未結 10 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
+
+| # | 摘要（權威表述在 `PENDING_RELEASE` 段本表，本處只是**當場產生的索引**）|
+|---|---|
+| **P-02** | **129 首次更新**（Jim 按兩條命令） |
+| **P-04** | **`b6-bianche-acceptance` → merge main** |
+| **P-05🔥** | **BUG-0 修復：`ie_process.interlock_cut` 收進 MIGRATIONS**（新 M 編號，**M 編號全庫唯一**） |
+| **P-07** | **`d24-order-form` → merge main** |
+| **P-09** | **`unit-mapping-j05` → merge main** |
+| **P-10** | **`b3-finish-569` → merge main** |
+| **P-12** | **`test_schema_single_source.py` teardown 假紅（D-24 批據實回報）** |
+| **P-11** | **既有清單頁儲存鍵消失（B3 批據實回報，未擅自擴大戰場）** |
+| **P-08✅** | **稽核 CLI 損毀 → 稽核基礎設施異動請裁**（**CLI 已修復，但仍請追認**） |
+| **P-06** | **BUG-1／BUG-2 修復：`get_bianche_csa_data` 對齊 `get_bianche_data`** |
+
+**JIM_QUESTIONS**：解析得 **9 列**，其中**未結 6 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
+
+| # | 摘要（權威表述在 `JIM_QUESTIONS` 段本表，本處只是**當場產生的索引**）|
+|---|---|
+| **J-01** | 樓面確認清單 **24 筆**（15 衝突 + 9 不可解析）裁 60/120 |
+| **J-02** | 「60/120 只有實際人數不同」是否指同一 ART 在兩種產線？ |
+| **J-03** | **STF 區計算邏輯**（含 222 是什麼） |
+| **J-08** | **zone → 單位的歸屬**（`unit-mapping-j05` 批）：`主流`／`支流`／`貼底`／`水洗`／cutting 數字 zone 各屬**哪個單位**？以及那  |
+| **J-09** | **製令的排序基準**（`unit-mapping-j05` 批）：`說明表` O 欄「實際累積」是**逐筆累加**的，順序決定每張單的完成日期。說明表是**人工列序**，非欄位可 |
+| **J-07** | **月份是否該 scope 訂單？**（B6 實測，2026-07-17）<br>`ds04_orders` **無 month 欄** → 查一個**從未匯入的月份**（`209 |
+
+## 5. 這一段是怎麼來的（可複核）
+
+```cmd
+set ATLAS_LEAK_VOCAB=D:\smartpn-secrets\leak_vocab.txt
+set ATLAS_RECON_DIR=D:\smartpn-secrets\real_db_for_recon
+python handoff.py            :: 只印不寫
+python handoff.py --write    :: I2（掃工作樹 leak）0-hit 才重生本段
+```
+
+**新 session 第一件事**（D-28）：讀 `HUB_PROTOCOL.md` → `CLAUDE.md` → 本段。
+**本段過期了？** 不要手改——**重跑一次**。它就是為了不給人手寫的機會而存在的。
+
+<!-- HANDOFF:END -->

@@ -30,8 +30,21 @@ whoami & echo %USERPROFILE% & dir /b D:\smartpn-secrets
 
 **這三份就是交接，不需要任何人重貼**：`HUB_PROTOCOL.md`（規則+裁決帳本）、本檔、
 `STATUS.md`（現場狀態，見文末 **`HANDOFF`** 段：分支/待辦/JIM_QUESTIONS/PENDING_RELEASE）。
-**新 session 第一件事：讀這三份再動工。** context 將滿時：把現場狀態寫進 STATUS 的 HANDOFF 段
-→ 直接開新 session。
+**新 session 第一件事：讀這三份再動工。**
+
+## ★ 換場器：`python handoff.py`（**別再手寫 HANDOFF**）
+
+```cmd
+python handoff.py            :: 只印：辨機 + git 事實（先 fetch）+ 資產驗身 + 未結事項
+python handoff.py --write    :: I2（掃工作樹 leak）0-hit 才把 STATUS 的 HANDOFF 段**整段重生**
+```
+
+- **開場**：跑 `python handoff.py` 一條命令拿到現況——**不必再考古**。
+- **context 將滿**：跑 `python handoff.py --write` → 直接開新 session。
+- ★**HANDOFF 段禁止手改**（D-42／R25）：它由指令當場產生，**手改的下次重生就沒了**（刻意的）。
+  **段落過期了 → 重跑，不要手寫。** 要改內容 → 改 `handoff.py`。
+  *理由（實得）*：手寫的 `main ＝ 1a53e66` 害下一棒誤報「治理骨架從未落地」（真相：本地落後 41 個 commit）；
+  手寫的出口路徑 `C:\Users\jim\Desktop` 在本機根本不存在。**手寫的事實會腐爛，而讀的人不知道它爛了。**
 
 ## 設計第一原則：源頭欄／衍生欄二分律（D-25）
 
