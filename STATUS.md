@@ -1402,7 +1402,35 @@ D8 已裁准 `ie_version` 由新 M 編號 migration 建。B3-4 的「同名碰�
 
 ## ★ 據實發現的問題（R8：與既有認知不符的發現不粉飾）
 
-### FINDING-B（**實質，影響 129 首按**）：`already_current`／200 在鏡像 release 的機器上**結構上不可達**
+### FINDING-B（**實質，影響 129 首按**）：`already_current`／200 在鏡像 release 的機器上**結構上不可達** → ★**已由 P-16 修復（D-32 授權，commit `725969f`）**
+
+> ★★ **P-16 已修（2026-07-18；本 worktree `r129-ops-hardening` @ `725969f`，未 push）——本段自給自足，稽核只看這裡即可。**
+>
+> **改了哪些檔**：
+> - `flask_backend/release_gate.py`：新增 `gov_gate()`＋常數 `GOV_BRANCH='main'`／`GATE_PATH_IN_TREE`；`check_release` 的 `approved` 來源**與被部署的樹解耦**。
+> - `test_release_gate_mirror.py`（新增測試檔）：拋棄式 git repo 的鏡像-release 真模擬，**14/14 綠**。
+> - `deploy_gate.py`：D1/D2 情境改走新 seam（**閘門相鄰，已顯著標明**；判定與安全性質不變，**5/5 綠**）。
+>
+> **修復語義一句話**：`remote = origin/release`；`approved` 改讀 **`origin/main`（治理分支，D-03 只由中樞填）樹上**的 `RELEASE_GATE.json.approved_commit`（不再讀被部署的 release 樹）；`remote == approved` 才算目標已核可，`local == approved` → `already_current`，否則 → `ok`。中樞核可 X 的流程「push release→X ＋ 在 main 上補一顆 commit 把 gate 填 X」中，那顆 main commit 在 X **之後**，其樹能合法地含有 X → **自我指涉悖論消失**。
+>
+> **INV 逐條怎麼守住**：
+> - **INV1（不自動更新到未核可）**：`ok`/`already_current` 只在 `remote(release tip) == approved(origin/main 的值)` 時可達；dev 把 release 推超前到 Y 而 main 仍核可 X → `Y != X` → `not_approved`，不放行。
+> - **INV2（鏡像機兩路徑可達）**：真模擬實跑到——見下「實得」。
+> - **INV3（fail-closed）**：治理 gate 讀不到/壞/未填 → `gate_unreadable`；`git fetch` 失敗 → `fetch_failed`；release 分支不存在 → `branch_missing`。全部 `ok=False`。
+> - **INV4（既有拒絕路徑未弱化）**：release 超前未核可、gate 壞、fetch 失敗均仍被拒（deploy_gate D1a/b/c＝5/5 綠；真模擬 3 條 fail-closed 全綠）。
+>
+> **真模擬實得（`test_release_gate_mirror.py`，拋棄式 git repo、不起服務不聽 port、無真資料）**：
+> - **FINDING-B 複現（把核可來源耦合回被部署的 release 樹）**：鏡像 HEAD＝核可版 `M`，仍 `reason=not_approved`（`approved=genesis`≠`remote=M`）＝確認修前 bug 存在。
+> - **`already_current` 可達**：鏡像 HEAD=核可版 → `reason=already_current`（實得 `approved=remote=local`＝同一顆 `M`，例：`a109928`）。
+> - **`ok` 可達**：鏡像落後（HEAD=舊版 `W`）＋目標已核可 → `ok=True reason=ok`（`approved=remote=M`，`local=W`，例 `local=08f6e6a`≠`M=a109928`，`can_update=True`）。
+> - **INV1/INV4 not_approved**：release 超前到未核可 `N`、main 仍只核可 `M` → `ok=False reason=not_approved approved=M remote=N`。
+> - **INV3**：治理 gate 壞 JSON → `gate_unreadable`；origin 不可達 → `fetch_failed`。均不放行。
+> - **紅向實證**：把 `GOV_BRANCH` 由 `main` 改回 `release`（＝抽掉修復、耦合回被部署樹）→ `already_current`／`ok` 兩情境**立刻雙雙回 `not_approved`**；還原 `main` → `already_current` 綠燈回來。**證明測試真在測這個洞、非永遠綠燈。**
+>
+> **迴歸**：`deploy_gate` D1/D2 隔離跑 **5/5 綠**（D1a `branch_missing`／D1b `not_approved`／D1c `gate_unreadable`／D2 `ok`／D2b `already_current`，全數保留）；leak **逐檔內容掃 TOTAL_HITS=0**（vocab 279）。
+> ★**`test_deploy_129_drill.py` 我未跑（據實）**：它用 **port 5799 ＋ 真 ME129 fixture DB**，兩者都在本任務**明令禁碰**之列；且該 drill 的**演練 4** 以「工作副本 gate」核可、**演練 6a-FINDING-B** 明文斷言「bug 未修（`reason=not_approved`＋自我指涉機械證明）」——**本修復必然使該兩演練變紅**（它們固化的是修前契約）。重寫演練 4／6 屬**閘門相鄰的驗收契約再造**，超出本任務最小足跡 → **列為殘留請中樞裁**（見 PENDING P-16）。
+>
+> ↓ 以下為修復前的原始根因診斷，保留不動（R8：誠實紀錄）。
 
 中樞的預期是「部署完 129 已在 `approved_commit` 上 → 預期已最新／200 路徑」。**該前提今日為假**：
 
@@ -1521,9 +1549,12 @@ I3 的詞源與掃描是**另外寫的**（repo 外 scratchpad），**沒有動�
 ## 下一步
 
 1. **等中樞放行 `PENDING_RELEASE` P-14／P-15**（本批 → main）。**不自行 merge、不推 release。**
-2. **請中樞裁 FINDING-B**（P-16）：`already_current` **結構不可達** → 129 首按後按更新鍵**必然**看到
-   「等待中樞核可」。要嘛改 `check_release` 的比對語義，要嘛接受該畫面並把它寫進預期
-   （操作卡已**依保守預設（D-31）**照後者寫，並明標「已知狀態（2026-07-17）」）。
+2. ~~**請中樞裁 FINDING-B**（P-16）~~ → ★**已修（2026-07-18，D-32 授權，worktree `725969f`）**：
+   `check_release` 的 `approved` 改讀 `origin/main` 治理分支（與被部署樹解耦），`already_current`／`ok`
+   兩路徑在鏡像 release 機上**已結構性可達**（真模擬 `test_release_gate_mirror.py` 14/14 綠，含紅向實證）。
+   **殘留**：`test_deploy_129_drill.py` 演練 4／6a-FINDING-B 固化修前契約，須在中樞環境重寫為修後契約
+   （見 PENDING P-16）。**未 push、未 merge**——含 `.py`＋閘門相鄰 → 排 PENDING P-16 待中樞複核 merge。
+   操作卡「等待中樞核可」畫面在中樞核可對齊後即會變為「已是最新」（修後語義）。
 3. **`last_good_commit` 本批未改**（照中樞裁定：129 尚未首按，填任何值都是假語義）。
    首按成功且中樞對帳後，由 Code 側提交晉升 `last_good=3142f15`（**129 永不 push**）。
 
@@ -3288,7 +3319,7 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 | P-02 | **129 首次更新**（Jim 按兩條命令）| 等 Jim 的 preflight 報告；腳本已在 release `dd4ee0c`；操作卡見上文「操作卡：129 首次更新（Jim 視角）」 |
 | **P-14** | **`r129-ops-hardening` → merge main**（R-129 兩項加固）| 分支已 push。**驗收閘門 `test_deploy_129_drill.py` 96/96 綠 0 紅**（★環境 R21：`user` 機模擬 129、隔離 port 5799、隔離區 `D:tlas_sim129`、fixture `me129_atlas.db.db` 實測 10,295/18/1836.18 ＝ **較早期快照，≠ 現場現值**）。leak 不變式 **I1=0／I2=0**。**未動 `hub_audit`／`data_leak_gate`／`breaker_gate`／`hub_gate`／`RELEASE_GATE.json` 一行**。含 `.py` → 分流② |
 | **P-15** | **129 首次更新：Jim 動作數 ＝ 1**（只執行 `deploy_129.bat`）| 取代 P-02 的「按兩條命令」。**按鍵路徑已由腳本自動驗過**（D-35）；**按更新鍵改選配**（「想親眼看就按一次，不按也已驗過」）。★**前置＝ P-16**：未裁前現場會看到「等待中樞核可」（fail-closed，服務照跑）| 分流②（碰 129）|
-| **P-16** 🔥 | ★**裁 FINDING-B**：`release_gate.check_release` 的 `already_current`／`ok` 在**鏡像 release 的機器上結構不可達** | **已機械示範（非論證，R17）**：要 `already_current` 需 `HEAD == origin/release == approved_commit`，而 `approved_commit` 就住在**那顆 commit 自己的樹裡** ⇒ 需「commit 內容含自己的 sha」。實測：寫入 `approved=3142f15` 並 commit → 得 sha **`f793334`** ≠ 之。**實得**：`release`(`3142f15`) 樹上 `approved_commit=dd4ee0c` → **129 首按後按更新鍵必然 403「等待中樞核可」**。**未自行修**（動 `RELEASE_GATE.json`／閘門語義皆屬②）| 分流② |
+| **P-16** 🔥 | ★**FINDING-B 已修（D-32 授權）＋ merge main**：`release_gate.check_release` 的 `already_current`／`ok` 在鏡像 release 機上不可達 | ★**已修**（worktree `r129-ops-hardening` @ **`725969f`**，未 push）：`approved` 來源與被部署樹**解耦**，改讀 `origin/main` 治理分支樹上的 `approved_commit`。**真模擬 `test_release_gate_mirror.py` 14/14 綠**（FINDING-B 複現→`not_approved`；修後 `already_current`／`ok` **兩路徑實跑到**；INV1/3/4 fail-closed 全綠；紅向實證雙路徑抽掉修復即回 `not_approved`）。`deploy_gate` D1/D2 **5/5 綠**（seam 變更已標明、未弱化）。leak 逐檔 0-hit。**排隊原因**：含 `.py`＋動閘門相鄰邏輯 → 分流②，須中樞複核後 merge。★**殘留請中樞裁**：`test_deploy_129_drill.py` 演練 4／6a-FINDING-B 固化的是**修前契約**（用工作副本 gate 核可、且斷言「bug 未修」），本修復必然使其變紅 → 需在中樞環境（含 port 5799／真 fixture，本任務禁碰）**重寫該兩演練為修後契約**（演練 6a-FINDING-B 由「證 bug 在」改為「回歸守門：證 bug 已修」）| 分流② |
 | **P-04** | **`b6-bianche-acceptance` → merge main** | 分支已 push＝**`f1311aa`**；**稽核 ✅ PASS 全票 A1–A7**（`hub_audit --batch b6-bianche-acceptance`，exit 0）；`data_leak_gate` **4/4 exit 0**（1 個新 blob）。**變更範圍＝1 個新測試檔**（主 session 用 `git diff --name-only` 獨立複驗）。**為何排隊**：含 `.py` → D-30 機械判準退回分流② |
 | **P-05** 🔥 | **BUG-0 修復：`ie_process.interlock_cut` 收進 MIGRATIONS**（新 M 編號，**M 編號全庫唯一**）| **阻斷級、影響災後重建**：全新 DB 缺此欄 → `add_ie_process_row` **100% 失敗**（B6 實測 `table ie_process has no column named interlock_cut`）。該欄在 `schema.sql`／`migrate.py` **各 0 次**，只靠 `init_db` 內被 `if iep_cols:` 擋掉的 ALTER；`ie_process` 由 M013 在 `apply_all`（init_db 最後）才建 → **ALTER 永遠跳過**；`expected_schema()` 不含此欄 → **開機守門也守不到**（R4 被繞過）。**改 schema ＝ ②類，未自行執行。** 修完 B6 的 P0 格會自動轉綠 |
 | **P-07** | **`d24-order-form` → merge main** | 分支已 push＝**`2a296aa`**；**稽核 ✅ PASS 全票 7/7（第 4 輪；前 3 輪紅——1 輪批次真缺 A4、2 輪是主 session 記帳錯，全部修到過，未動稽核器一行）**。自測 **76/76** + 升級零損失 **17/17** + 紅向實證 **11/11**；leak **0-hit**（三段口徑 + 逐檔內容掃 9 檔 0 命中）。**已改號 M018**。含 `.py`/`.html`/`.sql` → 分流② |
