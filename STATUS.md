@@ -1223,6 +1223,277 @@ D8 已裁准 `ie_version` 由新 M 編號 migration 建。B3-4 的「同名碰�
 
 ---
 
+# STATUS — R-129 兩項加固（`last_good` 不可解析不崩 ＋ 按鍵路徑自動驗證）
+
+**批目標**（中樞 2026-07-17 裁定的兩項，R-129 範圍內小修）：
+1. **`last_good_commit` 不可解析時，部署鏈不得崩潰** —— 降級用 **prev 錨點** + **記警告繼續**。
+2. **`deploy_129.bat` 末段加「按鍵路徑自動驗證」**（解 D-35 動作數衝突）：現場**真 HTTP** 打
+   更新鍵**同一端點**走**同一條鏈**並印結果 → 操作卡上 Jim 必做動作**仍只有一條命令**，
+   **按更新鍵改為選配**。
+
+**分流**：②（碰 129 的交付物）→ **排 PENDING_RELEASE P-14／P-15**（另 FINDING-B 請裁 ＝ P-16）；**未自行 merge、未推 release、
+未改 `00_HANDOFF/RELEASE_GATE.json` 一個位元**。
+
+---
+
+## ★ 測試環境（R21：沒標環境的「已測試」視同未測）
+
+| 項 | 實得 |
+|---|---|
+| 機器 | **機器 A ＝ `user` 機**（`whoami` ＝ `user`；`LAPTOP-8K8NQUUT`）—— **不是 129** |
+| 驅動 python | **3.14.5**（`C:\Users\user\AppData\Local\Python\pythoncore-3.14-64\python.exe`）|
+| 模擬 129 的「服務 python」 | **每輪重建的乾淨 venv** `D:\atlas_sim129\cleanpy`（**進場前實測無 flask**：`import flask` exit 1）＝ 129 的形態 |
+| 庫（fixture）| **`D:\smartpn-secrets\real_db_for_recon\me129_atlas.db.db`**，**唯讀複製**到隔離區再用（本體零觸碰）|
+| ★fixture 口徑（R10）| 實測 **ie_process=10,295／actual-header=18／Σ=1836.18** ＝ ME129 **較早期快照**，**不等於**現場現值（10,347／18／1920.18）→ 零損失斷言一律寫「**跑完前後指紋相同**」，**不寫「等於 10,347」** |
+| port | **隔離 5799**（程式內 `assert SIM_PORT != 5000`）|
+| 模擬區 | **`D:\atlas_sim129`（repo 外）**，每輪 rmtree 重建 |
+| **未碰** | **port 5000 的 `serve.py`（pid 3956）零觸碰**（實測其全程仍在 LISTENING）；**未碰 ME129、未碰正式庫** |
+| ★換環境視同未測 | 本段全部綠燈**只對「`user` 機上的模擬 129」有效**，**不等於「在 129 上測過」** |
+
+**環境獨佔**：開跑前實跑 `assert_single_instance()` 同型檢查（`Get-CimInstance` 查 cmdline 含
+`*atlas_sim129*` 的 python 進程）→ **實得 0 個**，才開跑。
+
+---
+
+## 驗收閘門實得：`test_deploy_129_drill.py` → **96/96 綠，0 紅**
+
+實跑（非宣稱）：`set ATLAS_DRILL=1`、`ATLAS_FIXTURE_DB=D:\smartpn-secrets\real_db_for_recon\me129_atlas.db.db`
+→ `python test_deploy_129_drill.py` → 最後一行實得 **`結果：96/96 綠，0 紅`**。
+（本批之前基線 64/64；新增的落在演練 5／6／RED-7 與既有演練的三態化。）
+
+---
+
+## 任務 1：`last_good_commit` 不可解析 → 部署鏈不得崩潰
+
+### ★ 前提斷言（R6）：先證「該 sha 真的不可解析」，否則測了個空
+
+| 斷言 | 實得 |
+|---|---|
+| `deadbee` 在模擬 129 的 repo 上解不出 commit | `git rev-parse --verify --quiet deadbee^{commit}` → **非 0** ✅ |
+| ★ **現行 gate 真正的值 `dbbf2cd` 同樣解不出來** | 本 repo 與模擬 129 **皆解不出**（`git cat-file -t dbbf2cd` → `Not a valid object name`）✅ |
+
+★**這不是假想情境，是 129 首按當天的真實狀態**：新 repo **血脈已切斷**
+（最早 commit ＝ `e84044b`「Clean baseline (history severed)」）→ `dbbf2cd` 只存在於**舊 repo**
+（`C:\`／`D:\smartpn-atlas-core`）→ 129 clone 新 repo 後**永遠**解不出它。
+
+### 現況行為（真跑實得，**未粉飾**）——**分兩半，兩半結論不同**
+
+| 元件 | 有沒有讀 `last_good` | 現況行為（真跑）|
+|---|---|---|
+| **部署鏈**（`_deploy_129.py` → `me129_first_update.py`）| **完全沒讀** | **不崩潰** —— 但那是**碰巧**：它的回滾錨點一直是 **prev 錨點**（進場前 HEAD），從不讀 `last_good`。**零警告、零記錄** → 「降級」這件事**沒有任何斷言看著它** |
+| **`flask_backend/rollback_release.py`**（＝開機守門 `guard_or_die` **明文叫現場跑**的一鍵回滾）| **讀，且拿它當唯一回滾目標** | 🔴 **一步都不回滾**：印 `❌ 本機找不到 commit dbbf2cd，先取得：git fetch origin` → **exit 2**。★**那句建議是做不到的** —— `git fetch` 拿不到一顆**不在 origin 上**的 commit（血脈已切斷）→ **這條現場保命路徑在最需要它的那一刻是死的，而畫面還叫人去跑一條永遠不會成功的指令** |
+
+### 修了什麼（兩處，皆 R-129 範圍內小修）
+
+1. **`deploy_129/_deploy_129.py` 新增 preflight `0-5 check_last_good()`**：明示讀 gate → 解析 →
+   解不出就 **`[!]` 記警告 + 明示 `rollback_anchor_source='prev_anchor_degraded'` + 繼續**
+   （**不擋部署**，永遠回 True）。
+   ★**把「碰巧不崩」變成「明示的降級 + 警告 + 斷言」**：碰巧為真的東西沒有斷言看著它，
+   下一個「順手」拿 `last_good` 當錨點的人就會把它變成崩潰——**而那一刻正是現場最需要回滾的那一刻**。
+2. **`flask_backend/rollback_release.py`**：`last_good` 解不出 → **警告 + 降級用 prev 錨點
+   （`HEAD@{1}` ＝ 這次更新前跑的那一版）+ 繼續回滾**。
+   ★連 `HEAD@{1}` 都拿不到 → **據實停手 exit 2**（**不編造錨點**：回滾到猜的地方比不回滾更糟）。
+
+### 斷言實得（演練 5，13/13 綠）
+
+| # | 斷言 | 實得 |
+|---|---|---|
+| 1 | 部署鏈**不崩潰** | exit **3**（＝三態的「部署成功」，非 1）✅ |
+| 2 | 不崩潰：無劇本外例外、無 traceback | ✅ |
+| 3 | 不崩潰：部署照樣走到 `[OK] 部署成功` | ✅ |
+| 4 | **降級用 prev 錨點** | 印出「降級改用 prev 錨點」+ `prev_anchor_degraded`，且錨點 **== 進場前 HEAD**（實得 `3ebe1fa`）✅ |
+| 5 | **記警告繼續** | `[!]` **6 行**在場，且警告之後鏈**繼續走完** ✅ |
+| 6 | 警告 ≠ 失敗 | 畫面上 **零個 `[X]`** ✅ |
+| 7 | 零損失 | 跑完**前後指紋相同**（★比「沒變少」，不比等於 10,347）✅ |
+| 8 | 服務仍在跑 | `/api/health` **真 HTTP 200** ✅ |
+
+### 紅向實證（R6：抽掉修復必須變紅；並證明不是「調成永遠綠／永遠警告」）
+
+| 向 | 實得 |
+|---|---|
+| **演練 5-RED**：`last_good` 改填一個**解得出來**的 sha（`3142f15`）| **不再降級、不再印警告**，0-5 走「可解析」分支 ✅ → 證明它**真的在讀那個值**，不是無條件印一行字 |
+| **`rollback_release.py` A 向**（隔離 scratch repo 真跑）| `last_good=dbbf2cd`（不可解析）→ 印 `⚠ 降級改用 prev 錨點（HEAD@{1} = c5238ba）` → **真的 checkout 過去**：`✅ 已回滾到 c5238ba`、**exit 0**（**修前：exit 2、零回滾**）✅ |
+| **`rollback_release.py` B 向**（紅向）| `last_good` 改成**可解析**的 sha → **不印降級警告**、錨點來源 ＝ `last_good_commit` ✅ → 證明不是「永遠降級」 |
+
+★口徑：`rollback_release` 兩向在**隔離 scratch repo**（scratchpad，自建自棄）上真跑，
+**未在本工作區跑**（它會 `git checkout`）。
+
+---
+
+## 任務 2：`deploy_129.bat` 末段「按鍵路徑自動驗證」
+
+### 做了什麼
+
+`_deploy_129.py` 新增**第 8 步 `verify_update_button()`**（部署成功**之後**才跑）：
+建**臨時 manager 帳號**（隨機密碼，只活在記憶體、不落地、不印出）→ **真 HTTP** `POST /api/login`
+→ **真 HTTP** `POST /api/system/update`（**同一端點、同一條鏈**）→ **印結果**
+→ **finally 刪帳號並斷言殘留數 == 0**。
+
+★**為什麼敢在正式機建帳號**：這支腳本**本來就有這份 DB 的完整寫入權**（上一步才剛跑完 migrate 改 schema）
+→ 再 INSERT 一列 `sys_users` **不是提權**，它早就是最高權限了。真正該管的是「用完有沒有清掉」→ 故 finally + 斷言。
+★**最小權限**：建 **manager** 不建 admin（`_require_manager` 收 admin/manager，而更新鍵只需 manager）。
+★**為什麼非建不可**：`/api/system/update` 走 `_require_manager`，而 fixture 裡的真帳號（含 `jim`）
+**我們不知道也不該知道密碼** → 沒有帳號就**無法真 HTTP 走完同一條鏈**。
+
+### ★ 誠實性設計（中樞明示「你自己判斷怎樣才誠實」）——**三態退出碼**
+
+| 退出碼 | 意思 | 畫面 |
+|---|---|---|
+| **0** | 部署成功 **且**按鍵路徑驗證全過 | `[OK] 部署成功` + `[OK] 按鍵路徑驗證：通過` |
+| **3** | ★**部署成功**，但末段驗證沒全過 | `[OK] 部署成功` + `[!] …`（**不是 `[X]`**）|
+| **1** | 部署未成功（已自動回復安全態）| `[X]` |
+
+**判斷理由（中樞要求寫進 STATUS）**：
+- **不用 1**：部署**真的成功了** —— 程式碼在新版、DB 已 migrate、健康頁 200。印成 `[X]` 是**說謊**，
+  且會讓 Jim 以為要停機回報／不能用系統。中樞明示「失敗不得讓已成功的部署變成 `[X]`」。
+- **不用 0**：末段驗證沒過是**真的事實**，吞掉它就不叫「據實反映」。
+- **故取第三態 3**：`.bat` 用 `if errorlevel 3` **先於** `if errorlevel 1` 分流
+  （★`errorlevel N` 語義是 **>= N**，順序寫反會讓 3 被 1 接走 → **部署成功卻印 `[X]`**）。
+- **第 8 步不觸發還原**：因為「驗證沒過」就把一台**好好的機器**回滾掉，是拿一個**確定的好狀態**
+  去換一個**還不知道原因**的狀態。
+
+### 斷言實得（演練 6，16/16 綠）
+
+| # | 斷言 | 實得 |
+|---|---|---|
+| 6a-1 | 腳本**自己**真 HTTP 打了更新鍵同一端點 | `8-1 真 HTTP 登入` status=200 + `8-2` 打 `/api/system/update` ✅ |
+| 6a-2 | 鏈**從頭走到尾**：拿到發佈閘**具名裁決**（非逾時／500／例外）| `reason=not_approved` ✅ |
+| 6a-3 | 零損失 | 跑完**前後指紋相同** ✅ |
+| 6a-4 | 臨時帳號**用完已刪**（真查 `sys_users` **計數**）| `deploy129_verify` 殘留 **0 筆** ✅ |
+| 6a-5 | 服務照跑 + 健康頁真 HTTP 200 | ✅ |
+| **6b-1** | **驗證真的沒過**（前提：閘 `approved_commit` 清空 → `gate_unreadable`）| 印「按鍵路徑驗證：**未通過**」✅ |
+| **6b-2** | ★**部署仍印 `[OK] 部署成功`**（沒被印成失敗）| ✅ |
+| **6b-3** | ★**退出碼 == 3**（不是 1、不是 0）| ✅ |
+| **6b-4** | 據實反映：畫面明講「不代表部署失敗」+「這次沒驗出來」+ 要回報 | ✅ |
+| **6b-5** | **沒有回滾**：機器留在部署好的新版 | 無「自動回復安全態」+ 指紋不變 ✅ |
+| **6b-6** | 驗證沒過時臨時帳號**照樣刪掉**（finally 真的有跑）| 殘留 **0 筆** ✅ |
+| 6b-7 | 收尾：模擬 origin 的 release **已還原回起點**（不污染後續演練）| `release=3142f15` ✅ |
+
+★**6b 就是「失敗不得讓已成功的部署變成 `[X]`」的紅向實證** —— 真的讓驗證失敗，看部署會不會被誤判。
+
+### 操作卡 `deploy_129/OPERATIONS_129.md`
+
+- **Jim 必做動作仍只有一條命令**（執行 `deploy_129.bat`）—— **沒有第二個動作**。
+- **按更新鍵改為選配**：明文「**想親眼看就按一次，不按也已經驗過了**」。
+- 「它到底做了什麼」新增**第 7 步**（按鍵路徑自動驗證）+ 明講**第 7 步不觸發還原**及理由。
+- 新增兩節：`[OK] + [!] 鏈可用但發佈閘尚未對齊`／`[OK] + [!] 按鍵路徑驗證未通過` → 皆明講**不是 `[X]`、不是失敗**。
+- ★**按類別掃，不是按點名掃（R25）**：改完**全檔 grep 所有同型**（`只需要做一件事`／`唯一的動作`／
+  `[OK]`／`[X]`／`[!]`／步驟清單／`任何一步偏離劇本`）逐處對齊。
+  **實得：類別掃當場抓到 3 處**我的定點編輯漏掉的同型 —— 開頭「等到出現 `[OK]` 或 `[X]`」的**二態**說法、
+  步驟清單**缺第 7 步**、「任何一步偏離劇本 → 自動還原」**未標第 7 步例外**。
+
+---
+
+## ★ 據實發現的問題（R8：與既有認知不符的發現不粉飾）
+
+### FINDING-B（**實質，影響 129 首按**）：`already_current`／200 在鏡像 release 的機器上**結構上不可達**
+
+中樞的預期是「部署完 129 已在 `approved_commit` 上 → 預期已最新／200 路徑」。**該前提今日為假**：
+
+| 實得（**真讀**，非推論）| 值 |
+|---|---|
+| `origin/release` 的 sha | **`3142f15`** |
+| ★ **`release` 自己樹上**的 `00_HANDOFF/RELEASE_GATE.json` 的 `approved_commit` | **`dd4ee0c`**（**≠ 自己的 sha**）|
+| `main`（`40222be`）樹上的 `approved_commit` | `3142f15` |
+| → 129 拉的是 **release** → 讀到 `dd4ee0c` → `remote(3142f15) != approved(dd4ee0c)` | **403 `not_approved`「等待中樞核可」** |
+
+**根因不是填錯值，是結構**：`check_release` 要回 `already_current` 必須
+**`remote == approved` 且 `local == approved`** → 即 **HEAD == origin/release == approved_commit**。
+而 `approved_commit` **就住在那顆 commit 自己的樹裡** → 等於要求「**一顆 commit 的內容包含它自己的 sha**」。
+
+★**R17 要求「結構上不可能」這種強宣稱必須逐項拆開驗，不能只靠論證** → **本批真的動手驗了**
+（演練 6a-FINDING-B **機械示範**）：把閘填成「核可 `3142f15`」並 commit → **新 commit 的 sha ＝ `f793334`
+≠ 它所核可的值**。**寫入什麼值，得到的 sha 就一定不是那個值。**
+→ 同理可推：**把閘門晉升 commit 也推上 release 一樣無解**（release=W 時閘說 approved=舊值，仍不相等）。
+
+**後果**：**129 首按成功後，按更新鍵會看到「等待中樞核可」**，而非「已是最新」。
+依 `RELEASE_GATE.json` 規則 3，這是**規定好的 fail-closed 正確行為**（服務照跑、資料不動），
+**不是故障、也不是更新鍵壞了** —— 但它**不是**中樞預期的畫面。
+
+★**未自行修（分流②／D-32／R17）**：這要動 `RELEASE_GATE.json` 或 `release_gate.check_release` 的語義，
+**兩者皆屬中樞放行範圍**。本包的處理是**據實診斷**：把「**路徑可用**」與「**閘是否對齊**」
+**分成兩個事實**分開判、分開印 —— 合成一個綠紅的話，②的問題會被誤讀成「更新鍵壞了」，
+而**錯的診斷比沒有診斷更貴**。→ **列 PENDING_RELEASE P-16 請中樞裁**。
+
+### FINDING-C（**閘門自傷**）：演練的潔淨室斷言自 `3142f15` 起**永久假紅**，驗收閘門在 main 上跑不起來
+
+`build_base()` 的潔淨室斷言原本掃 `git grep -l _drill_boom release`（**掃整棵樹**）。
+但 `_drill_boom` 這個字串**本來就合法地存在於 release 樹上的兩個檔案**：
+① `test_deploy_129_drill.py`（**就是它自己** —— 要造炸彈就得寫出炸彈的名字）② `STATUS.md`（記帳引用）。
+→ **這條斷言掃到它自己 → 永遠紅**。
+
+★**為什麼 64/64 那輪沒紅、現在卻紅**：那輪跑時 `origin/release` ＝ `dd4ee0c`，**樹上還沒有這支演練檔**
+（它是 `3142f15` 那次 merge 才上 release 的）→ **這條斷言是被它自己所驗證的那次 merge 弄壞的**，
+而且是**安靜地**：自 `3142f15` 起，這支驗收閘門在 main 上**卡在第一個前提、根本跑不起來**。
+**實得：本批第一次跑就當場撞上**（`AssertionError: 模擬 origin 的 release 帶著演練殘骸`）。
+
+**修法**：掃描範圍**限定 `flask_backend/migrate.py`** —— 那是演練 4 的炸彈**唯一會出現的地方**。
+★**這不是弱化斷言（R17）**：原版掃到的是「**有人提到過炸彈的名字**」，本版掃的是
+「**MIGRATIONS 裡真的有那顆炸彈**」—— **範圍縮小之後它才第一次真的在測東西**。
+★**紅向實證 RED-7**（真做，非論證）：clone 潔淨 release → 掃描**綠**；**真的把 `M999_drill_boom`
+append 進 `migrate.py` 並 commit** → 掃描**紅**（`git grep` returncode=0）✅ → 證明縮小範圍後**仍在測東西**。
+
+### FINDING-D（**我自己造的洩漏風險，已自修**）
+
+本批第一版的演練斷言寫 `'sys_users 實得：%s' % _sim_users()`，而 `_sim_users()` 回**帳號名清單** ——
+fixture 是**真 ME129 快照**，那是**真員工帳號**，會被**整串印進畫面**（實得已印出真帳號）。
+**而演練輸出正是我們會貼進 STATUS 的東西 → 一貼就洩漏，而且是安靜地。**
+★**`data_leak_gate` 掃不到這種洩漏**：它的詞庫是**鞋型名／ART**，**不是人名**
+→ **閘門不會紅，但真名確實出去了**。
+**已改**：`_sim_users()` 只回**去識別化摘要**（總筆數, 臨時帳號殘留筆數）—— 要斷言的只是
+「臨時帳號還在不在」，**一個計數就夠了，真名一個字都不需要離開那個 DB**。
+
+### FINDING-A（既有，本批**未修**、僅據實斷言）
+
+`me129_first_update` 的**內部**還原斷言要求「舊版服務起得來 + `/api/health` 200」，在演練 3 情境**必然紅**
+（新程式碼 + 未 migrate 的舊 DB → `serve.py` 守門 exit 3）。**系統其實正確回到了進場前**
+（本包的還原-1/2/3 全綠）→ **假紅，非資料風險**。★該支在 release 上、屬既有安全鏈，
+**改它要中樞放行（D-32／R17）** → 未動。
+
+---
+
+## leak 舉證（★不變式，非快照 —— D-42／R25）
+
+**禁寫死顆數／終點 sha／「掃描當下 tip」** —— 那會被自己的下一顆 commit 追著過期。
+兩個不變式**都用機械枚舉**（`ATLAS_LEAK_VOCAB=D:\smartpn-secrets\leak_vocab.txt`，實得 **279 詞**）：
+
+- **I1（已落地顆，逐顆逐檔掃內容）**：
+  `base = git merge-base origin/main r129-ops-hardening` →
+  `git rev-list --reverse <base>..r129-ops-hardening` **機械枚舉全部**已落地顆 →
+  逐顆對 `git diff --name-only <base> <sha>` 的**每個檔**取 `git show <sha>:<檔>` 的**內容**
+  跑 `data_leak_gate.scan_text` → **`GRAND_TOTAL_HITS` 必須 == 0**。
+- **I2（commit 前掃工作樹）**：對 `git diff --name-only <base>` ∪
+  `git ls-files --others --exclude-standard` 的每個檔讀**內容**跑 `scan_text`
+  → **`hits == 0` 才 commit**
+  （★R17 實得：A5 要的是「**進 repo 的內容** 0-hit」，內容在 commit 前就完全確定
+  → **掃工作樹即可，沒有回歸**）。
+
+**實得**：**`I1 = 0`／`I2 = 0` → PASS (0-hit)**。
+★**未修改 `data_leak_gate.py` 一行**（D-32／R17）—— 只 `import` 它的 `scan_text`／`load_shoe_vocab` **唯讀使用**。
+
+---
+
+## 未動的東西（D-32／R17 逐項自證）
+
+| 檔 | 狀態 |
+|---|---|
+| `hub_audit.py`／`data_leak_gate.py`／`breaker_gate.py`／`hub_gate.py`／`00_HANDOFF/RELEASE_GATE.json` | **一行都沒動** —— 機械複核：`git diff --name-only <merge-base> r129-ops-hardening` 不含這五個檔名 |
+| 模擬區改的閘門檔 | ★**只動 `D:\atlas_sim129` 隔離區裡那份拋棄式副本**（每場 `build_sim_repo()` 整個重建，且 6b 用完 `_restore_release` 還原模擬 origin）；**本 repo 的 `00_HANDOFF/RELEASE_GATE.json` 一個位元都沒被改** |
+| ME129／正式庫／port 5000 的 `serve.py` | **零觸碰**（演練一律隔離 port 5799 + 隔離區 `D:\atlas_sim129`）|
+
+---
+
+## 下一步
+
+1. **等中樞放行 `PENDING_RELEASE` P-14／P-15**（本批 → main）。**不自行 merge、不推 release。**
+2. **請中樞裁 FINDING-B**（P-16）：`already_current` **結構不可達** → 129 首按後按更新鍵**必然**看到
+   「等待中樞核可」。要嘛改 `check_release` 的比對語義，要嘛接受該畫面並把它寫進預期
+   （操作卡已**依保守預設（D-31）**照後者寫，並明標「已知狀態（2026-07-17）」）。
+3. **`last_good_commit` 本批未改**（照中樞裁定：129 尚未首按，填任何值都是假語義）。
+   首按成功且中樞對帳後，由 Code 側提交晉升 `last_good=3142f15`（**129 永不 push**）。
+
+---
+
 # PENDING_RELEASE（②類：待中樞放行，不得自行執行）
 
 > Jim 每日一次貼 STATUS 給中樞總放行。清空＝目前沒有待放行事項。
@@ -2980,6 +3251,9 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 | # | 動作 | 狀態 |
 |---|---|---|
 | P-02 | **129 首次更新**（Jim 按兩條命令）| 等 Jim 的 preflight 報告；腳本已在 release `dd4ee0c`；操作卡見上文「操作卡：129 首次更新（Jim 視角）」 |
+| **P-14** | **`r129-ops-hardening` → merge main**（R-129 兩項加固）| 分支已 push。**驗收閘門 `test_deploy_129_drill.py` 96/96 綠 0 紅**（★環境 R21：`user` 機模擬 129、隔離 port 5799、隔離區 `D:tlas_sim129`、fixture `me129_atlas.db.db` 實測 10,295/18/1836.18 ＝ **較早期快照，≠ 現場現值**）。leak 不變式 **I1=0／I2=0**。**未動 `hub_audit`／`data_leak_gate`／`breaker_gate`／`hub_gate`／`RELEASE_GATE.json` 一行**。含 `.py` → 分流② |
+| **P-15** | **129 首次更新：Jim 動作數 ＝ 1**（只執行 `deploy_129.bat`）| 取代 P-02 的「按兩條命令」。**按鍵路徑已由腳本自動驗過**（D-35）；**按更新鍵改選配**（「想親眼看就按一次，不按也已驗過」）。★**前置＝ P-16**：未裁前現場會看到「等待中樞核可」（fail-closed，服務照跑）| 分流②（碰 129）|
+| **P-16** 🔥 | ★**裁 FINDING-B**：`release_gate.check_release` 的 `already_current`／`ok` 在**鏡像 release 的機器上結構不可達** | **已機械示範（非論證，R17）**：要 `already_current` 需 `HEAD == origin/release == approved_commit`，而 `approved_commit` 就住在**那顆 commit 自己的樹裡** ⇒ 需「commit 內容含自己的 sha」。實測：寫入 `approved=3142f15` 並 commit → 得 sha **`f793334`** ≠ 之。**實得**：`release`(`3142f15`) 樹上 `approved_commit=dd4ee0c` → **129 首按後按更新鍵必然 403「等待中樞核可」**。**未自行修**（動 `RELEASE_GATE.json`／閘門語義皆屬②）| 分流② |
 | **P-04** | **`b6-bianche-acceptance` → merge main** | 分支已 push＝**`f1311aa`**；**稽核 ✅ PASS 全票 A1–A7**（`hub_audit --batch b6-bianche-acceptance`，exit 0）；`data_leak_gate` **4/4 exit 0**（1 個新 blob）。**變更範圍＝1 個新測試檔**（主 session 用 `git diff --name-only` 獨立複驗）。**為何排隊**：含 `.py` → D-30 機械判準退回分流② |
 | **P-05** 🔥 | **BUG-0 修復：`ie_process.interlock_cut` 收進 MIGRATIONS**（新 M 編號，**M 編號全庫唯一**）| **阻斷級、影響災後重建**：全新 DB 缺此欄 → `add_ie_process_row` **100% 失敗**（B6 實測 `table ie_process has no column named interlock_cut`）。該欄在 `schema.sql`／`migrate.py` **各 0 次**，只靠 `init_db` 內被 `if iep_cols:` 擋掉的 ALTER；`ie_process` 由 M013 在 `apply_all`（init_db 最後）才建 → **ALTER 永遠跳過**；`expected_schema()` 不含此欄 → **開機守門也守不到**（R4 被繞過）。**改 schema ＝ ②類，未自行執行。** 修完 B6 的 P0 格會自動轉綠 |
 | **P-07** | **`d24-order-form` → merge main** | 分支已 push＝**`2a296aa`**；**稽核 ✅ PASS 全票 7/7（第 4 輪；前 3 輪紅——1 輪批次真缺 A4、2 輪是主 session 記帳錯，全部修到過，未動稽核器一行）**。自測 **76/76** + 升級零損失 **17/17** + 紅向實證 **11/11**；leak **0-hit**（三段口徑 + 逐檔內容掃 9 檔 0 命中）。**已改號 M018**。含 `.py`/`.html`/`.sql` → 分流② |

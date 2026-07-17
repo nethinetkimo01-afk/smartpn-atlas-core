@@ -26,6 +26,7 @@
     python test_deploy_129_drill.py
 """
 
+import json
 import os
 import re
 import shutil
@@ -226,15 +227,33 @@ def build_base():
     # ★潔淨室斷言（hermeticity）：模擬 origin 上**不得有任何演練殘留**。
     #   這條專防「上一輪崩在演練 4 的 push 之後」——那會讓下一輪從一顆炸彈開始，
     #   然後有人對著一個沒壞的包查半天。**演練必須每次都從同一個起點開始，否則它不是演練，是抽籤。**
-    boom = run(['git', '--git-dir', SIM_ORIGIN, 'grep', '-l', '_drill_boom', 'release'])
+    # ★★ 這條掃描的範圍必須**限定在 flask_backend/migrate.py**，不能掃整棵樹（實測踩過，2026-07-17）：
+    #   演練 4 的炸彈是「把 M999_drill_boom **append 到 migrate.py 的 MIGRATIONS**」——
+    #   殘骸只會出現在那一個檔案裡。但原版寫的是 `git grep -l _drill_boom release`（掃整棵樹），
+    #   而 `_drill_boom` 這個字串**本來就合法地存在於 release 樹上的兩個檔案**：
+    #     ① `test_deploy_129_drill.py` —— 就是本檔自己（它得寫出炸彈的名字才造得出炸彈）
+    #     ② `STATUS.md` —— 記帳時引用了這個名字
+    #   → **這條斷言會掃到它自己**，於是**永遠紅**。
+    #
+    #   ★為什麼 64/64 那輪沒紅、現在卻紅：那輪跑的時候 `origin/release` ＝ `dd4ee0c`，
+    #     **樹上還沒有 test_deploy_129_drill.py**（它是 `3142f15` 那次 merge 才上 release 的）。
+    #     也就是說：**這條斷言是被它自己所驗證的那次 merge 弄壞的**，而且是**安靜地**——
+    #     從 `3142f15` 起，這支驗收閘門在 main 上**根本跑不起來**，卡在第一個前提。
+    #     （這正是 R25「快照會腐爛」的同一個形狀：把「內容的名字」當成「內容的存在」來掃。）
+    #
+    #   ★這不是弱化斷言（R17）：範圍縮小**之後它才第一次真的在測東西**——
+    #     原版掃到的是「有人提到過炸彈的名字」，本版掃的是「**MIGRATIONS 裡真的有那顆炸彈**」。
+    #     紅向實證見 redteam() 的 RED-7。
+    boom = run(['git', '--git-dir', SIM_ORIGIN, 'grep', '-l', '_drill_boom', 'release',
+                '--', 'flask_backend/migrate.py'])
     marks = run(['git', '--git-dir', SIM_ORIGIN, 'ls-tree', '--name-only', 'release'])
     dirty = [x for x in (marks.stdout or '').splitlines() if 'drill_' in x]
     assert boom.returncode != 0 and not dirty, (
-        '模擬 origin 的 release 帶著演練殘骸（_drill_boom hit=%s／marker=%s）→ '
+        '模擬 origin 的 release 帶著演練殘骸（migrate.py 內 _drill_boom hit=%s／marker=%s）→ '
         '這是上一輪演練 4 崩在 push 之後留下的，不是包的問題。'
         '請先 rmtree 模擬區再跑。' % (boom.returncode == 0, dirty))
     check('前提：模擬 origin 乾淨（無上一輪演練 4 push 進來的 drill 殘骸／炸彈）', True,
-          'release=%s，無 _drill_boom、無 drill_* marker' % rel)
+          'release=%s，migrate.py 內無 M999_drill_boom、無 drill_* marker' % rel)
     # ★同一個形狀再補一刀：本包第 6 步是**驅動** me129_first_update.py，不是重寫它。
     #   那條鏈若不在模擬 origin 的 release 上，第 6 步會紅——但那是**環境的紅、不是包的紅**，
     #   而有人會因此去改包來「修」它。**假紅同樣有害**（R6）。實測：本機 release 曾 = 37f6c56，
@@ -318,6 +337,17 @@ def deploy(*extra, **kw):
     return run(cmd, cwd=SIM, timeout=2400, env=sim_env(**kw.get('env', {})))
 
 
+def deployed(p):
+    """「部署本身成功」的判準（★三態合約，見 _deploy_129 檔頭）。
+
+    0 ＝ 部署成功且末段按鍵路徑驗證全過；**3 ＝ 部署一樣成功**，只是末段驗證沒全過
+    （例如發佈閘尚未對齊）；**1 才是部署失敗**（已自動回復安全態）。
+    ★這不是把 `== 0` 放寬成 `in (0,3)`：0 和 3 在合約裡**都是部署成功**，
+      差別只在「更新鍵路徑驗證」這個**另一個事實**——那由演練 6 專門逐項斷言。
+    """
+    return p.returncode in (0, 3)
+
+
 def http_health():
     """真 HTTP，不是搜字串（R6）。回傳 (status, body)。"""
     try:
@@ -350,7 +380,8 @@ def drill_happy(rel_sha):
 
     p = deploy()
     emit((p.stdout or '')[-3000:])
-    ok = check('演練1 部署退出碼 == 0', p.returncode == 0, 'exit %s' % p.returncode)
+    ok = check('演練1 部署本身成功（三態：0/3 皆為成功，1 才是失敗——見 deployed()）',
+              deployed(p), 'exit %s' % p.returncode)
     check('演練1 畫面出現 [OK] 部署成功', '[OK] 部署成功' in (p.stdout or ''))
 
     head = (run(['git', '-C', SIM_REPO, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
@@ -398,7 +429,7 @@ def drill_idempotent(rel_sha):
         # 查不出是哪一步、也就修不了（R9：證據要留在該批段落內）。
         emit('  ── 演練2 失敗，貼出實得輸出以供追查 ' + '─' * 24)
         emit(out[-2500:])
-    check('演練2 第二次退出碼仍為 0', p.returncode == 0, 'exit %s' % p.returncode)
+    check('演練2 第二次部署本身仍成功（三態 0/3）', deployed(p), 'exit %s' % p.returncode)
     check('演練2 origin 已是目標值 → no-op', 'no-op' in out and '設定 origin' in out)
     check('演練2 分支橋已在目標狀態 → no-op', '已在目標狀態 → no-op' in out)
     m = re.search(r'其中 (\d+) 項本來就已滿足', out)
@@ -493,8 +524,8 @@ def drill_update_button(rel_sha):
     #   在舊樹上按更新鍵測到的是別的東西（實得：舊樹根本沒有 00_HANDOFF/RELEASE_GATE.json）。
     build_sim_repo()
     p0 = deploy()
-    if not check('演練4 前提：機器已在 deploy_129 交付的狀態（部署 exit 0 + 健康頁 200）',
-                 p0.returncode == 0 and http_health()[0] == 200,
+    if not check('演練4 前提：機器已在 deploy_129 交付的狀態（部署成功 + 健康頁 200）',
+                 deployed(p0) and http_health()[0] == 200,
                  'deploy exit=%s　health=%s' % (p0.returncode, http_health()[0])):
         # ★前提不成立就**當場收手**（實測踩過，2026-07-17 第 5 棒）：
         #   原本前提紅了還照跑，於是後面每一條都紅（登入紅、4a 紅…），最後崩在
@@ -658,6 +689,291 @@ def drill_update_button(rel_sha):
           '★口徑：模擬區無看門狗故不會被拉回；129 現場 start.bat 起的看門狗會拉起來')
 
 
+def _set_sim_gate(**fields):
+    """改**模擬 129 工作副本**的 RELEASE_GATE.json 並 commit（否則前置的工作樹乾淨檢查會擋）。
+
+    ★口徑（R10／D-32／R17，稽核請看這段）：動的是 `D:\\atlas_sim129` 隔離區裡那份**拋棄式副本**，
+      **本 repo 的 `00_HANDOFF/RELEASE_GATE.json` 一個位元都沒有被改**——閘門異動屬 PENDING_RELEASE，
+      不得自行執行。每場演練開頭的 build_sim_repo() 會整個重建模擬機，故副本的改動不會外溢。
+    """
+    import json as _j
+    gf = os.path.join(SIM_REPO, '00_HANDOFF', 'RELEASE_GATE.json')
+    with open(gf, encoding='utf-8') as f:
+        g = _j.load(f)
+    old = {k: g.get(k) for k in fields}
+    g.update(fields)
+    with open(gf, 'w', encoding='utf-8') as f:
+        _j.dump(g, f, ensure_ascii=False, indent=2)
+    run(['git', '-C', SIM_REPO, 'add', '00_HANDOFF/RELEASE_GATE.json'], timeout=120)
+    run(['git', '-C', SIM_REPO, 'commit', '-m', 'drill: sim gate %s' % fields, '--no-verify'],
+        timeout=120)
+    return old
+
+
+def _push_release_variant(rel_sha, mutate, msg):
+    """在**隔離模擬區**的 origin/release 上長出一個變體並 force push。回傳新 short sha。
+
+    ★為什麼 6b 非得動 origin 不可（實測踩過，本批）：`_set_sim_gate` 改的是**工作副本**，
+      但部署第 5 步的分支橋 `checkout -B release origin/release` 會**把工作樹重設成 release**
+      → 我剛 commit 的閘門改動當場被沖掉，末段驗證讀到的還是 release 自己那份。
+      （演練 5 之所以能用工作副本，是因為 0-5 跑在**分支橋之前**；末段驗證跑在**之後**。
+        ★同一份檔案、兩個時點、兩種結果——**時點沒對，就會測到一個你以為改過、其實沒改的東西**。）
+    ★一律從 rel_sha 長出來 + 用完 `_restore_release` 還原，理由同 make_remote_version：
+      **每一場演練都要從同一個乾淨起點開始，否則前一場會污染後一場。**
+    """
+    wt = os.path.join(SIM, 'gatevar')
+    rmtree_hard(wt)
+    c = run(['git', 'clone', SIM_ORIGIN, wt, '-b', 'release'], timeout=900)
+    assert c.returncode == 0, 'clone gatevar 失敗：%s' % (c.stderr or c.stdout)
+    r = run(['git', '-C', wt, 'reset', '--hard', rel_sha], timeout=300)
+    assert r.returncode == 0, 'reset 回 rel_sha 失敗：%s' % (r.stderr or r.stdout)
+    run(['git', '-C', wt, 'config', 'user.email', 'drill@local'])
+    run(['git', '-C', wt, 'config', 'user.name', 'drill'])
+    mutate(wt)
+    run(['git', '-C', wt, 'add', '-A'], timeout=300)
+    run(['git', '-C', wt, 'commit', '-m', msg, '--no-verify'], timeout=300)
+    pu = run(['git', '-C', wt, 'push', '--force', 'origin', 'release'], timeout=600)
+    assert pu.returncode == 0, 'push 模擬 origin 失敗：%s' % (pu.stderr or pu.stdout)
+    sha = (run(['git', '-C', wt, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
+    rmtree_hard(wt)
+    return sha
+
+
+def _restore_release(rel_sha):
+    """把模擬 origin 的 release 還原回原始起點（用完就還，不留給下一場）。"""
+    wt = os.path.join(SIM, 'gatevar_restore')
+    rmtree_hard(wt)
+    run(['git', 'clone', SIM_ORIGIN, wt, '-b', 'release'], timeout=900)
+    run(['git', '-C', wt, 'reset', '--hard', rel_sha], timeout=300)
+    pu = run(['git', '-C', wt, 'push', '--force', 'origin', 'release'], timeout=600)
+    assert pu.returncode == 0, 'restore release 失敗：%s' % (pu.stderr or pu.stdout)
+    rmtree_hard(wt)
+    now = (run(['git', '--git-dir', SIM_ORIGIN, 'rev-parse', '--short', 'release']).stdout or '').strip()
+    assert now == rel_sha, '還原後 release=%s ≠ %s' % (now, rel_sha)
+    return now
+
+
+def _resolvable(rev, cwd=SIM_REPO):
+    return run(['git', '-C', cwd, 'rev-parse', '--verify', '--quiet',
+                '%s^{commit}' % rev]).returncode == 0
+
+
+def drill_last_good():
+    """演練 5：`last_good_commit` 不可解析 → **部署鏈不得崩潰**（中樞裁 2026-07-17）。
+
+    斷言目標行為：**不崩潰** ∧ **降級用 prev 錨點**（進場前 HEAD）∧ **記警告繼續**。
+    """
+    emit('')
+    emit('── 演練 5：last_good_commit 不可解析 → 部署鏈不得崩潰（降級 prev 錨點 + 警告續跑）' + '─' * 1)
+    build_sim_repo()
+    p0 = deploy()
+    if not check('演練5 前提：機器已在 deploy_129 交付的狀態（部署成功 → 才有 RELEASE_GATE.json）',
+                 deployed(p0), 'deploy exit=%s' % p0.returncode):
+        emit('  ※ 前提不成立 → 本場不跑（不製造衍生紅）')
+        return
+
+    # ★前提斷言（R6）：測「X 情況下 Y」之前，先斷言 X 真的發生了。
+    #   若 deadbee 其實解得出來（例如它剛好是某顆 commit 的前綴），這場就測了個空。
+    _set_sim_gate(last_good_commit='deadbee')
+    check('演練5 前提：`deadbee` 在模擬 129 的 repo 上**真的**解不出 commit（否則測了個空）',
+          not _resolvable('deadbee'),
+          'git rev-parse --verify deadbee^{commit} → 非 0')
+    # ★這一條證明本場**不是假想情境**，而是 129 首按當天的真實狀態。
+    check('演練5 前提：現行 gate 真正的 last_good=`dbbf2cd` 在新 repo 上**同樣**解不出來'
+          '（新 repo 血脈已切斷 → 這是真實狀態，不是假想）',
+          not _resolvable('dbbf2cd'),
+          '模擬 129 repo 與本 repo 皆解不出 dbbf2cd（本 repo 最早 commit ＝ Clean baseline）')
+
+    anchor = (run(['git', '-C', SIM_REPO, 'rev-parse', 'HEAD']).stdout or '').strip()
+    pre = dep.fingerprint(SIM_DB)
+
+    p = deploy()
+    out = p.stdout or ''
+    emit(out[-2200:])
+
+    # ── 目標行為 1：不崩潰 ──
+    check('演練5 部署鏈不崩潰：部署本身成功（不是崩潰、不是中止、不是回滾）',
+          deployed(p), 'exit %s' % p.returncode)
+    check('演練5 不崩潰：沒有劇本外例外、沒有 traceback',
+          '劇本外的例外' not in out and 'Traceback' not in out)
+    check('演練5 不崩潰：部署照樣走到成功', '[OK] 部署成功' in out)
+
+    # ── 目標行為 2：降級用 prev 錨點 ──
+    check('演練5 降級用 prev 錨點：明示印出「降級改用 prev 錨點」且錨點 == 進場前 HEAD',
+          '降級改用 prev 錨點' in out and
+          'prev_anchor_degraded' in out and anchor[:7] in out,
+          '進場前 HEAD=%s' % anchor[:7])
+
+    # ── 目標行為 3：記警告繼續 ──
+    warn_lines = [ln for ln in out.splitlines() if ln.strip().startswith('[!]')]
+    check('演練5 記警告繼續：警告真的在場（[!] 行），且警告之後鏈**繼續**走完（非中止）',
+          len(warn_lines) >= 1 and '[OK] 部署成功' in out,
+          '警告 %d 行：%s' % (len(warn_lines), (warn_lines[0].strip()[:70] if warn_lines else '(無)')))
+    check('演練5 警告 ≠ 失敗：不可解析的 last_good 沒有讓任何一步變成 [X]',
+          '[X] ' not in out, '畫面上零個 [X]')
+
+    # ── 沒有副作用 ──
+    post = dep.fingerprint(SIM_DB)
+    check('演練5 零損失：跑完前後指紋相同（★口徑：比「沒變少」，不比等於 10,347）',
+          dep.same_fp(pre, post), '前 %s ／ 後 %s' % (dep.fp_str(pre), dep.fp_str(post)))
+    check('演練5 服務仍在跑 + 健康頁真 HTTP 200', http_health()[0] == 200)
+
+    # ── 紅向實證：last_good **可解析**時，同一條斷言必須轉綠（證明它不是「永遠印警告」）──
+    #   否則上面那條「降級」可能只是無條件印一行字，根本沒在讀 last_good（＝假綠）。
+    head_now = (run(['git', '-C', SIM_REPO, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
+    _set_sim_gate(last_good_commit=head_now)
+    check('演練5-RED 前提：改填一個**解得出來**的 sha（%s）' % head_now, _resolvable(head_now))
+    p2 = deploy()
+    out2 = p2.stdout or ''
+    check('演練5-RED last_good 可解析 → **不再降級、不再印警告**（證明它真的在讀那個值，非永遠警告）',
+          deployed(p2) and '降級改用 prev 錨點' not in out2
+          and 'last_good_commit 可解析' in out2,
+          'exit=%s；0-5 走的是「可解析」分支' % p2.returncode)
+
+
+VERIFY_USER = 'deploy129_verify'
+
+
+def _sim_users():
+    """模擬庫 sys_users 的**去識別化**摘要：(總筆數, 臨時驗證帳號還剩幾筆)。
+
+    ★絕不回傳/列印真實帳號名（R1／D-01）：fixture 是**真的 ME129 快照**，裡面是**真員工帳號**。
+      第一版寫成 `return [r[0] for r in ...]`，於是斷言的 detail 會把真實帳號**整串印進畫面**——
+      而演練輸出正是我們會貼進 STATUS 的東西 → **一貼就洩漏，而且是安靜地**。
+      ★`data_leak_gate` **掃不到這種洩漏**：它的詞庫是**鞋型名／ART**，不是人名 →
+      **閘門不會紅，但真名確實出去了**。而本條要斷言的只是「臨時帳號還在不在」，
+      **一個計數就夠了** —— 真名一個字都不需要離開那個 DB。
+    """
+    c = sqlite3.connect('file:' + SIM_DB.replace('\\', '/') + '?mode=ro', uri=True)
+    try:
+        total = c.execute('SELECT COUNT(*) FROM sys_users').fetchone()[0]
+        left = c.execute('SELECT COUNT(*) FROM sys_users WHERE username=?',
+                         (VERIFY_USER,)).fetchone()[0]
+        return total, left
+    finally:
+        c.close()
+
+
+def drill_verify_button(rel_sha):
+    """演練 6：`deploy_129.bat` 末段的**按鍵路徑自動驗證**（中樞 2026-07-17 裁：解 D-35 動作數衝突）。
+
+    要證兩件事：
+      6a **成功向**：部署完 → 腳本自己真 HTTP 打 `/api/system/update` → 走完同一條鏈 → 「已是最新」200。
+      6b **誠實向**：驗證沒過時，**已成功的部署不得變成 [X]**，而整體結果仍要**據實反映**。
+    """
+    emit('')
+    emit('── 演練 6：按鍵路徑自動驗證（腳本自己按更新鍵；D-35 動作數 ＝ 1）' + '─' * 8)
+    build_sim_repo()
+    pre = dep.fingerprint(SIM_DB)
+
+    # ── 6a：腳本真的自己按了更新鍵，鏈從頭走到尾 ──
+    p = deploy()
+    out = p.stdout or ''
+    emit(out[-2000:])
+    check('演練6a 部署本身成功（三態 0/3）', deployed(p), 'exit %s' % p.returncode)
+    check('演練6a 腳本**自己**真 HTTP 打了更新鍵同一端點（登入 200 + 打 /api/system/update）',
+          '8-1 真 HTTP 登入' in out and '8-2 更新鍵路徑' in out,
+          ' ｜ '.join(ln.strip()[:95] for ln in out.splitlines() if '8-1 真 HTTP' in ln or '8-2' in ln))
+    check('演練6a 鏈**從頭走到尾**：拿到發佈閘的具名裁決（非逾時/500/例外）',
+          'reason=already_current' in out or 'reason=not_approved' in out,
+          [ln.strip()[:95] for ln in out.splitlines() if 'reason=' in ln][:1])
+    check('演練6a 零損失：整包跑完前後指紋相同（★比「沒變少」，不比等於 10,347）',
+          dep.same_fp(pre, dep.fingerprint(SIM_DB)), dep.fp_str(dep.fingerprint(SIM_DB)))
+    _t, _left = _sim_users()
+    check('演練6a 臨時驗證帳號**用完已刪**（真查 sys_users 計數；★只回計數、不回帳號名——'
+          'fixture 是真 ME129 快照，帳號是真員工；印出來就是洩漏，而 leak gate 掃不到人名）',
+          _left == 0, 'sys_users 共 %d 筆，其中 %s = %d 筆' % (_t, VERIFY_USER, _left))
+    check('演練6a 服務照跑 + 健康頁真 HTTP 200', http_health()[0] == 200)
+
+    # ── 6a-FINDING-B：今日實得是 not_approved，**不是**中樞預期的 already_current ──
+    #   ★據實記錄（R8：與既有認知不符的發現不粉飾）。根因不是本包，是**發佈閘的資料/語義**：
+    #     `check_release` 要 already_current 必須同時 remote == approved **且** local == approved
+    #     → 也就是 **HEAD == origin/release == approved_commit**。
+    #     而 `approved_commit` 就住在**那個 commit 自己的樹裡**（00_HANDOFF/RELEASE_GATE.json）
+    #     → 等於要求「**一顆 commit 的內容包含它自己的 sha**」→ **結構上不可能**。
+    #   ★R17 要求「結構上不可能」這種強宣稱必須**逐項拆開驗**，不能只用論證 → 下面真的動手驗。
+    lg = [ln for ln in out.splitlines() if 'reason=not_approved' in ln]
+    check('演練6a-FINDING-B 今日實得 ＝ not_approved／403（**不是**中樞預期的 already_current／200）',
+          bool(lg), lg[0].strip()[:150] if lg else '(未出現 not_approved)')
+    rel_gate = json.loads(run(['git', '--git-dir', SIM_ORIGIN, 'show',
+                               'release:00_HANDOFF/RELEASE_GATE.json']).stdout)
+    rel_sha_now = (run(['git', '--git-dir', SIM_ORIGIN, 'rev-parse', '--short',
+                        'release']).stdout or '').strip()
+    check('演練6a-FINDING-B 根因（真讀 release 樹上的閘檔）：release 自己身上的 '
+          'approved_commit ≠ release 自己的 sha → remote != approved → 必然 not_approved',
+          rel_gate.get('approved_commit') != rel_sha_now,
+          'release=%s　但 release 樹上的 approved_commit=%s'
+          % (rel_sha_now, rel_gate.get('approved_commit')))
+    # ★機械示範「commit 不可能包含自己的 sha」：把閘填成 release 現在的 sha 再 commit，
+    #   看新 commit 的 sha 會不會等於它宣稱核可的那個值。**它不會**——這就是不可能的機制。
+    probe = os.path.join(SIM, 'selfref_probe')
+    rmtree_hard(probe)
+    run(['git', 'clone', SIM_ORIGIN, probe, '-b', 'release'], timeout=900)
+    run(['git', '-C', probe, 'config', 'user.email', 'drill@local'])
+    run(['git', '-C', probe, 'config', 'user.name', 'drill'])
+    gp = os.path.join(probe, '00_HANDOFF', 'RELEASE_GATE.json')
+    with open(gp, encoding='utf-8') as f:
+        gj = json.load(f)
+    gj['approved_commit'] = rel_sha_now          # 讓它核可「目前的 release sha」
+    with open(gp, 'w', encoding='utf-8') as f:
+        json.dump(gj, f, ensure_ascii=False, indent=2)
+    run(['git', '-C', probe, 'add', '-A'], timeout=300)
+    run(['git', '-C', probe, 'commit', '-m', 'probe: gate approves current release sha',
+         '--no-verify'], timeout=300)
+    new_sha = (run(['git', '-C', probe, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
+    check('演練6a-FINDING-B ★機械示範：把閘填成「核可 %s」並 commit → 新 commit 的 sha ＝ %s '
+          '≠ 它所核可的值 → 「commit 內容包含自己的 sha」結構上做不到 → '
+          'already_current 在鏡像 release 的機器上**不可達**' % (rel_sha_now, new_sha),
+          new_sha != rel_sha_now, '寫入 approved=%s → 得到 sha=%s（兩者永遠不會相等）'
+          % (rel_sha_now, new_sha))
+    rmtree_hard(probe)
+
+    # ── 6b 誠實向（★「失敗不得讓已成功的部署變成 [X]」的紅向實證）──
+    #   手法：在**模擬 origin 的 release 上**把 approved_commit 清空 → 分支橋會把它帶進工作樹
+    #   → load_gate() 回 None → 鏈回 gate_unreadable → **路徑驗證真的沒過**
+    #   （與 6a 的「路徑可用但閘未對齊」是**不同的兩件事**，故意分開測）。
+    emit('')
+    emit('  ── 6b 誠實向：驗證沒過時，成功的部署不可以被印成 [X] ' + '─' * 12)
+
+    def _wipe_approved(wt):
+        gf = os.path.join(wt, '00_HANDOFF', 'RELEASE_GATE.json')
+        with open(gf, encoding='utf-8') as f:
+            g = json.load(f)
+        g['approved_commit'] = ''
+        with open(gf, 'w', encoding='utf-8') as f:
+            json.dump(g, f, ensure_ascii=False, indent=2)
+
+    _push_release_variant(rel_sha, _wipe_approved, 'drill 6b: gate with empty approved_commit')
+    build_sim_repo()
+    pre2 = dep.fingerprint(SIM_DB)
+    p2 = deploy()
+    out2 = p2.stdout or ''
+    emit(out2[-1800:])
+    check('演練6b 前提：驗證真的沒過（閘的 approved_commit 清空 → gate_unreadable，'
+          '既非 already_current 也非 not_approved）',
+          '按鍵路徑驗證：**未通過**' in out2,
+          ' ｜ '.join(ln.strip()[:95] for ln in out2.splitlines() if '8-2' in ln))
+    check('演練6b ★部署仍然印「[OK] 部署成功」（沒有因為驗證沒過就被印成失敗）',
+          '[OK] 部署成功' in out2)
+    check('演練6b ★退出碼 == 3（三態：部署成功但未驗過）——**不是** 1（失敗）、也不是 0（全過）',
+          p2.returncode == 3, 'exit %s' % p2.returncode)
+    check('演練6b 據實反映：畫面明講「不代表部署失敗」+「這次沒驗出來」+ 要回報',
+          '這**不代表部署失敗**' in out2 and '沒驗出來' in out2 and '回報' in out2)
+    check('演練6b 沒有回滾：機器留在部署好的新版（驗證沒過不該賠掉一台好機器）',
+          '自動回復安全態' not in out2 and dep.same_fp(pre2, dep.fingerprint(SIM_DB)),
+          dep.fp_str(dep.fingerprint(SIM_DB)))
+    check('演練6b 系統仍可照常用：健康頁真 HTTP 200', http_health()[0] == 200)
+    _t, _left = _sim_users()
+    check('演練6b 臨時驗證帳號**用完已刪**（真查 sys_users 計數；★只回計數、不回帳號名——'
+          'fixture 是真 ME129 快照，帳號是真員工；印出來就是洩漏，而 leak gate 掃不到人名）',
+          _left == 0, 'sys_users 共 %d 筆，其中 %s = %d 筆' % (_t, VERIFY_USER, _left))
+
+    # ★用完就還原模擬 origin：不把 6b 的壞閘留給後面的演練 4（潔淨室，見 build_base 註解）。
+    back = _restore_release(rel_sha)
+    check('演練6b 收尾：模擬 origin 的 release 已還原回起點（不污染後續演練）',
+          back == rel_sha, 'release=%s' % back)
+
+
 def redteam():
     """紅向實證（R6）：抽掉修復/保護必須變紅。斷言若從未紅過，它可能根本沒在測東西。"""
     emit('')
@@ -768,7 +1084,34 @@ def redteam():
     #   那種紅一樣沒有舉證力。**假紅同樣有害**（R6）。
     p2 = deploy()
     check('RED-6b 同一支乾淨 python + wheels 在場 → 轉綠（證明 RED-6 不是永遠紅）',
-          p2.returncode == 0, 'exit %s' % p2.returncode)
+          deployed(p2), 'exit %s' % p2.returncode)
+
+    # RED-7：潔淨室斷言（build_base 的炸彈掃描）縮小範圍後，**還在測東西嗎**？
+    #   ★這條是本批修「永遠紅」的假紅之後**必須**補的紅向實證（R6／CLAUDE.md 坑3）：
+    #     把假紅調成綠，跟把斷言關掉，在畫面上長得一模一樣。差別只有一個：
+    #     **真的把炸彈放進去時，它會不會紅。**
+    boom_probe = os.path.join(SIM, 'boom_probe')
+    rmtree_hard(boom_probe)
+    c = run(['git', 'clone', SIM_ORIGIN, boom_probe, '-b', 'release'], timeout=900)
+    check('RED-7 前提：潔淨的 release 上，掃描是綠的（migrate.py 內無炸彈）',
+          c.returncode == 0 and run(['git', '--git-dir', os.path.join(boom_probe, '.git'),
+                                     'grep', '-l', '_drill_boom', 'release', '--',
+                                     'flask_backend/migrate.py']).returncode != 0)
+    # 真的把演練 4 的炸彈 append 進 migrate.py 並 commit（不是假裝）
+    run(['git', '-C', boom_probe, 'config', 'user.email', 'drill@local'])
+    run(['git', '-C', boom_probe, 'config', 'user.name', 'drill'])
+    with open(os.path.join(boom_probe, 'flask_backend', 'migrate.py'), 'a', encoding='utf-8') as f:
+        f.write("\n\nMIGRATIONS.append({'id': 'M999" + "_drill_boom', 'desc': 'red-7', "
+                "'sql': ['NOT VALID SQL']})\n")
+    run(['git', '-C', boom_probe, 'add', '-A'], timeout=300)
+    run(['git', '-C', boom_probe, 'commit', '-m', 'red-7: real bomb in migrate.py',
+         '--no-verify'], timeout=300)
+    hit = run(['git', '--git-dir', os.path.join(boom_probe, '.git'), 'grep', '-l',
+               '_drill_boom', 'HEAD', '--', 'flask_backend/migrate.py'])
+    check('RED-7 ★把演練 4 的真炸彈 append 進 migrate.py → 掃描必須紅（證明縮小範圍後仍在測東西，'
+          '不是調成永遠綠）', hit.returncode == 0,
+          'git grep 在 migrate.py 命中 M999_drill_boom → returncode=%s' % hit.returncode)
+    rmtree_hard(boom_probe)
 
 
 def offline_proof():
@@ -824,6 +1167,11 @@ def main():
         #   跑完之後 origin/release 已不是原始的 dd4ee0c → 演練 3 會橋到被污染的 release，
         #   斷言全部失去意義（實得：演練 3 曾橋到 e2850ab＝演練 4 造出來的 drill_good）。
         drill_rollback()
+        # ★演練 5／6 排在演練 4 **之前**，理由同上：演練 4 會 force push 新版本到模擬 origin，
+        #   跑完之後 origin/release 已不是原始的 rel_sha。演練 5／6 只動模擬機**工作副本**的
+        #   閘門檔（每場開頭 build_sim_repo() 會整個重建），**不碰模擬 origin** → 不污染後續。
+        drill_last_good()          # ★中樞 2026-07-17 追加：last_good 不可解析不得崩潰
+        drill_verify_button(rel)   # ★中樞 2026-07-17 追加：末段按鍵路徑自動驗證
         drill_update_button(rel)   # ★真按更新鍵（中樞 2026-07-17 追加的驗收合約）
         redteam()
         offline_proof()

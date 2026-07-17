@@ -23,9 +23,17 @@
 CLI（Jim 不會用到任何一個；全是演練/測試用）：
   --dry-run           只印會做什麼，零動作
   --simulate-fail X   演練：在指定階段強制失敗，用來證明回滾真的會回滾（需 ATLAS_DRILL=1）
+
+退出碼（.bat 依此分流；★三態，不是兩態）：
+  0  部署成功，且「按鍵路徑自動驗證」通過
+  3  **部署成功**，但按鍵路徑自動驗證未通過 —— 系統仍在新版上跑、可照常使用
+     （刻意不用 1：部署真的成功了，把它印成 [X] 是說謊，而且會讓 Jim 以為要停機回報）
+  1  部署未成功（已自動回復安全態）／劇本外例外
+  2  演練參數誤用
 """
 import argparse
 import io
+import json
 import os
 import re
 import socket
@@ -33,6 +41,8 @@ import sqlite3
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 PACK = os.path.dirname(os.path.abspath(__file__))
 WHEELS = os.path.join(PACK, 'wheels')
@@ -105,6 +115,38 @@ def current_branch(root):
     """回傳分支名；detached HEAD 回 None。"""
     p = git(root, 'symbolic-ref', '--quiet', '--short', 'HEAD')
     return (p.stdout or '').strip() or None if p.returncode == 0 else None
+
+
+def read_last_good(root):
+    """讀現場 RELEASE_GATE.json 的 last_good_commit。回傳 (值 or None, 說明)。
+
+    ★本包**不改**這個檔（D-32／R17：閘門異動屬 PENDING_RELEASE）——只讀它。
+    """
+    gf = os.path.join(root, '00_HANDOFF', 'RELEASE_GATE.json')
+    if not os.path.isfile(gf):
+        return None, '找不到 %s' % gf
+    try:
+        with open(gf, 'r', encoding='utf-8') as f:
+            g = json.load(f)
+    except Exception as e:
+        return None, '讀不到/解不開 %s：%s' % (gf, e)
+    v = (g.get('last_good_commit') or '').strip()
+    return (v or None), (('last_good_commit=%s' % v) if v else '本檔沒有 last_good_commit 欄')
+
+
+def resolve_commit(root, rev):
+    """這個 rev 在**這台機器的 repo** 裡解得出 commit 嗎？回傳 (sha or None, 說明)。
+
+    ★用 `rev-parse --verify <rev>^{commit}` 而不是 `cat-file -t`：後者對 tag/tree 也回東西，
+      而我們要問的是「它是不是一顆**能 checkout 的 commit**」。
+    """
+    if not rev:
+        return None, '(空值)'
+    p = git(root, 'rev-parse', '--verify', '--quiet', '%s^{commit}' % rev)
+    sha = (p.stdout or '').strip()
+    if p.returncode != 0 or not re.fullmatch(r'[0-9a-f]{40}', sha or ''):
+        return None, '本機解不出 %s（git rev-parse --verify 回 %s）' % (rev, p.returncode)
+    return sha, sha[:7]
 
 
 def port_alive(port, host='127.0.0.1'):
@@ -250,12 +292,21 @@ class Deploy:
         self.dry = a.dry_run
         self.r = {'ok': False, 'stage': 'init', 'restored': False, 'restore_ok': None,
                   'steps': [], 'anchor': None, 'anchor_branch': None, 'python': None,
-                  'pre': None, 'post': None, 'pre_alive': None, 'detail': ''}
+                  'pre': None, 'post': None, 'pre_alive': None, 'detail': '',
+                  'warnings': [], 'rollback_anchor_source': None,
+                  'verify_button': None, 'gate_aligned': None, 'verify_detail': ''}
 
     def step(self, name, ok, detail=''):
         self.r['steps'].append({'name': name, 'ok': bool(ok), 'detail': detail})
         _emit('  %s %s%s' % ('[OK]' if ok else '[X] ', name, ('　— %s' % detail) if detail else ''))
         return ok
+
+    def warn(self, msg):
+        """記警告並繼續（≠ 失敗）。★警告要進 self.r，不能只印在螢幕上：
+        只印的話，測試無從斷言「它真的降級了」，而**沒有斷言的行為不是行為，是巧合**。"""
+        self.r['warnings'].append(msg)
+        _emit('  [!]  %s' % msg)
+        return True
 
     def fail(self, stage, name, detail):
         self.step(name, False, detail)
@@ -298,7 +349,45 @@ class Deploy:
         self.r['pre'] = pre
         self.r['pre_alive'] = port_alive(self.port)
         self.step('0-4 拍進場前快照', True, '%s　服務存活=%s' % (fp_str(pre), self.r['pre_alive']))
+
+        self.check_last_good()
         return True
+
+    # ── 0-5. last_good_commit 解不出來也不准崩（中樞裁 2026-07-17）──
+    def check_last_good(self):
+        """★中樞裁定：`last_good_commit` 現在不改（129 尚未首按，填任何值都是假語義），
+          **但部署鏈遇到不可解析的 last_good 時必須「降級用 prev 錨點 + 記警告繼續」**。
+
+        現況（實測，2026-07-17）：`RELEASE_GATE.json` 的 last_good_commit = `dbbf2cd`，
+        而**新 repo 的血脈已切斷**（最早 commit ＝ `e84044b`「Clean baseline (history severed)」）
+        → `dbbf2cd` 只存在於**舊 repo**，在 129 clone 的新 repo 上**必然**解不出來。
+        也就是說：**這不是假想情境，這是 129 首按當天的真實狀態。**
+
+        ★為什麼要明示地測它、而不是靠「反正沒人讀它」：
+          本包的回滾錨點一直是 **prev 錨點**（進場前 HEAD，見 0-3），從不讀 last_good。
+          所以「last_good 壞掉也不崩」目前是**真的**——但它是**碰巧為真**，不是一條被守住的性質。
+          碰巧為真的東西沒有斷言看著它：下一個「順手」拿 last_good 當錨點的人會把它變成崩潰，
+          而那一刻是**129 開機守門擋下、現場最需要回滾的那一刻**。
+          → 這一步把「碰巧」變成「明示的降級 + 警告 + 斷言」。**這才是它不崩的理由。**
+
+        判準：**永遠回 True**（這一步不擋部署）。它的產出是「警告」與「錨點來源」，不是綠紅。
+        """
+        raw, why = read_last_good(self.root)
+        sha, detail = resolve_commit(self.root, raw)
+        if sha:
+            self.r['rollback_anchor_source'] = 'prev_anchor'
+            return self.step('0-5 last_good_commit 可解析（僅供參考，本包不用它當錨點）', True,
+                             '%s → %s；★回滾錨點仍用 prev（進場前 HEAD=%s）'
+                             % (why, detail, (self.r['anchor'] or '')[:7]))
+        # ★降級路徑：記警告 + 明示改用 prev 錨點 + 繼續（**不中止部署**）。
+        self.r['rollback_anchor_source'] = 'prev_anchor_degraded'
+        self.warn('last_good_commit 不可解析（%s；%s）→ **降級改用 prev 錨點**（進場前 HEAD=%s）'
+                  '，部署繼續。' % (why, detail, (self.r['anchor'] or '')[:7]))
+        self.warn('  ↳ 這是預期中的：129 尚未首按，last_good 仍指向舊 repo 的 sha；'
+                  '新 repo 血脈已切斷（最早 commit ＝ Clean baseline）→ 解不出來是**正常的**，'
+                  '不是故障。本包的回滾從來就用 prev 錨點，不用 last_good。')
+        return self.step('0-5 last_good_commit 不可解析 → 降級用 prev 錨點 + 記警告繼續（不崩）', True,
+                         '錨點來源=%s' % self.r['rollback_anchor_source'])
 
     # ── 1. 偵測服務直譯器 ──
     def detect(self):
@@ -458,6 +547,151 @@ class Deploy:
             detail += '；保留 %d 個不符條件的：%s' % (len(skipped), '、'.join(skipped[:4]))
         return self.step('7. 清 0 byte 垃圾檔（單型）', True, detail)
 
+    # ── 8. 按鍵路徑自動驗證（D-35：把 Jim 的第二個動作變成腳本的動作）──
+    def _sys_user(self, action, username, password=None):
+        """用**服務自己那支 python** 動 sys_users（與偵測到的直譯器一致，見 detect_interpreter）。
+
+        ★為什麼敢在正式機建帳號：這支腳本**本來就有這份 DB 的完整寫入權**（它上一步才剛跑完
+          migrate 改 schema）。能跑 migrate 的東西再去 INSERT 一列 sys_users，**不是提權**——
+          它早就是最高權限了。真正該管的是「用完有沒有清掉」，所以下面 finally + 斷言殘留數。
+        ★最小權限：建 **manager** 不建 admin（`_require_manager` 收 admin/manager 兩者，
+          而更新鍵只需要 manager）。
+        """
+        backend = os.path.join(self.root, 'flask_backend')
+        if action == 'create':
+            code = ('import sys;sys.path.insert(0,r"%s");import database as d;'
+                    'print("RESULT:%%r" %% (d.create_user(%r,"deploy_129 按鍵路徑驗證（暫時）",'
+                    '"manager",%r),))' % (backend, username, password))
+        else:
+            code = ('import sys;sys.path.insert(0,r"%s");import database as d;'
+                    'us=[u for u in d.list_users() if u["username"]==%r];'
+                    '[d.delete_user(u["id"]) for u in us];'
+                    'print("REMAIN:%%d" %% len([u for u in d.list_users() if u["username"]==%r]))'
+                    % (backend, username, username))
+        env = dict(os.environ)
+        env['ATLAS_DB'] = self.db
+        return run([self.r['python'], '-c', code], cwd=backend, timeout=180, env=env)
+
+    def _http(self, opener, path, payload):
+        """真 HTTP（R6：不搜字串、不用 test_client）。回傳 (status, body_dict)。"""
+        req = urllib.request.Request(
+            'http://127.0.0.1:%d%s' % (self.port, path), data=json.dumps(payload).encode(),
+            headers={'Content-Type': 'application/json'}, method='POST')
+        try:
+            with opener.open(req, timeout=120) as resp:
+                return resp.status, json.loads(resp.read().decode('utf-8', 'replace'))
+        except urllib.error.HTTPError as e:
+            body = e.read().decode('utf-8', 'replace')
+            try:
+                return e.code, json.loads(body)
+            except Exception:
+                return e.code, {'_raw': body[:300]}
+        except Exception as e:
+            return None, {'_err': repr(e)}
+
+    def verify_update_button(self):
+        """★舉證「更新鍵可用」——**不是再更新一次**（D-35 解 D-36 的動作數衝突）。
+
+        中樞裁定（2026-07-17）：操作卡的**動作數必須 ＝ 1**。原本「請 Jim 按一次更新鍵確認它能用」
+        是**第二個動作** → 依 D-35 那是設計錯誤。解法不是把它寫進操作卡了事，是**讓腳本自己按**。
+
+        做什麼：部署成功後，對 **`/api/system/update` 同一個端點**打**真 HTTP**，走**同一條鏈**
+        （`_require_manager` → `release_gate.check_release` → fetch → 比對 approved/local）。
+        **預期路徑＝「已是最新」**：部署剛把 129 橋到 `origin/release` ＝ `approved_commit`
+        → `check_release` 回 `reason='already_current'` → 端點回 **HTTP 200**（app.py 明文：
+        `code = 200 if reason == 'already_current' else 403`）。
+
+        ★這條斷言證得了什麼（口徑，R10）：服務活著、路由接得上、登入鏈通、發佈閘讀得到
+        `RELEASE_GATE.json`、`git fetch` 在現場網路下走得通、且**閘門判定 129 已在核可版上**。
+        ＝「Jim 現在去按那顆鍵，會得到『已是最新』」——**這正是要舉證的東西**。
+        ★它證**不了**「有新版時按下去會更新成功」——那條路徑要有新版才測得到，
+          已在**模擬 129 的演練 4**（4b/4c）真跑過。**不在這裡假裝測得到**（R6：測不出來就別裝）。
+
+        ★失敗不讓已成功的部署變成 [X]（中樞明示）：本步**回傳 True/False 但不觸發 restore**。
+          部署已經成功了——程式碼在新版、DB 已 migrate、健康頁 200。因為「驗證沒過」就把一台
+          **好好的機器**回滾掉，是拿一個**確定的好狀態**去換一個**未知的原因**，那才是真的危險。
+        """
+        self.r['stage'] = 'verify_button'
+        _emit('')
+        _emit('  ── 按鍵路徑自動驗證（真 HTTP 打更新鍵同一端點）' + '─' * 20)
+
+        import http.cookiejar
+        user = 'deploy129_verify'
+        # 隨機密碼：只活在這個行程的記憶體裡，不落地、不印出、用完帳號整個刪掉。
+        import secrets
+        pw = secrets.token_urlsafe(24)
+
+        try:
+            c = self._sys_user('create', user, pw)
+            if 'RESULT:' not in (c.stdout or '') or "'ok': True" not in (c.stdout or ''):
+                return self._verify_fail('建不出臨時驗證帳號：%s'
+                                         % ((c.stdout or '') + (c.stderr or '')).strip()[-200:])
+
+            opener = urllib.request.build_opener(
+                urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+            st, body = self._http(opener, '/api/login', {'username': user, 'password': pw})
+            if st != 200 or not body.get('ok'):
+                return self._verify_fail('臨時帳號登入失敗：status=%s body=%s' % (st, body))
+            self.step('8-1 真 HTTP 登入（臨時 manager 帳號）', True, 'status=200')
+
+            # ★同一個端點、同一條鏈。中樞的預期路徑 ＝ 200 + already_current。
+            st, body = self._http(opener, '/api/system/update', {})
+            reason = body.get('reason', '')
+            approved, remote = body.get('approved_commit'), body.get('remote_commit')
+            detail = ('HTTP %s　reason=%s　approved=%s　remote=%s　message=%s'
+                      % (st, reason, approved, remote,
+                         (body.get('error') or body.get('message') or '')[:80]))
+
+            # ★這裡刻意把**兩個不同的事實**分開判，不合成一個綠紅（R10：口徑要標明）：
+            #   ① 更新鍵**路徑**可不可用（鏈有沒有真的從頭走到尾）
+            #   ② **閘有沒有對齊**（approved_commit == release ⇒ Jim 會看到「已是最新」）
+            #   合成一個的話，②的問題會被誤讀成「更新鍵壞了」，而那是**錯的診斷**——
+            #   路徑好好的，是閘上的資料還沒對齊。**錯的診斷比沒有診斷更貴。**
+            if st == 200 and reason == 'already_current':
+                self.r['verify_button'] = True
+                self.r['gate_aligned'] = True
+                self.r['verify_detail'] = detail
+                return self.step('8-2 更新鍵路徑：真 HTTP /api/system/update → 已是最新（200）',
+                                 True, detail)
+            if st == 403 and reason == 'not_approved':
+                # 鏈**確實走完了**（登入→發佈閘→fetch→比對→依規則拒絕→服務照跑）＝ 路徑可用。
+                # 但閘上的 approved_commit ≠ 遠端 release → 現場按更新鍵會看到「等待中樞核可」。
+                # 依 RELEASE_GATE.json 規則 3，這是**規定好的 fail-closed 正確行為**，不是故障；
+                # 但它**不是**中樞預期的 200 路徑 → 據實記為「未對齊」並用退出碼 3 讓它浮上來。
+                self.r['verify_button'] = True
+                self.r['gate_aligned'] = False
+                self.r['verify_detail'] = detail
+                self.step('8-2 更新鍵路徑可用（鏈真的從頭走到尾），但**閘尚未對齊**', True, detail)
+                self.warn('★發佈閘未對齊：閘上 approved_commit=%s ≠ 遠端 release=%s'
+                          % (approved, remote))
+                self.warn('  ↳ 後果：這台按更新鍵會看到「等待中樞核可」（fail-closed，服務照跑、'
+                          '資料不動）——**這是規定好的正確行為，不是故障**，但也不是「已是最新」。')
+                self.warn('  ↳ 這**不是本包能修的**：RELEASE_GATE.json 異動屬中樞放行範圍。請回報中樞。')
+                return False
+            return self._verify_fail(detail)
+        except Exception as e:
+            return self._verify_fail('驗證過程劇本外例外：%r' % e)
+        finally:
+            # ★一定要刪，而且要**斷言真的刪掉了**（不是「呼叫過 delete 就算」）。
+            #   留一個 manager 帳號在正式機上，比驗證沒過嚴重得多。
+            try:
+                d = self._sys_user('delete', user)
+                out = (d.stdout or '')
+                gone = 'REMAIN:0' in out
+                self.step('8-3 臨時驗證帳號已刪除（斷言殘留數 == 0）', gone,
+                          out.strip()[-120:] or (d.stderr or '').strip()[-120:])
+                if not gone:
+                    self.warn('★臨時帳號 %s 可能仍在 DB 裡 → 請回報中樞手動移除。' % user)
+            except Exception as e:
+                self.step('8-3 臨時驗證帳號已刪除', False, '刪除時例外：%r' % e)
+                self.warn('★臨時帳號 %s 可能仍在 DB 裡 → 請回報中樞手動移除。' % user)
+
+    def _verify_fail(self, detail):
+        self.r['verify_button'] = False
+        self.r['verify_detail'] = detail
+        self.step('8-2 更新鍵路徑：真 HTTP /api/system/update', False, detail)
+        return False
+
     # ── 回復安全態（D-37）──
     def restore(self, reason):
         self.r['restored'] = True
@@ -495,7 +729,10 @@ class Deploy:
             _emit('[dry-run] 會做：偵測 start.bat 的 python → 離線裝 wheels → 用它自己驗 import →')
             _emit('          設 origin=%s → checkout -B %s origin/%s →' % (self.remote, self.branch, self.branch))
             _emit('          me129_first_update（備份→migrate→brand→起服務→健康頁 %d）→ 清 0 byte 垃圾檔' % self.port)
+            _emit('          → 按鍵路徑自動驗證：真 HTTP 打 /api/system/update 同一端點，預期「已是最新」200')
             _emit('          任一步失敗 → 自動回復安全態（HEAD/指紋/服務存活狀態 == 進場前）+ 非 0 退出')
+            _emit('          （按鍵路徑驗證未過 → 退出碼 3：部署仍成功，只是這次沒驗出來）')
+            _emit('          last_good_commit 解不出來 → 降級用 prev 錨點 + 記警告繼續（不中止）')
             _emit('[dry-run] 零動作，什麼都沒改。')
             self.r['ok'] = True
             self.r['stage'] = 'dry_run'
@@ -514,11 +751,17 @@ class Deploy:
                 return self.r
 
         self.clean_junk()
+
+        # ★部署到此已成功。以下的按鍵路徑驗證**不會**、也**不該**改變這件事：
+        #   r['ok'] 在驗證之前就設定，驗證只寫 r['verify_button']。兩個事實分開記，
+        #   才印得出「部署成功 + 驗證未過」這個**真實存在**的第三種結果（見 main 的三態退出碼）。
         post = fingerprint(self.db)
         self.r['post'] = post
         self.r['ok'] = True
         self.r['stage'] = 'done'
         self.r['detail'] = ('%s → %s，%s' % (self.r['anchor'][:7], head_commit(self.root)[:7], fp_str(post)))
+
+        self.verify_update_button()
         return self.r
 
 
@@ -576,8 +819,28 @@ def main():
     if r['ok']:
         _emit('[OK] 部署成功 —— %s' % r['detail'])
         _emit('[OK] 系統已在新版上跑，可以照常用。')
+        # ★據實反映（中樞明示）：部署成功與「按鍵路徑驗證」是**兩個事實**，分開印。
+        if r.get('verify_button') and r.get('gate_aligned'):
+            _emit('[OK] 按鍵路徑驗證：通過 —— 真 HTTP 打了更新鍵同一端點，回「已是最新」。')
+            _emit('     → **更新鍵已經替你按過並驗過了**；你想親眼看的話可以再按一次，不按也已驗過。')
+            _emit('     實得：%s' % r['verify_detail'])
+            _emit('=' * 70)
+            return 0
+        _emit('')
+        if r.get('verify_button'):
+            # 路徑可用、但閘未對齊：這是**診斷**，不是「更新鍵壞了」。措辭要讓現場不會誤修。
+            _emit('[!] 按鍵路徑驗證：**鏈可用，但發佈閘尚未對齊**。')
+            _emit('    腳本真的打了更新鍵同一端點，鏈**從頭走到尾**（登入→發佈閘→fetch→比對→依規則拒絕）。')
+            _emit('    實得：%s' % r['verify_detail'])
+            _emit('    → 你現在按更新鍵，會看到「等待中樞核可」。**服務照跑、資料不動，這是設計好的安全行為。**')
+            _emit('    → 這**不是**部署失敗，也**不是**更新鍵壞了：是閘上的核可版號還沒對齊，只有中樞能改。')
+        else:
+            _emit('[!] 按鍵路徑驗證：**未通過** —— %s' % (r['verify_detail'] or '(無詳情)'))
+            _emit('    它代表的是：「更新鍵現在能不能用」這件事**這次沒驗出來**。')
+        _emit('    ★這**不代表部署失敗**：程式碼、資料庫、服務都已在新版上，系統可以照常使用。')
+        _emit('    請拍照整個視窗（或傳回記錄檔）回報，然後照常使用系統。不要再按第二次 deploy_129.bat。')
         _emit('=' * 70)
-        return 0
+        return 3
     if r['restored'] and r['restore_ok']:
         _emit('[X] 部署沒有成功 —— 但已自動回復到進場前，系統維持原狀。')
         _emit('    原因：%s' % r['detail'])
