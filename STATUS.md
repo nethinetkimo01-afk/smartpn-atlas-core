@@ -3112,6 +3112,7 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 
 | # | 動作 | 狀態 |
 |---|---|---|
+| **P-13** | **`r00-handoff-generator` → merge main**（R-00 換場器）| 分支已 push（tip ＝ `git rev-parse --short origin/r00-handoff-generator` 實得，**不寫死**）；自測 **42 PASS / 0 FAIL**（含 17 條紅向／前提斷言，核心紅向：**抽掉 `git fetch` → 換場器讀到 0 behind ＝ 安靜地報沒事**）；leak **I1 機械枚舉逐顆逐檔 `GRAND_TOTAL_HITS=0`** + **I2 commit 前掃工作樹 0-hit** + `data_leak_gate` **4/4 exit 0**（4 個新 blob，非空綠）。**稽核器／閘門五個檔零觸碰**（`git diff --name-only <merge-base>..HEAD -- <五檔>` 回空，已實跑）。**含 `.py` → D-30 機械判準退回分流②**。★**副產物**：當場抓到 STATUS 兩份同名清單（FINDING-1）與 `import data_leak_gate` 吞輸出的真 bug（FINDING-2）——詳見「R-00 換場器」段 |
 | P-02 | **129 首次更新**（Jim 按兩條命令）| 等 Jim 的 preflight 報告；腳本已在 release `dd4ee0c`；操作卡見上文「操作卡：129 首次更新（Jim 視角）」 |
 | **P-04** | **`b6-bianche-acceptance` → merge main** | 分支已 push＝**`f1311aa`**；**稽核 ✅ PASS 全票 A1–A7**（`hub_audit --batch b6-bianche-acceptance`，exit 0）；`data_leak_gate` **4/4 exit 0**（1 個新 blob）。**變更範圍＝1 個新測試檔**（主 session 用 `git diff --name-only` 獨立複驗）。**為何排隊**：含 `.py` → D-30 機械判準退回分流② |
 | **P-05** 🔥 | **BUG-0 修復：`ie_process.interlock_cut` 收進 MIGRATIONS**（新 M 編號，**M 編號全庫唯一**）| **阻斷級、影響災後重建**：全新 DB 缺此欄 → `add_ie_process_row` **100% 失敗**（B6 實測 `table ie_process has no column named interlock_cut`）。該欄在 `schema.sql`／`migrate.py` **各 0 次**，只靠 `init_db` 內被 `if iep_cols:` 擋掉的 ALTER；`ie_process` 由 M013 在 `apply_all`（init_db 最後）才建 → **ALTER 永遠跳過**；`expected_schema()` 不含此欄 → **開機守門也守不到**（R4 被繞過）。**改 schema ＝ ②類，未自行執行。** 修完 B6 的 P0 格會自動轉綠 |
@@ -3191,7 +3192,7 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 > 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
 > 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
 
-**產生時間**：2026-07-17 14:04:32（本機時鐘）
+**產生時間**：2026-07-17 14:07:41（本機時鐘）
 
 ## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
 
@@ -3247,7 +3248,7 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `r00-handoff-generator` @ **`40222be`** |
+| 現在 branch @ sha | `r00-handoff-generator` @ **`a6c1de4`** |
 | `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **0 ahead / 0 behind** |
 | `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 40 behind**　🔴 **落後 40 個 commit** |
 | `origin/main` tip | **`40222be`** |
@@ -3256,7 +3257,7 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 | `RELEASE_GATE.approved_commit` | **`3142f15`** |
 | `RELEASE_GATE.last_good_commit` | `dbbf2cd` |
 | **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `3142f15` |
-| 工作區 | 🟡 **4 項未提交／未追蹤**：`M STATUS.md`、`?? .claude/`、`?? handoff.py`、`?? test_handoff_generator.py` |
+| 工作區 | 🟡 **2 項未提交／未追蹤**：`M STATUS.md`、`?? .claude/` |
 
 ## 3. 環境驗身（資產在不在＝當場探，不是抄台帳）
 
@@ -3268,10 +3269,11 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 
 ## 4. 未結事項（從 `STATUS.md` **解析**出來，不是手抄）
 
-**PENDING_RELEASE**：解析得 **10 列**，其中**未結 10 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
+**PENDING_RELEASE**：解析得 **11 列**，其中**未結 11 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
 
 | # | 摘要（權威表述在 `PENDING_RELEASE` 段本表，本處只是**當場產生的索引**）|
 |---|---|
+| **P-13** | **`r00-handoff-generator` → merge main**（R-00 換場器） |
 | **P-02** | **129 首次更新**（Jim 按兩條命令） |
 | **P-04** | **`b6-bianche-acceptance` → merge main** |
 | **P-05🔥** | **BUG-0 修復：`ie_process.interlock_cut` 收進 MIGRATIONS**（新 M 編號，**M 編號全庫唯一**） |
