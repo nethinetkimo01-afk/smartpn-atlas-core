@@ -2213,8 +2213,24 @@ python test_schema_single_source.py                    → T4：16 支，重複=
 - **口徑：vocab ＝ `D:\smartpn-secrets\leak_vocab.txt`，實測 279 詞（D-07 聯集口徑：基準庫 ∪ ME129，ME129 獨有 168 詞）。**
   ★**279 詞是新口徑**；本批**在詞庫換成 279 詞之後**才跑，舊 278 詞口徑的結果**不算數**。
 - 實跑：`set ATLAS_LEAK_VOCAB=D:\smartpn-secrets\leak_vocab.txt` → `python data_leak_gate.py`
-- **實得：`敏感詞 key：279 個` ／ push 範圍全部 commit 逐檔內容掃 → `TOTAL_HITS=0` ／ `ALL GREEN` ／ exit 0**
-  （**涵蓋本批 push 範圍的每一顆 commit**，含 STATUS 記帳 commit ＝ HEAD／R18 第 2 條）。
+
+★**稽核輪 1 判 A5／A7 紅（判得對），以下為指揮官修正後的實得。**
+原本這段寫「0-hit 涵蓋 STATUS 記帳 commit ＝ HEAD」，但第 9 節同時寫該記帳 commit 是「其後一顆」
+＝**寫紙當下它還不存在、也還沒有 sha** → **掃描結構上不可能涵蓋它**。紙上兩節互斥，
+依 R1「push 前 0-hit」＋ R18 第 2 條「HEAD 前進後 leak 舉證必須涵蓋新 HEAD」，**未涵蓋＝視為沒有**。
+**修的是紀錄，不是稽核器**（D-32／R17：未動 `hub_audit.py`／`data_leak_gate.py` 一行）。
+
+**記帳 commit 落地後（＝ `cd2533c`）重跑，兩個口徑分別記（R10）：**
+
+| 口徑 | 實跑 | 實得 |
+|---|---|---|
+| **① push 範圍口徑** | `python data_leak_gate.py`（HEAD ＝ `cd2533c`，`origin/r129-deploy-pack` ＝ `cd2533c`）| `敏感詞 key：279 個`；**`（push 範圍內沒有 commit — 沒東西要送）`／L0 範圍為空／`1/1 ALL GREEN`** |
+| **② 逐檔內容掃口徑**（本段的**真舉證**）| 對 `git diff --name-only 52d701f..cd2533c` 的**每一個檔**，取 `git show cd2533c:<檔>` 的**實際內容**跑 `scan_text`（同一份 279 詞 vocab）| **23 個檔全部 `hits=0`，`TOTAL_HITS=0`，exit 0**（含 `STATUS.md`／`deploy_129/` 全部／18 個 wheel／`test_deploy_129_drill.py`）|
+
+★**為什麼要兩個口徑，且①不足以自證**（R10；與 P-03 同一形狀）：分支**早已 push**
+→ 物件已在 remote → gate 明文「remote 已有的舊物件不算本次罪狀」→ **push 範圍為空、①實際掃了 0 個 blob**。
+**①的 `ALL GREEN` 是空綠，證明不了任何事**（＝R6「綠燈不等於證據」的活標本）。
+**本批的 leak 舉證以②為準**：它掃的是 `cd2533c` 這顆 commit 裡**真正的檔案內容**，涵蓋 HEAD。
 - **真資料未進工作區**：模擬區 `D:\atlas_sim129`（repo 外）、fixture `D:\smartpn-atlas-core\...`（repo 外，唯讀）。
   `deploy_129/wheels/` 全為 PyPI 公開套件，無任何真實資料。
 
@@ -2222,10 +2238,35 @@ python test_schema_single_source.py                    → T4：16 支，重複=
 
 - **分支**：`r129-deploy-pack`（自 `main` = `3edca31` 開出）
 - **交付 commit**：`e8603a1` — `deploy_129/`（`deploy_129.bat`／`_deploy_129.py`／`OPERATIONS_129.md`／`wheels/` 18 個 wheel）＋ `test_deploy_129_drill.py`
-- **本段記帳 commit**：其後一顆（＝ push 時的 `HEAD`）
+- **本段記帳 commit**：**`cd2533c`**（稽核輪 1 判 A7 紅：原寫「其後一顆」**不是可追的記錄**——判得對，已填實際 sha）
+- **A5／A7 修正後的記帳 commit**：見文末「稽核紀錄」列（修正本身又是一顆 commit，其 sha 與 leak 實得同列，**不再用「其後一顆」這種寫法**）
+- **HEAD ＝ `origin/r129-deploy-pack` ＝ `cd2533c`**（`git rev-parse` 實比一致）
 - **未 merge、未 push release、未碰 RELEASE_GATE、未碰 ME129**（分流②全數留待放行）
 - ★**未 commit 的他人檔案**：工作區內 `HUB_PROTOCOL.md`／`CLAUDE.md`／`00_HANDOFF/MACHINES.md`
   有**非本 session 的未提交改動**（D-38／R21 台帳，屬指揮官記帳）→ **本 session 未 commit、未回退**，原樣留在工作區。
+
+## 9b. 稽核紀錄（全票制；**修批次，未動稽核器一行**／D-32／R17）
+
+| 輪 | 稽核標的 | 結果 | 處置 |
+|---|---|---|---|
+| **輪 1** | `hub_audit.py --batch r129-deploy-pack`（原生 CLI、乾淨 context、只餵 HUB_PROTOCOL + 本段）| ❌ **FAIL**，`AUDIT_EXIT=1`。A1／A2／A3／A4／A6 綠；**A5 紅**（leak 舉證宣稱涵蓋一顆寫紙時尚不存在的 commit）、**A7 紅**（「其後一顆」不是可追記錄）| **兩紅皆為指揮官記帳缺陷，非實作缺陷**（稽核員自己也這樣寫）→ 依 R18 由指揮官修紀錄：補實際 sha + 記帳 commit 落地後重跑 leak scan，兩個口徑分開記 |
+
+★**稽核判得對，第三次了**（R18 實測：D-24 四輪中兩輪紅是指揮官記帳錯）。
+**本輪同一個形狀**：subagent 實作對、64/64 實得也對，**是紙上寫壞了**——
+它在 commit 還沒生出來時就宣稱「已掃到 HEAD」。稽核員只看紙上（刻意如此），紙上互斥就必須判紅。
+
+### ★ 一個結構性回歸，據實講明（不粉飾／R8）
+
+**「記錄自己的 leak 掃描結果」這件事本身會改變被掃描的內容**——
+寫進 sha 的那一筆修正，又生出一顆新 commit，而新 commit 的 sha 寫不進它自己。
+**這是無限回歸，不是可以靠再認真一點就消滅的東西。** 本批的終止方式（明講，供中樞複核）：
+
+1. **交付內容**（`deploy_129/` 全部 + `test_deploy_129_drill.py` + 批段落）＝ 掃描標的 `cd2533c`
+   → **23 檔逐檔內容掃 `TOTAL_HITS=0`**（第 8 節②口徑，實跑可複跑）。
+2. **本輪修正 commit**（只動 `STATUS.md`，**零程式碼、零資料、純文字**）→ commit 後**再掃一次**，
+   實得記於下方「輪 2 補登」。
+3. **最後一顆記帳 commit** 依 **R5** 由**中樞 merge 時重跑三閘門**涵蓋（本批屬②類、**未 merge**）。
+   **本批不宣稱「最後一顆自己掃過自己」——那句話結構上不可能為真。**
 
 ## 10. 下一步
 
