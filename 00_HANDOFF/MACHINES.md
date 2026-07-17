@@ -62,7 +62,8 @@
 |---|---|---|
 | `C:\smartpn-atlas-core` | **停用的舊工作區**：`fcb4135`、分支 `taskO1-same-eolr-siblings`、remote ＝ 舊 repo `nethinetkimo01-afk`、**push URL ＝ `DO_NOT_PUSH_OLD_REPO`** | ⛔ **程式碼禁用**。只讀其 DB／原始檔。★**R-129 演練的舊樹 `16ccdff` 由此取**（`git archive`）|
 | `D:\smartpn-atlas-core` | 舊 `dev-iever` 工作區，`a06de1e`；**R-129 fixture 所在** | ⛔ 程式碼禁用；只讀 |
-| **port 5000** | 🟡 **有一支 `serve.py`（pid 3956）＋ `watchdog.py` 在跑，08:22 起，聽 `0.0.0.0:5000`** | **本棒零觸碰**（不是 129，是本機既有服務）。★注意 `_deploy_129.py` 的 `DEFAULT_PORT=5000`／`DEFAULT_REPO=C:\smartpn-atlas-core` —— **在本機裸跑 deploy_129 會打到它**。演練一律 `--port 5799 --root <模擬區>` |
+| **port 5000** | 🟡 **有一支 `serve.py`（pid 3956）＋ `watchdog.py`（pid 16808）在跑，08:22 起，聽 `0.0.0.0:5000`** | **零觸碰**（不是 129，是本機既有服務）。★注意 `_deploy_129.py` 的 `DEFAULT_PORT=5000`／`DEFAULT_REPO=C:\smartpn-atlas-core` —— **在本機裸跑 deploy_129 會打到它**。演練一律 `--port 5799 --root <模擬區>`（`test_deploy_129_drill.py` 已用 `assert SIM_PORT != 5000` 硬擋）|
+| **↑ 它是什麼（2026-07-17 第 6 棒補；D-39／R22 來源動作入帳）** | **＝開機自啟的 Jim 本機服務，不是任何 agent 的殘留** | **證據（實跑）**：① 啟動資料夾內有 **`SmartPN Flask Server.lnk`**（2026-06-10）與 **`SmartPN Atlas Automation Watchdog.cmd`**（2026-05-13）；② 起始時刻 **08:22:57／08:23:02** ＝ 登入（`explorer.exe` **08:21:58**）後約 60 秒；③ 父進程 ＝ 已離場的登入 shell（pid 15888），**非 `claude.exe`**。★**所以它「無主」不是異常，是能歸因的**（R22：**能歸因的不是異常**）。★**別用 cmdline 模糊比對收殘留**——`python.*serve.py` 會**第一個殺掉它**（見 R26）|
 
 > ★**同路徑 ≠ 同東西**：`C:\smartpn-atlas-core` 在**機器 C（129）**上是**正式現場 repo**，
 > 在**本機**是**停用的舊區**。**絕不可因為路徑一樣就套用另一台的結論。**
