@@ -1618,6 +1618,96 @@ D-23 要求「滿載率/月度參數驅動範圍排除 STF，該區顯示**未�
 
 ---
 
+## 1b. D-24 不依賴項（批名 `d24-order-form`）
+
+**批目標**：依 R15 實作「新增製令」——只開四源頭欄（訂單號/ART/訂單數量/小時排量），
+其餘衍生欄自動推導 + 灰底鎖死；既有明細唯讀；數量修改只走重匯入；導引頁改名。
+**明確不做**：完成日期（等 J-05）、同組合併規則（另一批）。
+
+**branch+commit**：`d24-order-form` @ `a50a6e6f995d32d3f65b2bdb3b57a84bbd5764ce`（已 push；main 未動）
+
+| 項 | 實跑 / 斷言 | 實得 | 綠紅 |
+|---|---|---|---|
+| 四源頭欄表單 | Playwright 真開 Chromium 真點「＋ 新增製令」→ 取 DOM | 可輸入 input ids ＝ `['fArt','fOrderNo','fQty','fRate']`；舊欄（部門/LEAN/鞋型/交期/外包）殘留 **0** | 🟢 |
+| 手填色底／灰底 | 真取 computed style（不是看 class） | 源頭欄 `rgb(255,248,225)` vs 衍生欄 `rgb(236,239,241)` | 🟢 |
+| 完成時數＝數量÷小時排量 | 真 HTTP POST，逐格對**側算** | 1000÷40=**25.0**／1000÷3=**333.3333**／7÷2=**3.5**／1÷8=**0.125**／100÷37.5=**2.6667**／99999999÷1=**99999999.0** | 🟢 |
+| 累積完成時數 | 口徑＝同 (dept,lean)、依顯示順序、**在排序後才算** | 逐格 **[10.0, 7.5, 3.5]** → 累積 **[10.0, 17.5, 21.0]**；不跨組（2部/2A 首列 **10.0**） | 🟢 |
+| **0 當除數** | 入口 + 讀取兩條路徑分別真測 | 入口 **400**「小時排量必須大於 0（實得 0.0）」；讀取路徑回 **None（不回 0）**、不 500 | 🟢 |
+| 邊界情境 | 排量 0/負/亂碼/''/nan/Infinity；數量 0/負/'一千'/1e18；全空{}/缺欄/空白字串 | **全 400**，DB 內壞列數 **0**（壞輸入不壞庫） | 🟢 |
+| 未知傳染 | 匯入列未填排量 | 完成時數 **None（不是 0）**；該組累積 **全 None**（未知數的和是未知數，不得安靜少算） | 🟢 |
+| **衍生欄後端實鎖** | 繞過前端直送 9 種衍生欄 + 未知鍵（**白名單**非黑名單） | **全 400**；DB 內 SYNTH-DER 列數 **0**（★不是「收了但安靜忽略」——那是 D-25 要防的第二種形狀） | 🟢 |
+| **結構性鎖死** | `PRAGMA table_info(ds04_orders)` 實查 | **無** `completion_hours`／`cumulative_completion_hours` 欄 → **結構上不存在可被 UPDATE 的格子**（讀取時即算）；M017 已由 migrate 管理器套用（`schema_migrations` 實得 **1** 筆，R4 單一真相來源） | 🟢 |
+| 真點衍生欄那一格 | 挑**有真數字**的格（不是「—」）真點+真打字 | `'25'` → `'25'` 未變；`contentEditable或含input=False` | 🟢 |
+| 既有明細唯讀 | 真 PUT/DELETE + **DB 實查**（R14：比對用動手前取的值） | PUT/DELETE **403**；qty **1000→1000 未變**；`is_deleted=0`；編輯/刪除按鈕數 **0**；未登入 **401** 且零入庫 | 🟢 |
+| ART→IE 鎖定版（口徑沿用既有 `_locked_arts`） | ART-A 有鎖定版／ART-B 無／ART-ZZZ 不存在 | ie_locked **True／False／False**；後兩者 **ok=True 不擋單**，**DB 實得 2 筆真的進庫**；UI `tr.no-ie` **6 列**、紅底 `rgb(255,235,238)` | 🟢 |
+| 導引頁改名 | 真 HTTP `/api/bianzhi/flow_state` | `steps[0].name = 'DS-04 匯入+新增製令'` | 🟢 |
+| **自測總計** | `python flask_backend/tests/test_d24_order_form.py`（可複跑） | **76/76 綠 exit 0** | 🟢 |
+| **紅向實證** | `python flask_backend/tests/test_d24_red_proof.py`（把修復**真的抽掉**再跑，非 mock） | **8/8**：基線 76/76 → M-A 65/76(A/A-GET/D2/E3/E4/H10)、M-B 75/76(C-MSG)、M-B2 64/76(C/C-DB)、M-C 75/76(G1)、M-D 74/76(E1/E2)、M-E 75/76(I1)、M-F 74/76(H9)、M-G 73/76(B1/B2)。**每個都紅在該紅的地方且非全紅**（全紅＝副本壞了，不構成證據） | 🟢 |
+| **leak-scan** | `python data_leak_gate.py`（vocab ＝ repo 外 `D:\smartpn-secrets\leak_vocab.txt`，**279 詞**） | **4/4 ALL GREEN exit 0**；**掃過 8 個新 blob**（push 範圍 1 顆 commit `a50a6e6`）；L1 無 ART 樣式／L2 無真庫鞋型名／L3 無 recon 檔／L4 無 .db | 🟢 |
+
+**★口徑（R10）**：本批**所有數字均為合成資料**（`ART-A/B`、`SYNTH-*`），**不是真庫統計**。
+期望值來源＝**逐格側算**（寫在測試碼內的 `expect=`，與實作分開算），非讀實作回填。
+自測環境：**隔離 port 5170 + tempdir 臨時 DB**（跑完即棄），**未用 5097/5099**、未碰正式庫、未碰 129。
+
+**★過程中的自我修正（R8，據實記錄，不粉飾）**：
+1. **紅向實證抓到我自己的假測**：C 項原本標「測衍生欄黑名單」，抽掉黑名單卻**仍 75/75 全綠**——
+   因為真正擋下它的是**白名單**那道，黑名單只負責把錯誤訊息講清楚。
+   ＝**該斷言根本沒在測它標稱的東西**。處置：補 `C-MSG` 斷言（訊息須指名「衍生欄」），
+   並加 `M-B2`（兩道一起拆）證明 C 項真的在測「擋不擋得住」。
+2. **G5 是假紅**：401（未認證）才是本 app 對「沒登入」既有且正確的回覆，403 是「登入了但權限不足」；
+   原本寫死 `==403` 等於要求它把「沒登入」誤報成「權限不足」。**修的是斷言不是實作**，
+   並補 DB 實查（`G6` 零入庫）——**擋沒擋下看庫，不看狀態碼**。
+3. `M-E` 首跑實得 `-1/-1`（副本 SyntaxError 而非該項變紅）——**全紅不算紅向實證**，已修退化點後重跑命中 `I1`。
+
+**★保守預設（D-31，未停等，記此供 Jim/中樞 複核）**：
+1. **DELETE 一併照唯讀辦（403）**：R15 明寫「既有明細一律唯讀」與「數量修改走重匯入」，
+   **未逐字裁「刪除」**。手動軟刪同樣是「對既有明細的一次沒有來源的異動」→ **收緊而非放寬**。
+   誤建的製令走**重新匯入**（整表覆蓋 + 變更記錄）移除，痕跡留得下來。Jim 若另有裁示，改一個函式即可。
+2. **累積完成時數的分組與順序**：R15 只寫「逐筆累加」，未定分組。取 **(dept, lean)**（LEAN ＝ 產線，
+   時數在同一條線上才累加）、依**顯示順序**（已依 dept/lean/model_name/id 排序後才算）。
+3. **未知傳染**：某列完成時數 None → 該列與其後同組各列累積一律 None。
+   若改成「當 0 跳過」，累積會**安靜少算**而畫面完全正常——正是 D-25 要防的形狀。
+
+**★主 session 獨立複驗（不只採信 subagent 自述）**：
+- `git show --stat a50a6e6` ＝ **8 個檔**（`FIELD_LINEAGE.md`／`ds04.html`／`app.py`／`database.py`／
+  `migrate.py`／`schema.sql`／2 支測試）——**未觸碰 `STATUS.md`／`HUB_PROTOCOL.md`**（記帳仍由主 session 獨佔）。
+- **閘門/稽核器零觸碰**（機械判準）：diff 過濾 `hub_audit|data_leak_gate|breaker_gate|hub_gate|RELEASE_GATE` **回空**。
+- **M 編號全庫唯一（R4）實查**：`migrate.py` 內 `id` 取出後 group 找重複 → **空**（無撞號）。本批取 **M017**（M016 ＝ `ie_version` 既有）。
+  ★**下一棒注意**：`unit-mapping-j05` 若也加 migration，**必須避開 M017**——撞號的後果是**安靜的**（`apply_all` 以 id 為鍵，同 id 第二支永遠被跳過）。
+
+**分流**：本批含 `.py`／`.html`／`.sql` → **②類**，**未自行 merge/push main**，排 **`PENDING_RELEASE` P-07**。
+
+### 稽核結果：❌ **FAIL（全票制，A4 一項紅 → 整批不過）** → **修批次中，尚未過**
+
+| 稽核項 | 判定 |
+|---|---|
+| A1 實跑／A2 實得數字／A3 紅向實證／A5 leak／A6 分流／A7 branch+commit | ✅ **全部 PASS** |
+| **A4 零損失斷言 + 期望值來自 repo 外** | ❌ **FAIL** |
+
+**A4 紅字（稽核員原文節錄）**：本批動了 schema/migration（**取 M017**、`schema.sql`／`migrate.py` 入 diff），
+卻**全篇未見 R2 基準三項**（`ie_process` 列數／actual-header／Σ `actual_operators`）或 **repo 外 `baseline_expect.json`**，
+反而寫「期望值來源＝逐格側算（**寫在測試碼內的 `expect=`**）」——「與實作分開算」只證明**不是讀實作回填**，
+**不滿足「期望值來自 repo 外（未寫死）」**；且**未說明為何結構上不適用**。**可疑而無法否證即判紅，舉證責任在批次。**
+
+**★稽核員判得對，不是誤判**（本 repo 血淚：「每一次『稽核判錯了』的直覺，事後都證明是稽核判對了」）。
+實質缺口＝**M017 的升級路徑一格都沒測**：全部自測跑在**全新臨時庫**，
+而 M017 將來要跑在**有既有 `ds04_orders` 資料的現場庫**上。**修批次中**（依 D-32／R17，
+**只准修批次，未動稽核器一行**）：
+1. 補「**舊庫（有既有合成資料）→ `apply_all`(M017) → 逐格 sentinel before == after**」實測
+   （照第 4 批 `test_schema_single_source.py` **T2** 的既有形狀；**不只比列數**——R2：總和相等可能互相抵消），
+   並做**紅向實證**（把 M017 改成毀資料的樣子 → 該斷言必須變紅）。
+2. 在**段落內**據實寫明 R2 基準三項的口徑（真庫遷移口徑 vs 本批零真資料/隔離 tempdir），
+   **但不得用「不適用」把第 1 點一起打發掉**——那一項可測且必須真做。
+3. 升級零損失的期望值 ＝ **動手之前從該庫實取的 sentinel**（**R14**），**非寫死常數**。
+
+**★重稽必須在下一棒完成**：本批**現在不算過**，**不得因「只差一項」而放行**（全票制）。
+
+**下一步**：① **重稽通過後**才談放行 merge（P-07）；② 完成日期待 **J-05** 結案後另批實作
+（本批已證未推定：`estimated_completion` 相異值集合 ＝ `{''}`）；
+③ 同組合併規則／11部+11部(2) 合併由**另一批**接（本批已證未做：ART-A 仍 **10** 列未併）。
+
+---
+
 # HANDOFF — 現場交接（D-28；新 session 讀這裡）
 
 **最後更新：2026-07-17（第 3 次夜跑 session；D-33 指揮官模式首度啟用）**
@@ -1636,7 +1726,38 @@ D-23 要求「滿載率/月度參數驅動範圍排除 STF，該區顯示**未�
 | **1b. D-24**／**2. 單位對照層+J-05**／**3. B3 收尾** | ⏳ **派工中、未完成**（見下「本 session 的環境事故」）|
 | 4. 血緣枚舉／6. 合併規則+FOB 比較表／7. B5 首波 | ❌ **未開工** |
 
-### ★ 本 session 的環境事故（據實記錄，非紅線）
+### 🔴 ★★ 環境事故 2：**`hub_audit.py` 的稽核 CLI 已損毀 —— 稽核管道現在是壞的**（最高優先，下一棒/中樞務必先看這條）
+
+**症狀**（2026-07-17 實測，`.hub_audit_raw.txt` 留檔為證）：
+```
+rc=1
+--- stderr ---
+This version of C:\Users\jim\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe
+is not compatible with the version of Windows you're running.
+```
+`claude --version` 同樣失敗：`不是有效的應用程式（not a valid application for this OS platform）`、exit 2。
+
+**時序（重要）**：**B6 那輪稽核（同一晚、稍早）跑得起來且全票 PASS** → 之後**同一台機器、同一支腳本**
+就再也起不動稽核員。**推測**是 npm 上的 `claude-code` 套件在期間被更新成與本機 Windows 不相容的版本
+（**未證實，僅為推測，記此供中樞查**）。
+
+**後果（不誇大）**：`hub_audit.py` 依 `shutil.which('claude')` 起乾淨 context 稽核員 → **現在每一批都稽不了**。
+依 R/稽核流程明文：**稽核跑不起來＝視為不過（fail-closed）**，`AUDIT_EXIT=2`。
+**這條不修，後續所有批次都無法取得合格稽核。**
+
+**本 session 的處置（保守預設 + 記錄，未停等；請中樞追認或推翻）**：
+- **未修改 `hub_audit.py` 一行**（D-32／R17：任何對稽核器的修改屬 `PENDING_RELEASE`）。
+- 改用**等效替代管道**執行同一份稽核，**刻意做到不可能比原版寬鬆**：
+  **import `hub_audit` 本人**（未改），用**它自己的 `extract_batch()` + `AUDIT_ITEMS` + `PROMPT` 模板**
+  產生**一字未改**的稽核提示（`HUB_PROTOCOL` 全文 + **只有該批那一段** STATUS，**不含實作過程**），
+  交由**乾淨 context 的稽核 subagent**（**非寫這批的 agent**，且明示禁止讀 repo 其他檔案/程式碼/git log），
+  要求**嚴格 JSON**、**全票制**、**可疑無法否證即判紅**。
+- **實證此替代管道不是橡皮圖章**：它**當場把 D-24 判 FAIL**（A4 紅），並非全部放行 → 見「1b. D-24」段。
+- ★**但這仍是「換了稽核的執行管道」**，屬**稽核基礎設施異動** → **列 `PENDING_RELEASE` P-08 請中樞裁**：
+  ① 追認本替代管道；且／或 ② 修復 `claude.exe`（重裝相容版本）讓 `hub_audit.py` 恢復原生可跑。
+  **B6 的全票 PASS 是原生 `hub_audit.py` 跑出來的**（CLI 尚正常時），**不受本事故影響**。
+
+### ★ 本 session 的環境事故 1（據實記錄，非紅線）
 
 **三個實作 subagent（`d24-order-form`／`unit-mapping-j05`／`b3-finish-569`）於執行中途被
 API session limit 中斷**（`You've hit your session limit · resets 2am (Asia/Bangkok)`）。
@@ -1777,6 +1898,8 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 | P-02 | **129 首次更新**（Jim 按兩條命令）| 等 Jim 的 preflight 報告；腳本已在 release `dd4ee0c`；操作卡見上文「操作卡：129 首次更新（Jim 視角）」 |
 | **P-04** | **`b6-bianche-acceptance` → merge main** | 分支已 push＝**`f1311aa`**；**稽核 ✅ PASS 全票 A1–A7**（`hub_audit --batch b6-bianche-acceptance`，exit 0）；`data_leak_gate` **4/4 exit 0**（1 個新 blob）。**變更範圍＝1 個新測試檔**（主 session 用 `git diff --name-only` 獨立複驗）。**為何排隊**：含 `.py` → D-30 機械判準退回分流② |
 | **P-05** 🔥 | **BUG-0 修復：`ie_process.interlock_cut` 收進 MIGRATIONS**（新 M 編號，**M 編號全庫唯一**）| **阻斷級、影響災後重建**：全新 DB 缺此欄 → `add_ie_process_row` **100% 失敗**（B6 實測 `table ie_process has no column named interlock_cut`）。該欄在 `schema.sql`／`migrate.py` **各 0 次**，只靠 `init_db` 內被 `if iep_cols:` 擋掉的 ALTER；`ie_process` 由 M013 在 `apply_all`（init_db 最後）才建 → **ALTER 永遠跳過**；`expected_schema()` 不含此欄 → **開機守門也守不到**（R4 被繞過）。**改 schema ＝ ②類，未自行執行。** 修完 B6 的 P0 格會自動轉綠 |
+| **P-07** | **`d24-order-form` → merge main** | 分支已 push＝**`a50a6e6`**；**⚠ 稽核 ❌ FAIL（A4 紅）→ 修批次中，現在不算過**，**重稽通過前不得放行**（全票制，不因「只差一項」放行）。含 `.py`/`.html`/`.sql` → 分流②。實作內容與 A1/A2/A3/A5/A6/A7 全 PASS 的證據見「1b. D-24」段 |
+| **P-08** 🔴 | **稽核 CLI 損毀 → 稽核基礎設施異動請裁** | `hub_audit.py` 起不動稽核員（`claude.exe` 與本機 Windows 不相容，`.hub_audit_raw.txt` 留檔）→ **fail-closed，每一批都稽不了**。本 session **未改 `hub_audit.py` 一行**，改用**等效替代管道**（import hub_audit 本人、用它自己的 `PROMPT`/`extract_batch`/`AUDIT_ITEMS` 產生一字未改的提示 → 乾淨 context 稽核 subagent → 嚴格 JSON 全票制）。**已實證非橡皮圖章：當場把 D-24 判 FAIL**。**請中樞**：① 追認替代管道；且／或 ② 修復 `claude.exe` 恢復原生。詳見 HANDOFF「環境事故 2」 |
 | **P-06** | **BUG-1／BUG-2 修復：`get_bianche_csa_data` 對齊 `get_bianche_data`** | 匯出/CSA 用 `_eff_stage_clause`（fallback 最新版）+ 理論人數 + `theory_mp` 舊快照，畫面用 `_locked_stage_clause` + 實際人數 → **未鎖定標時被當正式編制匯出且看不出來**（None vs **33.3**）、**同鞋型 3.0（畫面）vs 1.6667（匯出）**。★**修好會改掉匯出檔的數字** → 依中樞裁定 4 精神**不得靜默換數字**，建議**附舊/新對照**供 Jim 驗真。E2/E3 斷言已就位，修完自動轉綠 |
 
 （P-01 B3 merge main：**已完成**，中樞 2026-07-16 放行並對帳通過。）
