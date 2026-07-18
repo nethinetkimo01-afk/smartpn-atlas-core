@@ -463,6 +463,105 @@ MIGRATIONS = [
             'CREATE INDEX IF NOT EXISTS idx_ie_version_name ON ie_version(display_name)',
         ]
     },
+    {
+        'id': 'M020',
+        'desc': ('機種二階字典 machine_type —— 機器（機種）改為兩階：'
+                 '第一階＝製程段(Stitching/Assembly/Stockfitting)、第二階＝機器(中文+越文)。'
+                 '本表為 D-25「源頭參考表 / 源頭欄」：由 Jim 原始檔逐字匯入(segment/seq/name_zh/name_vi 全為源頭欄)，'
+                 '日後增減由管理者操作並留審計軌跡；灰底衍生欄一個都沒有(純字典)。'
+                 '★M 編號 M020：main 既有最大 ＝ M016，但 M017/M018/M019 已由 unit-mapping-j05／d24-order-form／'
+                 'b3-finish-569 三批跨分支占用(HUB_PROTOCOL R19：M 號跨分支唯一，非分支內唯一)，故本批取下一個'
+                 '全庫未占用號 M020(已跨全分支 migrate.py 掃描確認)。'
+                 '★唯一鍵＝UNIQUE(segment, name_zh, name_vi)＝Jim 指定的「(製程段 + 全名)」，全名＝中文+越文。'
+                 '為什麼不是 UNIQUE(segment, name_zh)：Assembly seq 21 與 22 中文同為「打磨机」、越文不同'
+                 '(Máy mài thô vs Máy mài thô (mài keo mũi))——21/22 是不同機器、都必須匯入。若以 (segment,name_zh) '
+                 '為鍵，seq 22 會被當重複剔除(63→62)＝違反「逐字、不合併」。全名鍵(含 name_vi)可容納全部 63 列。'
+                 'seq 保留段內排序(不作唯一鍵，因排序不用來去重)。'
+                 '★只加不改(D-25/零丟值)：本遷移純加法——CREATE 一張新表 machine_type，'
+                 '完全不 ALTER/DROP/改動 ie_process 或任何既有表/資料。'
+                 'INSERT OR IGNORE：既有庫已含此表資料時重跑為 no-op，不重複、不動現場。')
+        ,
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS machine_type (
+                id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                segment  TEXT    NOT NULL,
+                seq      INTEGER NOT NULL,
+                name_zh  TEXT    NOT NULL,
+                name_vi  TEXT    NOT NULL,
+                UNIQUE(segment, name_zh, name_vi)
+            )''',
+            'CREATE INDEX IF NOT EXISTS idx_machine_type_seg ON machine_type(segment, seq)',
+            # 第一階 Stitching(針車) 20 列 —— 逐字匯入，不合併、不改名
+            "INSERT OR IGNORE INTO machine_type (segment, seq, name_zh, name_vi) VALUES "
+            "('Stitching',1,'高单机','Máy 1 kim'),"
+            "('Stitching',2,'高双机','Máy 2 kim'),"
+            "('Stitching',3,'中型电脑针车','Máy vi tính trung'),"
+            "('Stitching',4,'小型电脑针车','Máy vi tính nhỏ'),"
+            "('Stitching',5,'折边机','Máy gấp biên'),"
+            "('Stitching',6,'滚边机','Máy cuộn biên'),"
+            "('Stitching',7,'翼锁边机','Máy vắt sổ'),"
+            "('Stitching',8,'拼缝机','Máy ZZ'),"
+            "('Stitching',9,'开边机','Máy khai biên'),"
+            "('Stitching',10,'锤平机','Máy là phẳng'),"
+            "('Stitching',11,'四针六线机','Máy 4 kim 6 chỉ'),"
+            "('Stitching',12,'喷胶冷机','Máy phun keo lạnh'),"
+            "('Stitching',13,'喷胶机','Máy phun keo'),"
+            "('Stitching',14,'過胶机','Máy lăn keo'),"
+            "('Stitching',15,'冲孔机','Máy đục lỗ'),"
+            "('Stitching',16,'打扣机','Máy dập khuy'),"
+            "('Stitching',17,'后跟定型机','Máy định hình gót'),"
+            "('Stitching',18,'自动折织带机','Máy cắt nhiệt tự động'),"
+            "('Stitching',19,'烘箱','Hòm sấy'),"
+            "('Stitching',20,'手工','Thủ công')",
+            # 第一階 Assembly(成型) 29 列 —— seq 21/22 同名「打磨机」異越文，靠全名鍵並存
+            "INSERT OR IGNORE INTO machine_type (segment, seq, name_zh, name_vi) VALUES "
+            "('Assembly',1,'高单机','Máy 1 kim'),"
+            "('Assembly',2,'缩鞋头机','Máy may rút mũi'),"
+            "('Assembly',3,'车大底机','Máy may chỉ đế'),"
+            "('Assembly',4,'定型中底','Máy định hình đế giữa'),"
+            "('Assembly',5,'后跟热定型','Máy định hình gót nóng'),"
+            "('Assembly',6,'后跟冷定型','Máy định hình gót lạnh'),"
+            "('Assembly',7,'喷胶机','Máy phun keo'),"
+            "('Assembly',8,'防水压胶机','Máy ép keo'),"
+            "('Assembly',9,'无模压合机','Máy ép hơi'),"
+            "('Assembly',10,'鞋头热压机','Máy ép nóng mũi'),"
+            "('Assembly',11,'鞋头软化机/鞋头定型机','Ép nóng mũi giày/Định hình mũi giày'),"
+            "('Assembly',12,'锤平机','Máy là phẳng'),"
+            "('Assembly',13,'后跟软化机','Máy hấp gót'),"
+            "('Assembly',14,'后跟帮脚软化机','Máy hấp gót chân gò'),"
+            "('Assembly',15,'鞋面蒸湿机','Máy hấp giày'),"
+            "('Assembly',16,'拉帮机','Máy may đế giữa'),"
+            "('Assembly',17,'前帮机','Máy gò mũi'),"
+            "('Assembly',18,'后帮机','Máy gò gót'),"
+            "('Assembly',19,'画线机','Máy vẽ chì'),"
+            "('Assembly',20,'ARO磨机','Máy mài thô'),"
+            "('Assembly',21,'打磨机','Máy mài thô'),"
+            "('Assembly',22,'打磨机','Máy mài thô (mài keo mũi)'),"
+            "('Assembly',23,'墙式压机','Máy ép toàn phần'),"
+            "('Assembly',24,'热风除皱机','Máy hơ nếp nhăn'),"
+            "('Assembly',25,'过胶机','Máy lăn keo'),"
+            "('Assembly',26,'旋转烘箱','Hòm sấy xoay'),"
+            "('Assembly',27,'烘箱','Hòm sấy'),"
+            "('Assembly',28,'冷冻机','Hòm lạnh'),"
+            "('Assembly',29,'手工','Thủ công')",
+            # 第一階 Stockfitting(貼底) 14 列
+            "INSERT OR IGNORE INTO machine_type (segment, seq, name_zh, name_vi) VALUES "
+            "('Stockfitting',1,'打粗机','Máy mài thô'),"
+            "('Stockfitting',2,'Auto Buffing','Auto Buffing'),"
+            "('Stockfitting',3,'ARO 磨','Máy mài thô'),"
+            "('Stockfitting',4,'水洗机','Máy rửa đế'),"
+            "('Stockfitting',5,'水洗机(洗CMEVA)','Máy rửa CMEVA'),"
+            "('Stockfitting',6,'UV照射机','Máy chiếu xạ UV'),"
+            "('Stockfitting',7,'過胶机','Máy lăn keo'),"
+            "('Stockfitting',8,'无模压机','Máy ép hơi'),"
+            "('Stockfitting',9,'水压机','Máy ép thủy lực'),"
+            "('Stockfitting',10,'墙式压机','Máy ép toàn phần'),"
+            "('Stockfitting',11,'拳头压机','Máy ép dập đế'),"
+            "('Stockfitting',12,'烘箱','Hòm sấy'),"
+            "('Stockfitting',13,'冷冻机','Hòm lạnh'),"
+            "('Stockfitting',14,'手工','Thủ công')",
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):

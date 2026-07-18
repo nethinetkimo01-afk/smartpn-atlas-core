@@ -390,6 +390,9 @@ let SEG    = 'cutting';
 let STAGE  = null;
 let STAGES_BY_ID = {};   // 版本控制 Step 2: id -> {id, stage_name, is_approved}
 let EQUIP_TYPES = [];    // 設備種類選項清單(名稱陣列)，init() 從 /api/equipment_types 快取一次
+let MACHINE_TYPES = [];  // 機種二階字典(M020)：[{segment,seq,name_zh,name_vi}...]，init() 從 /api/machine_types 快取一次
+// ie_process 製程段 → machine_type.segment 對映（防呆自動過濾第一階用）
+const SEG_TO_MTSEG = {stitching:'Stitching', assembly:'Assembly', stf:'Stockfitting'};
 let DATA   = null;
 let EDITS  = {};
 let _storedLang = localStorage.getItem('ie_lang') || 'zh';
@@ -612,13 +615,15 @@ applyLangUI(LANG);
 initCellAuth();
 
 async function init() {
-  const [sr, lr, cr, er] = await Promise.all([
+  const [sr, lr, cr, er, mr] = await Promise.all([
     fetch('/api/ie/stages/' + HID).then(r => r.json()).catch(() => ({})),
     fetch('/api/ie/detail/' + HID).then(r => r.json()).catch(() => ({})),
     fetch('/api/ie/' + HID + '/can_edit').then(r => r.json()).catch(() => ({can_edit: false})),
     fetch('/api/equipment_types').then(r => r.json()).catch(() => ({options: []})),  // 設備種類選項(快取一次)
+    fetch('/api/machine_types').then(r => r.json()).catch(() => ({options: []})),    // 機種二階字典(快取一次)
   ]);
   EQUIP_TYPES = (er && er.ok && Array.isArray(er.options)) ? er.options.map(o => o.name) : [];
+  MACHINE_TYPES = (mr && mr.ok && Array.isArray(mr.options)) ? mr.options : [];
   CAN_EDIT = !!(cr && cr.can_edit);
   // 唯讀帳號：直接隱藏「儲存▼」入口（不靠 renderZones；沒鎖定版時也不會殘留）
   if (!CAN_EDIT) { const sd = document.getElementById('saveDropdown'); if (sd) sd.style.display = 'none'; }
@@ -1204,15 +1209,22 @@ function renderCell(row, col, zone, seg, eolr) {
   if (col === 'part_name') return `<td class="name" style="color:#888;font-size:10px">${esc(val ?? '')}</td>`;
 
   if (col === 'equipment_type') {
-    // 設備種類：選項來自可管理清單 EQUIP_TYPES(/api/equipment_types，init 快取一次)。
-    // 即時存 onchange → ie_process（survives reload/merge/另存複製）。
+    // 機種二階下拉（M020 machine_type 字典驅動）：第一階＝製程段、第二階＝機器(中文｜越文)。
+    // 防呆(省點)：第一階預設自動對齊本列製程段(SEG_TO_MTSEG)；可切到「全部段」看跨段機器。
+    // 即時存 onchange → ie_process.equipment_type（存 name_zh，與舊值相容；沿用 saveSingleField）。
     const cur = val ?? '';
-    const base = Array.isArray(EQUIP_TYPES) ? EQUIP_TYPES : [];
-    // 第一項空白「-」(可不選) + API 選項 + 當前值若不在清單也保留(相容舊資料)
-    const opts = ['', ...base, ...(cur && !base.includes(cur) ? [cur] : [])];
-    const o = opts.map(v => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${v === '' ? '-' : esc(v)}</option>`).join('');
     if (locked) return `<td class="num locked-cell">${esc(cur)}</td>`;
-    return `<td class="num" style="padding:0"><select class="cell-inp" onchange="saveSingleField(this,${pid},'equipment_type')">${o}</select></td>`;
+    if (!Array.isArray(MACHINE_TYPES) || !MACHINE_TYPES.length) {
+      // 字典未載入(舊庫尚未升級 M020) → 退化為單一輸入，保留舊值可編輯，不阻斷頁面
+      return `<td class="num" style="padding:0"><input class="cell-inp" value="${esc(cur)}"`
+           + ` onblur="saveSingleField(this,${pid},'equipment_type')"`
+           + ` onkeydown="if(event.key==='Enter')this.blur()"></td>`;
+    }
+    const defSeg = SEG_TO_MTSEG[seg] || 'ALL';
+    return `<td class="num" style="padding:0">`
+         + `<select class="cell-inp mt-seg" style="font-size:10px;margin-bottom:1px" onchange="mtRebuild(this,${pid})">${mtSegOptionsHtml(defSeg)}</select>`
+         + `<select class="cell-inp mt-mac" onchange="saveSingleField(this,${pid},'equipment_type')">${mtMachineOptionsHtml(defSeg, cur)}</select>`
+         + `</td>`;
   }
 
   if (col === 'production_target') {
@@ -1922,6 +1934,36 @@ async function saveSingleField(el, pid, field) {
   const j = await r.json();
   if (!j.ok) alert('儲存失敗: ' + (j.error || ''));
   else { el.style.borderColor = '#007AFF'; setTimeout(() => { el.style.borderColor = '#C7C7CC'; }, 1500); }
+}
+
+// ── 機種二階下拉 helper（M020 machine_type 字典驅動）──────────────────────────
+// 第一階(製程段)選項：三段 + 「全部段」。zh 顯示名輔助辨識，value 用 machine_type.segment。
+function mtSegOptionsHtml(selSeg) {
+  const segs = ['Stitching', 'Assembly', 'Stockfitting'];
+  const zh = {Stitching: '針車', Assembly: '成型', Stockfitting: '貼底'};
+  let o = segs.map(s => `<option value="${s}"${s === selSeg ? ' selected' : ''}>${zh[s]} ${s}</option>`).join('');
+  o += `<option value="ALL"${selSeg === 'ALL' ? ' selected' : ''}>全部段</option>`;
+  return o;
+}
+// 第二階(機器)選項：依製程段過濾 MACHINE_TYPES；value=name_zh、顯示「中文｜越文」。
+// 舊值不在過濾清單(相容舊資料/跨段值) → 保留為「（舊值）」可見且選中，不靜默丟棄。
+function mtMachineOptionsHtml(mtSeg, cur) {
+  const list = (mtSeg === 'ALL') ? MACHINE_TYPES : MACHINE_TYPES.filter(m => m.segment === mtSeg);
+  let opts = `<option value=""${cur === '' ? ' selected' : ''}>-</option>`;
+  let found = false;
+  for (const m of list) {
+    const sel = (cur === m.name_zh) ? ' selected' : '';
+    if (sel) found = true;
+    opts += `<option value="${esc(m.name_zh)}"${sel}>${esc(m.name_zh + '｜' + m.name_vi)}</option>`;
+  }
+  if (cur && !found) opts += `<option value="${esc(cur)}" selected>${esc(cur)}（舊值）</option>`;
+  return opts;
+}
+// 第一階切換 → 重建第二階(同格內的 .mt-mac select)。不改存值，直到使用者於第二階選機器才存。
+function mtRebuild(segSel, pid) {
+  const td = segSel.closest('td');
+  const mac = td ? td.querySelector('select.mt-mac') : null;
+  if (mac) mac.innerHTML = mtMachineOptionsHtml(segSel.value, mac.value);
 }
 
 // ── Inline editing ────────────────────────────────────────────────────────────
