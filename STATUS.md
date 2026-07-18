@@ -1,6 +1,22 @@
 # STATUS — 坑2／坑3 根治
 
-最後更新：2026-07-16 ｜ repo：`Jimforsmartpn/smartpn-core`
+最後更新：2026-07-18 ｜ repo：`Jimforsmartpn/smartpn-core`
+
+## ✅ R129-FINISH-V2 交付完成（2026-07-18，中樞對帳）
+
+finish_129 四合一已建、整合、稽核全票、放行、交付。**release → `6e5410f`、origin/main gate approved → `6e5410f`、last_good → `9c1e8e6`（皆已 push）**；finish_129 資料夾已放桌面（`C:\Users\user\OneDrive\Desktop\finish_129`），待 Jim 傳 129 雙擊免提權一次。
+
+**四件（證據）**：① 更新鍵 gate_unreadable 真根因 cp950/text=True 修（推翻「origin/main 未 fetch」診斷）＋全庫裸 text=True 類別掃除 25 處/14 檔＋AST 滅絕閘（掃全庫 0 違規、紅向）＋非互動 git（GIT_TERMINAL_PROMPT=0/credential.interactive=false/guiPrompt=false，留 helper→有憑證 200、無憑證乾淨零彈窗）；② finish_129 收官包（雙擊免提權 bat＋每日備份 schtask 單型 /f 不帶 /rl highest＋卡 v2）；③ IE表 Enter 防呆（modal Enter=存列＋全 19 頁鍵盤類別閘 6/6 紅向；定級：本候選 inline 已存非丟，修 modal no-op-Enter）；④ 機種二階字典 machine_type M020（63 列、UNIQUE(segment,name_zh,name_vi) 收 Assembly 21/22、二階 UI、映射報告）。
+
+**合格驗證**：整合 drill `test_finish_129_drill` 18/0（鏡像 9c1e8e6→6e5410f、更新鍵真 HTTP already_current **200**、零損失 ie_process=10295、schtask 註冊驗過、無憑證 rc=128 零彈窗、單型重跑）；cp950 根因 `test_release_gate_cp950` 9/0（console-independent）；滅絕閘 4/0；enter 閘 19 頁+6/6；machine_type 7/0；schema 13/0。**稽核**：清 context A1–A7 全票 1 輪。**閘門**：data_leak 4/4；hub_gate 66/83＋breaker 攻破1＝**前存**（中樞裁 B：9c1e8e6 baseline 同 harness 覆測得同 66/83＋同 breaker bug → 機械證非本批，D-41 不豁免）。
+
+**JIM_QUESTIONS（待 Jim，不阻塞）**：
+1. ③ ME129 實際部署 build sha？本候選重現不到「列消失＋輸入真丟」，只修到 modal no-op-Enter（＋全 App 表單重載類已封）。
+2. ④ 設備種類 vs 機種：新二階機器選單是否**取代**該格原 equipment_types（Task K）？取代則 Task K e2e 需更新。
+3. ④ 映射未決（不猜）：歧義 `Máy mài thô`（14 列，4 候選 ARO磨机/打磨机/打粗机/ARO 磨）、`Máy hấp gót chân gò 后跟帮脚软化机`（#13/#14）；未匹配 10 值（Máy UV/ATOM(cutting)/尾空白×2/tính 錯字/正規化重複等）→ 映射/新增字典列/清資料？
+
+**編製表主線（後置，未動）**：最前＝IE表 Enter 現場覆核（待 build sha）；次＝machine_type 導入已備。
+
 
 本檔只記**實跑過的自測**。每項寫「實跑什麼／斷言什麼／綠或紅」。
 不寫「已完成」——那四個字不構成證據。
