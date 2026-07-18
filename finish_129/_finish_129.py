@@ -29,7 +29,9 @@ PACK = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PACK)          # 用**本包內**自帶的 _deploy_129.py（自包裹，D-36）
 import _deploy_129 as dep         # noqa: E402
 
-BACKUP_TASK_NAME = 'Atlas 每日備份'
+# 正式名固定為「Atlas 每日備份」（B1 規格）。★seam（僅供演練隔離用，Jim 的操作卡上沒有這個變數）：
+# ATLAS_BACKUP_TASK_NAME 可覆寫，讓鏡像演練註冊一個 drill 名、跑完自刪，不碰到真機的排程。
+BACKUP_TASK_NAME = os.environ.get('ATLAS_BACKUP_TASK_NAME') or 'Atlas 每日備份'
 BACKUP_BAT_REL = os.path.join('flask_backend', 'atlas_backup_task.bat')
 
 
