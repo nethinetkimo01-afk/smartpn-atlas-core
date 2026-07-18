@@ -325,11 +325,14 @@ td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:
   <div class="modal-box">
     <div class="modal-title" id="addRowTitle">新增工序</div>
     <label class="modal-label">工序名稱 *</label>
-    <input class="modal-input" type="text" id="addProcessName" placeholder="例: 車縫鞋頭">
+    <input class="modal-input" type="text" id="addProcessName" placeholder="例: 車縫鞋頭"
+      onkeydown="if(event.key==='Enter'){event.preventDefault();submitAddRow();}">
     <label class="modal-label">部件名稱（選填）</label>
-    <input class="modal-input" type="text" id="addPartName" placeholder="例: 鞋頭面料">
+    <input class="modal-input" type="text" id="addPartName" placeholder="例: 鞋頭面料"
+      onkeydown="if(event.key==='Enter'){event.preventDefault();submitAddRow();}">
     <label class="modal-label">TCT 秒/雙（選填）</label>
-    <input class="modal-input" type="text" id="addTCT" placeholder="例: 30">
+    <input class="modal-input" type="text" id="addTCT" placeholder="例: 30"
+      onkeydown="if(event.key==='Enter'){event.preventDefault();submitAddRow();}">
     <div class="modal-footer">
       <button class="btn-mcancel" onclick="closeAddModal()">取消</button>
       <button class="btn-mok" onclick="submitAddRow()">新增</button>
@@ -1066,7 +1069,7 @@ function addCuttingRow(zone) {
   tr.innerHTML = c;
   const trigger = tbody.querySelector('.add-trigger-row');
   if (trigger) tbody.insertBefore(tr, trigger); else tbody.appendChild(tr);
-  tr.addEventListener('keydown', e => { if(e.key==='Enter') confirmAddCuttingRow(zone); if(e.key==='Escape') cancelAddCuttingRow(zone); });
+  tr.addEventListener('keydown', e => { if(e.key==='Enter'){ e.preventDefault(); confirmAddCuttingRow(zone); } if(e.key==='Escape') cancelAddCuttingRow(zone); });
   document.getElementById('add-name-'+zE)?.focus();
 }
 
@@ -2144,7 +2147,7 @@ function addRowInline(zone, seg) {
   const trigger = tbody.querySelector('.add-trigger-row');
   if (trigger) tbody.insertBefore(tr, trigger); else tbody.appendChild(tr);
   tr.addEventListener('keydown', e => {
-    if (e.key === 'Enter')  confirmAddRowInline(zone, seg);
+    if (e.key === 'Enter')  { e.preventDefault(); confirmAddRowInline(zone, seg); }
     if (e.key === 'Escape') cancelAddRowInline(zone);
   });
   document.getElementById('add-gen-pname-' + zone)?.focus();
