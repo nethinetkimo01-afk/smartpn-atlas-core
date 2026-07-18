@@ -2396,7 +2396,8 @@ def system_update():
         # 只擋「已追蹤檔案的本地修改」(git pull 可能衝突)；未追蹤檔(log/匯出/測試腳本等)
         # 不該擋更新——否則任何殘留檔都會讓更新鍵永遠回「本地有改動」。--untracked-files=no
         dirty = subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'],
-                               cwd=root, capture_output=True, text=True).stdout.strip()
+                               cwd=root, capture_output=True,
+                               encoding='utf-8', errors='replace').stdout.strip()
         if dirty:
             return jsonify({'ok': False, 'error': '本地有已追蹤檔案的改動，請聯絡管理員',
                             'dirty': dirty}), 409

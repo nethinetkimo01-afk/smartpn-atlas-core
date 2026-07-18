@@ -108,7 +108,7 @@ def pid_alive(pid):
     try:
         out = subprocess.check_output(
             ['tasklist', '/FI', f'PID eq {pid}', '/NH', '/FO', 'CSV'],
-            text=True, stderr=subprocess.DEVNULL,
+            encoding='utf-8', errors='replace', stderr=subprocess.DEVNULL,
         )
         return f'"{pid}"' in out   # CSV 欄位如 "python.exe","<pid>",... ；查無時為 INFO: No tasks
     except Exception:

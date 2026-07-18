@@ -39,14 +39,14 @@ def rec(msg, ok):
 
 
 def git(root, *args):
-    return subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, env=GENV)
+    return subprocess.run(['git', *args], cwd=root, capture_output=True, encoding='utf-8', errors='replace', env=GENV)
 
 
 def build_db(path):
     env = dict(os.environ, ATLAS_DB=path)
     r = subprocess.run([sys.executable, '-c',
                         "import sys; sys.path.insert(0,r'%s'); import database as db; db.init_db(); print('ok')" % BE],
-                       env=env, capture_output=True, text=True)
+                       env=env, capture_output=True, encoding='utf-8', errors='replace')
     assert 'ok' in r.stdout, r.stdout + r.stderr
 
 

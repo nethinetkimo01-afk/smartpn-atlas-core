@@ -52,7 +52,7 @@ def build_db(path):
     r = subprocess.run([sys.executable, '-c',
                         "import os,sys; sys.path.insert(0,r'%s'); "
                         "import database as db; db.init_db(); print('ok')" % BE],
-                       env=env, capture_output=True, text=True)
+                       env=env, capture_output=True, encoding='utf-8', errors='replace')
     if 'ok' not in r.stdout:
         raise RuntimeError(f'build_db failed: {r.stdout}\n{r.stderr}')
 
@@ -66,7 +66,7 @@ def migrate_subprocess(db_path):
                         "import migrate; c=sqlite3.connect(r'%s'); "
                         "migrate.apply_all(c, verbose=False); c.commit(); c.close(); print('MIGRATE_OK')"
                         % (BE, db_path)],
-                       env=env, capture_output=True, text=True)
+                       env=env, capture_output=True, encoding='utf-8', errors='replace')
     return ('MIGRATE_OK' in r.stdout), (r.stdout + r.stderr)[-400:]
 
 

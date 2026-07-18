@@ -144,7 +144,7 @@ def run(name, cmd, env=None, cwd=ROOT, timeout=1800):
     print(f'\n{"─"*64}\n▶ {name}\n{"─"*64}', flush=True)
     e = dict(os.environ); e.update(env or {})
     try:
-        p = subprocess.run(cmd, cwd=cwd, env=e, capture_output=True, text=True,
+        p = subprocess.run(cmd, cwd=cwd, env=e, capture_output=True,
                            encoding='utf-8', errors='replace', timeout=timeout)
         out = (p.stdout or '') + (('\n[stderr]\n' + p.stderr) if p.stderr.strip() else '')
         ok = (p.returncode == 0)
@@ -212,7 +212,7 @@ def main():
                 f'serve(app, host="127.0.0.1", port={port}, threads=8)')
         print(f'\n▸ 起隔離 server：{base}（ATLAS_DB=副本）')
         proc = subprocess.Popen([sys.executable, '-c', boot], cwd=BACKEND, env=env,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 encoding='utf-8', errors='replace')
         ok, why = wait_health(base, proc)
         if not ok:

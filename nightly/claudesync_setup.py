@@ -38,7 +38,7 @@ def ensure_ssh_key():
     r = subprocess.run(
         ["ssh-keygen", "-t", "ed25519", "-C", "claudesync@smartpn",
          "-f", str(SSH_KEY), "-N", ""],
-        capture_output=True, text=True
+        capture_output=True, encoding='utf-8', errors='replace'
     )
     if r.returncode != 0:
         print(f"  FAIL: {r.stderr}")
@@ -52,7 +52,7 @@ def login(session_key):
     env["CLAUDE_SESSION_KEY"] = session_key
     r = subprocess.run(
         [str(CS_EXE), "auth", "login", "--provider", "claude.ai", "--auto-approve"],
-        capture_output=True, text=True, env=env
+        capture_output=True, encoding='utf-8', errors='replace', env=env
     )
     out = (r.stdout + r.stderr).strip()
     print(f"  {out}")
@@ -154,7 +154,7 @@ def first_push():
     r = subprocess.run(
         [str(CS_EXE), "push"],
         cwd=str(HANDOFF),
-        capture_output=True, text=True
+        capture_output=True, encoding='utf-8', errors='replace'
     )
     out = (r.stdout + r.stderr).strip()
     for line in out.splitlines():

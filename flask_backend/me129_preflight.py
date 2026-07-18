@@ -60,7 +60,8 @@ def ro(db_path):
 
 def git(root, *args):
     try:
-        p = subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, timeout=60)
+        p = subprocess.run(['git', *args], cwd=root, capture_output=True,
+                           encoding='utf-8', errors='replace', timeout=60)
         return (p.stdout or '').strip() if p.returncode == 0 else f'(git {" ".join(args)} 失敗：{(p.stderr or "").strip()[:80]})'
     except Exception as e:
         return f'(git 不可用：{e})'
