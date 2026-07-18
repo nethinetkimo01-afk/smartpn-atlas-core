@@ -103,6 +103,37 @@
 
 ---
 
+## 4. 機種二階字典 `machine_type`（R-129 machine-type 批，2026-07-18）
+
+依據：Jim 工單（2026-07-18）—— 機器（機種）改為**兩階**：
+第一階＝**製程段**（Stitching 針車／Assembly 成型／Stockfitting 貼底）、第二階＝**機器**（中文＋越文）。
+原始清單由 Jim 提供，63 項**逐字匯入、不合併、不改名**（migration **M020** 建表＋灌入）。
+
+> **本表整張是「源頭參考表」**：四欄全為**源頭欄**（自 Jim 原始檔匯入；日後增減由管理者操作並留審計軌跡），
+> **無任何衍生欄**（純字典，沒有公式推導的欄）。與 `equipment_types`（M009，設備種類可管理清單）同族。
+
+| 欄位 | 類別 | 依據 | 備註 |
+|---|---|---|---|
+| `segment` | **源頭**（匯入，枚舉三值）| Jim 工單 2026-07-18 | 第一階：`Stitching`／`Assembly`／`Stockfitting` |
+| `seq` | **源頭**（匯入）| Jim 原始清單列序 | 段內排序用；**不作唯一鍵**（排序不用來去重）|
+| `name_zh` | **源頭**（匯入）| Jim 原始清單中文名 | |
+| `name_vi` | **源頭**（匯入）| Jim 原始清單越文名 | |
+
+★**唯一鍵＝`UNIQUE(segment, name_zh, name_vi)`**＝Jim 指定的「（製程段＋全名）」，**全名＝中文＋越文**。
+為什麼不是 `(segment, name_zh)`：Assembly `seq 21` 與 `seq 22` 中文同為「打磨机」、越文不同
+（`Máy mài thô` vs `Máy mài thô (mài keo mũi)`）——21/22 是**不同機器、都必須匯入**。
+以 `(segment, name_zh)` 為鍵會把 seq 22 當重複剔除（63→62）＝違反「逐字、不合併」（IE-VER「只加不改／永不去重」同源精神）。
+全名鍵（含 `name_vi`）可容納全部 63 列。**同名（同 name_zh）≠ 碰撞**——碰撞是不同儲存鍵被迫映射到同一列，
+此處兩列有各自不同的全名鍵，並非碰撞。
+
+★**與 `equipment_type`（設備種類）欄的關係**：IE 表 stitching/assembly/stf 段的「設備種類」下拉即機種選擇 UI，
+本批改為以本字典驅動的兩階選單（第一階製程段自動對齊該列 `製程段`＝防呆，可切換看全部）。
+段別對映：ie_process `stitching→Stitching`、`assembly→Assembly`、`stf→Stockfitting`（cutting 段本就無此下拉）。
+★**待 Jim（見 STATUS `JIM_QUESTIONS`）**：舊 `ie_process.machine` 自由文字欄（me129 現場 37 種值）
+與新字典的對照——已跑映射報告，未命中值**不臆測對應**，列入 JIM_QUESTIONS 一次問完。
+
+---
+
 ## 現狀比對（工單第 3 項）
 
 ### ① 衍生欄目前端可手改（違反定律 → 全部鎖死）

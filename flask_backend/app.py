@@ -705,6 +705,12 @@ def equipment_types_api():
     # 設備種類「可管理選項清單」：回 active 選項（依 sort_order）。下拉來源，任何登入者可讀。
     return jsonify(db.list_equipment_types())
 
+@app.route('/api/machine_types', methods=['GET'])
+def machine_types_api():
+    # 機種二階字典（M020，源頭參考表）：回全部 63 列(segment/seq/name_zh/name_vi)。
+    # 兩階機種下拉來源，任何登入者可讀；前端依 segment 分組並依該列製程段自動過濾第一階。
+    return jsonify(db.list_machine_types())
+
 # ── Task K：設備種類管理（manager/admin 限定；editor/read_only → 403） ─────────
 @app.route('/admin/equipment-types')
 def equipment_types_page():
