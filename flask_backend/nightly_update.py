@@ -379,21 +379,24 @@ def register_schtask(root, task_name=None, runas=None, run_time=None, print_only
     if create.returncode != 0:
         return False, ('schtasks /create rc=%s：%s'
                        % (create.returncode, (create.stderr or create.stdout or '').strip()[-200:]))
-    # 驗證：真查得到、指向 nightly_update.bat、且**跑在指定使用者而非 SYSTEM**。
-    q = subprocess.run(['schtasks', '/query', '/tn', task_name, '/fo', 'list', '/v'],
+    # 驗證用 /xml（**locale-independent**：129 是繁中 Windows，/fo list 的「執行身分」標籤會是
+    # cp950 中文，靠標籤字串解析會漏；XML 的 <UserId>/<LogonType>/<Command> 是穩定不受語系影響的）。
+    import re
+    q = subprocess.run(['schtasks', '/query', '/tn', task_name, '/xml', 'ONE'],
                        capture_output=True, encoding='utf-8', errors='replace', timeout=120)
-    out = q.stdout or ''
-    points_to_bat = 'nightly_update.bat' in out
-    runas_line = ''
-    for ln in out.splitlines():
-        low = ln.lower()
-        if 'run as user' in low or '執行身分' in ln or '以...身分執行' in ln:
-            runas_line = ln.strip()
-            break
-    not_system = ('SYSTEM' not in runas_line.upper()) and ('系統' not in runas_line)
+    xml = q.stdout or ''
+    m_uid = re.search(r'<UserId>\s*(.*?)\s*</UserId>', xml, re.I | re.S)
+    m_log = re.search(r'<LogonType>\s*(.*?)\s*</LogonType>', xml, re.I | re.S)
+    uid = (m_uid.group(1) if m_uid else '').strip()
+    logon = (m_log.group(1) if m_log else '').strip()
+    points_to_bat = 'nightly_update.bat' in xml
+    # SYSTEM 的表示：SID S-1-5-18，或 NT AUTHORITY\SYSTEM／LocalSystem。以上皆判為 SYSTEM＝不通過。
+    up = uid.upper()
+    is_system = ('S-1-5-18' in up) or ('SYSTEM' in up) or ('LOCALSYSTEM' in up)
+    not_system = bool(uid) and not is_system
     ok = q.returncode == 0 and points_to_bat and not_system
-    return ok, ('query rc=%s，指向 nightly_update.bat=%s，執行身分「%s」（非 SYSTEM=%s）'
-                % (q.returncode, points_to_bat, runas_line or '(未解析到 Run As User 行)', not_system))
+    return ok, ('query rc=%s，指向 nightly_update.bat=%s，UserId=%s（非 SYSTEM=%s），LogonType=%s'
+                % (q.returncode, points_to_bat, uid or '(空)', not_system, logon or '(空)'))
 
 
 def main():

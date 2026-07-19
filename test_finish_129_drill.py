@@ -248,15 +248,21 @@ def main():
         check('演練1 殘項③ schtask 指向 atlas_backup_task.bat', 'atlas_backup_task.bat' in (q.stdout or ''))
 
         # ── D-48：每晚自動更新 schtask 註冊+驗證（drill 名；/ru 現用戶、非 SYSTEM）──
-        qn = subprocess.run(['schtasks', '/query', '/tn', DRILL_NIGHTLY_TASK, '/fo', 'list', '/v'],
+        # 用 /xml（locale-independent；繁中 Windows 的 /fo list 標籤會是 cp950 中文）驗 UserId/LogonType。
+        qn = subprocess.run(['schtasks', '/query', '/tn', DRILL_NIGHTLY_TASK, '/xml', 'ONE'],
                             capture_output=True, encoding='utf-8', errors='replace')
+        qx = qn.stdout or ''
+        import re as _re48
+        uid48 = (_re48.search(r'<UserId>\s*(.*?)\s*</UserId>', qx, _re48.I | _re48.S) or [None, ''])
+        uid48 = uid48.group(1).strip() if hasattr(uid48, 'group') else ''
         check('演練1 D-48 每晚更新 schtask 真的註冊上去（schtasks /query rc=0）', qn.returncode == 0,
               'rc=%s' % qn.returncode)
-        check('演練1 D-48 schtask 指向 nightly_update.bat', 'nightly_update.bat' in (qn.stdout or ''))
+        check('演練1 D-48 schtask 指向 nightly_update.bat', 'nightly_update.bat' in qx)
         check('演練1 D-48 schtask 執行身分非 SYSTEM（認證根治：以現場使用者跑）',
-              'SYSTEM' not in (qn.stdout or '').upper() and '系統' not in (qn.stdout or ''),
-              [ln.strip()[:80] for ln in (qn.stdout or '').splitlines()
-               if 'run as user' in ln.lower() or '執行身分' in ln][:1])
+              bool(uid48) and 'S-1-5-18' not in uid48.upper() and 'SYSTEM' not in uid48.upper(),
+              'UserId=%s' % (uid48 or '(空)'))
+        check('演練1 D-48 schtask LogonType=InteractiveToken（/it：免存密碼、用現場使用者權杖取 GCM 憑證）',
+              'InteractiveToken' in qx)
         check('演練1 收官畫面出現 [OK]', '[OK]' in out)
 
         # ── 演練 2：單型性 —— 再跑一次整包 ──
