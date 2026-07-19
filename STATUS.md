@@ -28,9 +28,11 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 **傳輸包（此次雙擊＝最後一次人工傳輸）＝三車同行，全 HELD 到最終 GO/NO-GO**：
 1. **finish_129**（cp950 收官包）＝ release `6e5410f`（已在 release）。
 2. **編製表考卷修復** `06063cd`（`r129-bianche-refresh`，**稽核全票 PASS**，待併入 release）。
-3. **129 每晚自動更新排程（D-48）** ＝ ★**尚未建**（下一輪）。
+3. **129 每晚自動更新排程（D-48）** ＝ ✅ **GO（待獨立稽核）**：`nightly_update.py/.bat`+`/api/system/selfcheck`+`selfcheck.html`+`_finish_129` 嵌註冊步；schtask `/ru ie5 /it`（非 SYSTEM＝認證根治，GCM per-user，live 驗 UserId 非 S-1-5-18+InteractiveToken）；四場景 USER-SIM **33/33**（排程觸發/斷電回滾/憑證缺席 exit2 零彈窗/已最新 no-op）；三閘門 hub 83/83+breaker 攻不破+leak 4/4。commits `963f614`+`a22f546`。
 
-**下一輪（常駐連跑 D-47）續辦**：① 考卷 GO 獨立稽核（清淨 subagent，傳輸閘門）② 建 D-48 自動更新（延用 finish_129 安全鏈+非互動 git+ie5 身分+自檢頁+四場景 USER-SIM）③ 三車併入 release、release+RELEASE_GATE 推進（②類，等中樞放行）、重驗 ④ 最終 GO/NO-GO 寫桌面看板。**傳輸仍 HELD，不碰真 129。**
+**★傳輸包已全裝好於 `r129-auto-update @ a22f546`**（＝6e5410f finish_129 ∪ 06063cd 考卷修復 ∪ D-48）。三車各自：finish_129✅在 release／考卷✅稽核 PASS／D-48✅GO 待稽核。
+
+**下一步**：① D-48 GO 獨立稽核（進行中）② **[②類，等中樞放行]** 三車＝`r129-auto-update` 併入 release：release+RELEASE_GATE 推進到 `a22f546`、合流後三閘門重跑全綠才 push；此為 129 部署目標。③ **R21 caveat**：出門前在**機器 A**（fixture `me129_atlas.db.db` 在那）重跑 finish_129 整包 drill 確認嵌入註冊步端到端（機器 B 無該 fixture 無法整包重跑）。④ 最終 GO/NO-GO 寫桌面看板 → 通知 Jim 可雙擊傳一次。**傳輸仍 HELD、②類全 PENDING、不碰真 129。**
 
 ---
 
@@ -3685,7 +3687,7 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 > 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
 > 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
 
-**產生時間**：2026-07-19 19:14:36（本機時鐘）
+**產生時間**：2026-07-19 21:29:07（本機時鐘）
 
 ## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
 
@@ -3739,10 +3741,10 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `main` @ **`35ee94d`** |
+| 現在 branch @ sha | `main` @ **`8d37685`** |
 | `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **0 ahead / 0 behind** |
 | `release` vs `origin/release` | 🔴 `release` 或 `origin/release` **不存在** |
-| `origin/main` tip | **`35ee94d`** |
+| `origin/main` tip | **`8d37685`** |
 | `origin/release` tip | **`6e5410f`** |
 | `RELEASE_GATE.approved_branch` | `release` |
 | `RELEASE_GATE.approved_commit` | **`6e5410f`** |
