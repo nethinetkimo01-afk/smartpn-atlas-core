@@ -3527,6 +3527,44 @@ set ATLAS_RECON_DIR=D:\smartpn-secrets\real_db_for_recon
 | **7c** | **B4 合併本機演練到待部署狀態**（不碰 129）| ❌ **未開工** | 現場輸入已驗明 ＝ `C:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db`（10,295 列／18 actual-header／Σ1836.18）|
 | **8** | **機器 A 重跑 finish_129 整包 drill**（P-17 的 R21 caveat）| ⛔ **本機做不到** | 本機＝**機器 B**，**無 me129 fixture**；R21：**換環境視同未測**。此項只能在**機器 A（`user` 機）**執行 → 已列 `PENDING_RELEASE`／交接指名 |
 
+## 本棒（2026-07-19 夜，R-00 第 N 棒）指揮官事件紀錄
+
+**環境（R21：已測試必須標明測試環境）**：機器 B ＝ `nb-jim\jim`（`hostname` NB-Jim），
+工作區 `D:\smartpn-core-clean`，Python 3.14.6，`ATLAS_LEAK_VOCAB` ＝ repo 外 `leak_vocab.txt`（**279 詞**實得）。
+
+**R26 接管前獨佔驗證（機械，開場即做）**：`tasklist /FI "IMAGENAME eq claude.exe"` **無命中**；
+`.git/worktrees/*/locked` **無鎖檔**（四個 `agent-*` 工作樹皆無 `locked`）→ 🟢 **獨佔成立，可接管**。
+
+### 事件 1：`PENDING_RELEASE` 標題歧義（前棒遺留）→ 已修
+
+`handoff.py` 先前判 `_ambiguous=2` 而**拒絕解析未結事項**。根因：2026-07-17 的降格處置**只做一半**——
+本體改名搬去 1261 行，**空標題留在原處沒刪**。本棒刪除該孤兒標題（全檔現僅餘一份權威 H2）。
+**複驗（實跑，非假設）**：`handoff.py` 現正常解析 → `PENDING_RELEASE` **15 列／未結 11 項**。
+
+### 事件 2：★**我自己製造並抓到的缺陷** —— 記帳污染解析索引
+
+把 R19 比對表寫在 `PENDING_RELEASE` 標題**底下** → 解析器把表格 4 個資料列**吃成 4 筆未結待放行項**。
+**實得對照（同一支 `handoff.py`、同一份 STATUS）**：修正前 **20 列／未結 16 項**（含 4 筆假項＋1 筆表頭）
+→ 搬出標題外後 **15 列／未結 11 項**（全為真 P-xx）。
+★**修的是批次不是工具**（改 `handoff.py` 含 `.py` → ②類；D-32／R17 禁改工具遷就自己的寫法）。
+★**這是靠實跑抓到的，不是靠看**——只讀 diff 完全看不出來。
+
+### 事件 3：★**派工缺陷 → 已固化為 R27** —— commit 落錯分支而 `push` 仍回報成功
+
+我派兩個平行批時，**兩份工單指向同一個工作樹**。實得後果：subagent checkout `lineage-enum` 的時間點
+落在我 `commit` 與 `push` 之間 → 記帳 commit **`2a5deca` 落到它的分支**，
+而 `git push origin main` **回報成功卻是 no-op**。
+**抓到它的是推完對 sha**（`main`＝`2df9542` vs `HEAD`＝`2a5deca` 對不上），**不是靠感覺**。
+★**若沒對帳**：下一棒會讀到一份仍然壞掉的 STATUS，**而 commit 訊息裡白紙黑字寫著已經修好了**。
+
+**處置（D-43／R26：不從活著的 agent 腳下改寫它的分支）**：
+用臨時 worktree `D:\smartpn-wt-cmd` 把該 commit **cherry-pick 到 `main`**（`91ea331`）並 push；
+**錯放的 `2a5deca` 刻意留在 `lineage-enum` 上不動**，已通知該 agent 在回報中區分歸屬。
+補正：`fob-ie-compare` 改派獨立 worktree `D:\smartpn-wt-fob`；主工作樹歸 `lineage-enum` 獨佔；
+**指揮官記帳一律在 `D:\smartpn-wt-cmd`**。
+→ **已入 `HUB_PROTOCOL` R27**（與 R19 同一家族：指揮官模式讓平行成為常態，
+**所有原本靠序列性隱含保證的東西都會失效**）。
+
 ## 結果出口（A+B 雙保險；夜跑**結束時**由當時的 session 重出一份最新的）
 
 **只出 STATUS 這一個檔。secrets／庫檔／含真名文件絕不離開原位置。**
