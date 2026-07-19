@@ -46,6 +46,7 @@ class Finish(dep.Deploy):
     def __init__(self, a):
         super().__init__(a)
         self.r['schtask'] = {'ok': None, 'detail': '', 'skipped': False}
+        self.r['nightly_schtask'] = {'ok': None, 'detail': '', 'skipped': False}
 
     # ── 新步：註冊+驗證每日備份 schtask（單型、免提權；非回滾步）──
     def register_backup_schtask(self):
@@ -94,6 +95,39 @@ class Finish(dep.Deploy):
             self.warn('備份 schtask 驗證未過（%s）→ 服務照跑；請回報中樞。' % self.r['schtask']['detail'])
         return ok
 
+    # ── 新步：註冊 D-48 每晚自動更新 schtask（非回滾步；shell out 給 nightly_update.py）──
+    def register_nightly_schtask(self):
+        """註冊「SmartPN 每晚自動更新」每晚固定時段 schtask，以**現場使用者**身分（/ru <user> /it，
+        非 SYSTEM）走完整安全鏈。
+
+        ★非回滾步（同 register_backup_schtask / verify_update_button 的判準）：橋接已成功、服務已在
+          新版跑。排程沒註冊上不該把一台好機器回滾掉。失敗 → 記警告、以退出碼 3 讓它浮上來。
+        ★不 import nightly_update（本驅動只用標準庫、不 import flask，見 .bat 註解）——改 shell out
+          給服務那支 python 跑 `nightly_update.py --register`（它自己會驗 /query 且斷言非 SYSTEM）。
+        ★seam：ATLAS_NIGHTLY_TASK_NAME / ATLAS_NIGHTLY_RUNAS 可覆寫（演練用 drill 名 + 現用戶）。
+        """
+        self.r['stage'] = 'nightly_schtask'
+        _emit = dep._emit
+        _emit('')
+        _emit('  ── 註冊 D-48 每晚自動更新 schtask（/ru <現場使用者> /it，非 SYSTEM）' + '─' * 8)
+        py = os.path.join(self.root, 'flask_backend', 'nightly_update.py')
+        if not os.path.isfile(py):
+            self.r['nightly_schtask'] = {'ok': False, 'skipped': False,
+                                         'detail': '橋後仍找不到 %s（不像已在含 D-48 的版本）' % py}
+            self.step('N. 每晚更新 schtask', False, self.r['nightly_schtask']['detail'])
+            self.warn('每晚更新 schtask 未註冊：找不到 %s → 請回報中樞。' % py)
+            return False
+        p = dep.run([self.r['python'], py, '--register', '--root', self.root], timeout=180)
+        out = (p.stdout or '') + (p.stderr or '')
+        ok = p.returncode == 0
+        self.r['nightly_schtask'] = {'ok': ok, 'skipped': False,
+                                     'detail': out.strip().splitlines()[-1][:200] if out.strip() else 'rc=%s' % p.returncode}
+        self.step('N. 註冊+驗證每晚更新 schtask（rc=%s）' % p.returncode, ok,
+                  self.r['nightly_schtask']['detail'])
+        if not ok:
+            self.warn('每晚更新 schtask 註冊/驗證未過 → 服務照跑；請回報中樞。')
+        return ok
+
     # ── 重寫主鏈：deploy 的順序 + 在收尾插入 schtask 註冊 ──
     def run_all(self):
         if self.dry:
@@ -128,6 +162,7 @@ class Finish(dep.Deploy):
                                              dep.fp_str(post)))
 
         self.register_backup_schtask()      # 殘項③
+        self.register_nightly_schtask()     # D-48：每晚自動更新排程
         self.verify_update_button()         # 殘項①②的實證：更新鍵真 HTTP → 已是最新／200
         return self.r
 
@@ -186,16 +221,21 @@ def main():
         _emit('[OK] 橋到已修 release 成功 —— %s' % r['detail'])
         _emit('[OK] 系統已在**已修版**上跑，可以照常用。')
         sch = r.get('schtask') or {}
+        nsch = r.get('nightly_schtask') or {}
         vb, ga = r.get('verify_button'), r.get('gate_aligned')
         if sch.get('ok'):
             _emit('[OK] 每日備份 schtask 已註冊並驗過（Atlas 每日備份，daily 02:00）。')
         else:
             _emit('[!] 每日備份 schtask 未全過：%s —— 服務照跑，請回報中樞。' % sch.get('detail'))
+        if nsch.get('ok'):
+            _emit('[OK] 每晚自動更新 schtask 已註冊並驗過（SmartPN 每晚自動更新，/ru 現場使用者、非 SYSTEM）。')
+        else:
+            _emit('[!] 每晚自動更新 schtask 未全過：%s —— 服務照跑，請回報中樞。' % nsch.get('detail'))
         if vb and ga:
             _emit('[OK] 更新鍵路徑驗證：通過 —— 真 HTTP 打了更新鍵同一端點，回「已是最新／200」。')
             _emit('     → 殘項①（gate_unreadable）②（GCM 迴圈）已在此實證修好：cp950 讀治理 gate 不再爆、零彈窗。')
             _emit('     實得：%s' % r.get('verify_detail'))
-            if sch.get('ok'):
+            if sch.get('ok') and nsch.get('ok'):
                 _emit('=' * 70)
                 return 0
         elif vb:

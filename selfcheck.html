@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>系統自檢 — 每晚自動更新</title>
+<style>
+  :root { --ok:#1a7f37; --bad:#c0392b; --wait:#b7791f; --noop:#3b6ea5; --ink:#1f2933; --mut:#667085; --line:#e3e8ef; }
+  * { box-sizing: border-box; }
+  body { font-family: "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif; margin:0;
+         background:#f5f7fa; color:var(--ink); }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 20px; margin: 8px 0 4px; }
+  .sub { color: var(--mut); font-size: 13px; margin-bottom: 20px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px;
+          box-shadow:0 1px 2px rgba(16,24,40,.04); margin-bottom:16px; }
+  .badge { display:inline-block; padding:4px 12px; border-radius:999px; font-weight:700;
+           font-size:14px; color:#fff; }
+  .b-success{background:var(--ok);} .b-failed{background:var(--bad);}
+  .b-noop{background:var(--noop);} .b-skipped{background:var(--wait);} .b-none{background:var(--mut);}
+  .big { font-size: 15px; margin: 14px 0 6px; }
+  .kv { display:grid; grid-template-columns: 120px 1fr; gap:6px 14px; font-size:13px; margin-top:12px; }
+  .kv .k { color:var(--mut); }
+  .kv .v { word-break: break-all; font-variant-numeric: tabular-nums; }
+  .detail { margin-top:12px; padding:10px 12px; background:#f8fafc; border-radius:8px;
+            font-size:12.5px; color:#334155; white-space:pre-wrap; }
+  table { width:100%; border-collapse: collapse; font-size:12.5px; margin-top:8px; }
+  th,td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--mut); font-weight:600; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:middle;}
+  .d-success{background:var(--ok);} .d-failed{background:var(--bad);}
+  .d-noop{background:var(--noop);} .d-skipped{background:var(--wait);}
+  .refresh { float:right; font-size:12px; color:var(--noop); cursor:pointer; user-select:none; }
+  .muted { color:var(--mut); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>系統自檢 · 每晚自動更新</h1>
+  <div class="sub">此頁顯示 129 每晚自動更新排程的最近結果。員工與主管皆可查看。<span class="refresh" onclick="load()">↻ 重新整理</span></div>
+
+  <div class="card" id="latest">
+    <div class="muted">載入中…</div>
+  </div>
+
+  <div class="card">
+    <div class="big">最近紀錄</div>
+    <table id="hist"><thead>
+      <tr><th>時間</th><th>結果</th><th>版本(local)</th><th>核可版</th><th>說明</th></tr>
+    </thead><tbody><tr><td colspan="5" class="muted">載入中…</td></tr></tbody></table>
+  </div>
+</div>
+
+<script>
+const LABEL = {success:'更新成功', failed:'更新失敗', 'no-op':'已是最新（未更新）', skipped:'等待核可', null:'尚無紀錄'};
+function cls(r){ return r==='no-op'?'noop':(r||'none'); }
+function esc(s){ return (s==null?'':String(s)).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+async function load(){
+  let d;
+  try {
+    const res = await fetch('/api/system/selfcheck', {credentials:'same-origin'});
+    d = await res.json();
+    if(!d.ok){ throw new Error(d.error||'讀取失敗'); }
+  } catch(e){
+    document.getElementById('latest').innerHTML =
+      '<div style="color:var(--bad)">自檢紀錄讀取失敗：'+esc(e.message)+'（請確認已登入）</div>';
+    return;
+  }
+  const L = d.latest;
+  const box = document.getElementById('latest');
+  if(!L){
+    box.innerHTML = '<span class="badge b-none">尚無紀錄</span>'+
+      '<div class="detail">'+esc(d.note||'排程可能還沒跑過第一次。')+'</div>';
+  } else {
+    const r = L.result;
+    box.innerHTML =
+      '<span class="badge b-'+cls(r)+'">'+esc(LABEL[r]||r)+'</span>'+
+      '<div class="kv">'+
+        '<div class="k">時間</div><div class="v">'+esc(L.time)+'</div>'+
+        '<div class="k">現場版本</div><div class="v">'+esc(L.local_commit||'—')+'</div>'+
+        '<div class="k">核可版</div><div class="v">'+esc(L.approved_commit||'—')+'</div>'+
+        (L.new_commit?'<div class="k">更新到</div><div class="v">'+esc(L.new_commit)+'</div>':'')+
+        '<div class="k">已回滾</div><div class="v">'+(L.rolled_back?'是':'否')+'</div>'+
+        '<div class="k">機器</div><div class="v">'+esc(L.host||'—')+'</div>'+
+      '</div>'+
+      '<div class="detail">'+esc(L.detail||'')+'</div>';
+  }
+  const hist = (d.history||[]);
+  const tb = document.querySelector('#hist tbody');
+  if(!hist.length){ tb.innerHTML = '<tr><td colspan="5" class="muted">（無）</td></tr>'; return; }
+  tb.innerHTML = hist.map(h =>
+    '<tr><td>'+esc(h.time)+'</td>'+
+    '<td><span class="dot d-'+cls(h.result)+'"></span>'+esc(LABEL[h.result]||h.result)+'</td>'+
+    '<td>'+esc(h.local_commit||'—')+'</td>'+
+    '<td>'+esc(h.approved_commit||'—')+'</td>'+
+    '<td>'+esc((h.detail||'').slice(0,80))+'</td></tr>').join('');
+}
+load();
+</script>
+</body>
+</html>
