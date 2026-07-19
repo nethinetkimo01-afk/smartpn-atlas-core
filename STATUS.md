@@ -3581,7 +3581,7 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 
 | # | 動作 | 狀態 |
 |---|---|---|
-| **P-17** 🚚 | **傳輸包 release 推進（此次雙擊＝最後一次人工傳輸）**：`r129-auto-update @ a22f546`（＝finish_129 `6e5410f` ∪ 考卷修復 `06063cd` ∪ D-48）併入 release、RELEASE_GATE approved→`a22f546`、last_good 首按成功後晉升 | ✅ **三車全 GO＋稽核全票 PASS**（考卷 28/28+稽核 PASS；D-48 四場景 33/33+稽核 PASS；定說測試無退化）。②類（release 推進+RELEASE_GATE+碰 129）**未自行執行**，呈中樞放行。★出門前 R21：機器 A 重跑 finish_129 整包 drill（機器 B 無 fixture）。放行後合流三閘門重跑全綠才 push |
+| **P-17** ✅🚚 | ~~傳輸包 release 推進~~ **已放行並執行（2026-07-19 中樞條件式核可）**：`r129-auto-update @ a22f546`（＝finish_129 `6e5410f` ∪ 考卷修復 `06063cd` ∪ D-48）併入 release、RELEASE_GATE approved→`a22f546`、last_good 首按成功後晉升 | ✅ **三車全 GO＋稽核全票 PASS**（考卷 28/28+稽核 PASS；D-48 四場景 33/33+稽核 PASS；定說測試無退化）。✅ **已執行**：兩分支依序 merge main 零衝突（main `6d0aa99`）→ 三閘門全綠 → push → release ff→`6d0aa99` → RELEASE_GATE approved→`6d0aa99`（main tip `bfe56cd`）→ **三 sha 一致 6d0aa99**。★出門前 R21：機器 A 重跑 finish_129 整包 drill（機器 B 無 fixture）。放行後合流三閘門重跑全綠才 push |
 | **P-13** | **`r00-handoff-generator` → merge main**（R-00 換場器）| 分支已 push（tip ＝ `git rev-parse --short origin/r00-handoff-generator` 實得，**不寫死**）；**實作 commit（內容型、永久不變）＝ `a6c1de4`（初版）／`829d7c0`（稽核輪 1 修紅：A4 零損失）**——見「R-00 換場器」段的 `branch + commit` 表；自測 **61 PASS / 0 FAIL**（含 31 條紅向／前提斷言，核心紅向：**抽掉 `git fetch` → 換場器讀到 0 behind ＝ 安靜地報沒事**；**A4 紅向：抽掉零損失修復 → 標記段外 3187 行真的被弄髒**）；leak **I1 機械枚舉逐顆逐檔 `GRAND_TOTAL_HITS=0`** + **I2 commit 前掃工作樹 0-hit** + `data_leak_gate` **4/4 exit 0**（4 個新 blob，非空綠）。**稽核器／閘門五個檔零觸碰**（`git diff --name-only <merge-base>..HEAD -- <五檔>` 回空，已實跑）。**含 `.py` → D-30 機械判準退回分流②**。★**副產物**：當場抓到 STATUS 兩份同名清單（FINDING-1）、`import data_leak_gate` 吞輸出的真 bug（FINDING-2），★**稽核輪 1 修 A4 時再抓到兩件**：**`--write` 把整本 STATUS 的 CRLF 吃成 LF**（FINDING-5，**真 bug，稽核判得對**）與**自測 11g 的假綠**（FINDING-6，被前提斷言當場抓到）——詳見「R-00 換場器」段 |
 | P-02 | ~~129 首次更新（Jim 按兩條命令）~~ | ⛔ **由 P-15 取代（D-06）**：129 首按改用 `deploy_129.bat` 一條命令。本列凍結，不再引用為現況。 |
 | **P-14** ✅ | ~~`r129-ops-hardening` → merge main（R-129 兩項加固）~~ | ✅ **已放行並 merge（2026-07-18，中樞授權本 session）＝ main `9c1e8e6`**（`--no-ff`，非 force）。**本機（機器 B）129 模擬重驗 `test_deploy_129_drill.py` 97/97 綠 0 紅**（前景獨佔跑；fixture＝正式 recon `atlas.db` 20,434/140，唯讀，見 R-129 段口徑）。**三閘門全綠**：data_leak **4/4**・hub_gate **83/83**・breaker **7/7**（隔離 server port 5810，閘門零觸碰）。詳見下「P-14／P-16 放行執行紀錄」段。 |
@@ -3688,7 +3688,7 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 > 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
 > 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
 
-**產生時間**：2026-07-19 21:35:11（本機時鐘）
+**產生時間**：2026-07-19 22:49:56（本機時鐘）
 
 ## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
 
@@ -3742,15 +3742,15 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `main` @ **`9e63961`** |
+| 現在 branch @ sha | `main` @ **`bfe56cd`** |
 | `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **0 ahead / 0 behind** |
 | `release` vs `origin/release` | 🔴 `release` 或 `origin/release` **不存在** |
-| `origin/main` tip | **`9e63961`** |
-| `origin/release` tip | **`6e5410f`** |
+| `origin/main` tip | **`bfe56cd`** |
+| `origin/release` tip | **`6d0aa99`** |
 | `RELEASE_GATE.approved_branch` | `release` |
-| `RELEASE_GATE.approved_commit` | **`6e5410f`** |
+| `RELEASE_GATE.approved_commit` | **`6d0aa99`** |
 | `RELEASE_GATE.last_good_commit` | `9c1e8e6` |
-| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `6e5410f` |
+| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `6d0aa99` |
 | 工作區 | 🟡 **3 項未提交／未追蹤**：`M STATUS.md`、`?? .claude/`、`?? tools/runner/` |
 
 ## 3. 環境驗身（資產在不在＝當場探，不是抄台帳）
