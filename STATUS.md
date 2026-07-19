@@ -17,6 +17,23 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 
 **編製表主線（後置，未動）**：最前＝IE表 Enter 現場覆核（待 build sha）；次＝machine_type 導入已備。
 
+## 🔄 編製表考卷（2026-07-18 夜，USER-SIM D-46）+ 傳輸包狀態
+
+**Jim 明天要用編製表 → 今晚在鏡像 129 跑他的動線到全綠。考卷 subagent 判定 GO（待獨立稽核）。**
+
+- **即時脫紅前端修復（中樞授權）**：後端 `/api/bianzhi/detail` 已每次現算 MP/紅底（零快取，無需改後端）；唯一缺口＝前端只在載入/切月觸發 `loadAll()`。修：`bianche.html` +18 行加「↻ 重新計算」鈕（呼叫 `loadAll()`）+ `visibilitychange`/`focus` 自動重算（節流）。**分支 `r129-bianche-refresh`（從 release `6e5410f` 開）@ `06063cd`，只 commit 未 push**（②類）。diff 僅 `bianche.html`。
+- **USER-SIM 考卷 drill（Playwright 真點、隔離埠 5830、前景獨佔）28/28 綠**：★即時脫紅轉換（003 鎖前紅→approve→按鈕前仍紅〔證前端不自動〕→按「↻重新計算」→脫紅+裁斷 MP=33.3〔側算 999×120/3600〕，focus 路徑亦脫紅，unlock→回紅雙向紅向）；標紅不擋單（003/004 紅底+訂單照列+同批 001 仍算 18+0 pageerror）；逐格側算（001 裁斷18/針車8/成型7＝側算，DOM==API）；全按鈕（四頁 1017 互動面 handler-liveness **0 死鈕 0 pageerror**+關鍵鈕真點）；manager e2e（登入→onblur 寫入落地→匯出 xlsx）；前三分鐘煙霧測綠。**leak 4/4**。
+- ★**誠實註記**：全按鈕採 handler-liveness 掃描（每 onclick/onchange/onblur/oninput 解析到真函式）+四頁 0 pageerror+關鍵鈕真點，**非逐一 click 全 288 輸入格**。編製表主渲染端點 `/api/bianzhi/detail`（裁斷=理論、針車/成型=實際、外移另計 P/Q/R_ext）與 b6 測的 `/api/bianche`（外移併入 *_mp）為兩套並存端點；瀏覽器實顯對兩邊側算皆綠。
+
+**傳輸包（此次雙擊＝最後一次人工傳輸）＝三車同行，全 HELD 到最終 GO/NO-GO**：
+1. **finish_129**（cp950 收官包）＝ release `6e5410f`（已在 release）。
+2. **編製表考卷修復** `06063cd`（`r129-bianche-refresh`，待稽核+併入 release）。
+3. **129 每晚自動更新排程（D-48）** ＝ ★**尚未建**（下一輪）。
+
+**下一輪（常駐連跑 D-47）續辦**：① 考卷 GO 獨立稽核（清淨 subagent，傳輸閘門）② 建 D-48 自動更新（延用 finish_129 安全鏈+非互動 git+ie5 身分+自檢頁+四場景 USER-SIM）③ 三車併入 release、release+RELEASE_GATE 推進（②類，等中樞放行）、重驗 ④ 最終 GO/NO-GO 寫桌面看板。**傳輸仍 HELD，不碰真 129。**
+
+---
+
 
 本檔只記**實跑過的自測**。每項寫「實跑什麼／斷言什麼／綠或紅」。
 不寫「已完成」——那四個字不構成證據。
@@ -3668,7 +3685,7 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 > 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
 > 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
 
-**產生時間**：2026-07-18 02:30:36（本機時鐘）
+**產生時間**：2026-07-19 19:10:13（本機時鐘）
 
 ## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
 
@@ -3722,16 +3739,16 @@ copy STATUS.md C:\Users\jim\Desktop\STATUS_20260718.md
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `main` @ **`5857fcc`** |
+| 現在 branch @ sha | `main` @ **`439aa0c`** |
 | `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **0 ahead / 0 behind** |
 | `release` vs `origin/release` | 🔴 `release` 或 `origin/release` **不存在** |
-| `origin/main` tip | **`5857fcc`** |
-| `origin/release` tip | **`9c1e8e6`** |
+| `origin/main` tip | **`439aa0c`** |
+| `origin/release` tip | **`6e5410f`** |
 | `RELEASE_GATE.approved_branch` | `release` |
-| `RELEASE_GATE.approved_commit` | **`9c1e8e6`** |
-| `RELEASE_GATE.last_good_commit` | `dbbf2cd` |
-| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `9c1e8e6` |
-| 工作區 | 🟡 **5 項未提交／未追蹤**：`M 00_HANDOFF/MACHINES.md`、`M HUB_PROTOCOL.md`、`M STATUS.md`、`?? .claude/`、`?? tools/runner/` |
+| `RELEASE_GATE.approved_commit` | **`6e5410f`** |
+| `RELEASE_GATE.last_good_commit` | `9c1e8e6` |
+| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `6e5410f` |
+| 工作區 | 🟡 **3 項未提交／未追蹤**：`M STATUS.md`、`?? .claude/`、`?? tools/runner/` |
 
 ## 3. 環境驗身（資產在不在＝當場探，不是抄台帳）
 
