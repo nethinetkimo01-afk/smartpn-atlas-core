@@ -2566,6 +2566,28 @@ def list_equipment_types(include_inactive=False):
         conn.close()
 
 
+def list_machine_types():
+    """機種二階字典（machine_type，M020）：回全部 63 列，依 segment→seq 排序。
+
+    兩階機種下拉的資料來源（源頭參考表，見 FIELD_LINEAGE §4）：
+    第一階＝segment(Stitching/Assembly/Stockfitting)、第二階＝機器(name_zh+name_vi)。
+    前端依 segment 自行分組並依該列製程段自動過濾第一階(防呆)。
+    表尚未建(舊庫未升級)時回空清單、不炸。
+    """
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            'SELECT segment, seq, name_zh, name_vi FROM machine_type '
+            'ORDER BY segment ASC, seq ASC'
+        ).fetchall()
+        return {'ok': True, 'options': [dict(r) for r in rows]}
+    except Exception as e:
+        # 舊庫尚未跑 M020 → no such table：回空清單讓下拉退化為可保留舊值，不阻斷頁面
+        return {'ok': False, 'error': str(e), 'options': []}
+    finally:
+        conn.close()
+
+
 # ── Task K：設備種類管理（manager/admin） ─────────────────────────────────────
 def _equip_ref_count(conn, name):
     """該設備種類被 ie_process 幾道未刪除工序引用。"""

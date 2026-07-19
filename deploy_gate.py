@@ -76,7 +76,7 @@ def boot(db):
     env['ATLAS_DB'] = db
     p = subprocess.run([sys.executable, '-c',
                         'import database as db; db.init_db()'],
-                       cwd=BACKEND, capture_output=True, text=True,
+                       cwd=BACKEND, capture_output=True,
                        encoding='utf-8', errors='replace', env=env)
     return p.returncode == 0
 

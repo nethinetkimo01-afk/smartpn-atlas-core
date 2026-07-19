@@ -54,8 +54,25 @@ def load_gate():
 
 
 def _git(args, timeout=20):
+    """★R7（cp950 家族第二咬；2026-07-18 真 129 實測）：本函式讀 `git show origin/main:RELEASE_GATE.json`，
+      而 git 對 blob 輸出的是 **UTF-8 原始位元組**（治理 gate 開頭「發」＝ 0xe7 0x99 0xbc）。
+      舊碼用 `text=True`（＝系統預設，129 是 cp950）→ 解 UTF-8 為 cp950 → UnicodeDecodeError（position 0）
+      → 本函式回 rc=1 → gov_gate() 回 None → check_release 回 gate_unreadable → 403。
+      **即使 origin/main 已 fetch 也照爆**——所以「鏈內 fetch origin/main」修不好它，根因在解碼。
+      故 encoding 寫死 utf-8 + errors='replace'（字醜可接受，擷取不到輸出不可接受）。
+
+    ★非互動（②，同源）：repo 為私有 + GCM 為 credential.helper。服務 session（session 0）
+      無法彈 UI → GCM 帳號選擇視窗迴圈、瀏覽器不彈。GIT_TERMINAL_PROMPT=0 + credential.interactive=false
+      + guiPrompt=false 讓 git：有已存憑證 → 靜默取用（→ 已是最新 200）；無憑證 → 乾淨非 0 失敗、零彈窗
+      （check_release 對非 0 fetch 一律 fail-closed → 等待中樞核可、服務照跑）。
+      **保留** credential.helper（不清空）→ 129 上 GCM 已存的憑證仍可用，這是回 200 的關鍵。"""
+    env = dict(os.environ)
+    env.setdefault('GIT_TERMINAL_PROMPT', '0')
+    env.setdefault('GCM_INTERACTIVE', 'Never')
+    cred = ['-c', 'credential.interactive=false', '-c', 'credential.guiPrompt=false']
     try:
-        p = subprocess.run(['git'] + args, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(['git'] + cred + args, cwd=ROOT, capture_output=True,
+                           encoding='utf-8', errors='replace', timeout=timeout, env=env)
         return p.returncode, (p.stdout or '').strip(), (p.stderr or '').strip()
     except Exception as e:
         return 1, '', str(e)

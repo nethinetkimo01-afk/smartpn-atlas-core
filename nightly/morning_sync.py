@@ -37,7 +37,7 @@ def log(msg):
 def git_pull():
     log('git pull origin main ...')
     r = subprocess.run(['git', 'pull', 'origin', 'main'], cwd=ROOT,
-                       capture_output=True, text=True)
+                       capture_output=True, encoding='utf-8', errors='replace')
     print(r.stdout)
     if r.returncode != 0:
         print(r.stderr)
@@ -51,7 +51,7 @@ def kill_old_flask():
     try:
         out = subprocess.run(
             ['tasklist', '/fi', 'imagename eq python.exe', '/fo', 'csv', '/nh'],
-            capture_output=True, text=True).stdout
+            capture_output=True, encoding='utf-8', errors='replace').stdout
     except Exception as e:
         log(f'tasklist 失敗: {e}')
         return
@@ -70,7 +70,7 @@ def kill_old_flask():
         if pid == me:
             continue  # 不殺自己
         subprocess.run(['taskkill', '/f', '/pid', str(pid)],
-                       capture_output=True, text=True)
+                       capture_output=True, encoding='utf-8', errors='replace')
         killed += 1
     log(f'關閉舊 python.exe 程序：{killed} 個')
 
@@ -104,7 +104,7 @@ def install_scheduler():
         '/sc', 'daily', '/st', '08:00',
         '/ru', os.environ.get('USERNAME', ''), '/rl', 'highest', '/f',
     ]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, encoding='utf-8', errors='replace')
     print(r.stdout or r.stderr)
     if r.returncode == 0:
         log(f'已註冊每天 08:00 任務 "{TASK_NAME}"。手動測試： schtasks /run /tn {TASK_NAME}')
@@ -128,7 +128,7 @@ def install_startup():
 
 def remove_scheduler():
     r = subprocess.run(['schtasks', '/delete', '/tn', TASK_NAME, '/f'],
-                       capture_output=True, text=True)
+                       capture_output=True, encoding='utf-8', errors='replace')
     print(r.stdout or r.stderr)
     return r.returncode
 

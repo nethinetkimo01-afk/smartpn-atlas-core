@@ -52,7 +52,7 @@ def run(args, env=None, timeout=90, cwd=FB):
     if env:
         e.update(env)
     try:
-        p = subprocess.run(args, cwd=cwd, env=e, capture_output=True, text=True,
+        p = subprocess.run(args, cwd=cwd, env=e, capture_output=True,
                            timeout=timeout, encoding='utf-8', errors='replace')
         return p.returncode, (p.stdout or '') + (p.stderr or '')
     except subprocess.TimeoutExpired as t:
@@ -272,7 +272,7 @@ def t5_pull_poweroff():
     wc     = os.path.join(sand, 'wc')
 
     def g(args, cwd, **kw):
-        return subprocess.run(['git'] + args, cwd=cwd, capture_output=True, text=True, **kw)
+        return subprocess.run(['git'] + args, cwd=cwd, capture_output=True, encoding='utf-8', errors='replace', **kw)
 
     subprocess.run(['git', 'init', '--bare', '-q', '-b', 'main', origin], capture_output=True)
     subprocess.run(['git', 'init', '-q', '-b', 'main', wc], capture_output=True)

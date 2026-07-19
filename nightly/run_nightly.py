@@ -77,7 +77,7 @@ def claudesync_push(logger):
         result = subprocess.run(
             [CLAUDESYNC, 'push'],
             cwd=HANDOFF_DIR,
-            capture_output=True, text=True, timeout=120
+            capture_output=True, encoding='utf-8', errors='replace', timeout=120
         )
         if result.returncode == 0:
             logger.log('claudesync: pushed 00_HANDOFF to Claude.ai project')
@@ -97,7 +97,7 @@ def git_commit_push(logger, message=None):
         subprocess.run(['git', '-C', ROOT, 'add', '-A'], check=True, capture_output=True)
         result = subprocess.run(
             ['git', '-C', ROOT, 'status', '--porcelain'],
-            capture_output=True, text=True
+            capture_output=True, encoding='utf-8', errors='replace'
         )
         if not result.stdout.strip():
             logger.log('git: nothing to commit')

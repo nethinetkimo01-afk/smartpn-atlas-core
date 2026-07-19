@@ -80,7 +80,7 @@ def run(file):
     js = os.path.join(ROOT, '_scn_probe.js')
     open(js, 'w', encoding='utf-8').write(NODE)
     try:
-        p = subprocess.run(['node', js, file, json.dumps(SCN_TOKENS)], capture_output=True, text=True, timeout=60, cwd=ROOT)
+        p = subprocess.run(['node', js, file, json.dumps(SCN_TOKENS)], capture_output=True, encoding='utf-8', errors='replace', timeout=60, cwd=ROOT)
         line = [l for l in p.stdout.strip().splitlines() if l.startswith('{')]
         return json.loads(line[-1]) if line else {'error': p.stderr[-300:] or 'no output'}
     finally:

@@ -86,6 +86,7 @@ body{font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;background:#FFFF
       <option value="2026-07">2026-07</option>
     </select>
   </label>
+  <button class="btn-sm" id="btn-recalc" onclick="loadAll()" title="重新向後端現算 MP 與紅底（鎖定 IE 版本後點此即時脫紅，不需重開整頁）" style="background:#34C759">↻ 重新計算</button>
   <div class="topbar-spacer"></div>
   <a href="/admin/users" class="btn-outline" id="btn-admin-users" style="display:none">帳號管理</a>
   <a href="/eolr-settings" style="font-size:11px;color:#8E8E93;text-decoration:none">EOLR設定</a>
@@ -745,6 +746,23 @@ function showToast(msg, ms=2000) {
   t.textContent = msg; t.style.display = 'block';
   clearTimeout(t._t); t._t = setTimeout(()=>t.style.display='none', ms);
 }
+
+// 即時脫紅（D-46）：切回本分頁 / 視窗重獲焦點時自動重算，
+// 使在 IE 頁鎖定版本後回到編制表即見脫紅，無需手動重載整頁。
+// 節流：正在編輯手工格（bz-inp 聚焦中）時不打斷；1.5s 內不重複刷新。
+let _lastAutoRefresh = 0;
+function autoRefreshIfIdle() {
+  const ae = document.activeElement;
+  if (ae && ae.classList && ae.classList.contains('bz-inp')) return; // 編輯中不打斷
+  const now = Date.now();
+  if (now - _lastAutoRefresh < 1500) return;
+  _lastAutoRefresh = now;
+  loadAll();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') autoRefreshIfIdle();
+});
+window.addEventListener('focus', autoRefreshIfIdle);
 
 loadAll();
 (async () => {
