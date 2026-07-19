@@ -49,6 +49,8 @@ SIM_REPO = os.path.join(SIM, 'smartpn-atlas-core')
 SIM_ORIGIN = os.path.join(SIM, 'origin.git')
 SIM_DB = os.path.join(SIM_REPO, 'flask_backend', 'data', 'atlas.db')
 DRILL_TASK = 'atlas_finish_drill_backup'          # ★drill 名；跑完自刪，不碰真機的「Atlas 每日備份」
+DRILL_NIGHTLY_TASK = 'atlas_finish_nightly_drill'  # ★D-48 每晚更新 schtask 的 drill 名（同理跑完自刪）
+DRILL_RUNAS = os.environ.get('USERNAME') or 'drilluser'  # 演練用現用戶（/ru ie5 在非 ie5 機上建不了）
 
 RESULTS = []
 
@@ -92,6 +94,8 @@ def sim_env(**extra):
     e = dict(os.environ)
     e['ATLAS_DRILL'] = '1'
     e['ATLAS_BACKUP_TASK_NAME'] = DRILL_TASK       # schtask seam：drill 名
+    e['ATLAS_NIGHTLY_TASK_NAME'] = DRILL_NIGHTLY_TASK  # D-48 每晚更新 schtask seam：drill 名
+    e['ATLAS_NIGHTLY_RUNAS'] = DRILL_RUNAS         # 演練用現用戶（正式為 ie5）
     e.pop('ATLAS_DB', None)
     e.update(extra)
     return e
@@ -188,8 +192,9 @@ def http_health():
 
 
 def cleanup_task():
-    subprocess.run(['schtasks', '/delete', '/tn', DRILL_TASK, '/f'],
-                   capture_output=True, encoding='utf-8', errors='replace')
+    for tn in (DRILL_TASK, DRILL_NIGHTLY_TASK):
+        subprocess.run(['schtasks', '/delete', '/tn', tn, '/f'],
+                       capture_output=True, encoding='utf-8', errors='replace')
 
 
 def main():
@@ -241,6 +246,17 @@ def main():
         check('演練1 殘項③ 備份 schtask 真的註冊上去（schtasks /query rc=0）', q.returncode == 0,
               'rc=%s' % q.returncode)
         check('演練1 殘項③ schtask 指向 atlas_backup_task.bat', 'atlas_backup_task.bat' in (q.stdout or ''))
+
+        # ── D-48：每晚自動更新 schtask 註冊+驗證（drill 名；/ru 現用戶、非 SYSTEM）──
+        qn = subprocess.run(['schtasks', '/query', '/tn', DRILL_NIGHTLY_TASK, '/fo', 'list', '/v'],
+                            capture_output=True, encoding='utf-8', errors='replace')
+        check('演練1 D-48 每晚更新 schtask 真的註冊上去（schtasks /query rc=0）', qn.returncode == 0,
+              'rc=%s' % qn.returncode)
+        check('演練1 D-48 schtask 指向 nightly_update.bat', 'nightly_update.bat' in (qn.stdout or ''))
+        check('演練1 D-48 schtask 執行身分非 SYSTEM（認證根治：以現場使用者跑）',
+              'SYSTEM' not in (qn.stdout or '').upper() and '系統' not in (qn.stdout or ''),
+              [ln.strip()[:80] for ln in (qn.stdout or '').splitlines()
+               if 'run as user' in ln.lower() or '執行身分' in ln][:1])
         check('演練1 收官畫面出現 [OK]', '[OK]' in out)
 
         # ── 演練 2：單型性 —— 再跑一次整包 ──

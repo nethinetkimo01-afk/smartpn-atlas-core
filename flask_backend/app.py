@@ -2443,6 +2443,30 @@ def system_update():
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 500
 
+# ── D-48 每晚自動更新自檢頁 ────────────────────────────────────────────────────
+# 員工/manager 皆可見（不加 _require_manager；全域登入守門已擋未登入）。只讀 nightly_update.py
+# 寫的 nightly_selfcheck.json：每晚排程成功/失敗/no-op 都會寫（版本、時間、結果），供現場自查。
+def _selfcheck_path():
+    return os.path.join(os.path.dirname(__file__), 'data', 'nightly_selfcheck.json')
+
+@app.route('/api/system/selfcheck', methods=['GET'])
+def system_selfcheck():
+    path = _selfcheck_path()
+    if not os.path.isfile(path):
+        return jsonify({'ok': True, 'latest': None, 'history': [], 'app_version': '1.6',
+                        'note': '尚無每晚自動更新紀錄（排程可能還沒跑過第一次）'})
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            data = _json.load(f)
+        return jsonify({'ok': True, 'latest': data.get('latest'),
+                        'history': data.get('history', []), 'app_version': '1.6'})
+    except Exception as e:
+        return jsonify({'ok': False, 'error': '自檢紀錄讀取失敗：%s' % e}), 500
+
+@app.route('/selfcheck')
+def selfcheck_page():
+    return send_from_directory('..', 'selfcheck.html')
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 if __name__ == '__main__':
