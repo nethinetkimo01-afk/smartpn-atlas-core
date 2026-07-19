@@ -3521,7 +3521,7 @@ set ATLAS_RECON_DIR=D:\smartpn-secrets\real_db_for_recon
 | 3 | B3 收尾（B3-5／B3-6／B3-9）| ✅ **完成**，稽核全票 7/7，自測 103/103 | `b3-finish-569 @ ccf958b`（**M019**）→ 排 **P-10**。★其 M019 ＝ **P-05／BUG-0** 的修復 |
 | **4** | **血緣表完成枚舉**（D-25）| 🔄 **本棒進行中**（批 `lineage-enum`，主工作樹 `D:\smartpn-core-clean`）| `/eolr-settings`、`/allocation`、bianche 區塊 B 鞋型明細、bianzhi 手填、月度參數、`ie_cell_detail`／`ie_matrix`／`admin_users`／`import_admin`／`backup_admin`；**衍生欄可手改的全部鎖死**。已知①：`ds04.html` 新增表單開了 `部門`／`LEAN` 等非源頭欄 |
 | 5 | B6 編製表驗收跑 | ✅ **完成**，稽核 PASS 全票 A1–A7 | `b6-bianche-acceptance @ f1311aa` → 排 **P-04**。★**驗收線④（滿載率／月度參數／導引頁）仍空真未驗**——被隊列 6（B5 首波）擋著；B6 挖出的 **BUG-1／BUG-2 仍掛 P-06 未修** |
-| **6** | **B5 首波** | ❌ **未開工**（全檔無批次段落、無稽核紀錄）| 統一**手填色/灰底鎖**、未填**紅點**已填**綠勾**、每月開帳導引頁（**五處 + 單位滿載率，STF 標「未納入（待定義）」**）、亂按亂填**防呆**（壞輸入不壞庫+明確提示）；**成熟 auth 方案選型評估報告（先評不換，換屬 PENDING）**。★A4a 探測 7 端點全 404 ＝ 導引頁尚不存在 |
+| **6** | **B5 首波** | 🔄 **本棒進行中**（批 `b5-first-wave`，worktree `D:\smartpn-wt-b5`，配號 **M022**）| 統一**手填色/灰底鎖**、未填**紅點**已填**綠勾**、每月開帳導引頁（**五處 + 單位滿載率，STF 標「未納入（待定義）」**）、亂按亂填**防呆**（壞輸入不壞庫+明確提示）；**成熟 auth 方案選型評估報告（先評不換，換屬 PENDING）**。★A4a 探測 7 端點全 404 ＝ 導引頁尚不存在 |
 | **7a** | **FOB vs IE 比較表 + 合併規則**（D-29／R16）| 🔄 **本棒進行中**（批 `fob-ie-compare`，worktree `D:\smartpn-wt-fob`，配號 **M021**）| ★**前置 J-04 已由 D-34 結案解封**：报价格式固定＝`01.2024` 原型，先用**合成报价數據**實作，报价值＝源頭欄住在自己的匯入口、比較表全灰底唯讀 |
 | **7b** | **B7 收尾** | ❌ **未開工**（全檔 0 命中）| lazy-create dedup、MPV `builder.json` commit 回填 |
 | **7c** | **B4 合併本機演練到待部署狀態**（不碰 129）| ❌ **未開工** | 現場輸入已驗明 ＝ `C:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db`（10,295 列／18 actual-header／Σ1836.18）|
@@ -3564,6 +3564,19 @@ set ATLAS_RECON_DIR=D:\smartpn-secrets\real_db_for_recon
 **指揮官記帳一律在 `D:\smartpn-wt-cmd`**。
 → **已入 `HUB_PROTOCOL` R27**（與 R19 同一家族：指揮官模式讓平行成為常態，
 **所有原本靠序列性隱含保證的東西都會失效**）。
+
+### 本棒派工現況（三批並行；worktree 與 M 號皆由指揮官配發 ＝ R27①／R19①）
+
+| 批 | worktree | M 號 | 狀態 |
+|---|---|---|---|
+| `lineage-enum`（隊列 4 血緣枚舉）| `D:\smartpn-core-clean`（主樹）| 不需新號（必要時 M021 已被占，須回報）| 🔄 進行中 |
+| `fob-ie-compare`（隊列 7a FOB 比較表）| `D:\smartpn-wt-fob` | **M021** | 🔄 進行中 |
+| `b5-first-wave`（隊列 6 B5 首波）| `D:\smartpn-wt-b5` | **M022** | 🔄 進行中 |
+| （指揮官記帳）| `D:\smartpn-wt-cmd` | — | 純文件 D-30 快車道 |
+
+★**M 號占用全表（跨分支唯一，R19）**：main=**M020**、`unit-mapping-j05`=**M017**、
+`d24-order-form`=**M018**、`b3-finish-569`=**M019**、`fob-ie-compare`=**M021**、`b5-first-wave`=**M022**。
+**下一批請從 M023 起配。**
 
 ## 結果出口（A+B 雙保險；夜跑**結束時**由當時的 session 重出一份最新的）
 
