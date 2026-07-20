@@ -3871,7 +3871,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 | 四場景更新鏈 `test_d48_nightly_drill.py` | **33/33**（成功／斷電 migrate 硬砍自癒／憑證缺席 exit2 零彈窗／已最新 no-op）| 🟢 |
 | 迴歸 `test_update_safety_chain.py` | **10/10**（reversible 鏈未動；★注意此測需**啟用**開機守門，勿帶 SKIP_SCHEMA_GUARD=1）| 🟢 |
 | 迴歸 `test_update_chain_git.py`／`test_health_open.py` | **7/7**／**4/4** | 🟢 |
-| 閘門 `data_leak_gate` | **4/4**（真 diff 1 commit/7 blob，0-hit）| 🟢 |
+| 閘門 `data_leak_gate` | **0-hit ALL GREEN**：對 `origin/main..task2-update-single-channel` **全部逐顆**實跑（含稽核修紅 commit）；**顆數/blob 數隨修紅前進、以機械命令為準不寫死**（實得某輪：4 顆/11 blob rc=0）| 🟢 |
 | 閘門 `hub_gate`（隔離 5097）| **83/83**（CAT3 recalc 並發需未套用工作量才有鎖窗口；重置 std=0 後 1/1，工作量時序 artifact 與本批 diff 無關，未碰 recalc）| 🟢 |
 | 閘門 `breaker_gate`（隔離 5097）| **7/7 攻不破**（含 recalc 並發鎖，3000 列真工作量下 1×200）| 🟢 |
 
@@ -3900,9 +3900,13 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 → 以上皆待 129 現場實證；本批不宣稱這三項「已驗」。
 
 ## branch + commit
-- 分支 `task2-update-single-channel` @ **`9f32078`**（自 origin/main `15cb6a4` 開）。
+- 分支 `task2-update-single-channel`（自 origin/main `15cb6a4` 開）。★**tip 不寫死**：以
+  `git rev-parse --short task2-update-single-channel` 為準（稽核修紅會使 tip 前進，寫死必脫勾＝R18-2）。
+  內容型實作首 commit ＝ `9f32078`；其後為稽核修紅（A3 T5 紅向、A4 零損失口徑來源）——**tree 上
+  `test_update_single_channel.py` 即 5/5 含 T5**（按分支 tip 取樹可複核，與表列數字一致）。
 - 變更檔（6 改+1 新）：`flask_backend/app.py`、`flask_backend/nightly_update.py`、`selfcheck.html`、
   `ie_interface.html`、`ds03_ob_interface.html`、`ie_cell_detail.html`、新增 `test_update_single_channel.py`。
+  （另本 STATUS 段 .md 記帳 commit 隨批走，非程式碼）
 - **未 merge main、未推 release**（②，排 PENDING_RELEASE 待中樞放行）。
 
 ## 下一步
