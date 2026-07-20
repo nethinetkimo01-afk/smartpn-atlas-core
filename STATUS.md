@@ -3862,12 +3862,13 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 ## 各項綠紅（實得數字）
 | 項 | 實得 | 綠紅 |
 |---|---|---|
-| 專屬驗收 `test_update_single_channel.py` | **5/5 綠** | 🟢 |
+| 專屬驗收 `test_update_single_channel.py` | **6/6 綠** | 🟢 |
 | ├ 未註冊排程 → 端點 503 blocked_by=trigger 明講、服務照跑 | status=503 ok=False | 🟢 |
 | ├ **真 schtasks 機制鏡像** | 註冊拋棄式排程→端點 schtasks /run 觸發→排程真跑寫 selfcheck→輪詢見 success（按鍵→觸發→結果可輪詢全鏈真跑）| 🟢 |
 | ├ 單一通道 | 端點碼含 trigger、去註解後不含 reversible_update/update_release/pull | 🟢 |
 | ├ 前後端詞彙契約 | 前端 LABEL 鍵{success,failed,no-op,skipped}==後端 nightly_run result 值域；鑰匙失效 reason=={fetch_failed,gate_unreadable} | 🟢 |
-| └ **T5 紅向自證** | 毒化端點碼(放回 reversible_update)→單一通道斷言轉紅；前端 LABEL 多一鍵→契約 subset 轉紅；漏鑰匙 reason→相等轉紅；舊回應形狀(無 triggered/task)→觸發斷言轉紅（證斷言真在咬、非永遠綠燈，回應 R6）| 🟢 |
+| ├ **T5 紅向自證** | 毒化端點碼(放回 reversible_update)→單一通道斷言轉紅；前端 LABEL 多一鍵→契約 subset 轉紅；漏鑰匙 reason→相等轉紅；舊回應形狀(無 triggered/task)→觸發斷言轉紅（證斷言真在咬、非永遠綠燈，回應 R6）| 🟢 |
+| └ **T6 三頁導向契約** | ie_interface/ds03_ob/ie_cell_detail 三頁 doUpdate **皆導向 /selfcheck 且無就地 POST**（+紅向：舊就地 POST 被 no_inline 判準抓）。★變更本質＝純導向（`window.location='/selfcheck'`）：靜態契約驗「導向對＋不再打更新端點」；點擊→導向為瀏覽器原生(window.location)無 App 邏輯可跑，目的地 /selfcheck 的觸發+輪詢全流程由 T1/T2 行為測覆蓋（D-46 動線核心已 end-to-end 真跑）| 🟢 |
 | 四場景更新鏈 `test_d48_nightly_drill.py` | **33/33**（成功／斷電 migrate 硬砍自癒／憑證缺席 exit2 零彈窗／已最新 no-op）| 🟢 |
 | 迴歸 `test_update_safety_chain.py` | **10/10**（reversible 鏈未動；★注意此測需**啟用**開機守門，勿帶 SKIP_SCHEMA_GUARD=1）| 🟢 |
 | 迴歸 `test_update_chain_git.py`／`test_health_open.py` | **7/7**／**4/4** | 🟢 |

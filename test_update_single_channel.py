@@ -163,6 +163,25 @@ def main():
                f"5a單一通道斷言抓毒化={t3_flags} 5b契約抓多鍵={t4_flags} "
                f"5c抓漏reason={t4b_flags} 5d抓舊回應={t2_flags}")
 
+        # ── T6：3 頁更新鍵導向 /selfcheck 契約（+紅向）───────────────────────────
+        # 變更本質＝1 行導向（doUpdate 由「就地 POST /api/system/update」改「導向 /selfcheck 主控台」）。
+        # 對純導向變更，可驗核心＝doUpdate 真的導向 /selfcheck 且不再就地打更新端點；逐頁靜態契約。
+        pages = ['ie_interface.html', 'ds03_ob_interface.html', 'ie_cell_detail.html']
+        t6_ok = True; t6d = []
+        for pg in pages:
+            h = open(os.path.join(HERE, pg), encoding='utf-8').read()
+            m = re.search(r"function doUpdate\(\)\s*\{(.*?)\n\}", h, re.S)
+            body = m.group(1) if m else ''
+            routes = ('/selfcheck' in body) and ('location' in body)
+            no_inline = ("fetch('/api/system/update'" not in body) and ('fetch("/api/system/update"' not in body)
+            t6d.append(f"{pg}: 導向/selfcheck={routes} 無就地POST={no_inline} (body抓到={bool(body)})")
+            t6_ok = t6_ok and bool(body) and routes and no_inline
+        # 紅向：舊 doUpdate（就地 POST）樣本 → no_inline 判準應轉紅（證斷言真抓 inline POST）
+        old_body = "const r=await fetch('/api/system/update',{method:'POST'});"
+        t6_red = ("fetch('/api/system/update'" in old_body)  # 舊碼會被 no_inline 判準抓到
+        record("T6 三頁(ie_interface/ds03_ob/ie_cell_detail)更新鍵導向 /selfcheck 契約（+紅向抓舊就地POST）",
+               t6_ok and t6_red, "\n".join(t6d) + f"\n紅向:舊就地POST被抓={t6_red}")
+
     finally:
         subprocess.run(['schtasks', '/delete', '/tn', TASK, '/f'],
                        capture_output=True, encoding='utf-8', errors='replace', timeout=60)
