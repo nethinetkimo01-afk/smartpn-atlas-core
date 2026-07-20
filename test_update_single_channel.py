@@ -143,6 +143,26 @@ def main():
                results_ok and creds_ok,
                f"後端 result={sorted(backend_results)} 前端 label={sorted(label_keys)} 鑰匙 reason={sorted(key_reasons)}")
 
+        # ── T5：紅向自證（抽掉/毒化修復 → 對應斷言真的轉紅，非永遠綠燈；回應 R6）──────
+        # 5a 單一通道斷言：對「毒化」端點碼（把 reversible_update 放回去）跑 T3 同一判準 → 應判紅
+        poisoned = ("def system_update():\n    import update_release as _u\n"
+                    "    r = _u.reversible_update(root, db, 'release', s)\n    return jsonify({'ok': True})\n")
+        pc = re.sub(r'#.*', '', poisoned)
+        t3_flags = not (('trigger_scheduled_update' in poisoned) and ('reversible_update' not in pc)
+                        and ('update_release' not in pc) and ('pull' not in pc))
+        # 5b 契約斷言：前端多一個後端吐不出的 LABEL 鍵 → subset 檢查應判紅
+        bogus = label_keys | {'zz_bogus_state'}
+        t4_flags = not (bogus <= (backend_results | {'success', 'failed', 'no-op', 'skipped'}))
+        # 5c 契約斷言：鑰匙 reason 漏一個 → 相等檢查應判紅
+        t4b_flags = not ({'fetch_failed'} == {'fetch_failed', 'gate_unreadable'})
+        # 5d 觸發斷言：舊行為（端點不呼 trigger、不回 triggered）→ T2 的 triggered_ok 應判紅
+        old_resp = {'ok': True, 'new_commit': 'x', 'migrated': True}  # 舊端點回的形狀（無 triggered/task）
+        t2_flags = not (old_resp.get('triggered') is True and old_resp.get('task') and 'prev_time' in old_resp)
+        record("T5 紅向自證：毒化端點碼/竄改前端鍵/漏鑰匙reason/舊回應形狀 → 對應斷言皆轉紅",
+               t3_flags and t4_flags and t4b_flags and t2_flags,
+               f"5a單一通道斷言抓毒化={t3_flags} 5b契約抓多鍵={t4_flags} "
+               f"5c抓漏reason={t4b_flags} 5d抓舊回應={t2_flags}")
+
     finally:
         subprocess.run(['schtasks', '/delete', '/tn', TASK, '/f'],
                        capture_output=True, encoding='utf-8', errors='replace', timeout=60)

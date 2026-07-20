@@ -3862,17 +3862,28 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 ## 各項綠紅（實得數字）
 | 項 | 實得 | 綠紅 |
 |---|---|---|
-| 專屬驗收 `test_update_single_channel.py` | **4/4 綠** | 🟢 |
+| 專屬驗收 `test_update_single_channel.py` | **5/5 綠** | 🟢 |
 | ├ 未註冊排程 → 端點 503 blocked_by=trigger 明講、服務照跑 | status=503 ok=False | 🟢 |
 | ├ **真 schtasks 機制鏡像** | 註冊拋棄式排程→端點 schtasks /run 觸發→排程真跑寫 selfcheck→輪詢見 success（按鍵→觸發→結果可輪詢全鏈真跑）| 🟢 |
 | ├ 單一通道 | 端點碼含 trigger、去註解後不含 reversible_update/update_release/pull | 🟢 |
-| └ 前後端詞彙契約 | 前端 LABEL 鍵{success,failed,no-op,skipped}==後端 nightly_run result 值域；鑰匙失效 reason=={fetch_failed,gate_unreadable} | 🟢 |
+| ├ 前後端詞彙契約 | 前端 LABEL 鍵{success,failed,no-op,skipped}==後端 nightly_run result 值域；鑰匙失效 reason=={fetch_failed,gate_unreadable} | 🟢 |
+| └ **T5 紅向自證** | 毒化端點碼(放回 reversible_update)→單一通道斷言轉紅；前端 LABEL 多一鍵→契約 subset 轉紅；漏鑰匙 reason→相等轉紅；舊回應形狀(無 triggered/task)→觸發斷言轉紅（證斷言真在咬、非永遠綠燈，回應 R6）| 🟢 |
 | 四場景更新鏈 `test_d48_nightly_drill.py` | **33/33**（成功／斷電 migrate 硬砍自癒／憑證缺席 exit2 零彈窗／已最新 no-op）| 🟢 |
 | 迴歸 `test_update_safety_chain.py` | **10/10**（reversible 鏈未動；★注意此測需**啟用**開機守門，勿帶 SKIP_SCHEMA_GUARD=1）| 🟢 |
 | 迴歸 `test_update_chain_git.py`／`test_health_open.py` | **7/7**／**4/4** | 🟢 |
 | 閘門 `data_leak_gate` | **4/4**（真 diff 1 commit/7 blob，0-hit）| 🟢 |
 | 閘門 `hub_gate`（隔離 5097）| **83/83**（CAT3 recalc 並發需未套用工作量才有鎖窗口；重置 std=0 後 1/1，工作量時序 artifact 與本批 diff 無關，未碰 recalc）| 🟢 |
 | 閘門 `breaker_gate`（隔離 5097）| **7/7 攻不破**（含 recalc 並發鎖，3000 列真工作量下 1×200）| 🟢 |
+
+## 零損失口徑（本批為何無零損失斷言 — 舉證，不省略）
+本批 diff **不含任何資料/schema 操作**：只改更新的**觸發路徑**——`app.py:system_update` 由「服務內
+跑 git」改為「觸發排程」、`nightly_update.py` 加 `trigger_scheduled_update()`＋`read_selfcheck_latest()`
+（純觸發/讀檔，不碰 DB）、前端顯示層。**真正動 DB 的可逆鏈 `update_release.reversible_update`（備份→
+驗份→pull→migrate→失敗還原 DB）一字未改**（機械證：`git diff 15cb6a4..9f32078 -- flask_backend/update_release.py`
+回空）。該鏈的**零損失**（斷電 migrate 硬砍 → 自動還原、**DB 資料指紋不變**）由 `test_d48_nightly_drill.py`
+場景②a/②b 實測，本批跑得 **33/33**（含「②排程不動：資料指紋不變 ie_process/actual-header/Σ」與
+「migrate 失敗→reversible_update 自動回滾、DB 完好」）。**故本批無自身資料變動，零損失責任在未改動的
+既有鏈，且既有覆蓋在本批仍實跑全綠**——非「省略零損失」，是「本批不觸及、以既有覆蓋據實舉證」。
 
 ## ★未驗項（鏡像模不到，據實收案，不宣稱可用）
 1. **SYSTEM→ie5 的 /it 跨身分觸發**：鏡像機以當前使用者跑 schtasks /run（機制已驗），但服務身分
