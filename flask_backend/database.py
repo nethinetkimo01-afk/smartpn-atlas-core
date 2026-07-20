@@ -1,6 +1,7 @@
 import sqlite3
 import json
 import os
+import sys
 from datetime import datetime, timezone
 
 DB_PATH = os.environ.get('ATLAS_DB') or os.path.join(os.path.dirname(__file__), 'data', 'atlas.db')
@@ -2572,20 +2573,43 @@ def list_machine_types():
     兩階機種下拉的資料來源（源頭參考表，見 FIELD_LINEAGE §4）：
     第一階＝segment(Stitching/Assembly/Stockfitting)、第二階＝機器(name_zh+name_vi)。
     前端依 segment 自行分組並依該列製程段自動過濾第一階(防呆)。
-    表尚未建(舊庫未升級)時回空清單、不炸。
+
+    ★永不空單降級（下拉全空熱修，2026-07-20）：machine_type 是 D-25 源頭參考表，
+    63 列為 canonical 常數(migrate.MACHINE_TYPE_SEED)。表缺失(舊庫未升級 no such table)
+    或空(seed 失敗/被清空 0 列)時，**絕不回空清單**——空清單會讓前端兩階下拉靜默退化成
+    自由輸入、現場一個機種選項都看不到；而「ok:True + 空」與合法空更是無法區分(handoff.py
+    D-42 同一教訓：空被讀成『沒有』)。改為回退 canonical 常數(永遠非空)並標記
+    degraded=True + reason，讓底層缺陷被看見而非被藏住。
+    只有這條表(源頭參考表、全值域已知)適用此策略——空恆為缺陷，故回退恆正確。
     """
     conn = get_conn()
+    err = None
     try:
         rows = conn.execute(
             'SELECT segment, seq, name_zh, name_vi FROM machine_type '
             'ORDER BY segment ASC, seq ASC'
         ).fetchall()
-        return {'ok': True, 'options': [dict(r) for r in rows]}
+        opts = [dict(r) for r in rows]
     except Exception as e:
-        # 舊庫尚未跑 M020 → no such table：回空清單讓下拉退化為可保留舊值，不阻斷頁面
-        return {'ok': False, 'error': str(e), 'options': []}
+        opts, err = [], str(e)      # 舊庫未跑 M020 → no such table 等
     finally:
         conn.close()
+    if opts:
+        return {'ok': True, 'options': opts, 'source': 'db', 'count': len(opts)}
+    # ── 全空 → canonical 回退（永不空單降級）─────────────────────────────────────
+    import migrate  # 延遲載入(與 init_db 一致)；migrate 不 import database，無循環
+    seed = [{'segment': s, 'seq': q, 'name_zh': zh, 'name_vi': vi}
+            for (s, q, zh, vi) in migrate.MACHINE_TYPE_SEED]
+    reason = err or 'machine_type table empty (0 rows)'
+    try:  # ASCII-only：129 繁中 cp950 stderr 安全（不用中文避免 UnicodeEncodeError 吞輸出）
+        sys.stderr.write(
+            '[machine_types] WARN dropdown source empty (%s) -> fallback canonical %d rows\n'
+            % (reason, len(seed)))
+        sys.stderr.flush()
+    except Exception:
+        pass
+    return {'ok': True, 'options': seed, 'source': 'builtin_fallback',
+            'degraded': True, 'reason': reason, 'count': len(seed)}
 
 
 # ── Task K：設備種類管理（manager/admin） ─────────────────────────────────────

@@ -1218,8 +1218,13 @@ function renderCell(row, col, zone, seg, eolr) {
     const cur = val ?? '';
     if (locked) return `<td class="num locked-cell">${esc(cur)}</td>`;
     if (!Array.isArray(MACHINE_TYPES) || !MACHINE_TYPES.length) {
-      // 字典未載入(舊庫尚未升級 M020) → 退化為單一輸入，保留舊值可編輯，不阻斷頁面
-      return `<td class="num" style="padding:0"><input class="cell-inp" value="${esc(cur)}"`
+      // ★永不『靜默』空單降級：後端已保證資料層恆非空(缺表/空表回退 canonical 63 列)，
+      //   故此路徑只剩「fetch 失敗/服務異常」才會走到。仍退化為單一輸入以不阻斷編輯，
+      //   但以紅框+tooltip 顯性告警——讓人知道是「機種字典沒載到」，而非「這格本來就沒選項」。
+      return `<td class="num" style="padding:0">`
+           + `<input class="cell-inp" value="${esc(cur)}"`
+           + ` title="機種字典未載入(通常為連線/服務異常)，已暫退化為文字輸入；請重新整理頁面"`
+           + ` style="border:1px solid #d33;background:#fff5f5"`
            + ` onblur="saveSingleField(this,${pid},'equipment_type')"`
            + ` onkeydown="if(event.key==='Enter')this.blur()"></td>`;
     }
