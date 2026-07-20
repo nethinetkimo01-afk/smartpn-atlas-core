@@ -3868,7 +3868,8 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 | ├ 單一通道 | 端點碼含 trigger、去註解後不含 reversible_update/update_release/pull | 🟢 |
 | ├ 前後端詞彙契約 | 前端 LABEL 鍵{success,failed,no-op,skipped}==後端 nightly_run result 值域；鑰匙失效 reason=={fetch_failed,gate_unreadable} | 🟢 |
 | ├ **T5 紅向自證** | 毒化端點碼(放回 reversible_update)→單一通道斷言轉紅；前端 LABEL 多一鍵→契約 subset 轉紅；漏鑰匙 reason→相等轉紅；舊回應形狀(無 triggered/task)→觸發斷言轉紅（證斷言真在咬、非永遠綠燈，回應 R6）| 🟢 |
-| └ **T6 三頁導向契約** | ie_interface/ds03_ob/ie_cell_detail 三頁 doUpdate **皆導向 /selfcheck 且無就地 POST**（+紅向：舊就地 POST 被 no_inline 判準抓）。★變更本質＝純導向（`window.location='/selfcheck'`）：靜態契約驗「導向對＋不再打更新端點」；點擊→導向為瀏覽器原生(window.location)無 App 邏輯可跑，目的地 /selfcheck 的觸發+輪詢全流程由 T1/T2 行為測覆蓋（D-46 動線核心已 end-to-end 真跑）| 🟢 |
+| └ **T6 三頁導向靜態契約** | ie_interface/ds03_ob/ie_cell_detail 三頁 doUpdate 皆導向 /selfcheck 且無就地 POST（+紅向抓舊就地 POST）| 🟢 |
+| **真點擊** `test_update_button_click.py`（Playwright 真瀏覽器）| **4/4 綠**（R6 真點擊不搜字串、D-46 全按鈕真點）：三頁**真點更新鍵→瀏覽器實際 URL 落到 /selfcheck**（實得 `http://127.0.0.1:5788/selfcheck` ×3）；**紅向**：把 doUpdate 解綁為 noop（模擬按鈕失聯）→ 真點後 URL **停在 /ie 不落 /selfcheck**（證此測真在測導航、非永遠綠——正是稽核點名的失效情境）| 🟢 |
 | 四場景更新鏈 `test_d48_nightly_drill.py` | **33/33**（成功／斷電 migrate 硬砍自癒／憑證缺席 exit2 零彈窗／已最新 no-op）| 🟢 |
 | 迴歸 `test_update_safety_chain.py` | **10/10**（reversible 鏈未動；★注意此測需**啟用**開機守門，勿帶 SKIP_SCHEMA_GUARD=1）| 🟢 |
 | 迴歸 `test_update_chain_git.py`／`test_health_open.py` | **7/7**／**4/4** | 🟢 |
