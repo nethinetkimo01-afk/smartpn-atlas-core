@@ -3880,10 +3880,16 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 跑 git」改為「觸發排程」、`nightly_update.py` 加 `trigger_scheduled_update()`＋`read_selfcheck_latest()`
 （純觸發/讀檔，不碰 DB）、前端顯示層。**真正動 DB 的可逆鏈 `update_release.reversible_update`（備份→
 驗份→pull→migrate→失敗還原 DB）一字未改**（機械證：`git diff 15cb6a4..9f32078 -- flask_backend/update_release.py`
-回空）。該鏈的**零損失**（斷電 migrate 硬砍 → 自動還原、**DB 資料指紋不變**）由 `test_d48_nightly_drill.py`
-場景②a/②b 實測，本批跑得 **33/33**（含「②排程不動：資料指紋不變 ie_process/actual-header/Σ」與
-「migrate 失敗→reversible_update 自動回滾、DB 完好」）。**故本批無自身資料變動，零損失責任在未改動的
-既有鏈，且既有覆蓋在本批仍實跑全綠**——非「省略零損失」，是「本批不觸及、以既有覆蓋據實舉證」。
+回空）。該鏈的**零損失**由 `test_d48_nightly_drill.py` 實測，本批跑得 **33/33**。
+★**期望值來源（回應 R2/A4，機械證，非寫死）**：drill 的零損失是**不變性斷言** `dep.same_fp(pre, post)`
+（場景① line 296/309/310、②a line 319/324/325、②b line 336/366/376、④ line 411/419）：`pre` 於**更新前
+執行時實取** `dep.fingerprint(SIM_DB)`（指紋＝ie_process 列數／actual-header 數／Σ actual_operators），
+`post` 於更新/回滾後同法實取，斷言 `pre == post`。**期望值就是動手前那一刻的 `pre` 快照——非常數、非寫死、
+亦非 `baseline_expect.json`**（後者是 R2 給「絕對期望值」的；此處是「同一份 DB 更新前後必須相等」的相對
+不變性，用執行時 `pre` 當期望更嚴：無從寫死作弊）。**紅向**：更新鏈只要丟/改任一列 → `post != pre` →
+`same_fp` False → 該斷言轉紅（故非永遠綠）。**本批未改該鏈**（`git diff 15cb6a4..9f32078 -- update_release.py`
+回空）故不重證，僅在本批 harness 上實跑全綠確認未破。**結論：本批無自身資料變動，零損失以既有不變性
+斷言＋執行時快照據實舉證，非省略。**
 
 ## ★未驗項（鏡像模不到，據實收案，不宣稱可用）
 1. **SYSTEM→ie5 的 /it 跨身分觸發**：鏡像機以當前使用者跑 schtasks /run（機制已驗），但服務身分
