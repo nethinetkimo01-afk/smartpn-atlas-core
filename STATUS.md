@@ -3871,7 +3871,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 | 四場景更新鏈 `test_d48_nightly_drill.py` | **33/33**（成功／斷電 migrate 硬砍自癒／憑證缺席 exit2 零彈窗／已最新 no-op）| 🟢 |
 | 迴歸 `test_update_safety_chain.py` | **10/10**（reversible 鏈未動；★注意此測需**啟用**開機守門，勿帶 SKIP_SCHEMA_GUARD=1）| 🟢 |
 | 迴歸 `test_update_chain_git.py`／`test_health_open.py` | **7/7**／**4/4** | 🟢 |
-| 閘門 `data_leak_gate` | **0-hit ALL GREEN**：對 `origin/main..task2-update-single-channel` **全部逐顆**實跑（含稽核修紅 commit）；**顆數/blob 數隨修紅前進、以機械命令為準不寫死**（實得某輪：4 顆/11 blob rc=0）| 🟢 |
+| 閘門 `data_leak_gate` | **0-hit ALL GREEN**（雙軌，破 R18-2 修紅前進脫勾）：①**I2 commit 前工作樹逐檔掃描**（load_shoe_vocab 279 詞 + ART_RE，**含本 STATUS 段自身**）→ **GRAND_TOTAL_HITS=0**（掃 8 檔：app.py/nightly_update.py/selfcheck.html/3 頁 html/test_update_single_channel.py/STATUS.md）——此掃的工作樹＝即將提交的內容，故自洽終止、不隨 HEAD 前進失效；②已 push 諸顆 `data_leak_gate.py` 對 `origin/main..HEAD` 全逐顆 ALL GREEN（口徑＝機械命令當場輸出，顆數不寫死）| 🟢 |
 | 閘門 `hub_gate`（隔離 5097）| **83/83**（CAT3 recalc 並發需未套用工作量才有鎖窗口；重置 std=0 後 1/1，工作量時序 artifact 與本批 diff 無關，未碰 recalc）| 🟢 |
 | 閘門 `breaker_gate`（隔離 5097）| **7/7 攻不破**（含 recalc 並發鎖，3000 列真工作量下 1×200）| 🟢 |
 
