@@ -3671,8 +3671,14 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 ## PENDING_RELEASE（②類，不得自行執行）
 
+> ★**D-48 首次實證標記（中樞 2026-07-20）**：D-48 每晚自動更新在**真 129 尚未實證過一次**
+> （ie5 憑證在場為**推定**）。**今晚 `2a4dea3`（HOTFIX-下拉全空）自動到位與否＝D-48 首次實證**，
+> 明早以「**機台欄能否選**」為判（機台欄＝本次修的 machine_type 下拉）。**若未到位 → 備妥雙擊包
+> 快路（廠內任一人可執行）**。此為觀測標記，不阻塞。
+
 | # | 動作 | 狀態 |
 |---|---|---|
+| **P-18** 🔑 | **`task2-update-single-channel` → merge main ＋ release 推進時機**（更新鍵單一通道化；中樞 2026-07-20 裁四項缺口）| 分支 `9f32078`（自 origin/main `15cb6a4`）。四項全補：端點改觸發 ie5 排程（服務身分無憑證真根因）／前端 selfcheck 主控台輪詢＋補鑰匙步驟／移除服務內 git 單一通道／驗收。**綠**：`test_update_single_channel` 4/4（含真 schtasks 機制鏡像全鏈）＋`test_d48_nightly_drill` 33/33＋迴歸 safety 10/10・git 7/7・health 4/4；三閘門 leak 4/4・hub 83/83・breaker 7/7。**未驗項（待 129）**：SYSTEM→ie5 /it 跨身分觸發、/it 需 ie5 登入、補鑰匙 GitHub 登入 UI。詳見「TASK2-更新鍵單一通道化」段 |
 | **P-17** ✅🚚 | ~~傳輸包 release 推進~~ **已放行並執行（2026-07-19 中樞條件式核可）**：`r129-auto-update @ a22f546`（＝finish_129 `6e5410f` ∪ 考卷修復 `06063cd` ∪ D-48）併入 release、RELEASE_GATE approved→`a22f546`、last_good 首按成功後晉升 | ✅ **三車全 GO＋稽核全票 PASS**（考卷 28/28+稽核 PASS；D-48 四場景 33/33+稽核 PASS；定說測試無退化）。✅ **已執行**：兩分支依序 merge main 零衝突（main `6d0aa99`）→ 三閘門全綠 → push → release ff→`6d0aa99` → RELEASE_GATE approved→`6d0aa99`（main tip `bfe56cd`）→ **三 sha 一致 6d0aa99**。★出門前 R21：機器 A 重跑 finish_129 整包 drill（機器 B 無 fixture）。放行後合流三閘門重跑全綠才 push |
 | **P-13** | **`r00-handoff-generator` → merge main**（R-00 換場器）| 分支已 push（tip ＝ `git rev-parse --short origin/r00-handoff-generator` 實得，**不寫死**）；**實作 commit（內容型、永久不變）＝ `a6c1de4`（初版）／`829d7c0`（稽核輪 1 修紅：A4 零損失）**——見「R-00 換場器」段的 `branch + commit` 表；自測 **61 PASS / 0 FAIL**（含 31 條紅向／前提斷言，核心紅向：**抽掉 `git fetch` → 換場器讀到 0 behind ＝ 安靜地報沒事**；**A4 紅向：抽掉零損失修復 → 標記段外 3187 行真的被弄髒**）；leak **I1 機械枚舉逐顆逐檔 `GRAND_TOTAL_HITS=0`** + **I2 commit 前掃工作樹 0-hit** + `data_leak_gate` **4/4 exit 0**（4 個新 blob，非空綠）。**稽核器／閘門五個檔零觸碰**（`git diff --name-only <merge-base>..HEAD -- <五檔>` 回空，已實跑）。**含 `.py` → D-30 機械判準退回分流②**。★**副產物**：當場抓到 STATUS 兩份同名清單（FINDING-1）、`import data_leak_gate` 吞輸出的真 bug（FINDING-2），★**稽核輪 1 修 A4 時再抓到兩件**：**`--write` 把整本 STATUS 的 CRLF 吃成 LF**（FINDING-5，**真 bug，稽核判得對**）與**自測 11g 的假綠**（FINDING-6，被前提斷言當場抓到）——詳見「R-00 換場器」段 |
 | P-02 | ~~129 首次更新（Jim 按兩條命令）~~ | ⛔ **由 P-15 取代（D-06）**：129 首按改用 `deploy_129.bat` 一條命令。本列凍結，不再引用為現況。 |
@@ -3832,6 +3838,61 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 1. `hub_audit.py --batch HOTFIX-下拉全空` 全票 PASS（乾淨 context 稽核）。
 2. release 推進已預核 → 三閘門全綠、稽核全票後：merge main → push → RELEASE_GATE `approved_commit`
    推進（②，本任務已預核）。**若稽核未全票 → 修完重稽，不解釋帶過。**
+
+---
+
+# TASK2-更新鍵單一通道化（分支 `task2-update-single-channel`）
+
+**批目標**（中樞 2026-07-20 裁，不採保守預設）：修更新鍵。真根因（真 129 實戰）：舊
+`/api/system/update` 在**服務身分**（SYSTEM）內執行 git → 服務身分無 GCM 憑證 →
+`fatal: unable to get password` → 更新永遠失敗；**單補前端顯示層無用**（按下去仍同樣失敗）。
+分流＝②（動 app.py/update 機制/129 更新路徑）；**中樞未預核 release → 排 PENDING_RELEASE**。
+
+## 四項缺口全補
+1. **後端**：`/api/system/update` 不再服務內跑 git，改**觸發 D-48 的 ie5 每晚更新排程**
+   （`schtasks /run "SmartPN 每晚自動更新"`，ie5 有憑證）跑同一條可逆安全鏈；nightly_update.py 加
+   `trigger_scheduled_update()`＋`read_selfcheck_latest()`。觸發不成（排程未註冊）→ 503 明講，不靜默。
+2. **前端**：`selfcheck.html` 升為更新主控台——「立即更新」鈕＋輪詢 `/api/system/selfcheck`，
+   狀態：更新中／已更新到 vX／已最新／失敗已退回(指紋不變)／🔑鑰匙失效＋補鑰匙步驟。3 頁
+   （ie_interface／ds03_ob_interface／ie_cell_detail）更新鍵改導向 `/selfcheck`。
+3. **單一通道**：移除端點內 `reversible_update`；全系統只剩 D-48 一條更新鏈（`reversible_update`
+   現僅 nightly_update.py:283 呼叫，機械證：端點碼去註解後不含 reversible_update/update_release/pull）。
+4. **驗收**：見下表。
+
+## 各項綠紅（實得數字）
+| 項 | 實得 | 綠紅 |
+|---|---|---|
+| 專屬驗收 `test_update_single_channel.py` | **4/4 綠** | 🟢 |
+| ├ 未註冊排程 → 端點 503 blocked_by=trigger 明講、服務照跑 | status=503 ok=False | 🟢 |
+| ├ **真 schtasks 機制鏡像** | 註冊拋棄式排程→端點 schtasks /run 觸發→排程真跑寫 selfcheck→輪詢見 success（按鍵→觸發→結果可輪詢全鏈真跑）| 🟢 |
+| ├ 單一通道 | 端點碼含 trigger、去註解後不含 reversible_update/update_release/pull | 🟢 |
+| └ 前後端詞彙契約 | 前端 LABEL 鍵{success,failed,no-op,skipped}==後端 nightly_run result 值域；鑰匙失效 reason=={fetch_failed,gate_unreadable} | 🟢 |
+| 四場景更新鏈 `test_d48_nightly_drill.py` | **33/33**（成功／斷電 migrate 硬砍自癒／憑證缺席 exit2 零彈窗／已最新 no-op）| 🟢 |
+| 迴歸 `test_update_safety_chain.py` | **10/10**（reversible 鏈未動；★注意此測需**啟用**開機守門，勿帶 SKIP_SCHEMA_GUARD=1）| 🟢 |
+| 迴歸 `test_update_chain_git.py`／`test_health_open.py` | **7/7**／**4/4** | 🟢 |
+| 閘門 `data_leak_gate` | **4/4**（真 diff 1 commit/7 blob，0-hit）| 🟢 |
+| 閘門 `hub_gate`（隔離 5097）| **83/83**（CAT3 recalc 並發需未套用工作量才有鎖窗口；重置 std=0 後 1/1，工作量時序 artifact 與本批 diff 無關，未碰 recalc）| 🟢 |
+| 閘門 `breaker_gate`（隔離 5097）| **7/7 攻不破**（含 recalc 並發鎖，3000 列真工作量下 1×200）| 🟢 |
+
+## ★未驗項（鏡像模不到，據實收案，不宣稱可用）
+1. **SYSTEM→ie5 的 /it 跨身分觸發**：鏡像機以當前使用者跑 schtasks /run（機制已驗），但服務身分
+   SYSTEM 觸發 ie5 的 /it 排程，只有真 129 能證。
+2. **/it 排程需 ie5 已登入才會真的跑**：129 現場 ie5 為登入的樓面帳號（推定在場），鏡像模不到。
+3. **補鑰匙 GitHub 登入 UI**：補鑰匙步驟為 git 憑證機制之通用步（git fetch 觸發登入→存 GCM），
+   129 現場實際登入畫面點按未在真機驗過。
+→ 以上皆待 129 現場實證；本批不宣稱這三項「已驗」。
+
+## branch + commit
+- 分支 `task2-update-single-channel` @ **`9f32078`**（自 origin/main `15cb6a4` 開）。
+- 變更檔（6 改+1 新）：`flask_backend/app.py`、`flask_backend/nightly_update.py`、`selfcheck.html`、
+  `ie_interface.html`、`ds03_ob_interface.html`、`ie_cell_detail.html`、新增 `test_update_single_channel.py`。
+- **未 merge main、未推 release**（②，排 PENDING_RELEASE 待中樞放行）。
+
+## 下一步
+1. `hub_audit.py --batch TASK2` 全票 PASS。
+2. 排 `PENDING_RELEASE`（②，待中樞放行 merge main + 決定 release 推進時機）。
+3. ★連動：D-48 夜更在真 129 尚未實證過一次（ie5 憑證在場為推定）。今晚 `2a4dea3`（HOTFIX-下拉全空）
+   自動到位與否＝D-48 首次實證，明早以「機台欄能否選」為判；若未到位，備雙擊包快路（廠內任一人可執行）。
 
 ---
 
