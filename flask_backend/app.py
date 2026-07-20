@@ -2382,64 +2382,28 @@ def system_version_status():
 def system_update():
     err = _require_manager()
     if err: return err
-    root = _repo_root()
+    # ★單一通道（中樞 2026-07-20）：按更新鍵**不在服務進程內跑 git**。
+    #   真 129 實戰證：本端點在**服務身分**（SYSTEM）內執行 git → 服務身分無 GCM 憑證
+    #   → `fatal: unable to get password` → 更新永遠失敗；單補前端顯示層按下去仍會同樣失敗。
+    #   改為**觸發 D-48 的 ie5 每晚更新排程**（schtasks /run；ie5 有憑證），由它跑同一條可逆
+    #   安全鏈（備份→pull→migrate→開機守門→失敗自動回滾）並把結果寫 nightly_selfcheck.json；
+    #   前端輪詢 /api/system/selfcheck 顯示（更新中/已更新到vX/已最新/失敗已退回/鑰匙失效）。
+    #   全系統自此只剩 D-48 這一條更新鏈——服務內 git 更新路徑已移除。
     try:
-        # ── 發佈閘（G2，Jim 要求 2026-07-15）────────────────────────────────
-        # 未經中樞核可一律拒絕更新。拒絕時**只回訊息、不重啟、不 pull**，現場服務照跑。
-        # fail-closed：閘門本身出問題也算不通過（不更新永遠比更新到半成品安全）。
-        gate_ok, ginfo = release_gate.check_release(fetch=True)
-        if not gate_ok:
-            code = 200 if ginfo.get('reason') == 'already_current' else 403
-            return jsonify({'ok': False, 'blocked_by': 'release_gate',
-                            'reason': ginfo.get('reason', ''),
-                            'error': ginfo.get('message', release_gate.WAIT_MSG),
-                            'approved_commit': ginfo.get('approved_commit', ''),
-                            'remote_commit': ginfo.get('remote_commit', ''),
-                            'service': 'running'}), code
-        branch = ginfo.get('approved_branch') or 'release'
-        approved = ginfo.get('approved_commit') or ''
-
-        # 只擋「已追蹤檔案的本地修改」(git pull 可能衝突)；未追蹤檔(log/匯出/測試腳本等)
-        # 不該擋更新——否則任何殘留檔都會讓更新鍵永遠回「本地有改動」。--untracked-files=no
-        dirty = subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'],
-                               cwd=root, capture_output=True,
-                               encoding='utf-8', errors='replace').stdout.strip()
-        if dirty:
-            return jsonify({'ok': False, 'error': '本地有已追蹤檔案的改動，請聯絡管理員',
-                            'dirty': dirty}), 409
-        # ── 一鍵更新安全鏈（第5批）──────────────────────────────────────────
-        # 舊行為（R4 原版）：絕不 migrate，schema 不合就只 reset 程式碼、叫人工跑 migrate.py。
-        # 演進（中樞授權）：改成「可以 migrate，但先備份、驗份、任一步失敗即還原 DB+程式碼」。
-        #   R4 底線不變——DB 動之前一定先備份且驗過那份備份，倒了都能還原。
-        # reversible_update 做完整可逆段：備份→驗份→pull→migrate→開機守門，
-        #   任一步失敗它**已就地回滾程式碼(reset --hard)+還原 DB 備份**，回到更新前狀態。
-        #   只有全過（ready_to_restart）才往下重啟——絕不會重啟進「新碼配舊庫」的白畫面。
-        import datetime as _dt
-        import update_release as _upd
-        stamp = _dt.datetime.now().strftime('%Y%m%d_%H%M%S')
-        r = _upd.reversible_update(root, db.DB_PATH, branch, stamp)
-        if not r['ok']:
-            rolled = r.get('rolled_back', False)
-            # backup/pull 階段失敗＝DB 還沒動；migrate/schema_guard 階段失敗＝已還原
-            db_touched = r['stage'] in ('migrate', 'schema_guard')
-            code = 409 if r['stage'] in ('migrate', 'schema_guard', 'pull') else 500
-            return jsonify({'ok': False, 'blocked_by': r['stage'],
-                            'error': r['detail'],
-                            'problems': r.get('problems', []),
-                            'pulled_commit': r.get('new_commit'),
-                            'prev_commit': r.get('prev_commit'),
-                            'backup_path': r.get('backup_path'),
-                            'rolled_back': rolled,
-                            'db_restored': db_touched and rolled,
-                            'service': 'running'}), code
-
-        import threading
-        def _restart():
-            import time; time.sleep(1); os._exit(0)
-        threading.Thread(target=_restart, daemon=True).start()
-        return jsonify({'ok': True, 'new_commit': r.get('new_commit'),
-                        'approved_commit': approved, 'backup_path': r.get('backup_path'),
-                        'migrated': True})
+        import nightly_update as _nu
+        scpath = _selfcheck_path()
+        prev = _nu.read_selfcheck_latest(scpath)          # 觸發前快照，供前端判定「有沒有新結果」
+        prev_time = (prev or {}).get('time', '')
+        ok, detail = _nu.trigger_scheduled_update()
+        if not ok:
+            # 觸發不成（多半＝排程未註冊）→ 明講，不靜默；服務照跑不中斷。
+            return jsonify({'ok': False, 'blocked_by': 'trigger', 'error': detail,
+                            'service': 'running'}), 503
+        return jsonify({'ok': True, 'triggered': True,
+                        'task': _nu.NIGHTLY_TASK_NAME,
+                        'prev_time': prev_time,
+                        'poll': '/api/system/selfcheck',
+                        'message': detail})
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 500
 

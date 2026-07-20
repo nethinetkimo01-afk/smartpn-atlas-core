@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>系統自檢 — 每晚自動更新</title>
+<title>系統更新 · 自檢 — 每晚自動更新</title>
 <style>
-  :root { --ok:#1a7f37; --bad:#c0392b; --wait:#b7791f; --noop:#3b6ea5; --ink:#1f2933; --mut:#667085; --line:#e3e8ef; }
+  :root { --ok:#1a7f37; --bad:#c0392b; --wait:#b7791f; --noop:#3b6ea5; --run:#6d28d9;
+          --ink:#1f2933; --mut:#667085; --line:#e3e8ef; }
   * { box-sizing: border-box; }
   body { font-family: "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif; margin:0;
          background:#f5f7fa; color:var(--ink); }
@@ -18,6 +19,7 @@
            font-size:14px; color:#fff; }
   .b-success{background:var(--ok);} .b-failed{background:var(--bad);}
   .b-noop{background:var(--noop);} .b-skipped{background:var(--wait);} .b-none{background:var(--mut);}
+  .b-running{background:var(--run);} .b-key{background:var(--bad);}
   .big { font-size: 15px; margin: 14px 0 6px; }
   .kv { display:grid; grid-template-columns: 120px 1fr; gap:6px 14px; font-size:13px; margin-top:12px; }
   .kv .k { color:var(--mut); }
@@ -32,12 +34,29 @@
   .d-noop{background:var(--noop);} .d-skipped{background:var(--wait);}
   .refresh { float:right; font-size:12px; color:var(--noop); cursor:pointer; user-select:none; }
   .muted { color:var(--mut); }
+  .btn { display:inline-block; border:0; border-radius:9px; padding:11px 20px; font-size:15px;
+         font-weight:700; color:#fff; background:var(--ok); cursor:pointer; }
+  .btn[disabled]{ background:#9aa5b1; cursor:default; }
+  .spin { display:inline-block; width:14px; height:14px; border:2px solid #fff; border-top-color:transparent;
+          border-radius:50%; margin-right:8px; vertical-align:-2px; animation:sp .8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .steps { margin:10px 0 0; padding-left:20px; font-size:13px; line-height:1.7; }
+  .steps code { background:#eef2f7; padding:1px 6px; border-radius:5px; font-size:12px; }
+  .keybox { border:1px solid #f3c9c9; background:#fdf3f3; border-radius:10px; padding:14px 16px; margin-top:12px; }
+  .keybox .t { font-weight:700; color:var(--bad); margin-bottom:4px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>系統自檢 · 每晚自動更新</h1>
-  <div class="sub">此頁顯示 129 每晚自動更新排程的最近結果。員工與主管皆可查看。<span class="refresh" onclick="load()">↻ 重新整理</span></div>
+  <h1>系統更新 · 自檢</h1>
+  <div class="sub">按「立即更新」會請 129 的每晚更新排程（有 GitHub 鑰匙的身分）去更新，並在下方即時顯示進度。員工與主管皆可查看。<span class="refresh" onclick="load()">↻ 重新整理</span></div>
+
+  <!-- 更新控制 + 即時狀態 -->
+  <div class="card">
+    <button id="btnUpd" class="btn" onclick="doUpdate()">立即更新</button>
+    <span id="updHint" class="muted" style="margin-left:12px;font-size:13px"></span>
+    <div id="updStatus" style="margin-top:14px"></div>
+  </div>
 
   <div class="card" id="latest">
     <div class="muted">載入中…</div>
@@ -52,9 +71,103 @@
 </div>
 
 <script>
-const LABEL = {success:'更新成功', failed:'更新失敗', 'no-op':'已是最新（未更新）', skipped:'等待核可', null:'尚無紀錄'};
+const LABEL = {success:'更新成功', failed:'更新失敗', 'no-op':'已是最新（未更新）',
+               skipped:'等待中樞核可', null:'尚無紀錄'};
 function cls(r){ return r==='no-op'?'noop':(r||'none'); }
 function esc(s){ return (s==null?'':String(s)).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+// 鑰匙失效判據（後端 reason 由 release_gate 給）：failed 且取不到/讀不到治理分支＝多半沒 GitHub 憑證。
+function isKeyLost(L){ return L && L.result==='failed' && (L.reason==='fetch_failed' || L.reason==='gate_unreadable'); }
+
+// 「鑰匙失效」補鑰匙步驟（機制：更新走 ie5 身分的 GitHub 憑證；憑證不在→git 取不到→更新失敗，
+//  但一根手指都沒動、現場服務不受影響）。★步驟為 git 憑證機制之通用步；129 現場 GitHub 登入畫面
+//  的實際點按以現場為準（見 STATUS 未驗項）。
+function keyStepsHtml(L){
+  return '<div class="keybox">'+
+    '<div class="t">🔑 更新用的 GitHub 鑰匙不在（服務沒事、現場照跑，只是這次沒更新到）</div>'+
+    '<div style="font-size:12.5px;color:#7a2b2b">原因：'+esc(L.detail||L.reason||'')+'</div>'+
+    '<div class="big" style="margin:10px 0 2px;color:var(--bad)">補鑰匙步驟</div>'+
+    '<ol class="steps">'+
+      '<li>以 <b>ie5</b> 帳號登入這台電腦（更新用的是 ie5 的 GitHub 鑰匙）。</li>'+
+      '<li>開「命令提示字元」，執行：<code>cd /d 專案資料夾</code> 再執行 <code>git fetch</code>。</li>'+
+      '<li>跳出 GitHub 登入 → 用公司 GitHub 帳號登入（或貼上存取權杖 PAT）。</li>'+
+      '<li>看到 <code>git fetch</code> 不再出現 <code>unable to get password</code> 後，回本頁再按一次「立即更新」。</li>'+
+    '</ol>'+
+    '<div class="muted" style="font-size:12px;margin-top:6px">補完鑰匙後憑證存在 ie5 的 Windows 認證，之後每晚會自動更新。</div>'+
+  '</div>';
+}
+
+let POLL = null;
+function setStatus(html){ document.getElementById('updStatus').innerHTML = html; }
+function stopPoll(){ if(POLL){ clearInterval(POLL); POLL=null; } }
+
+async function doUpdate(){
+  const btn = document.getElementById('btnUpd');
+  stopPoll();
+  btn.disabled = true;
+  setStatus('<span class="badge b-running"><span class="spin"></span>觸發更新中…</span>');
+  let d;
+  try {
+    const res = await fetch('/api/system/update', {method:'POST', credentials:'same-origin'});
+    d = await res.json();
+  } catch(e){
+    setStatus('<span class="badge b-failed">觸發失敗</span><div class="detail">'+esc(e.message)+'</div>');
+    btn.disabled = false; return;
+  }
+  if(!d.ok){
+    // 觸發不成（多半＝排程未註冊）——明講，不靜默
+    setStatus('<span class="badge b-failed">無法觸發更新</span><div class="detail">'+
+      esc(d.error||'未知錯誤')+'</div>');
+    btn.disabled = false; return;
+  }
+  // 已觸發 → 輪詢 selfcheck 等新結果（latest.time 變新即完成）
+  const prevTime = d.prev_time || '';
+  setStatus('<span class="badge b-running"><span class="spin"></span>更新中…（排程執行同一條安全鏈，約數十秒）</span>');
+  let tries = 0;
+  POLL = setInterval(async () => {
+    tries++;
+    let s;
+    try { s = await (await fetch('/api/system/selfcheck',{credentials:'same-origin'})).json(); }
+    catch(e){ return; }
+    const L = s && s.latest;
+    if(L && L.time && L.time !== prevTime){
+      stopPoll(); btn.disabled = false;
+      renderResult(L);
+      load();  // 同步刷新下方 latest/history 卡
+    } else if(tries >= 40){  // ~40×3s = 2 分鐘上限
+      stopPoll(); btn.disabled = false;
+      setStatus('<span class="badge b-skipped">尚無新結果</span>'+
+        '<div class="detail">已觸發排程但 2 分鐘內未見新結果。可能：排程需 ie5 已登入才會跑，或仍在執行。'+
+        '請按「↻ 重新整理」查看，或稍後再看下方紀錄。</div>');
+    }
+  }, 3000);
+}
+
+// 把一筆 selfcheck 結果渲染成使用者看得懂的狀態
+function renderResult(L){
+  const r = L.result;
+  if(isKeyLost(L)){
+    setStatus('<span class="badge b-key">🔑 鑰匙失效（這次沒更新到）</span>'+keyStepsHtml(L));
+    return;
+  }
+  if(r==='success'){
+    setStatus('<span class="badge b-success">已更新到 '+esc(L.new_commit||L.local_commit||'新版')+'</span>'+
+      '<div class="detail">'+esc(L.detail||'')+'</div>'+
+      '<div class="muted" style="margin-top:8px">服務重啟中，數秒後自動重新整理…</div>');
+    setTimeout(()=>location.reload(), 5000);
+    return;
+  }
+  if(r==='no-op'){
+    setStatus('<span class="badge b-noop">已是最新（未更新）</span><div class="detail">'+esc(L.detail||'')+'</div>');
+    return;
+  }
+  if(r==='skipped'){
+    setStatus('<span class="badge b-skipped">等待中樞核可</span><div class="detail">'+esc(L.detail||'')+'</div>');
+    return;
+  }
+  // failed（非鑰匙）：已退回、指紋不變
+  setStatus('<span class="badge b-failed">更新失敗，已自動退回'+(L.rolled_back?'（現場資料指紋不變）':'')+'</span>'+
+    '<div class="detail">'+esc(L.detail||'')+'</div>');
+}
 
 async function load(){
   let d;
@@ -74,8 +187,10 @@ async function load(){
       '<div class="detail">'+esc(d.note||'排程可能還沒跑過第一次。')+'</div>';
   } else {
     const r = L.result;
+    const label = isKeyLost(L) ? '🔑 鑰匙失效' : (LABEL[r]||r);
+    const bcls  = isKeyLost(L) ? 'key' : cls(r);
     box.innerHTML =
-      '<span class="badge b-'+cls(r)+'">'+esc(LABEL[r]||r)+'</span>'+
+      '<span class="badge b-'+bcls+'">'+esc(label)+'</span>'+
       '<div class="kv">'+
         '<div class="k">時間</div><div class="v">'+esc(L.time)+'</div>'+
         '<div class="k">現場版本</div><div class="v">'+esc(L.local_commit||'—')+'</div>'+
@@ -84,7 +199,8 @@ async function load(){
         '<div class="k">已回滾</div><div class="v">'+(L.rolled_back?'是':'否')+'</div>'+
         '<div class="k">機器</div><div class="v">'+esc(L.host||'—')+'</div>'+
       '</div>'+
-      '<div class="detail">'+esc(L.detail||'')+'</div>';
+      '<div class="detail">'+esc(L.detail||'')+'</div>'+
+      (isKeyLost(L)?keyStepsHtml(L):'');
   }
   const hist = (d.history||[]);
   const tb = document.querySelector('#hist tbody');

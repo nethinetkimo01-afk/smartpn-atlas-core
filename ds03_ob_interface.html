@@ -1159,27 +1159,11 @@ async function checkVersionStatus(){
   }catch{}
 }
 
-async function doUpdate(){
-  const btn = document.getElementById('btn-update');
-  if(!confirm('確認更新程式並重啟伺服器？')) return;
-  btn.disabled = true;
-  btn.textContent = '更新中…';
-  try{
-    const r = await fetch('/api/system/update',{method:'POST'});
-    const d = await r.json();
-    if(d.ok){
-      btn.textContent = '更新完成，重啟中，請稍候…';
-      btn.style.background = '#22c55e';
-      setTimeout(()=>location.reload(), 4000);
-    } else {
-      alert('更新失敗：' + (d.error||'未知錯誤'));
-      btn.disabled = false;
-      btn.textContent = '有新版本，點擊更新';
-    }
-  }catch(e){
-    alert('更新失敗：' + e);
-    btn.disabled = false;
-  }
+function doUpdate(){
+  // ★單一通道（中樞 2026-07-20）：更新改走 /selfcheck 主控台——那裡觸發 D-48 ie5 排程更新鏈
+  //   （有 GitHub 憑證的身分）並即時輪詢顯示（更新中／已更新到 vX／已最新／失敗已退回／鑰匙失效
+  //   +補鑰匙步驟）。不再於此就地 POST 走服務身分 git（服務無憑證，必失敗）。
+  window.location.href = '/selfcheck';
 }
 
 // ════════════════════════════════════════════════════════

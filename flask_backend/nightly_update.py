@@ -399,6 +399,43 @@ def register_schtask(root, task_name=None, runas=None, run_time=None, print_only
                 % (q.returncode, points_to_bat, uid or '(空)', not_system, logon or '(空)'))
 
 
+# ── on-demand 觸發（更新鍵單一通道，中樞 2026-07-20）──────────────────────────────
+# ★為什麼按更新鍵要走這裡而不是在服務進程內跑 git：
+#   真 129 實戰證：/api/system/update 在**服務身分**（SYSTEM）內執行 git → 服務身分無 GCM 憑證
+#   → `fatal: unable to get password` → 更新永遠失敗。把更新鏈搬到有憑證的 **ie5 排程**（同一支
+#   nightly_update.py，同一條安全鏈），按更新鍵只負責**觸發**那個排程（schtasks /run），
+#   結果由排程寫進 nightly_selfcheck.json、前端輪詢顯示。全系統只剩這一條更新鏈（單一通道）。
+
+def read_selfcheck_latest(selfcheck_path):
+    """讀 nightly_selfcheck.json 的 latest（供端點在觸發前拍快照，前端輪詢比對是否有新結果）。
+    無檔／壞檔 → None（呼叫端當『還沒有任何結果』）。"""
+    try:
+        with open(selfcheck_path, 'r', encoding='utf-8') as f:
+            return (json.load(f) or {}).get('latest')
+    except Exception:
+        return None
+
+
+def trigger_scheduled_update(task_name=None):
+    """On-demand 觸發每晚更新 ie5 排程（schtasks /run）。回 (ok, detail)。
+
+    ★不在此跑 git、不動 DB——只叫排程去跑（排程以 ie5 身分、有憑證）。schtasks /run 立即返回，
+      真正的更新在排程進程非同步進行；結果看 nightly_selfcheck.json。
+    ★排程未註冊（rc!=0）→ 明講需先跑 finish_129/register，不靜默當成功。
+    ★/it 排程需該使用者已登入才會真的跑——這一點鏡像機模不到（見 STATUS 未驗項）。"""
+    task_name = task_name or NIGHTLY_TASK_NAME
+    try:
+        r = subprocess.run(['schtasks', '/run', '/tn', task_name],
+                           capture_output=True, encoding='utf-8', errors='replace', timeout=30)
+    except Exception as e:
+        return False, 'schtasks /run 例外：%s' % e
+    if r.returncode != 0:
+        tail = (r.stderr or r.stdout or '').strip()[-200:]
+        return False, ('schtasks /run rc=%s：%s（排程「%s」可能未註冊——需先跑 '
+                       'nightly_update.py --register 或 finish_129）' % (r.returncode, tail, task_name))
+    return True, '已觸發每晚更新排程「%s」（ie5 身分執行同一條安全鏈；請看下方輪詢結果）' % task_name
+
+
 def main():
     ap = argparse.ArgumentParser(description='D-48 每晚自動更新排程（執行體 + schtask 註冊器）')
     ap.add_argument('--run', action='store_true', help='走完整安全鏈（預設）')
