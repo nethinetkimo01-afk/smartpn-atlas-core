@@ -13,6 +13,7 @@ data_leak_gate.py — 真實生產資料外洩閘門（入規27，中樞裁決 2
   L1 ART 料號樣式  2碼大寫英文＋4碼數字（真庫實測 140/140 皆為此形）
   L2 鞋型清單      執行時從本機真庫即時取出（**絕不寫死在本檔**，見下方鐵則）
   L3 路徑政策      real_db_for_recon/ 底下任何檔案都不得進入任何 commit
+  L4 DB 副檔名      .db/.sqlite/.sqlite3 等資料庫檔一律絕對擋（不分新舊內容）
 
 ★L1 一律嚴格（形狀命中就紅），不因「這顆不在真庫裡」而放行：
   真庫只有本機這份，ME129/未來新料號不在裡面——「不在真庫」不等於「不是真料號」。
@@ -28,12 +29,32 @@ data_leak_gate.py — 真實生產資料外洩閘門（入規27，中樞裁決 2
   寫死＝這支「防洩漏的閘門」自己把真鞋型 commit 進 git，變成洩漏源本身。
   一律執行時從真庫（gitignored，不在 repo 內）讀，讀完只存在記憶體。
 
+★裁3（增量化，中樞裁決）——判紅口徑改為「本次真正新增/修改的內容」：
+  背景：只要編輯一個「本來就含既有污染」的治理檔（例如 HUB_PROTOCOL.md 早已含某真名，
+  且該行早在 origin/main、已公開），整個檔變成新 blob → 舊污染被算進本次 push → 誤擋。
+  中樞裁定：閘門不得豁免任何檔類型（豁免＝閘門失效），但可以把「判紅範圍」從
+  「整個新 blob」收斂成「這次真的新增/改動的那些行」。
+  做法：對每個待 push 的新 blob，取它與 origin/main 上「同路徑檔案」的 unified diff，
+  只在**新增行（+ 行，不含 +++ 標頭）**裡找命中：
+    - 新增行裡命中 → 判紅擋 push（這是本次真正引入的）。
+    - 只存在於未變動（context）行裡的命中 → 不擋，改列入「雜訊清單」
+      （blob hash＋檔路徑＋命中類型＋次數，不印真名內容），標記「待消毒」。
+    - 該檔在 origin/main 不存在（全新檔）→ 視為整檔皆新增，命中一律判紅（不留後門）。
+  L3（real_db_for_recon/ 路徑）與 L4（DB 副檔名）不適用增量豁免——那是「檔案本身
+  不該進 git」的政策，不分新舊內容，維持絕對擋。
+
 fail-closed：讀不到真庫 → exit 2 擋 push（無法舉證乾淨 ≠ 乾淨）。
 
 用法：
   python data_leak_gate.py                   掃「本地有、origin 沒有」的所有 commit（預設）
   python data_leak_gate.py <base>..<head>    掃指定範圍
+
+退出碼語義：
+  0   全綠（可能仍有「雜訊清單」既有命中待消毒，但不擋 push）
+  1   本次新增/修改內容命中 L1/L2，或 L3/L4 命中 → 擋 push
+  2   讀不到詞庫 / 詞庫落在工作區內（fail-closed，環境未備妥）
 """
+import difflib
 import io
 import os
 import re
@@ -163,6 +184,70 @@ def new_objects(rng):
     return [(p, s) for p, s in cand if types.get(s) == 'blob']
 
 
+def origin_main_content(path):
+    """回傳 origin/main 上這個路徑*目前*的內容（bytes）；該路徑在 origin/main 不存在回 None
+    （＝全新檔，整檔內容都算本次新增）。"""
+    p = subprocess.run(['git', 'cat-file', '-p', f'origin/main:{path}'], cwd=ROOT,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if p.returncode != 0:
+        return None
+    return p.stdout
+
+
+def added_lines_text(old_text, new_text):
+    """回傳 new_text 相對 old_text 的 unified diff「新增行」（+ 行，去掉 +++ 標頭與前綴的 +），
+    逐行以 \\n 接回。這就是裁3定義的「本次真正新增/修改的內容」——閘門判紅只看這裡，
+    未變動的 context 行（原樣保留、只是恰好同檔）不算數。"""
+    old_lines = old_text.splitlines()
+    new_lines = new_text.splitlines()
+    diff = difflib.unified_diff(old_lines, new_lines, lineterm='')
+    added = [line[1:] for line in diff if line.startswith('+') and not line.startswith('+++')]
+    return '\n'.join(added)
+
+
+def classify_blob(path, blob_sha, vocab):
+    """把一個新 blob（本次 push 會送出去的物件）的命中拆成兩類（裁3 增量化核心）：
+
+      new_hits      —— 只出現在「本次新增/修改的行」裡的命中 → 判紅擋 push。
+      existing_hits —— 只出現在「未變動、原樣沿用 origin/main 的行」裡的命中
+                        → 不擋，但列入雜訊清單（待消毒），不准悄悄過去。
+
+    判法：拿 blob 內容與 origin/main 同路徑內容的 diff，新增行(+) 與整體內容分別掃描，
+    「新增行掃到的次數」算新，「整體命中減去新增命中的餘數」算既有。
+    origin/main 沒有這個路徑（全新檔）→ old_text 視為空字串，整檔都算新增行，
+    命中一律判紅（新檔本身就是本次真正引入的，不留後門）。
+
+    回傳 (new_hits, existing_hits)，皆為 [(類型, 次數)] 的清單。"""
+    raw = git('cat-file', '-p', blob_sha)
+    if not raw or b'\x00' in raw[:8000] or len(raw) > 8 * 1024 * 1024:
+        return [], []
+    new_text = raw.decode('utf-8', 'replace')
+
+    origin_raw = origin_main_content(path)
+    old_text = origin_raw.decode('utf-8', 'replace') if origin_raw is not None else ''
+
+    added_text = added_lines_text(old_text, new_text)
+
+    art_added = len(ART_RE.findall(added_text))
+    art_total = len(ART_RE.findall(new_text))
+    art_existing = max(art_total - art_added, 0)
+
+    shoes_added = {s for s in vocab if s in added_text.upper()}
+    shoes_total = {s for s in vocab if s in new_text.upper()}
+    shoes_existing = shoes_total - shoes_added
+
+    new_hits, existing_hits = [], []
+    if art_added:
+        new_hits.append(('ART料號', art_added))
+    if shoes_added:
+        new_hits.append(('鞋型', len(shoes_added)))
+    if art_existing:
+        existing_hits.append(('ART料號', art_existing))
+    if shoes_existing:
+        existing_hits.append(('鞋型', len(shoes_existing)))
+    return new_hits, existing_hits
+
+
 def preexisting_leak(vocab):
     """既有污染（origin 早就有的）：不擋本次 push，但一定要講出來。
     擋不擋是中樞的決定（清 main 歷史＝改寫已 push 的分支），閘門的責任是不讓它悄悄過去。"""
@@ -226,19 +311,38 @@ def main():
     print(f'本次 push 送出的新 blob：{len(objs)} 個（remote 已有的舊物件不算本次罪狀，另見文末）')
     print()
 
-    bad_path, bad_content = [], []
+    # ★裁3：判紅口徑收斂成「本次真正新增/修改的內容」——見 classify_blob docstring。
+    # 除錯逃生門（僅供紅向實證用，正式路徑絕不可設）：DISABLE_INCREMENTAL=1 時退回舊行為
+    # （整個新 blob 都算，既有污染也判紅），用來證明「增量邏輯真的在生效」而非調成永遠綠燈。
+    incremental = os.environ.get('DISABLE_INCREMENTAL') != '1'
+
+    bad_path, bad_content, noise_list = [], [], []
     for path, blob in objs:
         if 'real_db_for_recon' in path.replace('\\', '/'):
             bad_path.append(path)
             continue
         if os.path.splitext(path)[1].lower() in SKIP_EXT:
             continue
-        raw = git('cat-file', '-p', blob)
-        if not raw or b'\x00' in raw[:8000] or len(raw) > 8 * 1024 * 1024:
-            continue
-        hits = scan_text(raw.decode('utf-8', 'replace'), vocab)
-        if hits:
-            bad_content.append((path, hits))
+        if os.path.splitext(path)[1].lower() in DB_FILE_EXT:
+            continue  # L4 另外絕對擋，不重複掃內容
+
+        if incremental:
+            new_hits, existing_hits = classify_blob(path, blob, vocab)
+        else:
+            raw = git('cat-file', '-p', blob)
+            if not raw or b'\x00' in raw[:8000] or len(raw) > 8 * 1024 * 1024:
+                continue
+            up = raw.decode('utf-8', 'replace')
+            arts = ART_RE.findall(up)
+            shoes = [s for s in vocab if s in up.upper()]
+            new_hits = ([('ART料號', len(arts))] if arts else []) + \
+                       ([('鞋型', len(shoes))] if shoes else [])
+            existing_hits = []
+
+        if new_hits:
+            bad_content.append((path, blob, new_hits))
+        if existing_hits:
+            noise_list.append((path, blob, existing_hits))
 
     rec('L3 無 real_db_for_recon/ 檔案進入任何待 push commit', not bad_path,
         '' if not bad_path else f'{len(bad_path)} 個檔案')
@@ -251,14 +355,24 @@ def main():
     for p in db_files[:10]:
         print(f'       {p}')
 
-    art_bad = [b for b in bad_content if any(h[0] == 'ART料號' for h in b[1])]
-    shoe_bad = [b for b in bad_content if any(h[0] == '鞋型' for h in b[1])]
-    rec('L1 無 ART 料號樣式（2碼英文+4碼數字）', not art_bad,
+    art_bad = [b for b in bad_content if any(h[0] == 'ART料號' for h in b[2])]
+    shoe_bad = [b for b in bad_content if any(h[0] == '鞋型' for h in b[2])]
+    rec('L1 無新增 ART 料號樣式（2碼英文+4碼數字，僅計本次新增/修改內容）', not art_bad,
         '' if not art_bad else f'{len(art_bad)} 個新 blob')
-    rec('L2 無真庫鞋型名稱', not shoe_bad,
+    rec('L2 無新增真庫鞋型名稱（僅計本次新增/修改內容）', not shoe_bad,
         '' if not shoe_bad else f'{len(shoe_bad)} 個新 blob')
-    for path, hits in bad_content[:10]:
-        print(f'       {path} — ' + '；'.join(f'{t}:{d}' for t, d in hits))
+    for path, blob, hits in bad_content[:10]:
+        print(f'       {path} (blob={blob[:12]}) — ' + '；'.join(f'{t}:{c}' for t, c in hits))
+
+    # ── 雜訊清單：本次 push 的檔案裡，命中只出現在未變動（沿用 origin/main）的行 ──
+    # 不擋 push，但不准悄悄過去——每條釘 blob hash + 檔路徑 + 類型 + 次數，不印真名內容。
+    if noise_list:
+        print()
+        print(f'  ⚠️ 雜訊清單（既有內容，非本次新增/修改，不擋 push，待消毒）：{len(noise_list)} 條')
+        for path, blob, hits in noise_list[:20]:
+            detail = '；'.join(f'{t}:{c}' for t, c in hits)
+            print(f'       blob={blob[:12]} path={path} — {detail}')
+        print('     消毒後（該樣式從 origin/main 該檔消失）此條下次執行自動歸零。')
 
     # ── 既有污染：不擋本次 push，但不准悄悄過去 ──────────────────────────────
     if '--skip-preexisting' not in sys.argv:
@@ -275,11 +389,14 @@ def main():
     npass = sum(1 for _, ok in R if ok)
     allgreen = npass == len(R) and len(R) >= 3
     print('\n' + '=' * 68)
-    print(f'  掃過 {len(objs)} 個新 blob（push 範圍 {len(shas)} 顆 commit）')
+    print(f'  掃過 {len(objs)} 個新 blob（push 範圍 {len(shas)} 顆 commit）'
+          f'；雜訊清單（既有、待消毒）{len(noise_list)} 條')
     print(f'  data_leak_gate: {npass}/{len(R)} → '
-          f'{"✅ ALL GREEN" if allgreen else "❌ FAIL（待 push 內容含真實生產資料，擋 push）"}')
+          f'{"✅ ALL GREEN" if allgreen else "❌ FAIL（本次新增/修改內容含真實生產資料，擋 push）"}')
     if not allgreen:
         print('  處置：改寫該 commit 移除（新 commit 刪除＝歷史裡還在），報告留本機靠檔案傳遞。')
+    elif noise_list:
+        print('  放行，但雜訊清單非空 → 待消毒（清除既有樣式後下次執行自動歸零，不阻塞本次 push）。')
     print('=' * 68)
     return 0 if allgreen else 1
 
