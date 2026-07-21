@@ -2,6 +2,7 @@ from flask import Flask, request, jsonify, send_from_directory, session, redirec
 from flask_cors import CORS
 import database as db
 import release_gate
+import db_identity as _dbid
 import os
 import sqlite3
 import tempfile
@@ -271,11 +272,14 @@ def _api_safety_net(e):
 # ── Global login guard ───────────────────────────────────────────────────────
 
 # /api/health 對外免登入（中樞裁示 2026-07-16 核可）：更新安全鏈重啟後要對它打真 HTTP
-# 健康探針，外部監控也一樣。限制：回應只允許 {ok, version, release_version, approved_branch}
-# 四鍵、零業務資料（見 health()）。release_version/approved_branch 為 2026-07-21（車 1d 橫幅）
-# 新增：純部署版本中繼資料（讀自 release_gate，非業務資料），供前端版本橫幅顯示、cache-bust。
-# 這是本次唯一新增的免登入端點；其餘受保護端點未登入仍 401（見 test_health_open.py 斷言）。
-_OPEN_PATHS = {'/login', '/api/login', '/api/allocation/login', '/api/health'}
+# 健康探針，外部監控也一樣。限制：回應只允許 {ok, version, release_version, approved_branch,
+# env} 五鍵、零業務資料（見 health()）。release_version/approved_branch 為 2026-07-21
+# （車 1d 橫幅）；env 為裁1（2026-07-21，版本橫幅條件化）新增。
+# /version_banner.js：先前經 static_folder 供應時，本就因 request.endpoint == 'static'
+# 跳過登入檢查（任何人皆可取得）；裁1 把它改成顯式路由（見下方 version_banner_js()）以便
+# server 端依環境條件化內容，為保持同等可見度（不因這次重構意外把它變成需登入）故列入白名單。
+# 這兩個是本次唯一異動的免登入項；其餘受保護端點未登入仍 401（見 test_health_open.py 斷言）。
+_OPEN_PATHS = {'/login', '/api/login', '/api/allocation/login', '/api/health', '/version_banner.js'}
 
 @app.before_request
 def _require_login():
@@ -291,13 +295,42 @@ def _require_login():
         return jsonify({'ok': False, 'error': '請先登入'}), 401
     return redirect('/login')
 
-# 車 1d（2026-07-21）：version_banner.js 用 Cache-Control: no-cache 破快取，而非只靠
-# <script src="...?v=..."> 的靜態 query——query 版號寫死在 HTML 裡，release 往前推進時
-# 不會自動更新，header 才是真正保證瀏覽器每次都重新驗證的手段（query 僅供除錯辨識批次）。
-@app.after_request
-def _no_cache_static_js(resp):
-    if request.path == '/version_banner.js':
-        resp.headers['Cache-Control'] = 'no-cache'
+# 裁1（2026-07-21）：版本橫幅伺服器端條件化——環境判定信號。
+# 中樞裁定：**正式(production)設定下絕不可顯示橫幅**，否則 release 推上 129 後，正式機
+# 會被橫幅標成「測試環境」，比沒橫幅更嚴重。判定依據優先序：
+#   1) db_identity 對目前 DB（db.DB_PATH）烙印的 kind（production/sample/baseline/test）
+#   2) 讀不到（未烙印／DB 不存在／例外）→ 退回 ATLAS_DB_KIND 環境變數
+#   3) 皆讀不到 → 預設 'production'
+# ★fail-safe 方向刻意保守：任何不確定一律當 production（＝不顯示橫幅）。「正式機被誤判成
+# sandbox 而顯示橫幅」正是中樞要擋的後果，遠比「sandbox 被誤判成正式機而少顯示一個橫幅」嚴重。
+def _env_kind():
+    try:
+        k = _dbid.current_kind(db.DB_PATH)
+        if k:
+            return k
+    except Exception:
+        pass
+    return os.environ.get('ATLAS_DB_KIND', 'production')
+
+# 裁1（2026-07-21）：/version_banner.js 改顯式路由（原本是靠 static_folder='..' 被動供應）。
+# production → 回 no-op（正式機根本拿不到會渲染的 JS，保證不顯示，門在 server 端，不靠前端
+# 自己判斷）；其餘（sandbox：test/sample/baseline）→ 回 repo 根 version_banner.js 的真實內容。
+# 顯式路由天生優先於 static_url_path='' 的萬用靜態規則（exact rule 優先於
+# <path:filename> 規則），故不會被同名靜態檔攔截、也不需要另外調整 static 設定。
+# no-cache header 統一在本路由設定（取代原掛在 after_request 的 _no_cache_static_js 特判，
+# 避免同一件事兩處各管一次、日後改一處漏一處）；讀檔失敗一律 fail-safe 回退成安全的空白 JS。
+@app.route('/version_banner.js')
+def version_banner_js():
+    if _env_kind() == 'production':
+        body = '/* production: version banner disabled */'
+    else:
+        try:
+            with open(os.path.join(_repo_root(), 'version_banner.js'), 'r', encoding='utf-8') as f:
+                body = f.read()
+        except Exception:
+            body = '/* version banner unavailable */'
+    resp = app.response_class(body, mimetype='application/javascript')
+    resp.headers['Cache-Control'] = 'no-cache'
     return resp
 
 # ── Frontend ─────────────────────────────────────────────────────────────────
@@ -2374,9 +2407,13 @@ def health():
         approved_branch = _info.get('approved_branch') or ''
     except Exception:
         pass
+    # 裁1（2026-07-21）：env＝目前環境判定（production/sample/baseline/test），供前端／
+    # 監控辨識；fail-safe 已內建於 _env_kind()（讀不到一律回 production＝最保守）。
+    env = _env_kind()
     return jsonify({'ok': True, 'version': '1.6',
                      'release_version': release_version,
-                     'approved_branch': approved_branch})
+                     'approved_branch': approved_branch,
+                     'env': env})
 
 # ── System update ─────────────────────────────────────────────────────────────
 
