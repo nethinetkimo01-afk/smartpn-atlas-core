@@ -271,7 +271,9 @@ def _api_safety_net(e):
 # ── Global login guard ───────────────────────────────────────────────────────
 
 # /api/health 對外免登入（中樞裁示 2026-07-16 核可）：更新安全鏈重啟後要對它打真 HTTP
-# 健康探針，外部監控也一樣。限制：回應只允許 {ok, version} 兩鍵、零業務資料（見 health()）。
+# 健康探針，外部監控也一樣。限制：回應只允許 {ok, version, release_version, approved_branch}
+# 四鍵、零業務資料（見 health()）。release_version/approved_branch 為 2026-07-21（車 1d 橫幅）
+# 新增：純部署版本中繼資料（讀自 release_gate，非業務資料），供前端版本橫幅顯示、cache-bust。
 # 這是本次唯一新增的免登入端點；其餘受保護端點未登入仍 401（見 test_health_open.py 斷言）。
 _OPEN_PATHS = {'/login', '/api/login', '/api/allocation/login', '/api/health'}
 
@@ -288,6 +290,15 @@ def _require_login():
     if request.path.startswith('/api/'):
         return jsonify({'ok': False, 'error': '請先登入'}), 401
     return redirect('/login')
+
+# 車 1d（2026-07-21）：version_banner.js 用 Cache-Control: no-cache 破快取，而非只靠
+# <script src="...?v=..."> 的靜態 query——query 版號寫死在 HTML 裡，release 往前推進時
+# 不會自動更新，header 才是真正保證瀏覽器每次都重新驗證的手段（query 僅供除錯辨識批次）。
+@app.after_request
+def _no_cache_static_js(resp):
+    if request.path == '/version_banner.js':
+        resp.headers['Cache-Control'] = 'no-cache'
+    return resp
 
 # ── Frontend ─────────────────────────────────────────────────────────────────
 
@@ -2351,7 +2362,21 @@ def ie_stage_delete(header_id, stage_id):
 
 @app.route('/api/health', methods=['GET'])
 def health():
-    return jsonify({'ok': True, 'version': '1.6'})
+    # 車 1d（2026-07-21）：release_version 讀自 release_gate（非寫死），供前端版本橫幅顯示。
+    # fetch=False：只讀本地 RELEASE_GATE.json + 已存在的 origin/<branch> ref，不打網路、不拖慢
+    # health（health 要求快、且對外免登入，不能因為 fetch 卡住而變成假死探針）。
+    # fail-safe：release_gate 讀不到/丟例外一律回空字串，health 永不因此 500（原 ok/version 兩鍵不變）。
+    release_version = ''
+    approved_branch = ''
+    try:
+        _, _info = release_gate.check_release(fetch=False)
+        release_version = (_info.get('approved_commit') or '')[:7]
+        approved_branch = _info.get('approved_branch') or ''
+    except Exception:
+        pass
+    return jsonify({'ok': True, 'version': '1.6',
+                     'release_version': release_version,
+                     'approved_branch': approved_branch})
 
 # ── System update ─────────────────────────────────────────────────────────────
 

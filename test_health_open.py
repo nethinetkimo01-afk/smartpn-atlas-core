@@ -4,7 +4,8 @@
 /api/health 開放免登入 —— 自測（中樞裁示 2026-07-16）。真跑真斷言 + 真 HTTP，隔離 port 5178。
 
 斷言：
-  ① 未登入 GET /api/health → 200，且回應鍵集**嚴格等於** {ok, version}（零業務資料）。
+  ① 未登入 GET /api/health → 200，且回應鍵集**嚴格等於**
+     {ok, version, release_version, approved_branch}（車 1d 2026-07-21 新增後二者，仍零業務資料）。
   ② _OPEN_PATHS 本次差異只多 /api/health，其餘不變；受保護端點未登入仍 401。
      （前者用 import app 比對集合；後者用真 HTTP 打一個受保護端點驗 401。）
 
@@ -83,15 +84,18 @@ def main():
                 time.sleep(1)
             rec("服務起得來（/login 200）", up)
 
-            # ① 未登入 GET /api/health → 200 且鍵集嚴格 == {ok, version}
+            # ① 未登入 GET /api/health → 200 且鍵集嚴格 == {ok, version, release_version, approved_branch}
+            # 車 1d（2026-07-21）新增 release_version/approved_branch：純部署版本中繼資料
+            # （讀自 release_gate，非業務資料），供前端版本橫幅顯示；「零業務資料」不變性維持。
             st, body = http(f'{BASE}/api/health')
             keys = None
             try:
                 keys = set(json.loads(body).keys())
             except Exception:
                 pass
-            rec(f"① 未登入 /api/health → 200 且鍵集嚴格=={{ok,version}}（st={st}, keys={sorted(keys) if keys else keys}）",
-                st == 200 and keys == {'ok', 'version'})
+            EXPECT_KEYS = {'ok', 'version', 'release_version', 'approved_branch'}
+            rec(f"① 未登入 /api/health → 200 且鍵集嚴格=={sorted(EXPECT_KEYS)}（st={st}, keys={sorted(keys) if keys else keys}）",
+                st == 200 and keys == EXPECT_KEYS)
 
             # ② 受保護端點未登入仍 401（拿 /api/ie/list 當代表）
             st2, _b2 = http(f'{BASE}/api/ie/list')
