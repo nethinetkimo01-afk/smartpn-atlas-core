@@ -1,0 +1,76 @@
+#!/bin/sh
+# githooks/pre-push — 裁4：pre-push 機械上鎖（中樞裁決 D-55 附裁，2026-07-21）。
+#
+# 目的：push 前一律先跑 data_leak_gate.py；判紅（非 0）一律拒 push——不看是誰、不看多急、
+# 不因「只是編輯治理檔」而放行（那正是這次裁決的起因：閘門本身不得被檔案類型豁免）。
+#
+# ── 安裝（任一台 clone 都要做一次，本檔本身只是版控副本，不會自動生效）──────────
+#   方法一（建議，整個 repo 一次到位，日後 pull 到新版鉤子immediately生效）：
+#     git config core.hooksPath githooks
+#   方法二（單機安裝，跟這台 clone 綁定，日後改版要手動重複複製）：
+#     cp githooks/pre-push .git/hooks/pre-push   # Windows Git Bash 下同一指令可用
+#     chmod +x .git/hooks/pre-push
+#
+# ── 逃生門（刻意的，預設不開）──────────────────────────────────────────────
+#   LEAK_GATE_BYPASS=1 git push ...   會跳過檢查、但印大字警告到 stderr。
+#   不設就是預設：擋死。這是唯一的合法跳過方式；不要改這支檔案來繞過。
+#
+# ── 環境變數 ─────────────────────────────────────────────────────────────
+#   ATLAS_LEAK_VOCAB / ATLAS_RECON_DIR 沒設 → 從 D:\smartpn-secrets\ 帶預設值；
+#   連預設值指到的檔案都不存在 → fail-closed 拒 push（無法舉證「不含真實資料」≠「不含真實資料」，
+#   見 data_leak_gate.py 開頭說明）。
+
+set -u
+
+# 找出 repo 根（含 data_leak_gate.py 的那層）：githooks/ 與 .git/hooks/ 都可能是本檔所在地，
+# 兩者深度不同，不能假設固定層數，一律沿路往上找。
+HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$HOOK_DIR"
+while [ ! -f "$ROOT/data_leak_gate.py" ]; do
+    PARENT="$(dirname "$ROOT")"
+    if [ "$PARENT" = "$ROOT" ]; then
+        echo "pre-push: 找不到 data_leak_gate.py（沿路往上找到磁碟根仍無）-> fail-closed 拒 push" >&2
+        exit 1
+    fi
+    ROOT="$PARENT"
+done
+
+if [ "${LEAK_GATE_BYPASS:-0}" = "1" ]; then
+    echo "==================================================================" >&2
+    echo "警告：LEAK_GATE_BYPASS=1 -- 本次 push 已刻意跳過 data_leak_gate 檢查" >&2
+    echo "若這不是你本人刻意設定，請立刻中止本次 push 並回報中樞" >&2
+    echo "==================================================================" >&2
+    exit 0
+fi
+
+# 未設就從 D:\smartpn-secrets\ 帶預設（Windows 與 Git Bash 路徑寫法皆可，git/python 吃得懂）。
+: "${ATLAS_LEAK_VOCAB:=D:/smartpn-secrets/leak_vocab.txt}"
+: "${ATLAS_RECON_DIR:=D:/smartpn-secrets/real_db_for_recon}"
+export ATLAS_LEAK_VOCAB
+export ATLAS_RECON_DIR
+
+if [ ! -f "$ATLAS_LEAK_VOCAB" ]; then
+    echo "pre-push: 詞庫檔不存在（ATLAS_LEAK_VOCAB=$ATLAS_LEAK_VOCAB）-> fail-closed 拒 push" >&2
+    echo "  先跑 python scripts/build_leak_vocab.py，或設對 ATLAS_LEAK_VOCAB 再 push。" >&2
+    exit 1
+fi
+
+PYBIN=python
+if ! command -v "$PYBIN" >/dev/null 2>&1; then
+    if command -v python3 >/dev/null 2>&1; then
+        PYBIN=python3
+    else
+        echo "pre-push: 找不到 python/python3 可執行檔 -> fail-closed 拒 push" >&2
+        exit 1
+    fi
+fi
+
+( cd "$ROOT" && "$PYBIN" data_leak_gate.py )
+GATE_RC=$?
+
+if [ "$GATE_RC" -ne 0 ]; then
+    echo "pre-push: data_leak_gate.py 判紅（exit $GATE_RC）-> 擋 push" >&2
+    exit 1
+fi
+
+exit 0
