@@ -183,6 +183,31 @@ def verify(db_path, expect=None):
         conn.close()
 
 
+def current_kind(db_path=None):
+    """讀取目前 DB 已烙印的身分種類（production/sample/baseline/test）。
+
+    用途：伺服器端環境判定信號（例：裁1 版本橫幅只在非 production 顯示）——這是
+    「讀取目前 DB 已烙印 kind」的現成函式，呼叫端不必自己開連線、解 JSON。
+
+    fail-safe：DB 不存在／未烙印／讀取例外 一律回傳 None，呼叫端應視為「不確定」
+    （最保守處置＝當 production）。唯讀連線（_ro），不落地任何寫入、不動 db_identity 表。
+    """
+    db_path = db_path or default_db()
+    if not os.path.exists(db_path):
+        return None
+    try:
+        conn = _ro(db_path)
+    except sqlite3.Error:
+        return None
+    try:
+        ident = read_identity(conn)
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.close()
+    return ident['kind'] if ident else None
+
+
 def guard_or_die(db_path, expect=None):
     """啟動時呼叫。身分不符 → 印明確訊息 + 處置指令 → 回 False（呼叫端 exit 3）。"""
     expect = expect or expected_kind()
