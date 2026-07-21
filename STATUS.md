@@ -3927,48 +3927,51 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 > 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
 > 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
 
-**產生時間**：2026-07-19 22:49:56（本機時鐘）
+**產生時間**：2026-07-21 14:28:37（本機時鐘）
 
 ## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
 
 | 探針（實跑）| 實得 |
 |---|---|
-| `whoami` | `nb-jim\jim` |
-| `%USERPROFILE%` | `C:\Users\jim` |
-| `dir /b D:\smartpn-secrets` | `NIGHT_MASTER_PLAN_20260716.md`、`candidate_fingerprints.md`、`deident_map_20260716.json`、`leak_vocab.txt`、`leak_vocab_baseline.txt`、`leak_vocab_me129.txt`、`real_db_for_recon` |
+| `whoami` | `laptop-8k8nquut\user` |
+| `%USERPROFILE%` | `C:\Users\user` |
+| `dir /b D:\smartpn-secrets` | `leak_vocab.txt`、`leak_vocab.txt.bak`、`real_db_for_recon` |
 
-✅ **辨出 ＝ `機器 B：`jim-Acer``**（台帳判準：帳號名 + `%USERPROFILE%` 同時命中且全檔唯一）。
+✅ **辨出 ＝ `機器 A：`user` 機`**（台帳判準：帳號名 + `%USERPROFILE%` 同時命中且全檔唯一）。
 
 <details><summary>台帳中該機那一段（`00_HANDOFF/MACHINES.md` 原文，機械取出）</summary>
 
-★**指紋列已於 2026-07-17 夜（本棒）在該機首次實跑補齊**（先前為第 3／4 棒 HANDOFF 轉錄、未在該機實測）。
-下表「實得」欄為本機實跑值；`handoff.py` 辨機需要 `whoami`／`hostname` 命中本段，故補上。
+**辨識指紋**（第 5 棒 2026-07-17 實跑 `whoami` / `hostname` / `ls`）：
 
-| 探針（本棒實跑）| 實得 |
+| 探針 | 實得 |
 |---|---|
-| `whoami` | **`nb-jim\jim`** |
-| 帳號名（acct，辨機 matcher 用）| `jim` |
-| `hostname` | **`NB-Jim`**（先前只有人稱「jim-Acer」，hostname 未記；本棒實測補上）|
-| `%USERPROFILE%` | **`C:\Users\jim`** |
-| 桌面 | 🟢 **`C:\Users\jim\Desktop` 存在**（與機器 A 相反，實測確認）|
-| OneDrive | 🟢 `C:\Users\jim\OneDrive` 存在；`OneDrive\Desktop` **不存在**（真桌面＝`C:\Users\jim\Desktop`）|
+| `whoami` | **`user`** |
+| `%USERPROFILE%` | **`C:\Users\user`** |
+| `hostname` | `LAPTOP-8K8NQUUT` |
+| 桌面 | 🔴 **`C:\Users\user\Desktop` 不存在**；真桌面 ＝ **`C:\Users\user\OneDrive\Desktop`**（已被 OneDrive 接管）|
 | 磁碟 | `C:` ＋ `D:` 皆在 |
 
-| 項 | 實得（2026-07-17 夜 本棒實測；未實測者標明）|
+| 項 | 實得（第 5 棒 2026-07-17 實測）|
 |---|---|
-| **工作區** | **`D:\smartpn-core-clean`**（`main` 本棒開場落後 origin/main **32 commit** → 已 `--ff-only` 對齊 `28d83f1`；非 force、純本地）|
-| **Python** | **3.14.6**，實體 ＝ `C:\Users\jim\AppData\Local\Programs\Python\Python314\python.exe`（**有 flask**，≠129 形態）|
-| **詞庫** `ATLAS_LEAK_VOCAB` | 🟢 `D:\smartpn-secrets\leak_vocab.txt` — **279 詞**（`data_leak_gate.load_shoe_vocab()` 實得，非手寫）|
-| **基準庫** `ATLAS_RECON_DIR` | 🟢 `D:\smartpn-secrets\real_db_for_recon\atlas.db` — **A0 驗身實跑 8/8 全綠 exit 0**；同目錄有 `baseline_expect.json` |
-| **`D:\smartpn-secrets` 內容** | `real_db_for_recon`、`leak_vocab.txt`、`leak_vocab_baseline.txt`、`leak_vocab_me129.txt`、`candidate_fingerprints.md`、`deident_map_20260716.json`、`NIGHT_MASTER_PLAN_20260716.md` |
-| **git identity（repo scope）** | `Claude Code <noreply@anthropic.com>`（與既有歷史一致）|
-| **local `release` 分支** | **無**（只有 `origin/release`＝`3142f15`）|
-| **port 5000** | 🟢 **空**（本機無自啟 `serve.py`／`watchdog`，與機器 A 相反——機器 A 有 Jim 開機自啟服務佔 5000）|
-| **`C:\smartpn-atlas-core`** | 存在且含 `DO_NOT_USE.md` ＝ **停用舊區**（程式碼禁用，只讀其 DB／原始檔）|
-| Google Drive | ❌ **無**（2026-07-16 記載：無 `G:\`、無 `GoogleDriveFS.exe`、`Y:`/`Z:` 是公司網芳非 Drive）→ 結果出口只走本機桌面 |
-| **角色定位（2026-07-17 夜 本棒中樞裁）** | ★**非 r129 作業機**。r129 加固（`origin/r129-ops-hardening`／P-14）、deploy-pack、handoff.py(P-13) 皆在**機器 A（`user`）**發生並 push origin。**本機接手時：不得從規格重建（會分叉已稽核成果），全②類 hold，等中樞按排**（中樞分流 (b)）|
-| **`test_deploy_129_drill.py` 執行方法學（2026-07-18 本棒實得）** | ★**只能前景獨佔跑**：它起 `serve.py` 子程序並用 `os._exit(0)` 自我重啟，**背景任務追蹤會誤殺整棵樹**（本棒實得三次 `killed`/`hang`）；**兩輪 drill 並跑會互殺**（＝R26／FINDING-B「環境不獨佔就別開始跑」）。**前景獨佔一次即 97/97**。fixture 用 env 覆寫：`ATLAS_FIXTURE_DB`（機器 B 無 me129 快照，用 recon `atlas.db`）/`ATLAS_SIM_PORT=5800`/`ATLAS_OLD_TREE_REPO=C:\smartpn-atlas-core`；且需 `ATLAS_DRILL=1` 才跑 |
-| 已知事故 | **稽核 CLI（`claude.exe`）曾與該機 Windows 不相容** → `hub_audit.py` 起不動稽核員（fail-closed）。根因 ＝ native binary 套件 `@anthropic-ai\claude-code-win32-x64` 缺席；**已於該棒修復**（`claude --version` ＝ 2.1.212）。追認案 ＝ `PENDING_RELEASE` P-08 |
+| **工作區** | **`D:\smartpn-core-clean`**（唯一工作區；repo ＝ `Jimforsmartpn/smartpn-core`）|
+| **Python** | **3.14.5**。`where python` 首位 ＝ `C:\Users\user\AppData\Local\Microsoft\WindowsApps\python.exe`（shim）；實體 ＝ `C:\Users\user\AppData\Local\Python\pythoncore-3.14-64\python.exe`。**主 python 有 flask**（≠ 129 的形態）|
+| **詞庫** `ATLAS_LEAK_VOCAB` | ✅ `D:\smartpn-secrets\leak_vocab.txt` — **279 詞**（實數）|
+| **基準庫** `ATLAS_RECON_DIR` | ✅ `D:\smartpn-secrets\real_db_for_recon\atlas.db` — **16 MB**，指紋 **ie_process=20,434／actual-header=140／Σ=76357.1897042778**。**A0 驗身實跑 8/8 全綠** ★**2026-07-17 08:51 才出現**（第 4 棒當時記為「不存在」）|
+| **A0 期望值** | ✅ `D:\smartpn-secrets\real_db_for_recon\baseline_expect.json`（repo 外，入規27）|
+| **R-129 fixture** | ✅ `D:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db` — 82 MB，指紋 **10,295／18／1836.18**。★**口徑（R10）：ME129 的較早期快照，≠ 現場現值（10,347／18／1920.18）**。同一份亦已出現在 `D:\smartpn-secrets\real_db_for_recon\` |
+| **角色** | 程式碼批、隔離副本上的資料工作、模擬環境演練（R-129）。**基準庫已就位 → 資料批的 A0 前置本機可過** |
+
+**禁區（本機專屬，別跟別台混）**：
+
+| 路徑 | 本機實得 | 處置 |
+|---|---|---|
+| `C:\smartpn-atlas-core` | **停用的舊工作區**：`fcb4135`、分支 `taskO1-same-eolr-siblings`、remote ＝ 舊 repo `nethinetkimo01-afk`、**push URL ＝ `DO_NOT_PUSH_OLD_REPO`** | ⛔ **程式碼禁用**。只讀其 DB／原始檔。★**R-129 演練的舊樹 `16ccdff` 由此取**（`git archive`）|
+| `D:\smartpn-atlas-core` | 舊 `dev-iever` 工作區，`a06de1e`；**R-129 fixture 所在** | ⛔ 程式碼禁用；只讀 |
+| **port 5000** | 🟡 **有一支 `serve.py`（pid 3956）＋ `watchdog.py`（pid 16808）在跑，08:22 起，聽 `0.0.0.0:5000`** | **零觸碰**（不是 129，是本機既有服務）。★注意 `_deploy_129.py` 的 `DEFAULT_PORT=5000`／`DEFAULT_REPO=C:\smartpn-atlas-core` —— **在本機裸跑 deploy_129 會打到它**。演練一律 `--port 5799 --root <模擬區>`（`test_deploy_129_drill.py` 已用 `assert SIM_PORT != 5000` 硬擋）|
+| **↑ 它是什麼（2026-07-17 第 6 棒補；D-39／R22 來源動作入帳）** | **＝開機自啟的 Jim 本機服務，不是任何 agent 的殘留** | **證據（實跑）**：① 啟動資料夾內有 **`SmartPN Flask Server.lnk`**（2026-06-10）與 **`SmartPN Atlas Automation Watchdog.cmd`**（2026-05-13）；② 起始時刻 **08:22:57／08:23:02** ＝ 登入（`explorer.exe` **08:21:58**）後約 60 秒；③ 父進程 ＝ 已離場的登入 shell（pid 15888），**非 `claude.exe`**。★**所以它「無主」不是異常，是能歸因的**（R22：**能歸因的不是異常**）。★**別用 cmdline 模糊比對收殘留**——`python.*serve.py` 會**第一個殺掉它**（見 R26）|
+
+> ★**同路徑 ≠ 同東西**：`C:\smartpn-atlas-core` 在**機器 C（129）**上是**正式現場 repo**，
+> 在**本機**是**停用的舊區**。**絕不可因為路徑一樣就套用另一台的結論。**
 
 ---
 
@@ -3981,23 +3984,23 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `main` @ **`bfe56cd`** |
+| 現在 branch @ sha | `main` @ **`ab0716e`** |
 | `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **0 ahead / 0 behind** |
-| `release` vs `origin/release` | 🔴 `release` 或 `origin/release` **不存在** |
-| `origin/main` tip | **`bfe56cd`** |
-| `origin/release` tip | **`6d0aa99`** |
+| `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 97 behind**　🔴 **落後 97 個 commit** |
+| `origin/main` tip | **`ab0716e`** |
+| `origin/release` tip | **`1e1bc28`** |
 | `RELEASE_GATE.approved_branch` | `release` |
-| `RELEASE_GATE.approved_commit` | **`6d0aa99`** |
+| `RELEASE_GATE.approved_commit` | **`1e1bc28`** |
 | `RELEASE_GATE.last_good_commit` | `9c1e8e6` |
-| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `6d0aa99` |
-| 工作區 | 🟡 **3 項未提交／未追蹤**：`M STATUS.md`、`?? .claude/`、`?? tools/runner/` |
+| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `1e1bc28` |
+| 工作區 | 🟡 **1 項未提交／未追蹤**：`?? .claude/` |
 
 ## 3. 環境驗身（資產在不在＝當場探，不是抄台帳）
 
 | 資產 | 環境變數指到 | 實得 |
 |---|---|---|
-| 詞庫 `ATLAS_LEAK_VOCAB` | `D:\smartpn-secrets\leak_vocab.txt` | 🟢 在場，**實得 279 詞**（口徑 ＝ `data_leak_gate.load_shoe_vocab()` 實得，**非手寫**） |
-| 基準庫 `ATLAS_RECON_DIR` | `D:\smartpn-secrets\real_db_for_recon` | 🟢 在場（`D:\smartpn-secrets\real_db_for_recon\atlas.db`）；**A0 驗身實跑 exit=0** → 🟢 **跑得過**；末幾行：`==================================================================== /   A0 驗身：8/8 → ✅ ALL GREEN（快照無損，可續跑） / ====================================================================` |
+| 詞庫 `ATLAS_LEAK_VOCAB` | `D:/smartpn-secrets/leak_vocab.txt` | 🟢 在場，**實得 279 詞**（口徑 ＝ `data_leak_gate.load_shoe_vocab()` 實得，**非手寫**） |
+| 基準庫 `ATLAS_RECON_DIR` | `D:/smartpn-secrets/real_db_for_recon` | 🟢 在場（`D:/smartpn-secrets/real_db_for_recon\atlas.db`）；**A0 驗身實跑 exit=0** → 🟢 **跑得過**；末幾行：`==================================================================== /   A0 驗身：8/8 → ✅ ALL GREEN（快照無損，可續跑） / ====================================================================` |
 | `baseline_expect.json`（R2 期望值，repo 外）| 同上目錄 | 🟢 在場 |
 
 ## 4. 未結事項（從 `STATUS.md` **解析**出來，不是手抄）
