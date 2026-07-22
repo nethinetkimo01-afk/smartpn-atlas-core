@@ -134,6 +134,41 @@
 
 ---
 
+## 5. SUM_C2B 鞋型 IE 彙總（結果頁重做，2026-07-22；中樞裁「選3、順序照原始檔」）
+
+依據：Jim 真 `SUM.C2B` 分頁（`生产流程分析表 / OPERATION BREAKDOWN SUMMARY`，三語）。
+本頁為**唯讀彙總視圖**，**全部欄皆衍生欄**（灰底鎖、永不手改），無源頭欄（源頭在 ie_process / 各製程表）。
+去外移（離線）＋去理論（中樞令）。**上 = Block2 主、下 = Block4 次。**
+
+**Block2 — OPERATION BREAKDOWN SUMMARY（四段橫排）**
+
+| 欄 | 類別 | 公式（推得＝直接套；標來源欄）| 對帳（Jim 原始檔）|
+|---|---|---|---|
+| Target Output 标准产量(双/8H) | **衍生** | ＝ `eolr×8`（源＝ob_header.eolr）| B16 `120双/H(960双/8H)` |
+| Operators 人员（各段）| **衍生** | ＝ get_ie_sum 各段 actual→theory（cutting 用 theory＝std÷(3600/eolr)；offline zone 排除）| C16/F16/I16/L16 |
+| PPH 生产效率(双/人/H) | **衍生** | ＝ `(eolr×8/8)/ops = eolr/ops` | D16/G16/J16/M16 `=(960/8)/ops` |
+| **Total PPH 总体效率** | **衍生** | ＝ **`3600/Σ(3600/PPHᵢ)`**（線平衡合成，四段）| N16 `=3600/(Σ3600/·)`；★原碼誤用 eolr/total_ops，本次改 |
+| TCT 总標准時間(秒/雙) | **衍生** | ＝ `Σ standard_time`（各段）| D17/G17/J17/M17；末＝全段Σ(O17) |
+
+**Block4 — 部门 | MP | PPH | E-PPH | Diff | Eff（Jim R22–29；分群/小計/合計層次照原始檔）**
+
+列：`Cutting+Stitching`／`Assembly`／`Stockfitting`／`CSA(小計)`／`C2B(合計)`。
+
+| 欄 | 類別 | 公式 | 處置 |
+|---|---|---|---|
+| MP | **衍生** | ＝各群 actual operators（去外移）| 套用 |
+| PPH | **衍生** | ＝ `eolr/MP`（Jim L=120/K）| 套用 |
+| E-PPH | **待定義** | ＝ `(目標效率0.8 / MP理論)×233`（Jim E=($E$24/D)*233）| 去理論後理論MP移除＋0.8來源未定 → 顯「待定義」，列 JIM_QUESTIONS |
+| Diff | **待定義** | ＝ `PPH−E-PPH` | 依 E-PPH |
+| Eff% | **待定義** | ＝ `PPH×MP理論/233`（Jim N=L*D/233）| 依理論MP |
+
+★**去外移**：段小計本就排除 offline zone（stitching 電腦針車/折边、assembly 水蜘蛛/成型UV）＝與 Jim C16/F16 引製程表一致；
+後端 `get_ie_sum` 不再回傳 `offline`，前端零 offline 元素（中樞令）。
+★**待 Jim（見 STATUS）**：① E-PPH 目標效率 0.8 來源＋理論 MP 是否保留；② Block4 MP 是否含 offline labor（Jim 原始 K25 含电脑针车/折边）；③ 大底课 operators/TCT 來源（Jim L16=15、M17=326 手填無公式）。
+★**其餘四區塊**（表頭 metadata／Offline Labor／簽核／IE 理論）中樞令**先不做**。
+
+---
+
 ## 現狀比對（工單第 3 項）
 
 ### ① 衍生欄目前端可手改（違反定律 → 全部鎖死）

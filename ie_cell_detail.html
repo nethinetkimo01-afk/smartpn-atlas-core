@@ -91,6 +91,11 @@ body{font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;background:#FFFF
 .proc-table tr.zone-total-row .formula-cell{color:#000;font-weight:700;background:#F2F2F7!important;border:none!important}
 /* 常駐顯示手工輸入格 */
 .cell-inp{width:100%;box-sizing:border-box;border:1px solid #C7C7CC;border-radius:2px;padding:2px 4px;font-size:11px;font-family:Consolas,monospace;text-align:right;outline:none;background:#fff;color:#000000;-moz-appearance:textfield}
+/* 機種二階下拉修正：原生 <select> 預設 inline-block，兩個 .cell-inp(width:100%)無間隔並排時
+   第二個(mt-mac)會向右溢出約整欄寬(~500px)，實體覆蓋 正常時間/寬放/標準時間 欄——點「標準時間」
+   格實際命中被覆蓋的機種 select→誤彈機種清單(USER-SIM elementFromPoint 實測)。display:block 使兩
+   select 垂直堆疊、寬度鎖在本欄內；選單展開由原生 select 於該格下方定位、長清單自捲、不飄右上角。 */
+.cell-inp.mt-seg,.cell-inp.mt-mac{display:block;width:100%;max-width:100%;text-align:left}
 .cell-inp:focus{border-color:#007AFF}
 .cell-inp::-webkit-outer-spin-button,.cell-inp::-webkit-inner-spin-button{-webkit-appearance:none}
 
@@ -218,6 +223,20 @@ td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:
 .sumc2b-eff-bad{color:#cc2222;font-weight:700}
 .sumc2b-diff-pos{color:#cc2222}
 .sumc2b-diff-neg{color:#1a7a40}
+/* SUM_C2B 重做：區塊標題 + Block2(OPERATION BREAKDOWN SUMMARY) 三語段群 + 待定義 */
+.sumc2b-blocktitle{font-size:12px;font-weight:700;color:#244166;margin:4px 2px 8px;letter-spacing:.3px}
+.sumc2b-pending{color:#8E8E93;font-style:italic;font-size:10px}
+.b2-tbl thead th{font-size:10px;line-height:1.25;padding:5px 7px}
+.b2-tbl .b2-seghdr{background:#2a4a8a;border-color:#1a2744}
+.b2-tbl .b2-zh{font-size:11px;font-weight:700;color:#dbe7ff}
+.b2-tbl .b2-vi{font-size:8px;font-weight:400;color:#a9c3ee}
+.b2-tbl .b2-sub{font-size:8px;font-weight:400;color:#6b7a99}
+.b2-tbl th.b2-total,.b2-tbl td.b2-total{background:#b8cef5!important;color:#0d1a44;font-weight:800}
+.b2-tbl td.b2-rowhdr,.b2-tbl th.b2-rowhdr{text-align:left;font-weight:700;color:#1a2744;background:#eef3fc}
+.b2-tbl td.b2-tgt{color:#1a2744;font-size:10px}
+.b2-tbl td.b2-ops{font-weight:700}
+.b2-tbl td.b2-pph{font-weight:700;color:#244166}
+.b2-tbl tr.b2-tct td{background:#f6f8fd;color:#555;font-size:11px}
 
 /* ── Custom tooltip ───────────────────────────────── */
 #cellTip{position:fixed;background:#1C1C1E;color:#fff;font-size:10px;padding:2px 8px;border-radius:4px;pointer-events:none;z-index:500;display:none;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2)}
@@ -282,19 +301,11 @@ td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:
   <div class="loading-msg">載入中…</div>
 </div>
 
-<!-- SUM_C2B 彙總頁 -->
+<!-- SUM_C2B 彙總頁（重做：上=OPERATION BREAKDOWN SUMMARY 主、下=部门MP對比 次；照 Jim SUM.C2B；零外移/零理論）-->
 <div id="sumC2bPanel" style="display:none">
-  <div class="sumc2b-notice">⚠ 唯讀彙總（Read-only）。數值自 IE 各製程即時彙總（get_ie_sum）。外移(離線)工序另列、不計入 ∑/GRAND 主線。E-PPH 為 DS-02 外部值，目前未帶入以「—」顯示。</div>
-  <div class="sumc2b-wrap">
-    <table class="sumc2b-tbl">
-      <thead><tr>
-        <th>部門</th>
-        <th>MP (Ops)</th><th>PPH</th><th>E-PPH</th><th>Diff PPH</th><th>Eff %</th>
-      </tr></thead>
-      <tbody id="sumC2bBody">
-        <tr><td colspan="6" style="padding:18px;color:#8E8E93;text-align:center">切到本頁時載入…</td></tr>
-      </tbody>
-    </table>
+  <div class="sumc2b-notice">⚠ 唯讀彙總（Read-only）＝<b>鞋型 IE 彙總</b>。數值自 IE 各製程即時彙總（get_ie_sum）。<b>不含外移(離線)工序與理論值</b>；外移僅存在於編制表層。E-PPH／Diff／Eff 之目標效率來源未定，暫顯「待定義」。</div>
+  <div id="sumC2bContent">
+    <div style="padding:18px;color:#8E8E93;text-align:center">切到本頁時載入…</div>
   </div>
 </div>
 
@@ -1613,57 +1624,98 @@ function _sumPPH(v) {  // PPH：null(MP=0)→— 不 NaN
   if (v == null || isNaN(v)) return SUM_DASH;
   return parseFloat(Number(v).toFixed(2)).toString();
 }
-// 一列：部門 | MP | PPH | E-PPH | Diff PPH | Eff%  （E-PPH 目前無值→Diff/Eff 皆 —）
-function _sumRow(rowCls, label, deptCls, mp, pph, epph) {
-  const P = _sumPPH(pph);
-  const E = (epph == null || isNaN(epph)) ? SUM_DASH : _sumPPH(epph);
-  let diff = SUM_DASH, effHtml = SUM_DASH;
-  if (epph != null && !isNaN(epph) && pph != null && !isNaN(pph) && epph !== 0) {
-    diff = parseFloat((pph - epph).toFixed(2)).toString();
-    const e = pph / epph * 100;
-    const cls = e >= 100 ? 'sumc2b-eff-good' : e >= 90 ? 'sumc2b-eff-warn' : 'sumc2b-eff-bad';
-    effHtml = `<span class="${cls}">${parseFloat(e.toFixed(1))}%</span>`;
-  }
-  return `<tr${rowCls ? ` class="${rowCls}"` : ''}>`
-    + `<td class="${deptCls}">${esc(label)}</td>`
-    + `<td>${_sumMP(mp)}</td><td>${P}</td><td>${E}</td><td>${diff}</td><td>${effHtml}</td></tr>`;
+function _sumTct(v) { // TCT(秒/雙)：顯 1 位
+  if (v == null || isNaN(v)) return SUM_DASH;
+  return parseFloat(Number(v).toFixed(1)).toString();
 }
-const SUMC2B_SEG_LABEL = { cutting: 'Cutting', stitching: 'Stitching', assembly: 'Assembly', stf: 'STF' };
-function renderSumC2b(d) {
-  let h = '';
-  for (const seg of ['cutting', 'stitching', 'assembly', 'stf']) {
-    const s = d[seg] || {};
-    h += `<tr class="sumc2b-grp"><td colspan="6">${SUMC2B_SEG_LABEL[seg]}</td></tr>`;
-    // 外移(離線)工序：另列，不併入主線 ∑
-    const offs = (d.offline || []).filter(o => (o.name || '').split('/')[0] === seg);
-    for (const o of offs) {
-      const zn = (o.name || '').split('/').slice(1).join('/') || o.name;
-      h += _sumRow('', '↳ ' + zn + ' (外移)', 'sumc2b-sub-dept', o.operators, o.pph, null);
-    }
-    // 主線 ∑（get_ie_sum 的 seg operators/pph，已排除外移）
-    h += _sumRow('sumc2b-sub', '∑ ' + SUMC2B_SEG_LABEL[seg], 'sumc2b-sub-dept', s.operators, s.pph, null);
+const _pend = '<span class="sumc2b-pending" title="目標效率來源未定（去理論後），待中樞轉 Jim 定義">待定義</span>';
+// 照 Jim SUM.C2B：四製程段（越/英/中三語），欄序 Cutting→Stitching→Assembly→Stockfitting
+const B2_SECTIONS = [
+  { key: 'cutting',   vi: 'Bộ phận pha cắt',        en: 'Cutting Section',      zh: '裁断部' },
+  { key: 'stitching', vi: 'Bộ phận may',            en: 'Stitching Section',    zh: '针车部' },
+  { key: 'assembly',  vi: 'Bộ phận gò',             en: 'Assembly Section',     zh: '成型' },
+  { key: 'stf',       vi: 'Bộ phận phân xưởng đế',  en: 'Stockfitting Section', zh: '大底课' },
+];
+// Block4 部门列（照 Jim R25–R29 分群/小計/合計層次）
+const B4_ROWS = [
+  { key: 'cut_stitch',   label: 'Cutting+Stitching 裁断+针车', cls: '' },
+  { key: 'assembly',     label: 'Assembly 成型',               cls: '' },
+  { key: 'stockfitting', label: 'Stockfitting 大底课',         cls: '' },
+  { key: 'csa',          label: 'CSA 小計',                    cls: 'sumc2b-sub' },
+  { key: 'c2b',          label: 'C2B 合計',                    cls: 'sumc2b-grand' },
+];
+// ── Block2：OPERATION BREAKDOWN SUMMARY（生产流程分析表）──────────────────────
+function _renderBlock2(d) {
+  const tgt = d.target_output;
+  const eol = d.eolr;
+  // thead：段群(colspan3, 三語) + Total PPH + Remarks；次列＝各段 Target/Operators/PPH 三語
+  let head1 = `<tr><th class="b2-rowhdr" rowspan="2">項目<br><span class="b2-sub">Item</span></th>`;
+  for (const s of B2_SECTIONS)
+    head1 += `<th colspan="3" class="b2-seghdr">${s.en}<br><span class="b2-zh">${s.zh}</span><br><span class="b2-vi">${esc(s.vi)}</span></th>`;
+  head1 += `<th rowspan="2" class="b2-total">Total PPH<br><span class="b2-zh">总体效率</span><br><span class="b2-vi">Tổng hiệu suất</span></th>`
+        +  `<th rowspan="2">Remarks<br><span class="b2-zh">备注</span></th></tr>`;
+  let head2 = '<tr>';
+  for (const s of B2_SECTIONS)
+    head2 += `<th>Target Output<br><span class="b2-zh">标准产量(双/8H)</span></th>`
+          +  `<th>No.of Operators<br><span class="b2-zh">人员</span></th>`
+          +  `<th>PPH<br><span class="b2-zh">生产效率(双/人/H)</span></th>`;
+  head2 += '</tr>';
+  // 資料列（R16）：每段 Target / Operators / PPH；Total PPH＝3600/Σ(3600/PPHᵢ)
+  let rowData = `<tr class="b2-data"><td class="b2-rowhdr">本型 IE 彙總</td>`;
+  for (const s of B2_SECTIONS) {
+    const v = d[s.key] || {};
+    const to = (v.target_output != null) ? `${eol}双/H<br><span class="b2-sub">(${v.target_output}双/8H)</span>` : SUM_DASH;
+    rowData += `<td class="b2-tgt">${to}</td><td class="b2-ops">${_sumMP(v.operators)}</td><td class="b2-pph">${_sumPPH(v.pph)}</td>`;
   }
-  const t = d.total || {};
-  h += _sumRow('sumc2b-grand', 'GRAND TOTAL（主線）', 'sumc2b-grand-dept', t.operators, t.pph, null);
-  return h;
+  rowData += `<td class="b2-total">${_sumPPH((d.total || {}).pph)}</td><td></td></tr>`;
+  // TCT 列（R17）：每段 Total Cycle Time(秒/雙)（照 Jim 置於各段 PPH 位）；末＝全段Σ
+  let rowTct = `<tr class="b2-tct"><td class="b2-rowhdr">总標准時間<br><span class="b2-sub">Total Cycle Time (秒/雙)</span></td>`;
+  for (const s of B2_SECTIONS) {
+    const v = d[s.key] || {};
+    rowTct += `<td></td><td></td><td>${_sumTct(v.tct_sum)}</td>`;
+  }
+  rowTct += `<td>${_sumTct((d.total || {}).tct_sum)}</td><td></td></tr>`;
+  return `<div class="sumc2b-blocktitle">OPERATION BREAKDOWN SUMMARY　生产流程分析表　（鞋型 IE 彙總）</div>`
+       + `<div class="sumc2b-wrap"><table class="sumc2b-tbl b2-tbl"><thead>${head1}${head2}</thead>`
+       + `<tbody>${rowData}${rowTct}</tbody></table></div>`;
+}
+// ── Block4：部门 | MP | PPH | E-PPH | Diff | Eff（照 Jim R22–29；E-PPH/Diff/Eff 待定）──
+function _renderBlock4(d) {
+  const g = d.groups || {};
+  let body = '';
+  for (const r of B4_ROWS) {
+    const v = g[r.key] || {};
+    const deptCls = r.cls === 'sumc2b-grand' ? 'sumc2b-grand-dept' : r.cls === 'sumc2b-sub' ? 'sumc2b-sub-dept' : 'sumc2b-dept';
+    body += `<tr${r.cls ? ` class="${r.cls}"` : ''}>`
+         +  `<td class="${deptCls}">${esc(r.label)}</td>`
+         +  `<td>${_sumMP(v.mp)}</td><td>${_sumPPH(v.pph)}</td>`
+         +  `<td>${_pend}</td><td>${_pend}</td><td>${_pend}</td></tr>`;
+  }
+  return `<div class="sumc2b-blocktitle">部门人力／效率對比　（MP｜PPH｜E-PPH｜Diff｜Eff）</div>`
+       + `<div class="sumc2b-wrap"><table class="sumc2b-tbl"><thead><tr>`
+       + `<th>部门</th><th>MP</th><th>PPH</th><th>E-PPH</th><th>Diff</th><th>Eff%</th>`
+       + `</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function renderSumC2b(d) {
+  return _renderBlock2(d) + `<div style="height:16px"></div>` + _renderBlock4(d);
 }
 async function loadSumC2b() {
-  const tbody = document.getElementById('sumC2bBody');
-  if (!tbody) return;
-  tbody.innerHTML = '<tr><td colspan="6" style="padding:18px;color:#8E8E93;text-align:center">載入中…</td></tr>';
+  const box = document.getElementById('sumC2bContent');
+  if (!box) return;
+  box.innerHTML = '<div style="padding:18px;color:#8E8E93;text-align:center">載入中…</div>';
   let d;
   try {
     const r = await fetch(`/api/ie/${HID}/sum?eolr=${EOLR}`);
     d = await r.json();
   } catch (e) {
-    tbody.innerHTML = '<tr><td colspan="6" style="padding:18px;color:#c00;text-align:center">載入失敗（網路）</td></tr>';
+    box.innerHTML = '<div style="padding:18px;color:#c00;text-align:center">載入失敗（網路）</div>';
     return;
   }
   if (!d || !d.ok) {
-    tbody.innerHTML = `<tr><td colspan="6" style="padding:18px;color:#c00;text-align:center">無資料：${esc((d && d.error) || '')}</td></tr>`;
+    box.innerHTML = `<div style="padding:18px;color:#c00;text-align:center">無資料：${esc((d && d.error) || '')}</div>`;
     return;
   }
-  tbody.innerHTML = renderSumC2b(d);
+  box.innerHTML = renderSumC2b(d);
 }
 
 // ── Segment switch ────────────────────────────────────────────────────────────

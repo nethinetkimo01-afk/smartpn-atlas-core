@@ -2537,6 +2537,7 @@ def get_ie_sum(header_id, eolr=120):
             'operators': round(ops_sum, 4),
             'pph': pph,
             'tct_sum': round(tct_sum, 2),
+            'target_output': target_output,   # Block2：每段 Target Output 同 ＝ eolr×8（照 Jim SUM.C2B）
         }
         total_ops += ops_sum
 
@@ -2544,11 +2545,34 @@ def get_ie_sum(header_id, eolr=120):
     result['stitching'] = seg_results['stitching']
     result['assembly']  = seg_results['assembly']
     result['stf']       = seg_results['stf']
-    result['total']     = {
+
+    # ── Block2 Total PPH：線平衡合成 ＝ 3600/Σ(3600/PPHᵢ)（照 Jim SUM.C2B N16），非 eolr/total_ops ──
+    #   對帳：D16=6.316,G16=2.927,J16=2.353,M16=8 → 3600/Σ(3600/·)=0.952 ＝ 原始檔 N16。
+    seg_pphs = [seg_results[s]['pph'] for s in SEGMENTS if seg_results[s]['pph']]
+    total_pph = round(3600.0 / sum(3600.0 / p for p in seg_pphs), 3) if seg_pphs else None
+    total_tct = round(sum(seg_results[s]['tct_sum'] for s in SEGMENTS), 2)
+    result['total'] = {
         'operators': round(total_ops, 4),
-        'pph': round(target_output / total_ops / 8, 3) if total_ops else None,
+        'pph': total_pph,
+        'tct_sum': total_tct,
     }
-    result['offline'] = offline_list
+
+    # ── Block4 群組 MP/PPH（照 Jim SUM.C2B R25–R29；去外移＝用各段已排除 offline 的 ops）──
+    #   E-PPH/Diff/Eff 待定義（去理論後理論MP移除、目標效率0.8來源未定）→ 後端不供假值，前端顯「待定義」。
+    def _grp(mp):
+        mp = round(mp, 4)
+        pph = round((target_output / 8.0) / mp, 3) if mp else None   # ＝eolr/MP（Jim L=120/K）
+        return {'mp': mp, 'pph': pph}
+    _ops = lambda s: seg_results[s]['operators']
+    cut, sti, asm, stf = _ops('cutting'), _ops('stitching'), _ops('assembly'), _ops('stf')
+    result['groups'] = {
+        'cut_stitch':   _grp(cut + sti),
+        'assembly':     _grp(asm),
+        'stockfitting': _grp(stf),
+        'csa':          _grp(cut + sti + asm),
+        'c2b':          _grp(cut + sti + asm + stf),
+    }
+    # 去外移：不回傳 offline_list（中樞令頁面零外移元素）；段小計本就排除 offline zone，不變。
     return result
 
 
