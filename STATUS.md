@@ -71,7 +71,7 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 - **SUM 零 offline**：本批 offlineFound=[]；原批紅向＝注入「折边 外移 offline」列 → 偵測器報紅（有牙）。
 
 ## leak / 分流 / 部署
-- **leak**：ie_interface.html／ie_cell_detail.html 逐 279 詞 **0-hit**；後端 .py／FIELD_LINEAGE 於整合前批亦 0-hit（本批未新增真值）；真值只在 repo 外沙盒庫。
+- **leak（本批 HEAD `4a489d4` 全變更檔，自給自足）**：`git diff --name-only b270026..4a489d4` 得 **7 檔**——`FIELD_LINEAGE.md`／`STATUS.md`／`flask_backend/app.py`／`flask_backend/database.py`／`flask_backend/migrate.py`（含新 M022）／`ie_cell_detail.html`／`ie_interface.html`——**逐 279 詞掃全部 0-hit**（TOTAL HITS=0）。真值只在 repo 外沙盒庫 me129_sandbox.db，未入 repo/git。
 - **分流 ②類全 HELD**：分支僅本地 commit，未 merge main/release、未 push、未碰 129。
 - **沙盒部署（機器A 5000，中樞授權）**：停舊合成沙盒→起 serve.py 於 5000（`ATLAS_DB=me129_sandbox.db`、`ATLAS_DB_KIND=test`、branch code）；serve init_db 未套 M022→已顯式 migrate 補 M022 後啟動（release_gate schema_ok=True）。`/api/health` env=test、version 1.6/751bd95、橫幅真顯示。截圖 `scratchpad/verify5000_out_detail100.png`（含分區/凍結/空區折疊/真資料）。
 
