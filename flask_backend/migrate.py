@@ -590,6 +590,41 @@ MIGRATIONS = [
             *_mt_insert_statements(),
         ]
     },
+    {
+        'id': 'M022',
+        'desc': ('Model 車 v2：鞋型名(顯示,可同名) → Model(唯一鍵,如 OQR44/NJL61) → Article。'
+                 '對應一律 Model↔ART，儲存鍵 版本(stage_id)×ART×EOLR 不變。'
+                 '★純 schema 增量、資料列零觸碰：新建 model 表 + model_transfer_log 審計表 + '
+                 'ob_articles ADD COLUMN model_id(可空,邏輯FK→model.id)。既有 ob_articles.model_id 全 NULL '
+                 '(＝未分配,照常顯示運作)，不匯入不遷移不去重(Jim 的人自建自搬)。'
+                 'D-25：model_key/display_name 為源頭欄(人建)；model_id 為歸屬指標(人搬,留審計軌跡)；無衍生欄。'
+                 '★M 編號 M022：M021 已由 car-versioning(ds04_version)占用(R19：M 號跨分支唯一)，故取下一未占用號。'
+                 '移轉只 UPDATE ob_articles.model_id(歸屬指標)，ie_process 內容原地不動不複製不改寫(bit 指紋不變)。')
+        ,
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS model (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_key    TEXT    NOT NULL UNIQUE,
+                display_name TEXT    NOT NULL DEFAULT '',
+                created_by   TEXT    DEFAULT '',
+                created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+                updated_at   TEXT    NOT NULL DEFAULT (datetime('now'))
+            )''',
+            'ALTER TABLE ob_articles ADD COLUMN model_id INTEGER',
+            'CREATE INDEX IF NOT EXISTS idx_ob_articles_model ON ob_articles(model_id)',
+            '''CREATE TABLE IF NOT EXISTS model_transfer_log (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                art        TEXT    NOT NULL,
+                header_id  INTEGER,
+                from_model INTEGER,
+                to_model   INTEGER,
+                action     TEXT    NOT NULL,
+                changed_by TEXT    DEFAULT '',
+                changed_at TEXT    NOT NULL DEFAULT (datetime('now'))
+            )''',
+            'CREATE INDEX IF NOT EXISTS idx_model_transfer_art ON model_transfer_log(art)',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):

@@ -962,15 +962,23 @@ def list_ie_records(header_ids=None):
             # 所以 ART 要取整組兄弟的聯集；只取 rn=1 那顆 header 的話，兄弟 header 上的 ART
             # 在列表與「移除 ART」選單都看不到，使用者永遠刪不掉。
             # model_name/eolr 用 IS 比對（NULL 也要成組），與上面 PARTITION BY 的分組語意一致。
-            arts = [x['art'] for x in conn.execute(
-                '''SELECT a.art
+            # M022 Model 車 v2：ART 同時帶出歸屬 Model（model_id/key/display）+ header_id（供左鍵移轉定位）。
+            # art~header 於 (model_name,eolr) 組內 1:1，MAX 取一致值；未分配 ART model_* 為 NULL(可空)。
+            art_rows = conn.execute(
+                '''SELECT a.art AS art, MIN(a.id) AS aid,
+                          MAX(a.header_id) AS header_id, MAX(a.model_id) AS model_id,
+                          MAX(m.model_key) AS model_key, MAX(m.display_name) AS model_display
                      FROM ob_articles a
                      JOIN ob_header  h2 ON h2.id = a.header_id
+                     LEFT JOIN model m ON m.id = a.model_id
                     WHERE h2.model_name IS ? AND h2.eolr IS ?
                     GROUP BY UPPER(TRIM(a.art))
                     ORDER BY MIN(a.id)''',
                 (r['model_name'], r['eolr'])
-            ).fetchall()]
+            ).fetchall()
+            arts = [x['art'] for x in art_rows]
+            art_models = [{'art': x['art'], 'header_id': x['header_id'], 'model_id': x['model_id'],
+                           'model_key': x['model_key'], 'model_display': x['model_display']} for x in art_rows]
             result.append({
                 'id':         r['id'],
                 'model_name': r['model_name'],
@@ -978,6 +986,7 @@ def list_ie_records(header_ids=None):
                 'season':     r['season'] or '',
                 'material':   r['material'] or '',
                 'arts':       arts,
+                'art_models': art_models,
                 'cutting':    r['cutting'],
                 'stitching':  r['stitching'],
                 'assembly':   r['assembly'],
@@ -1294,6 +1303,109 @@ def create_ie_record(art, model_name, eolr):
     except Exception as e:
         conn.rollback()
         return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+# ── Model 車 v2（M022）：鞋型名 → Model(唯一鍵) → ART。只動歸屬指標(ob_articles.model_id)，ie_process 零觸碰。──
+def create_model(model_key, display_name='', user=''):
+    """新增一個 Model（唯一鍵 model_key，如 OQR44）。display_name＝鞋型名(可同名)。manager 由 API 守門。"""
+    key = (model_key or '').strip()
+    if not key:
+        return {'ok': False, 'error': 'model_key 必填'}
+    conn = get_conn()
+    try:
+        cur = conn.execute(
+            "INSERT INTO model (model_key, display_name, created_by) VALUES (?,?,?)",
+            (key, (display_name or '').strip(), user or '')
+        )
+        conn.commit()
+        return {'ok': True, 'model_id': cur.lastrowid, 'model_key': key}
+    except sqlite3.IntegrityError:
+        row = conn.execute("SELECT id FROM model WHERE model_key=?", (key,)).fetchone()
+        return {'ok': False, 'error': 'model_key 已存在', 'existing_id': row['id'] if row else None}
+    except Exception as e:
+        conn.rollback(); return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def list_models():
+    """所有 Model + 各自已歸屬的 ART 數（供列表/移轉目標選單；同鞋名優先由前端排序）。"""
+    conn = get_conn()
+    try:
+        rows = conn.execute('''
+            SELECT m.id, m.model_key, m.display_name, m.created_at,
+                   (SELECT COUNT(*) FROM ob_articles a WHERE a.model_id = m.id) AS art_count
+            FROM model m ORDER BY m.display_name, m.model_key
+        ''').fetchall()
+        return {'ok': True, 'models': [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+def get_model_arts(model_id):
+    """某 Model 目前歸屬的 ART 清單（live 讀 ob_articles.model_id → 移轉後即時反映＝報表歸屬即換）。"""
+    conn = get_conn()
+    try:
+        rows = conn.execute('''
+            SELECT a.art, a.header_id, h.model_name, h.eolr
+            FROM ob_articles a JOIN ob_header h ON h.id = a.header_id
+            WHERE a.model_id = ? ORDER BY a.art
+        ''', (model_id,)).fetchall()
+        return {'ok': True, 'model_id': model_id, 'arts': [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+def transfer_arts(items, to_model_id=None, new_model=None, user=''):
+    """把一批 ART 的歸屬指標(model_id)移到目標 Model（可批次/可跨/可新建）。
+    items = [{art, header_id}, ...]；to_model_id＝既有目標，或 new_model={model_key,display_name}＝新建。
+    ★只 UPDATE ob_articles.model_id，ie_process 完全不動(bit 指紋不變)；每筆寫 model_transfer_log(可逆)。
+    to_model_id=None 且 new_model=None → 解除歸屬(model_id=NULL)。"""
+    if not items:
+        return {'ok': False, 'error': 'items 空'}
+    conn = get_conn()
+    try:
+        target = to_model_id
+        created = None
+        if new_model and (new_model.get('model_key') or '').strip():
+            key = new_model['model_key'].strip()
+            try:
+                target = conn.execute(
+                    "INSERT INTO model (model_key, display_name, created_by) VALUES (?,?,?)",
+                    (key, (new_model.get('display_name') or '').strip(), user or '')
+                ).lastrowid
+                created = {'model_id': target, 'model_key': key}
+            except sqlite3.IntegrityError:
+                r = conn.execute("SELECT id FROM model WHERE model_key=?", (key,)).fetchone()
+                target = r['id'] if r else None
+        if target is not None:
+            if not conn.execute("SELECT 1 FROM model WHERE id=?", (target,)).fetchone():
+                return {'ok': False, 'error': f'目標 model_id {target} 不存在'}
+        moved = []
+        for it in items:
+            art = (it.get('art') or '').strip()
+            hid = it.get('header_id')
+            if not art or hid is None:
+                continue
+            cur_row = conn.execute("SELECT model_id FROM ob_articles WHERE art=? AND header_id=?", (art, hid)).fetchone()
+            if not cur_row:
+                continue
+            frm = cur_row['model_id']
+            if frm == target:
+                continue  # 無變動
+            conn.execute("UPDATE ob_articles SET model_id=? WHERE art=? AND header_id=?", (target, art, hid))
+            action = 'assign' if frm is None and target is not None else ('unassign' if target is None else 'transfer')
+            conn.execute(
+                "INSERT INTO model_transfer_log (art, header_id, from_model, to_model, action, changed_by) VALUES (?,?,?,?,?,?)",
+                (art, hid, frm, target, action, user or '')
+            )
+            moved.append({'art': art, 'header_id': hid, 'from_model': frm, 'to_model': target})
+        conn.commit()
+        return {'ok': True, 'moved': moved, 'to_model_id': target, 'created': created, 'count': len(moved)}
+    except Exception as e:
+        conn.rollback(); return {'ok': False, 'error': str(e)}
     finally:
         conn.close()
 

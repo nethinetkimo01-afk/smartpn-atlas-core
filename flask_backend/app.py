@@ -2271,6 +2271,36 @@ def ie_add_art():
     d = request.get_json(force=True) or {}
     return jsonify(db.add_art_to_header(d.get('art', ''), d.get('header_id')))
 
+# ── Model 車 v2（M022）：Model 唯一鍵層 + ART 移轉（只動歸屬指標，ie_process 零觸碰）──
+@app.route('/api/models', methods=['GET'])
+def api_models_list():
+    return jsonify(db.list_models())  # 登入由全域 before_request(_require_login) 守門
+
+@app.route('/api/model/create', methods=['POST'])
+def api_model_create():
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.create_model(d.get('model_key', ''), d.get('display_name', ''), u.get('username', '')))
+
+@app.route('/api/model/<int:model_id>/arts', methods=['GET'])
+def api_model_arts(model_id):
+    return jsonify(db.get_model_arts(model_id))  # 登入由全域 before_request 守門
+
+@app.route('/api/ie/transfer_art', methods=['POST'])
+def api_transfer_art():
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    items = d.get('items') or []
+    # 單筆相容：{art, header_id} 直接當一筆
+    if not items and d.get('art'):
+        items = [{'art': d.get('art'), 'header_id': d.get('header_id')}]
+    return jsonify(db.transfer_arts(items, to_model_id=d.get('to_model_id'),
+                                    new_model=d.get('new_model'), user=u.get('username', '')))
+
 # ── IE Assignments ────────────────────────────────────────────────────────────
 
 @app.route('/api/ie/<int:header_id>/assignments', methods=['GET'])

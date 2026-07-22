@@ -169,6 +169,25 @@
 
 ---
 
+## 6. Model 車 v2（M022，2026-07-22 中樞令；Jim 三次點名提最前）
+
+層級：**鞋型名（顯示,可同名）→ Model（唯一鍵,如 OQR44/NJL61）→ Article(ART)**。
+對應一律 Model↔ART，儲存鍵 版本(stage_id)×ART×EOLR **不變**。只給能力不動資料：不匯入不遷移不去重（Jim 的人自建自搬）。
+
+| 欄位（`model` 表 / `ob_articles`）| 類別 | 依據 | 備註 |
+|---|---|---|---|
+| `model.model_key` | **源頭**（人建,唯一鍵）| 中樞令 2026-07-22 | 如 OQR44；UNIQUE |
+| `model.display_name` | **源頭**（人建）| 同上 | ＝鞋型名,可同名(非唯一) |
+| `ob_articles.model_id` | **歸屬指標**（人搬,留審計軌跡）| 同上 | 可空(NULL＝未分配,照常運作)；邏輯FK→model.id |
+| `model_transfer_log.*` | **審計軌跡**（系統寫）| 同上 | art/header_id/from_model/to_model/action/changed_by；移轉可逆 |
+
+★**無衍生欄**（本層純歸屬,不推導）。★**移轉只 UPDATE `ob_articles.model_id`**，`ie_process` 內容
+**原地不動不複製不改寫**（自測 bit 指紋 sha256 前後相同,含反向）；同鞋名多 Model 互不污染（自測 OQR44/NJL61 隔離）。
+★migration **M022**（M021 已由 car-versioning 占,R19 跨分支唯一）＝純 schema 增量,資料列零觸碰。
+★**allocation_item 是物化快照**（存自身 header_id/art）——移轉後不自動改寫既存 allocation 列,需顯式重算（見 STATUS 待辦）。
+
+---
+
 ## 現狀比對（工單第 3 項）
 
 ### ① 衍生欄目前端可手改（違反定律 → 全部鎖死）
