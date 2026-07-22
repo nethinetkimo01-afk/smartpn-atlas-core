@@ -246,6 +246,40 @@ td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:
 .save-dropdown-menu{position:absolute;right:0;top:calc(100% + 4px);background:#fff;border:1px solid #C7C7CC;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);z-index:300;min-width:140px;padding:4px 0}
 .save-dropdown-menu button{display:block;width:100%;padding:8px 16px;border:none;background:transparent;text-align:left;font-size:12px;cursor:pointer;color:#1D1D1F;white-space:nowrap}
 .save-dropdown-menu button:hover{background:#F5F5F7}
+
+/* ── Feature 3：智慧分區 + 欄寬紀律 + 凍結 + sticky 兩層表頭 ─────────────────── */
+/* 明細頁工具列（次要欄折疊 / 空區折疊 / 全部展開） */
+.detail-toolbar{background:#fff;border-bottom:1px solid #E5E5EA;padding:6px 18px;display:flex;gap:16px;align-items:center;position:sticky;top:82px;z-index:85;font-size:12px;color:#1C1C1E;flex-wrap:wrap}
+.detail-toolbar label{display:flex;align-items:center;gap:5px;cursor:pointer}
+.detail-toolbar input[type=checkbox]{cursor:pointer}
+/* generic 段（針車/成型/STF/WS）用自然寬：欄寬＝各欄指定寬之和，數值欄不被 100% 撐開＝真正等寬、
+   文字欄不被拉伸；表寬 ≤ 容器＝正常密度免橫捲。（裁斷段維持 width:100% 不動） */
+.proc-table.gen-table{width:auto;max-width:100%}
+/* 窄數值欄：統一固定寬、右對齊、不換行（Jim 版面補充單） */
+.proc-table th.col-num,.proc-table td.col-num{width:64px;min-width:64px;max-width:64px;text-align:right;white-space:nowrap}
+/* 實際人數格（含合併鈕）在 col-num 下需可收縮以守住 64px 欄寬 */
+.proc-table td.col-num.actual-cell{padding:1px 2px}
+.proc-table td.actual-cell.col-num>div{gap:1px}
+.proc-table td.actual-cell.col-num .cut-act-inp{flex:1 1 0;width:auto;min-width:0}
+/* 寬文字欄：允許換行、不撐滿 */
+.proc-table th.col-text,.proc-table td.col-text{white-space:normal}
+/* 設備種類欄（含二階 select）：中等固定寬 */
+.proc-table th.col-equip,.proc-table td.col-equip{width:120px;min-width:120px;max-width:120px}
+/* 凍結 工序名稱 欄：sticky left:0 + 實底色 + 疊在資料格之上 */
+.proc-table th.col-freeze,.proc-table td.col-freeze{position:sticky;left:0;z-index:3;background:#fff}
+.proc-table thead th.col-freeze{z-index:7;background:#1C1C1E}
+/* sticky 兩層表頭（family 帶 top:0；欄名列 top:24px）；橫向凍結見上 */
+.proc-table thead th{position:sticky;z-index:4}
+.proc-table thead tr.fam-row th{top:0;z-index:5}
+.proc-table thead tr.col-row th{top:24px}
+/* family 分組帶（【工序】【時間】【產出】） */
+.proc-table th.fam-band{background:#0F0F10;color:#fff;font-size:10px;font-weight:700;border:1px solid #3A3A3C;text-align:center;letter-spacing:.5px;padding:3px 4px}
+/* 次要欄折疊（理論人數 / 生產目標） */
+body.hide-secondary .col-secondary{display:none}
+/* 空區折疊：收起時只留標題列 */
+.zone-card.zone-folded .zone-body,.zone-card.zone-folded .hand-total{display:none}
+.fold-toggle{background:transparent;border:1px solid #C7C7CC;border-radius:4px;cursor:pointer;font-size:11px;color:#8E8E93;padding:1px 6px;line-height:1.4;margin-right:2px}
+.fold-toggle:hover{color:#007AFF;border-color:#007AFF}
 </style>
 </head>
 <body>
@@ -256,6 +290,7 @@ td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:
   <div class="topbar-model" id="modelName">載入中…</div>
   <div class="eolr-badge" id="eolrBadge">EOLR 120</div>
   <div class="topbar-meta" id="modelMeta"></div>
+  <div class="topbar-meta" id="modelModelInfo" style="color:#4527a0;font-weight:600"></div>
   <div class="topbar-spacer"></div>
   <select class="stage-select" id="stageSelect" onchange="switchStage(this.value)">
     <option value="">— 版本 —</option>
@@ -295,6 +330,12 @@ td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:
   <button class="tab-btn" data-seg="stf"       onclick="switchSeg('stf')">STF</button>
   <div style="width:1px;background:#E5E5EA;margin:8px 4px;align-self:stretch"></div>
   <button class="tab-btn" data-seg="sum_c2b"   onclick="switchSeg('sum_c2b')" style="color:#b36a00;font-weight:700">SUM_C2B</button>
+</div>
+
+<div class="detail-toolbar" id="detailToolbar">
+  <label title="隱藏理論人數／生產目標以縮短表寬"><input type="checkbox" id="chkSecondary" checked onchange="toggleSecondaryCols()"> 顯示次要欄（理論人數／生產目標）</label>
+  <label title="0 筆資料的區塊自動收合為細條"><input type="checkbox" id="chkFoldEmpty" checked onchange="applyEmptyFold()"> 自動收合空區塊</label>
+  <button class="btn-outline" style="padding:3px 10px" onclick="expandAllZones()">全部展開</button>
 </div>
 
 <div class="content" id="mainContent">
@@ -458,6 +499,41 @@ function segGroupTitle(seg, rawTitle) {
   return (own && own.has(t)) ? '' : rawTitle;
 }
 const EDITABLE_COLS = new Set(['cut_per_hour','normal_time','qty_per_pair','layers_per_cut']);
+
+// ── Feature 3：欄位家族分組（兩層表頭）+ 窄數值欄清單（欄寬紀律） ─────────────────
+// 家族：【工序】=工序名稱/設備種類/部件；【時間】=正常時間/寬放%/標準時間；【產出】=生産目標/理論人數/實際人數
+const COL_FAMILY = {
+  process_name:'工序', equipment_type:'工序', part_name:'工序', seq:'工序',
+  normal_time:'時間', allowance_pct:'時間', standard_time:'時間',
+  production_target:'產出', theory_operators:'產出', actual_operators:'產出',
+  // cutting 類比欄（自我稽核納入同家族/同窄欄）
+  layers_per_cut:'工序', qty_per_pair:'工序', cut_per_hour:'時間',
+};
+// 窄數值欄（統一 64px 右對齊）：Jim 六欄 + 全 App 相似數值欄自我稽核
+const NUM_COLS = new Set(['normal_time','allowance_pct','standard_time','production_target',
+  'theory_operators','actual_operators','layers_per_cut','qty_per_pair','cut_per_hour']);
+// 次要欄（可折疊）：理論人數 / 生産目標
+const SECONDARY_COLS = new Set(['theory_operators','production_target']);
+// 依欄位算出「欄寬紀律 class」（供 renderCell 的 td 與表頭 th 一致套用）
+function colDiscClass(col){
+  const c = [];
+  if (NUM_COLS.has(col)) c.push('col-num');
+  if (col === 'process_name') { c.push('col-freeze'); c.push('col-text'); }
+  if (col === 'part_name') c.push('col-text');
+  if (col === 'equipment_type') c.push('col-equip');
+  if (SECONDARY_COLS.has(col)) c.push('col-secondary');
+  return c.join(' ');
+}
+// 把 discipline class 注入 renderCell 回傳的首個 <td class="...">（renderCell 為 generic 段專用）
+function addTdClass(td, extra){
+  if (!extra || !td) return td;
+  return td.replace(/^(\s*)<td class="/, `$1<td class="${extra} `);
+}
+// 空區是否預設收合（工具列勾選狀態；預設收合）
+function shouldFoldEmpty(){
+  const c = document.getElementById('chkFoldEmpty');
+  return c ? c.checked : true;
+}
 
 // Cutting zones WITHOUT post-process data (ATOM/Laser/YINGHUI use normal_time formula)
 const CUTTING_NO_POST = new Set(['ATOM','Laser','YINGHUI']);
@@ -653,7 +729,29 @@ async function init() {
     document.getElementById('modelMeta').textContent = parts.join('  |  ');
     document.title = cleanName + ' — IE 細表';
   }
+  loadHeaderModelInfo();   // Feature 2：topbar 顯示本 header 的 Model 歸屬（非阻塞）
   loadSegment('cutting');
+}
+
+// ── Feature 2：topbar Model 歸屬 ────────────────────────────────────────────────
+// 由 /api/ie/list 的 art_models（含 header_id/model_id/key/display）反查本 header 的歸屬。
+async function loadHeaderModelInfo(){
+  const el = document.getElementById('modelModelInfo');
+  if (!el) return;
+  try {
+    const r = await fetch('/api/ie/list');
+    const d = await r.json();
+    if (!d.ok) return;
+    const keys = new Map();   // model_key -> display
+    (d.records || []).forEach(rec => (rec.art_models || []).forEach(am => {
+      if (am.header_id === HID && am.model_id != null && am.model_key) keys.set(am.model_key, am.model_display || '');
+    }));
+    if (keys.size) {
+      el.textContent = 'Model: ' + [...keys.entries()].map(([k, dn]) => dn ? `${k}｜${dn}` : k).join('、');
+    } else {
+      el.textContent = 'Model: 未分配';
+    }
+  } catch {}
 }
 
 async function switchStage(stageId) {
@@ -825,6 +923,33 @@ function renderZones(data) {
   if (!CAN_EDIT) applyReadOnlyDOM();
 }
 
+// ── Feature 3-6/7：次要欄折疊 + 空區折疊 工具列動作 ─────────────────────────────
+function toggleSecondaryCols(){
+  const on = document.getElementById('chkSecondary')?.checked;
+  document.body.classList.toggle('hide-secondary', !on);   // 未勾＝隱藏次要欄
+}
+function toggleZoneFold(btn){
+  const card = btn.closest('.zone-card');
+  if (!card) return;
+  const folded = card.classList.toggle('zone-folded');
+  btn.textContent = folded ? '▶' : '▼';
+}
+function applyEmptyFold(){
+  const fold = document.getElementById('chkFoldEmpty')?.checked;
+  document.querySelectorAll('.zone-card.zone-empty').forEach(card => {
+    card.classList.toggle('zone-folded', !!fold);
+    const btn = card.querySelector('.fold-toggle');
+    if (btn) btn.textContent = fold ? '▶' : '▼';
+  });
+}
+function expandAllZones(){
+  document.querySelectorAll('.zone-card.zone-folded').forEach(card => {
+    card.classList.remove('zone-folded');
+    const btn = card.querySelector('.fold-toggle');
+    if (btn) btn.textContent = '▼';
+  });
+}
+
 // ── renderCuttingTab ── 七個區固定顯示，照 xlsx Cutting_TC B-T欄 ─────────────
 function renderCuttingTab(data) {
   const eolr    = data.eolr || EOLR;
@@ -851,9 +976,15 @@ function renderCuttingZoneCard(z, eolr) {
   const num   = CUTTING_ZONE_NUM[zone] || '';
   const type  = CUTTING_ZONE_TYPE[zone] || 'A';
   const rows  = z.rows || [];
-  let h = `<div class="zone-card">
+  // Feature 3-7：裁斷段空區同樣可折疊（裁斷段常有多個空機台區塊）。
+  const isEmpty = rows.length === 0;
+  const folded  = isEmpty && shouldFoldEmpty();
+  const cardCls = 'zone-card' + (isEmpty ? ' zone-empty' : '') + (folded ? ' zone-folded' : '');
+  const foldBtn = `<button class="fold-toggle" onclick="toggleZoneFold(this)" title="展開/收合">${folded ? '▶' : '▼'}</button>`;
+  let h = `<div class="${cardCls}">
   <div class="zone-header">
     <div class="zone-left">
+      ${foldBtn}
       <span class="zone-name">${num ? num + ' ' : ''}${esc(zone)}</span>
       <span class="zone-count">${rows.length} 道</span>
     </div>
@@ -1112,8 +1243,16 @@ function renderZoneCard(z, seg, eolr) {
   const zLabel = esc(zoneLabel(zone, seg));
   const zoneJ  = esc(JSON.stringify(zone));
 
-  let h = `<div class="zone-card"><div class="${hdrCls}">
+  // Feature 3-7：空區（0 道，非 summary）預設收合為細條（▶ 展開）；有資料展開（▼ 收合）。
+  const isEmpty = !isSummary && z.rows.length === 0;
+  const folded  = isEmpty && shouldFoldEmpty();
+  const cardCls = 'zone-card' + (isEmpty ? ' zone-empty' : '') + (folded ? ' zone-folded' : '');
+  const foldBtn = isSummary ? '' :
+    `<button class="fold-toggle" onclick="toggleZoneFold(this)" title="展開/收合">${folded ? '▶' : '▼'}</button>`;
+
+  let h = `<div class="${cardCls}"><div class="${hdrCls}">
     <div class="zone-left">
+      ${foldBtn}
       <span class="zone-name">${zLabel}</span>
       <span class="zone-count">${z.rows.length} 道</span>
       ${isLocked   ? '<span class="badge badge-lock">鎖定</span>' : ''}
@@ -1137,11 +1276,26 @@ function renderZoneCard(z, seg, eolr) {
     </div>`;
   } else {
     const segJ = esc(JSON.stringify(seg));
-    h += '<div class="zone-body"><table class="proc-table"><thead><tr>';
-    h += `<th style="width:22px"></th>`;
+    // Feature 3-1：兩層表頭。第一列＝family 帶（【工序】/【時間】/【產出】，依欄位連續分組動態 colspan）；
+    //   第二列＝原本每欄表頭（保留三語覆蓋 + 加欄寬紀律 class + 凍結/次要 class）。
+    h += '<div class="zone-body"><table class="proc-table gen-table"><thead>';
+    // ── family 帶（row1）──
+    let famRow = `<th rowspan="2" style="width:22px"></th>`;
+    let ci = 0;
+    while (ci < cols.length) {
+      const fam = COL_FAMILY[cols[ci]] || '';
+      let cj = ci; while (cj < cols.length && (COL_FAMILY[cols[cj]] || '') === fam) cj++;
+      const span = cj - ci;
+      famRow += `<th class="fam-band" colspan="${span}">${fam ? '【' + fam + '】' : ''}</th>`;
+      ci = cj;
+    }
+    h += `<tr class="fam-row">${famRow}</tr><tr class="col-row">`;
+    // ── 每欄表頭（row2）──
     for (const col of cols) {
       const isLeft = col === 'process_name' || col === 'part_name';
-      const cls = (col === 'theory_operators' || col === 'production_target') ? 'th-theory' : col === 'actual_operators' ? 'th-actual' : isLeft ? 'left' : '';
+      const baseCls = (col === 'theory_operators' || col === 'production_target') ? 'th-theory' : col === 'actual_operators' ? 'th-actual' : isLeft ? 'left' : '';
+      const discCls = colDiscClass(col);   // col-num / col-freeze / col-text / col-equip / col-secondary
+      const cls = [baseCls, discCls].filter(Boolean).join(' ');
       // Task J：STF 段共用表頭覆蓋（含三語 data-*，供 setLang 即時切換）
       const ov = (SEG_COL_LABELS[seg] || {})[col];
       let lbl, langAttr = '';
@@ -1171,15 +1325,16 @@ function renderZoneCard(z, seg, eolr) {
         ? '<td class="del-cell"></td>'
         : `<td class="del-cell"><button class="btn-ins" onclick="insertRowAfter(${row.id})" title="在此列下方插入工序">插</button><button class="btn-del" onclick="deleteRow(${row.id})" title="刪除">×</button></td>`;
       for (const col of cols) {
+        const disc = colDiscClass(col);   // Feature 3：欄寬紀律 class 同步注入 td，與表頭對齊
         if (col === 'actual_operators' && row.group_info) {
           const gid = row.group_info.group_id;
           if (gFirst.get(gid) === row.id) {
-            h += renderGroupActualCell(row.group_info, gSize.get(gid) || 1, zone, seg);
+            h += addTdClass(renderGroupActualCell(row.group_info, gSize.get(gid) || 1, zone, seg), disc);
           } else {
-            h += renderGroupPlaceholder();
+            h += addTdClass(renderGroupPlaceholder(), disc);
           }
         } else {
-          h += renderCell(row, col, zone, seg, eolr);
+          h += addTdClass(renderCell(row, col, zone, seg, eolr), disc);
         }
       }
       h += '</tr>';
@@ -1386,11 +1541,13 @@ function renderZoneTotalRow(z, seg, zone, eolr, cols) {
   const t = calcZoneTotals(z, seg, zone, eolr);
   let h = `<tr class="zone-total-row" data-total-seg="${esc(seg)}" data-total-zone="${esc(zone)}"><td class="zt-cell"></td>`;
   for (const col of cols) {
-    if (col === 'standard_time')          h += `<td class="formula-cell zt-cell zt-std">${fmtNum(t.std)}</td>`;
-    else if (col === 'theory_operators')  h += `<td class="formula-cell zt-cell zt-theory">${fmtNum(t.theory)}</td>`;
-    else if (col === 'actual_operators')  h += `<td class="formula-cell zt-cell zt-actual">${fmtNum(t.actual)}</td>`;
-    else if (col === 'process_name')      h += `<td class="zt-cell zt-title">總計</td>`;
-    else                                  h += `<td class="zt-cell"></td>`;
+    const dc = colDiscClass(col);   // Feature 3：總計列欄位對齊欄寬紀律（含凍結/次要）
+    const dcp = dc ? dc + ' ' : '';
+    if (col === 'standard_time')          h += `<td class="${dcp}formula-cell zt-cell zt-std">${fmtNum(t.std)}</td>`;
+    else if (col === 'theory_operators')  h += `<td class="${dcp}formula-cell zt-cell zt-theory">${fmtNum(t.theory)}</td>`;
+    else if (col === 'actual_operators')  h += `<td class="${dcp}formula-cell zt-cell zt-actual">${fmtNum(t.actual)}</td>`;
+    else if (col === 'process_name')      h += `<td class="${dcp}zt-cell zt-title">總計</td>`;
+    else                                  h += `<td class="${dcp}zt-cell"></td>`;
   }
   return h + '</tr>';
 }
