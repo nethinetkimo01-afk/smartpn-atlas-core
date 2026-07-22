@@ -36,6 +36,49 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 
 ---
 
+# JIM-FEEDBACK-V2：真形狀沙盒 ＋ Model 車 v2 ＋ IE 明細智慧分區（中樞令 2026-07-22 Jim 三點回饋；分支 `jim-feedback-integration` @ `4a489d4`）
+
+**批目標**：Jim 看沙盒後三點回饋——①沙盒換真形狀資料 ②IE 明細智慧分區＋欄寬紀律 ③Model 車 v2 提最前。完工上沙盒供 Jim 判。
+
+## 各項綠紅（實得數字，真 5000 沙盒實測）
+
+**① 真形狀沙盒（🟢）**：`D:\smartpn-secrets\sandbox\me129_sandbox.db`（me129 快照可寫副本，repo 外、烙印 test、jim/admin123；正式庫零觸碰、真資料不進 repo）。真規模 **ob_header 199、ie_process 10,295**（cutting8247/stitching898/assembly782/stf368）、19 zones。沙盒 5000 `/api/ie/list` 回 **97 筆真模型**。
+
+**② Model 車 v2（🟢，含真資料 bit 指紋）**：
+- 後端 M022（純加法零觸碰）＋API（manager 守門）＋前端（Model 欄/新增 Model/左鍵移轉：同鞋名優先/可跨/可新建/可批次/確認框 X→Y）。
+- ★**真資料 live 移轉 bit 指紋斷言**：header 58（578 列 ie_process）移轉前後 sha256 **BIT-IDENTICAL**、移轉後 model 成員即含該 ART（報表歸屬即換）、**反向後仍 BIT-IDENTICAL**。同鞋名多 Model 隔離（後端自測 OQR44/NJL61）。
+- 5000 實測：Model 欄在、新增 Model 鈕在（admin）、移轉對話框可開。
+
+**③ IE 明細智慧分區＋欄寬紀律（🟢，真 5000 header 58）**：
+- 兩層表頭 family＝**3**（【工序】/【時間】/【產出】）；工序名稱欄**凍結**（position:sticky）；sticky thead；數字右對齊。
+- **欄寬紀律**：數值欄統一 `.col-num` 64px（實測 正常時間/寬放/標準時間/理論人數/實際人數 皆 64.00px，±0）；文字欄 `.col-text` 換行不撐滿；設備種類 `.col-equip` 120px。清單見下。
+- **免橫捲**：zone-body scrollWidth==clientWidth（1562==1562；need=false）→ 輸入不需橫捲。
+- **縮放 80/100/150%**：數值欄等寬（51.19/64/96px 全等）＋名欄凍結 皆成立。
+- 空區塊自動摺疊（實測 電腦針車 0 工序、折邊組 0 工序 收合 ▶）；次要欄（理論人數/生產目標）勾選可隱。
+- **下拉修沿用**：44 針車列 elementFromPoint std 格 **0 violations**（不彈機種選單）。**SUM 頁沿用**：零 offline 元素、Block2 在。**0 pageError**。
+
+## 欄寬紀律清單（中樞令入 STATUS）
+- **窄數值 `.col-num`(64px,右對齊,nowrap)**：正常時間/寬放%/標準時間/生產目標/理論人數/實際人數 ＋自審裁斷類比 層數/件數/刀數H。
+- **寬文字 `.col-text`(換行)**：工序名稱(＋凍結)/部件素材。**中等 `.col-equip`(120px)**：設備種類。
+- **次要可折疊**：理論人數/生產目標。
+- **裁斷段**：維持既有 4 列三語表頭（不加 family 帶避免破 colspan）＋sticky thead＋空區折疊；數值欄沿用既有 min-width（刻意保守，generic 段為紀律完整落地處）。
+
+## leak / 分流 / 部署
+- **leak**：ie_interface.html／ie_cell_detail.html 逐 279 詞 **0-hit**；真值只在 repo 外沙盒庫。
+- **分流 ②類全 HELD**：分支僅本地 commit，未 merge main/release、未 push、未碰 129。
+- **沙盒部署（機器A 5000，中樞授權）**：停舊合成沙盒→起 serve.py 於 5000（`ATLAS_DB=me129_sandbox.db`、`ATLAS_DB_KIND=test`、branch code）；serve init_db 未套 M022→已顯式 migrate 補 M022 後啟動（release_gate schema_ok=True）。`/api/health` env=test、version 1.6/751bd95、橫幅真顯示。截圖 `scratchpad/verify5000_out_detail100.png`（含分區/凍結/空區折疊/真資料）。
+
+## branch + commit
+- `jim-feedback-integration` @ **`4a489d4`**（自 `sumc2b-redo-dropdown-fix` 開，cherry-pick Model 後端 fa55926）：SUM 重做 ∪ 下拉修 ∪ Model(M022) ∪ 明細分區。改 `migrate.py`/`database.py`/`app.py`/`ie_interface.html`/`ie_cell_detail.html`/`FIELD_LINEAGE.md`。
+
+## JIM_QUESTIONS 追加（不阻塞）
+- S-6 **報表深綁 Model**：目前 Model 為歸屬層，IE 列表/成員即時反映；bianzhi/allocation 仍以 ob_articles.header_id 派生、ds04.model_name 文字標籤（移轉不改其數字＝內容 bit 不變）。是否要 bianzhi/allocation 改以 Model 分群？（allocation_item 為物化快照，需顯式重算）→ 待 Jim/中樞定，屬 Car B 深綁範圍。
+
+## 下一步（不寫「已完成」）
+① 真 5000 沙盒四項全綠（真資料/Model bit 指紋/分區欄寬/下拉+SUM 沿用）→稽核（hub_audit --batch JIM-FEEDBACK-V2）→通知中樞供 Jim 判畫面。② Car B 版本制（M021 已在 car-versioning，待 cherry-pick+接線）續後。③ 併 main/release、推 129 **等中樞放行**。
+
+---
+
 # SUMC2B-REDO ＋ 下拉誤彈修（中樞總單 2026-07-22；分支 `sumc2b-redo-dropdown-fix` @ `6a7c801`）
 
 **批目標**：① SUM_C2B 結果頁重做＝鞋型 IE 彙總，照 Jim 真 SUM.C2B（中樞裁「選3、順序照原始檔」：上 Block2 主／下 Block4 次；去外移＋去理論）。② 並行修「點標準時間格誤彈機種選單＋選單錪定位」（修正單#5）。
