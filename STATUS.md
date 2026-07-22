@@ -36,6 +36,47 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 
 ---
 
+# SUMC2B-REDO ＋ 下拉誤彈修（中樞總單 2026-07-22；分支 `sumc2b-redo-dropdown-fix` @ `6a7c801`）
+
+**批目標**：① SUM_C2B 結果頁重做＝鞋型 IE 彙總，照 Jim 真 SUM.C2B（中樞裁「選3、順序照原始檔」：上 Block2 主／下 Block4 次；去外移＋去理論）。② 並行修「點標準時間格誤彈機種選單＋選單錪定位」（修正單#5）。
+
+## 各項綠紅（實得數字，非「已完成」）
+
+**① 下拉誤彈修（🟢）**
+- **真根因（實得，非推測）**：`.cell-inp{width:100%}` **無 `display:block`**；原生 `<select>` 預設 inline-block，機種二階兩 select 無間隔並排→第二個(mt-mac)向右溢出~500px 覆蓋 正常時間/寬放/標準時間欄。USER-SIM 幾何實測 row1：mt-mac x=[730,1230]、標準時間 td x=[1107,1189]→點標準時間格 `elementFromPoint`＝`SELECT.mt-mac`。★同時解釋修正單#2「飄右上角/遮鄰欄」＝溢出。
+- **修法**：加 CSS `.cell-inp.mt-seg,.cell-inp.mt-mac{display:block;width:100%;max-width:100%;text-align:left}`→垂直堆疊鎖本欄。
+- **紅向實證（隔離 5058＋Playwright 真點）**：修前 `overall_reproduced_bug=true`（F 8 壞命中）→修後 **false**；標準時間格三列 `elementFromPoint=TD.formula-cell` 全綠 **@ 80/100/150% 縮放（0 壞命中）**；修後幾何 mt-mac x=[250,624]＝鎖回本欄。下拉**仍可用**（21 選項/onchange 存 /api/ie/cell/save/重整保留，DB 實證 equipment_type 落地）。**紅向注入合成覆蓋 select→偵測器仍報**（測試有牙，非永遠綠）。
+
+**② SUM_C2B 重做（🟢 結構/渲染；🟡 值忠實度＝資料缺口+基準歧異，據實記）**
+- **規格源**：Jim 真 `SUM.C2B`（舊庫 `D:\smartpn-atlas-core\...\atlas.db` ie_sheet_data，150 header，三語 6 區塊）唯讀反解；實值不入 repo。
+- **後端 get_ie_sum 改（合成單測綠）**：Total PPH 改 Jim 公式 `3600/Σ(3600/PPHᵢ)`（對帳實得 0.915 符四段 pph；**原碼 eolr/total_ops 是錯的**）；新增 groups(cut_stitch/assembly/stockfitting/csa/c2b 之 MP/PPH)；**去外移**＝不再回傳 offline、段小計精確排除 offline zone（實測 stitching 排除「電腦針車」41≠49，繁簡字精確匹配）。
+- **前端**：面板重建兩區塊（上 Block2 四段橫排三語＋Total PPH＋TCT 列；下 Block4 部门|MP|PPH|E-PPH|Diff|Eff 五列）；E-PPH/Diff/Eff 顯「待定義」。**真資料實頁 USER-SIM PASS**：兩區塊渲染、`#sumC2bContent` innerText **零 offline 元素**（11 詞全無）、待定義×15、DOM==API（cutting 13.5/8.89、stitching 27、total 1.5）、0 pageerror；**紅向注入「折边 外移 offline」列→偵測器報**（有牙）。截圖：`scratchpad/sumc2b_shots/sum_page.png`。
+- **🟡 值忠實度未達成（誠實記，非隱瞞）**：舊庫 **147/150 header 無 ie_process staffing**（std/actual 全 NULL）→app 顯零；可測 3 個(hid 32/49/160)：operators 42%/PPH 36%/TCT 17%/TotalPPH 33% 符。**系統性歧異**：cutting operators app 用理論(std÷(3600/eolr)) vs Jim C16 引裁斷表實際人數；TCT app Σstandard_time vs Jim 各製程表小計。→**此為既有彙總基準 vs Jim 表基準之差（非本次渲染 bug、非調容差造假）**，列 JIM_QUESTIONS。
+
+## 零損失口徑（本批為何無零損失斷言）
+本批＝唯讀彙總視圖 + 前端 CSS + 唯讀後端聚合，**不寫任何 IE 資料**（無匯入/無遷移/無覆蓋），故無「寫入零損失」適用面；忠實度改以「逐格對 Jim 原始檔同位置值(容差)」把關，結果如上據實記。
+
+## leak / 分流
+- **leak gate**：3 檔工作樹（database.py／ie_cell_detail.html／FIELD_LINEAGE.md）逐 279 詞掃 **0-hit**；push 範圍 gate 綠（未 push）。真值只在 scratchpad(repo 外)，78MB 真庫副本用畢刪除。
+- **分流**：本批＝**②類**（碼＋schema-less 聚合輸出＋將入 129 顯示）→**全程 HELD 排 PENDING_RELEASE，未 merge main/release、未碰 129、未 push**。分支僅本地 commit 供中樞沙盒。
+
+## branch + commit
+- `sumc2b-redo-dropdown-fix` @ **`6a7c801`**（自 `main` b270026 開）。改 3 檔：`flask_backend/database.py`(+30)／`ie_cell_detail.html`(±148)／`FIELD_LINEAGE.md`(+§5)。
+
+## JIM_QUESTIONS / 公式待定清單（中樞一次轉 Jim，不阻塞）
+| # | 區塊/欄 | 原始檔位置 | 缺什麼 | 中樞建議定義 |
+|---|---|---|---|---|
+| S-1 | Block4 E-PPH/Diff/Eff | Jim SUM.C2B E24=0.8、E25=($E$24/D)*233、N=L*D/233 | 目標效率 0.8 來源（每型輸入或全域）；去理論後理論 MP(D 欄)是否保留 | 若保留：0.8 設 app_settings 全域可調；E-PPH=(0.8/MP)*233 用實際 MP |
+| S-2 | Block4 MP 是否含外移 | Jim K25=C16+F16+L19+L20（含电脑针车+折边 offline）| 本頁去外移→保守排除；Jim 原始含之 | 去外移＝IE 彙總不掺，Block4 MP 亦排除 offline（與 Block2 一致）|
+| S-3 | Block2 大底课 operators/TCT | Jim L16=15、M17=326（手填無公式）| 我方 stf 段從 ie_process 取，多數 NULL→顯零 | 大底课人力/工時若為手填→開手填源頭欄或帶 stockfitting 匯入 |
+| S-4 | Block2 cutting operators / TCT 基準 | Jim C16='Cutting TC'!L43、D17='Cutting TC'!J43 | app cutting 用理論(std推)、TCT=Σstandard_time；與 Jim 裁斷表實際人數/小計系統性歧異 | 定調：彙總 cutting operators 用「理論」或「裁斷表實際人數」；TCT 基準 |
+| S-5 | 資料缺口 | — | 舊庫 147/150 header 無 staffing→彙總顯零 | 確認 staffing 是否應由 IE 鎖定版/匯入補齊 |
+
+## 下一步（不寫「已完成」）
+① **[②類 HELD]** 稽核（hub_audit --batch SUMC2B-REDO）→上中樞沙盒供 Jim 看畫面判層面。② JIM_QUESTIONS S-1~S-5 交中樞轉 Jim。③ Jim 定調後：若 cutting/TCT 基準改、E-PPH 帶入→再改 get_ie_sum 並重跑真資料逐格對帳。④ 併 main/release、推 129 **一律等中樞放行**。
+
+---
+
 
 本檔只記**實跑過的自測**。每項寫「實跑什麼／斷言什麼／綠或紅」。
 不寫「已完成」——那四個字不構成證據。
