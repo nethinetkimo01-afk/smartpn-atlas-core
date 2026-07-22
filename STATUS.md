@@ -72,8 +72,24 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 | S-4 | Block2 cutting operators / TCT 基準 | Jim C16='Cutting TC'!L43、D17='Cutting TC'!J43 | app cutting 用理論(std推)、TCT=Σstandard_time；與 Jim 裁斷表實際人數/小計系統性歧異 | 定調：彙總 cutting operators 用「理論」或「裁斷表實際人數」；TCT 基準 |
 | S-5 | 資料缺口 | — | 舊庫 147/150 header 無 staffing→彙總顯零 | 確認 staffing 是否應由 IE 鎖定版/匯入補齊 |
 
+## 沙盒部署（機器A 本地 5000；中樞授權「限此項」2026-07-22；證據）
+
+**動作**：停原 5000 本尊服務（watchdog pid 17356/22608 + serve pid 14476，先停 watchdog 免其重啟）→起 serve.py 於 5000，env：`ATLAS_DB=data/atlas_sandbox.db`、`ATLAS_DB_KIND=test`、branch code＝`sumc2b-redo-dropdown-fix`。**正式庫 `data/atlas.db` 零觸碰**；沙盒庫另檔＝`data/atlas_sandbox.db`（demo 副本+合成一型四段資料，烙印 `test`，gitignore ✓）。
+
+**打本尊 127.0.0.1:5000 斷言（全 PASS）**：
+| 斷言 | 實得 |
+|---|---|
+| 版本號對 | `/api/health` version=**1.6**、release_version=**751bd95**（＝approved release）、approved_branch=release |
+| 橫幅在（env=sandbox）| `/version_banner.js` 回**真 banner JS**（非 production no-op）；`/api/health` **env=test** |
+| SUM 頁零外移元素 | 真瀏覽器：`#sumC2bContent` offlineFound=**[]**（11 詞全無）；Block2+Block4 render、待定義×15、四段(裁断部/针车部/成型/大底课)齊 |
+| 標準時間格不彈選單 | 真瀏覽器 elementFromPoint：3 列 stitching、**0 violations**（無非設備格命中 mt-mac）；服務中 HTML 含修正 CSS |
+| 後端聚合 | `/api/ie/1/sum` has_offline=**False**、has_groups=True、total_pph=1.986(harmonic)、stitching_ops=22(offline 電腦針車排除) |
+
+0 pageErrors。截圖：`scratchpad/assert5000_out_sum.png`、`_stitch.png`。
+**還原本尊正式**（需要時）：停沙盒 serve（pid 25964）→跑 `flask_backend/start.bat`（起 serve+watchdog 於 `data/atlas.db` production）。**沙盒 watchdog 已關**（沙盒不自動重啟，屬展示用正常）。
+
 ## 下一步（不寫「已完成」）
-① **[②類 HELD]** 稽核（hub_audit --batch SUMC2B-REDO）→上中樞沙盒供 Jim 看畫面判層面。② JIM_QUESTIONS S-1~S-5 交中樞轉 Jim。③ Jim 定調後：若 cutting/TCT 基準改、E-PPH 帶入→再改 get_ie_sum 並重跑真資料逐格對帳。④ 併 main/release、推 129 **一律等中樞放行**。
+① ✅ 稽核全票 PASS。✅ 沙盒 5000 部署+四斷言全綠（供 Jim 看畫面判層面）。② JIM_QUESTIONS S-1~S-5 交中樞轉 Jim（他回覆前 E-PPH/Diff/Eff 保持「待定義」）。③ Jim 定調後：若 cutting/TCT 基準改、E-PPH 帶入→再改 get_ie_sum 並重跑真資料逐格對帳。④ 併 main/release、推 129 **一律等中樞放行**（仍 HELD）。⑤ Model 車 v2 與版本制並行，完工同樣上沙盒。
 
 ---
 
