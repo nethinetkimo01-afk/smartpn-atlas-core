@@ -1,6 +1,31 @@
 # STATUS — 坑2／坑3 根治
 
-最後更新：2026-07-18 ｜ repo：`Jimforsmartpn/smartpn-core`
+最後更新：2026-07-24 ｜ repo：`Jimforsmartpn/smartpn-core`
+
+## ✅ P-27／P-28 放行完成 ＋ 正式 129 包重建驗收（2026-07-24，中樞總單 item#1）
+
+**一句話**：jim-feedback-integration 全合流已 push main／release／RELEASE_GATE 到 **`a2e2e9d`**，正式 129 自包裹包依 release sha 重建、四劇本驗收 **74/74 綠**，桌面收斂成一資料夾＋一頁繁中操作卡。
+
+**三 sha（release==approved 一致）**：
+- `origin/main` = **`3285b2a`**（＝a2e2e9d ＋ RELEASE_GATE.json 一行，無程式碼 diff）
+- `origin/release` = **`a2e2e9d`**　`RELEASE_GATE.approved_commit` = **`a2e2e9d`**　`last_good` = `9c1e8e6`（129 未部署新版，回滾錨點不變）
+
+**三閘門（R21 隔離｜真形狀大庫 `gate_big.db`／port 5098，未碰 5000／正式庫／真129）**：
+- `data_leak_gate` 4/4 ＋ `leak_enumerate` **GRAND_TOTAL_HITS=0**（機械枚舉不變式，非快照）
+- `hub_gate` **83/83**（tongcai 補種 read_only 後）
+- `breaker_gate` **全部擋住攻不破**——重算並發於真形狀大庫＝**1×200＋4×409**（小庫「2×200」已澄清＝recalc 瞬回致請求順序化，非鎖失效；鎖 id=1 PK 原子健全）
+
+**正式 129 包（桌面 `deploy_129`）**：`MANIFEST.target_commit=a2e2e9d`／`target_branch=release`／**`gate_aligned=True`**／`self_contained=True`；`release.bundle` 3.2MB 自證 HEAD=a2e2e9d、18 wheels、24 檔。
+
+**四劇本驗收 `test_deploy_129_pack_drill.py` 74/74 綠 0 紅**：A已最新／B有新版／C失敗退回自動還原／D憑證缺席仍裝成功（exit 3，非退出碼 4）＋★紅向（移走 release.bundle→安裝必紅，證碼靠包內非現場既有）＋單型重跑零損失（ie_process=10295／Σ=1836.18／51 表）。
+
+**★據實列未驗項（drill 誠實標出，非失敗）**：① 更新鍵/每晚排程輪詢 75s 未回——D-48 設計以現場登入使用者身分跑 /it，drill 環境無登入 session；② Windows 派工 /it 本機結構驗不到（前提⑦探針實證）。兩者皆須 **129 現場首次雙擊部署 `a2e2e9d` 自包裹包**才能真實證，已入 RELEASE_GATE note。其餘全鏈真跑。
+
+**桌面（動作數=1）**：`deploy_129\`（一資料夾）＋ `ME129更新操作卡.txt`（一頁繁中卡）；無殘留舊部署產物。
+
+**下一步（中樞總單依序）**：item#2 d24 四源頭欄新增製令面 → #3 版本制接線 → #4 SUM_C2B 六區塊前端 → #5 版面通則全站 → #6 續測七項 → #7 Model車v2 → #8 b3 白話版。
+
+---
 
 ## ✅ R129-FINISH-V2 交付完成（2026-07-18，中樞對帳）
 
@@ -4232,11 +4257,11 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | # | 動作 | 狀態 |
 |---|---|---|
-| **P-27** 🆕🔴📦 | **REDLINE-0724 129 自包裹包 → merge main ＋ release 推進 ＋ 交 Jim**（中樞紅字令根治三缺陷）| 驗收 `test_deploy_129_pack_drill.py` **74/74 綠 0 紅**（斷網＋無憑證＋cp950 真跑）。含 `.py`/`.bat`（`me129_first_update` 加 `--bundle`、`build_129_pack` 加 bundle、`_deploy_129`/`_pack_main` 改造、`deploy_129.bat` 全 ASCII）→ 分流②。★**正式出包在 release 推進後重建**（bundle 從新核可 release）；桌面現為預建 |
-| **P-28** 🆕🔴 | **REDLINE-0724 月度參數入口 → merge main ＋ 部署**（M024；與版本制脫鉤）| 驗收 `test_month_params.py` **15/15**＋本尊真動線（fail-loud/即時重算/工作天減半需求加倍）。含 `.py`/`.html`/schema（**M024**）→ 分流②。**已上沙盒 5000，Jim 可用**（正式部署等中樞放行）|
-| **P-26** 🆕⚙️ | **RULING-0724 批 → merge main**（舊閘門修到單一通道 ∪ finish_129 退役 ∪ DS-04 版本制接線 ∪ SUM_C2B 六區塊 ∪ 版面通則；分支 `jim-feedback-integration` @ `5822de5`）| 驗收：`test_deploy_129_drill.py` **90/90 綠 0 紅**（含紅向 6／6b／**6c 新合約抓得到真錯**）；`tools/compare_129_packs.py` **10/10**（刪包前逐項對照，含舊閘門 22 條斷言逐條涵蓋）；`test_ds04_versioning.py` **25/25**；沙盒套 M021 **零損失**（1,454／1,045,870／324 前後同）。含 `.py`/`.html`/schema（**M021 cherry-pick**）→ 分流②。★**刪檔**（`finish_129/`、`test_finish_129_drill.py`）與**閘門異動**已依中樞裁定執行，附證在本段 |
-| **P-21** 🆕📦 | **PACK129-MODELKEY 批 → merge main ＋ release 推進**（129 雙擊包重建 ∪ 編製表取數鍵改 Model；分支 `jim-feedback-integration` @ `68f68b7`）| **稽核 ✅ PASS 全票 A1–A7**（`hub_audit --batch PACK129-MODELKEY`，blocking 空）。驗收：`test_deploy_129_pack_drill.py` **68/68 綠**（鏡像 129＝舊樹 16ccdff＋無 flask venv＋看門狗＋真尺寸庫，**真雙擊**→真按更新鍵**四劇本**，每條附紅向）；`test_model_merge_key.py` **28/28 綠**（真形狀：434→246 列、未分類 4、Σqty 零損失、同名異 Model 不合併）；本尊 5000 USER-SIM 12/12＋真瀏覽器 0 pageerror。leak：工作樹逐 279 詞 **0-hit**、gate 4/4。含 `.py`/`.html`/schema（**M023**）→ 分流② |
-| **P-22** 🆕📦 | **129 雙擊包交付 Jim**（桌面 `C:\Users\user\OneDrive\Desktop\deploy_129`，MANIFEST target=`751bd95`、gate_aligned=true）| **等中樞放行才通知 Jim**。★包內容由 `build_129_pack.py` **產生**（三 sha 對帳＋目標版 12 項必備檔驗身＋逐檔 sha256），不手維。★**未驗項**：Windows 派工 `/it` 排程在機器 A 結構上驗不到（探針實證 Queued 不執行）→ 真 129 首次夜更即為該段的首次實證 |
+| **P-27** ✅🔴📦 | ~~REDLINE-0724 129 自包裹包 → merge main ＋ release 推進 ＋ 交 Jim~~ **已放行執行（2026-07-24 中樞總單「此訊息即核可」）**：jim-feedback-integration `--no-ff` merge main＝**`a2e2e9d`**、release ff→`a2e2e9d`、RELEASE_GATE.approved→`a2e2e9d`（main tip `3285b2a`＝gate 一行 commit，release==approved 一致）| ✅ 三閘門真形狀大庫全綠（data_leak 4/4＋leak_enumerate 0・hub_gate 83/83・breaker 攻不破 1×200）。正式包依 release 重建（`MANIFEST.target=a2e2e9d`/`gate_aligned=True`/`self_contained`/bundle 綁 a2e2e9d/18 wheels）。**四劇本驗收 74/74 綠 0 紅**（含紅向移走 bundle 必紅＋單型重跑零損失 10295/Σ1836.18/51表）。詳見文首「P-27／P-28 放行完成」段 |
+| **P-28** ✅🔴 | ~~REDLINE-0724 月度參數入口 → merge main ＋ 部署~~ **已隨本合流 merge main（M024，`a2e2e9d`）**。驗收 `test_month_params.py` 15/15＋本尊真動線（fail-loud/即時重算）。**已上沙盒 5000，Jim 可用**；正式 129 部署隨 P-27 同一 release sha | ✅ 已入 main/release |
+| **P-26** ✅⚙️ | ~~RULING-0724 批 → merge main~~（舊閘門單一通道 ∪ finish_129 退役 ∪ DS-04 版本制 ∪ SUM_C2B 六區塊 ∪ 版面通則）**已隨 jim-feedback-integration 合流 merge main（`a2e2e9d`）**；M021 cherry-pick 在內 | ✅ 已入 main/release（同 P-27 合流） |
+| **P-21** ✅📦 | ~~PACK129-MODELKEY 批 → merge main ＋ release 推進~~（129 包重建 ∪ 編製表取數鍵改 Model，M023）**已隨本合流 merge main（`a2e2e9d`）**；後端 `test_model_merge_key.py` 28/28 在內（前端 Model車 v2 剩餘＝中樞總單 item#7，隊列中）| ✅ 已入 main/release |
+| **P-22** ✅📦 | ~~129 雙擊包交付 Jim~~ **正式包已依 release `a2e2e9d` 重建於桌面**（`MANIFEST.target=a2e2e9d`、`gate_aligned=True`），桌面收斂＝一資料夾 `deploy_129`＋一頁繁中卡 `ME129更新操作卡.txt`（動作數=1）。★**未驗項（待 129 現場首次雙擊）**：Windows 派工 `/it` 排程＋更新鍵跨身分觸發，drill 已據實列（見文首放行段）| ✅ 包就緒，待 Jim 雙擊 |
 | **P-23** 🆕⚖️ | **請中樞裁：兩支舊 129 閘門已對不上現行合約**（`test_deploy_129_drill.py`／`test_finish_129_drill.py` 的演練 4/6 斷言 `POST /api/system/update` 回 200 `already_current`，但 release 早已改成單一通道「按鍵只觸發排程」）| **現在對著 release 跑會紅，且是假紅**。**本批未自行刪改**（閘門異動屬②類／D-32）。建議：**更新**成單一通道合約，或**退役**並由 `test_deploy_129_pack_drill.py` 取代（後者覆蓋更嚴：舊樹＋無 flask＋看門狗＋真雙擊＋四劇本）|
 | **P-24** 🆕⚖️ | **請中樞裁：`finish_129/` 與 `deploy_129/` 內容重複**（`_deploy_129.py` 兩份 blob **完全相同** `e648013…`）| D-42 帳本單一表述律的形狀：**其中一份必然先腐爛**，而讀的人不知道它爛了。建議留 `deploy_129/`（已含憑證自檢與單一通道驗證）、退役 `finish_129/`。**本批未自行刪**（同屬②類）|
 | **P-25** 🆕📋 | **b3 樓面確認清單「白話版」交中樞核對**（`D:\smartpn-secrets\real_db_for_recon\b3_confirm_list_plain_20260724.md`，24 列一頁繁中）| 依中樞令二輪第 5 項：**先自證** → `ie_ver_b3_eolr_derive_probe.py` 實測**可自行推導 0／24**（E1 1/24 但與兩軸不符；E2 24/24 真的算得出，值 7.6–23.6 與 60/120 差一量級；E3、E4 皆 0）→ 取消不了，改出白話版。**含真名 → 落 repo 外，中樞核對後才給 Jim** |
@@ -4489,7 +4514,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 > 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
 > 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
 
-**產生時間**：2026-07-24 10:16:14（本機時鐘）
+**產生時間**：2026-07-24 14:48:17（本機時鐘）
 
 ## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
 
@@ -4562,15 +4587,15 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `jim-feedback-integration` @ **`5822de5`** |
+| 現在 branch @ sha | `main` @ **`3285b2a`** |
 | `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **0 ahead / 0 behind** |
-| `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 110 behind**　🔴 **落後 110 個 commit** |
-| `origin/main` tip | **`b270026`** |
-| `origin/release` tip | **`751bd95`** |
+| `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 0 behind** |
+| `origin/main` tip | **`3285b2a`** |
+| `origin/release` tip | **`a2e2e9d`** |
 | `RELEASE_GATE.approved_branch` | `release` |
-| `RELEASE_GATE.approved_commit` | **`751bd95`** |
+| `RELEASE_GATE.approved_commit` | **`a2e2e9d`** |
 | `RELEASE_GATE.last_good_commit` | `9c1e8e6` |
-| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `751bd95` |
+| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `a2e2e9d` |
 | 工作區 | 🟡 **2 項未提交／未追蹤**：`M STATUS.md`、`?? .claude/` |
 
 ## 3. 環境驗身（資產在不在＝當場探，不是抄台帳）
@@ -4578,18 +4603,21 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 | 資產 | 環境變數指到 | 實得 |
 |---|---|---|
 | 詞庫 `ATLAS_LEAK_VOCAB` | `D:\smartpn-secrets\leak_vocab.txt` | 🟢 在場，**實得 279 詞**（口徑 ＝ `data_leak_gate.load_shoe_vocab()` 實得，**非手寫**） |
-| 基準庫 `ATLAS_RECON_DIR` | `D:\smartpn-secrets\real_db_for_recon` | 🟢 在場（`D:\smartpn-secrets\real_db_for_recon\atlas.db`）；**A0 驗身實跑 exit=0** → 🟢 **跑得過**；末幾行：`==================================================================== /   A0 驗身：8/8 → ✅ ALL GREEN（快照無損，可續跑） / ====================================================================` |
-| `baseline_expect.json`（R2 期望值，repo 外）| 同上目錄 | 🟢 在場 |
+| 基準庫 `ATLAS_RECON_DIR` | `**未設**` | 🔴 **缺席 → 資料批會 fail-closed（A0 前置擋下）**。★這是正確行為，不是故障；**絕不為了跑而弱化或繞過**（R1／D-32）。★「資產在別的位置」≠「資產不存在」→ 候選探測結果如下 |
+
+**候選探測（唯讀 `os.listdir`，零寫入）**：
+- `D:\smartpn-atlas-core\real_db_for_recon` → **存在**，內含：`atlas.db`、`atlas_migrated.db`、`baseline_expect.json`、`me129_atlas.db.db`、`me129_old.db.db`、`me129_unlock.db.db`
+
+★**能歸因的不是異常**（D-39／R22）：若你據此把資產搬/重建到 `ATLAS_RECON_DIR`，
+**回寫台帳時要寫明是哪個動作造成的**（誰／何時／跑了什麼／來源零寫入的實證），
+**不准標「漂移」**——假漂移標籤會讓下一棒去查一個不存在的鬼。
 
 ## 4. 未結事項（從 `STATUS.md` **解析**出來，不是手抄）
 
-**PENDING_RELEASE**：解析得 **22 列**，其中**未結 18 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
+**PENDING_RELEASE**：解析得 **24 列**，其中**未結 15 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
 
 | # | 摘要（權威表述在 `PENDING_RELEASE` 段本表，本處只是**當場產生的索引**）|
 |---|---|
-| **P-26🆕⚙️** | **RULING-0724 批 → merge main**（舊閘門修到單一通道 ∪ finish_129 退役 ∪ DS-04 版本制接線 ∪ SUM_C2B 六區塊 ∪ 版面通 |
-| **P-21🆕📦** | **PACK129-MODELKEY 批 → merge main ＋ release 推進**（129 雙擊包重建 ∪ 編製表取數鍵改 Model；分支 `jim-feedbac |
-| **P-22🆕📦** | **129 雙擊包交付 Jim**（桌面 `C:\Users\user\OneDrive\Desktop\deploy_129`，MANIFEST target=`751bd95` |
 | **P-23🆕⚖️** | **請中樞裁：兩支舊 129 閘門已對不上現行合約**（`test_deploy_129_drill.py`／`test_finish_129_drill.py` 的演練 4/6  |
 | **P-24🆕⚖️** | **請中樞裁：`finish_129/` 與 `deploy_129/` 內容重複**（`_deploy_129.py` 兩份 blob **完全相同** `e648013…`） |
 | **P-25🆕📋** | **b3 樓面確認清單「白話版」交中樞核對**（`D:\smartpn-secrets\real_db_for_recon\b3_confirm_list_plain_202607 |
