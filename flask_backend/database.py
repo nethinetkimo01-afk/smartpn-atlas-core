@@ -4262,16 +4262,31 @@ def ds04_add_order(data):
     try:
         _ensure_ds04_ext(conn)
         ts = now_iso()
-        cur = conn.execute(
-            '''INSERT INTO ds04_orders
-               (dept, lean, model_name, art, order_no, qty, delivery_date,
-                is_outsource_upper, estimated_completion, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?)''',
-            (data.get('dept',''), data.get('lean',''), data.get('model_name',''),
-             data.get('art',''), data.get('order_no',''), int(data.get('qty',0)),
-             data.get('delivery_date',''), 1 if data.get('is_outsource_upper') else 0,
-             data.get('estimated_completion',''), ts)
-        )
+        # ★版本制（M021 接線後必做）：新製令要標到**現用版**，否則它 version_id=NULL →
+        #   編製表/明細/勾選表都以現用版過濾 → 新增的訂單**會看不見**（Jim 新增了卻沒出現）。
+        #   舊庫（未套 M021）→ current_version_id 回 None → 走無版本欄的舊插入（相容）。
+        vid = current_version_id(conn)
+        cols_have_version = 'version_id' in {r[1] for r in conn.execute('PRAGMA table_info(ds04_orders)')}
+        if vid is not None and cols_have_version:
+            cur = conn.execute(
+                '''INSERT INTO ds04_orders
+                   (dept, lean, model_name, art, order_no, qty, delivery_date,
+                    is_outsource_upper, estimated_completion, created_at, version_id)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
+                (data.get('dept', ''), data.get('lean', ''), data.get('model_name', ''),
+                 data.get('art', ''), data.get('order_no', ''), int(data.get('qty', 0)),
+                 data.get('delivery_date', ''), 1 if data.get('is_outsource_upper') else 0,
+                 data.get('estimated_completion', ''), ts, vid))
+        else:
+            cur = conn.execute(
+                '''INSERT INTO ds04_orders
+                   (dept, lean, model_name, art, order_no, qty, delivery_date,
+                    is_outsource_upper, estimated_completion, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                (data.get('dept', ''), data.get('lean', ''), data.get('model_name', ''),
+                 data.get('art', ''), data.get('order_no', ''), int(data.get('qty', 0)),
+                 data.get('delivery_date', ''), 1 if data.get('is_outsource_upper') else 0,
+                 data.get('estimated_completion', ''), ts))
         conn.execute(
             'INSERT INTO ds04_edit_log (order_id,action,user_name,new_value,created_at) VALUES (?,?,?,?,?)',
             (cur.lastrowid, 'add', data.get('user',''), str(data), ts)
