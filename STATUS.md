@@ -36,6 +36,560 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 
 ---
 
+# REDLINE-0724：129 自包裹根治 ＋ 月度參數入口（中樞紅字令 2026-07-24；兩項最高優先並行）
+
+## Ａ. 129 自包裹包（現場實戰暴露三缺陷，全根治）——驗收 `test_deploy_129_pack_drill.py` **74/74 綠 0 紅**
+
+**現場實戰**：Jim 在 129 雙擊 → 憑證自檢 no_cred rc=128 → **乾淨中止、129 零觸碰**（安全設計生效），
+但暴露三個必修缺陷，逐項根治：
+
+| # | 缺陷 | 根治 |
+|---|---|---|
+| ①**包依賴 GitHub 登入** | 缺鑰匙就裝不了 | **自包裹**：核可 release 打成 `release.bundle` 放包內；`_deploy_129.bridge()` 從包內 fetch+checkout（**零網路零登入零憑證**）。`build_129_pack` 建包時**自證**（從 bundle 取碼 checkout==核可 sha）。憑證只影響**日後**自動更新 |
+| ②**cp950 中文被當命令** | `.bat` 印中文 → cmd 把中文行當指令跑（現場的 `is not recognized`）| `deploy_129.bat` 改 **100% ASCII 位元組**（codepage-independent）；`chcp 65001` 讓 python 印的中文正確渲染；中文說明全移 `OPERATIONS_129.md` |
+| ③**補救卡無效** | 卡叫人「移除憑證重跑」，但非互動永不彈登入視窗 | 補救卡**作廢**：`cred_selfcheck` 永遠回 True（碼在包內，缺鑰匙不阻擋安裝），只記「日後更新需鑰匙」警告；退出碼 4 作廢；OPERATIONS 重寫 |
+
+**驗收（D-51 本尊律；鏡像 129＝舊樹 16ccdff＋無 flask venv＋看門狗＋真尺寸庫＋★完全斷網＋★無 git 憑證＋★cp950 主控台）**：
+
+| 中樞令驗收項 | 實得 |
+|---|---|
+| 雙擊 → [OK] | exit 3（本機 `/it` 派不動→收尾驗證掛等結果，其餘全綠）、`[OK] Main work succeeded` |
+| 服務起來 → 健康頁 200 | HTTP 200 |
+| **版本 == 核可 release** | 健康頁 `release_version` 含核可 sha |
+| **資料零損失指紋不變** | 10,295／18／1836.18 前後相同 |
+| **斷網＋無憑證仍成功** | 自包裹取碼「5. 分支橋（自包裹 bundle：零網路零憑證）」；憑證缺席**不阻擋安裝**（no_cred→仍 [OK]） |
+| **cp950 零亂碼零 not-recognized** | `.bat` 非 ASCII 位元組＝**0**；cp950 主控台跑 → `not recognized` **0 次**、cp950 install exit 3 [OK] |
+| **真按更新鍵四劇本＋每條紅向** | Ａ已最新（reason=already_current、HEAD不動）／Ｂ有新版成功（HEAD前進新版）／Ｃ失敗自動退回（指紋不變、真炸彈 migration）／Ｄ憑證缺席（自檢頁 failed、不亂動）|
+| **★紅向：碼真靠包內 bundle** | 把 `release.bundle` 移走 → 斷網安裝**必紅**（證非現場既有物件）|
+
+**操作卡一頁繁中、動作數＝1**（`OPERATIONS_129.md` 重寫，全繁中，唯一動作＝雙擊）。
+桌面包已重建（`C:\Users\user\OneDrive\Desktop\deploy_129`，`self_contained=true`）——★**這是預建**
+（從將被核可的 branch 打 bundle）；**正式出包在中樞把本批推進 release 之後重建**（PACK_RELEASE_REF 不再需要）。
+
+## Ｂ. 月度參數入口（與版本制脫鉤，立刻出貨）——`test_month_params.py` **15/15 綠**
+
+**Jim 被擋**：勾選表沒地方填工作天/日工時 → 算不出移出人數。與版本制**脫鉤**、單一資料集先出（M024）。
+
+| 中樞規格 | 實得（真形狀＋本尊 5000 真瀏覽器）|
+|---|---|
+| 單一設定處＋**勾選表頂部可填** | 勾選表頂部黃底列：當月工作天／每日工時（手填色底 `.mp` 輸入框）|
+| **fail-loud** | 未填 → 🔴 指名缺項＋需求人數/移出人數/滿載率**整塊隱藏**；**絕不預設值靜默算** |
+| 填 0／負／非數字 → 拒收 | 全拒收，拒收後原值不變 |
+| **填入全鏈即時重算** | 真填 26×9.5 → 頂部「247 小時」＋29 LEAN 出需求；**不重匯入、不重開頁** |
+| **改參數全鏈跟著變** | ★工作天 26→13（分母減半）→ 需求人數 **54.13→108.25**（比值 2.00）|
+| 逐格對側算 | 端點 == ΣIE秒×qty÷3600÷247（測試逐格對過，含鎖定版口徑對齊）|
+| 移出人數（勾選帶出）| ＝需求 ×（移出 MP÷全部 MP），移出 ≤ 需求 |
+
+★**方法學實得**：需求與移出-MP **分開查**——同一句 SQL join ie_process×allocation_item 會笛卡兒積灌水（356 vs 側算 105）。
+測試值已清回未填態，Jim 開沙盒填真值即可用。**已上沙盒 5000。**
+
+## leak（機械枚舉不變式）＋分流
+
+`tools/leak_enumerate.py`（`git rev-list origin/main..HEAD` 逐顆逐檔）→ **`GRAND_TOTAL_HITS=0`**；每次 commit 前逐檔掃工作樹 0-hit。
+**②類全 HELD**：未 merge main、未推 release、未碰真 129；桌面包是本機檔案非部署動作。
+
+---
+
+# RULING-0724：舊閘門修到單一通道 ＋ finish_129 退役 ＋ DS-04 版本制接線（中樞裁定 2026-07-24 第 1／2／4 項）
+
+**批目標**：① P-23 修舊閘門合約（不降強度、不 skip，修完要有紅向證明新合約抓得到真錯）
+② P-24 兩包去重（刪前逐項對照附證，桌面只留一個）④ 版本制接線（M021→API→匯入必填名建版→
+前端版本選單/頁頂版本名→現用版驅動全鏈→月參隨版 fail-loud）⑤ SUM_C2B 六區塊。
+
+## branch + commit（A7；三組結果各自對應哪一顆，逐項可追）
+
+| 項 | 結果 | commit |
+|---|---|---|
+| ① 舊閘門修到單一通道 | `test_deploy_129_drill.py` **90/90 綠 0 紅** | `3389fd2`（潔淨室修正後的受測版本；實作起於 `58cc82e`）|
+| ② 刪包前逐項對照 | `tools/compare_129_packs.py` **10/10 綠** ＋ 紅向 `compare_129_packs_redproof.py` **12/12 綠** | `58cc82e`（比對＋刪除）／紅向 D1–D4 與新增 F3-4 於 **`28a85de`**／★**F6 紅向 D5**（刪 22 條斷言的唯一憑據，自己會紅）於 **`f5c8e82`** |
+| ★ 中樞裁定入帳 | `HUB_PROTOCOL.md` 裁決帳本 **D-56**（四項裁定 ＋ 閘門類動作既成事實逐項追認）| **`65bbba8`** |
+| ★ 稽核第一輪修批次 | 補 A1 口徑／A4 期望值來源／A5 leak／A7 對照表 | **`28a85de`**（表內佔位符換實 sha 於 `da70b5d`）|
+| ★ leak 機械枚舉器 | `tools/leak_enumerate.py`（`GRAND_TOTAL_HITS=0`，取代顆數快照）| 本輪記帳 commit（取法見下列）|
+| **HEAD 怎麼取（不變式，非快照）** | 稽核員看不到 HANDOFF 段，故寫成**可執行式**：`git log -1 --format=%H -- STATUS.md` ＝ 本段最後一顆記帳 commit；其內容**已於 commit 前掃工作樹 0-hit**（見 leak 段）| — |
+| ④ DS-04 版本制接線 | `test_ds04_versioning.py` **25/25 綠** ＋ 本尊真動線（見「前端 USER-SIM」）| `58cc82e`（M021 cherry-pick）|
+| ★ M021「內容一字未改」的**機械比對**（稽核第五輪 A2 要求，不憑口說）| 原 commit `77494fd` 對 `migrate.py` 的**新增 35 行** vs 本分支 `58cc82e` 的新增 35 行：**逐行相同 True**，內容 **sha256[:16] 皆 `7f90a220bb4cc468`** | — |
+| ★ 8-4「/it 派不動」的**探針實得**（稽核第五輪 A2 要求，不憑口說）| `schtasks /create …/ru <user> /it /f` → `/run` → 等 8s：**`Status: Queued`、`Logon Mode: Interactive only`、`Last Result: 0`，但執行體的 log 檔不存在**（一個字都沒跑）＝**派不動是實測，非推測** | — |
+| ⑤ SUM_C2B 六區塊 | `test_sum_c2b_blocks.py` **17/17 綠**（含三條紅向）| `f650ca1`（實作）／本段紅向與 offline 空殼修正於 ``28a85de`` |
+| ⑥ 版面通則 | `00_HANDOFF/LAYOUT_RULES.md` | `0dd77f3` |
+| 分支 | `jim-feedback-integration`（base `origin/main`＝`b270026`）；**已 push，三方 sha 對帳一致**；`main` 0 ahead/0 behind | HEAD 見文末 HANDOFF 段（產生式，不手抄）|
+
+**分流（A6）**：本批含 `.py`／`.html`／schema（M021）→ **②類，已排 `PENDING_RELEASE` P-26**；
+未 merge main、未推 release、未碰 129；`RELEASE_GATE.json` 一個位元未改。
+
+★**閘門類動作的授權來源（稽核第一輪判 A6 紅，判得對，已補正）**：
+刪除 `test_finish_129_drill.py`（22 條斷言）、刪除 `finish_129/`、改寫 `test_deploy_129_drill.py`
+演練 4／6 的斷言判準、移除桌面舊包 —— 這些都是 **R17／D-32 明列「對閘門本身的修改」**。
+它們**依中樞 2026-07-24 當場裁定執行**，但**當時那份裁定不在裁決帳本上** ⇒ 紙上**無法與自我授權區分**。
+→ **已補入帳：`HUB_PROTOCOL.md` 裁決帳本 `D-56`**（四項裁定逐項記載 ＋ **既成事實逐項追認署名**）。
+★**強度沒有下降（可機械複核）**：改的是**合約口徑**（舊合約在單一通道下永遠不成立＝假紅），
+並**新增**了 6c 紅向與 F3-4 存在性斷言；被刪的 22 條斷言**逐條對照**確認已由
+`test_deploy_129_pack_drill.py` 涵蓋（`compare_129_packs.py` F6，未涵蓋 0 條）。
+
+## leak 舉證（A5／R9；本段自給自足）
+
+★**寫成不變式，不寫快照**（R25；稽核第四輪判 A5 紅，判得對——「21 blob／5 顆 commit」
+下一顆 commit 落地就過期，也回答不了「**現在的 HEAD** 涵蓋了嗎」）：
+
+| 口徑 | 不變式／實得 |
+|---|---|
+| 詞庫 | `D:\smartpn-secrets\leak_vocab.txt`（**repo 外**）**279 詞**；缺席即 fail-closed |
+| **機械枚舉（涵蓋現 HEAD）** | `python tools/leak_enumerate.py` ＝ **`git rev-list --reverse origin/main..HEAD` 全部取出，逐顆逐檔掃** → **`GRAND_TOTAL_HITS = 0`**（本輪實跑：17 顆 commit、掃描檔次 65、二進位/大檔跳過 18；**含 `HUB_PROTOCOL.md`、`STATUS.md` 與本輪所有修批次 commit**）|
+| **commit 前掃工作樹** | 每一顆 commit 前先對**該次全部變更檔**逐詞掃 → `TOTAL HITS = 0` 才 commit（＝committed 內容 ≡ 掃描標的，無回歸；R17 輪 5 的正確終止方式）|
+| **push 範圍閘門** | `python data_leak_gate.py` → **4/4 ALL GREEN**（L1 料號樣式／L2 真庫鞋型名／L3 recon 檔／L4 .db 檔）|
+| ★閘門真的擋過我一次 | 合成測資的 ART 原本寫成**「2 碼英文＋4 碼數字」的真料號樣式**（此處刻意不重打那個字串，否則本段自己又會命中）→ **L1 判紅**；改成 `TESTART-*` 後 0-hit。**閘門一個字未動**（D-32）。★連這一行都要繞開，正說明 L1 是**按樣式**掃、不是按名單掃 |
+| 真資料流向 | 真形狀庫、fixture、Jim 原始檔版面反解**全在 repo 外**；反解只印遮罩後的骨架（數字→`#`）；工作副本用畢即刪 |
+
+## 零損失舉證（A4；期望值來源逐項標明）
+
+| 斷言 | 期望值**從哪來** | 實得 |
+|---|---|---|
+| R2 基準三項（A0 驗身）| **repo 外** `D:\smartpn-secrets\real_db_for_recon\baseline_expect.json`（**未寫死在程式碼**）| `python ie_ver_a0_verify.py` → **8/8 ALL GREEN**：ie_process **20,434**／ob_header **152**／有 actual 的 header **140**／actual 列 **16,501**／Σactual **76357.1897042778**（±1e-06）／header↔ART 1:1 皆 **0/0** |
+| 沙盒套 M021 零損失 | ★**動手前當場量測的快照**（不是寫死的數字，也不是別的月份的值）：`snap()` 於 migrate 前後各跑一次 | 列數 **1,454**／Σqty **1,045,870**／distinct ART **324** —— **前後三項完全相同**；1,454 列全補標、未標 **0** |
+| 129 包部署零損失 | ★**進場前的三指紋**（`_deploy_129.fingerprint` 於動手前取）| 每場演練前後相同（10,295／18／1836.18）；**紅向**：拋棄式副本改一格 → Σ **1836.18→1837.18** 立刻翻紅 |
+| 編製表合併零損失 | 受測庫**當下實算**的 Σqty | 1,045,870 前後相同 |
+
+## ①（P-23）舊閘門修到單一通道合約
+
+**先講清楚舊閘門錯在哪**：`test_deploy_129_drill.py` 的演練 4／6 斷言 `POST /api/system/update`
+回 **200 `already_current`**——那是**單一通道之前**的合約。中樞 2026-07-20 改成「按鍵只觸發 ie5 排程」
+之後，那個斷言**永遠不會再成立**，於是它會把一台**部署得好好的機器**印成「驗證未過」＝**假紅**。
+
+**修了什麼（機械可複核）**：
+
+| 面 | 修法 |
+|---|---|
+| 驅動對象 | 演練改為驅動**正式入口實際會跑的那支** `_pack_main.py`（原本驅動的是助手 `_deploy_129.py`——**對著沒有人會執行的路徑測試**，是閘門變成裝飾品最常見的方式）|
+| 合約 | 演練 4 改驗**契約邊界**：4a 排程**沒註冊** → 必須回 **503 `blocked_by=trigger`**（明講叫不動）＋服務照跑＋指紋不動；4b 排程**已註冊** → **200 `triggered`** 且那條鏈**真的跑得完**（自檢頁出現新結果 `no-op`）|
+| 合約 | 演練 6 改驗**三個事實分開判**：8-2 GET `version_status`（閘/fetch/憑證鏈）／8-3 POST `update`（真的觸發了嗎）／8-4 輪詢 `selfcheck`（真的跑完了嗎）＋8-5 臨時帳號刪除 |
+| 覆蓋面不減 | 原 6a/6b 的**發佈閘語意**改寫成 **6b**：把治理分支核可成別顆 → 8-2 必須判 `not_approved`，**且部署本身仍成功、服務照跑**（fail-closed 是規定好的正確行為）|
+| 單一實作 | `_deploy_129.py` 裡那份**舊合約實作**已換成**大聲的空殼**（明講「本檔不做末段驗證、實作在 `_pack_main.Pack`」並回 False）→ 全系統只剩一份更新鍵驗證實作（D-42）|
+
+**驗收：`test_deploy_129_drill.py` 修完 **90/90 綠、0 紅**（最終複跑；前一輪 88/91 的 3 紅
+全是**演練自身的環境殘骸／前提**，非合約問題，見下「潔淨室」）。關鍵實得：
+8-2 `已是最新（閘已對齊）`／8-3 `HTTP 200 triggered=True`／8-4 有跑並據實印「等 60s 未見新結果」
+
+★**口徑更正（稽核 2026-07-24 判 A1 紅，判得對）**：8-4 那一條的綠**只代表「這一行有印出來、
+且據實印的是『未取得結果』」**，**不代表「排程真的跑完了」**——後者在機器 A **結構上驗不到**
+（`/it` 派不動，探針實證）。**90/90 之中，這一條是「行為存在」不是「事件發生」。**
+「事件真的發生」那一面由**演練 4b** 補上：走 `direct` 途徑（排程指向的同一支執行體）真跑，
+實得 `result=no-op reason=already_current`。**兩條合起來才是完整口徑，單看任一條都會高估。**
+（斷言名稱已寫成「8-4 **有跑**：不論綠紅都要有這一行」，避免名稱本身誤導。）
+（本機派不動 `/it`，屬未驗項）／8-5 `REMAIN:0`；4a `503 blocked_by=trigger`＋服務照跑＋指紋不動；
+4b `200 triggered` 且鏈跑完 `result=no-op reason=already_current`。
+
+**★紅向實證（中樞明列要求：修完要證明新合約抓得到真錯）——已綠**：
+**演練 6c**：把 `/api/system/update` **改回舊行為**（回 200 但**不觸發任何排程**），推成 release 變體讓包去部署
+→ **`[X] 8-3 真按更新鍵 … triggered=None`**＝新合約**當場抓到**；且**抓到之後不回滾**（部署仍成功、服務照跑）。
+另有 **紅向6**（輸出裡不得再出現舊合約字樣）與 **紅向6b**（閘對齊 `already_current` vs 核可別顆 `not_approved`）——**三條皆綠**。
+
+**★潔淨室（修這支閘門時自己踩到、值得入帳的兩件事）**：
+1. **「沿用的環境要主動歸零，不能假設它是乾淨的」**：`build_base` 只在模擬 origin **不存在時**才 bare clone
+   → 上一輪 6b 寫進去的 `deadbee` 核可值會**留到下一輪**，使 8-2 判 `not_approved`、nightly 判 `skipped`。
+   **紅的是殘骸，不是事實。** → 新增 `_set_gov_approve()`，演練 4／6 開場把 **release 與治理閘一起歸零**。
+2. **前提要放對時點**：第一版在 `build_sim_repo()` 之後就想先註冊夜更排程 → 那時鏡像還停在**舊樹**，
+   `nightly_update.py` 根本還不存在（rc=2）；而且**包自己的步驟 N 就會註冊**。→ 該前提整段移除。
+
+## ②（P-24）`finish_129/` 退役，桌面只留一個包
+
+**刪前逐項對照（`tools/compare_129_packs.py`，機械比對，10/10 綠）**：
+
+| 面 | 實得 |
+|---|---|
+| F1 檔案 | 新包有唯一入口 `.bat`／主鏈 `_pack_main.py`／共用驅動 `_deploy_129.py`（**與舊包 sha 相同**）／一頁繁中操作卡 |
+| F2 主鏈步驟 | 舊包 `Finish` 的 4 個方法（`__init__`／備份 schtask／夜更 schtask／`run_all`）在新包**逐一找得到**，缺 0 |
+| F3 退出碼 | 舊包 `0/1/2/3` **全部**在新包有處理；新包多一個 **4**（憑證缺席＝零動作）；`errorlevel` 由大到小 |
+| F4 離線 wheels | **18 個逐檔 sha256 完全相同** |
+| F6 閘門覆蓋面 | 舊閘門 `test_finish_129_drill.py` 的 **22 條斷言逐條對照**新閘門 `test_deploy_129_pack_drill.py`，**未涵蓋 0 條** |
+
+→ 據此**刪除 `finish_129/`（含 wheels）與 `test_finish_129_drill.py`**；`test_d48_nightly_drill.py` 的 import 改指
+`deploy_129/`；`nightly_update.py` 錯誤訊息裡的「finish_129」改為「deploy_129 雙擊包」。
+
+**★比對器自己的紅向實證（`tools/compare_129_packs_redproof.py`，**8/8 綠**）**——稽核 A3 判紅逼出來的：
+一個從未紅過的比對器可能根本沒在比對，而它的結論是「可以刪掉一個包」。做法：從 git 歷史把已刪的
+`finish_129/`（**22 檔**，機械找最後一顆帶它的 commit `963f614`，不寫死 sha）還原到**拋棄式副本**，
+再對現行包做四種破壞，**每種都必須讓比對器判紅、還原後回綠**：
+
+| 破壞 | 應紅的項 | 實得 |
+|---|---|---|
+| D1 主鏈拿掉 `register_nightly_schtask` | F2 | **紅** ✔ |
+| D2 拿掉退出碼 4（憑證缺席專用）| **F3-4** | **紅** ✔（見下）|
+| D3 刪掉一個離線 wheel | F4 | **紅** ✔ |
+| D4 `.bat` 換成裸 LF | F3-3 | **紅** ✔ |
+| **D5** 把新閘門的一條**被涵蓋斷言**拿掉（模擬涵蓋消失）| **F6** | **紅且指名未涵蓋條目** ✔ |
+| 全部還原（含 D5）| 無 | **回綠** ✔（證明不是調成永遠紅）|
+
+★**D5 是稽核第三輪逼出來的（判得對）**：F6（「舊閘門 22 條斷言逐條涵蓋、未涵蓋 0 條」）
+**是本批刪掉 22 條閘門斷言的唯一憑據，而它從未紅過**——正是 R6「斷言若從未紅過，它可能根本沒在測東西」，
+何況 D2 才剛證明這個比對器會對某些缺口一聲不吭。現已補上：**F6 會紅、會指名、還原後回綠**。
+（紅向總計 **12/12 綠**。）
+
+★**D2 逼出一條真斷言**：第一版期望「F3-1 必紅」，**跑出來是綠的**——因為 F3-1 只驗「舊包有的新包都有」，
+而退出碼 4 是**新包自己新增的**，拿掉它舊包不會少任何東西 → **比對器一聲不吭**。
+→ 因此新增 **F3-4（新增能力的存在性斷言：退出碼 4 ＋ `_credcheck.py` 在場）**。
+**紅向不是儀式，它當場抓到比對器的真缺口。**
+
+**桌面實跑複驗（A1 要求的輸出）**：`Get-ChildItem 桌面 -Directory | ? Name -like *129*` →
+**只有 `deploy_129`（24 檔）**，`finish_129` 與退役備份皆不在（內容仍可由 git 歷史取回 `git show 963f614:finish_129/…`）。
+
+## ④ DS-04 版本制接線（`test_ds04_versioning.py` **25/25 綠**，合成庫零真資料）
+
+**M021 基石**以 `git cherry-pick 77494fd` 併入本分支（**內容一字未改**，跨分支同 id 同內容）。
+
+| 規格 | 實得 |
+|---|---|
+| 匯入**必填版本名** | 沒填 → 擋下並講清楚原因，且**一列都沒進去**（不是先寫再說）；**重名**也擋（版本不覆蓋版本）|
+| 匯入＝**建立一個版本** | 第一次建「第1版」2 列 → 第二次建「第2版」2 列；★**第1版仍是 2 列**（舊行為 `DELETE FROM ds04_orders` 會變 0）＝**七月被蓋掉的坑從根消失** |
+| **現用版驅動全鏈** | 現用＝第2版時 編製表 Σqty=**1049**、明細 2 列；切回第1版 → Σqty=**300**、明細換成第1版的 ART。★**紅向**：同一端點在兩版之間給出**不同**數字（證明切版真的驅動了鏈）|
+| 月參**隨版本** | `working_days`／`daily_hours` 存 `ds04_version`（源頭欄）；寫入留痕；非數字/負數擋下 |
+| **fail-loud** | 未填 → `working_hours`／`total_manhours`／`planned_eff`／`actual_eff` **全部 None**，`missing_params` **指名**（「當月工作天（版本「第1版」）」…），`param_source=ds04_version`。★**紅向**：填 26×9.5 → `working_hours=247`；再清空 → 又回 None＋指名 ⇒ **None 不是恆值、也不是壞掉** |
+| ★移除靜默預設 | 原本 `working_hours` 缺值時**默默用 239.5**（R12 明文禁止：拿別的月份的數字算這個月，看起來完全正常）→ 已改為 fail-loud |
+| 前端（**本尊 5000 真瀏覽器真動線**，D-46①②③；稽核第五輪判 A1 紅要求）| 見下「前端 USER-SIM」|
+
+**前端 USER-SIM（本尊 `127.0.0.1:5000`，真形狀沙盒；D-51 驗本尊、D-46 真動線）**：
+★**本尊原本只有 1 版無法真切版**（稽核第五輪 A1 判得對）→ **當場在本尊建了第 2 版**再真切，驗完清除：
+
+| D-46 三項 | 真動線實得（真點，非渲染計數）|
+|---|---|
+| ②真實動線 e2e | 在本尊 API 建第 2 版（`versions 1→2`）→ 頁面版本選單**真的派 `change` 事件**切到第 2 版 → **現用版 `1→2`**、明細 stat **「共 1454 筆／1,045,870 雙」→「共 0 筆／0 雙」**（第 2 版無訂單）＝**切版真的驅動了整份資料集**；再切回第 1 版 → 回 1454 筆 |
+| ②月參 fail-loud 真反映 | 對第 1 版寫月參 26×9.5（走 `version/params`，＝徽章 `editVersionParams` 內部那條）→ 頁頂徽章由 **🔴「月參未填：當月工作天、每日工時」** 變成 **「工作天 26 × 每日 9.5 小時」**；清空後還原 |
+| ①全按鈕真點 | ds04 頁 handler-liveness 掃描 **3096 個互動面，可見死鈕 0**；版本選單 `onchange=onVersionChange()`、月參徽章 `onclick=editVersionParams()` 皆綁到真函式 |
+| — | **0 pageErrors**；截圖 `screenshot-1784864860050-2.jpg`（頁頂：版本「既有匯入(補標)(1454 筆)」＋「工作天 26 × 每日 9.5 小時」）|
+
+★**未驗項（據實記，D-51）**：`editVersionParams` 用 `window.prompt` 取值，**headless 自動化填不了對話框**
+→「點徽章→彈框→輸入」那一步的**對話框互動**未真點（值寫入那條已用 API 走過）。**建議改成頁內 inline 輸入**
+（prompt 在無人值守下本就不該用，屬 D-46 死鈕風險）——已列本段待辦。測試建的第 2 版與月參**已清除**，沙盒回單版展示態。
+
+**沙盒（真形狀）套 M021 的零損失實證**：套用前後 `ds04_orders` 列數 **1,454**／Σqty **1,045,870**／
+distinct art **324** 三項**完全相同**；1,454 列**全部**補標到「既有匯入(補標)」版且該版為現用版、**未標 0 列**。
+本尊 5000 真瀏覽器實得：版本清單 1 版（1,454 筆）、現用版缺項**指名**兩項、
+`/api/bianzhi/summary` 的 `working_hours/total_manhours/planned_eff` **皆 None**、編製表仍 **246 列／Σqty 1,045,870**。
+
+## ⑤ SUM_C2B 六區塊全做（中樞裁定 2026-07-24 第 1 項；隊列第 2 項）
+
+**版面來源＝Jim 原始檔本人**（唯讀反解，真值不入 repo）：沙盒庫 `ie_sheet_data` 的 `SUM.C2B ` 表
+（**36 個 header 有這張表**，取列數最多者為版面樣本）。實得骨架（數字一律遮罩後才看）：
+
+| 區塊 | 原始檔列 | 內容 |
+|---|---|---|
+| ① 表頭資訊 | 1–9 | 越/英/中三語：鞋型名／Article／材料／季節／Category／顏色／平均尺寸／大底編號 |
+| ② 四部門產能 | 10–17 | 裁断部／针车部／成型／**大底课** ×（標準產量 Target Output／人員 No.of Operators／效率 PPH）＋ TCT 列 |
+| ③ Offline Labor | 18–22 | 外移工序清單（單位／流程名稱／TCT／EOLR／人員）|
+| ④ 部門 MP/E-PPH | 24–31 | 左表 部门｜MP｜E-PPH、右表 部门｜MP｜PPH；列：Cutting+Stitching／Assembly／Stockfitting／CSA／C2B（**保留**）|
+| ⑤ 簽核 | 33 | Production Manager／Production tech Manager／Production Senior Manager／Executive vice general manager |
+| ⑥ 製表複核 | 41–43 | IE prepared by／ME/IE Checked by |
+
+**實作與實得（本尊 5000 真瀏覽器，真形狀 header）**：畫面渲染 **7 個區塊標題**（六區塊 ＋ 待定義清單）、
+**6 張表**、**6 個簽名欄位**、**19 格「待定義」**、三語表頭齊（`Bộ phận pha cắt`／`Cutting Section`／`裁断部` 同時在場）、0 pageerror。
+
+**依裁定的留白／待定義（不取數、不推算、不預設值）**：
+
+| 項 | 行為 | 為什麼不給數字 |
+|---|---|---|
+| **大底課（Stockfitting／STF）** | Block② 三欄、Block④ Stockfitting 列 **一律 None**，標 `frozen` | **把它當 0 也是一種預設值**，而 0 會一路加進 CSA/C2B/總計，**看起來完全正常**（D-23 STF 凍結 ∪ 本次裁定「先空白不動」）|
+| **Block② 總計（Total PPH／TCT）** | **待定義** | Jim 原始檔的 Total **含大底課**；少算一段的合成 PPH 會偏高且看不出來 |
+| **Block④ C2B 列** | **待定義** | C2B ＝ CSA ＋ 大底課；大底課空白 → C2B 不成立。**CSA（不含大底課）照算**：實得 MP **87.5134**／PPH **1.371** |
+| Block① 顏色／平均尺寸／大底編號 | **待定義** | 資料模型**沒有這三個欄位**（來源未定）——不從別處猜 |
+| Block④ E-PPH／Diff／Eff | **待定義** | 目標效率 0.8 來源未定（JIM_QUESTIONS S-1）|
+
+**待定義清單（單一清單，交中樞）**：後端 `get_ie_sum` 回 `pending_fields`，**7 項**，
+畫面最下方原樣列出（不是散在各處的問號）。**STF 現行邏輯零觸碰**（D-23）。
+
+**★六區塊的紅向實證（`test_sum_c2b_blocks.py`，**17/17 綠**）**——稽核 A3 判紅逼出來的
+（「渲染出來了」不構成證據，沒有紅向的話可能只是把畫面調成永遠有東西）：
+
+| # | 斷言 | 實得 |
+|---|---|---|
+| ③ | ★**關鍵區分：大底課「有資料卻刻意不顯示」**（若不驗這條，「空白」與「本來就沒資料」長得一模一樣）| 側算該 header 的 stf：**28 列／人數合計 39.0／工時合計 663.3** ⇒ **有資料**；端點仍回 `None` ⇒ **空白是裁定造成的** |
+| ④ | ★紅向：「待定義」**不是全表恆定** | cutting **7.28**／stitching **29.0**／assembly **33.0** 都有數字；**CSA mp 69.2801／pph 1.732** 算得出來 ⇒ 留白是**針對性**的 |
+| ⑤ | ★紅向：Offline Labor 區**不是恆有內容** | 對一個**沒有外移工序**的 header → `block3 = 0 筆`；樣本 header → 有內容 ⇒ 兩相對照 |
+| ⑥ | 待定義清單**只有一份**且逐項對得上留白位置 | 7 項，涵蓋 Block1／Block2 大底課／Block2 總計／Block4 |
+
+★**⑤ 當場抓到一個真缺陷並已修**：原本 Block③ 會把 `get_ie_cell_data` 列出的**空殼 zone**（0 人 0 工時）
+也列進去 → 對一個**根本沒有外移**的鞋型也會印出四行 0。**「有外移 0 人」與「根本沒這道工序」在畫面上長得一模一樣。**
+→ 改成只列「人數或工時任一 > 0」者。
+
+---
+
+# PACK129-MODELKEY：129 雙擊包重建 ＋ Model 為編製表取數鍵（中樞令 2026-07-24 兩項同級最高；分支 `jim-feedback-integration`）
+
+**批目標**：Ａ 依現行核可 release 重建 129 雙擊包（單一通道更新鍵／D-48 夜更註冊／**憑證自檢**／離線 wheels／
+安全鏈失敗自動還原），鏡像 129 真跑雙擊 → 真按更新鍵四劇本全綠、每條附紅向。
+Ｂ 編製表**取數鍵改 Model**（①ART→Model、鞋名僅顯示 ②合併＝同 Model 且 FOB C/S/A 相同 ③未指派 Model 標「未分類」不合併）。
+
+## Ａ. 129 雙擊包（驗收：`test_deploy_129_pack_drill.py` **68/68 綠 0 紅**，最終複跑）
+
+**包＝產生式，不手維**（D-42）：`build_129_pack.py` 依中樞閘產出。實得：`origin/main:RELEASE_GATE.json`
+**approved_commit=`751bd95`／approved_branch=release**，`origin/release` tip **`751bd95`** → **三 sha 一致**；
+目標版 **12 項必備檔全在**；產出 **5 驅動檔 ＋ 18 個離線 wheel ＋ `MANIFEST.json`（逐檔 sha256）**。
+桌面包：`C:\Users\user\OneDrive\Desktop\deploy_129`（MANIFEST target_commit=`751bd95`、gate_aligned=true）。
+
+**鏡像 129 的四個同形維度（缺一則本場無舉證力）＋ 第五個**：
+①**舊樹 `16ccdff`**（比 blob 指紋 `dcd223e19db9`，非 commit sha）②**沒有 flask 的乾淨 venv**（進場前 `import flask` exit 1）
+③**看門狗在跑**（部署後仍在，pid=21964 ＝安全鏈停它又起回來）④**真尺寸真形狀庫**（`me129_atlas.db.db`，
+實測 ie_process=**10,295**／actual-header=**18**／Σ=**1836.18**）⑤**真的用雙擊姿勢跑 `deploy_129.bat`**（`cmd /c`，非直接呼叫 python）。
+
+| 項 | 實得（真跑，非「應該會」）|
+|---|---|
+| 雙擊本身 | exit **3**、畫面 `[OK] 主要工作成功`；**退出碼 3 的唯一原因＝等排程回報**（見未驗項），其餘收尾全綠 |
+| 憑證自檢 | `0-6 憑證自檢：這台有鑰匙、遠端讀得到 — ls-remote rc=0，讀到 1 個 release ref（0.1s）` |
+| 離線 wheels | `pip --no-index --find-links wheels` exit 0；★**前後對照**：同一支 python 進場前 import flask **失敗** → 部署後 **flask 3.1.3** |
+| 橋接 | HEAD → 鏡像核可版 **`7a27f57`**；健康頁真 HTTP **200**（隔離 port 5797） |
+| 零損失 | 部署前後三指紋相同（10,295／18／1836.18） |
+| 每日備份排程 | `schtasks /query` rc=0 且指向 `atlas_backup_task.bat` |
+| D-48 夜更排程 | rc=0、指向 `nightly_update.bat`、**UserId=`S-1-5-21-…-1001`（非 SYSTEM）**、**LogonType=InteractiveToken** |
+| 更新鍵 | 包**自己真的按了一次**：`8-3 POST /api/system/update → HTTP 200 triggered=True task=…`；排程指向的命令列＝`nightly_update.bat`（＝下面四劇本跑的同一支） |
+| 單型性 | 第二次雙擊 exit 3、分支橋 `no-op`、零損失、健康頁 200 |
+
+**真按更新鍵四劇本（每條都附紅向）**：
+
+| 劇本 | 實得 | 紅向實證（抽掉就會紅）|
+|---|---|---|
+| **Ａ 已最新** | `result=no-op`、reason=`already_current`；HEAD 未動、指紋未動、服務 200 | **把排程刪掉再按 → HTTP 503 `blocked_by=trigger`（明講叫不動，不是靜默綠）**；重註冊後恢復 |
+| **Ｂ 有新版成功** | `result=success`、`7a27f57 → e8ea84f`、健康頁 200、**資料零損失**（指紋同上） | 同一條鏈在「沒有新版」時回 `no-op`（劇本Ａ 實得）、有新版才 `success` → 證 result **不是恆等字串** |
+| **Ｃ 中途失敗自動退回** | 新版帶**真的會爆的 migration**（非 monkeypatch）→ `result=failed`＋`rolled_back=True`；HEAD **退回 `e8ea84f`**（沒停在壞版 `4f41517`）；**指紋不變**；服務仍 200 | ①**指紋偵測器有牙**：拋棄式副本改一格 → Σ **1836.18 → 1837.18** 立刻翻紅 ②乾淨新版是 `success`、帶炸彈才 `failed+回滾` → 證回滾**不是「永遠回滾」** |
+| **Ｄ 憑證缺席明講不亂動** | 按鍵鏈：`result=failed`、`reason=fetch_failed`；**HEAD 未變、指紋未變、服務 200**；自檢頁把它顯示成「鑰匙失效」（`selfcheck.html` 含 `isKeyLost`＋鑰匙字樣）。包層級：把 origin 指到取不到的遠端雙擊 → **exit 4（零動作專用碼）**、整頁印繁中「30 秒補法」卡、**HEAD 與指紋與進場前完全相同**、服務不受影響 | 同一支自檢在 origin 正常時判 ok 並讓部署一路跑完（exit 3）、取不到才印卡退 4 → 證自檢**不是「永遠擋」** |
+
+**★未驗項（據實記，不宣稱可用）——「Windows 派工 `/it` 排程」在機器 A 結構上驗不到**：
+機械探針（本場前提⑦、可複跑）：建一個 `/ru <本機使用者> /it` 的 schtask 指向只寫一行 log 的 .bat → `schtasks /run`
+→ **執行體一個字都沒跑**，`Status: Queued`、`Last Result: 0`（等 20s）。我的工作階段確實是互動階段
+（`SessionId=13` ＝ explorer 的 SessionId、Schedule 服務 Running）。
+→ 故四劇本改跑**排程 XML 裡那條命令列**（`nightly_update.bat`，且本場已斷言排程確實指向它），
+`途徑=direct`；**「按鍵→schtasks /run rc=0」與「執行體真跑四劇本」兩段都真測，中間那段 Windows 派工未測**。
+真 129 條件不同（ie5 本人登入坐在該機），**但不得拿本機的綠去宣稱 129 派工可用**（R21 換環境視同未測）。
+已回寫 `00_HANDOFF/MACHINES.md` 機器 A 段（R21 回寫義務）。
+
+## Ｂ. Model 為編製表取數鍵（驗收：`test_model_merge_key.py` **28/28 綠 0 紅**，真形狀資料）
+
+**Model↔ART 對照的來源＝DS-02 報價表**（D-54③「先挖原始檔，缺才問 Jim」）。真形狀庫實得（唯讀探測）：
+`ds02_fob` **1,903 列**、`model_no` 形狀 `AAA99`（如 OQR44）**682 個唯一值**、鞋型名 **251 個**、
+★**88 個鞋名對到多個 `model_no`** ＝同名異 Model 的直接證據；**art→model_no 零衝突**；
+ds04 訂單 324 個 art 中 **321 個（99.1%）查得到 model_no**。
+
+| 規則 | 實得（真形狀，非合成）|
+|---|---|
+| ①取數鍵＝Model | 每列必帶 `model_key` 或標 `unclassified`（**沒有第三種狀態**，246 列逐列驗）；鞋名降為顯示 |
+| ②同 Model 且 FOB C/S/A 相同才併 | 合併列 **123** 列，**違規 0**（任何一列都不含兩個 Model、且 C/S/A 完全相同、C/S/A 未知者不混入）|
+| ③未指派 Model → 未分類、不合併 | 未分類 **4 列**（1.6%），**每列只有一顆 ART** |
+| 列數變化 | **434 個 (lean,ART) → 246 列**；★舊鍵 (lean,鞋名) 只有 **137 列** ＝ 原本把不同 Model 併在一起 |
+| 零損失 | Σqty **1,045,870**，改造前後**完全相同**（合併只改分列，不改量）|
+| 挖對照（可逆、留痕）| 建 **682** 個 Model、指派 **564** 顆 ART、**衝突 0**、`model_transfer_log` 逐筆 **564 筆**；**重跑 no-op**（建 0／指派 0）；**永不覆蓋人指派過的歸屬** |
+| 手填值（M023）| 鍵改成**合併群鍵**（`M:<model_key>\|csa:c/s/a`／`M?:…`／`U:<art>`）；舊表 `bianche_model_manual` **原地保留只讀**（R2 只加不改）|
+
+**紅向實證（A3）**：
+- **②**：真資料裡確實存在「同鞋名、不同 Model」的群 **31 群**（最多一群含 **10 個 Model**）→ 改造後
+  **舊 31 列 → 新 121 列**（舊鍵只會有 1 列）；違規群數 **0**。
+- **③**：改造前（清空歸屬）**434 列全部未分類** → 挖對照後未分類降到 **4 列** ＝ 證「未分類」**不是恆真**。
+- **M023 鍵**：同鞋名兩列各寫 A=11／B=22 → 重讀各自為 11／22（互不覆蓋）；★**用舊鍵（鞋型名）寫 99
+  → 兩列都不受影響（仍 11／22）**＝ 證舊鍵的值不會再滲進來。
+- **前提自建**：本測試會先把工作副本的 Model 歸屬**清成 NULL** 再測（第二次跑時沙盒已被 USER-SIM 指派過，
+  不重置就會拿到假紅）——**前提要由測試建立，不是碰運氣**。
+
+**本尊 USER-SIM（D-51 驗本尊；`127.0.0.1:5000`，真形狀沙盒庫 `env=test`）**：HTTP 12/12 綠
+（登入→挖對照前 434 列全未分類→乾跑 682/564→真跑→246 列／未分類 4／合併 123／Σqty 不變／Model 清單 683）。
+**真瀏覽器（Chrome）實頁**：`.badge-model` **242 個**、`.badge-unclassified` **4 個**、表頭＝`Model / 鞋型 / ART`、
+**0 pageerror**；★**真動線**：同鞋名兩列（Model **OQZ86** vs **ONS77**）在畫面上分別填 **41／82** → 觸發 blur →
+重讀 API **各自為 41／82**（同名不同 Model 互不覆蓋）。截圖見下方檔案清單。測試值用畢已清除（沙盒回乾淨展示態）。
+
+## 零損失口徑（R10）
+
+- Ａ：比「跑完前後三指紋相同」，**不比某個定值**（fixture ＝ ME129 較早期快照 10,295／18／1836.18，
+  **不等於現場現值**）。期望值來自**現場當下實測**，未寫死。
+- Ｂ：比「合併前後 Σqty 相同」（1,045,870，取自受測庫當下實算）＋ **逐列重算合併鍵**獨立驗證，
+  **不比某個寫死的列數**；列數（434/246/137）是**印出來給人看的口徑對照**，不是斷言門檻。
+
+## leak 舉證（R1／R9；★commit 前掃工作樹）
+
+詞庫 `D:\smartpn-secrets\leak_vocab.txt`（repo 外）**279 詞**；對本批**全部 11 個新增/修改檔**逐詞掃描
+（`FIELD_LINEAGE.md`／`bianche.html`／`deploy_129/OPERATIONS_129.md`／`deploy_129/deploy_129.bat`／
+`flask_backend/app.py`／`flask_backend/database.py`／`build_129_pack.py`／`deploy_129/_credcheck.py`／
+`deploy_129/_pack_main.py`／`test_deploy_129_pack_drill.py`／`test_model_merge_key.py`）→ **TOTAL HITS = 0**。
+`data_leak_gate.py` 對 push 範圍 **4/4 ALL GREEN**。真值只在 repo 外（沙盒庫／fixture／scratchpad），
+本批**未把任何真名、真庫、真報表寫進 repo**；`migrate.py` 一個位元都沒有動到既有 M 號。
+
+## 分流（A6）
+
+**②類，全程 HELD**：未 merge main、未推 release、**未碰真 129**、未 push。
+`RELEASE_GATE.json` **一個位元都沒改**。桌面包只是**本機檔案**，不是部署動作。
+既有閘門檔（`data_leak_gate.py`／`hub_audit.py`／`breaker_gate.py`／`hub_gate.py`）**一行未改**。
+
+## 據實發現（不粉飾）
+
+1. **本機 5000 本尊服務進場時是死的**（非本批造成，但本批修好了）：`flask_boot.log` 實得
+   `[X] 開機守門：DB schema 落後` — 缺 `model`／`model_transfer_log`／`ob_articles.model_id`（＝M022 未套）。
+   看門狗連試 5 次失敗後 `giving_up`。→ 跑 `python flask_backend/migrate.py` 補 M022/M023 後可正常啟動。
+   **來源動作入帳（R22）**：這是**前一批把 M022 寫進碼、但沒對本機庫跑 migrate** 的後果，不是漂移。
+2. **`.bat` 用裸 LF 寫出來，cmd 會把三態分流整段吃壞**（本場第一輪實得）：畫面把 `echo` 的內容當指令跑、
+   退出碼直接 1，**看起來像包壞了**。既有 `.bat` 皆 CRLF。→ 已修，並在演練加**機械斷言**（前提②c）擋回歸。
+3. **cp950 家族第三咬**：用 PowerShell `Get-Content`/`Set-Content` 回寫 UTF-8 檔（`bianche.html`）
+   → 中文全毀（`-Encoding UTF8` 則多出 BOM）。**已 `git checkout` 還原並改用編輯器重做**。
+   → 教訓入帳：**UTF-8 檔一律不要走 PowerShell 文字回寫**（同 R7 家族：後果不是字醜，是內容毀損）。
+4. **舊的兩支 129 驗收閘門對的是「單一通道之前」的合約**（`test_deploy_129_drill.py` 演練4/6 斷言
+   `POST /api/system/update` 回 200 `already_current`；`test_finish_129_drill.py` 同）——release 早已改成
+   「按鍵只觸發排程」，故這兩支**現在對著 release 跑會紅，且是假紅**。**本批未自行刪改**
+   （閘門異動屬②類／D-32）→ **列 PENDING 請中樞裁**：更新或退役。
+5. **`finish_129/` 與 `deploy_129/` 內容重複**（`_deploy_129.py` 兩份 blob **完全相同** `e648013…`）
+   ＝ D-42 帳本單一表述律的形狀（其中一份必然先腐爛）。**本批未自行刪**（同上）→ 併第 4 點請中樞裁。
+6. **`manual_ambiguous` 一開始的處置過於保守**：先前版本把分列後對不上的手填格**鎖死**，
+   真形狀庫實得 **161/246 列被鎖**（＝大半個編製表不能填）。→ 這才是為什麼補了 **M023 群鍵手填表**：
+   鍵對了就不必鎖。現行行為：淡黃底提示「請重填」但**可以填**。
+
+## branch + commit（A7）
+
+- 分支 `jim-feedback-integration`（自 `sumc2b-redo-dropdown-fix` 開；base `origin/main` = `b270026`）。
+- 本批新增/修改 **11 檔**：`build_129_pack.py`（新）／`deploy_129/{deploy_129.bat,_pack_main.py,_credcheck.py,OPERATIONS_129.md}`／
+  `test_deploy_129_pack_drill.py`（新）／`test_model_merge_key.py`（新）／`flask_backend/{app.py,database.py,migrate.py}`／
+  `bianche.html`／`FIELD_LINEAGE.md`／`00_HANDOFF/MACHINES.md`。
+- **M 編號 M023**：跨**全部 55 個本地+遠端分支**盤點 `migrate.py`，最大為 M022（本分支）／M021（car-versioning）
+  → M023 未被占用（R19 跨分支唯一，機械比對）。
+- 證據檔（repo 外，scratchpad）：`pack_drill_final.log`（68/68）、`pack_drill_run3.log`（67/68，含被修掉的那條）、
+  Chrome 截圖 `screenshot-1784858663090-0.jpg`。
+
+## 附：中樞令二輪第 5 項（b3 樓面確認清單 24 筆）——**先自證能不能推導**
+
+**① 推導可行性實測（`ie_ver_b3_eolr_derive_probe.py`，唯讀、不裁決）**：
+基準庫實得 —— 有 actual 的 header **140** 個，**需 Jim 確認 24 筆**（衝突 **15**／標題不可解析 **9**，
+與原清單筆數一致）。四種**獨立於兩軸**的證據逐一試：
+
+| 證據 | 能給出明確值 | 據實說明 |
+|---|---|---|
+| E1 `ob_epph` 每小時產能 | **1 / 24** | 該筆的值與兩軸都不符 → 不能拿來裁 |
+| E2 裁斷段反推（人數×3600÷Σ工時）| **0 / 24** | ★**前提已斷言：24/24 都真的算得出來**（非未跑）；實得落在 **7.6–23.6**，與 60／120 差一個量級 ⇒ **裁斷實際人數與理論式不同口徑**，此路不通 |
+| E3 同 ART 的其他 header 兩軸一致 | **0 / 24** | 這些 ART 沒有其他已定案的 header |
+| E4 原始頁面文字（非標題欄）| **0 / 24** | `ie_sheet_data` 裡再找一次 `Prs/Hour` 樣式，無命中 |
+
+**★結論：可自行推導 0 筆／推不出 24 筆 → 這題取消不了，仍需 Jim。**
+（★方法學實得：E2 第一版用 `zone LIKE '%裁断%'` 猜，真值是「裁斷機」→ **E2 從未真的跑過**，
+卻在報告上長得像「算過但沒結論」。改用 `segment='cutting'` 並補**前提斷言**才敢下結論——
+**「沒跑到」和「推不出」是兩件事，混在一起就會拿假證據去取消一個真問題。**）
+
+**②b 白話版已依中樞裁定（2026-07-24 第 3 項）補「建議值**及理由**」**：每列的理由只寫**能舉證的事實**、
+不替 Jim 選——衝突者寫「系統值與標題對不起來（標題寫 X）。**建議先維持系統值，因為現在的編製表就是用它算的**；
+若標題才對，改過來會讓這型的裁斷人數變成 N 人」；標題無法解析者寫「標題上沒寫每小時幾雙，只有系統值可依據」。
+實得樣本（去識別化）：某列 系統 **120**／標題 **60** → 若 60 ＝ **107.8 人**、若 120 ＝ **215.6 人**（差一倍，寫在同一列給他看）。
+
+**② 白話版清單已產出（`ie_ver_b3_confirm_list_plain.py`）**：
+**24 筆、一頁繁中**，每筆寫明「這是什麼／為何要你確認／**選錯會怎樣（用這一型自己的數字：
+若 60 → 裁斷 X 人；若 120 → 裁斷 2X 人）**／建議值（＝系統現在正在用的值，不替他選）」，
+勾選欄 ☐60 ☐120。**只讀不寫**，未動 `ie_eolr_confirm` 任何一列。
+★**含真實鞋型名 → 落 repo 外**：`D:\smartpn-secrets\real_db_for_recon\b3_confirm_list_plain_20260724.md`
+（61 行、24 列）。**依中樞令：交中樞核對後才給 Jim。**
+
+## 下一步（不寫「已完成」）
+
+① 稽核（`hub_audit.py --batch PACK129-MODELKEY`）→ ✅ **PASS（全票 A1–A7，blocking 空）**。
+② **[②類等中樞放行]** merge main／推 release／
+把桌面包交給 Jim 傳 129。③ 中樞裁：舊兩支 129 閘門（更新或退役）＋ `finish_129/` 與 `deploy_129/` 去重。
+④ 中樞令二輪其餘項（SUM_C2B 六區塊／b3 24 筆先自證可否推導／版本制接線／續測七項）續做。
+
+---
+
+# JIM-FEEDBACK-V2：真形狀沙盒 ＋ Model 車 v2 ＋ IE 明細智慧分區（中樞令 2026-07-22 Jim 三點回饋；分支 `jim-feedback-integration` @ `4a489d4`）
+
+**批目標**：Jim 看沙盒後三點回饋——①沙盒換真形狀資料 ②IE 明細智慧分區＋欄寬紀律 ③Model 車 v2 提最前。完工上沙盒供 Jim 判。
+
+## 各項綠紅（實得數字，真 5000 沙盒實測）
+
+**① 真形狀沙盒（🟢）**：`D:\smartpn-secrets\sandbox\me129_sandbox.db`（me129 快照可寫副本，repo 外、烙印 test、jim/admin123；正式庫零觸碰、真資料不進 repo）。真規模 **ob_header 199、ie_process 10,295**（cutting8247/stitching898/assembly782/stf368）、19 zones。沙盒 5000 `/api/ie/list` 回 **97 筆真模型**。
+
+**② Model 車 v2（🟢，含真資料 bit 指紋）**：
+- 後端 M022（純加法零觸碰）＋API（manager 守門）＋前端（Model 欄/新增 Model/左鍵移轉：同鞋名優先/可跨/可新建/可批次/確認框 X→Y）。
+- ★**真資料 live 移轉 bit 指紋斷言**：header 58（578 列 ie_process）移轉前後 sha256 **BIT-IDENTICAL**、移轉後 model 成員即含該 ART（報表歸屬即換）、**反向後仍 BIT-IDENTICAL**。同鞋名多 Model 隔離（後端自測 OQR44/NJL61）。
+- 5000 實測：Model 欄在、新增 Model 鈕在（admin）、移轉對話框可開。
+
+**③ IE 明細智慧分區＋欄寬紀律（🟢，真 5000 header 58）**：
+- 兩層表頭 family＝**3**（【工序】/【時間】/【產出】）；工序名稱欄**凍結**（position:sticky）；sticky thead；數字右對齊。
+- **欄寬紀律**：數值欄統一 `.col-num` 64px（實測 正常時間/寬放/標準時間/理論人數/實際人數 皆 64.00px，±0）；文字欄 `.col-text` 換行不撐滿；設備種類 `.col-equip` 120px。清單見下。
+- **免橫捲**：zone-body scrollWidth==clientWidth（1562==1562；need=false）→ 輸入不需橫捲。
+- **縮放 80/100/150%**：數值欄等寬（51.19/64/96px 全等）＋名欄凍結 皆成立。
+- 空區塊自動摺疊（實測 電腦針車 0 工序、折邊組 0 工序 收合 ▶）；次要欄（理論人數/生產目標）勾選可隱。
+- **下拉修沿用**：44 針車列 elementFromPoint std 格 **0 violations**（不彈機種選單）。**SUM 頁沿用**：零 offline 元素、Block2 在。**0 pageError**。
+
+## 欄寬紀律清單（中樞令入 STATUS）
+- **窄數值 `.col-num`(64px,右對齊,nowrap)**：正常時間/寬放%/標準時間/生產目標/理論人數/實際人數 ＋自審裁斷類比 層數/件數/刀數H。
+- **寬文字 `.col-text`(換行)**：工序名稱(＋凍結)/部件素材。**中等 `.col-equip`(120px)**：設備種類。
+- **次要可折疊**：理論人數/生產目標。
+- **裁斷段**：維持既有 4 列三語表頭（不加 family 帶避免破 colspan）＋sticky thead＋空區折疊；數值欄沿用既有 min-width（刻意保守，generic 段為紀律完整落地處）。
+
+## 紅向實證（A3；未紅過的斷言不算證據）
+- **Model bit 指紋偵測有牙**：對 header 58 的 ie_process 做**單欄變動**（row0 standard_time +0.001）→ sha256 由 `dd4f4dd9f06d87fa` **翻成** `ae675fd7fee93743`（跨 header 58≠59 亦不同）→ 證指紋非恆等、任何 ie_process 變動都會被抓。故移轉後仍 BIT-IDENTICAL ＝**真的沒動 ie_process**（非「偵測器永遠綠」）。
+- **欄寬紀律有牙**：前端紅向——把 `.col-num` 寬度改回 auto → 五欄實測變 **137/137/57/57/164.5px 不等**，等寬偵測器 **FAIL(報紅)**；還原→回 64px 全等。證「64px 全等」非永遠綠。
+- **免橫捲與欄寬同源**：免橫捲偵測 `need=false`（1562==1562）；上項破壞 col-num 使欄撐寬時，橫捲 need 會翻 true（欄寬↔橫捲同一因），故免橫捲斷言亦有對照紅向。
+- **下拉不彈選單**：本批注入合成覆蓋 select → elementFromPoint 偵測器仍**報紅**（有牙，前端子代理 red-line）；原批另有修前 reproduced=true(8 壞命中)→修後 0 的雙向紅。
+- **SUM 零 offline**：本批 offlineFound=[]；原批紅向＝注入「折边 外移 offline」列 → 偵測器報紅（有牙）。
+
+## leak / 分流 / 部署
+- **leak（本批 HEAD `4a489d4` 全變更檔，自給自足）**：`git diff --name-only b270026..4a489d4` 得 **7 檔**——`FIELD_LINEAGE.md`／`STATUS.md`／`flask_backend/app.py`／`flask_backend/database.py`／`flask_backend/migrate.py`（含新 M022）／`ie_cell_detail.html`／`ie_interface.html`——**逐 279 詞掃全部 0-hit**（TOTAL HITS=0）。真值只在 repo 外沙盒庫 me129_sandbox.db，未入 repo/git。
+- **分流 ②類全 HELD**：分支僅本地 commit，未 merge main/release、未 push、未碰 129。
+- **沙盒部署（機器A 5000，中樞授權）**：停舊合成沙盒→起 serve.py 於 5000（`ATLAS_DB=me129_sandbox.db`、`ATLAS_DB_KIND=test`、branch code）；serve init_db 未套 M022→已顯式 migrate 補 M022 後啟動（release_gate schema_ok=True）。`/api/health` env=test、version 1.6/751bd95、橫幅真顯示。截圖 `scratchpad/verify5000_out_detail100.png`（含分區/凍結/空區折疊/真資料）。
+
+## branch + commit
+- `jim-feedback-integration` @ **`4a489d4`**（自 `sumc2b-redo-dropdown-fix` 開，cherry-pick Model 後端 fa55926）：SUM 重做 ∪ 下拉修 ∪ Model(M022) ∪ 明細分區。改 `migrate.py`/`database.py`/`app.py`/`ie_interface.html`/`ie_cell_detail.html`/`FIELD_LINEAGE.md`。
+
+## 待 Jim 回覆：本批追加（不阻塞；★權威表在文末那一份，本段只是本批的補充）
+- S-6 **報表深綁 Model**：目前 Model 為歸屬層，IE 列表/成員即時反映；bianzhi/allocation 仍以 ob_articles.header_id 派生、ds04.model_name 文字標籤（移轉不改其數字＝內容 bit 不變）。是否要 bianzhi/allocation 改以 Model 分群？（allocation_item 為物化快照，需顯式重算）→ 待 Jim/中樞定，屬 Car B 深綁範圍。
+
+## 下一步（不寫「已完成」）
+① 真 5000 沙盒四項全綠（真資料/Model bit 指紋/分區欄寬/下拉+SUM 沿用）→稽核（hub_audit --batch JIM-FEEDBACK-V2）→通知中樞供 Jim 判畫面。② Car B 版本制（M021 已在 car-versioning，待 cherry-pick+接線）續後。③ 併 main/release、推 129 **等中樞放行**。
+
+---
+
+# SUMC2B-REDO ＋ 下拉誤彈修（中樞總單 2026-07-22；分支 `sumc2b-redo-dropdown-fix` @ `6a7c801`）
+
+**批目標**：① SUM_C2B 結果頁重做＝鞋型 IE 彙總，照 Jim 真 SUM.C2B（中樞裁「選3、順序照原始檔」：上 Block2 主／下 Block4 次；去外移＋去理論）。② 並行修「點標準時間格誤彈機種選單＋選單錪定位」（修正單#5）。
+
+## 各項綠紅（實得數字，非「已完成」）
+
+**① 下拉誤彈修（🟢）**
+- **真根因（實得，非推測）**：`.cell-inp{width:100%}` **無 `display:block`**；原生 `<select>` 預設 inline-block，機種二階兩 select 無間隔並排→第二個(mt-mac)向右溢出~500px 覆蓋 正常時間/寬放/標準時間欄。USER-SIM 幾何實測 row1：mt-mac x=[730,1230]、標準時間 td x=[1107,1189]→點標準時間格 `elementFromPoint`＝`SELECT.mt-mac`。★同時解釋修正單#2「飄右上角/遮鄰欄」＝溢出。
+- **修法**：加 CSS `.cell-inp.mt-seg,.cell-inp.mt-mac{display:block;width:100%;max-width:100%;text-align:left}`→垂直堆疊鎖本欄。
+- **紅向實證（隔離 5058＋Playwright 真點）**：修前 `overall_reproduced_bug=true`（F 8 壞命中）→修後 **false**；標準時間格三列 `elementFromPoint=TD.formula-cell` 全綠 **@ 80/100/150% 縮放（0 壞命中）**；修後幾何 mt-mac x=[250,624]＝鎖回本欄。下拉**仍可用**（21 選項/onchange 存 /api/ie/cell/save/重整保留，DB 實證 equipment_type 落地）。**紅向注入合成覆蓋 select→偵測器仍報**（測試有牙，非永遠綠）。
+
+**② SUM_C2B 重做（🟢 結構/渲染；🟡 值忠實度＝資料缺口+基準歧異，據實記）**
+- **規格源**：Jim 真 `SUM.C2B`（舊庫 `D:\smartpn-atlas-core\...\atlas.db` ie_sheet_data，150 header，三語 6 區塊）唯讀反解；實值不入 repo。
+- **後端 get_ie_sum 改（合成單測綠）**：Total PPH 改 Jim 公式 `3600/Σ(3600/PPHᵢ)`（對帳實得 0.915 符四段 pph；**原碼 eolr/total_ops 是錯的**）；新增 groups(cut_stitch/assembly/stockfitting/csa/c2b 之 MP/PPH)；**去外移**＝不再回傳 offline、段小計精確排除 offline zone（實測 stitching 排除「電腦針車」41≠49，繁簡字精確匹配）。
+- **前端**：面板重建兩區塊（上 Block2 四段橫排三語＋Total PPH＋TCT 列；下 Block4 部门|MP|PPH|E-PPH|Diff|Eff 五列）；E-PPH/Diff/Eff 顯「待定義」。**真資料實頁 USER-SIM PASS**：兩區塊渲染、`#sumC2bContent` innerText **零 offline 元素**（11 詞全無）、待定義×15、DOM==API（cutting 13.5/8.89、stitching 27、total 1.5）、0 pageerror；**紅向注入「折边 外移 offline」列→偵測器報**（有牙）。截圖：`scratchpad/sumc2b_shots/sum_page.png`。
+- **🟡 值忠實度未達成（誠實記，非隱瞞）**：舊庫 **147/150 header 無 ie_process staffing**（std/actual 全 NULL）→app 顯零；可測 3 個(hid 32/49/160)：operators 42%/PPH 36%/TCT 17%/TotalPPH 33% 符。**系統性歧異**：cutting operators app 用理論(std÷(3600/eolr)) vs Jim C16 引裁斷表實際人數；TCT app Σstandard_time vs Jim 各製程表小計。→**此為既有彙總基準 vs Jim 表基準之差（非本次渲染 bug、非調容差造假）**，列 JIM_QUESTIONS。
+
+## 零損失口徑（本批為何無零損失斷言）
+本批＝唯讀彙總視圖 + 前端 CSS + 唯讀後端聚合，**不寫任何 IE 資料**（無匯入/無遷移/無覆蓋），故無「寫入零損失」適用面；忠實度改以「逐格對 Jim 原始檔同位置值(容差)」把關，結果如上據實記。
+
+## leak / 分流
+- **leak gate**：3 檔工作樹（database.py／ie_cell_detail.html／FIELD_LINEAGE.md）逐 279 詞掃 **0-hit**；push 範圍 gate 綠（未 push）。真值只在 scratchpad(repo 外)，78MB 真庫副本用畢刪除。
+- **分流**：本批＝**②類**（碼＋schema-less 聚合輸出＋將入 129 顯示）→**全程 HELD 排 PENDING_RELEASE，未 merge main/release、未碰 129、未 push**。分支僅本地 commit 供中樞沙盒。
+
+## branch + commit
+- `sumc2b-redo-dropdown-fix` @ **`6a7c801`**（自 `main` b270026 開）。改 3 檔：`flask_backend/database.py`(+30)／`ie_cell_detail.html`(±148)／`FIELD_LINEAGE.md`(+§5)。
+
+## 公式待定清單（中樞一次轉 Jim，不阻塞；★權威表在文末那一份）
+| # | 區塊/欄 | 原始檔位置 | 缺什麼 | 中樞建議定義 |
+|---|---|---|---|---|
+| S-1 | Block4 E-PPH/Diff/Eff | Jim SUM.C2B E24=0.8、E25=($E$24/D)*233、N=L*D/233 | 目標效率 0.8 來源（每型輸入或全域）；去理論後理論 MP(D 欄)是否保留 | 若保留：0.8 設 app_settings 全域可調；E-PPH=(0.8/MP)*233 用實際 MP |
+| S-2 | Block4 MP 是否含外移 | Jim K25=C16+F16+L19+L20（含电脑针车+折边 offline）| 本頁去外移→保守排除；Jim 原始含之 | 去外移＝IE 彙總不掺，Block4 MP 亦排除 offline（與 Block2 一致）|
+| S-3 | Block2 大底课 operators/TCT | Jim L16=15、M17=326（手填無公式）| 我方 stf 段從 ie_process 取，多數 NULL→顯零 | 大底课人力/工時若為手填→開手填源頭欄或帶 stockfitting 匯入 |
+| S-4 | Block2 cutting operators / TCT 基準 | Jim C16='Cutting TC'!L43、D17='Cutting TC'!J43 | app cutting 用理論(std推)、TCT=Σstandard_time；與 Jim 裁斷表實際人數/小計系統性歧異 | 定調：彙總 cutting operators 用「理論」或「裁斷表實際人數」；TCT 基準 |
+| S-5 | 資料缺口 | — | 舊庫 147/150 header 無 staffing→彙總顯零 | 確認 staffing 是否應由 IE 鎖定版/匯入補齊 |
+
+## 沙盒部署（機器A 本地 5000；中樞授權「限此項」2026-07-22；證據）
+
+**動作**：停原 5000 本尊服務（watchdog pid 17356/22608 + serve pid 14476，先停 watchdog 免其重啟）→起 serve.py 於 5000，env：`ATLAS_DB=data/atlas_sandbox.db`、`ATLAS_DB_KIND=test`、branch code＝`sumc2b-redo-dropdown-fix`。**正式庫 `data/atlas.db` 零觸碰**；沙盒庫另檔＝`data/atlas_sandbox.db`（demo 副本+合成一型四段資料，烙印 `test`，gitignore ✓）。
+
+**打本尊 127.0.0.1:5000 斷言（全 PASS）**：
+| 斷言 | 實得 |
+|---|---|
+| 版本號對 | `/api/health` version=**1.6**、release_version=**751bd95**（＝approved release）、approved_branch=release |
+| 橫幅在（env=sandbox）| `/version_banner.js` 回**真 banner JS**（非 production no-op）；`/api/health` **env=test** |
+| SUM 頁零外移元素 | 真瀏覽器：`#sumC2bContent` offlineFound=**[]**（11 詞全無）；Block2+Block4 render、待定義×15、四段(裁断部/针车部/成型/大底课)齊 |
+| 標準時間格不彈選單 | 真瀏覽器 elementFromPoint：3 列 stitching、**0 violations**（無非設備格命中 mt-mac）；服務中 HTML 含修正 CSS |
+| 後端聚合 | `/api/ie/1/sum` has_offline=**False**、has_groups=True、total_pph=1.986(harmonic)、stitching_ops=22(offline 電腦針車排除) |
+
+0 pageErrors。截圖：`scratchpad/assert5000_out_sum.png`、`_stitch.png`。
+**還原本尊正式**（需要時）：停沙盒 serve（pid 25964）→跑 `flask_backend/start.bat`（起 serve+watchdog 於 `data/atlas.db` production）。**沙盒 watchdog 已關**（沙盒不自動重啟，屬展示用正常）。
+
+## 下一步（不寫「已完成」）
+① ✅ 稽核全票 PASS。✅ 沙盒 5000 部署+四斷言全綠（供 Jim 看畫面判層面）。② JIM_QUESTIONS S-1~S-5 交中樞轉 Jim（他回覆前 E-PPH/Diff/Eff 保持「待定義」）。③ Jim 定調後：若 cutting/TCT 基準改、E-PPH 帶入→再改 get_ie_sum 並重跑真資料逐格對帳。④ 併 main/release、推 129 **一律等中樞放行**（仍 HELD）。⑤ Model 車 v2 與版本制並行，完工同樣上沙盒。
+
+---
+
 
 本檔只記**實跑過的自測**。每項寫「實跑什麼／斷言什麼／綠或紅」。
 不寫「已完成」——那四個字不構成證據。
@@ -3535,7 +4089,7 @@ set ATLAS_RECON_DIR=D:\smartpn-secrets\real_db_for_recon
 **R26 接管前獨佔驗證（機械，開場即做）**：`tasklist /FI "IMAGENAME eq claude.exe"` **無命中**；
 `.git/worktrees/*/locked` **無鎖檔**（四個 `agent-*` 工作樹皆無 `locked`）→ 🟢 **獨佔成立，可接管**。
 
-### 事件 1：`PENDING_RELEASE` 標題歧義（前棒遺留）→ 已修
+### 事件 1：待放行段標題歧義（前棒遺留）→ 已修
 
 `handoff.py` 先前判 `_ambiguous=2` 而**拒絕解析未結事項**。根因：2026-07-17 的降格處置**只做一半**——
 本體改名搬去 1261 行，**空標題留在原處沒刪**。本棒刪除該孤兒標題（全檔現僅餘一份權威 H2）。
@@ -3678,6 +4232,14 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | # | 動作 | 狀態 |
 |---|---|---|
+| **P-27** 🆕🔴📦 | **REDLINE-0724 129 自包裹包 → merge main ＋ release 推進 ＋ 交 Jim**（中樞紅字令根治三缺陷）| 驗收 `test_deploy_129_pack_drill.py` **74/74 綠 0 紅**（斷網＋無憑證＋cp950 真跑）。含 `.py`/`.bat`（`me129_first_update` 加 `--bundle`、`build_129_pack` 加 bundle、`_deploy_129`/`_pack_main` 改造、`deploy_129.bat` 全 ASCII）→ 分流②。★**正式出包在 release 推進後重建**（bundle 從新核可 release）；桌面現為預建 |
+| **P-28** 🆕🔴 | **REDLINE-0724 月度參數入口 → merge main ＋ 部署**（M024；與版本制脫鉤）| 驗收 `test_month_params.py` **15/15**＋本尊真動線（fail-loud/即時重算/工作天減半需求加倍）。含 `.py`/`.html`/schema（**M024**）→ 分流②。**已上沙盒 5000，Jim 可用**（正式部署等中樞放行）|
+| **P-26** 🆕⚙️ | **RULING-0724 批 → merge main**（舊閘門修到單一通道 ∪ finish_129 退役 ∪ DS-04 版本制接線 ∪ SUM_C2B 六區塊 ∪ 版面通則；分支 `jim-feedback-integration` @ `5822de5`）| 驗收：`test_deploy_129_drill.py` **90/90 綠 0 紅**（含紅向 6／6b／**6c 新合約抓得到真錯**）；`tools/compare_129_packs.py` **10/10**（刪包前逐項對照，含舊閘門 22 條斷言逐條涵蓋）；`test_ds04_versioning.py` **25/25**；沙盒套 M021 **零損失**（1,454／1,045,870／324 前後同）。含 `.py`/`.html`/schema（**M021 cherry-pick**）→ 分流②。★**刪檔**（`finish_129/`、`test_finish_129_drill.py`）與**閘門異動**已依中樞裁定執行，附證在本段 |
+| **P-21** 🆕📦 | **PACK129-MODELKEY 批 → merge main ＋ release 推進**（129 雙擊包重建 ∪ 編製表取數鍵改 Model；分支 `jim-feedback-integration` @ `68f68b7`）| **稽核 ✅ PASS 全票 A1–A7**（`hub_audit --batch PACK129-MODELKEY`，blocking 空）。驗收：`test_deploy_129_pack_drill.py` **68/68 綠**（鏡像 129＝舊樹 16ccdff＋無 flask venv＋看門狗＋真尺寸庫，**真雙擊**→真按更新鍵**四劇本**，每條附紅向）；`test_model_merge_key.py` **28/28 綠**（真形狀：434→246 列、未分類 4、Σqty 零損失、同名異 Model 不合併）；本尊 5000 USER-SIM 12/12＋真瀏覽器 0 pageerror。leak：工作樹逐 279 詞 **0-hit**、gate 4/4。含 `.py`/`.html`/schema（**M023**）→ 分流② |
+| **P-22** 🆕📦 | **129 雙擊包交付 Jim**（桌面 `C:\Users\user\OneDrive\Desktop\deploy_129`，MANIFEST target=`751bd95`、gate_aligned=true）| **等中樞放行才通知 Jim**。★包內容由 `build_129_pack.py` **產生**（三 sha 對帳＋目標版 12 項必備檔驗身＋逐檔 sha256），不手維。★**未驗項**：Windows 派工 `/it` 排程在機器 A 結構上驗不到（探針實證 Queued 不執行）→ 真 129 首次夜更即為該段的首次實證 |
+| **P-23** 🆕⚖️ | **請中樞裁：兩支舊 129 閘門已對不上現行合約**（`test_deploy_129_drill.py`／`test_finish_129_drill.py` 的演練 4/6 斷言 `POST /api/system/update` 回 200 `already_current`，但 release 早已改成單一通道「按鍵只觸發排程」）| **現在對著 release 跑會紅，且是假紅**。**本批未自行刪改**（閘門異動屬②類／D-32）。建議：**更新**成單一通道合約，或**退役**並由 `test_deploy_129_pack_drill.py` 取代（後者覆蓋更嚴：舊樹＋無 flask＋看門狗＋真雙擊＋四劇本）|
+| **P-24** 🆕⚖️ | **請中樞裁：`finish_129/` 與 `deploy_129/` 內容重複**（`_deploy_129.py` 兩份 blob **完全相同** `e648013…`）| D-42 帳本單一表述律的形狀：**其中一份必然先腐爛**，而讀的人不知道它爛了。建議留 `deploy_129/`（已含憑證自檢與單一通道驗證）、退役 `finish_129/`。**本批未自行刪**（同屬②類）|
+| **P-25** 🆕📋 | **b3 樓面確認清單「白話版」交中樞核對**（`D:\smartpn-secrets\real_db_for_recon\b3_confirm_list_plain_20260724.md`，24 列一頁繁中）| 依中樞令二輪第 5 項：**先自證** → `ie_ver_b3_eolr_derive_probe.py` 實測**可自行推導 0／24**（E1 1/24 但與兩軸不符；E2 24/24 真的算得出，值 7.6–23.6 與 60/120 差一量級；E3、E4 皆 0）→ 取消不了，改出白話版。**含真名 → 落 repo 外，中樞核對後才給 Jim** |
 | **P-18** 🔑 | **`task2-update-single-channel` → merge main ＋ release 推進時機**（更新鍵單一通道化；中樞 2026-07-20 裁四項缺口）| 分支 `9f32078`（自 origin/main `15cb6a4`）。四項全補：端點改觸發 ie5 排程（服務身分無憑證真根因）／前端 selfcheck 主控台輪詢＋補鑰匙步驟／移除服務內 git 單一通道／驗收。**綠**：`test_update_single_channel` 4/4（含真 schtasks 機制鏡像全鏈）＋`test_d48_nightly_drill` 33/33＋迴歸 safety 10/10・git 7/7・health 4/4；三閘門 leak 4/4・hub 83/83・breaker 7/7。**未驗項（待 129）**：SYSTEM→ie5 /it 跨身分觸發、/it 需 ie5 登入、補鑰匙 GitHub 登入 UI。詳見「TASK2-更新鍵單一通道化」段 |
 | **P-17** ✅🚚 | ~~傳輸包 release 推進~~ **已放行並執行（2026-07-19 中樞條件式核可）**：`r129-auto-update @ a22f546`（＝finish_129 `6e5410f` ∪ 考卷修復 `06063cd` ∪ D-48）併入 release、RELEASE_GATE approved→`a22f546`、last_good 首按成功後晉升 | ✅ **三車全 GO＋稽核全票 PASS**（考卷 28/28+稽核 PASS；D-48 四場景 33/33+稽核 PASS；定說測試無退化）。✅ **已執行**：兩分支依序 merge main 零衝突（main `6d0aa99`）→ 三閘門全綠 → push → release ff→`6d0aa99` → RELEASE_GATE approved→`6d0aa99`（main tip `bfe56cd`）→ **三 sha 一致 6d0aa99**。★出門前 R21：機器 A 重跑 finish_129 整包 drill（機器 B 無 fixture）。放行後合流三閘門重跑全綠才 push |
 | **P-13** | **`r00-handoff-generator` → merge main**（R-00 換場器）| 分支已 push（tip ＝ `git rev-parse --short origin/r00-handoff-generator` 實得，**不寫死**）；**實作 commit（內容型、永久不變）＝ `a6c1de4`（初版）／`829d7c0`（稽核輪 1 修紅：A4 零損失）**——見「R-00 換場器」段的 `branch + commit` 表；自測 **61 PASS / 0 FAIL**（含 31 條紅向／前提斷言，核心紅向：**抽掉 `git fetch` → 換場器讀到 0 behind ＝ 安靜地報沒事**；**A4 紅向：抽掉零損失修復 → 標記段外 3187 行真的被弄髒**）；leak **I1 機械枚舉逐顆逐檔 `GRAND_TOTAL_HITS=0`** + **I2 commit 前掃工作樹 0-hit** + `data_leak_gate` **4/4 exit 0**（4 個新 blob，非空綠）。**稽核器／閘門五個檔零觸碰**（`git diff --name-only <merge-base>..HEAD -- <五檔>` 回空，已實跑）。**含 `.py` → D-30 機械判準退回分流②**。★**副產物**：當場抓到 STATUS 兩份同名清單（FINDING-1）、`import data_leak_gate` 吞輸出的真 bug（FINDING-2），★**稽核輪 1 修 A4 時再抓到兩件**：**`--write` 把整本 STATUS 的 CRLF 吃成 LF**（FINDING-5，**真 bug，稽核判得對**）與**自測 11g 的假綠**（FINDING-6，被前提斷言當場抓到）——詳見「R-00 換場器」段 |
@@ -3927,7 +4489,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 > 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
 > 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
 
-**產生時間**：2026-07-21 14:28:37（本機時鐘）
+**產生時間**：2026-07-24 10:16:14（本機時鐘）
 
 ## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
 
@@ -3935,7 +4497,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 |---|---|
 | `whoami` | `laptop-8k8nquut\user` |
 | `%USERPROFILE%` | `C:\Users\user` |
-| `dir /b D:\smartpn-secrets` | `leak_vocab.txt`、`leak_vocab.txt.bak`、`real_db_for_recon` |
+| `dir /b D:\smartpn-secrets` | `gov_sanitize_map.txt`、`leak_vocab.txt`、`leak_vocab.txt.bak`、`real_db_for_recon`、`sandbox` |
 
 ✅ **辨出 ＝ `機器 A：`user` 機`**（台帳判準：帳號名 + `%USERPROFILE%` 同時命中且全檔唯一）。
 
@@ -3969,9 +4531,25 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 | `D:\smartpn-atlas-core` | 舊 `dev-iever` 工作區，`a06de1e`；**R-129 fixture 所在** | ⛔ 程式碼禁用；只讀 |
 | **port 5000** | 🟡 **有一支 `serve.py`（pid 3956）＋ `watchdog.py`（pid 16808）在跑，08:22 起，聽 `0.0.0.0:5000`** | **零觸碰**（不是 129，是本機既有服務）。★注意 `_deploy_129.py` 的 `DEFAULT_PORT=5000`／`DEFAULT_REPO=C:\smartpn-atlas-core` —— **在本機裸跑 deploy_129 會打到它**。演練一律 `--port 5799 --root <模擬區>`（`test_deploy_129_drill.py` 已用 `assert SIM_PORT != 5000` 硬擋）|
 | **↑ 它是什麼（2026-07-17 第 6 棒補；D-39／R22 來源動作入帳）** | **＝開機自啟的 Jim 本機服務，不是任何 agent 的殘留** | **證據（實跑）**：① 啟動資料夾內有 **`SmartPN Flask Server.lnk`**（2026-06-10）與 **`SmartPN Atlas Automation Watchdog.cmd`**（2026-05-13）；② 起始時刻 **08:22:57／08:23:02** ＝ 登入（`explorer.exe` **08:21:58**）後約 60 秒；③ 父進程 ＝ 已離場的登入 shell（pid 15888），**非 `claude.exe`**。★**所以它「無主」不是異常，是能歸因的**（R22：**能歸因的不是異常**）。★**別用 cmdline 模糊比對收殘留**——`python.*serve.py` 會**第一個殺掉它**（見 R26）|
+| **⚠️ port 5000 已於 2026-07-21 被接管（中樞授權「限此項」；上兩列描述已超越）** | **本尊 5000 現＝`D:\smartpn-core-clean` 新碼（車 1d）**，非 atlas-core 舊碼 | **實得（D-51 本尊律 + D-38 實得回寫）**：接管前本尊由**舊工作區 `D:\smartpn-atlas-core`** 服務（開機 `SmartPN Flask Server.lnk` 原指該處 `start.bat`；`/api/health` 需登入＝舊碼）＝**正是 D-51 事故根因**。接管動作：停舊 watchdog/serve → 起 **core-clean serve.py + watchdog**（fresh 測試庫自動烙印 production 過守門）→ **`.lnk` 重指 `D:\smartpn-core-clean\flask_backend\start.bat`**（原目標備份桌面 `lnk_original_backup.txt`）。舊 atlas-core 81 MB 庫**留碟未刪**可回復。★**下棒辨機時：5000 不再是「atlas-core 零觸碰舊服務」，而是 core-clean 本尊**；仍**勿裸跑 `_deploy_129.py`（其 `DEFAULT_PORT=5000`）打到它**，演練照舊隔離 5799。★橫幅條件化後（裁1）**正式(production)設定不顯示橫幅**——本尊 5000 若烙印 production 則不顯示，屬正常。|
 
 > ★**同路徑 ≠ 同東西**：`C:\smartpn-atlas-core` 在**機器 C（129）**上是**正式現場 repo**，
 > 在**本機**是**停用的舊區**。**絕不可因為路徑一樣就套用另一台的結論。**
+
+**★本機的工作排程器「派不動 `/it`（互動權杖）排程」（2026-07-24 實跑，R21 回寫義務）**
+
+| 探針（機械，可複跑）| 實得 |
+|---|---|
+| 建一個 `/ru <本機使用者> /it` 的 schtask，`/tr` 指向一個只寫一行 log 的 .bat，然後 `schtasks /run` | **執行體一個字都沒跑**；`schtasks /query` → **`Status: Queued`**、`Last Result: 0`；等 20 秒仍無 log |
+| 我的工作階段是不是互動階段 | **是**：`(Get-Process -Id $PID).SessionId` ＝ `explorer` 的 SessionId ＝ **13**；`Schedule` 服務 Running |
+
+- **後果（會誤診的地方）**：D-48 更新鍵是**單一通道**——按下去只做 `schtasks /run` 觸發排程。
+  在本機，觸發會**回 200 triggered 但排程永遠不跑** → 看起來像「更新鍵壞了」，實際是**本機派不動 /it**。
+- **處置（本機演練一律照這條）**：`test_deploy_129_pack_drill.py` 開場先跑探針；派不動時，
+  四劇本改用**排程 XML 裡那條命令列**（`nightly_update.bat`）直接跑，並把「**Windows 派工**」
+  那一段**據實列為未驗項**（R6：測不出來就不要假裝測得出來）。
+- **真 129 的條件不同**（ie5 本人就登入坐在那台上），故這是**本機環境限制、不是包的缺陷**；
+  但也**不能拿本機的綠去宣稱 129 的派工可用**（R21：換環境視同未測）。
 
 ---
 
@@ -3984,28 +4562,49 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `main` @ **`ab0716e`** |
+| 現在 branch @ sha | `jim-feedback-integration` @ **`5822de5`** |
 | `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **0 ahead / 0 behind** |
-| `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 97 behind**　🔴 **落後 97 個 commit** |
-| `origin/main` tip | **`ab0716e`** |
-| `origin/release` tip | **`1e1bc28`** |
+| `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 110 behind**　🔴 **落後 110 個 commit** |
+| `origin/main` tip | **`b270026`** |
+| `origin/release` tip | **`751bd95`** |
 | `RELEASE_GATE.approved_branch` | `release` |
-| `RELEASE_GATE.approved_commit` | **`1e1bc28`** |
+| `RELEASE_GATE.approved_commit` | **`751bd95`** |
 | `RELEASE_GATE.last_good_commit` | `9c1e8e6` |
-| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `1e1bc28` |
-| 工作區 | 🟡 **1 項未提交／未追蹤**：`?? .claude/` |
+| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `751bd95` |
+| 工作區 | 🟡 **2 項未提交／未追蹤**：`M STATUS.md`、`?? .claude/` |
 
 ## 3. 環境驗身（資產在不在＝當場探，不是抄台帳）
 
 | 資產 | 環境變數指到 | 實得 |
 |---|---|---|
-| 詞庫 `ATLAS_LEAK_VOCAB` | `D:/smartpn-secrets/leak_vocab.txt` | 🟢 在場，**實得 279 詞**（口徑 ＝ `data_leak_gate.load_shoe_vocab()` 實得，**非手寫**） |
-| 基準庫 `ATLAS_RECON_DIR` | `D:/smartpn-secrets/real_db_for_recon` | 🟢 在場（`D:/smartpn-secrets/real_db_for_recon\atlas.db`）；**A0 驗身實跑 exit=0** → 🟢 **跑得過**；末幾行：`==================================================================== /   A0 驗身：8/8 → ✅ ALL GREEN（快照無損，可續跑） / ====================================================================` |
+| 詞庫 `ATLAS_LEAK_VOCAB` | `D:\smartpn-secrets\leak_vocab.txt` | 🟢 在場，**實得 279 詞**（口徑 ＝ `data_leak_gate.load_shoe_vocab()` 實得，**非手寫**） |
+| 基準庫 `ATLAS_RECON_DIR` | `D:\smartpn-secrets\real_db_for_recon` | 🟢 在場（`D:\smartpn-secrets\real_db_for_recon\atlas.db`）；**A0 驗身實跑 exit=0** → 🟢 **跑得過**；末幾行：`==================================================================== /   A0 驗身：8/8 → ✅ ALL GREEN（快照無損，可續跑） / ====================================================================` |
 | `baseline_expect.json`（R2 期望值，repo 外）| 同上目錄 | 🟢 在場 |
 
 ## 4. 未結事項（從 `STATUS.md` **解析**出來，不是手抄）
 
-- 🔴 **`PENDING_RELEASE` 在 STATUS.md 裡有 2 個同名標題** → **本段不猜是哪一份**（D-42／R25：同一個事實只准一份權威表述）。**兩份長得一樣權威，而其中一份必然先腐爛**。→ 請刪掉／降格重複的那一份，再重跑 `handoff.py`。
+**PENDING_RELEASE**：解析得 **22 列**，其中**未結 18 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
+
+| # | 摘要（權威表述在 `PENDING_RELEASE` 段本表，本處只是**當場產生的索引**）|
+|---|---|
+| **P-26🆕⚙️** | **RULING-0724 批 → merge main**（舊閘門修到單一通道 ∪ finish_129 退役 ∪ DS-04 版本制接線 ∪ SUM_C2B 六區塊 ∪ 版面通 |
+| **P-21🆕📦** | **PACK129-MODELKEY 批 → merge main ＋ release 推進**（129 雙擊包重建 ∪ 編製表取數鍵改 Model；分支 `jim-feedbac |
+| **P-22🆕📦** | **129 雙擊包交付 Jim**（桌面 `C:\Users\user\OneDrive\Desktop\deploy_129`，MANIFEST target=`751bd95` |
+| **P-23🆕⚖️** | **請中樞裁：兩支舊 129 閘門已對不上現行合約**（`test_deploy_129_drill.py`／`test_finish_129_drill.py` 的演練 4/6  |
+| **P-24🆕⚖️** | **請中樞裁：`finish_129/` 與 `deploy_129/` 內容重複**（`_deploy_129.py` 兩份 blob **完全相同** `e648013…`） |
+| **P-25🆕📋** | **b3 樓面確認清單「白話版」交中樞核對**（`D:\smartpn-secrets\real_db_for_recon\b3_confirm_list_plain_202607 |
+| **P-18🔑** | **`task2-update-single-channel` → merge main ＋ release 推進時機**（更新鍵單一通道化；中樞 2026-07-20 裁四項缺口 |
+| **P-13** | **`r00-handoff-generator` → merge main**（R-00 換場器） |
+| **P-15** | **129 首次更新：Jim 動作數 ＝ 1**（只執行 `deploy_129.bat`） |
+| **P-04** | **`b6-bianche-acceptance` → merge main** |
+| **P-05🔥** | **BUG-0 修復：`ie_process.interlock_cut` 收進 MIGRATIONS**（新 M 編號，**M 編號全庫唯一**） |
+| **P-07** | **`d24-order-form` → merge main** |
+| **P-09** | **`unit-mapping-j05` → merge main** |
+| **P-10** | **`b3-finish-569` → merge main** |
+| **P-12** | **`test_schema_single_source.py` teardown 假紅（D-24 批據實回報）** |
+| **P-11** | **既有清單頁儲存鍵消失（B3 批據實回報，未擅自擴大戰場）** |
+| **P-08✅** | **稽核 CLI 損毀 → 稽核基礎設施異動請裁**（**CLI 已修復，但仍請追認**） |
+| **P-06** | **BUG-1／BUG-2 修復：`get_bianche_csa_data` 對齊 `get_bianche_data`** |
 
 **JIM_QUESTIONS**：解析得 **9 列**，其中**未結 6 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
 

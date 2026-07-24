@@ -46,6 +46,11 @@ import urllib.request
 
 PACK = os.path.dirname(os.path.abspath(__file__))
 WHEELS = os.path.join(PACK, 'wheels')
+# ★自包裹碼本體（中樞紅字令 2026-07-24 根治）：核可 release 的完整程式碼打成 git bundle 放包內，
+#   安裝時零網路、零登入、零憑證即可換碼。憑證只影響**日後**自動更新，不阻擋本次安裝。
+BUNDLE = os.path.join(PACK, 'release.bundle')
+# ★包內 bundle 的固定 ref 名（與 build_129_pack.PACK_REF 一致；安裝端以同名 fetch）。
+BUNDLE_REF = 'refs/heads/_pack_release'
 
 # ★用 reconfigure 而不是 `sys.stdout = TextIOWrapper(sys.stdout.buffer, ...)`（R7 也是這樣寫的）：
 #   重包一層的話，誰先包誰後包就會決定生死——外層 wrapper 一被回收就把底下的 buffer 關掉，
@@ -440,6 +445,18 @@ class Deploy:
         self.r['stage'] = 'remote'
         if self.sim == 'remote':
             return self.fail('remote', '4. 設定 origin', '（演練）強制 remote 失敗')
+        # ★自包裹（中樞紅字令根治）：本次安裝從包內 bundle 取碼，**不需要 origin**。
+        #   只把 origin URL 設對（供**日後**自動更新用），設不設得成都不阻擋安裝。
+        if os.path.isfile(BUNDLE):
+            p = git(self.root, 'remote', 'get-url', 'origin')
+            cur = (p.stdout or '').strip()
+            if cur != self.remote:
+                if cur:
+                    git(self.root, 'remote', 'set-url', 'origin', self.remote)
+                else:
+                    git(self.root, 'remote', 'add', 'origin', self.remote)
+            return self.step('4. 設定 origin（自包裹：僅供日後自動更新，不影響本次安裝）', True,
+                             self.remote)
         cur = (git(self.root, 'remote', 'get-url', 'origin').stdout or '').strip()
         if cur == self.remote:
             return self.step('4. 設定 origin（單型）', True, '已是目標值 → no-op：%s' % self.remote)
@@ -454,11 +471,41 @@ class Deploy:
             return self.fail('remote', '4. 設定 origin', '設完仍是 %r' % now)
         return self.step('4. 設定 origin（單型）', True, '%s → %s' % (cur or '(無)', self.remote))
 
+    def bundle_target(self):
+        """bundle 內核可 commit 的 full sha（零網路；供 bridge / first_update 共用）。"""
+        p = run(['git', 'bundle', 'list-heads', BUNDLE, BUNDLE_REF], timeout=120)
+        sha = ((p.stdout or '').split() or [''])[0].strip()
+        if not re.fullmatch(r'[0-9a-f]{40}', sha or ''):
+            p2 = run(['git', 'bundle', 'list-heads', BUNDLE], timeout=120)
+            sha = ((p2.stdout or '').split() or [''])[0].strip()
+        return sha if re.fullmatch(r'[0-9a-f]{40}', sha or '') else None
+
     # ── 5. 分支橋（單型）──
     def bridge(self):
         self.r['stage'] = 'bridge'
         if self.sim == 'bridge':
             return self.fail('bridge', '5. 分支橋', '（演練）強制分支橋失敗')
+        # ★自包裹路徑（零網路零憑證）：從包內 bundle 取碼，不碰 origin。
+        if os.path.isfile(BUNDLE):
+            tgt = self.bundle_target()
+            if not tgt:
+                return self.fail('bridge', '5. 分支橋（bundle）', '讀不到 bundle 內 %s 的 sha' % self.branch)
+            self.r['bundle_target'] = tgt
+            fb = git(self.root, 'fetch', BUNDLE,
+                     '%s:refs/heads/_pack_%s' % (BUNDLE_REF, self.branch), timeout=300)
+            if fb.returncode != 0:
+                return self.fail('bridge', '5. 分支橋（bundle fetch）', (fb.stderr or '').strip()[-200:])
+            if current_branch(self.root) == self.branch and head_commit(self.root) == tgt:
+                return self.step('5. 分支橋（自包裹 bundle，單型）', True,
+                                 '已在核可版 → no-op（%s）' % tgt[:7])
+            p = git(self.root, 'checkout', '-B', self.branch, tgt, timeout=300)
+            if p.returncode != 0:
+                return self.fail('bridge', '5. 分支橋 checkout（bundle）', (p.stderr or '').strip()[-200:])
+            if head_commit(self.root) != tgt:
+                return self.fail('bridge', '5. 分支橋（bundle）',
+                                 '橋完 HEAD=%s ≠ 核可版 %s' % (head_commit(self.root)[:7], tgt[:7]))
+            return self.step('5. 分支橋（自包裹 bundle：零網路零憑證）', True,
+                             '%s → %s' % (self.r['anchor'][:7], tgt[:7]))
         f = git(self.root, 'fetch', 'origin', self.branch, timeout=300)
         if f.returncode != 0:
             return self.fail('bridge', '5. fetch origin %s' % self.branch, (f.stderr or '').strip()[-200:])
@@ -489,6 +536,12 @@ class Deploy:
             return self.fail('first_update', '6. 首次更新鏈', '橋完仍找不到 %s' % script)
         cmd = [self.r['python'], script, '--root', self.root, '--db', self.db,
                '--branch', self.branch, '--port', str(self.port)]
+        # ★自包裹：把 bundle 傳給安全鏈，它的取碼步（第 3 步）也走 bundle（零網路零憑證）。
+        #   bridge 已把碼換到核可版 → 這裡是 ff no-op；但仍走 bundle 路徑以免它去 fetch origin。
+        if os.path.isfile(BUNDLE):
+            cmd += ['--bundle', BUNDLE]
+            if self.r.get('bundle_target'):
+                cmd += ['--target-commit', self.r['bundle_target']]
         env = dict(os.environ)
         if self.sim == 'first_update':
             cmd += ['--simulate-fail', 'migrate']
@@ -590,7 +643,29 @@ class Deploy:
             return None, {'_err': repr(e)}
 
     def verify_update_button(self):
-        """★舉證「更新鍵可用」——**不是再更新一次**（D-35 解 D-36 的動作數衝突）。
+        """★**本步已移走，這裡只留一個大聲的空殼**（中樞裁定 2026-07-24#1）。
+
+        原本這裡驗的是**單一通道化之前**的合約（`POST /api/system/update` 回 200 `already_current`）。
+        中樞 2026-07-20 把更新鍵改成「**按鍵只觸發 ie5 排程**」之後，那個斷言**永遠不會再成立**——
+        而它會把一台**部署得好好的機器**印成「驗證未過」。**拿舊合約去驗新碼，紅的是紀錄不是機器。**
+
+        現行唯一實作在 `_pack_main.Pack.verify_update_button`（D-42：一份事實一份表述）：
+          8-2 GET version_status → 8-3 POST update（觸發）→ 8-4 輪詢 selfcheck（看它跑完）。
+        正式入口是 `deploy_129.bat` → `_pack_main.py`；**本檔單獨執行時不做末段驗證**，
+        並據實回 False（＝退出碼 3：部署成功、末段未驗），**不假裝驗過**。
+        """
+        self.r['stage'] = 'verify_button'
+        self.r['verify_button'] = False
+        self.r['verify_detail'] = ('本檔（_deploy_129.py）不做末段更新鍵驗證：'
+                                   '單一通道合約的實作在 _pack_main.Pack（正式入口 deploy_129.bat）')
+        self.step('8. 更新鍵路徑驗證（本檔不做；實作在 _pack_main.Pack）', False,
+                  self.r['verify_detail'])
+        self.warn('★請用 deploy_129.bat（→ _pack_main.py）跑正式流程；'
+                  '直接跑本檔只會做到部署，末段更新鍵驗證不會執行。')
+        return False
+
+    def _verify_update_button_legacy_removed(self):
+        """（保留原註解供追溯，**不再被呼叫**）舉證「更新鍵可用」——不是再更新一次。
 
         中樞裁定（2026-07-17）：操作卡的**動作數必須 ＝ 1**。原本「請 Jim 按一次更新鍵確認它能用」
         是**第二個動作** → 依 D-35 那是設計錯誤。解法不是把它寫進操作卡了事，是**讓腳本自己按**。

@@ -100,6 +100,22 @@ thead th:last-child{border-right:none}
 .modal-hint{font-size:11px;color:#aaa;margin-top:3px}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .modal-errmsg{font-size:12px;color:#c00;min-height:16px;margin-top:8px}
+
+/* ── M022 Model 車：ART 晶片帶 Model 徽章 + 左鍵移轉 + Model 欄 ─────────────── */
+.art-chip-wrap{display:inline-block;margin:1px 4px 3px 0;vertical-align:top;text-align:center}
+.art-chip-clickable{cursor:pointer}
+.art-chip-clickable:hover{background:#c7dbfd}
+.model-badge{display:block;background:#ede7f6;color:#4527a0;border:1px solid #b39ddb;border-radius:8px;padding:0 6px;font-size:9px;font-weight:700;margin-top:1px;line-height:1.6}
+.art-chip.chip-selected{outline:2px solid #4a6cf7;background:#c7dbfd}
+/* Model 欄（左側共用格，rowspan 對齊） */
+.mcol-cell{min-width:88px;border-right:1px solid #e4e9f2;text-align:left!important;padding:5px 7px;vertical-align:middle!important}
+.mcol-key{display:inline-block;background:#ede7f6;color:#4527a0;border:1px solid #b39ddb;border-radius:8px;padding:1px 8px;font-size:10px;font-weight:700;margin:1px 2px 1px 0}
+/* 移轉對話框目標清單 */
+.tr-item{padding:6px 9px;border:1px solid #e4e9f2;border-radius:6px;margin:4px 0;cursor:pointer;font-size:12px;color:#222}
+.tr-item:hover{background:#f0f4ff}
+.tr-item.tr-sel{border-color:#4a6cf7;background:#e8f0fe}
+.tr-item-prio{border-left:3px solid #4a6cf7;background:#f5f8ff}
+.tr-art-count{color:#888;font-size:11px}
 </style>
 </head>
 <body>
@@ -128,6 +144,9 @@ thead th:last-child{border-right:none}
   <input id="search" class="search-inp" type="text" placeholder="搜尋鞋型 / ART..." oninput="filterTable()">
   <button id="btn-reload" class="btn btn-refresh" onclick="loadData()">重新載入</button>
   <button id="btn-new-model" class="btn btn-refresh" onclick="openNewModelModal()" style="display:none;background:#1a2744;color:#fff">＋ 新增鞋型</button>
+  <button id="btn-new-modelkey" class="btn btn-refresh" onclick="openCreateModelModal()" style="display:none;background:#4527a0;color:#fff" title="新增 Model（唯一鍵層，如 OQR44）">＋ 新增 Model</button>
+  <button id="btn-batch-transfer" class="btn btn-refresh" onclick="toggleTransferMode()" style="display:none;background:#5c6bc0;color:#fff" title="批次移轉：勾選多個 ART 一次移轉">☐ 批次移轉</button>
+  <button id="btn-do-batch" class="btn btn-refresh" onclick="openBatchTransfer()" style="display:none;background:#1a2744;color:#fff">移轉已勾選 (0)</button>
   <button id="btn-review-queue" class="btn btn-refresh" onclick="location.href='/ie/reviews'" style="display:none;background:#2a4a8a;color:#fff">🗂 審核佇列</button>
   <button id="btn-export-capacity" class="btn btn-refresh" onclick="exportCapacity()" style="display:none;background:#0a7d55;color:#fff" title="導出 IE 產能彙總表（36 欄，欄名回源自 數據源-IE标准）。產能/人數欄需 IE 鎖定版+撥人資料，缺資料時該欄留空、不報錯。">⬇ IE產能導出</button>
   <button id="btn-my-assign" class="btn btn-my-assign" onclick="toggleMyAssign()" style="display:none">✓ 我的指派</button>
@@ -204,6 +223,50 @@ thead th:last-child{border-right:none}
   </div>
 </div>
 
+<!-- Create Model Modal（M022 Model 唯一鍵層） -->
+<div id="modal-create-model" class="modal-overlay">
+  <div class="modal-box" style="width:400px">
+    <h3 class="modal-title">新增 Model</h3>
+    <label class="form-label">Model Key *（唯一鍵，例：OQR44）</label>
+    <input id="cm-key" class="form-inp" type="text" placeholder="OQR44">
+    <label class="form-label">鞋型名（display_name，可空）</label>
+    <input id="cm-display" class="form-inp" type="text" placeholder="可留空">
+    <div class="modal-hint">Model Key 為唯一鍵，重複會被拒。鞋型名僅顯示分組用，可同名。</div>
+    <div class="modal-errmsg" id="cm-msg"></div>
+    <div class="modal-actions">
+      <button onclick="closeCreateModelModal()" style="padding:7px 16px;border:1px solid #ccc;border-radius:4px;cursor:pointer;background:#fff">取消</button>
+      <button onclick="submitCreateModel()" style="padding:7px 16px;background:#4527a0;color:#fff;border:none;border-radius:4px;cursor:pointer">建立</button>
+    </div>
+  </div>
+</div>
+
+<!-- Transfer ART Modal（左鍵移轉 / 批次移轉） -->
+<div id="modal-transfer" class="modal-overlay">
+  <div class="modal-box" style="width:470px">
+    <h3 class="modal-title" id="tr-title">移轉 ART</h3>
+    <div id="tr-current" style="font-size:12px;color:#666;margin-bottom:10px"></div>
+    <label class="form-label" style="margin-top:0">選擇目標 Model（同鞋名優先）</label>
+    <div id="tr-list" style="max-height:250px;overflow-y:auto;border:1px solid #eee;border-radius:6px;padding:6px;margin-bottom:8px"></div>
+    <div id="tr-newbox" style="display:none;border:1px dashed #b39ddb;border-radius:6px;padding:10px;margin-bottom:8px">
+      <div class="form-row2">
+        <div>
+          <label class="form-label" style="margin-top:0">新 Model Key *</label>
+          <input id="tr-newkey" class="form-inp" type="text" placeholder="OQR44">
+        </div>
+        <div>
+          <label class="form-label" style="margin-top:0">鞋型名（可空）</label>
+          <input id="tr-newdisplay" class="form-inp" type="text" placeholder="可留空">
+        </div>
+      </div>
+    </div>
+    <div class="modal-errmsg" id="tr-msg"></div>
+    <div class="modal-actions">
+      <button onclick="closeTransferModal()" style="padding:7px 16px;border:1px solid #ccc;border-radius:4px;cursor:pointer;background:#fff">取消</button>
+      <button onclick="submitTransfer()" style="padding:7px 16px;background:#1a2744;color:#fff;border:none;border-radius:4px;cursor:pointer">移轉</button>
+    </div>
+  </div>
+</div>
+
 <div class="table-wrap">
   <table>
     <thead>
@@ -212,6 +275,7 @@ thead th:last-child{border-right:none}
         <th id="th-season" style="min-width:70px">生產季度</th>
         <th id="th-model"  class="th-left" style="min-width:180px">鞋型</th>
         <th id="th-arts"   class="th-left" style="min-width:140px">ART 列表</th>
+        <th id="th-modelkey" class="th-left" style="min-width:88px">Model</th>
         <th id="th-mat"    class="th-left" style="min-width:100px">材料類</th>
         <th id="th-eolr"   style="min-width:60px">EOLR</th>
         <th id="th-cut"    style="min-width:72px">裁斷MP</th>
@@ -221,7 +285,7 @@ thead th:last-child{border-right:none}
       </tr>
     </thead>
     <tbody id="ie-tbody">
-      <tr><td colspan="10" class="loading">載入中...</td></tr>
+      <tr><td colspan="11" class="loading">載入中...</td></tr>
     </tbody>
   </table>
 </div>
@@ -261,6 +325,11 @@ let allRecords = [];
 let allGroups  = [];
 let MY_ASSIGNED_IDS = new Set();
 let showOnlyAssigned = false;
+// M022 Model 車
+let MODELS_CACHE = [];              // /api/models 快取（移轉目標選單/Model 欄）
+let TRANSFER_MODE = false;          // 批次移轉勾選模式
+let SELECTED_CHIPS = new Map();     // cid -> {art, hids:[], modelKey, group}
+let _trItems = [], _trFromLabel = '', _trTarget = null;  // 目前移轉對話框狀態
 function L(k){ return LANGS[currentLang][k]; }
 
 function setLang(lang){
@@ -328,9 +397,17 @@ function groupByModel(records){
   const map = new Map();
   records.forEach(r=>{
     const key = normKey(r.model_name);
-    if(!map.has(key)) map.set(key,{model_name:r.model_name||'',arts:[],mat:'',season:'',r60:null,r120:null,id60:null,id120:null});
+    if(!map.has(key)) map.set(key,{model_name:r.model_name||'',arts:[],artInfo:new Map(),mat:'',season:'',r60:null,r120:null,id60:null,id120:null});
     const g = map.get(key);
     (r.arts||[]).forEach(a=>{ if(!g.arts.includes(a)) g.arts.push(a); });
+    // M022：逐 ART 匯總歸屬 Model（可跨 60/120 header）；未分配 model_* 為 NULL(可空)。
+    (r.art_models||[]).forEach(am=>{
+      const a = am.art;
+      if(!g.artInfo.has(a)) g.artInfo.set(a,{hids:new Set(),modelId:null,modelKey:null,modelDisplay:null});
+      const info = g.artInfo.get(a);
+      if(am.header_id!=null) info.hids.add(am.header_id);
+      if(am.model_id!=null){ info.modelId=am.model_id; info.modelKey=am.model_key; info.modelDisplay=am.model_display; }
+    });
     if(!g.mat && r.material) g.mat = r.material;
     if(!g.season && r.season) g.season = r.season;
     const eolr = parseInt(r.eolr, 10);
@@ -357,7 +434,22 @@ function renderGroup(g){
   const both   = has60 && has120;
   const linkId = g.id120 || g.id60 || 0;
 
-  const chips      = g.arts.map(a=>`<span class="art-chip">${esc(a)}</span>`).join('');
+  const canEdit = CURRENT_USER && ['admin','manager'].includes(CURRENT_USER.role);
+
+  // M022：ART 晶片＝可左鍵移轉的互動元件（admin/manager）；已分配者於晶片下方掛 model_key 徽章，
+  //   未分配者不掛徽章（可空，行為照舊）。批次模式下點擊＝勾選，非批次＝開單筆移轉對話框。
+  const chips = g.arts.map(a=>{
+    const info = g.artInfo.get(a) || {hids:new Set(),modelKey:null};
+    const hids = [...info.hids];
+    const key  = info.modelKey || '';
+    const cid  = esc(a+'@'+hids.join('-'));
+    const badge = key ? `<span class="model-badge">${esc(key)}</span>` : '';
+    const cls   = 'art-chip' + (canEdit ? ' art-chip-clickable' : '');
+    const oc    = canEdit ? ' onclick="onChipClick(this,event)"' : '';
+    return `<span class="art-chip-wrap">`+
+      `<span class="${cls}" data-cid="${cid}" data-art="${esc(a)}" data-hids="${hids.join(',')}" `+
+      `data-modelkey="${esc(key)}" data-group="${esc(g.model_name||'')}"${oc}>${esc(a)}</span>${badge}</span>`;
+  }).join('');
   const detailHref = linkId ? `/ie/${linkId}/detail` : '#';
   const detailTxt  = L('detail');
   const isMyAssigned = [g.id60, g.id120].some(id => id && MY_ASSIGNED_IDS.has(id));
@@ -370,17 +462,23 @@ function renderGroup(g){
   const matVal    = matText(g.mat);
   const modelJ    = esc(JSON.stringify(g.model_name));
 
+  // Model 欄：本群組已歸屬的相異 model_key（一鞋型可含多個歸屬）
+  const groupKeys = [...new Set(g.arts.map(a=>(g.artInfo.get(a)||{}).modelKey).filter(Boolean))];
+  const modelColVal = groupKeys.length
+    ? groupKeys.map(k=>`<span class="mcol-key">${esc(k)}</span>`).join('')
+    : '<span style="color:#aaa;font-size:11px">—</span>';
+
   function leftCells(rs){
     const r = rs ? ' rowspan="2"' : '';
     return `<td class="season-cell"${r}>${seasonVal}</td>`+
            `<td class="model-cell"${r}>${modelVal}</td>`+
            `<td class="arts-cell"${r}>${artsVal}</td>`+
+           `<td class="mcol-cell"${r}>${modelColVal}</td>`+
            `<td class="mat-cell"${r}>${matVal}</td>`;
   }
 
   let rows = '';
 
-  const canEdit = CURRENT_USER && ['admin','manager'].includes(CURRENT_USER.role);
   const menuId  = `menu-${linkId}`;
   const actBtn  = canEdit
     ? `<button class="btn-dot-menu" onclick="toggleMenu('${menuId}',event)" title="操作選單">···</button>`
@@ -434,7 +532,7 @@ function updateStats(){
 
 // ── Data ──────────────────────────────────────────────────────────────────────
 async function loadData(){
-  document.getElementById('ie-tbody').innerHTML=`<tr><td colspan="10" class="loading">${esc(L('loading'))}</td></tr>`;
+  document.getElementById('ie-tbody').innerHTML=`<tr><td colspan="11" class="loading">${esc(L('loading'))}</td></tr>`;
   try{
     const res  = await fetch('/api/ie/list');
     const data = await res.json();
@@ -445,7 +543,7 @@ async function loadData(){
     updateStats();
     fixStickyOffsets();
   }catch(e){
-    document.getElementById('ie-tbody').innerHTML=`<tr><td colspan="10" class="empty">${esc(L('offline'))}</td></tr>`;
+    document.getElementById('ie-tbody').innerHTML=`<tr><td colspan="11" class="empty">${esc(L('offline'))}</td></tr>`;
   }
 }
 
@@ -455,7 +553,7 @@ function renderGroupedTable(groups){
   if(showOnlyAssigned && MY_ASSIGNED_IDS.size > 0){
     visible = groups.filter(g=>[g.id60,g.id120].some(id=>id && MY_ASSIGNED_IDS.has(id)));
   }
-  if(!visible.length){ tbody.innerHTML=`<tr><td colspan="10" class="empty">${esc(L('empty'))}</td></tr>`; return; }
+  if(!visible.length){ tbody.innerHTML=`<tr><td colspan="11" class="empty">${esc(L('empty'))}</td></tr>`; return; }
   tbody.innerHTML = visible.map(renderGroup).join('');
 }
 
@@ -494,6 +592,9 @@ async function initAuth(){
     logoutBtn.style.display = 'inline';
     if(['admin','manager'].includes(CURRENT_USER.role)){
       newBtn.style.display = 'inline-block';
+      // M022：新增 Model + 批次移轉（admin/manager 限定）
+      const nmk = document.getElementById('btn-new-modelkey');   if(nmk) nmk.style.display='inline-flex';
+      const bt  = document.getElementById('btn-batch-transfer'); if(bt)  bt.style.display='inline-flex';
       const rq = document.getElementById('btn-review-queue');   // 送審審核：待審佇列/歷史
       if (rq) rq.style.display = 'inline-block';
       checkVersionStatus();
@@ -760,6 +861,162 @@ async function submitAssign(){
   else alert('指派失敗：'+(j.error||''));
 }
 
+// ── M022 Model 車：新增 Model / 左鍵移轉 / 批次移轉 ─────────────────────────────
+async function loadModels(){
+  try{
+    const r = await fetch('/api/models');
+    const d = await r.json();
+    MODELS_CACHE = d.ok ? (d.models||[]) : [];
+  }catch{ MODELS_CACHE = []; }
+}
+
+// ── 新增 Model（唯一鍵層） ──────────────────────────────────────────────────────
+function openCreateModelModal(){
+  document.getElementById('cm-key').value='';
+  document.getElementById('cm-display').value='';
+  document.getElementById('cm-msg').textContent='';
+  document.getElementById('modal-create-model').style.display='flex';
+  document.getElementById('cm-key').focus();
+}
+function closeCreateModelModal(){ document.getElementById('modal-create-model').style.display='none'; }
+async function submitCreateModel(){
+  const key = document.getElementById('cm-key').value.trim();
+  const disp= document.getElementById('cm-display').value.trim();
+  const msg = document.getElementById('cm-msg');
+  if(!key){ msg.textContent='Model Key 必填'; return; }
+  const r = await fetch('/api/model/create',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({model_key:key, display_name:disp})});
+  const j = await r.json();
+  if(j.ok){ closeCreateModelModal(); await loadModels(); loadData(); }
+  else msg.textContent = j.error || '建立失敗';   // model_key 已存在 → 顯示錯誤
+}
+
+// ── 批次模式切換 ────────────────────────────────────────────────────────────────
+function toggleTransferMode(){
+  TRANSFER_MODE = !TRANSFER_MODE;
+  document.body.classList.toggle('batch-mode', TRANSFER_MODE);
+  const btn = document.getElementById('btn-batch-transfer');
+  const doBtn = document.getElementById('btn-do-batch');
+  if(TRANSFER_MODE){ btn.textContent='☑ 批次移轉中'; btn.style.background='#1b5e20'; if(doBtn) doBtn.style.display='inline-flex'; }
+  else { btn.textContent='☐ 批次移轉'; btn.style.background='#5c6bc0'; if(doBtn) doBtn.style.display='none'; clearSelection(); }
+}
+function clearSelection(){
+  SELECTED_CHIPS.clear();
+  document.querySelectorAll('.art-chip.chip-selected').forEach(c=>c.classList.remove('chip-selected'));
+  updateBatchButton();
+}
+function updateBatchButton(){
+  const doBtn = document.getElementById('btn-do-batch');
+  if(doBtn) doBtn.textContent = `移轉已勾選 (${SELECTED_CHIPS.size})`;
+}
+function _chipItems(el){
+  const art = el.dataset.art;
+  const hids = String(el.dataset.hids||'').split(',').map(s=>parseInt(s,10)).filter(Boolean);
+  return hids.map(h=>({art, header_id:h}));
+}
+
+// 晶片點擊：批次模式＝勾選；單擊＝開單筆移轉
+function onChipClick(el, ev){
+  ev.stopPropagation();
+  if(TRANSFER_MODE){
+    const cid = el.dataset.cid;
+    if(SELECTED_CHIPS.has(cid)){ SELECTED_CHIPS.delete(cid); el.classList.remove('chip-selected'); }
+    else {
+      SELECTED_CHIPS.set(cid,{art:el.dataset.art, hids:String(el.dataset.hids||'').split(',').map(s=>parseInt(s,10)).filter(Boolean),
+        modelKey:el.dataset.modelkey||'', group:el.dataset.group||''});
+      el.classList.add('chip-selected');
+    }
+    updateBatchButton();
+    return;
+  }
+  // 單筆移轉
+  const items = _chipItems(el);
+  const curKey = el.dataset.modelkey || '';
+  const fromLabel = curKey || '未分配';
+  const title = `移轉 ART ${el.dataset.art}（目前：${curKey || '未分配'}）`;
+  openTransferModal(items, fromLabel, el.dataset.group||'', title);
+}
+
+function openBatchTransfer(){
+  if(SELECTED_CHIPS.size===0){ alert('請先勾選至少一個 ART 晶片'); return; }
+  let items = [], groups = new Set(), keys = new Set(), artList = [];
+  SELECTED_CHIPS.forEach(v=>{
+    v.hids.forEach(h=>items.push({art:v.art, header_id:h}));
+    groups.add(v.group); if(v.modelKey) keys.add(v.modelKey); artList.push(v.art);
+  });
+  const prio = groups.size===1 ? [...groups][0] : '';
+  const fromLabel = keys.size ? [...keys].join('、') : '未分配';
+  const title = `批次移轉 ${SELECTED_CHIPS.size} 個 ART（${artList.slice(0,4).join('、')}${artList.length>4?'…':''}）`;
+  openTransferModal(items, fromLabel, prio, title);
+}
+
+async function openTransferModal(items, fromLabel, priorityName, title){
+  if(!items.length){ alert('無可移轉的 ART/header'); return; }
+  if(!MODELS_CACHE.length) await loadModels();
+  _trItems = items; _trFromLabel = fromLabel; _trTarget = null;
+  document.getElementById('tr-title').textContent = title;
+  document.getElementById('tr-current').innerHTML = `目前歸屬：<b>${esc(fromLabel)}</b>　·　將移動 ${items.length} 筆 (art×header)`;
+  document.getElementById('tr-msg').textContent='';
+  document.getElementById('tr-newkey').value='';
+  document.getElementById('tr-newdisplay').value='';
+  document.getElementById('tr-newbox').style.display='none';
+  renderTransferList(priorityName);
+  document.getElementById('modal-transfer').style.display='flex';
+}
+function closeTransferModal(){ document.getElementById('modal-transfer').style.display='none'; }
+
+function renderTransferList(priorityName){
+  const p = normKey(priorityName);
+  const models = [...MODELS_CACHE];
+  models.sort((a,b)=>{
+    const ap = (p && normKey(a.display_name)===p) ? 0 : 1;
+    const bp = (p && normKey(b.display_name)===p) ? 0 : 1;
+    if(ap!==bp) return ap-bp;
+    return (a.display_name||'').localeCompare(b.display_name||'') || (a.model_key||'').localeCompare(b.model_key||'');
+  });
+  let h = `<div class="tr-item" data-tv="new" onclick="selTransfer(this,'new')">＋ 新建 Model（並移入）</div>`+
+          `<div class="tr-item" data-tv="unassign" onclick="selTransfer(this,'unassign')">解除歸屬（未分配）</div>`;
+  h += models.map(m=>{
+    const prio = (p && normKey(m.display_name)===p);
+    return `<div class="tr-item${prio?' tr-item-prio':''}" data-tv="${m.id}" onclick="selTransfer(this,${m.id})">`+
+      `<b>${esc(m.model_key)}</b>｜${esc(m.display_name||'(無鞋名)')} <span class="tr-art-count">(${m.art_count} ART)</span></div>`;
+  }).join('');
+  document.getElementById('tr-list').innerHTML = h;
+}
+function selTransfer(el, v){
+  document.querySelectorAll('#tr-list .tr-item').forEach(x=>x.classList.remove('tr-sel'));
+  el.classList.add('tr-sel');
+  _trTarget = v;
+  const isNew = (v==='new');
+  document.getElementById('tr-newbox').style.display = isNew ? 'block' : 'none';
+  if(isNew) document.getElementById('tr-newkey').focus();
+}
+
+async function submitTransfer(){
+  const msg = document.getElementById('tr-msg'); msg.textContent='';
+  if(_trTarget===null || _trTarget===undefined){ msg.textContent='請先選擇目標 Model'; return; }
+  const body = {items:_trItems};
+  let toLabel = '';
+  if(_trTarget==='unassign'){ body.to_model_id=null; toLabel='未分配'; }
+  else if(_trTarget==='new'){
+    const key = document.getElementById('tr-newkey').value.trim();
+    const disp= document.getElementById('tr-newdisplay').value.trim();
+    if(!key){ msg.textContent='新 Model Key 必填'; return; }
+    body.new_model={model_key:key, display_name:disp};
+    toLabel = '新建 '+key;
+  } else {
+    const m = MODELS_CACHE.find(x=>x.id===_trTarget);
+    body.to_model_id=_trTarget;
+    toLabel = m ? (m.model_key+'｜'+(m.display_name||'(無鞋名)')) : ('#'+_trTarget);
+  }
+  // 確認關卡：明確陳述「從 X 到 Y」
+  if(!confirm(`確認移轉：從「${_trFromLabel}」到「${toLabel}」？\n將更新 ${_trItems.length} 筆 (art×header) 的歸屬。`)) return;
+  const r = await fetch('/api/ie/transfer_art',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j = await r.json();
+  if(j.ok){ closeTransferModal(); clearSelection(); await loadModels(); loadData(); }
+  else msg.textContent = j.error || '移轉失敗';   // 報表歸屬即時重算＝loadData 重抓列表
+}
+
 // ── Health check ──────────────────────────────────────────────────────────────
 let _healthTimer = null;
 
@@ -825,7 +1082,7 @@ async function exportCapacity(){
 
 setLang(currentLang);
 fixStickyOffsets();
-initAuth().then(()=>loadData());
+initAuth().then(()=>{ loadModels(); loadData(); });
 checkHealth();
 </script>
 <script src="version_banner.js?v=car1d-1"></script>

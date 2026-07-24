@@ -134,6 +134,81 @@
 
 ---
 
+## 5. SUM_C2B 鞋型 IE 彙總（結果頁重做，2026-07-22；中樞裁「選3、順序照原始檔」）
+
+依據：Jim 真 `SUM.C2B` 分頁（`生产流程分析表 / OPERATION BREAKDOWN SUMMARY`，三語）。
+本頁為**唯讀彙總視圖**，**全部欄皆衍生欄**（灰底鎖、永不手改），無源頭欄（源頭在 ie_process / 各製程表）。
+去外移（離線）＋去理論（中樞令）。**上 = Block2 主、下 = Block4 次。**
+
+**Block2 — OPERATION BREAKDOWN SUMMARY（四段橫排）**
+
+| 欄 | 類別 | 公式（推得＝直接套；標來源欄）| 對帳（Jim 原始檔）|
+|---|---|---|---|
+| Target Output 标准产量(双/8H) | **衍生** | ＝ `eolr×8`（源＝ob_header.eolr）| B16 `120双/H(960双/8H)` |
+| Operators 人员（各段）| **衍生** | ＝ get_ie_sum 各段 actual→theory（cutting 用 theory＝std÷(3600/eolr)；offline zone 排除）| C16/F16/I16/L16 |
+| PPH 生产效率(双/人/H) | **衍生** | ＝ `(eolr×8/8)/ops = eolr/ops` | D16/G16/J16/M16 `=(960/8)/ops` |
+| **Total PPH 总体效率** | **衍生** | ＝ **`3600/Σ(3600/PPHᵢ)`**（線平衡合成，四段）| N16 `=3600/(Σ3600/·)`；★原碼誤用 eolr/total_ops，本次改 |
+| TCT 总標准時間(秒/雙) | **衍生** | ＝ `Σ standard_time`（各段）| D17/G17/J17/M17；末＝全段Σ(O17) |
+
+**Block4 — 部门 | MP | PPH | E-PPH | Diff | Eff（Jim R22–29；分群/小計/合計層次照原始檔）**
+
+列：`Cutting+Stitching`／`Assembly`／`Stockfitting`／`CSA(小計)`／`C2B(合計)`。
+
+| 欄 | 類別 | 公式 | 處置 |
+|---|---|---|---|
+| MP | **衍生** | ＝各群 actual operators（去外移）| 套用 |
+| PPH | **衍生** | ＝ `eolr/MP`（Jim L=120/K）| 套用 |
+| E-PPH | **待定義** | ＝ `(目標效率0.8 / MP理論)×233`（Jim E=($E$24/D)*233）| 去理論後理論MP移除＋0.8來源未定 → 顯「待定義」，列 JIM_QUESTIONS |
+| Diff | **待定義** | ＝ `PPH−E-PPH` | 依 E-PPH |
+| Eff% | **待定義** | ＝ `PPH×MP理論/233`（Jim N=L*D/233）| 依理論MP |
+
+★**去外移**：段小計本就排除 offline zone（stitching 電腦針車/折边、assembly 水蜘蛛/成型UV）＝與 Jim C16/F16 引製程表一致；
+後端 `get_ie_sum` 不再回傳 `offline`，前端零 offline 元素（中樞令）。
+★**待 Jim（見 STATUS）**：① E-PPH 目標效率 0.8 來源＋理論 MP 是否保留；② Block4 MP 是否含 offline labor（Jim 原始 K25 含电脑针车/折边）；③ 大底课 operators/TCT 來源（Jim L16=15、M17=326 手填無公式）。
+★**其餘四區塊**（表頭 metadata／Offline Labor／簽核／IE 理論）中樞令**先不做**。
+
+---
+
+## 6. Model 車 v2（M022，2026-07-22 中樞令；Jim 三次點名提最前）
+
+層級：**鞋型名（顯示,可同名）→ Model（唯一鍵,如 OQR44/NJL61）→ Article(ART)**。
+對應一律 Model↔ART，儲存鍵 版本(stage_id)×ART×EOLR **不變**。只給能力不動資料：不匯入不遷移不去重（Jim 的人自建自搬）。
+
+| 欄位（`model` 表 / `ob_articles`）| 類別 | 依據 | 備註 |
+|---|---|---|---|
+| `model.model_key` | **源頭**（人建,唯一鍵）| 中樞令 2026-07-22 | 如 OQR44；UNIQUE |
+| `model.display_name` | **源頭**（人建）| 同上 | ＝鞋型名,可同名(非唯一) |
+| `ob_articles.model_id` | **歸屬指標**（人搬,留審計軌跡）| 同上 | 可空(NULL＝未分配,照常運作)；邏輯FK→model.id |
+| `model_transfer_log.*` | **審計軌跡**（系統寫）| 同上 | art/header_id/from_model/to_model/action/changed_by；移轉可逆 |
+
+★**無衍生欄**（本層純歸屬,不推導）。★**移轉只 UPDATE `ob_articles.model_id`**，`ie_process` 內容
+**原地不動不複製不改寫**（自測 bit 指紋 sha256 前後相同,含反向）；同鞋名多 Model 互不污染（自測 OQR44/NJL61 隔離）。
+★migration **M022**（M021 已由 car-versioning 占,R19 跨分支唯一）＝純 schema 增量,資料列零觸碰。
+★**allocation_item 是物化快照**（存自身 header_id/art）——移轉後不自動改寫既存 allocation 列,需顯式重算（見 STATUS 待辦）。
+
+### 6b. Model 為**編製表取數鍵**（中樞令 2026-07-24；`get_bianzhi_detail` / `get_bianche_csa_data` 共用）
+
+規則（一字對一字）：①取數/對應鍵＝**Model**（ART→Model；鞋型名只是顯示）②合併＝**同 Model 且 FOB 的 C/S/A 相同**，
+不同 Model 即使同鞋名**絕不合併** ③未指派 Model 的 ART **獨立列出標「未分類」**，不與任何列合併。
+
+| 欄位（`/api/bianzhi/detail` 每列）| 類別 | 推導式／來源 |
+|---|---|---|
+| `model_key` | **衍生** 🔒 | `model_index(art)`：① `ob_articles.model_id`（人指派,權威）→ ② `ds02_fob.model_no` 對到的 `model` 列 |
+| `model_source` | **衍生** 🔒 | 上列走哪一級：`assigned` / `ds02_fob` |
+| `unclassified` | **衍生** 🔒 | `model_index(art) is None` |
+| `fob_csa` | **衍生** 🔒 | `ds02_fob.(lc_cutting, lc_stitching, lc_assembly)`；任一 NULL → `None`（＝無法證明相同） |
+| `merge_note` | **衍生** 🔒 | 由合併鍵形狀決定（未分類／C/S/A 未知→單獨列） |
+| `arts` | **衍生** 🔒 | 同群 ART 清單（群鍵見下） |
+| `manual_ambiguous` | **衍生** 🔒 | 該 (LEAN,鞋名) 分列後 >1 列 → 舊手填值無法對應 → 前端鎖住手填格 |
+| **群鍵**（不是欄，是規則）| — | `('M', model_id, (C,S,A))` ／ `('M?', model_id, art)` ／ `('U', art)` |
+
+★**`ds02_fob.model_no` 是 Model 的來源檔**（D-54③「先挖原始檔」）：真形狀庫實得 **art→model_no 零衝突**、
+1903 列全有 C/S/A、**251 個鞋名 → 682 個 Model（88 個鞋名對到多個 Model）** ＝ 同名異 Model 的直接證據。
+★`derive_models_from_fob` 只**補**空的歸屬（`model_id IS NULL`），**永不覆蓋人指派過的**；每筆寫 `model_transfer_log`（可逆）。
+★**手填值不猜、不平均分、不複製**：分列後對不上的一律留空並鎖住（憑空多出的人力看起來完全正常，那正是要防的）。
+
+---
+
 ## 現狀比對（工單第 3 項）
 
 ### ① 衍生欄目前端可手改（違反定律 → 全部鎖死）

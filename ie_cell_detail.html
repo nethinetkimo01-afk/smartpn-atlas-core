@@ -91,6 +91,11 @@ body{font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;background:#FFFF
 .proc-table tr.zone-total-row .formula-cell{color:#000;font-weight:700;background:#F2F2F7!important;border:none!important}
 /* 常駐顯示手工輸入格 */
 .cell-inp{width:100%;box-sizing:border-box;border:1px solid #C7C7CC;border-radius:2px;padding:2px 4px;font-size:11px;font-family:Consolas,monospace;text-align:right;outline:none;background:#fff;color:#000000;-moz-appearance:textfield}
+/* 機種二階下拉修正：原生 <select> 預設 inline-block，兩個 .cell-inp(width:100%)無間隔並排時
+   第二個(mt-mac)會向右溢出約整欄寬(~500px)，實體覆蓋 正常時間/寬放/標準時間 欄——點「標準時間」
+   格實際命中被覆蓋的機種 select→誤彈機種清單(USER-SIM elementFromPoint 實測)。display:block 使兩
+   select 垂直堆疊、寬度鎖在本欄內；選單展開由原生 select 於該格下方定位、長清單自捲、不飄右上角。 */
+.cell-inp.mt-seg,.cell-inp.mt-mac{display:block;width:100%;max-width:100%;text-align:left}
 .cell-inp:focus{border-color:#007AFF}
 .cell-inp::-webkit-outer-spin-button,.cell-inp::-webkit-inner-spin-button{-webkit-appearance:none}
 
@@ -218,6 +223,36 @@ td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:
 .sumc2b-eff-bad{color:#cc2222;font-weight:700}
 .sumc2b-diff-pos{color:#cc2222}
 .sumc2b-diff-neg{color:#1a7a40}
+/* SUM_C2B 重做：區塊標題 + Block2(OPERATION BREAKDOWN SUMMARY) 三語段群 + 待定義 */
+.sumc2b-blocktitle{font-size:12px;font-weight:700;color:#244166;margin:4px 2px 8px;letter-spacing:.3px}
+.sumc2b-pending{color:#8E8E93;font-style:italic;font-size:10px}
+/* 六區塊版面（照 Jim 原始檔 SUM.C2B 的順序與層次；三語表頭）——中樞裁定 2026-07-24#1 */
+.sumc2b-block{border:1px solid #E5E5EA;border-radius:6px;overflow:hidden;background:#fff}
+.sumc2b-blocktitle{background:#1C1C1E;color:#fff;font-size:11px;font-weight:700;padding:5px 12px}
+.sumc2b-table{border-collapse:collapse;width:100%;font-size:11px}
+.sumc2b-table th{background:#F5F5F7;color:#1C1C1E;border:1px solid #E5E5EA;padding:4px 8px;font-size:10px;font-weight:700;text-align:center}
+.sumc2b-table td{border:1px solid #E5E5EA;padding:4px 8px;vertical-align:middle}
+.sumc2b-table .sumc2b-lbl{text-align:left;white-space:normal;background:#FCFCFD}
+.sumc2b-table .sumc2b-val{text-align:right;font-family:Consolas,monospace}
+.sumc2b-table .vi,.sumc2b-table .en,.sumc2b-table .zh{display:block;line-height:1.35}
+.sumc2b-table .vi{font-size:10px;color:#1C1C1E}
+.sumc2b-table .en{font-size:10px;color:#5F6368}
+.sumc2b-table .zh{font-size:11px;font-weight:700;color:#1C1C1E}
+.sumc2b-sign{width:25%;text-align:center;vertical-align:top}
+.sumc2b-signlbl{font-size:10px;color:#5F6368;padding:4px 0}
+.sumc2b-signbox{height:46px;border-top:1px dashed #C7C7CC;margin-top:4px}
+.sumc2b-note{font-size:10px;color:#8E8E93;padding:5px 10px;background:#FCFCFD;border-top:1px solid #E5E5EA}
+.b2-tbl thead th{font-size:10px;line-height:1.25;padding:5px 7px}
+.b2-tbl .b2-seghdr{background:#2a4a8a;border-color:#1a2744}
+.b2-tbl .b2-zh{font-size:11px;font-weight:700;color:#dbe7ff}
+.b2-tbl .b2-vi{font-size:8px;font-weight:400;color:#a9c3ee}
+.b2-tbl .b2-sub{font-size:8px;font-weight:400;color:#6b7a99}
+.b2-tbl th.b2-total,.b2-tbl td.b2-total{background:#b8cef5!important;color:#0d1a44;font-weight:800}
+.b2-tbl td.b2-rowhdr,.b2-tbl th.b2-rowhdr{text-align:left;font-weight:700;color:#1a2744;background:#eef3fc}
+.b2-tbl td.b2-tgt{color:#1a2744;font-size:10px}
+.b2-tbl td.b2-ops{font-weight:700}
+.b2-tbl td.b2-pph{font-weight:700;color:#244166}
+.b2-tbl tr.b2-tct td{background:#f6f8fd;color:#555;font-size:11px}
 
 /* ── Custom tooltip ───────────────────────────────── */
 #cellTip{position:fixed;background:#1C1C1E;color:#fff;font-size:10px;padding:2px 8px;border-radius:4px;pointer-events:none;z-index:500;display:none;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2)}
@@ -227,6 +262,40 @@ td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:
 .save-dropdown-menu{position:absolute;right:0;top:calc(100% + 4px);background:#fff;border:1px solid #C7C7CC;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);z-index:300;min-width:140px;padding:4px 0}
 .save-dropdown-menu button{display:block;width:100%;padding:8px 16px;border:none;background:transparent;text-align:left;font-size:12px;cursor:pointer;color:#1D1D1F;white-space:nowrap}
 .save-dropdown-menu button:hover{background:#F5F5F7}
+
+/* ── Feature 3：智慧分區 + 欄寬紀律 + 凍結 + sticky 兩層表頭 ─────────────────── */
+/* 明細頁工具列（次要欄折疊 / 空區折疊 / 全部展開） */
+.detail-toolbar{background:#fff;border-bottom:1px solid #E5E5EA;padding:6px 18px;display:flex;gap:16px;align-items:center;position:sticky;top:82px;z-index:85;font-size:12px;color:#1C1C1E;flex-wrap:wrap}
+.detail-toolbar label{display:flex;align-items:center;gap:5px;cursor:pointer}
+.detail-toolbar input[type=checkbox]{cursor:pointer}
+/* generic 段（針車/成型/STF/WS）用自然寬：欄寬＝各欄指定寬之和，數值欄不被 100% 撐開＝真正等寬、
+   文字欄不被拉伸；表寬 ≤ 容器＝正常密度免橫捲。（裁斷段維持 width:100% 不動） */
+.proc-table.gen-table{width:auto;max-width:100%}
+/* 窄數值欄：統一固定寬、右對齊、不換行（Jim 版面補充單） */
+.proc-table th.col-num,.proc-table td.col-num{width:64px;min-width:64px;max-width:64px;text-align:right;white-space:nowrap}
+/* 實際人數格（含合併鈕）在 col-num 下需可收縮以守住 64px 欄寬 */
+.proc-table td.col-num.actual-cell{padding:1px 2px}
+.proc-table td.actual-cell.col-num>div{gap:1px}
+.proc-table td.actual-cell.col-num .cut-act-inp{flex:1 1 0;width:auto;min-width:0}
+/* 寬文字欄：允許換行、不撐滿 */
+.proc-table th.col-text,.proc-table td.col-text{white-space:normal}
+/* 設備種類欄（含二階 select）：中等固定寬 */
+.proc-table th.col-equip,.proc-table td.col-equip{width:120px;min-width:120px;max-width:120px}
+/* 凍結 工序名稱 欄：sticky left:0 + 實底色 + 疊在資料格之上 */
+.proc-table th.col-freeze,.proc-table td.col-freeze{position:sticky;left:0;z-index:3;background:#fff}
+.proc-table thead th.col-freeze{z-index:7;background:#1C1C1E}
+/* sticky 兩層表頭（family 帶 top:0；欄名列 top:24px）；橫向凍結見上 */
+.proc-table thead th{position:sticky;z-index:4}
+.proc-table thead tr.fam-row th{top:0;z-index:5}
+.proc-table thead tr.col-row th{top:24px}
+/* family 分組帶（【工序】【時間】【產出】） */
+.proc-table th.fam-band{background:#0F0F10;color:#fff;font-size:10px;font-weight:700;border:1px solid #3A3A3C;text-align:center;letter-spacing:.5px;padding:3px 4px}
+/* 次要欄折疊（理論人數 / 生產目標） */
+body.hide-secondary .col-secondary{display:none}
+/* 空區折疊：收起時只留標題列 */
+.zone-card.zone-folded .zone-body,.zone-card.zone-folded .hand-total{display:none}
+.fold-toggle{background:transparent;border:1px solid #C7C7CC;border-radius:4px;cursor:pointer;font-size:11px;color:#8E8E93;padding:1px 6px;line-height:1.4;margin-right:2px}
+.fold-toggle:hover{color:#007AFF;border-color:#007AFF}
 </style>
 </head>
 <body>
@@ -237,6 +306,7 @@ td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:
   <div class="topbar-model" id="modelName">載入中…</div>
   <div class="eolr-badge" id="eolrBadge">EOLR 120</div>
   <div class="topbar-meta" id="modelMeta"></div>
+  <div class="topbar-meta" id="modelModelInfo" style="color:#4527a0;font-weight:600"></div>
   <div class="topbar-spacer"></div>
   <select class="stage-select" id="stageSelect" onchange="switchStage(this.value)">
     <option value="">— 版本 —</option>
@@ -278,23 +348,21 @@ td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:
   <button class="tab-btn" data-seg="sum_c2b"   onclick="switchSeg('sum_c2b')" style="color:#b36a00;font-weight:700">SUM_C2B</button>
 </div>
 
+<div class="detail-toolbar" id="detailToolbar">
+  <label title="隱藏理論人數／生產目標以縮短表寬"><input type="checkbox" id="chkSecondary" checked onchange="toggleSecondaryCols()"> 顯示次要欄（理論人數／生產目標）</label>
+  <label title="0 筆資料的區塊自動收合為細條"><input type="checkbox" id="chkFoldEmpty" checked onchange="applyEmptyFold()"> 自動收合空區塊</label>
+  <button class="btn-outline" style="padding:3px 10px" onclick="expandAllZones()">全部展開</button>
+</div>
+
 <div class="content" id="mainContent">
   <div class="loading-msg">載入中…</div>
 </div>
 
-<!-- SUM_C2B 彙總頁 -->
+<!-- SUM_C2B 彙總頁（重做：上=OPERATION BREAKDOWN SUMMARY 主、下=部门MP對比 次；照 Jim SUM.C2B；零外移/零理論）-->
 <div id="sumC2bPanel" style="display:none">
-  <div class="sumc2b-notice">⚠ 唯讀彙總（Read-only）。數值自 IE 各製程即時彙總（get_ie_sum）。外移(離線)工序另列、不計入 ∑/GRAND 主線。E-PPH 為 DS-02 外部值，目前未帶入以「—」顯示。</div>
-  <div class="sumc2b-wrap">
-    <table class="sumc2b-tbl">
-      <thead><tr>
-        <th>部門</th>
-        <th>MP (Ops)</th><th>PPH</th><th>E-PPH</th><th>Diff PPH</th><th>Eff %</th>
-      </tr></thead>
-      <tbody id="sumC2bBody">
-        <tr><td colspan="6" style="padding:18px;color:#8E8E93;text-align:center">切到本頁時載入…</td></tr>
-      </tbody>
-    </table>
+  <div class="sumc2b-notice">⚠ 唯讀彙總（Read-only）＝<b>鞋型 IE 彙總</b>。數值自 IE 各製程即時彙總（get_ie_sum）。<b>不含外移(離線)工序與理論值</b>；外移僅存在於編制表層。E-PPH／Diff／Eff 之目標效率來源未定，暫顯「待定義」。</div>
+  <div id="sumC2bContent">
+    <div style="padding:18px;color:#8E8E93;text-align:center">切到本頁時載入…</div>
   </div>
 </div>
 
@@ -447,6 +515,41 @@ function segGroupTitle(seg, rawTitle) {
   return (own && own.has(t)) ? '' : rawTitle;
 }
 const EDITABLE_COLS = new Set(['cut_per_hour','normal_time','qty_per_pair','layers_per_cut']);
+
+// ── Feature 3：欄位家族分組（兩層表頭）+ 窄數值欄清單（欄寬紀律） ─────────────────
+// 家族：【工序】=工序名稱/設備種類/部件；【時間】=正常時間/寬放%/標準時間；【產出】=生産目標/理論人數/實際人數
+const COL_FAMILY = {
+  process_name:'工序', equipment_type:'工序', part_name:'工序', seq:'工序',
+  normal_time:'時間', allowance_pct:'時間', standard_time:'時間',
+  production_target:'產出', theory_operators:'產出', actual_operators:'產出',
+  // cutting 類比欄（自我稽核納入同家族/同窄欄）
+  layers_per_cut:'工序', qty_per_pair:'工序', cut_per_hour:'時間',
+};
+// 窄數值欄（統一 64px 右對齊）：Jim 六欄 + 全 App 相似數值欄自我稽核
+const NUM_COLS = new Set(['normal_time','allowance_pct','standard_time','production_target',
+  'theory_operators','actual_operators','layers_per_cut','qty_per_pair','cut_per_hour']);
+// 次要欄（可折疊）：理論人數 / 生産目標
+const SECONDARY_COLS = new Set(['theory_operators','production_target']);
+// 依欄位算出「欄寬紀律 class」（供 renderCell 的 td 與表頭 th 一致套用）
+function colDiscClass(col){
+  const c = [];
+  if (NUM_COLS.has(col)) c.push('col-num');
+  if (col === 'process_name') { c.push('col-freeze'); c.push('col-text'); }
+  if (col === 'part_name') c.push('col-text');
+  if (col === 'equipment_type') c.push('col-equip');
+  if (SECONDARY_COLS.has(col)) c.push('col-secondary');
+  return c.join(' ');
+}
+// 把 discipline class 注入 renderCell 回傳的首個 <td class="...">（renderCell 為 generic 段專用）
+function addTdClass(td, extra){
+  if (!extra || !td) return td;
+  return td.replace(/^(\s*)<td class="/, `$1<td class="${extra} `);
+}
+// 空區是否預設收合（工具列勾選狀態；預設收合）
+function shouldFoldEmpty(){
+  const c = document.getElementById('chkFoldEmpty');
+  return c ? c.checked : true;
+}
 
 // Cutting zones WITHOUT post-process data (ATOM/Laser/YINGHUI use normal_time formula)
 const CUTTING_NO_POST = new Set(['ATOM','Laser','YINGHUI']);
@@ -642,7 +745,29 @@ async function init() {
     document.getElementById('modelMeta').textContent = parts.join('  |  ');
     document.title = cleanName + ' — IE 細表';
   }
+  loadHeaderModelInfo();   // Feature 2：topbar 顯示本 header 的 Model 歸屬（非阻塞）
   loadSegment('cutting');
+}
+
+// ── Feature 2：topbar Model 歸屬 ────────────────────────────────────────────────
+// 由 /api/ie/list 的 art_models（含 header_id/model_id/key/display）反查本 header 的歸屬。
+async function loadHeaderModelInfo(){
+  const el = document.getElementById('modelModelInfo');
+  if (!el) return;
+  try {
+    const r = await fetch('/api/ie/list');
+    const d = await r.json();
+    if (!d.ok) return;
+    const keys = new Map();   // model_key -> display
+    (d.records || []).forEach(rec => (rec.art_models || []).forEach(am => {
+      if (am.header_id === HID && am.model_id != null && am.model_key) keys.set(am.model_key, am.model_display || '');
+    }));
+    if (keys.size) {
+      el.textContent = 'Model: ' + [...keys.entries()].map(([k, dn]) => dn ? `${k}｜${dn}` : k).join('、');
+    } else {
+      el.textContent = 'Model: 未分配';
+    }
+  } catch {}
 }
 
 async function switchStage(stageId) {
@@ -814,6 +939,33 @@ function renderZones(data) {
   if (!CAN_EDIT) applyReadOnlyDOM();
 }
 
+// ── Feature 3-6/7：次要欄折疊 + 空區折疊 工具列動作 ─────────────────────────────
+function toggleSecondaryCols(){
+  const on = document.getElementById('chkSecondary')?.checked;
+  document.body.classList.toggle('hide-secondary', !on);   // 未勾＝隱藏次要欄
+}
+function toggleZoneFold(btn){
+  const card = btn.closest('.zone-card');
+  if (!card) return;
+  const folded = card.classList.toggle('zone-folded');
+  btn.textContent = folded ? '▶' : '▼';
+}
+function applyEmptyFold(){
+  const fold = document.getElementById('chkFoldEmpty')?.checked;
+  document.querySelectorAll('.zone-card.zone-empty').forEach(card => {
+    card.classList.toggle('zone-folded', !!fold);
+    const btn = card.querySelector('.fold-toggle');
+    if (btn) btn.textContent = fold ? '▶' : '▼';
+  });
+}
+function expandAllZones(){
+  document.querySelectorAll('.zone-card.zone-folded').forEach(card => {
+    card.classList.remove('zone-folded');
+    const btn = card.querySelector('.fold-toggle');
+    if (btn) btn.textContent = '▼';
+  });
+}
+
 // ── renderCuttingTab ── 七個區固定顯示，照 xlsx Cutting_TC B-T欄 ─────────────
 function renderCuttingTab(data) {
   const eolr    = data.eolr || EOLR;
@@ -840,9 +992,15 @@ function renderCuttingZoneCard(z, eolr) {
   const num   = CUTTING_ZONE_NUM[zone] || '';
   const type  = CUTTING_ZONE_TYPE[zone] || 'A';
   const rows  = z.rows || [];
-  let h = `<div class="zone-card">
+  // Feature 3-7：裁斷段空區同樣可折疊（裁斷段常有多個空機台區塊）。
+  const isEmpty = rows.length === 0;
+  const folded  = isEmpty && shouldFoldEmpty();
+  const cardCls = 'zone-card' + (isEmpty ? ' zone-empty' : '') + (folded ? ' zone-folded' : '');
+  const foldBtn = `<button class="fold-toggle" onclick="toggleZoneFold(this)" title="展開/收合">${folded ? '▶' : '▼'}</button>`;
+  let h = `<div class="${cardCls}">
   <div class="zone-header">
     <div class="zone-left">
+      ${foldBtn}
       <span class="zone-name">${num ? num + ' ' : ''}${esc(zone)}</span>
       <span class="zone-count">${rows.length} 道</span>
     </div>
@@ -1101,8 +1259,16 @@ function renderZoneCard(z, seg, eolr) {
   const zLabel = esc(zoneLabel(zone, seg));
   const zoneJ  = esc(JSON.stringify(zone));
 
-  let h = `<div class="zone-card"><div class="${hdrCls}">
+  // Feature 3-7：空區（0 道，非 summary）預設收合為細條（▶ 展開）；有資料展開（▼ 收合）。
+  const isEmpty = !isSummary && z.rows.length === 0;
+  const folded  = isEmpty && shouldFoldEmpty();
+  const cardCls = 'zone-card' + (isEmpty ? ' zone-empty' : '') + (folded ? ' zone-folded' : '');
+  const foldBtn = isSummary ? '' :
+    `<button class="fold-toggle" onclick="toggleZoneFold(this)" title="展開/收合">${folded ? '▶' : '▼'}</button>`;
+
+  let h = `<div class="${cardCls}"><div class="${hdrCls}">
     <div class="zone-left">
+      ${foldBtn}
       <span class="zone-name">${zLabel}</span>
       <span class="zone-count">${z.rows.length} 道</span>
       ${isLocked   ? '<span class="badge badge-lock">鎖定</span>' : ''}
@@ -1126,11 +1292,26 @@ function renderZoneCard(z, seg, eolr) {
     </div>`;
   } else {
     const segJ = esc(JSON.stringify(seg));
-    h += '<div class="zone-body"><table class="proc-table"><thead><tr>';
-    h += `<th style="width:22px"></th>`;
+    // Feature 3-1：兩層表頭。第一列＝family 帶（【工序】/【時間】/【產出】，依欄位連續分組動態 colspan）；
+    //   第二列＝原本每欄表頭（保留三語覆蓋 + 加欄寬紀律 class + 凍結/次要 class）。
+    h += '<div class="zone-body"><table class="proc-table gen-table"><thead>';
+    // ── family 帶（row1）──
+    let famRow = `<th rowspan="2" style="width:22px"></th>`;
+    let ci = 0;
+    while (ci < cols.length) {
+      const fam = COL_FAMILY[cols[ci]] || '';
+      let cj = ci; while (cj < cols.length && (COL_FAMILY[cols[cj]] || '') === fam) cj++;
+      const span = cj - ci;
+      famRow += `<th class="fam-band" colspan="${span}">${fam ? '【' + fam + '】' : ''}</th>`;
+      ci = cj;
+    }
+    h += `<tr class="fam-row">${famRow}</tr><tr class="col-row">`;
+    // ── 每欄表頭（row2）──
     for (const col of cols) {
       const isLeft = col === 'process_name' || col === 'part_name';
-      const cls = (col === 'theory_operators' || col === 'production_target') ? 'th-theory' : col === 'actual_operators' ? 'th-actual' : isLeft ? 'left' : '';
+      const baseCls = (col === 'theory_operators' || col === 'production_target') ? 'th-theory' : col === 'actual_operators' ? 'th-actual' : isLeft ? 'left' : '';
+      const discCls = colDiscClass(col);   // col-num / col-freeze / col-text / col-equip / col-secondary
+      const cls = [baseCls, discCls].filter(Boolean).join(' ');
       // Task J：STF 段共用表頭覆蓋（含三語 data-*，供 setLang 即時切換）
       const ov = (SEG_COL_LABELS[seg] || {})[col];
       let lbl, langAttr = '';
@@ -1160,15 +1341,16 @@ function renderZoneCard(z, seg, eolr) {
         ? '<td class="del-cell"></td>'
         : `<td class="del-cell"><button class="btn-ins" onclick="insertRowAfter(${row.id})" title="在此列下方插入工序">插</button><button class="btn-del" onclick="deleteRow(${row.id})" title="刪除">×</button></td>`;
       for (const col of cols) {
+        const disc = colDiscClass(col);   // Feature 3：欄寬紀律 class 同步注入 td，與表頭對齊
         if (col === 'actual_operators' && row.group_info) {
           const gid = row.group_info.group_id;
           if (gFirst.get(gid) === row.id) {
-            h += renderGroupActualCell(row.group_info, gSize.get(gid) || 1, zone, seg);
+            h += addTdClass(renderGroupActualCell(row.group_info, gSize.get(gid) || 1, zone, seg), disc);
           } else {
-            h += renderGroupPlaceholder();
+            h += addTdClass(renderGroupPlaceholder(), disc);
           }
         } else {
-          h += renderCell(row, col, zone, seg, eolr);
+          h += addTdClass(renderCell(row, col, zone, seg, eolr), disc);
         }
       }
       h += '</tr>';
@@ -1375,11 +1557,13 @@ function renderZoneTotalRow(z, seg, zone, eolr, cols) {
   const t = calcZoneTotals(z, seg, zone, eolr);
   let h = `<tr class="zone-total-row" data-total-seg="${esc(seg)}" data-total-zone="${esc(zone)}"><td class="zt-cell"></td>`;
   for (const col of cols) {
-    if (col === 'standard_time')          h += `<td class="formula-cell zt-cell zt-std">${fmtNum(t.std)}</td>`;
-    else if (col === 'theory_operators')  h += `<td class="formula-cell zt-cell zt-theory">${fmtNum(t.theory)}</td>`;
-    else if (col === 'actual_operators')  h += `<td class="formula-cell zt-cell zt-actual">${fmtNum(t.actual)}</td>`;
-    else if (col === 'process_name')      h += `<td class="zt-cell zt-title">總計</td>`;
-    else                                  h += `<td class="zt-cell"></td>`;
+    const dc = colDiscClass(col);   // Feature 3：總計列欄位對齊欄寬紀律（含凍結/次要）
+    const dcp = dc ? dc + ' ' : '';
+    if (col === 'standard_time')          h += `<td class="${dcp}formula-cell zt-cell zt-std">${fmtNum(t.std)}</td>`;
+    else if (col === 'theory_operators')  h += `<td class="${dcp}formula-cell zt-cell zt-theory">${fmtNum(t.theory)}</td>`;
+    else if (col === 'actual_operators')  h += `<td class="${dcp}formula-cell zt-cell zt-actual">${fmtNum(t.actual)}</td>`;
+    else if (col === 'process_name')      h += `<td class="${dcp}zt-cell zt-title">總計</td>`;
+    else                                  h += `<td class="${dcp}zt-cell"></td>`;
   }
   return h + '</tr>';
 }
@@ -1613,57 +1797,178 @@ function _sumPPH(v) {  // PPH：null(MP=0)→— 不 NaN
   if (v == null || isNaN(v)) return SUM_DASH;
   return parseFloat(Number(v).toFixed(2)).toString();
 }
-// 一列：部門 | MP | PPH | E-PPH | Diff PPH | Eff%  （E-PPH 目前無值→Diff/Eff 皆 —）
-function _sumRow(rowCls, label, deptCls, mp, pph, epph) {
-  const P = _sumPPH(pph);
-  const E = (epph == null || isNaN(epph)) ? SUM_DASH : _sumPPH(epph);
-  let diff = SUM_DASH, effHtml = SUM_DASH;
-  if (epph != null && !isNaN(epph) && pph != null && !isNaN(pph) && epph !== 0) {
-    diff = parseFloat((pph - epph).toFixed(2)).toString();
-    const e = pph / epph * 100;
-    const cls = e >= 100 ? 'sumc2b-eff-good' : e >= 90 ? 'sumc2b-eff-warn' : 'sumc2b-eff-bad';
-    effHtml = `<span class="${cls}">${parseFloat(e.toFixed(1))}%</span>`;
-  }
-  return `<tr${rowCls ? ` class="${rowCls}"` : ''}>`
-    + `<td class="${deptCls}">${esc(label)}</td>`
-    + `<td>${_sumMP(mp)}</td><td>${P}</td><td>${E}</td><td>${diff}</td><td>${effHtml}</td></tr>`;
+function _sumTct(v) { // TCT(秒/雙)：顯 1 位
+  if (v == null || isNaN(v)) return SUM_DASH;
+  return parseFloat(Number(v).toFixed(1)).toString();
 }
-const SUMC2B_SEG_LABEL = { cutting: 'Cutting', stitching: 'Stitching', assembly: 'Assembly', stf: 'STF' };
-function renderSumC2b(d) {
-  let h = '';
-  for (const seg of ['cutting', 'stitching', 'assembly', 'stf']) {
-    const s = d[seg] || {};
-    h += `<tr class="sumc2b-grp"><td colspan="6">${SUMC2B_SEG_LABEL[seg]}</td></tr>`;
-    // 外移(離線)工序：另列，不併入主線 ∑
-    const offs = (d.offline || []).filter(o => (o.name || '').split('/')[0] === seg);
-    for (const o of offs) {
-      const zn = (o.name || '').split('/').slice(1).join('/') || o.name;
-      h += _sumRow('', '↳ ' + zn + ' (外移)', 'sumc2b-sub-dept', o.operators, o.pph, null);
-    }
-    // 主線 ∑（get_ie_sum 的 seg operators/pph，已排除外移）
-    h += _sumRow('sumc2b-sub', '∑ ' + SUMC2B_SEG_LABEL[seg], 'sumc2b-sub-dept', s.operators, s.pph, null);
+const _pend = '<span class="sumc2b-pending" title="目標效率來源未定（去理論後），待中樞轉 Jim 定義">待定義</span>';
+// 照 Jim SUM.C2B：四製程段（越/英/中三語），欄序 Cutting→Stitching→Assembly→Stockfitting
+const B2_SECTIONS = [
+  { key: 'cutting',   vi: 'Bộ phận pha cắt',        en: 'Cutting Section',      zh: '裁断部' },
+  { key: 'stitching', vi: 'Bộ phận may',            en: 'Stitching Section',    zh: '针车部' },
+  { key: 'assembly',  vi: 'Bộ phận gò',             en: 'Assembly Section',     zh: '成型' },
+  { key: 'stf',       vi: 'Bộ phận phân xưởng đế',  en: 'Stockfitting Section', zh: '大底课' },
+];
+// Block4 部门列（照 Jim R25–R29 分群/小計/合計層次）
+const B4_ROWS = [
+  { key: 'cut_stitch',   label: 'Cutting+Stitching 裁断+针车', cls: '' },
+  { key: 'assembly',     label: 'Assembly 成型',               cls: '' },
+  { key: 'stockfitting', label: 'Stockfitting 大底课',         cls: '' },
+  { key: 'csa',          label: 'CSA 小計',                    cls: 'sumc2b-sub' },
+  { key: 'c2b',          label: 'C2B 合計',                    cls: 'sumc2b-grand' },
+];
+// ── Block2：OPERATION BREAKDOWN SUMMARY（生产流程分析表）──────────────────────
+function _renderBlock2(d) {
+  const tgt = d.target_output;
+  const eol = d.eolr;
+  // thead：段群(colspan3, 三語) + Total PPH + Remarks；次列＝各段 Target/Operators/PPH 三語
+  let head1 = `<tr><th class="b2-rowhdr" rowspan="2">項目<br><span class="b2-sub">Item</span></th>`;
+  for (const s of B2_SECTIONS)
+    head1 += `<th colspan="3" class="b2-seghdr">${s.en}<br><span class="b2-zh">${s.zh}</span><br><span class="b2-vi">${esc(s.vi)}</span></th>`;
+  head1 += `<th rowspan="2" class="b2-total">Total PPH<br><span class="b2-zh">总体效率</span><br><span class="b2-vi">Tổng hiệu suất</span></th>`
+        +  `<th rowspan="2">Remarks<br><span class="b2-zh">备注</span></th></tr>`;
+  let head2 = '<tr>';
+  for (const s of B2_SECTIONS)
+    head2 += `<th>Target Output<br><span class="b2-zh">标准产量(双/8H)</span></th>`
+          +  `<th>No.of Operators<br><span class="b2-zh">人员</span></th>`
+          +  `<th>PPH<br><span class="b2-zh">生产效率(双/人/H)</span></th>`;
+  head2 += '</tr>';
+  // 資料列（R16）：每段 Target / Operators / PPH；Total PPH＝3600/Σ(3600/PPHᵢ)
+  let rowData = `<tr class="b2-data"><td class="b2-rowhdr">本型 IE 彙總</td>`;
+  for (const s of B2_SECTIONS) {
+    const v = d[s.key] || {};
+    const to = (v.target_output != null) ? `${eol}双/H<br><span class="b2-sub">(${v.target_output}双/8H)</span>` : SUM_DASH;
+    rowData += `<td class="b2-tgt">${to}</td><td class="b2-ops">${_sumMP(v.operators)}</td><td class="b2-pph">${_sumPPH(v.pph)}</td>`;
   }
-  const t = d.total || {};
-  h += _sumRow('sumc2b-grand', 'GRAND TOTAL（主線）', 'sumc2b-grand-dept', t.operators, t.pph, null);
-  return h;
+  rowData += `<td class="b2-total">${_sumPPH((d.total || {}).pph)}</td><td></td></tr>`;
+  // TCT 列（R17）：每段 Total Cycle Time(秒/雙)（照 Jim 置於各段 PPH 位）；末＝全段Σ
+  let rowTct = `<tr class="b2-tct"><td class="b2-rowhdr">总標准時間<br><span class="b2-sub">Total Cycle Time (秒/雙)</span></td>`;
+  for (const s of B2_SECTIONS) {
+    const v = d[s.key] || {};
+    rowTct += `<td></td><td></td><td>${_sumTct(v.tct_sum)}</td>`;
+  }
+  rowTct += `<td>${_sumTct((d.total || {}).tct_sum)}</td><td></td></tr>`;
+  return `<div class="sumc2b-blocktitle">② OPERATION BREAKDOWN SUMMARY　生产流程分析表　（鞋型 IE 彙總；大底課留白）</div>`
+       + `<div class="sumc2b-wrap"><table class="sumc2b-tbl b2-tbl"><thead>${head1}${head2}</thead>`
+       + `<tbody>${rowData}${rowTct}</tbody></table></div>`;
+}
+// ── Block4：部门 | MP | PPH | E-PPH | Diff | Eff（照 Jim R22–29；E-PPH/Diff/Eff 待定）──
+function _renderBlock4(d) {
+  const g = d.groups || {};
+  let body = '';
+  for (const r of B4_ROWS) {
+    const v = g[r.key] || {};
+    const deptCls = r.cls === 'sumc2b-grand' ? 'sumc2b-grand-dept' : r.cls === 'sumc2b-sub' ? 'sumc2b-sub-dept' : 'sumc2b-dept';
+    body += `<tr${r.cls ? ` class="${r.cls}"` : ''}>`
+         +  `<td class="${deptCls}">${esc(r.label)}</td>`
+         +  `<td>${_sumMP(v.mp)}</td><td>${_sumPPH(v.pph)}</td>`
+         +  `<td>${_pend}</td><td>${_pend}</td><td>${_pend}</td></tr>`;
+  }
+  return `<div class="sumc2b-blocktitle">④ 部门人力／效率對比　（MP｜PPH｜E-PPH｜Diff｜Eff；保留）</div>`
+       + `<div class="sumc2b-wrap"><table class="sumc2b-tbl"><thead><tr>`
+       + `<th>部门</th><th>MP</th><th>PPH</th><th>E-PPH</th><th>Diff</th><th>Eff%</th>`
+       + `</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+// ── 六區塊全做（中樞裁定 2026-07-24 第 1 項）：順序與版面照 Jim 原始檔 SUM.C2B ──────
+//   ① 表頭資訊（列 1–9）② 四部門產能（列 10–17）③ Offline Labor（列 18–22）
+//   ④ 部門 MP/E-PPH（列 24–31，**保留**）⑤ 簽核欄（列 33）⑥ 製表／複核欄（列 41–43）
+//   ★大底課（Stockfitting）**留白**；推不出的欄位一律顯「待定義」，不顯假數字。
+const _TD = '<span class="sumc2b-pending" title="這一格目前推不出來（來源未定或依中樞裁定留白）。清單已彙整交中樞。">待定義</span>';
+function _b1v(v) { return (v == null || v === '') ? _TD : esc(String(v)); }
+
+function _renderBlock1(d) {
+  const b = d.block1 || {};
+  const F = [
+    ['Tên hình thể sản xuất', 'Model Name', '鞋型名稱', b.model_name],
+    ['Mã số Article', 'Article No.', '型體編號', b.article],
+    ['Loại nguyên liệu', 'Material', '材料', b.material],
+    ['Mùa sản xuất', 'Season', '季節', b.season],
+    ['Mã loại', 'Category', '類別', b.category],
+    ['Màu', 'Color', '顏色', b.color],
+    ['Size trung bình', 'Medium Size', '平均尺寸', b.medium_size],
+    ['Mã số đế', 'Outsole Code', '大底編號', b.outsole_code],
+  ];
+  return `<div class="sumc2b-block"><div class="sumc2b-blocktitle">① BIỂU TÓM TẮT QUÁ TRÌNH ／ Summary of Process ／ 製程彙總表</div>
+    <table class="sumc2b-table"><tbody>
+      ${F.map(([vi,en,zh,v]) => `<tr>
+        <td class="sumc2b-lbl"><span class="vi">${vi}</span><span class="en">${en}</span><span class="zh">${zh}</span></td>
+        <td class="sumc2b-val">${_b1v(v)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+function _renderBlock3(d) {
+  const rows = d.block3_offline || [];
+  const body = rows.length
+    ? rows.map(o => `<tr>
+        <td class="sumc2b-lbl">${esc(o.name||'')}</td>
+        <td class="sumc2b-val">${_sumTct(o.tct)}</td>
+        <td class="sumc2b-val">${esc(String(o.eolr ?? ''))}</td>
+        <td class="sumc2b-val">${_sumMP(o.operators)}</td>
+        <td class="sumc2b-val">${_sumPPH(o.pph)}</td></tr>`).join('')
+    : `<tr><td colspan="5" style="color:#8E8E93;text-align:center;padding:10px">（本型無外移工序）</td></tr>`;
+  return `<div class="sumc2b-block"><div class="sumc2b-blocktitle">③ Offline Labor ／ 外移工序（不計入上方段小計與下方群組）</div>
+    <table class="sumc2b-table"><thead><tr>
+      <th><span class="vi">Tên thao tác</span><span class="en">Process</span><span class="zh">流程名稱</span></th>
+      <th><span class="vi">TCT</span><span class="en">TCT</span><span class="zh">秒/雙</span></th>
+      <th>EOLR</th>
+      <th><span class="vi">Nhân viên</span><span class="en">Operators</span><span class="zh">人員</span></th>
+      <th>PPH</th></tr></thead><tbody>${body}</tbody></table>
+    <div class="sumc2b-note">★口徑：外移工序**獨立成區**（Jim 原始檔即如此）；Block② 段小計與 Block④ 群組**皆不含**它。</div></div>`;
+}
+
+function _renderBlock56() {
+  const sig = [
+    ['Production Manager', '生產經理'],
+    ['Production tech Manager', '生產技術經理'],
+    ['Production Senior Manager', '生產資深經理'],
+    ['Executive vice general manager', '執行副總'],
+  ];
+  const prep = [
+    ['IE prepared by', 'IE 製表'],
+    ['ME/IE Checked by', 'ME/IE 複核'],
+  ];
+  return `<div class="sumc2b-block"><div class="sumc2b-blocktitle">⑤ Ký duyệt ／ Approval ／ 簽核</div>
+    <table class="sumc2b-table"><tbody><tr>
+      ${sig.map(([en,zh]) => `<td class="sumc2b-sign"><div class="sumc2b-signlbl">${en}<br>${zh}</div><div class="sumc2b-signbox"></div></td>`).join('')}
+    </tr></tbody></table></div>
+  <div class="sumc2b-block"><div class="sumc2b-blocktitle">⑥ Người lập ／ Prepared &amp; Checked ／ 製表與複核</div>
+    <table class="sumc2b-table"><tbody>
+      ${prep.map(([en,zh]) => `<tr><td class="sumc2b-lbl">${en}　${zh}</td><td class="sumc2b-val"><div class="sumc2b-signbox"></div></td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+function _renderPendingList(d) {
+  const p = d.pending_fields || [];
+  if (!p.length) return '';
+  return `<div class="sumc2b-block"><div class="sumc2b-blocktitle">待定義清單（單一清單，交中樞）</div>
+    <ul style="margin:6px 0 4px 18px;font-size:11px;color:#8D6E00;line-height:1.7">
+      ${p.map(x => `<li>${esc(x)}</li>`).join('')}
+    </ul>
+    <div class="sumc2b-note">★這些欄位**畫面上一律留白或顯「待定義」**——不顯示推不出來的數字。</div></div>`;
+}
+
+function renderSumC2b(d) {
+  const gap = `<div style="height:16px"></div>`;
+  return _renderBlock1(d) + gap + _renderBlock2(d) + gap + _renderBlock3(d) + gap
+       + _renderBlock4(d) + gap + _renderBlock56() + gap + _renderPendingList(d);
 }
 async function loadSumC2b() {
-  const tbody = document.getElementById('sumC2bBody');
-  if (!tbody) return;
-  tbody.innerHTML = '<tr><td colspan="6" style="padding:18px;color:#8E8E93;text-align:center">載入中…</td></tr>';
+  const box = document.getElementById('sumC2bContent');
+  if (!box) return;
+  box.innerHTML = '<div style="padding:18px;color:#8E8E93;text-align:center">載入中…</div>';
   let d;
   try {
     const r = await fetch(`/api/ie/${HID}/sum?eolr=${EOLR}`);
     d = await r.json();
   } catch (e) {
-    tbody.innerHTML = '<tr><td colspan="6" style="padding:18px;color:#c00;text-align:center">載入失敗（網路）</td></tr>';
+    box.innerHTML = '<div style="padding:18px;color:#c00;text-align:center">載入失敗（網路）</div>';
     return;
   }
   if (!d || !d.ok) {
-    tbody.innerHTML = `<tr><td colspan="6" style="padding:18px;color:#c00;text-align:center">無資料：${esc((d && d.error) || '')}</td></tr>`;
+    box.innerHTML = `<div style="padding:18px;color:#c00;text-align:center">無資料：${esc((d && d.error) || '')}</div>`;
     return;
   }
-  tbody.innerHTML = renderSumC2b(d);
+  box.innerHTML = renderSumC2b(d);
 }
 
 // ── Segment switch ────────────────────────────────────────────────────────────

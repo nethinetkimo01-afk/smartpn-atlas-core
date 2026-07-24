@@ -1746,7 +1746,11 @@ def ds04_import_file():
                             '交期': g('交期') or '', '外包鞋面': g('外包鞋面') or ''})
         if not records:
             return _bad('檔案無資料列')
-        return jsonify(db.ds04_import(records, user=(_auth_user() or {}).get('username', '')))
+        # ★版本制（中樞裁定 2026-07-24#4）：**匯入寫名稱＝建立一個版本**，不再整表覆蓋。
+        #   名稱從表單欄位 `version_name` 取（前端匯入時要求填）。沒填 → database 端明講擋下。
+        return jsonify(db.ds04_import(records,
+                                      user=(_auth_user() or {}).get('username', ''),
+                                      version_name=(request.form.get('version_name') or '').strip()))
     except Exception as e:
         return _bad(f'DS-04 解析失敗：{type(e).__name__}: {e}')
     finally:
@@ -2006,6 +2010,83 @@ def bianche_model_manual():
     return jsonify(db.set_bianche_model_manual(
         d.get('lean'), d.get('model_name'), d.get('month', '2026-06'),
         d.get('manager_mp'), d.get('headcount'), d.get('updated_by', '')
+    ))
+
+# ── 月度參數（單一設定處；中樞紅字令 2026-07-24：與版本制脫鉤，立刻出貨）───────────
+@app.route('/api/month_params', methods=['GET'])
+def month_params_get():
+    """當月工作天／日工時 + 缺項清單（fail-loud 來源）。登入由全域守門。"""
+    return jsonify(db.get_month_params(request.args.get('month')))
+
+@app.route('/api/month_params', methods=['POST'])
+def month_params_set():
+    """寫工作天／日工時（源頭欄，手填色底）。0／負／非數字拒收。"""
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.set_month_params(d.get('month'), d.get('working_days'), d.get('daily_hours'),
+                                       updated_by=u.get('username', '')))
+
+@app.route('/api/allocation/demand', methods=['GET'])
+def allocation_demand():
+    """勾選表需求人數／移出人數（月度參數缺 → fail-loud 指名）。"""
+    return jsonify(db.get_allocation_demand(request.args.get('month')))
+
+# ── DS-04 版本制（M021 接線；中樞裁定 2026-07-24#4）──────────────────────────
+@app.route('/api/ds04/versions', methods=['GET'])
+def ds04_versions():
+    """版本清單（供版本選單）。登入由全域 before_request 守門。"""
+    return jsonify(db.list_ds04_versions())
+
+@app.route('/api/ds04/version/current', methods=['GET'])
+def ds04_version_current():
+    """現用版 + **月度參數缺項清單**（fail-loud 的資料來源：缺什麼要指名）。"""
+    return jsonify(db.get_current_version_info())
+
+@app.route('/api/ds04/version/create', methods=['POST'])
+def ds04_version_create():
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.create_ds04_version(d.get('name', ''), user=u.get('username', ''),
+                                          make_current=bool(d.get('make_current', True))))
+
+@app.route('/api/ds04/version/set_current', methods=['POST'])
+def ds04_version_set_current():
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.set_current_ds04_version(d.get('version_id'), user=u.get('username', '')))
+
+@app.route('/api/ds04/version/params', methods=['POST'])
+def ds04_version_params():
+    """月度參數**隨版本存**（工作天／每日工時；源頭欄，手填色底）。"""
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.set_ds04_version_params(d.get('version_id'),
+                                              d.get('working_days'), d.get('daily_hours'),
+                                              user=u.get('username', '')))
+
+@app.route('/api/bianzhi/group_manual', methods=['POST'])
+def bianzhi_group_manual():
+    """編製表手填值（協理給／編制）——**以合併群鍵為鍵**（M023；取數鍵＝Model 的配套）。
+
+    ★舊端點 `/api/bianche/model_manual`（以鞋型名為鍵）保留不動：舊資料還要對帳。
+      但前端自此改打本端點——鞋型名已不是鍵，繼續用它存會讓同名多列互相覆蓋。
+    """
+    err = _require_manager()          # GATE-1：編制表寫入 → manager+
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.set_bianzhi_group_manual(
+        d.get('lean'), d.get('group_key', ''), d.get('month', '2026-06'),
+        d.get('manager_mp'), d.get('headcount'),
+        d.get('updated_by') or u.get('username', '')
     ))
 
 @app.route('/api/bianche/dept/<dept>', methods=['GET'])
@@ -2270,6 +2351,51 @@ def ie_add_art():
     if err: return err
     d = request.get_json(force=True) or {}
     return jsonify(db.add_art_to_header(d.get('art', ''), d.get('header_id')))
+
+# ── Model 車 v2（M022）：Model 唯一鍵層 + ART 移轉（只動歸屬指標，ie_process 零觸碰）──
+@app.route('/api/models', methods=['GET'])
+def api_models_list():
+    return jsonify(db.list_models())  # 登入由全域 before_request(_require_login) 守門
+
+@app.route('/api/model/create', methods=['POST'])
+def api_model_create():
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.create_model(d.get('model_key', ''), d.get('display_name', ''), u.get('username', '')))
+
+@app.route('/api/model/<int:model_id>/arts', methods=['GET'])
+def api_model_arts(model_id):
+    return jsonify(db.get_model_arts(model_id))  # 登入由全域 before_request 守門
+
+@app.route('/api/model/derive_from_fob', methods=['POST'])
+def api_model_derive_from_fob():
+    """從 DS-02 報價表挖 Model↔ART 對照並落格（D-54③「先挖原始檔，缺才問 Jim」）。
+
+    ★manager 守門 + 留痕（model_transfer_log），且**不覆蓋任何已被人指派過的歸屬**——
+      自動流程覆蓋人的決定，會讓「Jim 搬過的」和「程式猜的」長得一模一樣（D-25 要防的形狀）。
+    ★`dry_run=true` 只算不寫，供先看影響面再決定。
+    """
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.derive_models_from_fob(user=u.get('username', '') or 'manager',
+                                             dry_run=bool(d.get('dry_run'))))
+
+@app.route('/api/ie/transfer_art', methods=['POST'])
+def api_transfer_art():
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    items = d.get('items') or []
+    # 單筆相容：{art, header_id} 直接當一筆
+    if not items and d.get('art'):
+        items = [{'art': d.get('art'), 'header_id': d.get('header_id')}]
+    return jsonify(db.transfer_arts(items, to_model_id=d.get('to_model_id'),
+                                    new_model=d.get('new_model'), user=u.get('username', '')))
 
 # ── IE Assignments ────────────────────────────────────────────────────────────
 

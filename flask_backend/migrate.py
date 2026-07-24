@@ -590,6 +590,122 @@ MIGRATIONS = [
             *_mt_insert_statements(),
         ]
     },
+    {
+        'id': 'M022',
+        'desc': ('Model 車 v2：鞋型名(顯示,可同名) → Model(唯一鍵,如 OQR44/NJL61) → Article。'
+                 '對應一律 Model↔ART，儲存鍵 版本(stage_id)×ART×EOLR 不變。'
+                 '★純 schema 增量、資料列零觸碰：新建 model 表 + model_transfer_log 審計表 + '
+                 'ob_articles ADD COLUMN model_id(可空,邏輯FK→model.id)。既有 ob_articles.model_id 全 NULL '
+                 '(＝未分配,照常顯示運作)，不匯入不遷移不去重(Jim 的人自建自搬)。'
+                 'D-25：model_key/display_name 為源頭欄(人建)；model_id 為歸屬指標(人搬,留審計軌跡)；無衍生欄。'
+                 '★M 編號 M022：M021 已由 car-versioning(ds04_version)占用(R19：M 號跨分支唯一)，故取下一未占用號。'
+                 '移轉只 UPDATE ob_articles.model_id(歸屬指標)，ie_process 內容原地不動不複製不改寫(bit 指紋不變)。')
+        ,
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS model (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_key    TEXT    NOT NULL UNIQUE,
+                display_name TEXT    NOT NULL DEFAULT '',
+                created_by   TEXT    DEFAULT '',
+                created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+                updated_at   TEXT    NOT NULL DEFAULT (datetime('now'))
+            )''',
+            'ALTER TABLE ob_articles ADD COLUMN model_id INTEGER',
+            'CREATE INDEX IF NOT EXISTS idx_ob_articles_model ON ob_articles(model_id)',
+            '''CREATE TABLE IF NOT EXISTS model_transfer_log (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                art        TEXT    NOT NULL,
+                header_id  INTEGER,
+                from_model INTEGER,
+                to_model   INTEGER,
+                action     TEXT    NOT NULL,
+                changed_by TEXT    DEFAULT '',
+                changed_at TEXT    NOT NULL DEFAULT (datetime('now'))
+            )''',
+            'CREATE INDEX IF NOT EXISTS idx_model_transfer_art ON model_transfer_log(art)',
+        ]
+    },
+    {
+        'id': 'M023',
+        'desc': ('編製表手填值改以**合併群鍵**為鍵（中樞令 2026-07-24：取數鍵＝Model）。'
+                 '★為什麼要新表而不是改舊表：舊 bianche_model_manual 的鍵是 (lean, 鞋型名, month)，'
+                 '而鞋型名**已不是鍵**（一個鞋名會依 Model 分成多列）→ 再用它存，多列會互相覆蓋，'
+                 '而且看起來完全正常。依 R2「只加不改」新建 bianzhi_group_manual，舊表原地保留'
+                 '（才有東西對帳、也回得去）；讀取時新表優先、舊值僅在該鞋名仍只有一列時沿用。'
+                 'group_key 由合併鍵決定：M:<model_key>|csa:c/s/a ／ M?:<model_key>|art:<art> ／ U:<art>。'
+                 'D-25：manager_mp/headcount 為源頭欄（人填，手填色底）；group_key 為衍生鍵（由資料算出）。'
+                 '★M 編號 M023：跨全部分支盤點後未占用（R19 跨分支唯一）。')
+        ,
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS bianzhi_group_manual (
+                lean       TEXT NOT NULL,
+                group_key  TEXT NOT NULL,
+                month      TEXT NOT NULL,
+                manager_mp REAL DEFAULT 0,
+                headcount  REAL DEFAULT 0,
+                updated_by TEXT DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (lean, group_key, month)
+            )''',
+            'CREATE INDEX IF NOT EXISTS idx_bzgm_month ON bianzhi_group_manual(month)',
+        ]
+    },
+    {
+        'id': 'M021',
+        'desc': ('DS-04 版本化（1b／Jim 2026-07-20 本人推翻 Decision①「不做版本化」，升級全版本化）：'
+                 '匯入寫名稱＝建立一個版本（不再整表覆蓋，七月被蓋的坑從根消失）。'
+                 'ds04_version（版本＝月份資料集）＋ ds04_orders.version_id 標記每列屬哪版。'
+                 '★月度參數隨版本存（Jim 規格）：working_days（當月工作天）／daily_hours（每日工時）為 '
+                 'ds04_version 的**源頭欄**，NULL＝未填 → 衍生鏈 fail-loud（紅點+指名缺項，絕不靜默預設，R12/D-51 精神）。'
+                 '★既有單一資料集自動補標為一個版本（零損失）：僅當 ds04_orders 有未標版本的列時建「既有匯入(補標)」'
+                 '並 is_current=1、把那些列的 version_id 指過去；逐列不改內容、只補 version_id（純加法，D-25 零丟值）。'
+                 '★單源建表（D-25/R25：建表責任在 migrate.py，非 schema.sql）。'
+                 '★M 編號 M021：車分支既有最大 M020，M021 為下一未占用號（跨分支唯一 R19，取號前已掃）。'),
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS ds04_version (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                name         TEXT    NOT NULL UNIQUE,
+                working_days REAL,
+                daily_hours  REAL,
+                created_at   TEXT    NOT NULL,
+                created_by   TEXT    DEFAULT '',
+                is_current   INTEGER DEFAULT 0
+            )''',
+            'CREATE INDEX IF NOT EXISTS idx_ds04_version_current ON ds04_version(is_current)',
+            'ALTER TABLE ds04_orders ADD COLUMN version_id INTEGER',
+            'CREATE INDEX IF NOT EXISTS idx_ds04_orders_version ON ds04_orders(version_id)',
+            # 既有單一資料集 → 自動補標為一個現用版本（零損失；僅在有未標版本的既有列時觸發，冪等）
+            "INSERT INTO ds04_version (name, working_days, daily_hours, created_at, created_by, is_current) "
+            "SELECT '既有匯入(補標)', NULL, NULL, datetime('now'), 'migration', 1 "
+            "WHERE EXISTS (SELECT 1 FROM ds04_orders WHERE version_id IS NULL) "
+            "AND NOT EXISTS (SELECT 1 FROM ds04_version WHERE name='既有匯入(補標)')",
+            "UPDATE ds04_orders SET version_id = "
+            "(SELECT id FROM ds04_version WHERE name='既有匯入(補標)') "
+            "WHERE version_id IS NULL "
+            "AND EXISTS (SELECT 1 FROM ds04_version WHERE name='既有匯入(補標)')",
+        ]
+    },
+    {
+        'id': 'M024',
+        'desc': ('月度參數單一設定處（中樞紅字令 2026-07-24：與版本制**脫鉤**，立刻出貨）：'
+                 'month_params(month 唯一) 存**當月工作天 working_days／每日工時 daily_hours**——'
+                 '需求人數＝ΣIE秒×數量÷3600 ÷(工作天×日工時) 的分母來源。'
+                 '★NULL＝未填 → 全鏈 fail-loud（紅點＋指名缺項，絕不靜默預設，R12/D-51 精神）。'
+                 '★脫鉤理由：Jim 被擋在勾選表無法填工作天/日工時 → 先出單一資料集版，'
+                 '版本制接線後再遷為隨版本存（ds04_version 已有同名欄，屆時零損失遷移）。'
+                 'D-25：working_days/daily_hours 為源頭欄（人填,手填色底）；無衍生欄。'
+                 '★M 編號 M024：跨分支盤點後未占用（R19 跨分支唯一）。')
+        ,
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS month_params (
+                month        TEXT PRIMARY KEY,
+                working_days REAL,
+                daily_hours  REAL,
+                updated_by   TEXT DEFAULT '',
+                updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+            )''',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):
