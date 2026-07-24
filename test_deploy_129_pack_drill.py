@@ -574,13 +574,42 @@ def double_click(cp950=False, **env_extra):
     """
     bat = os.path.join(PACKDIR, 'deploy_129.bat')
     if cp950:
-        # 用一個外層 .bat 先 chcp 950 再呼叫，stdout 以 bytes 讀回（不預先解碼，才驗得到亂碼）
-        p = subprocess.run(['cmd', '/c', 'chcp 950 >nul & "%s"' % bat], cwd=PACKDIR,
+        # ★用**外層包裝 .bat**（chcp 950 → call），不用 `cmd /c "chcp 950 & \"path\""` 鏈接——
+        #   後者的引號會被 cmd /c 的剝離規則吃壞（實得：'"...bat"' is not recognized，那是**外層鏈接
+        #   的引號 bug，不是被測 .bat 的內容**）。包裝 .bat 用 `call` 正確帶起被測 .bat。
+        #   stdout 以 **bytes** 讀回（不預先解碼，才驗得到亂碼／not-recognized）。
+        wrap = os.path.join(SIM, 'cp950_wrap.bat')
+        with open(wrap, 'w', encoding='ascii', newline='\r\n') as f:
+            f.write('@echo off\r\nchcp 950 >nul\r\ncall "%s"\r\n' % bat)
+        p = subprocess.run(['cmd', '/c', wrap], cwd=PACKDIR,
                            capture_output=True, timeout=3600,
                            env=sim_env(**env_extra), stdin=subprocess.DEVNULL)
         return p
     return run(['cmd', '/c', bat], cwd=PACKDIR,
                timeout=3600, env=sim_env(**env_extra), stdin_null=True)
+
+
+def _bundle_removed_fails():
+    """★紅向：把包內 release.bundle 移走 → 斷網下安裝**必須失敗**（證明碼真的來自 bundle）。
+
+    做完把 bundle 放回。回 True 代表「移走後真的失敗了」（＝有牙）。
+    """
+    bpath = os.path.join(PACKDIR, 'release.bundle')
+    tmp = bpath + '.away'
+    if not os.path.isfile(bpath):
+        return False
+    build_sim_repo()
+    start_old_watchdog()
+    run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])
+    os.rename(bpath, tmp)
+    try:
+        p = double_click(ATLAS_SIM_CRED='no_cred')
+        # bundle 不在 + 斷網 → bridge 走原 origin 路徑 fetch BADREMOTE → 失敗還原 → 非 0
+        failed = p.returncode not in (0, 3)
+    finally:
+        os.rename(tmp, bpath)
+    # 還原到乾淨可用狀態（放回 bundle 後再裝一次，讓後續若有需要不留壞現場）
+    return failed
 
 
 def build_pack():
@@ -701,10 +730,17 @@ def main():
         check('演練1(cp950) .bat 自身無亂碼（全 ASCII → 任何 code page 都不會壞）',
               all(b < 128 for b in open(os.path.join(PACKDIR, 'deploy_129.bat'), 'rb').read()),
               '非 ASCII 位元組=%d' % sum(1 for b in open(os.path.join(PACKDIR, 'deploy_129.bat'), 'rb').read() if b >= 128))
-        check('演練1(cp950) 畫面出現 [OK]（cp950 下安裝也成功）', '[OK]' in cp_txt)
+        # ★.bat 現在全 ASCII：成功行是 `[OK] Done` / `[OK] Main work succeeded`（英文）；
+        #   python 另印中文 `[OK] 已橋到核可版`。任一在場即代表安裝成功。
+        _OK_MARKS = ('[OK] Done', '[OK] Main work succeeded', '[OK] 已橋到核可版')
+        emit('  cp950 輸出尾（cp950 解碼；驗零亂碼零 not-recognized）：\n' + cp_txt[-800:])
+        check('演練1(cp950) 畫面出現 [OK]（cp950 下安裝也成功）',
+              any(m in cp_txt for m in _OK_MARKS) or '[OK]' in cp_txt,
+              'cp950 exit=%s' % pcp.returncode)
 
         # cp950 那次已把機器裝到核可版；重置回舊樹再跑一次「正常」姿勢驗完整鏈
         build_sim_repo()
+        start_old_watchdog()      # ★重置會殺掉看門狗 → 重起（129 形態：它一直在跑）
         run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])   # 仍斷網＋無憑證
         p1 = double_click(ATLAS_SIM_CRED='no_cred')
         out1 = (p1.stdout or '') + (p1.stderr or '')
@@ -714,7 +750,7 @@ def main():
                                             else '本機派不動 /it → 收尾驗證掛在等結果'),
               p1.returncode == want_exit, 'exit %s（耗時 %ds）' % (p1.returncode, int(time.time() - t0)))
         check('演練1 畫面出現 [OK]（主要工作成功；不是 [X]）',
-              ('[OK] 全部完成' in out1) or ('[OK] 主要工作成功' in out1))
+              any(m in out1 for m in _OK_MARKS))
         check('演練1 ★自包裹取碼：從包內 bundle 換碼（零網路零憑證），非 fetch origin',
               '自包裹 bundle' in out1,
               [ln.strip()[:90] for ln in out1.splitlines() if '自包裹 bundle' in ln][:1])
@@ -908,26 +944,26 @@ def main():
               'isKeyLost' in html and '鑰匙' in html,
               'selfcheck.html 內含 isKeyLost + 鑰匙字樣')
 
-        # 包層級：缺鑰匙時雙擊 → 印卡、退出碼 4、零動作
-        run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', SIM_ORIGIN])
-        preP_head, preP_fp = sim_head(), dep.fingerprint(SIM_DB)
-        p4 = double_click(ATLAS_REMOTE_URL=BADREMOTE)
+        # ── 包層級（★中樞紅字令根治後的新合約）：缺鑰匙**不再阻擋安裝**──────────
+        #   舊行為（退出碼 4／印 30 秒補法卡／零動作）已作廢——碼在包內，缺鑰匙裝得起來。
+        #   從乾淨舊樹重來，把 origin 指到取不到的遠端＋強制 no_cred，雙擊後**安裝仍成功**。
+        build_sim_repo()
+        start_old_watchdog()
+        run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])
+        p4 = double_click(ATLAS_SIM_CRED='no_cred')
         out4 = (p4.stdout or '') + (p4.stderr or '')
         emit(out4[-2500:])
-        check('劇本D 包層級：缺鑰匙雙擊 → 退出碼 4（零動作專用碼，不是失敗碼 1）',
-              p4.returncode == 4, 'exit %s' % p4.returncode)
-        check('劇本D 包層級：整頁印出繁中「30 秒補法」卡',
-              '30 秒補法' in out4 and '什麼都還沒有動' in out4 and 'git ls-remote' in out4)
-        check('劇本D 包層級：**零動作** —— HEAD 與指紋與進場前完全相同',
-              sim_head() == preP_head and dep.same_fp(preP_fp, dep.fingerprint(SIM_DB)),
-              'HEAD=%s　%s' % (sim_head(), dep.fp_str(dep.fingerprint(SIM_DB))))
-        check('劇本D 包層級：缺鑰匙時服務不受影響（仍 200）', http_health()[0] == 200)
-        # ★口徑：演練1 的合格退出碼由環境決定（本機派不動 /it → 3；能派工 → 0），兩者都代表
-        #   「憑證自檢判 ok、部署一路跑完」。這裡要證的是**自檢會分辨**，不是某個特定數字。
-        check('★紅向D：同一支自檢在 origin 正常時判 ok 並讓部署一路跑完（演練1 exit %d）、'
-              '指到取不到的遠端才印卡退 4 → 證自檢不是「永遠擋」' % want_exit,
-              p1.returncode == want_exit and p4.returncode == 4,
-              'exit1=%s（期望 %s）　exit4=%s' % (p1.returncode, want_exit, p4.returncode))
+        check('劇本D 包層級：缺鑰匙雙擊 → **安裝仍成功**（0/3，不再是退出碼 4）',
+              p4.returncode in (0, 3), 'exit %s' % p4.returncode)
+        check('劇本D 包層級：畫面明講「缺鑰匙不影響本次安裝」（不再叫人移除憑證重跑）',
+              '不影響本次安裝' in out4 and '30 秒補法' not in out4)
+        check('劇本D 包層級：碼真的換到核可版（缺鑰匙也換得了——碼在包內）',
+              sim_head() == rel_sha, 'HEAD=%s' % sim_head())
+        check('劇本D 包層級：健康頁 200、資料零損失',
+              http_health()[0] == 200 and dep.same_fp(preD_fp, dep.fingerprint(SIM_DB)),
+              dep.fp_str(dep.fingerprint(SIM_DB)))
+        check('★紅向D：把 release.bundle 從包裡移走 → 安裝必須紅（證明碼真的靠包內 bundle，非現場既有）',
+              _bundle_removed_fails(), '移走 bundle 後安裝結果見上一行')
 
         # ── 演練 2：單型性（同一台再雙擊一次）────────────────────────────────
         vias = {'A 已最新': viaA, 'B 有新版': viaB, 'C 失敗退回': viaC, 'D 憑證缺席': viaD}
@@ -939,12 +975,17 @@ def main():
 
         emit('')
         emit('── 演練 2：單型性 —— 同一台再雙擊一次（重跑安全）' + '─' * 20)
-        back = approve_release(wt, sha_b)     # 把劇本 C 的炸彈從鏡像 release 上撤掉
-        check('演練2 前提：鏡像 release 已重置回乾淨版 %s（不帶劇本C 的炸彈）' % sha_b,
-              back == sha_b, 'origin/release=%s' % back)
+        # ★自包裹改造後：安裝目標＝包內 bundle（rel_sha），與鏡像更新劇本解耦。
+        #   前面幾場把 sim 弄到各種狀態 → 先裝一次到核可版當基準，再驗「第二次雙擊 no-op」。
+        build_sim_repo()
+        start_old_watchdog()
+        run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])
+        double_click(ATLAS_SIM_CRED='no_cred')          # 基準：裝到 rel_sha
+        check('演練2 前提：已在核可版 %s（下一次雙擊應為單型 no-op）' % rel_sha,
+              sim_head() == rel_sha, 'HEAD=%s' % sim_head())
         pre2 = dep.fingerprint(SIM_DB)
         head2a = sim_head()
-        p2 = double_click()
+        p2 = double_click(ATLAS_SIM_CRED='no_cred')
         out2 = (p2.stdout or '') + (p2.stderr or '')
         if p2.returncode not in (0, 3):
             emit(out2[-2500:])
