@@ -246,7 +246,7 @@ ds04 訂單 324 個 art 中 **321 個（99.1%）查得到 model_no**。
 ## branch + commit
 - `jim-feedback-integration` @ **`4a489d4`**（自 `sumc2b-redo-dropdown-fix` 開，cherry-pick Model 後端 fa55926）：SUM 重做 ∪ 下拉修 ∪ Model(M022) ∪ 明細分區。改 `migrate.py`/`database.py`/`app.py`/`ie_interface.html`/`ie_cell_detail.html`/`FIELD_LINEAGE.md`。
 
-## JIM_QUESTIONS 追加（不阻塞）
+## 待 Jim 回覆：本批追加（不阻塞；★權威表在文末那一份，本段只是本批的補充）
 - S-6 **報表深綁 Model**：目前 Model 為歸屬層，IE 列表/成員即時反映；bianzhi/allocation 仍以 ob_articles.header_id 派生、ds04.model_name 文字標籤（移轉不改其數字＝內容 bit 不變）。是否要 bianzhi/allocation 改以 Model 分群？（allocation_item 為物化快照，需顯式重算）→ 待 Jim/中樞定，屬 Car B 深綁範圍。
 
 ## 下一步（不寫「已完成」）
@@ -281,7 +281,7 @@ ds04 訂單 324 個 art 中 **321 個（99.1%）查得到 model_no**。
 ## branch + commit
 - `sumc2b-redo-dropdown-fix` @ **`6a7c801`**（自 `main` b270026 開）。改 3 檔：`flask_backend/database.py`(+30)／`ie_cell_detail.html`(±148)／`FIELD_LINEAGE.md`(+§5)。
 
-## JIM_QUESTIONS / 公式待定清單（中樞一次轉 Jim，不阻塞）
+## 公式待定清單（中樞一次轉 Jim，不阻塞；★權威表在文末那一份）
 | # | 區塊/欄 | 原始檔位置 | 缺什麼 | 中樞建議定義 |
 |---|---|---|---|---|
 | S-1 | Block4 E-PPH/Diff/Eff | Jim SUM.C2B E24=0.8、E25=($E$24/D)*233、N=L*D/233 | 目標效率 0.8 來源（每型輸入或全域）；去理論後理論 MP(D 欄)是否保留 | 若保留：0.8 設 app_settings 全域可調；E-PPH=(0.8/MP)*233 用實際 MP |
@@ -3810,7 +3810,7 @@ set ATLAS_RECON_DIR=D:\smartpn-secrets\real_db_for_recon
 **R26 接管前獨佔驗證（機械，開場即做）**：`tasklist /FI "IMAGENAME eq claude.exe"` **無命中**；
 `.git/worktrees/*/locked` **無鎖檔**（四個 `agent-*` 工作樹皆無 `locked`）→ 🟢 **獨佔成立，可接管**。
 
-### 事件 1：`PENDING_RELEASE` 標題歧義（前棒遺留）→ 已修
+### 事件 1：待放行段標題歧義（前棒遺留）→ 已修
 
 `handoff.py` 先前判 `_ambiguous=2` 而**拒絕解析未結事項**。根因：2026-07-17 的降格處置**只做一半**——
 本體改名搬去 1261 行，**空標題留在原處沒刪**。本棒刪除該孤兒標題（全檔現僅餘一份權威 H2）。
@@ -3953,6 +3953,11 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | # | 動作 | 狀態 |
 |---|---|---|
+| **P-21** 🆕📦 | **PACK129-MODELKEY 批 → merge main ＋ release 推進**（129 雙擊包重建 ∪ 編製表取數鍵改 Model；分支 `jim-feedback-integration` @ `68f68b7`）| **稽核 ✅ PASS 全票 A1–A7**（`hub_audit --batch PACK129-MODELKEY`，blocking 空）。驗收：`test_deploy_129_pack_drill.py` **68/68 綠**（鏡像 129＝舊樹 16ccdff＋無 flask venv＋看門狗＋真尺寸庫，**真雙擊**→真按更新鍵**四劇本**，每條附紅向）；`test_model_merge_key.py` **28/28 綠**（真形狀：434→246 列、未分類 4、Σqty 零損失、同名異 Model 不合併）；本尊 5000 USER-SIM 12/12＋真瀏覽器 0 pageerror。leak：工作樹逐 279 詞 **0-hit**、gate 4/4。含 `.py`/`.html`/schema（**M023**）→ 分流② |
+| **P-22** 🆕📦 | **129 雙擊包交付 Jim**（桌面 `C:\Users\user\OneDrive\Desktop\deploy_129`，MANIFEST target=`751bd95`、gate_aligned=true）| **等中樞放行才通知 Jim**。★包內容由 `build_129_pack.py` **產生**（三 sha 對帳＋目標版 12 項必備檔驗身＋逐檔 sha256），不手維。★**未驗項**：Windows 派工 `/it` 排程在機器 A 結構上驗不到（探針實證 Queued 不執行）→ 真 129 首次夜更即為該段的首次實證 |
+| **P-23** 🆕⚖️ | **請中樞裁：兩支舊 129 閘門已對不上現行合約**（`test_deploy_129_drill.py`／`test_finish_129_drill.py` 的演練 4/6 斷言 `POST /api/system/update` 回 200 `already_current`，但 release 早已改成單一通道「按鍵只觸發排程」）| **現在對著 release 跑會紅，且是假紅**。**本批未自行刪改**（閘門異動屬②類／D-32）。建議：**更新**成單一通道合約，或**退役**並由 `test_deploy_129_pack_drill.py` 取代（後者覆蓋更嚴：舊樹＋無 flask＋看門狗＋真雙擊＋四劇本）|
+| **P-24** 🆕⚖️ | **請中樞裁：`finish_129/` 與 `deploy_129/` 內容重複**（`_deploy_129.py` 兩份 blob **完全相同** `e648013…`）| D-42 帳本單一表述律的形狀：**其中一份必然先腐爛**，而讀的人不知道它爛了。建議留 `deploy_129/`（已含憑證自檢與單一通道驗證）、退役 `finish_129/`。**本批未自行刪**（同屬②類）|
+| **P-25** 🆕📋 | **b3 樓面確認清單「白話版」交中樞核對**（`D:\smartpn-secrets\real_db_for_recon\b3_confirm_list_plain_20260724.md`，24 列一頁繁中）| 依中樞令二輪第 5 項：**先自證** → `ie_ver_b3_eolr_derive_probe.py` 實測**可自行推導 0／24**（E1 1/24 但與兩軸不符；E2 24/24 真的算得出，值 7.6–23.6 與 60/120 差一量級；E3、E4 皆 0）→ 取消不了，改出白話版。**含真名 → 落 repo 外，中樞核對後才給 Jim** |
 | **P-18** 🔑 | **`task2-update-single-channel` → merge main ＋ release 推進時機**（更新鍵單一通道化；中樞 2026-07-20 裁四項缺口）| 分支 `9f32078`（自 origin/main `15cb6a4`）。四項全補：端點改觸發 ie5 排程（服務身分無憑證真根因）／前端 selfcheck 主控台輪詢＋補鑰匙步驟／移除服務內 git 單一通道／驗收。**綠**：`test_update_single_channel` 4/4（含真 schtasks 機制鏡像全鏈）＋`test_d48_nightly_drill` 33/33＋迴歸 safety 10/10・git 7/7・health 4/4；三閘門 leak 4/4・hub 83/83・breaker 7/7。**未驗項（待 129）**：SYSTEM→ie5 /it 跨身分觸發、/it 需 ie5 登入、補鑰匙 GitHub 登入 UI。詳見「TASK2-更新鍵單一通道化」段 |
 | **P-17** ✅🚚 | ~~傳輸包 release 推進~~ **已放行並執行（2026-07-19 中樞條件式核可）**：`r129-auto-update @ a22f546`（＝finish_129 `6e5410f` ∪ 考卷修復 `06063cd` ∪ D-48）併入 release、RELEASE_GATE approved→`a22f546`、last_good 首按成功後晉升 | ✅ **三車全 GO＋稽核全票 PASS**（考卷 28/28+稽核 PASS；D-48 四場景 33/33+稽核 PASS；定說測試無退化）。✅ **已執行**：兩分支依序 merge main 零衝突（main `6d0aa99`）→ 三閘門全綠 → push → release ff→`6d0aa99` → RELEASE_GATE approved→`6d0aa99`（main tip `bfe56cd`）→ **三 sha 一致 6d0aa99**。★出門前 R21：機器 A 重跑 finish_129 整包 drill（機器 B 無 fixture）。放行後合流三閘門重跑全綠才 push |
 | **P-13** | **`r00-handoff-generator` → merge main**（R-00 換場器）| 分支已 push（tip ＝ `git rev-parse --short origin/r00-handoff-generator` 實得，**不寫死**）；**實作 commit（內容型、永久不變）＝ `a6c1de4`（初版）／`829d7c0`（稽核輪 1 修紅：A4 零損失）**——見「R-00 換場器」段的 `branch + commit` 表；自測 **61 PASS / 0 FAIL**（含 31 條紅向／前提斷言，核心紅向：**抽掉 `git fetch` → 換場器讀到 0 behind ＝ 安靜地報沒事**；**A4 紅向：抽掉零損失修復 → 標記段外 3187 行真的被弄髒**）；leak **I1 機械枚舉逐顆逐檔 `GRAND_TOTAL_HITS=0`** + **I2 commit 前掃工作樹 0-hit** + `data_leak_gate` **4/4 exit 0**（4 個新 blob，非空綠）。**稽核器／閘門五個檔零觸碰**（`git diff --name-only <merge-base>..HEAD -- <五檔>` 回空，已實跑）。**含 `.py` → D-30 機械判準退回分流②**。★**副產物**：當場抓到 STATUS 兩份同名清單（FINDING-1）、`import data_leak_gate` 吞輸出的真 bug（FINDING-2），★**稽核輪 1 修 A4 時再抓到兩件**：**`--write` 把整本 STATUS 的 CRLF 吃成 LF**（FINDING-5，**真 bug，稽核判得對**）與**自測 11g 的假綠**（FINDING-6，被前提斷言當場抓到）——詳見「R-00 換場器」段 |
@@ -4202,7 +4207,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 > 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
 > 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
 
-**產生時間**：2026-07-21 14:28:37（本機時鐘）
+**產生時間**：2026-07-24 09:15:32（本機時鐘）
 
 ## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
 
@@ -4210,7 +4215,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 |---|---|
 | `whoami` | `laptop-8k8nquut\user` |
 | `%USERPROFILE%` | `C:\Users\user` |
-| `dir /b D:\smartpn-secrets` | `leak_vocab.txt`、`leak_vocab.txt.bak`、`real_db_for_recon` |
+| `dir /b D:\smartpn-secrets` | `gov_sanitize_map.txt`、`leak_vocab.txt`、`leak_vocab.txt.bak`、`real_db_for_recon`、`sandbox` |
 
 ✅ **辨出 ＝ `機器 A：`user` 機`**（台帳判準：帳號名 + `%USERPROFILE%` 同時命中且全檔唯一）。
 
@@ -4244,9 +4249,25 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 | `D:\smartpn-atlas-core` | 舊 `dev-iever` 工作區，`a06de1e`；**R-129 fixture 所在** | ⛔ 程式碼禁用；只讀 |
 | **port 5000** | 🟡 **有一支 `serve.py`（pid 3956）＋ `watchdog.py`（pid 16808）在跑，08:22 起，聽 `0.0.0.0:5000`** | **零觸碰**（不是 129，是本機既有服務）。★注意 `_deploy_129.py` 的 `DEFAULT_PORT=5000`／`DEFAULT_REPO=C:\smartpn-atlas-core` —— **在本機裸跑 deploy_129 會打到它**。演練一律 `--port 5799 --root <模擬區>`（`test_deploy_129_drill.py` 已用 `assert SIM_PORT != 5000` 硬擋）|
 | **↑ 它是什麼（2026-07-17 第 6 棒補；D-39／R22 來源動作入帳）** | **＝開機自啟的 Jim 本機服務，不是任何 agent 的殘留** | **證據（實跑）**：① 啟動資料夾內有 **`SmartPN Flask Server.lnk`**（2026-06-10）與 **`SmartPN Atlas Automation Watchdog.cmd`**（2026-05-13）；② 起始時刻 **08:22:57／08:23:02** ＝ 登入（`explorer.exe` **08:21:58**）後約 60 秒；③ 父進程 ＝ 已離場的登入 shell（pid 15888），**非 `claude.exe`**。★**所以它「無主」不是異常，是能歸因的**（R22：**能歸因的不是異常**）。★**別用 cmdline 模糊比對收殘留**——`python.*serve.py` 會**第一個殺掉它**（見 R26）|
+| **⚠️ port 5000 已於 2026-07-21 被接管（中樞授權「限此項」；上兩列描述已超越）** | **本尊 5000 現＝`D:\smartpn-core-clean` 新碼（車 1d）**，非 atlas-core 舊碼 | **實得（D-51 本尊律 + D-38 實得回寫）**：接管前本尊由**舊工作區 `D:\smartpn-atlas-core`** 服務（開機 `SmartPN Flask Server.lnk` 原指該處 `start.bat`；`/api/health` 需登入＝舊碼）＝**正是 D-51 事故根因**。接管動作：停舊 watchdog/serve → 起 **core-clean serve.py + watchdog**（fresh 測試庫自動烙印 production 過守門）→ **`.lnk` 重指 `D:\smartpn-core-clean\flask_backend\start.bat`**（原目標備份桌面 `lnk_original_backup.txt`）。舊 atlas-core 81 MB 庫**留碟未刪**可回復。★**下棒辨機時：5000 不再是「atlas-core 零觸碰舊服務」，而是 core-clean 本尊**；仍**勿裸跑 `_deploy_129.py`（其 `DEFAULT_PORT=5000`）打到它**，演練照舊隔離 5799。★橫幅條件化後（裁1）**正式(production)設定不顯示橫幅**——本尊 5000 若烙印 production 則不顯示，屬正常。|
 
 > ★**同路徑 ≠ 同東西**：`C:\smartpn-atlas-core` 在**機器 C（129）**上是**正式現場 repo**，
 > 在**本機**是**停用的舊區**。**絕不可因為路徑一樣就套用另一台的結論。**
+
+**★本機的工作排程器「派不動 `/it`（互動權杖）排程」（2026-07-24 實跑，R21 回寫義務）**
+
+| 探針（機械，可複跑）| 實得 |
+|---|---|
+| 建一個 `/ru <本機使用者> /it` 的 schtask，`/tr` 指向一個只寫一行 log 的 .bat，然後 `schtasks /run` | **執行體一個字都沒跑**；`schtasks /query` → **`Status: Queued`**、`Last Result: 0`；等 20 秒仍無 log |
+| 我的工作階段是不是互動階段 | **是**：`(Get-Process -Id $PID).SessionId` ＝ `explorer` 的 SessionId ＝ **13**；`Schedule` 服務 Running |
+
+- **後果（會誤診的地方）**：D-48 更新鍵是**單一通道**——按下去只做 `schtasks /run` 觸發排程。
+  在本機，觸發會**回 200 triggered 但排程永遠不跑** → 看起來像「更新鍵壞了」，實際是**本機派不動 /it**。
+- **處置（本機演練一律照這條）**：`test_deploy_129_pack_drill.py` 開場先跑探針；派不動時，
+  四劇本改用**排程 XML 裡那條命令列**（`nightly_update.bat`）直接跑，並把「**Windows 派工**」
+  那一段**據實列為未驗項**（R6：測不出來就不要假裝測得出來）。
+- **真 129 的條件不同**（ie5 本人就登入坐在那台上），故這是**本機環境限制、不是包的缺陷**；
+  但也**不能拿本機的綠去宣稱 129 的派工可用**（R21：換環境視同未測）。
 
 ---
 
@@ -4259,28 +4280,48 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `main` @ **`ab0716e`** |
+| 現在 branch @ sha | `jim-feedback-integration` @ **`68f68b7`** |
 | `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **0 ahead / 0 behind** |
-| `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 97 behind**　🔴 **落後 97 個 commit** |
-| `origin/main` tip | **`ab0716e`** |
-| `origin/release` tip | **`1e1bc28`** |
+| `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 110 behind**　🔴 **落後 110 個 commit** |
+| `origin/main` tip | **`b270026`** |
+| `origin/release` tip | **`751bd95`** |
 | `RELEASE_GATE.approved_branch` | `release` |
-| `RELEASE_GATE.approved_commit` | **`1e1bc28`** |
+| `RELEASE_GATE.approved_commit` | **`751bd95`** |
 | `RELEASE_GATE.last_good_commit` | `9c1e8e6` |
-| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `1e1bc28` |
-| 工作區 | 🟡 **1 項未提交／未追蹤**：`?? .claude/` |
+| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `751bd95` |
+| 工作區 | 🟡 **2 項未提交／未追蹤**：`M STATUS.md`、`?? .claude/` |
 
 ## 3. 環境驗身（資產在不在＝當場探，不是抄台帳）
 
 | 資產 | 環境變數指到 | 實得 |
 |---|---|---|
-| 詞庫 `ATLAS_LEAK_VOCAB` | `D:/smartpn-secrets/leak_vocab.txt` | 🟢 在場，**實得 279 詞**（口徑 ＝ `data_leak_gate.load_shoe_vocab()` 實得，**非手寫**） |
-| 基準庫 `ATLAS_RECON_DIR` | `D:/smartpn-secrets/real_db_for_recon` | 🟢 在場（`D:/smartpn-secrets/real_db_for_recon\atlas.db`）；**A0 驗身實跑 exit=0** → 🟢 **跑得過**；末幾行：`==================================================================== /   A0 驗身：8/8 → ✅ ALL GREEN（快照無損，可續跑） / ====================================================================` |
+| 詞庫 `ATLAS_LEAK_VOCAB` | `D:\smartpn-secrets\leak_vocab.txt` | 🟢 在場，**實得 279 詞**（口徑 ＝ `data_leak_gate.load_shoe_vocab()` 實得，**非手寫**） |
+| 基準庫 `ATLAS_RECON_DIR` | `D:\smartpn-secrets\real_db_for_recon` | 🟢 在場（`D:\smartpn-secrets\real_db_for_recon\atlas.db`）；**A0 驗身實跑 exit=0** → 🟢 **跑得過**；末幾行：`==================================================================== /   A0 驗身：8/8 → ✅ ALL GREEN（快照無損，可續跑） / ====================================================================` |
 | `baseline_expect.json`（R2 期望值，repo 外）| 同上目錄 | 🟢 在場 |
 
 ## 4. 未結事項（從 `STATUS.md` **解析**出來，不是手抄）
 
-- 🔴 **`PENDING_RELEASE` 在 STATUS.md 裡有 2 個同名標題** → **本段不猜是哪一份**（D-42／R25：同一個事實只准一份權威表述）。**兩份長得一樣權威，而其中一份必然先腐爛**。→ 請刪掉／降格重複的那一份，再重跑 `handoff.py`。
+**PENDING_RELEASE**：解析得 **21 列**，其中**未結 17 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
+
+| # | 摘要（權威表述在 `PENDING_RELEASE` 段本表，本處只是**當場產生的索引**）|
+|---|---|
+| **P-21🆕📦** | **PACK129-MODELKEY 批 → merge main ＋ release 推進**（129 雙擊包重建 ∪ 編製表取數鍵改 Model；分支 `jim-feedbac |
+| **P-22🆕📦** | **129 雙擊包交付 Jim**（桌面 `C:\Users\user\OneDrive\Desktop\deploy_129`，MANIFEST target=`751bd95` |
+| **P-23🆕⚖️** | **請中樞裁：兩支舊 129 閘門已對不上現行合約**（`test_deploy_129_drill.py`／`test_finish_129_drill.py` 的演練 4/6  |
+| **P-24🆕⚖️** | **請中樞裁：`finish_129/` 與 `deploy_129/` 內容重複**（`_deploy_129.py` 兩份 blob **完全相同** `e648013…`） |
+| **P-25🆕📋** | **b3 樓面確認清單「白話版」交中樞核對**（`D:\smartpn-secrets\real_db_for_recon\b3_confirm_list_plain_202607 |
+| **P-18🔑** | **`task2-update-single-channel` → merge main ＋ release 推進時機**（更新鍵單一通道化；中樞 2026-07-20 裁四項缺口 |
+| **P-13** | **`r00-handoff-generator` → merge main**（R-00 換場器） |
+| **P-15** | **129 首次更新：Jim 動作數 ＝ 1**（只執行 `deploy_129.bat`） |
+| **P-04** | **`b6-bianche-acceptance` → merge main** |
+| **P-05🔥** | **BUG-0 修復：`ie_process.interlock_cut` 收進 MIGRATIONS**（新 M 編號，**M 編號全庫唯一**） |
+| **P-07** | **`d24-order-form` → merge main** |
+| **P-09** | **`unit-mapping-j05` → merge main** |
+| **P-10** | **`b3-finish-569` → merge main** |
+| **P-12** | **`test_schema_single_source.py` teardown 假紅（D-24 批據實回報）** |
+| **P-11** | **既有清單頁儲存鍵消失（B3 批據實回報，未擅自擴大戰場）** |
+| **P-08✅** | **稽核 CLI 損毀 → 稽核基礎設施異動請裁**（**CLI 已修復，但仍請追認**） |
+| **P-06** | **BUG-1／BUG-2 修復：`get_bianche_csa_data` 對齊 `get_bianche_data`** |
 
 **JIM_QUESTIONS**：解析得 **9 列**，其中**未結 6 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
 
