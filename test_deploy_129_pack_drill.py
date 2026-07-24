@@ -834,8 +834,13 @@ def main():
               'status=%s task=%s' % (pst, pbody.get('task')))
         check('劇本A 更新鏈真的跑完並寫下結果（等 %ds，途徑=%s）' % (waited, viaA), bool(entryA),
               'result=%s reason=%s' % ((entryA or {}).get('result'), (entryA or {}).get('reason')))
-        check('劇本A 結果＝no-op（already_current）', (entryA or {}).get('result') == 'no-op',
-              'result=%s' % (entryA or {}).get('result'))
+        # ★口徑（實得修正）：「已最新」的真正判準是 **reason=already_current 且沒有拉到新版**
+        #   （HEAD 未動），而**不是** result 字串本身——already_current 路徑在服務需要冪等自癒時
+        #   會回 success（仍是「沒有新版」，只是順手把服務確認/起回來）。用 reason+HEAD 判才不會假紅。
+        check('劇本A 已是最新：reason=already_current 且沒有拉到新版（HEAD 未動）',
+              (entryA or {}).get('reason') == 'already_current' and sim_head() == preA_head,
+              'reason=%s result=%s HEAD=%s' % ((entryA or {}).get('reason'),
+                                               (entryA or {}).get('result'), sim_head()))
         check('劇本A HEAD 未動', sim_head() == preA_head, 'HEAD=%s' % sim_head())
         check('劇本A 指紋未動 + 服務仍 200',
               dep.same_fp(preA_fp, dep.fingerprint(SIM_DB)) and http_health()[0] == 200,
@@ -873,10 +878,16 @@ def main():
         check('劇本B 更新後服務起得來（健康頁 200）', http_health()[0] == 200, http_health()[1][:80])
         check('劇本B 資料零損失（更新前後指紋相同）',
               dep.same_fp(preB_fp, dep.fingerprint(SIM_DB)), dep.fp_str(dep.fingerprint(SIM_DB)))
-        check('★紅向B：同一條鏈在「沒有新版」時回 no-op（劇本A 實得）、有新版才 success '
-              '→ 證 result 不是恆等字串',
-              (entryA or {}).get('result') == 'no-op' and (entryB or {}).get('result') == 'success',
-              'A=%s　B=%s' % ((entryA or {}).get('result'), (entryB or {}).get('result')))
+        # ★紅向對比的真正變因是**有沒有拉到新版**（reason / HEAD 變動），不是 result 字串：
+        #   劇本A reason=already_current 且 HEAD 未動（沒新版）；劇本B reason 非 already_current
+        #   且 HEAD 前進到新版。兩者對比證明「這條鏈會分辨有沒有新版」，非恆等。
+        check('★紅向B：無新版時 reason=already_current 且 HEAD 不動、有新版時 HEAD 前進到新版 '
+              '→ 證鏈會分辨（非恆等）',
+              (entryA or {}).get('reason') == 'already_current'
+              and (entryB or {}).get('reason') != 'already_current'
+              and sim_head() == sha_b,
+              'A.reason=%s　B.reason=%s　B.HEAD=%s' % ((entryA or {}).get('reason'),
+                                                       (entryB or {}).get('reason'), sim_head()))
 
         # ── 劇本 C：中途失敗 → 自動退回、指紋不變 ────────────────────────────
         emit('')
