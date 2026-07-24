@@ -685,6 +685,27 @@ MIGRATIONS = [
             "AND EXISTS (SELECT 1 FROM ds04_version WHERE name='既有匯入(補標)')",
         ]
     },
+    {
+        'id': 'M024',
+        'desc': ('月度參數單一設定處（中樞紅字令 2026-07-24：與版本制**脫鉤**，立刻出貨）：'
+                 'month_params(month 唯一) 存**當月工作天 working_days／每日工時 daily_hours**——'
+                 '需求人數＝ΣIE秒×數量÷3600 ÷(工作天×日工時) 的分母來源。'
+                 '★NULL＝未填 → 全鏈 fail-loud（紅點＋指名缺項，絕不靜默預設，R12/D-51 精神）。'
+                 '★脫鉤理由：Jim 被擋在勾選表無法填工作天/日工時 → 先出單一資料集版，'
+                 '版本制接線後再遷為隨版本存（ds04_version 已有同名欄，屆時零損失遷移）。'
+                 'D-25：working_days/daily_hours 為源頭欄（人填,手填色底）；無衍生欄。'
+                 '★M 編號 M024：跨分支盤點後未占用（R19 跨分支唯一）。')
+        ,
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS month_params (
+                month        TEXT PRIMARY KEY,
+                working_days REAL,
+                daily_hours  REAL,
+                updated_by   TEXT DEFAULT '',
+                updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+            )''',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):

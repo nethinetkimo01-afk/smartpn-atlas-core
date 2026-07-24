@@ -3334,6 +3334,156 @@ def _art_order_qty(conn, art):
     return 0.0
 
 
+# ── 月度參數（單一設定處；中樞紅字令 2026-07-24：與版本制脫鉤，立刻出貨）─────────
+#
+# ★需求人數 ＝ ΣIE秒 × 當月數量 ÷ 3600 ÷ (工作天 × 日工時)。分母兩項是**源頭欄**（人填）。
+#   源頭空著 → 需求人數／移出人數／滿載率一律**不顯示並指名缺項**（fail-loud，絕不預設值靜默算）。
+
+def _has_month_params_table(conn):
+    try:
+        return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                 "AND name='month_params'").fetchone())
+    except sqlite3.Error:
+        return False
+
+
+def get_month_params(month=None):
+    """回當月工作天／日工時 + **缺項清單**（fail-loud 的資料來源）。單一資料集，不分版本。"""
+    month = month or now_iso()[:7]
+    conn = get_conn()
+    try:
+        if not _has_month_params_table(conn):
+            return {'ok': True, 'month': month, 'working_days': None, 'daily_hours': None,
+                    'missing': ['當月工作天', '每日工時'],
+                    'note': '這份 DB 尚未套 M024 → 請跑 python flask_backend/migrate.py'}
+        r = conn.execute('SELECT working_days, daily_hours FROM month_params WHERE month=?',
+                         (month,)).fetchone()
+        wd = r['working_days'] if r else None
+        dh = r['daily_hours'] if r else None
+        missing = []
+        if wd in (None, ''):
+            missing.append('當月工作天')
+        if dh in (None, ''):
+            missing.append('每日工時')
+        return {'ok': True, 'month': month, 'working_days': wd, 'daily_hours': dh,
+                'monthly_hours': (float(wd) * float(dh)) if not missing else None,
+                'missing': missing}
+    finally:
+        conn.close()
+
+
+def set_month_params(month=None, working_days=None, daily_hours=None, updated_by=''):
+    """寫當月工作天／日工時（源頭欄）。★0／負數／非數字一律拒收（中樞令第 3 點）。空字串＝清空。"""
+    month = month or now_iso()[:7]
+    conn = get_conn()
+    try:
+        if not _has_month_params_table(conn):
+            return {'ok': False, 'error': '這份 DB 尚未套 M024 → 請先跑 python flask_backend/migrate.py'}
+
+        def _num(v):
+            if v is None:
+                return ('keep', None)
+            if v == '':
+                return ('set', None)
+            try:
+                f = float(v)
+            except (TypeError, ValueError):
+                raise ValueError('只能填數字')
+            if f <= 0:
+                raise ValueError('必須大於 0（不接受 0 或負數）')
+            return ('set', f)
+
+        cur = conn.execute('SELECT working_days, daily_hours FROM month_params WHERE month=?',
+                           (month,)).fetchone()
+        cwd = cur['working_days'] if cur else None
+        cdh = cur['daily_hours'] if cur else None
+        awd, vwd = _num(working_days)
+        adh, vdh = _num(daily_hours)
+        nwd = vwd if awd == 'set' else cwd
+        ndh = vdh if adh == 'set' else cdh
+        ts = now_iso()
+        conn.execute(
+            'INSERT INTO month_params (month, working_days, daily_hours, updated_by, updated_at) '
+            'VALUES (?,?,?,?,?) ON CONFLICT(month) DO UPDATE SET '
+            'working_days=excluded.working_days, daily_hours=excluded.daily_hours, '
+            'updated_by=excluded.updated_by, updated_at=excluded.updated_at',
+            (month, nwd, ndh, updated_by, ts))
+        conn.execute(
+            'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at)'
+            ' VALUES (?,?,?,?,?,?)',
+            ('month_params', month, 'wd=%s,dh=%s' % (cwd, cdh),
+             'wd=%s,dh=%s' % (nwd, ndh), updated_by, ts))
+        conn.commit()
+        return {'ok': True, 'month': month, 'working_days': nwd, 'daily_hours': ndh}
+    except ValueError as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def get_allocation_demand(month=None):
+    """勾選表的需求人數／移出人數／滿載率（用月度參數當分母）——中樞紅字令 2026-07-24。
+
+    ★fail-loud：月度參數缺 → 回 `params_missing` 指名，且 demand/moved/滿載率一律 None（不預設）。
+    ★口徑：
+      需求人數(每 LEAN) ＝ ΣIE秒 × 當月數量 ÷ 3600 ÷ (工作天 × 日工時)
+      移出人數 ＝ 需求人數 中被勾選(is_checked)移出的部分（依 theory_mp 佔比拆分）
+      滿載率 ＝ 需求人數 ÷ 實際編制（若有）× 100%（無實編則不顯示）
+    """
+    month = month or now_iso()[:7]
+    mp = get_month_params(month)
+    conn = get_conn()
+    try:
+        _ensure_alloc_tables(conn)
+        denom = mp.get('monthly_hours')      # 工作天 × 日工時；None＝缺項
+        vclause, vparams = version_where(conn, 'd')
+        # ★兩個量**分開查**（實得踩過）：把 ie_process 與 allocation_item join 在同一句，
+        #   會讓 ie_process 列被 allocation_item 列數放大（笛卡兒積）→ ΣIE秒×qty 灌水。
+        #   (1) 每 LEAN 的 ΣIE秒×數量：只 join ie_process（鎖定版），不碰 allocation_item。
+        d_rows = conn.execute('''
+            SELECT d.lean AS lean, SUM(ip.standard_time * d.qty) AS ie_sec_qty
+            FROM ds04_orders d
+            JOIN ob_articles oa ON oa.art = d.art
+            JOIN ie_process ip ON ip.header_id = oa.header_id
+              AND (ip.flag IS NULL OR ip.flag!='deleted') AND ''' + _locked_stage_clause('ip') + '''
+            WHERE COALESCE(d.is_deleted,0)=0 ''' + vclause + '''
+            GROUP BY d.lean''', vparams).fetchall()
+        demand_by_lean = {r['lean']: (r['ie_sec_qty'] or 0) for r in d_rows}
+        # (2) 每 LEAN 的移出 MP 佔比：只從 allocation_item 算。
+        a_rows = conn.execute('''
+            SELECT lean,
+                   SUM(CASE WHEN is_checked=1 THEN theory_mp ELSE 0 END) AS moved_mp,
+                   SUM(theory_mp) AS all_mp
+            FROM allocation_item WHERE month=? GROUP BY lean''', (month,)).fetchall()
+        alloc_by_lean = {r['lean']: (r['moved_mp'] or 0, r['all_mp'] or 0) for r in a_rows}
+        leans = []
+        all_leans = {l for l in (set(demand_by_lean) | set(alloc_by_lean)) if l}  # 濾掉 None/空 lean
+        for lean in sorted(all_leans):
+            ie_sec_qty = demand_by_lean.get(lean, 0)
+            demand = (round(ie_sec_qty / 3600.0 / denom, 2)
+                      if denom and ie_sec_qty else (None if not denom else 0.0))
+            moved_mp, all_mp = alloc_by_lean.get(lean, (0, 0))
+            moved = (round(demand * (moved_mp / all_mp), 2)
+                     if (demand is not None and all_mp) else None)
+            leans.append({'lean': lean, 'demand': demand, 'moved': moved,
+                          'ie_sec_qty': round(ie_sec_qty, 1)})
+        return {'ok': True, 'month': month,
+                'params': {'working_days': mp.get('working_days'),
+                           'daily_hours': mp.get('daily_hours'),
+                           'monthly_hours': denom},
+                'params_missing': mp.get('missing', []),
+                'leans': leans}
+    except Exception as e:
+        import traceback
+        return {'ok': False, 'error': str(e), 'trace': traceback.format_exc()}
+    finally:
+        conn.close()
+
+
 def prefill_allocation(header_id=None, month=None):
     """Step 2: scan ie_process target zones → seed allocation_item rows.
     header_id=None → prefill every ob_header. Idempotent (INSERT OR IGNORE on unique key).

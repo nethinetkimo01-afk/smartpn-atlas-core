@@ -2012,6 +2012,27 @@ def bianche_model_manual():
         d.get('manager_mp'), d.get('headcount'), d.get('updated_by', '')
     ))
 
+# ── 月度參數（單一設定處；中樞紅字令 2026-07-24：與版本制脫鉤，立刻出貨）───────────
+@app.route('/api/month_params', methods=['GET'])
+def month_params_get():
+    """當月工作天／日工時 + 缺項清單（fail-loud 來源）。登入由全域守門。"""
+    return jsonify(db.get_month_params(request.args.get('month')))
+
+@app.route('/api/month_params', methods=['POST'])
+def month_params_set():
+    """寫工作天／日工時（源頭欄，手填色底）。0／負／非數字拒收。"""
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.set_month_params(d.get('month'), d.get('working_days'), d.get('daily_hours'),
+                                       updated_by=u.get('username', '')))
+
+@app.route('/api/allocation/demand', methods=['GET'])
+def allocation_demand():
+    """勾選表需求人數／移出人數（月度參數缺 → fail-loud 指名）。"""
+    return jsonify(db.get_allocation_demand(request.args.get('month')))
+
 # ── DS-04 版本制（M021 接線；中樞裁定 2026-07-24#4）──────────────────────────
 @app.route('/api/ds04/versions', methods=['GET'])
 def ds04_versions():
