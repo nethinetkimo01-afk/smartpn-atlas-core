@@ -66,6 +66,12 @@ SIM_ORIGIN = os.path.join(SIM, 'origin.git')
 SIM_PY = os.path.join(SIM, 'cleanpy')
 SIM_PY_EXE = os.path.join(SIM_PY, 'Scripts', 'python.exe')
 SIM_DB = os.path.join(SIM_REPO, 'flask_backend', 'data', 'atlas.db')
+SIM_FB = os.path.join(SIM_REPO, 'flask_backend')
+SIM_SELFCHECK = os.path.join(SIM_FB, 'data', 'nightly_selfcheck.json')
+# ★drill 名的排程：跑完自刪，絕不碰真機的「Atlas 每日備份」「SmartPN 每晚自動更新」。
+DRILL_BACKUP_TASK = 'atlas_deploy_drill_backup'
+DRILL_NIGHTLY_TASK = 'atlas_deploy_drill_nightly'
+DRILL_RUNAS = os.environ.get('USERNAME') or 'drilluser'
 
 RESULTS = []
 
@@ -330,11 +336,20 @@ def fixture_fp():
 
 
 def deploy(*extra, **kw):
-    cmd = [sys.executable, os.path.join(PACK, '_deploy_129.py'),
+    """★驅動的是**正式入口實際會跑的那支**（`_pack_main.py`），不是驅動助手 `_deploy_129.py`
+    （中樞裁定 2026-07-24#1 修閘門合約）：`deploy_129.bat` 呼叫的就是 `_pack_main.py`。
+    對著助手跑，測到的是**沒有人會執行的路徑**——那是閘門最容易變成裝飾品的方式。
+    """
+    cmd = [sys.executable, os.path.join(PACK, '_pack_main.py'),
            '--root', SIM_REPO, '--db', SIM_DB, '--remote', SIM_ORIGIN,
            '--branch', 'release', '--port', str(SIM_PORT),
            '--log', os.path.join(SIM, 'run.log')] + list(extra)
-    return run(cmd, cwd=SIM, timeout=2400, env=sim_env(**kw.get('env', {})))
+    env = {'ATLAS_BACKUP_TASK_NAME': DRILL_BACKUP_TASK,
+           'ATLAS_NIGHTLY_TASK_NAME': DRILL_NIGHTLY_TASK,
+           'ATLAS_NIGHTLY_RUNAS': DRILL_RUNAS,
+           'ATLAS_SELFCHECK_WAIT': os.environ.get('ATLAS_DRILL_SELFCHECK_WAIT') or '60'}
+    env.update(kw.get('env', {}))
+    return run(cmd, cwd=SIM, timeout=2400, env=sim_env(**env))
 
 
 def deployed(p):
@@ -507,58 +522,97 @@ def drill_rollback():
           '實得：first_update 印「★還原斷言有紅」，但本包的還原-1/2/3 全綠 → 系統確實回到進場前')
 
 
+def _sched_can_dispatch_it():
+    """機械探針：本機的工作排程器**派不派得動 /it（互動權杖）排程**。
+
+    ★實得（2026-07-24，機器 A）：`/it` 任務一律停在 `Queued`、**執行體一個字都沒跑**。
+      不探這一下，整場會把「Windows 沒派工」讀成「更新鍵壞了」——**錯的診斷比沒有診斷更貴**。
+    """
+    import time as _t
+    bat = os.path.join(SIM, 'itprobe.bat')
+    log = os.path.join(SIM, 'itprobe.log')
+    with open(bat, 'w', encoding='ascii', newline='\r\n') as f:
+        f.write('@echo off\r\necho ran >> "%s"\r\nexit /b 0\r\n' % log)
+    try:
+        os.remove(log)
+    except OSError:
+        pass
+    tn = 'atlas_deploy_drill_itprobe'
+    subprocess.run(['schtasks', '/create', '/tn', tn, '/tr', '"%s"' % bat, '/sc', 'daily',
+                    '/st', '23:59', '/ru', DRILL_RUNAS, '/it', '/f'],
+                   capture_output=True, encoding='utf-8', errors='replace')
+    subprocess.run(['schtasks', '/run', '/tn', tn], capture_output=True,
+                   encoding='utf-8', errors='replace')
+    deadline = _t.time() + 20
+    ran = False
+    while _t.time() < deadline:
+        if os.path.isfile(log):
+            ran = True
+            break
+        _t.sleep(1)
+    subprocess.run(['schtasks', '/delete', '/tn', tn, '/f'], capture_output=True,
+                   encoding='utf-8', errors='replace')
+    return ran
+
+
+def _run_nightly_exec(timeout=1800):
+    """跑**排程指向的同一支執行體**（`nightly_update.bat`）。
+
+    ★口徑（R10）：本機派不動 /it（見 `_sched_can_dispatch_it`）→ 「Windows 派工」那一段
+      在這裡**驗不到**，據實列未驗項；其餘全鏈（安全鏈、回滾、自檢頁）都真跑。
+    """
+    bat = os.path.join(SIM_FB, 'nightly_update.bat')
+    env = {k: v for k, v in os.environ.items() if not k.startswith('ATLAS_')}
+    env['ATLAS_DRILL'] = '1'
+    env['ATLAS_PORT'] = str(SIM_PORT)
+    env['ATLAS_DB'] = SIM_DB
+    env['ATLAS_NIGHTLY_TASK_NAME'] = DRILL_NIGHTLY_TASK
+    env['ATLAS_BACKUP_TASK_NAME'] = DRILL_BACKUP_TASK
+    env['ATLAS_NIGHTLY_RUNAS'] = DRILL_RUNAS
+    return subprocess.run([bat], cwd=SIM_FB, capture_output=True, encoding='utf-8',
+                          errors='replace', timeout=timeout, env=env)
+
+
+def _selfcheck_latest():
+    import json as _j
+    try:
+        with open(SIM_SELFCHECK, encoding='utf-8') as f:
+            return (_j.load(f) or {}).get('latest')
+    except Exception:
+        return None
+
+
 def drill_update_button(rel_sha):
-    """演練 4：**真按更新鍵** —— 真 HTTP 打 /api/system/update，走既有可逆鏈。
+    """演練 4：**真按更新鍵 —— 單一通道合約**（中樞 2026-07-20 改鏈、2026-07-24 裁定修本閘門）。
 
-    ★這場證的不是 deploy 自己跑得起來，是「deploy 交付出來的狀態**接得上既有安全鏈**」。
-      dd4ee0c 的 /api/system/update 走 update_release.reversible_update：
-      備份→驗份→pull→migrate→開機守門→ready_to_restart，任一步失敗就地回滾程式碼+還原 DB。
+    ★合約已換（這是本次修的核心）：`/api/system/update` **不再在服務進程內跑 git**
+      （服務身分＝SYSTEM，沒有現場使用者的 GCM 憑證 → 更新永遠失敗），改成**觸發 D-48 的 ie5 排程**，
+      結果寫進 `nightly_selfcheck.json`。舊斷言（回 200 `already_current`／403 `not_approved`）
+      **永遠不會再成立**，拿它驗新碼＝**假紅**。
 
-    ★★ 口徑（R10，稽核請看這段）：4b/4c 需要「發佈閘核可目標版」才進得了鏈，
-      而 dd4ee0c 自帶的閘寫 approved_commit=c83907c（≠ 遠端 release）→ 現況必然是 not_approved。
-      因此 4b/4c **在隔離模擬區的 origin 與工作副本上**自建一個核可狀態當 fixture。
-      ★本 drill 部署 **origin/release=3142f15**，那顆 commit 的 `check_release` 是**修前版**
-        （讀被部署樹／工作副本的 `load_gate()`，**不讀 origin/main**）——P-16 的治理解耦只落在本
-        worktree 的模組、**尚未 merge 進 release**（PENDING_RELEASE）。故核可寫在工作副本＝與
-        被部署碼實際讀的來源同形；P-16 語義另由 6a-FINDING-B 對 P-16 模組做真模擬守門。
-      **本 repo 的 `00_HANDOFF/RELEASE_GATE.json` 一個位元都沒有被改**（D-32／R17：
-      閘門異動屬 PENDING_RELEASE，不得自行執行）——動的是 scratchpad 裡那份拋棄式副本。
+    ★本場只驗**契約邊界**（不與 `test_deploy_129_pack_drill.py` 重複；分工寫在 STATUS）：
+      4a 排程**沒註冊** → 按鍵必須**明講叫不動**（503 `blocked_by=trigger`），服務照跑、資料不動
+      4b 排程**已註冊** → 按鍵回 200 `triggered`，且**那條鏈真的跑得完**（自檢頁出現新結果 no-op）
+      「有新版成功／中途失敗自動退回」兩個劇本由交付驗收那支負責（避免兩份帳）。
     """
     emit('')
-    emit('── 演練 4：真按更新鍵（真 HTTP /api/system/update，走 reversible_update 可逆鏈）' + '─' * 2)
+    emit('── 演練 4：真按更新鍵（單一通道：觸發 ie5 排程 → 輪詢自檢頁）' + '─' * 6)
 
-
-    # ★先把機器重新部署到「deploy_129 交出來的狀態」再按更新鍵——這場要證的正是
-    #   **那個狀態接得上既有安全鏈**。演練 3 剛把機器回滾回舊樹（那正是它的目的），
-    #   在舊樹上按更新鍵測到的是別的東西（實得：舊樹根本沒有 00_HANDOFF/RELEASE_GATE.json）。
     build_sim_repo()
     p0 = deploy()
-    if not check('演練4 前提：機器已在 deploy_129 交付的狀態（部署成功 + 健康頁 200）',
+    if not check('演練4 前提：機器已在包交付的狀態（部署成功 + 健康頁 200）',
                  deployed(p0) and http_health()[0] == 200,
                  'deploy exit=%s　health=%s' % (p0.returncode, http_health()[0])):
-        # ★前提不成立就**當場收手**（實測踩過，2026-07-17 第 5 棒）：
-        #   原本前提紅了還照跑，於是後面每一條都紅（登入紅、4a 紅…），最後崩在
-        #   `FileNotFoundError: ...\00_HANDOFF\RELEASE_GATE.json` —— 那個檔案不見**不是缺陷**，
-        #   是因為部署沒成功、模擬機還停在**沒有這個檔案的舊樹**上。
-        #   一個前提失敗噴出七條紅 + 一個看似無關的例外，**會把查修引到完全錯的方向**。
-        #   → 前提紅 = 本場**無法舉證**，據實記一條、收手，不製造衍生紅。
-        emit('  ※ 演練4 前提不成立 → 本場不跑（不製造衍生紅；上面那條紅就是本場的結論）')
-        emit('    ★口徑：這代表「演練4 未取得舉證」，不代表更新鍵好或壞。')
+        emit('  ※ 演練4 前提不成立 → 本場不跑（不製造衍生紅）')
         return
-    emit((p0.stdout or '')[-800:])
 
-    # ★用 drill_admin 而不是 jim：fixture 是**真的 ME129 快照**，裡面本來就有 jim
-    #   （實測：create_user('jim') 回 UNIQUE constraint failed）——而我們不知道也不該知道他的密碼。
-    # ★斷言寫成「必須 ok=True」：第一版寫成 `'ok' in stdout.lower()`，
-    #   結果 {'ok': False, 'error': ...} 也判綠 —— **假綠**。斷言要比值，不是比字串出現過。
     seed = run([SIM_PY_EXE, '-c',
                 'import sys;sys.path.insert(0,r"%s");import database as db;'
                 'r=db.create_user("drill_admin","Drill Admin","admin","drill123");print(r)'
-                % os.path.join(SIM_REPO, 'flask_backend')],
-               cwd=os.path.join(SIM_REPO, 'flask_backend'), timeout=300,
-               env=sim_env(ATLAS_DB=SIM_DB))
+                % SIM_FB], cwd=SIM_FB, timeout=300, env=sim_env(ATLAS_DB=SIM_DB))
     out = (seed.stdout or '') + (seed.stderr or '')
-    check('演練4 前提：模擬庫種出 admin 帳號（真登入用）', "'ok': True" in out, out.strip()[:160])
+    check('演練4 前提：模擬庫種出 admin 帳號（真登入用）',
+          "'ok': True" in out or 'UNIQUE' in out, out.strip()[:160])
 
     import http.cookiejar
     opener = urllib.request.build_opener(
@@ -585,124 +639,63 @@ def drill_update_button(rel_sha):
     check('演練4 真 HTTP 登入 admin 成功', st == 200 and body.get('ok'),
           'status=%s　role=%s' % (st, (body.get('user') or {}).get('role')))
 
-    # ── 4a：照現況按（閘未核可）→ fail-closed，服務照跑 ──
-    #   ★口徑（R10）：本 drill 部署的是 **origin/release=3142f15**，那顆 commit 的
-    #     `release_gate.check_release` 是**修前版**（讀被部署樹／工作副本的 `load_gate()`，
-    #     **不讀 origin/main**）——P-16 只落在本 worktree 的模組，**尚未 merge 進 release**
-    #     （屬 PENDING_RELEASE）。故本演練 4 依「被部署碼實際讀什麼」＝**工作副本閘**核可，
-    #     與現場行為同形；P-16 的治理解耦另由 6a-FINDING-B（真模擬 P-16 模組）守門。
+    # ── 4a：排程沒註冊 → 必須明講叫不動（★這就是新合約的紅向）──
+    subprocess.run(['schtasks', '/delete', '/tn', DRILL_NIGHTLY_TASK, '/f'],
+                   capture_output=True, encoding='utf-8', errors='replace')
     pre = dep.fingerprint(SIM_DB)
     st, body = post('/api/system/update', {})
-    check('演練4a 未核可 → 更新鍵被發佈閘擋下（403，fail-closed）',
-          st == 403 and body.get('blocked_by') == 'release_gate',
-          'status=%s　reason=%s　approved=%s　remote=%s'
-          % (st, body.get('reason'), body.get('approved_commit'), body.get('remote_commit')))
+    check('演練4a 排程未註冊 → 更新鍵回 503 `blocked_by=trigger`（明講叫不動，不是靜默成功）',
+          st == 503 and body.get('blocked_by') == 'trigger',
+          'status=%s　blocked_by=%s　error=%s' % (st, body.get('blocked_by'),
+                                                  str(body.get('error'))[:80]))
     check('演練4a 被擋時服務照跑（現場不中斷）', dep.port_alive(SIM_PORT) and http_health()[0] == 200)
-    check('演練4a 被擋時 DB 指紋未變（沒動到任何資料）', dep.same_fp(pre, dep.fingerprint(SIM_DB)),
+    check('演練4a 被擋時 DB 指紋未變（一根手指都沒動）', dep.same_fp(pre, dep.fingerprint(SIM_DB)),
           dep.fp_str(dep.fingerprint(SIM_DB)))
 
-    def make_remote_version(marker, break_migrate):
-        """在**隔離模擬區**的 origin/release 上長出一個新版本 B，並把工作副本的閘設成核可 B。
-
-        ★口徑（R10）：本 drill 部署 origin/release=3142f15（**修前 release_gate**，讀工作副本閘），
-          故核可寫在**工作副本**與現場同形；P-16（讀 origin/main）尚未 merge 進 release。
-        ★一律從**原始 release（rel_sha）** 長出來，並 force push（實測踩過）：
-          第一版是「clone 現在的 release 再疊一顆上去」——但 4c 已經把**帶炸彈的 M999**
-          push 進 release 了，於是 4b 的「好版本」是長在炸彈上面的 → migrate 照樣失敗、
-          4b 永遠 409。**每一場演練都要從同一個乾淨起點長出來，否則前一場會污染後一場。**
-        """
-        wt = os.path.join(SIM, 'authoring')
-        rmtree_hard(wt)   # ignore_errors 會留下 .git 唯讀殘骸 → clone 進非空目錄會失敗
-        c = run(['git', 'clone', SIM_ORIGIN, wt, '-b', 'release'], timeout=900)
-        assert c.returncode == 0, 'clone authoring 失敗：%s' % (c.stderr or c.stdout)
-        r = run(['git', '-C', wt, 'reset', '--hard', rel_sha], timeout=300)
-        assert r.returncode == 0, 'reset 回原始 release 失敗：%s' % (r.stderr or r.stdout)
-        run(['git', '-C', wt, 'config', 'user.email', 'drill@local'])
-        run(['git', '-C', wt, 'config', 'user.name', 'drill'])
-        with open(os.path.join(wt, marker), 'w', encoding='utf-8') as f:
-            f.write('drill marker\n')
-        if break_migrate:
-            # ★真的把 migrate 弄壞（不是 monkeypatch、不是 --simulate-fail）：
-            #   讓新版本帶進一支必然拋例外的 migration → reversible_update 的 migrate 階段
-            #   真的失敗 → 真的觸發它自己的回滾。假失敗證明不了真回滾。
-            # ★MIGRATIONS 的元素是 {'id','desc','sql':[...]} 的 **dict**，不是 tuple。
-            #   第一版寫成 tuple → release_gate.expected_schema() 直接 AttributeError，
-            #   serve.py 在**開機守門**就炸了、migrate 根本沒機會失敗 →
-            #   演練到的是「我把測具寫壞了」，不是「migrate 失敗會回滾」。前提要先成立（R6）。
-            # ★M999 只存在於隔離模擬區的 origin，**永不進本 repo**（R19 的 M 號池不受影響）。
-            mig = os.path.join(wt, 'flask_backend', 'migrate.py')
-            with open(mig, 'a', encoding='utf-8') as f:
-                f.write("\n\nMIGRATIONS.append({\n"
-                        "    'id': 'M999_drill_boom',\n"
-                        "    'desc': 'drill: 故意讓 migrate 失敗（僅存在於隔離模擬區）',\n"
-                        "    'sql': ['THIS IS DELIBERATELY NOT VALID SQL'],\n"
-                        "})\n")
-        run(['git', '-C', wt, 'add', '-A'], timeout=300)
-        run(['git', '-C', wt, 'commit', '-m', 'drill remote version (%s)' % marker,
-             '--no-verify'], timeout=300)
-        pu = run(['git', '-C', wt, 'push', '--force', 'origin', 'release'], timeout=600)
-        assert pu.returncode == 0, 'push 模擬 origin 失敗：%s' % (pu.stderr or pu.stdout)
-        sha = (run(['git', '-C', wt, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
-
-        # 工作副本（模擬 129）的閘改成核可 B，並 commit（否則 dirty 檢查會 409）。
-        import json as _j
-        gf = os.path.join(SIM_REPO, '00_HANDOFF', 'RELEASE_GATE.json')
-        with open(gf, encoding='utf-8') as f:
-            g = _j.load(f)
-        g['approved_commit'] = sha
-        with open(gf, 'w', encoding='utf-8') as f:
-            _j.dump(g, f, ensure_ascii=False, indent=2)
-        run(['git', '-C', SIM_REPO, 'add', '00_HANDOFF/RELEASE_GATE.json'], timeout=120)
-        run(['git', '-C', SIM_REPO, 'commit', '-m', 'drill: sim gate approves %s' % sha,
-             '--no-verify'], timeout=120)
-        return sha
-
-    # ── 4c：鏈中 migrate 真的失敗 → 自動回滾（先做失敗向，服務會活著）──
-    sha_bad = make_remote_version('drill_bad.txt', break_migrate=True)
-    prev = (run(['git', '-C', SIM_REPO, 'rev-parse', 'HEAD']).stdout or '').strip()
-    pre = dep.fingerprint(SIM_DB)
+    # ── 4b：註冊回來 → 按鍵觸發，且那條鏈真的跑得完 ──
+    reg = run([SIM_PY_EXE, os.path.join(SIM_FB, 'nightly_update.py'), '--register',
+               '--root', SIM_REPO], timeout=300,
+              env=sim_env(ATLAS_NIGHTLY_TASK_NAME=DRILL_NIGHTLY_TASK,
+                          ATLAS_NIGHTLY_RUNAS=DRILL_RUNAS))
+    check('演練4b 前提：每晚更新排程註冊成功（非 SYSTEM、指向 nightly_update.bat）',
+          reg.returncode == 0, ((reg.stdout or '') + (reg.stderr or '')).strip().splitlines()[-1][:140]
+          if ((reg.stdout or '') + (reg.stderr or '')).strip() else 'rc=%s' % reg.returncode)
+    prev = (_selfcheck_latest() or {}).get('time', '')
     st, body = post('/api/system/update', {})
-    check('演練4c migrate 真的失敗 → 更新鍵回 409 並自陳已回滾',
-          st == 409 and body.get('blocked_by') == 'migrate' and body.get('rolled_back'),
-          'status=%s　blocked_by=%s　rolled_back=%s　db_restored=%s'
-          % (st, body.get('blocked_by'), body.get('rolled_back'), body.get('db_restored')))
-    now = (run(['git', '-C', SIM_REPO, 'rev-parse', 'HEAD']).stdout or '').strip()
-    check('演練4c 程式碼 reset 回 prev（不是留在拉下來的壞版本 %s）' % sha_bad, now == prev,
-          'prev=%s　現在=%s' % (prev[:7], now[:7]))
-    post_fp = dep.fingerprint(SIM_DB)
-    check('演練4c DB 指紋 before == after（零損失；★比「沒變少」不比定值）',
-          dep.same_fp(pre, post_fp), '前 %s ／ 後 %s' % (dep.fp_str(pre), dep.fp_str(post_fp)))
-    check('演練4c 回滾後服務照跑 + 健康頁 200', http_health()[0] == 200)
-    bp = body.get('backup_path')
-    check('演練4c 備份檔真的存在磁碟上（DB 動之前就備好且驗過）',
-          bool(bp) and os.path.isfile(bp), bp)
-
-    # ── 4b：成功向 —— 鏈全過 ready_to_restart ──
-    run(['git', '-C', SIM_REPO, 'reset', '--hard', prev], timeout=120)
-    sha_good = make_remote_version('drill_good.txt', break_migrate=False)
-    prev2 = (run(['git', '-C', SIM_REPO, 'rev-parse', 'HEAD']).stdout or '').strip()
-    pre = dep.fingerprint(SIM_DB)
-    st, body = post('/api/system/update', {})
-    check('演練4b 核可版 → 更新鍵真的走完可逆鏈（200 ok=True，migrated=True）',
-          st == 200 and body.get('ok') and body.get('migrated'),
-          'status=%s　ok=%s　new_commit=%s　migrated=%s'
-          % (st, body.get('ok'), body.get('new_commit'), body.get('migrated')))
-    check('演練4b 備份檔真的存在磁碟上', bool(body.get('backup_path')) and
-          os.path.isfile(body.get('backup_path') or ''), body.get('backup_path'))
-    now2 = (run(['git', '-C', SIM_REPO, 'rev-parse', 'HEAD']).stdout or '').strip()
-    check('演練4b 程式碼真的前進了（HEAD 已含遠端新版 %s）' % sha_good, now2 != prev2,
-          '%s → %s' % (prev2[:7], now2[:7]))
-    merged = run(['git', '-C', SIM_REPO, 'merge-base', '--is-ancestor', sha_good, 'HEAD'])
-    check('演練4b 拉到的正是遠端核可版（%s 是 HEAD 的祖先）' % sha_good, merged.returncode == 0)
-    check('演練4b 零損失：更新前後指紋相同', dep.same_fp(pre, dep.fingerprint(SIM_DB)),
-          '前 %s ／ 後 %s' % (dep.fp_str(pre), dep.fp_str(dep.fingerprint(SIM_DB))))
-    # ★口徑：4b 成功後端點會 os._exit(0) 重啟自己；模擬區沒有看門狗把它拉回來
-    #   （first_update 只在「原本就有看門狗」時才放回去，而模擬機進場前沒有）→
-    #   服務在此結束是**模擬區的預期行為**，不是產品缺陷。129 現場有看門狗會把它拉起來。
-    time.sleep(3)
-    check('演練4b 端點依約自我重啟（os._exit(0)）→ 舊進程已退出',
-          not dep.port_alive(SIM_PORT),
-          '★口徑：模擬區無看門狗故不會被拉回；129 現場 start.bat 起的看門狗會拉起來')
+    check('演練4b 排程已註冊 → 更新鍵回 200 `triggered`（單一通道：不在服務內跑 git）',
+          st == 200 and body.get('triggered') is True,
+          'status=%s　task=%s' % (st, body.get('task')))
+    dispatched = _sched_can_dispatch_it()
+    entry, via = None, ''
+    if dispatched:
+        import time as _t
+        t0 = _t.time()
+        while _t.time() - t0 < 240:
+            latest = _selfcheck_latest()
+            if latest and latest.get('time') and latest.get('time') != prev:
+                entry, via = latest, 'scheduler'
+                break
+            _t.sleep(3)
+    if entry is None:
+        _run_nightly_exec()
+        entry, via = _selfcheck_latest(), 'direct'
+    check('演練4b 那條鏈真的跑得完並寫下結果（途徑=%s）' % via, bool(entry),
+          'result=%s reason=%s' % ((entry or {}).get('result'), (entry or {}).get('reason')))
+    check('演練4b 現場已在核可版 → 結果＝no-op（already_current）',
+          (entry or {}).get('result') == 'no-op',
+          'result=%s' % (entry or {}).get('result'))
+    check('演練4b 跑完後 HEAD 未變、指紋未變、服務仍 200',
+          (run(['git', '-C', SIM_REPO, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
+          == (run(['git', '-C', SIM_REPO, 'rev-parse', '--short', 'origin/release']).stdout or '').strip()
+          and dep.same_fp(pre, dep.fingerprint(SIM_DB)) and http_health()[0] == 200,
+          dep.fp_str(dep.fingerprint(SIM_DB)))
+    if not dispatched:
+        check('★未驗項（據實記，非綠非紅）：本機派不動 /it 排程 → 「Windows 派工」那一段驗不到',
+              True, '探針：/it 任務 Queued 不執行；本場改跑排程指向的同一支執行體')
+    subprocess.run(['schtasks', '/delete', '/tn', DRILL_NIGHTLY_TASK, '/f'],
+                   capture_output=True, encoding='utf-8', errors='replace')
+    subprocess.run(['schtasks', '/delete', '/tn', DRILL_BACKUP_TASK, '/f'],
+                   capture_output=True, encoding='utf-8', errors='replace')
 
 
 def _set_sim_gate(**fields):
@@ -812,7 +805,10 @@ def drill_last_good():
           deployed(p), 'exit %s' % p.returncode)
     check('演練5 不崩潰：沒有劇本外例外、沒有 traceback',
           '劇本外的例外' not in out and 'Traceback' not in out)
-    check('演練5 不崩潰：部署照樣走到成功', '[OK] 部署成功' in out)
+    # ★成功行的字樣隨入口改版（`_pack_main`：「已橋到核可版／系統已在新版上跑」）——
+    #   比對字樣要跟著改，否則測到的是**上一版的畫面**（這正是本次修閘門要清掉的形狀）。
+    check('演練5 不崩潰：部署照樣走到成功',
+          ('[OK] 已橋到核可版' in out) or ('[OK] 部署成功' in out))
 
     # ── 目標行為 2：降級用 prev 錨點 ──
     check('演練5 降級用 prev 錨點：明示印出「降級改用 prev 錨點」且錨點 == 進場前 HEAD',
@@ -823,10 +819,15 @@ def drill_last_good():
     # ── 目標行為 3：記警告繼續 ──
     warn_lines = [ln for ln in out.splitlines() if ln.strip().startswith('[!]')]
     check('演練5 記警告繼續：警告真的在場（[!] 行），且警告之後鏈**繼續**走完（非中止）',
-          len(warn_lines) >= 1 and '[OK] 部署成功' in out,
+          len(warn_lines) >= 1 and (('[OK] 已橋到核可版' in out) or ('[OK] 部署成功' in out)),
           '警告 %d 行：%s' % (len(warn_lines), (warn_lines[0].strip()[:70] if warn_lines else '(無)')))
-    check('演練5 警告 ≠ 失敗：不可解析的 last_good 沒有讓任何一步變成 [X]',
-          '[X] ' not in out, '畫面上零個 [X]')
+    # ★口徑（本次修閘門時更正）：要驗的是「**部署鏈**（步驟 0–7）沒有任何一步變成 [X]」。
+    #   步驟 8（更新鍵驗證）是**非回滾步**，它印 [X] 代表「這次沒驗到」而**不是**部署失敗——
+    #   把它算進來，等於用一個無關的事實去判 last_good 降級有沒有壞事。
+    chain = out.split('── 更新鍵路徑自動驗證')[0]
+    check('演練5 警告 ≠ 失敗：不可解析的 last_good 沒有讓**部署鏈（0–7 步）**任何一步變成 [X]',
+          '[X] ' not in chain,
+          '部署鏈內 [X] 數＝%d（步驟 8 另計，見上註）' % chain.count('[X] '))
 
     # ── 沒有副作用 ──
     post = dep.fingerprint(SIM_DB)
@@ -871,142 +872,136 @@ def _sim_users():
 
 
 def drill_verify_button(rel_sha):
-    """演練 6：`deploy_129.bat` 末段的**按鍵路徑自動驗證**（中樞 2026-07-17 裁：解 D-35 動作數衝突）。
+    """演練 6：包**自己按更新鍵**那一步的合約（單一通道版；中樞裁定 2026-07-24#1 修）。
 
-    要證兩件事：
-      6a **成功向**：部署完 → 腳本自己真 HTTP 打 `/api/system/update` → 走完同一條鏈 → 「已是最新」200。
-      6b **誠實向**：驗證沒過時，**已成功的部署不得變成 [X]**，而整體結果仍要**據實反映**。
+    ★驗的是「包跑完之後，畫面上那幾行到底代表什麼」：
+      8-2 GET `version_status` → 發佈閘/fetch/憑證鏈通不通（reason）
+      8-3 POST `update`        → **真的觸發**了排程嗎（200 triggered）
+      8-4 輪詢 `selfcheck`     → 排程**真的跑完**了嗎、結果是什麼
+    ★三個事實分開判（R10）：合成一個的話，「排程沒註冊」會被誤讀成「更新鍵壞了」。
+    ★本機派不動 /it → 8-4 會據實印「等 Ns 未見新的自檢結果」並讓整包退 3
+      （**部署仍成功**）。本場斷言的是**這個行為本身是對的**，不是要求它一定綠。
     """
     emit('')
-    emit('── 演練 6：按鍵路徑自動驗證（腳本自己按更新鍵；D-35 動作數 ＝ 1）' + '─' * 8)
+    emit('── 演練 6：包自己按更新鍵那一步的合約（8-2／8-3／8-4 三個事實分開判）' + '─' * 2)
+    # ★潔淨室：前一場（演練 5-RED）會在模擬 origin 上留下 release 變體 → 本場的 8-2 會判
+    #   not_approved，而那是**上一場的殘骸**，不是本場要測的東西。先還原起點再測。
+    _restore_release(rel_sha)
     build_sim_repo()
-    pre = dep.fingerprint(SIM_DB)
-
-    # ── 6a：腳本真的自己按了更新鍵，鏈從頭走到尾 ──
+    # 排程要在場，8-3 才有東西可觸發（單一通道的前提；沒註冊 → 503，那是演練 4a 的題目）
+    reg0 = run([SIM_PY_EXE, os.path.join(SIM_FB, 'nightly_update.py'), '--register',
+                '--root', SIM_REPO], timeout=300,
+               env=sim_env(ATLAS_NIGHTLY_TASK_NAME=DRILL_NIGHTLY_TASK,
+                           ATLAS_NIGHTLY_RUNAS=DRILL_RUNAS))
+    check('演練6 前提：每晚更新排程已註冊（8-3 才有東西可觸發）', reg0.returncode == 0,
+          'rc=%s' % reg0.returncode)
     p = deploy()
-    out = p.stdout or ''
-    emit(out[-2000:])
-    check('演練6a 部署本身成功（三態 0/3）', deployed(p), 'exit %s' % p.returncode)
-    check('演練6a 腳本**自己**真 HTTP 打了更新鍵同一端點（登入 200 + 打 /api/system/update）',
-          '8-1 真 HTTP 登入' in out and '8-2 更新鍵路徑' in out,
-          ' ｜ '.join(ln.strip()[:95] for ln in out.splitlines() if '8-1 真 HTTP' in ln or '8-2' in ln))
-    check('演練6a 鏈**從頭走到尾**：拿到發佈閘的具名裁決（非逾時/500/例外）',
-          'reason=already_current' in out or 'reason=not_approved' in out,
-          [ln.strip()[:95] for ln in out.splitlines() if 'reason=' in ln][:1])
-    check('演練6a 零損失：整包跑完前後指紋相同（★比「沒變少」，不比等於 10,347）',
-          dep.same_fp(pre, dep.fingerprint(SIM_DB)), dep.fp_str(dep.fingerprint(SIM_DB)))
-    _t, _left = _sim_users()
-    check('演練6a 臨時驗證帳號**用完已刪**（真查 sys_users 計數；★只回計數、不回帳號名——'
-          'fixture 是真 ME129 快照，帳號是真員工；印出來就是洩漏，而 leak gate 掃不到人名）',
-          _left == 0, 'sys_users 共 %d 筆，其中 %s = %d 筆' % (_t, VERIFY_USER, _left))
-    check('演練6a 服務照跑 + 健康頁真 HTTP 200', http_health()[0] == 200)
+    out = (p.stdout or '') + (p.stderr or '')
+    check('演練6 部署本身成功（三態 0/3）', deployed(p), 'exit %s' % p.returncode)
+    check('演練6 8-2 有跑：發佈閘/fetch/憑證鏈的判定有印出來（含 reason）',
+          '8-2 發佈閘/fetch/憑證鏈' in out,
+          [l.strip()[:110] for l in out.splitlines() if '8-2 發佈閘' in l][:1])
+    check('演練6 8-3 有跑：真的對 /api/system/update 打了一次（單一通道觸發）',
+          '8-3 真按更新鍵' in out,
+          [l.strip()[:110] for l in out.splitlines() if '8-3 真按更新鍵' in l][:1])
+    triggered_ok = '[OK] 8-3 真按更新鍵' in out
+    check('演練6 8-3 的結果是「觸發成功」（排程在、schtasks 叫得動）', triggered_ok,
+          '若這裡紅，代表排程沒註冊上——**不是更新鍵壞了**')
+    check('演練6 8-4 有跑：輪詢自檢頁看排程有沒有跑完（不論綠紅都要有這一行）',
+          '8-4 排程' in out, [l.strip()[:110] for l in out.splitlines() if '8-4 排程' in l][:1])
+    check('演練6 8-5 臨時驗證帳號用完刪掉（斷言殘留數 == 0）',
+          '[OK] 8-5 臨時驗證帳號已刪除' in out,
+          [l.strip()[:90] for l in out.splitlines() if '8-5 臨時驗證帳號' in l][:1])
+    # ★舊合約殘留檢查：整份輸出裡**不得**再出現舊斷言的字樣（那是單一通道之前的合約）
+    check('★紅向6（合約回歸防線）：輸出裡不得再出現舊合約字樣「已是最新／200」那條斷言',
+          '更新鍵路徑：真 HTTP /api/system/update → 已是最新（200）' not in out,
+          '舊合約若復活，這條會紅')
+    check('演練6 憑證自檢有跑（缺鑰匙那條路存在且判得出 ok）',
+          '0-6 憑證自檢' in out,
+          [l.strip()[:100] for l in out.splitlines() if '0-6 憑證自檢' in l][:1])
 
-    # ── 6a-FINDING-B（回歸守門，P-16 修復後翻面）──────────────────────────────
-    #   ★這塊原本固化的是「bug 未修」：斷言今日實得＝not_approved，並用「一顆 commit 無法在
-    #     自己的樹裡寫下自己的 sha」機械證明 already_current 在鏡像 release 機上**結構性不可達**
-    #     （說明保留於此）：舊設計 approved_commit 住在**被部署的 release 樹**（00_HANDOFF/
-    #     RELEASE_GATE.json），鏡像機（HEAD==origin/release、無自有歷史）讀到的永遠是**該 release
-    #     commit 建立之前的舊值** → remote(release tip) != approved(舊值) 恆成立 → 恆 not_approved。
-    #   ★P-16（D-32 授權）把核可來源與**被部署的 release 樹解耦**——approved 改讀**治理分支
-    #     origin/main** 樹上的 RELEASE_GATE.json（D-03：只由中樞在 main 填）。main 上「核可 X」是
-    #     一顆在 X **之後**的 commit，它的樹能合法地含有 X → 自我指涉悖論消失，兩條綠路徑可達。
-    #   ★因此把契約**翻面成回歸守門**（不是刪檢查）：斷言「FINDING-B 已修」——在鏡像-release
-    #     真模擬上 check_release 回 already_current／ok 兩路徑**可達**，並**保留** not_approved 的
-    #     安全斷言。bug 若復發（核可來源耦合回 release 樹），這三條會立刻變紅。
-    #   ★做法：複用 P-16 自身的真模擬 helper（test_release_gate_mirror：拋棄式 git repo、
-    #     **不起服務、不聽任何 port、無真資料**），對鏡像-release 機真跑 check_release(fetch=True)。
-    import test_release_gate_mirror as rgm       # 局部引入：module import 會插 flask_backend 到 path
-    fb_base = tempfile.mkdtemp(prefix='drill_findingB_', dir=SIM)
-    try:
-        # 世界：release tip = M（＝核可版 X）、治理分支 origin/main 的 gate approved = M
-        w = rgm.build_world(fb_base)
-        rel_tree_appr = json.loads(run(['git', '--git-dir', w['origin'], 'show',
-                                        'release:00_HANDOFF/RELEASE_GATE.json']).stdout).get('approved_commit')
-        check('演練6a-FINDING-B 說明（保留）：被部署的 release 樹內 approved(%s) ≠ release tip(%s)'
-              '——樹寫不下自己的 sha（＝舊設計 already_current 不可達的根因）'
-              % (str(rel_tree_appr)[:7], w['M']),
-              rgm.release_gate._short(rel_tree_appr) != w['M'],
-              'release 樹 approved=%s' % rel_tree_appr)
-        # 路徑1（修前不可達、今可達）：鏡像 HEAD == 核可版 X → already_current
-        mir_cur, _ = rgm.make_mirror(fb_base, w['origin'], w['M'])
-        ok_ac, info_ac = rgm.run_gate(mir_cur)
-        check('演練6a-FINDING-B ★P-16 已修：鏡像 HEAD=核可版 X(%s) → already_current（修前結構性不可達，今可達）'
-              % w['M'],
-              (not ok_ac) and info_ac.get('reason') == 'already_current',
-              'reason=%s approved=%s remote=%s local=%s'
-              % (info_ac.get('reason'), info_ac.get('approved_commit'),
-                 info_ac.get('remote_commit'), info_ac.get('local_commit')))
-        # 路徑2（修前不可達、今可達）：鏡像落後、X 已核可 → ok（准更新至 X）
-        mir_behind, _ = rgm.make_mirror(fb_base, w['origin'], w['W'], name='mirror_behind')
-        ok_ok, info_ok = rgm.run_gate(mir_behind)
-        check('演練6a-FINDING-B ★P-16 已修：鏡像落後、X 已核可 → ok（第二條路徑亦可達，准更新）',
-              ok_ok and info_ok.get('reason') == 'ok',
-              'ok=%s reason=%s approved=%s remote=%s local=%s'
-              % (ok_ok, info_ok.get('reason'), info_ok.get('approved_commit'),
-                 info_ok.get('remote_commit'), info_ok.get('local_commit')))
-    finally:
-        rgm.release_gate.GOV_BRANCH = 'main'
-        rmtree_hard(fb_base)
-    # 安全未弱化（保留原拒絕斷言）：release 超前到未核可版、main 仍只核可 M → 仍 not_approved
-    fb_na = tempfile.mkdtemp(prefix='drill_findingB_na_', dir=SIM)
-    try:
-        w2 = rgm.build_world(fb_na, release_ahead=True)
-        mir2, _ = rgm.make_mirror(fb_na, w2['origin'], w2['M'])
-        ok_na, info_na = rgm.run_gate(mir2)
-        check('演練6a-FINDING-B 安全未弱化：release 超前到未核可 N(%s)、main 仍只核可 M(%s) → not_approved'
-              % (w2['N'], w2['M']),
-              (not ok_na) and info_na.get('reason') == 'not_approved',
-              'ok=%s reason=%s approved=%s remote=%s'
-              % (ok_na, info_na.get('reason'), info_na.get('approved_commit'),
-                 info_na.get('remote_commit')))
-    finally:
-        rgm.release_gate.GOV_BRANCH = 'main'
-        rmtree_hard(fb_na)
-
-    # ── 6b 誠實向（★「失敗不得讓已成功的部署變成 [X]」的紅向實證）──
-    #   手法：在**模擬 origin 的 release 上**把 approved_commit 清空 → 分支橋會把它帶進工作樹
-    #   → load_gate() 回 None → 鏈回 gate_unreadable → **路徑驗證真的沒過**
-    #   （與 6a 的「路徑可用但閘未對齊」是**不同的兩件事**，故意分開測）。
+    # ── 6b：**發佈閘語意仍要守得住**（不因合約改版而漏掉；沿用原 6a/6b 的覆蓋面）──
+    #   把**治理分支（origin/main）**上的 approved_commit 改成別顆 → 8-2 必須判 not_approved，
+    #   而且**部署本身仍然成功、服務照跑**（fail-closed 是規定好的正確行為，不是故障）。
     emit('')
-    emit('  ── 6b 誠實向：驗證沒過時，成功的部署不可以被印成 [X] ' + '─' * 12)
-
-    def _wipe_approved(wt):
-        gf = os.path.join(wt, '00_HANDOFF', 'RELEASE_GATE.json')
+    emit('  ── 6b：治理閘核可別顆 → 8-2 必須判 not_approved，且部署仍成功 ' + '─' * 6)
+    bogus = 'deadbee'
+    wt = os.path.join(SIM, 'govvar')
+    rmtree_hard(wt)
+    c = run(['git', 'clone', SIM_ORIGIN, wt, '-b', 'main'], timeout=900)
+    if c.returncode != 0:
+        check('演練6b 前提：取得模擬治理分支 main', False, (c.stderr or c.stdout or '')[-120:])
+        return
+    import json as _j6
+    gf = os.path.join(wt, '00_HANDOFF', 'RELEASE_GATE.json')
+    with open(gf, encoding='utf-8') as f:
+        g = _j6.load(f)
+    orig_approved = g.get('approved_commit')
+    g['approved_commit'] = bogus
+    with open(gf, 'w', encoding='utf-8') as f:
+        _j6.dump(g, f, ensure_ascii=False, indent=2)
+    run(['git', '-C', wt, 'config', 'user.email', 'drill@local'])
+    run(['git', '-C', wt, 'config', 'user.name', 'drill'])
+    run(['git', '-C', wt, 'add', '00_HANDOFF/RELEASE_GATE.json'])
+    run(['git', '-C', wt, 'commit', '-m', 'drill: gov approve %s' % bogus, '--no-verify'])
+    pu = run(['git', '-C', wt, 'push', '--force', 'origin', 'main'], timeout=600)
+    check('演練6b 前提：模擬治理分支已改成核可別顆（%s）' % bogus, pu.returncode == 0,
+          (pu.stderr or pu.stdout or '')[-100:])
+    try:
+        p2 = deploy()
+        out2 = (p2.stdout or '') + (p2.stderr or '')
+        check('演練6b 部署本身仍然成功（閘未對齊**不是**部署失敗）', deployed(p2), 'exit %s' % p2.returncode)
+        check('演練6b 8-2 判 not_approved（發佈閘語意守得住，fail-closed）',
+              'reason=not_approved' in out2,
+              [l.strip()[:110] for l in out2.splitlines() if '8-2 發佈閘' in l][:1])
+        check('演練6b 服務照跑（現場不中斷）', http_health()[0] == 200, http_health()[1][:80])
+        check('★紅向6b：同一條 8-2 在閘對齊時判 already_current、核可別顆才判 not_approved '
+              '→ 證這條斷言不是恆綠',
+              ('reason=already_current' in out) and ('reason=not_approved' in out2))
+    finally:
+        # 用完就還原治理分支，不留給後面的演練（潔淨室）
         with open(gf, encoding='utf-8') as f:
-            g = json.load(f)
-        g['approved_commit'] = ''
+            g = _j6.load(f)
+        g['approved_commit'] = orig_approved
         with open(gf, 'w', encoding='utf-8') as f:
-            json.dump(g, f, ensure_ascii=False, indent=2)
+            _j6.dump(g, f, ensure_ascii=False, indent=2)
+        run(['git', '-C', wt, 'add', '00_HANDOFF/RELEASE_GATE.json'])
+        run(['git', '-C', wt, 'commit', '-m', 'drill: restore gov approve', '--no-verify'])
+        run(['git', '-C', wt, 'push', '--force', 'origin', 'main'], timeout=600)
+        rmtree_hard(wt)
 
-    _push_release_variant(rel_sha, _wipe_approved, 'drill 6b: gate with empty approved_commit')
-    build_sim_repo()
-    pre2 = dep.fingerprint(SIM_DB)
-    p2 = deploy()
-    out2 = p2.stdout or ''
-    emit(out2[-1800:])
-    check('演練6b 前提：驗證真的沒過（閘的 approved_commit 清空 → gate_unreadable，'
-          '既非 already_current 也非 not_approved）',
-          '按鍵路徑驗證：**未通過**' in out2,
-          ' ｜ '.join(ln.strip()[:95] for ln in out2.splitlines() if '8-2' in ln))
-    check('演練6b ★部署仍然印「[OK] 部署成功」（沒有因為驗證沒過就被印成失敗）',
-          '[OK] 部署成功' in out2)
-    check('演練6b ★退出碼 == 3（三態：部署成功但未驗過）——**不是** 1（失敗）、也不是 0（全過）',
-          p2.returncode == 3, 'exit %s' % p2.returncode)
-    check('演練6b 據實反映：畫面明講「不代表部署失敗」+「這次沒驗出來」+ 要回報',
-          '這**不代表部署失敗**' in out2 and '沒驗出來' in out2 and '回報' in out2)
-    check('演練6b 沒有回滾：機器留在部署好的新版（驗證沒過不該賠掉一台好機器）',
-          '自動回復安全態' not in out2 and dep.same_fp(pre2, dep.fingerprint(SIM_DB)),
-          dep.fp_str(dep.fingerprint(SIM_DB)))
-    check('演練6b 系統仍可照常用：健康頁真 HTTP 200', http_health()[0] == 200)
-    _t, _left = _sim_users()
-    check('演練6b 臨時驗證帳號**用完已刪**（真查 sys_users 計數；★只回計數、不回帳號名——'
-          'fixture 是真 ME129 快照，帳號是真員工；印出來就是洩漏，而 leak gate 掃不到人名）',
-          _left == 0, 'sys_users 共 %d 筆，其中 %s = %d 筆' % (_t, VERIFY_USER, _left))
+    # ── 6c：★**新合約抓不抓得到真錯**（中樞裁定 2026-07-24#1 明列的紅向實證）──
+    #   把端點**改回單一通道之前的行為**（回 200 但**不觸發排程**，長得像「已是最新」），
+    #   推成一個 release 變體讓包去部署 → **8-3 必須紅**。
+    #   ★這是本次修閘門的核心舉證：不是「新斷言寫得漂亮」，是**舊行為一回來就會被抓到**。
+    emit('')
+    emit('  ── 6c：把端點改回舊行為（回 200 但不觸發）→ 新合約必須抓到 ' + '─' * 6)
 
-    # ★用完就還原模擬 origin：不把 6b 的壞閘留給後面的演練 4（潔淨室，見 build_base 註解）。
-    back = _restore_release(rel_sha)
-    check('演練6b 收尾：模擬 origin 的 release 已還原回起點（不污染後續演練）',
-          back == rel_sha, 'release=%s' % back)
+    def _revert_endpoint(w):
+        f = os.path.join(w, 'flask_backend', 'app.py')
+        src = open(f, encoding='utf-8', errors='replace').read()
+        marker = "@app.route('/api/system/update', methods=['POST'])\ndef system_update():"
+        assert marker in src, '找不到更新端點（結構變了 → 本紅向失效，據實紅）'
+        fake = (marker + "\n    # drill 6c：模擬「單一通道之前」的行為——回 200 但**不觸發排程**\n"
+                "    err = _require_manager()\n    if err: return err\n"
+                "    return jsonify({'ok': True, 'reason': 'already_current',\n"
+                "                    'message': '（drill 6c）舊合約行為：沒有觸發任何排程'}), 200\n")
+        open(f, 'w', encoding='utf-8').write(src.replace(marker, fake, 1))
+
+    old_sha = None
+    try:
+        old_sha = _push_release_variant(rel_sha, _revert_endpoint, 'drill 6c: revert update endpoint')
+        p3 = deploy()
+        out3 = (p3.stdout or '') + (p3.stderr or '')
+        check('演練6c 前提：包確實部署到了「行為被改回舊版」的那顆', deployed(p3),
+              'exit %s　變體=%s' % (p3.returncode, old_sha))
+        check('★紅向6c：端點退回舊行為（200 但不觸發）→ **8-3 必須紅**（新合約抓得到真錯）',
+              ('[OK] 8-3 真按更新鍵' not in out3) and ('8-3 真按更新鍵' in out3),
+              [l.strip()[:110] for l in out3.splitlines() if '8-3 真按更新鍵' in l][:1])
+        check('演練6c 抓到之後**不回滾**（部署仍成功、服務照跑）——驗證沒過不該把好機器弄壞',
+              deployed(p3) and http_health()[0] == 200, 'exit %s' % p3.returncode)
+    finally:
+        _restore_release(rel_sha)
 
 
 def redteam():

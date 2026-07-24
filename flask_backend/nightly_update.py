@@ -421,7 +421,7 @@ def trigger_scheduled_update(task_name=None):
 
     ★不在此跑 git、不動 DB——只叫排程去跑（排程以 ie5 身分、有憑證）。schtasks /run 立即返回，
       真正的更新在排程進程非同步進行；結果看 nightly_selfcheck.json。
-    ★排程未註冊（rc!=0）→ 明講需先跑 finish_129/register，不靜默當成功。
+    ★排程未註冊（rc!=0）→ 明講需先跑 deploy_129 雙擊包，不靜默當成功。
     ★/it 排程需該使用者已登入才會真的跑——這一點鏡像機模不到（見 STATUS 未驗項）。"""
     task_name = task_name or NIGHTLY_TASK_NAME
     try:
@@ -432,7 +432,7 @@ def trigger_scheduled_update(task_name=None):
     if r.returncode != 0:
         tail = (r.stderr or r.stdout or '').strip()[-200:]
         return False, ('schtasks /run rc=%s：%s（排程「%s」可能未註冊——需先跑 '
-                       'nightly_update.py --register 或 finish_129）' % (r.returncode, tail, task_name))
+                       'nightly_update.py --register 或 deploy_129 雙擊包）' % (r.returncode, tail, task_name))
     return True, '已觸發每晚更新排程「%s」（ie5 身分執行同一條安全鏈；請看下方輪詢結果）' % task_name
 
 

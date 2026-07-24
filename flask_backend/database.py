@@ -1484,11 +1484,14 @@ def model_merge_groups(conn):
       ('M?', model_id, art)      有 Model 但 FOB C/S/A 查不到 → **不敢併**，一顆一列
       ('U',  art)                沒有 Model 歸屬 → **未分類**，一顆一列
     """
+    # ★現用版驅動（中樞裁定 2026-07-24#4）：編製表只看**現用版**的訂單。
+    #   無版本制的舊庫 → `version_where` 回空片段，行為與上線前相同（相容，不會空畫面）。
+    vclause, vparams = version_where(conn)
     order_rows = conn.execute(
         '''SELECT lean, art, MAX(model_name) AS model_name,
                   SUM(qty) AS qty, MAX(is_outsource_upper) AS is_outsource
-           FROM ds04_orders WHERE COALESCE(is_deleted,0)=0
-           GROUP BY lean, art ORDER BY lean, art''').fetchall()
+           FROM ds04_orders WHERE COALESCE(is_deleted,0)=0''' + vclause +
+        ''' GROUP BY lean, art ORDER BY lean, art''', vparams).fetchall()
     midx = model_index(conn)
     csa_idx = _fob_csa_index(conn)
     groups, order_seq = {}, []
@@ -3679,22 +3682,38 @@ def _ensure_ds04_ext(conn):
         conn.execute("ALTER TABLE ds04_orders ADD COLUMN estimated_completion TEXT DEFAULT ''")
         conn.commit()
 
-def ds04_import(records, user=''):
-    """Bulk-replace all ds04_orders rows.
+def ds04_import(records, user='', version_name=None):
+    """匯入 DS-04：**寫一個版本名稱＝建立一個版本**（M021 接線；中樞裁定 2026-07-24#4）。
 
-    決策①(2026-07-11 Jim 定案): DS-04 重複上傳 = 覆蓋 + 變更記錄，不做完整版本化。
-    覆蓋前後以 (dept,lean,art,order_no) 為鍵比對數量，數量變動寫入 ds04_edit_log
-    (action='reimport' 改量 / 'reimport_add' 新增 / 'reimport_remove' 消失)。
-    首次匯入(空基準)只建立基準、不記 add，避免噪音；之後每次上傳才產生差異記錄。
-    覆蓋本身(DELETE+INSERT)邏輯不變。"""
+    ★行為已改（Jim 2026-07-20 本人推翻舊決策①）：
+      舊：`DELETE FROM ds04_orders` 整表覆蓋 —— **七月那次就是這樣被蓋掉的**，而且蓋掉之後
+          沒有任何東西看得出來原本有什麼。
+      新：**建一個新版本、把這批列標到那一版、切成現用版**。舊版**原地不動**（還在，只是不現用）。
+          → 「覆蓋」這個動作在資料層**不再存在**，要回去看上一版隨時切得回去。
+    ★`version_name` 為必填（沒有名字的版本，日後沒有人分得出哪一版是哪一版）。
+      舊庫未套 M021 → 沒有 `ds04_version` 表 → **退回舊的覆蓋行為並在回傳裡明講**（相容，但不隱瞞）。
+    ★變更記錄照舊：與**前一個現用版**逐鍵比對數量差異（reimport／_add／_remove）——
+      版本化之後這份差異記錄仍然有用（它回答「這次改了什麼」，版本回答「上次長什麼樣」）。
+    """
     conn = get_conn()
     try:
         ts = now_iso()
-        # ── 決策①: 覆蓋前快照 (key -> qty 加總) ──
+        versioned = _has_version_table(conn)
+        vid = None
+        if versioned:
+            name = (version_name or '').strip()
+            if not name:
+                return {'ok': False, 'error': '版本名稱必填：匯入 DS-04 ＝ 建立一個版本，'
+                                              '請寫一個看得懂的名字（例如「2026-08 排程 第1版」）'}
+            if conn.execute('SELECT 1 FROM ds04_version WHERE name=?', (name,)).fetchone():
+                return {'ok': False, 'error': '版本名稱「%s」已存在 → 請換一個名字'
+                                              '（版本不覆蓋版本；要看舊版請用版本選單切過去）' % name}
+        # ── 覆蓋前快照（＝與**目前現用版**比對，供變更記錄）──
         old_map = {}
+        vclause, vparams = version_where(conn)
         for r in conn.execute(
             'SELECT dept,lean,art,order_no,qty FROM ds04_orders WHERE COALESCE(is_deleted,0)=0'
-        ).fetchall():
+            + vclause, vparams).fetchall():
             k = (r['dept'] or '', r['lean'] or '', r['art'] or '', r['order_no'] or '')
             old_map[k] = old_map.get(k, 0) + int(r['qty'] or 0)
         new_map = {}
@@ -3702,16 +3721,32 @@ def ds04_import(records, user=''):
             k = (r['部門'] or '', r['LEAN'] or '', r['ART'] or '', r['訂單號'] or '')
             new_map[k] = new_map.get(k, 0) + int(r['數量'] or 0)
 
-        # ── 覆蓋 (原邏輯不動) ──
-        conn.execute('DELETE FROM ds04_orders')
-        conn.executemany(
-            '''INSERT INTO ds04_orders
-               (dept, lean, model_name, art, order_no, qty, delivery_date, is_outsource_upper, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?)''',
-            [(r['部門'], r['LEAN'], r['鞋型名稱'], r['ART'], r['訂單號'],
-              int(r['數量'] or 0), r['交期'], 1 if r['外包鞋面'] == 'Y' else 0, ts)
-             for r in records]
-        )
+        if versioned:
+            cur = conn.execute(
+                'INSERT INTO ds04_version (name, working_days, daily_hours, created_at, created_by,'
+                ' is_current) VALUES (?,?,?,?,?,0)',
+                ((version_name or '').strip(), None, None, ts, user or ''))
+            vid = cur.lastrowid
+            conn.executemany(
+                '''INSERT INTO ds04_orders
+                   (dept, lean, model_name, art, order_no, qty, delivery_date, is_outsource_upper,
+                    created_at, version_id)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                [(r['部門'], r['LEAN'], r['鞋型名稱'], r['ART'], r['訂單號'],
+                  int(r['數量'] or 0), r['交期'], 1 if r['外包鞋面'] == 'Y' else 0, ts, vid)
+                 for r in records])
+            # 切成現用版（★放在插入之後：切早了，中途失敗會留下一個空的現用版）
+            conn.execute('UPDATE ds04_version SET is_current=0')
+            conn.execute('UPDATE ds04_version SET is_current=1 WHERE id=?', (vid,))
+        else:
+            conn.execute('DELETE FROM ds04_orders')       # 相容路徑：舊庫（未套 M021）維持舊行為
+            conn.executemany(
+                '''INSERT INTO ds04_orders
+                   (dept, lean, model_name, art, order_no, qty, delivery_date, is_outsource_upper, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?)''',
+                [(r['部門'], r['LEAN'], r['鞋型名稱'], r['ART'], r['訂單號'],
+                  int(r['數量'] or 0), r['交期'], 1 if r['外包鞋面'] == 'Y' else 0, ts)
+                 for r in records])
 
         # ── 決策①: 比對差異寫變更記錄 (僅在有前一版基準時) ──
         changes = 0
@@ -3734,12 +3769,192 @@ def ds04_import(records, user=''):
                     _log('reimport_remove', k, str(oq), ''); changes += 1
 
         conn.commit()
-        return {'ok': True, 'count': len(records), 'changes': changes}
+        return {'ok': True, 'count': len(records), 'changes': changes,
+                'versioned': versioned, 'version_id': vid,
+                'version_name': (version_name or '').strip() if versioned else None,
+                'note': None if versioned else
+                        '★這份 DB 尚未套 M021 → 本次走的是**舊的整表覆蓋**行為（不是版本化）。'
+                        '請跑 python flask_backend/migrate.py 後再匯入。'}
     except Exception as e:
         conn.rollback()
         return {'ok': False, 'error': str(e)}
     finally:
         conn.close()
+
+# ── DS-04 版本制接線（M021 基石 → 全鏈；中樞裁定 2026-07-24#4）────────────────
+#
+# ★一句話規格：**匯入寫名稱＝建立一個版本**（不再整表覆蓋），**現用版驅動全鏈**，
+#   **月度參數（工作天／日工時）隨版本存**，沒填就 **fail-loud**（紅點＋指名缺項，絕不靜默預設）。
+#
+# ★為什麼「不再整表覆蓋」是重點（Jim 2026-07-20 推翻自己的舊決策）：
+#   舊行為是 `DELETE FROM ds04_orders` 再插——**七月那次就是這樣被蓋掉的**，而且蓋掉之後
+#   沒有任何東西看得出來原本有什麼。版本化之後，舊版還在，只是不是「現用版」。
+#
+# ★D-25 分類：`ds04_version.name`／`working_days`／`daily_hours`／`is_current` ＝ **源頭欄**（人填/人選）；
+#   `ds04_orders.version_id` ＝ **歸屬指標**（匯入時寫；不改內容）；本段不產生任何衍生欄。
+
+def _has_version_table(conn):
+    try:
+        return bool(conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ds04_version'").fetchone())
+    except sqlite3.Error:
+        return False
+
+
+def current_version_id(conn):
+    """現用版 id；沒有版本表（舊庫未套 M021）或沒有現用版 → None。
+
+    ★回 None 的語義是「**不要過濾**」（等同版本制上線前的行為），不是「一筆都不給」——
+      前者是相容，後者會讓舊庫的畫面整個空掉，而空畫面會被讀成「這個月還沒資料」。
+    """
+    if not _has_version_table(conn):
+        return None
+    r = conn.execute('SELECT id FROM ds04_version WHERE is_current=1 ORDER BY id DESC LIMIT 1').fetchone()
+    return r['id'] if r else None
+
+
+def version_where(conn, alias=''):
+    """回 (sql_fragment, params)：把查詢限縮到現用版。無版本制 → 空片段（相容舊庫）。"""
+    vid = current_version_id(conn)
+    if vid is None:
+        return '', []
+    col = ('%s.version_id' % alias) if alias else 'version_id'
+    # ★`OR version_id IS NULL` 只在「該版是補標版」時才需要；補標 migration 已把舊列指過去，
+    #   所以這裡**不放寬**——放寬等於「舊列永遠混進每一版」，那就不是版本制了。
+    return ' AND %s = ?' % col, [vid]
+
+
+def list_ds04_versions():
+    """所有版本 + 每版列數（供版本選單）。"""
+    conn = get_conn()
+    try:
+        if not _has_version_table(conn):
+            return {'ok': True, 'versions': [], 'note': '這份 DB 尚未套 M021（版本制未上線）'}
+        rows = conn.execute('''
+            SELECT v.id, v.name, v.working_days, v.daily_hours, v.is_current,
+                   v.created_at, v.created_by,
+                   (SELECT COUNT(*) FROM ds04_orders o
+                     WHERE o.version_id = v.id AND COALESCE(o.is_deleted,0)=0) AS orders
+            FROM ds04_version v ORDER BY v.id DESC''').fetchall()
+        return {'ok': True, 'versions': [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+def get_current_version_info():
+    """現用版 + **月度參數缺項清單**（fail-loud 的資料來源；缺什麼要指名，不能只說「沒有」）。"""
+    conn = get_conn()
+    try:
+        if not _has_version_table(conn):
+            return {'ok': True, 'version': None, 'missing_params': [],
+                    'note': '這份 DB 尚未套 M021（版本制未上線）'}
+        r = conn.execute('SELECT * FROM ds04_version WHERE is_current=1 ORDER BY id DESC LIMIT 1').fetchone()
+        if not r:
+            return {'ok': True, 'version': None, 'missing_params': ['尚未建立任何版本（請於匯入時命名）']}
+        v = dict(r)
+        missing = []
+        if v.get('working_days') in (None, ''):
+            missing.append('當月工作天（working_days）')
+        if v.get('daily_hours') in (None, ''):
+            missing.append('每日工時（daily_hours）')
+        return {'ok': True, 'version': v, 'missing_params': missing}
+    finally:
+        conn.close()
+
+
+def create_ds04_version(name, user='', make_current=True):
+    """建立一個版本（名稱唯一）。★不接受空名：版本沒有名字，日後沒有人分得出哪一版是哪一版。"""
+    name = (name or '').strip()
+    if not name:
+        return {'ok': False, 'error': '版本名稱必填（匯入時要寫一個看得懂的名字，例如「2026-08 排程 第1版」）'}
+    conn = get_conn()
+    try:
+        if not _has_version_table(conn):
+            return {'ok': False, 'error': '這份 DB 尚未套 M021 → 請先跑 python flask_backend/migrate.py'}
+        if conn.execute('SELECT 1 FROM ds04_version WHERE name=?', (name,)).fetchone():
+            return {'ok': False, 'error': '版本名稱「%s」已存在 → 請換一個名字（版本不覆蓋版本）' % name}
+        cur = conn.execute(
+            'INSERT INTO ds04_version (name, working_days, daily_hours, created_at, created_by, is_current)'
+            ' VALUES (?,?,?,?,?,0)', (name, None, None, now_iso(), user or ''))
+        vid = cur.lastrowid
+        if make_current:
+            conn.execute('UPDATE ds04_version SET is_current=0')
+            conn.execute('UPDATE ds04_version SET is_current=1 WHERE id=?', (vid,))
+        conn.commit()
+        return {'ok': True, 'version_id': vid, 'name': name, 'is_current': bool(make_current)}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def set_current_ds04_version(version_id, user=''):
+    """切換現用版（＝切換整個畫面看到的資料集）。留痕到 bianche_edit_log。"""
+    conn = get_conn()
+    try:
+        r = conn.execute('SELECT name FROM ds04_version WHERE id=?', (version_id,)).fetchone()
+        if not r:
+            return {'ok': False, 'error': '版本 %s 不存在' % version_id}
+        old = conn.execute('SELECT id, name FROM ds04_version WHERE is_current=1').fetchone()
+        conn.execute('UPDATE ds04_version SET is_current=0')
+        conn.execute('UPDATE ds04_version SET is_current=1 WHERE id=?', (version_id,))
+        conn.execute(
+            'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at)'
+            ' VALUES (?,?,?,?,?,?)',
+            ('ds04_current_version', str(version_id), (old['name'] if old else ''), r['name'],
+             user or '', now_iso()))
+        conn.commit()
+        return {'ok': True, 'version_id': version_id, 'name': r['name']}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def set_ds04_version_params(version_id, working_days=None, daily_hours=None, user=''):
+    """月度參數**隨版本存**（源頭欄）。空字串視為清空 → 回到 fail-loud 狀態（刻意允許）。"""
+    conn = get_conn()
+    try:
+        r = conn.execute('SELECT * FROM ds04_version WHERE id=?', (version_id,)).fetchone()
+        if not r:
+            return {'ok': False, 'error': '版本 %s 不存在' % version_id}
+
+        def _num(v, cur):
+            if v is None:
+                return cur
+            if v == '':
+                return None
+            try:
+                f = float(v)
+            except (TypeError, ValueError):
+                raise ValueError('只能填數字')
+            if f <= 0:
+                raise ValueError('必須大於 0')
+            return f
+
+        wd = _num(working_days, r['working_days'])
+        dh = _num(daily_hours, r['daily_hours'])
+        conn.execute('UPDATE ds04_version SET working_days=?, daily_hours=? WHERE id=?',
+                     (wd, dh, version_id))
+        conn.execute(
+            'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at)'
+            ' VALUES (?,?,?,?,?,?)',
+            ('ds04_version_params', '%s:%s' % (version_id, r['name']),
+             'wd=%s,dh=%s' % (r['working_days'], r['daily_hours']),
+             'wd=%s,dh=%s' % (wd, dh), user or '', now_iso()))
+        conn.commit()
+        return {'ok': True, 'version_id': version_id, 'working_days': wd, 'daily_hours': dh}
+    except ValueError as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
 
 def ds04_get_orders(dept=None, lean=None, outsource=None):
     """Query ds04_orders with optional filters, sorted by spec order."""
@@ -3756,6 +3971,10 @@ def ds04_get_orders(dept=None, lean=None, outsource=None):
         elif outsource == 'N':
             where.append('is_outsource_upper=0')
         where.append('COALESCE(is_deleted,0)=0')
+        # ★現用版驅動：明細列表與編製表看到的是同一版（兩邊不同版＝同一頁面兩個真相）
+        vid = current_version_id(conn)
+        if vid is not None:
+            where.append('version_id=?'); params.append(vid)
         sql = 'SELECT * FROM ds04_orders'
         if where:
             sql += ' WHERE ' + ' AND '.join(where)
@@ -4834,10 +5053,36 @@ def get_bianzhi_summary(month):
                       'indirect_last': t_il or None, 'indirect_this': t_it or None,
                       'ratio_last': None, 'ratio_this': None, 'is_total': True})
 
-        # Monthly metrics
+        # ── Monthly metrics ──────────────────────────────────────────────────
+        # ★月度參數**隨版本**（M021／中樞裁定 2026-07-24#4）：當月工作天 × 每日工時 ＝ 本月上班時數。
+        #   **沒填就 fail-loud**：`working_hours=None` → 下游全部 None，並回 `missing_params` 指名缺項。
+        #   ★為什麼不留舊的預設值 239.5：拿一個**上個月的、或某個人隨手填的**數字去算這個月的效率，
+        #     數字看起來完全正常，**沒有人會發現**（R12 明文；D-51 同精神）。
+        #     舊庫（未套 M021、沒有版本表）才走相容路徑，並在回傳裡標明 param_source。
+        param_source, missing_params = 'ds04_version', []
+        ver = None
+        if _has_version_table(conn):
+            ver = conn.execute(
+                'SELECT id, name, working_days, daily_hours FROM ds04_version '
+                'WHERE is_current=1 ORDER BY id DESC LIMIT 1').fetchone()
+            if not ver:
+                missing_params.append('尚未建立任何 DS-04 版本（匯入時要命名）')
+                working_hrs = None
+            else:
+                wd, dh = ver['working_days'], ver['daily_hours']
+                if wd in (None, ''):
+                    missing_params.append('當月工作天（版本「%s」）' % ver['name'])
+                if dh in (None, ''):
+                    missing_params.append('每日工時（版本「%s」）' % ver['name'])
+                working_hrs = (float(wd) * float(dh)) if (wd not in (None, '') and dh not in (None, '')) else None
+        else:
+            param_source = 'legacy_monthly_manual'
+            working_hrs = _mm('working_hours', None) or None
+            if working_hrs is None:
+                missing_params.append('本月平均上班時數（舊制月度參數）')
+
         direct_planned = c2b_dt or 0
-        working_hrs    = _mm('working_hours', 239.5)
-        total_mh       = round(direct_planned * (working_hrs or 239.5), 1)
+        total_mh       = round(direct_planned * working_hrs, 1) if working_hrs else None
         ext_hrs        = _mm('external_hours', 0)
         ded_hrs        = _mm('deduct_hours', 0)
         avg_lc         = _mm('avg_lc', 0)
@@ -4845,12 +5090,18 @@ def get_bianzhi_summary(month):
 
         # 預計效率 = ((avg_lc/233 * tq) / (total_mh + ext_hrs - ded_hrs - 60*240))
         # 達80%直工 = (((avg_lc/233*tq)/0.8) - ext_hrs + ded_hrs) / working_hrs
-        eff_denom = (total_mh + (ext_hrs or 0) - (ded_hrs or 0) - 60 * 240)
-        plan_eff = round(((avg_lc / 233 * tq) / eff_denom), 4) if (avg_lc and tq and eff_denom) else None
-        target80 = round((((avg_lc / 233 * tq) / 0.8) - (ext_hrs or 0) + (ded_hrs or 0)) / (working_hrs or 1), 1) if (avg_lc and tq) else None
+        # ★缺月參 → 這三個衍生值一律 None（不猜、不用預設值頂替）
+        eff_denom = ((total_mh + (ext_hrs or 0) - (ded_hrs or 0) - 60 * 240)
+                     if total_mh is not None else None)
+        plan_eff = (round(((avg_lc / 233 * tq) / eff_denom), 4)
+                    if (avg_lc and tq and eff_denom) else None)
+        target80 = (round((((avg_lc / 233 * tq) / 0.8) - (ext_hrs or 0) + (ded_hrs or 0)) / working_hrs, 1)
+                    if (avg_lc and tq and working_hrs) else None)
         actual_direct = _mm('actual_direct', 0)
-        act_eff_denom = ((actual_direct or 0) * (working_hrs or 1) + (ext_hrs or 0) - (ded_hrs or 0))
-        actual_eff = round((avg_lc / 233 * tq) / act_eff_denom, 4) if (avg_lc and tq and act_eff_denom) else None
+        act_eff_denom = (((actual_direct or 0) * working_hrs + (ext_hrs or 0) - (ded_hrs or 0))
+                         if working_hrs else None)
+        actual_eff = (round((avg_lc / 233 * tq) / act_eff_denom, 4)
+                      if (avg_lc and tq and act_eff_denom) else None)
 
         monthly = {
             'total_qty': tq, 'avg_lc': avg_lc,
@@ -4859,6 +5110,12 @@ def get_bianzhi_summary(month):
             'deduct_hours': ded_hrs, 'planned_eff': plan_eff,
             'target80_direct': target80, 'actual_direct': actual_direct,
             'actual_eff': actual_eff,
+            # ★fail-loud 的三個欄位：來源、缺什麼、以及「這些數字為什麼是空的」
+            'param_source': param_source,
+            'missing_params': missing_params,
+            'version': ({'id': ver['id'], 'name': ver['name'],
+                         'working_days': ver['working_days'], 'daily_hours': ver['daily_hours']}
+                        if ver else None),
         }
         # Task S-2：本月各單位匯入狀態（供頁頂顯著顯示「N 有資料 / M 未匯入」）。
         # 有資料 = 本月 bianzhi_unit_manual 有該單位任一欄；CSA 另計 bianche_lean_hc。

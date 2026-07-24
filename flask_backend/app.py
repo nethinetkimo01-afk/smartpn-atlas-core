@@ -1746,7 +1746,11 @@ def ds04_import_file():
                             '交期': g('交期') or '', '外包鞋面': g('外包鞋面') or ''})
         if not records:
             return _bad('檔案無資料列')
-        return jsonify(db.ds04_import(records, user=(_auth_user() or {}).get('username', '')))
+        # ★版本制（中樞裁定 2026-07-24#4）：**匯入寫名稱＝建立一個版本**，不再整表覆蓋。
+        #   名稱從表單欄位 `version_name` 取（前端匯入時要求填）。沒填 → database 端明講擋下。
+        return jsonify(db.ds04_import(records,
+                                      user=(_auth_user() or {}).get('username', ''),
+                                      version_name=(request.form.get('version_name') or '').strip()))
     except Exception as e:
         return _bad(f'DS-04 解析失敗：{type(e).__name__}: {e}')
     finally:
@@ -2007,6 +2011,45 @@ def bianche_model_manual():
         d.get('lean'), d.get('model_name'), d.get('month', '2026-06'),
         d.get('manager_mp'), d.get('headcount'), d.get('updated_by', '')
     ))
+
+# ── DS-04 版本制（M021 接線；中樞裁定 2026-07-24#4）──────────────────────────
+@app.route('/api/ds04/versions', methods=['GET'])
+def ds04_versions():
+    """版本清單（供版本選單）。登入由全域 before_request 守門。"""
+    return jsonify(db.list_ds04_versions())
+
+@app.route('/api/ds04/version/current', methods=['GET'])
+def ds04_version_current():
+    """現用版 + **月度參數缺項清單**（fail-loud 的資料來源：缺什麼要指名）。"""
+    return jsonify(db.get_current_version_info())
+
+@app.route('/api/ds04/version/create', methods=['POST'])
+def ds04_version_create():
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.create_ds04_version(d.get('name', ''), user=u.get('username', ''),
+                                          make_current=bool(d.get('make_current', True))))
+
+@app.route('/api/ds04/version/set_current', methods=['POST'])
+def ds04_version_set_current():
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.set_current_ds04_version(d.get('version_id'), user=u.get('username', '')))
+
+@app.route('/api/ds04/version/params', methods=['POST'])
+def ds04_version_params():
+    """月度參數**隨版本存**（工作天／每日工時；源頭欄，手填色底）。"""
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.set_ds04_version_params(d.get('version_id'),
+                                              d.get('working_days'), d.get('daily_hours'),
+                                              user=u.get('username', '')))
 
 @app.route('/api/bianzhi/group_manual', methods=['POST'])
 def bianzhi_group_manual():

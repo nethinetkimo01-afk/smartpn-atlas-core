@@ -590,7 +590,29 @@ class Deploy:
             return None, {'_err': repr(e)}
 
     def verify_update_button(self):
-        """★舉證「更新鍵可用」——**不是再更新一次**（D-35 解 D-36 的動作數衝突）。
+        """★**本步已移走，這裡只留一個大聲的空殼**（中樞裁定 2026-07-24#1）。
+
+        原本這裡驗的是**單一通道化之前**的合約（`POST /api/system/update` 回 200 `already_current`）。
+        中樞 2026-07-20 把更新鍵改成「**按鍵只觸發 ie5 排程**」之後，那個斷言**永遠不會再成立**——
+        而它會把一台**部署得好好的機器**印成「驗證未過」。**拿舊合約去驗新碼，紅的是紀錄不是機器。**
+
+        現行唯一實作在 `_pack_main.Pack.verify_update_button`（D-42：一份事實一份表述）：
+          8-2 GET version_status → 8-3 POST update（觸發）→ 8-4 輪詢 selfcheck（看它跑完）。
+        正式入口是 `deploy_129.bat` → `_pack_main.py`；**本檔單獨執行時不做末段驗證**，
+        並據實回 False（＝退出碼 3：部署成功、末段未驗），**不假裝驗過**。
+        """
+        self.r['stage'] = 'verify_button'
+        self.r['verify_button'] = False
+        self.r['verify_detail'] = ('本檔（_deploy_129.py）不做末段更新鍵驗證：'
+                                   '單一通道合約的實作在 _pack_main.Pack（正式入口 deploy_129.bat）')
+        self.step('8. 更新鍵路徑驗證（本檔不做；實作在 _pack_main.Pack）', False,
+                  self.r['verify_detail'])
+        self.warn('★請用 deploy_129.bat（→ _pack_main.py）跑正式流程；'
+                  '直接跑本檔只會做到部署，末段更新鍵驗證不會執行。')
+        return False
+
+    def _verify_update_button_legacy_removed(self):
+        """（保留原註解供追溯，**不再被呼叫**）舉證「更新鍵可用」——不是再更新一次。
 
         中樞裁定（2026-07-17）：操作卡的**動作數必須 ＝ 1**。原本「請 Jim 按一次更新鍵確認它能用」
         是**第二個動作** → 依 D-35 那是設計錯誤。解法不是把它寫進操作卡了事，是**讓腳本自己按**。

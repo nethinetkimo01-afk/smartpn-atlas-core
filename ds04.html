@@ -97,6 +97,14 @@ button:disabled{opacity:.4;cursor:not-allowed}
       <option value="2026-05">2026-05</option>
     </select>
   </label>
+  <!-- ★版本制（中樞裁定 2026-07-24#4）：匯入寫名稱＝建立一個版本；這裡選的是**現用版**，
+       它會驅動整條鏈（明細、編製表、匯出）。切版＝換掉整個畫面看到的資料集。 -->
+  <label style="color:#adc8f0;font-size:12px" title="現用版本：驅動明細／編製表／匯出的同一份資料集">版本
+    <select id="selVersion" onchange="onVersionChange()" style="margin-left:4px;padding:3px 7px;font-size:12px;border-radius:3px;border:none;max-width:230px">
+      <option value="">載入中…</option>
+    </select>
+  </label>
+  <span id="verParams" style="font-size:11px;color:#ffd48a;cursor:pointer" onclick="editVersionParams()" title="月度參數隨版本存；沒填的話效率/滿載率一律不顯示（不會用預設值頂替）。點這裡填。"></span>
   <a href="/eolr-settings">EOLR設定 →</a>
   <a href="/allocation">勾選表 →</a>
   <a href="/bianche">廠務編制表 →</a>
@@ -165,6 +173,7 @@ async function init() {
   (f.depts||[]).forEach(d=>{const o=document.createElement('option');o.value=d;o.textContent=d;sd.appendChild(o);});
   (f.leans||[]).forEach(l=>{const o=document.createElement('option');o.value=l;o.textContent=l;sl.appendChild(o);});
   await loadLockStatus();
+  await loadVersions();          // ★版本制：頁載入即顯示現用版與月參缺項
   loadData();
 }
 
@@ -219,6 +228,63 @@ async function toggleLock() {
 async function onMonthChange() {
   await loadLockStatus();
   loadData();
+}
+
+// ── 版本制（中樞裁定 2026-07-24#4）──────────────────────────────────────────
+// ★選單裡選的是**現用版**：它驅動明細／編製表／匯出。切版不是「篩選」，是換掉整份資料集。
+async function loadVersions() {
+  const sel = document.getElementById('selVersion');
+  if (!sel) return;
+  const r = await fetch('/api/ds04/versions').then(r=>r.json()).catch(()=>({ok:false}));
+  const cur = await fetch('/api/ds04/version/current').then(r=>r.json()).catch(()=>({ok:false}));
+  const vs = (r.versions)||[];
+  if (!vs.length) {
+    sel.innerHTML = '<option value="">（尚無版本：匯入時輸入名稱即建立第一版）</option>';
+  } else {
+    sel.innerHTML = vs.map(v =>
+      `<option value="${v.id}" ${v.is_current?'selected':''}>${v.name}（${v.orders} 筆）</option>`).join('');
+  }
+  // 月度參數：**沒填就講清楚缺什麼**，不顯示假數字（fail-loud）
+  const box = document.getElementById('verParams');
+  const miss = (cur.missing_params)||[];
+  const v = cur.version;
+  if (!v) { box.textContent = vs.length ? '' : ''; box.title = ''; return; }
+  if (miss.length) {
+    box.textContent = '🔴 月參未填：' + miss.join('、') + '（效率/滿載率不顯示）';
+    box.title = '月度參數隨版本存。沒填就不算——用上個月或預設值算出來的數字看起來完全正常，沒有人會發現。';
+  } else {
+    box.textContent = '工作天 ' + v.working_days + ' × 每日 ' + v.daily_hours + ' 小時';
+    box.title = '本版的月度參數（源頭欄，手填）';
+  }
+}
+
+async function onVersionChange() {
+  const sel = document.getElementById('selVersion');
+  const vid = parseInt(sel.value, 10);
+  if (!vid) return;
+  const r = await fetch('/api/ds04/version/set_current', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({version_id: vid})
+  }).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
+  if (!r.ok) { alert('切換版本失敗：' + (r.error||'')); return; }
+  await loadVersions();
+  loadData();
+}
+
+// 月度參數（工作天／每日工時）——隨版本存的源頭欄
+async function editVersionParams() {
+  const cur = await fetch('/api/ds04/version/current').then(r=>r.json()).catch(()=>({ok:false}));
+  if (!cur.version) { alert('尚無版本：請先匯入一次 DS-04（匯入時要輸入版本名稱）'); return; }
+  const wd = prompt('當月工作天（例如 26）', cur.version.working_days ?? '');
+  if (wd === null) return;
+  const dh = prompt('每日工時（例如 9.5）', cur.version.daily_hours ?? '');
+  if (dh === null) return;
+  const r = await fetch('/api/ds04/version/params', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({version_id: cur.version.id, working_days: wd, daily_hours: dh})
+  }).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
+  if (!r.ok) { alert('存不進去：' + (r.error||'')); return; }
+  loadVersions();
 }
 
 async function loadData() {

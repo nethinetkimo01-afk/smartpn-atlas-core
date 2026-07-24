@@ -36,7 +36,7 @@ except Exception:
 
 ROOT = os.path.dirname(os.path.abspath(__file__))       # 工作區（含未部署的 D-48 碼＝FIX_SHA 的來源）
 WT_FB = os.path.join(ROOT, 'flask_backend')
-sys.path.insert(0, os.path.join(ROOT, 'finish_129'))
+sys.path.insert(0, os.path.join(ROOT, 'deploy_129'))   # finish_129 已退役（中樞裁定 2026-07-24#2）
 import _deploy_129 as dep  # noqa: E402  借用 fingerprint/port/stop_service 等助手
 
 SIM_PORT = int(os.environ.get('ATLAS_ND_PORT') or '5790')

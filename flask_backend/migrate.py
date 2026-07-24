@@ -650,6 +650,41 @@ MIGRATIONS = [
             'CREATE INDEX IF NOT EXISTS idx_bzgm_month ON bianzhi_group_manual(month)',
         ]
     },
+    {
+        'id': 'M021',
+        'desc': ('DS-04 版本化（1b／Jim 2026-07-20 本人推翻 Decision①「不做版本化」，升級全版本化）：'
+                 '匯入寫名稱＝建立一個版本（不再整表覆蓋，七月被蓋的坑從根消失）。'
+                 'ds04_version（版本＝月份資料集）＋ ds04_orders.version_id 標記每列屬哪版。'
+                 '★月度參數隨版本存（Jim 規格）：working_days（當月工作天）／daily_hours（每日工時）為 '
+                 'ds04_version 的**源頭欄**，NULL＝未填 → 衍生鏈 fail-loud（紅點+指名缺項，絕不靜默預設，R12/D-51 精神）。'
+                 '★既有單一資料集自動補標為一個版本（零損失）：僅當 ds04_orders 有未標版本的列時建「既有匯入(補標)」'
+                 '並 is_current=1、把那些列的 version_id 指過去；逐列不改內容、只補 version_id（純加法，D-25 零丟值）。'
+                 '★單源建表（D-25/R25：建表責任在 migrate.py，非 schema.sql）。'
+                 '★M 編號 M021：車分支既有最大 M020，M021 為下一未占用號（跨分支唯一 R19，取號前已掃）。'),
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS ds04_version (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                name         TEXT    NOT NULL UNIQUE,
+                working_days REAL,
+                daily_hours  REAL,
+                created_at   TEXT    NOT NULL,
+                created_by   TEXT    DEFAULT '',
+                is_current   INTEGER DEFAULT 0
+            )''',
+            'CREATE INDEX IF NOT EXISTS idx_ds04_version_current ON ds04_version(is_current)',
+            'ALTER TABLE ds04_orders ADD COLUMN version_id INTEGER',
+            'CREATE INDEX IF NOT EXISTS idx_ds04_orders_version ON ds04_orders(version_id)',
+            # 既有單一資料集 → 自動補標為一個現用版本（零損失；僅在有未標版本的既有列時觸發，冪等）
+            "INSERT INTO ds04_version (name, working_days, daily_hours, created_at, created_by, is_current) "
+            "SELECT '既有匯入(補標)', NULL, NULL, datetime('now'), 'migration', 1 "
+            "WHERE EXISTS (SELECT 1 FROM ds04_orders WHERE version_id IS NULL) "
+            "AND NOT EXISTS (SELECT 1 FROM ds04_version WHERE name='既有匯入(補標)')",
+            "UPDATE ds04_orders SET version_id = "
+            "(SELECT id FROM ds04_version WHERE name='既有匯入(補標)') "
+            "WHERE version_id IS NULL "
+            "AND EXISTS (SELECT 1 FROM ds04_version WHERE name='既有匯入(補標)')",
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):

@@ -92,6 +92,8 @@ body{font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;background:#FFFF
     </select>
   </label>
   <button class="btn-sm" id="btn-recalc" onclick="loadAll()" title="重新向後端現算 MP 與紅底（鎖定 IE 版本後點此即時脫紅，不需重開整頁）" style="background:#34C759">↻ 重新計算</button>
+  <!-- ★頁頂版本名（中樞裁定 2026-07-24#4）：現用版驅動整張表，所以它必須一眼看得到 -->
+  <span id="verBadge" style="font-size:11px;color:#1C1C1E;background:#F2F2F7;padding:3px 8px;border-radius:5px"></span>
   <div class="topbar-spacer"></div>
   <a href="/admin/users" class="btn-outline" id="btn-admin-users" style="display:none">帳號管理</a>
   <a href="/eolr-settings" style="font-size:11px;color:#8E8E93;text-decoration:none">EOLR設定</a>
@@ -335,6 +337,7 @@ function gotoStep(n){
 }
 
 async function loadAll() {
+  loadVersionBadge();            // ★頁頂版本名 + 月參缺項（每次重載都刷新）
   // 切月份/重載：回到計算編制(④)原生視圖、清回退旗標（狀態隨月重derived，不殘留）
   _curStep = 4; _recalcNeeded = false;
   document.getElementById('flow-embed-wrap').style.display = 'none';
@@ -700,15 +703,44 @@ async function saveBianzhi(lean, groupKey, inp) {
   else { inp.style.boxShadow='inset 0 0 0 2px #FF3B30'; showToast('儲存失敗：'+(r.error||'')); }
 }
 
-// Task BZ 流程①：DS-04 選檔上傳（覆蓋+變更記錄，決策①）
+// Task BZ 流程①：DS-04 選檔上傳
+// ★版本制（中樞裁定 2026-07-24#4）：**匯入寫名稱＝建立一個版本**，不再整表覆蓋。
+//   舊版原地不動（還在，只是不現用）——「覆蓋」這個動作在資料層已經不存在。
 async function uploadDs04(inp) {
   if (!inp.files || !inp.files[0]) return;
-  const fd = new FormData(); fd.append('file', inp.files[0]);
+  const suggest = new Date().toISOString().slice(0,10) + ' 匯入';
+  const name = prompt('這次匯入要建立一個**版本**，請給它一個看得懂的名字：\n'
+                    + '（例如「2026-08 排程 第1版」。舊版不會被蓋掉，隨時可以切回去。）', suggest);
+  if (name === null) { inp.value=''; return; }
+  if (!String(name).trim()) { alert('版本名稱必填——沒有名字的版本，日後沒有人分得出哪一版是哪一版。'); inp.value=''; return; }
+  const fd = new FormData();
+  fd.append('file', inp.files[0]);
+  fd.append('version_name', String(name).trim());
   showToast('上傳中…', 4000);
   const r = await fetch('/api/ds04/import', {method:'POST', body:fd}).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
   inp.value = '';
-  if (r.ok) { showToast(`DS-04 匯入完成（覆蓋+變更記錄）`); loadFlow(); loadAll(); }
-  else alert('DS-04 匯入失敗：' + (r.error||''));
+  if (r.ok) {
+    showToast(r.versioned ? `DS-04 已建立版本「${r.version_name}」（${r.count} 筆，已切為現用版）`
+                          : `DS-04 匯入完成（${r.count} 筆）`);
+    if (r.note) alert(r.note);
+    loadFlow(); loadAll(); loadVersionBadge();
+  } else alert('DS-04 匯入失敗：' + (r.error||''));
+}
+
+// ★頁頂顯示**現用版本名 + 月參缺項**（fail-loud：缺什麼要指名，不顯示假數字）
+async function loadVersionBadge() {
+  const el = document.getElementById('verBadge');
+  if (!el) return;
+  const cur = await fetch('/api/ds04/version/current').then(r=>r.json()).catch(()=>({ok:false}));
+  if (!cur.ok) { el.textContent=''; return; }
+  const v = cur.version, miss = cur.missing_params||[];
+  if (!v) { el.innerHTML = '<span style="color:#B71C1C">尚無 DS-04 版本</span>'; return; }
+  el.innerHTML = '版本：<b>' + v.name + '</b>'
+    + (miss.length ? ' <span style="color:#B71C1C" title="月度參數隨版本存；沒填就不算，'
+                     + '用預設值頂替出來的數字看起來完全正常，沒有人會發現">🔴 月參未填：'
+                     + miss.join('、') + '</span>'
+                   : ' <span style="color:#8E8E93">工作天 ' + v.working_days
+                     + ' × 每日 ' + v.daily_hours + ' 小時</span>');
 }
 
 // Task BZ：协理给（K 欄，手工）→ 存 bianzhi_group_manual.manager_mp（鍵＝合併群鍵，同上）
