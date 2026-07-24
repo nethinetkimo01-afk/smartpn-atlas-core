@@ -69,10 +69,14 @@ def restore_old(sha, dest):
     return len(files)
 
 
-def run_cmp(old, new):
+def run_cmp(old, new, old_drill=None, new_drill=None):
     env = dict(os.environ)
     env['PACKCMP_OLD'] = old
     env['PACKCMP_NEW'] = new
+    if old_drill:
+        env['PACKCMP_OLDDRILL'] = old_drill
+    if new_drill:
+        env['PACKCMP_NEWDRILL'] = new_drill
     env['PYTHONIOENCODING'] = 'utf-8'
     p = run([sys.executable, CMP], env=env)
     out = (p.stdout or '') + (p.stderr or '')
@@ -140,6 +144,38 @@ def main():
         check('★紅向 D4：把 .bat 換成裸 LF（cmd 會把 goto 吃壞）→ **F3-3 必紅**',
               rc != 0 and any(x.startswith('F3-3') for x in reds), 'reds=%s' % reds)
         open(bat, 'wb').write(braw)
+
+        # ── D5 F6：**刪掉 22 條閘門斷言的唯一憑據**，它自己必須會紅 ─────────
+        #   ★稽核 2026-07-24 第三輪判紅（判得對）：F6 說「舊閘門 22 條斷言逐條涵蓋、未涵蓋 0 條」，
+        #     而**它從未紅過**——那正是 R6 說的「斷言若從未紅過，它可能根本沒在測東西」，
+        #     何況本檔 D2 才剛證明過這個比對器會對某些缺口一聲不吭。
+        #   做法：把**新閘門的拋棄式副本**裡某一條被涵蓋的斷言字樣改掉（模擬「涵蓋不見了」），
+        #     F6 必須判紅**並指名未涵蓋條目**；還原後回綠。
+        old_drill_src = os.path.join(ROOT, 'test_deploy_129_pack_drill.py')
+        od = os.path.join(tmp, 'old_drill.py')
+        nd = os.path.join(tmp, 'new_drill.py')
+        # 舊閘門檔同樣從歷史取回（它已被刪除）
+        p = subprocess.run(['git', 'show', '%s:test_finish_129_drill.py' % sha], cwd=ROOT,
+                           capture_output=True, timeout=600)
+        open(od, 'wb').write(p.stdout)
+        shutil.copyfile(old_drill_src, nd)
+        rc, reds, out = run_cmp(old, new, od, nd)
+        check('★F6 基準：拋棄式副本上，F6 應為綠（22 條逐條涵蓋）', rc == 0 and not reds,
+              'rc=%s reds=%s' % (rc, reds))
+        nsrc = open(nd, encoding='utf-8').read()
+        victim = '每日備份排程真的註冊上'
+        check('★D5 前提：新閘門副本裡確實有那條被涵蓋的斷言（否則這條紅向測了個空）',
+              victim in nsrc, '目標字樣=%s' % victim)
+        open(nd, 'w', encoding='utf-8').write(nsrc.replace(victim, '（本條已被移除，模擬涵蓋消失）'))
+        rc, reds, out = run_cmp(old, new, od, nd)
+        named = ('備份 schtask' in out) or ('未涵蓋' in out)
+        check('★紅向 D5：把新閘門的一條涵蓋斷言拿掉 → **F6 必紅且指名未涵蓋條目**',
+              rc != 0 and any(x.startswith('F6') for x in reds) and named,
+              'reds=%s　有指名=%s' % (reds, named))
+        open(nd, 'w', encoding='utf-8').write(nsrc)
+        rc, reds, out = run_cmp(old, new, od, nd)
+        check('★D5 還原後 F6 回綠（證明 F6 不是「調成永遠紅」）', rc == 0 and not reds,
+              'rc=%s reds=%s' % (rc, reds))
 
         # ── 全部還原 → 必須回綠（證明不是永遠紅）──────────────────────
         rc, reds, out = run_cmp(old, new)

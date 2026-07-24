@@ -117,8 +117,10 @@ def main():
 
     # ── F6 舊包的驗收閘門（test_finish_129_drill）每一條斷言，新閘門是否涵蓋 ────
     #    ★刪一支閘門比刪一個包更危險：**覆蓋面消失是安靜的**。這裡逐條對照，缺一條就紅。
-    old_drill = os.path.join(ROOT, 'test_finish_129_drill.py')
-    new_drill = os.path.join(ROOT, 'test_deploy_129_pack_drill.py')
+    # ★路徑可由 env 覆寫——**唯一目的是讓紅向實證跑得起來**（在拋棄式副本上動手，repo 內不碰）。
+    #   稽核 2026-07-24 第三輪判紅：F6 是「刪掉 22 條閘門斷言」的唯一憑據，而它從未紅過。
+    old_drill = os.environ.get('PACKCMP_OLDDRILL') or os.path.join(ROOT, 'test_finish_129_drill.py')
+    new_drill = os.environ.get('PACKCMP_NEWDRILL') or os.path.join(ROOT, 'test_deploy_129_pack_drill.py')
     if os.path.isfile(old_drill) and os.path.isfile(new_drill):
         old_checks = re.findall(r"check\('([^']*)'", open(old_drill, encoding='utf-8').read())
         nt = open(new_drill, encoding='utf-8').read()
