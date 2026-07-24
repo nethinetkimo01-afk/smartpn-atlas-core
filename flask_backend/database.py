@@ -2826,6 +2826,12 @@ def get_ie_sum(header_id, eolr=120):
                 zone_tct += row.get('standard_time') or 0.0
 
             if zname in offline_zones:
+                # ★只列**真的有東西**的外移工序（人數或工時任一 > 0）。
+                #   `get_ie_cell_data` 會把該段的標準 zone 都列出來（含 0 列的空殼），
+                #   照抄會讓 Block③ 對一個根本沒有外移的鞋型也列出四行 0 —— 那不是「有外移 0 人」，
+                #   是**根本沒有這道工序**，而兩者在畫面上長得一模一樣。（紅向實證逼出來的，2026-07-24）
+                if not zone_ops and not zone_tct:
+                    continue
                 pph_z = round(target_output / zone_ops / 8, 3) if zone_ops else None
                 offline_list.append({
                     'name': f'{seg}/{zname}', 'eolr': eolr,

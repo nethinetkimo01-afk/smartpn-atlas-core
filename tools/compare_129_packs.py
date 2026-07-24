@@ -25,8 +25,8 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OLD = os.path.join(ROOT, 'finish_129')
-NEW = os.path.join(ROOT, 'deploy_129')
+OLD = os.environ.get('PACKCMP_OLD') or os.path.join(ROOT, 'finish_129')
+NEW = os.environ.get('PACKCMP_NEW') or os.path.join(ROOT, 'deploy_129')
 R = []
 
 
@@ -95,6 +95,13 @@ def main():
           [int(x) for x in re.findall(r'if errorlevel (\d+)', new_bat)] ==
           sorted([int(x) for x in re.findall(r'if errorlevel (\d+)', new_bat)], reverse=True),
           re.findall(r'if errorlevel (\d+)', new_bat))
+    # ★F3-4 是紅向實證逼出來的（2026-07-24）：原本只驗「舊包的退出碼新包都有」，
+    #   於是**把新包的退出碼 4 拿掉，比對器一聲不吭**——因為 4 本來就不在舊包裡。
+    #   新增的能力若沒有存在性斷言，它哪天被刪掉也不會有人發現。**紅向不是儀式，它會抓到東西。**
+    check('F3-4 新包**自己新增的能力**在場：退出碼 4（憑證缺席＝零動作）＋ `_credcheck.py`',
+          ('4' in new_codes) and os.path.isfile(os.path.join(NEW, '_credcheck.py')),
+          '退出碼4=%s　_credcheck.py=%s' % ('4' in new_codes,
+                                            os.path.isfile(os.path.join(NEW, '_credcheck.py'))))
     check('F3-3 新包 .bat 是 CRLF（裸 LF 會讓 cmd 吃壞 goto）',
           open(os.path.join(NEW, 'deploy_129.bat'), 'rb').read().count(b'\n') ==
           open(os.path.join(NEW, 'deploy_129.bat'), 'rb').read().count(b'\r\n'))

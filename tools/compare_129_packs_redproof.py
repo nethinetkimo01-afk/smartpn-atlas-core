@@ -1,0 +1,162 @@
+# -*- coding: utf-8 -*-
+"""compare_129_packs_redproof.py — 對「刪包前的逐項對照器」做**紅向實證**。
+
+★為什麼一定要有這一支（稽核 2026-07-24 判 A3 紅，判得對）：
+  `compare_129_packs.py` 說「10/10 綠 → 可以刪 finish_129」。但**沒有人證明過它會紅**——
+  一個從未紅過的比對器，可能根本沒在比對東西，而它的結論是「可以刪掉一個包」。
+  **綠燈不等於證據**（R6）。本檔用**真的把能力拿掉**的方式證明它有牙。
+
+做什麼（全在**拋棄式副本**上；repo 內兩個包一個位元都不碰）：
+  1. 從 git 歷史把**已刪除的 `finish_129/`** 取回到暫存 OLD（`git show <sha>:finish_129/...`）
+  2. 把現行 `deploy_129/` 複製到暫存 NEW，然後**動手拿掉一項能力**（四種破壞，逐一驗）：
+       D1 移除 `Pack.register_nightly_schtask`（主鏈少一步）      → F2 必紅
+       D2 把 `deploy_129.bat` 的 `exit /b 4` 拿掉（少一個退出碼）  → F3-1 必紅
+       D3 刪掉一個 wheel                                          → F4 必紅
+       D4 把 .bat 換成裸 LF                                       → F3-3 必紅
+  3. 每一種破壞都必須讓比對器**判紅**；全部還原後再跑一次必須**回綠**（證明不是永遠紅）。
+
+跑法：python tools/compare_129_packs_redproof.py
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CMP = os.path.join(ROOT, 'tools', 'compare_129_packs.py')
+R = []
+
+
+def check(name, ok, detail=''):
+    R.append((name, bool(ok)))
+    print('  %s %s%s' % ('[OK]' if ok else '[RED]', name, ('　— %s' % detail) if detail else ''))
+    return bool(ok)
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, encoding='utf-8', errors='replace',
+                          timeout=600, cwd=ROOT, **kw)
+
+
+def last_sha_with_finish():
+    """找**最後一顆還有 finish_129/ 的 commit**（機械找，不寫死 sha）。"""
+    p = run(['git', 'log', '--format=%H', '--', 'finish_129/_finish_129.py'])
+    for sha in (p.stdout or '').split():
+        if run(['git', 'cat-file', '-e', '%s:finish_129/_finish_129.py' % sha]).returncode == 0:
+            return sha
+    return None
+
+
+def restore_old(sha, dest):
+    """從 git 歷史把 finish_129/ 還原到 dest（唯讀取出，不動工作樹）。"""
+    os.makedirs(os.path.join(dest, 'wheels'), exist_ok=True)
+    files = [x for x in (run(['git', 'ls-tree', '-r', '--name-only', sha, '--',
+                              'finish_129']).stdout or '').splitlines() if x.strip()]
+    for f in files:
+        out = os.path.join(dest, os.path.relpath(f, 'finish_129'))
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        p = subprocess.run(['git', 'show', '%s:%s' % (sha, f)], cwd=ROOT,
+                           capture_output=True, timeout=600)
+        with open(out, 'wb') as fh:
+            fh.write(p.stdout)
+    return len(files)
+
+
+def run_cmp(old, new):
+    env = dict(os.environ)
+    env['PACKCMP_OLD'] = old
+    env['PACKCMP_NEW'] = new
+    env['PYTHONIOENCODING'] = 'utf-8'
+    p = run([sys.executable, CMP], env=env)
+    out = (p.stdout or '') + (p.stderr or '')
+    reds = re.findall(r'\[RED\] (\S+)', out)
+    return p.returncode, reds, out
+
+
+def main():
+    print('=' * 74)
+    print('compare_129_packs_redproof — 證明「刪包前的比對器」真的會紅（稽核 A3）')
+    print('=' * 74)
+    sha = last_sha_with_finish()
+    check('前提：從 git 歷史找得到最後一顆帶 finish_129/ 的 commit（不寫死 sha）', bool(sha),
+          'sha=%s' % (sha[:12] if sha else '(無)'))
+    if not sha:
+        return 1
+    tmp = tempfile.mkdtemp(prefix='packcmp_')
+    old, new = os.path.join(tmp, 'old'), os.path.join(tmp, 'new')
+    try:
+        n = restore_old(sha, old)
+        check('前提：舊包已從歷史還原到拋棄式副本（%d 檔）' % n, n >= 20, old)
+        shutil.copytree(os.path.join(ROOT, 'deploy_129'), new,
+                        ignore=shutil.ignore_patterns('__pycache__', '*.log', 'MANIFEST.json'))
+        rc, reds, out = run_cmp(old, new)
+        check('基準：未破壞時比對器全綠（否則後面的紅分不出是誰造成的）', rc == 0 and not reds,
+              'rc=%s reds=%s' % (rc, reds))
+
+        # ── D1 主鏈少一步 → F2 必紅 ──────────────────────────────────────
+        pm = os.path.join(new, '_pack_main.py')
+        src = open(pm, encoding='utf-8').read()
+        broke = src.replace('    def register_nightly_schtask(self):',
+                            '    def _removed_register_nightly_schtask(self):', 1)
+        open(pm, 'w', encoding='utf-8').write(broke)
+        rc, reds, out = run_cmp(old, new)
+        check('★紅向 D1：把 `register_nightly_schtask` 從主鏈拿掉 → **F2 必紅**',
+              rc != 0 and any(x.startswith('F2') for x in reds), 'reds=%s' % reds)
+        open(pm, 'w', encoding='utf-8').write(src)
+
+        # ── D2 少一個退出碼 → F3-1 必紅 ─────────────────────────────────
+        bat = os.path.join(new, 'deploy_129.bat')
+        braw = open(bat, 'rb').read()
+        open(bat, 'wb').write(braw.replace(b'exit /b 4', b'exit /b 3'))
+        rc, reds, out = run_cmp(old, new)
+        # ★這一條的第一版期望寫成「F3-1 必紅」——**跑出來是綠的**，而那不是紅向失敗，
+        #   是它**抓到了比對器真正的缺口**：F3-1 只驗「舊包有的新包都有」，
+        #   而退出碼 4 是**新包自己新增的**，拿掉它舊包不會少任何東西 → 一聲不吭。
+        #   → 因此新增 F3-4（新增能力的存在性斷言），本條改驗 F3-4。**紅向逼出了一條真斷言。**
+        check('★紅向 D2：拿掉退出碼 4（憑證缺席專用）→ **F3-4 必紅**（新增能力的存在性）',
+              rc != 0 and any(x.startswith('F3-4') for x in reds), 'reds=%s' % reds)
+        open(bat, 'wb').write(braw)
+
+        # ── D3 少一個 wheel → F4 必紅 ───────────────────────────────────
+        wdir = os.path.join(new, 'wheels')
+        victim = sorted(x for x in os.listdir(wdir) if x.endswith('.whl'))[0]
+        vbytes = open(os.path.join(wdir, victim), 'rb').read()
+        os.remove(os.path.join(wdir, victim))
+        rc, reds, out = run_cmp(old, new)
+        check('★紅向 D3：刪掉一個離線 wheel → **F4 必紅**（現場離線裝得起來靠的就是這些位元）',
+              rc != 0 and any(x.startswith('F4') for x in reds), 'reds=%s' % reds)
+        open(os.path.join(wdir, victim), 'wb').write(vbytes)
+
+        # ── D4 .bat 變成裸 LF → F3-3 必紅 ───────────────────────────────
+        open(bat, 'wb').write(braw.replace(b'\r\n', b'\n'))
+        rc, reds, out = run_cmp(old, new)
+        check('★紅向 D4：把 .bat 換成裸 LF（cmd 會把 goto 吃壞）→ **F3-3 必紅**',
+              rc != 0 and any(x.startswith('F3-3') for x in reds), 'reds=%s' % reds)
+        open(bat, 'wb').write(braw)
+
+        # ── 全部還原 → 必須回綠（證明不是永遠紅）──────────────────────
+        rc, reds, out = run_cmp(old, new)
+        check('★還原後回綠（證明比對器不是「調成永遠紅」）', rc == 0 and not reds,
+              'rc=%s reds=%s' % (rc, reds))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    reds = [n for n, ok in R if not ok]
+    print('')
+    print('=' * 74)
+    for n in reds:
+        print('  [RED] ' + n)
+    print('%d 綠 / %d 紅' % (len(R) - len(reds), len(reds)))
+    print('=' * 74)
+    return 0 if not reds else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
