@@ -90,6 +90,56 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 ---
 
+# 批次：version-wiring（版本制接線補全 rename/delete/留痕）——中樞總單 item#3（2026-07-24）
+
+**批目標**：補齊 M021 版本制的 CRUD 缺口。既有已具：`ds04_import` 必填名建版、現用版驅動明細鏈、月參隨版本存（`ds04_version` 同名欄）、create/set_current/params 端點＋前端選單。本批補：**rename／delete 端點＋守則、create 留痕、前端改名/刪版 UI**。
+
+## 各項綠紅（實得數字，真形狀沙盒 `me129_sandbox.db` 唯讀複本）
+
+| 項 | 結果 |
+|---|---|
+| 後端單元＋紅向＋A4 零損失 `test_version_wiring.py` | **18／18 綠 0 紅** |
+| HTTP USER-SIM（真 Flask 端點，manager 登入 cookie jar）`ver_http_sim.py` | **7／7 綠 0 紅** |
+| 迴歸 `test_ds04_versioning.py` | **25／25 綠 0 紅（零退化）** |
+| leak（I2 工作樹逐詞）| `data_leak_gate` **ALL GREEN** |
+
+## 關鍵斷言（含實得數字）
+
+- **delete 三道防線**：現用版拒刪「現用版不得直接刪除…」／唯一版拒刪／非空版拒刪「此版有 **1454** 筆製令…」（指名筆數）；空的非現用版 VW-B 刪得掉＋留痕。
+- **留痕**：create／rename／delete／set_current 四動作各在 `bianche_edit_log` +1（target_type = ds04_version_create／_rename／_delete／ds04_current_version）。
+- **月參版版獨立**：VW-A2=26/9.5、VW-C=20/8，互不覆蓋。
+- **現用版驅動**：空版現用→明細 0 筆；切到有料版→**1454 筆**。
+
+## 紅向實證（A3）
+
+- **rename 撞名**：改成已存在名「VW-B」→ 拒收；改成空名 → 拒收；拒收後原名 VW-A2 未壞。
+- **delete 現用版**：ok:False「現用版不得直接刪除」；**非空版**：ok:False 含筆數 1454。
+- **set_current 不存在版 999999** → 拒收。
+- HTTP 層：真 POST rename 撞名拒收、真 POST delete 現用版拒收。
+
+## 零損失舉證（A4）
+
+本批**無 schema 遷移**（M021 既存）。版本 create/rename/delete/set_current 只碰 `ds04_version` 元資料與 `bianche_edit_log`（留痕），**碰不到製令列**。不變式：全域製令列數整批前後 **1454 → 1454 全等**（delete 只允許空版，非空版被三道防線擋下）。
+
+## leak / 分流
+
+- **leak**：I2 工作樹逐詞 0-hit；`data_leak_gate` ALL GREEN。
+- **分流**：含 `.py`／`.html`（無 schema）→ **②類**，工作分支 `version-wiring-m021` @ **`866d3a6`**（自 main 909ed6b）已 push，**未 merge main／未推 release／未碰 129／未動 本尊 5000**。排 `PENDING_RELEASE` **P-30**。
+
+## branch + commit（A7）
+
+分支 `version-wiring-m021` @ **`866d3a6`**。變更：`flask_backend/database.py`（rename/delete 函式＋create 留痕）／`flask_backend/app.py`（rename/delete 端點，manager 閘）／`ds04.html`（改名/刪版 UI）／`test_version_wiring.py`（新）。
+
+## 稽核
+
+`hub_audit --batch version-wiring` → **✅ PASS 全票 A1–A7（首輪）**。
+
+## 下一步
+
+排 **P-30** 待中樞放行 merge main → 續 item#4 SUM_C2B 六區塊前端。
+
+---
+
 ## ✅ R129-FINISH-V2 交付完成（2026-07-18，中樞對帳）
 
 finish_129 四合一已建、整合、稽核全票、放行、交付。**release → `6e5410f`、origin/main gate approved → `6e5410f`、last_good → `9c1e8e6`（皆已 push）**；finish_129 資料夾已放桌面（`C:\Users\user\OneDrive\Desktop\finish_129`），待 Jim 傳 129 雙擊免提權一次。
@@ -4320,6 +4370,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | # | 動作 | 狀態 |
 |---|---|---|
+| **P-30** 🆕⚙️ | **版本制接線補全 rename/delete/留痕 → merge main**（中樞總單 item#3；分支 `version-wiring-m021` @ `866d3a6`，自 main 909ed6b）| **稽核 ✅ PASS 全票 A1–A7（首輪）**。驗收 `test_version_wiring` **18/18**（delete 三道防線＋四動作留痕＋月參版版獨立＋A4 零損失製令 1454 前後不變）＋HTTP USER-SIM **7/7**＋迴歸 `test_ds04_versioning` 25/25 零退化。含 `.py`/`.html`（無 schema）→ 分流②。**未 merge main／未碰 129／未動 本尊 5000** |
 | **P-29** 🆕⚙️ | **d24 製令小時排量源頭欄＋衍生欄 → merge main**（中樞總單 item#2；分支 `d24-hourly-output` @ `1013539`，自 main 60813a8）| **稽核 ✅ PASS 全票 A1–A7**（第1輪 A4 紅→補零損失基準→PASS）。驗收 `test_ds04_d24` **21/21**（含 M025 首次套用前後零損失：ds04_orders 1455／ie_process 10295／header 18／Σops 1836.18 全等）＋HTTP USER-SIM **9/9**（真 Flask POST/GET，含紅向排量0拒收）。含 `.py`/`.html`/schema（**M025**）→ 分流②。**未 merge main／未推 release／未碰 129／未動 本尊 5000**（隔離 5099 env=sandbox 驗訖）|
 | **P-27** ✅🔴📦 | ~~REDLINE-0724 129 自包裹包 → merge main ＋ release 推進 ＋ 交 Jim~~ **已放行執行（2026-07-24 中樞總單「此訊息即核可」）**：jim-feedback-integration `--no-ff` merge main＝**`a2e2e9d`**、release ff→`a2e2e9d`、RELEASE_GATE.approved→`a2e2e9d`（main tip `3285b2a`＝gate 一行 commit，release==approved 一致）| ✅ 三閘門真形狀大庫全綠（data_leak 4/4＋leak_enumerate 0・hub_gate 83/83・breaker 攻不破 1×200）。正式包依 release 重建（`MANIFEST.target=a2e2e9d`/`gate_aligned=True`/`self_contained`/bundle 綁 a2e2e9d/18 wheels）。**四劇本驗收 74/74 綠 0 紅**（含紅向移走 bundle 必紅＋單型重跑零損失 10295/Σ1836.18/51表）。詳見文首「P-27／P-28 放行完成」段 |
 | **P-28** ✅🔴 | ~~REDLINE-0724 月度參數入口 → merge main ＋ 部署~~ **已隨本合流 merge main（M024，`a2e2e9d`）**。驗收 `test_month_params.py` 15/15＋本尊真動線（fail-loud/即時重算）。**已上沙盒 5000，Jim 可用**；正式 129 部署隨 P-27 同一 release sha | ✅ 已入 main/release |
