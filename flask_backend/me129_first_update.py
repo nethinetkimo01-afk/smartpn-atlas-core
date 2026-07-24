@@ -260,8 +260,16 @@ def db_kind(db_path):
 # ── 主鏈 ─────────────────────────────────────────────────────────────────────
 
 def run_first_update(root, db_path, branch, health_url, port, stamp,
-                     backup_dir=None, simulate_fail=None, dry_run=False):
-    """首次更新全鏈。回傳結果 dict（供測試斷言，不只是印字）。"""
+                     backup_dir=None, simulate_fail=None, dry_run=False,
+                     bundle=None, target_commit=None):
+    """首次更新全鏈。回傳結果 dict（供測試斷言，不只是印字）。
+
+    ★碼來源（中樞紅字令 2026-07-24 根治：包不得依賴 GitHub 登入）：
+      - `bundle` 給定時：第 3 步從**包內 git bundle** 取碼（`git fetch <bundle>` → ff-only 併到
+        `target_commit`），**零網路、零登入、零憑證**。安全鏈其餘部分（備份→驗份→migrate→
+        守門→烙印→起服務→健康頁→失敗自動還原）一個字不動。
+      - `bundle` 未給時：走原本的 `git fetch/pull origin`（相容既有 D-48 夜更；那條才需要憑證）。
+    """
     r = {'ok': False, 'stage': 'init', 'rolled_back': False, 'steps': [],
          'prev_commit': None, 'new_commit': None, 'backup_path': None,
          'pre': None, 'post': None, 'branded': False, 'detail': ''}
@@ -398,17 +406,52 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
             reason, '還原斷言全過' if r['restore_ok'] else '★還原斷言有紅，需人工介入')
         return r
 
-    # ── 3. git pull ──
+    # ── 3. 取碼（bundle 零網路 / 或 origin fetch+pull）──
     r['stage'] = 'pull'
-    # 先 fetch：撞名判斷要拿**最新**的 release 檔案清單去比，拿舊的 ref 比會漏掉新檔。
-    ur.git(root, 'fetch', 'origin', branch, timeout=120)
-    moved = park_colliding_untracked(root, branch, backup_dir)
+    use_bundle = bool(bundle)
+    if use_bundle:
+        # ★自包裹路徑（零網路零憑證）：把包內 bundle 的 release ref 抓進來（只寫本地 refs，不碰 remote）。
+        if not os.path.isfile(bundle):
+            step('3. 取碼（bundle）', False, '找不到包內 bundle：%s' % bundle)
+            sok, sdetail = start_service(port, db_path, health_url, timeout=60)
+            step('中止：服務起回原狀', sok, sdetail)
+            if had_watchdog:
+                start_watchdog()
+            r['detail'] = '包內 bundle 不存在：%s' % bundle
+            return r
+        # ★包內 bundle 的固定 ref 名（與 build_129_pack.PACK_REF / _deploy_129.BUNDLE_REF 一致）。
+        fb = ur.git(root, 'fetch', bundle,
+                    'refs/heads/_pack_release:refs/heads/_pack_%s' % branch, timeout=300)
+        if fb.returncode != 0:
+            step('3. 取碼（bundle fetch）', False, (fb.stderr or fb.stdout).strip()[:200])
+            sok, sdetail = start_service(port, db_path, health_url, timeout=60)
+            step('中止：服務起回原狀', sok, sdetail)
+            if had_watchdog:
+                start_watchdog()
+            r['detail'] = 'bundle fetch 失敗（程式碼未變、DB 未動）'
+            return r
+        tgt = target_commit or ur.git(root, 'rev-parse', '_pack_%s' % branch).stdout.strip()
+        # 撞名判斷用 bundle 內的 tree（拿 target_commit 的檔案清單，不需 origin）
+        moved = park_colliding_untracked(root, '_pack_%s' % branch, backup_dir)
+    else:
+        # 先 fetch：撞名判斷要拿**最新**的 release 檔案清單去比，拿舊的 ref 比會漏掉新檔。
+        ur.git(root, 'fetch', 'origin', branch, timeout=120)
+        moved = park_colliding_untracked(root, branch, backup_dir)
     if moved:
         step('3a. 讓開撞名的未追蹤檔', True,
              '%s → 已移到 %s（release 會把正式版帶進來）' %
              ('、'.join(os.path.basename(m) for m in moved), os.path.basename(backup_dir)))
     if simulate_fail == 'pull':
         pull_rc, pull_msg = 1, '（演練）強制 pull 失敗'
+    elif use_bundle:
+        # ★ff-only 語義照舊守住：現場 HEAD 必須是 target 的祖先（129 是 release 鏡像，不該分岔）。
+        #   分岔 → 不 merge、讓中樞看（同 origin 路徑的 --ff-only 精神）。用本地物件判，零網路。
+        anc = ur.git(root, 'merge-base', '--is-ancestor', r['prev_commit'], tgt)
+        if anc.returncode != 0:
+            pull_rc, pull_msg = 1, '現場 HEAD 非核可版祖先（129 與 release 分岔）→ 不自動 merge，請中樞看'
+        else:
+            p = ur.git(root, 'merge', '--ff-only', tgt, timeout=120)
+            pull_rc, pull_msg = p.returncode, (p.stderr or p.stdout).strip()[:200]
     else:
         # ★--ff-only：129 是 release 的鏡像，不該有自己的歷史。允許 merge 的話，
         #   一旦 129 上有人 commit 過，pull 就會生一個 merge commit（還可能因為
@@ -640,6 +683,9 @@ def main():
     ap.add_argument('--dry-run', action='store_true', help='只印會做什麼，零動作')
     ap.add_argument('--simulate-fail', default=None, choices=FAIL_STAGES,
                     help='演練：在指定階段強制失敗（禁用於已烙印 production 的庫）')
+    ap.add_argument('--bundle', default=None,
+                    help='自包裹碼來源（git bundle）：給定則零網路零憑證取碼（中樞紅字令根治）')
+    ap.add_argument('--target-commit', default=None, help='bundle 內要 ff 到的核可 commit')
     a = ap.parse_args()
 
     db_path = a.db or os.environ.get('ATLAS_DB') or os.path.join(BASE, 'data', 'atlas.db')
@@ -656,7 +702,7 @@ def main():
 
     r = run_first_update(a.root, db_path, a.branch, health_url, a.port, stamp,
                          backup_dir=a.backup_dir, simulate_fail=a.simulate_fail,
-                         dry_run=a.dry_run)
+                         dry_run=a.dry_run, bundle=a.bundle, target_commit=a.target_commit)
 
     _emit('')
     _emit('=' * 68)

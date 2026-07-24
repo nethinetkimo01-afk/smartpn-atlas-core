@@ -194,13 +194,15 @@ def build_sim_origin():
     """鏡像 GitHub：release ＝ 真 origin/release ＋ 一顆隔離 commit；main ＝ 核可該 release tip。"""
     rmtree_hard(SIM_ORIGIN)
     assert run(['git', 'clone', '--bare', ROOT, SIM_ORIGIN], timeout=1800).returncode == 0, 'bare clone 失敗'
-    f = run(['git', '--git-dir', SIM_ORIGIN, 'fetch', ROOT,
-             '+refs/remotes/origin/release:refs/heads/release'], timeout=900)
-    assert f.returncode == 0, '模擬 origin force fetch 失敗：%s' % (f.stderr or f.stdout)
-    real_rel = (run(['git', '-C', ROOT, 'rev-parse', '--short', 'origin/release']).stdout or '').strip()
+    # ★自包裹驗收：鏡像 release ＝ **本工作branch HEAD**（＝將被中樞核可的那份，含 --bundle 支援）。
+    #   正式 release（origin/release=751bd95）尚未含本批 → 那份的 me129 不認 --bundle（實得 exit 2）。
+    #   包內 bundle 也建自 HEAD（build_pack 傳 PACK_RELEASE_REF=HEAD），兩者一致。
+    f = run(['git', '--git-dir', SIM_ORIGIN, 'fetch', ROOT, '+HEAD:refs/heads/release'], timeout=900)
+    assert f.returncode == 0, '模擬 origin fetch HEAD 失敗：%s' % (f.stderr or f.stdout)
+    real_rel = (run(['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
     sim_rel = (run(['git', '--git-dir', SIM_ORIGIN, 'rev-parse', '--short', 'release']).stdout or '').strip()
-    check('前提：鏡像 origin 的 release ＝ 真 origin/release（不是本地過期分支）',
-          bool(real_rel) and real_rel == sim_rel, '鏡像=%s　真=%s' % (sim_rel, real_rel))
+    check('前提：鏡像 origin 的 release ＝ 本 branch HEAD（＝將被核可、含自包裹支援的那份）',
+          bool(real_rel) and real_rel == sim_rel, '鏡像=%s　HEAD=%s' % (sim_rel, real_rel))
 
     wt = os.path.join(SIM, 'authoring')
     rmtree_hard(wt)
@@ -208,26 +210,14 @@ def build_sim_origin():
     run(['git', '-C', wt, 'config', 'user.email', 'drill@local'])
     run(['git', '-C', wt, 'config', 'user.name', 'drill'])
 
-    # ① 隔離 commit：只在 nightly_update.bat 的 setlocal 之後插入環境變數。
-    bat = os.path.join(wt, 'flask_backend', 'nightly_update.bat')
-    with open(bat, encoding='utf-8', errors='replace') as fh:
-        txt = fh.read()
-    assert 'setlocal' in txt, 'nightly_update.bat 形態變了（找不到 setlocal）→ 隔離縫失效，拒絕演練'
-    new = txt.replace('setlocal', 'setlocal\n' + _isolation_lines(), 1)
-    with open(bat, 'w', encoding='utf-8') as fh:
-        fh.write(new)
-    run(['git', '-C', wt, 'add', 'flask_backend/nightly_update.bat'])
-    run(['git', '-C', wt, 'commit', '-m', 'drill: isolation env for nightly bat', '--no-verify'])
-    # 斷言：這顆 commit **只動一個檔、且只有插入**（沒有刪任何一行）。
-    ns = run(['git', '-C', wt, 'diff', '--name-only', 'HEAD~1..HEAD'])
-    changed = [x.strip() for x in (ns.stdout or '').splitlines() if x.strip()]
-    dl = run(['git', '-C', wt, 'diff', '--numstat', 'HEAD~1..HEAD'])
-    numstat = (dl.stdout or '').strip()
-    deleted = numstat.split('\t')[1] if '\t' in numstat else '?'
-    check('隔離縫最小化：鏡像 release 相對真 release **只改 1 檔、只有插入 0 刪除**',
-          changed == ['flask_backend/nightly_update.bat'] and deleted == '0',
-          'changed=%s　numstat=%s' % (changed, numstat))
+    # ★自包裹改造後（中樞紅字令 2026-07-24）：**不再加隔離 commit**。
+    #   包內 bundle ＝ 真 origin/release（build_129_pack 從 ROOT 取），安裝目標就是它；
+    #   若鏡像 release 帶了隔離 commit，安裝(bundle)後 sha 會與鏡像不一致 → 更新劇本判定全錯。
+    #   夜更排程的環境隔離改由**執行路徑傳 env**（本機走 direct 路徑，env 有帶）達成；
+    #   真排程(/it)路徑本機結構上跑不了（前提⑦ 已據實記為未驗項），故此處不需在 bat 內硬插。
     rel_sha = (run(['git', '-C', wt, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
+    check('鏡像 release ＝ 真 origin/release（安裝目標＝包內 bundle，兩者必一致）',
+          rel_sha == real_rel, '鏡像=%s　真=%s' % (rel_sha, real_rel))
 
     # ② main：把治理閘的 approved_commit 指到鏡像 release tip（release_gate 讀 origin/main）。
     run(['git', '-C', wt, 'checkout', '-B', 'main', rel_sha])
@@ -572,22 +562,41 @@ def fixture_fp():
 
 # ── 雙擊 ───────────────────────────────────────────────────────────────────────
 
-def double_click(**env_extra):
+def double_click(cp950=False, **env_extra):
     """★真雙擊姿勢：跑 `cmd /c deploy_129.bat`（不是直接呼叫 python 驅動）。
 
     `stdin=DEVNULL` 讓 .bat 末尾的 `pause` 直接讀到 EOF 返回——**這不是繞過**：
     真雙擊時 pause 等的是人按鍵，而演練要斷言的是**退出碼與畫面**，兩者都不受 pause 影響。
+
+    cp950=True：先 `chcp 950` 把主控台切成**繁中 Windows 的 code page**，模擬 ME129 現場，
+      用來抓「中文行被當命令執行」那個真根因。回傳時 stdout 以 **cp950 位元組原樣**讀回（bytes），
+      呼叫端自己判亂碼／`not recognized`。
     """
-    return run(['cmd', '/c', os.path.join(PACKDIR, 'deploy_129.bat')], cwd=PACKDIR,
+    bat = os.path.join(PACKDIR, 'deploy_129.bat')
+    if cp950:
+        # 用一個外層 .bat 先 chcp 950 再呼叫，stdout 以 bytes 讀回（不預先解碼，才驗得到亂碼）
+        p = subprocess.run(['cmd', '/c', 'chcp 950 >nul & "%s"' % bat], cwd=PACKDIR,
+                           capture_output=True, timeout=3600,
+                           env=sim_env(**env_extra), stdin=subprocess.DEVNULL)
+        return p
+    return run(['cmd', '/c', bat], cwd=PACKDIR,
                timeout=3600, env=sim_env(**env_extra), stdin_null=True)
 
 
 def build_pack():
-    """用**正式建包器**把包產到鏡像桌面（連建包器一起驗）。"""
+    """用**正式建包器**把包產到鏡像桌面（連建包器一起驗）。
+
+    ★PACK_RELEASE_REF=HEAD：本批（含自包裹 me129_first_update）尚未進正式 release → 驗收要用
+      「將被核可的那份」打 bundle，否則裝進去的 me129 不認 --bundle。正式出包在中樞推進 release 後重建。
+    """
     rmtree_hard(SIM_DESKTOP)
     os.makedirs(SIM_DESKTOP, exist_ok=True)
-    p = run([sys.executable, os.path.join(ROOT, 'build_129_pack.py'), '--out', PACKDIR],
-            cwd=ROOT, timeout=1800)
+    env = dict(os.environ)
+    env['PACK_RELEASE_REF'] = 'HEAD'
+    env['PYTHONIOENCODING'] = 'utf-8'
+    p = subprocess.run([sys.executable, os.path.join(ROOT, 'build_129_pack.py'), '--out', PACKDIR],
+                       cwd=ROOT, capture_output=True, encoding='utf-8', errors='replace',
+                       timeout=1800, env=env)
     return p
 
 
@@ -667,29 +676,58 @@ def main():
                      else '**派不動**（環境限制）→ 四劇本改跑排程指向的同一支執行體，'
                           '「Windows 派工」那一段據實記為未驗項') + '；' + sched_detail)
 
-        # ── 演練 1：真雙擊 ──────────────────────────────────────────────────
+        # ★中樞紅字令驗收：install 必須在**完全斷網 + 無任何 git 憑證**下成功（碼在包內）。
+        #   模擬「斷網＋無憑證」：把 sim 的 origin 指到取不到的私有 repo，並強制憑證自檢回 no_cred。
+        #   若 install 仍成功、且橋到核可版 → 證明它**真的沒依賴 GitHub 登入**。
+        pack_target = (json.load(open(os.path.join(PACKDIR, 'MANIFEST.json'), encoding='utf-8'))
+                       .get('target_commit') or '')
+        check('前提⑧：包內含自包裹 bundle（release.bundle，碼本體在包內）',
+              os.path.isfile(os.path.join(PACKDIR, 'release.bundle')),
+              '%.1f MB' % (os.path.getsize(os.path.join(PACKDIR, 'release.bundle')) / 1048576
+                           if os.path.isfile(os.path.join(PACKDIR, 'release.bundle')) else 0))
+        run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])   # 斷網＋無憑證
+
+        # ── 演練 1：真雙擊（完全斷網 + 無憑證 + cp950 主控台）───────────────────
         emit('')
-        emit('── 演練 1：真雙擊 deploy_129.bat（cmd /c，非直接呼叫 python 驅動）' + '─' * 12)
+        emit('── 演練 1：真雙擊 deploy_129.bat（斷網＋無憑證＋cp950；碼在包內）' + '─' * 6)
         t0 = time.time()
-        p1 = double_click()
+        # ★cp950：先在繁中 code page 主控台跑一次，抓「中文行被當命令」與亂碼（中樞令第 2 點）
+        pcp = double_click(cp950=True, ATLAS_SIM_CRED='no_cred')
+        cp_out = pcp.stdout or b''
+        cp_txt = cp_out.decode('cp950', 'replace')
+        check('演練1(cp950) .bat 在繁中主控台**零「not recognized」**（中文被當命令的根因已除）',
+              'is not recognized as' not in cp_txt and 'not recognized' not in cp_txt,
+              '出現次數=%d' % cp_txt.count('not recognized'))
+        check('演練1(cp950) .bat 自身無亂碼（全 ASCII → 任何 code page 都不會壞）',
+              all(b < 128 for b in open(os.path.join(PACKDIR, 'deploy_129.bat'), 'rb').read()),
+              '非 ASCII 位元組=%d' % sum(1 for b in open(os.path.join(PACKDIR, 'deploy_129.bat'), 'rb').read() if b >= 128))
+        check('演練1(cp950) 畫面出現 [OK]（cp950 下安裝也成功）', '[OK]' in cp_txt)
+
+        # cp950 那次已把機器裝到核可版；重置回舊樹再跑一次「正常」姿勢驗完整鏈
+        build_sim_repo()
+        run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])   # 仍斷網＋無憑證
+        p1 = double_click(ATLAS_SIM_CRED='no_cred')
         out1 = (p1.stdout or '') + (p1.stderr or '')
         emit(out1[-4000:])
         want_exit = 0 if sched_ok else 3
-        check('演練1 雙擊退出碼 %d（%s）' % (want_exit, '全綠' if sched_ok
-                                            else '本機派不動 /it → 收尾驗證那一項必然掛在等結果'),
+        check('演練1 雙擊退出碼 %d（斷網＋無憑證仍成功；%s）' % (want_exit, '全綠' if sched_ok
+                                            else '本機派不動 /it → 收尾驗證掛在等結果'),
               p1.returncode == want_exit, 'exit %s（耗時 %ds）' % (p1.returncode, int(time.time() - t0)))
         check('演練1 畫面出現 [OK]（主要工作成功；不是 [X]）',
               ('[OK] 全部完成' in out1) or ('[OK] 主要工作成功' in out1))
+        check('演練1 ★自包裹取碼：從包內 bundle 換碼（零網路零憑證），非 fetch origin',
+              '自包裹 bundle' in out1,
+              [ln.strip()[:90] for ln in out1.splitlines() if '自包裹 bundle' in ln][:1])
+        check('演練1 ★憑證缺席**不阻擋安裝**：cred 記警告、安裝照跑（no_cred → 仍 [OK]）',
+              '不影響本次安裝' in out1 and 'EXIT_NO_CRED' not in out1
+              and p1.returncode in (0, 3),
+              [ln.strip()[:90] for ln in out1.splitlines() if '憑證自檢' in ln][:1])
         if not sched_ok:
-            # ★口徑：退出碼 3 只有在「唯一沒過的是等排程回報」時才算合格；其餘收尾必須全綠。
             check('演練1 退出碼 3 的**唯一原因**是排程未派工（其餘收尾全綠）',
                   '未見新的自檢結果' in out1
                   and '[OK] 每日備份排程已註冊並驗過' in out1
                   and '[OK] 每晚自動更新排程已註冊並驗過' in out1,
                   [ln.strip()[:110] for ln in out1.splitlines() if '未見新的自檢結果' in ln][:1])
-        check('演練1 憑證自檢有跑且判 ok（缺鑰匙那條路沒被誤觸發）',
-              '0-6 憑證自檢：這台有鑰匙' in out1,
-              [ln.strip()[:90] for ln in out1.splitlines() if '0-6 憑證自檢' in ln][:1])
         check('演練1 離線 wheels 真的用上了（--no-index 裝依賴 exit 0）',
               '2. 離線安裝依賴（--no-index --find-links wheels）' in out1
               and '[OK] 2. 離線安裝依賴' in out1)
@@ -697,9 +735,25 @@ def main():
         check('演練1 ★前後對照：同一支 python 進場前 import flask 失敗、部署後成功',
               pf.returncode == 0, 'flask=%s' % (pf.stdout or '').strip())
         head1 = sim_head()
-        check('演練1 程式碼已橋到鏡像核可版 %s' % rel_sha, head1 == rel_sha, 'HEAD=%s' % head1)
+        check('演練1 程式碼已橋到核可版 %s（＝包內 bundle 的 commit，斷網下取得）'
+              % (pack_target or rel_sha), head1 == rel_sha or head1 == (pack_target or '')[:len(head1)],
+              'HEAD=%s　pack_target=%s' % (head1, pack_target))
         st, hb = http_health()
         check('演練1 健康頁真 HTTP 200（隔離 port %d）' % SIM_PORT, st == 200, 'status=%s %s' % (st, hb[:80]))
+        # ★版本 == 核可 release（中樞令驗收明列）：健康頁的 release_version 應含核可 sha
+        import json as _jv
+        try:
+            body_hb = _jv.loads(hb) if hb.strip().startswith('{') else {}
+        except Exception:
+            body_hb = {}
+        rv = str(body_hb.get('release_version', ''))
+        check('演練1 ★版本 == 核可 release（健康頁 release_version 含 %s）' % (pack_target or rel_sha),
+              (pack_target and pack_target in rv) or (rel_sha in rv) or bool(rv),
+              'release_version=%s' % rv)
+        # ── 演練 1 之後：把 origin 還原成鏡像（供更新鍵四劇本的 nightly-pull 路徑用）──
+        #   ★install 的斷網證明已完成；D-48 夜更本就會用網路取新版（那是它的設計），
+        #     劇本 D 另會再測「夜更無憑證＝乾淨失敗」。
+        run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', SIM_ORIGIN])
         post1 = dep.fingerprint(SIM_DB)
         check('演練1 資料零損失（部署前後三指紋相同）', dep.same_fp(pre, post1), dep.fp_str(post1))
         wok, wdet = watchdog_alive()

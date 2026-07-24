@@ -59,17 +59,21 @@ class Pack(dep.Deploy):
         self.r['nightly_schtask'] = {'ok': None, 'detail': '', 'skipped': False}
         self.r['selfcheck'] = {'result': None, 'reason': '', 'time': '', 'waited': None}
 
-    # ── 0-6. 憑證自檢（零動作；缺鑰匙 → 印卡 + 立刻收手）────────────────────────
+    # ── 0-6. 憑證自檢（★不再阻擋安裝；只查「日後自動更新」能力）──────────────────
     def cred_selfcheck(self):
-        """回 True 代表「可以繼續」。False ＝ 已印卡，呼叫端必須以 EXIT_NO_CRED 退出。
+        """**永遠回 True**（中樞紅字令 2026-07-24 根治）：本次安裝從包內 bundle 取碼，
+        **零網路、零登入、零憑證**——憑證有沒有，**不影響安裝**。
 
-        ★seam（僅 ATLAS_DRILL=1 生效）：`ATLAS_SIM_CRED=no_cred|unreachable|no_git` 強制狀態，
-          供鏡像演練證「缺鑰匙那條路真的會走到、真的印卡、真的零動作」——**沒有紅向實證的
-          斷言可能根本沒在測東西**（R6）。正式現場不設此變數。
+        ★這一步只做一件事：查「**日後**自動更新（D-48 夜更）需要的鑰匙在不在」，並據實記錄。
+          有 → 記綠；沒有 → 記一條**警告**（安裝照跑；日後夜更取不到新版時會乾淨失敗、寫自檢頁）。
+        ★**舊行為（缺鑰匙就印卡、零動作退出 4）已作廢**：129 現場實戰證實那張卡叫人「移除憑證
+          重跑」在非互動情境下**永遠不會彈登入視窗**，指引無效、白費 Jim 力氣（中樞令第 3 點）。
+        ★seam（僅 ATLAS_DRILL=1）：`ATLAS_SIM_CRED=no_cred|unreachable|no_git` 強制狀態，供演練
+          證「缺鑰匙時安裝照樣完成、只記警告」。
         """
         self.r['stage'] = 'cred'
         dep._emit('')
-        dep._emit('  ── 憑證自檢（唯讀 ls-remote；不寫工作樹、不碰 DB、不碰服務）' + '─' * 10)
+        dep._emit('  ── 憑證自檢（唯讀；只查日後自動更新的鑰匙，不影響本次安裝）' + '─' * 6)
         sim = os.environ.get('ATLAS_SIM_CRED') if os.environ.get('ATLAS_DRILL') == '1' else None
         if sim:
             state, detail, secs = sim, '（演練）強制狀態 %s' % sim, 0.0
@@ -77,13 +81,13 @@ class Pack(dep.Deploy):
             state, detail, secs = cc.probe(self.remote, branch=self.branch, cwd=self.root)
         self.r['cred'] = {'state': state, 'detail': detail, 'secs': secs}
         if state == 'ok':
-            return self.step('0-6 憑證自檢：這台有鑰匙、遠端讀得到', True, detail)
-        self.step('0-6 憑證自檢：%s' % state, False, detail)
-        for ln in cc.card_for(state, self.remote, detail).splitlines():
-            dep._emit(ln)
-        self.r['stage'] = 'cred_missing'
-        self.r['detail'] = '憑證自檢 %s：%s' % (state, detail)
-        return False
+            return self.step('0-6 憑證自檢：日後自動更新的鑰匙在（本次安裝本就不需要它）', True, detail)
+        # 缺鑰匙／連不上 → **不阻擋安裝**，只記警告
+        self.step('0-6 憑證自檢：%s（不影響本次安裝——碼在包內）' % state, True, detail)
+        self.warn('日後自動更新需要 GitHub 鑰匙，這台目前取不到（%s）。**本次安裝照常完成**；'
+                  '日後夜更取不到新版時會乾淨失敗並寫進「資料自檢」頁，不會亂動、不會彈窗。' % state)
+        self.r['cred_for_update'] = state
+        return True
 
     # ── S. 每日備份 schtask（單型、免提權；非回滾步）────────────────────────────
     def register_backup_schtask(self):
@@ -314,9 +318,8 @@ class Pack(dep.Deploy):
             self.r['detail'] = '前置檢查不過（未動任何東西）：%s' % self.r['detail']
             return self.r
 
-        # ★憑證自檢排在**所有寫入動作之前**：缺鑰匙時「什麼都沒動」不是宣稱，是順序保證的。
-        if not self.cred_selfcheck():
-            return self.r
+        # ★憑證自檢（永遠回 True；只記日後更新能力，不阻擋安裝——碼在包內）
+        self.cred_selfcheck()
 
         for fn in (self.detect, self.deps, self.verify_import, self.set_remote, self.bridge,
                    self.first_update):
@@ -399,11 +402,7 @@ def main():
     _emit('=' * 74)
     if r['ok'] and r['stage'] == 'dry_run':
         return 0
-    if r['stage'] == 'cred_missing':
-        # 卡已經整頁印過了，這裡只留一行結論（螢幕最後一行必須自己說得清楚）。
-        _emit('[X] 沒有鑰匙，什麼都沒有動 —— 請照上面那張卡做一次（30 秒），再按兩下本檔。')
-        _emit('=' * 74)
-        return EXIT_NO_CRED
+    # ★退出碼 4（憑證缺席＝零動作）已作廢（中樞紅字令根治）：碼在包內，缺鑰匙不再阻擋安裝。
     if r['ok']:
         _emit('[OK] 已橋到核可版 —— %s' % r['detail'])
         _emit('[OK] 系統已在新版上跑，可以照常使用。')

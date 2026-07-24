@@ -100,9 +100,22 @@ def main():
     last_good = (gate.get('last_good_commit') or '').strip()
     print('中樞閘：approved_branch=%s　approved_commit=%s　last_good=%s' % (branch, approved, last_good))
 
+    # ★PACK_RELEASE_REF（驗收/預建用）：改從指定 ref 打 bundle 並以它為核可目標。
+    #   用途：本批（含自包裹 me129_first_update）**尚未進 release** → 正式包若從舊 release 打 bundle，
+    #   裝進去的 me129_first_update 不認 `--bundle`（實得 exit 2）。驗收時用 PACK_RELEASE_REF=HEAD
+    #   打「將被核可的那份」，證明它可離線安裝；正式出包一律在**中樞把本批推進 release 之後**重建。
+    override = os.environ.get('PACK_RELEASE_REF')
+
     # ② 三 sha 對帳
-    tip = (run(['git', 'rev-parse', '--short', 'origin/%s' % branch]).stdout or '').strip()
-    full_tip = (run(['git', 'rev-parse', 'origin/%s' % branch]).stdout or '').strip()
+    if override:
+        approved = (run(['git', 'rev-parse', override]).stdout or '').strip()
+        tip = (run(['git', 'rev-parse', '--short', override]).stdout or '').strip()
+        full_tip = approved
+        print('★PACK_RELEASE_REF=%s → 目標核可＝%s（驗收/預建模式，正式出包仍以 release 為準）'
+              % (override, tip))
+    else:
+        tip = (run(['git', 'rev-parse', '--short', 'origin/%s' % branch]).stdout or '').strip()
+        full_tip = (run(['git', 'rev-parse', 'origin/%s' % branch]).stdout or '').strip()
     # ★括號不可省：`and` 比 `or` 緊，寫成 A and B and C or D 會讓 D 單獨成立就判「對齊」。
     aligned = bool(tip) and bool(approved) and (full_tip.startswith(approved) or tip == approved)
     print('origin/%s tip＝%s　→ 三 sha %s' % (branch, tip, '一致 ✔' if aligned else '★不一致'))
@@ -112,10 +125,11 @@ def main():
         return 1
 
     # ③ 目標版內容驗身
+    bref = override or ('origin/%s' % branch)   # bundle 與內容驗身的來源 ref
     missing = [p for p in TARGET_MUST_HAVE
-               if run(['git', 'cat-file', '-e', 'origin/%s:%s' % (branch, p)]).returncode != 0]
+               if run(['git', 'cat-file', '-e', '%s:%s' % (bref, p)]).returncode != 0]
     if missing:
-        print('[X] 目標版 origin/%s 缺這些檔 → 這包上機會在半路才發現：%s' % (branch, '、'.join(missing)))
+        print('[X] 目標版 %s 缺這些檔 → 這包上機會在半路才發現：%s' % (bref, '、'.join(missing)))
         return 1
     print('目標版內容驗身：%d 項必備檔全在 ✔' % len(TARGET_MUST_HAVE))
 
@@ -136,6 +150,38 @@ def main():
     for f in PACK_FILES:
         shutil.copyfile(os.path.join(SRC, f), os.path.join(out, f))
         files[f] = sha256(os.path.join(out, f))
+
+    # ★自包裹碼本體（中樞紅字令 2026-07-24 根治）：把核可 release 打成 git bundle 放進包內。
+    #   安裝時零網路、零登入、零憑證即可換碼；憑證只影響**日後**自動更新。
+    bundle_path = os.path.join(out, 'release.bundle')
+    # ★bundle 用**固定 ref 名** `refs/heads/_pack_release` 指向核可 sha（安裝端以同名 fetch）。
+    #   git bundle 的 ref arg 要是已存在的 ref → 先建暫時 branch，打完就刪（不留在工作區）。
+    PACK_REF = 'refs/heads/_pack_release'
+    run(['git', 'update-ref', PACK_REF, approved])
+    try:
+        b = run(['git', 'bundle', 'create', bundle_path, PACK_REF], timeout=1200)
+    finally:
+        run(['git', 'update-ref', '-d', PACK_REF])
+    if b.returncode != 0 or not os.path.isfile(bundle_path):
+        print('[X] git bundle 建置失敗：%s' % ((b.stderr or b.stdout or '').strip()[-200:]))
+        return 1
+    # 自證：從 bundle 取碼到暫存 repo，checkout 後 HEAD 必須 == approved_commit（不然這包是壞的）
+    import tempfile as _tf
+    vdir = _tf.mkdtemp(prefix='bundleverify_')
+    try:
+        run(['git', 'init', '-q', vdir], timeout=120)
+        run(['git', '-C', vdir, 'fetch', bundle_path,
+             '%s:refs/heads/%s' % (PACK_REF, branch)], timeout=600)
+        run(['git', '-C', vdir, 'checkout', '-q', '-B', branch, branch], timeout=300)
+        got = (run(['git', '-C', vdir, 'rev-parse', 'HEAD']).stdout or '').strip()
+    finally:
+        shutil.rmtree(vdir, ignore_errors=True)
+    if not (got and got.startswith(approved) or got == full_tip):
+        print('[X] bundle 自證失敗：取出 HEAD=%s ≠ 核可版 %s' % (got, approved))
+        return 1
+    files['release.bundle'] = sha256(bundle_path)
+    print('自包裹 bundle：%.1f MB，取碼自證 HEAD=%s ✔（零網路）'
+          % (os.path.getsize(bundle_path) / 1048576, got[:12]))
     n_wheels = 0
     for w in sorted(os.listdir(wheels_src)):
         if w.lower().endswith('.whl'):
@@ -148,6 +194,7 @@ def main():
     built_at = (run(['git', 'log', '-1', '--format=%cI', 'HEAD']).stdout or '').strip()
     manifest = {
         'pack': 'deploy_129',
+        'self_contained': True,                     # ★碼本體在包內（release.bundle），安裝零網路
         'built_at': built_at,                       # ★用 git commit 時間，不用系統時鐘（可複核）
         'built_on_machine': os.environ.get('COMPUTERNAME', '?'),
         'built_by_user': os.environ.get('USERNAME', '?'),
