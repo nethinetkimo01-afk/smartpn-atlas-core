@@ -57,14 +57,53 @@ def main():
     sys.path.insert(0, FB)
     conn = sqlite3.connect(WORK)
     import migrate
-    migrate.apply_all(conn, verbose=False)
-    conn.commit()
-    conn.row_factory = sqlite3.Row
-    import database as db
 
     print('=' * 74)
     print('test_ds04_d24 — 小時排量源頭欄＋完成時數衍生欄（真形狀，唯讀複本）')
     print('=' * 74)
+
+    # ── A4 零損失：M025（ALTER ADD COLUMN per_hour_output）套用前後基準三項不變 ──
+    #   基準＝R2 零損失三項：ie_process 列數／有 actual_operators 的 header 數／Σactual_operators。
+    #   ★M025 結構上只在 ds04_orders 上加一欄（default NULL），**碰不到 ie_process**——
+    #     這條斷言把「碰不到」從散文變成實測數字（前後全等），並額外驗 ds04_orders 列數不變。
+    def _has(tbl):
+        return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tbl,)).fetchone() is not None
+    def snap():
+        s = {}
+        s['ds04_orders'] = conn.execute('SELECT COUNT(*) FROM ds04_orders').fetchone()[0]
+        if _has('ie_process'):
+            s['ie_process'] = conn.execute('SELECT COUNT(*) FROM ie_process').fetchone()[0]
+            s['actual_headers'] = conn.execute(
+                'SELECT COUNT(DISTINCT header_id) FROM ie_process WHERE actual_operators IS NOT NULL '
+                'AND actual_operators > 0').fetchone()[0]
+            s['sum_actual_ops'] = round(conn.execute(
+                'SELECT COALESCE(SUM(actual_operators),0) FROM ie_process').fetchone()[0], 2)
+        return s
+    pre_applied = conn.execute("SELECT 1 FROM sqlite_master WHERE name='schema_migrations'").fetchone() and \
+        conn.execute("SELECT 1 FROM schema_migrations WHERE id='M025'").fetchone()
+    before = snap()
+    migrate.apply_all(conn, verbose=False)
+    conn.commit()
+    after = snap()
+    conn.row_factory = sqlite3.Row
+    import database as db
+
+    check('A4 前提：M025 在本複本上是**首次**套用（否則零損失沒對到真變更）',
+          not pre_applied, 'M025 pre-applied=%s' % bool(pre_applied))
+    check('A4 零損失：ds04_orders 列數 M025 前後不變',
+          before['ds04_orders'] == after['ds04_orders'],
+          'before=%s after=%s' % (before['ds04_orders'], after['ds04_orders']))
+    if 'ie_process' in before:
+        check('A4 零損失：ie_process 列數／actual-header 數／Σactual_operators 三項前後全等（M025 結構上碰不到 ie_process）',
+              before['ie_process'] == after['ie_process']
+              and before['actual_headers'] == after['actual_headers']
+              and before['sum_actual_ops'] == after['sum_actual_ops'],
+              'ie_process %s→%s／header %s→%s／Σops %s→%s'
+              % (before['ie_process'], after['ie_process'], before['actual_headers'],
+                 after['actual_headers'], before['sum_actual_ops'], after['sum_actual_ops']))
+    else:
+        check('A4 零損失：此複本無 ie_process（匯入才建）→ 據實記無該表，只驗 ds04_orders 不變', True,
+              'ie_process 表不存在（真形狀複本尚未匯 IE）')
 
     # 前提：M025 已套（per_hour_output 欄在）
     cols = {r[1] for r in conn.execute('PRAGMA table_info(ds04_orders)')}
