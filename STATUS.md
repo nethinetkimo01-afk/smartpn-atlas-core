@@ -4065,6 +4065,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | # | 動作 | 狀態 |
 |---|---|---|
+| **P-26** 🆕⚙️ | **RULING-0724 批 → merge main**（舊閘門修到單一通道 ∪ finish_129 退役 ∪ DS-04 版本制接線 ∪ SUM_C2B 六區塊 ∪ 版面通則；分支 `jim-feedback-integration` @ `5822de5`）| 驗收：`test_deploy_129_drill.py` **90/90 綠 0 紅**（含紅向 6／6b／**6c 新合約抓得到真錯**）；`tools/compare_129_packs.py` **10/10**（刪包前逐項對照，含舊閘門 22 條斷言逐條涵蓋）；`test_ds04_versioning.py` **25/25**；沙盒套 M021 **零損失**（1,454／1,045,870／324 前後同）。含 `.py`/`.html`/schema（**M021 cherry-pick**）→ 分流②。★**刪檔**（`finish_129/`、`test_finish_129_drill.py`）與**閘門異動**已依中樞裁定執行，附證在本段 |
 | **P-21** 🆕📦 | **PACK129-MODELKEY 批 → merge main ＋ release 推進**（129 雙擊包重建 ∪ 編製表取數鍵改 Model；分支 `jim-feedback-integration` @ `68f68b7`）| **稽核 ✅ PASS 全票 A1–A7**（`hub_audit --batch PACK129-MODELKEY`，blocking 空）。驗收：`test_deploy_129_pack_drill.py` **68/68 綠**（鏡像 129＝舊樹 16ccdff＋無 flask venv＋看門狗＋真尺寸庫，**真雙擊**→真按更新鍵**四劇本**，每條附紅向）；`test_model_merge_key.py` **28/28 綠**（真形狀：434→246 列、未分類 4、Σqty 零損失、同名異 Model 不合併）；本尊 5000 USER-SIM 12/12＋真瀏覽器 0 pageerror。leak：工作樹逐 279 詞 **0-hit**、gate 4/4。含 `.py`/`.html`/schema（**M023**）→ 分流② |
 | **P-22** 🆕📦 | **129 雙擊包交付 Jim**（桌面 `C:\Users\user\OneDrive\Desktop\deploy_129`，MANIFEST target=`751bd95`、gate_aligned=true）| **等中樞放行才通知 Jim**。★包內容由 `build_129_pack.py` **產生**（三 sha 對帳＋目標版 12 項必備檔驗身＋逐檔 sha256），不手維。★**未驗項**：Windows 派工 `/it` 排程在機器 A 結構上驗不到（探針實證 Queued 不執行）→ 真 129 首次夜更即為該段的首次實證 |
 | **P-23** 🆕⚖️ | **請中樞裁：兩支舊 129 閘門已對不上現行合約**（`test_deploy_129_drill.py`／`test_finish_129_drill.py` 的演練 4/6 斷言 `POST /api/system/update` 回 200 `already_current`，但 release 早已改成單一通道「按鍵只觸發排程」）| **現在對著 release 跑會紅，且是假紅**。**本批未自行刪改**（閘門異動屬②類／D-32）。建議：**更新**成單一通道合約，或**退役**並由 `test_deploy_129_pack_drill.py` 取代（後者覆蓋更嚴：舊樹＋無 flask＋看門狗＋真雙擊＋四劇本）|
@@ -4319,7 +4320,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 > 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
 > 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
 
-**產生時間**：2026-07-24 09:15:32（本機時鐘）
+**產生時間**：2026-07-24 10:16:14（本機時鐘）
 
 ## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
 
@@ -4392,7 +4393,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `jim-feedback-integration` @ **`68f68b7`** |
+| 現在 branch @ sha | `jim-feedback-integration` @ **`5822de5`** |
 | `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **0 ahead / 0 behind** |
 | `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 110 behind**　🔴 **落後 110 個 commit** |
 | `origin/main` tip | **`b270026`** |
@@ -4413,10 +4414,11 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 ## 4. 未結事項（從 `STATUS.md` **解析**出來，不是手抄）
 
-**PENDING_RELEASE**：解析得 **21 列**，其中**未結 17 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
+**PENDING_RELEASE**：解析得 **22 列**，其中**未結 18 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
 
 | # | 摘要（權威表述在 `PENDING_RELEASE` 段本表，本處只是**當場產生的索引**）|
 |---|---|
+| **P-26🆕⚙️** | **RULING-0724 批 → merge main**（舊閘門修到單一通道 ∪ finish_129 退役 ∪ DS-04 版本制接線 ∪ SUM_C2B 六區塊 ∪ 版面通 |
 | **P-21🆕📦** | **PACK129-MODELKEY 批 → merge main ＋ release 推進**（129 雙擊包重建 ∪ 編製表取數鍵改 Model；分支 `jim-feedbac |
 | **P-22🆕📦** | **129 雙擊包交付 Jim**（桌面 `C:\Users\user\OneDrive\Desktop\deploy_129`，MANIFEST target=`751bd95` |
 | **P-23🆕⚖️** | **請中樞裁：兩支舊 129 閘門已對不上現行合約**（`test_deploy_129_drill.py`／`test_finish_129_drill.py` 的演練 4/6  |
