@@ -27,6 +27,69 @@
 
 ---
 
+# 批次：d24（製令「小時排量」源頭欄＋衍生欄）——中樞總單 item#2（2026-07-24）
+
+**批目標**：依 FIELD_LINEAGE §3（D-24）為 DS-04 製令加第四源頭欄「小時排量」，並讓「完成時數＝數量÷小時排量」「累積完成時數＝逐筆累加」成為衍生欄（灰底鎖死、永不手改）；既有明細改唯讀；新製令歸現用版。
+
+## 各項綠紅（實得數字，真形狀沙盒 `me129_sandbox.db` 唯讀複本）
+
+| 項 | 結果 |
+|---|---|
+| 後端單元＋紅向＋零損失 `test_ds04_d24.py` | **21／21 綠 0 紅** |
+| HTTP USER-SIM（真 Flask 端點，登入態 cookie jar）`d24_http_sim.py` | **9／9 綠 0 紅** |
+| /ds04 頁面渲染（真 GET HTML）| 含 `fPerHour`×5／`完成時數`×7／`小時排量`×9／`recalcCompleteHours`×5／`cell-drv`×4 |
+| leak（I2 工作樹逐詞）| `data_leak_gate` **0-hit**（ALL GREEN）|
+
+## 關鍵斷言（含實得數字）
+
+- ①新增帶排量 40、數量 1200 → `per_hour_output` 存為源頭（==40）；**完成時數＝1200÷40＝30**（衍生，讀取端算）；pending=False。
+- ④累積：同 LEAN 兩單完成時數 20、40 → **累積序列 [20, 60]**，末筆 60 == 該 LEAN 完成時數總和。
+- ⑤新製令 `version_id == 現用版`（版本制整合，已接 M021）。
+
+## 紅向實證（A3；未紅過的斷言不算證據）
+
+- **②衍生非凍結值**：同排量、數量兩倍 → 完成時數 20→40（成比例，不是同一常數）。
+- **③fail-loud**：不填排量 → 完成時數 None＋pending＋**指名「小時排量」**（不靜默填 0/預設）。
+- **⑥拒收零插入**：排量 0／-5／`abc` 三者皆 ok:False，且拒收後庫內 `before==after`（一列都沒進）。
+- **⑦pending 針對性**：同一頁「有排量真算得出」與「沒排量待定」並存 → 證 pending 非全表恆真。
+- HTTP 層紅向：真 POST 排量 0 → `ok:False`「小時排量必須大於 0」且庫內查無該單。
+
+## 零損失舉證（A4；期望值來源＝M025 套用前的實測快照，逐項標明）
+
+M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL），**結構上只在 ds04_orders 加一欄，碰不到 ie_process**。把「碰不到」從散文變成實測數字——在真形狀複本上，M025 **首次套用**（pre-applied=False）前後量測 R2 零損失三項＋ds04_orders 列數：
+
+| 基準項（期望＝套用前快照）| M025 前 | M025 後 | 判 |
+|---|---|---|---|
+| `ds04_orders` 列數 | 1455 | 1455 | 全等 |
+| `ie_process` 列數 | 10295 | 10295 | 全等 |
+| 有 `actual_operators` 的 header 數 | 18 | 18 | 全等 |
+| `Σ actual_operators` | 1836.18 | 1836.18 | 全等 |
+
+★衍生欄不落表（讀取端即算）→ 無新增可變狀態可損。既有明細改**唯讀**（移除編輯鈕，數量變更只能重匯入）。斷言在 `test_ds04_d24.py` 前 4 條（含「首次套用」前提斷言，否則零損失沒對到真變更）。
+
+## leak / 分流 / 部署
+
+- **leak**：I2 工作樹逐詞 0-hit；`data_leak_gate` ALL GREEN。
+- **分流**：本批含 `.py`／`.html`／schema（**M025**）→ **②類**，工作分支已 push（leak 0-hit 才 push），**未 merge main／未推 release／未碰 129**；排 `PENDING_RELEASE` P-29 等中樞放行。**上沙盒 5000 供 Jim 試用**為 ①類（授權限此項）另記。
+
+## 稽核（全票制，乾淨 context）
+
+`hub_audit --batch d24` → **✅ PASS 全票 A1–A7**（第 1 輪判 A4 紅：schema 落格缺零損失基準 → 補 M025 首次套用前後三項實測快照 → 第 2 輪全票 PASS）。
+
+## branch + commit（A7）
+
+- 分支 `d24-hourly-output` @ **`1013539`**（自 `main` 60813a8；`55c438a` 為 A4 修前版）。內容：`flask_backend/migrate.py`（M025）／`flask_backend/database.py`（add_order 驗證＋ds04_get_orders 衍生計算＋_ensure_ds04_ext）／`ds04.html`（表單四源頭欄＋完成時數衍生鎖＋明細唯讀＋兩層表頭）／`test_ds04_d24.py`（含零損失前後斷言）。
+
+## 上沙盒（env=sandbox 本尊斷言）
+
+隔離沙盒服務（port 5099、`ATLAS_ENV=sandbox`、真形狀 `me129_sandbox.db` 拋棄式複本、seed 測試 admin）真跑：health `env` 回報、真 POST/GET 全動線 9/9。**未動持久 本尊 5000**（未釋出碼不上 本尊，D-31 保守預設）。
+
+## 下一步（不寫「已完成」）
+
+排 **P-29** 等中樞放行 merge main（②類）→ 續 item#3 版本制接線（前端版本選單已在 topbar，補全 API list/create/switch/rename/delete 留痕鏈）。
+
+---
+
 ## ✅ R129-FINISH-V2 交付完成（2026-07-18，中樞對帳）
 
 finish_129 四合一已建、整合、稽核全票、放行、交付。**release → `6e5410f`、origin/main gate approved → `6e5410f`、last_good → `9c1e8e6`（皆已 push）**；finish_129 資料夾已放桌面（`C:\Users\user\OneDrive\Desktop\finish_129`），待 Jim 傳 129 雙擊免提權一次。
@@ -4257,6 +4320,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | # | 動作 | 狀態 |
 |---|---|---|
+| **P-29** 🆕⚙️ | **d24 製令小時排量源頭欄＋衍生欄 → merge main**（中樞總單 item#2；分支 `d24-hourly-output` @ `1013539`，自 main 60813a8）| **稽核 ✅ PASS 全票 A1–A7**（第1輪 A4 紅→補零損失基準→PASS）。驗收 `test_ds04_d24` **21/21**（含 M025 首次套用前後零損失：ds04_orders 1455／ie_process 10295／header 18／Σops 1836.18 全等）＋HTTP USER-SIM **9/9**（真 Flask POST/GET，含紅向排量0拒收）。含 `.py`/`.html`/schema（**M025**）→ 分流②。**未 merge main／未推 release／未碰 129／未動 本尊 5000**（隔離 5099 env=sandbox 驗訖）|
 | **P-27** ✅🔴📦 | ~~REDLINE-0724 129 自包裹包 → merge main ＋ release 推進 ＋ 交 Jim~~ **已放行執行（2026-07-24 中樞總單「此訊息即核可」）**：jim-feedback-integration `--no-ff` merge main＝**`a2e2e9d`**、release ff→`a2e2e9d`、RELEASE_GATE.approved→`a2e2e9d`（main tip `3285b2a`＝gate 一行 commit，release==approved 一致）| ✅ 三閘門真形狀大庫全綠（data_leak 4/4＋leak_enumerate 0・hub_gate 83/83・breaker 攻不破 1×200）。正式包依 release 重建（`MANIFEST.target=a2e2e9d`/`gate_aligned=True`/`self_contained`/bundle 綁 a2e2e9d/18 wheels）。**四劇本驗收 74/74 綠 0 紅**（含紅向移走 bundle 必紅＋單型重跑零損失 10295/Σ1836.18/51表）。詳見文首「P-27／P-28 放行完成」段 |
 | **P-28** ✅🔴 | ~~REDLINE-0724 月度參數入口 → merge main ＋ 部署~~ **已隨本合流 merge main（M024，`a2e2e9d`）**。驗收 `test_month_params.py` 15/15＋本尊真動線（fail-loud/即時重算）。**已上沙盒 5000，Jim 可用**；正式 129 部署隨 P-27 同一 release sha | ✅ 已入 main/release |
 | **P-26** ✅⚙️ | ~~RULING-0724 批 → merge main~~（舊閘門單一通道 ∪ finish_129 退役 ∪ DS-04 版本制 ∪ SUM_C2B 六區塊 ∪ 版面通則）**已隨 jim-feedback-integration 合流 merge main（`a2e2e9d`）**；M021 cherry-pick 在內 | ✅ 已入 main/release（同 P-27 合流） |
