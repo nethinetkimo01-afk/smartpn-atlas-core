@@ -2846,6 +2846,13 @@ def get_ie_sum(header_id, eolr=120):
         }
         total_ops += ops_sum
 
+    # ★大底課（Stockfitting／STF）**先空白不動**（中樞裁定 2026-07-24 第 2 項；D-23 STF 凍結）：
+    #   **不取數、不推算、不預設值** —— 把它當 0 也是一種預設值，而 0 會一路加進 CSA/C2B/總計，
+    #   看起來完全正常。故此段一律回 None 並標 `frozen`，由前端留白。
+    STF_NOTE = '大底課（Stockfitting）依中樞裁定先空白不動：不取數、不推算、不預設值'
+    seg_results['stf'] = {'operators': None, 'pph': None, 'tct_sum': None,
+                          'target_output': target_output, 'frozen': True, 'note': STF_NOTE}
+
     result['cutting']   = seg_results['cutting']
     result['stitching'] = seg_results['stitching']
     result['assembly']  = seg_results['assembly']
@@ -2853,13 +2860,12 @@ def get_ie_sum(header_id, eolr=120):
 
     # ── Block2 Total PPH：線平衡合成 ＝ 3600/Σ(3600/PPHᵢ)（照 Jim SUM.C2B N16），非 eolr/total_ops ──
     #   對帳：D16=6.316,G16=2.927,J16=2.353,M16=8 → 3600/Σ(3600/·)=0.952 ＝ 原始檔 N16。
-    seg_pphs = [seg_results[s]['pph'] for s in SEGMENTS if seg_results[s]['pph']]
-    total_pph = round(3600.0 / sum(3600.0 / p for p in seg_pphs), 3) if seg_pphs else None
-    total_tct = round(sum(seg_results[s]['tct_sum'] for s in SEGMENTS), 2)
+    #   ★但 Total 依 Jim 原始檔**含大底課**，而大底課現在是空白（凍結）→ **Total 一律待定義**，
+    #     不用「少算一段」的數字頂替（少一段的合成 PPH 會偏高，而且看起來完全正常）。
     result['total'] = {
-        'operators': round(total_ops, 4),
-        'pph': total_pph,
-        'tct_sum': total_tct,
+        'operators': None, 'pph': None, 'tct_sum': None,
+        'pending': True,
+        'note': '總計含大底課，而大底課先空白不動 → 總計待定義（不以少算一段的值頂替）',
     }
 
     # ── Block4 群組 MP/PPH（照 Jim SUM.C2B R25–R29；去外移＝用各段已排除 offline 的 ops）──
@@ -2869,15 +2875,55 @@ def get_ie_sum(header_id, eolr=120):
         pph = round((target_output / 8.0) / mp, 3) if mp else None   # ＝eolr/MP（Jim L=120/K）
         return {'mp': mp, 'pph': pph}
     _ops = lambda s: seg_results[s]['operators']
-    cut, sti, asm, stf = _ops('cutting'), _ops('stitching'), _ops('assembly'), _ops('stf')
+    cut, sti, asm = _ops('cutting'), _ops('stitching'), _ops('assembly')
+    _pending = {'mp': None, 'pph': None, 'pending': True, 'note': STF_NOTE}
     result['groups'] = {
         'cut_stitch':   _grp(cut + sti),
         'assembly':     _grp(asm),
-        'stockfitting': _grp(stf),
-        'csa':          _grp(cut + sti + asm),
-        'c2b':          _grp(cut + sti + asm + stf),
+        'stockfitting': dict(_pending),                       # 空白不動
+        'csa':          _grp(cut + sti + asm),                # ★CSA 不含大底課 → 算得出來
+        'c2b':          dict(_pending, note='C2B ＝ CSA + 大底課；大底課空白 → C2B 待定義'),
     }
-    # 去外移：不回傳 offline_list（中樞令頁面零外移元素）；段小計本就排除 offline zone，不變。
+
+    # ── Block1 表頭資訊（Jim SUM.C2B 列 1–9；三語）：有就給，沒有的**明講待定義**，不猜 ──
+    #   ★`color`／`medium_size`／`outsole_code` 目前資料模型沒有對應欄位 → 一律 None（前端顯「待定義」）
+    #     並列進 `pending_fields` 交中樞彙整（中樞裁定 2026-07-24 第 4 項）。
+    #   ★ART 與 category 不在 meta 裡 → 直接查（ob_articles／ob_header），查不到就是 None，不掰。
+    _c = get_conn()
+    try:
+        _arts = [r['art'] for r in _c.execute(
+            'SELECT art FROM ob_articles WHERE header_id=? ORDER BY art', (header_id,))]
+        _cat = (_c.execute('SELECT category FROM ob_header WHERE id=?',
+                           (header_id,)).fetchone() or {'category': None})['category']
+    finally:
+        _c.close()
+    result['block1'] = {
+        'model_name':   (meta or {}).get('model_name'),
+        'article':      ', '.join(_arts) if _arts else None,
+        'material':     (meta or {}).get('material'),
+        'season':       (meta or {}).get('season'),
+        'category':     _cat or None,
+        'color':        None,
+        'medium_size':  None,
+        'outsole_code': None,
+    }
+
+    # ── Block3 Offline Labor（Jim SUM.C2B 列 18–22）──────────────────────────
+    #   ★這是**獨立的一個區塊**，不是把外移摻回 Block2／Block4：段小計與群組**仍然排除** offline
+    #     （中樞前令「去外移」是對彙總說的）。Jim 的原始檔本來就有這一區，六區塊全做即包含它。
+    result['block3_offline'] = offline_list
+
+    # ── 待定義清單（單一清單交中樞；不在畫面上顯示假數字）──────────────────
+    pending = []
+    for k, label in (('color', '顏色 Color'), ('medium_size', '平均尺寸 Medium Size'),
+                     ('outsole_code', '大底碼 Outsole Code')):
+        if result['block1'].get(k) is None:
+            pending.append('Block1 ' + label + '：資料模型無此欄位（來源未定）')
+    pending.append('Block2 大底課三欄（標準產量／貼底人員／生產效率）：' + STF_NOTE)
+    pending.append('Block2 總計（Total PPH／TCT）：含大底課 → 待定義')
+    pending.append('Block4 Stockfitting／C2B 列：同上（含大底課）')
+    pending.append('Block4 E-PPH／Diff／Eff：目標效率 0.8 的來源未定（JIM_QUESTIONS S-1）')
+    result['pending_fields'] = pending
     return result
 
 

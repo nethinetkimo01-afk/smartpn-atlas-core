@@ -402,7 +402,10 @@ def drill_happy(rel_sha):
     emit((p.stdout or '')[-3000:])
     ok = check('演練1 部署本身成功（三態：0/3 皆為成功，1 才是失敗——見 deployed()）',
               deployed(p), 'exit %s' % p.returncode)
-    check('演練1 畫面出現 [OK] 部署成功', '[OK] 部署成功' in (p.stdout or ''))
+    # ★成功行的字樣隨入口改版（`_pack_main`：「[OK] 已橋到核可版」）——比對字樣要跟著改，
+    #   否則測到的是**上一版的畫面**（這正是本次修閘門要清掉的形狀）。
+    check('演練1 畫面出現成功行（[OK] 已橋到核可版／[OK] 部署成功）',
+          ('[OK] 已橋到核可版' in (p.stdout or '')) or ('[OK] 部署成功' in (p.stdout or '')))
 
     head = (run(['git', '-C', SIM_REPO, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
     check('演練1 程式碼已橋到 origin/release', head == rel_sha, 'HEAD=%s　origin/release=%s' % (head, rel_sha))
@@ -598,6 +601,10 @@ def drill_update_button(rel_sha):
     emit('')
     emit('── 演練 4：真按更新鍵（單一通道：觸發 ie5 排程 → 輪詢自檢頁）' + '─' * 6)
 
+    # ★潔淨室：前面的演練會在模擬 origin 上留下 release 變體 → 發佈閘會判 not_approved，
+    #   於是 4b 的結果變成 `skipped`（等待核可）而不是 `no-op`。**那是上一場的殘骸，不是本場的事實。**
+    #   （實得：第一次跑就是這樣紅的 —— 演練必須每次從同一個起點開始，否則它不是演練，是抽籤。）
+    _restore_release(rel_sha)
     build_sim_repo()
     p0 = deploy()
     if not check('演練4 前提：機器已在包交付的狀態（部署成功 + 健康頁 200）',
@@ -888,13 +895,9 @@ def drill_verify_button(rel_sha):
     #   not_approved，而那是**上一場的殘骸**，不是本場要測的東西。先還原起點再測。
     _restore_release(rel_sha)
     build_sim_repo()
-    # 排程要在場，8-3 才有東西可觸發（單一通道的前提；沒註冊 → 503，那是演練 4a 的題目）
-    reg0 = run([SIM_PY_EXE, os.path.join(SIM_FB, 'nightly_update.py'), '--register',
-                '--root', SIM_REPO], timeout=300,
-               env=sim_env(ATLAS_NIGHTLY_TASK_NAME=DRILL_NIGHTLY_TASK,
-                           ATLAS_NIGHTLY_RUNAS=DRILL_RUNAS))
-    check('演練6 前提：每晚更新排程已註冊（8-3 才有東西可觸發）', reg0.returncode == 0,
-          'rc=%s' % reg0.returncode)
+    # ★不要在這裡預先註冊排程（第一版寫錯了，實得 rc=2）：此刻鏡像機還停在**舊樹**，
+    #   `flask_backend/nightly_update.py` 根本還不存在——它是橋接之後才有的。
+    #   而且**包自己的步驟 N 就會註冊**（順序：註冊 → 才驗更新鍵），所以這裡什麼都不用做。
     p = deploy()
     out = (p.stdout or '') + (p.stderr or '')
     check('演練6 部署本身成功（三態 0/3）', deployed(p), 'exit %s' % p.returncode)

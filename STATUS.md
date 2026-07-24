@@ -98,6 +98,36 @@ distinct art **324** 三項**完全相同**；1,454 列**全部**補標到「既
 本尊 5000 真瀏覽器實得：版本清單 1 版（1,454 筆）、現用版缺項**指名**兩項、
 `/api/bianzhi/summary` 的 `working_hours/total_manhours/planned_eff` **皆 None**、編製表仍 **246 列／Σqty 1,045,870**。
 
+## ⑤ SUM_C2B 六區塊全做（中樞裁定 2026-07-24 第 1 項；隊列第 2 項）
+
+**版面來源＝Jim 原始檔本人**（唯讀反解，真值不入 repo）：沙盒庫 `ie_sheet_data` 的 `SUM.C2B ` 表
+（**36 個 header 有這張表**，取列數最多者為版面樣本）。實得骨架（數字一律遮罩後才看）：
+
+| 區塊 | 原始檔列 | 內容 |
+|---|---|---|
+| ① 表頭資訊 | 1–9 | 越/英/中三語：鞋型名／Article／材料／季節／Category／顏色／平均尺寸／大底編號 |
+| ② 四部門產能 | 10–17 | 裁断部／针车部／成型／**大底课** ×（標準產量 Target Output／人員 No.of Operators／效率 PPH）＋ TCT 列 |
+| ③ Offline Labor | 18–22 | 外移工序清單（單位／流程名稱／TCT／EOLR／人員）|
+| ④ 部門 MP/E-PPH | 24–31 | 左表 部门｜MP｜E-PPH、右表 部门｜MP｜PPH；列：Cutting+Stitching／Assembly／Stockfitting／CSA／C2B（**保留**）|
+| ⑤ 簽核 | 33 | Production Manager／Production tech Manager／Production Senior Manager／Executive vice general manager |
+| ⑥ 製表複核 | 41–43 | IE prepared by／ME/IE Checked by |
+
+**實作與實得（本尊 5000 真瀏覽器，真形狀 header）**：畫面渲染 **7 個區塊標題**（六區塊 ＋ 待定義清單）、
+**6 張表**、**6 個簽名欄位**、**19 格「待定義」**、三語表頭齊（`Bộ phận pha cắt`／`Cutting Section`／`裁断部` 同時在場）、0 pageerror。
+
+**依裁定的留白／待定義（不取數、不推算、不預設值）**：
+
+| 項 | 行為 | 為什麼不給數字 |
+|---|---|---|
+| **大底課（Stockfitting／STF）** | Block② 三欄、Block④ Stockfitting 列 **一律 None**，標 `frozen` | **把它當 0 也是一種預設值**，而 0 會一路加進 CSA/C2B/總計，**看起來完全正常**（D-23 STF 凍結 ∪ 本次裁定「先空白不動」）|
+| **Block② 總計（Total PPH／TCT）** | **待定義** | Jim 原始檔的 Total **含大底課**；少算一段的合成 PPH 會偏高且看不出來 |
+| **Block④ C2B 列** | **待定義** | C2B ＝ CSA ＋ 大底課；大底課空白 → C2B 不成立。**CSA（不含大底課）照算**：實得 MP **87.5134**／PPH **1.371** |
+| Block① 顏色／平均尺寸／大底編號 | **待定義** | 資料模型**沒有這三個欄位**（來源未定）——不從別處猜 |
+| Block④ E-PPH／Diff／Eff | **待定義** | 目標效率 0.8 來源未定（JIM_QUESTIONS S-1）|
+
+**待定義清單（單一清單，交中樞）**：後端 `get_ie_sum` 回 `pending_fields`，**7 項**，
+畫面最下方原樣列出（不是散在各處的問號）。**STF 現行邏輯零觸碰**（D-23）。
+
 ---
 
 # PACK129-MODELKEY：129 雙擊包重建 ＋ Model 為編製表取數鍵（中樞令 2026-07-24 兩項同級最高；分支 `jim-feedback-integration`）

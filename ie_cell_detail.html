@@ -226,6 +226,22 @@ td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:
 /* SUM_C2B 重做：區塊標題 + Block2(OPERATION BREAKDOWN SUMMARY) 三語段群 + 待定義 */
 .sumc2b-blocktitle{font-size:12px;font-weight:700;color:#244166;margin:4px 2px 8px;letter-spacing:.3px}
 .sumc2b-pending{color:#8E8E93;font-style:italic;font-size:10px}
+/* 六區塊版面（照 Jim 原始檔 SUM.C2B 的順序與層次；三語表頭）——中樞裁定 2026-07-24#1 */
+.sumc2b-block{border:1px solid #E5E5EA;border-radius:6px;overflow:hidden;background:#fff}
+.sumc2b-blocktitle{background:#1C1C1E;color:#fff;font-size:11px;font-weight:700;padding:5px 12px}
+.sumc2b-table{border-collapse:collapse;width:100%;font-size:11px}
+.sumc2b-table th{background:#F5F5F7;color:#1C1C1E;border:1px solid #E5E5EA;padding:4px 8px;font-size:10px;font-weight:700;text-align:center}
+.sumc2b-table td{border:1px solid #E5E5EA;padding:4px 8px;vertical-align:middle}
+.sumc2b-table .sumc2b-lbl{text-align:left;white-space:normal;background:#FCFCFD}
+.sumc2b-table .sumc2b-val{text-align:right;font-family:Consolas,monospace}
+.sumc2b-table .vi,.sumc2b-table .en,.sumc2b-table .zh{display:block;line-height:1.35}
+.sumc2b-table .vi{font-size:10px;color:#1C1C1E}
+.sumc2b-table .en{font-size:10px;color:#5F6368}
+.sumc2b-table .zh{font-size:11px;font-weight:700;color:#1C1C1E}
+.sumc2b-sign{width:25%;text-align:center;vertical-align:top}
+.sumc2b-signlbl{font-size:10px;color:#5F6368;padding:4px 0}
+.sumc2b-signbox{height:46px;border-top:1px dashed #C7C7CC;margin-top:4px}
+.sumc2b-note{font-size:10px;color:#8E8E93;padding:5px 10px;background:#FCFCFD;border-top:1px solid #E5E5EA}
 .b2-tbl thead th{font-size:10px;line-height:1.25;padding:5px 7px}
 .b2-tbl .b2-seghdr{background:#2a4a8a;border-color:#1a2744}
 .b2-tbl .b2-zh{font-size:11px;font-weight:700;color:#dbe7ff}
@@ -1832,7 +1848,7 @@ function _renderBlock2(d) {
     rowTct += `<td></td><td></td><td>${_sumTct(v.tct_sum)}</td>`;
   }
   rowTct += `<td>${_sumTct((d.total || {}).tct_sum)}</td><td></td></tr>`;
-  return `<div class="sumc2b-blocktitle">OPERATION BREAKDOWN SUMMARY　生产流程分析表　（鞋型 IE 彙總）</div>`
+  return `<div class="sumc2b-blocktitle">② OPERATION BREAKDOWN SUMMARY　生产流程分析表　（鞋型 IE 彙總；大底課留白）</div>`
        + `<div class="sumc2b-wrap"><table class="sumc2b-tbl b2-tbl"><thead>${head1}${head2}</thead>`
        + `<tbody>${rowData}${rowTct}</tbody></table></div>`;
 }
@@ -1848,13 +1864,93 @@ function _renderBlock4(d) {
          +  `<td>${_sumMP(v.mp)}</td><td>${_sumPPH(v.pph)}</td>`
          +  `<td>${_pend}</td><td>${_pend}</td><td>${_pend}</td></tr>`;
   }
-  return `<div class="sumc2b-blocktitle">部门人力／效率對比　（MP｜PPH｜E-PPH｜Diff｜Eff）</div>`
+  return `<div class="sumc2b-blocktitle">④ 部门人力／效率對比　（MP｜PPH｜E-PPH｜Diff｜Eff；保留）</div>`
        + `<div class="sumc2b-wrap"><table class="sumc2b-tbl"><thead><tr>`
        + `<th>部门</th><th>MP</th><th>PPH</th><th>E-PPH</th><th>Diff</th><th>Eff%</th>`
        + `</tr></thead><tbody>${body}</tbody></table></div>`;
 }
+// ── 六區塊全做（中樞裁定 2026-07-24 第 1 項）：順序與版面照 Jim 原始檔 SUM.C2B ──────
+//   ① 表頭資訊（列 1–9）② 四部門產能（列 10–17）③ Offline Labor（列 18–22）
+//   ④ 部門 MP/E-PPH（列 24–31，**保留**）⑤ 簽核欄（列 33）⑥ 製表／複核欄（列 41–43）
+//   ★大底課（Stockfitting）**留白**；推不出的欄位一律顯「待定義」，不顯假數字。
+const _TD = '<span class="sumc2b-pending" title="這一格目前推不出來（來源未定或依中樞裁定留白）。清單已彙整交中樞。">待定義</span>';
+function _b1v(v) { return (v == null || v === '') ? _TD : esc(String(v)); }
+
+function _renderBlock1(d) {
+  const b = d.block1 || {};
+  const F = [
+    ['Tên hình thể sản xuất', 'Model Name', '鞋型名稱', b.model_name],
+    ['Mã số Article', 'Article No.', '型體編號', b.article],
+    ['Loại nguyên liệu', 'Material', '材料', b.material],
+    ['Mùa sản xuất', 'Season', '季節', b.season],
+    ['Mã loại', 'Category', '類別', b.category],
+    ['Màu', 'Color', '顏色', b.color],
+    ['Size trung bình', 'Medium Size', '平均尺寸', b.medium_size],
+    ['Mã số đế', 'Outsole Code', '大底編號', b.outsole_code],
+  ];
+  return `<div class="sumc2b-block"><div class="sumc2b-blocktitle">① BIỂU TÓM TẮT QUÁ TRÌNH ／ Summary of Process ／ 製程彙總表</div>
+    <table class="sumc2b-table"><tbody>
+      ${F.map(([vi,en,zh,v]) => `<tr>
+        <td class="sumc2b-lbl"><span class="vi">${vi}</span><span class="en">${en}</span><span class="zh">${zh}</span></td>
+        <td class="sumc2b-val">${_b1v(v)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+function _renderBlock3(d) {
+  const rows = d.block3_offline || [];
+  const body = rows.length
+    ? rows.map(o => `<tr>
+        <td class="sumc2b-lbl">${esc(o.name||'')}</td>
+        <td class="sumc2b-val">${_sumTct(o.tct)}</td>
+        <td class="sumc2b-val">${esc(String(o.eolr ?? ''))}</td>
+        <td class="sumc2b-val">${_sumMP(o.operators)}</td>
+        <td class="sumc2b-val">${_sumPPH(o.pph)}</td></tr>`).join('')
+    : `<tr><td colspan="5" style="color:#8E8E93;text-align:center;padding:10px">（本型無外移工序）</td></tr>`;
+  return `<div class="sumc2b-block"><div class="sumc2b-blocktitle">③ Offline Labor ／ 外移工序（不計入上方段小計與下方群組）</div>
+    <table class="sumc2b-table"><thead><tr>
+      <th><span class="vi">Tên thao tác</span><span class="en">Process</span><span class="zh">流程名稱</span></th>
+      <th><span class="vi">TCT</span><span class="en">TCT</span><span class="zh">秒/雙</span></th>
+      <th>EOLR</th>
+      <th><span class="vi">Nhân viên</span><span class="en">Operators</span><span class="zh">人員</span></th>
+      <th>PPH</th></tr></thead><tbody>${body}</tbody></table>
+    <div class="sumc2b-note">★口徑：外移工序**獨立成區**（Jim 原始檔即如此）；Block② 段小計與 Block④ 群組**皆不含**它。</div></div>`;
+}
+
+function _renderBlock56() {
+  const sig = [
+    ['Production Manager', '生產經理'],
+    ['Production tech Manager', '生產技術經理'],
+    ['Production Senior Manager', '生產資深經理'],
+    ['Executive vice general manager', '執行副總'],
+  ];
+  const prep = [
+    ['IE prepared by', 'IE 製表'],
+    ['ME/IE Checked by', 'ME/IE 複核'],
+  ];
+  return `<div class="sumc2b-block"><div class="sumc2b-blocktitle">⑤ Ký duyệt ／ Approval ／ 簽核</div>
+    <table class="sumc2b-table"><tbody><tr>
+      ${sig.map(([en,zh]) => `<td class="sumc2b-sign"><div class="sumc2b-signlbl">${en}<br>${zh}</div><div class="sumc2b-signbox"></div></td>`).join('')}
+    </tr></tbody></table></div>
+  <div class="sumc2b-block"><div class="sumc2b-blocktitle">⑥ Người lập ／ Prepared &amp; Checked ／ 製表與複核</div>
+    <table class="sumc2b-table"><tbody>
+      ${prep.map(([en,zh]) => `<tr><td class="sumc2b-lbl">${en}　${zh}</td><td class="sumc2b-val"><div class="sumc2b-signbox"></div></td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+function _renderPendingList(d) {
+  const p = d.pending_fields || [];
+  if (!p.length) return '';
+  return `<div class="sumc2b-block"><div class="sumc2b-blocktitle">待定義清單（單一清單，交中樞）</div>
+    <ul style="margin:6px 0 4px 18px;font-size:11px;color:#8D6E00;line-height:1.7">
+      ${p.map(x => `<li>${esc(x)}</li>`).join('')}
+    </ul>
+    <div class="sumc2b-note">★這些欄位**畫面上一律留白或顯「待定義」**——不顯示推不出來的數字。</div></div>`;
+}
+
 function renderSumC2b(d) {
-  return _renderBlock2(d) + `<div style="height:16px"></div>` + _renderBlock4(d);
+  const gap = `<div style="height:16px"></div>`;
+  return _renderBlock1(d) + gap + _renderBlock2(d) + gap + _renderBlock3(d) + gap
+       + _renderBlock4(d) + gap + _renderBlock56() + gap + _renderPendingList(d);
 }
 async function loadSumC2b() {
   const box = document.getElementById('sumC2bContent');
