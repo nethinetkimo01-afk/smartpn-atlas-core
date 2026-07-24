@@ -3878,10 +3878,14 @@ def _ds04_dept_key(d): return DS04_DEPT_ORDER.index(d) if d in DS04_DEPT_ORDER e
 def _ds04_lean_key(l): return DS04_LEAN_ORDER.index(l) if l in DS04_LEAN_ORDER else 999
 
 def _ensure_ds04_ext(conn):
-    """Add estimated_completion column if it doesn't exist yet."""
+    """Add estimated_completion / per_hour_output columns if they don't exist yet."""
     existing = {r[1] for r in conn.execute('PRAGMA table_info(ds04_orders)').fetchall()}
     if 'estimated_completion' not in existing:
         conn.execute("ALTER TABLE ds04_orders ADD COLUMN estimated_completion TEXT DEFAULT ''")
+        conn.commit()
+    # d24（M025）：小時排量源頭欄。防禦式補欄——舊庫未跑 M025 也能用（與上同型）。
+    if 'per_hour_output' not in existing:
+        conn.execute("ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL")
         conn.commit()
 
 def ds04_import(records, user='', version_name=None):
@@ -4186,6 +4190,26 @@ def ds04_get_orders(dept=None, lean=None, outsource=None):
         result.sort(key=lambda r: (_ds04_dept_key(r.get('dept','')),
                                    _ds04_lean_key(r.get('lean','')),
                                    r.get('model_name',''), r.get('id',0)))
+        # ── d24 衍生欄（讀取端即算，不落表；D-25 灰底鎖死＝前端唯讀，真相在此）──
+        #   完成時數＝數量÷小時排量；累積完成時數＝同一 LEAN 內逐筆累加（已按 spec 排序）。
+        #   ★fail-loud：小時排量未填/≤0 → complete_hours=None＋complete_hours_pending=True，
+        #     指名缺「小時排量」；累積遇 None 該筆不累加也不中斷（其餘筆照算，缺口顯性）。
+        cum = {}
+        for r in result:
+            php = r.get('per_hour_output')
+            qty = r.get('qty') or 0
+            if php is not None and php > 0:
+                ch = round(qty / php, 2)
+                r['complete_hours'] = ch
+                r['complete_hours_pending'] = False
+                key = (r.get('dept', ''), r.get('lean', ''))
+                cum[key] = round(cum.get(key, 0.0) + ch, 2)
+                r['cumulative_complete_hours'] = cum[key]
+            else:
+                r['complete_hours'] = None
+                r['complete_hours_pending'] = True
+                r['complete_hours_missing'] = '小時排量'
+                r['cumulative_complete_hours'] = None
         return {'ok': True, 'rows': result}
     finally:
         conn.close()
@@ -4258,6 +4282,17 @@ def ds04_add_order(data):
     lock_err = _check_ds04_lock(data.get('month', ''))
     if lock_err:
         return lock_err
+    # d24：小時排量源頭欄——填了就必須是正數（fail-loud：0/負/非數字拒收，絕不靜默存成 NULL/0）。
+    #   未填（空/None）容許 → 完成時數屆時於讀取端回 None＋pending 指名（見 ds04_get_orders）。
+    php_raw = data.get('per_hour_output', None)
+    per_hour_output = None
+    if php_raw not in (None, ''):
+        try:
+            per_hour_output = float(php_raw)
+        except (TypeError, ValueError):
+            return {'ok': False, 'error': '小時排量必須是數字'}
+        if per_hour_output <= 0:
+            return {'ok': False, 'error': '小時排量必須大於 0'}
     conn = get_conn()
     try:
         _ensure_ds04_ext(conn)
@@ -4271,22 +4306,22 @@ def ds04_add_order(data):
             cur = conn.execute(
                 '''INSERT INTO ds04_orders
                    (dept, lean, model_name, art, order_no, qty, delivery_date,
-                    is_outsource_upper, estimated_completion, created_at, version_id)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
+                    is_outsource_upper, estimated_completion, per_hour_output, created_at, version_id)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
                 (data.get('dept', ''), data.get('lean', ''), data.get('model_name', ''),
                  data.get('art', ''), data.get('order_no', ''), int(data.get('qty', 0)),
                  data.get('delivery_date', ''), 1 if data.get('is_outsource_upper') else 0,
-                 data.get('estimated_completion', ''), ts, vid))
+                 data.get('estimated_completion', ''), per_hour_output, ts, vid))
         else:
             cur = conn.execute(
                 '''INSERT INTO ds04_orders
                    (dept, lean, model_name, art, order_no, qty, delivery_date,
-                    is_outsource_upper, estimated_completion, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                    is_outsource_upper, estimated_completion, per_hour_output, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
                 (data.get('dept', ''), data.get('lean', ''), data.get('model_name', ''),
                  data.get('art', ''), data.get('order_no', ''), int(data.get('qty', 0)),
                  data.get('delivery_date', ''), 1 if data.get('is_outsource_upper') else 0,
-                 data.get('estimated_completion', ''), ts))
+                 data.get('estimated_completion', ''), per_hour_output, ts))
         conn.execute(
             'INSERT INTO ds04_edit_log (order_id,action,user_name,new_value,created_at) VALUES (?,?,?,?,?)',
             (cur.lastrowid, 'add', data.get('user',''), str(data), ts)

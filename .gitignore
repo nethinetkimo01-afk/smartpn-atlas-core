@@ -74,3 +74,4 @@ flask_backend/*.log.[0-9]
 NIGHT_MASTER_PLAN_*.md
 # 稽核員原始回覆（執行期產物，供診斷用；D-21）
 .hub_audit_raw.txt
+.claude/
