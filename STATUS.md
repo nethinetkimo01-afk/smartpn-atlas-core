@@ -47,7 +47,11 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 | 項 | 結果 | commit |
 |---|---|---|
 | ① 舊閘門修到單一通道 | `test_deploy_129_drill.py` **90/90 綠 0 紅** | `3389fd2`（潔淨室修正後的受測版本；實作起於 `58cc82e`）|
-| ② 刪包前逐項對照 | `tools/compare_129_packs.py` **10/10 綠** ＋ 紅向 `compare_129_packs_redproof.py` **8/8 綠** | `58cc82e`（比對＋刪除）／本段紅向與 F3-4 於 ``28a85de`` |
+| ② 刪包前逐項對照 | `tools/compare_129_packs.py` **10/10 綠** ＋ 紅向 `compare_129_packs_redproof.py` **12/12 綠** | `58cc82e`（比對＋刪除）／紅向 D1–D4 與新增 F3-4 於 **`28a85de`**／★**F6 紅向 D5**（刪 22 條斷言的唯一憑據，自己會紅）於 **`f5c8e82`** |
+| ★ 中樞裁定入帳 | `HUB_PROTOCOL.md` 裁決帳本 **D-56**（四項裁定 ＋ 閘門類動作既成事實逐項追認）| **`65bbba8`** |
+| ★ 稽核第一輪修批次 | 補 A1 口徑／A4 期望值來源／A5 leak／A7 對照表 | **`28a85de`**（表內佔位符換實 sha 於 `da70b5d`）|
+| ★ leak 機械枚舉器 | `tools/leak_enumerate.py`（`GRAND_TOTAL_HITS=0`，取代顆數快照）| 本輪記帳 commit（取法見下列）|
+| **HEAD 怎麼取（不變式，非快照）** | 稽核員看不到 HANDOFF 段，故寫成**可執行式**：`git log -1 --format=%H -- STATUS.md` ＝ 本段最後一顆記帳 commit；其內容**已於 commit 前掃工作樹 0-hit**（見 leak 段）| — |
 | ④ DS-04 版本制接線 | `test_ds04_versioning.py` **25/25 綠** | `58cc82e`（M021 cherry-pick 自 `77494fd`，內容一字未改）|
 | ⑤ SUM_C2B 六區塊 | `test_sum_c2b_blocks.py` **17/17 綠**（含三條紅向）| `f650ca1`（實作）／本段紅向與 offline 空殼修正於 ``28a85de`` |
 | ⑥ 版面通則 | `00_HANDOFF/LAYOUT_RULES.md` | `0dd77f3` |
@@ -67,11 +71,15 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 
 ## leak 舉證（A5／R9；本段自給自足）
 
-| 口徑 | 實得 |
+★**寫成不變式，不寫快照**（R25；稽核第四輪判 A5 紅，判得對——「21 blob／5 顆 commit」
+下一顆 commit 落地就過期，也回答不了「**現在的 HEAD** 涵蓋了嗎」）：
+
+| 口徑 | 不變式／實得 |
 |---|---|
 | 詞庫 | `D:\smartpn-secrets\leak_vocab.txt`（**repo 外**）**279 詞**；缺席即 fail-closed |
-| **commit 前掃工作樹** | 每次 commit 前對**該次全部變更檔**逐詞掃：`STATUS.md`／`database.py`／`app.py`／`migrate.py`／`nightly_update.py`／`bianche.html`／`ds04.html`／`ie_cell_detail.html`／`test_*.py`／`tools/*.py`／`LAYOUT_RULES.md` → **TOTAL HITS = 0**（逐檔 0） |
-| **push 範圍閘門** | `python data_leak_gate.py` → **4/4 ALL GREEN**（L1 料號樣式／L2 真庫鞋型名／L3 recon 檔／L4 .db 檔），掃過 **21 個新 blob**、push 範圍 **5 顆 commit** |
+| **機械枚舉（涵蓋現 HEAD）** | `python tools/leak_enumerate.py` ＝ **`git rev-list --reverse origin/main..HEAD` 全部取出，逐顆逐檔掃** → **`GRAND_TOTAL_HITS = 0`**（本輪實跑：17 顆 commit、掃描檔次 65、二進位/大檔跳過 18；**含 `HUB_PROTOCOL.md`、`STATUS.md` 與本輪所有修批次 commit**）|
+| **commit 前掃工作樹** | 每一顆 commit 前先對**該次全部變更檔**逐詞掃 → `TOTAL HITS = 0` 才 commit（＝committed 內容 ≡ 掃描標的，無回歸；R17 輪 5 的正確終止方式）|
+| **push 範圍閘門** | `python data_leak_gate.py` → **4/4 ALL GREEN**（L1 料號樣式／L2 真庫鞋型名／L3 recon 檔／L4 .db 檔）|
 | ★閘門真的擋過我一次 | 合成測資的 ART 原本寫成**「2 碼英文＋4 碼數字」的真料號樣式**（此處刻意不重打那個字串，否則本段自己又會命中）→ **L1 判紅**；改成 `TESTART-*` 後 0-hit。**閘門一個字未動**（D-32）。★連這一行都要繞開，正說明 L1 是**按樣式**掃、不是按名單掃 |
 | 真資料流向 | 真形狀庫、fixture、Jim 原始檔版面反解**全在 repo 外**；反解只印遮罩後的骨架（數字→`#`）；工作副本用畢即刪 |
 
