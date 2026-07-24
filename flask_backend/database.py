@@ -1410,6 +1410,196 @@ def transfer_arts(items, to_model_id=None, new_model=None, user=''):
         conn.close()
 
 
+# ── Model 為「取數鍵」（中樞令 2026-07-24）：對照來源 → 解析入口 → 合併鍵 ─────────
+#
+# ★三條規則（中樞令原文，實作一字對一字）：
+#   ① 編製表取數/對應鍵改 **Model**（ART→Model；鞋型名只是顯示）
+#   ② 合併規則改「**同 Model 且 FOB 的 C/S/A 相同**」；不同 Model 即使同鞋名**絕不合併**
+#   ③ 未指派 Model 的 ART **獨立列出標「未分類」**，不與任何列合併——**寧可不合併，不可錯合併**
+#
+# ★為什麼「錯合併」比「不合併」嚴重得多（這是本次改動的全部理由）：
+#   合併後兩顆不同 Model 的訂單數量被加在同一列、共用同一份 IE 人力 → 數字看起來完全正常，
+#   **沒有人會發現算錯了**。不合併只是多幾列，看得見、也改得回來。
+#   （同 D-25 的形狀：把「算出來的」和「有人弄錯的」變得一模一樣，而且是安靜地。）
+
+FOB_CSA_COLS = ('lc_cutting', 'lc_stitching', 'lc_assembly')
+
+
+def _fob_csa_index(conn):
+    """ART → FOB 的 (C, S, A) 三元組；缺任一欄 → None（＝**不可用於證明相同**）。"""
+    idx = {}
+    try:
+        rows = conn.execute('SELECT art, %s FROM ds02_fob' % ', '.join(FOB_CSA_COLS)).fetchall()
+    except sqlite3.Error:
+        return idx
+    for r in rows:
+        vals = tuple(r[c] for c in FOB_CSA_COLS)
+        idx[r['art']] = None if any(v is None for v in vals) else vals
+    return idx
+
+
+def model_index(conn):
+    """**ART → Model 的唯一解析入口**（報表一律呼叫它，不各自 join；D-42 一份事實一份表述）。
+
+    優先序（機械，刻意只有兩級）：
+      ① `ob_articles.model_id` —— 人建／人搬的**權威歸屬**（左鍵移轉後即時反映；人永遠贏）
+      ② `ds02_fob.model_no` 對到的 `model` 列 —— 該 ART **根本不在 ob_articles**（沒有 IE 側身分）
+         時的來源檔對照。★口徑：這是「來源檔說它屬於哪個 Model」，不是有人指派過。
+      ③ 兩者皆無 → **未分類**（不猜、不與任何列合併）
+
+    回傳 art → {model_id, model_key, display_name, source}；source ∈ assigned / ds02_fob。
+    """
+    idx = {}
+    try:
+        for r in conn.execute('''
+                SELECT a.art, a.model_id, m.model_key, m.display_name
+                FROM ob_articles a JOIN model m ON m.id = a.model_id
+                WHERE a.model_id IS NOT NULL'''):
+            idx[r['art']] = {'model_id': r['model_id'], 'model_key': r['model_key'],
+                             'display_name': r['display_name'], 'source': 'assigned'}
+    except sqlite3.Error:
+        return idx      # 舊庫還沒套 M022 → 全部走「未分類」，不假裝有 Model
+    try:
+        for r in conn.execute('''
+                SELECT f.art, m.id AS model_id, m.model_key, m.display_name
+                FROM ds02_fob f JOIN model m ON m.model_key = f.model_no
+                WHERE f.model_no IS NOT NULL AND TRIM(f.model_no) <> \'\''''):
+            idx.setdefault(r['art'], {'model_id': r['model_id'], 'model_key': r['model_key'],
+                                      'display_name': r['display_name'], 'source': 'ds02_fob'})
+    except sqlite3.Error:
+        pass
+    return idx
+
+
+def model_merge_groups(conn):
+    """**編製表的合併鍵**（中樞令②③）——唯一實作，畫面與匯出共用（D-42：一份事實一份表述）。
+
+    回傳 (order_seq, groups, name_groups)：
+      groups[(lean, gkey)] = {lean, arts[], qty, is_out, model_id/key/source/display,
+                              ds04_names(set), csa, note, unclassified}
+      name_groups[(lean, 鞋名)] = [該鞋名分到的 gkey…]（供判斷舊手填值是否還對得上）
+
+    ★合併鍵 gkey 只有三種形狀，缺一不可：
+      ('M',  model_id, (C,S,A))  同 Model 且 FOB C/S/A 相同 → 併
+      ('M?', model_id, art)      有 Model 但 FOB C/S/A 查不到 → **不敢併**，一顆一列
+      ('U',  art)                沒有 Model 歸屬 → **未分類**，一顆一列
+    """
+    order_rows = conn.execute(
+        '''SELECT lean, art, MAX(model_name) AS model_name,
+                  SUM(qty) AS qty, MAX(is_outsource_upper) AS is_outsource
+           FROM ds04_orders WHERE COALESCE(is_deleted,0)=0
+           GROUP BY lean, art ORDER BY lean, art''').fetchall()
+    midx = model_index(conn)
+    csa_idx = _fob_csa_index(conn)
+    groups, order_seq = {}, []
+    for row in order_rows:
+        lean, art = row['lean'], row['art']
+        mi = midx.get(art)
+        sig = csa_idx.get(art)
+        if mi is None:
+            gkey, note = ('U', art), '未分類：此 ART 尚未指派 Model'
+            gstr = 'U:%s' % art
+        elif sig is None:
+            gkey, note = ('M?', mi['model_id'], art), \
+                '同 Model 但 FOB 的 C/S/A 查不到 → 單獨列（寧可不合併）'
+            gstr = 'M?:%s|art:%s' % (mi['model_key'], art)
+        else:
+            gkey, note = ('M', mi['model_id'], sig), ''
+            gstr = 'M:%s|csa:%s' % (mi['model_key'], '/'.join('' if v is None else str(v) for v in sig))
+        k = (lean, gkey)
+        if k not in groups:
+            groups[k] = {'lean': lean, 'arts': [], 'qty': 0, 'is_out': 0, 'group_key': gstr,
+                         'model_id': (mi or {}).get('model_id'),
+                         'model_key': (mi or {}).get('model_key') or '',
+                         'model_source': (mi or {}).get('source') or '',
+                         'model_display': (mi or {}).get('display_name') or '',
+                         'ds04_names': set(), 'csa': sig, 'note': note,
+                         'unclassified': mi is None}
+            order_seq.append(k)
+        g = groups[k]
+        g['arts'].append(art)
+        g['qty'] += (row['qty'] or 0)
+        g['is_out'] = max(g['is_out'], row['is_outsource'] or 0)
+        if (row['model_name'] or '').strip():
+            g['ds04_names'].add(row['model_name'].strip())
+    name_groups = {}
+    for gk in order_seq:
+        g = groups[gk]
+        for nm in (g['ds04_names'] or {g['model_display']}):
+            name_groups.setdefault((g['lean'], nm), []).append(gk)
+    return order_seq, groups, name_groups
+
+
+def derive_models_from_fob(user='system:ds02_fob', dry_run=False):
+    """從 DS-02 報價表（`ds02_fob`）挖出 Model↔ART 對照並落格（D-54③「先挖原始檔，缺才問 Jim」）。
+
+    做什麼：
+      1. `ds02_fob.model_no`（形狀 AAA99，如 OQR44）→ 建 `model` 列（display_name＝該表的鞋型名）
+      2. `ob_articles.model_id` **仍是 NULL** 的 ART → 指派過去，並寫 `model_transfer_log`（可逆、留痕）
+      3. **已被指派過的一律不動**（人搬優先）；若來源檔與現況不同 → 只**回報衝突**，不覆蓋
+
+    ★為什麼不覆蓋既有指派：`model_id` 是 D-25 的「歸屬指標（人搬）」。自動流程覆蓋人的決定，
+      會讓「Jim 搬過的」與「程式猜的」長得一模一樣——那正是 D-25 要防的形狀。
+    """
+    conn = get_conn()
+    try:
+        try:
+            src = conn.execute(
+                "SELECT art, TRIM(COALESCE(model_no,'')) AS mno, COALESCE(model_name,'') AS mname "
+                "FROM ds02_fob WHERE TRIM(COALESCE(model_no,'')) <> ''").fetchall()
+        except sqlite3.Error as e:
+            return {'ok': False, 'error': '讀不到 ds02_fob（DS-02 報價表尚未匯入？）：%s' % e}
+        if not src:
+            return {'ok': False, 'error': 'ds02_fob 沒有任何 model_no → 無對照可挖（屬 JIM_QUESTIONS，不自行推定）'}
+
+        existing = {r['model_key']: r['id'] for r in conn.execute('SELECT id, model_key FROM model')}
+        created = []
+        art2key = {}
+        for r in src:
+            art2key[r['art']] = r['mno']
+            if r['mno'] not in existing:
+                if not dry_run:
+                    cur = conn.execute(
+                        'INSERT INTO model (model_key, display_name, created_by) VALUES (?,?,?)',
+                        (r['mno'], r['mname'], user))
+                    existing[r['mno']] = cur.lastrowid
+                else:
+                    existing[r['mno']] = -1
+                created.append(r['mno'])
+
+        assigned, conflicts, no_source, already = [], [], [], 0
+        for r in conn.execute('SELECT art, header_id, model_id FROM ob_articles'):
+            key = art2key.get(r['art'])
+            if r['model_id'] is not None:
+                already += 1
+                if key and existing.get(key) != r['model_id']:
+                    conflicts.append({'art': r['art'], 'header_id': r['header_id'],
+                                      'current_model_id': r['model_id'], 'fob_model_key': key})
+                continue
+            if not key:
+                no_source.append(r['art'])
+                continue
+            target = existing[key]
+            if not dry_run:
+                conn.execute('UPDATE ob_articles SET model_id=? WHERE art=? AND header_id=?',
+                             (target, r['art'], r['header_id']))
+                conn.execute('INSERT INTO model_transfer_log (art, header_id, from_model, to_model,'
+                             ' action, changed_by) VALUES (?,?,?,?,?,?)',
+                             (r['art'], r['header_id'], None, target, 'auto_ds02_fob', user))
+            assigned.append({'art': r['art'], 'header_id': r['header_id'], 'model_key': key})
+        if not dry_run:
+            conn.commit()
+        return {'ok': True, 'dry_run': bool(dry_run),
+                'models_created': len(created), 'arts_assigned': len(assigned),
+                'arts_already_assigned': already, 'arts_without_fob_source': len(set(no_source)),
+                'conflicts': conflicts[:50], 'conflict_count': len(conflicts)}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
 def get_ie_model_detail(header_id):
     """Return single header with arts, epph, and ie_sheet_data sheet name list."""
     conn = get_conn()
@@ -4073,15 +4263,10 @@ def get_bianche_csa_data(month='2026-06'):
         eolr_map = {r['lean']: r['eolr'] for r in conn.execute(
             'SELECT lean, eolr FROM lean_eolr_settings WHERE month=?', (month,)).fetchall()}
 
-        # DS-04 orders grouped by lean+model
-        order_rows = conn.execute(
-            '''SELECT lean, model_name,
-                      GROUP_CONCAT(DISTINCT art) AS arts,
-                      SUM(qty) AS qty,
-                      MAX(is_outsource_upper) AS is_outsource
-               FROM ds04_orders WHERE COALESCE(is_deleted,0)=0
-               GROUP BY lean, model_name ORDER BY lean, model_name'''
-        ).fetchall()
+        # ★取數鍵＝Model（中樞令 2026-07-24）：與畫面（get_bianzhi_detail）**共用同一份合併鍵**。
+        #   不共用的話，匯出的 xlsx 會用另一套規則合併 → 螢幕與檔案兩個版本的真相，
+        #   而且沒有人會發現是哪一份錯（D-42 的形狀）。
+        order_seq, groups, name_groups = model_merge_groups(conn)
 
         # IE data per art
         ie_data = {}
@@ -4107,12 +4292,13 @@ def get_bianche_csa_data(month='2026-06'):
             manual_map[(r['lean'], r['model_name'])] = {'manager_mp': r['manager_mp'] or 0, 'headcount': r['headcount'] or 0}
 
         results = []
-        for row in order_rows:
-            lean = row['lean']
-            model = row['model_name']
-            arts = [a.strip() for a in (row['arts'] or '').split(',') if a.strip()]
-            qty = row['qty'] or 0
-            is_out = row['is_outsource'] or 0
+        for gk in order_seq:
+            g = groups[gk]
+            lean = g['lean']
+            model = (sorted(g['ds04_names'])[0] if g['ds04_names'] else g['model_display'])
+            arts = g['arts']
+            qty = g['qty']
+            is_out = g['is_out']
             eolr = eolr_map.get(lean, 120)
             first_art = next((a for a in arts if a in ie_data), None)
             has_ie = first_art is not None
@@ -4132,9 +4318,15 @@ def get_bianche_csa_data(month='2026-06'):
                 cut_mv = stch_mv = asm_mv = None
                 cut_act = stch_act = asm_act = None
 
-            m = manual_map.get((lean, model), {})
+            # 手填值同畫面的規矩：分列後同名多列 → 不沿用（不猜、不複製）
+            solo = [nm for nm in (g['ds04_names'] or {model})
+                    if len(name_groups.get((lean, nm), [])) == 1]
+            m = manual_map.get((lean, solo[0]), {}) if solo else {}
             results.append({
-                'lean': lean, 'model_name': model, 'arts': row['arts'] or '',
+                'lean': lean, 'model_name': model, 'arts': ','.join(arts),
+                'model_key': g['model_key'], 'model_id': g['model_id'],
+                'unclassified': g['unclassified'], 'merge_note': g['note'],
+                'manual_ambiguous': bool(g['ds04_names']) and not solo,
                 'qty': qty, 'is_outsource': is_out, 'has_ie': has_ie, 'eolr': eolr,
                 'cutting_ie_mp': cut_ie, 'cutting_moved': cut_mv, 'cutting_mp': cut_act,
                 'stitching_ie_mp': stch_ie, 'stitching_moved': stch_mv, 'stitching_mp': stch_act,
@@ -4173,6 +4365,47 @@ def set_bianche_model_manual(lean, model_name, month, manager_mp=None, headcount
         conn.commit(); return {'ok': True}
     except Exception as e:
         conn.rollback(); return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def set_bianzhi_group_manual(lean, group_key, month, manager_mp=None, headcount=None, updated_by=''):
+    """寫編製表手填值——**以合併群鍵為鍵**（M023；中樞令 2026-07-24 取數鍵＝Model）。
+
+    ★為什麼不再用鞋型名當鍵：一個鞋名會依 Model 分成多列，用名字存會讓兩列互相覆蓋，
+      而畫面上兩列的數字都「看起來正常」——這正是 D-25 要防的形狀（分不出誰改的）。
+    ★舊表 `bianche_model_manual` **不動**（R2 只加不改）：留著對帳、也回得去。
+    """
+    if not (group_key or '').strip():
+        return {'ok': False, 'error': 'group_key 必填（它是這一列的身分）'}
+    conn = get_conn()
+    try:
+        ex = conn.execute('SELECT manager_mp, headcount FROM bianzhi_group_manual '
+                          'WHERE lean=? AND group_key=? AND month=?',
+                          (lean, group_key, month)).fetchone()
+        mgr = float(manager_mp) if manager_mp is not None else (float(ex['manager_mp']) if ex else 0)
+        hc = float(headcount) if headcount is not None else (float(ex['headcount']) if ex else 0)
+        ts = now_iso()
+        conn.execute(
+            '''INSERT INTO bianzhi_group_manual (lean,group_key,month,manager_mp,headcount,updated_by,updated_at)
+               VALUES(?,?,?,?,?,?,?)
+               ON CONFLICT(lean,group_key,month) DO UPDATE SET
+               manager_mp=excluded.manager_mp, headcount=excluded.headcount,
+               updated_by=excluded.updated_by, updated_at=excluded.updated_at''',
+            (lean, group_key, month, mgr, hc, updated_by, ts))
+        conn.execute(
+            'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at)'
+            ' VALUES (?,?,?,?,?,?)',
+            ('bianzhi_group_manual', f'{lean}:{group_key}:{month}',
+             str(dict(ex)) if ex else '', f'mgr={mgr},hc={hc}', updated_by, ts))
+        conn.commit()
+        return {'ok': True, 'lean': lean, 'group_key': group_key, 'manager_mp': mgr, 'headcount': hc}
+    except sqlite3.Error as e:
+        conn.rollback()
+        return {'ok': False, 'error': '寫入失敗（這份 DB 可能尚未套 M023）：%s' % e}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
     finally:
         conn.close()
 
@@ -4359,15 +4592,10 @@ def get_bianzhi_detail(month):
         eolr_map = {r['lean']: r['eolr'] for r in conn.execute(
             'SELECT lean, eolr FROM lean_eolr_settings WHERE month=?', (month,)).fetchall()}
 
-        # DS-04 orders
-        order_rows = conn.execute(
-            '''SELECT lean, model_name,
-                      GROUP_CONCAT(DISTINCT art) AS arts,
-                      SUM(qty) AS qty,
-                      MAX(is_outsource_upper) AS is_outsource
-               FROM ds04_orders WHERE COALESCE(is_deleted,0)=0
-               GROUP BY lean, model_name ORDER BY lean, model_name'''
-        ).fetchall()
+        # DS-04 orders —— ★取數鍵改 **Model**（中樞令 2026-07-24）：合併鍵見 model_merge_groups。
+        #   ★舊行為（GROUP BY lean, model_name）在真形狀庫上把 434 個 (lean,ART) 併成 137 列，
+        #     其中 88 個鞋名對到多個 Model（實得：ds02_fob 251 鞋名 → 682 個 Model）——
+        #     也就是**不同 Model 的訂單量被加在同一列並共用一份 IE 人力**，而且是安靜地。
 
         # 版本控制 Step 4a: 編制表只讀「鎖定版」的 IE（沒鎖定版→該 art 無數據）
         # Step 4b: 一併抓 actual_operators（針車/成型改用實際人數）
@@ -4404,21 +4632,42 @@ def get_bianzhi_detail(month):
             elif z in {'成型', '貼底', '大底課'}:
                 moved_r[a] = moved_r.get(a, 0) + mp
 
-        # Manual bianzhi per model（+ Task BZ：协理给 K 欄，手工，存 manager_mp）
+        # Manual bianzhi（+ Task BZ：协理给 K 欄，手工，存 manager_mp）
+        # ★兩層來源（中樞令 2026-07-24 取數鍵改 Model 之後）：
+        #   ① **新表 bianzhi_group_manual**：鍵＝(lean, 合併群鍵, month) —— 這是唯一正確的鍵，
+        #      因為鞋型名已不是鍵（同名會依 Model 分成多列）。往後所有寫入都走這裡。
+        #   ② 舊表 bianche_model_manual：鍵＝(lean, 鞋型名, month) —— **只讀不寫**，且只在
+        #      「該鞋名分列後仍只有一列」時沿用（多列時無從判斷屬於哪一列 → 不猜、留空）。
+        #   舊表原地保留（R2 只加不改：才有東西對帳、也回得去）。
         manual_map = {}; xie_map = {}
         for r in conn.execute(
             'SELECT lean, model_name, headcount, manager_mp FROM bianche_model_manual WHERE month=?', (month,)):
             manual_map[(r['lean'], r['model_name'])] = r['headcount'] or 0
             xie_map[(r['lean'], r['model_name'])] = r['manager_mp'] or 0
+        gmanual = {}
+        try:
+            for r in conn.execute('SELECT lean, group_key, headcount, manager_mp '
+                                  'FROM bianzhi_group_manual WHERE month=?', (month,)):
+                gmanual[(r['lean'], r['group_key'])] = (r['headcount'], r['manager_mp'])
+        except sqlite3.Error:
+            gmanual = {}   # 舊庫尚未套 M023 → 退回只讀舊表（行為＝改造前，不會靜默丟值）
+
+        # ── 合併鍵（中樞令②③）：唯一實作在 model_merge_groups，畫面與匯出共用 ──────
+        # 舊手填值（bianche_model_manual）以 (lean, 鞋型名) 為鍵。分列之後一個鞋名可能對到多列
+        # → **不猜**：只有「該 (lean,鞋名) 只剩一列」時才沿用舊值，否則留空並標示需重填。
+        # ★為什麼不平均分、不複製到每一列：手填的編制人數是**一個決定**，不是可分割的量。
+        #   複製到三列會憑空多出兩份人力，而且看起來完全正常。
+        order_seq, groups, name_groups = model_merge_groups(conn)
 
         # Build lean → model rows
         lean_map = {}
-        for row in order_rows:
-            lean = row['lean']
-            model = row['model_name']
-            arts = [a.strip() for a in (row['arts'] or '').split(',') if a.strip()]
-            qty = row['qty'] or 0
-            is_out = row['is_outsource'] or 0
+        for gk in order_seq:
+            g = groups[gk]
+            lean = g['lean']
+            arts = g['arts']
+            qty = g['qty']
+            is_out = g['is_out']
+            model = (sorted(g['ds04_names'])[0] if g['ds04_names'] else g['model_display'])
             eolr = eolr_map.get(lean, 120)
             first_art = next((a for a in arts if a in ie_data), None)
             has_ie = first_art is not None
@@ -4435,9 +4684,19 @@ def get_bianzhi_detail(month):
                 cut = stch = asm = None
 
             # Task BZ：K 欄 协理给（手工，默認0）；合計 L = SUM(H:K) = 裁斷+針車+成型+协理给
-            xie = xie_map.get((lean, model), 0) or 0
+            # ★鍵的優先序：新表（群鍵）＞ 舊表（鞋名，且僅在分列後仍只有一列時）＞ 無。
+            gm = gmanual.get((lean, g['group_key']))
+            solo = [nm for nm in (g['ds04_names'] or {model})
+                    if len(name_groups.get((lean, nm), [])) == 1]
+            legacy_key = (lean, solo[0]) if solo else None
+            # 舊值對不上（同名多列）且新表也還沒有值 → 據實標示「舊值未沿用」，不猜、不平均分。
+            manual_ambiguous = (gm is None) and bool(g['ds04_names']) and not solo
+            if gm is not None:
+                bz, xie = gm[0], (gm[1] or 0)
+            else:
+                xie = (xie_map.get(legacy_key, 0) or 0) if legacy_key else 0
+                bz = manual_map.get(legacy_key) if legacy_key else None
             k = round((cut or 0) + (stch or 0) + (asm or 0) + xie, 1) if has_ie else None
-            bz = manual_map.get((lean, model))
             if bz is None and k is not None:
                 bz = k  # default bianzhi = calculated
 
@@ -4461,7 +4720,15 @@ def get_bianzhi_detail(month):
             # Step 4b: 該 model 主線(針車/成型)有沒有填實際人數（沒填→前端可淡色提示）
             has_actual = has_locked and any(art_has_actual.get(a) for a in arts)
             lean_map[lean]['models'].append({
-                'model_name': model, 'arts': row['arts'] or '',
+                # ★取數鍵＝Model；`model_name`（鞋型名）自此**只是顯示**（中樞令①）
+                'model_key': g['model_key'], 'model_id': g['model_id'],
+                'group_key': g['group_key'],              # 手填值的鍵（寫回時帶它）
+                'model_source': g['model_source'],       # assigned＝人指派／ds02_fob＝來源檔對照
+                'unclassified': g['unclassified'],       # True → 前端標「未分類」
+                'merge_note': g['note'],
+                'fob_csa': list(g['csa']) if g['csa'] else None,
+                'manual_ambiguous': manual_ambiguous,    # 舊手填值對到多列 → 需重填，不猜
+                'model_name': model, 'arts': ','.join(arts),
                 'qty': qty, 'is_outsource': bool(is_out), 'has_ie': has_ie,
                 'has_locked': has_locked, 'has_actual': has_actual,
                 'cutting': cut, 'stitching': stch, 'assembly': asm,

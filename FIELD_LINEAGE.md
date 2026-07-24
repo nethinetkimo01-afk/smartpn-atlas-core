@@ -186,6 +186,27 @@
 ★migration **M022**（M021 已由 car-versioning 占,R19 跨分支唯一）＝純 schema 增量,資料列零觸碰。
 ★**allocation_item 是物化快照**（存自身 header_id/art）——移轉後不自動改寫既存 allocation 列,需顯式重算（見 STATUS 待辦）。
 
+### 6b. Model 為**編製表取數鍵**（中樞令 2026-07-24；`get_bianzhi_detail` / `get_bianche_csa_data` 共用）
+
+規則（一字對一字）：①取數/對應鍵＝**Model**（ART→Model；鞋型名只是顯示）②合併＝**同 Model 且 FOB 的 C/S/A 相同**，
+不同 Model 即使同鞋名**絕不合併** ③未指派 Model 的 ART **獨立列出標「未分類」**，不與任何列合併。
+
+| 欄位（`/api/bianzhi/detail` 每列）| 類別 | 推導式／來源 |
+|---|---|---|
+| `model_key` | **衍生** 🔒 | `model_index(art)`：① `ob_articles.model_id`（人指派,權威）→ ② `ds02_fob.model_no` 對到的 `model` 列 |
+| `model_source` | **衍生** 🔒 | 上列走哪一級：`assigned` / `ds02_fob` |
+| `unclassified` | **衍生** 🔒 | `model_index(art) is None` |
+| `fob_csa` | **衍生** 🔒 | `ds02_fob.(lc_cutting, lc_stitching, lc_assembly)`；任一 NULL → `None`（＝無法證明相同） |
+| `merge_note` | **衍生** 🔒 | 由合併鍵形狀決定（未分類／C/S/A 未知→單獨列） |
+| `arts` | **衍生** 🔒 | 同群 ART 清單（群鍵見下） |
+| `manual_ambiguous` | **衍生** 🔒 | 該 (LEAN,鞋名) 分列後 >1 列 → 舊手填值無法對應 → 前端鎖住手填格 |
+| **群鍵**（不是欄，是規則）| — | `('M', model_id, (C,S,A))` ／ `('M?', model_id, art)` ／ `('U', art)` |
+
+★**`ds02_fob.model_no` 是 Model 的來源檔**（D-54③「先挖原始檔」）：真形狀庫實得 **art→model_no 零衝突**、
+1903 列全有 C/S/A、**251 個鞋名 → 682 個 Model（88 個鞋名對到多個 Model）** ＝ 同名異 Model 的直接證據。
+★`derive_models_from_fob` 只**補**空的歸屬（`model_id IS NULL`），**永不覆蓋人指派過的**；每筆寫 `model_transfer_log`（可逆）。
+★**手填值不猜、不平均分、不複製**：分列後對不上的一律留空並鎖住（憑空多出的人力看起來完全正常，那正是要防的）。
+
 ---
 
 ## 現狀比對（工單第 3 項）

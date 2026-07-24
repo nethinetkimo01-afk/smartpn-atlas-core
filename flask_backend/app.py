@@ -2008,6 +2008,23 @@ def bianche_model_manual():
         d.get('manager_mp'), d.get('headcount'), d.get('updated_by', '')
     ))
 
+@app.route('/api/bianzhi/group_manual', methods=['POST'])
+def bianzhi_group_manual():
+    """編製表手填值（協理給／編制）——**以合併群鍵為鍵**（M023；取數鍵＝Model 的配套）。
+
+    ★舊端點 `/api/bianche/model_manual`（以鞋型名為鍵）保留不動：舊資料還要對帳。
+      但前端自此改打本端點——鞋型名已不是鍵，繼續用它存會讓同名多列互相覆蓋。
+    """
+    err = _require_manager()          # GATE-1：編制表寫入 → manager+
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.set_bianzhi_group_manual(
+        d.get('lean'), d.get('group_key', ''), d.get('month', '2026-06'),
+        d.get('manager_mp'), d.get('headcount'),
+        d.get('updated_by') or u.get('username', '')
+    ))
+
 @app.route('/api/bianche/dept/<dept>', methods=['GET'])
 def bianche_dept(dept):
     return jsonify(db.get_bianche_dept(dept, request.args.get('month', '2026-06')))
@@ -2287,6 +2304,21 @@ def api_model_create():
 @app.route('/api/model/<int:model_id>/arts', methods=['GET'])
 def api_model_arts(model_id):
     return jsonify(db.get_model_arts(model_id))  # 登入由全域 before_request 守門
+
+@app.route('/api/model/derive_from_fob', methods=['POST'])
+def api_model_derive_from_fob():
+    """從 DS-02 報價表挖 Model↔ART 對照並落格（D-54③「先挖原始檔，缺才問 Jim」）。
+
+    ★manager 守門 + 留痕（model_transfer_log），且**不覆蓋任何已被人指派過的歸屬**——
+      自動流程覆蓋人的決定，會讓「Jim 搬過的」和「程式猜的」長得一模一樣（D-25 要防的形狀）。
+    ★`dry_run=true` 只算不寫，供先看影響面再決定。
+    """
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.derive_models_from_fob(user=u.get('username', '') or 'manager',
+                                             dry_run=bool(d.get('dry_run'))))
 
 @app.route('/api/ie/transfer_art', methods=['POST'])
 def api_transfer_art():

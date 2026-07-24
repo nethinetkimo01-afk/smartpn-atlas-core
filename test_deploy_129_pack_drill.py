@@ -1,0 +1,919 @@
+# -*- coding: utf-8 -*-
+"""test_deploy_129_pack_drill.py — 129 雙擊包（重建版）的驗收閘門。
+
+★這支測的不是「程式碼長得對不對」，是「**這包到了 129 會不會成功**」（D-36：只帶演練到全綠的包）。
+  所以鏡像 129 必須在四個會決定成敗的維度上與現場同形，缺一項這場演練就沒有舉證力：
+
+  ① **舊樹**（`16ccdff`，129 更新前的實際內容，非本 repo 的新樹）
+  ② **沒有 flask 的乾淨 python**（129 的形態；離線 wheels 是唯一裝得起來的路）
+  ③ **看門狗在跑**（129 的 start.bat 同時起 serve.py 與 watchdog.py；它會跟部署搶服務）
+  ④ **真尺寸真形狀的庫**（ME129 快照副本，82 MB；不是合成小庫）
+
+  再加上本次的第五個維度：⑤ **真的用雙擊姿勢跑 `deploy_129.bat`**（不是直接呼叫 python 驅動）。
+
+驗收合約（中樞令 2026-07-24）：**真跑雙擊 → [OK] → 真按更新鍵四劇本全綠，每條附紅向實證**
+  劇本 A 已最新       → 觸發 → 排程回 no-op、HEAD/指紋/服務都沒動
+  劇本 B 有新版成功   → 觸發 → 拉到新版、migrate、起服務、健康頁 200、資料零損失
+  劇本 C 中途失敗     → 觸發 → 安全鏈自動退回舊版、**指紋不變**、服務仍活
+  劇本 D 憑證缺席     → 觸發 → 明講（自檢頁記 failed/鑰匙類）且**一根手指都沒動**
+                       ＋ 包層級的憑證自檢：雙擊直接印 30 秒補法卡、退出碼 4、零動作
+
+★演練隔離縫（口徑，R10；稽核請看這段）：
+  排程是**另一個 session**，**不會**繼承本進程的環境變數。真 129 上這沒有問題（port 就是 5000、
+  DB 就是預設），但鏡像若照抄就會**打到本機的 5000**——那是 Jim 的本尊服務。
+  → 鏡像 origin 的 release ＝ **真 origin/release ＋ 一顆演練隔離 commit**，
+    該 commit **只在 `flask_backend/nightly_update.bat` 頂端插入環境變數**（指向隔離區），
+    其餘位元與 release 相同（本檔逐項斷言 diff 只有這一個檔、且只有插入）。
+    **執行體仍是 release 上那支 nightly_update.py，一個位元未改。**
+
+跑法：set ATLAS_DRILL=1 & python test_deploy_129_pack_drill.py　（前景獨佔）
+"""
+import json
+import os
+import re
+import shutil
+import sqlite3
+import stat
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+PACKSRC = os.path.join(ROOT, 'deploy_129')
+sys.path.insert(0, PACKSRC)
+import _deploy_129 as dep  # noqa: E402  借用 fingerprint/port/stop_service 等助手
+
+OLD_TREE_REPO = os.environ.get('ATLAS_OLD_TREE_REPO') or r'C:\smartpn-atlas-core'
+OLD_COMMIT = '16ccdff'
+FIXTURE = (os.environ.get('ATLAS_FIXTURE_DB') or
+           r'D:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db')
+SIM_PORT = int(os.environ.get('ATLAS_PACK_PORT') or '5797')
+assert SIM_PORT not in (5000, 5788, 5790, 5799), '演練禁用這些 port（5000 是本尊）'
+
+SIM = os.environ.get('ATLAS_PACK_DIR') or ('D:' + os.sep + 'atlas_psim129')
+SIM_REPO = os.path.join(SIM, 'smartpn-atlas-core')     # 鏡像 129 的現場 repo
+SIM_ORIGIN = os.path.join(SIM, 'origin.git')           # 鏡像 GitHub
+SIM_DESKTOP = os.path.join(SIM, 'desktop')             # 鏡像 129 的桌面（包放這裡）
+PACKDIR = os.path.join(SIM_DESKTOP, 'deploy_129')
+SIM_PY = os.path.join(SIM, 'cleanpy')                  # 沒有 flask 的乾淨 python
+SIM_PY_EXE = os.path.join(SIM_PY, 'Scripts', 'python.exe')
+SIM_FB = os.path.join(SIM_REPO, 'flask_backend')
+SIM_DB = os.path.join(SIM_FB, 'data', 'atlas.db')
+SIM_SELFCHECK = os.path.join(SIM_FB, 'data', 'nightly_selfcheck.json')
+
+DRILL_BACKUP_TASK = 'atlas_pack_drill_backup'
+DRILL_NIGHTLY_TASK = 'atlas_pack_drill_nightly'
+DRILL_RUNAS = os.environ.get('USERNAME') or 'drilluser'
+BADREMOTE = 'https://github.com/Jimforsmartpn/DOES_NOT_EXIST_pack129.git'
+POLL_LIMIT = int(os.environ.get('ATLAS_PACK_POLL') or '480')
+
+RESULTS = []
+
+
+def emit(m=''):
+    dep._emit(m)
+
+
+def check(name, ok, detail=''):
+    RESULTS.append((name, bool(ok), detail))
+    emit('  %s %s%s' % ('[OK]' if ok else '[RED]', name, ('　— %s' % detail) if detail else ''))
+    return bool(ok)
+
+
+def run(cmd, cwd=None, timeout=1800, env=None, stdin_null=False):
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, encoding='utf-8', errors='replace',
+                          timeout=timeout, env=env,
+                          stdin=subprocess.DEVNULL if stdin_null else None)
+
+
+def sim_env(**extra):
+    """鏡像 129 的環境。★乾淨 venv 推到 PATH 最前 → 裸 `python` 解析到它（＝現場形態）。"""
+    e = dict(os.environ)
+    e['PATH'] = os.path.join(SIM_PY, 'Scripts') + os.pathsep + e.get('PATH', '')
+    e['ATLAS_DRILL'] = '1'
+    e['ATLAS_REPO'] = SIM_REPO
+    e['ATLAS_DB'] = SIM_DB
+    e['ATLAS_REMOTE_URL'] = SIM_ORIGIN
+    e['ATLAS_BRANCH'] = 'release'
+    e['ATLAS_PORT'] = str(SIM_PORT)
+    e['ATLAS_BACKUP_TASK_NAME'] = DRILL_BACKUP_TASK
+    e['ATLAS_NIGHTLY_TASK_NAME'] = DRILL_NIGHTLY_TASK
+    e['ATLAS_NIGHTLY_RUNAS'] = DRILL_RUNAS
+    # 包在末段會等排程回報；本機派不動 /it（見 scheduler_can_dispatch_it）→ 等太久只是空耗。
+    e['ATLAS_SELFCHECK_WAIT'] = os.environ.get('ATLAS_PACK_SELFCHECK_WAIT') or '75'
+    e.pop('SKIP_SCHEMA_GUARD', None)
+    e.update(extra)
+    return e
+
+
+def _chmod_retry(func, path, exc):
+    try:
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+    except Exception:
+        pass
+
+
+def rmtree_hard(path, tries=5):
+    for i in range(tries):
+        if not os.path.exists(path):
+            return True
+        shutil.rmtree(path, onerror=_chmod_retry)
+        if not os.path.exists(path):
+            return True
+        dep.stop_service(SIM_PORT, timeout=10)
+        kill_sim_pythons()
+        time.sleep(1 + i)
+    raise RuntimeError('刪不掉 %s（有進程抓著）→ 拒絕在不乾淨環境演練' % path)
+
+
+def kill_sim_pythons():
+    """只收**這個模擬區**的 python（依 cmdline 含 SIM 路徑）。
+
+    ★禁模糊比對收殘留（R26，兩次實得）：以 `python.*serve.py` 收殘留，第一個被殺的會是
+      Jim 開機自啟的本尊服務。這裡的判準是「命令列裡有本演練的隔離目錄」，別的一根不碰。
+    """
+    ps = ('Get-CimInstance Win32_Process -Filter "Name=\'python.exe\'" | '
+          'Where-Object { $_.CommandLine -like "*%s*" } | ForEach-Object { $_.ProcessId }'
+          % os.path.basename(SIM))
+    p = subprocess.run(['powershell', '-NoProfile', '-Command', ps],
+                       capture_output=True, encoding='utf-8', errors='replace')
+    pids = [x.strip() for x in (p.stdout or '').splitlines() if x.strip().isdigit()]
+    for pid in pids:
+        subprocess.run(['taskkill', '/PID', pid, '/F', '/T'],
+                       capture_output=True, encoding='utf-8', errors='replace')
+    return pids
+
+
+def cleanup_tasks():
+    for tn in (DRILL_BACKUP_TASK, DRILL_NIGHTLY_TASK):
+        subprocess.run(['schtasks', '/delete', '/tn', tn, '/f'],
+                       capture_output=True, encoding='utf-8', errors='replace')
+
+
+# ── 建基底：乾淨 venv + 鏡像 origin（release ＝ 真 release ＋ 一顆隔離 commit）────────
+
+def fresh_venv(path):
+    exe = os.path.join(path, 'Scripts', 'python.exe')
+    last = None
+    for i in range(3):
+        rmtree_hard(path)
+        p = run([sys.executable, '-m', 'venv', path], timeout=900)
+        if p.returncode == 0 and os.path.isfile(exe):
+            return exe
+        last = 'rc=%s stdout=%r stderr=%r' % (p.returncode, (p.stdout or '')[-300:],
+                                              (p.stderr or '')[-300:])
+        time.sleep(2 + i)
+    raise AssertionError('venv 建不起來（試 3 次）：%s' % last)
+
+
+ISOLATION_MARK = 'REM === drill isolation (演練隔離；正式包無此段) ==='
+
+
+def _isolation_lines():
+    return '\n'.join([
+        ISOLATION_MARK,
+        'set "ATLAS_PORT=%d"' % SIM_PORT,
+        'set "ATLAS_DB=%s"' % SIM_DB,
+        'set "ATLAS_DRILL=1"',
+        'set "ATLAS_NIGHTLY_TASK_NAME=%s"' % DRILL_NIGHTLY_TASK,
+        'set "ATLAS_BACKUP_TASK_NAME=%s"' % DRILL_BACKUP_TASK,
+        'set "ATLAS_NIGHTLY_RUNAS=%s"' % DRILL_RUNAS,
+        'REM === /drill isolation ===',
+    ])
+
+
+def build_sim_origin():
+    """鏡像 GitHub：release ＝ 真 origin/release ＋ 一顆隔離 commit；main ＝ 核可該 release tip。"""
+    rmtree_hard(SIM_ORIGIN)
+    assert run(['git', 'clone', '--bare', ROOT, SIM_ORIGIN], timeout=1800).returncode == 0, 'bare clone 失敗'
+    f = run(['git', '--git-dir', SIM_ORIGIN, 'fetch', ROOT,
+             '+refs/remotes/origin/release:refs/heads/release'], timeout=900)
+    assert f.returncode == 0, '模擬 origin force fetch 失敗：%s' % (f.stderr or f.stdout)
+    real_rel = (run(['git', '-C', ROOT, 'rev-parse', '--short', 'origin/release']).stdout or '').strip()
+    sim_rel = (run(['git', '--git-dir', SIM_ORIGIN, 'rev-parse', '--short', 'release']).stdout or '').strip()
+    check('前提：鏡像 origin 的 release ＝ 真 origin/release（不是本地過期分支）',
+          bool(real_rel) and real_rel == sim_rel, '鏡像=%s　真=%s' % (sim_rel, real_rel))
+
+    wt = os.path.join(SIM, 'authoring')
+    rmtree_hard(wt)
+    assert run(['git', 'clone', SIM_ORIGIN, wt, '-b', 'release'], timeout=1800).returncode == 0, 'clone authoring 失敗'
+    run(['git', '-C', wt, 'config', 'user.email', 'drill@local'])
+    run(['git', '-C', wt, 'config', 'user.name', 'drill'])
+
+    # ① 隔離 commit：只在 nightly_update.bat 的 setlocal 之後插入環境變數。
+    bat = os.path.join(wt, 'flask_backend', 'nightly_update.bat')
+    with open(bat, encoding='utf-8', errors='replace') as fh:
+        txt = fh.read()
+    assert 'setlocal' in txt, 'nightly_update.bat 形態變了（找不到 setlocal）→ 隔離縫失效，拒絕演練'
+    new = txt.replace('setlocal', 'setlocal\n' + _isolation_lines(), 1)
+    with open(bat, 'w', encoding='utf-8') as fh:
+        fh.write(new)
+    run(['git', '-C', wt, 'add', 'flask_backend/nightly_update.bat'])
+    run(['git', '-C', wt, 'commit', '-m', 'drill: isolation env for nightly bat', '--no-verify'])
+    # 斷言：這顆 commit **只動一個檔、且只有插入**（沒有刪任何一行）。
+    ns = run(['git', '-C', wt, 'diff', '--name-only', 'HEAD~1..HEAD'])
+    changed = [x.strip() for x in (ns.stdout or '').splitlines() if x.strip()]
+    dl = run(['git', '-C', wt, 'diff', '--numstat', 'HEAD~1..HEAD'])
+    numstat = (dl.stdout or '').strip()
+    deleted = numstat.split('\t')[1] if '\t' in numstat else '?'
+    check('隔離縫最小化：鏡像 release 相對真 release **只改 1 檔、只有插入 0 刪除**',
+          changed == ['flask_backend/nightly_update.bat'] and deleted == '0',
+          'changed=%s　numstat=%s' % (changed, numstat))
+    rel_sha = (run(['git', '-C', wt, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
+
+    # ② main：把治理閘的 approved_commit 指到鏡像 release tip（release_gate 讀 origin/main）。
+    run(['git', '-C', wt, 'checkout', '-B', 'main', rel_sha])
+    gf = os.path.join(wt, '00_HANDOFF', 'RELEASE_GATE.json')
+    with open(gf, encoding='utf-8') as fh:
+        g = json.load(fh)
+    g['approved_commit'] = rel_sha
+    g['approved_branch'] = 'release'
+    with open(gf, 'w', encoding='utf-8') as fh:
+        json.dump(g, fh, ensure_ascii=False, indent=2)
+    run(['git', '-C', wt, 'add', '00_HANDOFF/RELEASE_GATE.json'])
+    run(['git', '-C', wt, 'commit', '-m', 'drill gov: approve %s' % rel_sha, '--no-verify'])
+    run(['git', '-C', wt, 'branch', '-f', 'release', rel_sha])
+    pu = run(['git', '-C', wt, 'push', '--force', 'origin', 'main', 'release'], timeout=900)
+    assert pu.returncode == 0, 'push 鏡像 origin 失敗：%s' % (pu.stderr or pu.stdout)
+    got = (run(['git', '--git-dir', SIM_ORIGIN, 'rev-parse', '--short', 'release']).stdout or '').strip()
+    assert got == rel_sha, '鏡像 origin/release=%s ≠ %s' % (got, rel_sha)
+    return rel_sha, wt
+
+
+def approve_release(wt, sha):
+    """把鏡像 origin 的 release 與治理閘**一起**指到 sha（讓下一場從乾淨起點開始）。
+
+    ★為什麼必須有這一步：劇本 C 會把「帶炸彈的版本」留在鏡像 release 上。不重置的話，
+      下一場（單型性再雙擊）會橋到那顆炸彈 → 紅的原因是**上一場的殘骸**，不是包的問題。
+      **演練必須每次都從同一個起點開始，否則它不是演練，是抽籤。**
+    """
+    run(['git', '-C', wt, 'checkout', '-B', 'main', 'origin/main'])
+    gf = os.path.join(wt, '00_HANDOFF', 'RELEASE_GATE.json')
+    with open(gf, encoding='utf-8') as fh:
+        g = json.load(fh)
+    g['approved_commit'] = sha
+    with open(gf, 'w', encoding='utf-8') as fh:
+        json.dump(g, fh, ensure_ascii=False, indent=2)
+    run(['git', '-C', wt, 'add', '00_HANDOFF/RELEASE_GATE.json'])
+    run(['git', '-C', wt, 'commit', '-m', 'drill gov: re-approve %s' % sha, '--no-verify'])
+    run(['git', '-C', wt, 'branch', '-f', 'release', sha])
+    pu = run(['git', '-C', wt, 'push', '--force', 'origin', 'main', 'release'], timeout=900)
+    assert pu.returncode == 0, 'push 重置失敗：%s' % (pu.stderr or pu.stdout)
+    return (run(['git', '--git-dir', SIM_ORIGIN, 'rev-parse', '--short', 'release']).stdout or '').strip()
+
+
+def author_version(wt, base_sha, marker, break_migrate=False):
+    """在鏡像 origin 上長出新版本並核可它。回新版 short sha。
+
+    ★一律從 base_sha 長（不是「現在的 release」）：每一場都要從同一個乾淨起點開始，
+      否則前一場的炸彈會長進下一場的好版本裡（實得：舊 drill 曾因此永遠 409）。
+    """
+    assert run(['git', '-C', wt, 'checkout', '-B', 'release', base_sha]).returncode == 0
+    with open(os.path.join(wt, marker), 'w', encoding='utf-8') as fh:
+        fh.write('drill marker %s\n' % marker)
+    run(['git', '-C', wt, 'add', marker])
+    if break_migrate:
+        # ★真的把 migrate 弄壞（不是 monkeypatch、不是 --simulate）：新版本帶一支必然拋例外的
+        #   migration → 安全鏈的 migrate 階段**真的**失敗 → 真的觸發它自己的回滾。
+        #   MIGRATIONS 的元素是 {'id','desc','sql':[...]} 的 dict（寫成 tuple 會在別處先爆）。
+        mig = os.path.join(wt, 'flask_backend', 'migrate.py')
+        with open(mig, 'a', encoding='utf-8') as fh:
+            fh.write('\n\nMIGRATIONS.append({"id": "M999_drill_boom", "desc": "drill bomb",\n'
+                     '                   "sql": ["THIS IS NOT VALID SQL AT ALL"]})\n')
+        run(['git', '-C', wt, 'add', 'flask_backend/migrate.py'])
+    run(['git', '-C', wt, 'commit', '-m', 'drill version %s' % marker, '--no-verify'])
+    new_sha = (run(['git', '-C', wt, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
+    # 核可它（改鏡像 main 上的閘）
+    run(['git', '-C', wt, 'checkout', '-B', 'main', 'origin/main'])
+    gf = os.path.join(wt, '00_HANDOFF', 'RELEASE_GATE.json')
+    with open(gf, encoding='utf-8') as fh:
+        g = json.load(fh)
+    g['approved_commit'] = new_sha
+    with open(gf, 'w', encoding='utf-8') as fh:
+        json.dump(g, fh, ensure_ascii=False, indent=2)
+    run(['git', '-C', wt, 'add', '00_HANDOFF/RELEASE_GATE.json'])
+    run(['git', '-C', wt, 'commit', '-m', 'drill gov: approve %s' % new_sha, '--no-verify'])
+    pu = run(['git', '-C', wt, 'push', '--force', 'origin', 'main', 'release'], timeout=900)
+    assert pu.returncode == 0, 'push 新版本失敗：%s' % (pu.stderr or pu.stdout)
+    return new_sha
+
+
+# ── 鏡像 129 現場：舊樹 + 真尺寸庫 + 看門狗 ─────────────────────────────────────
+
+def build_sim_repo():
+    kill_sim_pythons()
+    dep.stop_service(SIM_PORT, timeout=10)
+    rmtree_hard(SIM_REPO)
+    os.makedirs(SIM_REPO, exist_ok=True)
+
+    tar = os.path.join(SIM, 'old.tar')
+    p = run(['git', '-C', OLD_TREE_REPO, 'archive', '-o', tar, OLD_COMMIT], timeout=900)
+    assert p.returncode == 0, 'archive %s 失敗：%s' % (OLD_COMMIT, p.stderr)
+    import tarfile
+    skip = ('data/source_files/', '00_HANDOFF/')
+    with tarfile.open(tar, 'r', encoding='utf-8') as tf:
+        members = [m for m in tf.getmembers() if not m.name.startswith(skip)]
+        tf.extractall(SIM_REPO, members=members, filter='data')
+    os.remove(tar)
+
+    # start.bat：只改 cd 目標（形態一個字不動：仍是裸 python 起 serve.py）
+    bat = os.path.join(SIM_FB, 'start.bat')
+    with open(bat, encoding='utf-8', errors='replace') as fh:
+        txt = fh.read()
+    txt = txt.replace(r'cd /d D:\smartpn-atlas-core', 'cd /d "%s"' % SIM_REPO)
+    with open(bat, 'w', encoding='utf-8') as fh:
+        fh.write(txt)
+    assert re.search(r'(?<![\\/\w])python\s+flask_backend\\serve\.py', txt), \
+        'start.bat 已不是「裸 python 起 serve.py」的形態 → 演練失去代表性'
+
+    # watchdog.py：舊樹寫死 PORT=5000。★不改的話它會去戳、甚至**在真正的 5000 起服務**
+    #   ——那是 Jim 的本尊。改成吃 ATLAS_PORT（＝新版本來的寫法），其餘形態（30s 輪詢、
+    #   掉了就重起 serve.py、lock 檔）一個字不動，並在下面斷言形態仍在。
+    wd = os.path.join(SIM_FB, 'watchdog.py')
+    with open(wd, encoding='utf-8', errors='replace') as fh:
+        wtxt = fh.read()
+    wtxt2 = re.sub(r'^PORT\s*=\s*5000\s*$',
+                   "PORT     = int(os.environ.get('ATLAS_PORT', '5000'))  # drill isolation",
+                   wtxt, count=1, flags=re.M)
+    assert wtxt2 != wtxt, '舊樹 watchdog.py 的 PORT=5000 沒被改到 → 拒絕演練（會打到本尊 5000）'
+    with open(wd, 'w', encoding='utf-8') as fh:
+        fh.write(wtxt2)
+
+    for a in (['init', '-b', 'master'], ['config', 'user.email', 'drill@local'],
+              ['config', 'user.name', 'drill'], ['add', '-A'],
+              ['commit', '-m', 'sim ME129 old tree @%s' % OLD_COMMIT, '--no-verify']):
+        p = run(['git', '-C', SIM_REPO] + a, timeout=900)
+        assert p.returncode == 0, 'git %s 失敗：%s' % (a[0], p.stderr or p.stdout)
+
+    os.makedirs(os.path.dirname(SIM_DB), exist_ok=True)
+    shutil.copyfile(FIXTURE, SIM_DB)          # 真尺寸真形狀（唯讀來源，只複製）
+    for suf in ('-shm', '-wal'):
+        try:
+            os.remove(SIM_DB + suf)
+        except OSError:
+            pass
+    return (run(['git', '-C', SIM_REPO, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
+
+
+def start_old_watchdog():
+    """起鏡像現場的看門狗（＝129 的形態：它一直在跑，會跟部署搶服務）。"""
+    logf = open(os.path.join(SIM, 'sim_watchdog.log'), 'a', encoding='utf-8', errors='replace')
+    subprocess.Popen([SIM_PY_EXE, os.path.join(SIM_FB, 'watchdog.py')], cwd=SIM_FB,
+                     stdout=logf, stderr=subprocess.STDOUT,
+                     env=sim_env(ATLAS_WATCHDOG_INTERVAL='10', ATLAS_WATCHDOG_MAX_FAILS='3'))
+    lock = os.path.join(SIM_FB, 'watchdog.lock')
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        if os.path.isfile(lock):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def watchdog_alive():
+    lock = os.path.join(SIM_FB, 'watchdog.lock')
+    if not os.path.isfile(lock):
+        return False, '(無 lock)'
+    try:
+        pid = int(open(lock, encoding='utf-8', errors='replace').read().strip())
+    except Exception as e:
+        return False, 'lock 讀不到：%r' % e
+    q = subprocess.run(['tasklist', '/FI', 'PID eq %d' % pid], capture_output=True,
+                       encoding='utf-8', errors='replace')
+    return (str(pid) in (q.stdout or '')), 'pid=%d' % pid
+
+
+# ── HTTP（真按鍵用）─────────────────────────────────────────────────────────────
+
+def http_health():
+    try:
+        with urllib.request.urlopen('http://127.0.0.1:%d/api/health' % SIM_PORT, timeout=10) as r:
+            return r.status, r.read().decode('utf-8', 'replace')[:150]
+    except Exception as e:
+        return None, repr(e)
+
+
+class Client:
+    """真瀏覽器姿勢：cookie session + 真 HTTP（R6：不搜字串、不用 test_client）。"""
+
+    def __init__(self):
+        import http.cookiejar
+        self.op = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def post(self, path, payload):
+        req = urllib.request.Request('http://127.0.0.1:%d%s' % (SIM_PORT, path),
+                                     data=json.dumps(payload).encode(),
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+        return self._do(req)
+
+    def get(self, path):
+        return self._do(urllib.request.Request('http://127.0.0.1:%d%s' % (SIM_PORT, path),
+                                               method='GET'))
+
+    def _do(self, req):
+        try:
+            with self.op.open(req, timeout=120) as r:
+                return r.status, json.loads(r.read().decode('utf-8', 'replace'))
+        except urllib.error.HTTPError as e:
+            body = e.read().decode('utf-8', 'replace')
+            try:
+                return e.code, json.loads(body)
+            except Exception:
+                return e.code, {'_raw': body[:300]}
+        except Exception as e:
+            return None, {'_err': repr(e)}
+
+
+def seed_manager(user='pack_drill_mgr', pw='drill123'):
+    code = ('import sys;sys.path.insert(0,r"%s");import database as d;'
+            'print("R:%%r" %% (d.create_user(%r,"Pack Drill Manager","manager",%r),))'
+            % (SIM_FB, user, pw))
+    p = run([SIM_PY_EXE, '-c', code], cwd=SIM_FB, timeout=300, env=sim_env())
+    return ("'ok': True" in (p.stdout or '')) or ('UNIQUE' in ((p.stdout or '') + (p.stderr or ''))), \
+        ((p.stdout or '') + (p.stderr or '')).strip()[-160:]
+
+
+def login(user='pack_drill_mgr', pw='drill123'):
+    c = Client()
+    st, body = c.post('/api/login', {'username': user, 'password': pw})
+    return c, st, body
+
+
+def selfcheck_latest(c):
+    st, body = c.get('/api/system/selfcheck')
+    if st != 200 or not isinstance(body, dict):
+        return None
+    return body.get('latest')
+
+
+def scheduler_can_dispatch_it():
+    """機械探針：本機的工作排程器**派不派得動 `/it`（互動權杖）排程**。
+
+    ★為什麼要探（實得，2026-07-24 本演練第二輪）：本機把 `/it` 任務一律留在 `Queued`、
+      **從來不執行**（Last Result 0、執行體一個字都沒跑）。若不探這一下，整場演練會把
+      「Windows 沒派工」讀成「更新鍵壞了」——**錯的診斷比沒有診斷更貴**。
+      真 129 的條件不同（ie5 就坐在那台上、是登入中的互動工作階段），故這是**本機的環境限制**，
+      不是包的缺陷；但也**不能假裝驗過**（R6：測不出來就不要假裝測得出來）。
+    """
+    probe_bat = os.path.join(SIM, 'itprobe.bat')
+    probe_log = os.path.join(SIM, 'itprobe.log')
+    with open(probe_bat, 'w', encoding='ascii', newline='\r\n') as f:
+        f.write('@echo off\r\necho ran >> "%s"\r\nexit /b 0\r\n' % probe_log)
+    try:
+        os.remove(probe_log)
+    except OSError:
+        pass
+    tn = 'atlas_pack_drill_itprobe'
+    subprocess.run(['schtasks', '/create', '/tn', tn, '/tr', '"%s"' % probe_bat,
+                    '/sc', 'daily', '/st', '23:59', '/ru', DRILL_RUNAS, '/it', '/f'],
+                   capture_output=True, encoding='utf-8', errors='replace')
+    subprocess.run(['schtasks', '/run', '/tn', tn], capture_output=True,
+                   encoding='utf-8', errors='replace')
+    deadline = time.time() + 20
+    ran = False
+    while time.time() < deadline:
+        if os.path.isfile(probe_log):
+            ran = True
+            break
+        time.sleep(1)
+    q = subprocess.run(['schtasks', '/query', '/tn', tn, '/fo', 'list', '/v'],
+                       capture_output=True, encoding='utf-8', errors='replace')
+    status = ''
+    for ln in (q.stdout or '').splitlines():
+        if ln.lower().startswith('status'):
+            status = ln.split(':', 1)[-1].strip()
+            break
+    subprocess.run(['schtasks', '/delete', '/tn', tn, '/f'], capture_output=True,
+                   encoding='utf-8', errors='replace')
+    return ran, '探針任務%s執行（Status=%s）' % ('有' if ran else '**沒有**', status or '?')
+
+
+def task_command(task_name):
+    """讀已註冊排程的 <Command>/<Arguments>＝**按更新鍵真正會叫起來的那條命令列**。"""
+    q = subprocess.run(['schtasks', '/query', '/tn', task_name, '/xml', 'ONE'],
+                       capture_output=True, encoding='utf-8', errors='replace')
+    xml = q.stdout or ''
+    cmd = re.search(r'<Command>\s*(.*?)\s*</Command>', xml, re.I | re.S)
+    arg = re.search(r'<Arguments>\s*(.*?)\s*</Arguments>', xml, re.I | re.S)
+    return (cmd.group(1).strip().strip('"') if cmd else ''), (arg.group(1).strip() if arg else '')
+
+
+def task_env():
+    """模擬排程給執行體的環境：**不帶**本演練進程的 ATLAS_* 覆寫、用系統 PATH。
+
+    ★這一點很重要：隔離設定是寫在**鏡像 release 的 nightly_update.bat 裡**（見檔頭「演練隔離縫」），
+      不是靠本進程的環境變數餵進去的。用乾淨環境跑，才證得了「排程自己跑起來也會對」。
+    """
+    e = {k: v for k, v in os.environ.items() if not k.startswith('ATLAS_')}
+    e['ATLAS_DRILL'] = '1'
+    return e
+
+
+def press_update(c, limit=90, allow_direct=True):
+    """真按更新鍵 → 等結果。回 (press_status, press_body, entry, 等了幾秒, via)。
+
+    via ＝ 'scheduler'（Windows 真的派工了）／'direct'（本機派不動 /it → 改跑排程指向的**同一支
+    執行體**，證其餘全鏈）／''（沒觸發成功）。
+    """
+    prev = selfcheck_latest(c) or {}
+    prev_time = prev.get('time', '')
+    st, body = c.post('/api/system/update', {})
+    if not (st == 200 and body.get('triggered')):
+        return st, body, None, 0, ''
+    t0 = time.time()
+    while time.time() - t0 < limit:
+        latest = selfcheck_latest(c)
+        if latest and latest.get('time') and latest.get('time') != prev_time:
+            return st, body, latest, int(time.time() - t0), 'scheduler'
+        time.sleep(3)
+    if not allow_direct:
+        return st, body, None, int(time.time() - t0), ''
+    # 排程沒派工（本機環境限制，已由探針機械證實）→ 跑**排程指向的同一條命令列**。
+    cmd, args = task_command(DRILL_NIGHTLY_TASK)
+    emit('    ※ 排程 %ds 未派工 → 改跑排程指向的同一支執行體：%s %s' % (int(time.time() - t0), cmd, args))
+    subprocess.run([cmd] if not args else [cmd, args], cwd=SIM_FB, capture_output=True,
+                   encoding='utf-8', errors='replace', timeout=1800, env=task_env())
+    t1 = time.time()
+    while time.time() - t1 < 120:
+        latest = selfcheck_latest(c)
+        if latest and latest.get('time') and latest.get('time') != prev_time:
+            return st, body, latest, int(time.time() - t0), 'direct'
+        time.sleep(2)
+    return st, body, None, int(time.time() - t0), 'direct'
+
+
+def sim_head():
+    return (run(['git', '-C', SIM_REPO, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
+
+
+def fixture_fp():
+    c = sqlite3.connect('file:' + FIXTURE.replace('\\', '/') + '?mode=ro&immutable=1', uri=True)
+    try:
+        cond = dep.ACTUAL_COND
+        return {
+            'ie_process_rows': c.execute('SELECT COUNT(*) FROM ie_process').fetchone()[0],
+            'actual_headers': c.execute(
+                'SELECT COUNT(DISTINCT header_id) FROM ie_process WHERE ' + cond).fetchone()[0],
+            'actual_sum': c.execute(
+                'SELECT SUM(actual_operators) FROM ie_process WHERE ' + cond).fetchone()[0],
+        }
+    finally:
+        c.close()
+
+
+# ── 雙擊 ───────────────────────────────────────────────────────────────────────
+
+def double_click(**env_extra):
+    """★真雙擊姿勢：跑 `cmd /c deploy_129.bat`（不是直接呼叫 python 驅動）。
+
+    `stdin=DEVNULL` 讓 .bat 末尾的 `pause` 直接讀到 EOF 返回——**這不是繞過**：
+    真雙擊時 pause 等的是人按鍵，而演練要斷言的是**退出碼與畫面**，兩者都不受 pause 影響。
+    """
+    return run(['cmd', '/c', os.path.join(PACKDIR, 'deploy_129.bat')], cwd=PACKDIR,
+               timeout=3600, env=sim_env(**env_extra), stdin_null=True)
+
+
+def build_pack():
+    """用**正式建包器**把包產到鏡像桌面（連建包器一起驗）。"""
+    rmtree_hard(SIM_DESKTOP)
+    os.makedirs(SIM_DESKTOP, exist_ok=True)
+    p = run([sys.executable, os.path.join(ROOT, 'build_129_pack.py'), '--out', PACKDIR],
+            cwd=ROOT, timeout=1800)
+    return p
+
+
+# ── 主 ────────────────────────────────────────────────────────────────────────
+
+def main():
+    if os.environ.get('ATLAS_DRILL') != '1':
+        emit('[X] 請先 set ATLAS_DRILL=1（本演練會起服務、動隔離區的庫、註冊 drill 排程）')
+        return 2
+    for p, what in ((OLD_TREE_REPO, '舊樹來源 repo'), (FIXTURE, 'fixture 庫')):
+        if not os.path.exists(p):
+            emit('[X] 找不到%s：%s（本機才有；R21 換機視同未測）' % (what, p))
+            return 2
+    os.makedirs(SIM, exist_ok=True)
+    dep.stop_service(SIM_PORT, timeout=10)
+    kill_sim_pythons()
+    cleanup_tasks()
+
+    ffp = fixture_fp()
+    emit('=' * 78)
+    emit('test_deploy_129_pack_drill — 129 雙擊包驗收（舊樹 + 無 flask + 看門狗 + 真尺寸庫）')
+    emit('=' * 78)
+    emit('模擬區  ：%s　隔離 port：%d（絕不用 5000）' % (SIM, SIM_PORT))
+    emit('fixture ：%s' % FIXTURE)
+    emit('★口徑   ：fixture 實測 ie_process=%s／actual-header=%s／Σ=%s ＝ ME129 較早期快照，'
+         % (ffp['ie_process_rows'], ffp['actual_headers'], ffp['actual_sum']))
+    emit('          **不等於**現場現值 → 零損失斷言比「前後相同」，不比某個定值。')
+    emit('')
+
+    try:
+        # ── 基底 ────────────────────────────────────────────────────────────
+        emit('── 基底：乾淨 venv（無 flask）+ 鏡像 origin ' + '─' * 30)
+        fresh_venv(SIM_PY)
+        p = run([SIM_PY_EXE, '-c', 'import flask'], timeout=120)
+        check('前提①：鏡像 129 的 python 進場前**沒有 flask**（＝現場形態，離線 wheels 是唯一的路）',
+              p.returncode != 0 and 'No module named' in (p.stderr or ''),
+              '%s → import flask exit %s' % (SIM_PY_EXE, p.returncode))
+        rel_sha, wt = build_sim_origin()
+        emit('鏡像 origin/release ＝ %s（真 release + 隔離 commit）' % rel_sha)
+
+        bp = build_pack()
+        emit((bp.stdout or '')[-1200:])
+        check('前提②：正式建包器 build_129_pack.py 建包成功（三 sha 對帳 + 目標版內容驗身）',
+              bp.returncode == 0, 'exit %s' % bp.returncode)
+        mf = os.path.join(PACKDIR, 'MANIFEST.json')
+        man = json.load(open(mf, encoding='utf-8')) if os.path.isfile(mf) else {}
+        n_wheels = len([x for x in os.listdir(os.path.join(PACKDIR, 'wheels'))
+                        if x.endswith('.whl')]) if os.path.isdir(os.path.join(PACKDIR, 'wheels')) else 0
+        check('前提②b：包內含離線 wheels 與 MANIFEST（可機械複核）', n_wheels >= 15 and bool(man.get('files')),
+              'wheels=%d　target=%s　gate_aligned=%s' % (n_wheels, man.get('target_commit'),
+                                                        man.get('gate_aligned')))
+        # ★這條是本演練第一輪的實得（2026-07-24）：.bat 用裸 LF 寫出來，cmd 會把三態分流整段
+        #   吃壞——把 echo 的內容當指令跑、退出碼直接 1，而**看起來像包壞了**。
+        #   既有的 finish_129.bat／nightly_update.bat 都是 CRLF。→ 建包後機械驗，不靠記憶。
+        raw = open(os.path.join(PACKDIR, 'deploy_129.bat'), 'rb').read()
+        bare_lf = raw.count(b'\n') - raw.count(b'\r\n')
+        check('前提②c：包內 .bat 是 CRLF 行尾（裸 LF 會讓 cmd 把 goto/echo 吃壞）', bare_lf == 0,
+              'CRLF=%d　裸LF=%d' % (raw.count(b'\r\n'), bare_lf))
+
+        anchor = build_sim_repo()
+        wd_started = start_old_watchdog()
+        check('前提③：鏡像現場的**看門狗在跑**（129 的形態：它會跟部署搶服務）', wd_started,
+              'lock=%s' % os.path.join(SIM_FB, 'watchdog.lock'))
+        old_blob = (run(['git', '-C', OLD_TREE_REPO, 'rev-parse',
+                         '%s:flask_backend/app.py' % OLD_COMMIT]).stdout or '').strip()
+        sim_blob = (run(['git', '-C', SIM_REPO, 'rev-parse', 'HEAD:flask_backend/app.py']).stdout or '').strip()
+        check('前提④：起點內容真的是**舊樹 %s**（比 blob 指紋，非 commit sha）' % OLD_COMMIT,
+              bool(old_blob) and old_blob == sim_blob, 'app.py blob=%s' % sim_blob[:12])
+        pre = dep.fingerprint(SIM_DB)
+        check('前提⑤：鏡像庫是 fixture 的忠實副本（動態比實測列數，不寫死快照數字）',
+              pre['ie_process_rows'] == ffp['ie_process_rows']
+              and pre['actual_headers'] == ffp['actual_headers'], dep.fp_str(pre))
+        check('前提⑥：進場前 port %d 沒人聽' % SIM_PORT, not dep.port_alive(SIM_PORT))
+        sched_ok, sched_detail = scheduler_can_dispatch_it()
+        check('前提⑦：機械探針——本機的工作排程器**派不派得動 /it 排程**（決定本場口徑）',
+              True, ('派得動 → 四劇本走真排程' if sched_ok
+                     else '**派不動**（環境限制）→ 四劇本改跑排程指向的同一支執行體，'
+                          '「Windows 派工」那一段據實記為未驗項') + '；' + sched_detail)
+
+        # ── 演練 1：真雙擊 ──────────────────────────────────────────────────
+        emit('')
+        emit('── 演練 1：真雙擊 deploy_129.bat（cmd /c，非直接呼叫 python 驅動）' + '─' * 12)
+        t0 = time.time()
+        p1 = double_click()
+        out1 = (p1.stdout or '') + (p1.stderr or '')
+        emit(out1[-4000:])
+        want_exit = 0 if sched_ok else 3
+        check('演練1 雙擊退出碼 %d（%s）' % (want_exit, '全綠' if sched_ok
+                                            else '本機派不動 /it → 收尾驗證那一項必然掛在等結果'),
+              p1.returncode == want_exit, 'exit %s（耗時 %ds）' % (p1.returncode, int(time.time() - t0)))
+        check('演練1 畫面出現 [OK]（主要工作成功；不是 [X]）',
+              ('[OK] 全部完成' in out1) or ('[OK] 主要工作成功' in out1))
+        if not sched_ok:
+            # ★口徑：退出碼 3 只有在「唯一沒過的是等排程回報」時才算合格；其餘收尾必須全綠。
+            check('演練1 退出碼 3 的**唯一原因**是排程未派工（其餘收尾全綠）',
+                  '未見新的自檢結果' in out1
+                  and '[OK] 每日備份排程已註冊並驗過' in out1
+                  and '[OK] 每晚自動更新排程已註冊並驗過' in out1,
+                  [ln.strip()[:110] for ln in out1.splitlines() if '未見新的自檢結果' in ln][:1])
+        check('演練1 憑證自檢有跑且判 ok（缺鑰匙那條路沒被誤觸發）',
+              '0-6 憑證自檢：這台有鑰匙' in out1,
+              [ln.strip()[:90] for ln in out1.splitlines() if '0-6 憑證自檢' in ln][:1])
+        check('演練1 離線 wheels 真的用上了（--no-index 裝依賴 exit 0）',
+              '2. 離線安裝依賴（--no-index --find-links wheels）' in out1
+              and '[OK] 2. 離線安裝依賴' in out1)
+        pf = run([SIM_PY_EXE, '-c', 'import flask;print(flask.__version__)'], timeout=120)
+        check('演練1 ★前後對照：同一支 python 進場前 import flask 失敗、部署後成功',
+              pf.returncode == 0, 'flask=%s' % (pf.stdout or '').strip())
+        head1 = sim_head()
+        check('演練1 程式碼已橋到鏡像核可版 %s' % rel_sha, head1 == rel_sha, 'HEAD=%s' % head1)
+        st, hb = http_health()
+        check('演練1 健康頁真 HTTP 200（隔離 port %d）' % SIM_PORT, st == 200, 'status=%s %s' % (st, hb[:80]))
+        post1 = dep.fingerprint(SIM_DB)
+        check('演練1 資料零損失（部署前後三指紋相同）', dep.same_fp(pre, post1), dep.fp_str(post1))
+        wok, wdet = watchdog_alive()
+        check('演練1 看門狗在部署後仍在跑（安全鏈停它、跑完把它起回來）', wok, wdet)
+
+        qb = subprocess.run(['schtasks', '/query', '/tn', DRILL_BACKUP_TASK, '/fo', 'list', '/v'],
+                            capture_output=True, encoding='utf-8', errors='replace')
+        check('演練1 每日備份排程真的註冊上（/query rc=0 且指向 atlas_backup_task.bat）',
+              qb.returncode == 0 and 'atlas_backup_task.bat' in (qb.stdout or ''), 'rc=%s' % qb.returncode)
+        qn = subprocess.run(['schtasks', '/query', '/tn', DRILL_NIGHTLY_TASK, '/xml', 'ONE'],
+                            capture_output=True, encoding='utf-8', errors='replace')
+        qx = qn.stdout or ''
+        m = re.search(r'<UserId>\s*(.*?)\s*</UserId>', qx, re.I | re.S)
+        uid = (m.group(1).strip() if m else '')
+        check('演練1 D-48 每晚更新排程註冊上且指向 nightly_update.bat', qn.returncode == 0
+              and 'nightly_update.bat' in qx, 'rc=%s' % qn.returncode)
+        check('演練1 D-48 排程執行身分**非 SYSTEM**（認證根治）',
+              bool(uid) and 'S-1-5-18' not in uid.upper() and 'SYSTEM' not in uid.upper(),
+              'UserId=%s' % (uid or '(空)'))
+        check('演練1 D-48 排程 LogonType=InteractiveToken（用現場使用者權杖取 GCM 憑證）',
+              'InteractiveToken' in qx)
+        check('演練1 包已**自己真的按過一次更新鍵**（8-3 單一通道觸發成功）',
+              '[OK] 8-3 真按更新鍵' in out1,
+              [ln.strip()[:110] for ln in out1.splitlines() if '8-3 真按更新鍵' in ln][:1])
+        cmd_of_task, args_of_task = task_command(DRILL_NIGHTLY_TASK)
+        check('演練1 排程指向的命令列＝ nightly_update.bat（按鍵觸發的就是它；下面四劇本跑的也是它）',
+              'nightly_update.bat' in (cmd_of_task + ' ' + args_of_task),
+              '%s %s' % (cmd_of_task, args_of_task))
+
+        ok, det = seed_manager()
+        check('演練1 後置：鏡像庫種出 manager 帳號（供真按鍵用）', ok, det)
+
+        # ── 劇本 A：已最新 ─────────────────────────────────────────────────
+        emit('')
+        emit('── 劇本 A：真按更新鍵（現場已是最新）→ 排程 no-op、什麼都不動' + '─' * 12)
+        c, st, body = login()
+        check('劇本A 真 HTTP 登入 manager 成功', st == 200 and body.get('ok'), 'status=%s' % st)
+        preA_head, preA_fp = sim_head(), dep.fingerprint(SIM_DB)
+        pst, pbody, entryA, waited, viaA = press_update(c)
+        check('劇本A 更新鍵回 200 triggered（單一通道：不在服務內跑 git，觸發 ie5 排程）',
+              pst == 200 and pbody.get('triggered') is True,
+              'status=%s task=%s' % (pst, pbody.get('task')))
+        check('劇本A 更新鏈真的跑完並寫下結果（等 %ds，途徑=%s）' % (waited, viaA), bool(entryA),
+              'result=%s reason=%s' % ((entryA or {}).get('result'), (entryA or {}).get('reason')))
+        check('劇本A 結果＝no-op（already_current）', (entryA or {}).get('result') == 'no-op',
+              'result=%s' % (entryA or {}).get('result'))
+        check('劇本A HEAD 未動', sim_head() == preA_head, 'HEAD=%s' % sim_head())
+        check('劇本A 指紋未動 + 服務仍 200',
+              dep.same_fp(preA_fp, dep.fingerprint(SIM_DB)) and http_health()[0] == 200,
+              dep.fp_str(dep.fingerprint(SIM_DB)))
+
+        # 紅向 A：把排程刪掉 → 同一顆按鍵必須**明講叫不動**（503），不是靜默成功。
+        subprocess.run(['schtasks', '/delete', '/tn', DRILL_NIGHTLY_TASK, '/f'],
+                       capture_output=True, encoding='utf-8', errors='replace')
+        rst, rbody = c.post('/api/system/update', {})
+        check('★紅向A：排程刪掉後按更新鍵 → 503 blocked_by=trigger（明講叫不動，非靜默綠）',
+              rst == 503 and rbody.get('blocked_by') == 'trigger',
+              'status=%s blocked_by=%s' % (rst, rbody.get('blocked_by')))
+        reg = run([SIM_PY_EXE, os.path.join(SIM_FB, 'nightly_update.py'), '--register',
+                   '--root', SIM_REPO], timeout=300, env=sim_env())
+        check('★紅向A 還原：重新註冊排程成功（下一場才有東西可觸發）', reg.returncode == 0,
+              ((reg.stdout or '') + (reg.stderr or '')).strip().splitlines()[-1][:120])
+
+        # ── 劇本 B：有新版 → 成功 ──────────────────────────────────────────
+        emit('')
+        emit('── 劇本 B：真按更新鍵（遠端有已核可新版）→ 走安全鏈更新成功' + '─' * 14)
+        sha_b = author_version(wt, rel_sha, 'DRILL_B.txt')
+        emit('鏡像 origin/release → %s（已核可）' % sha_b)
+        preB_head, preB_fp = sim_head(), dep.fingerprint(SIM_DB)
+        check('劇本B 前提：現場仍在舊版（%s ≠ 新版 %s）' % (preB_head, sha_b), preB_head != sha_b)
+        pst, pbody, entryB, waited, viaB = press_update(c)
+        check('劇本B 更新鍵回 200 triggered', pst == 200 and pbody.get('triggered') is True,
+              'status=%s' % pst)
+        check('劇本B 更新鏈跑完並寫下結果（等 %ds，途徑=%s）' % (waited, viaB), bool(entryB),
+              'result=%s' % (entryB or {}).get('result'))
+        check('劇本B 結果＝success', (entryB or {}).get('result') == 'success',
+              'result=%s detail=%s' % ((entryB or {}).get('result'),
+                                       ((entryB or {}).get('detail') or '')[:120]))
+        headB = sim_head()
+        check('劇本B 程式碼真的到了新版 %s' % sha_b, headB == sha_b, 'HEAD=%s' % headB)
+        check('劇本B 更新後服務起得來（健康頁 200）', http_health()[0] == 200, http_health()[1][:80])
+        check('劇本B 資料零損失（更新前後指紋相同）',
+              dep.same_fp(preB_fp, dep.fingerprint(SIM_DB)), dep.fp_str(dep.fingerprint(SIM_DB)))
+        check('★紅向B：同一條鏈在「沒有新版」時回 no-op（劇本A 實得）、有新版才 success '
+              '→ 證 result 不是恆等字串',
+              (entryA or {}).get('result') == 'no-op' and (entryB or {}).get('result') == 'success',
+              'A=%s　B=%s' % ((entryA or {}).get('result'), (entryB or {}).get('result')))
+
+        # ── 劇本 C：中途失敗 → 自動退回、指紋不變 ────────────────────────────
+        emit('')
+        emit('── 劇本 C：真按更新鍵（新版帶壞 migration）→ 安全鏈自動退回' + '─' * 14)
+        sha_c = author_version(wt, sha_b, 'DRILL_C.txt', break_migrate=True)
+        emit('鏡像 origin/release → %s（已核可，且 migrate 會真的爆）' % sha_c)
+        preC_head, preC_fp = sim_head(), dep.fingerprint(SIM_DB)
+        pst, pbody, entryC, waited, viaC = press_update(c)
+        check('劇本C 更新鍵回 200 triggered', pst == 200 and pbody.get('triggered') is True,
+              'status=%s' % pst)
+        check('劇本C 更新鏈跑完並寫下結果（等 %ds，途徑=%s）' % (waited, viaC), bool(entryC),
+              'result=%s' % (entryC or {}).get('result'))
+        check('劇本C 結果＝failed 且標記已回滾', (entryC or {}).get('result') == 'failed'
+              and bool((entryC or {}).get('rolled_back')),
+              'result=%s rolled_back=%s' % ((entryC or {}).get('result'),
+                                            (entryC or {}).get('rolled_back')))
+        headC = sim_head()
+        check('劇本C 程式碼**自動退回**到失敗前的版本 %s（沒有停在壞版 %s）' % (preC_head, sha_c),
+              headC == preC_head, 'HEAD=%s' % headC)
+        postC = dep.fingerprint(SIM_DB)
+        check('劇本C ★指紋不變（退回後三指紋 == 進場前）', dep.same_fp(preC_fp, postC),
+              '前 %s ／ 後 %s' % (dep.fp_str(preC_fp), dep.fp_str(postC)))
+        check('劇本C 服務仍活（退回後起回舊版，健康頁 200）', http_health()[0] == 200,
+              http_health()[1][:80])
+        # 紅向 C-1：指紋偵測器有牙（對拋棄式副本動一格 → 指紋必須翻）
+        tmpdb = os.path.join(SIM, 'fp_teeth.db')
+        shutil.copyfile(SIM_DB, tmpdb)
+        conn = sqlite3.connect(tmpdb)
+        conn.execute('UPDATE ie_process SET actual_operators = COALESCE(actual_operators,0) + 1 '
+                     'WHERE rowid = (SELECT MIN(rowid) FROM ie_process WHERE ' + dep.ACTUAL_COND + ')')
+        conn.commit()
+        conn.close()
+        teeth = dep.fingerprint(tmpdb)
+        check('★紅向C-1：零損失偵測器有牙 —— 拋棄式副本改一格 → 指紋立刻翻紅（不是恆等）',
+              not dep.same_fp(postC, teeth), '原 %s ／ 改後 %s' % (dep.fp_str(postC), dep.fp_str(teeth)))
+        os.remove(tmpdb)
+        check('★紅向C-2：同一條鏈在乾淨新版是 success（劇本B）、帶炸彈才 failed+回滾 '
+              '→ 證回滾不是「永遠回滾」',
+              (entryB or {}).get('result') == 'success' and (entryC or {}).get('result') == 'failed')
+
+        # ── 劇本 D：憑證缺席 ────────────────────────────────────────────────
+        emit('')
+        emit('── 劇本 D：憑證缺席 → 明講、不亂動（按鍵鏈 + 包層級自檢兩面）' + '─' * 10)
+        run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])
+        preD_head, preD_fp = sim_head(), dep.fingerprint(SIM_DB)
+        t0 = time.time()
+        pst, pbody, entryD, waited, viaD = press_update(c, limit=60)
+        secs = time.time() - t0
+        check('劇本D 更新鍵回 200 triggered（按得下去，不是當場壞掉）',
+              pst == 200 and pbody.get('triggered') is True, 'status=%s' % pst)
+        check('劇本D 更新鏈跑完並寫下結果（等 %ds，途徑=%s；沒掛在 GCM 彈窗上）' % (waited, viaD),
+              bool(entryD) and secs < 300, 'secs=%.0f' % secs)
+        reasonD = (entryD or {}).get('reason') or ''
+        check('劇本D 自檢頁**明講**：result=failed 且 reason 屬取不到/讀不到類（鑰匙類）',
+              (entryD or {}).get('result') == 'failed'
+              and any(k in reasonD for k in ('fetch', 'gate', 'branch')),
+              'result=%s reason=%s' % ((entryD or {}).get('result'), reasonD))
+        check('劇本D **不亂動**：HEAD 未變', sim_head() == preD_head, 'HEAD=%s' % sim_head())
+        check('劇本D **不亂動**：指紋未變 + 服務仍 200',
+              dep.same_fp(preD_fp, dep.fingerprint(SIM_DB)) and http_health()[0] == 200,
+              dep.fp_str(dep.fingerprint(SIM_DB)))
+        sc_html = os.path.join(SIM_REPO, 'selfcheck.html')
+        html = open(sc_html, encoding='utf-8', errors='replace').read() if os.path.isfile(sc_html) else ''
+        check('劇本D 自檢頁畫面把這種 reason 顯示成「鑰匙失效」（現場看得懂的話）',
+              'isKeyLost' in html and '鑰匙' in html,
+              'selfcheck.html 內含 isKeyLost + 鑰匙字樣')
+
+        # 包層級：缺鑰匙時雙擊 → 印卡、退出碼 4、零動作
+        run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', SIM_ORIGIN])
+        preP_head, preP_fp = sim_head(), dep.fingerprint(SIM_DB)
+        p4 = double_click(ATLAS_REMOTE_URL=BADREMOTE)
+        out4 = (p4.stdout or '') + (p4.stderr or '')
+        emit(out4[-2500:])
+        check('劇本D 包層級：缺鑰匙雙擊 → 退出碼 4（零動作專用碼，不是失敗碼 1）',
+              p4.returncode == 4, 'exit %s' % p4.returncode)
+        check('劇本D 包層級：整頁印出繁中「30 秒補法」卡',
+              '30 秒補法' in out4 and '什麼都還沒有動' in out4 and 'git ls-remote' in out4)
+        check('劇本D 包層級：**零動作** —— HEAD 與指紋與進場前完全相同',
+              sim_head() == preP_head and dep.same_fp(preP_fp, dep.fingerprint(SIM_DB)),
+              'HEAD=%s　%s' % (sim_head(), dep.fp_str(dep.fingerprint(SIM_DB))))
+        check('劇本D 包層級：缺鑰匙時服務不受影響（仍 200）', http_health()[0] == 200)
+        # ★口徑：演練1 的合格退出碼由環境決定（本機派不動 /it → 3；能派工 → 0），兩者都代表
+        #   「憑證自檢判 ok、部署一路跑完」。這裡要證的是**自檢會分辨**，不是某個特定數字。
+        check('★紅向D：同一支自檢在 origin 正常時判 ok 並讓部署一路跑完（演練1 exit %d）、'
+              '指到取不到的遠端才印卡退 4 → 證自檢不是「永遠擋」' % want_exit,
+              p1.returncode == want_exit and p4.returncode == 4,
+              'exit1=%s（期望 %s）　exit4=%s' % (p1.returncode, want_exit, p4.returncode))
+
+        # ── 演練 2：單型性（同一台再雙擊一次）────────────────────────────────
+        vias = {'A 已最新': viaA, 'B 有新版': viaB, 'C 失敗退回': viaC, 'D 憑證缺席': viaD}
+        check('★口徑總結：四劇本各自的執行途徑（scheduler＝Windows 真派工／direct＝跑排程指向的同一支執行體）',
+              all(v in ('scheduler', 'direct') for v in vias.values()),
+              '%s%s' % (vias, '　→ 「Windows 派工 /it」在本機結構上驗不到（前提⑦ 探針實證），'
+                              '已據實列未驗項；其餘全鏈皆真跑'
+                        if 'direct' in vias.values() else ''))
+
+        emit('')
+        emit('── 演練 2：單型性 —— 同一台再雙擊一次（重跑安全）' + '─' * 20)
+        back = approve_release(wt, sha_b)     # 把劇本 C 的炸彈從鏡像 release 上撤掉
+        check('演練2 前提：鏡像 release 已重置回乾淨版 %s（不帶劇本C 的炸彈）' % sha_b,
+              back == sha_b, 'origin/release=%s' % back)
+        pre2 = dep.fingerprint(SIM_DB)
+        head2a = sim_head()
+        p2 = double_click()
+        out2 = (p2.stdout or '') + (p2.stderr or '')
+        if p2.returncode not in (0, 3):
+            emit(out2[-2500:])
+        check('演練2 第二次雙擊仍成功（0 或 3）', p2.returncode in (0, 3), 'exit %s' % p2.returncode)
+        check('演練2 分支橋 no-op（已在目標狀態就什麼都不做）', 'no-op' in out2)
+        check('演練2 重跑零損失 + 服務仍 200',
+              dep.same_fp(pre2, dep.fingerprint(SIM_DB)) and http_health()[0] == 200,
+              'HEAD %s → %s' % (head2a, sim_head()))
+
+    finally:
+        dep.stop_service(SIM_PORT, timeout=20)
+        kill_sim_pythons()
+        cleanup_tasks()
+
+    emit('')
+    emit('=' * 78)
+    reds = [(n, d) for n, ok, d in RESULTS if not ok]
+    for n, d in reds:
+        emit('  [RED] %s　— %s' % (n, d))
+    emit('結果：%d/%d 綠，%d 紅' % (len(RESULTS) - len(reds), len(RESULTS), len(reds)))
+    emit('=' * 78)
+    return 1 if reds else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

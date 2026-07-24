@@ -625,6 +625,31 @@ MIGRATIONS = [
             'CREATE INDEX IF NOT EXISTS idx_model_transfer_art ON model_transfer_log(art)',
         ]
     },
+    {
+        'id': 'M023',
+        'desc': ('編製表手填值改以**合併群鍵**為鍵（中樞令 2026-07-24：取數鍵＝Model）。'
+                 '★為什麼要新表而不是改舊表：舊 bianche_model_manual 的鍵是 (lean, 鞋型名, month)，'
+                 '而鞋型名**已不是鍵**（一個鞋名會依 Model 分成多列）→ 再用它存，多列會互相覆蓋，'
+                 '而且看起來完全正常。依 R2「只加不改」新建 bianzhi_group_manual，舊表原地保留'
+                 '（才有東西對帳、也回得去）；讀取時新表優先、舊值僅在該鞋名仍只有一列時沿用。'
+                 'group_key 由合併鍵決定：M:<model_key>|csa:c/s/a ／ M?:<model_key>|art:<art> ／ U:<art>。'
+                 'D-25：manager_mp/headcount 為源頭欄（人填，手填色底）；group_key 為衍生鍵（由資料算出）。'
+                 '★M 編號 M023：跨全部分支盤點後未占用（R19 跨分支唯一）。')
+        ,
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS bianzhi_group_manual (
+                lean       TEXT NOT NULL,
+                group_key  TEXT NOT NULL,
+                month      TEXT NOT NULL,
+                manager_mp REAL DEFAULT 0,
+                headcount  REAL DEFAULT 0,
+                updated_by TEXT DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (lean, group_key, month)
+            )''',
+            'CREATE INDEX IF NOT EXISTS idx_bzgm_month ON bianzhi_group_manual(month)',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):

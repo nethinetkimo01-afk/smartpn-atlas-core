@@ -73,6 +73,11 @@ body{font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;background:#FFFF
 .mval-strong{font-weight:700;color:#000000}
 .badge-outsource{background:#FFF3E0;color:#E65100;font-size:9px;padding:1px 5px;border-radius:3px;margin-left:4px;font-weight:600}
 .badge-noie{background:#F2F2F7;color:#8E8E93;font-size:9px;padding:1px 5px;border-radius:3px;margin-left:4px}
+/* 取數鍵＝Model（中樞令 2026-07-24）：Model 是鍵，鞋型名只是顯示 → 視覺上 Model 在前、較重 */
+.badge-model{background:#E8F0FE;color:#174EA6;font-size:10px;padding:1px 6px;border-radius:3px;margin-right:6px;font-weight:700;letter-spacing:.3px}
+.badge-model.src-fob{background:#F1F3F4;color:#5F6368;font-weight:600}
+.badge-unclassified{background:#FDECEA;color:#B71C1C;font-size:10px;padding:1px 6px;border-radius:3px;margin-right:6px;font-weight:700}
+.badge-solo{background:#FFF8E1;color:#8D6E00;font-size:9px;padding:1px 5px;border-radius:3px;margin-left:4px}
 </style>
 </head>
 <body>
@@ -549,7 +554,7 @@ function emptyDetailTable() {
     ⚠ 本月無 DS-04 排程訂單（未匯入）——請於上方流程①「⬆ 選檔上傳 DS-04」匯入後，此處即顯示各 LEAN 明細。
   </div>
   ${bzTableOpen()}<thead><tr>
-    <th class="left">鞋型 / ART</th><th>訂單量</th>
+    <th class="left">Model / 鞋型 / ART</th><th>訂單量</th>
     <th>裁斷</th><th>針車</th><th>成型</th><th>协理给</th><th>合計</th><th>編制</th>
     <th>外移P</th><th>外移Q</th><th>外移R</th><th>C2B</th>
   </tr></thead><tbody>
@@ -575,7 +580,7 @@ function renderLeanTable(lg) {
   // Task BZ-2：固定欄寬（共用 colgroup），跨 LEAN 完全對齊
   let h = `${bzTableOpen()}
     <thead><tr>
-      <th class="left">鞋型 / ART</th>
+      <th class="left">Model / 鞋型 / ART</th>
       <th>訂單量</th>
       <th>裁斷</th><th>針車</th><th>成型</th>
       <th title="协理给（手工）">协理给</th>
@@ -598,19 +603,32 @@ function renderLeanTable(lg) {
     const mp = (v, dflt='') => noLock
       ? `<td class="formula-cell" style="background:#FDECEA" title="${LOCK_TIP}"></td>`
       : `<td class="formula-cell">${fmtN(v) || dflt}</td>`;
+    // ★取數鍵＝Model（中樞令 2026-07-24）：Model 在前（藍徽章），鞋型名只是顯示；
+    //   未指派 Model → 紅色「未分類」徽章，且它**永遠自己一列**（不與任何列合併）。
+    const modelBadge = r.unclassified
+      ? `<span class="badge-unclassified" title="${esc(r.merge_note||'此 ART 尚未指派 Model → 獨立列出，不與任何列合併')}">未分類</span>`
+      : `<span class="badge-model ${r.model_source==='ds02_fob'?'src-fob':''}" title="取數鍵＝Model ${esc(r.model_key)}${r.model_source==='ds02_fob'?'（來源：FOB 報價表對照）':'（已指派歸屬）'}${r.fob_csa?'　FOB C/S/A＝'+r.fob_csa.join(' / '):''}">${esc(r.model_key)}</span>`;
+    const soloBadge = (!r.unclassified && r.merge_note)
+      ? `<span class="badge-solo" title="${esc(r.merge_note)}">單獨列</span>` : '';
+    // 手填值自此以**合併群鍵**為鍵（M023）→ 可以正常填。`manual_ambiguous` 只剩一個意思：
+    // 舊的（以鞋型名為鍵的）值沒有沿用 → 淡黃底提示重填，但**不鎖住**（鍵已對，不會互相覆蓋）。
+    const AMB_TIP = '此鞋型名在本 LEAN 已依 Model 分成多列 → 舊的（以鞋型名為鍵的）手填值沒有沿用，'
+                  + '請在這一列重新填一次。填下去會存到這一列自己的鍵上，不會影響同名的其他列。';
+    const ambCls = r.manual_ambiguous ? ' style="padding:0;background:#FFF8E1"' : ' style="padding:0"';
+    const gk = esc(r.group_key || '');
     h += `<tr>
-      <td class="left">${esc(r.model_name)}${r.is_outsource?'<span class="badge-outsource">外包</span>':''}${noLock?'<span class="badge-noie" style="background:#FDECEA;color:#B71C1C" title="'+LOCK_TIP+'">未鎖定</span>':(noIe?'<span class="badge-noie">無IE</span>':'')}<div style="font-size:9px;color:#8E8E93;margin-top:1px">${esc(r.arts)}</div></td>
+      <td class="left">${modelBadge}${esc(r.model_name)}${soloBadge}${r.is_outsource?'<span class="badge-outsource">外包</span>':''}${noLock?'<span class="badge-noie" style="background:#FDECEA;color:#B71C1C" title="'+LOCK_TIP+'">未鎖定</span>':(noIe?'<span class="badge-noie">無IE</span>':'')}<div style="font-size:9px;color:#8E8E93;margin-top:1px">${esc(r.arts)}</div></td>
       <td class="formula-cell">${r.qty?r.qty.toLocaleString():''}</td>
       ${mp(r.cutting)}
       ${mp(r.stitching)}
       ${mp(r.assembly)}
-      <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" step="0.5"
-        value="${r.xieligei??''}" placeholder="" oninput="blockNonNumeric(this)"
-        onblur="saveXieligei('${esc(lg.lean)}','${esc(r.model_name)}',this)" ${_CAN_EDIT?'':'disabled'}></td>
+      <td class="actual-cell manual-cell"${ambCls}><input class="bz-inp" type="number" step="0.5"
+        value="${r.xieligei??''}" placeholder="" oninput="blockNonNumeric(this)" ${r.manual_ambiguous?`title="${AMB_TIP}"`:''}
+        onblur="saveXieligei('${esc(lg.lean)}','${gk}',this)" ${_CAN_EDIT?'':'disabled'}></td>
       ${mp(r.total_k)}
-      <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" step="0.5"
-        value="${r.bianzhi??''}" placeholder="" oninput="blockNonNumeric(this)"
-        onblur="saveBianzhi('${esc(lg.lean)}','${esc(r.model_name)}',this)"
+      <td class="actual-cell manual-cell"${ambCls}><input class="bz-inp" type="number" step="0.5"
+        value="${r.bianzhi??''}" placeholder="" oninput="blockNonNumeric(this)" ${r.manual_ambiguous?`title="${AMB_TIP}"`:''}
+        onblur="saveBianzhi('${esc(lg.lean)}','${gk}',this)"
         ${_CAN_EDIT?'':'disabled'}></td>
       ${mp(r.p_ext, '0')}
       ${mp(r.q_ext, '0')}
@@ -670,14 +688,16 @@ async function saveMonthlyKey(key, inp) {
   else { inp.style.boxShadow='inset 0 0 0 2px #FF3B30'; showToast('儲存失敗'); }
 }
 
-async function saveBianzhi(lean, modelName, inp) {
+// ★手填值以**合併群鍵**為鍵（M023；取數鍵＝Model 的配套）。
+//   鞋型名已不是鍵——同名會依 Model 分成多列，用名字存會讓兩列互相覆蓋，而且兩邊看起來都正常。
+async function saveBianzhi(lean, groupKey, inp) {
   const val = parseFloat(inp.value);
-  const r = await fetch('/api/bianzhi/lean_bianzhi', {
+  const r = await fetch('/api/bianzhi/group_manual', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({lean, model_name:modelName, month:month(), bianzhi: isNaN(val)?null:val})
+    body: JSON.stringify({lean, group_key:groupKey, month:month(), headcount: isNaN(val)?0:val})
   }).then(r=>r.json()).catch(()=>({ok:false}));
-  if (r.ok) { inp.style.boxShadow=''; showToast('已儲存'); loadSummaryOnly(); }
-  else { inp.style.boxShadow='inset 0 0 0 2px #FF3B30'; showToast('儲存失敗'); }
+  if (r.ok) { inp.style.boxShadow=''; showToast('已儲存'); loadAll(); }
+  else { inp.style.boxShadow='inset 0 0 0 2px #FF3B30'; showToast('儲存失敗：'+(r.error||'')); }
 }
 
 // Task BZ 流程①：DS-04 選檔上傳（覆蓋+變更記錄，決策①）
@@ -691,12 +711,12 @@ async function uploadDs04(inp) {
   else alert('DS-04 匯入失敗：' + (r.error||''));
 }
 
-// Task BZ：协理给（K 欄，手工）→ 存 bianche_model_manual.manager_mp
-async function saveXieligei(lean, modelName, inp) {
+// Task BZ：协理给（K 欄，手工）→ 存 bianzhi_group_manual.manager_mp（鍵＝合併群鍵，同上）
+async function saveXieligei(lean, groupKey, inp) {
   const val = parseFloat(inp.value);
-  const r = await fetch('/api/bianche/model_manual', {
+  const r = await fetch('/api/bianzhi/group_manual', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({lean, model_name:modelName, month:month(), manager_mp: isNaN(val)?0:val})
+    body: JSON.stringify({lean, group_key:groupKey, month:month(), manager_mp: isNaN(val)?0:val})
   }).then(r=>r.json()).catch(()=>({ok:false}));
   if (r.ok) { inp.style.boxShadow=''; showToast('已儲存'); loadAll(); }
   else { inp.style.boxShadow='inset 0 0 0 2px #FF3B30'; showToast('儲存失敗'); }

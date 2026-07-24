@@ -36,6 +36,148 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 
 ---
 
+# PACK129-MODELKEY：129 雙擊包重建 ＋ Model 為編製表取數鍵（中樞令 2026-07-24 兩項同級最高；分支 `jim-feedback-integration`）
+
+**批目標**：Ａ 依現行核可 release 重建 129 雙擊包（單一通道更新鍵／D-48 夜更註冊／**憑證自檢**／離線 wheels／
+安全鏈失敗自動還原），鏡像 129 真跑雙擊 → 真按更新鍵四劇本全綠、每條附紅向。
+Ｂ 編製表**取數鍵改 Model**（①ART→Model、鞋名僅顯示 ②合併＝同 Model 且 FOB C/S/A 相同 ③未指派 Model 標「未分類」不合併）。
+
+## Ａ. 129 雙擊包（驗收：`test_deploy_129_pack_drill.py` **68/68 綠 0 紅**，最終複跑）
+
+**包＝產生式，不手維**（D-42）：`build_129_pack.py` 依中樞閘產出。實得：`origin/main:RELEASE_GATE.json`
+**approved_commit=`751bd95`／approved_branch=release**，`origin/release` tip **`751bd95`** → **三 sha 一致**；
+目標版 **12 項必備檔全在**；產出 **5 驅動檔 ＋ 18 個離線 wheel ＋ `MANIFEST.json`（逐檔 sha256）**。
+桌面包：`C:\Users\user\OneDrive\Desktop\deploy_129`（MANIFEST target_commit=`751bd95`、gate_aligned=true）。
+
+**鏡像 129 的四個同形維度（缺一則本場無舉證力）＋ 第五個**：
+①**舊樹 `16ccdff`**（比 blob 指紋 `dcd223e19db9`，非 commit sha）②**沒有 flask 的乾淨 venv**（進場前 `import flask` exit 1）
+③**看門狗在跑**（部署後仍在，pid=21964 ＝安全鏈停它又起回來）④**真尺寸真形狀庫**（`me129_atlas.db.db`，
+實測 ie_process=**10,295**／actual-header=**18**／Σ=**1836.18**）⑤**真的用雙擊姿勢跑 `deploy_129.bat`**（`cmd /c`，非直接呼叫 python）。
+
+| 項 | 實得（真跑，非「應該會」）|
+|---|---|
+| 雙擊本身 | exit **3**、畫面 `[OK] 主要工作成功`；**退出碼 3 的唯一原因＝等排程回報**（見未驗項），其餘收尾全綠 |
+| 憑證自檢 | `0-6 憑證自檢：這台有鑰匙、遠端讀得到 — ls-remote rc=0，讀到 1 個 release ref（0.1s）` |
+| 離線 wheels | `pip --no-index --find-links wheels` exit 0；★**前後對照**：同一支 python 進場前 import flask **失敗** → 部署後 **flask 3.1.3** |
+| 橋接 | HEAD → 鏡像核可版 **`7a27f57`**；健康頁真 HTTP **200**（隔離 port 5797） |
+| 零損失 | 部署前後三指紋相同（10,295／18／1836.18） |
+| 每日備份排程 | `schtasks /query` rc=0 且指向 `atlas_backup_task.bat` |
+| D-48 夜更排程 | rc=0、指向 `nightly_update.bat`、**UserId=`S-1-5-21-…-1001`（非 SYSTEM）**、**LogonType=InteractiveToken** |
+| 更新鍵 | 包**自己真的按了一次**：`8-3 POST /api/system/update → HTTP 200 triggered=True task=…`；排程指向的命令列＝`nightly_update.bat`（＝下面四劇本跑的同一支） |
+| 單型性 | 第二次雙擊 exit 3、分支橋 `no-op`、零損失、健康頁 200 |
+
+**真按更新鍵四劇本（每條都附紅向）**：
+
+| 劇本 | 實得 | 紅向實證（抽掉就會紅）|
+|---|---|---|
+| **Ａ 已最新** | `result=no-op`、reason=`already_current`；HEAD 未動、指紋未動、服務 200 | **把排程刪掉再按 → HTTP 503 `blocked_by=trigger`（明講叫不動，不是靜默綠）**；重註冊後恢復 |
+| **Ｂ 有新版成功** | `result=success`、`7a27f57 → e8ea84f`、健康頁 200、**資料零損失**（指紋同上） | 同一條鏈在「沒有新版」時回 `no-op`（劇本Ａ 實得）、有新版才 `success` → 證 result **不是恆等字串** |
+| **Ｃ 中途失敗自動退回** | 新版帶**真的會爆的 migration**（非 monkeypatch）→ `result=failed`＋`rolled_back=True`；HEAD **退回 `e8ea84f`**（沒停在壞版 `4f41517`）；**指紋不變**；服務仍 200 | ①**指紋偵測器有牙**：拋棄式副本改一格 → Σ **1836.18 → 1837.18** 立刻翻紅 ②乾淨新版是 `success`、帶炸彈才 `failed+回滾` → 證回滾**不是「永遠回滾」** |
+| **Ｄ 憑證缺席明講不亂動** | 按鍵鏈：`result=failed`、`reason=fetch_failed`；**HEAD 未變、指紋未變、服務 200**；自檢頁把它顯示成「鑰匙失效」（`selfcheck.html` 含 `isKeyLost`＋鑰匙字樣）。包層級：把 origin 指到取不到的遠端雙擊 → **exit 4（零動作專用碼）**、整頁印繁中「30 秒補法」卡、**HEAD 與指紋與進場前完全相同**、服務不受影響 | 同一支自檢在 origin 正常時判 ok 並讓部署一路跑完（exit 3）、取不到才印卡退 4 → 證自檢**不是「永遠擋」** |
+
+**★未驗項（據實記，不宣稱可用）——「Windows 派工 `/it` 排程」在機器 A 結構上驗不到**：
+機械探針（本場前提⑦、可複跑）：建一個 `/ru <本機使用者> /it` 的 schtask 指向只寫一行 log 的 .bat → `schtasks /run`
+→ **執行體一個字都沒跑**，`Status: Queued`、`Last Result: 0`（等 20s）。我的工作階段確實是互動階段
+（`SessionId=13` ＝ explorer 的 SessionId、Schedule 服務 Running）。
+→ 故四劇本改跑**排程 XML 裡那條命令列**（`nightly_update.bat`，且本場已斷言排程確實指向它），
+`途徑=direct`；**「按鍵→schtasks /run rc=0」與「執行體真跑四劇本」兩段都真測，中間那段 Windows 派工未測**。
+真 129 條件不同（ie5 本人登入坐在該機），**但不得拿本機的綠去宣稱 129 派工可用**（R21 換環境視同未測）。
+已回寫 `00_HANDOFF/MACHINES.md` 機器 A 段（R21 回寫義務）。
+
+## Ｂ. Model 為編製表取數鍵（驗收：`test_model_merge_key.py` **28/28 綠 0 紅**，真形狀資料）
+
+**Model↔ART 對照的來源＝DS-02 報價表**（D-54③「先挖原始檔，缺才問 Jim」）。真形狀庫實得（唯讀探測）：
+`ds02_fob` **1,903 列**、`model_no` 形狀 `AAA99`（如 OQR44）**682 個唯一值**、鞋型名 **251 個**、
+★**88 個鞋名對到多個 `model_no`** ＝同名異 Model 的直接證據；**art→model_no 零衝突**；
+ds04 訂單 324 個 art 中 **321 個（99.1%）查得到 model_no**。
+
+| 規則 | 實得（真形狀，非合成）|
+|---|---|
+| ①取數鍵＝Model | 每列必帶 `model_key` 或標 `unclassified`（**沒有第三種狀態**，246 列逐列驗）；鞋名降為顯示 |
+| ②同 Model 且 FOB C/S/A 相同才併 | 合併列 **123** 列，**違規 0**（任何一列都不含兩個 Model、且 C/S/A 完全相同、C/S/A 未知者不混入）|
+| ③未指派 Model → 未分類、不合併 | 未分類 **4 列**（1.6%），**每列只有一顆 ART** |
+| 列數變化 | **434 個 (lean,ART) → 246 列**；★舊鍵 (lean,鞋名) 只有 **137 列** ＝ 原本把不同 Model 併在一起 |
+| 零損失 | Σqty **1,045,870**，改造前後**完全相同**（合併只改分列，不改量）|
+| 挖對照（可逆、留痕）| 建 **682** 個 Model、指派 **564** 顆 ART、**衝突 0**、`model_transfer_log` 逐筆 **564 筆**；**重跑 no-op**（建 0／指派 0）；**永不覆蓋人指派過的歸屬** |
+| 手填值（M023）| 鍵改成**合併群鍵**（`M:<model_key>\|csa:c/s/a`／`M?:…`／`U:<art>`）；舊表 `bianche_model_manual` **原地保留只讀**（R2 只加不改）|
+
+**紅向實證（A3）**：
+- **②**：真資料裡確實存在「同鞋名、不同 Model」的群 **31 群**（最多一群含 **10 個 Model**）→ 改造後
+  **舊 31 列 → 新 121 列**（舊鍵只會有 1 列）；違規群數 **0**。
+- **③**：改造前（清空歸屬）**434 列全部未分類** → 挖對照後未分類降到 **4 列** ＝ 證「未分類」**不是恆真**。
+- **M023 鍵**：同鞋名兩列各寫 A=11／B=22 → 重讀各自為 11／22（互不覆蓋）；★**用舊鍵（鞋型名）寫 99
+  → 兩列都不受影響（仍 11／22）**＝ 證舊鍵的值不會再滲進來。
+- **前提自建**：本測試會先把工作副本的 Model 歸屬**清成 NULL** 再測（第二次跑時沙盒已被 USER-SIM 指派過，
+  不重置就會拿到假紅）——**前提要由測試建立，不是碰運氣**。
+
+**本尊 USER-SIM（D-51 驗本尊；`127.0.0.1:5000`，真形狀沙盒庫 `env=test`）**：HTTP 12/12 綠
+（登入→挖對照前 434 列全未分類→乾跑 682/564→真跑→246 列／未分類 4／合併 123／Σqty 不變／Model 清單 683）。
+**真瀏覽器（Chrome）實頁**：`.badge-model` **242 個**、`.badge-unclassified` **4 個**、表頭＝`Model / 鞋型 / ART`、
+**0 pageerror**；★**真動線**：同鞋名兩列（Model **OQZ86** vs **ONS77**）在畫面上分別填 **41／82** → 觸發 blur →
+重讀 API **各自為 41／82**（同名不同 Model 互不覆蓋）。截圖見下方檔案清單。測試值用畢已清除（沙盒回乾淨展示態）。
+
+## 零損失口徑（R10）
+
+- Ａ：比「跑完前後三指紋相同」，**不比某個定值**（fixture ＝ ME129 較早期快照 10,295／18／1836.18，
+  **不等於現場現值**）。期望值來自**現場當下實測**，未寫死。
+- Ｂ：比「合併前後 Σqty 相同」（1,045,870，取自受測庫當下實算）＋ **逐列重算合併鍵**獨立驗證，
+  **不比某個寫死的列數**；列數（434/246/137）是**印出來給人看的口徑對照**，不是斷言門檻。
+
+## leak 舉證（R1／R9；★commit 前掃工作樹）
+
+詞庫 `D:\smartpn-secrets\leak_vocab.txt`（repo 外）**279 詞**；對本批**全部 11 個新增/修改檔**逐詞掃描
+（`FIELD_LINEAGE.md`／`bianche.html`／`deploy_129/OPERATIONS_129.md`／`deploy_129/deploy_129.bat`／
+`flask_backend/app.py`／`flask_backend/database.py`／`build_129_pack.py`／`deploy_129/_credcheck.py`／
+`deploy_129/_pack_main.py`／`test_deploy_129_pack_drill.py`／`test_model_merge_key.py`）→ **TOTAL HITS = 0**。
+`data_leak_gate.py` 對 push 範圍 **4/4 ALL GREEN**。真值只在 repo 外（沙盒庫／fixture／scratchpad），
+本批**未把任何真名、真庫、真報表寫進 repo**；`migrate.py` 一個位元都沒有動到既有 M 號。
+
+## 分流（A6）
+
+**②類，全程 HELD**：未 merge main、未推 release、**未碰真 129**、未 push。
+`RELEASE_GATE.json` **一個位元都沒改**。桌面包只是**本機檔案**，不是部署動作。
+既有閘門檔（`data_leak_gate.py`／`hub_audit.py`／`breaker_gate.py`／`hub_gate.py`）**一行未改**。
+
+## 據實發現（不粉飾）
+
+1. **本機 5000 本尊服務進場時是死的**（非本批造成，但本批修好了）：`flask_boot.log` 實得
+   `[X] 開機守門：DB schema 落後` — 缺 `model`／`model_transfer_log`／`ob_articles.model_id`（＝M022 未套）。
+   看門狗連試 5 次失敗後 `giving_up`。→ 跑 `python flask_backend/migrate.py` 補 M022/M023 後可正常啟動。
+   **來源動作入帳（R22）**：這是**前一批把 M022 寫進碼、但沒對本機庫跑 migrate** 的後果，不是漂移。
+2. **`.bat` 用裸 LF 寫出來，cmd 會把三態分流整段吃壞**（本場第一輪實得）：畫面把 `echo` 的內容當指令跑、
+   退出碼直接 1，**看起來像包壞了**。既有 `.bat` 皆 CRLF。→ 已修，並在演練加**機械斷言**（前提②c）擋回歸。
+3. **cp950 家族第三咬**：用 PowerShell `Get-Content`/`Set-Content` 回寫 UTF-8 檔（`bianche.html`）
+   → 中文全毀（`-Encoding UTF8` 則多出 BOM）。**已 `git checkout` 還原並改用編輯器重做**。
+   → 教訓入帳：**UTF-8 檔一律不要走 PowerShell 文字回寫**（同 R7 家族：後果不是字醜，是內容毀損）。
+4. **舊的兩支 129 驗收閘門對的是「單一通道之前」的合約**（`test_deploy_129_drill.py` 演練4/6 斷言
+   `POST /api/system/update` 回 200 `already_current`；`test_finish_129_drill.py` 同）——release 早已改成
+   「按鍵只觸發排程」，故這兩支**現在對著 release 跑會紅，且是假紅**。**本批未自行刪改**
+   （閘門異動屬②類／D-32）→ **列 PENDING 請中樞裁**：更新或退役。
+5. **`finish_129/` 與 `deploy_129/` 內容重複**（`_deploy_129.py` 兩份 blob **完全相同** `e648013…`）
+   ＝ D-42 帳本單一表述律的形狀（其中一份必然先腐爛）。**本批未自行刪**（同上）→ 併第 4 點請中樞裁。
+6. **`manual_ambiguous` 一開始的處置過於保守**：先前版本把分列後對不上的手填格**鎖死**，
+   真形狀庫實得 **161/246 列被鎖**（＝大半個編製表不能填）。→ 這才是為什麼補了 **M023 群鍵手填表**：
+   鍵對了就不必鎖。現行行為：淡黃底提示「請重填」但**可以填**。
+
+## branch + commit（A7）
+
+- 分支 `jim-feedback-integration`（自 `sumc2b-redo-dropdown-fix` 開；base `origin/main` = `b270026`）。
+- 本批新增/修改 **11 檔**：`build_129_pack.py`（新）／`deploy_129/{deploy_129.bat,_pack_main.py,_credcheck.py,OPERATIONS_129.md}`／
+  `test_deploy_129_pack_drill.py`（新）／`test_model_merge_key.py`（新）／`flask_backend/{app.py,database.py,migrate.py}`／
+  `bianche.html`／`FIELD_LINEAGE.md`／`00_HANDOFF/MACHINES.md`。
+- **M 編號 M023**：跨**全部 55 個本地+遠端分支**盤點 `migrate.py`，最大為 M022（本分支）／M021（car-versioning）
+  → M023 未被占用（R19 跨分支唯一，機械比對）。
+- 證據檔（repo 外，scratchpad）：`pack_drill_final.log`（68/68）、`pack_drill_run3.log`（67/68，含被修掉的那條）、
+  Chrome 截圖 `screenshot-1784858663090-0.jpg`。
+
+## 下一步（不寫「已完成」）
+
+① 稽核（`hub_audit.py --batch PACK129-MODELKEY`）。② **[②類等中樞放行]** merge main／推 release／
+把桌面包交給 Jim 傳 129。③ 中樞裁：舊兩支 129 閘門（更新或退役）＋ `finish_129/` 與 `deploy_129/` 去重。
+④ 中樞令二輪其餘項（SUM_C2B 六區塊／b3 24 筆先自證可否推導／版本制接線／續測七項）續做。
+
+---
+
 # JIM-FEEDBACK-V2：真形狀沙盒 ＋ Model 車 v2 ＋ IE 明細智慧分區（中樞令 2026-07-22 Jim 三點回饋；分支 `jim-feedback-integration` @ `4a489d4`）
 
 **批目標**：Jim 看沙盒後三點回饋——①沙盒換真形狀資料 ②IE 明細智慧分區＋欄寬紀律 ③Model 車 v2 提最前。完工上沙盒供 Jim 判。
