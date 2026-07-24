@@ -605,6 +605,7 @@ def drill_update_button(rel_sha):
     #   於是 4b 的結果變成 `skipped`（等待核可）而不是 `no-op`。**那是上一場的殘骸，不是本場的事實。**
     #   （實得：第一次跑就是這樣紅的 —— 演練必須每次從同一個起點開始，否則它不是演練，是抽籤。）
     _restore_release(rel_sha)
+    _set_gov_approve(rel_sha)      # 治理閘也要歸零（模擬 origin 是沿用的，見該函式註解）
     build_sim_repo()
     p0 = deploy()
     if not check('演練4 前提：機器已在包交付的狀態（部署成功 + 健康頁 200）',
@@ -755,6 +756,36 @@ def _push_release_variant(rel_sha, mutate, msg):
     return sha
 
 
+def _set_gov_approve(sha):
+    """把**模擬 origin 的治理分支（main）**的 `approved_commit` 設成 sha，並回傳原值。
+
+    ★為什麼需要它：`release_gate` 讀的是 `origin/main` 上的閘（P-16 治理解耦），而本演練的
+      模擬 origin 是**沿用**的（`build_base` 只在不存在時 bare clone）→ 上一輪留下的核可值會
+      一路影響本輪的 8-2 判定。**沿用的環境要主動歸零，不能假設它是乾淨的。**
+    """
+    import json as _j
+    wt = os.path.join(SIM, 'govset')
+    rmtree_hard(wt)
+    c = run(['git', 'clone', SIM_ORIGIN, wt, '-b', 'main'], timeout=900)
+    if c.returncode != 0:
+        return None
+    gf = os.path.join(wt, '00_HANDOFF', 'RELEASE_GATE.json')
+    with open(gf, encoding='utf-8') as f:
+        g = _j.load(f)
+    old = g.get('approved_commit')
+    g['approved_commit'] = sha
+    g['approved_branch'] = 'release'
+    with open(gf, 'w', encoding='utf-8') as f:
+        _j.dump(g, f, ensure_ascii=False, indent=2)
+    run(['git', '-C', wt, 'config', 'user.email', 'drill@local'])
+    run(['git', '-C', wt, 'config', 'user.name', 'drill'])
+    run(['git', '-C', wt, 'add', '00_HANDOFF/RELEASE_GATE.json'])
+    run(['git', '-C', wt, 'commit', '-m', 'drill gov: approve %s' % sha, '--no-verify'])
+    run(['git', '-C', wt, 'push', '--force', 'origin', 'main'], timeout=600)
+    rmtree_hard(wt)
+    return old
+
+
 def _restore_release(rel_sha):
     """把模擬 origin 的 release 還原回原始起點（用完就還，不留給下一場）。"""
     wt = os.path.join(SIM, 'gatevar_restore')
@@ -891,9 +922,13 @@ def drill_verify_button(rel_sha):
     """
     emit('')
     emit('── 演練 6：包自己按更新鍵那一步的合約（8-2／8-3／8-4 三個事實分開判）' + '─' * 2)
-    # ★潔淨室：前一場（演練 5-RED）會在模擬 origin 上留下 release 變體 → 本場的 8-2 會判
-    #   not_approved，而那是**上一場的殘骸**，不是本場要測的東西。先還原起點再測。
+    # ★潔淨室（兩件事都要做，缺一 8-2 就會判 not_approved 而那是殘骸不是事實）：
+    #   ① release 還原回起點（前一場的變體會留在模擬 origin 上）
+    #   ② **治理分支的 approved_commit 也要對齊**——`release_gate` 讀的是 `origin/main` 的閘，
+    #      而模擬 origin 是**沿用**的（build_base 只在不存在時才 bare clone），
+    #      上一輪 6b 的 `deadbee` 有可能留在那裡。**沿用的環境要主動歸零，不能假設乾淨。**
     _restore_release(rel_sha)
+    _set_gov_approve(rel_sha)
     build_sim_repo()
     # ★不要在這裡預先註冊排程（第一版寫錯了，實得 rc=2）：此刻鏡像機還停在**舊樹**，
     #   `flask_backend/nightly_update.py` 根本還不存在——它是橋接之後才有的。
