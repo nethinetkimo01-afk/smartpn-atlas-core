@@ -36,6 +36,60 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 
 ---
 
+# REDLINE-0724：129 自包裹根治 ＋ 月度參數入口（中樞紅字令 2026-07-24；兩項最高優先並行）
+
+## Ａ. 129 自包裹包（現場實戰暴露三缺陷，全根治）——驗收 `test_deploy_129_pack_drill.py` **74/74 綠 0 紅**
+
+**現場實戰**：Jim 在 129 雙擊 → 憑證自檢 no_cred rc=128 → **乾淨中止、129 零觸碰**（安全設計生效），
+但暴露三個必修缺陷，逐項根治：
+
+| # | 缺陷 | 根治 |
+|---|---|---|
+| ①**包依賴 GitHub 登入** | 缺鑰匙就裝不了 | **自包裹**：核可 release 打成 `release.bundle` 放包內；`_deploy_129.bridge()` 從包內 fetch+checkout（**零網路零登入零憑證**）。`build_129_pack` 建包時**自證**（從 bundle 取碼 checkout==核可 sha）。憑證只影響**日後**自動更新 |
+| ②**cp950 中文被當命令** | `.bat` 印中文 → cmd 把中文行當指令跑（現場的 `is not recognized`）| `deploy_129.bat` 改 **100% ASCII 位元組**（codepage-independent）；`chcp 65001` 讓 python 印的中文正確渲染；中文說明全移 `OPERATIONS_129.md` |
+| ③**補救卡無效** | 卡叫人「移除憑證重跑」，但非互動永不彈登入視窗 | 補救卡**作廢**：`cred_selfcheck` 永遠回 True（碼在包內，缺鑰匙不阻擋安裝），只記「日後更新需鑰匙」警告；退出碼 4 作廢；OPERATIONS 重寫 |
+
+**驗收（D-51 本尊律；鏡像 129＝舊樹 16ccdff＋無 flask venv＋看門狗＋真尺寸庫＋★完全斷網＋★無 git 憑證＋★cp950 主控台）**：
+
+| 中樞令驗收項 | 實得 |
+|---|---|
+| 雙擊 → [OK] | exit 3（本機 `/it` 派不動→收尾驗證掛等結果，其餘全綠）、`[OK] Main work succeeded` |
+| 服務起來 → 健康頁 200 | HTTP 200 |
+| **版本 == 核可 release** | 健康頁 `release_version` 含核可 sha |
+| **資料零損失指紋不變** | 10,295／18／1836.18 前後相同 |
+| **斷網＋無憑證仍成功** | 自包裹取碼「5. 分支橋（自包裹 bundle：零網路零憑證）」；憑證缺席**不阻擋安裝**（no_cred→仍 [OK]） |
+| **cp950 零亂碼零 not-recognized** | `.bat` 非 ASCII 位元組＝**0**；cp950 主控台跑 → `not recognized` **0 次**、cp950 install exit 3 [OK] |
+| **真按更新鍵四劇本＋每條紅向** | Ａ已最新（reason=already_current、HEAD不動）／Ｂ有新版成功（HEAD前進新版）／Ｃ失敗自動退回（指紋不變、真炸彈 migration）／Ｄ憑證缺席（自檢頁 failed、不亂動）|
+| **★紅向：碼真靠包內 bundle** | 把 `release.bundle` 移走 → 斷網安裝**必紅**（證非現場既有物件）|
+
+**操作卡一頁繁中、動作數＝1**（`OPERATIONS_129.md` 重寫，全繁中，唯一動作＝雙擊）。
+桌面包已重建（`C:\Users\user\OneDrive\Desktop\deploy_129`，`self_contained=true`）——★**這是預建**
+（從將被核可的 branch 打 bundle）；**正式出包在中樞把本批推進 release 之後重建**（PACK_RELEASE_REF 不再需要）。
+
+## Ｂ. 月度參數入口（與版本制脫鉤，立刻出貨）——`test_month_params.py` **15/15 綠**
+
+**Jim 被擋**：勾選表沒地方填工作天/日工時 → 算不出移出人數。與版本制**脫鉤**、單一資料集先出（M024）。
+
+| 中樞規格 | 實得（真形狀＋本尊 5000 真瀏覽器）|
+|---|---|
+| 單一設定處＋**勾選表頂部可填** | 勾選表頂部黃底列：當月工作天／每日工時（手填色底 `.mp` 輸入框）|
+| **fail-loud** | 未填 → 🔴 指名缺項＋需求人數/移出人數/滿載率**整塊隱藏**；**絕不預設值靜默算** |
+| 填 0／負／非數字 → 拒收 | 全拒收，拒收後原值不變 |
+| **填入全鏈即時重算** | 真填 26×9.5 → 頂部「247 小時」＋29 LEAN 出需求；**不重匯入、不重開頁** |
+| **改參數全鏈跟著變** | ★工作天 26→13（分母減半）→ 需求人數 **54.13→108.25**（比值 2.00）|
+| 逐格對側算 | 端點 == ΣIE秒×qty÷3600÷247（測試逐格對過，含鎖定版口徑對齊）|
+| 移出人數（勾選帶出）| ＝需求 ×（移出 MP÷全部 MP），移出 ≤ 需求 |
+
+★**方法學實得**：需求與移出-MP **分開查**——同一句 SQL join ie_process×allocation_item 會笛卡兒積灌水（356 vs 側算 105）。
+測試值已清回未填態，Jim 開沙盒填真值即可用。**已上沙盒 5000。**
+
+## leak（機械枚舉不變式）＋分流
+
+`tools/leak_enumerate.py`（`git rev-list origin/main..HEAD` 逐顆逐檔）→ **`GRAND_TOTAL_HITS=0`**；每次 commit 前逐檔掃工作樹 0-hit。
+**②類全 HELD**：未 merge main、未推 release、未碰真 129；桌面包是本機檔案非部署動作。
+
+---
+
 # RULING-0724：舊閘門修到單一通道 ＋ finish_129 退役 ＋ DS-04 版本制接線（中樞裁定 2026-07-24 第 1／2／4 項）
 
 **批目標**：① P-23 修舊閘門合約（不降強度、不 skip，修完要有紅向證明新合約抓得到真錯）
@@ -4178,6 +4232,8 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | # | 動作 | 狀態 |
 |---|---|---|
+| **P-27** 🆕🔴📦 | **REDLINE-0724 129 自包裹包 → merge main ＋ release 推進 ＋ 交 Jim**（中樞紅字令根治三缺陷）| 驗收 `test_deploy_129_pack_drill.py` **74/74 綠 0 紅**（斷網＋無憑證＋cp950 真跑）。含 `.py`/`.bat`（`me129_first_update` 加 `--bundle`、`build_129_pack` 加 bundle、`_deploy_129`/`_pack_main` 改造、`deploy_129.bat` 全 ASCII）→ 分流②。★**正式出包在 release 推進後重建**（bundle 從新核可 release）；桌面現為預建 |
+| **P-28** 🆕🔴 | **REDLINE-0724 月度參數入口 → merge main ＋ 部署**（M024；與版本制脫鉤）| 驗收 `test_month_params.py` **15/15**＋本尊真動線（fail-loud/即時重算/工作天減半需求加倍）。含 `.py`/`.html`/schema（**M024**）→ 分流②。**已上沙盒 5000，Jim 可用**（正式部署等中樞放行）|
 | **P-26** 🆕⚙️ | **RULING-0724 批 → merge main**（舊閘門修到單一通道 ∪ finish_129 退役 ∪ DS-04 版本制接線 ∪ SUM_C2B 六區塊 ∪ 版面通則；分支 `jim-feedback-integration` @ `5822de5`）| 驗收：`test_deploy_129_drill.py` **90/90 綠 0 紅**（含紅向 6／6b／**6c 新合約抓得到真錯**）；`tools/compare_129_packs.py` **10/10**（刪包前逐項對照，含舊閘門 22 條斷言逐條涵蓋）；`test_ds04_versioning.py` **25/25**；沙盒套 M021 **零損失**（1,454／1,045,870／324 前後同）。含 `.py`/`.html`/schema（**M021 cherry-pick**）→ 分流②。★**刪檔**（`finish_129/`、`test_finish_129_drill.py`）與**閘門異動**已依中樞裁定執行，附證在本段 |
 | **P-21** 🆕📦 | **PACK129-MODELKEY 批 → merge main ＋ release 推進**（129 雙擊包重建 ∪ 編製表取數鍵改 Model；分支 `jim-feedback-integration` @ `68f68b7`）| **稽核 ✅ PASS 全票 A1–A7**（`hub_audit --batch PACK129-MODELKEY`，blocking 空）。驗收：`test_deploy_129_pack_drill.py` **68/68 綠**（鏡像 129＝舊樹 16ccdff＋無 flask venv＋看門狗＋真尺寸庫，**真雙擊**→真按更新鍵**四劇本**，每條附紅向）；`test_model_merge_key.py` **28/28 綠**（真形狀：434→246 列、未分類 4、Σqty 零損失、同名異 Model 不合併）；本尊 5000 USER-SIM 12/12＋真瀏覽器 0 pageerror。leak：工作樹逐 279 詞 **0-hit**、gate 4/4。含 `.py`/`.html`/schema（**M023**）→ 分流② |
 | **P-22** 🆕📦 | **129 雙擊包交付 Jim**（桌面 `C:\Users\user\OneDrive\Desktop\deploy_129`，MANIFEST target=`751bd95`、gate_aligned=true）| **等中樞放行才通知 Jim**。★包內容由 `build_129_pack.py` **產生**（三 sha 對帳＋目標版 12 項必備檔驗身＋逐檔 sha256），不手維。★**未驗項**：Windows 派工 `/it` 排程在機器 A 結構上驗不到（探針實證 Queued 不執行）→ 真 129 首次夜更即為該段的首次實證 |
