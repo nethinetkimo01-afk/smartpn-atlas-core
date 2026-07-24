@@ -47,9 +47,9 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 | 項 | 結果 | commit |
 |---|---|---|
 | ① 舊閘門修到單一通道 | `test_deploy_129_drill.py` **90/90 綠 0 紅** | `3389fd2`（潔淨室修正後的受測版本；實作起於 `58cc82e`）|
-| ② 刪包前逐項對照 | `tools/compare_129_packs.py` **10/10 綠** ＋ 紅向 `compare_129_packs_redproof.py` **8/8 綠** | `58cc82e`（比對＋刪除）／本段紅向與 F3-4 於 `<本次記帳 commit>` |
+| ② 刪包前逐項對照 | `tools/compare_129_packs.py` **10/10 綠** ＋ 紅向 `compare_129_packs_redproof.py` **8/8 綠** | `58cc82e`（比對＋刪除）／本段紅向與 F3-4 於 ``28a85de`` |
 | ④ DS-04 版本制接線 | `test_ds04_versioning.py` **25/25 綠** | `58cc82e`（M021 cherry-pick 自 `77494fd`，內容一字未改）|
-| ⑤ SUM_C2B 六區塊 | `test_sum_c2b_blocks.py` **17/17 綠**（含三條紅向）| `f650ca1`（實作）／本段紅向與 offline 空殼修正於 `<本次記帳 commit>` |
+| ⑤ SUM_C2B 六區塊 | `test_sum_c2b_blocks.py` **17/17 綠**（含三條紅向）| `f650ca1`（實作）／本段紅向與 offline 空殼修正於 ``28a85de`` |
 | ⑥ 版面通則 | `00_HANDOFF/LAYOUT_RULES.md` | `0dd77f3` |
 | 分支 | `jim-feedback-integration`（base `origin/main`＝`b270026`）；**已 push，三方 sha 對帳一致**；`main` 0 ahead/0 behind | HEAD 見文末 HANDOFF 段（產生式，不手抄）|
 
