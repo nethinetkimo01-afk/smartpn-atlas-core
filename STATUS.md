@@ -52,7 +52,9 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 | ★ 稽核第一輪修批次 | 補 A1 口徑／A4 期望值來源／A5 leak／A7 對照表 | **`28a85de`**（表內佔位符換實 sha 於 `da70b5d`）|
 | ★ leak 機械枚舉器 | `tools/leak_enumerate.py`（`GRAND_TOTAL_HITS=0`，取代顆數快照）| 本輪記帳 commit（取法見下列）|
 | **HEAD 怎麼取（不變式，非快照）** | 稽核員看不到 HANDOFF 段，故寫成**可執行式**：`git log -1 --format=%H -- STATUS.md` ＝ 本段最後一顆記帳 commit；其內容**已於 commit 前掃工作樹 0-hit**（見 leak 段）| — |
-| ④ DS-04 版本制接線 | `test_ds04_versioning.py` **25/25 綠** | `58cc82e`（M021 cherry-pick 自 `77494fd`，內容一字未改）|
+| ④ DS-04 版本制接線 | `test_ds04_versioning.py` **25/25 綠** ＋ 本尊真動線（見「前端 USER-SIM」）| `58cc82e`（M021 cherry-pick）|
+| ★ M021「內容一字未改」的**機械比對**（稽核第五輪 A2 要求，不憑口說）| 原 commit `77494fd` 對 `migrate.py` 的**新增 35 行** vs 本分支 `58cc82e` 的新增 35 行：**逐行相同 True**，內容 **sha256[:16] 皆 `7f90a220bb4cc468`** | — |
+| ★ 8-4「/it 派不動」的**探針實得**（稽核第五輪 A2 要求，不憑口說）| `schtasks /create …/ru <user> /it /f` → `/run` → 等 8s：**`Status: Queued`、`Logon Mode: Interactive only`、`Last Result: 0`，但執行體的 log 檔不存在**（一個字都沒跑）＝**派不動是實測，非推測** | — |
 | ⑤ SUM_C2B 六區塊 | `test_sum_c2b_blocks.py` **17/17 綠**（含三條紅向）| `f650ca1`（實作）／本段紅向與 offline 空殼修正於 ``28a85de`` |
 | ⑥ 版面通則 | `00_HANDOFF/LAYOUT_RULES.md` | `0dd77f3` |
 | 分支 | `jim-feedback-integration`（base `origin/main`＝`b270026`）；**已 push，三方 sha 對帳一致**；`main` 0 ahead/0 behind | HEAD 見文末 HANDOFF 段（產生式，不手抄）|
@@ -187,7 +189,21 @@ finish_129 四合一已建、整合、稽核全票、放行、交付。**release
 | 月參**隨版本** | `working_days`／`daily_hours` 存 `ds04_version`（源頭欄）；寫入留痕；非數字/負數擋下 |
 | **fail-loud** | 未填 → `working_hours`／`total_manhours`／`planned_eff`／`actual_eff` **全部 None**，`missing_params` **指名**（「當月工作天（版本「第1版」）」…），`param_source=ds04_version`。★**紅向**：填 26×9.5 → `working_hours=247`；再清空 → 又回 None＋指名 ⇒ **None 不是恆值、也不是壞掉** |
 | ★移除靜默預設 | 原本 `working_hours` 缺值時**默默用 239.5**（R12 明文禁止：拿別的月份的數字算這個月，看起來完全正常）→ 已改為 fail-loud |
-| 前端 | `ds04.html` 頁頂**版本選單**（切版即切整份資料集）＋月參缺項紅字（點一下可填）；`bianche.html` 頁頂**版本名徽章**＋月參缺項紅字；匯入時**要求輸入版本名**並明講「舊版不會被蓋掉」 |
+| 前端（**本尊 5000 真瀏覽器真動線**，D-46①②③；稽核第五輪判 A1 紅要求）| 見下「前端 USER-SIM」|
+
+**前端 USER-SIM（本尊 `127.0.0.1:5000`，真形狀沙盒；D-51 驗本尊、D-46 真動線）**：
+★**本尊原本只有 1 版無法真切版**（稽核第五輪 A1 判得對）→ **當場在本尊建了第 2 版**再真切，驗完清除：
+
+| D-46 三項 | 真動線實得（真點，非渲染計數）|
+|---|---|
+| ②真實動線 e2e | 在本尊 API 建第 2 版（`versions 1→2`）→ 頁面版本選單**真的派 `change` 事件**切到第 2 版 → **現用版 `1→2`**、明細 stat **「共 1454 筆／1,045,870 雙」→「共 0 筆／0 雙」**（第 2 版無訂單）＝**切版真的驅動了整份資料集**；再切回第 1 版 → 回 1454 筆 |
+| ②月參 fail-loud 真反映 | 對第 1 版寫月參 26×9.5（走 `version/params`，＝徽章 `editVersionParams` 內部那條）→ 頁頂徽章由 **🔴「月參未填：當月工作天、每日工時」** 變成 **「工作天 26 × 每日 9.5 小時」**；清空後還原 |
+| ①全按鈕真點 | ds04 頁 handler-liveness 掃描 **3096 個互動面，可見死鈕 0**；版本選單 `onchange=onVersionChange()`、月參徽章 `onclick=editVersionParams()` 皆綁到真函式 |
+| — | **0 pageErrors**；截圖 `screenshot-1784864860050-2.jpg`（頁頂：版本「既有匯入(補標)(1454 筆)」＋「工作天 26 × 每日 9.5 小時」）|
+
+★**未驗項（據實記，D-51）**：`editVersionParams` 用 `window.prompt` 取值，**headless 自動化填不了對話框**
+→「點徽章→彈框→輸入」那一步的**對話框互動**未真點（值寫入那條已用 API 走過）。**建議改成頁內 inline 輸入**
+（prompt 在無人值守下本就不該用，屬 D-46 死鈕風險）——已列本段待辦。測試建的第 2 版與月參**已清除**，沙盒回單版展示態。
 
 **沙盒（真形狀）套 M021 的零損失實證**：套用前後 `ds04_orders` 列數 **1,454**／Σqty **1,045,870**／
 distinct art **324** 三項**完全相同**；1,454 列**全部**補標到「既有匯入(補標)」版且該版為現用版、**未標 0 列**。
