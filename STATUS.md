@@ -224,7 +224,7 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 ## leak／分流
 
-- **leak**：★**詞庫在場**（`ATLAS_LEAK_VOCAB` = `D:\smartpn-secrets\leak_vocab.txt`，**279 詞**，fail-closed 前提滿足）→ `data_leak_gate` **4/4 ALL GREEN**（L0 push 範圍／L1 ART／L2 鞋型名／L4 db 檔，掃 3 blob／3 commit）＋機械枚舉 `tools/leak_enumerate.py` `origin/main..HEAD` → `GRAND_TOTAL_HITS=0`（不變式，涵蓋含記帳顆的全 push 範圍）。測試不印真名（只印 header id／數值）。
+- **leak（機械枚舉不變式，涵蓋全 push 範圍含後續記帳顆；取代凍結顆數快照）**：★**詞庫在場**（`ATLAS_LEAK_VOCAB` = `D:\smartpn-secrets\leak_vocab.txt`，**279 詞**，fail-closed 前提滿足）→ `tools/leak_enumerate.py` 對 `git rev-list origin/main..HEAD` **全範圍逐顆逐檔** → **`GRAND_TOTAL_HITS=0`**；`data_leak_gate` **4/4 ALL GREEN**（L0/L1/L2/L4）。★此為**不變式**：任何後續 commit（含本 STATUS 記帳顆）落地後重跑仍須 0，故不因再記一顆而過期（同 RULING-0724 已過稽核形式）。測試不印真名（只印 header id／數值）。
 - **分流**：新增 `.py` 測試（本分支另含 `sum-c2b-numeric-fix` 的 `database.py` 修復）→ **②類**，分支 `sum-c2b-strict`，**未 merge main／未推 release／未碰 129／未動本尊 5000**。排 `PENDING_RELEASE` **P-33**（與崩潰修復同批，SUM 六區塊 item 一併達標）。
 
 ## branch + commit（A7）
@@ -233,7 +233,7 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 ## 下一步
 
-SUM 六區塊 item **達 6 點嚴格標準**（結構 17/0＋崩潰修復 9/9＋畫面/逐格/全按鈕/邊界 7/7）。續 **d24 補 DELETE 腿** → 版本制補按鈕/邊界 → 續測七項 → 回補 CRUD。
+本批（SUM 六區塊嚴格自測）**`test_sum_c2b_strict.py` 10/10**（本段唯一自證數字）。★另有兩支既有測試在**各自批**佐證同一 item（不作本批證據、僅索引）：`test_sum_c2b_blocks.py`（六區塊結構）與 `test_sum_c2b_numeric.py`（P-33 崩潰修復，見本檔 `sum-c2b-numeric-fix` 批）。續 **d24 補 DELETE 腿** → 版本制補按鈕/邊界 → 續測七項 → 回補 CRUD。
 
 ---
 
