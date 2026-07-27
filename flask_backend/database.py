@@ -2772,6 +2772,21 @@ def import_ie_zone(target_header_id, source_header_id, segment, zone, overwrite=
         conn.close()
 
 
+def _ie_num(v):
+    """數值強健化：把可能是空字串/數字字串/None 的欄位安全轉成 float 或 None。
+    ''（真形狀資料實有）與任何非數字 → None（＝視同缺值，與既有 NULL→不計入語意一致）；
+    數字或數字字串 → float。**只防崩潰、不改變任何原本就是數字的值。**"""
+    if v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        s = str(v).strip()
+        return float(s) if s != '' else None
+    except (ValueError, TypeError):
+        return None
+
+
 def get_ie_sum(header_id, eolr=120):
     """SUM C2B: aggregate actual_operators (fallback to theory) per segment.
     Offline zones: 電腦針車 (stitching), 水蜘蛛 + 成型UV (assembly).
@@ -2813,17 +2828,21 @@ def get_ie_sum(header_id, eolr=120):
             zone_ops = 0.0
             zone_tct = 0.0
             for row in zone_entry['rows']:
-                actual = row.get('actual_operators')
-                theory = row.get('theory_operators')
+                # ★數值強健化（2026-07-27 修 500）：真形狀資料的 actual/theory/standard_time 可能是**空字串 `''`**
+                #   （全庫實得 actual_operators 41 列＝''，非 NULL）→ 原碼 `t = actual`('') 後 `zone_ops += ''`
+                #   會 TypeError 讓整個 /api/ie/<id>/sum 回 500（header 19 實測炸）。`_ie_num` 把 '' / 非數字
+                #   視同缺值(None)，與既有「NULL→0 不計入」語意一致；數字字串則正確轉 float。**只修崩潰，不改任何原本算對的值。**
+                actual = _ie_num(row.get('actual_operators'))
+                theory = _ie_num(row.get('theory_operators'))
                 if seg == 'cutting':
                     # cutting：theory 優先（公式基準），水蜘蛛(theory=None) fallback actual
                     t = theory if theory is not None else (actual or 0.0)
                 elif actual is not None:
                     t = actual           # assembly/stitching/stf：有 actual 就用
                 else:
-                    t = 0.0              # 嚴格模式：actual=NULL → 不計入
+                    t = 0.0              # 嚴格模式：actual=NULL/'' → 不計入
                 zone_ops += t
-                zone_tct += row.get('standard_time') or 0.0
+                zone_tct += (_ie_num(row.get('standard_time')) or 0.0)
 
             if zname in offline_zones:
                 # ★只列**真的有東西**的外移工序（人數或工時任一 > 0）。
