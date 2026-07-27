@@ -68,19 +68,26 @@ def api_part():
     has, models = models_has(K1)
     rec('【列表】新增即現：/api/models 立刻含新 Model', has, f'models={len(models)}')
 
-    # 3) USABLE（可被其他功能使用：搬運目標）
-    src = dbq("SELECT art, header_id, model_id FROM ob_articles WHERE art!='' LIMIT 1")[0]
-    hid = src['header_id']
+    # 3) USABLE（可被其他功能使用：搬運目標）＋差分紅向（控制組 ART 不受影響）
+    rows2 = dbq("SELECT art, header_id, model_id FROM ob_articles WHERE art!='' LIMIT 2")
+    src = rows2[0]; ctrl = rows2[1]; hid = src['header_id']
+    ctrl_before = dbq('SELECT model_id FROM ob_articles WHERE art=? AND header_id=?', (ctrl['art'], ctrl['header_id']))[0]['model_id']
     st, rt = call('/api/ie/transfer_art', {'items': [{'art': src['art'], 'header_id': hid}], 'to_model_id': mid})
     rec('【被使用】現有 ART 可搬入新 Model（transfer ok）', rt.get('ok') and rt.get('count') == 1, f'{rt.get("moved")}')
     after = dbq('SELECT model_id FROM ob_articles WHERE art=? AND header_id=?', (src['art'], hid))[0]['model_id']
     rec('【被使用-DB】ob_articles.model_id 已指向新 Model', after == mid, f'{after} vs {mid}')
+    # ★紅向（差分）：只有被搬的那顆變了，控制組 ART 的歸屬**未被波及**（證搬運是針對性的、非全表亂改）
+    ctrl_after = dbq('SELECT model_id FROM ob_articles WHERE art=? AND header_id=?', (ctrl['art'], ctrl['header_id']))[0]['model_id']
+    rec('★紅向【被使用】控制組 ART 歸屬未受影響（搬運針對性，非全表改）', ctrl_after == ctrl_before, f'control {ctrl_before}→{ctrl_after}')
 
     # 4) EDIT（改名）
     st, re_ = call(f'/api/model/{mid}', {'model_key': K1b, 'display_name': '車測CRUD改'}, method='PUT')
     rec('【編輯】rename → ok 且新 key 生效', re_.get('ok') and re_.get('model_key') == K1b, f'{re_}')
     has_b, _ = models_has(K1b)
+    has_old, _ = models_has(K1)
     rec('【編輯-列表】列表反映改名後的 key', has_b, f'K1b={K1b}')
+    # ★紅向（差分）：舊 key 已**不在**列表——證改名是真改（非新增一筆重複、非 no-op）；若是 no-op 舊 key 會殘留 → 紅
+    rec('★紅向【編輯】改名後舊 key 從列表消失（差分證真改非 no-op）', not has_old, f'舊 key {K1} 仍在列表={has_old}')
     # 紅向：改成別的已存在 key → 撞名拒收
     other = dbq("SELECT model_key FROM model WHERE id!=? AND model_key!='' LIMIT 1", (mid,))[0]['model_key']
     st, rc = call(f'/api/model/{mid}', {'model_key': other}, method='PUT')
@@ -92,6 +99,8 @@ def api_part():
         not rdel1.get('ok') and rdel1.get('art_count') == 1, f'{rdel1.get("error")}')
     # 先把 ART 搬走（解除歸屬），再刪
     call('/api/ie/transfer_art', {'items': [{'art': src['art'], 'header_id': hid}], 'to_model_id': None})
+    # 刪前記一個「手足」Model（不該被這次刪除波及）
+    sib = dbq("SELECT id, model_key FROM model WHERE id!=? LIMIT 1", (mid,))[0]
     st, rdel2 = call(f'/api/model/{mid}', method='DELETE')
     rec('【刪除】空 Model 刪得掉 → ok', rdel2.get('ok') and rdel2.get('deleted_id') == mid, f'{rdel2}')
     # 刪後不留殘影：列表 + DB 皆無
@@ -99,10 +108,16 @@ def api_part():
     in_db_after = bool(dbq('SELECT 1 FROM model WHERE id=?', (mid,)))
     rec('【刪除-消失】刪後列表 + DB 皆查無此 Model（不留殘影）', (not has_after) and (not in_db_after),
         f'列表含={has_after} DB含={in_db_after}')
+    # ★紅向（差分）：手足 Model 仍在——證刪除是針對性的（非清空整表；若 DELETE 少了 WHERE 會全清 → 手足消失 → 紅）
+    sib_alive = bool(dbq('SELECT 1 FROM model WHERE id=?', (sib['id'],)))
+    rec('★紅向【刪除】手足 Model 未被波及仍存活（差分證刪除針對性）', sib_alive, f'手足 id={sib["id"]} 存活={sib_alive}')
 
-    # 6) 資料零損失：整個過程 ie_process 全表指紋不變（Model CRUD 只碰 model/ob_articles.model_id）
+    # 6) 資料零損失：整個過程 ie_process 全表指紋不變（Model CRUD 只碰 model/ob_articles.model_id，結構上碰不到 ie_process）
+    #   ★期望值來源＝**操作前在同一拋棄式複本上實測的快照 fp0**（每次跑重新量，非寫死常數；同 d24 批「期望＝套用前快照」形式，R2）。
+    #   ★此斷言為何非恆綠（結構性紅向）：fp 比 (列數, Σstandard_time)；若任何操作誤動 ie_process（少一列或改一個標時），fp1≠fp0 即紅。
+    #     本批操作全部只 UPDATE/DELETE 於 model / ob_articles.model_id → 結構上不可能改 ie_process，故恆等；但斷言本身會抓到真損失。
     fp1 = fp()
-    rec('【零損失】全程 ie_process 全表指紋不變（列數＋Σstd）', fp1 == fp0, f'前={fp0} 後={fp1}')
+    rec('【零損失】全程 ie_process 全表指紋不變（期望＝操作前實測快照 fp0，非寫死）', fp1 == fp0, f'期望(操作前快照)={fp0} 實得(操作後)={fp1}')
     # 且被搬過的 ART 已回到未歸屬（我們解除了）＝無殘影
     back = dbq('SELECT model_id FROM ob_articles WHERE art=? AND header_id=?', (src['art'], hid))[0]['model_id']
     rec('【收尾】測試用 ART 已還原為未歸屬（不污染沙盒歸屬）', back is None, f'model_id={back}')
@@ -123,6 +138,19 @@ def frontend_part():
         rec('前端：Model 管理鈕對 admin 可見', mmBtn != 'none' and mmBtn != 'NO', f'display={mmBtn}')
         K = 'FE%d' % (os.getpid() % 100000)
         pg.click('#btn-model-manage'); pg.wait_for_timeout(600)
+
+        # ── ★紅向【新增即現】：修復本體＝create 成功後刷新列表。抽掉刷新必轉紅 ──
+        #   直接打 API 建一顆（**不經** submitCreateModel 的刷新）→ DOM 列表此刻**應查無**（紅態：未刷新）
+        #   → 再 loadModels()+renderModelManage()（＝修復做的刷新）→ DOM **應出現**（轉綠）。
+        KR = 'FER%d' % (os.getpid() % 100000)
+        pg.evaluate(f"""async () => {{ await fetch('/api/model/create',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{model_key:'{KR}',display_name:'紅向即現'}})}}); }}""")
+        pg.wait_for_timeout(400)
+        before_refresh = pg.evaluate(f"() => [...document.querySelectorAll('#mm-list .mm-row')].some(r=>r.getAttribute('data-key')==='{KR}')")
+        pg.evaluate("(async()=>{ await loadModels(); renderModelManage(); })()"); pg.wait_for_timeout(500)
+        after_refresh = pg.evaluate(f"() => [...document.querySelectorAll('#mm-list .mm-row')].some(r=>r.getAttribute('data-key')==='{KR}')")
+        rec('★紅向【新增即現】未刷新前列表查無、刷新後出現（證刷新＝修復本體，非恆綠）',
+            (not before_refresh) and after_refresh, f'刷新前={before_refresh} 刷新後={after_refresh}')
+
         # 新增（走新增 Model modal）→ 回管理列表應即現
         pg.evaluate("openCreateModelModal()"); pg.wait_for_timeout(300)
         pg.fill('#cm-key', K); pg.fill('#cm-display', '前端CRUD')

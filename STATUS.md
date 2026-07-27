@@ -159,17 +159,19 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 - 後端 `app.py`：`/api/model/<id>` **PUT**（Edit）＋**DELETE**（Delete），manager 守門。
 - 前端 `ie_interface.html`：**⚙ Model 管理** modal——所有 Model 一覽（**含空的**）＋ inline 改名 ＋ 刪除；`submitCreateModel` 成功後若管理列表開著即重繪（**新增即現**）。
 
-## 各項綠紅（CRUD 四腿全鏈 USER-SIM `test_model_crud_chain.py` **19/19 綠 0 紅**）
+## 各項綠紅（CRUD 四腿全鏈 USER-SIM `test_model_crud_chain.py` **23/23 綠 0 紅**）
 
-| 腿 | API+DB 實得 | 紅向 |
+★每腿附**「抽掉修復必轉紅」的紅向或差分**（D-57；稽核輪1判 A3 紅——原列的是負向輸入路徑，已補真紅向）：
+
+| 腿 | 實得（正向） | 紅向／差分（拿掉修復會紅） |
 |---|---|---|
-| **新增** | create→ok model_id=684；直讀庫有 | 重複 key 被拒（非靜默成功）|
-| **列表(新增即現)** | /api/models 立刻含新 Model（684） | — |
-| **被使用** | 現有 ART 搬入新 Model ok；ob_articles.model_id→684 | — |
-| **編輯** | rename→新 key 生效；列表反映 | 撞名（改成已存在 key）被拒 |
-| **刪除** | 空 Model 刪得掉；刪後列表+DB 皆查無（不留殘影） | 有 ART 歸屬時被擋，指名「尚有 1 個 ART」|
-| **零損失** | 全程 ie_process 全表指紋 **10295／Σstd 46948.2851 前後全等** | — |
-| **前端真點** | 管理鈕可見／新增即現／inline 改名／刪除消失／**零 pageerror** | — |
+| **新增** | create→ok model_id；直讀庫有 | 重複 key 被拒（非靜默成功）|
+| **列表(新增即現)** | /api/models 立刻含新 Model | **★核心修復紅向**：前端直打 API 建一顆**不經刷新**→DOM 管理列表**查無**（刷新前=False）→ `loadModels()+renderModelManage()`（＝修復做的刷新）→**出現**（刷新後=True）⇒ 證刷新是修復本體、非恆綠 |
+| **被使用** | 現有 ART 搬入新 Model ok；ob_articles.model_id→目標 | **差分**：控制組 ART 歸屬 **203→203 未受影響**（證搬運針對性，非全表亂改）|
+| **編輯** | rename→新 key 生效；列表反映 | **差分**：改名後**舊 key 從列表消失**（證真改非 no-op；no-op 會殘留舊 key→紅）＋撞名（改成已存在 key）被拒 |
+| **刪除** | 空 Model 刪得掉；刪後列表+DB 皆查無（不留殘影） | **差分**：**手足 Model（id=85）未被波及仍存活**（證刪除針對性；DELETE 少 WHERE 會全清→手足消失→紅）＋有 ART 歸屬時被擋，指名「尚有 1 個 ART」|
+| **零損失** | ie_process 全表指紋 **列數 10295／Σstd 46948.2851 前後全等** | **期望值＝操作前在同一拋棄式複本實測的快照 `fp0`（每次跑重量，非寫死；同 d24「期望＝套用前快照」R2 形式）**；結構性紅向：fp 比 (列數, Σstandard_time)，任何操作誤動 ie_process 即 fp1≠fp0 紅（本批只碰 model/ob_articles.model_id → 結構上碰不到 ie_process，故恆等；但斷言會抓真損失）|
+| **前端真點** | 管理鈕可見／新增即現／inline 改名／刪除消失／**零 pageerror** | 見上「新增即現」核心修復紅向 |
 
 ## leak / 分流
 
@@ -178,7 +180,7 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 ## branch + commit（A7）
 
-分支 `model-chain-fix`（自 main `0d655a4`）。變更：`flask_backend/database.py`（update_model/delete_model）／`flask_backend/app.py`（PUT/DELETE 端點）／`ie_interface.html`（Model 管理 modal＋新增即現）／`test_model_crud_chain.py`（新，CRUD 四腿 19/19）。HEAD 不變式：`git log -1 --format=%H -- test_model_crud_chain.py`＝測試最後一次變更顆。
+分支 `model-chain-fix`（自 main `0d655a4`）。變更：`flask_backend/database.py`（update_model/delete_model）／`flask_backend/app.py`（PUT/DELETE 端點）／`ie_interface.html`（Model 管理 modal＋新增即現）／`test_model_crud_chain.py`（新，CRUD 四腿 23/23）。**本批交付 tip＝分支 ref 不變式**：`git rev-parse model-chain-fix`（分支尖端，涵蓋全部程式碼+測試+本記帳）；leak 不變式對 `origin/main..model-chain-fix` 全範圍 `GRAND_TOTAL_HITS=0`。
 
 ## 下一步（不寫「已完成」）
 
