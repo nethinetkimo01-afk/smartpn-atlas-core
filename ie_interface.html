@@ -145,6 +145,7 @@ thead th:last-child{border-right:none}
   <button id="btn-reload" class="btn btn-refresh" onclick="loadData()">重新載入</button>
   <button id="btn-new-model" class="btn btn-refresh" onclick="openNewModelModal()" style="display:none;background:#1a2744;color:#fff">＋ 新增鞋型</button>
   <button id="btn-new-modelkey" class="btn btn-refresh" onclick="openCreateModelModal()" style="display:none;background:#4527a0;color:#fff" title="新增 Model（唯一鍵層，如 OQR44）">＋ 新增 Model</button>
+  <button id="btn-model-manage" class="btn btn-refresh" onclick="openModelManage()" style="display:none;background:#6a1b9a;color:#fff" title="Model 管理：所有 Model 一覽（含空的）、改名、刪除">⚙ Model 管理</button>
   <button id="btn-batch-transfer" class="btn btn-refresh" onclick="toggleTransferMode()" style="display:none;background:#5c6bc0;color:#fff" title="批次移轉：勾選多個 ART 一次移轉">☐ 批次移轉</button>
   <button id="btn-do-batch" class="btn btn-refresh" onclick="openBatchTransfer()" style="display:none;background:#1a2744;color:#fff">移轉已勾選 (0)</button>
   <button id="btn-review-queue" class="btn btn-refresh" onclick="location.href='/ie/reviews'" style="display:none;background:#2a4a8a;color:#fff">🗂 審核佇列</button>
@@ -236,6 +237,23 @@ thead th:last-child{border-right:none}
     <div class="modal-actions">
       <button onclick="closeCreateModelModal()" style="padding:7px 16px;border:1px solid #ccc;border-radius:4px;cursor:pointer;background:#fff">取消</button>
       <button onclick="submitCreateModel()" style="padding:7px 16px;background:#4527a0;color:#fff;border:none;border-radius:4px;cursor:pointer">建立</button>
+    </div>
+  </div>
+</div>
+
+<!-- Model 管理 Modal（CRUD 全鏈：一覽含空 Model／改名／刪除；新增即現） -->
+<div id="modal-model-manage" class="modal-overlay">
+  <div class="modal-box" style="width:560px">
+    <h3 class="modal-title">⚙ Model 管理</h3>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+      <input id="mm-search" class="search-inp" type="text" placeholder="搜尋 Model Key / 鞋型名..." oninput="renderModelManage()" style="flex:1">
+      <button onclick="mmCreateInline()" style="padding:6px 12px;background:#4527a0;color:#fff;border:none;border-radius:4px;cursor:pointer;white-space:nowrap">＋ 新增 Model</button>
+    </div>
+    <div id="mm-count" style="font-size:11px;color:#888;margin-bottom:4px"></div>
+    <div id="mm-list" style="max-height:340px;overflow-y:auto;border:1px solid #eee;border-radius:6px"></div>
+    <div class="modal-errmsg" id="mm-msg"></div>
+    <div class="modal-actions">
+      <button onclick="closeModelManage()" style="padding:7px 16px;border:1px solid #ccc;border-radius:4px;cursor:pointer;background:#fff">關閉</button>
     </div>
   </div>
 </div>
@@ -594,6 +612,7 @@ async function initAuth(){
       newBtn.style.display = 'inline-block';
       // M022：新增 Model + 批次移轉（admin/manager 限定）
       const nmk = document.getElementById('btn-new-modelkey');   if(nmk) nmk.style.display='inline-flex';
+      const mmg = document.getElementById('btn-model-manage');   if(mmg) mmg.style.display='inline-flex';
       const bt  = document.getElementById('btn-batch-transfer'); if(bt)  bt.style.display='inline-flex';
       const rq = document.getElementById('btn-review-queue');   // 送審審核：待審佇列/歷史
       if (rq) rq.style.display = 'inline-block';
@@ -887,8 +906,70 @@ async function submitCreateModel(){
   const r = await fetch('/api/model/create',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({model_key:key, display_name:disp})});
   const j = await r.json();
-  if(j.ok){ closeCreateModelModal(); await loadModels(); loadData(); }
+  if(j.ok){
+    closeCreateModelModal(); await loadModels(); loadData();
+    // 新增即現：若 Model 管理列表開著，立即重繪讓新 Model 出現（CRUD Create→列表腿）
+    if(document.getElementById('modal-model-manage').style.display==='flex') renderModelManage();
+  }
   else msg.textContent = j.error || '建立失敗';   // model_key 已存在 → 顯示錯誤
+}
+
+// ── Model 管理（CRUD 全鏈 UI：一覽含空 Model／改名(Edit)／刪除(Delete)；新增即現）──────
+async function openModelManage(){
+  document.getElementById('mm-search').value='';
+  document.getElementById('mm-msg').textContent='';
+  await loadModels();
+  renderModelManage();
+  document.getElementById('modal-model-manage').style.display='flex';
+}
+function closeModelManage(){ document.getElementById('modal-model-manage').style.display='none'; }
+function renderModelManage(){
+  const q = (document.getElementById('mm-search').value||'').trim().toLowerCase();
+  let ms = [...MODELS_CACHE];
+  if(q) ms = ms.filter(m=>(m.model_key||'').toLowerCase().includes(q)||(m.display_name||'').toLowerCase().includes(q));
+  ms.sort((a,b)=>(a.display_name||'').localeCompare(b.display_name||'')||(a.model_key||'').localeCompare(b.model_key||''));
+  document.getElementById('mm-count').textContent = `共 ${MODELS_CACHE.length} 個 Model（顯示 ${ms.length}）`;
+  document.getElementById('mm-list').innerHTML = ms.map(m=>{
+    const empty = (m.art_count===0);
+    return `<div class="mm-row" data-id="${m.id}" data-key="${esc(m.model_key)}" style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid #f0f0f0">
+      <b style="color:#4527a0;min-width:84px">${esc(m.model_key)}</b>
+      <span style="flex:1;color:#333">${esc(m.display_name||'(無鞋名)')}</span>
+      <span class="mm-artcount" style="font-size:11px;color:${empty?'#c62828':'#888'};min-width:60px;text-align:right">${m.art_count} ART</span>
+      <button onclick="mmRename(${m.id})" style="padding:3px 10px;font-size:11px;background:#eef;border:1px solid #ccd;border-radius:4px;cursor:pointer">改名</button>
+      <button onclick="mmDelete(${m.id})" style="padding:3px 10px;font-size:11px;background:${empty?'#fee':'#f5f5f5'};color:${empty?'#c62828':'#bbb'};border:1px solid #eed;border-radius:4px;cursor:pointer" title="${empty?'刪除空 Model':'有 ART 歸屬，先搬走再刪'}">刪除</button>
+    </div>`;
+  }).join('') || '<div style="padding:14px;text-align:center;color:#999">無符合的 Model</div>';
+}
+function mmCreateInline(){ openCreateModelModal(); }   // 沿用新增 Model modal；成功後回此列表自動重繪
+function mmRename(id){
+  const m = MODELS_CACHE.find(x=>x.id===id); if(!m) return;
+  const row = document.querySelector(`.mm-row[data-id="${id}"]`); if(!row) return;
+  row.innerHTML = `<input class="mm-ekey" value="${esc(m.model_key)}" style="min-width:90px;padding:3px 6px;border:1px solid #b39ddb;border-radius:4px">`+
+    `<input class="mm-edisp" value="${esc(m.display_name||'')}" placeholder="鞋型名(可空)" style="flex:1;padding:3px 6px;border:1px solid #ccd;border-radius:4px">`+
+    `<button onclick="mmRenameSave(${id})" style="padding:3px 10px;font-size:11px;background:#1a2744;color:#fff;border:none;border-radius:4px;cursor:pointer">存</button>`+
+    `<button onclick="renderModelManage()" style="padding:3px 10px;font-size:11px;background:#fff;border:1px solid #ccc;border-radius:4px;cursor:pointer">取消</button>`;
+  const k = row.querySelector('.mm-ekey'); if(k) k.focus();
+}
+async function mmRenameSave(id){
+  const row = document.querySelector(`.mm-row[data-id="${id}"]`); if(!row) return;
+  const key = row.querySelector('.mm-ekey').value.trim();
+  const disp= row.querySelector('.mm-edisp').value.trim();
+  const msg = document.getElementById('mm-msg'); msg.textContent='';
+  if(!key){ msg.textContent='Model Key 不可為空'; return; }
+  const r = await fetch(`/api/model/${id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({model_key:key, display_name:disp})});
+  const j = await r.json();
+  if(j.ok){ await loadModels(); renderModelManage(); loadData(); }
+  else msg.textContent = j.error || '改名失敗';
+}
+async function mmDelete(id){
+  const m = MODELS_CACHE.find(x=>x.id===id); if(!m) return;
+  const msg = document.getElementById('mm-msg'); msg.textContent='';
+  if(m.art_count>0){ msg.textContent=`「${m.model_key}」尚有 ${m.art_count} 個 ART 歸屬，請先把 ART 搬走再刪（避免留下懸空歸屬）。`; return; }
+  if(!confirm(`確認刪除 Model「${m.model_key}｜${m.display_name||'(無鞋名)'}」？此 Model 目前 0 個 ART，可安全刪除。`)) return;
+  const r = await fetch(`/api/model/${id}`,{method:'DELETE'});
+  const j = await r.json();
+  if(j.ok){ await loadModels(); renderModelManage(); loadData(); }
+  else msg.textContent = j.error || '刪除失敗';
 }
 
 // ── 批次模式切換 ────────────────────────────────────────────────────────────────
