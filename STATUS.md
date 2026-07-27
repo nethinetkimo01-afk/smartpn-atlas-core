@@ -150,7 +150,7 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 **★測試環境（R21/D-38）**：機器 A（`whoami`=`user`）｜Python 3.14.5｜真形狀沙盒 `me129_sandbox.db` 拋棄式複本（repo 外 `D:\smartpn-secrets\sandbox`）｜直呼 `db.get_ie_sum`（不需 server）。
 
-## 各項綠紅（`test_sum_c2b_numeric.py` **8/8 綠 0 紅**）
+## 各項綠紅（`test_sum_c2b_numeric.py` **9/9 綠 0 紅**）
 
 | 項 | 實得 |
 |---|---|
@@ -165,9 +165,10 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 ## 零損失／不改算對的值（A4）
 
-本批**純讀取聚合函式**（`get_ie_sum`）——**無 DB 寫入、無 schema、無 migration**（結構上碰不到持久狀態）。「不損失」的意義＝**修復不改變原本就算對的值**，兩條實得（期望值皆從 repo 外真形狀庫**現算**，非寫死）：
-- **迴歸不變式**：既有 `test_sum_c2b_blocks.py` 修前修後皆 **17/0**（header 161 的六區塊值逐項不變）＝fix 只補了會崩的路徑、沒動算對的路徑。
-- **⑤ 逐格對側算 oracle**：`assembly` 段人數 **端點 33.0 == 獨立 SQL 重算 33.0**（同 offline 排除、同 `_ie_num` 口徑，從 `ie_process` 現算；header 58）。
+本批**純讀取聚合函式**（`get_ie_sum`）——**無 DB 寫入、無 schema、無 migration**（結構上碰不到持久狀態）。「不損失」的意義＝**修復不改變原本就算對的值**。稽核輪1判 A4 紅（只證 2 個 header），已補**全庫普遍舉證**（期望值皆從 repo 外真形狀庫**現算**、且以**修前程式的實際輸出**為基準，非寫死）：
+- **⑥ 全庫 before/after 深比對（決定性）**：對**全部 198 個 header**，載入 **main 的修前 `database.py`（`git show main:...` 現載，非寫死）**跑 `get_ie_sum`，與修後逐 header 深比對（數值以值比較）——**未崩的 196 個輸出逐項全等（被改動=0）**、修前崩潰的 **2 個 crash→ok**。⇒ 普遍證「只防崩、不改任何算對的值」（含無 int→float 顯示漂移：sum 結果本就恆為 float，深比對 196 全等已涵蓋）。
+- **⑤ 逐格對側算 oracle（獨立第三方）**：`assembly` 段人數 **端點 33.0 == 獨立 SQL 重算 33.0**（同 offline 排除、同 `_ie_num` 口徑，從 `ie_process` 現算；header 58）。
+- **迴歸**：既有 `test_sum_c2b_blocks.py` 修前修後皆 **17/0**（不退化；輔助佐證，主證為 ⑥）。
 
 ## leak／分流
 

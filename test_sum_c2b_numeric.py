@@ -105,6 +105,48 @@ def main():
     rec("⑤ 逐格對側算：assembly 人數 == 獨立 SQL 重算（同 offline 排除、同 _ie_num 口徑）",
         got is not None and abs(got - round(oracle, 4)) < 0.01, f"端點={got} vs 側算={round(oracle,4)}（header {hid5}）")
 
+    # ── ⑥ 全庫修前(main 碼) vs 修後 逐 header 深比對（A4：普遍宣稱→普遍舉證）──────────
+    #   期望＝**修前程式的實際輸出**（從 repo 現載 main 的 database.py，非寫死）：
+    #   未崩潰的 header → 修後輸出必**逐項相同**（數值以值比較，int/float 視為相等）＝不改算對的值；
+    #   修前崩潰的 header → 修後必 ok（crash→fixed）。若任一未崩 header 輸出被改動 → 紅。
+    import importlib.util
+    old_src = os.path.join(tempfile.gettempdir(), 'database_old_%d.py' % os.getpid())
+    with open(old_src, 'wb') as f:
+        import subprocess
+        f.write(subprocess.check_output(['git', 'show', 'main:flask_backend/database.py'], cwd=ROOT))
+    spec = importlib.util.spec_from_file_location('database_old_sumfix', old_src)
+    db_old = importlib.util.module_from_spec(spec)
+    sys.modules['database_old_sumfix'] = db_old
+    spec.loader.exec_module(db_old)
+
+    def _norm(x):   # 數值正規化：int/float 皆比到 6 位小數；容器遞迴
+        if isinstance(x, bool): return x
+        if isinstance(x, (int, float)): return round(float(x), 6)
+        if isinstance(x, dict): return {k: _norm(v) for k, v in sorted(x.items())}
+        if isinstance(x, (list, tuple)): return [_norm(v) for v in x]
+        return x
+
+    changed = []; fixed = []; both_ok = 0
+    for h in hids:
+        try:
+            o = db_old.get_ie_sum(h, 120); o_crash = False
+        except Exception:
+            o_crash = True
+        n = db.get_ie_sum(h, 120)
+        if o_crash:
+            if n.get('ok'): fixed.append(h)
+            else: changed.append((h, 'old崩but new非ok'))
+        else:
+            if _norm(o) != _norm(n):
+                changed.append((h, 'old-ok但輸出被改'))
+            else:
+                both_ok += 1
+    rec("⑥ 全庫 before/after 深比對：未崩 header 輸出逐項全等（不改算對的值）＋崩潰者 crash→ok",
+        len(changed) == 0 and len(fixed) > 0,
+        f"未崩且不變={both_ok}　crash→fixed={len(fixed)}　被改動={len(changed)}　{changed[:3]}")
+    try: os.remove(old_src)
+    except OSError: pass
+
     conn.close()
     for p in (WORK, WORK + '-shm', WORK + '-wal'):
         try: os.remove(p)
