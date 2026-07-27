@@ -140,6 +140,52 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 ---
 
+# 批次：model-crud-chain（Model 新增→列表→搬入→編輯→刪除 全鏈）——中樞紅字令 2026-07-27（Jim 實用撞斷點，最高優先）
+
+**現象（Jim 回報）**：新增一個 Model、填完整資料 → 列表找不到 → 現有 ART 也無法搬運。
+
+**★測試環境（R21/D-38）**：機器 A（`whoami`=`user`）｜Python 3.14.5｜Playwright 1.61.0｜Chromium 149.0.7827.55｜
+隔離 server 5401（waitress）｜`me129_sandbox.db` 拋棄式複本（health `env=test`＝非 production）。
+
+## 斷點定論（反臆測律 D-31 step 4：先重現、分清功能 bug vs 版本舊）
+
+- **本尊 5000 實得**：`env=production`、`release_version=a2e2e9d`、process 啟動 2026-07-27 12:02（晚於 Model 碼 a2e2e9d 落地）→ **5000 跑的就是現行 release 碼**。
+- **沙盒（最新碼＝a2e2e9d 同碼）API+前端全鏈實測**：create/list/transfer **本就通**（API：新增→model_id→直讀庫有→/api/models 含新增→搬入 ob_articles.model_id 更新；前端：真點無 pageerror）→ **∴ 非搬運邏輯 bug、非版本舊**。
+- **真缺口（功能 gap）**：① **無「新增即現」的可見 Model 列表**——`loadModels()` 只填 `MODELS_CACHE`（供搬運選單），主頁只顯示**有 ART 的** model，故新增的**空 Model 主頁看不到**＝Jim「列表找不到」的真因；② **Edit/Delete 兩腿從未實作**（後端無 update/delete model 端點；grep 佐證 equipment_types/ds04/users 有 PUT/DELETE，model 無）。**只驗成功路徑的原 Model 車驗收對此兩缺腿全綠（R6 綠燈不等於證據）**。
+
+## 修法（補齊 CRUD 四腿；D-57 硬關卡）
+
+- 後端 `database.py`：`update_model`（改名，撞名擋，留痕 model_transfer_log/model_rename）、`delete_model`（**僅刪空 Model**，有 ART 歸屬擋並指名筆數，留痕/model_delete）。
+- 後端 `app.py`：`/api/model/<id>` **PUT**（Edit）＋**DELETE**（Delete），manager 守門。
+- 前端 `ie_interface.html`：**⚙ Model 管理** modal——所有 Model 一覽（**含空的**）＋ inline 改名 ＋ 刪除；`submitCreateModel` 成功後若管理列表開著即重繪（**新增即現**）。
+
+## 各項綠紅（CRUD 四腿全鏈 USER-SIM `test_model_crud_chain.py` **19/19 綠 0 紅**）
+
+| 腿 | API+DB 實得 | 紅向 |
+|---|---|---|
+| **新增** | create→ok model_id=684；直讀庫有 | 重複 key 被拒（非靜默成功）|
+| **列表(新增即現)** | /api/models 立刻含新 Model（684） | — |
+| **被使用** | 現有 ART 搬入新 Model ok；ob_articles.model_id→684 | — |
+| **編輯** | rename→新 key 生效；列表反映 | 撞名（改成已存在 key）被拒 |
+| **刪除** | 空 Model 刪得掉；刪後列表+DB 皆查無（不留殘影） | 有 ART 歸屬時被擋，指名「尚有 1 個 ART」|
+| **零損失** | 全程 ie_process 全表指紋 **10295／Σstd 46948.2851 前後全等** | — |
+| **前端真點** | 管理鈕可見／新增即現／inline 改名／刪除消失／**零 pageerror** | — |
+
+## leak / 分流
+
+- **leak**（機械枚舉不變式）：`tools/leak_enumerate.py` 對 `git rev-list origin/main..HEAD` 全範圍逐顆逐檔 → **`GRAND_TOTAL_HITS=0`**；`data_leak_gate` **4/4 ALL GREEN**。測試用 seed 帳號 jim/admin123、測試 Model key 為 `CRUD*/FE*` 合成值，收尾把測試 ART 還原未歸屬（不污染沙盒）。
+- **分流**：含 `.py`（含新端點）＋`.html` → **②類**，工作分支 `model-chain-fix`（自 main `0d655a4`），**未 merge main／未推 release／未碰 129／未動本尊 5000**。排 `PENDING_RELEASE` **P-32**（併入中樞「一次性大包」item 1）。
+
+## branch + commit（A7）
+
+分支 `model-chain-fix`（自 main `0d655a4`）。變更：`flask_backend/database.py`（update_model/delete_model）／`flask_backend/app.py`（PUT/DELETE 端點）／`ie_interface.html`（Model 管理 modal＋新增即現）／`test_model_crud_chain.py`（新，CRUD 四腿 19/19）。HEAD 不變式：`git log -1 --format=%H -- test_model_crud_chain.py`＝測試最後一次變更顆。
+
+## 下一步（不寫「已完成」）
+
+排 **P-32** 併入一次性大包（中樞定案 2026-07-27 路二）。CRUD 全鏈已依 **D-57** 永久寫入 USER-SIM 標準。續 **回補**其餘功能四腿（月參／勾選／d24 新增製令／版本制 CRUD）。
+
+---
+
 ## ✅ R129-FINISH-V2 交付完成（2026-07-18，中樞對帳）
 
 finish_129 四合一已建、整合、稽核全票、放行、交付。**release → `6e5410f`、origin/main gate approved → `6e5410f`、last_good → `9c1e8e6`（皆已 push）**；finish_129 資料夾已放桌面（`C:\Users\user\OneDrive\Desktop\finish_129`），待 Jim 傳 129 雙擊免提權一次。
@@ -4370,6 +4416,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | # | 動作 | 狀態 |
 |---|---|---|
+| **P-32** 🆕🐞 | **Model CRUD 補全 Edit/Delete＋新增即現 → 併一次性大包 item 1**（中樞紅字令 2026-07-27，Jim 撞斷點；分支 `model-chain-fix`，自 main `0d655a4`）| **CRUD 四腿全鏈 USER-SIM `test_model_crud_chain.py` 19/19 綠**（新增+紅向重複／新增即現／被搬入／改名+紅向撞名／刪除紅向有ART擋+刪空不留殘影／零損失 ie_process 10295·46948.2851 前後不變／前端真點零 pageerror）。斷點定論（反臆測律）：最新碼 create/list/transfer 本就通→**功能缺口非版本舊**：無可見 Model 列表＋edit/delete 未實作。含 `.py`（新端點 PUT/DELETE）+`.html`→②類。leak `GRAND_TOTAL_HITS=0`。**未 merge main／未碰 129／未動本尊 5000**（隔離 5401 env=test 驗訖）。CRUD 全鏈已入 D-57 硬關卡 |
 | **P-30** 🆕⚙️ | **版本制接線補全 rename/delete/留痕 → merge main**（中樞總單 item#3；分支 `version-wiring-m021` @ `866d3a6`，自 main 909ed6b）| **稽核 ✅ PASS 全票 A1–A7（首輪）**。驗收 `test_version_wiring` **18/18**（delete 三道防線＋四動作留痕＋月參版版獨立＋A4 零損失製令 1454 前後不變）＋HTTP USER-SIM **7/7**＋迴歸 `test_ds04_versioning` 25/25 零退化。含 `.py`/`.html`（無 schema）→ 分流②。**未 merge main／未碰 129／未動 本尊 5000** |
 | **P-29** 🆕⚙️ | **d24 製令小時排量源頭欄＋衍生欄 → merge main**（中樞總單 item#2；分支 `d24-hourly-output` @ `1013539`，自 main 60813a8）| **稽核 ✅ PASS 全票 A1–A7**（第1輪 A4 紅→補零損失基準→PASS）。驗收 `test_ds04_d24` **21/21**（含 M025 首次套用前後零損失：ds04_orders 1455／ie_process 10295／header 18／Σops 1836.18 全等）＋HTTP USER-SIM **9/9**（真 Flask POST/GET，含紅向排量0拒收）。含 `.py`/`.html`/schema（**M025**）→ 分流②。**未 merge main／未推 release／未碰 129／未動 本尊 5000**（隔離 5099 env=sandbox 驗訖）|
 | **P-27** ✅🔴📦 | ~~REDLINE-0724 129 自包裹包 → merge main ＋ release 推進 ＋ 交 Jim~~ **已放行執行（2026-07-24 中樞總單「此訊息即核可」）**：jim-feedback-integration `--no-ff` merge main＝**`a2e2e9d`**、release ff→`a2e2e9d`、RELEASE_GATE.approved→`a2e2e9d`（main tip `3285b2a`＝gate 一行 commit，release==approved 一致）| ✅ 三閘門真形狀大庫全綠（data_leak 4/4＋leak_enumerate 0・hub_gate 83/83・breaker 攻不破 1×200）。正式包依 release 重建（`MANIFEST.target=a2e2e9d`/`gate_aligned=True`/`self_contained`/bundle 綁 a2e2e9d/18 wheels）。**四劇本驗收 74/74 綠 0 紅**（含紅向移走 bundle 必紅＋單型重跑零損失 10295/Σ1836.18/51表）。詳見文首「P-27／P-28 放行完成」段 |
