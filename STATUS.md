@@ -151,6 +151,10 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 現於 main 舊版套版面＝P-29 放行後整段重工；`bianche.html` 已 28/28 USER-SIM 驗過、自有 `bz-fixed` 版面（改＝回歸風險）。
 **`allocation.html` 與兩 pending 分支解耦、非 bianche 風險** → 依 D-31 保守預設，先做這頁；ds04 待 P-29 放行後疊做、bianche 另評估。
 
+**★測試環境（R21／D-38：沒標環境的「已測試」視同未測；像素量測受字型/DPI/瀏覽器版本支配）**：
+機器 **A（`whoami`=`user`，`LAPTOP-8K8NQUUT`）**｜**Python 3.14.5**｜**Playwright 1.61.0**｜**Chromium 149.0.7827.55**｜
+viewport **1600×1000**｜隔離 server **port 5401**（`waitress`）｜庫 = `me129_sandbox.db` **拋棄式複本**（health `env=test`＝非 production 安全態）。★**換機/換瀏覽器版本視同未測，須重跑**（R21）。
+
 ## 各項綠紅（實得數字，真形狀沙盒 `me129_sandbox.db` 拋棄式複本；隔離 server 5401、env=test）
 
 | 項 | 結果 |
