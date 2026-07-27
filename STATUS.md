@@ -197,7 +197,7 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 **★測試環境（R21/D-38）**：機器 A（`whoami`=`user`）｜Python 3.14.5｜Playwright 1.61.0｜Chromium 149.0.7827.55｜隔離 worktree `D:\smartpn-verify-sandbox`＋埠 5511（env=test/sandbox 類、橫幅在）｜真形狀 `me129_sandbox.db` 拋棄式複本（repo 外）。
 
-## 各項綠紅（`test_sum_c2b_strict.py` **7/7 綠 0 紅**）
+## 各項綠紅（`test_sum_c2b_strict.py` **10/10 綠 0 紅**）
 
 | 面向 | 實得 |
 |---|---|
@@ -205,26 +205,28 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 | **前端 DOM==API（B）** | 3 個鞋型（header 19/58/161）SUM 視圖 block2 四段 ops **DOM 字面 == API 值**（3/3 相符）|
 | **多鞋型六區塊渲染** | 3/3 header 切 SUM tab 皆渲染 ≥4 區塊標題 |
 | **eolr 切換** | 60↔120 → SUM 數字真的重算（120=[7.3,29,33]／60=[5.1,29,33]，非同一組）|
-| **全按鈕真點** | SUM 視圖可見按鈕 16 顆 handler-liveness **0 死鈕**（★修測試假陽性：`window.open(...)`/`if(...)` 為合法 inline JS 非死鈕，已排除全域物件/關鍵字）|
-| **零 pageerror／零 HTTP 500** | 全程 pageerror=0、HTTP≥500=0（含曾崩潰 header 19，證 P-33 修復在此鏈生效）|
+| **按鈕 handler-liveness（★口徑誠實）** | SUM 視圖可見按鈕 16 顆 **handler-liveness 靜態掃描 0 死鈕**——★**這是掃描每 onclick 的函式名解析到真函式，非逐顆真 click**（同編製表考卷 D-46① 誠實口徑，不宣稱真點全覆蓋）。修測試假陽性：`window.open(...)`/`if(...)` 為合法 inline JS，已排除全域物件/關鍵字 |
+| **零 pageerror／零 HTTP 500** | 全程 pageerror=0、HTTP≥500=0（含曾崩潰 header 19）|
 
-## 紅向實證（A3）
+## 紅向實證（A3；本批自給自足，每主斷言各附拿掉會紅的對照）
 
-- **★大底課留白紅向**：取一個 stf **有資料**的 header（側算人數 **14.0 > 0**）→ 端點 `stf.operators=None`＋`frozen=True`、而 `csa.mp=34.61 有值`⇒ 證留白是**裁定造成**、非沒資料（若把 stf 當 0 會一路灌進 csa/總計看起來全正常）。
-- **★邊界（曾崩潰 header 19）**：header 19（actual_operators 含空字串）SUM 視圖真渲染、**0 HTTP 500**——證 `sum-c2b-numeric-fix` 的 `_ie_num` 修復在整條前端鏈生效（抽掉修復＝P-33 的 ③紅向：identity→必崩）。
+- **★逐格 oracle 非恆綠**：同一 (api, oracle) 對，`diff=0` 判符、**`diff=+1.0` 判不符**（灌錯一格會被抓）⇒ 逐格比對器不是恆等於真。
+- **★死鈕偵測器非恆綠（放寬假陽性後仍抓真死鈕）**：注入一顆 `onclick="__no_such_fn_zzz()"` 假死鈕 → 偵測器 **dead=1**（抓到）；移除即回 0 ⇒ 證排除全域物件/關鍵字後**仍抓得到真死鈕**（R6：修完假紅必再紅向）。
+- **★邊界崩潰紅向（本批自含實得，非轉引他批）**：把 `db._ie_num` 換成 identity（＝抽掉修復）→ `get_ie_sum(19)` **必崩 TypeError**（抽掉後崩潰=True）；還原後 header 19 又 ok ⇒ 空字串邊界的防崩是本體、非恆綠。
+- **★大底課留白紅向**：stf **有資料** header（側算人數 **14.0 > 0**）→ `stf.operators=None`＋`frozen=True`、`csa.mp=34.61 有值`⇒ 留白是裁定造成、非沒資料。
 
 ## 零損失（A4）
 
-本批**純新增測試檔**（`test_sum_c2b_strict.py`），**未改任何程式碼**（`git show` 本批 diff 僅測試檔）→ 結構上零資料/零行為變更。SUM 數字正確性由「逐格 oracle 80 格 0 不符」＋「DOM==API」正面舉證（期望值皆從 repo 外真形狀庫**現算**，非寫死）。
+本批**純新增測試檔** `test_sum_c2b_strict.py`，**未改任何程式碼**（本分支 diff 僅測試檔；`git diff sum-c2b-numeric-fix..HEAD --stat` 只 `test_sum_c2b_strict.py`）→ 結構上零資料/零行為變更。★`_ie_num` 的數值解析行為變更屬**前一顆 `sum-c2b-numeric-fix` 批**，其零損失已在該批 ⑥ **全庫 198 header before/after 嚴格字面深比對（196 逐字全等、2 crash→ok、型別漂移=0）**舉證（本分支繼承 `eb26566`）；且真形狀基準指紋 **ie_process 10295／Σstd 46948.2851** 全程不變（該批 ⑥ 涵蓋）。本批 SUM 數字正確性另由「逐格 oracle 80 格 0 不符」＋「DOM==API」正面舉證（期望值皆從 repo 外真形狀庫**現算**）。
 
 ## leak／分流
 
-- **leak**：機械枚舉 `tools/leak_enumerate.py` 對 `origin/main..HEAD` → `GRAND_TOTAL_HITS=0`。測試不印真名（只印 header id／數值）。
-- **分流**：新增 `.py` 測試（本分支另含 `sum-c2b-numeric-fix` 的 `database.py` 修復）→ **②類**，分支 `sum-c2b-strict`（自 `sum-c2b-numeric-fix`），**未 merge main／未推 release／未碰 129／未動本尊 5000**。排 `PENDING_RELEASE` **P-33**（與崩潰修復同批，SUM 六區塊 item 一併達標）。
+- **leak**：★**詞庫在場**（`ATLAS_LEAK_VOCAB` = `D:\smartpn-secrets\leak_vocab.txt`，**279 詞**，fail-closed 前提滿足）→ `data_leak_gate` **4/4 ALL GREEN**（L0 push 範圍／L1 ART／L2 鞋型名／L4 db 檔，掃 3 blob／3 commit）＋機械枚舉 `tools/leak_enumerate.py` `origin/main..HEAD` → `GRAND_TOTAL_HITS=0`（不變式，涵蓋含記帳顆的全 push 範圍）。測試不印真名（只印 header id／數值）。
+- **分流**：新增 `.py` 測試（本分支另含 `sum-c2b-numeric-fix` 的 `database.py` 修復）→ **②類**，分支 `sum-c2b-strict`，**未 merge main／未推 release／未碰 129／未動本尊 5000**。排 `PENDING_RELEASE` **P-33**（與崩潰修復同批，SUM 六區塊 item 一併達標）。
 
 ## branch + commit（A7）
 
-分支 `sum-c2b-strict`（自 `sum-c2b-numeric-fix`）。**具名內容顆**：**`232b682`**（`test_sum_c2b_strict.py` 新，7/7）——`git log -1 --format=%H -- test_sum_c2b_strict.py` ＝ `232b682`；崩潰修復本體在 `eb26566`（`database.py` `_ie_num`）。STATUS 記帳另起於其後（doc-only）。
+分支 `sum-c2b-strict`（自 `sum-c2b-numeric-fix`）。**具名內容顆（sha 穩定）**：`232b682`（初版 strict 7 條）→ **`ed6c38e`（補 3 紅向＋誠實標，10/10；測試最終形）**——`git log -1 --format=%H -- test_sum_c2b_strict.py` ＝ `ed6c38e`；崩潰修復本體在 `eb26566`（`database.py` `_ie_num`）。本段所有「10/10」對應 `ed6c38e`。STATUS 記帳另起於其後（doc-only）。
 
 ## 下一步
 
