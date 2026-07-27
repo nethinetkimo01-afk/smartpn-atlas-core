@@ -119,14 +119,11 @@ def main():
     sys.modules['database_old_sumfix'] = db_old
     spec.loader.exec_module(db_old)
 
-    def _norm(x):   # 數值正規化：int/float 皆比到 6 位小數；容器遞迴
-        if isinstance(x, bool): return x
-        if isinstance(x, (int, float)): return round(float(x), 6)
-        if isinstance(x, dict): return {k: _norm(v) for k, v in sorted(x.items())}
-        if isinstance(x, (list, tuple)): return [_norm(v) for v in x]
-        return x
+    import json
+    def _lit(x):   # ★嚴格字面：json.dumps sort_keys → 同時抓「值」與「型別」差異（int 3="3" ≠ float 3.0="3.0"）
+        return json.dumps(x, sort_keys=True, ensure_ascii=False, default=str)
 
-    changed = []; fixed = []; both_ok = 0
+    changed = []; fixed = []; both_ok = 0; typediff = 0
     for h in hids:
         try:
             o = db_old.get_ie_sum(h, 120); o_crash = False
@@ -137,13 +134,13 @@ def main():
             if n.get('ok'): fixed.append(h)
             else: changed.append((h, 'old崩but new非ok'))
         else:
-            if _norm(o) != _norm(n):
-                changed.append((h, 'old-ok但輸出被改'))
+            if _lit(o) != _lit(n):   # 嚴格：任何值或型別漂移都會被抓
+                changed.append((h, 'old-ok但輸出字面被改'))
             else:
                 both_ok += 1
-    rec("⑥ 全庫 before/after 深比對：未崩 header 輸出逐項全等（不改算對的值）＋崩潰者 crash→ok",
+    rec("⑥ 全庫 before/after **嚴格字面**深比對（json.dumps 抓值＋型別）：未崩 header 逐字全等＋崩潰者 crash→ok",
         len(changed) == 0 and len(fixed) > 0,
-        f"未崩且不變={both_ok}　crash→fixed={len(fixed)}　被改動={len(changed)}　{changed[:3]}")
+        f"未崩且逐字不變={both_ok}　crash→fixed={len(fixed)}　被改動(含型別漂移)={len(changed)}　{changed[:3]}")
     try: os.remove(old_src)
     except OSError: pass
 
