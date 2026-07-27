@@ -152,6 +152,8 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 ## 各項綠紅（`test_sum_c2b_numeric.py` **9/9 綠 0 紅**）
 
+★**9 條斷言分布**（本測用主題標籤非連續數字，無 ⑦⑧⑨）：下表 5 條（前提／①／②六區塊／②留白／④）＋「紅向實證」段 2 條（③抽掉必崩／③還原回綠）＋「零損失」段 2 條（⑤逐格對側算／⑥全庫深比對）＝ **9 條**。
+
 | 項 | 實得 |
 |---|---|
 | 前提：觸發資料在場 | `actual_operators` 空字串列 **41**（本 bug 的真資料在場，非合成）|
@@ -177,7 +179,10 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 ## branch + commit（A7）
 
-分支 `sum-c2b-numeric-fix`（自 main `0d655a4`）。**具名內容顆**：**`eb26566`**（`flask_backend/database.py` 加 `_ie_num`＋讀取過濾／`test_sum_c2b_numeric.py` 新 8/8）——`git log -1 --format=%H -- flask_backend/database.py test_sum_c2b_numeric.py` ＝ `eb26566`。STATUS 記帳另起於其後（doc-only）。leak 不變式涵蓋含記帳的全 push 範圍。
+分支 `sum-c2b-numeric-fix`（自 main `0d655a4`）。**具名內容顆（sha 穩定，各顆 checkout 得該內容）**：
+- **`eb26566`**：修復本體＋初版測試——`flask_backend/database.py` 加 `_ie_num`＋actual/theory/standard_time 讀取過濾／`test_sum_c2b_numeric.py`（8 條）。
+- **`2f16b71`**：稽核輪1修——`test_sum_c2b_numeric.py` 補 **⑥ 全庫 before/after 深比對**（→ **9 條，9/9**）。★本段所有「9/9」「196 全等／2 crash→ok」對應此顆（checkout `2f16b71` 得 9 條測試）。
+- 修復碼（`database.py`）最後變更顆＝`eb26566`；測試最後變更顆＝`2f16b71`。其後 STATUS 記帳顆為 doc-only（不改 .py）。leak 機械枚舉對 `origin/main..HEAD` 全範圍 `GRAND_TOTAL_HITS=0`（涵蓋含記帳的全 push 範圍）。
 
 ## 下一步
 
@@ -4415,7 +4420,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | # | 動作 | 狀態 |
 |---|---|---|
-| **P-33** 🆕🐞 | **SUM_C2B 六區塊空字串致 500 崩潰修復 → 併一次性大包**（中樞嚴格自測發現，D-57 當場修；分支 `sum-c2b-numeric-fix`，碼 `eb26566`）| **`test_sum_c2b_numeric.py` 8/8 綠**：真形狀 actual_operators 有 41 列＝空字串 → 原 `get_ie_sum` `zone_ops+=''` 崩潰回 500（released a2e2e9d/本尊5000 同炸）；修＝`_ie_num` 把 ''/非數字視同缺值。全庫 198 header 零崩潰／header19 六區塊完整+大底課留白／★紅向 _ie_num換identity→必崩潰(雙向)／逐格對側算 assembly 33==33／迴歸 test_sum_c2b_blocks 17/0 不退化。含 `.py`→②類。leak `GRAND_TOTAL_HITS=0`。**未 merge main／未碰 129／未動本尊 5000**。★SUM 通過「零 500」關卡的必要修復 |
+| **P-33** 🆕🐞 | **SUM_C2B 六區塊空字串致 500 崩潰修復 → 併一次性大包**（中樞嚴格自測發現，D-57 當場修；分支 `sum-c2b-numeric-fix`，碼 `eb26566`／⑥全庫diff `2f16b71`）| **`test_sum_c2b_numeric.py` 9/9 綠**：真形狀 actual_operators 有 41 列＝空字串 → 原 `get_ie_sum` `zone_ops+=''` 崩潰回 500（released a2e2e9d/本尊5000 同炸）；修＝`_ie_num` 把 ''/非數字視同缺值。全庫 198 header 零崩潰／header19 六區塊完整+大底課留白／★紅向 _ie_num換identity→必崩潰(雙向)／逐格對側算 assembly 33==33／**⑥全庫before/after深比對：196未崩全等·2 crash→ok·0改動**（不改算對值的普遍舉證）／迴歸 test_sum_c2b_blocks 17/0。含 `.py`→②類。leak `GRAND_TOTAL_HITS=0`。**未 merge main／未碰 129／未動本尊 5000**。★SUM 通過「零 500」關卡的必要修復 |
 | **P-32** 🆕🐞 | **Model CRUD 補全 Edit/Delete＋新增即現**（分支 `model-chain-fix`，碼 `a1ef97d`／25測 `26e46c7`）| **稽核 ✅ PASS 全票 A1–A7（4輪）**。`test_model_crud_chain.py` **25/25**（每腿實跑前後轉換紅向＋零損失驗真動表 ob_articles/model 計數＋前端真點零 pageerror）。已 push origin。②類 HELD。詳見 model-chain-fix 分支 STATUS |
 | **P-31** 🆕🎨 | **版面通則套 allocation.html**（分支 `layout-allocation-m5`，碼 `af4f761`／測 `19c67ba`）| **稽核 ✅ PASS 全票 A1–A7（4輪）**。`test_layout_allocation.py` **11/11**（真瀏覽器 333 col-num ±0=64px／免橫捲／縮放80·100·150%／三斷言各紅向）。已 push origin。②類 HELD。詳見 layout-allocation-m5 分支 STATUS |
 | **P-30** 🆕⚙️ | **版本制接線補全 rename/delete/留痕 → merge main**（中樞總單 item#3；分支 `version-wiring-m021` @ `866d3a6`，自 main 909ed6b）| **稽核 ✅ PASS 全票 A1–A7（首輪）**。驗收 `test_version_wiring` **18/18**（delete 三道防線＋四動作留痕＋月參版版獨立＋A4 零損失製令 1454 前後不變）＋HTTP USER-SIM **7/7**＋迴歸 `test_ds04_versioning` 25/25 零退化。含 `.py`/`.html`（無 schema）→ 分流②。**未 merge main／未碰 129／未動 本尊 5000** |
