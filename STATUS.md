@@ -157,7 +157,7 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 |---|---|
 | 頁面級 USER-SIM `test_layout_allocation.py`（真瀏覽器量 getBoundingClientRect）| **11／11 綠 0 紅** |
 | 表格/格數（規模）| 4 個 LEAN 表、**333 個 `.col-num`** 格同時量測 |
-| leak（掃 push 範圍，涵蓋全部程式碼＋測試）| `data_leak_gate` **4/4 ALL GREEN**（`origin/main..HEAD` = **4 blob／2 commit**，涵蓋 `af4f761`+`19c67ba`）|
+| leak（機械枚舉不變式，涵蓋全 push 範圍含 STATUS 記帳）| `tools/leak_enumerate.py` → **`GRAND_TOTAL_HITS = 0`**（`git rev-list origin/main..HEAD` 逐顆逐檔）＋ `data_leak_gate` **4/4 ALL GREEN** |
 
 ## 關鍵斷言（含實得數字）
 
@@ -182,7 +182,7 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 ## leak / 分流 / 沙盒
 
-- **leak**：`data_leak_gate` 掃 **push 範圍 `origin/main..HEAD`**（機械枚舉，非單顆快照）＝ **4 blob／2 commit**（涵蓋 `af4f761` 版面套用 ＋ `19c67ba` 稽核輪1修批次的②③紅向與 A4 測試碼）→ **4/4 ALL GREEN**（L0 範圍／L1 ART／L2 鞋型名／L4 db 檔 全綠）；測試檔不含真名（登入用 seed 測試帳號 jim/admin123，量測只取寬度數字）。其後 STATUS 記帳 commit 為 **doc-only**（push 前三閘門會再整體重掃）。
+- **leak（機械枚舉不變式，取代凍結顆數；D-55：.md 治理檔亦是已實得洩漏向量，不豁免）**：`tools/leak_enumerate.py` 對 **`git rev-list origin/main..HEAD` 全範圍逐顆逐檔**掃描（含版面碼 `af4f761`、測試碼 `19c67ba`、**及所有 STATUS 記帳 commit**）→ **`GRAND_TOTAL_HITS = 0`**（詞庫 279 詞）；`data_leak_gate` **4/4 ALL GREEN**（L0 範圍／L1 ART／L2 鞋型名／L4 db 檔）。★此為**不變式**：任何後續 commit 落地後重跑仍須 0，非「某顆的快照」——故不因 STATUS 再記一顆而過期。測試檔不含真名（登入用 seed 測試帳號 jim/admin123，量測只取寬度數字）。
 - **分流**：含 `.html` 程式碼變更 → **②類**，工作分支 `layout-allocation-m5`（自 main `0d655a4`），**未 merge main／未推 release／未碰 129／未動本尊 5000**。排 `PENDING_RELEASE` **P-31**。**與 P-29/P-30 解耦**（那兩批只碰 ds04.html）。
 - **沙盒**：隔離 server（port 5401、`me129_sandbox.db` 拋棄式複本、health `env=test`＝非 production 安全態）真跑 USER-SIM。**未動本尊 5000**（未放行碼不上本尊，D-31）。
 
