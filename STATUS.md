@@ -193,7 +193,7 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 # 批次：sum-c2b-strict（SUM_C2B 六區塊嚴格自測，6 點標準）——中樞 2026-07-27
 
-**批目標**：SUM_C2B 六區塊（唯讀衍生彙總）達中樞 6 點嚴格標準。SUM 無 CRUD 四腿（唯讀），故嚴格點＝**畫面（真形狀多鞋型／全按鈕真點／零死鈕零JS零500）＋數字逐格對算 oracle＋邊界＋紅向**。承接 `sum-c2b-numeric-fix`（P-33 空字串致 500 修復，本分支自其而來，含該修復）。
+**批目標**：SUM_C2B 六區塊（唯讀衍生彙總）達中樞 6 點嚴格標準。SUM 無 CRUD 四腿（唯讀），故嚴格點＝**畫面（真形狀多鞋型／按鈕 handler-liveness 掃描零死鈕／零JS錯／零500）＋數字逐格對算 oracle＋邊界＋紅向**。承接 `sum-c2b-numeric-fix`（P-33 空字串致 500 修復，本分支自其而來、**含該 `database.py` 修復**）。★**口徑（誠實，勿誤讀）**：按鈕面為 **handler-liveness 靜態掃描（非逐顆真 click）**，不宣稱 D-46① 真點全覆蓋；「六區塊」指後端結構六區塊，畫面本批驗**四個資料區塊（block1 表頭／block2 產能／block3 外移／block4 部門MP）＋待定義清單**皆渲染（block5/6 簽核/製表為靜態欄，不含動態數字）。
 
 **★測試環境（R21/D-38）**：機器 A（`whoami`=`user`）｜Python 3.14.5｜Playwright 1.61.0｜Chromium 149.0.7827.55｜隔離 worktree `D:\smartpn-verify-sandbox`＋埠 5511（env=test/sandbox 類、橫幅在）｜真形狀 `me129_sandbox.db` 拋棄式複本（repo 外）。
 
@@ -201,9 +201,9 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 | 面向 | 實得 |
 |---|---|
-| **逐格 oracle（A）** | 8 個 header、**80 格、不符=0**：block2 三段 ops（stitching/assembly＝**獨立原始 actual 側算**；cutting＝cell_data 衍生 theory 聚合，★口徑：cutting theory 是 `get_ie_cell_data` 衍生欄非原始欄）＋tct（原始 standard_time）＋pph 公式（==eolr/ops）＋block4 群組 mp（csa=cut+sti+asm、cut_stitch=cut+sti）|
-| **前端 DOM==API（B）** | 3 個鞋型（header 19/58/161）SUM 視圖 block2 四段 ops **DOM 字面 == API 值**（3/3 相符）|
-| **多鞋型六區塊渲染** | 3/3 header 切 SUM tab 皆渲染 ≥4 區塊標題 |
+| **逐格 oracle（A）** | 8 個 header、**80 格、不符=0**。★段數口徑：block2 **非 stf 三段**（cutting/stitching/assembly；stf＝大底課**留白**另驗）——ops（stitching/assembly＝**獨立原始 actual 側算**；cutting＝cell_data 衍生 theory 聚合，cutting theory 是 `get_ie_cell_data` 衍生欄非原始欄）＋tct（原始 standard_time）＋pph 公式（==eolr/ops）＋block4 群組 mp（csa=cut+sti+asm、cut_stitch=cut+sti）|
+| **前端 DOM==API（B）** | 3 個鞋型（header 19/58/161）× **block2 四段（含 stf 顯「—」）ops ＝ 12 格逐格**，DOM 字面 == API 值（3/3 header 全段相符）|
+| **多鞋型資料區塊渲染** | 3/3 header 切 SUM tab 皆渲染 **≥4 區塊標題（block1/2/3/4）**（block5/6 簽核/製表為靜態欄）|
 | **eolr 切換** | 60↔120 → SUM 數字真的重算（120=[7.3,29,33]／60=[5.1,29,33]，非同一組）|
 | **按鈕 handler-liveness（★口徑誠實）** | SUM 視圖可見按鈕 16 顆 **handler-liveness 靜態掃描 0 死鈕**——★**這是掃描每 onclick 的函式名解析到真函式，非逐顆真 click**（同編製表考卷 D-46① 誠實口徑，不宣稱真點全覆蓋）。修測試假陽性：`window.open(...)`/`if(...)` 為合法 inline JS，已排除全域物件/關鍵字 |
 | **零 pageerror／零 HTTP 500** | 全程 pageerror=0、HTTP≥500=0（含曾崩潰 header 19）|
@@ -217,7 +217,10 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 ## 零損失（A4）
 
-本批**純新增測試檔** `test_sum_c2b_strict.py`，**未改任何程式碼**（本分支 diff 僅測試檔；`git diff sum-c2b-numeric-fix..HEAD --stat` 只 `test_sum_c2b_strict.py`）→ 結構上零資料/零行為變更。★`_ie_num` 的數值解析行為變更屬**前一顆 `sum-c2b-numeric-fix` 批**，其零損失已在該批 ⑥ **全庫 198 header before/after 嚴格字面深比對（196 逐字全等、2 crash→ok、型別漂移=0）**舉證（本分支繼承 `eb26566`）；且真形狀基準指紋 **ie_process 10295／Σstd 46948.2851** 全程不變（該批 ⑥ 涵蓋）。本批 SUM 數字正確性另由「逐格 oracle 80 格 0 不符」＋「DOM==API」正面舉證（期望值皆從 repo 外真形狀庫**現算**）。
+**本 PENDING_RELEASE 項（P-33）的 push 範圍含兩類變更，逐類舉證（R9 自給自足）**：
+1. **`database.py` `_ie_num` 行為變更（`eb26566`）**——這是一支**唯讀聚合函式 `get_ie_sum` 的取數強健化**，**無 DB 寫入、無 schema、無 migration**，故 R2 的「資料遷移基準三項（列數/actual-header/Σactual）」**不適用**（沒有資料被遷移或改寫，無列可損）。其「不改算對的值」以**全庫 before/after 深比對**普遍舉證（**本段自含實得，不只轉引**）：對全部 **198 個 header**，載入 **main 修前 `database.py`（`git show main:...` 現載，非寫死）**跑 `get_ie_sum`，與修後以 `json.dumps` 字面逐 header 比對 → **未崩的 196 個逐字全等（含型別漂移=0）、修前崩潰的 2 個 crash→ok**（見本檔前段 `sum-c2b-numeric-fix` 批 ⑥，該顆 `65bb873`）。
+2. **本批新增測試檔 `test_sum_c2b_strict.py`（`ed6c38e`）**——**純測試、零程式碼/零資料變更**（`git diff sum-c2b-numeric-fix..HEAD --name-only` 僅此檔）。
+- SUM 數字正確性另由「逐格 oracle 80 格 0 不符」＋「DOM==API 12 格」正面舉證，**期望值皆從 repo 外真形狀庫 `me129_sandbox.db`（`D:\smartpn-secrets\sandbox`）現算、非寫死**（真形狀複本指紋 ie_process 10295／Σstd 46948.2851，全程唯讀）。
 
 ## leak／分流
 
