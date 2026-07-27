@@ -157,7 +157,7 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 |---|---|
 | 頁面級 USER-SIM `test_layout_allocation.py`（真瀏覽器量 getBoundingClientRect）| **11／11 綠 0 紅** |
 | 表格/格數（規模）| 4 個 LEAN 表、**333 個 `.col-num`** 格同時量測 |
-| leak（commit 後掃真 diff）| `data_leak_gate` **4/4 ALL GREEN** |
+| leak（掃 push 範圍，涵蓋全部程式碼＋測試）| `data_leak_gate` **4/4 ALL GREEN**（`origin/main..HEAD` = **4 blob／2 commit**，涵蓋 `af4f761`+`19c67ba`）|
 
 ## 關鍵斷言（含實得數字）
 
@@ -182,13 +182,17 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 ## leak / 分流 / 沙盒
 
-- **leak**：commit 後 `data_leak_gate` 掃真 diff **4/4 ALL GREEN**（L0 範圍／L1 ART／L2 鞋型名／L4 db 檔 全綠）；測試檔不含真名（登入用 seed 測試帳號 jim/admin123，量測只取寬度數字）。
-- **分流**：含 `.html` 程式碼變更 → **②類**，工作分支 `layout-allocation-m5` @ **`af4f761`**（自 main `0d655a4`），**未 merge main／未推 release／未碰 129／未動本尊 5000**。排 `PENDING_RELEASE` **P-31**。**與 P-29/P-30 解耦**（那兩批只碰 ds04.html）。
+- **leak**：`data_leak_gate` 掃 **push 範圍 `origin/main..HEAD`**（機械枚舉，非單顆快照）＝ **4 blob／2 commit**（涵蓋 `af4f761` 版面套用 ＋ `19c67ba` 稽核輪1修批次的②③紅向與 A4 測試碼）→ **4/4 ALL GREEN**（L0 範圍／L1 ART／L2 鞋型名／L4 db 檔 全綠）；測試檔不含真名（登入用 seed 測試帳號 jim/admin123，量測只取寬度數字）。其後 STATUS 記帳 commit 為 **doc-only**（push 前三閘門會再整體重掃）。
+- **分流**：含 `.html` 程式碼變更 → **②類**，工作分支 `layout-allocation-m5`（自 main `0d655a4`），**未 merge main／未推 release／未碰 129／未動本尊 5000**。排 `PENDING_RELEASE` **P-31**。**與 P-29/P-30 解耦**（那兩批只碰 ds04.html）。
 - **沙盒**：隔離 server（port 5401、`me129_sandbox.db` 拋棄式複本、health `env=test`＝非 production 安全態）真跑 USER-SIM。**未動本尊 5000**（未放行碼不上本尊，D-31）。
 
 ## branch + commit（A7）
 
-分支 `layout-allocation-m5` @ **`af4f761`**。變更：`allocation.html`（`.col-num`/`.col-text` CSS ＋ th/td 依 `cls` 映射 `num→col-num`、`''→col-text`）／`test_layout_allocation.py`（新，頁面級三斷言＋紅向）。
+分支 `layout-allocation-m5`（自 main `0d655a4`）。本批**全部程式碼＋測試**落在兩顆可追 commit：
+- **`af4f761`**：`allocation.html`（`.col-num`/`.col-text` CSS ＋ th/td 依 `cls` 映射 `num→col-num`、`''→col-text`）＋ `test_layout_allocation.py`（頁面級三斷言＋紅向①）。
+- **`19c67ba`**：稽核輪1修批次——`test_layout_allocation.py` 補②③紅向＋A4-a 語意對位＋A4-b 改版前後內容不變量（`allocation.html` 本體未再改，grep 還原確認 = 3 處 col-num）。
+
+★本段所述 11/11 綠與全部實得數字，皆對應 **`19c67ba`**（含全部測試碼）跑出；STATUS 記帳另起一顆於其後（doc-only）。**HEAD 取法（不變式，非快照）**：`git log -1 --format=%H -- allocation.html` ＝ `af4f761`（版面本體最後一次變更）；測試最後一次變更 = `19c67ba`。
 
 ## 下一步（不寫「已完成」）
 
