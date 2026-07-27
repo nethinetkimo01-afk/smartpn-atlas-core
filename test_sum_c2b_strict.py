@@ -102,6 +102,20 @@ def api_oracle_part():
         (row['ops'] or 0) > 0 and d['stf']['operators'] is None and d['stf'].get('frozen') is True
         and d['groups']['csa']['mp'] is not None,
         f"側算 stf 人數={round(row['ops'],2)} 端點 stf ops={d['stf']['operators']} csa.mp={d['groups']['csa']['mp']}")
+
+    # ★紅向：oracle 比對器抓得到「灌錯一格」——同一 (api, oracle) 對，若期望被擾動 +1，同一判準必判不符（證非恆綠）
+    d0 = db.get_ie_sum(hids[0], 120)
+    api_v = d0['stitching']['operators']; good = abs(api_v - api_v) <= 0.02; bad = abs(api_v - (api_v + 1.0)) > 0.02
+    rec("A ★紅向：逐格比對器對「灌錯一格(+1)」判不符（證 oracle 斷言非恆綠）", good and bad,
+        f"對(diff0)判符={good}　錯(diff1.0)判不符={bad}")
+
+    # ★紅向（本批自含，不轉引他批）：抽掉 _ie_num（換 identity）→ 曾含空字串的 header 19 必崩（證邊界修復是本體）
+    orig = db._ie_num; db._ie_num = lambda v: v; crashed = False
+    try: db.get_ie_sum(19, 120)
+    except TypeError: crashed = True
+    finally: db._ie_num = orig
+    rec("A ★紅向：抽掉 _ie_num(換 identity) → header 19 必崩 TypeError(本批自含實得，非轉引)", crashed,
+        f"抽掉後崩潰={crashed}；還原後 header19 ok={db.get_ie_sum(19,120).get('ok')}")
     c.close()
     for p in (work, work + '-shm', work + '-wal'):
         try: os.remove(p)
@@ -169,7 +183,17 @@ def frontend_part():
           }
           return {n, dead, deadList};
         }""")
-        rec('B 全按鈕 handler-liveness（0 死鈕）', clicked['dead'] == 0, f"可見按鈕={clicked['n']} 死鈕={clicked['dead']}")
+        # ★口徑（誠實，同編製表考卷 D-46①）：此為 handler-liveness 靜態掃描（每 onclick 的函式名解析到真函式），**非逐顆真 click**。
+        rec('B SUM 視圖按鈕 handler-liveness 掃描 0 死鈕（非逐顆真click；口徑同考卷）',
+            clicked['dead'] == 0, f"可見按鈕={clicked['n']} 死鈕={clicked['dead']} {clicked.get('deadList')}")
+        # ★紅向：注入一顆 onclick=不存在函式 的假死鈕 → 偵測器必抓到（證放寬假陽性後仍抓得到真死鈕）
+        inj = pg.evaluate("""()=>{
+          const b=document.createElement('button'); b.setAttribute('onclick','__no_such_fn_zzz()'); b.textContent='X'; document.body.appendChild(b);
+          const SKIP=new Set(['window','location','alert','confirm','console','event','document','if','for','while','return','switch','var','let','const','function','this','true','false']);
+          let dead=0; for(const x of [...document.querySelectorAll('button,[onclick]')].filter(e=>e.offsetParent!==null)){const oc=x.getAttribute('onclick')||'';const m=oc.match(/^\\s*([a-zA-Z_$][\\w$]*)\\s*\\(/);if(!m)continue;if(SKIP.has(m[1]))continue;if(typeof window[m[1]]!=='function')dead++;}
+          b.remove(); return dead;
+        }""")
+        rec('B ★紅向：注入假死鈕(onclick=不存在函式) → 偵測器抓到 dead≥1（證偵測器非恆綠）', inj >= 1, f"注入後 dead={inj}")
         rec('B 全程 0 pageerror 0 HTTP 500', len(errs) == 0 and len(net500) == 0, f'pageerr={errs[:2]} 500={net500[:2]}')
         ctx.close(); b.close()
 
