@@ -168,7 +168,7 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 ## 零損失／不改算對的值（A4）
 
 本批**純讀取聚合函式**（`get_ie_sum`）——**無 DB 寫入、無 schema、無 migration**（結構上碰不到持久狀態）。「不損失」的意義＝**修復不改變原本就算對的值**。稽核輪1判 A4 紅（只證 2 個 header），已補**全庫普遍舉證**（期望值皆從 repo 外真形狀庫**現算**、且以**修前程式的實際輸出**為基準，非寫死）：
-- **⑥ 全庫 before/after 深比對（決定性）**：對**全部 198 個 header**，載入 **main 的修前 `database.py`（`git show main:...` 現載，非寫死）**跑 `get_ie_sum`，與修後逐 header 深比對（數值以值比較）——**未崩的 196 個輸出逐項全等（被改動=0）**、修前崩潰的 **2 個 crash→ok**。⇒ 普遍證「只防崩、不改任何算對的值」（含無 int→float 顯示漂移：sum 結果本就恆為 float，深比對 196 全等已涵蓋）。
+- **⑥ 全庫 before/after **嚴格字面**深比對（決定性）**：對**全部 198 個 header**，載入 **main 的修前 `database.py`（`git show main:...` 現載，非寫死）**跑 `get_ie_sum`，與修後逐 header 以 **`json.dumps(sort_keys)` 字面比對（同時抓值＋型別漂移，int `3`="3" ≠ float `3.0`="3.0"）**——**未崩的 196 個逐字全等（被改動含型別漂移=0）**、修前崩潰的 **2 個 crash→ok**。⇒ 普遍且型別嚴格地證「只防崩、不改任何算對的值」（稽核輪3判 A4：值比較對型別盲目→已改嚴格字面重跑，型別漂移實得=0）。
 - **⑤ 逐格對側算 oracle（獨立第三方）**：`assembly` 段人數 **端點 33.0 == 獨立 SQL 重算 33.0**（同 offline 排除、同 `_ie_num` 口徑，從 `ie_process` 現算；header 58）。
 - **迴歸**：既有 `test_sum_c2b_blocks.py` 修前修後皆 **17/0**（不退化；輔助佐證，主證為 ⑥）。
 
@@ -181,8 +181,9 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 分支 `sum-c2b-numeric-fix`（自 main `0d655a4`）。**具名內容顆（sha 穩定，各顆 checkout 得該內容）**：
 - **`eb26566`**：修復本體＋初版測試——`flask_backend/database.py` 加 `_ie_num`＋actual/theory/standard_time 讀取過濾／`test_sum_c2b_numeric.py`（8 條）。
-- **`2f16b71`**：稽核輪1修——`test_sum_c2b_numeric.py` 補 **⑥ 全庫 before/after 深比對**（→ **9 條，9/9**）。★本段所有「9/9」「196 全等／2 crash→ok」對應此顆（checkout `2f16b71` 得 9 條測試）。
-- 修復碼（`database.py`）最後變更顆＝`eb26566`；測試最後變更顆＝`2f16b71`。其後 STATUS 記帳顆為 doc-only（不改 .py）。leak 機械枚舉對 `origin/main..HEAD` 全範圍 `GRAND_TOTAL_HITS=0`（涵蓋含記帳的全 push 範圍）。
+- **`2f16b71`**：稽核輪1修——`test_sum_c2b_numeric.py` 補 **⑥ 全庫 before/after 深比對**（→ **9 條，9/9**）。
+- **`65bb873`**：稽核輪3修——⑥ 改**嚴格 `json.dumps` 字面比對**（抓值＋型別漂移；196 逐字全等、被改動含型別=0）。★**測試最終形在此顆**（checkout `65bb873` 得 9 條、⑥ 為嚴格字面）；本段所有「9/9／196 逐字全等／型別漂移=0」對應此顆。
+- 修復碼（`database.py`）最後變更顆＝`eb26566`；測試最後變更顆＝`65bb873`。其後 STATUS 記帳顆為 doc-only（不改 .py）。leak 機械枚舉對 `origin/main..HEAD` 全範圍 `GRAND_TOTAL_HITS=0`（涵蓋含記帳的全 push 範圍）。
 
 ## 下一步
 
