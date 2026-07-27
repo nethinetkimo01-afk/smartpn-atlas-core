@@ -52,14 +52,20 @@ def models_has(key):
 def api_part():
     print('='*74); print('A. Model CRUD 全鏈（API + 直讀 DB）'); print('='*74)
     call('/login'); st, _ = call('/api/login', {'username': 'jim', 'password': 'admin123'})
-    fp0 = fp(); print(f'  基線 ie_process 指紋：列數={fp0[0]} Σstd={fp0[1]}')
+    # 基線快照（期望值＝操作前在**同一拋棄式複本**上實測；來源庫 me129_sandbox.db 在 repo 外 D:\smartpn-secrets\sandbox）
+    def cnt(t): return dbq('SELECT COUNT(*) c FROM %s' % t)[0]['c']
+    fp0 = fp(); oa0 = cnt('ob_articles'); md0 = cnt('model')
+    print(f'  基線快照：ie_process(列數={fp0[0]},Σstd={fp0[1]})　ob_articles 列數={oa0}　model 列數={md0}')
     K1 = 'CRUD%d' % (os.getpid() % 100000); K1b = K1 + 'R'
 
-    # 1) CREATE
+    # 1) CREATE —— 實跑前後轉換（before：key 不在庫 → after：在庫）＝create 是那個翻轉
+    before_create = bool(dbq('SELECT 1 FROM model WHERE model_key=?', (K1,)))
     st, r = call('/api/model/create', {'model_key': K1, 'display_name': '車測CRUD'})
     mid = r.get('model_id')
     rec('【新增】create → ok 且回 model_id', r.get('ok') and mid, f'model_id={mid}')
-    rec('【新增-DB】model 列真的在庫', bool(dbq('SELECT 1 FROM model WHERE id=?', (mid,))), f'id={mid}')
+    after_create = bool(dbq('SELECT 1 FROM model WHERE id=?', (mid,)))
+    rec('★紅向【新增】前後轉換：建立前庫查無此 key、建立後在庫（create 是翻轉本體，非恆有）',
+        (not before_create) and after_create, f'前={before_create} 後={after_create}')
     # 紅向：重複 key 被拒
     st, rd = call('/api/model/create', {'model_key': K1})
     rec('★紅向【新增】重複 key 被拒（非靜默成功）', not rd.get('ok') and '存在' in str(rd.get('error', '')), f'{rd.get("error")}')
@@ -81,13 +87,17 @@ def api_part():
     rec('★紅向【被使用】控制組 ART 歸屬未受影響（搬運針對性，非全表改）', ctrl_after == ctrl_before, f'control {ctrl_before}→{ctrl_after}')
 
     # 4) EDIT（改名）
+    # 前態（改名前）：列表有舊 key K1、無新 key K1b
+    pre_old, _ = models_has(K1); pre_new, _ = models_has(K1b)
     st, re_ = call(f'/api/model/{mid}', {'model_key': K1b, 'display_name': '車測CRUD改'}, method='PUT')
     rec('【編輯】rename → ok 且新 key 生效', re_.get('ok') and re_.get('model_key') == K1b, f'{re_}')
     has_b, _ = models_has(K1b)
     has_old, _ = models_has(K1)
     rec('【編輯-列表】列表反映改名後的 key', has_b, f'K1b={K1b}')
-    # ★紅向（差分）：舊 key 已**不在**列表——證改名是真改（非新增一筆重複、非 no-op）；若是 no-op 舊 key 會殘留 → 紅
-    rec('★紅向【編輯】改名後舊 key 從列表消失（差分證真改非 no-op）', not has_old, f'舊 key {K1} 仍在列表={has_old}')
+    # ★紅向【編輯】實跑前後轉換：改名前(舊在/新無)→改名後(舊消失/新出現)。若 rename 是 no-op，舊 key 會殘留、新 key 不出現 → 紅。
+    rec('★紅向【編輯】前後轉換：改名前舊key在·新key無 → 改名後舊key消失·新key出現',
+        pre_old and (not pre_new) and has_b and (not has_old),
+        f'前(舊={pre_old},新={pre_new}) 後(舊={has_old},新={has_b})')
     # 紅向：改成別的已存在 key → 撞名拒收
     other = dbq("SELECT model_key FROM model WHERE id!=? AND model_key!='' LIMIT 1", (mid,))[0]['model_key']
     st, rc = call(f'/api/model/{mid}', {'model_key': other}, method='PUT')
@@ -99,8 +109,10 @@ def api_part():
         not rdel1.get('ok') and rdel1.get('art_count') == 1, f'{rdel1.get("error")}')
     # 先把 ART 搬走（解除歸屬），再刪
     call('/api/ie/transfer_art', {'items': [{'art': src['art'], 'header_id': hid}], 'to_model_id': None})
-    # 刪前記一個「手足」Model（不該被這次刪除波及）
+    # 刪前記一個「手足」Model（不該被這次刪除波及）＋前態（目標仍在庫、手足仍在庫）
     sib = dbq("SELECT id, model_key FROM model WHERE id!=? LIMIT 1", (mid,))[0]
+    pre_del_target = bool(dbq('SELECT 1 FROM model WHERE id=?', (mid,)))
+    pre_del_sib = bool(dbq('SELECT 1 FROM model WHERE id=?', (sib['id'],)))
     st, rdel2 = call(f'/api/model/{mid}', method='DELETE')
     rec('【刪除】空 Model 刪得掉 → ok', rdel2.get('ok') and rdel2.get('deleted_id') == mid, f'{rdel2}')
     # 刪後不留殘影：列表 + DB 皆無
@@ -108,16 +120,23 @@ def api_part():
     in_db_after = bool(dbq('SELECT 1 FROM model WHERE id=?', (mid,)))
     rec('【刪除-消失】刪後列表 + DB 皆查無此 Model（不留殘影）', (not has_after) and (not in_db_after),
         f'列表含={has_after} DB含={in_db_after}')
-    # ★紅向（差分）：手足 Model 仍在——證刪除是針對性的（非清空整表；若 DELETE 少了 WHERE 會全清 → 手足消失 → 紅）
+    # ★紅向【刪除】實跑前後轉換：刪前目標在庫→刪後目標消失；且手足全程在庫（若 DELETE 少 WHERE 會全清→手足消失→紅）
     sib_alive = bool(dbq('SELECT 1 FROM model WHERE id=?', (sib['id'],)))
-    rec('★紅向【刪除】手足 Model 未被波及仍存活（差分證刪除針對性）', sib_alive, f'手足 id={sib["id"]} 存活={sib_alive}')
+    rec('★紅向【刪除】前後轉換：刪前目標在·刪後目標消失，手足全程存活（證針對性非全清）',
+        pre_del_target and (not in_db_after) and pre_del_sib and sib_alive,
+        f'目標(前={pre_del_target},後={in_db_after}) 手足(前={pre_del_sib},後={sib_alive})')
 
-    # 6) 資料零損失：整個過程 ie_process 全表指紋不變（Model CRUD 只碰 model/ob_articles.model_id，結構上碰不到 ie_process）
-    #   ★期望值來源＝**操作前在同一拋棄式複本上實測的快照 fp0**（每次跑重新量，非寫死常數；同 d24 批「期望＝套用前快照」形式，R2）。
-    #   ★此斷言為何非恆綠（結構性紅向）：fp 比 (列數, Σstandard_time)；若任何操作誤動 ie_process（少一列或改一個標時），fp1≠fp0 即紅。
-    #     本批操作全部只 UPDATE/DELETE 於 model / ob_articles.model_id → 結構上不可能改 ie_process，故恆等；但斷言本身會抓到真損失。
-    fp1 = fp()
-    rec('【零損失】全程 ie_process 全表指紋不變（期望＝操作前實測快照 fp0，非寫死）', fp1 == fp0, f'期望(操作前快照)={fp0} 實得(操作後)={fp1}')
+    # 6) 資料零損失 —— 驗**本批真正變動的表**（不是碰不到的替身）：
+    #   ★期望值＝操作前在同一拋棄式複本上實測的快照（oa0/md0/fp0，每次跑重量，非寫死；來源庫 me129_sandbox.db 在 repo 外）。
+    oa1 = cnt('ob_articles'); md1 = cnt('model'); fp1 = fp()
+    # (a) ob_articles：transfer/rename/delete 全程**不新增不刪 ART**，只改 model_id → 列數必恆等（少一列或多一列＝紅）
+    rec('【零損失-ob_articles】ART 列數全程不變（transfer 只改 model_id 不增刪 ART）',
+        oa1 == oa0, f'期望(前)={oa0} 實得(後)={oa1}')
+    # (b) model：本批淨動＝建立 1 顆、刪除 1 顆 → 計數對帳回到基線（若 delete 誤刪多顆/沒刪→紅）
+    rec('【零損失-model】model 計數對帳＝基線＋建立−刪除（1 建 1 刪，淨 0）',
+        md1 == md0 + 1 - 1, f'期望={md0}（{md0}+1−1）實得={md1}')
+    # (c) ie_process（次要，結構上本批碰不到，但仍量以防誤動）：全表指紋恆等
+    rec('【零損失-ie_process】全表指紋不變（次要防線，任何誤動即紅）', fp1 == fp0, f'期望={fp0} 實得={fp1}')
     # 且被搬過的 ART 已回到未歸屬（我們解除了）＝無殘影
     back = dbq('SELECT model_id FROM ob_articles WHERE art=? AND header_id=?', (src['art'], hid))[0]['model_id']
     rec('【收尾】測試用 ART 已還原為未歸屬（不污染沙盒歸屬）', back is None, f'model_id={back}')
