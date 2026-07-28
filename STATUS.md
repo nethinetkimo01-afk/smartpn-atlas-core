@@ -1,5 +1,96 @@
 # STATUS — 坑2／坑3 根治
 
+# 批次：bigpack-integration（一次性大包合流＋跨批 e2e＋Model 取數鍵地基）——中樞令 2026-07-28
+
+**批目標**：把 P-29～P-33 六支分支合成一支，做**跨批**端到端驗收（各批單獨綠 ≠ 合起來對），
+再依中樞 Jim 裁定把 **Model 取數鍵**列為第一優先驗到穩，最後產一次性 129 大包。
+
+## 各項綠紅（實得數字；真形狀 me129_sandbox 拋棄式複本、隔離 5401/5098、env=kind=test）
+
+| 項 | 實得 |
+|---|---|
+| 合流 | 6 支 --no-ff 依序併入 igpack-integration（自 origin/release a2e2e9d）。程式碼**全自動合流零衝突**；衝突只在 STATUS.md 記帳段（3 處），以**併集**解（雙方各自新增一段，取任一方都會弄丟一批的證據） |
+| 迴歸（合流後） | 10 支既有測試 **179 綠 0 紅**：ds04_d24 21／version_wiring 18／ds04_versioning 25／month_params 15／model_merge_key 28／sum_c2b_numeric 9／sum_c2b_blocks 17／layout_allocation 11／model_crud_chain 25／sum_c2b_strict 10 |
+| 跨批 e2e（新） | 	est_bigpack_e2e.py **43 綠 0 紅** |
+| Model 地基（新） | 	est_model_key_bianche.py **18 綠 0 紅** |
+| 三閘門 | data_leak **4/4**（8 commit／12 新 blob／vocab 279／0-hit）・hub_gate **83/83**・breaker_gate **7 項攻擊全擋住攻不破** |
+
+## 關鍵斷言（含實得數字）
+
+- **活來源聯動**：改製令 qty 336→1113 → 編製表同 (art,lean) 列 qty 跟著 336→1113（差 777）；
+  改回 336 → 編製表也回 336（**雙向**，證明不是單向殘留）。零損失：其餘 **434 列 total_mp 逐格比，變動 0 列**。
+- **鎖定/解鎖對稱**：解鎖態改製令成功（前提）→ 鎖定後改被拒**且 DB qty 336→336 真的沒動**
+  → 解鎖後改**又成功**（非永遠擋＝假安全）；ds04 與勾選表各一組。
+- **衍生欄鎖死（D-25）**：完成時數**不落表**；讀取端即算（complete_hours／cumulative／pending）；
+  源頭欄缺 → complete_hours=None＋complete_hours_missing=小時排量＋pending=True，**不填 0**。
+- **編製表 9 段**：cutting／stitching／assembly × ie_mp／moved／mp 逐格對算 **440 列 × 3 段 = 1320 格**；
+  自製 mp==ie_mp−moved、外包裁斷/針車 mp==0（實查 8 列 is_outsource=1 才補上此分支）；
+  total_mp == 三段＋stf＋manager 逐列全等。
+- **Model 取數鍵（中樞第一優先）**：**某鞋名／某 lean** 分屬 **Model 甲**（3 ART 在編製表，
+  MP=**44.5740**）與 **Model 乙**（5 ART，MP=**56.5740**），ART 集合**完全不相交**、編製表**各自成列**、交集 0。
+  未指派 Model 的 ART **24 個** → 一個 (ART, lean) 儲存鍵一列、無合併無吞列、與已指派零交集。
+  逐格對側算 **112 格**：A 組無一格等於 A+B 合計；側算第二來源＝ie_process 直接加總（樣本 ART 工序 257 筆）。
+
+## 紅向實證（A3；未紅過的斷言不算證據）
+
+1. **★取數鍵退回鞋名 → 錯合**：兩個 Model 併成一組 8 個 ART、MP=**101.1480**，
+   ≠ 任一 Model 的 44.5740／56.5740 → **差 44.574 個人力，而畫面不會有任何錯誤提示**。
+   ＝ Jim 擔心的那件事，用真形狀數字證實了。
+2. **★per_hour_output 修前判紅**：e2e C-4 實得 DB per_hour_output None → None（期望 12.5）、
+   E-6 實得 per_hour_output 25→25；修後 12.5→34.5、25→40。
+3. **★breaker_gate 護欄**：不設 ATLAS_DB（＝本尊 production 庫）→ **rc=3 拒跑**；設隔離複本 → rc=0 全擋住。
+4. **★編製表 9 段**：注入 cutting_mp +5 → 同一條檢查式判紅；外包列改用自製公式 → 判紅。
+5. **★逐格污染**：注入 A.total_mp=101.1480（＝A+B 合計）→ 污染判準抓到。
+6. 前提斷言防假綠：九段非零格 40/3960、對照組非零格 64/112、外包列真的存在。
+
+## 本批修的真 bug
+
+- **回補 CRUD 缺口（跨批 e2e 當場抓到）**：ds04_update_order 的 UPDATE SET 子句**沒有 per_hour_output**，
+  但 d24 批已把它加進 ds04_add_order 與前端（ds04.html:524 回填、:541 送出）。
+  → 使用者改小時排量按存：**API 回 ok:true、DB 一個字沒動、無任何錯誤訊息**。
+  修法：UPDATE 補該欄，校驗與新增**逐字同源**（fail-loud 正數；空字串才清空；未送該 key 保持原值）。
+- **缺件 serve_sandbox_layout.py**：三支 USER-SIM 測試檔頭聲明它，但它**從未進過 git**
+  （git log --all --diff-filter=A 0 命中）→ 乾淨 clone 上必 CONNECTION_REFUSED，錯得像功能壞了。已補進 repo。
+- **沙盒 schema 過期**：init_db() **只對全新 DB** 套 MIGRATIONS，沙盒複本是既有庫 →
+  原本停在 M024，per_hour_output 根本不存在，而 server 照樣起得來、頁面照樣打得開
+  ＝**在過期 schema 上全綠**（坑#2 的形狀）。已在 server 啟動時補跑 MIGRATIONS 並印實得（補套 1 支到 M025）。
+
+## ★ INCIDENT-0728：測試閘門污染本尊 production 庫（據實入帳，非隱瞞）
+
+reaker_gate.py 會 db.create_user() 建 rk_admin／rk_ro，它讀 **ATLAS_DB**；
+**未設時預設 ＝ lask_backend/data/atlas.db ＝ 本尊 5000 正在服務的 production 庫**。
+我未設變數誤跑一次 → 兩個測試帳號**真的被建進本尊庫**（2026-07-28 02:05:25），
+而畫面只印一行「無法登入」（因為登入打的是隔離 server）→ **看起來像閘門壞了，不像剛污染了正式庫**。
+
+- **處置①**：已刪除該兩帳號；零損失斷言：清理前 6 個帳號 → 清理後 4 個
+  （	ongcai／dianno／dacu／jim 原封不動），只少了那兩個。
+  breaker 在 create_user 之後即 sys.exit(1)，**攻擊段一次都沒跑到**，故無其他資料異動。
+- **處置②（真正的修）**：breaker_gate 補 **fail-closed 護欄**——目標庫烙印為 production 直接 exit 3 拒跑。
+  判準是機械的：**換錯環境要跑不起來**，而不是靠人記得設變數（R21 更進一步）。
+- **附帶實得**：本尊庫 ie_process 列數 **0**（本尊 5000 跑在空庫上）——與本事故無關，另記供後續查。
+
+## auto_resume（額度斷自動接回；repo 外 D:\\smartpn-autorun\\）
+
+**上一輪只有口頭宣稱、repo 內 0 檔＝假完成。本輪真建真測。**
+
+- uto_resume.py／heartbeat.py／	est_auto_resume.py／smoke_real_claude.py／README_繁中.md
+- **	est_auto_resume.py 53 綠 0 紅 exit 0**：額度錯誤→睡→自動重試→開工句**逐字相同**→叫下一棒讀 HANDOFF；
+  cp950 繁中＋日文輸出擷取無誤；假紅防護（accurate/generated 不誤命中 rate）；
+  獨佔鎖等待與接手；heartbeat 綁 PID 死活判定。**紅向 6 組**（抽掉重試→ROUND 2 消失／
+  lock 新鮮時一次都不呼叫 claude／殘留但老化的 lock 仍可接手／pid_alive 對已死行程回 False／
+  AST 掃到真 text=True／docstring 提及不誤判）。
+- **smoke_real_claude.py 4/4 exit 0**：**真的 claude CLI**（2.1.220）被同一呼叫方式驅動、rc=0、輸出擷取無誤。
+- **已真啟動**（detached）：heartbeat 綁本 session PID 5844；runner 實得 log
+  等待獨佔：偵測到還有 session 活著（lock age=2s < 180s）→ **不開新 session**。
+- **台帳更正（D-38 實得優先）**：P-08 記「claude.exe 與本機 Windows 不相容」→ **實得可用**：
+  claude --version = 2.1.220 (Claude Code) rc=0。PATH 上是 **claude.cmd/claude.ps1**；
+  claude.exe 實體在 ...\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\（**不在 PATH**）。
+  → 當年「起不動」極可能是**寫死 claude.exe**，非相容性問題。
+- **未實測（不實測不寫可用）**：真的撞到額度上限時的實際恢復（要真撞到才驗得到）；跨日長時間多輪接力。
+
+---
+
+
 最後更新：2026-07-24 ｜ repo：`Jimforsmartpn/smartpn-core`
 
 ## ✅ P-27／P-28 放行完成 ＋ 正式 129 包重建驗收（2026-07-24，中樞總單 item#1）

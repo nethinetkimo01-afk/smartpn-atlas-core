@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 破壞者閘門 breaker_gate.py — 立場:這系統一定有 bug,我的工作是弄壞它
 # 不問「有沒有」,只問「弄不弄得壞」。攻擊:並發/壞資料/邊界/權限繞過/狀態殘留
-import sys, json, threading, io, time
+import sys, json, threading, io, time, os, sqlite3
 import urllib.request as U, http.cookiejar as CJ
 
 # ★這幾行不是排版潔癖：本檔用 🔴/🟢 印結果，而繁中 Windows 主控台是 cp950 →
@@ -35,6 +35,27 @@ def login(u, p):
 
 sys.path.insert(0, 'flask_backend')
 import database as db
+
+# ★ fail-closed 護欄（2026-07-28 事故後補；INCIDENT-0728）
+#   實得：這支腳本會 db.create_user() 建 brk_admin／brk_ro。它讀的是 **ATLAS_DB**，
+#   而 ATLAS_DB 沒設時預設 = flask_backend/data/atlas.db —— **正是本尊 5000 在服務的那份 production 庫**。
+#   後果（真的發生了）：忘了設 ATLAS_DB 就跑 → 兩個測試帳號被建進本尊庫，
+#   而畫面只印一行「無法登入」（因為登入打的是隔離 server），**看起來像閘門壞了，不像剛污染了正式庫**。
+#   → 判準改為機械的：**目標庫烙印是 production 就直接拒跑**。R21 說換環境視同未測；
+#     這裡更進一步——換錯環境要**跑不起來**，而不是靠人記得設變數。
+import db_identity as _ident
+_target = db.DB_PATH if hasattr(db, 'DB_PATH') else os.environ.get('ATLAS_DB', '')
+try:
+    _kind = (_ident.read_identity(sqlite3.connect('file:%s?mode=ro' % _target, uri=True)) or {}).get('kind')
+except Exception:
+    _kind = None
+if _kind == 'production':
+    print('[breaker_gate] 拒跑：目標庫 %s 烙印為 production。' % _target)
+    print('               本閘門會建立測試帳號並發動並發攻擊，絕不可打在正式庫上。')
+    print('               正確用法：ATLAS_DB=<隔離複本> python breaker_gate.py http://127.0.0.1:<隔離埠>')
+    sys.exit(3)
+print('[breaker_gate] 目標庫 = %s（kind=%s）' % (_target, _kind))
+
 for u, r in [('brk_admin','admin'),('brk_ro','read_only')]:
     db.create_user(u, 'breaker', r, 'brk-'+u)
 admin = login('brk_admin', 'brk-brk_admin')
