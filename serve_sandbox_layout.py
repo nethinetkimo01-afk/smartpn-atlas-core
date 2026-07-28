@@ -69,6 +69,28 @@ def main():
     ok, msg = db_identity.brand(DST, "test", force=True)
     print("[SANDBOX] 烙印 kind=test → %s %s" % (ok, msg))
 
+    # ★ 必須先跑 MIGRATIONS 再 init_db。
+    #   實得 2026-07-28：init_db() **只對全新 DB** 在最後套 MIGRATIONS（見 database.py 該處註解），
+    #   而沙盒複本是**既有庫** → 少了這一步，複本停在 M024，M025（per_hour_output）根本不存在，
+    #   而 server 照樣起得來、頁面照樣打得開。**驗收會在過期 schema 上全綠**——
+    #   這正是「綠燈不等於證據」的形狀（坑#2）。129 現場走的是 migrate 升級路徑，沙盒必須一致。
+    import migrate as mg                   # noqa: E402
+    import sqlite3                          # noqa: E402
+    _c = sqlite3.connect(DST)
+    try:
+        _before = set(r[0] for r in _c.execute(
+            "SELECT id FROM schema_migrations").fetchall()) if _c.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
+        ).fetchone() else set()
+        mg.apply_all(_c, verbose=False)
+        _c.commit()
+        _after = set(r[0] for r in _c.execute("SELECT id FROM schema_migrations").fetchall())
+    finally:
+        _c.close()
+    print("[SANDBOX] MIGRATIONS：既有 %d 支 → 本次補套 %d 支 %s；最終最高 = %s"
+          % (len(_before), len(_after - _before), sorted(_after - _before) or "(無)",
+             max(_after) if _after else "(無)"))
+
     db.init_db()
 
     print("[SANDBOX] %s：%s (%.1f MB) → %s (%.1f MB)" % (made, SRC, src_mb, DST, dst_mb))

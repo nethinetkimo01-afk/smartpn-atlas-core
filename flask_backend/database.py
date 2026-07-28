@@ -4480,22 +4480,45 @@ def ds04_update_order(order_id, data):
     lock_err = _check_ds04_lock(data.get('month', ''))
     if lock_err:
         return lock_err
+    # ★ 回補 CRUD（2026-07-28，跨批 e2e 當場抓到）：
+    #   d24 批把「小時排量」源頭欄加進了 **新增**（ds04_add_order）與前端表單
+    #   （ds04.html:524 編輯時回填、:541 送出時帶著），**但 UPDATE 的 SET 子句沒有這一欄**。
+    #   後果：使用者編輯製令、改小時排量、按存 → **API 回 ok:true，DB 一個字沒動**，
+    #   重整後值又變回舊的。沒有任何錯誤訊息——**靜默不生效**，正是最難被發現的那種。
+    #   校驗規則與新增**逐字同源**（fail-loud：填了就必須是正數，不靜默存 0/NULL）。
+    php_present = 'per_hour_output' in data
+    php_val = None
+    if php_present:
+        raw = data.get('per_hour_output')
+        if raw in (None, ''):
+            php_val = None                      # 明確清空 → 完成時數回 pending（非 0）
+        else:
+            try:
+                php_val = float(raw)
+            except (TypeError, ValueError):
+                return {'ok': False, 'error': '小時排量必須是數字'}
+            if php_val <= 0:
+                return {'ok': False, 'error': '小時排量必須大於 0'}
     conn = get_conn()
     try:
+        _ensure_ds04_ext(conn)                  # 舊庫可能還沒有這欄
         ts = now_iso()
         old = conn.execute('SELECT * FROM ds04_orders WHERE id=?', (order_id,)).fetchone()
         if not old:
             return {'ok': False, 'error': 'not found'}
         old_ec = old['estimated_completion'] if 'estimated_completion' in old.keys() else ''
+        old_php = old['per_hour_output'] if 'per_hour_output' in old.keys() else None
         conn.execute(
             '''UPDATE ds04_orders SET dept=?,lean=?,model_name=?,art=?,order_no=?,
-               qty=?,delivery_date=?,is_outsource_upper=?,estimated_completion=? WHERE id=?''',
+               qty=?,delivery_date=?,is_outsource_upper=?,estimated_completion=?,
+               per_hour_output=? WHERE id=?''',
             (data.get('dept', old['dept']), data.get('lean', old['lean']),
              data.get('model_name', old['model_name']), data.get('art', old['art']),
              data.get('order_no', old['order_no']), int(data.get('qty', old['qty'])),
              data.get('delivery_date', old['delivery_date']),
              1 if data.get('is_outsource_upper') else 0,
-             data.get('estimated_completion', old_ec), order_id)
+             data.get('estimated_completion', old_ec),
+             (php_val if php_present else old_php), order_id)
         )
         conn.execute(
             'INSERT INTO ds04_edit_log (order_id,action,old_value,new_value,user_name,created_at) VALUES (?,?,?,?,?,?)',
