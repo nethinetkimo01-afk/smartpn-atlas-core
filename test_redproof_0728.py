@@ -46,6 +46,8 @@ def old_detect(groupA, groupB, cells):
 def old_redproof(rowsA, rowsB, cell):
     fake_tot = sum(float(x.get(cell) or 0) for x in rowsA + rowsB)
     # ★ 原碼：同一個數減自己
+    # DOCTRINE-EXEMPT: 這一行**就是**被舉證的反面教材本身（④a-2 靠它證明舊判準恆真）。
+    #   刪掉它，那條紅向就沒有東西可以指認了。閘門抓到它是對的，這裡是**刻意保留**。
     return abs(fake_tot - fake_tot) < 1e-9
 
 
