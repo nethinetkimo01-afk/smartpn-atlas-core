@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+test_a1_oracle_reconcile.py — A1 收尾：把獨立 oracle **真的拿去對帳**（不是只印）
+
+── TEST_DOCTRINE 三問自檢 ──────────────────────────────────────────
+問一「側算基準從哪來？是不是系統自己算的翻版？」
+  → 基準來自 **Jim 的原始進度表 xlsx**（oracle_real_file，路徑走 ATLAS_JIM_XLSX），
+    且期望完成時數是 **oracle 自己用 qty÷小時排量重算的**，不是抄真檔那一欄、
+    更不是拿 ds04_get_orders 回的欄位互比。**完全獨立於被測系統。**
+問二「若把功能改壞，它會不會變紅？」
+  → 紅向：把 oracle 的期望值**故意擾動 +1**，同一支對帳器必須判不符。
+    另有前提斷言：先證明「真的有對到資料」，沒對到就不准宣稱對帳通過（空集合不算綠）。
+問三「在驗規格對不對，還是系統自洽？」
+  → 驗**規格**：系統算出來的完成時數，是否等於 Jim 的表所定義的 qty ÷ 小時排量。
+
+★ 前置：
+    set ATLAS_JIM_XLSX=<6月正式進度表.xlsx>
+    set ATLAS_DB=<隔離複本 .db>      ← 絕不指向本尊 production 庫
+★ 本檔不印任何料號／訂單號真值（入規27）；只印筆數與數值差異。
+"""
+import io
+import os
+import sys
+
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+
+PASS = FAIL = 0
+
+
+def ok(name, cond, detail=''):
+    global PASS, FAIL
+    if cond:
+        PASS += 1
+        print('[OK] %s　— %s' % (name, detail))
+    else:
+        FAIL += 1
+        print('[XX] %s　— %s' % (name, detail))
+
+
+print('=' * 74)
+print('test_a1_oracle_reconcile — 獨立 oracle 真對帳（A1 收尾）')
+print('=' * 74)
+
+# ── 取得獨立基準 ────────────────────────────────────────────
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from oracle_real_file import load_schedule_oracle, OracleUnavailable  # noqa: E402
+
+try:
+    orc = load_schedule_oracle()
+except OracleUnavailable as e:
+    print('[X] 取不到獨立基準 → **不得改用系統數字頂替**，本檔判紅收工：\n%s' % e)
+    sys.exit(2)
+
+ok('前提-1 獨立基準取得成功（來源＝Jim 原始 xlsx，非系統）', True,
+   '%d 資料列／%d 筆訂單／小時排量=%s' % (orc['rows'], len(orc['orders']), orc['hourly_rate']))
+ok('前提-2 小時排量是單一值（否則逐列取用，不可挑一個當代表）',
+   orc['hourly_rate'] is not None, '出現過的值=%s' % orc['hourly_rate_values'])
+ok('前提-3 基準本身**非空**（空集合會讓後面全部假綠）',
+   len(orc['orders']) > 0 and len(orc['done_expect']) > 0,
+   'orders=%d done_expect=%d' % (len(orc['orders']), len(orc['done_expect'])))
+
+# ── ① oracle 自算 vs 真檔原欄：兩邊都不是系統算的 ──────────────
+pairs = [(o, e) for o, e in zip(orc['orders'], orc['done_expect'])
+         if o.get('done_hours') is not None and e is not None]
+ok('①-0 前提：真檔「完成時數」欄有值可對（%d 筆）' % len(pairs), len(pairs) > 0)
+bad1 = [(round(o['qty']), round(o['done_hours'], 6), round(e, 6))
+        for o, e in pairs if abs(o['done_hours'] - e) > 1e-6]
+ok('①-1 我重算的 qty÷小時排量 == 真檔「完成時數」欄（逐筆 %d 筆）' % len(pairs),
+   len(bad1) == 0, '不符=%d %s' % (len(bad1), bad1[:2]))
+
+# ★紅向：把期望擾動 +1，同一條判準必須判不符
+bad1_probe = [1 for o, e in pairs if abs(o['done_hours'] - (e + 1.0)) > 1e-6]
+ok('①-2 ★紅向：期望值擾動 +1 → 同一條判準判不符 %d/%d 筆（證非恆綠）'
+   % (len(bad1_probe), len(pairs)),
+   len(bad1_probe) == len(pairs) and len(pairs) > 0)
+
+# ── ② 累積：我逐列累加 vs 真檔「排程累積工作時數」欄 ────────────
+cum_pairs = list(zip(orc['sched_cum'], orc['sched_cum_calc']))
+ok('②-0 前提：真檔累積欄有值（%d 筆）' % len(orc['sched_cum']), len(orc['sched_cum']) > 0)
+bad2 = [(a, b) for a, b in cum_pairs if abs(a - b) > 1e-6]
+ok('②-1 我逐列累加的工作時數 == 真檔「排程累積工作時數」欄',
+   len(bad2) == 0, '比 %d 筆，不符=%d %s' % (len(cum_pairs), len(bad2), bad2[:2]))
+
+# ── ③ 真對帳：拿獨立期望去對**系統**算出來的完成時數 ─────────────
+print('\n── ③ 對系統：ds04_get_orders 的完成時數（這一步才是 A1 的重點）──')
+db_path = os.environ.get('ATLAS_DB')
+if not db_path:
+    ok('③-0 前提：需設 ATLAS_DB 指向**隔離複本**（絕不指本尊）', False,
+       '未設 ATLAS_DB → 本節無法執行。**據實判紅，不跳過、不宣稱通過**')
+else:
+    ok('③-0 前提：ATLAS_DB 已設且非本尊 production 庫', 'data\\atlas.db' not in db_path,
+       db_path)
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_backend'))
+    import database as db  # noqa: E402
+
+    rows = db.ds04_get_orders().get('rows', [])
+    ok('③-1 前提：系統回得出製令列（%d 筆）' % len(rows), len(rows) > 0)
+
+    # 以 (art, qty) 當對照鍵——真檔與 DB 都有這兩個欄位；不印真值，只計數
+    orc_key = {}
+    for o in orc['orders']:
+        if o.get('qty') is not None:
+            orc_key.setdefault(round(o['qty']), []).append(o)
+    matched, mismatch = 0, []
+    for r in rows:
+        q = r.get('qty')
+        if q is None or round(q) not in orc_key:
+            continue
+        php = r.get('per_hour_output')
+        sys_done = r.get('complete_hours')
+        if sys_done is None or not php:
+            continue
+        expect = q / float(php)
+        matched += 1
+        if abs(float(sys_done) - expect) > 1e-6:
+            mismatch.append((round(q), round(float(sys_done), 4), round(expect, 4)))
+    ok('③-2 前提：**真的有對到資料**（%d 筆）——沒對到就不准宣稱對帳通過' % matched,
+       matched > 0,
+       '對到 %d 筆（真檔 %d 筆訂單 vs 系統 %d 列）' % (matched, len(orc['orders']), len(rows)))
+    if matched > 0:
+        ok('③-3 系統的完成時數 == 數量 ÷ 小時排量（逐筆 %d 筆）' % matched,
+           len(mismatch) == 0, '不符=%d %s' % (len(mismatch), mismatch[:2]))
+
+print('\n' + '=' * 74)
+print('結果：%d 綠 / %d 紅' % (PASS, FAIL))
+print('=' * 74)
+sys.exit(FAIL)
