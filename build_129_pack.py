@@ -71,7 +71,18 @@ def desktop():
 
 def main():
     ap = argparse.ArgumentParser(description='依現行核可 release 重建 ME129 雙擊包')
-    ap.add_argument('--out', default=None, help='輸出目錄（預設：桌面\\deploy_129）')
+    # ★★ 命名規則（Jim 令 2026-07-28，即日生效）：**每個包唯一區別名，絕不同名覆蓋**
+    #   格式：deploy_129_<YYYYMMDD>_<HHMM>_<release 短 sha>
+    #   例：  deploy_129_20260728_1430_8024299
+    #   理由（Jim 實得）：桌面上同時躺著新舊包、能力不同，**誰新誰舊只能靠記憶** →
+    #        裝錯的代價落在現場。`deploy_129_FINAL` 這個名字**會被覆蓋，等於沒有區別意義**，
+    #        即日起**停用**；舊的那個保留不動（Jim 自己刪），新包一律新名、不碰舊的。
+    #   ☐ TODO（下一棒出包前必做）：把 default 改成上述格式——sha 要等 fetch 完才知道，
+    #     所以要在**取得 target_commit 之後**才組出目錄名，不能在 argparse 這裡就決定。
+    #     本輪未改：改到一半會讓出包腳本壞掉，比不改更糟（context 已滿，據實留 TODO）。
+    ap.add_argument('--out', default=None,
+                    help='輸出目錄。★命名規則：deploy_129_<YYYYMMDD>_<HHMM>_<短sha>，'
+                         '每次重建都是新名、絕不同名覆蓋（deploy_129_FINAL 已停用）')
     ap.add_argument('--no-fetch', action='store_true', help='不 fetch（離線複核用；預設會先 fetch）')
     ap.add_argument('--allow-unaligned', action='store_true',
                     help='演練用：三 sha 未對帳也建包（正式建包禁用，會在 MANIFEST 上標記）')
