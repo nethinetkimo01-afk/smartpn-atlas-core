@@ -1,5 +1,27 @@
 # STATUS — 坑2／坑3 根治
 
+## ✅ 一次性大包交付完成（2026-07-28，中樞令「大包自主到底」）
+
+| 項 | 實得（指令當場取）|
+|---|---|
+| origin/main | `99c7281`（gate 一行 commit；碼 tip ＝ `cea4a81`）|
+| origin/release | **`cea4a81`**（`a2e2e9d..cea4a81` 純 FF、非 force、rc=0）|
+| RELEASE_GATE.approved_commit | **`cea4a81`** → **三 sha 一致 ✔** |
+| 桌面包 | `deploy_129_FINAL`：target=`cea4a81`／tip=`cea4a81`／gate_aligned=**True**／self_contained=**True**／wheels=**18**／built 2026-07-28T09:18:49+07:00／source=`99c7281` |
+| bundle 自證 | `git bundle list-heads` → `cea4a81aafa4…`；`git bundle verify` → **okay** |
+| 四劇本驗收 | `test_deploy_129_pack_drill` **73/73 綠 0 紅 exit 0**（斷網＋無憑證＋舊樹＋無 flask 乾淨 python＋看門狗＋82MB 真尺寸庫＋cp950；四劇本全走 Windows 真派工 scheduler）|
+| 零損失指紋 | 裝前裝後全等：ie_process **10295**／actual-header **18**／Σ **1836.18**／表數 **51** |
+| 紅向 | 移走 `release.bundle` → 安裝必紅（證明碼靠包內非現場既有）；演練2 第二次雙擊單型 no-op 零損失 |
+| 桌面收斂 | **只剩 `deploy_129_FINAL` 一個資料夾**（舊 `deploy_129` 已不在）＋`README_先讀我.txt`＋`進度看板.txt`（頂部寫 ✅ 就緒／sha／含哪些功能／真形狀驗 vs 真129未核）＋`ME129更新操作卡.txt` 已改指新包（D-42：舊卡指向已不存在的資料夾＝會腐爛的第二份表述）|
+
+★★ **未驗項（據實保留，兩者都綠才對 Jim 說「可用」）**：
+① **129 現場首次雙擊部署**＝斷網自包裹鏈首次真 129 實證（模擬演練 73/73，真機 **0 次**）；
+② 部署到位後**更新鍵**首次真 129 實證；
+③ **本批全部在真形狀複本上驗，無任何一項在 129 現場即時資料上核對過**——大包 README 已寫明並附「裝完看一眼」三分鐘核對步驟。
+
+---
+
+
 # 批次：bigpack-integration（一次性大包合流＋跨批 e2e＋Model 取數鍵地基）——中樞令 2026-07-28
 
 **批目標**：把 P-29～P-33 六支分支合成一支，做**跨批**端到端驗收（各批單獨綠 ≠ 合起來對），
