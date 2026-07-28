@@ -4342,12 +4342,23 @@ def ds04_get_orders(dept=None, lean=None, outsource=None):
             php = r.get('per_hour_output')
             qty = r.get('qty') or 0
             if php is not None and php > 0:
-                ch = round(qty / php, 2)
+                # ★ RULING-0728D（中樞裁定，A1 對帳當場抓到）：
+                #   **完整精度累加，只在顯示層取整。**
+                #   舊碼是「先取整再累加」，而且累加後又取整一次——**雙重**取整：
+                #       ch = round(qty/php, 2)                    ← 每筆先進位
+                #       cum = round(cum + ch, 2)                  ← 拿進位後的值再累加再進位
+                #   後果不是「差幾分」：**完成日期＝實際累積 ≥ 排程累積的第一天**，
+                #   誤差逐列累積放大 → **可能整天算錯，也就是交期判斷錯**，而畫面看起來完全正常。
+                #   實得（1454 筆全覆蓋對帳）：336÷135 精確 2.4888888889，舊碼給 2.49；
+                #   121÷135 精確 0.8962962963，舊碼給 0.90 —— 1398/1454 筆與真檔精度不符。
+                ch = qty / php                       # 完整精度，不取整
                 r['complete_hours'] = ch
+                r['complete_hours_display'] = round(ch, 2)      # ← 顯示層專用
                 r['complete_hours_pending'] = False
                 key = (r.get('dept', ''), r.get('lean', ''))
-                cum[key] = round(cum.get(key, 0.0) + ch, 2)
+                cum[key] = cum.get(key, 0.0) + ch    # 完整精度累加，不取整
                 r['cumulative_complete_hours'] = cum[key]
+                r['cumulative_complete_hours_display'] = round(cum[key], 2)
             else:
                 r['complete_hours'] = None
                 r['complete_hours_pending'] = True
