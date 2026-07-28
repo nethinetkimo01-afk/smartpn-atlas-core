@@ -2416,6 +2416,24 @@ def api_transfer_art():
     return jsonify(db.transfer_arts(items, to_model_id=d.get('to_model_id'),
                                     new_model=d.get('new_model'), user=u.get('username', '')))
 
+@app.route('/api/model/<int:model_id>', methods=['PUT'])
+def api_model_update(model_id):
+    """Model CRUD 的 Edit 腿：改名（model_key/display_name）。manager 守門＋留痕。"""
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.update_model(model_id, model_key=d.get('model_key'),
+                                   display_name=d.get('display_name'), user=u.get('username', '')))
+
+@app.route('/api/model/<int:model_id>', methods=['DELETE'])
+def api_model_delete(model_id):
+    """Model CRUD 的 Delete 腿：僅刪空 Model（有 ART 歸屬先擋）。manager 守門＋留痕。"""
+    err = _require_manager()
+    if err: return err
+    u = _auth_user() or {}
+    return jsonify(db.delete_model(model_id, user=u.get('username', '')))
+
 # ── IE Assignments ────────────────────────────────────────────────────────────
 
 @app.route('/api/ie/<int:header_id>/assignments', methods=['GET'])

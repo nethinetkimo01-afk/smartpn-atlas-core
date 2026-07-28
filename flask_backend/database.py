@@ -1410,6 +1410,60 @@ def transfer_arts(items, to_model_id=None, new_model=None, user=''):
         conn.close()
 
 
+def update_model(model_id, model_key=None, display_name=None, user=''):
+    """改名 Model（CRUD 的 Edit 腿）：可改 model_key（唯一）與/或 display_name。manager 由 API 守門。留痕。
+    ★只動 model 元資料，ob_articles / ie_process 完全不碰（歸屬指標 model_id 不變）→ 資料零損失。"""
+    conn = get_conn()
+    new_key = None
+    try:
+        row = conn.execute("SELECT id, model_key, display_name FROM model WHERE id=?", (model_id,)).fetchone()
+        if not row:
+            return {'ok': False, 'error': f'model_id {model_id} 不存在'}
+        new_key = row['model_key'] if model_key is None else (model_key or '').strip()
+        if not new_key:
+            return {'ok': False, 'error': 'model_key 不可為空'}
+        new_disp = row['display_name'] if display_name is None else (display_name or '').strip()
+        if new_key != row['model_key']:
+            dup = conn.execute("SELECT id FROM model WHERE model_key=? AND id!=?", (new_key, model_id)).fetchone()
+            if dup:
+                return {'ok': False, 'error': f'model_key「{new_key}」已存在（不可撞名）'}
+        conn.execute("UPDATE model SET model_key=?, display_name=?, updated_at=datetime('now') WHERE id=?",
+                     (new_key, new_disp, model_id))
+        conn.execute("INSERT INTO model_transfer_log (art, header_id, from_model, to_model, action, changed_by) "
+                     "VALUES ('', NULL, ?, ?, 'model_rename', ?)", (model_id, model_id, user or ''))
+        conn.commit()
+        return {'ok': True, 'model_id': model_id, 'model_key': new_key, 'display_name': new_disp}
+    except sqlite3.IntegrityError:
+        conn.rollback(); return {'ok': False, 'error': f'model_key「{new_key}」已存在（不可撞名）'}
+    except Exception as e:
+        conn.rollback(); return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def delete_model(model_id, user=''):
+    """刪除 Model（CRUD 的 Delete 腿）：★僅允許刪**沒有任何 ART 歸屬**的空 Model——
+    有 ART 先搬走再刪，否則會留下懸空的 ob_articles.model_id（＝安靜的資料損壞，D-25 要防的形狀）。
+    manager 由 API 守門。留痕（可對帳誰刪了什麼）。"""
+    conn = get_conn()
+    try:
+        row = conn.execute("SELECT id, model_key FROM model WHERE id=?", (model_id,)).fetchone()
+        if not row:
+            return {'ok': False, 'error': f'model_id {model_id} 不存在'}
+        n = conn.execute("SELECT COUNT(*) c FROM ob_articles WHERE model_id=?", (model_id,)).fetchone()['c']
+        if n > 0:
+            return {'ok': False, 'error': f'此 Model 尚有 {n} 個 ART 歸屬，請先搬走再刪（不可留懸空歸屬）', 'art_count': n}
+        conn.execute("INSERT INTO model_transfer_log (art, header_id, from_model, to_model, action, changed_by) "
+                     "VALUES ('', NULL, ?, NULL, 'model_delete', ?)", (model_id, user or ''))
+        conn.execute("DELETE FROM model WHERE id=?", (model_id,))
+        conn.commit()
+        return {'ok': True, 'deleted_id': model_id, 'model_key': row['model_key']}
+    except Exception as e:
+        conn.rollback(); return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
 # ── Model 為「取數鍵」（中樞令 2026-07-24）：對照來源 → 解析入口 → 合併鍵 ─────────
 #
 # ★三條規則（中樞令原文，實作一字對一字）：
