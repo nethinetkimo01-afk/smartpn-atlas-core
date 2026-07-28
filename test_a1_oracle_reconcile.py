@@ -97,30 +97,47 @@ else:
     rows = db.ds04_get_orders().get('rows', [])
     ok('③-1 前提：系統回得出製令列（%d 筆）' % len(rows), len(rows) > 0)
 
-    # 以 (art, qty) 當對照鍵——真檔與 DB 都有這兩個欄位；不印真值，只計數
-    orc_key = {}
-    for o in orc['orders']:
-        if o.get('qty') is not None:
-            orc_key.setdefault(round(o['qty']), []).append(o)
-    matched, mismatch = 0, []
-    for r in rows:
-        q = r.get('qty')
-        if q is None or round(q) not in orc_key:
-            continue
-        php = r.get('per_hour_output')
+    # ★ 對帳設計修正（2026-07-28）：第一版用「真檔的 qty」去 join 系統的列，
+    #   結果只對到 1 筆（真因：沙盒 1454 筆裡 per_hour_output 非 NULL 的只有 1 筆），
+    #   12/12 全綠卻**只測到 1 筆**——那不是「測過了」，是「測到一筆」。
+    #   正解：oracle 給的是**規格（公式）**，不是只有那 23 個值。
+    #   拿公式去對**每一筆有小時排量的列**，覆蓋率才是真的。
+    #   （公式來源仍是 Jim 真檔：完成時數 ＝ 訂單數量 ÷ 小時排量，①-1 已逐筆驗過該公式成立。）
+    have_rate = [r for r in rows if r.get('per_hour_output')]
+    ok('③-2 前提：**真的有足量資料可對**（%d / %d 筆有小時排量）'
+       '——覆蓋率太低就不准宣稱對帳通過' % (len(have_rate), len(rows)),
+       len(have_rate) >= 100,
+       '有小時排量 %d 筆（%.1f%%）；<100 筆視為樣本不足'
+       % (len(have_rate), 100.0 * len(have_rate) / max(1, len(rows))))
+
+    mismatch, pending_bad = [], []
+    for r in have_rate:
+        q, php = r.get('qty'), float(r['per_hour_output'])
         sys_done = r.get('complete_hours')
-        if sys_done is None or not php:
+        if q is None:
             continue
-        expect = q / float(php)
-        matched += 1
-        if abs(float(sys_done) - expect) > 1e-6:
-            mismatch.append((round(q), round(float(sys_done), 4), round(expect, 4)))
-    ok('③-2 前提：**真的有對到資料**（%d 筆）——沒對到就不准宣稱對帳通過' % matched,
-       matched > 0,
-       '對到 %d 筆（真檔 %d 筆訂單 vs 系統 %d 列）' % (matched, len(orc['orders']), len(rows)))
-    if matched > 0:
-        ok('③-3 系統的完成時數 == 數量 ÷ 小時排量（逐筆 %d 筆）' % matched,
-           len(mismatch) == 0, '不符=%d %s' % (len(mismatch), mismatch[:2]))
+        expect = q / php
+        if sys_done is None or abs(float(sys_done) - expect) > 1e-6:
+            mismatch.append((round(q), sys_done, round(expect, 4)))
+    ok('③-3 系統的完成時數 == 數量 ÷ 小時排量（逐筆 %d 筆，公式來自 Jim 真檔）'
+       % len(have_rate),
+       len(mismatch) == 0, '不符=%d %s' % (len(mismatch), mismatch[:2]))
+
+    # ★紅向：把期望擾動 +1 → 同一條判準必須整批判不符（證 ③-3 非恆綠）
+    probe_bad = sum(1 for r in have_rate
+                    if r.get('qty') is not None and r.get('complete_hours') is not None
+                    and abs(float(r['complete_hours'])
+                            - (r['qty'] / float(r['per_hour_output']) + 1.0)) > 1e-6)
+    ok('③-4 ★紅向：期望擾動 +1 → 同一判準判不符 %d/%d 筆（證 ③-3 非恆綠）'
+       % (probe_bad, len(have_rate)),
+       probe_bad == len(have_rate) and len(have_rate) > 0)
+
+    # ★fail-loud 對照：沒有小時排量的列，完成時數必須是 None＋指名，不可靜默填 0
+    no_rate = [r for r in rows if not r.get('per_hour_output')]
+    if no_rate:
+        zero_filled = [r for r in no_rate if r.get('complete_hours') == 0]
+        ok('③-5 fail-loud：無小時排量的 %d 筆，完成時數**不得靜默填 0**' % len(no_rate),
+           len(zero_filled) == 0, '被填 0 的=%d' % len(zero_filled))
 
 print('\n' + '=' * 74)
 print('結果：%d 綠 / %d 紅' % (PASS, FAIL))
