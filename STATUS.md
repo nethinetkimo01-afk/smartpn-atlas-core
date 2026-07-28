@@ -4954,7 +4954,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 > 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
 > 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
 
-**產生時間**：2026-07-24 14:48:17（本機時鐘）
+**產生時間**：2026-07-28 09:26:14（本機時鐘）
 
 ## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
 
@@ -5027,37 +5027,38 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `main` @ **`3285b2a`** |
+| 現在 branch @ sha | `main` @ **`f2152e1`** |
 | `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **0 ahead / 0 behind** |
-| `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 0 behind** |
-| `origin/main` tip | **`3285b2a`** |
-| `origin/release` tip | **`a2e2e9d`** |
+| `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 40 behind**　🔴 **落後 40 個 commit** |
+| `origin/main` tip | **`f2152e1`** |
+| `origin/release` tip | **`cea4a81`** |
 | `RELEASE_GATE.approved_branch` | `release` |
-| `RELEASE_GATE.approved_commit` | **`a2e2e9d`** |
+| `RELEASE_GATE.approved_commit` | **`cea4a81`** |
 | `RELEASE_GATE.last_good_commit` | `9c1e8e6` |
-| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `a2e2e9d` |
-| 工作區 | 🟡 **2 項未提交／未追蹤**：`M STATUS.md`、`?? .claude/` |
+| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `cea4a81` |
+| 工作區 | 🟢 乾淨（`git status --porcelain` 0 行） |
 
 ## 3. 環境驗身（資產在不在＝當場探，不是抄台帳）
 
 | 資產 | 環境變數指到 | 實得 |
 |---|---|---|
 | 詞庫 `ATLAS_LEAK_VOCAB` | `D:\smartpn-secrets\leak_vocab.txt` | 🟢 在場，**實得 279 詞**（口徑 ＝ `data_leak_gate.load_shoe_vocab()` 實得，**非手寫**） |
-| 基準庫 `ATLAS_RECON_DIR` | `**未設**` | 🔴 **缺席 → 資料批會 fail-closed（A0 前置擋下）**。★這是正確行為，不是故障；**絕不為了跑而弱化或繞過**（R1／D-32）。★「資產在別的位置」≠「資產不存在」→ 候選探測結果如下 |
-
-**候選探測（唯讀 `os.listdir`，零寫入）**：
-- `D:\smartpn-atlas-core\real_db_for_recon` → **存在**，內含：`atlas.db`、`atlas_migrated.db`、`baseline_expect.json`、`me129_atlas.db.db`、`me129_old.db.db`、`me129_unlock.db.db`
-
-★**能歸因的不是異常**（D-39／R22）：若你據此把資產搬/重建到 `ATLAS_RECON_DIR`，
-**回寫台帳時要寫明是哪個動作造成的**（誰／何時／跑了什麼／來源零寫入的實證），
-**不准標「漂移」**——假漂移標籤會讓下一棒去查一個不存在的鬼。
+| 基準庫 `ATLAS_RECON_DIR` | `D:\smartpn-secrets\real_db_for_recon` | 🟢 在場（`D:\smartpn-secrets\real_db_for_recon\atlas.db`）；**A0 驗身實跑 exit=0** → 🟢 **跑得過**；末幾行：`==================================================================== /   A0 驗身：8/8 → ✅ ALL GREEN（快照無損，可續跑） / ====================================================================` |
+| `baseline_expect.json`（R2 期望值，repo 外）| 同上目錄 | 🟢 在場 |
 
 ## 4. 未結事項（從 `STATUS.md` **解析**出來，不是手抄）
 
-**PENDING_RELEASE**：解析得 **24 列**，其中**未結 15 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
+**PENDING_RELEASE**：解析得 **31 列**，其中**未結 22 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
 
 | # | 摘要（權威表述在 `PENDING_RELEASE` 段本表，本處只是**當場產生的索引**）|
 |---|---|
+| **P-31🆕🎨** | **版面通則套 `allocation.html`（勾選分配表）→ merge main**（中樞總單 item#5 首頁；分支 `layout-allocation-m5`，自  |
+| **P-32🆕🐞** | **Model CRUD 補全 Edit/Delete＋新增即現 → 併一次性大包 item 1**（中樞紅字令 2026-07-27，Jim 撞斷點；分支 `model-chai |
+| **P-33🆕🐞** | **SUM_C2B 六區塊空字串致 500 崩潰修復 → 併一次性大包**（中樞嚴格自測發現，D-57 當場修；分支 `sum-c2b-numeric-fix`，碼 `eb2656 |
+| **P-32🆕🐞** | **Model CRUD 補全 Edit/Delete＋新增即現**（分支 `model-chain-fix`，碼 `a1ef97d`／25測 `26e46c7`） |
+| **P-31🆕🎨** | **版面通則套 allocation.html**（分支 `layout-allocation-m5`，碼 `af4f761`／測 `19c67ba`） |
+| **P-30🆕⚙️** | **版本制接線補全 rename/delete/留痕 → merge main**（中樞總單 item#3；分支 `version-wiring-m021` @ `866d3a6` |
+| **P-29🆕⚙️** | **d24 製令小時排量源頭欄＋衍生欄 → merge main**（中樞總單 item#2；分支 `d24-hourly-output` @ `1013539`，自 main 6 |
 | **P-23🆕⚖️** | **請中樞裁：兩支舊 129 閘門已對不上現行合約**（`test_deploy_129_drill.py`／`test_finish_129_drill.py` 的演練 4/6  |
 | **P-24🆕⚖️** | **請中樞裁：`finish_129/` 與 `deploy_129/` 內容重複**（`_deploy_129.py` 兩份 blob **完全相同** `e648013…`） |
 | **P-25🆕📋** | **b3 樓面確認清單「白話版」交中樞核對**（`D:\smartpn-secrets\real_db_for_recon\b3_confirm_list_plain_202607 |
