@@ -5691,7 +5691,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 > 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
 > 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
 
-**產生時間**：2026-07-28 13:54:27（本機時鐘）
+**產生時間**：2026-07-28 15:06:34（本機時鐘）
 
 ## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
 
@@ -5764,10 +5764,10 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `main` @ **`90fc75e`** |
+| 現在 branch @ sha | `main` @ **`9a3bb5b`** |
 | `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **1 ahead / 0 behind** |
 | `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 40 behind**　🔴 **落後 40 個 commit** |
-| `origin/main` tip | **`008435a`** |
+| `origin/main` tip | **`a97503b`** |
 | `origin/release` tip | **`cea4a81`** |
 | `RELEASE_GATE.approved_branch` | `release` |
 | `RELEASE_GATE.approved_commit` | **`cea4a81`** |
