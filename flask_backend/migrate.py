@@ -706,6 +706,20 @@ MIGRATIONS = [
             )''',
         ]
     },
+    {
+        'id': 'M025',
+        'desc': ('d24 製令四源頭欄之一「小時排量」（中樞總單 item#2；FIELD_LINEAGE §3 已分類）：'
+                 'ds04_orders 增 **per_hour_output（小時排量，源頭欄，人填色底）**。'
+                 '★衍生欄「完成時數＝數量÷小時排量」「累積完成時數＝逐筆累加」**不落表**——'
+                 '一律於讀取端（ds04_get_orders）即算，避免衍生值靜態化後與源頭脫節（D-25 灰底鎖死、'
+                 '永不手改的正解是「不存」而非「存了鎖 UI」——存了就有腐爛的可能）。'
+                 '★fail-loud：per_hour_output NULL/≤0 → 完成時數回 None＋指名 pending，絕不靜默填 0/預設。'
+                 '★M 編號 M025：跨分支盤點後未占用（R19 跨分支唯一）。')
+        ,
+        'sql': [
+            'ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):
