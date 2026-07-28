@@ -85,6 +85,19 @@ tr:hover td{background:#f5f8ff}
 .btn-save{background:#2d5a9e;color:#fff}
 .toast{position:fixed;bottom:20px;right:20px;background:#1e3a5f;color:#fff;padding:9px 16px;border-radius:5px;font-size:12px;display:none;z-index:999}
 button:disabled{opacity:.4;cursor:not-allowed}
+
+/* d24 源頭欄／衍生欄二分律（D-25）視覺紀律 */
+.grp-hdr th{font-size:10px;font-weight:700;text-align:center;padding:2px 8px;border-bottom:1px solid #c5d0e0}
+.grp-hdr .grp-src{background:#fff8e1;color:#8a6d00}          /* 源頭＝手填色底（暖黃）*/
+.grp-hdr .grp-drv{background:#eceff1;color:#546e7a}          /* 衍生＝灰底鎖 */
+td.cell-src{background:#fffdf5}                               /* 源頭欄格：淡黃底 */
+td.cell-drv{background:#f2f4f6;color:#37474f}                /* 衍生欄格：灰底鎖死，永不手改 */
+td.cell-drv::after{content:'🔒';font-size:8px;opacity:.35;margin-left:3px;vertical-align:super}
+.pending{color:#c62828;font-weight:600;font-size:11px}       /* fail-loud：待填/待定 紅字指名 */
+/* 表單：源頭欄手填色底、衍生欄灰底鎖 */
+.form-row input.src{background:#fffdf5}
+.form-row .derived{flex:1;padding:5px 8px;border:1px solid #dde;border-radius:4px;font-size:12px;background:#f2f4f6;color:#37474f}
+.form-note{font-size:11px;color:#888;margin:2px 0 8px 88px}
 </style>
 </head>
 <body>
@@ -104,6 +117,8 @@ button:disabled{opacity:.4;cursor:not-allowed}
       <option value="">載入中…</option>
     </select>
   </label>
+  <button class="btn" style="background:#3b5a80;color:#fff;padding:3px 8px;font-size:11px" onclick="renameVersion()" title="改現用版名稱（manager+，留痕）">改名</button>
+  <button class="btn" style="background:#5a3b3b;color:#fff;padding:3px 8px;font-size:11px" onclick="deleteVersion()" title="刪除一個空版（現用版／唯一版／非空版皆不可刪，留痕）">刪版</button>
   <span id="verParams" style="font-size:11px;color:#ffd48a;cursor:pointer" onclick="editVersionParams()" title="月度參數隨版本存；沒填的話效率/滿載率一律不顯示（不會用預設值頂替）。點這裡填。"></span>
   <a href="/eolr-settings">EOLR設定 →</a>
   <a href="/allocation">勾選表 →</a>
@@ -138,10 +153,13 @@ button:disabled{opacity:.4;cursor:not-allowed}
     <div class="form-row"><label>部門</label><input id="fDept" placeholder="1部"></div>
     <div class="form-row"><label>LEAN</label><input id="fLean" placeholder="1A"></div>
     <div class="form-row"><label>鞋型名稱</label><input id="fModel" placeholder="型體A"></div>
-    <div class="form-row"><label>ART</label><input id="fArt" placeholder="XX-0000"></div>
-    <div class="form-row"><label>訂單號</label><input id="fOrderNo" placeholder="MF-P3ART-F-10"></div>
-    <div class="form-row"><label>數量</label><input id="fQty" type="number" placeholder="0"></div>
-    <div class="form-row"><label>交期</label><input id="fDate" placeholder="6/5"></div>
+    <div class="form-row"><label>ART</label><input id="fArt" class="src" placeholder="XX-0000"></div>
+    <div class="form-row"><label>訂單號</label><input id="fOrderNo" class="src" placeholder="MF-P3ART-F-10"></div>
+    <div class="form-row"><label>數量</label><input id="fQty" class="src" type="number" placeholder="0" oninput="recalcCompleteHours()"></div>
+    <div class="form-row"><label>小時排量</label><input id="fPerHour" class="src" type="number" step="any" placeholder="每小時可做幾雙" oninput="recalcCompleteHours()"></div>
+    <div class="form-row"><label>完成時數</label><div id="fCompleteHours" class="derived" title="衍生欄＝數量÷小時排量，自動算、不可手改">—</div></div>
+    <div class="form-note">🔒 完成時數為衍生欄（＝數量÷小時排量），自動計算、灰底鎖死，不可手改。</div>
+    <div class="form-row"><label>交期</label><input id="fDate" class="src" placeholder="6/5"></div>
     <div class="form-row"><label>外包鞋面</label>
       <select id="fOut"><option value="0">否</option><option value="1">是(Y)</option></select>
     </div>
@@ -287,6 +305,41 @@ async function editVersionParams() {
   loadVersions();
 }
 
+// 改現用版名稱（manager+；後端擋撞名/空名）
+async function renameVersion() {
+  const cur = await fetch('/api/ds04/version/current').then(r=>r.json()).catch(()=>({ok:false}));
+  if (!cur.version) { alert('尚無版本：請先匯入一次 DS-04（匯入時輸入版本名稱）'); return; }
+  const name = prompt('新版本名稱', cur.version.name || '');
+  if (name === null) return;
+  const r = await fetch('/api/ds04/version/rename', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({version_id: cur.version.id, name})
+  }).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
+  if (!r.ok) { alert('改名失敗：' + (r.error||'')); return; }
+  showToast('已改名'); loadVersions();
+}
+
+// 刪版：★現用版不得直刪 → 只列**非現用版**供選；後端再擋唯一版/非空版
+async function deleteVersion() {
+  const r = await fetch('/api/ds04/versions').then(r=>r.json()).catch(()=>({ok:false}));
+  const vs = (r.versions)||[];
+  const others = vs.filter(v => !v.is_current);
+  if (!others.length) { alert('沒有可刪的版本：現用版不得直刪，且需保留至少一版。\n（要刪某版請先切換到別版，且該版必須是空的）'); return; }
+  const menu = others.map((v,i)=>`${i+1}. ${v.name}（${v.orders} 筆）`).join('\n');
+  const pick = prompt('要刪哪一版？輸入編號（只有空版刪得掉）：\n' + menu);
+  if (pick === null) return;
+  const idx = parseInt(pick, 10) - 1;
+  if (isNaN(idx) || idx < 0 || idx >= others.length) { alert('編號不對'); return; }
+  const v = others[idx];
+  if (!confirm(`確定刪除版本「${v.name}」？此動作留痕。`)) return;
+  const rr = await fetch('/api/ds04/version/delete', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({version_id: v.id})
+  }).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
+  if (!rr.ok) { alert('刪不掉：' + (rr.error||'')); return; }
+  showToast('已刪版'); loadVersions(); loadData();
+}
+
 async function loadData() {
   const dept=document.getElementById('selDept').value;
   const lean=document.getElementById('selLean').value;
@@ -371,22 +424,41 @@ function render(rows) {
             <span class="model-stats">${mr.length} 筆，${modelQty.toLocaleString()} 雙</span>
           </div>
           <div class="model-body">
-            <table><thead><tr>
-              <th>ART</th><th>訂單號</th><th>數量</th><th>交期</th><th>預計完成日</th><th>外包鞋面</th><th>操作</th>
-            </tr></thead><tbody>`;
+            <table><thead>
+              <tr class="grp-hdr">
+                <th colspan="3" class="grp-src">源頭欄（人填／匯入）</th>
+                <th colspan="2" class="grp-drv">衍生欄（自動計算，鎖）</th>
+                <th colspan="3" class="grp-src">其他（唯讀）</th>
+                <th></th>
+              </tr>
+              <tr>
+                <th>ART</th><th>訂單號</th><th>數量</th>
+                <th>小時排量</th><th>完成時數</th><th>累積完成時數</th>
+                <th>交期</th><th>預計完成日</th><th>外包鞋面</th><th>操作</th>
+              </tr></thead><tbody>`;
 
-        // Layer 4: 訂單明細
+        // Layer 4: 訂單明細（★既有明細一律唯讀 D-24／lineage §102：無「編輯」；數量變更只能重匯入）
         mr.forEach(r => {
           const dis = _locked ? 'disabled' : '';
+          const php = (r.per_hour_output!=null) ? r.per_hour_output : null;
+          const ch  = (r.complete_hours!=null) ? r.complete_hours.toLocaleString() : null;
+          const cch = (r.cumulative_complete_hours!=null) ? r.cumulative_complete_hours.toLocaleString() : null;
+          const phpCell = (php!=null) ? php.toLocaleString()
+                          : `<span class="pending" title="小時排量未填，完成時數無法計算">待填</span>`;
+          const chCell  = (ch!=null) ? ch
+                          : `<span class="pending" title="缺：${esc(r.complete_hours_missing||'小時排量')}">待定</span>`;
+          const cchCell = (cch!=null) ? cch : `<span class="pending">待定</span>`;
           html += `<tr>
             <td>${esc(r.art)}</td>
             <td style="font-family:monospace;font-size:11px">${esc(r.order_no)}</td>
             <td><b>${(r.qty||0).toLocaleString()}</b></td>
+            <td class="cell-src">${phpCell}</td>
+            <td class="cell-drv">${chCell}</td>
+            <td class="cell-drv">${cchCell}</td>
             <td style="color:#666">${esc(r.delivery_date)}</td>
             <td style="color:#999">${esc(r.estimated_completion)||'—'}</td>
             <td>${r.is_outsource_upper?'<span class="badge-y">Y</span>':''}</td>
             <td>
-              <button class="btn btn-edit" onclick='openEdit(${JSON.stringify(r)})' ${dis}>編輯</button>
               <button class="btn btn-del" onclick="delRow(${r.id})" ${dis}>刪除</button>
             </td>
           </tr>`;
@@ -420,13 +492,23 @@ function toggleModel(id) {
   el.querySelector('.model-toggle').textContent = el.classList.contains('expanded') ? '▼' : '▶';
 }
 
+// d24 衍生欄即時預覽：完成時數＝數量÷小時排量（前端只是預覽，權威值由後端算）。
+//   小時排量未填/≤0 → 顯示「待填」紅字，絕不顯示 0 或假數字（fail-loud）。
+function recalcCompleteHours() {
+  const qty = parseFloat(document.getElementById('fQty').value)||0;
+  const php = parseFloat(document.getElementById('fPerHour').value);
+  const el = document.getElementById('fCompleteHours');
+  if (php && php>0) { el.textContent = (qty/php).toLocaleString(undefined,{maximumFractionDigits:2}); el.style.color='#37474f'; }
+  else { el.innerHTML = '<span class="pending">待填（需小時排量&gt;0）</span>'; }
+}
 function openAdd() {
   if(_locked){alert('本月已鎖定，無法新增');return;}
   document.getElementById('modalTitle').textContent='新增指令';
   document.getElementById('editId').value='';
-  ['fDept','fLean','fModel','fArt','fOrderNo','fDate'].forEach(id=>document.getElementById(id).value='');
+  ['fDept','fLean','fModel','fArt','fOrderNo','fDate','fPerHour'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('fQty').value='0';
   document.getElementById('fOut').value='0';
+  recalcCompleteHours();
   document.getElementById('overlay').classList.add('show');
 }
 function openEdit(r) {
@@ -439,7 +521,9 @@ function openEdit(r) {
   document.getElementById('fOrderNo').value=r.order_no||'';
   document.getElementById('fQty').value=r.qty||0;
   document.getElementById('fDate').value=r.delivery_date||'';
+  document.getElementById('fPerHour').value=(r.per_hour_output!=null)?r.per_hour_output:'';
   document.getElementById('fOut').value=r.is_outsource_upper?'1':'0';
+  recalcCompleteHours();
   document.getElementById('overlay').classList.add('show');
 }
 function closeModal(){ document.getElementById('overlay').classList.remove('show'); }
@@ -454,6 +538,7 @@ async function saveRow() {
     art:document.getElementById('fArt').value,
     order_no:document.getElementById('fOrderNo').value,
     qty:parseInt(document.getElementById('fQty').value)||0,
+    per_hour_output:document.getElementById('fPerHour').value,  // 源頭欄；空字串→後端存 NULL（完成時數屆時 pending）
     delivery_date:document.getElementById('fDate').value,
     is_outsource_upper:document.getElementById('fOut').value==='1',
   };

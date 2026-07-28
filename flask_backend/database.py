@@ -1410,6 +1410,60 @@ def transfer_arts(items, to_model_id=None, new_model=None, user=''):
         conn.close()
 
 
+def update_model(model_id, model_key=None, display_name=None, user=''):
+    """改名 Model（CRUD 的 Edit 腿）：可改 model_key（唯一）與/或 display_name。manager 由 API 守門。留痕。
+    ★只動 model 元資料，ob_articles / ie_process 完全不碰（歸屬指標 model_id 不變）→ 資料零損失。"""
+    conn = get_conn()
+    new_key = None
+    try:
+        row = conn.execute("SELECT id, model_key, display_name FROM model WHERE id=?", (model_id,)).fetchone()
+        if not row:
+            return {'ok': False, 'error': f'model_id {model_id} 不存在'}
+        new_key = row['model_key'] if model_key is None else (model_key or '').strip()
+        if not new_key:
+            return {'ok': False, 'error': 'model_key 不可為空'}
+        new_disp = row['display_name'] if display_name is None else (display_name or '').strip()
+        if new_key != row['model_key']:
+            dup = conn.execute("SELECT id FROM model WHERE model_key=? AND id!=?", (new_key, model_id)).fetchone()
+            if dup:
+                return {'ok': False, 'error': f'model_key「{new_key}」已存在（不可撞名）'}
+        conn.execute("UPDATE model SET model_key=?, display_name=?, updated_at=datetime('now') WHERE id=?",
+                     (new_key, new_disp, model_id))
+        conn.execute("INSERT INTO model_transfer_log (art, header_id, from_model, to_model, action, changed_by) "
+                     "VALUES ('', NULL, ?, ?, 'model_rename', ?)", (model_id, model_id, user or ''))
+        conn.commit()
+        return {'ok': True, 'model_id': model_id, 'model_key': new_key, 'display_name': new_disp}
+    except sqlite3.IntegrityError:
+        conn.rollback(); return {'ok': False, 'error': f'model_key「{new_key}」已存在（不可撞名）'}
+    except Exception as e:
+        conn.rollback(); return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def delete_model(model_id, user=''):
+    """刪除 Model（CRUD 的 Delete 腿）：★僅允許刪**沒有任何 ART 歸屬**的空 Model——
+    有 ART 先搬走再刪，否則會留下懸空的 ob_articles.model_id（＝安靜的資料損壞，D-25 要防的形狀）。
+    manager 由 API 守門。留痕（可對帳誰刪了什麼）。"""
+    conn = get_conn()
+    try:
+        row = conn.execute("SELECT id, model_key FROM model WHERE id=?", (model_id,)).fetchone()
+        if not row:
+            return {'ok': False, 'error': f'model_id {model_id} 不存在'}
+        n = conn.execute("SELECT COUNT(*) c FROM ob_articles WHERE model_id=?", (model_id,)).fetchone()['c']
+        if n > 0:
+            return {'ok': False, 'error': f'此 Model 尚有 {n} 個 ART 歸屬，請先搬走再刪（不可留懸空歸屬）', 'art_count': n}
+        conn.execute("INSERT INTO model_transfer_log (art, header_id, from_model, to_model, action, changed_by) "
+                     "VALUES ('', NULL, ?, NULL, 'model_delete', ?)", (model_id, user or ''))
+        conn.execute("DELETE FROM model WHERE id=?", (model_id,))
+        conn.commit()
+        return {'ok': True, 'deleted_id': model_id, 'model_key': row['model_key']}
+    except Exception as e:
+        conn.rollback(); return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
 # ── Model 為「取數鍵」（中樞令 2026-07-24）：對照來源 → 解析入口 → 合併鍵 ─────────
 #
 # ★三條規則（中樞令原文，實作一字對一字）：
@@ -2772,6 +2826,21 @@ def import_ie_zone(target_header_id, source_header_id, segment, zone, overwrite=
         conn.close()
 
 
+def _ie_num(v):
+    """數值強健化：把可能是空字串/數字字串/None 的欄位安全轉成 float 或 None。
+    ''（真形狀資料實有）與任何非數字 → None（＝視同缺值，與既有 NULL→不計入語意一致）；
+    數字或數字字串 → float。**只防崩潰、不改變任何原本就是數字的值。**"""
+    if v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        s = str(v).strip()
+        return float(s) if s != '' else None
+    except (ValueError, TypeError):
+        return None
+
+
 def get_ie_sum(header_id, eolr=120):
     """SUM C2B: aggregate actual_operators (fallback to theory) per segment.
     Offline zones: 電腦針車 (stitching), 水蜘蛛 + 成型UV (assembly).
@@ -2813,17 +2882,21 @@ def get_ie_sum(header_id, eolr=120):
             zone_ops = 0.0
             zone_tct = 0.0
             for row in zone_entry['rows']:
-                actual = row.get('actual_operators')
-                theory = row.get('theory_operators')
+                # ★數值強健化（2026-07-27 修 500）：真形狀資料的 actual/theory/standard_time 可能是**空字串 `''`**
+                #   （全庫實得 actual_operators 41 列＝''，非 NULL）→ 原碼 `t = actual`('') 後 `zone_ops += ''`
+                #   會 TypeError 讓整個 /api/ie/<id>/sum 回 500（header 19 實測炸）。`_ie_num` 把 '' / 非數字
+                #   視同缺值(None)，與既有「NULL→0 不計入」語意一致；數字字串則正確轉 float。**只修崩潰，不改任何原本算對的值。**
+                actual = _ie_num(row.get('actual_operators'))
+                theory = _ie_num(row.get('theory_operators'))
                 if seg == 'cutting':
                     # cutting：theory 優先（公式基準），水蜘蛛(theory=None) fallback actual
                     t = theory if theory is not None else (actual or 0.0)
                 elif actual is not None:
                     t = actual           # assembly/stitching/stf：有 actual 就用
                 else:
-                    t = 0.0              # 嚴格模式：actual=NULL → 不計入
+                    t = 0.0              # 嚴格模式：actual=NULL/'' → 不計入
                 zone_ops += t
-                zone_tct += row.get('standard_time') or 0.0
+                zone_tct += (_ie_num(row.get('standard_time')) or 0.0)
 
             if zname in offline_zones:
                 # ★只列**真的有東西**的外移工序（人數或工時任一 > 0）。
@@ -3878,10 +3951,14 @@ def _ds04_dept_key(d): return DS04_DEPT_ORDER.index(d) if d in DS04_DEPT_ORDER e
 def _ds04_lean_key(l): return DS04_LEAN_ORDER.index(l) if l in DS04_LEAN_ORDER else 999
 
 def _ensure_ds04_ext(conn):
-    """Add estimated_completion column if it doesn't exist yet."""
+    """Add estimated_completion / per_hour_output columns if they don't exist yet."""
     existing = {r[1] for r in conn.execute('PRAGMA table_info(ds04_orders)').fetchall()}
     if 'estimated_completion' not in existing:
         conn.execute("ALTER TABLE ds04_orders ADD COLUMN estimated_completion TEXT DEFAULT ''")
+        conn.commit()
+    # d24（M025）：小時排量源頭欄。防禦式補欄——舊庫未跑 M025 也能用（與上同型）。
+    if 'per_hour_output' not in existing:
+        conn.execute("ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL")
         conn.commit()
 
 def ds04_import(records, user='', version_name=None):
@@ -4082,8 +4159,78 @@ def create_ds04_version(name, user='', make_current=True):
         if make_current:
             conn.execute('UPDATE ds04_version SET is_current=0')
             conn.execute('UPDATE ds04_version SET is_current=1 WHERE id=?', (vid,))
+        # 留痕（版本異動全留審計軌跡；與 set_current/params 同一張 log）
+        conn.execute(
+            'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at)'
+            ' VALUES (?,?,?,?,?,?)',
+            ('ds04_version_create', '%s:%s' % (vid, name), '',
+             'name=%s,make_current=%s' % (name, bool(make_current)), user or '', now_iso()))
         conn.commit()
         return {'ok': True, 'version_id': vid, 'name': name, 'is_current': bool(make_current)}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def rename_ds04_version(version_id, new_name, user=''):
+    """改版本名（名稱唯一；留痕）。★不接受空名、不接受撞名（版本不覆蓋版本）。"""
+    new_name = (new_name or '').strip()
+    if not new_name:
+        return {'ok': False, 'error': '版本名稱必填（不能改成空白）'}
+    conn = get_conn()
+    try:
+        r = conn.execute('SELECT id, name FROM ds04_version WHERE id=?', (version_id,)).fetchone()
+        if not r:
+            return {'ok': False, 'error': '版本 %s 不存在' % version_id}
+        if r['name'] == new_name:
+            return {'ok': True, 'version_id': version_id, 'name': new_name, 'note': '名稱未變'}
+        dup = conn.execute('SELECT 1 FROM ds04_version WHERE name=? AND id!=?', (new_name, version_id)).fetchone()
+        if dup:
+            return {'ok': False, 'error': '版本名稱「%s」已存在 → 請換一個名字（版本不覆蓋版本）' % new_name}
+        conn.execute('UPDATE ds04_version SET name=? WHERE id=?', (new_name, version_id))
+        conn.execute(
+            'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at)'
+            ' VALUES (?,?,?,?,?,?)',
+            ('ds04_version_rename', str(version_id), r['name'], new_name, user or '', now_iso()))
+        conn.commit()
+        return {'ok': True, 'version_id': version_id, 'name': new_name, 'old_name': r['name']}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def delete_ds04_version(version_id, user=''):
+    """刪版本。★三道防線（版本＝資料集，刪版＝刪資料，絕不靜默毀資料）：
+       ① 現用版不得直刪（先切到其他版）；② 唯一版不得刪（刪光就沒有資料集了）；
+       ③ 版內有製令不得直刪（此版有 N 筆，刪版＝毀那 N 筆）——只允許刪**空版**。留痕。
+    """
+    conn = get_conn()
+    try:
+        r = conn.execute('SELECT id, name, is_current FROM ds04_version WHERE id=?', (version_id,)).fetchone()
+        if not r:
+            return {'ok': False, 'error': '版本 %s 不存在' % version_id}
+        if r['is_current']:
+            return {'ok': False, 'error': '現用版不得直接刪除 → 請先在版本選單切換到其他版本，再刪這一版'}
+        total = conn.execute('SELECT COUNT(*) FROM ds04_version').fetchone()[0]
+        if total <= 1:
+            return {'ok': False, 'error': '這是唯一的版本，不能刪（刪掉就沒有任何資料集了）'}
+        norders = conn.execute(
+            'SELECT COUNT(*) FROM ds04_orders WHERE version_id=? AND COALESCE(is_deleted,0)=0',
+            (version_id,)).fetchone()[0]
+        if norders > 0:
+            return {'ok': False, 'error': '此版有 %d 筆製令，不可直接刪除（版本＝資料集，刪版＝毀那 %d 筆）→ '
+                                          '若要清空請以匯入建立新版取代' % (norders, norders)}
+        conn.execute('DELETE FROM ds04_version WHERE id=?', (version_id,))
+        conn.execute(
+            'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at)'
+            ' VALUES (?,?,?,?,?,?)',
+            ('ds04_version_delete', str(version_id), r['name'], '(deleted, was empty)', user or '', now_iso()))
+        conn.commit()
+        return {'ok': True, 'version_id': version_id, 'name': r['name']}
     except Exception as e:
         conn.rollback()
         return {'ok': False, 'error': str(e)}
@@ -4186,6 +4333,26 @@ def ds04_get_orders(dept=None, lean=None, outsource=None):
         result.sort(key=lambda r: (_ds04_dept_key(r.get('dept','')),
                                    _ds04_lean_key(r.get('lean','')),
                                    r.get('model_name',''), r.get('id',0)))
+        # ── d24 衍生欄（讀取端即算，不落表；D-25 灰底鎖死＝前端唯讀，真相在此）──
+        #   完成時數＝數量÷小時排量；累積完成時數＝同一 LEAN 內逐筆累加（已按 spec 排序）。
+        #   ★fail-loud：小時排量未填/≤0 → complete_hours=None＋complete_hours_pending=True，
+        #     指名缺「小時排量」；累積遇 None 該筆不累加也不中斷（其餘筆照算，缺口顯性）。
+        cum = {}
+        for r in result:
+            php = r.get('per_hour_output')
+            qty = r.get('qty') or 0
+            if php is not None and php > 0:
+                ch = round(qty / php, 2)
+                r['complete_hours'] = ch
+                r['complete_hours_pending'] = False
+                key = (r.get('dept', ''), r.get('lean', ''))
+                cum[key] = round(cum.get(key, 0.0) + ch, 2)
+                r['cumulative_complete_hours'] = cum[key]
+            else:
+                r['complete_hours'] = None
+                r['complete_hours_pending'] = True
+                r['complete_hours_missing'] = '小時排量'
+                r['cumulative_complete_hours'] = None
         return {'ok': True, 'rows': result}
     finally:
         conn.close()
@@ -4258,6 +4425,17 @@ def ds04_add_order(data):
     lock_err = _check_ds04_lock(data.get('month', ''))
     if lock_err:
         return lock_err
+    # d24：小時排量源頭欄——填了就必須是正數（fail-loud：0/負/非數字拒收，絕不靜默存成 NULL/0）。
+    #   未填（空/None）容許 → 完成時數屆時於讀取端回 None＋pending 指名（見 ds04_get_orders）。
+    php_raw = data.get('per_hour_output', None)
+    per_hour_output = None
+    if php_raw not in (None, ''):
+        try:
+            per_hour_output = float(php_raw)
+        except (TypeError, ValueError):
+            return {'ok': False, 'error': '小時排量必須是數字'}
+        if per_hour_output <= 0:
+            return {'ok': False, 'error': '小時排量必須大於 0'}
     conn = get_conn()
     try:
         _ensure_ds04_ext(conn)
@@ -4271,22 +4449,22 @@ def ds04_add_order(data):
             cur = conn.execute(
                 '''INSERT INTO ds04_orders
                    (dept, lean, model_name, art, order_no, qty, delivery_date,
-                    is_outsource_upper, estimated_completion, created_at, version_id)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
+                    is_outsource_upper, estimated_completion, per_hour_output, created_at, version_id)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
                 (data.get('dept', ''), data.get('lean', ''), data.get('model_name', ''),
                  data.get('art', ''), data.get('order_no', ''), int(data.get('qty', 0)),
                  data.get('delivery_date', ''), 1 if data.get('is_outsource_upper') else 0,
-                 data.get('estimated_completion', ''), ts, vid))
+                 data.get('estimated_completion', ''), per_hour_output, ts, vid))
         else:
             cur = conn.execute(
                 '''INSERT INTO ds04_orders
                    (dept, lean, model_name, art, order_no, qty, delivery_date,
-                    is_outsource_upper, estimated_completion, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                    is_outsource_upper, estimated_completion, per_hour_output, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
                 (data.get('dept', ''), data.get('lean', ''), data.get('model_name', ''),
                  data.get('art', ''), data.get('order_no', ''), int(data.get('qty', 0)),
                  data.get('delivery_date', ''), 1 if data.get('is_outsource_upper') else 0,
-                 data.get('estimated_completion', ''), ts))
+                 data.get('estimated_completion', ''), per_hour_output, ts))
         conn.execute(
             'INSERT INTO ds04_edit_log (order_id,action,user_name,new_value,created_at) VALUES (?,?,?,?,?)',
             (cur.lastrowid, 'add', data.get('user',''), str(data), ts)
@@ -4302,22 +4480,45 @@ def ds04_update_order(order_id, data):
     lock_err = _check_ds04_lock(data.get('month', ''))
     if lock_err:
         return lock_err
+    # ★ 回補 CRUD（2026-07-28，跨批 e2e 當場抓到）：
+    #   d24 批把「小時排量」源頭欄加進了 **新增**（ds04_add_order）與前端表單
+    #   （ds04.html:524 編輯時回填、:541 送出時帶著），**但 UPDATE 的 SET 子句沒有這一欄**。
+    #   後果：使用者編輯製令、改小時排量、按存 → **API 回 ok:true，DB 一個字沒動**，
+    #   重整後值又變回舊的。沒有任何錯誤訊息——**靜默不生效**，正是最難被發現的那種。
+    #   校驗規則與新增**逐字同源**（fail-loud：填了就必須是正數，不靜默存 0/NULL）。
+    php_present = 'per_hour_output' in data
+    php_val = None
+    if php_present:
+        raw = data.get('per_hour_output')
+        if raw in (None, ''):
+            php_val = None                      # 明確清空 → 完成時數回 pending（非 0）
+        else:
+            try:
+                php_val = float(raw)
+            except (TypeError, ValueError):
+                return {'ok': False, 'error': '小時排量必須是數字'}
+            if php_val <= 0:
+                return {'ok': False, 'error': '小時排量必須大於 0'}
     conn = get_conn()
     try:
+        _ensure_ds04_ext(conn)                  # 舊庫可能還沒有這欄
         ts = now_iso()
         old = conn.execute('SELECT * FROM ds04_orders WHERE id=?', (order_id,)).fetchone()
         if not old:
             return {'ok': False, 'error': 'not found'}
         old_ec = old['estimated_completion'] if 'estimated_completion' in old.keys() else ''
+        old_php = old['per_hour_output'] if 'per_hour_output' in old.keys() else None
         conn.execute(
             '''UPDATE ds04_orders SET dept=?,lean=?,model_name=?,art=?,order_no=?,
-               qty=?,delivery_date=?,is_outsource_upper=?,estimated_completion=? WHERE id=?''',
+               qty=?,delivery_date=?,is_outsource_upper=?,estimated_completion=?,
+               per_hour_output=? WHERE id=?''',
             (data.get('dept', old['dept']), data.get('lean', old['lean']),
              data.get('model_name', old['model_name']), data.get('art', old['art']),
              data.get('order_no', old['order_no']), int(data.get('qty', old['qty'])),
              data.get('delivery_date', old['delivery_date']),
              1 if data.get('is_outsource_upper') else 0,
-             data.get('estimated_completion', old_ec), order_id)
+             data.get('estimated_completion', old_ec),
+             (php_val if php_present else old_php), order_id)
         )
         conn.execute(
             'INSERT INTO ds04_edit_log (order_id,action,old_value,new_value,user_name,created_at) VALUES (?,?,?,?,?,?)',

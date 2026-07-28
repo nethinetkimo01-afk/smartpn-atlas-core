@@ -39,6 +39,10 @@ table{width:100%;border-collapse:collapse}
 thead th{padding:4px 8px;background:#e8eef8;font-size:11px;font-weight:600;color:#1e3a5f;border-bottom:1px solid #c5d0e0;white-space:nowrap}
 thead th:first-child{width:28px;padding-left:30px}
 .num{text-align:right}
+/* ★版面通則（LAYOUT_RULES §二，中樞總單 item#5）：數值欄定寬 64px、文字欄自動可換行。
+   同類欄必等寬(±0)／免橫捲／縮放不變形——斷言見 test_layout_allocation.py（含紅向）。 */
+.col-num{width:64px;min-width:64px;max-width:64px;text-align:right;white-space:nowrap;font-family:Consolas,'Courier New',monospace}
+.col-text{text-align:left}
 .mp-val{font-weight:700;color:#2e7d32}
 .mp-val.zero{color:#bbb;font-weight:400}
 .btn{padding:5px 12px;border:none;border-radius:4px;cursor:pointer;font-size:12px;font-weight:600}
@@ -376,7 +380,7 @@ function renderTab(tabIdx) {
           <span class="lean-stat">外移 ${lMoved.toFixed(2)} MP　留CSA ${lCsa.toFixed(2)} MP</span>
         </div>
         <table><thead><tr><th></th>`;
-      tab.cols.forEach(c=>{ html+=`<th class="${c.cls}">${esc(c.label)}</th>`; });
+      tab.cols.forEach(c=>{ html+=`<th class="${c.cls} ${c.cls==='num'?'col-num':'col-text'}">${esc(c.label)}</th>`; });
       html+='</tr></thead><tbody>';
 
       Object.values(modelMap).forEach(mg=>{
@@ -404,7 +408,7 @@ function renderTab(tabIdx) {
             else if(c.key==='_stf_mp')      v=stfMp;
             else if(c.key==='theory_mp')    v=mpv!=null?`<span class="mp-val${(!mpv||mpv===0)?' zero':''}">${mpv.toFixed(4)}</span>`:'—';
             else v=esc(String(item[c.key]||'—'));
-            html+=`<td class="${c.cls}">${v}</td>`;
+            html+=`<td class="${c.cls} ${c.cls==='num'?'col-num':'col-text'}">${v}</td>`;
           });
           html+='</tr>';
         });
