@@ -117,6 +117,8 @@ td.cell-drv::after{content:'🔒';font-size:8px;opacity:.35;margin-left:3px;vert
       <option value="">載入中…</option>
     </select>
   </label>
+  <button class="btn" style="background:#3b5a80;color:#fff;padding:3px 8px;font-size:11px" onclick="renameVersion()" title="改現用版名稱（manager+，留痕）">改名</button>
+  <button class="btn" style="background:#5a3b3b;color:#fff;padding:3px 8px;font-size:11px" onclick="deleteVersion()" title="刪除一個空版（現用版／唯一版／非空版皆不可刪，留痕）">刪版</button>
   <span id="verParams" style="font-size:11px;color:#ffd48a;cursor:pointer" onclick="editVersionParams()" title="月度參數隨版本存；沒填的話效率/滿載率一律不顯示（不會用預設值頂替）。點這裡填。"></span>
   <a href="/eolr-settings">EOLR設定 →</a>
   <a href="/allocation">勾選表 →</a>
@@ -301,6 +303,41 @@ async function editVersionParams() {
   }).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
   if (!r.ok) { alert('存不進去：' + (r.error||'')); return; }
   loadVersions();
+}
+
+// 改現用版名稱（manager+；後端擋撞名/空名）
+async function renameVersion() {
+  const cur = await fetch('/api/ds04/version/current').then(r=>r.json()).catch(()=>({ok:false}));
+  if (!cur.version) { alert('尚無版本：請先匯入一次 DS-04（匯入時輸入版本名稱）'); return; }
+  const name = prompt('新版本名稱', cur.version.name || '');
+  if (name === null) return;
+  const r = await fetch('/api/ds04/version/rename', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({version_id: cur.version.id, name})
+  }).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
+  if (!r.ok) { alert('改名失敗：' + (r.error||'')); return; }
+  showToast('已改名'); loadVersions();
+}
+
+// 刪版：★現用版不得直刪 → 只列**非現用版**供選；後端再擋唯一版/非空版
+async function deleteVersion() {
+  const r = await fetch('/api/ds04/versions').then(r=>r.json()).catch(()=>({ok:false}));
+  const vs = (r.versions)||[];
+  const others = vs.filter(v => !v.is_current);
+  if (!others.length) { alert('沒有可刪的版本：現用版不得直刪，且需保留至少一版。\n（要刪某版請先切換到別版，且該版必須是空的）'); return; }
+  const menu = others.map((v,i)=>`${i+1}. ${v.name}（${v.orders} 筆）`).join('\n');
+  const pick = prompt('要刪哪一版？輸入編號（只有空版刪得掉）：\n' + menu);
+  if (pick === null) return;
+  const idx = parseInt(pick, 10) - 1;
+  if (isNaN(idx) || idx < 0 || idx >= others.length) { alert('編號不對'); return; }
+  const v = others[idx];
+  if (!confirm(`確定刪除版本「${v.name}」？此動作留痕。`)) return;
+  const rr = await fetch('/api/ds04/version/delete', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({version_id: v.id})
+  }).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
+  if (!rr.ok) { alert('刪不掉：' + (rr.error||'')); return; }
+  showToast('已刪版'); loadVersions(); loadData();
 }
 
 async function loadData() {

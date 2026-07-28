@@ -2072,6 +2072,25 @@ def ds04_version_params():
                                               d.get('working_days'), d.get('daily_hours'),
                                               user=u.get('username', '')))
 
+@app.route('/api/ds04/version/rename', methods=['POST'])
+def ds04_version_rename():
+    """改版本名（manager+；名稱唯一；留痕）。"""
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.rename_ds04_version(d.get('version_id'), d.get('name', ''),
+                                          user=u.get('username', '')))
+
+@app.route('/api/ds04/version/delete', methods=['POST'])
+def ds04_version_delete():
+    """刪版本（manager+；★現用版／唯一版／非空版皆不得刪；留痕）。"""
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.delete_ds04_version(d.get('version_id'), user=u.get('username', '')))
+
 @app.route('/api/bianzhi/group_manual', methods=['POST'])
 def bianzhi_group_manual():
     """編製表手填值（協理給／編制）——**以合併群鍵為鍵**（M023；取數鍵＝Model 的配套）。

@@ -4086,8 +4086,78 @@ def create_ds04_version(name, user='', make_current=True):
         if make_current:
             conn.execute('UPDATE ds04_version SET is_current=0')
             conn.execute('UPDATE ds04_version SET is_current=1 WHERE id=?', (vid,))
+        # 留痕（版本異動全留審計軌跡；與 set_current/params 同一張 log）
+        conn.execute(
+            'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at)'
+            ' VALUES (?,?,?,?,?,?)',
+            ('ds04_version_create', '%s:%s' % (vid, name), '',
+             'name=%s,make_current=%s' % (name, bool(make_current)), user or '', now_iso()))
         conn.commit()
         return {'ok': True, 'version_id': vid, 'name': name, 'is_current': bool(make_current)}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def rename_ds04_version(version_id, new_name, user=''):
+    """改版本名（名稱唯一；留痕）。★不接受空名、不接受撞名（版本不覆蓋版本）。"""
+    new_name = (new_name or '').strip()
+    if not new_name:
+        return {'ok': False, 'error': '版本名稱必填（不能改成空白）'}
+    conn = get_conn()
+    try:
+        r = conn.execute('SELECT id, name FROM ds04_version WHERE id=?', (version_id,)).fetchone()
+        if not r:
+            return {'ok': False, 'error': '版本 %s 不存在' % version_id}
+        if r['name'] == new_name:
+            return {'ok': True, 'version_id': version_id, 'name': new_name, 'note': '名稱未變'}
+        dup = conn.execute('SELECT 1 FROM ds04_version WHERE name=? AND id!=?', (new_name, version_id)).fetchone()
+        if dup:
+            return {'ok': False, 'error': '版本名稱「%s」已存在 → 請換一個名字（版本不覆蓋版本）' % new_name}
+        conn.execute('UPDATE ds04_version SET name=? WHERE id=?', (new_name, version_id))
+        conn.execute(
+            'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at)'
+            ' VALUES (?,?,?,?,?,?)',
+            ('ds04_version_rename', str(version_id), r['name'], new_name, user or '', now_iso()))
+        conn.commit()
+        return {'ok': True, 'version_id': version_id, 'name': new_name, 'old_name': r['name']}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def delete_ds04_version(version_id, user=''):
+    """刪版本。★三道防線（版本＝資料集，刪版＝刪資料，絕不靜默毀資料）：
+       ① 現用版不得直刪（先切到其他版）；② 唯一版不得刪（刪光就沒有資料集了）；
+       ③ 版內有製令不得直刪（此版有 N 筆，刪版＝毀那 N 筆）——只允許刪**空版**。留痕。
+    """
+    conn = get_conn()
+    try:
+        r = conn.execute('SELECT id, name, is_current FROM ds04_version WHERE id=?', (version_id,)).fetchone()
+        if not r:
+            return {'ok': False, 'error': '版本 %s 不存在' % version_id}
+        if r['is_current']:
+            return {'ok': False, 'error': '現用版不得直接刪除 → 請先在版本選單切換到其他版本，再刪這一版'}
+        total = conn.execute('SELECT COUNT(*) FROM ds04_version').fetchone()[0]
+        if total <= 1:
+            return {'ok': False, 'error': '這是唯一的版本，不能刪（刪掉就沒有任何資料集了）'}
+        norders = conn.execute(
+            'SELECT COUNT(*) FROM ds04_orders WHERE version_id=? AND COALESCE(is_deleted,0)=0',
+            (version_id,)).fetchone()[0]
+        if norders > 0:
+            return {'ok': False, 'error': '此版有 %d 筆製令，不可直接刪除（版本＝資料集，刪版＝毀那 %d 筆）→ '
+                                          '若要清空請以匯入建立新版取代' % (norders, norders)}
+        conn.execute('DELETE FROM ds04_version WHERE id=?', (version_id,))
+        conn.execute(
+            'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at)'
+            ' VALUES (?,?,?,?,?,?)',
+            ('ds04_version_delete', str(version_id), r['name'], '(deleted, was empty)', user or '', now_iso()))
+        conn.commit()
+        return {'ok': True, 'version_id': version_id, 'name': r['name']}
     except Exception as e:
         conn.rollback()
         return {'ok': False, 'error': str(e)}
