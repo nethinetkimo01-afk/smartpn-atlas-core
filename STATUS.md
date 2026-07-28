@@ -250,6 +250,54 @@ viewport **1600×1000**｜隔離 server **port 5401**（`waitress`）｜庫 = `m
 ## 下一步（不寫「已完成」）
 
 排 **P-32** 併入一次性大包（中樞定案 2026-07-27 路二）。CRUD 全鏈已依 **D-57** 永久寫入 USER-SIM 標準。續 **回補**其餘功能四腿（月參／勾選／d24 新增製令／版本制 CRUD）。
+# 批次：sum-c2b-numeric-fix（SUM_C2B 六區塊空字串致 500 崩潰）——中樞嚴格自測發現，當場修（2026-07-27，D-57）
+
+**發現**：中樞嚴格自測跑 `/api/ie/19/sum` → **500**。直測 `get_ie_sum(19)` → `TypeError: unsupported operand type(s) for +=: 'float' and 'str'`（`database.py:2879 zone_ops += t`）。
+
+**根因（反臆測律，實得）**：真形狀資料 `actual_operators` **有 41 列＝空字串 `''`**（非 NULL；`typeof='text' AND trim=''`）。原碼 `elif actual is not None: t = actual` → `''` 不是 None → `t=''` → `zone_ops += ''` 崩潰。**released `a2e2e9d` 同碼，本尊 5000 對這些 header 一樣回 500**（非本輪新引入，是既存已釋出 bug）。
+
+**修**：新增 `_ie_num(v)`——`''`／非數字 → `None`（＝視同缺值，與既有「NULL→不計入」語意一致）；數字或數字字串 → `float`。actual/theory/standard_time 讀取一律過 `_ie_num`。**只防崩潰，不改任何原本算對的值**（迴歸為證）。
+
+**★測試環境（R21/D-38）**：機器 A（`whoami`=`user`）｜Python 3.14.5｜真形狀沙盒 `me129_sandbox.db` 拋棄式複本（repo 外 `D:\smartpn-secrets\sandbox`）｜直呼 `db.get_ie_sum`（不需 server）。
+
+## 各項綠紅（`test_sum_c2b_numeric.py` **9/9 綠 0 紅**）
+
+★**9 條斷言分布**（本測用主題標籤非連續數字，無 ⑦⑧⑨）：下表 5 條（前提／①／②六區塊／②留白／④）＋「紅向實證」段 2 條（③抽掉必崩／③還原回綠）＋「零損失」段 2 條（⑤逐格對側算／⑥全庫深比對）＝ **9 條**。
+
+| 項 | 實得 |
+|---|---|
+| 前提：觸發資料在場 | `actual_operators` 空字串列 **41**（本 bug 的真資料在場，非合成）|
+| ① 全庫零崩潰（robustness 全值域）| **198 個 header 全跑 get_ie_sum，崩潰=0**（ok=196／2 無 meta＝正常 not-found，非崩潰）|
+| ② 曾崩潰 header 19 現回完整六區塊 | ok=True／block1 8 欄／四段／groups／pending 7；**大底課留白**（stf 三值 None＋frozen）|
+| ④ `_ie_num` 單元全值域 | `''→None`、`None→None`、`3→3.0`、`'4.5'→4.5`、`'abc'→None`、`'  '→None`、`'0'→0.0`（0 不符）|
+
+## 紅向實證（A3；拿掉修復必轉紅）
+
+- **③ ★實跑紅→綠轉換**：把 `db._ie_num` 換成 **identity（`lambda v:v`）＝模擬抽掉修復** → `get_ie_sum(19)` **必崩潰 TypeError**（抽掉後=True）；**還原 `_ie_num` 後 header 19 又正常**（雙向）⇒ 證 `_ie_num` 是防崩本體、非恆綠。
+
+## 零損失／不改算對的值（A4）
+
+本批**純讀取聚合函式**（`get_ie_sum`）——**無 DB 寫入、無 schema、無 migration**（結構上碰不到持久狀態）。「不損失」的意義＝**修復不改變原本就算對的值**。稽核輪1判 A4 紅（只證 2 個 header），已補**全庫普遍舉證**（期望值皆從 repo 外真形狀庫**現算**、且以**修前程式的實際輸出**為基準，非寫死）：
+- **⑥ 全庫 before/after **嚴格字面**深比對（決定性）**：對**全部 198 個 header**，載入 **main 的修前 `database.py`（`git show main:...` 現載，非寫死）**跑 `get_ie_sum`，與修後逐 header 以 **`json.dumps(sort_keys)` 字面比對（同時抓值＋型別漂移，int `3`="3" ≠ float `3.0`="3.0"）**——**未崩的 196 個逐字全等（被改動含型別漂移=0）**、修前崩潰的 **2 個 crash→ok**。⇒ 普遍且型別嚴格地證「只防崩、不改任何算對的值」（稽核輪3判 A4：值比較對型別盲目→已改嚴格字面重跑，型別漂移實得=0）。
+- **⑤ 逐格對側算 oracle（獨立第三方）**：`assembly` 段人數 **端點 33.0 == 獨立 SQL 重算 33.0**（同 offline 排除、同 `_ie_num` 口徑，從 `ie_process` 現算；header 58）。
+- **迴歸**：既有 `test_sum_c2b_blocks.py` 修前修後皆 **17/0**（不退化；輔助佐證，主證為 ⑥）。
+
+## leak／分流
+
+- **leak**：機械枚舉不變式 `tools/leak_enumerate.py` 對 `origin/main..HEAD` → `GRAND_TOTAL_HITS=0`；`data_leak_gate` **4/4 ALL GREEN**。測試不印真名（只印 header id／數值／型別）。
+- **分流**：`.py`（`database.py`）→ **②類**，分支 `sum-c2b-numeric-fix`（自 main `0d655a4`），**未 merge main／未推 release／未碰 129／未動本尊 5000**。排 `PENDING_RELEASE` **P-33**（併一次性大包）。
+
+## branch + commit（A7）
+
+分支 `sum-c2b-numeric-fix`（自 main `0d655a4`）。**具名內容顆（sha 穩定，各顆 checkout 得該內容）**：
+- **`eb26566`**：修復本體＋初版測試——`flask_backend/database.py` 加 `_ie_num`＋actual/theory/standard_time 讀取過濾／`test_sum_c2b_numeric.py`（8 條）。
+- **`2f16b71`**：稽核輪1修——`test_sum_c2b_numeric.py` 補 **⑥ 全庫 before/after 深比對**（→ **9 條，9/9**）。
+- **`65bb873`**：稽核輪3修——⑥ 改**嚴格 `json.dumps` 字面比對**（抓值＋型別漂移；196 逐字全等、被改動含型別=0）。★**測試最終形在此顆**（checkout `65bb873` 得 9 條、⑥ 為嚴格字面）；本段所有「9/9／196 逐字全等／型別漂移=0」對應此顆。
+- 修復碼（`database.py`）最後變更顆＝`eb26566`；測試最後變更顆＝`65bb873`。其後 STATUS 記帳顆為 doc-only（不改 .py）。leak 機械枚舉對 `origin/main..HEAD` 全範圍 `GRAND_TOTAL_HITS=0`（涵蓋含記帳的全 push 範圍）。
+
+## 下一步
+
+排 **P-33** 併一次性大包（SUM 六區塊 item 的一部分）。★**此為 SUM_C2B 通過嚴格自測的必要修復**——未修前 SUM 六區塊對含空字串的 header 一律 500，不可能通過「零 500」關卡。
 
 ---
 
@@ -4485,6 +4533,9 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 |---|---|---|
 | **P-31** 🆕🎨 | **版面通則套 `allocation.html`（勾選分配表）→ merge main**（中樞總單 item#5 首頁；分支 `layout-allocation-m5`，自 main `0d655a4`；碼 `af4f761`、測試 `19c67ba`）| **稽核 ✅ PASS 全票 A1–A7（第4輪過；前3輪 A3/A4/A5/A1 逐項判紅逐項修，一格未降）**。頁面級 USER-SIM `test_layout_allocation.py` **11/11 綠**（真瀏覽器量：333 個 `.col-num` ±0 全等=64px／免橫捲 body溢出0／縮放80·100·150%→51.19·64·96px 同級spread0；三斷言各附紅向：①161.91px②解裁切撐800px得body溢出929px③137.5px；A4-a 語意對位＋A4-b 改版前後#content 4122字逐字相同）。leak 機械枚舉 `GRAND_TOTAL_HITS=0`。含 `.html` → 分流②。**未 merge main／未推 release／未碰 129／未動本尊 5000**（隔離 5401 env=test 驗訖）。**與 P-29/P-30 解耦**（那兩批只碰 ds04.html）。item#5 剩餘 ds04（待 P-29 疊做）/bianche（回歸風險另評估）|
 | **P-32** 🆕🐞 | **Model CRUD 補全 Edit/Delete＋新增即現 → 併一次性大包 item 1**（中樞紅字令 2026-07-27，Jim 撞斷點；分支 `model-chain-fix`；碼 `a1ef97d`／測試 25/25 顆 `26e46c7`）| **CRUD 四腿全鏈 USER-SIM `test_model_crud_chain.py` 25/25 綠**（每腿實跑前後轉換紅向：新增前後 False→True／新增即現刷新 False→True／被使用控制組 203→203 未動／改名舊消新現／刪除目標消失手足存活；**零損失驗本批真動表**：ob_articles 588→588、model 計數 684＝684+1−1、ie_process 10295·46948.2851 不變；前端真點零 pageerror）。斷點定論（反臆測律）：最新碼 create/list/transfer 本就通→**功能缺口非版本舊**：無可見 Model 列表＋edit/delete 未實作。含 `.py`（新端點 PUT/DELETE）+`.html`→②類。leak `GRAND_TOTAL_HITS=0`。**未 merge main／未碰 129／未動本尊 5000**（隔離 5401 env=test 驗訖）。CRUD 全鏈已入 D-57 硬關卡 |
+| **P-33** 🆕🐞 | **SUM_C2B 六區塊空字串致 500 崩潰修復 → 併一次性大包**（中樞嚴格自測發現，D-57 當場修；分支 `sum-c2b-numeric-fix`，碼 `eb26566`／⑥全庫diff `2f16b71`）| **`test_sum_c2b_numeric.py` 9/9 綠**：真形狀 actual_operators 有 41 列＝空字串 → 原 `get_ie_sum` `zone_ops+=''` 崩潰回 500（released a2e2e9d/本尊5000 同炸）；修＝`_ie_num` 把 ''/非數字視同缺值。全庫 198 header 零崩潰／header19 六區塊完整+大底課留白／★紅向 _ie_num換identity→必崩潰(雙向)／逐格對側算 assembly 33==33／**⑥全庫before/after深比對：196未崩全等·2 crash→ok·0改動**（不改算對值的普遍舉證）／迴歸 test_sum_c2b_blocks 17/0。含 `.py`→②類。leak `GRAND_TOTAL_HITS=0`。**未 merge main／未碰 129／未動本尊 5000**。★SUM 通過「零 500」關卡的必要修復 |
+| **P-32** 🆕🐞 | **Model CRUD 補全 Edit/Delete＋新增即現**（分支 `model-chain-fix`，碼 `a1ef97d`／25測 `26e46c7`）| **稽核 ✅ PASS 全票 A1–A7（4輪）**。`test_model_crud_chain.py` **25/25**（每腿實跑前後轉換紅向＋零損失驗真動表 ob_articles/model 計數＋前端真點零 pageerror）。已 push origin。②類 HELD。詳見 model-chain-fix 分支 STATUS |
+| **P-31** 🆕🎨 | **版面通則套 allocation.html**（分支 `layout-allocation-m5`，碼 `af4f761`／測 `19c67ba`）| **稽核 ✅ PASS 全票 A1–A7（4輪）**。`test_layout_allocation.py` **11/11**（真瀏覽器 333 col-num ±0=64px／免橫捲／縮放80·100·150%／三斷言各紅向）。已 push origin。②類 HELD。詳見 layout-allocation-m5 分支 STATUS |
 | **P-30** 🆕⚙️ | **版本制接線補全 rename/delete/留痕 → merge main**（中樞總單 item#3；分支 `version-wiring-m021` @ `866d3a6`，自 main 909ed6b）| **稽核 ✅ PASS 全票 A1–A7（首輪）**。驗收 `test_version_wiring` **18/18**（delete 三道防線＋四動作留痕＋月參版版獨立＋A4 零損失製令 1454 前後不變）＋HTTP USER-SIM **7/7**＋迴歸 `test_ds04_versioning` 25/25 零退化。含 `.py`/`.html`（無 schema）→ 分流②。**未 merge main／未碰 129／未動 本尊 5000** |
 | **P-29** 🆕⚙️ | **d24 製令小時排量源頭欄＋衍生欄 → merge main**（中樞總單 item#2；分支 `d24-hourly-output` @ `1013539`，自 main 60813a8）| **稽核 ✅ PASS 全票 A1–A7**（第1輪 A4 紅→補零損失基準→PASS）。驗收 `test_ds04_d24` **21/21**（含 M025 首次套用前後零損失：ds04_orders 1455／ie_process 10295／header 18／Σops 1836.18 全等）＋HTTP USER-SIM **9/9**（真 Flask POST/GET，含紅向排量0拒收）。含 `.py`/`.html`/schema（**M025**）→ 分流②。**未 merge main／未推 release／未碰 129／未動 本尊 5000**（隔離 5099 env=sandbox 驗訖）|
 | **P-27** ✅🔴📦 | ~~REDLINE-0724 129 自包裹包 → merge main ＋ release 推進 ＋ 交 Jim~~ **已放行執行（2026-07-24 中樞總單「此訊息即核可」）**：jim-feedback-integration `--no-ff` merge main＝**`a2e2e9d`**、release ff→`a2e2e9d`、RELEASE_GATE.approved→`a2e2e9d`（main tip `3285b2a`＝gate 一行 commit，release==approved 一致）| ✅ 三閘門真形狀大庫全綠（data_leak 4/4＋leak_enumerate 0・hub_gate 83/83・breaker 攻不破 1×200）。正式包依 release 重建（`MANIFEST.target=a2e2e9d`/`gate_aligned=True`/`self_contained`/bundle 綁 a2e2e9d/18 wheels）。**四劇本驗收 74/74 綠 0 紅**（含紅向移走 bundle 必紅＋單型重跑零損失 10295/Σ1836.18/51表）。詳見文首「P-27／P-28 放行完成」段 |
