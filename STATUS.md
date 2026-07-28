@@ -90,6 +90,120 @@ M025＝`ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL`（default NULL�
 
 ---
 
+# 批次：version-wiring（版本制接線補全 rename/delete/留痕）——中樞總單 item#3（2026-07-24）
+
+**批目標**：補齊 M021 版本制的 CRUD 缺口。既有已具：`ds04_import` 必填名建版、現用版驅動明細鏈、月參隨版本存（`ds04_version` 同名欄）、create/set_current/params 端點＋前端選單。本批補：**rename／delete 端點＋守則、create 留痕、前端改名/刪版 UI**。
+
+## 各項綠紅（實得數字，真形狀沙盒 `me129_sandbox.db` 唯讀複本）
+
+| 項 | 結果 |
+|---|---|
+| 後端單元＋紅向＋A4 零損失 `test_version_wiring.py` | **18／18 綠 0 紅** |
+| HTTP USER-SIM（真 Flask 端點，manager 登入 cookie jar）`ver_http_sim.py` | **7／7 綠 0 紅** |
+| 迴歸 `test_ds04_versioning.py` | **25／25 綠 0 紅（零退化）** |
+| leak（I2 工作樹逐詞）| `data_leak_gate` **ALL GREEN** |
+
+## 關鍵斷言（含實得數字）
+
+- **delete 三道防線**：現用版拒刪「現用版不得直接刪除…」／唯一版拒刪／非空版拒刪「此版有 **1454** 筆製令…」（指名筆數）；空的非現用版 VW-B 刪得掉＋留痕。
+- **留痕**：create／rename／delete／set_current 四動作各在 `bianche_edit_log` +1（target_type = ds04_version_create／_rename／_delete／ds04_current_version）。
+- **月參版版獨立**：VW-A2=26/9.5、VW-C=20/8，互不覆蓋。
+- **現用版驅動**：空版現用→明細 0 筆；切到有料版→**1454 筆**。
+
+## 紅向實證（A3）
+
+- **rename 撞名**：改成已存在名「VW-B」→ 拒收；改成空名 → 拒收；拒收後原名 VW-A2 未壞。
+- **delete 現用版**：ok:False「現用版不得直接刪除」；**非空版**：ok:False 含筆數 1454。
+- **set_current 不存在版 999999** → 拒收。
+- HTTP 層：真 POST rename 撞名拒收、真 POST delete 現用版拒收。
+
+## 零損失舉證（A4）
+
+本批**無 schema 遷移**（M021 既存）。版本 create/rename/delete/set_current 只碰 `ds04_version` 元資料與 `bianche_edit_log`（留痕），**碰不到製令列**。不變式：全域製令列數整批前後 **1454 → 1454 全等**（delete 只允許空版，非空版被三道防線擋下）。
+
+## leak / 分流
+
+- **leak**：I2 工作樹逐詞 0-hit；`data_leak_gate` ALL GREEN。
+- **分流**：含 `.py`／`.html`（無 schema）→ **②類**，工作分支 `version-wiring-m021` @ **`866d3a6`**（自 main 909ed6b）已 push，**未 merge main／未推 release／未碰 129／未動 本尊 5000**。排 `PENDING_RELEASE` **P-30**。
+
+## branch + commit（A7）
+
+分支 `version-wiring-m021` @ **`866d3a6`**。變更：`flask_backend/database.py`（rename/delete 函式＋create 留痕）／`flask_backend/app.py`（rename/delete 端點，manager 閘）／`ds04.html`（改名/刪版 UI）／`test_version_wiring.py`（新）。
+
+## 稽核
+
+`hub_audit --batch version-wiring` → **✅ PASS 全票 A1–A7（首輪）**。
+
+## 下一步
+
+排 **P-30** 待中樞放行 merge main → 續 item#4 SUM_C2B 六區塊前端。
+
+---
+
+# 批次：layout-allocation（版面通則套 allocation.html）——中樞總單 item#5 首頁（2026-07-27）
+
+**批目標**：把 LAYOUT_RULES §二（版面分區與欄寬通則）套到**勾選分配表 `allocation.html`** 的資料表——
+數值欄定寬 64px、右對齊、等寬字；文字欄自動可換行。滿足三條機械斷言（同類欄等寬／免橫捲／縮放不變形），
+每條附**破壞後會紅**的紅向對照（LAYOUT_RULES §七：沒有紅向的版面斷言不算數）。
+
+**★為何選 allocation 起手（排序判斷，非隨意）**：中樞總單 item#5 是「全站」。實得三頁耦合/風險不同——
+`ds04.html` 已被 **pending P-29（d24）與 P-30（version-wiring）兩分支重做欄位＋兩層表頭**（`git diff --name-only main d24-hourly-output`／`main version-wiring-m021` 皆含且僅含 `ds04.html`），
+現於 main 舊版套版面＝P-29 放行後整段重工；`bianche.html` 已 28/28 USER-SIM 驗過、自有 `bz-fixed` 版面（改＝回歸風險）。
+**`allocation.html` 與兩 pending 分支解耦、非 bianche 風險** → 依 D-31 保守預設，先做這頁；ds04 待 P-29 放行後疊做、bianche 另評估。
+
+**★測試環境（R21／D-38：沒標環境的「已測試」視同未測；像素量測受字型/DPI/瀏覽器版本支配）**：
+機器 **A（`whoami`=`user`，`LAPTOP-8K8NQUUT`）**｜**Python 3.14.5**｜**Playwright 1.61.0**｜**Chromium 149.0.7827.55**｜
+viewport **1600×1000**｜隔離 server **port 5401**（`waitress`）｜庫 = `me129_sandbox.db` **拋棄式複本**（health `env=test`＝非 production 安全態）。★**換機/換瀏覽器版本視同未測，須重跑**（R21）。
+
+## 各項綠紅（實得數字，真形狀沙盒 `me129_sandbox.db` 拋棄式複本；隔離 server 5401、env=test）
+
+| 項 | 結果 |
+|---|---|
+| 頁面級 USER-SIM `test_layout_allocation.py`（真瀏覽器量 getBoundingClientRect）| **11／11 綠 0 紅** |
+| 表格/格數（規模）| 4 個 LEAN 表、**333 個 `.col-num`** 格同時量測 |
+| leak（機械枚舉不變式，涵蓋全 push 範圍含 STATUS 記帳）| `tools/leak_enumerate.py` → **`GRAND_TOTAL_HITS = 0`**（`git rev-list origin/main..HEAD` 逐顆逐檔）＋ `data_leak_gate` **4/4 ALL GREEN** |
+
+## 關鍵斷言（含實得數字）
+
+- **① 同類欄等寬**：全頁 333 個 `.col-num`（跨 4 表）寬度 **最大-最小 = 0px**，實得集合 = **{64}px**（＝設計值，LAYOUT_RULES §二 窄數值 64px）。
+- **② 免橫捲**：4 表 scrollWidth==clientWidth（**表溢出數 = 0**）、頁面 **body 溢出 = 0px**。
+- **③ 縮放不變形**：`body.zoom` = 80/100/150% 三級，`.col-num` 實得 **51.19 / 64 / 96px**（等比），**同級 spread 皆 0**（與 LAYOUT_RULES §二 IE 明細頁參考值 51.19/64/96 一致）。
+- 頁面渲染 **0 pageerror**。
+
+## 紅向實證（A3；三條斷言各自都有破壞後會紅的對照——稽核輪1判 A3 紅：原只覆蓋①，已補②③）
+
+- **★紅向①**：`.col-num{width:auto;min-width:0;max-width:none}` 後重量，依內容散開 **最大-最小 = 161.91px**（>0 即不等寬）⇒ 證①非恆綠。
+- **★紅向②**：本頁 ② 天然成立部分靠 `.zone-section{overflow:hidden}` 裁切；故紅向**先解除該裁切**（`overflow:visible`）**再把 `.col-num` 撐 800px** → 溢出不再被裁、傳到 body → **body 溢出 = 929px**（>0）⇒ 證免橫捲偵測器抓得到真溢出（單純撐寬而不解裁切＝被裁切、偵測器正確地測不到，那不是偵測器壞）。
+- **★紅向③**：150% 縮放下移除定寬 → 同級 **spread = 137.5px**（>0）⇒ 證③（縮放不變形）非恆綠。
+
+## A4 內容不變量（稽核輪1判 A4 紅：本批含 render 邏輯變更，須證「只加 class、零內容變更／零欄位錯位」——已補實證，非論證）
+
+★稽核輪1 判得對：本批不只改 CSS，還改了 render 時 th/td 的 `cls→col-num/col-text` 映射（渲染邏輯）；
+只量寬度＋pageerror 的斷言對「欄位錯位」全綠（＝R6「綠燈不等於證據」形狀）。故補兩條**實得**不變量：
+- **A4-a 逐格語意對位**：抽 part-row，實得 checkbox 後**首欄 class = `col-text`（文字）**、其餘 `.col-num` 格**全為數字或「—」**（非數字者清單 = **空**）⇒ 欄位型別未錯位。
+- **A4-b 改版前後 `#content` 逐字相同**：利用 `send_from_directory` 每請求讀檔，把磁碟 `allocation.html` **換成 `git show main:allocation.html`（改版前）** 重新渲染，實得 `#content` 可見文字 **new=4122 字 == old=4122 字（逐字相同）**；量畢以 try/finally **硬還原本批版本**（測後 `grep -c col-num` = 3 確認還原）⇒ class 映射對顯示內容**零影響、欄位未錯位**。
+- 另：本批**無 schema 遷移、無 migration、無 DB 寫入路徑變更**（`send_from_directory` 原樣供檔）→ 碰不到持久狀態（此為輔助結構舉證，不取代上兩條實證）。
+
+## leak / 分流 / 沙盒
+
+- **leak（機械枚舉不變式，取代凍結顆數；D-55：.md 治理檔亦是已實得洩漏向量，不豁免）**：`tools/leak_enumerate.py` 對 **`git rev-list origin/main..HEAD` 全範圍逐顆逐檔**掃描（含版面碼 `af4f761`、測試碼 `19c67ba`、**及所有 STATUS 記帳 commit**）→ **`GRAND_TOTAL_HITS = 0`**（詞庫 279 詞）；`data_leak_gate` **4/4 ALL GREEN**（L0 範圍／L1 ART／L2 鞋型名／L4 db 檔）。★此為**不變式**：任何後續 commit 落地後重跑仍須 0，非「某顆的快照」——故不因 STATUS 再記一顆而過期。測試檔不含真名（登入用 seed 測試帳號 jim/admin123，量測只取寬度數字）。
+- **分流**：含 `.html` 程式碼變更 → **②類**，工作分支 `layout-allocation-m5`（自 main `0d655a4`），**未 merge main／未推 release／未碰 129／未動本尊 5000**。排 `PENDING_RELEASE` **P-31**。**與 P-29/P-30 解耦**（那兩批只碰 ds04.html）。
+- **沙盒**：隔離 server（port 5401、`me129_sandbox.db` 拋棄式複本、health `env=test`＝非 production 安全態）真跑 USER-SIM。**未動本尊 5000**（未放行碼不上本尊，D-31）。
+
+## branch + commit（A7）
+
+分支 `layout-allocation-m5`（自 main `0d655a4`）。本批**全部程式碼＋測試**落在兩顆可追 commit：
+- **`af4f761`**：`allocation.html`（`.col-num`/`.col-text` CSS ＋ th/td 依 `cls` 映射 `num→col-num`、`''→col-text`）＋ `test_layout_allocation.py`（頁面級三斷言＋紅向①）。
+- **`19c67ba`**：稽核輪1修批次——`test_layout_allocation.py` 補②③紅向＋A4-a 語意對位＋A4-b 改版前後內容不變量（`allocation.html` 本體未再改，grep 還原確認 = 3 處 col-num）。
+
+★本段所述 11/11 綠與全部實得數字，皆對應 **`19c67ba`**（含全部測試碼）跑出；STATUS 記帳另起一顆於其後（doc-only）。**HEAD 取法（不變式，非快照）**：`git log -1 --format=%H -- allocation.html` ＝ `af4f761`（版面本體最後一次變更）；測試最後一次變更 = `19c67ba`。
+
+## 下一步（不寫「已完成」）
+
+排 **P-31** 待中樞放行 merge main（②類）→ item#5 剩餘頁：`ds04.html`（待 P-29 放行後疊做，避免重工）／`bianche.html`（回歸風險，另評估是否併入 `bz-fixed` 或保留現制）。
+
+---
+
 ## ✅ R129-FINISH-V2 交付完成（2026-07-18，中樞對帳）
 
 finish_129 四合一已建、整合、稽核全票、放行、交付。**release → `6e5410f`、origin/main gate approved → `6e5410f`、last_good → `9c1e8e6`（皆已 push）**；finish_129 資料夾已放桌面（`C:\Users\user\OneDrive\Desktop\finish_129`），待 Jim 傳 129 雙擊免提權一次。
@@ -4320,6 +4434,8 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | # | 動作 | 狀態 |
 |---|---|---|
+| **P-31** 🆕🎨 | **版面通則套 `allocation.html`（勾選分配表）→ merge main**（中樞總單 item#5 首頁；分支 `layout-allocation-m5`，自 main `0d655a4`；碼 `af4f761`、測試 `19c67ba`）| **稽核 ✅ PASS 全票 A1–A7（第4輪過；前3輪 A3/A4/A5/A1 逐項判紅逐項修，一格未降）**。頁面級 USER-SIM `test_layout_allocation.py` **11/11 綠**（真瀏覽器量：333 個 `.col-num` ±0 全等=64px／免橫捲 body溢出0／縮放80·100·150%→51.19·64·96px 同級spread0；三斷言各附紅向：①161.91px②解裁切撐800px得body溢出929px③137.5px；A4-a 語意對位＋A4-b 改版前後#content 4122字逐字相同）。leak 機械枚舉 `GRAND_TOTAL_HITS=0`。含 `.html` → 分流②。**未 merge main／未推 release／未碰 129／未動本尊 5000**（隔離 5401 env=test 驗訖）。**與 P-29/P-30 解耦**（那兩批只碰 ds04.html）。item#5 剩餘 ds04（待 P-29 疊做）/bianche（回歸風險另評估）|
+| **P-30** 🆕⚙️ | **版本制接線補全 rename/delete/留痕 → merge main**（中樞總單 item#3；分支 `version-wiring-m021` @ `866d3a6`，自 main 909ed6b）| **稽核 ✅ PASS 全票 A1–A7（首輪）**。驗收 `test_version_wiring` **18/18**（delete 三道防線＋四動作留痕＋月參版版獨立＋A4 零損失製令 1454 前後不變）＋HTTP USER-SIM **7/7**＋迴歸 `test_ds04_versioning` 25/25 零退化。含 `.py`/`.html`（無 schema）→ 分流②。**未 merge main／未碰 129／未動 本尊 5000** |
 | **P-29** 🆕⚙️ | **d24 製令小時排量源頭欄＋衍生欄 → merge main**（中樞總單 item#2；分支 `d24-hourly-output` @ `1013539`，自 main 60813a8）| **稽核 ✅ PASS 全票 A1–A7**（第1輪 A4 紅→補零損失基準→PASS）。驗收 `test_ds04_d24` **21/21**（含 M025 首次套用前後零損失：ds04_orders 1455／ie_process 10295／header 18／Σops 1836.18 全等）＋HTTP USER-SIM **9/9**（真 Flask POST/GET，含紅向排量0拒收）。含 `.py`/`.html`/schema（**M025**）→ 分流②。**未 merge main／未推 release／未碰 129／未動 本尊 5000**（隔離 5099 env=sandbox 驗訖）|
 | **P-27** ✅🔴📦 | ~~REDLINE-0724 129 自包裹包 → merge main ＋ release 推進 ＋ 交 Jim~~ **已放行執行（2026-07-24 中樞總單「此訊息即核可」）**：jim-feedback-integration `--no-ff` merge main＝**`a2e2e9d`**、release ff→`a2e2e9d`、RELEASE_GATE.approved→`a2e2e9d`（main tip `3285b2a`＝gate 一行 commit，release==approved 一致）| ✅ 三閘門真形狀大庫全綠（data_leak 4/4＋leak_enumerate 0・hub_gate 83/83・breaker 攻不破 1×200）。正式包依 release 重建（`MANIFEST.target=a2e2e9d`/`gate_aligned=True`/`self_contained`/bundle 綁 a2e2e9d/18 wheels）。**四劇本驗收 74/74 綠 0 紅**（含紅向移走 bundle 必紅＋單型重跑零損失 10295/Σ1836.18/51表）。詳見文首「P-27／P-28 放行完成」段 |
 | **P-28** ✅🔴 | ~~REDLINE-0724 月度參數入口 → merge main ＋ 部署~~ **已隨本合流 merge main（M024，`a2e2e9d`）**。驗收 `test_month_params.py` 15/15＋本尊真動線（fail-loud/即時重算）。**已上沙盒 5000，Jim 可用**；正式 129 部署隨 P-27 同一 release sha | ✅ 已入 main/release |
