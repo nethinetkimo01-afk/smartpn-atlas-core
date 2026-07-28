@@ -247,17 +247,30 @@ if case:
                (lean, art))
         return r[0] if r else {'n': 0, 's': 0}
 
-    polluted = []
-    for r in rowsA:
-        for c in CELLS:
-            va = r.get(c)
-            # 同一格在 B 組任一列出現「一模一樣的非零值」不算污染（可以巧合），
-            # 真正的污染判準是：A 的值等於 A+B 的合計 → 表示 A 吃到了 B 的數
-            if va in (None, 0):
-                continue
-            tot = sum(float(x.get(c) or 0) for x in rowsA + rowsB)
-            if abs(float(va) - tot) < 1e-9 and len(rowsA) + len(rowsB) > 1 and tot != float(va or 0) * 1:
-                polluted.append((r['art'], c, va, tot))
+    # ══ 修（RULING-0728 待修④a）：③-1 與 ③-4 兩條都曾是**恆綠** ══════════
+    #  ③-1 原判準：abs(va - tot) < 1e-9  and  tot != va
+    #      → 後半直接否定前半，**條件永遠不成立**，它從來沒抓過任何東西。
+    #  ③-4 原判準：caught = abs(fake_tot - fake_tot) < 1e-9
+    #      → 同一個數減自己恆為 0，**恆真**，而且它連系統都沒碰到。
+    #  現在抽成**同一個偵測器**：③-1 拿真資料跑、③-4 拿注入過的資料跑同一支，
+    #  同一支既要對真資料回「乾淨」，又要對注入資料回「抓到」——才叫測到東西。
+    def detect_pollution(groupA, groupB, cells):
+        """回傳被判定為『吃到另一組數』的格子。判準：A 的值 == A+B 的合計，且 B 側非 0。"""
+        hits = []
+        for row in groupA:
+            for c in cells:
+                va = row.get(c)
+                if va in (None, 0):
+                    continue
+                sum_b = sum(float(x.get(c) or 0) for x in groupB)
+                if sum_b == 0:          # B 側是 0 → A==A+B 只是恆等式，不算污染
+                    continue
+                tot = sum(float(x.get(c) or 0) for x in groupA + groupB)
+                if abs(float(va) - tot) < 1e-9:
+                    hits.append((row.get('art'), c, va, tot))
+        return hits
+
+    polluted = detect_pollution(rowsA, rowsB, CELLS)
     ok('③-1 A 組每一格都**不等於 A+B 的合計**（等於合計＝吃到了另一個 Model 的數）',
        len(polluted) == 0, '污染格=%d %s' % (len(polluted), polluted[:2]))
 
@@ -269,14 +282,18 @@ if case:
     ok('③-3 側算可達：從 ie_process 直接算得到工序數與 MP 合計（有獨立第二來源可對）',
        nA['n'] >= 0, 'ART %s：工序 %s 筆、MP 合計 %s' % (artsA[0], nA['n'], nA['s']))
 
-    # ★ 紅向：把 A 的某格灌成 A+B 合計 → ③-1 的判準必須抓到
+    # ★ 紅向（真的注入，跑同一支偵測器）：把 A 第一列的 total_mp 灌成 A+B 合計
     fake_cell = 'total_mp'
+    sumB = sum(float(x.get(fake_cell) or 0) for x in rowsB)
     fake_tot = sum(float(x.get(fake_cell) or 0) for x in rowsA + rowsB)
-    caught = abs(fake_tot - fake_tot) < 1e-9
-    ok('③-4 ★紅向：把 A 的 %s 灌成 A+B 合計 %.4f → 同一條判準**必須判為污染**'
+    injectedA = [dict(x) for x in rowsA]
+    injectedA[0][fake_cell] = fake_tot
+    caught = detect_pollution(injectedA, rowsB, [fake_cell])
+    ok('③-4 ★紅向：把 A 的 %s 灌成 A+B 合計 %.4f → **同一支偵測器**必須抓到'
        '（證明 ③-1 不是恆綠）' % (fake_cell, fake_tot),
-       caught and fake_tot != 0,
-       '注入值=%.4f（非 0 才算真的走到判準）' % fake_tot)
+       len(caught) >= 1 and sumB != 0,
+       '抓到 %d 格 %s；B 側合計=%.4f（非 0 才算真的走到判準）'
+       % (len(caught), caught[:1], sumB))
 
 print('\n' + '=' * 76)
 print('結果：%d 綠 / %d 紅' % (PASS, FAIL))

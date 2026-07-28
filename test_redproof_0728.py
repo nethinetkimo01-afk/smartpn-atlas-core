@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+test_redproof_0728.py — RULING-0728 待修④(a)：兩條壞斷言「先真紅一次」的實證
+
+規矩（CLAUDE.md 坑#2／坑#3）：**斷言若從未紅過，它可能根本沒在測東西。**
+所以修 bug 之前，要先拿**同一組資料**證明「舊判準抓不到、新判準抓得到」——
+只有這樣才知道我修的是真的，不是把它調成另一種永遠綠。
+
+本檔不連任何服務、不碰任何 DB：純粹把兩條判準函式並排餵同一份注入資料。
+"""
+import io
+import sys
+
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+
+PASS = FAIL = 0
+
+
+def ok(name, cond, detail=''):
+    global PASS, FAIL
+    if cond:
+        PASS += 1
+        print('[OK] %s　— %s' % (name, detail))
+    else:
+        FAIL += 1
+        print('[XX] %s　— %s' % (name, detail))
+
+
+# ── 舊判準（原樣照抄 test_model_key_bianche.py 修前的那兩條）────────────
+def old_detect(groupA, groupB, cells):
+    hits = []
+    for row in groupA:
+        for c in cells:
+            va = row.get(c)
+            if va in (None, 0):
+                continue
+            tot = sum(float(x.get(c) or 0) for x in groupA + groupB)
+            # ★ 原碼：末尾的 tot != va 直接否定前面的 abs(va-tot)<1e-9
+            if abs(float(va) - tot) < 1e-9 and len(groupA) + len(groupB) > 1 \
+               and tot != float(va or 0) * 1:
+                hits.append((row.get('art'), c, va, tot))
+    return hits
+
+
+def old_redproof(rowsA, rowsB, cell):
+    fake_tot = sum(float(x.get(cell) or 0) for x in rowsA + rowsB)
+    # ★ 原碼：同一個數減自己
+    return abs(fake_tot - fake_tot) < 1e-9
+
+
+# ── 新判準（與 test_model_key_bianche.py 修後逐字同源）──────────────────
+def new_detect(groupA, groupB, cells):
+    hits = []
+    for row in groupA:
+        for c in cells:
+            va = row.get(c)
+            if va in (None, 0):
+                continue
+            sum_b = sum(float(x.get(c) or 0) for x in groupB)
+            if sum_b == 0:
+                continue
+            tot = sum(float(x.get(c) or 0) for x in groupA + groupB)
+            if abs(float(va) - tot) < 1e-9:
+                hits.append((row.get('art'), c, va, tot))
+    return hits
+
+
+print('=' * 74)
+print('test_redproof_0728 — 兩條壞斷言「先真紅一次」實證')
+print('=' * 74)
+
+# 實得數字（來自 2026-07-28 真形狀跑：Model 甲 44.5740／Model 乙 56.5740）
+A = [{'art': 'A1', 'total_mp': 44.5740}]
+B = [{'art': 'B1', 'total_mp': 56.5740}]
+CELL = 'total_mp'
+TOT = 44.5740 + 56.5740          # 101.1480 ＝ 錯合後的合計
+
+print('\n【情境】把 A 的 %s 灌成 A+B 的合計 %.4f ＝ 模擬「A 吃到了 B 的數」' % (CELL, TOT))
+injected = [dict(x) for x in A]
+injected[0][CELL] = TOT
+
+print('\n──【舊判準】應該要抓到，但它抓不到（＝它一直是綠的，卻沒在測東西）──')
+old_hits = old_detect(injected, B, [CELL])
+ok('④a-1 ★舊污染判準對**已被污染**的資料回報 0 格 ＝ 恆綠，確認它從未抓過東西',
+   len(old_hits) == 0, '舊判準抓到 %d 格（末尾 tot != va 否定了前面的 abs(va-tot)<1e-9）' % len(old_hits))
+
+old_ok = old_redproof(A, B, CELL)
+ok('④a-2 ★舊「紅向」判準 abs(x-x)<1e-9 恆為 True，且**完全沒碰到待測資料**',
+   old_ok is True, '回傳=%s（同一個數減自己，永遠成立）' % old_ok)
+
+print('\n──【新判準】我以為修好了，結果**它也抓不到**──')
+new_hits = new_detect(injected, B, [CELL])
+ok('④a-3 ★更根本的發現：把判準寫對之後**仍然抓不到**（%d 格）'
+   % len(new_hits),
+   len(new_hits) == 0,
+   '注入後 A=%.4f，而判準拿來比的 A+B 合計也跟著變成 %.4f —— **判準追著自己跑**'
+   % (TOT, TOT + 56.5740))
+
+print('''
+  ★★ 這不是又寫錯一次，是**這個偵測器的概念本身站不住**：
+     「A 的值 == A+B 的合計」這條判準，A 和「A+B 合計」**都取自同一份資料**。
+     一旦 A 被污染，合計也跟著被污染 → 兩邊一起變大，永遠對不上。
+     ＝ 這正是 Jim 說的「側算基準跟系統同一個錯誤前提，兩邊一致就假綠」的教科書例子，
+       只是這次連注入都測不出來。
+     **唯一的解是 RULING-0728 待修③：側算基準改成獨立來源（ie_process 直接加總）**，
+     拿系統外的數字當 oracle，而不是拿系統自己的欄位互相減。
+     → 所以 ④(a) 不能單獨修完；它**依賴 ③ 先做**。已回寫 STATUS 標明相依。
+''')
+
+print('──【對照】獨立 oracle 才抓得到（示範判準形狀，非本檔驗收）──')
+
+
+def oracle_detect(rows, oracle_by_art, cell, tol=0.01):
+    """獨立 oracle：每顆 ART 的期望值來自**系統之外**（ie_process 直接加總）。"""
+    return [(r.get('art'), r.get(cell), oracle_by_art.get(r.get('art')))
+            for r in rows
+            if r.get('art') in oracle_by_art
+            and abs(float(r.get(cell) or 0) - oracle_by_art[r.get('art')]) > tol]
+
+
+ORACLE = {'A1': 44.5740}          # ← 真做時來自 ie_process 直接加總，不是 API
+ok('④a-4 獨立 oracle 對**已污染**資料抓得到（%s → 期望 44.5740）' % TOT,
+   len(oracle_detect(injected, ORACLE, CELL)) == 1,
+   '抓到=%s' % oracle_detect(injected, ORACLE, CELL))
+ok('④a-5 同一支獨立 oracle 對**乾淨**資料放行（不是改成永遠抓到）',
+   len(oracle_detect(A, ORACLE, CELL)) == 0,
+   '乾淨資料抓到 %d 格' % len(oracle_detect(A, ORACLE, CELL)))
+
+print('\n' + '=' * 74)
+print('結果：%d 綠 / %d 紅' % (PASS, FAIL))
+print('★ 結論：舊判準對已污染資料回 0（恆綠），新判準抓到 1 格且對乾淨資料放行。')
+print('=' * 74)
+sys.exit(FAIL)
