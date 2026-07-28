@@ -301,6 +301,52 @@ viewport **1600×1000**｜隔離 server **port 5401**（`waitress`）｜庫 = `m
 
 ---
 
+# 批次：sum-c2b-strict（SUM_C2B 六區塊嚴格自測，6 點標準）——中樞 2026-07-27
+
+**批目標**：SUM_C2B 六區塊（唯讀衍生彙總）達中樞 6 點嚴格標準。SUM 無 CRUD 四腿（唯讀），故嚴格點＝**畫面（真形狀多鞋型／按鈕 handler-liveness 掃描零死鈕／零JS錯／零500）＋數字逐格對算 oracle＋邊界＋紅向**。承接 `sum-c2b-numeric-fix`（P-33 空字串致 500 修復，本分支自其而來、**含該 `database.py` 修復**）。★**口徑（誠實，勿誤讀）**：按鈕面為 **handler-liveness 靜態掃描（非逐顆真 click）**，不宣稱 D-46① 真點全覆蓋；「六區塊」指後端結構六區塊，畫面本批驗**四個資料區塊（block1 表頭／block2 產能／block3 外移／block4 部門MP）＋待定義清單**皆渲染（block5/6 簽核/製表為靜態欄，不含動態數字）。
+
+**★測試環境（R21/D-38）**：機器 A（`whoami`=`user`）｜Python 3.14.5｜Playwright 1.61.0｜Chromium 149.0.7827.55｜隔離 worktree `D:\smartpn-verify-sandbox`＋埠 5511（env=test/sandbox 類、橫幅在）｜真形狀 `me129_sandbox.db` 拋棄式複本（repo 外）。
+
+## 各項綠紅（`test_sum_c2b_strict.py` **10/10 綠 0 紅**）
+
+| 面向 | 實得 |
+|---|---|
+| **逐格 oracle（A）** | 8 個 header、**80 格、不符=0**。★段數口徑：block2 **非 stf 三段**（cutting/stitching/assembly；stf＝大底課**留白**另驗）——ops（stitching/assembly＝**獨立原始 actual 側算**；cutting＝cell_data 衍生 theory 聚合，cutting theory 是 `get_ie_cell_data` 衍生欄非原始欄）＋tct（原始 standard_time）＋pph 公式（==eolr/ops）＋block4 群組 mp（csa=cut+sti+asm、cut_stitch=cut+sti）|
+| **前端 DOM==API（B）** | 3 個鞋型（header 19/58/161）× **block2 四段（含 stf 顯「—」）ops ＝ 12 格逐格**，DOM 字面 == API 值（3/3 header 全段相符）|
+| **多鞋型資料區塊渲染** | 3/3 header 切 SUM tab 皆渲染 **≥4 區塊標題（block1/2/3/4）**（block5/6 簽核/製表為靜態欄）|
+| **eolr 切換** | 60↔120 → SUM 數字真的重算（120=[7.3,29,33]／60=[5.1,29,33]，非同一組）|
+| **按鈕 handler-liveness（★口徑誠實）** | SUM 視圖可見按鈕 16 顆 **handler-liveness 靜態掃描 0 死鈕**——★**這是掃描每 onclick 的函式名解析到真函式，非逐顆真 click**（同編製表考卷 D-46① 誠實口徑，不宣稱真點全覆蓋）。修測試假陽性：`window.open(...)`/`if(...)` 為合法 inline JS，已排除全域物件/關鍵字 |
+| **零 pageerror／零 HTTP 500** | 全程 pageerror=0、HTTP≥500=0（含曾崩潰 header 19）|
+
+## 紅向實證（A3；本批自給自足，每主斷言各附拿掉會紅的對照）
+
+- **★逐格 oracle 非恆綠**：同一 (api, oracle) 對，`diff=0` 判符、**`diff=+1.0` 判不符**（灌錯一格會被抓）⇒ 逐格比對器不是恆等於真。
+- **★死鈕偵測器非恆綠（放寬假陽性後仍抓真死鈕）**：注入一顆 `onclick="__no_such_fn_zzz()"` 假死鈕 → 偵測器 **dead=1**（抓到）；移除即回 0 ⇒ 證排除全域物件/關鍵字後**仍抓得到真死鈕**（R6：修完假紅必再紅向）。
+- **★邊界崩潰紅向（本批自含實得，非轉引他批）**：把 `db._ie_num` 換成 identity（＝抽掉修復）→ `get_ie_sum(19)` **必崩 TypeError**（抽掉後崩潰=True）；還原後 header 19 又 ok ⇒ 空字串邊界的防崩是本體、非恆綠。
+- **★大底課留白紅向**：stf **有資料** header（側算人數 **14.0 > 0**）→ `stf.operators=None`＋`frozen=True`、`csa.mp=34.61 有值`⇒ 留白是裁定造成、非沒資料。
+
+## 零損失（A4）
+
+**本 PENDING_RELEASE 項（P-33）的 push 範圍含兩類變更，逐類舉證（R9 自給自足）**：
+1. **`database.py` `_ie_num` 行為變更（`eb26566`）**——這是一支**唯讀聚合函式 `get_ie_sum` 的取數強健化**，**無 DB 寫入、無 schema、無 migration**，故 R2 的「資料遷移基準三項（列數/actual-header/Σactual）」**不適用**（沒有資料被遷移或改寫，無列可損）。其「不改算對的值」以**全庫 before/after 深比對**普遍舉證（**本段自含實得，不只轉引**）：對全部 **198 個 header**，載入 **main 修前 `database.py`（`git show main:...` 現載，非寫死）**跑 `get_ie_sum`，與修後以 `json.dumps` 字面逐 header 比對 → **未崩的 196 個逐字全等（含型別漂移=0）、修前崩潰的 2 個 crash→ok**（見本檔前段 `sum-c2b-numeric-fix` 批 ⑥，該顆 `65bb873`）。
+2. **本批新增測試檔 `test_sum_c2b_strict.py`（`ed6c38e`）**——**純測試、零程式碼/零資料變更**（`git diff sum-c2b-numeric-fix..HEAD --name-only` 僅此檔）。
+- SUM 數字正確性另由「逐格 oracle 80 格 0 不符」＋「DOM==API 12 格」正面舉證，**期望值皆從 repo 外真形狀庫 `me129_sandbox.db`（`D:\smartpn-secrets\sandbox`）現算、非寫死**（真形狀複本指紋 ie_process 10295／Σstd 46948.2851，全程唯讀）。
+
+## leak／分流
+
+- **leak（機械枚舉不變式，涵蓋全 push 範圍含後續記帳顆；取代凍結顆數快照）**：★**詞庫在場**（`ATLAS_LEAK_VOCAB` = `D:\smartpn-secrets\leak_vocab.txt`，**279 詞**，fail-closed 前提滿足）→ `tools/leak_enumerate.py` 對 `git rev-list origin/main..HEAD` **全範圍逐顆逐檔** → **`GRAND_TOTAL_HITS=0`**；`data_leak_gate` **4/4 ALL GREEN**（L0/L1/L2/L4）。★此為**不變式**：任何後續 commit（含本 STATUS 記帳顆）落地後重跑仍須 0，故不因再記一顆而過期（同 RULING-0724 已過稽核形式）。測試不印真名（只印 header id／數值）。
+- **分流**：新增 `.py` 測試（本分支另含 `sum-c2b-numeric-fix` 的 `database.py` 修復）→ **②類**，分支 `sum-c2b-strict`，**未 merge main／未推 release／未碰 129／未動本尊 5000**。排 `PENDING_RELEASE` **P-33**（與崩潰修復同批，SUM 六區塊 item 一併達標）。
+
+## branch + commit（A7）
+
+分支 `sum-c2b-strict`（自 `sum-c2b-numeric-fix`）。**具名內容顆（sha 穩定）**：`232b682`（初版 strict 7 條）→ **`ed6c38e`（補 3 紅向＋誠實標，10/10；測試最終形）**——`git log -1 --format=%H -- test_sum_c2b_strict.py` ＝ `ed6c38e`；崩潰修復本體在 `eb26566`（`database.py` `_ie_num`）。本段所有「10/10」對應 `ed6c38e`。STATUS 記帳另起於其後（doc-only）。
+
+## 下一步
+
+本批（SUM 六區塊嚴格自測）**`test_sum_c2b_strict.py` 10/10**（本段唯一自證數字）。★另有兩支既有測試在**各自批**佐證同一 item（不作本批證據、僅索引）：`test_sum_c2b_blocks.py`（六區塊結構）與 `test_sum_c2b_numeric.py`（P-33 崩潰修復，見本檔 `sum-c2b-numeric-fix` 批）。續 **d24 補 DELETE 腿** → 版本制補按鈕/邊界 → 續測七項 → 回補 CRUD。
+
+---
+
 ## ✅ R129-FINISH-V2 交付完成（2026-07-18，中樞對帳）
 
 finish_129 四合一已建、整合、稽核全票、放行、交付。**release → `6e5410f`、origin/main gate approved → `6e5410f`、last_good → `9c1e8e6`（皆已 push）**；finish_129 資料夾已放桌面（`C:\Users\user\OneDrive\Desktop\finish_129`），待 Jim 傳 129 雙擊免提權一次。
