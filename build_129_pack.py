@@ -77,9 +77,9 @@ def main():
     #   理由（Jim 實得）：桌面上同時躺著新舊包、能力不同，**誰新誰舊只能靠記憶** →
     #        裝錯的代價落在現場。`deploy_129_FINAL` 這個名字**會被覆蓋，等於沒有區別意義**，
     #        即日起**停用**；舊的那個保留不動（Jim 自己刪），新包一律新名、不碰舊的。
-    #   ☐ TODO（下一棒出包前必做）：把 default 改成上述格式——sha 要等 fetch 完才知道，
-    #     所以要在**取得 target_commit 之後**才組出目錄名，不能在 argparse 這裡就決定。
-    #     本輪未改：改到一半會讓出包腳本壞掉，比不改更糟（context 已滿，據實留 TODO）。
+    #   ✅ 已落地（2026-07-28）：default 延後到「三 sha 對帳」之後才組名（見該處），
+    #     因為短 sha 要等 fetch＋讀閘門才知道。撞名（同分鐘同 sha 重建）會自動加秒數，
+    #     **任何情況都不覆蓋既有包**。驗收見 test_pack_naming.py。
     ap.add_argument('--out', default=None,
                     help='輸出目錄。★命名規則：deploy_129_<YYYYMMDD>_<HHMM>_<短sha>，'
                          '每次重建都是新名、絕不同名覆蓋（deploy_129_FINAL 已停用）')
@@ -87,7 +87,9 @@ def main():
     ap.add_argument('--allow-unaligned', action='store_true',
                     help='演練用：三 sha 未對帳也建包（正式建包禁用，會在 MANIFEST 上標記）')
     a = ap.parse_args()
-    out = os.path.abspath(a.out or os.path.join(desktop(), 'deploy_129'))
+    # ★ 預設目錄名**延後決定**：短 sha 要等 fetch＋讀閘門之後才知道（見下方 ② 三 sha 對帳）。
+    #   給了 --out 就照用；沒給就等 tip 拿到後才組名。
+    out = os.path.abspath(a.out) if a.out else None
 
     print('=' * 74)
     print('build_129_pack — 依現行核可 release 重建 ME129 雙擊包')
@@ -130,6 +132,21 @@ def main():
     # ★括號不可省：`and` 比 `or` 緊，寫成 A and B and C or D 會讓 D 單獨成立就判「對齊」。
     aligned = bool(tip) and bool(approved) and (full_tip.startswith(approved) or tip == approved)
     print('origin/%s tip＝%s　→ 三 sha %s' % (branch, tip, '一致 ✔' if aligned else '★不一致'))
+
+    # ★★ 命名規則落地（Jim 令 2026-07-28）：deploy_129_<YYYYMMDD>_<HHMM>_<短sha>
+    #   每個包唯一區別名，**絕不同名覆蓋**。舊包留在桌面不動（由 Jim 自行刪除）。
+    #   之所以放在這裡而不是 argparse：**短 sha 要等 fetch＋讀閘門之後才知道**。
+    if out is None:
+        from datetime import datetime as _dt
+        _stamp = _dt.now().strftime('%Y%m%d_%H%M')
+        _name = 'deploy_129_%s_%s' % (_stamp, tip or 'nosha')
+        out = os.path.abspath(os.path.join(desktop(), _name))
+        print('包名（唯一區別名，不覆蓋舊包）：%s' % _name)
+        if os.path.exists(out):
+            # 同一分鐘內對同一個 sha 重建才會撞名。不靜默覆蓋——加秒數區分。
+            _name = 'deploy_129_%s_%s' % (_dt.now().strftime('%Y%m%d_%H%M%S'), tip or 'nosha')
+            out = os.path.abspath(os.path.join(desktop(), _name))
+            print('  ↑ 同名已存在 → 改用含秒數的名稱：%s（絕不覆蓋既有包）' % _name)
     if not aligned and not a.allow_unaligned:
         print('[X] 閘未對齊（approved=%s ≠ origin/%s=%s）→ 拒絕建包。' % (approved, branch, tip))
         print('    理由：包會把機器橋到 origin/%s，而閘說核可的是別顆——建出來的包上機即說謊。' % branch)
