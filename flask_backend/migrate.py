@@ -720,6 +720,23 @@ MIGRATIONS = [
             'ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL',
         ]
     },
+    {
+        'id': 'M026',
+        'desc': ('MP 掛在 Model 層（中樞裁定 2026-07-29，Jim 兩次確認）：model 表加製程明細 '
+                 'C/S/A 的 MP 欄——cutting_mp / stitching_mp / assembly_mp（源頭欄，人填色底）。'
+                 '★結構定案：MP 是 Model 的屬性，**不掛 ART、不掛鞋名**。取數方向 ART→model_id→Model.MP：'
+                 '同 Model 所有 ART 共用同一組 MP；同鞋名異 Model ＝ 不同 MP。'
+                 '★D-25：cutting_mp/stitching_mp/assembly_mp 為**源頭欄**（manager 人填、手填色底）；無衍生欄。'
+                 '★只加不改（D-25／零丟值）：純加 3 欄到既有 model 表，不 ALTER/DROP 既有欄、不動任何資料列。'
+                 '舊的「MP 從 ie_process 算、掛在鞋名/header」在讀取程式改綁 Model 後退場（本遷移只加欄，程式另改）。'
+                 '★M 編號 M026：跨全分支盤點後未占用（R19 跨分支唯一；全 remote 最大 ＝ M025）。')
+        ,
+        'sql': [
+            'ALTER TABLE model ADD COLUMN cutting_mp REAL',
+            'ALTER TABLE model ADD COLUMN stitching_mp REAL',
+            'ALTER TABLE model ADD COLUMN assembly_mp REAL',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):

@@ -1308,24 +1308,108 @@ def create_ie_record(art, model_name, eolr):
 
 
 # ── Model 車 v2（M022）：鞋型名 → Model(唯一鍵) → ART。只動歸屬指標(ob_articles.model_id)，ie_process 零觸碰。──
-def create_model(model_key, display_name='', user=''):
-    """新增一個 Model（唯一鍵 model_key，如 OQR44）。display_name＝鞋型名(可同名)。manager 由 API 守門。"""
+# ── MP 掛在 Model 層（中樞裁定 2026-07-29／M026／D-25 源頭欄）───────────────────
+#   結構：鞋名(顯示分組) → Model → 【C/S/A MP 是 Model 的屬性】 → ART 掛 Model(model_id 指標)。
+#   取數方向：ART → ob_articles.model_id → model.cutting/stitching/assembly_mp。
+#   同 Model 所有 ART 共用同一組 MP；同鞋名異 Model ＝ 不同 MP。MP 不掛 ART、不掛鞋名。
+_MP_SEGMENTS = ('cutting_mp', 'stitching_mp', 'assembly_mp')
+
+
+def _coerce_mp(v, seg):
+    """MP 源頭欄值→float 或 None（未填）。fail-loud：負數/非數字 → ValueError（不靜默存 0/NULL）。
+    回 None ＝ 未填（下游 fail-loud 指名該段缺 MP，不預設）。0 合法（該段真的 0 人）。"""
+    if v is None or v == '':
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        raise ValueError('%s 必須是數字（實得 %r）' % (seg, v))
+    if f != f or f in (float('inf'), float('-inf')):
+        raise ValueError('%s 不是有效數字（實得 %r）' % (seg, v))
+    if f < 0:
+        raise ValueError('%s 不可為負（實得 %s）' % (seg, f))
+    return f
+
+
+def create_model(model_key, display_name='', user='', cutting_mp=None, stitching_mp=None, assembly_mp=None):
+    """新增一個 Model（唯一鍵 model_key，如 OQR44）。display_name＝鞋型名(可同名)。manager 由 API 守門。
+    ★MP 掛在 Model（M026／D-25 源頭欄）：cutting/stitching/assembly_mp 可建時填或事後 set_model_mp。
+    未填＝None（下游 fail-loud 指名缺哪段），不靜默預設。"""
     key = (model_key or '').strip()
     if not key:
         return {'ok': False, 'error': 'model_key 必填'}
+    try:
+        c_mp = _coerce_mp(cutting_mp, 'cutting_mp')
+        s_mp = _coerce_mp(stitching_mp, 'stitching_mp')
+        a_mp = _coerce_mp(assembly_mp, 'assembly_mp')
+    except ValueError as e:
+        return {'ok': False, 'error': str(e)}
     conn = get_conn()
     try:
         cur = conn.execute(
-            "INSERT INTO model (model_key, display_name, created_by) VALUES (?,?,?)",
-            (key, (display_name or '').strip(), user or '')
+            "INSERT INTO model (model_key, display_name, created_by, cutting_mp, stitching_mp, assembly_mp) "
+            "VALUES (?,?,?,?,?,?)",
+            (key, (display_name or '').strip(), user or '', c_mp, s_mp, a_mp)
         )
         conn.commit()
-        return {'ok': True, 'model_id': cur.lastrowid, 'model_key': key}
+        return {'ok': True, 'model_id': cur.lastrowid, 'model_key': key,
+                'cutting_mp': c_mp, 'stitching_mp': s_mp, 'assembly_mp': a_mp}
     except sqlite3.IntegrityError:
         row = conn.execute("SELECT id FROM model WHERE model_key=?", (key,)).fetchone()
         return {'ok': False, 'error': 'model_key 已存在', 'existing_id': row['id'] if row else None}
     except Exception as e:
         conn.rollback(); return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def set_model_mp(model_id, cutting_mp=None, stitching_mp=None, assembly_mp=None, user=''):
+    """設 Model 的 C/S/A MP（源頭欄，manager 人填）。只更新有傳進來的段；未傳的段不動。
+    fail-loud：負數/非數字拒收（見 _coerce_mp）。傳空字串/None 明確清為未填(NULL)。"""
+    conn = get_conn()
+    try:
+        row = conn.execute("SELECT id FROM model WHERE id=?", (model_id,)).fetchone()
+        if not row:
+            return {'ok': False, 'error': 'Model 不存在'}
+        sets, vals = [], []
+        for seg, v in (('cutting_mp', cutting_mp), ('stitching_mp', stitching_mp), ('assembly_mp', assembly_mp)):
+            if v is not None:                       # None ＝ 本次不改該段；'' → 清為 NULL
+                try:
+                    vv = _coerce_mp('' if v == '' else v, seg)
+                except ValueError as e:
+                    return {'ok': False, 'error': str(e)}
+                sets.append('%s=?' % seg); vals.append(vv)
+        if not sets:
+            return {'ok': False, 'error': '沒有要更新的 MP 段'}
+        vals.append(model_id)
+        conn.execute("UPDATE model SET %s, updated_at=datetime('now') WHERE id=?" % ','.join(sets), vals)
+        conn.commit()
+        m = conn.execute("SELECT cutting_mp, stitching_mp, assembly_mp FROM model WHERE id=?", (model_id,)).fetchone()
+        return {'ok': True, 'model_id': model_id,
+                'cutting_mp': m['cutting_mp'], 'stitching_mp': m['stitching_mp'], 'assembly_mp': m['assembly_mp']}
+    except Exception as e:
+        conn.rollback(); return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def get_model_mp_for_art(art):
+    """★取數核心（中樞定案 2026-07-29）：ART → ob_articles.model_id → 該 Model 的 C/S/A MP。
+    同 Model 所有 ART 共用同一組 MP。回 None（找不到 ART/未掛 Model）；MP 各段可為 None（未填→下游 fail-loud）。
+    ★不再從 ie_process 算 MP、不掛鞋名。"""
+    a = (art or '').strip()
+    if not a:
+        return None
+    conn = get_conn()
+    try:
+        row = conn.execute('''
+            SELECT m.id AS model_id, m.model_key, m.display_name,
+                   m.cutting_mp, m.stitching_mp, m.assembly_mp
+            FROM ob_articles oa JOIN model m ON m.id = oa.model_id
+            WHERE oa.art = ? LIMIT 1''', (a,)).fetchone()
+        if not row:
+            return None
+        return dict(row)
     finally:
         conn.close()
 
@@ -1336,6 +1420,7 @@ def list_models():
     try:
         rows = conn.execute('''
             SELECT m.id, m.model_key, m.display_name, m.created_at,
+                   m.cutting_mp, m.stitching_mp, m.assembly_mp,
                    (SELECT COUNT(*) FROM ob_articles a WHERE a.model_id = m.id) AS art_count
             FROM model m ORDER BY m.display_name, m.model_key
         ''').fetchall()

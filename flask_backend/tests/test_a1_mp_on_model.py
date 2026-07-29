@@ -1,0 +1,165 @@
+# -*- coding: utf-8 -*-
+"""test_a1_mp_on_model.py — A1 結構地基：MP 掛在 Model 層（中樞裁定 2026-07-29，Jim 兩次確認）。
+
+驗收（真形狀 recon 複本、每條紅向、逐格）：
+  結構：鞋名(顯示分組) → Model → 【C/S/A MP 是 Model 屬性】 → ART 掛 Model(model_id 指標)。
+  取數：ART → ob_articles.model_id → model.C/S/A MP（不再從 ie_process 算、不掛鞋名）。
+  ① 建 Model 填 MP → 掛兩個 ART → 兩 ART 取到的 MP 完全相同（共用驗證）
+  ② 同鞋名(display_name) 建兩個不同 Model → MP 不同（不誤合併）
+  ③ 搬 ART 到另一 Model → 取數跟著變
+  紅向：R1 未掛 Model 的 ART 取數回 None（不假裝有 MP）；R2 負數 MP 拒收；
+        R3 未填 MP 段回 None（fail-loud，不靜默填 0）；R4 MP 不掛 ART/鞋名（改鞋名不動 MP、
+        同 Model 兩 ART 必同源）。
+
+跑法：ATLAS_D24_TEST_DB=<真形狀庫> python flask_backend/tests/test_a1_mp_on_model.py
+"""
+import os, shutil, sqlite3, sys, tempfile
+
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.environ.get('ATLAS_D24_TEST_DB') or r'D:\smartpn-secrets\real_db_for_recon\atlas.db'
+WORK = os.path.join(tempfile.gettempdir(), 'a1mp_test_%d.db' % os.getpid())
+R = []
+
+
+def check(n, ok, d=''):
+    R.append((n, bool(ok)))
+    print('  %s %s%s' % ('[OK]' if ok else '[RED]', n, ('  -- %s' % d) if d else ''))
+    return bool(ok)
+
+
+def main():
+    if not os.path.isfile(SRC):
+        print('[X] 找不到真形狀庫：%s（R21 換機視同未測）' % SRC)
+        return 2
+    shutil.copyfile(SRC, WORK)
+    for s in ('-shm', '-wal'):
+        try: os.remove(WORK + s)
+        except OSError: pass
+    os.environ['ATLAS_DB'] = WORK
+    os.environ['SKIP_SCHEMA_GUARD'] = '1'
+    sys.path.insert(0, ROOT)
+    conn = sqlite3.connect(WORK)
+    import migrate
+    migrate.apply_all(conn, verbose=False)
+    conn.commit()
+    conn.row_factory = sqlite3.Row
+    import database as db
+
+    print('=' * 74)
+    print('test_a1_mp_on_model — MP 掛在 Model 層（真形狀複本）')
+    print('=' * 74)
+
+    # 前提：M026 已套（model 表有 C/S/A MP 欄）
+    cols = {r[1] for r in conn.execute('PRAGMA table_info(model)')}
+    check('前提 M026：model 表有 cutting_mp/stitching_mp/assembly_mp 三欄',
+          {'cutting_mp', 'stitching_mp', 'assembly_mp'} <= cols, str(sorted(cols)))
+
+    # 取三個真 ART（真形狀 ob_articles）作素材
+    arts = conn.execute('SELECT art, header_id FROM ob_articles WHERE art IS NOT NULL AND art!="" '
+                        'GROUP BY art ORDER BY id LIMIT 3').fetchall()
+    check('前提：真形狀庫取得 ≥3 個真 ART 可用', len(arts) >= 3, '取得 %d 個' % len(arts))
+    if len(arts) < 3:
+        return _summary()
+    A1, A2, A3 = [dict(a) for a in arts[:3]]
+
+    # ── ① 建 Model 填 MP → 掛兩個 ART → 兩 ART 取到的 MP 完全相同 ──────────────
+    print('\n-- (1) 建 Model 填 MP，掛兩 ART，共用同一組 MP ' + '-' * 20)
+    m1 = db.create_model('A1TST-M1', display_name='鞋名共用', user='t',
+                         cutting_mp=10, stitching_mp=20, assembly_mp=30)
+    check('①建 Model+MP 成功', m1.get('ok'), str(m1))
+    mid1 = m1.get('model_id')
+    db.transfer_arts([{'art': A1['art'], 'header_id': A1['header_id']},
+                      {'art': A2['art'], 'header_id': A2['header_id']}], to_model_id=mid1, user='t')
+    mp_a1 = db.get_model_mp_for_art(A1['art'])
+    mp_a2 = db.get_model_mp_for_art(A2['art'])
+    check('①ART1 取到 MP = 10/20/30（ART→model_id→Model.MP）',
+          mp_a1 and (mp_a1['cutting_mp'], mp_a1['stitching_mp'], mp_a1['assembly_mp']) == (10, 20, 30),
+          str(mp_a1 and (mp_a1['cutting_mp'], mp_a1['stitching_mp'], mp_a1['assembly_mp'])))
+    check('①ART2 取到的 MP 與 ART1 **完全相同**（共用；不是各存一份）',
+          mp_a1 and mp_a2 and mp_a1['model_id'] == mp_a2['model_id']
+          and (mp_a2['cutting_mp'], mp_a2['stitching_mp'], mp_a2['assembly_mp']) == (10, 20, 30),
+          'A1 model=%s A2 model=%s' % (mp_a1 and mp_a1['model_id'], mp_a2 and mp_a2['model_id']))
+
+    # ── ② 同鞋名建兩個不同 Model → MP 不同（不誤合併）──────────────────────────
+    print('\n-- (2) 同鞋名(display_name) 兩個不同 Model → MP 不同 ' + '-' * 16)
+    m2 = db.create_model('A1TST-M2', display_name='鞋名共用', user='t',   # 同 display_name、異 model_key
+                         cutting_mp=15, stitching_mp=25, assembly_mp=35)
+    check('②同鞋名第二個 Model 建得起來（鞋名可同名、Model 唯一鍵不同）', m2.get('ok'), str(m2))
+    mid2 = m2.get('model_id')
+    db.transfer_arts([{'art': A3['art'], 'header_id': A3['header_id']}], to_model_id=mid2, user='t')
+    mp_a3 = db.get_model_mp_for_art(A3['art'])
+    check('②ART3(掛第二 Model) 取到 MP = 15/25/35，**與第一 Model 不同**（同鞋名不誤合併）',
+          mp_a3 and (mp_a3['cutting_mp'], mp_a3['stitching_mp'], mp_a3['assembly_mp']) == (15, 25, 35)
+          and mp_a3['model_id'] != mid1,
+          str(mp_a3 and (mp_a3['cutting_mp'], mp_a3['stitching_mp'], mp_a3['assembly_mp'])))
+
+    # ── ③ 搬 ART 到另一 Model → 取數跟著變 ────────────────────────────────────
+    print('\n-- (3) 搬 ART 到另一 Model → 取數跟著變 ' + '-' * 24)
+    before = db.get_model_mp_for_art(A2['art'])   # 現在在 M1 = 10/20/30
+    db.transfer_arts([{'art': A2['art'], 'header_id': A2['header_id']}], to_model_id=mid2, user='t')
+    after = db.get_model_mp_for_art(A2['art'])     # 搬到 M2 = 15/25/35
+    check('③搬移前 ART2 = 10/20/30（M1）',
+          before and (before['cutting_mp'], before['stitching_mp'], before['assembly_mp']) == (10, 20, 30))
+    check('③搬移後 ART2 取數變成 15/25/35（M2）——取數跟著歸屬走',
+          after and after['model_id'] == mid2
+          and (after['cutting_mp'], after['stitching_mp'], after['assembly_mp']) == (15, 25, 35),
+          str(after and (after['cutting_mp'], after['stitching_mp'], after['assembly_mp'])))
+
+    # ── 紅向 ─────────────────────────────────────────────────────────────────
+    print('\n-- 紅向 ' + '-' * 50)
+    # R1：未掛 Model 的 ART → None（不假裝有 MP）
+    orphan = conn.execute('SELECT art FROM ob_articles WHERE model_id IS NULL AND art IS NOT NULL '
+                          'AND art!="" LIMIT 1').fetchone()
+    if orphan:
+        check('R1 未掛 Model 的 ART 取數回 None（不無中生有 MP）',
+              db.get_model_mp_for_art(orphan['art']) is None, 'art=%s' % orphan['art'])
+    else:
+        check('R1 前提：找不到未掛 Model 的 ART（略）', True, '真形狀庫全已掛？')
+    # R2：負數 MP 拒收
+    rneg = db.create_model('A1TST-NEG', display_name='x', user='t', cutting_mp=-5)
+    check('R2 負數 MP 拒收（fail-loud，不靜默存）', not rneg.get('ok'), str(rneg.get('error')))
+    # R3：未填 MP 段 → None（不靜默填 0）
+    m3 = db.create_model('A1TST-M3', display_name='部分填', user='t', cutting_mp=12)  # 只填 cutting
+    mid3 = m3.get('model_id')
+    row3 = conn.execute('SELECT cutting_mp, stitching_mp, assembly_mp FROM model WHERE id=?', (mid3,)).fetchone()
+    check('R3 只填 cutting → stitching/assembly 為 NULL（未填≠0，下游 fail-loud）',
+          row3 and row3['cutting_mp'] == 12 and row3['stitching_mp'] is None and row3['assembly_mp'] is None,
+          str(dict(row3) if row3 else None))
+    # R4：MP 不掛鞋名——改 Model 的 display_name(鞋名) 不影響 MP；set_model_mp 改的是 Model 不是 ART
+    db.update_model(mid1, display_name='改了鞋名')
+    mp_after_rename = db.get_model_mp_for_art(A1['art'])
+    check('R4 改鞋名(display_name) 後 ART1 的 MP 不變（MP 掛 Model 不掛鞋名/ART）',
+          mp_after_rename and (mp_after_rename['cutting_mp'], mp_after_rename['stitching_mp'],
+                               mp_after_rename['assembly_mp']) == (10, 20, 30),
+          str(mp_after_rename and mp_after_rename['cutting_mp']))
+    # set_model_mp 改 M1 → 該 Model 下 ART1（仍在 M1）跟著變、ART2（已搬走 M2）不變
+    db.set_model_mp(mid1, cutting_mp=99)
+    check('R4b set_model_mp 改 M1 → 仍掛 M1 的 ART1 cutting 變 99',
+          db.get_model_mp_for_art(A1['art'])['cutting_mp'] == 99)
+    check('R4c 已搬到 M2 的 ART2 不受 M1 改動影響（仍 15/25/35）',
+          db.get_model_mp_for_art(A2['art'])['cutting_mp'] == 15)
+
+    return _summary()
+
+
+def _summary():
+    reds = [n for n, ok in R if not ok]
+    print('\n' + '=' * 74)
+    for n in reds:
+        print('  [RED] ' + n)
+    print('%d 綠 / %d 紅' % (len(R) - len(reds), len(reds)))
+    print('=' * 74)
+    try:
+        os.remove(WORK)
+    except OSError:
+        pass
+    return 0 if not reds else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
