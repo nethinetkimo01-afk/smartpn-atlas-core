@@ -1414,6 +1414,61 @@ def get_model_mp_for_art(art):
         conn.close()
 
 
+def list_shoe_names():
+    """鞋名層清單（SPEC_bianche_IE §1.4）：鞋名＝model.display_name 的分組值，非獨立表。
+    回每個鞋名下的 Model 數與 ART 數（供三層 CRUD 的鞋名層列表；空鞋名不落 DB→不在此列）。"""
+    conn = get_conn()
+    try:
+        rows = conn.execute('''
+            SELECT COALESCE(m.display_name,'') AS shoe_name,
+                   COUNT(DISTINCT m.id) AS model_count,
+                   COUNT(DISTINCT a.id) AS art_count
+            FROM model m LEFT JOIN ob_articles a ON a.model_id = m.id
+            GROUP BY COALESCE(m.display_name,'') ORDER BY shoe_name
+        ''').fetchall()
+        return {'ok': True, 'shoe_names': [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+def rename_shoe_name(old_name, new_name, user=''):
+    """改鞋名（三層 CRUD 鞋名層 Edit）：該鞋名下**所有 Model** 的 display_name 一起改 old→new。
+    MP 掛 Model 不掛鞋名 → 改名不動任何 MP（見 test R4）。改到既有鞋名＝顯示層併組（MP 各自保留，不合併）。"""
+    o = (old_name or '').strip(); n = (new_name or '').strip()
+    if not o or not n:
+        return {'ok': False, 'error': '鞋名不可為空'}
+    if o == n:
+        return {'ok': False, 'error': '新舊鞋名相同'}
+    conn = get_conn()
+    try:
+        cnt = conn.execute("SELECT COUNT(*) c FROM model WHERE COALESCE(display_name,'')=?", (o,)).fetchone()['c']
+        if cnt == 0:
+            return {'ok': False, 'error': f'鞋名「{o}」下無任何 Model'}
+        conn.execute("UPDATE model SET display_name=?, updated_at=datetime('now') WHERE COALESCE(display_name,'')=?", (n, o))
+        conn.commit()
+        return {'ok': True, 'old': o, 'new': n, 'models_renamed': cnt}
+    except Exception as e:
+        conn.rollback(); return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def delete_shoe_name(name, user=''):
+    """刪鞋名（三層 CRUD 鞋名層 Delete）：**空鞋名才可刪**（底下有 Model 擋，先搬/刪 Model）。
+    鞋名非獨立表→空鞋名本就無 DB 列；本函式的作用是**把關**（有 Model 時明確拒絕，不靜默）。"""
+    nm = (name or '').strip()
+    if not nm:
+        return {'ok': False, 'error': '鞋名不可為空'}
+    conn = get_conn()
+    try:
+        cnt = conn.execute("SELECT COUNT(*) c FROM model WHERE COALESCE(display_name,'')=?", (nm,)).fetchone()['c']
+        if cnt > 0:
+            return {'ok': False, 'error': f'鞋名「{nm}」底下尚有 {cnt} 個 Model，請先搬走或刪除再刪鞋名', 'model_count': cnt}
+        return {'ok': True, 'deleted': nm, 'note': '空鞋名（無 Model）＝已無殘留'}
+    finally:
+        conn.close()
+
+
 def list_models():
     """所有 Model + 各自已歸屬的 ART 數（供列表/移轉目標選單；同鞋名優先由前端排序）。"""
     conn = get_conn()

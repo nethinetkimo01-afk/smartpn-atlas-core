@@ -144,6 +144,38 @@ def main():
     check('R4c 已搬到 M2 的 ART2 不受 M1 改動影響（仍 15/25/35）',
           db.get_model_mp_for_art(A2['art'])['cutting_mp'] == 15)
 
+    # ── (4) 鞋名層 CRUD（三層 CRUD 之鞋名層：list/rename/delete）────────────────
+    print('\n-- (4) 鞋名層 CRUD ' + '-' * 38)
+    sn = db.list_shoe_names()
+    check('④鞋名層 list 回得出（含 Model 數）',
+          sn.get('ok') and any(x['shoe_name'] == '鞋名共用' for x in sn['shoe_names']),
+          str([(x['shoe_name'], x['model_count']) for x in sn.get('shoe_names', [])
+               if x['shoe_name'] in ('鞋名共用', '改了鞋名')]))
+    mp_before = db.get_model_mp_for_art(A3['art'])          # A3 掛 M2（display_name='鞋名共用'）
+    rr = db.rename_shoe_name('鞋名共用', '鞋名新名')
+    mp_after = db.get_model_mp_for_art(A3['art'])
+    check('④rename 鞋名成功且改到 Model', rr.get('ok') and rr.get('models_renamed', 0) >= 1, str(rr))
+    check('④rename 後 MP 不變（MP 掛 Model 不掛鞋名）',
+          mp_after and mp_before and mp_after['cutting_mp'] == mp_before['cutting_mp'],
+          'MP before=%s after=%s' % (mp_before and mp_before['cutting_mp'], mp_after and mp_after['cutting_mp']))
+    dd_nonempty = db.delete_shoe_name('鞋名新名')            # 底下有 M2 → 擋
+    check('④刪非空鞋名被擋（底下有 Model，先搬/刪）', not dd_nonempty.get('ok'), str(dd_nonempty.get('error')))
+    dd_empty = db.delete_shoe_name('根本不存在的鞋名XYZ')     # 空 → ok（無殘留）
+    check('④刪空鞋名 ok（無殘留）', dd_empty.get('ok'), str(dd_empty))
+
+    # ── (5) Model 刪除無殘影（有 ART 擋，搬空後可刪，刪後不留懸空）──────────────
+    print('\n-- (5) Model 刪除無殘影 ' + '-' * 32)
+    del_has_art = db.delete_model(mid2)                      # M2 現有 A2+A3 → 擋
+    check('⑤有 ART 歸屬的 Model 刪除被擋（防懸空 model_id）', not del_has_art.get('ok'), str(del_has_art.get('error')))
+    for a in (A2, A3):                                       # 全搬走（解除歸屬）
+        db.transfer_arts([{'art': a['art'], 'header_id': a['header_id']}], to_model_id=None, user='t')
+    del_empty = db.delete_model(mid2)
+    check('⑤搬空後 Model 刪得掉', del_empty.get('ok'), str(del_empty))
+    still = any(m['id'] == mid2 for m in db.list_models()['models'])
+    check('⑤刪後無殘影：list_models 不再有該 Model', not still, 'mid2 still in list=%s' % still)
+    check('⑤刪後無殘影：原掛該 Model 的 ART 取數回 None（歸屬已解除、不留懸空）',
+          db.get_model_mp_for_art(A3['art']) is None)
+
     return _summary()
 
 

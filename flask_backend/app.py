@@ -2382,7 +2382,42 @@ def api_model_create():
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
-    return jsonify(db.create_model(d.get('model_key', ''), d.get('display_name', ''), u.get('username', '')))
+    # MP 掛在 Model（SPEC_bianche_IE §1）：建 Model 時可帶 C/S/A MP（源頭欄，未帶＝None 未填）
+    return jsonify(db.create_model(d.get('model_key', ''), d.get('display_name', ''), u.get('username', ''),
+                                   cutting_mp=d.get('cutting_mp'), stitching_mp=d.get('stitching_mp'),
+                                   assembly_mp=d.get('assembly_mp')))
+
+@app.route('/api/model/<int:model_id>/mp', methods=['PUT'])
+def api_model_set_mp(model_id):
+    """設 Model 的 C/S/A MP（源頭欄，manager 人填；SPEC_bianche_IE §1.4 Model 層 Edit）。
+    只更新有傳進來的段；負數/非數字 fail-loud 拒收。"""
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.set_model_mp(model_id, cutting_mp=d.get('cutting_mp'),
+                                   stitching_mp=d.get('stitching_mp'),
+                                   assembly_mp=d.get('assembly_mp'), user=u.get('username', '')))
+
+@app.route('/api/shoe_names', methods=['GET'])
+def api_shoe_names():
+    return jsonify(db.list_shoe_names())  # 登入由全域守門
+
+@app.route('/api/shoe_name/rename', methods=['POST'])
+def api_shoe_name_rename():
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.rename_shoe_name(d.get('old_name', ''), d.get('new_name', ''), user=u.get('username', '')))
+
+@app.route('/api/shoe_name', methods=['DELETE'])
+def api_shoe_name_delete():
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.delete_shoe_name(d.get('name', ''), user=u.get('username', '')))
 
 @app.route('/api/model/<int:model_id>/arts', methods=['GET'])
 def api_model_arts(model_id):
