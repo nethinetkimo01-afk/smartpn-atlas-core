@@ -2376,6 +2376,16 @@ def ie_add_art():
 def api_models_list():
     return jsonify(db.list_models())  # 登入由全域 before_request(_require_login) 守門
 
+@app.route('/api/arts', methods=['GET'])
+def api_arts_list():
+    """所有 ART（供三層 CRUD UI 掛 ART 選單）。?unassigned=1 只回未掛 Model 的。"""
+    return jsonify(db.list_all_arts(unassigned_only=(request.args.get('unassigned') == '1')))
+
+@app.route('/models')
+def models_page():
+    """三層 CRUD（鞋名/Model/ART）維護畫面（SPEC_bianche_IE §1.4；中樞 2026-07-29 第一交付點）。"""
+    return send_from_directory('..', 'models.html')
+
 @app.route('/api/model/create', methods=['POST'])
 def api_model_create():
     err = _require_manager()

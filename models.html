@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>三層結構維護 — 鞋名 / Model / MP / ART</title>
+<style>
+  :root{--ink:#1f2933;--mut:#667085;--line:#e3e8ef;--ok:#1a7f37;--bad:#c0392b;--src:#fff8e1;--pri:#2d5a9e;}
+  *{box-sizing:border-box}
+  body{font-family:"Microsoft JhengHei","Segoe UI",system-ui,sans-serif;margin:0;background:#f5f7fa;color:var(--ink)}
+  .wrap{max-width:1000px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:20px;margin:6px 0}
+  .sub{color:var(--mut);font-size:13px;margin-bottom:16px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  label{font-size:12px;color:var(--mut)}
+  input{padding:6px 8px;border:1px solid #ccd;border-radius:5px;font-size:13px}
+  input.src{background:var(--src)}
+  input.mp{width:66px}
+  input.key{width:120px}
+  .btn{border:0;border-radius:6px;padding:6px 12px;font-size:12.5px;font-weight:600;cursor:pointer;color:#fff;background:var(--pri)}
+  .btn.g{background:var(--ok)} .btn.r{background:var(--bad)} .btn.s{background:#eef2f7;color:#334}
+  .btn:disabled{opacity:.5;cursor:default}
+  .shoe{border:1px solid #d5deef;border-radius:9px;margin-bottom:12px;overflow:hidden}
+  .shoe-h{background:#eef3fb;padding:9px 12px;display:flex;gap:8px;align-items:center;font-weight:700}
+  .shoe-h .nm{font-size:14px;color:#1a2744}
+  .model{border-top:1px solid var(--line);padding:10px 12px}
+  .model .mk{font-weight:700;color:#1a2744;font-family:monospace}
+  .mps{display:flex;gap:6px;align-items:center;margin:6px 0}
+  .unfilled{color:var(--bad);font-weight:700;font-size:11px}
+  .arts{margin-top:6px;padding-left:6px}
+  .chip{display:inline-block;background:#eef2f7;border-radius:12px;padding:2px 8px;margin:2px;font-size:11.5px;font-family:monospace}
+  .chip button{border:0;background:none;color:var(--bad);cursor:pointer;font-weight:700;margin-left:4px}
+  .msg{padding:8px 12px;border-radius:6px;font-size:13px;margin-bottom:10px;display:none}
+  .msg.ok{background:#e7f6ec;color:var(--ok);display:block}
+  .msg.err{background:#fdeaea;color:var(--bad);display:block}
+  .muted{color:var(--mut);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>三層結構維護 · 鞋名 → Model →（C/S/A MP）→ ART</h1>
+  <div class="sub">MP 掛在 Model（同 Model 的 ART 共用同一組 MP）。<b>未填＝紅字待填</b>（fail-loud）；負數/非數字會被擋。<span class="muted" id="who"></span> <button class="btn s" onclick="loadAll()">↻ 重新整理</button></div>
+  <div id="msg" class="msg"></div>
+
+  <div class="card">
+    <div class="row">
+      <label>鞋名</label><input id="nDisp" class="src" placeholder="鞋型名（可同名）">
+      <label>Model 唯一鍵</label><input id="nKey" class="src key" placeholder="如 OQR44">
+      <label>Cutting</label><input id="nC" class="src mp" type="number" step="any">
+      <label>Stitching</label><input id="nS" class="src mp" type="number" step="any">
+      <label>Assembly</label><input id="nA" class="src mp" type="number" step="any">
+      <button class="btn g" onclick="createModel()">＋ 建 Model（含鞋名）</button>
+    </div>
+    <div class="muted" style="margin-top:6px">鞋名隨首個 Model 出現；MP 可留空事後再填。</div>
+  </div>
+
+  <div id="tree"><div class="muted">載入中…</div></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function msg(t,ok){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err')}
+async function api(path,opt){
+  const r=await fetch(path,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},opt||{}));
+  if(r.status===401){location.href='/login';throw new Error('未登入')}
+  let j; try{j=await r.json()}catch(e){throw new Error('HTTP '+r.status)}
+  if(!r.ok||j.ok===false)throw new Error(j.error||('HTTP '+r.status));
+  return j;
+}
+let MODELS=[], ARTS=[];
+async function loadAll(){
+  try{
+    const [me,mods,arts]=await Promise.all([
+      api('/api/me').catch(()=>({})), api('/api/models'), api('/api/arts')]);
+    $('who').textContent = me.user? ('· '+me.user.display_name+'（'+me.user.role+'）') : '';
+    MODELS=mods.models||[]; ARTS=arts.arts||[];
+    render();
+  }catch(e){ msg('載入失敗：'+e.message,false); }
+}
+function render(){
+  // group models by 鞋名(display_name)
+  const groups={};
+  MODELS.forEach(m=>{const k=m.display_name||'（未命名鞋名）';(groups[k]=groups[k]||[]).push(m)});
+  const names=Object.keys(groups).sort();
+  const artByModel={}; ARTS.forEach(a=>{if(a.model_id)(artByModel[a.model_id]=artByModel[a.model_id]||[]).push(a)});
+  let h='';
+  if(!names.length) h='<div class="muted">目前沒有 Model。用上面表單建第一個。</div>';
+  names.forEach(nm=>{
+    h+='<div class="shoe"><div class="shoe-h"><span class="nm">👟 '+esc(nm)+'</span>'+
+       '<button class="btn s" onclick="renameShoe(\''+esc(nm).replace(/'/g,"\\'")+'\')">改名</button>'+
+       '<button class="btn r" onclick="deleteShoe(\''+esc(nm).replace(/'/g,"\\'")+'\')">刪鞋名</button></div>';
+    groups[nm].forEach(m=>{
+      const arts=artByModel[m.id]||[];
+      h+='<div class="model"><div class="row"><span class="mk">'+esc(m.model_key)+'</span>'+
+         '<span class="muted">('+arts.length+' ART)</span>'+
+         '<button class="btn s" onclick="renameModel('+m.id+',\''+esc(m.model_key).replace(/'/g,"\\'")+'\')">改鍵</button>'+
+         '<button class="btn r" onclick="deleteModel('+m.id+','+arts.length+')">刪 Model</button></div>';
+      // MP row
+      h+='<div class="mps"><label>MP →</label>'+
+         mpCell(m,'cutting_mp','C')+mpCell(m,'stitching_mp','S')+mpCell(m,'assembly_mp','A')+
+         '<button class="btn" onclick="saveMp('+m.id+')">存 MP</button></div>';
+      // ARTs
+      h+='<div class="arts">';
+      arts.forEach(a=>{h+='<span class="chip">'+esc(a.art)+'<button title="抽掉(解除歸屬)" onclick="unassign(\''+esc(a.art).replace(/'/g,"\\'")+'\','+a.header_id+')">✕</button></span>'});
+      h+=' <button class="btn s" onclick="showAssign('+m.id+')">＋掛 ART</button>'+
+         '<span id="asg'+m.id+'"></span></div>';
+      h+='</div>';
+    });
+    h+='</div>';
+  });
+  $('tree').innerHTML=h;
+}
+function mpCell(m,field,lab){
+  const v=m[field];
+  const unfilled = (v===null||v===undefined) ? '<span class="unfilled">未填</span>' : '';
+  return '<span>'+lab+':<input class="mp" id="mp_'+field+'_'+m.id+'" type="number" step="any" value="'+(v==null?'':v)+'">'+unfilled+'</span>';
+}
+async function createModel(){
+  const body={model_key:$('nKey').value, display_name:$('nDisp').value,
+    cutting_mp:$('nC').value, stitching_mp:$('nS').value, assembly_mp:$('nA').value};
+  try{await api('/api/model/create',{method:'POST',body:JSON.stringify(body)});
+    msg('已建 Model '+esc(body.model_key),true);
+    ['nKey','nDisp','nC','nS','nA'].forEach(id=>$(id).value=''); await loadAll();
+  }catch(e){msg('建 Model 失敗：'+e.message,false)}
+}
+async function saveMp(id){
+  const g=f=>{const el=$('mp_'+f+'_'+id);return el.value===''?'':el.value};
+  try{await api('/api/model/'+id+'/mp',{method:'PUT',body:JSON.stringify(
+      {cutting_mp:g('cutting_mp'),stitching_mp:g('stitching_mp'),assembly_mp:g('assembly_mp')})});
+    msg('MP 已存',true); await loadAll();
+  }catch(e){msg('存 MP 失敗：'+e.message,false)}
+}
+async function renameModel(id,cur){
+  const k=prompt('新的 Model 唯一鍵',cur); if(!k||k===cur)return;
+  try{await api('/api/model/'+id,{method:'PUT',body:JSON.stringify({model_key:k})});msg('已改鍵',true);await loadAll()}
+  catch(e){msg('改鍵失敗：'+e.message,false)}
+}
+async function deleteModel(id,artN){
+  if(artN>0){msg('此 Model 底下還有 '+artN+' 個 ART，請先把 ART 抽掉/搬走再刪',false);return}
+  if(!confirm('確定刪這個 Model？'))return;
+  try{await api('/api/model/'+id,{method:'DELETE'});msg('已刪 Model',true);await loadAll()}
+  catch(e){msg('刪 Model 失敗：'+e.message,false)}
+}
+async function renameShoe(old){
+  const n=prompt('新的鞋名（會改到此鞋名下所有 Model）',old); if(!n||n===old)return;
+  try{const r=await api('/api/shoe_name/rename',{method:'POST',body:JSON.stringify({old_name:old,new_name:n})});
+    msg('鞋名已改（'+r.models_renamed+' 個 Model）',true);await loadAll()}
+  catch(e){msg('改鞋名失敗：'+e.message,false)}
+}
+async function deleteShoe(nm){
+  if(!confirm('刪鞋名「'+nm+'」？（底下有 Model 會被擋）'))return;
+  try{await api('/api/shoe_name',{method:'DELETE',body:JSON.stringify({name:nm})});msg('鞋名已刪（空）',true);await loadAll()}
+  catch(e){msg('刪鞋名失敗：'+e.message,false)}
+}
+function showAssign(mid){
+  const un=ARTS.filter(a=>!a.model_id);
+  if(!un.length){$('asg'+mid).innerHTML='<span class="muted">（沒有未掛的 ART）</span>';return}
+  let s='<select id="pick'+mid+'">'+un.slice(0,500).map(a=>'<option value="'+esc(a.art)+'|'+a.header_id+'">'+esc(a.art)+'</option>').join('')+'</select>'+
+        '<button class="btn g" onclick="assign('+mid+')">掛上</button>';
+  $('asg'+mid).innerHTML=s;
+}
+async function assign(mid){
+  const v=$('pick'+mid).value; const [art,hid]=v.split('|');
+  try{await api('/api/ie/transfer_art',{method:'POST',body:JSON.stringify({items:[{art:art,header_id:+hid}],to_model_id:mid})});
+    msg('已掛 '+esc(art),true);await loadAll()}
+  catch(e){msg('掛 ART 失敗：'+e.message,false)}
+}
+async function unassign(art,hid){
+  if(!confirm('把 ART '+art+' 從此 Model 抽掉（解除歸屬）？'))return;
+  try{await api('/api/ie/transfer_art',{method:'POST',body:JSON.stringify({items:[{art:art,header_id:hid}],to_model_id:null})});
+    msg('已抽掉 '+esc(art),true);await loadAll()}
+  catch(e){msg('抽掉失敗：'+e.message,false)}
+}
+loadAll();
+</script>
+</body>
+</html>

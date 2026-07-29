@@ -1484,6 +1484,22 @@ def list_models():
         conn.close()
 
 
+def list_all_arts(unassigned_only=False):
+    """所有 ART（art, header_id, 現 model_id / model_key / 鞋名）——供三層 CRUD UI 的掛 ART 選單。
+    unassigned_only=True → 只回未掛 Model 的 ART。"""
+    conn = get_conn()
+    try:
+        q = ('''SELECT a.art, a.header_id, a.model_id, m.model_key, m.display_name
+                FROM ob_articles a LEFT JOIN model m ON m.id = a.model_id''')
+        if unassigned_only:
+            q += ' WHERE a.model_id IS NULL'
+        q += ' ORDER BY a.art, a.header_id'
+        rows = conn.execute(q).fetchall()
+        return {'ok': True, 'arts': [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
 def get_model_arts(model_id):
     """某 Model 目前歸屬的 ART 清單（live 讀 ob_articles.model_id → 移轉後即時反映＝報表歸屬即換）。"""
     conn = get_conn()
