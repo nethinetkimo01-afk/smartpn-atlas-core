@@ -2412,6 +2412,41 @@ def api_model_set_mp(model_id):
                                    assembly_mp=d.get('assembly_mp'),
                                    stock_mp=d.get('stock_mp'), user=u.get('username', '')))
 
+@app.route('/api/model/<int:model_id>/mp_eolr', methods=['GET', 'PUT'])
+def api_model_mp_eolr(model_id):
+    """★MP 的**唯一寫入口**：鍵 ＝ (model_id, EOLR)（Jim 手繪母本定案 2026-07-31）。
+
+    每個 Model 各一組，且每組再分 EOLR 60/120。
+    ★**鞋名層與 ART 層沒有對應端點**——MP 只能從 Model 進來（母本硬規則），
+      不是靠前端把按鈕藏起來，是後端根本沒有那條路。
+    PUT body: {eolr: 60, cutting_mp: ..., stitching_mp: ..., assembly_mp: ..., stock_mp: ...}
+    """
+    if request.method == 'GET':
+        return jsonify(db.list_model_mp(model_id))   # 登入由全域守門
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.set_model_mp_eolr(
+        model_id, d.get('eolr'),
+        cutting_mp=d.get('cutting_mp'), stitching_mp=d.get('stitching_mp'),
+        assembly_mp=d.get('assembly_mp'), stock_mp=d.get('stock_mp'),
+        user=u.get('username', '')))
+
+
+@app.route('/api/model/split_legacy_mp', methods=['POST'])
+def api_split_legacy_mp():
+    """把舊層「鞋名+EOLR」的 MP 依 Model 拆開搬進 model_mp。
+    ★拆不開的（一組底下 ≥2 個 Model）**列出來，不硬分不硬猜**。
+    預設 dry_run（只報告不寫）；要真的寫要明確傳 dry_run=false。"""
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.split_legacy_mp_to_models(
+        dry_run=bool(d.get('dry_run', True)), user='ui:%s' % u.get('username', '')))
+
+
 @app.route('/api/shoe_names', methods=['GET'])
 def api_shoe_names():
     return jsonify(db.list_shoe_names())  # 登入由全域守門

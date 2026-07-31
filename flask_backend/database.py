@@ -1437,7 +1437,173 @@ def set_model_mp(model_id, cutting_mp=None, stitching_mp=None, assembly_mp=None,
         conn.close()
 
 
-def get_model_mp_for_art(art):
+# ── ★MP 儲存鍵 ＝ model_id + EOLR（Jim 手繪母本定案 2026-07-31）─────────────────
+#   每個 Model 各一組，且每組再分 EOLR（60/120…）。兩個軸都要分得開：
+#     舊法一「鞋名+EOLR」(ob_epph)  → 分得開 EOLR，**分不開 Model**（同鞋名多 Model 共用）
+#     舊法二「model.<seg>_mp」(M026/M027) → 分得開 Model，**分不開 EOLR**
+#   本層（model_mp，M028）兩個都分得開。舊的兩層一律**保留不動**（R2 只加不改）。
+_MP_COLS = ('cutting_mp', 'stitching_mp', 'assembly_mp', 'stock_mp')
+
+
+def _coerce_eolr(v):
+    """EOLR 是每筆配置基準（60/120…）。fail-loud：非正整數拒收，不靜默當 0/預設。"""
+    try:
+        e = int(v)
+    except (TypeError, ValueError):
+        raise ValueError('EOLR 必須是整數（實得 %r）' % (v,))
+    if e <= 0:
+        raise ValueError('EOLR 必須為正數（實得 %s）' % e)
+    return e
+
+
+def set_model_mp_eolr(model_id, eolr, cutting_mp=None, stitching_mp=None,
+                      assembly_mp=None, stock_mp=None, user=''):
+    """設「某個 Model 在某個 EOLR 下」的 MP（源頭欄，manager 人填）。
+
+    ★這是唯一的 MP 寫入口：鍵是 (model_id, eolr)。
+      鞋名層與 ART 層**沒有**對應的寫入函式——MP 只能從 Model 進來（母本硬規則）。
+    只更新有傳進來的段；未傳的段不動；傳空字串明確清為未填(NULL)。
+    """
+    try:
+        e = _coerce_eolr(eolr)
+    except ValueError as ex:
+        return {'ok': False, 'error': str(ex)}
+    vals = {}
+    for seg, v in (('cutting_mp', cutting_mp), ('stitching_mp', stitching_mp),
+                   ('assembly_mp', assembly_mp), ('stock_mp', stock_mp)):
+        if v is None:
+            continue                       # 本次不改該段
+        try:
+            vals[seg] = _coerce_mp('' if v == '' else v, seg)
+        except ValueError as ex:
+            return {'ok': False, 'error': str(ex)}
+    if not vals:
+        return {'ok': False, 'error': '沒有要更新的 MP 段'}
+    conn = get_conn()
+    try:
+        if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
+            return {'ok': False, 'error': 'Model 不存在'}
+        row = conn.execute('SELECT id FROM model_mp WHERE model_id=? AND eolr=?',
+                           (model_id, e)).fetchone()
+        if row:
+            sets = ','.join('%s=?' % k for k in vals)
+            conn.execute("UPDATE model_mp SET %s, updated_by=?, updated_at=datetime('now') "
+                         "WHERE model_id=? AND eolr=?" % sets,
+                         list(vals.values()) + [user or '', model_id, e])
+        else:
+            cols = ['model_id', 'eolr'] + list(vals)
+            conn.execute(
+                "INSERT INTO model_mp (%s, updated_by, updated_at) VALUES (%s,?,datetime('now'))"
+                % (','.join(cols), ','.join('?' * len(cols))),
+                [model_id, e] + list(vals.values()) + [user or ''])
+        conn.commit()
+        got = conn.execute('SELECT %s FROM model_mp WHERE model_id=? AND eolr=?'
+                           % ','.join(_MP_COLS), (model_id, e)).fetchone()
+        out = {'ok': True, 'model_id': model_id, 'eolr': e}
+        out.update({k: got[k] for k in _MP_COLS})
+        return out
+    except Exception as ex:
+        conn.rollback(); return {'ok': False, 'error': str(ex)}
+    finally:
+        conn.close()
+
+
+def list_model_mp(model_id):
+    """該 Model 底下所有 EOLR 組的 MP（畫面一個 Model 展開成幾列就照這個）。"""
+    conn = get_conn()
+    try:
+        rows = conn.execute('SELECT eolr, %s FROM model_mp WHERE model_id=? ORDER BY eolr'
+                            % ','.join(_MP_COLS), (model_id,)).fetchall()
+        return {'ok': True, 'model_id': model_id, 'rows': [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+def _model_mp_eolr_map(conn):
+    """一次撈出 (model_id, eolr) → 四段 MP（避免逐列開 conn）。"""
+    out = {}
+    for r in conn.execute('SELECT model_id, eolr, %s FROM model_mp' % ','.join(_MP_COLS)):
+        out[(r['model_id'], r['eolr'])] = {k: r[k] for k in _MP_COLS}
+    return out
+
+
+def split_legacy_mp_to_models(dry_run=True, user='system:split_legacy_mp'):
+    """把舊層「鞋名+EOLR」(`ob_epph`) 的 MP **依 Model 拆開**搬進 `model_mp`。
+
+    ★判準（機械，不靠人判斷）：對每一筆 (鞋名, EOLR)——
+      · 底下**恰好 1 個 Model** → 可以拆：那組數字就是它的，搬過去。
+      · 底下 **0 個 Model**    → 沒有對象可搬，列為 `no_model`。
+      · 底下 **≥2 個 Model**   → **拆不開**，列為 `ambiguous`，**不硬分、不硬猜、不平均分**。
+        *理由*：那組數字是「幾個 Model 混在一起」的結果，硬拆會**憑空生出看起來正常的數字**，
+        而看起來正常的錯誤沒有人會發現——那正是這次要根治的病。
+    ★**已經有值的 (model_id, eolr) 不覆蓋**：人填過的優先，搬移只補空的。
+    回 {ok, moved[], ambiguous[], no_model[], skipped_existing[]}；dry_run=True 只報告不寫。
+    """
+    conn = get_conn()
+    try:
+        # ★全新安裝的庫沒有舊層表（ob_header/ob_epph 由 init_db 建，不由 migration 建）——
+        #   那代表「沒有舊資料要拆」，是**正常狀態**，據實回報空報告，不是丟例外。
+        have = {r['name'] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name IN ('ob_header','ob_epph','ob_articles')")}
+        if not {'ob_header', 'ob_epph', 'ob_articles'} <= have:
+            return {'ok': True, 'dry_run': dry_run, 'moved': [], 'ambiguous': [],
+                    'no_model': [], 'skipped_existing': [],
+                    'note': '此庫沒有舊層表（%s）＝全新安裝，沒有舊 MP 要拆'
+                            % ('、'.join(sorted({'ob_header', 'ob_epph', 'ob_articles'} - have))),
+                    'summary': {'moved': 0, 'ambiguous': 0, 'no_model': 0, 'skipped_existing': 0}}
+        rows = conn.execute('''
+            SELECT h.model_name AS shoe, h.eolr AS eolr,
+                   e.cutting, e.stitching, e.assembly, e.stock
+              FROM ob_header h JOIN ob_epph e ON e.header_id = h.id
+             WHERE h.eolr IS NOT NULL''').fetchall()
+        # (鞋名, eolr) → 該組底下有哪些 Model（經 ART 的歸屬指標回推）
+        mdl = {}
+        for r in conn.execute('''
+                SELECT h.model_name AS shoe, h.eolr AS eolr, a.model_id AS mid
+                  FROM ob_articles a JOIN ob_header h ON h.id = a.header_id
+                 WHERE a.model_id IS NOT NULL'''):
+            mdl.setdefault((r['shoe'], r['eolr']), set()).add(r['mid'])
+        existing = {(r['model_id'], r['eolr'])
+                    for r in conn.execute('SELECT model_id, eolr FROM model_mp')}
+        moved, ambiguous, no_model, skipped = [], [], [], []
+        for r in rows:
+            key = (r['shoe'], r['eolr'])
+            mids = sorted(mdl.get(key, ()))
+            payload = {'cutting_mp': r['cutting'], 'stitching_mp': r['stitching'],
+                       'assembly_mp': r['assembly'], 'stock_mp': r['stock']}
+            if not mids:
+                no_model.append({'eolr': r['eolr'], 'why': '該 (鞋名,EOLR) 底下沒有任何 Model'})
+                continue
+            if len(mids) > 1:
+                ambiguous.append({'eolr': r['eolr'], 'model_ids': mids,
+                                  'why': '底下有 %d 個 Model，這組數字是混在一起的，**拆不開**' % len(mids)})
+                continue
+            mid = mids[0]
+            if (mid, r['eolr']) in existing:
+                skipped.append({'model_id': mid, 'eolr': r['eolr'], 'why': '已有人填過，不覆蓋'})
+                continue
+            if not dry_run:
+                cols = ['model_id', 'eolr'] + list(payload)
+                conn.execute(
+                    "INSERT INTO model_mp (%s, updated_by, updated_at) "
+                    "VALUES (%s,?,datetime('now'))"
+                    % (','.join(cols), ','.join('?' * len(cols))),
+                    [mid, r['eolr']] + list(payload.values()) + [user])
+            moved.append({'model_id': mid, 'eolr': r['eolr']})
+        if not dry_run:
+            conn.commit()
+        return {'ok': True, 'dry_run': dry_run, 'moved': moved, 'ambiguous': ambiguous,
+                'no_model': no_model, 'skipped_existing': skipped,
+                'summary': {'moved': len(moved), 'ambiguous': len(ambiguous),
+                            'no_model': len(no_model), 'skipped_existing': len(skipped)}}
+    except Exception as e:
+        conn.rollback(); return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def get_model_mp_for_art(art, eolr=None):
     """★取數核心（中樞定案 2026-07-29）：ART → ob_articles.model_id → 該 Model 的 C/S/A MP。
     同 Model 所有 ART 共用同一組 MP。回 None（找不到 ART/未掛 Model）；MP 各段可為 None（未填→下游 fail-loud）。
     ★不再從 ie_process 算 MP、不掛鞋名。"""
@@ -1453,7 +1619,23 @@ def get_model_mp_for_art(art):
             WHERE oa.art = ? LIMIT 1''', (a,)).fetchone()
         if not row:
             return None
-        return dict(row)
+        out = dict(row)
+        # ★取數方向（母本定案）：ART → 所屬 Model → **該 Model 該 EOLR** 的 MP。
+        #   給了 eolr 就走 (model_id, eolr) 這一組；**取不到就是取不到**，
+        #   絕不回退去拿「不分 EOLR 的那組」頂替——那會讓 60 的畫面顯示 120 的數字，
+        #   而畫面上看起來完全正常（正是這次要根治的病）。
+        if eolr is not None:
+            try:
+                e = _coerce_eolr(eolr)
+            except ValueError:
+                return None
+            mp = conn.execute('SELECT %s FROM model_mp WHERE model_id=? AND eolr=?'
+                              % ','.join(_MP_COLS), (out['model_id'], e)).fetchone()
+            out['eolr'] = e
+            out['mp_source'] = 'model_mp' if mp else None
+            for k in _MP_COLS:
+                out[k] = mp[k] if mp else None
+        return out
     finally:
         conn.close()
 

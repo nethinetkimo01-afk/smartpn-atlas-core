@@ -757,6 +757,36 @@ MIGRATIONS = [
             'ALTER TABLE model ADD COLUMN stock_mp REAL',
         ]
     },
+    {
+        'id': 'M028',
+        'desc': ('★MP 儲存鍵改為 **model_id + EOLR**（Jim 手繪母本定案 2026-07-31，一格不可改）：'
+                 '每個 Model 各自一組 MP，且**每組再分 EOLR 60/120**。'
+                 '舊法「鞋名+EOLR」（`ob_epph`，鍵＝header）會讓同鞋名底下多個 Model 被迫共用；'
+                 'M026/M027 的 `model.<seg>_mp` 則是「每 Model 一組、不分 EOLR」——**兩者都不夠**：'
+                 '前者分不開 Model，後者分不開 EOLR。本表兩軸都分得開。'
+                 '★D-25：cutting/stitching/assembly/stock_mp 皆為**源頭欄**（manager 人填、手填色底）；'
+                 'NULL＝未填（下游 fail-loud 指名），0 合法（該段真的 0 人）。**未填≠0**。'
+                 '★只加不改（R2）：純新增一張表 ＋ 一個索引；`ob_epph` 與 `model.<seg>_mp` **原地保留不動**，'
+                 '舊欄留著才有東西逐格對帳、才回得去。資料搬移**不在本 migration 內**'
+                 '（見 `split_legacy_mp_to_models()`：拆不開的一律列出來，**不硬分、不硬猜**）。'
+                 '★M 編號 M028：跨全分支機械盤點後未占用（R19；實得全 remote 最大 ＝ M026，本批續加 M027/M028）。')
+        ,
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS model_mp (
+                   id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                   model_id     INTEGER NOT NULL,
+                   eolr         INTEGER NOT NULL,
+                   cutting_mp   REAL,
+                   stitching_mp REAL,
+                   assembly_mp  REAL,
+                   stock_mp     REAL,
+                   updated_by   TEXT,
+                   updated_at   TEXT,
+                   UNIQUE(model_id, eolr)
+               )''',
+            'CREATE INDEX IF NOT EXISTS idx_model_mp_model ON model_mp(model_id)',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):
