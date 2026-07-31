@@ -244,8 +244,12 @@ EOLR 是 `(lean, month)` 的設定（產品端一律 `eolr_map.get(lean, 120)`�
 | `git diff --name-only 516956c..7081bcd` | `STATUS.md`／`_a2_redproof.py`／`test_a2_merge_key_no_fob.py`（**3 檔**）|
 | `git diff --name-only b9950d2..HEAD -- data_leak_gate.py hub_gate.py breaker_gate.py hub_audit.py test_doctrine_gate.py ie_ver_a0_verify.py handoff.py` | **空** ＝ 閘門零觸碰（整段 range，不是工作樹 diff）|
 
-★**而且零回歸不靠上面的推論免除——直接在受稽 HEAD `7081bcd` 重跑了**，
+★**而且零回歸不靠上面的推論免除——直接在 `7081bcd` 重跑了**，
 實得見下方「零回歸舉證」表：**新增紅 0 條**。
+
+★★**上表仍是「錨在特定 sha 的快照」，會被之後的記帳 commit 作廢**（稽核輪 3 A1 判紅，成立）。
+**判準改以「branch + commit」段的三條不變式 I1／I2／I3 為準**——那三條在**當下 tip** 跑一次即得，
+不隨 tip 增長而過期。特別是 **I2** 直接守「這次零回歸還涵不涵蓋當下 tip」：非空 ＝ **必須重跑**。
 
 測試內部另有一組「該綠的破壞」（證明 FOB 真的沒影響力了，不是把斷言調成永遠綠）：
 把 A2 的 FOB 值改成 777/888/999 → **仍同列**；把 A2 的 FOB 整列刪掉（舊鍵會落 `M?` 而分列）
@@ -314,20 +318,23 @@ EOLR 是 `(lean, month)` 的設定（產品端一律 `eolr_map.get(lean, 120)`�
 **實得 279 個敏感詞 key**，口徑＝`load_shoe_vocab()` 實得，非手寫）：
 
 ```
-待 push commit：3 顆 → 7081bcd, 516956c, d007025
-本次 push 送出的新 blob：17 個
+待 push commit：4 顆 → fb96e34, 7081bcd, 516956c, d007025
+本次 push 送出的新 blob：18 個
   ✅ L3 無 real_db_for_recon/ 檔案進入任何待 push commit
   ✅ L4 無 .db/.sqlite/.sqlite3 資料庫檔進入本次 push
   ✅ L1 無新增 ART 料號樣式（2碼英文+4碼數字）
   ✅ L2 無新增真庫鞋型名稱
-  掃過 17 個新 blob（push 範圍 3 顆 commit）；雜訊清單（既有、待消毒）0 條
+  掃過 18 個新 blob（push 範圍 4 顆 commit）；雜訊清單（既有、待消毒）0 條
   data_leak_gate: 4/4 → ✅ ALL GREEN
 ```
 
-（三次都 4/4 ALL GREEN，範圍逐次擴大：輪 1 `d007025` 一顆 **12 blob**；
-加補稽核 `516956c` → **14 blob／2 顆**；再加輪 2 前補強 `7081bcd` → **17 blob／3 顆**。）
+（四次都 4/4 ALL GREEN，範圍逐次擴大：輪 1 `d007025` 一顆 **12 blob**；
+加 `516956c` → **14 blob／2 顆**；加補強 `7081bcd` → **17 blob／3 顆**；
+加輪 2 修紅 `fb96e34` → **18 blob／4 顆**。）
 
-★**取樣時點**：在三顆 **已 commit、尚未 push** 時掃，掃的是**本次 push 範圍的 17 個新 blob**。
+★**取樣時點**：在四顆 **已 commit、尚未 push** 時掃，掃的是**本次 push 範圍的 18 個新 blob**。
+★**誠實邊界**：本段之後**還會多一顆純文件 commit**（只為把稽核輪 3 的結果寫進本段）。
+**push 前一律以當下重跑的那次為準**，不拿本段數字當「push 時也 0-hit」的保證。
 ★**掃得到什麼**：本批新增/修改的檔全在範圍內，含中文檔名
 `00_HANDOFF/A2_合併鍵拿掉FOB_對照表.md`（**它自己也在被掃清單裡，且 0 命中**），
 以及 `STATUS.md`（**本段文字自己也在被掃清單裡，且 0 命中**）。
@@ -349,16 +356,50 @@ EOLR 是 `(lean, month)` 的設定（產品端一律 `eolr_map.get(lean, 120)`�
 
 - 分支：**`aline-mp-on-model`**
 - 受稽起點：**`b9950d2`**（＝改前對照組 worktree 綁的 sha）
-- 本批 commit（**3 顆**）：
-  - **`d007025`**「A2 合併鍵拿掉 FOB：先出改前/改後對照表，再改；紅向與零回歸都有實得」
-  - **`516956c`**「A2 補稽核 A2/A6：還原被誤改的斷言判準 + 揭露兩組受控樣本」（稽核輪 1 修紅）
-  - **`7081bcd`**「A2 補強：§2⑥ 原是半條恆真，補正對照 §2⑦ + 突變③④打正反兩面」
-    （**輪 2 前自主補強，非稽核要求**；只動測試與 redproof，產品碼零觸碰）
-- 異動 **12 檔**：`flask_backend/database.py`（+85/-…）、`flask_backend/migrate.py`、
-  `FIELD_LINEAGE.md`、`test_model_merge_key.py`（★**只剩註解**，判準已還原）、
-  `test_a2_merge_key_no_fob.py`（新）、
-  `00_HANDOFF/A2_合併鍵拿掉FOB_對照表.md`（新）、
-  `_a2_base.py`／`_a2_probe.py`／`_a2_compare.py`／`_a2_redproof.py`／`_a2_regress.py`／`_a2_report.py`（新）
+
+### ★ 本段改用**不變式表述**（稽核輪 3 A1／A7 判紅，此處改正；R25）
+
+**問題（成立，據實記下）**：前幾輪把「顆數／檔數／某顆 sha 的 diff」寫成**快照**，
+於是**每多一顆記帳 commit，上一輪的舉證就過期**——輪 3 抓到「寫 3 顆卻列 4 顆」
+與「舉證錨在 `7081bcd`、未涵蓋 tip」。**手寫的事實會腐爛，而讀的人不知道它爛了**（D-42／R25 同一形狀）。
+
+**改法：顆數與檔數不手維，改列「當場重跑就得到」的指令；並補三條在任何 tip 都成立的不變式。**
+
+```cmd
+git rev-list --reverse b9950d2..aline-mp-on-model --oneline   :: 本批 commit（機械枚舉）
+git diff --name-only b9950d2..aline-mp-on-model               :: 本批異動檔（機械枚舉）
+```
+
+★**寫作當下（tip ＝ `fb96e34`）的實得**，供原地複核；**判準是上面兩條指令，不是這份抄本**：
+
+| # | commit | 訊息 | 性質 |
+|---|---|---|---|
+| 1 | `d007025` | A2 合併鍵拿掉 FOB：先出改前/改後對照表，再改 | ★**唯一動產品碼的一顆** |
+| 2 | `516956c` | A2 補稽核 A2/A6：還原被誤改的斷言判準 + 揭露兩組受控樣本 | 輪 1 修紅 |
+| 3 | `7081bcd` | A2 補強：§2⑥ 原是半條恆真，補正對照 §2⑦ + 突變③④ | 自主補強（測試/redproof）|
+| 4 | `fb96e34` | A2 補稽核輪 2 A1：換掉沒有 revision range 的假舉證 + 在 HEAD 重跑零回歸 | 只動 `STATUS.md`（`git diff --name-only 7081bcd..fb96e34` → **`STATUS.md`**）|
+
+異動檔（`git diff --name-only b9950d2..aline-mp-on-model` 當場實得）：
+`flask_backend/database.py`、`flask_backend/migrate.py`、`FIELD_LINEAGE.md`、`STATUS.md`、
+`test_model_merge_key.py`（★**只剩註解**，判準已還原）、`test_a2_merge_key_no_fob.py`（新）、
+`00_HANDOFF/A2_合併鍵拿掉FOB_對照表.md`（新）、
+`_a2_base.py`／`_a2_probe.py`／`_a2_compare.py`／`_a2_redproof.py`／`_a2_regress.py`／`_a2_report.py`（新）。
+
+### ★★ 三條不變式（**不隨 tip 增長而過期**——這才是修法，不是再抄一次快照）
+
+記帳 commit 會一直長，**任何錨在特定 sha 的快照必然被下一顆作廢**。故改用
+**有守衛對象的不變式**：任何人在**當下 tip** 跑一次即可判定，違反時**立刻非空**。
+
+| # | 指令（在當下 tip 跑）| 應為 | 它守什麼 |
+|---|---|---|---|
+| **I1** | `git diff --name-only d007025..HEAD -- flask_backend/` | **空** | 產品碼改動**全部落在 `d007025` 一顆**；之後任何一顆若碰產品碼 → 立刻非空 |
+| **I2** | `git diff --name-only 7081bcd..HEAD -- flask_backend/` | **空** | **零回歸的有效範圍**：`_a2_regress.py` 是在 `7081bcd` 跑的，只要這條空，那次結果**仍涵蓋當下 tip**；非空 ＝ **必須重跑**，不得沿用 |
+| **I3** | `git diff --name-only b9950d2..HEAD -- data_leak_gate.py hub_gate.py breaker_gate.py hub_audit.py test_doctrine_gate.py ie_ver_a0_verify.py handoff.py` | **空** | 閘門／稽核器**整段 range 零觸碰**（D-32／R17）|
+
+★**寫作當下 tip `fb96e34` 上三條全部實跑 ＝ 空。**
+★**本顆記帳 commit 的內容**（commit 前以 `git diff --cached --name-only` 實得）＝ **`STATUS.md` 一個檔**，
+故 I1／I2／I3 在它之後**仍為空**——這不是宣稱，是上表三條指令當場可驗。
+
 - **`git add` 逐檔指定，未用 `git add -A`**：`CLAUDE.md`／`HUB_PROTOCOL.md`／
   `CURRENT_STATE.md` 的未提交改動與 `auto_run.py`／`tools/runner/` **刻意留在工作樹未入本批**
   （別的 session 的在途工作，不夾帶）。
@@ -389,7 +430,14 @@ python _a2_regress.py  <基材db> <HEAD工作樹>            :: 零回歸（改�
 |---|---|---|
 | **A1** | 第三顆 `7081bcd` 的「產品碼零觸碰」憑 `git diff --name-only -- flask_backend/ …` → 空，**該指令無 revision range**，比的是工作樹 vs HEAD，**commit 之後恆為空**，證不了那顆 commit 的內容；以此免除重跑 `_a2_regress.py`，等於零回歸只到 `516956c`，**未涵蓋 HEAD**（R18 第 2 條）| **成立，而且是本批自己在抓的「恆真」形狀（我自己犯了一次，據實留在紙上）**。① 改用**帶 range** 的機械舉證，五條實得逐條列出（見「零觸碰」表）；② **不靠推論免除**——直接在受稽 HEAD `7081bcd` **重跑 `_a2_regress.py`**，實得**新增紅 0 條**、8 支測試改前改後逐條相同 |
 
-**輪 3：（見下方稽核輸出）**
+**輪 3：❌ FAIL**（A2/A3/A4/A5/A6 綠，**A1／A7 紅**）。兩條都成立，逐條修：
+
+| 項 | 稽核員判紅的理由（摘） | 本批處置 |
+|---|---|---|
+| **A1** | 全批機械舉證（零回歸重跑、閘門零觸碰、產品改動全落 `d007025`）**皆錨在 `7081bcd`，未涵蓋 tip `fb96e34`**；`fb96e34` 只有自述「只動 STATUS.md」，無 range 實得 | **成立，且根因是結構性的**：記帳 commit 會一直長，**任何錨在特定 sha 的快照必然被下一顆作廢**——再抄一次新 sha 只是把同一個坑往後推一顆。故改用**三條不變式 I1／I2／I3**（見「branch + commit」段），**在當下 tip 跑一次即得、違反時立刻非空**；並補 `git diff --name-only 7081bcd..fb96e34` → **`STATUS.md`** 的 range 實得 |
+| **A7** | 同段兩種說法互斥：「本批 commit（**3 顆**）」下面卻列了四顆，leak 段又寫「4 顆」；「異動 12 檔」漏列 `STATUS.md` | **成立**（我改了列表卻沒改標題數字 ＝ 手維快照必然的下場）。改法依稽核建議：**顆數／檔數不再手寫**，改列 `git rev-list --reverse b9950d2..aline-mp-on-model --oneline` 與 `git diff --name-only b9950d2..aline-mp-on-model` **兩條機械枚舉指令**，抄本只作原地複核用、**判準是指令本身**（R25）。實得檔數 ＝ **13 檔**（原寫 12 漏了 `STATUS.md`）|
+
+**輪 4：（見下方稽核輸出）**
 
 ## 下一步
 
