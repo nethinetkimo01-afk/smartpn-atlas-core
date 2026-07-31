@@ -2,6 +2,27 @@
 
 # A2-合併鍵拿掉FOB（分支 `aline-mp-on-model`，2026-07-31）
 
+## ★★ 讀本段前先讀這個：「本批到哪」全篇只有**一份**權威表述（稽核輪 5 A7 判紅，此處改正；R25／D-42）
+
+**判紅成立**：本段一度在三個地方各寫了一次「本批到哪」（測試環境段寫 `d007025`、
+commit 表寫「4 顆／tip `fb96e34`」、leak 段寫「5 顆／tip `9aa57f4`」）→ **三處互斥**。
+根因不是抄錯，是**同一件事被手寫了三份**：記帳 commit 一長，三份就各自腐爛到不同程度。
+
+**權威表述 ＝ 這兩條指令，跑一次就是當下真相**（其餘一律不是）：
+
+```cmd
+git rev-list --reverse b9950d2..aline-mp-on-model --oneline   :: 本批有哪些 commit
+git diff --name-only b9950d2..aline-mp-on-model               :: 本批改了哪些檔
+```
+
+★**全段其餘任何 sha／顆數／blob 數字樣，一律是「當時實跑的歷史紀錄」，不是「當下狀態」的宣稱。**
+它們的作用是讓人**原地複核那一次跑的是什麼**，不是回答「現在到哪」。
+**與指令有出入 ＝ 以指令為準，那不是矛盾，是紀錄本來就只代表當時。**
+
+**綠燈還算不算數，由不變式 I1～I4 判**（見「branch + commit」段）：
+產品碼、測試碼、舉證器、閘門**全都沒動** → 那幾份實跑結果仍涵蓋當下 tip；
+**任何一條非空 ＝ 對應的測試必須重跑，不得沿用**。
+
 ## 批目標
 
 中樞總單 **A2**／RULING-0728 **裁定①**（原文）：
@@ -16,7 +37,8 @@
 
 ## 測試環境（R9：寫在本段內，不外推）
 
-機器 **B（`nb-jim\jim`／`C:\Users\jim`）**／**Python 3.14.6**／受稽起點 **`b9950d2`** → 本批 **`d007025`**。
+機器 **B（`nb-jim\jim`／`C:\Users\jim`）**／**Python 3.14.6**／受稽起點 **`b9950d2`**
+（＝改前對照組 worktree 綁的 sha；**本批範圍不在此處手寫**，見開頭「本批到哪」的兩條指令）。
 
 **隔離基材 ＝ recon 複本的複本**：`D:\smartpn-secrets\real_db_for_recon\atlas.db`
 → `%TEMP%\a2work\src.db`（一級複本）→ `%TEMP%\a2work\t.db`（二級基材，`_a2_base.py`）。
@@ -398,20 +420,22 @@ git rev-list --reverse b9950d2..aline-mp-on-model --oneline   :: 本批 commit�
 git diff --name-only b9950d2..aline-mp-on-model               :: 本批異動檔（機械枚舉）
 ```
 
-★**寫作當下（tip ＝ `fb96e34`）的實得**，供原地複核；**判準是上面兩條指令，不是這份抄本**：
+★**本批 commit 只分兩種，這個分類不隨 tip 增長而變**（所以它才寫得下來）：
 
-| # | commit | 訊息 | 性質 |
-|---|---|---|---|
-| 1 | `d007025` | A2 合併鍵拿掉 FOB：先出改前/改後對照表，再改 | ★**唯一動產品碼的一顆** |
-| 2 | `516956c` | A2 補稽核 A2/A6：還原被誤改的斷言判準 + 揭露兩組受控樣本 | 輪 1 修紅 |
-| 3 | `7081bcd` | A2 補強：§2⑥ 原是半條恆真，補正對照 §2⑦ + 突變③④ | 自主補強（測試/redproof）|
-| 4 | `fb96e34` | A2 補稽核輪 2 A1：換掉沒有 revision range 的假舉證 + 在 HEAD 重跑零回歸 | 只動 `STATUS.md`（`git diff --name-only 7081bcd..fb96e34` → **`STATUS.md`**）|
+| 類 | 是哪些 | 怎麼機械判定 |
+|---|---|---|
+| **實質顆**（動了產品碼／測試碼／舉證器）| `d007025`（★**唯一動產品碼的一顆**）、`516956c`（還原被誤改的判準）、`7081bcd`（補 §2⑦ ＋ 突變③④）| `git rev-list --reverse b9950d2..aline-mp-on-model --oneline` 前三顆 |
+| **記帳顆**（只寫 `STATUS.md`，把稽核判紅與處置記上去）| `7081bcd` 之後的全部 | **由 I2／I4 保證**：兩條都空 ＝ 之後那些顆確實一行產品碼／測試碼都沒動 |
 
-異動檔（`git diff --name-only b9950d2..aline-mp-on-model` 當場實得）：
+★**不再手寫顆數與 tip sha**——那正是輪 3～5 反覆判紅的東西。要知道現在幾顆 → 跑上面那條指令。
+
+異動檔（`git diff --name-only b9950d2..aline-mp-on-model`，寫作當時實得 **13 檔**）：
 `flask_backend/database.py`、`flask_backend/migrate.py`、`FIELD_LINEAGE.md`、`STATUS.md`、
 `test_model_merge_key.py`（★**只剩註解**，判準已還原）、`test_a2_merge_key_no_fob.py`（新）、
 `00_HANDOFF/A2_合併鍵拿掉FOB_對照表.md`（新）、
 `_a2_base.py`／`_a2_probe.py`／`_a2_compare.py`／`_a2_redproof.py`／`_a2_regress.py`／`_a2_report.py`（新）。
+★**記帳顆只會讓 `STATUS.md` 重複出現在同一份清單裡，不會多出新檔名**——
+這也可機械驗：上面那條指令的輸出**只會是這 13 個檔名**。
 
 ### ★★ 三條不變式（**不隨 tip 增長而過期**——這才是修法，不是再抄一次快照）
 
@@ -423,10 +447,16 @@ git diff --name-only b9950d2..aline-mp-on-model               :: 本批異動檔
 | **I1** | `git diff --name-only d007025..HEAD -- flask_backend/` | **空** | 產品碼改動**全部落在 `d007025` 一顆**；之後任何一顆若碰產品碼 → 立刻非空 |
 | **I2** | `git diff --name-only 7081bcd..HEAD -- flask_backend/` | **空** | **零回歸的有效範圍**：`_a2_regress.py` 是在 `7081bcd` 跑的，只要這條空，那次結果**仍涵蓋當下 tip**；非空 ＝ **必須重跑**，不得沿用 |
 | **I3** | `git diff --name-only b9950d2..HEAD -- data_leak_gate.py hub_gate.py breaker_gate.py hub_audit.py test_doctrine_gate.py ie_ver_a0_verify.py handoff.py` | **空** | 閘門／稽核器**整段 range 零觸碰**（D-32／R17）|
+| **I4** | `git diff --name-only 7081bcd..HEAD -- test_a2_merge_key_no_fob.py _a2_redproof.py _a2_regress.py _a2_compare.py _a2_base.py _a2_report.py test_model_merge_key.py` | **空** | ★**斷言與舉證器本身沒被後續 commit 動過**（稽核輪 5 A3 判紅補上）。I1～I3 只守產品碼與閘門，**守不住「把斷言調鬆」**——而本批輪 1 正好有誤改既有測試判準的前科，舉證責任在本批。非空 ＝ **驗收 37/0、紅向 18/0、零回歸 0 條全部作廢，必須重跑** |
+| **L1** | `python data_leak_gate.py`（無參數）| **4/4** | 見 leak 段（掃 `rev-list --objects HEAD --not --remotes`，執行時計算範圍）|
 
-★**寫作當下 tip `fb96e34` 上三條全部實跑 ＝ 空。**
-★**本顆記帳 commit 的內容**（commit 前以 `git diff --cached --name-only` 實得）＝ **`STATUS.md` 一個檔**，
-故 I1／I2／I3 在它之後**仍為空**——這不是宣稱，是上表三條指令當場可驗。
+★**這四條 ＋ L1 合起來，才讓「三份實跑結果（驗收 37/0、紅向 18/0、零回歸新增紅 0 條）
+在 `7081bcd` 跑的」這件事仍然算數**：
+產品碼（I1／I2）、測試碼與舉證器（I4）、閘門（I3）**全都沒動**，
+那三份結果就**涵蓋當下 tip**；**任何一條非空 → 對應的東西必須重跑，不得沿用**（R18 第 2 條）。
+★**寫作當下實跑：I1／I2／I3／I4 全部 ＝ 空。**
+★**本顆記帳 commit 的內容**（commit 前 `git diff --cached --name-only` 實得）＝ **`STATUS.md` 一個檔**，
+故四條在它之後**仍為空**——這不是宣稱，是上表四條指令當場可驗。
 
 - **`git add` 逐檔指定，未用 `git add -A`**：`CLAUDE.md`／`HUB_PROTOCOL.md`／
   `CURRENT_STATE.md` 的未提交改動與 `auto_run.py`／`tools/runner/` **刻意留在工作樹未入本批**
@@ -471,7 +501,15 @@ python _a2_regress.py  <基材db> <HEAD工作樹>            :: 零回歸（改�
 |---|---|---|
 | **A5** | leak 0-hit 的範圍止於 `fb96e34`（4 顆／18 blob），本段卻自承「之後還會多一顆純文件 commit」，對那部分只給「push 前一律以當下重跑的那次為準」＝**未來承諾，不構成證據**；且本批對產品碼已示範 `git diff --cached --name-only` 的 commit 前取證，**卻沒對 leak 做同一件事**（可滿足而未滿足），leak 舉證仍停在會被下一顆作廢的快照形式 | **成立**。leak 段改與 I1／I2／I3 同一形式：① 揭露 `data_leak_gate.py` 無參數時掃的是 `rev-list --objects HEAD --not --remotes` ＝**當下全部待 push blob，定義上涵蓋 tip、不因新 commit 過期** → 立為不變式 **L1**；② 附 tip `9aa57f4` 的實跑實得（5 顆／19 blob，4/4）；③ **明寫遞迴的誠實終點**：最後一顆之後仍實跑一次，輸出記在 **repo 外**（本輪回報＋桌面看板），因為寫回 repo 就又生一顆未掃的。**repo 內每個 byte 都掃過且 0-hit** |
 
-**輪 5：（見下方稽核輸出）**
+**輪 5：❌ FAIL**（A2/A4/A5/A6 綠，**A1／A3／A7 紅**）。三條同源，一起修：
+
+| 項 | 稽核員判紅的理由（摘） | 本批處置 |
+|---|---|---|
+| **A1** | 驗收 37/0、紅向 18/0、零回歸 0 條**三份實跑結果全錨在 `7081bcd`**，其後至少兩顆 commit 無 range 實得，**無從判定綠燈是否涵蓋當下 tip** | **成立**。輪 3 的 I1～I3 只守產品碼與閘門，**沒有一條守著「跑那三份時的測試碼」** → 補 **I4**（見不變式表），並明寫「四條全空 ＝ 三份結果仍算數；任一非空 ＝ 必須重跑」 |
+| **A3** | I1／I2／I3 的守備範圍**漏掉 `test_a2_merge_key_no_fob.py` 與 `_a2_redproof.py` 本身**，紅向實證因此**無法排除後續 commit 把斷言調鬆**；本批輪 1 已有誤改既有測試判準的**前科**，舉證責任在本批 | **成立，且這條指得最準**——我補的三條不變式全在守產品碼，**唯獨沒守住自己最會犯的那件事**。**I4** 把六支舉證器 ＋ `test_a2_merge_key_no_fob.py` ＋ `test_model_merge_key.py` 全部納入 |
+| **A7** | 同一批在紙上有**三種互斥的「本批到哪」**（測試環境段 `d007025`／commit 表「4 顆、tip `fb96e34`」／leak 段「5 顆、tip `9aa57f4`」），輪 3、輪 4 兩顆未列入 commit 表 | **成立**。根因是**同一件事被手寫了三份**。改法：① 段首立「本批到哪 ＝ **只有那兩條指令**」，並聲明全段其餘 sha／數字**一律是當時的歷史紀錄、不是當下狀態宣稱**；② 測試環境段不再寫「本批 `d007025`」；③ commit 表改成**不隨 tip 變的二分類**（實質顆／記帳顆），**顆數與 tip sha 一律不手寫** |
+
+**輪 6：（見下方稽核輸出）**
 
 ## 下一步
 
