@@ -426,6 +426,15 @@ function groupByModel(records){
       if(am.header_id!=null) info.hids.add(am.header_id);
       if(am.model_id!=null){ info.modelId=am.model_id; info.modelKey=am.model_key; info.modelDisplay=am.model_display; }
     });
+    // ★每個 Model 各自一組 MP（Jim 真機驗出 2026-07-31）：
+    //   上面 r.cutting/... 是**舊層**（ob_epph，鍵＝鞋名+EOLR）——同鞋名底下多個 Model 會被迫共用。
+    //   r.models[] 是**每個 Model 自己的四段**（model 表 M026＋M027），一個 Model 畫一列，各填各的。
+    if(!g.models) g.models = new Map();
+    (r.models||[]).forEach(m=>{
+      if(m.model_id==null) return;
+      // 同一個 Model 可能同時出現在 60 與 120 兩列 → 以 model_id 去重，MP 值以 model 表為準（同一份）。
+      if(!g.models.has(m.model_id)) g.models.set(m.model_id, m);
+    });
     if(!g.mat && r.material) g.mat = r.material;
     if(!g.season && r.season) g.season = r.season;
     const eolr = parseInt(r.eolr, 10);
@@ -539,7 +548,79 @@ function renderGroup(g){
     </tr>`;
   }
 
-  return rows;
+  return rows + modelMpRows(g, canEdit);
+}
+
+// ── 每個 Model 一列，四段 MP 就地可填（Jim 真機驗出 2026-07-31）────────────────
+//   病：MP 原本掛在「鞋名+EOLR」層（ob_epph），所以同一個鞋名底下的多個 Model
+//       被迫共用同一組數字（現場實例：一個鞋名 3 個 Model、只有 EOLR 60/120 兩組 MP），
+//       各自的差異沒地方填。★真鞋型／Model 名一律不寫進 repo（入規27／D-55 附裁）。
+//   改：每個 Model 自己一列，格子就地填，存的是**那個 Model** 的欄（model 表）。
+//   ★未掛 Model 的 ART 不會生出一列——不無中生有一個「預設 Model」，
+//     否則使用者會以為它已經維護好了（那正是這次要根治的錯覺）。
+function mpInput(m, seg, canEdit){
+  const v = m[seg];
+  const shown = (v===null||v===undefined) ? '' : v;
+  if(!canEdit){
+    return `<td class="mp-cell">${(v===null||v===undefined)
+      ? '<span class="mp-na" title="未填">未填</span>' : `<span class="mp-val">${esc(String(v))}</span>`}</td>`;
+  }
+  // 手填色底（D-25 源頭欄）：白底＋灰框＝可改；灰底鎖死的是衍生欄，這裡不是。
+  return `<td class="mp-cell">`+
+    `<input class="mp-inp" data-model="${m.model_id}" data-seg="${seg}" value="${esc(String(shown))}" `+
+    `placeholder="未填" title="填了就是這個 Model 的；同鞋名其他 Model 不受影響" `+
+    `style="width:62px;text-align:right;font-family:Consolas,monospace;font-size:12px;`+
+    `padding:2px 4px;border:1px solid #cbd5e6;border-radius:3px;background:#fff" `+
+    `onchange="saveModelMp(this)">`+
+    `</td>`;
+}
+
+function modelMpRows(g, canEdit){
+  const models = g.models ? [...g.models.values()] : [];
+  if(!models.length) return '';
+  models.sort((a,b)=>String(a.model_key||'').localeCompare(String(b.model_key||'')));
+  return models.map(m=>{
+    const arts = (m.arts||[]).join('、');
+    return `<tr class="tr-eolr tr-model-mp" data-model-row="${m.model_id}">`+
+      `<td colspan="6" style="padding:4px 7px 4px 22px;border-right:1px solid #e4e9f2">`+
+        `<span style="color:#7a9bcc;font-size:11px">↳ Model </span>`+
+        `<span style="font-weight:700;color:#1a2744;font-size:12px">${esc(m.model_key||'(無鍵)')}</span>`+
+        `<span style="color:#9aa7bd;font-size:10px;margin-left:6px">ART：${esc(arts||'（尚未掛）')}</span>`+
+      `</td>`+
+      `<td style="text-align:center;color:#9aa7bd;font-size:10px" title="MP 掛在 Model，不分 EOLR">—</td>`+
+      mpInput(m,'cutting_mp',canEdit)+mpInput(m,'stitching_mp',canEdit)+
+      mpInput(m,'assembly_mp',canEdit)+mpInput(m,'stock_mp',canEdit)+
+    `</tr>`;
+  }).join('');
+}
+
+async function saveModelMp(inp){
+  const mid = inp.dataset.model, seg = inp.dataset.seg;
+  const raw = (inp.value||'').trim();
+  const prev = inp.defaultValue;
+  const body = {}; body[seg] = raw;   // '' → 明確清為未填(NULL)；後端 fail-loud 擋負數/非數字
+  inp.style.background = '#fffbe6';
+  try{
+    const r = await fetch(`/api/model/${mid}/mp`,{method:'PUT',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    const j = await r.json();
+    if(!j.ok){
+      // ★存不進去就把值退回去並明講原因——不留一個「看起來存好了」的畫面。
+      inp.value = prev; inp.style.background = '#ffe6e6';
+      alert('這個 Model 的 MP 沒有存進去：\n' + (j.error||('HTTP '+r.status)));
+      setTimeout(()=>{ inp.style.background='#fff'; }, 1200);
+      return;
+    }
+    const v = j[seg];
+    inp.value = (v===null||v===undefined) ? '' : String(v);
+    inp.defaultValue = inp.value;
+    inp.style.background = '#e9f7ea';
+    setTimeout(()=>{ inp.style.background='#fff'; }, 900);
+  }catch(e){
+    inp.value = prev; inp.style.background = '#ffe6e6';
+    alert('這個 Model 的 MP 沒有存進去：' + e);
+    setTimeout(()=>{ inp.style.background='#fff'; }, 1200);
+  }
 }
 
 function updateStats(){

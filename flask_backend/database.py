@@ -967,7 +967,11 @@ def list_ie_records(header_ids=None):
             art_rows = conn.execute(
                 '''SELECT a.art AS art, MIN(a.id) AS aid,
                           MAX(a.header_id) AS header_id, MAX(a.model_id) AS model_id,
-                          MAX(m.model_key) AS model_key, MAX(m.display_name) AS model_display
+                          MAX(m.model_key) AS model_key, MAX(m.display_name) AS model_display,
+                          MAX(m.cutting_mp)   AS m_cutting_mp,
+                          MAX(m.stitching_mp) AS m_stitching_mp,
+                          MAX(m.assembly_mp)  AS m_assembly_mp,
+                          MAX(m.stock_mp)     AS m_stock_mp
                      FROM ob_articles a
                      JOIN ob_header  h2 ON h2.id = a.header_id
                      LEFT JOIN model m ON m.id = a.model_id
@@ -979,6 +983,30 @@ def list_ie_records(header_ids=None):
             arts = [x['art'] for x in art_rows]
             art_models = [{'art': x['art'], 'header_id': x['header_id'], 'model_id': x['model_id'],
                            'model_key': x['model_key'], 'model_display': x['model_display']} for x in art_rows]
+            # ★每個 Model 各自一組 MP（Jim 真機驗出 2026-07-31）：
+            #   本列的 `cutting/stitching/assembly/stock` 是**舊層**（ob_epph，鍵＝header＝鞋名+EOLR）——
+            #   同一個 (鞋名, EOLR) 底下若有多個 Model，它們**被迫共用那一組數字**，這正是要修的病。
+            #   `models` 則是**每個 Model 自己的四段 MP**（model 表，M026＋M027），
+            #   畫面照這個陣列一個 Model 畫一列，就地填就是填那個 Model 的。
+            #   ★未掛 Model 的 ART 不會產生 Model 列（model_id 為 NULL 者略過）——
+            #     不無中生有一個「預設 Model」，否則使用者會以為它已經維護好了。
+            models_in_row, seen_mid = [], set()
+            for x in art_rows:
+                mid = x['model_id']
+                if mid is None or mid in seen_mid:
+                    continue
+                seen_mid.add(mid)
+                models_in_row.append({
+                    'model_id':     mid,
+                    'model_key':    x['model_key'],
+                    'model_display': x['model_display'],
+                    'cutting_mp':   x['m_cutting_mp'],
+                    'stitching_mp': x['m_stitching_mp'],
+                    'assembly_mp':  x['m_assembly_mp'],
+                    'stock_mp':     x['m_stock_mp'],
+                    'arts': [y['art'] for y in art_rows if y['model_id'] == mid],
+                })
+            unmounted_arts = [x['art'] for x in art_rows if x['model_id'] is None]
             result.append({
                 'id':         r['id'],
                 'model_name': r['model_name'],
@@ -987,11 +1015,16 @@ def list_ie_records(header_ids=None):
                 'material':   r['material'] or '',
                 'arts':       arts,
                 'art_models': art_models,
+                # ↓ 舊層（ob_epph，鍵＝header＝鞋名+EOLR）。**保留不動**（R2 只加不改：
+                #   舊欄留著才有東西對帳、才回得去）。畫面改吃下面的 models[]。
                 'cutting':    r['cutting'],
                 'stitching':  r['stitching'],
                 'assembly':   r['assembly'],
                 'stock':      r['stock'],
                 'source':     r['source'] or '',
+                # ↓ 新層（model 表，M026＋M027）：每個 Model 自己的四段 MP，各填各的。
+                'models':          models_in_row,
+                'unmounted_arts':  unmounted_arts,
             })
         return {'ok': True, 'records': result}
     finally:
@@ -1312,7 +1345,9 @@ def create_ie_record(art, model_name, eolr):
 #   結構：鞋名(顯示分組) → Model → 【C/S/A MP 是 Model 的屬性】 → ART 掛 Model(model_id 指標)。
 #   取數方向：ART → ob_articles.model_id → model.cutting/stitching/assembly_mp。
 #   同 Model 所有 ART 共用同一組 MP；同鞋名異 Model ＝ 不同 MP。MP 不掛 ART、不掛鞋名。
-_MP_SEGMENTS = ('cutting_mp', 'stitching_mp', 'assembly_mp')
+#   ★四段（M027，Jim 真機驗出 2026-07-31）：裁斷／針車／成型／**貼底**。
+#   舊的 ob_epph 一直是四段，M026 只補了三段 → 貼底無處可填，使用者只能退回鞋名+EOLR 層填。
+_MP_SEGMENTS = ('cutting_mp', 'stitching_mp', 'assembly_mp', 'stock_mp')
 
 
 def _coerce_mp(v, seg):
@@ -1331,10 +1366,11 @@ def _coerce_mp(v, seg):
     return f
 
 
-def create_model(model_key, display_name='', user='', cutting_mp=None, stitching_mp=None, assembly_mp=None):
+def create_model(model_key, display_name='', user='', cutting_mp=None, stitching_mp=None,
+                 assembly_mp=None, stock_mp=None):
     """新增一個 Model（唯一鍵 model_key，如 OQR44）。display_name＝鞋型名(可同名)。manager 由 API 守門。
-    ★MP 掛在 Model（M026／D-25 源頭欄）：cutting/stitching/assembly_mp 可建時填或事後 set_model_mp。
-    未填＝None（下游 fail-loud 指名缺哪段），不靜默預設。"""
+    ★MP 掛在 Model（M026＋M027／D-25 源頭欄）：**四段** cutting/stitching/assembly/**stock**_mp
+    可建時填或事後 set_model_mp。未填＝None（下游 fail-loud 指名缺哪段），不靜默預設。"""
     key = (model_key or '').strip()
     if not key:
         return {'ok': False, 'error': 'model_key 必填'}
@@ -1342,18 +1378,20 @@ def create_model(model_key, display_name='', user='', cutting_mp=None, stitching
         c_mp = _coerce_mp(cutting_mp, 'cutting_mp')
         s_mp = _coerce_mp(stitching_mp, 'stitching_mp')
         a_mp = _coerce_mp(assembly_mp, 'assembly_mp')
+        k_mp = _coerce_mp(stock_mp, 'stock_mp')
     except ValueError as e:
         return {'ok': False, 'error': str(e)}
     conn = get_conn()
     try:
         cur = conn.execute(
-            "INSERT INTO model (model_key, display_name, created_by, cutting_mp, stitching_mp, assembly_mp) "
-            "VALUES (?,?,?,?,?,?)",
-            (key, (display_name or '').strip(), user or '', c_mp, s_mp, a_mp)
+            "INSERT INTO model (model_key, display_name, created_by, "
+            "cutting_mp, stitching_mp, assembly_mp, stock_mp) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (key, (display_name or '').strip(), user or '', c_mp, s_mp, a_mp, k_mp)
         )
         conn.commit()
         return {'ok': True, 'model_id': cur.lastrowid, 'model_key': key,
-                'cutting_mp': c_mp, 'stitching_mp': s_mp, 'assembly_mp': a_mp}
+                'cutting_mp': c_mp, 'stitching_mp': s_mp, 'assembly_mp': a_mp, 'stock_mp': k_mp}
     except sqlite3.IntegrityError:
         row = conn.execute("SELECT id FROM model WHERE model_key=?", (key,)).fetchone()
         return {'ok': False, 'error': 'model_key 已存在', 'existing_id': row['id'] if row else None}
@@ -1363,16 +1401,20 @@ def create_model(model_key, display_name='', user='', cutting_mp=None, stitching
         conn.close()
 
 
-def set_model_mp(model_id, cutting_mp=None, stitching_mp=None, assembly_mp=None, user=''):
-    """設 Model 的 C/S/A MP（源頭欄，manager 人填）。只更新有傳進來的段；未傳的段不動。
-    fail-loud：負數/非數字拒收（見 _coerce_mp）。傳空字串/None 明確清為未填(NULL)。"""
+def set_model_mp(model_id, cutting_mp=None, stitching_mp=None, assembly_mp=None,
+                 stock_mp=None, user=''):
+    """設 Model 的**四段** MP（源頭欄，manager 人填）。只更新有傳進來的段；未傳的段不動。
+    fail-loud：負數/非數字拒收（見 _coerce_mp）。傳空字串明確清為未填(NULL)。
+    ★這是「每個 Model 各填各的」的寫入端：寫的是 `model.<seg>`（Model 層），
+      **不是** `ob_epph.<seg>`（鞋名+EOLR 層）——後者正是三個 Model 被迫共用一組數字的根因。"""
     conn = get_conn()
     try:
         row = conn.execute("SELECT id FROM model WHERE id=?", (model_id,)).fetchone()
         if not row:
             return {'ok': False, 'error': 'Model 不存在'}
         sets, vals = [], []
-        for seg, v in (('cutting_mp', cutting_mp), ('stitching_mp', stitching_mp), ('assembly_mp', assembly_mp)):
+        for seg, v in (('cutting_mp', cutting_mp), ('stitching_mp', stitching_mp),
+                       ('assembly_mp', assembly_mp), ('stock_mp', stock_mp)):
             if v is not None:                       # None ＝ 本次不改該段；'' → 清為 NULL
                 try:
                     vv = _coerce_mp('' if v == '' else v, seg)
@@ -1384,9 +1426,11 @@ def set_model_mp(model_id, cutting_mp=None, stitching_mp=None, assembly_mp=None,
         vals.append(model_id)
         conn.execute("UPDATE model SET %s, updated_at=datetime('now') WHERE id=?" % ','.join(sets), vals)
         conn.commit()
-        m = conn.execute("SELECT cutting_mp, stitching_mp, assembly_mp FROM model WHERE id=?", (model_id,)).fetchone()
+        m = conn.execute("SELECT cutting_mp, stitching_mp, assembly_mp, stock_mp "
+                         "FROM model WHERE id=?", (model_id,)).fetchone()
         return {'ok': True, 'model_id': model_id,
-                'cutting_mp': m['cutting_mp'], 'stitching_mp': m['stitching_mp'], 'assembly_mp': m['assembly_mp']}
+                'cutting_mp': m['cutting_mp'], 'stitching_mp': m['stitching_mp'],
+                'assembly_mp': m['assembly_mp'], 'stock_mp': m['stock_mp']}
     except Exception as e:
         conn.rollback(); return {'ok': False, 'error': str(e)}
     finally:
@@ -1404,7 +1448,7 @@ def get_model_mp_for_art(art):
     try:
         row = conn.execute('''
             SELECT m.id AS model_id, m.model_key, m.display_name,
-                   m.cutting_mp, m.stitching_mp, m.assembly_mp
+                   m.cutting_mp, m.stitching_mp, m.assembly_mp, m.stock_mp
             FROM ob_articles oa JOIN model m ON m.id = oa.model_id
             WHERE oa.art = ? LIMIT 1''', (a,)).fetchone()
         if not row:
@@ -1424,7 +1468,7 @@ def _model_mp_map(conn):
     """
     rows = conn.execute('''
         SELECT oa.art AS art, m.id AS model_id, m.model_key, m.display_name,
-               m.cutting_mp, m.stitching_mp, m.assembly_mp
+               m.cutting_mp, m.stitching_mp, m.assembly_mp, m.stock_mp
         FROM ob_articles oa JOIN model m ON m.id = oa.model_id''').fetchall()
     out = {}
     for r in rows:
@@ -1432,7 +1476,10 @@ def _model_mp_map(conn):
     return out
 
 
-# 取數改接的三段 MP 欄名（與 model 表同名，_MP_SEGMENTS 是同一組）。
+# 編製表取數用的 MP 欄名對照。
+# ★刻意只有三段：編製表區塊 B 的欄就是「裁斷／針車／成型／协理给」，**沒有貼底欄**
+#   （貼底走大底課，是另一條）。Model 層本身是四段（M027 補了 stock_mp，見 _MP_SEGMENTS），
+#   兩者段數不同**不是矛盾**——一個是「Model 能填幾段」，一個是「編製表這張表顯示哪幾段」。
 _MP_SEG_OF = {'cutting': 'cutting_mp', 'stitching': 'stitching_mp', 'assembly': 'assembly_mp'}
 
 
@@ -1515,7 +1562,7 @@ def list_models():
     try:
         rows = conn.execute('''
             SELECT m.id, m.model_key, m.display_name, m.created_at,
-                   m.cutting_mp, m.stitching_mp, m.assembly_mp,
+                   m.cutting_mp, m.stitching_mp, m.assembly_mp, m.stock_mp,
                    (SELECT COUNT(*) FROM ob_articles a WHERE a.model_id = m.id) AS art_count
             FROM model m ORDER BY m.display_name, m.model_key
         ''').fetchall()

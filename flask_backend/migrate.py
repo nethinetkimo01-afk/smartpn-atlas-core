@@ -742,6 +742,21 @@ MIGRATIONS = [
             'ALTER TABLE model ADD COLUMN assembly_mp REAL',
         ]
     },
+    {
+        'id': 'M027',
+        'desc': ('MP 掛 Model 補第四段【貼底 stock_mp】（Jim 真機驗出 2026-07-31）：'
+                 'M026 只加了 C/S/A 三段，但舊的 `ob_epph` 一直是**四段**（cutting/stitching/assembly/**stock**）。'
+                 '缺這一段 → 貼底 MP 無處可填，Model 層永遠補不齊，使用者只能退回舊的鞋名+EOLR 層填。'
+                 '★D-25：stock_mp 與其餘三段同類——**源頭欄**（manager 人填、手填色底）；NULL＝未填（下游 fail-loud 指名），'
+                 '0 合法（該段真的 0 人）。**未填≠0**。'
+                 '★只加不改（R2 零丟值）：純加 1 欄到既有 model 表，不 ALTER/DROP 既有欄、不動任何資料列；'
+                 '既有列該欄一律 NULL（ADD COLUMN 無 DEFAULT）。'
+                 '★M 編號 M027：跨全分支機械盤點後未占用（R19 跨分支唯一；實得全 remote 最大 ＝ M026 於 aline-mp-on-model）。')
+        ,
+        'sql': [
+            'ALTER TABLE model ADD COLUMN stock_mp REAL',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):

@@ -2392,22 +2392,25 @@ def api_model_create():
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
-    # MP 掛在 Model（SPEC_bianche_IE §1）：建 Model 時可帶 C/S/A MP（源頭欄，未帶＝None 未填）
+    # MP 掛在 Model（SPEC_bianche_IE §1）：建 Model 時可帶**四段** MP（源頭欄，未帶＝None 未填）
     return jsonify(db.create_model(d.get('model_key', ''), d.get('display_name', ''), u.get('username', ''),
                                    cutting_mp=d.get('cutting_mp'), stitching_mp=d.get('stitching_mp'),
-                                   assembly_mp=d.get('assembly_mp')))
+                                   assembly_mp=d.get('assembly_mp'), stock_mp=d.get('stock_mp')))
 
 @app.route('/api/model/<int:model_id>/mp', methods=['PUT'])
 def api_model_set_mp(model_id):
-    """設 Model 的 C/S/A MP（源頭欄，manager 人填；SPEC_bianche_IE §1.4 Model 層 Edit）。
-    只更新有傳進來的段；負數/非數字 fail-loud 拒收。"""
+    """設 Model 的**四段** MP：裁斷／針車／成型／貼底（源頭欄，manager 人填；M026＋M027）。
+    只更新有傳進來的段；負數/非數字 fail-loud 拒收。
+    ★這是 IE 一覽「每個 Model 就地填 MP」的寫入端——寫的是該 **Model** 的欄，
+      同鞋名的其他 Model **一格都不會被動到**（三個 Model 各填各的）。"""
     err = _require_manager()
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
     return jsonify(db.set_model_mp(model_id, cutting_mp=d.get('cutting_mp'),
                                    stitching_mp=d.get('stitching_mp'),
-                                   assembly_mp=d.get('assembly_mp'), user=u.get('username', '')))
+                                   assembly_mp=d.get('assembly_mp'),
+                                   stock_mp=d.get('stock_mp'), user=u.get('username', '')))
 
 @app.route('/api/shoe_names', methods=['GET'])
 def api_shoe_names():
