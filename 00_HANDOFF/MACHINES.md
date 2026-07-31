@@ -115,6 +115,8 @@
 | Google Drive | ❌ **無**（2026-07-16 記載：無 `G:\`、無 `GoogleDriveFS.exe`、`Y:`/`Z:` 是公司網芳非 Drive）→ 結果出口只走本機桌面 |
 | **角色定位（2026-07-17 夜 本棒中樞裁）** | ★**非 r129 作業機**。r129 加固（`origin/r129-ops-hardening`／P-14）、deploy-pack、handoff.py(P-13) 皆在**機器 A（`user`）**發生並 push origin。**本機接手時：不得從規格重建（會分叉已稽核成果），全②類 hold，等中樞按排**（中樞分流 (b)）|
 | **`test_deploy_129_drill.py` 執行方法學（2026-07-18 本棒實得）** | ★**只能前景獨佔跑**：它起 `serve.py` 子程序並用 `os._exit(0)` 自我重啟，**背景任務追蹤會誤殺整棵樹**（本棒實得三次 `killed`/`hang`）；**兩輪 drill 並跑會互殺**（＝R26／FINDING-B「環境不獨佔就別開始跑」）。**前景獨佔一次即 97/97**。fixture 用 env 覆寫：`ATLAS_FIXTURE_DB`（機器 B 無 me129 快照，用 recon `atlas.db`）/`ATLAS_SIM_PORT=5800`/`ATLAS_OLD_TREE_REPO=C:\smartpn-atlas-core`；且需 `ATLAS_DRILL=1` 才跑 |
+| **`D:\smartpn-secrets\sandbox\me129_sandbox.db`** | 🔴 **不存在**（2026-07-31 A8-2 棒實得；`D:\smartpn-secrets` 下只有 `real_db_for_recon`／`a1_evidence`／`runner` 三個目錄）。**影響**：檔頭寫「環境：serve_sandbox_layout.py」的測試在本機**無法用預設路徑跑**——`test_sum_c2b_strict.py`（已於 A8-2 改吃 `SUMSTRICT_SRC` 環境變數，可指隔離複本）、`test_model_key_bianche.py`（**仍寫死**，且其 ③ 段需要「同鞋名異 Model」**真形狀**，recon 基材 `model` 列數 ＝ **0** → 該段整段不執行 ⇒ ④(a) 紅向**在本機無法複驗**）。★**不得捏造 Model 分組頂替**（＝系統自己對自己）|
+| **recon 基材與 sandbox 庫的形狀差異（2026-07-31 A8-2 實得，會讓斷言假紅）** | ① `actual_operators=''`（空字串）格數 ＝ **0**（sandbox 有 41）→ 「抽掉 `_ie_num` 必崩 header 19」測不出來；② **無 header 161**；③ `model` 列數 **0**；④ 建庫時間早於 `interlock_cut` 欄 → 需先跑 `database.init_db()` 自癒，否則 `get_ie_cell_data` 整支 `ok:False`；⑤ `ie_stage` **140 列 0 核可** → `get_ie_sum` 一律回 0，須先 `is_approved=1` 才比得下去 |
 | 已知事故 | **稽核 CLI（`claude.exe`）曾與該機 Windows 不相容** → `hub_audit.py` 起不動稽核員（fail-closed）。根因 ＝ native binary 套件 `@anthropic-ai\claude-code-win32-x64` 缺席；**已於該棒修復**（`claude --version` ＝ 2.1.212）。追認案 ＝ `PENDING_RELEASE` P-08 |
 
 ---

@@ -1,5 +1,179 @@
 ﻿# STATUS — 坑2／坑3 根治
 
+# A8-2-壞斷言先真紅再修（分支 `aline-mp-on-model`，2026-07-31）
+
+## 批目標
+
+中樞總單 A8 第 2 條、裁定②待修清單第 ④ 項：**兩條壞斷言先真紅一次再修**。
+「先真紅」不是形式——**沒真紅過的斷言，你不知道它是在測東西還是在裝樣子**。
+
+| 項 | 標的 | 本批處置 |
+|---|---|---|
+| ④(a) | `test_model_key_bianche.py` `caught = abs(fake_tot - fake_tot) < 1e-9`（恆真套套邏輯）| 原碼**已於 `79411d9` 修**（抽成同一支 `detect_pollution`）→ 本批**複驗**，結論見「★未驗項」|
+| ④(b) | lock 隔離 | **2026-07-28 已完成**（`test_auto_resume.py` 53/0，真紅實證有記載）→ 本批不重做 |
+| ④(c) | `test_sum_c2b_strict.py:108` 半條恆真（`test_doctrine_gate` 首跑機械抓到的第三個同病實例）| **本批做掉**：先真紅、再修、修後雙向突變實證 |
+
+## 測試環境（R9：寫在本段內，不外推）
+
+機器 **B（`nb-jim\jim`）**／**Python 3.14.6**／受稽 HEAD **`b3093d7`**。
+**隔離基材 ＝ recon 複本的複本**（`%TEMP%\a82_sub.db`，16003072 bytes）——
+`D:\smartpn-secrets\real_db_for_recon\atlas.db` → temp 一級複本 → 二級基材，
+**recon 本尊全程唯讀、零寫入**（`_a82_mksub.py` 內建「拒絕寫進 recon 目錄」斷言）。
+
+基材要動兩處才比得下去，**兩處都走產品自己的路徑，不手改 schema**（`_a82_mksub.py`）：
+
+1. `database.init_db()`（app 開機本來就跑的 schema 自癒）。**實得**：自癒前
+   `ie_process` **無** `interlock_cut` 欄 → 自癒後**有**。
+2. `UPDATE ie_stage SET is_approved=1`：**實得 140 列 0 核可 → 140 核可**；
+   `ie_process` 列數 **20434 不變**（只改旗標）。沿用 A1 取數改接批同一手法。
+
+## ★ ④(c) 先真紅：證明原斷言沒在測東西（實跑，不是讀原碼推論）
+
+原碼（`test_sum_c2b_strict.py:108`）：
+
+```python
+api_v = d0['stitching']['operators']
+good = abs(api_v - api_v) <= 0.02          # ← 同一個數跟自己比，恆真，且完全沒碰到比對器
+bad  = abs(api_v - (api_v + 1.0)) > 0.02
+rec("A ★紅向：逐格比對器對「灌錯一格(+1)」判不符（證 oracle 斷言非恆綠）", good and bad, …)
+```
+
+**兩種獨立破壞，各跑一次**（`_a82_redproof.py`，受檢的是**原檔本人**，一個字沒改，只換來源庫）：
+
+| 破壞方式 | 甲＝逐格比對器（80 格）| 乙＝受檢的那條「紅向」|
+|---|---|---|
+| 無（baseline 對照組）| 🟢 不符 **0/80** | 🟢 綠 |
+| **poisoned**：把 `database.get_ie_sum` 的 `stitching.operators` 灌錯（×3+1）| 🔴 不符 **32/80** | 🟢 **仍綠** |
+| **突變**：比對器放寬成永不判不符（`mism` 換聾子 list，單點）| 🟢 **假綠** 0/80 | 🟢 **仍綠** |
+
+**判讀**：乙宣稱「比對器抓得到灌錯一格」。比對器**真的被灌錯到 32 格對不上**時它不動；
+比對器**真的被拔牙**時它還是不動。**兩種破壞都咬不到 ＝ 它沒在測東西。**
+（baseline 那格是對照組：證明「甲本來會綠」，否則「灌錯後變紅」證不出因果。）
+
+## ★ ④(c) 修法與修後紅向實證
+
+修法與 `test_model_key_bianche.py` ③-1/③-4 **同一形狀**：取數（`collect_cells`）與判斷
+（`detect_mismatch`）分離，**真資料與注入資料跑同一支** `detect_mismatch`——
+真資料必須回「乾淨」，注入 +1 必須回「抓到**且指名該格**」。
+每格帶自己的容差與 null 政策（`api_req` 七格／`both_nul` 三格），**語意與修前逐字相同**
+（格數 80 不變、甲的判定結果不變）。另補一條**前提斷言**：找不到有實值的格就判紅
+（防「在比一堆 None」——A1 批踩過的坑#1）。
+
+**修後同樣兩種破壞各跑一次**：
+
+| 破壞方式 | 甲 | 乙（修後的新紅向）|
+|---|---|---|
+| 無（baseline）| 🟢 0/80 | 🟢 真資料不符 **0**、注入後不符 **1**、命中 `stitching.ops` **1** |
+| poisoned（API 灌錯 ×3+1）| 🔴 32/80 | 🔴 **紅** |
+| 突變（比對器永不判不符；`_a82_mutant.py` 單點，diff 僅 2 行）| 🟢 假綠 0/80 | 🔴 **紅**（注入後不符 0、命中 0）|
+
+★**修前在兩種破壞下都不紅，修後在兩種破壞下都紅**——這才叫「修出來的斷言有牙」，
+不是「調成永遠綠燈」（坑#3）。突變副本產生時**原檔 sha256 前後相同**（`df6a2fcff0f09c24`），
+即突變只寫在拋棄式副本，原檔一個位元沒動。
+
+**機械複核（閘門，非自評）**：`python test_doctrine_gate.py`
+→ **D1 違規 1 → 0**、總違規 **70 → 69**（餘 69 全是既有 D3「檔頭未交代側算基準／紅向」待補清單，
+與本批無關）；`test_sum_c2b_strict.py` **已從違規清單整個消失**。
+★**未改 `test_doctrine_gate.py` 一行**（D-32／R17）：`git diff origin/main..HEAD -- test_doctrine_gate.py` 為空。
+
+## 本批對 `test_sum_c2b_strict.py` 的完整實跑（不挑好看的報）
+
+`SUMSTRICT_SRC=<基材> LAYOUT_BASE=http://127.0.0.1:5511 python test_sum_c2b_strict.py`
+→ **7 綠 / 5 紅**（exit 1）。**5 紅全部是基材形狀差異，且修前同樣紅**：
+
+- 🔴 `A ★紅向：抽掉 _ie_num → header 19 必崩 TypeError` ——本基材 `actual_operators=''`
+  的格數 **實得 0**（sandbox 庫有 41），沒有空字串就崩不了。**修前跑同一基材同樣紅**（已實跑對照）。
+- 🔴 `B header 161 /api/ie/161/sum ok=False` 及其下游 3 條（六區塊渲染 2/3、DOM==API 2/3、
+  eolr 切換空清單）——基材**沒有 header 161**。
+- **本批未觸碰 `frontend_part` 一行**：`git diff -U0 -- test_sum_c2b_strict.py` 的 hunk 只落在
+  第 21 行（SRC）、69–160（A 段比對器）、252（`main` fail-loud），**B 段整段不在 diff 內**。
+
+**本批目標的三條全綠**：逐格 oracle 80 格 0 不符／前提（目標 header=86、值 45.406）／新紅向命中 1 格。
+
+## ★未驗項（據實記錄，不弱化判準；R6「測不出來就不要假裝測得出來」）
+
+**④(a) 的紅向無法在機器 B 複驗。** 實得：起隔離 server（5401，`env=test`）跑
+`test_model_key_bianche.py` → **5 綠 / 4 紅**，其中
+`前提-2 Model 表在場且非空` **實得 model 列數 = 0**、
+`①-0 同鞋名異 Model 的組數 = 0` → **③ 整段（含 ③-1／③-4，即 ④(a) 的兩條）根本沒執行**。
+根因＝該測試要的真形狀資產 `D:\smartpn-secrets\sandbox\me129_sandbox.db`
+**本機不存在**（機器差異，已回寫 `00_HANDOFF/MACHINES.md`）。
+
+- **不做的事**：**不捏造 Model 分組**來讓它跑得起來。那會變成「系統自己對自己」，
+  且「同鞋名異 Model」是**真形狀**才有的事實，捏出來的對照組證不了任何事。
+- **本批能舉證的部分**：原碼確已抽成**同一支** `detect_pollution`（③-1 真資料跑、③-4 注入跑），
+  且 `test_doctrine_gate` 對該檔 **D1／D2 皆 0**（機械判定，非自評）。
+- **仍未舉證的部分**：它的紅向**在本機沒有真紅過一次**。原批 `79411d9` 的 18/18 是**當時**的證據，
+  本棒**無法複核**。→ **列 `PENDING_RELEASE`，請中樞指定在有該資產的機器上複跑。**
+
+## ★順帶抓到的真缺陷（本批未修，避免夾帶；列 `PENDING_RELEASE`）
+
+**`get_ie_sum` 把 `get_ie_cell_data` 的失敗吞成「0 人」。** 實得（`interlock_cut` 欄缺席時）：
+
+```
+get_ie_cell_data(86,'stitching',120) → {'ok': False, 'error': 'no such column: interlock_cut'}
+get_ie_sum(86,120)                   → ok=True，cutting/stitching/assembly ops 全 = 0.0
+```
+
+`get_ie_sum` 只讀 `cell.get('zones', [])`，**從不看 `cell['ok']`** → DB 出錯時畫面顯示
+**「0 人」而不是報錯**，而「0 人」與「真的沒人」在畫面上長得一模一樣（D-42 同一形狀：空被讀成沒有）。
+**本批不順手修**（那是 `database.py`，會讓一個測試批夾帶產品修改）→ 排 `PENDING_RELEASE`。
+★ 同時這也證實了既有 **BUG-0**（`interlock_cut` 以 ad-hoc `ALTER` 加入而**未收進 `MIGRATIONS`**）
+**在真基材上會實際發作**，不是紙上風險。
+
+## leak-scan（R9：寫在本段內；★commit **前**掃工作樹）
+
+`set ATLAS_LEAK_VOCAB=D:\smartpn-secrets\leak_vocab.txt && python _i2_scan.py` → **exit 0**。
+取樣時點＝**本段文字尚未 commit 時掃工作樹**（commit 後補掃只證明已進 repo 的 sha 乾淨，
+涵蓋不到本段自己即將進 repo 的文字）。
+
+**先自測（紅向）再報 0**——四條全綠，缺一條「0 hit」就與「根本沒在掃」長得一樣：
+
+- ① 中文檔名探針 `_i2自測探針_中文檔名.tmp` 植入詞庫命中詞 → **hits = 1**
+- ② ASCII 檔名探針同樣植入 → **hits = 1**
+- ③ `worktree_paths()` 有列出兩個探針 **2/2**（列舉不到＝永遠掃不到，這條專門否證「假 0」）
+- ④ 連同全樹一起掃（探針還在時）→ **hits = 2**。掃完探針立即刪除。
+
+**正式掃：待掃 13 檔，總 hits ＝ 0，逐檔全 0**。★**清單裡看得到承載本段文字的
+`STATUS.md` 本身且為 0**（舉證主體可指認）：
+`STATUS.md=0`、`00_HANDOFF/MACHINES.md=0`、`CLAUDE.md=0`、`HUB_PROTOCOL.md=0`、
+`test_sum_c2b_strict.py=0`、`_a82_mksub.py=0`、`_a82_mutant.py=0`、`_a82_mutant_old.py=0`、
+`_a82_redproof.py=0`、`00_HANDOFF/CURRENT_STATE.md=0`、
+`00_HANDOFF/SPEC_MP掛Model_修正規格書.md=0`、`00_HANDOFF/編製表系統_完整規劃書.md=0`、
+`auto_run.py=0`（**三個中文檔名的檔都在清單內**，且由自測①③證明中文路徑真的掃得到）。
+
+★**本段留在 repo 的真檔衍生值是掃過的**：`header=86`、`45.406`、`24.98`、`116.4165`、
+`20434`、`140` 這些數字就在 `STATUS.md` 裡，而該檔**確實在被掃的清單中且為 0**——
+即詞庫（279 詞）判定它們不屬敏感詞（非 ART 料號、非鞋型名）。真正的敏感內容
+（真 ART／真鞋型名）**只存在於 temp 下的隔離基材與執行時主控台**，測試碼與本文件皆不含。
+
+## branch + commit（R9：自給自足，不外推）
+
+- branch **`aline-mp-on-model`**；範圍判準 `git rev-list --reverse origin/main..aline-mp-on-model`；
+  tip 一律當場 `git rev-parse --short aline-mp-on-model` 取（**本列永遠不等於 tip**）。
+- 本批受稽起點 HEAD ＝ **`b3093d7`**（A8-1 段最後一顆）。
+- **未併 main、未推 release、未碰 129。**
+- **分流＝②類**（含 `.py` 變更）→ 排 `PENDING_RELEASE`，**不自行 merge**。
+
+## 可複跑的舉證器（本批新增，供下一棒/稽核員複核，非閘門）
+
+| 檔 | 作用 |
+|---|---|
+| `_a82_mksub.py` | 造隔離基材（init_db 自癒 ＋ ie_stage 核可）；內建拒寫 recon 本尊 |
+| `_a82_redproof.py` | 對照實驗器：`baseline` / `poisoned` 兩情境，印甲乙丙三條的綠紅 |
+| `_a82_mutant.py` | 對**修後**版單點突變（比對器永不判不符），印原檔 sha 前後相同 |
+| `_a82_mutant_old.py` | 對**修前**版（取自 `git HEAD`）施同語意突變，作對照組 |
+
+★ 這四支**都不含任何判定邏輯的替代品**——綠紅一律由受檢檔自己的 `rec()` 決定；
+它們只負責「換基材、注入破壞、把結果並排印出來」。**閘門本體一格未動**：
+`git diff --stat origin/main..HEAD -- test_doctrine_gate.py data_leak_gate.py hub_audit.py
+hub_gate.py breaker_gate.py handoff.py ie_ver_a0_verify.py` → 輸出為空。
+
+## 下一步
+
+A2 合併鍵拿掉 FOB（**先出改前／改後對照表**再改）→ A3 三層 CRUD → A4~A6 滿載率機台版
+→ A7 製令活來源 → 編製表九段逐格對六月 oracle → 新手三分鐘。
+
 # A8-1-六月訂單對帳（分支 `aline-mp-on-model`，2026-07-31）
 
 ## 批目標
@@ -5744,6 +5918,9 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | # | 動作 | 狀態 |
 |---|---|---|
+| **P-37** 🆕🐞 | **`get_ie_sum` 把 `get_ie_cell_data` 的失敗吞成「0 人」→ 修復排隊**（A8-2 棒實得，**本批未順手修**，避免測試批夾帶產品修改）| 實得：`get_ie_cell_data(86,'stitching',120)` 回 `{'ok': False, 'error': 'no such column: interlock_cut'}`，同一時刻 `get_ie_sum(86,120)` 回 **`ok=True` 且三段 ops 全 `0.0`**。根因＝`get_ie_sum` 只讀 `cell.get('zones', [])`，**從不看 `cell['ok']`** → DB 一出錯畫面就顯示「0 人」，而「0 人」與「真的沒人」**畫面上一模一樣**（D-42 同形：空被讀成沒有）。★連帶證實既有 **BUG-0**（`interlock_cut` 以 ad-hoc `ALTER` 加入、**未收進 `MIGRATIONS`**）**在真基材上會實際發作**，非紙上風險。動 `database.py` → ②類 |
+| **P-36** 🆕⚖️ | **請中樞指派：④(a) 的紅向需在「有 `me129_sandbox.db` 的機器」複驗**（機器 B 做不到，**非本棒偷懶**）| A8-2 棒實跑 `test_model_key_bianche.py`（隔離 5401、`env=test`、基材＝recon 複本）→ **5 綠 / 4 紅**，其中 `前提-2 model 列數 = 0`、`①-0 同鞋名異 Model 組數 = 0` ⇒ **③ 整段（含 ③-1／③-4 ＝ ④(a) 兩條）根本沒執行**。原碼已抽成同一支 `detect_pollution`、`test_doctrine_gate` 對該檔 **D1/D2 皆 0**（機械判定），**但它的紅向在本機沒真紅過一次**。★**本棒拒絕捏造 Model 分組頂替**（會變成系統自己對自己，且「同鞋名異 Model」是真形狀才有的事實）。原批 `79411d9` 的 18/18 是**當時**證據，本棒無法複核 |
+| **P-35** 🆕⚙️ | **A8-2 壞斷言先真紅再修 → merge main**（中樞總單 A8 第 2 條／裁定②待修 ④；分支 `aline-mp-on-model`，受稽起點 `b3093d7`）| 修 `test_sum_c2b_strict.py:108` 半條恆真（`abs(x-x)`）：抽成**同一支** `detect_mismatch`，真資料判乾淨＋注入 +1 必須抓到**且指名該格**，另補「非空比對」前提斷言。**雙向突變實證**：修前在「API 灌錯 32/80」與「比對器拔牙」**兩種破壞下都不紅**；修後**兩種都紅**。突變只寫拋棄式副本（原檔 sha256 前後同為 `df6a2fcff0f09c24`）。機械複核 `test_doctrine_gate` **D1 1→0**、總違規 **70→69**、該檔從清單消失；**閘門本體零觸碰**（`git diff origin/main..HEAD -- test_doctrine_gate.py data_leak_gate.py hub_audit.py hub_gate.py breaker_gate.py handoff.py ie_ver_a0_verify.py` 空）。含 `.py` → ②類。**未 merge main／未推 release／未碰 129**。詳見文首 A8-2 段（含未驗項與基材差異逐條） |
 | **P-31** 🆕🎨 | **版面通則套 `allocation.html`（勾選分配表）→ merge main**（中樞總單 item#5 首頁；分支 `layout-allocation-m5`，自 main `0d655a4`；碼 `af4f761`、測試 `19c67ba`）| **稽核 ✅ PASS 全票 A1–A7（第4輪過；前3輪 A3/A4/A5/A1 逐項判紅逐項修，一格未降）**。頁面級 USER-SIM `test_layout_allocation.py` **11/11 綠**（真瀏覽器量：333 個 `.col-num` ±0 全等=64px／免橫捲 body溢出0／縮放80·100·150%→51.19·64·96px 同級spread0；三斷言各附紅向：①161.91px②解裁切撐800px得body溢出929px③137.5px；A4-a 語意對位＋A4-b 改版前後#content 4122字逐字相同）。leak 機械枚舉 `GRAND_TOTAL_HITS=0`。含 `.html` → 分流②。**未 merge main／未推 release／未碰 129／未動本尊 5000**（隔離 5401 env=test 驗訖）。**與 P-29/P-30 解耦**（那兩批只碰 ds04.html）。item#5 剩餘 ds04（待 P-29 疊做）/bianche（回歸風險另評估）|
 | **P-32** 🆕🐞 | **Model CRUD 補全 Edit/Delete＋新增即現 → 併一次性大包 item 1**（中樞紅字令 2026-07-27，Jim 撞斷點；分支 `model-chain-fix`；碼 `a1ef97d`／測試 25/25 顆 `26e46c7`）| **CRUD 四腿全鏈 USER-SIM `test_model_crud_chain.py` 25/25 綠**（每腿實跑前後轉換紅向：新增前後 False→True／新增即現刷新 False→True／被使用控制組 203→203 未動／改名舊消新現／刪除目標消失手足存活；**零損失驗本批真動表**：ob_articles 588→588、model 計數 684＝684+1−1、ie_process 10295·46948.2851 不變；前端真點零 pageerror）。斷點定論（反臆測律）：最新碼 create/list/transfer 本就通→**功能缺口非版本舊**：無可見 Model 列表＋edit/delete 未實作。含 `.py`（新端點 PUT/DELETE）+`.html`→②類。leak `GRAND_TOTAL_HITS=0`。**未 merge main／未碰 129／未動本尊 5000**（隔離 5401 env=test 驗訖）。CRUD 全鏈已入 D-57 硬關卡 |
 | **P-33** 🆕🐞 | **SUM_C2B 六區塊空字串致 500 崩潰修復 → 併一次性大包**（中樞嚴格自測發現，D-57 當場修；分支 `sum-c2b-numeric-fix`，碼 `eb26566`／⑥全庫diff `2f16b71`）| **`test_sum_c2b_numeric.py` 9/9 綠**：真形狀 actual_operators 有 41 列＝空字串 → 原 `get_ie_sum` `zone_ops+=''` 崩潰回 500（released a2e2e9d/本尊5000 同炸）；修＝`_ie_num` 把 ''/非數字視同缺值。全庫 198 header 零崩潰／header19 六區塊完整+大底課留白／★紅向 _ie_num換identity→必崩潰(雙向)／逐格對側算 assembly 33==33／**⑥全庫before/after深比對：196未崩全等·2 crash→ok·0改動**（不改算對值的普遍舉證）／迴歸 test_sum_c2b_blocks 17/0。含 `.py`→②類。leak `GRAND_TOTAL_HITS=0`。**未 merge main／未碰 129／未動本尊 5000**。★SUM 通過「零 500」關卡的必要修復 |

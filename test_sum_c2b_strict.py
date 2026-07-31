@@ -18,7 +18,10 @@ except Exception: pass
 BASE = os.environ.get('LAYOUT_BASE', 'http://127.0.0.1:5511')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FB = os.path.join(ROOT, 'flask_backend')
-SRC = r'D:\smartpn-secrets\sandbox\me129_sandbox.db'
+# ★ A8-2：來源庫改走環境變數（預設仍是原路徑，行為不變）。
+#   理由＝跨機可複跑：機器 B（jim-Acer）**沒有** me129_sandbox.db，寫死路徑等於這支測試
+#   在該機永遠跑不了，證據也就沒人能複核。缺件時 main() 會**指名缺哪個變數／哪個路徑**。
+SRC = os.environ.get('SUMSTRICT_SRC', r'D:\smartpn-secrets\sandbox\me129_sandbox.db')
 R = []
 def rec(n, ok, d=''):
     R.append((n, bool(ok))); print(f"  {'[OK]' if ok else '[RED]'} {n}" + (f"　— {d}" if d else '')); return bool(ok)
@@ -63,33 +66,69 @@ def api_oracle_part():
 
     hids = [r['header_id'] for r in c.execute(
         "SELECT header_id FROM ie_process GROUP BY header_id ORDER BY COUNT(*) DESC LIMIT 8")]
-    mism = []; cells = 0
-    for h in hids:
+
+    # ══ A8-2 修（中樞待修④，2026-07-31）：原本的「紅向」是半條恆真 ═══════════════════
+    #  原碼：good = abs(api_v - api_v) <= 0.02   ← 同一個數跟自己比，恆真，**且完全沒碰到比對器**
+    #  真紅舉證（實跑，不是讀原碼推論）：把 database.get_ie_sum 的 stitching.operators
+    #  灌錯（×3+1）→ 逐格比對器判 **32/80 不符**（真的紅了），而那條「紅向」**依然綠**。
+    #  ⇒ 它宣稱「比對器抓得到灌錯一格」，比對器真的被灌錯時它卻不動 ＝ 沒在測東西。
+    #
+    #  修法（與 test_model_key_bianche.py ③-1/③-4 同一形狀）：把判準抽成**同一支偵測器**
+    #  `detect_mismatch`，真資料跑一次（必須回「乾淨」）、注入過的資料跑**同一支**（必須回「抓到」）。
+    #  這樣一來，若有人把偵測器放寬成永遠不判不符，**下面那條紅向會立刻變紅**——原版不會。
+    #  取數(collect_cells)與判斷(detect_mismatch)分離：注入只動期望值，不動取數路徑。
+    #
+    #  每格帶自己的容差與 null 政策，語意與修前逐字相同：
+    #    'api_req'  ── api 為 None 即判不符（ops/tct/群組 mp 七格）
+    #    'both_nul' ── 兩邊 null 狀態需一致，皆非 null 才比值（pph 三格）
+    def collect_cells(h):
+        """只取數不判斷：回傳 {格名: (api值, oracle期望值, 容差, null政策)}；取不到回 None。"""
         d = db.get_ie_sum(h, 120)
-        if not d.get('ok'): continue
+        if not d.get('ok'): return None
         eol = d['eolr']
-        checks = {
-            'stitching.ops': (d['stitching']['operators'], oracle_actual_ops(h, 'stitching')),
-            'assembly.ops':  (d['assembly']['operators'],  oracle_actual_ops(h, 'assembly')),
-            'cutting.ops':   (d['cutting']['operators'],    oracle_cutting_ops(h)),
-            'stitching.tct': (d['stitching']['tct_sum'],   oracle_tct(h, 'stitching')),
-            'assembly.tct':  (d['assembly']['tct_sum'],    oracle_tct(h, 'assembly')),
+        cm = {
+            'stitching.ops': (d['stitching']['operators'], oracle_actual_ops(h, 'stitching'), 0.02, 'api_req'),
+            'assembly.ops':  (d['assembly']['operators'],  oracle_actual_ops(h, 'assembly'),  0.02, 'api_req'),
+            'cutting.ops':   (d['cutting']['operators'],   oracle_cutting_ops(h),             0.02, 'api_req'),
+            'stitching.tct': (d['stitching']['tct_sum'],   oracle_tct(h, 'stitching'),        0.02, 'api_req'),
+            'assembly.tct':  (d['assembly']['tct_sum'],    oracle_tct(h, 'assembly'),         0.02, 'api_req'),
         }
-        for k, (api, ora) in checks.items():
-            cells += 1
-            if api is None or abs(api - ora) > 0.02: mism.append((h, k, api, ora))
         # pph 公式：pph == round(eolr/ops,3)（ops>0）
         for seg in ('cutting', 'stitching', 'assembly'):
-            ops = d[seg]['operators']; pph = d[seg]['pph']; cells += 1
-            exp = round(eol / ops, 3) if ops else None
-            if (pph is None) != (exp is None) or (pph is not None and abs(pph - exp) > 0.01):
-                mism.append((h, seg + '.pph', pph, exp))
-        # block4 csa.mp == cutting+stitching+assembly ops；csa.pph == eolr/csa.mp
-        csa = d['groups']['csa']; cut_st = d['groups']['cut_stitch']; cells += 2
-        csa_ora = round(d['cutting']['operators'] + d['stitching']['operators'] + d['assembly']['operators'], 4)
-        if csa['mp'] is None or abs(csa['mp'] - csa_ora) > 0.02: mism.append((h, 'csa.mp', csa['mp'], csa_ora))
-        cs_ora = round(d['cutting']['operators'] + d['stitching']['operators'], 4)
-        if cut_st['mp'] is None or abs(cut_st['mp'] - cs_ora) > 0.02: mism.append((h, 'cut_stitch.mp', cut_st['mp'], cs_ora))
+            ops = d[seg]['operators']
+            cm[seg + '.pph'] = (d[seg]['pph'], round(eol / ops, 3) if ops else None, 0.01, 'both_nul')
+        # block4 csa.mp == cutting+stitching+assembly ops；cut_stitch.mp == cutting+stitching
+        cm['csa.mp'] = (d['groups']['csa']['mp'],
+                        round(d['cutting']['operators'] + d['stitching']['operators']
+                              + d['assembly']['operators'], 4), 0.02, 'api_req')
+        cm['cut_stitch.mp'] = (d['groups']['cut_stitch']['mp'],
+                               round(d['cutting']['operators'] + d['stitching']['operators'], 4),
+                               0.02, 'api_req')
+        return cm
+
+    def detect_mismatch(h, cm, perturb_key=None, delta=1.0):
+        """★唯一判準（真資料與注入資料跑的是這同一支）。
+        perturb_key 非 None ＝ 把該格的期望值 +delta 再比，模擬「灌錯一格」。"""
+        bad = []
+        for k, (api, ora, tol, pol) in cm.items():
+            if k == perturb_key and ora is not None:
+                ora = ora + delta
+            if pol == 'both_nul':
+                if (api is None) != (ora is None):
+                    bad.append((h, k, api, ora)); continue
+                if api is not None and abs(api - ora) > tol:
+                    bad.append((h, k, api, ora))
+            else:
+                if api is None or abs(api - ora) > tol:
+                    bad.append((h, k, api, ora))
+        return bad
+
+    mism = []; cells = 0; cellmaps = {}
+    for h in hids:
+        cm = collect_cells(h)
+        if cm is None: continue
+        cellmaps[h] = cm; cells += len(cm)
+        mism += detect_mismatch(h, cm)
     rec("A 逐格 oracle：block2 三段 ops/tct + pph 公式 + block4 群組 mp，多 header 全對", not mism,
         f"header={len(hids)}　格數={cells}　不符={len(mism)}　{mism[:3]}")
 
@@ -103,11 +142,21 @@ def api_oracle_part():
         and d['groups']['csa']['mp'] is not None,
         f"側算 stf 人數={round(row['ops'],2)} 端點 stf ops={d['stf']['operators']} csa.mp={d['groups']['csa']['mp']}")
 
-    # ★紅向：oracle 比對器抓得到「灌錯一格」——同一 (api, oracle) 對，若期望被擾動 +1，同一判準必判不符（證非恆綠）
-    d0 = db.get_ie_sum(hids[0], 120)
-    api_v = d0['stitching']['operators']; good = abs(api_v - api_v) <= 0.02; bad = abs(api_v - (api_v + 1.0)) > 0.02
-    rec("A ★紅向：逐格比對器對「灌錯一格(+1)」判不符（證 oracle 斷言非恆綠）", good and bad,
-        f"對(diff0)判符={good}　錯(diff1.0)判不符={bad}")
+    # ★紅向（A8-2 修後版）：**跑同一支 detect_mismatch**——真資料回「乾淨」、注入資料回「抓到」。
+    #   修前是 `abs(api_v - api_v) <= 0.02`：同一個數跟自己比、恆真、沒碰到比對器（真紅舉證見上方註解）。
+    PK = 'stitching.ops'
+    tgt = next((h for h in hids if h in cellmaps and cellmaps[h][PK][0] is not None), None)
+    rec("A ★前提：找得到一個 %s 有實值的 header（沒有就是在比一堆 None，下一條證不了任何事）" % PK,
+        tgt is not None and cells > 0,
+        f"目標 header={tgt}　值={cellmaps.get(tgt, {}).get(PK, (None,))[0]}　總比對格數={cells}")
+    if tgt is not None:
+        clean = detect_mismatch(tgt, cellmaps[tgt])                      # 同一支：真資料
+        caught = detect_mismatch(tgt, cellmaps[tgt], perturb_key=PK)     # 同一支：注入 +1
+        hit = [x for x in caught if x[1] == PK]
+        rec("A ★紅向：**同一支** detect_mismatch 對真資料判乾淨、對「灌錯一格(+1)」判不符且指名該格"
+            "（偵測器被放寬成永不判不符 → 本條立刻紅）",
+            not clean and len(hit) >= 1,
+            f"真資料不符={len(clean)}　注入後不符={len(caught)}　其中命中 {PK}={len(hit)} {hit[:1]}")
 
     # ★紅向（本批自含，不轉引他批）：抽掉 _ie_num（換 identity）→ 曾含空字串的 header 19 必崩（證邊界修復是本體）
     orig = db._ie_num; db._ie_num = lambda v: v; crashed = False
@@ -200,7 +249,12 @@ def frontend_part():
 
 def main():
     if not os.path.isfile(SRC):
-        print('[X] 找不到真形狀庫（本機才有）'); return 2
+        # ★ A8-2：fail-loud 要**指名缺什麼**（「有炸」≠「fail-loud」）——否則讀的人不知道要去補哪一件
+        print('[X] 找不到真形狀來源庫：%r' % SRC)
+        print('    缺的是：一個真形狀 .db。預設路徑 D:\\smartpn-secrets\\sandbox\\me129_sandbox.db '
+              '**只有部分機器有**（機器 B／jim-Acer 沒有）。')
+        print('    改指他庫：set SUMSTRICT_SRC=<隔離複本路徑>（★絕不可指 recon 本尊或正式庫）。')
+        return 2
     api_oracle_part()
     try: frontend_part()
     except Exception as e:
