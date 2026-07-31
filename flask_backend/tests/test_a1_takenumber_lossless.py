@@ -95,12 +95,25 @@ def main():
         return _summary()
     before = json.load(open(SNAP, encoding='utf-8'))
 
+    def detail_rows():
+        d = db.get_bianzhi_detail(before['month'])
+        # lean 在群組層、MP 在 model 層 → 攤平時把 lean 帶下來（對列的鍵要用到）
+        return {'rows': [dict(m, lean=lg['lean'])
+                         for lg in d.get('leans', []) for m in lg.get('models', [])]}
+
     SEGS = ('cutting', 'stitching', 'assembly')
-    for tag, fn, keyf in (
+    # (區段, 取數, 對列的鍵, 改前主欄名, 改後 legacy 欄名)
+    for tag, fn, keyf, oldk, newk in (
             ('csa', lambda: db.get_bianche_csa_data(before['month']),
-             lambda r: (r['lean'], r['model_name'], r['arts'])),
+             lambda r: (r['lean'], r['model_name'], r['arts']),
+             '%s_ie_mp', '%s_legacy_ie_mp'),
             ('bianche', lambda: db.get_bianche_data(before['month']),
-             lambda r: (r['lean'], r['art']))):
+             lambda r: (r['lean'], r['art']),
+             '%s_ie_mp', '%s_legacy_ie_mp'),
+            # ★畫面主表（Jim 真正看到的那張）——改前主欄就叫 cutting/stitching/assembly
+            ('detail', detail_rows,
+             lambda r: (r['lean'], r['model_name'], r['arts']),
+             '%s', '%s_legacy')):
         b_rows = before.get(tag, {}).get('rows', [])
         a_rows = fn().get('rows', [])
         ck('2-%s-1 列數改接前後相同（沒有列被弄丟或多出來）' % tag,
@@ -108,7 +121,7 @@ def main():
         b_map = {}
         for r in b_rows:
             b_map.setdefault(keyf(r), []).append(r)
-        cells = mism = missing = 0
+        cells = mism = missing = real = 0     # real ＝ 改前非 None 的格＝**實質**比對
         samples = []
         for i, ar in enumerate(a_rows):
             k = keyf(ar)
@@ -118,9 +131,11 @@ def main():
                 continue
             br = cand[min(i, len(cand) - 1)] if len(cand) > 1 else cand[0]
             for seg in SEGS:
-                old = br.get('%s_ie_mp' % seg)          # 改前的主欄＝舊算法值
-                new = ar.get('%s_legacy_ie_mp' % seg)   # 改後它應該原封不動在 legacy 欄
+                old = br.get(oldk % seg)          # 改前的主欄＝舊算法值
+                new = ar.get(newk % seg)          # 改後它應該原封不動在 legacy 欄
                 cells += 1
+                if old is not None:
+                    real += 1
                 if (old is None) != (new is None) or (
                         old is not None and abs(float(old) - float(new)) > 1e-9):
                     mism += 1
@@ -129,11 +144,14 @@ def main():
         ck('2-%s-2 每一列都對得上（無孤兒列）' % tag, missing == 0, '對不上 %d 列' % missing)
         ck('2-%s-3 ★逐格：改前主欄值全數原封不動保存在 legacy 欄' % tag,
            mism == 0 and cells > 0,
-           '比對 %d 格／不符 %d 格%s' % (cells, mism, ('　例：%s' % (samples,)) if samples else ''))
-        nn = sum(1 for r in b_rows if r.get('cutting_ie_mp') is not None)
-        ck('2-%s-4 ★改前確實有非空值可對（否則上一條在比一堆 None）' % tag,
-           nn > 0 or tag == 'bianche',
-           '改前 cutting 非 None 列數 %d' % nn)
+           '比對 %d 格（其中實質 %d 格）／不符 %d 格%s'
+           % (cells, real, mism, ('　例：%s' % (samples,)) if samples else ''))
+        # ★空比對防線：None 對 None 也會「相符」。實質格數 0 ＝ 上一條在比一堆 None，
+        #   那它就不是證據。此時判紅，並要求換一份有鎖定版 IE 的快照重跑。
+        ck('2-%s-4 ★★實質比對格數 > 0（None 對 None 不算對過帳）' % tag, real > 0,
+           '實質 %d／總 %d 格%s' % (real, cells,
+                                    '　← 這份快照在此區段是空比對，換有鎖定版 IE 的快照重跑'
+                                    if real == 0 else ''))
 
     return _summary()
 

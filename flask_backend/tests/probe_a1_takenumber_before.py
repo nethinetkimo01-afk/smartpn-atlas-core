@@ -83,6 +83,25 @@ def main():
     # ★快照內含真 ART／真鞋型名 → **預設寫到 repo 外**（寫進 tests/ 會被順手 git add，
     #   而 leak gate 是 push 前才擋，那時已經在 commit 歷史裡了）。
     import tempfile
+    # 畫面主表（Jim 真正看到的那張）——改前它的 C/S/A 鍵名是 cutting/stitching/assembly
+    det = db.get_bianzhi_detail(a.month)
+    dms = [m for lg in det.get('leans', []) for m in lg.get('models', [])]
+    print('\n=== get_bianzhi_detail(%s) ok=%s 列=%d' % (a.month, det.get('ok'), len(dms)))
+    snap['detail'] = {'n_rows': len(dms),
+                      'rows': [{'lean': lg['lean'], 'model_name': m['model_name'],
+                                'arts': m['arts'], 'has_locked': m.get('has_locked'),
+                                'cutting': m.get('cutting'), 'stitching': m.get('stitching'),
+                                'assembly': m.get('assembly'),
+                                'cutting_legacy': m.get('cutting_legacy'),
+                                'stitching_legacy': m.get('stitching_legacy'),
+                                'assembly_legacy': m.get('assembly_legacy'),
+                                'total_k': m.get('total_k'),
+                                'mp_source': m.get('mp_source')}
+                               for lg in det.get('leans', []) for m in lg.get('models', [])]}
+    nn_d = sum(1 for m in dms if m.get('cutting') is not None)
+    print('主表 cutting 非 None 列數 =%d / %d｜has_locked 為真 =%d' % (
+        nn_d, len(dms), sum(1 for m in dms if m.get('has_locked'))))
+
     out = a.out or os.path.join(tempfile.gettempdir(), '_a1_snap_%s.json' % a.tag)
     with open(out, 'w', encoding='utf-8') as f:
         json.dump(snap, f, ensure_ascii=False, indent=1)

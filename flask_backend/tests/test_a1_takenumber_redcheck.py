@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 r"""A1 取數改接【紅向實證：突變注入】——稽核 A3 要求的那一項。
 
 主測試 `test_a1_takenumber_rewire.py` 曾真紅 20 條，但那批紅是**測試自己的缺陷**造成的
@@ -35,6 +35,7 @@ def main():
     shutil.copy2(src, work)
     os.environ['ATLAS_DB'] = work
     import database as db
+    import generate_bianche as gb
     import migrate
     c = db.get_conn(); migrate.apply_all(c); c.close()
     MONTH = '2026-06'
@@ -91,6 +92,11 @@ def main():
             'D 未填的段 → None 不是 0': bool(r1b) and r1b['stitching_ie_mp'] is None,
             'E 未填 → 合計也 None（不假算）': bool(d1b) and d1b['total_k'] is None,
             'F 畫面主取數同樣吃 Model': bool(d1) and d1['cutting'] == 11.0,
+            # 第四個改接點：xlsx 匯出。它走 get_model_mp_for_art（與畫面不同的入口），
+            # 所以打壞畫面那條路的突變不會動到它 —— 必須有自己的紅向。
+            'G xlsx 匯出與畫面同源(11/22/33)': gb.get_ob_mp(I1['art']) == (11.0, 22.0, 33.0),
+            'H 未掛 Model 的 ART 匯出回 None（留白不填 0）': (
+                UA is None or gb.get_ob_mp(UA) is None),
         }
 
     print('\n【0】未突變：全部性質應成立（前提，否則後面在比爛）')
@@ -99,6 +105,7 @@ def main():
         ck('0-%s' % k, v)
 
     orig_for, orig_map = db._model_mp_for, db._model_mp_map
+    orig_gm = db.get_model_mp_for_art
 
     MUTS = [
         ('MUT-1 未掛 Model 時靜默填 0（最像「看起來正常」的壞法）',
@@ -121,11 +128,20 @@ def main():
          lambda: setattr(db, '_model_mp_map', lambda conn: (
              lambda m: {a: list(m.values())[0] for a in m} if m else m)(orig_map(conn))),
          ['B 異 Model 值不同(77)']),
+        # ★第四個改接點的專屬紅向：xlsx 匯出走 get_model_mp_for_art，
+        #   前四個突變都打不到它 —— 沒有這一條，匯出這條路等於沒被守。
+        ('MUT-5 xlsx 匯出退回「不管掛沒掛都給一組值」（舊 ob_epph 那種行為）',
+         lambda: setattr(db, 'get_model_mp_for_art', lambda art: {
+             'model_id': 0, 'model_key': 'FAKE', 'display_name': '',
+             'cutting_mp': 1.0, 'stitching_mp': 1.0, 'assembly_mp': 1.0}),
+         ['G xlsx 匯出與畫面同源(11/22/33)',
+          'H 未掛 Model 的 ART 匯出回 None（留白不填 0）']),
     ]
 
     for title, apply_mut, should_red in MUTS:
         print('\n【突變】%s' % title)
         db._model_mp_for, db._model_mp_map = orig_for, orig_map
+        db.get_model_mp_for_art = orig_gm
         apply_mut()
         try:
             got = assertions()
@@ -134,6 +150,7 @@ def main():
             print('  （突變下取數拋例外：%s → 視為全紅）' % e)
         finally:
             db._model_mp_for, db._model_mp_map = orig_for, orig_map
+        db.get_model_mp_for_art = orig_gm
         reds = [k for k, v in got.items() if not v]
         for want in should_red:
             ck('  ↳ 「%s」在此突變下真的紅了' % want, want in reds,
