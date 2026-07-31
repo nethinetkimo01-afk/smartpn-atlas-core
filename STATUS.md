@@ -42,7 +42,9 @@ A1 的結構、CRUD、畫面已在前三顆 commit 落地；本批補的是最�
 
 ## 零損失斷言（A4；改接讓 431/434 列主欄變 None，必須證明是「換來源」不是「弄丟值」）
 
-`flask_backend/tests/test_a1_takenumber_lossless.py` **15 綠 / 0 紅**：
+`flask_backend/tests/test_a1_takenumber_lossless.py` **18 綠 / 0 紅**
+（＝上節「各項綠紅」列的同一個數字；本批已因這種兩處不同步被稽核擋過一次，
+故**每支測試的計數在本段只認一個權威值**，改一處就全段掃一次）：
 
 - **五項基準**對 repo 外期望檔 `baseline_expect.json`（實得＝期望）：
   `ie_process` **20434** 列、Σ`standard_time` **553536.161777**、Σ`actual_operators` **76357.189704**、
