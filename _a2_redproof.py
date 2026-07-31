@@ -15,6 +15,8 @@
 | 突變②：把 `is_out` 從 `gkey` 拿掉（只留 Model）| **必須紅**，且紅在破壞B（外包）那條 |
 | 突變③：`fob_csa` 拿群內其中一顆的值冒充整列 | **必須紅在 §2⑥**（混值列該給 None），且 **§2⑦ 仍綠** |
 | 突變④：`fob_csa` 恆為 None | **必須紅在 §2⑦**（同值列該給值），且 **§2⑥ 仍綠** |
+| 突變⑤：舊群鍵回退**整段抽掉** | **必須紅在 §4「舊值被沿用」**（＝改鍵後人填的值安靜消失）|
+| 突變⑥：回退**不設防**（抓到就沿用）| **必須紅在 §4 紅向「對到多列時不猜」**（＝拿一個值去猜整列）|
 
 ★③④**必須成對**：只有 ⑥ 時「恆為 None」的爛實作也會綠；只有 ⑦ 時「永遠拿第一顆」
 的爛實作也會綠。**一條斷言的正反兩面各要有一個突變打得中它**，否則那條是半條恆真
@@ -84,6 +86,29 @@ CSA_MUT_NONE = """    for g in groups.values():
         g.pop('_csa_set')
         g['csa'] = None"""
 
+# ── §4「手填值零損失」那一維的錨點（A2 新增的舊群鍵回退；稽核輪 6 A3 判紅補上）──
+#   群鍵格式從 `M:…|csa:…` 改成 `M:…|out:…` 後，舊格式落格的手填編制人數**用新鍵查不到**。
+#   不管它 ＝ 安靜地把人填過的值弄丟（畫面看起來只是「還沒填」）。
+LEG_ANCHOR = """            gk_legacy = gmanual_legacy.get((lean, g['model_key'])) if g['model_key'] else None
+            legacy_group_stale = False
+            if gm is None and gk_legacy:
+                if len(gk_legacy) == 1 and model_rows.get((lean, g['model_key'])) == 1:
+                    gm = gk_legacy[0]"""
+
+# 突變⑤：**整個回退抽掉** ＝ 改鍵之後人填過的值就安靜消失（A2 若沒做這段就是這個樣子）
+LEG_MUT_OFF = """            gk_legacy = None
+            legacy_group_stale = False
+            if False:
+                if False:
+                    gm = None"""
+
+# 突變⑥：**回退不設防** ＝ 不檢查「舊值唯一 ∧ 新鍵下也只剩一列」，抓到就沿用（＝用猜的）
+LEG_MUT_GREEDY = """            gk_legacy = gmanual_legacy.get((lean, g['model_key'])) if g['model_key'] else None
+            legacy_group_stale = False
+            if gm is None and gk_legacy:
+                if True:
+                    gm = gk_legacy[0]"""
+
 
 def sha(p):
     h = hashlib.sha256()
@@ -145,6 +170,10 @@ def main():
     rc3, reds3, _ = run(fb3, '突變③：fob_csa 拿第一顆冒充')
     fb4, d4 = mutant('csanone', CSA_ANCHOR, CSA_MUT_NONE)
     rc4, reds4, _ = run(fb4, '突變④：fob_csa 恆為 None')
+    fb5, d5 = mutant('legoff', LEG_ANCHOR, LEG_MUT_OFF)
+    rc5, reds5, _ = run(fb5, '突變⑤：舊群鍵回退整段抽掉')
+    fb6, d6 = mutant('leggreedy', LEG_ANCHOR, LEG_MUT_GREEDY)
+    rc6, reds6, _ = run(fb6, '突變⑥：回退不設防（抓到就沿用）')
 
     after = sha(REAL_DB_PY)
     print('')
@@ -182,6 +211,17 @@ def main():
         ('★③④ 紅的位置**互斥**（一個打 ⑥、一個打 ⑦）＝ 兩條各自獨立成立',
          any('§2⑥' in r for r in reds3) and any('§2⑦' in r for r in reds4)
          and not any('§2⑦' in r for r in reds3) and not any('§2⑥' in r for r in reds4)),
+        # ── ⑤⑥ 成對打 §4「手填值零損失」的正反兩面（稽核輪 6 A3 判紅補上）──────
+        ('突變⑤（回退整段抽掉）**紅了**', rc5 != 0 and bool(reds5)),
+        ('突變⑤紅在 §4「舊群鍵格式的手填值被沿用」——證明那條真的在守「值沒被弄丟」',
+         any('§4' in r and '沿用' in r for r in reds5)),
+        ('突變⑥（回退不設防）**紅了**', rc6 != 0 and bool(reds6)),
+        ('突變⑥紅在 §4 紅向「對到多列時不猜、不沿用」——證明那條不是「反正永遠拿不到」的恆真',
+         any('§4' in r and '不猜' in r for r in reds6)),
+        ('★⑤⑥ 紅的位置**互斥**：⑤ 打「該沿用時沿用得到」、⑥ 打「不該沿用時不亂沿用」',
+         any('§4' in r and '沿用' in r and '不猜' not in r for r in reds5)
+         and any('§4' in r and '不猜' in r for r in reds6)
+         and not any('§4' in r and '不猜' in r for r in reds5)),
         ('★正本 database.py sha256 前後相同（突變只寫拋棄式副本）', before == after),
     ]
     print('判讀：')
@@ -200,8 +240,14 @@ def main():
     print('突變④ 紅了 %d 條：' % len(reds4))
     for r in reds4:
         print('    - %s' % r[:110])
+    print('突變⑤ 紅了 %d 條：' % len(reds5))
+    for r in reds5:
+        print('    - %s' % r[:110])
+    print('突變⑥ 紅了 %d 條：' % len(reds6))
+    for r in reds6:
+        print('    - %s' % r[:110])
 
-    for d in (d1, d2, d3, d4):
+    for d in (d1, d2, d3, d4, d5, d6):
         shutil.rmtree(d, ignore_errors=True)
     bad = [n for n, ok in checks if not ok]
     print('')
