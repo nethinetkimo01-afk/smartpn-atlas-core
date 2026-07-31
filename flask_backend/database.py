@@ -1414,6 +1414,46 @@ def get_model_mp_for_art(art):
         conn.close()
 
 
+def _model_mp_map(conn):
+    """★取數改接（中樞總單 A1）：一次撈出 art → 所屬 Model 的 C/S/A MP。
+
+    等同對每個 ART 呼叫 `get_model_mp_for_art`，但共用呼叫端的 conn、只查一次
+    （編製表一次要算數百列，逐列開 conn 會把取數變成 N 次連線）。
+    ★未掛 Model 的 ART **不在** map 裡 → 下游拿不到值就是拿不到（fail-loud），
+      **絕不回 0 頂替**：0 個人力與「還沒維護」是兩件事，混在一起沒有人會發現。
+    """
+    rows = conn.execute('''
+        SELECT oa.art AS art, m.id AS model_id, m.model_key, m.display_name,
+               m.cutting_mp, m.stitching_mp, m.assembly_mp
+        FROM ob_articles oa JOIN model m ON m.id = oa.model_id''').fetchall()
+    out = {}
+    for r in rows:
+        out.setdefault(r['art'], dict(r))
+    return out
+
+
+# 取數改接的三段 MP 欄名（與 model 表同名，_MP_SEGMENTS 是同一組）。
+_MP_SEG_OF = {'cutting': 'cutting_mp', 'stitching': 'stitching_mp', 'assembly': 'assembly_mp'}
+
+
+def _model_mp_for(mp_map, art):
+    """回 (values, source, missing)：
+       values  = {'cutting':v|None, 'stitching':v|None, 'assembly':v|None}
+       source  = 'model'（三段都有值）／'model_partial'（掛了但有段未填）／'unmounted'（ART 未掛 Model）
+       missing = fail-loud 指名清單，如 ['未掛 Model'] 或 ['cutting_mp 未填', ...]
+    """
+    mm = mp_map.get(art)
+    if not mm:
+        return {'cutting': None, 'stitching': None, 'assembly': None}, 'unmounted', ['ART 未掛 Model']
+    vals, missing = {}, []
+    for seg, col in _MP_SEG_OF.items():
+        v = mm.get(col)
+        vals[seg] = float(v) if v is not None else None
+        if v is None:
+            missing.append('Model %s 的 %s 未填' % (mm.get('model_key') or '?', col))
+    return vals, ('model' if not missing else 'model_partial'), missing
+
+
 def list_shoe_names():
     """鞋名層清單（SPEC_bianche_IE §1.4）：鞋名＝model.display_name 的分組值，非獨立表。
     回每個鞋名下的 Model 數與 ART 數（供三層 CRUD 的鞋名層列表；空鞋名不落 DB→不在此列）。"""
@@ -4817,6 +4857,10 @@ def get_bianche_data(month='2026-06'):
         # 版本控制 Step 4c: 外移人力改用實際人數(即時抓鎖定版)，勾選邏輯不變
         moved_data = _moved_actual_by_art_zone(conn, month)
 
+        # 4b. ★取數改接（中樞總單 A1）：C/S/A MP 的**來源**改成 ART→所屬 Model→Model.MP。
+        #     舊的「從 ie_process 算」不刪、原樣續算進 *_legacy_ie_mp（只加不改／才對得了帳）。
+        mp_map = _model_mp_map(conn)
+
         # 5. Manual bianche fields (manager_mp, headcount)
         manual_rows = conn.execute(
             'SELECT lean, manager_mp, headcount FROM bianche_manual WHERE month=?', (month,)
@@ -4847,32 +4891,43 @@ def get_bianche_data(month='2026-06'):
             has_ie = art in ie_data
 
             if has_ie:
-                cut_ie   = zone_theory(art, CUTTING_ZONES, eolr)   # 裁斷維持理論
+                cut_lg   = zone_theory(art, CUTTING_ZONES, eolr)   # 裁斷維持理論
                 cut_mv   = zone_moved(art, AUTO_ZONES)
-                stch_ie  = zone_actual(art, STITCH_ZONES)          # Step 4b: 針車實際人數
+                stch_lg  = zone_actual(art, STITCH_ZONES)          # Step 4b: 針車實際人數
                 stch_mv  = zone_moved(art, STITCH_ZONES)
-                asm_ie   = zone_actual(art, ASSEMBLY_ZONES)        # Step 4b: 成型實際人數
+                asm_lg   = zone_actual(art, ASSEMBLY_ZONES)        # Step 4b: 成型實際人數
                 asm_mv   = zone_moved(art, ASSEMBLY_ZONES)
                 stf_mp   = zone_actual(art, STF_ZONES)             # Step 4b: STF 實際人數
-
-                if is_out:
-                    cut_act  = 0.0
-                    stch_act = 0.0
-                else:
-                    cut_act  = round(cut_ie - cut_mv, 4)
-                    stch_act = round(stch_ie - stch_mv, 4)
-                asm_act = round(asm_ie - asm_mv, 4)
             else:
-                cut_ie = stch_ie = asm_ie = 0.0
+                cut_lg = stch_lg = asm_lg = 0.0
                 cut_mv = stch_mv = asm_mv = 0.0
-                cut_act = stch_act = asm_act = stf_mp = None
+                stf_mp = None
 
-            # 版本控制 Step 4a: 沒鎖定版 → MP 全空
+            # 版本控制 Step 4a: 沒鎖定版 → 舊算法欄全空（原樣保留，才對得了帳）
             has_locked = art in locked_arts
             if not has_locked:
-                cut_ie = stch_ie = asm_ie = None
+                cut_lg = stch_lg = asm_lg = None
                 cut_mv = stch_mv = asm_mv = None
-                cut_act = stch_act = asm_act = stf_mp = None
+                stf_mp = None
+
+            # ★取數改接：C/S/A 的 MP 一律取自 Model（源頭欄），不再由 ie_process 推算。
+            #   未掛 Model／該段未填 → None ＋ mp_missing 指名（fail-loud，不填 0 不沿用舊值）。
+            mvals, mp_source, mp_missing = _model_mp_for(mp_map, art)
+            cut_ie, stch_ie, asm_ie = mvals['cutting'], mvals['stitching'], mvals['assembly']
+
+            def _act(v, mv):
+                """實際 MP ＝ Model MP − 已勾選移出（衍生欄）。源頭沒有值就沒有衍生值。"""
+                if v is None:
+                    return None
+                return round(v - (mv or 0), 4)
+
+            if is_out:
+                cut_act  = 0.0 if cut_ie is not None else None
+                stch_act = 0.0 if stch_ie is not None else None
+            else:
+                cut_act  = _act(cut_ie, cut_mv)
+                stch_act = _act(stch_ie, stch_mv)
+            asm_act = _act(asm_ie, asm_mv)
 
             results.append({
                 'lean': lean,
@@ -4883,10 +4938,18 @@ def get_bianche_data(month='2026-06'):
                 'has_ie': has_ie,
                 'has_locked': has_locked,
                 'eolr': eolr,
-                # IE (before allocation)
+                # ★源頭 MP（來自所屬 Model；D-25 源頭欄）
                 'cutting_ie_mp':   cut_ie,
                 'stitching_ie_mp': stch_ie,
                 'assembly_ie_mp':  asm_ie,
+                'mp_source':       mp_source,     # model / model_partial / unmounted
+                'mp_missing':      mp_missing,    # fail-loud 指名缺哪一項
+                'model_key':       (mp_map.get(art) or {}).get('model_key'),
+                'model_id':        (mp_map.get(art) or {}).get('model_id'),
+                # 舊算法（從 ie_process 推）——保留對帳用，**不再是顯示值**
+                'cutting_legacy_ie_mp':   cut_lg,
+                'stitching_legacy_ie_mp': stch_lg,
+                'assembly_legacy_ie_mp':  asm_lg,
                 # Moved out
                 'cutting_moved':   cut_mv,
                 'stitching_moved': stch_mv,
@@ -5089,6 +5152,9 @@ def get_bianche_csa_data(month='2026-06'):
                WHERE is_checked=1 AND month=? GROUP BY art, zone''', (month,)):
             moved_data.setdefault(r['art'], {})[r['zone']] = r['moved'] or 0
 
+        # ★取數改接（中樞總單 A1）：C/S/A MP 來源改成 ART→所屬 Model→Model.MP。
+        mp_map = _model_mp_map(conn)
+
         # Manual per-model
         manual_map = {}
         for r in conn.execute(
@@ -5107,20 +5173,40 @@ def get_bianche_csa_data(month='2026-06'):
             first_art = next((a for a in arts if a in ie_data), None)
             has_ie = first_art is not None
 
+            def _mv(zones): return round(sum(moved_data.get(a, {}).get(z, 0) for a in arts for z in zones), 4)
             if has_ie:
                 d = ie_data[first_art]
-                def _ie(zones): return round(sum(sum(d.get(z, [])) for z in zones) * eolr / 3600.0, 4)
-                def _mv(zones): return round(sum(moved_data.get(a, {}).get(z, 0) for a in arts for z in zones), 4)
-                cut_ie  = _ie(CUTTING_ZONES);  cut_mv  = _mv(AUTO_ZONES)
-                stch_ie = _ie(STITCH_ZONES);   stch_mv = _mv(STITCH_ZONES)
-                asm_ie  = _ie(ASSEMBLY_ZONES); asm_mv  = _mv(ASSEMBLY_ZONES)
-                cut_act  = 0.0 if is_out else round(cut_ie  - cut_mv,  4)
-                stch_act = 0.0 if is_out else round(stch_ie - stch_mv, 4)
-                asm_act  = round(asm_ie - asm_mv, 4)
+                def _lg(zones): return round(sum(sum(d.get(z, [])) for z in zones) * eolr / 3600.0, 4)
+                cut_lg  = _lg(CUTTING_ZONES);  cut_mv  = _mv(AUTO_ZONES)
+                stch_lg = _lg(STITCH_ZONES);   stch_mv = _mv(STITCH_ZONES)
+                asm_lg  = _lg(ASSEMBLY_ZONES); asm_mv  = _mv(ASSEMBLY_ZONES)
             else:
-                cut_ie = stch_ie = asm_ie = None
-                cut_mv = stch_mv = asm_mv = None
-                cut_act = stch_act = asm_act = None
+                cut_lg = stch_lg = asm_lg = None
+                cut_mv = _mv(AUTO_ZONES); stch_mv = _mv(STITCH_ZONES); asm_mv = _mv(ASSEMBLY_ZONES)
+
+            # ★取數改接：MP 取自群內 ART 所屬的 Model。同 Model 全 ART 共用同一組 MP，
+            #   故群內任一掛到 Model 的 ART 都該給出相同的值——**給不出相同的就是碰撞**，
+            #   標 mp_conflict 讓它現形（靜默取第一個＝把不同儲存鍵壓成一列，紅線②的形狀）。
+            seen_mp, mp_source, mp_missing = {}, 'unmounted', ['ART 未掛 Model']
+            for a in arts:
+                v, src, miss = _model_mp_for(mp_map, a)
+                if src != 'unmounted':
+                    seen_mp[(v['cutting'], v['stitching'], v['assembly'])] = (v, src, miss)
+            mp_conflict = len(seen_mp) > 1
+            if seen_mp:
+                mvals, mp_source, mp_missing = list(seen_mp.values())[0]
+            else:
+                mvals = {'cutting': None, 'stitching': None, 'assembly': None}
+            if mp_conflict:
+                mp_missing = list(mp_missing) + [
+                    '同群 %d 個 ART 的 Model MP 不一致（合併鍵與 Model 歸屬不一致）' % len(seen_mp)]
+            cut_ie, stch_ie, asm_ie = mvals['cutting'], mvals['stitching'], mvals['assembly']
+
+            def _act2(v, mv):
+                return None if v is None else round(v - (mv or 0), 4)
+            cut_act  = (0.0 if cut_ie is not None else None) if is_out else _act2(cut_ie, cut_mv)
+            stch_act = (0.0 if stch_ie is not None else None) if is_out else _act2(stch_ie, stch_mv)
+            asm_act  = _act2(asm_ie, asm_mv)
 
             # 手填值同畫面的規矩：分列後同名多列 → 不沿用（不猜、不複製）
             solo = [nm for nm in (g['ds04_names'] or {model})
@@ -5135,6 +5221,10 @@ def get_bianche_csa_data(month='2026-06'):
                 'cutting_ie_mp': cut_ie, 'cutting_moved': cut_mv, 'cutting_mp': cut_act,
                 'stitching_ie_mp': stch_ie, 'stitching_moved': stch_mv, 'stitching_mp': stch_act,
                 'assembly_ie_mp': asm_ie, 'assembly_moved': asm_mv, 'assembly_mp': asm_act,
+                'mp_source': mp_source, 'mp_missing': mp_missing, 'mp_conflict': mp_conflict,
+                'cutting_legacy_ie_mp': cut_lg,
+                'stitching_legacy_ie_mp': stch_lg,
+                'assembly_legacy_ie_mp': asm_lg,
                 'manager_mp': m.get('manager_mp', 0),
             })
         lean_hc = {r['lean']: r['headcount'] for r in conn.execute(
@@ -5463,6 +5553,10 @@ def get_bianzhi_detail(month):
         #   複製到三列會憑空多出兩份人力，而且看起來完全正常。
         order_seq, groups, name_groups = model_merge_groups(conn)
 
+        # ★取數改接（中樞總單 A1）：C/S/A 三欄的來源改成 ART→所屬 Model→Model.MP。
+        #   舊的「從 ie_process 推」不刪、原樣續算進 *_legacy（只加不改／才對得了帳）。
+        mp_map = _model_mp_map(conn)
+
         # Build lean → model rows
         lean_map = {}
         for gk in order_seq:
@@ -5481,11 +5575,32 @@ def get_bianzhi_detail(month):
                 # 裁斷：理論(公式基準)；針車/成型：實際人數(actual_operators)加總，NULL 當 0
                 def _theory(zones): return round(sum(s for z in zones for (s, a) in d.get(z, [])) * eolr / 3600.0, 1)
                 def _actual(zones): return round(sum((a or 0) for z in zones for (s, a) in d.get(z, [])), 1)
-                cut = 0.0 if is_out else _theory(CUTTING_ZONES)
-                stch = 0.0 if is_out else _actual(STITCH_ZONES)   # Step 4b: 針車實際人數
-                asm  = _actual(ASSEMBLY_ZONES)                    # Step 4b: 成型實際人數
+                cut_lg = 0.0 if is_out else _theory(CUTTING_ZONES)
+                stch_lg = 0.0 if is_out else _actual(STITCH_ZONES)   # Step 4b: 針車實際人數
+                asm_lg  = _actual(ASSEMBLY_ZONES)                    # Step 4b: 成型實際人數
             else:
-                cut = stch = asm = None
+                cut_lg = stch_lg = asm_lg = None
+
+            # ★取數改接：C/S/A 一律取自所屬 Model（源頭欄）。同群任一掛到 Model 的 ART
+            #   都該給出同一組 MP——給不出同一組就是碰撞，標 mp_conflict 讓它現形。
+            seen_mp, mp_source, mp_missing = {}, 'unmounted', ['ART 未掛 Model']
+            for a in arts:
+                v, src, miss = _model_mp_for(mp_map, a)
+                if src != 'unmounted':
+                    seen_mp[(v['cutting'], v['stitching'], v['assembly'])] = (v, src, miss)
+            mp_conflict = len(seen_mp) > 1
+            if seen_mp:
+                mvals, mp_source, mp_missing = list(seen_mp.values())[0]
+            else:
+                mvals = {'cutting': None, 'stitching': None, 'assembly': None}
+            if mp_conflict:
+                mp_missing = list(mp_missing) + [
+                    '同群 %d 個 ART 的 Model MP 不一致（合併鍵與 Model 歸屬不一致）' % len(seen_mp)]
+            cut, stch, asm = mvals['cutting'], mvals['stitching'], mvals['assembly']
+            # 外包 upper：裁斷/針車不在本廠算（沿用既有口徑），但沒有源頭值就還是沒有值。
+            if is_out:
+                cut = 0.0 if cut is not None else None
+                stch = 0.0 if stch is not None else None
 
             # Task BZ：K 欄 协理给（手工，默認0）；合計 L = SUM(H:K) = 裁斷+針車+成型+协理给
             # ★鍵的優先序：新表（群鍵）＞ 舊表（鞋名，且僅在分列後仍只有一列時）＞ 無。
@@ -5500,7 +5615,10 @@ def get_bianzhi_detail(month):
             else:
                 xie = (xie_map.get(legacy_key, 0) or 0) if legacy_key else 0
                 bz = manual_map.get(legacy_key) if legacy_key else None
-            k = round((cut or 0) + (stch or 0) + (asm or 0) + xie, 1) if has_ie else None
+            # 合計 L ＝ 裁斷+針車+成型+协理给。★三段缺任何一段 → 合計 None（fail-loud）：
+            #   把未填當 0 加進去，會算出一個看起來正常、其實少了一整段人力的合計。
+            k = (round(cut + stch + asm + (xie or 0), 1)
+                 if None not in (cut, stch, asm) else None)
             if bz is None and k is not None:
                 bz = k  # default bianzhi = calculated
 
@@ -5512,9 +5630,11 @@ def get_bianzhi_detail(month):
             # 版本控制 Step 4a: 該 model 的 art 是否有鎖定版 IE
             has_locked = any(a in locked_arts for a in arts)
             if not has_locked:
-                # 沒鎖定版 → MP 全空（前端顯示紅底+tooltip），保留 manual 編制不動
-                cut = stch = asm = k = p_ext = q_ext = r_ext = c2b = None
-                xie = None
+                # 沒鎖定版 → **舊算法欄與外移量**全空（前端顯示紅底+tooltip）。
+                # ★C/S/A 本身**不再受此影響**：MP 已是 Model 上人填的源頭欄，
+                #   跟 IE 有沒有鎖定版是兩件事（鎖定版只決定外移量算不算得出來）。
+                cut_lg = stch_lg = asm_lg = p_ext = q_ext = r_ext = None
+                c2b = None
 
             if lean not in lean_map:
                 lean_map[lean] = {
@@ -5536,6 +5656,9 @@ def get_bianzhi_detail(month):
                 'qty': qty, 'is_outsource': bool(is_out), 'has_ie': has_ie,
                 'has_locked': has_locked, 'has_actual': has_actual,
                 'cutting': cut, 'stitching': stch, 'assembly': asm,
+                # ★取數來源／fail-loud 指名（前端據此顯示「未填」而不是空白）
+                'mp_source': mp_source, 'mp_missing': mp_missing, 'mp_conflict': mp_conflict,
+                'cutting_legacy': cut_lg, 'stitching_legacy': stch_lg, 'assembly_legacy': asm_lg,
                 'xieligei': xie,                          # Task BZ：协理给 K 欄
                 'total_k': k, 'bianzhi': bz,
                 'p_ext': p_ext, 'q_ext': q_ext, 'r_ext': r_ext, 'c2b': c2b,

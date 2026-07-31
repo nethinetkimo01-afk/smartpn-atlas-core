@@ -606,6 +606,21 @@ function renderLeanTable(lg) {
     const mp = (v, dflt='') => noLock
       ? `<td class="formula-cell" style="background:#FDECEA" title="${LOCK_TIP}"></td>`
       : `<td class="formula-cell">${fmtN(v) || dflt}</td>`;
+    // ★取數改接（A1）：C/S/A 與合計來自**所屬 Model 的 MP**（人填的源頭欄），
+    //   與 IE 有沒有鎖定版無關 → 不再套 noLock 紅底，改依 mp_source 指名缺什麼。
+    //   ★沒有值就寫「未掛/未填」**寫在格子裡**，不是留白：留白會被讀成「這段不用人」。
+    const MP_TIP = (r.mp_missing && r.mp_missing.length)
+      ? r.mp_missing.join('；') + '　→ 請到「三層維護」畫面（/models）補上'
+      : '';
+    const mpm = (v) => {
+      if (v !== null && v !== undefined) {
+        const warn = r.mp_conflict ? ' style="background:#FFF3E0" title="' + esc(MP_TIP) + '"' : '';
+        return `<td class="formula-cell"${warn}>${fmtN(v)}</td>`;
+      }
+      const lbl = r.mp_source === 'unmounted' ? '未掛Model' : '未填';
+      return `<td class="formula-cell" style="background:#FDECEA;color:#B71C1C;font-size:9px"`
+           + ` title="${esc(MP_TIP)}">${lbl}</td>`;
+    };
     // ★取數鍵＝Model（中樞令 2026-07-24）：Model 在前（藍徽章），鞋型名只是顯示；
     //   未指派 Model → 紅色「未分類」徽章，且它**永遠自己一列**（不與任何列合併）。
     const modelBadge = r.unclassified
@@ -622,13 +637,13 @@ function renderLeanTable(lg) {
     h += `<tr>
       <td class="left">${modelBadge}${esc(r.model_name)}${soloBadge}${r.is_outsource?'<span class="badge-outsource">外包</span>':''}${noLock?'<span class="badge-noie" style="background:#FDECEA;color:#B71C1C" title="'+LOCK_TIP+'">未鎖定</span>':(noIe?'<span class="badge-noie">無IE</span>':'')}<div style="font-size:9px;color:#8E8E93;margin-top:1px">${esc(r.arts)}</div></td>
       <td class="formula-cell">${r.qty?r.qty.toLocaleString():''}</td>
-      ${mp(r.cutting)}
-      ${mp(r.stitching)}
-      ${mp(r.assembly)}
+      ${mpm(r.cutting)}
+      ${mpm(r.stitching)}
+      ${mpm(r.assembly)}
       <td class="actual-cell manual-cell"${ambCls}><input class="bz-inp" type="number" step="0.5"
         value="${r.xieligei??''}" placeholder="" oninput="blockNonNumeric(this)" ${r.manual_ambiguous?`title="${AMB_TIP}"`:''}
         onblur="saveXieligei('${esc(lg.lean)}','${gk}',this)" ${_CAN_EDIT?'':'disabled'}></td>
-      ${mp(r.total_k)}
+      ${mpm(r.total_k)}
       <td class="actual-cell manual-cell"${ambCls}><input class="bz-inp" type="number" step="0.5"
         value="${r.bianzhi??''}" placeholder="" oninput="blockNonNumeric(this)" ${r.manual_ambiguous?`title="${AMB_TIP}"`:''}
         onblur="saveBianzhi('${esc(lg.lean)}','${gk}',this)"

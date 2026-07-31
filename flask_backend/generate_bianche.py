@@ -33,6 +33,15 @@ OUT_PATH     = os.path.join(_OUT, 'auto_bianche.xlsx')
 # Patch brt file paths to temp copies (source files may be locked by Excel)
 import tempfile
 def _tmp(orig):
+    """複本化來源 xlsx（Excel 開著時原檔會被鎖）。
+
+    ★來源不存在就**原樣回傳，不在 import 期爆炸**：這支模組的取數函式
+    （`get_ob_mp` 等）不碰 xlsx，卻曾因為模組載入時 copy 不到檔案而整個 import 失敗
+    ——連帶讓取數根本沒辦法被測到。真正要讀 xlsx 的流程自己會在用到時 fail-loud，
+    那裡才是該指名缺檔的地方。
+    """
+    if not orig or not os.path.exists(orig):
+        return orig
     dst = os.path.join(tempfile.gettempdir(), os.path.basename(orig))
     shutil.copy2(orig, dst)
     return dst
@@ -86,22 +95,20 @@ def get_lc(art):
 
 
 def get_ob_mp(art):
-    """Return (cutting, stitching, assembly) from ob_epph via ob_articles, or None."""
+    """★取數改接（中樞總單 A1）：回 (cutting, stitching, assembly) ＝ **該 ART 所屬 Model 的 MP**。
+
+    取數方向 ART → ob_articles.model_id → model.C/S/A MP，與畫面 `get_bianche_data`
+    **同一支取數**（不同來源就會出現螢幕一個數字、匯出另一個數字，而沒有人知道哪個對）。
+    未掛 Model／三段全未填 → 回 None（呼叫端留白，不填 0）；退場的是舊的 ob_epph 路徑。
+    """
     try:
-        conn = db.get_conn()
-        row = conn.execute(
-            '''SELECT e.cutting, e.stitching, e.assembly
-               FROM ob_epph e
-               JOIN ob_header h ON h.id = e.header_id
-               JOIN ob_articles a ON a.header_id = h.id
-               WHERE a.art = ?
-               ORDER BY (h.eolr=120) DESC, h.id DESC LIMIT 1''',
-            (art,)
-        ).fetchone()
-        conn.close()
-        if row and any(v for v in row):
-            return float(row[0] or 0), float(row[1] or 0), float(row[2] or 0)
-        return None
+        mm = db.get_model_mp_for_art(art)
+        if not mm:
+            return None
+        vals = (mm.get('cutting_mp'), mm.get('stitching_mp'), mm.get('assembly_mp'))
+        if all(v is None for v in vals):
+            return None
+        return tuple(float(v) if v is not None else None for v in vals)
     except Exception:
         return None
 
@@ -399,7 +406,7 @@ def build_sheet(ws, lean_by_art, ocs, rbqc):
                 wc(ws, row, 2, mg['label'], font=NORM, align=LEFT, border=THIN_BDR)
                 wc(ws, row, 6, mg['qty'], font=NORM, align=RIGHT, border=THIN_BDR, num_fmt='#,##0')
 
-                # Fill G/H/I from ob_epph (try each ART in the group)
+                # Fill G/H/I from 所屬 Model 的 MP（取數改接 A1；試群內每個 ART）
                 ob_mp = None
                 for a in mg['arts']:
                     ob_mp = get_ob_mp(a)
