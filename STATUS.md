@@ -237,6 +237,20 @@ get_ie_sum(86,120)                   → ok=True，cutting/stitching/assembly op
 `git diff --stat origin/main..HEAD -- test_doctrine_gate.py data_leak_gate.py hub_audit.py
 hub_gate.py breaker_gate.py handoff.py ie_ver_a0_verify.py` → 輸出為空。
 
+## 稽核（`python hub_audit.py --batch A8-2-壞斷言先真紅再修`，乾淨 context、全票制）
+
+- **輪 1：❌ FAIL** — A1／A3／A4 判紅。**紅得對**，逐條實質修正（不是解釋一下就過）：
+  - **A1**：④(b) 用「已完成／有記載」交代 → 改為**明示不在本批範圍**並停止轉引其數字。
+  - **A3**：④(a) 從未真紅、且理由是「環境限制非結構限制」→ **本批真的動手試**
+    （直接跑 → 建 fixture 走 manager API → 量化根因 `ob_header.lean` 152/152 全 NULL），
+    據實改記為**結構性不可驗**並排 P-36，**不計本批綠燈**。
+  - **A4**：基材動了資料卻無外部零損失基準 → 補 **A0 8/8**（期望值來自 repo 外
+    `baseline_expect.json`）＋**本尊零寫入指紋**（size／mtime／sha256／wal=0）
+    ＋**該零寫入守衛自己的紅向**（指向 recon 目錄 → AssertionError exit 1、檔案沒被建出）。
+- **輪 2：✅ PASS（全票 A1–A7）**。
+
+★**全程未改稽核器／閘門一行**（D-32／R17）：修的是批次的舉證，不是判準。
+
 ## 下一步
 
 A2 合併鍵拿掉 FOB（**先出改前／改後對照表**再改）→ A3 三層 CRUD → A4~A6 滿載率機台版
