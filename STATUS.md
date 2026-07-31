@@ -11,11 +11,19 @@
 
 ## 各項綠紅（實得數字）
 
-`flask_backend/tests/test_a8_1_june_orders_reconcile.py` **18 綠 / 0 紅**
-（機器 B／Python 3.14.6／recon 隔離複本的複本，絕不指本尊）：
+`flask_backend/tests/test_a8_1_june_orders_reconcile.py` **22 綠 / 0 紅**
+（機器 B `nb-jim\jim`／Python 3.14.6／recon 隔離複本的**複本**，絕不指本尊；
+測試自帶「拒絕在 recon 本尊上跑寫入」斷言）：
 
-- 🟢 基準獨立：oracle 讀得 **23 筆**訂單、小時排量單一值 **{135.0}**，
+- 🟢 **基準獨立且在 repo 外**（排除「期望值寫死在測試碼裡」）：期望值由
+  `oracle_real_file.load_schedule_oracle()` 當場讀 **Jim 的原始 xlsx**，
+  路徑由環境變數 **`ATLAS_JIM_XLSX`** 指定 ＝ `C:\Users\jim\Desktop\<2026年6月份正式進度表>.xlsx`
+  （**repo 外、唯讀、不改 Jim 原檔**）；測試把讀到的來源路徑印出來當證據。
+- 🟢 基準本身非空：oracle 讀得 **23 筆**訂單、小時排量單一值 **{135.0}**，
   且 `done_hours` 為 **全程完整精度**（`qty÷rate`，符 RULING-0728D）。
+- 🟢 ★**零損失（本批動了資料，故必須舉證）**：新增 23 列，**舊列一格未動**——
+  舊列 **1454 列 × 4 欄（qty／小時排量／art／單號）＝ 5816 格逐格比，被動到 0 列、消失 0 列**；
+  列數差恰為 **+23**（沒有多冒出來的列）。
 - 🟢 **走系統路徑**匯入（`ds04_add_order`，不是直接 INSERT——直接寫表只證明 SQLite 會存數字）：
   23 筆全部成功，DB 由 **1454 → 1477** 列（前提有驗，否則後面在對空氣）。
 - 🟢 紅向：小時排量 **0／負數／非數字**三種都被系統擋下（「必須大於 0」「必須是數字」）。
@@ -40,9 +48,23 @@
 - **待 Jim 定的業務真相（不阻塞其餘工作）**：真實營運時每張製令都會填小時排量嗎？
   若是，覆蓋率門檻要對的是**正式庫**而非 recon 複本；若否，門檻本身需中樞重新裁定口徑。
 
-## branch + commit
+## leak-scan（R9：寫在本段內，寫在別段視同沒掃）
 
-同下批（`aline-mp-on-model`）；範圍判準見下段的 `git rev-list`。**未併 main、未推 release、未碰 129。**
+- `python data_leak_gate.py` → **4/4 ALL GREEN／GRAND_TOTAL_HITS = 0**，本批 commit 後當場重跑。
+- 範圍判準（機械枚舉，不寫死顆數）：`git rev-list --reverse origin/main..aline-mp-on-model` 全部逐顆掃。
+- ★本批**沒有把真檔資料寫進 repo**：oracle 的 23 筆訂單只進**隔離複本的複本**（temp 下的 .db），
+  測試碼裡不含任何真 ART／真鞋型名／真數量（qty 由 oracle 當場讀入，不落 repo）。
+
+## branch + commit（R9：本段自給自足，不外推）
+
+- branch **`aline-mp-on-model`**。
+- 範圍判準：`git rev-list --reverse origin/main..aline-mp-on-model`；
+  tip 由 `git rev-parse --short aline-mp-on-model` 當場取。
+- 當次實得 base ＝ `origin/main`；本批新增的 commit 接在 A1 取數改接那串之後
+  （`8370a86` → `6fe0488` → `a8dc13d` → `0bb9724` → `238f222` → …），
+  A8-1 本身的 commit 訊息開頭為 **「A8-1：六月真檔訂單經系統路徑匯入並逐筆對帳」**。
+- ★**這一列永遠不等於 tip**（記錄這件事本身又會生一顆 commit）——要 tip 就跑上面那道指令。
+- **未併 main、未推 release、未碰 129。**
 
 ## 下一步
 

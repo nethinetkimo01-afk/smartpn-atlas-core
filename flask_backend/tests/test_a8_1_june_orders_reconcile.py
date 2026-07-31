@@ -70,6 +70,12 @@ def main():
     before_n = conn.execute(
         'SELECT COUNT(*) FROM ds04_orders WHERE COALESCE(is_deleted,0)=0').fetchone()[0]
     conn.close()
+    # ★零損失基準：本批**新增** 23 列，舊列一格都不該被動到。先把舊列逐格拍下來。
+    conn = db.get_conn()
+    before_rows = {r['id']: (r['qty'], r['per_hour_output'], r['art'], r['order_no'])
+                   for r in conn.execute(
+                       'SELECT id, qty, per_hour_output, art, order_no FROM ds04_orders')}
+    conn.close()
     added, errs = [], []
     for i, r in enumerate(orders):
         res = db.ds04_add_order({
@@ -86,6 +92,24 @@ def main():
     conn.close()
     ck('2-2 前提：DB 真的多了 %d 列（不驗這個，後面可能在對空氣）' % len(orders),
        after_n - before_n == len(orders), '%d → %d' % (before_n, after_n))
+
+    print('\n【2c】零損失：新增 23 列，**舊列逐格一格未動**（只加不改）')
+    conn = db.get_conn()
+    after_rows = {r['id']: (r['qty'], r['per_hour_output'], r['art'], r['order_no'])
+                  for r in conn.execute(
+                      'SELECT id, qty, per_hour_output, art, order_no FROM ds04_orders')}
+    conn.close()
+    lost = [i for i in before_rows if i not in after_rows]
+    changed = [(i, before_rows[i], after_rows[i]) for i in before_rows
+               if i in after_rows and before_rows[i] != after_rows[i]]
+    ck('2c-0 前提：舊列數 > 0（否則下面在比空集合）', len(before_rows) > 0, '%d 列' % len(before_rows))
+    ck('2c-1 ★沒有任何舊列消失', not lost, '消失 %d 列' % len(lost))
+    ck('2c-2 ★★舊列逐格未變（qty／小時排量／art／單號 4 欄 × %d 列）' % len(before_rows),
+       not changed, '被動到 %d 列%s' % (len(changed), ('　例：%s' % (changed[:1],)) if changed else ''))
+    ck('2c-3 新舊列數差 ＝ 恰好新增的筆數（沒有多冒出來的列）',
+       len(after_rows) - len(before_rows) == len(orders),
+       '%d → %d（差 %d）' % (len(before_rows), len(after_rows),
+                             len(after_rows) - len(before_rows)))
 
     print('\n【2b】紅向：小時排量 0／負／非數字必須被系統拒收（源頭欄守門）')
     for bad, label in ((0, '0'), (-5, '負數'), ('abc', '非數字')):
