@@ -102,26 +102,14 @@ def main():
                          for lg in d.get('leans', []) for m in lg.get('models', [])]}
 
     SEGS = ('cutting', 'stitching', 'assembly')
-    # (區段, 取數, 對列的鍵, 改前主欄名, 改後 legacy 欄名)
-    for tag, fn, keyf, oldk, newk in (
-            ('csa', lambda: db.get_bianche_csa_data(before['month']),
-             lambda r: (r['lean'], r['model_name'], r['arts']),
-             '%s_ie_mp', '%s_legacy_ie_mp'),
-            ('bianche', lambda: db.get_bianche_data(before['month']),
-             lambda r: (r['lean'], r['art']),
-             '%s_ie_mp', '%s_legacy_ie_mp'),
-            # ★畫面主表（Jim 真正看到的那張）——改前主欄就叫 cutting/stitching/assembly
-            ('detail', detail_rows,
-             lambda r: (r['lean'], r['model_name'], r['arts']),
-             '%s', '%s_legacy')):
-        b_rows = before.get(tag, {}).get('rows', [])
-        a_rows = fn().get('rows', [])
-        ck('2-%s-1 列數改接前後相同（沒有列被弄丟或多出來）' % tag,
-           len(b_rows) == len(a_rows), '改前 %d／改後 %d' % (len(b_rows), len(a_rows)))
+
+    def compare(b_rows, a_rows, keyf, oldk, newk):
+        """回 (cells, real, mism, missing, samples)。抽成函式是為了能在**突變下再跑一次**：
+        只證明「有東西可比」不夠，還要證明「legacy 真的被動過時這支測試會紅」。"""
         b_map = {}
         for r in b_rows:
             b_map.setdefault(keyf(r), []).append(r)
-        cells = mism = missing = real = 0     # real ＝ 改前非 None 的格＝**實質**比對
+        cells = mism = missing = real = 0
         samples = []
         for i, ar in enumerate(a_rows):
             k = keyf(ar)
@@ -131,8 +119,8 @@ def main():
                 continue
             br = cand[min(i, len(cand) - 1)] if len(cand) > 1 else cand[0]
             for seg in SEGS:
-                old = br.get(oldk % seg)          # 改前的主欄＝舊算法值
-                new = ar.get(newk % seg)          # 改後它應該原封不動在 legacy 欄
+                old = br.get(oldk % seg)
+                new = ar.get(newk % seg)
                 cells += 1
                 if old is not None:
                     real += 1
@@ -141,6 +129,27 @@ def main():
                     mism += 1
                     if len(samples) < 3:
                         samples.append((k, seg, old, new))
+        return cells, real, mism, missing, samples
+
+    # (區段, 取數, 對列的鍵, 改前主欄名, 改後 legacy 欄名)
+    SPECS = (
+            ('csa', lambda: db.get_bianche_csa_data(before['month']),
+             lambda r: (r['lean'], r['model_name'], r['arts']),
+             '%s_ie_mp', '%s_legacy_ie_mp'),
+            ('bianche', lambda: db.get_bianche_data(before['month']),
+             lambda r: (r['lean'], r['art']),
+             '%s_ie_mp', '%s_legacy_ie_mp'),
+            # ★畫面主表（Jim 真正看到的那張）——改前主欄就叫 cutting/stitching/assembly
+            ('detail', detail_rows,
+             lambda r: (r['lean'], r['model_name'], r['arts']),
+             '%s', '%s_legacy'))
+
+    for tag, fn, keyf, oldk, newk in SPECS:
+        b_rows = before.get(tag, {}).get('rows', [])
+        a_rows = fn().get('rows', [])
+        ck('2-%s-1 列數改接前後相同（沒有列被弄丟或多出來）' % tag,
+           len(b_rows) == len(a_rows), '改前 %d／改後 %d' % (len(b_rows), len(a_rows)))
+        cells, real, mism, missing, samples = compare(b_rows, a_rows, keyf, oldk, newk)
         ck('2-%s-2 每一列都對得上（無孤兒列）' % tag, missing == 0, '對不上 %d 列' % missing)
         ck('2-%s-3 ★逐格：改前主欄值全數原封不動保存在 legacy 欄' % tag,
            mism == 0 and cells > 0,
@@ -152,6 +161,67 @@ def main():
            '實質 %d／總 %d 格%s' % (real, cells,
                                     '　← 這份快照在此區段是空比對，換有鎖定版 IE 的快照重跑'
                                     if real == 0 else ''))
+
+    # ── ③ 紅向實證：證明「逐格對帳抓得到差異」，不只是「有東西可比」 ───────────
+    print('\n【3】紅向：把 IE 原始資料動掉一格 → 零損失基準與逐格對帳都必須抓到')
+    print('  （只證明有東西可比 ≠ 證明比得出差異。斷言若從未紅過，它可能根本沒在測東西。）')
+    # 突變對象要挑「真的會出現在比對裡」的那一格：該 ie_process 列的 ART 必須有六月訂單，
+    # 否則改了也不影響任何顯示列，紅向就變成在測空氣。
+    conn = db.get_conn()
+    victim = conn.execute('''
+        SELECT ip.id AS id, ip.standard_time AS st FROM ie_process ip
+        JOIN ob_articles oa ON oa.header_id = ip.header_id
+        JOIN ds04_orders d ON d.art = oa.art AND COALESCE(d.is_deleted,0)=0
+        WHERE ip.standard_time > 0 AND (ip.flag IS NULL OR ip.flag != 'deleted')
+        LIMIT 1''').fetchone()
+    conn.close()
+    ck('3-0 找得到「有六月訂單」的 IE 工序可動（前提成立）', victim is not None,
+       victim and (victim['id'], victim['st']))
+    DELTA = 100.0
+    conn = db.get_conn()
+    conn.execute('UPDATE ie_process SET standard_time = standard_time + ? WHERE id=?',
+                 (DELTA, victim['id']))
+    conn.commit()
+    conn.close()
+    try:
+        conn = db.get_conn(); mut_base = measure(conn); conn.close()
+        ck('3-基準 ★動一格後 Σstandard_time 與期望不符（零損失基準抓得到）',
+           mut_base['ie_std_time_sum'] != exp['ie_std_time_sum'],
+           '突變下 %s／期望 %s' % (mut_base['ie_std_time_sum'], exp['ie_std_time_sum']))
+        mut = {}
+        for tag, fn, keyf, oldk, newk in SPECS:
+            b_rows = before.get(tag, {}).get('rows', [])
+            try:
+                a_rows = fn().get('rows', [])
+                mut[tag] = compare(b_rows, a_rows, keyf, oldk, newk)
+            except Exception as e:
+                mut[tag] = (0, 0, -1, 0, [str(e)[:60]])
+    finally:
+        conn = db.get_conn()
+        conn.execute('UPDATE ie_process SET standard_time = ? WHERE id=?',
+                     (victim['st'], victim['id']))
+        conn.commit()
+        conn.close()
+
+    any_caught = False
+    for tag in [s[0] for s in SPECS]:
+        cells, real, mism, missing, samples = mut[tag]
+        caught = mism != 0
+        any_caught = any_caught or caught
+        ck('3-%s ★動了一格 IE 原始資料後，逐格對帳抓到不符' % tag, caught,
+           '不符 %d 格／比對 %d%s' % (mism, cells,
+                                      ('　例：%s' % (samples[:1],)) if samples else ''))
+    ck('3-any ★★至少一個區段抓得到（否則整支逐格對帳沒有偵測力）', any_caught)
+
+    print('\n【4】突變還原後，基準與逐格對帳都回綠（證明剛才的紅是突變造成的，不是測試壞了）')
+    conn = db.get_conn(); back = measure(conn); conn.close()
+    ck('4-基準 還原後 Σstandard_time 回到期望值', back['ie_std_time_sum'] == exp['ie_std_time_sum'],
+       '%s／期望 %s' % (back['ie_std_time_sum'], exp['ie_std_time_sum']))
+    for tag, fn, keyf, oldk, newk in SPECS:
+        b_rows = before.get(tag, {}).get('rows', [])
+        cells, real, mism, missing, samples = compare(b_rows, fn().get('rows', []),
+                                                      keyf, oldk, newk)
+        ck('4-%s 還原後不符 0 格' % tag, mism == 0, '不符 %d／比對 %d' % (mism, cells))
 
     return _summary()
 
