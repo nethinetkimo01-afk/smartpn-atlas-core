@@ -111,6 +111,56 @@ def main():
        '%d → %d（差 %d）' % (len(before_rows), len(after_rows),
                              len(after_rows) - len(before_rows)))
 
+    print('\n【2d】★零損失斷言自己的紅向：刻意動一格舊列，5816 格比對必須抓到')
+    print('  （不驗這個，2c 有可能是在比自己——R6：斷言若從未紅過，它可能根本沒在測東西）')
+
+    def snap():
+        c2 = db.get_conn()
+        s = {r['id']: (r['qty'], r['per_hour_output'], r['art'], r['order_no'])
+             for r in c2.execute('SELECT id, qty, per_hour_output, art, order_no FROM ds04_orders')}
+        c2.close()
+        return s
+
+    def diff_vs_before(now):
+        return [i for i in before_rows if i in now and before_rows[i] != now[i]]
+
+    vid = sorted(before_rows)[0]
+    old_qty = before_rows[vid][0]
+    c2 = db.get_conn()
+    c2.execute('UPDATE ds04_orders SET qty = qty + 1 WHERE id=?', (vid,))
+    c2.commit(); c2.close()
+    try:
+        mut_changed = diff_vs_before(snap())
+        ck('2d-1 ★動一格舊列的 qty → 逐格比對抓到（不符 1 列）', len(mut_changed) == 1,
+           '抓到 %d 列（id=%s，qty %s → %s）' % (len(mut_changed), vid, old_qty, old_qty + 1))
+    finally:
+        c2 = db.get_conn()
+        c2.execute('UPDATE ds04_orders SET qty=? WHERE id=?', (old_qty, vid))
+        c2.commit(); c2.close()
+    ck('2d-2 還原後不符回到 0 列（證明紅是突變造成的，不是測試壞了）',
+       not diff_vs_before(snap()), '不符 %d 列' % len(diff_vs_before(snap())))
+    # 另一種壞法：整列被刪掉（消失偵測那條也要證明會紅）
+    c2 = db.get_conn()
+    victim_row = c2.execute('SELECT * FROM ds04_orders WHERE id=?', (vid,)).fetchone()
+    cols = list(victim_row.keys())
+    c2.execute('DELETE FROM ds04_orders WHERE id=?', (vid,))
+    c2.commit(); c2.close()
+    try:
+        gone = [i for i in before_rows if i not in snap()]
+        ck('2d-3 ★刪掉一列舊資料 → 消失偵測抓到（不是只看得到值變動）', len(gone) == 1,
+           '抓到消失 %d 列' % len(gone))
+    finally:
+        c2 = db.get_conn()
+        c2.execute('INSERT INTO ds04_orders (%s) VALUES (%s)'
+                   % (','.join(cols), ','.join('?' * len(cols))),
+                   tuple(victim_row[c] for c in cols))
+        c2.commit(); c2.close()
+    now = snap()
+    ck('2d-4 還原後：無消失、無變動（回到零損失狀態）',
+       not [i for i in before_rows if i not in now] and not diff_vs_before(now),
+       '消失 %d／變動 %d' % (len([i for i in before_rows if i not in now]),
+                             len(diff_vs_before(now))))
+
     print('\n【2b】紅向：小時排量 0／負／非數字必須被系統拒收（源頭欄守門）')
     for bad, label in ((0, '0'), (-5, '負數'), ('abc', '非數字')):
         res = db.ds04_add_order({'dept': 'A81', 'lean': 'A81', 'order_no': TAG + '-BAD',
