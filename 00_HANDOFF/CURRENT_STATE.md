@@ -14,7 +14,7 @@
 
 ## 1. 機械事實（本段由 `python auto_run.py` 產生；**禁手改**）
 
-**產生時間**：2026-07-31 08:20:00（本機時鐘）
+**產生時間**：2026-07-31 09:57:52（本機時鐘）
 
 ### 1.1 我在哪台（D-38 第零步；實跑，不是讀來的）
 
@@ -31,36 +31,39 @@
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `aline-mp-on-model` @ **`460859f`** |
-| `main` vs `origin/main` | **0 ahead / 107 behind**　🔴 **落後 107 個 commit** |
+| 現在 branch @ sha | `aline-mp-on-model` @ **`3e671dd`** |
+| `main` vs `origin/main` | **0 ahead / 108 behind**　🔴 **落後 108 個 commit** |
 | `release` vs `origin/release` | 🔴 分支不存在 |
-| `origin/main` tip | **`c364922`** |
+| `origin/main` tip | **`5665714`** |
 | `origin/release` tip | **`cea4a81`** |
 | `RELEASE_GATE.approved_commit` | **`cea4a81`** |
 | **三 sha 對帳** | 🟢 **一致**：相同 |
-| 工作區 | 🟡 **7 項未提交／未追蹤**：`M CLAUDE.md`、`M HUB_PROTOCOL.md`、`?? 00_HANDOFF/CURRENT_STATE.md`、`?? 00_HANDOFF/SPEC_MP掛Model_修正規格書.md`、`?? 00_HANDOFF/編製表系統_完整規劃書.md`、`?? auto_run.py`、`?? tools/runner/` |
+| 工作區 | 🟡 **8 項未提交／未追蹤**：`M 00_HANDOFF/CURRENT_STATE.md`、`M CLAUDE.md`、`M HUB_PROTOCOL.md`、`M STATUS.md`、`?? 00_HANDOFF/SPEC_MP掛Model_修正規格書.md`、`?? 00_HANDOFF/編製表系統_完整規劃書.md`、`?? auto_run.py`、`?? tools/runner/` |
 
 **最近 commit（機械枚舉）**：
 
-- `460859f A1 取數改接 補稽核 A2：標明 legacy 欄的三種口徑（同庫數字不同不是矛盾）`
-- `45752db STATUS：branch+commit 段改成結構上不會過期（tip 一律跑指令，不讀那一列）`
-- `1c0bbf1 A1 取數改接 補稽核 A5/A7＋R21：範圍改機械判準、補測試環境（不寫死 sha 與 blob 數）`
-- `238f222 A1 取數改接 補稽核兩紅：零損失逐格對帳（A4）+ 突變注入紅向實證（A3）`
-- `0bb9724 A1 取數改接：編製表/CSA/xlsx 的 C/S/A MP 一律改吃 Model 源頭欄（舊 ie_process 路徑退場）`
-- `a8dc13d 小包①：三層 CRUD 維護畫面 models.html + 實按驗證 17/0（第一交付點）`
-- `6fe0488 A1 三層 CRUD 後端+API+SPEC：鞋名層 + Model MP 端點 + 刪除無殘影`
-- `8370a86 A1 結構地基：MP 掛在 Model 層（M026＋取數 ART→model_id→Model.MP）`
+- `3e671dd A8-2 結案：稽核輪 2 全票入帳 + CURRENT_STATE 人記段交棒（接手點改 A2）`
+- `0674e56 A8-2 補稽核 A1/A3/A4：範圍收斂到 ④(c) + ④(a) 結構性不可驗的量化根因 + A0/零寫入舉證`
+- `26ca218 A8-2：壞斷言先真紅再修（sum_c2b_strict:108 半條恆真）`
+- `b3093d7 A8-1 補稽核 A5：舉證主體可指認（STATUS.md 自己在掃描清單且 0）+ 中文檔名正向對照`
+- `8ac9962 A8-1 補稽核 A2/A3/A5/A6：澄清未動閘門(舉證)、掃描器自身紅向、補中文檔名覆蓋、統一 26/0`
+- `4619e4e A8-1 補稽核 A5：leak 取樣時點改為「commit 前掃工作樹」，並據實列出掃不到的檔`
+- `694a8cf A8-1 補稽核 A3/A4：零損失斷言自己的紅向 + 期望值取得時點 + A0 前置關卡實得（22/0 → 26/0）`
+- `48a6cb2 A8-1 補稽核 A4/A5/A7：加零損失逐格（舊 1454 列未動）+ 段內補 leak 與 commit 舉證`
 
 ### 1.3 環境驗身（資產在不在＝當場探，不是抄台帳）
 
 | 資產 | 實得 |
 |---|---|
 | 詞庫 `ATLAS_LEAK_VOCAB` | 🟢 在場，**實得 279 詞**（口徑 ＝ `data_leak_gate.load_shoe_vocab()` 實得，**非手寫**）|
-| 基準庫 `ATLAS_RECON_DIR` | 🔴 SKIPPED（--no-a0；★僅自測用） |
+| 基準庫 `ATLAS_RECON_DIR` | 🟢 在場（A0 驗身實跑 **exit=0**）；末幾行：`==================================================================== /   A0 驗身：8/8 → ✅ ALL GREEN（快照無損，可續跑） / ====================================================================` |
 
 ### 1.4 未結事項（從 `STATUS.md` **解析**，不是手抄）
 
-- **PENDING_RELEASE**：解析得 **31 列**，其中**未結 22 項**
+- **PENDING_RELEASE**：解析得 **34 列**，其中**未結 25 項**
+  - **P-37🆕🐞** — **`get_ie_sum` 把 `get_ie_cell_data` 的失敗吞成「0 人」→ 修復排隊**（A8-2 棒實得，**本批未順手修**，避免測試批夾帶產品修改）
+  - **P-36🆕⚖️** — **請中樞指派：④(a) 的紅向需在「有 `me129_sandbox.db` 的機器」複驗**（機器 B 做不到，**非本棒偷懶**）
+  - **P-35🆕⚙️** — **A8-2 壞斷言先真紅再修 → merge main**（中樞總單 A8 第 2 條／裁定②待修 ④；分支 `aline-mp-on-model`，受稽起點 `b3093d7`
   - **P-31🆕🎨** — **版面通則套 `allocation.html`（勾選分配表）→ merge main**（中樞總單 item#5 首頁；分支 `layout-allocation-m5`，自 
   - **P-32🆕🐞** — **Model CRUD 補全 Edit/Delete＋新增即現 → 併一次性大包 item 1**（中樞紅字令 2026-07-27，Jim 撞斷點；分支 `model-chai
   - **P-33🆕🐞** — **SUM_C2B 六區塊空字串致 500 崩潰修復 → 併一次性大包**（中樞嚴格自測發現，D-57 當場修；分支 `sum-c2b-numeric-fix`，碼 `eb2656
@@ -68,10 +71,7 @@
   - **P-31🆕🎨** — **版面通則套 allocation.html**（分支 `layout-allocation-m5`，碼 `af4f761`／測 `19c67ba`）
   - **P-30🆕⚙️** — **版本制接線補全 rename/delete/留痕 → merge main**（中樞總單 item#3；分支 `version-wiring-m021` @ `866d3a6`
   - **P-29🆕⚙️** — **d24 製令小時排量源頭欄＋衍生欄 → merge main**（中樞總單 item#2；分支 `d24-hourly-output` @ `1013539`，自 main 6
-  - **P-23🆕⚖️** — **請中樞裁：兩支舊 129 閘門已對不上現行合約**（`test_deploy_129_drill.py`／`test_finish_129_drill.py` 的演練 4/6 
-  - **P-24🆕⚖️** — **請中樞裁：`finish_129/` 與 `deploy_129/` 內容重複**（`_deploy_129.py` 兩份 blob **完全相同** `e648013…`）
-  - **P-25🆕📋** — **b3 樓面確認清單「白話版」交中樞核對**（`D:\smartpn-secrets\real_db_for_recon\b3_confirm_list_plain_202607
-  - …另 12 項（權威表述在 `STATUS.md` 該段）
+  - …另 15 項（權威表述在 `STATUS.md` 該段）
 - **JIM_QUESTIONS**：解析得 **9 列**，其中**未結 6 項**
   - **J-01** — 樓面確認清單 **24 筆**（15 衝突 + 9 不可解析）裁 60/120
   - **J-02** — 「60/120 只有實際人數不同」是否指同一 ART 在兩種產線？
