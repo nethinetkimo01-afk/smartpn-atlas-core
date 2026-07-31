@@ -1,5 +1,101 @@
 # STATUS — 坑2／坑3 根治
 
+# A1-取數改接（分支 `aline-mp-on-model`，2026-07-31）
+
+## 批目標
+
+把**讀取端**的 C/S/A MP 全部改綁 Model 源頭欄（中樞總單 A1「取代現行從 `ie_process` 算」）。
+A1 的結構、CRUD、畫面已在前三顆 commit 落地；本批補的是最後一段：**取數本身**。
+
+## 改接的四個點（同一支取數；不同源＝螢幕一個數字、匯出另一個數字，而沒有人知道哪個對）
+
+| 位置 | 函式 | 改前（退場） | 改後 |
+|---|---|---|---|
+| 編製表畫面主表 | `get_bianzhi_detail` | 裁斷＝ΣIE秒×EOLR÷3600；針車/成型＝Σ`actual_operators` | `ART→model_id→Model.MP` |
+| 編製表明細 API | `get_bianche_data` | 同上 | 同上 |
+| CSA 分頁 | `get_bianche_csa_data` | 同上 | 同上（群內不一致 → `mp_conflict`）|
+| xlsx 匯出 | `generate_bianche.get_ob_mp` | `ob_epph` | `get_model_mp_for_art` |
+
+## 各項綠紅（實得數字，非「已完成」）
+
+- 🟢 真形狀 `flask_backend/tests/test_a1_takenumber_rewire.py` **55 綠 / 0 紅**
+  （recon 隔離複本，**264 真 ART／1454 真製令**；絕不指本尊，測試自帶「拒絕在 recon 本尊上跑寫入」斷言）。
+- 🟢 畫面實按 `flask_backend/tests/test_a1_bianche_ui.py` **20 綠 / 0 紅**
+  （真起隔離 serve.py＋真開 Chromium **真看那張表**，不搜原始碼字串）。
+- 🟢 零損失＋逐格對舊欄 `test_a1_takenumber_lossless.py` **15/0**（見下節）。
+- 🟢 紅向實證（突變注入）`test_a1_takenumber_redcheck.py` **23/0**（見下節）。
+- 🟢 回歸 `test_a1_mp_on_model` **24/0**、`test_a1_models_ui` **17/0**（改接沒打壞既有結構與 CRUD 畫面）。
+- 🟢 `data_leak_gate.py` **4/4 ALL GREEN**（掃 18 個新 blob／4 顆 commit）。
+- 🔴→🟢 **leak gate 真的擋過一次**：SPEC 裡寫了一個真 ART 料號 → L1 紅。
+  依規**改寫該 commit**（`--amend`）移除，不是新 commit 刪除（那樣歷史裡還在）。閘門有在做事。
+
+## 零損失斷言（A4；改接讓 431/434 列主欄變 None，必須證明是「換來源」不是「弄丟值」）
+
+`flask_backend/tests/test_a1_takenumber_lossless.py` **15 綠 / 0 紅**：
+
+- **五項基準**對 repo 外期望檔 `baseline_expect.json`（實得＝期望）：
+  `ie_process` **20434** 列、Σ`standard_time` **553536.161777**、Σ`actual_operators` **76357.189704**、
+  `ob_articles` **264** 列、`ob_epph` **152** 列（舊 MP 表原地保留，不清不改）。
+  → 改接只動讀取端，IE 原始資料一格未變。
+- **逐格對舊欄**（不只比總和——總和相等可能兩邊互相抵消）：改接**前**實跑的每一格主欄值，
+  改接後必須原封不動出現在 `*_legacy_ie_mp`。
+  CSA：434 列全數對得上（孤兒列 0），**比對 1302 格／不符 0 格**（其中改前非空 136 列）。
+  明細：440 列全對，**比對 1320 格／不符 0 格**。
+- 基準來源＝改接**之前**跑 `probe_a1_takenumber_before.py --tag before` 產出的快照，
+  存 repo 外（含真 ART／真鞋名）。**快照不在場 → 測試判紅**，不靜默跳過
+  （跳過的話它會在「沒有基準」時照樣全綠）。
+
+## 紅向實證（A3；證明斷言對真缺陷敏感，不是被調成永遠綠燈）
+
+前述「曾真紅 20 條」是**測試自己的缺陷**（`transfer_arts` 回 `ok=False` 沒人看）造成的假紅。
+依 R6 修完假紅要再做紅向實證 → `flask_backend/tests/test_a1_takenumber_redcheck.py`
+**23 綠 / 0 紅**：把改接故意弄壞四種壞法，每種都要求「該紅的斷言真的紅」，
+且**不得波及不相干斷言**（假紅同樣有害）：
+
+| 突變 | 該紅的 | 實際變紅 |
+|---|---|---|
+| MUT-1 未掛 Model 時靜默填 0（最像「看起來正常」的壞法）| C | C（僅 C）|
+| MUT-2 已掛但某段未填時當 0 | D、E | D、E（僅這兩條）|
+| MUT-3 `_model_mp_map` 回空＝改接等於沒接 | A、B、F | A、B、F |
+| MUT-4 忽略歸屬，全部 ART 拿同一組 MP | B | B（僅 B）|
+
+（A＝取到 Model 的值 11/22/33；B＝異 Model 值不同 77；C＝未掛→None 不是 0；
+D＝未填的段→None 不是 0；E＝未填→合計也 None 不假算；F＝畫面主取數同樣吃 Model。）
+突變全部還原後六條性質**全部恢復**＝剛才的紅是突變造成的，不是測試壞了。
+
+## 關鍵斷言（含實得數字）
+
+- **改前／改後對照（證明真的換了來源，不是換個名字算同一件事）**：
+  CSA 某鞋型改前 `C=10.9551`（ie_process 推算）→ 改後 `None` ＋ `mp_source=unmounted`。
+  CSA 共 434 列，改接後 431 列 unmounted、3 列吃到 Model MP，**主欄 ≠ legacy 欄的差異列 3**。
+- **真扣減（不是扣 0 也會綠）**：取真庫裡已勾選移出最多的 ART（移出量 **46.7499**）→
+  Model 填 100 → 實際 MP **53.2501**；源頭改 200 → **153.2501**（衍生欄真的在算，不是靜態快照）。
+- **這批斷言曾真紅 20 條**（掛 Model 未生效時全數紅）。但那是**假紅**——
+  根因是測試自己犯了坑#2：`transfer_arts` 回 `ok=False` 沒人看 →
+  已補 `mount()` 當場斷言「真的搬動了」，並依 R6 補上突變注入的紅向實證（見上節）。
+- **合計 fail-loud**：C/S/A 任一段未填 → `total_k` 為 None。畫面實測：清掉針車 MP 後，
+  合計格顯示「未填」而**不是** 50+0+36＝86 那種少一整段人力的假合計。
+- **畫面把缺項寫在格子裡**：未掛→「未掛Model」、掛了未填→「未填」，
+  tooltip 指名「請到 /models 補上」。留白會被讀成「這段不用人」。
+- **與 IE 鎖定版脫鉤**：MP 是人填在 Model 上的源頭欄；`has_locked` 只再節制外移量與 legacy 欄。
+  實得：此庫鎖定版列 0，legacy 全 None 是對的，而 C/S/A 照樣有值 3 列。
+
+## 順修（非本批目標，但擋住了驗證）
+
+`generate_bianche.py` 在 **import 期**硬 `copy2` Jim 的 xlsx（且 `BIANCHE_TMP` 寫死機器 A 的
+`C:\Users\user\...`，本機不存在）→ 檔案不在就整個模組載入失敗，連帶讓取數根本沒辦法被測。
+改為來源不存在時原樣回傳，由真正讀 xlsx 的流程自己 fail-loud。
+
+## branch + commit
+
+`aline-mp-on-model` @ `0bb9724`（前置：`8370a86` 結構、`6fe0488` CRUD 後端、`a8dc13d` 畫面）。
+**未併 main、未推 release、未碰 129。**
+
+## 下一步（不寫「已完成」）
+
+A8-1：把六月真檔訂單帶 `per_hour_output=135` 匯入隔離系統 → 重跑 `test_a1_oracle_reconcile` ③
+（現況 12 綠 2 紅，紅因 recon 庫 1454 製令的 per_hour_output 全 NULL ＝覆蓋缺口，非 bug）。
+
 # ★ A1 進行中：獨立側算 oracle —— 真檔基準已確立（2026-07-28）
 
 ## 側算基準的來源（TEST_DOCTRINE 問一：必須獨立於被測系統）
