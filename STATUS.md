@@ -29,6 +29,7 @@ A1 的結構、CRUD、畫面已在前三顆 commit 落地；本批補的是最�
   與畫面三段**逐值相同**（不同源＝螢幕一個數字、檔案另一個）；改 Model MP → 匯出跟著變 **55.5**
   （證明沒走舊 `ob_epph`）；未掛 Model 的 ART 匯出回 **None**（留白不填 0）。
   ＋紅向 MUT-5（下節）。
+- 🟢 順修的舉證＋紅向 `test_a1_bianche_missing_src.py` **13/0**（見「順修」節）。
 - 🟢 回歸 `test_a1_mp_on_model` **24/0**、`test_a1_models_ui` **17/0**（改接沒打壞既有結構與 CRUD 畫面）。
 - 🟢 `data_leak_gate.py` **4/4 ALL GREEN／GRAND_TOTAL_HITS = 0**。
   範圍判準（不寫死顆數／blob 數，寫死的下次就過期）：
@@ -131,11 +132,29 @@ D＝未填的段→None 不是 0；E＝未填→合計也 None 不假算；F＝�
   （它只讀鎖定版），而主欄 C/S/A **照樣有值 3 列**——這正是脫鉤成功的證據。
   ★口徑見上節三種 legacy 對照表：**CSA 那支讀有效版故 136 列有值**，與這句不衝突。
 
-## 順修（非本批目標，但擋住了驗證）
+## 順修（非本批目標，但擋住了驗證）＋ 它自己的舉證
 
-`generate_bianche.py` 在 **import 期**硬 `copy2` Jim 的 xlsx（且 `BIANCHE_TMP` 寫死機器 A 的
-`C:\Users\user\...`，本機不存在）→ 檔案不在就整個模組載入失敗，連帶讓取數根本沒辦法被測。
-改為來源不存在時原樣回傳，由真正讀 xlsx 的流程自己 fail-loud。
+**問題**：`generate_bianche.py` 在 **import 期**硬 `copy2` Jim 的 xlsx（且 `BIANCHE_TMP` 寫死
+機器 A 的 `C:\Users\user\...`，本機不存在）→ 檔案不在就整個模組載入失敗，
+連帶讓取數（`get_ob_mp`）根本沒辦法被測。
+
+**★ 稽核擋下的第一版**：當時只把 `_tmp` 改成「來源不存在時原樣回傳」，
+並寫「由真正讀 xlsx 的流程自己 fail-loud」——那是**預測，不是證據**。
+把會炸的失敗換成安靜回傳，正是協定最防的形狀。舉證責任在本批。
+
+**實跑去看它到底怎樣**（`flask_backend/tests/test_a1_bianche_missing_src.py` **13 綠 / 0 紅**）：
+
+- 舊行為技術上**確實有炸**：`brt.load_schedule()` 丟 `InvalidFileException`
+  「openpyxl does not support  file format, please check you can open it with Excel first」。
+  ★但它**沒說缺哪一份、也沒說要設哪個環境變數** → **「有炸」≠「fail-loud」**。
+- 故補守門 `_require_xlsx` + 專用型別 `MissingSourceXlsx`，在 `run()` 讀任何 xlsx **之前**擋。
+  實得訊息：`缺少進度表（排程來源）：環境變數 SMARTPN_SCHEDULE 未設。（目前值＝''）請設成該 xlsx 的完整路徑後重跑。`
+- 實得斷言：① 缺檔時 import 仍成功（取數才測得到）② `run()` 丟 `MissingSourceXlsx`
+  ③ 訊息指名來源 ④ 指名環境變數 ⑤ 分得出「未設」vs「檔案不存在」
+  ⑥ **缺檔時不產出 `auto_bianche.xlsx`**（半成品比報錯更難發現）。
+- **紅向實證**：把 `_require_xlsx` 換成直通（守門失效）→ 退化成 `FileNotFoundError`
+  「系統找不到指定的路徑」，**不再是 `MissingSourceXlsx`、不再指名**（斷言 2-2/2-3/2-4 全紅）；
+  還原守門後 `MissingSourceXlsx` 回來 ＝ 紅是突變造成的，不是測試壞了。
 
 ## 測試環境（R21：沒標環境的「已測試」視同未測）
 

@@ -560,7 +560,29 @@ def build_detail_sheet(ws, detail_records, art_to_ref):
         row += 1
 
 
+class MissingSourceXlsx(RuntimeError):
+    """來源 xlsx 缺席——**指名**是哪一份、哪個環境變數該設。
+
+    ★為什麼要這個類別：來源缺席時 openpyxl 原本會丟
+    「does not support  file format, please check you can open it with Excel first」——
+    技術上有炸（不算安靜），但對工廠的人等於沒說；也不會有人從這句想到
+    「是 SMARTPN_SCHEDULE 沒設」。fail-loud 的重點不是「有炸」，是**指名缺什麼**。
+    """
+
+
+def _require_xlsx(path, envname, what):
+    if not path or not os.path.exists(path):
+        raise MissingSourceXlsx(
+            '缺少%s：環境變數 %s %s。'
+            '（目前值＝%r）請設成該 xlsx 的完整路徑後重跑。'
+            % (what, envname, '未設' if not path else '指到的檔案不存在', path))
+    return path
+
+
 def run():
+    # 讀 xlsx 之前先擋——不要跑到一半才在某支 openpyxl 呼叫裡爆一句看不懂的話。
+    _require_xlsx(brt.SCHEDULE, 'SMARTPN_SCHEDULE', '進度表（排程來源）')
+    _require_xlsx(brt.BIANCHE, 'SMARTPN_BIANCHE', '廠務組織編制表（OCS/RB/QC 來源）')
     bianche_path = _safe_bianche()
     lean_by_art  = load_ds04_by_lean()
     ocs, rbqc    = load_ocs_rb_qc(bianche_path)
