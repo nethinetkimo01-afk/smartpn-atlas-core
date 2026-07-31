@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """_a2_redproof.py — A2 斷言的**紅向實證**：把 FOB 加回合併鍵，證明測試會紅。
 
-**為什麼非做不可**（CLAUDE.md 坑#2）：`test_a2_merge_key_no_fob.py` 35 條全綠，
+**為什麼非做不可**（CLAUDE.md 坑#2）：`test_a2_merge_key_no_fob.py` 37 條全綠，
 但「全綠」本身不構成證據——一條從未紅過的斷言，可能根本沒在測東西。
 本檔做的是：**把改動反轉回去**（FOB 重新進鍵），如果測試還是綠，
 那 35 條綠就什麼都沒證到。
@@ -13,6 +13,12 @@
 | 無（對照組，正本）| **全綠** |
 | 突變①：`gkey` 改回 `('M', model_id, FOB的(C,S,A))` / `('M?', …)` | **必須紅**，且紅在「產品 == 新鍵」「①②③」那幾條 |
 | 突變②：把 `is_out` 從 `gkey` 拿掉（只留 Model）| **必須紅**，且紅在破壞B（外包）那條 |
+| 突變③：`fob_csa` 拿群內其中一顆的值冒充整列 | **必須紅在 §2⑥**（混值列該給 None），且 **§2⑦ 仍綠** |
+| 突變④：`fob_csa` 恆為 None | **必須紅在 §2⑦**（同值列該給值），且 **§2⑥ 仍綠** |
+
+★③④**必須成對**：只有 ⑥ 時「恆為 None」的爛實作也會綠；只有 ⑦ 時「永遠拿第一顆」
+的爛實作也會綠。**一條斷言的正反兩面各要有一個突變打得中它**，否則那條是半條恆真
+（＝ A8-2 那批的同一形狀）。
 
 突變只寫**拋棄式副本**（temp 目錄裡的 `flask_backend` .py 複本），
 正本 `flask_backend/database.py` 的 sha256 前後印出來對，**證明沒被動過**。
@@ -63,6 +69,21 @@ MUT2 = """        if mi is None:
             gkey, note = ('M', mi['model_id']), ''
             gstr = 'M:%s' % mi['model_key']"""
 
+# ── `fob_csa` 這一維的錨點（端點顯示欄；A2 改成「全群一致才給值」）────────────
+CSA_ANCHOR = """    for g in groups.values():
+        s = g.pop('_csa_set')
+        g['csa'] = s.pop() if len(s) == 1 else None"""
+
+# 突變③：改回「拿群內其中一顆的值冒充整列」＝ A2 之前那個危險形狀的等價實作
+CSA_MUT_FIRST = """    for g in groups.values():
+        s = g.pop('_csa_set')
+        g['csa'] = sorted(s, key=lambda x: (x is None, x))[0] if s else None"""
+
+# 突變④：改成恆為 None ＝「永遠不給值」的爛實作
+CSA_MUT_NONE = """    for g in groups.values():
+        g.pop('_csa_set')
+        g['csa'] = None"""
+
 
 def sha(p):
     h = hashlib.sha256()
@@ -110,7 +131,7 @@ def mutant(name, old, new):
 def main():
     before = sha(REAL_DB_PY)
     print('=' * 78)
-    print('A2 紅向實證 — 把 FOB 加回合併鍵，證明 35 條綠不是恆真')
+    print('A2 紅向實證 — 四種突變打四個維度，證明 37 條綠不是恆真')
     print('=' * 78)
     print('正本 flask_backend/database.py sha256（突變前）= %s' % before)
     print('')
@@ -120,6 +141,10 @@ def main():
     rc1, reds1, _ = run(fb1, '突變①：FOB 重新進鍵')
     fb2, d2 = mutant('noout', ANCHOR, MUT2)
     rc2, reds2, _ = run(fb2, '突變②：外包從鍵拿掉')
+    fb3, d3 = mutant('csafirst', CSA_ANCHOR, CSA_MUT_FIRST)
+    rc3, reds3, _ = run(fb3, '突變③：fob_csa 拿第一顆冒充')
+    fb4, d4 = mutant('csanone', CSA_ANCHOR, CSA_MUT_NONE)
+    rc4, reds4, _ = run(fb4, '突變④：fob_csa 恆為 None')
 
     after = sha(REAL_DB_PY)
     print('')
@@ -143,6 +168,20 @@ def main():
          any('破壞B' in r for r in reds2)),
         ('突變②**沒有**紅在 ①②③（那幾條只守 FOB，不該被外包突變牽連）',
          not any(('§2①' in r or '§2②' in r or '§2③' in r) for r in reds2)),
+        # ── ③④ 成對打 `fob_csa` 的正反兩面 ──────────────────────────────────
+        ('突變③（拿第一顆冒充整列）**紅了**', rc3 != 0 and bool(reds3)),
+        ('突變③紅在 §2⑥（混值列該給 None）——證明 ⑥ 不是「恆為 None 也會綠」的半條',
+         any('§2⑥' in r for r in reds3)),
+        ('突變③**沒有**紅在 §2⑦（同值群拿第一顆＝拿到正確值，本來就該綠）',
+         not any('§2⑦' in r for r in reds3)),
+        ('突變④（恆為 None）**紅了**', rc4 != 0 and bool(reds4)),
+        ('突變④紅在 §2⑦（同值列該回 [5.0,6.0,7.0]）——證明 ⑦ 真的在守「給得出值」',
+         any('§2⑦' in r for r in reds4)),
+        ('突變④**沒有**紅在 §2⑥（恆為 None 時混值列剛好也是 None，該綠）',
+         not any('§2⑥' in r for r in reds4)),
+        ('★③④ 紅的位置**互斥**（一個打 ⑥、一個打 ⑦）＝ 兩條各自獨立成立',
+         any('§2⑥' in r for r in reds3) and any('§2⑦' in r for r in reds4)
+         and not any('§2⑦' in r for r in reds3) and not any('§2⑥' in r for r in reds4)),
         ('★正本 database.py sha256 前後相同（突變只寫拋棄式副本）', before == after),
     ]
     print('判讀：')
@@ -155,8 +194,14 @@ def main():
     print('突變② 紅了 %d 條：' % len(reds2))
     for r in reds2:
         print('    - %s' % r[:110])
+    print('突變③ 紅了 %d 條：' % len(reds3))
+    for r in reds3:
+        print('    - %s' % r[:110])
+    print('突變④ 紅了 %d 條：' % len(reds4))
+    for r in reds4:
+        print('    - %s' % r[:110])
 
-    for d in (d1, d2):
+    for d in (d1, d2, d3, d4):
         shutil.rmtree(d, ignore_errors=True)
     bad = [n for n, ok in checks if not ok]
     print('')

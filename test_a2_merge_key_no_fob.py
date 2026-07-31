@@ -201,10 +201,10 @@ def main():
         by_lean.setdefault(r['lean'], []).append(r)
     lean, picks = None, None
     for L, rs in sorted(by_lean.items()):
-        if len(rs) >= 4:
-            lean, picks = L, rs[:4]
+        if len(rs) >= 6:
+            lean, picks = L, rs[:6]
             break
-    if not ck('§2 前提：同一條線上找得到 ≥4 顆「在 ds04 且在 ob_articles 且外包=0」的 ART',
+    if not ck('§2 前提：同一條線上找得到 ≥6 顆「在 ds04 且在 ob_articles 且外包=0」的 ART',
               bool(picks), '找到 %d 顆' % (len(picks) if picks else 0)):
         conn.close()
         return _finish()
@@ -220,7 +220,15 @@ def main():
                             to_model_id=mid_x, user='test:a2')
     ck('§2 指派 A1/A2/A3 到同一 Model（走產品 transfer_arts）',
        tres.get('ok') and tres.get('count') == 3, '指派 %s 筆' % tres.get('count'))
-    # A4 不指派 → 保持未分類（對照）
+    # ★A4/A5 → 另一個 Model `A2T_W`，兩顆 FOB **完全相同**：這是 `fob_csa` 的**正對照**。
+    #   沒有它，「混值 → None」那條在「fob_csa 永遠回 None」的爛實作下也會綠（＝恆真）。
+    wres = db.create_model('A2T_W', display_name='A2測試用W', user='test:a2')
+    mid_w = wres.get('model_id')
+    wt = db.transfer_arts([{'art': r['art'], 'header_id': r['hid']} for r in picks[3:5]],
+                          to_model_id=mid_w, user='test:a2')
+    ck('§2 指派 A4/A5 到另一個 Model（`fob_csa` 的正對照組）',
+       wres.get('ok') and wt.get('ok') and wt.get('count') == 2, '指派 %s 筆' % wt.get('count'))
+    # A6 不指派 → 保持未分類（對照）
     c = sqlite3.connect(WORK)
     c.row_factory = sqlite3.Row
     # FOB：A1 有值、A2 有**不同**值、A3 查不到 → 舊鍵下必是三列（M/M/M?）
@@ -228,6 +236,10 @@ def main():
               (arts[0], 1.0, 2.0, 3.0))
     c.execute('INSERT INTO ds02_fob (art, lc_cutting, lc_stitching, lc_assembly) VALUES (?,?,?,?)',
               (arts[1], 9.0, 9.0, 9.0))
+    # A4/A5：**同一組值**（5/6/7）→ 該群的 fob_csa 必須回這組值，不是 None
+    for a in (arts[3], arts[4]):
+        c.execute('INSERT INTO ds02_fob (art, lc_cutting, lc_stitching, lc_assembly) VALUES (?,?,?,?)',
+                  (a, 5.0, 6.0, 7.0))
     c.commit()
 
     d1 = db.get_bianzhi_detail(MONTH)
@@ -258,15 +270,24 @@ def main():
        % ','.join(sorted(al(a) for a in (row_of(d1, arts[0])[1] or {}).get('arts', '').split(',') if a)))
     ck('§2③ 全庫沒有任何 `M?` 形狀殘留（該形狀只為「FOB 查不到」而存在）',
        not [m for m in r1 if (m.get('group_key') or '').startswith('M?')], '')
-    ck('§2④ 未指派 Model 的 A4 仍自己一列、仍標未分類（不受本次改動影響）',
-       (row_of(d1, arts[3])[1] or {}).get('unclassified') and
-       len([a for a in (row_of(d1, arts[3])[1] or {}).get('arts', '').split(',') if a]) == 1, '')
+    ck('§2④ 未指派 Model 的 A6 仍自己一列、仍標未分類（不受本次改動影響）',
+       (row_of(d1, arts[5])[1] or {}).get('unclassified') and
+       len([a for a in (row_of(d1, arts[5])[1] or {}).get('arts', '').split(',') if a]) == 1, '')
     ck('§2⑤ 合併列的群鍵形狀 == `M:<model_key>|out:<0|1>`',
        all((m.get('group_key') or '').startswith('M:') and '|out:' in m['group_key']
            for m in r1 if not m.get('unclassified')), '')
-    ck('§2⑥ 混了不同 FOB 值的列，端點 `fob_csa` 給 None（不拿其中一顆的值冒充整列）',
+    # ★`fob_csa` 這一維要**兩條一起**才有意義（一正一反）：
+    #   只有 ⑥ → 「永遠回 None」的爛實作也會綠；只有 ⑦ → 「永遠拿第一顆」的爛實作也會綠。
+    ck('§2⑥ 混了不同 FOB 值的列（A1/A2/A3），端點 `fob_csa` 給 **None**'
+       '（不拿其中一顆的值冒充整列）',
        (row_of(d1, arts[0])[1] or {}).get('fob_csa') is None,
        'fob_csa=%s' % ((row_of(d1, arts[0])[1] or {}).get('fob_csa'),))
+    ck('★§2⑦ **正對照**：同群 FOB 值完全相同（A4/A5 都是 5/6/7）→ 端點 `fob_csa` 回 **[5.0, 6.0, 7.0]**'
+       '（沒有這條，⑥ 在「永遠回 None」下也會綠）',
+       (row_of(d1, arts[3])[1] or {}).get('fob_csa') == [5.0, 6.0, 7.0],
+       'fob_csa=%s（同列成員 %s）' % ((row_of(d1, arts[3])[1] or {}).get('fob_csa'),
+                                     ','.join(sorted(al(a) for a in
+                                              (row_of(d1, arts[3])[1] or {}).get('arts', '').split(',') if a))))
 
     # ── §3 紅向：對照組 ＋ 兩種該紅的破壞 ＋ 一種該綠的破壞 ────────────────────
     print('')
