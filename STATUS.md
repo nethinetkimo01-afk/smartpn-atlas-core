@@ -11,7 +11,8 @@
 
 ## 各項綠紅（實得數字）
 
-`flask_backend/tests/test_a8_1_june_orders_reconcile.py` **22 綠 / 0 紅**
+`flask_backend/tests/test_a8_1_june_orders_reconcile.py` **26 綠 / 0 紅**
+（★本段每支測試只認一個權威值；改一處就全段掃——前一版 22/0 是加零損失紅向前的舊值）
 （機器 B `nb-jim\jim`／Python 3.14.6／recon 隔離複本的**複本**，絕不指本尊；
 測試自帶「拒絕在 recon 本尊上跑寫入」斷言）：
 
@@ -66,15 +67,30 @@
 「commit 後重跑」只證明已 committed 的 sha 乾淨，**涵蓋不到本段自己即將進 repo 的文字**
 （sha 有回歸，內容沒有）——前一版就是栽在這裡，已改正。
 
-- **I2 工作樹掃描**（`handoff.leak_scan_worktree`，**在本段文字尚未 commit 時**掃）：
-  **總 hits ＝ 0**。逐檔實得：`STATUS.md=0`（★本段自己）、`CLAUDE.md=0`、`HUB_PROTOCOL.md=0`、
-  `00_HANDOFF/CURRENT_STATE.md=0`、`_i2_scan.py=0`、`auto_run.py=0`。
-  - ★**據實列出未掃到的**：工作樹另有兩個**中文檔名**的未追蹤檔，
-    `git status --porcelain` 把它們輸出成 C-escape（`\346\216\233…`），路徑還原不了 →
-    掃描器**據實印出「不當作已掃」**而非靜默略過。
-    它們是**別棒**產出的 `00_HANDOFF/` 規格文件，不屬本批交付；本批的檔案全部掃過。
-  - 順手修掉掃描器的一個真 bug：用 `line[3:]` 取路徑會在某些狀態碼下**切掉檔名第一個字**
-    （實得 `CLAUDE.md` → `LAUDE.md` ＝ 掃了一個不存在的檔還回報 0，正是「綠燈不等於證據」）。
+### ★ 先澄清一件事：本批**沒有改任何閘門**（前一版措辭造成誤解，責任在本批）
+
+前一版寫「順手修掉掃描器的一個真 bug」，讀起來像動了閘門。**事實不是**：
+
+- **閘門本體一格未動**，機械可複核：
+  `git diff --stat origin/main..HEAD -- handoff.py data_leak_gate.py hub_audit.py
+  ie_ver_a0_verify.py hub_gate.py breaker_gate.py` → **輸出為空**。
+- 本批改的是**自己新建的呼叫器 `_i2_scan.py`**（`git log --diff-filter=A -- _i2_scan.py`
+  ＝ 本批 commit）。它**不含任何判定邏輯**——命中與否完全由 `handoff.leak_scan_worktree`
+  ＋ repo 外詞庫決定；`_i2_scan.py` 只負責「把要掃的檔列對」。
+- 若中樞認定連呼叫器也屬閘門類，本批**接受排 `PENDING_RELEASE`**，不自行放行。
+
+### I2 工作樹掃描（`handoff.leak_scan_worktree`，**在本段文字尚未 commit 時**掃）
+
+- ★**先自測（紅向）再報 0**：植入一個詞庫命中詞的暫存檔 → 實得 **hits = 1**
+  → 掃完立刻刪。沒有這一步，「0 hit」與「掃描器根本沒在掃」在紙上長得一模一樣。
+- **正式掃：總 hits ＝ 0**，逐檔全 0（**7 個檔**）：`CLAUDE.md`、`HUB_PROTOCOL.md`、
+  `_i2_scan.py`、`00_HANDOFF/CURRENT_STATE.md`、`00_HANDOFF/SPEC_MP掛Model_修正規格書.md`、
+  `00_HANDOFF/編製表系統_完整規劃書.md`、`auto_run.py`。
+- ★**覆蓋缺口已補**（前一版自承有兩個中文檔名檔「不當作已掃」）：改用 `git status --porcelain -z`
+  取路徑，NUL 分隔、不做 C-escape → **兩個中文檔名的檔案這次都掃到了**（各 0 hit）。
+- 呼叫器修掉的兩個真 bug（都會讓「0」變成假象）：
+  ① `line[3:]` 取路徑在某些狀態碼下**切掉檔名第一個字**（實得 `CLAUDE.md` → `LAUDE.md`
+     ＝ 掃了一個不存在的檔還回報 0）；② 中文檔名 C-escape 還原不了 ＝ 整批漏掃。
 - **commit 範圍掃描**（`python data_leak_gate.py`）：**4/4 ALL GREEN／GRAND_TOTAL_HITS = 0**；
   範圍判準（機械枚舉，不寫死顆數）：`git rev-list --reverse origin/main..aline-mp-on-model` 全部逐顆。
 - ★**本段留在 repo 的真檔衍生值，是掃過的**：小時排量 **135.0**、訂單 **23 筆** 這兩個數字
