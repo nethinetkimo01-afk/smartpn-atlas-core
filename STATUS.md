@@ -177,7 +177,7 @@ EOLR 是 `(lean, month)` 的設定（產品端一律 `eolr_map.get(lean, 120)`�
 |---|---|---|
 | A2 驗收 | `python test_a2_merge_key_no_fob.py` | **37 綠 / 0 紅**（exit 0）★輪 2 前由 35 增為 37（補 `fob_csa` 正對照 §2⑦）|
 | ★紅向實證 | `python _a2_redproof.py <基材>` | **18 綠 / 0 紅**（exit 0）★輪 2 前由 11 增為 18（補突變③④）|
-| ★零回歸 | `python _a2_regress.py <基材> <HEAD工作樹>` | **新增紅 0 條**（exit 0）|
+| ★零回歸 | `python _a2_regress.py <基材> <改前樹>` | **新增紅 0 條**（exit 0）★**在受稽 HEAD `7081bcd` 重跑**，非沿用舊結果 |
 | 對照表 | `python _a2_report.py …` | **改前 rc=0／改後 rc=0**，判讀各 **11 條 / 🔴 0** |
 | leak | `python data_leak_gate.py` | **4/4 ALL GREEN**（見下段）|
 
@@ -228,11 +228,24 @@ EOLR 是 `(lean, month)` 的設定（產品端一律 `eolr_map.get(lean, 120)`�
 3. **判準是「紅的位置互斥」**：③ 只打中 ⑥、④ 只打中 ⑦（實得各 1 紅，且不交叉）
    → 證明 **⑥⑦ 各自獨立成立**，不是其中一條在替另一條頂著。
 
-★**本補強零觸碰產品碼與閘門**（機械舉證）：
-`git diff --name-only -- flask_backend/ data_leak_gate.py hub_gate.py breaker_gate.py hub_audit.py test_doctrine_gate.py ie_ver_a0_verify.py` → **空**。
-異動僅 `test_a2_merge_key_no_fob.py`（+2 斷言）與 `_a2_redproof.py`（+2 突變 +7 判讀）。
-故**零回歸不重跑**：`_a2_regress.py` 比的是產品碼改前／改後的紅集合，
-本補強**沒有產品碼改動可比**——不宣稱它重跑過（R6）。
+★**本補強零觸碰產品碼與閘門**（機械舉證；★**稽核輪 2 A1 判紅後改正**）：
+
+**輪 2 原本寫的舉證是壞的，據實記下來**——原用 `git diff --name-only -- flask_backend/ …` → 空，
+**那條沒有 revision range**，比的是「工作樹 vs HEAD」，**commit 之後恆為空**，
+證不了任何一顆 commit 的內容。**這正是本批自己在抓的「恆真」形狀，我自己犯了一次。**
+
+改用**帶 range** 的（實得逐條列出，可原地複核）：
+
+| 指令 | 實得 |
+|---|---|
+| `git diff --name-only 516956c..7081bcd -- flask_backend/` | **空** ＝ 第三顆未動產品碼 |
+| `git diff --name-only d007025..516956c -- flask_backend/` | **空** ＝ 第二顆未動產品碼 |
+| `git diff --name-only b9950d2..HEAD -- flask_backend/` | **`database.py`／`migrate.py`** ＝ 產品改動**全部落在 `d007025` 一顆** |
+| `git diff --name-only 516956c..7081bcd` | `STATUS.md`／`_a2_redproof.py`／`test_a2_merge_key_no_fob.py`（**3 檔**）|
+| `git diff --name-only b9950d2..HEAD -- data_leak_gate.py hub_gate.py breaker_gate.py hub_audit.py test_doctrine_gate.py ie_ver_a0_verify.py handoff.py` | **空** ＝ 閘門零觸碰（整段 range，不是工作樹 diff）|
+
+★**而且零回歸不靠上面的推論免除——直接在受稽 HEAD `7081bcd` 重跑了**，
+實得見下方「零回歸舉證」表：**新增紅 0 條**。
 
 測試內部另有一組「該綠的破壞」（證明 FOB 真的沒影響力了，不是把斷言調成永遠綠）：
 把 A2 的 FOB 值改成 777/888/999 → **仍同列**；把 A2 的 FOB 整列刪掉（舊鍵會落 `M?` 而分列）
@@ -240,8 +253,11 @@ EOLR 是 `(lean, month)` 的設定（產品端一律 `eolr_map.get(lean, 120)`�
 
 ## ★ 零回歸舉證（`_a2_regress.py`）——同一基材，改前 vs 改後逐條比紅集合
 
-「改前」＝ `git worktree add %TEMP%\a2_ctrl HEAD` 出來的**乾淨工作樹**（`b9950d2`），
+「改前」＝ `git worktree` 出來的**乾淨工作樹**（`b9950d2`，`git -C <樹> rev-parse` 當場驗過），
 不是我口頭說的改前；每支測試各拿**一份全新基材複本**（避免前一支的寫入污染下一支）。
+
+★**本表是在受稽 HEAD `7081bcd` 上重跑的**（`_a2_regress.py <基材> %TEMP%\a2_ctrl2`），
+不是沿用 `d007025` 那次的舊結果——**舊 commit 的舉證不涵蓋新 commit**（R18 第 2 條；稽核輪 2 A1 判紅，此處改正）。
 
 | 測試 | 改前 | 改後 | 判讀 |
 |---|---|---|---|
@@ -298,20 +314,20 @@ EOLR 是 `(lean, month)` 的設定（產品端一律 `eolr_map.get(lean, 120)`�
 **實得 279 個敏感詞 key**，口徑＝`load_shoe_vocab()` 實得，非手寫）：
 
 ```
-待 push commit：2 顆 → d007025、516956c
-本次 push 送出的新 blob：14 個
+待 push commit：3 顆 → 7081bcd, 516956c, d007025
+本次 push 送出的新 blob：17 個
   ✅ L3 無 real_db_for_recon/ 檔案進入任何待 push commit
   ✅ L4 無 .db/.sqlite/.sqlite3 資料庫檔進入本次 push
   ✅ L1 無新增 ART 料號樣式（2碼英文+4碼數字）
   ✅ L2 無新增真庫鞋型名稱
-  掃過 14 個新 blob（push 範圍 2 顆 commit）；雜訊清單（既有、待消毒）0 條
+  掃過 17 個新 blob（push 範圍 3 顆 commit）；雜訊清單（既有、待消毒）0 條
   data_leak_gate: 4/4 → ✅ ALL GREEN
 ```
 
-（輪 1 時只有 `d007025` 一顆：**12 個 blob／1 顆 commit**，同樣 4/4 ALL GREEN。
-補稽核 commit `516956c` 進來後重跑 → **14 個 blob／2 顆 commit**，仍 4/4。）
+（三次都 4/4 ALL GREEN，範圍逐次擴大：輪 1 `d007025` 一顆 **12 blob**；
+加補稽核 `516956c` → **14 blob／2 顆**；再加輪 2 前補強 `7081bcd` → **17 blob／3 顆**。）
 
-★**取樣時點**：在 `d007025`＋`516956c` **已 commit、尚未 push** 時掃，掃的是**本次 push 範圍的 14 個新 blob**。
+★**取樣時點**：在三顆 **已 commit、尚未 push** 時掃，掃的是**本次 push 範圍的 17 個新 blob**。
 ★**掃得到什麼**：本批新增/修改的檔全在範圍內，含中文檔名
 `00_HANDOFF/A2_合併鍵拿掉FOB_對照表.md`（**它自己也在被掃清單裡，且 0 命中**），
 以及 `STATUS.md`（**本段文字自己也在被掃清單裡，且 0 命中**）。
@@ -333,9 +349,11 @@ EOLR 是 `(lean, month)` 的設定（產品端一律 `eolr_map.get(lean, 120)`�
 
 - 分支：**`aline-mp-on-model`**
 - 受稽起點：**`b9950d2`**（＝改前對照組 worktree 綁的 sha）
-- 本批 commit（**2 顆**）：
+- 本批 commit（**3 顆**）：
   - **`d007025`**「A2 合併鍵拿掉 FOB：先出改前/改後對照表，再改；紅向與零回歸都有實得」
   - **`516956c`**「A2 補稽核 A2/A6：還原被誤改的斷言判準 + 揭露兩組受控樣本」（稽核輪 1 修紅）
+  - **`7081bcd`**「A2 補強：§2⑥ 原是半條恆真，補正對照 §2⑦ + 突變③④打正反兩面」
+    （**輪 2 前自主補強，非稽核要求**；只動測試與 redproof，產品碼零觸碰）
 - 異動 **12 檔**：`flask_backend/database.py`（+85/-…）、`flask_backend/migrate.py`、
   `FIELD_LINEAGE.md`、`test_model_merge_key.py`（★**只剩註解**，判準已還原）、
   `test_a2_merge_key_no_fob.py`（新）、
@@ -351,8 +369,8 @@ EOLR 是 `(lean, month)` 的設定（產品端一律 `eolr_map.get(lean, 120)`�
 python _a2_base.py    <recon複本> <基材db>              :: 造隔離基材（走產品路徑，不手改 schema）
 python _a2_probe.py   <基材db>                          :: 合併鍵三成分的真形狀（只讀）
 python _a2_report.py  <基材db> <HEAD工作樹> <輸出md>    :: 改前/改後對照表（兩方向各跑一次）
-python test_a2_merge_key_no_fob.py                      :: 驗收 35/0（吃 ATLAS_A2_BASE）
-python _a2_redproof.py <基材db>                         :: 紅向實證 11/0（突變只寫拋棄式副本）
+python test_a2_merge_key_no_fob.py                      :: 驗收 37/0（吃 ATLAS_A2_BASE）
+python _a2_redproof.py <基材db>                         :: 紅向實證 18/0（四突變只寫拋棄式副本）
 python _a2_regress.py  <基材db> <HEAD工作樹>            :: 零回歸（改前 vs 改後逐條比紅集合）
 ```
 
@@ -365,7 +383,13 @@ python _a2_regress.py  <基材db> <HEAD工作樹>            :: 零回歸（改�
 | **A2** | 「§2 受控輸入」在紙上出現互斥實得：對照表寫「434 → 431、`M?` 3→0」，驗收段卻寫「產品 432 列／舊鍵 434 列／差異 4」，同稱 §2 卻未標明口徑差異（R10）| **成立**。真相是**兩組不同樣本**（甲 6 顆／乙 4 顆），同一基材。補上樣本組成表與算術（434−3=431／434−2=432／對稱差 3+1=4）。另**修正一處抄錯**：甲組 `M` 是 **2→2**，原寫 2→4 |
 | **A6** | 本批改了既有測試 `test_model_merge_key.py` 的判準並 commit，屬 D-32／R17 的②類；且因來源庫不在機器 B 而**完全未跑**，缺紅向實證，**無法排除「把斷言調成永遠綠燈」** | **成立**。`git checkout b9950d2 --` **完整還原判準**，只留一段警語註解；改判準本身改排 **P-38**。機械舉證：diff 增刪行以 `check\(\|==\|!=\|not \|len\(\|all\(` 掃 → **0 命中** |
 
-**輪 2：（見下方稽核輸出）**
+**輪 2：❌ FAIL**（A2/A3/A4/A5/A6/A7 綠，**A1 紅**）。判紅成立，逐條修：
+
+| 項 | 稽核員判紅的理由（摘） | 本批處置 |
+|---|---|---|
+| **A1** | 第三顆 `7081bcd` 的「產品碼零觸碰」憑 `git diff --name-only -- flask_backend/ …` → 空，**該指令無 revision range**，比的是工作樹 vs HEAD，**commit 之後恆為空**，證不了那顆 commit 的內容；以此免除重跑 `_a2_regress.py`，等於零回歸只到 `516956c`，**未涵蓋 HEAD**（R18 第 2 條）| **成立，而且是本批自己在抓的「恆真」形狀（我自己犯了一次，據實留在紙上）**。① 改用**帶 range** 的機械舉證，五條實得逐條列出（見「零觸碰」表）；② **不靠推論免除**——直接在受稽 HEAD `7081bcd` **重跑 `_a2_regress.py`**，實得**新增紅 0 條**、8 支測試改前改後逐條相同 |
+
+**輪 3：（見下方稽核輸出）**
 
 ## 下一步
 
