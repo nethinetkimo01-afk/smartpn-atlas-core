@@ -62,10 +62,26 @@
 
 ## leak-scan（R9：寫在本段內，寫在別段視同沒掃）
 
-- `python data_leak_gate.py` → **4/4 ALL GREEN／GRAND_TOTAL_HITS = 0**，本批 commit 後當場重跑。
-- 範圍判準（機械枚舉，不寫死顆數）：`git rev-list --reverse origin/main..aline-mp-on-model` 全部逐顆掃。
-- ★本批**沒有把真檔資料寫進 repo**：oracle 的 23 筆訂單只進**隔離複本的複本**（temp 下的 .db），
-  測試碼裡不含任何真 ART／真鞋型名／真數量（qty 由 oracle 當場讀入，不落 repo）。
+★**取樣時點依 R17 軟版本裁定：commit 前掃工作樹內容 → 記實得 → 再 commit**。
+「commit 後重跑」只證明已 committed 的 sha 乾淨，**涵蓋不到本段自己即將進 repo 的文字**
+（sha 有回歸，內容沒有）——前一版就是栽在這裡，已改正。
+
+- **I2 工作樹掃描**（`handoff.leak_scan_worktree`，**在本段文字尚未 commit 時**掃）：
+  **總 hits ＝ 0**。逐檔實得：`STATUS.md=0`（★本段自己）、`CLAUDE.md=0`、`HUB_PROTOCOL.md=0`、
+  `00_HANDOFF/CURRENT_STATE.md=0`、`_i2_scan.py=0`、`auto_run.py=0`。
+  - ★**據實列出未掃到的**：工作樹另有兩個**中文檔名**的未追蹤檔，
+    `git status --porcelain` 把它們輸出成 C-escape（`\346\216\233…`），路徑還原不了 →
+    掃描器**據實印出「不當作已掃」**而非靜默略過。
+    它們是**別棒**產出的 `00_HANDOFF/` 規格文件，不屬本批交付；本批的檔案全部掃過。
+  - 順手修掉掃描器的一個真 bug：用 `line[3:]` 取路徑會在某些狀態碼下**切掉檔名第一個字**
+    （實得 `CLAUDE.md` → `LAUDE.md` ＝ 掃了一個不存在的檔還回報 0，正是「綠燈不等於證據」）。
+- **commit 範圍掃描**（`python data_leak_gate.py`）：**4/4 ALL GREEN／GRAND_TOTAL_HITS = 0**；
+  範圍判準（機械枚舉，不寫死顆數）：`git rev-list --reverse origin/main..aline-mp-on-model` 全部逐顆。
+- ★**本段留在 repo 的真檔衍生值，是掃過的**：小時排量 **135.0**、訂單 **23 筆** 這兩個數字
+  留在本文件內，**已被上述 I2 工作樹掃描涵蓋（該檔 0 hit）**——
+  即詞庫（279 詞）判定它們不屬敏感詞（不是 ART 料號、不是鞋型名）。
+  真正的敏感內容（真 ART／真鞋型名／逐筆數量）**只進隔離複本的複本**（temp 下的 `.db`），
+  測試碼與本文件皆不含；qty 由 oracle 於執行時當場讀入，不落 repo。
 
 ## branch + commit（R9：本段自給自足，不外推）
 
