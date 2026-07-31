@@ -25,9 +25,15 @@ A1 的結構、CRUD、畫面已在前三顆 commit 落地；本批補的是最�
 - 🟢 零損失＋逐格對舊欄 `test_a1_takenumber_lossless.py` **15/0**（見下節）。
 - 🟢 紅向實證（突變注入）`test_a1_takenumber_redcheck.py` **23/0**（見下節）。
 - 🟢 回歸 `test_a1_mp_on_model` **24/0**、`test_a1_models_ui` **17/0**（改接沒打壞既有結構與 CRUD 畫面）。
-- 🟢 `data_leak_gate.py` **4/4 ALL GREEN**（掃 18 個新 blob／4 顆 commit）。
+- 🟢 `data_leak_gate.py` **4/4 ALL GREEN／GRAND_TOTAL_HITS = 0**。
+  範圍判準（不寫死顆數／blob 數，寫死的下次就過期）：
+  `git rev-list --reverse origin/main..aline-mp-on-model` **全部逐顆**掃，L1~L4 全綠。
+  **每次 commit 後重跑**（本批已重跑至現 tip；數字會變，判準不變）。
 - 🔴→🟢 **leak gate 真的擋過一次**：SPEC 裡寫了一個真 ART 料號 → L1 紅。
   依規**改寫該 commit**（`--amend`）移除，不是新 commit 刪除（那樣歷史裡還在）。閘門有在做事。
+  另：改前／改後快照 JSON 含真 ART 與真鞋名 → 已移出 repo 到 `D:\smartpn-secrets\a1_evidence\`，
+  並把 probe 的預設輸出改到 repo 外（寫進 `tests/` 會被順手 `git add`，
+  而 leak gate 是 push 前才擋，那時已經在 commit 歷史裡了）。
 
 ## 零損失斷言（A4；改接讓 431/434 列主欄變 None，必須證明是「換來源」不是「弄丟值」）
 
@@ -86,10 +92,28 @@ D＝未填的段→None 不是 0；E＝未填→合計也 None 不假算；F＝�
 `C:\Users\user\...`，本機不存在）→ 檔案不在就整個模組載入失敗，連帶讓取數根本沒辦法被測。
 改為來源不存在時原樣回傳，由真正讀 xlsx 的流程自己 fail-loud。
 
-## branch + commit
+## 測試環境（R21：沒標環境的「已測試」視同未測）
 
-`aline-mp-on-model` @ `0bb9724`（前置：`8370a86` 結構、`6fe0488` CRUD 後端、`a8dc13d` 畫面）。
-**未併 main、未推 release、未碰 129。**
+本批自己就踩到跨機事故——`generate_bianche.BIANCHE_TMP` 寫死**機器 A** 的
+`C:\Users\user\...`，在本機根本不存在。所以「本機」是哪台，必須寫出來：
+
+| 項 | 實得（當場探，非抄台帳）|
+|---|---|
+| 機器 | `whoami` ＝ **`nb-jim\jim`** ＝ **機器 B（jim-Acer）**，Windows 11 Pro |
+| Python | **3.14.6**，`C:\Users\jim\AppData\Local\Programs\Python\Python314\python.exe` |
+| 資料庫 | recon 真尺寸庫的**隔離複本**（264 真 ART／1454 真製令／`ie_process` 20434 列）；**絕不指本尊**，測試自帶「拒絕在 recon 本尊上跑寫入」斷言 |
+| 畫面測試 | 真起隔離 `serve.py`（**每次隨機空 port**，非固定 5000／5300）＋ Playwright Chromium |
+| 期望檔／快照 | repo 外 `D:\smartpn-secrets\a1_evidence\`（含真 ART／真鞋名，永不進 git）|
+| 未核 | **真 129 未核**（本批全部在機器 B 的隔離複本上驗；129 現場實機由 Jim 上線看一眼）|
+
+## branch + commit（R25：寫**不變式**，不手寫單一 sha——手寫的下次就過期）
+
+- **範圍判準（機械枚舉，以指令為準）**：`git rev-list --reverse origin/main..aline-mp-on-model`
+  ＝本批全部 commit；tip 由 `git rev-parse --short aline-mp-on-model` 當場取。
+- 本段落底下的 sha 是**該指令當次的輸出快照**；與指令不符時**以指令為準**，不要手改（重跑即可）。
+- 當次實得（5 顆）：`8370a86` 結構 → `6fe0488` CRUD 後端 → `a8dc13d` 畫面 →
+  `0bb9724` 取數改接 → `238f222` 補稽核兩紅（A3/A4 證據所在）＝ tip。
+- **未併 main、未推 release、未碰 129。**
 
 ## 下一步（不寫「已完成」）
 
