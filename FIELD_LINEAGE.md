@@ -191,16 +191,21 @@
 規則（一字對一字）：①取數/對應鍵＝**Model**（ART→Model；鞋型名只是顯示）②合併＝**同 Model 且 FOB 的 C/S/A 相同**，
 不同 Model 即使同鞋名**絕不合併** ③未指派 Model 的 ART **獨立列出標「未分類」**，不與任何列合併。
 
+> ★★ **2026-07-31 A2 更新（中樞總單 A2／裁定① 2026-07-28）：②「合併＝同 Model 且 FOB 的 C/S/A 相同」已作廢。**
+> 現階段合併／取值的唯一鍵 ＝ **(ART→所屬 Model) ＋ 是否外包 ＋ EOLR 設定。就這三個**，不管 FOB。
+> ①③ 不變。FOB 現階段不掛勾（未來分析層再加），`fob_csa` 欄與 `_fob_csa_index()` **原地保留只讀**（R2 只加不改）。
+> 改前／改後對照（含零損失與紅向）見 [`00_HANDOFF/A2_合併鍵拿掉FOB_對照表.md`](00_HANDOFF/A2_合併鍵拿掉FOB_對照表.md)。
+
 | 欄位（`/api/bianzhi/detail` 每列）| 類別 | 推導式／來源 |
 |---|---|---|
 | `model_key` | **衍生** 🔒 | `model_index(art)`：① `ob_articles.model_id`（人指派,權威）→ ② `ds02_fob.model_no` 對到的 `model` 列 |
 | `model_source` | **衍生** 🔒 | 上列走哪一級：`assigned` / `ds02_fob` |
 | `unclassified` | **衍生** 🔒 | `model_index(art) is None` |
-| `fob_csa` | **衍生** 🔒 | `ds02_fob.(lc_cutting, lc_stitching, lc_assembly)`；任一 NULL → `None`（＝無法證明相同） |
-| `merge_note` | **衍生** 🔒 | 由合併鍵形狀決定（未分類／C/S/A 未知→單獨列） |
+| `fob_csa` | **衍生** 🔒 | `ds02_fob.(lc_cutting, lc_stitching, lc_assembly)`；任一 NULL → `None`。★A2 後**只供顯示、不參與合併**，且**全群一致才給值**（混了不同 FOB 值的列給 `None`——不拿其中一顆的值冒充整列）|
+| `merge_note` | **衍生** 🔒 | 由合併鍵形狀決定（A2 後只剩「未分類」一種；`M?`「C/S/A 未知→單獨列」已消失）|
 | `arts` | **衍生** 🔒 | 同群 ART 清單（群鍵見下） |
-| `manual_ambiguous` | **衍生** 🔒 | 該 (LEAN,鞋名) 分列後 >1 列 → 舊手填值無法對應 → 前端鎖住手填格 |
-| **群鍵**（不是欄，是規則）| — | `('M', model_id, (C,S,A))` ／ `('M?', model_id, art)` ／ `('U', art)` |
+| `manual_ambiguous` | **衍生** 🔒 | 舊手填值對不上本列 → 前端鎖住手填格、要求重填。兩種來源：① 該 (LEAN,鞋名) 分列後 >1 列；② **A2 新增**：舊群鍵格式 `M:<key>\|csa:…` 的落格值對到多列（或該 Model 新鍵下多列）|
+| **群鍵**（不是欄，是規則）| — | ~~`('M', model_id, (C,S,A))` ／ `('M?', model_id, art)`~~ → **A2 後**：`('M', model_id, is_out)` ／ `('U', art)`；字串形 `M:<model_key>\|out:<0\|1>` ／ `U:<art>`。EOLR 由外層鍵 `lean` 承載（EOLR 是 `(lean,month)` 設定，非 ART 屬性）|
 
 ★**`ds02_fob.model_no` 是 Model 的來源檔**（D-54③「先挖原始檔」）：真形狀庫實得 **art→model_no 零衝突**、
 1903 列全有 C/S/A、**251 個鞋名 → 682 個 Model（88 個鞋名對到多個 Model）** ＝ 同名異 Model 的直接證據。

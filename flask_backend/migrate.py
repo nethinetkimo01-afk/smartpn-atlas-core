@@ -633,6 +633,11 @@ MIGRATIONS = [
                  '而且看起來完全正常。依 R2「只加不改」新建 bianzhi_group_manual，舊表原地保留'
                  '（才有東西對帳、也回得去）；讀取時新表優先、舊值僅在該鞋名仍只有一列時沿用。'
                  'group_key 由合併鍵決定：M:<model_key>|csa:c/s/a ／ M?:<model_key>|art:<art> ／ U:<art>。'
+                 '★2026-07-31 A2（中樞裁定①「合併鍵拿掉 FOB」）後群鍵格式改為 '
+                 'M:<model_key>|out:<0|1> ／ U:<art>（M? 形狀消失）。本 desc 是 M023 當時的記載，'
+                 '刻意不改寫（歷史就是歷史）；**現行格式以 database.model_merge_groups() 的 docstring 為準**。'
+                 '舊格式落格的手填值由 get_bianzhi_detail 回頭比對沿用（唯一才沿用，多列則標 '
+                 'manual_ambiguous 要求重填，不猜不平均分）。'
                  'D-25：manager_mp/headcount 為源頭欄（人填，手填色底）；group_key 為衍生鍵（由資料算出）。'
                  '★M 編號 M023：跨全部分支盤點後未占用（R19 跨分支唯一）。')
         ,

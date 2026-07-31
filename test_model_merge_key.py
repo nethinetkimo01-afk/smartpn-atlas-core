@@ -3,8 +3,14 @@
 
 驗三條規則，每條都在**真形狀資料**上跑（非合成），且每條都有紅向對照：
   ① 取數/對應鍵＝**Model**（ART→Model），鞋型名只是顯示
-  ② 合併條件＝**同 Model 且 FOB 的 C/S/A 相同**；不同 Model 即使同鞋名**絕不合併**
+  ② 合併條件＝**同 Model ＋ 同「是否外包」＋ 同 EOLR**；不同 Model 即使同鞋名**絕不合併**
+     ★**2026-07-31 A2 更新**（中樞總單 A2／裁定①）：原本的「且 FOB 的 C/S/A 相同」**已作廢**，
+     FOB 現階段不掛勾。EOLR 由外層鍵 `lean` 承載（EOLR 是 `(lean,month)` 設定，非 ART 屬性）。
   ③ 未指派 Model 的 ART **獨立列出**、標「未分類」，不與任何列合併
+
+★**本檔在機器 B（jim-Acer）跑不起來**：來源庫 `me129_sandbox.db` 本機沒有（見 `00_HANDOFF/MACHINES.md`）。
+  A2 批只把**規格對齊**進來，**未在本機實跑** → 據實列為未驗項（R6／R21：換機視同未測，不假裝跑過）。
+  A2 的實跑驗收走 `test_a2_merge_key_no_fob.py`（recon 基材，35 綠/0 紅）＋ `_a2_redproof.py`（紅向 11/0）。
 
 ★資料來源（R10 口徑）：`D:\\smartpn-secrets\\sandbox\\me129_sandbox.db`（ME129 快照的可寫副本，
   repo 外）。本測試**複製一份到隔離工作檔**再動，正式庫/沙盒庫零寫入。真值不入 repo：
@@ -148,7 +154,7 @@ def main():
           all(len([a for a in (m['arts'] or '').split(',') if a]) == 1 for m in unc1),
           '未分類 %d 列' % len(unc1))
 
-    # 逐列重算合併鍵，斷言「同列必同 Model 且同 C/S/A」
+    # 逐列重算合併鍵，斷言「同列必同 Model 且同外包」（A2 後：FOB 不再是條件）
     # ★本檢查自己**獨立重算** ART→Model（不呼叫被測的 model_index），但必須用**同一條規則**：
     #   ① ob_articles.model_id（人指派）；② 該 ART 不在 ob_articles 時，ds02_fob.model_no 對到的 model。
     #   第一版只查 ①，於是「① 與 ② 混在同一列」被誤判成違規 14 列——**假紅**，而假紅會逼人去關斷言。
@@ -157,26 +163,34 @@ def main():
     for r in conn.execute("SELECT f.art, m.id AS mid FROM ds02_fob f JOIN model m "
                           "ON m.model_key = f.model_no WHERE TRIM(COALESCE(f.model_no,'')) <> ''"):
         art_model.setdefault(r['art'], r['mid'])
-    fob = {}
-    for r in conn.execute('SELECT art, lc_cutting, lc_stitching, lc_assembly FROM ds02_fob'):
-        vals = (r['lc_cutting'], r['lc_stitching'], r['lc_assembly'])
-        fob[r['art']] = None if any(v is None for v in vals) else vals
-    mixed_model, mixed_csa = [], []
+    # ★A2：合併鍵的第二成分改成「是否外包」（口徑同產品：先按 (lean,ART) 取 MAX 再進鍵）
+    out_idx = {(r['lean'], r['art']): int(r['io'] or 0) for r in conn.execute(
+        'SELECT lean, art, MAX(COALESCE(is_outsource_upper,0)) io FROM ds04_orders '
+        'WHERE COALESCE(is_deleted,0)=0 GROUP BY lean, art')}
+    row_lean = {}
+    for lg in d1['leans']:
+        for m in lg['models']:
+            row_lean[id(m)] = lg['lean']
+    mixed_model, mixed_out, leftover_csa = [], [], []
     for m in r1:
         arts = [a for a in (m['arts'] or '').split(',') if a]
+        if (m.get('group_key') or '').startswith('M?') or '|csa:' in (m.get('group_key') or ''):
+            leftover_csa.append(m.get('group_key'))     # A2 後這兩種形狀都不該再出現
         if len(arts) < 2:
             continue
         mids = {art_model.get(a) for a in arts}
-        sigs = {fob.get(a) for a in arts}
+        outs = {out_idx.get((row_lean.get(id(m)), a)) for a in arts}
         if len(mids) > 1:
             mixed_model.append(len(arts))
-        if len(sigs) > 1 or None in sigs:
-            mixed_csa.append(len(arts))
+        if len(outs) > 1:
+            mixed_out.append(len(arts))
     merged = [m for m in r1 if len([a for a in (m['arts'] or '').split(',') if a]) > 1]
     check('②任何一列都**不含兩個不同 Model**（不同 Model 絕不合併）', not mixed_model,
           '合併列 %d／違規 %d' % (len(merged), len(mixed_model)))
-    check('②任何合併列的 FOB C/S/A **完全相同**（且沒有 C/S/A 未知者混進來）', not mixed_csa,
-          '違規 %d' % len(mixed_csa))
+    check('②任何合併列的**是否外包完全相同**（A2：外包是合併鍵的第二成分）', not mixed_out,
+          '違規 %d' % len(mixed_out))
+    check('②A2：群鍵不再出現 `M?` 或 `|csa:`（FOB 已退出合併鍵）', not leftover_csa,
+          '殘留 %d 列' % len(leftover_csa))
 
     # ★紅向（規則②的核心）：同鞋名、不同 Model 的 ART，改造前被併成一列、改造後必分開
     same_name_multi = conn.execute('''

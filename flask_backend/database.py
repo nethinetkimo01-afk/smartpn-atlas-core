@@ -1729,10 +1729,25 @@ def model_merge_groups(conn):
                               ds04_names(set), csa, note, unclassified}
       name_groups[(lean, 鞋名)] = [該鞋名分到的 gkey…]（供判斷舊手填值是否還對得上）
 
-    ★合併鍵 gkey 只有三種形狀，缺一不可：
-      ('M',  model_id, (C,S,A))  同 Model 且 FOB C/S/A 相同 → 併
-      ('M?', model_id, art)      有 Model 但 FOB C/S/A 查不到 → **不敢併**，一顆一列
+    ★合併鍵 gkey 只有**兩**種形狀（中樞裁定① 2026-07-28「合併鍵拿掉 FOB」）：
+      ('M',  model_id, is_out)   同 Model **且同外包狀態** → 併
       ('U',  art)                沒有 Model 歸屬 → **未分類**，一顆一列
+
+    ＝ 中樞總單 A2 的「**(ART→所屬 Model) ＋ 是否外包 ＋ EOLR 設定，就這三個**」：
+      - 第一個成分 `model_id` 走 `model_index()`；
+      - 第二個成分 `is_out` **本次新進鍵**（改前只是群內 `MAX` 聚合，不影響分列）；
+      - 第三個成分 EOLR 由**外層鍵 `lean`** 承載——EOLR 是 `(lean, month)` 的設定
+        （`lean_eolr_settings`，產品端一律 `eolr_map.get(lean, 120)`），不是 ART 的屬性。
+        群鍵外層本來就是 `(lean, gkey)` → **同一列必然同 EOLR**，該條件已被滿足。
+        反向的「不同 lean 但 EOLR 相同就該併」**不採**：那會把不同產線併成一列（錯合併），
+        且本函式不接 `month` 參數、拿不到 EOLR。保守預設，已記錄（D-31）。
+
+    ★★ 改前的 `('M?', model_id, art)` 形狀**已刪除**：它只為「FOB 的 C/S/A 查不到」而存在，
+    FOB 一退出合併鍵就沒有理由讓一顆 ART 自己一列。改前／改後對照見 `A2_合併鍵拿掉FOB_對照表.md`
+    （§2 受控輸入：`M?` 3 列 → 0 列，同 Model 同外包的 3 顆 ART 由 3 列併成 1 列，Σqty 不變）。
+
+    ★FOB 不再進鍵，但 `_fob_csa_index()` 與端點欄 `fob_csa` **原地保留**（R2 只加不改）：
+    FOB 是未來分析層的題目，欄位留著才接得回去、也才有東西對帳。
     """
     # ★現用版驅動（中樞裁定 2026-07-24#4）：編製表只看**現用版**的訂單。
     #   無版本制的舊庫 → `version_where` 回空片段，行為與上線前相同（相容，不會空畫面）。
@@ -1743,22 +1758,23 @@ def model_merge_groups(conn):
            FROM ds04_orders WHERE COALESCE(is_deleted,0)=0''' + vclause +
         ''' GROUP BY lean, art ORDER BY lean, art''', vparams).fetchall()
     midx = model_index(conn)
+    # ★FOB 已退出合併鍵（裁定①），這份索引只為端點顯示欄 `fob_csa` 而留，**不參與分列**。
     csa_idx = _fob_csa_index(conn)
     groups, order_seq = {}, []
     for row in order_rows:
         lean, art = row['lean'], row['art']
         mi = midx.get(art)
-        sig = csa_idx.get(art)
+        # ★`is_out` 取自 SQL 已按 (lean, art) 收斂的 MAX——**維持既有口徑，本批不動**。
+        #   刻意不改成「依外包分列」：那會讓同一顆 ART 出現在同一條線的兩列，而下游
+        #   `_mv()`／`p_ext` 等是**逐 ART 加總**（本檔 5176 / 5625），一分列就變重複計算。
+        #   真資料實得有 22 組 (lean, ART) 的外包旗標不一致 → 已列 JIM_QUESTIONS，不在本批擅定。
+        is_out = int(row['is_outsource'] or 0)
         if mi is None:
             gkey, note = ('U', art), '未分類：此 ART 尚未指派 Model'
             gstr = 'U:%s' % art
-        elif sig is None:
-            gkey, note = ('M?', mi['model_id'], art), \
-                '同 Model 但 FOB 的 C/S/A 查不到 → 單獨列（寧可不合併）'
-            gstr = 'M?:%s|art:%s' % (mi['model_key'], art)
         else:
-            gkey, note = ('M', mi['model_id'], sig), ''
-            gstr = 'M:%s|csa:%s' % (mi['model_key'], '/'.join('' if v is None else str(v) for v in sig))
+            gkey, note = ('M', mi['model_id'], is_out), ''
+            gstr = 'M:%s|out:%d' % (mi['model_key'], is_out)
         k = (lean, gkey)
         if k not in groups:
             groups[k] = {'lean': lean, 'arts': [], 'qty': 0, 'is_out': 0, 'group_key': gstr,
@@ -1766,15 +1782,23 @@ def model_merge_groups(conn):
                          'model_key': (mi or {}).get('model_key') or '',
                          'model_source': (mi or {}).get('source') or '',
                          'model_display': (mi or {}).get('display_name') or '',
-                         'ds04_names': set(), 'csa': sig, 'note': note,
+                         'ds04_names': set(), 'csa': None, '_csa_set': set(), 'note': note,
                          'unclassified': mi is None}
             order_seq.append(k)
         g = groups[k]
         g['arts'].append(art)
         g['qty'] += (row['qty'] or 0)
-        g['is_out'] = max(g['is_out'], row['is_outsource'] or 0)
+        g['is_out'] = max(g['is_out'], is_out)
+        g['_csa_set'].add(csa_idx.get(art))
         if (row['model_name'] or '').strip():
             g['ds04_names'].add(row['model_name'].strip())
+    # ★端點顯示欄 `fob_csa`：**只有全群一致才給值**，否則 None。
+    #   FOB 退出合併鍵之後，一列裡本來就可能混著不同 FOB 值的 ART——
+    #   這時若沿用「第一顆 ART 的 FOB」當整列的值，畫面會顯示一個**看起來完全正常、
+    #   其實只代表其中一顆**的數字，而沒有人會發現（D-25／本節開頭那段的同一形狀）。
+    for g in groups.values():
+        s = g.pop('_csa_set')
+        g['csa'] = s.pop() if len(s) == 1 else None
     name_groups = {}
     for gk in order_seq:
         g = groups[gk]
@@ -5538,13 +5562,22 @@ def get_bianzhi_detail(month):
             'SELECT lean, model_name, headcount, manager_mp FROM bianche_model_manual WHERE month=?', (month,)):
             manual_map[(r['lean'], r['model_name'])] = r['headcount'] or 0
             xie_map[(r['lean'], r['model_name'])] = r['manager_mp'] or 0
-        gmanual = {}
+        #   ③ **A2 之後多一層**：合併鍵拿掉 FOB → 群鍵字串由 `M:<model_key>|csa:c/s/a`
+        #      改成 `M:<model_key>|out:0|1`。舊格式落格的手填值**用新鍵查不到**，
+        #      若不管它就是**安靜地把人填過的編制人數弄丟**（畫面看起來只是「還沒填」）。
+        #      沿用既有那套精神（同名多列時不猜）：只有「該 (lean, Model) 舊值唯一、
+        #      且新鍵下也只剩一列」時才沿用，否則留空並標 `manual_ambiguous` 要求重填。
+        gmanual, gmanual_legacy = {}, {}
         try:
             for r in conn.execute('SELECT lean, group_key, headcount, manager_mp '
                                   'FROM bianzhi_group_manual WHERE month=?', (month,)):
                 gmanual[(r['lean'], r['group_key'])] = (r['headcount'], r['manager_mp'])
+                gk = r['group_key'] or ''
+                if gk.startswith('M:') and '|csa:' in gk:      # ← A2 之前的舊格式
+                    gmanual_legacy.setdefault((r['lean'], gk.split('|csa:')[0][2:]), []).append(
+                        (r['headcount'], r['manager_mp']))
         except sqlite3.Error:
-            gmanual = {}   # 舊庫尚未套 M023 → 退回只讀舊表（行為＝改造前，不會靜默丟值）
+            gmanual, gmanual_legacy = {}, {}   # 舊庫尚未套 M023 → 退回只讀舊表（行為＝改造前，不會靜默丟值）
 
         # ── 合併鍵（中樞令②③）：唯一實作在 model_merge_groups，畫面與匯出共用 ──────
         # 舊手填值（bianche_model_manual）以 (lean, 鞋型名) 為鍵。分列之後一個鞋名可能對到多列
@@ -5552,6 +5585,14 @@ def get_bianzhi_detail(month):
         # ★為什麼不平均分、不複製到每一列：手填的編制人數是**一個決定**，不是可分割的量。
         #   複製到三列會憑空多出兩份人力，而且看起來完全正常。
         order_seq, groups, name_groups = model_merge_groups(conn)
+
+        # A2 舊群鍵沿用的守衛：同一 (lean, Model) 在新鍵下有幾列（>1 就不敢沿用舊值）。
+        model_rows = {}
+        for _gk in order_seq:
+            _g = groups[_gk]
+            if _g['model_key']:
+                _mk = (_g['lean'], _g['model_key'])
+                model_rows[_mk] = model_rows.get(_mk, 0) + 1
 
         # ★取數改接（中樞總單 A1）：C/S/A 三欄的來源改成 ART→所屬 Model→Model.MP。
         #   舊的「從 ie_process 推」不刪、原樣續算進 *_legacy（只加不改／才對得了帳）。
@@ -5605,11 +5646,23 @@ def get_bianzhi_detail(month):
             # Task BZ：K 欄 协理给（手工，默認0）；合計 L = SUM(H:K) = 裁斷+針車+成型+协理给
             # ★鍵的優先序：新表（群鍵）＞ 舊表（鞋名，且僅在分列後仍只有一列時）＞ 無。
             gm = gmanual.get((lean, g['group_key']))
+            # A2：新鍵查不到 → 回頭找**舊群鍵格式**（`M:<model_key>|csa:…`）落格的值。
+            #   只在「舊值唯一 ∧ 新鍵下該 Model 也只有一列」時沿用——兩者缺一就無從判斷
+            #   那個值原本屬於哪一列。**不猜、不平均分**：手填的編制人數是一個決定，不是可分割的量。
+            gk_legacy = gmanual_legacy.get((lean, g['model_key'])) if g['model_key'] else None
+            legacy_group_stale = False
+            if gm is None and gk_legacy:
+                if len(gk_legacy) == 1 and model_rows.get((lean, g['model_key'])) == 1:
+                    gm = gk_legacy[0]
+                else:
+                    legacy_group_stale = True      # 有舊值但不敢沿用 → 下面標 ambiguous 要求重填
             solo = [nm for nm in (g['ds04_names'] or {model})
                     if len(name_groups.get((lean, nm), [])) == 1]
             legacy_key = (lean, solo[0]) if solo else None
-            # 舊值對不上（同名多列）且新表也還沒有值 → 據實標示「舊值未沿用」，不猜、不平均分。
-            manual_ambiguous = (gm is None) and bool(g['ds04_names']) and not solo
+            # 舊值對不上（同名多列／舊群鍵對到多列）且新表也還沒有值
+            # → 據實標示「舊值未沿用」，不猜、不平均分。
+            manual_ambiguous = (gm is None) and (
+                (bool(g['ds04_names']) and not solo) or legacy_group_stale)
             if gm is not None:
                 bz, xie = gm[0], (gm[1] or 0)
             else:
