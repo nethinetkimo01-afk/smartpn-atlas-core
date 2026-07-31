@@ -64,17 +64,39 @@ def selftest():
     if not words:
         print('  [紅] 自測無法進行：詞庫是空的（那 0 hit 毫無意義）')
         return False
-    probe = os.path.join(REPO, '_i2_selftest_probe.tmp')
-    with open(probe, 'w', encoding='utf-8') as f:
-        f.write(words[0] + '\n')           # 只寫一個真敏感詞，掃完立刻刪
+    # ★探針檔名**故意用中文**：本專案是繁中現場，漏掃中文檔名等於漏掃大半。
+    #   若探針只用 ASCII 檔名，「中文檔各 0 hit」與「中文檔根本沒掃到」在紙上長得一樣。
+    names = ['_i2自測探針_中文檔名.tmp', '_i2_selftest_probe_ascii.tmp']
+    made, results, ok = [], [], True
+    for n in names:
+        p = os.path.join(REPO, n)
+        with open(p, 'w', encoding='utf-8') as f:
+            f.write(words[0] + '\n')       # 只寫一個真敏感詞，掃完立刻刪
+        made.append((n, p))
     try:
-        hits, detail = handoff.leak_scan_worktree(['_i2_selftest_probe.tmp'])
-        ok = hits > 0
-        print('  %s 自測：植入一個詞庫命中詞 → 實得 hits=%d（>0 才算掃得到）'
-              % ('[綠]' if ok else '[紅]', hits))
+        for n, _ in made:
+            hits, _d = handoff.leak_scan_worktree([n])
+            results.append((n, hits))
+            if hits <= 0:
+                ok = False
+            print('  %s 自測：在 %-32s 植入命中詞 → hits=%d（>0 才算掃得到）'
+                  % ('[綠]' if hits > 0 else '[紅]', n, hits))
+        # 再驗一次「經由 worktree_paths() 列舉」也抓得到中文檔（列舉錯＝整批漏掃）
+        listed = worktree_paths()
+        in_list = [n for n, _ in made if n in listed]
+        print('  %s 自測：worktree_paths() 有列出探針 %d/%d（列舉不到＝永遠掃不到）'
+              % ('[綠]' if len(in_list) == len(made) else '[紅]', len(in_list), len(made)))
+        if len(in_list) != len(made):
+            ok = False
+        h_all, _d = handoff.leak_scan_worktree(listed)
+        print('  %s 自測：連同全樹一起掃 → hits=%d（此時應 >0，因為探針還在）'
+              % ('[綠]' if h_all > 0 else '[紅]', h_all))
+        if h_all <= 0:
+            ok = False
         return ok
     finally:
-        os.remove(probe)
+        for _n, p in made:
+            os.remove(p)
 
 
 if __name__ == '__main__':
