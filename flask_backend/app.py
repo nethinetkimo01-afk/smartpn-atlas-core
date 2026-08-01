@@ -395,11 +395,25 @@ def ie_list_all():
 
 @app.route('/api/ie/assignments_by_user', methods=['GET'])
 def ie_assignments_by_user():
-    err = _require_manager()
-    if err: return err
+    """誰被分派了哪些型體。
+
+    ★F-031（Jim 2026-08-01 直接定義）：編輯者打開列表頁，**最重點要看到的是
+      「manager 分派了哪些型體給我維護」**——那是他自己的待維護工作清單。
+      原本整支掛 `_require_manager()` → **編輯者查自己的分派也 403**，
+      F-031 在 API 層就不可能達成（C-007c 動線實測 E-2b 實得 HTTP 403）。
+    ★放寬的**只有「查自己」**：`user_id` ≠ 自己時仍要 manager。
+      分派的**寫入**端點（assign／unassign）一律不動，仍是 manager only——
+      F-032 已定分派功能是 Jim 驗過的既有成果，**只接線、不重造、不放寬寫入**。
+    """
+    u = _auth_user()
+    if not u:
+        return jsonify({'ok': False, 'error': '請先登入'}), 401
     user_id = request.args.get('user_id')
     if not user_id:
         return jsonify({'ok': False, 'error': 'user_id required'}), 400
+    if int(user_id) != int(u['id']):
+        err = _require_manager()
+        if err: return err
     ids = db.get_assigned_header_ids(int(user_id))
     return jsonify({'ok': True, 'header_ids': ids})
 
@@ -2366,7 +2380,10 @@ def ie_update_meta(header_id):
 
 @app.route('/api/ie/add_art', methods=['POST'])
 def ie_add_art():
-    err = _require_manager()
+    # ★F-028（Jim 2026-08-01 更正 F-027）：**新增 ART 是編輯者做得到的事**。
+    #   manager only 的是「建鞋型／刪鞋型／Model 管理／鎖定解鎖／審核」——新增 ART 不在其中。
+    #   原本掛 _require_manager() → 編輯者 403（C-007c 動線實測 E-10 實得）。
+    err = _require_editplus()
     if err: return err
     d = request.get_json(force=True) or {}
     return jsonify(db.add_art_to_header(d.get('art', ''), d.get('header_id')))
@@ -2448,8 +2465,15 @@ def api_model_ie_row(model_id):
 
     ★**沒有寫 MP 的路**：MP 是 `Σ(IE秒)÷(3600÷EOLR)` 算出來的衍生值。
       body 就算夾帶 `mp`／`theory_operators` 也**一律忽略**（不是靜默接受，是根本不讀）。
+
+    ★權限＝`_require_editplus`（data_entry/manager/admin，擋 read_only）。
+      **這一條就是 A 包本身**：F-006「全系統只有兩處可人工輸入：①各製程明細表 ②部件勾選表」，
+      本端點正是①的寫入口；F-028「編輯者可以編輯製程明細表（含新增/刪除道）」。
+      原本掛 `_require_manager()` → **編輯者按儲存一律 403**，
+      A 包定義「員工能正確輸入一份完整 IE 表」結構上不成立
+      （C-007c 動線實測 E-8 實得：「沒有存進去：需要管理員或主管權限」）。
     """
-    err = _require_manager()
+    err = _require_editplus()
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}

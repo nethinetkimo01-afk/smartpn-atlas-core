@@ -25,6 +25,12 @@ tr.mrow:hover td{background:#f0f4ff}
 td.mp{text-align:right;font-family:Consolas,monospace;background:#ececec;color:#555}
 td.shoe,td.mk{font-weight:700}
 .hint{margin:8px 0;padding:7px 11px;background:#eef4ff;border-left:4px solid #4a6cf7;font-size:12px}
+/* ★F-031 分派標示：一眼看出「我今天要做哪幾個」 */
+.tag-mine{display:inline-block;padding:1px 7px;border-radius:9px;background:#1f7a4d;color:#fff;font-size:11px}
+.tag-not{display:inline-block;padding:1px 7px;border-radius:9px;background:#e6eaf2;color:#8a93a6;font-size:11px}
+tr.mrow[data-readonly="1"] td.shoe,
+tr.mrow[data-readonly="1"] td.mk{color:#8a93a6}
+tr.mrow.mine td.mk{color:#1f7a4d}
 #ctx{position:fixed;display:none;z-index:99;background:#fff;border:1px solid #cbd5e6;border-radius:5px;
   box-shadow:0 6px 20px rgba(0,0,0,.16);min-width:190px;padding:4px 0}
 #ctx div{padding:7px 14px;font-size:12px;cursor:pointer}
@@ -55,8 +61,9 @@ td.shoe,td.mk{font-weight:700}
 <div class="wrap">
   <div id="msg" class="msg"></div>
   <div class="hint">
-    <b>左鍵雙擊某個 Model 那一列 → 進入編輯</b>；<b>右鍵 → 開操作選單</b>。
+    <b>左鍵雙擊 model 那一格 → 進入編輯</b>；<b>右鍵 → 開操作選單</b>。
     MP（灰底）是 <b>Σ IE 秒 ÷ (3600÷EOLR)</b> 算出來的，只能在編輯頁改 IE 秒。
+    <div id="hint-mine" style="margin-top:4px;font-weight:700;color:#1f7a4d"></div>
   </div>
   <table id="grid"><tbody><tr><td>載入中…</td></tr></tbody></table>
 </div>
@@ -75,36 +82,68 @@ async function api(p,o){
   return j;
 }
 let BLOCKS=[], PENDING_SHOES=[];
+// ★角色渲染（F-015②「功能入口綁帳號權限，唯讀帳號不得出現任何可改入口」／F-016）。
+//   權限**不寫死幾種**：每個角色定義「可編輯區域 + 可見入口」，畫面照角色渲染。
+//   ★這是**畫面層**；後端 _require_editplus/_require_manager 才是真正的閘——
+//     前端隱藏只是不給人按到會失敗的東西，不是安全邊界。
+let ME={role:'read_only',id:0}, MINE=new Set();
+const CAN_EDIT   = ()=>['admin','manager','data_entry'].includes(ME.role);   // 改明細表／勾選表／送審／新增 ART
+const CAN_MANAGE = ()=>['admin','manager'].includes(ME.role);                // 建鞋型／Model 管理／移轉／刪除／分派／審核
 
 async function loadAll(){
   try{
     const [me,d]=await Promise.all([api('/api/me').catch(()=>({})),api('/api/ie_model_list')]);
+    if(me.user){ ME={role:me.user.role,id:me.user.id}; }
     $('who').textContent = me.user? ('· '+me.user.display_name+'（'+me.user.role+'）'):'';
     BLOCKS=d.models||[];
+    // ★F-031：編輯者進這頁不是來瀏覽全部鞋型，是來看「我該做哪幾個」。
+    MINE=new Set();
+    if(ME.id){
+      try{
+        const a=await api('/api/ie/assignments_by_user?user_id='+ME.id);
+        (a.header_ids||[]).forEach(h=>MINE.add(h));
+      }catch(e){ /* 查不到就當沒有分派，不擋住整頁 */ }
+    }
+    applyRoleUI();
     render();
   }catch(e){ msg('載入失敗：'+e.message,false); }
 }
+// 固定鈕依角色顯示：F-030 只留四個，其中「新增鞋型」是 manager 的（F-028）。
+function applyRoleUI(){
+  $('btn-new-shoe').style.display = CAN_MANAGE()? '':'none';
+}
+function isMine(b){ return (b.header_ids||[]).some(h=>MINE.has(h)); }
 
 function fmt(v){ return (v===null||v===undefined)?'—':(Math.round(v*1e6)/1e6); }
 
 function render(){
   const q=($('q').value||'').trim().toLowerCase();
   // 欄序（母本）：鞋名 | model | ART | eolr | cutting | stitching | Assembly
-  let h='<thead><tr><th style="width:130px">鞋名</th><th style="width:130px">model</th>'+
+  // ★F-031：編輯者最重點的一欄＝「這個型體是不是分派給我維護的」。放在最左，第一眼就看到。
+  const showMine = !CAN_MANAGE();
+  let h='<thead><tr>'+(showMine?'<th style="width:76px">我的</th>':'')+
+        '<th style="width:130px">鞋名</th><th style="width:130px">model</th>'+
         '<th style="width:210px">ART</th><th style="width:70px">eolr</th>'+
         '<th style="width:90px">cutting</th><th style="width:90px">stitching</th>'+
         '<th style="width:90px">Assembly</th></tr></thead><tbody>';
   const shown=new Set();
-  let n=0;
+  let n=0, nMine=0;
   BLOCKS.forEach(b=>{
     const hay=(b.shoe+' '+b.model_key+' '+b.arts.join(' ')).toLowerCase();
     if(q && hay.indexOf(q)<0) return;
     shown.add(b.shoe);
     n++;
+    const mine=isMine(b); if(mine) nMine++;
     // ★一個 Model 收一塊、不重複、無折疊：鞋名/model/ART 用 rowspan 合併，EOLR 各一列
     b.rows.forEach((r,i)=>{
-      h+='<tr class="mrow" data-model="'+b.model_id+'" data-key="'+esc(b.model_key)+'" data-eolr="'+r.eolr+'">';
+      h+='<tr class="mrow'+(mine?' mine':'')+'" data-model="'+b.model_id+'"'+
+         ' data-key="'+esc(b.model_key)+'" data-eolr="'+r.eolr+'"'+
+         ' data-mine="'+(mine?'1':'0')+'"'+
+         ' data-hids="'+esc((b.header_ids||[]).join(','))+'"'+
+         (mine?'':' data-readonly="1" title="這個型體沒有分派給你，看得到但改不了"')+'>';
       if(i===0){
+        if(showMine) h+='<td class="mineflag" rowspan="'+b.rows.length+'">'+
+           (mine?'<span class="tag-mine">分派給我</span>':'<span class="tag-not">非我維護</span>')+'</td>';
         h+='<td class="shoe" rowspan="'+b.rows.length+'">'+esc(b.shoe)+'</td>'+
            '<td class="mk" rowspan="'+b.rows.length+'">'+esc(b.model_key)+'</td>'+
            '<td class="arts-cell" rowspan="'+b.rows.length+'">'+(b.arts.length?b.arts.map(esc).join('、'):'<span style="color:#aaa">（尚未掛）</span>')+'</td>';
@@ -114,14 +153,21 @@ function render(){
     });
   });
   // 還沒有 Model 的鞋型（剛新增的）也要看得到，否則使用者不知道自己剛建了什麼
+  const NC = showMine? 8 : 7;
   PENDING_SHOES.forEach(s=>{
     if(shown.has(s)) return;
     if(q && s.toLowerCase().indexOf(q)<0) return;
-    h+='<tr class="mrow" data-shoe="'+esc(s)+'"><td class="shoe">'+esc(s)+'</td>'+
-       '<td colspan="6" style="color:#888">（這個鞋型還沒有 Model —— 右鍵 →「在此鞋型新增 Model」）</td></tr>';
+    h+='<tr class="mrow" data-shoe="'+esc(s)+'">'+(showMine?'<td class="mineflag"></td>':'')+
+       '<td class="shoe">'+esc(s)+'</td>'+
+       '<td colspan="'+(NC-2)+'" style="color:#888">（這個鞋型還沒有 Model —— 右鍵 →「在此鞋型新增 Model」）</td></tr>';
   });
-  if(!n && !PENDING_SHOES.length) h+='<tr><td colspan="7" style="color:#888">目前沒有資料。按「＋ 新增鞋型」開始。</td></tr>';
+  if(!n && !PENDING_SHOES.length) h+='<tr><td colspan="'+NC+'" style="color:#888">目前沒有資料。'+
+      (CAN_MANAGE()?'按「＋ 新增鞋型」開始。':'請等 manager 分派型體給你。')+'</td></tr>';
   $('grid').innerHTML=h+'</tbody>';
+  // ★工作清單口徑要講明：0 筆分派時，員工要看得出是「還沒派給我」而不是「系統壞了」。
+  if(showMine) $('hint-mine').textContent =
+    nMine? ('manager 分派給你 '+nMine+' 個型體（標「分派給我」那幾列就是你今天要做的）。')
+         : '目前沒有型體分派給你 —— 其他鞋型你看得到，但改不了。';
   bindRows();
 }
 
@@ -159,15 +205,29 @@ function openCtx(ev,tr){
   const mid=tr.dataset.model, key=tr.dataset.key||'', shoe=tr.dataset.shoe||tr.querySelector('td.shoe');
   const shoeName = tr.dataset.shoe || (tr.querySelector('td.shoe')?tr.querySelector('td.shoe').textContent:'');
   const c=$('ctx');
+  const hids=(tr.dataset.hids||'').split(',').filter(x=>x);
   const item=(id,txt,fn,cls)=>'<div id="'+id+'" class="'+(cls||'')+'" onclick="'+fn+'">'+txt+'</div>';
-  c.innerHTML =
-    (mid? item('ctx-edit','編輯','ctxEdit('+mid+','+(tr.dataset.eolr||60)+')'):'')+
-    item('ctx-newmodel','在此鞋型新增 Model',"ctxNewModel('"+shoeName.replace(/'/g,"\\'")+"')")+
-    (mid? item('ctx-transfer','批次移轉 ART','ctxTransfer('+mid+')'):'')+
-    (mid? item('ctx-manage','Model 管理','ctxManage('+mid+')'):'')+
-    (mid? item('ctx-review','送審','ctxReview('+mid+')'):'')+
-    '<div class="sep"></div>'+
-    (mid? item('ctx-delete','刪除 Model','ctxDelete('+mid+',\''+key.replace(/'/g,"\\'")+'\')','danger'):'');
+  // ★角色渲染（F-015②／F-027／F-028）：
+  //   manager only ＝ 建鞋型／Model 管理／移轉 ART／刪除／**分派**／審核
+  //   編輯者        ＝ 編輯明細表／新增 ART／送審
+  //   唯讀          ＝ **一項可改入口都不出**（選單只剩「查看」）
+  let body='';
+  if(CAN_EDIT()){
+    if(mid) body+=item('ctx-edit','編輯','ctxEdit('+mid+','+(tr.dataset.eolr||60)+')');
+    if(mid) body+=item('ctx-addart','新增 ART',"ctxAddArt('"+hids[0]+"')");
+    if(mid) body+=item('ctx-review','送審',"ctxReview('"+hids[0]+"')");
+  }
+  if(CAN_MANAGE()){
+    body+=item('ctx-newmodel','在此鞋型新增 Model',"ctxNewModel('"+shoeName.replace(/'/g,"\\'")+"')");
+    if(mid) body+=item('ctx-assign','分派給編輯者',"ctxAssign('"+hids[0]+"')");
+    if(mid) body+=item('ctx-transfer','批次移轉 ART','ctxTransfer('+mid+')');
+    if(mid) body+=item('ctx-manage','Model 管理','ctxManage('+mid+')');
+    if(mid) body+='<div class="sep"></div>'+
+      item('ctx-delete','刪除 Model','ctxDelete('+mid+',\''+key.replace(/'/g,"\\'")+'\')','danger');
+  }
+  if(!body) body=item('ctx-view','查看（唯讀帳號沒有可改的動作）',
+                      'ctxView('+(mid||0)+','+(tr.dataset.eolr||60)+')');
+  c.innerHTML=body;
   c.style.left=Math.min(ev.clientX,window.innerWidth-210)+'px';
   c.style.top =Math.min(ev.clientY,window.innerHeight-220)+'px';
   c.style.display='block';
@@ -185,9 +245,50 @@ async function ctxNewModel(shoe){
     await loadAll();
   }catch(e){ msg('建 Model 失敗：'+e.message,false); }
 }
+function ctxView(mid,eolr){ if(mid) location.href='/ie-edit?model_id='+mid+'&eolr='+eolr+'&segment=cutting'; }
 function ctxTransfer(mid){ location.href='/models#transfer-'+mid; }
 function ctxManage(mid){ location.href='/models#model-'+mid; }
-function ctxReview(mid){ msg('送審：本階段尚未開放（階段一只做 IE 表輸入）',false); }
+// ★F-029：送審是**實際存在的動作**，不是「存檔即待審」。
+//   先前這裡只彈「本階段尚未開放」，而 /api/ie/review/submit 早就在了 —— 死鈕，不是未實作。
+async function ctxReview(hid){
+  if(!hid){ msg('這個 Model 底下還沒有 ART／IE 表，沒有東西可送審',false); return; }
+  if(!confirm('確定把這張 IE 表送審？送出後 manager 會在待審佇列看到。')) return;
+  try{
+    await api('/api/ie/review/submit',{method:'POST',
+      body:JSON.stringify({header_id:parseInt(hid,10),stage_id:null})});
+    msg('已送審 —— manager 的待審佇列（/ie/reviews）已收到',true);
+  }catch(e){ msg('送審失敗：'+e.message,false); }
+}
+// ★F-031/F-032：分派功能**已存在且 Jim 已驗過 OK**（/api/ie/<hid>/assign）。
+//   這裡只是把它接到畫面上 —— **不重造、不改寫入端點權限**。
+async function ctxAssign(hid){
+  if(!hid){ msg('這個 Model 底下還沒有 ART／IE 表，無法分派',false); return; }
+  try{
+    const us=await api('/api/users');
+    const eds=(us.users||[]).filter(u=>u.role==='data_entry'&&u.active!==0);
+    if(!eds.length){ msg('目前沒有編輯者帳號可分派',false); return; }
+    const pick=prompt('分派給哪位編輯者？輸入帳號：\n'+
+      eds.map(u=>'  '+u.username+'（'+u.display_name+'）').join('\n'));
+    if(!pick) return;
+    const u=eds.find(x=>x.username===pick.trim().toLowerCase());
+    if(!u){ msg('找不到編輯者「'+pick+'」',false); return; }
+    await api('/api/ie/'+parseInt(hid,10)+'/assign',{method:'POST',
+      body:JSON.stringify({user_id:u.id})});
+    msg('已分派給 '+u.display_name+'（他的列表頁會標「分派給我」）',true);
+    await loadAll();
+  }catch(e){ msg('分派失敗：'+e.message,false); }
+}
+async function ctxAddArt(hid){
+  if(!hid){ msg('這個 Model 底下還沒有 IE 表頭，無法新增 ART',false); return; }
+  const art=prompt('新增 ART 料號：');
+  if(!art||!art.trim()) return;
+  try{
+    await api('/api/ie/add_art',{method:'POST',
+      body:JSON.stringify({art:art.trim(),header_id:parseInt(hid,10)})});
+    msg('已新增 ART '+art.trim(),true);
+    await loadAll();
+  }catch(e){ msg('新增 ART 失敗：'+e.message,false); }
+}
 async function ctxDelete(mid,key){
   if(!confirm('確定刪除 Model「'+key+'」？底下若還有 ART 會被擋。')) return;
   try{

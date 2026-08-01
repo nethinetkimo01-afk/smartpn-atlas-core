@@ -1948,9 +1948,16 @@ def list_ie_models(eolrs=(60, 120)):
             'SELECT id, model_key, display_name FROM model '
             'ORDER BY display_name, model_key').fetchall()
         arts = {}
+        # ★F-031：列表頁要標「manager 分派了哪些型體給我」。分派以 header_id 為鍵
+        #   （F-032：既有功能，不重造），Model 層要看得出來就得帶著它的 header_id 一起回去。
+        #   只加不改（R2）：`arts` 原樣保留，`header_ids` 是新增欄。
+        hids = {}
         for r in conn.execute(
-                'SELECT model_id, art FROM ob_articles WHERE model_id IS NOT NULL ORDER BY art'):
+                'SELECT model_id, art, header_id FROM ob_articles '
+                'WHERE model_id IS NOT NULL ORDER BY art'):
             arts.setdefault(r['model_id'], []).append(r['art'])
+            if r['header_id'] is not None and r['header_id'] not in hids.setdefault(r['model_id'], []):
+                hids[r['model_id']].append(r['header_id'])
         # ★逐筆算再加總，不是 SUM(standard_time)：
         #   源頭已改成「正常時間 + 寬放%」，`standard_time` 多半是 NULL——
         #   照舊 SUM 那一欄的話，員工一輸入，列表就整片變「—」（實得，本輪抓到）。
@@ -1972,7 +1979,8 @@ def list_ie_models(eolrs=(60, 120)):
     out = []
     for m in models:
         blk = {'model_id': m['id'], 'model_key': m['model_key'],
-               'shoe': m['display_name'] or '', 'arts': arts.get(m['id'], []), 'rows': []}
+               'shoe': m['display_name'] or '', 'arts': arts.get(m['id'], []),
+               'header_ids': hids.get(m['id'], []), 'rows': []}
         for e in eolrs:
             row = {'eolr': e, 'theory': {}, 'actual': {}}
             for seg in ('cutting', 'stitching', 'assembly', 'stf'):

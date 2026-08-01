@@ -23,7 +23,12 @@ body{margin:0;font-family:"Microsoft JhengHei",system-ui,sans-serif;background:#
 table{border-collapse:collapse;width:100%;background:#fff}
 th,td{border:1px solid #e2e8f3;padding:5px 8px;font-size:12px}
 th{background:#eef2fa;font-weight:700;text-align:left}
-tr.zone-h td{background:#f0f4ff;font-weight:700;color:#2b4a8b}
+/* ★F-026-2 分區區段標題列：整列可點展開／收合，右側常駐分區小計 */
+tr.zone-h td{background:#f0f4ff;font-weight:700;color:#2b4a8b;cursor:pointer;user-select:none}
+tr.zone-h:hover td{background:#e4ecff}
+tr.zone-h .caret{display:inline-block;width:14px;color:#7183ad}
+/* ★F-026-3 常駐空白新增列的提示用淡色，讓人看得出那是「還沒填」不是「值是空的」 */
+input::placeholder{color:#b3bdd0;opacity:1}
 /* ★D-25：源頭欄＝黃底可填；衍生欄＝灰底鎖死 */
 input.ie-sec{width:88px;text-align:right;font-family:Consolas,monospace;font-size:12px;
   padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc}
@@ -53,9 +58,16 @@ td.mp-cell{background:#ececec;color:#555;text-align:right;font-family:Consolas,m
 <div class="tabs" id="tabs"></div>
 <div class="wrap">
   <div id="msg" class="msg"></div>
-  <div class="note">
-    <b>黃底＝手填的 IE 秒</b>（源頭）；<b>灰底＝MP，公式算出來的</b>（衍生，鎖死不可改）。
-    MP ＝ Σ(該範圍 IE 秒) ÷ (3600 ÷ EOLR)。<span id="zsrc"></span>
+  <!-- ★F-026-1：表頭上方常駐一行白話說明（手填是什麼、衍生怎麼算），
+       讓填表的人一眼認出該填哪裡——呼應 F-004／F-006 手填點總紀律。 -->
+  <div class="note" id="legend">
+    <b style="background:#fff8dc;border:1px solid #d9b441;padding:1px 6px;border-radius:3px">黃底</b>
+    ＝<b>你要填的</b>（正常時間、寬放%、片數、層數、標準刀數、連刀、實際人數）；
+    <b style="background:#ececec;border:1px solid #ccc;padding:1px 6px;border-radius:3px">灰底</b>
+    ＝<b>系統算的，改不了</b>（標準時間、生産目標、理論人數）。
+    算法：標準時間依分區而定（裁斷機走刀數公式、針車類＝正常×(1+寬放%)、ATOM 類直接手填）；
+    生産目標＝3600÷標準時間；理論人數＝標準時間÷(3600÷EOLR)。
+    <b>沒有值顯示「—」，不顯示 0。</b><span id="zsrc"></span>
   </div>
   <table id="grid"><tbody><tr><td>載入中…</td></tr></tbody></table>
   <!-- ★統計格：一律灰底、**沒有任何 input**，鍵盤滑鼠都進不去（手填點總紀律） -->
@@ -172,9 +184,14 @@ function derInput(cls,z,s,val,tip){
          'style="width:94%;text-align:right;border:none;background:transparent;color:#555;'+
          'font-family:Consolas,monospace;font-size:12px">';
 }
-function rowHtml(z, r, cols, posts, stdSrc){
+// ★F-026-5/6：實際人數的 placeholder 標「人工判斷」（明示此欄是人工調整而非公式）；
+//   寬放% 帶預設 10。**預設只給既有列，空白新增列一律不帶**——否則那列永遠「有值」，
+//   saveAll 的 any 判斷會把它當真列送出，每次重載長出一條空鬼列（安靜地繁殖）。
+const PH_OVERRIDE = {actual_operators:'人工判斷'};
+const ALLOWANCE_DEFAULT = 10;
+function rowHtml(z, r, cols, posts, stdSrc, isNew){
   const s=r.seq;
-  let h='<tr data-zone="'+esc(z)+'" data-seq="'+s+'"><td class="muted"></td>';
+  let h='<tr data-zone="'+esc(z)+'" data-seq="'+s+'"'+(isNew?' data-newrow="1"':'')+'><td class="muted"></td>';
   cols.forEach(c=>{
     let m=COL_META[c]; if(!m) return;
     // ★三套算法各走各的（Jim 令）：標時在「手填分區」是**源頭欄（黃底可填）**，
@@ -185,7 +202,10 @@ function rowHtml(z, r, cols, posts, stdSrc){
             c==='theory_operators'?'理論人數＝公式算的，不能手改':'')+'</td>';
     }else{
       const txt=['process_name','part_name','mat_cat','equipment_type','machine','remark'].includes(c);
-      h+='<td>'+srcInput(SRC_CLASS[c]||('s-'+c), z, s, r[c], m.t, txt)+'</td>';
+      let v=r[c];
+      if(c==='allowance_pct' && !isNew && (v===null||v===undefined||v==='')) v=ALLOWANCE_DEFAULT;
+      const ph=PH_OVERRIDE[c] || (c==='allowance_pct'? (m.t+'（預設 '+ALLOWANCE_DEFAULT+'）') : m.t);
+      h+='<td>'+srcInput(SRC_CLASS[c]||('s-'+c), z, s, v, ph, txt)+'</td>';
     }
   });
   // ★裁斷橫向多工序欄群：每工序 標時(黃底手填) + 理論人數(灰底鎖死)
@@ -196,36 +216,71 @@ function rowHtml(z, r, cols, posts, stdSrc){
   });
   return h+'</tr>';
 }
+// ★F-026-2：分區＝**區段標題列**，該列右側直接顯示分區小計（理論人數／實際人數），
+//   整列可點 → 展開／收合。小計**只在這一列**出現一次（D-42 單一表述；先前 tfoot 那份重複已刪，
+//   兩份同義小計必有一份先腐爛）。
+//   ★標題列用 <td> 不用 <th>：分區欄數的判準是 thead 的 th 數（C-007b ②），
+//     用 th 會把「版面新增的一列」算進「分區有幾欄」，安靜地污染既有斷言。
 function zoneTable(z){
   const cols=z.cols||[], posts=z.post_fields||[];
-  let h='<div style="margin:14px 0 4px;font-weight:700;color:#2b4a8b">'+esc(z.zone)+
-    '<span style="font-weight:400;color:#889;font-size:12px;margin-left:8px">'+
-    (posts.length? ('橫向工序：'+posts.map(p=>esc(p.label)).join('｜'))
-                 : '（此分區無後製工序欄）')+
-    '　｜標時來源：'+({formula_cut:'刀數公式',manual:'手填',formula_allowance:'正常×(1+寬放)'}[z.std_source]||'?')+
-    '</span></div>';
-  h+='<table class="zt" data-zone="'+esc(z.zone)+'"><thead><tr><th style="width:26px"></th>';
+  const total=1+cols.length+posts.length*2;
+  const zi=esc(z.zone);
+  const info=(posts.length? ('橫向工序：'+posts.map(p=>esc(p.label)).join('｜'))
+                          : '（此分區無後製工序欄）')+
+    '　｜標時來源：'+({formula_cut:'刀數公式',manual:'手填',formula_allowance:'正常×(1+寬放)'}[z.std_source]||'?');
+  let h='<table class="zt" data-zone="'+zi+'"><thead>';
+  // 區段標題列（可展開／收合 + 分區小計）
+  h+='<tr class="zone-h" data-zone-h="'+zi+'" onclick="toggleZone(this)">'+
+     '<td colspan="'+Math.max(1,total-2)+'">'+
+       '<span class="caret" data-caret="'+zi+'">▼</span> '+zi+
+       '<span style="font-weight:400;color:#889;font-size:12px;margin-left:8px">'+info+'</span>'+
+       '<span style="float:right;font-weight:700">分區小計 →</span>'+
+     '</td>'+
+     '<td class="mp-cell" data-zone-th="'+zi+'">'+fmt(z.zone_theory)+'</td>'+
+     '<td class="mp-cell" data-zone-ac="'+zi+'">'+fmt(z.zone_actual)+'</td>'+
+     '</tr>';
+  h+='<tr><th style="width:26px"></th>';
   cols.forEach(c=>{ const m=COL_META[c]; if(m) h+='<th style="width:'+m.w+'px">'+m.t+'</th>'; });
   posts.forEach(p=>{ h+='<th style="width:92px">'+esc(p.label)+'<br><span style="font-weight:400;color:#889">標時</span></th>'+
                         '<th style="width:92px">'+esc(p.label)+'<br><span style="font-weight:400;color:#889">理論人數</span></th>'; });
   h+='</tr></thead><tbody>';
   const rows = z.rows.length? z.rows : [{seq:1}];
-  rows.forEach(r=>{ h+=rowHtml(z.zone,r,cols,posts,z.std_source); });
+  rows.forEach(r=>{ h+=rowHtml(z.zone,r,cols,posts,z.std_source,false); });
   // ★seq 避開畫面上已畫出的列（撞號會讓後存的蓋掉前存的——實得母本 10 變 6）
+  // ★F-026-3：常駐一行空白新增列，淡色 placeholder 提示；**不另設「新增」按鈕**
+  //   （F-015 一功能一入口）。isNew=true → 不帶寬放預設值，否則整列永遠「有值」而被存出鬼列。
   const nx=Math.max(...rows.map(r=>r.seq))+1;
-  h+=rowHtml(z.zone,{seq:nx},cols,posts,z.std_source);
-  h+='</tbody><tfoot><tr><td colspan="'+(1+cols.length+posts.length*2-2)+
-     '" style="text-align:right;font-weight:700">分區小計 →</td>'+
-     '<td class="mp-cell" data-zone-th="'+esc(z.zone)+'">'+fmt(z.zone_theory)+'</td>'+
-     '<td class="mp-cell" data-zone-ac="'+esc(z.zone)+'">'+fmt(z.zone_actual)+'</td>'+
-     '</tr></tfoot></table>';
+  h+=rowHtml(z.zone,{seq:nx},cols,posts,z.std_source,true);
+  h+='</tbody></table>';
   return h;
+}
+// ★F-026-2 展開／收合：只切 tbody 顯示，小計仍留在標題列上（收合後照樣看得到小計）。
+function toggleZone(tr){
+  const z=tr.getAttribute('data-zone-h');
+  const tb=tr.closest('table.zt').querySelector('tbody');
+  const hide = tb.style.display!=='none';
+  tb.style.display = hide? 'none':'';
+  const c=tr.querySelector('.caret'); if(c) c.textContent = hide? '▶':'▼';
+  tr.closest('table.zt').setAttribute('data-collapsed', hide?'1':'0');
+}
+// ★F-015②／F-016 角色渲染：唯讀帳號**不得出現任何可改入口**。
+//   每次 renderGrid 後都要再套一次 —— 表格是重畫的，只在開場關一次會被下一次渲染復活
+//   （而且是安靜地復活：畫面看起來仍是唯讀的那一頁，格子卻又能打字了）。
+let READONLY=false;
+function applyReadonly(){
+  if(!READONLY) return;
+  const b=$('btn-save'); if(b) b.style.display='none';
+  document.querySelectorAll('#grid input').forEach(i=>{
+    i.disabled=true; i.readOnly=true; i.tabIndex=-1;
+    i.style.background='transparent'; i.style.border='none'; i.style.color='#555';
+  });
 }
 function renderGrid(sheet){
   let h='';
   (sheet.zones||[]).forEach(z=>{ h+=zoneTable(z); });
   $('grid').outerHTML='<div id="grid">'+h+'</div>';
   recalc();
+  applyReadonly();
 }
 function fmt(v){ return (v===null||v===undefined)?'—':(Math.round(v*1e6)/1e6); }
 function cssq(s){ return String(s).replace(/"/g,'\\"'); }
@@ -341,7 +396,16 @@ async function saveAll(){
 }
 
 (async function(){
-  try{ const me=await api('/api/me'); $('who').textContent = me.user? ('· '+me.user.display_name):''; }catch(e){}
+  try{
+    const me=await api('/api/me');
+    $('who').textContent = me.user? ('· '+me.user.display_name+'（'+me.user.role+'）'):'';
+    READONLY = !me.user || me.user.role==='read_only';
+    if(READONLY){
+      $('btn-save').style.display='none';
+      $('legend').innerHTML='<b>唯讀帳號</b>：這一頁只能看，不能改。'+
+        '（黃底＝別人要填的、灰底＝系統算的；你兩種都改不了）';
+    }
+  }catch(e){}
   if(!MODEL_ID){ msg('缺 model_id：本頁只能從列表雙擊某個 Model 進來（MP 只能按 Model 編輯）',false); return; }
   await load();
 })();
