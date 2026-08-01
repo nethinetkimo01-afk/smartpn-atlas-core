@@ -32,14 +32,17 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(tempfile.gettempdir(), 'iechain_%d.db' % os.getpid())
 SHOE, MK = '100', '100-1'
-SEGS = [('cutting', '裁斷'), ('stitching', '針車'), ('assembly', '成型')]
+# ★不含 cutting：裁斷分區的源頭欄是 層/件/刀數（走刀數公式），沒有「正常時間」欄。
+#   裁斷那三套算法由 test_c007b_zone_driven_cols 專門驗；本檔驗的是
+#   「源頭→理論人數→人工調實際人數→活加總」這條鏈，用有 nt/ap 的三段即可。
+SEGS = [('stitching', '針車'), ('assembly', '成型'), ('stf', 'STF')]
 
 # 真實形狀的模擬資料：每段多筆、各異、有小數。(正常時間, 寬放%, 人工判斷的實際人數)
 # ★數字自訂——重點是**功能與數據流向**，不是守住某個固定總數。
 PLAN = {
-    'cutting':   [(12.5, 10, 1.5), (7.25, 12, 0.5), (30.4, 8, 2.0), (5.75, 15, 0.25)],
     'stitching': [(22.8, 10, 3.0), (16.35, 9, 1.25), (41.2, 11, 4.5)],
     'assembly':  [(9.9, 10, 0.75), (55.5, 13, 5.5), (18.45, 10, 1.5), (3.2, 20, 0.25)],
+    'stf':       [(12.5, 10, 1.5), (7.25, 12, 0.5), (30.4, 8, 2.0), (5.75, 15, 0.25)],
 }
 R = []
 
@@ -138,7 +141,7 @@ def main():
             ck('建 Model（真畫面）', mid > 0, 'model_id=%d' % mid)
 
             for eolr in (60, 120):
-                pg.goto(base + '/ie-edit?model_id=%d&eolr=%d&segment=cutting' % (mid, eolr),
+                pg.goto(base + '/ie-edit?model_id=%d&eolr=%d&segment=stitching' % (mid, eolr),
                         wait_until='networkidle')
                 pg.wait_for_timeout(1200)
                 if eolr == 60:
@@ -154,13 +157,17 @@ def main():
                     #   ★用「掃全頁、白名單」而不是「檢查某一格有沒有 input」：
                     #     後者擋不住別的統計格被開放，而且 recalc 用 textContent 重畫時
                     #     還會把注入的 input 洗掉 → 斷言看起來綠、其實沒在守（實得，已修）。
-                    ALLOWED = {'part', 'cat', 'nt', 'ap', 'ac'}   # 明細表的源頭欄
+                    # 明細表的源頭欄（C-007b 後欄位隨分區走，源頭欄不只五個）
+                    ALLOWED = {'part', 'cat', 'pn', 'nt', 'ap', 'ac',
+                               'lay', 'qty', 'cph', 'il', 'eq', 'mc', 'mq', 'rm',
+                               's-standard_time'}
                     offenders = pg.evaluate(
                         """(allowed) => Array.from(document.querySelectorAll(
                              'input,textarea,select,[contenteditable=true]'))
                            .filter(el => !el.disabled && !el.readOnly)
                            .map(el => (el.className||'').trim() || ('#'+(el.id||'?')))
-                           .filter(c => !allowed.some(a => c.split(/\\s+/).includes(a)))""",
+                           .filter(c => !allowed.some(a => c.split(/\\s+/).includes(a)))
+                           .filter(c => !/^ps-/.test(c))""",
                         sorted(ALLOWED))
                     ck('★統計格不可手填：全頁可鍵入的欄位**只有明細表源頭欄**（白名單掃描）',
                        not offenders, '違規欄位 %s' % (offenders[:5] if offenders else '無'))
@@ -170,12 +177,12 @@ def main():
                     plan = PLAN[segk]
                     # ★每筆分別打進**不同分區的不同列**（多筆、各異、有小數）
                     nts = pg.locator('input.nt'); aps = pg.locator('input.ap')
-                    acs = pg.locator('input.ac'); parts = pg.locator('input.part')
+                    acs = pg.locator('input.ac'); parts = pg.locator('input.pn')
                     for j, (nt, ap, ac) in enumerate(plan):
                         parts.nth(j).fill('工序%d' % (j + 1))
                         nts.nth(j).fill(str(nt)); aps.nth(j).fill(str(ap)); acs.nth(j).fill(str(ac))
                     pg.wait_for_timeout(400)
-                    if eolr == 60 and segk == 'cutting':
+                    if eolr == 60 and segk == 'stitching':
                         # 還沒按儲存，畫面就要把整條鏈算出來
                         exp_th = sum(expect_row(nt, ap, eolr)['theory'] for nt, ap, _ in plan)
                         exp_ac = sum(a for _, _, a in plan)
@@ -205,7 +212,7 @@ def main():
                         if shown in ('', '—') or abs(float(shown) - e1['theory']) > 1e-6:
                             bad_rows.append((eolr, segk, r['zone'], r['seq'],
                                              e1['theory'], shown))
-                        if eolr == 60 and segk == 'cutting':
+                        if eolr == 60 and segk == 'stitching':
                             detail.append((r['zone'], r['seq'], r['normal_time'],
                                            r['allowance_pct'], e1['st'], e1['theory'],
                                            r['actual_operators'], shown))
@@ -213,14 +220,14 @@ def main():
                     got_ac = float(pg.locator('#seg-actual').inner_text())
                     if abs(got_th - exp_th_sum) > 1e-6: bad_seg.append((eolr, segk, 'theory', exp_th_sum, got_th))
                     if abs(got_ac - exp_ac_sum) > 1e-9: bad_seg.append((eolr, segk, 'actual', exp_ac_sum, got_ac))
-            ck('★★逐筆：每一筆的理論人數 ＝ 獨立側算（%d 筆）' % (len(PLAN['cutting']) +
-               len(PLAN['stitching']) + len(PLAN['assembly'])) * 2,
+            ck('★★逐筆：每一筆的理論人數 ＝ 獨立側算（%d 筆）'
+               % (sum(len(v) for v in PLAN.values()) * 2),
                not bad_rows, '不符 %d 筆%s' % (len(bad_rows), bad_rows[:2] if bad_rows else ''))
             ck('★★逐層：段理論人數／段實際人數 ＝ 逐筆加總（2 EOLR × 3 段 × 2 欄 ＝ 12 個合計）',
                not bad_seg, '不符 %d 個%s' % (len(bad_seg), bad_seg[:2] if bad_seg else ''))
 
             # ── 紅向①：改一筆源頭 → 該筆理論人數變 ───────────────────────
-            pg.goto(base + '/ie-edit?model_id=%d&eolr=60&segment=cutting' % mid,
+            pg.goto(base + '/ie-edit?model_id=%d&eolr=60&segment=stitching' % mid,
                     wait_until='networkidle'); pg.wait_for_timeout(1100)
             th0 = float(pg.locator('input.th-out').first.input_value())
             seg0 = float(pg.locator('#seg-mp').inner_text())
@@ -241,7 +248,7 @@ def main():
 
             # ── 第二道獨立基準：sqlite 逐筆重算加總 ──────────────────────
             pg.locator('#btn-save').click(); pg.wait_for_timeout(1500)
-            rows = db_rows(mid, 60, 'cutting')
+            rows = db_rows(mid, 60, 'stitching')
             db_ac = sum(r['actual_operators'] for r in rows if r['actual_operators'] is not None)
             ui_ac = float(pg.locator('#seg-actual').inner_text())
             ck('★第二道獨立基準：sqlite 逐筆重算加總 ＝ 畫面段實際人數',
@@ -259,7 +266,7 @@ def main():
             except OSError: pass
 
     if detail:
-        print('\n  ── 逐筆逐層對照（cutting／EOLR60；源頭 → 理論人數 → 人工調實際人數）──')
+        print('\n  ── 逐筆逐層對照（stitching／EOLR60；源頭 → 理論人數 → 人工調實際人數）──')
         print('  %-10s %-4s %-10s %-7s %-11s %-12s %-12s %s'
               % ('分區', '序', '正常時間', '寬放%', '標時(算)', '理論人數(算)', '實際人數(人工)', '畫面顯示'))
         tt = ta = 0.0

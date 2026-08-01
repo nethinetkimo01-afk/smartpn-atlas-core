@@ -2460,6 +2460,8 @@ def api_model_ie_row(model_id):
         # 源頭欄（人填）：正常時間／寬放率／**實際人數（人工判斷）**
         normal_time=d.get('normal_time'), allowance_pct=d.get('allowance_pct'),
         actual_operators=d.get('actual_operators'),
+        # ★C-007b：其餘源頭欄整包丟給白名單處理；衍生欄（post_*_ops…）不在白名單，寫不進去
+        extra=d,
         user=u.get('username', '')))
 
 

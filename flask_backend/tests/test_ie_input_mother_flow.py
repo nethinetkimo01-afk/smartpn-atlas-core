@@ -192,12 +192,17 @@ def main():
                     for i, (segk, seglab) in enumerate(SEGS):
                         pg.locator('#tab-%s' % segk).click(); pg.wait_for_timeout(900)
                         secs = secs_for(want[i], eolr)
-                        # ★源頭欄改成「正常時間 + 寬放%」之後（規格書 27_WORKING_RULES.md:178），
-                        #   這裡把寬放填 0 → 標時 ＝ 正常時間，母本數字不變，
-                        #   而且仍然是**分成 4 道各自輸入再加總**（不是把整段總數餵成一筆）。
-                        nts = pg.locator('input.nt'); aps = pg.locator('input.ap')
-                        for j, sv in enumerate(secs):
-                            nts.nth(j).fill(str(sv)); aps.nth(j).fill('0')
+                        # ★C-007b 後欄位隨分區走：cutting 沒有「正常時間」欄（手填標時／刀數公式），
+                        #   stitching/assembly 才有 正常時間+寬放。各段用各段真正的源頭欄填，
+                        #   母本數字不變，且仍是**分成 4 道各自輸入再加總**。
+                        if segk == 'cutting':
+                            box = pg.locator('input.s-standard_time')
+                            for j, sv in enumerate(secs):
+                                box.nth(j).fill(str(sv))
+                        else:
+                            nts = pg.locator('input.nt'); aps = pg.locator('input.ap')
+                            for j, sv in enumerate(secs):
+                                nts.nth(j).fill(str(sv)); aps.nth(j).fill('0')
                         pg.wait_for_timeout(350)
                         if mk == '100-1' and eolr == 60 and segk == 'cutting':
                             live = pg.locator('#seg-mp').inner_text()
@@ -284,7 +289,7 @@ def main():
             b2 = {e: tuple(db_seg_mp(mids['100-2'], e, s) for s, _ in SEGS) for e in (60, 120)}
             pg.locator('tr.mrow[data-model="%d"][data-eolr="60"] td.mk' % mids['100-1']).first.dblclick()
             pg.wait_for_url('**/ie-edit*', timeout=15000); pg.wait_for_timeout(1200)
-            pg.locator('input.nt').first.fill('1200'); pg.locator('input.ap').first.fill('0')
+            pg.locator('input.s-standard_time').first.fill('1200')
             pg.locator('#btn-save').click(); pg.wait_for_timeout(1400)
             a2 = {e: tuple(db_seg_mp(mids['100-2'], e, s) for s, _ in SEGS) for e in (60, 120)}
             ck('紅向-前提 100-1 的 EOLR60 裁斷 MP 真的變了',

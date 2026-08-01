@@ -129,43 +129,102 @@ function ginp(cls,z,seq,val,tip){
          'style="width:92%;text-align:right;border:none;background:transparent;color:#555;'+
          'font-family:Consolas,monospace;font-size:12px">';
 }
-function rowHtml(z,r){
+// ★C-007b：欄位由**分區規格**決定（後端 get_zone_cols / post_fields_of），不由版面硬編。
+//   每個分區各自一張表：欄不同、數量不同、**不一定都有**。
+//   「不一定都有」在畫面上＝該分區沒有的欄**根本不畫**；同一張表裡若某格不適用，
+//   畫成灰底空白且不可輸入——**禁渲染成 0，禁給一個空輸入框**（那會讓人以為可以填）。
+const COL_META = {
+  process_name:     {t:'工序／流程名稱', k:'src',  w:170},
+  part_name:        {t:'部件名稱',      k:'src',  w:150},
+  mat_cat:          {t:'材料類別',      k:'src',  w:80},
+  layers_per_cut:   {t:'層數',          k:'src',  w:70},
+  qty_per_pair:     {t:'片數',          k:'src',  w:70},
+  cut_per_hour:     {t:'標準刀數/H',    k:'src',  w:88},
+  interlock_cut:    {t:'連刀',          k:'src',  w:64},
+  equipment_type:   {t:'設備種類',      k:'src',  w:100},
+  normal_time:      {t:'正常時間',      k:'src',  w:88},
+  allowance_pct:    {t:'寬放%',         k:'src',  w:68},
+  machine:          {t:'機器名稱',      k:'src',  w:100},
+  machine_qty:      {t:'機器數量',      k:'src',  w:78},
+  remark:           {t:'備註',          k:'src',  w:110},
+  standard_time:    {t:'標準時間',      k:'der',  w:96},
+  production_target:{t:'生産目標',      k:'der',  w:92},
+  theory_operators: {t:'理論人數',      k:'der',  w:92},
+  actual_operators: {t:'實際人數',      k:'man',  w:92},   // 人工判斷欄
+};
+const SRC_CLASS = {normal_time:'nt', allowance_pct:'ap', actual_operators:'ac',
+                   part_name:'part', mat_cat:'cat', process_name:'pn',
+                   layers_per_cut:'lay', qty_per_pair:'qty', cut_per_hour:'cph',
+                   interlock_cut:'il', equipment_type:'eq', machine:'mc',
+                   machine_qty:'mq', remark:'rm'};
+const DER_CLASS = {standard_time:'st-out', production_target:'tg-out',
+                   theory_operators:'th-out'};
+
+function srcInput(cls,z,s,val,ph,txt){
+  return '<input class="'+cls+'" data-zone="'+esc(z)+'" data-seq="'+s+'" value="'+
+         (val==null?'':esc(String(val)))+'" placeholder="'+(ph||'')+'" oninput="recalc()" '+
+         'style="width:94%;'+(txt?'':'text-align:right;font-family:Consolas,monospace;')+
+         'padding:3px 4px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc;font-size:12px">';
+}
+function derInput(cls,z,s,val,tip){
+  return '<input class="'+cls+'" data-zone="'+esc(z)+'" data-seq="'+s+'" value="'+fmt(val)+'" '+
+         'readonly disabled tabindex="-1" title="'+(tip||'公式算出來的，不能手改')+'" '+
+         'style="width:94%;text-align:right;border:none;background:transparent;color:#555;'+
+         'font-family:Consolas,monospace;font-size:12px">';
+}
+function rowHtml(z, r, cols, posts, stdSrc){
   const s=r.seq;
-  return '<tr data-zone="'+esc(z)+'" data-seq="'+s+'">'+
-    '<td class="muted"></td>'+
-    '<td><input class="part" data-zone="'+esc(z)+'" data-seq="'+s+'" value="'+esc(r.part_name||'')+'" placeholder="工序／部件名稱" style="width:98%;padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc"></td>'+
-    '<td><input class="cat" data-zone="'+esc(z)+'" data-seq="'+s+'" value="'+esc(r.mat_cat||'')+'" style="width:98%;padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc"></td>'+
-    '<td>'+yinp('nt',z,s,r.normal_time,'正常時間')+'</td>'+
-    '<td>'+yinp('ap',z,s,r.allowance_pct,'10')+'</td>'+
-    '<td class="mp-cell">'+ginp('st-out',z,s,r.standard_time_calc!=null?r.standard_time_calc:r.standard_time)+'</td>'+
-    '<td class="mp-cell">'+ginp('tg-out',z,s,r.target_output)+'</td>'+
-    '<td class="mp-cell">'+ginp('th-out',z,s,r.theory_operators,'理論人數＝公式算的，不能手改')+'</td>'+
-    // ★實際人數：**人工判斷欄，刻意可填**（鎖死它才是錯的）
-    '<td>'+yinp('ac',z,s,r.actual_operators,'人工判斷')+'</td>'+
-    '</tr>';
+  let h='<tr data-zone="'+esc(z)+'" data-seq="'+s+'"><td class="muted"></td>';
+  cols.forEach(c=>{
+    let m=COL_META[c]; if(!m) return;
+    // ★三套算法各走各的（Jim 令）：標時在「手填分區」是**源頭欄（黃底可填）**，
+    //   在公式分區才是衍生欄（灰底鎖死）。把 ATOM 的標時鎖成公式＝缺陷。
+    if(c==='standard_time' && stdSrc==='manual') m={t:m.t,k:'src',w:m.w};
+    if(m.k==='der'){
+      h+='<td class="mp-cell">'+derInput(DER_CLASS[c]||('d-'+c), z, s, r[c==='standard_time'?'standard_time_calc':c],
+            c==='theory_operators'?'理論人數＝公式算的，不能手改':'')+'</td>';
+    }else{
+      const txt=['process_name','part_name','mat_cat','equipment_type','machine','remark'].includes(c);
+      h+='<td>'+srcInput(SRC_CLASS[c]||('s-'+c), z, s, r[c], m.t, txt)+'</td>';
+    }
+  });
+  // ★裁斷橫向多工序欄群：每工序 標時(黃底手填) + 理論人數(灰底鎖死)
+  posts.forEach(p=>{
+    h+='<td>'+srcInput('ps-'+p.key, z, s, r[p.key+'_std'], p.label)+'</td>'+
+       '<td class="mp-cell">'+derInput('po-'+p.key, z, s, r[p.key+'_ops'],
+          p.label+' 理論人數＝公式算的，不能手改')+'</td>';
+  });
+  return h+'</tr>';
+}
+function zoneTable(z){
+  const cols=z.cols||[], posts=z.post_fields||[];
+  let h='<div style="margin:14px 0 4px;font-weight:700;color:#2b4a8b">'+esc(z.zone)+
+    '<span style="font-weight:400;color:#889;font-size:12px;margin-left:8px">'+
+    (posts.length? ('橫向工序：'+posts.map(p=>esc(p.label)).join('｜'))
+                 : '（此分區無後製工序欄）')+
+    '　｜標時來源：'+({formula_cut:'刀數公式',manual:'手填',formula_allowance:'正常×(1+寬放)'}[z.std_source]||'?')+
+    '</span></div>';
+  h+='<table class="zt" data-zone="'+esc(z.zone)+'"><thead><tr><th style="width:26px"></th>';
+  cols.forEach(c=>{ const m=COL_META[c]; if(m) h+='<th style="width:'+m.w+'px">'+m.t+'</th>'; });
+  posts.forEach(p=>{ h+='<th style="width:92px">'+esc(p.label)+'<br><span style="font-weight:400;color:#889">標時</span></th>'+
+                        '<th style="width:92px">'+esc(p.label)+'<br><span style="font-weight:400;color:#889">理論人數</span></th>'; });
+  h+='</tr></thead><tbody>';
+  const rows = z.rows.length? z.rows : [{seq:1}];
+  rows.forEach(r=>{ h+=rowHtml(z.zone,r,cols,posts,z.std_source); });
+  // ★seq 避開畫面上已畫出的列（撞號會讓後存的蓋掉前存的——實得母本 10 變 6）
+  const nx=Math.max(...rows.map(r=>r.seq))+1;
+  h+=rowHtml(z.zone,{seq:nx},cols,posts,z.std_source);
+  h+='</tbody><tfoot><tr><td colspan="'+(1+cols.length+posts.length*2-2)+
+     '" style="text-align:right;font-weight:700">分區小計 →</td>'+
+     '<td class="mp-cell" data-zone-th="'+esc(z.zone)+'">'+fmt(z.zone_theory)+'</td>'+
+     '<td class="mp-cell" data-zone-ac="'+esc(z.zone)+'">'+fmt(z.zone_actual)+'</td>'+
+     '</tr></tfoot></table>';
+  return h;
 }
 function renderGrid(sheet){
-  let h='<thead><tr><th style="width:132px">分區</th><th>工序／部件名稱</th>'+
-        '<th style="width:74px">分類</th>'+
-        '<th style="width:92px">正常時間</th><th style="width:74px">寬放%</th>'+
-        '<th style="width:92px">標時</th><th style="width:92px">生産目標</th>'+
-        '<th style="width:92px">理論人數</th><th style="width:92px">實際人數</th>'+
-        '</tr></thead><tbody>';
-  (sheet.zones||[]).forEach(z=>{
-    h+='<tr class="zone-h"><td colspan="7">'+esc(z.zone)+'　<span style="font-weight:400;color:#667">分區小計 →</span></td>'+
-       '<td class="mp-cell" data-zone-th="'+esc(z.zone)+'">'+fmt(z.zone_theory)+'</td>'+
-       '<td class="mp-cell" data-zone-ac="'+esc(z.zone)+'">'+fmt(z.zone_actual)+'</td></tr>';
-    const rows = z.rows.length? z.rows : [{seq:1}];
-    rows.forEach(r=>{ h+=rowHtml(z.zone,r); });
-    // 每個分區固定多給一列空白，員工可以直接往下加道。
-    // ★seq 必須避開**畫面上已經畫出來的那些列**（不是只避開 DB 既有列）：
-    //   分區還沒有任何道時上面會畫一列 seq=1，若這裡也算成 1，兩列撞同一個 (zone,seq)，
-    //   儲存時後面蓋掉前面 —— 填四道只存三道，畫面不報錯（實得母本 10 變成 6）。
-    const nx=Math.max(...rows.map(r=>r.seq))+1;
-    h+=rowHtml(z.zone,{seq:nx});
-  });
-  h+='</tbody>';
-  $('grid').innerHTML=h;
+  let h='';
+  (sheet.zones||[]).forEach(z=>{ h+=zoneTable(z); });
+  $('grid').outerHTML='<div id="grid">'+h+'</div>';
   recalc();
 }
 function fmt(v){ return (v===null||v===undefined)?'—':(Math.round(v*1e6)/1e6); }
@@ -173,24 +232,52 @@ function cssq(s){ return String(s).replace(/"/g,'\\"'); }
 
 // ★源頭欄一改，衍生欄當場重算；實際人數一調，分區/段加總跟著變（活加總，不是寫死）。
 //   公式與後端同一條：標時=正常×(1+寬放/100)；生産目標=3600÷標時；理論人數=標時÷(3600÷EOLR)。
+// ★三套算法各走各的（C-007b／地基版 _rowStd 原邏輯）：
+//   裁斷機分區 → 刀數公式 3600÷刀÷層×件÷連刀
+//   其餘裁斷區 → 手填標時（源頭欄）
+//   針車/成型/STF → 正常×(1+寬放/100)
+//   ★錯用一套＝缺陷（本批突變測試會驗這件事）。
+function zoneStdSource(z){
+  const zz=(SHEET&&SHEET.zones||[]).find(x=>x.zone===z);
+  return zz? zz.std_source : 'formula_allowance';
+}
+function num(el){ const v=el?((el.value||'').trim()):''; if(v==='') return null;
+                  const n=parseFloat(v); return (isNaN(n)||n<0)?null:n; }
 function recalc(){
   const div=3600/EOLR;
   const zTh={}, zAc={};
   let segTh=0, segAc=0, hasAc=false;
   document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
-    const z=tr.dataset.zone, s=tr.dataset.seq;
+    const z=tr.dataset.zone;
     const q=sel=>tr.querySelector(sel);
-    const nt=parseFloat((q('input.nt')||{}).value);
-    const apRaw=((q('input.ap')||{}).value||'').trim();
-    const ap=apRaw===''?10:parseFloat(apRaw);
-    const stOut=q('input.st-out'), tgOut=q('input.tg-out'), thOut=q('input.th-out');
+    const src=zoneStdSource(z);
     let st=null;
-    if(!isNaN(nt) && nt>=0 && !isNaN(ap) && ap>=0) st=nt*(1+ap/100);
+    if(src==='formula_cut'){
+      const lay=num(q('input.lay')), qty=num(q('input.qty')), cph=num(q('input.cph'));
+      const il=num(q('input.il'))||1;
+      if(lay>0&&qty>0&&cph>0) st=3600/cph/lay*qty*1.0/il;
+    }else if(src==='manual'){
+      st=num(q('input.s-standard_time'));
+      if(st===null) st=num(q('input.nt'));      // 該分區若只給正常時間欄，仍當手填標時
+    }else{
+      const nt=num(q('input.nt'));
+      const apRaw=((q('input.ap')||{}).value||'').trim();
+      const ap=apRaw===''?10:parseFloat(apRaw);
+      if(nt!==null&&!isNaN(ap)&&ap>=0) st=nt*(1+ap/100);
+    }
+    const stOut=q('input.st-out'), tgOut=q('input.tg-out'), thOut=q('input.th-out');
     if(stOut) stOut.value = st==null?'—':(Math.round(st*1e6)/1e6);
     if(tgOut) tgOut.value = (st&&st>0)?(Math.round((3600/st)*1e6)/1e6):'—';
     const th = st==null?null:(st/div);
     if(thOut) thOut.value = th==null?'—':(Math.round(th*1e6)/1e6);
     if(th!=null){ zTh[z]=(zTh[z]||0)+th; segTh+=th; }
+    // ★每個後製工序各自：標時(手填) → 理論人數(公式) = 標時 ÷ eolrDiv
+    tr.querySelectorAll('input[class^="ps-"]').forEach(inp=>{
+      const key=inp.className.slice(3);
+      const v=num(inp);
+      const out=tr.querySelector('input.po-'+key);
+      if(out) out.value = (v===null)?'—':(Math.round((v/div)*1e6)/1e6);
+    });
     const acRaw=((q('input.ac')||{}).value||'').trim();
     if(acRaw!==''){
       const ac=parseFloat(acRaw);
@@ -211,13 +298,32 @@ function recalc(){
 
 async function saveAll(){
   const rows=[];
+  // ★只送**源頭欄**；衍生欄（st-out/tg-out/th-out/po-*）連送都不送
+  //   ——後端白名單也沒有它們，前端就算夾帶也寫不進去。
+  const SRC = {part:'part_name', cat:'mat_cat', pn:'process_name', nt:'normal_time',
+               ap:'allowance_pct', ac:'actual_operators', lay:'layers_per_cut',
+               qty:'qty_per_pair', cph:'cut_per_hour', il:'interlock_cut',
+               eq:'equipment_type', mc:'machine', mq:'machine_qty', rm:'remark',
+               // ★手填標時分區（ATOM/Laser/移印…）：標時本身就是源頭欄，class 是 s-standard_time。
+               //   漏收這一個 → 員工填的標時**存不進去而且不報錯**（實得，本輪抓到）。
+               's-standard_time':'standard_time'};
   document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
     const z=tr.dataset.zone, seq=parseInt(tr.dataset.seq,10);
-    const v=sel=>{const el=tr.querySelector(sel);return el?(el.value||'').trim():'';};
-    const part=v('input.part'), nt=v('input.nt'), ap=v('input.ap'), ac=v('input.ac');
-    if(nt==='' && ac==='' && part==='') return;          // 整列空白就不送
-    rows.push({zone:z,seq:seq,part_name:part,mat_cat:v('input.cat'),
-               normal_time:nt,allowance_pct:ap,actual_operators:ac});
+    const row={zone:z,seq:seq}; let any=false;
+    Object.keys(SRC).forEach(cls=>{
+      const el=tr.querySelector('input.'+cls);
+      if(!el) return;
+      const val=(el.value||'').trim();
+      row[SRC[cls]]=val;
+      if(val!=='') any=true;
+    });
+    tr.querySelectorAll('input[class^="ps-"]').forEach(inp=>{
+      const val=(inp.value||'').trim();
+      row[inp.className.slice(3)+'_std']=val;
+      if(val!=='') any=true;
+    });
+    if(!any) return;                                     // 整列空白就不送
+    rows.push(row);
   });
   if(!rows.length){ msg('沒有要存的列',false); return; }
   try{

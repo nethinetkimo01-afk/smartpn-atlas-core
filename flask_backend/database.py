@@ -1579,16 +1579,27 @@ def post_fields_of(zone_type):
     return []
 
 
+# 地基版把裁斷的「機台分區」交給 _cutHead/renderCuttingRow 渲染（不是 getZoneCols）——
+# 那條路才有 連刀／刀數/H。MACHINE_ZONES 之外的裁斷區才走 getZoneCols 的精簡三欄。
+MACHINE_ZONES = {'裁斷機', 'ATOM', 'Laser', 'EMMA', 'YINGHUI', '移印', '轉印'}
+
+
 def get_zone_cols(segment, zone):
-    """該段該分區實際有哪些欄（地基版 getZoneCols 原邏輯，欄名一字不改）。"""
+    """該段該分區實際有哪些欄（地基版 getZoneCols ＋ _cutHead 兩條路徑，欄名一字不改）。"""
     if zone == '_summary':
         return None
     if zone == WATER_SPIDER:
         return ['process_name', 'actual_operators']
     if segment == 'cutting':
         if zone == '裁斷機':
-            return ['process_name', 'part_name', 'layers_per_cut', 'qty_per_pair',
-                    'cut_per_hour', 'standard_time', 'theory_operators', 'actual_operators']
+            # _cutHead type A（Task H-1：連刀在層數左邊）
+            return ['mat_cat', 'part_name', 'interlock_cut', 'layers_per_cut',
+                    'qty_per_pair', 'cut_per_hour', 'standard_time',
+                    'theory_operators', 'actual_operators']
+        if zone in MACHINE_ZONES:
+            # _cutHead 的 CV/CE/CZ 欄組（無連刀、無刀數/H）
+            return ['mat_cat', 'part_name', 'layers_per_cut', 'qty_per_pair',
+                    'standard_time', 'theory_operators', 'actual_operators']
         return ['process_name', 'standard_time', 'actual_operators']
     # Task L：STF 段欄位組與 assembly 完全一致（不另立 STF 版本）——地基版原註
     if segment in ('stitching', 'assembly', 'stf'):
@@ -1696,7 +1707,8 @@ def ie_row_derive(row, eolr):
 
 def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
                         part_name=None, mat_cat=None, standard_time=None,
-                        normal_time=None, allowance_pct=None, actual_operators=None, user=''):
+                        normal_time=None, allowance_pct=None, actual_operators=None,
+                        extra=None, user=''):
     """設「某 Model 某 EOLR 某段某分區某道」的**源頭欄**。
 
     源頭欄（可寫）：`normal_time`（正常時間）／`allowance_pct`（寬放%）／
@@ -1727,6 +1739,25 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
             vals[key] = _coerce_mp('' if raw == '' else raw, lab)
         except ValueError as ex:
             return {'ok': False, 'error': str(ex)}
+    # ★C-007b：其餘源頭欄（數值／文字）。
+    #   衍生欄（post_*_ops、target_output、theory_operators）**不在白名單裡**——
+    #   就算前端夾帶也寫不進去（不是靜默忽略，是根本沒有那個欄可寫）。
+    NUM_SRC = ('qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_cut',
+               'machine_qty', 'post_marking_std', 'post_skiving_std', 'post_attach_std',
+               'post_edge_std', 'post_heat_std', 'post_polish_std')
+    TXT_SRC = ('process_name', 'process_name_vi', 'process_name_zh',
+               'machine', 'equipment_type', 'remark')
+    extra = extra or {}
+    for k in NUM_SRC:
+        if extra.get(k) is None:
+            continue
+        try:
+            vals[k] = _coerce_mp('' if extra[k] == '' else extra[k], k)
+        except ValueError as ex:
+            return {'ok': False, 'error': str(ex)}
+    for k in TXT_SRC:
+        if extra.get(k) is not None:
+            vals[k] = (str(extra[k]).strip() or None)
     conn = get_conn()
     try:
         if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
@@ -1782,8 +1813,7 @@ def get_model_ie_sheet(model_id, eolr, segment):
     conn = get_conn()
     try:
         rows = conn.execute(
-            'SELECT zone,seq,part_name,mat_cat,standard_time,normal_time,allowance_pct,'
-            'actual_operators FROM model_ie_process '
+            'SELECT * FROM model_ie_process '
             'WHERE model_id=? AND eolr=? AND segment=? ORDER BY zone,seq',
             (model_id, e, seg)).fetchall()
     finally:
@@ -1802,6 +1832,9 @@ def get_model_ie_sheet(model_id, eolr, segment):
         rs = []
         z_theory = z_actual = 0.0
         z_has_actual = False
+        ztype = zone_type_of(seg, z)
+        zcols = get_zone_cols(seg, z)
+        zposts = post_fields_of(ztype)
         for r in by_zone.get(z, []):
             d = ie_row_derive(r, e)
             th = d['theory_operators']
@@ -1810,7 +1843,7 @@ def get_model_ie_sheet(model_id, eolr, segment):
                 z_theory += th
             if ac is not None:
                 z_actual += ac; z_has_actual = True
-            rs.append({
+            row = {
                 'seq': r['seq'], 'part_name': r['part_name'], 'mat_cat': r['mat_cat'],
                 # 源頭欄（人填）
                 'normal_time': r['normal_time'], 'allowance_pct': r['allowance_pct'],
@@ -1820,11 +1853,34 @@ def get_model_ie_sheet(model_id, eolr, segment):
                 'standard_time_calc': d['standard_time_calc'],
                 'target_output': d['target_output'],
                 'theory_operators': th,
-            })
+            }
+            # C-007 補回的欄，逐欄帶出（畫面依 zcols 決定畫哪些，不由版面決定）
+            for k in ('process_name', 'process_name_vi', 'process_name_zh',
+                      'qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_cut',
+                      'machine', 'equipment_type', 'machine_qty', 'remark'):
+                row[k] = r[k] if k in r.keys() else None
+            # ★裁斷橫向多工序欄群：每工序 _std（源頭，手填）＋ _ops（衍生＝_std÷eolrDiv，鎖死）
+            #   ★只帶該分區真的有的那幾組（post_fields_of）——沒有的組**不出現在資料裡**，
+            #     畫面才畫得出「不一定都有」的空白格，而不是渲染成 0 或空輸入框。
+            for base in zposts:
+                sv = r[base + '_std'] if (base + '_std') in r.keys() else None
+                row[base + '_std'] = sv
+                row[base + '_ops'] = (sv / div) if sv is not None else None
+            rs.append(row)
         seg_theory += z_theory
         if z_has_actual:
             seg_actual += z_actual; seg_has_actual = True
         out.append({'zone': z, 'rows': rs,
+                    # ★欄位規格隨分區走（C-007b）：畫面照這個畫，**不得硬編欄數**。
+                    #   分區決定欄，不是版面決定欄。
+                    'zone_type': ztype,
+                    'cols': zcols,
+                    'post_fields': [{'key': b,
+                                     'label': (POST_LABEL_D.get(b) if ztype == 'D'
+                                               else POST_LABEL[b])} for b in zposts],
+                    'std_source': ('formula_cut' if (seg == 'cutting' and z == '裁斷機')
+                                   else 'manual' if seg == 'cutting'
+                                   else 'formula_allowance'),
                     'zone_theory': round(z_theory, 6),
                     # ★分區實際人數 ＝ 該分區各筆實際人數的**活加總**
                     'zone_actual': round(z_actual, 6) if z_has_actual else None,
