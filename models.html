@@ -45,17 +45,22 @@
 
   <div class="card">
     <div class="row">
-      <label>鞋名</label><input id="nDisp" class="src" placeholder="鞋型名（可同名）">
-      <label>Model 唯一鍵</label><input id="nKey" class="src key" placeholder="如 OQR44">
-      <label>Cutting</label><input id="nC" class="src mp" type="number" step="any">
-      <label>Stitching</label><input id="nS" class="src mp" type="number" step="any">
-      <label>Assembly</label><input id="nA" class="src mp" type="number" step="any">
-      <button class="btn g" onclick="createModel()">＋ 建 Model（含鞋名）</button>
+      <label>鞋型名</label><input id="nShoe" class="src" placeholder="如 100">
+      <button class="btn g" id="btn-add-shoe" onclick="addShoe()">＋ 新增鞋型</button>
+      <span class="muted">建好後在該鞋型底下按「＋ 新增 Model」。</span>
     </div>
-    <div class="muted" style="margin-top:6px">鞋名隨首個 Model 出現；MP 可留空事後再填。</div>
+    <div class="muted" style="margin-top:6px">
+      鞋名不是獨立表（＝Model 的分組值）：新增鞋型先在畫面上出現，**建了第一個 Model 才真正存在**。
+    </div>
   </div>
 
   <div id="tree"><div class="muted">載入中…</div></div>
+
+  <div class="card" id="mp-rule-note" style="margin-top:14px;border-left:4px solid #c0392b">
+    <b>MP 只能按 Model 進入編輯。</b>
+    <span class="muted">鞋名層與 ART 層都不能改 MP</span>——
+    <span class="muted">不是把按鈕藏起來，是後端根本沒有那條路（沒有對應端點）。</span>
+  </div>
 </div>
 <script>
 const $=id=>document.getElementById(id);
@@ -84,32 +89,119 @@ function render(){
   MODELS.forEach(m=>{const k=m.display_name||'（未命名鞋名）';(groups[k]=groups[k]||[]).push(m)});
   const names=Object.keys(groups).sort();
   const artByModel={}; ARTS.forEach(a=>{if(a.model_id)(artByModel[a.model_id]=artByModel[a.model_id]||[]).push(a)});
+  // ★UI 暫存的空鞋名：新增鞋型後、還沒建 Model 之前，DB 裡沒有這一列（鞋名不是獨立表），
+  //   但畫面上要看得到它，否則使用者不知道自己剛剛建了什麼。
+  PENDING_SHOES.forEach(s=>{ if(!(s in groups)) groups[s]=[]; });
+  const names2=Object.keys(groups).sort();
   let h='';
-  if(!names.length) h='<div class="muted">目前沒有 Model。用上面表單建第一個。</div>';
-  names.forEach(nm=>{
-    h+='<div class="shoe"><div class="shoe-h"><span class="nm">👟 '+esc(nm)+'</span>'+
-       '<button class="btn s" onclick="renameShoe(\''+esc(nm).replace(/'/g,"\\'")+'\')">改名</button>'+
-       '<button class="btn r" onclick="deleteShoe(\''+esc(nm).replace(/'/g,"\\'")+'\')">刪鞋名</button></div>';
+  if(!names2.length) h='<div class="muted">目前沒有鞋型。用上面「＋ 新增鞋型」建第一個。</div>';
+  names2.forEach(nm=>{
+    const nmq=esc(nm).replace(/'/g,"\\'");
+    h+='<div class="shoe" data-shoe="'+esc(nm)+'"><div class="shoe-h"><span class="nm">👟 '+esc(nm)+'</span>'+
+       '<button class="btn s" onclick="renameShoe(\''+nmq+'\')">改名</button>'+
+       '<button class="btn r" onclick="deleteShoe(\''+nmq+'\')">刪鞋名</button>'+
+       '<button class="btn g" onclick="showAddModel(\''+nmq+'\')">＋ 新增 Model</button>'+
+       '<span id="addm-'+cssId(nm)+'"></span></div>';
     groups[nm].forEach(m=>{
       const arts=artByModel[m.id]||[];
-      h+='<div class="model"><div class="row"><span class="mk">'+esc(m.model_key)+'</span>'+
+      h+='<div class="model" data-model="'+m.id+'" data-key="'+esc(m.model_key)+'">'+
+         '<div class="row"><span class="mk">'+esc(m.model_key)+'</span>'+
          '<span class="muted">('+arts.length+' ART)</span>'+
          '<button class="btn s" onclick="renameModel('+m.id+',\''+esc(m.model_key).replace(/'/g,"\\'")+'\')">改鍵</button>'+
-         '<button class="btn r" onclick="deleteModel('+m.id+','+arts.length+')">刪 Model</button></div>';
-      // MP row
-      h+='<div class="mps"><label>MP →</label>'+
-         mpCell(m,'cutting_mp','C')+mpCell(m,'stitching_mp','S')+mpCell(m,'assembly_mp','A')+
-         '<button class="btn" onclick="saveMp('+m.id+')">存 MP</button></div>';
-      // ARTs
+         '<button class="btn r" onclick="deleteModel('+m.id+','+arts.length+')">刪 Model</button>'+
+         // ★編輯鈕在 Model 上（母本硬規則）——鞋名層與 ART 層沒有這顆鈕，也沒有對應端點。
+         '<button class="btn g btn-edit-mp" data-model="'+m.id+'" onclick="toggleMpEditor('+m.id+')">✎ 編輯 MP</button>'+
+         '</div>';
+      h+=mpEolrTable(m);
       h+='<div class="arts">';
       arts.forEach(a=>{h+='<span class="chip">'+esc(a.art)+'<button title="抽掉(解除歸屬)" onclick="unassign(\''+esc(a.art).replace(/'/g,"\\'")+'\','+a.header_id+')">✕</button></span>'});
       h+=' <button class="btn s" onclick="showAssign('+m.id+')">＋掛 ART</button>'+
          '<span id="asg'+m.id+'"></span></div>';
       h+='</div>';
     });
+    if(!groups[nm].length) h+='<div class="muted" style="padding:6px 10px">（這個鞋型還沒有 Model——按上面「＋ 新增 Model」）</div>';
     h+='</div>';
   });
   $('tree').innerHTML=h;
+}
+
+function cssId(s){ return String(s).replace(/[^A-Za-z0-9_-]/g,'_'); }
+
+// ── 母本版面：一個 Model 底下，每個 EOLR 一列（60/120…）─────────────────────
+//   MP 儲存鍵 ＝ (model_id, EOLR)。100-1 的 60 與 120 是兩組不同數字；
+//   100-1 與 100-2 又各自獨立。四組互不覆蓋。
+const DEFAULT_EOLRS=[60,120];
+function mpNum(v){ return (v===null||v===undefined) ? '' : String(v); }
+function mpEolrTable(m){
+  const byE={}; (m.mp_by_eolr||[]).forEach(x=>{byE[x.eolr]=x;});
+  const eolrs=[...new Set(DEFAULT_EOLRS.concat(Object.keys(byE).map(Number)))].sort((a,b)=>a-b);
+  let t='<table class="mp-eolr" data-model="'+m.id+'" style="margin:6px 0 6px 18px;border-collapse:collapse">'+
+    '<tr><th style="text-align:left;padding:2px 10px 2px 0;font-size:12px;color:#667">EOLR</th>'+
+    '<th style="padding:2px 8px;font-size:12px;color:#667">cutting</th>'+
+    '<th style="padding:2px 8px;font-size:12px;color:#667">stitching</th>'+
+    '<th style="padding:2px 8px;font-size:12px;color:#667">Assembly</th><th></th></tr>';
+  eolrs.forEach(e=>{
+    const d=byE[e]||{};
+    t+='<tr class="mp-eolr-row" data-model="'+m.id+'" data-eolr="'+e+'">'+
+       '<td style="padding:2px 10px 2px 0;font-weight:700">'+e+'</td>'+
+       ['cutting_mp','stitching_mp','assembly_mp'].map(seg=>
+         '<td style="padding:2px 8px"><input class="mp-e" data-model="'+m.id+'" data-eolr="'+e+'"'+
+         ' data-seg="'+seg+'" value="'+esc(mpNum(d[seg]))+'" placeholder="未填" disabled'+
+         ' style="width:64px;text-align:right;font-family:Consolas,monospace;padding:2px 4px;'+
+         'border:1px solid #cbd5e6;border-radius:3px"></td>').join('')+
+       '<td style="padding:2px 8px"><button class="btn btn-save-mp" data-model="'+m.id+'"'+
+       ' data-eolr="'+e+'" onclick="saveMpEolr('+m.id+','+e+')" disabled>存</button></td></tr>';
+  });
+  return t+'</table>';
+}
+
+// ★編輯只能從 Model 這顆鈕進來：按下去才把該 Model 的格子解鎖。
+function toggleMpEditor(mid){
+  const on = document.querySelector('.btn-edit-mp[data-model="'+mid+'"]').dataset.on!=='1';
+  document.querySelector('.btn-edit-mp[data-model="'+mid+'"]').dataset.on = on?'1':'0';
+  document.querySelectorAll('.mp-e[data-model="'+mid+'"]').forEach(i=>{ i.disabled=!on; i.style.background=on?'#fff':''; });
+  document.querySelectorAll('.btn-save-mp[data-model="'+mid+'"]').forEach(b=>{ b.disabled=!on; });
+}
+
+async function saveMpEolr(mid,eolr){
+  const body={eolr:eolr};
+  document.querySelectorAll('.mp-e[data-model="'+mid+'"][data-eolr="'+eolr+'"]').forEach(i=>{
+    body[i.dataset.seg]=(i.value||'').trim();     // '' → 明確清為未填(NULL)
+  });
+  try{
+    const j=await api('/api/model/'+mid+'/mp_eolr',{method:'PUT',body:JSON.stringify(body)});
+    msg('已存：Model #'+mid+' EOLR '+eolr,true);
+    await loadAll();
+  }catch(e){
+    // ★存不進去就明講，並把畫面重載回真值——不留一個「看起來存好了」的畫面。
+    msg('沒有存進去：'+e.message,false);
+    await loadAll();
+  }
+}
+
+let PENDING_SHOES=[];
+function addShoe(){
+  const v=($('nShoe').value||'').trim();
+  if(!v){ msg('請先填鞋型名',false); return; }
+  if(!PENDING_SHOES.includes(v)) PENDING_SHOES.push(v);
+  $('nShoe').value='';
+  msg('已新增鞋型「'+v+'」（建了第一個 Model 才會真正存在）',true);
+  render();
+}
+function showAddModel(shoe){
+  const box=$('addm-'+cssId(shoe));
+  if(!box) return;
+  box.innerHTML='<input id="nmk-'+cssId(shoe)+'" class="src key" placeholder="Model 唯一鍵，如 100-1">'+
+    '<button class="btn g" onclick="createModelUnder(\''+String(shoe).replace(/'/g,"\\'")+'\')">建立</button>';
+}
+async function createModelUnder(shoe){
+  const el=$('nmk-'+cssId(shoe)); const key=(el&&el.value||'').trim();
+  if(!key){ msg('請填 Model 唯一鍵',false); return; }
+  try{
+    await api('/api/model/create',{method:'POST',body:JSON.stringify({model_key:key,display_name:shoe})});
+    msg('已建 Model '+key+'（鞋型 '+shoe+'）',true);
+    await loadAll();
+  }catch(e){ msg('建 Model 失敗：'+e.message,false); }
 }
 function mpCell(m,field,lab){
   const v=m[field];

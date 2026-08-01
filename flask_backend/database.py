@@ -1748,7 +1748,20 @@ def list_models():
                    (SELECT COUNT(*) FROM ob_articles a WHERE a.model_id = m.id) AS art_count
             FROM model m ORDER BY m.display_name, m.model_key
         ''').fetchall()
-        return {'ok': True, 'models': [dict(r) for r in rows]}
+        # ★母本（Jim 手繪 2026-07-31）：每個 Model 底下**每個 EOLR 各一組 MP**。
+        #   畫面一個 Model 展開成幾列，就照 mp_by_eolr 有幾組畫幾列。
+        by_model = {}
+        for r in conn.execute('SELECT model_id, eolr, %s FROM model_mp ORDER BY eolr'
+                              % ','.join(_MP_COLS)):
+            d = {'eolr': r['eolr']}
+            d.update({k: r[k] for k in _MP_COLS})
+            by_model.setdefault(r['model_id'], []).append(d)
+        out = []
+        for r in rows:
+            m = dict(r)
+            m['mp_by_eolr'] = by_model.get(m['id'], [])
+            out.append(m)
+        return {'ok': True, 'models': out}
     finally:
         conn.close()
 
