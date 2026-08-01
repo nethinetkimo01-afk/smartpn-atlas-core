@@ -336,7 +336,6 @@ body.hide-secondary .col-secondary{display:none}
   <button class="btn-sm" id="btn-delete-stage" onclick="deleteStage()" style="display:none;background:#d0342c">🗑 刪除此版本</button>
   <button class="btn-outline" id="btn-lock-hist" onclick="showLockHistory()" style="display:none">鎖定版歷史</button>
   <span id="review-status-badge" style="font-size:11px;padding:3px 8px;border-radius:10px;display:none"></span>
-  <span id="btn-update" style="display:none;border:none;border-radius:5px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;background:#aaa;color:#fff" title="程式版本狀態" data-update-btn-removed="1">已是最新</span>
 </div>
 
 <div class="tab-bar">
@@ -603,6 +602,7 @@ async function initCellAuth() {
 
 async function checkVersionStatus(){
   const btn = document.getElementById('btn-update');
+  if(!btn) return;   // A包已移除更新鈕（Jim 令）——元素不在就什麼都不做
   if(!btn) return;
   try{
     const r = await fetch('/api/system/version_status');

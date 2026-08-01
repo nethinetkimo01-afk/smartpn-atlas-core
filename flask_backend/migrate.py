@@ -846,6 +846,55 @@ MIGRATIONS = [
             'ALTER TABLE model_ie_process ADD COLUMN actual_operators REAL',
         ]
     },
+    {
+        'id': 'M031',
+        'desc': ('★C-007 照起點補回遺失欄位（Jim 令 2026-08-01；起點真檔 ＝ 單鞋型 IE 工作簿）。'
+                 '**病**：我建 `model_ie_process` 時只開了 6 欄，把地基版「每分區各自欄位」'
+                 '整套抹掉換成一套統一的——尤其**裁斷是橫向多工序欄群**'
+                 '（裁断｜印线/画线｜削皮｜贴补强｜涂边｜热压，每工序各有標時＋理論人數，'
+                 '同列部件橫跨各填各的、**不一定都有**），被我做成單一套欄 ＝ 遺失。'
+                 '**只補缺的 23 欄，已對的一個不動**（各 Model 獨立 MP／逐筆活加總／統計格不可填／'
+                 '只能 Model 進編輯／更新鈕移除 全部保留）。'
+                 '★欄位來源（四方互證，非臆測）：Jim 訊息逐欄列出；`27_WORKING_RULES.md:178` 原文；'
+                 '地基版 `cea4a81` 的 `getZoneCols`/`postFieldsOf`/`CUTTING_ZONE_TYPE`/`_rowStd`；'
+                 '真庫 `ie_process` 實得（`post_*` 只在 裁斷機/EMMA 有值，其餘 18 區一列都沒有 → '
+                 '證實「不一定都有」，見 `00_HANDOFF/IE表真實地基_工序與欄位.md`）。'
+                 '★D-25：`*_std`／正常時間／寬放／片數／層數／刀數／連刀／機器名稱數量／備註 ＝ **源頭欄**（人填）；'
+                 '`*_ops`（各工序理論人數）與 標準時間／生産目標／理論人數 ＝ **衍生欄**——'
+                 '`*_ops` 欄**建但不由人填**（沿用地基版 `ie_process` 同名欄形狀，保持兩表可逐格對帳）。'
+                 '★只加不改（R2）：純加 23 欄，既有 6 欄與所有資料零觸碰。'
+                 '★M 編號 M031：跨全分支機械盤點（本批續加 M027〜M031）。')
+        ,
+        'sql': [
+            # 流程名稱（中越雙語）
+            'ALTER TABLE model_ie_process ADD COLUMN process_name TEXT',
+            'ALTER TABLE model_ie_process ADD COLUMN process_name_vi TEXT',
+            'ALTER TABLE model_ie_process ADD COLUMN process_name_zh TEXT',
+            # 裁斷專屬源頭欄（片數／層數／刀數／連刀）
+            'ALTER TABLE model_ie_process ADD COLUMN qty_per_pair REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN layers_per_cut REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN cut_per_hour REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN interlock_cut INTEGER',
+            # 機器與備註
+            'ALTER TABLE model_ie_process ADD COLUMN machine TEXT',
+            'ALTER TABLE model_ie_process ADD COLUMN equipment_type TEXT',
+            'ALTER TABLE model_ie_process ADD COLUMN machine_qty REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN remark TEXT',
+            # ★裁斷橫向多工序欄群：每工序各有 標時(源頭) + 理論人數(衍生)
+            'ALTER TABLE model_ie_process ADD COLUMN post_marking_std REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_marking_ops REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_skiving_std REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_skiving_ops REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_attach_std REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_attach_ops REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_edge_std REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_edge_ops REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_heat_std REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_heat_ops REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_polish_std REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_polish_ops REAL',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):

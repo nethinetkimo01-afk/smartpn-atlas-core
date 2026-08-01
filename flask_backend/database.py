@@ -1548,6 +1548,90 @@ ZONES_FALLBACK = {
 }
 
 
+# ── ★C-007：地基版（cea4a81）的「每分區各自欄位」四支函式，原樣搬過來 ──────────
+#   來源：`ie_cell_detail.html` 的 CUTTING_ZONE_TYPE / postFieldsOf / getZoneCols / _rowStd。
+#   ★**複製不重寫**：規則一字不改，只把資料來源從 `header_id` 換成 `model_id + EOLR`。
+#   ★為什麼一定要有這層：真庫實得 `post_*` **只在 裁斷機／EMMA 有值，其餘 18 個分區一列都沒有**
+#     → 分區真的決定了哪些欄有意義。把所有分區統一成同一組欄，就是把這層結構抹掉。
+CUTTING_ZONE_TYPE = {'裁斷機': 'A', '裁斷手工': 'M', 'ATOM': 'C', 'EMMA': 'C',
+                     'Laser': 'C', 'YINGHUI': 'D', '移印': 'E', '轉印': 'E'}
+WATER_SPIDER = '水蜘蛛'
+# 顯示順序須與表頭一致，各組總計才會對齊該組（地基版原註）
+POST_ALL = ['post_marking', 'post_skiving', 'post_attach', 'post_edge',
+            'post_heat', 'post_polish']
+POST_LABEL = {'post_marking': '印线/画线', 'post_skiving': '削皮', 'post_attach': '贴补强',
+              'post_edge': '涂边/烘毛边', 'post_heat': '热压', 'post_polish': '磨皮'}
+# type D（YINGHUI）借用前兩組欄位存「烘鞋垫 / 轉印鞋垫」（地基版原註）
+POST_LABEL_D = {'post_marking': '烘鞋垫', 'post_skiving': '轉印鞋垫'}
+
+
+def post_fields_of(zone_type):
+    """各 zone type 實際渲染的後製分組（地基版 postFieldsOf 原邏輯）。
+
+    A＝6 組含磨皮／B＝5 組／D＝烘鞋垫+轉印鞋垫 2 組／其餘無。
+    """
+    if zone_type == 'A':
+        return list(POST_ALL)
+    if zone_type == 'B':
+        return POST_ALL[:5]
+    if zone_type == 'D':
+        return ['post_marking', 'post_skiving']
+    return []
+
+
+def get_zone_cols(segment, zone):
+    """該段該分區實際有哪些欄（地基版 getZoneCols 原邏輯，欄名一字不改）。"""
+    if zone == '_summary':
+        return None
+    if zone == WATER_SPIDER:
+        return ['process_name', 'actual_operators']
+    if segment == 'cutting':
+        if zone == '裁斷機':
+            return ['process_name', 'part_name', 'layers_per_cut', 'qty_per_pair',
+                    'cut_per_hour', 'standard_time', 'theory_operators', 'actual_operators']
+        return ['process_name', 'standard_time', 'actual_operators']
+    # Task L：STF 段欄位組與 assembly 完全一致（不另立 STF 版本）——地基版原註
+    if segment in ('stitching', 'assembly', 'stf'):
+        return ['process_name', 'equipment_type', 'normal_time', 'allowance_pct',
+                'standard_time', 'production_target', 'theory_operators', 'actual_operators']
+    return ['process_name', 'standard_time', 'theory_operators', 'actual_operators']
+
+
+def row_std(row, segment, zone):
+    """一列的標準時間（地基版 _rowStd 原邏輯，公式一字不改）。
+
+    裁斷機＝`3600 ÷ 刀數 ÷ 層數 × 件數 × 1.0 ÷ 連刀`（Task H：÷連刀）；
+    其餘裁斷區＝手工標時；針車/成型/STF＝`正常時間 × (1 + 寬放/100)`，缺正常時間→用存值。
+    """
+    def f(k):
+        v = row.get(k)
+        try:
+            return float(v) if v is not None else None
+        except (TypeError, ValueError):
+            return None
+    if segment == 'cutting':
+        if zone == '裁斷機':
+            lay, qty, cph = f('layers_per_cut'), f('qty_per_pair'), f('cut_per_hour')
+            il = f('interlock_cut') or 1
+            if lay and qty and cph and lay > 0 and qty > 0 and cph > 0:
+                return 3600.0 / cph / lay * qty * 1.0 / il
+            return None
+        return f('standard_time')
+    if segment in ('stitching', 'assembly', 'stf'):
+        nt = f('normal_time')
+        if nt is not None:
+            ap = f('allowance_pct')
+            return nt * (1.0 + (10.0 if ap is None else ap) / 100.0)
+        return f('standard_time')
+    return f('standard_time')
+
+
+def zone_type_of(segment, zone):
+    if segment == 'cutting':
+        return CUTTING_ZONE_TYPE.get(zone, 'C')
+    return None
+
+
 def mp_divisor(eolr):
     """3600 ÷ EOLR。eolr120→30、eolr60→60（27_WORKING_RULES.md:143）。"""
     return 3600.0 / _coerce_eolr(eolr)

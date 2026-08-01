@@ -107,7 +107,7 @@ function render(){
       if(i===0){
         h+='<td class="shoe" rowspan="'+b.rows.length+'">'+esc(b.shoe)+'</td>'+
            '<td class="mk" rowspan="'+b.rows.length+'">'+esc(b.model_key)+'</td>'+
-           '<td rowspan="'+b.rows.length+'">'+(b.arts.length?b.arts.map(esc).join('、'):'<span style="color:#aaa">（尚未掛）</span>')+'</td>';
+           '<td class="arts-cell" rowspan="'+b.rows.length+'">'+(b.arts.length?b.arts.map(esc).join('、'):'<span style="color:#aaa">（尚未掛）</span>')+'</td>';
       }
       h+='<td>'+r.eolr+'</td><td class="mp">'+fmt(r.cutting)+'</td>'+
          '<td class="mp">'+fmt(r.stitching)+'</td><td class="mp">'+fmt(r.assembly)+'</td></tr>';
@@ -125,12 +125,30 @@ function render(){
   bindRows();
 }
 
+// ★母本鐵則：**只能按 model 進入編輯**，鞋名層與 ART 層都不行。
+//   ★踩過的坑（Jim 實測抓到）：原本把 dblclick 綁在整列 <tr> 上，
+//     而鞋名／ART 是 rowspan 的儲存格 → **點那一列任何地方都會進編輯**，
+//     等於鞋名和 ART 也成了入口。入口必須綁在**那一格**，不是那一列。
 function bindRows(){
   document.querySelectorAll('tr.mrow').forEach(tr=>{
-    tr.addEventListener('dblclick',()=>{           // 左鍵雙擊 → 進編輯
-      const mid=tr.dataset.model;
-      if(!mid){ msg('這個鞋型還沒有 Model，先用右鍵新增一個',false); return; }
-      location.href='/ie-edit?model_id='+mid+'&eolr='+(tr.dataset.eolr||60)+'&segment=cutting';
+    const mid=tr.dataset.model;
+    const mk=tr.querySelector('td.mk');           // ← 只有 model 這一格是入口
+    if(mk && mid){
+      mk.classList.add('model-entry');
+      mk.title='雙擊進入編輯（只有 Model 這一格可以）';
+      mk.style.cursor='pointer';
+      mk.addEventListener('dblclick',ev=>{
+        ev.stopPropagation();
+        location.href='/ie-edit?model_id='+mid+'&eolr='+(tr.dataset.eolr||60)+'&segment=cutting';
+      });
+    }
+    // 鞋名格／ART 格：雙擊**明確不進編輯**，並告訴使用者為什麼
+    tr.querySelectorAll('td.shoe, td.arts-cell').forEach(td=>{
+      td.style.cursor='default';
+      td.addEventListener('dblclick',ev=>{
+        ev.stopPropagation();
+        msg('只能從 Model 進入編輯：請雙擊 model 那一格（鞋名層／ART 層不開放改 MP）',false);
+      });
     });
     tr.addEventListener('contextmenu',ev=>{ ev.preventDefault(); openCtx(ev,tr); });
   });

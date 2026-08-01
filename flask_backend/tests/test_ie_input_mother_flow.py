@@ -173,7 +173,7 @@ def main():
 
             # ── c/d. 雙擊進編輯頁，在黃底 IE 秒框真鍵入 ─────────────────────
             for mk, per in MOTHER.items():
-                pg.locator('tr.mrow[data-key="%s"]' % mk).first.dblclick()
+                pg.locator('tr.mrow[data-key="%s"] td.mk' % mk).first.dblclick()  # ★入口只在 model 那一格（Jim 鐵則）
                 pg.wait_for_url('**/ie-edit*', timeout=15000); pg.wait_for_timeout(1200)
                 if mk == '100-1':
                     ck('c-頂部 編輯頁有 返回／鞋名·Model／EOLR 60·120／儲存',
@@ -282,7 +282,7 @@ def main():
 
             # ── 紅向：改 100-1 → 100-2 不動 ───────────────────────────────
             b2 = {e: tuple(db_seg_mp(mids['100-2'], e, s) for s, _ in SEGS) for e in (60, 120)}
-            pg.locator('tr.mrow[data-model="%d"][data-eolr="60"]' % mids['100-1']).first.dblclick()
+            pg.locator('tr.mrow[data-model="%d"][data-eolr="60"] td.mk' % mids['100-1']).first.dblclick()
             pg.wait_for_url('**/ie-edit*', timeout=15000); pg.wait_for_timeout(1200)
             pg.locator('input.nt').first.fill('1200'); pg.locator('input.ap').first.fill('0')
             pg.locator('#btn-save').click(); pg.wait_for_timeout(1400)
