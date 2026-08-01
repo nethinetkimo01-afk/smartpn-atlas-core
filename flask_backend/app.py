@@ -2489,6 +2489,23 @@ def api_model_ie_row(model_id):
         user=u.get('username', '')))
 
 
+@app.route('/api/model/<int:model_id>/ie_row', methods=['DELETE'])
+def api_model_ie_row_delete(model_id):
+    """刪掉某一道（F-028：編輯者可編輯製程明細表，**含新增/刪除道**）。
+
+    ★權限與 PUT 同為 `_require_editplus`——刪道是編輯者做得到的事，
+      不是 manager only（F-028 已更正 F-027）。
+    ★C-007c Q5 補：原本 Model 層沒有刪道的路，D-57 的 CRUD 六件缺兩腿。
+    """
+    err = _require_editplus()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.delete_model_ie_row(
+        model_id, d.get('eolr'), d.get('segment'), d.get('zone'), d.get('seq'),
+        user=u.get('username', '')))
+
+
 @app.route('/api/model/<int:model_id>/mp_derived', methods=['GET'])
 def api_model_mp_derived(model_id):
     """該 Model 該 EOLR 的四段 MP（**衍生**，唯讀；沒有對應的 PUT）。"""

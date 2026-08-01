@@ -1692,7 +1692,7 @@ def ie_zones_for(segment):
 DEFAULT_ALLOWANCE_PCT = 10.0     # 寬放率預設 10（database.py 既有行為／21_CURRENT_STATUS.md:142）
 
 
-def ie_row_derive(row, eolr):
+def ie_row_derive(row, eolr, segment=None, zone=None):
     """一筆工序的**衍生欄**（讀取時算，不落庫）。
 
     欄位鏈（`00_HANDOFF/27_WORKING_RULES.md:178` 原文，非自創）：
@@ -1705,7 +1705,15 @@ def ie_row_derive(row, eolr):
     nt = row.get('normal_time')
     ap = row.get('allowance_pct')
     st = row.get('standard_time')
-    if nt is not None:
+    if segment and zone:
+        # ★F-022：標準時間有三套算法，**依分區**分派，絕不共用一條——
+        #   裁斷機＝3600÷刀數÷層數×片數÷連刀／針車類＝正常時間×(1+寬放%)／ATOM＝手填。
+        #   `row_std()` 是那三套的唯一實作；本函式原本只寫了針車那一條，
+        #   於是裁斷機（沒有 normal_time，走刀數公式）一律算出 None
+        #   ＝ 取數 API 的標時衍生鏈對整個裁斷段失效（C-007c Q5 實得）。
+        st = row_std(row, segment, zone)
+    elif nt is not None:
+        # 舊呼叫端沒有分區資訊時維持原行為（針車那條），不改變既有語意。
         ap_eff = DEFAULT_ALLOWANCE_PCT if ap is None else float(ap)
         st = float(nt) * (1.0 + ap_eff / 100.0)
     out = {'standard_time_calc': st, 'target_output': None, 'theory_operators': None}
@@ -1807,6 +1815,30 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
         conn.close()
 
 
+def delete_model_ie_row(model_id, eolr, segment, zone, seq, user=''):
+    """刪掉某 Model／某 EOLR／某段／某分區的**一道**（F-028：編輯者可新增**/刪除**道）。
+
+    ★C-007c Q5 實得：Model 層原本只有 `upsert_model_ie_row`，**沒有任何刪道的路**——
+      D-57 的 CRUD 六件因此結構上缺「可刪除／刪後無殘影」兩腿，
+      而 F-028 明文「編輯者可以編輯製程明細表（含新增/刪除道）」。本函式即補該腿。
+
+    ★回傳 `deleted` ＝ 實際刪掉的列數（不是只回 ok:True）——
+      呼叫端要能斷言「真的刪掉了」，而不是「呼叫沒報錯」（R6 綠燈不等於證據）。
+    """
+    conn = get_conn()
+    try:
+        cur = conn.execute(
+            'DELETE FROM model_ie_process '
+            ' WHERE model_id=? AND eolr=? AND segment=? AND zone=? AND seq=?',
+            (model_id, eolr, segment, zone, seq))
+        conn.commit()
+        return {'ok': True, 'deleted': cur.rowcount}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
 def get_model_ie_sheet(model_id, eolr, segment):
     """畫面 B 一個段頁籤要畫的東西：分區 → 道，每道帶 IE 秒與**算出來的** MP。
 
@@ -1847,7 +1879,7 @@ def get_model_ie_sheet(model_id, eolr, segment):
         zcols = get_zone_cols(seg, z)
         zposts = post_fields_of(ztype)
         for r in by_zone.get(z, []):
-            d = ie_row_derive(r, e)
+            d = ie_row_derive(r, e, seg, z)   # ★帶分區才分派得到 F-022 的三套算法
             th = d['theory_operators']
             ac = r['actual_operators']
             if th is not None:
