@@ -231,6 +231,20 @@ def main():
                 pe.wait_for_timeout(1200)
                 ck('E-4b 編輯頁畫得出分區表', pe.locator('table.zt').count() > 0,
                    '%d 個分區表' % pe.locator('table.zt').count())
+                # ★突變④防線：渲染的欄數必須等於後端分區規格給的欄數。
+                #   硬編欄數（如 cols.slice(0,5)）會讓這條乾淨判紅，而不是讓下游
+                #   E-5 以 TimeoutError 崩掉 —— 崩潰式的紅無法區分「斷言抓到」與
+                #   「測試自己壞了」（R6：斷言要說得出它抓到什麼）。
+                sys.path.insert(0, FB)
+                import database as _db
+                _want = _db.get_zone_cols('cutting', '裁斷機') or []
+                _posts = _db.post_fields_of(_db.CUTTING_ZONE_TYPE.get('裁斷機', 'A'))
+                _exp_th = len(_want) + len(_posts) * 2
+                _got_th = pe.locator('table.zt[data-zone="裁斷機"] thead th').count()
+                ck('E-4c ★渲染欄數＝後端分區規格（突變④防線：硬編欄數必紅）',
+                   _got_th >= _exp_th,
+                   '裁斷機表頭 th=%d／規格要求 %d（基礎 %d 欄＋後製 %d 組×2）'
+                   % (_got_th, _exp_th, len(_want), len(_posts)))
 
                 # ★F-026 版面語言逐項
                 ck('F-026-1 頂部常駐白話說明列（黃底/灰底怎麼看）',
