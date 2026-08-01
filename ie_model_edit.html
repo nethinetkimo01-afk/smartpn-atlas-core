@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<title>IE 表編輯 · 依 Model</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Microsoft JhengHei",system-ui,sans-serif;background:#f4f6fb;color:#1a2744}
+.top{position:sticky;top:0;z-index:5;background:#1a2744;color:#fff;padding:10px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.top .ttl{font-size:15px;font-weight:700}
+.top .muted{color:#a9b6cf;font-size:12px}
+.btn{padding:5px 12px;border:1px solid #cbd5e6;background:#fff;color:#1a2744;border-radius:4px;cursor:pointer;font-size:12px}
+.btn.g{background:#1f7a4d;color:#fff;border-color:#1f7a4d}
+.btn.d{background:#eef2fa}
+.eolr-sw{display:flex;gap:0;border:1px solid #4a6cf7;border-radius:4px;overflow:hidden}
+.eolr-sw button{padding:5px 14px;border:none;background:#fff;color:#1a2744;cursor:pointer;font-size:12px}
+.eolr-sw button.on{background:#4a6cf7;color:#fff;font-weight:700}
+.tabs{display:flex;gap:4px;padding:10px 16px 0}
+.tabs button{padding:6px 16px;border:1px solid #d6ddea;border-bottom:none;background:#e8edf7;
+  border-radius:5px 5px 0 0;cursor:pointer;font-size:13px}
+.tabs button.on{background:#fff;font-weight:700;color:#1a2744}
+.wrap{padding:0 16px 24px}
+table{border-collapse:collapse;width:100%;background:#fff}
+th,td{border:1px solid #e2e8f3;padding:5px 8px;font-size:12px}
+th{background:#eef2fa;font-weight:700;text-align:left}
+tr.zone-h td{background:#f0f4ff;font-weight:700;color:#2b4a8b}
+/* ★D-25：源頭欄＝黃底可填；衍生欄＝灰底鎖死 */
+input.ie-sec{width:88px;text-align:right;font-family:Consolas,monospace;font-size:12px;
+  padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc}
+td.mp-cell{background:#ececec;color:#555;text-align:right;font-family:Consolas,monospace}
+.sum{margin-top:10px;padding:8px 12px;background:#fff;border:1px solid #e2e8f3;border-radius:5px;
+  font-size:13px;display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.sum b{font-size:16px;color:#1f7a4d;font-family:Consolas,monospace}
+.note{margin:10px 0;padding:7px 11px;background:#fff6e5;border-left:4px solid #d9a441;font-size:12px}
+.msg{margin:8px 0;padding:6px 10px;border-radius:4px;font-size:12px;display:none}
+.msg.ok{display:block;background:#e8f6ec;color:#1f7a4d}
+.msg.err{display:block;background:#fdecea;color:#b3261e}
+</style>
+</head>
+<body>
+<div class="top">
+  <button class="btn d" id="btn-back" onclick="goBack()">← 返回</button>
+  <span class="ttl" id="ttl">—</span>
+  <span class="muted">EOLR</span>
+  <span class="eolr-sw">
+    <button id="eolr-60"  onclick="setEolr(60)">60</button>
+    <button id="eolr-120" onclick="setEolr(120)">120</button>
+  </span>
+  <button class="btn g" id="btn-save" onclick="saveAll()">儲存</button>
+  <span class="muted" id="who"></span>
+</div>
+
+<div class="tabs" id="tabs"></div>
+<div class="wrap">
+  <div id="msg" class="msg"></div>
+  <div class="note">
+    <b>黃底＝手填的 IE 秒</b>（源頭）；<b>灰底＝MP，公式算出來的</b>（衍生，鎖死不可改）。
+    MP ＝ Σ(該範圍 IE 秒) ÷ (3600 ÷ EOLR)。<span id="zsrc"></span>
+  </div>
+  <table id="grid"><tbody><tr><td>載入中…</td></tr></tbody></table>
+  <div class="sum">
+    <span>本段 MP 合計</span><b id="seg-mp">—</b>
+    <span class="muted" id="divnote"></span>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function msg(t,ok){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err');}
+async function api(p,o){
+  const r=await fetch(p,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o||{}));
+  if(r.status===401){location.href='/login';throw new Error('未登入')}
+  let j;try{j=await r.json()}catch(e){throw new Error('HTTP '+r.status)}
+  if(!r.ok||j.ok===false)throw new Error(j.error||('HTTP '+r.status));
+  return j;
+}
+const SEGS=[['cutting','裁斷'],['stitching','針車'],['assembly','成型'],['stf','STF']];
+const qs=new URLSearchParams(location.search);
+const MODEL_ID=parseInt(qs.get('model_id')||'0',10);
+let EOLR=parseInt(qs.get('eolr')||'60',10);
+let SEG=qs.get('segment')||'cutting';
+let SHEET=null;
+
+function goBack(){ location.href='/ie-list'; }
+
+function renderTabs(){
+  $('tabs').innerHTML=SEGS.map(([k,lab])=>
+    '<button id="tab-'+k+'" class="'+(k===SEG?'on':'')+'" onclick="setSeg(\''+k+'\')">'+lab+'</button>').join('');
+  $('eolr-60').className  = EOLR===60 ?'on':'';
+  $('eolr-120').className = EOLR===120?'on':'';
+}
+async function setSeg(s){ SEG=s; await load(); }
+async function setEolr(e){ EOLR=e; await load(); }
+
+async function load(){
+  renderTabs();
+  try{
+    const [mods,sheet]=await Promise.all([
+      api('/api/models'),
+      api('/api/model/'+MODEL_ID+'/ie?eolr='+EOLR+'&segment='+SEG)]);
+    const m=(mods.models||[]).find(x=>x.id===MODEL_ID)||{};
+    $('ttl').textContent = (m.display_name||'?')+' · '+(m.model_key||'?');
+    document.title = 'IE 表編輯 · '+(m.model_key||'');
+    SHEET=sheet;
+    $('divnote').textContent='（除數 3600÷'+EOLR+' = '+sheet.divisor+'）';
+    renderGrid(sheet);
+  }catch(e){ msg('載入失敗：'+e.message,false); }
+}
+
+function renderGrid(sheet){
+  let h='<thead><tr><th style="width:150px">分區</th><th>部件名稱</th><th style="width:90px">分類</th>'+
+        '<th style="width:110px">IE 秒（手填）</th><th style="width:100px">MP（公式）</th></tr></thead><tbody>';
+  (sheet.zones||[]).forEach(z=>{
+    h+='<tr class="zone-h"><td colspan="4">'+esc(z.zone)+'</td>'+
+       '<td class="mp-cell" data-zone-mp="'+esc(z.zone)+'">'+fmt(z.zone_mp)+'</td></tr>';
+    const rows = z.rows.length? z.rows : [{seq:1,part_name:'',mat_cat:'',standard_time:null,mp:null}];
+    rows.forEach(r=>{
+      h+='<tr data-zone="'+esc(z.zone)+'" data-seq="'+r.seq+'">'+
+        '<td class="muted"></td>'+
+        '<td><input class="part" data-zone="'+esc(z.zone)+'" data-seq="'+r.seq+'" value="'+esc(r.part_name||'')+'" style="width:98%;padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc"></td>'+
+        '<td><input class="cat" data-zone="'+esc(z.zone)+'" data-seq="'+r.seq+'" value="'+esc(r.mat_cat||'')+'" style="width:98%;padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc"></td>'+
+        '<td><input class="ie-sec" data-zone="'+esc(z.zone)+'" data-seq="'+r.seq+'" value="'+(r.standard_time==null?'':r.standard_time)+'" placeholder="未填" oninput="recalc()"></td>'+
+        // ★MP 灰底鎖死：readonly + disabled + tabindex -1，且**後端沒有寫 MP 的路**
+        '<td class="mp-cell"><input class="mp-out" data-zone="'+esc(z.zone)+'" data-seq="'+r.seq+'" value="'+fmt(r.mp)+'" readonly disabled tabindex="-1" title="MP 是公式算出來的，不能手改" style="width:82px;text-align:right;border:none;background:transparent;color:#555;font-family:Consolas,monospace"></td>'+
+        '</tr>';
+    });
+    // 每個分區固定多給一列空白，員工可以直接往下加道。
+    // ★seq 必須避開**畫面上已經畫出來的那些列**，不是只避開 DB 既有列：
+    //   分區還沒有任何道時，上面會畫一列預設 seq=1；若這裡也算成 1，
+    //   兩列會撞同一個 (zone,seq)，存的時候後面那列**把前面那列蓋掉**
+    //   ——畫面看起來兩列都填了，DB 只留一列，MP 就少算（實得 10 變成 6）。
+    const nx=Math.max(...rows.map(r=>r.seq))+1;
+    h+='<tr data-zone="'+esc(z.zone)+'" data-seq="'+nx+'">'+
+       '<td class="muted"></td>'+
+       '<td><input class="part" data-zone="'+esc(z.zone)+'" data-seq="'+nx+'" placeholder="（新增一道）" style="width:98%;padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc"></td>'+
+       '<td><input class="cat" data-zone="'+esc(z.zone)+'" data-seq="'+nx+'" style="width:98%;padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc"></td>'+
+       '<td><input class="ie-sec" data-zone="'+esc(z.zone)+'" data-seq="'+nx+'" placeholder="未填" oninput="recalc()"></td>'+
+       '<td class="mp-cell"><input class="mp-out" data-zone="'+esc(z.zone)+'" data-seq="'+nx+'" value="—" readonly disabled tabindex="-1" style="width:82px;text-align:right;border:none;background:transparent;color:#555;font-family:Consolas,monospace"></td>'+
+       '</tr>';
+  });
+  h+='</tbody>';
+  $('grid').innerHTML=h;
+  recalc();
+}
+function fmt(v){ return (v===null||v===undefined)?'—':(Math.round(v*1e6)/1e6); }
+
+// ★IE 秒一改，MP 當場重算（衍生不是死值）。除數與後端同一條公式。
+function recalc(){
+  const div=3600/EOLR;
+  let segTotal=0;
+  const zoneTotals={};
+  document.querySelectorAll('input.ie-sec').forEach(i=>{
+    const v=(i.value||'').trim();
+    const out=document.querySelector('input.mp-out[data-zone="'+cssq(i.dataset.zone)+'"][data-seq="'+i.dataset.seq+'"]');
+    if(v===''){ if(out) out.value='—'; return; }
+    const n=parseFloat(v);
+    if(isNaN(n)||n<0){ if(out) out.value='—'; return; }
+    const mp=n/div;
+    if(out) out.value=Math.round(mp*1e6)/1e6;
+    zoneTotals[i.dataset.zone]=(zoneTotals[i.dataset.zone]||0)+mp;
+    segTotal+=mp;
+  });
+  document.querySelectorAll('td[data-zone-mp]').forEach(td=>{
+    const z=td.getAttribute('data-zone-mp');
+    td.textContent = zoneTotals[z]!==undefined ? (Math.round(zoneTotals[z]*1e6)/1e6) : '—';
+  });
+  $('seg-mp').textContent = segTotal? (Math.round(segTotal*1e6)/1e6) : '—';
+}
+function cssq(s){ return String(s).replace(/"/g,'\\"'); }
+
+async function saveAll(){
+  const rows=[];
+  document.querySelectorAll('input.ie-sec').forEach(i=>{
+    const z=i.dataset.zone, seq=parseInt(i.dataset.seq,10);
+    const part=document.querySelector('input.part[data-zone="'+cssq(z)+'"][data-seq="'+seq+'"]');
+    const cat =document.querySelector('input.cat[data-zone="'+cssq(z)+'"][data-seq="'+seq+'"]');
+    const sec=(i.value||'').trim();
+    if(sec==='' && !(part&&part.value.trim())) return;   // 整列空白就不送
+    rows.push({zone:z,seq:seq,part_name:part?part.value.trim():'',
+               mat_cat:cat?cat.value.trim():'',standard_time:sec});
+  });
+  if(!rows.length){ msg('沒有要存的列',false); return; }
+  try{
+    for(const r of rows){
+      await api('/api/model/'+MODEL_ID+'/ie_row',{method:'PUT',
+        body:JSON.stringify(Object.assign({eolr:EOLR,segment:SEG},r))});
+    }
+    msg('已儲存 '+rows.length+' 道（EOLR '+EOLR+'／'+SEG+'）',true);
+    await load();
+  }catch(e){
+    // 存不進去就明講並重載回真值——不留「看起來存好了」的畫面。
+    msg('沒有存進去：'+e.message,false);
+    await load();
+  }
+}
+
+(async function(){
+  try{ const me=await api('/api/me'); $('who').textContent = me.user? ('· '+me.user.display_name):''; }catch(e){}
+  if(!MODEL_ID){ msg('缺 model_id：本頁只能從列表雙擊某個 Model 進來（MP 只能按 Model 編輯）',false); return; }
+  await load();
+})();
+</script>
+</body>
+</html>

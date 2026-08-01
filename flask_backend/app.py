@@ -2434,6 +2434,66 @@ def api_model_mp_eolr(model_id):
         user=u.get('username', '')))
 
 
+@app.route('/api/model/<int:model_id>/ie', methods=['GET'])
+def api_model_ie_sheet(model_id):
+    """畫面 B 的一個段頁籤：分區 → 道，每道帶 IE 秒與**算出來的** MP。"""
+    eolr = request.args.get('eolr', 60)
+    seg = request.args.get('segment', 'cutting')
+    return jsonify(db.get_model_ie_sheet(model_id, eolr, seg))
+
+
+@app.route('/api/model/<int:model_id>/ie_row', methods=['PUT'])
+def api_model_ie_row(model_id):
+    """設某一道的 **IE 秒**（源頭欄）。
+
+    ★**沒有寫 MP 的路**：MP 是 `Σ(IE秒)÷(3600÷EOLR)` 算出來的衍生值。
+      body 就算夾帶 `mp`／`theory_operators` 也**一律忽略**（不是靜默接受，是根本不讀）。
+    """
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.upsert_model_ie_row(
+        model_id, d.get('eolr'), d.get('segment'), d.get('zone'), d.get('seq', 1),
+        part_name=d.get('part_name'), mat_cat=d.get('mat_cat'),
+        standard_time=d.get('standard_time'), user=u.get('username', '')))
+
+
+@app.route('/api/model/<int:model_id>/mp_derived', methods=['GET'])
+def api_model_mp_derived(model_id):
+    """該 Model 該 EOLR 的四段 MP（**衍生**，唯讀；沒有對應的 PUT）。"""
+    return jsonify(db.get_model_mp_derived(model_id, request.args.get('eolr', 60)) or {})
+
+
+@app.route('/ie-list')
+def page_ie_list():
+    """畫面 A：IE 鞋型列表（查詢頁）。"""
+    if not session.get('user_id'):
+        return redirect('/login')
+    return send_from_directory('..', 'ie_list.html')
+
+
+@app.route('/ie-edit')
+def page_ie_edit():
+    """畫面 B：IE 表編輯（只能從列表雙擊某個 Model 進來）。"""
+    if not session.get('user_id'):
+        return redirect('/login')
+    return send_from_directory('..', 'ie_model_edit.html')
+
+
+@app.route('/api/ie_model_list', methods=['GET'])
+def api_ie_model_list():
+    """畫面 A 的資料：一個 Model 一塊，每個 EOLR 一列，MP 全部算出來的。"""
+    return jsonify(db.list_ie_models())
+
+
+@app.route('/api/ie_zones', methods=['GET'])
+def api_ie_zones():
+    """該段有哪些分區：裁斷用指定清單，其餘段從真庫讀（不硬編）。"""
+    seg = request.args.get('segment', 'cutting')
+    return jsonify({'ok': True, 'segment': seg, 'zones': db.ie_zones_for(seg)})
+
+
 @app.route('/api/model/split_legacy_mp', methods=['POST'])
 def api_split_legacy_mp():
     """把舊層「鞋名+EOLR」的 MP 依 Model 拆開搬進 model_mp。

@@ -1527,6 +1527,222 @@ def _model_mp_eolr_map(conn):
     return out
 
 
+# ── ★IE 秒層：MP 是衍生值（Jim 定案 2026-08-01）──────────────────────────────
+#   手填的是**每道的 IE 秒**（源頭欄，黃底）；MP 由公式算出（衍生欄，灰底鎖死）。
+#   MP = Σ(IE 秒) ÷ (3600 ÷ EOLR)　　公式出處見 M029 desc（程式碼＋規格書兩處互證）。
+#   加總鏈：道 MP → 分區 MP → 段 MP。
+IE_SEGMENTS = ('cutting', 'stitching', 'assembly', 'stf')
+SEG_LABEL = {'cutting': '裁斷', 'stitching': '針車', 'assembly': '成型', 'stf': 'STF'}
+# 裁斷分區＝Jim 指定清單（母本硬規則）。其餘段**不硬編**，從真庫 ie_process 該段實際結構讀。
+CUTTING_ZONES_SPEC = ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YINGHUI', '移印', '轉印']
+# ★其餘段的 fallback：**不是憑空編的**，是 2026-08-01 從真庫機械讀出來的該段實際分區
+#   （`SELECT DISTINCT zone FROM ie_process WHERE segment=?` on
+#    D:\smartpn-secrets\real_db_for_recon\atlas.db）。
+#   使用順序：**優先讀當前庫的真結構**；讀不到（全新安裝、庫裡還沒有 IE 資料）才用這份，
+#   否則員工在新機器上會連一個分區都看不到、什麼都輸入不了。
+#   ★fallback 會在回傳裡標 `source='fallback'`，畫面要讓人看得出來這不是本機真結構。
+ZONES_FALLBACK = {
+    'stitching': ['主流', '支流', '折边', '電腦針車'],
+    'assembly':  ['成型主區', '成型UV'],
+    'stf':       ['打粗', '貼底', '照射', '水洗'],
+}
+
+
+def mp_divisor(eolr):
+    """3600 ÷ EOLR。eolr120→30、eolr60→60（27_WORKING_RULES.md:143）。"""
+    return 3600.0 / _coerce_eolr(eolr)
+
+
+def ie_zones_with_source(segment):
+    """該段有哪些分區，**並回報這份清單哪來的**（spec／db／fallback）。
+
+    裁斷 ＝ Jim 指定清單（spec）。其餘段：**優先讀當前庫的真結構**（db）；
+    庫裡還沒有 IE 資料時才用 fallback（見 ZONES_FALLBACK：從真庫機械讀來、註明日期）。
+    ★為什麼要回 source：畫面要讓人看得出「這是本機真結構」還是「還沒有資料、先給你一份參考」——
+      不標的話，員工會以為新機器上那份就是自己廠的分區。
+    """
+    seg = (segment or '').strip()
+    if seg == 'cutting':
+        return list(CUTTING_ZONES_SPEC), 'spec'
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT DISTINCT zone FROM ie_process WHERE segment=? AND zone IS NOT NULL "
+            "AND TRIM(zone)<>'' ORDER BY zone", (seg,)).fetchall()
+        zs = [r['zone'] for r in rows]
+    except Exception:
+        zs = []
+    finally:
+        conn.close()
+    if zs:
+        return zs, 'db'
+    return list(ZONES_FALLBACK.get(seg, [])), 'fallback'
+
+
+def ie_zones_for(segment):
+    return ie_zones_with_source(segment)[0]
+
+
+def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
+                        part_name=None, mat_cat=None, standard_time=None, user=''):
+    """設「某 Model 某 EOLR 某段某分區某道」的 IE 秒（源頭欄）。
+
+    ★**沒有 MP 參數**——MP 是算出來的，不接受寫入。想改 MP 只能改 IE 秒。
+    """
+    try:
+        e = _coerce_eolr(eolr)
+    except ValueError as ex:
+        return {'ok': False, 'error': str(ex)}
+    seg = (segment or '').strip()
+    if seg not in IE_SEGMENTS:
+        return {'ok': False, 'error': '段別不合法（實得 %r）' % (segment,)}
+    z = (zone or '').strip()
+    if not z:
+        return {'ok': False, 'error': '分區必填'}
+    st = None
+    if standard_time is not None:
+        try:
+            st = _coerce_mp('' if standard_time == '' else standard_time, 'IE 秒')
+        except ValueError as ex:
+            return {'ok': False, 'error': str(ex)}
+    conn = get_conn()
+    try:
+        if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
+            return {'ok': False, 'error': 'Model 不存在'}
+        row = conn.execute('SELECT id FROM model_ie_process WHERE model_id=? AND eolr=? '
+                           'AND segment=? AND zone=? AND seq=?',
+                           (model_id, e, seg, z, int(seq))).fetchone()
+        if row:
+            conn.execute("UPDATE model_ie_process SET part_name=COALESCE(?,part_name),"
+                         "mat_cat=COALESCE(?,mat_cat),standard_time=?,updated_by=?,"
+                         "updated_at=datetime('now') WHERE id=?",
+                         (part_name, mat_cat, st, user or '', row['id']))
+        else:
+            conn.execute("INSERT INTO model_ie_process (model_id,eolr,segment,zone,seq,"
+                         "part_name,mat_cat,standard_time,updated_by,updated_at) "
+                         "VALUES (?,?,?,?,?,?,?,?,?,datetime('now'))",
+                         (model_id, e, seg, z, int(seq), part_name, mat_cat, st, user or ''))
+        conn.commit()
+        return {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
+                'zone': z, 'seq': int(seq), 'standard_time': st,
+                'mp': (st / mp_divisor(e)) if st is not None else None}
+    except Exception as ex:
+        conn.rollback(); return {'ok': False, 'error': str(ex)}
+    finally:
+        conn.close()
+
+
+def get_model_ie_sheet(model_id, eolr, segment):
+    """畫面 B 一個段頁籤要畫的東西：分區 → 道，每道帶 IE 秒與**算出來的** MP。
+
+    回 {zones:[{zone, rows:[{seq,part_name,mat_cat,standard_time,mp}], zone_mp}], seg_mp, divisor}
+    ★MP 一律在這裡算，不從 DB 讀——**存了就會有人去改它**。
+    """
+    try:
+        e = _coerce_eolr(eolr)
+    except ValueError as ex:
+        return {'ok': False, 'error': str(ex)}
+    seg = (segment or '').strip()
+    if seg not in IE_SEGMENTS:
+        return {'ok': False, 'error': '段別不合法（實得 %r）' % (segment,)}
+    div = mp_divisor(e)
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            'SELECT zone,seq,part_name,mat_cat,standard_time FROM model_ie_process '
+            'WHERE model_id=? AND eolr=? AND segment=? ORDER BY zone,seq',
+            (model_id, e, seg)).fetchall()
+    finally:
+        conn.close()
+    by_zone = {}
+    for r in rows:
+        by_zone.setdefault(r['zone'], []).append(dict(r))
+    zones_order = ie_zones_for(seg)
+    for z in by_zone:
+        if z not in zones_order:
+            zones_order.append(z)          # 真庫有、清單沒有的分區也要出現，不吞掉
+    out, seg_mp = [], 0.0
+    for z in zones_order:
+        rs, zmp = [], 0.0
+        for r in by_zone.get(z, []):
+            st = r['standard_time']
+            mp = (st / div) if st is not None else None
+            if mp is not None:
+                zmp += mp
+            rs.append({'seq': r['seq'], 'part_name': r['part_name'],
+                       'mat_cat': r['mat_cat'], 'standard_time': st, 'mp': mp})
+        seg_mp += zmp
+        out.append({'zone': z, 'rows': rs, 'zone_mp': round(zmp, 6)})
+    return {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
+            'divisor': div, 'zones': out, 'seg_mp': round(seg_mp, 6)}
+
+
+def get_model_mp_derived(model_id, eolr):
+    """該 Model 該 EOLR 的四段 MP —— **全部由 IE 秒算出來**（衍生，不存）。
+
+    ★沒有任何一道 IE 秒的段 → 該段回 None（未填），**不回 0**：
+      「0 個人力」與「還沒輸入」是兩件事，混在一起沒有人會發現。
+    """
+    try:
+        e = _coerce_eolr(eolr)
+    except ValueError:
+        return None
+    div = mp_divisor(e)
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            'SELECT segment, SUM(standard_time) AS s, COUNT(standard_time) AS n '
+            'FROM model_ie_process WHERE model_id=? AND eolr=? GROUP BY segment',
+            (model_id, e)).fetchall()
+    finally:
+        conn.close()
+    got = {r['segment']: (r['s'], r['n']) for r in rows}
+    out = {'model_id': model_id, 'eolr': e, 'divisor': div}
+    for seg in IE_SEGMENTS:
+        s, n = got.get(seg, (None, 0))
+        out[seg] = (s / div) if (n and s is not None) else None
+    return out
+
+
+def list_ie_models(eolrs=(60, 120)):
+    """畫面 A（IE 鞋型列表）的資料：一個 Model 一塊，每個 EOLR 一列。
+
+    欄序（Jim 母本）：鞋名 | model | ART | eolr | cutting | stitching | Assembly。
+    ★MP 全部是**算出來的**（Σ IE 秒 ÷ 除數），不從任何地方讀死值。
+    ★一個 Model 收一塊、不重複：ART 清單掛在 Model 上，不隨 EOLR 重複列。
+    """
+    conn = get_conn()
+    try:
+        models = conn.execute(
+            'SELECT id, model_key, display_name FROM model '
+            'ORDER BY display_name, model_key').fetchall()
+        arts = {}
+        for r in conn.execute(
+                'SELECT model_id, art FROM ob_articles WHERE model_id IS NOT NULL ORDER BY art'):
+            arts.setdefault(r['model_id'], []).append(r['art'])
+        sums = {}
+        for r in conn.execute(
+                'SELECT model_id, eolr, segment, SUM(standard_time) AS s, '
+                'COUNT(standard_time) AS n FROM model_ie_process '
+                'GROUP BY model_id, eolr, segment'):
+            sums[(r['model_id'], r['eolr'], r['segment'])] = (r['s'], r['n'])
+    finally:
+        conn.close()
+    out = []
+    for m in models:
+        blk = {'model_id': m['id'], 'model_key': m['model_key'],
+               'shoe': m['display_name'] or '', 'arts': arts.get(m['id'], []), 'rows': []}
+        for e in eolrs:
+            div = 3600.0 / e
+            row = {'eolr': e}
+            for seg in ('cutting', 'stitching', 'assembly', 'stf'):
+                s, n = sums.get((m['id'], e, seg), (None, 0))
+                row[seg] = (s / div) if (n and s is not None) else None
+            blk['rows'].append(row)
+        out.append(blk)
+    return {'ok': True, 'models': out}
+
+
 def split_legacy_mp_to_models(dry_run=True, user='system:split_legacy_mp'):
     """把舊層「鞋名+EOLR」(`ob_epph`) 的 MP **依 Model 拆開**搬進 `model_mp`。
 

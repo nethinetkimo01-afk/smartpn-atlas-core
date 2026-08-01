@@ -52,6 +52,16 @@
     <div class="muted" style="margin-top:6px">
       鞋名不是獨立表（＝Model 的分組值）：新增鞋型先在畫面上出現，**建了第一個 Model 才真正存在**。
     </div>
+    <!-- ★快捷：一次把鞋名＋Model 建好（原有流程，保留不動）。
+         新增鞋型→在鞋型底下新增 Model 是分兩步的流程；兩條路都通，不互斥。 -->
+    <div class="row" style="margin-top:8px;border-top:1px dashed #d6ddea;padding-top:8px">
+      <label>鞋名</label><input id="nDisp" class="src" placeholder="鞋型名（可同名）">
+      <label>Model 唯一鍵</label><input id="nKey" class="src key" placeholder="如 OQR44">
+      <label>Cutting</label><input id="nC" class="src mp" type="number" step="any">
+      <label>Stitching</label><input id="nS" class="src mp" type="number" step="any">
+      <label>Assembly</label><input id="nA" class="src mp" type="number" step="any">
+      <button class="btn g" onclick="createModel()">＋ 建 Model（含鞋名）</button>
+    </div>
   </div>
 
   <div id="tree"><div class="muted">載入中…</div></div>
@@ -112,6 +122,12 @@ function render(){
          // ★編輯鈕在 Model 上（母本硬規則）——鞋名層與 ART 層沒有這顆鈕，也沒有對應端點。
          '<button class="btn g btn-edit-mp" data-model="'+m.id+'" onclick="toggleMpEditor('+m.id+')">✎ 編輯 MP</button>'+
          '</div>';
+      // ★舊層（M026：每 Model 一組、不分 EOLR，手填）——**保留不動**（R2 只加不改）。
+      //   已被「MP＝從 IE 秒算」取代，但舊測試仍在驗它，不擅自退役。
+      //   ★已列 PENDING_RELEASE 請中樞裁：/models 上這兩條已被取代的 MP 寫入路徑何時收掉。
+      h+='<div class="mps"><label>MP（舊層 · 已被 IE 秒衍生取代）→</label>'+
+         mpCell(m,'cutting_mp','C')+mpCell(m,'stitching_mp','S')+mpCell(m,'assembly_mp','A')+
+         '<button class="btn" onclick="saveMp('+m.id+')">存 MP</button></div>';
       h+=mpEolrTable(m);
       h+='<div class="arts">';
       arts.forEach(a=>{h+='<span class="chip">'+esc(a.art)+'<button title="抽掉(解除歸屬)" onclick="unassign(\''+esc(a.art).replace(/'/g,"\\'")+'\','+a.header_id+')">✕</button></span>'});

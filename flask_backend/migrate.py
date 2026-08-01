@@ -787,6 +787,41 @@ MIGRATIONS = [
             'CREATE INDEX IF NOT EXISTS idx_model_mp_model ON model_mp(model_id)',
         ]
     },
+    {
+        'id': 'M029',
+        'desc': ('★IE 秒層：**MP 改成衍生值，手填的是每道的 IE 秒**（Jim 定案 2026-08-01）。'
+                 '結構 段(segment) → 分區(zone) → 道(part)，鍵 ＝ **model_id + EOLR + 段 + 分區 + 道序**。'
+                 '★**MP 不存**：`MP = Σ(該範圍的 IE 秒) ÷ (3600 ÷ EOLR)`，讀取時算。'
+                 '公式出處（非自創）：`database.py` `cut = sum(standard_time) * eolr / 3600.0`；'
+                 '`00_HANDOFF/27_WORKING_RULES.md` 「理論人數 = 標時 ÷ (3600 ÷ eolr)」。'
+                 '★D-25：`standard_time`（IE 秒）＝**源頭欄**（人填、黃底）；'
+                 '`part_name`／`mat_cat`（分類）亦為源頭欄。**MP ＝ 衍生欄，灰底鎖死、永不可手改**'
+                 '（本表刻意**沒有** MP 欄位——存了就會有人去改它）。'
+                 '★只加不改（R2）：純新增一張表＋索引；`ie_process`（鍵＝header_id）與 `model_mp`(M028) '
+                 '**原地保留不動**，舊層留著才有東西逐格對帳、才回得去。'
+                 '★M 編號 M029：跨全分支機械盤點（實得全 remote 最大 M026，本批續加 M027/M028/M029）。')
+        ,
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS model_ie_process (
+                   id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                   model_id      INTEGER NOT NULL,
+                   eolr          INTEGER NOT NULL,
+                   segment       TEXT    NOT NULL,
+                   zone          TEXT    NOT NULL,
+                   seq           INTEGER NOT NULL DEFAULT 1,
+                   part_name     TEXT,
+                   mat_cat       TEXT,
+                   standard_time REAL,
+                   updated_by    TEXT,
+                   updated_at    TEXT,
+                   UNIQUE(model_id, eolr, segment, zone, seq)
+               )''',
+            'CREATE INDEX IF NOT EXISTS idx_mie_model_eolr '
+            'ON model_ie_process(model_id, eolr)',
+            'CREATE INDEX IF NOT EXISTS idx_mie_seg '
+            'ON model_ie_process(model_id, eolr, segment)',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):
