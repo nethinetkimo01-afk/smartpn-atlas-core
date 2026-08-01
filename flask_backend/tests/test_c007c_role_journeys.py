@@ -199,7 +199,7 @@ def main():
             has_mine = ('分派' in body_txt) or ('我的' in body_txt) or \
                        pe.locator('[data-assigned], .assigned, #my-assign').count() > 0
             ck('E-2 ★★列表頁看得到「manager 分派給我的型體」（F-031 編輯者最重點資訊）',
-               has_mine, '頁面無任何分派標示')
+               has_mine, '分派標示存在=%s' % bool(has_mine))
             if not has_mine:
                 defect('D-2', '編輯者在 /ie-list 看不到「分派給我的型體」；'
                               '且 /api/ie/assignments_by_user 需 manager 權限，編輯者結構上拿不到自己的清單')
@@ -218,7 +218,7 @@ def main():
                pe.locator('tr.mrow').count() >= 2, '%d 列' % pe.locator('tr.mrow').count())
             locked_marks = pe.locator('tr.mrow[data-readonly], tr.mrow .lock, tr.mrow[title*="不可"]').count()
             ck('E-3b ★未分派的鞋型在畫面上看得出「改不了」',
-               locked_marks > 0, '無任何唯讀標示（%d）' % locked_marks)
+               locked_marks > 0, '唯讀標示 %d 處' % locked_marks)
             if locked_marks == 0:
                 defect('D-4', '列表頁對「派給我的」與「不是我的」零視覺差異，'
                               '編輯者無法分辨哪些能改 → 只能靠存檔失敗才知道')
@@ -366,29 +366,48 @@ def main():
             login(pr, base, 'ro', 'uitest2026')
             pr.goto(base + '/ie-list', wait_until='networkidle'); pr.wait_for_timeout(900)
             ck('R-1 唯讀登入後看得到列表', pr.locator('tr.mrow').count() > 0)
-            n_newshoe = pr.locator('#btn-new-shoe').count()
-            ck('R-2 ★唯讀看不到「＋ 新增鞋型」（F-015②/F-027）', n_newshoe == 0,
-               '實得 %d 顆' % n_newshoe)
-            if n_newshoe:
-                defect('D-8', '唯讀帳號看得到「＋ 新增鞋型」按鈕；列表頁完全沒有依角色渲染'
+            # ★判準＝「看不看得到」，不是「DOM 裡有沒有」：display:none 的元素 count() 仍為 1，
+            #   拿 count() 判會把已正確隱藏的入口誤判成缺陷（假紅同樣有害）。
+            vis_newshoe = pr.locator('#btn-new-shoe:visible').count()
+            dom_newshoe = pr.locator('#btn-new-shoe').count()
+            ck('R-2 ★唯讀看不到「＋ 新增鞋型」（F-015②/F-027）', vis_newshoe == 0,
+               '可見 %d 顆／DOM %d 顆' % (vis_newshoe, dom_newshoe))
+            if vis_newshoe:
+                defect('D-8', '唯讀帳號看得到「＋ 新增鞋型」按鈕；列表頁未依角色渲染'
                               ' → 違反 F-015②「唯讀帳號不得出現任何可改入口」')
             pr.locator('tr.mrow').first.click(button='right'); pr.wait_for_timeout(400)
-            ritems = pr.locator('#ctx div:not(.sep)')
+            # ★前提斷言（R6）：先確認右鍵選單到底開沒開，否則「0 個可改項」與
+            #   「選單根本沒出現」外觀相同，斷言分不出是哪一種。
+            ctx_shown = pr.locator('#ctx').is_visible()
+            ritems = pr.locator('#ctx div:not(.sep):visible')
             rlabels = [ritems.nth(i).inner_text() for i in range(ritems.count())]
             bad = [l for l in rlabels if any(k in l for k in ('新增', '刪除', '移轉', '送審', '編輯'))]
-            ck('R-3 ★唯讀右鍵 0 個可改項', not bad, '實得可改項：' + '／'.join(bad))
+            ck('R-3 ★唯讀右鍵 0 個可改項', not bad,
+               '選單%s；可見項 %d 個%s'
+               % ('有開' if ctx_shown else '未開（＝0 入口，亦符合）',
+                  len(rlabels), ('，可改項：' + '／'.join(bad)) if bad else ''))
             if bad:
                 defect('D-9', '唯讀右鍵選單仍有可改項：%s' % '／'.join(bad))
             pr.keyboard.press('Escape'); pr.click('body')
             pr.goto(base + '/ie-edit?model_id=%d&eolr=60&segment=cutting' % M1,
                     wait_until='networkidle'); pr.wait_for_timeout(1500)
-            n_save = pr.locator('#btn-save').count()
+            # ★前提斷言（R6）：先確認編輯頁真的渲染出來了，否則「0 個可填格」可能只是
+            #   頁面根本沒畫（同 CLAUDE.md 坑#2「寫入 0 列卻綠燈」的形狀）。
+            n_zt = pr.locator('table.zt').count()
+            n_cell_all = pr.locator('table.zt input').count()
+            rendered = n_zt > 0 and n_cell_all > 0
+            ck('R-4a 前提：唯讀開得了編輯頁且表格真的畫出來', rendered,
+               '分區表 %d 個／格子總數 %d' % (n_zt, n_cell_all))
+            vis_save = pr.locator('#btn-save:visible').count()
+            dom_save = pr.locator('#btn-save').count()
             n_edit = pr.locator('table.zt input:not([disabled])').count()
-            ck('R-4 ★唯讀在編輯頁看不到「儲存」', n_save == 0, '實得 %d 顆' % n_save)
-            ck('R-5 ★唯讀在編輯頁 0 個可鍵入格', n_edit == 0, '實得 %d 個可填格' % n_edit)
-            if n_save or n_edit:
-                defect('D-10', '唯讀帳號直接開 /ie-edit 仍看到儲存鈕(%d)與可填格(%d)：'
-                               '編輯頁未依角色渲染' % (n_save, n_edit))
+            ck('R-4 ★唯讀在編輯頁看不到「儲存」', vis_save == 0,
+               '可見 %d 顆／DOM %d 顆' % (vis_save, dom_save))
+            ck('R-5 ★唯讀在編輯頁 0 個可鍵入格', rendered and n_edit == 0,
+               '可填格 %d／格子總數 %d（前提：表格已渲染=%s）' % (n_edit, n_cell_all, rendered))
+            if vis_save or n_edit:
+                defect('D-10', '唯讀帳號直接開 /ie-edit 仍看到儲存鈕(可見%d)與可填格(%d)：'
+                               '編輯頁未依角色渲染' % (vis_save, n_edit))
 
             # ── 入口數重複檢查（F-015③）──
             dup = []
@@ -411,6 +430,15 @@ def main():
             except OSError: pass
 
     g = sum(1 for _, ok in R if ok); r = len(R) - g
+    # ★落結果檔供地基對照（test_foundation_lock_audit.py）讀取。
+    #   目的：地基對照的 CROSS 條目不再手抄本檔的綠紅——手抄的第二份表述必然先腐爛
+    #   （D-42／R25）。讀不到此檔時 audit 一律標「未跑」，不猜。
+    import json
+    with open(os.path.join(tempfile.gettempdir(), 'c007c_role_result.json'), 'w',
+              encoding='utf-8') as fp:
+        json.dump({'assertions': {n_: ok for n_, ok in R},
+                   'defects': [c for c, _ in DEFECTS],
+                   'green': g, 'red': r}, fp, ensure_ascii=False)
     print('\n' + '=' * 92)
     print('%d 綠 / %d 紅' % (g, r))
     for n_, ok in R:

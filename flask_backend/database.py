@@ -1591,16 +1591,27 @@ def get_zone_cols(segment, zone):
     if zone == WATER_SPIDER:
         return ['process_name', 'actual_operators']
     if segment == 'cutting':
-        if zone == '裁斷機':
+        # ★裁斷段一律走 _cutHead(type) 這條路徑（F-034）——地基版 renderCuttingZoneCard
+        #   對每個裁斷分區都取 CUTTING_ZONE_TYPE[zone] 再交給 _cutHead，
+        #   getZoneCols 的精簡三欄在裁斷段結構上不生效。故此處按 type 分支，
+        #   不按 MACHINE_ZONES 集合（集合分不出 M 與 E，會同時弄丟 M 的理論人數
+        #   並給 E 多塞三欄；C-007c 地基對照實得）。
+        ty = CUTTING_ZONE_TYPE.get(zone, 'A')
+        if ty == 'A':
             # _cutHead type A（Task H-1：連刀在層數左邊）
             return ['mat_cat', 'part_name', 'interlock_cut', 'layers_per_cut',
                     'qty_per_pair', 'cut_per_hour', 'standard_time',
                     'theory_operators', 'actual_operators']
-        if zone in MACHINE_ZONES:
+        if ty in ('B', 'C', 'D'):
             # _cutHead 的 CV/CE/CZ 欄組（無連刀、無刀數/H）
             return ['mat_cat', 'part_name', 'layers_per_cut', 'qty_per_pair',
                     'standard_time', 'theory_operators', 'actual_operators']
-        return ['process_name', 'standard_time', 'actual_operators']
+        if ty == 'M':
+            # _cutHead type M 裁斷手工：流程名稱｜標時(手工)｜理論人數(公式)｜要求人數
+            return ['process_name', 'standard_time',
+                    'theory_operators', 'actual_operators']
+        # _cutHead 的 else 分支＝type E（移印/轉印）：材料類別｜部件名稱｜標時｜理論人數
+        return ['mat_cat', 'part_name', 'standard_time', 'theory_operators']
     # Task L：STF 段欄位組與 assembly 完全一致（不另立 STF 版本）——地基版原註
     if segment in ('stitching', 'assembly', 'stf'):
         return ['process_name', 'equipment_type', 'normal_time', 'allowance_pct',
