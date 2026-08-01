@@ -822,6 +822,30 @@ MIGRATIONS = [
             'ON model_ie_process(model_id, eolr, segment)',
         ]
     },
+    {
+        'id': 'M030',
+        'desc': ('★補齊 IE 表的真實欄位鏈（Jim 校正 2026-08-01）：'
+                 '`normal_time`（正常時間，**手工源頭**）、`allowance_pct`（寬放率%，**手工源頭**，默認 10）、'
+                 '`actual_operators`（**實際人數，人工判斷欄，可手動調整**）。'
+                 '★欄位鏈出處（規格書原文，非自創）：`00_HANDOFF/27_WORKING_RULES.md:178`——'
+                 '「正常時間(手工)|寬放率%(手工)|標時(公式=正常×1.1)|生産目標(公式=3600÷標時)|'
+                 '理論人數(公式=標時÷eolrDiv)|實際人數(手工)」；'
+                 '`21_CURRENT_STATUS.md:142` 佐證 `正常時間×(1+寬放/100)`；'
+                 '`database.py` 佐證寬放預設 10。'
+                 '★D-25 分類：`normal_time`／`allowance_pct`／`actual_operators` ＝**源頭欄**（人填）；'
+                 '**標時／生産目標／理論人數 ＝ 衍生欄，一律讀取時算、不落庫**'
+                 '（落庫就會有人去改它，改了就跟源頭對不上）。'
+                 '★**段的實際人數 ＝ 各筆 `actual_operators` 的活加總**，也不落庫——'
+                 '寫死或只取第一筆都會讓畫面看起來正常而數字是錯的。'
+                 '★只加不改（R2）：純加 3 欄；`standard_time`（M029）保留，'
+                 '沒填正常時間時仍可直接當標時用（舊路徑不斷）。')
+        ,
+        'sql': [
+            'ALTER TABLE model_ie_process ADD COLUMN normal_time REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN allowance_pct REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN actual_operators REAL',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):

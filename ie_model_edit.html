@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-TW">
 <head>
 <meta charset="utf-8">
@@ -58,8 +58,11 @@ td.mp-cell{background:#ececec;color:#555;text-align:right;font-family:Consolas,m
     MP ＝ Σ(該範圍 IE 秒) ÷ (3600 ÷ EOLR)。<span id="zsrc"></span>
   </div>
   <table id="grid"><tbody><tr><td>載入中…</td></tr></tbody></table>
+  <!-- ★統計格：一律灰底、**沒有任何 input**，鍵盤滑鼠都進不去（手填點總紀律） -->
   <div class="sum">
-    <span>本段 MP 合計</span><b id="seg-mp">—</b>
+    <span>本段 理論人數 合計</span><b id="seg-mp">—</b>
+    <span style="color:#ccc">｜</span>
+    <span>本段 <b style="color:#1a2744">實際人數</b> 合計（各筆活加總）</span><b id="seg-actual">—</b>
     <span class="muted" id="divnote"></span>
   </div>
 </div>
@@ -108,77 +111,113 @@ async function load(){
   }catch(e){ msg('載入失敗：'+e.message,false); }
 }
 
+// 欄位鏈照規格書 00_HANDOFF/27_WORKING_RULES.md:178（原文，非自創）：
+//   正常時間(手工) | 寬放率%(手工) | 標時(公式=正常×(1+寬放/100)) | 生産目標(公式=3600÷標時)
+//   | 理論人數(公式=標時÷eolrDiv) | 實際人數(手工，人工判斷)
+// ★手填點總紀律（Jim 2026-07-31）：全系統只有兩處可人工輸入——**製程明細表**與**部件勾選表**。
+//   本頁是製程明細表，所以黃底格合法；**任何統計/彙總格一律灰底且不可鍵入**。
+function yinp(cls,z,seq,val,ph){
+  return '<input class="'+cls+'" data-zone="'+esc(z)+'" data-seq="'+seq+'" value="'+
+         (val==null?'':esc(String(val)))+'" placeholder="'+(ph||'')+'" oninput="recalc()" '+
+         'style="width:92%;text-align:right;padding:3px 4px;border:1px solid #d9b441;'+
+         'border-radius:3px;background:#fff8dc;font-family:Consolas,monospace;font-size:12px">';
+}
+function ginp(cls,z,seq,val,tip){
+  // 衍生欄：灰底、readonly＋disabled＋tabindex -1 → 鍵盤與滑鼠都進不去
+  return '<input class="'+cls+'" data-zone="'+esc(z)+'" data-seq="'+seq+'" value="'+fmt(val)+'" '+
+         'readonly disabled tabindex="-1" title="'+(tip||'公式算出來的，不能手改')+'" '+
+         'style="width:92%;text-align:right;border:none;background:transparent;color:#555;'+
+         'font-family:Consolas,monospace;font-size:12px">';
+}
+function rowHtml(z,r){
+  const s=r.seq;
+  return '<tr data-zone="'+esc(z)+'" data-seq="'+s+'">'+
+    '<td class="muted"></td>'+
+    '<td><input class="part" data-zone="'+esc(z)+'" data-seq="'+s+'" value="'+esc(r.part_name||'')+'" placeholder="工序／部件名稱" style="width:98%;padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc"></td>'+
+    '<td><input class="cat" data-zone="'+esc(z)+'" data-seq="'+s+'" value="'+esc(r.mat_cat||'')+'" style="width:98%;padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc"></td>'+
+    '<td>'+yinp('nt',z,s,r.normal_time,'正常時間')+'</td>'+
+    '<td>'+yinp('ap',z,s,r.allowance_pct,'10')+'</td>'+
+    '<td class="mp-cell">'+ginp('st-out',z,s,r.standard_time_calc!=null?r.standard_time_calc:r.standard_time)+'</td>'+
+    '<td class="mp-cell">'+ginp('tg-out',z,s,r.target_output)+'</td>'+
+    '<td class="mp-cell">'+ginp('th-out',z,s,r.theory_operators,'理論人數＝公式算的，不能手改')+'</td>'+
+    // ★實際人數：**人工判斷欄，刻意可填**（鎖死它才是錯的）
+    '<td>'+yinp('ac',z,s,r.actual_operators,'人工判斷')+'</td>'+
+    '</tr>';
+}
 function renderGrid(sheet){
-  let h='<thead><tr><th style="width:150px">分區</th><th>部件名稱</th><th style="width:90px">分類</th>'+
-        '<th style="width:110px">IE 秒（手填）</th><th style="width:100px">MP（公式）</th></tr></thead><tbody>';
+  let h='<thead><tr><th style="width:132px">分區</th><th>工序／部件名稱</th>'+
+        '<th style="width:74px">分類</th>'+
+        '<th style="width:92px">正常時間</th><th style="width:74px">寬放%</th>'+
+        '<th style="width:92px">標時</th><th style="width:92px">生産目標</th>'+
+        '<th style="width:92px">理論人數</th><th style="width:92px">實際人數</th>'+
+        '</tr></thead><tbody>';
   (sheet.zones||[]).forEach(z=>{
-    h+='<tr class="zone-h"><td colspan="4">'+esc(z.zone)+'</td>'+
-       '<td class="mp-cell" data-zone-mp="'+esc(z.zone)+'">'+fmt(z.zone_mp)+'</td></tr>';
-    const rows = z.rows.length? z.rows : [{seq:1,part_name:'',mat_cat:'',standard_time:null,mp:null}];
-    rows.forEach(r=>{
-      h+='<tr data-zone="'+esc(z.zone)+'" data-seq="'+r.seq+'">'+
-        '<td class="muted"></td>'+
-        '<td><input class="part" data-zone="'+esc(z.zone)+'" data-seq="'+r.seq+'" value="'+esc(r.part_name||'')+'" style="width:98%;padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc"></td>'+
-        '<td><input class="cat" data-zone="'+esc(z.zone)+'" data-seq="'+r.seq+'" value="'+esc(r.mat_cat||'')+'" style="width:98%;padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc"></td>'+
-        '<td><input class="ie-sec" data-zone="'+esc(z.zone)+'" data-seq="'+r.seq+'" value="'+(r.standard_time==null?'':r.standard_time)+'" placeholder="未填" oninput="recalc()"></td>'+
-        // ★MP 灰底鎖死：readonly + disabled + tabindex -1，且**後端沒有寫 MP 的路**
-        '<td class="mp-cell"><input class="mp-out" data-zone="'+esc(z.zone)+'" data-seq="'+r.seq+'" value="'+fmt(r.mp)+'" readonly disabled tabindex="-1" title="MP 是公式算出來的，不能手改" style="width:82px;text-align:right;border:none;background:transparent;color:#555;font-family:Consolas,monospace"></td>'+
-        '</tr>';
-    });
+    h+='<tr class="zone-h"><td colspan="7">'+esc(z.zone)+'　<span style="font-weight:400;color:#667">分區小計 →</span></td>'+
+       '<td class="mp-cell" data-zone-th="'+esc(z.zone)+'">'+fmt(z.zone_theory)+'</td>'+
+       '<td class="mp-cell" data-zone-ac="'+esc(z.zone)+'">'+fmt(z.zone_actual)+'</td></tr>';
+    const rows = z.rows.length? z.rows : [{seq:1}];
+    rows.forEach(r=>{ h+=rowHtml(z.zone,r); });
     // 每個分區固定多給一列空白，員工可以直接往下加道。
-    // ★seq 必須避開**畫面上已經畫出來的那些列**，不是只避開 DB 既有列：
-    //   分區還沒有任何道時，上面會畫一列預設 seq=1；若這裡也算成 1，
-    //   兩列會撞同一個 (zone,seq)，存的時候後面那列**把前面那列蓋掉**
-    //   ——畫面看起來兩列都填了，DB 只留一列，MP 就少算（實得 10 變成 6）。
+    // ★seq 必須避開**畫面上已經畫出來的那些列**（不是只避開 DB 既有列）：
+    //   分區還沒有任何道時上面會畫一列 seq=1，若這裡也算成 1，兩列撞同一個 (zone,seq)，
+    //   儲存時後面蓋掉前面 —— 填四道只存三道，畫面不報錯（實得母本 10 變成 6）。
     const nx=Math.max(...rows.map(r=>r.seq))+1;
-    h+='<tr data-zone="'+esc(z.zone)+'" data-seq="'+nx+'">'+
-       '<td class="muted"></td>'+
-       '<td><input class="part" data-zone="'+esc(z.zone)+'" data-seq="'+nx+'" placeholder="（新增一道）" style="width:98%;padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc"></td>'+
-       '<td><input class="cat" data-zone="'+esc(z.zone)+'" data-seq="'+nx+'" style="width:98%;padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc"></td>'+
-       '<td><input class="ie-sec" data-zone="'+esc(z.zone)+'" data-seq="'+nx+'" placeholder="未填" oninput="recalc()"></td>'+
-       '<td class="mp-cell"><input class="mp-out" data-zone="'+esc(z.zone)+'" data-seq="'+nx+'" value="—" readonly disabled tabindex="-1" style="width:82px;text-align:right;border:none;background:transparent;color:#555;font-family:Consolas,monospace"></td>'+
-       '</tr>';
+    h+=rowHtml(z.zone,{seq:nx});
   });
   h+='</tbody>';
   $('grid').innerHTML=h;
   recalc();
 }
 function fmt(v){ return (v===null||v===undefined)?'—':(Math.round(v*1e6)/1e6); }
+function cssq(s){ return String(s).replace(/"/g,'\\"'); }
 
-// ★IE 秒一改，MP 當場重算（衍生不是死值）。除數與後端同一條公式。
+// ★源頭欄一改，衍生欄當場重算；實際人數一調，分區/段加總跟著變（活加總，不是寫死）。
+//   公式與後端同一條：標時=正常×(1+寬放/100)；生産目標=3600÷標時；理論人數=標時÷(3600÷EOLR)。
 function recalc(){
   const div=3600/EOLR;
-  let segTotal=0;
-  const zoneTotals={};
-  document.querySelectorAll('input.ie-sec').forEach(i=>{
-    const v=(i.value||'').trim();
-    const out=document.querySelector('input.mp-out[data-zone="'+cssq(i.dataset.zone)+'"][data-seq="'+i.dataset.seq+'"]');
-    if(v===''){ if(out) out.value='—'; return; }
-    const n=parseFloat(v);
-    if(isNaN(n)||n<0){ if(out) out.value='—'; return; }
-    const mp=n/div;
-    if(out) out.value=Math.round(mp*1e6)/1e6;
-    zoneTotals[i.dataset.zone]=(zoneTotals[i.dataset.zone]||0)+mp;
-    segTotal+=mp;
+  const zTh={}, zAc={};
+  let segTh=0, segAc=0, hasAc=false;
+  document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
+    const z=tr.dataset.zone, s=tr.dataset.seq;
+    const q=sel=>tr.querySelector(sel);
+    const nt=parseFloat((q('input.nt')||{}).value);
+    const apRaw=((q('input.ap')||{}).value||'').trim();
+    const ap=apRaw===''?10:parseFloat(apRaw);
+    const stOut=q('input.st-out'), tgOut=q('input.tg-out'), thOut=q('input.th-out');
+    let st=null;
+    if(!isNaN(nt) && nt>=0 && !isNaN(ap) && ap>=0) st=nt*(1+ap/100);
+    if(stOut) stOut.value = st==null?'—':(Math.round(st*1e6)/1e6);
+    if(tgOut) tgOut.value = (st&&st>0)?(Math.round((3600/st)*1e6)/1e6):'—';
+    const th = st==null?null:(st/div);
+    if(thOut) thOut.value = th==null?'—':(Math.round(th*1e6)/1e6);
+    if(th!=null){ zTh[z]=(zTh[z]||0)+th; segTh+=th; }
+    const acRaw=((q('input.ac')||{}).value||'').trim();
+    if(acRaw!==''){
+      const ac=parseFloat(acRaw);
+      if(!isNaN(ac)&&ac>=0){ zAc[z]=(zAc[z]||0)+ac; segAc+=ac; hasAc=true; }
+    }
   });
-  document.querySelectorAll('td[data-zone-mp]').forEach(td=>{
-    const z=td.getAttribute('data-zone-mp');
-    td.textContent = zoneTotals[z]!==undefined ? (Math.round(zoneTotals[z]*1e6)/1e6) : '—';
+  document.querySelectorAll('td[data-zone-th]').forEach(td=>{
+    const z=td.getAttribute('data-zone-th');
+    td.textContent = zTh[z]!==undefined ? (Math.round(zTh[z]*1e6)/1e6) : '—';
   });
-  $('seg-mp').textContent = segTotal? (Math.round(segTotal*1e6)/1e6) : '—';
+  document.querySelectorAll('td[data-zone-ac]').forEach(td=>{
+    const z=td.getAttribute('data-zone-ac');
+    td.textContent = zAc[z]!==undefined ? (Math.round(zAc[z]*1e6)/1e6) : '—';
+  });
+  $('seg-mp').textContent   = segTh? (Math.round(segTh*1e6)/1e6) : '—';
+  $('seg-actual').textContent = hasAc? (Math.round(segAc*1e6)/1e6) : '—';
 }
-function cssq(s){ return String(s).replace(/"/g,'\\"'); }
 
 async function saveAll(){
   const rows=[];
-  document.querySelectorAll('input.ie-sec').forEach(i=>{
-    const z=i.dataset.zone, seq=parseInt(i.dataset.seq,10);
-    const part=document.querySelector('input.part[data-zone="'+cssq(z)+'"][data-seq="'+seq+'"]');
-    const cat =document.querySelector('input.cat[data-zone="'+cssq(z)+'"][data-seq="'+seq+'"]');
-    const sec=(i.value||'').trim();
-    if(sec==='' && !(part&&part.value.trim())) return;   // 整列空白就不送
-    rows.push({zone:z,seq:seq,part_name:part?part.value.trim():'',
-               mat_cat:cat?cat.value.trim():'',standard_time:sec});
+  document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
+    const z=tr.dataset.zone, seq=parseInt(tr.dataset.seq,10);
+    const v=sel=>{const el=tr.querySelector(sel);return el?(el.value||'').trim():'';};
+    const part=v('input.part'), nt=v('input.nt'), ap=v('input.ap'), ac=v('input.ac');
+    if(nt==='' && ac==='' && part==='') return;          // 整列空白就不送
+    rows.push({zone:z,seq:seq,part_name:part,mat_cat:v('input.cat'),
+               normal_time:nt,allowance_pct:ap,actual_operators:ac});
   });
   if(!rows.length){ msg('沒有要存的列',false); return; }
   try{

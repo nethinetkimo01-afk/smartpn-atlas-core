@@ -1583,11 +1583,44 @@ def ie_zones_for(segment):
     return ie_zones_with_source(segment)[0]
 
 
-def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
-                        part_name=None, mat_cat=None, standard_time=None, user=''):
-    """設「某 Model 某 EOLR 某段某分區某道」的 IE 秒（源頭欄）。
+DEFAULT_ALLOWANCE_PCT = 10.0     # 寬放率預設 10（database.py 既有行為／21_CURRENT_STATUS.md:142）
 
-    ★**沒有 MP 參數**——MP 是算出來的，不接受寫入。想改 MP 只能改 IE 秒。
+
+def ie_row_derive(row, eolr):
+    """一筆工序的**衍生欄**（讀取時算，不落庫）。
+
+    欄位鏈（`00_HANDOFF/27_WORKING_RULES.md:178` 原文，非自創）：
+      正常時間(手工) × (1 + 寬放%/100) = **標時**
+      **生産目標** = 3600 ÷ 標時
+      **理論人數** = 標時 ÷ (3600 ÷ eolr)
+    ★`實際人數` **不在這裡算**——它是人工判斷欄（手填），只是預設可由理論人數起步。
+    ★沒填正常時間但有直接填標時（M029 舊路徑）→ 就用那個標時，不硬要人重填。
+    """
+    nt = row.get('normal_time')
+    ap = row.get('allowance_pct')
+    st = row.get('standard_time')
+    if nt is not None:
+        ap_eff = DEFAULT_ALLOWANCE_PCT if ap is None else float(ap)
+        st = float(nt) * (1.0 + ap_eff / 100.0)
+    out = {'standard_time_calc': st, 'target_output': None, 'theory_operators': None}
+    if st:
+        out['target_output'] = 3600.0 / st
+    if st is not None:
+        out['theory_operators'] = st / (3600.0 / _coerce_eolr(eolr))
+    return out
+
+
+def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
+                        part_name=None, mat_cat=None, standard_time=None,
+                        normal_time=None, allowance_pct=None, actual_operators=None, user=''):
+    """設「某 Model 某 EOLR 某段某分區某道」的**源頭欄**。
+
+    源頭欄（可寫）：`normal_time`（正常時間）／`allowance_pct`（寬放%）／
+                    `standard_time`（直接填標時的舊路徑）／`actual_operators`（**實際人數，人工判斷**）。
+    ★**衍生欄沒有參數**：標時（由正常時間×寬放算的那個）／生産目標／理論人數
+      一律讀取時算，不接受寫入——存了就會有人去改它。
+    ★`actual_operators` **刻意可寫**：它是人工判斷欄，不是公式鎖死的。
+      鎖死它才是錯的（本批突變測試會驗這件事）。
     """
     try:
         e = _coerce_eolr(eolr)
@@ -1599,10 +1632,15 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
     z = (zone or '').strip()
     if not z:
         return {'ok': False, 'error': '分區必填'}
-    st = None
-    if standard_time is not None:
+    vals = {}
+    for key, raw, lab in (('standard_time', standard_time, '標時'),
+                          ('normal_time', normal_time, '正常時間'),
+                          ('allowance_pct', allowance_pct, '寬放率'),
+                          ('actual_operators', actual_operators, '實際人數')):
+        if raw is None:
+            continue
         try:
-            st = _coerce_mp('' if standard_time == '' else standard_time, 'IE 秒')
+            vals[key] = _coerce_mp('' if raw == '' else raw, lab)
         except ValueError as ex:
             return {'ok': False, 'error': str(ex)}
     conn = get_conn()
@@ -1613,19 +1651,30 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
                            'AND segment=? AND zone=? AND seq=?',
                            (model_id, e, seg, z, int(seq))).fetchone()
         if row:
-            conn.execute("UPDATE model_ie_process SET part_name=COALESCE(?,part_name),"
-                         "mat_cat=COALESCE(?,mat_cat),standard_time=?,updated_by=?,"
-                         "updated_at=datetime('now') WHERE id=?",
-                         (part_name, mat_cat, st, user or '', row['id']))
+            sets = ['part_name=COALESCE(?,part_name)', 'mat_cat=COALESCE(?,mat_cat)']
+            args = [part_name, mat_cat]
+            for k, v in vals.items():
+                sets.append('%s=?' % k); args.append(v)
+            args += [user or '', row['id']]
+            conn.execute("UPDATE model_ie_process SET %s, updated_by=?, "
+                         "updated_at=datetime('now') WHERE id=?" % ','.join(sets), args)
         else:
-            conn.execute("INSERT INTO model_ie_process (model_id,eolr,segment,zone,seq,"
-                         "part_name,mat_cat,standard_time,updated_by,updated_at) "
-                         "VALUES (?,?,?,?,?,?,?,?,?,datetime('now'))",
-                         (model_id, e, seg, z, int(seq), part_name, mat_cat, st, user or ''))
+            cols = ['model_id', 'eolr', 'segment', 'zone', 'seq', 'part_name', 'mat_cat'] + list(vals)
+            args = [model_id, e, seg, z, int(seq), part_name, mat_cat] + list(vals.values())
+            conn.execute("INSERT INTO model_ie_process (%s,updated_by,updated_at) "
+                         "VALUES (%s,?,datetime('now'))"
+                         % (','.join(cols), ','.join('?' * len(cols))), args + [user or ''])
         conn.commit()
-        return {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
-                'zone': z, 'seq': int(seq), 'standard_time': st,
-                'mp': (st / mp_divisor(e)) if st is not None else None}
+        got = conn.execute('SELECT normal_time,allowance_pct,standard_time,actual_operators '
+                           'FROM model_ie_process WHERE model_id=? AND eolr=? AND segment=? '
+                           'AND zone=? AND seq=?',
+                           (model_id, e, seg, z, int(seq))).fetchone()
+        d = ie_row_derive(dict(got), e)
+        out = {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
+               'zone': z, 'seq': int(seq)}
+        out.update({k: got[k] for k in got.keys()})
+        out.update(d)
+        return out
     except Exception as ex:
         conn.rollback(); return {'ok': False, 'error': str(ex)}
     finally:
@@ -1649,7 +1698,8 @@ def get_model_ie_sheet(model_id, eolr, segment):
     conn = get_conn()
     try:
         rows = conn.execute(
-            'SELECT zone,seq,part_name,mat_cat,standard_time FROM model_ie_process '
+            'SELECT zone,seq,part_name,mat_cat,standard_time,normal_time,allowance_pct,'
+            'actual_operators FROM model_ie_process '
             'WHERE model_id=? AND eolr=? AND segment=? ORDER BY zone,seq',
             (model_id, e, seg)).fetchall()
     finally:
@@ -1661,20 +1711,46 @@ def get_model_ie_sheet(model_id, eolr, segment):
     for z in by_zone:
         if z not in zones_order:
             zones_order.append(z)          # 真庫有、清單沒有的分區也要出現，不吞掉
-    out, seg_mp = [], 0.0
+    out = []
+    seg_theory = seg_actual = 0.0
+    seg_has_actual = False
     for z in zones_order:
-        rs, zmp = [], 0.0
+        rs = []
+        z_theory = z_actual = 0.0
+        z_has_actual = False
         for r in by_zone.get(z, []):
-            st = r['standard_time']
-            mp = (st / div) if st is not None else None
-            if mp is not None:
-                zmp += mp
-            rs.append({'seq': r['seq'], 'part_name': r['part_name'],
-                       'mat_cat': r['mat_cat'], 'standard_time': st, 'mp': mp})
-        seg_mp += zmp
-        out.append({'zone': z, 'rows': rs, 'zone_mp': round(zmp, 6)})
+            d = ie_row_derive(r, e)
+            th = d['theory_operators']
+            ac = r['actual_operators']
+            if th is not None:
+                z_theory += th
+            if ac is not None:
+                z_actual += ac; z_has_actual = True
+            rs.append({
+                'seq': r['seq'], 'part_name': r['part_name'], 'mat_cat': r['mat_cat'],
+                # 源頭欄（人填）
+                'normal_time': r['normal_time'], 'allowance_pct': r['allowance_pct'],
+                'standard_time': r['standard_time'],
+                'actual_operators': ac,                 # ★人工判斷欄
+                # 衍生欄（讀取時算，不落庫）
+                'standard_time_calc': d['standard_time_calc'],
+                'target_output': d['target_output'],
+                'theory_operators': th,
+            })
+        seg_theory += z_theory
+        if z_has_actual:
+            seg_actual += z_actual; seg_has_actual = True
+        out.append({'zone': z, 'rows': rs,
+                    'zone_theory': round(z_theory, 6),
+                    # ★分區實際人數 ＝ 該分區各筆實際人數的**活加總**
+                    'zone_actual': round(z_actual, 6) if z_has_actual else None,
+                    'zone_mp': round(z_theory, 6)})     # 舊欄名保留（相容既有畫面/測試）
     return {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
-            'divisor': div, 'zones': out, 'seg_mp': round(seg_mp, 6)}
+            'divisor': div, 'zones': out,
+            'seg_theory': round(seg_theory, 6),
+            # ★段實際人數 ＝ 各筆實際人數的**活加總**（不落庫、不寫死、不取第一筆）
+            'seg_actual': round(seg_actual, 6) if seg_has_actual else None,
+            'seg_mp': round(seg_theory, 6)}            # 舊欄名保留
 
 
 def get_model_mp_derived(model_id, eolr):
@@ -1691,16 +1767,31 @@ def get_model_mp_derived(model_id, eolr):
     conn = get_conn()
     try:
         rows = conn.execute(
-            'SELECT segment, SUM(standard_time) AS s, COUNT(standard_time) AS n '
-            'FROM model_ie_process WHERE model_id=? AND eolr=? GROUP BY segment',
-            (model_id, e)).fetchall()
+            'SELECT segment,normal_time,allowance_pct,standard_time,actual_operators '
+            'FROM model_ie_process WHERE model_id=? AND eolr=?', (model_id, e)).fetchall()
     finally:
         conn.close()
-    got = {r['segment']: (r['s'], r['n']) for r in rows}
-    out = {'model_id': model_id, 'eolr': e, 'divisor': div}
+    # ★逐筆算再加總——不是把整段的秒數 SUM 起來除一次。
+    #   兩者在「每筆寬放率不同」時**結果不一樣**，而逐筆才是規格書那條鏈。
+    th_sum, th_n = {}, {}
+    ac_sum, ac_n = {}, {}
+    for r in rows:
+        seg = r['segment']
+        d = ie_row_derive(dict(r), e)
+        if d['theory_operators'] is not None:
+            th_sum[seg] = th_sum.get(seg, 0.0) + d['theory_operators']
+            th_n[seg] = th_n.get(seg, 0) + 1
+        if r['actual_operators'] is not None:
+            ac_sum[seg] = ac_sum.get(seg, 0.0) + r['actual_operators']
+            ac_n[seg] = ac_n.get(seg, 0) + 1
+    out = {'model_id': model_id, 'eolr': e, 'divisor': div, 'theory': {}, 'actual': {}}
     for seg in IE_SEGMENTS:
-        s, n = got.get(seg, (None, 0))
-        out[seg] = (s / div) if (n and s is not None) else None
+        th = th_sum.get(seg) if th_n.get(seg) else None
+        ac = ac_sum.get(seg) if ac_n.get(seg) else None
+        out['theory'][seg] = th
+        out['actual'][seg] = ac
+        # 舊欄名保留：段層級的「人數」對外仍以段名為 key（實際人數優先，沒填才給理論）
+        out[seg] = ac if ac is not None else th
     return out
 
 
@@ -1720,12 +1811,22 @@ def list_ie_models(eolrs=(60, 120)):
         for r in conn.execute(
                 'SELECT model_id, art FROM ob_articles WHERE model_id IS NOT NULL ORDER BY art'):
             arts.setdefault(r['model_id'], []).append(r['art'])
-        sums = {}
+        # ★逐筆算再加總，不是 SUM(standard_time)：
+        #   源頭已改成「正常時間 + 寬放%」，`standard_time` 多半是 NULL——
+        #   照舊 SUM 那一欄的話，員工一輸入，列表就整片變「—」（實得，本輪抓到）。
+        #   而且每筆寬放率可能不同，先加總再除一次本來就會算錯。
+        th_sum, th_n, ac_sum, ac_n = {}, {}, {}, {}
         for r in conn.execute(
-                'SELECT model_id, eolr, segment, SUM(standard_time) AS s, '
-                'COUNT(standard_time) AS n FROM model_ie_process '
-                'GROUP BY model_id, eolr, segment'):
-            sums[(r['model_id'], r['eolr'], r['segment'])] = (r['s'], r['n'])
+                'SELECT model_id,eolr,segment,normal_time,allowance_pct,standard_time,'
+                'actual_operators FROM model_ie_process'):
+            k = (r['model_id'], r['eolr'], r['segment'])
+            d = ie_row_derive(dict(r), r['eolr'])
+            if d['theory_operators'] is not None:
+                th_sum[k] = th_sum.get(k, 0.0) + d['theory_operators']
+                th_n[k] = th_n.get(k, 0) + 1
+            if r['actual_operators'] is not None:
+                ac_sum[k] = ac_sum.get(k, 0.0) + r['actual_operators']
+                ac_n[k] = ac_n.get(k, 0) + 1
     finally:
         conn.close()
     out = []
@@ -1733,11 +1834,15 @@ def list_ie_models(eolrs=(60, 120)):
         blk = {'model_id': m['id'], 'model_key': m['model_key'],
                'shoe': m['display_name'] or '', 'arts': arts.get(m['id'], []), 'rows': []}
         for e in eolrs:
-            div = 3600.0 / e
-            row = {'eolr': e}
+            row = {'eolr': e, 'theory': {}, 'actual': {}}
             for seg in ('cutting', 'stitching', 'assembly', 'stf'):
-                s, n = sums.get((m['id'], e, seg), (None, 0))
-                row[seg] = (s / div) if (n and s is not None) else None
+                k = (m['id'], e, seg)
+                th = th_sum.get(k) if th_n.get(k) else None
+                ac = ac_sum.get(k) if ac_n.get(k) else None
+                row['theory'][seg] = th
+                row['actual'][seg] = ac
+                # 列表那一格：**實際人數優先**（那才是段的人力真值），沒填才退回理論人數
+                row[seg] = ac if ac is not None else th
             blk['rows'].append(row)
         out.append(blk)
     return {'ok': True, 'models': out}

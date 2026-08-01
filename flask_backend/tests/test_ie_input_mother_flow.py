@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 r"""★階段一唯一驗收：員工能正確輸入一份完整的 IE 表（母本 a→h，真畫面真鍵盤）。
 
 **驗收鐵律（Jim 2026-08-01）**：中樞已用真實數據模擬過的整條數據流，
@@ -68,11 +68,24 @@ def secs_for(mp, eolr):
 
 
 def db_seg_mp(mid, eolr, seg):
+    """第二道獨立基準：直查明細**逐筆重算再加總**（不呼叫產品程式）。
+
+    ★不能 SUM(standard_time) 再除一次——源頭已是「正常時間+寬放%」，
+      且每筆寬放率可能不同，先加總再除會算錯。
+    """
     c = sqlite3.connect(WORK)
-    r = c.execute('SELECT SUM(standard_time), COUNT(standard_time) FROM model_ie_process '
-                  'WHERE model_id=? AND eolr=? AND segment=?', (mid, eolr, seg)).fetchone()
+    rows = c.execute('SELECT normal_time, allowance_pct, standard_time FROM model_ie_process '
+                     'WHERE model_id=? AND eolr=? AND segment=?', (mid, eolr, seg)).fetchall()
     c.close()
-    return (r[0] / (3600.0 / eolr)) if (r and r[1] and r[0] is not None) else None
+    div = 3600.0 / eolr
+    tot, n = 0.0, 0
+    for nt, ap, st in rows:
+        if nt is not None:
+            st = nt * (1.0 + (10.0 if ap is None else float(ap)) / 100.0)
+        if st is None:
+            continue
+        tot += st / div; n += 1
+    return tot if n else None
 
 
 def main():
@@ -173,15 +186,18 @@ def main():
                        all(pg.locator('#tab-%s' % s).count() == 1
                            for s in ('cutting', 'stitching', 'assembly', 'stf')))
                     ck('c-鎖 ★MP 欄是鎖死的（readonly＋disabled，員工改不了）',
-                       pg.locator('input.mp-out').first.is_disabled())
+                       pg.locator('input.th-out').first.is_disabled())
                 for eolr, want in per.items():
                     pg.locator('#eolr-%d' % eolr).click(); pg.wait_for_timeout(900)
                     for i, (segk, seglab) in enumerate(SEGS):
                         pg.locator('#tab-%s' % segk).click(); pg.wait_for_timeout(900)
                         secs = secs_for(want[i], eolr)
-                        boxes = pg.locator('input.ie-sec')
+                        # ★源頭欄改成「正常時間 + 寬放%」之後（規格書 27_WORKING_RULES.md:178），
+                        #   這裡把寬放填 0 → 標時 ＝ 正常時間，母本數字不變，
+                        #   而且仍然是**分成 4 道各自輸入再加總**（不是把整段總數餵成一筆）。
+                        nts = pg.locator('input.nt'); aps = pg.locator('input.ap')
                         for j, sv in enumerate(secs):
-                            boxes.nth(j).fill(str(sv))
+                            nts.nth(j).fill(str(sv)); aps.nth(j).fill('0')
                         pg.wait_for_timeout(350)
                         if mk == '100-1' and eolr == 60 and segk == 'cutting':
                             live = pg.locator('#seg-mp').inner_text()
@@ -268,7 +284,7 @@ def main():
             b2 = {e: tuple(db_seg_mp(mids['100-2'], e, s) for s, _ in SEGS) for e in (60, 120)}
             pg.locator('tr.mrow[data-model="%d"][data-eolr="60"]' % mids['100-1']).first.dblclick()
             pg.wait_for_url('**/ie-edit*', timeout=15000); pg.wait_for_timeout(1200)
-            pg.locator('input.ie-sec').first.fill('1200')
+            pg.locator('input.nt').first.fill('1200'); pg.locator('input.ap').first.fill('0')
             pg.locator('#btn-save').click(); pg.wait_for_timeout(1400)
             a2 = {e: tuple(db_seg_mp(mids['100-2'], e, s) for s, _ in SEGS) for e in (60, 120)}
             ck('紅向-前提 100-1 的 EOLR60 裁斷 MP 真的變了',

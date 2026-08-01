@@ -2456,7 +2456,11 @@ def api_model_ie_row(model_id):
     return jsonify(db.upsert_model_ie_row(
         model_id, d.get('eolr'), d.get('segment'), d.get('zone'), d.get('seq', 1),
         part_name=d.get('part_name'), mat_cat=d.get('mat_cat'),
-        standard_time=d.get('standard_time'), user=u.get('username', '')))
+        standard_time=d.get('standard_time'),
+        # 源頭欄（人填）：正常時間／寬放率／**實際人數（人工判斷）**
+        normal_time=d.get('normal_time'), allowance_pct=d.get('allowance_pct'),
+        actual_operators=d.get('actual_operators'),
+        user=u.get('username', '')))
 
 
 @app.route('/api/model/<int:model_id>/mp_derived', methods=['GET'])

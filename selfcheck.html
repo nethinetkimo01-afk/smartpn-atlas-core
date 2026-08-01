@@ -49,11 +49,10 @@
 <body>
 <div class="wrap">
   <h1>系統更新 · 自檢</h1>
-  <div class="sub">按「立即更新」會請 129 的每晚更新排程（有 GitHub 鑰匙的身分）去更新，並在下方即時顯示進度。員工與主管皆可查看。<span class="refresh" onclick="load()">↻ 重新整理</span></div>
+  <div class="sub">★A 包已移除「立即更新」按鈕（避免誤觸）。更新改由自包裹更新包執行；本頁只顯示狀態。員工與主管皆可查看。<span class="refresh" onclick="load()">↻ 重新整理</span></div>
 
   <!-- 更新控制 + 即時狀態 -->
   <div class="card">
-    <button id="btnUpd" class="btn" onclick="doUpdate()">立即更新</button>
     <span id="updHint" class="muted" style="margin-left:12px;font-size:13px"></span>
     <div id="updStatus" style="margin-top:14px"></div>
   </div>
