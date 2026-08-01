@@ -213,10 +213,19 @@ def main():
            '期望 %.4f／實得 %s' % (exp_zone, got_zone))
 
         # 段合計 ＝ 各分區小計之和
+        # ★口徑（R10）：本條的期望值取自**同一份回應**的 zone_theory，故它只驗
+        #   「段合計 vs 分區小計」的**內部一致性**，不驗絕對值——衍生公式若整條算錯，
+        #   兩邊會一起錯而本條照樣綠（紅向實測：動 theory_operators 算式，
+        #   F-3/F-6/F-7 轉紅而本條仍綠）。絕對值由 F-3/F-6/F-7 的獨立 oracle 守。
         exp_seg = sum((z.get('zone_theory') or 0) for z in sh.get('zones', []))
         got_seg = sh.get('seg_theory')
-        ck('F-8 ★段合計＝各分區小計之和', near(got_seg, exp_seg, 1e-6),
-           '期望 %.4f／實得 %s' % (exp_seg, got_seg))
+        ck('F-8 段合計＝各分區小計之和（內部一致性，不驗絕對值—見碼內口徑註）',
+           near(got_seg, exp_seg, 1e-6), '期望 %.4f／實得 %s' % (exp_seg, got_seg))
+        # ★補一條有獨立 oracle 的段合計斷言：裁斷機分區的貢獻必須等於側算值。
+        ck('F-8b ★段合計含裁斷機的貢獻＝獨立側算值',
+           near(zone_of(sh, '裁斷機').get('zone_theory'), exp2 / DIV + (r2b.get('theory_operators') or 0), 1e-6)
+           and (got_seg or 0) >= exp2 / DIV,
+           '裁斷機貢獻期望 %.4f／段合計 %s' % (exp2 / DIV + (r2b.get('theory_operators') or 0), got_seg))
 
         # ════════ 三、不互相污染 ════════
         print('\n── 三、不互相污染 ──')
