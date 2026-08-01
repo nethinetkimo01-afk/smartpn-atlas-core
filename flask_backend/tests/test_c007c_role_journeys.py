@@ -153,9 +153,12 @@ def main():
             items = pg.locator('#ctx div:not(.sep)')
             labels = [items.nth(i).inner_text() for i in range(items.count())]
             ck('M-3 右鍵選單開得起來（做完去哪）', items.count() > 0, '／'.join(labels))
-            for want in ('編輯', '在此鞋型新增 Model', '批次移轉 ART', 'Model 管理', '送審', '刪除'):
-                ck('M-3 右鍵有「%s」（F-029）' % want,
+            # ★F-038（Jim 2026-08-01 裁定）：右鍵移除「編輯」，其餘五項全部保留。
+            for want in ('在此鞋型新增 Model', '批次移轉 ART', 'Model 管理', '送審', '刪除'):
+                ck('M-3 右鍵有「%s」（F-029，裁定後仍保留）' % want,
                    any(want in l for l in labels), '／'.join(labels))
+            ck('M-3z ★右鍵已無「編輯」項（F-038 裁定）',
+               not any(l.strip() == '編輯' for l in labels), '／'.join(labels))
             pg.keyboard.press('Escape'); pg.click('body'); pg.wait_for_timeout(200)
 
             # ★manager 分派鞋型 —— F-031/F-032：分派是 manager 端的動作
@@ -424,10 +427,21 @@ def main():
                                '編輯頁未依角色渲染' % (vis_save, n_edit))
 
             # ── 入口數重複檢查（F-015③）──
+            # ★F-038 裁定後：「編輯」的入口恰為 1 ＝ 左鍵雙擊 model 格。
+            #   兩面都要驗——只驗「右鍵沒有」會漏掉「雙擊也被一起拿掉」的情況
+            #   （那就從 2 個入口變成 0 個，功能整個不見，而斷言照樣綠）。
             dup = []
-            if pe.locator('#ctx-edit').count() > 0:
+            n_ctx_edit = pe.locator('#ctx-edit').count()
+            if n_ctx_edit > 0:
                 dup.append('「編輯」：雙擊 model 格 + 右鍵「編輯」＝ 2 個入口')
-            ck('X-1 同一功能入口數 ≤ 1（F-015③）', not dup, '／'.join(dup))
+            pe.goto(base + '/ie-list', wait_until='networkidle'); pe.wait_for_timeout(800)
+            pe.locator('tr.mrow td.mk').first.dblclick(); pe.wait_for_timeout(1500)
+            dbl_ok = '/ie-edit' in pe.url
+            if not dbl_ok:
+                dup.append('「編輯」：右鍵已移除但雙擊也進不去＝0 個入口（功能整個不見）')
+            ck('X-1 同一功能入口數 ＝ 1（F-015③／F-038 裁定）', not dup,
+               '右鍵編輯項 %d 個＋雙擊可進編輯頁=%s → 入口數 %d'
+               % (n_ctx_edit, dbl_ok, n_ctx_edit + (1 if dbl_ok else 0)))
             if dup:
                 defect('D-11', '同一動作兩個入口：%s（F-029/F-030 同時要求兩者，'
                                '與 F-015③ 相衝突，需 Jim 裁）' % '／'.join(dup))

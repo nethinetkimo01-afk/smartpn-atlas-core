@@ -213,7 +213,10 @@ function openCtx(ev,tr){
   //   唯讀          ＝ **一項可改入口都不出**（選單只剩「查看」）
   let body='';
   if(CAN_EDIT()){
-    if(mid) body+=item('ctx-edit','編輯','ctxEdit('+mid+','+(tr.dataset.eolr||60)+')');
+    // ★F-038（Jim 2026-08-01 裁定）：「編輯」只保留**左鍵雙擊 model 格**這一個入口，
+    //   右鍵選單不再出「編輯」——F-015③「同一動作入口數 > 1 = 缺陷」以此裁定為準，
+    //   F-029/F-030 原列的「右鍵含編輯」不刪但不再適用。
+    //   ctxEdit() 函式保留（雙擊路徑共用它），移除的只是這個選單項。
     if(mid) body+=item('ctx-addart','新增 ART',"ctxAddArt('"+hids[0]+"')");
     if(mid) body+=item('ctx-review','送審',"ctxReview('"+hids[0]+"')");
   }
