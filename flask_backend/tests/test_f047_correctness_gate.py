@@ -1,0 +1,372 @@
+# -*- coding: utf-8 -*-
+r"""出包前【功能正確性關卡 a–h】—— 專治「三分鐘就被看出是錯的」。
+
+Jim 2026-08-03：前兩版的失效不是服務掛掉，是功能本身錯（Model 位置錯、
+MP 沒照 Model 分、欄位重複）。以下每一條都在真畫面上驗，附截圖 + DOM 實得值。
+
+  a. Model 位置：層級必須是 鞋名 → Model → ART
+  b. MP 照 Model 分：兩 Model 各一組，改 A 不動 B（逐格 bit 比對）
+  c. 欄位不重複：整頁枚舉欄名，同名 >1 = 紅；裁斷機 22 欄、ATOM 8 欄逐欄列出
+  d. 同一功能入口數 = 1
+  e. 黃底灰底分對：衍生格逐欄點下去打字，打不進去才算對
+  f. 「不一定都有」：裁斷機 6 組 post、YINGHUI 2 組、其餘 0 組，沒有的根本不畫
+  g. 分區不錯位：逐分區列出其下的道名清單
+  h. 逐頁截圖存 00_HANDOFF/screenshots/ 交中樞審
+"""
+import json as _j
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.request
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(FB)
+SHOTS = os.path.join(ROOT, '00_HANDOFF', 'screenshots')
+WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'f047_gate_%d.db' % os.getpid())
+R = []
+EOLR = 60
+SHOT_N = [100]        # 本檔截圖從 1xx 起，不覆蓋逐格輸入那批
+
+
+def ck(n, ok, d=''):
+    R.append((n, bool(ok)))
+    print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  ← %s' % d) if d else ''))
+    return bool(ok)
+
+
+def freeport():
+    s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
+
+
+def wait_health(base, t=30):
+    for _ in range(t * 2):
+        try:
+            with urllib.request.urlopen(base + '/api/health', timeout=2) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.5)
+    return False
+
+
+def shot(pg, name):
+    SHOT_N[0] += 1
+    p = os.path.join(SHOTS, '%d_%s.png' % (SHOT_N[0], name))
+    pg.screenshot(path=p, full_page=True)
+    print('     [截圖] %s' % os.path.relpath(p, ROOT).replace('\\', '/'))
+
+
+def typein(pg, sel, value):
+    loc = pg.locator(sel)
+    loc.click()
+    loc.press_sequentially(str(value), delay=10)
+    pg.wait_for_timeout(30)
+
+
+def cell(z, seq, cls):
+    return 'tr[data-zone="%s"][data-seq="%d"] input.%s' % (z, seq, cls)
+
+
+# 兩個 Model 刻意給**不同**源頭欄，才驗得出「MP 照 Model 分」
+M1_D1 = {'part': 'D1', 'cat': '皮', 'il': '1', 'lay': '4', 'qty': '12', 'cph': '300',
+         'ps-post_marking': '120', 'ps-post_heat': '60'}
+M2_D1 = {'part': 'X1', 'cat': '布', 'il': '2', 'lay': '2', 'qty': '6', 'cph': '150',
+         'ps-post_marking': '30', 'ps-post_heat': '15'}
+# 期望標時：M1 = 3600/300/4*12/1 = 36 ；M2 = 3600/150/2*6/2 = 36... 故意錯開 → 改 qty
+M2_D1['qty'] = '5'      # 3600/150/2*5/2 = 30.0
+EXP_M1_STD, EXP_M2_STD = 36.0, 30.0
+EXP_M1_SEC = 36.0 + 120 + 60      # 216.0
+EXP_M2_SEC = 30.0 + 30 + 15       # 75.0
+
+
+def setup():
+    sys.path.insert(0, FB)
+    os.environ['ATLAS_DB'] = WORK
+    import database as db
+    db.init_db()
+    c = sqlite3.connect(WORK); import migrate
+    migrate.apply_all(c, verbose=False); c.commit(); c.close()
+    ids = {}
+    for un, dn, role in (('mgr', '王經理', 'manager'), ('ed', '陳員工', 'data_entry'),
+                         ('ro', '林唯讀', 'read_only')):
+        db.create_user(un, dn, role, 'uitest2026')
+        cc = sqlite3.connect(WORK)
+        ids[un] = cc.execute('SELECT id FROM sys_users WHERE username=?', (un,)).fetchone()[0]
+        cc.close()
+    # 同一鞋名底下兩個 Model，各掛一個 ART —— 驗 a（鞋名→Model→ART）與 b（MP 照 Model 分）
+    m1 = db.create_model('GD-M1', 'GOLDEN', 'mgr')['model_id']
+    m2 = db.create_model('GD-M2', 'GOLDEN', 'mgr')['model_id']
+    cc = sqlite3.connect(WORK); hids = []
+    for i, (mid, art) in enumerate(((m1, 'AA-9101'), (m2, 'AA-9102'))):
+        cur = cc.execute("INSERT INTO ob_header (model_name, eolr, run, created_at, updated_at) "
+                         "VALUES (?,?,?,datetime('now'),datetime('now'))", ('GOLDEN', EOLR, 9101 + i))
+        hids.append(cur.lastrowid)
+        cc.execute("INSERT INTO ob_articles (header_id, art, model_id) VALUES (?,?,?)",
+                   (cur.lastrowid, art, mid))
+    cc.commit(); cc.close()
+    return db, ids, m1, m2, hids
+
+
+def main():
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        print('[X] playwright 不可用：%s' % e); return 2
+    os.makedirs(SHOTS, exist_ok=True)
+    for s in ('', '-shm', '-wal'):
+        try:
+            os.remove(WORK + s)
+        except OSError:
+            pass
+    db, ids, M1, M2, HIDS = setup()
+    port = freeport(); base = 'http://127.0.0.1:%d' % port
+    env = dict(os.environ, ATLAS_DB=WORK, ATLAS_PORT=str(port),
+               SKIP_SCHEMA_GUARD='1', PYTHONIOENCODING='utf-8')
+    srv = subprocess.Popen([sys.executable, '-u', 'serve.py'], cwd=FB, env=env,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print('=' * 96)
+    print('功能正確性關卡 a–h　port %d　EOLR=%d' % (port, EOLR))
+    print('=' * 96)
+    try:
+        ck('P0 隔離 serve.py 起得來', wait_health(base), base)
+        rq = urllib.request.Request(base + '/api/login', method='POST',
+                                    headers={'Content-Type': 'application/json'},
+                                    data=_j.dumps({'username': 'mgr',
+                                                   'password': 'uitest2026'}).encode())
+        with urllib.request.urlopen(rq) as f:
+            cookie = (f.getheader('Set-Cookie') or '').split(';')[0]
+        for hid in HIDS:
+            rq = urllib.request.Request(base + '/api/ie/%d/assign' % hid, method='POST',
+                                        headers={'Content-Type': 'application/json',
+                                                 'Cookie': cookie},
+                                        data=_j.dumps({'user_id': ids['ed']}).encode())
+            urllib.request.urlopen(rq).read()
+        ck('P1 兩個 Model 都分派給 editor', True, 'GD-M1／GD-M2')
+
+        with sync_playwright() as pw:
+            br = pw.chromium.launch()
+            ctx = br.new_context(viewport={'width': 1600, 'height': 1000})
+            pg = ctx.new_page()
+            errs = []
+            pg.on('pageerror', lambda e: errs.append(str(e)))
+            pg.goto(base + '/login', wait_until='domcontentloaded')
+            typein(pg, '#username', 'ed'); typein(pg, '#password', 'uitest2026')
+            pg.click('button[type=submit]'); pg.wait_for_timeout(1400)
+            pg.goto(base + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(900)
+
+            # ════ a. Model 位置：鞋名 → Model → ART ════
+            print('\n── a. Model 位置（層級 鞋名 → Model → ART）──')
+            heads = pg.eval_on_selector_all(
+                'table thead th', 'els => els.map(e => e.innerText.trim())')
+            ck('a-1 列表頁欄序含 鞋名/Model/ART 三層', all(
+                any(k in h for h in heads) for k in ('鞋名', 'model', 'ART')),
+                '實得欄序：' + '｜'.join(heads))
+            i_shoe = next((i for i, h in enumerate(heads) if '鞋名' in h), -1)
+            i_mdl = next((i for i, h in enumerate(heads) if h.strip().lower() == 'model'), -1)
+            i_art = next((i for i, h in enumerate(heads) if 'ART' in h), -1)
+            ck('a-2 ★層級順序 鞋名 < Model < ART（不是 Model 掛錯層）',
+               -1 < i_shoe < i_mdl < i_art,
+               '欄位序位：鞋名=%d Model=%d ART=%d' % (i_shoe, i_mdl, i_art))
+            mk = pg.eval_on_selector_all('td.mk', 'els => els.map(e => e.innerText.trim())')
+            ck('a-3 ★Model 欄真的畫出兩個 Model', sorted(mk) == ['GD-M1', 'GD-M2'],
+               'td.mk 實得：' + '／'.join(mk))
+            # ★判準修正：`tr.mrow` 是**每個 EOLR 一列**（母本設計：鞋名/model/ART 用 rowspan
+            #   合併成一塊，EOLR 各佔一列）。所以 2 Model × EOLR{60,120} = 4 列是**對的**。
+            #   「一個 Model 收一塊、不重複」的正確判準是：**每個 model_key 只出現一個 td.mk 區塊**。
+            blocks = pg.eval_on_selector_all('td.mk', 'els => els.map(e => e.innerText.trim())')
+            rows_n = pg.locator('tr.mrow').count()
+            per = pg.evaluate("""() => { const o={};
+                document.querySelectorAll('tr.mrow[data-model]').forEach(
+                  tr => { const k=tr.dataset.key; o[k]=(o[k]||0)+1; }); return o; }""")
+            ck('a-4 ★一個 Model 收一塊、不重複（F-030）',
+               len(blocks) == len(set(blocks)) == 2,
+               'td.mk 區塊 %d 個（不重複 %d 個）；tr.mrow %d 列 ＝ 每 Model 各 EOLR 一列 %s'
+               % (len(blocks), len(set(blocks)), rows_n, per))
+            shot(pg, 'a_列表頁_鞋名Model_ART三層')
+
+            # ════ d. 同一功能入口數 = 1 ════
+            print('\n── d. 同一功能入口數 = 1（F-015③／F-038）──')
+            fixed = pg.eval_on_selector_all('.bar .btn',
+                                            'els => els.map(e => e.innerText.trim())')
+            ck('d-1 固定鈕只有 3 顆（F-030）', len(fixed) == 3, '／'.join(fixed))
+            pg.locator('tr.mrow').first.click(button='right'); pg.wait_for_timeout(400)
+            items = pg.eval_on_selector_all('#ctx div:not(.sep)',
+                                            'els => els.map(e => e.innerText.trim())')
+            ck('d-2 ★右鍵選單無「編輯」（F-038：編輯的唯一入口是雙擊）',
+               not any(x.strip() == '編輯' for x in items), '右鍵項：' + '／'.join(items))
+            dup = [x for x in set(items + fixed) if (items + fixed).count(x) > 1]
+            ck('d-3 ★固定鈕 + 右鍵項無同名重複入口', not dup,
+               ('重複：' + '／'.join(dup)) if dup else '無重複（共 %d 個入口）' % len(items + fixed))
+            shot(pg, 'd_右鍵選單_入口枚舉')
+            pg.keyboard.press('Escape'); pg.click('body'); pg.wait_for_timeout(200)
+
+            # ════ 進 GD-M1 輸入 ════
+            def open_model(name):
+                pg.goto(base + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(800)
+                pg.locator('td.mk', has_text=name).first.dblclick()
+                pg.wait_for_timeout(1600)
+
+            open_model('GD-M1')
+            ck('b-0 雙擊 GD-M1 進得了編輯頁', '/ie-edit' in pg.url, pg.url)
+            for cls, v in M1_D1.items():
+                typein(pg, cell('裁斷機', 1, cls), v)
+            pg.click('#btn-save'); pg.wait_for_timeout(1500)
+
+            # ════ c. 欄位不重複（逐欄列名，不只數欄數）════
+            print('\n── c. 欄位不重複（整頁枚舉欄名）──')
+            for zname, want in (('裁斷機', 22), ('ATOM', 8)):
+                names = pg.eval_on_selector_all(
+                    'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zname,
+                    "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
+                ck('c-1 %s 欄數 = %d' % (zname, want), len(names) == want,
+                   '實得 %d 欄：%s' % (len(names), '｜'.join(n or '(序號)' for n in names)))
+                named = [n for n in names if n]
+                d = sorted({n for n in named if named.count(n) > 1})
+                ck('c-2 %s 無同名重複欄' % zname, not d,
+                   ('重複欄名：' + '／'.join(d)) if d else '零重複')
+            allnames = pg.eval_on_selector_all(
+                'table.zt thead tr:nth-child(2) th',
+                "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
+            ck('c-3 整頁欄位總數（跨 8 分區）', len(allnames) > 0, '%d 個表頭格' % len(allnames))
+
+            # ════ f. 「不一定都有」════
+            print('\n── f.「不一定都有」：沒有的 post 組根本不畫 ──')
+            exp_posts = {'裁斷機': 6, '裁斷手工': 0, 'ATOM': 0, 'EMMA': 0,
+                         'Laser': 0, 'YINGHUI': 2, '移印': 0, '轉印': 0}
+            for zn, want in exp_posts.items():
+                # ★組數要從**表頭**數（每組 2 個 th：標時 + 理論人數），不能跨列數 input
+                #   ——那會把「有幾列」乘進去（我第一版數到 12 ＝ 2 列 × 6 組）。
+                names = pg.eval_on_selector_all(
+                    'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zn,
+                    "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
+                grp = sorted({n.rsplit(' ', 1)[0] for n in names
+                              if n.endswith(' 標時') or n.endswith(' 理論人數')}
+                             - {'標準時間', ''})
+                grp = [g for g in grp if g not in ('理論人數',)]
+                n = len(grp)
+                ck('f-%s post 組數 = %d' % (zn, want), n == want,
+                   '實得 %d 組%s（0 = 根本不畫，不是畫成空框）'
+                   % (n, ('：' + '／'.join(grp)) if grp else ''))
+
+            # ════ g. 分區不錯位 ════
+            print('\n── g. 分區不錯位（逐分區列出其下的道名）──')
+            zmap = pg.evaluate("""() => {
+                const o = {};
+                document.querySelectorAll('table.zt').forEach(t => {
+                  const z = t.getAttribute('data-zone');
+                  o[z] = Array.from(t.querySelectorAll('tbody tr[data-seq]:not([data-newrow])'))
+                    .map(tr => {
+                      const i = tr.querySelector('input.part, input.pn');
+                      return i ? i.value.trim() : '';
+                    }).filter(Boolean);
+                });
+                return o; }""")
+            ck('g-1 ★D1 掛在「裁斷機」底下，不在別的分區',
+               zmap.get('裁斷機') == ['D1'] and all(
+                   'D1' not in v for k, v in zmap.items() if k != '裁斷機'),
+               '各分區的道：' + '／'.join('%s=%s' % (k, v or '空') for k, v in zmap.items()))
+
+            # ════ e. 黃底灰底分對（逐欄點下去打字）════
+            print('\n── e. 黃底灰底：衍生格點下去打不進去才算對 ──')
+            der = [('st-out', '標準時間'), ('th-out', '理論人數'),
+                   ('po-post_marking', '印线理論人數'), ('po-post_heat', '热压理論人數')]
+            for cls, lab in der:
+                sel = cell('裁斷機', 1, cls)
+                loc = pg.locator(sel)
+                before = loc.input_value()
+                disabled = loc.is_disabled()
+                try:
+                    loc.click(timeout=1500)
+                    loc.press_sequentially('9', delay=5, timeout=1500)
+                except Exception:
+                    pass
+                after = pg.locator(sel).input_value()
+                bg = loc.evaluate("e => getComputedStyle(e).backgroundColor")
+                ck('e-灰 %s（%s）打不進去且非黃底' % (lab, cls),
+                   disabled and before == after and 'rgba(0, 0, 0, 0)' == bg,
+                   'disabled=%s 打字前 %s／打字後 %s 背景 %s' % (disabled, before, after, bg))
+            src = [('qty', '片數'), ('lay', '層數'), ('cph', '標準刀數'), ('il', '連刀'),
+                   ('ps-post_marking', '印线標時'), ('ac', '實際人數')]
+            for cls, lab in src:
+                loc = pg.locator(cell('裁斷機', 1, cls))
+                bg = loc.evaluate("e => getComputedStyle(e).backgroundColor")
+                ck('e-黃 %s（%s）可填且黃底' % (lab, cls),
+                   not loc.is_disabled() and bg == 'rgb(255, 248, 220)',
+                   'disabled=%s 背景 %s（期望 rgb(255, 248, 220)）' % (loc.is_disabled(), bg))
+            shot(pg, 'e_GD-M1_黃灰底與欄位')
+
+            # ════ b. MP 照 Model 分 ════
+            print('\n── b. MP 照 Model 分（兩 Model 各一組，改 A 不動 B）──')
+            m1_sec = pg.locator('span[data-zone-sec="裁斷機"]').inner_text()
+            m1_std = pg.locator(cell('裁斷機', 1, 'st-out')).input_value()
+            ck('b-1 GD-M1 裁斷機：標時 %s／IE 秒 %s' % (EXP_M1_STD, EXP_M1_SEC),
+               abs(float(m1_std) - EXP_M1_STD) < 1e-6 and abs(float(m1_sec) - EXP_M1_SEC) < 1e-6,
+               'DOM 實得 標時 %s／IE 秒 %s' % (m1_std, m1_sec))
+
+            open_model('GD-M2')
+            filled = pg.evaluate("""() => Array.from(document.querySelectorAll(
+                'tr[data-zone][data-seq] input')).filter(
+                  i => !i.disabled && i.value.trim() !== '').length""")
+            ck('b-2 ★GD-M2 是獨立的一組（打開時 0 格有值，沒沿用 GD-M1）',
+               filled == 0, '有值的源頭欄格數 %d' % filled)
+            for cls, v in M2_D1.items():
+                typein(pg, cell('裁斷機', 1, cls), v)
+            pg.click('#btn-save'); pg.wait_for_timeout(1500)
+            m2_sec = pg.locator('span[data-zone-sec="裁斷機"]').inner_text()
+            m2_std = pg.locator(cell('裁斷機', 1, 'st-out')).input_value()
+            ck('b-3 GD-M2 裁斷機：標時 %s／IE 秒 %s（與 M1 不同）' % (EXP_M2_STD, EXP_M2_SEC),
+               abs(float(m2_std) - EXP_M2_STD) < 1e-6 and abs(float(m2_sec) - EXP_M2_SEC) < 1e-6,
+               'DOM 實得 標時 %s／IE 秒 %s' % (m2_std, m2_sec))
+            shot(pg, 'b_GD-M2_自己的一組MP')
+
+            # 改 GD-M1 一格 → GD-M2 逐格 bit 不動
+            def snapshot():
+                return pg.evaluate("""() => Array.from(document.querySelectorAll(
+                    'tr[data-zone][data-seq] input')).map(i => i.className+'|'+i.value)""")
+            m2_before = snapshot()
+            open_model('GD-M1')
+            typein(pg, cell('裁斷機', 1, 'qty'), '9')      # 12 → 129？不，先清空再打
+            pg.locator(cell('裁斷機', 1, 'qty')).fill('')
+            typein(pg, cell('裁斷機', 1, 'qty'), '24')
+            pg.click('#btn-save'); pg.wait_for_timeout(1500)
+            m1_std2 = pg.locator(cell('裁斷機', 1, 'st-out')).input_value()
+            ck('b-4 改 GD-M1 片數 12→24：M1 標時 36→72', abs(float(m1_std2) - 72.0) < 1e-6,
+               'DOM 實得 %s' % m1_std2)
+            shot(pg, 'b_GD-M1_改片數後')
+            open_model('GD-M2')
+            m2_after = snapshot()
+            diff = [(a, b) for a, b in zip(m2_before, m2_after) if a != b]
+            ck('b-5 ★改 GD-M1 後 GD-M2 逐格 bit 不動', not diff and len(m2_before) == len(m2_after),
+               ('有 %d 格變了：%s' % (len(diff), diff[:5])) if diff
+               else '%d 格逐格比對，零差異' % len(m2_before))
+            shot(pg, 'b_GD-M2_M1改動後不受影響')
+
+            ck('J-1 全程無 JS 例外', not errs, '／'.join(errs) or '0 個')
+            br.close()
+    finally:
+        srv.terminate()
+        try:
+            srv.wait(timeout=8)
+        except Exception:
+            srv.kill()
+        for s in ('', '-shm', '-wal'):
+            try:
+                os.remove(WORK + s)
+            except OSError:
+                pass
+    g = sum(1 for _, o in R if o); n = len(R)
+    print('\n' + '=' * 96)
+    print('功能正確性關卡：%d 綠 / %d 紅（共 %d 條）' % (g, n - g, n))
+    for nm, o in R:
+        if not o:
+            print('  [紅] %s' % nm)
+    print('=' * 96)
+    return 0 if g == n else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
