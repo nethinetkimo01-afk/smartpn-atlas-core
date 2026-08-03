@@ -260,3 +260,40 @@
   (實得:`9b16424` 在 leak 判 3/4 的情況下被推上去了。)
 - 紅向實證用 `git checkout` 還原會連**未 commit 的修復**一起丟 → 先 commit 再紅向。
 - 部件名/標時在 `input` 的 **value** 裡,不在 `inner_text` → 拿 body 文字判會誤判成沒存到。
+
+---
+
+# ★人記段 · C-007c 沙盒(2026-08-03,J-C007c-3 裁定後部署)
+
+**網址** http://127.0.0.1:5010　(Jim 裁定改用 5010,不碰 5000 本尊)
+**庫** `D:\smartpn-secrets\sandbox\c007c_sandbox.db`(repo 外,R1;資料全合成去識別化)
+**版本** health 實得 `{"ok":true,"version":"1.6","release_version":"cea4a81","env":"production"}`
+
+| 帳號 | 密碼 | 角色 | 登入實測 |
+|---|---|---|---|
+| `editor` | `sandbox2026` | 編輯者 data_entry | HTTP 200 |
+| `manager` | `sandbox2026` | manager | HTTP 200 |
+| `readonly` | `sandbox2026` | 唯讀 read_only | HTTP 200 |
+
+**資料**(3 個 Model,`/api/ie_model_list` 實得 3 筆)
+
+| 鞋名 | Model | ART | header_id | 分派 |
+|---|---|---|---|---|
+| SHOE-ALPHA | MDL-A1 | ART-A101 | 1 | ★已分派給 editor |
+| SHOE-ALPHA | MDL-A2 | ART-A102 | 2 | ★已分派給 editor |
+| SHOE-BETA | MDL-B1 | ART-B101 | 3 | (未分派) |
+
+**editor 名下已分派的鞋型 = `SHOE-ALPHA`**
+API 實查 `/api/ie/assignments_by_user?user_id=<editor>` → `{"header_ids":[1,2],"ok":true}`
+
+**MDL-A1 已鋪好真形狀資料**(可直接看流向):裁斷機 2 道(連刀 1 與 2;seq1 有 post 印线120/热压60、
+seq2 post 全空)、裁斷手工 1、ATOM 1(手填標時 7.5)、EMMA 1、移印 1、針車 2 道(寬放 10%/15%)、成型 1(8%)。
+
+★**服務是本 session 起的背景進程**,session 結束可能一併結束。要重起:
+```cmd
+set ATLAS_DB=D:\smartpn-secrets\sandbox\c007c_sandbox.db
+set ATLAS_PORT=5010
+set SKIP_SCHEMA_GUARD=1
+cd /d D:\smartpn-mp-model-wt\flask_backend && python -u serve.py
+```
+重建沙盒資料:`python <scratchpad>\seed_sandbox.py`(腳本在 scratchpad,未入 repo)
