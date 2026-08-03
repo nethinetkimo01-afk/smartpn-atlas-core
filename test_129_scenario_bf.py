@@ -271,13 +271,33 @@ def main():
             back, secs = wait_health(limit=90)
             path = '看門狗自動拉回'
             if not back:
-                sb = os.path.join(drill.SIM_FB, 'start.bat')
-                if os.path.isfile(sb):
-                    subprocess.Popen(['cmd', '/c', 'start', '', '/min', sb],
-                                     cwd=drill.SIM_FB, env=drill.sim_env(),
-                                     creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0))
-                    back, secs = wait_health(limit=90)
-                    path = 'start.bat（開機自啟腳本）'
+                # ★★ 絕不可用裸 `start.bat` 當退路（2026-08-03 踩到並已收拾）：
+                #    start.bat **不釘 port**，靠環境變數決定；在劇本的 env 管道外啟動它，
+                #    ATLAS_PORT 傳不到 → serve.py 用預設 **5000**，那是 Jim 的本尊 port，
+                #    而且綁 0.0.0.0（實得：PID 8744 listening 0.0.0.0:5000）。
+                #    改為用**現場那支 python ＋ 明確 env** 直接起 serve.py，
+                #    並在起之前先確認 5000 沒被我們碰到。
+                before5000 = drill.run(
+                    ['powershell', '-NoProfile', '-Command',
+                     "(Get-NetTCPConnection -LocalPort 5000 -State Listen "
+                     "-ErrorAction SilentlyContinue | Measure-Object).Count"], timeout=60)
+                n5000_before = (before5000.stdout or '0').strip()
+                env = drill.sim_env()
+                env['ATLAS_PORT'] = str(drill.SIM_PORT)          # 明確釘死，不靠繼承
+                subprocess.Popen([drill.SIM_PY_EXE, 'serve.py'],
+                                 cwd=drill.SIM_FB, env=env,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0))
+                back, secs = wait_health(limit=90)
+                path = '直接起 serve.py（現場 python ＋ 明確 ATLAS_PORT）'
+                after5000 = drill.run(
+                    ['powershell', '-NoProfile', '-Command',
+                     "(Get-NetTCPConnection -LocalPort 5000 -State Listen "
+                     "-ErrorAction SilentlyContinue | Measure-Object).Count"], timeout=60)
+                ck('e-2b ★本演練沒有碰到 5000（本尊 port）',
+                   (after5000.stdout or '0').strip() == n5000_before,
+                   '起服務前 5000 監聽數=%s／起服務後=%s'
+                   % (n5000_before, (after5000.stdout or '0').strip()))
             ck('e-2 ★服務自己回來（不用人手動修）', back,
                '途徑=%s，等 %ss，新 PID=%s' % (path, secs, serve_pids()))
             # ★同樣用未登入的 context 看根路徑（登入過的分頁會正確地進 /app，不是壞掉）
