@@ -66,7 +66,10 @@ td.mp-cell{background:#ececec;color:#555;text-align:right;font-family:Consolas,m
     <b style="background:#ececec;border:1px solid #ccc;padding:1px 6px;border-radius:3px">灰底</b>
     ＝<b>系統算的，改不了</b>（標準時間、生産目標、理論人數）。
     算法：標準時間依分區而定（裁斷機走刀數公式、針車類＝正常×(1+寬放%)、ATOM 類直接手填）；
-    生産目標＝3600÷標準時間；理論人數＝標準時間÷(3600÷EOLR)。
+    <b>生産目標＝排程表取值</b>（唯一鍵＝部門＋ART，同一 ART 在不同部門可不同，
+    依排程表「確認本月資料」鎖定的值為準；排程表尚未匯入時顯示「—」）——
+    ★<b>不是</b> 3600÷標準時間，先前那句是錯的（F-051）。
+    理論人數＝標準時間÷(3600÷EOLR)。
     <b>沒有值顯示「—」，不顯示 0。</b><span id="zsrc"></span>
   </div>
   <table id="grid"><tbody><tr><td>載入中…</td></tr></tbody></table>

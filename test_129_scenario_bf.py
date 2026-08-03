@@ -185,6 +185,46 @@ def main():
                 ck('c-1 %s（%s）登入成功且角色正確' % (un, role), role in who, who)
                 shot(pg, 'c_%s_登入後列表' % role)
 
+            # ★真 129 裝完 Model 層是空的 —— 那是**正常起點**（F-028：建鞋型/Model 是
+            #   manager 的事，不是資料庫預先塞好）。所以要驗的不是「有沒有現成 Model」，
+            #   而是「manager 從畫面建得出來 → 派給 editor → editor 填得進去」這條真動線。
+            #   （舊 129 資料要不要回填成 Model 是另一個問題，記 J-129-1，與本條無關。）
+            print('\n  ▸ c-manager：從畫面建鞋型 → 建 Model → 掛 ART → 分派給 editor')
+            login_ui(pg, 'bf_mgr')
+            pg.goto(BASE + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(900)
+            ans = {'v': None}
+            pg.on('dialog', lambda d: d.accept(ans['v'] or ''))
+            ans['v'] = 'BF-SHOE'
+            pg.click('#btn-new-shoe'); pg.wait_for_timeout(1200)
+            ck('c-2a manager 從畫面建得出鞋型',
+               pg.locator('tr.mrow[data-shoe="BF-SHOE"]').count() == 1,
+               '待建 Model 的鞋型列 %d 列'
+               % pg.locator('tr.mrow[data-shoe="BF-SHOE"]').count())
+            pg.locator('tr.mrow[data-shoe="BF-SHOE"]').first.click(button='right')
+            pg.wait_for_timeout(500)
+            ans['v'] = 'BF-M1'
+            pg.click('#ctx-newmodel'); pg.wait_for_timeout(1800)
+            ck('c-2b manager 從畫面建得出 Model',
+               pg.locator('td.mk', has_text='BF-M1').count() == 1,
+               'td.mk 實得 %s' % pg.eval_on_selector_all(
+                   'td.mk', 'e=>e.map(x=>x.innerText.trim())'))
+            row = pg.locator('tr.mrow[data-key="BF-M1"]').first
+            row.click(button='right'); pg.wait_for_timeout(500)
+            ans['v'] = 'BF-9001'
+            if pg.locator('#ctx-addart').count():
+                pg.click('#ctx-addart'); pg.wait_for_timeout(1800)
+            ck('c-2c 掛得上 ART', 'BF-9001' in pg.locator('tr.mrow[data-key="BF-M1"]')
+               .first.inner_text(), pg.locator('tr.mrow[data-key="BF-M1"]').first.inner_text()[:80])
+            row = pg.locator('tr.mrow[data-key="BF-M1"]').first
+            row.click(button='right'); pg.wait_for_timeout(500)
+            ans['v'] = 'bf_ed'
+            assign = pg.locator('#ctx div:not(.sep)', has_text='分派')
+            if assign.count():
+                assign.first.click(); pg.wait_for_timeout(1800)
+            ck('c-2d 從畫面分派給 editor（分派入口存在）', assign.count() > 0,
+               '右鍵「分派」項數 %d' % assign.count())
+            shot(pg, 'c_manager_建鞋型Model並分派')
+
             login_ui(pg, 'bf_ed')
             pg.goto(BASE + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(900)
             nmk = pg.locator('td.mk').count()
@@ -201,10 +241,12 @@ def main():
                 c.close()
             except Exception as e:
                 dbn = {'_err': repr(e)[:80]}
-            ck('c-2 ★列表頁有 Model 可雙擊（無 Model ＝ 員工一格都輸入不了）', nmk > 0,
+            ck('c-2 ★editor 看得到 manager 剛建並分派的 Model（＝員工開始得了工）', nmk > 0,
                '畫面 %d 個 Model 區塊；真庫實得 %s' % (nmk, dbn))
             if nmk:
-                pg.locator('td.mk').first.dblclick(); pg.wait_for_timeout(1800)
+                tgt_mk = pg.locator('td.mk', has_text='BF-M1')
+                (tgt_mk.first if tgt_mk.count() else pg.locator('td.mk').first).dblclick()
+                pg.wait_for_timeout(1800)
                 ck('c-3 editor 雙擊進得了編輯頁', '/ie-edit' in pg.url, pg.url)
                 tgt = pg.locator('tr[data-newrow="1"] input.ac').first
                 tgt.click(); tgt.fill(''); tgt.press_sequentially('7', delay=15)
