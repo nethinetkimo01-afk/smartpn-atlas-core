@@ -2442,6 +2442,50 @@ def api_model_create():
                                    cutting_mp=d.get('cutting_mp'), stitching_mp=d.get('stitching_mp'),
                                    assembly_mp=d.get('assembly_mp'), stock_mp=d.get('stock_mp')))
 
+@app.route('/api/model/<int:model_id>/add_art', methods=['POST'])
+def api_model_add_art(model_id):
+    """★c-2c 修復（129 上線直接阻斷）：把 ART 掛到 **Model** 底下，鍵是 model_id。
+
+    原本畫面走 `/api/ie/add_art`（鍵＝header_id），而**新建的 Model 底下沒有 ob_header**
+    → 前端傳 `hids[0]` ＝ undefined → header_id 送成 null → NOT NULL 拒收。
+    129 現場 `model=0`，每個 Model 都是 manager 從零建的 → 第一個 ART 永遠掛不上。
+    本端點沒有 ob_header 就當場建一顆，並依 F-064 把**第一個** ART 的內容導入成
+    Model 的 IE 表本體（第二個以後只掛歸屬指標，內容不導入）。
+    ★權限與 `/api/ie/add_art` 一致 ＝ `_require_editplus`（F-028：新增 ART 是編輯者做得到的事）。
+    """
+    err = _require_editplus()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.add_art_to_model(model_id, d.get('art', ''),
+                                       eolr=d.get('eolr') or 60,
+                                       user=u.get('username', '')))
+
+
+@app.route('/api/model/<int:model_id>/assign', methods=['POST'])
+def api_model_assign(model_id):
+    """把 **Model** 分派給編輯者（F-031／F-032；分派本體仍是既有的 header 層功能）。
+
+    原本畫面走 `/api/ie/<hid>/assign` 而 hid 取自 `hids[0]`——新 Model 沒有 header →
+    URL 變 `/api/ie/NaN/assign` → **405 The method is not allowed**（實測畫面訊息）。
+    """
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.assign_model_to_user(model_id, d.get('user_id'),
+                                           user=u.get('username', '')))
+
+
+@app.route('/api/model/<int:model_id>/review/submit', methods=['POST'])
+def api_model_review_submit(model_id):
+    """把 **Model** 送審（F-029）。同上：原本綁 hids[0]，新 Model 一律送不出去。"""
+    err = _require_editor()
+    if err: return err
+    u = _auth_user() or {}
+    return jsonify(db.submit_model_review(model_id, u.get('username', '')))
+
+
 @app.route('/api/model/<int:model_id>/mp', methods=['PUT'])
 def api_model_set_mp(model_id):
     """設 Model 的**四段** MP：裁斷／針車／成型／貼底（源頭欄，manager 人填；M026＋M027）。

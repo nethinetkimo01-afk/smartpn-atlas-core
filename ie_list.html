@@ -82,7 +82,7 @@ async function api(p,o){
   if(!r.ok||j.ok===false)throw new Error(j.error||('HTTP '+r.status));
   return j;
 }
-let BLOCKS=[], PENDING_SHOES=[];
+let BLOCKS=[], PENDING_SHOES=[], UNASSIGNED=[];
 // ★角色渲染（F-015②「功能入口綁帳號權限，唯讀帳號不得出現任何可改入口」／F-016）。
 //   權限**不寫死幾種**：每個角色定義「可編輯區域 + 可見入口」，畫面照角色渲染。
 //   ★這是**畫面層**；後端 _require_editplus/_require_manager 才是真正的閘——
@@ -97,6 +97,7 @@ async function loadAll(){
     if(me.user){ ME={role:me.user.role,id:me.user.id}; }
     $('who').textContent = me.user? ('· '+me.user.display_name+'（'+me.user.role+'）'):'';
     BLOCKS=d.models||[];
+    UNASSIGNED=d.unassigned||[];
     // ★F-031：編輯者進這頁不是來瀏覽全部鞋型，是來看「我該做哪幾個」。
     MINE=new Set();
     if(ME.id){
@@ -136,9 +137,17 @@ function render(){
     n++;
     const mine=isMine(b); if(mine) nMine++;
     // ★一個 Model 收一塊、不重複、無折疊：鞋名/model/ART 用 rowspan 合併，EOLR 各一列
+    // ★哪幾個 EOLR 底下真的有資料 —— 雙擊要帶「有資料的那一個」進去。
+    //   病（Jim 2026-08-03 追加驗收實測）：td.mk 是 rowspan 掛在**第一列**上，
+    //   而第一列固定是 EOLR 60；129 既有 header 全是 **EOLR 120** →
+    //   雙擊必然進 `?eolr=60` → 編輯頁 0 列，員工以為兩個月的資料不見了。
+    const hasE = b.rows.filter(r=>['cutting','stitching','assembly','stf']
+                    .some(s=>r[s]!==null&&r[s]!==undefined)).map(r=>r.eolr);
+    const openE = hasE.length? hasE[0] : (b.rows[0]?b.rows[0].eolr:60);
     b.rows.forEach((r,i)=>{
       h+='<tr class="mrow'+(mine?' mine':'')+'" data-model="'+b.model_id+'"'+
          ' data-key="'+esc(b.model_key)+'" data-eolr="'+r.eolr+'"'+
+         ' data-open-eolr="'+openE+'" data-has-eolr="'+hasE.join(',')+'"'+
          ' data-mine="'+(mine?'1':'0')+'"'+
          ' data-hids="'+esc((b.header_ids||[]).join(','))+'"'+
          (mine?'':' data-readonly="1" title="這個型體沒有分派給你，看得到但改不了"')+'>';
@@ -155,6 +164,24 @@ function render(){
   });
   // 還沒有 Model 的鞋型（剛新增的）也要看得到，否則使用者不知道自己剛建了什麼
   const NC = showMine? 8 : 7;
+  // ★④（Jim 2026-08-03 追加驗收）：**未指派 Model 的 ART 照原樣顯示，Model 欄空白**。
+  //   129 現場 588 個 ART 有 587 個未指派、199 個既有鞋型 —— 不畫出來的話它們在列表頁
+  //   整批消失（實測搜尋命中 0 列），員工會以為兩個月的資料沒了。
+  //   ★這一區**沒有 data-model**：F-007「只能按 Model 進編輯」，所以雙擊不進編輯頁，
+  //     也不出右鍵的 Model 動作 —— 要編輯得先由 manager 用「批次移轉 ART」歸到某個 Model。
+  let nUn=0;
+  UNASSIGNED.forEach(u=>{
+    const hay=((u.shoe||'')+' '+(u.arts||[]).join(' ')).toLowerCase();
+    if(q && hay.indexOf(q)<0) return;
+    nUn++;
+    h+='<tr class="mrow unassigned" data-header="'+u.header_id+'" data-eolr="'+u.eolr+'">'+
+       (showMine?'<td class="mineflag"><span class="tag-not">未指派</span></td>':'')+
+       '<td class="shoe">'+esc(u.shoe)+'</td>'+
+       '<td class="mk"></td>'+
+       '<td class="arts-cell">'+(u.arts||[]).map(esc).join('、')+'</td>'+
+       '<td>'+u.eolr+'</td>'+
+       '<td class="mp">—</td><td class="mp">—</td><td class="mp">—</td></tr>';
+  });
   PENDING_SHOES.forEach(s=>{
     if(shown.has(s)) return;
     if(q && s.toLowerCase().indexOf(q)<0) return;
@@ -162,7 +189,7 @@ function render(){
        '<td class="shoe">'+esc(s)+'</td>'+
        '<td colspan="'+(NC-2)+'" style="color:#888">（這個鞋型還沒有 Model —— 右鍵 →「在此鞋型新增 Model」）</td></tr>';
   });
-  if(!n && !PENDING_SHOES.length) h+='<tr><td colspan="'+NC+'" style="color:#888">目前沒有資料。'+
+  if(!n && !nUn && !PENDING_SHOES.length) h+='<tr><td colspan="'+NC+'" style="color:#888">目前沒有資料。'+
       (CAN_MANAGE()?'按「＋ 新增鞋型」開始。':'請等 manager 分派型體給你。')+'</td></tr>';
   $('grid').innerHTML=h+'</tbody>';
   // ★工作清單口徑要講明：0 筆分派時，員工要看得出是「還沒派給我」而不是「系統壞了」。
@@ -186,7 +213,10 @@ function bindRows(){
       mk.style.cursor='pointer';
       mk.addEventListener('dblclick',ev=>{
         ev.stopPropagation();
-        location.href='/ie-edit?model_id='+mid+'&eolr='+(tr.dataset.eolr||60)+'&segment=cutting';
+        // ★帶「有資料的那個 EOLR」進去（見 render() 的 data-open-eolr 註解）。
+        //   沒有任何資料的新 Model 才退回這一列自己的 EOLR。
+        location.href='/ie-edit?model_id='+mid+
+          '&eolr='+(tr.dataset.openEolr||tr.dataset.eolr||60)+'&segment=cutting';
       });
     }
     // 鞋名格／ART 格：雙擊**明確不進編輯**，並告訴使用者為什麼
@@ -218,12 +248,18 @@ function openCtx(ev,tr){
     //   右鍵選單不再出「編輯」——F-015③「同一動作入口數 > 1 = 缺陷」以此裁定為準，
     //   F-029/F-030 原列的「右鍵含編輯」不刪但不再適用。
     //   ctxEdit() 函式保留（雙擊路徑共用它），移除的只是這個選單項。
-    if(mid) body+=item('ctx-addart','新增 ART',"ctxAddArt('"+hids[0]+"')");
-    if(mid) body+=item('ctx-review','送審',"ctxReview('"+hids[0]+"')");
+    // ★c-2c（129 上線直接阻斷，2026-08-03 修）：這三項原本綁 `hids[0]`（既有 ob_header 的 id）。
+    //   **新建的 Model 底下沒有 ob_header** → hids 是空陣列 → `hids[0]` 是 undefined →
+    //   字串內嵌成 'undefined'（truthy，穿過函式裡 `if(!hid)` 的守門）→ parseInt 得 NaN →
+    //   新增 ART 送出 header_id:null（NOT NULL 拒收）、分派打到 /api/ie/NaN/assign（405）。
+    //   129 現場 model=0，每個 Model 都是 manager 從零建的 → 三個動作全部做不了。
+    //   ∴ 一律改綁 **model_id**（Model 才是 F-007 的鍵），後端沒有 header 就當場建一顆。
+    if(mid) body+=item('ctx-addart','新增 ART','ctxAddArt('+mid+')');
+    if(mid) body+=item('ctx-review','送審','ctxReview('+mid+')');
   }
   if(CAN_MANAGE()){
     body+=item('ctx-newmodel','在此鞋型新增 Model',"ctxNewModel('"+shoeName.replace(/'/g,"\\'")+"')");
-    if(mid) body+=item('ctx-assign','分派給編輯者',"ctxAssign('"+hids[0]+"')");
+    if(mid) body+=item('ctx-assign','分派給編輯者','ctxAssign('+mid+')');
     if(mid) body+=item('ctx-transfer','批次移轉 ART','ctxTransfer('+mid+')');
     if(mid) body+=item('ctx-manage','Model 管理','ctxManage('+mid+')');
     if(mid) body+='<div class="sep"></div>'+
@@ -254,19 +290,18 @@ function ctxTransfer(mid){ location.href='/models#transfer-'+mid; }
 function ctxManage(mid){ location.href='/models#model-'+mid; }
 // ★F-029：送審是**實際存在的動作**，不是「存檔即待審」。
 //   先前這裡只彈「本階段尚未開放」，而 /api/ie/review/submit 早就在了 —— 死鈕，不是未實作。
-async function ctxReview(hid){
-  if(!hid){ msg('這個 Model 底下還沒有 ART／IE 表，沒有東西可送審',false); return; }
+async function ctxReview(mid){
+  if(!mid){ msg('沒有指定 Model，無法送審',false); return; }
   if(!confirm('確定把這張 IE 表送審？送出後 manager 會在待審佇列看到。')) return;
   try{
-    await api('/api/ie/review/submit',{method:'POST',
-      body:JSON.stringify({header_id:parseInt(hid,10),stage_id:null})});
+    await api('/api/model/'+parseInt(mid,10)+'/review/submit',{method:'POST',body:'{}'});
     msg('已送審 —— manager 的待審佇列（/ie/reviews）已收到',true);
   }catch(e){ msg('送審失敗：'+e.message,false); }
 }
 // ★F-031/F-032：分派功能**已存在且 Jim 已驗過 OK**（/api/ie/<hid>/assign）。
 //   這裡只是把它接到畫面上 —— **不重造、不改寫入端點權限**。
-async function ctxAssign(hid){
-  if(!hid){ msg('這個 Model 底下還沒有 ART／IE 表，無法分派',false); return; }
+async function ctxAssign(mid){
+  if(!mid){ msg('沒有指定 Model，無法分派',false); return; }
   try{
     const us=await api('/api/users');
     const eds=(us.users||[]).filter(u=>u.role==='data_entry'&&u.active!==0);
@@ -276,20 +311,26 @@ async function ctxAssign(hid){
     if(!pick) return;
     const u=eds.find(x=>x.username===pick.trim().toLowerCase());
     if(!u){ msg('找不到編輯者「'+pick+'」',false); return; }
-    await api('/api/ie/'+parseInt(hid,10)+'/assign',{method:'POST',
+    await api('/api/model/'+parseInt(mid,10)+'/assign',{method:'POST',
       body:JSON.stringify({user_id:u.id})});
     msg('已分派給 '+u.display_name+'（他的列表頁會標「分派給我」）',true);
     await loadAll();
   }catch(e){ msg('分派失敗：'+e.message,false); }
 }
-async function ctxAddArt(hid){
-  if(!hid){ msg('這個 Model 底下還沒有 IE 表頭，無法新增 ART',false); return; }
+async function ctxAddArt(mid){
+  if(!mid){ msg('沒有指定 Model，無法新增 ART',false); return; }
   const art=prompt('新增 ART 料號：');
   if(!art||!art.trim()) return;
   try{
-    await api('/api/ie/add_art',{method:'POST',
-      body:JSON.stringify({art:art.trim(),header_id:parseInt(hid,10)})});
-    msg('已新增 ART '+art.trim(),true);
+    // ★F-064：第一個掛上的 ART 的內容成為該 Model 的 IE 表本體；第二個以後只掛歸屬指標。
+    //   後端把「導入了幾列」回報出來，畫面照實說 —— **不得靜默處理**（F-064 實作與驗收 §5）。
+    const j=await api('/api/model/'+parseInt(mid,10)+'/add_art',{method:'POST',
+      body:JSON.stringify({art:art.trim()})});
+    msg('已新增 ART '+art.trim()+
+        (j.is_first
+          ? '（★第一個掛上的 ART —— 它的內容成為這個 Model 的 IE 表本體，導入 '+(j.imported||0)+' 道）'
+          : '（第 2 個以後的 ART：只掛歸屬指標，IE 表本體維持第一個 ART 那份，一格不變）'),
+        true);
     await loadAll();
   }catch(e){ msg('新增 ART 失敗：'+e.message,false); }
 }

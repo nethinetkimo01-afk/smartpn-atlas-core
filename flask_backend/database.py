@@ -1215,6 +1215,261 @@ def add_art_to_header(art, header_id):
     finally:
         conn.close()
 
+# ── ★c-2c 修復（129 上線直接阻斷）：掛 ART 的鍵是 **model_id**，不是既有 ob_header ──────
+#   病：`ie_list.html` 把「新增 ART／送審／分派」三項都綁在 `hids[0]`（該 Model 底下
+#   既有 ob_header 的 id）。**新建的 Model 底下沒有任何 ob_header** → `hids` 是空陣列 →
+#   `hids[0]` 是 `undefined` → 內嵌成字串 `'undefined'`（truthy，穿過 `if(!hid)` 守門）→
+#   `parseInt('undefined')` ＝ NaN → 送出 `header_id:null`（NOT NULL 拒收）
+#   或打到 `/api/ie/NaN/assign`（路由不匹配，405）。
+#   ★129 現場 `model=0`，所有 Model 都得 manager 從零建 —— 建完掛不上 ART、也分派不出去，
+#     ＝ 系統不能用。∴ 本層改以 Model 為鍵：**沒有 ob_header 就當場建一顆**，
+#     不要求現場先存在一顆才給掛。
+#
+# ★F-064（同一 Model 底下所有 ART 共用同一份 IE 表，衝突以第一個掛上的為準）的實作點：
+#   **第一個掛上去的 ART** 的內容成為該 Model 的 IE 表本體（＝把它的 `ie_process`
+#   逐列導入 `model_ie_process`）；其餘 ART **只掛歸屬指標，內容不導入**
+#   —— 不覆蓋、不合併、不比對、不報衝突視窗。被掛的 ART 原資料**不刪除**。
+
+# 兩表（`ie_process` ／ `model_ie_process`）共有的內容欄，逐欄搬。
+# ★不含 `id`／`model_id`／`eolr`／`updated_*`（鍵與稽核欄另外給）。
+# ★`post_*_ops` 是衍生欄（讀取時算），這裡照搬只為**兩表可逐格對帳**（形狀一致），
+#   `get_model_ie_sheet` 仍會自己重算，不吃這份值。
+IE_IMPORT_COLS = (
+    'segment', 'zone', 'seq', 'part_name', 'mat_cat',
+    'process_name', 'process_name_vi', 'process_name_zh',
+    'normal_time', 'allowance_pct', 'standard_time', 'actual_operators',
+    'qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_cut',
+    'machine', 'equipment_type',
+    'post_marking_std', 'post_marking_ops', 'post_skiving_std', 'post_skiving_ops',
+    'post_attach_std', 'post_attach_ops', 'post_edge_std', 'post_edge_ops',
+    'post_heat_std', 'post_heat_ops', 'post_polish_std', 'post_polish_ops',
+)
+
+
+# ★導入時必須做型別收斂的欄（129 舊資料實查：這些欄裡混著**空字串** `''`）。
+#   實得（`ie_process` 10295 列全掃）：`allowance_pct` 53 個 ''、`actual_operators` 41 個、
+#   `post_marking_std` 31 個、`layers_per_cut` 24 個…共 12 欄有字串值，樣本全部是 `''`。
+#   照搬進 `model_ie_process` 後，`get_model_ie_sheet` 的 `sv / div` 會炸
+#   `TypeError: unsupported operand type(s) for /: 'str' and 'float'` → **API 500 →
+#   編輯頁整片空白**，看起來就像「舊資料不見了」。實測正是 ②-2 的真因。
+IE_IMPORT_NUM_COLS = (
+    'normal_time', 'allowance_pct', 'standard_time', 'actual_operators',
+    'qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_cut',
+    'post_marking_std', 'post_marking_ops', 'post_skiving_std', 'post_skiving_ops',
+    'post_attach_std', 'post_attach_ops', 'post_edge_std', 'post_edge_ops',
+    'post_heat_std', 'post_heat_ops', 'post_polish_std', 'post_polish_ops',
+)
+
+
+def _import_num(v):
+    """導入用的數值收斂：回 (值, 是否收斂過, 是否看不懂)。
+
+    ★空字串 → NULL（「沒填」與「0」是兩件事，不得補 0）。
+    ★看不懂的字串 → NULL **並計數回報**，不靜默吞掉（D-51 fail-loud 精神：
+      安靜地變成 0 或 NULL 的資料錯誤，沒有人會發現）。
+    """
+    if v is None or isinstance(v, (int, float)):
+        return v, False, False
+    s = str(v).strip()
+    if s == '':
+        return None, True, False
+    try:
+        return float(s), True, False
+    except ValueError:
+        return None, True, True
+
+
+def _model_header_ids(conn, model_id):
+    """該 Model 底下（經 ART 歸屬指標回推）的 ob_header id，去重排序。"""
+    return [r['header_id'] for r in conn.execute(
+        'SELECT DISTINCT header_id FROM ob_articles '
+        'WHERE model_id=? AND header_id IS NOT NULL ORDER BY header_id', (model_id,))]
+
+
+def _ensure_model_header(conn, model_id, eolr=60):
+    """取得（沒有就建）該 Model 的 ob_header。
+
+    ★為什麼要建一顆：`ob_articles.header_id` 是 **NOT NULL**（schema.sql:17），
+      而分派（`ie_assignments.header_id`）與送審（`ie_review.header_id`）也都以它為鍵。
+      改成可空要重建整張表（migrate.py 禁 DROP TABLE），代價與風險都遠大於當場建一顆。
+    ★`model_name` 取 Model 的 display_name（＝鞋型名，F-007 的顯示分組），
+      沒有才退回 model_key —— **不留空字串**，否則舊層畫面會出現一列沒有名字的鞋型。
+    """
+    hids = _model_header_ids(conn, model_id)
+    if hids:
+        return hids[0], False
+    m = conn.execute('SELECT model_key, display_name FROM model WHERE id=?',
+                     (model_id,)).fetchone()
+    if not m:
+        raise ValueError('Model 不存在（model_id=%r）' % (model_id,))
+    name = (m['display_name'] or '').strip() or m['model_key']
+    run = (conn.execute('SELECT COALESCE(MAX(run),0)+1 FROM ob_header').fetchone()[0]) or 1
+    cur = conn.execute(
+        "INSERT INTO ob_header (model_name, eolr, run, created_at, updated_at) "
+        "VALUES (?,?,?,datetime('now'),datetime('now'))", (name, int(eolr), int(run)))
+    return cur.lastrowid, True
+
+
+def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
+    """F-064：把**第一個掛上的 ART** 的 `ie_process` 內容導入成 Model 的 IE 表本體。
+
+    ★**只在該 Model 的 `model_ie_process` 完全是空的時候才做**——
+      這就是「衝突以第一個掛上的為準」：第二個 ART 進來時本體已非空，一列都不寫。
+    ★來源 ART 沒有任何 `ie_process` 列（＝新建的 ART）→ 導入 0 列，**不是錯**，
+      員工接下來就是要在空表上一格一格輸入。
+    ★seq 衝突：`model_ie_process` 的唯一鍵是 (model_id, eolr, segment, zone, seq)。
+      同一 (段,分區) 內若來源 seq 有重複，**不靜默丟列**——改配該分區下一個未占用的 seq，
+      並把重編列數回報出去（`reseq`），讓「有東西被動過」看得見。
+    回 {'imported': n, 'reseq': k, 'skipped_existing': bool}
+    """
+    n_have = conn.execute('SELECT COUNT(*) FROM model_ie_process WHERE model_id=?',
+                          (model_id,)).fetchone()[0]
+    if n_have:
+        return {'imported': 0, 'reseq': 0, 'skipped_existing': True,
+                'coerced': 0, 'unreadable': [], 'unreadable_n': 0}
+    hdr = conn.execute('SELECT eolr FROM ob_header WHERE id=?', (header_id,)).fetchone()
+    if not hdr:
+        return {'imported': 0, 'reseq': 0, 'skipped_existing': False,
+                'coerced': 0, 'unreadable': [], 'unreadable_n': 0}
+    eolr = int(hdr['eolr'] or 60)
+    have_cols = {r[1] for r in conn.execute('PRAGMA table_info(ie_process)')}
+    cols = [c for c in IE_IMPORT_COLS if c in have_cols]
+    src = conn.execute(
+        'SELECT %s FROM ie_process WHERE header_id=? AND art=? ORDER BY segment, zone, seq, id'
+        % ','.join(cols), (header_id, art)).fetchall()
+    if not src:
+        return {'imported': 0, 'reseq': 0, 'skipped_existing': False,
+                'coerced': 0, 'unreadable': [], 'unreadable_n': 0}
+    used = {}                       # (segment, zone) → 已占用的 seq 集合
+    ins_cols = ['model_id', 'eolr'] + cols
+    ph = ','.join('?' * (len(ins_cols) + 1))       # +1 ＝ updated_by
+    n, reseq, coerced, unreadable = 0, 0, 0, []
+    numcols = [c for c in IE_IMPORT_NUM_COLS if c in cols]
+    for r in src:
+        d = dict(zip(cols, r))
+        # ★型別收斂（見 IE_IMPORT_NUM_COLS 註解）：舊庫這些欄混著空字串，
+        #   不收斂就會讓讀取端除法炸 500，畫面整片空白 ＝ 看起來像資料不見了。
+        for k in numcols:
+            v, chg, bad = _import_num(d.get(k))
+            if chg:
+                coerced += 1
+                d[k] = v
+            if bad:
+                unreadable.append('%s=%r' % (k, r[cols.index(k)]))
+        key = (d.get('segment'), d.get('zone'))
+        pool = used.setdefault(key, set())
+        try:
+            s = int(d.get('seq') or 0)
+        except (TypeError, ValueError):
+            s = 0
+        if s <= 0 or s in pool:
+            s = (max(pool) + 1) if pool else 1
+            while s in pool:
+                s += 1
+            reseq += 1
+        pool.add(s)
+        d['seq'] = s
+        conn.execute(
+            "INSERT INTO model_ie_process (%s,updated_by,updated_at) "
+            "VALUES (%s,datetime('now'))" % (','.join(ins_cols), ph),
+            [model_id, eolr] + [d[c] for c in cols] + [user or 'system:F-064-first-art'])
+        n += 1
+    return {'imported': n, 'reseq': reseq, 'skipped_existing': False,
+            'coerced': coerced, 'unreadable': unreadable[:20],
+            'unreadable_n': len(unreadable)}
+
+
+def add_art_to_model(model_id, art, eolr=60, user=''):
+    """把一個 ART 掛到某個 Model 底下（**不依賴既有 ob_header**）。
+
+    這是 c-2c 的修復點：畫面右鍵「新增 ART」改走這條，鍵是 model_id。
+    回 {'ok', 'model_id', 'header_id', 'art', 'header_created', 'is_first', 'imported', ...}
+    """
+    a = (art or '').strip()
+    if not a:
+        return {'ok': False, 'error': 'ART 必填'}
+    conn = get_conn()
+    try:
+        if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
+            return {'ok': False, 'error': 'Model 不存在（model_id=%r）' % (model_id,)}
+        before = conn.execute('SELECT COUNT(*) FROM ob_articles WHERE model_id=?',
+                              (model_id,)).fetchone()[0]
+        hid, created = _ensure_model_header(conn, model_id, eolr)
+        dup = conn.execute(
+            'SELECT 1 FROM ob_articles WHERE UPPER(TRIM(art))=UPPER(TRIM(?)) AND model_id=?',
+            (a, model_id)).fetchone()
+        if dup:
+            conn.rollback()
+            return {'ok': False, 'error': '這個 Model 底下已經有 ART「%s」' % a}
+        conn.execute('INSERT INTO ob_articles (header_id, art, model_id) VALUES (?,?,?)',
+                     (hid, a, model_id))
+        conn.execute(
+            "INSERT INTO model_transfer_log (art, header_id, from_model, to_model, action, changed_by) "
+            "VALUES (?,?,NULL,?,'add_art',?)", (a, hid, model_id, user or ''))
+        mat = materialize_model_ie_from_art(conn, model_id, hid, a, user=user)
+        conn.commit()
+        return {'ok': True, 'model_id': model_id, 'header_id': hid, 'art': a,
+                'header_created': created, 'is_first': before == 0,
+                'imported': mat['imported'], 'reseq': mat['reseq'],
+                'skipped_existing': mat['skipped_existing'],
+                'coerced': mat['coerced'], 'unreadable_n': mat['unreadable_n'],
+                'unreadable': mat['unreadable']}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def assign_model_to_user(model_id, user_id, user=''):
+    """把某個 **Model** 分派給編輯者（F-031／F-032 的既有分派功能，改以 Model 為入口）。
+
+    ★分派的儲存鍵仍是 `header_id`（F-032：既有功能不重造），這裡只是把 Model 底下
+      **所有** header 一次分派過去 —— 同一個 Model 分兩顆 header 卻只分派到其中一顆，
+      員工的工作清單就會少一半而沒有人會發現。
+    ★Model 底下一個 ART 都還沒掛 → **fail-loud 指名原因**，不是 405/NaN。
+    """
+    conn = get_conn()
+    try:
+        if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
+            return {'ok': False, 'error': 'Model 不存在（model_id=%r）' % (model_id,)}
+        hids = _model_header_ids(conn, model_id)
+    finally:
+        conn.close()
+    if not hids:
+        return {'ok': False, 'error': '這個 Model 底下還沒有 ART —— 請先掛第一個 ART 再分派'}
+    done, errs = [], []
+    for hid in hids:
+        r = set_ie_assignment(hid, user_id)
+        (done if r.get('ok') else errs).append(hid)
+    if errs:
+        return {'ok': False, 'error': '部分 header 分派失敗：%s' % errs,
+                'assigned': done, 'failed': errs}
+    return {'ok': True, 'model_id': model_id, 'user_id': user_id,
+            'header_ids': done, 'count': len(done)}
+
+
+def submit_model_review(model_id, username=''):
+    """把某個 **Model** 送審（F-029：送審是實際存在的動作），底下所有 header 一起送。"""
+    conn = get_conn()
+    try:
+        if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
+            return {'ok': False, 'error': 'Model 不存在（model_id=%r）' % (model_id,)}
+        hids = _model_header_ids(conn, model_id)
+    finally:
+        conn.close()
+    if not hids:
+        return {'ok': False, 'error': '這個 Model 底下還沒有 ART／IE 表，沒有東西可送審'}
+    done, errs = [], []
+    for hid in hids:
+        r = submit_ie_review(hid, None, username)
+        (done if r.get('ok') else errs).append(hid)
+    if errs:
+        return {'ok': False, 'error': '部分 header 送審失敗：%s' % errs,
+                'submitted': done, 'failed': errs}
+    return {'ok': True, 'model_id': model_id, 'header_ids': done, 'count': len(done)}
+
+
 def remove_art_from_header(art, header_id, confirm_delete=False):
     """Remove one ART from a header (or from any same-(model_name, eolr) sibling header).
 
@@ -2055,7 +2310,25 @@ def list_ie_models(eolrs=(60, 120)):
                 row[seg] = ac if ac is not None else th
             blk['rows'].append(row)
         out.append(blk)
-    return {'ok': True, 'models': out}
+    # ★④（Jim 2026-08-03 追加驗收）：**未指派 Model 的 ART 也要照原樣顯示，Model 欄空白**。
+    #   病：本函式只走 `model` 表、ART 只取 `ob_articles WHERE model_id IS NOT NULL`
+    #   → 129 現場 588 個 ART 有 587 個未指派、199 個既有鞋型**在列表頁上整批消失**，
+    #     員工連自己要找的鞋型都搜不到（實測：拿一個未指派的 ART 去搜，命中 0 列）。
+    #   ★只加不改：`models` 原樣不動，`unassigned` 是新增欄；畫面另外畫一區。
+    conn = get_conn()
+    try:
+        un = {}
+        for r in conn.execute(
+                'SELECT h.id AS hid, h.model_name AS shoe, h.eolr AS eolr, a.art AS art '
+                '  FROM ob_articles a JOIN ob_header h ON h.id = a.header_id '
+                ' WHERE a.model_id IS NULL '
+                ' ORDER BY h.model_name, h.id, a.art'):
+            b = un.setdefault(r['hid'], {'header_id': r['hid'], 'shoe': r['shoe'] or '',
+                                         'eolr': r['eolr'], 'arts': []})
+            b['arts'].append(r['art'])
+    finally:
+        conn.close()
+    return {'ok': True, 'models': out, 'unassigned': list(un.values())}
 
 
 def split_legacy_mp_to_models(dry_run=True, user='system:split_legacy_mp'):
@@ -2370,7 +2643,19 @@ def transfer_arts(items, to_model_id=None, new_model=None, user=''):
                 "INSERT INTO model_transfer_log (art, header_id, from_model, to_model, action, changed_by) VALUES (?,?,?,?,?,?)",
                 (art, hid, frm, target, action, user or '')
             )
-            moved.append({'art': art, 'header_id': hid, 'from_model': frm, 'to_model': target})
+            # ★F-064：把一個**既有的** ART 搬進 Model，它就是「第一個掛上去的 ART」——
+            #   它的內容成為該 Model 的 IE 表本體。不導入的話，`get_model_ie_sheet` 只查
+            #   `model_ie_process`（本函式原本一列都不寫），editor 雙擊進去看到的是**空表**，
+            #   而 129 現場那 10295 筆 ie_process 在新編輯頁上完全看不到 ＝ 兩個月的資料白累積。
+            #   ★仍然「`ie_process` 完全不動」（本函式的原承諾）：這是**加寫一份 Model 層本體**，
+            #     來源列一格都沒改，bit 指紋不變；第二個 ART 進來時本體已非空，一列都不寫。
+            mat = {'imported': 0, 'reseq': 0, 'skipped_existing': True,
+                   'coerced': 0, 'unreadable': [], 'unreadable_n': 0}
+            if target is not None:
+                mat = materialize_model_ie_from_art(conn, target, hid, art, user=user)
+            moved.append({'art': art, 'header_id': hid, 'from_model': frm, 'to_model': target,
+                          'ie_imported': mat['imported'], 'ie_reseq': mat['reseq'],
+                          'ie_coerced': mat['coerced'], 'ie_unreadable': mat['unreadable_n']})
         conn.commit()
         return {'ok': True, 'moved': moved, 'to_model_id': target, 'created': created, 'count': len(moved)}
     except Exception as e:
