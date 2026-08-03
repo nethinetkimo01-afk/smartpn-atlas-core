@@ -155,3 +155,13 @@ git -C D:\smartpn-core-clean fetch origin & git -C D:\smartpn-core-clean rev-lis
 **查缺件一律先 `git fetch` 查 origin 再下結論。**
 （第 5 棒同型實得：本地 `release` 落後 `origin/release` **27 個 commit**，
 且**不含 `me129_first_update.py`** —— 差點讓 R-129 演練對著一份 129 永遠不會拿到的版本演。）
+
+
+## ★ 回寫（2026-08-03，機器 B NB-Jim 實得；R21 台帳與實得矛盾即回寫）
+
+| 項目 | 台帳原記 | 2026-08-03 實得 | 處置 |
+|---|---|---|---|
+| 啟動資料夾內容 | R26 記 `SmartPN Flask Server.lnk` ＋ `SmartPN Atlas Automation Watchdog.cmd` | 實得只有 `smartpn_auto_resume.bat`（另 `desktop.ini`） | 以實得為準 |
+| `127.0.0.1:5000` 本尊服務 | R26 記 `serve.py`(pid 3956)＋`watchdog.py`(pid 16808) 開機自啟 | **不可達**（連線被拒）；`python.exe` pid 8112 跑 `serve.py` 但 :5000 不通 | 以實得為準；佔用 :5000 前須先確認 |
+| `D:\smartpn-atlas-core` | `test_deploy_129_pack_drill.py` 預設 fixture 指這裡 | **不存在**（本機無此路徑） | fixture 改用 `ATLAS_FIXTURE_DB` 指隔離複本 |
+| `C:\smartpn-atlas-core` | CLAUDE.md 記「舊血統，程式碼禁用（只讀其 DB）」 | 存在且含 `16ccdff`，可當演練的 `ATLAS_OLD_TREE_REPO`（只讀） | 台帳正確，補記其演練用途 |

@@ -244,3 +244,29 @@ ref mtime 與工作樹 bytes 二次取樣靜止)才接手,未從活 agent 腳下
 本批未觸碰更新鍵鏈,亦未為此弱化任何斷言。
 
 **9.3 斷網雙擊實測** → ✅ 73/73(舊 73/73 作廢重跑之要求已滿足,本次為 2026-08-03 重跑)
+
+### Q10 出包(2026-08-03 實跑)
+
+**9.5 包名 + 擺桌面** → ✅ `C:\Users\jim\Desktop\deploy_129_20260803_0822_ebc9672`
+(格式 `deploy_129_<YYYYMMDD>_<HHMM>_<短sha>`,建包器自動組名、不覆蓋舊包)
+內容:驅動 5 檔 + 離線 wheels **18 個** + `MANIFEST.json`(24 檔)+ 自包裹
+`release.bundle` 3.8MB(取碼自證 `HEAD=ebc967277414`,零網路)+ `OPERATIONS_129.md` 一頁操作卡。
+
+★**此包裝的是未放行版本,已在包內加顯眼標示檔** `★★★_未放行_請勿上129_先看我.txt`:
+| | |
+|---|---|
+| 包的目標版 | `ebc9672`(工作分支 mp-on-model-fill tip)|
+| 真 `origin/release` | `cea4a81` |
+| `RELEASE_GATE.approved_commit` | `cea4a81` |
+兩者不同 → 用的是建包器的**驗收/預建模式**(`PACK_RELEASE_REF=HEAD`)。
+正式出包必須先 merge→release 推進(②類,待放行)後以正式模式重建。
+
+★**sha 機械複核的誠實結果**:`--no-fetch` 重建對照,**24 檔中 23 檔 sha256 逐項相同**,
+唯 `release.bundle` 不同(3.8MB vs 3.7MB)。根因 = **`git bundle` 的輸出不是位元組確定性的**
+(含壓縮/時序差異),但兩次的取碼自證都是 `HEAD=ebc967277414`,**內容等價**。
+→ 建包器註解寫的「重建後 MANIFEST.files 的 sha256 應逐項相同」**對 bundle 這一檔不成立**,
+  據實記錄,未為此弱化任何判準(見 JIM_QUESTIONS J-C007c-4)。
+
+**部署到中樞機沙盒 `127.0.0.1:5000`** → **未做**(見 JIM_QUESTIONS J-C007c-3)。
+實得:`:5000` **不可達**(連線被拒),Jim 的本尊服務目前沒在跑;
+`pack_drill` 亦硬性禁用 5000。佔用本尊 port 屬會影響 Jim 使用的動作,不自行執行。
