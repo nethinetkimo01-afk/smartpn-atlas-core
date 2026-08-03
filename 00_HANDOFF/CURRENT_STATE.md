@@ -297,3 +297,60 @@ set SKIP_SCHEMA_GUARD=1
 cd /d D:\smartpn-mp-model-wt\flask_backend && python -u serve.py
 ```
 重建沙盒資料:`python <scratchpad>\seed_sandbox.py`(腳本在 scratchpad,未入 repo)
+
+---
+
+# ★★ 換場交接(2026-08-03 08:36,context 將滿)
+
+**接手點**:分支 `mp-on-model-fill`,遠端 tip **`6aff400`**(ls-remote 複驗過)。
+**第零步照跑**:辨機(機器 B NB-Jim)+ 獨佔三道(lock 檔 / 父進程鏈判自己 PID / 二次取樣證靜止)。
+
+## 隊列狀態
+
+| 項 | 狀態 | 實得 |
+|---|---|---|
+| Q1 收 5932 殘留 | ✅ | 5 檔逐檔驗完整性後留用 |
+| Q2 地基 F-001~F-035 | ✅ | **少的條目 0**;修好 F-024 欄位遺失 |
+| Q3 F-026 + 突變④ | ✅ | 突變硬編 5 欄 → th=18 vs 要求 21,乾淨判紅 |
+| Q4 三角色動線 | ✅ | **55 綠 / 0 紅** |
+| Q5 CRUD 六件 | ✅ | **28 綠 / 0 紅**;補兩條真缺腿 |
+| Q6 系統驗證 | ✅ | **25 綠 / 0 紅**;流向逐格對上 oracle |
+| Q7 新手三分鐘 | ✅ | **22 綠 / 0 紅**,20.7 秒 |
+| Q8 零回歸 + leak | ✅ | 九套逐支對照**新增紅 0 條**;leak 4/4 |
+| Q9 斷網無鑰匙雙擊 | ✅ | **73/73 綠 0 紅** |
+| Q10 出包 | ✅ 部分 | 桌面包已建;`:5000`→改 5010 已部署 |
+| **Q9.5 Excel 導出/導入** | ⏳ **下一項** | 未開始 |
+| Q11~Q17 | ⏳ | 未開始 |
+
+## Q9.5 開工前該知道的(免重新考古)
+
+- 要做:員工下載現有資料(已有的帶入、空的留空)→ Excel 補完 → 上傳解析 → **走同一條送審流**。
+  系統內直填與 Excel 補完兩種方式並存,最終同一條審核流。CRUD 六件全走 + 三角色動線各驗一遍。
+- 既有可沿用:`/api/ie/export/<header_id>`、`/api/ie/export/capacity`、`/api/ie/import/apply`、
+  `/api/ie/import/search`、`/api/ie/import/zones`(app.py 已有這些端點,**先查再造**,F-032 鐵律)。
+- 送審端點:右鍵「送審」走的那條(角色動線 E-11b 真點過)。
+- 欄位權威:`get_zone_cols` / `post_fields_of`(後端,`database.py`),**禁在匯出模板硬編欄數**
+  —— 突變④ 防線 E-4c 就是守這個。
+
+## 測試檔清單(本輪新增,跑法都寫在各檔 docstring)
+```
+flask_backend/tests/test_c007c_role_journeys.py    三角色動線 55/0
+flask_backend/tests/test_foundation_lock_audit.py  地基 35 條（讀角色測試落的結果檔）
+flask_backend/tests/test_c007c_crud_six.py         CRUD 六件 28/0
+flask_backend/tests/test_c007c_system_flow.py      系統驗證 25/0
+flask_backend/tests/test_c007c_newbie_3min.py      新手三分鐘 22/0
+test_deploy_129_pack_drill.py                      129 雙擊包 73/73（需 ATLAS_DRILL=1
+                                                   + ATLAS_FIXTURE_DB + ATLAS_OLD_TREE_REPO）
+```
+
+## 三條會再踩到的坑(本輪實得)
+1. **紅向實證前一定先 commit 修復** —— `git checkout` 還原會連未 commit 的修復一起丟
+   (實得:CRUD 從 28/0 掉回 23/5)。
+2. **leak gate 要檢查 exit code** —— 只印結果不會擋 push(實得:`9b16424` 在 3/4 FAIL 下被推上去)。
+3. **值在 `input` 的 value 裡,不在 `inner_text`** —— 拿 body 文字判會誤判成「沒存到」。
+
+## 待 Jim 的(不阻塞,已全部先做下去)
+- **J-C007c-4** 建包 sha 複核對 `release.bundle` 不成立(git bundle 非位元組確定性),
+  要改判準屬 D-32 ②類,未自行執行。
+- **P-C007c-1** 歷史中仍有撞 L1 形狀的合成料號字面 → 改寫歷史需 force-push,②類。
+- **P-C007c-2** 正式出包須先 merge→release 推進,②類。
