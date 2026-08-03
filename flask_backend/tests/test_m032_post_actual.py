@@ -155,7 +155,9 @@ def main():
 
             # ════ M-1 欄數 / 三欄一組 ════
             print('\n-- M-1 每組 post 三欄（標時／理論人數／實際人數）--')
-            for zname, want in (('裁斷機', 28), ('ATOM', 8), ('YINGHUI', 14)):
+            # 28/8/14 ＝ M032 補完 post 實際人數後的欄數；
+            # 各再 +1 ＝ F-051 同日把「生産目標」補回裁斷四個分區欄組（取值欄）。
+            for zname, want in (('裁斷機', 29), ('ATOM', 9), ('YINGHUI', 15)):
                 names = pg.eval_on_selector_all(
                     'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zname,
                     "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")

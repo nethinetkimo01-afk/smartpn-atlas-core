@@ -165,17 +165,29 @@ def main():
     # F-024 分區欄位數 —— ★權威＝ cea4a81 的 _cutHead 逐 type 分支（F-034：裁斷段全走
     #   _cutHead，getZoneCols 的 3 欄在裁斷段根本不生效）。F-024 記的「ATOM·移印 3 欄」
     #   取自 getZoneCols，與原碼兩者皆不符 → 以原碼為權威。
+    # ★F-051 ＋ Jim 2026-08-03 裁定（錯二②③）：**裁斷四個 type 欄組一律補回「生産目標」**。
+    #   沿革：F-049 判「裁斷段沒有這一欄」，理由是「生産目標 ＝ 3600÷標時，對走刀數公式的
+    #   裁斷機無意義」。F-051 已把生産目標改判為**排程表取值**（鍵＝部門+ART），
+    #   那條理由隨之消失，且 F-003 的十一欄本來就含生産目標 → Jim 令補回。
+    #   ∴ 本對照的地基期望值同步 +1 欄（A9→10／C7→8／D7→8／M4→5／E4→5）。
+    #   ★這是**依裁定更新期望值**，不是把斷言放寬 —— 少了這一欄照樣判紅。
+    #   ★待中樞 append：`00_FOUNDATION_LOCK.md` 目前最大 F-064，F-049 的「裁斷段沒有
+    #     生産目標欄」一句需由中樞正式 append 一條記其失效（本機不自行取 F 號，
+    #     中樞已在用 F-065~F-071，取號會撞）。已記 DEFECT_LOG。
     CUTHEAD = {           # type: (分區樣本, 地基版欄位清單)
         'A': ('裁斷機', ['mat_cat', 'part_name', 'interlock_cut', 'layers_per_cut',
                         'qty_per_pair', 'cut_per_hour', 'standard_time',
-                        'theory_operators', 'actual_operators']),
+                        'production_target', 'theory_operators', 'actual_operators']),
         'C': ('ATOM', ['mat_cat', 'part_name', 'layers_per_cut', 'qty_per_pair',
-                       'standard_time', 'theory_operators', 'actual_operators']),
+                       'standard_time', 'production_target',
+                       'theory_operators', 'actual_operators']),
         'D': ('YINGHUI', ['mat_cat', 'part_name', 'layers_per_cut', 'qty_per_pair',
-                          'standard_time', 'theory_operators', 'actual_operators']),
-        'M': ('裁斷手工', ['process_name', 'standard_time',
+                          'standard_time', 'production_target',
                           'theory_operators', 'actual_operators']),
-        'E': ('移印', ['mat_cat', 'part_name', 'standard_time', 'theory_operators']),
+        'M': ('裁斷手工', ['process_name', 'standard_time', 'production_target',
+                          'theory_operators', 'actual_operators']),
+        'E': ('移印', ['mat_cat', 'part_name', 'standard_time',
+                      'production_target', 'theory_operators']),
     }
     bad24 = []
     for ty, (zone, want) in sorted(CUTHEAD.items()):
@@ -194,7 +206,8 @@ def main():
     if n_sew != 8:
         bad24.append('針車 地基8欄/現版%d欄' % n_sew)
     rec('F-024', 'MECH', not bad24,
-        ('五 type 逐欄對上 _cutHead 原碼（A9/C7/D7/M4/E4）+水蜘蛛2+針車8'
+        ('五 type 逐欄對上 _cutHead 原碼＋F-051 補回生産目標（A10/C8/D8/M5/E5）'
+         '+水蜘蛛2+針車8'
          if not bad24 else '；'.join(bad24)))
 
     # F-025 dblclick 只准綁 td.mk

@@ -189,8 +189,13 @@ def main():
         exp_std = 3600.0 / 1 / 1 * 11 / 1
         ck('F-1 裁斷機標時（3600÷1÷1×11÷1）', near(r1.get('standard_time_calc'), exp_std),
            '期望 %.1f／實得 %s' % (exp_std, r1.get('standard_time_calc')))
-        ck('F-2 生產目標（3600÷標時）', near(r1.get('target_output'), 3600.0 / exp_std),
-           '期望 %.6f／實得 %s' % (3600.0 / exp_std, r1.get('target_output')))
+        # ★oracle 更新（F-051／Jim 2026-08-03 錯二②③）——**改的是 oracle 不是系統**：
+        #   生產目標已改判為**排程表取值**（`ds04_orders.per_hour_output`，鍵＝部門+ART），
+        #   「生產目標 ＝ 3600 ÷ 標時」作廢。本情境沒有匯入排程表 → 正確值是 **None**
+        #   （＝畫面「—」），**不是 0、也不是 %.6f**。
+        ck('F-2 生產目標 ＝ None（排程表未匯入；★不是舊公式 3600÷標時 %.6f）'
+           % (3600.0 / exp_std),
+           r1.get('target_output') is None, '實得 %r' % r1.get('target_output'))
         ck('F-3 理論人數（標時÷(3600÷EOLR)）', near(r1.get('theory_operators'), exp_std / DIV),
            '期望 %.1f／實得 %s' % (exp_std / DIV, r1.get('theory_operators')))
 
@@ -200,8 +205,10 @@ def main():
         exp2 = 3600.0 / 1 / 2 * 11 / 1
         ck('F-4 ★改層數 1→2：標時跟著重算', near(r1b.get('standard_time_calc'), exp2),
            '期望 %.1f／實得 %s（原 %.1f）' % (exp2, r1b.get('standard_time_calc'), exp_std))
-        ck('F-5 ★生產目標跟著重算', near(r1b.get('target_output'), 3600.0 / exp2),
-           '期望 %.6f／實得 %s' % (3600.0 / exp2, r1b.get('target_output')))
+        # ★F-051：生產目標**不隨標時重算**（它不是 3600÷標時）。改層數後仍是 None。
+        ck('F-5 ★改層數後生產目標**不變**（取值欄，不跟著標時走）',
+           r1b.get('target_output') is None,
+           '實得 %r（若變成 3600÷%.1f ＝ 舊公式跑回來了）' % (r1b.get('target_output'), exp2))
         ck('F-6 ★理論人數跟著重算', near(r1b.get('theory_operators'), exp2 / DIV),
            '期望 %.1f／實得 %s' % (exp2 / DIV, r1b.get('theory_operators')))
 

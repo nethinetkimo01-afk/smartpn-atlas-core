@@ -64,13 +64,16 @@ td.mp-cell{background:#ececec;color:#555;text-align:right;font-family:Consolas,m
     <b style="background:#fff8dc;border:1px solid #d9b441;padding:1px 6px;border-radius:3px">黃底</b>
     ＝<b>你要填的</b>（正常時間、寬放%、片數、層數、標準刀數、連刀、實際人數）；
     <b style="background:#ececec;border:1px solid #ccc;padding:1px 6px;border-radius:3px">灰底</b>
-    ＝<b>系統算的，改不了</b>（標準時間、生産目標、理論人數）。
+    ＝<b>改不了</b>：標準時間與理論人數是<b>系統算的</b>，生産目標是<b>從排程表取來的</b>。
     算法：標準時間依分區而定（裁斷機走刀數公式、針車類＝正常×(1+寬放%)、ATOM 類直接手填）；
     <b>生産目標＝排程表取值</b>（唯一鍵＝部門＋ART，同一 ART 在不同部門可不同，
     依排程表「確認本月資料」鎖定的值為準；排程表尚未匯入時顯示「—」）——
     ★<b>不是</b> 3600÷標準時間，先前那句是錯的（F-051）。
     理論人數＝標準時間÷(3600÷EOLR)。
     <b>沒有值顯示「—」，不顯示 0。</b><span id="zsrc"></span>
+    <!-- ★F-051：生産目標是「—」的時候要說得出**為什麼**（未匯入／未確認／多值），
+         否則員工會以為系統壞了，或以為那個工序真的沒有目標。 -->
+    <div id="ptnote" style="margin-top:4px;font-weight:700;color:#b3261e"></div>
   </div>
   <table id="grid"><tbody><tr><td>載入中…</td></tr></tbody></table>
   <!-- ★統計格：一律灰底、**沒有任何 input**，鍵盤滑鼠都進不去（手填點總紀律） -->
@@ -124,12 +127,20 @@ async function load(){
     document.title = 'IE 表編輯 · '+(m.model_key||'');
     SHEET=sheet;
     $('divnote').textContent='（除數 3600÷'+EOLR+' = '+sheet.divisor+'）';
+    // ★F-051：生産目標是「—」的時候，說得出為什麼（未匯入／未確認／多值）。
+    const PT_WHY={not_imported:'生産目標「—」：排程表還沒有這些 ART 的小時排量（尚未匯入）。',
+                  not_confirmed:'生産目標「—」：排程表還沒按過「確認本月資料」—— 未確認的數字不往 IE 表帶。',
+                  ambiguous:'生産目標「—」：這個 Model 的 ART 在排程表上有多個不同的生産目標'+
+                            '（同一 ART 在不同部門可不同，F-051）—— 不硬挑一個，請先在排程表確認。'};
+    const pn=$('ptnote');
+    if(pn) pn.textContent = PT_WHY[sheet.production_target_state] || '';
     renderGrid(sheet);
   }catch(e){ msg('載入失敗：'+e.message,false); }
 }
 
 // 欄位鏈照規格書 00_HANDOFF/27_WORKING_RULES.md:178（原文，非自創）：
-//   正常時間(手工) | 寬放率%(手工) | 標時(公式=正常×(1+寬放/100)) | 生産目標(公式=3600÷標時)
+//   正常時間(手工) | 寬放率%(手工) | 標時(公式=正常×(1+寬放/100))
+//   | 生産目標(★取值＝排程表 per_hour_output，鍵=部門+ART；F-051 已作廢原文的 3600÷標時)
 //   | 理論人數(公式=標時÷eolrDiv) | 實際人數(手工，人工判斷)
 // ★手填點總紀律（Jim 2026-07-31）：全系統只有兩處可人工輸入——**製程明細表**與**部件勾選表**。
 //   本頁是製程明細表，所以黃底格合法；**任何統計/彙總格一律灰底且不可鍵入**。
@@ -165,7 +176,10 @@ const COL_META = {
   machine_qty:      {t:'機器數量',      k:'src',  w:78},
   remark:           {t:'備註',          k:'src',  w:110},
   standard_time:    {t:'標準時間',      k:'der',  w:96},
-  production_target:{t:'生産目標',      k:'der',  w:92},
+  // ★F-051（錯二②③）：生産目標是**取值欄**（k:'val'）——取自排程表 ds04_orders.per_hour_output，
+  //   鍵 ＝ 部門 + ART。**不是** 3600÷標時（那條公式已作廢），也不是手填。
+  //   畫面上一樣鎖死不可填，但它不隨標時重算；沒匯入／沒確認就是「—」。
+  production_target:{t:'生産目標',      k:'val',  w:92},
   theory_operators: {t:'理論人數',      k:'der',  w:92},
   actual_operators: {t:'實際人數',      k:'man',  w:92},   // 人工判斷欄
 };
@@ -174,8 +188,13 @@ const SRC_CLASS = {normal_time:'nt', allowance_pct:'ap', actual_operators:'ac',
                    layers_per_cut:'lay', qty_per_pair:'qty', cut_per_hour:'cph',
                    interlock_cut:'il', equipment_type:'eq', machine:'mc',
                    machine_qty:'mq', remark:'rm'};
-const DER_CLASS = {standard_time:'st-out', production_target:'tg-out',
-                   theory_operators:'th-out'};
+// ★衍生欄（公式算的，灰底鎖死）。★F-051：`production_target` **已移出本表** ——
+//   它不是這一列的公式衍生欄，是排程表取值欄（見 VAL_CLASS）。
+const DER_CLASS = {standard_time:'st-out', theory_operators:'th-out'};
+// ★取值欄（值來自另一張表，灰底鎖死但**不參與 recalc**）。
+//   class 名沿用 `tg-out` 不改 —— 既有畫面/測試的選擇器都指著它，改名只會製造無謂的紅。
+const VAL_CLASS = {production_target:'tg-out'};
+Object.assign(DER_CLASS, VAL_CLASS);   // rowHtml 取 class 時共用一張表，語意由 COL_META.k 決定
 
 function srcInput(cls,z,s,val,ph,txt){
   return '<input class="'+cls+'" data-zone="'+esc(z)+'" data-seq="'+s+'" value="'+
@@ -202,7 +221,12 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
     // ★三套算法各走各的（Jim 令）：標時在「手填分區」是**源頭欄（黃底可填）**，
     //   在公式分區才是衍生欄（灰底鎖死）。把 ATOM 的標時鎖成公式＝缺陷。
     if(c==='standard_time' && stdSrc==='manual') m={t:m.t,k:'src',w:m.w};
-    if(m.k==='der'){
+    if(m.k==='val'){
+      // ★取值欄（F-051）：值來自另一張表（排程表），畫面只顯示、不可填、也**不參與 recalc**。
+      //   ★不顯示 0：未匯入／未確認／多值一律「—」（F-026-4）。
+      h+='<td class="mp-cell">'+derInput(DER_CLASS[c]||('v-'+c), z, s, r[c],
+            '生産目標＝排程表取值（部門+ART），不是 3600÷標時，也不能手改')+'</td>';
+    }else if(m.k==='der'){
       h+='<td class="mp-cell">'+derInput(DER_CLASS[c]||('d-'+c), z, s, r[c==='standard_time'?'standard_time_calc':c],
             c==='theory_operators'?'理論人數＝公式算的，不能手改':'')+'</td>';
     }else{
@@ -275,7 +299,10 @@ function zoneTable(z){
   // ★F-026-3：常駐一行空白新增列，淡色 placeholder 提示；**不另設「新增」按鈕**
   //   （F-015 一功能一入口）。isNew=true → 不帶寬放預設值，否則整列永遠「有值」而被存出鬼列。
   const nx=rows.length? Math.max(...rows.map(r=>r.seq))+1 : 1;
-  h+=rowHtml(z.zone,{seq:nx},cols,posts,z.std_source,true);
+  // ★F-051：生産目標是 **Model + ART 層**的取值（鍵＝部門+ART），不隨「哪一道」而變 ——
+  //   空白新增列也要看得到它，否則員工在新列上會看到「—」而以為這一道沒有生産目標。
+  h+=rowHtml(z.zone,{seq:nx,production_target:(SHEET&&SHEET.production_target)},
+             cols,posts,z.std_source,true);
   h+='</tbody></table>';
   return h;
 }
@@ -311,7 +338,8 @@ function fmt(v){ return (v===null||v===undefined)?'—':(Math.round(v*1e6)/1e6);
 function cssq(s){ return String(s).replace(/"/g,'\\"'); }
 
 // ★源頭欄一改，衍生欄當場重算；實際人數一調，分區/段加總跟著變（活加總，不是寫死）。
-//   公式與後端同一條：標時=正常×(1+寬放/100)；生産目標=3600÷標時；理論人數=標時÷(3600÷EOLR)。
+//   公式與後端同一條：標時=正常×(1+寬放/100)；理論人數=標時÷(3600÷EOLR)。
+//   ★生産目標**不在這裡算**（F-051：排程表取值，鍵=部門+ART）。
 // ★三套算法各走各的（C-007b／地基版 _rowStd 原邏輯）：
 //   裁斷機分區 → 刀數公式 3600÷刀÷層×件÷連刀
 //   其餘裁斷區 → 手填標時（源頭欄）
@@ -345,9 +373,13 @@ function recalc(){
       const ap=apRaw===''?10:parseFloat(apRaw);
       if(nt!==null&&!isNaN(ap)&&ap>=0) st=nt*(1+ap/100);
     }
-    const stOut=q('input.st-out'), tgOut=q('input.tg-out'), thOut=q('input.th-out');
+    const stOut=q('input.st-out'), thOut=q('input.th-out');
     if(stOut) stOut.value = st==null?'—':(Math.round(st*1e6)/1e6);
-    if(tgOut) tgOut.value = (st&&st>0)?(Math.round((3600/st)*1e6)/1e6):'—';
+    // ★F-051（錯二②③）：**生産目標不在這裡算**。它是排程表取值（鍵＝部門+ART），
+    //   由 load() 從 API 帶進來就固定在那，不隨標時重算。
+    //   先前這裡是 `tgOut.value = 3600/st` —— 那條公式已作廢；留著會讓畫面
+    //   一邊顯示排程表的值、一邊被改標時時覆蓋成 3600÷標時（安靜地變回錯的）。
+    //   ★也不得在這裡補 0：沒匯入／沒確認就是「—」。
     const th = st==null?null:(st/div);
     if(thOut) thOut.value = th==null?'—':(Math.round(th*1e6)/1e6);
     if(th!=null){ zTh[z]=(zTh[z]||0)+th; segTh+=th; }

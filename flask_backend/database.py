@@ -1856,22 +1856,31 @@ def get_zone_cols(segment, zone):
         #   getZoneCols 的精簡三欄在裁斷段結構上不生效。故此處按 type 分支，
         #   不按 MACHINE_ZONES 集合（集合分不出 M 與 E，會同時弄丟 M 的理論人數
         #   並給 E 多塞三欄；C-007c 地基對照實得）。
+        # ★錯二②③（Jim 2026-08-03）：**裁斷四個分區欄組一律補回「生産目標」欄**。
+        #   F-049 當初把裁斷段的生産目標拿掉，理由是「生産目標 ＝ 3600 ÷ 標時，
+        #   對走刀數公式的裁斷機無意義」。而 F-051 已把生産目標改判為
+        #   **排程表取值（鍵 ＝ 部門 + ART）**，不是 3600÷標時 —— F-049 的理由隨之消失。
+        #   ∴ 它是**取值欄**不是計算欄，每段每分區都該有。F-003 的十一欄本來就含生産目標。
+        #   ★F-049 條文不刪（地基檔只准 append），但其「裁斷段沒有這一欄」一句
+        #     以 Jim 2026-08-03 本條指示與 F-051 為準，不再適用。
         ty = CUTTING_ZONE_TYPE.get(zone, 'A')
         if ty == 'A':
             # _cutHead type A（Task H-1：連刀在層數左邊）
             return ['mat_cat', 'part_name', 'interlock_cut', 'layers_per_cut',
                     'qty_per_pair', 'cut_per_hour', 'standard_time',
-                    'theory_operators', 'actual_operators']
+                    'production_target', 'theory_operators', 'actual_operators']
         if ty in ('B', 'C', 'D'):
             # _cutHead 的 CV/CE/CZ 欄組（無連刀、無刀數/H）
             return ['mat_cat', 'part_name', 'layers_per_cut', 'qty_per_pair',
-                    'standard_time', 'theory_operators', 'actual_operators']
-        if ty == 'M':
-            # _cutHead type M 裁斷手工：流程名稱｜標時(手工)｜理論人數(公式)｜要求人數
-            return ['process_name', 'standard_time',
+                    'standard_time', 'production_target',
                     'theory_operators', 'actual_operators']
-        # _cutHead 的 else 分支＝type E（移印/轉印）：材料類別｜部件名稱｜標時｜理論人數
-        return ['mat_cat', 'part_name', 'standard_time', 'theory_operators']
+        if ty == 'M':
+            # _cutHead type M 裁斷手工：流程名稱｜標時(手工)｜生産目標｜理論人數(公式)｜要求人數
+            return ['process_name', 'standard_time', 'production_target',
+                    'theory_operators', 'actual_operators']
+        # _cutHead 的 else 分支＝type E（移印/轉印）：材料類別｜部件名稱｜標時｜生産目標｜理論人數
+        return ['mat_cat', 'part_name', 'standard_time',
+                'production_target', 'theory_operators']
     # Task L：STF 段欄位組與 assembly 完全一致（不另立 STF 版本）——地基版原註
     if segment in ('stitching', 'assembly', 'stf'):
         return ['process_name', 'equipment_type', 'normal_time', 'allowance_pct',
@@ -1976,9 +1985,13 @@ def ie_row_derive(row, eolr, segment=None, zone=None):
         # 舊呼叫端沒有分區資訊時維持原行為（針車那條），不改變既有語意。
         ap_eff = DEFAULT_ALLOWANCE_PCT if ap is None else float(ap)
         st = float(nt) * (1.0 + ap_eff / 100.0)
+    # ★F-051（中樞 2026-08-03 裁定）：**生産目標 ＝ 排程表取值（鍵 ＝ 部門 + ART）**，
+    #   先前各處寫的「生産目標 ＝ 3600 ÷ 標準時間」**作廢**。
+    #   ∴ 這裡不再算它 —— 它不是這一列的衍生欄，是另一張表（`ds04_orders.per_hour_output`）
+    #   的取值。鍵保留（相容既有呼叫端）但**永遠是 None**；真值由
+    #   `production_target_for_model()` 取、在 `get_model_ie_sheet()` 貼上去。
+    #   ★不算 ≠ 補 0：排程表沒匯入／沒確認就是 None，畫面顯示「—」（F-026-4）。
     out = {'standard_time_calc': st, 'target_output': None, 'theory_operators': None}
-    if st:
-        out['target_output'] = 3600.0 / st
     if st is not None:
         out['theory_operators'] = st / (3600.0 / _coerce_eolr(eolr))
     return out
@@ -2104,6 +2117,62 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user=''):
         conn.close()
 
 
+def production_target_for_model(model_id):
+    """該 Model 的**生産目標**（F-051：排程表取值，鍵 ＝ 部門 + ART）。
+
+    來源 ＝ `ds04_orders.per_hour_output`（畫面 `/ds04` 的 `#fPerHour` 欄）。
+    「已確認」＝ 排程表確認視窗按過（`#btnConfirm` → `toggleLock` → `ds04_lock` 有列）。
+
+    回 {'value': float|None, 'state': str, 'detail': [...], 'note': str}
+      state ＝ `ok` / `not_imported` / `not_confirmed` / `ambiguous`
+
+    ★三條硬規則（Jim 2026-08-03）：
+      1. **排程表未匯入或未確認 → 顯示「—」**，不顯示 0、不算公式。
+         「還沒有這個數字」與「這個數字是 0」是兩件事，混在一起沒有人會發現。
+      2. 同一 ART 在**不同部門可有不同生産目標**（F-051）。這個 Model 底下的 ART
+         若在排程表上撈到**多個不同值**，回 `ambiguous` 並把 (部門, ART, 值) 逐筆列出，
+         **不取第一筆、不取平均、不硬挑** —— 硬挑會憑空生出一個看起來正常的數字，
+         而看起來正常的錯誤沒有人會發現（同 `split_legacy_mp_to_models` 的處置）。
+      3. IE 表**不因此存下任何月度資料**（F-062：月度資料一律不得寫回 IE 表）——
+         本函式是**讀取時取值**，一格都不落庫。
+    """
+    conn = get_conn()
+    try:
+        have = {r['name'] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name IN ('ds04_orders','ds04_lock','ob_articles')")}
+        if not {'ds04_orders', 'ds04_lock', 'ob_articles'} <= have:
+            return {'value': None, 'state': 'not_imported', 'detail': [],
+                    'note': '此庫還沒有排程表（缺 %s）'
+                            % '、'.join(sorted({'ds04_orders', 'ds04_lock',
+                                                'ob_articles'} - have))}
+        confirmed = conn.execute('SELECT COUNT(*) FROM ds04_lock').fetchone()[0] > 0
+        arts = [r['art'] for r in conn.execute(
+            'SELECT art FROM ob_articles WHERE model_id=?', (model_id,))]
+        if not arts:
+            return {'value': None, 'state': 'not_imported', 'detail': [],
+                    'note': '這個 Model 底下還沒有 ART，排程表無從對應'}
+        q = ('SELECT dept, art, per_hour_output FROM ds04_orders '
+             ' WHERE per_hour_output IS NOT NULL AND COALESCE(is_deleted,0)=0 '
+             '   AND UPPER(TRIM(art)) IN (%s)' % ','.join('?' * len(arts)))
+        rows = [dict(r) for r in conn.execute(q, [a.strip().upper() for a in arts])]
+    finally:
+        conn.close()
+    if not rows:
+        return {'value': None, 'state': 'not_imported', 'detail': [],
+                'note': '排程表還沒有這些 ART 的小時排量（生産目標）'}
+    if not confirmed:
+        return {'value': None, 'state': 'not_confirmed', 'detail': rows,
+                'note': '排程表還沒按過「確認本月資料」—— 未確認的數字不往 IE 表帶'}
+    vals = sorted({float(r['per_hour_output']) for r in rows})
+    if len(vals) > 1:
+        return {'value': None, 'state': 'ambiguous', 'detail': rows,
+                'note': '這個 Model 底下的 ART 在排程表上有 %d 個不同的生産目標'
+                        '（F-051：同一 ART 在不同部門可不同）—— 逐筆列出，不硬挑一個'
+                        % len(vals)}
+    return {'value': vals[0], 'state': 'ok', 'detail': rows, 'note': ''}
+
+
 def get_model_ie_sheet(model_id, eolr, segment):
     """畫面 B 一個段頁籤要畫的東西：分區 → 道，每道帶 IE 秒與**算出來的** MP。
 
@@ -2118,6 +2187,8 @@ def get_model_ie_sheet(model_id, eolr, segment):
     if seg not in IE_SEGMENTS:
         return {'ok': False, 'error': '段別不合法（實得 %r）' % (segment,)}
     div = mp_divisor(e)
+    # ★F-051：生産目標 ＝ 排程表取值，**整個 Model 取一次**（鍵是 部門+ART，不是每一道）。
+    pt = production_target_for_model(model_id)
     conn = get_conn()
     try:
         rows = conn.execute(
@@ -2164,7 +2235,10 @@ def get_model_ie_sheet(model_id, eolr, segment):
                 'actual_operators': ac,                 # ★人工判斷欄
                 # 衍生欄（讀取時算，不落庫）
                 'standard_time_calc': d['standard_time_calc'],
-                'target_output': d['target_output'],
+                # ★F-051：生産目標是**取值欄**（排程表 ds04_orders.per_hour_output），
+                #   不是 3600÷標時。未匯入／未確認／多值 → None，畫面顯示「—」。
+                'production_target': pt['value'],
+                'target_output': pt['value'],      # 舊欄名保留（相容既有畫面/測試）
                 'theory_operators': th,
             }
             # C-007 補回的欄，逐欄帶出（畫面依 zcols 決定畫哪些，不由版面決定）
@@ -2226,6 +2300,12 @@ def get_model_ie_sheet(model_id, eolr, segment):
                     'zone_mp': round(z_theory, 6)})     # 舊欄名保留（相容既有畫面/測試）
     return {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
             'divisor': div, 'zones': out,
+            # ★F-051：生産目標的來源與狀態一起回去，畫面才說得出「為什麼是 —」
+            #   （未匯入／未確認／多值），而不是讓人以為系統壞了。
+            'production_target': pt['value'],
+            'production_target_state': pt['state'],
+            'production_target_note': pt['note'],
+            'production_target_detail': pt['detail'],
             'seg_theory': round(seg_theory, 6),
             'seg_ie_sec': round(seg_ie_sec, 6),
             # ★段實際人數 ＝ 各筆實際人數的**活加總**（不落庫、不寫死、不取第一筆）
