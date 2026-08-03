@@ -195,14 +195,36 @@ def main():
                         # ★C-007b 後欄位隨分區走：cutting 沒有「正常時間」欄（手填標時／刀數公式），
                         #   stitching/assembly 才有 正常時間+寬放。各段用各段真正的源頭欄填，
                         #   母本數字不變，且仍是**分成 4 道各自輸入再加總**。
-                        if segk == 'cutting':
-                            box = pg.locator('input.s-standard_time')
-                            for j, sv in enumerate(secs):
-                                box.nth(j).fill(str(sv))
-                        else:
-                            nts = pg.locator('input.nt'); aps = pg.locator('input.ap')
-                            for j, sv in enumerate(secs):
-                                nts.nth(j).fill(str(sv)); aps.nth(j).fill('0')
+                        # ★D-F047-03 修復後：空分區**只有一行**空白新增列（先前每個空分區
+                        #   憑空多畫一列假的既有列，這裡才剛好有第 3、第 4 個位置可填）。
+                        #   改成照真人流程：填當下可用的空白列，填滿了就存檔讓系統再長出來。
+                        #   ★成型段只有 2 個分區，4 道一定要分兩輪才填得完。
+                        cls = 's-standard_time' if segk == 'cutting' else 'nt'
+                        remain = list(secs)
+                        for _round in range(6):
+                            if not remain:
+                                break
+                            news = pg.locator('tr[data-newrow="1"]')
+                            placed = 0
+                            for k in range(news.count()):
+                                if not remain:
+                                    break
+                                tr = news.nth(k)
+                                inp = tr.locator('input.%s' % cls)
+                                if inp.count() == 0:      # 該分區沒有這個源頭欄（如裁斷機走刀數公式）
+                                    continue
+                                inp.first.fill(str(remain.pop(0)))
+                                ap = tr.locator('input.ap')
+                                if ap.count():
+                                    ap.first.fill('0')
+                                placed += 1
+                            if remain:
+                                if not placed:
+                                    break
+                                pg.locator('#btn-save').click(); pg.wait_for_timeout(1400)
+                        ck('g-%s-%s-%d 四道全部填得進去（空白新增列夠用）'
+                           % (mk, segk, eolr), not remain,
+                           '還沒填完的：%s' % remain if remain else '4/4 填完')
                         pg.wait_for_timeout(350)
                         if mk == '100-1' and eolr == 60 and segk == 'cutting':
                             live = pg.locator('#seg-mp').inner_text()

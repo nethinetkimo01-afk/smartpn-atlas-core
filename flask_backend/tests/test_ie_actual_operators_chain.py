@@ -176,11 +176,35 @@ def main():
                     pg.locator('#tab-%s' % segk).click(); pg.wait_for_timeout(900)
                     plan = PLAN[segk]
                     # ★每筆分別打進**不同分區的不同列**（多筆、各異、有小數）
-                    nts = pg.locator('input.nt'); aps = pg.locator('input.ap')
-                    acs = pg.locator('input.ac'); parts = pg.locator('input.pn')
-                    for j, (nt, ap, ac) in enumerate(plan):
-                        parts.nth(j).fill('工序%d' % (j + 1))
-                        nts.nth(j).fill(str(nt)); aps.nth(j).fill(str(ap)); acs.nth(j).fill(str(ac))
+                    # ★D-F047-03 修復後：空分區**只有一行**空白新增列（先前每個空分區憑空
+                    #   多畫一列假的既有列，這裡才剛好有第 3 個位置可填）。改成照真人流程：
+                    #   填當下可用的空白列，填滿了就存檔讓系統再長出來。
+                    #   ★成型段只有 2 個分區，3 筆一定要分兩輪。針車段 4 個分區，
+                    #     3 筆一輪填得完 → 下方「未按儲存」的即時算斷言不受影響。
+                    remain = list(enumerate(plan))
+                    for _round in range(6):
+                        if not remain:
+                            break
+                        news = pg.locator('tr[data-newrow="1"]')
+                        placed = 0
+                        for k in range(news.count()):
+                            if not remain:
+                                break
+                            tr = news.nth(k)
+                            if tr.locator('input.nt').count() == 0:
+                                continue
+                            j, (nt, ap, ac) = remain.pop(0)
+                            tr.locator('input.pn').first.fill('工序%d' % (j + 1))
+                            tr.locator('input.nt').first.fill(str(nt))
+                            tr.locator('input.ap').first.fill(str(ap))
+                            tr.locator('input.ac').first.fill(str(ac))
+                            placed += 1
+                        if remain:
+                            if not placed:
+                                break
+                            pg.locator('#btn-save').click(); pg.wait_for_timeout(1400)
+                    ck('前置 %s／EOLR %d：%d 筆全部填得進去' % (seglab, eolr, len(plan)),
+                       not remain, '沒填完的 %d 筆' % len(remain) if remain else '%d/%d' % (len(plan), len(plan)))
                     pg.wait_for_timeout(400)
                     if eolr == 60 and segk == 'stitching':
                         # 還沒按儲存，畫面就要把整條鏈算出來

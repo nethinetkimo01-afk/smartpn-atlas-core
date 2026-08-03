@@ -309,6 +309,9 @@ def main():
                 pe.wait_for_timeout(400)
                 v1 = r0.locator('input.st-out').input_value()
                 ck('E-5 裁斷機連刀=1 → 標時 39600（真填真算）', abs(float(v1) - 39600) < 1e-6, v1)
+                # ★D-F047-03 修復後：空分區**只有一行**空白新增列（先前憑空多畫一列假的既有列）。
+                #   要填第二道，就照真人流程：先存檔，系統才再長出下一行空白新增列。
+                pe.locator('#btn-save').click(); pe.wait_for_timeout(1400)
                 r1 = pe.locator(cut).nth(1)
                 r1.locator('input.part').fill('鞋面B')
                 r1.locator('input.lay').fill('1'); r1.locator('input.qty').fill('11')
