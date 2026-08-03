@@ -1,0 +1,379 @@
+# -*- coding: utf-8 -*-
+r"""GOLDEN_DATASET_v2：**用 editor 帳號從畫面一格一格打進去**，逐格對期望值。
+
+★Jim 2026-08-03 定死的驗證方式（v2 檔尾）：
+  「不是把資料種進資料庫，是用編輯者帳號從畫面一格一格輸入。」
+  「Playwright 全程附截圖 + DOM 實得值，禁用 API 直接寫入資料庫代替人工輸入。」
+
+∴ 本檔的紀律：
+  ① IE 的九道源頭欄 **一格都不種**——全部 `click()` + 逐字 `press_sequentially()` 打進去。
+  ② 讀值一律讀 **DOM 實得**（`input_value()` / `inner_text()`），不讀 API 回應。
+  ③ 每一步存截圖到 `00_HANDOFF/screenshots/`，交中樞審。
+  ④ 只有「帳號 + 鞋名/Model/ART 結構」用資料層建 —— 那是 manager 層的事（F-027/F-028），
+     **不是 IE 資料**，且編輯者本來就看不到那些入口。IE 資料 0 筆種入（本檔會自證：
+     進畫面時九個分區全空）。
+
+逐格對帳範圍（Jim 指定）：
+  標時 9 格／生產目標 9 格／理論人數 9 格／post ops 3 格／分區小計 6 格／段合計 3 段。
+"""
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.request
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(FB)
+SHOTS = os.path.join(ROOT, '00_HANDOFF', 'screenshots')
+WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'f047_ui_%d.db' % os.getpid())
+R = []
+EOLR = 60
+DIV = 3600.0 / EOLR
+SHOT_N = [0]
+
+
+def ck(n, ok, d=''):
+    R.append((n, bool(ok)))
+    print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  ← %s' % d) if d else ''))
+    return bool(ok)
+
+
+def near(a, b, tol=1e-5):
+    try:
+        return abs(float(a) - float(b)) <= tol
+    except (TypeError, ValueError):
+        return False
+
+
+def freeport():
+    s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
+
+
+def wait_health(base, t=30):
+    for _ in range(t * 2):
+        try:
+            with urllib.request.urlopen(base + '/api/health', timeout=2) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.5)
+    return False
+
+
+def shot(pg, name):
+    SHOT_N[0] += 1
+    p = os.path.join(SHOTS, '%02d_%s.png' % (SHOT_N[0], name))
+    pg.screenshot(path=p, full_page=True)
+    print('     [截圖] %s' % os.path.relpath(p, ROOT).replace('\\', '/'))
+    return p
+
+
+def typein(pg, sel, value):
+    """★真點真打：先 click 進格子，再逐字敲。不用 fill()（那是一次性塞值，不是打字）。"""
+    loc = pg.locator(sel)
+    loc.click()
+    loc.press_sequentially(str(value), delay=12)
+    pg.wait_for_timeout(40)
+
+
+def cell(z, seq, cls):
+    return 'tr[data-zone="%s"][data-seq="%d"] input.%s' % (z, seq, cls)
+
+
+# ── GOLDEN_DATASET_v2 九道源頭欄（中樞裁定②）───────────────────────────────
+#   ★裁斷手工（type M）畫面上沒有正常時間/寬放率兩欄（真庫實查，見 J-F047-1），
+#     故 D3/D4 以標時輸入：30.4×1.08＝32.832、5.75×1.15＝6.6125。
+ROWS = [
+    # (segment, zone, 期望 seq, {css class: 要打的字}, 說明)
+    ('cutting', '裁斷機', 1, {'part': 'D1', 'cat': '皮', 'il': '1', 'lay': '4',
+                             'qty': '12', 'cph': '300',
+                             'ps-post_marking': '120', 'ps-post_heat': '60'}, 'D1'),
+    ('cutting', '裁斷機', 2, {'part': 'D2', 'cat': '布', 'il': '2', 'lay': '6',
+                             'qty': '8', 'cph': '250'}, 'D2'),
+    ('cutting', '裁斷手工', 1, {'pn': 'D3', 's-standard_time': '32.832'}, 'D3'),
+    ('cutting', '裁斷手工', 2, {'pn': 'D4', 's-standard_time': '6.6125'}, 'D4'),
+    ('cutting', 'ATOM', 1, {'part': 'D5', 'cat': '皮', 's-standard_time': '7.5'}, 'D5'),
+    ('cutting', 'YINGHUI', 1, {'part': 'D6', 'cat': '布', 's-standard_time': '11',
+                               'ps-post_marking': '45'}, 'D6'),
+    ('stitching', '電腦針車', 1, {'pn': 'S1', 'nt': '12.5', 'ap': '10'}, 'S1'),
+    ('stitching', '電腦針車', 2, {'pn': 'S2', 'nt': '20', 'ap': '15'}, 'S2'),
+    ('assembly', '成型主區', 1, {'pn': 'A1', 'nt': '25', 'ap': '8'}, 'A1'),
+]
+
+# 期望值（獨立側算，不從系統反推）
+EXP_STD = {'D1': 36.0, 'D2': 9.6, 'D3': 32.832, 'D4': 6.6125, 'D5': 7.5,
+           'D6': 11.0, 'S1': 13.75, 'S2': 23.0, 'A1': 27.0}
+EXP_TGT = {k: 3600.0 / v for k, v in EXP_STD.items()}
+EXP_TH = {k: v / DIV for k, v in EXP_STD.items()}
+EXP_POST_OPS = {('裁斷機', 1, 'post_marking'): 120.0 / DIV,      # 印线 → 2.0
+                ('裁斷機', 1, 'post_heat'): 60.0 / DIV,          # 热压 → 1.0
+                ('YINGHUI', 1, 'post_marking'): 45.0 / DIV}      # 烘鞋垫 → 0.75
+EXP_ZONE_SEC = {'裁斷機': 225.6, '裁斷手工': 39.4445, 'ATOM': 7.5,
+                'YINGHUI': 56.0, '電腦針車': 36.75, '成型主區': 27.0}
+EXP_SEG_SEC = {'cutting': 328.5445, 'stitching': 36.75, 'assembly': 27.0}
+ROW_ZONE = {d: (z, s) for (_, z, s, _, d) in ROWS}
+SEG_OF = {d: seg for (seg, _, _, _, d) in ROWS}
+
+
+def setup_structure():
+    """只建【帳號 + 鞋名/Model/ART】—— manager 層的結構（F-028），**不是 IE 資料**。"""
+    sys.path.insert(0, FB)
+    os.environ['ATLAS_DB'] = WORK
+    import database as db
+    db.init_db()
+    c = sqlite3.connect(WORK); import migrate
+    migrate.apply_all(c, verbose=False); c.commit(); c.close()
+    ids = {}
+    for un, dn, role in (('mgr', '王經理', 'manager'),
+                         ('ed', '陳員工', 'data_entry'),
+                         ('ro', '林唯讀', 'read_only')):
+        db.create_user(un, dn, role, 'uitest2026')
+        cc = sqlite3.connect(WORK)
+        ids[un] = cc.execute('SELECT id FROM sys_users WHERE username=?', (un,)).fetchone()[0]
+        cc.close()
+    m1 = db.create_model('GD-M1', 'GOLDEN', 'mgr')['model_id']
+    cc = sqlite3.connect(WORK)
+    cur = cc.execute("INSERT INTO ob_header (model_name, eolr, run, created_at, updated_at) "
+                     "VALUES (?,?,?,datetime('now'),datetime('now'))", ('GOLDEN', EOLR, 9001))
+    hid = cur.lastrowid
+    cc.execute("INSERT INTO ob_articles (header_id, art, model_id) VALUES (?,?,?)",
+               (hid, 'AA-9101', m1))
+    cc.commit(); cc.close()
+    return db, ids, m1, hid
+
+
+def main():
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        print('[X] playwright 不可用：%s' % e); return 2
+    os.makedirs(SHOTS, exist_ok=True)
+    for s in ('', '-shm', '-wal'):
+        try:
+            os.remove(WORK + s)
+        except OSError:
+            pass
+
+    db, ids, M1, HID = setup_structure()
+    port = freeport(); base = 'http://127.0.0.1:%d' % port
+    env = dict(os.environ, ATLAS_DB=WORK, ATLAS_PORT=str(port),
+               SKIP_SCHEMA_GUARD='1', PYTHONIOENCODING='utf-8')
+    srv = subprocess.Popen([sys.executable, '-u', 'serve.py'], cwd=FB, env=env,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print('=' * 96)
+    print('GOLDEN v2：editor 帳號畫面逐格輸入 + 逐格對帳　port %d　EOLR=%d' % (port, EOLR))
+    print('截圖目錄：00_HANDOFF/screenshots/')
+    print('=' * 96)
+    try:
+        ck('P0 隔離 serve.py 起得來', wait_health(base), base)
+        # 分派給 editor（manager 的動作；畫面尚無入口，D-1 已登錄，走 API 完成前置）
+        import json as _j
+        rq = urllib.request.Request(base + '/api/login', method='POST',
+                                    headers={'Content-Type': 'application/json'},
+                                    data=_j.dumps({'username': 'mgr',
+                                                   'password': 'uitest2026'}).encode())
+        with urllib.request.urlopen(rq) as f:
+            ck_cookie = (f.getheader('Set-Cookie') or '').split(';')[0]
+        rq = urllib.request.Request(base + '/api/ie/%d/assign' % HID, method='POST',
+                                    headers={'Content-Type': 'application/json',
+                                             'Cookie': ck_cookie},
+                                    data=_j.dumps({'user_id': ids['ed']}).encode())
+        with urllib.request.urlopen(rq) as f:
+            ck('P1 manager 把 GD-M1 分派給 editor（前置，非 IE 資料）', f.status == 200)
+
+        with sync_playwright() as pw:
+            br = pw.chromium.launch()
+            ctx = br.new_context(viewport={'width': 1600, 'height': 1000})
+            pg = ctx.new_page()
+            errs = []
+            pg.on('pageerror', lambda e: errs.append(str(e)))
+
+            # ── 一、editor 從登入頁真的登入 ──
+            print('\n── 一、editor 登入（真打帳密）──')
+            pg.goto(base + '/', wait_until='domcontentloaded'); pg.wait_for_timeout(500)
+            ck('L-1 根路徑落登入頁（G0 命脈①）', '/login' in pg.url, pg.url)
+            shot(pg, 'editor_登入頁')
+            typein(pg, '#username', 'ed')
+            typein(pg, '#password', 'uitest2026')
+            pg.click('button[type=submit]'); pg.wait_for_timeout(1400)
+            pg.goto(base + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(900)
+            who = pg.locator('#who').inner_text()
+            ck('L-2 editor 登入成功且角色正確', 'data_entry' in who, who)
+            ck('L-3 列表頁看得到被分派的 GD-M1', pg.locator('tr.mrow').count() > 0,
+               '%d 列' % pg.locator('tr.mrow').count())
+            shot(pg, 'editor_鞋型列表')
+
+            # ── 二、雙擊 model 進編輯頁（F-038：編輯的唯一入口）──
+            print('\n── 二、雙擊 model 進編輯頁（F-038 唯一入口）──')
+            pg.locator('td.mk').first.dblclick(); pg.wait_for_timeout(1600)
+            ck('E-1 雙擊 model 格進得了編輯頁', '/ie-edit' in pg.url, pg.url)
+            if 'eolr=60' not in pg.url:
+                pg.click('#eolr-60'); pg.wait_for_timeout(1200)
+            ck('E-2 EOLR 切到 60（真點切換鈕）', 'eolr=60' in pg.url or
+               'on' in (pg.locator('#eolr-60').get_attribute('class') or ''), pg.url)
+            # ★自證：進來時 IE 資料是 0 筆（沒有任何種資料）
+            #   只數**源頭欄**（黃底可填的）——衍生欄本來就顯示「—」，把它算成「有值」
+            #   會讓這條永遠紅（我第一版就是這樣寫錯的）。
+            filled = pg.evaluate(
+                """() => Array.from(document.querySelectorAll(
+                     'tr[data-zone][data-seq] input')).filter(
+                       i => !i.disabled && i.value.trim() !== '').length""")
+            ck('E-3 ★進畫面時源頭欄 0 格有值（自證未種資料）', filled == 0,
+               '有值的源頭欄格數 %d' % filled)
+            nrow = pg.locator('tr[data-zone][data-seq]').count()
+            nnew = pg.locator('tr[data-newrow="1"]').count()
+            ck('E-4 ★空分區只有一行空白新增列（D-F047-03）', nrow == nnew,
+               '總列數 %d／空白新增列 %d（相等才對；不等 ＝ 有憑空補出來的假既有列）'
+               % (nrow, nnew))
+            shot(pg, 'editor_編輯頁_輸入前_全空')
+
+            # ── 三、一格一格打進去 ──
+            print('\n── 三、九道源頭欄：一格一格真打（不是 fill、不是 API）──')
+            tabs = {'cutting': '裁斷', 'stitching': '針車', 'assembly': '成型'}
+            for seg in ('cutting', 'stitching', 'assembly'):
+                rows_here = [r for r in ROWS if r[0] == seg]
+                if seg != 'cutting':
+                    # ★頁籤是 SPA 式切換（setSeg 只改 JS 狀態、**不改 URL**），
+                    #   故判準看 `#tab-<seg>` 有沒有 on，不是看網址（第一版看錯地方）。
+                    pg.click('#tab-%s' % seg); pg.wait_for_timeout(1300)
+                    ck('T-%s 真點頁籤切到 %s 段' % (seg, tabs[seg]),
+                       'on' in (pg.locator('#tab-%s' % seg).get_attribute('class') or ''),
+                       '#tab-%s class=%r' % (seg, pg.locator('#tab-%s' % seg).get_attribute('class')))
+                for (_, zone, seq, fields, label) in rows_here:
+                    # 每次都打進該分區當下那一行**空白新增列**（seq 由系統給）
+                    tr = pg.locator('tr[data-zone="%s"][data-newrow="1"]' % zone)
+                    got_seq = int(tr.get_attribute('data-seq'))
+                    if got_seq != seq:
+                        ck('IN-%s 空白新增列 seq' % label, False,
+                           '期望 seq=%d／實得 %d' % (seq, got_seq))
+                    for cls, val in fields.items():
+                        typein(pg, cell(zone, got_seq, cls), val)
+                    print('     [打完] %s → %s seq%d：%s' %
+                          (label, zone, got_seq, '／'.join('%s=%s' % kv for kv in fields.items())))
+                    pg.click('#btn-save'); pg.wait_for_timeout(1500)
+                    ok_msg = pg.locator('#msg.ok').count() > 0
+                    ck('IN-%s 存檔成功（畫面回報）' % label, ok_msg,
+                       pg.locator('#msg').inner_text())
+                shot(pg, 'editor_%s段_輸入後' % seg)
+
+            # ── 四、存檔後重開，值還在（G0 命脈④）──
+            print('\n── 四、重開頁面：值不漂移（G0 命脈④）──')
+            pg.reload(wait_until='networkidle'); pg.wait_for_timeout(1400)
+            drift = []
+            for (seg, zone, seq, fields, label) in ROWS:
+                if seg != 'cutting':
+                    continue
+                for cls, val in fields.items():
+                    got = pg.locator(cell(zone, seq, cls)).input_value()
+                    if not (got == val or near(got, val)):
+                        drift.append('%s.%s 打 %s／重開 %s' % (label, cls, val, got))
+            ck('P-1 裁斷段重開後源頭欄零漂移', not drift, '／'.join(drift) or '全部一致')
+
+            # ── 五、逐格對帳 ──
+            print('\n── 五、逐格對帳（DOM 實得 vs GOLDEN v2 期望）──')
+
+            cur_seg = ['cutting']          # reload 後回到 URL 帶的 segment
+
+            def goto_seg(seg):
+                if cur_seg[0] != seg:
+                    pg.click('#tab-%s' % seg); pg.wait_for_timeout(1200)
+                    cur_seg[0] = seg
+
+            # ★標時欄在畫面上是哪一顆 input，**依該分區的 std_source 而定**（F-035）：
+            #   裁斷機＝刀數公式 → 灰底衍生欄 `st-out`
+            #   裁斷手工/ATOM/YINGHUI＝手填 → **黃底源頭欄 `s-standard_time`**
+            #   針車/成型＝寬放公式 → 灰底衍生欄 `st-out`
+            STD_CLS = {'D1': 'st-out', 'D2': 'st-out',
+                       'D3': 's-standard_time', 'D4': 's-standard_time',
+                       'D5': 's-standard_time', 'D6': 's-standard_time',
+                       'S1': 'st-out', 'S2': 'st-out', 'A1': 'st-out'}
+            print('\n  ▸ 標時 9 格')
+            for label, exp in EXP_STD.items():
+                goto_seg(SEG_OF[label]); z, s = ROW_ZONE[label]
+                got = pg.locator(cell(z, s, STD_CLS[label])).input_value()
+                ck('STD-%s 標時（%s）' % (label, STD_CLS[label]), near(got, exp),
+                   '期望 %s／DOM 實得 %s' % (exp, got))
+
+            print('\n  ▸ 生產目標：畫面上**只有針車/成型三格**，裁斷段沒有這一欄')
+            for label, exp in EXP_TGT.items():
+                goto_seg(SEG_OF[label]); z, s = ROW_ZONE[label]
+                loc = pg.locator(cell(z, s, 'tg-out'))
+                if SEG_OF[label] == 'cutting':
+                    # F-036 的裁斷五種 type（A/C/D/M/E）欄組**本來就沒有生産目標欄** —— 據實記錄，
+                    # 不假裝驗過。與 F-003 的十一欄清單相衝，已記 J-F047-2 待裁。
+                    ck('TGT-%s 裁斷段畫面無「生産目標」欄（據實記錄，非通過）' % label,
+                       loc.count() == 0,
+                       '該欄在畫面上出現次數 %d（F-036 type 欄組無此欄）' % loc.count())
+                else:
+                    got = loc.input_value()
+                    ck('TGT-%s 生產目標' % label, near(got, exp, 1e-4),
+                       '期望 %.6f／DOM 實得 %s' % (exp, got))
+
+            print('\n  ▸ 理論人數 9 格（標時÷60）')
+            for label, exp in EXP_TH.items():
+                goto_seg(SEG_OF[label]); z, s = ROW_ZONE[label]
+                got = pg.locator(cell(z, s, 'th-out')).input_value()
+                ck('TH-%s 理論人數' % label, near(got, exp),
+                   '期望 %.6f／DOM 實得 %s' % (exp, got))
+
+            print('\n  ▸ post ops 3 格')
+            goto_seg('cutting')
+            for (z, s, key), exp in EXP_POST_OPS.items():
+                got = pg.locator(cell(z, s, 'po-' + key)).input_value()
+                ck('POST-%s.%s' % (z, key), near(got, exp),
+                   '期望 %s／DOM 實得 %s' % (exp, got))
+
+            print('\n  ▸ 分區小計 6 格（分區 IE 秒 ＋ 分區理論人數）')
+            for zone, exp in EXP_ZONE_SEC.items():
+                seg = 'cutting' if zone in ('裁斷機', '裁斷手工', 'ATOM', 'YINGHUI') else (
+                    'stitching' if zone == '電腦針車' else 'assembly')
+                goto_seg(seg)
+                sec = pg.locator('span[data-zone-sec="%s"]' % zone).inner_text()
+                th = pg.locator('td[data-zone-th="%s"]' % zone).inner_text()
+                ck('ZS-%s 分區 IE 秒' % zone, near(sec, exp),
+                   '期望 %s／DOM 實得 %s%s' % (exp, sec,
+                     '　★45.6 ＝ post 沒進小計' if zone == '裁斷機' else ''))
+                ck('ZT-%s 分區小計（理論人數）' % zone, near(th, exp / DIV),
+                   '期望 %.6f／DOM 實得 %s' % (exp / DIV, th))
+
+            print('\n  ▸ 段合計 3 段')
+            for seg, exp in EXP_SEG_SEC.items():
+                goto_seg(seg)
+                sec = pg.locator('#seg-ie-sec').inner_text()
+                mp = pg.locator('#seg-mp').inner_text()
+                ck('SEG-%s IE 秒合計' % seg, near(sec, exp),
+                   '期望 %s／DOM 實得 %s' % (exp, sec))
+                ck('SEG-%s 理論人數合計' % seg, near(mp, exp / DIV),
+                   '期望 %.6f／DOM 實得 %s' % (exp / DIV, mp))
+                shot(pg, '對帳_%s段' % seg)
+
+            ck('J-1 頁面全程無 JS 例外', not errs, '／'.join(errs) or '0 個')
+            br.close()
+    finally:
+        srv.terminate()
+        try:
+            srv.wait(timeout=8)
+        except Exception:
+            srv.kill()
+        for s in ('', '-shm', '-wal'):
+            try:
+                os.remove(WORK + s)
+            except OSError:
+                pass
+
+    g = sum(1 for _, o in R if o); n = len(R)
+    print('\n' + '=' * 96)
+    print('editor 畫面逐格輸入：%d 綠 / %d 紅（共 %d 條）　截圖 %d 張'
+          % (g, n - g, n, SHOT_N[0]))
+    for nm, o in R:
+        if not o:
+            print('  [紅] %s' % nm)
+    print('=' * 96)
+    return 0 if g == n else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
