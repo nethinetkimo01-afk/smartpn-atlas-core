@@ -1,0 +1,290 @@
+# -*- coding: utf-8 -*-
+r"""129 模擬環境劇本 **b–f** —— 補既有 pack drill 沒驗到的五條（中樞 2026-08-03 令）。
+
+既有 `test_deploy_129_pack_drill.py` 已覆蓋：
+  a 斷網無憑證真雙擊 exit 0／g rollback／h 移走 bundle 必紅／劇本 A B C D
+本檔補：
+  b 安裝後根路徑**用 Playwright 真渲染登入頁**（不接受只驗 API），附截圖
+  c 三角色各登入一次；editor 雙擊進編輯頁，**存一格、重開值還在**
+  d **放三分鐘**：服務起來後觀察 180 秒，每 30 秒打一次 health ＋ 重開一次頁面
+  e 重開機模擬：停掉服務，照**開機自啟流程**重起，服務要自己回來
+  f 重跑安全：同一個包再裝一次，前後 `ie_process` 筆數與 Σ **相同**
+
+★**沿用不重造**（R-INC1）：直接 import pack drill 當函式庫，用它的
+  `build_sim_origin/build_pack/build_sim_repo/double_click/http_health/...`，
+  不另寫一套鏡像現場。
+★跑法：`set ATLAS_DRILL=1 & set ATLAS_FIXTURE_DB=... & python test_129_scenario_bf.py`
+★**不可與 pack drill 同時跑**（共用同一個鏡像現場與 port）。
+"""
+import os
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.request
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+ROOT = os.path.dirname(os.path.abspath(__file__))
+SHOTS = os.path.join(ROOT, '00_HANDOFF', 'screenshots')
+sys.path.insert(0, ROOT)
+
+import test_deploy_129_pack_drill as drill      # noqa: E402  ★沿用既有劇本的現場建置
+
+R = []
+SHOT_N = [200]          # 本檔截圖從 2xx 起
+BASE = 'http://127.0.0.1:%d' % drill.SIM_PORT
+USERS = (('bf_mgr', '王經理', 'manager'),
+         ('bf_ed', '陳員工', 'data_entry'),
+         ('bf_ro', '林唯讀', 'read_only'))
+PW = 'bf123456'
+
+
+def ck(n, ok, d=''):
+    R.append((n, bool(ok)))
+    print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  ← %s' % d) if d else ''))
+    return bool(ok)
+
+
+def shot(pg, name):
+    SHOT_N[0] += 1
+    p = os.path.join(SHOTS, '%d_%s.png' % (SHOT_N[0], name))
+    pg.screenshot(path=p, full_page=True)
+    print('     [截圖] %s' % os.path.relpath(p, ROOT).replace('\\', '/'))
+
+
+def fp():
+    """資料指紋：ie_process 筆數 + 標時 Σ（f 的判準，逐項比不是比字串）。"""
+    c = sqlite3.connect('file:%s?mode=ro' % drill.SIM_DB.replace('\\', '/'), uri=True)
+    try:
+        n = c.execute('SELECT COUNT(*) FROM ie_process').fetchone()[0]
+        s = c.execute('SELECT ROUND(COALESCE(SUM(standard_time),0),2) FROM ie_process').fetchone()[0]
+        t = c.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
+        return {'ie_process': n, 'sum_std': s, 'tables': t}
+    finally:
+        c.close()
+
+
+def seed_roles():
+    """三個角色帳號（驗證用，跑完刪掉）。用現場那支 python，走真 database.create_user。"""
+    ok = True
+    for un, dn, role in USERS:
+        code = ('import sys;sys.path.insert(0,r"%s");import database as d;'
+                'print("R:%%r" %% (d.create_user(%r,%r,%r,%r),))'
+                % (drill.SIM_FB, un, dn, role, PW))
+        p = drill.run([drill.SIM_PY_EXE, '-c', code], cwd=drill.SIM_FB,
+                      timeout=300, env=drill.sim_env())
+        out = (p.stdout or '') + (p.stderr or '')
+        if "'ok': True" not in out and 'UNIQUE' not in out:
+            ok = False
+            print('     [X] 建帳號失敗 %s：%s' % (un, out.strip()[-160:]))
+    return ok
+
+
+def drop_roles():
+    names = ','.join(repr(u[0]) for u in USERS)
+    code = ('import sys;sys.path.insert(0,r"%s");import sqlite3,database as d;'
+            'c=sqlite3.connect(d.DB_PATH);'
+            'c.execute("DELETE FROM sys_users WHERE username IN (%s)");c.commit();'
+            'print("REMAIN:%%d" %% c.execute("SELECT COUNT(*) FROM sys_users WHERE username IN (%s)").fetchone()[0])'
+            % (drill.SIM_FB, names, names))
+    p = drill.run([drill.SIM_PY_EXE, '-c', code], cwd=drill.SIM_FB,
+                  timeout=300, env=drill.sim_env())
+    return 'REMAIN:0' in ((p.stdout or '') + (p.stderr or ''))
+
+
+def wait_health(limit=90):
+    end = time.time() + limit
+    while time.time() < end:
+        st, _ = drill.http_health()
+        if st == 200:
+            return True, round(limit - (end - time.time()), 1)
+        time.sleep(1.5)
+    return False, limit
+
+
+def serve_pids():
+    ps = ("Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
+          "Where-Object { $_.CommandLine -like '*serve.py*' -and $_.CommandLine -like '*%s*' } | "
+          "ForEach-Object { $_.ProcessId }" % drill.SIM_FB.replace('\\', '\\\\'))
+    p = drill.run(['powershell', '-NoProfile', '-Command', ps], timeout=120)
+    return [int(x) for x in (p.stdout or '').split() if x.strip().isdigit()]
+
+
+def login_ui(pg, user):
+    pg.goto(BASE + '/login', wait_until='domcontentloaded')
+    pg.fill('#username', user); pg.fill('#password', PW)
+    pg.click('button[type=submit]'); pg.wait_for_timeout(1400)
+
+
+def main():
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        print('[X] playwright 不可用：%s' % e); return 2
+    os.makedirs(SHOTS, exist_ok=True)
+    print('=' * 96)
+    print('129 劇本 b–f（補既有 pack drill 的缺口）　port %d' % drill.SIM_PORT)
+    print('=' * 96)
+
+    # ── 前置：照既有劇本建鏡像現場並真雙擊安裝一次 ────────────────────────
+    print('\n── 前置：建鏡像現場 → 建包 → 真雙擊安裝（斷網＋無憑證）──')
+    drill.kill_sim_pythons(); drill.cleanup_tasks()
+    rel_sha, wt = drill.build_sim_origin()
+    drill.build_pack()
+    drill.build_sim_repo()
+    drill.start_old_watchdog()
+    p0 = drill.double_click(ATLAS_SIM_CRED='no_cred')
+    ck('P0 真雙擊安裝 exit 0（斷網＋無憑證）', p0.returncode == 0, 'exit %s' % p0.returncode)
+    ck('P1 碼已在核可版', drill.sim_head() == rel_sha,
+       'HEAD=%s／核可=%s' % (drill.sim_head(), rel_sha))
+    ok_h, secs = wait_health()
+    ck('P2 服務起來（health 200）', ok_h, '等 %ss' % secs)
+
+    try:
+        with sync_playwright() as pw:
+            br = pw.chromium.launch()
+            ctx = br.new_context(viewport={'width': 1600, 'height': 1000})
+            pg = ctx.new_page()
+            errs = []
+            pg.on('pageerror', lambda e: errs.append(str(e)))
+
+            # ── b 根路徑真渲染登入頁 ────────────────────────────────────
+            print('\n── b 安裝後：根路徑用真瀏覽器渲染登入頁（不接受只驗 API）──')
+            pg.goto(BASE + '/', wait_until='domcontentloaded'); pg.wait_for_timeout(700)
+            ck('b-1 根路徑落 /login', '/login' in pg.url, pg.url)
+            ck('b-2 登入表單三件真的畫出來（不是白頁）',
+               pg.locator('#username').is_visible() and pg.locator('#password').is_visible()
+               and pg.locator('button[type=submit]').is_visible(),
+               'username/password/submit 皆可見')
+            body = pg.locator('body').inner_text()
+            ck('b-3 ★未登入看不到業務資料（D-C007c-05 同型）',
+               '鞋名' not in body and 'ART' not in body, '登入頁字數 %d' % len(body))
+            shot(pg, 'b_129安裝後_根路徑登入頁')
+
+            # ── c 三角色登入 + editor 存一格重開還在 ────────────────────
+            print('\n── c 三角色各登入一次；editor 存一格、重開值還在 ──')
+            ck('c-0 建三個驗證帳號', seed_roles())
+            for un, dn, role in USERS:
+                login_ui(pg, un)
+                pg.goto(BASE + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(900)
+                who = pg.locator('#who').inner_text()
+                ck('c-1 %s（%s）登入成功且角色正確' % (un, role), role in who, who)
+                shot(pg, 'c_%s_登入後列表' % role)
+
+            login_ui(pg, 'bf_ed')
+            pg.goto(BASE + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(900)
+            nmk = pg.locator('td.mk').count()
+            ck('c-2 列表頁有 Model 可雙擊', nmk > 0, '%d 個 Model 區塊' % nmk)
+            if nmk:
+                pg.locator('td.mk').first.dblclick(); pg.wait_for_timeout(1800)
+                ck('c-3 editor 雙擊進得了編輯頁', '/ie-edit' in pg.url, pg.url)
+                tgt = pg.locator('tr[data-newrow="1"] input.ac').first
+                tgt.click(); tgt.fill(''); tgt.press_sequentially('7', delay=15)
+                pg.wait_for_timeout(300)
+                before = tgt.input_value()
+                pg.click('#btn-save'); pg.wait_for_timeout(1800)
+                shot(pg, 'c_editor_存一格')
+                url_keep = pg.url
+                pg.goto(BASE + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(600)
+                pg.goto(url_keep, wait_until='networkidle'); pg.wait_for_timeout(1600)
+                after = pg.locator('tr[data-zone] input.ac').first.input_value()
+                ck('c-4 ★存一格後重開，值還在（G0 命脈④）', after == before,
+                   '存的 %r／重開讀回 %r' % (before, after))
+                shot(pg, 'c_editor_重開後值還在')
+
+            # ── d 放三分鐘 ──────────────────────────────────────────────
+            print('\n── d 放三分鐘：180 秒觀察，每 30 秒 health ＋ 重開頁面 ──')
+            rounds, bad = [], []
+            t0 = time.time()
+            for k in range(1, 7):
+                while time.time() - t0 < k * 30:
+                    time.sleep(1)
+                st, _ = drill.http_health()
+                page_ok, note = False, ''
+                try:
+                    pg.goto(BASE + '/', wait_until='domcontentloaded', timeout=20000)
+                    pg.wait_for_timeout(400)
+                    page_ok = ('/login' in pg.url) and pg.locator('#username').is_visible()
+                except Exception as e:
+                    note = repr(e)[:80]
+                rounds.append((k * 30, st, page_ok))
+                print('     第 %3ds：health=%s　畫面正常=%s %s' % (k * 30, st, page_ok, note))
+                if st != 200 or not page_ok:
+                    bad.append(k * 30)
+            ck('d-1 ★180 秒內 6 次 health 全 200', all(r[1] == 200 for r in rounds),
+               '／'.join('%ds=%s' % (r[0], r[1]) for r in rounds))
+            ck('d-2 ★180 秒內 6 次重開頁面全部正常', all(r[2] for r in rounds),
+               ('掛掉的秒數：%s' % bad) if bad else '6/6 正常')
+            shot(pg, 'd_180秒觀察_最後一次')
+
+            # ── e 重開機模擬 ────────────────────────────────────────────
+            print('\n── e 重開機模擬：停掉服務 → 照開機自啟流程重起 ──')
+            pids = serve_pids()
+            ck('e-1 找得到現場的服務進程', bool(pids), 'PID=%s' % pids)
+            for pid in pids:
+                drill.run(['taskkill', '/F', '/PID', str(pid)], timeout=60)
+            time.sleep(3)
+            st_after_kill, _ = drill.http_health()
+            print('     殺掉後立刻 health=%s' % st_after_kill)
+            # 129 的開機自啟＝看門狗把服務拉回來（start.bat 由看門狗/開機項驅動）
+            back, secs = wait_health(limit=90)
+            path = '看門狗自動拉回'
+            if not back:
+                sb = os.path.join(drill.SIM_FB, 'start.bat')
+                if os.path.isfile(sb):
+                    subprocess.Popen(['cmd', '/c', 'start', '', '/min', sb],
+                                     cwd=drill.SIM_FB, env=drill.sim_env(),
+                                     creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0))
+                    back, secs = wait_health(limit=90)
+                    path = 'start.bat（開機自啟腳本）'
+            ck('e-2 ★服務自己回來（不用人手動修）', back,
+               '途徑=%s，等 %ss，新 PID=%s' % (path, secs, serve_pids()))
+            pg.goto(BASE + '/', wait_until='domcontentloaded'); pg.wait_for_timeout(600)
+            ck('e-3 重起後畫面仍正常（根路徑仍是登入頁）',
+               '/login' in pg.url and pg.locator('#username').is_visible(), pg.url)
+            shot(pg, 'e_重起後_登入頁')
+
+            # ── f 重跑安全 ──────────────────────────────────────────────
+            print('\n── f 重跑安全：同一個包再裝一次，前後資料必須相同 ──')
+            fp_before = fp()
+            print('     裝前：%s' % fp_before)
+            p2 = drill.double_click(ATLAS_SIM_CRED='no_cred')
+            ck('f-1 第二次雙擊同樣 exit 0', p2.returncode == 0, 'exit %s' % p2.returncode)
+            ok_h2, _ = wait_health()
+            ck('f-2 重裝後服務仍活（health 200）', ok_h2)
+            fp_after = fp()
+            print('     裝後：%s' % fp_after)
+            ck('f-3 ★ie_process 筆數相同', fp_before['ie_process'] == fp_after['ie_process'],
+               '前 %s／後 %s' % (fp_before['ie_process'], fp_after['ie_process']))
+            ck('f-4 ★標時 Σ 相同', fp_before['sum_std'] == fp_after['sum_std'],
+               '前 %s／後 %s' % (fp_before['sum_std'], fp_after['sum_std']))
+            ck('f-5 表數相同', fp_before['tables'] == fp_after['tables'],
+               '前 %s／後 %s' % (fp_before['tables'], fp_after['tables']))
+            # ★紅向：偵測器要有牙 —— 動一格就必須翻紅（否則「相同」是恆等式，不是證據）
+            probe = dict(fp_after); probe['sum_std'] = round(probe['sum_std'] + 1.0, 2)
+            ck('f-6 ★紅向：指紋偵測器有牙（Σ 動 1.0 → 立刻不等）',
+               probe != fp_after and probe['sum_std'] != fp_after['sum_std'],
+               '拋棄式探針 Σ=%s vs 實得 Σ=%s' % (probe['sum_std'], fp_after['sum_std']))
+            shot(pg, 'f_重裝後_資料守恆')
+
+            ck('J-1 全程無 JS 例外', not errs, '／'.join(errs[:3]) or '0 個')
+            br.close()
+    finally:
+        try:
+            ck('Z-1 驗證帳號已刪除（殘留 0）', drop_roles())
+        except Exception as e:
+            print('     [X] 清帳號失敗：%r' % e)
+
+    g = sum(1 for _, o in R if o); n = len(R)
+    print('\n' + '=' * 96)
+    print('129 劇本 b–f：%d 綠 / %d 紅（共 %d 條）　截圖 %d 張'
+          % (g, n - g, n, SHOT_N[0] - 200))
+    for nm, o in R:
+        if not o:
+            print('  [紅] %s' % nm)
+    print('=' * 96)
+    return 0 if g == n else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

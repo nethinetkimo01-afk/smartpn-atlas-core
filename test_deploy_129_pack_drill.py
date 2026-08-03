@@ -603,9 +603,24 @@ def _bundle_removed_fails():
     run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])
     os.rename(bpath, tmp)
     try:
-        p = double_click(ATLAS_SIM_CRED='no_cred')
+        # ★★ 本條紅向【先前從來沒真的驗到它宣稱的事】（2026-08-03 抓到）：
+        #    上面那行 `remote set-url origin BADREMOTE` **會被環境變數蓋過去** ——
+        #    `sim_env()` 設 `ATLAS_REMOTE_URL = SIM_ORIGIN`（本機鏡像 bare repo，隨時可達），
+        #    部署腳本走的是這個 env 而不是 repo 裡的 origin。
+        #    ∴ 移走 bundle 後它照樣從本機鏡像 fetch 得到碼、安裝 exit 0 成功。
+        #    先前之所以判「綠」，是因為當時 approved 指著劇本 C 的炸彈版 → migrate 炸掉才非 0，
+        #    **不是因為 bundle 不見了**。＝ 綠得莫名其妙的假綠。
+        #    修法：這一次安裝把 ATLAS_REMOTE_URL 也指到取不到的遠端，
+        #    讓「包內 bundle」成為**唯一**可能的碼來源，紅向才真的有牙。
+        p = double_click(ATLAS_SIM_CRED='no_cred', ATLAS_REMOTE_URL=BADREMOTE)
         # bundle 不在 + 斷網 → bridge 走原 origin 路徑 fetch BADREMOTE → 失敗還原 → 非 0
         failed = p.returncode not in (0, 3)
+        # ★本函式原本**不印自己那次安裝的輸出**，判紅時報告只寫「見上一行」，
+        #   而上一行其實是**前一次**安裝的輸出 → 看報告的人根本看不到證據。補印。
+        out = (p.stdout or '') + (p.stderr or '')
+        emit('  ── 移走 bundle 後那次安裝的實得（exit %s）──' % p.returncode)
+        emit(out[-1800:])
+        emit('  ── 以上為「移走 bundle」那次的輸出 ──')
     finally:
         os.rename(tmp, bpath)
     # 還原到乾淨可用狀態（放回 bundle 後再裝一次，讓後續若有需要不留壞現場）
@@ -958,14 +973,35 @@ def main():
         # ── 包層級（★中樞紅字令根治後的新合約）：缺鑰匙**不再阻擋安裝**──────────
         #   舊行為（退出碼 4／印 30 秒補法卡／零動作）已作廢——碼在包內，缺鑰匙裝得起來。
         #   從乾淨舊樹重來，把 origin 指到取不到的遠端＋強制 no_cred，雙擊後**安裝仍成功**。
+        # ★★ 起點必須乾淨（中樞 2026-08-03 紅字令：exit 3 不接受，8-4 result=failed
+        #    不准當「已知狀態」放行）。
+        #    實得根因（本輪抓到）：劇本 C 用 `--force` 把帶炸彈的版本推上鏡像的
+        #    main＋release 並改了 approved_commit，**之後從不還原**。劇本 D 只重建工作樹
+        #    （build_sim_repo）不重置治理閘 → 安裝時更新鍵鏈讀到 approved=<炸彈 sha>，
+        #    去橋那顆炸彈 → migrate 炸 → 自檢頁 result=failed → 安裝退出碼 3。
+        #    ∴ exit 3 **不是缺鑰匙造成的**：演練 1 同樣斷網＋無憑證卻是 exit 0、8-4 success。
+        #    紅的原因是上一場的殘骸。`approve_release()` 這支重置函式本來就在
+        #    （docstring 明寫「否則它不是演練，是抽籤」），只是沒被呼叫。現在補上。
+        approve_release(wt, rel_sha)
         build_sim_repo()
         start_old_watchdog()
         run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])
         p4 = double_click(ATLAS_SIM_CRED='no_cred')
         out4 = (p4.stdout or '') + (p4.stderr or '')
         emit(out4[-2500:])
-        check('劇本D 包層級：缺鑰匙雙擊 → **安裝仍成功**（0/3，不再是退出碼 4）',
-              p4.returncode in (0, 3), 'exit %s' % p4.returncode)
+        # ★判準收緊：原本 `in (0, 3)` 等於把「更新鍵鏈沒過」當已知狀態放行。改為只收 exit 0。
+        check('劇本D 包層級：缺鑰匙雙擊 → **安裝 exit 0**（不接受 3；中樞紅字令）',
+              p4.returncode == 0, 'exit %s' % p4.returncode)
+        # ★把 8-2／8-4 從「安裝器自己印的字」升為**本演練的斷言**，
+        #   否則它印 [X] 而演練照樣 73/73 綠 —— 那正是「說綠、Jim 一開就看出錯」的形狀。
+        check('劇本D 包層級：8-2 發佈閘判「已是最新」（approved 已重置為核可版）',
+              'reason=already_current' in out4,
+              'approved=%s／輸出含 reason=already_current=%s'
+              % (rel_sha, 'reason=already_current' in out4))
+        check('劇本D 包層級：★8-4 更新鍵鏈 result=success（不接受 failed）',
+              'result=success' in out4 and 'result=failed reason=ok' not in out4,
+              'result=success=%s／result=failed=%s'
+              % ('result=success' in out4, 'result=failed' in out4))
         check('劇本D 包層級：畫面明講「缺鑰匙不影響本次安裝」（不再叫人移除憑證重跑）',
               '不影響本次安裝' in out4 and '30 秒補法' not in out4)
         check('劇本D 包層級：碼真的換到核可版（缺鑰匙也換得了——碼在包內）',
