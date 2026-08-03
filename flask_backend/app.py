@@ -337,12 +337,40 @@ def version_banner_js():
 
 @app.route('/')
 def index():
+    """★C-007c 修：根路徑原本**直接送 DS-03 且無登入守門**——
+
+    後果（Jim 2026-08-03 實得）：打開 127.0.0.1:<port> 看到的是
+    「DS-03 · IE/LC Operation Breakdown (OB) v1.4」，**而且沒登入就看得到內容**，
+    既不是 A 包的入口，也違反 F-015②「功能入口綁帳號權限」。
+
+    改為：未登入 → `/login`；已登入 → `/app#ie`（IE表頁簽 = A 包入口）。
+    ★DS-03 本身零觸碰，只是不再佔用根路徑——改由 `/ds03` 進入（見下），
+      舊功能一個都沒少（R2 只加不改）。
+    """
+    if not session.get('user_id'):
+        return redirect('/login')
+    return redirect('/app#ie')
+
+
+@app.route('/ds03')
+def ds03_page():
+    """DS-03 OB 表（原本掛在根路徑上的那一頁，功能零觸碰，只是換了門牌）。
+
+    ★同樣補上登入守門：F-015② 唯讀/未登入不得看到可改入口。
+    """
+    if not session.get('user_id'):
+        return redirect('/login')
     return send_from_directory('..', 'ds03_ob_interface.html')
+
 
 @app.route('/app')
 def app_shell():
     # Task S：最外層主頁簽（IE表 / 編制表）統一外框，各載一頁 iframe（零迴歸）。
     # 預設進 IE表；#ie / #bianche 可分辨、F5 停留在當前頁簽。
+    # ★C-007c 補守門：原本未登入也進得來（外框空殼 + iframe 內各自 401），
+    #   使用者看到的是一個「破掉的畫面」而不是登入頁。
+    if not session.get('user_id'):
+        return redirect('/login')
     return send_from_directory('..', 'app_shell.html')
 
 @app.route('/ie')
