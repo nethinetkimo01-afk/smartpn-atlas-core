@@ -16,6 +16,8 @@
 | **D-C007c-05** | 根路徑 `/` **直接送 DS-03 且無登入守門**,未登入看得到業務資料 | **Jim 實開 5010 撞到** | `@app.route('/')` → `send_from_directory('ds03_ob_interface.html')`;`/` 與 `/app` 皆無 session 檢查 | `de93934` | `verify_golden.py`(G0 冒煙命脈①) |
 | **D-C007c-06** | `9b16424` 在 leak gate 判 **3/4 FAIL** 的情況下被 push 上去 | 下一次 leak gate 重跑 | **我把 gate 放在 push 前卻只印結果、沒檢查 exit code** | `7f859ff` | 流程改:push 前一律 `rc=$?` 判斷,非 0 不 push |
 | **D-C007c-07** | 文件裡寫了撞 L1 形狀的合成料號字面,且**那一顆漏跑 leak gate** | leak gate L1 | 為說明「把 AAxxxx 改成 AA-xxxx」而把原字面寫進變更日誌 | `7f859ff` | 同上;另按類別掃全工作樹(非按點名掃,R25) |
+| **D-F047-01** | **分區小計不含 post 橫向工序欄群** → 裁斷機 IE 秒實得 45.6 而非 225.6、YINGHUI 11 而非 56,**少算 80% 人力** | 中樞裁定 + `GOLDEN_DATASET_v2` §2 逐格對帳 | `get_model_ie_sheet` 逐列算出 `post_*_ops` **只餵該格顯示**,沒進 `z_theory`;前端 `recalc()` 同一漏洞。真庫佐證:裁斷機 6031 列中 4369 列有 `post_marking_std` —— 不是邊角案例 | 本輪(見下方 commit) | `test_f047_post_ops_in_zone.py`(25 條;紅向實測抽掉修復 → 5 紅 exit 1) |
+| **D-F047-02 【未修·編製表暫緩】** | 編製表路徑 `database.py:zone_theory()`(bianche,約 5650 行)是**另一支同名函式**,同樣**不含 post** | 修 D-F047-01 時逐處搜 `zone_theory` 發現 | 同型缺陷散在兩支同名函式;`sum(s for ...)` 只加 `standard_time` | **未修**(本輪編製表暫緩,Jim 指示) | ★**上線編製表前必修**,否則編製表需求人數會同樣少算 80% |
 
 ---
 

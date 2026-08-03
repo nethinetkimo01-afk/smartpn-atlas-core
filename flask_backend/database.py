@@ -1870,10 +1870,13 @@ def get_model_ie_sheet(model_id, eolr, segment):
             zones_order.append(z)          # 真庫有、清單沒有的分區也要出現，不吞掉
     out = []
     seg_theory = seg_actual = 0.0
+    seg_ie_sec = 0.0
     seg_has_actual = False
     for z in zones_order:
         rs = []
         z_theory = z_actual = 0.0
+        # ★F-047：分區 IE 秒 ＝ 各道標時 ＋ **post 橫向工序欄群的標時**（見下方註）
+        z_ie_sec = 0.0
         z_has_actual = False
         ztype = zone_type_of(seg, z)
         zcols = get_zone_cols(seg, z)
@@ -1884,6 +1887,8 @@ def get_model_ie_sheet(model_id, eolr, segment):
             ac = r['actual_operators']
             if th is not None:
                 z_theory += th
+            if d['standard_time_calc'] is not None:
+                z_ie_sec += float(d['standard_time_calc'])
             if ac is not None:
                 z_actual += ac; z_has_actual = True
             row = {
@@ -1908,9 +1913,19 @@ def get_model_ie_sheet(model_id, eolr, segment):
             for base in zposts:
                 sv = r[base + '_std'] if (base + '_std') in r.keys() else None
                 row[base + '_std'] = sv
-                row[base + '_ops'] = (sv / div) if sv is not None else None
+                p_ops = (sv / div) if sv is not None else None
+                row[base + '_ops'] = p_ops
+                # ★F-047（中樞 2026-08-03 裁定）：post 欄群**必須進分區小計**。
+                #   先前只把 _ops 算給該格顯示、不進 z_theory ＝ 分區 IE 秒少算整個橫向工序群：
+                #   裁斷機實得 45.6（＝D1 36＋D2 9.6）而非 225.6（＋印线 120＋热压 60），
+                #   少算 80% 人力。F-002 講的「裁斷＝橫向多工序欄群」在小計這一層被抹掉。
+                #   ★紅向：拿掉底下兩行 → 裁斷機小計掉回 45.6、YINGHUI 掉回 11，斷言必紅。
+                if sv is not None:
+                    z_ie_sec += float(sv)
+                    z_theory += p_ops
             rs.append(row)
         seg_theory += z_theory
+        seg_ie_sec += z_ie_sec
         if z_has_actual:
             seg_actual += z_actual; seg_has_actual = True
         out.append({'zone': z, 'rows': rs,
@@ -1925,12 +1940,16 @@ def get_model_ie_sheet(model_id, eolr, segment):
                                    else 'manual' if seg == 'cutting'
                                    else 'formula_allowance'),
                     'zone_theory': round(z_theory, 6),
+                    # ★F-047：分區 IE 秒／雙（各道標時＋post 欄群標時）——編製表倒推的輸入口徑。
+                    #   zone_theory ＝ zone_ie_sec ÷ (3600÷EOLR)，兩者同源，畫面兩格都要對得上。
+                    'zone_ie_sec': round(z_ie_sec, 6),
                     # ★分區實際人數 ＝ 該分區各筆實際人數的**活加總**
                     'zone_actual': round(z_actual, 6) if z_has_actual else None,
                     'zone_mp': round(z_theory, 6)})     # 舊欄名保留（相容既有畫面/測試）
     return {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
             'divisor': div, 'zones': out,
             'seg_theory': round(seg_theory, 6),
+            'seg_ie_sec': round(seg_ie_sec, 6),
             # ★段實際人數 ＝ 各筆實際人數的**活加總**（不落庫、不寫死、不取第一筆）
             'seg_actual': round(seg_actual, 6) if seg_has_actual else None,
             'seg_mp': round(seg_theory, 6)}            # 舊欄名保留

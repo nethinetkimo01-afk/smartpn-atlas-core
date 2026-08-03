@@ -314,3 +314,38 @@ F-037 提出的三條相衝突(F-030/F-029 要右鍵「編輯」、F-015③ 禁 
 (雙擊路徑共用它),移除的只是選單項。
 ★驗收兩面都要驗:①右鍵無「編輯」②雙擊仍進得去。只驗①會漏掉「兩個入口一起被拿掉、
 變成 0 個入口」——功能整個不見而斷言照樣綠。
+
+---
+
+## H. 2026-08-03 append(中樞裁定 + 真庫實查;只准 append)
+
+**F-047 分區 IE 秒【必須含 post 橫向工序欄群】(中樞 2026-08-03 裁定,不再爭議)**
+分區 IE 秒/雙 = **該分區各道標時 + 該分區 post 欄群各工序標時**;
+分區理論人數 = 分區 IE 秒 ÷ (3600÷EOLR)。兩格同源,畫面上必須對得起來。
+- 裁斷機 = D1 36 + D2 9.6 + 印线 120 + 热压 60 = **225.6**
+- YINGHUI = D6 11 + 烘鞋垫 45 = **56**
+★**缺陷**:先前 `get_model_ie_sheet` 逐列算出 `post_*_ops` 只餵該格顯示,**不進 `zone_theory`**
+  → 裁斷機實得 45.6、YINGHUI 實得 11,**少算 80% 人力**。這正是 F-002「裁斷=橫向多工序欄群」
+  在小計那一層被抹掉。
+★**真庫佐證**(`D:\atlas_psim129\...\atlas.db` 2026-08-03 實查,非推測):
+  裁斷機 6031 列中 `post_marking_std` 有值 **4369** 列、`post_attach_std` 789、`post_heat_std` 706、
+  `post_edge_std` 669、`post_skiving_std` 480;EMMA 47 列亦有 4 組。**不是邊角案例,是主體。**
+  `post_polish_std`(磨皮)全庫 0 列有值 —— 欄要保留(F-021),但真資料尚未用到。
+★**修復點**:`flask_backend/database.py` `get_model_ie_sheet` post 迴圈 `z_ie_sec/z_theory` 累加;
+  `ie_model_edit.html` `recalc()` 同一口徑;新增回應欄 `zone_ie_sec` / `seg_ie_sec` 並畫上畫面。
+★**紅向實證**(已跑,非紙上):抽掉修復兩行 → `test_f047_post_ops_in_zone.py`
+  Z-1 實得 45.6、Z-4 實得 11.0、S-1 實得 103.5445,**5 條轉紅 exit 1**;還原後 25 綠 0 紅,
+  database.py sha256 復原為 `26AC6C68…A57BD4`。
+★**連帶更正 oracle**:`test_c007c_system_flow.py` F-7/F-8b 原本把舊缺陷口徑寫死成期望值
+  (期望 660.0、實得 663.0,差 3.0 = (120+60)÷60)。**改的是 oracle 不是系統**。
+★**尚未修、已知**:編製表 `database.py:zone_theory()`(bianche 路徑,約 5650 行)是**另一支同名函式**,
+  同樣不含 post。本輪編製表暫緩故未動,已記 DEFECT_LOG,**上線編製表前必修**。
+
+**F-048 真庫 cutting 段沒有「裁斷手工」這個分區(2026-08-03 實查,更正對 F-012 的想像)**
+`SELECT zone,COUNT(*) FROM ie_process WHERE segment='cutting' GROUP BY zone` 實得:
+`0.5(1) / 1(5) / 2(5) / 3(1) / 4(7) / 5(7) / 5.5(1) / ATOM(166) / EMMA(47) / Laser(25) / 裁斷機(6031)`
+—— **沒有 裁斷手工、YINGHUI、移印、轉印**。這四個只存在於 `CUTTING_ZONES_SPEC`(Jim 指定清單)。
+∴ 「裁斷手工」的 `std_source` **在真庫查不到實例**,只能由程式定義判定:
+`database.py:1924` cutting 段非裁斷機一律 `'manual'`(手填標時),且 `get_zone_cols` type M 只有
+**流程名稱|標時|理論人數|要求人數 四欄,畫面上根本沒有「正常時間」與「寬放率」兩欄**。
+★由此產生的待裁事項見 `JIM_QUESTIONS.md` J-F047-1。

@@ -205,12 +205,18 @@ def main():
         ck('F-6 ★理論人數跟著重算', near(r1b.get('theory_operators'), exp2 / DIV),
            '期望 %.1f／實得 %s' % (exp2 / DIV, r1b.get('theory_operators')))
 
-        # 分區小計 ＝ 逐筆理論人數之和（seq1 改後 + seq2）
+        # 分區小計 ＝ 逐筆理論人數之和（seq1 改後 + seq2）**＋ post 橫向工序欄群的理論人數**
+        # ★F-047（中樞 2026-08-03 裁定）：本條原本的 oracle 只加 theory_operators，
+        #   把 post 欄群漏在小計之外 —— 那正是被裁定為缺陷的舊口徑（裁斷機 45.6 而非 225.6）。
+        #   本檔的模擬數據 seq1 帶 post_marking_std=120、post_heat_std=60，
+        #   兩者的理論人數 (120+60)÷DIV 必須進分區小計。
+        #   ★改的是 oracle 不是系統：舊 oracle 期望 660.0、實得 663.0，差 3.0 ＝ (120+60)÷60。
         r2b = row_of(sh, '裁斷機', 2)
-        exp_zone = (exp2 / DIV) + (r2b.get('theory_operators') or 0)
+        exp_post = (120.0 + 60.0) / DIV
+        exp_zone = (exp2 / DIV) + (r2b.get('theory_operators') or 0) + exp_post
         got_zone = zone_of(sh, '裁斷機').get('zone_theory', zone_of(sh, '裁斷機').get('theory_operators'))
-        ck('F-7 ★分區小計＝逐筆活加總', near(got_zone, exp_zone, 1e-6),
-           '期望 %.4f／實得 %s' % (exp_zone, got_zone))
+        ck('F-7 ★分區小計＝逐筆活加總 ＋ post 欄群（F-047）', near(got_zone, exp_zone, 1e-6),
+           '期望 %.4f（其中 post 貢獻 %.4f）／實得 %s' % (exp_zone, exp_post, got_zone))
 
         # 段合計 ＝ 各分區小計之和
         # ★口徑（R10）：本條的期望值取自**同一份回應**的 zone_theory，故它只驗
@@ -222,10 +228,10 @@ def main():
         ck('F-8 段合計＝各分區小計之和（內部一致性，不驗絕對值—見碼內口徑註）',
            near(got_seg, exp_seg, 1e-6), '期望 %.4f／實得 %s' % (exp_seg, got_seg))
         # ★補一條有獨立 oracle 的段合計斷言：裁斷機分區的貢獻必須等於側算值。
-        ck('F-8b ★段合計含裁斷機的貢獻＝獨立側算值',
-           near(zone_of(sh, '裁斷機').get('zone_theory'), exp2 / DIV + (r2b.get('theory_operators') or 0), 1e-6)
-           and (got_seg or 0) >= exp2 / DIV,
-           '裁斷機貢獻期望 %.4f／段合計 %s' % (exp2 / DIV + (r2b.get('theory_operators') or 0), got_seg))
+        ck('F-8b ★段合計含裁斷機的貢獻＝獨立側算值（含 post，F-047）',
+           near(zone_of(sh, '裁斷機').get('zone_theory'), exp_zone, 1e-6)
+           and (got_seg or 0) >= exp_zone,
+           '裁斷機貢獻期望 %.4f／段合計 %s' % (exp_zone, got_seg))
 
         # ════════ 三、不互相污染 ════════
         print('\n── 三、不互相污染 ──')

@@ -72,6 +72,8 @@ td.mp-cell{background:#ececec;color:#555;text-align:right;font-family:Consolas,m
   <table id="grid"><tbody><tr><td>載入中…</td></tr></tbody></table>
   <!-- ★統計格：一律灰底、**沒有任何 input**，鍵盤滑鼠都進不去（手填點總紀律） -->
   <div class="sum">
+    <span>本段 IE 秒／雙 合計</span><b id="seg-ie-sec">—</b>
+    <span style="color:#ccc">｜</span>
     <span>本段 理論人數 合計</span><b id="seg-mp">—</b>
     <span style="color:#ccc">｜</span>
     <span>本段 <b style="color:#1a2744">實際人數</b> 合計（各筆活加總）</span><b id="seg-actual">—</b>
@@ -234,7 +236,12 @@ function zoneTable(z){
      '<td colspan="'+Math.max(1,total-2)+'">'+
        '<span class="caret" data-caret="'+zi+'">▼</span> '+zi+
        '<span style="font-weight:400;color:#889;font-size:12px;margin-left:8px">'+info+'</span>'+
-       '<span style="float:right;font-weight:700">分區小計 →</span>'+
+       // ★F-047：分區 IE 秒／雙 直接畫在標題列上（含 post 欄群）。
+       //   放在既有 colspan 儲存格內、**不新增欄**——分區欄數的判準是 thead 的 th 數（C-007b ②），
+       //   多加一個 <td> 會安靜地污染「分區有幾欄」那條斷言。
+       '<span style="float:right;font-weight:700">分區 IE 秒 '+
+         '<span data-zone-sec="'+zi+'" style="color:#0a58ca">—</span>'+
+         '　｜　分區小計 →</span>'+
      '</td>'+
      '<td class="mp-cell" data-zone-th="'+zi+'">'+fmt(z.zone_theory)+'</td>'+
      '<td class="mp-cell" data-zone-ac="'+zi+'">'+fmt(z.zone_actual)+'</td>'+
@@ -300,8 +307,8 @@ function num(el){ const v=el?((el.value||'').trim()):''; if(v==='') return null;
                   const n=parseFloat(v); return (isNaN(n)||n<0)?null:n; }
 function recalc(){
   const div=3600/EOLR;
-  const zTh={}, zAc={};
-  let segTh=0, segAc=0, hasAc=false;
+  const zTh={}, zAc={}, zSec={};
+  let segTh=0, segAc=0, segSec=0, hasAc=false;
   document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
     const z=tr.dataset.zone;
     const q=sel=>tr.querySelector(sel);
@@ -326,12 +333,18 @@ function recalc(){
     const th = st==null?null:(st/div);
     if(thOut) thOut.value = th==null?'—':(Math.round(th*1e6)/1e6);
     if(th!=null){ zTh[z]=(zTh[z]||0)+th; segTh+=th; }
+    if(st!=null){ zSec[z]=(zSec[z]||0)+st; segSec+=st; }
     // ★每個後製工序各自：標時(手填) → 理論人數(公式) = 標時 ÷ eolrDiv
     tr.querySelectorAll('input[class^="ps-"]').forEach(inp=>{
       const key=inp.className.slice(3);
       const v=num(inp);
       const out=tr.querySelector('input.po-'+key);
       if(out) out.value = (v===null)?'—':(Math.round((v/div)*1e6)/1e6);
+      // ★F-047：post 欄群**進分區小計**（與後端 database.py 同一口徑）。
+      //   先前只填該格、不進 zTh ＝ 畫面上的分區小計把整個橫向工序群漏掉
+      //   （裁斷機 45.6 而非 225.6）。★紅向：拿掉下面兩行 → 分區 IE 秒立刻掉回 45.6。
+      if(v!==null){ zSec[z]=(zSec[z]||0)+v; segSec+=v;
+                    zTh[z]=(zTh[z]||0)+v/div; segTh+=v/div; }
     });
     const acRaw=((q('input.ac')||{}).value||'').trim();
     if(acRaw!==''){
@@ -347,6 +360,12 @@ function recalc(){
     const z=td.getAttribute('data-zone-ac');
     td.textContent = zAc[z]!==undefined ? (Math.round(zAc[z]*1e6)/1e6) : '—';
   });
+  document.querySelectorAll('span[data-zone-sec]').forEach(sp=>{
+    const z=sp.getAttribute('data-zone-sec');
+    sp.textContent = zSec[z]!==undefined ? (Math.round(zSec[z]*1e6)/1e6) : '—';
+  });
+  const segSecEl=$('seg-ie-sec');
+  if(segSecEl) segSecEl.textContent = segSec? (Math.round(segSec*1e6)/1e6) : '—';
   $('seg-mp').textContent   = segTh? (Math.round(segTh*1e6)/1e6) : '—';
   $('seg-actual').textContent = hasAc? (Math.round(segAc*1e6)/1e6) : '—';
 }
