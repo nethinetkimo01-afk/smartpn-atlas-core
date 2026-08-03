@@ -2,6 +2,39 @@
 
 ## 未決
 
+**J-129-1 【★★阻斷 129 上線·非我能自行決定】既有 129 資料要怎麼長出 Model？**
+**實得（機械查證，非推測）**：真 ME129 快照 `me129_atlas.db.db` **根本沒有 `model` 表**，
+`ob_articles` 也沒有 `model_id` 欄。用正式包裝完、migrate 跑完之後：
+
+| 表 | 筆數 |
+|---|---|
+| `model` | **0** |
+| `model_ie_process` | **0** |
+| `ie_process`（舊路徑） | 10295 |
+| `ob_articles` | 588 |
+| `ob_header` | 199 |
+
+**後果**：editor 登入 → IE 鞋型列表 **0 個 Model** → 沒有東西可雙擊 → **一格都輸入不了**；
+且既有 10295 筆 IE 資料在新的 Model 編輯頁上**完全看不到**（新頁讀 `model_ie_process`）。
+∴ 本輪目標「讓 129 上線、員工開始輸入 IE」**現在做不到**。
+
+**查過沒有回填**：`migrate.py` 28 支 migration 含 model 的 = **0 支**、`INSERT INTO model` **0 次**；
+`migrate_ob_articles.py` / `regroup_ob_articles.py` 同樣 `INSERT INTO model` 0 次、`create_model` 0 次，
+且**部署鏈完全沒呼叫它們**。整條路徑上沒有任何東西會把 Model 建出來。
+
+**為什麼我不自己做**：由既有 `ob_header.model_name` + `ob_articles.art` 推導出 Model，
+牽涉 F-007（鞋名→Model→ART 的建立順序）與 F-008（合併唯一鍵 = ART→所屬 Model + 是否外包 + EOLR），
+**哪些 ART 該歸同一個 Model 是業務真相**，猜錯會把 588 個 ART 掛到錯的 Model 上，
+而且 MP 是掛在 Model 層的（F-007「同一 Model 下所有 ART 共用同一組 MP」）——
+分錯 = 整廠 MP 全錯。F-032 的鐵律也明講不得由「中樞沒印象」推論系統行為。
+
+**要你裁的是**（三選一，或你直接給規則）：
+- ① **一個 `ob_header` = 一個 Model**（model_key 用 `ob_header.model_name`＋run 或 id）：588 ART 落進 199 個 Model
+- ② **一個 `model_name` = 一個 Model**（跨 run/EOLR 合併）：Model 數會少於 199
+- ③ **不回填**，129 上線就是**從零開始建 Model**（manager 手動建，舊 IE 資料只保留在舊頁查詢）
+
+★在你裁定前**我不產包、不推 release** —— 產了也是裝上去員工做不了事。
+
 ## 已結案
 
 **J-F047-1 → 已裁 F-048(中樞裁定版)**:裁斷手工 std_source = manual,標時直填;

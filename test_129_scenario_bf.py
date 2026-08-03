@@ -103,11 +103,25 @@ def wait_health(limit=90):
 
 
 def serve_pids():
+    """現場的 serve.py 進程 PID。
+
+    ★第一版把路徑丟進 PowerShell `-like` 樣式並**多跳脫了一層反斜線** → 一個都抓不到，
+      於是「殺服務」其實什麼都沒殺，e-2「服務自己回來」變成假綠。
+      改成 PowerShell 只負責列出 (PID, CommandLine)，**比對在 Python 這邊做**，不玩跳脫。
+    """
     ps = ("Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
-          "Where-Object { $_.CommandLine -like '*serve.py*' -and $_.CommandLine -like '*%s*' } | "
-          "ForEach-Object { $_.ProcessId }" % drill.SIM_FB.replace('\\', '\\\\'))
+          "ForEach-Object { $_.ProcessId.ToString() + '|' + $_.CommandLine }")
     p = drill.run(['powershell', '-NoProfile', '-Command', ps], timeout=120)
-    return [int(x) for x in (p.stdout or '').split() if x.strip().isdigit()]
+    out, key = (p.stdout or ''), drill.SIM_REPO.lower()
+    pids = []
+    for line in out.splitlines():
+        if '|' not in line:
+            continue
+        pid, cmd = line.split('|', 1)
+        c = cmd.lower()
+        if 'serve.py' in c and key in c and pid.strip().isdigit():
+            pids.append(int(pid.strip()))
+    return pids
 
 
 def login_ui(pg, user):
@@ -174,7 +188,21 @@ def main():
             login_ui(pg, 'bf_ed')
             pg.goto(BASE + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(900)
             nmk = pg.locator('td.mk').count()
-            ck('c-2 列表頁有 Model 可雙擊', nmk > 0, '%d 個 Model 區塊' % nmk)
+            # ★這條紅是**產品阻斷項**，不是測試環境問題：真 129 快照裝完後 Model 層是空的，
+            #   員工登入看到 0 個 Model → 一格都輸入不了。附 DB 實得數字讓紅講得清楚。
+            dbn = {}
+            try:
+                c = sqlite3.connect('file:%s?mode=ro' % drill.SIM_DB.replace('\\', '/'), uri=True)
+                for t in ('model', 'model_ie_process', 'ie_process', 'ob_articles', 'ob_header'):
+                    try:
+                        dbn[t] = c.execute('SELECT COUNT(*) FROM %s' % t).fetchone()[0]
+                    except Exception:
+                        dbn[t] = '無此表'
+                c.close()
+            except Exception as e:
+                dbn = {'_err': repr(e)[:80]}
+            ck('c-2 ★列表頁有 Model 可雙擊（無 Model ＝ 員工一格都輸入不了）', nmk > 0,
+               '畫面 %d 個 Model 區塊；真庫實得 %s' % (nmk, dbn))
             if nmk:
                 pg.locator('td.mk').first.dblclick(); pg.wait_for_timeout(1800)
                 ck('c-3 editor 雙擊進得了編輯頁', '/ie-edit' in pg.url, pg.url)
@@ -194,6 +222,10 @@ def main():
 
             # ── d 放三分鐘 ──────────────────────────────────────────────
             print('\n── d 放三分鐘：180 秒觀察，每 30 秒 health ＋ 重開頁面 ──')
+            # ★用**全新未登入的 context**看根路徑。第一版沿用 c 段登入過的分頁 → 帶著 session
+            #   cookie，根路徑本來就該進 /app 而不是 /login，被我誤判成「畫面掛了」6 次。
+            ctx_anon = br.new_context(viewport={'width': 1280, 'height': 800})
+            pa = ctx_anon.new_page()
             rounds, bad = [], []
             t0 = time.time()
             for k in range(1, 7):
@@ -202,9 +234,9 @@ def main():
                 st, _ = drill.http_health()
                 page_ok, note = False, ''
                 try:
-                    pg.goto(BASE + '/', wait_until='domcontentloaded', timeout=20000)
-                    pg.wait_for_timeout(400)
-                    page_ok = ('/login' in pg.url) and pg.locator('#username').is_visible()
+                    pa.goto(BASE + '/', wait_until='domcontentloaded', timeout=20000)
+                    pa.wait_for_timeout(400)
+                    page_ok = ('/login' in pa.url) and pa.locator('#username').is_visible()
                 except Exception as e:
                     note = repr(e)[:80]
                 rounds.append((k * 30, st, page_ok))
@@ -215,7 +247,7 @@ def main():
                '／'.join('%ds=%s' % (r[0], r[1]) for r in rounds))
             ck('d-2 ★180 秒內 6 次重開頁面全部正常', all(r[2] for r in rounds),
                ('掛掉的秒數：%s' % bad) if bad else '6/6 正常')
-            shot(pg, 'd_180秒觀察_最後一次')
+            shot(pa, 'd_180秒觀察_最後一次')
 
             # ── e 重開機模擬 ────────────────────────────────────────────
             print('\n── e 重開機模擬：停掉服務 → 照開機自啟流程重起 ──')
@@ -223,9 +255,18 @@ def main():
             ck('e-1 找得到現場的服務進程', bool(pids), 'PID=%s' % pids)
             for pid in pids:
                 drill.run(['taskkill', '/F', '/PID', str(pid)], timeout=60)
-            time.sleep(3)
-            st_after_kill, _ = drill.http_health()
-            print('     殺掉後立刻 health=%s' % st_after_kill)
+            # ★必須先證明「真的停掉了」，否則 e-2「服務自己回來」是假綠
+            #   （第一版抓不到 PID → 什麼都沒殺 → e-2 照樣綠）。
+            went_down, st_after_kill = False, None
+            for _ in range(12):
+                time.sleep(0.7)
+                st_after_kill, _ = drill.http_health()
+                if st_after_kill != 200:
+                    went_down = True
+                    break
+            ck('e-1b ★服務真的被停掉了（否則 e-2 是假綠）', went_down,
+               '殺了 %d 個 PID，殺後 health=%s' % (len(pids), st_after_kill))
+            print('     殺掉後 health=%s' % st_after_kill)
             # 129 的開機自啟＝看門狗把服務拉回來（start.bat 由看門狗/開機項驅動）
             back, secs = wait_health(limit=90)
             path = '看門狗自動拉回'
@@ -239,10 +280,11 @@ def main():
                     path = 'start.bat（開機自啟腳本）'
             ck('e-2 ★服務自己回來（不用人手動修）', back,
                '途徑=%s，等 %ss，新 PID=%s' % (path, secs, serve_pids()))
-            pg.goto(BASE + '/', wait_until='domcontentloaded'); pg.wait_for_timeout(600)
-            ck('e-3 重起後畫面仍正常（根路徑仍是登入頁）',
-               '/login' in pg.url and pg.locator('#username').is_visible(), pg.url)
-            shot(pg, 'e_重起後_登入頁')
+            # ★同樣用未登入的 context 看根路徑（登入過的分頁會正確地進 /app，不是壞掉）
+            pa.goto(BASE + '/', wait_until='domcontentloaded'); pa.wait_for_timeout(700)
+            ck('e-3 重起後畫面仍正常（未登入者的根路徑仍是登入頁）',
+               '/login' in pa.url and pa.locator('#username').is_visible(), pa.url)
+            shot(pa, 'e_重起後_登入頁')
 
             # ── f 重跑安全 ──────────────────────────────────────────────
             print('\n── f 重跑安全：同一個包再裝一次，前後資料必須相同 ──')

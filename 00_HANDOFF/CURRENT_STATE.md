@@ -1,5 +1,16 @@
 # CURRENT_STATE — 現場真相源（D-58）
 
+> ## ★★★ 129 上線阻斷項（2026-08-03 實測抓到，未修，需中樞裁定）
+> **裝完之後 Model 層是空的**：真 ME129 快照沒有 `model` 表，裝完 migrate 後
+> `model=0`／`model_ie_process=0`，而 `ie_process=10295`／`ob_articles=588`／`ob_header=199`。
+> → editor 登入看到 **0 個 Model**，沒有東西可雙擊，**一格都輸入不了**；
+> 既有 10295 筆 IE 資料在新編輯頁上完全看不到。
+> **整條路徑上沒有任何東西會把 Model 建出來**（`migrate.py` 28 支含 model 的 0 支、
+> `INSERT INTO model` 0 次；`migrate_ob_articles.py`/`regroup_ob_articles.py` 也沒有，
+> 且部署鏈沒呼叫它們）。
+> 推導規則屬業務真相（F-007／F-008），**不得自行推定** → 見 `JIM_QUESTIONS.md` **J-129-1**。
+> ★**裁定前不產包、不推 release。**
+
 > ## ★★ 編製表上線第一號阻斷項（F-050，中樞 2026-08-03 裁定）
 > `flask_backend/database.py` 約 5650 行的 **bianche 編製表路徑 `zone_theory()`**
 > 與 F-047 已修的那支是**同名同型缺陷**：只加 `standard_time`，**不含 post 橫向工序欄群**。
