@@ -60,7 +60,13 @@ body{font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;background
 // 定案依據 21_CURRENT_STATUS：「看編制的人也要查 IE 流程 → 最外層兩個主頁簽切換」。
 // 實作＝共用外框各載一頁（iframe），原頁零改動 → 兩頁全部功能零迴歸。
 const TABS = ['ie', 'bianche'];
-const SRC  = { ie: '/ie', bianche: '/bianche' };
+// ★C-007c Q7 實得（暫定，待 Jim 裁：見 JIM_QUESTIONS J-C007c-2）：
+//   本頁簽原本指 '/ie'（舊 ie_interface.html）。但 F-030 定義的 IE 鞋型列表頁
+//   ＝ '/ie-list'，C-007 整條線（雙擊進編輯、右鍵選單、分派、送審）都做在它上面。
+//   指著舊頁的後果是：**新手從正門走進來，永遠到不了新做的那一頁**——
+//   先前的動線測試都直接 goto '/ie-list'，等於驗了替身沒驗本尊（D-51）。
+//   舊路由 '/ie' 保留不刪（R2 只加不改），要切回改這一行即可。
+const SRC  = { ie: '/ie-list', bianche: '/bianche' };
 const NAME = { ie: 'IE表', bianche: '編制表' };
 const loaded = {};              // 惰性載入：切到才載，載過保活（保留未存編輯）
 let active = null;
@@ -108,7 +114,7 @@ async function goTab(t, updateHash){
 function onTabClick(t){ goTab(t, true); }
 
 // ── iframe 逃逸修復：殼監聽 iframe 導航，深入頁顯示「← 返回頁簽首頁」──────────────
-function homePath(t){ return t === 'ie' ? '/ie' : '/bianche'; }
+function homePath(t){ return t === 'ie' ? '/ie-list' : '/bianche'; }  // ★同上，與 SRC 一致
 function frameDeepPath(t){
   // 回傳 iframe 目前非首頁路徑（首頁/下載/跨域 → 空字串表示「在首頁、免返回列」）
   try {
