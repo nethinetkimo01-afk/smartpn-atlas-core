@@ -214,10 +214,17 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
     }
   });
   // ★裁斷橫向多工序欄群：每工序 標時(黃底手填) + 理論人數(灰底鎖死)
+  // ★M032（錯一 class-1）：每個 post 工序**三欄** —— 標時(黃底手填) + 理論人數(灰底鎖死)
+  //   + **實際人數(黃底可填，placeholder「人工判斷」)**。
+  //   先前只有前兩欄 → 分區/段的實際人數結構上漏掉整個橫向工序群，
+  //   而裁斷段 225.6 秒裡有 180 秒在 post 欄群（F-047），F-052 的 ART 段 MP 跟著錯。
+  //   實際人數是**人工可調欄**（F-004 第三類／F-006「人數合併無固定規則，是人工判斷」），
+  //   不是衍生欄，所以走 srcInput（黃底）而不是 derInput。
   posts.forEach(p=>{
     h+='<td>'+srcInput('ps-'+p.key, z, s, r[p.key+'_std'], p.label)+'</td>'+
        '<td class="mp-cell">'+derInput('po-'+p.key, z, s, r[p.key+'_ops'],
-          p.label+' 理論人數＝公式算的，不能手改')+'</td>';
+          p.label+' 理論人數＝公式算的，不能手改')+'</td>'+
+       '<td>'+srcInput('pa-'+p.key, z, s, r[p.key+'_act'], '人工判斷')+'</td>';
   });
   return h+'</tr>';
 }
@@ -228,7 +235,7 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
 //     用 th 會把「版面新增的一列」算進「分區有幾欄」，安靜地污染既有斷言。
 function zoneTable(z){
   const cols=z.cols||[], posts=z.post_fields||[];
-  const total=1+cols.length+posts.length*2;
+  const total=1+cols.length+posts.length*3;   // ★M032：每組 post 三欄（標時/理論/實際）
   const zi=esc(z.zone);
   const info=(posts.length? ('橫向工序：'+posts.map(p=>esc(p.label)).join('｜'))
                           : '（此分區無後製工序欄）')+
@@ -251,8 +258,11 @@ function zoneTable(z){
      '</tr>';
   h+='<tr><th style="width:26px"></th>';
   cols.forEach(c=>{ const m=COL_META[c]; if(m) h+='<th style="width:'+m.w+'px">'+m.t+'</th>'; });
+  // ★M032：每組 post 三個表頭（標時／理論人數／實際人數）——欄數判準是 thead 的 th 數，
+  //   所以裁斷機 22→28（1+9+6×3）、YINGHUI 12→14（1+7+2×3）。
   posts.forEach(p=>{ h+='<th style="width:92px">'+esc(p.label)+'<br><span style="font-weight:400;color:#889">標時</span></th>'+
-                        '<th style="width:92px">'+esc(p.label)+'<br><span style="font-weight:400;color:#889">理論人數</span></th>'; });
+                        '<th style="width:92px">'+esc(p.label)+'<br><span style="font-weight:400;color:#889">理論人數</span></th>'+
+                        '<th style="width:92px">'+esc(p.label)+'<br><span style="font-weight:400;color:#889">實際人數</span></th>'; });
   h+='</tr></thead><tbody>';
   // ★D-F047-03：空分區**不得憑空補一列假的「既有列」**。
   //   舊碼 `z.rows.length? z.rows : [{seq:1}]` 會在沒有資料的分區畫出一列 isNew=false 的列，
@@ -359,6 +369,16 @@ function recalc(){
       const ac=parseFloat(acRaw);
       if(!isNaN(ac)&&ac>=0){ zAc[z]=(zAc[z]||0)+ac; segAc+=ac; hasAc=true; }
     }
+    // ★M032（錯一 class-1）：post 工序的**實際人數**也要進分區/段的實際人數加總，
+    //   與後端 database.py `get_model_ie_sheet` 的 post 迴圈同一口徑。
+    //   不加 ＝ 畫面上的實際人數把整個橫向工序群漏掉（裁斷段 180/225.6 秒都在 post 欄群），
+    //   F-052 的 ART 段 MP 跟著錯。★紅向：拿掉下面這段 → 分區實際人數立刻掉回只算本體那一道。
+    tr.querySelectorAll('input[class^="pa-"]').forEach(inp=>{
+      const raw=((inp.value||'')+'').trim();
+      if(raw==='') return;
+      const v=parseFloat(raw);
+      if(!isNaN(v)&&v>=0){ zAc[z]=(zAc[z]||0)+v; segAc+=v; hasAc=true; }
+    });
   });
   document.querySelectorAll('td[data-zone-th]').forEach(td=>{
     const z=td.getAttribute('data-zone-th');
@@ -402,6 +422,13 @@ async function saveAll(){
     tr.querySelectorAll('input[class^="ps-"]').forEach(inp=>{
       const val=(inp.value||'').trim();
       row[inp.className.slice(3)+'_std']=val;
+      if(val!=='') any=true;
+    });
+    // ★M032：post 工序的實際人數（源頭／人工可調欄）也要送出。
+    //   漏送 → 員工填得進去、按存檔不報錯、重載卻不見了（靜默失敗，F-035 踩過同一個坑）。
+    tr.querySelectorAll('input[class^="pa-"]').forEach(inp=>{
+      const val=(inp.value||'').trim();
+      row[inp.className.slice(3)+'_act']=val;
       if(val!=='') any=true;
     });
     if(!any) return;                                     // 整列空白就不送

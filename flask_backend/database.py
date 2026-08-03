@@ -1243,6 +1243,9 @@ IE_IMPORT_COLS = (
     'post_marking_std', 'post_marking_ops', 'post_skiving_std', 'post_skiving_ops',
     'post_attach_std', 'post_attach_ops', 'post_edge_std', 'post_edge_ops',
     'post_heat_std', 'post_heat_ops', 'post_polish_std', 'post_polish_ops',
+    # ★M032 補的 post 實際人數（人工可調欄）
+    'post_marking_act', 'post_skiving_act', 'post_attach_act',
+    'post_edge_act', 'post_heat_act', 'post_polish_act',
 )
 
 
@@ -1258,6 +1261,8 @@ IE_IMPORT_NUM_COLS = (
     'post_marking_std', 'post_marking_ops', 'post_skiving_std', 'post_skiving_ops',
     'post_attach_std', 'post_attach_ops', 'post_edge_std', 'post_edge_ops',
     'post_heat_std', 'post_heat_ops', 'post_polish_std', 'post_polish_ops',
+    'post_marking_act', 'post_skiving_act', 'post_attach_act',
+    'post_edge_act', 'post_heat_act', 'post_polish_act',
 )
 
 
@@ -2018,7 +2023,12 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
     #   就算前端夾帶也寫不進去（不是靜默忽略，是根本沒有那個欄可寫）。
     NUM_SRC = ('qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_cut',
                'machine_qty', 'post_marking_std', 'post_skiving_std', 'post_attach_std',
-               'post_edge_std', 'post_heat_std', 'post_polish_std')
+               'post_edge_std', 'post_heat_std', 'post_polish_std',
+               # ★M032：post 工序的**實際人數**（人工可調欄，F-004 第三類）。
+               #   漏收這一組 → 員工在畫面上填得進去、按存檔沒報錯、重載卻不見了
+               #   （＝靜默失敗，F-035 已踩過同一個坑）。
+               'post_marking_act', 'post_skiving_act', 'post_attach_act',
+               'post_edge_act', 'post_heat_act', 'post_polish_act')
     TXT_SRC = ('process_name', 'process_name_vi', 'process_name_zh',
                'machine', 'equipment_type', 'remark')
     extra = extra or {}
@@ -2170,6 +2180,19 @@ def get_model_ie_sheet(model_id, eolr, segment):
                 row[base + '_std'] = sv
                 p_ops = (sv / div) if sv is not None else None
                 row[base + '_ops'] = p_ops
+                # ★錯一（class-1，M032）：post 工序也有**實際人數**（人工判斷欄）。
+                #   先前每個 post 工序只有 標時＋理論人數 兩欄，沒有實際人數 →
+                #   分區/段的實際人數**結構上就漏掉整個橫向工序群**（裁斷段 225.6 秒裡
+                #   180 秒在 post 欄群），而 F-052 的「ART 段 MP ＝ 該段實際人數加總」
+                #   正是吃這個數字 → 編製表跟著錯。這是 F-047 那個病的另一半：
+                #   F-047 補理論人數那一半，本條補實際人數那一半。
+                #   ★紅向：拿掉下面 `z_actual += p_act` 那一行 → 分區實際人數掉回
+                #     「只算本體那一道」，斷言必紅。
+                p_act = r[base + '_act'] if (base + '_act') in r.keys() else None
+                row[base + '_act'] = p_act
+                if p_act is not None:
+                    z_actual += float(p_act)
+                    z_has_actual = True
                 # ★F-047（中樞 2026-08-03 裁定）：post 欄群**必須進分區小計**。
                 #   先前只把 _ops 算給該格顯示、不進 z_theory ＝ 分區 IE 秒少算整個橫向工序群：
                 #   裁斷機實得 45.6（＝D1 36＋D2 9.6）而非 225.6（＋印线 120＋热压 60），
@@ -2280,17 +2303,22 @@ def list_ie_models(eolrs=(60, 120)):
         #   照舊 SUM 那一欄的話，員工一輸入，列表就整片變「—」（實得，本輪抓到）。
         #   而且每筆寬放率可能不同，先加總再除一次本來就會算錯。
         th_sum, th_n, ac_sum, ac_n = {}, {}, {}, {}
+        # ★M032：段實際人數必須含 **post 工序的實際人數**，否則列表頁那一格
+        #   與編輯頁的「段實際人數」會對不起來（同一個數字在兩個畫面不同 ＝ D-42 單一表述違反），
+        #   而 F-052 的「ART 段 MP ＝ 該段實際人數加總」吃的正是這個數。
+        _ACT_COLS = ['actual_operators'] + ['%s_act' % b for b in POST_ALL]
         for r in conn.execute(
-                'SELECT model_id,eolr,segment,normal_time,allowance_pct,standard_time,'
-                'actual_operators FROM model_ie_process'):
+                'SELECT model_id,eolr,segment,normal_time,allowance_pct,standard_time,%s '
+                'FROM model_ie_process' % ','.join(_ACT_COLS)):
             k = (r['model_id'], r['eolr'], r['segment'])
             d = ie_row_derive(dict(r), r['eolr'])
             if d['theory_operators'] is not None:
                 th_sum[k] = th_sum.get(k, 0.0) + d['theory_operators']
                 th_n[k] = th_n.get(k, 0) + 1
-            if r['actual_operators'] is not None:
-                ac_sum[k] = ac_sum.get(k, 0.0) + r['actual_operators']
-                ac_n[k] = ac_n.get(k, 0) + 1
+            for c in _ACT_COLS:
+                if r[c] is not None:
+                    ac_sum[k] = ac_sum.get(k, 0.0) + float(r[c])
+                    ac_n[k] = ac_n.get(k, 0) + 1
     finally:
         conn.close()
     out = []

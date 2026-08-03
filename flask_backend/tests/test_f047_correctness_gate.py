@@ -218,7 +218,14 @@ def main():
 
             # ════ c. 欄位不重複（逐欄列名，不只數欄數）════
             print('\n── c. 欄位不重複（整頁枚舉欄名）──')
-            for zname, want in (('裁斷機', 22), ('ATOM', 8)):
+            # ★欄數期望值更新（M032，2026-08-03）——**這是預期內的更新，不是把斷言放寬**：
+            #   錯一 class-1 要求 post 橫向工序欄群補上【實際人數】欄，每組由
+            #   標時+理論人數 兩欄改為 標時+理論人數+實際人數 三欄。
+            #   裁斷機 type A：1(序號) + 9(cols) + 6 組 × 3 = **28**（原 6 組 × 2 = 22）
+            #   ATOM   type C：1 + 7(cols) + 0 組 = **8**（無 post 組，**不變**）
+            #   YINGHUI type D：1 + 7 + 2 組 × 3 = **14**（原 12，+2）
+            #   ★數字變大是因為欄真的多了；若哪天實得又掉回 22，那就是實際人數欄不見了。
+            for zname, want in (('裁斷機', 28), ('ATOM', 8), ('YINGHUI', 14)):
                 names = pg.eval_on_selector_all(
                     'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zname,
                     "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")

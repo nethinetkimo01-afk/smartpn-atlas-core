@@ -895,6 +895,44 @@ MIGRATIONS = [
             'ALTER TABLE model_ie_process ADD COLUMN post_polish_ops REAL',
         ]
     },
+    {
+        'id': 'M032',
+        'desc': ('★錯一（class-1，Jim 2026-08-03）：**post 橫向工序欄群缺【實際人數】欄**。'
+                 '**病**：M031 給每個 post 工序開了 `_std`（標時，源頭）＋ `_ops`（理論人數，衍生）'
+                 '兩欄，唯獨漏了**實際人數**。而 F-003 的每道欄位鏈明文含「實際人數」、'
+                 'F-006「實際人數 ＝ 明細表人工可調 + 系統活加總」、'
+                 'F-052「ART 段 MP ＝ IE 該段的**實際人數**加總」——'
+                 'post 工序是裁斷段人力的主體（F-047：裁斷機 225.6 秒裡 180 秒在 post 欄群），'
+                 '它沒有實際人數欄 ＝ **段實際人數結構上就少算掉整個橫向工序群**，'
+                 '編製表的 ART 段 MP 跟著錯。與 F-047 是同一個病的另一半：'
+                 'F-047 補的是**理論人數**那一半，本條補**實際人數**那一半。'
+                 '★D-25 分類：`post_*_act` ＝ **人工可調欄**（F-004 第三類，與 `actual_operators` '
+                 '同類；黃底可填、placeholder「人工判斷」），**不是衍生欄**——'
+                 '人數合併無固定規則，是人工判斷（F-006）。NULL ＝ 未填，**未填 ≠ 0**。'
+                 '★六欄一次補齊（裁斷機 type A 用滿 6 組；YINGHUI type D 借用前 2 組'
+                 '＝烘鞋垫／轉印鞋垫，所以同一批 6 欄就同時覆蓋這兩個分區，不另開欄）。'
+                 '★兩張表都加：`model_ie_process`（編輯面，員工實際填的地方）與 '
+                 '`ie_process`（舊層，保持兩表可逐格對帳——`materialize_model_ie_from_art()` '
+                 '就是逐欄搬兩表的交集，少一邊那一欄就搬不過去）。'
+                 '★只加不改（R2）：純加 6+6 欄，既有欄與所有資料列零觸碰；'
+                 '既有列該欄一律 NULL（ADD COLUMN 無 DEFAULT）。'
+                 '★M 編號 M032：跨全分支機械盤點後未占用（R19 跨分支唯一；實得最大 ＝ M031）。')
+        ,
+        'sql': [
+            'ALTER TABLE model_ie_process ADD COLUMN post_marking_act REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_skiving_act REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_attach_act REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_edge_act REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_heat_act REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN post_polish_act REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_marking_act REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_skiving_act REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_attach_act REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_edge_act REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_heat_act REAL',
+            'ALTER TABLE ie_process ADD COLUMN post_polish_act REAL',
+        ]
+    },
 ]
 
 def _ensure_migration_table(conn):
