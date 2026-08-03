@@ -7,9 +7,9 @@
 ```
 QUEUE_STATE=RUNNING
 QUEUE_NAME=Q-A
-NEXT_ITEM=5
+NEXT_ITEM=6
 BRANCH=mp-on-model-fill
-RESUME_SHA=ecd9a41
+RESUME_SHA=HEAD
 WORKTREE=D:\smartpn-mp-model-wt
 UPDATED=2026-08-03
 ```
@@ -58,14 +58,14 @@ set ATLAS_OLD_TREE_REPO=C:\smartpn-atlas-core
 | 2 | ★129 既有資料可見性（隔離複本，逐格對舊值）| ✅ 綠 | `50222b2` | `test_c2c_legacy_data_visible.py` **14 綠 / 0 紅**（截圖 321–323）|
 | 3 | post 欄群補【實際人數】欄（M032）| ✅ 綠 | `1b5b0fa` | `test_m032_post_actual.py` **19 綠 / 0 紅**（截圖 341–343）|
 | 4 | 生産目標改取值欄（F-051，讀排程表）| ✅ 綠 | `ecd9a41` | `test_f051_production_target.py` **26 綠 / 0 紅**（截圖 351–356）|
-| 5 | 看門狗帶正確 ATLAS_PORT，殺掉服務能自動拉回 | 🔴 **根因已定位，修復未做** | — | 見下節 |
-| 6 | 129 模擬環境 a–h 全綠 → merge release → 產包 → 部署 5010 | ⬜ 未開始 | — | 1–5 任一紅不產包 |
+| 5 | 看門狗帶正確 ATLAS_PORT，殺掉服務能自動拉回 | ✅ 綠 | 見 `git log` | `test_watchdog_autorevive.py` **13 綠 / 0 紅**；W-3 殺掉服務後 **1.2 秒自己拉回**，全程零退路 |
+| 6 | 129 模擬環境 a–h 全綠 → merge release → 產包 → 部署 5010 | ⏳ **下一項** | — | 1–5 已全綠；截圖未重出 |
 
 ---
 
-## 第 5 項（看門狗）已定位的根因 —— 下一棒從這裡接
+## 第 5 項（看門狗）—— 已修，紅向兩道實跑
 
-**問題**：安裝後接手的看門狗**沒有帶正確 `ATLAS_PORT`**，一律守 **5000**。
+**問題（修前）**：安裝後接手的看門狗**沒有帶正確 `ATLAS_PORT`**，一律守 **5000**。
 
 實得（命令輸出）：
 
@@ -103,17 +103,43 @@ set ATLAS_OLD_TREE_REPO=C:\smartpn-atlas-core
    ★要清必須**先殺 watchdog(1608) 再殺 serve(1488)**，否則看門狗會立刻把它拉回來。
    ★碰 5000 是碰 Jim 的正式 port → **等 Jim 一句話再動，不自行處置**。
 
-**還沒做的**（下一棒）：
+**已修（本批）**：
 
-- 修 `start.bat`：明確把 `ATLAS_PORT` 傳給 `serve.py` 與 `watchdog.py`
-  （129 正式現場的正確值就是 5000；演練場則必須是 `SIM_PORT`）。
-  ★不能只靠繼承 —— `start` 開的新 cmd 雖然會繼承，但**呼叫 start.bat 的人**
-  （安裝鏈）目前沒有把 `ATLAS_PORT` 放進 env。
-- 修 `watchdog.py::start_flask()`：起 `serve.py` 時**明確傳 `env`（含 ATLAS_PORT）**，
-  不要只靠繼承 —— 現在「看門狗守 A、服務起在 B」這種錯配在結構上是可能的。
-- 補**真紅向**：殺掉服務 → **不碰任何退路** → 斷言看門狗在 N 秒內把它拉回同一個 port，
-  且 `watchdog_status.json` 的 `port` 等於演練場的 port（不是 5000）。
-  e-2 現行的「退路」路徑要標成**退路**，不得再算「服務自己回來」的證據。
+- `flask_backend/start.bat`：`if not defined ATLAS_PORT set "ATLAS_PORT=5000"`
+  （129 正式值就是 5000；演練場先設 `ATLAS_PORT` 就用演練場的），
+  兩條啟動行都改成 `set ATLAS_PORT=%ATLAS_PORT%& python ...` 明確傳下去。
+  ★全檔改為純 ASCII（R7 cp950：`.bat` 的位元由 cmd 以 OEM 碼頁解析，中文會在**解析期**糊掉）。
+  ★註解裡刻意不把「直譯器＋腳本名」寫在一起 —— `deploy_129\_deploy_129.py::detect_interpreter`
+  會 regex 掃這個檔找啟動行，寫了會讓它抓到註解而不是真命令（W-6c 有斷言守著）。
+- `flask_backend/watchdog.py::start_flask()`：起 `serve.py` 時**明確傳 `env`**
+  （`env['ATLAS_PORT'] = str(PORT)`，PORT 就是本看門狗守的那個），
+  讓「守的 port」與「起的 port」在同一個變數上，**結構上不可能分岔**。
+- `acquire_or_exit()` 的日誌不再寫死 `port 5000`，改印 `PORT`
+  （寫死會讓 watchdog.log 在演練場說謊）。
+
+**紅向兩道實跑**：
+
+1. 抽掉 `start.bat` 的 `ATLAS_PORT` 傳遞 → **W-6a 轉紅**。
+2. 讓 `watchdog.py` 把服務起在 `PORT+1`（守 A 起 B）→ **W-3／W-4／W-5 三條轉紅**，
+   狀態檔實得 `giving_up`「連續 5 次重啟後 port 50497 仍無回應」
+   —— 正是註解裡預言的失效形狀。還原後 13 綠。
+
+**驗收（`flask_backend/tests/test_watchdog_autorevive.py`，13 綠 / 0 紅）**：
+
+```
+W-0  本場 port 不是 5000（不碰現場正式 port）
+W-1c ★看門狗守的是本場 port 不是 5000   狀態檔 port=50454／本場 port=50454
+W-2b ★服務真的被殺掉了（否則 W-3 是假綠）  殺後 port_alive=False
+W-3  ★★殺掉服務後【看門狗自己把它拉回來】  等 1.2s 後 health=200（零人工、零退路）
+W-4  ★救回來的服務聽在同一個 port          殺前 PID=[19672]／救回後 PID=[8828]
+W-4b ★本場沒有在 5000 上生出任何東西
+W-5  狀態檔回到 watching 且 port 仍是本場 port
+W-6c ★安裝鏈的 detect_interpreter 仍抓得到啟動行（改檔沒弄壞它）
+```
+
+★本檔**完全不走退路**：不 `Popen(serve.py)`、不跑 `start.bat`，只等看門狗。
+★`test_129_scenario_bf.py` 的 e-2 仍保留退路分支 —— 那條要標成**退路**，
+  下一棒接 129 a–h 時應改成先驗看門狗路徑（本檔已證明它會通）。
 
 ---
 
@@ -129,6 +155,7 @@ python flask_backend\tests\test_f047_correctness_gate.py       :: 42 綠 / 0 紅
 python flask_backend\tests\test_f047_editor_manual_input.py    :: 79 綠 / 0 紅
 python flask_backend\tests\test_c007c_system_flow.py           :: 25 綠 / 0 紅
 python flask_backend\tests\test_foundation_lock_audit.py       :: F-024 綠
+python flask_backend\tests\test_watchdog_autorevive.py         :: 13 綠 / 0 紅
 ```
 
 ---

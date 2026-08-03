@@ -77,14 +77,25 @@ def port_alive():
 def start_flask():
     """起服務並回報「真的起來了沒」（以 port 為準，不以 Popen 沒丟例外為準）。"""
     global _proc
-    log('Starting server serve.py (waitress) ...')
+    log('Starting server serve.py (waitress) on port %d ...' % PORT)
     rotate_log(BOOT_LOG)      # 開檔前輪替：這是唯一握把不在別人手上的時機
     boot_fh = open(BOOT_LOG, 'a')
+    # ★把 ATLAS_PORT **明確傳下去**，不靠繼承（Q-A 第 5 項，2026-08-03 修）。
+    #   舊碼 `Popen([PYTHON, SERVE_PY], cwd=..., stdout=..., stderr=...)` 沒有 `env=` →
+    #   子進程繼承看門狗當下的環境。多數時候剛好一致，但**結構上允許**
+    #   「看門狗守 A、它拉起來的服務聽 B」這種錯配：
+    #   看門狗判 A 沒回應 → 起一個聽 B 的服務 → A 永遠不會活 → 連續失敗 MAX_FAILS 次後
+    #   giving_up，而 B 那邊其實跑得好好的。這種現場沒有人回推得出來。
+    #   ∴ 這裡用 `dict(os.environ)` 複製一份並**把 PORT 釘死**（PORT 就是本看門狗守的那個），
+    #   讓「守的 port」與「起的 port」在同一個變數上，不可能分岔。
+    env = dict(os.environ)
+    env['ATLAS_PORT'] = str(PORT)
     _proc = subprocess.Popen(
         [PYTHON, SERVE_PY],
         cwd=os.path.dirname(SERVE_PY),
         stdout=boot_fh,
         stderr=boot_fh,
+        env=env,
     )
     time.sleep(5)
     if port_alive():
@@ -144,7 +155,9 @@ def clear_lock():
 def acquire_or_exit():
     existing = read_lock()
     if existing and existing != os.getpid() and pid_alive(existing) and port_alive():
-        log(f'已有 watchdog 運作中 (pid={existing}, port 5000 alive)，本實例退出')
+        # ★訊息裡的 port 不可寫死 5000：一寫死，日誌就會在演練場說謊
+        #   （實得：同一份 watchdog.log 裡 5797 與 5000 交錯，看的人分不出哪顆守哪個）。
+        log(f'已有 watchdog 運作中 (pid={existing}, port {PORT} alive)，本實例退出')
         sys.exit(0)
     if existing and not pid_alive(existing):
         log(f'偵測到殘留 lock (pid={existing} 已不存在)，接管控制權')
