@@ -43,6 +43,65 @@
 
 ---
 
+## D-DRILL-02 ★★隔離身分沒活過「服務重啟」（**D-DRILL-01 同型第四次 → 不是修完了事**）
+
+**症狀（2026-08-04 pack drill 66/75，9 紅）**：劇本 **C／D 全紅**，症狀一致
+`status=503`／`result=None`／`途徑=''`；而劇本 **A／B 全綠且途徑=`scheduler`**（Windows 真派工成功）。
+口徑總結實得：`{'A 已最新':'scheduler', 'B 有新版':'scheduler', 'C 失敗退回':'', 'D 憑證缺席':''}`
+
+**根因（三查點逐條定因，非推測）**
+
+| 查點 | 實得 | 結論 |
+|---|---|---|
+| ① 條數 73→75 是不是「本來就沒測到」 | AST 逐版點 `check()`：`db83533`=74 → `faaf6ed`=76（條目淨增 2：舊 1 條拆成 3 條）。本輪實跑 **75 ＝ 靜態 76 − 1**，少的那條是 `L903 if not sched_ok:` 底下的「退出碼 3 的唯一原因」——本場探針判**派得動**（`sched_ok=True`）故依設計跳過 | **條數變動已完全解釋，9 紅是真紅**，不是沒測到被誤判 |
+| ② 劇本 C 注入炸彈時是否弄壞觸發體 | `author_version(..., break_migrate=True)` 只在**鏡像 origin 的 git 內容**上 append 一條壞 SQL 並 push；全函式**沒有一行碰 schtask／觸發體**。且 503 發生在**按鍵當下**（鏈根本還沒跑，炸彈尚未被 pull） | **注入無罪**。真正弄壞的是**劇本 B 的「成功更新」** |
+| ③ `503 blocked_by=trigger` 的前置條件 | 端點唯一出口：`nightly_update.trigger_scheduled_update()` 回 False，即 `schtasks /run` **rc≠0**。實測探針（自建自刪 `atlas_qc3_probe`）：任務**執行中**再 `/run` → **rc=0**（只印資訊，不算失敗）；任務**不存在** → **rc=1** | 「B 的實例還在跑」**已被實測推翻**；503 的唯一成因是**任務不存在**＝**服務叫錯了名字** |
+
+**A／B 有而 C／D 沒有的那一格 ＝ 服務進程的 `ATLAS_NIGHTLY_TASK_NAME`。**
+
+```
+nightly_update.py:59   NIGHTLY_TASK_NAME = os.environ.get('ATLAS_NIGHTLY_TASK_NAME')
+                                            or 'SmartPN 每晚自動更新'
+me129_first_update.py:177-179   env = dict(os.environ)      ← 繼承呼叫者
+                                env['ATLAS_DB'] = db_path   ← 只顯式覆寫這兩個
+                                env['ATLAS_PORT'] = str(port)
+```
+
+因果鏈（每一環都有實得）：
+1. 演練 1 雙擊由 `sim_env()` 起 → 服務帶著 `ATLAS_NIGHTLY_TASK_NAME=atlas_pack_drill_nightly`
+2. 劇本 A ＝ `no-op`（`already_current`）→ **不重啟服務** → 名字還在 → 綠
+3. 劇本 B ＝ 真更新 → 由**排程進程**（`InteractiveToken`／全新環境）`stop_service` → `start_service`
+   → 新服務進程 `env = dict(os.environ)` 繼承的是**排程的乾淨環境**，
+   使用者層登錄檔**實測未設**該變數（`ATLAS_NIGHTLY_TASK_NAME = (未設)`）
+   → 服務的 `NIGHTLY_TASK_NAME` 退回預設 `'SmartPN 每晚自動更新'`
+4. 該任務在本機**不存在**（排程清單只有 `SMARTPN_AUTO_RUN`／`SMARTPN_QUEUE_RESUME`）
+   → `schtasks /run` rc=1 → **503 blocked_by=trigger** → 劇本 C／D 全紅
+
+★**在真 129 上不會犯這個病**：現場不設這些變數，重啟前後都是同一組預設名 → 一致。
+**這是演練隔離的缺口，不是產品缺陷**——與 D-DRILL-01 的 `ATLAS_PORT` **完全同型**。
+
+**為什麼第四次還是漏**：第三次只把 **`ATLAS_PORT` 一個變數**釘進使用者層，
+把它當成「那個 bug 的修法」，而不是「**凡是演練隔離身分，都必須活過排程重啟**」的通則。
+∴ 同一條路徑上第二個變數照樣掉。
+
+**流程改（同型第四次的代價）**
+1. **隔離身分收斂成一份清單** `PINNED_ENV`（`test_deploy_129_pack_drill.py`），
+   釘進使用者層 ＋ `atexit` 還原 ＋ 收尾 `A-5` 逐項斷言。新增隔離變數只能加進這份清單，
+   **不得再散落在各呼叫點**。
+2. **守點釘在「會重啟服務」的那一步之後**（`A-6`／`A-6b`，劇本 B 之後、C 之前），
+   不是等下游劇本紅了才回頭查。
+3. **叫不動要當場印出原因**：`press_update()` 在非 200 時印 `blocked_by`／`error`／
+   當下排程實況。本輪 9 條紅只看得到 `status=503`，查因得從頭反推整條鏈——
+   **系統明講了原因，卻沒有人把它印出來**，這比沒有原因更浪費。
+4. **D-42 收斂**：`n_listen_5000`／`user_env_get`／`user_env_set`／`task_state`
+   在 `test_129_scenario_bf.py` 的本地副本（50 行）刪除，改為指向 pack drill 那一份的別名。
+   兩份實作必然有一份先腐爛——**這一輪就是活例子**。
+
+修在：本輪 commit　防再犯的測試：`A-6`／`A-6b`（劇本 B 後守隔離身分）、
+`A-5`（逐變數還原）、`A-4a`／`A-4b`、`Z-3`
+
+---
+
 ## 缺陷清單
 
 | # | 缺陷 | 發現方式 | 根因 | 修在 | 防再犯的測試 |

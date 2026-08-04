@@ -8,7 +8,9 @@
 QUEUE_STATE=RUNNING
 QUEUE_NAME=Q-A
 NEXT_ITEM=6
-ITEM6_PHASE=a-h-rerun      # 第 1 輪：a-h 38綠/1紅(A-4 斷言口徑錯) → 已修 b811b27，重跑中
+ITEM6_PHASE=a-h-rerun      # pack drill 9 紅已定因並修（D-DRILL-02）：8 條同根因＋1 條口徑錯
+PACKDRILL_EXPECT=87        # ★期望條數（先算再比，不然會把「沒測到」當成「壞掉了」）
+BF_EXPECT=47               # ★bf 因 D-42 收斂：A-2 1→3、A-5 1→3，故 43 → 47
 ROUND2=model-setup         # 第 2 輪：Model 建置可行性（129 現場 Model=0）
 ROUND3=release-pack        # 第 3 輪：merge release → 產包 → 5010 → 截圖
 BRANCH=mp-on-model-fill

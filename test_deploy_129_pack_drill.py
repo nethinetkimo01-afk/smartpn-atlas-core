@@ -196,17 +196,42 @@ def task_state(name):
     return (p.stdout or '').strip() or 'ABSENT'
 
 
-def pin_drill_port():
-    """把 user 層 `ATLAS_PORT` 釘成隔離 port，並用 `atexit` 保證離場一定還原。
+# ★演練用的「隔離身分」＝**必須活過服務重啟**的那組變數（見 pin_drill_env 的說明）。
+PINNED_ENV = {
+    'ATLAS_PORT': lambda: str(SIM_PORT),
+    'ATLAS_NIGHTLY_TASK_NAME': lambda: DRILL_NIGHTLY_TASK,
+    'ATLAS_BACKUP_TASK_NAME': lambda: DRILL_BACKUP_TASK,
+}
 
-    回傳原值（呼叫端要拿去做 A-5 斷言）。**重複呼叫是安全的**（值一樣）。
+
+def pin_drill_env():
+    """把演練隔離身分釘進 **user 層環境變數**，並用 `atexit` 保證離場一定還原。
+
+    回傳 {name: 原值}（呼叫端拿去做 A-5 斷言）。**重複呼叫是安全的**（值一樣）。
+
+    ★為什麼是這三個、為什麼釘在登錄檔（D-DRILL-01 同型第四次，2026-08-04 定因）：
+      更新鏈由 `schtasks` 以 `InteractiveToken` 啟動 → **全新環境**，只讀得到使用者層
+      登錄檔；而 `me129_first_update.start_service()` 起服務時
+      `env = dict(os.environ)` 只顯式覆寫 `ATLAS_DB`／`ATLAS_PORT`，**其餘全靠繼承**。
+      ∴ 劇本 B「成功更新」會由排程進程重啟服務 —— 新服務進程就此**遺失**
+      `ATLAS_NIGHTLY_TASK_NAME`，`nightly_update.NIGHTLY_TASK_NAME` 退回預設
+      `'SmartPN 每晚自動更新'`（本機不存在該任務）→ 之後每一次按更新鍵
+      `schtasks /run` **rc=1** → 端點回 **503 blocked_by=trigger**。
+      這正是劇本 C／D 全紅、而 A／B（沒重啟過服務）全綠的**唯一那一格差異**。
+    ★實得佐證（2026-08-04）：`schtasks /run` 對「已在執行中」的任務回 **rc=0**
+      （只印資訊，不算失敗）→ 「B 的實例還沒跑完」的假設**已被實測推翻**；
+      rc≠0 只有「任務不存在」一種（實測 rc=1）。
+    ★在真 129 上不會犯這個病：現場不設這些變數，重啟前後都是同一組預設名 → 一致。
+      **這是演練隔離的缺口，不是產品缺陷** —— 與 `ATLAS_PORT` 那次同型。
     ★兜底理由：建包／安裝多半在 try 之外，一旦拋例外 `finally` 不會跑，
-      機器就被**永久**留在隔離 port —— 那比不設更糟（Jim 的服務會起錯 port）。
+      機器就被**永久**留在隔離身分 —— 那比不設更糟（Jim 的服務會起錯 port）。
     """
     import atexit
-    saved = user_env_get('ATLAS_PORT')
-    user_env_set('ATLAS_PORT', str(SIM_PORT))
-    atexit.register(lambda: user_env_set('ATLAS_PORT', saved))
+    saved = {}
+    for name, val in PINNED_ENV.items():
+        saved[name] = user_env_get(name)
+        user_env_set(name, val())
+    atexit.register(lambda: [user_env_set(n, v) for n, v in saved.items()])
     return saved
 
 
@@ -620,6 +645,13 @@ def press_update(c, limit=90, allow_direct=True):
     prev_time = prev.get('time', '')
     st, body = c.post('/api/system/update', {})
     if not (st == 200 and body.get('triggered')):
+        # ★把「叫不動」的原因當場印出來（2026-08-04 定因的代價換來的）：
+        #   端點 503 時 body 裡就有 blocked_by 與 schtasks 的原文，先前**從未被印**，
+        #   於是 9 條紅只看得到 `status=503`，查因得從頭反推整條鏈。不再讓下一棒付這個成本。
+        emit('    ※ 更新鍵沒觸發成功：status=%s blocked_by=%s error=%s'
+             % (st, body.get('blocked_by'), str(body.get('error'))[:300]))
+        emit('    ※ 當下排程實況：%s=%s（ABSENT＝服務叫的名字與現場註冊的不同 → 查 PINNED_ENV）'
+             % (DRILL_NIGHTLY_TASK, task_state(DRILL_NIGHTLY_TASK)))
         return st, body, None, 0, ''
     t0 = time.time()
     while time.time() - t0 < limit:
@@ -678,7 +710,7 @@ def double_click(cp950=False, **env_extra):
     #   → start.bat fallback 到本尊 5000。守在這裡而不是各呼叫點，是因為
     #   **每一次安裝都是同一個窗口**（pack drill 的劇本 A/B/C/D 各裝一次），
     #   分散到呼叫點去加就一定會漏掉一處（bf 有守、pack drill 沒守，這一輪就漏了）。
-    pin_drill_port()                       # 冪等；atexit 保證離場還原
+    pin_drill_env()                        # 冪等；atexit 保證離場還原
     _n5000_pre = n_listen_5000()
     assert _n5000_pre == 0, \
         'D-DRILL-01：安裝前本尊 5000 已被佔（監聽數=%s）→ 拒絕在污染的現場演練' % _n5000_pre
@@ -785,6 +817,18 @@ def main():
     dep.stop_service(SIM_PORT, timeout=10)
     kill_sim_pythons()
     cleanup_tasks()
+
+    # ★A-1／進場前快照（收尾的 A-4b／A-5／Z-3 都要拿它來比）：
+    #   「機器沒被演練改變」＝ **Jim 既有排程前後完全相同** ＋ **使用者層環境變數回到原值**
+    #   ＋ **本尊 5000 監聽數仍是 0**。只斷言「前後相同」不夠——兩邊都壞也會相同（假綠）。
+    _n5000_enter = n_listen_5000()
+    if _n5000_enter != 0:
+        emit('[X] A-1：進場前本尊 5000 已被佔（監聽數=%s）→ 拒絕在污染的現場演練' % _n5000_enter)
+        return 2
+    _pre_user_env = {n: user_env_get(n) for n in PINNED_ENV}
+    _pre_jim_tasks = {t: task_state(t) for t in ('SMARTPN_QUEUE_RESUME', 'SMARTPN_AUTO_RUN')}
+    emit('A-1 進場前基線：5000 監聽數=0　使用者層%s　Jim 排程%s'
+         % (_pre_user_env, _pre_jim_tasks))
 
     ffp = fixture_fp()
     emit('=' * 78)
@@ -1031,6 +1075,18 @@ def main():
               'A.reason=%s　B.reason=%s　B.HEAD=%s' % ((entryA or {}).get('reason'),
                                                        (entryB or {}).get('reason'), sim_head()))
 
+        # ★★A-6（D-DRILL-01 同型第四次的守點，2026-08-04）：**劇本 B 是唯一會重啟服務的劇本**
+        #   —— 更新鏈由排程（InteractiveToken／全新環境）停服務再起服務，新進程的 ATLAS_*
+        #   只剩「使用者層登錄檔有的那些」。隔離身分若沒活過這一次重啟，**後面每一顆按鍵都會
+        #   叫錯排程名 → 503**（本輪 9 紅的全部）。故守點釘在這裡，不是等劇本 C 紅了才知道。
+        for _n in sorted(PINNED_ENV):
+            check('A-6 隔離身分活過「劇本B 重啟服務」：使用者層 %s 仍是演練值' % _n,
+                  user_env_get(_n) == PINNED_ENV[_n](),
+                  '期望=%r 實得=%r' % (PINNED_ENV[_n](), user_env_get(_n)))
+        check('A-6b 服務要叫的那個排程真的在（ABSENT＝叫不動，就是 503 blocked_by=trigger 的成因）',
+              task_state(DRILL_NIGHTLY_TASK) != 'ABSENT',
+              '%s=%s' % (DRILL_NIGHTLY_TASK, task_state(DRILL_NIGHTLY_TASK)))
+
         # ── 劇本 C：中途失敗 → 自動退回、指紋不變 ────────────────────────────
         emit('')
         emit('── 劇本 C：真按更新鍵（新版帶壞 migration）→ 安全鏈自動退回' + '─' * 14)
@@ -1125,10 +1181,20 @@ def main():
               'reason=already_current' in out4,
               'approved=%s／輸出含 reason=already_current=%s'
               % (rel_sha, 'reason=already_current' in out4))
-        check('劇本D 包層級：★8-4 更新鍵鏈 result=success（不接受 failed）',
-              'result=success' in out4 and 'result=failed reason=ok' not in out4,
-              'result=success=%s／result=failed=%s'
-              % ('result=success' in out4, 'result=failed' in out4))
+        # ★口徑修正（2026-08-04）：原斷言硬要 `result=success`，**與它上一行自相矛盾** ——
+        #   上一行才剛斷言 8-2 判 `reason=already_current`，而 `nightly_update.py:188` 的
+        #   already_current 路徑（開機守門過＋健康頁 200）必然 `finish(0, 'no-op', True, ...)`。
+        #   ∴ 兩條互斥，**必有一條紅**，而紅的是斷言不是系統：本場實得 8-4
+        #   `triggered=True blocked_by=None result=no-op reason=already_current`＝**完全正確的行為**。
+        #   （`success` 只出現在 already_current 但現場半殘、需冪等自癒的那條分支。）
+        # ★牙齒不放寬：`failed` 仍然不接受（那才是這條原本要抓的東西 —— D-129-03 曾經真的 failed），
+        #   並且加驗「8-4 這一步真的跑過」，否則安裝器根本沒印它也會綠 ＝ 假綠。
+        _r_ok = ('result=success' in out4) or ('result=no-op' in out4)
+        check('劇本D 包層級：★8-4 更新鍵鏈 result ∈ {success, no-op}，**就是不能 failed**',
+              _r_ok and 'result=failed' not in out4 and '8-4' in out4,
+              'success=%s／no-op=%s／failed=%s／8-4 有跑=%s'
+              % ('result=success' in out4, 'result=no-op' in out4,
+                 'result=failed' in out4, '8-4' in out4))
         check('劇本D 包層級：畫面明講「缺鑰匙不影響本次安裝」（不再叫人移除憑證重跑）',
               '不影響本次安裝' in out4 and '30 秒補法' not in out4)
         check('劇本D 包層級：碼真的換到核可版（缺鑰匙也換得了——碼在包內）',
@@ -1173,6 +1239,23 @@ def main():
         dep.stop_service(SIM_PORT, timeout=20)
         kill_sim_pythons()
         cleanup_tasks()
+        # ── 收尾斷言：演練必須把機器還原成進場前的樣子 ──────────────────────
+        for _n in sorted(PINNED_ENV):                    # A-5 使用者層環境變數還原
+            user_env_set(_n, _pre_user_env[_n])
+            check('A-5 收尾：使用者層 %s 還原成進場前的值' % _n,
+                  user_env_get(_n) == _pre_user_env[_n],
+                  '進場前=%r ／ 收尾後=%r' % (_pre_user_env[_n], user_env_get(_n)))
+        for _t in sorted(_pre_jim_tasks):                # A-4b Jim 既有排程未被動到
+            check('A-4b Jim 既有排程 %s 前後完全相同（機器沒被演練改變）' % _t,
+                  task_state(_t) == _pre_jim_tasks[_t],
+                  '進場前=%s ／ 收尾後=%s' % (_pre_jim_tasks[_t], task_state(_t)))
+        for _t in sorted((DRILL_BACKUP_TASK, DRILL_NIGHTLY_TASK)):   # A-4a 演練自己的產物清掉
+            check('A-4a 演練自己的排程 %s 已清掉（留著才是殘骸）' % _t,
+                  task_state(_t) == 'ABSENT', '%s=%s' % (_t, task_state(_t)))
+        _n5000_exit = n_listen_5000()                    # Z-3 本尊 5000 前後都必須是 0
+        check('Z-3 收尾：本尊 5000 監聽數 進場前=0 且 收尾後=0（前後相同還不夠，兩邊都是 1 也會相同）',
+              _n5000_enter == 0 and _n5000_exit == 0,
+              '進場前=%s ／ 收尾後=%s' % (_n5000_enter, _n5000_exit))
 
     emit('')
     emit('=' * 78)
