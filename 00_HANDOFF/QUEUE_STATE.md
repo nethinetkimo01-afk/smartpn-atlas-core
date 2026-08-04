@@ -26,10 +26,35 @@ GATE=G-6                       # 129 這條線；Q7/Q8 是編制表的 G-2/G-3
 | **Q3** | 全庫弱斷言掃描補強（含掃是否還有頁面在用已作廢的 `3600/st`）| 🔶 **部分完成**（據實記）| `<Q3>` | 掃描器 `_qc13_weak_assert_scan.py`（含 `--selftest` 紅向）＋ 兩個點名例已修 ＋ 作廢公式全庫掃：**IE 表側 0 處**、勾選表 2 處登錄不改。★**逐條清 66 處弱斷言未完成**，明細與理由見 `Q3_WEAK_ASSERT.md` |
 | **Q4** | ROUND2 d：`MODEL_SETUP_GUIDE.md`（★Model 編號**不做自動建議**，manager 全部自己命名）| ✅ **綠** | `<Q4>` | 手冊已產出；守衛 `test_model_setup_guide.py` **20 綠 / 0 紅**（逐句對照畫面文字 ＋ Fraction 側算算術 ＋ 兩條紅向）|
 | **Q5** | 重跑 pack drill ＋ bf | ✅ **綠** | `<Q5>` | **本輪實得（跑在 `c569de0`，★沒有沿用 QA7）**：`test_deploy_129_pack_drill.py` **87 綠/0 紅 exit 0**（包內 `target=c569de0`、`gate_aligned=True`）；`test_129_scenario_bf.py` **47 綠/0 紅 exit 0**（截圖 11 張）。收尾複驗：本尊 5000 監聽＝0、鏡像場 python＝0 顆、Jim 既有排程前後皆 Ready |
-| **Q6** | ROUND3 出包：merge release → 產包擺桌面 → 部署 5010 → 截圖 | ⬜ | — | — |
+| **Q6** | ROUND3 出包 | 🔶 **一半完成／一半排 `PENDING_RELEASE`** | `<Q6>` | **已做**：部署 **5010**（真形狀沙盒 env=test）＋ 使用者角度整條動線 `_q6_walkthrough_5010.py` **18 綠/0 紅**、截圖 11 張。**未做（②類，不自行執行）**：`merge → release`、推進 `approved_commit`、產桌面包 —— 理由見下 |
 | **Q7** | 編制表 **G-2**：`FEATURE_MATRIX.md`（**只查不改，一行碼都不動**）| ⬜ | — | — |
 | **Q8** | 編制表 **G-3**：`BIANZHI_GAP.md`（只查不改）| ⬜ | — | — |
 | — | `QUEUE_DONE` | ⬜ | — | 全做完才把上面的 `QUEUE_STATE=` 改成 `QUEUE_DONE` 並 push |
+
+## ★Q6 為什麼只做得了一半（實查，不是推託）
+
+```
+中樞閘 approved_commit（origin/main:00_HANDOFF/RELEASE_GATE.json） = cea4a81（中樞 2026-07-28 核可）
+origin/release tip（git ls-remote）                                 = cea4a81  ← 兩者已對齊
+本分支 HEAD                                                          = 806a553  ← QA8/QA9 成果全在這
+```
+
+`build_129_pack.py` 的規則是「**`origin/release` tip 必須 == `approved_commit`，不等就拒絕建包**」。
+現在是對齊的 → **現在建得出來的包目標是 `cea4a81`（舊版），一個字都不含本輪成果**。
+要讓桌面包含本輪的 F-073／R11 鎖定／R12 外鍵／EOLR 連動，就得先把 release 推到 `806a553`
+並改 `approved_commit` —— 那是**②類**（D-03：`approved_commit` 只能中樞核可後填；
+D-31 零停等模式的「唯一絕對不變」明列 release／main 程式碼批一律排 `PENDING_RELEASE`，
+**零停等不放寬這一條**）。
+
+建包器有 `--allow-unaligned`，但它自己的說明寫著「**演練用：正式建包禁用**」。
+拿它產一個看起來可發布、實際未核可的包放上 Jim 桌面，正是 **D-36** 要防的形狀 → **未使用**。
+
+### `PENDING_RELEASE`（等中樞放行，本 session 一律未執行）
+
+1. `git push origin 806a553:release`（release 推進）
+2. `RELEASE_GATE.json` 的 `approved_commit` 填 `806a553`
+3. `python build_129_pack.py` 產桌面包（**上兩步完成後才會過它自己的三 sha 對帳**）
+4. **D-LEAK-01**：要不要改寫 `787fe43` 的歷史（force-push 亦屬②類）
 
 ★**Q7 的兩項已知先列進去**：`database.py` ~5650 的 `zone_theory()` 不含 post ops；
 編制表取數與 IE 畫面的比值 —— **帳上原記 6.5 倍，Jim 2026-08-04 指令給定 1.13 倍**。
