@@ -11,7 +11,7 @@ NEXT_ITEM=Q2
 PACKDRILL_EXPECT=87            # ★QA7 的數字，Q5 必須**重跑**，不得沿用
 BF_EXPECT=47                   # ★同上
 BRANCH=mp-on-model-fill
-RESUME_SHA=<見下表「完成 commit」欄最後一列>
+RESUME_SHA=e35edbb                 # Q1 完成點（ls-remote 已複驗逐字元一致）
 WORKTREE=D:\smartpn-mp-model-wt
 UPDATED=2026-08-04
 GATE=G-6                       # 129 這條線；Q7/Q8 是編制表的 G-2/G-3
@@ -21,9 +21,9 @@ GATE=G-6                       # 129 這條線；Q7/Q8 是編制表的 G-2/G-3
 
 | # | 項目 | 狀態 | 完成 commit | 實得 |
 |---|---|---|---|---|
-| **Q1** | R12-D2/D3/D4 ＋ D1 補 FK | ✅ **綠** | `<Q1>` | `test_r12_data_layer.py` **64 綠 / 0 紅**；紅向 `_qc11_redproof_r12.py` **14 綠 / 0 紅**；`_qc10` 2綠/4紅 → **4綠/2紅**（剩 2 紅的理由見 `R12_D1_CONSTRAINTS.md`，**未動斷言**）|
-| **Q2** | 補測試五項 R4/R5/R8/R9/R10 | ⏳ **下一項** | — | — |
-| **Q3** | 全庫弱斷言掃描補強（含掃是否還有頁面在用已作廢的 `3600/st`）| ⬜ | — | 已知基準：`test_doctrine_gate` **72 違規**（55 檔檔頭三問）|
+| **Q1** | R12-D2/D3/D4 ＋ D1 補 FK | ✅ **綠** | `e35edbb` | `test_r12_data_layer.py` **64 綠 / 0 紅**；紅向 `_qc11_redproof_r12.py` **14 綠 / 0 紅**；`_qc10` 2綠/4紅 → **4綠/2紅**（剩 2 紅的理由見 `R12_D1_CONSTRAINTS.md`，**未動斷言**）|
+| **Q2** | 補測試五項 R4/R5/R8/R9/R10 | ✅ **綠** | `<Q2>` | `test_q2_five.py` **35 綠 / 0 紅**；紅向 `_qc12_redproof_q2.py` **7 綠 / 0 紅**。★R4 抓到並修掉「EOLR 兩版源頭欄完全不連動」（D-R4-01）；R5／R10 的編制表側缺口**登錄未修**（Jim 令編制表 backlog）|
+| **Q3** | 全庫弱斷言掃描補強（含掃是否還有頁面在用已作廢的 `3600/st`）| ⏳ **下一項** | — | 已知基準：`test_doctrine_gate` **72 違規**（55 檔檔頭三問）|
 | **Q4** | ROUND2 d：`MODEL_SETUP_GUIDE.md`（★Model 編號**不做自動建議**，manager 全部自己命名）| ⬜ | — | 實測數字已備妥（建 1 Model 5 操作 4.4 秒／搬 1 ART 3 操作 2.9 秒／2759 操作約 2.1 小時）|
 | **Q5** | 重跑 pack drill ＋ bf | ⬜ | — | ★**QA7 的 87/87、47/47 不得沿用**（本輪動過 `database.py`／`migrate.py`／`restore.py`）|
 | **Q6** | ROUND3 出包：merge release → 產包擺桌面 → 部署 5010 → 截圖 | ⬜ | — | — |

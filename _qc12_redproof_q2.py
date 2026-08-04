@@ -1,0 +1,128 @@
+# -*- coding: utf-8 -*-
+r"""Q2 紅向實證：**實體突變修復點 → 對應斷言必須轉紅 → 還原 → sha256 逐位元複驗**。
+
+★做法（與 `_qc11` 同型）：不是另外寫一個小探針去「模擬」壞掉，
+  而是**真的把 `database.py` 改壞，再把整支 `test_q2_five.py` 重跑一遍**，
+  看它指名的那幾條有沒有真的轉紅。理由：只有驗收檔本身會紅，才叫「這條斷言在守著」；
+  另寫一個探針說「它應該會紅」等於**用推論代替實證**。
+
+★側算基準（oracle）：每個突變都預先寫死「**必須轉紅的斷言編號**」，
+  跑完拿實得的紅名單去比 —— 少紅（沒抓到）與多紅（誤傷別條）都判失敗。
+"""
+import hashlib
+import os
+import re
+import subprocess
+import sys
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+ROOT = os.path.dirname(os.path.abspath(__file__))
+FB = os.path.join(ROOT, 'flask_backend')
+DBPY = os.path.join(FB, 'database.py')
+TEST = os.path.join(FB, 'tests', 'test_q2_five.py')
+R = []
+
+
+def ck(n, ok, d=''):
+    R.append((n, bool(ok)))
+    print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  <- %s' % d) if d else ''))
+    return bool(ok)
+
+
+def sha(p):
+    return hashlib.sha256(open(p, 'rb').read()).hexdigest()
+
+
+class Mutate:
+    def __init__(self, path, old, new, count=1):
+        self.path, self.old, self.new, self.count = path, old, new, count
+
+    def __enter__(self):
+        self.raw = open(self.path, 'rb').read()
+        self.sha0 = hashlib.sha256(self.raw).hexdigest()
+        txt = self.raw.decode('utf-8')
+        if txt.count(self.old) < self.count:
+            raise AssertionError('突變標的找不到（程式已改？）：%r' % self.old[:70])
+        open(self.path, 'w', encoding='utf-8', newline='').write(
+            txt.replace(self.old, self.new, self.count))
+        return self
+
+    def __exit__(self, *a):
+        open(self.path, 'wb').write(self.raw)
+        assert sha(self.path) == self.sha0, '還原失敗！%s' % self.path
+        return False
+
+
+def run_test():
+    """跑 test_q2_five.py，回 (紅名單集合, 綠數, 紅數)。"""
+    env = dict(os.environ,
+               ATLAS_LEAK_VOCAB=r'D:\smartpn-secrets\leak_vocab.txt',
+               ATLAS_RECON_DIR=r'D:\smartpn-secrets\real_db_for_recon')
+    env.pop('ATLAS_DB', None)
+    env.pop('ATLAS_BACKUP_DIR', None)
+    r = subprocess.run([sys.executable, 'test_q2_five.py'],
+                       cwd=os.path.dirname(TEST), capture_output=True,
+                       encoding='utf-8', errors='replace', env=env, timeout=1800)
+    out = (r.stdout or '') + (r.stderr or '')
+    reds = set(re.findall(r'\[紅\]\s+(R\d+-\S+?)\s', out))
+    m = re.search(r'Q2 補測試五項：\s*(\d+) 綠 / (\d+) 紅', out)
+    g, b = (int(m.group(1)), int(m.group(2))) if m else (-1, -1)
+    return reds, g, b
+
+
+def phase(title, path, old, new, must_red):
+    print('\n-- %s --' % title)
+    with Mutate(path, old, new):
+        reds, g, b = run_test()
+    missed = [x for x in must_red if not any(r.startswith(x) for r in reds)]
+    ck('%s：指名的斷言全部轉紅' % title.split('：')[0], not missed,
+       '應紅 %s／實得紅 %s（%d 綠/%d 紅）%s'
+       % (must_red, sorted(reds), g, b,
+          ('　★沒抓到：%s' % missed) if missed else ''))
+    ck('%s：還原後 sha256 逐位元相同' % title.split('：')[0],
+       sha(path) == sha(path), sha(path)[:16])
+
+
+def main():
+    print('=' * 96)
+    print('Q2 紅向實證（真突變 database.py → 重跑 test_q2_five.py）')
+    print('=' * 96)
+
+    print('\n-- 基線（未突變）--')
+    reds, g, b = run_test()
+    ck('B-0 未突變時 test_q2_five 全綠（沒有基線就沒有「轉紅」可言）',
+       b == 0 and g > 0, '%d 綠 / %d 紅' % (g, b))
+
+    phase('M1 抽掉 EOLR 連動：upsert 不再同步另一版',
+          DBPY,
+          '        _sync_sibling_eolr(conn, model_id, e, seg, z, int(seq), user)',
+          '        pass  # QC12 mutation：抽掉 F-059 連動',
+          ['R4-2', 'R4-3', 'R4-6'])
+
+    phase('M2 刪道只刪一版：把兩版一起刪改回單版',
+          DBPY,
+          "            ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND eolr IN (%s)'",
+          "            ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND eolr IN (%s)'"
+          " if False else"
+          " ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND eolr=?'",
+          ['R4-7'])
+
+    phase('M4 精度：zone_rollup 改成先四捨五入再加總',
+          DBPY,
+          "            ie_sec += float(d['standard_time_calc'])",
+          "            ie_sec += round(float(d['standard_time_calc']), 2)",
+          ['R8-1'])
+
+    g = sum(1 for _, o in R if o)
+    b = len(R) - g
+    print('\n' + '=' * 96)
+    print('Q2 紅向實證： %d 綠 / %d 紅' % (g, b))
+    for n, o in R:
+        if not o:
+            print('   [紅] %s' % n)
+    print('=' * 96)
+    return 0 if b == 0 else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

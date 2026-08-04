@@ -1401,8 +1401,16 @@ def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
             "VALUES (%s,datetime('now'))" % (','.join(ins_cols), ph),
             [model_id, eolr] + [d[c] for c in cols] + [user or 'system:F-064-first-art'])
         n += 1
+    # ★F-059：導入只寫得進來源 header 的那個 EOLR，另一版會是**整片空的**。
+    #   而地基寫的是「兩份除實際人數外其餘完全相同」——∴ 導完就把源頭欄鏡過去。
+    #   實際人數不鏡（F-076：兩種佈線各配一組實際人數）。
+    mirrored = 0
+    for (mseg, mzone), pool in used.items():
+        for s in sorted(pool):
+            mirrored += _sync_sibling_eolr(conn, model_id, eolr, mseg, mzone, s, user)
     return {'imported': n, 'reseq': reseq, 'skipped_existing': False,
             'source_header_id': src_hid,          # 留痕：這份本體是從哪個 header 搬來的
+            'mirrored_eolr': mirrored,            # 鏡到另一個 EOLR 的道數（F-059）
             'coerced': coerced, 'unreadable': unreadable[:20],
             'unreadable_n': len(unreadable)}
 
@@ -2220,6 +2228,65 @@ def unlock_model(model_id, user=''):
             'count': len(done)}
 
 
+# ★F-059／F-076：EOLR 60 與 120 ＝ **同一份 IE 的兩種佈線**，
+#   「兩份**除了實際人數之外其餘完全相同**」（F-059 原文，地基）。
+#   ∴ 源頭欄只准填一次；只有**實際人數**那一組各配各的。
+EOLR_PAIR = {60: 120, 120: 60}
+# 這些是「各配一組」的欄（F-076：兩種佈線各配一組實際人數）——同步時**不碰**
+ACTUAL_ONLY_COLS = (
+    'actual_operators',
+    'post_marking_act', 'post_skiving_act', 'post_attach_act',
+    'post_edge_act', 'post_heat_act', 'post_polish_act',
+)
+
+
+def _sync_sibling_eolr(conn, model_id, eolr, segment, zone, seq, user=''):
+    """把這一道的**源頭欄**同步到另一個 EOLR 的同一道（F-059）。
+
+    ★為什麼要有這支（實得，非推論）：先前 `model_ie_process` 的鍵含 eolr，
+      而 `upsert_model_ie_row()` 只寫被指定的那個 eolr → 在 60 填完，**120 是空的**。
+      實測：60 填 1 列源頭欄後，`get_model_ie_sheet(m,120,'stitching')` 回 **0 筆**。
+      後果不是「少一個功能」，是**員工每一道要填兩次源頭欄**，
+      而且兩邊一旦填得不一樣，下游沒有任何地方看得出來是哪一邊對。
+
+    ★同步的是**源頭欄**，不是全部：`actual_operators` 與 `post_*_act` 一律不碰
+      （F-076：兩種佈線各配一組實際人數）。
+    ★對側不存在該道 → 建一列（結構要一致，否則「除實際人數外完全相同」就不成立）。
+    """
+    other = EOLR_PAIR.get(int(eolr))
+    if other is None:
+        return 0
+    cols = [r[1] for r in conn.execute('PRAGMA table_info(model_ie_process)')]
+    KEYS = ('id', 'model_id', 'eolr', 'segment', 'zone', 'seq',
+            'updated_by', 'updated_at')
+    src_cols = [c for c in cols if c not in KEYS and c not in ACTUAL_ONLY_COLS]
+    row = conn.execute(
+        'SELECT %s FROM model_ie_process WHERE model_id=? AND eolr=? '
+        'AND segment=? AND zone=? AND seq=?'
+        % ','.join('"%s"' % c for c in src_cols),
+        (model_id, int(eolr), segment, zone, int(seq))).fetchone()
+    if row is None:
+        return 0
+    vals = [row[c] for c in src_cols]
+    tgt = conn.execute(
+        'SELECT id FROM model_ie_process WHERE model_id=? AND eolr=? '
+        'AND segment=? AND zone=? AND seq=?',
+        (model_id, other, segment, zone, int(seq))).fetchone()
+    if tgt:
+        conn.execute(
+            'UPDATE model_ie_process SET %s, updated_by=?, updated_at=datetime(\'now\') '
+            'WHERE id=?' % ','.join('"%s"=?' % c for c in src_cols),
+            vals + [user or '', tgt['id']])
+    else:
+        allc = ['model_id', 'eolr', 'segment', 'zone', 'seq'] + src_cols
+        conn.execute(
+            'INSERT INTO model_ie_process (%s,updated_by,updated_at) '
+            'VALUES (%s,?,datetime(\'now\'))'
+            % (','.join('"%s"' % c for c in allc), ','.join('?' * len(allc))),
+            [model_id, other, segment, zone, int(seq)] + vals + [user or ''])
+    return 1
+
+
 def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
                         part_name=None, mat_cat=None, standard_time=None,
                         normal_time=None, allowance_pct=None, actual_operators=None,
@@ -2306,6 +2373,9 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
             conn.execute("INSERT INTO model_ie_process (%s,updated_by,updated_at) "
                          "VALUES (%s,?,datetime('now'))"
                          % (','.join(cols), ','.join('?' * len(cols))), args + [user or ''])
+        # ★F-059：源頭欄同步到另一個 EOLR（實際人數不同步）。
+        #   放在同一個交易裡 —— 兩版分岔是「安靜的」，不能有一半成功的可能。
+        _sync_sibling_eolr(conn, model_id, e, seg, z, int(seq), user)
         conn.commit()
         got = conn.execute('SELECT normal_time,allowance_pct,standard_time,actual_operators '
                            'FROM model_ie_process WHERE model_id=? AND eolr=? AND segment=? '
@@ -2341,10 +2411,18 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user=''):
         _lk = _model_locked_error(model_id, conn)
         if _lk:
             return _lk
+        # ★F-059：刪道要**兩個 EOLR 一起刪**。只刪一版 → 60 有這道、120 沒有，
+        #   「除實際人數外完全相同」當場不成立，而且畫面上切個 EOLR 才看得出來
+        #   （＝安靜的分岔）。同一個交易，不留一半成功的可能。
+        eolrs = [int(eolr)]
+        sib = EOLR_PAIR.get(int(eolr))
+        if sib is not None:
+            eolrs.append(sib)
         cur = conn.execute(
             'DELETE FROM model_ie_process '
-            ' WHERE model_id=? AND eolr=? AND segment=? AND zone=? AND seq=?',
-            (model_id, eolr, segment, zone, seq))
+            ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND eolr IN (%s)'
+            % ','.join('?' * len(eolrs)),
+            [model_id, segment, zone, seq] + eolrs)
         conn.commit()
         return {'ok': True, 'deleted': cur.rowcount}
     except Exception as e:
