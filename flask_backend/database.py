@@ -2112,6 +2112,109 @@ def zone_rollup(rows, eolr, segment, zone):
             'ie_sec': ie_sec, 'has_actual': has_actual, 'has_theory': has_theory}
 
 
+def model_lock_state(model_id, conn=None):
+    """該 Model 是不是**鎖定版**（R11／F-062：鎖定版 ＝ trusted source，下游全靠它）。
+
+    ★**復用既有那把鎖，不另造第二把**：判準就是這個 Model 底下任一 header 的
+      `ie_stage.is_approved=1` —— 與 `submit_model_review()` 把 Model 動線接到
+      header 機制的既有做法同一條路。系統裡只准有一種「鎖定」的定義（D-42 單一表述）。
+
+    回 `{'locked': bool, 'header_ids': [...], 'locked_header_ids': [...],
+         'stage_names': [...]}`。
+    """
+    own = conn is None
+    conn = conn or get_conn()
+    try:
+        hids = _model_header_ids(conn, model_id)
+        if not hids:
+            return {'locked': False, 'header_ids': [], 'locked_header_ids': [],
+                    'stage_names': []}
+        qs = ','.join('?' * len(hids))
+        rows = conn.execute(
+            'SELECT header_id, stage_name FROM ie_stage '
+            ' WHERE header_id IN (%s) AND COALESCE(is_approved,0)=1' % qs, hids).fetchall()
+        return {'locked': bool(rows), 'header_ids': hids,
+                'locked_header_ids': sorted({r['header_id'] for r in rows}),
+                'stage_names': [r['stage_name'] for r in rows]}
+    finally:
+        if own:
+            conn.close()
+
+
+def _model_locked_error(model_id, conn=None):
+    """鎖定時回一個**說得出為什麼**的錯誤；沒鎖回 None。
+
+    ★訊息要指名是哪個版本鎖著、要找誰解 —— 只回「不能改」會讓員工以為系統壞了
+      （F-026-4 同型：沒有值顯示「—」還要說得出為什麼）。
+    """
+    st = model_lock_state(model_id, conn)
+    if not st['locked']:
+        return None
+    return {'ok': False, 'locked': True,
+            'error': '這是**鎖定版**，不能改（鎖定版 ＝ 下游編制表的取數來源）。'
+                     '要修改請先請主管解鎖。鎖定的版本：%s'
+                     % ('／'.join(st['stage_names']) or '(未命名版本)'),
+            'locked_header_ids': st['locked_header_ids']}
+
+
+def lock_model(model_id, user='', note=''):
+    """把整個 Model 鎖成 trusted source（manager 專屬；R11 動線的「鎖定」那一步）。
+
+    ★不重造：逐 header 走既有的 `set_stage_approved()`（它同時寫 `lock_history` 留痕）。
+      該 header 若還沒有任何 stage（Model 版 IE 的常態 —— IE 在 `model_ie_process`，
+      `ie_stage` 只當版本錨點），就用既有的 `create_ie_stage()` 先建一個錨點再鎖。
+    """
+    conn = get_conn()
+    try:
+        hids = _model_header_ids(conn, model_id)
+    finally:
+        conn.close()
+    if not hids:
+        return {'ok': False, 'error': '這個 Model 底下還沒有 ART／IE 表，沒有東西可鎖'}
+    locked, errs = [], []
+    for hid in hids:
+        conn = get_conn()
+        try:
+            row = conn.execute(
+                'SELECT id FROM ie_stage WHERE header_id=? ORDER BY id LIMIT 1',
+                (hid,)).fetchone()
+            sid = row['id'] if row else None
+        finally:
+            conn.close()
+        if sid is None:
+            cr = create_ie_stage(hid, '鎖定版')
+            sid = cr.get('stage_id') or cr.get('id')
+            if not cr.get('ok') or not sid:
+                errs.append((hid, cr.get('error') or '建版本錨點失敗'))
+                continue
+        r = set_stage_approved(sid, hid, set_by=user, note=note or 'R11 鎖定動線')
+        (locked if r.get('ok') else errs).append(hid if r.get('ok') else (hid, r.get('error')))
+    if errs:
+        return {'ok': False, 'error': '部分 header 鎖定失敗：%s' % errs,
+                'locked': locked}
+    return {'ok': True, 'model_id': model_id, 'locked_header_ids': locked,
+            'count': len(locked)}
+
+
+def unlock_model(model_id, user=''):
+    """解鎖整個 Model（manager 專屬）。逐 header 走既有的 `unlock_stage()`。"""
+    conn = get_conn()
+    try:
+        hids = _model_header_ids(conn, model_id)
+    finally:
+        conn.close()
+    if not hids:
+        return {'ok': False, 'error': '這個 Model 底下還沒有 ART／IE 表'}
+    done, errs = [], []
+    for hid in hids:
+        r = unlock_stage(hid, user)
+        (done if r.get('ok') else errs).append(hid)
+    if errs:
+        return {'ok': False, 'error': '部分 header 解鎖失敗：%s' % errs, 'unlocked': done}
+    return {'ok': True, 'model_id': model_id, 'unlocked_header_ids': done,
+            'count': len(done)}
+
+
 def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
                         part_name=None, mat_cat=None, standard_time=None,
                         normal_time=None, allowance_pct=None, actual_operators=None,
@@ -2174,6 +2277,13 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
     try:
         if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
             return {'ok': False, 'error': 'Model 不存在'}
+        # ★R11（S1）：**鎖定版擋在後端**，不是靠前端灰底。
+        #   實測（`test_r11_lock_flow.py`，修復前實得）：鎖定後 editor 繞過前端直打
+        #   `PUT /api/model/<id>/ie_row` → **HTTP 200 且真的寫進去**（2.0 → 999.0）。
+        #   鎖定版是下游編制表的取數來源（trusted source）——鎖不住，下游每個數字都不算數。
+        _lk = _model_locked_error(model_id, conn)
+        if _lk:
+            return _lk
         row = conn.execute('SELECT id FROM model_ie_process WHERE model_id=? AND eolr=? '
                            'AND segment=? AND zone=? AND seq=?',
                            (model_id, e, seg, z, int(seq))).fetchone()
@@ -2220,6 +2330,12 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user=''):
     """
     conn = get_conn()
     try:
+        # ★R11（S1）：改與刪是**同一把鎖的兩條路**——只擋改不擋刪，等於沒鎖。
+        #   實測（修復前實得）：鎖定後 editor 刪道 → `HTTP 200 {'deleted': 1}`，
+        #   逐格指紋變成 `e3b0c442…`（＝空字串的 sha256）＝**整張鎖定版被刪空**。
+        _lk = _model_locked_error(model_id, conn)
+        if _lk:
+            return _lk
         cur = conn.execute(
             'DELETE FROM model_ie_process '
             ' WHERE model_id=? AND eolr=? AND segment=? AND zone=? AND seq=?',

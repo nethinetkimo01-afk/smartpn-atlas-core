@@ -58,6 +58,9 @@ td.mp-cell{background:#ececec;color:#555;text-align:right;font-family:Consolas,m
 <div class="tabs" id="tabs"></div>
 <div class="wrap">
   <div id="msg" class="msg"></div>
+  <!-- ★R11：鎖定版橫幅。進頁就看得到，不是按存檔才知道（填了半小時才被擋＝把人的時間丟掉）。 -->
+  <div id="lockbar" style="display:none;margin:6px 0;padding:8px 12px;border-radius:5px;
+       background:#fdecea;border:1px solid #e0a49c;color:#8c2d22;font-weight:700;font-size:13px"></div>
   <!-- ★F-026-1：表頭上方常駐一行白話說明（手填是什麼、衍生怎麼算），
        讓填表的人一眼認出該填哪裡——呼應 F-004／F-006 手填點總紀律。 -->
   <div class="note" id="legend">
@@ -101,6 +104,9 @@ const MODEL_ID=parseInt(qs.get('model_id')||'0',10);
 let EOLR=parseInt(qs.get('eolr')||'60',10);
 let SEG=qs.get('segment')||'cutting';
 let SHEET=null;
+// ★R11：鎖定版旗標。**只當顯示用** —— 真正的閘在後端（upsert/delete 各一道），
+//   前端灰底繞得過去，後端擋不擋才是「凍結」的定義。
+let LOCKED=false;
 
 function goBack(){ location.href='/ie-list'; }
 
@@ -127,6 +133,20 @@ async function load(){
     // ★F-073：IE 表不再有生産目標欄，故也不再有「為什麼是 —」的狀態說明
     //   （狀態四態 not_imported／not_confirmed／ambiguous 仍在編制表側由
     //    production_target_for_model() 供應，那邊才是它該出現的地方）。
+    // ★R11：鎖定版要**進來就看得出來**，不是按了存檔才報錯 ——
+    //   員工填了半小時才被擋，那是把人的時間丟掉。旗標由後端給，前端不自己判。
+    try{
+      const lk = await api('/api/model/'+MODEL_ID+'/lock');
+      LOCKED = !!lk.locked;
+      const lb = $('lockbar');
+      if(lb){
+        lb.style.display = LOCKED ? '' : 'none';
+        lb.textContent = LOCKED
+          ? '🔒 這是【鎖定版】—— 下游編制表就是從這一版取數，所以改不動也刪不掉。'
+             + '要修改請找主管解鎖。（鎖定的版本：'+((lk.stage_names||[]).join('／')||'未命名')+'）'
+          : '';
+      }
+    }catch(e){ LOCKED = false; }
     renderGrid(sheet);
   }catch(e){ msg('載入失敗：'+e.message,false); }
 }
@@ -305,7 +325,9 @@ function toggleZone(tr){
 //   （而且是安靜地復活：畫面看起來仍是唯讀的那一頁，格子卻又能打字了）。
 let READONLY=false;
 function applyReadonly(){
-  if(!READONLY) return;
+  // ★R11：鎖定版與唯讀帳號走**同一條**唯讀路徑（一個實作，不做兩套）。
+  //   ★但這只是顯示層：真正的凍結在後端，繞過畫面直打 API 一樣被擋。
+  if(!READONLY && !LOCKED) return;
   const b=$('btn-save'); if(b) b.style.display='none';
   document.querySelectorAll('#grid input').forEach(i=>{
     i.disabled=true; i.readOnly=true; i.tabIndex=-1;

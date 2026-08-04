@@ -262,6 +262,11 @@ function openCtx(ev,tr){
     if(mid) body+=item('ctx-assign','分派給編輯者','ctxAssign('+mid+')');
     if(mid) body+=item('ctx-transfer','批次移轉 ART','ctxTransfer('+mid+')');
     if(mid) body+=item('ctx-manage','Model 管理','ctxManage('+mid+')');
+    // ★R11：鎖定／解鎖是 manager 專屬（editor 能自鎖自解＝審核形同虛設，後端 403 已擋，
+    //   這裡連入口都不給）。鎖定版 ＝ 下游編制表的取數來源（trusted source）。
+    if(mid) body+='<div class="sep"></div>'+
+      item('ctx-lock','鎖定（設為 trusted source）','ctxLock('+mid+')')+
+      item('ctx-unlock','解鎖','ctxUnlock('+mid+')');
     if(mid) body+='<div class="sep"></div>'+
       item('ctx-delete','刪除 Model','ctxDelete('+mid+',\''+key.replace(/'/g,"\\'")+'\')','danger');
   }
@@ -297,6 +302,29 @@ async function ctxReview(mid){
     await api('/api/model/'+parseInt(mid,10)+'/review/submit',{method:'POST',body:'{}'});
     msg('已送審 —— manager 的待審佇列（/ie/reviews）已收到',true);
   }catch(e){ msg('送審失敗：'+e.message,false); }
+}
+// ★R11 鎖定動線：鎖定版 ＝ trusted source（編制表就是從這裡取數）。
+//   ★效力在**後端**（upsert/delete 各一道閘）——這裡只是入口，
+//     繞過畫面直打 API 一樣被擋（修復前實得：繞得過去，鎖定版被改成 999、被刪空）。
+async function ctxLock(mid){
+  if(!mid){ msg('沒有指定 Model，無法鎖定',false); return; }
+  if(!confirm('確定把這張 IE 表設為【鎖定版】？\n\n'+
+              '鎖定後編輯者改不動也刪不掉，下游編制表會從這一版取數。\n'+
+              '要再修改必須由主管解鎖。')) return;
+  try{
+    const j=await api('/api/model/'+parseInt(mid,10)+'/lock',{method:'POST',body:'{}'});
+    msg('已鎖定 —— 這一版成為 trusted source（'+(j.count||0)+' 個 header）',true);
+    loadAll();
+  }catch(e){ msg('鎖定失敗：'+e.message,false); }
+}
+async function ctxUnlock(mid){
+  if(!mid){ msg('沒有指定 Model，無法解鎖',false); return; }
+  if(!confirm('確定解鎖？解鎖後編輯者可以再改，下游取數會跟著變。')) return;
+  try{
+    const j=await api('/api/model/'+parseInt(mid,10)+'/lock',{method:'DELETE'});
+    msg('已解鎖 —— 編輯者可以再改了（'+(j.count||0)+' 個 header）',true);
+    loadAll();
+  }catch(e){ msg('解鎖失敗：'+e.message,false); }
 }
 // ★F-031/F-032：分派功能**已存在且 Jim 已驗過 OK**（/api/ie/<hid>/assign）。
 //   這裡只是把它接到畫面上 —— **不重造、不改寫入端點權限**。

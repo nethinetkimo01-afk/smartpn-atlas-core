@@ -151,3 +151,73 @@ me129_first_update.py:177-179   env = dict(os.environ)      ← 繼承呼叫者
 
 ★**三個「流程要改」已落地**:G0 冒煙(真瀏覽器五條命脈)、DOD 第 3 項(真畫面驗過)、
 R-INC2(改前存基線逐格 diff)。
+
+---
+
+## D-R11-01（S1，2026-08-04）鎖定版完全不凍結 —— trusted source 鎖不住
+
+**發現方式**：R11 鎖定動線完整實測（`test_r11_lock_flow.py`，**本專案從未測過這條動線**）。
+先靜態查到疑點，但**以真跑為準**：首跑實得 **19 綠 / 6 紅**。
+
+**實得（修復前，原始輸出）**
+| 斷言 | 實得 |
+|---|---|
+| ⑤-b 鎖定後 editor 直打 `PUT /api/model/<id>/ie_row` | **HTTP 200**，`actual_operators` **2.0 → 999.0**，真的寫進去 |
+| ⑤-c 逐格 bit 比對 | 漂移 **1 格**：`cutting|裁斷機|1|actual_operators=2.0` → `=999.0` |
+| ⑤-d 鎖定後 editor 刪道 | **HTTP 200 `{'deleted': 1}`** |
+| ⑤-e 逐格指紋 | `41b5ed32…` → **`e3b0c44298fc1c14`**（＝空字串的 sha256）＝**整張鎖定版被刪空** |
+| ④-a 該 Model 底下 stages | **0 筆** —— 根本沒有東西可鎖 |
+
+**根因**：鎖定機制（`ie_stage.is_approved` ＋ `set_stage_approved` ＋ `unlock_stage` ＋
+`lock_history`）只掛在**舊的 header 版 IE 表**（`ie_cell_detail.html` → `ie_process`）。
+**新的 Model 版 IE 表**（`ie_model_edit.html` → `model_ie_process`）：
+① 前端**沒有鎖定入口**（全前端只有 `ie_cell_detail.html` 呼叫鎖定 API）；
+② 寫入端 `upsert_model_ie_row` / `delete_model_ie_row` **鎖語彙命中 NONE**，一道閘都沒有。
+∴ 送審／待審／駁回三步都在，**鎖定→凍結這一段對 Model 版整段不存在**。
+
+**為什麼是 S1**：專案目標鏈是
+`IE → 版本控制（鎖定版 ＝ trusted source）→ 編制表 → 滿載率/效率 → 決策`。
+鎖定版鎖不住，「trusted source」四個字就是假的，下游每一個數字都建立在
+一個可以被隨手改掉（甚至刪空）的東西上。
+
+**修在哪**：`cb123e9` 之後本批。**不重造既有機制** ——
+- `model_lock_state()` 判準 ＝ 該 Model 底下任一 header 的 `ie_stage.is_approved=1`
+  （與 `submit_model_review()` 把 Model 動線接到 header 機制的既有做法同一條路，D-42 單一表述）
+- `lock_model()` / `unlock_model()` 逐 header 走既有的 `set_stage_approved()` / `unlock_stage()`
+  （`lock_history` 留痕也是既有那一份）
+- **兩道後端閘**：`upsert_model_ie_row` 與 `delete_model_ie_row` 各一道
+  （★只擋改不擋刪等於沒鎖）
+- 畫面入口：`ie_list.html` manager 右鍵「鎖定／解鎖」；
+  `ie_model_edit.html` 進頁即顯示鎖定橫幅並走既有唯讀路徑
+  （★**進頁就看得到**，不是按存檔才被擋 —— 填了半小時才報錯等於把人的時間丟掉）
+
+**防再犯的測試**：`flask_backend/tests/test_r11_lock_flow.py`（**33 綠 / 0 紅**）
+＋ 紅向 `_qc9_redproof_r11.py`（**11 綠 / 0 紅**：抽掉「改」的閘 → ⑤-b/⑤-c 必紅；
+抽掉「刪」的閘 → ⑤-d/⑤-e 必紅；還原後 `database.py` sha256 逐位元相同）。
+
+★**凍結怎麼驗才算數**（本檔一併定為口徑）：
+① **不是**「畫面變灰」就算 —— 前端灰底只是 CSS，繞過前端照樣寫得進去，
+   必須**直接打 API** 看後端擋不擋；
+② **不是**「總和沒變」就算 —— 總和相等可能兩邊互相抵消，
+   必須**逐格取值、逐格比對 bit**（本檔用 38 格攤平後取 sha256 當指紋）；
+③ 前提自證：鎖定前那一格**真的改得動**，否則「改不動」是權限問題不是鎖。
+
+---
+
+## D-R11-02（本輪測試自身的缺陷，據實登錄）兩角色共用 browser context
+
+**發現方式**：中樞逐張看截圖（HUB_PROTOCOL：叫 Jim 看畫面前中樞必須先看過截圖）。
+截圖 `07_editor_鎖定後看到的畫面.png` 的**頁首實得「王經理（manager）」**，
+而該斷言標的是「**editor** 一進頁就看得到鎖定版」。
+
+**根因**：`pg`（editor）與 `pg2`（manager）共用同一個 Playwright browser context ＝
+共用 cookie jar，manager 一登入就把 editor 的 session 蓋掉。
+∴ ⑤-f／⑤-g 兩條**標著 editor、實際是 manager 在看** ＝ 假綠。
+（⑤-b／⑤-d 走 `urllib` 各自帶 cookie，不受影響，那兩條的紅→綠是真的。）
+
+**修法**：manager 改開**獨立 context**；並加 `⑤-f0` **前提自證**斷言 ——
+直接讀頁首身分，要求命中「陳員工」且**不得**命中「王經理」。
+★這條本身就是防再犯：下次再有人共用 context，⑤-f0 立刻紅。
+
+**教訓（與 Jim 第 6 項同型）**：「畫面上有東西」不等於「**是對的那個人看到對的東西**」。
+角色動線的斷言，**身分本身也要驗**。

@@ -2513,6 +2513,31 @@ def api_model_review_submit(model_id):
     return jsonify(db.submit_model_review(model_id, u.get('username', '')))
 
 
+@app.route('/api/model/<int:model_id>/lock', methods=['GET', 'POST', 'DELETE'])
+def api_model_lock(model_id):
+    """Model 的**鎖定版**開關（R11 動線的「鎖定／解鎖」那兩步）。
+
+    GET    誰都可以問「這張是不是鎖定版」（畫面要據此變唯讀並說得出為什麼）。
+    POST   鎖定 —— **manager 專屬**。
+    DELETE 解鎖 —— **manager 專屬**。
+
+    ★不重造：底下走既有的 `set_stage_approved()`／`unlock_stage()`，
+      連 `lock_history` 留痕都是既有那一份。系統裡只有一種「鎖定」。
+    ★鎖定的效力在**後端**（`upsert_model_ie_row`／`delete_model_ie_row` 各有一道閘）——
+      前端灰底只是提示，繞過前端照樣得被擋（R11 修復前實得：繞得過去）。
+    """
+    if request.method == 'GET':
+        return jsonify(dict(db.model_lock_state(model_id), ok=True))
+    err = _require_manager()
+    if err: return err
+    u = _auth_user() or {}
+    d = request.get_json(silent=True) or {}
+    if request.method == 'POST':
+        return jsonify(db.lock_model(model_id, user=u.get('username', ''),
+                                     note=d.get('note', '')))
+    return jsonify(db.unlock_model(model_id, user=u.get('username', '')))
+
+
 @app.route('/api/model/<int:model_id>/mp', methods=['PUT'])
 def api_model_set_mp(model_id):
     """設 Model 的**四段** MP：裁斷／針車／成型／貼底（源頭欄，manager 人填；M026＋M027）。
