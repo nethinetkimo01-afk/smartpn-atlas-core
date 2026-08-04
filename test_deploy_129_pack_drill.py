@@ -152,6 +152,64 @@ def kill_sim_pythons():
     return pids
 
 
+def n_listen_5000():
+    """本尊 port 5000 的**監聽數**（機械取樣）。D-DRILL-01 的核心判準。"""
+    p = run(['powershell', '-NoProfile', '-Command',
+             "(Get-NetTCPConnection -LocalPort 5000 -State Listen "
+             "-ErrorAction SilentlyContinue | Measure-Object).Count"], timeout=60)
+    try:
+        return int((p.stdout or '0').strip() or '0')
+    except ValueError:
+        return -1
+
+
+def user_env_get(name):
+    """讀**使用者層級**（登錄檔）環境變數；不存在回 None。"""
+    p = run(['powershell', '-NoProfile', '-Command',
+             "$v=[Environment]::GetEnvironmentVariable('%s','User'); "
+             "if ($null -eq $v) { 'ATLAS_UNSET' } else { $v }" % name], timeout=60)
+    v = (p.stdout or '').strip()
+    return None if v in ('ATLAS_UNSET', '') else v
+
+
+def user_env_set(name, value):
+    """設／清**使用者層級**環境變數（value=None ＝ 刪除）。
+
+    ★D-DRILL-01（同型第三次）：部署鏈自己會觸發 D-48 每日更新排程，該排程是
+      `<LogonType>InteractiveToken</LogonType>` —— `schtasks` 給它**全新環境**，
+      拿不到本行程的 `ATLAS_PORT`，於是 `start.bat` fallback 到 **5000 ＝ 本尊 port**。
+      使用者層環境變數在**登錄檔**裡，排程啟動時會讀 → **唯一攔得到那條路徑的地方**。
+    ★改磁碟上的檔沒有用：`git pull --ff-only` 會覆蓋（前兩次就是栽在這）。
+    """
+    if value is None:
+        cmd = "[Environment]::SetEnvironmentVariable('%s',$null,'User')" % name
+    else:
+        cmd = "[Environment]::SetEnvironmentVariable('%s','%s','User')" % (name, value)
+    return run(['powershell', '-NoProfile', '-Command', cmd], timeout=60).returncode == 0
+
+
+def task_state(name):
+    """排程工作狀態（不存在回 'ABSENT'）。"""
+    p = run(['powershell', '-NoProfile', '-Command',
+             "$t=Get-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue; "
+             "if ($null -eq $t) { 'ABSENT' } else { $t.State.ToString() }" % name], timeout=60)
+    return (p.stdout or '').strip() or 'ABSENT'
+
+
+def pin_drill_port():
+    """把 user 層 `ATLAS_PORT` 釘成隔離 port，並用 `atexit` 保證離場一定還原。
+
+    回傳原值（呼叫端要拿去做 A-5 斷言）。**重複呼叫是安全的**（值一樣）。
+    ★兜底理由：建包／安裝多半在 try 之外，一旦拋例外 `finally` 不會跑，
+      機器就被**永久**留在隔離 port —— 那比不設更糟（Jim 的服務會起錯 port）。
+    """
+    import atexit
+    saved = user_env_get('ATLAS_PORT')
+    user_env_set('ATLAS_PORT', str(SIM_PORT))
+    atexit.register(lambda: user_env_set('ATLAS_PORT', saved))
+    return saved
+
+
 def stop_sim_watchdog():
     """只收**這個模擬區**的 `watchdog.py`，而且要**先於** serve.py 收。
 
@@ -616,6 +674,15 @@ def double_click(cp950=False, **env_extra):
       用來抓「中文行被當命令執行」那個真根因。回傳時 stdout 以 **cp950 位元組原樣**讀回（bytes），
       呼叫端自己判亂碼／`not recognized`。
     """
+    # ★D-DRILL-01：安裝鏈**自己**會觸發 D-48 排程，而排程拿不到本行程的 ATLAS_PORT
+    #   → start.bat fallback 到本尊 5000。守在這裡而不是各呼叫點，是因為
+    #   **每一次安裝都是同一個窗口**（pack drill 的劇本 A/B/C/D 各裝一次），
+    #   分散到呼叫點去加就一定會漏掉一處（bf 有守、pack drill 沒守，這一輪就漏了）。
+    pin_drill_port()                       # 冪等；atexit 保證離場還原
+    _n5000_pre = n_listen_5000()
+    assert _n5000_pre == 0, \
+        'D-DRILL-01：安裝前本尊 5000 已被佔（監聽數=%s）→ 拒絕在污染的現場演練' % _n5000_pre
+
     bat = os.path.join(PACKDIR, 'deploy_129.bat')
     if cp950:
         # ★用**外層包裝 .bat**（chcp 950 → call），不用 `cmd /c "chcp 950 & \"path\""` 鏈接——
@@ -628,9 +695,25 @@ def double_click(cp950=False, **env_extra):
         p = subprocess.run(['cmd', '/c', wrap], cwd=PACKDIR,
                            capture_output=True, timeout=3600,
                            env=sim_env(**env_extra), stdin=subprocess.DEVNULL)
-        return p
-    return run(['cmd', '/c', bat], cwd=PACKDIR,
-               timeout=3600, env=sim_env(**env_extra), stdin_null=True)
+        return _assert_5000_clean(p)
+    return _assert_5000_clean(
+        run(['cmd', '/c', bat], cwd=PACKDIR,
+            timeout=3600, env=sim_env(**env_extra), stdin_null=True))
+
+
+def _assert_5000_clean(p):
+    """★安裝鏈（含它自己觸發的排程）跑完，本尊 5000 必須仍是 0。
+
+    前兩次都是在**這個窗口**失守（PID 1488/1608、15344/1736），而且**都是跑完才發現**。
+    ∴ 檢查點就釘在安裝一回來的地方，紅了立刻停，不讓它繼續污染。
+    """
+    n = n_listen_5000()
+    if n != 0:
+        stop_sim_watchdog()          # 先看門狗，否則殺了服務它會拉回來
+        kill_sim_pythons()
+        raise AssertionError(
+            'D-DRILL-01：安裝鏈之後本尊 5000 監聽數=%s（應為 0）→ 已就地收拾並中止演練' % n)
+    return p
 
 
 def _bundle_removed_fails():
