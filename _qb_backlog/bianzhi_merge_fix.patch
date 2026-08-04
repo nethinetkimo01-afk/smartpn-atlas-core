@@ -1,0 +1,130 @@
+﻿diff --git a/flask_backend/database.py b/flask_backend/database.py
+index 79f2bbf..3b9179f 100644
+--- a/flask_backend/database.py
++++ b/flask_backend/database.py
+@@ -4031,6 +4031,60 @@ def delete_ie_process_group(group_id):
+         conn.close()
+ 
+ 
++def zone_actual_merged(rows, group_map):
++    """一個分區的**實際人數合計** —— 與 IE 表畫面 `calcZoneTotals()` **逐條鏡像**的後端唯一實作。
++
++    ★中樞 2026-08-04 裁定②c：**編製表取到的值必須等於 IE 表畫面上的段實際人數合計。**
++      IE 表畫面是**員工看到並負責**的數字，編製表是**下游**，**下游服從上游**。
++      ∴ 本函式不是「編製表自己的算法」，是把畫面那份搬到後端，兩邊不得各算各的。
++
++    鏡像對象（`ie_cell_detail.html::calcZoneTotals` 原文）：
++    ```js
++    const seen = new Set();
++    for (const row of rows) {
++      if (row.flag === 'deleted') continue;
++      if (row.group_info) {
++        const gid = row.group_info.group_id;
++        if (!seen.has(gid)) { seen.add(gid);
++          const hc = parseFloat(row.group_info.headcount);
++          if (!isNaN(hc)) actual += hc; }
++      } else {
++        const a = parseFloat(row.actual_operators);
++        if (!isNaN(a)) actual += a;
++      }
++    }
++    ```
++
++    ★三個**必須照抄**的細節（漏一個數字就對不起來）：
++      1. **合併群組只計一次**（`seen`），計的是 `ie_process_group.headcount`，
++         **不是**該群各列的 `actual_operators`（那些多半是 0／NULL）。
++      2. **群組只在它至少有一列存活時才計**：迴圈跑的是**存活的列**，
++         群組是靠列反查到的。整群被刪／被版本過濾掉 → 該群**不計**。
++         （若改成直接掃 `ie_process_group` 加總，會把已消失的群也算進去。）
++      3. **未合併的列**才用自己的 `actual_operators`；`headcount` 為 NULL 的群**不計**。
++
++    參數：
++      · `rows`      ── 已過濾好的列（非 deleted、同一版本），每筆需有 `id`／`actual_operators`
++      · `group_map` ── `process_id → {'group_id':…, 'headcount':…}`（與 `get_ie_processes` 同源）
++    """
++    seen = set()
++    total = 0.0
++    for r in rows:
++        rid = r['id'] if not isinstance(r, dict) else r.get('id')
++        g = group_map.get(rid)
++        if g:
++            if g['group_id'] not in seen:
++                seen.add(g['group_id'])
++                hc = g.get('headcount')
++                if hc is not None:
++                    total += float(hc)
++        else:
++            a = r['actual_operators']
++            if a is not None:
++                total += float(a)
++    return total
++
++
+ def get_ie_process_groups(header_id, segment):
+     """Return all groupings for a header/segment."""
+     conn = get_conn()
+@@ -6108,6 +6162,48 @@ def get_bianche_data(month='2026-06'):
+             ie_data.setdefault(a, {}).setdefault(z, []).append(
+                 (r['standard_time'] or 0, r['actual_operators']))
+ 
++        # ★中樞 2026-08-04 裁定②c：**編製表取到的段人數 ＝ IE 表畫面上的段實際人數合計**。
++        #   IE 表畫面是員工看到並負責的數字，編製表是下游，**下游服從上游**。
++        #
++        #   **病（129 真庫實得，非紙上）**：合併之後**人數只寫在群組上**，
++        #   被合併各列的 `actual_operators` 是 **NULL**。而本函式原本逐列加 `act or 0` →
++        #   合併群組一律加成 **0**。逐筆對照（header=36 電腦針車）：
++        #       pid 34403/34404/34441  act 全 None，群 g151 headcount=9.50
++        #       → 畫面 9.50 ／ 編製表 0.00
++        #   全庫量化：149 群中 136 群兩邊不同；針車+成型+STF 分區合計
++        #       畫面 1028.50 ／ 編製表 886.74（差 +141.76）。
++        #   歸因：**100% 來自「沒處理合併」**（`(std>0 OR act>0)` 那條 WHERE 貢獻 +0.00）。
++        #
++        #   ∴ 這裡改成走 `zone_actual_merged()` —— 它是 `calcZoneTotals()` 的逐條鏡像，
++        #   **不是編製表自己另發明一套算法**（兩套並存正是這個病的成因）。
++        #   ★刻意**不套** `(std>0 OR act>0)` 那條 WHERE：畫面沒有這條，
++        #     而合併列的 act 正好是 NULL —— 套了就會把該計的群濾掉。
++        act_rows = conn.execute(
++            '''SELECT oa.art AS art, ip.id AS id, ip.zone AS zone,
++                      ip.actual_operators AS actual_operators
++               FROM ie_process ip
++               JOIN ob_articles oa ON oa.header_id = ip.header_id
++               WHERE (ip.flag IS NULL OR ip.flag != 'deleted')
++                 AND ''' + _locked_stage_clause('ip') + '''
++               ORDER BY oa.art, ip.zone, ip.seq, ip.id''').fetchall()
++        # process_id → 群組（與 get_ie_processes() 同源；群組靠存活的列反查，
++        # 整群被刪／被版本過濾掉的群**不會**被計進來——這點必須與畫面一致）
++        _gmap = {}
++        for gr in conn.execute(
++                'SELECT id, process_ids, headcount FROM ie_process_group'):
++            try:
++                for pid in json.loads(gr['process_ids'] or '[]'):
++                    _gmap[int(pid)] = {'group_id': gr['id'], 'headcount': gr['headcount']}
++            except Exception:
++                continue
++        _act_by_art_zone = {}          # art → zone → [rows]
++        for r in act_rows:
++            _act_by_art_zone.setdefault(r['art'], {}).setdefault(r['zone'], []).append(r)
++        ie_actual = {}                 # art → zone → 合併口徑的實際人數
++        for _a, _zm in _act_by_art_zone.items():
++            for _z, _rs in _zm.items():
++                ie_actual.setdefault(_a, {})[_z] = zone_actual_merged(_rs, _gmap)
++
+         # 4. Checked (moved-out) allocation_item: art → zone → moved_mp
+         # 版本控制 Step 4c: 外移人力改用實際人數(即時抓鎖定版)，勾選邏輯不變
+         moved_data = _moved_actual_by_art_zone(conn, month)
+@@ -6127,10 +6223,12 @@ def get_bianche_data(month='2026-06'):
+         def zone_theory(art, zones, eolr):
+             d = ie_data.get(art, {})
+             return round(sum(s for z in zones for (s, a) in d.get(z, [])) * eolr / 3600.0, 4)
+-        # 針車/成型/STF：實際人數(actual_operators)加總，NULL 當 0
++        # 針車/成型/STF：實際人數加總 —— ★**合併口徑**（與 IE 表畫面同一份實作）。
++        #   裁定②c：下游服從上游。原本的 `sum((a or 0) for ...)` 逐列加，
++        #   會把「人數只寫在群組上、各列 act 是 NULL」的合併群組一律算成 0。
+         def zone_actual(art, zones):
+-            d = ie_data.get(art, {})
+-            return round(sum((a or 0) for z in zones for (s, a) in d.get(z, [])), 4)
++            d = ie_actual.get(art, {})
++            return round(sum(d.get(z, 0.0) for z in zones), 4)
+ 
+         def zone_moved(art, zones):
+             d = moved_data.get(art, {})
