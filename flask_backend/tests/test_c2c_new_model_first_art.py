@@ -202,8 +202,25 @@ def main():
             MID = cmid.execute("SELECT id FROM model WHERE model_key='C2C-M1'").fetchone()[0]
             cmid.close()
             fp1, n1, _ = sheet_fingerprint(WORK, MID)
-            ck('A-4 掛完第一個 ART，Model 的 IE 表可查詢（F-064 本體來源）', True,
-               'model_ie_process 列數=%d sha256=%s' % (n1, fp1[:16]))
+            # ★Q3 弱斷言補強：這條原本是 `ck('A-4 …', True, …)` —— 條件寫死 True，
+            #   只把列數**印出來**，從來沒有斷言過它。∴ 導入 0 道時它照樣是綠的，
+            #   而 D-129-05（建好 Model、ART 也掛上了、IE 本體卻導入 0 道）
+            #   就是從這個縫隙漏過去的：「印出來的數字」不是「被斷言過的數字」。
+            # ★側算 oracle（獨立於被測物）：直接照 F-064 的規則自己算一次
+            #   「這個 ART 在**別的 header** 底下、eolr 相符的 ie_process 有幾道」，
+            #   不讀系統回報的 imported。
+            cor = sqlite3.connect(WORK)
+            expect_n = cor.execute(
+                'SELECT COUNT(*) FROM ie_process p JOIN ob_header h ON h.id=p.header_id '
+                ' WHERE UPPER(TRIM(p.art))=UPPER(TRIM(?)) AND COALESCE(h.eolr,60)=? '
+                '   AND p.header_id NOT IN '
+                '       (SELECT header_id FROM ob_articles WHERE model_id=?)',
+                ('C2C-ART-1', EOLR, MID)).fetchone()[0]
+            cor.close()
+            ck('A-4 ★掛完第一個 ART，Model 的 IE 本體道數 ＝ 側算值（不是「印出來就算」）',
+               n1 == expect_n,
+               'model_ie_process 實得 %d 道／側算來源 %d 道／sha256=%s'
+               % (n1, expect_n, fp1[:16]))
 
             # ════ A-5 掛第二個 ART（F-064：一格不變）════
             row = pg.locator('tr.mrow[data-key="C2C-M1"]').first
