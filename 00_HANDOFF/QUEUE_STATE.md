@@ -7,7 +7,7 @@
 ```
 QUEUE_STATE=RUNNING
 QUEUE_NAME=Q-B                 # Jim 2026-08-04 隊列總表（Q1..Q8 + QUEUE_DONE）
-NEXT_ITEM=Q2
+NEXT_ITEM=Q3-續（逐條清 66 處弱斷言）／Q6-續（等中樞放行 release）
 PACKDRILL_EXPECT=87            # ★QA7 的數字，Q5 必須**重跑**，不得沿用
 BF_EXPECT=47                   # ★同上
 BRANCH=mp-on-model-fill
@@ -27,9 +27,9 @@ GATE=G-6                       # 129 這條線；Q7/Q8 是編制表的 G-2/G-3
 | **Q4** | ROUND2 d：`MODEL_SETUP_GUIDE.md`（★Model 編號**不做自動建議**，manager 全部自己命名）| ✅ **綠** | `<Q4>` | 手冊已產出；守衛 `test_model_setup_guide.py` **20 綠 / 0 紅**（逐句對照畫面文字 ＋ Fraction 側算算術 ＋ 兩條紅向）|
 | **Q5** | 重跑 pack drill ＋ bf | ✅ **綠** | `<Q5>` | **本輪實得（跑在 `c569de0`，★沒有沿用 QA7）**：`test_deploy_129_pack_drill.py` **87 綠/0 紅 exit 0**（包內 `target=c569de0`、`gate_aligned=True`）；`test_129_scenario_bf.py` **47 綠/0 紅 exit 0**（截圖 11 張）。收尾複驗：本尊 5000 監聽＝0、鏡像場 python＝0 顆、Jim 既有排程前後皆 Ready |
 | **Q6** | ROUND3 出包 | 🔶 **一半完成／一半排 `PENDING_RELEASE`** | `<Q6>` | **已做**：部署 **5010**（真形狀沙盒 env=test）＋ 使用者角度整條動線 `_q6_walkthrough_5010.py` **18 綠/0 紅**、截圖 11 張。**未做（②類，不自行執行）**：`merge → release`、推進 `approved_commit`、產桌面包 —— 理由見下 |
-| **Q7** | 編制表 **G-2**：`FEATURE_MATRIX.md`（**只查不改，一行碼都不動**）| ⬜ | — | — |
-| **Q8** | 編制表 **G-3**：`BIANZHI_GAP.md`（只查不改）| ⬜ | — | — |
-| — | `QUEUE_DONE` | ⬜ | — | 全做完才把上面的 `QUEUE_STATE=` 改成 `QUEUE_DONE` 並 push |
+| **Q7** | 編制表 **G-2**：`FEATURE_MATRIX.md` | ✅ **綠** | `<Q78>` | 已產出。**零程式碼變更**（`git status -- *.py *.html *.js *.sql` 無輸出，機械複驗）。★頭號實得：**有鎖定版的 header ＝ 1／199**，而編制表只讀鎖定版 → 現況幾乎全空的根因在此 |
+| **Q8** | 編制表 **G-3**：`BIANZHI_GAP.md` | ✅ **綠** | `<Q78>` | 已產出。★**比值定案**：口徑＝針車+成型+STF 時 **1.13 倍（＝Jim 給的數字，複核成立）**；帳上舊記 6.5 倍（189.00／29.24）**任何口徑都對不上、且原記錄沒標口徑 → 標「無法複核」，未刪未改**。★另抓到更大的一項：`zone_theory()` 不含 post → 裁斷段理論人數**少算 56.1%**（2.28 倍）|
+| — | `QUEUE_DONE` | ⬜ **尚未** | — | **Q3 逐條清 66 處未完成**；**Q6 的 merge release／`approved_commit`／產包排 `PENDING_RELEASE`**。這兩項結案前不得標 `QUEUE_DONE` |
 
 ## ★Q6 為什麼只做得了一半（實查，不是推託）
 
