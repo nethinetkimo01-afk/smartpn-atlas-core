@@ -224,13 +224,13 @@ def main():
             #   裁斷機 type A：1(序號) + 9(cols) + 6 組 × 3 = 28（原 6 組 × 2 = 22）
             #   ATOM   type C：1 + 7(cols) + 0 組 = 8（無 post 組，不變）
             #   YINGHUI type D：1 + 7 + 2 組 × 3 = 14（原 12，+2）
-            # ★再 +1（F-051／錯二②③，同日）：**裁斷四個分區欄組補回「生産目標」欄**。
-            #   F-049 原判「裁斷段沒有這一欄」的理由是「生産目標 ＝ 3600÷標時，對刀數公式無意義」；
-            #   F-051 已把它改判為**排程表取值欄**（鍵＝部門+ART），理由消失 → 每段每分區都要有。
-            #   ∴ 裁斷機 28→**29**、ATOM 8→**9**、YINGHUI 14→**15**。
-            #   ★兩次都是**預期內更新，不是把斷言放寬**：欄數變大是因為欄真的多了。
-            #     哪天實得掉回 22/8/12，就是 post 實際人數欄或生産目標欄不見了。
-            for zname, want in (('裁斷機', 29), ('ATOM', 9), ('YINGHUI', 15)):
+            # ★F-073（Jim 2026-08-04，依 F-062）：**生産目標整欄移出 IE 表**（月度資料不進地基）。
+            #   沿革：F-049 判裁斷段沒這欄 → F-051 改判排程表取值 → F-072 令補回（曾 +1）
+            #        → **F-073 整個移出全部段**，F-072 整條失效 → 各 **−1**，回到 28/8/14。
+            #   ★這是**依裁定更新期望值，不是把斷言放寬**：欄名是整頁逐欄枚舉出來比對的，
+            #     少一欄（例如 post 實際人數欄不見了）照樣判紅；
+            #     另加 c-1b 直接驗「生産目標」欄名出現次數 ＝ 0 —— 加回去必紅。
+            for zname, want in (('裁斷機', 28), ('ATOM', 8), ('YINGHUI', 14)):
                 names = pg.eval_on_selector_all(
                     'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zname,
                     "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
@@ -243,7 +243,27 @@ def main():
             allnames = pg.eval_on_selector_all(
                 'table.zt thead tr:nth-child(2) th',
                 "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
-            ck('c-3 整頁欄位總數（跨 8 分區）', len(allnames) > 0, '%d 個表頭格' % len(allnames))
+            # ★c-1b（F-073 驗收原文）：**整頁**「生産目標」欄名出現次數 ＝ 0。
+            #   不點名分區、不抽樣 —— 掃全部 table.zt 的表頭；加回**任何一個分區**必紅。
+            pt_th = [n for n in allnames if '生産目標' in n or '生產目標' in n]
+            ck('c-1b ★整頁「生産目標」欄名出現次數 ＝ 0（F-073；加回去必紅）',
+               len(pt_th) == 0,
+               '實得 %d 處%s' % (len(pt_th), ('：' + '／'.join(pt_th)) if pt_th else ''))
+            # ★c-3 原本是 `len(allnames) > 0` —— 那是弱斷言：整頁只要畫出一個表頭格就綠，
+            #   分區塌成一個、欄群整組不見都驗不出來。改成**逐分區驗實際內容**。
+            zt_cnt = pg.locator('table.zt').count()
+            ck('c-3 整頁分區表數 ＝ 8（裁斷段八分區，不是「有就好」）',
+               zt_cnt == 8, '實得 %d 張 table.zt' % zt_cnt)
+            # 逐分區各自數一次，加總必須等於整頁掃到的表頭格數（跨層一致，沒有分區被漏掃）
+            per_zone = pg.eval_on_selector_all(
+                'table.zt',
+                "els => els.map(t => ({z: t.getAttribute('data-zone'),"
+                " n: t.querySelectorAll('thead tr:nth-child(2) th').length}))")
+            ck('c-3b 逐分區欄數加總 ＝ 整頁表頭格數（沒有分區被漏掃）',
+               sum(x['n'] for x in per_zone) == len(allnames),
+               '逐分區 %s ＝ %d；整頁 %d'
+               % ('＋'.join('%s:%d' % (x['z'], x['n']) for x in per_zone),
+                  sum(x['n'] for x in per_zone), len(allnames)))
 
             # ════ f. 「不一定都有」════
             print('\n── f.「不一定都有」：沒有的 post 組根本不畫 ──')

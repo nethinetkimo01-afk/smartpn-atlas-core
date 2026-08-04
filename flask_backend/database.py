@@ -1923,35 +1923,40 @@ def get_zone_cols(segment, zone):
         #   getZoneCols 的精簡三欄在裁斷段結構上不生效。故此處按 type 分支，
         #   不按 MACHINE_ZONES 集合（集合分不出 M 與 E，會同時弄丟 M 的理論人數
         #   並給 E 多塞三欄；C-007c 地基對照實得）。
-        # ★錯二②③（Jim 2026-08-03）：**裁斷四個分區欄組一律補回「生産目標」欄**。
-        #   F-049 當初把裁斷段的生産目標拿掉，理由是「生産目標 ＝ 3600 ÷ 標時，
-        #   對走刀數公式的裁斷機無意義」。而 F-051 已把生産目標改判為
-        #   **排程表取值（鍵 ＝ 部門 + ART）**，不是 3600÷標時 —— F-049 的理由隨之消失。
-        #   ∴ 它是**取值欄**不是計算欄，每段每分區都該有。F-003 的十一欄本來就含生産目標。
-        #   ★F-049 條文不刪（地基檔只准 append），但其「裁斷段沒有這一欄」一句
-        #     以 Jim 2026-08-03 本條指示與 F-051 為準，不再適用。
+        # ★★F-073（Jim 2026-08-04 裁定，依 F-062）：**IE 表全部段、全部分區移除「生産目標」欄**。
+        #   生産目標 ＝ 排程表**每月**給的值 ＝ **月度資料**；IE 表是地基永不變。
+        #   把月度資料放進 IE 表 ＝ **地基污染**。∴ 它只出現在**編制表側**
+        #   （排程表確認視窗與編制表主表），IE 表一欄都不留。
+        #   ★**不是改來源，是這一欄根本不該在**：F-051 的「IE 表側改讀
+        #     ds04_orders.per_hour_output、未匯入顯示 —」**作廢**；
+        #     F-072「裁斷四分區一律補回生産目標欄」**整條失效**；
+        #     F-049「裁斷段沒有這一欄」的**方向反而是對的**，現在**擴大到全部段**。
+        #   ★取值鏈 `production_target_for_model()` **保留**（編制表側仍要用），
+        #     只是 IE 表不再顯示、不再吃它。
+        #   欄數：A10→**A9** / C8→**C7** / D8→**D7** / M5→**M4** / E5→**E4**；
+        #        針車,成型,STF 8→**7**。（＝回到 F-072 之前的值）
         ty = CUTTING_ZONE_TYPE.get(zone, 'A')
         if ty == 'A':
             # _cutHead type A（Task H-1：連刀在層數左邊）
             return ['mat_cat', 'part_name', 'interlock_cut', 'layers_per_cut',
                     'qty_per_pair', 'cut_per_hour', 'standard_time',
-                    'production_target', 'theory_operators', 'actual_operators']
+                    'theory_operators', 'actual_operators']
         if ty in ('B', 'C', 'D'):
             # _cutHead 的 CV/CE/CZ 欄組（無連刀、無刀數/H）
             return ['mat_cat', 'part_name', 'layers_per_cut', 'qty_per_pair',
-                    'standard_time', 'production_target',
+                    'standard_time',
                     'theory_operators', 'actual_operators']
         if ty == 'M':
-            # _cutHead type M 裁斷手工：流程名稱｜標時(手工)｜生産目標｜理論人數(公式)｜要求人數
-            return ['process_name', 'standard_time', 'production_target',
+            # _cutHead type M 裁斷手工：流程名稱｜標時(手工)｜理論人數(公式)｜要求人數
+            return ['process_name', 'standard_time',
                     'theory_operators', 'actual_operators']
-        # _cutHead 的 else 分支＝type E（移印/轉印）：材料類別｜部件名稱｜標時｜生産目標｜理論人數
+        # _cutHead 的 else 分支＝type E（移印/轉印）：材料類別｜部件名稱｜標時｜理論人數
         return ['mat_cat', 'part_name', 'standard_time',
-                'production_target', 'theory_operators']
+                'theory_operators']
     # Task L：STF 段欄位組與 assembly 完全一致（不另立 STF 版本）——地基版原註
     if segment in ('stitching', 'assembly', 'stf'):
         return ['process_name', 'equipment_type', 'normal_time', 'allowance_pct',
-                'standard_time', 'production_target', 'theory_operators', 'actual_operators']
+                'standard_time', 'theory_operators', 'actual_operators']
     return ['process_name', 'standard_time', 'theory_operators', 'actual_operators']
 
 
@@ -2052,13 +2057,10 @@ def ie_row_derive(row, eolr, segment=None, zone=None):
         # 舊呼叫端沒有分區資訊時維持原行為（針車那條），不改變既有語意。
         ap_eff = DEFAULT_ALLOWANCE_PCT if ap is None else float(ap)
         st = float(nt) * (1.0 + ap_eff / 100.0)
-    # ★F-051（中樞 2026-08-03 裁定）：**生産目標 ＝ 排程表取值（鍵 ＝ 部門 + ART）**，
-    #   先前各處寫的「生産目標 ＝ 3600 ÷ 標準時間」**作廢**。
-    #   ∴ 這裡不再算它 —— 它不是這一列的衍生欄，是另一張表（`ds04_orders.per_hour_output`）
-    #   的取值。鍵保留（相容既有呼叫端）但**永遠是 None**；真值由
-    #   `production_target_for_model()` 取、在 `get_model_ie_sheet()` 貼上去。
-    #   ★不算 ≠ 補 0：排程表沒匯入／沒確認就是 None，畫面顯示「—」（F-026-4）。
-    out = {'standard_time_calc': st, 'target_output': None, 'theory_operators': None}
+    # ★F-073（Jim 2026-08-04）：生産目標**整個從 IE 表移除**（月度資料不進地基側），
+    #   連「鍵保留但永遠 None」都不留 —— 留著鍵，下一個人就會再把值填回去。
+    #   真值仍由 `production_target_for_model()` 供**編制表側**使用。
+    out = {'standard_time_calc': st, 'theory_operators': None}
     if st is not None:
         out['theory_operators'] = st / (3600.0 / _coerce_eolr(eolr))
     return out
@@ -2300,8 +2302,8 @@ def get_model_ie_sheet(model_id, eolr, segment):
     if seg not in IE_SEGMENTS:
         return {'ok': False, 'error': '段別不合法（實得 %r）' % (segment,)}
     div = mp_divisor(e)
-    # ★F-051：生産目標 ＝ 排程表取值，**整個 Model 取一次**（鍵是 部門+ART，不是每一道）。
-    pt = production_target_for_model(model_id)
+    # ★F-073：IE 表不再取生産目標（月度資料只屬編制表側）——連查詢都不做，
+    #   留著查詢就等於留著一條「下次順手貼回去」的路。
     conn = get_conn()
     try:
         rows = conn.execute(
@@ -2347,10 +2349,8 @@ def get_model_ie_sheet(model_id, eolr, segment):
                 'actual_operators': ac,                 # ★人工判斷欄
                 # 衍生欄（讀取時算，不落庫）
                 'standard_time_calc': d['standard_time_calc'],
-                # ★F-051：生産目標是**取值欄**（排程表 ds04_orders.per_hour_output），
-                #   不是 3600÷標時。未匯入／未確認／多值 → None，畫面顯示「—」。
-                'production_target': pt['value'],
-                'target_output': pt['value'],      # 舊欄名保留（相容既有畫面/測試）
+                # ★F-073：生産目標（含舊欄名 target_output）**不再出現在 IE 表的任何一列** ——
+                #   它是月度資料，只屬編制表側。取值鏈本身保留給編制表用。
                 'theory_operators': th,
             }
             # C-007 補回的欄，逐欄帶出（畫面依 zcols 決定畫哪些，不由版面決定）
@@ -2400,12 +2400,8 @@ def get_model_ie_sheet(model_id, eolr, segment):
                     'zone_mp': round(z_theory, 6)})     # 舊欄名保留（相容既有畫面/測試）
     return {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
             'divisor': div, 'zones': out,
-            # ★F-051：生産目標的來源與狀態一起回去，畫面才說得出「為什麼是 —」
-            #   （未匯入／未確認／多值），而不是讓人以為系統壞了。
-            'production_target': pt['value'],
-            'production_target_state': pt['state'],
-            'production_target_note': pt['note'],
-            'production_target_detail': pt['detail'],
+            # ★F-073：生産目標的值與狀態**不再隨 IE 表回去**（月度資料不進地基側）。
+            #   需要它的是編制表側，那邊自己呼叫 production_target_for_model()。
             'seg_theory': round(seg_theory, 6),
             'seg_ie_sec': round(seg_ie_sec, 6),
             # ★段實際人數 ＝ 各筆實際人數的**活加總**（不落庫、不寫死、不取第一筆）

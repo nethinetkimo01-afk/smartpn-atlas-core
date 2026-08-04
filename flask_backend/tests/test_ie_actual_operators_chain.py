@@ -145,9 +145,16 @@ def main():
                         wait_until='networkidle')
                 pg.wait_for_timeout(1200)
                 if eolr == 60:
-                    ck('欄位鏈 畫面有 正常時間/寬放%/標時/生産目標/理論人數/實際人數 六欄',
+                    # ★F-073：生産目標（input.tg-out）整欄移出 IE 表 → 六欄變**五欄**。
+                    ck('欄位鏈 畫面有 正常時間/寬放%/標時/理論人數/實際人數 五欄',
                        all(pg.locator('input.%s' % c).count() > 0
-                           for c in ('nt', 'ap', 'st-out', 'tg-out', 'th-out', 'ac')))
+                           for c in ('nt', 'ap', 'st-out', 'th-out', 'ac')))
+                    ck('★F-073 畫面上「生産目標」格數 ＝ 0（加回去必紅）',
+                       pg.locator('input.tg-out').count() == 0
+                       and pg.get_by_text('生産目標').count() == 0,
+                       'input.tg-out=%d 個／「生産目標」字樣=%d 處'
+                       % (pg.locator('input.tg-out').count(),
+                          pg.get_by_text('生産目標').count()))
                     ck('★理論人數格**不可鍵入**（公式鎖死）',
                        pg.locator('input.th-out').first.is_disabled())
                     ck('★實際人數格**可以鍵入**（人工判斷欄；鎖死它才是錯的）',

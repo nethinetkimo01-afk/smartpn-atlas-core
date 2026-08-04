@@ -1,18 +1,27 @@
 # -*- coding: utf-8 -*-
-r"""★錯二②③（Jim 2026-08-03）：生産目標改為【取值欄】，讀排程表。
+r"""★F-073（Jim 2026-08-04，依 F-062）：生産目標【整欄移出 IE 表】。
 
-F-051：**生産目標 ＝ 排程表取值（`ds04_orders.per_hour_output`），鍵 ＝ 部門 + ART**；
-「生産目標 ＝ 3600 ÷ 標準時間」**作廢**。
-「已確認」＝ 排程表確認視窗按過（`/ds04` 的 `#btnConfirm` → `toggleLock` → `ds04_lock` 有列）。
+**本檔口徑已整支翻轉**（原本驗「IE 表有這一欄且取值正確」，現在驗「IE 表一格都沒有」）。
 
-驗（真畫面，四個狀態各走一遍）：
-  T-1 裁斷四個分區欄組都補回「生産目標」欄（type A/C/M/E 逐一列名）
-  T-2 ★未匯入 → 顯示「—」，**不顯示 0**、**不等於 3600÷標時**
-  T-3 ★已匯入但未確認 → 仍「—」，畫面說得出為什麼
-  T-4 ★確認後 → 顯示排程表那個值（逐格對）
-  T-5 ★改標時 → 生産目標**不變**（它不是 3600÷標時；這條專治舊公式偷偷跑回來）
-  T-6 ★同一 Model 的 ART 在不同部門有不同值 → 「—」＋列出，不硬挑一個
-  T-7 生産目標格仍鎖死不可填（取值欄不是手填欄）
+沿革（歷史條目不刪，只記現行口徑）：
+  F-049 判裁斷段沒這欄 → F-051 改判為排程表取值（3600÷標時 作廢）
+  → F-072 令裁斷四分區補回 → **F-073 整個移出全部段全部分區**。F-072 整條失效。
+理由：生産目標 ＝ 排程表**每月**給的值 ＝ 月度資料；IE 表是地基永不變（F-062）。
+      把月度資料放進 IE 表 ＝ **地基污染**。它只出現在編制表側。
+
+★**取值鏈 `production_target_for_model()` 保留**（編制表側仍要用）——
+  所以本檔**不是**把舊斷言刪掉了事：IE 表側翻成反向驗證，取值鏈四態照驗，
+  牙齒一顆沒少（原本 22 條，現在仍逐條對實際內容，不是「有沒有東西」）。
+
+驗：
+  T-1 ★裁斷四個分區欄組**都沒有**「生産目標」欄（type A/C/M/E 逐一列名）＋欄數各 −1
+  T-2 ★填完源頭欄、標時算得出來（前提自證）後，整頁「生産目標」出現次數 ＝ 0
+  T-2d ★舊公式 3600÷標時 的值**不出現在該列任何一格**（舊公式沒有偷偷跑回來）
+  T-3 ★API 回應**不含**該欄的任何鍵（production_target / target_output / *_state…）
+  T-4 ★取值鏈四態仍然活著（後端直呼，編制表側要用）：未匯入／已匯入未確認／已確認／多值
+  T-5 ★★**排程表已匯入且已確認、取值鏈拿得到真值**時，IE 表**依然一格都沒有**
+       —— 這條是 F-073 的真牙齒：值存在 ≠ 該漏進 IE 表
+  T-7 ★存檔重載後仍然沒有這一欄（不是只有第一次渲染時沒有）
 """
 import json as _j
 import os
@@ -78,8 +87,9 @@ def cell(z, seq, cls):
     return 'tr[data-zone="%s"][data-seq="%d"] input.%s' % (z, seq, cls)
 
 
-def tg(pg, z='裁斷機', seq=1):
-    return pg.locator(cell(z, seq, 'tg-out')).input_value().strip()
+# ★F-073：原本的 tg() 取數助手（讀 input.tg-out）已刪除 —— 那個元素不再存在，
+#   留著一個指向已移除元素的助手，下一個人會以為那條路還在。
+
 
 
 def setup():
@@ -122,7 +132,8 @@ def main():
     srv = subprocess.Popen([sys.executable, '-u', 'serve.py'], cwd=FB, env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print('=' * 96)
-    print('錯二②③ F-051：生産目標 ＝ 排程表取值　port %d　EOLR=%d' % (port, EOLR))
+    print('F-073：生産目標【整欄移出 IE 表】＋取值鏈四態仍活著　port %d　EOLR=%d'
+          % (port, EOLR))
     print('=' * 96)
     try:
         ck('P0 隔離 serve.py 起得來', wait_health(base), base)
@@ -156,89 +167,110 @@ def main():
             url = base + '/ie-edit?model_id=%d&eolr=%d&segment=cutting' % (MID, EOLR)
             pg.goto(url, wait_until='networkidle'); pg.wait_for_timeout(1600)
 
-            # ════ T-1 四個分區欄組都有生産目標 ════
-            print('\n-- T-1 裁斷四個分區欄組都補回「生産目標」欄 --')
+            # ════ T-1 四個分區欄組都【沒有】生産目標 ════
+            print('\n-- T-1 裁斷四個分區欄組都【沒有】「生産目標」欄（F-073）--')
             #  type A 裁斷機／type C ATOM／type M 裁斷手工／type E 移印
-            # 欄數 ＝ 1(序號) + cols；裁斷機另加 6 組 post × 3
-            for zname, ty, want in (('裁斷機', 'A', 29), ('ATOM', 'C', 9),
-                                    ('裁斷手工', 'M', 6), ('移印', 'E', 6)):
+            # 欄數 ＝ 1(序號) + cols；裁斷機另加 6 組 post × 3。★F-073 各 −1（回到 F-072 之前）
+            for zname, ty, want in (('裁斷機', 'A', 28), ('ATOM', 'C', 8),
+                                    ('裁斷手工', 'M', 5), ('移印', 'E', 5)):
                 names = pg.eval_on_selector_all(
                     'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zname,
                     "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
-                ck('T-1 %s（type %s）有「生産目標」欄' % (zname, ty), '生産目標' in names,
+                ck('T-1 %s（type %s）★沒有「生産目標」欄' % (zname, ty),
+                   '生産目標' not in names and '生產目標' not in names,
                    '實得 %d 欄：%s' % (len(names), '｜'.join(n or '(序號)' for n in names)))
-                ck('T-1b %s 欄數 = %d' % (zname, want), len(names) == want,
+                ck('T-1b %s 欄數 = %d（F-073 後 −1）' % (zname, want), len(names) == want,
                    '實得 %d' % len(names))
-            shot(pg, 'f051_T1_裁斷四分區都有生産目標')
+            shot(pg, 'f073_T1_裁斷四分區都沒有生産目標')
 
-            # ════ T-2 未匯入 → 「—」，且不等於 3600÷標時 ════
-            print('\n-- T-2 排程表未匯入 → 「—」（不顯示 0、不算公式）--')
+            # ════ T-2 填源頭欄、標時算得出來（前提自證）→ 整頁該欄 0 次 ════
+            print('\n-- T-2 前提自證（標時真的算得出來）→ 整頁「生産目標」0 次 --')
             for cls, v in D1.items():
                 typein(pg, cell('裁斷機', 1, cls), v)
             pg.wait_for_timeout(300)
             st = pg.locator(cell('裁斷機', 1, 'st-out')).input_value().strip()
-            ck('T-2a 標時算得出來（前提，否則 T-2b 是空測）', abs(float(st) - 36.0) < 1e-9,
-               '標時實得 %r（期望 36）' % st)
-            v = tg(pg)
-            ck('T-2b ★生産目標 ＝「—」', v == '—', '實得 %r' % v)
-            ck('T-2c ★不是 0', v != '0', '實得 %r' % v)
-            ck('T-2d ★★不是舊公式 3600÷36 = %s（舊公式沒有偷偷跑回來）' % OLD_FORMULA,
-               v != str(OLD_FORMULA) and v != '100', '實得 %r' % v)
-            why = pg.locator('#ptnote').inner_text().strip()
-            ck('T-2e 畫面說得出為什麼是「—」', '尚未匯入' in why or '還沒有' in why,
-               '#ptnote 實得 %r' % why)
-            shot(pg, 'f051_T2_未匯入_顯示破折號')
-            # 真人流程：填完就存（後面要重載好幾次，沒存的列重載就沒了）
+            # ★前提自證：標時算不出來的話，下面「沒有生産目標」是空測（本來就沒東西可算）
+            ck('T-2a 標時算得出來（前提自證，否則 T-2b~T-2d 是空測）',
+               abs(float(st) - 36.0) < 1e-9, '標時實得 %r（期望 36）' % st)
+            n_tg = pg.locator('input.tg-out').count()
+            body_txt = pg.locator('body').inner_text()
+            ck('T-2b ★整頁 input.tg-out 格數 ＝ 0', n_tg == 0, '實得 %d 格' % n_tg)
+            ck('T-2c ★整頁看不到「生産目標」字樣（含繁簡兩種寫法）',
+               ('生産目標' not in body_txt) and ('生產目標' not in body_txt),
+               '整頁文字長度 %d' % len(body_txt))
+            # ★這條專治「舊公式偷偷跑回來」：3600÷36 ＝ 100 不得出現在該列任何一格
+            row_vals = pg.eval_on_selector_all(
+                'tr[data-zone="裁斷機"][data-seq="1"] input',
+                "els => els.map(e => (e.value||'').trim())")
+            ck('T-2d ★★舊公式 3600÷36 ＝ %s 不出現在該列任何一格' % OLD_FORMULA,
+               all(v not in (str(OLD_FORMULA), '100', '100.0') for v in row_vals),
+               '該列各格實得 %s' % row_vals)
+            ck('T-2e ★「為什麼是 —」的說明元素 #ptnote 也不存在（欄沒了，說明也不留）',
+               pg.locator('#ptnote').count() == 0,
+               '#ptnote 實得 %d 個' % pg.locator('#ptnote').count())
+            shot(pg, 'f073_T2_整頁無生産目標')
             pg.click('#btn-save'); pg.wait_for_timeout(1600)
             ck('T-2f 存得下（後續重載才有列可對）', '已儲存' in pg.locator('#msg').inner_text(),
                '#msg 實得 %r' % pg.locator('#msg').inner_text())
 
-            # ════ T-3 已匯入但未確認 → 仍「—」 ════
-            print('\n-- T-3 已匯入但未按「確認本月資料」→ 仍「—」--')
+            # ════ T-3 API 回應不含該欄任何鍵 ════
+            print('\n-- T-3 API 回應【不含】生産目標的任何鍵 --')
+            rq = urllib.request.Request(
+                base + '/api/model/%d/ie?eolr=%d&segment=cutting' % (MID, EOLR),
+                headers={'Cookie': cookie})
+            with urllib.request.urlopen(rq) as f:
+                sheet_json = _j.loads(f.read().decode('utf-8'))
+            BAD_KEYS = ('production_target', 'target_output', 'production_target_state',
+                        'production_target_note', 'production_target_detail')
+            top_bad = [k for k in BAD_KEYS if k in sheet_json]
+            row_bad = sorted({k for z in sheet_json.get('zones', [])
+                              for r in z.get('rows', []) for k in BAD_KEYS if k in r})
+            ck('T-3a ★sheet 頂層不含該欄任何鍵', not top_bad,
+               '實得殘留 %s；頂層鍵 %s' % (top_bad, sorted(sheet_json.keys())))
+            ck('T-3b ★每一列都不含該欄任何鍵（逐列掃，不抽樣）', not row_bad,
+               '實得殘留 %s；列數 %d'
+               % (row_bad, sum(len(z.get('rows', [])) for z in sheet_json.get('zones', []))))
+
+            # ════ T-4 取值鏈四態仍然活著（編制表側要用）════
+            print('\n-- T-4 取值鏈 production_target_for_model() 四態仍活著（編制表側）--')
+            # ① 未匯入
+            s1 = db.production_target_for_model(MID)
+            ck('T-4a 未匯入 → state=not_imported 且 value=None',
+               s1.get('state') == 'not_imported' and s1.get('value') is None, '實得 %r' % s1)
+            # ② 已匯入未確認
             sql("INSERT INTO ds04_orders (dept,lean,model_name,art,order_no,qty,"
                 "per_hour_output,created_at,is_deleted) VALUES (?,?,?,?,?,?,?,?,0)",
                 ('1部', 'L1', 'F051-SHOE', ART1, 'O-1', 600, PHO, '2026-08-03'))
-            pg.reload(wait_until='networkidle'); pg.wait_for_timeout(1600)
-            v = tg(pg)
-            ck('T-3a ★匯入了但沒確認 → 仍是「—」', v == '—', '實得 %r' % v)
-            why = pg.locator('#ptnote').inner_text().strip()
-            ck('T-3b 畫面明講是「還沒確認」', '確認' in why, '#ptnote 實得 %r' % why)
-            shot(pg, 'f051_T3_已匯入未確認_仍破折號')
-
-            # ════ T-4 確認後 → 顯示排程表那個值 ════
-            print('\n-- T-4 按過確認（ds04_lock 有列）→ 顯示排程表的值 --')
+            s2 = db.production_target_for_model(MID)
+            ck('T-4b 已匯入但未確認 → state=not_confirmed 且 value=None',
+               s2.get('state') == 'not_confirmed' and s2.get('value') is None, '實得 %r' % s2)
+            # ③ 已確認 → 拿得到真值
             sql("INSERT INTO ds04_lock (month,locked_at,locked_by) VALUES (?,?,?)",
                 ('2026-08', '2026-08-03 00:00:00', 'mgr'))
+            s3 = db.production_target_for_model(MID)
+            ck('T-4c ★已確認 → 取值鏈拿得到真值 ＝ %s（編制表側靠這個）' % PHO,
+               s3.get('value') is not None and abs(float(s3['value']) - PHO) < 1e-9,
+               '實得 %r' % s3)
+
+            # ════ T-5 ★★取值鏈有真值，IE 表依然一格都沒有 ════
+            print('\n-- T-5 ★★取值鏈拿得到真值，IE 表【依然】一格都沒有 --')
             pg.reload(wait_until='networkidle'); pg.wait_for_timeout(1600)
-            v = tg(pg)
-            ck('T-4 ★生産目標 ＝ 排程表 per_hour_output ＝ %s' % PHO,
-               abs(float(v) - PHO) < 1e-9, '實得 %r' % v)
-            why = pg.locator('#ptnote').inner_text().strip()
-            ck('T-4b 有值時不再顯示「為什麼是 —」', why == '', '#ptnote 實得 %r' % why)
-            shot(pg, 'f051_T4_確認後_顯示排程表值')
+            body2 = pg.locator('body').inner_text()
+            ck('T-5a ★★排程表已確認、取值鏈 ＝ %s，但 IE 表整頁仍 0 次'
+               '（值存在 ≠ 該漏進 IE 表 —— 這條是 F-073 的真牙齒）' % PHO,
+               pg.locator('input.tg-out').count() == 0
+               and '生産目標' not in body2 and '生產目標' not in body2,
+               'input.tg-out=%d 格' % pg.locator('input.tg-out').count())
+            ck('T-5b ★重載後該列的值也沒有冒出 %s' % PHO,
+               str(PHO) not in [v.strip() for v in pg.eval_on_selector_all(
+                   'tr[data-zone="裁斷機"][data-seq="1"] input',
+                   "els => els.map(e => (e.value||'').trim())")],
+               '該列各格 %s' % pg.eval_on_selector_all(
+                   'tr[data-zone="裁斷機"][data-seq="1"] input',
+                   "els => els.map(e => (e.value||'').trim())"))
+            shot(pg, 'f073_T5_取值鏈有值但IE表仍無此欄')
 
-            # ════ T-5 改標時 → 生産目標不變 ════
-            print('\n-- T-5 改標時 → 生産目標不變（它不是 3600÷標時）--')
-            typein(pg, cell('裁斷機', 1, 'cph'), '')
-            pg.locator(cell('裁斷機', 1, 'cph')).fill('600')
-            pg.locator(cell('裁斷機', 1, 'cph')).dispatch_event('input')
-            pg.wait_for_timeout(400)
-            st2 = pg.locator(cell('裁斷機', 1, 'st-out')).input_value().strip()
-            v2 = tg(pg)
-            ck('T-5a 標時真的變了（前提自證）', st2 != st, '標時 %r → %r' % (st, st2))
-            ck('T-5b ★★標時變了但生産目標**一格不變** ＝ %s' % PHO,
-               abs(float(v2) - PHO) < 1e-9,
-               '生産目標實得 %r（若變成 3600÷%s ＝ 舊公式跑回來了）' % (v2, st2))
-            shot(pg, 'f051_T5_改標時_生産目標不變')
-
-            # ════ T-7 仍鎖死不可填 ════
-            info = pg.eval_on_selector(cell('裁斷機', 1, 'tg-out'),
-                                       'e => ({dis:e.disabled, ro:e.readOnly})')
-            ck('T-7 ★生産目標格仍鎖死不可填（取值欄不是手填欄）',
-               info['dis'] is True, 'disabled=%s readOnly=%s' % (info['dis'], info['ro']))
-
-            # ════ T-6 多值 → fail-loud ════
-            print('\n-- T-6 同一 Model 的 ART 在不同部門有不同生産目標 → 不硬挑 --')
+            # ④ 多值 → fail-loud（取值鏈側，不硬挑一個）
             rq = urllib.request.Request(
                 base + '/api/model/%d/add_art' % MID, method='POST',
                 headers={'Content-Type': 'application/json', 'Cookie': cookie},
@@ -247,13 +279,22 @@ def main():
             sql("INSERT INTO ds04_orders (dept,lean,model_name,art,order_no,qty,"
                 "per_hour_output,created_at,is_deleted) VALUES (?,?,?,?,?,?,?,?,0)",
                 ('2部', 'L2', 'F051-SHOE', ART2, 'O-2', 400, PHO2, '2026-08-03'))
+            s4 = db.production_target_for_model(MID)
+            ck('T-4d ★多值 → state=ambiguous 且 value=None（不取第一筆、不取平均）',
+               s4.get('state') == 'ambiguous' and s4.get('value') is None, '實得 %r' % s4)
+
+            # ════ T-7 存檔重載後仍然沒有（不是只有第一次渲染時沒有）════
+            print('\n-- T-7 存檔＋重載後仍然沒有這一欄 --')
             pg.reload(wait_until='networkidle'); pg.wait_for_timeout(1600)
-            v3 = tg(pg)
-            ck('T-6a ★多值時顯示「—」（不取第一筆、不取平均）', v3 == '—', '實得 %r' % v3)
-            why = pg.locator('#ptnote').inner_text().strip()
-            ck('T-6b 畫面明講是「多個不同的生産目標」', '多個不同' in why,
-               '#ptnote 實得 %r' % why)
-            shot(pg, 'f051_T6_多值_failloud')
+            names_a = pg.eval_on_selector_all(
+                'table.zt[data-zone="裁斷機"] thead tr:nth-child(2) th',
+                "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
+            rows_n = pg.locator('tr[data-zone="裁斷機"][data-seq]').count()
+            ck('T-7a 重載後列還在（前提自證，否則 T-7b 是空測）', rows_n >= 1,
+               '裁斷機列數 %d' % rows_n)
+            ck('T-7b ★重載後裁斷機欄數仍 = 28 且仍無「生産目標」',
+               len(names_a) == 28 and '生産目標' not in names_a,
+               '實得 %d 欄：%s' % (len(names_a), '｜'.join(n or '(序號)' for n in names_a)))
             ck('T-8 全程 0 個 JS 例外', not errs,
                ('例外：' + '／'.join(errs[:3])) if errs else '0 個')
             br.close()
@@ -265,7 +306,7 @@ def main():
             srv.kill()
     g = sum(1 for _, o in R if o); b = len(R) - g
     print('\n' + '=' * 96)
-    print('錯二 F-051 結果： %d 綠 / %d 紅' % (g, b))
+    print('F-073 結果： %d 綠 / %d 紅' % (g, b))
     for n, o in R:
         if not o:
             print('   [紅] %s' % n)

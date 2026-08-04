@@ -2,8 +2,10 @@ const path = require('path');
 // repo 根＝本檔上兩層（flask_backend/tests/）；絕不指回舊 repo。
 const REPO = path.resolve(__dirname, '..', '..');
 // Task L — STF 段欄位標準化（向 Assembly 看齊）
-// 1) STF 每區塊 8 欄（=assembly）；標準時間/生產目標/理論=公式格(灰)
-// 2) 打粗 nt100/ap10 → 標時 110、target/theory 連動
+// 1) STF 每區塊欄數 =assembly（★F-073 後兩邊同時 8→7）；標準時間/理論=公式格(灰)
+//    ★F-073（Jim 2026-08-04，依 F-062）：生産目標整欄移出 IE 表（月度資料不進地基）
+//      → 公式格從 3 格（標時/生產目標/理論）變 2 格（標時/理論），索引跟著往前移。
+// 2) 打粗 nt100/ap10 → 標時 110、theory 連動
 // 3) 照射 舊列(只 std88) → 顯示 88(fallback)、值不變
 // 4) 貼底 nt50+存std88 → 公式勝出 55(補正常時間後轉公式)
 // 5) Task J 迴歸：STF 實際人數表頭仍「EOLR=190 實際人數」
@@ -40,6 +42,10 @@ function grabStf() {
       if (!tb) { zones[z] = null; return; }
       const table = tb.closest('table');
       const headerCols = table.querySelectorAll('thead th').length; // 含最左空th
+      // ★F-073：逐欄抓表頭文字，才驗得出「生產目標」欄名真的一個都沒有
+      //   （只比欄數會被「少了 A 欄、多了 B 欄」騙過去）
+      const headerTexts = [...table.querySelectorAll('thead th')]
+        .map(th => (th.textContent || '').replace(/\s+/g, ' ').trim());
       const actualHdr = (table.querySelector('th.th-actual') || {}).textContent || null;
       const rows = [];
       tb.querySelectorAll('tr').forEach(tr => {
@@ -47,7 +53,7 @@ function grabStf() {
         const fcs = [...tr.querySelectorAll('td.formula-cell')].map(c => c.textContent.trim());
         rows.push({ cellCount: tr.children.length, formulaCells: fcs });
       });
-      zones[z] = { headerCols, actualHdr, rows };
+      zones[z] = { headerCols, headerTexts, actualHdr, rows };
     });
     return zones;
   });
@@ -80,10 +86,21 @@ function grabStf() {
       assemblyHeaderCols: asmCell.headerCols, stfHeaderCols: zoneList.map(z => stf[z] && stf[z].headerCols),
       all_STF_match_assembly: all8, taskJ_header_kept: actualAllRenamed,
       cuploc_std: cu.formulaCells[0], zhaoshe_std: zh.formulaCells[0], tiedi_std: td.formulaCells[0],
-      cuploc_target: cu.formulaCells[1], cuploc_theory: cu.formulaCells[2],
+      // ★F-073：生產目標公式格已移除 → 理論人數從 [2] 移到 [1]，且公式格總數 3→2
+      cuploc_theory: cu.formulaCells[1],
+      cuploc_formulaCellCount: cu.formulaCells.length,
+      // ★驗「生產目標」欄名整組不存在（不是靠索引推論，是真的掃表頭）
+      stf_no_target_header: zoneList.every(z => {
+        const t = stf[z] && stf[z].headerTexts;
+        return t && !t.some(h => h.includes('生產目標') || h.includes('生産目標'));
+      }),
       PASS: all8 && actualAllRenamed &&
             num(cu.formulaCells[0]) === 110 && num(zh.formulaCells[0]) === 88 && num(td.formulaCells[0]) === 55 &&
-            num(cu.formulaCells[1]) > 0 && num(cu.formulaCells[2]) > 0
+            cu.formulaCells.length === 2 && num(cu.formulaCells[1]) > 0 &&
+            zoneList.every(z => {
+              const t = stf[z] && stf[z].headerTexts;
+              return t && !t.some(h => h.includes('生產目標') || h.includes('生産目標'));
+            })
     };
     await page.screenshot({ path: OUT + '\\L1_stf_cols.png', fullPage: true });
     await ctx.close();

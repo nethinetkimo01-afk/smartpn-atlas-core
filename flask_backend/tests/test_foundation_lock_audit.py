@@ -89,8 +89,11 @@ def main():
 
     # F-003 各段每道的欄位
     st = db.get_zone_cols('stitching', '針車A')
+    # ★F-073（Jim 2026-08-04，依 F-062）：'production_target' 已從 IE 表**全部段全部分區**移除
+    #   （月度資料不進地基）→ 從必備欄集合拿掉。這是依裁定更新期望值，不是放寬：
+    #   下面 F-024 另加一條「該欄出現次數必須 ＝ 0」的正向斷言把牙齒補回來。
     need3 = {'process_name', 'normal_time', 'allowance_pct', 'standard_time',
-             'production_target', 'theory_operators', 'actual_operators'}
+             'theory_operators', 'actual_operators'}
     miss3 = need3 - set(st)
     rec('F-003', 'MECH', not miss3,
         '針車段欄位 %d 欄%s' % (len(st), ('，缺 %s' % sorted(miss3)) if miss3 else '，七項齊'))
@@ -165,29 +168,28 @@ def main():
     # F-024 分區欄位數 —— ★權威＝ cea4a81 的 _cutHead 逐 type 分支（F-034：裁斷段全走
     #   _cutHead，getZoneCols 的 3 欄在裁斷段根本不生效）。F-024 記的「ATOM·移印 3 欄」
     #   取自 getZoneCols，與原碼兩者皆不符 → 以原碼為權威。
-    # ★F-051 ＋ Jim 2026-08-03 裁定（錯二②③）：**裁斷四個 type 欄組一律補回「生産目標」**。
-    #   沿革：F-049 判「裁斷段沒有這一欄」，理由是「生産目標 ＝ 3600÷標時，對走刀數公式的
-    #   裁斷機無意義」。F-051 已把生産目標改判為**排程表取值**（鍵＝部門+ART），
-    #   那條理由隨之消失，且 F-003 的十一欄本來就含生産目標 → Jim 令補回。
-    #   ∴ 本對照的地基期望值同步 +1 欄（A9→10／C7→8／D7→8／M4→5／E4→5）。
-    #   ★這是**依裁定更新期望值**，不是把斷言放寬 —— 少了這一欄照樣判紅。
-    #   ★待中樞 append：`00_FOUNDATION_LOCK.md` 目前最大 F-064，F-049 的「裁斷段沒有
-    #     生産目標欄」一句需由中樞正式 append 一條記其失效（本機不自行取 F 號，
-    #     中樞已在用 F-065~F-071，取號會撞）。已記 DEFECT_LOG。
+    # ★F-073（Jim 2026-08-04 裁定，依 F-062「IE 表是地基永不變」）：
+    #   IE 表**全部段、全部分區移除「生産目標」欄** —— 它是排程表每月給的**月度資料**，
+    #   放進 IE 表 ＝ 地基污染。它只出現在編制表側（排程表確認視窗與編制表主表）。
+    #   沿革：F-049 判「裁斷段沒有這一欄」→ F-051 改判為排程表取值 → F-072 令補回四分區
+    #        → **F-073 整個移出全部段**。F-072 整條失效；F-049 的方向回復並擴大到全段。
+    #   ∴ 本對照的地基期望值回到 F-072 之前：**A9／C7／D7／M4／E4**，針車 8→**7**。
+    #   ★這是**依裁定更新期望值，不是把斷言放寬**：欄少了照樣判紅（逐欄 list 相等比對），
+    #     而且下面另加 F-073 一條「全段全分區出現次數 ＝ 0」的正向斷言 —— 加回去必紅。
     CUTHEAD = {           # type: (分區樣本, 地基版欄位清單)
         'A': ('裁斷機', ['mat_cat', 'part_name', 'interlock_cut', 'layers_per_cut',
                         'qty_per_pair', 'cut_per_hour', 'standard_time',
-                        'production_target', 'theory_operators', 'actual_operators']),
+                        'theory_operators', 'actual_operators']),
         'C': ('ATOM', ['mat_cat', 'part_name', 'layers_per_cut', 'qty_per_pair',
-                       'standard_time', 'production_target',
+                       'standard_time',
                        'theory_operators', 'actual_operators']),
         'D': ('YINGHUI', ['mat_cat', 'part_name', 'layers_per_cut', 'qty_per_pair',
-                          'standard_time', 'production_target',
+                          'standard_time',
                           'theory_operators', 'actual_operators']),
-        'M': ('裁斷手工', ['process_name', 'standard_time', 'production_target',
+        'M': ('裁斷手工', ['process_name', 'standard_time',
                           'theory_operators', 'actual_operators']),
         'E': ('移印', ['mat_cat', 'part_name', 'standard_time',
-                      'production_target', 'theory_operators']),
+                      'theory_operators']),
     }
     bad24 = []
     for ty, (zone, want) in sorted(CUTHEAD.items()):
@@ -203,12 +205,36 @@ def main():
     n_sew = len(db.get_zone_cols('stitching', '針車A'))
     if n_ws != 2:
         bad24.append('水蜘蛛 地基2欄/現版%d欄' % n_ws)
-    if n_sew != 8:
-        bad24.append('針車 地基8欄/現版%d欄' % n_sew)
+    if n_sew != 7:      # ★F-073：8→7（生産目標移出）
+        bad24.append('針車 地基7欄/現版%d欄' % n_sew)
     rec('F-024', 'MECH', not bad24,
-        ('五 type 逐欄對上 _cutHead 原碼＋F-051 補回生産目標（A10/C8/D8/M5/E5）'
-         '+水蜘蛛2+針車8'
+        ('五 type 逐欄對上 _cutHead 原碼＋F-073 移除生産目標（A9/C7/D7/M4/E4）'
+         '+水蜘蛛2+針車7'
          if not bad24 else '；'.join(bad24)))
+
+    # ── F-073 IE 表全部段、全部分區「生産目標」出現次數 ＝ 0 ────────────────────
+    # ★這一條是 F-073 的**驗收原文**（Jim）：不是「某幾個分區沒有」，是**任何一段任何一分區
+    #   出現次數 ＝ 0**。用機械枚舉（全裁斷分區 + 四個段 + post 欄群），不點名、不抽樣，
+    #   任何人把該欄加回**任何一處** → 這條必紅。
+    pt_hits = []
+    for _z in db.CUTTING_ZONE_TYPE:
+        if 'production_target' in (db.get_zone_cols('cutting', _z) or []):
+            pt_hits.append('cutting/%s' % _z)
+    if 'production_target' in (db.get_zone_cols('cutting', db.WATER_SPIDER) or []):
+        pt_hits.append('cutting/%s' % db.WATER_SPIDER)
+    for _seg in ('cutting', 'stitching', 'assembly', 'stf'):
+        for _z in ('針車A', 'X', '成型A'):
+            if 'production_target' in (db.get_zone_cols(_seg, _z) or []):
+                pt_hits.append('%s/%s' % (_seg, _z))
+    for _ty in ('A', 'B', 'C', 'D', 'E', 'M'):
+        for _p in (db.post_fields_of(_ty) or []):
+            if 'production_target' in str(_p):
+                pt_hits.append('post/%s/%s' % (_ty, _p))
+    rec('F-073', 'MECH', not pt_hits,
+        ('IE 表全部段全部分區「生産目標」出現次數 ＝ 0'
+         '（枚舉 %d 個裁斷分區 ＋ 4 段 ＋ 6 個 type 的 post 欄群，零命中）'
+         % len(db.CUTTING_ZONE_TYPE)
+         if not pt_hits else '★該欄仍出現在 %d 處：%s' % (len(pt_hits), '、'.join(pt_hits))))
 
     # F-025 dblclick 只准綁 td.mk
     lst = open(os.path.join(os.path.dirname(FB), 'ie_list.html'), encoding='utf-8').read()

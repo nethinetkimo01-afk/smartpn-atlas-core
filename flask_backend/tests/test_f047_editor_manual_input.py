@@ -14,7 +14,7 @@ r"""GOLDEN_DATASET_v2：**用 editor 帳號從畫面一格一格打進去**，�
      進畫面時九個分區全空）。
 
 逐格對帳範圍（Jim 指定）：
-  標時 9 格／生產目標 9 格／理論人數 9 格／post ops 3 格／分區小計 6 格／段合計 3 段。
+  標時 9 格／生產目標 9 格(★F-073 後改驗「出現次數=0」)／理論人數 9 格／post ops 3 格／分區小計 6 格／段合計 3 段。
 """
 import os
 import socket
@@ -106,13 +106,24 @@ ROWS = [
 # 期望值（獨立側算，不從系統反推）
 EXP_STD = {'D1': 36.0, 'D2': 9.6, 'D3': 32.832, 'D4': 6.6125, 'D5': 7.5,
            'D6': 11.0, 'S1': 13.75, 'S2': 23.0, 'A1': 27.0}
-# ★期望值更新（F-051／Jim 2026-08-03 錯二②③）——**預期內更新，不是把斷言放寬**：
-#   生産目標已改判為**排程表取值**（`ds04_orders.per_hour_output`，鍵＝部門+ART），
-#   「生産目標 ＝ 3600 ÷ 標時」**作廢**。本檔的情境**沒有匯入任何排程表**，
-#   ∴ 九格的正確期望值一律是「—」（不是數字、更不是 0）。
-#   原式 `{k: 3600.0/v}` 保留在註解裡當沿革：D1 會是 100、S1 會是 261.818182…
-#   —— 哪天實得又出現那些數字，就是舊公式偷偷跑回來了。
-EXP_TGT = {k: '—' for k in EXP_STD}
+# ★期望值更新（F-073／Jim 2026-08-04，依 F-062）——**預期內更新，不是把斷言放寬**：
+#   生産目標是排程表每月給的**月度資料**，IE 表是地基永不變 → **整欄移出 IE 表**。
+#   沿革：F-049 沒這欄 → F-051 改判取值欄 → F-072 令補回 → **F-073 整個移出**。
+#   ∴ 九格的正確期望值從「顯示 —」變成「**這一格根本不存在**」。
+#   ★牙齒沒少，反而更硬：原本驗「值是 —」（欄不見了也會綠，因為讀不到就是空），
+#     現在驗「**該欄在畫面上出現次數 ＝ 0**」＋「舊公式的值不出現在該列任何一格」。
+#   舊公式沿革值（哪天冒出來就是它跑回來了）：D1 會是 3600/36=100、S1 會是 3600/13.75=261.81…
+EXP_TGT_FORBIDDEN = {k: 3600.0 / v for k, v in EXP_STD.items()}
+
+
+def abs_or_none(s):
+    """把畫面字串轉成 float；轉不動（'—'、空字串、文字欄）回 None。
+    用來判「這一格的值是不是舊公式算出來的那個數」，而不是拿字串硬比
+    —— 字串比會被 '100' vs '100.0' vs '100.000000' 這種格式差異騙過去。"""
+    try:
+        return float(str(s).replace(',', '').strip())
+    except (TypeError, ValueError):
+        return None
 EXP_TH = {k: v / DIV for k, v in EXP_STD.items()}
 EXP_POST_OPS = {('裁斷機', 1, 'post_marking'): 120.0 / DIV,      # 印线 → 2.0
                 ('裁斷機', 1, 'post_heat'): 60.0 / DIV,          # 热压 → 1.0
@@ -303,21 +314,26 @@ def main():
                 ck('STD-%s 標時（%s）' % (label, STD_CLS[label]), near(got, exp),
                    '期望 %s／DOM 實得 %s' % (exp, got))
 
-            # ★F-051（Jim 2026-08-03 錯二②③）：生産目標改為**取值欄**（排程表 per_hour_output）。
-            #   ①裁斷四個分區欄組**補回**這一欄 —— 先前 J-F047-2 記的「裁斷段沒有這一欄」已由
-            #     Jim 本人裁定推翻（F-049 的理由是「＝3600÷標時，對刀數公式無意義」，
-            #     而 F-051 已把它改判為取值欄，理由消失）。**九格現在全部驗得到，不再有「無此欄」。**
-            #   ②本檔沒有匯入排程表 → 九格一律「—」（不顯示 0、不算公式）。
-            print('\n  ▸ 生產目標 9 格：**取值欄**（排程表未匯入 → 一律「—」，不顯示 0）')
-            for label, exp in EXP_TGT.items():
+            # ★F-073（Jim 2026-08-04，依 F-062）：生産目標**整欄移出 IE 表**（月度資料不進地基）。
+            #   九格的口徑從「顯示 —」翻成「**這一格根本不存在**」。
+            #   ★逐格驗兩件事（不是「有沒有東西」，是驗實際內容）：
+            #     ① 該格在畫面上出現次數 ＝ 0；
+            #     ② 舊公式 3600÷標時 的值**不出現在該列任何一格**（治它偷偷從別的欄跑回來）。
+            print('\n  ▸ 生產目標 9 格：**整欄移出**（出現次數 ＝ 0，且舊公式值不得現身）')
+            for label, forbidden in EXP_TGT_FORBIDDEN.items():
                 goto_seg(SEG_OF[label]); z, s = ROW_ZONE[label]
                 loc = pg.locator(cell(z, s, 'tg-out'))
-                ck('TGT-%s 生産目標欄存在（F-051 補回裁斷四分區）' % label, loc.count() == 1,
-                   '該欄在畫面上出現次數 %d' % loc.count())
-                got = loc.input_value().strip()
-                ck('TGT-%s 生產目標 ＝「—」（排程表未匯入；★不是 3600÷標時 %.6f）'
-                   % (label, 3600.0 / EXP_STD[label]),
-                   got == exp, '期望 %r／DOM 實得 %r' % (exp, got))
+                ck('TGT-%s ★生産目標格出現次數 ＝ 0（F-073；加回去必紅）' % label,
+                   loc.count() == 0, '該欄在畫面上出現次數 %d' % loc.count())
+                row_vals = pg.eval_on_selector_all(
+                    'tr[data-zone="%s"][data-seq="%d"] input' % (z, s),
+                    "els => els.map(e => (e.value||'').trim())")
+                bad = [v for v in row_vals
+                       if v and abs_or_none(v) is not None
+                       and abs(abs_or_none(v) - forbidden) < 1e-6]
+                ck('TGT-%s ★舊公式 3600÷標時 ＝ %.6f 不出現在該列任何一格'
+                   % (label, forbidden),
+                   not bad, '該列各格 %s；命中 %s' % (row_vals, bad))
 
             print('\n  ▸ 理論人數 9 格（標時÷60）')
             for label, exp in EXP_TH.items():

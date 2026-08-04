@@ -155,9 +155,12 @@ def main():
 
             # ════ M-1 欄數 / 三欄一組 ════
             print('\n-- M-1 每組 post 三欄（標時／理論人數／實際人數）--')
-            # 28/8/14 ＝ M032 補完 post 實際人數後的欄數；
-            # 各再 +1 ＝ F-051 同日把「生産目標」補回裁斷四個分區欄組（取值欄）。
-            for zname, want in (('裁斷機', 29), ('ATOM', 9), ('YINGHUI', 15)):
+            # 28/8/14 ＝ M032 補完 post 實際人數後的欄數。
+            # ★F-073（Jim 2026-08-04）：生産目標整欄移出 IE 表 → 各 **−1**，
+            #   回到 28/8/14（F-072 那次 +1 整條失效）。
+            #   ★這是依裁定更新期望值，不是放寬：欄數是逐欄枚舉出來的，
+            #     少一欄多一欄都判紅；另有 M-1c 直接驗該欄名出現次數 ＝ 0。
+            for zname, want in (('裁斷機', 28), ('ATOM', 8), ('YINGHUI', 14)):
                 names = pg.eval_on_selector_all(
                     'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zname,
                     "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")

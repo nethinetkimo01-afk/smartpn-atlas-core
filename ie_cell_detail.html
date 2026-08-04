@@ -290,7 +290,7 @@ td.sumc2b-grand-dept{color:#0d1a44;font-weight:800;text-align:left;padding-left:
 .proc-table thead tr.col-row th{top:24px}
 /* family 分組帶（【工序】【時間】【產出】） */
 .proc-table th.fam-band{background:#0F0F10;color:#fff;font-size:10px;font-weight:700;border:1px solid #3A3A3C;text-align:center;letter-spacing:.5px;padding:3px 4px}
-/* 次要欄折疊（理論人數 / 生產目標） */
+/* 次要欄折疊（理論人數）★F-073：生產目標已整欄移出 IE 表 */
 body.hide-secondary .col-secondary{display:none}
 /* 空區折疊：收起時只留標題列 */
 .zone-card.zone-folded .zone-body,.zone-card.zone-folded .hand-total{display:none}
@@ -348,7 +348,7 @@ body.hide-secondary .col-secondary{display:none}
 </div>
 
 <div class="detail-toolbar" id="detailToolbar">
-  <label title="隱藏理論人數／生產目標以縮短表寬"><input type="checkbox" id="chkSecondary" checked onchange="toggleSecondaryCols()"> 顯示次要欄（理論人數／生產目標）</label>
+  <label title="隱藏理論人數以縮短表寬"><input type="checkbox" id="chkSecondary" checked onchange="toggleSecondaryCols()"> 顯示次要欄（理論人數）</label>
   <label title="0 筆資料的區塊自動收合為細條"><input type="checkbox" id="chkFoldEmpty" checked onchange="applyEmptyFold()"> 自動收合空區塊</label>
   <button class="btn-outline" style="padding:3px 10px" onclick="expandAllZones()">全部展開</button>
 </div>
@@ -485,7 +485,10 @@ const COL_LABELS = {
   cut_per_hour:'刀數/H', qty_per_pair:'件數/雙', layers_per_cut:'層數',
   equipment_type:'設備種類',
   normal_time:'正常時間', allowance_pct:'寬放%', standard_time:'標準時間',
-  production_target:'生産目標',
+  // ★F-073（Jim 2026-08-04，依 F-062）：`production_target`（生産目標）**整個從 IE 表移除** ——
+  //   它是排程表每月給的月度資料，IE 表是地基永不變；放進來＝地基污染。
+  //   ★注意：本頁 SUM_C2B 模式用的 `target_output` 是**另一件事**（＝EOLR×8，每班產出），
+  //     與生産目標同名不同義，**不在 F-073 範圍內，保留**。
   theory_operators:'理論人數', actual_operators:'實際人數',
 };
 // Task J：STF 段「區塊共用表頭」欄名覆蓋層。只改「顯示名稱」（欄位 key/DB/公式/導出/合併鈕全不動）。
@@ -516,19 +519,20 @@ function segGroupTitle(seg, rawTitle) {
 const EDITABLE_COLS = new Set(['cut_per_hour','normal_time','qty_per_pair','layers_per_cut']);
 
 // ── Feature 3：欄位家族分組（兩層表頭）+ 窄數值欄清單（欄寬紀律） ─────────────────
-// 家族：【工序】=工序名稱/設備種類/部件；【時間】=正常時間/寬放%/標準時間；【產出】=生産目標/理論人數/實際人數
+// 家族：【工序】=工序名稱/設備種類/部件；【時間】=正常時間/寬放%/標準時間；【產出】=理論人數/實際人數
+//   ★F-073：生産目標已移出「產出」家族（整欄不在 IE 表）。
 const COL_FAMILY = {
   process_name:'工序', equipment_type:'工序', part_name:'工序', seq:'工序',
   normal_time:'時間', allowance_pct:'時間', standard_time:'時間',
-  production_target:'產出', theory_operators:'產出', actual_operators:'產出',
+  theory_operators:'產出', actual_operators:'產出',
   // cutting 類比欄（自我稽核納入同家族/同窄欄）
   layers_per_cut:'工序', qty_per_pair:'工序', cut_per_hour:'時間',
 };
 // 窄數值欄（統一 64px 右對齊）：Jim 六欄 + 全 App 相似數值欄自我稽核
-const NUM_COLS = new Set(['normal_time','allowance_pct','standard_time','production_target',
+const NUM_COLS = new Set(['normal_time','allowance_pct','standard_time',
   'theory_operators','actual_operators','layers_per_cut','qty_per_pair','cut_per_hour']);
-// 次要欄（可折疊）：理論人數 / 生産目標
-const SECONDARY_COLS = new Set(['theory_operators','production_target']);
+// 次要欄（可折疊）：理論人數（★F-073：生産目標已整欄移出 IE 表，不再是「次要欄」而是不存在）
+const SECONDARY_COLS = new Set(['theory_operators']);
 // 依欄位算出「欄寬紀律 class」（供 renderCell 的 td 與表頭 th 一致套用）
 function colDiscClass(col){
   const c = [];
@@ -564,7 +568,8 @@ function getZoneCols(seg, zone) {
   }
   // Task L：STF 段欄位組與 assembly 完全一致（不另立 STF 版本）
   if (seg === 'stitching' || seg === 'assembly' || seg === 'stf') {
-    return ['process_name','equipment_type','normal_time','allowance_pct','standard_time','production_target','theory_operators','actual_operators'];
+    // ★F-073：生産目標移出（8→7 欄），與後端 get_zone_cols 同步
+    return ['process_name','equipment_type','normal_time','allowance_pct','standard_time','theory_operators','actual_operators'];
   }
   return ['process_name','standard_time','theory_operators','actual_operators'];
 }
@@ -1309,7 +1314,7 @@ function renderZoneCard(z, seg, eolr) {
     // ── 每欄表頭（row2）──
     for (const col of cols) {
       const isLeft = col === 'process_name' || col === 'part_name';
-      const baseCls = (col === 'theory_operators' || col === 'production_target') ? 'th-theory' : col === 'actual_operators' ? 'th-actual' : isLeft ? 'left' : '';
+      const baseCls = (col === 'theory_operators') ? 'th-theory' : col === 'actual_operators' ? 'th-actual' : isLeft ? 'left' : '';
       const discCls = colDiscClass(col);   // col-num / col-freeze / col-text / col-equip / col-secondary
       const cls = [baseCls, discCls].filter(Boolean).join(' ');
       // Task J：STF 段共用表頭覆蓋（含三語 data-*，供 setLang 即時切換）
@@ -1401,16 +1406,11 @@ function renderCell(row, col, zone, seg, eolr) {
          + `</td>`;
   }
 
-  if (col === 'production_target') {
-    let st = parseFloat(row.standard_time);
-    // Task L：STF 併入 stitching/assembly 的公式路徑（正常時間×(1+寬放/100)）
-    if ((seg === 'stitching' || seg === 'assembly' || seg === 'stf') && row.normal_time != null) {
-      const allow = row.allowance_pct != null ? row.allowance_pct : 10;
-      st = row.normal_time * (1 + allow / 100);
-    }
-    const pt = (!isNaN(st) && st > 0) ? fmtNum(Math.round((3600 / st) * 10) / 10) : '';
-    return `<td class="formula-cell">${pt}</td>`;
-  }
+  // ★F-073（Jim 2026-08-04，依 F-062）：`production_target` 的渲染分支**整段移除**。
+  //   ★這裡原本是 `3600 / st` —— 那是 F-051 早就作廢的公式（生産目標 ＝ 排程表取值，
+  //     鍵＝部門+ART，不是 3600÷標時）。前一輪只改了 ie_model_edit.html，本頁漏改，
+  //     於是這頁一直安靜地顯示錯的數字。F-073 把整欄移出 IE 表，此分支連同錯公式一併消失。
+  //   ★保留：本頁 SUM_C2B 模式的 `target_output`（＝EOLR×8，每班產出）是**另一件事**，不動。
 
   if (col === 'standard_time') {
     let computed = val;
@@ -2468,7 +2468,7 @@ function addRowInline(zone, seg) {
       cells += isFormula
         ? `<td class="formula-cell" style="font-size:9px">公式</td>`
         : `<td><input class="add-inp add-num" id="add-gen-std-${esc(zone)}" type="text" placeholder="TCT" style="min-width:55px"></td>`;
-    } else if (col === 'production_target' || col === 'theory_operators') {
+    } else if (col === 'theory_operators') {     // ★F-073：production_target 已移出 IE 表
       cells += `<td class="formula-cell" style="font-size:9px">公式</td>`;
     } else if (col === 'actual_operators') {
       cells += `<td><input class="add-inp add-num" id="add-gen-act-${esc(zone)}" type="text" placeholder="人數" style="min-width:40px"></td>`;

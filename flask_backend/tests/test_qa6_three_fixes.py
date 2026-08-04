@@ -280,16 +280,19 @@ def main():
            'theory=%r actual=%r' % (e60['theory'].get('cutting'),
                                     e60['actual'].get('cutting')))
 
-        # ═══════ ④ F-049 失效：只複驗，不重做 ═══════
-        print('\n-- ④ F-049 失效已由 F-072 落地（`ecd9a41`）：機械複驗，不重造 --')
+        # ═══════ ④ F-073 取代 F-072：生産目標整欄移出 IE 表 ═══════
+        # ★沿革（不改寫歷史，只更新現行口徑）：F-049 判裁斷段沒這欄 → F-051 改判為排程表取值
+        #   → F-072 令四分區補回 → **F-073（Jim 2026-08-04，依 F-062）整個移出全部段**。
+        #   F-072 整條失效。本節原本斷言「欄組真的含生産目標」，現在**方向相反**。
+        print('\n-- ④ F-073 取代 F-072：生産目標整欄移出 IE 表（機械複驗，不重造）--')
         lock = io.open(os.path.join(ROOT, '00_HANDOFF', '00_FOUNDATION_LOCK.md'),
                        encoding='utf-8').read()
-        ck('F-1 地基檔有 F-072 且記著 F-049 那句失效',
-           'F-072' in lock and 'F-049' in lock and '失效' in lock)
+        ck('F-1 地基檔有 F-073，且明記 F-072 整條失效',
+           'F-073' in lock and 'F-072' in lock and '失效' in lock)
         cols = db.get_zone_cols('cutting', '裁斷機')
-        ck('F-2 ★裁斷機欄組真的含「生産目標」（F-072：它是取值欄，每段每分區都要有）',
-           any('生産目標' in str(c) or 'production_target' in str(c) for c in cols),
-           '欄組 %d 欄' % len(cols))
+        ck('F-2 ★裁斷機欄組**不含**「生産目標」（F-073：月度資料不進地基，加回去必紅）',
+           not any('生産目標' in str(c) or 'production_target' in str(c) for c in cols),
+           '欄組 %d 欄 = %s' % (len(cols), list(cols)))
     finally:
         srv.terminate()
         try:
