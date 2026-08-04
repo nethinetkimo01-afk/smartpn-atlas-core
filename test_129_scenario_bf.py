@@ -16,6 +16,7 @@ r"""129 模擬環境劇本 **b–f** —— 補既有 pack drill 沒驗到的五
 ★跑法：`set ATLAS_DRILL=1 & set ATLAS_FIXTURE_DB=... & python test_129_scenario_bf.py`
 ★**不可與 pack drill 同時跑**（共用同一個鏡像現場與 port）。
 """
+import atexit
 import os
 import sqlite3
 import subprocess
@@ -54,6 +55,41 @@ def n_listen_5000():
         return int((p.stdout or '0').strip() or '0')
     except ValueError:
         return -1
+
+
+def user_env_get(name):
+    """讀**使用者層級**（登錄檔）環境變數；不存在回 None。"""
+    p = drill.run(['powershell', '-NoProfile', '-Command',
+                   "$v=[Environment]::GetEnvironmentVariable('%s','User'); "
+                   "if ($null -eq $v) { 'ATLAS_UNSET' } else { $v }" % name], timeout=60)
+    v = (p.stdout or '').strip()
+    return None if v == 'ATLAS_UNSET' or v == '' else v
+
+
+def user_env_set(name, value):
+    """設／清**使用者層級**環境變數（value=None ＝ 刪除）。
+
+    ★為什麼一定要動使用者層（D-DRILL-01，同型第三次）：
+      部署鏈自己會觸發 D-48 每日更新排程，而該排程是
+      `<LogonType>InteractiveToken</LogonType>` —— `schtasks` 給它的是**全新環境**，
+      拿不到本行程的 `ATLAS_PORT`，於是 `start.bat` fallback 到 **5000 ＝ Jim 的本尊 port**。
+      使用者層環境變數是**登錄檔**裡的，排程啟動時會讀 → 這是唯一攔得到那條路徑的地方。
+    ★改磁碟上的檔沒有用：`git pull --ff-only` 會覆蓋（前兩次就是栽在這）。
+    """
+    if value is None:
+        cmd = "[Environment]::SetEnvironmentVariable('%s',$null,'User')" % name
+    else:
+        cmd = "[Environment]::SetEnvironmentVariable('%s','%s','User')" % (name, value)
+    return drill.run(['powershell', '-NoProfile', '-Command', cmd], timeout=60).returncode == 0
+
+
+def task_state(name):
+    """排程工作狀態（不存在回 'ABSENT'）——用來斷言「跑前跑後相同」。"""
+    p = drill.run(['powershell', '-NoProfile', '-Command',
+                   "$t=Get-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue; "
+                   "if ($null -eq $t) { 'ABSENT' } else { $t.State.ToString() }" % name],
+                  timeout=60)
+    return (p.stdout or '').strip() or 'ABSENT'
 
 
 def ck(n, ok, d=''):
@@ -157,6 +193,25 @@ def main():
     print('129 劇本 b–f（補既有 pack drill 的缺口）　port %d' % drill.SIM_PORT)
     print('=' * 96)
 
+    # ══ D-DRILL-01：本尊 5000 隔離（同型第三次；前兩次都修錯層，見 DEFECT_LOG）══
+    # A-1 前提：進場前本尊 5000 必須是 0（不是 0 就代表現場已有東西，停下不硬跑）
+    n5000_entry = n_listen_5000()
+    ck('A-1 ★進場前本尊 5000 監聽數 ＝ 0', n5000_entry == 0, '實得 %s' % n5000_entry)
+    if n5000_entry != 0:
+        print('\n★A-1 紅：本尊 port 已被佔，拒絕開跑（不得在污染的現場演練）。')
+        return 1
+    # A-2 把使用者層 ATLAS_PORT 釘成隔離 port —— 攔的是**排程繼承的環境**那條路徑
+    _saved_port = user_env_get('ATLAS_PORT')
+    _saved_task = task_state(drill.DRILL_NIGHTLY_TASK)
+    user_env_set('ATLAS_PORT', str(drill.SIM_PORT))
+    # ★兜底：前置（建包／安裝）在 try 之外，一旦拋例外 finally 不會跑，
+    #   機器就被**永久**留在 ATLAS_PORT=隔離 port —— 那比不設更糟（Jim 的服務會起錯 port）。
+    #   ∴ 用 atexit 保證不論怎麼離場都還原。重複還原是無害的（值一樣）。
+    atexit.register(lambda: user_env_set('ATLAS_PORT', _saved_port))
+    ck('A-2 ★使用者層 ATLAS_PORT 已釘成隔離 port %d（排程啟動時讀得到）' % drill.SIM_PORT,
+       user_env_get('ATLAS_PORT') == str(drill.SIM_PORT),
+       '原值=%r → 現值=%r' % (_saved_port, user_env_get('ATLAS_PORT')))
+
     # ── 前置：照既有劇本建鏡像現場並真雙擊安裝一次 ────────────────────────
     print('\n── 前置：建鏡像現場 → 建包 → 真雙擊安裝（斷網＋無憑證）──')
     drill.kill_sim_pythons(); drill.cleanup_tasks()
@@ -170,6 +225,11 @@ def main():
        'HEAD=%s／核可=%s' % (drill.sim_head(), rel_sha))
     ok_h, secs = wait_health()
     ck('P2 服務起來（health 200）', ok_h, '等 %ss' % secs)
+    # A-3 ★安裝鏈（含它自己觸發的 D-48 排程）跑完，立刻驗本尊 5000 仍是 0。
+    #     前兩次就是在這個窗口被佔的（PID 1488/1608、15344/1736），而且都是跑完才發現。
+    n5000_post = n_listen_5000()
+    ck('A-3 ★★安裝鏈（含其自行觸發的排程）之後，本尊 5000 監聽數仍 ＝ 0',
+       n5000_post == 0, '實得 %s（進場前 %s）' % (n5000_post, n5000_entry))
 
     try:
         with sync_playwright() as pw:
@@ -423,6 +483,15 @@ def main():
             print('     [X] 收排程失敗：%r' % e)
         ck('Z-2 ★收拾後本演練 port %d 沒人聽' % drill.SIM_PORT,
            not drill.dep.port_alive(drill.SIM_PORT))
+        # ★A-4（Jim 2026-08-04 補）：排程狀態必須還原成跑之前的樣子。
+        _now_task = task_state(drill.DRILL_NIGHTLY_TASK)
+        ck('A-4 ★演練前後排程 %s 狀態相同' % drill.DRILL_NIGHTLY_TASK,
+           _now_task == _saved_task, '前=%s／後=%s' % (_saved_task, _now_task))
+        # 使用者層 ATLAS_PORT 還原（沒還原＝把整台機器留在隔離 port 上，比不設更糟）
+        user_env_set('ATLAS_PORT', _saved_port)
+        _restored = user_env_get('ATLAS_PORT')
+        ck('A-5 ★使用者層 ATLAS_PORT 已還原成演練前的值',
+           _restored == _saved_port, '演練前=%r／還原後=%r' % (_saved_port, _restored))
         ck('Z-3 ★★收拾後本尊 5000 監聽數 ＝ 0（不是「與演練前相同」——見 e-2b）',
            n_listen_5000() == 0, '實得 %s' % n_listen_5000())
 
