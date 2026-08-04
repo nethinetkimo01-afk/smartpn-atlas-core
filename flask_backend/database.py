@@ -1454,6 +1454,31 @@ def assign_model_to_user(model_id, user_id, user=''):
             'header_ids': done, 'count': len(done)}
 
 
+def user_is_assigned_model(model_id, user_id):
+    """這個使用者身上有沒有這個 Model 的分派（F-032：編輯者**只能編輯派給自己的**）。
+
+    ★判準與 `assign_model_to_user()` 同源：分派的儲存鍵是 `header_id`，
+      一個 Model 底下**任一顆** header 派給他，就算派給他了
+      （分派本來就是整個 Model 一次派過去，見該函式）。
+    ★**fail-closed**：Model 不存在／底下一個 ART 都沒有／user_id 空 → 一律 False。
+      這是權限判斷，「查不到」必須當「沒有權限」——反過來寫就是把破洞留在最不顯眼的地方。
+    """
+    if not user_id:
+        return False
+    conn = get_conn()
+    try:
+        hids = _model_header_ids(conn, model_id)
+        if not hids:
+            return False
+        qs = ','.join('?' * len(hids))
+        row = conn.execute(
+            'SELECT 1 FROM ie_assignments WHERE user_id=? AND header_id IN (%s) LIMIT 1' % qs,
+            [user_id] + list(hids)).fetchone()
+        return row is not None
+    finally:
+        conn.close()
+
+
 def submit_model_review(model_id, username=''):
     """把某個 **Model** 送審（F-029：送審是實際存在的動作），底下所有 header 一起送。"""
     conn = get_conn()
@@ -1997,6 +2022,52 @@ def ie_row_derive(row, eolr, segment=None, zone=None):
     return out
 
 
+def zone_rollup(rows, eolr, segment, zone):
+    """一個分區的小計：理論人數／實際人數／IE 秒 —— **全系統唯一實作**（D-42 單一表述律）。
+
+    ★本函式的存在理由就是它要治的病：同一個算術先前有**兩份**實作——
+      `get_model_ie_sheet()`（編輯頁）一份、`list_ie_models()`（列表頁）一份。
+      F-047／M032 只修了編輯頁那份，列表頁那份原封不動 →
+      **同一個段的人數在兩個畫面給出不同答案**（D-42 說的「重複即腐爛」）。
+      ∴ 修法不是「把補丁抄第二遍」，是把算術收斂成一份，讓它**結構上不可能再分岔**。
+
+    口徑（三條都是既有裁定，本函式只是把它們收在一起）：
+      · 理論人數 ＝ Σ 各道理論人數 ＋ Σ post 欄群 `_std ÷ (3600÷EOLR)`   （F-047）
+      · 實際人數 ＝ Σ 各道 `actual_operators` ＋ Σ post 欄群 `_act`      （M032）
+      · IE 秒    ＝ Σ 各道標時 ＋ Σ post 欄群 `_std`                     （F-047）
+      · 標時走 `ie_row_derive(..., segment, zone)` ＝ **帶分區**，才分派得到 F-022 的三套算法；
+        不帶分區的舊呼叫法會讓裁斷機（走刀數公式、沒有 normal_time）一律算出 None。
+
+    回 {theory, actual, ie_sec, has_actual, has_theory}；`actual` 在**完全沒人填過**時是 None
+    （None ≠ 0：沒填是「還沒填」，補 0 會讓沒填的段看起來像 0 個人）。
+    ★`has_theory` 同理：一個算得出東西的欄位都沒有 → 呼叫端要顯示「—」而不是 0。
+    """
+    div = mp_divisor(eolr)
+    zposts = post_fields_of(zone_type_of(segment, zone))
+    theory = actual = ie_sec = 0.0
+    has_actual = has_theory = False
+    for r in rows:
+        d = ie_row_derive(r, eolr, segment, zone)
+        if d['theory_operators'] is not None:
+            theory += d['theory_operators']; has_theory = True
+        if d['standard_time_calc'] is not None:
+            ie_sec += float(d['standard_time_calc'])
+        ac = r.get('actual_operators')
+        if ac is not None:
+            actual += float(ac); has_actual = True
+        for base in zposts:
+            sv = r.get(base + '_std')
+            if sv is not None:
+                ie_sec += float(sv)
+                theory += float(sv) / div
+                has_theory = True
+            pa = r.get(base + '_act')
+            if pa is not None:
+                actual += float(pa); has_actual = True
+    return {'theory': theory, 'actual': actual if has_actual else None,
+            'ie_sec': ie_sec, 'has_actual': has_actual, 'has_theory': has_theory}
+
+
 def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
                         part_name=None, mat_cat=None, standard_time=None,
                         normal_time=None, allowance_pct=None, actual_operators=None,
@@ -2210,23 +2281,22 @@ def get_model_ie_sheet(model_id, eolr, segment):
     seg_has_actual = False
     for z in zones_order:
         rs = []
-        z_theory = z_actual = 0.0
-        # ★F-047：分區 IE 秒 ＝ 各道標時 ＋ **post 橫向工序欄群的標時**（見下方註）
-        z_ie_sec = 0.0
-        z_has_actual = False
         ztype = zone_type_of(seg, z)
         zcols = get_zone_cols(seg, z)
         zposts = post_fields_of(ztype)
+        # ★F-047：分區 IE 秒 ＝ 各道標時 ＋ post 橫向工序欄群的標時；
+        #   ★小計一律走 `zone_rollup()`（D-42 單一表述律）——本迴圈只負責「每一格畫什麼」，
+        #     **不再自己累加**。先前這裡有一份累加、`list_ie_models()` 有另一份，
+        #     於是 F-047／M032 修了這裡、那裡原封不動 → 同一個段在兩個畫面數字不同。
+        roll = zone_rollup(by_zone.get(z, []), e, seg, z)
+        z_theory = roll['theory']
+        z_actual = roll['actual'] if roll['actual'] is not None else 0.0
+        z_ie_sec = roll['ie_sec']
+        z_has_actual = roll['has_actual']
         for r in by_zone.get(z, []):
             d = ie_row_derive(r, e, seg, z)   # ★帶分區才分派得到 F-022 的三套算法
             th = d['theory_operators']
             ac = r['actual_operators']
-            if th is not None:
-                z_theory += th
-            if d['standard_time_calc'] is not None:
-                z_ie_sec += float(d['standard_time_calc'])
-            if ac is not None:
-                z_actual += ac; z_has_actual = True
             row = {
                 'seq': r['seq'], 'part_name': r['part_name'], 'mat_cat': r['mat_cat'],
                 # 源頭欄（人填）
@@ -2260,21 +2330,9 @@ def get_model_ie_sheet(model_id, eolr, segment):
                 #   180 秒在 post 欄群），而 F-052 的「ART 段 MP ＝ 該段實際人數加總」
                 #   正是吃這個數字 → 編製表跟著錯。這是 F-047 那個病的另一半：
                 #   F-047 補理論人數那一半，本條補實際人數那一半。
-                #   ★紅向：拿掉下面 `z_actual += p_act` 那一行 → 分區實際人數掉回
-                #     「只算本體那一道」，斷言必紅。
-                p_act = r[base + '_act'] if (base + '_act') in r.keys() else None
-                row[base + '_act'] = p_act
-                if p_act is not None:
-                    z_actual += float(p_act)
-                    z_has_actual = True
-                # ★F-047（中樞 2026-08-03 裁定）：post 欄群**必須進分區小計**。
-                #   先前只把 _ops 算給該格顯示、不進 z_theory ＝ 分區 IE 秒少算整個橫向工序群：
-                #   裁斷機實得 45.6（＝D1 36＋D2 9.6）而非 225.6（＋印线 120＋热压 60），
-                #   少算 80% 人力。F-002 講的「裁斷＝橫向多工序欄群」在小計這一層被抹掉。
-                #   ★紅向：拿掉底下兩行 → 裁斷機小計掉回 45.6、YINGHUI 掉回 11，斷言必紅。
-                if sv is not None:
-                    z_ie_sec += float(sv)
-                    z_theory += p_ops
+                # ★這裡只**帶出這一格要畫什麼**；`_std`／`_act` 進不進小計由
+                #   `zone_rollup()` 一家決定（紅向也改抽那裡，見該函式）。
+                row[base + '_act'] = r[base + '_act'] if (base + '_act') in r.keys() else None
             rs.append(row)
         seg_theory += z_theory
         seg_ie_sec += z_ie_sec
@@ -2382,22 +2440,29 @@ def list_ie_models(eolrs=(60, 120)):
         #   源頭已改成「正常時間 + 寬放%」，`standard_time` 多半是 NULL——
         #   照舊 SUM 那一欄的話，員工一輸入，列表就整片變「—」（實得，本輪抓到）。
         #   而且每筆寬放率可能不同，先加總再除一次本來就會算錯。
-        th_sum, th_n, ac_sum, ac_n = {}, {}, {}, {}
-        # ★M032：段實際人數必須含 **post 工序的實際人數**，否則列表頁那一格
-        #   與編輯頁的「段實際人數」會對不起來（同一個數字在兩個畫面不同 ＝ D-42 單一表述違反），
-        #   而 F-052 的「ART 段 MP ＝ 該段實際人數加總」吃的正是這個數。
-        _ACT_COLS = ['actual_operators'] + ['%s_act' % b for b in POST_ALL]
-        for r in conn.execute(
-                'SELECT model_id,eolr,segment,normal_time,allowance_pct,standard_time,%s '
-                'FROM model_ie_process' % ','.join(_ACT_COLS)):
+        # ★D-42 單一表述：段小計一律走 `zone_rollup()` ——**與編輯頁 `get_model_ie_sheet()`
+        #   同一份實作**。先前這裡是**另一份**手寫累加，犯了兩個結構性的錯：
+        #     ① `ie_row_derive(dict(r), r['eolr'])` **沒帶 segment/zone** → 分派不到 F-022
+        #        的三套算法 → 裁斷機（走刀數公式、沒有 normal_time）標時一律 None，
+        #        整個裁斷段的理論人數在列表頁是 None
+        #        （實得：同一份資料 編輯頁 seg_theory=3.6／列表頁 theory[cutting]=None）。
+        #     ② SELECT 根本沒撈 `post_*_std` → post 欄群的理論人數結構上進不來（F-047）。
+        #   ★維持**單次批量查詢**再分組：129 實得 199 顆 ob_header／588 個 ART，
+        #     若改成逐段呼叫 `get_model_ie_sheet()` 是 199×2×4 ≈ 1592 次查詢＋1592 次
+        #     排程表取值，列表頁會垮。單一表述要的是「算術一份」，不是「查詢方式一份」。
+        grp = {}
+        for r in conn.execute('SELECT * FROM model_ie_process'):
             k = (r['model_id'], r['eolr'], r['segment'])
-            d = ie_row_derive(dict(r), r['eolr'])
-            if d['theory_operators'] is not None:
-                th_sum[k] = th_sum.get(k, 0.0) + d['theory_operators']
-                th_n[k] = th_n.get(k, 0) + 1
-            for c in _ACT_COLS:
-                if r[c] is not None:
-                    ac_sum[k] = ac_sum.get(k, 0.0) + float(r[c])
+            grp.setdefault(k, {}).setdefault(r['zone'], []).append(dict(r))
+        th_sum, ac_sum, th_n, ac_n = {}, {}, {}, {}
+        for k, zmap in grp.items():
+            for z, zrows in zmap.items():
+                roll = zone_rollup(zrows, k[1], k[2], z)
+                if roll['has_theory']:
+                    th_sum[k] = th_sum.get(k, 0.0) + roll['theory']
+                    th_n[k] = th_n.get(k, 0) + 1
+                if roll['has_actual']:
+                    ac_sum[k] = ac_sum.get(k, 0.0) + roll['actual']
                     ac_n[k] = ac_n.get(k, 0) + 1
     finally:
         conn.close()

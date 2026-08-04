@@ -166,6 +166,31 @@ def _require_editplus():
         return jsonify({'ok': False, 'error': '需要編輯以上權限'}), 403
     return None
 
+def _require_model_assigned(model_id):
+    """★F-032 後端閘：編輯者**只能編輯派給自己的** Model。
+
+    **病（本輪實測，非紙上）**：`_require_editplus()` 只看角色、不看分派 →
+    `data_entry` 拿到的是「對**全系統每一個** Model 的寫入權」。
+    實得：ed1 對一個**沒有分派給任何人**的 Model `PUT /api/model/<id>/ie_row`
+    → **HTTP 200，資料真的寫進 DB**（`('探針', 120.0)`）。
+    而列表頁前端早就把它標成 `data-mine=0`／唯讀（C-007c E-3b 綠）——
+    ∴ **畫面說改不了、後端讓你改**：只要繞過畫面（或畫面哪天渲染錯）就寫得進去，
+    F-032「Jim 已驗過 OK」的那條保證在 API 層根本不成立。
+
+    ★只擋 `data_entry`：manager／admin 本來就管全部（F-032 的分派者是 manager）。
+    ★fail-closed：`user_is_assigned_model()` 查不到一律當沒權限（見該函式）。
+    ★回 403 並**指名原因**，不是靜默忽略——靜默失敗會讓員工以為存好了。
+    """
+    u = _auth_user()
+    if not u:
+        return jsonify({'ok': False, 'error': '請先登入'}), 401
+    if u['role'] != 'data_entry':
+        return None
+    if db.user_is_assigned_model(model_id, u['id']):
+        return None
+    return jsonify({'ok': False,
+                    'error': '這個型體沒有分派給你，不能編輯（請主管先分派）'}), 403
+
 # GATE-1：統一輸入/存在性校驗小工具（缺參數→400、查無→404、絕不 500）
 def _bad(msg='參數錯誤'):
     return jsonify({'ok': False, 'error': msg}), 400
@@ -2547,6 +2572,9 @@ def api_model_ie_row(model_id):
     """
     err = _require_editplus()
     if err: return err
+    # ★F-032：角色對了還不夠，還要**這個 Model 有派給你**（見 `_require_model_assigned`）。
+    err = _require_model_assigned(model_id)
+    if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
     return jsonify(db.upsert_model_ie_row(
@@ -2570,6 +2598,9 @@ def api_model_ie_row_delete(model_id):
     ★C-007c Q5 補：原本 Model 層沒有刪道的路，D-57 的 CRUD 六件缺兩腿。
     """
     err = _require_editplus()
+    if err: return err
+    # ★F-032：刪道比改格更嚴重，同樣要驗分派（見 `_require_model_assigned`）。
+    err = _require_model_assigned(model_id)
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
