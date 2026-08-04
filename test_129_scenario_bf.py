@@ -38,6 +38,8 @@ USERS = (('bf_mgr', '王經理', 'manager'),
          ('bf_ed', '陳員工', 'data_entry'),
          ('bf_ro', '林唯讀', 'read_only'))
 PW = 'bf123456'
+# ★Jim 本機既有的排程工作（**不是**演練產物）：演練前後必須完全相同（A-4b）。
+JIM_TASKS = ('SMARTPN_QUEUE_RESUME', 'SMARTPN_AUTO_RUN')
 
 
 def n_listen_5000():
@@ -203,6 +205,10 @@ def main():
     # A-2 把使用者層 ATLAS_PORT 釘成隔離 port —— 攔的是**排程繼承的環境**那條路徑
     _saved_port = user_env_get('ATLAS_PORT')
     _saved_task = task_state(drill.DRILL_NIGHTLY_TASK)
+    # ★Jim 既有的排程：演練前後必須一字不差（A-4b）。這才是「機器沒被改變」的保證。
+    _saved_jim = {n: task_state(n) for n in JIM_TASKS}
+    print('     [排程基線] %s'
+          % '／'.join('%s=%s' % (n, _saved_jim[n]) for n in JIM_TASKS))
     user_env_set('ATLAS_PORT', str(drill.SIM_PORT))
     # ★兜底：前置（建包／安裝）在 try 之外，一旦拋例外 finally 不會跑，
     #   機器就被**永久**留在 ATLAS_PORT=隔離 port —— 那比不設更糟（Jim 的服務會起錯 port）。
@@ -320,6 +326,22 @@ def main():
                 dbn = {'_err': repr(e)[:80]}
             ck('c-2 ★editor 看得到 manager 剛建並分派的 Model（＝員工開始得了工）', nmk > 0,
                '畫面 %d 個 Model 區塊；真庫實得 %s' % (nmk, dbn))
+
+            # ── c-5 列表頁欄位重驗（Jim 2026-08-04 令：理論人數改成含 post 後未重驗）──
+            # ★口徑（Jim 母本，F-026）：鞋名｜model｜ART｜eolr｜cutting｜stitching｜Assembly
+            #   ＋ 前置序號/操作欄 ＝ 8 欄。**印出實得欄名**，不只比數字——
+            #   數字對而欄名錯是「看起來正常的錯誤」，那種沒有人會發現。
+            heads = pg.eval_on_selector_all(
+                'table thead tr:last-child th',
+                "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
+            ck('c-5 ★列表頁欄數 ＝ 8（理論人數改含 post 後重驗）', len(heads) == 8,
+               '實得 %d 欄：%s' % (len(heads), '｜'.join(h or '(空)' for h in heads)))
+            for want in ('cutting', 'stitching'):
+                ck('c-5b 列表頁仍有「%s」欄' % want,
+                   any(want.lower() in (h or '').lower() for h in heads),
+                   '欄名實得：%s' % '｜'.join(h or '(空)' for h in heads))
+            shot(pg, 'c_列表頁8欄_理論人數含post後重驗')
+
             if nmk:
                 tgt_mk = pg.locator('td.mk', has_text='BF-M1')
                 (tgt_mk.first if tgt_mk.count() else pg.locator('td.mk').first).dblclick()
@@ -483,10 +505,22 @@ def main():
             print('     [X] 收排程失敗：%r' % e)
         ck('Z-2 ★收拾後本演練 port %d 沒人聽' % drill.SIM_PORT,
            not drill.dep.port_alive(drill.SIM_PORT))
-        # ★A-4（Jim 2026-08-04 補）：排程狀態必須還原成跑之前的樣子。
+        # ★A-4（Jim 2026-08-04 補）：演練不得改變機器的排程狀態。
+        #   ★第一版把這條寫成「前後相同」＝**斷言寫錯**（實得 前=Ready／後=ABSENT 判紅）：
+        #     `atlas_pack_drill_nightly` 是**演練自己的產物**，`cleanup_tasks()` 清掉它是正確行為；
+        #     而「前=Ready」本身是上一輪中途被砍、清理沒跑到的**殘留**。
+        #     ∴ 正確口徑要分兩半：
+        #       · 演練自己的排程 → **跑完必須清乾淨（ABSENT）**，留著才是殘骸；
+        #       · Jim 既有的排程 → **前後必須完全相同**（那才是「機器沒被改變」的保證）。
         _now_task = task_state(drill.DRILL_NIGHTLY_TASK)
-        ck('A-4 ★演練前後排程 %s 狀態相同' % drill.DRILL_NIGHTLY_TASK,
-           _now_task == _saved_task, '前=%s／後=%s' % (_saved_task, _now_task))
+        ck('A-4a ★演練自己的排程 %s 跑完已清乾淨（不留殘骸）' % drill.DRILL_NIGHTLY_TASK,
+           _now_task == 'ABSENT', '實得 %s（進場時 %s，Ready 代表上一輪留下的殘留）'
+           % (_now_task, _saved_task))
+        _bad = [(n, a, b) for n, a, b in
+                ((n, _saved_jim.get(n), task_state(n)) for n in JIM_TASKS) if a != b]
+        ck('A-4b ★★Jim 既有排程前後完全相同（機器沒被演練改變）', not _bad,
+           ('變動：%s' % _bad) if _bad else
+           '／'.join('%s=%s' % (n, _saved_jim[n]) for n in JIM_TASKS))
         # 使用者層 ATLAS_PORT 還原（沒還原＝把整台機器留在隔離 port 上，比不設更糟）
         user_env_set('ATLAS_PORT', _saved_port)
         _restored = user_env_get('ATLAS_PORT')
