@@ -8,11 +8,18 @@
 QUEUE_STATE=RUNNING
 QUEUE_NAME=Q-A
 NEXT_ITEM=6
+ITEM6_PHASE=a-h            # 6 的前置（四條未修項）已收斂於 1d9e35e，現在做 a-h
 BRANCH=mp-on-model-fill
 RESUME_SHA=HEAD
 WORKTREE=D:\smartpn-mp-model-wt
-UPDATED=2026-08-03
+UPDATED=2026-08-04
+GATE=G-6                   # Jim 2026-08-04 六道門，見 00_HANDOFF/GATES.md
 ```
+
+★**門檻制度已上線（Jim 2026-08-04）**：見 `00_HANDOFF/GATES.md`。
+**129 這條線在 G-6**（本隊列＝ G-6 的內容）；**全系統在 G-2 未開始**，
+129 收尾完成後回 G-2，**不得直接跳 G-5**。
+**每一輪開工第一句話必須是「現在在第幾道門、出口條件是什麼」。**
 
 ---
 
@@ -172,20 +179,27 @@ python flask_backend\tests\test_watchdog_autorevive.py         :: 13 綠 / 0 紅
 
 ## 待中樞裁（不得當成已解決）
 
-- **F-065~F-071 與 `GOLDEN_DATASET_v4.md` 不存在**：`git log --all` 掃過全部分支，
-  地基檔最大 `F-064`、黃金數據集只到 `v2`。Q-C 的「照 F-069/F-070 寫結果表定版」
-  目前沒有來源。
-- **F-049 需正式失效**：其「裁斷段沒有生産目標欄」一句已被 Jim 2026-08-03 裁定與
-  F-051 推翻，需中樞 append 一條記其失效。本機**不自行取 F 號**（中樞已在用
-  F-065~F-071，取號會撞）。
-- **`list_ie_models` 的段【理論人數】仍未含 post ops**（F-047 只修了
-  `get_model_ie_sheet`）。本批已把段【實際人數】補成含 post，理論人數那一半未動。
-- **`app.py:2668` unassign 路由寫成 `'\api\ie\<int:header_id>/unassign'`**（反斜線）
-  → 實際路徑是 `"\x07pi\x07e…"`，**取消分派端點不可達**。未動。
-- **editor 對未分派給自己的 Model 仍存得進去**（實測 `data-mine=0` 但存檔成功）——
-  後端 `_require_editplus` 不檢查分派，與 F-032「只能編輯派給自己的」有落差。未動。
 - **編製表路徑 `database.py` 另一支同名 `zone_theory()` 不含 post**（F-050，編製表
   上線第一號阻斷項）。編製表暫緩，未動。
+- ★**新（2026-08-04 G-2 實查）合併人數：畫面口徑 ≠ 編製表口徑**。
+  畫面（`ie_cell_detail.html`）合併群組「只計一次」＝ `ie_process_group.headcount`；
+  編製表（`database.py::zone_actual`）＝ `Σ ie_process.actual_operators`，**完全不看群組**。
+  129 真庫實得：149 群中 **136 群兩邊不同**；Σ 畫面 293.00 vs Σ 編製表 47.03。
+  只影響針車/成型/STF（裁斷走理論）：**畫面 189.00 vs 編製表 29.24，差 6.5 倍**。
+  **只查未改**（Jim 令），已列 `GATES.md` G-3 差異表。
+- ★**`ie_group_headcount` 子表 129 真庫不存在**（由 `migrate.py:303` 建）。
+
+### 上一版四條「未修項」的處置（2026-08-04，commit `1d9e35e`）—— 全部收斂，不再是待辦
+
+| 原記載 | 實得 | 處置 |
+|---|---|---|
+| `app.py:2668` unassign 路由反斜線 → 端點不可達 | `git log --all -S'\api\'` **全歷史 0 命中**；AST 掃 200 條 route 違規 **0**；實打 `HTTP 200` 且分派真的解除；`:2668` 實際是 `transfer_art` | **帳錯**，缺陷從未存在 → 轉成守衛 `U-3` |
+| `list_ie_models` 理論人數未含 post | 比帳上更重：**整段 None**（`ie_row_derive` 沒帶 segment/zone，連 F-022 刀數公式都分派不到）| **已修**：收斂成 `zone_rollup()` 一份（D-42）|
+| editor 存得進未分派的 Model | 修前 `HTTP 200` 且 DB 真的寫入 | **已修**：`_require_model_assigned`（fail-closed）|
+| F-049 需正式失效 | `F-072` 已 append（`7940c45`），實作 `ecd9a41`，裁斷機欄組實得 10 欄 | **早已完成**，本輪只複驗，未重做 |
+
+★**下一棒警惕（本輪踩過）**：`grep` 類工具會把 `'/api/'` 渲染成反斜線形式。
+**判路徑字串一律用 AST 求值或 hex，不看 grep 的顯示** —— 上一棒的帳錯八成就是這樣來的。
 
 ---
 
