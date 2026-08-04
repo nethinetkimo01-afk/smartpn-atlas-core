@@ -19,6 +19,35 @@
 
 ---
 
+## 2026-08-04 QA9 · Q5 = pack drill 與 bf **重跑**（QA7 的數字未沿用）
+
+| 套 | 本輪實得 | 跑在哪 |
+|---|---|---|
+| `test_deploy_129_pack_drill.py` | **87 綠 / 0 紅、exit 0** | `c569de0`；包內 `target=c569de0`、`gate_aligned=True` |
+| `test_129_scenario_bf.py` | **47 綠 / 0 紅、exit 0**、截圖 11 張 | 同上 |
+
+**為什麼一定要重跑**：本輪動過 `database.py`（EOLR 連動／`_purge_header`／`delete_ob_record`）、
+`migrate.py`（M033 ＋ 重建 ＋ 回退）、`restore.py`（兩道閘）。
+**沿用 QA7 的 87/87、47/47 就是拿一份對舊碼有效的綠燈冒充新碼的證據**（R21 換環境視同未測的同型）。
+
+**四劇本實得**（執行途徑全部 `scheduler`）：
+劇本 A `result=no-op reason=already_current`、HEAD 未動；
+劇本 B 真的把碼從 `c569de0` 拉到 `9249d15`，且**資料零損失**
+（`ie_process=10295`／`actual-header=18`／`Σ actual_operators=1836.18` 前後相同）；
+劇本 C `result=failed`（失敗退回）；劇本 D 缺鑰匙雙擊 **安裝 exit 0**。
+
+**收尾複驗（機械）**：本尊 5000 監聽數 **進場前 0 ／ 收尾後 0**（不是「前後相同」——兩邊都是 1 也會相同）；
+鏡像場 python **0 顆**；Jim 既有排程 `SMARTPN_AUTO_RUN`／`SMARTPN_QUEUE_RESUME` 前後皆 `Ready`；
+演練自己的排程 `atlas_pack_drill_*` 皆 `ABSENT`。
+
+★**過程據實記**：兩套各被背景任務中止過一次（pack drill 停在演練 2、bf 停在安裝前置）。
+兩次都**留下活著的鏡像服務與佔住的 5797**，已依 R26 **逐 PID 確認路徑後精準收**
+（`D:\atlas_psim129\` 底下 4 顆，**watchdog 先於 serve**，否則看門狗會把服務拉回來），
+並複驗 **Jim 自己的 `serve.py`（PID 8112，不同直譯器、不同路徑、第零步就在）全程未被碰**。
+清乾淨後重跑才取上表數字 —— **被中止的那兩次不算數，沒有拿它們的部分輸出充數**。
+
+---
+
 ## 2026-08-04 QA9 · Q2 = 補測試五項 R4/R5/R8/R9/R10（實跑輸出）
 
 | 項 | 實得 | 結論 |

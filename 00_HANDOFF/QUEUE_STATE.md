@@ -25,7 +25,7 @@ GATE=G-6                       # 129 這條線；Q7/Q8 是編制表的 G-2/G-3
 | **Q2** | 補測試五項 R4/R5/R8/R9/R10 | ✅ **綠** | `6abd9b4` | `test_q2_five.py` **35 綠 / 0 紅**；紅向 `_qc12_redproof_q2.py` **7 綠 / 0 紅**。★R4 抓到並修掉「EOLR 兩版源頭欄完全不連動」（D-R4-01）；R5／R10 的編制表側缺口**登錄未修**（Jim 令編制表 backlog）|
 | **Q3** | 全庫弱斷言掃描補強（含掃是否還有頁面在用已作廢的 `3600/st`）| 🔶 **部分完成**（據實記）| `<Q3>` | 掃描器 `_qc13_weak_assert_scan.py`（含 `--selftest` 紅向）＋ 兩個點名例已修 ＋ 作廢公式全庫掃：**IE 表側 0 處**、勾選表 2 處登錄不改。★**逐條清 66 處弱斷言未完成**，明細與理由見 `Q3_WEAK_ASSERT.md` |
 | **Q4** | ROUND2 d：`MODEL_SETUP_GUIDE.md`（★Model 編號**不做自動建議**，manager 全部自己命名）| ✅ **綠** | `<Q4>` | 手冊已產出；守衛 `test_model_setup_guide.py` **20 綠 / 0 紅**（逐句對照畫面文字 ＋ Fraction 側算算術 ＋ 兩條紅向）|
-| **Q5** | 重跑 pack drill ＋ bf | ⏳ **下一項** | — | ★**QA7 的 87/87、47/47 不得沿用**（本輪動過 `database.py`／`migrate.py`／`restore.py`）|
+| **Q5** | 重跑 pack drill ＋ bf | ✅ **綠** | `<Q5>` | **本輪實得（跑在 `c569de0`，★沒有沿用 QA7）**：`test_deploy_129_pack_drill.py` **87 綠/0 紅 exit 0**（包內 `target=c569de0`、`gate_aligned=True`）；`test_129_scenario_bf.py` **47 綠/0 紅 exit 0**（截圖 11 張）。收尾複驗：本尊 5000 監聽＝0、鏡像場 python＝0 顆、Jim 既有排程前後皆 Ready |
 | **Q6** | ROUND3 出包：merge release → 產包擺桌面 → 部署 5010 → 截圖 | ⬜ | — | — |
 | **Q7** | 編制表 **G-2**：`FEATURE_MATRIX.md`（**只查不改，一行碼都不動**）| ⬜ | — | — |
 | **Q8** | 編制表 **G-3**：`BIANZHI_GAP.md`（只查不改）| ⬜ | — | — |
