@@ -8,7 +8,9 @@
 QUEUE_STATE=RUNNING
 QUEUE_NAME=Q-A
 NEXT_ITEM=6
-ITEM6_PHASE=a-h            # 6 的前置（四條未修項）已收斂於 1d9e35e，現在做 a-h
+ITEM6_PHASE=a-h-rerun      # 第 1 輪：a-h 38綠/1紅(A-4 斷言口徑錯) → 已修 b811b27，重跑中
+ROUND2=model-setup         # 第 2 輪：Model 建置可行性（129 現場 Model=0）
+ROUND3=release-pack        # 第 3 輪：merge release → 產包 → 5010 → 截圖
 BRANCH=mp-on-model-fill
 RESUME_SHA=HEAD
 WORKTREE=D:\smartpn-mp-model-wt
