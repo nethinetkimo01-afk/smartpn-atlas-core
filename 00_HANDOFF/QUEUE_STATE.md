@@ -189,7 +189,35 @@ python flask_backend\tests\test_watchdog_autorevive.py         :: 13 綠 / 0 紅
 
 ---
 
-## 自動續跑現況（實查，不假裝有）
+## 中樞 2026-08-04 裁定三條 —— 已全部執行完
+
+| # | 裁定 | 實得 |
+|---|---|---|
+| ① | 5000 本尊 port 殺掉 | 先殺 watchdog `1608` 再殺 serve `1488`，複驗 **5000 無人監聽 ✓**，兩顆 PID 已不存在 ✓。★往後演練一律禁用 5000 |
+| ② | 自行 append F-065~F-071 | 已 append，另加 code 機的 **F-072**（記 F-049 那句失效）。純 append 機械驗證：`git diff --numstat` → 地基檔 `102 0`、JIM_QUESTIONS `31 0`（**0 刪**）。常數 233 已列 `J-F070-1` 待 Jim 答 |
+| ③ | 自動續跑接上去 | 新增受追蹤的 `tools/runner/queue_resume.py` ＋ repo 外 `queue_resume_daily.bat` ＋ 排程工作 `SMARTPN_QUEUE_RESUME`（每日 07:45、每 2 小時重複、`IgnoreNew`、不限時）。四分支實跑驗證，見下 |
+
+### ③ 的驗證（四個分支都實跑，不假裝）
+
+```
+A 獨佔守門    python tools\runner\queue_resume.py --run        → exit 3，未開第二顆 claude
+B 同步等待    --run --force --relay <stub>                     → exit 0，stub 跑到底、151ms 才回來
+C QUEUE_DONE  --state <QUEUE_DONE 的檔>                        → exit 0，不啟動
+D fail-closed --state <不存在的檔>                              → exit 2
+★端到端      Start-ScheduledTask SMARTPN_QUEUE_RESUME
+             → LastTaskResult=3、log 寫「跳過：偵測到 1 顆 claude.exe 在場」
+★守門加上去之前那次觸發 → LastTaskResult=0，log 印「啟動 relay：cmd /c auto_resume.bat」
+  ＝ 排程器 → bat → py → 讀狀態 → 啟動 relay **整條通**
+```
+
+★**續跑會自己接手**：本 session 退場後，`SMARTPN_QUEUE_RESUME` 最多 2 小時內觸發，
+  獨佔守門看到沒有 claude.exe 在場 → 啟動 relay → relay 讀
+  `D:\smartpn-secrets\runner\qa_queue_prompt.txt` → 從 `NEXT_ITEM` 接著跑。
+★**全部做完時**要把本檔的 `QUEUE_STATE` 改成 `QUEUE_DONE` 並 push，relay 看到就會停。
+
+---
+
+## 自動續跑現況（2026-08-03 實查；②③ 執行前的原始狀態，保留作沿革）
 
 - 排程工作 `SMARTPN_AUTO_RUN`：每日 07:30 → `D:\smartpn-secrets\runner\auto_run_daily.bat`
   → `python auto_run.py --push`（工作目錄 `D:\smartpn-core-clean`）。
