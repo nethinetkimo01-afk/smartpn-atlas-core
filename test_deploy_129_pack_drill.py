@@ -152,6 +152,28 @@ def kill_sim_pythons():
     return pids
 
 
+def stop_sim_watchdog():
+    """只收**這個模擬區**的 `watchdog.py`，而且要**先於** serve.py 收。
+
+    ★順序不是講究，是必要：看門狗活著時殺服務，它會在數秒內把服務拉回來
+      （`test_watchdog_autorevive` 實得 1.2 秒），於是「收拾」看起來做了卻沒效果。
+    ★判準同 `kill_sim_pythons()`：cmdline 必須含本演練的隔離目錄（R26 禁模糊比對）。
+    回收掉的 PID 清單。
+    """
+    ps = ('Get-CimInstance Win32_Process -Filter "Name=\'python.exe\'" | '
+          'Where-Object { $_.CommandLine -like "*%s*" -and $_.CommandLine -like "*watchdog*" } | '
+          'ForEach-Object { $_.ProcessId }' % os.path.basename(SIM))
+    p = subprocess.run(['powershell', '-NoProfile', '-Command', ps],
+                       capture_output=True, encoding='utf-8', errors='replace')
+    pids = [x.strip() for x in (p.stdout or '').splitlines() if x.strip().isdigit()]
+    for pid in pids:
+        subprocess.run(['taskkill', '/PID', pid, '/F', '/T'],
+                       capture_output=True, encoding='utf-8', errors='replace')
+    if pids:
+        time.sleep(1.5)          # 讓它真的離場，避免緊接著的 serve 收拾又被它救回
+    return pids
+
+
 def cleanup_tasks():
     for tn in (DRILL_BACKUP_TASK, DRILL_NIGHTLY_TASK):
         subprocess.run(['schtasks', '/delete', '/tn', tn, '/f'],
@@ -319,10 +341,24 @@ def build_sim_repo():
     with open(bat, encoding='utf-8', errors='replace') as fh:
         txt = fh.read()
     txt = txt.replace(r'cd /d D:\smartpn-atlas-core', 'cd /d "%s"' % SIM_REPO)
+    # ★演練隔離（2026-08-04 實得後補）：`start.bat` 用 `start "" /min cmd /c` **卸離**子進程。
+    #   卸離那條管道一旦沒帶到 `ATLAS_PORT`，舊樹的 serve.py／watchdog.py 就 fallback 到
+    #   **5000 ＝ Jim 的本尊 port**，而且用 PATH 上的系統 python 起
+    #   （實得 2026-08-04 10:39：PID 2872 serve.py／8900 watchdog.py 佔住 0.0.0.0:5000，
+    #    watchdog_status.json 自報 {"port":5000,"state":"watching"}）。
+    #   ∴ 在檔首把 ATLAS_PORT 釘死 —— `start` 會把當前環境帶給卸離的子進程。
+    #   ★形態不受影響：兩條啟動行仍是**裸 python 起 serve.py**（下面的 assert 仍然守著）。
+    if 'ATLAS_PORT' not in txt:
+        lines = txt.splitlines(True)
+        ins = 1 if lines and lines[0].lower().startswith('@echo') else 0
+        lines.insert(ins, 'set "ATLAS_PORT=%d"\r\n' % SIM_PORT)
+        txt = ''.join(lines)
     with open(bat, 'w', encoding='utf-8') as fh:
         fh.write(txt)
     assert re.search(r'(?<![\\/\w])python\s+flask_backend\\serve\.py', txt), \
         'start.bat 已不是「裸 python 起 serve.py」的形態 → 演練失去代表性'
+    assert ('set "ATLAS_PORT=%d"' % SIM_PORT) in txt, \
+        'start.bat 沒有釘死隔離 port → 卸離的子進程會落到本尊 5000，拒絕演練'
 
     # watchdog.py：舊樹寫死 PORT=5000。★不改的話它會去戳、甚至**在真正的 5000 起服務**
     #   ——那是 Jim 的本尊。改成吃 ATLAS_PORT（＝新版本來的寫法），其餘形態（30s 輪詢、
@@ -330,10 +366,18 @@ def build_sim_repo():
     wd = os.path.join(SIM_FB, 'watchdog.py')
     with open(wd, encoding='utf-8', errors='replace') as fh:
         wtxt = fh.read()
+    # ★fallback 也必須是隔離 port（2026-08-04 實得後補）：原本寫
+    #   `os.environ.get('ATLAS_PORT', '5000')` —— 只要環境變數在某條管道上掉了，
+    #   它就**安靜地回到本尊 5000**，而「安靜地做對的相反」正是最難發現的失效。
+    #   ∴ 預設值直接寫成本場隔離 port：**結構上不可能落到 5000**。
     wtxt2 = re.sub(r'^PORT\s*=\s*5000\s*$',
-                   "PORT     = int(os.environ.get('ATLAS_PORT', '5000'))  # drill isolation",
+                   "PORT     = int(os.environ.get('ATLAS_PORT', '%d'))  # drill isolation"
+                   % SIM_PORT,
                    wtxt, count=1, flags=re.M)
     assert wtxt2 != wtxt, '舊樹 watchdog.py 的 PORT=5000 沒被改到 → 拒絕演練（會打到本尊 5000）'
+    assert not re.search(r'^PORT\s*=\s*5000\s*$', wtxt2, flags=re.M) \
+        and "'5000'" not in wtxt2, \
+        '舊樹 watchdog.py 仍有 5000 fallback → 拒絕演練'
     with open(wd, 'w', encoding='utf-8') as fh:
         fh.write(wtxt2)
 

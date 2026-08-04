@@ -39,6 +39,23 @@ USERS = (('bf_mgr', '王經理', 'manager'),
 PW = 'bf123456'
 
 
+def n_listen_5000():
+    """本尊 port 5000 的**監聽數**（機械取樣）。
+
+    ★為什麼要有這支：e-2b 原本斷言「演練前後 5000 監聽數**相同**」——
+      那是**假綠溫床**：兩邊都是 1 也會過，而「兩邊都是 1」正是
+      2026-08-03／08-04 兩次把本尊 port 佔住的形狀。
+      中樞 2026-08-04 裁定①「往後演練一律禁用 5000」→ 正確斷言是**前後都必須是 0**。
+    """
+    p = drill.run(['powershell', '-NoProfile', '-Command',
+                   "(Get-NetTCPConnection -LocalPort 5000 -State Listen "
+                   "-ErrorAction SilentlyContinue | Measure-Object).Count"], timeout=60)
+    try:
+        return int((p.stdout or '0').strip() or '0')
+    except ValueError:
+        return -1
+
+
 def ck(n, ok, d=''):
     R.append((n, bool(ok)))
     print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  ← %s' % d) if d else ''))
@@ -293,6 +310,10 @@ def main():
 
             # ── e 重開機模擬 ────────────────────────────────────────────
             print('\n── e 重開機模擬：停掉服務 → 照開機自啟流程重起 ──')
+            # ★e-2b 的基線在**這裡**取，不在退路分支裡取（原本擺在 `if not back:` 內，
+            #   看門狗一旦成功就整段不執行 ＝ 最該守的那條在最常見的路徑上根本沒守）。
+            n5000_before = n_listen_5000()
+            took_fallback = False
             pids = serve_pids()
             ck('e-1 找得到現場的服務進程', bool(pids), 'PID=%s' % pids)
             for pid in pids:
@@ -319,11 +340,6 @@ def main():
                 #    而且綁 0.0.0.0（實得：PID 8744 listening 0.0.0.0:5000）。
                 #    改為用**現場那支 python ＋ 明確 env** 直接起 serve.py，
                 #    並在起之前先確認 5000 沒被我們碰到。
-                before5000 = drill.run(
-                    ['powershell', '-NoProfile', '-Command',
-                     "(Get-NetTCPConnection -LocalPort 5000 -State Listen "
-                     "-ErrorAction SilentlyContinue | Measure-Object).Count"], timeout=60)
-                n5000_before = (before5000.stdout or '0').strip()
                 env = drill.sim_env()
                 env['ATLAS_PORT'] = str(drill.SIM_PORT)          # 明確釘死，不靠繼承
                 subprocess.Popen([drill.SIM_PY_EXE, 'serve.py'],
@@ -331,17 +347,25 @@ def main():
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0))
                 back, secs = wait_health(limit=90)
-                path = '直接起 serve.py（現場 python ＋ 明確 ATLAS_PORT）'
-                after5000 = drill.run(
-                    ['powershell', '-NoProfile', '-Command',
-                     "(Get-NetTCPConnection -LocalPort 5000 -State Listen "
-                     "-ErrorAction SilentlyContinue | Measure-Object).Count"], timeout=60)
-                ck('e-2b ★本演練沒有碰到 5000（本尊 port）',
-                   (after5000.stdout or '0').strip() == n5000_before,
-                   '起服務前 5000 監聽數=%s／起服務後=%s'
-                   % (n5000_before, (after5000.stdout or '0').strip()))
-            ck('e-2 ★服務自己回來（不用人手動修）', back,
+                path = '★退路：直接起 serve.py（現場 python ＋ 明確 ATLAS_PORT）'
+                took_fallback = True
+            # ★口徑（上一棒指出、本輪落實）：**先驗看門狗**；退路只在看門狗失效時走，
+            #   而且**走了退路就不得算「服務自己回來」的證據**——
+            #   原本退路成功也判 e-2 綠，於是第 5 項修好之前，e-2 一直是靠退路在綠。
+            ck('e-2 ★★看門狗自己把服務拉回來（走退路不算數）',
+               back and not took_fallback,
                '途徑=%s，等 %ss，新 PID=%s' % (path, secs, serve_pids()))
+            if took_fallback:
+                ck('e-2r 退路確實把服務救回來了（僅供診斷，不構成 e-2 的證據）', back,
+                   '途徑=%s' % path)
+            # ★e-2b：中樞 2026-08-04 裁定①「往後演練一律禁用 5000」。
+            #   斷言是**前後都必須是 0**，不是「前後相同」——
+            #   「相同」在兩邊都是 1 時也會綠，而那正是 08-03／08-04 兩次佔住本尊 port 的形狀。
+            n5000_after = n_listen_5000()
+            ck('e-2b ★★本尊 5000 監聽數：演練前 ＝ 0 且 演練後 ＝ 0',
+               n5000_before == 0 and n5000_after == 0,
+               '前=%s／後=%s（任一非 0 即紅；不接受「前後相同」）'
+               % (n5000_before, n5000_after))
             # ★同樣用未登入的 context 看根路徑（登入過的分頁會正確地進 /app，不是壞掉）
             pa.goto(BASE + '/', wait_until='domcontentloaded'); pa.wait_for_timeout(700)
             ck('e-3 重起後畫面仍正常（未登入者的根路徑仍是登入頁）',
@@ -378,6 +402,29 @@ def main():
             ck('Z-1 驗證帳號已刪除（殘留 0）', drop_roles())
         except Exception as e:
             print('     [X] 清帳號失敗：%r' % e)
+        # ★劇本自己收乾淨（Jim 令 2026-08-04）：不得留殘骸給下一棒。
+        #   *實得教訓*：2026-08-03 那輪留下 serve(1488)+watchdog(1608) 佔住本尊 5000，
+        #   要中樞裁定才有人敢動；2026-08-04 又復發一次（PID 2872/8900）。
+        #   ∴ 收拾不是「有空再做」，是劇本的一部分。
+        #   ★順序：**先看門狗再服務**（顛倒的話看門狗會立刻把服務拉回來）。
+        #   ★只收本演練的 PID（依 cmdline 含隔離目錄）——R26：名單外一根手指都不碰。
+        try:
+            drill.stop_sim_watchdog()
+        except Exception as e:
+            print('     [X] 收看門狗失敗：%r' % e)
+        try:
+            killed = drill.kill_sim_pythons()
+            print('     [收拾] 收掉本演練 python %d 顆：%s' % (len(killed), killed))
+        except Exception as e:
+            print('     [X] 收 python 失敗：%r' % e)
+        try:
+            drill.cleanup_tasks()
+        except Exception as e:
+            print('     [X] 收排程失敗：%r' % e)
+        ck('Z-2 ★收拾後本演練 port %d 沒人聽' % drill.SIM_PORT,
+           not drill.dep.port_alive(drill.SIM_PORT))
+        ck('Z-3 ★★收拾後本尊 5000 監聽數 ＝ 0（不是「與演練前相同」——見 e-2b）',
+           n_listen_5000() == 0, '實得 %s' % n_listen_5000())
 
     g = sum(1 for _, o in R if o); n = len(R)
     print('\n' + '=' * 96)
