@@ -2482,8 +2482,10 @@ def api_model_add_art(model_id):
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
+    # ★eolr 不再硬編 60：畫面沒傳就交給 database 依該 ART 自己那份 IE 的 eolr 推導
+    #   （D-129-05：硬編 60 會讓 eolr=120 的既有 ART 依 F-059 搬不過來，導入 0 道）。
     return jsonify(db.add_art_to_model(model_id, d.get('art', ''),
-                                       eolr=d.get('eolr') or 60,
+                                       eolr=d.get('eolr'),
                                        user=u.get('username', '')))
 
 

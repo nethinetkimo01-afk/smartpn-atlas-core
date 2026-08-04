@@ -1339,11 +1339,30 @@ def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
     eolr = int(hdr['eolr'] or 60)
     have_cols = {r[1] for r in conn.execute('PRAGMA table_info(ie_process)')}
     cols = [c for c in IE_IMPORT_COLS if c in have_cols]
+    # ★D-129-05 修（2026-08-04 真畫面實測抓到）：來源**不是** `header_id`。
+    #   `header_id` 是 `_ensure_model_header()` 為這個新 Model **當場建的空 header** ——
+    #   底下一列 ie_process 都沒有，於是這條查詢永遠回空、導入永遠 0 道。
+    #   129 現場每個 Model 都是 manager 從零建的（model=0），∴ **每一次搬 ART 都導入 0 道**：
+    #   Model 建好、ART 也掛上了，員工進去卻還是一張空表 —— 而畫面還報「已新增 ART」。
+    #   正確來源 ＝ 該 ART 的資料**原本所在**的那個 header。
+    # ★F-059（EOLR 60/120 ＝ 兩份不同的 IE）：只取 **eolr 相符**的那一份。
+    #   實得：175 個 ie_process.art 裡有 23 個橫跨 2 個 header，正是 60/120 兩份。
+    #   搬錯份會安靜地給錯數字，∴ 寧可導入 0 道（員工自己填），也不取另一份充數。
+    srch = conn.execute(
+        'SELECT p.header_id, COUNT(*) n FROM ie_process p '
+        'JOIN ob_header h ON h.id = p.header_id '
+        'WHERE UPPER(TRIM(p.art)) = UPPER(TRIM(?)) AND COALESCE(h.eolr, 60) = ? '
+        'AND p.header_id <> ? GROUP BY p.header_id ORDER BY n DESC, p.header_id LIMIT 1',
+        (art, eolr, header_id)).fetchone()
+    if not srch:
+        return {'imported': 0, 'reseq': 0, 'skipped_existing': False, 'source_header_id': None,
+                'coerced': 0, 'unreadable': [], 'unreadable_n': 0}
+    src_hid = srch[0]
     src = conn.execute(
-        'SELECT %s FROM ie_process WHERE header_id=? AND art=? ORDER BY segment, zone, seq, id'
-        % ','.join(cols), (header_id, art)).fetchall()
+        'SELECT %s FROM ie_process WHERE header_id=? AND UPPER(TRIM(art))=UPPER(TRIM(?)) '
+        'ORDER BY segment, zone, seq, id' % ','.join(cols), (src_hid, art)).fetchall()
     if not src:
-        return {'imported': 0, 'reseq': 0, 'skipped_existing': False,
+        return {'imported': 0, 'reseq': 0, 'skipped_existing': False, 'source_header_id': src_hid,
                 'coerced': 0, 'unreadable': [], 'unreadable_n': 0}
     used = {}                       # (segment, zone) → 已占用的 seq 集合
     ins_cols = ['model_id', 'eolr'] + cols
@@ -1380,11 +1399,30 @@ def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
             [model_id, eolr] + [d[c] for c in cols] + [user or 'system:F-064-first-art'])
         n += 1
     return {'imported': n, 'reseq': reseq, 'skipped_existing': False,
+            'source_header_id': src_hid,          # 留痕：這份本體是從哪個 header 搬來的
             'coerced': coerced, 'unreadable': unreadable[:20],
             'unreadable_n': len(unreadable)}
 
 
-def add_art_to_model(model_id, art, eolr=60, user=''):
+def _infer_art_eolr(conn, art):
+    """推該 ART 的 EOLR ＝ 它的 `ie_process` 資料實際掛在哪個 eolr 的 header 底下。
+
+    ★為什麼要推（D-129-05 的第二半，2026-08-04 真畫面實測抓到）：
+      新 Model 的 header 原本硬編 `eolr=60`，而 129 既有 ART 的 IE 不見得是 60
+      （實得：某 ART 的 578 道全在 `eolr=120` 的 header 底下）。
+      eolr 對不上 → 依 F-059 不搬錯份 → 導入 0 道 → 員工進去還是空表。
+      系統自己知道那份 IE 是哪個 eolr，**不該叫人去猜**。
+    ★推不出來就回 None，由呼叫端退回預設 60（不臆造）。
+    """
+    r = conn.execute(
+        'SELECT COALESCE(h.eolr, 60) e, COUNT(*) n FROM ie_process p '
+        'JOIN ob_header h ON h.id = p.header_id '
+        'WHERE UPPER(TRIM(p.art)) = UPPER(TRIM(?)) '
+        'GROUP BY e ORDER BY n DESC, e LIMIT 1', (art or '',)).fetchone()
+    return int(r[0]) if r else None
+
+
+def add_art_to_model(model_id, art, eolr=None, user=''):
     """把一個 ART 掛到某個 Model 底下（**不依賴既有 ob_header**）。
 
     這是 c-2c 的修復點：畫面右鍵「新增 ART」改走這條，鍵是 model_id。
@@ -1399,7 +1437,10 @@ def add_art_to_model(model_id, art, eolr=60, user=''):
             return {'ok': False, 'error': 'Model 不存在（model_id=%r）' % (model_id,)}
         before = conn.execute('SELECT COUNT(*) FROM ob_articles WHERE model_id=?',
                               (model_id,)).fetchone()[0]
-        hid, created = _ensure_model_header(conn, model_id, eolr)
+        # ★eolr 沒被明確指定時，跟隨**該 ART 自己那份 IE 的 eolr**（見 _infer_art_eolr）。
+        #   呼叫端有指定就尊重指定（人的判斷優先），推不出來才退回 60。
+        eolr_used = int(eolr) if eolr else (_infer_art_eolr(conn, a) or 60)
+        hid, created = _ensure_model_header(conn, model_id, eolr_used)
         dup = conn.execute(
             'SELECT 1 FROM ob_articles WHERE UPPER(TRIM(art))=UPPER(TRIM(?)) AND model_id=?',
             (a, model_id)).fetchone()
@@ -1416,6 +1457,7 @@ def add_art_to_model(model_id, art, eolr=60, user=''):
         return {'ok': True, 'model_id': model_id, 'header_id': hid, 'art': a,
                 'header_created': created, 'is_first': before == 0,
                 'imported': mat['imported'], 'reseq': mat['reseq'],
+                'source_header_id': mat.get('source_header_id'),
                 'skipped_existing': mat['skipped_existing'],
                 'coerced': mat['coerced'], 'unreadable_n': mat['unreadable_n'],
                 'unreadable': mat['unreadable']}
