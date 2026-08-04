@@ -914,9 +914,12 @@ def delete_ob_record(art, eolr, run):
                 'SELECT COUNT(*) FROM ob_articles WHERE header_id=?', (header_id,)
             ).fetchone()[0]
             if remaining == 0:
-                conn.execute('DELETE FROM ob_epph   WHERE header_id=?', (header_id,))
-                conn.execute('DELETE FROM ob_rows   WHERE header_id=?', (header_id,))
-                conn.execute('DELETE FROM ob_header WHERE id=?',        (header_id,))
+                # ★D-R12-01（實得，非推論）：這裡原本只刪 ob_epph／ob_rows／ob_header，
+                #   **IE 側一個都沒刪** → 129 真形狀庫留下 180 筆孤兒列（header 42、85）：
+                #   ie_process 58／allocation_item 116／ie_stage 2／ie_assignments 2／ie_edit_log 2。
+                #   同一個檔裡的 `_purge_header()` 一直都是完整的，**這條路徑就是沒用它**。
+                #   ∴ 修法 ＝ 改用既有那份（不重造第二份刪除清單——兩份遲早再分歧一次）。
+                _purge_header(conn, header_id)
         conn.commit()
         return {'ok': True}
     except Exception as e:
@@ -1624,6 +1627,8 @@ def _purge_header(conn, header_id):
     conn.execute('DELETE FROM ie_review        WHERE header_id=?', (header_id,))
     conn.execute('DELETE FROM lock_history     WHERE header_id=?', (header_id,))
     conn.execute('DELETE FROM ie_assignments   WHERE header_id=?', (header_id,))
+    # allocation_item：129 實得 116 筆孤兒就出在這裡沒被清（本表以 header_id 綁鞋型）
+    conn.execute('DELETE FROM allocation_item  WHERE header_id=?', (header_id,))
     conn.execute('DELETE FROM ob_articles      WHERE header_id=?', (header_id,))
     conn.execute('DELETE FROM ob_epph          WHERE header_id=?', (header_id,))
     conn.execute('DELETE FROM ob_rows          WHERE header_id=?', (header_id,))

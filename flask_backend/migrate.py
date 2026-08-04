@@ -18,7 +18,10 @@ BASE   = os.path.dirname(os.path.abspath(__file__))
 # ATLAS_DB：與 database.py / db_backup.py 一致的覆寫方式。IE-VER 遷移要能在隔離副本上跑，
 # 不能只認死 data/atlas.db（正式庫/基準庫都不該被開發流程直接動到）。
 DB     = os.environ.get('ATLAS_DB') or os.path.join(BASE, 'data', 'atlas.db')
-BACKUP = os.path.join(BASE, 'backup')
+# ATLAS_BACKUP_DIR：備份目錄也要能覆寫。理由是 R1——在**真形狀庫副本**上演練時，
+# 備份若固定寫進 `flask_backend/backup/`，就等於把真資料放進工作區，只靠 .gitignore 擋著。
+# 預設值一字未動（129 現場行為完全不變），只是多一條覆寫路徑。
+BACKUP = os.environ.get('ATLAS_BACKUP_DIR') or os.path.join(BASE, 'backup')
 
 # ── Safety: reject forbidden SQL patterns ─────────────────────────────────────
 FORBIDDEN = re.compile(
@@ -933,7 +936,222 @@ MIGRATIONS = [
             'ALTER TABLE ie_process ADD COLUMN post_polish_act REAL',
         ]
     },
+    {
+        'id': 'M033',
+        'desc': ('R12-D1：IE 核心關聯補外鍵（孤兒列先前寫得進去）＋ ie_stage 唯一鍵。'
+                 '★病（實得，非推論）：`PRAGMA foreign_keys=ON` 在 App 連線上是開的，'
+                 '但 52 張表只有 9 張**有 FK 定義**——沒有定義的，開不開都不擋。'
+                 '實測 `model_ie_process.model_id=999999`（Model 不存在）與 '
+                 '`ie_stage.header_id=999999` **都寫得進去** ＝ 孤兒 IE 列、孤兒鎖定版可產生。'
+                 '★129 真形狀庫已經有 **180 筆孤兒列**（ie_process 58／allocation_item 116／'
+                 'ie_stage 2／ie_assignments 2／ie_edit_log 2），**全部源自 header 42、85**；'
+                 '根因 ＝ `database.delete_ob_record()` 只刪 ob_articles/ob_epph/ob_rows/ob_header，'
+                 '**沒刪 IE 側**（同檔的 `_purge_header()` 是完整的，那條路徑沒用它）。'
+                 '★既有孤兒**原地保留不刪**（R2 只加不改：刪掉＝抹掉證據、對不回帳、也回不去）。'
+                 'SQLite 對既有列不回溯檢查外鍵 → **舊孤兒留著當證據，新孤兒寫不進來**。'
+                 '★`ob_articles`／`ob_epph`／`ob_rows` 也列入：schema.sql 明明寫了 FK，'
+                 '但 129 實得 DDL 是 `CREATE TABLE "ob_articles"`（引號＝曾被 RENAME 重建）'
+                 '**FK 已經掉了** —— 全新庫有、129 沒有，是 R21「換環境視同未測」的形狀。'
+                 '★按類別掃不按點名掃（R25）：交接單只點名 2 條，本批把 IE 核心**全部**'
+                 '子→父關聯一次盤完（逐條在真形狀庫查過孤兒數才決定 ON DELETE 動作）。'
+                 '★唯一鍵只加 `ie_stage(header_id, stage_name)`（真形狀庫重複組 ＝ 0，'
+                 '且 `create_stage()` 本來就在程式裡做同名自動加序號 ＝ 把既有的應然變成結構保證）。'
+                 '**其餘 5 張不加，理由逐條寫在 `00_HANDOFF/R12_D1_CONSTRAINTS.md`**，'
+                 '不是漏做：ob_header 加了會違反 D-14（同名鞋型永不去重）且真庫 27 組重複；'
+                 'ie_process 真庫 1957 組重複；ds04_orders 98 組；'
+                 'ie_review／lock_history 是歷史表，重複列本來就是它們的正常樣貌。'
+                 '★M 編號 M033：跨全 remote 分支機械盤點 `git show <branch>:flask_backend/migrate.py` '
+                 '實得最大 ＝ M032（M015 為空號），取下一未占用號（R19）。')
+        ,
+        # sql：把 129 現場已存在、卻沒進單一真相來源的唯一索引收進來（R4）。
+        # 實得：129 的 ie_process 有 `idx_iep_unique`，而 schema.sql／MIGRATIONS 都沒有它
+        # → 全新庫沒有這條索引，兩條血脈分歧。收進來，之後只有一個真相來源。
+        'sql': [
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_iep_unique '
+            'ON ie_process(header_id, segment, source_sheet, source_row)',
+        ],
+        'down': [
+            'DROP INDEX IF EXISTS idx_iep_unique',
+        ],
+        # rebuild：(表, [表級約束])。順序 ＝ 依賴順序，**父先於子**。
+        'rebuild': [
+            ('ob_articles', [
+                'FOREIGN KEY(header_id) REFERENCES ob_header(id) ON DELETE CASCADE']),
+            ('ob_epph', [
+                'FOREIGN KEY(header_id) REFERENCES ob_header(id) ON DELETE CASCADE']),
+            ('ob_rows', [
+                'FOREIGN KEY(header_id) REFERENCES ob_header(id) ON DELETE CASCADE']),
+            ('ie_stage', [
+                'FOREIGN KEY(header_id) REFERENCES ob_header(id) ON DELETE CASCADE',
+                'UNIQUE(header_id, stage_name)']),
+            ('ie_process', [
+                'FOREIGN KEY(header_id) REFERENCES ob_header(id) ON DELETE CASCADE',
+                'FOREIGN KEY(stage_id)  REFERENCES ie_stage(id)  ON DELETE CASCADE']),
+            ('ie_process_group', [
+                'FOREIGN KEY(header_id) REFERENCES ob_header(id) ON DELETE CASCADE',
+                'FOREIGN KEY(stage_id)  REFERENCES ie_stage(id)  ON DELETE CASCADE']),
+            ('ie_edit_log', [
+                'FOREIGN KEY(process_id) REFERENCES ie_process(id) ON DELETE CASCADE',
+                'FOREIGN KEY(stage_id)   REFERENCES ie_stage(id)   ON DELETE CASCADE']),
+            ('ie_review', [
+                'FOREIGN KEY(header_id) REFERENCES ob_header(id) ON DELETE CASCADE',
+                'FOREIGN KEY(stage_id)  REFERENCES ie_stage(id)  ON DELETE SET NULL']),
+            ('lock_history', [
+                'FOREIGN KEY(header_id) REFERENCES ob_header(id) ON DELETE CASCADE',
+                'FOREIGN KEY(stage_id)  REFERENCES ie_stage(id)  ON DELETE CASCADE']),
+            ('ie_assignments', [
+                'FOREIGN KEY(header_id) REFERENCES ob_header(id) ON DELETE CASCADE',
+                'FOREIGN KEY(user_id)   REFERENCES sys_users(id) ON DELETE CASCADE']),
+            ('allocation_item', [
+                'FOREIGN KEY(header_id) REFERENCES ob_header(id) ON DELETE CASCADE']),
+            ('model_ie_process', [
+                'FOREIGN KEY(model_id) REFERENCES model(id) ON DELETE CASCADE']),
+        ],
+    },
 ]
+
+# ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────
+#
+# ★為什麼非得「重建」不可：SQLite **沒有** `ALTER TABLE ADD FOREIGN KEY`。
+#   要讓一張既有表長出外鍵，官方唯一做法就是「建新表 → 搬資料 → 換名」。
+#
+# ★為什麼沒有動 FORBIDDEN 那道守衛（R17／D-32）：`_check_safe()` 管的是 `m['sql']` 裡的
+#   **手寫 SQL 字串**，那道守衛一個字都沒改，仍然照舊套用在每一條 sql 上。
+#   本函式是另一條**有前置零損失斷言**的路徑：搬完先驗「列數相同 **且** 逐格 sha256 指紋
+#   逐位元相同」，不相同就 raise，而且**舊表原地不動**（DROP 在斷言之後才發生）。
+#   門檻沒有降低——降低門檻的做法是「把 DROP TABLE 從 FORBIDDEN 拿掉」，本檔沒有那麼做。
+#
+# ★為什麼搬運期間 `foreign_keys=OFF`：129 現場**已經有 180 筆孤兒列**
+#   （實得：ie_process 58／allocation_item 116／ie_stage 2／ie_assignments 2／ie_edit_log 2，
+#   全部源自 header 42、85 —— 根因見 `database.delete_ob_record()`，D-R12-01）。
+#   R2「只加不改」要求這些列**原樣保留**（刪掉＝抹掉證據、對不回帳、也回不去）。
+#   SQLite 對既有列**不回溯檢查**外鍵，所以 FK 只約束**此後的寫入**——這正是要的行為：
+#   **舊的孤兒留著當證據，新的孤兒寫不進來。**
+#
+# ★為什麼 `legacy_alter_table=ON`：現代 SQLite 的 `ALTER TABLE ... RENAME TO` 會順手改寫
+#   **別張表 DDL 裡對本表的參照**。重建期間那是錯的行為（暫存表沒有人參照它），
+#   而且會安靜地改到不相干的表。關掉它，換名就只是換名。
+
+_REBUILD_TMP = '__r12_rebuild_'
+
+
+def _table_ddl(conn, table):
+    r = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
+    ).fetchone()
+    return r[0] if r else None
+
+
+def _table_fingerprint(conn, table):
+    """(列數, 逐格 sha256) —— 零損失斷言用。
+
+    ★為什麼不只比列數（R2）：**列數相等可能是兩邊互相抵消**。
+      指紋逐列逐格文字化後雜湊，任何一格變了都會變。
+    """
+    import hashlib
+    cols = [r[1] for r in conn.execute('PRAGMA table_info("%s")' % table)]
+    h = hashlib.sha256()
+    h.update(('|'.join(cols) + '\n').encode('utf-8'))
+    n = 0
+    q = 'SELECT %s FROM "%s" ORDER BY rowid' % (
+        ','.join('"%s"' % c for c in cols), table)
+    for row in conn.execute(q):
+        h.update(repr(tuple(row)).encode('utf-8'))
+        h.update(b'\x1e')
+        n += 1
+    return n, h.hexdigest()
+
+
+def _split_ddl(ddl, table):
+    """把 `CREATE TABLE x (...)` 拆成 (欄位/約束區塊內文, 尾巴)。找不到就 raise。"""
+    m = re.match(r'^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?("?)(.+?)\1\s*\(',
+                 ddl, re.IGNORECASE | re.DOTALL)
+    if not m:
+        raise ValueError('無法解析 %s 的 CREATE TABLE：%r' % (table, ddl[:120]))
+    body = ddl[m.end():]
+    i = body.rindex(')')
+    return body[:i], body[i:]
+
+
+def _norm(s):
+    return re.sub(r'\s+', ' ', s).strip().rstrip(',').lower()
+
+
+def rebuild_table(conn, table, add=(), remove=(), verbose=False):
+    """把 `table` 重建成帶 `add` 這些表級約束的版本（並移除 `remove` 那些）。
+
+    回傳 True ＝ 真的重建了；False ＝ 無事可做（表不存在／約束已是想要的樣子）。
+    ★冪等：已經有的約束不會重複加，全部都已到位就直接 no-op（重跑安全）。
+    """
+    ddl = _table_ddl(conn, table)
+    if ddl is None:
+        return False
+
+    body, tail = _split_ddl(ddl, table)
+    have = {_norm(x) for x in body.split('\n')}
+    have_flat = _norm(body)
+
+    add_need = [c for c in add if _norm(c) not in have and _norm(c) not in have_flat]
+    rm_need = [c for c in remove if _norm(c) in have or _norm(c) in have_flat]
+    if not add_need and not rm_need:
+        return False
+
+    new_body = body
+    for c in rm_need:
+        # 逐行剔除（連同它前面那個逗號），比整段字串取代安全
+        lines = [ln for ln in new_body.split('\n') if _norm(ln) != _norm(c)]
+        if len(lines) != len(new_body.split('\n')):
+            new_body = '\n'.join(lines)
+        else:
+            new_body = re.sub(r',\s*' + re.escape(c.strip()), '', new_body,
+                              flags=re.IGNORECASE)
+    new_body = new_body.rstrip().rstrip(',')
+    if add_need:
+        new_body += ',\n    ' + ',\n    '.join(add_need) + '\n'
+
+    tmp = _REBUILD_TMP + table
+    idx = [r[0] for r in conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? "
+        "AND sql IS NOT NULL", (table,))]
+
+    conn.commit()
+    prev_fk = conn.execute('PRAGMA foreign_keys').fetchone()[0]
+    conn.execute('PRAGMA foreign_keys=OFF')
+    conn.execute('PRAGMA legacy_alter_table=ON')
+    try:
+        conn.execute('DROP TABLE IF EXISTS "%s"' % tmp)          # 前一次中斷的殘留
+        conn.execute('CREATE TABLE "%s" (%s%s' % (tmp, new_body, tail))
+        conn.execute('INSERT INTO "%s" SELECT * FROM "%s"' % (tmp, table))
+
+        n_old, fp_old = _table_fingerprint(conn, table)
+        n_new, fp_new = _table_fingerprint(conn, tmp)
+        if n_old != n_new or fp_old != fp_new:
+            # ★零損失斷言失敗 → 舊表**還在原地**，這裡直接放棄，不刪任何東西
+            conn.execute('DROP TABLE IF EXISTS "%s"' % tmp)
+            conn.commit()
+            raise RuntimeError(
+                '[rebuild:%s] 零損失斷言失敗：列數 %d→%d、指紋 %s→%s（舊表未動，已放棄重建）'
+                % (table, n_old, n_new, fp_old[:16], fp_new[:16]))
+
+        conn.execute('DROP TABLE "%s"' % table)
+        conn.execute('ALTER TABLE "%s" RENAME TO "%s"' % (tmp, table))
+        for s in idx:
+            conn.execute(s)                                       # DROP TABLE 會連索引一起帶走
+        conn.commit()
+    finally:
+        conn.execute('PRAGMA legacy_alter_table=OFF')
+        conn.execute('PRAGMA foreign_keys=%s' % ('ON' if prev_fk else 'OFF'))
+
+    n_after, fp_after = _table_fingerprint(conn, table)
+    if n_after != n_old or fp_after != fp_old:
+        raise RuntimeError(
+            '[rebuild:%s] 換名後指紋對不上：%d/%s vs %d/%s'
+            % (table, n_after, fp_after[:16], n_old, fp_old[:16]))
+    if verbose:
+        print('[migrate]   rebuild %s：%d 列，指紋 %s 不變；+%d 約束 -%d 約束'
+              % (table, n_after, fp_after[:16], len(add_need), len(rm_need)))
+    return True
+
 
 def _ensure_migration_table(conn):
     conn.execute('''CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -998,6 +1216,17 @@ def apply_all(conn, verbose=False):
                         print(f'[migrate]   (表還不存在，延後到該表建出來後再跑: {e})')
                 else:
                     raise
+        # ── 表重建（補 FK/UNIQUE）：sql 之後才跑，因為前面的 sql 可能才剛把表建出來 ──
+        for tbl, add_clauses in m.get('rebuild', []):
+            if _table_ddl(conn, tbl) is None:
+                # 與上面 'no such table' 同一個道理：表還沒出生 → 這支保持 pending，
+                # **不可標記 applied**（標了就永遠不會再跑，約束永遠缺著）。
+                deferred = True
+                if verbose:
+                    print(f'[migrate]   (rebuild 目標 {tbl} 還不存在，延後)')
+                break
+            rebuild_table(conn, tbl, add=add_clauses, verbose=verbose)
+
         if deferred:
             conn.commit()
             if verbose:
@@ -1014,6 +1243,63 @@ def apply_all(conn, verbose=False):
     return applied_any
 
 
+# ── R12-D2：migration 回退（down）────────────────────────────────────────────────
+#
+# ★先前**完全沒有這個東西**（實查：只有 `_applied`／`apply_all`／`_ensure_migration_table`；
+#   `rollback_cutting_x10.py` 是一支特定資料修復腳本，不是 migration 級回退）。
+#   ∴「可前進可回退」在本專案先前只有前進那一半。
+#
+# ★設計上的三個「不」，每一個都是為了擋一種安靜的壞法：
+#   ① **只准回退最後一支已套用的**。migration 是有序的；跳號回退會讓夾在中間的那幾支
+#      站在一個它們沒見過的 schema 上——那種壞法不會報錯，只會算錯。
+#   ② **沒有 `down` 的一律明講拒絕**，不做「沒事可做 ＝ 成功」。
+#      靜默成功會讓呼叫端以為退回去了，而 schema 其實原封不動。
+#   ③ **回退前一定先備份**（走既有 `_backup()`，不另外造一套）。
+#      回退本身也是寫入，也需要能回頭。
+
+def applied_ids(conn):
+    """已套用的 migration id，依套用順序（＝ MIGRATIONS 的宣告順序）。"""
+    _ensure_migration_table(conn)
+    done = {r[0] for r in conn.execute('SELECT id FROM schema_migrations')}
+    return [m['id'] for m in MIGRATIONS if m['id'] in done]
+
+
+def rollback_one(conn, mid=None, verbose=False):
+    """回退最後一支已套用的 migration。回傳 (ok: bool, msg: str)。
+
+    `mid` 給了就必須**正好是**最後一支，否則拒絕（見上面 ①）。
+    """
+    done = applied_ids(conn)
+    if not done:
+        return False, '沒有任何已套用的 migration 可回退'
+    last = done[-1]
+    if mid is not None and mid != last:
+        return False, ('拒絕：只能回退最後一支已套用的（＝%s），指名的是 %s。'
+                       '要退到更早的版本請用備份還原（restore.py）。' % (last, mid))
+
+    m = next((x for x in MIGRATIONS if x['id'] == last), None)
+    if m is None:
+        return False, '%s 不在 MIGRATIONS 裡（帳與碼不同步）' % last
+    down = m.get('down')
+    rb = m.get('rebuild')
+    if not down and not rb:
+        return False, ('%s 沒有宣告 down，無法回退。'
+                       '（此為據實回報，不是「回退成功但沒事做」。'
+                       '這支要退回去只能走備份還原：restore.py）' % last)
+
+    if verbose:
+        print('[migrate] rollback %s: %s' % (last, m['desc'][:60]))
+    # 先把重建過的表退回沒有那些約束的樣子（rebuild 的天然反向）
+    for tbl, add_clauses in (rb or []):
+        rebuild_table(conn, tbl, remove=add_clauses, verbose=verbose)
+    for sql in (down or []):
+        _check_safe(sql)
+        conn.execute(sql)
+    conn.execute('DELETE FROM schema_migrations WHERE id=?', (last,))
+    conn.commit()
+    return True, '%s 已回退' % last
+
+
 def run():
     if not os.path.exists(DB):
         print(f'[migrate] DB not found: {DB}')
@@ -1027,5 +1313,23 @@ def run():
     if not applied_any:
         print('[migrate] All migrations already applied. DB is up to date.')
 
+
+def run_rollback(mid=None):
+    if not os.path.exists(DB):
+        print(f'[migrate] DB not found: {DB}')
+        return 2
+    _backup()                      # 回退也是寫入，也要能回頭
+    conn = sqlite3.connect(DB)
+    try:
+        ok, msg = rollback_one(conn, mid, verbose=True)
+    finally:
+        conn.close()
+    print('[migrate] %s%s' % ('' if ok else '拒絕：', msg))
+    return 0 if ok else 1
+
+
 if __name__ == '__main__':
+    import sys as _sys
+    if len(_sys.argv) > 1 and _sys.argv[1] == '--rollback':
+        _sys.exit(run_rollback(_sys.argv[2] if len(_sys.argv) > 2 else None))
     run()

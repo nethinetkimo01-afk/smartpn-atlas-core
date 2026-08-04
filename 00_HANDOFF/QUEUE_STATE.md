@@ -6,19 +6,34 @@
 
 ```
 QUEUE_STATE=RUNNING
-QUEUE_NAME=Q-A
-NEXT_ITEM=6
-ITEM6_PHASE=a-h-rerun      # pack drill 9 紅已定因並修（D-DRILL-02）：8 條同根因＋1 條口徑錯
-PACKDRILL_EXPECT=87        # ★期望條數（先算再比，不然會把「沒測到」當成「壞掉了」）
-BF_EXPECT=47               # ★bf 因 D-42 收斂：A-2 1→3、A-5 1→3，故 43 → 47
-ROUND2=model-setup         # 第 2 輪：Model 建置可行性（129 現場 Model=0）
-ROUND3=release-pack        # 第 3 輪：merge release → 產包 → 5010 → 截圖
+QUEUE_NAME=Q-B                 # Jim 2026-08-04 隊列總表（Q1..Q8 + QUEUE_DONE）
+NEXT_ITEM=Q2
+PACKDRILL_EXPECT=87            # ★QA7 的數字，Q5 必須**重跑**，不得沿用
+BF_EXPECT=47                   # ★同上
 BRANCH=mp-on-model-fill
-RESUME_SHA=HEAD
+RESUME_SHA=<見下表「完成 commit」欄最後一列>
 WORKTREE=D:\smartpn-mp-model-wt
 UPDATED=2026-08-04
-GATE=G-6                   # Jim 2026-08-04 六道門，見 00_HANDOFF/GATES.md
+GATE=G-6                       # 129 這條線；Q7/Q8 是編制表的 G-2/G-3
 ```
+
+## ★隊列總表（Jim 2026-08-04 令；續跑時照這張表接，**不是只做交接單上那一件**）
+
+| # | 項目 | 狀態 | 完成 commit | 實得 |
+|---|---|---|---|---|
+| **Q1** | R12-D2/D3/D4 ＋ D1 補 FK | ✅ **綠** | `<Q1>` | `test_r12_data_layer.py` **64 綠 / 0 紅**；紅向 `_qc11_redproof_r12.py` **14 綠 / 0 紅**；`_qc10` 2綠/4紅 → **4綠/2紅**（剩 2 紅的理由見 `R12_D1_CONSTRAINTS.md`，**未動斷言**）|
+| **Q2** | 補測試五項 R4/R5/R8/R9/R10 | ⏳ **下一項** | — | — |
+| **Q3** | 全庫弱斷言掃描補強（含掃是否還有頁面在用已作廢的 `3600/st`）| ⬜ | — | 已知基準：`test_doctrine_gate` **72 違規**（55 檔檔頭三問）|
+| **Q4** | ROUND2 d：`MODEL_SETUP_GUIDE.md`（★Model 編號**不做自動建議**，manager 全部自己命名）| ⬜ | — | 實測數字已備妥（建 1 Model 5 操作 4.4 秒／搬 1 ART 3 操作 2.9 秒／2759 操作約 2.1 小時）|
+| **Q5** | 重跑 pack drill ＋ bf | ⬜ | — | ★**QA7 的 87/87、47/47 不得沿用**（本輪動過 `database.py`／`migrate.py`／`restore.py`）|
+| **Q6** | ROUND3 出包：merge release → 產包擺桌面 → 部署 5010 → 截圖 | ⬜ | — | — |
+| **Q7** | 編制表 **G-2**：`FEATURE_MATRIX.md`（**只查不改，一行碼都不動**）| ⬜ | — | — |
+| **Q8** | 編制表 **G-3**：`BIANZHI_GAP.md`（只查不改）| ⬜ | — | — |
+| — | `QUEUE_DONE` | ⬜ | — | 全做完才把上面的 `QUEUE_STATE=` 改成 `QUEUE_DONE` 並 push |
+
+★**Q7 的兩項已知先列進去**：`database.py` ~5650 的 `zone_theory()` 不含 post ops；
+編制表取數與 IE 畫面的比值 —— **帳上原記 6.5 倍，Jim 2026-08-04 指令給定 1.13 倍**。
+兩個數字不一致，**Q7 以實測為準並同時列出兩者**，不逕自覆寫任何一方。
 
 ★**門檻制度已上線（Jim 2026-08-04）**：見 `00_HANDOFF/GATES.md`。
 **129 這條線在 G-6**（本隊列＝ G-6 的內容）；**全系統在 G-2 未開始**，
