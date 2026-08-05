@@ -105,6 +105,8 @@ def main():
         import database as db
 
         html = open(CELL_HTML, encoding='utf-8').read()
+        # ★本尊（MP-on-Model 新編輯頁，資料驅動）—— G-14 驗它，不是驗 legacy 那頁（D-51）
+        html2 = open(os.path.join(ROOT, 'ie_model_edit.html'), encoding='utf-8').read()
 
         # ── G-1 分區清單：9 個，且分區定版合計 19（F-121／F-125 之二）──────────
         spec = list(db.CUTTING_ZONES_SPEC)
@@ -185,6 +187,42 @@ def main():
         ck('G-10 同材共裁**無 post 欄群**（保守預設；它是裁斷本工序的配對，非後製）',
            (db.post_fields_of('G') or []) == [],
            '實得 %r' % (db.post_fields_of('G'),))
+
+        # ── G-12/G-13 ★正常時間也是衍生欄（D-3 補漏，2026-08-05）──────────────
+        #   本輪實查抓到的漏洞：14 欄裡 `normal_time` 標為衍生，但 `ie_row_derive`
+        #   先前**沒有任何正常時間的衍生鍵** → 本尊（資料驅動）會渲染 DB 的源頭欄（None）
+        #   → 畫面出現「標準時間 6.6 有值、正常時間空白」，
+        #   且該格是**黃底可填的源頭欄** ＝ **違反 D-25 第一原則**（衍生欄可手改）。
+        rowg = {'layers_per_cut': 5, 'qty_per_pair': 3, 'cut_per_hour': 360,
+                'interlock_cut': 1, 'allowance_pct': 10}
+        dg = db.ie_row_derive(rowg, 120, 'cutting', ZONE)
+        want_nt = 3600.0 / 360 / 5 * 3 / 1                      # ＝ 6.0
+        # ★None-safe：紅向模式下 `standard_time_calc` 會是 None ——
+        #   直接做算術會**擲例外而不是判紅**，那是「測試自己壞掉」，不是紅向。
+        def near(v, want):
+            return v is not None and abs(v - want) < 1e-12
+        ck('G-12 ★★同材共裁的**正常時間是衍生值**（＝3600÷刀數÷層數×片數÷連刀）',
+           near(dg.get('normal_time_calc'), want_nt)
+           and near(dg.get('standard_time_calc'), want_nt * 1.1),
+           '正常時間 %r（側算 %.4f）／標準時間 %r（側算 %.4f）'
+           % (dg.get('normal_time_calc'), want_nt,
+              dg.get('standard_time_calc'), want_nt * 1.1))
+
+        #   ★反向：手填分區的正常時間**必須回 None**（回存值會讓「衍生」與「手填」
+        #     長得一模一樣 —— D-25 要防的正是這個）
+        dm = db.ie_row_derive({'normal_time': 12.0, 'allowance_pct': 10},
+                              120, 'stitching', '主流')
+        ck('G-13 ★反向：手填分區（針車主流）的 `normal_time_calc` 必須是 None（不覆蓋人填的）',
+           dm.get('normal_time_calc') is None,
+           '實得 %r（非 None ＝ 系統在覆蓋源頭欄）' % dm.get('normal_time_calc'))
+
+        #   ★前端：本尊必須把它渲染成灰底鎖死的衍生格，且取 `_calc` 不取存值
+        fe_der = ("c==='normal_time' && r.normal_time_calc" in html2
+                  or 'normal_time_calc' in html2)
+        fe_map = 'normal_time_calc' in html2 and 'DER_SRC' in html2
+        ck('G-14 ★本尊 `ie_model_edit.html` 把正常時間翻成衍生格並取 `_calc`（D-25 灰底鎖死）',
+           fe_der and fe_map,
+           '翻 der=%s／取 _calc=%s' % (fe_der, fe_map))
 
     finally:
         with open(DB_PY, 'wb') as f:

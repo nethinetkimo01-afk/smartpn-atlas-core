@@ -236,11 +236,25 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
     // ★三套算法各走各的（Jim 令）：標時在「手填分區」是**源頭欄（黃底可填）**，
     //   在公式分區才是衍生欄（灰底鎖死）。把 ATOM 的標時鎖成公式＝缺陷。
     if(c==='standard_time' && stdSrc==='manual') m={t:m.t,k:'src',w:m.w};
+    // ★★D-3 補漏（2026-08-05）：**正常時間在某些分區是衍生欄**，不是一律手填。
+    //   同材共裁（type G）的正常時間 ＝ 3600÷刀數÷層數×片數÷連刀（IE_SPEC §二 H），
+    //   針車/成型/STF 的正常時間才是手填源頭欄（F-004）。
+    //   ★判準**由後端給、不由版面硬編**（本檔 :173 的原則）：後端 `normal_time_calc`
+    //     非 null ⇔ 這一格是衍生 → 翻成 der（灰底鎖死）。
+    //   ★**不修的後果是 D-25 第一原則被違反**（位階高於所有 R 規則）：
+    //     衍生欄可手改 → 「算出來的」與「有人改過的」長得一模一樣，而且是**安靜地**。
+    //     另一半後果是畫面對不起來：標準時間 6.6 有值、正常時間空白（F-104 點名過的形狀）。
+    if(c==='normal_time' && r.normal_time_calc!==null && r.normal_time_calc!==undefined)
+      m={t:m.t,k:'der',w:m.w};
     // ★F-073：`k:'val'`（取值欄）分支整段移除 —— IE 表側已無取值欄。
     //   留著這個分支，等於留著「後端一旦回傳取值鍵，畫面就自動把欄畫回來」的路。
     if(m.k==='der'){
-      h+='<td class="mp-cell">'+derInput(DER_CLASS[c]||('d-'+c), z, s, r[c==='standard_time'?'standard_time_calc':c],
-            c==='theory_operators'?'理論人數＝公式算的，不能手改':'')+'</td>';
+      // ★衍生欄一律取 `<欄名>_calc`（後端算的），不取同名的 DB 存值 ——
+      //   取存值會讓「算出來的」被「上次存進去的」蓋掉，而畫面看起來完全正常。
+      const DER_SRC = {standard_time:'standard_time_calc', normal_time:'normal_time_calc'};
+      h+='<td class="mp-cell">'+derInput(DER_CLASS[c]||('d-'+c), z, s, r[DER_SRC[c]||c],
+            c==='theory_operators'?'理論人數＝公式算的，不能手改'
+            :(c==='normal_time'?'正常時間＝3600÷刀數÷層數×片數÷連刀，不能手改':''))+'</td>';
     }else{
       const txt=['process_name','part_name','mat_cat','equipment_type','machine','remark'].includes(c);
       let v=r[c];

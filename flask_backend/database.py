@@ -2286,6 +2286,33 @@ def get_zone_cols(segment, zone):
             'theory_operators', 'actual_operators']
 
 
+def row_normal_time(row, segment, zone):
+    """一列的**正常時間**——只在它是衍生欄時回值，否則回 `None`（＝沿用手填的存值）。
+
+    ★目前唯一的衍生案例 ＝ **同材共裁（type G，D-3／F-126）**：
+      `正常時間 ＝ 3600 ÷ 刀數/H ÷ 層數 × 片數 ÷ 連刀`（IE_SPEC.md §二 H 的裁斷刀數公式）。
+    ★**針車／成型／STF 的正常時間是手填源頭欄**（F-004）→ 一律回 `None`。
+      回 `None` 而不是回存值，是刻意的：呼叫端才分得出「**這欄是衍生、值在這裡**」
+      與「**這欄是手填、去看 DB**」。回存值會讓兩者長得一模一樣（D-25 要防的形狀）。
+    ★裁斷機（type A）雖然也走刀數公式，但它的畫面**沒有正常時間欄**
+      （F-024 type A 十欄不含 `normal_time`）→ 不在此列，回 `None`。
+    """
+    if segment != 'cutting' or zone != '同材共裁':
+        return None
+
+    def f(k):
+        v = row.get(k)
+        try:
+            return float(v) if v is not None else None
+        except (TypeError, ValueError):
+            return None
+    lay, qty, cph = f('layers_per_cut'), f('qty_per_pair'), f('cut_per_hour')
+    il = f('interlock_cut') or 1
+    if lay and qty and cph and lay > 0 and qty > 0 and cph > 0:
+        return 3600.0 / cph / lay * qty * 1.0 / il
+    return None
+
+
 def row_std(row, segment, zone):
     """一列的標準時間（地基版 _rowStd 原邏輯，公式一字不改）。
 
@@ -2418,8 +2445,18 @@ def ie_row_derive(row, eolr, segment=None, zone=None):
     #   —— `st is None` 或 `st == 0` 時 `production_target` 一律 **None**，
     #   **不得除以 0、不得填 0 頂替**。填 0 會讓那一列在段合計裡看起來「有值但為零」，
     #   而它真正的語意是「這一列沒有標時這回事」。
+    # ★★D-3 補漏（2026-08-05）：**正常時間也可能是衍生欄**。
+    #   同材共裁（type G）的 14 欄裡，`normal_time` 是**衍生**（＝3600÷刀數÷層數×片數÷連刀，
+    #   IE_SPEC.md §二 H），不是手填 —— 但本函式先前只吐 `standard_time_calc`／
+    #   `theory_operators`／`production_target` 三個衍生值，**沒有正常時間的衍生鍵**。
+    #   後果（實查確認，非推論）：本尊編輯頁是**資料驅動**的，它渲染 `normal_time` 這一欄時
+    #   拿到的是 **DB 的源頭欄（None）** → 畫面出現「**標準時間 6.6 有值、正常時間空白**」，
+    #   而那正是 F-104 註解點名過的「兩欄共用一個來源才不會對不起來」的反例。
+    #   ★針車/成型/STF 的 `normal_time` **是手填源頭欄** → 這裡一律回 None，
+    #     呼叫端就會沿用 DB 的存值（**不覆蓋人填的東西**，D-25 二分律）。
     out = {'standard_time_calc': st, 'theory_operators': None,
-           'production_target': None}
+           'production_target': None,
+           'normal_time_calc': row_normal_time(row, segment, zone)}
     if st is not None:
         out['theory_operators'] = st / (3600.0 / _coerce_eolr(eolr))
         if st:                       # 非 0 才算；0 或 None 一律留 None（F-105）
@@ -3088,6 +3125,9 @@ def get_model_ie_sheet(model_id, eolr, segment):
                 'actual_operators': ac,                 # ★人工判斷欄
                 # 衍生欄（讀取時算，不落庫）
                 'standard_time_calc': d['standard_time_calc'],
+                # ★D-3 補漏：同材共裁的正常時間也是衍生（None ＝ 該分區的正常時間是手填，
+                #   呼叫端沿用上面的 `normal_time` 存值）。呼叫端一律 `_calc or 存值`。
+                'normal_time_calc': d['normal_time_calc'],
                 # ★F-073：生産目標（含舊欄名 target_output）**不再出現在 IE 表的任何一列** ——
                 #   它是月度資料，只屬編制表側。取值鏈本身保留給編制表用。
                 'theory_operators': th,
