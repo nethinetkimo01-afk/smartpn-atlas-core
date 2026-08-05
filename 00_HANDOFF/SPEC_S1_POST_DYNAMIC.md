@@ -139,7 +139,78 @@ JSON 裡混著源頭欄與衍生欄時，**灰底鎖死無從施加**。
 
 ---
 
-## 五、待中樞審的四個問題
+---
+
+## ★★四之二、中樞裁定（2026-08-05）—— 四題全部有答案，方案定版
+
+| # | 裁定 |
+|---|---|
+| 1 | 採【**甲**】長表 |
+| 2 | `ie_process`（舊層）**不改**，留作對帳基準 |
+| 3 | `post_fields_of` 的 A/B/D 分支 → 角色改為「**預設種子**」，**不是上限** |
+| 4 | ★**post 清單的鍵 ＝ `(model_id, segment, zone)`，不是 `model_id`** |
+
+### 第 4 題的裁定理由（中樞採納本線實得）
+
+type 掛在**分區**不在 Model；同一個 Model 可能同時有 YINGHUI 與其他分區
+→ 掛 Model 層時「這個 Model 的 post 清單該叫什麼名字」**不唯一**
+→ **遷移會把「烘鞋垫」搬成「印线/画线」**。
+
+### ∴ 定版後的 schema（取代 §二【甲】的版本）
+
+```sql
+CREATE TABLE model_post_op (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    model_id    INTEGER NOT NULL REFERENCES model(id) ON DELETE CASCADE,
+    segment     TEXT    NOT NULL,          -- ★鍵的一部分
+    zone        TEXT    NOT NULL,          -- ★鍵的一部分
+    seq         INTEGER NOT NULL,
+    name_zh     TEXT    NOT NULL,
+    name_vi     TEXT,
+    legacy_key  TEXT,
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_by  TEXT, created_at TEXT DEFAULT (datetime('now')),
+    UNIQUE(model_id, segment, zone, seq),
+    UNIQUE(model_id, segment, zone, name_zh)
+);
+-- 值表不變（row_id 已隱含 segment/zone，因為它指向某一列 model_ie_process）
+CREATE TABLE model_ie_post_value (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    row_id      INTEGER NOT NULL REFERENCES model_ie_process(id) ON DELETE CASCADE,
+    post_op_id  INTEGER NOT NULL REFERENCES model_post_op(id)    ON DELETE CASCADE,
+    std         REAL,
+    act         REAL,
+    updated_by  TEXT, updated_at TEXT,
+    UNIQUE(row_id, post_op_id)
+);
+```
+
+### 遷移規則（定版）
+
+**依原 `zone` 的 type 決定該組原本代表什麼工序**：
+
+| 原 zone 的 type | 前兩組還原成 | 其餘組 |
+|---|---|---|
+| **D**（YINGHUI）| **烘鞋垫 / 轉印鞋垫** | （type D 只有兩組）|
+| A / B / 其他 | 照 `POST_LABEL` 原名 | 同左 |
+
+★**這是「欄位借用」不是兩個獨立工序**（Jim 已明示）——
+遷移時 type D 的 `post_marking_std` 要落成 `name_zh='烘鞋垫'`，
+**不得落成 `印线/画线`**。
+
+### 紅向（本題新增兩條，與原三條併計五條）
+
+| # | 紅向 | 期望 |
+|---|---|---|
+| ① | 清單寫死 | 第 7 組消失 → 逐格比對必紅 |
+| ② | 第 7 個 post 工序填不進去 | 必紅 |
+| ③ | 遷移後不一致 | 逐格 bit 比對必紅 |
+| **④** | **遷移後 YINGHUI 的組別名變成「印线画线」** | **必紅** |
+| **⑤** | **同一 Model 不同分區共用同一份 post 清單** | **必紅** |
+
+---
+
+## 五、（已裁定，保留原文供追溯）待中樞審的四個問題
 
 1. **採哪個方案**（本線建議【甲】長表）。
 2. **`ie_process`（舊層）要不要一起改？** 本線建議**不改**：

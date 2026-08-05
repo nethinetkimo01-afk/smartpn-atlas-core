@@ -2056,7 +2056,15 @@ CUTTING_ZONES_SPEC = ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YIN
 #     不得因 0 列而移除。∴ 退路 ⊇ 真庫，而不是 ＝ 真庫。
 ZONES_FALLBACK = {
     'stitching': ['主流', '支流', '折边', '電腦針車', '水蜘蛛'],
-    'assembly':  ['成型主區', '成型', '成型UV', '水蜘蛛'],
+    # ★F-120（Jim 2026-08-05）：成型頁籤**只有兩區**：`成型` / `成型UV`。
+    #   「成型主區」與 `成型` 是**同一個分區、名稱未標準化**，以真庫寫法 `成型` 為準，
+    #   「成型主區」作廢、**不新增第三個分區**。
+    #   ★但真庫兩個名稱都有資料，且**多數派是「成型主區」**（425 列/10 header
+    #     vs `成型` 120 列/3 header；同時具備兩名的 header ＝ 0）。
+    #     ∴ 退路清單照 F-120 只留 `成型`，但 `known_zone()` 仍會經真庫認得「成型主區」
+    #     （D-2：分區以真庫為準）——**那 425 列不會因為改名而拿不到欄位**。
+    #     資料層要不要改名合併，已列 PENDING_RULINGS 待裁，本輪**一列未動**（R2）。
+    'assembly':  ['成型', '成型UV', '水蜘蛛'],
     'stf':       ['打粗', '貼底', '照射', '水洗', '水蜘蛛'],
 }
 
@@ -2259,9 +2267,13 @@ def ie_zones_with_source(segment):
         return list(CUTTING_ZONES_SPEC), 'spec'
     conn = get_conn()
     try:
+        # ★★D-6（中樞 2026-08-05 差異表裁定）：**排除 `_summary`**。
+        #   它是**彙總列混在 `zone` 欄裡**（129 真庫實得 2 列），不是分區 ——
+        #   `get_zone_cols()` 對它一直是回 None，卻會被這支枚舉出來當成一個分區，
+        #   於是任何「該段有哪些分區」的清單都會多出一個永遠沒有欄位的東西。
         rows = conn.execute(
             "SELECT DISTINCT zone FROM ie_process WHERE segment=? AND zone IS NOT NULL "
-            "AND TRIM(zone)<>'' ORDER BY zone", (seg,)).fetchall()
+            "AND TRIM(zone)<>'' AND zone<>'_summary' ORDER BY zone", (seg,)).fetchall()
         zs = [r['zone'] for r in rows]
     except Exception:
         zs = []

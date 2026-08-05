@@ -6,12 +6,16 @@
 
 ```
 QUEUE_STATE=RUNNING
-QUEUE_NAME=I                   # 隊列 I（中樞 2026-08-05「IE 線完整隊列」）
-ITEM=I-1
-STATUS=DONE                    # 14/14 頁全換完 ＋ 打斷的既有測試全部修回綠
-EVIDENCE_SHA=00a6157           # I-1 完成點（leak gate 4/4 exit 0；ls-remote 逐字元複驗一致）
-NEXT_ITEM=BLIND-SPOT-AUDIT（Jim 2026-08-05 令：D-1~D-4 注入實驗，**優先於修任何一顆控件**）
+QUEUE_NAME=差異表修復隊列（中樞 2026-08-05 裁定；接續隊列 I）
+ITEM=D-5+D-6
+STATUS=DONE
+EVIDENCE_SHA=<D56>             # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
+NEXT_ITEM=D-3（同材共裁分區新建，裁斷頁籤，欄位照 IE_SPEC 結構 E）
 BLOCKED_BY=—
+QUEUE_ORDER=D-1✅→D-2✅→D-5+D-6✅→D-3→D-4(post 動態化，鍵=model_id+segment+zone)→T-1 六鞋型實測→I-B1 越文→I-G 截圖→I-H 出包
+BLOCKED_ITEMS=I-H（★I-G 截圖未過中樞逐張審查前不得執行）
+OTHER_LINE=D:\smartpn-wt-bianzhi（編制表線 **維持全停，本線不接任何編制表工作**）
+DONE_THIS_ROUND=I-A(00a6157) / 盲區稽核(6b7625e,05372f3) / 收檔F-097(cc0dcfc) / 地基F-098~F-106(1c76c03,6bcdc3d) / S1修gate(d2f14c9) / S1-post方案(6cc568e) / 編制表ASIS(21dbd01,交回編制表線) / F-104-b(8f6039e) / IE_SYS_ASIS(2d449ce,5d67bd0,798cc4c) / D-1(c9e4880) / F-107(e9ad14c) / D-2(69a7ab3)
 QUEUE_AUTHORITY=隊列 I ＋ Jim 2026-08-05 兩道追加令（盲區稽核 → S1 機台二層選單）
 PORTS_ALLOWED=5010,5797,5798      # ★本 session 不得碰 5020
 PACKDRILL_EXPECT=87            # ★QA7 的數字，I-14 必須**重跑**，不得沿用
