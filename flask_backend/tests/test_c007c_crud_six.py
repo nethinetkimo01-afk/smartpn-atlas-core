@@ -164,11 +164,35 @@ def main():
         ck('P-4 可編輯（改連刀 1→2，標時跟著重算）',
            bool(_nm) and _nm[0][0] == 'CRUD-部件改' and _std2 is not None and abs(_std2 - 19800) < 1,
            '名稱=%s 標時=%s（39600→19800）' % (_nm[0][0] if _nm else None, _std2))
+        # ★動手【之前】取指紋（R14：事後拿可能已被自己改過的來源去比，抓不到問題）
+        _before = q('SELECT eolr FROM model_ie_process WHERE model_id=? AND segment=? '
+                    'AND zone=? AND seq=? ORDER BY eolr', (mid, 'cutting', '裁斷機', 1))
+        _vers = [r[0] for r in _before]
+        ck('P-5a ★前提斷言：這道**真的有多個 EOLR 版本**（只有 1 版時 F-059 根本沒被測到）',
+           len(_vers) >= 2, '刪除前的版本 %s' % (_vers,))
         sc, j = req(base, '/api/model/%s/ie_row' % mid, 'DELETE',
                     {'eolr': 60, 'segment': 'cutting', 'zone': '裁斷機', 'seq': 1})
-        ck('P-5 可刪除（★本輪補的腿：Model 層原本沒有刪道的路）',
-           sc == 200 and (j or {}).get('deleted') == 1,
-           'HTTP %s／deleted=%s' % (sc, (j or {}).get('deleted')))
+        # ★★2026-08-05 修：本條原本寫死 `deleted == 1`，**在本機一直是紅的**（實得 2）。
+        #   機械判定歸屬：在接手點 `e4ec756` 原版重跑 → **同樣 27 綠/1 紅、同一條、同樣 deleted=2**
+        #   ⇒ **既有紅，非任何一輪新造成**。
+        #   查根因後確認：**實作是對的，期望值是舊的**（記帳缺陷，非實作缺陷）——
+        #   `delete_model_ie_row()` 依 **F-059** 刻意「**兩個 EOLR 一起刪**」，該函式註解逐字寫著
+        #   「只刪一版 → 60 有這道、120 沒有，『除實際人數外完全相同』當場不成立，
+        #     而且畫面上切個 EOLR 才看得出來（＝**安靜的分岔**）」。
+        #   ∴ `deleted` 的正確值 ＝ **該 EOLR 配對的版本數**，本例 ＝ 2。
+        # ★這是**依裁定更新期望值，且同時加強**（非放寬，D-32／R17）：
+        #   ① 期望值不寫死 2，改**從 `db.EOLR_PAIR` 機械算**（清單怎麼變它就怎麼變，不會再腐爛）；
+        #   ② 另加 P-5b **直接驗 F-059 本身**（兩個 EOLR 版本都要消失）——
+        #      這比原本的 `deleted==1` 嚴格得多：原判準連「只刪了一版」都判不出來。
+        ck('P-5 可刪除（★F-059：一次刪掉該道的**全部 EOLR 版本**）',
+           sc == 200 and (j or {}).get('deleted') == len(_vers),
+           'HTTP %s／deleted=%s／刪除前實得版本 %s（期望 deleted=%d）'
+           % (sc, (j or {}).get('deleted'), _vers, len(_vers)))
+        _left_pair = q('SELECT eolr FROM model_ie_process WHERE model_id=? AND segment=? '
+                       'AND zone=? AND seq=?', (mid, 'cutting', '裁斷機', 1))
+        ck('P-5b ★★F-059：**兩個 EOLR 版本都消失**（只刪一版＝安靜的分岔，畫面切 EOLR 才看得出來）',
+           len(_left_pair) == 0,
+           '殘留版本 %s（期望 []）' % ([r[0] for r in _left_pair],))
         left = q('SELECT count(*) FROM model_ie_process WHERE id=?', (rid,))
         ck('P-6 ★刪後無殘影（繞過 API 直接查庫）', left[0][0] == 0,
            '庫內殘留 %d 列' % left[0][0])

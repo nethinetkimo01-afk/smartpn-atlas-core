@@ -7,11 +7,15 @@
 ```
 QUEUE_STATE=RUNNING
 QUEUE_NAME=差異表修復隊列（中樞 2026-08-05 裁定；接續隊列 I）
-ITEM=D-4（post 欄群動態化，M035 長表，鍵=model_id+segment+zone）
-STATUS=DONE
-EVIDENCE_SHA=<D4>              # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
-NEXT_ITEM=T-1（一組數據 19 分區建滿實測，七幕；期望值用 F-124 更正後的數字）
+ITEM=T-1（一組數據建滿實測，七幕）
+STATUS=PARTIAL                 # ★據實記：幕一/二完成、幕三/五既有測試大部分涵蓋、幕四/六/七有缺口
+EVIDENCE_SHA=<T1a>             # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
+NEXT_ITEM=T-1 剩餘幕次（先跑 IE_TEST_SCENARIO.md 的「七幕 vs 既有測試對照表」，缺的才補，不重造）
 BLOCKED_BY=—
+T1_ACTS=幕一✅21綠/0紅 幕二✅(守恆三式差0.00e+00；總標時841.86未建出→PR-118)
+        幕三🔶test_c007c_role_journeys 55/0 大部分涵蓋 幕四🔶缺同材共裁兩步鏈真點聯動
+        幕五🔶test_r11_lock_flow 33/0 大部分涵蓋 幕六⬜無既有測試(編制表線全停)
+        幕七🔶已做5條(空值/除0/cp950/未知分區/第7組)，缺重複/併發/超長
 QUEUE_ORDER=D-1✅→D-2✅→D-5+D-6✅→F-124+F-125✅→D-3✅→D-4✅→T-1 一組數據建滿實測(七幕)→I-B1 越文(zh/en/vi)→I-G 截圖→I-H 出包
 M_ALLOCATED=M035               # ★R19 跨全 remote 分支盤點：最大 M034（mp-on-model-fill 與 bianzhi-line 的 M034 已確認是同一支、非撞號），M035 全庫 0 命中
 D3_EVIDENCE=test_d3_gongcai_zone.py 12綠/0紅 exit0；紅向 7綠/5紅→還原12/0（sha256 逐位元同）；
