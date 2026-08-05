@@ -35,9 +35,13 @@ PORTS_ALLOWED=5010,5797,5798      # ★本 session 不得碰 5020
 PACKDRILL_EXPECT=87            # ★QA7 的數字，I-14 必須**重跑**，不得沿用
 BF_EXPECT=47                   # ★同上
 BRANCH=mp-on-model-fill
-RESUME_SHA=3453970                 # 本輪接手點（ls-remote 已複驗逐字元一致）
+RESUME_SHA=e4ec756             # 本輪接手點（ls-remote 已複驗逐字元一致）
+EXIT_SHA=4a3a23b               # 本輪出口（同上複驗）；★別信這行，接手時當場跑 ls-remote 對
 WORKTREE=D:\smartpn-mp-model-wt
-TEMP_WORKTREE=D:\smartpn-mp-bisect-wt   # ★本輪為二分定位建的 detached 樹，收尾要 remove
+TEMP_WORKTREE=D:\smartpn-mp-bisect-wt   # ★仍在。本輪【未刪】：它有 2 個未提交的截圖改動
+                               #   （非本輪產生），remove 要 --force 會丟掉它們。
+                               #   HEAD ca14483 已含在 mp-on-model-fill 與 bianzhi-line → 不會遺失 commit。
+                               #   要刪請先確認那兩個截圖不要了。本輪另建的 verify_e4ec756 臨時樹【已清】。
 OTHER_LINE=D:\smartpn-wt-bianzhi（bianzhi-line，另一個 session 在跑）— 不殺不等不碰
 UPDATED=2026-08-05
 GATE=G-6                       # 129 這條線；Q7/Q8 是編制表的 G-2/G-3
