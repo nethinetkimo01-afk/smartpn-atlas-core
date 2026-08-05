@@ -71,6 +71,11 @@ tr.mrow.mine td.mk{color:#1f7a4d}
 
 <div id="ctx"></div>
 
+<!-- ★全站共用的頁面內對話框元件（中樞 2026-08-05：21 處 window.prompt 全換）。
+     走法與 version_banner.js 相同：顯式路由供應、no-cache、讀檔失敗 fail-safe。
+     ★必須在下面那支 inline script 之前載入 —— 它是 IIFE，載完 window.AtlasDialog 就在。 -->
+<script src="atlas_dialog.js?v=f077-1"></script>
+
 <script>
 const $=id=>document.getElementById(id);
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
@@ -281,8 +286,17 @@ document.addEventListener('click',()=>{ $('ctx').style.display='none'; });
 
 function ctxEdit(mid,eolr){ location.href='/ie-edit?model_id='+mid+'&eolr='+eolr+'&segment=cutting'; }
 async function ctxNewModel(shoe){
-  const key=prompt('在鞋型「'+shoe+'」底下新增 Model，請輸入 Model 唯一鍵：');
-  if(!key) return;
+  // ★頁面內對話框（同 newShoe 的根因）。輸入框刻意留空 ——
+  //   Jim 裁定：Model 編號【不做自動建議】，manager 全部自己命名。
+  const key = await AtlasDialog.prompt({
+    title:'在鞋型「'+shoe+'」底下新增 Model',
+    label:'Model 唯一鍵',
+    placeholder:'自己命名（例如 OQR44）',
+    hint:'系統不會幫你產生編號、不會猜、不會給預設值——你打什麼它就是什麼。'+
+         '唯一的硬規定：不可空白、不可跟已存在的 Model 重複。',
+    okText:'建立'
+  });
+  if(key===null) return;                     // ★取消不留痕
   try{
     await api('/api/model/create',{method:'POST',body:JSON.stringify({model_key:key.trim(),display_name:shoe})});
     msg('已建 Model '+key.trim()+'（鞋型 '+shoe+'）',true);
@@ -297,7 +311,9 @@ function ctxManage(mid){ location.href='/models#model-'+mid; }
 //   先前這裡只彈「本階段尚未開放」，而 /api/ie/review/submit 早就在了 —— 死鈕，不是未實作。
 async function ctxReview(mid){
   if(!mid){ msg('沒有指定 Model，無法送審',false); return; }
-  if(!confirm('確定把這張 IE 表送審？送出後 manager 會在待審佇列看到。')) return;
+  if(!await AtlasDialog.confirm({title:'送審',
+      message:'確定把這張 IE 表送審？\n送出後 manager 會在待審佇列看到。',
+      okText:'送審'})) return;
   try{
     await api('/api/model/'+parseInt(mid,10)+'/review/submit',{method:'POST',body:'{}'});
     msg('已送審 —— manager 的待審佇列（/ie/reviews）已收到',true);
@@ -308,9 +324,11 @@ async function ctxReview(mid){
 //     繞過畫面直打 API 一樣被擋（修復前實得：繞得過去，鎖定版被改成 999、被刪空）。
 async function ctxLock(mid){
   if(!mid){ msg('沒有指定 Model，無法鎖定',false); return; }
-  if(!confirm('確定把這張 IE 表設為【鎖定版】？\n\n'+
+  if(!await AtlasDialog.confirm({title:'設為鎖定版',
+      message:'確定把這張 IE 表設為【鎖定版】？\n\n'+
               '鎖定後編輯者改不動也刪不掉，下游編制表會從這一版取數。\n'+
-              '要再修改必須由主管解鎖。')) return;
+              '要再修改必須由主管解鎖。',
+      okText:'鎖定'})) return;
   try{
     const j=await api('/api/model/'+parseInt(mid,10)+'/lock',{method:'POST',body:'{}'});
     msg('已鎖定 —— 這一版成為 trusted source（'+(j.count||0)+' 個 header）',true);
@@ -319,7 +337,9 @@ async function ctxLock(mid){
 }
 async function ctxUnlock(mid){
   if(!mid){ msg('沒有指定 Model，無法解鎖',false); return; }
-  if(!confirm('確定解鎖？解鎖後編輯者可以再改，下游取數會跟著變。')) return;
+  if(!await AtlasDialog.confirm({title:'解鎖',
+      message:'確定解鎖？\n解鎖後編輯者可以再改，下游取數會跟著變。',
+      okText:'解鎖'})) return;
   try{
     const j=await api('/api/model/'+parseInt(mid,10)+'/lock',{method:'DELETE'});
     msg('已解鎖 —— 編輯者可以再改了（'+(j.count||0)+' 個 header）',true);
@@ -334,9 +354,18 @@ async function ctxAssign(mid){
     const us=await api('/api/users');
     const eds=(us.users||[]).filter(u=>u.role==='data_entry'&&u.active!==0);
     if(!eds.length){ msg('目前沒有編輯者帳號可分派',false); return; }
-    const pick=prompt('分派給哪位編輯者？輸入帳號：\n'+
-      eds.map(u=>'  '+u.username+'（'+u.display_name+'）').join('\n'));
-    if(!pick) return;
+    const pick = await AtlasDialog.prompt({
+      title:'分派給編輯者',
+      label:'編輯者帳號',
+      placeholder:eds[0].username,
+      hint:'可分派的編輯者：\n'+
+        eds.map(u=>'  '+u.username+'（'+u.display_name+'）').join('\n'),
+      okText:'分派',
+      // ★在對話框裡就擋掉打錯的帳號，不要等關掉之後才用一行紅字說找不到
+      validate:(v)=>eds.some(x=>x.username===v.trim().toLowerCase())
+        ? null : '找不到編輯者「'+v+'」，請照上面的清單輸入'
+    });
+    if(pick===null) return;                  // ★取消不留痕
     const u=eds.find(x=>x.username===pick.trim().toLowerCase());
     if(!u){ msg('找不到編輯者「'+pick+'」',false); return; }
     await api('/api/model/'+parseInt(mid,10)+'/assign',{method:'POST',
@@ -347,8 +376,15 @@ async function ctxAssign(mid){
 }
 async function ctxAddArt(mid){
   if(!mid){ msg('沒有指定 Model，無法新增 ART',false); return; }
-  const art=prompt('新增 ART 料號：');
-  if(!art||!art.trim()) return;
+  const art = await AtlasDialog.prompt({
+    title:'新增 ART',
+    label:'ART 料號',
+    placeholder:'照原料號填',
+    hint:'★第一個掛上去的 ART 會決定這個 Model 的 IE 表內容（F-079）；'+
+         '之後掛進來的只掛歸屬、內容不導入。所以先掛哪一個請刻意選。',
+    okText:'新增'
+  });
+  if(art===null) return;                     // ★取消不留痕
   try{
     // ★F-064：第一個掛上的 ART 的內容成為該 Model 的 IE 表本體；第二個以後只掛歸屬指標。
     //   後端把「導入了幾列」回報出來，畫面照實說 —— **不得靜默處理**（F-064 實作與驗收 §5）。
@@ -363,7 +399,9 @@ async function ctxAddArt(mid){
   }catch(e){ msg('新增 ART 失敗：'+e.message,false); }
 }
 async function ctxDelete(mid,key){
-  if(!confirm('確定刪除 Model「'+key+'」？底下若還有 ART 會被擋。')) return;
+  if(!await AtlasDialog.confirm({title:'刪除 Model',
+      message:'確定刪除 Model「'+key+'」？\n底下若還有 ART 會被擋。',
+      okText:'刪除', danger:true})) return;
   try{
     await api('/api/model/'+mid,{method:'DELETE'});
     msg('已刪除 Model '+key,true);
@@ -371,12 +409,36 @@ async function ctxDelete(mid,key){
   }catch(e){ msg('刪除失敗：'+e.message,false); }
 }
 
-function newShoe(){
-  const v=prompt('新增鞋型，請輸入鞋型名：');
-  if(!v||!v.trim()) return;
-  const s=v.trim();
+// ★中樞 2026-08-05：改用**頁面內對話框**，不再用 window.prompt。
+//   根因（Jim 2026-08-04 實測「點了沒出現對話框」）：Chrome 的
+//   「防止此頁面產生其他對話方塊」一旦被勾，`prompt()` 直接回 null 且不顯示任何東西，
+//   而原本的 `if(!v) return;` 就**靜默結束** —— 按鈕變死鈕，畫面上毫無跡象。
+//   129 現場 Model=0，manager 連鞋型都建不了 ＝ 上線直接阻斷。
+async function newShoe(){
+  const s = await AtlasDialog.prompt({
+    title:'新增鞋型',
+    label:'鞋型名',
+    // ★placeholder 不放任何範例鞋名：本輪第一版寫了一個**真庫裡真的存在**的鞋名
+    //   （我在 F-077 驗證輸出裡看到就順手寫進去），leak gate L2 當場判紅、擋下 push。
+    //   範例值不值得冒這個險——留空即可。
+    placeholder:'輸入鞋型名',
+    hint:'建了第一個 Model 之後這個鞋型才會真正存在。'+
+         '同名鞋型是允許的（F-007：一個鞋名底下可以有多個 Model），'+
+         '但同名時請用 Model 唯一鍵把它們分開。',
+    okText:'建立'
+    // ★重複鞋名**不擋**（F-007 允許同名多 Model），但要**明確提示**，不讓人以為建錯。
+    //   ∴ 這裡不放 validate；提示在下面的成功訊息裡講明。
+  });
+  if(s===null) return;                       // ★取消不留痕：什麼都不做
+  const known = new Set(PENDING_SHOES);
+  (BLOCKS||[]).forEach(b=>{ if(b && b.shoe) known.add(b.shoe); });
+  (UNASSIGNED||[]).forEach(u=>{ if(u && u.shoe) known.add(u.shoe); });
+  const dup = known.has(s);
   if(!PENDING_SHOES.includes(s)) PENDING_SHOES.push(s);
-  msg('已新增鞋型「'+s+'」（建了第一個 Model 才會真正存在）',true);
+  msg(dup
+      ? '已新增鞋型「'+s+'」——★這個鞋名已經存在，依 F-007 同名是允許的，'+
+        '請用不同的 Model 唯一鍵把它們分開（建了第一個 Model 才會真正存在）'
+      : '已新增鞋型「'+s+'」（建了第一個 Model 才會真正存在）', true);
   render();
 }
 function exportCap(){ window.open('/api/bianche/export','_blank'); }

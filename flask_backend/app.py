@@ -304,7 +304,14 @@ def _api_safety_net(e):
 # 跳過登入檢查（任何人皆可取得）；裁1 把它改成顯式路由（見下方 version_banner_js()）以便
 # server 端依環境條件化內容，為保持同等可見度（不因這次重構意外把它變成需登入）故列入白名單。
 # 這兩個是本次唯一異動的免登入項；其餘受保護端點未登入仍 401（見 test_health_open.py 斷言）。
-_OPEN_PATHS = {'/login', '/api/login', '/api/allocation/login', '/api/health', '/version_banner.js'}
+_OPEN_PATHS = {'/login', '/api/login', '/api/allocation/login', '/api/health',
+               '/version_banner.js',
+               # ★`/atlas_dialog.js`（中樞 2026-08-05）：純 UI 元件，**不含任何資料**。
+               #   列入白名單的理由與 version_banner.js 同 —— 它是顯式路由（endpoint 不是
+               #   'static'），不列白名單就會被登入守門轉址到 /login，
+               #   結果是「拿到一頁 HTML 當 JS 執行」→ 元件靜默不存在 → 按鈕又變死鈕。
+               #   ★而且登入頁本身日後也要用它顯示錯誤，先開著才不會再繞一次。
+               '/atlas_dialog.js'}
 
 @app.before_request
 def _require_login():
@@ -357,6 +364,32 @@ def version_banner_js():
     resp = app.response_class(body, mimetype='application/javascript')
     resp.headers['Cache-Control'] = 'no-cache'
     return resp
+
+
+# ★中樞 2026-08-05：全站共用的【頁面內】對話框元件（21 處 window.prompt 全換）。
+#   走法與 /version_banner.js 完全相同（顯式路由 ＋ no-cache ＋ 讀檔失敗 fail-safe），
+#   **不另造第二套靜態供應機制**（D-42：同一件事只留一份做法）。
+#   ★與 version_banner 的差別：本檔**不分環境**——正式機同樣需要它，
+#     它是使用者輸入路徑本身，不是除錯用的橫幅。
+@app.route('/atlas_dialog.js')
+def atlas_dialog_js():
+    try:
+        with open(os.path.join(_repo_root(), 'atlas_dialog.js'), 'r', encoding='utf-8') as f:
+            body = f.read()
+    except Exception:
+        # fail-safe：讀不到就給一個**會明講自己壞了**的殼，而不是靜默回空白。
+        # 靜默回空白 ＝ 按鈕又變成死鈕，正是本元件要治的病。
+        body = ('window.AtlasDialog={_broken:true,'
+                'prompt:function(){alert("對話框元件載入失敗，請通知管理者");'
+                'return Promise.resolve(null);},'
+                'confirm:function(){alert("對話框元件載入失敗，請通知管理者");'
+                'return Promise.resolve(false);},'
+                'alert:function(){return Promise.resolve();},'
+                'isOpen:function(){return false;}};')
+    resp = app.response_class(body, mimetype='application/javascript')
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
+
 
 # ── Frontend ─────────────────────────────────────────────────────────────────
 
