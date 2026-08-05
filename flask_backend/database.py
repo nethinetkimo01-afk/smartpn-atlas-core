@@ -1,6 +1,7 @@
 import sqlite3
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 
@@ -20,6 +21,155 @@ DEFAULT_LOOKUP = {
 
 def now_iso():
     return datetime.now(timezone.utc).isoformat()
+
+
+# ── F-077 鞋名拆解（顯示與新結構歸屬層；**不改寫原始資料，可逆**）─────────────────
+#
+# 病（129 現場實得，不是推論）：`ob_header.model_name` 被舊系統寫成
+#   「<鞋名> Target Output: 480 Prs / 8H (120 Prs / H」——而且**欄位硬截在 50 字元**。
+#   實得：199 筆裡 **194 筆含 Target Output**、**195 筆長度剛好 50**、**177 筆括號未閉合**。
+#   後果三個：①鞋名不是鞋名 ②同一鞋型因 60/120 被當成兩個鞋名 ③欄位被截斷。
+#
+# ★**EOLR 一律取 `ob_header.eolr` 欄，不從名字裡的數字取**（這條是實得逼出來的）：
+#   124 筆名字裡有「(N Prs」可比對，其中 **21 筆與 `eolr` 欄矛盾**
+#   （11 筆名字寫 60 而欄位是 120；10 筆反過來）。
+#   **名字裡的數字是舊系統寫壞的殘留，不是資料來源。**
+#
+# ★**可逆**：本函式是**純函式**，只回傳拆解結果；`ob_header.model_name` **一個字都不動**。
+#   清理後的顯示名落在 `ie_version.display_name`（M016 就是為這件事建的表，
+#   它的 desc 原文：「model_name 是匯入來源的原文…改掉它＝把來源證據抹掉」）。
+#   要退回原狀 ＝ 清空 `ie_version`，原文一直都在。
+
+_TARGET_OUTPUT_RX = re.compile(r'\s*target\s*output', re.IGNORECASE)
+_DIRTY_LEFTOVER_RX = re.compile(r'\bprs\b|\b8\s*h\b|\(\s*\d+\s*$', re.IGNORECASE)
+MODEL_NAME_MAXLEN = 50          # 實得：195/199 筆長度剛好 50 ＝ 來源欄寬截斷
+
+
+def split_shoe_name(raw):
+    """把 129 的鞋名原文拆成 `{display_name, tail, clean, reasons}`。**純函式，不碰 DB。**
+
+    回傳：
+      `display_name` 清理後的鞋名（＝ Target Output **之前**的部分）
+      `tail`         被切掉的尾巴（留著當證據，證明可逆）
+      `clean`        這一筆拆得乾不乾淨
+      `reasons`      **拆不乾淨的理由清單**（機械判準，逐條；不猜）
+
+    ★注意本函式**不回傳 EOLR**——EOLR 只認 `ob_header.eolr` 欄（見上面註解）。
+      提供「名字裡寫的數字」只是為了**對帳與回報**，見 `name_eolr_hint()`。
+    """
+    s = (raw or '')
+    m = _TARGET_OUTPUT_RX.search(s)
+    if m:
+        head, tail = s[:m.start()], s[m.start():]
+    else:
+        head, tail = s, ''
+    disp = head.strip().rstrip('·-—:：,，').strip()
+
+    reasons = []
+    if not m and len(s) >= MODEL_NAME_MAXLEN:
+        # 沒找到 Target Output，而且長度剛好頂到欄寬 → 名字段本身可能就被截掉了
+        reasons.append('無 Target Output 且長度已達欄寬上限 %d，疑似鞋名段即被截斷'
+                       % MODEL_NAME_MAXLEN)
+    if not disp:
+        reasons.append('拆完是空字串')
+    elif len(disp) <= 3:
+        reasons.append('拆完只剩 %d 個字元，短到無法判斷是不是完整鞋名' % len(disp))
+    if _DIRTY_LEFTOVER_RX.search(disp):
+        reasons.append('拆完仍殘留產量字樣（Prs／8H／未閉合括號）')
+    return {'display_name': disp, 'tail': tail, 'clean': not reasons,
+            'reasons': reasons, 'raw_len': len(s)}
+
+
+def name_eolr_hint(raw):
+    """名字裡「(N Prs」的 N。**只供對帳與回報，永遠不當 EOLR 來源。**"""
+    m = re.search(r'\((\d+)\s*Prs', raw or '', re.IGNORECASE)
+    return int(m.group(1)) if m else None
+
+
+def backfill_ie_version(conn, user='system:F-077', overwrite=False):
+    """把拆解結果寫進 `ie_version`（顯示層）。**`ob_header` 零觸碰。**
+
+    冪等：預設**只補沒有的**（`overwrite=False`）——已經有人手動改過顯示名的不覆蓋。
+    回傳 `{'scanned', 'written', 'skipped_existing', 'unclean': [...]}`；
+    `unclean` 是**拆不乾淨的清單**（header_id ＋ 理由），**不猜、不硬拆**。
+    """
+    have = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='ie_version'")}
+    if not have:
+        return {'ok': False, 'error': 'ie_version 表不存在（M016 未套用）'}
+    existing = {r[0] for r in conn.execute('SELECT header_id FROM ie_version')}
+    scanned = written = skipped = 0
+    unclean = []
+    ts = now_iso()
+    for r in conn.execute('SELECT id, model_name, eolr FROM ob_header ORDER BY id'):
+        scanned += 1
+        info = split_shoe_name(r[1])
+        if not info['clean']:
+            unclean.append({'header_id': r[0], 'eolr': r[2],
+                            'raw_len': info['raw_len'],
+                            'display_name': info['display_name'],
+                            'reasons': info['reasons']})
+        if r[0] in existing and not overwrite:
+            skipped += 1
+            continue
+        # ★中樞 2026-08-05 裁定：**拆不乾淨的一律保留原文為 display_name、標 needs_review=1**，
+        #   畫面上以徽章「待確認」呈現，讓 manager 自己處置。
+        #   **不得自動猜測、不得靜默截斷** —— 寫拆到一半的結果就是靜默截斷。
+        #   ★「這是資料品質問題不是程式問題；系統的責任是【標示出來】不是【猜對】。」
+        if info['clean']:
+            disp, nr, reason = info['display_name'], 0, None
+        else:
+            disp, nr, reason = (r[1] or ''), 1, '；'.join(info['reasons'])
+        conn.execute(
+            'INSERT INTO ie_version (header_id, display_name, source_name, cleaned_by,'
+            ' updated_at, needs_review, review_reason) VALUES (?,?,?,?,?,?,?)'
+            ' ON CONFLICT(header_id) DO UPDATE SET'
+            ' display_name=excluded.display_name, source_name=excluded.source_name,'
+            ' cleaned_by=excluded.cleaned_by, updated_at=excluded.updated_at,'
+            ' needs_review=excluded.needs_review, review_reason=excluded.review_reason',
+            (r[0], disp, r[1], user, ts, nr, reason))
+        written += 1
+    conn.commit()
+    return {'ok': True, 'scanned': scanned, 'written': written,
+            'skipped_existing': skipped, 'unclean': unclean,
+            'needs_review': len(unclean)}
+
+
+def display_shoe_name(conn, header_id, raw_fallback=None):
+    """顯示層要用的鞋名：**先讀 `ie_version`，沒有才當場拆**（不落庫）。
+
+    ★為什麼要有 fallback：`ie_version` 還沒 backfill 的庫（例如剛升級的現場）
+      不能因此在畫面上顯示原文那串含 Target Output 的東西。
+    """
+    return shoe_name_info(conn, header_id, raw_fallback)['display_name']
+
+
+def shoe_name_info(conn, header_id, raw_fallback=None):
+    """顯示層要的完整資訊：`{display_name, needs_review, review_reason}`。
+
+    ★`needs_review` 要一路帶到畫面（F-077 裁定：徽章「待確認」）——
+      **只回名字，畫面就沒有東西可以標**，而「標示出來」正是系統在這件事上的全部責任。
+    """
+    cols = {r[1] for r in conn.execute('PRAGMA table_info(ie_version)')}
+    sel = 'display_name' + (', needs_review, review_reason'
+                            if 'needs_review' in cols else '')
+    r = conn.execute('SELECT %s FROM ie_version WHERE header_id=?' % sel,
+                     (header_id,)).fetchone()
+    if r and (r[0] or '').strip():
+        return {'display_name': r[0],
+                'needs_review': int(r[1]) if len(r) > 1 and r[1] is not None else 0,
+                'review_reason': (r[2] if len(r) > 2 else None)}
+    if raw_fallback is None:
+        h = conn.execute('SELECT model_name FROM ob_header WHERE id=?',
+                         (header_id,)).fetchone()
+        raw_fallback = h[0] if h else ''
+    info = split_shoe_name(raw_fallback)
+    # 尚未 backfill 的庫：當場拆，但**拆不乾淨的一樣要標**，口徑與 backfill 完全一致
+    if info['clean']:
+        return {'display_name': info['display_name'] or (raw_fallback or ''),
+                'needs_review': 0, 'review_reason': None}
+    return {'display_name': raw_fallback or '', 'needs_review': 1,
+            'review_reason': '；'.join(info['reasons'])}
 
 def get_conn():
     conn = sqlite3.connect(DB_PATH)

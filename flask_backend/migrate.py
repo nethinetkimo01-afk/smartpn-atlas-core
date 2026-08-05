@@ -1008,6 +1008,29 @@ MIGRATIONS = [
                 'FOREIGN KEY(model_id) REFERENCES model(id) ON DELETE CASCADE']),
         ],
     },
+    {
+        'id': 'M034',
+        'desc': ('F-077 鞋名拆解：`ie_version` 補 `needs_review` 旗標。'
+                 '★中樞 2026-08-05 裁定：拆不乾淨的那幾筆**保留原文為 display_name、'
+                 '標記 needs_review=1**，畫面上以淡色徽章「待確認」呈現，'
+                 '讓 manager 建 Model 時自己處置——**不得自動猜測、不得靜默截斷**。'
+                 '★「這是資料品質問題不是程式問題；系統的責任是【標示出來】不是【猜對】。」'
+                 '★129 現場實得只有 2 筆需要標（header 47 拆完剩 3 字元／'
+                 'header 140 無 Target Output 且長度已達欄寬上限 50 疑似來源即截斷）。'
+                 '★只加不改（R2）：純 ADD COLUMN，既有列一律預設 0；'
+                 '`ob_header.model_name` 原文**一個字都不動**（可逆＝清空 ie_version 即退回）。'
+                 '★M 編號 M034：跨全 remote 分支＋工作區機械盤點實得最大 ＝ M033（R19）。')
+        ,
+        'sql': [
+            'ALTER TABLE ie_version ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0',
+            'ALTER TABLE ie_version ADD COLUMN review_reason TEXT',
+            'CREATE INDEX IF NOT EXISTS idx_ie_version_review '
+            'ON ie_version(needs_review)',
+        ],
+        'down': [
+            'DROP INDEX IF EXISTS idx_ie_version_review',
+        ],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────
