@@ -61,6 +61,7 @@ import re
 import sys
 import sqlite3
 import subprocess
+import zipfile              # ★PR-113②：OOXML 要拆開逐 part 掃，不得對二進位給綠燈
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
@@ -78,8 +79,17 @@ DB_CANDIDATES = [
 ART_RE = re.compile(r'\b[A-Z]{2}\d{4}\b')
 
 # 二進位/非文字類：不掃內容（截圖等），但仍受 L3 路徑政策管。
-SKIP_EXT = {'.png', '.jpg', '.jpeg', '.gif', '.ico', '.pdf', '.zip', '.xlsx', '.xls',
-            '.db', '.db-wal', '.db-shm', '.pyc', '.woff', '.woff2', '.ttf'}
+# ★中樞 2026-08-05 裁定 PR-113②：**不得對二進位檔給綠燈**。
+#   修之前這裡是一張「看到副檔名就跳過」的清單，`.xlsx`／`.png` 都在裡面
+#   —— 那才是真正的靜默放行點（比 classify_blob 裡的 `\x00` 判斷**更早**）。
+#   實得：含真 ART 19,589／真鞋名 186 的 xlsx 進來，閘門判 4/4 ALL GREEN。
+#
+#   ★現在只剩「結構上不可能夾帶文字內容」的字型與位元碼還在跳過清單裡。
+#     其餘一律送進 `classify_blob()`，由它決定：
+#       OOXML → 拆開逐 part 掃；拆不開 → 紅
+#       其他二進位 → 紅，除非在 `BINARY_ATTESTATION.md` 被具名為合成資料
+#   ★`.db` 系列不放這裡：它們由 **L4 絕對擋**（下面另有分支），不是跳過。
+SKIP_EXT = {'.pyc', '.woff', '.woff2', '.ttf', '.ico'}
 
 # 鞋型清單的雜訊過濾：太短或太通用的 key 會誤傷正常程式碼。
 MIN_SHOE_LEN = 5
@@ -205,6 +215,40 @@ def added_lines_text(old_text, new_text):
     return '\n'.join(added)
 
 
+OOXML_EXT = ('.xlsx', '.xlsm', '.xltx', '.docx', '.dotx', '.pptx', '.potx')
+
+# 具名為「合成資料」的二進位白名單檔（受追蹤、進 repo、可被 review）
+ATTEST_PATH = '00_HANDOFF/BINARY_ATTESTATION.md'
+_ATTEST_CACHE = {}
+
+
+def attested_synthetic(path):
+    """該二進位路徑有沒有在 `BINARY_ATTESTATION.md` 裡被**具名**為合成資料。
+
+    ★為什麼要有這個機制（PR-113② 的落地）：
+      PNG 截圖是二進位，gate **看不到圖上畫了什麼**。
+      本輪實得：歷史上 115 個 PNG 文字掃描全部 0 命中，
+      但其中 `321/322/323_legacy_*`、`202~206_c_*` 是**跑在 129 真形狀複本上拍的**
+      —— 畫面上就有真鞋名與真 ART，而**掃描器永遠看不到像素**。
+      ∴ 「0 命中」對 PNG 而言**本來就不構成證據**（R6 的又一個實例）。
+    ★所以白名單不是「gate 猜哪些安全」，是**人簽的字**：
+      要把二進位放進 repo，就得在那份檔裡具名寫「這個路徑是合成資料」。
+      沒寫 ＝ 紅。寫錯 ＝ 有署名可追（D-39 provenance）。
+    """
+    if not _ATTEST_CACHE:
+        _ATTEST_CACHE['paths'] = set()
+        try:
+            with open(ATTEST_PATH, 'r', encoding='utf-8') as f:
+                for ln in f:
+                    ln = ln.strip()
+                    # 具名格式：行首反引號包住路徑，例如  `00_HANDOFF/screenshots/I-A/01_x.png`
+                    if ln.startswith('`') and ln.count('`') >= 2:
+                        _ATTEST_CACHE['paths'].add(ln.split('`')[1].strip())
+        except OSError:
+            pass
+    return path in _ATTEST_CACHE['paths']
+
+
 def classify_blob(path, blob_sha, vocab):
     """把一個新 blob（本次 push 會送出去的物件）的命中拆成兩類（裁3 增量化核心）：
 
@@ -219,8 +263,53 @@ def classify_blob(path, blob_sha, vocab):
 
     回傳 (new_hits, existing_hits)，皆為 [(類型, 次數)] 的清單。"""
     raw = git('cat-file', '-p', blob_sha)
-    if not raw or b'\x00' in raw[:8000] or len(raw) > 8 * 1024 * 1024:
+    if not raw:
         return [], []
+
+    # ══ 二進位處理（中樞 2026-08-05 裁定 PR-113②，本段依該裁定新增）═════════════
+    #
+    # ★修之前這裡是：`if b'\x00' in raw[:8000]: return [], []` —— **靜默給綠燈**。
+    #   實得（2026-08-05）：把含 **真 ART 19,589 個／真鞋名 186 個** 的 xlsx commit 進來，
+    #   本閘門判 **4/4 ALL GREEN**。那不是「這個檔安全」，是**閘門看不到它**。
+    #   ★連中樞自己標榜「合成」的 `GOLDEN_DATASET.xlsx` 都含真鞋名 4 個、真 ART 8 個。
+    #
+    # 裁定原文：「偵測到 .xlsx/.docx/.pptx 等 OOXML 一律拆開 XML 逐 part 掃，
+    #            **不得對二進位檔給綠燈**。改不了就【一律判紅】，禁止靜默放行。」
+    #
+    # ∴ 三條路，**沒有一條是靜默通過**：
+    #   ① OOXML → 拆開逐 part 解成文字後，走**與文字檔完全相同**的判準
+    #   ② OOXML 拆不開 → **判紅**（不是「就當它沒事」）
+    #   ③ 其他二進位 → **判紅**，除非該路徑在 `BINARY_ATTESTATION.md` 裡
+    #      被**明示具名**為合成資料。沒具名 ＝ 紅。**白名單是人簽的字，不是猜的**。
+    if b'\x00' in raw[:8000]:
+        low = path.lower()
+        if low.endswith(OOXML_EXT):
+            try:
+                zf = zipfile.ZipFile(io.BytesIO(raw))
+                parts = [zf.read(n) for n in zf.namelist()
+                         if n.endswith('.xml') or n.endswith('.rels')]
+                new_text = '\n'.join(p.decode('utf-8', 'replace') for p in parts)
+            except Exception as e:
+                # 拆不開就判紅：不知道裡面有什麼 ≠ 裡面沒東西
+                return [('OOXML拆不開(%s)' % type(e).__name__, 1)], []
+            # OOXML 沒有「未變動的 context 行」這種概念（整包是二進位）
+            # → 整份內容一律算本次新增，命中即紅。不留後門。
+            arts = len(ART_RE.findall(new_text))
+            shoes = {s for s in vocab if s in new_text.upper()}
+            hits = []
+            if arts:
+                hits.append(('ART料號', arts))
+            if shoes:
+                hits.append(('鞋型', len(shoes)))
+            return hits, []
+        if attested_synthetic(path):
+            return [], []
+        return [('二進位·未具名為合成資料', 1)], []
+    # ══ 二進位處理結束 ════════════════════════════════════════════════════════
+
+    if len(raw) > 8 * 1024 * 1024:
+        # 超大文字檔：一樣不靜默放行
+        return [('檔案過大未掃(>8MB)', 1)], []
     new_text = raw.decode('utf-8', 'replace')
 
     origin_raw = origin_main_content(path)
@@ -361,6 +450,19 @@ def main():
         '' if not art_bad else f'{len(art_bad)} 個新 blob')
     rec('L2 無新增真庫鞋型名稱（僅計本次新增/修改內容）', not shoe_bad,
         '' if not shoe_bad else f'{len(shoe_bad)} 個新 blob')
+
+    # ★L5（中樞 2026-08-05 裁定 PR-113②）：**掃不動的東西不准悄悄過去**。
+    #   ★本輪實得的教訓就在這裡：`classify_blob` 已經正確回報
+    #     「二進位·未具名為合成資料」，`bad_content` 也收到了、畫面也印出來了 ——
+    #     但 L1/L2 只數 `ART料號` 與 `鞋型` 兩種命中，
+    #     於是 **偵測到了卻照樣判 ALL GREEN**。
+    #   「有印出來」不等於「有擋下來」（同型於 R6：綠燈不等於證據）。
+    UNSCANNABLE = ('二進位·未具名為合成資料', 'OOXML拆不開', '檔案過大未掃')
+    bin_bad = [b for b in bad_content
+               if any(h[0].startswith(UNSCANNABLE) for h in b[2])]
+    rec('L5 無「掃不動又沒具名」的檔進入本次 push（OOXML 拆開掃／其餘需具名切結）',
+        not bin_bad,
+        '' if not bin_bad else f'{len(bin_bad)} 個新 blob（見上；具名寫進 {ATTEST_PATH}）')
     for path, blob, hits in bad_content[:10]:
         print(f'       {path} (blob={blob[:12]}) — ' + '；'.join(f'{t}:{c}' for t, c in hits))
 
