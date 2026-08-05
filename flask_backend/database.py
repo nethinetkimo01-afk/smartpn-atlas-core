@@ -2038,7 +2038,14 @@ def _model_mp_eolr_map(conn):
 IE_SEGMENTS = ('cutting', 'stitching', 'assembly', 'stf')
 SEG_LABEL = {'cutting': '裁斷', 'stitching': '針車', 'assembly': '成型', 'stf': 'STF'}
 # 裁斷分區＝Jim 指定清單（母本硬規則）。其餘段**不硬編**，從真庫 ie_process 該段實際結構讀。
-CUTTING_ZONES_SPEC = ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YINGHUI', '移印', '轉印']
+# ★★D-3（中樞 2026-08-05）：**新增第 9 個裁斷分區「同材共裁」**。
+#   補上它之後，分區總數 ＝ 裁斷 9 ＋ 針車 4 ＋ 成型 2 ＋ STF 4 ＝ **19**，
+#   與 F-121／F-125 之二的「分區定版 19 個」對齊（先前只有 8 個 ＝ 差這一個）。
+#   ★真庫 0 列（`IE_SYS_ASIS.md` 實得：zone／process_name／process_name_vi 三欄全 0 命中），
+#     ∴ 這是**規格有、系統沒有**的分區 —— D-1 的 fail-loud 正是為了讓它不要
+#     「看起來像已存在」。本項就是把它**真的建出來**，D-1 的 GHOST 名單隨之少一個。
+CUTTING_ZONES_SPEC = ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YINGHUI', '移印', '轉印',
+                      '同材共裁']
 # ★其餘段的 fallback：**不是憑空編的**，是 2026-08-01 從真庫機械讀出來的該段實際分區
 #   （`SELECT DISTINCT zone FROM ie_process WHERE segment=?` on
 #    D:\smartpn-secrets\real_db_for_recon\atlas.db）。
@@ -2083,7 +2090,17 @@ ZONES_FALLBACK = {
 #   ★為什麼一定要有這層：真庫實得 `post_*` **只在 裁斷機／EMMA 有值，其餘 18 個分區一列都沒有**
 #     → 分區真的決定了哪些欄有意義。把所有分區統一成同一組欄，就是把這層結構抹掉。
 CUTTING_ZONE_TYPE = {'裁斷機': 'A', '裁斷手工': 'M', 'ATOM': 'C', 'EMMA': 'C',
-                     'Laser': 'C', 'YINGHUI': 'D', '移印': 'E', '轉印': 'E'}
+                     'Laser': 'C', 'YINGHUI': 'D', '移印': 'E', '轉印': 'E',
+                     # ★★D-3：同材共裁 ＝ 新 type **`G`**（共裁），14 欄。
+                     #   ★**為什麼不叫 type `E`**（中樞指令的字面是「照結構 E」）：
+                     #     系統既有的 **type E ＝ 移印／轉印 ＝ 5 欄**
+                     #     （mat_cat, part_name, standard_time, production_target, theory_operators），
+                     #     與「14 欄」差 9 欄。若照字面掛成 `E`，同一個 type 代號會有兩種欄組
+                     #     —— **正是 R4「M 編號全庫唯一」所防的形狀：撞號的後果是安靜的**
+                     #     （移印/轉印會突然多出 9 欄，而沒有任何錯誤訊息）。
+                     #     ∴ 取**未用代號 `G`**，內容照中樞的 14 欄。此為編號歸屬問題、非內容異議，
+                     #     中樞若要求改回，改本行一個字母即可。已列 PENDING_RULINGS PR-116。
+                     '同材共裁': 'G'}
 WATER_SPIDER = '水蜘蛛'
 # 顯示順序須與表頭一致，各組總計才會對齊該組（地基版原註）
 POST_ALL = ['post_marking', 'post_skiving', 'post_attach', 'post_edge',
@@ -2205,6 +2222,44 @@ def get_zone_cols(segment, zone):
         #   欄數回到：A9→**A10** / C7→**C8** / D7→**D8** / M4→**M5** / E4→**E5**；
         #            針車,成型,STF 7→**8**。
         ty = CUTTING_ZONE_TYPE.get(zone, 'A')
+        if ty == 'G':
+            # ★★D-3 同材共裁（中樞 2026-08-05：「14 欄照 IE_SPEC.csv 結構 E」）
+            #
+            # ★★規格來源的實得（據實記，**這 14 欄是推導出來的，不是抄來的**）：
+            #     find ... -iname "*IE_SPEC.csv*"                 → 0 命中（**檔案不存在**）
+            #     grep -rn "結構 *E" 00_HANDOFF/*.md               → 只命中 QUEUE_STATE 自己那一行
+            #     grep -rn "14 *欄" （全庫）                        → 同上，只有那一行
+            #   ∴「結構 E」與「14 欄」**在 repo 裡沒有任何定義**。已列 PENDING_RULINGS PR-116。
+            #
+            # ★**暫定做法（待裁）**：不自創欄位——**每一欄都從既有權威來源取**，
+            #   湊滿中樞指定的 14 欄，且**全部是 `ie_process` 已存在的欄，零 schema 變更**：
+            #
+            #     #  欄                  性質        出處
+            #     1  seq                 源頭(手填)   F-003 序号
+            #     2  mat_cat             源頭        IE_SPEC.md §二 B 材料類別
+            #     3  part_name           源頭        IE_SPEC.md §二 D 部件名稱(越/中)
+            #     4  interlock_cut       源頭        F-023 裁斷機四源頭欄之一（共裁必用）
+            #     5  layers_per_cut      源頭        IE_SPEC.md §二 E 層數
+            #     6  qty_per_pair        源頭        IE_SPEC.md §二 F 片數/雙
+            #     7  cut_per_hour        源頭        IE_SPEC.md §二 G 標準刀數/H
+            #     8  normal_time         衍生        IE_SPEC.md §二 H `=3600/G/E*F`（裁斷刀數公式，÷連刀）
+            #     9  allowance_pct       源頭        IE_SPEC.md §二 I 寬放 10%
+            #    10  standard_time       衍生        F-004 `=正常時間×(1+寬放/100)`
+            #    11  production_target   衍生        F-104 `=3600÷標準時間`
+            #    12  theory_operators    衍生        F-004 `=標準時間÷(3600÷EOLR)`
+            #    13  actual_operators    人工可調     F-004 第三類
+            #    14  machine             源頭        F-003 机器名称
+            #
+            # ★與 type A 的關係：**A 的 10 欄全在裡面**，另加 F-003／IE_SPEC §二 有、
+            #   而 A 收斂掉的四欄（seq／normal_time／allowance_pct／machine）。
+            #   ∴ 這不是新發明的結構，是**把真檔那張表的欄位補齊**（F-005：複製沿用，不重寫）。
+            # ★與 type A 的公式差異：A 把「正常時間→標準時間」兩步收斂成一步直接算標時；
+            #   G **走 F-004 的完整兩步鏈**（IE_SPEC.md §二 H 與 J 是分開的兩欄），
+            #   故 G 有 normal_time／allowance_pct 兩欄而 A 沒有。
+            return ['seq', 'mat_cat', 'part_name', 'interlock_cut', 'layers_per_cut',
+                    'qty_per_pair', 'cut_per_hour', 'normal_time', 'allowance_pct',
+                    'standard_time', 'production_target', 'theory_operators',
+                    'actual_operators', 'machine']
         if ty == 'A':
             # _cutHead type A（Task H-1：連刀在層數左邊）
             return ['mat_cat', 'part_name', 'interlock_cut', 'layers_per_cut',
@@ -2249,6 +2304,21 @@ def row_std(row, segment, zone):
             il = f('interlock_cut') or 1
             if lay and qty and cph and lay > 0 and qty > 0 and cph > 0:
                 return 3600.0 / cph / lay * qty * 1.0 / il
+            return None
+        # ★★D-3 同材共裁（type G）＝ F-022 的**第四套**算法：兩步鏈。
+        #   正常時間 ＝ 3600÷刀數÷層數×片數÷連刀（與裁斷機同式）
+        #   標準時間 ＝ 正常時間 × (1 + 寬放率/100)              ← 裁斷機沒有這一步
+        #   ★**必須在這裡加**：同材共裁的 `standard_time` 是**衍生欄、不落庫**，
+        #     若落到下面那行 `return f('standard_time')`，整個分區的標時一律 None
+        #     → 段合計、理論人數、生産目標**全部靜默變空**，而畫面看起來只是「還沒填」。
+        #     這正是 F-022 當初的失效形狀（裁斷機被算成 None）在新分區上重演。
+        if zone == '同材共裁':
+            lay, qty, cph = f('layers_per_cut'), f('qty_per_pair'), f('cut_per_hour')
+            il = f('interlock_cut') or 1
+            if lay and qty and cph and lay > 0 and qty > 0 and cph > 0:
+                nt = 3600.0 / cph / lay * qty * 1.0 / il
+                ap = f('allowance_pct')
+                return nt * (1.0 + (DEFAULT_ALLOWANCE_PCT if ap is None else ap) / 100.0)
             return None
         return f('standard_time')
     if segment in ('stitching', 'assembly', 'stf'):

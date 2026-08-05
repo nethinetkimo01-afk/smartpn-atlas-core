@@ -7,12 +7,15 @@
 ```
 QUEUE_STATE=RUNNING
 QUEUE_NAME=差異表修復隊列（中樞 2026-08-05 裁定；接續隊列 I）
-ITEM=F-124+F-125（中樞 2026-08-05 更正兩條：T-1 期望值 ／ 成型主區＋水蜘蛛）
+ITEM=D-3（同材共裁分區新建，裁斷頁籤 type G／14 欄）
 STATUS=DONE
-EVIDENCE_SHA=<F124125>         # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
-NEXT_ITEM=D-3（同材共裁分區新建，裁斷頁籤，14 欄照 IE_SPEC.csv 結構 E）
+EVIDENCE_SHA=<D3>              # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
+NEXT_ITEM=D-4（post 動態化，鍵=model_id+segment+zone，照 SPEC_S1_POST_DYNAMIC.md；方案寫進 PENDING_RULINGS 後【自行執行】不等中樞）
 BLOCKED_BY=—
-QUEUE_ORDER=D-1✅→D-2✅→D-5+D-6✅→F-124+F-125✅→D-3→D-4(post 動態化，鍵=model_id+segment+zone，方案自行執行不等中樞)→T-1 一組數據建滿實測(七幕)→I-B1 越文(zh/en/vi)→I-G 截圖→I-H 出包
+QUEUE_ORDER=D-1✅→D-2✅→D-5+D-6✅→F-124+F-125✅→D-3✅→D-4(post 動態化，鍵=model_id+segment+zone，方案自行執行不等中樞)→T-1 一組數據建滿實測(七幕)→I-B1 越文(zh/en/vi)→I-G 截圖→I-H 出包
+D3_EVIDENCE=test_d3_gongcai_zone.py 12綠/0紅 exit0；紅向 7綠/5紅→還原12/0（sha256 逐位元同）；
+            ★真點：test_f047_correctness_gate c-3b 實得「同材共裁:14」欄、整頁 9 張 table.zt（本尊 ie_model_edit.html 資料驅動，未改該檔一行）；
+            零回歸 f047_correctness_gate 44/0・f047_post_ops_in_zone 25/0・m032 19/0・c007c_system_flow 25/0・f051 26/0・foundation_lock_audit 少的條目0・d1_failloud 7/0
 BLOCKED_ITEMS=—                # ★中樞 2026-08-05 解鎖：I-G 完成後【不停下等中樞審】直接執行 I-H；
                                #   包內 README 須寫明「截圖未經中樞審查」並附截圖清單。授權入帳＝PENDING_RULINGS PR-114
 OTHER_LINE=D:\smartpn-wt-bianzhi（編制表線 **維持全停，本線不接任何編制表工作**）

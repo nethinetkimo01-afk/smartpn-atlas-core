@@ -262,9 +262,20 @@ def main():
                '實得 %d 處／分區表 %d 張' % (len(pt_th), zt_n))
             # ★c-3 原本是 `len(allnames) > 0` —— 那是弱斷言：整頁只要畫出一個表頭格就綠，
             #   分區塌成一個、欄群整組不見都驗不出來。改成**逐分區驗實際內容**。
+            # ★★D-3（中樞 2026-08-05）：裁斷段新增第 9 個分區「同材共裁」→ 期望值 8 → 9。
+            #   ★但**不寫死 9**（R25：手寫快照會腐爛——這一行寫死 8 就是這樣當場腐爛的）。
+            #   改成**從 `CUTTING_ZONES_SPEC` 機械取得**：分區清單怎麼變，期望值就怎麼變。
+            #   ★這不是放寬（D-32／R17）：判準仍是「**逐張數，數量必須完全相符**」，
+            #     分區塌成一個、少一個、多一個照樣判紅；變的只是「該有幾個」的來源
+            #     —— 從**我手打的數字**換成**系統的分區定版**。
+            import importlib
+            _dbmod = importlib.import_module('database')
+            want_zt = len(_dbmod.CUTTING_ZONES_SPEC)
             zt_cnt = pg.locator('table.zt').count()
-            ck('c-3 整頁分區表數 ＝ 8（裁斷段八分區，不是「有就好」）',
-               zt_cnt == 8, '實得 %d 張 table.zt' % zt_cnt)
+            ck('c-3 ★整頁分區表數 ＝ len(CUTTING_ZONES_SPEC)（逐張數，不是「有就好」）',
+               zt_cnt == want_zt,
+               '實得 %d 張 table.zt／分區定版 %d 個（%s）'
+               % (zt_cnt, want_zt, '、'.join(_dbmod.CUTTING_ZONES_SPEC)))
             # 逐分區各自數一次，加總必須等於整頁掃到的表頭格數（跨層一致，沒有分區被漏掃）
             per_zone = pg.eval_on_selector_all(
                 'table.zt',

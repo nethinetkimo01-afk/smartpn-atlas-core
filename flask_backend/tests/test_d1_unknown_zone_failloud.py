@@ -36,8 +36,16 @@ FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB_PY = os.path.join(FB, 'database.py')
 R = []
 
-# 中樞規格表列了、但系統沒有的三個（本輪實得）
-GHOST = [('cutting', '同材共裁'), ('stf', '贴大底'), ('stitching', '折邊')]
+# 中樞規格表列了、但系統沒有的分區（本輪實得）
+# ★★D-3（中樞 2026-08-05）：`('cutting','同材共裁')` **已從本清單移除** ——
+#   它不再是 GHOST，D-3 已把它**真的建出來**（type G／14 欄，見 test_d3_gongcai_zone.py）。
+#   ★這是「**依裁定更新期望值**」不是放寬判準（D-32／R17）：
+#     判準仍是「系統沒有的分區必須回 None」，一字未改；
+#     變的是**哪些分區屬於「系統沒有」** —— 同材共裁現在系統真的有了，
+#     繼續把它當 GHOST 才是錯的（會要求一個真實存在的分區回 None）。
+#   ★反向保護：它現在由 `test_d3_gongcai_zone.py` 的 G-2／G-3 守著
+#     （known_zone 必須 True、必須回 14 欄），**不是沒人管了**。
+GHOST = [('stf', '贴大底'), ('stitching', '折邊')]
 # 過去被當成「通用探針」的捏造名 —— 它們也必須是 None
 FAKE = [('stitching', '針車A'), ('assembly', 'X'), ('stf', '成型A')]
 # 真實存在的分區，欄數必須照舊
@@ -146,7 +154,12 @@ def main():
         #   ★這不是把斷言改成遷就實作（D-32／R17）——判準從「指名」變成
         #   「**指名 ＋ 整串純 ASCII**」，**多一條約束、少零條**，且新增的 T-4b
         #   正是原本沒守住的那個性質。舊寫法連「名字讀不出來」都判不出來。
-        esc = ascii('同材共裁')[1:-1]          # → 同材共裁
+        # ★★R25：先前這裡寫死 `ascii('同材共裁')` —— **手寫快照，而它當場就腐爛了**：
+        #   D-3 把同材共裁建出來之後它不再是 GHOST，不會再出現在告警裡，
+        #   於是這條斷言在「修復完全正常」的情況下轉紅（假紅）。
+        #   改成**從 GHOST 清單機械取得**：清單怎麼變，探針就怎麼變，不會再腐爛。
+        probe_zone = GHOST[0][1]
+        esc = ascii(probe_zone)[1:-1]
         ck('T-4a ★未知分區有**指名**的 stderr 告警（逸出碼可逆回原名，fail-loud 不是靜默）',
            'UNKNOWN ZONE' in (err or '') and esc in (err or ''),
            'stderr 片段：%r' % (err or '')[:120])

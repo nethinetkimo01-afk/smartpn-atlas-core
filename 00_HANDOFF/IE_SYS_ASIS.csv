@@ -80,7 +80,20 @@
 裁斷,轉印,3,standard_time,公式,"裁斷機: 3600/cut_per_hour/layers_per_cut*qty_per_pair/interlock_cut ; 針車,成型,STF: normal_time*(1+allowance_pct/100) ; 其餘裁斷區: 取 ie_process.standard_time 存值","database.py::row_std(row, segment, zone)；存值來源 ie_process.standard_time",完整精度,三套算法依分區分派（F-022）；真庫 1 列
 裁斷,轉印,4,production_target,公式,3600.0/float(st)   # st=row_std() 結果；st 為 None 或 0 → None,database.py::ie_row_derive()（不落庫，讀取時算）,完整精度,F-104 恢復；F-105 無標時的列一律 None，不除以 0、不填 0；真庫 1 列
 裁斷,轉印,5,theory_operators,公式,st/(3600.0/_coerce_eolr(eolr))   # st 同上,database.py::ie_row_derive()（不落庫）,完整精度,eolr 來自 model_ie_process.eolr 或呼叫端傳入；真庫 1 列
-裁斷,同材共裁,1,(整個分區缺),MISSING,,,,★系統**沒有這個分區**：真庫 0 列、CUTTING_ZONE_TYPE/ZONES_FALLBACK 也沒有。
+裁斷,同材共裁,1,seq,手工,,ie_process.seq WHERE header_id=? AND segment=? AND zone=?,整數,★D-3 新建（type G，14 欄）。真庫 0 列（結構已建、尚無資料）。序號語意待裁 PR-116-4
+裁斷,同材共裁,2,mat_cat,手工,,ie_process.mat_cat WHERE header_id=? AND segment=? AND zone=?,文字,★D-3 新建。出處 IE_SPEC.md §二 B
+裁斷,同材共裁,3,part_name,手工,,ie_process.part_name WHERE header_id=? AND segment=? AND zone=?,文字,★D-3 新建。出處 IE_SPEC.md §二 D
+裁斷,同材共裁,4,interlock_cut,下拉,,INTERLOCK_OPTIONS（前端常數）；值存回 ie_process.interlock_cut,整數,★D-3 新建。出處 F-023
+裁斷,同材共裁,5,layers_per_cut,手工,,ie_process.layers_per_cut WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),★D-3 新建。出處 IE_SPEC.md §二 E
+裁斷,同材共裁,6,qty_per_pair,手工,,ie_process.qty_per_pair WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),★D-3 新建。出處 IE_SPEC.md §二 F
+裁斷,同材共裁,7,cut_per_hour,手工,,ie_process.cut_per_hour WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),★D-3 新建。出處 IE_SPEC.md §二 G
+裁斷,同材共裁,8,normal_time,衍生,=3600/cut_per_hour/layers_per_cut*qty_per_pair/interlock_cut,database.py::row_std 分支 zone=='同材共裁' 第一步,完整精度(REAL),★D-3 新建。出處 IE_SPEC.md §二 H（裁斷刀數公式）。灰底鎖死
+裁斷,同材共裁,9,allowance_pct,手工,,ie_process.allowance_pct；空白時預設 10（DEFAULT_ALLOWANCE_PCT）,完整精度(REAL),★D-3 新建。出處 IE_SPEC.md §二 I。守衛 G-7 釘「0% 與 20% 必須算出不同值」防死欄
+裁斷,同材共裁,10,standard_time,衍生,=normal_time*(1+allowance_pct/100),database.py::row_std 分支 zone=='同材共裁' 第二步,完整精度(REAL),★D-3 新建。出處 F-004。★與 type A 的差別：A 一步、G 兩步。灰底鎖死
+裁斷,同材共裁,11,production_target,衍生,=3600/standard_time,database.py::ie_row_derive,完整精度(REAL),★D-3 新建。出處 F-104。標時為 0/None 時一律 None（F-105，不得除以 0、不得填 0 頂替）。灰底鎖死
+裁斷,同材共裁,12,theory_operators,衍生,=standard_time/(3600/EOLR),database.py::ie_row_derive,完整精度(REAL),★D-3 新建。出處 F-004。灰底鎖死
+裁斷,同材共裁,13,actual_operators,人工可調,,ie_process.actual_operators,完整精度(REAL),★D-3 新建。出處 F-004 第三類（唯一可手改的衍生位）
+裁斷,同材共裁,14,machine,手工,,ie_process.machine WHERE header_id=? AND segment=? AND zone=?,文字,★D-3 新建。出處 F-003 机器名称
 裁斷,水蜘蛛,1,process_name,手工,,ie_process.process_name WHERE header_id=? AND segment=? AND zone=?,文字,中文工序名；越文另存 ie_process.process_name_vi；真庫 11 列；★中樞規格表未列此分區，系統真庫有 11 列
 裁斷,水蜘蛛,2,actual_operators,手工,,ie_process.actual_operators WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),人工判斷欄（F-004 第三類）；真庫 11 列；★中樞規格表未列此分區，系統真庫有 11 列
 裁斷,_summary,1,(無欄位定義),UNKNOWN,,,,未查：get_zone_cols 回 None（_summary 是彙總不是分區）；真庫 2 列
