@@ -179,17 +179,17 @@ def main():
     CUTHEAD = {           # type: (分區樣本, 地基版欄位清單)
         'A': ('裁斷機', ['mat_cat', 'part_name', 'interlock_cut', 'layers_per_cut',
                         'qty_per_pair', 'cut_per_hour', 'standard_time',
-                        'theory_operators', 'actual_operators']),
+                        'production_target', 'theory_operators', 'actual_operators']),
         'C': ('ATOM', ['mat_cat', 'part_name', 'layers_per_cut', 'qty_per_pair',
                        'standard_time',
-                       'theory_operators', 'actual_operators']),
+                       'production_target', 'theory_operators', 'actual_operators']),
         'D': ('YINGHUI', ['mat_cat', 'part_name', 'layers_per_cut', 'qty_per_pair',
                           'standard_time',
-                          'theory_operators', 'actual_operators']),
+                          'production_target', 'theory_operators', 'actual_operators']),
         'M': ('裁斷手工', ['process_name', 'standard_time',
-                          'theory_operators', 'actual_operators']),
+                          'production_target', 'theory_operators', 'actual_operators']),
         'E': ('移印', ['mat_cat', 'part_name', 'standard_time',
-                      'theory_operators']),
+                      'production_target', 'theory_operators']),
     }
     bad24 = []
     for ty, (zone, want) in sorted(CUTHEAD.items()):
@@ -205,11 +205,11 @@ def main():
     n_sew = len(db.get_zone_cols('stitching', '針車A'))
     if n_ws != 2:
         bad24.append('水蜘蛛 地基2欄/現版%d欄' % n_ws)
-    if n_sew != 7:      # ★F-073：8→7（生産目標移出）
-        bad24.append('針車 地基7欄/現版%d欄' % n_sew)
+    if n_sew != 8:      # ★F-104：7→8（生産目標恢復）
+        bad24.append('針車 地基8欄/現版%d欄' % n_sew)
     rec('F-024', 'MECH', not bad24,
-        ('五 type 逐欄對上 _cutHead 原碼＋F-073 移除生産目標（A9/C7/D7/M4/E4）'
-         '+水蜘蛛2+針車7'
+        ('五 type 逐欄對上 _cutHead 原碼＋F-104 恢復生産目標（A10/C8/D8/M5/E5）'
+         '+水蜘蛛2+針車8'
          if not bad24 else '；'.join(bad24)))
 
     # ── F-073 IE 表全部段、全部分區「生産目標」出現次數 ＝ 0 ────────────────────
@@ -230,11 +230,26 @@ def main():
         for _p in (db.post_fields_of(_ty) or []):
             if 'production_target' in str(_p):
                 pt_hits.append('post/%s/%s' % (_ty, _p))
-    rec('F-073', 'MECH', not pt_hits,
-        ('IE 表全部段全部分區「生産目標」出現次數 ＝ 0'
-         '（枚舉 %d 個裁斷分區 ＋ 4 段 ＋ 6 個 type 的 post 欄群，零命中）'
-         % len(db.CUTTING_ZONE_TYPE)
-         if not pt_hits else '★該欄仍出現在 %d 處：%s' % (len(pt_hits), '、'.join(pt_hits))))
+    # ★★F-104（Jim 2026-08-05）：本條**整個反轉**。F-049／F-073 均作廢 →
+    #   期望從「出現次數 ＝ 0」變成「**每一個該有的分區都要有**」，讓它消失必紅。
+    #   ★水蜘蛛**刻意排除**：F-105 —— 那類列無正常時間、無標準時間、**無生產目標**，
+    #     只有人數。把它算進「該有」會逼出一個結構上不該存在的欄。
+    pt_missing = []
+    for _z in db.CUTTING_ZONE_TYPE:
+        if 'production_target' not in (db.get_zone_cols('cutting', _z) or []):
+            pt_missing.append('cutting/%s' % _z)
+    for _seg in ('cutting', 'stitching', 'assembly', 'stf'):
+        for _z in ('針車A', 'X', '成型A'):
+            if 'production_target' not in (db.get_zone_cols(_seg, _z) or []):
+                pt_missing.append('%s/%s' % (_seg, _z))
+    ws_cols = db.get_zone_cols('cutting', db.WATER_SPIDER) or []
+    ws_bad = 'production_target' in ws_cols      # F-105：水蜘蛛不該有
+    rec('F-104', 'MECH', bool(pt_hits) and not pt_missing and not ws_bad,
+        ('IE 表全部段全部分區都有「生産目標」（枚舉 %d 個裁斷分區 ＋ 4 段，命中 %d 處、零缺漏）'
+         '；水蜘蛛依 F-105 不含此欄 ✓' % (len(db.CUTTING_ZONE_TYPE), len(pt_hits))
+         if (pt_hits and not pt_missing and not ws_bad)
+         else '★缺漏 %d 處：%s%s' % (len(pt_missing), '、'.join(pt_missing),
+                                    '；★水蜘蛛不該有卻有' if ws_bad else '')))
 
     # F-025 dblclick 只准綁 td.mk
     lst = open(os.path.join(os.path.dirname(FB), 'ie_list.html'), encoding='utf-8').read()

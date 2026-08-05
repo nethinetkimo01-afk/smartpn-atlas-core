@@ -2112,29 +2112,39 @@ def get_zone_cols(segment, zone):
         #     只是 IE 表不再顯示、不再吃它。
         #   欄數：A10→**A9** / C8→**C7** / D8→**D7** / M5→**M4** / E5→**E4**；
         #        針車,成型,STF 8→**7**。（＝回到 F-072 之前的值）
+        # ★★F-104（Jim 2026-08-05）：**生産目標欄恢復到全部段、全部分區**。
+        #   F-049（裁斷段沒有這一欄）與 F-073（全面移除）**均作廢**
+        #   → F-073 之前的 **F-072「裁斷四分區一律補回生産目標欄」隨之復活**。
+        #   公式改為 **3600 ÷ 標準時間**（工序層、永不變、灰底衍生），
+        #   **不是** F-051 那版的「讀排程表 per_hour_output」——
+        #   排程表的小時排量是**訂單層、每月變**，兩者不同層、並存、不互相取代。
+        #   欄數回到：A9→**A10** / C7→**C8** / D7→**D8** / M4→**M5** / E4→**E5**；
+        #            針車,成型,STF 7→**8**。
         ty = CUTTING_ZONE_TYPE.get(zone, 'A')
         if ty == 'A':
             # _cutHead type A（Task H-1：連刀在層數左邊）
             return ['mat_cat', 'part_name', 'interlock_cut', 'layers_per_cut',
                     'qty_per_pair', 'cut_per_hour', 'standard_time',
-                    'theory_operators', 'actual_operators']
+                    'production_target', 'theory_operators', 'actual_operators']
         if ty in ('B', 'C', 'D'):
             # _cutHead 的 CV/CE/CZ 欄組（無連刀、無刀數/H）
             return ['mat_cat', 'part_name', 'layers_per_cut', 'qty_per_pair',
                     'standard_time',
-                    'theory_operators', 'actual_operators']
+                    'production_target', 'theory_operators', 'actual_operators']
         if ty == 'M':
-            # _cutHead type M 裁斷手工：流程名稱｜標時(手工)｜理論人數(公式)｜要求人數
+            # _cutHead type M 裁斷手工：流程名稱｜標時(手工)｜生産目標｜理論人數(公式)｜要求人數
             return ['process_name', 'standard_time',
-                    'theory_operators', 'actual_operators']
-        # _cutHead 的 else 分支＝type E（移印/轉印）：材料類別｜部件名稱｜標時｜理論人數
+                    'production_target', 'theory_operators', 'actual_operators']
+        # _cutHead 的 else 分支＝type E（移印/轉印）：材料類別｜部件名稱｜標時｜生産目標｜理論人數
         return ['mat_cat', 'part_name', 'standard_time',
-                'theory_operators']
+                'production_target', 'theory_operators']
     # Task L：STF 段欄位組與 assembly 完全一致（不另立 STF 版本）——地基版原註
     if segment in ('stitching', 'assembly', 'stf'):
         return ['process_name', 'equipment_type', 'normal_time', 'allowance_pct',
-                'standard_time', 'theory_operators', 'actual_operators']
-    return ['process_name', 'standard_time', 'theory_operators', 'actual_operators']
+                'standard_time', 'production_target',
+                'theory_operators', 'actual_operators']
+    return ['process_name', 'standard_time', 'production_target',
+            'theory_operators', 'actual_operators']
 
 
 def row_std(row, segment, zone):
@@ -2234,12 +2244,23 @@ def ie_row_derive(row, eolr, segment=None, zone=None):
         # 舊呼叫端沒有分區資訊時維持原行為（針車那條），不改變既有語意。
         ap_eff = DEFAULT_ALLOWANCE_PCT if ap is None else float(ap)
         st = float(nt) * (1.0 + ap_eff / 100.0)
-    # ★F-073（Jim 2026-08-04）：生産目標**整個從 IE 表移除**（月度資料不進地基側），
-    #   連「鍵保留但永遠 None」都不留 —— 留著鍵，下一個人就會再把值填回去。
-    #   真值仍由 `production_target_for_model()` 供**編制表側**使用。
-    out = {'standard_time_calc': st, 'theory_operators': None}
+    # ★★F-104（Jim 2026-08-05）：**生産目標欄恢復**，公式 ＝ `3600 ÷ 標準時間`。
+    #   F-049（裁斷段沒有這一欄）與 F-073（全面移除）**均作廢**
+    #   —— 六份真檔逐字確認：Stitching／Assembly／STF 各分頁**皆有**「生产目标」欄。
+    #   ★它是**工序層、永不變**的衍生欄（灰底鎖死）；
+    #     排程表的「小時排量」是**訂單層、每月變**，兩者**不同層、並存、不互相取代**
+    #     （後者仍由 `production_target_for_model()` 供編制表側使用，本函式不碰）。
+    #
+    # ★F-105：**沒有標時的列**（水蜘蛛等，真庫實得四段共 515 列＋其他分區 60 列）
+    #   —— `st is None` 或 `st == 0` 時 `production_target` 一律 **None**，
+    #   **不得除以 0、不得填 0 頂替**。填 0 會讓那一列在段合計裡看起來「有值但為零」，
+    #   而它真正的語意是「這一列沒有標時這回事」。
+    out = {'standard_time_calc': st, 'theory_operators': None,
+           'production_target': None}
     if st is not None:
         out['theory_operators'] = st / (3600.0 / _coerce_eolr(eolr))
+        if st:                       # 非 0 才算；0 或 None 一律留 None（F-105）
+            out['production_target'] = 3600.0 / float(st)
     return out
 
 

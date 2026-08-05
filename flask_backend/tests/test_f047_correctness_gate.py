@@ -230,7 +230,10 @@ def main():
             #   ★這是**依裁定更新期望值，不是把斷言放寬**：欄名是整頁逐欄枚舉出來比對的，
             #     少一欄（例如 post 實際人數欄不見了）照樣判紅；
             #     另加 c-1b 直接驗「生産目標」欄名出現次數 ＝ 0 —— 加回去必紅。
-            for zname, want in (('裁斷機', 28), ('ATOM', 8), ('YINGHUI', 14)):
+            # ★★F-104（Jim 2026-08-05）：生産目標**恢復** → 各 **+1**，回到 29/9/15。
+            #   （F-073 把它們砍成 28/8/14；F-073 與 F-049 均作廢，F-072 隨之復活。）
+            #   ★欄名仍是**逐欄枚舉比對**，少一欄照樣判紅 —— 改的是期望值，不是判準。
+            for zname, want in (('裁斷機', 29), ('ATOM', 9), ('YINGHUI', 15)):
                 names = pg.eval_on_selector_all(
                     'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zname,
                     "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
@@ -245,10 +248,18 @@ def main():
                 "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
             # ★c-1b（F-073 驗收原文）：**整頁**「生産目標」欄名出現次數 ＝ 0。
             #   不點名分區、不抽樣 —— 掃全部 table.zt 的表頭；加回**任何一個分區**必紅。
+            # ★★F-104（Jim 2026-08-05）：**本條整個反轉**。
+            #   F-073「全面移除」與 F-049「裁斷段沒有這一欄」**均作廢**——
+            #   六份真檔逐字確認 Stitching／Assembly／STF 各分頁**皆有**「生产目标」欄。
+            #   ∴ 期望從「＝0」改成「**每一張 table.zt 都要有**」，
+            #   **紅向 ＝ 讓它消失必紅**（F-104 明列的紅向）。
+            #   ★這是**依裁定更新期望值**，不是放寬：門檻從「0 個」變成「一個都不能少」，
+            #     少任何一個分區照樣判紅。
             pt_th = [n for n in allnames if '生産目標' in n or '生產目標' in n]
-            ck('c-1b ★整頁「生産目標」欄名出現次數 ＝ 0（F-073；加回去必紅）',
-               len(pt_th) == 0,
-               '實得 %d 處%s' % (len(pt_th), ('：' + '／'.join(pt_th)) if pt_th else ''))
+            zt_n = pg.locator('table.zt').count()
+            ck('c-1b ★★整頁每一張分區表都有「生産目標」欄（F-104；讓它消失必紅）',
+               len(pt_th) == zt_n and zt_n > 0,
+               '實得 %d 處／分區表 %d 張' % (len(pt_th), zt_n))
             # ★c-3 原本是 `len(allnames) > 0` —— 那是弱斷言：整頁只要畫出一個表頭格就綠，
             #   分區塌成一個、欄群整組不見都驗不出來。改成**逐分區驗實際內容**。
             zt_cnt = pg.locator('table.zt').count()

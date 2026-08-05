@@ -160,7 +160,7 @@ def main():
             #   回到 28/8/14（F-072 那次 +1 整條失效）。
             #   ★這是依裁定更新期望值，不是放寬：欄數是逐欄枚舉出來的，
             #     少一欄多一欄都判紅；另有 M-1c 直接驗該欄名出現次數 ＝ 0。
-            for zname, want in (('裁斷機', 28), ('ATOM', 8), ('YINGHUI', 14)):
+            for zname, want in (('裁斷機', 29), ('ATOM', 9), ('YINGHUI', 15)):
                 names = pg.eval_on_selector_all(
                     'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zname,
                     "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")

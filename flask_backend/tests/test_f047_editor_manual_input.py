@@ -323,8 +323,8 @@ def main():
             for label, forbidden in EXP_TGT_FORBIDDEN.items():
                 goto_seg(SEG_OF[label]); z, s = ROW_ZONE[label]
                 loc = pg.locator(cell(z, s, 'tg-out'))
-                ck('TGT-%s ★生産目標格出現次數 ＝ 0（F-073；加回去必紅）' % label,
-                   loc.count() == 0, '該欄在畫面上出現次數 %d' % loc.count())
+                ck('TGT-%s ★★生産目標格出現次數 ＝ 1（F-104；讓它消失必紅）' % label,
+                   loc.count() == 1, '該欄在畫面上出現次數 %d' % loc.count())
                 row_vals = pg.eval_on_selector_all(
                     'tr[data-zone="%s"][data-seq="%d"] input' % (z, s),
                     "els => els.map(e => (e.value||'').trim())")

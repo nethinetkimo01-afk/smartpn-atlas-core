@@ -167,21 +167,28 @@ def main():
             url = base + '/ie-edit?model_id=%d&eolr=%d&segment=cutting' % (MID, EOLR)
             pg.goto(url, wait_until='networkidle'); pg.wait_for_timeout(1600)
 
-            # ════ T-1 四個分區欄組都【沒有】生産目標 ════
-            print('\n-- T-1 裁斷四個分區欄組都【沒有】「生産目標」欄（F-073）--')
+            # ════ T-1 四個分區欄組都【有】生産目標（★F-104 整組反轉）════
+            #
+            # ★★F-104（Jim 2026-08-05）：**F-049 與 F-073 均作廢**。
+            #   六份真檔逐字確認：IE 表 Stitching／Assembly／STF 各分頁**皆有**「生产目标」欄；
+            #   F-073 之前的 F-072「裁斷四分區一律補回」隨之復活。
+            #   ∴ 本段從「**沒有**必綠」整組翻成「**沒有**必紅」。
+            #   ★這是**依裁定更新期望值**，不是放寬判準：欄名仍逐欄枚舉比對、
+            #     欄數仍精確比對，少一欄照樣紅；且新增 T-2d 逐格驗公式（判準比先前**更嚴**）。
+            print('\n-- T-1 裁斷四個分區欄組都【有】「生産目標」欄（F-104）--')
             #  type A 裁斷機／type C ATOM／type M 裁斷手工／type E 移印
-            # 欄數 ＝ 1(序號) + cols；裁斷機另加 6 組 post × 3。★F-073 各 −1（回到 F-072 之前）
-            for zname, ty, want in (('裁斷機', 'A', 28), ('ATOM', 'C', 8),
-                                    ('裁斷手工', 'M', 5), ('移印', 'E', 5)):
+            # 欄數 ＝ 1(序號) + cols；裁斷機另加 6 組 post × 3。★F-104 各 +1（回到 F-073 之前）
+            for zname, ty, want in (('裁斷機', 'A', 29), ('ATOM', 'C', 9),
+                                    ('裁斷手工', 'M', 6), ('移印', 'E', 6)):
                 names = pg.eval_on_selector_all(
                     'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zname,
                     "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
-                ck('T-1 %s（type %s）★沒有「生産目標」欄' % (zname, ty),
-                   '生産目標' not in names and '生產目標' not in names,
+                ck('T-1 %s（type %s）★★有「生産目標」欄（讓它消失必紅）' % (zname, ty),
+                   ('生産目標' in names) or ('生產目標' in names),
                    '實得 %d 欄：%s' % (len(names), '｜'.join(n or '(序號)' for n in names)))
-                ck('T-1b %s 欄數 = %d（F-073 後 −1）' % (zname, want), len(names) == want,
+                ck('T-1b %s 欄數 = %d（F-104 後 +1）' % (zname, want), len(names) == want,
                    '實得 %d' % len(names))
-            shot(pg, 'f073_T1_裁斷四分區都沒有生産目標')
+            shot(pg, 'f104_T1_裁斷四分區都有生産目標')
 
             # ════ T-2 填源頭欄、標時算得出來（前提自證）→ 整頁該欄 0 次 ════
             print('\n-- T-2 前提自證（標時真的算得出來）→ 整頁「生産目標」0 次 --')
@@ -192,23 +199,26 @@ def main():
             # ★前提自證：標時算不出來的話，下面「沒有生産目標」是空測（本來就沒東西可算）
             ck('T-2a 標時算得出來（前提自證，否則 T-2b~T-2d 是空測）',
                abs(float(st) - 36.0) < 1e-9, '標時實得 %r（期望 36）' % st)
-            n_tg = pg.locator('input.tg-out').count()
+            n_tg = pg.locator('.tg-out').count()
             body_txt = pg.locator('body').inner_text()
-            ck('T-2b ★整頁 input.tg-out 格數 ＝ 0', n_tg == 0, '實得 %d 格' % n_tg)
-            ck('T-2c ★整頁看不到「生産目標」字樣（含繁簡兩種寫法）',
-               ('生産目標' not in body_txt) and ('生產目標' not in body_txt),
+            ck('T-2b ★★整頁「生産目標」格數 > 0（讓它消失必紅）', n_tg > 0, '實得 %d 格' % n_tg)
+            ck('T-2c ★★整頁看得到「生産目標」字樣（F-104）',
+               ('生産目標' in body_txt) or ('生產目標' in body_txt),
                '整頁文字長度 %d' % len(body_txt))
-            # ★這條專治「舊公式偷偷跑回來」：3600÷36 ＝ 100 不得出現在該列任何一格
-            row_vals = pg.eval_on_selector_all(
-                'tr[data-zone="裁斷機"][data-seq="1"] input',
-                "els => els.map(e => (e.value||'').trim())")
-            ck('T-2d ★★舊公式 3600÷36 ＝ %s 不出現在該列任何一格' % OLD_FORMULA,
-               all(v not in (str(OLD_FORMULA), '100', '100.0') for v in row_vals),
-               '該列各格實得 %s' % row_vals)
-            ck('T-2e ★「為什麼是 —」的說明元素 #ptnote 也不存在（欄沒了，說明也不留）',
-               pg.locator('#ptnote').count() == 0,
-               '#ptnote 實得 %d 個' % pg.locator('#ptnote').count())
-            shot(pg, 'f073_T2_整頁無生産目標')
+            # ★★T-2d（F-104 的真正驗收，判準比 F-073 那版**更嚴**）：
+            #   生産目標 ＝ **3600 ÷ 標準時間**，逐格對側算。
+            #   本列標時 36 → 期望 3600÷36 ＝ **100**。
+            #   ★注意這與 F-073 那版的 T-2d 語意**完全相反**：
+            #     當時 100 是「舊公式偷跑回來」的證據；F-104 之後 **100 才是正確答案**。
+            tg_txt = pg.eval_on_selector_all(
+                'tr[data-zone="裁斷機"][data-seq="1"] .tg-out',
+                "els => els.map(e => (e.value !== undefined ? e.value : e.textContent || '').trim())")
+            want_tg = 3600.0 / float(st)
+            ok_tg = bool(tg_txt) and all(
+                abs(float(v) - want_tg) < 1e-6 for v in tg_txt if v not in ('', '—'))
+            ck('T-2d ★★生産目標 ＝ 3600 ÷ 標時（逐格對側算：3600÷%s ＝ %s）' % (st, want_tg),
+               ok_tg, '該列 tg 格實得 %s' % tg_txt)
+            shot(pg, 'f104_T2_整頁有生産目標')
             pg.click('#btn-save'); pg.wait_for_timeout(1600)
             ck('T-2f 存得下（後續重載才有列可對）', '已儲存' in pg.locator('#msg').inner_text(),
                '#msg 實得 %r' % pg.locator('#msg').inner_text())
@@ -256,11 +266,20 @@ def main():
             print('\n-- T-5 ★★取值鏈拿得到真值，IE 表【依然】一格都沒有 --')
             pg.reload(wait_until='networkidle'); pg.wait_for_timeout(1600)
             body2 = pg.locator('body').inner_text()
-            ck('T-5a ★★排程表已確認、取值鏈 ＝ %s，但 IE 表整頁仍 0 次'
-               '（值存在 ≠ 該漏進 IE 表 —— 這條是 F-073 的真牙齒）' % PHO,
-               pg.locator('input.tg-out').count() == 0
-               and '生産目標' not in body2 and '生產目標' not in body2,
-               'input.tg-out=%d 格' % pg.locator('input.tg-out').count())
+            # ★★F-104 反轉後這條**更有牙齒**：IE 表現在**有**生産目標欄了，
+            #   但它的值必須是 **3600÷標時（工序層）**，
+            #   **絕不能等於排程表的小時排量（訂單層、每月變）**。
+            #   F-104 原文：「兩者並存，**不互相取代**」。
+            #   ∴ 從「整頁 0 次」改成「有欄，但**沒有任何一格等於排程表那個值**」。
+            tg_all = pg.eval_on_selector_all(
+                '.tg-out',
+                "els => els.map(e => (e.value !== undefined ? e.value : e.textContent || '').trim())")
+            leaked = [v for v in tg_all
+                      if v not in ('', '—') and abs(float(v) - float(PHO)) < 1e-6]
+            ck('T-5a ★★排程表取值 ＝ %s；IE 表有生産目標欄，但**沒有任何一格等於它**'
+               '（兩層並存、不互相取代 —— F-104 的真牙齒）' % PHO,
+               len(tg_all) > 0 and not leaked,
+               'tg 格數 %d／等於排程表值的 %d 格' % (len(tg_all), len(leaked)))
             ck('T-5b ★重載後該列的值也沒有冒出 %s' % PHO,
                str(PHO) not in [v.strip() for v in pg.eval_on_selector_all(
                    'tr[data-zone="裁斷機"][data-seq="1"] input',
@@ -292,8 +311,8 @@ def main():
             rows_n = pg.locator('tr[data-zone="裁斷機"][data-seq]').count()
             ck('T-7a 重載後列還在（前提自證，否則 T-7b 是空測）', rows_n >= 1,
                '裁斷機列數 %d' % rows_n)
-            ck('T-7b ★重載後裁斷機欄數仍 = 28 且仍無「生産目標」',
-               len(names_a) == 28 and '生産目標' not in names_a,
+            ck('T-7b ★重載後裁斷機欄數仍 = 29 且仍**有**「生産目標」（F-104）',
+               len(names_a) == 29 and (('生産目標' in names_a) or ('生產目標' in names_a)),
                '實得 %d 欄：%s' % (len(names_a), '｜'.join(n or '(序號)' for n in names_a)))
             ck('T-8 全程 0 個 JS 例外', not errs,
                ('例外：' + '／'.join(errs[:3])) if errs else '0 個')

@@ -189,9 +189,11 @@ const COL_META = {
   machine_qty:      {t:'機器數量',      k:'src',  w:78},
   remark:           {t:'備註',          k:'src',  w:110},
   standard_time:    {t:'標準時間',      k:'der',  w:96},
-  // ★F-073（Jim 2026-08-04）：`production_target`（生産目標）**整個從本表移除** ——
-  //   它是排程表每月給的**月度資料**，而 IE 表是地基永不變（F-062）；放進來＝地基污染。
-  //   ★連 COL_META 的定義都不留：留著定義，後端哪天回傳這個鍵，畫面就會自己把欄畫回來。
+  // ★★F-104（Jim 2026-08-05）：`production_target`（生産目標）**恢復**。
+  //   F-049 與 F-073 均作廢 —— 六份真檔逐字確認：Stitching／Assembly／STF 各分頁皆有此欄。
+  //   ★`k:'der'`：它是**衍生欄**（＝3600÷標準時間，工序層、永不變）→ **灰底鎖死不可手改**（D-25）。
+  //   ★**不是取值欄**：排程表的「小時排量」是訂單層、每月變，與本欄不同層、並存、不互相取代。
+  production_target: {t:'生産目標',      k:'der',  w:92},
   theory_operators: {t:'理論人數',      k:'der',  w:92},
   actual_operators: {t:'實際人數',      k:'man',  w:92},   // 人工判斷欄
 };
@@ -204,7 +206,10 @@ const SRC_CLASS = {normal_time:'nt', allowance_pct:'ap', actual_operators:'ac',
 // ★F-073：取值欄（`VAL_CLASS` / `tg-out`）整組移除 —— IE 表側已無任何「值取自另一張表」的欄。
 //   k:'val' 這個型別在本表不再有任何成員；哪天真的又有取值欄，連同它的來源一起重新設計，
 //   不要沿用這條已被裁掉的路。
-const DER_CLASS = {standard_time:'st-out', theory_operators:'th-out'};
+// ★F-104：生産目標回到衍生欄家族（灰底鎖死）。`tg-out` 這個 class 名沿用先前的，
+//   讓既有測試的選擇器（input.tg-out）直接對得上，不必兩邊各改一次。
+const DER_CLASS = {standard_time:'st-out', production_target:'tg-out',
+                   theory_operators:'th-out'};
 
 function srcInput(cls,z,s,val,ph,txt){
   return '<input class="'+cls+'" data-zone="'+esc(z)+'" data-seq="'+s+'" value="'+
