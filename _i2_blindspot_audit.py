@@ -41,7 +41,14 @@ SUITE = [
     ('ie_actual_chain',       os.path.join(TDIR, 'test_ie_actual_operators_chain.py')),
     ('no_update_button',      os.path.join(TDIR, 'test_no_update_button.py')),
     ('machine_type_dropdown', os.path.join(ROOT, 'test_machine_type_dropdown.py')),
+    # ★第二輪才加進來的**新守衛**（本次稽核的產出）：
+    #   第一輪跑的是上面 9 支「既有」測試，用來量盲區；
+    #   第二輪把它加進來，證明它抓得到那 9 支抓不到的東西。
+    ('i2_blindspot_guards',   os.path.join(TDIR, 'test_i2_blindspot_guards.py')),
 ]
+
+# `--fast`：只留「新守衛 ＋ 一支代表性的既有測試」做第二輪對照（省時，對照仍成立）
+FAST = {'i2_blindspot_guards', 'c2c_new_model'}
 
 # ── 六個注入（Jim 點名的四類；D-4 拆三個子形狀）─────────────────────────────
 #   (代號, 說明, 檔案, 找, 換)
@@ -112,9 +119,9 @@ def run_one(path):
     return code, round(time.time() - t0, 1)
 
 
-def run_suite(tag):
+def run_suite(tag, suite=None):
     out = {}
-    for name, path in SUITE:
+    for name, path in (suite if suite is not None else SUITE):
         if not os.path.exists(path):
             out[name] = None
             print('    %-24s (檔案不存在，略過並記名)' % name)
@@ -162,17 +169,20 @@ def main():
     if '--check' in sys.argv[1:]:
         return check_points()
     only = [a for a in sys.argv[1:] if not a.startswith('-')]
+    fast = '--fast' in sys.argv[1:]
+    suite = [(n, p) for n, p in SUITE if n in FAST] if fast else SUITE
     print('=' * 100)
-    print('測試架構盲區稽核：把缺陷注回去，看測試會不會紅')
+    print('測試架構盲區稽核：把缺陷注回去，看測試會不會紅%s'
+          % ('（--fast：新守衛 vs 一支代表性的既有測試）' if fast else ''))
     print('=' * 100)
     print('\n★本次跑的測試清單（明列，不做無聲截斷）：')
-    for name, path in SUITE:
+    for name, path in suite:
         print('   · %-24s %s' % (name, os.path.relpath(path, ROOT)))
 
     print('\n' + '-' * 100)
     print('【第 0 步】量基準（不注入）—— 有些測試本來就是紅的，不先量會把既有紅當成「有防護」')
     print('-' * 100)
-    base = run_suite('BASE')
+    base = run_suite('BASE', suite)
 
     results = []
     for code, desc, fname, find, repl in INJECTIONS:
@@ -190,7 +200,7 @@ def main():
             continue
         sha_before = sha256(p)
         try:
-            after = run_suite(code)
+            after = run_suite(code, suite)
         finally:
             with open(p, 'wb') as f:
                 f.write(orig)
