@@ -75,3 +75,7 @@ NIGHT_MASTER_PLAN_*.md
 # 稽核員原始回覆（執行期產物，供診斷用；D-21）
 .hub_audit_raw.txt
 .claude/
+
+# ★真實原檔一律 repo 外（D-01）：leak gate 讀不到 xlsx 內文，不可靠它把關
+00_HANDOFF/**/*.xlsx
+00_HANDOFF/*.xlsx
