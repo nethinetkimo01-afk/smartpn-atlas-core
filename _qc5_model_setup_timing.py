@@ -16,6 +16,9 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='repla
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FB = os.path.join(ROOT, 'flask_backend')
+# ★頁面內對話框的測試側回應器住在 flask_backend/tests（本檔在 repo 根，要自己補路徑）
+sys.path.insert(0, os.path.join(FB, 'tests'))
+import _atlas_dlg_helper as _dlg   # noqa: E402
 FIXTURE = (os.environ.get('ATLAS_FIXTURE_DB') or
            r'C:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db')
 WORK = os.environ.get('QC5_DIR') or (r'D:\atlas_model_timing')
@@ -138,10 +141,14 @@ try:
     with sync_playwright() as pw:
         br = pw.chromium.launch()
         pg = br.new_page(viewport={'width': 1600, 'height': 1000})
+        _dlg.install(pg)
         dialogs = []
-        # ★三個入口（新增鞋型／新增 Model／新增 ART）全都是 prompt 對話框 —— 照 bf 已驗過的
-        #   pattern：每個動作前先設好「這次 prompt 要回什麼」。
-        ans = {'v': ''}
+        # ★三個入口（新增鞋型／新增 Model／新增 ART）**中樞 2026-08-05 起已改成頁面內對話框**。
+        #   `pg.on('dialog')` 結構上再也不會被觸發 —— 保留它是為了當**反面證據**
+        #   （證明沒有任何原生對話框漏網）。真正的回應由 _atlas_dlg_helper 完成：
+        #   輪詢 #atlas-dlg → 填 window.__dlgAnswer → **真的 click 產品的 #atlas-dlg-ok**。
+        #   ★用法不變：每個動作前一樣先設好 `ans['v']`。
+        ans = _dlg.Answer(pg)
 
         def on_dialog(d):
             dialogs.append(d.message)

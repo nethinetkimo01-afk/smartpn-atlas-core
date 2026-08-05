@@ -13,7 +13,11 @@
  *   **不得只靠 page.on('dialog')**（那正是測不出來的原因）。
  *
  * API（全部回 Promise，呼叫端要 await）：
- *   AtlasDialog.prompt({title, label, value, placeholder, hint, validate}) -> string | null
+ *   AtlasDialog.prompt({title, label, value, placeholder, hint, validate, allowEmpty}) -> string | null
+ *     ★allowEmpty：預設 false（空值擋在框內）。**只給真的「選填」的欄位用**
+ *       —— 例如鎖定版備註，它原本就是 `prompt(...) || ''`，擋空會把選填改成必填。
+ *       ★注意「空字串」與「按取消」是兩件事：allowEmpty 時空值回 ''（照做，值為空），
+ *         取消一律回 null（不留痕）。呼叫端必須用 `=== null` 判取消，不可用 `!v`。
  *   AtlasDialog.confirm({title, message, okText, danger})                  -> boolean
  *   AtlasDialog.alert({title, message})                                    -> undefined
  *
@@ -111,7 +115,9 @@
         if (kind === 'alert') return done(undefined);
         if (!isPrompt) return done(true);
         var v = (inp.value || '').trim();
-        if (!v) return fail('請輸入內容');
+        /* ★選填欄位（allowEmpty）不擋空：擋了會把「選填」偷偷變成「必填」，
+           而呼叫端看到的是一個永遠填得出值的欄位，缺陷是安靜的。 */
+        if (!v && !o.allowEmpty) return fail('請輸入內容');
         if (typeof o.validate === 'function') {
           var e = o.validate(v);              // 回字串＝擋下並顯示理由；回 null/undefined＝放行
           if (e) return fail(e);

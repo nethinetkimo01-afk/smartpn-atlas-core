@@ -132,6 +132,11 @@ input[type=checkbox]{width:14px;height:14px;cursor:pointer}
 
 <div class="toast" id="toast"></div>
 
+<!-- ★頁面內對話框元件。**絕對路徑**：本頁同時掛 /allocation 與 /ie/cutting（兩段），
+     相對路徑在 /ie/cutting 下會解成 /ie/atlas_dialog.js → 轉址成 HTML。
+     ★勾選表側：本輪**只換對話框、不動任何邏輯**（Jim 令編制表 backlog）。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
+
 <script>
 const LEAN_ORDER = [
   '1A','1B','1C','2A','2B','2C','3A','3B','3C','4A','4B','4C',
@@ -439,14 +444,16 @@ async function toggle(itemId, el) {
 }
 
 async function prefill(){
-  if(!confirm('重新預填將從IE資料刷新分配項目，確定？')) return;
+  if(!await AtlasDialog.confirm({title:'重新預填',
+      message:'重新預填將從IE資料刷新分配項目，確定？', okText:'預填'})) return;
   const r=await fetch('/api/allocation/prefill',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({month:currentMonth()})}).then(r=>r.json());
   if(r.ok){ showToast(`預填完成：${r.inserted} 筆`); _allData=null; loadData(); }
   else showToast('錯誤: '+(r.error||''));
 }
 
 async function fixDefaults(){
-  if(!confirm('將本月所有非裁斷機部件設為「外移」？')) return;
+  if(!await AtlasDialog.confirm({title:'設為外移',
+      message:'將本月所有非裁斷機部件設為「外移」？', okText:'設為外移'})) return;
   const r=await fetch('/api/allocation/fix_defaults',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({month:currentMonth()})}).then(r=>r.json());
   if(r.ok){ showToast(`已更新 ${r.updated} 筆為外移`); _allData=null; loadData(); }
   else showToast('錯誤: '+(r.error||''));
@@ -455,12 +462,14 @@ async function fixDefaults(){
 async function toggleLock(){
   const month=currentMonth();
   if(_locked){
-    if(!confirm(`解鎖 ${month}？`)) return;
+    if(!await AtlasDialog.confirm({title:'解鎖', message:`解鎖 ${month}？`, okText:'解鎖'})) return;
     const r=await fetch('/api/allocation/lock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'unlock',month})}).then(r=>r.json());
     if(r.ok){ _locked=false; updateLockBadge(); showToast('已解鎖'); }
     else showToast('錯誤: '+(r.error||''));
   } else {
-    if(!confirm(`確認鎖定 ${month}？鎖定後外移資料送入廠務編制計算。`)) return;
+    if(!await AtlasDialog.confirm({title:'鎖定月份',
+        message:`確認鎖定 ${month}？鎖定後外移資料送入廠務編制計算。`,
+        okText:'鎖定', danger:true})) return;
     const r=await fetch('/api/allocation/lock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({month})}).then(r=>r.json());
     if(r.ok){ _locked=true; updateLockBadge(); showToast(`${month} 已鎖定`); }
     else showToast('錯誤: '+(r.error||''));

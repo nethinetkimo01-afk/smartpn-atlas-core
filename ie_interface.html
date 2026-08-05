@@ -307,6 +307,9 @@ thead th:last-child{border-right:none}
   </table>
 </div>
 
+<!-- ★頁面內對話框元件（絕對路徑，理由見 ie_list.html）。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
+
 <script>
 const LANGS = {
   zh:{
@@ -759,12 +762,16 @@ document.addEventListener('click', ()=>document.querySelectorAll('.row-menu').fo
 
 // ── Actions ───────────────────────────────────────────────────────────────────
 async function addArtToModel(headerId, modelName){
-  const art = prompt(`新增 ART（鞋型：${modelName}）：`);
-  if(!art||!art.trim()) return;
+  const art = await AtlasDialog.prompt({
+    title:`新增 ART（鞋型：${modelName}）`, label:'ART 料號',
+    placeholder:'照原料號填', okText:'新增'});
+  if(art===null) return;                       // ★取消不留痕
+  if(!art.trim()) return;
   const r = await fetch('/api/ie/add_art',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({header_id:headerId, art:art.trim()})});
   const j = await r.json();
-  if(j.ok) loadData(); else alert('新增失敗：'+(j.error||''));
+  if(j.ok) loadData();
+  else await AtlasDialog.alert({title:'新增失敗', message:String(j.error||'（後端未回傳原因）')});
 }
 
 // Task O：選擇視窗（不再手打）。Task O-1：列表列＝model 群組（EOLR 60/120 兩 header 合併），
@@ -801,7 +808,8 @@ function removeArtFromModel(headerId){
 }
 // Task O-1：帶「該 ART 實際所屬的 header_id」（可多個，逐 header 移除）；不是入口點那個 header
 async function doRemoveArt(art, hidsCsv, count){
-  if(!confirm(`確認移除 ART：${art}？`)) return;
+  if(!await AtlasDialog.confirm({title:'移除 ART',
+      message:`確認移除 ART：${art}？`, okText:'移除', danger:true})) return;
   document.getElementById('artRemoveModal')?.remove();
   const hids = String(hidsCsv||'').split(',').map(s=>parseInt(s,10)).filter(Boolean);
   let okAny=false, err='';
@@ -811,12 +819,16 @@ async function doRemoveArt(art, hidsCsv, count){
     // 筆數由後端數（前端的 count 只是選單聯集數，看不出該 header 底下有多少 IE 資料）。
     if(j.needs_confirm){
       const n = j.ie_rows;
-      if(!confirm(`「${art}」是此鞋型最後一個 ART。\n\n這會連同該鞋型 IE 資料一起刪除（${n} 筆），確定？`)) continue;
+      // ★迴圈內 await：本函式已是 async，逐 header 依序確認（順序即畫面順序，不併發）
+      if(!await AtlasDialog.confirm({title:'這是最後一個 ART',
+          message:`「${art}」是此鞋型最後一個 ART。\n\n這會連同該鞋型 IE 資料一起刪除（${n} 筆），確定？`,
+          okText:'一併刪除', danger:true})) continue;
       j = await postRemoveArt(hid, art, true);
     }
     if(j.ok) okAny=true; else err = j.error||err;
   }
-  if(okAny) loadData(); else if(err) alert('移除失敗：'+err);
+  if(okAny) loadData();
+  else if(err) await AtlasDialog.alert({title:'移除失敗', message:String(err)});
 }
 async function postRemoveArt(hid, art, confirmDelete){
   const r = await fetch('/api/ie/remove_art',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -825,22 +837,32 @@ async function postRemoveArt(hid, art, confirmDelete){
 }
 
 async function changeEolrModal(headerId){
-  const eolrStr = prompt('新的 EOLR（60 或 120）：','120');
-  const eolr = parseInt(eolrStr);
-  if(![60,120].includes(eolr)){ alert('EOLR 只能是 60 或 120'); return; }
+  // ★改用 validate 擋在對話框內（precedent：ie_list.html 的 ctxAssign）。
+  //   ★順帶修掉舊寫法的一個真缺陷：native prompt 按【取消】回 null → parseInt(null)=NaN
+  //     → 舊碼會彈「EOLR 只能是 60 或 120」**罵一個根本沒輸入的人**。取消現在不留痕。
+  const eolrStr = await AtlasDialog.prompt({
+    title:'修改 EOLR', label:'新的 EOLR', value:'120',
+    hint:'只能是 60 或 120（F-059：兩份除實際人數外其餘完全相同）。',
+    okText:'修改',
+    validate:(v)=>[60,120].includes(parseInt(v,10)) ? null : 'EOLR 只能是 60 或 120'});
+  if(eolrStr===null) return;                   // ★取消不留痕
+  const eolr = parseInt(eolrStr,10);
   const r = await fetch(`/api/ie/${headerId}/update_eolr`,{method:'POST',
     headers:{'Content-Type':'application/json'}, body:JSON.stringify({eolr})});
   const j = await r.json();
-  if(j.ok) loadData(); else alert('修改失敗：'+(j.error||''));
+  if(j.ok) loadData();
+  else await AtlasDialog.alert({title:'修改失敗', message:String(j.error||'（後端未回傳原因）')});
 }
 
 async function delIeRecord(id, modelName){
   const label = modelName || '此鞋型';
-  if(!confirm(`確認刪除「${label}」？所有相關 IE 資料將一併標記刪除，此操作不可復原。`)) return;
+  if(!await AtlasDialog.confirm({title:'刪除鞋型',
+      message:`確認刪除「${label}」？所有相關 IE 資料將一併標記刪除，此操作不可復原。`,
+      okText:'刪除', danger:true})) return;
   const r = await fetch('/api/ie/'+id+'/delete',{method:'POST'});
   const j = await r.json();
   if(j.ok) loadData();
-  else alert('刪除失敗：'+(j.error||''));
+  else await AtlasDialog.alert({title:'刪除失敗', message:String(j.error||'（後端未回傳原因）')});
 }
 
 // ── New Model Modal ────────────────────────────────────────────────────────────
@@ -1046,7 +1068,9 @@ async function mmDelete(id){
   const m = MODELS_CACHE.find(x=>x.id===id); if(!m) return;
   const msg = document.getElementById('mm-msg'); msg.textContent='';
   if(m.art_count>0){ msg.textContent=`「${m.model_key}」尚有 ${m.art_count} 個 ART 歸屬，請先把 ART 搬走再刪（避免留下懸空歸屬）。`; return; }
-  if(!confirm(`確認刪除 Model「${m.model_key}｜${m.display_name||'(無鞋名)'}」？此 Model 目前 0 個 ART，可安全刪除。`)) return;
+  if(!await AtlasDialog.confirm({title:'刪除 Model',
+      message:`確認刪除 Model「${m.model_key}｜${m.display_name||'(無鞋名)'}」？此 Model 目前 0 個 ART，可安全刪除。`,
+      okText:'刪除', danger:true})) return;
   const r = await fetch(`/api/model/${id}`,{method:'DELETE'});
   const j = await r.json();
   if(j.ok){ await loadModels(); renderModelManage(); loadData(); }
@@ -1172,7 +1196,9 @@ async function submitTransfer(){
     toLabel = m ? (m.model_key+'｜'+(m.display_name||'(無鞋名)')) : ('#'+_trTarget);
   }
   // 確認關卡：明確陳述「從 X 到 Y」
-  if(!confirm(`確認移轉：從「${_trFromLabel}」到「${toLabel}」？\n將更新 ${_trItems.length} 筆 (art×header) 的歸屬。`)) return;
+  if(!await AtlasDialog.confirm({title:'移轉 ART 歸屬',
+      message:`確認移轉：從「${_trFromLabel}」到「${toLabel}」？\n將更新 ${_trItems.length} 筆 (art×header) 的歸屬。`,
+      okText:'移轉'})) return;
   const r = await fetch('/api/ie/transfer_art',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const j = await r.json();
   if(j.ok){ closeTransferModal(); clearSelection(); await loadModels(); loadData(); }

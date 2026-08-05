@@ -28,6 +28,8 @@ import time
 import urllib.error
 import urllib.request
 
+import _atlas_dlg_helper as _dlg   # ★頁面內對話框的測試側回應器（見該檔檔頭）
+
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
@@ -161,6 +163,7 @@ def main():
         with sync_playwright() as pw:
             br = pw.chromium.launch()
             ctx = br.new_context(viewport={'width': 1900, 'height': 1000})
+            _dlg.install(ctx)     # ★頁面內對話框回應器（中樞 2026-08-05 換掉 window.confirm）
             pg = ctx.new_page()
             errs = []
             pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -215,6 +218,7 @@ def main():
             #   其實是 manager 在看（本輪截圖 07 的頁首實得「王經理（manager）」抓到這件事）。
             #   ★兩個角色 ＝ 兩個 context，這是驗角色動線的前提，不是潔癖。
             ctx2 = br.new_context(viewport={'width': 1900, 'height': 1000})
+            _dlg.install(ctx2)
             pg2 = ctx2.new_page()
             pg2.on('dialog', lambda d: d.accept())
             pg2.goto(base + '/login', wait_until='domcontentloaded')

@@ -171,6 +171,9 @@ td.cell-drv::after{content:'🔒';font-size:8px;opacity:.35;margin-left:3px;vert
 </div>
 <div class="toast" id="toast"></div>
 
+<!-- ★頁面內對話框元件（絕對路徑，理由見 ie_list.html）。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
+
 <script>
 const DEPT_ORDER = ['1部','2部','3部','5部','6部','7部','8部','9部','10部','11部','11部 (2)','12部'];
 const LEAN_ORDER = [
@@ -225,7 +228,8 @@ function updateLockUI() {
 async function toggleLock() {
   const month = currentMonth();
   if (_locked) {
-    if (!confirm(`解鎖 ${month}？解鎖後可再修改資料。`)) return;
+    if (!await AtlasDialog.confirm({title:'解鎖',
+        message:`解鎖 ${month}？解鎖後可再修改資料。`, okText:'解鎖'})) return;
     const r = await fetch('/api/ds04/lock', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({action:'unlock', month})
@@ -233,7 +237,9 @@ async function toggleLock() {
     if (r.ok) { _locked = false; _lockedAt = ''; showToast('已解鎖'); updateLockUI(); }
     else alert('解鎖失敗: ' + (r.error||''));
   } else {
-    if (!confirm(`確認鎖定 ${month} 的資料？鎖定後不可新增/修改/刪除，廠務編制表將以此為計算來源。`)) return;
+    if (!await AtlasDialog.confirm({title:'鎖定月份資料',
+        message:`確認鎖定 ${month} 的資料？鎖定後不可新增/修改/刪除，廠務編制表將以此為計算來源。`,
+        okText:'鎖定', danger:true})) return;
     const r = await fetch('/api/ds04/lock', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({action:'lock', month, locked_by: 'user'})
@@ -292,30 +298,49 @@ async function onVersionChange() {
 // 月度參數（工作天／每日工時）——隨版本存的源頭欄
 async function editVersionParams() {
   const cur = await fetch('/api/ds04/version/current').then(r=>r.json()).catch(()=>({ok:false}));
-  if (!cur.version) { alert('尚無版本：請先匯入一次 DS-04（匯入時要輸入版本名稱）'); return; }
-  const wd = prompt('當月工作天（例如 26）', cur.version.working_days ?? '');
+  if (!cur.version) {
+    await AtlasDialog.alert({title:'尚無版本',
+      message:'請先匯入一次 DS-04（匯入時要輸入版本名稱）'});
+    return;
+  }
+  // ★兩格分兩次問，維持原本的兩步動線；任一步取消即整個放棄（★取消不留痕）。
+  //   ★R12：未填月參數 → 滿載率不顯示並指名缺項，**絕不默認舊值靜默算**，
+  //     所以這兩格空白不再放行（元件本身擋空並擋在框內說明）。
+  const wd = await AtlasDialog.prompt({
+    title:'月度參數（1／2）', label:'當月工作天', value:String(cur.version.working_days ?? ''),
+    placeholder:'例如 26', hint:'這一格驅動全系統的需求人數與滿載率，是單一真相來源。',
+    okText:'下一步'});
   if (wd === null) return;
-  const dh = prompt('每日工時（例如 9.5）', cur.version.daily_hours ?? '');
+  const dh = await AtlasDialog.prompt({
+    title:'月度參數（2／2）', label:'每日工時', value:String(cur.version.daily_hours ?? ''),
+    placeholder:'例如 9.5', hint:'與上一格同屬月度參數，兩者一起存。',
+    okText:'儲存'});
   if (dh === null) return;
   const r = await fetch('/api/ds04/version/params', {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({version_id: cur.version.id, working_days: wd, daily_hours: dh})
   }).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
-  if (!r.ok) { alert('存不進去：' + (r.error||'')); return; }
+  if (!r.ok) { await AtlasDialog.alert({title:'存不進去', message:String(r.error||'（後端未回傳原因）')}); return; }
   loadVersions();
 }
 
 // 改現用版名稱（manager+；後端擋撞名/空名）
 async function renameVersion() {
   const cur = await fetch('/api/ds04/version/current').then(r=>r.json()).catch(()=>({ok:false}));
-  if (!cur.version) { alert('尚無版本：請先匯入一次 DS-04（匯入時輸入版本名稱）'); return; }
-  const name = prompt('新版本名稱', cur.version.name || '');
-  if (name === null) return;
+  if (!cur.version) {
+    await AtlasDialog.alert({title:'尚無版本',
+      message:'請先匯入一次 DS-04（匯入時輸入版本名稱）'});
+    return;
+  }
+  const name = await AtlasDialog.prompt({
+    title:'改版本名稱', label:'新版本名稱', value:cur.version.name || '',
+    hint:'後端會擋撞名與空名。', okText:'改名'});
+  if (name === null) return;                   // ★取消不留痕
   const r = await fetch('/api/ds04/version/rename', {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({version_id: cur.version.id, name})
   }).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
-  if (!r.ok) { alert('改名失敗：' + (r.error||'')); return; }
+  if (!r.ok) { await AtlasDialog.alert({title:'改名失敗', message:String(r.error||'（後端未回傳原因）')}); return; }
   showToast('已改名'); loadVersions();
 }
 
@@ -324,19 +349,30 @@ async function deleteVersion() {
   const r = await fetch('/api/ds04/versions').then(r=>r.json()).catch(()=>({ok:false}));
   const vs = (r.versions)||[];
   const others = vs.filter(v => !v.is_current);
-  if (!others.length) { alert('沒有可刪的版本：現用版不得直刪，且需保留至少一版。\n（要刪某版請先切換到別版，且該版必須是空的）'); return; }
+  if (!others.length) {
+    await AtlasDialog.alert({title:'沒有可刪的版本',
+      message:'現用版不得直刪，且需保留至少一版。\n（要刪某版請先切換到別版，且該版必須是空的）'});
+    return;
+  }
   const menu = others.map((v,i)=>`${i+1}. ${v.name}（${v.orders} 筆）`).join('\n');
-  const pick = prompt('要刪哪一版？輸入編號（只有空版刪得掉）：\n' + menu);
-  if (pick === null) return;
-  const idx = parseInt(pick, 10) - 1;
-  if (isNaN(idx) || idx < 0 || idx >= others.length) { alert('編號不對'); return; }
-  const v = others[idx];
-  if (!confirm(`確定刪除版本「${v.name}」？此動作留痕。`)) return;
+  // ★編號驗證改擋在對話框內：舊寫法是關掉之後才彈「編號不對」，
+  //   人得從頭再點一次選單、再看一次清單。
+  const pick = await AtlasDialog.prompt({
+    title:'刪除版本', label:'輸入要刪的版本編號',
+    placeholder:'1', hint:'只有空版刪得掉。可刪的版本：\n' + menu, okText:'下一步',
+    validate:(v)=>{ const i = parseInt(v,10) - 1;
+      return (!isNaN(i) && i >= 0 && i < others.length) ? null
+           : `編號不對：請輸入 1 到 ${others.length} 之間的數字`; }});
+  if (pick === null) return;                   // ★取消不留痕
+  const v = others[parseInt(pick, 10) - 1];
+  if (!await AtlasDialog.confirm({title:'刪除版本',
+      message:`確定刪除版本「${v.name}」？此動作留痕。`,
+      okText:'刪除', danger:true})) return;
   const rr = await fetch('/api/ds04/version/delete', {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({version_id: v.id})
   }).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
-  if (!rr.ok) { alert('刪不掉：' + (rr.error||'')); return; }
+  if (!rr.ok) { await AtlasDialog.alert({title:'刪不掉', message:String(rr.error||'（後端未回傳原因）')}); return; }
   showToast('已刪版'); loadVersions(); loadData();
 }
 
@@ -550,11 +586,12 @@ async function saveRow() {
 }
 
 async function delRow(id) {
-  if(_locked){alert('本月已鎖定，無法刪除');return;}
-  if(!confirm('確定刪除此筆？')) return;
+  if(_locked){ await AtlasDialog.alert({title:'本月已鎖定', message:'本月已鎖定，無法刪除'}); return; }
+  if(!await AtlasDialog.confirm({title:'刪除製令',
+      message:'確定刪除此筆？', okText:'刪除', danger:true})) return;
   const r=await fetch(`/api/ds04/order/${id}?month=${currentMonth()}`,{method:'DELETE'}).then(r=>r.json());
   if(r.ok){ showToast('已刪除'); loadData(); }
-  else { alert('刪除失敗: '+(r.error||'')); }
+  else { await AtlasDialog.alert({title:'刪除失敗', message:String(r.error||'（後端未回傳原因）')}); }
 }
 
 function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',2000);}

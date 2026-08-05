@@ -452,6 +452,10 @@ body.hide-secondary .col-secondary{display:none}
   </div>
 </div>
 
+<!-- ★頁面內對話框元件。**絕對路徑**：本頁掛 /ie/<int:header_id>/detail（兩段），
+     相對路徑會解成 /ie/<id>/atlas_dialog.js → 轉址成 HTML，元件靜默不存在。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
+
 <script>
 const PATH = window.location.pathname;
 const HID  = parseInt(PATH.split('/')[2]) || 0;
@@ -671,38 +675,50 @@ async function loadReviewStatus() {
 }
 
 async function submitForReview() {
-  if (!confirm(`確認將版本「${STAGE?.stage_name || '—'}」送審？（送審審核與鎖定版是兩件獨立的事）`)) return;
+  if (!await AtlasDialog.confirm({title:'送審',
+      message:`確認將版本「${STAGE?.stage_name || '—'}」送審？（送審審核與鎖定版是兩件獨立的事）`,
+      okText:'送審'})) return;
   const r = await fetch('/api/ie/review/submit', {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({header_id: HID, stage_id: STAGE?.id})
   });
   const j = await r.json();
-  if (j.ok) { alert('已送審，等待經理審核'); loadReviewStatus(); }
-  else alert('送審失敗：' + (j.error || ''));
+  if (j.ok) { await AtlasDialog.alert({title:'已送審', message:'已送審，等待經理審核'}); loadReviewStatus(); }
+  else await AtlasDialog.alert({title:'送審失敗', message:String(j.error || '（後端未回傳原因）')});
 }
 
 async function withdrawReview() {
-  if (!confirm('確認取消（撤回）這筆送審？撤回後會從經理待審清單移除。')) return;
+  if (!await AtlasDialog.confirm({title:'撤回送審',
+      message:'確認取消（撤回）這筆送審？撤回後會從經理待審清單移除。',
+      okText:'撤回', danger:true})) return;
   const r = await fetch('/api/ie/review/withdraw', {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({header_id: HID})
   });
   const j = await r.json();
-  if (j.ok) { alert('已取消審核'); loadReviewStatus(); }
-  else alert('取消失敗：' + (j.error || ''));
+  if (j.ok) { await AtlasDialog.alert({title:'已取消審核', message:'已取消審核'}); loadReviewStatus(); }
+  else await AtlasDialog.alert({title:'取消失敗', message:String(j.error || '（後端未回傳原因）')});
 }
 
 async function approveCurrentStage() {
-  if (!STAGE) { alert('請先選擇版本'); return; }
-  if (!confirm(`確認將版本「${STAGE.stage_name}」設為鎖定版（對外基準）？\n同鞋型只能有一個鎖定版，會自動解除舊的。`)) return;
-  const note = prompt('備註（選填，例如：套用於 7 月編制）：', '') || '';
+  if (!STAGE) { await AtlasDialog.alert({title:'請先選擇版本', message:'請先選擇版本'}); return; }
+  if (!await AtlasDialog.confirm({title:'設為鎖定版',
+      message:`確認將版本「${STAGE.stage_name}」設為鎖定版（對外基準）？\n同鞋型只能有一個鎖定版，會自動解除舊的。`,
+      okText:'設為鎖定版', danger:true})) return;
+  // ★allowEmpty：這一格原本就是 `prompt(...) || ''` ——【選填】。
+  //   不加 allowEmpty 會把它悄悄變成必填，而呼叫端一個字都不會報。
+  const note = await AtlasDialog.prompt({
+    title:'鎖定版備註', label:'備註（選填）', value:'',
+    placeholder:'例如：套用於 7 月編制',
+    hint:'留白也可以按【確定】——這一格是選填的。', okText:'確定', allowEmpty:true});
+  if (note === null) return;                   // ★取消不留痕（與「留白確定」是兩件事）
   const r = await fetch(`/api/ie/stages/${HID}/${STAGE.id}/approve`, {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({note})
   });
   const j = await r.json();
-  if (j.ok) { alert('已設為鎖定版 🔒'); await reloadStages(STAGE.id); }
-  else alert('操作失敗：' + (j.error || ''));
+  if (j.ok) { await AtlasDialog.alert({title:'已設為鎖定版 🔒', message:'已設為鎖定版 🔒'}); await reloadStages(STAGE.id); }
+  else await AtlasDialog.alert({title:'操作失敗', message:String(j.error || '（後端未回傳原因）')});
 }
 
 // ── Bootstrap ─────────────────────────────────────────────────────────────────
@@ -780,7 +796,9 @@ async function switchStage(stageId) {
   // Task D: 保留攔截確認，但改為「先存到目前版本」不丟資料；存失敗則不切
   const pendingCount = Object.values(EDITS).reduce((n, f) => n + Object.keys(f).length, 0);
   if (pendingCount > 0) {
-    if (!confirm(`有 ${pendingCount} 項尚未儲存，切換版本前將先儲存到目前版本。確定繼續？`)) {
+    if (!await AtlasDialog.confirm({title:'有未儲存的修改',
+        message:`有 ${pendingCount} 項尚未儲存，切換版本前將先儲存到目前版本。確定繼續？`,
+        okText:'先存再切'})) {
       const sel = document.getElementById('stageSelect');
       if (STAGE) sel.value = STAGE.id;
       return;
@@ -827,12 +845,14 @@ function refreshLockUI() {
 
 async function deleteStage() {
   if (!STAGE) return;
-  if (STAGE.is_approved) { alert('這是鎖定版，請先解鎖再刪除'); return; }
-  if (!confirm(`確定刪除版本「${STAGE.stage_name}」？\n此動作不可復原（該版所有工序將一併刪除）。`)) return;
+  if (STAGE.is_approved) { await AtlasDialog.alert({title:'這是鎖定版', message:'這是鎖定版，請先解鎖再刪除'}); return; }
+  if (!await AtlasDialog.confirm({title:'刪除版本',
+      message:`確定刪除版本「${STAGE.stage_name}」？\n此動作不可復原（該版所有工序將一併刪除）。`,
+      okText:'刪除', danger:true})) return;
   const r = await fetch(`/api/ie/stages/${HID}/${STAGE.id}/delete`, {method: 'POST'});
   const j = await r.json();
-  if (!j.ok) { alert('刪除失敗：' + (j.error || '')); return; }
-  alert('已刪除版本 ✓');
+  if (!j.ok) { await AtlasDialog.alert({title:'刪除失敗', message:String(j.error || '（後端未回傳原因）')}); return; }
+  await AtlasDialog.alert({title:'已刪除版本 ✓', message:'已刪除版本 ✓'});
   // 刪除後切到剩餘的某個版本（最新），重載
   const sr = await fetch('/api/ie/stages/' + HID).then(r => r.json()).catch(() => ({}));
   if (sr.ok && sr.stages && sr.stages.length) {
@@ -866,11 +886,13 @@ async function reloadStages(keepId) {
 
 async function unlockStage() {
   if (!STAGE) return;
-  if (!confirm(`確認解鎖版本「${STAGE.stage_name}」？解鎖後此版本即可再次「儲存」覆蓋。`)) return;
+  if (!await AtlasDialog.confirm({title:'解鎖版本',
+      message:`確認解鎖版本「${STAGE.stage_name}」？解鎖後此版本即可再次「儲存」覆蓋。`,
+      okText:'解鎖', danger:true})) return;
   const r = await fetch(`/api/ie/stages/${HID}/unlock`, {method: 'POST'});
   const j = await r.json();
-  if (j.ok) { alert('已解鎖 ✓'); await reloadStages(STAGE.id); }
-  else alert('解鎖失敗：' + (j.error || ''));
+  if (j.ok) { await AtlasDialog.alert({title:'已解鎖 ✓', message:'已解鎖 ✓'}); await reloadStages(STAGE.id); }
+  else await AtlasDialog.alert({title:'解鎖失敗', message:String(j.error || '（後端未回傳原因）')});
 }
 
 async function showLockHistory() {
@@ -2042,7 +2064,8 @@ async function submitAddRow() {
 
 // ── Delete row ────────────────────────────────────────────────────────────────
 async function deleteRow(pid) {
-  if (!confirm('確定刪除此工序？此操作無法復原。')) return;
+  if (!await AtlasDialog.confirm({title:'刪除工序',
+      message:'確定刪除此工序？此操作無法復原。', okText:'刪除', danger:true})) return;
   if (!(await flushPendingEdits()).ok) return;   // Task D: 刪除前先存未提交編輯
   const r = await fetch('/api/ie/cell/delete_row', {
     method: 'POST', headers: {'Content-Type':'application/json'},
@@ -2326,10 +2349,16 @@ async function submitAllEdits() {
   btn.disabled = false; btn.textContent = '提交審核';
   alert(`提交完成：${ok} 項成功，${fail} 項失敗`);
 }
-function showSaveModal() {
+// ★實得（本輪換對話框時機械複驗）：`git grep showSaveModal` 全庫只命中**本行定義**，
+//   **零呼叫端** —— 依 `00_HANDOFF/29_UX_RULES.md`，「儲存 ▼」的入口早已改成直接存檔。
+//   ★未刪：刪不刪屬既有功能的處置，不在 I-1（換對話框）的範圍內夾帶；已登錄回報。
+async function showSaveModal() {
   const count = Object.values(EDITS).reduce((n,f) => n + Object.keys(f).length, 0);
-  if (count === 0) { alert('目前沒有修改項目'); return; }
-  if (confirm(`確認提交 ${count} 項修改至版本「${STAGE?.stage_name || '—'}」？`)) submitAllEdits();
+  if (count === 0) { await AtlasDialog.alert({title:'沒有修改項目', message:'目前沒有修改項目'}); return; }
+  if (await AtlasDialog.confirm({
+        title:'提交修改',
+        message:`確認提交 ${count} 項修改至版本「${STAGE?.stage_name || '—'}」？`,
+        okText:'提交'})) submitAllEdits();
 }
 // ── Task D (2026-07-12 Jim 定案 修法A強化版) ──────────────────────────────────
 // 通用「先存後動」：任何會觸發 loadSegment() 重載的動作（合併/解除/插入/刪除/切tab/
@@ -2419,7 +2448,12 @@ window.addEventListener('beforeunload', e => {
   if (count > 0) { e.preventDefault(); e.returnValue = ''; }
 });
 async function newStage() {
-  const name = prompt('請輸入新版本名稱:');
+  const name = await AtlasDialog.prompt({
+    title:'另存新版本', label:'新版本名稱',
+    placeholder:'例如：2026-08 修正版',
+    hint:'另存新版本＝把「目前正在看的版本」整份複製成獨立副本，舊版原地不動。',
+    okText:'建立'});
+  if (name === null) return;                     // ★取消不留痕
   if (!name) return;
   if (!(await flushPendingEdits()).ok) return;   // Task D: 另存新版本前先把目前版本未存編輯存好
   // 版本控制: 另存新版本 = 複製「當前正在看的版本」的所有工序成獨立副本
@@ -2673,7 +2707,9 @@ async function doImport(overwrite) {
     });
     const d = await r.json();
     if (!d.ok && d.need_confirm) {
-      if (confirm(`目前【${_impZone}】已有資料，匯入將覆蓋現有工序，確定？`)) {
+      if (await AtlasDialog.confirm({title:'覆蓋現有工序',
+          message:`目前【${_impZone}】已有資料，匯入將覆蓋現有工序，確定？`,
+          okText:'覆蓋匯入', danger:true})) {
         btn.disabled = false; btn.textContent = '匯入';
         doImport(true);
       } else {

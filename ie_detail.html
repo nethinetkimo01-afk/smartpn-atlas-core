@@ -197,6 +197,10 @@ body{font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;background
 <!-- Loading / Error -->
 <div class="loading-full" id="loading">載入中...</div>
 
+<!-- ★頁面內對話框元件。**絕對路徑**：本頁掛 /ie/<int:header_id>，
+     相對路徑會解成 /ie/atlas_dialog.js → 被登入守門轉址成 HTML，元件靜默不存在。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
+
 <script>
 let modelData  = null;
 let headerId   = null;
@@ -567,7 +571,10 @@ async function addArt(){
 }
 
 async function removeArt(art){
-  if(!confirm(`確定移除 ART「${art}」？`)) return;
+  if(!await AtlasDialog.confirm({
+        title:'移除 ART',
+        message:`確定移除 ART「${art}」？`,
+        okText:'移除', danger:true})) return;
   const hid = modelData.header.id;
   try{
     const r = await fetch('/api/ie/remove_art',{method:'POST',headers:{'Content-Type':'application/json'},

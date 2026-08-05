@@ -68,6 +68,8 @@
       <b>主要路徑＝本管理頁</b>。ME129 現場只使用系統，不操作維運。</p>
   </div>
 </div>
+<!-- ★頁面內對話框元件。**絕對路徑**：本頁掛 /admin/recalc-cutting。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
 <script>
 let BUSY = false;
 const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -104,7 +106,10 @@ async function preview(){
 }
 
 async function apply(){
-  if(!confirm('確定執行重算？將先自動整庫備份，再把公式型裁斷機列標準時間改為 ×1.0。此操作會寫入正式資料。')) return;
+  if(!await AtlasDialog.confirm({
+        title:'執行重算',
+        message:'確定執行重算？將先自動整庫備份，再把公式型裁斷機列標準時間改為 ×1.0。此操作會寫入正式資料。',
+        okText:'執行重算', danger:true})) return;
   clearMsg();
   const btn=document.getElementById('btnApply'); btn.disabled=true; btn.textContent='執行中…（勿關閉）';
   try{
@@ -132,7 +137,10 @@ async function loadBackups(){
 }
 
 async function rollback(file){
-  if(!confirm(`確定用備份「${file}」還原裁斷標準時間？還原前會再自動保護目前狀態。`)) return;
+  if(!await AtlasDialog.confirm({
+        title:'還原裁斷標準時間',
+        message:`確定用備份「${file}」還原裁斷標準時間？還原前會再自動保護目前狀態。`,
+        okText:'還原', danger:true})) return;
   clearMsg();
   try{
     const res=await fetch('/api/recalc/cutting/rollback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({backup_file:file})});

@@ -182,12 +182,31 @@ def main():
         cc = sqlite3.connect(WORK)
         n_mip = cc.execute('SELECT COUNT(*) FROM model_ie_process WHERE model_id=?',
                            (MID,)).fetchone()[0]
+        # ★口徑（2026-08-05 更新，R10「數字要標明來源口徑」）：
+        #   本斷言原本寫 `n_mip == n_src`，那是**在 EOLR 鏡射存在之前**寫的。
+        #   `6abd9b4`（Q2-R4）修掉「EOLR 60/120 源頭欄完全不連動」之後，
+        #   `materialize_model_ie_from_art()` 導完會呼叫 `_sync_sibling_eolr()`
+        #   依 **F-059「兩份除實際人數外其餘完全相同」** 把源頭欄鏡到另一個 EOLR。
+        #   ∴ 正確的期望是「**來源 EOLR 那一份** == 來源列數」，而不是整表列數。
+        #   ★實得（2026-08-05 真形狀複本）：整表 1156 ＝ 578(eolr=120，來源) + 578(eolr=60，鏡射)。
+        #   ★這是把一條斷言拆成**兩條更嚴的**（多驗了鏡射與 F-076），不是放寬判準。
+        n_mip_src_eolr = cc.execute(
+            'SELECT COUNT(*) FROM model_ie_process WHERE model_id=? AND eolr=?',
+            (MID, S['eolr'])).fetchone()[0]
+        n_mip_other = cc.execute(
+            'SELECT COUNT(*) FROM model_ie_process WHERE model_id=? AND eolr<>?',
+            (MID, S['eolr'])).fetchone()[0]
         n_src = cc.execute('SELECT COUNT(*) FROM ie_process WHERE header_id=? AND art=?',
                            (S['header_id'], S['art'])).fetchone()[0]
         cc.close()
-        ck('①-3 ★★F-064：第一個掛上的 ART 內容成為 Model 的 IE 表本體（逐列導入）',
-           n_mip == n_src and n_mip > 0,
-           'model_ie_process 實得 %d 列 ／ 來源 ie_process %d 列' % (n_mip, n_src))
+        ck('①-3 ★★F-064：第一個掛上的 ART 內容成為 Model 的 IE 表本體（來源 EOLR 逐列導入）',
+           n_mip_src_eolr == n_src and n_src > 0,
+           'model_ie_process[eolr=%s] 實得 %d 列 ／ 來源 ie_process %d 列（整表 %d 列）'
+           % (S['eolr'], n_mip_src_eolr, n_src, n_mip))
+        ck('①-3b ★F-059：另一個 EOLR 那一份也建起來了（不是整片空的）',
+           n_mip_other == n_src,
+           'model_ie_process[eolr<>%s] 實得 %d 列（期望與來源同為 %d）'
+           % (S['eolr'], n_mip_other, n_src))
         # 分派給 editor（走新的 Model 層端點）
         j = post('/api/model/%d/assign' % MID, {'user_id': ids['ed2']})
         ck('①-4 分派給 editor', j.get('ok'), '回應 %s' % _j.dumps(j, ensure_ascii=False)[:160])

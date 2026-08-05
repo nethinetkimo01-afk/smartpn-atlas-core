@@ -392,6 +392,13 @@ td.grand-dept{color:#0d1a44;font-weight:800}
   </div>
 </div>
 
+<!-- ★全站共用的頁面內對話框元件（中樞 2026-08-05：prompt/confirm 全換）。
+     ★一律用**絕對路徑**：只有掛在單段路由（如 /ie-list）的頁面相對路徑才會解對；
+       多段路由（/admin/users、/ie/<id>/detail…）會解成 /admin/atlas_dialog.js，
+       被登入守門轉址到 /login → **拿到一頁 HTML 當 JS 執行**、元件靜默不存在。
+     ★必須在下面那支 inline script 之前載入 —— 它是 IIFE，載完 window.AtlasDialog 就在。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
+
 <script>
 // ════════════════════════════════════════════════════════
 // CONFIG
@@ -990,8 +997,14 @@ async function addArtToHeader() {
   } catch(e) { showStatus('Server offline', 'save-err', 2000); }
 }
 
-function newRecord() {
-  if (!confirm('Clear all data and start a new record?')) return;
+// ★async：改用頁面內對話框後這支必須是 async（呼叫端只有 onclick，不需回傳值）。
+//   漏改 async ＝ 未處理的 promise rejection，**不觸發 pageerror，測試看不到**（本輪踩過）。
+//   ★訊息文字**逐字保留**：本頁是英文介面，改語言屬 I-9 多語項，不在本項範圍內夾帶。
+async function newRecord() {
+  if (!await AtlasDialog.confirm({
+        title:'New record',
+        message:'Clear all data and start a new record?',
+        okText:'Clear', danger:true})) return;
   state = {
     header: { art:'', season:'', model:'', material:'', category:'', eolr:60, run:1, arts:[], header_id:null },
     epph: { cutting:'', stitching:'', assembly:'', stock:'' },

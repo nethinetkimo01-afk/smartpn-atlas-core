@@ -59,6 +59,8 @@
   </div>
 </div>
 <div id="toast"></div>
+<!-- ★頁面內對話框元件。**絕對路徑**：本頁掛 /admin/equipment-types。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
 <script>
 let ROLE = null;
 const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -107,7 +109,10 @@ async function addType(){
   else showMsg('新增失敗：'+(r.error||''),false);
 }
 async function renameType(id,cur){
-  const nn=prompt('新名稱：',cur); if(nn==null) return;
+  const nn=await AtlasDialog.prompt({
+    title:'設備種類改名', label:'新名稱', value:cur,
+    hint:'名稱與現有的相同時不會送出（沒有變更就沒有動作）。', okText:'改名'});
+  if(nn===null) return;                       // ★取消不留痕
   const name=nn.trim(); if(!name||name===cur) return;
   const res=await fetch('/api/equipment_types/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
   const r=await res.json();
@@ -123,7 +128,10 @@ async function toggleActive(id,active){
   if(r.ok){ toast(active?'已啟用':'已停用'); load(); } else showMsg('操作失敗：'+(r.error||''),false);
 }
 async function delType(id,name){
-  if(!confirm(`確定刪除設備種類「${name}」？此操作無法復原。`)) return;
+  if(!await AtlasDialog.confirm({
+        title:'刪除設備種類',
+        message:`確定刪除設備種類「${name}」？此操作無法復原。`,
+        okText:'刪除', danger:true})) return;
   const res=await fetch('/api/equipment_types/'+id,{method:'DELETE'});
   const r=await res.json();
   if(res.ok&&r.ok){ toast('已刪除 ✓'); load(); }

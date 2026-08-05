@@ -98,6 +98,9 @@
   </div>
 </div>
 
+<!-- ★頁面內對話框元件（絕對路徑，理由見 ie_list.html）。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
+
 <script>
 const $ = id => document.getElementById(id);
 const mb = n => (n/1048576).toFixed(1) + ' MB';
@@ -170,9 +173,18 @@ async function loadList(){
 
 async function doRestore(name, at){
   // 二次確認（1e 要求）：還原會覆蓋現有資料，要求打字確認，不能手滑點過去。
-  if (!confirm('確定要還原到這份備份？\n\n' + name + '（' + at + '）\n\n' +
-               '現有資料會被覆蓋。系統會先自動備份目前資料。')) return;
-  if (prompt('請輸入「還原」兩個字以確認：') !== '還原'){ show($('resMsg'), false, '已取消（確認字串不符）'); return; }
+  if (!await AtlasDialog.confirm({
+        title:'還原備份',
+        message:'確定要還原到這份備份？\n\n' + name + '（' + at + '）\n\n' +
+                '現有資料會被覆蓋。系統會先自動備份目前資料。',
+        okText:'繼續', danger:true})) return;
+  // ★打字確認**照原樣留在對話框外判斷**：不用 validate 擋在框內，
+  //   是為了把「打錯字」與「按取消」這兩件事的既有處置一字不改地保住。
+  const typed = await AtlasDialog.prompt({
+    title:'再確認一次', label:'請輸入「還原」兩個字以確認', placeholder:'還原',
+    hint:'這一步是刻意的：還原會覆蓋現有資料，不能手滑點過去。', okText:'執行還原'});
+  if (typed === null){ show($('resMsg'), false, '已取消'); return; }   // ★取消不留痕
+  if (typed !== '還原'){ show($('resMsg'), false, '已取消（確認字串不符）'); return; }
   show($('resMsg'), true, '還原中…');
   const j = await api('/api/backup/restore', {method:'POST', body: JSON.stringify({name, confirm:true})});
   if (j.ok) show($('resMsg'), true, '✅ 還原完成\n來源：' + j.result.restored_from +

@@ -72,6 +72,8 @@
     <span class="muted">不是把按鈕藏起來，是後端根本沒有那條路（沒有對應端點）。</span>
   </div>
 </div>
+<!-- ★頁面內對話框元件（絕對路徑，理由見 ie_list.html）。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
 <script>
 const $=id=>document.getElementById(id);
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
@@ -240,24 +242,36 @@ async function saveMp(id){
   }catch(e){msg('存 MP 失敗：'+e.message,false)}
 }
 async function renameModel(id,cur){
-  const k=prompt('新的 Model 唯一鍵',cur); if(!k||k===cur)return;
+  const k=await AtlasDialog.prompt({
+    title:'改 Model 唯一鍵', label:'新的 Model 唯一鍵', value:cur,
+    hint:'Model 編號**不做自動建議**（Jim 裁定），你打什麼它就是什麼；與現有的相同時不會送出。',
+    okText:'改鍵'});
+  if(k===null)return;                          // ★取消不留痕
+  if(!k||k===cur)return;
   try{await api('/api/model/'+id,{method:'PUT',body:JSON.stringify({model_key:k})});msg('已改鍵',true);await loadAll()}
   catch(e){msg('改鍵失敗：'+e.message,false)}
 }
 async function deleteModel(id,artN){
   if(artN>0){msg('此 Model 底下還有 '+artN+' 個 ART，請先把 ART 抽掉/搬走再刪',false);return}
-  if(!confirm('確定刪這個 Model？'))return;
+  if(!await AtlasDialog.confirm({title:'刪除 Model',
+      message:'確定刪這個 Model？', okText:'刪除', danger:true}))return;
   try{await api('/api/model/'+id,{method:'DELETE'});msg('已刪 Model',true);await loadAll()}
   catch(e){msg('刪 Model 失敗：'+e.message,false)}
 }
 async function renameShoe(old){
-  const n=prompt('新的鞋名（會改到此鞋名下所有 Model）',old); if(!n||n===old)return;
+  const n=await AtlasDialog.prompt({
+    title:'改鞋名', label:'新的鞋名', value:old,
+    hint:'會改到此鞋名底下**所有** Model（F-007：一個鞋名可以有多個 Model）。',
+    okText:'改鞋名'});
+  if(n===null)return;                          // ★取消不留痕
+  if(!n||n===old)return;
   try{const r=await api('/api/shoe_name/rename',{method:'POST',body:JSON.stringify({old_name:old,new_name:n})});
     msg('鞋名已改（'+r.models_renamed+' 個 Model）',true);await loadAll()}
   catch(e){msg('改鞋名失敗：'+e.message,false)}
 }
 async function deleteShoe(nm){
-  if(!confirm('刪鞋名「'+nm+'」？（底下有 Model 會被擋）'))return;
+  if(!await AtlasDialog.confirm({title:'刪除鞋名',
+      message:'刪鞋名「'+nm+'」？（底下有 Model 會被擋）', okText:'刪除', danger:true}))return;
   try{await api('/api/shoe_name',{method:'DELETE',body:JSON.stringify({name:nm})});msg('鞋名已刪（空）',true);await loadAll()}
   catch(e){msg('刪鞋名失敗：'+e.message,false)}
 }
@@ -275,7 +289,9 @@ async function assign(mid){
   catch(e){msg('掛 ART 失敗：'+e.message,false)}
 }
 async function unassign(art,hid){
-  if(!confirm('把 ART '+art+' 從此 Model 抽掉（解除歸屬）？'))return;
+  if(!await AtlasDialog.confirm({title:'解除 ART 歸屬',
+      message:'把 ART '+art+' 從此 Model 抽掉（解除歸屬）？',
+      okText:'抽掉', danger:true}))return;
   try{await api('/api/ie/transfer_art',{method:'POST',body:JSON.stringify({items:[{art:art,header_id:hid}],to_model_id:null})});
     msg('已抽掉 '+esc(art),true);await loadAll()}
   catch(e){msg('抽掉失敗：'+e.message,false)}

@@ -200,6 +200,10 @@ body{font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;background:#FFFF
 
 <div class="toast" id="toast"></div>
 
+<!-- ★頁面內對話框元件（絕對路徑，理由見 ie_list.html）。
+     ★編制表側：本輪**只換對話框、不動任何取數邏輯**（Jim 令編制表 backlog）。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
+
 <script>
 const MONTH_KEYS = ['avg_lc','working_hours','external_hours','deduct_hours','actual_direct'];
 const MONTH_LABELS = {
@@ -724,10 +728,19 @@ async function saveBianzhi(lean, groupKey, inp) {
 async function uploadDs04(inp) {
   if (!inp.files || !inp.files[0]) return;
   const suggest = new Date().toISOString().slice(0,10) + ' 匯入';
-  const name = prompt('這次匯入要建立一個**版本**，請給它一個看得懂的名字：\n'
-                    + '（例如「2026-08 排程 第1版」。舊版不會被蓋掉，隨時可以切回去。）', suggest);
+  const name = await AtlasDialog.prompt({
+    title:'建立 DS-04 版本',
+    label:'版本名稱',
+    value:suggest,
+    placeholder:'給它一個看得懂的名字',
+    hint:'這次匯入會建立一個【版本】，舊版不會被蓋掉，隨時可以切回去。\n'
+       + '名稱必填——沒有名字的版本，日後沒有人分得出哪一版是哪一版。',
+    okText:'建立版本'
+  });
+  // ★取消不留痕：連 file input 都清掉，不留一個「選了檔卻沒匯入」的半狀態
   if (name === null) { inp.value=''; return; }
-  if (!String(name).trim()) { alert('版本名稱必填——沒有名字的版本，日後沒有人分得出哪一版是哪一版。'); inp.value=''; return; }
+  // ★原本那道「空字串→alert」的分支已移除：元件本身就擋空值並**擋在對話框內**顯示理由，
+  //   不是關掉之後才用一行 alert 說。理由已移進上面的 hint。
   const fd = new FormData();
   fd.append('file', inp.files[0]);
   fd.append('version_name', String(name).trim());
@@ -737,9 +750,11 @@ async function uploadDs04(inp) {
   if (r.ok) {
     showToast(r.versioned ? `DS-04 已建立版本「${r.version_name}」（${r.count} 筆，已切為現用版）`
                           : `DS-04 匯入完成（${r.count} 筆）`);
-    if (r.note) alert(r.note);
+    // ★同一條動線上的 alert 也要換：使用者一旦勾了「防止此頁面產生其他對話方塊」，
+    //   native alert 同樣直接不顯示 —— 對話框換掉了、結果訊息卻靜默消失，等於沒修完。
+    if (r.note) await AtlasDialog.alert({title:'匯入提醒', message:r.note});
     loadFlow(); loadAll(); loadVersionBadge();
-  } else alert('DS-04 匯入失敗：' + (r.error||''));
+  } else await AtlasDialog.alert({title:'DS-04 匯入失敗', message:String(r.error||'（後端未回傳原因）')});
 }
 
 // ★頁頂顯示**現用版本名 + 月參缺項**（fail-loud：缺什麼要指名，不顯示假數字）

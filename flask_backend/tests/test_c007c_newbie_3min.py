@@ -27,6 +27,8 @@ import tempfile
 import time
 import urllib.request
 
+import _atlas_dlg_helper as _dlg   # ★頁面內對話框的測試側回應器（見該檔檔頭）
+
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(tempfile.gettempdir(), 'c007c_nb_%d.db' % os.getpid())
@@ -108,6 +110,7 @@ def main():
         with sync_playwright() as pw:
             br = pw.chromium.launch()
             pg = br.new_page()
+            _dlg.install(pg)      # ★頁面內對話框回應器（中樞 2026-08-05 換掉 window.prompt）
             pg.on('pageerror', lambda e: ERRORS.append('pageerror: %s' % e))
             pg.on('console', lambda m: ERRORS.append('console.%s: %s' % (m.type, m.text))
                   if m.type == 'error' else None)
@@ -230,6 +233,7 @@ def main():
             # ── 步驟 9：關掉再進來，看得到剛才填的 ──
             print('\n── 步驟 9：重開（模擬關掉瀏覽器再進來）──')
             ctx2 = br.new_context()
+            _dlg.install(ctx2)
             pg2 = ctx2.new_page()
             pg2.on('pageerror', lambda e: ERRORS.append('pageerror(重開): %s' % e))
             pg2.goto(base + '/', wait_until='networkidle'); pg2.wait_for_timeout(600)

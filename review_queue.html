@@ -49,6 +49,10 @@ table.hist td{padding:6px 9px;border-bottom:1px solid #eef1f7;vertical-align:top
 </div>
 <div class="wrap" id="denied" style="display:none"><div class="denied">🔒 需要 經理 / 管理員 權限才能檢視審核佇列。</div></div>
 
+<!-- ★頁面內對話框元件。**絕對路徑**：本頁掛 /ie/reviews，
+     相對路徑會解成 /ie/atlas_dialog.js → 轉址成 HTML，元件靜默不存在。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
+
 <script>
 let ME = null;
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -114,17 +118,30 @@ async function loadHistory(){
 function viewIE(hid){ window.open('/ie/'+hid+'/detail', '_blank'); }
 
 async function approve(id){
-  if(!confirm('確認通過此送審？（不會改動鎖定版設定）')) return;
+  if(!await AtlasDialog.confirm({
+        title:'通過送審',
+        message:'確認通過此送審？（不會改動鎖定版設定）',
+        okText:'通過'})) return;
   const j = await (await fetch(`/api/ie/review/${id}/approve`, {method:'POST'})).json();
-  if(!j.ok){ alert('失敗：'+(j.error||'')); return; }
+  // ★同一條動線上的 alert 一併換掉：使用者勾了「防止此頁面產生其他對話方塊」之後，
+  //   native alert 同樣不顯示 —— 失敗原因會靜默消失，人只會看到「按了沒反應」。
+  if(!j.ok){ await AtlasDialog.alert({title:'通過失敗', message:String(j.error||'（後端未回傳原因）')}); return; }
   await Promise.all([loadQueue(), loadHistory()]);
 }
 async function reject(id){
-  const reason = prompt('請填寫駁回原因：', '');
-  if(reason===null) return;
+  // ★駁回原因改為**必填**（元件本身擋空值並擋在框內說明理由）。
+  //   原本用 native prompt 且**允許空字串**，與它自己的字面「請填寫駁回原因」互相矛盾；
+  //   而沒有原因的駁回，編輯者收到的就只有「被駁回」三個字，等於把資訊丟掉。
+  //   ★這是一處**行為變更**，已寫進 PENDING_RULINGS 待中樞裁（本線編號 PR-101）。
+  const reason = await AtlasDialog.prompt({
+    title:'駁回送審', label:'駁回原因',
+    placeholder:'寫清楚哪裡要改，編輯者會原文看到',
+    hint:'編輯者的畫面會顯示這段原文。寫「不行」之類的字，對方無從修起。',
+    okText:'駁回'});
+  if(reason===null) return;                    // ★取消不留痕
   const j = await (await fetch(`/api/ie/review/${id}/reject`, {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reason})})).json();
-  if(!j.ok){ alert('失敗：'+(j.error||'')); return; }
+  if(!j.ok){ await AtlasDialog.alert({title:'駁回失敗', message:String(j.error||'（後端未回傳原因）')}); return; }
   await Promise.all([loadQueue(), loadHistory()]);
 }
 init();

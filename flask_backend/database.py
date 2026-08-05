@@ -1501,11 +1501,25 @@ def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
     # ★F-059（EOLR 60/120 ＝ 兩份不同的 IE）：只取 **eolr 相符**的那一份。
     #   實得：175 個 ie_process.art 裡有 23 個橫跨 2 個 header，正是 60/120 兩份。
     #   搬錯份會安靜地給錯數字，∴ 寧可導入 0 道（員工自己填），也不取另一份充數。
+    #
+    # ★★D-129-06 修（2026-08-05 二分定位，`b02515d` 綠 →『修好它』的 `0aaeb25` 紅）：
+    #   上一版在這裡加了 `AND p.header_id <> ?`，但 **`header_id` 這個參數在兩個呼叫端意義相反**：
+    #     · `add_art_to_model()` 傳的是 `_ensure_model_header()` 當場建的**空 header** → 該排除；
+    #     · `transfer_art()`     傳的是該 ART **原本資料所在**的 header  → 該**優先採用**。
+    #   於是那條排除把「把既有 ART 搬進 Model」整條路打死：129 真形狀複本上
+    #   `model_ie_process` 實得 **0 列**（來源 578 列），editor 進去還是一張空表 ——
+    #   **正是 `0aaeb25` 宣稱要修好的那個症狀，換一條路徑又長回來。**
+    #   ★而且它是**安靜的**：`transfer_art` 照樣回 `ok:true`、畫面照樣說搬好了。
+    #
+    #   排除條款對它自己宣稱的目的**是多餘的**：本查詢 `FROM ie_process p`，
+    #   一個底下沒有該 ART 任何一列的空 header **結構上就不可能被選中**。
+    #   ∴ 拿掉排除、改成「**它自己有資料就優先用它**」，兩個呼叫端同時成立。
     srch = conn.execute(
         'SELECT p.header_id, COUNT(*) n FROM ie_process p '
         'JOIN ob_header h ON h.id = p.header_id '
         'WHERE UPPER(TRIM(p.art)) = UPPER(TRIM(?)) AND COALESCE(h.eolr, 60) = ? '
-        'AND p.header_id <> ? GROUP BY p.header_id ORDER BY n DESC, p.header_id LIMIT 1',
+        'GROUP BY p.header_id '
+        'ORDER BY (p.header_id = ?) DESC, n DESC, p.header_id LIMIT 1',
         (art, eolr, header_id)).fetchone()
     if not srch:
         return {'imported': 0, 'reseq': 0, 'skipped_existing': False, 'source_header_id': None,

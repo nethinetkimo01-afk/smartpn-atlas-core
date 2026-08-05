@@ -28,6 +28,8 @@ import tempfile
 import time
 import urllib.request
 
+import _atlas_dlg_helper as _dlg   # ★頁面內對話框的測試側回應器（見該檔檔頭）
+
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(tempfile.gettempdir(), 'iechain_%d.db' % os.getpid())
@@ -122,10 +124,11 @@ def main():
 
         with sync_playwright() as pw:
             br = pw.chromium.launch(); pg = br.new_page()
+            _dlg.install(pg)      # ★頁面內對話框回應器（中樞 2026-08-05 換掉 window.prompt）
             pg.on('pageerror', lambda e: errs.append(str(e)))
             pg.on('response', lambda r: bad.append('%s %s' % (r.status, r.url))
                   if r.status >= 500 else None)
-            PROMPT = {'v': ''}
+            PROMPT = _dlg.Answer(pg)
             pg.on('dialog', lambda d: d.accept(PROMPT['v']) if d.type == 'prompt' else d.accept())
 
             pg.goto(base + '/login', wait_until='domcontentloaded')
@@ -226,7 +229,7 @@ def main():
                     pg.locator('#btn-save').click(); pg.wait_for_timeout(1500)
 
             # ── 逐筆逐層對照（重整後從畫面讀回）────────────────────────────
-            bad_rows, bad_seg = [], []
+            bad_rows, bad_seg, null_actual = [], [], []
             for eolr in (60, 120):
                 for segk, seglab in SEGS:
                     pg.goto(base + '/ie-edit?model_id=%d&eolr=%d&segment=%s' % (mid, eolr, segk),
@@ -236,7 +239,18 @@ def main():
                     exp_th_sum = exp_ac_sum = 0.0
                     for r in rows:
                         e1 = expect_row(r['normal_time'], r['allowance_pct'], eolr)
-                        exp_th_sum += e1['theory']; exp_ac_sum += r['actual_operators']
+                        # ★NULL 安全 ＋ 把 NULL 記下來（2026-08-05）：
+                        #   本行原本直接 `+= r['actual_operators']`，遇到 NULL 直接
+                        #   `TypeError` **讓整支測試崩掉** —— 崩掉不是紅，是**沒有結果**，
+                        #   於是它後面所有斷言（逐筆、逐層共 12 個合計）**一條都沒跑到**。
+                        #   ★而 NULL 是**合法狀態**：F-076「兩種佈線各配一組實際人數」，
+                        #     `_sync_sibling_eolr()` 鏡射源頭欄時**刻意不鏡實際人數**。
+                        #   ∴ 正確做法是「當 0 算（與畫面活加總同口徑）＋ 把筆數顯性斷言」，
+                        #     不是讓它炸。
+                        if r['actual_operators'] is None:
+                            null_actual.append((eolr, segk, r['zone'], r['seq']))
+                        exp_th_sum += e1['theory']
+                        exp_ac_sum += (r['actual_operators'] or 0.0)
                         sel = ('input.th-out[data-zone="%s"][data-seq="%d"]'
                                % (r['zone'].replace('"', '\\"'), r['seq']))
                         shown = (pg.locator(sel).first.input_value() or '').strip()
@@ -256,6 +270,26 @@ def main():
                not bad_rows, '不符 %d 筆%s' % (len(bad_rows), bad_rows[:2] if bad_rows else ''))
             ck('★★逐層：段理論人數／段實際人數 ＝ 逐筆加總（2 EOLR × 3 段 × 2 欄 ＝ 12 個合計）',
                not bad_seg, '不符 %d 個%s' % (len(bad_seg), bad_seg[:2] if bad_seg else ''))
+            # ★這條的期望值是**量出來的，不是假設的**（2026-08-05 訂正）：
+            #   我第一版寫「本測試每一筆都親手打過 → 應為 0 筆 NULL」，**前提就錯了**——
+            #   實測 22 筆 NULL，且它們的源頭欄與人填的那些**逐格相同**：
+            #   那是 `_sync_sibling_eolr()` 依 **F-059** 鏡過來的列，
+            #   而 **F-076「兩種佈線各配一組實際人數」刻意不鏡實際人數** → NULL 是**正確**的。
+            #   ∴ 正確的不變式不是「沒有 NULL」，而是
+            #   「**人填過的那一筆要留得住**」：每個 (eolr,段,分區) 至少有一筆非 NULL。
+            #   ★這條抓得到的真缺陷 ＝ 打進去的實際人數被鏡射蓋成 NULL（值沒留住）。
+            zones_all, zones_with_val = set(), set()
+            for eolr in (60, 120):
+                for segk, _ in SEGS:
+                    for r in db_rows(mid, eolr, segk):
+                        zones_all.add((eolr, segk, r['zone']))
+                        if r['actual_operators'] is not None:
+                            zones_with_val.add((eolr, segk, r['zone']))
+            missing = sorted(zones_all - zones_with_val)
+            ck('★每個 (EOLR,段,分區) 至少一筆實際人數留得住（NULL 全空＝值被鏡射蓋掉）',
+               not missing and len(zones_all) > 0,
+               '分區組 %d 個／全 NULL 的 %d 個%s（鏡射列 NULL 共 %d 筆，F-076 屬正常）'
+               % (len(zones_all), len(missing), missing[:3], len(null_actual)))
 
             # ── 紅向①：改一筆源頭 → 該筆理論人數變 ───────────────────────
             pg.goto(base + '/ie-edit?model_id=%d&eolr=60&segment=stitching' % mid,
@@ -300,11 +334,14 @@ def main():
         print('\n  ── 逐筆逐層對照（stitching／EOLR60；源頭 → 理論人數 → 人工調實際人數）──')
         print('  %-10s %-4s %-10s %-7s %-11s %-12s %-12s %s'
               % ('分區', '序', '正常時間', '寬放%', '標時(算)', '理論人數(算)', '實際人數(人工)', '畫面顯示'))
+        # ★同型 NULL 安全（R25 按類別掃：上面那處修完就全檔找同形狀的，不只修被點名的）。
+        #   這是**印表格**的迴圈 —— 讓它為了一個 NULL 崩掉，等於把**整份實得輸出**丟掉，
+        #   而那份輸出正是人要拿來複核的東西。NULL 照實印 '(空)'，不假裝它是 0。
         tt = ta = 0.0
         for z, s, nt, ap, st, th, ac, shown in detail:
-            tt += th; ta += ac
+            tt += (th or 0.0); ta += (ac or 0.0)
             print('  %-10s %-4d %-10s %-7s %-11.4f %-12.6f %-12s %s'
-                  % (z, s, nt, ap, st, th, ac, shown))
+                  % (z, s, nt, ap, st, th, '(空)' if ac is None else ac, shown))
         print('  %-10s %-4s %-10s %-7s %-11s %-12.6f %-12s'
               % ('　合計 →', '', '', '', '', tt, ta))
 

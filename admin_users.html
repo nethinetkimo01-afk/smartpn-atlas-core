@@ -143,6 +143,10 @@ form input:focus,form select:focus{outline:none;border-color:#1a2744}
   </div>
 </div>
 
+<!-- ★頁面內對話框元件。**絕對路徑**：本頁掛 /admin/users，
+     相對路徑會解成 /admin/atlas_dialog.js → 轉址成 HTML，元件靜默不存在。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
+
 <script>
 const ROLE_LABELS = {admin:'管理員', manager:'主管', data_entry:'資料建立', read_only:'只讀'};
 const ROLE_BADGES = {admin:'badge-admin', manager:'badge-manager', data_entry:'badge-data_entry', read_only:'badge-read_only'};
@@ -300,7 +304,10 @@ async function saveUser() {
 }
 
 async function deleteUser(id, uname) {
-  if (!confirm(`確認刪除帳號「${uname}」？此操作無法復原。`)) return;
+  if (!await AtlasDialog.confirm({
+        title:'刪除帳號',
+        message:`確認刪除帳號「${uname}」？此操作無法復原。`,
+        okText:'刪除', danger:true})) return;
   const r = await fetch(`/api/users/${id}`, {method:'DELETE'});
   const d = await r.json();
   if (d.ok) { showMsg('ok', `帳號「${uname}」已刪除`); loadUsers(); }
@@ -416,7 +423,10 @@ async function toggleQaAssign(headerId, checked) {
 }
 
 async function quickUnassign(uid, uname, headerId, modelName) {
-  if (!confirm(`取消 ${uname} 對「${modelName}」的指派？`)) return;
+  if (!await AtlasDialog.confirm({
+        title:'取消指派',
+        message:`取消 ${uname} 對「${modelName}」的指派？`,
+        okText:'取消指派', danger:true})) return;
   const r = await fetch(`/api/ie/${headerId}/unassign`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({user_id:uid})});
   const d = await r.json();
   if (d.ok) loadAssignPanel();

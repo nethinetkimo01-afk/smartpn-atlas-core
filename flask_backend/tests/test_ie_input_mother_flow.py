@@ -27,6 +27,8 @@ import tempfile
 import time
 import urllib.request
 
+import _atlas_dlg_helper as _dlg   # ★頁面內對話框的測試側回應器（見該檔檔頭）
+
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(tempfile.gettempdir(), 'ieflow_%d.db' % os.getpid())
@@ -129,10 +131,11 @@ def main():
         with sync_playwright() as pw:
             br = pw.chromium.launch()
             pg = br.new_page()
+            _dlg.install(pg)      # ★頁面內對話框回應器（中樞 2026-08-05 換掉 window.prompt）
             pg.on('pageerror', lambda e: errs.append(str(e)))
             pg.on('response', lambda r: bad.append('%s %s' % (r.status, r.url))
                   if r.status >= 500 else None)
-            PROMPT = {'v': ''}
+            PROMPT = _dlg.Answer(pg)
             pg.on('dialog', lambda d: d.accept(PROMPT['v']) if d.type == 'prompt' else d.accept())
 
             pg.goto(base + '/login', wait_until='domcontentloaded')

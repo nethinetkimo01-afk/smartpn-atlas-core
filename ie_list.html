@@ -74,7 +74,10 @@ tr.mrow.mine td.mk{color:#1f7a4d}
 <!-- ★全站共用的頁面內對話框元件（中樞 2026-08-05：21 處 window.prompt 全換）。
      走法與 version_banner.js 相同：顯式路由供應、no-cache、讀檔失敗 fail-safe。
      ★必須在下面那支 inline script 之前載入 —— 它是 IIFE，載完 window.AtlasDialog 就在。 -->
-<script src="atlas_dialog.js?v=f077-1"></script>
+<!-- ★改絕對路徑（本輪 T-4 守衛抓到）：本頁掛 /ie-list 是單段路由，相對路徑**剛好**解得對，
+     但同一份寫法搬到 /admin/users、/ie/<id>/detail 就會解成 /admin/atlas_dialog.js。
+     ★「剛好會動」不是對的寫法——全站統一絕對路徑，讓它不依賴路由深度。 -->
+<script src="/atlas_dialog.js?v=f077-1"></script>
 
 <script>
 const $=id=>document.getElementById(id);

@@ -6,18 +6,64 @@
 
 ```
 QUEUE_STATE=RUNNING
-QUEUE_NAME=Q-C                 # 中樞 2026-08-05 合成指令（S1..S8 + 截圖硬條件 + Q6）
-NEXT_ITEM=I-1（其餘 13 頁的 prompt/confirm 換成頁面內元件）
-QUEUE_AUTHORITY=隊列 I（中樞 2026-08-05「IE 線完整隊列」I-1..I-15）
+QUEUE_NAME=I                   # 隊列 I（中樞 2026-08-05「IE 線完整隊列」）
+ITEM=I-1
+STATUS=DONE                    # 14/14 頁全換完 ＋ 打斷的既有測試全部修回綠
+EVIDENCE_SHA=<I1>              # 見下「I-1 實得」；本行於 commit 後由 commit sha 取代
+NEXT_ITEM=BLIND-SPOT-AUDIT（Jim 2026-08-05 令：D-1~D-4 注入實驗，**優先於修任何一顆控件**）
+BLOCKED_BY=—
+QUEUE_AUTHORITY=隊列 I ＋ Jim 2026-08-05 兩道追加令（盲區稽核 → S1 機台二層選單）
 PORTS_ALLOWED=5010,5797,5798      # ★本 session 不得碰 5020
-PACKDRILL_EXPECT=87            # ★QA7 的數字，Q5 必須**重跑**，不得沿用
+PACKDRILL_EXPECT=87            # ★QA7 的數字，I-14 必須**重跑**，不得沿用
 BF_EXPECT=47                   # ★同上
 BRANCH=mp-on-model-fill
-RESUME_SHA=e35edbb                 # Q1 完成點（ls-remote 已複驗逐字元一致）
+RESUME_SHA=3453970                 # 本輪接手點（ls-remote 已複驗逐字元一致）
 WORKTREE=D:\smartpn-mp-model-wt
-UPDATED=2026-08-04
+TEMP_WORKTREE=D:\smartpn-mp-bisect-wt   # ★本輪為二分定位建的 detached 樹，收尾要 remove
+OTHER_LINE=D:\smartpn-wt-bianzhi（bianzhi-line，另一個 session 在跑）— 不殺不等不碰
+UPDATED=2026-08-05
 GATE=G-6                       # 129 這條線；Q7/Q8 是編制表的 G-2/G-3
 ```
+
+## I-1 實得（2026-08-05，**全部命令輸出為憑**）
+
+**做完的**：13 頁 48 處 `prompt`/`confirm` 全換頁面內元件（＋同一條動線上的 29 處 `alert`），
+`ie_list.html` 的相對路徑一併改絕對路徑。殘留計數 `git grep -cP` ＝ **0**（只剩註解裡的字樣）。
+
+| 測試 | 實得 | 備註 |
+|---|---|---|
+| `test_s2_inpage_dialog.py` | **16 綠 / 0 紅** | 既有 |
+| `test_s2_dialog_async_guard.py` | **4 綠 / 0 紅**（＋紅向自測 3/0）| ★新增：靜態抓「漏改 async」與「漏 await 裸呼叫」 |
+| `test_s2_all_pages_dialog.py` | **149 綠 / 0 紅** | ★新增：14 頁真路由逐頁驗，紅向 **6 綠/77 紅**、還原 sha256 逐位元相同 |
+| `_i1_redproof_d129_06.py` | **6 綠 / 0 紅** | ★新增：D-129-06 的紅向實證 |
+
+**★本輪抓到並修掉的真缺陷 D-129-06**（詳見 `PENDING_RULINGS.md` PR-104）：
+`0aaeb25`（標題正是「修：建好 Model、掛上 ART，IE 本體卻導入 0 道」）
+**用 `AND p.header_id <> ?` 把 `transfer_art` 那條路整條打死**，
+真形狀複本上 `model_ie_process` 實得 **0 列**（來源 578 列）而 API 照樣回 `ok:true`。
+二分定位逐顆實跑：`b02515d` 14/0 綠 → `0aaeb25` 11/3 紅。
+
+**★修回綠的既有測試**（`25731c1` 換 `ie_list.html` 時**沒有動任何一支測試**造成）：
+
+| 測試 | 本輪修前 | 修後 |
+|---|---|---|
+| `test_c2c_new_model_first_art.py` | **崩潰**（Timeout） | **22 綠 / 0 紅** |
+| `test_c2c_legacy_data_visible.py` | 11 綠 / 3 紅 | **15 綠 / 0 紅** |
+| `test_edit_entry_model_only.py` | **崩潰** | **9 綠 / 0 紅** |
+| `test_ie_actual_operators_chain.py` | **崩潰**（TypeError，★`ca14483` 也崩＝既有）| **25 綠 / 0 紅** |
+| `test_r11_lock_flow.py` | 5 紅 | **33 綠 / 0 紅** |
+| `_qc5_model_setup_timing.py` | 8 綠 / 2 紅 | **15 綠 / 0 紅** |
+
+**零回歸（同批一起跑，全綠）**：`m032` 19/0、`f047_correctness_gate` 44/0、
+`f047_editor_manual_input` 79/0、`f047_post_ops_in_zone` 25/0、`c007c_role_journeys` 55/0、
+`c007c_system_flow` 25/0、`no_update_button` 7/0、`f051_production_target` 27/0、
+`model_setup_guide` 20/0、`foundation_lock_audit` 綠、`f077_shoe_name` 15/0、
+`watchdog_autorevive` 13/0。
+
+**★仍紅、且機械判定為【既有】（`ca14483` 同名同筆數）—— 未算進任何「全綠」宣稱**：
+`test_ie_input_mother_flow.py` **33 綠 / 4 紅**、`test_c007c_newbie_3min.py` **20 綠 / 2 紅**。
+其中 `f-3` 已被編制表線 `PR-004` 判為假綠且中樞明示「先不要改」；
+`紅向①-b`（EOLR 軸獨立）與 F-059 鏡射**互相矛盾**，需中樞裁。見 `PENDING_RULINGS.md` PR-109。
 
 ## ★★★隊列 I（中樞 2026-08-05「IE 線完整隊列」）—— **現行權威隊列，跑到 `QUEUE_DONE` 才停**
 
@@ -27,7 +73,7 @@ GATE=G-6                       # 129 這條線；Q7/Q8 是編制表的 G-2/G-3
 
 | # | 項目 | 狀態 | 實得／對應 |
 |---|---|---|---|
-| **I-1** | 21 處 `prompt` 全換頁面內元件（＋38 `confirm`／80 `alert` 評估）| 🔄 **1/14 頁** | 元件 `atlas_dialog.js` ＋ 顯式路由 ＋ `_OPEN_PATHS` **完成**；`ie_list.html` 全換完。`test_s2_inpage_dialog.py` **16 綠/0 紅**（★斷言 `#atlas-dlg` 在 DOM 且可見、全程零原生對話框）。**待換 13 頁，清單見下** |
+| **I-1** | 21 處 `prompt` 全換頁面內元件（＋38 `confirm`／80 `alert` 評估）| ✅ **綠　14/14 頁** | 殘留 `git grep -cP` ＝ **0**。三支守衛 **16/0 ＋ 4/0 ＋ 149/0**，紅向各自實跑。★**alert 評估（實得，`git grep -cP` 重算）**：全庫剩 **65 處**＝`docs/preview/` 示範頁 **17** ＋ 產品頁 **48**（`ie_cell_detail` 26／`ie_interface` 11／`ds04` 5／`ds03` 2／`ie_detail` 2／`allocation` 1／`bianche` 1）。本輪**已換 29 處** —— 判準是「**與已換的 prompt/confirm 在同一條動線上**」：那些 alert 不換，使用者勾掉對話框後**結果訊息會靜默消失**，等於沒修完。**剩下的 48 處未換**（多為載入期/唯讀路徑），列 backlog。★另修掉真缺陷 **D-129-06** 並把 6 支被 `25731c1` 打斷的既有測試修回綠 |
 | **I-2** | F-081 列表頁母本結構（不折疊）| ⬜ | 紅向：加回折疊必紅 |
 | **I-3** | F-082 分派標示掛 **model 層** | ⬜ | 紅向：掛回鞋型必紅 |
 | **I-4** | F-083 三欄顯示一位小數 | ⬜ | 紅向：底層先取整必紅 |

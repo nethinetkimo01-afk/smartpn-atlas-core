@@ -21,6 +21,8 @@ import tempfile
 import time
 import urllib.request
 
+import _atlas_dlg_helper as _dlg   # ★頁面內對話框的測試側回應器（見該檔檔頭）
+
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(tempfile.gettempdir(), 'entry_%d.db' % os.getpid())
@@ -82,9 +84,10 @@ def main():
         ck('P0 隔離 serve.py 起得來', wait_health(base), base)
         with sync_playwright() as pw:
             br = pw.chromium.launch(); pg = br.new_page()
+            _dlg.install(pg)      # ★頁面內對話框回應器（中樞 2026-08-05 換掉 window.prompt）
             errs = []
             pg.on('pageerror', lambda e: errs.append(str(e)))
-            PROMPT = {'v': ''}
+            PROMPT = _dlg.Answer(pg)   # 用法與原本的 {'v': ...} 相同
             pg.on('dialog', lambda d: d.accept(PROMPT['v']) if d.type == 'prompt' else d.accept())
             pg.goto(base + '/login', wait_until='domcontentloaded')
             pg.fill('#username', 'jim'); pg.fill('#password', 'uitest2026')

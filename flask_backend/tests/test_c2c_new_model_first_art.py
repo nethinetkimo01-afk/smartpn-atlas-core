@@ -21,6 +21,8 @@ import sys
 import time
 import urllib.request
 
+import _atlas_dlg_helper as _dlg   # ★頁面內對話框的測試側回應器（見該檔檔頭）
+
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
@@ -143,12 +145,17 @@ def main():
         with sync_playwright() as pw:
             br = pw.chromium.launch()
             ctx = br.new_context(viewport={'width': 1600, 'height': 1000})
+            _dlg.install(ctx)          # ★見下
             pg = ctx.new_page()
             errs = []
             pg.on('pageerror', lambda e: errs.append(str(e)))
-            # prompt/confirm 用一個可換答案的 handler（畫面上是真的 prompt）
-            ans = {'v': ''}
-            pg.on('dialog', lambda d: d.accept(ans['v']) if d.type == 'prompt' else d.accept())
+            # ★中樞 2026-08-05：畫面上已不是原生 prompt，是**頁面內對話框**。
+            #   `pg.on('dialog')` 結構上再也不會被觸發 —— 保留它是為了當**反面證據**
+            #   （下面 A-0 斷言「全程零原生對話框」）。真正的回應由 _atlas_dlg_helper
+            #   輪詢 #atlas-dlg 並**真的點產品的 #atlas-dlg-ok** 完成。
+            ans = _dlg.Answer(pg)      # 用法與原本的 {'v': ...} 完全相同
+            native = []
+            pg.on('dialog', lambda d: (native.append(d.type), d.dismiss()))
 
             # ── manager 登入 ──
             pg.goto(base + '/login', wait_until='domcontentloaded')
@@ -253,12 +260,17 @@ def main():
             # ★換**全新 browser context**（不共用 cookie）＝ 真的用另一個帳號登入，
             #   不是同一個 session 改角色。/logout 沒有 GET 路由（只有 POST /api/logout），
             #   goto 一個不存在的路徑會拿到 404 而 cookie 還在 —— 那會讓 B 段其實還是 manager 在跑。
+            # ★關 context 之前先把「manager 段出現過哪些頁面內對話框」取下來
+            #   —— context 一關就再也問不到了，而 B-8 要靠它證明 B-7 不是空的綠燈。
+            seen_mgr = _dlg.seen(pg)
             ctx.close()
             ctx = br.new_context(viewport={'width': 1600, 'height': 1000})
+            _dlg.install(ctx)
             pg = ctx.new_page()
             errs2 = []
             pg.on('pageerror', lambda e: errs2.append(str(e)))
-            pg.on('dialog', lambda d: d.accept(ans['v']) if d.type == 'prompt' else d.accept())
+            ans = _dlg.Answer(pg)      # ★新 context ＝ 新 page，答案要綁到新的 pg 上
+            pg.on('dialog', lambda d: (native.append(d.type), d.dismiss()))
             pg.goto(base + '/login', wait_until='domcontentloaded')
             typein(pg, '#username', 'ed'); typein(pg, '#password', 'uitest2026')
             pg.click('button[type=submit]'); pg.wait_for_timeout(1400)
@@ -298,6 +310,14 @@ def main():
 
             ck('B-6 全程 0 個 JS 例外（manager 段 + editor 段）', not errs and not errs2,
                ('例外：' + '／'.join((errs + errs2)[:3])) if (errs or errs2) else '0 個')
+            # ★中樞 2026-08-05 加：原生對話框可被使用者用「防止此頁面產生其他對話方塊」
+            #   永久關掉；只要還有一個在動線上，那一步就會靜默變成死鈕。
+            ck('B-7 ★全程**零原生對話框**（頁面內元件已全面接手）',
+               not native, '實得 %s' % native)
+            # ★前提斷言：manager 段本來就會開 5 個框（新增鞋型／新增 Model／新增 ART／分派…）。
+            #   ★門檻寫 >=4 而不是 True —— 寫死條件的斷言等於沒有斷言（本輪已犯過一次）。
+            ck('B-8 ★前提：manager 段真的開過頁面內對話框（否則 B-7 是空的綠燈）',
+               len(seen_mgr) >= 4, '實得 %d 個：%s' % (len(seen_mgr), seen_mgr[:6]))
             br.close()
     finally:
         srv.terminate()
