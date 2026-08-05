@@ -2427,6 +2427,154 @@ def ie_row_derive(row, eolr, segment=None, zone=None):
     return out
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# D-4 post 工序欄群動態化（中樞 2026-08-05 四題裁定；M035 建表）
+# 規格 ＝ 00_HANDOFF/SPEC_S1_POST_DYNAMIC.md §四之二 定版
+# ══════════════════════════════════════════════════════════════════════════════
+
+def post_seed_for(zone_type):
+    """該 zone type 的**預設種子**（第 3 題裁定：種子，**不是上限**）。
+
+    ★語意變更請看清楚：`post_fields_of()` 先前的角色是「這個 type **只能有**幾組」，
+      D-4 之後它退化成「**新建時先給幾組**」——之後 manager 想加第 7、第 8 組，
+      只是多一列 `model_post_op`，**不動 schema、不改任何常數**。
+    ★回的是 (legacy_key, name_zh) 配對，因為遷移要靠 `legacy_key` 對回舊欄。
+    """
+    keys = post_fields_of(zone_type) or []
+    label = POST_LABEL_D if zone_type == 'D' else POST_LABEL
+    # ★type D（YINGHUI）借用前兩欄存「烘鞋垫／轉印鞋垫」——**這是欄位借用，不是兩個獨立工序**
+    #   （Jim 已明示）。∴ 種子的 name_zh 必須用 POST_LABEL_D，
+    #   否則遷移會把「烘鞋垫」搬成「印线/画线」（第 4 題裁定理由的核心）。
+    return [(k, label.get(k) or POST_LABEL.get(k) or k) for k in keys]
+
+
+def model_post_ops(model_id, segment, zone, conn=None):
+    """某 (Model, 段, 分區) 的 post 工序清單（依 seq）。
+
+    ★鍵 ＝ **(model_id, segment, zone)**（第 4 題裁定），不是 model_id ——
+      type 掛在**分區**不在 Model，同一個 Model 可能同時有 YINGHUI 與其他分區，
+      掛 Model 層時「這個 Model 的 post 清單該叫什麼名字」**不唯一**。
+    ★表不存在（尚未 migrate）→ 回 **[]**，呼叫端會退回舊的六欄路徑。
+      **不是拋例外**：舊庫（129 現場升級前）本來就沒有這張表，那不是故障。
+    """
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        rows = c.execute(
+            'SELECT id, seq, name_zh, name_vi, legacy_key, active FROM model_post_op '
+            'WHERE model_id=? AND segment=? AND zone=? AND active=1 ORDER BY seq',
+            (model_id, segment, zone)).fetchall()
+        return [dict(r) for r in rows]
+    except Exception:
+        return []                      # 表不存在 ＝ 還沒 migrate，不是錯誤
+    finally:
+        if own:
+            c.close()
+
+
+def post_values_for_rows(row_ids, conn=None):
+    """一批 `model_ie_process.id` 的 post 值：{row_id: {post_op_id: {'std':…, 'act':…}}}。
+
+    ★一次查完，**不是 N+1**（每列各查一次會讓一個 200 道的段打 200 次庫）。
+    """
+    if not row_ids:
+        return {}
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        q = ('SELECT row_id, post_op_id, std, act FROM model_ie_post_value '
+             'WHERE row_id IN (%s)' % ','.join('?' * len(row_ids)))
+        out = {}
+        for r in c.execute(q, list(row_ids)):
+            out.setdefault(r['row_id'], {})[r['post_op_id']] = {
+                'std': r['std'], 'act': r['act']}
+        return out
+    except Exception:
+        return {}                      # 表不存在 ＝ 還沒 migrate
+    finally:
+        if own:
+            c.close()
+
+
+def migrate_post_to_long(conn=None, dry_run=False):
+    """把既有六個固定 `_std`/`_act` 欄搬進長表（**無損**，逐格 bit 比對在測試側）。
+
+    照 SPEC §三：
+      1. 建新表（M035 已做，本函式不建表）
+      2. **只為「該 (Model,段,分區) 真的有非空值」的組建 `model_post_op` 列**
+         —— 不替 180 個一組都沒用的 header 造垃圾（真庫 198 個 header 裡 180 個全空）
+      3. 非 NULL 的格子才 INSERT `model_ie_post_value`
+      4. 舊欄**一列未動**（R2／F-103①：只加不改，過渡期雙寫，等中樞說停才停用舊欄）
+
+    回 {'ops': 建了幾列清單, 'values': 搬了幾格, 'skipped_existing': 已存在略過幾格}。
+    ★冪等：重跑不會重複建（清單有 UNIQUE(model_id,segment,zone,name_zh)，值有 UNIQUE(row_id,post_op_id)）。
+    """
+    own = conn is None
+    c = conn or get_conn()
+    made_ops = made_vals = skipped = 0
+    try:
+        rows = c.execute(
+            'SELECT id, model_id, segment, zone FROM model_ie_process').fetchall()
+        # (model_id, segment, zone) → {legacy_key → post_op_id}
+        op_cache = {}
+        for r in rows:
+            key = (r['model_id'], r['segment'], r['zone'])
+            full = c.execute('SELECT * FROM model_ie_process WHERE id=?',
+                             (r['id'],)).fetchone()
+            fullk = full.keys()
+            ztype = zone_type_of(r['segment'], r['zone'])
+            for legacy_key, name_zh in post_seed_for(ztype):
+                sv = full[legacy_key + '_std'] if (legacy_key + '_std') in fullk else None
+                av = full[legacy_key + '_act'] if (legacy_key + '_act') in fullk else None
+                if sv is None and av is None:
+                    continue                      # 這一組這一列全空 → 不建、不搬
+                if key not in op_cache:
+                    op_cache[key] = {}
+                if legacy_key not in op_cache[key]:
+                    exist = c.execute(
+                        'SELECT id FROM model_post_op WHERE model_id=? AND segment=? '
+                        'AND zone=? AND name_zh=?',
+                        (r['model_id'], r['segment'], r['zone'], name_zh)).fetchone()
+                    if exist:
+                        op_cache[key][legacy_key] = exist['id']
+                    elif dry_run:
+                        op_cache[key][legacy_key] = -1
+                        made_ops += 1
+                    else:
+                        seq = (c.execute(
+                            'SELECT COALESCE(MAX(seq),0)+1 FROM model_post_op '
+                            'WHERE model_id=? AND segment=? AND zone=?',
+                            (r['model_id'], r['segment'], r['zone'])).fetchone()[0])
+                        cur = c.execute(
+                            'INSERT INTO model_post_op'
+                            '(model_id,segment,zone,seq,name_zh,legacy_key,active,created_by)'
+                            " VALUES(?,?,?,?,?,?,1,'migrate_post_to_long')",
+                            (r['model_id'], r['segment'], r['zone'], seq, name_zh, legacy_key))
+                        op_cache[key][legacy_key] = cur.lastrowid
+                        made_ops += 1
+                op_id = op_cache[key][legacy_key]
+                if dry_run:
+                    made_vals += 1
+                    continue
+                dup = c.execute(
+                    'SELECT id FROM model_ie_post_value WHERE row_id=? AND post_op_id=?',
+                    (r['id'], op_id)).fetchone()
+                if dup:
+                    skipped += 1
+                    continue
+                c.execute(
+                    'INSERT INTO model_ie_post_value(row_id,post_op_id,std,act,updated_by)'
+                    " VALUES(?,?,?,?,'migrate_post_to_long')",
+                    (r['id'], op_id, sv, av))
+                made_vals += 1
+        if not dry_run:
+            c.commit()
+    finally:
+        if own:
+            c.close()
+    return {'ops': made_ops, 'values': made_vals, 'skipped_existing': skipped}
+
+
 def zone_rollup(rows, eolr, segment, zone):
     """一個分區的小計：理論人數／實際人數／IE 秒 —— **全系統唯一實作**（D-42 單一表述律）。
 
@@ -2460,6 +2608,27 @@ def zone_rollup(rows, eolr, segment, zone):
         ac = r.get('actual_operators')
         if ac is not None:
             actual += float(ac); has_actual = True
+        # ★★D-4（中樞 2026-08-05）：post 值優先讀**長表**（動態清單），沒有才退回舊六欄。
+        #   `_post_dyn` 由 `get_model_ie_sheet()` 掛上（一次查完，非 N+1）。
+        #   ★口徑一字不改（F-047／M032）：IE 秒 ＋= std、理論人數 ＋= std÷(3600÷EOLR)、
+        #     實際人數 ＋= act —— 換的只是**值從哪裡來**，算法完全相同。
+        #     ∴ 「六組」與「七組」在這裡沒有差別，迴圈跑幾次由清單長度決定，不由常數決定。
+        #   ★過渡期雙寫（F-103①）：`_post_dyn` 是 **list**（可能空 list ＝ 這列沒有 post 值），
+        #     `None`／缺鍵才代表「還沒 migrate」→ 走舊路。**空 list 與 None 意義不同**，
+        #     用 `is None` 判而不是用真假值判（`[]` 是 falsy，寫成 `if not dyn` 會把
+        #     「已遷移且這列沒有 post」誤判成「還沒遷移」而去讀舊欄 ＝ 值被算兩次）。
+        dyn = r.get('_post_dyn')
+        if dyn is not None:
+            for pv in dyn:
+                sv = pv.get('std')
+                if sv is not None:
+                    ie_sec += float(sv)
+                    theory += float(sv) / div
+                    has_theory = True
+                pa = pv.get('act')
+                if pa is not None:
+                    actual += float(pa); has_actual = True
+            continue
         for base in zposts:
             sv = r.get(base + '_std')
             if sv is not None:
@@ -2862,6 +3031,29 @@ def get_model_ie_sheet(model_id, eolr, segment):
     by_zone = {}
     for r in rows:
         by_zone.setdefault(r['zone'], []).append(dict(r))
+    # ★★D-4：掛上動態 post 值（`_post_dyn`）。**一次查完**：先撈這一段全部列的值，
+    #   再依分區取各自的清單 —— 不是每列各查一次（一個 200 道的段會打 200 次庫）。
+    #   ★清單為空（該分區還沒建任何 post 工序）→ **不掛 `_post_dyn`**，
+    #     讓 `zone_rollup` 走舊六欄（過渡期雙寫；129 現場升級前這張表根本不存在）。
+    if by_zone:
+        _c2 = get_conn()
+        try:
+            _allids = [r['id'] for rs in by_zone.values() for r in rs]
+            _vals = post_values_for_rows(_allids, _c2)
+            for _z, _rs in by_zone.items():
+                _ops = model_post_ops(model_id, seg, _z, _c2)
+                if not _ops:
+                    continue                      # 還沒 migrate → 舊路
+                for _r in _rs:
+                    _rv = _vals.get(_r['id']) or {}
+                    _r['_post_dyn'] = [
+                        {'post_op_id': o['id'], 'seq': o['seq'], 'name_zh': o['name_zh'],
+                         'name_vi': o['name_vi'], 'legacy_key': o['legacy_key'],
+                         'std': (_rv.get(o['id']) or {}).get('std'),
+                         'act': (_rv.get(o['id']) or {}).get('act')}
+                        for o in _ops]
+        finally:
+            _c2.close()
     zones_order = ie_zones_for(seg)
     for z in by_zone:
         if z not in zones_order:

@@ -1031,6 +1031,72 @@ MIGRATIONS = [
             'DROP INDEX IF EXISTS idx_ie_version_review',
         ],
     },
+    {
+        'id': 'M035',
+        'desc': ('D-4 post 工序欄群動態化（中樞 2026-08-05 裁定四題，'
+                 '規格 ＝ `00_HANDOFF/SPEC_S1_POST_DYNAMIC.md` §四之二 定版）。'
+                 '★問題（class-1，非理論風險）：post 欄群**寫死六組**'
+                 '（`POST_ALL` 六個 key ＋ `ie_process`/`model_ie_process` 各六個固定 `_std` 欄），'
+                 '而真庫**已有 6 個 header 把六組用滿**，中樞掃到的 MODEL-D 需要 7 組 '
+                 '（印线画线｜磨皮｜强式片皮｜削皮｜擦膠｜贴补强｜涂边洪毛邊）→ **結構上無處可放**。'
+                 '★方案【甲】長表：清單表 `model_post_op` ＋ 值表 `model_ie_post_value`，'
+                 '加第 7、第 8 組只是多一列，**不動 schema**。'
+                 '★★第 4 題裁定：清單的鍵 ＝ **(model_id, segment, zone)**，不是 model_id —— '
+                 'type 掛在**分區**不在 Model，同一個 Model 可能同時有 YINGHUI 與其他分區，'
+                 '掛 Model 層時「這個 Model 的 post 清單該叫什麼名字」**不唯一**，'
+                 '遷移會把「烘鞋垫」搬成「印线/画线」。'
+                 '★第 2 題裁定：`ie_process`（舊層）**不改**，留作對帳基準（實得它只有 `_std` 沒有 `_act`）。'
+                 '★第 3 題裁定：`post_fields_of` 的 A/B/D 分支角色改為「**預設種子**」，**不是上限**。'
+                 '★只加不改（R2／F-103①）：**既有六欄一律保留不刪**，過渡期雙寫；'
+                 '  舊欄要不要停用，等中樞說停才停 —— 舊欄留著才有東西對帳、才回得去。'
+                 '★稀疏友善：真庫 198 個 header 裡 **180 個一組都沒用**，'
+                 '  長表不會為它們產生任何列（現況是 198×6 個永遠 NULL 的格子）。'
+                 '★M 編號 M035：**跨全 remote 分支機械盤點**實得最大 ＝ M034（R19，'
+                 '  已確認 `mp-on-model-fill` 與 `bianzhi-line` 的 M034 是同一支、非撞號；'
+                 '  且全 remote 分支掃 M035 為 0 命中）。')
+        ,
+        'sql': [
+            # ── 清單表：每個 (Model, 段, 分區) 自己一組 post 工序，可增刪排序 ──
+            'CREATE TABLE IF NOT EXISTS model_post_op ('
+            '  id          INTEGER PRIMARY KEY AUTOINCREMENT,'
+            '  model_id    INTEGER NOT NULL REFERENCES model(id) ON DELETE CASCADE,'
+            '  segment     TEXT    NOT NULL,'
+            '  zone        TEXT    NOT NULL,'
+            '  seq         INTEGER NOT NULL,'
+            '  name_zh     TEXT    NOT NULL,'
+            '  name_vi     TEXT,'
+            '  legacy_key  TEXT,'
+            '  active      INTEGER NOT NULL DEFAULT 1,'
+            '  created_by  TEXT,'
+            "  created_at  TEXT DEFAULT (datetime('now')),"
+            '  UNIQUE(model_id, segment, zone, seq),'
+            '  UNIQUE(model_id, segment, zone, name_zh)'
+            ')',
+            # ── 值表：每一道 IE 工序 × 每一個 post 工序 一格 ──
+            #    row_id 已隱含 segment/zone（它指向某一列 model_ie_process），故值表不重複存
+            'CREATE TABLE IF NOT EXISTS model_ie_post_value ('
+            '  id          INTEGER PRIMARY KEY AUTOINCREMENT,'
+            '  row_id      INTEGER NOT NULL REFERENCES model_ie_process(id) ON DELETE CASCADE,'
+            '  post_op_id  INTEGER NOT NULL REFERENCES model_post_op(id)    ON DELETE CASCADE,'
+            '  std         REAL,'
+            '  act         REAL,'
+            '  updated_by  TEXT,'
+            '  updated_at  TEXT,'
+            '  UNIQUE(row_id, post_op_id)'
+            ')',
+            'CREATE INDEX IF NOT EXISTS idx_model_post_op_key '
+            'ON model_post_op(model_id, segment, zone, seq)',
+            'CREATE INDEX IF NOT EXISTS idx_model_ie_post_value_row '
+            'ON model_ie_post_value(row_id)',
+        ],
+        'down': [
+            # ★只 DROP 本 M 建的東西；**既有六欄一個都不碰**（它們不是本 M 建的）
+            'DROP INDEX IF EXISTS idx_model_ie_post_value_row',
+            'DROP INDEX IF EXISTS idx_model_post_op_key',
+            'DROP TABLE IF EXISTS model_ie_post_value',
+            'DROP TABLE IF EXISTS model_post_op',
+        ],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────

@@ -7,15 +7,21 @@
 ```
 QUEUE_STATE=RUNNING
 QUEUE_NAME=差異表修復隊列（中樞 2026-08-05 裁定；接續隊列 I）
-ITEM=D-3（同材共裁分區新建，裁斷頁籤 type G／14 欄）
+ITEM=D-4（post 欄群動態化，M035 長表，鍵=model_id+segment+zone）
 STATUS=DONE
-EVIDENCE_SHA=<D3>              # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
-NEXT_ITEM=D-4（post 動態化，鍵=model_id+segment+zone，照 SPEC_S1_POST_DYNAMIC.md；方案寫進 PENDING_RULINGS 後【自行執行】不等中樞）
+EVIDENCE_SHA=<D4>              # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
+NEXT_ITEM=T-1（一組數據 19 分區建滿實測，七幕；期望值用 F-124 更正後的數字）
 BLOCKED_BY=—
-QUEUE_ORDER=D-1✅→D-2✅→D-5+D-6✅→F-124+F-125✅→D-3✅→D-4(post 動態化，鍵=model_id+segment+zone，方案自行執行不等中樞)→T-1 一組數據建滿實測(七幕)→I-B1 越文(zh/en/vi)→I-G 截圖→I-H 出包
+QUEUE_ORDER=D-1✅→D-2✅→D-5+D-6✅→F-124+F-125✅→D-3✅→D-4✅→T-1 一組數據建滿實測(七幕)→I-B1 越文(zh/en/vi)→I-G 截圖→I-H 出包
+M_ALLOCATED=M035               # ★R19 跨全 remote 分支盤點：最大 M034（mp-on-model-fill 與 bianzhi-line 的 M034 已確認是同一支、非撞號），M035 全庫 0 命中
 D3_EVIDENCE=test_d3_gongcai_zone.py 12綠/0紅 exit0；紅向 7綠/5紅→還原12/0（sha256 逐位元同）；
-            ★真點：test_f047_correctness_gate c-3b 實得「同材共裁:14」欄、整頁 9 張 table.zt（本尊 ie_model_edit.html 資料驅動，未改該檔一行）；
-            零回歸 f047_correctness_gate 44/0・f047_post_ops_in_zone 25/0・m032 19/0・c007c_system_flow 25/0・f051 26/0・foundation_lock_audit 少的條目0・d1_failloud 7/0
+            ★真點：test_f047_correctness_gate c-3b 實得「同材共裁:14」欄、整頁 9 張 table.zt（本尊 ie_model_edit.html 資料驅動，未改該檔一行）
+D4_EVIDENCE=test_d4_post_dynamic.py 15綠/0紅 exit0（隔離臨時庫，不碰真庫/5000/5010）；
+            五條紅向全實跑：①寫死→47.55 掉到 43.80（=−3.75 逐位元吻合）②第7組存入讀回相同
+            ③故意+0.001→逐格bit比對判紅1格、還原回0格 ④遷移後實得['烘鞋垫','轉印鞋垫'] ⑤兩分區清單不相交；
+            前提斷言 P-2 真的建出7組；P-0 M號唯一 31支/相異31
+ZERO_REGRESS=f047_post_ops 25/0・m032 19/0・correctness_gate 44/0・editor_manual_input 79/0・
+             c007c_system_flow 25/0・foundation_lock_audit 少的條目0・d1_failloud 7/0・d3_gongcai 12/0（全部 exit 0）
 BLOCKED_ITEMS=—                # ★中樞 2026-08-05 解鎖：I-G 完成後【不停下等中樞審】直接執行 I-H；
                                #   包內 README 須寫明「截圖未經中樞審查」並附截圖清單。授權入帳＝PENDING_RULINGS PR-114
 OTHER_LINE=D:\smartpn-wt-bianzhi（編制表線 **維持全停，本線不接任何編制表工作**）
