@@ -2088,8 +2088,48 @@ def post_fields_of(zone_type):
 MACHINE_ZONES = {'裁斷機', 'ATOM', 'Laser', 'EMMA', 'YINGHUI', '移印', '轉印'}
 
 
+def known_zone(segment, zone):
+    """這個分區在系統裡**真的有定義**嗎（D-1 fail-loud 的判準）。
+
+    ★純結構判斷，不連庫 —— `get_zone_cols()` 本身是純函式，不該為了驗名字去開連線。
+      真庫那一份由 `ie_zones_with_source()` 負責；本函式只認**結構上宣告過**的分區。
+    """
+    z = (zone or '').strip()
+    if not z:
+        return False
+    if z in (WATER_SPIDER, '_summary'):
+        return True
+    if segment == 'cutting':
+        return (z in CUTTING_ZONE_TYPE) or (z in CUTTING_ZONES_SPEC)
+    return z in (ZONES_FALLBACK.get(segment) or [])
+
+
 def get_zone_cols(segment, zone):
-    """該段該分區實際有哪些欄（地基版 getZoneCols ＋ _cutHead 兩條路徑，欄名一字不改）。"""
+    """該段該分區實際有哪些欄（地基版 getZoneCols ＋ _cutHead 兩條路徑，欄名一字不改）。
+
+    ★★D-1（中樞 2026-08-05 差異表裁定）：**未知分區一律 fail-loud**。
+
+    修之前的形狀（實證，唯讀呼叫產品碼）：
+        get_zone_cols('cutting','同材共裁') → ['mat_cat','part_name','interlock_cut',…] 十欄
+        get_zone_cols('stf','贴大底')       → 泛用八欄
+        get_zone_cols('stitching','折邊')   → 泛用八欄
+    這三個分區**在系統裡根本不存在**，卻都回得出一整組欄
+    —— 於是「系統缺這個分區」在任何盤點裡都會長得像「系統有這個分區」。
+    ★這正是差異表 D-1 要治的：**缺口看起來像已存在**，比缺口本身更危險。
+
+    改法：不在已宣告清單裡的分區 → **回 None ＋ stderr 指名告警**（不是靜默回預設欄組）。
+    `None` 是本函式既有的「這裡沒有欄」訊號（`_summary` 一直是這樣），呼叫端已會處理。
+    """
+    if not known_zone(segment, zone):
+        try:    # ASCII-only：129 是繁中 cp950，stderr 寫中文會 UnicodeEncodeError 吞掉輸出（R7）
+            sys.stderr.write(
+                '[get_zone_cols] UNKNOWN ZONE segment=%r zone=%r -> return None '
+                '(not in CUTTING_ZONE_TYPE/CUTTING_ZONES_SPEC/ZONES_FALLBACK)\n'
+                % (segment, zone))
+            sys.stderr.flush()
+        except Exception:
+            pass
+        return None
     if zone == '_summary':
         return None
     if zone == WATER_SPIDER:

@@ -88,7 +88,7 @@ def main():
         % (len(a_posts), '／'.join(db.POST_LABEL[k] for k in a_posts)))
 
     # F-003 各段每道的欄位
-    st = db.get_zone_cols('stitching', '針車A')
+    st = db.get_zone_cols('stitching', '主流')
     # ★F-073（Jim 2026-08-04，依 F-062）：'production_target' 已從 IE 表**全部段全部分區**移除
     #   （月度資料不進地基）→ 從必備欄集合拿掉。這是依裁定更新期望值，不是放寬：
     #   下面 F-024 另加一條「該欄出現次數必須 ＝ 0」的正向斷言把牙齒補回來。
@@ -202,7 +202,7 @@ def main():
                             ('，缺 %s' % '+'.join(lack)) if lack else '',
                             ('，多 %s' % '+'.join(extra)) if extra else ''))
     n_ws = len(db.get_zone_cols('cutting', db.WATER_SPIDER))
-    n_sew = len(db.get_zone_cols('stitching', '針車A'))
+    n_sew = len(db.get_zone_cols('stitching', '主流'))
     if n_ws != 2:
         bad24.append('水蜘蛛 地基2欄/現版%d欄' % n_ws)
     if n_sew != 8:      # ★F-104：7→8（生産目標恢復）
@@ -223,7 +223,10 @@ def main():
     if 'production_target' in (db.get_zone_cols('cutting', db.WATER_SPIDER) or []):
         pt_hits.append('cutting/%s' % db.WATER_SPIDER)
     for _seg in ('cutting', 'stitching', 'assembly', 'stf'):
-        for _z in ('針車A', 'X', '成型A'):
+        # ★D-1（2026-08-05）：原本用 '針車A'/'X'/'成型A' 這種**捏造名**當通用探針 ——
+        #   那是靠 get_zone_cols 對未知分區回預設欄組的**假象**在運作。
+        #   D-1 讓未知分區一律回 None，∴ 改用該段**真實存在**的分區。
+        for _z in (db.ZONES_FALLBACK.get(_seg) or ([] if _seg != 'cutting' else list(db.CUTTING_ZONES_SPEC))):
             if 'production_target' in (db.get_zone_cols(_seg, _z) or []):
                 pt_hits.append('%s/%s' % (_seg, _z))
     for _ty in ('A', 'B', 'C', 'D', 'E', 'M'):
@@ -239,7 +242,10 @@ def main():
         if 'production_target' not in (db.get_zone_cols('cutting', _z) or []):
             pt_missing.append('cutting/%s' % _z)
     for _seg in ('cutting', 'stitching', 'assembly', 'stf'):
-        for _z in ('針車A', 'X', '成型A'):
+        # ★D-1（2026-08-05）：原本用 '針車A'/'X'/'成型A' 這種**捏造名**當通用探針 ——
+        #   那是靠 get_zone_cols 對未知分區回預設欄組的**假象**在運作。
+        #   D-1 讓未知分區一律回 None，∴ 改用該段**真實存在**的分區。
+        for _z in (db.ZONES_FALLBACK.get(_seg) or ([] if _seg != 'cutting' else list(db.CUTTING_ZONES_SPEC))):
             if 'production_target' not in (db.get_zone_cols(_seg, _z) or []):
                 pt_missing.append('%s/%s' % (_seg, _z))
     ws_cols = db.get_zone_cols('cutting', db.WATER_SPIDER) or []
