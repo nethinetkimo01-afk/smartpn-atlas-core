@@ -10,9 +10,9 @@
 | 項 | 值 |
 |---|---|
 | **本輪接手點** | `e4ec756`（`git ls-remote` 已複驗**逐字元一致**）|
-| **本輪出口** | **`8777352`**（同上，逐字元一致）|
-| 本輪 commit | `c4c15f5`（F-124+F-125）→ `8254049`（D-3）→ `230bd12`（D-4）→ `14d020d`（IE_TEST_SCENARIO）→ `8777352`（T-1 資料層） |
-| 每顆的閘門 | **5 顆全部**：commit → `data_leak_gate.py` **獨立判 exit code ＝ 0** → push → `ls-remote` 逐字元複驗 |
+| **本輪出口** | **`54586cf`**（同上，逐字元一致）|
+| 本輪 commit | `c4c15f5`（F-124+F-125）→ `8254049`（D-3）→ `230bd12`（D-4）→ `14d020d`（IE_TEST_SCENARIO）→ `8777352`（T-1 資料層）→ `102e5bc`（幕三/五查既有＋crud_six 修紅＋交接單）→ **`54586cf`**（D-3 補漏 F-128）|
+| 每顆的閘門 | **7 顆全部**：commit → `data_leak_gate.py` **獨立判 exit code ＝ 0** → push → `ls-remote` 逐字元複驗 |
 
 ★**判準是不變式不是快照**（R25）：
 `git rev-parse HEAD` 與 `git ls-remote origin refs/heads/mp-on-model-fill` **逐字元相同**，
@@ -48,10 +48,11 @@ set PYTHONIOENCODING=utf-8
 
 ```cmd
 :: 本輪新增的三支（都不需要瀏覽器，秒級）
-python flask_backend\tests\test_d3_gongcai_zone.py        :: 期望 12 綠/0 紅 exit 0
-python flask_backend\tests\test_d3_gongcai_zone.py --redproof   :: 期望 7 綠/5 紅
+python flask_backend\tests\test_d3_gongcai_zone.py        :: 期望 15 綠/0 紅 exit 0
+python flask_backend\tests\test_d3_gongcai_zone.py --redproof   :: 期望 9 綠/6 紅
 python flask_backend\tests\test_d4_post_dynamic.py        :: 期望 15 綠/0 紅 exit 0
 python flask_backend\tests\test_t1_full_fill.py           :: 期望 21 綠/0 紅 exit 0
+python flask_backend\tests\test_c007c_crud_six.py         :: 期望 30 綠/0 紅 exit 0（本輪由 27/1 修到 30/0）
 
 :: 零回歸（本輪跑過，全綠）
 python flask_backend\tests\test_d1_unknown_zone_failloud.py     :: 7 綠/0 紅（★本輪由 5/1 修到 7/0）
@@ -79,6 +80,8 @@ commit → python data_leak_gate.py 並【獨立判 exit code】→ git push
 | **D-4 post 動態化**（M035 長表）| `230bd12` | `test_d4_post_dynamic.py` **15 綠/0 紅**；五條紅向全實跑（①47.55→43.80 ＝−3.75 逐位元吻合 ②存讀相同 ③故意+0.001 判紅 1 格、還原 0 格 ④實得 `['烘鞋垫','轉印鞋垫']` ⑤兩分區清單不相交）|
 | **IE_TEST_SCENARIO.md** | `14d020d` | ★**重建版非原檔**（原檔 `find` 與 git 全歷史皆 **0 命中**）|
 | **T-1 資料層三幕** | `8777352` | **21 綠/0 紅**。守恆三式差皆 `0.00e+00`；`583.2/30＋水蜘蛛2 ＝ 21.44` 精確；`PPH 120/39.2009 → 3.0612` 吻合；紅向 ATOM +1.0 → CSA 差 `0.033333 ＝ 1.0÷30` |
+| **幕三/五查既有＋修既有紅** | `102e5bc` | `role_journeys` **55/0**、`r11_lock_flow` **33/0**、`actual_operators_chain` **25/0** 皆實跑 → 幕三/五不必重造。`crud_six` **27/1 → 30/0**（既有紅，臨時 worktree 跑接手點原版證明）|
+| **F-128 D-3 補漏**（正常時間是衍生欄）| `54586cf` | ★**自己交付的東西自己查出來的洞**：`ie_row_derive` 先前**沒有正常時間的衍生鍵** → 本尊顯示 DB 的 `None`（標時 6.6 有值、正常時間空白），且該格是**黃底可填 ＝ 違反 D-25 第一原則**。修後 `test_d3` **12 → 15 綠/0 紅**，紅向 9 綠/6 紅 |
 
 ### ★本輪最有價值的三個發現
 
@@ -134,6 +137,7 @@ commit → python data_leak_gate.py 並【獨立判 exit code】→ git push
 | **PR-116** | D-3 規格來源空白（`IE_SPEC.csv` 不存在、「結構 E」無定義、既有 type E ＝ 5 欄）。**四題待裁**，其中「`seq` 是列序還是共裁組編號」**最可能推翻那 14 欄** |
 | **PR-117** | 兩個編輯頁的裁斷段欄組**不同源**（本尊資料驅動／legacy 硬編）。★本條第一版判斷錯誤，已更正並記入方法學 |
 | **PR-118** | T-1 幕二的 **總標時 841.86 建不出來**（四段 Σ ＝ 1116.027）。系統有沒有「總標時手填欄」**本輪未查證** |
+| **PR-119** | **存檔回應的衍生值對「公式分區」是錯的**（`upsert_model_ie_row` 沒帶 segment/zone 且 `SELECT` 只撈四欄）→ **裁斷機與同材共裁的標時/理論人數/生産目標一律 `None`**，而同一列用 `get_model_ie_sheet()` 讀是對的 ＝ **同一筆資料兩條路徑不一致**。★**既有形狀、影響裁斷機不只同材共裁 → 登錄不擅改** |
 
 ★另：`PENDING_RULINGS.md` 先前記 F-120／F-121「已列待裁」，但**該檔實際 0 命中**
 （記帳缺陷，非實作缺陷）——本輪的 PR-113~118 已補上正規登錄。
