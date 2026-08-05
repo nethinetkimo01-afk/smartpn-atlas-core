@@ -101,14 +101,25 @@
 針車,支流,7,theory_operators,公式,st/(3600.0/_coerce_eolr(eolr))   # st 同上,database.py::ie_row_derive()（不落庫）,完整精度,eolr 來自 model_ie_process.eolr 或呼叫端傳入；真庫 513 列
 針車,支流,8,actual_operators,手工,,ie_process.actual_operators WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),人工判斷欄（F-004 第三類）；真庫 513 列
 針車,折邊,1,(整個分區缺),MISSING,,,,★系統**沒有這個分區**：真庫 0 列、CUTTING_ZONE_TYPE/ZONES_FALLBACK 也沒有。 疑似對應系統的「折边（簡體字，ZONES_FALLBACK 用這個寫法）」
-針車,電腦針車,1,process_name,手工,,ie_process.process_name WHERE header_id=? AND segment=? AND zone=?,文字,中文工序名；越文另存 ie_process.process_name_vi；真庫 23 列
-針車,電腦針車,2,equipment_type,下拉,,machine_type.name_zh WHERE segment=SEG_TO_MTSEG[該列段]；值存回 ie_process.equipment_type,文字,二階下拉 select.mt-seg + select.mt-mac（舊頁）；★新頁 ie_model_edit 未接字典，是純文字輸入；真庫 23 列
-針車,電腦針車,3,normal_time,手工,,ie_process.normal_time WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),真庫 23 列
-針車,電腦針車,4,allowance_pct,手工,,ie_process.allowance_pct WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),未填時取 DEFAULT_ALLOWANCE_PCT；真庫 23 列
-針車,電腦針車,5,standard_time,公式,"裁斷機: 3600/cut_per_hour/layers_per_cut*qty_per_pair/interlock_cut ; 針車,成型,STF: normal_time*(1+allowance_pct/100) ; 其餘裁斷區: 取 ie_process.standard_time 存值","database.py::row_std(row, segment, zone)；存值來源 ie_process.standard_time",完整精度,三套算法依分區分派（F-022）；真庫 23 列
-針車,電腦針車,6,production_target,公式,3600.0/float(st)   # st=row_std() 結果；st 為 None 或 0 → None,database.py::ie_row_derive()（不落庫，讀取時算）,完整精度,F-104 恢復；F-105 無標時的列一律 None，不除以 0、不填 0；真庫 23 列
-針車,電腦針車,7,theory_operators,公式,st/(3600.0/_coerce_eolr(eolr))   # st 同上,database.py::ie_row_derive()（不落庫）,完整精度,eolr 來自 model_ie_process.eolr 或呼叫端傳入；真庫 23 列
-針車,電腦針車,8,actual_operators,手工,,ie_process.actual_operators WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),人工判斷欄（F-004 第三類）；真庫 23 列
+針車,電腦針車,1,序號,MISSING,,,,F-107 第 1 欄，★系統沒有：畫面隱含欄序，非資料欄
+針車,電腦針車,2,流程名稱中（process_name）,手工,,ie_process.process_name WHERE header_id=? AND segment=? AND zone=?,文字,中文工序名；越文另存 ie_process.process_name_vi；真庫 23 列
+針車,電腦針車,3,流程名稱越,MISSING,,,,F-107 第 3 欄，★系統沒有：表裡有此欄（PRAGMA 實得）但不在 get_zone_cols 的 stitching 分支 → 畫面不渲染（process_name_vi）
+針車,電腦針車,4,雙每次,MISSING,,,,F-107 第 4 欄，★系統沒有：ie_process 表裡**也沒有這一欄**（PRAGMA 實得）
+針車,電腦針車,5,換線芯時間,MISSING,32 / 雙每次,,,F-107 第 5 欄，★系統沒有：ie_process 表裡**也沒有這一欄**（PRAGMA 實得）
+針車,電腦針車,6,手工時間,MISSING,,,,F-107 第 6 欄，★系統沒有：ie_process 表裡**也沒有這一欄**（PRAGMA 實得）
+針車,電腦針車,7,換夾板,MISSING,,,,F-107 第 7 欄，★系統沒有：ie_process 表裡**也沒有這一欄**（PRAGMA 實得）
+針車,電腦針車,8,機器時間,MISSING,,,,F-107 第 8 欄，★系統沒有：ie_process 表裡**也沒有這一欄**（PRAGMA 實得）
+針車,電腦針車,9,總共時間,MISSING,換線芯時間 + 換夾板 + 機器時間   # 機器佔用，算機台產能,,,F-107 第 9 欄，★系統沒有：ie_process 表裡**也沒有這一欄**（PRAGMA 實得）
+針車,電腦針車,10,機器效率,MISSING,3600 / 總共時間,,,F-107 第 10 欄，★系統沒有：ie_process 表裡**也沒有這一欄**（PRAGMA 實得）
+針車,電腦針車,11,正常時間（normal_time）,手工,,ie_process.normal_time WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),F-107 第 11 欄；真庫 23 列；★F-107 規定此欄為公式：換線芯時間 + 手工時間 + 換夾板   # 人力，算人數（系統現況是手工）
+針車,電腦針車,12,寬放率（allowance_pct）,手工,,ie_process.allowance_pct WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),未填時取 DEFAULT_ALLOWANCE_PCT；真庫 23 列
+針車,電腦針車,13,標準時間（standard_time）,公式,"裁斷機: 3600/cut_per_hour/layers_per_cut*qty_per_pair/interlock_cut ; 針車,成型,STF: normal_time*(1+allowance_pct/100) ; 其餘裁斷區: 取 ie_process.standard_time 存值","database.py::row_std(row, segment, zone)；存值來源 ie_process.standard_time",完整精度,三套算法依分區分派（F-022）；真庫 23 列；★F-107 規定此欄為公式：正常時間 * (1 + 寬放率/100)（系統現況是公式）
+針車,電腦針車,14,生產目標（production_target）,公式,3600.0/float(st)   # st=row_std() 結果；st 為 None 或 0 → None,database.py::ie_row_derive()（不落庫，讀取時算）,完整精度,F-104 恢復；F-105 無標時的列一律 None，不除以 0、不填 0；真庫 23 列；★F-107 規定此欄為公式：3600 / 標準時間（系統現況是公式）
+針車,電腦針車,15,理論人數（theory_operators）,公式,st/(3600.0/_coerce_eolr(eolr))   # st 同上,database.py::ie_row_derive()（不落庫）,完整精度,eolr 來自 model_ie_process.eolr 或呼叫端傳入；真庫 23 列；★F-107 規定此欄為公式：標準時間 / (3600 / EOLR)（系統現況是公式）
+針車,電腦針車,16,實際人數（actual_operators）,手工,,ie_process.actual_operators WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),人工判斷欄（F-004 第三類）；真庫 23 列
+針車,電腦針車,17,機器名稱,MISSING,,,,F-107 第 17 欄，★系統沒有：表裡有此欄（PRAGMA 實得）但不在 get_zone_cols 的 stitching 分支 → 畫面不渲染（machine）
+針車,電腦針車,18,機器數量,MISSING,,,,F-107 第 18 欄，★系統沒有：ie_process 表裡**也沒有這一欄**（PRAGMA 實得）（machine_qty）
+針車,電腦針車,19,夾板數量,MISSING,,,,F-107 第 19 欄，★系統沒有：ie_process 表裡**也沒有這一欄**（PRAGMA 實得）
 針車,水蜘蛛,1,process_name,手工,,ie_process.process_name WHERE header_id=? AND segment=? AND zone=?,文字,中文工序名；越文另存 ie_process.process_name_vi；真庫 150 列；★中樞規格表未列此分區，系統真庫有 150 列
 針車,水蜘蛛,2,actual_operators,手工,,ie_process.actual_operators WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),人工判斷欄（F-004 第三類）；真庫 150 列；★中樞規格表未列此分區，系統真庫有 150 列
 成型,成型主區,1,process_name,手工,,ie_process.process_name WHERE header_id=? AND segment=? AND zone=?,文字,中文工序名；越文另存 ie_process.process_name_vi；真庫 425 列
@@ -129,14 +140,7 @@
 成型,成型UV,8,actual_operators,手工,,ie_process.actual_operators WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),人工判斷欄（F-004 第三類）；真庫 32 列
 成型,水蜘蛛,1,process_name,手工,,ie_process.process_name WHERE header_id=? AND segment=? AND zone=?,文字,中文工序名；越文另存 ie_process.process_name_vi；真庫 205 列；★中樞規格表未列此分區，系統真庫有 205 列
 成型,水蜘蛛,2,actual_operators,手工,,ie_process.actual_operators WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),人工判斷欄（F-004 第三類）；真庫 205 列；★中樞規格表未列此分區，系統真庫有 205 列
-成型,成型,1,process_name,手工,,ie_process.process_name WHERE header_id=? AND segment=? AND zone=?,文字,中文工序名；越文另存 ie_process.process_name_vi；真庫 120 列；★中樞規格表未列此分區，系統真庫有 120 列
-成型,成型,2,equipment_type,下拉,,machine_type.name_zh WHERE segment=SEG_TO_MTSEG[該列段]；值存回 ie_process.equipment_type,文字,二階下拉 select.mt-seg + select.mt-mac（舊頁）；★新頁 ie_model_edit 未接字典，是純文字輸入；真庫 120 列；★中樞規格表未列此分區，系統真庫有 120 列
-成型,成型,3,normal_time,手工,,ie_process.normal_time WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),真庫 120 列；★中樞規格表未列此分區，系統真庫有 120 列
-成型,成型,4,allowance_pct,手工,,ie_process.allowance_pct WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),未填時取 DEFAULT_ALLOWANCE_PCT；真庫 120 列；★中樞規格表未列此分區，系統真庫有 120 列
-成型,成型,5,standard_time,公式,"裁斷機: 3600/cut_per_hour/layers_per_cut*qty_per_pair/interlock_cut ; 針車,成型,STF: normal_time*(1+allowance_pct/100) ; 其餘裁斷區: 取 ie_process.standard_time 存值","database.py::row_std(row, segment, zone)；存值來源 ie_process.standard_time",完整精度,三套算法依分區分派（F-022）；真庫 120 列；★中樞規格表未列此分區，系統真庫有 120 列
-成型,成型,6,production_target,公式,3600.0/float(st)   # st=row_std() 結果；st 為 None 或 0 → None,database.py::ie_row_derive()（不落庫，讀取時算）,完整精度,F-104 恢復；F-105 無標時的列一律 None，不除以 0、不填 0；真庫 120 列；★中樞規格表未列此分區，系統真庫有 120 列
-成型,成型,7,theory_operators,公式,st/(3600.0/_coerce_eolr(eolr))   # st 同上,database.py::ie_row_derive()（不落庫）,完整精度,eolr 來自 model_ie_process.eolr 或呼叫端傳入；真庫 120 列；★中樞規格表未列此分區，系統真庫有 120 列
-成型,成型,8,actual_operators,手工,,ie_process.actual_operators WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),人工判斷欄（F-004 第三類）；真庫 120 列；★中樞規格表未列此分區，系統真庫有 120 列
+成型,成型,1,(無欄位定義),UNKNOWN,,,,未查：get_zone_cols 回 None（成型 是彙總不是分區）；真庫 120 列
 STF,打粗,1,process_name,手工,,ie_process.process_name WHERE header_id=? AND segment=? AND zone=?,文字,中文工序名；越文另存 ie_process.process_name_vi；真庫 25 列
 STF,打粗,2,equipment_type,下拉,,machine_type.name_zh WHERE segment=SEG_TO_MTSEG[該列段]；值存回 ie_process.equipment_type,文字,二階下拉 select.mt-seg + select.mt-mac（舊頁）；★新頁 ie_model_edit 未接字典，是純文字輸入；真庫 25 列
 STF,打粗,3,normal_time,手工,,ie_process.normal_time WHERE header_id=? AND segment=? AND zone=?,完整精度(REAL),真庫 25 列
