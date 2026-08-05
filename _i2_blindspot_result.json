@@ -1,0 +1,124 @@
+{
+  "base": {
+    "s2_inpage_dialog": 0,
+    "s2_all_pages_dialog": 0,
+    "c2c_new_model": 0,
+    "c007c_role_journeys": 0,
+    "f047_editor_manual": 0,
+    "f047_correctness": 0,
+    "ie_actual_chain": 0,
+    "no_update_button": 0,
+    "machine_type_dropdown": 0
+  },
+  "results": [
+    {
+      "code": "D-1",
+      "desc": "死按鈕：「＋ 新增鞋型」的 onclick 換成靜默 return",
+      "status": "有防護",
+      "caught_by": [
+        "s2_inpage_dialog",
+        "c2c_new_model",
+        "ie_actual_chain"
+      ],
+      "still_green": [
+        "s2_all_pages_dialog",
+        "c007c_role_journeys",
+        "f047_editor_manual",
+        "f047_correctness",
+        "no_update_button",
+        "machine_type_dropdown"
+      ],
+      "restored_ok": true
+    },
+    {
+      "code": "D-2",
+      "desc": "接錯線：ie_detail 的 Excel 匯出改接編制表的資料",
+      "status": "★盲區",
+      "caught_by": [],
+      "still_green": [
+        "s2_inpage_dialog",
+        "s2_all_pages_dialog",
+        "c2c_new_model",
+        "c007c_role_journeys",
+        "f047_editor_manual",
+        "f047_correctness",
+        "ie_actual_chain",
+        "no_update_button",
+        "machine_type_dropdown"
+      ],
+      "restored_ok": true
+    },
+    {
+      "code": "D-3",
+      "desc": "顯示內容錯：鞋名欄改成顯示「鞋名+EOLR」串接字串",
+      "status": "★盲區",
+      "caught_by": [],
+      "still_green": [
+        "s2_inpage_dialog",
+        "s2_all_pages_dialog",
+        "c2c_new_model",
+        "c007c_role_journeys",
+        "f047_editor_manual",
+        "f047_correctness",
+        "ie_actual_chain",
+        "no_update_button",
+        "machine_type_dropdown"
+      ],
+      "restored_ok": true
+    },
+    {
+      "code": "D-4a",
+      "desc": "版面：機種下拉脫離儲存格，改 fixed 定位在畫面右上角",
+      "status": "★盲區",
+      "caught_by": [],
+      "still_green": [
+        "s2_inpage_dialog",
+        "s2_all_pages_dialog",
+        "c2c_new_model",
+        "c007c_role_journeys",
+        "f047_editor_manual",
+        "f047_correctness",
+        "ie_actual_chain",
+        "no_update_button",
+        "machine_type_dropdown"
+      ],
+      "restored_ok": true
+    },
+    {
+      "code": "D-4b",
+      "desc": "命中區：標準時間格點下去彈出設備清單",
+      "status": "★盲區",
+      "caught_by": [],
+      "still_green": [
+        "s2_inpage_dialog",
+        "s2_all_pages_dialog",
+        "c2c_new_model",
+        "c007c_role_journeys",
+        "f047_editor_manual",
+        "f047_correctness",
+        "ie_actual_chain",
+        "no_update_button",
+        "machine_type_dropdown"
+      ],
+      "restored_ok": true
+    },
+    {
+      "code": "D-4c",
+      "desc": "遮擋：機種下拉撐成超寬並拉高 z-index，蓋住右邊其它欄位",
+      "status": "★盲區",
+      "caught_by": [],
+      "still_green": [
+        "s2_inpage_dialog",
+        "s2_all_pages_dialog",
+        "c2c_new_model",
+        "c007c_role_journeys",
+        "f047_editor_manual",
+        "f047_correctness",
+        "ie_actual_chain",
+        "no_update_button",
+        "machine_type_dropdown"
+      ],
+      "restored_ok": true
+    }
+  ]
+}
