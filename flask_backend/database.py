@@ -2045,10 +2045,19 @@ CUTTING_ZONES_SPEC = ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YIN
 #   使用順序：**優先讀當前庫的真結構**；讀不到（全新安裝、庫裡還沒有 IE 資料）才用這份，
 #   否則員工在新機器上會連一個分區都看不到、什麼都輸入不了。
 #   ★fallback 會在回傳裡標 `source='fallback'`，畫面要讓人看得出來這不是本機真結構。
+# ★★D-2（中樞 2026-08-05 差異表裁定）：**退路內容要與真庫一致**。
+#   修之前的落差（2026-08-05 對 129 真形狀庫逐段比對實得）：
+#       stitching  真庫 主流/支流/水蜘蛛/電腦針車    退路缺【水蜘蛛】、多【折边】
+#       assembly   真庫 成型/成型UV/成型主區/水蜘蛛  退路缺【成型】【水蜘蛛】
+#       stf        真庫 打粗/水洗/水蜘蛛/照射/貼底    退路缺【水蜘蛛】
+#   ★`成型` 真庫有 **120 列**卻不在退路裡 → 一旦走 fallback，那 120 列的分區
+#     **在畫面上根本不存在**；D-1 上線後更嚴重：`get_zone_cols` 直接回 None。
+#   ★`折边` 真庫 0 列但**刻意保留**——F-090：它「該有，只是還沒建資料」，
+#     不得因 0 列而移除。∴ 退路 ⊇ 真庫，而不是 ＝ 真庫。
 ZONES_FALLBACK = {
-    'stitching': ['主流', '支流', '折边', '電腦針車'],
-    'assembly':  ['成型主區', '成型UV'],
-    'stf':       ['打粗', '貼底', '照射', '水洗'],
+    'stitching': ['主流', '支流', '折边', '電腦針車', '水蜘蛛'],
+    'assembly':  ['成型主區', '成型', '成型UV', '水蜘蛛'],
+    'stf':       ['打粗', '貼底', '照射', '水洗', '水蜘蛛'],
 }
 
 
@@ -2101,7 +2110,17 @@ def known_zone(segment, zone):
         return True
     if segment == 'cutting':
         return (z in CUTTING_ZONE_TYPE) or (z in CUTTING_ZONES_SPEC)
-    return z in (ZONES_FALLBACK.get(segment) or [])
+    if z in (ZONES_FALLBACK.get(segment) or []):
+        return True
+    # ★★D-2：**分區一律以真庫為準**，靜態清單只是「真庫查不到時的退路」。
+    #   ∴ 靜態清單沒有、但**真庫裡真的有資料**的分區，一樣要認得
+    #   —— 否則新分區一建進來就會被 D-1 的 fail-loud 當成幽靈分區擋掉，
+    #   而它明明有資料（`成型` 120 列就是這個形狀，本輪實得）。
+    #   ★放在靜態檢查之後：常見分區短路，不必為它們開連線。
+    try:
+        return z in (ie_zones_for(segment) or [])
+    except Exception:
+        return False          # 讀不到庫 → 保持 fail-loud，不放行
 
 
 def get_zone_cols(segment, zone):

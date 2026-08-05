@@ -246,6 +246,12 @@ def main():
         #   那是靠 get_zone_cols 對未知分區回預設欄組的**假象**在運作。
         #   D-1 讓未知分區一律回 None，∴ 改用該段**真實存在**的分區。
         for _z in (db.ZONES_FALLBACK.get(_seg) or ([] if _seg != 'cutting' else list(db.CUTTING_ZONES_SPEC))):
+            # ★F-105：水蜘蛛那類列**無正常時間、無標準時間、無生產目標**，只有人數。
+            #   D-2 把它補進 ZONES_FALLBACK（退路要與真庫一致）之後，
+            #   它就落進這個迴圈了 —— 但它**本來就不該有**這一欄，
+            #   把它算進「該有」會逼出一個結構上不該存在的欄。∴ 明確排除。
+            if _z == db.WATER_SPIDER:
+                continue
             if 'production_target' not in (db.get_zone_cols(_seg, _z) or []):
                 pt_missing.append('%s/%s' % (_seg, _z))
     ws_cols = db.get_zone_cols('cutting', db.WATER_SPIDER) or []
