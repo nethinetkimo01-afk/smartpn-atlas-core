@@ -2055,17 +2055,25 @@ CUTTING_ZONES_SPEC = ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YIN
 #   ★`折边` 真庫 0 列但**刻意保留**——F-090：它「該有，只是還沒建資料」，
 #     不得因 0 列而移除。∴ 退路 ⊇ 真庫，而不是 ＝ 真庫。
 ZONES_FALLBACK = {
-    'stitching': ['主流', '支流', '折边', '電腦針車', '水蜘蛛'],
-    # ★F-120（Jim 2026-08-05）：成型頁籤**只有兩區**：`成型` / `成型UV`。
-    #   「成型主區」與 `成型` 是**同一個分區、名稱未標準化**，以真庫寫法 `成型` 為準，
-    #   「成型主區」作廢、**不新增第三個分區**。
-    #   ★但真庫兩個名稱都有資料，且**多數派是「成型主區」**（425 列/10 header
-    #     vs `成型` 120 列/3 header；同時具備兩名的 header ＝ 0）。
-    #     ∴ 退路清單照 F-120 只留 `成型`，但 `known_zone()` 仍會經真庫認得「成型主區」
-    #     （D-2：分區以真庫為準）——**那 425 列不會因為改名而拿不到欄位**。
-    #     資料層要不要改名合併，已列 PENDING_RULINGS 待裁，本輪**一列未動**（R2）。
-    'assembly':  ['成型', '成型UV', '水蜘蛛'],
-    'stf':       ['打粗', '貼底', '照射', '水洗', '水蜘蛛'],
+    'stitching': ['主流', '支流', '折边', '電腦針車'],
+    # ★★F-125 之一（中樞 2026-08-05，**更正 F-120 的判定**）：
+    #   成型頁籤定版 ＝ **`成型主區` / `成型UV`**（仍是兩區，改的是名稱不是數量）。
+    #   F-120 原說「以真庫寫法 `成型` 為準、`成型主區` 作廢」——但**兩個名稱都是真庫寫法**
+    #   （F-120 自己的實得段已據實記下這個矛盾），那句話指不出唯一答案。
+    #   ∴ 中樞改以**多數派**定奪：`成型主區` 425 列/10 header vs `成型` 120 列/3 header。
+    #   `成型` 那 120 列視為**同一分區的非標準寫法**，由 `known_zone()` 經真庫認得即可
+    #   （D-2：分區以真庫為準）——**資料層不動，兩邊都不改名、不合併**（R2 只加不改）。
+    #   ★代價（F-125 之一 已明記）：`成型` 改走真庫路徑後，**讀不到庫時它會 fail-loud**。
+    #     ∴ 無庫環境的探針一律用定版名 `成型主區`，用 `成型` 會拿到 None。
+    'assembly':  ['成型主區', '成型UV'],
+    'stf':       ['打粗', '貼底', '照射', '水洗'],
+    # ★★F-125 之二（中樞 2026-08-05）：**水蜘蛛是「列」不是「分區」**，
+    #   分區定版維持 **19 個**，它**不列為第 20 個** → ∴ 三段的退路清單都把它拿掉。
+    #   那 515 列（assembly 205／cutting 11／stf 149／stitching 150）**一列未動**：
+    #   `known_zone()` 對 WATER_SPIDER 仍短路回 True、`get_zone_cols()` 仍回
+    #   ['process_name','actual_operators']（F-105：只有人數、無標時），
+    #   且 `get_model_ie_sheet()` 有「真庫有、清單沒有的分區也要出現，不吞掉」那段補漏
+    #   —— **列的顯示由資料驅動，不由分區清單驅動**，故移出清單不會讓那 515 列消失。
 }
 
 
@@ -2149,10 +2157,19 @@ def get_zone_cols(segment, zone):
     """
     if not known_zone(segment, zone):
         try:    # ASCII-only：129 是繁中 cp950，stderr 寫中文會 UnicodeEncodeError 吞掉輸出（R7）
+            # ★★本輪修（2026-08-05）：上面這句註解**先前是假的**——`%r` 對中文字串的
+            #   `repr()` 在 Python 3 會**原樣保留中文**，根本不是 ASCII。實得：子進程把
+            #   `zone='同材共裁'` 以 cp950 編出去，父進程照 R7 用 utf-8 讀 → 糊成
+            #   `zone='�P���@��'`，**分區名整個消失**。
+            #   ∴ 告警還在，但它**指名的那個名字讀不出來** —— 正是 R7 說的
+            #   「後果不是字醜，是擷取不到輸出」。在 129（cp950 正式現場）同樣成立，
+            #   ∴ 這是真缺陷不是測試環境問題。
+            # 改用 `ascii()`：非 ASCII 轉成 \uXXXX 逸出，**任何語系下逐位元不變**，
+            #   且仍然唯一指名（逸出碼可逆回原名），fail-loud 的「指名」性質不減反增。
             sys.stderr.write(
-                '[get_zone_cols] UNKNOWN ZONE segment=%r zone=%r -> return None '
+                '[get_zone_cols] UNKNOWN ZONE segment=%s zone=%s -> return None '
                 '(not in CUTTING_ZONE_TYPE/CUTTING_ZONES_SPEC/ZONES_FALLBACK)\n'
-                % (segment, zone))
+                % (ascii(segment), ascii(zone)))
             sys.stderr.flush()
         except Exception:
             pass
@@ -2271,9 +2288,14 @@ def ie_zones_with_source(segment):
         #   它是**彙總列混在 `zone` 欄裡**（129 真庫實得 2 列），不是分區 ——
         #   `get_zone_cols()` 對它一直是回 None，卻會被這支枚舉出來當成一個分區，
         #   於是任何「該段有哪些分區」的清單都會多出一個永遠沒有欄位的東西。
+        # ★★F-125 之二（中樞 2026-08-05）：**水蜘蛛同理排除** —— 它是**列不是分區**，
+        #   分區定版維持 19 個，它不列為第 20 個。**排除的只是「分區清單」這一面**：
+        #   `known_zone()` 仍認得它、`get_zone_cols()` 仍給它兩欄、那 515 列一列未動，
+        #   且 `get_model_ie_sheet()` 的「清單沒有也要出現」補漏會讓它的列照樣顯示。
         rows = conn.execute(
             "SELECT DISTINCT zone FROM ie_process WHERE segment=? AND zone IS NOT NULL "
-            "AND TRIM(zone)<>'' AND zone<>'_summary' ORDER BY zone", (seg,)).fetchall()
+            "AND TRIM(zone)<>'' AND zone<>'_summary' AND zone<>? ORDER BY zone",
+            (seg, WATER_SPIDER)).fetchall()
         zs = [r['zone'] for r in rows]
     except Exception:
         zs = []

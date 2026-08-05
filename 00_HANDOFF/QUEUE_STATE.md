@@ -7,13 +7,14 @@
 ```
 QUEUE_STATE=RUNNING
 QUEUE_NAME=差異表修復隊列（中樞 2026-08-05 裁定；接續隊列 I）
-ITEM=D-5+D-6
+ITEM=F-124+F-125（中樞 2026-08-05 更正兩條：T-1 期望值 ／ 成型主區＋水蜘蛛）
 STATUS=DONE
-EVIDENCE_SHA=<D56>             # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
-NEXT_ITEM=D-3（同材共裁分區新建，裁斷頁籤，欄位照 IE_SPEC 結構 E）
+EVIDENCE_SHA=<F124125>         # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
+NEXT_ITEM=D-3（同材共裁分區新建，裁斷頁籤，14 欄照 IE_SPEC.csv 結構 E）
 BLOCKED_BY=—
-QUEUE_ORDER=D-1✅→D-2✅→D-5+D-6✅→D-3→D-4(post 動態化，鍵=model_id+segment+zone)→T-1 六鞋型實測→I-B1 越文→I-G 截圖→I-H 出包
-BLOCKED_ITEMS=I-H（★I-G 截圖未過中樞逐張審查前不得執行）
+QUEUE_ORDER=D-1✅→D-2✅→D-5+D-6✅→F-124+F-125✅→D-3→D-4(post 動態化，鍵=model_id+segment+zone，方案自行執行不等中樞)→T-1 一組數據建滿實測(七幕)→I-B1 越文(zh/en/vi)→I-G 截圖→I-H 出包
+BLOCKED_ITEMS=—                # ★中樞 2026-08-05 解鎖：I-G 完成後【不停下等中樞審】直接執行 I-H；
+                               #   包內 README 須寫明「截圖未經中樞審查」並附截圖清單。授權入帳＝PENDING_RULINGS PR-114
 OTHER_LINE=D:\smartpn-wt-bianzhi（編制表線 **維持全停，本線不接任何編制表工作**）
 DONE_THIS_ROUND=I-A(00a6157) / 盲區稽核(6b7625e,05372f3) / 收檔F-097(cc0dcfc) / 地基F-098~F-106(1c76c03,6bcdc3d) / S1修gate(d2f14c9) / S1-post方案(6cc568e) / 編制表ASIS(21dbd01,交回編制表線) / F-104-b(8f6039e) / IE_SYS_ASIS(2d449ce,5d67bd0,798cc4c) / D-1(c9e4880) / F-107(e9ad14c) / D-2(69a7ab3)
 QUEUE_AUTHORITY=隊列 I ＋ Jim 2026-08-05 兩道追加令（盲區稽核 → S1 機台二層選單）
@@ -201,7 +202,7 @@ D-31 零停等模式的「唯一絕對不變」明列 release／main 程式碼�
 | 項 | 實得 |
 |---|---|
 | 分支 | `mp-on-model-fill` |
-| 本地 HEAD ＝ origin | `ecd9a41`（`git ls-remote origin refs/heads/mp-on-model-fill` 已複驗一致）|
+| 本地 HEAD ＝ origin | ★**不寫死 sha**（R25：手寫快照會腐爛——本列先前寫著 `ecd9a41`，而本輪接手實得已是 `e4ec756`，**帳面比實際落後兩顆**）。**判準改為不變式**：`git rev-parse HEAD` 與 `git ls-remote origin refs/heads/mp-on-model-fill` **逐字元相同**，每次接手當場跑 |
 | 工作區 | `D:\smartpn-mp-model-wt`（worktree；主庫 `D:\smartpn-core-clean`）|
 | 機器 | `NB-Jim` / `nb-jim\jim` / Win 10.0.26200 |
 

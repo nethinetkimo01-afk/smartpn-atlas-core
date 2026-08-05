@@ -165,3 +165,16 @@ git -C D:\smartpn-core-clean fetch origin & git -C D:\smartpn-core-clean rev-lis
 | `127.0.0.1:5000` 本尊服務 | R26 記 `serve.py`(pid 3956)＋`watchdog.py`(pid 16808) 開機自啟 | **不可達**（連線被拒）；`python.exe` pid 8112 跑 `serve.py` 但 :5000 不通 | 以實得為準；佔用 :5000 前須先確認 |
 | `D:\smartpn-atlas-core` | `test_deploy_129_pack_drill.py` 預設 fixture 指這裡 | **不存在**（本機無此路徑） | fixture 改用 `ATLAS_FIXTURE_DB` 指隔離複本 |
 | `C:\smartpn-atlas-core` | CLAUDE.md 記「舊血統，程式碼禁用（只讀其 DB）」 | 存在且含 `16ccdff`，可當演練的 `ATLAS_OLD_TREE_REPO`（只讀） | 台帳正確，補記其演練用途 |
+
+## ★ 回寫（2026-08-05，機器 B NB-Jim 實得；R21 矛盾即回寫 ＋ R22 必須標明來源動作）
+
+| 項目 | 台帳原記 | 2026-08-05 實得（命令輸出） | 歸因（R22）|
+|---|---|---|---|
+| `D:\smartpn-secrets\sandbox\me129_sandbox.db` | 🔴 **不存在**（2026-07-31 A8-2 棒實得，見機器 B 表）| 🟢 **存在**，`82,198,528` bytes，mtime **2026-08-04 17:45**；同目錄另有 `c007c_sandbox.db`（552,960 bytes，08-03 09:11）| **能歸因 → 不是異常**：台帳的「不存在」是 **07-31 當下為真**；該庫是 **08-04 由後續棒次建立**（mtime 落在 QA8/QA9 批次期間，且 `sandbox/` 目錄本身即 A8-2 之後才出現）。★**未標「漂移」**——R22：沒有證據支持「無主」就標漂移＝捏造歸因。**確切是哪一棒、哪一條命令建的，本輪未查到**，故記為「08-04 某棒建立，指令未考據」，**不是「原因未明」**（那是異常的標籤，本例有明確時間與批次脈絡）|
+| `D:\smartpn-secrets` 目錄內容 | 07-31 記「只有 `real_db_for_recon`／`a1_evidence`／`runner` 三個目錄」| 實得 **`sandbox` 亦在**（共 4 個目錄 ＋ 檔案若干）| 同上 |
+
+★**對測試的影響（這才是回寫的用處）**：機器 B 表第 118 列據「sandbox 不存在」推論
+「`test_model_key_bianche.py` 在本機無法用預設路徑跑、④(a) 紅向本機無法複驗」——
+**該推論的前提現已不成立**。本輪的前提斷言即直接跑在 `me129_sandbox.db` 上
+（`mode=ro` + `PRAGMA query_only=ON`），成型/水蜘蛛四項數字**一次命中**。
+★**但不得就此宣稱該測試已可跑**（R21：換環境視同未測）——**要跑才算**，本輪未跑該支。
