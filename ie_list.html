@@ -2,7 +2,9 @@
 <html lang="zh-TW">
 <head>
 <meta charset="utf-8">
-<title>IE 鞋型列表</title>
+<!-- ★I-B1：標題由 `applyStaticText()` 依語言表填（`list.title`）。
+     這裡留一個**非中文**的佔位，避免 markup 裡出現第二份權威表述（D-42）。 -->
+<title>SmartPN IE</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:"Microsoft JhengHei",system-ui,sans-serif;background:#f4f6fb;color:#1a2744}
@@ -40,33 +42,40 @@ tr.mrow.mine td.mk{color:#1f7a4d}
 .msg{margin:8px 0;padding:6px 10px;border-radius:4px;font-size:12px;display:none}
 .msg.ok{display:block;background:#e8f6ec;color:#1f7a4d}
 .msg.err{display:block;background:#fdecea;color:#b3261e}
+/* ★I-B1 語言切換器：與編輯頁同一個外觀（`AtlasI18n.switcherHtml()` 產生的結構） */
+.eolr-sw{display:flex;gap:0;border:1px solid #4a6cf7;border-radius:4px;overflow:hidden}
+.eolr-sw button{padding:4px 12px;border:none;background:#fff;color:#1a2744;cursor:pointer;font-size:12px}
+.eolr-sw button.on{background:#4a6cf7;color:#fff;font-weight:700}
+#langbox .muted{color:#a9b6cf;font-size:12px}
 </style>
 </head>
 <body>
-<div class="top"><h1>IE 鞋型列表</h1><span id="who" style="color:#a9b6cf;font-size:12px"></span></div>
+<!-- ★I-B1：所有字面由 `applyStaticText()` 從語言表填，markup 內不留第二份表述（D-42）。 -->
+<div class="top"><h1 id="pg-title"></h1><span id="who" style="color:#a9b6cf;font-size:12px"></span>
+  <span id="langbox" style="margin-left:auto;display:flex;align-items:center;gap:8px"></span></div>
 
 <div class="tabs">
-  <button id="tab-ie" class="on">IE 表</button>
-  <button id="tab-bz" onclick="location.href='/bianche'">編製表</button>
+  <button id="tab-ie" class="on"></button>
+  <button id="tab-bz" onclick="location.href='/bianche'"></button>
 </div>
 
 <!-- 固定鈕只留這四個；其餘操作一律收進滑鼠右鍵選單 -->
 <div class="bar">
-  <input id="q" class="search" placeholder="搜尋 鞋名 / Model / ART…" oninput="render()">
-  <button class="btn g" id="btn-new-shoe" onclick="newShoe()">＋ 新增鞋型</button>
-  <button class="btn" id="btn-reload" onclick="loadAll()">重新載入</button>
-  <button class="btn" id="btn-export" onclick="exportCap()">產能導出</button>
+  <input id="q" class="search" oninput="render()">
+  <button class="btn g" id="btn-new-shoe" onclick="newShoe()"></button>
+  <button class="btn" id="btn-reload" onclick="loadAll()"></button>
+  <button class="btn" id="btn-export" onclick="exportCap()"></button>
 </div>
 
 <div class="wrap">
   <div id="msg" class="msg"></div>
+  <!-- ★F-052 口徑（先前這裡寫「Σ IE 秒 ÷ (3600÷EOLR)」＝ 錯，已更正）現在寫在
+       語言表的 `list.hint` 裡，三語同一份 —— 口徑只有一份表述才不會各改各的。 -->
   <div class="hint">
-    <b>左鍵雙擊 model 那一格 → 進入編輯</b>；<b>右鍵 → 開操作選單</b>。
-    MP（灰底）＝ <b>IE 該段【實際人數】加總 － 移出 MP（勾走部件的【理論人數】加總）</b>（F-052），
-    只能在編輯頁改。★先前這裡寫「Σ IE 秒 ÷ (3600÷EOLR)」＝ 錯，已依 F-052 更正。
+    <span id="hint-body"></span>
     <div id="hint-mine" style="margin-top:4px;font-weight:700;color:#1f7a4d"></div>
   </div>
-  <table id="grid"><tbody><tr><td>載入中…</td></tr></tbody></table>
+  <table id="grid"><tbody><tr><td id="grid-loading"></td></tr></tbody></table>
 </div>
 
 <div id="ctx"></div>
@@ -78,8 +87,19 @@ tr.mrow.mine td.mk{color:#1f7a4d}
      但同一份寫法搬到 /admin/users、/ie/<id>/detail 就會解成 /admin/atlas_dialog.js。
      ★「剛好會動」不是對的寫法——全站統一絕對路徑，讓它不依賴路由深度。 -->
 <script src="/atlas_dialog.js?v=f077-1"></script>
+<!-- ★I-B1 三語層（IE_UI_SPEC §六）。同一套供應機制、同一份語言表 —— 列表頁與編輯頁
+     **不各自維護一份字**（D-42：第二份表述必然先過期）。 -->
+<script src="/atlas_i18n.js?v=ib1-1"></script>
 
 <script>
+if(!window.AtlasI18n){   // ★載不到要看得見，不是整頁空白（同 ie_model_edit.html）
+  window.AtlasI18n={_broken:true,LANGS:['zh','en','vi'],MARK:'(zh)',persisted:false,
+    lang:()=>'zh', setLang:()=>'zh', t:k=>'⟪'+k+'⟫',
+    dyn:m=>({text:(m&&m.zh)||'',fb:false}), dynText:m=>(m&&m.zh)||'',
+    dynHtml:m=>(m&&m.zh)||'', zone:z=>({text:z||'',fb:false}),
+    zoneText:z=>z||'', zoneHtml:z=>z||'', onChange:()=>{},
+    switcherHtml:()=>'', syncSwitcher:()=>{}, _keys:()=>[], _zones:()=>[]};
+}
 const $=id=>document.getElementById(id);
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function msg(t,ok){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err');}
@@ -116,7 +136,7 @@ async function loadAll(){
     }
     applyRoleUI();
     render();
-  }catch(e){ msg('載入失敗：'+e.message,false); }
+  }catch(e){ msg(AtlasI18n.t('st.loadfail2',{e:e.message}),false); }
 }
 // 固定鈕依角色顯示：F-030 只留四個，其中「新增鞋型」是 manager 的（F-028）。
 function applyRoleUI(){
@@ -131,11 +151,17 @@ function render(){
   // 欄序（母本）：鞋名 | model | ART | eolr | cutting | stitching | Assembly
   // ★F-031：編輯者最重點的一欄＝「這個型體是不是分派給我維護的」。放在最左，第一眼就看到。
   const showMine = !CAN_MANAGE();
-  let h='<thead><tr>'+(showMine?'<th style="width:76px">我的</th>':'')+
-        '<th style="width:130px">鞋名</th><th style="width:130px">model</th>'+
-        '<th style="width:210px">ART</th><th style="width:70px">eolr</th>'+
-        '<th style="width:90px">cutting</th><th style="width:90px">stitching</th>'+
-        '<th style="width:90px">Assembly</th></tr></thead><tbody>';
+  const T=(k,v)=>esc(AtlasI18n.t(k,v));
+  let h='<thead><tr>'+
+        (showMine?'<th style="width:76px" data-col="mine">'+T('list.col.mine')+'</th>':'')+
+        '<th style="width:130px" data-col="shoe">'+T('list.col.shoe')+'</th>'+
+        '<th style="width:130px" data-col="model">'+T('list.col.model')+'</th>'+
+        '<th style="width:210px" data-col="art">'+T('list.col.art')+'</th>'+
+        '<th style="width:70px" data-col="eolr">'+T('list.col.eolr')+'</th>'+
+        '<th style="width:90px" data-col="cutting">'+T('seg.cutting')+'</th>'+
+        '<th style="width:90px" data-col="stitching">'+T('seg.stitching')+'</th>'+
+        '<th style="width:90px" data-col="assembly">'+T('seg.assembly')+'</th>'+
+        '</tr></thead><tbody>';
   const shown=new Set();
   let n=0, nMine=0;
   BLOCKS.forEach(b=>{
@@ -158,13 +184,14 @@ function render(){
          ' data-open-eolr="'+openE+'" data-has-eolr="'+hasE.join(',')+'"'+
          ' data-mine="'+(mine?'1':'0')+'"'+
          ' data-hids="'+esc((b.header_ids||[]).join(','))+'"'+
-         (mine?'':' data-readonly="1" title="這個型體沒有分派給你，看得到但改不了"')+'>';
+         (mine?'':' data-readonly="1" title="'+T('list.tip.readonly')+'"')+'>';
       if(i===0){
         if(showMine) h+='<td class="mineflag" rowspan="'+b.rows.length+'">'+
-           (mine?'<span class="tag-mine">分派給我</span>':'<span class="tag-not">非我維護</span>')+'</td>';
+           (mine?'<span class="tag-mine">'+T('list.tag.mine')+'</span>'
+                 :'<span class="tag-not">'+T('list.tag.not')+'</span>')+'</td>';
         h+='<td class="shoe" rowspan="'+b.rows.length+'">'+esc(b.shoe)+'</td>'+
            '<td class="mk" rowspan="'+b.rows.length+'">'+esc(b.model_key)+'</td>'+
-           '<td class="arts-cell" rowspan="'+b.rows.length+'">'+(b.arts.length?b.arts.map(esc).join('、'):'<span style="color:#aaa">（尚未掛）</span>')+'</td>';
+           '<td class="arts-cell" rowspan="'+b.rows.length+'">'+(b.arts.length?b.arts.map(esc).join('、'):'<span style="color:#aaa">'+T('list.noart')+'</span>')+'</td>';
       }
       h+='<td>'+r.eolr+'</td><td class="mp">'+fmt(r.cutting)+'</td>'+
          '<td class="mp">'+fmt(r.stitching)+'</td><td class="mp">'+fmt(r.assembly)+'</td></tr>';
@@ -183,7 +210,7 @@ function render(){
     if(q && hay.indexOf(q)<0) return;
     nUn++;
     h+='<tr class="mrow unassigned" data-header="'+u.header_id+'" data-eolr="'+u.eolr+'">'+
-       (showMine?'<td class="mineflag"><span class="tag-not">未指派</span></td>':'')+
+       (showMine?'<td class="mineflag"><span class="tag-not">'+T('list.tag.unassigned')+'</span></td>':'')+
        '<td class="shoe">'+esc(u.shoe)+'</td>'+
        '<td class="mk"></td>'+
        '<td class="arts-cell">'+(u.arts||[]).map(esc).join('、')+'</td>'+
@@ -195,15 +222,14 @@ function render(){
     if(q && s.toLowerCase().indexOf(q)<0) return;
     h+='<tr class="mrow" data-shoe="'+esc(s)+'">'+(showMine?'<td class="mineflag"></td>':'')+
        '<td class="shoe">'+esc(s)+'</td>'+
-       '<td colspan="'+(NC-2)+'" style="color:#888">（這個鞋型還沒有 Model —— 右鍵 →「在此鞋型新增 Model」）</td></tr>';
+       '<td colspan="'+(NC-2)+'" style="color:#888">'+T('list.nomodel')+'</td></tr>';
   });
-  if(!n && !nUn && !PENDING_SHOES.length) h+='<tr><td colspan="'+NC+'" style="color:#888">目前沒有資料。'+
-      (CAN_MANAGE()?'按「＋ 新增鞋型」開始。':'請等 manager 分派型體給你。')+'</td></tr>';
+  if(!n && !nUn && !PENDING_SHOES.length) h+='<tr><td colspan="'+NC+'" style="color:#888" id="st-empty">'+
+      T('list.empty')+(CAN_MANAGE()?T('list.empty.mgr'):T('list.empty.ed'))+'</td></tr>';
   $('grid').innerHTML=h+'</tbody>';
   // ★工作清單口徑要講明：0 筆分派時，員工要看得出是「還沒派給我」而不是「系統壞了」。
   if(showMine) $('hint-mine').textContent =
-    nMine? ('manager 分派給你 '+nMine+' 個型體（標「分派給我」那幾列就是你今天要做的）。')
-         : '目前沒有型體分派給你 —— 其他鞋型你看得到，但改不了。';
+    nMine? AtlasI18n.t('list.mine.some',{n:nMine}) : AtlasI18n.t('list.mine.none');
   bindRows();
 }
 
@@ -217,7 +243,7 @@ function bindRows(){
     const mk=tr.querySelector('td.mk');           // ← 只有 model 這一格是入口
     if(mk && mid){
       mk.classList.add('model-entry');
-      mk.title='雙擊進入編輯（只有 Model 這一格可以）';
+      mk.title=AtlasI18n.t('list.tip.entry');
       mk.style.cursor='pointer';
       mk.addEventListener('dblclick',ev=>{
         ev.stopPropagation();
@@ -232,7 +258,7 @@ function bindRows(){
       td.style.cursor='default';
       td.addEventListener('dblclick',ev=>{
         ev.stopPropagation();
-        msg('只能從 Model 進入編輯：請雙擊 model 那一格（鞋名層／ART 層不開放改 MP）',false);
+        msg(AtlasI18n.t('list.err.entry'),false);
       });
     });
     tr.addEventListener('contextmenu',ev=>{ ev.preventDefault(); openCtx(ev,tr); });
@@ -262,23 +288,23 @@ function openCtx(ev,tr){
     //   新增 ART 送出 header_id:null（NOT NULL 拒收）、分派打到 /api/ie/NaN/assign（405）。
     //   129 現場 model=0，每個 Model 都是 manager 從零建的 → 三個動作全部做不了。
     //   ∴ 一律改綁 **model_id**（Model 才是 F-007 的鍵），後端沒有 header 就當場建一顆。
-    if(mid) body+=item('ctx-addart','新增 ART','ctxAddArt('+mid+')');
-    if(mid) body+=item('ctx-review','送審','ctxReview('+mid+')');
+    if(mid) body+=item('ctx-addart',AtlasI18n.t('ctx.addart'),'ctxAddArt('+mid+')');
+    if(mid) body+=item('ctx-review',AtlasI18n.t('ctx.review'),'ctxReview('+mid+')');
   }
   if(CAN_MANAGE()){
-    body+=item('ctx-newmodel','在此鞋型新增 Model',"ctxNewModel('"+shoeName.replace(/'/g,"\\'")+"')");
-    if(mid) body+=item('ctx-assign','分派給編輯者','ctxAssign('+mid+')');
-    if(mid) body+=item('ctx-transfer','批次移轉 ART','ctxTransfer('+mid+')');
-    if(mid) body+=item('ctx-manage','Model 管理','ctxManage('+mid+')');
+    body+=item('ctx-newmodel',AtlasI18n.t('ctx.newmodel'),"ctxNewModel('"+shoeName.replace(/'/g,"\\'")+"')");
+    if(mid) body+=item('ctx-assign',AtlasI18n.t('ctx.assign'),'ctxAssign('+mid+')');
+    if(mid) body+=item('ctx-transfer',AtlasI18n.t('ctx.transfer'),'ctxTransfer('+mid+')');
+    if(mid) body+=item('ctx-manage',AtlasI18n.t('ctx.manage'),'ctxManage('+mid+')');
     // ★R11：鎖定／解鎖是 manager 專屬（editor 能自鎖自解＝審核形同虛設，後端 403 已擋，
     //   這裡連入口都不給）。鎖定版 ＝ 下游編制表的取數來源（trusted source）。
     if(mid) body+='<div class="sep"></div>'+
-      item('ctx-lock','鎖定（設為 trusted source）','ctxLock('+mid+')')+
-      item('ctx-unlock','解鎖','ctxUnlock('+mid+')');
+      item('ctx-lock',AtlasI18n.t('ctx.lock'),'ctxLock('+mid+')')+
+      item('ctx-unlock',AtlasI18n.t('ctx.unlock'),'ctxUnlock('+mid+')');
     if(mid) body+='<div class="sep"></div>'+
-      item('ctx-delete','刪除 Model','ctxDelete('+mid+',\''+key.replace(/'/g,"\\'")+'\')','danger');
+      item('ctx-delete',AtlasI18n.t('ctx.delete'),'ctxDelete('+mid+',\''+key.replace(/'/g,"\\'")+'\')','danger');
   }
-  if(!body) body=item('ctx-view','查看（唯讀帳號沒有可改的動作）',
+  if(!body) body=item('ctx-view',AtlasI18n.t('ctx.viewonly'),
                       'ctxView('+(mid||0)+','+(tr.dataset.eolr||60)+')');
   c.innerHTML=body;
   c.style.left=Math.min(ev.clientX,window.innerWidth-210)+'px';
@@ -292,20 +318,19 @@ async function ctxNewModel(shoe){
   // ★頁面內對話框（同 newShoe 的根因）。輸入框刻意留空 ——
   //   Jim 裁定：Model 編號【不做自動建議】，manager 全部自己命名。
   const key = await AtlasDialog.prompt({
-    title:'在鞋型「'+shoe+'」底下新增 Model',
-    label:'Model 唯一鍵',
-    placeholder:'自己命名（例如 OQR44）',
-    hint:'系統不會幫你產生編號、不會猜、不會給預設值——你打什麼它就是什麼。'+
-         '唯一的硬規定：不可空白、不可跟已存在的 Model 重複。',
-    okText:'建立'
+    title:AtlasI18n.t('dlg.newmodel.t',{shoe:shoe}),
+    label:AtlasI18n.t('dlg.newmodel.l'),
+    placeholder:AtlasI18n.t('dlg.newmodel.p'),
+    hint:AtlasI18n.t('dlg.newmodel.h'),
+    okText:AtlasI18n.t('dlg.create')
   });
   if(key===null) return;                     // ★取消不留痕
   try{
     await api('/api/model/create',{method:'POST',body:JSON.stringify({model_key:key.trim(),display_name:shoe})});
-    msg('已建 Model '+key.trim()+'（鞋型 '+shoe+'）',true);
+    msg(AtlasI18n.t('msg.model.ok',{k:key.trim(),shoe:shoe}),true);
     PENDING_SHOES=PENDING_SHOES.filter(s=>s!==shoe);
     await loadAll();
-  }catch(e){ msg('建 Model 失敗：'+e.message,false); }
+  }catch(e){ msg(AtlasI18n.t('msg.model.fail',{e:e.message}),false); }
 }
 function ctxView(mid,eolr){ if(mid) location.href='/ie-edit?model_id='+mid+'&eolr='+eolr+'&segment=cutting'; }
 function ctxTransfer(mid){ location.href='/models#transfer-'+mid; }
@@ -313,79 +338,76 @@ function ctxManage(mid){ location.href='/models#model-'+mid; }
 // ★F-029：送審是**實際存在的動作**，不是「存檔即待審」。
 //   先前這裡只彈「本階段尚未開放」，而 /api/ie/review/submit 早就在了 —— 死鈕，不是未實作。
 async function ctxReview(mid){
-  if(!mid){ msg('沒有指定 Model，無法送審',false); return; }
-  if(!await AtlasDialog.confirm({title:'送審',
-      message:'確定把這張 IE 表送審？\n送出後 manager 會在待審佇列看到。',
-      okText:'送審'})) return;
+  if(!mid){ msg(AtlasI18n.t('msg.nomodel',{act:AtlasI18n.t('act.review')}),false); return; }
+  if(!await AtlasDialog.confirm({title:AtlasI18n.t('dlg.review.t'),
+      message:AtlasI18n.t('dlg.review.m'),
+      okText:AtlasI18n.t('dlg.review.t')})) return;
   try{
     await api('/api/model/'+parseInt(mid,10)+'/review/submit',{method:'POST',body:'{}'});
-    msg('已送審 —— manager 的待審佇列（/ie/reviews）已收到',true);
-  }catch(e){ msg('送審失敗：'+e.message,false); }
+    msg(AtlasI18n.t('msg.review.ok'),true);
+  }catch(e){ msg(AtlasI18n.t('msg.review.fail',{e:e.message}),false); }
 }
 // ★R11 鎖定動線：鎖定版 ＝ trusted source（編制表就是從這裡取數）。
 //   ★效力在**後端**（upsert/delete 各一道閘）——這裡只是入口，
 //     繞過畫面直打 API 一樣被擋（修復前實得：繞得過去，鎖定版被改成 999、被刪空）。
 async function ctxLock(mid){
-  if(!mid){ msg('沒有指定 Model，無法鎖定',false); return; }
-  if(!await AtlasDialog.confirm({title:'設為鎖定版',
-      message:'確定把這張 IE 表設為【鎖定版】？\n\n'+
-              '鎖定後編輯者改不動也刪不掉，下游編制表會從這一版取數。\n'+
-              '要再修改必須由主管解鎖。',
-      okText:'鎖定'})) return;
+  if(!mid){ msg(AtlasI18n.t('msg.nomodel',{act:AtlasI18n.t('act.lock')}),false); return; }
+  if(!await AtlasDialog.confirm({title:AtlasI18n.t('dlg.lock.t'),
+      message:AtlasI18n.t('dlg.lock.m'),
+      okText:AtlasI18n.t('act.lock')})) return;
   try{
     const j=await api('/api/model/'+parseInt(mid,10)+'/lock',{method:'POST',body:'{}'});
-    msg('已鎖定 —— 這一版成為 trusted source（'+(j.count||0)+' 個 header）',true);
+    msg(AtlasI18n.t('msg.lock.ok',{n:(j.count||0)}),true);
     loadAll();
-  }catch(e){ msg('鎖定失敗：'+e.message,false); }
+  }catch(e){ msg(AtlasI18n.t('msg.lock.fail',{e:e.message}),false); }
 }
 async function ctxUnlock(mid){
-  if(!mid){ msg('沒有指定 Model，無法解鎖',false); return; }
-  if(!await AtlasDialog.confirm({title:'解鎖',
-      message:'確定解鎖？\n解鎖後編輯者可以再改，下游取數會跟著變。',
-      okText:'解鎖'})) return;
+  if(!mid){ msg(AtlasI18n.t('msg.nomodel',{act:AtlasI18n.t('act.unlock')}),false); return; }
+  if(!await AtlasDialog.confirm({title:AtlasI18n.t('dlg.unlock.t'),
+      message:AtlasI18n.t('dlg.unlock.m'),
+      okText:AtlasI18n.t('dlg.unlock.t')})) return;
   try{
     const j=await api('/api/model/'+parseInt(mid,10)+'/lock',{method:'DELETE'});
-    msg('已解鎖 —— 編輯者可以再改了（'+(j.count||0)+' 個 header）',true);
+    msg(AtlasI18n.t('msg.unlock.ok',{n:(j.count||0)}),true);
     loadAll();
-  }catch(e){ msg('解鎖失敗：'+e.message,false); }
+  }catch(e){ msg(AtlasI18n.t('msg.unlock.fail',{e:e.message}),false); }
 }
 // ★F-031/F-032：分派功能**已存在且 Jim 已驗過 OK**（/api/ie/<hid>/assign）。
 //   這裡只是把它接到畫面上 —— **不重造、不改寫入端點權限**。
 async function ctxAssign(mid){
-  if(!mid){ msg('沒有指定 Model，無法分派',false); return; }
+  if(!mid){ msg(AtlasI18n.t('msg.nomodel',{act:AtlasI18n.t('act.assign')}),false); return; }
   try{
     const us=await api('/api/users');
     const eds=(us.users||[]).filter(u=>u.role==='data_entry'&&u.active!==0);
-    if(!eds.length){ msg('目前沒有編輯者帳號可分派',false); return; }
+    if(!eds.length){ msg(AtlasI18n.t('msg.noeditor'),false); return; }
     const pick = await AtlasDialog.prompt({
-      title:'分派給編輯者',
-      label:'編輯者帳號',
+      title:AtlasI18n.t('dlg.assign.t'),
+      label:AtlasI18n.t('dlg.assign.l'),
       placeholder:eds[0].username,
-      hint:'可分派的編輯者：\n'+
-        eds.map(u=>'  '+u.username+'（'+u.display_name+'）').join('\n'),
-      okText:'分派',
+      hint:AtlasI18n.t('dlg.assign.h',
+        {list:eds.map(u=>'  '+u.username+'（'+u.display_name+'）').join('\n')}),
+      okText:AtlasI18n.t('dlg.assign.ok'),
       // ★在對話框裡就擋掉打錯的帳號，不要等關掉之後才用一行紅字說找不到
       validate:(v)=>eds.some(x=>x.username===v.trim().toLowerCase())
-        ? null : '找不到編輯者「'+v+'」，請照上面的清單輸入'
+        ? null : AtlasI18n.t('dlg.assign.bad',{v:v})
     });
     if(pick===null) return;                  // ★取消不留痕
     const u=eds.find(x=>x.username===pick.trim().toLowerCase());
-    if(!u){ msg('找不到編輯者「'+pick+'」',false); return; }
+    if(!u){ msg(AtlasI18n.t('dlg.assign.bad',{v:pick}),false); return; }
     await api('/api/model/'+parseInt(mid,10)+'/assign',{method:'POST',
       body:JSON.stringify({user_id:u.id})});
-    msg('已分派給 '+u.display_name+'（他的列表頁會標「分派給我」）',true);
+    msg(AtlasI18n.t('msg.assign.ok',{who:u.display_name}),true);
     await loadAll();
-  }catch(e){ msg('分派失敗：'+e.message,false); }
+  }catch(e){ msg(AtlasI18n.t('msg.assign.fail',{e:e.message}),false); }
 }
 async function ctxAddArt(mid){
-  if(!mid){ msg('沒有指定 Model，無法新增 ART',false); return; }
+  if(!mid){ msg(AtlasI18n.t('msg.nomodel',{act:AtlasI18n.t('act.addart')}),false); return; }
   const art = await AtlasDialog.prompt({
-    title:'新增 ART',
-    label:'ART 料號',
-    placeholder:'照原料號填',
-    hint:'★第一個掛上去的 ART 會決定這個 Model 的 IE 表內容（F-079）；'+
-         '之後掛進來的只掛歸屬、內容不導入。所以先掛哪一個請刻意選。',
-    okText:'新增'
+    title:AtlasI18n.t('dlg.addart.t'),
+    label:AtlasI18n.t('dlg.addart.l'),
+    placeholder:AtlasI18n.t('dlg.addart.p'),
+    hint:AtlasI18n.t('dlg.addart.h'),
+    okText:AtlasI18n.t('dlg.add')
   });
   if(art===null) return;                     // ★取消不留痕
   try{
@@ -393,23 +415,21 @@ async function ctxAddArt(mid){
     //   後端把「導入了幾列」回報出來，畫面照實說 —— **不得靜默處理**（F-064 實作與驗收 §5）。
     const j=await api('/api/model/'+parseInt(mid,10)+'/add_art',{method:'POST',
       body:JSON.stringify({art:art.trim()})});
-    msg('已新增 ART '+art.trim()+
-        (j.is_first
-          ? '（★第一個掛上的 ART —— 它的內容成為這個 Model 的 IE 表本體，導入 '+(j.imported||0)+' 道）'
-          : '（第 2 個以後的 ART：只掛歸屬指標，IE 表本體維持第一個 ART 那份，一格不變）'),
-        true);
+    msg(j.is_first
+          ? AtlasI18n.t('msg.addart.first',{a:art.trim(),n:(j.imported||0)})
+          : AtlasI18n.t('msg.addart.more',{a:art.trim()}), true);
     await loadAll();
-  }catch(e){ msg('新增 ART 失敗：'+e.message,false); }
+  }catch(e){ msg(AtlasI18n.t('msg.addart.fail',{e:e.message}),false); }
 }
 async function ctxDelete(mid,key){
-  if(!await AtlasDialog.confirm({title:'刪除 Model',
-      message:'確定刪除 Model「'+key+'」？\n底下若還有 ART 會被擋。',
-      okText:'刪除', danger:true})) return;
+  if(!await AtlasDialog.confirm({title:AtlasI18n.t('dlg.delmodel.t'),
+      message:AtlasI18n.t('dlg.delmodel.m',{k:key}),
+      okText:AtlasI18n.t('dlg.delete'), danger:true})) return;
   try{
     await api('/api/model/'+mid,{method:'DELETE'});
-    msg('已刪除 Model '+key,true);
+    msg(AtlasI18n.t('msg.del.ok',{k:key}),true);
     await loadAll();
-  }catch(e){ msg('刪除失敗：'+e.message,false); }
+  }catch(e){ msg(AtlasI18n.t('msg.del.fail',{e:e.message}),false); }
 }
 
 // ★中樞 2026-08-05：改用**頁面內對話框**，不再用 window.prompt。
@@ -419,16 +439,14 @@ async function ctxDelete(mid,key){
 //   129 現場 Model=0，manager 連鞋型都建不了 ＝ 上線直接阻斷。
 async function newShoe(){
   const s = await AtlasDialog.prompt({
-    title:'新增鞋型',
-    label:'鞋型名',
+    title:AtlasI18n.t('dlg.newshoe.t'),
+    label:AtlasI18n.t('dlg.newshoe.l'),
     // ★placeholder 不放任何範例鞋名：本輪第一版寫了一個**真庫裡真的存在**的鞋名
     //   （我在 F-077 驗證輸出裡看到就順手寫進去），leak gate L2 當場判紅、擋下 push。
     //   範例值不值得冒這個險——留空即可。
-    placeholder:'輸入鞋型名',
-    hint:'建了第一個 Model 之後這個鞋型才會真正存在。'+
-         '同名鞋型是允許的（F-007：一個鞋名底下可以有多個 Model），'+
-         '但同名時請用 Model 唯一鍵把它們分開。',
-    okText:'建立'
+    placeholder:AtlasI18n.t('dlg.newshoe.p'),
+    hint:AtlasI18n.t('dlg.newshoe.h'),
+    okText:AtlasI18n.t('dlg.create')
     // ★重複鞋名**不擋**（F-007 允許同名多 Model），但要**明確提示**，不讓人以為建錯。
     //   ∴ 這裡不放 validate；提示在下面的成功訊息裡講明。
   });
@@ -438,14 +456,37 @@ async function newShoe(){
   (UNASSIGNED||[]).forEach(u=>{ if(u && u.shoe) known.add(u.shoe); });
   const dup = known.has(s);
   if(!PENDING_SHOES.includes(s)) PENDING_SHOES.push(s);
-  msg(dup
-      ? '已新增鞋型「'+s+'」——★這個鞋名已經存在，依 F-007 同名是允許的，'+
-        '請用不同的 Model 唯一鍵把它們分開（建了第一個 Model 才會真正存在）'
-      : '已新增鞋型「'+s+'」（建了第一個 Model 才會真正存在）', true);
+  msg(AtlasI18n.t(dup? 'msg.newshoe.dup' : 'msg.newshoe.ok', {s:s}), true);
   render();
 }
 function exportCap(){ window.open('/api/bianche/export','_blank'); }
 
+// ══ I-B1 §六 三語層 ═══════════════════════════════════════════════════════
+// ★與 `ie_model_edit.html` 走**同一份**語言表、同一顆切換器元件（D-42）。
+//   列表頁不重寫一套字，也不重寫一套切換邏輯。
+function applyStaticText(){
+  const set=(id,txt)=>{ const e=$(id); if(e) e.textContent=txt; };
+  document.title = AtlasI18n.t('list.title');
+  set('pg-title',    AtlasI18n.t('list.title'));
+  set('tab-ie',      AtlasI18n.t('list.tab.ie'));
+  set('tab-bz',      AtlasI18n.t('list.tab.bz'));
+  set('btn-new-shoe',AtlasI18n.t('list.newshoe'));
+  set('btn-reload',  AtlasI18n.t('list.reload'));
+  set('btn-export',  AtlasI18n.t('list.export'));
+  set('grid-loading',AtlasI18n.t('st.loading'));
+  const q=$('q'); if(q) q.placeholder=AtlasI18n.t('list.search');
+  const hb=$('hint-body'); if(hb) hb.innerHTML=AtlasI18n.t('list.hint');
+  const lb=$('langbox');
+  if(lb && !document.getElementById('langsw')) lb.innerHTML=AtlasI18n.switcherHtml();
+  AtlasI18n.syncSwitcher();
+  document.documentElement.setAttribute('lang',
+    {zh:'zh-TW',en:'en',vi:'vi'}[AtlasI18n.lang()]||'zh-TW');
+}
+// 切語言 → 靜態字重填 ＋ 表格重繪。**本頁沒有未存的輸入**（搜尋框由 render 自己讀），
+// ∴ 不需要編輯頁那套「先取樣後回填」。
+AtlasI18n.onChange(function(){ applyStaticText(); render(); });
+
+applyStaticText();
 loadAll();
 </script>
 </body>
