@@ -11,6 +11,22 @@ ITEM=6 I-G 全畫面截圖（十一種狀態 ＋ 三語：列表頁+編輯頁）
 STATUS=DONE                    # ★四支全 exit 0：test_ig_states 35綠/0紅（18張）・_ig_states_redproof 19綠/0紅
                                #   ・test_ig_three_roles 48綠/0紅（21張）・_ig_redproof 16綠/0紅
 EVIDENCE_SHA=<Q6>              # ★別信這行，接手時當場 ls-remote 對（R25）
+Q6_LEAKGATE=★本輪踩到並照規矩過的一關（**不是弱化閘門**）：第一次 commit 後
+            `data_leak_gate.py` 實得 **exit 1**，L5「二進位掃不動又沒具名」76 個新 blob。
+            那是 fail-closed 的**正確行為**（不能舉證「不含真實資料」≠「不含真實資料」）。
+            判準＝BINARY_ATTESTATION §一「**分不出來就不要簽**」：
+            ①本輪自己拍的 39 張（隔離庫、夾具全 IGS-*／IG-* 合成、未接真形狀複本）
+              → **具名寫進 `BINARY_ATTESTATION.md`**（59 insertions／0 deletions）
+            ②既有截圖的 **38 張未具名更新**（接手時工作樹裡就有、非本輪產生，
+              其中 `321/322_legacy_*` 該檔早已標明「跑在 129 真形狀複本、**不可具名**」）
+              → **整批移出本次 push**（33 張 checkout HEAD 還原＋5 張新增檔移出暫存）
+            ③已具名路徑的 15 張內容更新 → 屬同一來源，留在 push 範圍
+            ★做法是**改寫尚未 push 的 commit**，不是補一顆刪除的 commit（後者歷史裡還在）。
+            ★★**下一棒注意**：那 5 張未具名新增檔（`351_f073`／`351_f104`／`352_f073`／
+              `352_f104`／`353_f073`）現在是**未追蹤檔留在工作樹**，`git add -A` 會把它們
+              **加回來**（本輪就被加回來一次、gate 再擋一次）。要嘛具名、要嘛刪掉，
+              **不要無意識地 add -A 就 commit**。
+            最終 `data_leak_gate.py` **5/5 ALL GREEN exit 0** 才 push。
 NEXT_ITEM=7 I-H 出包（中樞已解鎖：I-G 完成後【不停下等中樞審】直接執行；
            包內 README 須寫明「截圖未經中樞審查」並附截圖清單。授權入帳＝PENDING_RULINGS PR-114）
 Q6_DONE=十一種狀態逐張拍，**每張先斷言那個狀態真的成立、斷言過了才截圖**（截圖證明不了東西，
