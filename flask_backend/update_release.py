@@ -89,8 +89,19 @@ def git(root, *args, timeout=120):
     #   實測 2026-07-16 的首次更新演練就踩到（'cp950' codec can't decode byte 0xe2）。
     #   炸掉的後果不是「訊息醜」而是**擷取不到輸出**：head_commit() 會回空字串，
     #   而那個空字串正是回滾錨點 → 回滾會 reset --hard 到「空」。寧可字醜，不可錨點掉。
-    return subprocess.run(['git', *args], cwd=root, capture_output=True,
-                          encoding='utf-8', errors='replace', timeout=timeout)
+    #
+    # ★非互動（D-48「git 操作絕不互動…取不到憑證＝乾淨失敗，絕不彈窗」）：
+    #   契約與 release_gate._git **同一份**（D-42），不另發明：
+    #   有已存憑證 → 靜默取用；無憑證 → 乾淨非 0 失敗、零彈窗。**保留 credential.helper**。
+    #   漏設的後果實得（2026-08-06，deploy_129/_deploy_129.py 同一個病）：
+    #   `fetch` 起 git-credential-manager 等人輸入，**整條鏈卡住 20 分鐘 CPU 歸零**。
+    #   更新鍵與 me129_first_update 都走本函式 → 這裡漏設，那兩條路就都會掛。
+    env = dict(os.environ)
+    env.setdefault('GIT_TERMINAL_PROMPT', '0')
+    env.setdefault('GCM_INTERACTIVE', 'Never')
+    cred = ['-c', 'credential.interactive=false', '-c', 'credential.guiPrompt=false']
+    return subprocess.run(['git', *cred, *args], cwd=root, capture_output=True,
+                          encoding='utf-8', errors='replace', timeout=timeout, env=env)
 
 
 def head_commit(root, short=True):

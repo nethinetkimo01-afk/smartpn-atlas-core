@@ -108,7 +108,26 @@ def run(cmd, cwd=None, timeout=600, env=None):
 
 
 def git(root, *args, **kw):
-    return run(['git'] + list(args), cwd=root, **kw)
+    """所有 git 呼叫的唯一入口——**強制非互動**（D-48：「git 操作絕不互動…絕不彈窗」）。
+
+    ★為什麼在這裡注入而不是在呼叫端逐處加（結構性，同 watchdog 的 PORT 修法）：
+      漏一處的後果不是「多一個提示框」，是**整條安裝鏈無限期掛住**——實得 2026-08-06：
+      pack drill 的紅向 D（移走 bundle → 只剩網路這條路）跑到 `fetch origin` 時起了
+      `git credential-manager get`，CPU 歸零**卡了 20 分鐘**，log 停在「4. 設定 origin」不動。
+      在 129 現場，這等於雙擊後畫面停住、永遠等不到 `[OK]` 也等不到 `[X]`，
+      而 OPERATIONS_129.md 對現場的承諾是「1～3 分鐘看到結果」。**掛住比失敗更糟**：
+      失敗會回滾並留下證據，掛住只留下一個沒人敢關的黑視窗。
+
+    ★契約與 `flask_backend/release_gate.py::_git` **同一份**（D-42 單一表述，不另發明）：
+      有已存憑證 → 靜默取用；無憑證 → **乾淨非 0 失敗、零彈窗**。
+      **保留 credential.helper（不清空）** —— 129 上 GCM 已存的憑證仍要能用，
+      那是日後夜更取得新版的唯一憑藉；清掉會把「防彈窗」做成「永遠更新不了」。
+    """
+    env = dict(kw.pop('env', None) or os.environ)
+    env.setdefault('GIT_TERMINAL_PROMPT', '0')
+    env.setdefault('GCM_INTERACTIVE', 'Never')
+    cred = ['-c', 'credential.interactive=false', '-c', 'credential.guiPrompt=false']
+    return run(['git'] + cred + list(args), cwd=root, env=env, **kw)
 
 
 def head_commit(root):

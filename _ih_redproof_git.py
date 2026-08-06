@@ -1,0 +1,156 @@
+# -*- coding: utf-8 -*-
+r"""_ih_redproof_git.py — `test_ih_git_noninteractive.py` 的**紅向實證**。
+
+判準（每一條都要四步齊備，缺一步就不算實證）：
+  ① 實體抽掉修復（真的改產品碼的位元組，不是 monkeypatch）
+  ② 跑守衛 → **指名的那幾條**真的轉紅（不是「有紅就算」——那可能紅在別的地方）
+  ③ 還原
+  ④ **sha256 逐位元複驗**還原成功（還原不乾淨的下一棒會拿到壞碼）
+
+★R-3 為什麼一定要獨立做（本檔最有價值的一條）：
+  它把 `-c` 搬到**子命令之後**——契約那幾個字**一個都沒少**，靜態掃字串照樣全綠，
+  但 git 會把它們當成 `ls-remote` 的參數，**契約靜默失效**。
+  R-3 若不轉紅，就代表 N-2 只是 N-1 的複製品，沒有獨立的舉證力。
+
+跑法：python _ih_redproof_git.py
+"""
+import hashlib
+import os
+import re
+import subprocess
+import sys
+
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+GUARD = os.path.join(ROOT, 'test_ih_git_noninteractive.py')
+DEP = os.path.join(ROOT, 'deploy_129', '_deploy_129.py')
+UR = os.path.join(ROOT, 'flask_backend', 'update_release.py')
+
+R = []
+
+
+def ck(n, ok, d=''):
+    R.append((n, bool(ok)))
+    print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  ← %s' % d) if d else ''))
+    return bool(ok)
+
+
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for blk in iter(lambda: f.read(1 << 20), b''):
+            h.update(blk)
+    return h.hexdigest().upper()
+
+
+def run_guard():
+    """跑守衛（static-only），回 {斷言名前綴: 綠?}。"""
+    p = subprocess.run([sys.executable, '-u', GUARD, '--static-only'], cwd=ROOT,
+                       capture_output=True, encoding='utf-8', errors='replace', timeout=600)
+    out = p.stdout or ''
+    got = {}
+    for ln in out.splitlines():
+        m = re.match(r'\s*\[(綠|紅)\]\s*(\S+)\s+(.*)', ln)
+        if m:
+            key = m.group(2) + '|' + m.group(3)[:40]
+            got[key] = (m.group(1) == '綠')
+    return got, p.returncode, out
+
+
+def reds(got):
+    return sorted(k for k, v in got.items() if not v)
+
+
+def mutate(path, old, new, label, expect_red_contains):
+    """抽掉 → 驗指名條目轉紅 → 還原 → sha256 複驗。"""
+    before = sha(path)
+    # ★newline='' 不是可有可無（本檔第一版沒寫，R-1/R-2 的 sha256 複驗當場判紅）：
+    #   預設 text mode 讀取會把 CRLF 轉成 \n（universal newlines），寫回時就成了純 LF ——
+    #   **產品碼的行尾被紅向工具改掉了**，而 `git diff` 因為 index 存 LF 完全看不出來。
+    #   紅向工具把被測的東西弄壞，比沒有紅向更糟（同 CLAUDE.md「假紅同樣有害」）。
+    src = open(path, encoding='utf-8', newline='').read()
+    # ★改用 newline='' 讀之後，檔案裡的行尾是**真實的 CRLF**，而本檔字面量寫的是 \n
+    #   → 多行突變點會 0 命中（第一版修完行尾問題後當場踩到，R-1/R-2/R-4 全判紅）。
+    #   ∴ 把突變字串正規化成該檔實際用的行尾再比對。**不是放寬判準，是讓比對對齊現實。**
+    eol = '\r\n' if '\r\n' in src else '\n'
+    old, new = old.replace('\n', eol), new.replace('\n', eol)
+    if src.count(old) != 1:
+        ck('%s 前提：突變點在檔中唯一（%d 次命中）' % (label, src.count(old)), False)
+        return
+    open(path, 'w', encoding='utf-8', newline='').write(src.replace(old, new))
+    try:
+        got, rc, out = run_guard()
+        red = reds(got)
+        hit = [r for r in red if any(e in r for e in expect_red_contains)]
+        ck('%s ★抽掉後**指名的**斷言真的轉紅（不是隨便哪一條紅）' % label,
+           bool(hit) and rc != 0,
+           '轉紅 %d 條，命中指名 %d 條：%s' % (len(red), len(hit), [h.split('|')[0] for h in hit][:4]))
+    finally:
+        open(path, 'w', encoding='utf-8', newline='').write(src)   # 位元組還原（見上方 newline 註）
+    after = sha(path)
+    ck('%s 還原後 sha256 逐位元相同' % label, before == after, '%s' % after[:24])
+
+
+def main():
+    print('=' * 74)
+    print('_ih_redproof_git — D-48 非互動守衛的紅向實證')
+    print('=' * 74)
+
+    got0, rc0, _ = run_guard()
+    ck('R-0 前提：未突變時守衛全綠（有紅就無法歸因）', rc0 == 0 and not reds(got0),
+       '%d 條斷言，紅 %d' % (len(got0), len(reds(got0))))
+
+    print('  ── R-1：抽掉 deploy_129/_deploy_129.py 的非互動契約 ──')
+    mutate(DEP,
+           "    env = dict(kw.pop('env', None) or os.environ)\n"
+           "    env.setdefault('GIT_TERMINAL_PROMPT', '0')\n"
+           "    env.setdefault('GCM_INTERACTIVE', 'Never')\n"
+           "    cred = ['-c', 'credential.interactive=false', '-c', 'credential.guiPrompt=false']\n"
+           "    return run(['git'] + cred + list(args), cwd=root, env=env, **kw)",
+           "    return run(['git'] + list(args), cwd=root, **kw)",
+           'R-1', ['_deploy_129.py::git'])
+
+    print('  ── R-2：抽掉 flask_backend/update_release.py 的非互動契約（各入口各自紅向）──')
+    mutate(UR,
+           "    env = dict(os.environ)\n"
+           "    env.setdefault('GIT_TERMINAL_PROMPT', '0')\n"
+           "    env.setdefault('GCM_INTERACTIVE', 'Never')\n"
+           "    cred = ['-c', 'credential.interactive=false', '-c', 'credential.guiPrompt=false']\n"
+           "    return subprocess.run(['git', *cred, *args], cwd=root, capture_output=True,\n"
+           "                          encoding='utf-8', errors='replace', timeout=timeout, env=env)",
+           "    return subprocess.run(['git', *args], cwd=root, capture_output=True,\n"
+           "                          encoding='utf-8', errors='replace', timeout=timeout)",
+           'R-2', ['update_release.py::git'])
+
+    print('  ── R-3 ★：契約字串一個不少，只把 -c 搬到子命令之後（靜默失效）──')
+    mutate(UR,
+           "    return subprocess.run(['git', *cred, *args], cwd=root, capture_output=True,",
+           "    return subprocess.run(['git', *args, *cred], cwd=root, capture_output=True,",
+           'R-3', ['N-2'])
+
+    print('  ── R-4：把 credential.helper 清空（防彈窗做成「永遠更新不了」）──')
+    mutate(UR,
+           "    cred = ['-c', 'credential.interactive=false', '-c', 'credential.guiPrompt=false']\n"
+           "    return subprocess.run(['git', *cred, *args]",
+           "    cred = ['-c', 'credential.helper=', '-c', 'credential.interactive=false',\n"
+           "            '-c', 'credential.guiPrompt=false']\n"
+           "    return subprocess.run(['git', *cred, *args]",
+           'R-4', ['N-3'])
+
+    got9, rc9, _ = run_guard()
+    ck('R-9 收尾：全部還原後守衛回到全綠 exit 0', rc9 == 0 and not reds(got9),
+       '紅 %d' % len(reds(got9)))
+
+    g = sum(1 for _, o in R if o)
+    b = len(R) - g
+    print('-' * 74)
+    print('%d 綠 / %d 紅' % (g, b))
+    return 1 if b else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

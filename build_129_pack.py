@@ -37,7 +37,12 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, 'deploy_129')
 # 包的內容物（白名單；不是「整個資料夾抓下去」——那會把 last_run.log／__pycache__ 一起帶上機）
 PACK_FILES = ('deploy_129.bat', '_pack_main.py', '_deploy_129.py', '_credcheck.py',
-              'OPERATIONS_129.md')
+              'OPERATIONS_129.md', 'README.md')
+# ★README.md 為什麼**必須**在包裡（PR-114 附帶條件，不是裝飾）：
+#   本批依中樞 2026-08-05 明示「I-G 完成後不停下等中樞審，直接執行 I-H 產包」出包，
+#   ∴ 包內截圖**未經中樞逐張審查**。收到包的人有權在拆包當下就知道這件事——
+#   寫在 repo 的 STATUS 裡沒有用，**包會離開 repo，說明必須跟著包走**（同 OPERATIONS_129.md 的理由）。
+#   README 另附 39 張截圖清單，供中樞回來補審時逐張對。
 # 目標版**必須**有的東西（缺任何一項＝這包上機會在半路才發現，那時已經動過機器了）
 TARGET_MUST_HAVE = ('flask_backend/nightly_update.py', 'flask_backend/nightly_update.bat',
                     'flask_backend/me129_first_update.py', 'flask_backend/release_gate.py',
