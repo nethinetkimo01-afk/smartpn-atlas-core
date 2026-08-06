@@ -9,6 +9,33 @@ QUEUE_STATE=QUEUE_DONE
 QUEUE_NAME=隊列 2〜7（Jim 2026-08-06 令；分區定版 18／驗收 14／凍結 4）
 ITEM=7 I-H 出包（重跑 pack drill＋bf → 三閘門 → release 推進＋approved_commit → 產包 → 5010）
 STATUS=DONE ——**七項全綠，隊列 2〜7 到此結束**  # ★授權＝PENDING_RULINGS PR-114（中樞署名放行②類）
+R3_WHY=★**本輪（relay ROUND 3，2026-08-06 20:18:50 起）為什麼還會被叫醒**：上一棒已把
+       QUEUE_STATE 標成 QUEUE_DONE 並 push（`ad52f9d`，20:17:31），但**relay 根本不讀這個檔**。
+       `auto_resume.bat` 的 `:loop` 首行只有 `if exist "%R00_FLAG%" goto stop_flag`，
+       `R00_FLAG` 預設 `D:\smartpn-secrets\QUEUE_DONE.flag` —— 讀 `QUEUE_STATE.md` 的是
+       `queue_resume.py`，而**那支只在啟動時判一次**。∴ 不建 flag 會一路空轉到 `R00_MAX_ROUNDS=24`
+       （還剩 21 輪，每輪都真的燒一個 session）。**入地基 F-150。**
+R3_FLAG=**已建 `D:\smartpn-secrets\QUEUE_DONE.flag`（520 bytes，20:22:56）** → relay 這一輪結束後
+       走 `:loop` 就會 `STOP: QUEUE_DONE flag present`。★要重新開跑：**先刪掉那個 flag**，
+       再跑 `python tools/runner/queue_resume.py --run`（不刪的話 queue_resume 啟動了 relay 也會立刻停）。
+R3_REDPROOF=**flag 判準的紅向對照，隔離跑不碰正式 relay**（`R00_FLAG`／`R00_LOG`／`R00_OUTDIR`
+       全注入臨時目錄、claude 換 `stub_claude.py`、`R00_MAX_ROUNDS=1`、`R00_EXPORT=0`）：
+       ①無 flag → `ROUND 1 START`＋`ROUND 1 OK`，stub 計數檔實得 **1**
+       ②有 flag → `STOP: QUEUE_DONE flag present after 0 progress round(s)`，
+         stub 計數檔 **根本沒生出來** ＝ 連叫都沒叫（不是「叫了但數到 0」）。
+       另跑 `python tools/runner/queue_resume.py`（報告模式）實得「決策：隊列已標記完成→不啟動」exit 0。
+R3_EXPORT_BUG=★**另抓到一個真缺陷：relay 的 STATUS 桌面匯出從上線至今一次都沒成功過**（入地基 F-151）。
+       `auto_resume.bat` `:export` 的 leak 探針寫 `print('hits=%d'%len(h))`，**`%` 在 .bat 裡沒跳脫**
+       → 批次檔解析階段把 `%d'%` 展開成空字串，送進 python 的是 `print('hits=len(h))`
+       → `SyntaxError: unterminated string literal` → exit 1 → 被 `:export` 當成「leak 沒過」。
+       實得統計：`EXPORT SKIP` **39 次**／`EXPORT WRITTEN` **0 次**／
+       `C:\Users\jim\Desktop\STATUS_auto.md` **不存在**。方向是 fail-closed（**沒有外洩**），
+       但那行訊息**在說謊**——聽起來像 STATUS 有 leak，其實是探針自己炸了（同 F-149 的形狀）。
+R3_NOT_FIXED=★**F-151 本輪未修，理由是機械的兩條，不是偷懶**：①`auto_resume.bat` 在 repo 外且
+       **無版控副本**（`git ls-files` 命中只有 `tools/runner/queue_resume.py`），改壞無從回溯；
+       ②cmd.exe 執行 .bat 是**按檔案偏移量邊讀邊執行**，而那支 relay **此刻正在跑**（PID 14896），
+       當場改會讓它讀到錯位的行。→ **列待裁**：要修請在 relay 停妥後，
+       並同時決定要不要把它納入 repo 版控（修法：`%d` → `%%d`、`%len` → `%%len`）。
 Q7_DONE_4=**三閘門全綠（全部重跑，未沿用）**：`data_leak_gate` **5/5 ALL GREEN exit 0**（每次 push 前各跑一次）／
           `hub_gate` **83/83 exit 0**（CAT1 18・CAT2 18・CAT3 1・CAT4 26・CAT5 10・CAT6 10）／
           `breaker_gate` **7 項攻擊全擋住 exit 0**。隔離庫 kind=test、隔離埠 **5798**，

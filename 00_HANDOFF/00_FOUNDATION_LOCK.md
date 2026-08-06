@@ -2237,3 +2237,38 @@ saveAll();                    // 同步段已把按鈕改掉;請求真的懸著,
 ```
 ★**例外**:若待測的東西在發 fetch **之前**就同步進 DOM(如 `showSkeleton()` 的骨架列),
   handler 內 sleep 無害——骨架早就在畫面上等著被拍。判準是「那個時點在 fetch 前還後」。
+
+**F-150 ★relay 的停止判準是 `QUEUE_DONE.flag` 這個檔,【不是】`QUEUE_STATE.md`(2026-08-06 實得)**
+兩層機制分工,接手時最容易把它們誤當成同一件事:
+- `tools/runner/queue_resume.py`:**只在啟動時**讀 `00_HANDOFF/QUEUE_STATE.md`,判非 QUEUE_DONE 才啟動 relay。
+- `D:\smartpn-secrets\runner\auto_resume.bat`(relay,repo 外、**無版控副本**):`:loop` 首行只有
+  `if exist "%R00_FLAG%" goto stop_flag`,`R00_FLAG` 預設 `D:\smartpn-secrets\QUEUE_DONE.flag`。
+  **它從頭到尾不讀 `QUEUE_STATE.md`。**
+∴ 隊列做完只把 `QUEUE_STATE.md` 標成 `QUEUE_DONE` 並 push,**relay 不會停**,
+  會一路空轉到 `R00_MAX_ROUNDS=24`(每輪都真的燒一個 session)。
+實得:上一棒 `2026-08-06T20:17:31` 收隊(`ad52f9d`)並 push,relay `20:18:50` 照樣起 `ROUND 3`。
+★收隊要真的停 relay,**必須另外建 `D:\smartpn-secrets\QUEUE_DONE.flag`**(本輪已建,520 bytes)。
+紅向對照(隔離 stub;`R00_FLAG`/`R00_LOG`/`R00_OUTDIR` 全注入臨時目錄,**未碰正式 relay**):
+- 無 flag → `ROUND 1 START`,stub 被呼叫 **1 次**
+- 有 flag → `STOP: QUEUE_DONE flag present after 0 progress round(s)`,stub **一次都沒被呼叫**
+  (計數檔根本沒生出來,不是「數到 0」而是「連叫都沒叫」)
+★要重新開跑:**刪掉那個 flag**,再跑 `python tools/runner/queue_resume.py --run`。
+
+**F-151 ★relay 的 STATUS 桌面匯出【從上線至今一次都沒成功過】,而它每輪印的訊息在說謊(2026-08-06 實得)**
+`auto_resume.bat` 的 `:export` 段拿一行 python 當 leak 探針,原始碼寫 `print('hits=%d'%len(h))`
+——**`%` 在 .bat 裡沒跳脫**。批次檔在解析階段把 `%d'%` 當變數展開成空字串,
+真正送進 python 的是 `print('hits=len(h))` → `SyntaxError: unterminated string literal` → exit 1。
+而 `:export` 把「非 0」一律當成「leak 探針沒過」,於是每輪印
+`EXPORT SKIP: leak probe NOT 0-hit -- loop continues`。
+實得統計:`EXPORT SKIP` **39 次**／`EXPORT WRITTEN` **0 次**／`C:\Users\jim\Desktop\STATUS_auto.md` **不存在**。
+最小重現(★必須在**真 .bat 檔內**測;`cmd /c` 命令列的百分號規則不同,拿它當證據會得到相反結論,本輪踩過一次):
+```
+echo A_CURRENT: print('hits=%d'%len(h))   → print('hits=len(h))      ← 與 runner_log 實得逐字相同
+echo B_ESCAPED: print('hits=%%d'%%len(h)) → print('hits=%d'%len(h))  ← 正解
+```
+★形狀同 F-149 與 CLAUDE.md 坑 3:**量測工具自己壞掉,而它報出來的話聽起來像被測物壞掉**。
+方向上是 fail-closed(沒有把可能含真實資料的 `STATUS.md` 複製到桌面),**沒有外洩**,但功能靜默失效。
+★**本輪未修**,理由是機械的兩條:①該檔在 repo 外且**無版控副本**
+(`git ls-files` 命中只有 `tools/runner/queue_resume.py`),改壞無從回溯;
+②cmd.exe 執行 .bat 是**按檔案偏移量邊讀邊執行**,而該 relay 此刻正在跑,
+當場改會讓它讀到錯位的行。→ 列 `QUEUE_STATE` 待裁。
