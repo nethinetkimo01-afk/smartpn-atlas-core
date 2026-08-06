@@ -7,10 +7,34 @@
 ```
 QUEUE_STATE=RUNNING
 QUEUE_NAME=隊列 2〜7（Jim 2026-08-06 令；分區定版 18／驗收 14／凍結 4）
-ITEM=4b PR-125 動態 post 接畫面層（三步一起）
-STATUS=DONE                    # ★test_pr125_dynamic_post.py 20 綠 / 0 紅 exit 0；隊列4 的缺口已結案
-EVIDENCE_SHA=<Q4b>                  # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
-NEXT_ITEM=5 I-B1 越文（欄位標題/按鈕/對話框/錯誤訊息/分區名/process_name_vi/machine_type.name_vi；無 vi 降級顯示 zh 並標示）
+ITEM=5b 後端錯誤句代碼化（隊列5 的收尾）
+STATUS=DONE                    # ★test_ib1_multilang.py 40 綠/0 紅 exit 0；_ib1_redproof.py 16 綠/0 紅 exit 0
+EVIDENCE_SHA=56fc9d8(隊列5) f06c66b(隊列5b)   # leak gate 各自獨立判 exit 0；ls-remote 逐字元複驗一致
+NEXT_ITEM=6 I-G 全畫面截圖存 screenshots/<批號>/（十一種狀態各一張 ＋ 三語各一張：列表頁+編輯頁）
+Q5_DONE=I-B1 三語層。新增 atlas_i18n.js（zh/en/vi 94 條字串 ＋ 18 個分區名）＋ 顯式路由 /atlas_i18n.js
+        （app.py，含 fail-safe 空殼、列 _OPEN_PATHS）。ie_model_edit.html 全面改由語言表取字。
+        ①工序名：vi 模式編輯 process_name_vi **自己那一欄**（後端 IE_ROW_TXT_SRC 早就收），
+          不是把中文欄翻譯後存回去 → 結構上不可能「越南籍員工存一次檔就蓋掉中文工序名」
+        ②post 工序名走 PR-125 已接出的 label_vi；機種名走 machine_type.name_vi
+          （datalist label ＋ 格下唯讀副名），**存值永遠 name_zh 一位元不變**
+        ③降級：無該語言值 → 顯示 zh ＋ 淡色 (zh)，不空白；缺 key 一律 fail-loud 回 ⟪key⟫
+        ④data-zone* 維持原始中文鍵（選擇器/payload/後端比對靠它），只有顯示文字換語言
+        ⑤切語言＝重繪 → **先取樣後回填**，還沒存的輸入不會被沖掉（V-9 實測 '33' 還在）
+Q5B_DONE=IeInputError 帶 key+args，**中文原句一字不改**（既有斷言零影響）；代碼化 13 條。
+         後端把欄位鍵 fk 一起帶出 → 前端換成 col.<fk>，**錯誤訊息裡的欄名與表頭同一份語言表**。
+Q5_FIXED=★被 I-B1 斷言逼出來的**既有缺陷**（非翻譯造成）：
+         ①「必填未填指名哪一格」的紅框在整批存檔這條路上**從來沒生效過** —— 兩個原因疊加：
+           (a) markBadFromError 只解析「…／分區／第 N 道」，而整批驗證錯誤只回「第 N 道：」
+           (b) saveAll 是「標紅框 → await load()」，**重繪當場把紅框沖掉**
+           → 定位改吃後端早就回的 zone/seq/error_args.fk，句子解析降退路；順序改「先重載再標」
+           實得：修前 input.bad=[] → 修後 ['nt bad']
+         ②Escape 在紅框在場時**清空該格而不是還原**（className 全等比對撞上 "nt bad"）→ 改認第一個 token
+Q5_REDPROOF=_ib1_redproof.py 16 綠/0 紅 exit 0，四次實體抽掉全部真轉紅、還原後 sha256 逐位元相同：
+            ①移走整個 atlas_i18n.js→V-0a/V-0c/V-1z ②a t() 永遠取 zh→V-1v/V-1x/V-2
+            ②b dyn() 永遠降級→V-3a/V-6a/V-7a ③拿掉 localStorage.setItem→V-8a/V-8b
+            ④err_payload 不帶 key→V-10c/V-10d
+            ★②拆兩條的理由：第一版把 V-3a 列進 t() 的預期紅，實跑**沒紅** —— 分區名走 zone()→dyn()，
+              與 t() 是兩條路。**是預期寫錯不是實作錯**，形狀同 R25「按點名掃 ≠ 按類別掃」。
 Q4B_DONE=①post_fields 讀 model_post_ops()+op_id+post_source ②key：前6組沿用legacy_key、新組op<id>
          ③saveAll 送 post_values → 寫 model_ie_post_value（同一交易）
          畫面七組·第7組 op7『强式片皮』填得進存得回·欄數32·分區436.0兩邊一致
