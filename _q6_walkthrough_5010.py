@@ -26,6 +26,10 @@ FB = os.path.join(ROOT, 'flask_backend')
 #   理由不是「保險起見」——本檔跑在**真形狀 129 資料**上，畫面上就是真鞋型名；
 #   而截圖是 PNG，**leak gate 掃不到它的內容**。放進 repo ＝ 一個閘門看不見的洩漏。
 SHOTS = os.environ.get('Q6_SHOTS_DIR', r'D:\smartpn-secrets\q6_5010_shots')
+# ★頁面內對話框回應器（沿用既有那一份，不自寫第二份——見下方 dlg.install 處的註）
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                'flask_backend', 'tests'))
+import _atlas_dlg_helper as dlg          # noqa: E402
 BASE = 'http://127.0.0.1:5010'
 DB = os.environ.get('ATLAS_DB',
                     os.path.join(os.environ.get('TEMP', ''), 'layout_sandbox_5010.db'))
@@ -124,10 +128,14 @@ def main():
     with sync_playwright() as pw:
         br = pw.chromium.launch()
         mctx = br.new_context(viewport={'width': 1900, 'height': 1050})
+        # ★2026-08-06 修（**第 8 支**被 I-1 打斷的既有測試）：I-1（25731c1／00a6157）
+        #   把全站 window.prompt/confirm 換成頁面內對話框後，`pg.on('dialog', …)`
+        #   **結構上再也不會被觸發** → 本檔實得「①-c Model 真的建起來了 ← 實得 []」。
+        #   ★沿用既有那一份回應器（D-42），不自寫第二份；它真的點產品自己的
+        #     #atlas-dlg-ok，不 stub AtlasDialog（繞過就變成測試自己演一遍）。
+        dlg.install(mctx)
         pg = mctx.new_page()
-        answers = {'v': None}
-        pg.on('dialog', lambda d: d.accept(answers['v']) if answers['v'] is not None
-              else d.accept())
+        answers = dlg.Answer(pg)      # ★原本是 {'v': None} ＋ pg.on('dialog')
 
         pg.goto(BASE + '/login', wait_until='domcontentloaded')
         shot(pg, '登入頁')
@@ -197,8 +205,8 @@ def main():
 
             # ── 步驟：editor 端（獨立 context，避免共用 cookie jar 的假綠）──
             ectx = br.new_context(viewport={'width': 1900, 'height': 1050})
+            dlg.install(ectx)          # ★同上：原生 dialog 已不存在（見 mctx 那段註）
             epg = ectx.new_page()
-            epg.on('dialog', lambda d: d.accept())
             epg.goto(BASE + '/login', wait_until='domcontentloaded')
             epg.locator('#username').fill('demo_ed')
             epg.locator('#password').fill(PW)
@@ -219,10 +227,25 @@ def main():
             shot(epg, 'editor_IE編輯頁_裁斷_EOLR60')
 
             body = epg.locator('body').inner_text()
-            ck('③-b ★F-073：整頁「生産目標」出現次數 ＝ 0（地基是 oracle，不是看起來對）',
-               body.count('生産目標') == 0 and body.count('生產目標') == 0,
-               '實得 生産目標×%d／生產目標×%d'
+            # ★2026-08-06 **翻面**（與已落地的裁定對齊，不是放寬）：本條原本守
+            #   **F-073「整頁生産目標出現次數 ＝ 0」**，而 F-073 已由 **PR-122 正式失效**
+            #   （payload 帶 production_target），F-104 復活 ＝ 生産目標**應該要在**。
+            #   ∴ 舊斷言現在守的是一條**已作廢的地基條文**，實得「生産目標×16」判紅，
+            #   但畫面是對的、地基也是對的，錯的是這條斷言。
+            #   ★同型前例：隊列 3 已把 `test_f047_editor_manual_input` 的 TGT-* 九條翻面
+            #     守 F-104（79/0 → 88/0，理由見 PR-122）——本條是同一批漏網的第 10 條。
+            #   ★翻面後**更嚴**：不只要求那四個字在，還要求它出現在**取值欄**上
+            #     （F-051：生産目標讀排程表，不是 3600÷標時 算出來的）。
+            n_tgt = body.count('生産目標') + body.count('生產目標')
+            ck('③-b ★F-104（F-073 已由 PR-122 失效）：整頁「生産目標」**必須出現**',
+               n_tgt > 0, '實得 生産目標×%d／生產目標×%d'
                % (body.count('生産目標'), body.count('生產目標')))
+            # ★選擇器**查實不猜**（第一版我猜 `.tgt`，實得 0 格判紅——那是我猜錯不是產品錯）：
+            #   `ie_model_edit.html` 的 DER_CLASS 明寫 production_target → **`tg-out`**
+            #   （F-104 把生産目標放回衍生欄家族，灰底鎖死）。
+            _tg = epg.locator('tr[data-zone="裁斷機"] .tg-out')
+            ck('③-b2 ★生産目標欄真的畫在裁斷機列上（class＝tg-out，F-104 衍生欄家族）',
+               _tg.count() > 0, '裁斷機列的 tg-out 格數 ＝ %d' % _tg.count())
 
             for cls, v in (('part', 'Q6示範部件'), ('lay', '4'),
                            ('qty', '12'), ('cph', '300'), ('ac', '2')):
