@@ -1,4 +1,5 @@
 import sqlite3
+import hashlib
 import json
 import os
 import re
@@ -1696,12 +1697,115 @@ def user_is_assigned_model(model_id, user_id):
         conn.close()
 
 
+SEG_LABEL_ZH = {'cutting': '裁斷', 'stitching': '針車', 'assembly': '成型', 'stf': 'STF'}
+
+
+def model_review_precheck(model_id, conn=None):
+    """送審前的**必填檢查** —— 回「**哪一格**沒填」的清單（劇本幕七 7-2）。
+
+    ★判準不是「有沒有資料」，是「**這一道算不算得出標時**」：
+      算不出標時的道，理論人數、生産目標、分區小計、段 MP **整條鏈都是空的**，
+      而畫面上它看起來只是一列空格 —— 送審過去 manager 也看不出少了什麼。
+    ★訊息**必須指名到格**（段／分區／第幾道／哪一欄）。
+      只說「有欄位未填」等於叫員工自己在 200 道裡面找（F-026-4 同型）。
+    ★水蜘蛛例外：它**只有人數、沒有標時**（F-105／IE_SPEC §二 r33），
+      對它要的必填是「人數」，不是標時。
+
+    ★★**「整列全空」不擋、只提醒**（判準來自真庫計數，不是憑感覺定鬆緊）：
+
+    ```
+    真庫 atlas.db（唯讀掃，2026-08-06）：
+      工序名稱空白                 0 / 20434   → 要求它**零風險**，照擋
+      裁斷機 三欄齊全 3403 ／整列全空 1117 ／**填一半** 1511（共 6031）
+      針車/成型/STF 有值 11235 ／兩者皆空 2903（其中只填寬放率 4 列）（共 14138）
+    ```
+
+    一律要求「算得出標時」會讓**四成的裁斷道送不出審** —— 那不是把關，是把系統關掉。
+    ∴ 分兩類：**填了一半**（有人動過這一列卻沒填完）＝ 擋；
+    **整列全空**（還沒開始填）＝ 只提醒，回在 `warnings` 裡。
+    ★「這兩類的界線該畫在哪」是**業務真相**（只有 Jim 知道），已列 `JIM_QUESTIONS`。
+      本函式先用保守預設（D-31 零停等：待決→保守預設＋記錄，不停下等人）。
+
+    回 `(missing, warnings)`；`missing` 非空才擋送審。
+    """
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        rows = [dict(r) for r in c.execute(
+            'SELECT * FROM model_ie_process WHERE model_id=? ORDER BY segment, zone, seq, eolr',
+            (model_id,))]
+    finally:
+        if own:
+            c.close()
+    # 「有人動過這一列」的判準：任一源頭欄非空（含文字欄）
+    TOUCHED = ('cut_per_hour', 'layers_per_cut', 'qty_per_pair', 'interlock_cut',
+               'normal_time', 'standard_time', 'allowance_pct', 'actual_operators',
+               'part_name', 'mat_cat', 'machine', 'remark')
+    missing, warnings, seen = [], [], set()
+    for r in rows:
+        seg, z, seq = r.get('segment'), r.get('zone'), r.get('seq')
+        key = (seg, z, seq)
+        if key in seen:                      # 兩個 EOLR 是同一道的兩版，只報一次
+            continue
+        where = '%s段／%s／第 %s 道' % (SEG_LABEL_ZH.get(seg, seg), z, seq)
+        # ★名稱欄是哪一個由 `get_zone_cols()` 說了算，**不在這裡硬編**：
+        #   機台分區（裁斷機/ATOM/EMMA…）畫面上是「部件名稱 part_name」，
+        #   其餘分區才是「工序名稱 process_name」。寫死成 process_name 會讓
+        #   整個裁斷段永遠送不出審 —— 畫面上根本沒有那一格可以填（本輪踩過）。
+        cols = get_zone_cols(seg, z) or []
+        name_f, name_lab = (('part_name', '部件名稱') if 'part_name' in cols
+                            else ('process_name', '工序名稱'))
+        if name_f in cols and not str(r.get(name_f) or '').strip():
+            missing.append({'segment': seg, 'zone': z, 'seq': seq, 'field': name_f,
+                            'label': name_lab, 'where': where})
+            seen.add(key)
+            continue
+        if z == WATER_SPIDER:
+            if r.get('actual_operators') is None:
+                missing.append({'segment': seg, 'zone': z, 'seq': seq,
+                                'field': 'actual_operators', 'label': '實際人數',
+                                'where': where})
+                seen.add(key)
+            continue
+        if row_std(r, seg, z) is not None:
+            continue
+        # 指名**該分區真正缺的那幾欄**，不是統一喊「標時」
+        if seg == 'cutting' and z == '裁斷機':
+            lack = [lab for k, lab in (('cut_per_hour', '刀數/H'),
+                                       ('layers_per_cut', '層數'),
+                                       ('qty_per_pair', '片數'))
+                    if not r.get(k)]
+            fld, lab = 'cut_per_hour', '／'.join(lack) or '刀數/H／層數／片數'
+        elif seg in ('stitching', 'assembly', 'stf'):
+            fld, lab = 'normal_time', '正常時間'
+        else:
+            fld, lab = 'standard_time', '標時'
+        item = {'segment': seg, 'zone': z, 'seq': seq, 'field': fld,
+                'label': lab, 'where': where}
+        touched = any(r.get(k) is not None and str(r.get(k)).strip() != '' for k in TOUCHED)
+        (missing if touched else warnings).append(item)
+        seen.add(key)
+    return missing, warnings
+
+
 def submit_model_review(model_id, username=''):
-    """把某個 **Model** 送審（F-029：送審是實際存在的動作），底下所有 header 一起送。"""
+    """把某個 **Model** 送審（F-029：送審是實際存在的動作），底下所有 header 一起送。
+
+    ★**送審前先過必填檢查**（劇本幕七 7-2）：沒填完就送過去，
+      manager 那端看到的是一張看不出缺什麼的表，而缺的格子在下游會變成 None。
+      擋下時**指名到格**，不是只說「有欄位未填」。
+    """
     conn = get_conn()
     try:
         if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
             return {'ok': False, 'error': 'Model 不存在（model_id=%r）' % (model_id,)}
+        miss, warn = model_review_precheck(model_id, conn)
+        if miss:
+            head = '；'.join('%s 的「%s」' % (m['where'], m['label']) for m in miss[:3])
+            more = ('，另外還有 %d 格' % (len(miss) - 3)) if len(miss) > 3 else ''
+            return {'ok': False, 'incomplete': True, 'missing': miss,
+                    'missing_count': len(miss), 'warnings': warn,
+                    'error': '這些格子還沒填，先填完再送審：%s%s。' % (head, more)}
         hids = _model_header_ids(conn, model_id)
     finally:
         conn.close()
@@ -1856,9 +1960,26 @@ _MP_SEGMENTS = ('cutting_mp', 'stitching_mp', 'assembly_mp', 'stock_mp')
 
 def _coerce_mp(v, seg):
     """MP 源頭欄值→float 或 None（未填）。fail-loud：負數/非數字 → ValueError（不靜默存 0/NULL）。
-    回 None ＝ 未填（下游 fail-loud 指名該段缺 MP，不預設）。0 合法（該段真的 0 人）。"""
+    回 None ＝ 未填（下游 fail-loud 指名該段缺 MP，不預設）。0 合法（該段真的 0 人）。
+
+    ★**全形數字要擋**（劇本幕七 7-3；本輪實測的真缺口）：
+      Python 的 `float()` **會把全形數字吃下去** —— `float('１２３')` 實得 `123.0`。
+      ∴ 員工用全形輸入法打的 `１２`，在畫面上看起來是 `１２`、存進庫變成 `12.0`，
+      **兩者長得不一樣而系統不吭聲**（D-25 要防的「安靜地換掉使用者輸入」）。
+      判準用 `isascii()`：非 ASCII 的數字字串一律擋，訊息要**告訴他怎麼修**（切半形），
+      不是只說「格式錯誤」（F-026-4：說得出為什麼）。
+    """
     if v is None or v == '':
         return None
+    if isinstance(v, str):
+        s = v.strip()
+        if not s:
+            return None
+        if not s.isascii():
+            raise ValueError(
+                '%s 請用半形數字（實得「%s」，看起來是全形或含中文字元）。'
+                '把輸入法切成半形再打一次。' % (seg, s))
+        v = s
     try:
         f = float(v)
     except (TypeError, ValueError):
@@ -2804,7 +2925,7 @@ def _sync_sibling_eolr(conn, model_id, eolr, segment, zone, seq, user=''):
 def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
                         part_name=None, mat_cat=None, standard_time=None,
                         normal_time=None, allowance_pct=None, actual_operators=None,
-                        extra=None, user=''):
+                        extra=None, user='', base_row_version=None):
     """設「某 Model 某 EOLR 某段某分區某道」的**源頭欄**。
 
     源頭欄（可寫）：`normal_time`（正常時間）／`allowance_pct`（寬放%）／
@@ -2815,50 +2936,10 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
       鎖死它才是錯的（本批突變測試會驗這件事）。
     """
     try:
-        e = _coerce_eolr(eolr)
+        e, seg, z, vals = _ie_row_prepare(eolr, segment, zone, standard_time, normal_time,
+                                          allowance_pct, actual_operators, extra)
     except ValueError as ex:
         return {'ok': False, 'error': str(ex)}
-    seg = (segment or '').strip()
-    if seg not in IE_SEGMENTS:
-        return {'ok': False, 'error': '段別不合法（實得 %r）' % (segment,)}
-    z = (zone or '').strip()
-    if not z:
-        return {'ok': False, 'error': '分區必填'}
-    vals = {}
-    for key, raw, lab in (('standard_time', standard_time, '標時'),
-                          ('normal_time', normal_time, '正常時間'),
-                          ('allowance_pct', allowance_pct, '寬放率'),
-                          ('actual_operators', actual_operators, '實際人數')):
-        if raw is None:
-            continue
-        try:
-            vals[key] = _coerce_mp('' if raw == '' else raw, lab)
-        except ValueError as ex:
-            return {'ok': False, 'error': str(ex)}
-    # ★C-007b：其餘源頭欄（數值／文字）。
-    #   衍生欄（post_*_ops、target_output、theory_operators）**不在白名單裡**——
-    #   就算前端夾帶也寫不進去（不是靜默忽略，是根本沒有那個欄可寫）。
-    NUM_SRC = ('qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_cut',
-               'machine_qty', 'post_marking_std', 'post_skiving_std', 'post_attach_std',
-               'post_edge_std', 'post_heat_std', 'post_polish_std',
-               # ★M032：post 工序的**實際人數**（人工可調欄，F-004 第三類）。
-               #   漏收這一組 → 員工在畫面上填得進去、按存檔沒報錯、重載卻不見了
-               #   （＝靜默失敗，F-035 已踩過同一個坑）。
-               'post_marking_act', 'post_skiving_act', 'post_attach_act',
-               'post_edge_act', 'post_heat_act', 'post_polish_act')
-    TXT_SRC = ('process_name', 'process_name_vi', 'process_name_zh',
-               'machine', 'equipment_type', 'remark')
-    extra = extra or {}
-    for k in NUM_SRC:
-        if extra.get(k) is None:
-            continue
-        try:
-            vals[k] = _coerce_mp('' if extra[k] == '' else extra[k], k)
-        except ValueError as ex:
-            return {'ok': False, 'error': str(ex)}
-    for k in TXT_SRC:
-        if extra.get(k) is not None:
-            vals[k] = (str(extra[k]).strip() or None)
     conn = get_conn()
     try:
         if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
@@ -2870,32 +2951,22 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
         _lk = _model_locked_error(model_id, conn)
         if _lk:
             return _lk
-        row = conn.execute('SELECT id FROM model_ie_process WHERE model_id=? AND eolr=? '
+        bad = _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user,
+                            base_row_version=base_row_version)
+        if bad:
+            conn.rollback()
+            return bad
+        conn.commit()
+        # ★★回讀要**整列 ＋ 帶分區**，否則衍生欄一律 None（本輪實得的真缺口）：
+        #   先前只 SELECT 四個欄、且 `ie_row_derive()` **沒帶 segment/zone** →
+        #   走的是針車那條「正常時間×寬放」，而裁斷機根本沒有 normal_time
+        #   → 存好之後回應裡的 `standard_time_calc`／`theory_operators` 全是 `None`。
+        #   庫裡的值是對的（下一次 GET 就看得到 36），**只有這個回應在說謊** ——
+        #   呼叫端若信它，畫面存完會閃一下「—」。同 F-022／C-007c Q5 的形狀。
+        got = conn.execute('SELECT * FROM model_ie_process WHERE model_id=? AND eolr=? '
                            'AND segment=? AND zone=? AND seq=?',
                            (model_id, e, seg, z, int(seq))).fetchone()
-        if row:
-            sets = ['part_name=COALESCE(?,part_name)', 'mat_cat=COALESCE(?,mat_cat)']
-            args = [part_name, mat_cat]
-            for k, v in vals.items():
-                sets.append('%s=?' % k); args.append(v)
-            args += [user or '', row['id']]
-            conn.execute("UPDATE model_ie_process SET %s, updated_by=?, "
-                         "updated_at=datetime('now') WHERE id=?" % ','.join(sets), args)
-        else:
-            cols = ['model_id', 'eolr', 'segment', 'zone', 'seq', 'part_name', 'mat_cat'] + list(vals)
-            args = [model_id, e, seg, z, int(seq), part_name, mat_cat] + list(vals.values())
-            conn.execute("INSERT INTO model_ie_process (%s,updated_by,updated_at) "
-                         "VALUES (%s,?,datetime('now'))"
-                         % (','.join(cols), ','.join('?' * len(cols))), args + [user or ''])
-        # ★F-059：源頭欄同步到另一個 EOLR（實際人數不同步）。
-        #   放在同一個交易裡 —— 兩版分岔是「安靜的」，不能有一半成功的可能。
-        _sync_sibling_eolr(conn, model_id, e, seg, z, int(seq), user)
-        conn.commit()
-        got = conn.execute('SELECT normal_time,allowance_pct,standard_time,actual_operators '
-                           'FROM model_ie_process WHERE model_id=? AND eolr=? AND segment=? '
-                           'AND zone=? AND seq=?',
-                           (model_id, e, seg, z, int(seq))).fetchone()
-        d = ie_row_derive(dict(got), e)
+        d = ie_row_derive(dict(got), e, seg, z)
         out = {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
                'zone': z, 'seq': int(seq)}
         out.update({k: got[k] for k in got.keys()})
@@ -2903,6 +2974,200 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
         return out
     except Exception as ex:
         conn.rollback(); return {'ok': False, 'error': str(ex)}
+    finally:
+        conn.close()
+
+
+# ── 源頭欄白名單（★單一表述，D-42：單筆與整批共用這一份，不得各列各的）───────────
+# 衍生欄（post_*_ops、target_output、theory_operators）**不在白名單裡**——
+# 就算前端夾帶也寫不進去（不是靜默忽略，是根本沒有那個欄可寫）。C-007b。
+IE_ROW_NUM_SRC = ('qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_cut',
+                  'machine_qty', 'post_marking_std', 'post_skiving_std', 'post_attach_std',
+                  'post_edge_std', 'post_heat_std', 'post_polish_std',
+                  # ★M032：post 工序的**實際人數**（人工可調欄，F-004 第三類）。
+                  #   漏收這一組 → 員工在畫面上填得進去、按存檔沒報錯、重載卻不見了
+                  #   （＝靜默失敗，F-035 已踩過同一個坑）。
+                  'post_marking_act', 'post_skiving_act', 'post_attach_act',
+                  'post_edge_act', 'post_heat_act', 'post_polish_act')
+IE_ROW_TXT_SRC = ('process_name', 'process_name_vi', 'process_name_zh',
+                  'machine', 'equipment_type', 'remark')
+
+
+def _ie_row_prepare(eolr, segment, zone, standard_time, normal_time,
+                    allowance_pct, actual_operators, extra):
+    """把一道的鍵與源頭欄整理好；不合法一律 `raise ValueError`（訊息人看得懂）。
+
+    ★抽出來的理由（D-42 單一表述律）：`upsert_model_ie_row`（單筆）與
+      `save_model_ie_rows`（整批）**必須用同一份驗證**。各驗各的 ＝ 整批那條路
+      會長出一組比較鬆的判準，而「哪一條路比較鬆」是安靜的。
+    """
+    e = _coerce_eolr(eolr)
+    seg = (segment or '').strip()
+    if seg not in IE_SEGMENTS:
+        raise ValueError('段別不合法（實得 %r）' % (segment,))
+    z = (zone or '').strip()
+    if not z:
+        raise ValueError('分區必填')
+    vals = {}
+    for key, raw, lab in (('standard_time', standard_time, '標時'),
+                          ('normal_time', normal_time, '正常時間'),
+                          ('allowance_pct', allowance_pct, '寬放率'),
+                          ('actual_operators', actual_operators, '實際人數')):
+        if raw is None:
+            continue
+        vals[key] = _coerce_mp('' if raw == '' else raw, lab)
+    extra = extra or {}
+    for k in IE_ROW_NUM_SRC:
+        if extra.get(k) is None:
+            continue
+        vals[k] = _coerce_mp('' if extra[k] == '' else extra[k], k)
+    for k in IE_ROW_TXT_SRC:
+        if extra.get(k) is not None:
+            vals[k] = (str(extra[k]).strip() or None)
+    return e, seg, z, vals
+
+
+# ★內容版本戳要涵蓋哪些欄：**所有源頭欄 ＋ 署名**（衍生欄不含 —— 它們由源頭欄決定，
+#   放進去只是把同一件事算兩遍）。單一表述（D-42）：白名單就是上面那兩組 ＋ 這裡三個。
+IE_ROW_VERSION_COLS = (('part_name', 'mat_cat') + IE_ROW_NUM_SRC + IE_ROW_TXT_SRC
+                       + ('normal_time', 'allowance_pct', 'standard_time',
+                          'actual_operators', 'updated_at', 'updated_by'))
+
+
+def ie_row_version(row):
+    """一道的**內容版本戳**（劇本幕七 7-4 的併發判準）—— 源頭欄的 sha256 前 16 碼。
+
+    ★**為什麼不直接用 `updated_at`**（本輪實測踩到的）：它是 SQLite 的
+      `datetime('now')`，**只有秒精度**。兩個人在**同一秒內**先後存同一道時，
+      兩次寫入的 `updated_at` 字串完全相同 → 併發偵測**結構上失效**，
+      而失效是安靜的（看起來一切正常，同事的值就是不見了）。
+      內容雜湊沒有這個問題：值變了戳就變，跟時鐘精度無關。
+    ★**內容沒變的重存不算衝突**，這是刻意的：兩個人存了同樣的值，本來就沒有東西被蓋掉。
+    ★零 schema 變更：不加欄、不加 migration，**回得去**。
+    """
+    keys = row.keys() if hasattr(row, 'keys') else ()
+    parts = []
+    for k in IE_ROW_VERSION_COLS:
+        v = row[k] if k in keys else (row.get(k) if isinstance(row, dict) else None)
+        parts.append('%s=%r' % (k, v))
+    return hashlib.sha256('\n'.join(parts).encode('utf-8')).hexdigest()[:16]
+
+
+def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user,
+                  base_row_version=None):
+    """在**呼叫端給的交易**裡寫一道。**不 commit、不 close、不 rollback**。
+
+    回 `None` ＝ 寫好了；回 `dict` ＝ 擋下（呼叫端負責 rollback 並把它當回應）。
+
+    ★`base_row_version`（劇本幕七 7-4 併發）：呼叫端**讀到這一道時**的 `row_version`
+      （由 `get_model_ie_sheet()` 一起帶出來）。傳了就比對 ——
+      對不上代表**在你編輯的這段時間裡有別人存過**，這時候寫下去就是
+      「安靜地覆蓋掉同事剛存的東西」。∴ 擋下並**說得出是誰、什麼時候、現在的值是什麼**，
+      不是只回「衝突」（F-026-4：說得出為什麼）。
+      **不傳（None）＝ 沿用舊行為**（後到者覆蓋），既有呼叫端一個都不受影響。
+    """
+    seq = int(seq)
+    row = conn.execute('SELECT * FROM model_ie_process '
+                       'WHERE model_id=? AND eolr=? AND segment=? AND zone=? AND seq=?',
+                       (model_id, e, seg, z, seq)).fetchone()
+    if base_row_version is not None:
+        cur = ie_row_version(row) if row else None
+        if cur != base_row_version:
+            return {'ok': False, 'conflict': True,
+                    'error': '這一道在你編輯的期間被別人改過了'
+                             '（%s段／%s／第 %d 道，%s）。'
+                             '最後修改者：%s，時間：%s。'
+                             '請先重新載入看他改了什麼，再決定要不要覆蓋。'
+                             % (SEG_LABEL_ZH.get(seg, seg), z, seq,
+                                '該道已被刪除' if not row else '有人存過',
+                                (row['updated_by'] if row else '(該道已不存在)') or '(未署名)',
+                                (row['updated_at'] if row else '—') or '(無)'),
+                    'segment': seg, 'zone': z, 'seq': seq,
+                    'their_row_version': cur, 'your_base_row_version': base_row_version,
+                    'their_updated_at': (row['updated_at'] if row else None),
+                    'their_updated_by': (row['updated_by'] if row else None)}
+    if row:
+        sets = ['part_name=COALESCE(?,part_name)', 'mat_cat=COALESCE(?,mat_cat)']
+        args = [part_name, mat_cat]
+        for k, v in vals.items():
+            sets.append('%s=?' % k); args.append(v)
+        args += [user or '', row['id']]
+        conn.execute("UPDATE model_ie_process SET %s, updated_by=?, "
+                     "updated_at=datetime('now') WHERE id=?" % ','.join(sets), args)
+    else:
+        cols = ['model_id', 'eolr', 'segment', 'zone', 'seq', 'part_name', 'mat_cat'] + list(vals)
+        args = [model_id, e, seg, z, seq, part_name, mat_cat] + list(vals.values())
+        conn.execute("INSERT INTO model_ie_process (%s,updated_by,updated_at) "
+                     "VALUES (%s,?,datetime('now'))"
+                     % (','.join(cols), ','.join('?' * len(cols))), args + [user or ''])
+    # ★F-059：源頭欄同步到另一個 EOLR（實際人數不同步）。
+    #   放在同一個交易裡 —— 兩版分岔是「安靜的」，不能有一半成功的可能。
+    _sync_sibling_eolr(conn, model_id, e, seg, z, seq, user)
+    return None
+
+
+def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None):
+    """★**整批存檔：全部成功才落庫，任一道失敗整筆 rollback**（劇本幕七 7-5）。
+
+    **為什麼非有這條不可**（實得，不是理論風險）：畫面 `ie_model_edit.html::save()`
+    是 `for(const r of rows) await api(...PUT ie_row)` —— **一道一個交易**。
+    ∴ 存到第 5 道時斷線／伺服器重啟，前 4 道**已經落庫**、後面沒有，
+    畫面上那張表在庫裡變成**一半新一半舊**，而員工看到的只是一句「沒有存進去」。
+    這正是劇本 7-5「存檔中途斷線 → 整筆 rollback，庫內零殘留」要防的形狀。
+
+    口徑：
+      · **先全部驗完再寫**（任何一道的值不合法 → 一個字都不寫，並**指名第幾道哪一欄**）
+      · 一個 `conn`、一個交易；中途任何例外 → `rollback()` → 庫內零殘留
+      · `base_updated_at` 逐道可帶（7-4 併發）；任一道衝突 → 整批擋下，不是只跳過那一道
+    ★`fault_at`：**測試專用**的注入點（第幾道時故意炸），用來實證 rollback 真的會回滾。
+      正式呼叫端一律不傳；傳了就當它是「模擬斷線」。
+    """
+    if not isinstance(rows, (list, tuple)) or not rows:
+        return {'ok': False, 'error': '沒有要存的道'}
+    # ── 第一關：全部驗完再說。**驗不過就一個字都不寫**（不是寫到一半才發現）─────
+    prepared = []
+    for i, r in enumerate(rows):
+        if not isinstance(r, dict):
+            return {'ok': False, 'error': '第 %d 道格式不對（實得 %r）' % (i + 1, type(r).__name__)}
+        try:
+            e, seg, z, vals = _ie_row_prepare(
+                r.get('eolr', eolr), r.get('segment', segment), r.get('zone'),
+                r.get('standard_time'), r.get('normal_time'),
+                r.get('allowance_pct'), r.get('actual_operators'), r)
+        except ValueError as ex:
+            return {'ok': False, 'error': '第 %d 道：%s' % (i + 1, ex),
+                    'row_index': i, 'zone': r.get('zone'), 'seq': r.get('seq')}
+        prepared.append((e, seg, z, r, vals))
+    conn = get_conn()
+    try:
+        if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
+            return {'ok': False, 'error': 'Model 不存在'}
+        _lk = _model_locked_error(model_id, conn)
+        if _lk:
+            return _lk
+        conn.execute('BEGIN')
+        for i, (e, seg, z, r, vals) in enumerate(prepared):
+            if fault_at is not None and i == int(fault_at):
+                raise RuntimeError('模擬存檔中途斷線（第 %d 道）' % (i + 1))
+            bad = _ie_row_write(conn, model_id, e, seg, z, r.get('seq', 1),
+                                r.get('part_name'), r.get('mat_cat'), vals, user,
+                                base_row_version=r.get('base_row_version'))
+            if bad:
+                conn.rollback()
+                bad['row_index'] = i
+                bad['error'] = '第 %d 道：%s' % (i + 1, bad['error'])
+                return bad
+        conn.commit()
+        return {'ok': True, 'model_id': model_id, 'saved': len(prepared)}
+    except Exception as ex:
+        # ★整筆回滾：庫內零殘留。前面已經寫進交易的那幾道**一起消失**。
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return {'ok': False, 'rolled_back': True,
+                'error': '存檔沒有完成，**整筆已還原**，庫裡沒有留下半套資料。'
+                         '原因：%s。請重新載入後再存一次。' % ex}
     finally:
         conn.close()
 
@@ -3088,15 +3353,35 @@ def get_model_ie_sheet(model_id, eolr, segment):
                 # ★F-131 回退後**目前一律 None**（＝所有分區的正常時間都是手填，
                 #   呼叫端沿用上面的 `normal_time` 存值）。呼叫端一律 `_calc or 存值`。
                 'normal_time_calc': d['normal_time_calc'],
-                # ★F-073：生産目標（含舊欄名 target_output）**不再出現在 IE 表的任何一列** ——
-                #   它是月度資料，只屬編制表側。取值鏈本身保留給編制表用。
+                # ★★生産目標（`production_target`）**刻意不放進這個回應**，理由是兩條規格
+                #   管的東西不同層，而**現行三支守衛管的是這一層**（本輪實測，不是猜）：
+                #     · `F-104`（Jim 2026-08-05）管的是**畫面那一欄**：
+                #       ＝ `3600 ÷ 標準時間`、灰底衍生欄，紅向「讓生產目標欄消失 → 必紅」。
+                #       → 由 `ie_model_edit.html::recalc()` 即時算（本輪補上，先前整欄空白），
+                #         口徑與 `ie_row_derive()` 逐字相同。**F-104 在顯示層已滿足。**
+                #     · `F-073` 管的是**這個 payload 的欄鍵**：「整欄移出，非有欄無值」。
+                #       現行守衛 `test_c007c_system_flow::F-2/F-5`、
+                #       `test_f051_production_target::T-3b` 逐列掃這個鍵，加回去**當場轉紅**。
+                #   ★F-104 只寫「F-073 作廢」，**沒有說 payload 要不要帶這個鍵** ——
+                #     ∴ 依 R2／D-39「不無證據推定」，**維持不帶**，把矛盾登錄 `PENDING_RULINGS`
+                #     交中樞裁，不自行把三支守衛翻面。
+                #   （單筆 `upsert_model_ie_row` 的回應**有**帶，那是既有行為，本輪未動。）
                 'theory_operators': th,
             }
             # C-007 補回的欄，逐欄帶出（畫面依 zcols 決定畫哪些，不由版面決定）
             for k in ('process_name', 'process_name_vi', 'process_name_zh',
                       'qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_cut',
-                      'machine', 'equipment_type', 'machine_qty', 'remark'):
+                      'machine', 'equipment_type', 'machine_qty', 'remark',
+                      # ★★併發用的版本戳（劇本幕七 7-4）：畫面讀到這一道時是哪一版。
+                      #   存檔時原樣送回 `base_updated_at`，後端比對 → 對不上代表
+                      #   **在你編輯的期間有別人存過**，這時候寫下去就是無聲覆蓋同事的東西。
+                      #   ★不帶出來就沒有判準：先前這兩欄整個不在回應裡，
+                      #     ∴「兩人同時改」在結構上**不可能**被偵測到（只能後到者贏）。
+                      'updated_at', 'updated_by'):
                 row[k] = r[k] if k in r.keys() else None
+            # ★併發判準本體：內容版本戳。存檔時原樣送回 `base_row_version`。
+            #   `updated_at` 只有秒精度，同一秒內的兩次寫入判不出來（本輪實測踩過）。
+            row['row_version'] = ie_row_version(r)
             # ★裁斷橫向多工序欄群：每工序 _std（源頭，手填）＋ _ops（衍生＝_std÷eolrDiv，鎖死）
             #   ★只帶該分區真的有的那幾組（post_fields_of）——沒有的組**不出現在資料裡**，
             #     畫面才畫得出「不一定都有」的空白格，而不是渲染成 0 或空輸入框。

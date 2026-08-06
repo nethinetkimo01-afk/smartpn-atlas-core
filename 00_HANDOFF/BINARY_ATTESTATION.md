@@ -56,3 +56,19 @@
 - **不具名**（∴ 它們若再被修改重推，gate 會判紅 —— 這是對的）。
 - 已在歷史裡的物件**刪不掉**（清除＝改寫歷史＝②類）→ **已列 `PENDING_RULINGS.md` 待中樞裁**。
 - 本輪產生的新版本**一律未進 commit**（每次 `git reset -- 00_HANDOFF/screenshots`）。
+
+---
+
+### T-1 補七條斷言（`test_t1_seven_asserts.py`）
+
+**隔離臨時庫**（`ATLAS_DB` 指 `%TEMP%\t1seven_<pid>.db`，跑完即刪），
+夾具全部是測試自己造的：Model `T7-M1`／鞋名 `T7-SHOE`／ART `T7-ART-1`／
+部件名稱 `D1`〜`D5`／使用者 `mgr`／`ed`／`ed2`／`ro`。
+**未接任何真形狀複本**（`ATLAS_FIXTURE_DB` 未設，129 的夾具庫未被開啟）。
+
+`00_HANDOFF/screenshots/t1_seven_asserts/01_editor_可改入口_前提自證.png`
+`00_HANDOFF/screenshots/t1_seven_asserts/02_唯讀_零可改入口.png`
+`00_HANDOFF/screenshots/t1_seven_asserts/03_聯動_改之前.png`
+`00_HANDOFF/screenshots/t1_seven_asserts/04_聯動_層數改2之後.png`
+`00_HANDOFF/screenshots/t1_seven_asserts/05_聯動_刀數0_生産目標顯示破折號.png`
+`00_HANDOFF/screenshots/t1_seven_asserts/06_整批存檔_成功.png`

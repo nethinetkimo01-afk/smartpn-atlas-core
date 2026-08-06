@@ -104,6 +104,8 @@ const MODEL_ID=parseInt(qs.get('model_id')||'0',10);
 let EOLR=parseInt(qs.get('eolr')||'60',10);
 let SEG=qs.get('segment')||'cutting';
 let SHEET=null;
+// ★7-4 併發：{分區: {道序號: row_version}}，由 load() 於進頁時建立（見該函式）。
+let ROW_VER={};
 // ★R11：鎖定版旗標。**只當顯示用** —— 真正的閘在後端（upsert/delete 各一道），
 //   前端灰底繞得過去，後端擋不擋才是「凍結」的定義。
 let LOCKED=false;
@@ -129,6 +131,14 @@ async function load(){
     $('ttl').textContent = (m.display_name||'?')+' · '+(m.model_key||'?');
     document.title = 'IE 表編輯 · '+(m.model_key||'');
     SHEET=sheet;
+    // ★★劇本 7-4 併發：記下**進頁這一刻**每一道的內容版本戳（後端算的 sha256 前 16 碼）。
+    //   存檔時原樣送回；後端比對不上 ＝ 在你編輯的期間有別人存過 → 擋下，
+    //   不讓你安靜地覆蓋掉同事的東西。★每次 load() 都重建，不累積舊戳。
+    ROW_VER={};
+    (sheet.zones||[]).forEach(z=>{
+      ROW_VER[z.zone]={};
+      (z.rows||[]).forEach(r=>{ if(r.row_version) ROW_VER[z.zone][r.seq]=r.row_version; });
+    });
     $('divnote').textContent='（除數 3600÷'+EOLR+' = '+sheet.divisor+'）';
     // ★F-073：IE 表不再有生産目標欄，故也不再有「為什麼是 —」的狀態說明
     //   （狀態四態 not_imported／not_confirmed／ambiguous 仍在編制表側由
@@ -399,11 +409,15 @@ function recalc(){
       const ap=apRaw===''?10:parseFloat(apRaw);
       if(nt!==null&&!isNaN(ap)&&ap>=0) st=nt*(1+ap/100);
     }
-    const stOut=q('input.st-out'), thOut=q('input.th-out');
+    const stOut=q('input.st-out'), thOut=q('input.th-out'), tgOut=q('input.tg-out');
     if(stOut) stOut.value = st==null?'—':(Math.round(st*1e6)/1e6);
-    // ★F-073：生産目標已整欄移出 IE 表（月度資料不進地基，依 F-062）——
-    //   這裡既不算它、也沒有它的格子可寫。歷史上這裡曾是 `tgOut.value = 3600/st`（F-051 作廢），
-    //   之後改成「由 load() 帶進來」；現在兩者都不留。
+    // ★★F-104 把「生産目標」整欄**復活**了（公式 ＝ 3600 ÷ 標準時間，工序層永不變的衍生欄），
+    //   但這支 recalc 停在 F-073 的世界：格子畫得出來、**改源頭欄時卻不重算**，
+    //   要等存檔重載才由後端補上 → 員工改完層數看到「標時變了、生産目標沒變」，
+    //   而畫面**不會說它是舊的**（D-25 要防的「安靜地不同步」；劇本幕四 4-1 的鏈就斷在這一步）。
+    //   ∴ 這裡補回即時算，口徑與後端 `database.py::ie_row_derive` **逐字相同**：
+    //   ★F-105：標時 `null` 或 `0` 一律顯示「—」，**不得除以 0、不得填 0 頂替**（劇本 7-1）。
+    if(tgOut) tgOut.value = (st==null||st===0)?'—':(Math.round((3600/st)*1e6)/1e6);
     const th = st==null?null:(st/div);
     if(thOut) thOut.value = th==null?'—':(Math.round(th*1e6)/1e6);
     if(th!=null){ zTh[z]=(zTh[z]||0)+th; segTh+=th; }
@@ -488,15 +502,24 @@ async function saveAll(){
       if(val!=='') any=true;
     });
     if(!any) return;                                     // 整列空白就不送
+    // ★★劇本 7-4 併發：把**進頁時讀到的**內容版本戳原樣送回去。
+    //   後端比對不上 ＝ 你在編輯的期間有別人存過 → 擋下（HTTP 409），
+    //   不讓這次存檔**安靜地覆蓋掉同事剛存的東西**。
+    //   ★新增列（load() 時不存在）沒有版本戳 → 不帶，走原本的新增路徑。
+    const bv=(ROW_VER[z]||{})[seq];
+    if(bv) row.base_row_version=bv;
     rows.push(row);
   });
   if(!rows.length){ msg('沒有要存的列',false); return; }
   try{
-    for(const r of rows){
-      await api('/api/model/'+MODEL_ID+'/ie_row',{method:'PUT',
-        body:JSON.stringify(Object.assign({eolr:EOLR,segment:SEG},r))});
-    }
-    msg('已儲存 '+rows.length+' 道（EOLR '+EOLR+'／'+SEG+'）',true);
+    // ★★劇本 7-5：**一次送出、一個交易**。
+    //   先前是 `for(r of rows) await PUT ie_row` ＝ 一道一個交易 ——
+    //   存到第 5 道時斷線，前 4 道**已經落庫**，庫裡變成一半新一半舊，
+    //   而員工看到的只有一句「沒有存進去」（安靜的半套資料）。
+    //   改走 `POST /ie_rows`：全部成功才落庫，任一道失敗整筆 rollback、庫內零殘留。
+    const r=await api('/api/model/'+MODEL_ID+'/ie_rows',{method:'POST',
+      body:JSON.stringify({eolr:EOLR,segment:SEG,rows:rows})});
+    msg('已儲存 '+(r.saved||rows.length)+' 道（EOLR '+EOLR+'／'+SEG+'）',true);
     await load();
   }catch(e){
     // 存不進去就明講並重載回真值——不留「看起來存好了」的畫面。

@@ -2543,7 +2543,8 @@ def api_model_review_submit(model_id):
     err = _require_editor()
     if err: return err
     u = _auth_user() or {}
-    return jsonify(db.submit_model_review(model_id, u.get('username', '')))
+    # ★7-2：必填未填會回 `incomplete` ＋ `missing`（指名到格）→ `_ie_write_result` 轉 400
+    return _ie_write_result(db.submit_model_review(model_id, u.get('username', '')))
 
 
 @app.route('/api/model/<int:model_id>/lock', methods=['GET', 'POST', 'DELETE'])
@@ -2608,6 +2609,31 @@ def api_model_mp_eolr(model_id):
         user=u.get('username', '')))
 
 
+def _ie_write_result(res):
+    """把 db 層的寫入結果轉成 `(json, HTTP status)`。
+
+    ★**劇本幕五 5-5 逐字要求**：繞過前端直打 API 改鎖定版
+      「**必須被擋（HTTP 4xx），不得 200**」。
+      修正前實得：擋是擋住了（`ok:false`、逐格 bit 不漂），但**回的是 HTTP 200**
+      —— 對只看 HTTP 狀態碼的呼叫端（監控、重試器、其他服務）而言，
+      這是一次「成功的寫入」。∴ 狀態碼要說實話。
+
+    ★**只把三種明確的擋下轉成 4xx/5xx，其餘一律維持 200**（既有呼叫端零影響）：
+      `locked`（鎖定版）／`conflict`（併發，7-4）→ **409**；
+      `rolled_back`（整批存檔中途失敗已回滾，7-5）→ **500**。
+    ★前端 `api()` 的判準是 `if(!r.ok||j.ok===false) throw new Error(j.error||…)`
+      —— body 一字未改，訊息照樣是 `j.error`，畫面文字不變。
+    """
+    if isinstance(res, dict) and res.get('ok') is False:
+        if res.get('locked') or res.get('conflict'):
+            return jsonify(res), 409
+        if res.get('incomplete'):            # 7-2 必填未填（已指名到格）
+            return jsonify(res), 400
+        if res.get('rolled_back'):
+            return jsonify(res), 500
+    return jsonify(res)
+
+
 @app.route('/api/model/<int:model_id>/ie', methods=['GET'])
 def api_model_ie_sheet(model_id):
     """畫面 B 的一個段頁籤：分區 → 道，每道帶 IE 秒與**算出來的** MP。"""
@@ -2637,7 +2663,7 @@ def api_model_ie_row(model_id):
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
-    return jsonify(db.upsert_model_ie_row(
+    return _ie_write_result(db.upsert_model_ie_row(
         model_id, d.get('eolr'), d.get('segment'), d.get('zone'), d.get('seq', 1),
         part_name=d.get('part_name'), mat_cat=d.get('mat_cat'),
         standard_time=d.get('standard_time'),
@@ -2646,7 +2672,35 @@ def api_model_ie_row(model_id):
         actual_operators=d.get('actual_operators'),
         # ★C-007b：其餘源頭欄整包丟給白名單處理；衍生欄（post_*_ops…）不在白名單，寫不進去
         extra=d,
-        user=u.get('username', '')))
+        user=u.get('username', ''),
+        # ★7-4 併發：前端讀到這一道時的 `row_version`（取數 API 一起帶出來的內容版本戳）。
+        #   **不帶＝沿用舊行為**（後到者覆蓋），既有呼叫端零影響。
+        base_row_version=d.get('base_row_version')))
+
+
+@app.route('/api/model/<int:model_id>/ie_rows', methods=['POST'])
+def api_model_ie_rows_batch(model_id):
+    """★**整批存檔（一個交易，全部成功才落庫）** —— 劇本幕七 7-5。
+
+    body: `{rows: [ {eolr,segment,zone,seq, …源頭欄…, base_updated_at?}, … ]}`
+
+    ★為什麼要有這條：畫面原本是一道打一次 `PUT ie_row`＝**一道一個交易**，
+      存到一半斷線 → 庫裡一半新一半舊，而員工只看到一句「沒有存進去」。
+    ★權限與單筆完全相同（`_require_editplus` ＋ `_require_model_assigned`）——
+      新開一條寫入口卻放寬權限，等於把前面兩道閘白做了。
+    """
+    err = _require_editplus()
+    if err: return err
+    err = _require_model_assigned(model_id)
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    # ★`fault_at` 只在測試模式下認（`ATLAS_ALLOW_FAULT_INJECT=1`）——
+    #   正式環境把它當不存在，免得有人從外面打進來讓存檔故意失敗。
+    fault_at = d.get('fault_at') if os.environ.get('ATLAS_ALLOW_FAULT_INJECT') == '1' else None
+    return _ie_write_result(db.save_model_ie_rows(
+        model_id, d.get('eolr'), d.get('segment'), d.get('rows'),
+        user=u.get('username', ''), fault_at=fault_at))
 
 
 @app.route('/api/model/<int:model_id>/ie_row', methods=['DELETE'])
@@ -2664,7 +2718,7 @@ def api_model_ie_row_delete(model_id):
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
-    return jsonify(db.delete_model_ie_row(
+    return _ie_write_result(db.delete_model_ie_row(
         model_id, d.get('eolr'), d.get('segment'), d.get('zone'), d.get('seq'),
         user=u.get('username', '')))
 

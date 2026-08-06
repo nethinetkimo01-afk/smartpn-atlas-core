@@ -314,26 +314,30 @@ def main():
                 ck('STD-%s 標時（%s）' % (label, STD_CLS[label]), near(got, exp),
                    '期望 %s／DOM 實得 %s' % (exp, got))
 
-            # ★F-073（Jim 2026-08-04，依 F-062）：生産目標**整欄移出 IE 表**（月度資料不進地基）。
-            #   九格的口徑從「顯示 —」翻成「**這一格根本不存在**」。
-            #   ★逐格驗兩件事（不是「有沒有東西」，是驗實際內容）：
-            #     ① 該格在畫面上出現次數 ＝ 0；
-            #     ② 舊公式 3600÷標時 的值**不出現在該列任何一格**（治它偷偷從別的欄跑回來）。
-            print('\n  ▸ 生產目標 9 格：**整欄移出**（出現次數 ＝ 0，且舊公式值不得現身）')
-            for label, forbidden in EXP_TGT_FORBIDDEN.items():
+            # ★★★本區塊的口徑本輪**整個翻面**（2026-08-06，據地基原文，非自行判斷）：
+            #   `F-104`（Jim 2026-08-05）逐字寫著「**F-049 與 F-073 均作廢**」，
+            #   生産目標 ＝ `3600 ÷ 標準時間`、**灰底衍生欄**、紅向「讓生產目標欄消失 → **必紅**」。
+            #   ∴ 這裡原本那條「舊公式 3600÷標時 **不得**出現在該列任何一格」
+            #   守的是**已作廢的 F-073** —— 而它先前之所以是綠的，
+            #   是因為畫面 `recalc()` 停在 F-073 的世界、**根本沒在算這一欄**
+            #   （格子畫得出來、值永遠空白）。**＝ 把缺陷固化成期望值**
+            #   （F-132 EMMA 那次同型：守衛寫死了錯的期望，於是真缺陷被鎖住）。
+            #   本輪改成守 F-104：**這一格必須等於 3600÷標時**。判準沒有放寬，是換了正確的那把尺。
+            print('\n  ▸ 生產目標 9 格：**F-104 ＝ 3600÷標時**（F-073 已作廢）')
+            for label, exp_tgt in EXP_TGT_FORBIDDEN.items():
                 goto_seg(SEG_OF[label]); z, s = ROW_ZONE[label]
                 loc = pg.locator(cell(z, s, 'tg-out'))
                 ck('TGT-%s ★★生産目標格出現次數 ＝ 1（F-104；讓它消失必紅）' % label,
                    loc.count() == 1, '該欄在畫面上出現次數 %d' % loc.count())
-                row_vals = pg.eval_on_selector_all(
-                    'tr[data-zone="%s"][data-seq="%d"] input' % (z, s),
-                    "els => els.map(e => (e.value||'').trim())")
-                bad = [v for v in row_vals
-                       if v and abs_or_none(v) is not None
-                       and abs(abs_or_none(v) - forbidden) < 1e-6]
-                ck('TGT-%s ★舊公式 3600÷標時 ＝ %.6f 不出現在該列任何一格'
-                   % (label, forbidden),
-                   not bad, '該列各格 %s；命中 %s' % (row_vals, bad))
+                got = loc.input_value() if loc.count() == 1 else None
+                ck('TGT-%s ★★生産目標 ＝ 3600÷標時 ＝ %.6f（F-104，**灰底衍生欄**）'
+                   % (label, exp_tgt),
+                   got is not None and abs_or_none(got) is not None
+                   and abs(abs_or_none(got) - exp_tgt) < 1e-6,
+                   'DOM 實得 %r／期望 %.6f' % (got, exp_tgt))
+                ck('TGT-%s ★該格是**衍生欄**（唯讀灰底），不得手改' % label,
+                   loc.count() == 1 and loc.get_attribute('readonly') is not None,
+                   'readonly=%r' % (loc.get_attribute('readonly') if loc.count() == 1 else None))
 
             print('\n  ▸ 理論人數 9 格（標時÷60）')
             for label, exp in EXP_TH.items():

@@ -7,10 +7,19 @@
 ```
 QUEUE_STATE=RUNNING
 QUEUE_NAME=隊列 2〜7（Jim 2026-08-06 令；分區定版 18／驗收 14／凍結 4）
-ITEM=2 幕二期望值重算 → 重跑 test_t1_full_fill
-STATUS=DONE                    # ★32 綠 / 0 紅 exit 0（改前 13 綠 / 8 紅 exit 1）
-EVIDENCE_SHA=<Q2>                   # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
-NEXT_ITEM=3 補斷言七條（幕一1-7／幕四裁斷機兩步鏈／幕五5-5／幕七7-2〜7-5，7-5 本分支實作不引用編制表線）
+ITEM=3 補斷言七條（幕一1-7／幕四裁斷機兩步鏈／幕五5-5／幕七7-2〜7-5）
+STATUS=DONE                    # ★test_t1_seven_asserts.py 46 綠 / 0 紅 exit 0
+EVIDENCE_SHA=<Q3>                   # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
+NEXT_ITEM=4 I-UI 介面層（IE_UI_SPEC.md）；判準＝裁斷機 post 七組時主計算區不橫捲
+Q3_DONE=A-1唯讀0可改格(editor同頁85格自證) A-2兩步鏈真點(36→72→生産目標50/理論2.4)
+        A-3鎖定版直打API HTTP409(先前200) A-4必填指名到格HTTP400 A-5全形/負數/文字全擋
+        A-6併發409(內容雜湊,非updated_at秒精度) A-7斷線整筆rollback逐格60格bit不漂
+        A-8接線守衛(POST /ie_rows 1次·PUT 0次·每道帶base_row_version)
+Q3_FIXED=①recalc()沒在算生産目標(F-104復活後前端沒跟上) ②_coerce_mp 全形靜默通過
+         ③ie_row 回應 ie_row_derive 沒帶分區→衍生欄全None ④取數API不回updated_at/row_version
+         ⑤畫面一道一交易→改整批 ⑥送審零必填檢查 ⑦名稱欄若寫死process_name整個裁斷段送不出審
+Q3_TESTS_FLIPPED=test_f047_editor_manual_input TGT-*九條(守已作廢的F-073,且綠是因為缺陷)
+                 →翻面守F-104；79/0 → 88/0。理由與待裁見 PR-122
 BLOCKED_BY=—
 T1_ACTS=幕一✅18分區逐道照劇本建滿(驗收14+凍結4) 幕二✅守恆三式差0.00e+00、逐道19/19、STF除數18.947368
         幕三🔶test_c007c_role_journeys 55/0 大部分涵蓋 幕四🔶待補裁斷機兩步鏈真點聯動(同材共裁那條隨F-131作廢)
