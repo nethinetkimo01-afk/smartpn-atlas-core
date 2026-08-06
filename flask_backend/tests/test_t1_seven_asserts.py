@@ -337,6 +337,48 @@ def main():
         ck('A-4d ★★紅向自證：把指名的那一格填上 → 送審**當場過**（證明擋的是缺格不是全擋）',
            st72b == 200 and w72b.get('ok') is True,
            'HTTP %d／回應 %r' % (st72b, {k: w72b.get(k) for k in ('ok', 'count')}))
+        # ★★PR-123 界線守衛：只有五欄必填，其餘一律**不得**擋送審
+        call(base, '/api/model/%d/ie_row' % MID, ed, 'PUT',
+             {'eolr': EOLR, 'segment': 'cutting', 'zone': 'ATOM', 'seq': 1,
+              'standard_time': 7.5})          # ★不填部件名稱/實際人數/機器/備註
+        st73, w73 = call(base, '/api/model/%d/review/submit' % MID, ed, 'POST', {})
+        # ★判準是「**有沒有被必填擋**」，不是 ok:True —— 此時該 header 已在待審狀態，
+        #   再送一次本來就會回「部分 header 送審失敗」，那是審核狀態機的事，不是必填的事。
+        #   混在一起判會讓這一條在測**兩件事**，而紅了分不出是哪一件（弱斷言的反面：糊斷言）。
+        ck('A-4e ★★PR-123：**實際人數／部件名稱／機器名稱／機器數量／備註／post 各欄全非必填**'
+           ' → 只填時間源頭欄的 ATOM 道**不得**被必填擋下',
+           st73 != 400 and w73.get('incomplete') is not True,
+           'HTTP %d／incomplete=%r／訊息 %r'
+           % (st73, w73.get('incomplete'), w73.get('error') or 'ok'))
+        # ★水蜘蛛：無標時、實際人數也非必填 → 一格都不填也不得擋（PR-123 理由原文）
+        call(base, '/api/model/%d/ie_row' % MID, ed, 'PUT',
+             {'eolr': EOLR, 'segment': 'cutting', 'zone': '水蜘蛛', 'seq': 1,
+              'process_name': '水蜘蛛'})
+        st74, w74 = call(base, '/api/model/%d/review/submit' % MID, ed, 'POST', {})
+        ck('A-4f ★★PR-123：水蜘蛛列**無標時、實際人數也非必填** → 不得被必填擋下',
+           st74 != 400 and w74.get('incomplete') is not True,
+           'HTTP %d／incomplete=%r／訊息 %r'
+           % (st74, w74.get('incomplete'), w74.get('error') or 'ok'))
+        # ★裁斷機四欄：抽掉「連刀」→ 必須擋且指名連刀（證明四欄逐欄都在守）
+        import sqlite3 as _sq
+        _c = _sq.connect(WORK)
+        _c.execute("UPDATE model_ie_process SET interlock_cut=NULL "
+                   "WHERE zone='裁斷機' AND seq=1")
+        _c.commit(); _c.close()
+        st75, w75 = call(base, '/api/model/%d/review/submit' % MID, ed, 'POST', {})
+        ck('A-4g ★★PR-123 逐欄守：裁斷機抽掉**連刀** → 擋下且**指名「連刀」**'
+           '（不是統一喊「標時」）',
+           st75 == 400 and '連刀' in (w75.get('error') or '')
+           and any('interlock_cut' in (m.get('fields') or [])
+                   for m in (w75.get('missing') or [])),
+           'HTTP %d／訊息 %r' % (st75, w75.get('error')))
+        call(base, '/api/model/%d/ie_row' % MID, ed, 'PUT',
+             {'eolr': EOLR, 'segment': 'cutting', 'zone': '裁斷機', 'seq': 1,
+              'interlock_cut': 1})
+        st76, w76 = call(base, '/api/model/%d/review/submit' % MID, ed, 'POST', {})
+        ck('A-4h ★紅向自證：連刀填回去 → **必填不再擋**（證明 A-4g 不是永遠紅）',
+           st76 != 400 and w76.get('incomplete') is not True,
+           'HTTP %d／incomplete=%r' % (st76, w76.get('incomplete')))
 
         # ═══ A-5 幕七 7-3：負數／文字／全形數字 ═══════════════════════════════
         print('\n-- A-5 幕七 7-3：負數／文字／全形數字 --')

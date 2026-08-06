@@ -1708,25 +1708,26 @@ def model_review_precheck(model_id, conn=None):
       而畫面上它看起來只是一列空格 —— 送審過去 manager 也看不出少了什麼。
     ★訊息**必須指名到格**（段／分區／第幾道／哪一欄）。
       只說「有欄位未填」等於叫員工自己在 200 道裡面找（F-026-4 同型）。
-    ★水蜘蛛例外：它**只有人數、沒有標時**（F-105／IE_SPEC §二 r33），
-      對它要的必填是「人數」，不是標時。
-
-    ★★**「整列全空」不擋、只提醒**（判準來自真庫計數，不是憑感覺定鬆緊）：
+    ★★**必填界線 ＝ 中樞 2026-08-06 裁定 PR-123，只有這五欄**（原文）：
 
     ```
-    真庫 atlas.db（唯讀掃，2026-08-06）：
-      工序名稱空白                 0 / 20434   → 要求它**零風險**，照擋
-      裁斷機 三欄齊全 3403 ／整列全空 1117 ／**填一半** 1511（共 6031）
-      針車/成型/STF 有值 11235 ／兩者皆空 2903（其中只填寬放率 4 列）（共 14138）
+    裁斷機／裁斷手工 ：層數、片數、標準刀數、連刀
+    其餘結構         ：正常時間
+    ★其餘全部非必填，含實際人數、機器名稱、機器數量、備註、post 各欄
+      理由：水蜘蛛列無標時、post 有走的才填、機器欄不一定有
     ```
 
-    一律要求「算得出標時」會讓**四成的裁斷道送不出審** —— 那不是把關，是把系統關掉。
-    ∴ 分兩類：**填了一半**（有人動過這一列卻沒填完）＝ 擋；
-    **整列全空**（還沒開始填）＝ 只提醒，回在 `warnings` 裡。
-    ★「這兩類的界線該畫在哪」是**業務真相**（只有 Jim 知道），已列 `JIM_QUESTIONS`。
-      本函式先用保守預設（D-31 零停等：待決→保守預設＋記錄，不停下等人）。
+    ∴ **名稱欄（部件/工序名稱）不再必填**、**水蜘蛛不驗任何欄**、
+    **「整列全空」與「填一半」不再分兩類** —— 判準單純化成「該分區的必填欄有沒有值」。
 
-    回 `(missing, warnings)`；`missing` 非空才擋送審。
+    ★**必填欄要與該分區畫面上真的有的欄取交集**（`get_zone_cols()` 資料驅動，暫定待裁）：
+      `裁斷手工` 在 code 是 `type M`，欄組實得 `['process_name','standard_time',…]`
+      —— **畫面上根本沒有層/片/刀/連刀四格**。照字面要求那四欄 → 該分區永遠送不出審
+      （本輪已踩過同型：名稱欄寫死 `process_name` 讓整個裁斷段送不出審）。
+      ∴ 取交集後，裁斷手工實際驗的是它畫面上唯一的時間源頭欄 `standard_time`。
+      **已登錄 `PENDING_RULINGS` PR-124 待中樞裁**（規格說四欄 vs 實作只有兩欄）。
+
+    回 `(missing, warnings)`；`missing` 非空才擋送審。`warnings` 目前恆為空（保留欄位）。
     """
     own = conn is None
     c = conn or get_conn()
@@ -1737,54 +1738,39 @@ def model_review_precheck(model_id, conn=None):
     finally:
         if own:
             c.close()
-    # 「有人動過這一列」的判準：任一源頭欄非空（含文字欄）
-    TOUCHED = ('cut_per_hour', 'layers_per_cut', 'qty_per_pair', 'interlock_cut',
-               'normal_time', 'standard_time', 'allowance_pct', 'actual_operators',
-               'part_name', 'mat_cat', 'machine', 'remark')
+    # PR-123 的五欄（欄名 → 畫面上的中文標籤）
+    CUT4 = (('layers_per_cut', '層數'), ('qty_per_pair', '片數'),
+            ('cut_per_hour', '標準刀數'), ('interlock_cut', '連刀'))
     missing, warnings, seen = [], [], set()
     for r in rows:
         seg, z, seq = r.get('segment'), r.get('zone'), r.get('seq')
         key = (seg, z, seq)
         if key in seen:                      # 兩個 EOLR 是同一道的兩版，只報一次
             continue
-        where = '%s段／%s／第 %s 道' % (SEG_LABEL_ZH.get(seg, seg), z, seq)
-        # ★名稱欄是哪一個由 `get_zone_cols()` 說了算，**不在這裡硬編**：
-        #   機台分區（裁斷機/ATOM/EMMA…）畫面上是「部件名稱 part_name」，
-        #   其餘分區才是「工序名稱 process_name」。寫死成 process_name 會讓
-        #   整個裁斷段永遠送不出審 —— 畫面上根本沒有那一格可以填（本輪踩過）。
-        cols = get_zone_cols(seg, z) or []
-        name_f, name_lab = (('part_name', '部件名稱') if 'part_name' in cols
-                            else ('process_name', '工序名稱'))
-        if name_f in cols and not str(r.get(name_f) or '').strip():
-            missing.append({'segment': seg, 'zone': z, 'seq': seq, 'field': name_f,
-                            'label': name_lab, 'where': where})
-            seen.add(key)
-            continue
         if z == WATER_SPIDER:
-            if r.get('actual_operators') is None:
-                missing.append({'segment': seg, 'zone': z, 'seq': seq,
-                                'field': 'actual_operators', 'label': '實際人數',
-                                'where': where})
-                seen.add(key)
-            continue
-        if row_std(r, seg, z) is not None:
-            continue
-        # 指名**該分區真正缺的那幾欄**，不是統一喊「標時」
-        if seg == 'cutting' and z == '裁斷機':
-            lack = [lab for k, lab in (('cut_per_hour', '刀數/H'),
-                                       ('layers_per_cut', '層數'),
-                                       ('qty_per_pair', '片數'))
-                    if not r.get(k)]
-            fld, lab = 'cut_per_hour', '／'.join(lack) or '刀數/H／層數／片數'
-        elif seg in ('stitching', 'assembly', 'stf'):
-            fld, lab = 'normal_time', '正常時間'
+            continue                         # ★水蜘蛛無標時、實際人數非必填 → 不驗
+        cols = get_zone_cols(seg, z) or []
+        # ★必填欄 ＝ PR-123 的界線 ∩ 該分區畫面上真的有的欄
+        if z in ('裁斷機', '裁斷手工') and any(k in cols for k, _ in CUT4):
+            need = [(k, lab) for k, lab in CUT4 if k in cols]
+        elif 'normal_time' in cols:
+            need = [('normal_time', '正常時間')]
+        elif 'standard_time' in cols:
+            # 機台分區（ATOM/EMMA/Laser…）與裁斷手工：畫面上沒有正常時間，
+            # 唯一的時間源頭欄是手填標時 → 它就是這一格的「其餘結構」對應欄。
+            need = [('standard_time', '標準時間')]
         else:
-            fld, lab = 'standard_time', '標時'
-        item = {'segment': seg, 'zone': z, 'seq': seq, 'field': fld,
-                'label': lab, 'where': where}
-        touched = any(r.get(k) is not None and str(r.get(k)).strip() != '' for k in TOUCHED)
-        (missing if touched else warnings).append(item)
-        seen.add(key)
+            need = []
+        where = '%s段／%s／第 %s 道' % (SEG_LABEL_ZH.get(seg, seg), z, seq)
+        lack = [(k, lab) for k, lab in need
+                if r.get(k) is None or str(r.get(k)).strip() == '']
+        if lack:
+            missing.append({'segment': seg, 'zone': z, 'seq': seq,
+                            'field': lack[0][0],
+                            'label': '／'.join(lab for _, lab in lack),
+                            'fields': [k for k, _ in lack],
+                            'where': where})
+            seen.add(key)
     return missing, warnings
 
 
@@ -3353,19 +3339,15 @@ def get_model_ie_sheet(model_id, eolr, segment):
                 # ★F-131 回退後**目前一律 None**（＝所有分區的正常時間都是手填，
                 #   呼叫端沿用上面的 `normal_time` 存值）。呼叫端一律 `_calc or 存值`。
                 'normal_time_calc': d['normal_time_calc'],
-                # ★★生産目標（`production_target`）**刻意不放進這個回應**，理由是兩條規格
-                #   管的東西不同層，而**現行三支守衛管的是這一層**（本輪實測，不是猜）：
-                #     · `F-104`（Jim 2026-08-05）管的是**畫面那一欄**：
-                #       ＝ `3600 ÷ 標準時間`、灰底衍生欄，紅向「讓生產目標欄消失 → 必紅」。
-                #       → 由 `ie_model_edit.html::recalc()` 即時算（本輪補上，先前整欄空白），
-                #         口徑與 `ie_row_derive()` 逐字相同。**F-104 在顯示層已滿足。**
-                #     · `F-073` 管的是**這個 payload 的欄鍵**：「整欄移出，非有欄無值」。
-                #       現行守衛 `test_c007c_system_flow::F-2/F-5`、
-                #       `test_f051_production_target::T-3b` 逐列掃這個鍵，加回去**當場轉紅**。
-                #   ★F-104 只寫「F-073 作廢」，**沒有說 payload 要不要帶這個鍵** ——
-                #     ∴ 依 R2／D-39「不無證據推定」，**維持不帶**，把矛盾登錄 `PENDING_RULINGS`
-                #     交中樞裁，不自行把三支守衛翻面。
-                #   （單筆 `upsert_model_ie_row` 的回應**有**帶，那是既有行為，本輪未動。）
+                # ★★生産目標：**帶鍵**（中樞 2026-08-06 裁 PR-122）。
+                #   理由（中樞原文）：它是取值欄，F-051 已作廢、改為 **F-104 的 `3600÷標時`**
+                #   （工序層衍生），**前端要顯示就要拿得到**。
+                #   ★**帶鍵但值可為 `null`**：標時空或 0 時 `ie_row_derive()` 回 None
+                #   （F-105：不得除以 0、不得填 0 頂替）→ 畫面顯示「—」。
+                #   ★`F-073`（整欄移出）在此正式失效；原文一字未動，以 F-104 ＋ PR-122 為準。
+                #   ★與排程表的「小時排量」**不同層**：後者訂單層、每月變，
+                #     仍由 `production_target_for_model()` 供編制表側，這裡不碰。
+                'production_target': d['production_target'],
                 'theory_operators': th,
             }
             # C-007 補回的欄，逐欄帶出（畫面依 zcols 決定畫哪些，不由版面決定）

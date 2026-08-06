@@ -230,16 +230,26 @@ def main():
                 headers={'Cookie': cookie})
             with urllib.request.urlopen(rq) as f:
                 sheet_json = _j.loads(f.read().decode('utf-8'))
-            BAD_KEYS = ('production_target', 'target_output', 'production_target_state',
+            # ★★中樞 2026-08-06 裁 **PR-122**：`production_target` **要帶鍵**
+            #   （＝ F-104 的 `3600÷標時`，工序層衍生欄；前端要顯示就要拿得到，值可為 null）。
+            #   ★**F-051 那條取值鏈的四個鍵仍然不得出現**（`target_output`／`_state`／
+            #     `_note`／`_detail`）—— 那是「值取自排程表」那條**已作廢**的路，
+            #     冒出來就代表舊路被接回去。判準沒有放寬，是把「一律不准」精確化成
+            #     「作廢的那四個不准、F-104 那一個必須有」。
+            BAD_KEYS = ('target_output', 'production_target_state',
                         'production_target_note', 'production_target_detail')
             top_bad = [k for k in BAD_KEYS if k in sheet_json]
             row_bad = sorted({k for z in sheet_json.get('zones', [])
                               for r in z.get('rows', []) for k in BAD_KEYS if k in r})
-            ck('T-3a ★sheet 頂層不含該欄任何鍵', not top_bad,
+            all_rows = [r for z in sheet_json.get('zones', []) for r in z.get('rows', [])]
+            no_key = [r.get('seq') for r in all_rows if 'production_target' not in r]
+            ck('T-3a ★sheet 頂層不含**已作廢取值鏈**的任何鍵', not top_bad,
                '實得殘留 %s；頂層鍵 %s' % (top_bad, sorted(sheet_json.keys())))
-            ck('T-3b ★每一列都不含該欄任何鍵（逐列掃，不抽樣）', not row_bad,
-               '實得殘留 %s；列數 %d'
-               % (row_bad, sum(len(z.get('rows', [])) for z in sheet_json.get('zones', []))))
+            ck('T-3b ★每一列都不含已作廢取值鏈的鍵（逐列掃，不抽樣）', not row_bad,
+               '實得殘留 %s；列數 %d' % (row_bad, len(all_rows)))
+            ck('T-3c ★★每一列都**帶得出** `production_target` 鍵（PR-122；值可為 null）',
+               bool(all_rows) and not no_key,
+               '列數 %d／缺鍵的道 %s' % (len(all_rows), no_key))
 
             # ════ T-4 取值鏈四態仍然活著（編制表側要用）════
             print('\n-- T-4 取值鏈 production_target_for_model() 四態仍活著（編制表側）--')

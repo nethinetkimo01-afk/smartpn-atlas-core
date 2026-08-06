@@ -189,14 +189,16 @@ def main():
         exp_std = 3600.0 / 1 / 1 * 11 / 1
         ck('F-1 裁斷機標時（3600÷1÷1×11÷1）', near(r1.get('standard_time_calc'), exp_std),
            '期望 %.1f／實得 %s' % (exp_std, r1.get('standard_time_calc')))
-        # ★oracle 更新（F-073／Jim 2026-08-04，依 F-062）——**改的是 oracle 不是系統**：
-        #   生產目標是排程表每月給的**月度資料**，IE 表是地基永不變 → **整欄移出 IE 表**。
-        #   ★斷言口徑同步從「值 is None」改成「**鍵根本不存在**」：
-        #     欄位整個消失後 `.get()` 一樣回 None，用 `is None` 會**假綠**
-        #     （欄還在但沒值、與欄根本不在，兩種完全不同的世界會被判成同一種）。
-        ck('F-2 ★生產目標的鍵**不存在於列裡**（F-073 整欄移出，非「有欄無值」）',
-           ('target_output' not in r1) and ('production_target' not in r1),
-           '列鍵集合 %s' % sorted(r1.keys()))
+        # ★★oracle 再更新（中樞 2026-08-06 裁 **PR-122**）——**改的是 oracle 不是系統**：
+        #   `F-073`（整欄移出）**失效**。生產目標 ＝ **F-104 的 `3600÷標時`**（工序層衍生欄），
+        #   payload **要帶鍵**（中樞原文：「前端要顯示就要拿得到」），**值可為 null**。
+        #   ★舊欄名 `target_output` **仍然不得出現** —— 那是 F-051 那條已作廢的取值鏈，
+        #     它一旦冒出來就代表舊路又被接回去了。這一半判準**沒有放寬**。
+        ck('F-2 ★★生產目標**帶鍵**且 ＝ 3600÷標時（PR-122）；舊欄名 target_output 仍不得出現',
+           ('target_output' not in r1) and ('production_target' in r1)
+           and near(r1.get('production_target'), 3600.0 / exp_std),
+           '列鍵集合 %s／production_target=%r（期望 %.6f）'
+           % (sorted(r1.keys()), r1.get('production_target'), 3600.0 / exp_std))
         ck('F-3 理論人數（標時÷(3600÷EOLR)）', near(r1.get('theory_operators'), exp_std / DIV),
            '期望 %.1f／實得 %s' % (exp_std / DIV, r1.get('theory_operators')))
 
@@ -206,12 +208,12 @@ def main():
         exp2 = 3600.0 / 1 / 2 * 11 / 1
         ck('F-4 ★改層數 1→2：標時跟著重算', near(r1b.get('standard_time_calc'), exp2),
            '期望 %.1f／實得 %s（原 %.1f）' % (exp2, r1b.get('standard_time_calc'), exp_std))
-        # ★F-073：改源頭欄之後，生產目標的鍵**依然不存在** ——
-        #   若舊公式（3600÷標時）跑回來，這裡就會冒出鍵 → 必紅。
-        ck('F-5 ★改層數後生產目標的鍵**仍然不存在**（舊公式 3600÷%.1f 跑回來就會冒出鍵）'
-           % exp2,
-           ('target_output' not in r1b) and ('production_target' not in r1b),
-           '列鍵集合 %s' % sorted(r1b.keys()))
+        # ★★PR-122：改源頭欄之後生產目標**要跟著重算**（它是衍生欄，不是快照）。
+        #   先前這裡守的是「鍵不存在」（F-073），已失效。
+        ck('F-5 ★★改層數後生產目標**跟著重算** ＝ 3600÷%.1f ＝ %.6f（衍生欄不是快照）'
+           % (exp2, 3600.0 / exp2),
+           ('target_output' not in r1b) and near(r1b.get('production_target'), 3600.0 / exp2),
+           '實得 %r／期望 %.6f' % (r1b.get('production_target'), 3600.0 / exp2))
         ck('F-6 ★理論人數跟著重算', near(r1b.get('theory_operators'), exp2 / DIV),
            '期望 %.1f／實得 %s' % (exp2 / DIV, r1b.get('theory_operators')))
 
