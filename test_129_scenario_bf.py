@@ -31,6 +31,18 @@ sys.path.insert(0, ROOT)
 
 import test_deploy_129_pack_drill as drill      # noqa: E402  ★沿用既有劇本的現場建置
 
+# ★頁面內對話框回應器（2026-08-06 補接；**沿用既有那一份，不自寫第二份**）：
+#   I-1（25731c1／00a6157）把全站 window.prompt/confirm 換成頁面內元件之後，
+#   本檔的 `pg.on('dialog', …)` **結構上再也不會被觸發** —— 而症狀不是報錯，是
+#   「點了新增鞋型 → 框開著沒人按 → 後面等一個永遠不會出現的列 → 逾時」。
+#   實得（本輪 I-H 重跑 bf）：c-2a「待建 Model 的鞋型列 0 列」後整支 Timeout。
+#   ★這與 QUEUE_STATE 記的「25731c1 沒動任何測試、打斷 6 支既有測試」是同一件事，
+#     本檔是**第 7 支漏網的**（它要跑 20 分鐘 129 演練，那一輪沒跑到它）。
+#   ★`_atlas_dlg_helper` 早就為這個情形準備好相容介面：`ans = Answer(pg)` 取代
+#     `ans = {'v': None}`，其餘 `ans['v'] = …` 一行都不用改。
+sys.path.insert(0, os.path.join(ROOT, 'flask_backend', 'tests'))
+import _atlas_dlg_helper as dlg                 # noqa: E402
+
 R = []
 SHOT_N = [200]          # 本檔截圖從 2xx 起
 BASE = 'http://127.0.0.1:%d' % drill.SIM_PORT
@@ -202,6 +214,10 @@ def main():
         with sync_playwright() as pw:
             br = pw.chromium.launch()
             ctx = br.new_context(viewport={'width': 1600, 'height': 1000})
+            # ★裝在 context 上（不是單一 page）：之後每個新分頁都自動帶著，見 helper 檔頭。
+            #   它**真的點產品自己的 #atlas-dlg-ok**，不 stub AtlasDialog、不繞過 validate——
+            #   繞過就變成「測試自己演一遍」，產品接線壞掉時照樣綠（R6：綠燈不等於證據）。
+            dlg.install(ctx)
             pg = ctx.new_page()
             errs = []
             pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -236,10 +252,15 @@ def main():
             print('\n  ▸ c-manager：從畫面建鞋型 → 建 Model → 掛 ART → 分派給 editor')
             login_ui(pg, 'bf_mgr')
             pg.goto(BASE + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(900)
-            ans = {'v': None}
-            pg.on('dialog', lambda d: d.accept(ans['v'] or ''))
+            ans = dlg.Answer(pg)     # ★原本是 {'v': None} ＋ pg.on('dialog')；見檔頭註
             ans['v'] = 'BF-SHOE'
             pg.click('#btn-new-shoe'); pg.wait_for_timeout(1200)
+            # ★前提自證（舊的 d.accept() 做不到這件事）：先斷言「**真的有對話框開過**」。
+            #   沒有這條，回應器若沒裝上、或按鈕改了 id，c-2a 也可能因為別的路徑而綠 ——
+            #   那就是空測。helper 把每次出現的標題記進 sessionStorage，跨 goto 也數得到。
+            _seen = dlg.seen(pg)
+            ck('c-2a-pre ★前提：新增鞋型的**頁面內對話框真的開過**（不是零互動就冒出一列）',
+               len(_seen) >= 1, '本頁開過的對話框標題：%s' % _seen)
             ck('c-2a manager 從畫面建得出鞋型',
                pg.locator('tr.mrow[data-shoe="BF-SHOE"]').count() == 1,
                '待建 Model 的鞋型列 %d 列'
@@ -255,10 +276,34 @@ def main():
             row = pg.locator('tr.mrow[data-key="BF-M1"]').first
             row.click(button='right'); pg.wait_for_timeout(500)
             ans['v'] = 'BF-9001'
-            if pg.locator('#ctx-addart').count():
-                pg.click('#ctx-addart'); pg.wait_for_timeout(1800)
+            # ★三條前提斷言（2026-08-06 補）：c-2c 判紅時原本只印得出「（尚未掛）」，
+            #   而「沒掛上」有三種完全不同的死法，光看那四個字**分不出是哪一種**：
+            #     ① 右鍵選單根本沒出「新增 ART」項（權限／mid 沒帶到）→ 連點都沒點
+            #     ② 點了但對話框沒開（接線斷）                        → 沒有輸入
+            #     ③ 都對，是後端拒收                                  → 產品自己會把原因寫進 #msg
+            #   ∴ 逐段自證，讓紅**指名到那一段**。這三條也是 c-2c 的防空測前提。
+            _n_addart = pg.locator('#ctx-addart').count()
+            ck('c-2c-pre1 右鍵選單真的出「新增 ART」項（manager ∈ CAN_EDIT 且 mid 有帶到）',
+               _n_addart > 0, '#ctx-addart 項數 %d；選單全項＝%s' % (
+                   _n_addart, pg.eval_on_selector_all(
+                       '#ctx div:not(.sep)', 'e=>e.map(x=>x.id||x.innerText.trim())')))
+            _seen0 = len(dlg.seen(pg))
+            if _n_addart:
+                pg.click('#ctx-addart')
+                # ★等 2500 不是 1800：materialize_model_ie_from_art 要在**真形狀庫**上
+                #   導入第一個 ART 的整份 IE（fixture 實測 ie_process 10295 列），會比合成庫慢。
+                pg.wait_for_timeout(2500)
+            ck('c-2c-pre2 新增 ART 的**對話框真的開過**（接線沒斷）',
+               len(dlg.seen(pg)) > _seen0, '本頁開過的框：%s' % dlg.seen(pg))
+            _msg = ''
+            try:
+                _msg = pg.locator('#msg').inner_text().strip()[:120]
+            except Exception:
+                pass
             ck('c-2c 掛得上 ART', 'BF-9001' in pg.locator('tr.mrow[data-key="BF-M1"]')
-               .first.inner_text(), pg.locator('tr.mrow[data-key="BF-M1"]').first.inner_text()[:80])
+               .first.inner_text(),
+               '列文字＝%s｜★產品自己說的訊息＝%r'
+               % (pg.locator('tr.mrow[data-key="BF-M1"]').first.inner_text()[:60], _msg))
             row = pg.locator('tr.mrow[data-key="BF-M1"]').first
             row.click(button='right'); pg.wait_for_timeout(500)
             ans['v'] = 'bf_ed'
@@ -297,10 +342,22 @@ def main():
                 "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
             ck('c-5 ★列表頁欄數 ＝ 8（理論人數改含 post 後重驗）', len(heads) == 8,
                '實得 %d 欄：%s' % (len(heads), '｜'.join(h or '(空)' for h in heads)))
+            # ★2026-08-06 改判準（**收嚴不是放寬**）：本條原本比對表頭**顯示文字**裡有沒有
+            #   'cutting'／'stitching'，而 I-B1 三語層上線後表頭會依當前語言顯示
+            #   （zh 實得「裁斷｜針車｜成型」）→ 欄位明明都在，斷言卻判紅。
+            #   ★正解是改吃**語言無關的鍵** `data-col`（Q5_DONE ④：data-* 維持原始鍵，
+            #     只有顯示文字換語言）。這比原本嚴：顯示文字會隨語言變，鍵不會，
+            #     而且「欄還在不在」問的本來就是鍵，不是那一格印了什麼字。
+            cols = pg.eval_on_selector_all(
+                'table thead tr:last-child th',
+                "els => els.map(e => e.dataset.col || '')")
+            ck('c-5b-pre 表頭每一欄都帶 data-col（沒有鍵就只能比顯示文字，那會隨語言漂）',
+               all(c for c in cols), 'data-col 實得：%s' % '｜'.join(c or '(無)' for c in cols))
             for want in ('cutting', 'stitching'):
-                ck('c-5b 列表頁仍有「%s」欄' % want,
-                   any(want.lower() in (h or '').lower() for h in heads),
-                   '欄名實得：%s' % '｜'.join(h or '(空)' for h in heads))
+                ck('c-5b 列表頁仍有「%s」欄（比 data-col 鍵，與顯示語言無關）' % want,
+                   want in cols,
+                   'data-col＝%s｜顯示文字＝%s'
+                   % ('｜'.join(cols), '｜'.join(h or '(空)' for h in heads)))
             shot(pg, 'c_列表頁8欄_理論人數含post後重驗')
 
             if nmk:
