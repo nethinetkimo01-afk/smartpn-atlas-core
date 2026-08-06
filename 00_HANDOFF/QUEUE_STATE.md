@@ -5,10 +5,44 @@
 > 不是 `QUEUE_DONE` 就從「下一項」接著跑。
 
 ```
-QUEUE_STATE=RUNNING
+QUEUE_STATE=QUEUE_DONE
 QUEUE_NAME=隊列 2〜7（Jim 2026-08-06 令；分區定版 18／驗收 14／凍結 4）
 ITEM=7 I-H 出包（重跑 pack drill＋bf → 三閘門 → release 推進＋approved_commit → 產包 → 5010）
-STATUS=進行中（①②③ 綠；④⑤⑥⑦ 未做）   # ★授權＝PENDING_RULINGS PR-114（中樞署名放行②類）
+STATUS=DONE ——**七項全綠，隊列 2〜7 到此結束**  # ★授權＝PENDING_RULINGS PR-114（中樞署名放行②類）
+Q7_DONE_4=**三閘門全綠（全部重跑，未沿用）**：`data_leak_gate` **5/5 ALL GREEN exit 0**（每次 push 前各跑一次）／
+          `hub_gate` **83/83 exit 0**（CAT1 18・CAT2 18・CAT3 1・CAT4 26・CAT5 10・CAT6 10）／
+          `breaker_gate` **7 項攻擊全擋住 exit 0**。隔離庫 kind=test、隔離埠 **5798**，
+          跑完即銷毀；**未碰 5000 本尊／正式庫／真 129**。
+Q7_DONE_5=**release 推進 ＋ approved_commit（②類，PR-114 署名放行）**：
+          `git push origin bd5c412:release` 實得 **cea4a81..bd5c412 純 FF、非 force、rc=0**；
+          `RELEASE_GATE.json` 的 approved_commit 由 **cea4a81 → bd5c412**，
+          用 plumbing 在 origin/main 之上造 commit `fe4350c`（機械複驗：**只動一個檔、5 增 5 刪**），
+          push 後 origin/main=fe4350c。★該 commit 不在本分支上、`data_leak_gate` 的
+          「待 push」範圍掃不到它 → **另做逐項舉證**：vocab 279 詞命中 **0**、
+          ART 料號樣式命中 **0**、動到的檔只有那一個 .json → CLEAN。
+          ★last_good 維持 **9c1e8e6**（129 仍未部署，回滾錨點不變）。
+Q7_DONE_6=**正式建包（未用 `--allow-unaligned`、未用 `PACK_RELEASE_REF`）**：
+          三 sha 自然對齊（approved=bd5c412 ＝ origin/release tip）。
+          包在 **`C:\Users\jim\Desktop\deploy_129_20260806_2007_bd5c412`**，
+          MANIFEST 實得 `gate_aligned=True`／`target_commit=bd5c412`／wheels 18／files 25 項，
+          bundle 27.6 MB 取碼自證 HEAD=bd5c4125a171。
+          ★包內 README 去**包裡**複驗（不是讀 repo）：「截圖未經中樞審查」命中 2 次、
+          截圖清單 **39 張且與 repo 目錄集合相同**、與 repo 版 sha256 逐位元同。
+Q7_DONE_7=**5010 部署 ＋ 使用者動線**：停掉 2026-08-04 起的舊服務，以本批新碼重起
+          （health 實得 `release_version=bd5c412`／`env=test`／`kind=test`，MIGRATIONS 補到 M035）。
+          `_q6_walkthrough_5010.py` **19 綠 / 0 紅 exit 0**（舊記 18，多的 1 條是新增的 ③-b2）。
+          截圖 11 張寫 **repo 外** `D:\smartpn-secrets\q6_5010_shots`（D-01）。
+Q7_8TH_BREAK=★`_q6_walkthrough_5010.py` 是**第 8 支**被 I-1 打斷的既有測試（bf 是第 7 支）。
+          另把它的 **③-b 斷言翻面**：原本守 **F-073「生産目標出現次數＝0」**，而 F-073 已由
+          **PR-122 正式失效**、F-104 復活 → 實得「生産目標×16」判紅，**畫面對、地基對，
+          錯的是斷言**。同型前例：隊列 3 已把 `f047_editor_manual_input` 的 TGT-* 九條翻面
+          （79/0→88/0），本條是**同一批漏網的第 10 條**。翻面後另加更嚴的 ③-b2。
+          ★③-b2 的選擇器**查實不猜**：第一版猜 `.tgt` 實得 0 格判紅 —— 那是我猜錯不是產品錯；
+          查 `ie_model_edit.html` 的 DER_CLASS 實得 **`tg-out`**（F-104 衍生欄家族）。
+Q7_PACK_VS_HEAD=★**核可版 bd5c412 ≠ 現在 HEAD e2347ae，差異已機械舉證**：
+          `git diff --stat bd5c412 e2347ae` 實得**只有 `_q6_walkthrough_5010.py` 一檔**
+          （30 增 7 刪），非測試檔差異數 **0** → **包內產品碼與 HEAD 逐位元相同**。
+          ∴ 未為了一支測試腳本再推一次 release（要推也在 PR-114 授權內，但沒有必要）。
 Q7_DONE_1=**pack drill 重跑（不沿用 87）**：`test_deploy_129_pack_drill.py` **87/87 綠 0 紅 exit 0**
           （跑在 e62401f，全程 500 秒）。★**第一次那份 87/87 已作廢、不作為證據**：
           紅向 D 是我殺掉卡死的 credential-manager 才失敗的 ＝ 人工介入污染。
@@ -52,7 +86,7 @@ Q7_BF_FIXED=★bf 是**第 7 支被 I-1 打斷的既有測試**（前 6 支在 I
 Q7_SHOTS=★bf 跑在真形狀複本上，它覆寫的 8 張既有截圖（202–208、211）含真鞋名、
          本輪未做具名切結 → 照 BINARY_ATTESTATION §一「分不出來就不要簽」
          **整批 checkout HEAD 還原、不進 push**（同 Q6 對 33 張的處置）。
-Q7_TODO=④三閘門（leak 已 5/5 綠兩次；**hub_gate／breaker_gate 未跑**）
+Q7_TODO=—（①〜⑦ 全綠，見 Q7_DONE_1〜7）
         ⑤`git push origin <sha>:release`（已驗 cea4a81 是 HEAD 祖先、可 FF）
           ＋ `RELEASE_GATE.json` approved_commit 填同 sha 並進 **origin/main**
           （建包器讀的是 `origin/main:00_HANDOFF/RELEASE_GATE.json`）
@@ -79,7 +113,7 @@ Q6_LEAKGATE=★本輪踩到並照規矩過的一關（**不是弱化閘門**）�
               **加回來**（本輪就被加回來一次、gate 再擋一次）。要嘛具名、要嘛刪掉，
               **不要無意識地 add -A 就 commit**。
             最終 `data_leak_gate.py` **5/5 ALL GREEN exit 0** 才 push。
-NEXT_ITEM=7 I-H 出包 —— **從 Q7_TODO 的 ④ 接著跑**（①②③ 已綠，別重做；中樞已解鎖：
+NEXT_ITEM=—（隊列 2〜7 已 QUEUE_DONE；下一棒請等新令。原文留存：中樞已解鎖：
            包內 README 須寫明「截圖未經中樞審查」並附截圖清單。授權入帳＝PENDING_RULINGS PR-114）
 Q6_DONE=十一種狀態逐張拍，**每張先斷言那個狀態真的成立、斷言過了才截圖**（截圖證明不了東西，
         它是給中樞審的證物，斷言是證明證物沒拍錯對象）。★TASK_BOARD:135 的「十一種」數法
@@ -197,7 +231,7 @@ PORTS_ALLOWED=5010,5797,5798      # ★本 session 不得碰 5020
 PACKDRILL_EXPECT=87            # ★QA7 的數字，I-14 必須**重跑**，不得沿用
 BF_EXPECT=47                   # ★同上
 BRANCH=mp-on-model-fill
-RESUME_SHA=dc8692a             # 本輪接手點（當場 rev-parse HEAD vs ls-remote 逐字元一致，已複驗）
+RESUME_SHA=e2347ae             # 本輪接手點（當場 rev-parse HEAD vs ls-remote 逐字元一致，已複驗）
 EXIT_SHA=<Q2>                  # 本輪出口；★別信這行，接手時當場跑 ls-remote 對（R25）
 WORKTREE=D:\smartpn-mp-model-wt
 TEMP_WORKTREE=D:\smartpn-mp-bisect-wt   # ★仍在。本輪【未刪】：它有 2 個未提交的截圖改動
