@@ -7,10 +7,22 @@
 ```
 QUEUE_STATE=RUNNING
 QUEUE_NAME=隊列 2〜7（Jim 2026-08-06 令；分區定版 18／驗收 14／凍結 4）
-ITEM=3 補斷言七條（幕一1-7／幕四裁斷機兩步鏈／幕五5-5／幕七7-2〜7-5）
-STATUS=DONE                    # ★test_t1_seven_asserts.py 46 綠 / 0 紅 exit 0
-EVIDENCE_SHA=<Q3>                   # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
-NEXT_ITEM=4 I-UI 介面層（IE_UI_SPEC.md）；判準＝裁斷機 post 七組時主計算區不橫捲
+ITEM=4 I-UI 介面層（IE_UI_SPEC.md）
+STATUS=DONE-WITH-GAP           # ★test_iui_layout.py 26 綠 / 0 紅 exit 0；缺口＝PR-125（post_fields 仍靜態六組）
+EVIDENCE_SHA=cfc3ec4                # 本項 commit（leak gate 5/5 exit 0；ls-remote 逐字元複驗）
+NEXT_ITEM=5 I-B1 越文（欄位標題/按鈕/對話框/錯誤訊息/分區名/process_name_vi/machine_type.name_vi；無 vi 降級顯示 zh 並標示）
+Q4_DONE=§七-1 主計算區不橫捲(最右欄940px≤容器1568px,整表1892px)
+        §七-2 捲到底後 序號x=0 部件名稱x=40 仍整格可見(材料類別右緣−477已捲出,前提自證)
+        §七-3 post 收合徽章「工序名+標時」有值才顯示,點開三欄理論唯讀
+        §七-4 分區小計 296/9.866667 = 後端 zone_ie_sec/zone_theory
+        §七-7 20個灰底欄 tabindex=-1+disabled；Escape還原進頁值；Enter真的存進去
+        欄寬 序號40 數值欄全部72 名稱欄173彈性
+Q4_FIXED=①recalc()沒算生産目標 ②固定表頭壓住資料列(th intercepts pointer events)
+         →改成表頭固定在各自分區容器內 ③徽章欄寬度規則只寫td沒寫th,欄寬兩條規則搶
+Q4_GAP=PR-125 post_fields 仍是靜態六組(post_fields_of)，D-4 動態七組只在資料層成立。
+       要改是「後端清單＋前端key＋存檔口」一組三步，拆開做會安靜地對不起來 → 待中樞裁
+RULINGS_LANDED=PR-121(571.1定版) PR-122(payload帶production_target,F-073正式失效)
+               PR-123(必填只五欄) → 地基 F-138；JIM_QUESTIONS 三題由中樞代答結案
 Q3_DONE=A-1唯讀0可改格(editor同頁85格自證) A-2兩步鏈真點(36→72→生産目標50/理論2.4)
         A-3鎖定版直打API HTTP409(先前200) A-4必填指名到格HTTP400 A-5全形/負數/文字全擋
         A-6併發409(內容雜湊,非updated_at秒精度) A-7斷線整筆rollback逐格60格bit不漂
