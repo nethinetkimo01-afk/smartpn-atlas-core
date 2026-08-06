@@ -85,3 +85,14 @@ Model `UI-M1`／鞋名 `UI-SHOE`／ART `UI-ART-1`／部件名稱 `D1-很長的�
 `00_HANDOFF/screenshots/iui_layout/02_版面_展開一組post.png`
 `00_HANDOFF/screenshots/iui_layout/03_版面_橫捲到底_凍結區貼左不動.png`
 `00_HANDOFF/screenshots/iui_layout/04_版面_互動與狀態.png`
+
+---
+
+### PR-125 動態 post 畫面層（`test_pr125_dynamic_post.py`）
+
+**隔離臨時庫**（`%TEMP%\pr125_<pid>.db`，跑完即刪），夾具全部是測試自己造的：
+Model `P125-M1`／鞋名 `P125-SHOE`／ART `P125-ART-1`／部件名稱 `D1`／使用者 `mgr`／`ed`。
+**未接任何真形狀複本**。
+
+`00_HANDOFF/screenshots/pr125_dynamic_post/01_畫面畫出七組post.png`
+`00_HANDOFF/screenshots/pr125_dynamic_post/02_重開後七組值還在.png`

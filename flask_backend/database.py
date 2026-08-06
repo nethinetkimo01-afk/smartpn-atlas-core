@@ -2922,8 +2922,8 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
       鎖死它才是錯的（本批突變測試會驗這件事）。
     """
     try:
-        e, seg, z, vals = _ie_row_prepare(eolr, segment, zone, standard_time, normal_time,
-                                          allowance_pct, actual_operators, extra)
+        e, seg, z, vals, pvals = _ie_row_prepare(eolr, segment, zone, standard_time, normal_time,
+                                                 allowance_pct, actual_operators, extra)
     except ValueError as ex:
         return {'ok': False, 'error': str(ex)}
     conn = get_conn()
@@ -2938,7 +2938,7 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
         if _lk:
             return _lk
         bad = _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user,
-                            base_row_version=base_row_version)
+                            base_row_version=base_row_version, post_values=pvals)
         if bad:
             conn.rollback()
             return bad
@@ -3010,7 +3010,25 @@ def _ie_row_prepare(eolr, segment, zone, standard_time, normal_time,
     for k in IE_ROW_TXT_SRC:
         if extra.get(k) is not None:
             vals[k] = (str(extra[k]).strip() or None)
-    return e, seg, z, vals
+    # ★★PR-125 之三：動態 post 的值走**長表**（`model_ie_post_value`），不走那六個固定欄。
+    #   payload 形狀：`post_values: [{op_id, std, act}, …]`。
+    #   ★驗證走**同一支** `_coerce_mp`（D-42）：全形／負數／文字在這條路上一樣擋得住 ——
+    #     新開一條寫入口卻用另一套驗證，就是「哪一條路比較鬆」的那種安靜缺陷。
+    pvals = []
+    for i, pv in enumerate(extra.get('post_values') or []):
+        if not isinstance(pv, dict):
+            raise ValueError('post_values 第 %d 項格式不對' % (i + 1))
+        try:
+            oid = int(pv.get('op_id'))
+        except (TypeError, ValueError):
+            raise ValueError('post_values 第 %d 項缺 op_id' % (i + 1))
+        lab = str(pv.get('label') or ('工序 #%d' % oid))
+        pvals.append({'op_id': oid,
+                      'std': _coerce_mp('' if pv.get('std') == '' else pv.get('std'),
+                                        lab + ' 標時'),
+                      'act': _coerce_mp('' if pv.get('act') == '' else pv.get('act'),
+                                        lab + ' 實際人數')})
+    return e, seg, z, vals, pvals
 
 
 # ★內容版本戳要涵蓋哪些欄：**所有源頭欄 ＋ 署名**（衍生欄不含 —— 它們由源頭欄決定，
@@ -3040,7 +3058,7 @@ def ie_row_version(row):
 
 
 def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user,
-                  base_row_version=None):
+                  base_row_version=None, post_values=None):
     """在**呼叫端給的交易**裡寫一道。**不 commit、不 close、不 rollback**。
 
     回 `None` ＝ 寫好了；回 `dict` ＝ 擋下（呼叫端負責 rollback 並把它當回應）。
@@ -3089,6 +3107,28 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
     # ★F-059：源頭欄同步到另一個 EOLR（實際人數不同步）。
     #   放在同一個交易裡 —— 兩版分岔是「安靜的」，不能有一半成功的可能。
     _sync_sibling_eolr(conn, model_id, e, seg, z, seq, user)
+    # ★★PR-125 之三：動態 post 值寫長表。**同一個交易**（跟本列一起成功或一起回滾）——
+    #   分開寫會出現「道存了、post 沒存」的半套，而畫面看起來完全正常。
+    if post_values:
+        rid = conn.execute('SELECT id FROM model_ie_process WHERE model_id=? AND eolr=? '
+                           'AND segment=? AND zone=? AND seq=?',
+                           (model_id, e, seg, z, seq)).fetchone()
+        if rid is None:
+            return {'ok': False, 'error': '寫入後找不到該道（%s／%s／第 %d 道）' % (seg, z, seq)}
+        for pv in post_values:
+            # ★`std`／`act` 皆為 None ＝ 這一格被清空 → 刪掉該格，**不留 (NULL, NULL) 的殼**
+            #   （留著會讓「沒填」與「填過又清掉」在庫裡長得不一樣，而下游分不出來）。
+            if pv['std'] is None and pv['act'] is None:
+                conn.execute('DELETE FROM model_ie_post_value WHERE row_id=? AND post_op_id=?',
+                             (rid[0], pv['op_id']))
+                continue
+            conn.execute(
+                'INSERT INTO model_ie_post_value(row_id,post_op_id,std,act,updated_by,updated_at)'
+                " VALUES(?,?,?,?,?,datetime('now'))"
+                ' ON CONFLICT(row_id,post_op_id) DO UPDATE SET'
+                ' std=excluded.std, act=excluded.act, updated_by=excluded.updated_by,'
+                " updated_at=datetime('now')",
+                (rid[0], pv['op_id'], pv['std'], pv['act'], user or ''))
     return None
 
 
@@ -3116,14 +3156,14 @@ def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None):
         if not isinstance(r, dict):
             return {'ok': False, 'error': '第 %d 道格式不對（實得 %r）' % (i + 1, type(r).__name__)}
         try:
-            e, seg, z, vals = _ie_row_prepare(
+            e, seg, z, vals, pvals = _ie_row_prepare(
                 r.get('eolr', eolr), r.get('segment', segment), r.get('zone'),
                 r.get('standard_time'), r.get('normal_time'),
                 r.get('allowance_pct'), r.get('actual_operators'), r)
         except ValueError as ex:
             return {'ok': False, 'error': '第 %d 道：%s' % (i + 1, ex),
                     'row_index': i, 'zone': r.get('zone'), 'seq': r.get('seq')}
-        prepared.append((e, seg, z, r, vals))
+        prepared.append((e, seg, z, r, vals, pvals))
     conn = get_conn()
     try:
         if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
@@ -3132,12 +3172,13 @@ def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None):
         if _lk:
             return _lk
         conn.execute('BEGIN')
-        for i, (e, seg, z, r, vals) in enumerate(prepared):
+        for i, (e, seg, z, r, vals, pvals) in enumerate(prepared):
             if fault_at is not None and i == int(fault_at):
                 raise RuntimeError('模擬存檔中途斷線（第 %d 道）' % (i + 1))
             bad = _ie_row_write(conn, model_id, e, seg, z, r.get('seq', 1),
                                 r.get('part_name'), r.get('mat_cat'), vals, user,
-                                base_row_version=r.get('base_row_version'))
+                                base_row_version=r.get('base_row_version'),
+                                post_values=pvals)
             if bad:
                 conn.rollback()
                 bad['row_index'] = i
@@ -3283,6 +3324,12 @@ def get_model_ie_sheet(model_id, eolr, segment):
     #   再依分區取各自的清單 —— 不是每列各查一次（一個 200 道的段會打 200 次庫）。
     #   ★清單為空（該分區還沒建任何 post 工序）→ **不掛 `_post_dyn`**，
     #     讓 `zone_rollup` 走舊六欄（過渡期雙寫；129 現場升級前這張表根本不存在）。
+    # ★★PR-125（中樞 2026-08-06）：**畫面的 post 清單也要走動態長表**，不是只有小計走。
+    #   先前 `post_fields` 讀的是 `post_fields_of(ztype)` ＝ **固定六個 key** →
+    #   算得對（七組有進小計）**但畫面只畫得出六組** → 員工建七組的鞋型時
+    #   **第 7 組結構上填不進去**（class-1，不是版面優化）。
+    #   ∴ 這裡把每個分區的動態清單一併留下來給下面的 `post_fields` 用。
+    zone_ops = {}
     if by_zone:
         _c2 = get_conn()
         try:
@@ -3292,6 +3339,7 @@ def get_model_ie_sheet(model_id, eolr, segment):
                 _ops = model_post_ops(model_id, seg, _z, _c2)
                 if not _ops:
                     continue                      # 還沒 migrate → 舊路
+                zone_ops[_z] = _ops
                 for _r in _rs:
                     _rv = _vals.get(_r['id']) or {}
                     _r['_post_dyn'] = [
@@ -3315,6 +3363,21 @@ def get_model_ie_sheet(model_id, eolr, segment):
         ztype = zone_type_of(seg, z)
         zcols = get_zone_cols(seg, z)
         zposts = post_fields_of(ztype)
+        # ★★PR-125：這個分區有沒有動態 post 清單？有就**以它為準**（可以是 7、8 組）。
+        #   ★key 的取法：優先用 `legacy_key`（前 6 組沿用 `post_marking` 等舊 key，
+        #     既有畫面/測試/存檔路徑零影響），**沒有 legacy_key 的新組才用 `op<id>`**。
+        #     這一條就是「新舊並存不分岔」的關鍵：同一個 key 在畫面、payload、存檔口
+        #     **是同一個字串**，不會出現「畫面填的與庫裡存的對不起來」（本裁定的紅向①）。
+        dyn_ops = zone_ops.get(z) or []
+        if dyn_ops:
+            zpost_meta = [{'key': (o['legacy_key'] or ('op%d' % o['id'])),
+                           'label': o['name_zh'], 'label_vi': o['name_vi'],
+                           'op_id': o['id'], 'seq': o['seq']} for o in dyn_ops]
+        else:
+            zpost_meta = [{'key': b,
+                           'label': (POST_LABEL_D.get(b) if ztype == 'D' else POST_LABEL[b]),
+                           'label_vi': None, 'op_id': None, 'seq': i + 1}
+                          for i, b in enumerate(zposts)]
         # ★F-047：分區 IE 秒 ＝ 各道標時 ＋ post 橫向工序欄群的標時；
         #   ★小計一律走 `zone_rollup()`（D-42 單一表述律）——本迴圈只負責「每一格畫什麼」，
         #     **不再自己累加**。先前這裡有一份累加、`list_ie_models()` 有另一份，
@@ -3367,8 +3430,22 @@ def get_model_ie_sheet(model_id, eolr, segment):
             # ★裁斷橫向多工序欄群：每工序 _std（源頭，手填）＋ _ops（衍生＝_std÷eolrDiv，鎖死）
             #   ★只帶該分區真的有的那幾組（post_fields_of）——沒有的組**不出現在資料裡**，
             #     畫面才畫得出「不一定都有」的空白格，而不是渲染成 0 或空輸入框。
-            for base in zposts:
-                sv = r[base + '_std'] if (base + '_std') in r.keys() else None
+            # ★★PR-125：值的來源跟著清單走 —— 有動態清單就讀 `_post_dyn`（長表），
+            #   沒有才讀舊六欄。**兩條路的輸出鍵完全一樣**（`<key>_std/_ops/_act`），
+            #   畫面因此不必知道自己在哪一條路上（版面不硬編，本檔 :173 原則）。
+            dyn_by_key = {}
+            if dyn_ops:
+                for pv in (r.get('_post_dyn') or []):
+                    k = pv.get('legacy_key') or ('op%d' % pv['post_op_id'])
+                    dyn_by_key[k] = pv
+            for meta_p in zpost_meta:
+                base = meta_p['key']
+                if dyn_ops:
+                    pv = dyn_by_key.get(base) or {}
+                    sv = pv.get('std')
+                    row[base + '_act'] = pv.get('act')
+                else:
+                    sv = r[base + '_std'] if (base + '_std') in r.keys() else None
                 row[base + '_std'] = sv
                 p_ops = (sv / div) if sv is not None else None
                 row[base + '_ops'] = p_ops
@@ -3380,7 +3457,9 @@ def get_model_ie_sheet(model_id, eolr, segment):
                 #   F-047 補理論人數那一半，本條補實際人數那一半。
                 # ★這裡只**帶出這一格要畫什麼**；`_std`／`_act` 進不進小計由
                 #   `zone_rollup()` 一家決定（紅向也改抽那裡，見該函式）。
-                row[base + '_act'] = r[base + '_act'] if (base + '_act') in r.keys() else None
+                if not dyn_ops:          # 動態路的 `_act` 已在上面由 `_post_dyn` 填好
+                    row[base + '_act'] = (r[base + '_act']
+                                          if (base + '_act') in r.keys() else None)
             rs.append(row)
         seg_theory += z_theory
         seg_ie_sec += z_ie_sec
@@ -3391,9 +3470,11 @@ def get_model_ie_sheet(model_id, eolr, segment):
                     #   分區決定欄，不是版面決定欄。
                     'zone_type': ztype,
                     'cols': zcols,
-                    'post_fields': [{'key': b,
-                                     'label': (POST_LABEL_D.get(b) if ztype == 'D'
-                                               else POST_LABEL[b])} for b in zposts],
+                    # ★★PR-125：清單以**動態長表**為準（可 7、8 組），沒有才退回靜態六組。
+                    #   `op_id` 一併帶出來 —— 存檔口要靠它寫 `model_ie_post_value`，
+                    #   前端才不必自己去猜「這一組對應庫裡哪一列」。
+                    'post_fields': zpost_meta,
+                    'post_source': 'dynamic' if dyn_ops else 'legacy',
                     'std_source': ('formula_cut' if (seg == 'cutting' and z == '裁斷機')
                                    else 'manual' if seg == 'cutting'
                                    else 'formula_allowance'),

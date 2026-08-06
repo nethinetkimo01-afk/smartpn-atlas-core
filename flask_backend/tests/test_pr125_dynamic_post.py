@@ -1,0 +1,345 @@
+# -*- coding: utf-8 -*-
+r"""PR-125：**動態 post 欄群接到畫面層**（三步一起，不拆）—— 中樞 2026-08-06 裁定。
+
+## 為什麼是 class-1，不是版面優化
+
+D-4／F-127 把 post 清單長表化（`model_post_op`，可以有第 7、第 8 組），
+`zone_rollup()` 也早就吃 `_post_dyn` —— 但 `get_model_ie_sheet()` 的 `post_fields`
+讀的是 `post_fields_of(ztype)` ＝ **固定六個 key**。
+∴ 修正前的實際狀態是「**算得對（七組有進小計）、畫面卻只畫得出六組**」：
+員工建七組 post 的鞋型時，**第 7 組結構上填不進去**，而畫面不會說。
+
+## 三步（一起做，拆開會安靜地對不起來）
+
+| 步 | 內容 |
+|---|---|
+| ① 後端 | `post_fields` 改讀 `model_post_ops()`；每組帶 `op_id`；`post_source` 標 `dynamic`／`legacy` |
+| ② 前端 | `ps-/po-/pa-` 的 key 跟著動態清單走（前 6 組沿用 `legacy_key`，新組用 `op<id>`）|
+| ③ 存檔 | `saveAll()` 對有 `op_id` 的組改送 `post_values`，後端寫 `model_ie_post_value`（**同一個交易**）|
+
+## 驗收（中樞逐字）
+
+建一個七組 post 的 Model → 畫面畫出七組徽章 → 各填一組 → 存 → 重開值還在
+→ 後端 Σ 與畫面一致。
+
+## 紅向（中樞逐字）
+
+① 只改前端不改後端 → 畫面填的與庫裡存的對不起來 → **必紅**
+② 七組的第 7 組畫不出來 → **必紅**
+"""
+import json as _j
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(FB)
+SHOTS = os.path.join(ROOT, '00_HANDOFF', 'screenshots', 'pr125_dynamic_post')
+WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'pr125_%d.db' % os.getpid())
+R = []
+EOLR = 120
+DIV = 3600.0 / EOLR
+PW = 'uitest2026'
+SHOT_N = [0]
+
+# 劇本 2-1 的裁斷機 post 七組（前 6 組沿用 legacy_key，第 7 組是**新組、沒有舊欄可放**）
+POST7 = [('印线', 'post_marking', 120.0), ('磨皮', 'post_polish', 80.0),
+         ('削皮', 'post_skiving', 50.0), ('擦膠', 'post_heat', 40.0),
+         ('贴补强', 'post_attach', 30.0), ('涂边', 'post_edge', 20.0),
+         ('强式片皮', None, 60.0)]                      # ★第 7 組 ＝ 六欄制放不下的那一組
+
+
+def ck(n, ok, d=''):
+    R.append((n, bool(ok)))
+    print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  <- %s' % d) if d else ''))
+    return bool(ok)
+
+
+def freeport():
+    s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
+
+
+def wait_health(base, t=30):
+    for _ in range(t * 2):
+        try:
+            with urllib.request.urlopen(base + '/api/health', timeout=2) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.5)
+    return False
+
+
+def shot(pg, name):
+    SHOT_N[0] += 1
+    p = os.path.join(SHOTS, '%02d_%s.png' % (SHOT_N[0], name))
+    pg.screenshot(path=p, full_page=True)
+    print('     [截圖] %s' % os.path.relpath(p, ROOT).replace('\\', '/'))
+
+
+def login_cookie(base, user):
+    rq = urllib.request.Request(base + '/api/login', method='POST',
+                                headers={'Content-Type': 'application/json'},
+                                data=_j.dumps({'username': user, 'password': PW}).encode())
+    with urllib.request.urlopen(rq) as f:
+        return (f.getheader('Set-Cookie') or '').split(';')[0]
+
+
+def call(base, path, cookie, method='GET', body=None):
+    data = _j.dumps(body).encode() if body is not None else None
+    rq = urllib.request.Request(base + path, method=method, data=data,
+                                headers={'Content-Type': 'application/json', 'Cookie': cookie})
+    try:
+        with urllib.request.urlopen(rq) as f:
+            return f.status, _j.loads(f.read().decode('utf-8'))
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode('utf-8', 'replace')
+        try:
+            return e.code, _j.loads(raw)
+        except Exception:
+            return e.code, {'raw': raw[:200]}
+
+
+def zone_of(base, mid, cookie, zname='裁斷機'):
+    st, j = call(base, '/api/model/%d/ie?eolr=%d&segment=cutting' % (mid, EOLR), cookie)
+    return next((z for z in (j.get('zones') or []) if z.get('zone') == zname), {})
+
+
+def sql(stmt, args=()):
+    c = sqlite3.connect(WORK); c.execute(stmt, args); c.commit(); c.close()
+
+
+def setup():
+    sys.path.insert(0, FB)
+    os.environ['ATLAS_DB'] = WORK
+    import database as db
+    import migrate
+    db.init_db()
+    c = sqlite3.connect(WORK); migrate.apply_all(c, verbose=False); c.commit(); c.close()
+    db.create_user('mgr', '王經理', 'manager', PW)
+    db.create_user('ed', '陳員工', 'data_entry', PW)
+    c = sqlite3.connect(WORK)
+    ed = c.execute("SELECT id FROM sys_users WHERE username='ed'").fetchone()[0]
+    c.close()
+    m = db.create_model('P125-M1', 'P125-SHOE', 'mgr')['model_id']
+    db.add_art_to_model(m, 'P125-ART-1', eolr=EOLR, user='mgr')
+    # ★建**七組** post（manager 的設定動作；D-4 說加第 7 組只是多一列，不動 schema）
+    c = sqlite3.connect(WORK)
+    for i, (nm, lk, _v) in enumerate(POST7, start=1):
+        c.execute('INSERT INTO model_post_op(model_id,segment,zone,seq,name_zh,legacy_key,active)'
+                  ' VALUES(?,?,?,?,?,?,1)', (m, 'cutting', '裁斷機', i, nm, lk))
+    c.commit(); c.close()
+    return db, m, ed
+
+
+def main():
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        print('[X] playwright 不可用：%s' % e); return 2
+    os.makedirs(SHOTS, exist_ok=True)
+    for s in ('', '-shm', '-wal'):
+        try:
+            os.remove(WORK + s)
+        except OSError:
+            pass
+    db, MID, EDID = setup()
+    port = freeport(); base = 'http://127.0.0.1:%d' % port
+    env = dict(os.environ, ATLAS_DB=WORK, ATLAS_PORT=str(port), SKIP_SCHEMA_GUARD='1',
+               PYTHONIOENCODING='utf-8')
+    srv = subprocess.Popen([sys.executable, '-u', 'serve.py'], cwd=FB, env=env,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print('=' * 96)
+    print('PR-125 動態 post 接到畫面層（三步一起）　port %d　EOLR=%d' % (port, EOLR))
+    print('=' * 96)
+    try:
+        ck('P0 隔離 serve.py 起得來（前提自證）', wait_health(base), base)
+        mgr = login_cookie(base, 'mgr')
+        call(base, '/api/model/%d/assign' % MID, mgr, 'POST', {'user_id': EDID})
+        ed = login_cookie(base, 'ed')
+        call(base, '/api/model/%d/ie_row' % MID, ed, 'PUT',
+             {'eolr': EOLR, 'segment': 'cutting', 'zone': '裁斷機', 'seq': 1,
+              'part_name': 'D1', 'layers_per_cut': 4, 'qty_per_pair': 12,
+              'cut_per_hour': 300, 'interlock_cut': 1, 'actual_operators': 2})
+
+        # ═══ ① 後端：post_fields 走動態清單 ═══════════════════════════════════
+        print('\n-- ① 後端 post_fields 改讀 model_post_ops() --')
+        zc = zone_of(base, MID, ed)
+        pf = zc.get('post_fields') or []
+        ck('B-1 ★★後端回的 post 清單 ＝ **七組**（先前固定六組，第 7 組結構上不存在）',
+           len(pf) == 7, '實得 %d 組：%s' % (len(pf), [p.get('label') for p in pf]))
+        ck('B-2 ★清單標明來源是 `dynamic`（不是靜態六欄那條路）',
+           zc.get('post_source') == 'dynamic', 'post_source=%r' % zc.get('post_source'))
+        ck('B-3 ★前 6 組沿用 `legacy_key`（既有畫面/測試/存檔路徑零影響）',
+           [p['key'] for p in pf[:6]] == [lk for _, lk, _v in POST7[:6]],
+           '實得 %s' % [p['key'] for p in pf[:6]])
+        k7 = pf[6]['key'] if len(pf) > 6 else None
+        ck('B-4 ★★第 7 組沒有舊欄可放 → key 用 `op<id>`（六欄制**結構上**放不下的那一組）',
+           bool(k7) and k7.startswith('op') and pf[6]['op_id'],
+           '第 7 組 key=%r op_id=%r label=%r'
+           % (k7, pf[6].get('op_id') if len(pf) > 6 else None,
+              pf[6].get('label') if len(pf) > 6 else None))
+
+        with sync_playwright() as pw:
+            br = pw.chromium.launch()
+            ctx = br.new_context(viewport={'width': 1600, 'height': 1000})
+            pg = ctx.new_page()
+            errs = []
+            pg.on('pageerror', lambda e: errs.append(str(e)))
+            pg.goto(base + '/login', wait_until='domcontentloaded')
+            pg.locator('#username').fill('ed'); pg.locator('#password').fill(PW)
+            pg.click('button[type=submit]'); pg.wait_for_timeout(1200)
+            URL = base + '/ie-edit?model_id=%d&eolr=%d&segment=cutting' % (MID, EOLR)
+            pg.goto(URL, wait_until='networkidle'); pg.wait_for_timeout(1400)
+            Z = 'table.zt[data-zone="裁斷機"] '
+
+            # ═══ ② 前端：畫面真的畫出七組 ══════════════════════════════════
+            print('\n-- ② 前端：畫面畫出七組 --')
+            n_grp = pg.locator(Z + 'thead tr.hdr1 th[data-ph1]').count()
+            labels = pg.eval_on_selector_all(
+                Z + 'thead tr.hdr1 th[data-ph1]',
+                "els=>els.map(e=>e.textContent.replace(/\\s+/g,' ').trim())")
+            ck('F-1 ★★★畫面畫出 **7 組** post 欄群（紅向②：第 7 組畫不出來 → 這一條必紅）',
+               n_grp == 7, '實得 %d 組：%s' % (n_grp, labels))
+            ck('F-2 ★★第 7 組「%s」真的在畫面上（六欄制時它連格子都沒有）' % POST7[6][0],
+               POST7[6][0] in labels, '實得 %s' % labels)
+            n_cols = pg.locator(Z + 'thead tr.hdr2 th').count()
+            ck('F-3 ★欄數契約：1(序號) ＋ 10(裁斷機欄) ＋ 7×3 ＝ 32',
+               n_cols == 1 + 10 + 7 * 3, '實得 %d 欄' % n_cols)
+            pg.evaluate("()=>expandAllPosts('裁斷機',true)"); pg.wait_for_timeout(300)
+            has7 = pg.locator(Z + 'tbody tr[data-seq="1"] input.ps-' + k7).count()
+            ck('F-4 ★★第 7 組**填得進去**：`input.ps-%s` 在該列上存在且可編輯' % k7,
+               has7 == 1 and pg.locator(Z + 'tbody tr[data-seq="1"] input.ps-'
+                                        + k7).is_editable(),
+               '實得 %d 個輸入格' % has7)
+            shot(pg, '畫面畫出七組post')
+
+            # ═══ ③ 存檔：各填一組 → 存 → 重開值還在 ═══════════════════════
+            print('\n-- ③ 各填一組 → 存 → 重開值還在 --')
+            for (nm, lk, v) in POST7:
+                key = lk or k7
+                el = pg.locator(Z + 'tbody tr[data-seq="1"] input.ps-' + key)
+                el.click(); el.press('Control+a'); el.press_sequentially(str(v), delay=8)
+            ac7 = pg.locator(Z + 'tbody tr[data-seq="1"] input.pa-' + k7)
+            ac7.click(); ac7.press_sequentially('1.5', delay=10)
+            pg.wait_for_timeout(250)
+            posted = []
+            pg.on('request', lambda rq: posted.append(rq.post_data or '')
+                  if rq.method == 'POST' and rq.url.endswith('/ie_rows') else None)
+            pg.click('#btn-save'); pg.wait_for_timeout(1800)
+            msg = pg.locator('#msg').inner_text()
+            ck('S-1 ★存檔成功（畫面回報）', '已儲存' in msg, '#msg %r' % msg)
+            ck('S-2 ★★送出的 body 裡有 `post_values`（＝走長表那條路，不是六欄）',
+               posted and '"post_values"' in posted[0] and '"op_id"' in posted[0],
+               'body 片段 %r' % (posted[0][:180] if posted else None))
+            # 重開頁
+            pg.goto(URL, wait_until='networkidle'); pg.wait_for_timeout(1400)
+            pg.evaluate("()=>expandAllPosts('裁斷機',true)"); pg.wait_for_timeout(300)
+            back = {}
+            for (nm, lk, v) in POST7:
+                key = lk or k7
+                back[nm] = pg.locator(Z + 'tbody tr[data-seq="1"] input.ps-' + key).input_value()
+            bad = [(nm, back[nm], v) for (nm, lk, v) in POST7
+                   if abs(float(back[nm] or -1) - v) > 1e-9]
+            ck('S-3 ★★★重開頁後**七組的值全部還在**（逐組比，不是抽樣）',
+               not bad, '對上 %d 組／對不上 %s' % (7 - len(bad), bad or '無'))
+            v_ac7 = pg.locator(Z + 'tbody tr[data-seq="1"] input.pa-' + k7).input_value()
+            ck('S-4 ★第 7 組的**實際人數**也存得回來 ＝ 1.5（M032 那一欄在新路上沒漏）',
+               abs(float(v_ac7 or -1) - 1.5) < 1e-9, '實得 %r' % v_ac7)
+            shot(pg, '重開後七組值還在')
+
+            # ═══ 後端 Σ 與畫面一致 ═════════════════════════════════════════
+            print('\n-- 後端 Σ 與畫面一致 --')
+            zc2 = zone_of(base, MID, ed)
+            exp_sec = 36.0 + sum(v for _n, _k, v in POST7)      # D1 標時 36 ＋ 七組
+            scr_sec = pg.locator('span[data-zone-sec="裁斷機"]').inner_text()
+            scr_th = pg.locator('td[data-zone-th="裁斷機"]').inner_text()
+            ck('Σ-1 ★★後端分區 IE 秒 ＝ 36 ＋ 七組 Σ%d ＝ %.1f（第 7 組**有進**小計）'
+               % (sum(v for _n, _k, v in POST7), exp_sec),
+               abs((zc2.get('zone_ie_sec') or 0) - exp_sec) < 1e-6,
+               '後端實得 %r' % zc2.get('zone_ie_sec'))
+            # ★理論人數 ＝ 分區 IE 秒 ÷ (3600÷EOLR)。**這裡沒有水蜘蛛列**
+            #   （`actual_operators=2` 是 D1 的實際人數，不是理論人數）——
+            #   第一版把水蜘蛛那 +2 也加進來，是我算錯，不是畫面錯。
+            ck('Σ-2 ★★★畫面分區小計 ＝ 後端（**畫面填的與庫裡存的對得起來** ← 紅向①的正面）',
+               abs(float(scr_sec) - exp_sec) < 1e-4
+               and abs(float(scr_th) - exp_sec / DIV) < 1e-4
+               and abs((zc2.get('zone_theory') or 0) - exp_sec / DIV) < 1e-6,
+               '畫面 IE秒 %s／理論 %s vs 後端 %.4f／%.6f（側算 %.6f）'
+               % (scr_sec, scr_th, zc2.get('zone_ie_sec'), zc2.get('zone_theory'),
+                  exp_sec / DIV))
+            ck('Z 全程 0 個 JS 例外', not errs, '實得 %d 個：%s' % (len(errs), errs[:2]))
+
+            # ═══ 紅向① 只改前端不改後端 → 兩邊對不起來 ═════════════════════
+            print('\n-- 紅向①：只改前端不改後端（值寫進舊六欄，畫面讀長表）--')
+            # 模擬「② 做了、③ 沒做」：把第 6 組的值用**舊六欄**那條路直接寫進去
+            st_l, _ = call(base, '/api/model/%d/ie_row' % MID, ed, 'PUT',
+                           {'eolr': EOLR, 'segment': 'cutting', 'zone': '裁斷機', 'seq': 1,
+                            'post_edge_std': 999})
+            pg.goto(URL, wait_until='networkidle'); pg.wait_for_timeout(1300)
+            pg.evaluate("()=>expandAllPosts('裁斷機',true)"); pg.wait_for_timeout(250)
+            shown = pg.locator(Z + 'tbody tr[data-seq="1"] input.ps-post_edge').input_value()
+            zc3 = zone_of(base, MID, ed)
+            c = sqlite3.connect(WORK)
+            raw6 = c.execute("SELECT post_edge_std FROM model_ie_process WHERE model_id=? "
+                             "AND eolr=? AND zone='裁斷機' AND seq=1",
+                             (MID, EOLR)).fetchone()[0]
+            c.close()
+            ck('R-1 ★★紅向①實證：走**舊六欄**寫進去的 999 **不會**出現在畫面上'
+               '（畫面讀的是長表）—— 這就是「只改前端不改後端」會發生的事',
+               abs(float(shown or -1) - 20.0) < 1e-9 and float(raw6 or 0) == 999.0,
+               '庫裡舊欄 post_edge_std=%r／畫面顯示 %r（長表的值 20）' % (raw6, shown))
+            ck('R-2 ★★紅向①實證：小計也**沒有**被那 999 污染（口徑只認一條路）',
+               abs((zc3.get('zone_ie_sec') or 0) - exp_sec) < 1e-6,
+               '分區 IE 秒仍是 %r（不是 %.1f）' % (zc3.get('zone_ie_sec'), exp_sec + 979))
+
+            # ═══ 紅向② 第 7 組畫不出來 → 必紅 ══════════════════════════════
+            print('\n-- 紅向②：停用第 7 組 → 畫面必須掉回六組 --')
+            sql("UPDATE model_post_op SET active=0 WHERE model_id=? AND zone='裁斷機' "
+                "AND seq=7", (MID,))
+            pg.goto(URL, wait_until='networkidle'); pg.wait_for_timeout(1300)
+            n6 = pg.locator(Z + 'thead tr.hdr1 th[data-ph1]').count()
+            ck('R-3 ★★紅向②實證：停用第 7 組 → 畫面**當場掉到 6 組**'
+               '（F-1 那一條在這個狀態下必紅 ＝ 它真的在測第 7 組）',
+               n6 == 6, '實得 %d 組' % n6)
+            sql("UPDATE model_post_op SET active=1 WHERE model_id=? AND zone='裁斷機' "
+                "AND seq=7", (MID,))
+            pg.goto(URL, wait_until='networkidle'); pg.wait_for_timeout(1300)
+            ck('R-4 ★還原後回到 7 組（證明上一條不是永遠紅）',
+               pg.locator(Z + 'thead tr.hdr1 th[data-ph1]').count() == 7,
+               '實得 %d 組' % pg.locator(Z + 'thead tr.hdr1 th[data-ph1]').count())
+            br.close()
+
+    finally:
+        try:
+            srv.terminate(); srv.wait(timeout=10)
+        except Exception:
+            try:
+                srv.kill()
+            except Exception:
+                pass
+        for s in ('', '-shm', '-wal'):
+            try:
+                os.remove(WORK + s)
+            except OSError:
+                pass
+
+    g = sum(1 for _, o in R if o)
+    b = len(R) - g
+    print('\n' + '=' * 96)
+    print('PR-125 動態 post 畫面層： %d 綠 / %d 紅' % (g, b))
+    for n, o in R:
+        if not o:
+            print('   [紅] %s' % n)
+    print('=' * 96)
+    return 0 if b == 0 else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

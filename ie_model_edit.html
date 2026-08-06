@@ -179,6 +179,8 @@ let SEG=qs.get('segment')||'cutting';
 let SHEET=null;
 // ★7-4 併發：{分區: {道序號: row_version}}，由 load() 於進頁時建立（見該函式）。
 let ROW_VER={};
+// ★PR-125：{分區: {post key: {id,label}}} —— 只有**動態長表**的組才有，舊六欄的組不在裡面。
+let POST_OP={};
 // ★R11：鎖定版旗標。**只當顯示用** —— 真正的閘在後端（upsert/delete 各一道），
 //   前端灰底繞得過去，後端擋不擋才是「凍結」的定義。
 let LOCKED=false;
@@ -209,9 +211,17 @@ async function load(){
     //   存檔時原樣送回；後端比對不上 ＝ 在你編輯的期間有別人存過 → 擋下，
     //   不讓你安靜地覆蓋掉同事的東西。★每次 load() 都重建，不累積舊戳。
     ROW_VER={};
+    // ★★PR-125：這個分區的 post 清單是**動態長表**還是舊六欄？
+    //   動態的每一組帶 `op_id` → 存檔要走 `post_values` 寫 `model_ie_post_value`；
+    //   舊六欄沒有 op_id → 維持送 `<key>_std` / `<key>_act` 那六個固定欄。
+    //   ★兩條路的 **key 是同一個字串**（前 6 組沿用 `post_marking` 等 legacy_key），
+    //     ∴ 版面完全不必知道自己在哪一條路上；差別只在存檔時往哪裡送。
+    POST_OP={};
     (sheet.zones||[]).forEach(z=>{
       ROW_VER[z.zone]={};
       (z.rows||[]).forEach(r=>{ if(r.row_version) ROW_VER[z.zone][r.seq]=r.row_version; });
+      POST_OP[z.zone]={};
+      (z.post_fields||[]).forEach(p=>{ if(p.op_id) POST_OP[z.zone][p.key]={id:p.op_id,label:p.label}; });
     });
     $('divnote').textContent='（除數 3600÷'+EOLR+' = '+sheet.divisor+'）';
     // ★F-073：IE 表不再有生産目標欄，故也不再有「為什麼是 —」的狀態說明
@@ -790,18 +800,27 @@ async function saveAll(){
       row[SRC[cls]]=val;
       if(val!=='') any=true;
     });
-    tr.querySelectorAll('input[class^="ps-"]').forEach(inp=>{
+    // ★★PR-125：動態組（有 op_id）走 `post_values` 寫長表；舊六欄維持 `<key>_std/_act`。
+    //   ★**同一組的 std 與 act 一定一起送**，否則長表會出現「只更新了一半」的格子。
+    const opmap=POST_OP[z]||{};
+    const pvs={};
+    const takePost=(inp, which)=>{
+      const key=inp.className.slice(3);
       const val=(inp.value||'').trim();
-      row[inp.className.slice(3)+'_std']=val;
       if(val!=='') any=true;
-    });
+      if(opmap[key]){
+        pvs[key]=pvs[key]||{op_id:opmap[key].id,label:opmap[key].label,std:'',act:''};
+        pvs[key][which]=val;
+      }else{
+        row[key+'_'+(which==='std'?'std':'act')]=val;
+      }
+    };
+    tr.querySelectorAll('input[class^="ps-"]').forEach(inp=>takePost(inp,'std'));
     // ★M032：post 工序的實際人數（源頭／人工可調欄）也要送出。
     //   漏送 → 員工填得進去、按存檔不報錯、重載卻不見了（靜默失敗，F-035 踩過同一個坑）。
-    tr.querySelectorAll('input[class^="pa-"]').forEach(inp=>{
-      const val=(inp.value||'').trim();
-      row[inp.className.slice(3)+'_act']=val;
-      if(val!=='') any=true;
-    });
+    tr.querySelectorAll('input[class^="pa-"]').forEach(inp=>takePost(inp,'act'));
+    const pvList=Object.keys(pvs).map(k=>pvs[k]);
+    if(pvList.length) row.post_values=pvList;
     if(!any) return;                                     // 整列空白就不送
     // ★★劇本 7-4 併發：把**進頁時讀到的**內容版本戳原樣送回去。
     //   後端比對不上 ＝ 你在編輯的期間有別人存過 → 擋下（HTTP 409），

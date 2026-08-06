@@ -7,10 +7,15 @@
 ```
 QUEUE_STATE=RUNNING
 QUEUE_NAME=隊列 2〜7（Jim 2026-08-06 令；分區定版 18／驗收 14／凍結 4）
-ITEM=4 I-UI 介面層（IE_UI_SPEC.md）
-STATUS=DONE-WITH-GAP           # ★test_iui_layout.py 26 綠 / 0 紅 exit 0；缺口＝PR-125（post_fields 仍靜態六組）
-EVIDENCE_SHA=cfc3ec4                # 本項 commit（leak gate 5/5 exit 0；ls-remote 逐字元複驗）
+ITEM=4b PR-125 動態 post 接畫面層（三步一起）
+STATUS=DONE                    # ★test_pr125_dynamic_post.py 20 綠 / 0 紅 exit 0；隊列4 的缺口已結案
+EVIDENCE_SHA=<Q4b>                  # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
 NEXT_ITEM=5 I-B1 越文（欄位標題/按鈕/對話框/錯誤訊息/分區名/process_name_vi/machine_type.name_vi；無 vi 降級顯示 zh 並標示）
+Q4B_DONE=①post_fields 讀 model_post_ops()+op_id+post_source ②key：前6組沿用legacy_key、新組op<id>
+         ③saveAll 送 post_values → 寫 model_ie_post_value（同一交易）
+         畫面七組·第7組 op7『强式片皮』填得進存得回·欄數32·分區436.0兩邊一致
+         紅向①舊六欄寫999→畫面仍20小計仍436 ②停用第7組→畫面掉6組→還原回7組
+RULINGS_LANDED2=PR-124 轉正式（必填以實作實際有的欄為準）／PR-125 結案 → 地基 F-139
 Q4_DONE=§七-1 主計算區不橫捲(最右欄940px≤容器1568px,整表1892px)
         §七-2 捲到底後 序號x=0 部件名稱x=40 仍整格可見(材料類別右緣−477已捲出,前提自證)
         §七-3 post 收合徽章「工序名+標時」有值才顯示,點開三欄理論唯讀
