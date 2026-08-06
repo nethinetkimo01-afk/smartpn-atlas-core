@@ -289,8 +289,17 @@ def main():
 
             # ════ f. 「不一定都有」════
             print('\n── f.「不一定都有」：沒有的 post 組根本不畫 ──')
-            exp_posts = {'裁斷機': 6, '裁斷手工': 0, 'ATOM': 0, 'EMMA': 0,
-                         'Laser': 0, 'YINGHUI': 2, '移印': 0, '轉印': 0}
+            # ★★F-132（Jim 2026-08-06）：本字典先前**寫死**且把 `EMMA` 記成 0 組 ——
+            #   那是 R25 說的「手寫快照會腐爛」，而且它**把一個真缺陷固化成了期望值**：
+            #   真形狀庫實得 EMMA **20 列 post 有值**（skiving4／attach8／edge8／heat4），
+            #   卻因為 EMMA 掛 `type C`（`post_fields_of('C')` ＝ `[]`）而一欄都不畫。
+            #   斷言寫 0 → 這個「資料在、畫面沒有」的缺陷**永遠不會被判紅**。
+            # ★改成**從系統定版機械取得**：`post_fields_of(CUTTING_ZONE_TYPE[zone])`。
+            #   分區的 type 怎麼變，期望值就怎麼變；**判準不放寬**（仍是逐分區數、
+            #   數量必須完全相符，少一組多一組照樣紅），變的只是「該有幾組」的來源
+            #   —— 從我手打的數字換成系統的權威定義。
+            exp_posts = {zn: len(_dbmod.post_fields_of(_dbmod.CUTTING_ZONE_TYPE.get(zn, 'A')))
+                         for zn in _dbmod.CUTTING_ZONES_SPEC}
             for zn, want in exp_posts.items():
                 # ★組數要從**表頭**數（每組 2 個 th：標時 + 理論人數），不能跨列數 input
                 #   ——那會把「有幾列」乘進去（我第一版數到 12 ＝ 2 列 × 6 組）。
