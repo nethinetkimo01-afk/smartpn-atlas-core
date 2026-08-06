@@ -1,4 +1,4 @@
-# QUEUE_STATE — Q-A 隊列狀態（機器可讀 + 人可讀）
+﻿# QUEUE_STATE — Q-A 隊列狀態（機器可讀 + 人可讀）
 
 > **用途**：續跑機制的單一狀態源。每完成一項就更新這一份。
 > **狀態標記**：`QUEUE_STATE=RUNNING` / `QUEUE_STATE=QUEUE_DONE`。
@@ -6,16 +6,20 @@
 
 ```
 QUEUE_STATE=RUNNING
-QUEUE_NAME=差異表修復隊列（中樞 2026-08-05 裁定；接續隊列 I）
-ITEM=T-1（一組數據建滿實測，七幕）
-STATUS=PARTIAL                 # ★據實記：幕一/二完成、幕三/五既有測試大部分涵蓋、幕四/六/七有缺口
-EVIDENCE_SHA=<T1a+F128>             # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
-NEXT_ITEM=T-1 剩餘幕次（先跑 IE_TEST_SCENARIO.md 的「七幕 vs 既有測試對照表」，缺的才補，不重造）
+QUEUE_NAME=隊列 2〜7（Jim 2026-08-06 令；分區定版 18／驗收 14／凍結 4）
+ITEM=2 幕二期望值重算 → 重跑 test_t1_full_fill
+STATUS=DONE                    # ★32 綠 / 0 紅 exit 0（改前 13 綠 / 8 紅 exit 1）
+EVIDENCE_SHA=<Q2>                   # 本項 commit（leak gate 獨立判 exit code；ls-remote 逐字元複驗）
+NEXT_ITEM=3 補斷言七條（幕一1-7／幕四裁斷機兩步鏈／幕五5-5／幕七7-2〜7-5，7-5 本分支實作不引用編制表線）
 BLOCKED_BY=—
-T1_ACTS=幕一✅21綠/0紅 幕二✅(守恆三式差0.00e+00；總標時841.86未建出→PR-118)
-        幕三🔶test_c007c_role_journeys 55/0 大部分涵蓋 幕四🔶缺同材共裁兩步鏈真點聯動
+T1_ACTS=幕一✅18分區逐道照劇本建滿(驗收14+凍結4) 幕二✅守恆三式差0.00e+00、逐道19/19、STF除數18.947368
+        幕三🔶test_c007c_role_journeys 55/0 大部分涵蓋 幕四🔶待補裁斷機兩步鏈真點聯動(同材共裁那條隨F-131作廢)
         幕五🔶test_r11_lock_flow 33/0 大部分涵蓋 幕六⬜無既有測試(編制表線全停)
-        幕七🔶已做5條(空值/除0/cp950/未知分區/第7組)，缺重複/併發/超長
+        幕七🔶已做5條(空值/除0/cp950/未知分區/第7組)，待補7-2〜7-5
+T1_NUMBERS=裁斷571.1/21.036666667 針車99.16/5.305333333 成型49.5/3.65 STF110.0/8.805555556
+           CSA_MP=29.992 C2B_MP=38.797555556 PPH=3.0930 四段Σ標時=829.76(不列驗收，F-130裁定3)
+           ★裁斷採571.1不是口述的563.2：劇本:45「380(post七組)」是**六組**加總(漏涂边20)，
+             根因與F-124「差7.9」同一件事 → PR-121／F-137，待中樞複核
 QUEUE_ORDER=D-1✅→D-2✅→D-5+D-6✅→F-124+F-125✅→D-3✅→D-4✅→T-1 一組數據建滿實測(七幕)→I-B1 越文(zh/en/vi)→I-G 截圖→I-H 出包
 M_ALLOCATED=M035               # ★R19 跨全 remote 分支盤點：最大 M034（mp-on-model-fill 與 bianzhi-line 的 M034 已確認是同一支、非撞號），M035 全庫 0 命中
 D3_EVIDENCE=test_d3_gongcai_zone.py 12綠/0紅 exit0；紅向 7綠/5紅→還原12/0（sha256 逐位元同）；
@@ -25,7 +29,12 @@ D4_EVIDENCE=test_d4_post_dynamic.py 15綠/0紅 exit0（隔離臨時庫，不碰�
             ③故意+0.001→逐格bit比對判紅1格、還原回0格 ④遷移後實得['烘鞋垫','轉印鞋垫'] ⑤兩分區清單不相交；
             前提斷言 P-2 真的建出7組；P-0 M號唯一 31支/相異31
 ZERO_REGRESS=f047_post_ops 25/0・m032 19/0・correctness_gate 44/0・editor_manual_input 79/0・
-             c007c_system_flow 25/0・foundation_lock_audit 少的條目0・d1_failloud 7/0・d3_gongcai 12/0（全部 exit 0）
+             c007c_system_flow 25/0・foundation_lock_audit 少的條目0・d1_failloud 7/0（全部 exit 0；
+             ★d3_gongcai 已隨 F-131 移除，不要再找它）
+Q2_REDPROOF=①database.py 把 同材共裁 加回 CUTTING_ZONE_TYPE → T1-3 當場轉紅（31/1 exit1），
+            git checkout 還原後 sha256 逐位元相同（120252BD…11B8D）②測試檔 EOLR_STF 190→120
+            → T2-5 轉紅（30/2）；★教訓：未 commit 的改寫**不可用 git checkout -- 還原**，
+            它會把檔案倒回 HEAD 的舊版（本輪踩過一次，已重寫回來）
 BLOCKED_ITEMS=—                # ★中樞 2026-08-05 解鎖：I-G 完成後【不停下等中樞審】直接執行 I-H；
                                #   包內 README 須寫明「截圖未經中樞審查」並附截圖清單。授權入帳＝PENDING_RULINGS PR-114
 OTHER_LINE=D:\smartpn-wt-bianzhi（編制表線 **維持全停，本線不接任何編制表工作**）
@@ -35,15 +44,15 @@ PORTS_ALLOWED=5010,5797,5798      # ★本 session 不得碰 5020
 PACKDRILL_EXPECT=87            # ★QA7 的數字，I-14 必須**重跑**，不得沿用
 BF_EXPECT=47                   # ★同上
 BRANCH=mp-on-model-fill
-RESUME_SHA=e4ec756             # 本輪接手點（ls-remote 已複驗逐字元一致）
-EXIT_SHA=4a3a23b               # 本輪出口（同上複驗）；★別信這行，接手時當場跑 ls-remote 對
+RESUME_SHA=3a21e2d             # 本輪接手點（當場 rev-parse HEAD vs ls-remote 逐字元一致，已複驗）
+EXIT_SHA=<Q2>                  # 本輪出口；★別信這行，接手時當場跑 ls-remote 對（R25）
 WORKTREE=D:\smartpn-mp-model-wt
 TEMP_WORKTREE=D:\smartpn-mp-bisect-wt   # ★仍在。本輪【未刪】：它有 2 個未提交的截圖改動
                                #   （非本輪產生），remove 要 --force 會丟掉它們。
                                #   HEAD ca14483 已含在 mp-on-model-fill 與 bianzhi-line → 不會遺失 commit。
                                #   要刪請先確認那兩個截圖不要了。本輪另建的 verify_e4ec756 臨時樹【已清】。
 OTHER_LINE=D:\smartpn-wt-bianzhi（bianzhi-line，另一個 session 在跑）— 不殺不等不碰
-UPDATED=2026-08-05
+UPDATED=2026-08-06
 GATE=G-6                       # 129 這條線；Q7/Q8 是編制表的 G-2/G-3
 ```
 

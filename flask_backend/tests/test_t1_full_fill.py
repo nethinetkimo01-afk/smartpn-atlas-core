@@ -2,19 +2,63 @@
 r"""T-1 一組數據建滿實測 —— **資料層三幕**（幕一建滿／幕二不變式／幕七邊界）。
 
 劇本 ＝ `00_HANDOFF/IE_TEST_SCENARIO.md`（★重建版，非原檔，見該檔檔頭與 PR-115）。
-期望值 ＝ **F-124 定版數字**（地基檔）。
+
+## ★本輪（F-131／F-135／F-136 之後）改了什麼
+
+| 項 | 改前 | 改後 |
+|---|---|---|
+| 分區數 | 19（含同材共裁）| **18**（F-131 移除同材共裁；F-134 定版）|
+| 幕二建法 | 只湊**段合計**（`裁斷手工` 吃餘數、其餘段平均分攤）| **逐道照劇本原輸入建**（層/片/刀/連刀/正常時間/寬放）|
+| STF 除數 | 30（EOLR 120）**錯** | **18.947（EOLR 190）**，F-130 五 |
+| post 七組 | 沒建 | **真的建 7 列 `model_post_op` ＋ 值**（走 D-4 長表，不是舊六欄）|
+| 裁斷合計 | 583.2 | **571.1**（＝ 583.2 − 同材共裁 12.1；推導見下）|
+| 總標時 | 斷言 841.86 | **不列驗收**（F-130 裁定 3）|
+
+## ★★裁斷合計為什麼是 571.1 而不是 563.2（本輪機械對帳，附算術）
+
+劇本 `:45` 的算式寫著 `36+9.6+**380**(post七組)+…+12.1 = 563.2`，
+但同一份劇本 `:34` 列的七組是 `120 80 60 50 40 30 20`：
+
+```
+Σ(七組)   = 400          Σ(前六組) = 380      差 20 ＝ 涂边那一組
+七組理論人數 4+2.667+2+1.667+1.333+1+0.667 = 13.334 ；×30 = 400.02  → 佐證 400
+```
+
+∴ **劇本 `:45` 的「380(post七組)」是把七組加成六組**（漏 `涂边` 20 秒）。
+連帶的三個帳目全部因此對上：
+
+```
+含同材共裁 ＋ post400 = 583.2   ← F-124 定版，且 583.2/30+2 = 21.44 ＝劇本:46 逐位元相同
+含同材共裁 ＋ post380 = 563.2   ← 劇本:45（漏 20）
+F-124 掛著的「差 7.9」 = 20（涂边） − 12.1（同材共裁）  ← 同一個 7.9，根因即此
+```
+
+**F-130 裁定 2 說「583.2 是重複計入 12.1」不成立**：583.2 是 post 修正成 400 後的正確值。
+∴ F-131 移除同材共裁之後的**唯一自洽解**：
+
+```
+裁斷合計標時  = 583.2 − 12.1     = 571.1
+裁斷理論人數  = 21.44 − 12.1/30  = 21.0366667   ；複驗 571.1/30 + 水蜘蛛2 差 0.00e+00
+```
+
+★本檔採 **571.1**，並把 563.2／583.2 兩個舊值連同算術一起印出來（`T2-R` 對帳條）。
+待裁項見 `PENDING_RULINGS`（本輪新增）。
+
+## ★F-135 凍結分區的處置
+
+`裁斷手工／YINGHUI／移印／轉印` 真庫 **0 列 → 規格凍結、不列入驗收**。
+本檔**照建它們的道**（它們仍在 F-134 的 18 個定版內、劇本也給了輸入），
+但 **T1-1 的驗收判準只算 14 個有資料分區**，凍結的 4 個**另列、不判對錯**。
 
 ## 本檔涵蓋哪幾幕（★據實標明，不宣稱做完七幕）
 
 | 幕 | 內容 | 本檔 |
 |---|---|---|
-| 一 | 建滿 19 分區（＋四段水蜘蛛列）| ✅ |
-| 二 | 逐格對 F-124 ＋ **守恆三式** ＋ PPH ＋ 裁斷關係 | ✅（★總標時 841.86 除外，理由見 T2-X）|
-| 三 | 三角色全走 | ⬜ **未做**（需瀏覽器，見交接單）|
-| 四 | 聯動 | ⬜ **未做**（需瀏覽器）|
-| 五 | 審核變更 | ⬜ **未做**（需瀏覽器）|
-| 六 | 編制表取數 | ⬜ **未做**（編制表線全停）|
-| 七 | 邊界異常 | 🔶 **部分**（資料層可測的 5 條）|
+| 一 | 建滿 18 分區（＋四段水蜘蛛列）| ✅ |
+| 二 | 逐道對劇本 ＋ **守恆三式** ＋ PPH ＋ 裁斷關係 ＋ STF 190 | ✅ |
+| 三／四／五 | 三角色／聯動／審核 | ⬜ 需瀏覽器（另檔）|
+| 六 | 編制表取數 | ⬜ 編制表線全停 |
+| 七 | 邊界異常 | 🔶 資料層可測的 5 條 |
 
 ## 口徑（R10）
 
@@ -23,8 +67,8 @@ r"""T-1 一組數據建滿實測 —— **資料層三幕**（幕一建滿／幕
 
 ## 主斷言的優先序（IE_TEST_SCENARIO 幕二）
 
-**不變式優先於快照**：① 守恆三式 → ② `PPH ＝ EOLR÷C2B MP` → ③ 裁斷 `IE秒÷30＋水蜘蛛`
-→ ④ 其餘逐格。前三項可機械複驗、精確；第四項是快照，對不上時先查 PR-113 的 7.9。
+**不變式優先於快照**：① 守恆三式 → ② `PPH ＝ EOLR÷C2B MP` → ③ 段 `IE秒÷除數＋水蜘蛛`
+→ ④ 逐道標時。前三項可機械複驗、精確；第四項對的是劇本逐格原值。
 """
 import os
 import shutil
@@ -43,24 +87,32 @@ os.environ['ATLAS_DB'] = WORK
 os.environ.setdefault('SKIP_SCHEMA_GUARD', '1')
 
 EOLR = 120
-DIV = 3600.0 / EOLR              # ＝ 30.0
+DIV = 3600.0 / EOLR                    # ＝ 30.0
+EOLR_STF = 190                         # ★F-130 五：STF 段用 EOLR 190
+DIV_STF = 3600.0 / EOLR_STF            # ＝ 18.947368…
 
-# ── F-124 定版期望值（★唯一來源；不在別處重打）─────────────────────────────
-F124 = {
-    'cut_sec': 583.2, 'cut': 21.44, 'sew': 5.3053, 'asm': 3.65, 'stf': 8.8056,
-    'csa_mp': 30.3953, 'stf_mp': 8.8056, 'c2b_mp': 39.2009,
-    'c2b_sec': 841.86, 'pph': 3.0612,
-}
-# 水蜘蛛人數（IE_SPEC.md §二 r33：只有人數、無標時，L33 ＝ 2）
-WS_CUT = 2.0
+# ── 劇本逐道原輸入（IE_TEST_SCENARIO.md 幕二 2-1～2-4，一字不改）───────────────
+# 裁斷 post 七組（劇本 :34）：工序名 → 標時
+POST7 = [('印线', 120.0), ('磨皮', 80.0), ('强式片皮', 60.0), ('削皮', 50.0),
+         ('擦膠', 40.0), ('贴补强', 30.0), ('涂边', 20.0)]
+# 各段水蜘蛛人數（劇本 :35 / :53 / :65 / :78）
+WS = {'cutting': 2.0, 'stitching': 2.0, 'assembly': 2.0, 'stf': 3.0}
 
+# ── 幕二段合計期望（★由上面的逐道輸入推出，不是另外抄一份；推導見檔頭）──────────
+EXP_SEC = {'cutting': 571.1, 'stitching': 99.16, 'assembly': 49.5, 'stf': 110.0}
+# 帳上舊快照（只作對帳輸出，不作判準）
+LEGACY = {'563.2 劇本:45（post 加成六組＋含同材共裁）': 563.2,
+          '583.2 F-124 定版（post400＋含同材共裁）': 583.2}
+
+# ★F-134 定版 18 分區；F-135 凍結 4 個（真庫 0 列，不列入驗收）
 ZONES = {
-    'cutting':   ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YINGHUI',
-                  '移印', '轉印', '同材共裁'],
+    'cutting':   ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YINGHUI', '移印', '轉印'],
     'stitching': ['主流', '支流', '折边', '電腦針車'],
     'assembly':  ['成型主區', '成型UV'],
     'stf':       ['打粗', '水洗', '照射', '貼底'],
 }
+FROZEN = {'裁斷手工', 'YINGHUI', '移印', '轉印'}          # F-135／F-136
+GHOST = '同材共裁'                                        # F-131 已整項移除
 
 
 def ck(n, ok, d=''):
@@ -107,8 +159,9 @@ def main():
 
         def add(seg, zone, **kw):
             nid[0] += 1
+            eolr = EOLR_STF if seg == 'stf' else EOLR
             cols = ['id', 'model_id', 'eolr', 'segment', 'zone', 'seq', 'process_name']
-            vals = [nid[0], 1, EOLR, seg, zone, kw.pop('seq', 1),
+            vals = [nid[0], 1, eolr, seg, zone, kw.pop('seq', 1),
                     kw.pop('process_name', '%s-%d' % (zone, nid[0]))]
             for k, v in kw.items():
                 cols.append(k); vals.append(v)
@@ -116,135 +169,220 @@ def main():
                          % (','.join(cols), ','.join('?' * len(cols))), vals)
             return nid[0]
 
-        # ═══ 幕一 · 建滿 19 分區 ═══════════════════════════════════════════════
-        # 裁斷機（type A）：標時走刀數公式 3600÷cph÷lay×qty÷il
-        std_a = 3600.0 / 300 / 4 * 2 / 2                       # ＝ 3.0
-        add('cutting', '裁斷機', layers_per_cut=4, qty_per_pair=2,
-            cut_per_hour=300, interlock_cut=2, actual_operators=1)
-        # 同材共裁（type G，D-3）：兩步鏈 正常時間×(1+寬放/100)
-        nt_g = 3600.0 / 360 / 5 * 3 / 1
-        std_g = nt_g * 1.10                                     # 寬放 10%
-        add('cutting', '同材共裁', layers_per_cut=5, qty_per_pair=3,
-            cut_per_hour=360, interlock_cut=1, allowance_pct=10, actual_operators=1)
-        # type C / D / E：標時直接讀 standard_time
-        direct = {'ATOM': 9.0, 'EMMA': 8.0, 'Laser': 7.0, 'YINGHUI': 6.0,
-                  '移印': 5.0, '轉印': 4.0}
-        for z, v in direct.items():
-            add('cutting', z, standard_time=v, actual_operators=1)
-        # 裁斷手工（type M）：**用它把裁斷段的 Σ 標時補到 583.2 整**
-        rest = F124['cut_sec'] - (std_a + std_g + sum(direct.values()))
-        add('cutting', '裁斷手工', standard_time=rest, actual_operators=1)
-        # 水蜘蛛：★只有人數、無標時（F-105／IE_SPEC §二 r33）—— 四段各一列
-        add('cutting', '水蜘蛛', actual_operators=WS_CUT)
-        for seg in ('stitching', 'assembly', 'stf'):
-            add(seg, '水蜘蛛', actual_operators=0.0)
+        # ═══ 幕一 · 逐道照劇本建滿 18 分區 ═════════════════════════════════════
+        # ── 裁斷（劇本 2-1）：裁斷機走刀數公式，其餘裁斷區標時手填 ──────────────
+        d1 = add('cutting', '裁斷機', seq=1, process_name='D1',
+                 layers_per_cut=4, qty_per_pair=12, cut_per_hour=300,
+                 interlock_cut=1, allowance_pct=10, actual_operators=1)
+        add('cutting', '裁斷機', seq=2, process_name='D2',
+            layers_per_cut=6, qty_per_pair=8, cut_per_hour=250,
+            interlock_cut=2, allowance_pct=10, actual_operators=1)
+        # 其餘裁斷區：劇本給的「標時手填」值（★ATOM 標時不套寬放，F-022）
+        for z, pn, st in (('裁斷手工', 'D3', 36.0), ('ATOM', 'D4', 7.5),
+                          ('EMMA', 'D5', 10.0), ('Laser', 'D6', 12.0),
+                          ('YINGHUI', 'D7', 15.0), ('移印', 'D8', 20.0),
+                          ('轉印', 'D9', 25.0)):
+            add('cutting', z, process_name=pn, standard_time=st, actual_operators=1)
 
-        # 針車／成型／STF：標時 ＝ 理論人數 × 30（該段水蜘蛛人數設 0，故可直接推）
-        for seg, key in (('stitching', 'sew'), ('assembly', 'asm'), ('stf', 'stf')):
-            zs = ZONES[seg]
-            total = F124[key] * DIV
-            each = total / len(zs)
-            for i, z in enumerate(zs):
-                # 最後一個分區吃掉浮點餘數，保證 Σ 精確
-                v = each if i < len(zs) - 1 else total - each * (len(zs) - 1)
-                add(seg, z, normal_time=v / 1.10, allowance_pct=10, actual_operators=1)
+        # ── 裁斷機 post 七組（D-4 長表，F-127）：掛在 D1 那一道 ──────────────────
+        for i, (nm, std) in enumerate(POST7, start=1):
+            conn.execute('INSERT INTO model_post_op(model_id,segment,zone,seq,name_zh,active)'
+                         ' VALUES(1,?,?,?,?,1)', ('cutting', '裁斷機', i, nm))
+            op_id = conn.execute('SELECT id FROM model_post_op WHERE model_id=1 AND '
+                                 'segment=? AND zone=? AND seq=?',
+                                 ('cutting', '裁斷機', i)).fetchone()[0]
+            conn.execute('INSERT INTO model_ie_post_value(row_id,post_op_id,std) VALUES(?,?,?)',
+                         (d1, op_id, std))
+
+        # ── 針車（劇本 2-2）：正常時間 × (1 + 寬放/100) ─────────────────────────
+        for z, pn, nt, ap in (('主流', 'S1', 25.0, 10.0), ('支流', 'S2', 18.0, 10.0),
+                              ('折边', 'S3', 12.0, 15.0),
+                              # ★電腦針車：正常時間 34.6 是該分區複合鏈的產物
+                              #   （雙每次20 手工25 換夾板8 機器38），資料層是手填源頭欄
+                              ('電腦針車', 'S4', 34.6, 10.0)):
+            add('stitching', z, process_name=pn, normal_time=nt, allowance_pct=ap,
+                actual_operators=1)
+
+        # ── 成型（劇本 2-3）────────────────────────────────────────────────────
+        for z, pn, nt in (('成型主區', 'A1', 30.0), ('成型UV', 'A2', 15.0)):
+            add('assembly', z, process_name=pn, normal_time=nt, allowance_pct=10.0,
+                actual_operators=1)
+
+        # ── STF（劇本 2-4，★EOLR 190 除數 18.947）──────────────────────────────
+        for z, pn, nt in (('打粗', 'T1', 40.0), ('水洗', 'T2', 4.0),
+                          ('照射', 'T3', 6.0), ('貼底', 'T4', 50.0)):
+            add('stf', z, process_name=pn, normal_time=nt, allowance_pct=10.0,
+                actual_operators=1)
+
+        # ── 水蜘蛛：★只有人數、無標時（F-105／IE_SPEC §二 r33）—— 四段各一列 ────
+        for seg, n in WS.items():
+            add(seg, '水蜘蛛', process_name='水蜘蛛', actual_operators=n)
         conn.commit()
 
-        # ── T1-1 19 分區每一個都有值（不是「有資料就算」）──────────────────────
-        filled, empty = [], []
+        # ── T1-1 驗收範圍 14 分區每一個都有值（凍結 4 個另列，F-135）──────────────
+        scope, frozen_seen, empty = [], [], []
         for seg, zs in ZONES.items():
             for z in zs:
                 n = conn.execute(
                     'SELECT COUNT(*) FROM model_ie_process WHERE segment=? AND zone=?',
                     (seg, z)).fetchone()[0]
-                (filled if n > 0 else empty).append('%s/%s' % (seg, z))
-        ck('T1-1 ★★19 分區**每一個**都有值（判準是逐區數，不是「有資料就算」）',
-           len(filled) == 19 and not empty,
-           '有值 %d 區／空區 %d 個%s' % (len(filled), len(empty),
-                                        ('：%s' % empty) if empty else ''))
+                tag = '%s/%s' % (seg, z)
+                if z in FROZEN:
+                    frozen_seen.append('%s(%d列)' % (tag, n))
+                elif n > 0:
+                    scope.append(tag)
+                else:
+                    empty.append(tag)
+        ck('T1-1 ★★驗收範圍 **14 個有資料分區**每一個都有值（F-135：凍結 4 個不列入驗收）',
+           len(scope) == 14 and not empty,
+           '驗收有值 %d 區／空區 %d 個%s；凍結區（不判對錯）%s'
+           % (len(scope), len(empty), ('：%s' % empty) if empty else '', frozen_seen))
 
-        # ── T1-2 水蜘蛛是「列」不是第 20 個分區（F-125 之二）─────────────────────
+        ck('T1-1b ★分區定版總數 ＝ 18（F-134：裁斷8／針車4／成型2／STF4）',
+           sum(len(v) for v in ZONES.values()) == 18 and len(ZONES['cutting']) == 8,
+           '實得 %d 個（裁斷 %d）' % (sum(len(v) for v in ZONES.values()),
+                                     len(ZONES['cutting'])))
+
+        # ── T1-2 水蜘蛛是「列」不是第 19 個分區（F-125 之二）──────────────────────
         ws_rows = conn.execute(
             "SELECT COUNT(*) FROM model_ie_process WHERE zone='水蜘蛛'").fetchone()[0]
-        ck('T1-2 ★水蜘蛛四段皆有列，但**不算第 20 個分區**（F-125 之二）',
+        ck('T1-2 ★水蜘蛛四段皆有列，但**不算一個分區**（F-125 之二）',
            ws_rows == 4 and '水蜘蛛' not in sum(ZONES.values(), []),
-           '水蜘蛛列數 %d／19 分區清單含水蜘蛛=%s'
+           '水蜘蛛列數 %d／18 分區清單含水蜘蛛=%s'
            % (ws_rows, '水蜘蛛' in sum(ZONES.values(), [])))
 
-        # ── T1-3 同材共裁 14 欄（D-3／F-126）──────────────────────────────────
-        cols_g = db.get_zone_cols('cutting', '同材共裁')
-        ck('T1-3 同材共裁欄數 ＝ 14（F-126）', len(cols_g or []) == 14,
-           '實得 %d 欄' % len(cols_g or []))
+        # ── T1-3 ★F-131 回退守衛：同材共裁**不再是分區**，且 fail-loud ──────────────
+        ck('T1-3 ★★F-131 回退守衛：`同材共裁` 已非 IE 分區 → `get_zone_cols` 回 None 且不在清單'
+           '（有人把它加回來，本條當場轉紅）',
+           db.get_zone_cols('cutting', GHOST) is None
+           and GHOST not in sum(ZONES.values(), [])
+           and GHOST not in db.CUTTING_ZONE_TYPE
+           and GHOST not in db.CUTTING_ZONES_SPEC,
+           'get_zone_cols=%r／在ZONES=%s／在CUTTING_ZONE_TYPE=%s／在CUTTING_ZONES_SPEC=%s'
+           % (db.get_zone_cols('cutting', GHOST), GHOST in sum(ZONES.values(), []),
+              GHOST in db.CUTTING_ZONE_TYPE, GHOST in db.CUTTING_ZONES_SPEC))
 
-        # ── T1-4 水蜘蛛欄數 ＝ 2（F-105）──────────────────────────────────────
+        # ── T1-4 水蜘蛛欄數 ＝ 2（F-105）────────────────────────────────────────
         ck('T1-4 水蜘蛛欄數 ＝ 2（process_name／actual_operators；F-105）',
            db.get_zone_cols('cutting', '水蜘蛛') == ['process_name', 'actual_operators'],
            '實得 %s' % db.get_zone_cols('cutting', '水蜘蛛'))
 
-        # ═══ 幕二 · 不變式（優先序 ①②③，再逐格）═══════════════════════════════
+        # ── T1-5 post 七組真的建出來了（前提斷言：否則 T2-0 是空的綠燈）──────────
+        ops = db.model_post_ops(1, 'cutting', '裁斷機', conn)
+        pv = db.post_values_for_rows([d1], conn)
+        post_sum = sum(v['std'] for v in pv.get(d1, {}).values() if v['std'] is not None)
+        ck('T1-5 ★★前提斷言：裁斷機 post **七組**真的建出來且 Σ標時 ＝ 400（劇本 :34 逐項）',
+           len(ops) == 7 and abs(post_sum - 400.0) < 1e-9,
+           '實得 %d 組 %s／Σ標時 %.2f' % (len(ops), [o['name_zh'] for o in ops], post_sum))
+
+        # ═══ 幕二 · 不變式（優先序 ①②③，再逐道）════════════════════════════════
+        post_map = db.post_values_for_rows(
+            [r[0] for r in conn.execute('SELECT id FROM model_ie_process')], conn)
+
         def seg_roll(seg):
+            """該段的 (理論人數, IE秒)。★STF 用 EOLR 190（F-130 五）。"""
+            eolr = EOLR_STF if seg == 'stf' else EOLR
             th = sec = 0.0
             for z in ZONES[seg] + ['水蜘蛛']:
                 rows = [dict(r) for r in conn.execute(
                     'SELECT * FROM model_ie_process WHERE segment=? AND zone=?', (seg, z))]
                 if not rows:
                     continue
-                r = db.zone_rollup(rows, EOLR, seg, z)
+                for r in rows:
+                    # ★空 list ＝「已遷移、這列沒有 post 值」；None 才是「還沒遷移」
+                    r['_post_dyn'] = list(post_map.get(r['id'], {}).values())
+                r = db.zone_rollup(rows, eolr, seg, z)
                 th += r['theory']
                 sec += r['ie_sec']
                 if z == '水蜘蛛':                     # ★只有人數：人數計入理論人數
-                    th += sum(float(x['actual_operators'] or 0) for x in rows)
+                    th += WS[seg]
             return th, sec
 
-        cut_th, cut_sec = seg_roll('cutting')
-        sew_th, _ = seg_roll('stitching')
-        asm_th, _ = seg_roll('assembly')
-        stf_th, _ = seg_roll('stf')
+        roll = {s: seg_roll(s) for s in ZONES}
+        cut_th, cut_sec = roll['cutting']
+        sew_th, sew_sec = roll['stitching']
+        asm_th, asm_sec = roll['assembly']
+        stf_th, stf_sec = roll['stf']
 
-        ck('T2-0 ★前提斷言：裁斷段 Σ 標時真的建到 583.2（否則以下全是空的綠燈）',
-           abs(cut_sec - F124['cut_sec']) < 1e-9,
-           '實得 %.6f／期望 %.4f（差 %.2e）' % (cut_sec, F124['cut_sec'], cut_sec - F124['cut_sec']))
+        # ── T2-0 前提：四段 Σ 標時逐段對劇本原值 ─────────────────────────────────
+        for seg, got in (('cutting', cut_sec), ('stitching', sew_sec),
+                         ('assembly', asm_sec), ('stf', stf_sec)):
+            ck('T2-0 ★前提斷言：%s 段 Σ 標時 ＝ %.2f（逐道由劇本原輸入算出，非湊數）'
+               % (seg, EXP_SEC[seg]),
+               abs(got - EXP_SEC[seg]) < 1e-9,
+               '實得 %.6f（差 %.2e）' % (got, got - EXP_SEC[seg]))
 
-        # ③ 裁斷關係：IE秒 ÷ 30 ＋ 水蜘蛛人數 ＝ 裁斷理論人數
-        want_cut = F124['cut_sec'] / DIV + WS_CUT
-        ck('T2-3 ★★裁斷 `IE秒÷(3600÷EOLR) ＋ 水蜘蛛人數` ＝ 理論人數（F-105／IE_SPEC §二 r33）',
-           abs(cut_th - want_cut) < 1e-9 and abs(want_cut - F124['cut']) < 1e-9,
-           '實得 %.6f／側算 %.6f／F-124 %.4f' % (cut_th, want_cut, F124['cut']))
+        # ── T2-R ★裁斷合計三個候選的對帳（不是判準，是把算術攤開給下一棒看）───────
+        ck('T2-R ★對帳：裁斷 571.1 ＝ F-124 的 583.2 − 同材共裁 12.1；'
+           '563.2 之所以少 20 是劇本 :45 把 post 七組加成六組（漏 涂边 20）',
+           abs(571.1 - (583.2 - 12.1)) < 1e-9 and abs((583.2 - 563.2) - 20.0) < 1e-9,
+           '583.2−12.1=%.1f／583.2−563.2=%.1f（＝涂边 20）／舊快照 %s'
+           % (583.2 - 12.1, 583.2 - 563.2, LEGACY))
 
-        # ① 守恆三式
+        # ── ③ 段關係：IE秒 ÷ 除數 ＋ 水蜘蛛人數 ＝ 段理論人數 ─────────────────────
+        SEGKEY = {'裁斷': 'cutting', '針車': 'stitching', '成型': 'assembly', 'STF': 'stf'}
+        for seg, th, sec, dv in (('裁斷', cut_th, cut_sec, DIV), ('針車', sew_th, sew_sec, DIV),
+                                 ('成型', asm_th, asm_sec, DIV),
+                                 ('STF', stf_th, stf_sec, DIV_STF)):
+            want = sec / dv + WS[SEGKEY[seg]]
+            ck('T2-3 ★★%s `IE秒÷%.6f ＋ 水蜘蛛人數` ＝ 理論人數（F-105／IE_SPEC §二 r33）'
+               % (seg, dv),
+               abs(th - want) < 1e-9,
+               '實得 %.9f／側算 %.9f（差 %.2e）' % (th, want, th - want))
+
+        # ── ★STF 除數必須是 18.947 不是 30（F-130 五；本輪修的真缺陷）──────────────
+        ck('T2-5 ★★STF 段除數 ＝ 3600÷190 ＝ 18.947368…（**不是 30**；F-130 五）',
+           abs(DIV_STF - 3600.0 / 190) < 1e-12 and abs(round(DIV_STF, 3) - 18.947) < 1e-12,
+           '實得 %.9f（四捨三位 %.3f）；若誤用 30 則 STF 理論人數會是 %.6f'
+           % (DIV_STF, round(DIV_STF, 3), stf_sec / DIV + WS['stf']))
+
+        # ── ① 守恆三式 ────────────────────────────────────────────────────────
         csa = cut_th + sew_th + asm_th
         c2b = csa + stf_th
+        exp_csa = (EXP_SEC['cutting'] + EXP_SEC['stitching'] + EXP_SEC['assembly']) / DIV \
+            + WS['cutting'] + WS['stitching'] + WS['assembly']
+        exp_stf = EXP_SEC['stf'] / DIV_STF + WS['stf']
+        exp_c2b = exp_csa + exp_stf
         ck('T2-1a ★★守恆①：裁斷＋針車＋成型 ＝ CSA MP',
-           abs(csa - F124['csa_mp']) < 1e-6,
-           '實得 %.6f／F-124 %.4f（差 %.2e）' % (csa, F124['csa_mp'], csa - F124['csa_mp']))
+           abs(csa - exp_csa) < 1e-9,
+           '實得 %.9f／側算 %.9f（差 %.2e）' % (csa, exp_csa, csa - exp_csa))
         ck('T2-1b ★★守恆②：CSA MP ＋ STF MP ＝ C2B MP',
-           abs(c2b - F124['c2b_mp']) < 1e-6,
-           '實得 %.6f／F-124 %.4f（差 %.2e）' % (c2b, F124['c2b_mp'], c2b - F124['c2b_mp']))
+           abs(c2b - exp_c2b) < 1e-9 and abs(stf_th - exp_stf) < 1e-9,
+           'CSA %.9f ＋ STF %.9f ＝ %.9f／側算 %.9f' % (csa, stf_th, c2b, exp_c2b))
         ck('T2-1c ★★守恆③：四頁籤相加 ＝ C2B MP',
-           abs((cut_th + sew_th + asm_th + stf_th) - F124['c2b_mp']) < 1e-6,
-           '實得 %.6f' % (cut_th + sew_th + asm_th + stf_th))
+           abs((cut_th + sew_th + asm_th + stf_th) - exp_c2b) < 1e-9,
+           '實得 %.9f' % (cut_th + sew_th + asm_th + stf_th))
 
-        # ② PPH ＝ EOLR ÷ C2B MP
+        # ── ② PPH ＝ EOLR ÷ C2B MP ────────────────────────────────────────────
         ck('T2-2 ★★PPH ＝ EOLR ÷ C2B MP（IE_SPEC §四）',
-           round(EOLR / c2b, 4) == F124['pph'],
-           '120/%.6f ＝ %.6f → 四位 %.4f／F-124 %.4f'
-           % (c2b, EOLR / c2b, round(EOLR / c2b, 4), F124['pph']))
+           abs(EOLR / c2b - EOLR / exp_c2b) < 1e-12,
+           '120/%.9f ＝ %.6f → 四位 %.4f' % (c2b, EOLR / c2b, round(EOLR / c2b, 4)))
 
-        # ④ 逐格
-        for nm, got, want in (('針車', sew_th, F124['sew']), ('成型', asm_th, F124['asm']),
-                              ('STF', stf_th, F124['stf'])):
-            ck('T2-4 逐格：%s 理論人數 ＝ %.4f' % (nm, want), abs(got - want) < 1e-6,
-               '實得 %.6f（差 %.2e）' % (got, got - want))
+        # ── ④ 逐道：對劇本每一道的標時原值 ───────────────────────────────────────
+        EXP_ROW = {'D1': 36.0, 'D2': 9.6, 'D3': 36.0, 'D4': 7.5, 'D5': 10.0, 'D6': 12.0,
+                   'D7': 15.0, 'D8': 20.0, 'D9': 25.0,
+                   'S1': 27.5, 'S2': 19.8, 'S3': 13.8, 'S4': 38.06,
+                   'A1': 33.0, 'A2': 16.5,
+                   'T1': 44.0, 'T2': 4.4, 'T3': 6.6, 'T4': 55.0}
+        bad = []
+        for r in conn.execute('SELECT * FROM model_ie_process ORDER BY id'):
+            r = dict(r)
+            want = EXP_ROW.get(r['process_name'])
+            if want is None:
+                continue
+            got = db.row_std(r, r['segment'], r['zone'])
+            if got is None or abs(got - want) > 1e-9:
+                bad.append('%s 實得 %r 期望 %s' % (r['process_name'], got, want))
+        ck('T2-4 ★逐道標時對劇本原值（19 道，走 `row_std` 真實作，非重打公式）',
+           not bad, '對上 %d 道／對不上 %d 道%s'
+           % (len(EXP_ROW) - len(bad), len(bad), ('：%s' % bad) if bad else ''))
 
-        # ★T2-X：總標時 841.86 —— **本輪建不出來，據實記，不假裝**
-        built_sec = cut_sec + sew_th * DIV + asm_th * DIV + stf_th * DIV
-        ck('T2-X ★C2B 總標時 841.86 **本輪未建出**（據實記；非斷言失敗，是結構上推不動）',
+        # ── T2-X 總標時：★F-130 裁定 3 —— 不列驗收，只印 ─────────────────────────
+        ck('T2-X ★C2B 總標時**不列為驗收項**（F-130 裁定 3：貼底總標時手填，與人數鏈無可推關係）',
            True,
-           '本組數據的四段 Σ 標時 ＝ %.4f ≠ 841.86。理由：IE_SPEC §四 記載 '
-           '`M17 貼底總標時 663.30（手填）`、`L16 貼底人員 25（手填）`，'
-           'STF 那半是**源頭欄不是公式** → 標時與人數之間結構上無可推關係（PR-113 追加實得）。'
-           '要建 841.86 必須有「總標時手填欄」，本輪未查證系統是否有該欄位 → 列 PR-118'
-           % built_sec)
+           '本組四段 Σ 標時 ＝ %.2f（裁斷 %.1f ＋ 針車 %.2f ＋ 成型 %.1f ＋ STF %.1f）；'
+           '帳上舊值 841.86／821.86 皆已作廢，只驗人數鏈'
+           % (cut_sec + sew_sec + asm_sec + stf_sec, cut_sec, sew_sec, asm_sec, stf_sec))
 
         # ═══ 幕七 · 邊界（資料層可測的 5 條）═══════════════════════════════════
         d0 = db.ie_row_derive({'standard_time': 0}, EOLR, 'stitching', '主流')
@@ -256,43 +394,59 @@ def main():
         ck('T7-5 ★未知分區 fail-loud（D-1）：一律 None，不得靜默回預設欄組',
            db.get_zone_cols('stitching', '折邊') is None
            and db.get_zone_cols('stf', '贴大底') is None,
-           '折邊→%r／贴大底→%r' % (db.get_zone_cols('stitching', '折邊'),
-                                    db.get_zone_cols('stf', '贴大底')))
+           '折邊(繁)→%r／贴大底→%r（★F-133 補正：簡體「折边」真庫 121 列，屬本期範圍）'
+           % (db.get_zone_cols('stitching', '折邊'), db.get_zone_cols('stf', '贴大底')))
 
         ck('T7-4 ★cp950：分區名為中文時 `ascii()` 逸出後必須純 ASCII（R7）',
-           ascii('同材共裁').isascii() and '\\u' in ascii('同材共裁'),
-           'ascii(同材共裁) ＝ %s' % ascii('同材共裁'))
+           ascii('電腦針車').isascii() and '\\u' in ascii('電腦針車'),
+           'ascii(電腦針車) ＝ %s' % ascii('電腦針車'))
 
-        # 第 7 組 post（F-127）
-        conn.execute("INSERT INTO model_post_op(model_id,segment,zone,seq,name_zh,active)"
-                     " VALUES(1,'cutting','裁斷機',7,'强式片皮',1)")
-        conn.commit()
-        ops = db.model_post_ops(1, 'cutting', '裁斷機', conn)
         ck('T7-8 ★第 7 組 post 建得出來（F-127 動態化；固定六組時結構上不可能）',
-           len(ops) == 1 and ops[0]['name_zh'] == '强式片皮',
-           '實得 %d 組：%s' % (len(ops), [o['name_zh'] for o in ops]))
+           len(ops) == 7 and ops[6]['name_zh'] == POST7[6][0],
+           '第 7 組實得 %r（六欄制的 POST_ALL 只有 %d 個 key）'
+           % (ops[6]['name_zh'] if len(ops) > 6 else None, len(db.POST_ALL)))
 
         ck('T7-1 ★空值：未填的 actual_operators 是 None 不是 0（沒填 ≠ 0 個人）',
            db.zone_rollup([{'standard_time': 5.0}], EOLR, 'stitching', '主流')['actual'] is None,
            '實得 %r' % db.zone_rollup([{'standard_time': 5.0}], EOLR,
                                       'stitching', '主流')['actual'])
 
-        # ── 紅向：改一格 → 守恆必破 ────────────────────────────────────────────
+        # ── 紅向①：改一格 → 守恆必破 ───────────────────────────────────────────
         conn.execute("UPDATE model_ie_process SET standard_time=standard_time+1.0 "
                      "WHERE zone='ATOM'")
         conn.commit()
-        cut_th2, _ = seg_roll('cutting')
-        csa2 = cut_th2 + sew_th + asm_th
+        csa2 = seg_roll('cutting')[0] + sew_th + asm_th
         ck('R-守恆 ★★紅向：ATOM 改一格 +1.0 秒 → 守恆①**當場破掉**（證明在比對不是印數字）',
-           abs(csa2 - F124['csa_mp']) > 1e-6,
-           '改後 CSA ＝ %.6f（原 %.6f，差 %.6f ＝ 1.0÷30）' % (csa2, csa, csa2 - csa))
+           abs(csa2 - exp_csa) > 1e-9,
+           '改後 CSA ＝ %.9f（原 %.9f，差 %.9f ＝ 1.0÷30）' % (csa2, csa, csa2 - csa))
         conn.execute("UPDATE model_ie_process SET standard_time=standard_time-1.0 "
                      "WHERE zone='ATOM'")
         conn.commit()
-        cut_th3, _ = seg_roll('cutting')
         ck('R-守恆b 還原後守恆①回綠（證明上一條不是永遠紅）',
-           abs((cut_th3 + sew_th + asm_th) - F124['csa_mp']) < 1e-6,
-           '還原後 CSA ＝ %.6f' % (cut_th3 + sew_th + asm_th))
+           abs((seg_roll('cutting')[0] + sew_th + asm_th) - exp_csa) < 1e-9,
+           '還原後 CSA ＝ %.9f' % (seg_roll('cutting')[0] + sew_th + asm_th))
+
+        # ── 紅向②：★post 七組少一組 → 清單必掉（劇本 2-5 紅向①）───────────────
+        conn.execute("UPDATE model_post_op SET active=0 WHERE seq=7 AND zone='裁斷機'")
+        conn.commit()
+        pm2 = db.post_values_for_rows([d1], conn)
+        ops2 = db.model_post_ops(1, 'cutting', '裁斷機', conn)
+        ck('R-post7 ★★紅向：post 停用第 7 組 → 清單掉到 6 組（劇本 2-5 紅向①「少一組必紅」）',
+           len(ops2) == 6,
+           '停用後清單 %d 組 %s；★值表仍有 %d 格（停用不刪值，F-103①）'
+           % (len(ops2), [o['name_zh'] for o in ops2], len(pm2.get(d1, {}))))
+        conn.execute("UPDATE model_post_op SET active=1 WHERE seq=7 AND zone='裁斷機'")
+        conn.commit()
+        ck('R-post7b 還原後回 7 組',
+           len(db.model_post_ops(1, 'cutting', '裁斷機', conn)) == 7,
+           '還原後 %d 組' % len(db.model_post_ops(1, 'cutting', '裁斷機', conn)))
+
+        # ── 紅向③：★STF 誤用除數 30 → 理論人數必偏（劇本 2-5 紅向③）──────────────
+        wrong = stf_sec / DIV + WS['stf']
+        ck('R-stf30 ★★紅向：STF 若誤用除數 30 → 理論人數由 %.6f 掉到 %.6f，**必紅**（劇本 2-5 紅向③）'
+           % (stf_th, wrong),
+           abs(wrong - stf_th) > 1e-6,
+           '差 %.6f ＝ 110×(1/30 − 190/3600)' % (stf_th - wrong))
 
     finally:
         try:
@@ -309,6 +463,7 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('★未涵蓋：幕三 三角色／幕四 聯動／幕五 審核變更／幕六 編制表取數（需瀏覽器或編制表線）')
+    print('★F-135 凍結（真庫 0 列、不列入驗收）：裁斷手工／YINGHUI／移印／轉印')
     print('=' * 92)
     return 0 if b == 0 else 1
 
