@@ -127,8 +127,8 @@ def main():
                 ck('②-d 裁斷機表頭有「%s」' % lab, lab in head)
 
             # ① 不硬編：不同分區欄數真的不同
-            n_cut = pg.locator('table.zt[data-zone="裁斷機"] thead th').count()
-            n_atom = pg.locator('table.zt[data-zone="ATOM"] thead th').count()
+            n_cut = pg.locator('table.zt[data-zone="裁斷機"] thead tr.hdr2 th').count()
+            n_atom = pg.locator('table.zt[data-zone="ATOM"] thead tr.hdr2 th').count()
             ck('① ★分區決定欄：裁斷機欄數 ≠ ATOM 欄數（不是同一套版面）',
                n_cut != n_atom, '裁斷機 %d 欄／ATOM %d 欄' % (n_cut, n_atom))
 

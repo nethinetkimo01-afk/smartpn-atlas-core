@@ -42,6 +42,14 @@ AC_BODY, AC_MARK, AC_HEAT = 2.0, 3.5, 1.25
 EXP_ZONE_AC = AC_BODY + AC_MARK + AC_HEAT          # 6.75
 
 
+def expand_posts(pg):
+    """★I-UI §三之二：post 欄群**預設收合**（徽章）→ 要碰那三欄就得先展開。
+    產品行為沒變鬆，是這支測試原本略過了「點開」這一步。"""
+    pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
+                ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
+    pg.wait_for_timeout(150)
+
+
 def ck(n, ok, d=''):
     R.append((n, bool(ok)))
     print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  <- %s' % d) if d else ''))
@@ -72,6 +80,12 @@ def shot(pg, name):
 
 def typein(pg, sel, value):
     loc = pg.locator(sel)
+    # ★I-UI §三之二：post 欄群**預設收合成徽章** → 目標看不到就先把該分區展開。
+    #   （產品行為沒放寬；是這支測試原本略過了「點開」那一步。）
+    if not loc.is_visible():
+        pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
+                    ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
+        pg.wait_for_timeout(150)
     loc.click()
     loc.press_sequentially(str(value), delay=10)
     pg.wait_for_timeout(30)
@@ -162,18 +176,31 @@ def main():
             #     少一欄多一欄都判紅；另有 M-1c 直接驗該欄名出現次數 ＝ 0。
             for zname, want in (('裁斷機', 29), ('ATOM', 9), ('YINGHUI', 15)):
                 names = pg.eval_on_selector_all(
-                    'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zname,
-                    "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
+                    'table.zt[data-zone="%s"] thead tr.hdr2 th' % zname,
+                    "els => els.map(e => e.textContent.replace(/\\s+/g,' ').trim())")
                 ck('M-1 %s 欄數 = %d' % (zname, want), len(names) == want,
                    '實得 %d 欄：%s' % (len(names), '｜'.join(n or '(序號)' for n in names)))
-            names = pg.eval_on_selector_all(
-                'table.zt[data-zone="裁斷機"] thead tr:nth-child(2) th',
-                "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
-            act_h = [n for n in names if n.endswith(' 實際人數')]
-            ck('M-1b ★裁斷機 6 個 post 組各有一個「實際人數」表頭', len(act_h) == 6,
-               '實得 %d 個：%s' % (len(act_h), '／'.join(act_h)))
-            dup = sorted({n for n in names if n and names.count(n) > 1})
-            ck('M-1c 無同名重複欄', not dup, ('重複：' + '／'.join(dup)) if dup else '零重複')
+            # ★★I-UI §三之二（2026-08-06）：表頭改成**兩層** ——
+            #   第一層是工序名（post 展開時跨三欄），第二層才是「標時／理論人數／實際人數」。
+            #   ∴「欄名」的正確讀法是**兩層合起來**（`印线/画线 實際人數`），
+            #   只讀第二層會看到六組一模一樣的「實際人數」——那不是重複欄，是少讀了一層。
+            full = pg.evaluate("""()=>{
+              const t=document.querySelector('table.zt[data-zone="裁斷機"]');
+              const h1=[...t.querySelectorAll('thead tr.hdr1 th')];
+              const h2=[...t.querySelectorAll('thead tr.hdr2 th')];
+              const top=[];                       // 把第一層依 colspan 攤平成逐欄的組名
+              h1.forEach(e=>{ const n=parseInt(e.getAttribute('colspan')||'1',10);
+                              const k=e.getAttribute('data-ph1')||'';
+                              for(let i=0;i<n;i++) top.push(k); });
+              return h2.map((e,i)=>((top[i]?top[i]+' ':'')+
+                     e.textContent.replace(/\\s+/g,' ').trim()).trim());
+            }""")
+            act_h = [n for n in full if n.endswith(' 實際人數') and n != '實際人數']
+            ck('M-1b ★裁斷機 6 個 post 組各有一個「實際人數」表頭（兩層表頭合讀）',
+               len(act_h) == 6, '實得 %d 個：%s' % (len(act_h), '／'.join(act_h)))
+            dup = sorted({n for n in full if n and full.count(n) > 1})
+            ck('M-1c 無同名重複欄（★判準改為「兩層合起來的欄名」不重複）',
+               not dup, ('重複：' + '／'.join(dup)) if dup else '零重複')
 
             # ════ M-2 黃底可填 + placeholder ════
             print('\n-- M-2 post 實際人數是【人工可調欄】：黃底、可填、placeholder 人工判斷 --')
@@ -216,6 +243,7 @@ def main():
             url = pg.url
             pg.goto(base + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(700)
             pg.goto(url, wait_until='networkidle'); pg.wait_for_timeout(1800)
+            expand_posts(pg)
             v_b = pg.locator(cell('裁斷機', 1, 'ac')).input_value()
             v_m = pg.locator(cell('裁斷機', 1, 'pa-post_marking')).input_value()
             v_h = pg.locator(cell('裁斷機', 1, 'pa-post_heat')).input_value()
@@ -231,6 +259,7 @@ def main():
             # ════ M-6 列表頁那一格對得起來 ════
             print('\n-- M-6 列表頁 cutting 那一格 ＝ 編輯頁的段實際人數（D-42 單一表述）--')
             pg.goto(base + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(1500)
+            expand_posts(pg)
             row = pg.locator('tr.mrow[data-key="M032-M1"][data-eolr="%d"]' % EOLR).first
             cut = row.locator('td.mp').first.inner_text().strip()
             ck('M-6 列表頁 cutting 實得 %s ＝ 段實際人數 %s' % (cut, EXP_ZONE_AC),

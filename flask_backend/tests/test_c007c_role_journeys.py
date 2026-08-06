@@ -243,7 +243,7 @@ def main():
                 _want = _db.get_zone_cols('cutting', '裁斷機') or []
                 _posts = _db.post_fields_of(_db.CUTTING_ZONE_TYPE.get('裁斷機', 'A'))
                 _exp_th = len(_want) + len(_posts) * 2
-                _got_th = pe.locator('table.zt[data-zone="裁斷機"] thead th').count()
+                _got_th = pe.locator('table.zt[data-zone="裁斷機"] thead tr.hdr2 th').count()
                 ck('E-4c ★渲染欄數＝後端分區規格（突變④防線：硬編欄數必紅）',
                    _got_th >= _exp_th,
                    '裁斷機表頭 th=%d／規格要求 %d（基礎 %d 欄＋後製 %d 組×2）'
@@ -289,11 +289,18 @@ def main():
                    'value=%r ph=%r' % (ap.input_value(), ap.get_attribute('placeholder')))
                 pe.goto(pe.url.replace('segment=stitching', 'segment=cutting'),
                         wait_until='networkidle'); pe.wait_for_timeout(1200)
-                w_name = pe.locator('table.zt[data-zone="裁斷機"] thead th').nth(2).evaluate(
-                    "e=>parseInt(e.style.width)||0")
-                w_num = pe.locator('table.zt[data-zone="裁斷機"] thead th').nth(3).evaluate(
-                    "e=>parseInt(e.style.width)||0")
-                ck('F-026-7 名稱欄寬 > 數值欄窄', w_name > w_num, '部件名稱 %d > 連刀 %d' % (w_name, w_num))
+                # ★I-UI §三之三（2026-08-06）：欄寬改由 **class** 決定不再逐欄寫 inline style
+                #   （數值欄一律 `.num` 72px、名稱欄 `.flex` 彈性、機器名稱 `.mcn` 140px）。
+                #   ∴ 判準改成量**實際算出來的寬**，而不是讀 `style.width`
+                #   —— 讀 inline style 在改成 class 之後會一律拿到 0，兩邊都 0 就變成假綠。
+                w_name = pe.locator('table.zt[data-zone="裁斷機"] tr.hdr2 th.frz-2').evaluate(
+                    "e=>Math.round(e.getBoundingClientRect().width)")
+                w_num = pe.locator('table.zt[data-zone="裁斷機"] tr.hdr2 th.num').first.evaluate(
+                    "e=>Math.round(e.getBoundingClientRect().width)")
+                ck('F-026-7 名稱欄寬 > 數值欄窄（實測算出來的寬，非 inline style）',
+                   w_name > w_num, '名稱欄 %dpx > 數值欄 %dpx' % (w_name, w_num))
+                ck('F-026-7b ★I-UI §三之三：數值欄統一 **72px**（值域 0-100 的欄不拉寬）',
+                   w_num == 72, '實得 %dpx' % w_num)
                 tabs = [pe.locator('#tabs button').nth(i).inner_text()
                         for i in range(pe.locator('#tabs button').count())]
                 ck('F-026-8 製程段用頁籤（裁斷/針車/成型/STF）',

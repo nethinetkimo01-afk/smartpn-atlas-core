@@ -72,3 +72,16 @@
 `00_HANDOFF/screenshots/t1_seven_asserts/04_聯動_層數改2之後.png`
 `00_HANDOFF/screenshots/t1_seven_asserts/05_聯動_刀數0_生産目標顯示破折號.png`
 `00_HANDOFF/screenshots/t1_seven_asserts/06_整批存檔_成功.png`
+
+---
+
+### I-UI 介面層驗收（`test_iui_layout.py`）
+
+**隔離臨時庫**（`%TEMP%\iui_<pid>.db`，跑完即刪），夾具全部是測試自己造的：
+Model `UI-M1`／鞋名 `UI-SHOE`／ART `UI-ART-1`／部件名稱 `D1-很長的部件名稱測試`／
+使用者 `mgr`／`ed`／`ro`。**未接任何真形狀複本**。
+
+`00_HANDOFF/screenshots/iui_layout/01_版面_預設收合_主計算區不橫捲.png`
+`00_HANDOFF/screenshots/iui_layout/02_版面_展開一組post.png`
+`00_HANDOFF/screenshots/iui_layout/03_版面_橫捲到底_凍結區貼左不動.png`
+`00_HANDOFF/screenshots/iui_layout/04_版面_互動與狀態.png`

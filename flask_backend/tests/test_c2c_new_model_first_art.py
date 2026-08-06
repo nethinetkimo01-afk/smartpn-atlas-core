@@ -33,6 +33,14 @@ EOLR = 60
 SHOT_N = [300]          # 本檔截圖從 3xx 起，不覆蓋既有 1xx/2xx
 
 
+def expand_posts(pg):
+    """★I-UI §三之二：post 欄群**預設收合**（徽章）→ 要碰那三欄就得先展開。
+    產品行為沒變鬆，是這支測試原本略過了「點開」這一步。"""
+    pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
+                ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
+    pg.wait_for_timeout(150)
+
+
 def ck(n, ok, d=''):
     R.append((n, bool(ok)))
     print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  <- %s' % d) if d else ''))
@@ -63,6 +71,12 @@ def shot(pg, name):
 
 def typein(pg, sel, value):
     loc = pg.locator(sel)
+    # ★I-UI §三之二：post 欄群**預設收合成徽章** → 目標看不到就先把該分區展開。
+    #   （產品行為沒放寬；是這支測試原本略過了「點開」那一步。）
+    if not loc.is_visible():
+        pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
+                    ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
+        pg.wait_for_timeout(150)
     loc.click()
     loc.press_sequentially(str(value), delay=10)
     pg.wait_for_timeout(30)
@@ -301,6 +315,7 @@ def main():
             url_now = pg.url
             pg.goto(base + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(600)
             pg.goto(url_now, wait_until='networkidle'); pg.wait_for_timeout(1800)
+            expand_posts(pg)
             v_part = pg.locator(cell('裁斷機', 1, 'part')).input_value()
             v_mark = pg.locator(cell('裁斷機', 1, 'ps-post_marking')).input_value()
             ck('B-5 ★重開值還在（逐格對）',

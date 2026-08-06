@@ -35,6 +35,14 @@ DIV = 3600.0 / EOLR
 SHOT_N = [0]
 
 
+def expand_posts(pg):
+    """★I-UI §三之二：post 欄群**預設收合**（徽章）→ 要碰那三欄就得先展開。
+    產品行為沒變鬆，是這支測試原本略過了「點開」這一步。"""
+    pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
+                ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
+    pg.wait_for_timeout(150)
+
+
 def ck(n, ok, d=''):
     R.append((n, bool(ok)))
     print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  ← %s' % d) if d else ''))
@@ -74,6 +82,12 @@ def shot(pg, name):
 def typein(pg, sel, value):
     """★真點真打：先 click 進格子，再逐字敲。不用 fill()（那是一次性塞值，不是打字）。"""
     loc = pg.locator(sel)
+    # ★I-UI §三之二：post 欄群**預設收合成徽章** → 目標看不到就先把該分區展開。
+    #   （產品行為沒放寬；是這支測試原本略過了「點開」那一步。）
+    if not loc.is_visible():
+        pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
+                    ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
+        pg.wait_for_timeout(150)
     loc.click()
     loc.press_sequentially(str(value), delay=12)
     pg.wait_for_timeout(40)
@@ -279,6 +293,7 @@ def main():
             # ── 四、存檔後重開，值還在（G0 命脈④）──
             print('\n── 四、重開頁面：值不漂移（G0 命脈④）──')
             pg.reload(wait_until='networkidle'); pg.wait_for_timeout(1400)
+            expand_posts(pg)
             drift = []
             for (seg, zone, seq, fields, label) in ROWS:
                 if seg != 'cutting':

@@ -35,6 +35,14 @@ R = []
 SHOT_N = [320]
 
 
+def expand_posts(pg):
+    """★I-UI §三之二：post 欄群**預設收合**（徽章）→ 要碰那三欄就得先展開。
+    產品行為沒變鬆，是這支測試原本略過了「點開」這一步。"""
+    pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
+                ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
+    pg.wait_for_timeout(150)
+
+
 def ck(n, ok, d=''):
     R.append((n, bool(ok)))
     print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  <- %s' % d) if d else ''))
@@ -65,6 +73,12 @@ def shot(pg, name):
 
 def typein(pg, sel, value):
     loc = pg.locator(sel)
+    # ★I-UI §三之二：post 欄群**預設收合成徽章** → 目標看不到就先把該分區展開。
+    #   （產品行為沒放寬；是這支測試原本略過了「點開」那一步。）
+    if not loc.is_visible():
+        pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
+                    ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
+        pg.wait_for_timeout(150)
     loc.click()
     loc.press_sequentially(str(value), delay=8)
     pg.wait_for_timeout(25)
@@ -221,6 +235,7 @@ def main():
             typein(pg, '#username', 'ed2'); typein(pg, '#password', 'uitest2026')
             pg.click('button[type=submit]'); pg.wait_for_timeout(1500)
             pg.goto(base + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(1500)
+            expand_posts(pg)
 
             print('\n-- ② editor 雙擊該 Model → 舊 IE 工序必須看得到 --')
             ck('②-0 editor 在列表頁看得到這個 Model',
@@ -282,6 +297,7 @@ def main():
 
             print('\n-- ④ 未指派 Model 的 ART 照原樣顯示（Model 欄空白）、查詢照常 --')
             pg.goto(base + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(1800)
+            expand_posts(pg)
             cc = sqlite3.connect(WORK)
             un_art = cc.execute(
                 'SELECT art FROM ob_articles WHERE model_id IS NULL ORDER BY id LIMIT 1'

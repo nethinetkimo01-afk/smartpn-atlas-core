@@ -770,3 +770,33 @@ cutting/裁斷手工 -> ['process_name','standard_time','production_target','the
 1. `裁斷手工` 到底該不該長出層/片/刀/連刀四欄（＝ code 的 type M 要改成 type A）？
    要 → 那是欄組變更，會動到畫面欄數與既有守衛，本輪**未動**。
 2. 不要 → 請確認「裁斷手工的必填 ＝ 標準時間」這個暫定做法即為定版。
+
+---
+
+## PR-125　★D-4 的**動態 post 組**還沒接到畫面（`post_fields` 仍是靜態六組）—— 隊列 4 的剩餘缺口
+
+**實得（機械）**：`database.py::get_model_ie_sheet()` 的分區輸出
+
+```
+'post_fields': [{'key': b, 'label': …} for b in zposts]      # zposts = post_fields_of(ztype)
+```
+
+`post_fields_of('A')` ＝ `POST_ALL` **固定六個** key。而 **D-4／F-127** 已經把 post 清單
+長表化（`model_post_op`，可以有第 7、第 8 組），`zone_rollup()` 也已經吃 `_post_dyn`。
+∴ 目前是：**算得對（七組進小計）、但畫面只畫得出六組**。
+
+- `test_t1_full_fill.py` 的 `T1-5`／`T7-8` 證明**資料層**七組成立（Σ 標時 400，第 7 組 `涂边`）。
+- `test_iui_layout.py` 的 `L-1a` 判準（主計算區不橫捲）在**六組**下實測成立：
+  主計算區最右緣 **940px ≤ 容器 1568px**，整張表 1892px（只有 post 欄群需要橫捲）。
+  七組只會讓 post 欄群更寬，**不影響主計算區**（凍結區＋主計算區的寬度與 post 組數無關）。
+
+### 暫定處置（已上線，待裁）
+
+版面照 `IE_UI_SPEC` 全部做完並驗收（26 綠/0 紅），**`post_fields` 這條線未動** ——
+它要改的是「畫面的 post 清單從哪裡來」，會連帶動到：
+① `post_fields` 改讀 `model_post_ops()`；② 前端 `ps-/po-/pa-` 的 key 由 legacy 欄名換成 op id；
+③ `saveAll()` 要改送 `model_ie_post_value` 而不是 `post_<x>_std` 六欄。
+**這三步是一組**，拆開做會讓「畫面填的」與「庫裡存的」對不起來（且是安靜的）。
+
+**要中樞裁**：這一組要不要在本期做完？不做的話，畫面上限就是六組，
+而真庫已有 6 個 header 把六組用滿、中樞掃到的 MODEL-D 需要 7 組（＝ M035 當初的立案理由）。

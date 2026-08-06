@@ -32,6 +32,14 @@ EOLR = 60
 SHOT_N = [100]        # 本檔截圖從 1xx 起，不覆蓋逐格輸入那批
 
 
+def expand_posts(pg):
+    """★I-UI §三之二：post 欄群**預設收合**（徽章）→ 要碰那三欄就得先展開。
+    產品行為沒變鬆，是這支測試原本略過了「點開」這一步。"""
+    pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
+                ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
+    pg.wait_for_timeout(150)
+
+
 def ck(n, ok, d=''):
     R.append((n, bool(ok)))
     print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  ← %s' % d) if d else ''))
@@ -62,9 +70,35 @@ def shot(pg, name):
 
 def typein(pg, sel, value):
     loc = pg.locator(sel)
+    # ★I-UI §三之二：post 欄群**預設收合成徽章** → 目標看不到就先把該分區展開。
+    #   （產品行為沒放寬；是這支測試原本略過了「點開」那一步。）
+    if not loc.is_visible():
+        pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
+                    ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
+        pg.wait_for_timeout(150)
     loc.click()
     loc.press_sequentially(str(value), delay=10)
     pg.wait_for_timeout(30)
+
+
+def hdr_names(pg, zname):
+    """★I-UI §三之二：表頭是**兩層** —— 第一層是 post 工序名（跨三欄），第二層才是欄名。
+    ∴「欄名」的正確讀法是**兩層合起來**（`印线/画线 標時`）；
+    只讀第二層會看到六組一模一樣的「標時」，那不是重複欄，是少讀了一層。
+    ★第一層一律 `colspan=3`（含隱藏的兩欄）→ 攤平後與第二層**逐欄對齊**。
+    """
+    return pg.evaluate("""(zn)=>{
+      const t=document.querySelector('table.zt[data-zone="'+zn.replace(/"/g,'\\\\"')+'"]');
+      if(!t) return [];
+      const top=[];
+      [...t.querySelectorAll('thead tr.hdr1 th')].forEach(e=>{
+        const n=parseInt(e.getAttribute('colspan')||'1',10);
+        const k=e.getAttribute('data-ph1')? (e.textContent.replace(/\\s+/g,' ').trim()) : '';
+        for(let i=0;i<n;i++) top.push(k);
+      });
+      return [...t.querySelectorAll('thead tr.hdr2 th')].map((e,i)=>
+        ((top[i]? top[i]+' ' : '')+e.textContent.replace(/\\s+/g,' ').trim()).trim());
+    }""", zname)
 
 
 def cell(z, seq, cls):
@@ -157,11 +191,12 @@ def main():
             typein(pg, '#username', 'ed'); typein(pg, '#password', 'uitest2026')
             pg.click('button[type=submit]'); pg.wait_for_timeout(1400)
             pg.goto(base + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(900)
+            expand_posts(pg)
 
             # ════ a. Model 位置：鞋名 → Model → ART ════
             print('\n── a. Model 位置（層級 鞋名 → Model → ART）──')
             heads = pg.eval_on_selector_all(
-                'table thead th', 'els => els.map(e => e.innerText.trim())')
+                'table thead th', 'els => els.map(e => e.textContent.trim())')
             ck('a-1 列表頁欄序含 鞋名/Model/ART 三層', all(
                 any(k in h for h in heads) for k in ('鞋名', 'model', 'ART')),
                 '實得欄序：' + '｜'.join(heads))
@@ -171,13 +206,13 @@ def main():
             ck('a-2 ★層級順序 鞋名 < Model < ART（不是 Model 掛錯層）',
                -1 < i_shoe < i_mdl < i_art,
                '欄位序位：鞋名=%d Model=%d ART=%d' % (i_shoe, i_mdl, i_art))
-            mk = pg.eval_on_selector_all('td.mk', 'els => els.map(e => e.innerText.trim())')
+            mk = pg.eval_on_selector_all('td.mk', 'els => els.map(e => e.textContent.trim())')
             ck('a-3 ★Model 欄真的畫出兩個 Model', sorted(mk) == ['GD-M1', 'GD-M2'],
                'td.mk 實得：' + '／'.join(mk))
             # ★判準修正：`tr.mrow` 是**每個 EOLR 一列**（母本設計：鞋名/model/ART 用 rowspan
             #   合併成一塊，EOLR 各佔一列）。所以 2 Model × EOLR{60,120} = 4 列是**對的**。
             #   「一個 Model 收一塊、不重複」的正確判準是：**每個 model_key 只出現一個 td.mk 區塊**。
-            blocks = pg.eval_on_selector_all('td.mk', 'els => els.map(e => e.innerText.trim())')
+            blocks = pg.eval_on_selector_all('td.mk', 'els => els.map(e => e.textContent.trim())')
             rows_n = pg.locator('tr.mrow').count()
             per = pg.evaluate("""() => { const o={};
                 document.querySelectorAll('tr.mrow[data-model]').forEach(
@@ -191,11 +226,11 @@ def main():
             # ════ d. 同一功能入口數 = 1 ════
             print('\n── d. 同一功能入口數 = 1（F-015③／F-038）──')
             fixed = pg.eval_on_selector_all('.bar .btn',
-                                            'els => els.map(e => e.innerText.trim())')
+                                            'els => els.map(e => e.textContent.trim())')
             ck('d-1 固定鈕只有 3 顆（F-030）', len(fixed) == 3, '／'.join(fixed))
             pg.locator('tr.mrow').first.click(button='right'); pg.wait_for_timeout(400)
             items = pg.eval_on_selector_all('#ctx div:not(.sep)',
-                                            'els => els.map(e => e.innerText.trim())')
+                                            'els => els.map(e => e.textContent.trim())')
             ck('d-2 ★右鍵選單無「編輯」（F-038：編輯的唯一入口是雙擊）',
                not any(x.strip() == '編輯' for x in items), '右鍵項：' + '／'.join(items))
             dup = [x for x in set(items + fixed) if (items + fixed).count(x) > 1]
@@ -207,6 +242,7 @@ def main():
             # ════ 進 GD-M1 輸入 ════
             def open_model(name):
                 pg.goto(base + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(800)
+                expand_posts(pg)
                 pg.locator('td.mk', has_text=name).first.dblclick()
                 pg.wait_for_timeout(1600)
 
@@ -234,9 +270,7 @@ def main():
             #   （F-073 把它們砍成 28/8/14；F-073 與 F-049 均作廢，F-072 隨之復活。）
             #   ★欄名仍是**逐欄枚舉比對**，少一欄照樣判紅 —— 改的是期望值，不是判準。
             for zname, want in (('裁斷機', 29), ('ATOM', 9), ('YINGHUI', 15)):
-                names = pg.eval_on_selector_all(
-                    'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zname,
-                    "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
+                names = hdr_names(pg, zname)
                 ck('c-1 %s 欄數 = %d' % (zname, want), len(names) == want,
                    '實得 %d 欄：%s' % (len(names), '｜'.join(n or '(序號)' for n in names)))
                 named = [n for n in names if n]
@@ -244,8 +278,8 @@ def main():
                 ck('c-2 %s 無同名重複欄' % zname, not d,
                    ('重複欄名：' + '／'.join(d)) if d else '零重複')
             allnames = pg.eval_on_selector_all(
-                'table.zt thead tr:nth-child(2) th',
-                "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
+                'table.zt thead tr.hdr2 th',
+                "els => els.map(e => e.textContent.replace(/\\s+/g,' ').trim())")
             # ★c-1b（F-073 驗收原文）：**整頁**「生産目標」欄名出現次數 ＝ 0。
             #   不點名分區、不抽樣 —— 掃全部 table.zt 的表頭；加回**任何一個分區**必紅。
             # ★★F-104（Jim 2026-08-05）：**本條整個反轉**。
@@ -280,7 +314,7 @@ def main():
             per_zone = pg.eval_on_selector_all(
                 'table.zt',
                 "els => els.map(t => ({z: t.getAttribute('data-zone'),"
-                " n: t.querySelectorAll('thead tr:nth-child(2) th').length}))")
+                " n: t.querySelectorAll('thead tr.hdr2 th').length}))")
             ck('c-3b 逐分區欄數加總 ＝ 整頁表頭格數（沒有分區被漏掃）',
                sum(x['n'] for x in per_zone) == len(allnames),
                '逐分區 %s ＝ %d；整頁 %d'
@@ -303,9 +337,7 @@ def main():
             for zn, want in exp_posts.items():
                 # ★組數要從**表頭**數（每組 2 個 th：標時 + 理論人數），不能跨列數 input
                 #   ——那會把「有幾列」乘進去（我第一版數到 12 ＝ 2 列 × 6 組）。
-                names = pg.eval_on_selector_all(
-                    'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zn,
-                    "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
+                names = hdr_names(pg, zn)
                 grp = sorted({n.rsplit(' ', 1)[0] for n in names
                               if n.endswith(' 標時') or n.endswith(' 理論人數')}
                              - {'標準時間', ''})

@@ -78,6 +78,12 @@ def shot(pg, name):
 
 def typein(pg, sel, value):
     loc = pg.locator(sel)
+    # ★I-UI §三之二：post 欄群**預設收合成徽章** → 目標看不到就先把該分區展開。
+    #   （產品行為沒放寬；是這支測試原本略過了「點開」那一步。）
+    if not loc.is_visible():
+        pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
+                    ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
+        pg.wait_for_timeout(150)
     loc.click()
     loc.press_sequentially(str(value), delay=10)
     pg.wait_for_timeout(30)
@@ -181,8 +187,8 @@ def main():
             for zname, ty, want in (('裁斷機', 'A', 29), ('ATOM', 'C', 9),
                                     ('裁斷手工', 'M', 6), ('移印', 'E', 6)):
                 names = pg.eval_on_selector_all(
-                    'table.zt[data-zone="%s"] thead tr:nth-child(2) th' % zname,
-                    "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
+                    'table.zt[data-zone="%s"] thead tr.hdr2 th' % zname,
+                    "els => els.map(e => e.textContent.replace(/\\s+/g,' ').trim())")
                 ck('T-1 %s（type %s）★★有「生産目標」欄（讓它消失必紅）' % (zname, ty),
                    ('生産目標' in names) or ('生產目標' in names),
                    '實得 %d 欄：%s' % (len(names), '｜'.join(n or '(序號)' for n in names)))
@@ -316,8 +322,8 @@ def main():
             print('\n-- T-7 存檔＋重載後仍然沒有這一欄 --')
             pg.reload(wait_until='networkidle'); pg.wait_for_timeout(1600)
             names_a = pg.eval_on_selector_all(
-                'table.zt[data-zone="裁斷機"] thead tr:nth-child(2) th',
-                "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
+                'table.zt[data-zone="裁斷機"] thead tr.hdr2 th',
+                "els => els.map(e => e.textContent.replace(/\\s+/g,' ').trim())")
             rows_n = pg.locator('tr[data-zone="裁斷機"][data-seq]').count()
             ck('T-7a 重載後列還在（前提自證，否則 T-7b 是空測）', rows_n >= 1,
                '裁斷機列數 %d' % rows_n)
