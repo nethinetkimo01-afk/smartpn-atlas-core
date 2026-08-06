@@ -114,3 +114,62 @@ Model `IB1-M1`／鞋名 `IB1-SHOE`／ART `IB1-ART-1`／部件名稱 `D1`／使�
 `00_HANDOFF/screenshots/ib1_multilang/05_vi_重整後語言仍在.png`
 `00_HANDOFF/screenshots/ib1_multilang/06_vi_存檔失敗_錯誤訊息外框.png`
 `00_HANDOFF/screenshots/ib1_multilang/07_zh_切回中文_編輯頁.png`
+
+---
+
+### I-G 隊列 6 · 十一種狀態 ＋ 三語（`test_ig_states.py`）
+
+**隔離臨時庫**（`%TEMP%\igs_<pid>.db`，跑完即刪）＋ 隔離 `serve.py`（隨機 port）。
+畫面上出現的名稱**全部是測試自己造的**：鞋名 `IGS-SHOE`／`IGS-SHOE2`、
+Model `IGS-M1`／`IGS-M2`、ART `IGS-ART-1`、工序名 `IGS 工序甲/乙/丙`、
+部件 `IGS 部件`、使用者 `mgr`／`ed`／`ed2`／`ro`（顯示名 `王經理`／`陳員工`／`李員工`／`林唯讀`）、
+駁回原因 `IGS 駁回原因原文：…`。分區名（`裁斷機`／`主流`…）與欄位標題來自
+**系統自己的分區清單與語言表**，不是資料。**未接任何真形狀複本、未讀 `me129_atlas.db`。**
+
+`00_HANDOFF/screenshots/IG_20260806_states/01_狀態01_載入中_骨架列.png`
+`00_HANDOFF/screenshots/IG_20260806_states/02_狀態02_無Model_列表頁.png`
+`00_HANDOFF/screenshots/IG_20260806_states/03_狀態03_無分派_editor列表頁.png`
+`00_HANDOFF/screenshots/IG_20260806_states/04_狀態04_分區0列.png`
+`00_HANDOFF/screenshots/IG_20260806_states/05_狀態05_必填未填_指名到格.png`
+`00_HANDOFF/screenshots/IG_20260806_states/06_狀態06_存檔中.png`
+`00_HANDOFF/screenshots/IG_20260806_states/07_狀態07_存檔成功.png`
+`00_HANDOFF/screenshots/IG_20260806_states/08_狀態08_存檔失敗.png`
+`00_HANDOFF/screenshots/IG_20260806_states/09_狀態09_權限不足_唯讀帳號.png`
+`00_HANDOFF/screenshots/IG_20260806_states/10_狀態10_鎖定版.png`
+`00_HANDOFF/screenshots/IG_20260806_states/11_狀態11_已駁回_顯示原因原文.png`
+`00_HANDOFF/screenshots/IG_20260806_states/12_狀態12_離線.png`
+`00_HANDOFF/screenshots/IG_20260806_states/13_三語_列表頁_zh.png`
+`00_HANDOFF/screenshots/IG_20260806_states/14_三語_列表頁_en.png`
+`00_HANDOFF/screenshots/IG_20260806_states/15_三語_列表頁_vi.png`
+`00_HANDOFF/screenshots/IG_20260806_states/16_三語_編輯頁_zh.png`
+`00_HANDOFF/screenshots/IG_20260806_states/17_三語_編輯頁_en.png`
+`00_HANDOFF/screenshots/IG_20260806_states/18_三語_編輯頁_vi.png`
+
+### I-G 前置 · 三角色全權限實測（`test_ig_three_roles.py`）
+
+同上口徑（隔離庫 `%TEMP%\ig3_<pid>.db` ＋ 隨機 port）。夾具全合成：
+鞋名 `IG-SHOE`／Model `IG-M1`／ART `IG-ART-1`、`IG-ART-2`／
+工序名 `IG 工序 A~C`、`IG 別的 A~E`／使用者同上四個角色。
+**未接任何真形狀複本。**
+
+`00_HANDOFF/screenshots/IG_20260806_three_roles/01_M1_manager_列表頁_看得到新增鞋型.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/02_M2_manager_新增鞋型後.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/03_M3_manager_建立Model後.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/04_M4_manager_掛第一個ART後.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/05_M5_manager_掛第二個ART後_IE不變.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/06_M6_manager_分派給editor後.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/07_M7_manager_待審佇列.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/08_M8_manager_通過後.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/09_M8c_manager_鎖定後.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/10_M10_manager_解鎖後.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/11_M99_manager_右鍵選單全項.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/12_E1_editor_列表頁_我的與別人的.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/13_E3_editor_雙擊model進編輯頁.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/14_E4_editor_四頁籤.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/15_E5_editor_post七組全填.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/16_E7_editor_越文編輯頁.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/17_E9_editor_右鍵選單.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/18_E10_editor_駁回原因.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/19_R1_viewer_列表頁.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/20_R4_viewer_右鍵選單.png`
+`00_HANDOFF/screenshots/IG_20260806_three_roles/21_R2_viewer_編輯頁_cutting.png`

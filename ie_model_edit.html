@@ -365,17 +365,36 @@ async function load(){
 }
 // ★I-UI §五「已駁回」：頁頂顯示**駁回原因原文**，輸入格恢復可編輯。
 //   只看到「被駁回」三個字，員工不知道要改什麼（R11 的 ⑦-c 也是這條）。
+// ★★★本輪（三角色實測）抓到的**既有 class-1 缺陷**，兩個錯疊在一起，
+//   合起來的效果是「**駁回原因對 editor 從來沒顯示過**」，而畫面毫無跡象：
+//   ① `/api/ie/review/list` **不帶 `header_id` 時是 manager 專屬** → editor 一律 **HTTP 403**，
+//      而下面那個 `catch` 把它吞掉、把橫幅藏起來 —— 看起來就像「沒有被駁回」。
+//   ② 就算授權過了也解不出東西：後端回的鍵是 **`reviews`**，這裡讀的是 `rows`／`list`
+//      （兩個都不存在）。**兩個錯各自都足以讓它永遠不顯示**，所以誰也沒發現另一個。
+//   ★`ie_cell_detail.html:654` 早就寫對了（`?header_id=`）—— 同一件事兩份實作，
+//     其中一份是錯的（R25：按類別掃才抓得到這種形狀）。
 async function loadReviewState(){
   const bar=$('rejectbar'); if(!bar) return;
   try{
-    const r=await api('/api/ie/review/list');
-    const mine=(r.rows||r.list||[]).filter(x=>String(x.model_id)===String(MODEL_ID));
-    const rej=mine.find(x=>(x.status||'')==='rejected'||(x.state||'')==='rejected');
+    // 這個 Model 的 header_id 從列表 API 拿（editor 讀得到自己的）
+    const ml=await api('/api/ie_model_list');
+    const m=(ml.models||[]).find(x=>String(x.model_id)===String(MODEL_ID))||{};
+    const hids=(m.header_ids||[]);
+    let rej=null;
+    for(const h of hids){
+      const r=await api('/api/ie/review/list?header_id='+h);
+      const list=r.reviews||[];
+      // ★只看**最新那一筆**：重送之後最新是 pending，橫幅就該收起來。
+      //   用 `find(status==='rejected')` 會翻出上一輪的駁回，於是改完重送了
+      //   畫面還在喊「被駁回」（那比不顯示更糟——它會讓人以為送審沒生效）。
+      if(list.length && (list[0].status||'')==='rejected'){ rej=list[0]; break; }
+    }
     if(rej){
       bar.style.display='';
       // ★駁回原因是**使用者輸入的文字**（§六不涵蓋）→ 原文照顯示，只翻外框那句話。
       bar.innerHTML=AtlasI18n.t('st.rejected',
-        {r:esc(rej.reason||rej.note||AtlasI18n.t('st.reject_noreason'))});
+        {r:esc(rej.reject_reason||rej.reason||rej.note
+               ||AtlasI18n.t('st.reject_noreason'))});
     }else{ bar.style.display='none'; bar.textContent=''; }
   }catch(e){ bar.style.display='none'; }
 }

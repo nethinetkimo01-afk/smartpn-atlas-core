@@ -7,10 +7,41 @@
 ```
 QUEUE_STATE=RUNNING
 QUEUE_NAME=隊列 2〜7（Jim 2026-08-06 令；分區定版 18／驗收 14／凍結 4）
-ITEM=5b 後端錯誤句代碼化（隊列5 的收尾）
-STATUS=DONE                    # ★test_ib1_multilang.py 40 綠/0 紅 exit 0；_ib1_redproof.py 16 綠/0 紅 exit 0
-EVIDENCE_SHA=56fc9d8(隊列5) f06c66b(隊列5b)   # leak gate 各自獨立判 exit 0；ls-remote 逐字元複驗一致
-NEXT_ITEM=6 I-G 全畫面截圖存 screenshots/<批號>/（十一種狀態各一張 ＋ 三語各一張：列表頁+編輯頁）
+ITEM=6 I-G 全畫面截圖（十一種狀態 ＋ 三語：列表頁+編輯頁）
+STATUS=DONE                    # ★四支全 exit 0：test_ig_states 35綠/0紅（18張）・_ig_states_redproof 19綠/0紅
+                               #   ・test_ig_three_roles 48綠/0紅（21張）・_ig_redproof 16綠/0紅
+EVIDENCE_SHA=<Q6>              # ★別信這行，接手時當場 ls-remote 對（R25）
+NEXT_ITEM=7 I-H 出包（中樞已解鎖：I-G 完成後【不停下等中樞審】直接執行；
+           包內 README 須寫明「截圖未經中樞審查」並附截圖清單。授權入帳＝PENDING_RULINGS PR-114）
+Q6_DONE=十一種狀態逐張拍，**每張先斷言那個狀態真的成立、斷言過了才截圖**（截圖證明不了東西，
+        它是給中樞審的證物，斷言是證明證物沒拍錯對象）。★TASK_BOARD:135 的「十一種」數法
+        漏掉 §五表裡的「無分派」→ **本批拍 12 種**，寧可多一張不要少一種沒人看過。
+        兩批共 39 張：`screenshots/IG_20260806_states/` 18 張（12 狀態＋三語 6）
+        ＋ `screenshots/IG_20260806_three_roles/` 21 張（接上一輪未提交的半成品，非重做）。
+Q6_REDPROOF=_ig_states_redproof.py 19綠/0紅 exit0，六條全實跑（抽掉→指名斷言真轉紅→還原 sha256 逐位元同）：
+            ①showSkeleton 骨架列→S-01a ②applyReadonly→S-09/S-10b ③setOffline→S-12
+            ④markBadFromError→S-05-2a ⑤存檔鈕 disabled＋儲存中→S-06 ⑥t() 不看語言→L-DIFF/E-DIFF/E-DIFF2
+            ★紅向會改產品碼並重跑測試 → **跑完留在目錄裡的是壞狀態的截圖**。
+              ∴ 兩批截圖都在紅向結束後**以乾淨態重出**；`REDPROOF-` 殘留掃描四檔全 0。
+            ★另刪一張殘骸 `02_狀態02_無Model.png`（第一版拍錯對象的編輯頁，改名後舊檔留著）
+              → 目錄複驗 18 張。
+Q6_FIXED=★三個**被實得推翻的既有猜測**，已入地基 F-146〜F-149（全是「我猜錯」不是「產品壞」）：
+         ①F-146 必填檢查在**送審**關卡，存檔關卡**不驗必填**（設計：可先存半張表）。
+           第一版拿存檔驗必填，實得「已儲存 3 道」＝系統行為正確。§五那一列由兩條路共同承擔：
+           送審擋必填（HTTP 400 指名「針車段／主流／第 1 道 的『正常時間』」3 格全指名）／
+           存檔擋格式（input.bad=['nt bad']＋#badnote「第 1 道：正常時間 必須是數字（實得 abc）」）
+         ②F-148 分區骨架**依段別固定給**：未掛 ART 的 Model 逐段實得 cutting 8／stitching 1／
+           assembly 2／stf 4 個空分區，**沒有任何一段回空 zones** → renderGrid 的「無 Model」
+           分支正常資料下走不到；§五那一列尾巴「manager 才見的『新增 Model』」指明它是**列表頁**的。
+           「分區 0 列」要以**後端 rows 長度**判定，不可用「畫面有沒有填了值的格」
+           （空白新增列本來就有預設值，第一版因此把 8 個空分區全算成非空）
+         ③F-149 playwright **sync API 的 route handler 跑在主執行緒**，裡面 sleep 會把待測時點
+           整個弄不見：驗「存檔中」實得 disabled=False／文字'儲存'，**長得像「沒實作」，
+           其實是量測方法把要量的東西毀了**。正解＝頁面內把該發 fetch 換成永不 resolve 的 Promise
+Q6_PENDING=★F-147 §五「存檔成功 3 秒自動消失」**未實作**（msg() 無 setTimeout，實得 3.5 秒後仍在）。
+           **如實記錄未修**，理由是機械的：`grep -rln '#msg' tests/*.py` 實得 **14 支**既有測試
+           共用這個讀取點，加自動清除會一次改掉它們全部的時序前提 —— 一組三步的形狀，
+           拆開做會安靜地對不起來（同 Q4_GAP）。**不在截圖批裡夾帶行為變更** → 待中樞裁。
 Q5_DONE=I-B1 三語層。新增 atlas_i18n.js（zh/en/vi 94 條字串 ＋ 18 個分區名）＋ 顯式路由 /atlas_i18n.js
         （app.py，含 fail-safe 空殼、列 _OPEN_PATHS）。ie_model_edit.html 全面改由語言表取字。
         ①工序名：vi 模式編輯 process_name_vi **自己那一欄**（後端 IE_ROW_TXT_SRC 早就收），
@@ -78,6 +109,10 @@ D4_EVIDENCE=test_d4_post_dynamic.py 15綠/0紅 exit0（隔離臨時庫，不碰�
             五條紅向全實跑：①寫死→47.55 掉到 43.80（=−3.75 逐位元吻合）②第7組存入讀回相同
             ③故意+0.001→逐格bit比對判紅1格、還原回0格 ④遷移後實得['烘鞋垫','轉印鞋垫'] ⑤兩分區清單不相交；
             前提斷言 P-2 真的建出7組；P-0 M號唯一 31支/相異31
+ZERO_REGRESS_Q6=本批動完全部重跑，全綠 exit 0：foundation_lock_audit（★少的條目 0，
+                F-146〜F-149 已收）・ib1_multilang 40/0・r11_lock_flow 33/0・iui_layout 26/0・
+                t1_seven_asserts **50/0**（帳上舊記 46，差 4 是隊列 5/5b 新增斷言，非縮減）・
+                f047_editor_manual_input 88/0・f047_correctness_gate 44/0・m032_post_actual 19/0
 ZERO_REGRESS=f047_post_ops 25/0・m032 19/0・correctness_gate 44/0・editor_manual_input 79/0・
              c007c_system_flow 25/0・foundation_lock_audit 少的條目0・d1_failloud 7/0（全部 exit 0；
              ★d3_gongcai 已隨 F-131 移除，不要再找它）
