@@ -1,0 +1,37 @@
+﻿區塊,欄位,規格側,現況側,差異類型,證據,建議處置
+1 CSA主表,裁斷/針車/成型,公式:IE該段實際人數加總 − 移出MP,取值:model.<seg>_mp(manager人填),KIND+SOURCE,取數鏈逐跳:bianche.html→get_bianzhi_detail→_model_mp_for→_model_mp_map→SELECT m.cutting_mp;寫入路徑只有 create_model 與 set_model_mp 兩者皆手填,"★class-1 改讀 model_ie_process 衍生層。IE 線 W2 已在該分支改過,合併時以 IE 分支為準"
+1 CSA主表,訂單,公式:SUM(該群各列數量),未查(未定位組層 SUM),MISSING?,ASIS 未定位到實作,"實查後定;規格側已定義,若系統真無則補"
+1 CSA主表,編制(M),"手工,無預設","手工,未填時預設帶入計算值 k",KIND,bz = manual_map.get(legacy_key);未填時 bz = k,移除自動預設。手工欄有預設會讓人以為填過了(D-25)
+1 CSA主表,組計(N),公式:SUM(該LEAN各線編制),未查,MISSING?,ASIS 未定位,實查後定
+1 CSA主表,上月實際(O),取值:上月版本編制,未查,MISSING?,ASIS 未定位,實查後定
+1 CSA主表,上月合計(P),公式:SUM(該LEAN各線上月實際),未查,MISSING?,ASIS 未定位,實查後定
+1 CSA主表,外包歸零,cut/stch/asm 三段判定,"只確認 cut/stch,asm 未逐行確認",未查,if is_outsource: cut=0.0 (stch 同);asm 未見,實查 asm 是否歸零
+1 CSA主表,合計(L) / C2B(T),L=裁斷+針車+成型+协理给;T=L+Q+R+S,完全一致,—,"k = round(cut+stch+asm+(xie or 0),1);c2b = round(k+p_ext+q_ext+r_ext,1)",不動
+1 CSA主表,外移三欄(Q/R/S),公式:勾走部件理論人數加總,取值:_moved_actual_by_art_zone,一致,p_ext/q_ext/r_ext 對應 Jim 的 Q/R/S(命名偏移一格),不動;★對帳時用欄名不用代號
+0A 上區塊左,直工·本月,公式:CSA=組計加總;大底課/自動化/電腦針車=單位合計−支援組;其餘=單位合計,"未查(direct_this 鍵存在,公式未定位)",MISSING?,"ASIS 2-1 標未查;編制表線另一輪實得為純手填 _um(name,'direct_this')",★若為純手填=缺陷。扣支援組邏輯未實作→直工偏高→效率偏低
+0A 上區塊左,直工·上月,取值:上月版本,未查,MISSING?,同上,實查後定
+0A 上區塊左,間工·上月/本月,手工,手工(bianzhi_unit_manual),一致,"SELECT unit,field,value FROM bianzhi_unit_manual",不動
+0A 上區塊左,直間比,"公式:直工÷間工,間工0顯示「—」",公式(ratio_last/ratio_this),未查細節,"鍵存在,除零處理未查",確認間工0時顯示「—」不顯除零錯誤
+0A 上區塊左,單位清單,12 個(5 成鞋線 + 6 支援 + 合計列),★硬編兩份:BIANZHI_UNITS 12 / TRACKED_UNITS 11,EXTRA+SOURCE,database.py:7091 與 7515;units_total 用 11 那份;全庫無從真庫枚舉的查詢,"★C2B合計是合計列不是單位,放進清單是混層。收斂成一份,從真庫枚舉"
+0A 上區塊左,C2B合計,公式:SUM(5 個成鞋線單位),is_subtotal 那一列(範圍未查),未查,F-139 已定 5 個(原檔 D9=SUM(D3:D8) 的 D3 是表頭列筆誤),確認系統取 5 個不是 6 個
+0B 上區塊右·效率,本月進度表總量,見 BIANZHI_SPEC.csv,未查,MISSING?,"ASIS 2-2:只找到 direct_planned/working_hours/unit_status/units_total/units_with_data/units_missing 六個鍵,未定位運算式",實查 get_bianzhi_summary 後半 + bianche.html MONTH_LABELS
+0B 上區塊右·效率,本月平均LC,見 BIANZHI_SPEC.csv,未查,MISSING?,"ASIS 2-2:只找到 direct_planned/working_hours/unit_status/units_total/units_with_data/units_missing 六個鍵,未定位運算式",實查 get_bianzhi_summary 後半 + bianche.html MONTH_LABELS
+0B 上區塊右·效率,本月预计直工数,見 BIANZHI_SPEC.csv,未查,MISSING?,"ASIS 2-2:只找到 direct_planned/working_hours/unit_status/units_total/units_with_data/units_missing 六個鍵,未定位運算式",實查 get_bianzhi_summary 後半 + bianche.html MONTH_LABELS
+0B 上區塊右·效率,预计总工时,見 BIANZHI_SPEC.csv,未查,MISSING?,"ASIS 2-2:只找到 direct_planned/working_hours/unit_status/units_total/units_with_data/units_missing 六個鍵,未定位運算式",實查 get_bianzhi_summary 後半 + bianche.html MONTH_LABELS
+0B 上區塊右·效率,本月预计发外工时,見 BIANZHI_SPEC.csv,未查,MISSING?,"ASIS 2-2:只找到 direct_planned/working_hours/unit_status/units_total/units_with_data/units_missing 六個鍵,未定位運算式",實查 get_bianzhi_summary 後半 + bianche.html MONTH_LABELS
+0B 上區塊右·效率,本月预计扣减工时,見 BIANZHI_SPEC.csv,未查,MISSING?,"ASIS 2-2:只找到 direct_planned/working_hours/unit_status/units_total/units_with_data/units_missing 六個鍵,未定位運算式",實查 get_bianzhi_summary 後半 + bianche.html MONTH_LABELS
+0B 上區塊右·效率,本月预计效率,見 BIANZHI_SPEC.csv,未查,MISSING?,"ASIS 2-2:只找到 direct_planned/working_hours/unit_status/units_total/units_with_data/units_missing 六個鍵,未定位運算式",實查 get_bianzhi_summary 後半 + bianche.html MONTH_LABELS
+0B 上區塊右·效率,预计达到80%直工人數,見 BIANZHI_SPEC.csv,未查,MISSING?,"ASIS 2-2:只找到 direct_planned/working_hours/unit_status/units_total/units_with_data/units_missing 六個鍵,未定位運算式",實查 get_bianzhi_summary 後半 + bianche.html MONTH_LABELS
+0B 上區塊右·效率,本月实际直工数,見 BIANZHI_SPEC.csv,未查,MISSING?,"ASIS 2-2:只找到 direct_planned/working_hours/unit_status/units_total/units_with_data/units_missing 六個鍵,未定位運算式",實查 get_bianzhi_summary 後半 + bianche.html MONTH_LABELS
+0B 上區塊右·效率,本月实际效率,見 BIANZHI_SPEC.csv,未查,MISSING?,"ASIS 2-2:只找到 direct_planned/working_hours/unit_status/units_total/units_with_data/units_missing 六個鍵,未定位運算式",實查 get_bianzhi_summary 後半 + bianche.html MONTH_LABELS
+0B 上區塊右·效率,工時換算基數 233,手工可設定常數,帳上標 J-F070-1 待 Jim 答,已解決,"SHARED_SPEC 一:Jim 原檔工時評估分頁,(總排單量×LC)÷(效率×233)","★該待答項結案,不需 Jim"
+0B 上區塊右·效率,60*240(14400工時),規格無此項,效率公式中出現,EXTRA,全庫僅此一處、無出處、同族另兩式無此項;引入點在被切斷的歷史(root e84044b),移除
+2-11 單位區塊,全區塊逐欄,見 BIANZHI_SPEC.csv,★全部未查,未查,ASIS 第三/五節逐塊標未查,"下一棒入口:get_bianche_dept(dept,month)"
+12 勾選表,全區塊逐欄,見 BIANZHI_SPEC.csv,★全部未查,未查,ASIS 第三/五節逐塊標未查,下一棒入口:allocation.html + allocation_item
+13 DS-04明細,全區塊逐欄,見 BIANZHI_SPEC.csv,★全部未查,未查,ASIS 第三/五節逐塊標未查,下一棒入口:ds04.html + ds04_orders
+14 月度參數,全區塊逐欄,見 BIANZHI_SPEC.csv,★全部未查,未查,ASIS 第三/五節逐塊標未查,下一棒入口:ds04_versions(只有 working_days/daily_hours 兩個持久欄)
+14 月度參數,機台數量×3,"手工,滿載率分母",只有 working_days/daily_hours 兩欄,MISSING,ASIS 五:月度參數只有兩個持久欄,"★補機台數量欄(每分區每月手填),走 migration"
+跨區(編制表線實得),針車段重複計算,段MP應為 IE實際人數 − 移出,"STITCH_ZONES={電腦針車,折边} 成員同時在 moved_q,I欄未扣移出",FORMULA,編制表線 R25 全類別掃描實得,★class-1 勾選外移後同一批人算兩次;修 I 欄扣移出 + 守恆驗證
+跨區(編制表線實得),折邊繁簡分流,同一工序流向同一單位,折邊(繁)進P桶 / 折边(簡)進Q桶,FORMULA,編制表線實得,"★class-1 以真庫寫法「折边」為準,流向統一"
+跨區(編制表線實得),硬編 zone 集合,從真庫枚舉,CUTTING_ZONES缺移印/轉印;STITCH_ZONES缺主流/支流;ASSEMBLY用成型主區但外移R桶用成型,SOURCE,編制表線實得,從真庫枚舉禁硬編(F-116);ASSEMBLY 統一為成型主區
+跨區(編制表線實得),各單位本月未填繼承上月,手工無預設,自動繼承上月,KIND,編制表線實得,移除自動預設(同 M 欄)
