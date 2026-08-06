@@ -417,11 +417,29 @@ def main():
             bad.click(); bad.press('Control+a'); bad.press_sequentially('abc', delay=15)
             pg.click('#btn-save'); pg.wait_for_timeout(1800)
             m_bad = txt(pg, '#msg')
-            ck('V-10b ★★存檔失敗訊息的**外框句**走語言表（Chưa lưu được: …）；'
-               '後端那一段原文照顯示（它帶著哪一段／哪一道／哪一欄）',
-               m_bad.startswith('Chưa lưu được:') and len(m_bad) > len('Chưa lưu được:') + 3,
+            ck('V-10b ★★存檔失敗訊息的**外框句**走語言表（Chưa lưu được: …）',
+               m_bad.startswith('Chưa lưu được:'), '實得 %r' % m_bad)
+            # ── 隊列 5b：後端錯誤句代碼化 ────────────────────────────────────
+            ck('V-10c ★★★**後端錯誤句本體也翻了**（`error_key` → 語言表）：'
+               '第 N 道前綴 ＋ 句型都是越文', 'Công đoạn 1:' in m_bad
+               and 'phải là số' in m_bad, '實得 %r' % m_bad)
+            ck('V-10d ★★★連句子裡的**欄名**都翻了（`fk` → `col.normal_time`）——'
+               '只翻句型不翻欄名 ＝ 翻一半（「正常時間 phải là số」）',
+               'Thời gian thường' in m_bad and '正常時間' not in m_bad,
                '實得 %r' % m_bad)
+            bd_cell = pg.evaluate("""()=>{
+              const tr=document.querySelector('table.zt[data-zone="主流"] tbody tr[data-seq="1"]');
+              return {bad:[...tr.querySelectorAll('input.bad')].map(e=>e.className),
+                      note:(document.getElementById('badnote')||{}).textContent||''};
+            }""")
+            ck('V-10e ★★★翻譯**沒有把「指名到格」打斷**：那一格仍是紅框'
+               '（定位吃的是後端原句 `e.raw`，不是翻譯後的句子）',
+               any('nt' in c.split() for c in (bd_cell['bad'] or [])),
+               '實得紅框欄 %s' % bd_cell['bad'])
             shot(pg, 'vi_存檔失敗_錯誤訊息外框')
+            # 還原成合法值，免得污染後面的斷言
+            bad.click(); bad.press('Control+a'); bad.press_sequentially('10', delay=15)
+            pg.wait_for_timeout(200)
 
             # ══ V-11 回 zh 全部復原 ═════════════════════════════════════════
             print('\n-- V-11 切回 zh：全部回中文（沒有殘留外語） --')

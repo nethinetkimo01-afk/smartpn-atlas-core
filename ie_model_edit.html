@@ -192,8 +192,34 @@ async function api(p,o){
   const r=await fetch(p,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o||{}));
   if(r.status===401){location.href='/login';throw new Error('未登入')}
   let j;try{j=await r.json()}catch(e){throw new Error('HTTP '+r.status)}
-  if(!r.ok||j.ok===false)throw new Error(j.error||('HTTP '+r.status));
+  if(!r.ok||j.ok===false){
+    // ★★I-B1 §六「錯誤訊息」（隊列 5b）：後端多帶 `error_key`／`error_args`，
+    //   訊息本體（中文原句）**一字未改** —— 它是後端的權威表述，而且
+    //   `markBadFromError()` 還要靠它找到是哪一格。
+    //   ∴ 這裡把兩者**都**掛在 Error 上：`message` 給人看（會被翻譯），
+    //   `raw` 給機器解析（永遠是後端原句）。兩件事分開，翻譯才不會把定位打斷。
+    const er=new Error(j.error||('HTTP '+r.status));
+    er.raw=j.error||''; er.key=j.error_key||null; er.eargs=j.error_args||{};
+    er.rowPrefix=j.row_prefix||null;
+    // ★後端**早就**回了 zone/seq（`save_model_ie_rows` 的驗證錯誤路徑），
+    //   只是先前沒有人拿它們來定位（見 markBadFromError 的註解）。
+    er.zone=j.zone||null; er.seq=(j.seq===0||j.seq)?j.seq:null;
+    throw er;
+  }
   return j;
+}
+// 後端錯誤 → 使用者語言。**拿不到代碼就照顯示後端原句**（不空白、不亂猜）。
+function errText(e){
+  if(!e) return '';
+  if(!e.key) return e.message||'';
+  // ★★只翻句型不翻欄名 ＝ 翻一半（「正常時間 phải là số」）。
+  //   後端把**欄位鍵**（`fk`）一起帶出來，這裡換成該語言的欄名 —— 與表頭同一份語言表，
+  //   ∴ 錯誤訊息裡的欄名與畫面上那一欄的標題**結構上一定一致**（不會各翻各的）。
+  const a=Object.assign({}, e.eargs||{});
+  if(a.fk){ const c=AtlasI18n.t('col.'+a.fk); if(c.charAt(0)!=='⟪') a.f=c; }
+  const body=AtlasI18n.t(e.key, a);
+  if(body.charAt(0)==='⟪') return e.message||'';   // 語言表沒有這個代碼 → 退回原句
+  return (e.rowPrefix? AtlasI18n.t('err.rowprefix',{i:e.rowPrefix}) : '')+body;
 }
 // ★I-B1：段名只留**鍵**，顯示名一律 `AtlasI18n.t('seg.'+k)`（語言表是唯一表述）。
 const SEGS=['cutting','stitching','assembly','stf'];
@@ -330,9 +356,9 @@ async function load(){
     await loadReviewState();            // ★I-UI §五：已駁回 → 頁頂顯示駁回原因
     renderGrid(sheet);
   }catch(e){
-    msg(AtlasI18n.t('st.loadfail2',{e:e.message}),false);
+    msg(AtlasI18n.t('st.loadfail2',{e:errText(e)}),false);
     $('grid').outerHTML='<div id="grid"><div class="state" id="st-loadfail">'+
-      '<b>'+esc(AtlasI18n.t('st.loadfail'))+'</b><br><span style="color:#6b7794">'+esc(e.message)+
+      '<b>'+esc(AtlasI18n.t('st.loadfail'))+'</b><br><span style="color:#6b7794">'+esc(errText(e))+
       '</span><br><button class="btn" onclick="load()">'+esc(AtlasI18n.t('btn.reload'))+
       '</button></div></div>';
   }
@@ -778,10 +804,15 @@ document.addEventListener('keydown', function(ev){
       const z=tr.dataset.zone, s=parseInt(tr.dataset.seq,10);
       const zz=(SHEET&&SHEET.zones||[]).find(x=>x.zone===z);
       const rr=zz&&(zz.rows||[]).find(x=>x.seq===s);
-      const key=(Object.keys(SRC_CLASS).find(k=>SRC_CLASS[k]===t.className)) ||
-                (t.className==='s-standard_time'?'standard_time':null) ||
-                (t.className.indexOf('ps-')===0? t.className.slice(3)+'_std' : null) ||
-                (t.className.indexOf('pa-')===0? t.className.slice(3)+'_act' : null);
+      // ★用**第一個 class token**反查，不用整串 `className` ——
+      //   必填未填時那一格會多一個 `bad`（紅框），整串比對當場失配 →
+      //   `key` 變 null → `orig` 變空字串 → **Escape 把那一格清空而不是還原**
+      //   （安靜地把使用者剛打的字連同原值一起弄掉）。本輪被 I-B1 的斷言逼出來。
+      const c0=(t.className||'').split(/\s+/)[0];
+      const key=(Object.keys(SRC_CLASS).find(k=>SRC_CLASS[k]===c0)) ||
+                (c0==='s-standard_time'?'standard_time':null) ||
+                (c0.indexOf('ps-')===0? c0.slice(3)+'_std' : null) ||
+                (c0.indexOf('pa-')===0? c0.slice(3)+'_act' : null);
       const orig = (rr && key && rr[key]!==null && rr[key]!==undefined)? rr[key] : '';
       t.value = orig===''? '' : String(orig);
       t.classList.remove('bad');
@@ -856,9 +887,30 @@ function clearBad(){
 // ★把後端指名的那一格**在畫面上圈出來**（紅框）並把原句顯示在頁頂。
 //   後端訊息形如「…針車段／主流／第 1 道 的「正常時間」。」——
 //   這裡只做「找到那一格」，**訊息一字不改**（改寫等於自己再發明一套說法）。
-function markBadFromError(text){
+// ★★本輪抓到的既有真缺陷（非 I-B1 造成，但被 I-B1 的斷言逼出來）：
+//   整批存檔的**驗證錯誤**只回「第 N 道：正常時間 必須是數字」——**句子裡沒有分區**，
+//   而下面那條 regex 要的是「…／分區／第 N 道」。∴ 它一律比對不到 →
+//   **紅框從來沒出現過**，只有頁頂那一行字。使用者被告知「有東西錯了」卻看不到是哪一格
+//   （正是 IE_UI_SPEC §五「指名哪一格」要治的形狀）。
+//   ★修法：**優先吃後端已經回的結構化欄位**（`zone`／`seq`／`error_args.fk`），
+//     句子解析只當退路 —— 解析人話本來就是最後手段（R25：判路徑一律不看顯示層）。
+function markBadFromError(e, shown){
+  const text=(typeof e==='string')? e : ((e&&e.raw)||'');
   const n=$('badnote');
-  if(n && text){ n.style.display=''; n.textContent=text; }
+  const line=(shown!==undefined? shown : text);
+  if(n && line){ n.style.display=''; n.textContent=line; }
+  // ── 結構化定位（優先）───────────────────────────────────────────────
+  if(e && typeof e!=='string' && e.zone && (e.seq!==null&&e.seq!==undefined)){
+    const tr0=document.querySelector('tr[data-zone="'+cssq(e.zone)+'"][data-seq="'+e.seq+'"]');
+    if(tr0){
+      const fk=(e.eargs||{}).fk;
+      const el=fk? tr0.querySelector('input.'+(SRC_CLASS[fk]||('s-'+fk))) : null;
+      if(el){ el.classList.add('bad'); el.focus(); return; }
+      tr0.querySelectorAll('input:not([readonly])').forEach(i=>i.classList.add('bad'));
+      return;
+    }
+  }
+  // ── 退路：從後端原句解析（★吃的永遠是中文原句，不是翻譯後的句子）────
   const m=/／([^／]+)／第\s*(\d+)\s*道/.exec(text||'');
   if(!m) return;
   const tr=document.querySelector('tr[data-zone="'+cssq(m[1])+'"][data-seq="'+m[2]+'"]');
@@ -1049,13 +1101,18 @@ async function saveAll(){
     //   後端回的 `error` 已經是給人看的句子（含 7-2 指名到格／7-4 是誰改的／7-5 已回滾），
     //   這裡照原文顯示，不再包一層技術字眼。
     if(/Failed to fetch|NetworkError|Load failed/i.test(e.message||'')) setOffline(true);
-    // ★I-B1：**外框那句話**（「沒有存進去：」）走語言表；後端那一段原文照顯示 ——
-    //   它帶著「哪一段／哪一道／哪一欄」，改寫它等於自己再發明一套說法（本檔既有紀律）。
-    //   ★後端句子本身仍是中文 → 已列入下一項（隊列 5b 後端錯誤句代碼化），
-    //     **不在這裡假裝翻好了**。
-    msg(AtlasI18n.t('st.savefail',{e:e.message}),false);
-    markBadFromError(e.message||'');
+    // ★I-B1：外框句走語言表；後端那一段由 `errText()` 依 `error_key` 翻譯（隊列 5b），
+    //   **拿不到代碼才退回後端原句**。
+    const shown=errText(e);
+    // ★★★順序：**先重載、再標紅框與訊息**。
+    //   先前是「標紅框 → `await load()`」，而 `load()` 會整張表重繪 ——
+    //   **重繪當場把紅框沖掉**，∴ §五「必填未填要指名哪一格」在這條路上
+    //   **從來沒有生效過**（只剩頁頂一行字，使用者知道有錯卻看不到是哪一格）。
+    //   這是本輪被 I-B1 的斷言逼出來的**既有缺陷**，非翻譯造成。
     await load();
+    msg(AtlasI18n.t('st.savefail',{e:shown}),false);
+    // ★定位吃 `e`（結構化欄位優先，後端原句當退路）；`#badnote` 顯示**翻譯後**那一句。
+    markBadFromError(e, shown);
   }finally{
     if(sb){ sb.disabled=false; sb.textContent=AtlasI18n.t('btn.save'); }
   }

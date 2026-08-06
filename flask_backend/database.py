@@ -1791,7 +1791,11 @@ def submit_model_review(model_id, username=''):
             more = ('，另外還有 %d 格' % (len(miss) - 3)) if len(miss) > 3 else ''
             return {'ok': False, 'incomplete': True, 'missing': miss,
                     'missing_count': len(miss), 'warnings': warn,
-                    'error': '這些格子還沒填，先填完再送審：%s%s。' % (head, more)}
+                    'error': '這些格子還沒填，先填完再送審：%s%s。' % (head, more),
+                    # ★I-B1 §六：代碼化（原句一字未動）。`cells` 是**指名到格**的原文，
+                    #   它由分區名＋道次＋欄名組成 —— 那些是資料，翻譯層不動它。
+                    'error_key': 'err.incomplete',
+                    'error_args': {'cells': head + more, 'n': len(miss)}}
         hids = _model_header_ids(conn, model_id)
     finally:
         conn.close()
@@ -1944,7 +1948,34 @@ def create_ie_record(art, model_name, eolr):
 _MP_SEGMENTS = ('cutting_mp', 'stitching_mp', 'assembly_mp', 'stock_mp')
 
 
-def _coerce_mp(v, seg):
+class IeInputError(ValueError):
+    """帶**錯誤代碼**的輸入錯誤（I-B1 §六「錯誤訊息」三語化，隊列 5b）。
+
+    ★**中文句子一個字都不改**（它仍是 `str(ex)`）—— 既有斷言、既有呼叫端零影響。
+      本類只是**多帶** `key` ＋ `args`，讓畫面能用使用者的語言把同一句話再講一遍。
+    ★為什麼不直接把句子翻譯掉：句子是**後端的權威表述**（帶著哪一段／哪一道／哪一欄，
+      前端 `markBadFromError()` 還要靠它找到那一格）。翻掉它 ＝ 同一件事有兩份表述，
+      而其中一份會先過期（D-42）。代碼化是「加一層索引」，不是「換掉原文」。
+    ★前端拿不到 key（舊路徑、未代碼化的訊息）→ **照顯示後端原句**，不空白、不亂猜。
+    """
+
+    def __init__(self, msg, key, args=None):
+        ValueError.__init__(self, msg)
+        self.key = key
+        self.args_map = dict(args or {})
+
+
+def err_payload(ex, extra=None):
+    """把 `IeInputError` 的代碼攤成 API 欄位；普通 ValueError 就只有原句。"""
+    out = dict(extra or {})
+    k = getattr(ex, 'key', None)
+    if k:
+        out['error_key'] = k
+        out['error_args'] = getattr(ex, 'args_map', {}) or {}
+    return out
+
+
+def _coerce_mp(v, seg, field_key=None):
     """MP 源頭欄值→float 或 None（未填）。fail-loud：負數/非數字 → ValueError（不靜默存 0/NULL）。
     回 None ＝ 未填（下游 fail-loud 指名該段缺 MP，不預設）。0 合法（該段真的 0 人）。
 
@@ -1962,18 +1993,22 @@ def _coerce_mp(v, seg):
         if not s:
             return None
         if not s.isascii():
-            raise ValueError(
+            raise IeInputError(
                 '%s 請用半形數字（實得「%s」，看起來是全形或含中文字元）。'
-                '把輸入法切成半形再打一次。' % (seg, s))
+                '把輸入法切成半形再打一次。' % (seg, s),
+                'err.mp.fullwidth', {'f': seg, 'v': s, 'fk': field_key})
         v = s
     try:
         f = float(v)
     except (TypeError, ValueError):
-        raise ValueError('%s 必須是數字（實得 %r）' % (seg, v))
+        raise IeInputError('%s 必須是數字（實得 %r）' % (seg, v),
+                           'err.mp.notnumber', {'f': seg, 'v': v, 'fk': field_key})
     if f != f or f in (float('inf'), float('-inf')):
-        raise ValueError('%s 不是有效數字（實得 %r）' % (seg, v))
+        raise IeInputError('%s 不是有效數字（實得 %r）' % (seg, v),
+                           'err.mp.invalid', {'f': seg, 'v': v, 'fk': field_key})
     if f < 0:
-        raise ValueError('%s 不可為負（實得 %s）' % (seg, f))
+        raise IeInputError('%s 不可為負（實得 %s）' % (seg, f),
+                           'err.mp.negative', {'f': seg, 'v': f, 'fk': field_key})
     return f
 
 
@@ -2784,10 +2819,12 @@ def _model_locked_error(model_id, conn=None):
     st = model_lock_state(model_id, conn)
     if not st['locked']:
         return None
+    _v = '／'.join(st['stage_names']) or '(未命名版本)'
     return {'ok': False, 'locked': True,
             'error': '這是**鎖定版**，不能改（鎖定版 ＝ 下游編制表的取數來源）。'
-                     '要修改請先請主管解鎖。鎖定的版本：%s'
-                     % ('／'.join(st['stage_names']) or '(未命名版本)'),
+                     '要修改請先請主管解鎖。鎖定的版本：%s' % _v,
+            # ★I-B1 §六：代碼化（原句一字未動，見 `IeInputError` 的註解）
+            'error_key': 'err.locked', 'error_args': {'v': _v},
             'locked_header_ids': st['locked_header_ids']}
 
 
@@ -2990,10 +3027,11 @@ def _ie_row_prepare(eolr, segment, zone, standard_time, normal_time,
     e = _coerce_eolr(eolr)
     seg = (segment or '').strip()
     if seg not in IE_SEGMENTS:
-        raise ValueError('段別不合法（實得 %r）' % (segment,))
+        raise IeInputError('段別不合法（實得 %r）' % (segment,),
+                           'err.row.badsegment', {'v': segment})
     z = (zone or '').strip()
     if not z:
-        raise ValueError('分區必填')
+        raise IeInputError('分區必填', 'err.row.nozone')
     vals = {}
     for key, raw, lab in (('standard_time', standard_time, '標時'),
                           ('normal_time', normal_time, '正常時間'),
@@ -3001,12 +3039,12 @@ def _ie_row_prepare(eolr, segment, zone, standard_time, normal_time,
                           ('actual_operators', actual_operators, '實際人數')):
         if raw is None:
             continue
-        vals[key] = _coerce_mp('' if raw == '' else raw, lab)
+        vals[key] = _coerce_mp('' if raw == '' else raw, lab, key)
     extra = extra or {}
     for k in IE_ROW_NUM_SRC:
         if extra.get(k) is None:
             continue
-        vals[k] = _coerce_mp('' if extra[k] == '' else extra[k], k)
+        vals[k] = _coerce_mp('' if extra[k] == '' else extra[k], k, k)
     for k in IE_ROW_TXT_SRC:
         if extra.get(k) is not None:
             vals[k] = (str(extra[k]).strip() or None)
@@ -3017,11 +3055,13 @@ def _ie_row_prepare(eolr, segment, zone, standard_time, normal_time,
     pvals = []
     for i, pv in enumerate(extra.get('post_values') or []):
         if not isinstance(pv, dict):
-            raise ValueError('post_values 第 %d 項格式不對' % (i + 1))
+            raise IeInputError('post_values 第 %d 項格式不對' % (i + 1),
+                               'err.post.badshape', {'i': i + 1})
         try:
             oid = int(pv.get('op_id'))
         except (TypeError, ValueError):
-            raise ValueError('post_values 第 %d 項缺 op_id' % (i + 1))
+            raise IeInputError('post_values 第 %d 項缺 op_id' % (i + 1),
+                               'err.post.noopid', {'i': i + 1})
         lab = str(pv.get('label') or ('工序 #%d' % oid))
         pvals.append({'op_id': oid,
                       'std': _coerce_mp('' if pv.get('std') == '' else pv.get('std'),
@@ -3086,6 +3126,13 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
                                 '該道已被刪除' if not row else '有人存過',
                                 (row['updated_by'] if row else '(該道已不存在)') or '(未署名)',
                                 (row['updated_at'] if row else '—') or '(無)'),
+                    # ★I-B1 §六：代碼化（原句一字未動）
+                    'error_key': 'err.conflict',
+                    'error_args': {'seg': SEG_LABEL_ZH.get(seg, seg), 'z': z, 'seq': seq,
+                                   'what': ('deleted' if not row else 'saved'),
+                                   'who': ((row['updated_by'] if row else None)
+                                           or '(未署名)'),
+                                   'when': ((row['updated_at'] if row else None) or '—')},
                     'segment': seg, 'zone': z, 'seq': seq,
                     'their_row_version': cur, 'your_base_row_version': base_row_version,
                     'their_updated_at': (row['updated_at'] if row else None),
@@ -3149,20 +3196,26 @@ def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None):
       正式呼叫端一律不傳；傳了就當它是「模擬斷線」。
     """
     if not isinstance(rows, (list, tuple)) or not rows:
-        return {'ok': False, 'error': '沒有要存的道'}
+        return {'ok': False, 'error': '沒有要存的道', 'error_key': 'err.norows'}
     # ── 第一關：全部驗完再說。**驗不過就一個字都不寫**（不是寫到一半才發現）─────
     prepared = []
     for i, r in enumerate(rows):
         if not isinstance(r, dict):
-            return {'ok': False, 'error': '第 %d 道格式不對（實得 %r）' % (i + 1, type(r).__name__)}
+            return {'ok': False, 'error': '第 %d 道格式不對（實得 %r）' % (i + 1, type(r).__name__),
+                    'error_key': 'err.row.badshape',
+                    'error_args': {'i': i + 1, 'v': type(r).__name__}}
         try:
             e, seg, z, vals, pvals = _ie_row_prepare(
                 r.get('eolr', eolr), r.get('segment', segment), r.get('zone'),
                 r.get('standard_time'), r.get('normal_time'),
                 r.get('allowance_pct'), r.get('actual_operators'), r)
         except ValueError as ex:
-            return {'ok': False, 'error': '第 %d 道：%s' % (i + 1, ex),
-                    'row_index': i, 'zone': r.get('zone'), 'seq': r.get('seq')}
+            # ★I-B1：`row_prefix` 是**外層那句**「第 N 道：」的代碼；內層代碼由 `err_payload`
+            #   帶出（沒有代碼的舊訊息 → 前端照顯示 `error` 原句，不空白）。
+            return dict({'ok': False, 'error': '第 %d 道：%s' % (i + 1, ex),
+                         'row_index': i, 'zone': r.get('zone'), 'seq': r.get('seq'),
+                         'row_prefix': i + 1},
+                        **err_payload(ex))
         prepared.append((e, seg, z, r, vals, pvals))
     conn = get_conn()
     try:
@@ -3183,6 +3236,7 @@ def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None):
                 conn.rollback()
                 bad['row_index'] = i
                 bad['error'] = '第 %d 道：%s' % (i + 1, bad['error'])
+                bad['row_prefix'] = i + 1        # ★I-B1：外層「第 N 道：」的代碼參數
                 return bad
         conn.commit()
         return {'ok': True, 'model_id': model_id, 'saved': len(prepared)}
@@ -3194,7 +3248,8 @@ def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None):
             pass
         return {'ok': False, 'rolled_back': True,
                 'error': '存檔沒有完成，**整筆已還原**，庫裡沒有留下半套資料。'
-                         '原因：%s。請重新載入後再存一次。' % ex}
+                         '原因：%s。請重新載入後再存一次。' % ex,
+                'error_key': 'err.rolledback', 'error_args': {'why': str(ex)}}
     finally:
         conn.close()
 

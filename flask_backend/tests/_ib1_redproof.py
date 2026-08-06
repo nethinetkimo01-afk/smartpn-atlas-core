@@ -149,6 +149,27 @@ def main():
           {'tag': '紅向③', 'reds': ['V-8a', 'V-8b']})
     ck('紅向③ 還原後 sha256 逐位元相同', sha(open(I18N, 'rb').read()) == h0, h0[:16] + '…')
 
+    # ── ④（隊列 5b）後端錯誤句代碼化被抽掉 → 錯誤訊息退回中文 ─────────────
+    DB = os.path.join(FB, 'database.py')
+    db_orig = open(DB, 'rb').read()
+    hdb = sha(db_orig)
+    OLD4 = "    k = getattr(ex, 'key', None)"
+    NEW4 = "    k = None   # REDPROOF-4"
+
+    def m4():
+        b = open(DB, 'rb').read().decode('utf-8')
+        assert OLD4 in b, '紅向④：找不到要抽掉的那一行'
+        open(DB, 'wb').write(b.replace(OLD4, NEW4, 1).encode('utf-8'))
+        print('   [動手] err_payload() 不再帶出 error_key → 錯誤句退回後端中文原文')
+
+    def r4():
+        open(DB, 'wb').write(db_orig)
+
+    phase('紅向④（5b）後端錯誤句沒有代碼 —— 越文版看到中文錯誤句', m4, r4,
+          {'tag': '紅向④', 'reds': ['V-10c', 'V-10d']})
+    ck('紅向④ 還原後 database.py sha256 逐位元相同',
+       sha(open(DB, 'rb').read()) == hdb, hdb[:16] + '…')
+
     g = sum(1 for _, o in R if o)
     b = len(R) - g
     print('\n' + '=' * 92)
