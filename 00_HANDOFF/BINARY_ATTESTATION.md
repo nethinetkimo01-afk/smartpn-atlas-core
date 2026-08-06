@@ -96,3 +96,21 @@ Model `P125-M1`／鞋名 `P125-SHOE`／ART `P125-ART-1`／部件名稱 `D1`／�
 
 `00_HANDOFF/screenshots/pr125_dynamic_post/01_畫面畫出七組post.png`
 `00_HANDOFF/screenshots/pr125_dynamic_post/02_重開後七組值還在.png`
+
+---
+
+### I-B1 三語層驗收（`test_ib1_multilang.py`）
+
+**隔離臨時庫**（`%TEMP%\ib1_<pid>.db`，跑完即刪），夾具全部是測試自己造的：
+Model `IB1-M1`／鞋名 `IB1-SHOE`／ART `IB1-ART-1`／部件名稱 `D1`／使用者 `mgr`／`ed`。
+工序名（`印线`／`削皮`／`强式片皮`／`車鞋舌`／`壓線`）與越文名皆為**測試自寫的合成值**；
+機種名取自 `machine_type` 這張**源頭參考表**（M020 canonical 63 列，非真形狀資料），
+另加一列測試專用的 `測試機種無越文`（只存在於臨時庫）。**未接任何真形狀複本。**
+
+`00_HANDOFF/screenshots/ib1_multilang/01_zh_編輯頁_裁斷機.png`
+`00_HANDOFF/screenshots/ib1_multilang/02_vi_編輯頁_裁斷機.png`
+`00_HANDOFF/screenshots/ib1_multilang/03_vi_編輯頁_post徽章_含降級標示.png`
+`00_HANDOFF/screenshots/ib1_multilang/04_vi_編輯頁_針車_工序名與機種名.png`
+`00_HANDOFF/screenshots/ib1_multilang/05_vi_重整後語言仍在.png`
+`00_HANDOFF/screenshots/ib1_multilang/06_vi_存檔失敗_錯誤訊息外框.png`
+`00_HANDOFF/screenshots/ib1_multilang/07_zh_切回中文_編輯頁.png`

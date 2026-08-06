@@ -105,18 +105,39 @@ table.zt{width:max-content;min-width:100%}
 /* 必填未填：**指名那一格**，紅框 + 訊息（§五）*/
 input.bad{border:2px solid #d93025 !important;background:#fdecea !important}
 .badnote{color:#b3261e;font-size:12px;margin:4px 0}
+/* ★I-B1 §六：降級／副名的淡色樣式。
+   `.i18n-fb` 由 atlas_i18n.js 自己帶（元件的東西跟著元件走，D-42）；
+   這裡只定義**版面**用得到的 `.i18n-alt` ＝ 資料格底下那一行唯讀的外語名
+   （機種名 machine_type.name_vi）。它是**顯示**不是輸入 —— 不可寫進儲存值。 */
+.i18n-alt{color:#8794ad;font-size:10px;line-height:1.25;margin-top:1px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* ★降級時的輸入格：值是空的，但 placeholder 放中文原名 ＋（zh）標示 →
+   **不空白**（§六末行）。用虛線框讓人看得出「這是還沒有的越文名，不是資料掉了」。
+   ★用 `data-` 屬性不用 class：本頁多處以 `input.className` **全等**比對反查欄名
+     （Escape 還原、saveAll 的 SRC 反查）——多加一個 class 會讓那些比對安靜地失效。 */
+#grid input[data-i18n-fb="1"]{border-style:dashed !important}
 </style>
+<!-- ★I-B1 三語層（IE_UI_SPEC §六）。走顯式路由 `/atlas_i18n.js`（見 app.py），
+     與 `atlas_dialog.js` 同一套供應機制，**不另造第二套**（D-42）。
+     ★放在 <head> ＝ 頁面 inline script 之前：`AtlasI18n` 必須先存在，
+       否則 `COL_META` 那一批取字會在解析期就炸掉。 -->
+<script src="/atlas_i18n.js?v=ib1-1"></script>
 </head>
 <body>
 <div class="top">
-  <button class="btn d" id="btn-back" onclick="goBack()">← 返回</button>
+  <!-- ★I-B1：按鈕文字**不寫在 markup 裡**（D-42 單一表述律）——
+       寫在這裡就是語言表之外的第二份權威表述，而第二份必然先過期。
+       一律由 `applyStaticText()` 於 inline script 頂層當場填（同步，不會閃）。 -->
+  <button class="btn d" id="btn-back" onclick="goBack()"></button>
   <span class="ttl" id="ttl">—</span>
   <span class="muted">EOLR</span>
   <span class="eolr-sw">
     <button id="eolr-60"  onclick="setEolr(60)">60</button>
     <button id="eolr-120" onclick="setEolr(120)">120</button>
   </span>
-  <button class="btn g" id="btn-save" onclick="saveAll()">儲存</button>
+  <button class="btn g" id="btn-save" onclick="saveAll()"></button>
+  <!-- ★語言切換器（§六：三語 zh/en/vi，持久化 localStorage('ie_lang')） -->
+  <span id="langbox"></span>
   <span class="muted" id="who"></span>
 </div>
 
@@ -124,8 +145,8 @@ input.bad{border:2px solid #d93025 !important;background:#fdecea !important}
 <div class="wrap">
   <div id="msg" class="msg"></div>
   <!-- ★I-UI §五「離線」：頂部橫幅 ＋ 重新連線鈕（不是靜靜地存不進去）。 -->
-  <div id="offbar" class="offbar">📴 目前連不上伺服器，這一頁的修改**還沒有存進去**。
-    <button class="btn" onclick="retryOnline()">重新連線</button></div>
+  <div id="offbar" class="offbar"><span id="offbar-txt"></span>
+    <button class="btn" id="btn-retry" onclick="retryOnline()"></button></div>
   <!-- ★I-UI §五「已駁回」：頁頂顯示駁回原因原文，輸入格恢復可編輯。 -->
   <div id="rejectbar" style="display:none;margin:6px 0;padding:8px 12px;border-radius:5px;
        background:#fff4e5;border:1px solid #e0b98c;color:#7a4a12;font-size:13px"></div>
@@ -136,31 +157,34 @@ input.bad{border:2px solid #d93025 !important;background:#fdecea !important}
        background:#fdecea;border:1px solid #e0a49c;color:#8c2d22;font-weight:700;font-size:13px"></div>
   <!-- ★F-026-1：表頭上方常駐一行白話說明（手填是什麼、衍生怎麼算），
        讓填表的人一眼認出該填哪裡——呼應 F-004／F-006 手填點總紀律。 -->
-  <div class="note" id="legend">
-    <b style="background:#fff8dc;border:1px solid #d9b441;padding:1px 6px;border-radius:3px">黃底</b>
-    ＝<b>你要填的</b>（正常時間、寬放%、片數、層數、標準刀數、連刀、實際人數）；
-    <b style="background:#ececec;border:1px solid #ccc;padding:1px 6px;border-radius:3px">灰底</b>
-    ＝<b>改不了</b>：標準時間與理論人數是<b>系統算的</b>。
-    算法：標準時間依分區而定（裁斷機走刀數公式、針車類＝正常×(1+寬放%)、ATOM 類直接手填）；
-    理論人數＝標準時間÷(3600÷EOLR)。
-    <b>沒有值顯示「—」，不顯示 0。</b><span id="zsrc"></span>
-    <!-- ★F-073（Jim 2026-08-04，依 F-062）：生産目標是**月度資料**（排程表每月給的值），
+  <!-- ★I-B1：說明列的字**全部**來自語言表（`renderLegend()`），markup 內不留任何字面。
+       ★F-073（Jim 2026-08-04，依 F-062）：生産目標是**月度資料**（排程表每月給的值），
          IE 表是地基永不變 → 這一欄整個移出 IE 表，連「為什麼是 —」的說明列都不留
          （留著說明列＝留著一條「下次順手把值貼回來」的路）。它只出現在編制表側。 -->
-  </div>
+  <div class="note" id="legend"></div>
   <table id="grid"><tbody><tr><td>載入中…</td></tr></tbody></table>
   <!-- ★統計格：一律灰底、**沒有任何 input**，鍵盤滑鼠都進不去（手填點總紀律） -->
   <div class="sum">
-    <span>本段 IE 秒／雙 合計</span><b id="seg-ie-sec">—</b>
+    <span id="lab-seg-ie-sec"></span><b id="seg-ie-sec">—</b>
     <span style="color:#ccc">｜</span>
-    <span>本段 理論人數 合計</span><b id="seg-mp">—</b>
+    <span id="lab-seg-mp"></span><b id="seg-mp">—</b>
     <span style="color:#ccc">｜</span>
-    <span>本段 <b style="color:#1a2744">實際人數</b> 合計（各筆活加總）</span><b id="seg-actual">—</b>
+    <span id="lab-seg-actual"></span><b id="seg-actual">—</b>
     <span class="muted" id="divnote"></span>
   </div>
 </div>
 
 <script>
+// ★I-B1：`/atlas_i18n.js` 沒載到（極端網路失敗）時**要看得見**，不是整頁空白。
+//   給一個會把每個 key 印成 `⟪key⟫` 的殼 —— 與伺服器端 fail-safe 同一個形狀（app.py）。
+if(!window.AtlasI18n){
+  window.AtlasI18n={_broken:true,LANGS:['zh','en','vi'],MARK:'(zh)',persisted:false,
+    lang:()=>'zh', setLang:()=>'zh', t:k=>'⟪'+k+'⟫',
+    dyn:m=>({text:(m&&m.zh)||'',fb:false}), dynText:m=>(m&&m.zh)||'',
+    dynHtml:m=>(m&&m.zh)||'', zone:z=>({text:z||'',fb:false}),
+    zoneText:z=>z||'', zoneHtml:z=>z||'', onChange:()=>{},
+    switcherHtml:()=>'', syncSwitcher:()=>{}, _keys:()=>[], _zones:()=>[]};
+}
 const $=id=>document.getElementById(id);
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function msg(t,ok){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err');}
@@ -171,7 +195,8 @@ async function api(p,o){
   if(!r.ok||j.ok===false)throw new Error(j.error||('HTTP '+r.status));
   return j;
 }
-const SEGS=[['cutting','裁斷'],['stitching','針車'],['assembly','成型'],['stf','STF']];
+// ★I-B1：段名只留**鍵**，顯示名一律 `AtlasI18n.t('seg.'+k)`（語言表是唯一表述）。
+const SEGS=['cutting','stitching','assembly','stf'];
 const qs=new URLSearchParams(location.search);
 const MODEL_ID=parseInt(qs.get('model_id')||'0',10);
 let EOLR=parseInt(qs.get('eolr')||'60',10);
@@ -188,11 +213,68 @@ let LOCKED=false;
 function goBack(){ location.href='/ie-list'; }
 
 function renderTabs(){
-  $('tabs').innerHTML=SEGS.map(([k,lab])=>
-    '<button id="tab-'+k+'" class="'+(k===SEG?'on':'')+'" onclick="setSeg(\''+k+'\')">'+lab+'</button>').join('');
+  $('tabs').innerHTML=SEGS.map(k=>
+    '<button id="tab-'+k+'" class="'+(k===SEG?'on':'')+'" onclick="setSeg(\''+k+'\')">'+
+    esc(AtlasI18n.t('seg.'+k))+'</button>').join('');
   $('eolr-60').className  = EOLR===60 ?'on':'';
   $('eolr-120').className = EOLR===120?'on':'';
 }
+// ══ I-B1 §六 三語層：靜態文字 ＋ 說明列 ＋ 語言切換 ════════════════════════
+// ★所有「不隨資料變」的字都在這一支重填。切語言時只呼叫它 ＋ 重繪表格，
+//   **不重新載入頁面** —— 重載會把使用者還沒存的輸入沖掉（靜默資料遺失）。
+function applyStaticText(){
+  const set=(id,txt)=>{ const e=$(id); if(e) e.textContent=txt; };
+  set('btn-back',  AtlasI18n.t('btn.back'));
+  set('btn-save',  AtlasI18n.t('btn.save'));
+  set('btn-retry', AtlasI18n.t('btn.retry'));
+  set('offbar-txt',AtlasI18n.t('st.offline'));
+  set('lab-seg-ie-sec', AtlasI18n.t('sum.iesec'));
+  set('lab-seg-mp',     AtlasI18n.t('sum.mp'));
+  set('lab-seg-actual', AtlasI18n.t('sum.actual'));
+  const lb=$('langbox');
+  // 切換器只建一次；之後由 AtlasI18n 自己同步 on 狀態（元件的事給元件做）
+  if(lb && !document.getElementById('langsw')) lb.innerHTML=AtlasI18n.switcherHtml();
+  AtlasI18n.syncSwitcher();
+  document.documentElement.setAttribute('lang',
+    {zh:'zh-TW',en:'en',vi:'vi'}[AtlasI18n.lang()]||'zh-TW');
+  renderLegend();
+  if($('divnote') && SHEET) $('divnote').textContent =
+    AtlasI18n.t('sum.divnote',{eolr:EOLR,div:SHEET.divisor});
+  renderTabs();
+}
+function renderLegend(){
+  const g=$('legend'); if(!g) return;
+  if(READONLY){ g.innerHTML=AtlasI18n.t('legend.readonly'); return; }
+  g.innerHTML =
+    '<b style="background:#fff8dc;border:1px solid #d9b441;padding:1px 6px;border-radius:3px">'+
+      esc(AtlasI18n.t('legend.yellow'))+'</b> '+AtlasI18n.t('legend.body')+' '+
+    '<b style="background:#ececec;border:1px solid #ccc;padding:1px 6px;border-radius:3px">'+
+      esc(AtlasI18n.t('legend.grey'))+'</b> '+AtlasI18n.t('legend.body2')+' '+
+    esc(AtlasI18n.t('legend.formula'))+' <b>'+esc(AtlasI18n.t('legend.dash'))+'</b>';
+}
+// ★★切語言 ＝ 重繪，而重繪會沖掉還沒存的輸入 → **先取樣、後回填**。
+//   不做這件事的後果是：員工填到一半切語言，填的東西安靜地不見了
+//   （本頁 `POST_OPEN` 那段註解講的是同一個坑）。
+function snapshotInputs(){
+  const s={};
+  document.querySelectorAll('#grid tr[data-zone][data-seq] input').forEach(i=>{
+    const tr=i.closest('tr');
+    s[tr.dataset.zone+' '+tr.dataset.seq+' '+i.className]=i.value;
+  });
+  return s;
+}
+function restoreInputs(s){
+  document.querySelectorAll('#grid tr[data-zone][data-seq] input').forEach(i=>{
+    const tr=i.closest('tr');
+    const k=tr.dataset.zone+' '+tr.dataset.seq+' '+i.className;
+    if(s[k]!==undefined && !i.disabled) i.value=s[k];
+  });
+}
+AtlasI18n.onChange(function(){
+  const snap=snapshotInputs();
+  applyStaticText();
+  if(SHEET){ renderGrid(SHEET); restoreInputs(snap); recalc(); }
+});
 async function setSeg(s){ SEG=s; await load(); }
 async function setEolr(e){ EOLR=e; await load(); }
 
@@ -202,7 +284,11 @@ async function load(){
   try{
     const [mods,sheet]=await Promise.all([
       api('/api/models'),
-      api('/api/model/'+MODEL_ID+'/ie?eolr='+EOLR+'&segment='+SEG)]);
+      api('/api/model/'+MODEL_ID+'/ie?eolr='+EOLR+'&segment='+SEG),
+      // ★I-B1 §六「機種名 machine_type.name_vi」：字典抓一次就好（快取在 MACHINE_TYPES）。
+      //   ★抓不到**不擋畫面**（IE 表不是靠它才能填），但也不假裝有 —— 清單留空，
+      //     設備種類欄就沒有外語副名可顯示，這件事在畫面上是看得出來的。
+      loadMachineTypes()]);
     const m=(mods.models||[]).find(x=>x.id===MODEL_ID)||{};
     $('ttl').textContent = (m.display_name||'?')+' · '+(m.model_key||'?');
     document.title = 'IE 表編輯 · '+(m.model_key||'');
@@ -223,7 +309,7 @@ async function load(){
       POST_OP[z.zone]={};
       (z.post_fields||[]).forEach(p=>{ if(p.op_id) POST_OP[z.zone][p.key]={id:p.op_id,label:p.label}; });
     });
-    $('divnote').textContent='（除數 3600÷'+EOLR+' = '+sheet.divisor+'）';
+    $('divnote').textContent=AtlasI18n.t('sum.divnote',{eolr:EOLR,div:sheet.divisor});
     // ★F-073：IE 表不再有生産目標欄，故也不再有「為什麼是 —」的狀態說明
     //   （狀態四態 not_imported／not_confirmed／ambiguous 仍在編制表側由
     //    production_target_for_model() 供應，那邊才是它該出現的地方）。
@@ -236,18 +322,19 @@ async function load(){
       if(lb){
         lb.style.display = LOCKED ? '' : 'none';
         lb.textContent = LOCKED
-          ? '🔒 這是【鎖定版】—— 下游編制表就是從這一版取數，所以改不動也刪不掉。'
-             + '要修改請找主管解鎖。（鎖定的版本：'+((lk.stage_names||[]).join('／')||'未命名')+'）'
+          ? AtlasI18n.t('st.locked',{v:((lk.stage_names||[]).join('／')
+                                        || AtlasI18n.t('st.locked_unnamed'))})
           : '';
       }
     }catch(e){ LOCKED = false; }
     await loadReviewState();            // ★I-UI §五：已駁回 → 頁頂顯示駁回原因
     renderGrid(sheet);
   }catch(e){
-    msg('載入失敗：'+e.message,false);
+    msg(AtlasI18n.t('st.loadfail2',{e:e.message}),false);
     $('grid').outerHTML='<div id="grid"><div class="state" id="st-loadfail">'+
-      '<b>這一頁載入失敗。</b><br><span style="color:#6b7794">'+esc(e.message)+
-      '</span><br><button class="btn" onclick="load()">重新載入</button></div></div>';
+      '<b>'+esc(AtlasI18n.t('st.loadfail'))+'</b><br><span style="color:#6b7794">'+esc(e.message)+
+      '</span><br><button class="btn" onclick="load()">'+esc(AtlasI18n.t('btn.reload'))+
+      '</button></div></div>';
   }
 }
 // ★I-UI §五「已駁回」：頁頂顯示**駁回原因原文**，輸入格恢復可編輯。
@@ -260,8 +347,9 @@ async function loadReviewState(){
     const rej=mine.find(x=>(x.status||'')==='rejected'||(x.state||'')==='rejected');
     if(rej){
       bar.style.display='';
-      bar.innerHTML='⛔ <b>這一版被駁回了。</b>　原因：'+
-        esc(rej.reason||rej.note||'(對方沒有填原因)')+'　—— 改完可以再送一次審。';
+      // ★駁回原因是**使用者輸入的文字**（§六不涵蓋）→ 原文照顯示，只翻外框那句話。
+      bar.innerHTML=AtlasI18n.t('st.rejected',
+        {r:esc(rej.reason||rej.note||AtlasI18n.t('st.reject_noreason'))});
     }else{ bar.style.display='none'; bar.textContent=''; }
   }catch(e){ bar.style.display='none'; }
 }
@@ -289,34 +377,52 @@ function ginp(cls,z,seq,val,tip){
 //   每個分區各自一張表：欄不同、數量不同、**不一定都有**。
 //   「不一定都有」在畫面上＝該分區沒有的欄**根本不畫**；同一張表裡若某格不適用，
 //   畫成灰底空白且不可輸入——**禁渲染成 0，禁給一個空輸入框**（那會讓人以為可以填）。
+// ★★I-B1（IE_UI_SPEC §六）：**欄位標題不再寫在這裡**。
+//   先前每個欄的 `t:'…'` 就是一份硬編中文，於是「欄位標題」這件事在版面裡有權威表述，
+//   語言表永遠追不上它（D-42：第二份表述必然先過期）。
+//   改成 `colTitle(c)` → `AtlasI18n.t('col.'+c)`：**語言表是唯一表述**。
+//   ★紅向①（移除語言表必紅）就靠這一條成立：語言表不在 → 標題全變 `⟪col.xxx⟫`。
 const COL_META = {
-  process_name:     {t:'工序／流程名稱', k:'src',  w:170},
-  part_name:        {t:'部件名稱',      k:'src',  w:150},
-  mat_cat:          {t:'材料類別',      k:'src',  w:80},
-  layers_per_cut:   {t:'層數',          k:'src',  w:70},
-  qty_per_pair:     {t:'片數',          k:'src',  w:70},
-  cut_per_hour:     {t:'標準刀數/H',    k:'src',  w:88},
-  interlock_cut:    {t:'連刀',          k:'src',  w:64},
-  equipment_type:   {t:'設備種類',      k:'src',  w:100},
-  normal_time:      {t:'正常時間',      k:'src',  w:88},
-  allowance_pct:    {t:'寬放%',         k:'src',  w:68},
-  machine:          {t:'機器名稱',      k:'src',  w:100},
-  machine_qty:      {t:'機器數量',      k:'src',  w:78},
-  remark:           {t:'備註',          k:'src',  w:110},
-  standard_time:    {t:'標準時間',      k:'der',  w:96},
+  process_name:     {k:'src',  w:170},
+  part_name:        {k:'src',  w:150},
+  mat_cat:          {k:'src',  w:80},
+  layers_per_cut:   {k:'src',  w:70},
+  qty_per_pair:     {k:'src',  w:70},
+  cut_per_hour:     {k:'src',  w:88},
+  interlock_cut:    {k:'src',  w:64},
+  equipment_type:   {k:'src',  w:100},
+  normal_time:      {k:'src',  w:88},
+  allowance_pct:    {k:'src',  w:68},
+  machine:          {k:'src',  w:100},
+  machine_qty:      {k:'src',  w:78},
+  remark:           {k:'src',  w:110},
+  standard_time:    {k:'der',  w:96},
   // ★★F-104（Jim 2026-08-05）：`production_target`（生産目標）**恢復**。
   //   F-049 與 F-073 均作廢 —— 六份真檔逐字確認：Stitching／Assembly／STF 各分頁皆有此欄。
   //   ★`k:'der'`：它是**衍生欄**（＝3600÷標準時間，工序層、永不變）→ **灰底鎖死不可手改**（D-25）。
   //   ★**不是取值欄**：排程表的「小時排量」是訂單層、每月變，與本欄不同層、並存、不互相取代。
-  production_target: {t:'生産目標',      k:'der',  w:92},
-  theory_operators: {t:'理論人數',      k:'der',  w:92},
-  actual_operators: {t:'實際人數',      k:'man',  w:92},   // 人工判斷欄
+  production_target: {k:'der',  w:92},
+  theory_operators: {k:'der',  w:92},
+  actual_operators: {k:'man',  w:92},   // 人工判斷欄
 };
+// ★欄位標題的唯一取法。**版面各處一律呼叫它，不得再出現任何中文欄名字面。**
+function colTitle(c){ return AtlasI18n.t('col.'+c); }
+// ★★I-B1 §六「工序名」：post 欄群的工序名來自 `model_post_op`（後端 `post_fields`
+//   已帶 `label` ＝ name_zh 與 `label_vi` ＝ name_vi，PR-125 順手接出來的）。
+//   ★沒有 `label_vi` → 顯示中文並標示（§六末行），**不空白**。
+//   ★字典沒有英文欄 → en 一律走同一條降級路（顯示中文並標示），不假裝有英文。
+function postLabel(p){ return AtlasI18n.dynText({zh:p.label, vi:p.label_vi}); }
+function postLabelHtml(p){ return AtlasI18n.dynHtml({zh:p.label, vi:p.label_vi}, esc); }
 const SRC_CLASS = {normal_time:'nt', allowance_pct:'ap', actual_operators:'ac',
                    part_name:'part', mat_cat:'cat', process_name:'pn',
                    layers_per_cut:'lay', qty_per_pair:'qty', cut_per_hour:'cph',
                    interlock_cut:'il', equipment_type:'eq', machine:'mc',
-                   machine_qty:'mq', remark:'rm'};
+                   machine_qty:'mq', remark:'rm',
+                   // ★★I-B1：**越文工序名是自己的一欄**（`ie_process.process_name_vi`，
+                   //   後端 `IE_ROW_TXT_SRC` 早就收），不是「把中文欄翻譯後存回去」。
+                   //   ∴ 切到 vi 時這一格編輯的是 `pnvi`，中文名原封不動 ——
+                   //   結構上不可能發生「越南籍員工存一次檔就把中文工序名蓋掉」。
+                   process_name_vi:'pnvi'};
 // ★衍生欄（公式算的，灰底鎖死）。
 // ★F-073：取值欄（`VAL_CLASS` / `tg-out`）整組移除 —— IE 表側已無任何「值取自另一張表」的欄。
 //   k:'val' 這個型別在本表不再有任何成員；哪天真的又有取值欄，連同它的來源一起重新設計，
@@ -326,23 +432,56 @@ const SRC_CLASS = {normal_time:'nt', allowance_pct:'ap', actual_operators:'ac',
 const DER_CLASS = {standard_time:'st-out', production_target:'tg-out',
                    theory_operators:'th-out'};
 
-function srcInput(cls,z,s,val,ph,txt){
+// ★`extra`＝額外屬性（I-B1 的 `list=`／`title=`）；`degraded`＝§六的降級標示。
+//   ★兩者都**不動 class**（見 CSS 註解：本頁多處以 className 全等反查欄名）。
+function srcInput(cls,z,s,val,ph,txt,extra,degraded){
   return '<input class="'+cls+'" data-zone="'+esc(z)+'" data-seq="'+s+'" value="'+
-         (val==null?'':esc(String(val)))+'" placeholder="'+(ph||'')+'" oninput="recalc()" '+
+         (val==null?'':esc(String(val)))+'" placeholder="'+esc(ph||'')+'"'+
+         (degraded?' data-i18n-fb="1"':'')+(extra||'')+' oninput="recalc()" '+
          'style="width:94%;'+(txt?'':'text-align:right;font-family:Consolas,monospace;')+
          'padding:3px 4px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc;font-size:12px">';
 }
 function derInput(cls,z,s,val,tip){
   return '<input class="'+cls+'" data-zone="'+esc(z)+'" data-seq="'+s+'" value="'+fmt(val)+'" '+
-         'readonly disabled tabindex="-1" title="'+(tip||'公式算出來的，不能手改')+'" '+
+         'readonly disabled tabindex="-1" title="'+esc(tip||AtlasI18n.t('tip.derived'))+'" '+
          'style="width:94%;text-align:right;border:none;background:transparent;color:#555;'+
          'font-family:Consolas,monospace;font-size:12px">';
 }
 // ★F-026-5/6：實際人數的 placeholder 標「人工判斷」（明示此欄是人工調整而非公式）；
 //   寬放% 帶預設 10。**預設只給既有列，空白新增列一律不帶**——否則那列永遠「有值」，
 //   saveAll 的 any 判斷會把它當真列送出，每次重載長出一條空鬼列（安靜地繁殖）。
-const PH_OVERRIDE = {actual_operators:'人工判斷'};
+const PH_OVERRIDE = {actual_operators:()=>AtlasI18n.t('ph.manual_judge')};
 const ALLOWANCE_DEFAULT = 10;
+// ══ I-B1 §六「機種名 machine_type.name_vi」════════════════════════════════
+// ★`equipment_type` 這一欄存的是 `machine_type.name_zh`（與 `ie_cell_detail.html`
+//   的兩階下拉同一個字典、同一個存值口徑 —— 不另發明一套）。
+//   ∴ 翻譯**只做在顯示面**：`<datalist>` 的 label 與格子底下那一行副名跟著語言變，
+//   **`value` 永遠是 name_zh**（存進去的東西一個位元都不變）。
+//   ★不這樣做的後果：越文名被存進 `equipment_type` → 同一台機器在庫裡有兩個名字，
+//     而編制表側是用 name_zh 去對的（安靜地對不起來）。
+let MACHINE_TYPES = [];
+async function loadMachineTypes(){
+  if(MACHINE_TYPES.length) return MACHINE_TYPES;
+  try{
+    const j=await api('/api/machine_types');
+    MACHINE_TYPES=(j.options||j.machine_types||[]).filter(m=>m && m.name_zh);
+  }catch(e){ MACHINE_TYPES=[]; }
+  return MACHINE_TYPES;
+}
+function mtByZh(zh){
+  const k=(zh==null?'':String(zh)).trim();
+  if(!k) return null;
+  return MACHINE_TYPES.find(m=>String(m.name_zh).trim()===k)||null;
+}
+// 機種名的語言值：只有 zh/vi 兩個欄（字典沒有 en）→ en 一律降級顯示 zh 並標示。
+function mtLabel(m){ return AtlasI18n.dynText({zh:m.name_zh, vi:m.name_vi}); }
+function mtDatalistHtml(){
+  if(!MACHINE_TYPES.length) return '';
+  // ★`value` ＝ name_zh（存值），`label` ＝ 當前語言的顯示名。
+  return '<datalist id="mtlist">'+MACHINE_TYPES.map(m=>
+    '<option value="'+esc(m.name_zh)+'" label="'+esc(mtLabel(m))+'"></option>').join('')+
+    '</datalist>';
+}
 // ★I-UI §三之二：post 欄群的展開狀態 {分區: Set(工序 key)}。**預設全部收合**。
 //   ★收合／展開一律用 CSS `display` 切，**不重繪整張表** ——
 //     重繪會把使用者還沒存的輸入值一起沖掉（那是靜默資料遺失，比版面難看嚴重得多）。
@@ -406,7 +545,7 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
     let m=COL_META[c]; if(!m) return;
     // ★三套算法各走各的（Jim 令）：標時在「手填分區」是**源頭欄（黃底可填）**，
     //   在公式分區才是衍生欄（灰底鎖死）。把 ATOM 的標時鎖成公式＝缺陷。
-    if(c==='standard_time' && stdSrc==='manual') m={t:m.t,k:'src',w:m.w};
+    if(c==='standard_time' && stdSrc==='manual') m={k:'src',w:m.w};
     // ★★D-3 補漏（2026-08-05）：**正常時間在某些分區是衍生欄**，不是一律手填。
     //   同材共裁（type G）的正常時間 ＝ 3600÷刀數÷層數×片數÷連刀（IE_SPEC §二 H），
     //   針車/成型/STF 的正常時間才是手填源頭欄（F-004）。
@@ -416,7 +555,7 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
     //     衍生欄可手改 → 「算出來的」與「有人改過的」長得一模一樣，而且是**安靜地**。
     //     另一半後果是畫面對不起來：標準時間 6.6 有值、正常時間空白（F-104 點名過的形狀）。
     if(c==='normal_time' && r.normal_time_calc!==null && r.normal_time_calc!==undefined)
-      m={t:m.t,k:'der',w:m.w};
+      m={k:'der',w:m.w};
     // ★F-073：`k:'val'`（取值欄）分支整段移除 —— IE 表側已無取值欄。
     //   留著這個分支，等於留著「後端一旦回傳取值鍵，畫面就自動把欄畫回來」的路。
     if(m.k==='der'){
@@ -425,17 +564,53 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
       const DER_SRC = {standard_time:'standard_time_calc', normal_time:'normal_time_calc'};
       h+='<td class="mp-cell '+colCls(c)+(NAME_COLS.includes(c)?' frz frz-2':'')+'">'
          +derInput(DER_CLASS[c]||('d-'+c), z, s, r[DER_SRC[c]||c],
-            c==='theory_operators'?'理論人數＝公式算的，不能手改'
-            :(c==='normal_time'?'正常時間＝3600÷刀數÷層數×片數÷連刀，不能手改':''))+'</td>';
+            c==='theory_operators'?AtlasI18n.t('tip.theory')
+            :(c==='normal_time'?AtlasI18n.t('tip.normaltime'):''))+'</td>';
     }else{
       const txt=['process_name','part_name','mat_cat','equipment_type','machine','remark'].includes(c);
       let v=r[c];
       if(c==='allowance_pct' && !isNew && (v===null||v===undefined||v==='')) v=ALLOWANCE_DEFAULT;
-      const ph=PH_OVERRIDE[c] || (c==='allowance_pct'? (m.t+'（預設 '+ALLOWANCE_DEFAULT+'）') : m.t);
+      const phO=PH_OVERRIDE[c];
+      const ph=(typeof phO==='function'? phO() : phO) ||
+               (c==='allowance_pct'
+                 ? AtlasI18n.t('ph.allowance',{col:colTitle(c),n:ALLOWANCE_DEFAULT})
+                 : colTitle(c));
       // ★凍結區第二欄 ＝ 該分區的**名稱欄**（機台分區是部件名稱、其餘是工序名稱）——
       //   由 `cols` 決定，版面不硬編（同 PR-123 必填欄那次的教訓）。
+      let cls=SRC_CLASS[c]||('s-'+c), extra='', below='', phEff=ph, degraded=false;
+      // ★★§六「工序名 `process_name_vi`」：**切到越文時編輯的是越文那一欄**，
+      //   不是把中文欄翻譯後存回去（那會讓越南籍員工存一次檔就蓋掉中文工序名）。
+      //   ★英文沒有對應欄 → 依 §六降級：仍編輯中文欄，並在格子下標示語言。
+      if(c==='process_name'){
+        const L=AtlasI18n.lang();
+        if(L==='vi'){
+          cls=SRC_CLASS.process_name_vi;                  // 'pnvi'
+          v=r.process_name_vi;
+          const zh=(r.process_name==null?'':String(r.process_name)).trim();
+          const hasVi=(v!==null&&v!==undefined&&String(v).trim()!=='');
+          // ★降級＝**不空白**：越文名還沒有時，把中文原名放進 placeholder ＋（zh）標示，
+          //   使用者看得到這一道是什麼、也看得出「這是中文、越文還沒填」。
+          if(!hasVi && zh){ phEff=zh+' '+AtlasI18n.MARK; degraded=true; }
+        }else if(L!=='zh'){
+          // en：字典沒有這個語言的欄 → 顯示中文並標示（不假裝有英文）
+          if((r.process_name==null?'':String(r.process_name)).trim()){
+            below='<div class="i18n-alt">'+esc(AtlasI18n.MARK)+'</div>'; }
+        }
+      }
+      // ★★§六「機種名 machine_type.name_vi」：值不動（存 name_zh），
+      //   顯示面接字典：datalist 的 label ＋ 格子底下那一行唯讀副名。
+      if(c==='equipment_type'){
+        extra=' list="mtlist"';
+        const mt=mtByZh(v);
+        if(mt){
+          const lab=mtLabel(mt);
+          extra+=' title="'+esc(AtlasI18n.t('tip.machine',{name:lab}))+'"';
+          if(AtlasI18n.lang()!=='zh')
+            below='<div class="i18n-alt" data-mt-alt="'+esc(String(v))+'">'+esc(lab)+'</div>';
+        }
+      }
       h+='<td class="'+colCls(c)+(NAME_COLS.includes(c)?' frz frz-2':'')+'">'
-         +srcInput(SRC_CLASS[c]||('s-'+c), z, s, v, ph, txt)+'</td>';
+         +srcInput(cls, z, s, v, phEff, txt, extra, degraded)+below+'</td>';
     }
   });
   // ★裁斷橫向多工序欄群：每工序 標時(黃底手填) + 理論人數(灰底鎖死)
@@ -453,20 +628,22 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
     const sv=r[p.key+'_std'];
     const has=(sv!==null&&sv!==undefined&&String(sv).trim()!=='');
     const badge = has
-      ? '<span class="pbadge'+(on?' on':'')+'" data-bk="'+esc(p.key)+'" title="點一下展開／收合這一組"'+
-        ' onclick="togglePost(\''+esc(z)+'\',\''+esc(p.key)+'\')">'+esc(p.label)+' '+fmt(sv)+'</span>'
-      : '<span class="pnone" title="這一組沒有值（點一下也可以展開來填）"'+
+      ? '<span class="pbadge'+(on?' on':'')+'" data-bk="'+esc(p.key)+'" title="'+
+        esc(AtlasI18n.t('tip.badge'))+'"'+
+        ' onclick="togglePost(\''+esc(z)+'\',\''+esc(p.key)+'\')">'+postLabelHtml(p)+' '+
+        fmt(sv)+'</span>'
+      : '<span class="pnone" title="'+esc(AtlasI18n.t('tip.nopost'))+'"'+
         ' onclick="togglePost(\''+esc(z)+'\',\''+esc(p.key)+'\')">·</span>';
     // ★★每組**恰好三欄**（欄數契約不變）：第一欄在收合時放徽章、展開時放標時輸入格。
     h+='<td class="num'+(on?'':' pbc')+'" data-pc="'+esc(p.key)+'">'
          +'<span data-pb="'+esc(p.key)+'"'+(on?' style="display:none"':'')+'>'+badge+'</span>'
          +'<span data-pi="'+esc(p.key)+'"'+(on?'':' style="display:none"')+'>'
-         +srcInput('ps-'+p.key, z, s, sv, p.label)+'</span></td>'+
+         +srcInput('ps-'+p.key, z, s, sv, postLabel(p))+'</span></td>'+
        '<td class="mp-cell num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+'>'
          +derInput('po-'+p.key, z, s, r[p.key+'_ops'],
-          p.label+' 理論人數＝公式算的，不能手改')+'</td>'+
+          AtlasI18n.t('tip.post_theory',{p:postLabel(p)}))+'</td>'+
        '<td class="num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+'>'
-         +srcInput('pa-'+p.key, z, s, r[p.key+'_act'], '人工判斷')+'</td>';
+         +srcInput('pa-'+p.key, z, s, r[p.key+'_act'], AtlasI18n.t('ph.manual_judge'))+'</td>';
   });
   return h+'</tr>';
 }
@@ -479,21 +656,28 @@ function zoneTable(z){
   const cols=z.cols||[], posts=z.post_fields||[];
   const total=1+cols.length+posts.length*3;   // ★M032：每組 post 三欄（標時/理論/實際）
   const zi=esc(z.zone);
-  const info=(posts.length? ('橫向工序：'+posts.map(p=>esc(p.label)).join('｜'))
-                          : '（此分區無後製工序欄）')+
-    '　｜標時來源：'+({formula_cut:'刀數公式',manual:'手填',formula_allowance:'正常×(1+寬放)'}[z.std_source]||'?');
+  // ★★分區名（§六「分區名」）：`data-zone*` 屬性一律維持**原始中文鍵**（選擇器、
+  //   payload、後端比對全靠它）；**只有顯示文字**換語言。
+  //   兩件事分開，切語言才不會把整組既有斷言與存檔口一起打斷。
+  const zname=AtlasI18n.zoneHtml(z.zone, esc);
+  const info=(posts.length? (AtlasI18n.t('zone.posts')+posts.map(p=>postLabelHtml(p)).join('｜'))
+                          : AtlasI18n.t('zone.noposts'))+
+    AtlasI18n.t('zone.stdsrc')+AtlasI18n.t('std.'+(
+      ['formula_cut','manual','formula_allowance'].indexOf(z.std_source)>=0
+        ? z.std_source : 'unknown'));
   let h='<table class="zt" data-zone="'+zi+'"><thead>';
   // 區段標題列（可展開／收合 + 分區小計）
   h+='<tr class="zone-h" data-zone-h="'+zi+'" onclick="toggleZone(this)">'+
      '<td colspan="'+Math.max(1,total-2)+'">'+
-       '<span class="caret" data-caret="'+zi+'">▼</span> '+zi+
+       '<span class="caret" data-caret="'+zi+'">▼</span> '+
+       '<span data-zone-name="'+zi+'">'+zname+'</span>'+
        '<span style="font-weight:400;color:#889;font-size:12px;margin-left:8px">'+info+'</span>'+
        // ★F-047：分區 IE 秒／雙 直接畫在標題列上（含 post 欄群）。
        //   放在既有 colspan 儲存格內、**不新增欄**——分區欄數的判準是 thead 的 th 數（C-007b ②），
        //   多加一個 <td> 會安靜地污染「分區有幾欄」那條斷言。
-       '<span style="float:right;font-weight:700">分區 IE 秒 '+
+       '<span style="float:right;font-weight:700">'+esc(AtlasI18n.t('zone.iesec'))+
          '<span data-zone-sec="'+zi+'" style="color:#0a58ca">—</span>'+
-         '　｜　分區小計 →</span>'+
+         esc(AtlasI18n.t('zone.subtotal'))+'</span>'+
      '</td>'+
      '<td class="mp-cell" data-zone-th="'+zi+'">'+fmt(z.zone_theory)+'</td>'+
      '<td class="mp-cell" data-zone-ac="'+zi+'">'+fmt(z.zone_actual)+'</td>'+
@@ -513,22 +697,25 @@ function zoneTable(z){
   h+='<tr class="hdr1">'+
      '<th class="frz frz-1">'+
        (posts.length? '<span class="pbadge" data-expall="'+esc(z.zone)+'" style="padding:0 4px"'+
-          ' title="展開／收合全部工序欄"'+
+          ' title="'+esc(AtlasI18n.t('btn.expandall'))+'"'+
           ' onclick="expandAllPosts(\''+esc(z.zone)+'\')">⊞</span>':'')+'</th>'+
-     (nameCol? '<th class="frz frz-2">凍結區</th>' : '')+
-     (mainN>0? '<th colspan="'+mainN+'">主計算區（源頭欄 ＋ 標時／生産目標／理論人數／實際人數）</th>':'');
+     (nameCol? '<th class="frz frz-2">'+esc(AtlasI18n.t('hdr.frozen'))+'</th>' : '')+
+     (mainN>0? '<th colspan="'+mainN+'">'+esc(AtlasI18n.t('hdr.main'))+'</th>':'');
   posts.forEach(p=>{
     const on=postOpen(z.zone,p.key);
     h+='<th data-ph1="'+esc(p.key)+'" colspan="3"'+
-       ' title="點一下展開／收合這一組">'+
+       ' title="'+esc(AtlasI18n.t('tip.badge'))+'">'+
        '<span class="pbadge'+(on?' on':'')+'" data-bk="'+esc(p.key)+'"'+
-       ' onclick="togglePost(\''+esc(z.zone)+'\',\''+esc(p.key)+'\')">'+esc(p.label)+'</span></th>';
+       ' onclick="togglePost(\''+esc(z.zone)+'\',\''+esc(p.key)+'\')">'+postLabelHtml(p)+
+       '</span></th>';
   });
   h+='</tr>';
-  h+='<tr class="hdr2"><th class="frz frz-1" style="width:40px">#</th>';
+  h+='<tr class="hdr2"><th class="frz frz-1" style="width:40px">'+
+     esc(AtlasI18n.t('col.seq'))+'</th>';
   cols.forEach(c=>{ const m=COL_META[c]; if(!m) return;
     const cc=colCls(c), frz=NAME_COLS.includes(c)?' frz frz-2':'';
-    h+='<th class="'+cc+frz+'"'+(cc?'':' style="width:'+m.w+'px"')+'>'+m.t+'</th>'; });
+    h+='<th class="'+cc+frz+'"'+(cc?'':' style="width:'+m.w+'px"')+
+       ' data-col="'+esc(c)+'">'+esc(colTitle(c))+'</th>'; });
   // ★M032：每組 post 三個表頭（標時／理論人數／實際人數）——欄數判準是 thead 的 th 數，
   //   所以裁斷機 22→28（1+9+6×3）、YINGHUI 12→14（1+7+2×3）。**分層之後這個數不變。**
   //   ★每組**恰好三欄**：第一欄的表頭永遠在（收合時它就是徽章欄的表頭），
@@ -536,10 +723,10 @@ function zoneTable(z){
   posts.forEach(p=>{
     const on=postOpen(z.zone,p.key);
     h+='<th class="num'+(on?'':' pbc')+'" data-pc="'+esc(p.key)+'">'+
-       '<span style="font-weight:400;color:#889">標時</span></th>'+
-       ['理論人數','實際人數'].map(t=>
+       '<span style="font-weight:400;color:#889">'+esc(AtlasI18n.t('col.post_std'))+'</span></th>'+
+       ['col.theory_operators','col.actual_operators'].map(k=>
          '<th class="num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+
-         '><span style="font-weight:400;color:#889">'+t+'</span></th>').join('');
+         '><span style="font-weight:400;color:#889">'+esc(AtlasI18n.t(k))+'</span></th>').join('');
   });
   h+='</tr></thead><tbody>';
   // ★D-F047-03：空分區**不得憑空補一列假的「既有列」**。
@@ -617,8 +804,8 @@ function renderGrid(sheet){
   // ★I-UI §五「無 Model」：不是畫一張空表，是**講清楚為什麼沒有東西**。
   if(!sheet || !(sheet.zones||[]).length){
     $('grid').outerHTML='<div id="grid"><div class="state" id="st-nomodel">'+
-      '<b>這個鞋型還沒有 Model。</b><br>'+
-      '<span style="color:#6b7794">IE 表掛在 Model 底下，要先由主管建一個 Model 才填得了。</span>'+
+      '<b>'+esc(AtlasI18n.t('st.nomodel'))+'</b><br>'+
+      '<span style="color:#6b7794">'+esc(AtlasI18n.t('st.nomodel2'))+'</span>'+
       '</div></div>';
     return;
   }
@@ -626,7 +813,9 @@ function renderGrid(sheet){
   // ★每張分區表各自包一個橫捲容器：post 欄群展開後只有**它自己**橫捲，
   //   凍結區（序號＋名稱）靠 sticky 貼左不動（§七之二）。
   (sheet.zones||[]).forEach(z=>{ h+='<div class="ztwrap">'+zoneTable(z)+'</div>'; });
-  $('grid').outerHTML='<div id="grid">'+h+'</div>';
+  // ★I-B1：機種字典的 `<datalist>` 跟著表一起重繪（語言一換，label 就換）。
+  //   放在 `#grid` 內＝**只有一份**，不會每一格各長一個（重複的那份必然先過期）。
+  $('grid').outerHTML='<div id="grid">'+mtDatalistHtml()+h+'</div>';
   // 收合狀態在重繪後要還原（否則切頁籤回來全部彈開）
   (sheet.zones||[]).forEach(z=>(z.post_fields||[]).forEach(p=>applyPostVis(z.zone,p.key)));
   syncTopH();
@@ -637,7 +826,8 @@ function renderGrid(sheet){
 //   （空白讓人以為壞了、轉圈讓人不知道要等多久；骨架至少長得像將要出現的東西）。
 function showSkeleton(){
   $('grid').outerHTML='<div id="grid"><div class="state" id="st-loading">'+
-    '<b>載入中…</b>'+Array(6).fill('<div class="skel"></div>').join('')+'</div></div>';
+    '<b>'+esc(AtlasI18n.t('st.loading'))+'</b>'+
+    Array(6).fill('<div class="skel"></div>').join('')+'</div></div>';
 }
 // ★`--top-h` 是頂欄的**實際**高度：頂欄會換行（視窗窄時變兩層），寫死 46px 會讓
 //   固定表頭卡在錯的位置、進而蓋住資料列（本輪踩過）。∴ 量出來，不寫死。
@@ -783,7 +973,12 @@ async function saveAll(){
   const rows=[];
   // ★只送**源頭欄**；衍生欄（st-out/th-out/po-*）連送都不送（`tg-out` 隨 F-073 一併消失）
   //   ——後端白名單也沒有它們，前端就算夾帶也寫不進去。
-  const SRC = {part:'part_name', cat:'mat_cat', pn:'process_name', nt:'normal_time',
+  //   ★★I-B1：`pnvi` ＝ 越文工序名（`process_name_vi`，後端 `IE_ROW_TXT_SRC` 早就收）。
+  //     兩個 key **不會同時出現**（畫面一次只畫一個語言的名稱欄），而後端對
+  //     「沒送的欄」是**不動**（`if extra.get(k) is not None`）——
+  //     ∴ 用越文存檔不會把中文工序名清掉，反之亦然。**這是結構保證，不是約定。**
+  const SRC = {part:'part_name', cat:'mat_cat', pn:'process_name',
+               pnvi:'process_name_vi', nt:'normal_time',
                ap:'allowance_pct', ac:'actual_operators', lay:'layers_per_cut',
                qty:'qty_per_pair', cph:'cut_per_hour', il:'interlock_cut',
                eq:'equipment_type', mc:'machine', mq:'machine_qty', rm:'remark',
@@ -830,11 +1025,11 @@ async function saveAll(){
     if(bv) row.base_row_version=bv;
     rows.push(row);
   });
-  if(!rows.length){ msg('沒有要存的列',false); return; }
+  if(!rows.length){ msg(AtlasI18n.t('st.nothing'),false); return; }
   // ★I-UI §五「存檔中」：存檔鈕轉 disabled ＋ 文字改「儲存中」——
   //   不改的話使用者會連按，於是同一批送兩次（而第二次會撞上 7-4 的版本戳）。
-  const sb=$('btn-save'); const sbTxt=sb? sb.textContent : '';
-  if(sb){ sb.disabled=true; sb.textContent='儲存中…'; }
+  const sb=$('btn-save');
+  if(sb){ sb.disabled=true; sb.textContent=AtlasI18n.t('btn.saving'); }
   clearBad();
   try{
     // ★★劇本 7-5：**一次送出、一個交易**。
@@ -845,7 +1040,8 @@ async function saveAll(){
     const r=await api('/api/model/'+MODEL_ID+'/ie_rows',{method:'POST',
       body:JSON.stringify({eolr:EOLR,segment:SEG,rows:rows})});
     setOffline(false);
-    msg('已儲存 '+(r.saved||rows.length)+' 道（EOLR '+EOLR+'／'+SEG+'）',true);
+    msg(AtlasI18n.t('st.saved',{n:(r.saved||rows.length), eolr:EOLR,
+                                seg:AtlasI18n.t('seg.'+SEG)}),true);
     await load();
   }catch(e){
     // 存不進去就明講並重載回真值——不留「看起來存好了」的畫面。
@@ -853,26 +1049,31 @@ async function saveAll(){
     //   後端回的 `error` 已經是給人看的句子（含 7-2 指名到格／7-4 是誰改的／7-5 已回滾），
     //   這裡照原文顯示，不再包一層技術字眼。
     if(/Failed to fetch|NetworkError|Load failed/i.test(e.message||'')) setOffline(true);
-    msg('沒有存進去：'+e.message,false);
+    // ★I-B1：**外框那句話**（「沒有存進去：」）走語言表；後端那一段原文照顯示 ——
+    //   它帶著「哪一段／哪一道／哪一欄」，改寫它等於自己再發明一套說法（本檔既有紀律）。
+    //   ★後端句子本身仍是中文 → 已列入下一項（隊列 5b 後端錯誤句代碼化），
+    //     **不在這裡假裝翻好了**。
+    msg(AtlasI18n.t('st.savefail',{e:e.message}),false);
     markBadFromError(e.message||'');
     await load();
   }finally{
-    if(sb){ sb.disabled=false; sb.textContent=sbTxt||'儲存'; }
+    if(sb){ sb.disabled=false; sb.textContent=AtlasI18n.t('btn.save'); }
   }
 }
 
 (async function(){
+  // ★靜態文字先填（同步，在任何 await 之前）→ 使用者不會先看到一排空按鈕再跳成有字。
+  applyStaticText();
   try{
     const me=await api('/api/me');
     $('who').textContent = me.user? ('· '+me.user.display_name+'（'+me.user.role+'）'):'';
     READONLY = !me.user || me.user.role==='read_only';
     if(READONLY){
       $('btn-save').style.display='none';
-      $('legend').innerHTML='<b>唯讀帳號</b>：這一頁只能看，不能改。'+
-        '（黃底＝別人要填的、灰底＝系統算的；你兩種都改不了）';
+      renderLegend();                       // ★唯讀那句話也在語言表裡（legend.readonly）
     }
   }catch(e){}
-  if(!MODEL_ID){ msg('缺 model_id：本頁只能從列表雙擊某個 Model 進來（MP 只能按 Model 編輯）',false); return; }
+  if(!MODEL_ID){ msg(AtlasI18n.t('st.nomodelid'),false); return; }
   await load();
 })();
 </script>

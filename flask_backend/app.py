@@ -311,7 +311,12 @@ _OPEN_PATHS = {'/login', '/api/login', '/api/allocation/login', '/api/health',
                #   'static'），不列白名單就會被登入守門轉址到 /login，
                #   結果是「拿到一頁 HTML 當 JS 執行」→ 元件靜默不存在 → 按鈕又變死鈕。
                #   ★而且登入頁本身日後也要用它顯示錯誤，先開著才不會再繞一次。
-               '/atlas_dialog.js'}
+               '/atlas_dialog.js',
+               # ★`/atlas_i18n.js`（I-B1，2026-08-06）：三語**字串表**，理由與上面逐字相同 ——
+               #   它同樣是顯式路由、同樣**不含任何資料**（只有 UI 字面與分區名枚舉）。
+               #   不列白名單的後果一樣是「拿到一頁 HTML 當 JS 執行」→ `AtlasI18n` 不存在
+               #   → 整頁文字變成 `⟪key⟫`（本元件刻意的 fail-loud），使用者只會看到一頁亂碼。
+               '/atlas_i18n.js'}
 
 @app.before_request
 def _require_login():
@@ -386,6 +391,35 @@ def atlas_dialog_js():
                 'return Promise.resolve(false);},'
                 'alert:function(){return Promise.resolve();},'
                 'isOpen:function(){return false;}};')
+    resp = app.response_class(body, mimetype='application/javascript')
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
+
+
+# ★I-B1 三語層（IE_UI_SPEC §六）：走法與 `/atlas_dialog.js` **逐字相同**
+#   （顯式路由 ＋ no-cache ＋ 讀檔失敗 fail-safe），**不另造第二套靜態供應機制**（D-42）。
+@app.route('/atlas_i18n.js')
+def atlas_i18n_js():
+    try:
+        with open(os.path.join(_repo_root(), 'atlas_i18n.js'), 'r', encoding='utf-8') as f:
+            body = f.read()
+    except Exception:
+        # fail-safe：讀不到就給一個**會明講自己壞了**的殼。
+        # ★這裡刻意**不回退成中文字串表** —— 回退成中文，畫面看起來完全正常，
+        #   越南籍員工卻永遠切不到越文而且沒有任何訊息（靜默失效，正是本層要治的病）。
+        #   回 `⟪key⟫` 讓它在第一秒就被看見。
+        body = ('window.AtlasI18n={_broken:true,LANGS:["zh","en","vi"],persisted:false,'
+                'lang:function(){return "zh"},setLang:function(){return "zh"},'
+                't:function(k){return "\\u27ea"+k+"\\u27eb"},'
+                'dyn:function(m){return {text:(m&&m.zh)||"",fb:false}},'
+                'dynText:function(m){return (m&&m.zh)||""},'
+                'dynHtml:function(m){return (m&&m.zh)||""},'
+                'zone:function(z){return {text:z||"",fb:false}},'
+                'zoneText:function(z){return z||""},'
+                'zoneHtml:function(z){return z||""},'
+                'onChange:function(){},switcherHtml:function(){return ""},'
+                'syncSwitcher:function(){},_keys:function(){return []},'
+                '_zones:function(){return []}};')
     resp = app.response_class(body, mimetype='application/javascript')
     resp.headers['Cache-Control'] = 'no-cache'
     return resp

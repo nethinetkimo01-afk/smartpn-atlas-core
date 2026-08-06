@@ -1,0 +1,342 @@
+/* atlas_i18n.js —— IE 表三語層（I-B1，IE_UI_SPEC.md §六）
+ *
+ * ★為什麼是一個獨立檔而不是塞進頁面裡（D-42 帳本單一表述律）：
+ *   文字先前**全硬編**在 `ie_model_edit.html` 的 `COL_META`／`#legend`／狀態訊息裡。
+ *   一份文字硬編在版面裡，等於「同一個字串的權威表述長在版面上」——
+ *   第二個頁面要用同一批字時只能再抄一份，而**抄的那份必然先過期**。
+ *   ∴ 語言表是**唯一表述**：版面一律 `AtlasI18n.t(key)` 取字，**不得再出現任何硬編中文字面**。
+ *
+ * ★涵蓋（IE_UI_SPEC §六，逐條）：
+ *   欄位標題／按鈕／對話框／錯誤訊息／分區名／狀態文字／工序名 `process_name_vi`／
+ *   機種名 `machine_type.name_vi`。
+ * ★不涵蓋：使用者輸入的文字、備註內容 —— 那些是**資料**，翻譯它們等於改資料。
+ *
+ * ★降級規則（§六末行）：**無 vi 值 → 顯示 zh 並標示**（淡色括號），**不空白**。
+ *   空白是最壞的形狀：使用者看不出「這一格沒有越文」與「這一格本來就沒東西」的差別。
+ *
+ * ★missing key 一律 **fail-loud**（回 `⟪key⟫`）而不是靜默退回中文：
+ *   靜默退回中文會讓「這個字忘了翻」與「這個字本來就是中文」長得一模一樣
+ *   —— 同 R6「綠燈不等於證據」的形狀，缺陷會安靜地留在畫面上。
+ */
+(function () {
+  'use strict';
+  var LANGS = ['zh', 'en', 'vi'];
+  var NAMES = { zh: '中文', en: 'English', vi: 'Tiếng Việt' };
+  var STORE_KEY = 'ie_lang';          // ★IE_UI_SPEC §六指定的鍵名，不得改
+  var DEFAULT = 'zh';
+
+  /* ══ 靜態文字（三語齊備；缺一個就是缺陷，不做隱性退回）══════════════════ */
+  var T = {
+    /* —— 按鈕 —— */
+    'btn.back':      { zh: '← 返回',   en: '← Back',   vi: '← Quay lại' },
+    'btn.save':      { zh: '儲存',     en: 'Save',     vi: 'Lưu' },
+    'btn.saving':    { zh: '儲存中…',  en: 'Saving…',  vi: 'Đang lưu…' },
+    'btn.reload':    { zh: '重新載入', en: 'Reload',   vi: 'Tải lại' },
+    'btn.retry':     { zh: '重新連線', en: 'Reconnect', vi: 'Kết nối lại' },
+    'btn.expandall': { zh: '展開／收合全部工序欄', en: 'Expand / collapse all post columns',
+                       vi: 'Mở / thu gọn toàn bộ cột công đoạn sau' },
+    'btn.togglepost': { zh: '點一下展開／收合這一組', en: 'Click to expand / collapse this group',
+                        vi: 'Bấm để mở / thu gọn nhóm này' },
+    'lang.label':    { zh: '語言',     en: 'Language', vi: 'Ngôn ngữ' },
+
+    /* —— 製程段（頁籤）—— */
+    'seg.cutting':   { zh: '裁斷', en: 'Cutting',   vi: 'Chặt' },
+    'seg.stitching': { zh: '針車', en: 'Stitching', vi: 'May' },
+    'seg.assembly':  { zh: '成型', en: 'Assembly',  vi: 'Gò' },
+    'seg.stf':       { zh: 'STF',  en: 'STF',       vi: 'STF' },
+
+    /* —— 欄位標題（COL_META）—— */
+    'col.process_name':      { zh: '工序／流程名稱', en: 'Process Name', vi: 'Tên công đoạn' },
+    'col.part_name':         { zh: '部件名稱', en: 'Part Name',       vi: 'Tên chi tiết' },
+    'col.mat_cat':           { zh: '材料類別', en: 'Material Type',   vi: 'Loại vật liệu' },
+    'col.layers_per_cut':    { zh: '層數',     en: 'Layers',          vi: 'Số lớp' },
+    'col.qty_per_pair':      { zh: '片數',     en: 'Pcs / Pair',      vi: 'Số miếng' },
+    'col.cut_per_hour':      { zh: '標準刀數/H', en: 'Cuts / Hour',   vi: 'Số dao/giờ' },
+    'col.interlock_cut':     { zh: '連刀',     en: 'Interlock',       vi: 'Dao liên' },
+    'col.equipment_type':    { zh: '設備種類', en: 'Machine Type',    vi: 'Loại máy' },
+    'col.normal_time':       { zh: '正常時間', en: 'Normal Time',     vi: 'Thời gian thường' },
+    'col.allowance_pct':     { zh: '寬放%',    en: 'Allowance %',     vi: 'Hệ số nới %' },
+    'col.machine':           { zh: '機器名稱', en: 'Machine',         vi: 'Tên máy' },
+    'col.machine_qty':       { zh: '機器數量', en: 'Machine Qty',     vi: 'Số lượng máy' },
+    'col.remark':            { zh: '備註',     en: 'Remark',          vi: 'Ghi chú' },
+    'col.standard_time':     { zh: '標準時間', en: 'Standard Time',   vi: 'Thời gian tiêu chuẩn' },
+    'col.production_target': { zh: '生産目標', en: 'Production Target', vi: 'Mục tiêu sản lượng' },
+    'col.theory_operators':  { zh: '理論人數', en: 'Theoretical MP',  vi: 'Nhân lực lý thuyết' },
+    'col.actual_operators':  { zh: '實際人數', en: 'Actual MP',       vi: 'Nhân lực thực tế' },
+    'col.seq':               { zh: '#', en: '#', vi: '#' },
+    'col.post_std':          { zh: '標時', en: 'Std Time', vi: 'T.gian TC' },
+
+    /* —— 表頭分組／分區標題列 —— */
+    'hdr.frozen': { zh: '凍結區', en: 'Frozen', vi: 'Vùng cố định' },
+    'hdr.main':   { zh: '主計算區（源頭欄 ＋ 標時／生産目標／理論人數／實際人數）',
+                    en: 'Main area (source fields + std time / target / theoretical MP / actual MP)',
+                    vi: 'Vùng tính chính (cột nguồn + t.gian TC / mục tiêu / NL lý thuyết / NL thực tế)' },
+    'zone.posts':    { zh: '橫向工序：', en: 'Post processes: ', vi: 'Công đoạn sau: ' },
+    'zone.noposts':  { zh: '（此分區無後製工序欄）', en: '(no post-process columns in this zone)',
+                       vi: '(khu vực này không có cột công đoạn sau)' },
+    'zone.stdsrc':   { zh: '　｜標時來源：', en: '  |  Std time source: ',
+                       vi: '  |  Nguồn t.gian TC: ' },
+    'std.formula_cut':       { zh: '刀數公式', en: 'Cut-count formula', vi: 'Công thức số dao' },
+    'std.manual':            { zh: '手填', en: 'Manual entry', vi: 'Nhập tay' },
+    'std.formula_allowance': { zh: '正常×(1+寬放)', en: 'Normal × (1 + allowance)',
+                               vi: 'Thường × (1 + nới)' },
+    'std.unknown':           { zh: '？', en: '?', vi: '?' },
+    'zone.iesec':    { zh: '分區 IE 秒 ', en: 'Zone IE sec ', vi: 'Giây IE khu ' },
+    'zone.subtotal': { zh: '　｜　分區小計 →', en: '  |  Zone subtotal →',
+                       vi: '  |  Cộng khu →' },
+
+    /* —— 段合計列 —— */
+    'sum.iesec':  { zh: '本段 IE 秒／雙 合計', en: 'Segment IE sec / pair total',
+                    vi: 'Tổng giây IE / đôi của công đoạn' },
+    'sum.mp':     { zh: '本段 理論人數 合計', en: 'Segment theoretical MP total',
+                    vi: 'Tổng nhân lực lý thuyết của công đoạn' },
+    'sum.actual': { zh: '本段 實際人數 合計（各筆活加總）',
+                    en: 'Segment actual MP total (live sum)',
+                    vi: 'Tổng nhân lực thực tế của công đoạn (cộng động)' },
+    'sum.divnote': { zh: '（除數 3600÷{eolr} = {div}）', en: '(divisor 3600÷{eolr} = {div})',
+                     vi: '(số chia 3600÷{eolr} = {div})' },
+
+    /* —— 說明列（#legend）—— */
+    'legend.yellow':   { zh: '黃底', en: 'Yellow', vi: 'Nền vàng' },
+    'legend.grey':     { zh: '灰底', en: 'Grey', vi: 'Nền xám' },
+    'legend.body': {
+      zh: '＝<b>你要填的</b>（正常時間、寬放%、片數、層數、標準刀數、連刀、實際人數）；',
+      en: '= <b>fields you fill in</b> (normal time, allowance %, pcs, layers, cuts/hour, interlock, actual MP);',
+      vi: '= <b>ô bạn phải nhập</b> (thời gian thường, % nới, số miếng, số lớp, số dao/giờ, dao liên, nhân lực thực tế);'
+    },
+    'legend.body2': {
+      zh: '＝<b>改不了</b>：標準時間與理論人數是<b>系統算的</b>。',
+      en: '= <b>read-only</b>: standard time and theoretical MP are <b>computed by the system</b>.',
+      vi: '= <b>không sửa được</b>: thời gian tiêu chuẩn và nhân lực lý thuyết do <b>hệ thống tính</b>.'
+    },
+    'legend.formula': {
+      zh: '算法：標準時間依分區而定（裁斷機走刀數公式、針車類＝正常×(1+寬放%)、ATOM 類直接手填）；理論人數＝標準時間÷(3600÷EOLR)。',
+      en: 'Formulas: standard time depends on the zone (cutting machine = cut-count formula, stitching = normal × (1 + allowance %), ATOM = manual); theoretical MP = standard time ÷ (3600 ÷ EOLR).',
+      vi: 'Công thức: thời gian tiêu chuẩn tuỳ khu vực (máy chặt = công thức số dao, may = thường × (1 + % nới), ATOM = nhập tay); nhân lực lý thuyết = thời gian tiêu chuẩn ÷ (3600 ÷ EOLR).'
+    },
+    'legend.dash': { zh: '沒有值顯示「—」，不顯示 0。', en: 'Empty values show “—”, never 0.',
+                     vi: 'Không có giá trị thì hiện “—”, không hiện 0.' },
+    'legend.readonly': {
+      zh: '<b>唯讀帳號</b>：這一頁只能看，不能改。（黃底＝別人要填的、灰底＝系統算的；你兩種都改不了）',
+      en: '<b>Read-only account</b>: this page is view-only. (Yellow = for others to fill, grey = system-computed; you can change neither.)',
+      vi: '<b>Tài khoản chỉ xem</b>: trang này chỉ để xem, không sửa được. (Nền vàng = người khác nhập, nền xám = hệ thống tính; bạn không sửa được cả hai.)'
+    },
+
+    /* —— 提示（placeholder / title）—— */
+    'ph.manual_judge': { zh: '人工判斷', en: 'Manual judgement', vi: 'Đánh giá thủ công' },
+    'ph.allowance':    { zh: '{col}（預設 {n}）', en: '{col} (default {n})', vi: '{col} (mặc định {n})' },
+    'tip.derived':     { zh: '公式算出來的，不能手改', en: 'Computed by formula — not editable',
+                         vi: 'Do công thức tính — không sửa được' },
+    'tip.theory':      { zh: '理論人數＝公式算的，不能手改',
+                         en: 'Theoretical MP is computed — not editable',
+                         vi: 'Nhân lực lý thuyết do công thức tính — không sửa được' },
+    'tip.normaltime':  { zh: '正常時間＝3600÷刀數÷層數×片數÷連刀，不能手改',
+                         en: 'Normal time = 3600 ÷ cuts ÷ layers × pcs ÷ interlock — not editable',
+                         vi: 'Thời gian thường = 3600 ÷ số dao ÷ số lớp × số miếng ÷ dao liên — không sửa được' },
+    'tip.post_theory': { zh: '{p} 理論人數＝公式算的，不能手改',
+                         en: '{p} theoretical MP is computed — not editable',
+                         vi: 'Nhân lực lý thuyết của {p} do công thức tính — không sửa được' },
+    'tip.badge':       { zh: '點一下展開／收合這一組', en: 'Click to expand / collapse this group',
+                         vi: 'Bấm để mở / thu gọn nhóm này' },
+    'tip.nopost':      { zh: '這一組沒有值（點一下也可以展開來填）',
+                         en: 'This group has no value (click to expand and fill it in)',
+                         vi: 'Nhóm này chưa có giá trị (bấm để mở và nhập)' },
+    'tip.machine':     { zh: '機種字典：{name}', en: 'Machine dictionary: {name}',
+                         vi: 'Từ điển loại máy: {name}' },
+
+    /* —— 狀態層（IE_UI_SPEC §五，十一種）—— */
+    'st.loading':   { zh: '載入中…', en: 'Loading…', vi: 'Đang tải…' },
+    'st.nomodel':   { zh: '這個鞋型還沒有 Model。', en: 'This shoe type has no Model yet.',
+                      vi: 'Kiểu giày này chưa có Model.' },
+    'st.nomodel2':  { zh: 'IE 表掛在 Model 底下，要先由主管建一個 Model 才填得了。',
+                      en: 'The IE sheet lives under a Model — a manager must create one first.',
+                      vi: 'Bảng IE nằm dưới Model — quản lý phải tạo Model trước thì mới nhập được.' },
+    'st.noassign':  { zh: '目前沒有分派給你的型體，請聯絡 manager',
+                      en: 'No models are assigned to you — please contact your manager',
+                      vi: 'Hiện chưa có Model nào được giao cho bạn — vui lòng liên hệ quản lý' },
+    'st.loadfail':  { zh: '這一頁載入失敗。', en: 'This page failed to load.',
+                      vi: 'Trang này tải không thành công.' },
+    'st.loadfail2': { zh: '載入失敗：{e}', en: 'Load failed: {e}', vi: 'Tải thất bại: {e}' },
+    'st.saved':     { zh: '已儲存 {n} 道（EOLR {eolr}／{seg}）',
+                      en: 'Saved {n} operations (EOLR {eolr} / {seg})',
+                      vi: 'Đã lưu {n} công đoạn (EOLR {eolr} / {seg})' },
+    'st.savefail':  { zh: '沒有存進去：{e}', en: 'Not saved: {e}', vi: 'Chưa lưu được: {e}' },
+    'st.nothing':   { zh: '沒有要存的列', en: 'Nothing to save', vi: 'Không có dòng nào để lưu' },
+    'st.offline':   { zh: '📴 目前連不上伺服器，這一頁的修改**還沒有存進去**。',
+                      en: '📴 The server is unreachable — changes on this page are **not saved yet**.',
+                      vi: '📴 Không kết nối được máy chủ — thay đổi trên trang này **chưa được lưu**.' },
+    'st.locked':    { zh: '🔒 這是【鎖定版】—— 下游編制表就是從這一版取數，所以改不動也刪不掉。要修改請找主管解鎖。（鎖定的版本：{v}）',
+                      en: '🔒 This is a **locked version** — the downstream manning sheet reads from it, so it cannot be edited or deleted. Ask a manager to unlock. (Locked stage: {v})',
+                      vi: '🔒 Đây là **bản đã khoá** — bảng biên chế lấy số từ bản này nên không sửa, không xoá được. Hãy nhờ quản lý mở khoá. (Bản đã khoá: {v})' },
+    'st.locked_unnamed': { zh: '未命名', en: 'unnamed', vi: 'chưa đặt tên' },
+    'st.rejected':  { zh: '⛔ <b>這一版被駁回了。</b>　原因：{r}　—— 改完可以再送一次審。',
+                      en: '⛔ <b>This version was rejected.</b>  Reason: {r}  — you can resubmit after fixing it.',
+                      vi: '⛔ <b>Bản này đã bị trả lại.</b>  Lý do: {r}  — sửa xong có thể gửi duyệt lại.' },
+    'st.reject_noreason': { zh: '(對方沒有填原因)', en: '(no reason given)',
+                            vi: '(không nêu lý do)' },
+    'st.nomodelid': { zh: '缺 model_id：本頁只能從列表雙擊某個 Model 進來（MP 只能按 Model 編輯）',
+                      en: 'Missing model_id: open this page by double-clicking a Model in the list (MP is edited per Model)',
+                      vi: 'Thiếu model_id: hãy mở trang này bằng cách bấm đúp vào một Model trong danh sách (MP chỉ sửa theo Model)' },
+
+    /* —— 對話框（AtlasDialog 共用元件的按鈕字）—— */
+    'dlg.ok':     { zh: '確認', en: 'OK',     vi: 'Xác nhận' },
+    'dlg.cancel': { zh: '取消', en: 'Cancel', vi: 'Huỷ' },
+    'dlg.leave':  { zh: '這一頁有還沒存的修改，確定要離開嗎？',
+                    en: 'This page has unsaved changes. Leave anyway?',
+                    vi: 'Trang này còn thay đổi chưa lưu. Vẫn rời đi chứ?' },
+    'dlg.leave_t': { zh: '還沒存檔', en: 'Unsaved changes', vi: 'Chưa lưu' }
+  };
+
+  /* ══ 分區名（§六「分區名」）══════════════════════════════════════════════
+     ★分區名是**系統定義的枚舉**（`ie_zones_for()` 的清單），不是使用者輸入 → 屬涵蓋範圍。
+     ★清單外的分區（真庫自己長出來的）→ 走 `dyn()` 降級：顯示原名並標示，**不吞掉**。 */
+  var ZONE = {
+    '裁斷機':   { en: 'Cutting Machine', vi: 'Máy chặt' },
+    '裁斷手工': { en: 'Manual Cutting',  vi: 'Chặt thủ công' },
+    'ATOM':     { en: 'ATOM',            vi: 'ATOM' },
+    'EMMA':     { en: 'EMMA',            vi: 'EMMA' },
+    'Laser':    { en: 'Laser',           vi: 'Laser' },
+    'YINGHUI':  { en: 'YINGHUI',         vi: 'YINGHUI' },
+    '移印':     { en: 'Pad Printing',    vi: 'In pad' },
+    '轉印':     { en: 'Heat Transfer',   vi: 'In chuyển nhiệt' },
+    '主流':     { en: 'Main Line',       vi: 'Chuyền chính' },
+    '支流':     { en: 'Branch Line',     vi: 'Chuyền nhánh' },
+    '折边':     { en: 'Edge Folding',    vi: 'Gấp mép' },
+    '電腦針車': { en: 'Computer Stitching', vi: 'May vi tính' },
+    '成型主區': { en: 'Assembly Main',   vi: 'Khu gò chính' },
+    '成型UV':   { en: 'Assembly UV',     vi: 'Gò UV' },
+    '打粗':     { en: 'Roughing',        vi: 'Mài nhám' },
+    '貼底':     { en: 'Sole Attaching',  vi: 'Dán đế' },
+    '照射':     { en: 'UV Irradiation',  vi: 'Chiếu UV' },
+    '水洗':     { en: 'Washing',         vi: 'Rửa' }
+  };
+
+  /* ══ 實作 ════════════════════════════════════════════════════════════════ */
+  var cur = null;
+  var subs = [];
+
+  function normalize(l) { return LANGS.indexOf(l) >= 0 ? l : null; }
+
+  function lang() {
+    if (cur) return cur;
+    var v = null;
+    try { v = window.localStorage.getItem(STORE_KEY); } catch (e) { v = null; }
+    cur = normalize(v) || DEFAULT;
+    return cur;
+  }
+
+  function setLang(l) {
+    var n = normalize(l);
+    if (!n) return lang();
+    cur = n;
+    // ★持久化（§六指定 `localStorage('ie_lang')`）。**寫不進去要看得見**：
+    //   無痕模式/停用儲存時 localStorage 會丟例外，靜默吞掉 ＝ 重整後語言默默跳回中文，
+    //   而使用者只會覺得「這個功能有時候會壞」。∴ 記在旗標上，由呼叫端決定怎麼講。
+    try { window.localStorage.setItem(STORE_KEY, n); API.persisted = true; }
+    catch (e) { API.persisted = false; }
+    for (var i = 0; i < subs.length; i++) { try { subs[i](n); } catch (e) {} }
+    try {
+      window.dispatchEvent(new CustomEvent('atlas-lang-change', { detail: { lang: n } }));
+    } catch (e) {}
+    return n;
+  }
+
+  function fill(s, vars) {
+    if (!vars) return s;
+    return String(s).replace(/\{(\w+)\}/g, function (m, k) {
+      return (vars[k] === undefined || vars[k] === null) ? m : String(vars[k]);
+    });
+  }
+
+  // ★靜態字：三語齊備。查不到 key ＝ **缺陷**，回一個看得見的記號（fail-loud），
+  //   **不靜默退回中文** —— 退回中文會讓「忘了翻」與「本來就是中文」長得一樣。
+  function t(k, vars) {
+    var e = T[k];
+    if (!e) return '⟪' + k + '⟫';
+    var v = e[lang()];
+    if (v === undefined || v === null || v === '') return '⟪' + k + '⟫';
+    return fill(v, vars);
+  }
+
+  // ★動態字（資料庫來的名稱：工序名／機種名／清單外分區名）。
+  //   規則（§六末行）：**無該語言的值 → 顯示 zh 並標示，不空白**。
+  function dyn(m) {
+    m = m || {};
+    var zh = (m.zh === undefined || m.zh === null) ? '' : String(m.zh);
+    var l = lang();
+    var v = (m[l] === undefined || m[l] === null) ? '' : String(m[l]).trim();
+    if (l === 'zh') return { text: zh, fb: false, lang: 'zh' };
+    if (v !== '') return { text: v, fb: false, lang: l };
+    return { text: zh, fb: true, lang: 'zh' };      // 降級：顯示中文本文
+  }
+
+  var MARK = '(zh)';                 // ★降級標示：淡色括號（§六「並標示」）
+  function dynText(m) { var d = dyn(m); return d.fb ? (d.text + ' ' + MARK) : d.text; }
+  function dynHtml(m, escFn) {
+    var d = dyn(m);
+    var e = escFn || function (s) { return s; };
+    return d.fb ? (e(d.text) + '<span class="i18n-fb">' + MARK + '</span>') : e(d.text);
+  }
+
+  function zone(z) {
+    var raw = (z === undefined || z === null) ? '' : String(z);
+    var e = ZONE[raw];
+    // ★清單裡沒有的分區＝真庫自己長出來的 → 當動態字降級（顯示原名 + 標示），
+    //   **不得吞掉也不得回空**（D-1 fail-loud 同一精神：缺口要看得見）。
+    return dyn(e ? { zh: raw, en: e.en, vi: e.vi } : { zh: raw });
+  }
+  function zoneText(z) { var d = zone(z); return d.fb ? (d.text + ' ' + MARK) : d.text; }
+  function zoneHtml(z, escFn) {
+    var d = zone(z);
+    var e = escFn || function (s) { return s; };
+    return d.fb ? (e(d.text) + '<span class="i18n-fb">' + MARK + '</span>') : e(d.text);
+  }
+
+  function onChange(fn) { if (typeof fn === 'function') subs.push(fn); }
+
+  // 語言切換器（三顆鈕，樣式沿用頁面既有的 .eolr-sw 開關，不另發明一套）
+  function switcherHtml() {
+    var l = lang();
+    var h = '<span class="muted" data-i18n-lang-label>' + t('lang.label') + '</span>' +
+            '<span class="eolr-sw" id="langsw">';
+    for (var i = 0; i < LANGS.length; i++) {
+      var k = LANGS[i];
+      h += '<button type="button" id="lang-' + k + '" data-lang="' + k + '"' +
+           (k === l ? ' class="on"' : '') +
+           ' onclick="AtlasI18n.setLang(\'' + k + '\')">' + NAMES[k] + '</button>';
+    }
+    return h + '</span>';
+  }
+  function syncSwitcher() {
+    var sw = document.getElementById('langsw');
+    if (!sw) return;
+    var l = lang();
+    var bs = sw.querySelectorAll('button[data-lang]');
+    for (var i = 0; i < bs.length; i++) {
+      bs[i].className = (bs[i].getAttribute('data-lang') === l) ? 'on' : '';
+    }
+    var lb = document.querySelector('[data-i18n-lang-label]');
+    if (lb) lb.textContent = t('lang.label');
+  }
+
+  var API = {
+    LANGS: LANGS, NAMES: NAMES, STORE_KEY: STORE_KEY, MARK: MARK,
+    _broken: false, persisted: true,
+    lang: lang, setLang: setLang, t: t,
+    dyn: dyn, dynText: dynText, dynHtml: dynHtml,
+    zone: zone, zoneText: zoneText, zoneHtml: zoneHtml,
+    onChange: onChange, switcherHtml: switcherHtml, syncSwitcher: syncSwitcher,
+    // 供測試與稽核用：語言表的規模（移除語言表 → 這個數會掉，紅向①靠它機械判定）
+    _keys: function () { return Object.keys(T); },
+    _zones: function () { return Object.keys(ZONE); }
+  };
+  onChange(syncSwitcher);
+  window.AtlasI18n = API;
+
+  // ★降級標示的樣式（淡色括號）跟著元件走，版面不必各自定義一次（D-42）
+  try {
+    var st = document.createElement('style');
+    st.textContent = '.i18n-fb{color:#a9b3c6;font-size:.85em;margin-left:2px;font-weight:400}';
+    (document.head || document.documentElement).appendChild(st);
+  } catch (e) {}
+})();
