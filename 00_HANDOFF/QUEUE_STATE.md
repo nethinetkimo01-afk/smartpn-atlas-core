@@ -7,8 +7,60 @@
 ```
 QUEUE_STATE=RUNNING
 QUEUE_NAME=隊列 2〜7（Jim 2026-08-06 令；分區定版 18／驗收 14／凍結 4）
-ITEM=6 I-G 全畫面截圖（十一種狀態 ＋ 三語：列表頁+編輯頁）
-STATUS=DONE                    # ★四支全 exit 0：test_ig_states 35綠/0紅（18張）・_ig_states_redproof 19綠/0紅
+ITEM=7 I-H 出包（重跑 pack drill＋bf → 三閘門 → release 推進＋approved_commit → 產包 → 5010）
+STATUS=進行中（①②③ 綠；④⑤⑥⑦ 未做）   # ★授權＝PENDING_RULINGS PR-114（中樞署名放行②類）
+Q7_DONE_1=**pack drill 重跑（不沿用 87）**：`test_deploy_129_pack_drill.py` **87/87 綠 0 紅 exit 0**
+          （跑在 e62401f，全程 500 秒）。★**第一次那份 87/87 已作廢、不作為證據**：
+          紅向 D 是我殺掉卡死的 credential-manager 才失敗的 ＝ 人工介入污染。
+          修完重跑那次，紅向 D 實得 **零人工介入**自己乾淨失敗：
+          `[X] 5. fetch origin release — fatal: Cannot prompt because user interactivity
+          has been disabled. / fatal: unable to get password from user` → exit 1。
+Q7_DONE_2=**bf 重跑（不沿用 47）**：`test_129_scenario_bf.py` **51 綠 / 0 紅 exit 0**（截圖 11 張）。
+          條數 47→51 ＝ 本輪**新增 4 條前提斷言**（c-2a-pre／c-2c-pre1／c-2c-pre2／c-5b-pre），
+          非縮減。commit `dc8692a`。
+Q7_DONE_3=**包內 README（PR-114 附帶條件）**：`deploy_129/README.md` ＋ 加進 PACK_FILES。
+          寫明「截圖未經中樞審查」＋附 39 張截圖清單。
+          守衛 `test_ih_pack_readme.py` **10 綠 / 0 紅 exit 0** —— ★判準是「**建出來的包裡
+          真的有這段字**」（C-5/C-6 真建一次包再去包裡讀），不是「repo 裡有一個 README」。
+Q7_FIXED=★**本輪抓到並修掉的真缺陷（D-48 落實漏洞，兩處）**，commit `e62401f`：
+         D-48 早明訂「git 操作絕不互動…取不到憑證＝乾淨失敗，絕不彈窗」，既有落實三處
+         （release_gate._git／_credcheck／nightly_update.bat），**漏掉的偏偏是兩條
+         真正會在 129 上被走到的路**：①`deploy_129/_deploy_129.py::git`（雙擊安裝鏈的分支橋）
+         ②`flask_backend/update_release.py::git`（更新鍵與 me129_first_update 都走它）。
+         實得：pack drill 紅向 D 走到 fetch 時起 git-credential-manager，**CPU 歸零卡 20 分鐘**。
+         在 129 現場＝雙擊後畫面停住，等不到 [OK] 也等不到 [X]。★**掛住比失敗更糟**。
+         修法照 release_gate._git **既有契約**（D-42），**保留 credential.helper**。
+Q7_GUARD=`test_ih_git_noninteractive.py` **11 綠 / 0 紅 exit 0**（N-4 行為層真發 ls-remote：
+         **不帶契約 25.4s 掛住／帶契約 0.9s rc=128 乾淨失敗**，快 28 倍）；
+         紅向 `_ih_redproof_git.py` **10 綠 / 0 紅 exit 0**，四次實體抽掉全真轉紅、
+         還原 sha256 逐位元同、行尾 CRLF 952/245 前後不變。
+Q7_SELFCAUGHT=★**本輪被自己的工具抓到三次**（都已修，理由記在碼裡）：
+         ①守衛 N-2 用 regex 判「cred 緊跟 git 後」，而 `['git', *args, *cred]` 照樣落在
+           字元窗內 → 紅向 R-3 判綠。**順序是結構就該用 AST 判，不能用字元距離猜**。
+         ②紅向工具讀寫沒帶 `newline=''`，把兩支產品碼行尾從 CRLF 改成 LF，
+           而 `git diff` 因 index 存 LF **完全看不出來**。已還原並機械複驗。
+         ③守衛用 `subprocess.run(capture_output=True, timeout=)` 量「掛住」，
+           結果**測試自己掛住 5 分鐘**：Windows 上 timeout 只 kill 子進程 git，
+           孫進程 credential-manager 還握著同一支管道 → TimeoutExpired 拋不出來。
+           改 Popen ＋ 輸出導檔 ＋ taskkill /T /F。★同 F-149：量測方法把要量的東西弄不見。
+Q7_BF_FIXED=★bf 是**第 7 支被 I-1 打斷的既有測試**（前 6 支在 I-1 那輪已修，它因為要跑
+         6 分鐘 129 演練沒被跑到）。`pg.on('dialog')` 在 prompt 換成頁面內元件後
+         **結構上再也不會觸發**。修法沿用 `_atlas_dlg_helper.Answer(pg)`，不自寫第二份。
+         兩個紅逐條定因，**都不是產品壞**：①c-2c 真因是 wait 1800ms 不夠（真形狀庫
+         materialize 較慢）→ 2500ms；②c-5b 是斷言過期（I-B1 三語層後表頭顯示
+         「裁斷｜針車｜成型」）→ 改吃語言無關的 `data-col` 鍵，**收嚴不是放寬**。
+Q7_SHOTS=★bf 跑在真形狀複本上，它覆寫的 8 張既有截圖（202–208、211）含真鞋名、
+         本輪未做具名切結 → 照 BINARY_ATTESTATION §一「分不出來就不要簽」
+         **整批 checkout HEAD 還原、不進 push**（同 Q6 對 33 張的處置）。
+Q7_TODO=④三閘門（leak 已 5/5 綠兩次；**hub_gate／breaker_gate 未跑**）
+        ⑤`git push origin <sha>:release`（已驗 cea4a81 是 HEAD 祖先、可 FF）
+          ＋ `RELEASE_GATE.json` approved_commit 填同 sha 並進 **origin/main**
+          （建包器讀的是 `origin/main:00_HANDOFF/RELEASE_GATE.json`）
+        ⑥`python build_129_pack.py` 產桌面包（**不得用 --allow-unaligned**）
+        ⑦部署 5010（★現在被 `serve_sandbox_layout.py` PID 20004 佔著，要先處置）
+          ＋ 重跑 `_q6_walkthrough_5010.py`（截圖寫 repo 外 `D:\smartpn-secrets\q6_5010_shots`）
+Q6_ITEM=6 I-G 全畫面截圖（十一種狀態 ＋ 三語：列表頁+編輯頁）
+Q6_STATUS=DONE                 # ★四支全 exit 0：test_ig_states 35綠/0紅（18張）・_ig_states_redproof 19綠/0紅
                                #   ・test_ig_three_roles 48綠/0紅（21張）・_ig_redproof 16綠/0紅
 EVIDENCE_SHA=<Q6>              # ★別信這行，接手時當場 ls-remote 對（R25）
 Q6_LEAKGATE=★本輪踩到並照規矩過的一關（**不是弱化閘門**）：第一次 commit 後
@@ -27,7 +79,7 @@ Q6_LEAKGATE=★本輪踩到並照規矩過的一關（**不是弱化閘門**）�
               **加回來**（本輪就被加回來一次、gate 再擋一次）。要嘛具名、要嘛刪掉，
               **不要無意識地 add -A 就 commit**。
             最終 `data_leak_gate.py` **5/5 ALL GREEN exit 0** 才 push。
-NEXT_ITEM=7 I-H 出包（中樞已解鎖：I-G 完成後【不停下等中樞審】直接執行；
+NEXT_ITEM=7 I-H 出包 —— **從 Q7_TODO 的 ④ 接著跑**（①②③ 已綠，別重做；中樞已解鎖：
            包內 README 須寫明「截圖未經中樞審查」並附截圖清單。授權入帳＝PENDING_RULINGS PR-114）
 Q6_DONE=十一種狀態逐張拍，**每張先斷言那個狀態真的成立、斷言過了才截圖**（截圖證明不了東西，
         它是給中樞審的證物，斷言是證明證物沒拍錯對象）。★TASK_BOARD:135 的「十一種」數法
@@ -145,7 +197,7 @@ PORTS_ALLOWED=5010,5797,5798      # ★本 session 不得碰 5020
 PACKDRILL_EXPECT=87            # ★QA7 的數字，I-14 必須**重跑**，不得沿用
 BF_EXPECT=47                   # ★同上
 BRANCH=mp-on-model-fill
-RESUME_SHA=3a21e2d             # 本輪接手點（當場 rev-parse HEAD vs ls-remote 逐字元一致，已複驗）
+RESUME_SHA=dc8692a             # 本輪接手點（當場 rev-parse HEAD vs ls-remote 逐字元一致，已複驗）
 EXIT_SHA=<Q2>                  # 本輪出口；★別信這行，接手時當場跑 ls-remote 對（R25）
 WORKTREE=D:\smartpn-mp-model-wt
 TEMP_WORKTREE=D:\smartpn-mp-bisect-wt   # ★仍在。本輪【未刪】：它有 2 個未提交的截圖改動
