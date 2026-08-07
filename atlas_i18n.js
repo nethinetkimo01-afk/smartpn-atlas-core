@@ -67,10 +67,17 @@
     'col.post_std':          { zh: '標時', en: 'Std Time', vi: 'T.gian TC' },
 
     /* —— 表頭分組／分區標題列 —— */
+    /* ★★P-3（中樞第三次退回，2026-08-07）：這兩個鍵**不再畫成表頭**。
+       它們是**區段說明，不是欄位標題** —— 不對應任何一欄的內容，卻以表頭形式
+       每個分區重現一次、一頁重現九次，白白佔掉九列高度。
+       改由頁頂黃底說明列（`ie_model_edit.html::renderLegend`）**整頁講一次**。
+       ★留鍵不留在表頭：兩段的**名字**仍要對人講（說明列、日後的操作卡都要用），
+         而同一個名字只准有一份權威表述（D-42／R25）→ 名字留這裡，
+         描述另放 `legend.frozen`／`legend.main`，兩者在說明列組起來。
+       ★原 `hdr.main` 把整句描述塞在名字裡，正是「一個鍵講兩件事」——
+         那也是它當初被畫成一整列表頭的原因。 */
     'hdr.frozen': { zh: '凍結區', en: 'Frozen', vi: 'Vùng cố định' },
-    'hdr.main':   { zh: '主計算區（源頭欄 ＋ 標時／生産目標／理論人數／實際人數）',
-                    en: 'Main area (source fields + std time / target / theoretical MP / actual MP)',
-                    vi: 'Vùng tính chính (cột nguồn + t.gian TC / mục tiêu / NL lý thuyết / NL thực tế)' },
+    'hdr.main':   { zh: '主計算區', en: 'Main area', vi: 'Vùng tính chính' },
     'zone.posts':    { zh: '橫向工序：', en: 'Post processes: ', vi: 'Công đoạn sau: ' },
     'zone.noposts':  { zh: '（此分區無後製工序欄）', en: '(no post-process columns in this zone)',
                        vi: '(khu vực này không có cột công đoạn sau)' },
@@ -116,6 +123,22 @@
     },
     'legend.dash': { zh: '沒有值顯示「—」，不顯示 0。', en: 'Empty values show “—”, never 0.',
                      vi: 'Không có giá trị thì hiện “—”, không hiện 0.' },
+    /* ★P-3：兩段的**描述**。名字在 `hdr.frozen`／`hdr.main`，描述在這裡，
+       由 `renderLegend()` 在頁頂黃底說明列**整頁組一次**（不再進表頭）。 */
+    'legend.bands': { zh: '版面分兩段（看底色）：', en: 'The sheet has two bands (see shading): ',
+                      vi: 'Bảng chia hai vùng (xem nền màu): ' },
+    'legend.frozen': {
+      zh: '＝序號與部件名稱，橫向捲動時貼左不動。',
+      en: '= sequence no. and part name; stay pinned to the left while scrolling sideways.',
+      vi: '= số thứ tự và tên chi tiết, luôn dính bên trái khi cuộn ngang.'
+    },
+    'legend.main': {
+      zh: '＝源頭欄 ＋ 標時／生産目標／理論人數／實際人數，常駐可見；再往右才是可收合的橫向工序欄群。',
+      en: '= source fields + std time / production target / theoretical MP / actual MP, always visible; '
+          + 'further right are the collapsible post-process column groups.',
+      vi: '= cột nguồn + t.gian TC / mục tiêu sản lượng / NL lý thuyết / NL thực tế, luôn hiển thị; '
+          + 'xa hơn về bên phải mới là nhóm cột công đoạn sau có thể thu gọn.'
+    },
     'legend.readonly': {
       zh: '<b>唯讀帳號</b>：這一頁只能看，不能改。（黃底＝別人要填的、灰底＝系統算的；你兩種都改不了）',
       en: '<b>Read-only account</b>: this page is view-only. (Yellow = for others to fill, grey = system-computed; you can change neither.)',

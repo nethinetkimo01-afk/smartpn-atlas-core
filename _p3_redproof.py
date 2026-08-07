@@ -1,0 +1,155 @@
+# -*- coding: utf-8 -*-
+r"""P-3 紅向實證 —— **實體抽掉修復，看它真的轉紅**（HUB_PROTOCOL R6／稽核 A3）。
+
+中樞的紅向指定逐字：**「讓該列以表頭形式重現 → 必紅」**。
+本檔把三項修法各自實體還原成修之前的樣子，各跑一次 `test_p3_band_header.py`：
+
+| 變異 | 抽掉的修復 | 必須轉紅 |
+|---|---|---|
+| `M1` | ①把「凍結區／主計算區」**放回表頭**（中樞指定的紅向）| `B-1`（表頭零命中）|
+| `M2` | ②把凍結區表頭底色改回與主計算區相同 | `B-5`（底色分隔）|
+| `M3` | ③把說明列的兩段說明拿掉 | `B-6`（說明列恰好一次）|
+
+★**判準是「該條轉紅」，不是「整支非 0 就算」** —— 整支變紅可能是被別的東西弄壞的，
+那樣的紅向證明不了斷言在守它該守的東西（R6：斷言若從未紅過，它可能根本沒在測東西）。
+★**還原後 sha256 逐位元複驗**；讀寫一律 `newline=''`，
+  否則會把 CRLF 悄悄換成 LF，而 `git diff` 因 index 存 LF **完全看不出來**（本 repo 踩過）。
+"""
+import hashlib
+import os
+import subprocess
+import sys
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+ROOT = os.path.dirname(os.path.abspath(__file__))
+TARGET = os.path.join(ROOT, 'ie_model_edit.html')
+TEST = os.path.join(ROOT, 'flask_backend', 'tests', 'test_p3_band_header.py')
+R = []
+
+
+def ck(n, ok, d=''):
+    R.append((n, bool(ok)))
+    print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  <- %s' % d) if d else ''))
+    return bool(ok)
+
+
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for b in iter(lambda: f.read(65536), b''):
+            h.update(b)
+    return h.hexdigest()
+
+
+def read():
+    with open(TARGET, 'r', encoding='utf-8', newline='') as f:
+        return f.read()
+
+
+def write(s):
+    with open(TARGET, 'w', encoding='utf-8', newline='') as f:
+        f.write(s)
+
+
+# ══ 三個變異：(名稱, 原字串, 換成什麼, 必須轉紅的斷言前綴) ═══════════════════
+MUT = [
+    ('M1 ★中樞指定紅向：讓「凍結區／主計算區」以表頭形式重現',
+     [("(nameCol? '<th class=\"frz frz-2\"></th>' : '')",
+       "(nameCol? '<th class=\"frz frz-2\">'+esc(AtlasI18n.t('hdr.frozen'))+'</th>' : '')"),
+      ("(mainN>0? '<th colspan=\"'+mainN+'\"></th>':'')",
+       "(mainN>0? '<th colspan=\"'+mainN+'\">'+esc(AtlasI18n.t('hdr.main'))+'</th>':'')")],
+     'B-1'),
+    ('M2 ②把凍結區表頭底色改回與主計算區相同（＝沒有底色分隔）',
+     [('.zt thead tr.hdr2 th.frz{background:#d7e1f7}',
+       '.zt thead tr.hdr2 th.frz{background:#eef2fa}')],
+     'B-5'),
+    ('M4 ②的前提：把名稱欄的重排抽掉（凍結區又變成不連續的第 0、2 欄）',
+     [("  const cols=[...cols0.filter(c=>NAME_COLS.includes(c)),\r\n"
+       "              ...cols0.filter(c=>!NAME_COLS.includes(c))];",
+       "  const cols=cols0;")],
+     'B-5b'),
+    ('M3 ③把說明列的兩段說明拿掉（＝說明文字整個消失）',
+     [("    bandsHtml();", "    '';"),
+      ("AtlasI18n.t('legend.readonly')+bandsHtml()", "AtlasI18n.t('legend.readonly')")],
+     'B-6'),
+]
+
+
+def run_test():
+    env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    p = subprocess.run([sys.executable, TEST], cwd=ROOT, env=env,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       encoding='utf-8', errors='replace', timeout=900)
+    return p.returncode, p.stdout or ''
+
+
+def reds(out, prefix):
+    """回傳輸出裡以 prefix 開頭且判紅的斷言名（逐行解析，不用整支 exit code 代替）。"""
+    got = []
+    for ln in out.splitlines():
+        s = ln.strip()
+        if s.startswith('[紅]'):
+            name = s[3:].strip()
+            if name.startswith(prefix):
+                got.append(name.split('  <-')[0].strip())
+    return got
+
+
+def main():
+    print('=' * 96)
+    print('P-3 紅向實證：實體抽掉三項修復，各驗它真的轉紅')
+    print('=' * 96)
+    base_sha = sha(TARGET)
+    orig = read()
+    print('  基準 sha256 = %s（%d 位元組）' % (base_sha, len(orig.encode('utf-8'))))
+
+    # 前提自證：沒動之前必須是全綠，否則後面的「轉紅」證明不了是變異造成的
+    print('\n-- 前提自證：未變異時整支全綠 --')
+    rc0, out0 = run_test()
+    g0 = out0.count('[綠]')
+    ck('R-0 前提自證：未變異時 exit 0（實得 %d 個綠）' % g0, rc0 == 0,
+       '若這裡就不是 0，後面的紅證明不了任何事')
+
+    for name, pairs, prefix in MUT:
+        print('\n-- %s --' % name)
+        s = orig
+        hit = 0
+        for old, new in pairs:
+            if old in s:
+                s = s.replace(old, new, 1); hit += 1
+        ck('%s-pre 前提自證：%d/%d 處變異點在檔案裡真的找到並換掉'
+           % (prefix, hit, len(pairs)), hit == len(pairs),
+           '找不到就代表產品碼跟本紅向腳本已經脫節（比紅向失敗更嚴重）')
+        if hit != len(pairs):
+            continue
+        write(s)
+        try:
+            ck('%s-diff 前提自證：變異後檔案 sha256 真的不同' % prefix,
+               sha(TARGET) != base_sha, '同 sha ＝ 根本沒改到')
+            rc, out = run_test()
+            got = reds(out, prefix)
+            ck('%s ★★抽掉修復 → `%s*` 斷言**真的轉紅**（%d 條）' % (prefix, prefix, len(got)),
+               len(got) > 0, ('轉紅：' + '／'.join(got[:6])) if got
+                             else '★一條都沒紅 ＝ 該斷言沒在測它該測的東西')
+            ck('%s-exit 整支 exit != 0' % prefix, rc != 0, '實得 exit %d' % rc)
+        finally:
+            write(orig)
+    print('\n-- 還原複驗 --')
+    ck('R-9 ★還原後 sha256 與基準**逐位元相同**', sha(TARGET) == base_sha,
+       '基準 %s／現在 %s' % (base_sha[:16], sha(TARGET)[:16]))
+    rc9, out9 = run_test()
+    ck('R-9b 還原後整支回到 exit 0（%d 個綠）' % out9.count('[綠]'), rc9 == 0,
+       '實得 exit %d' % rc9)
+
+    g = sum(1 for _, ok in R if ok); b = len(R) - g
+    print('\n' + '=' * 96)
+    print('P-3 紅向結果：%d 綠 / %d 紅' % (g, b))
+    for n, ok in R:
+        if not ok:
+            print('   [紅] %s' % n)
+    print('=' * 96)
+    return 0 if b == 0 else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

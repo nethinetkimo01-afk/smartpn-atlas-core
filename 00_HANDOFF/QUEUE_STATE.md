@@ -5,10 +5,44 @@
 > 不是 `QUEUE_DONE` 就從「下一項」接著跑。
 
 ```
-QUEUE_STATE=QUEUE_DONE
-QUEUE_NAME=隊列 2〜7（Jim 2026-08-06 令；分區定版 18／驗收 14／凍結 4）
-ITEM=7 I-H 出包（重跑 pack drill＋bf → 三閘門 → release 推進＋approved_commit → 產包 → 5010）
-STATUS=DONE ——**七項全綠，隊列 2〜7 到此結束**  # ★授權＝PENDING_RULINGS PR-114（中樞署名放行②類）
+QUEUE_STATE=RUNNING
+QUEUE_NAME=P 隊列（中樞 2026-08-07 令，四項）：P-3 版面 → 多地備份/rollback 演練 → 重跑 pack drill+bf → merge release 產包部署 5010
+ITEM=1 P-3（中樞第三次退回）「凍結區／主計算區」佔整列表頭
+STATUS=**修畢，等中樞審截圖**  # ★中樞令：第 1 項截圖過審才准執行 2〜4
+NEXT_ITEM=2（多地備份與 rollback，照 129_CUTOVER_PLAN.md）——**被 P-3 的截圖審查擋著，不是沒事做**
+P3_DONE=**守衛 `flask_backend/tests/test_p3_band_header.py` 46 綠/0 紅 exit 0**；
+        紅向 `_p3_redproof.py` **19 綠/0 紅 exit 0**（四個變異各自**實體**抽掉皆真轉紅：
+        M1 讓標籤回到表頭→`B-1` 8 條紅【★中樞指定的那條】／M2 底色改回同色→`B-5` 6 條紅／
+        M4 抽掉欄重排→`B-5b` 14 條紅／M3 拿掉說明列→`B-6` 16 條紅；
+        還原後 sha256 **逐位元同** `ca52136e96b3d031…`，還原後複跑回 exit 0）。
+P3_FIX=①「凍結區／主計算區」文字**移出 `thead`**，改到頁頂黃底說明列 `#legend` **整頁講一次**
+       （實得：整頁 innerText 命中 **1 次**、`table.zt thead th` 全文命中 **0 次**，zh／vi 各驗）
+       ②兩段改**底色分隔**：凍結區表頭 `rgb(215,225,247)` vs 主計算區 `rgb(238,242,250)`、`.frz-2` 分隔線加深
+       ③**無 post 的分區整列不輸出**（`tr.hdr1` 從此只是 post 工序名那一層）
+P3_NUMBERS=★**與中樞說法不符，據實記**：中樞記「一頁重複九次」，實得裁斷頁是 **8 個分區**
+       （裁斷機／裁斷手工／ATOM／EMMA／Laser／YINGHUI／移印／轉印）。其中 **5 個無 post → 真的少 5 列**；
+       另 3 個（裁斷機／EMMA／YINGHUI）的 `hdr1` 保留，但**只裝 post 徽章、零夾帶說明**
+       —— 那一層是 `IE_UI_SPEC` §三之二明訂的第一層，且 `test_pr125`／`test_m032`／`test_f047` 三支
+       都以 `tr.hdr1 th[data-ph1]` 數 post 組數。整頁 thead 列數實得 **19 ＝ 8×2＋3**。
+P3_EXTRA=★**附帶修復（既有缺陷，非本輪產生）**：凍結區的欄**不連續**——`#`(sticky left:0) 與
+       `部件名稱`(sticky left:40px) 都凍結，中間卻夾著沒凍結的 `材料類別`（實得索引 `[0,2]`，
+       `_p3_probe_band.py` 逐欄量 computed style）。①底色一上去就讀成「兩個不相干的欄」而非一段
+       → ②不成立；②橫捲時 `材料類別` 會鑽到 `部件名稱` 底下（z-index 6 蓋 5）才捲出去。
+       修法：名稱欄排到序號欄正後方（＝`IE_UI_SPEC` §三之二的圖）。**只動顯示順序，不動 key／資料／存檔口**；
+       `材料類別` 仍非凍結欄，既有 `L-2d` 前提自證不變。地基 **F-153**。
+P3_ZERO_REG=**零回歸 13 支全綠、合計 491 綠 / 0 紅**（欄序動過，全部重跑未沿用）：
+       `test_p3_band_header` 46／`test_iui_layout` 26／`test_pr125_dynamic_post` 20／
+       `test_m032_post_actual` 19／`test_f047_correctness_gate` 44／`test_t1_full_fill` 32／
+       `test_t1_seven_asserts` 50／`test_f047_editor_manual_input` 88／`test_c007c_role_journeys` 56／
+       `test_r11_lock_flow` 33／`test_f051_production_target` 27／`test_f047_post_ops_in_zone` 25／
+       `test_c007c_system_flow` 25。環境：**機器 B（NB-JIM）**、隔離庫 `%TEMP%\p3band_<pid>.db`、
+       隨機隔離 port、Playwright chromium 1600×1000。**未碰 5000 本尊／正式庫／真 129。**
+P3_SHOTS=送審兩張（合成資料，已在 `BINARY_ATTESTATION.md` 具名切結）：
+       `00_HANDOFF/screenshots/301_p3_zh_裁斷機編輯頁_區段說明移出表頭.png`
+       `00_HANDOFF/screenshots/302_p3_vi_裁斷機編輯頁_區段說明移出表頭.png`
+P3_FLAG=★`D:\smartpn-secrets\QUEUE_DONE.flag` **本輪刻意未刪**：刪了 relay 會接著自動跑 2〜4，
+       而中樞明令「第 1 項截圖過審才執行 2〜4」。**要放行時先刪 flag 再跑 `queue_resume.py --run`。**
+LAST_QUEUE=隊列 2〜7（Jim 2026-08-06 令）＝ DONE，七項全綠，紀錄保留於下
 R3_WHY=★**本輪（relay ROUND 3，2026-08-06 20:18:50 起）為什麼還會被叫醒**：上一棒已把
        QUEUE_STATE 標成 QUEUE_DONE 並 push（`ad52f9d`，20:17:31），但**relay 根本不讀這個檔**。
        `auto_resume.bat` 的 `:loop` 首行只有 `if exist "%R00_FLAG%" goto stop_flag`，

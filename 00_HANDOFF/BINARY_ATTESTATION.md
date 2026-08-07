@@ -173,3 +173,17 @@ Model `IGS-M1`／`IGS-M2`、ART `IGS-ART-1`、工序名 `IGS 工序甲/乙/丙`�
 `00_HANDOFF/screenshots/IG_20260806_three_roles/19_R1_viewer_列表頁.png`
 `00_HANDOFF/screenshots/IG_20260806_three_roles/20_R4_viewer_右鍵選單.png`
 `00_HANDOFF/screenshots/IG_20260806_three_roles/21_R2_viewer_編輯頁_cutting.png`
+
+---
+
+### P-3 區段說明移出表頭（`flask_backend/tests/test_p3_band_header.py`）
+
+**資料來源＝合成，逐項可覆核**：夾具全部由測試自己造 ——
+鞋名 `P3-SHOE`／Model `P3-M1`／ART `P3-ART-1`／部件名 `D1-部件名稱`／
+使用者 `mgr`(manager)、`ed`(data_entry)。
+庫是 `%TEMP%\p3band_<pid>.db`（`db.init_db()` ＋ `migrate.apply_all` 從零建），
+**未接任何 129 真形狀複本，未碰正式庫**。
+畫面上出現的每一個名字都在上一段裡，**沒有第二個來源**。
+
+`00_HANDOFF/screenshots/301_p3_zh_裁斷機編輯頁_區段說明移出表頭.png`
+`00_HANDOFF/screenshots/302_p3_vi_裁斷機編輯頁_區段說明移出表頭.png`

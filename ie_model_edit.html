@@ -67,8 +67,19 @@ table.zt{width:max-content;min-width:100%}
 .zt .frz-2{box-shadow:2px 0 0 -1px #cbd5e6}
 /* 表頭固定：垂直捲動時表頭不動（§三之二）*/
 .zt thead th{position:sticky;top:0;z-index:5}
-.zt thead tr.hdr2 th{top:26px}
+.zt thead tr.hdr2 th{top:0}
+/* ★P-3③：hdr1 只在**有 post 的分區**才輸出 → hdr2 的 sticky 位移必須**跟著結構走**，
+   不能寫死 26px。寫死的話，沒有 hdr1 的分區其表頭會浮空 26px（而浮空是安靜的：
+   看起來只是「有點怪」，實際是捲動時資料列會鑽進那道縫）。 */
+.zt thead tr.hdr1 + tr.hdr2 th{top:26px}
 .zt thead tr.hdr1 th{background:#e4ecff}
+/* ★★P-3② 兩段改用**底色分隔**（取代原本那一整列「凍結區／主計算區」說明表頭）：
+   凍結區表頭深一階 ＋ 兩段之間的分隔線加深 → 一眼分得出哪兩欄不會動。
+   ★只染**表頭**，資料格一格都不碰 —— 資料格的底色是 D-25 第一原則的語意
+     （黃底＝源頭欄可填／灰底＝衍生欄鎖死）。拿資料格底色去分「區段」，
+     等於用同一個訊號講兩件事，而第一原則的位階高於任何版面需求。 */
+.zt thead tr.hdr2 th.frz{background:#d7e1f7}
+.zt .frz-2{box-shadow:2px 0 0 -1px #8ea6d8}
 /* ★★固定表頭**不得蓋住你要點的那一格**（本輪實測抓到的真缺陷：
    捲到某一列時，`thead th` 正好壓在該列上面 —— 點下去點到的是表頭，
    使用者會覺得「這一格點不動」而完全看不出原因。Playwright 的實得訊息逐字是
@@ -268,15 +279,30 @@ function applyStaticText(){
     AtlasI18n.t('sum.divnote',{eolr:EOLR,div:SHEET.divisor});
   renderTabs();
 }
+// ★★P-3③：「凍結區／主計算區」的說明**整頁只講這一次**。
+//   原本它是每個分區表頭各講一次（一頁九次、九列高度）——說明文字重複九次
+//   不會讓人更懂，只會把要填的表推到螢幕外。
+//   ★底色樣本用的就是表頭實際那兩個色（`.zt thead tr.hdr2 th.frz` ＝ #d7e1f7、
+//     其餘 th ＝ #eef2fa）——**說明裡的顏色必須跟畫面上看到的是同一個**，
+//     否則這句話會變成另一份會腐爛的表述（R25）。
+//   ★唯讀帳號也要看得到：他一樣在看這張表，一樣需要知道哪兩欄不會動。
+function bandsHtml(){
+  return '<div style="margin-top:5px">'+esc(AtlasI18n.t('legend.bands'))+
+    '<b style="background:#d7e1f7;border:1px solid #8ea6d8;padding:1px 6px;border-radius:3px">'+
+      esc(AtlasI18n.t('hdr.frozen'))+'</b> '+AtlasI18n.t('legend.frozen')+' '+
+    '<b style="background:#eef2fa;border:1px solid #cbd5e6;padding:1px 6px;border-radius:3px">'+
+      esc(AtlasI18n.t('hdr.main'))+'</b> '+AtlasI18n.t('legend.main')+'</div>';
+}
 function renderLegend(){
   const g=$('legend'); if(!g) return;
-  if(READONLY){ g.innerHTML=AtlasI18n.t('legend.readonly'); return; }
+  if(READONLY){ g.innerHTML=AtlasI18n.t('legend.readonly')+bandsHtml(); return; }
   g.innerHTML =
     '<b style="background:#fff8dc;border:1px solid #d9b441;padding:1px 6px;border-radius:3px">'+
       esc(AtlasI18n.t('legend.yellow'))+'</b> '+AtlasI18n.t('legend.body')+' '+
     '<b style="background:#ececec;border:1px solid #ccc;padding:1px 6px;border-radius:3px">'+
       esc(AtlasI18n.t('legend.grey'))+'</b> '+AtlasI18n.t('legend.body2')+' '+
-    esc(AtlasI18n.t('legend.formula'))+' <b>'+esc(AtlasI18n.t('legend.dash'))+'</b>';
+    esc(AtlasI18n.t('legend.formula'))+' <b>'+esc(AtlasI18n.t('legend.dash'))+'</b>'+
+    bandsHtml();
 }
 // ★★切語言 ＝ 重繪，而重繪會沖掉還沒存的輸入 → **先取樣、後回填**。
 //   不做這件事的後果是：員工填到一半切語言，填的東西安靜地不見了
@@ -698,7 +724,19 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
 //   ★標題列用 <td> 不用 <th>：分區欄數的判準是 thead 的 th 數（C-007b ②），
 //     用 th 會把「版面新增的一列」算進「分區有幾欄」，安靜地污染既有斷言。
 function zoneTable(z){
-  const cols=z.cols||[], posts=z.post_fields||[];
+  const cols0=z.cols||[], posts=z.post_fields||[];
+  // ★★P-3② 的前提：**凍結區必須是連續的一段**，底色分隔才讀得出「這一段不會動」。
+  //   實得（`_p3_probe_band.py` 逐欄量 computed style）：`#`(sticky left:0) 與
+  //   `部件名稱`(sticky left:40px) 都凍結，中間卻夾著**沒凍結的**`材料類別`
+  //   → 上色的是第 0、2 欄，畫面上看起來是「兩個不相干的欄」而不是一段；
+  //   而且橫捲時 `材料類別` 會先鑽到 `部件名稱` 底下（z-index 6 蓋 5）才捲出去。
+  //   ∴ 把名稱欄提到序號欄正後方 —— 這也正是 `IE_UI_SPEC` §三之二 的圖
+  //   （`序號 │ 部件名稱` 相鄰）。**只動顯示順序，不動任何欄的 key、資料與存檔口。**
+  //   ★thead 與 tbody 吃的是**同一個陣列**（`rowHtml(...,cols,...)`），
+  //     所以重排在結構上不可能讓兩層錯位——不是「小心一點就不會錯」。
+  //   ★`材料類別` 仍**不是**凍結欄（照舊會捲出去），既有 L-2d 前提自證不變。
+  const cols=[...cols0.filter(c=>NAME_COLS.includes(c)),
+              ...cols0.filter(c=>!NAME_COLS.includes(c))];
   const total=1+cols.length+posts.length*3;   // ★M032：每組 post 三欄（標時/理論/實際）
   const zi=esc(z.zone);
   // ★★分區名（§六「分區名」）：`data-zone*` 屬性一律維持**原始中文鍵**（選擇器、
@@ -739,22 +777,38 @@ function zoneTable(z){
   // ★「展開全部工序欄」放在**表頭列**，不放在可收合的分區標題列 ——
   //   放在標題列會跟「點整列收合分區」搶同一個點擊區（實得：點標題列中央會打到徽章，
   //   `stopPropagation` 讓收合失效，而失效是安靜的）。
-  h+='<tr class="hdr1">'+
-     '<th class="frz frz-1">'+
-       (posts.length? '<span class="pbadge" data-expall="'+esc(z.zone)+'" style="padding:0 4px"'+
-          ' title="'+esc(AtlasI18n.t('btn.expandall'))+'"'+
-          ' onclick="expandAllPosts(\''+esc(z.zone)+'\')">⊞</span>':'')+'</th>'+
-     (nameCol? '<th class="frz frz-2">'+esc(AtlasI18n.t('hdr.frozen'))+'</th>' : '')+
-     (mainN>0? '<th colspan="'+mainN+'">'+esc(AtlasI18n.t('hdr.main'))+'</th>':'');
-  posts.forEach(p=>{
-    const on=postOpen(z.zone,p.key);
-    h+='<th data-ph1="'+esc(p.key)+'" colspan="3"'+
-       ' title="'+esc(AtlasI18n.t('tip.badge'))+'">'+
-       '<span class="pbadge'+(on?' on':'')+'" data-bk="'+esc(p.key)+'"'+
-       ' onclick="togglePost(\''+esc(z.zone)+'\',\''+esc(p.key)+'\')">'+postLabelHtml(p)+
-       '</span></th>';
-  });
-  h+='</tr>';
+  // ══ ★★P-3（中樞第三次退回，2026-08-07）════════════════════════════════════
+  //   hdr1 從此**只是 post 工序名那一層**（IE_UI_SPEC §三之二第一層的原意）。
+  //   原本它還扛著「凍結區／主計算區（源頭欄＋標時／生産目標／理論人數／實際人數）」
+  //   兩個標籤 —— 那是**區段說明，不是欄位標題**：它不對應任何一欄的內容，
+  //   卻以表頭形式**每個分區重現一次、一頁重現九次**，白白吃掉九列高度。
+  //   ① 說明文字移出表頭 → 頁頂黃底說明列 `renderLegend()` **整頁講一次**
+  //   ② 兩段改用**底色分隔**（見 CSS `.zt thead tr.hdr2 th.frz` ＋ `.frz-2` 分隔線）
+  //   ③ **沒有 post 的分區整列不輸出** —— 那一列在該分區本來就只裝說明文字，
+  //      刪掉是真的少一列，不是把文字藏起來留著空列。
+  //   ★★colspan 契約一格都不能動：hdr1 的 colspan 總和必須 == hdr2 的 th 數。
+  //     兩層合讀的欄名（`test_m032` M-1b／`test_f047` `hdr_names`）全靠這個對齊，
+  //     少一格會讓 top[] 整排位移 → 欄名對到隔壁欄，而**錯位是安靜的**
+  //     （斷言照樣有東西可讀，只是讀到的是別欄的名字）。
+  //     ∴ 標籤儲存格不是「刪掉」而是**留空殼**，格數與 colspan 逐格照舊。
+  if(posts.length){
+    h+='<tr class="hdr1">'+
+       '<th class="frz frz-1">'+
+         '<span class="pbadge" data-expall="'+esc(z.zone)+'" style="padding:0 4px"'+
+         ' title="'+esc(AtlasI18n.t('btn.expandall'))+'"'+
+         ' onclick="expandAllPosts(\''+esc(z.zone)+'\')">⊞</span></th>'+
+       (nameCol? '<th class="frz frz-2"></th>' : '')+
+       (mainN>0? '<th colspan="'+mainN+'"></th>':'');
+    posts.forEach(p=>{
+      const on=postOpen(z.zone,p.key);
+      h+='<th data-ph1="'+esc(p.key)+'" colspan="3"'+
+         ' title="'+esc(AtlasI18n.t('tip.badge'))+'">'+
+         '<span class="pbadge'+(on?' on':'')+'" data-bk="'+esc(p.key)+'"'+
+         ' onclick="togglePost(\''+esc(z.zone)+'\',\''+esc(p.key)+'\')">'+postLabelHtml(p)+
+         '</span></th>';
+    });
+    h+='</tr>';
+  }
   h+='<tr class="hdr2"><th class="frz frz-1" style="width:40px">'+
      esc(AtlasI18n.t('col.seq'))+'</th>';
   cols.forEach(c=>{ const m=COL_META[c]; if(!m) return;
