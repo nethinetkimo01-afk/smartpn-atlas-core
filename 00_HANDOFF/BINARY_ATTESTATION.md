@@ -187,3 +187,33 @@ Model `IGS-M1`／`IGS-M2`、ART `IGS-ART-1`、工序名 `IGS 工序甲/乙/丙`�
 
 `00_HANDOFF/screenshots/301_p3_zh_裁斷機編輯頁_區段說明移出表頭.png`
 `00_HANDOFF/screenshots/302_p3_vi_裁斷機編輯頁_區段說明移出表頭.png`
+
+---
+
+## 三、【反向具名】刻意**不進 repo** 的二進位 —— 2026-08-07 逐格輸入驗收
+
+**具名人**：本輪 IE 線 session（機器 B `NB-JIM`，claude.exe PID `10468`，分支 `mp-on-model-fill`）。
+
+**切結內容**：下列檔案跑在 **129 真形狀複本**（`layout_sandbox_5010.db`，源自
+`D:\smartpn-secrets\sandbox\me129_sandbox.db`）上，畫面上**有真鞋名與真 ART 編號**。
+依本檔§一判準「129 真形狀複本 ❌ 不可具名」，**一張都不進 repo**，
+全部留在 `D:\smartpn-secrets\fill_shots\`（repo 外、永不 push）：
+
+```
+D:\smartpn-secrets\fill_shots\seg1_01_list_after_models.png
+D:\smartpn-secrets\fill_shots\seg1_02_models_page.png
+D:\smartpn-secrets\fill_shots\seg1_03_list_final.png
+D:\smartpn-secrets\fill_shots\recon_app_shell.png
+D:\smartpn-secrets\fill_shots\recon_ie_list.png
+D:\smartpn-secrets\fill_shots\FILL_RESULT.xlsx
+D:\smartpn-secrets\fill_shots\_real_shoe_names.json
+```
+
+**xlsx 為何也在外面**：`.gitignore:79-81` 明文禁 `00_HANDOFF/*.xlsx`，
+理由就是「leak gate 讀不到 xlsx 內文，不可靠它把關」。
+**本輪不用 `git add -f` 繞過**，改在 repo 放可被掃描的 Markdown 鏡像
+`00_HANDOFF/FILL_RESULT.md`（其中真名一律寫成 `«真名»`）。
+
+**★這一段是「反向」切結**：它不是在說「這些可以放進來」，
+而是在說「這些**確定有真資料、確定沒放進來、放在哪裡可查**」。
+下一棒要看畫面請自己開那個資料夾，不要問為什麼 repo 裡沒有。
