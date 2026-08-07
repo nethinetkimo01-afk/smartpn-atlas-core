@@ -321,13 +321,22 @@ class Pack(dep.Deploy):
         # ★憑證自檢（永遠回 True；只記日後更新能力，不阻擋安裝——碼在包內）
         self.cred_selfcheck()
 
-        for fn in (self.detect, self.deps, self.verify_import, self.set_remote, self.bridge,
-                   self.first_update):
+        # ── ② 多地備份 ＋ 四項驗證（129_CUTOVER_PLAN 第一部）──
+        # ★失敗**不還原**：它跑在停服務與換碼之前，現場一根手指都還沒動。
+        if not self.multisite_backup():
+            self.r['detail'] = '②多地備份四項驗證未過（未動任何東西）：%s' % self.r['detail']
+            return self.r
+
+        # ★★步驟表吃父類的 `core_sequence()`，**不在這裡再抄一份**（R25）。
+        #   2026-08-07 實得：這裡原本抄了一份，於是八步在真正的雙擊路徑上是死碼，
+        #   而 pack drill 照樣 87/87 全綠。抄一份的代價就是那個綠。
+        for fn in self.core_sequence():
             if not fn():
                 self.restore(self.r['detail'])
                 return self.r
 
         self.clean_junk()
+        self.install_rollback()
 
         post = dep.fingerprint(self.db)
         self.r['post'] = post

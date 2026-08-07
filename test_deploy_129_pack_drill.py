@@ -62,6 +62,17 @@ SIM_REPO = os.path.join(SIM, 'smartpn-atlas-core')     # 鏡像 129 的現場 re
 SIM_ORIGIN = os.path.join(SIM, 'origin.git')           # 鏡像 GitHub
 SIM_DESKTOP = os.path.join(SIM, 'desktop')             # 鏡像 129 的桌面（包放這裡）
 PACKDIR = os.path.join(SIM_DESKTOP, 'deploy_129')
+# ★與 `assert SIM_PORT != 5000` 同一條理由，只是換成備份地：**演練用的資源必須在鏡像區內**。
+#   八步化之後演練會真的建備份、真的裝還原入口；只要有一個落回真實位置，
+#   演練就會污染正式資產，而那種污染是安靜的（備份多一份、還原入口被改，沒人會發現）。
+_REAL_SITES = (r'D:\atlas_backup', r'D:\smartpn-secrets\backup\129', r'D:\atlas_backup_129',
+               r'D:\atlas_129_rollback.bat')
+for _nm in ('bk_129local', 'bk_hub', 'bk_acer', 'atlas_129_rollback.bat'):
+    _p = os.path.abspath(os.path.join(SIM, _nm))
+    assert _p.lower().startswith(os.path.abspath(SIM).lower() + os.sep), \
+        '演練的備份地／還原入口必須在鏡像區內：%s' % _p
+    assert _p.lower() not in [x.lower() for x in _REAL_SITES], \
+        '演練禁用真實備份地／還原入口：%s' % _p
 SIM_PY = os.path.join(SIM, 'cleanpy')                  # 沒有 flask 的乾淨 python
 SIM_PY_EXE = os.path.join(SIM_PY, 'Scripts', 'python.exe')
 SIM_FB = os.path.join(SIM_REPO, 'flask_backend')
@@ -106,6 +117,16 @@ def sim_env(**extra):
     e['ATLAS_BACKUP_TASK_NAME'] = DRILL_BACKUP_TASK
     e['ATLAS_NIGHTLY_TASK_NAME'] = DRILL_NIGHTLY_TASK
     e['ATLAS_NIGHTLY_RUNAS'] = DRILL_RUNAS
+    # ★★三個備份地 ＋ 還原入口一律注入鏡像區（八步化之後**必須**有這一段）。
+    #   `_backup_129` 的預設值是**真實**的 D:\atlas_backup\ ／ D:\smartpn-secrets\backup\129\ ／
+    #   D:\atlas_backup_129\，而 `install_rollback()` 的預設目標是 **D:\atlas_129_rollback.bat**。
+    #   不注入的話，演練會把備份寫進真的備份地、還會覆寫現場那支還原入口 ——
+    #   ＝**演練污染正式資產**，正是 `assert SIM_PORT != 5000` 那條在擋的同一種事故
+    #   （R-129 實得：甲輪把乙輪殺掉，因為兩邊共用了同一個真實資源）。
+    e['ATLAS_BK_LOCAL'] = os.path.join(SIM, 'bk_129local')
+    e['ATLAS_BK_HUB'] = os.path.join(SIM, 'bk_hub')
+    e['ATLAS_BK_ACER'] = os.path.join(SIM, 'bk_acer')
+    e['ATLAS_ROLLBACK_BAT'] = os.path.join(SIM, 'atlas_129_rollback.bat')
     # 包在末段會等排程回報；本機派不動 /it（見 scheduler_can_dispatch_it）→ 等太久只是空耗。
     e['ATLAS_SELFCHECK_WAIT'] = os.environ.get('ATLAS_PACK_SELFCHECK_WAIT') or '75'
     e.pop('SKIP_SCHEMA_GUARD', None)

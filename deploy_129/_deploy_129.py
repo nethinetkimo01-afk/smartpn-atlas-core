@@ -933,16 +933,23 @@ class Deploy:
         _emit('')
         _emit('  ── ⑦ 冒煙五條（30 秒內）' + '─' * 38)
         try:
-            ok, checks, el = smoke129.run_smoke(self.root, self.db, self.port, self.r['python'])
+            ok, checks, el, degraded = smoke129.run_smoke(
+                self.root, self.db, self.port, self.r['python'])
         except Exception as e:
             return self.fail('smoke', '⑦ 冒煙五條（30 秒內）', '冒煙過程例外：%r' % e)
-        self.r['smoke'] = {'ok': ok, 'elapsed': el,
+        self.r['smoke'] = {'ok': ok, 'elapsed': el, 'degraded': degraded,
                            'checks': [(c['name'], c['ok'], c['detail']) for c in checks]}
         if not ok:
             bad = '；'.join(c['name'] for c in checks if not c['ok'])
             return self.fail('smoke', '⑦ 冒煙五條（30 秒內）', '未過：%s' % bad)
-        return self.step('⑦ 冒煙五條（30 秒內）', True,
-                         '%d 條全綠，%.1f 秒' % (len(checks), el or 0))
+        if degraded:
+            # ★「這次沒驗到」必須出現在現場那張畫面上，不能只留在記錄檔裡。
+            #   沉默的降級 ＝ 下一個人會以為五條都驗過了。
+            self.warn('⑦ 冒煙的第三、四、五條**這次沒有驗到**（現場尚無 Model／IE 資料，'
+                      '首裝時的正常狀態）。★不是驗過了，是未驗。manager 建完 Model 後'
+                      '請在畫面上走一次完整動線。')
+        return self.step('⑦ 冒煙五條（30 秒內）%s' % ('　★三〜五條未驗' if degraded else ''),
+                         True, '%d 條全綠，%.1f 秒' % (len(checks), el or 0))
 
     def mp_sums(self):
         """三段 MP 的 Σ。★表不存在時回 None，**不回 0** —— 0 和「沒有這張表」是兩件事，
@@ -1015,6 +1022,27 @@ class Deploy:
         except Exception as e:
             return self.warn('還原入口安裝失敗（%r）→ 仍可用包內的 %s' % (e, src))
 
+    # ── ★八步的單一表述（R25 帳本單一表述律）──
+    def core_sequence(self):
+        """回滾範圍內的步驟表。**只有這一份**，`_pack_main.Pack` 也吃它。
+
+        ★這個方法為什麼存在（2026-08-07 實得的真事故，不是設計潔癖）：
+          八步原本只接在 `Deploy.run_all`，而現場雙擊走的是 `_pack_main.Pack.run_all`
+          —— 它**覆寫**了 `run_all` 並自己抄了一份步驟表。結果：
+          ②多地備份／③停服務／⑦冒煙／⑧完整性在**真正的安裝路徑上是死碼**，
+          而 pack drill 照樣跑出 **87/87 全綠**（它沒有任何一條斷言在數這些步）。
+          ★「兩處各寫一份步驟表」＋「沒有斷言在數步驟」＝ 綠燈與事實脫鉤。
+          守著這件事的是 `test_129_pack_steps.py`（數 Pack 真的走過哪幾步）。
+
+        順序即 `129_CUTOVER_PLAN` 第二部：③停服務 → ④換碼 → ⑤migration＋⑥起服務
+        （這兩步在 `me129_first_update` 既有安全鏈裡，**不重寫它**）→ ⑦冒煙 → ⑧完整性。
+        `detect`／`deps`／`verify_import`／`set_remote` 是**跑得起來的前提**，
+        不是八步之一，故排在 ③ 之前。
+        """
+        return (self.detect, self.deps, self.verify_import, self.set_remote,
+                self.stop_before_swap, self.bridge, self.first_update,
+                self.smoke, self.integrity)
+
     # ── 回復安全態（D-37）──
     def restore(self, reason):
         self.r['restored'] = True
@@ -1074,12 +1102,7 @@ class Deploy:
             return self.r
 
         # 這之後任一步失敗 → 回復安全態。
-        # ★順序即 129_CUTOVER_PLAN 第二部的八步：③停服務 → ④換碼 → ⑤migration＋⑥起服務
-        #   （這兩步在 me129_first_update 那條既有安全鏈裡，不重寫它）→ ⑦冒煙 → ⑧完整性。
-        #   detect／deps／verify_import 是**跑得起來的前提**，不是八步之一，故排在③之前。
-        for fn in (self.detect, self.deps, self.verify_import, self.set_remote,
-                   self.stop_before_swap, self.bridge, self.first_update,
-                   self.smoke, self.integrity):
+        for fn in self.core_sequence():
             if not fn():
                 self.restore(self.r['detail'])
                 return self.r

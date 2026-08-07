@@ -62,6 +62,11 @@ class Smoke:
         self.checks = []
         self.cookies = {}
         self.elapsed = None
+        # ★降級旗標：三、四、五條「無對象可測」時為 True。**它不是綠也不是紅，是未驗**。
+        #   `_deploy_129.smoke()` 會把它印成警告，讓「這次沒驗到」出現在現場那張畫面上。
+        self.degraded = False
+        # 暫時分派給臨時 editor 的 header_id，`finally` 逐一精準移除（見 `_grant`／`_revoke`）。
+        self.granted_hids = []
 
     # ── 基礎設施 ──────────────────────────────────────────────────────────────
     def ck(self, name, ok, detail=''):
@@ -108,6 +113,61 @@ class Smoke:
         return subprocess.run([self.py, '-c', code], cwd=backend, capture_output=True,
                               text=True, encoding='utf-8', errors='replace', timeout=180, env=env)
 
+    def _grant(self, model_id):
+        """把目標 Model **暫時**分派給臨時 editor，回傳被加列的 header_id。
+
+        ★為什麼非做不可（2026-08-07 bf 實得的真缺陷，不是演練環境特例）：
+          `data_entry` 是唯一有 `ie_edit` 的角色（`database.py:462`；manager 只有
+          `audit`／`base_data`），而 F-032 明訂「**編輯者只能編輯派給自己的**」。
+          臨時建的 `_smk_ed` 身上**一個分派都沒有** → 冒煙4 的寫入必然被擋 →
+          ⑦ 判紅 → **129 首裝會被自己的冒煙擋掉並自動還原**。
+          bf 的 f-1 就是這樣紅的（第二次雙擊 exit 1；資料零損失，但安裝失敗）。
+
+        ★**完全可逆**：`ie_assignments` 是 `INSERT OR IGNORE` 的**加列**表，
+          `remove_ie_assignment(header_id, user_id)` 只刪這一對。
+          ∴ 別人的分派一格都不會動 —— 不是「先清空再還原」那種會弄丟東西的做法。
+        """
+        backend = os.path.join(self.root, 'flask_backend')
+        code = ('import sys,json;sys.path.insert(0,r"%s");import database as d;'
+                'u=[x for x in d.list_users() if x["username"]==%r];'
+                'r=d.assign_model_to_user(%r,u[0]["id"]) if u else {"ok":False,"error":"no user"};'
+                'print("GRANT:"+json.dumps(r,ensure_ascii=False))' % (backend, ROLES[1][0], model_id))
+        env = dict(os.environ)
+        env['ATLAS_DB'] = self.db
+        p = subprocess.run([self.py, '-c', code], cwd=backend, capture_output=True, text=True,
+                           encoding='utf-8', errors='replace', timeout=180, env=env)
+        for ln in (p.stdout or '').splitlines():
+            if ln.startswith('GRANT:'):
+                try:
+                    r = json.loads(ln[6:])
+                except Exception:
+                    return []
+                if r.get('ok'):
+                    self.granted_hids = r.get('header_ids') or []
+                    return self.granted_hids
+                return []
+        return []
+
+    def _revoke(self):
+        """精準移除剛剛加的那幾列（只刪 `(header_id, _smk_ed)` 這一對）。"""
+        if not self.granted_hids:
+            return True, '無需移除（本輪沒有加過分派）'
+        backend = os.path.join(self.root, 'flask_backend')
+        code = ('import sys;sys.path.insert(0,r"%s");import database as d;'
+                'u=[x for x in d.list_users() if x["username"]==%r];'
+                'uid=u[0]["id"] if u else None;'
+                '[d.remove_ie_assignment(h,uid) for h in %r] if uid else None;'
+                'left=[h for h in %r if any(a for a in d.get_ie_assignments(header_id=h) '
+                '  if a.get("user_id")==uid)] if uid else [];'
+                'print("REVOKE_LEFT:%%d" %% len(left))'
+                % (backend, ROLES[1][0], self.granted_hids, self.granted_hids))
+        env = dict(os.environ)
+        env['ATLAS_DB'] = self.db
+        p = subprocess.run([self.py, '-c', code], cwd=backend, capture_output=True, text=True,
+                           encoding='utf-8', errors='replace', timeout=180, env=env)
+        out = (p.stdout or '')
+        return ('REVOKE_LEFT:0' in out), (out.strip()[-120:] or (p.stderr or '').strip()[-120:])
+
     def login(self, user):
         rq = urllib.request.Request(
             self.base + '/api/login', method='POST',
@@ -145,11 +205,21 @@ class Smoke:
         return self.ck('冒煙2 三角色各登入成功（manager／data_entry／read_only）', ok, '；'.join(d))
 
     def pick_target(self):
-        """挑一個**既有**的 model 與既有的一列 —— 冒煙不在正式庫上新增東西。"""
+        """挑一個**既有**的 model 與既有的一列 —— 冒煙不在正式庫上新增東西。
+
+        回傳 `(target, why, kind)`；`kind` ∈ `broken` / `nodata` / `''`。
+        ★**「壞掉」與「還沒有資料」必須分開**：129 首次安裝當下**本來就一個 Model 都沒有**
+          （`129_CUTOVER_PLAN` 第五部：更新**後**才由 manager 建 Model、搬 ART）。
+          把「沒有 Model」判成冒煙失敗 → **129 首裝必然被自己的冒煙擋掉並自動還原**，
+          而擋下來的原因與這次要裝的東西完全無關。同 `pre_health` 的形狀。
+          但 `/api/models` **回非 200** 是真的壞掉 → 那要紅。
+        """
         st, ml = self.http('/api/models', self.cookies.get('manager'))
         models = ml.get('models') if isinstance(ml, dict) else None
-        if st != 200 or not models:
-            return None, 'GET /api/models → HTTP %s，models=%s' % (st, type(models).__name__)
+        if st != 200:
+            return None, 'GET /api/models → HTTP %s（取數端點壞了）' % st, 'broken'
+        if not models:
+            return None, '現場目前一個 Model 都沒有（首裝時的正常狀態）', 'nodata'
         for m in models[:20]:
             mid = m.get('id') or m.get('model_id')
             if not mid:
@@ -164,8 +234,9 @@ class Smoke:
                         if r.get('seq'):
                             return ({'mid': mid, 'eolr': eolr, 'zone': z.get('zone') or r.get('zone'),
                                      'seq': r.get('seq'),
-                                     'orig': r.get('actual_operators')}, '')
-        return None, '掃過前 %d 個 model 都沒有可用的既有列' % len(models[:20])
+                                     'orig': r.get('actual_operators')}, '', '')
+        return (None, '有 %d 個 Model 但都還沒有 IE 資料列（首裝後尚未建表時的正常狀態）'
+                % len(models), 'nodata')
 
     def three_editor_page(self, tgt):
         st, b = self.http('/ie-edit?model_id=%s&eolr=%d&segment=cutting' % (tgt['mid'], tgt['eolr']),
@@ -252,15 +323,28 @@ class Smoke:
                             (p.stderr or p.stdout or '').strip()[-160:])
                     return False
             t0 = time.time()
-            tgt, why = None, ''
+            tgt, why, kind = None, '', 'broken'
             ok = self.one_root_login_page()
             ok = self.two_three_roles() and ok
             if ok:
-                tgt, why = self.pick_target()
+                tgt, why, kind = self.pick_target()
             if not tgt:
+                if kind == 'nodata' and ok:
+                    # ★據實列為未驗項，不假裝驗過、也不假裝失敗（R6）。
+                    self.degraded = True
+                    self.ck('冒煙3〜5 ★無對象可測 → 列為**未驗項**（不擋安裝）', True, why)
+                    self.ck('冒煙3〜5-w ★這三條這次**沒有驗到**，別當成驗過了', True,
+                            '要驗請在 manager 建完 Model／IE 資料後，於 5010 走完整動線')
+                    self.elapsed = time.time() - t0
+                    return self.ck('冒煙T 已跑的條目在 %.0f 秒內跑完' % self.budget,
+                                   self.elapsed <= self.budget, '實得 %.1f 秒' % self.elapsed)
                 self.ck('冒煙3 editor 進得了編輯頁', False, '挑不到目標列：%s' % why)
                 self.elapsed = time.time() - t0
                 return False
+            hids = self._grant(tgt['mid'])
+            ok = self.ck('冒煙3-0 ★前提：把目標 Model 暫時分派給臨時 editor'
+                         '（F-032 編輯者只能編輯派給自己的）', bool(hids),
+                         'header_id=%s' % (hids or '分派失敗 → 冒煙4 必然被擋')) and ok
             ok = self.three_editor_page(tgt) and ok
             ok = self.four_save_persists(tgt) and ok
             ok = self.five_readonly(tgt) and ok
@@ -271,6 +355,11 @@ class Smoke:
                          '實得 %.1f 秒' % self.elapsed) and ok
             return ok
         finally:
+            # ★順序：先撤分派再刪帳號。反過來的話 user_id 已經不在，
+            #   `remove_ie_assignment` 拿不到 uid → 分派列會變成指向不存在使用者的孤兒。
+            rok, rdetail = self._revoke()
+            if self.granted_hids:
+                self.ck('冒煙8 ★暫時分派已精準移除（別人的分派一格未動）', rok, rdetail)
             remain = []
             for un in made:
                 p = self._sys_user('delete', un)
@@ -284,7 +373,7 @@ class Smoke:
 def run_smoke(root, db, port, python_exe, budget=BUDGET_S):
     s = Smoke(root, db, port, python_exe, budget)
     ok = s.run()
-    return ok, s.checks, s.elapsed
+    return ok, s.checks, s.elapsed, s.degraded
 
 
 def main():
@@ -299,12 +388,13 @@ def main():
     _emit('=' * 70)
     _emit('129 冒煙五條（129_CUTOVER_PLAN 第二部 ⑦）')
     _emit('=' * 70)
-    ok, checks, el = run_smoke(a.root, a.db, a.port, a.python, a.budget)
+    ok, checks, el, degraded = run_smoke(a.root, a.db, a.port, a.python, a.budget)
     n_ok = len([c for c in checks if c['ok']])
     _emit('')
-    _emit('%s 冒煙 %d 綠 / %d 紅%s'
+    _emit('%s 冒煙 %d 綠 / %d 紅%s%s'
           % ('[OK]' if ok else '[X] ', n_ok, len(checks) - n_ok,
-             ('，%.1f 秒' % el) if el is not None else ''))
+             ('，%.1f 秒' % el) if el is not None else '',
+             '　★三〜五條為未驗項（無對象可測）' if degraded else ''))
     return 0 if ok else 1
 
 
