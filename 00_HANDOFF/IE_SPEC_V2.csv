@@ -1,0 +1,156 @@
+﻿頁籤,分區,欄序,欄位名(中),欄位名(越),性質,公式,來源參照,備註
+裁斷,裁斷機,1,材料類別,Phân loại nguyên liệu,手工,,,
+裁斷,裁斷機,2,序號,STT,公式,列序自動,,
+裁斷,裁斷機,3,部件名稱,Tên phối kiện,手工,,,
+裁斷,裁斷機,4,層數,Số lớp,手工,,,
+裁斷,裁斷機,5,片數/雙,Số phối kiện (đôi),手工,,,7/8 份有
+裁斷,裁斷機,6,標準刀數/H,Tiêu chuẩn số dao /H,手工,,,
+裁斷,裁斷機,7,連刀,Dao liên,下拉,,固定選項 1/2/4/6/8/16,"真檔藏在公式尾除數,系統已正規化為欄位"
+裁斷,裁斷機,8,正常時間,Thời gian thao tác (giây/đôi),公式,3600 / 標準刀數 / 層數 * 片數 / 1.1 / 連刀,,
+裁斷,裁斷機,9,寬放率%,Trừ hao 10%,手工,,,預設 10
+裁斷,裁斷機,10,標準時間,Tiêu chuẩn thời gian,公式,正常時間 * 1.1,,"= 3600/刀/層*片/連刀,兩相抵銷"
+裁斷,裁斷機,11,生產目標,Mục tiêu sản xuất,公式,3600 / 標準時間,,
+裁斷,裁斷機,12,理論人數,Số người lý luận,公式,標準時間 / (3600 / EOLR),,
+裁斷,裁斷機,13,裁斷機所需人數,Số người cần của máy cắt,手工,,,
+裁斷,裁斷機,14,實際人數,Số người thực tế IE sắp đặt,手工,,,
+裁斷,裁斷機,15,post_印线/画线_標準時間,Marking - Tiêu chuẩn thời gian,手工,,Model層post清單,8/8 份檔有;★清單動態不寫死
+裁斷,裁斷機,15,post_印线/画线_理論人數,Marking - Số người lý luận,公式,post標時 / (3600 / EOLR),,
+裁斷,裁斷機,15,post_印线/画线_實際人數,Marking - Số người thực tế,手工,,,M032 只在 model 層
+裁斷,裁斷機,16,post_削皮_標準時間,Skiving - Tiêu chuẩn thời gian,手工,,Model層post清單,8/8 份檔有;★清單動態不寫死
+裁斷,裁斷機,16,post_削皮_理論人數,Skiving - Số người lý luận,公式,post標時 / (3600 / EOLR),,
+裁斷,裁斷機,16,post_削皮_實際人數,Skiving - Số người thực tế,手工,,,M032 只在 model 層
+裁斷,裁斷機,17,post_热压_標準時間,Heat pressing - Tiêu chuẩn thời gian,手工,,Model層post清單,8/8 份檔有;★清單動態不寫死
+裁斷,裁斷機,17,post_热压_理論人數,Heat pressing - Số người lý luận,公式,post標時 / (3600 / EOLR),,
+裁斷,裁斷機,17,post_热压_實際人數,Heat pressing - Số người thực tế,手工,,,M032 只在 model 層
+裁斷,裁斷機,18,post_涂边/烘毛边_標準時間,Edge painting/burning - Tiêu chuẩn thời gian,手工,,Model層post清單,7/8 份檔有;★清單動態不寫死
+裁斷,裁斷機,18,post_涂边/烘毛边_理論人數,Edge painting/burning - Số người lý luận,公式,post標時 / (3600 / EOLR),,
+裁斷,裁斷機,18,post_涂边/烘毛边_實際人數,Edge painting/burning - Số người thực tế,手工,,,M032 只在 model 層
+裁斷,裁斷機,19,post_磨皮_標準時間,Buffing - Tiêu chuẩn thời gian,手工,,Model層post清單,6/8 份檔有;★清單動態不寫死
+裁斷,裁斷機,19,post_磨皮_理論人數,Buffing - Số người lý luận,公式,post標時 / (3600 / EOLR),,
+裁斷,裁斷機,19,post_磨皮_實際人數,Buffing - Số người thực tế,手工,,,M032 只在 model 層
+裁斷,裁斷機,20,post_贴补强_標準時間,Attach - Tiêu chuẩn thời gian,手工,,Model層post清單,5/8 份檔有;★清單動態不寫死
+裁斷,裁斷機,20,post_贴补强_理論人數,Attach - Số người lý luận,公式,post標時 / (3600 / EOLR),,
+裁斷,裁斷機,20,post_贴补强_實際人數,Attach - Số người thực tế,手工,,,M032 只在 model 層
+裁斷,裁斷機,21,post_擦膠_標準時間,Glue wiping - Tiêu chuẩn thời gian,手工,,Model層post清單,5/8 份檔有;★清單動態不寫死
+裁斷,裁斷機,21,post_擦膠_理論人數,Glue wiping - Số người lý luận,公式,post標時 / (3600 / EOLR),,
+裁斷,裁斷機,21,post_擦膠_實際人數,Glue wiping - Số người thực tế,手工,,,M032 只在 model 層
+裁斷,裁斷機,22,post_强式片皮_標準時間,Leather splitting - Tiêu chuẩn thời gian,手工,,Model層post清單,3/8 份檔有;★清單動態不寫死
+裁斷,裁斷機,22,post_强式片皮_理論人數,Leather splitting - Số người lý luận,公式,post標時 / (3600 / EOLR),,
+裁斷,裁斷機,22,post_强式片皮_實際人數,Leather splitting - Số người thực tế,手工,,,M032 只在 model 層
+裁斷,裁斷機,99,水蜘蛛_理論人數,Nhện nước - lý luận,手工,,,無標時列;標時加總跳過人數加總含入
+裁斷,裁斷機,99,水蜘蛛_實際人數,Nhện nước - thực tế,手工,,,
+裁斷,自動化,1,序號,STT,公式,列序自動,,
+裁斷,自動化,2,工序名稱,Tên thao tác,手工,,,
+裁斷,自動化,3,層數,Số lớp,手工,,,
+裁斷,自動化,4,機器速度,Tốc độ của máy,手工,,,
+裁斷,自動化,5,機器切割時間,Thời gian máy cắt,手工,,,
+裁斷,自動化,6,機器效率,Hiệu suất của máy (Đôi/Máy/H),公式,3600 / 機器切割時間,,
+裁斷,自動化,7,寬放率%,Trừ hao 12%,手工,,,★12% 不是 10%
+裁斷,自動化,8,標準時間,Tiêu chuẩn thời gian,手工,,,★Jim 更新:手填不套寬放(F-022);真檔為 切割時間×1.12
+裁斷,自動化,9,生產目標,Mục tiêu sản xuất (Đôi/H),公式,3600 / 標準時間,,
+裁斷,自動化,10,理論人數,Số người lý luận,公式,標準時間 / (3600 / EOLR),,
+裁斷,自動化,11,實際人數,Số người thực tế IE sắp đặt,手工,,,
+裁斷,自動化,12,設備種類,Những công cụ sử dụng,下拉,,"machine_type 段+全名為鍵,中越雙語",
+裁斷,自動化,13,備註,Ghi chú,手工,,,
+針車,主流,1,序號,STT,公式,列序自動,,
+針車,主流,2,工序名稱,Tên thao tác,手工,,,
+針車,主流,3,正常時間,Thời gian thực chất,手工,,,
+針車,主流,4,寬放率%,Trừ hao 10%,手工,,,預設 10
+針車,主流,5,標準時間,Tiêu chuẩn thời gian giây/đôi,公式,正常時間 * (1 + 寬放率/100),,
+針車,主流,6,生產目標,Mục tiêu sản xuất (đôi/H),公式,3600 / 標準時間,,
+針車,主流,7,理論人數,Số người lý luận,公式,標準時間 / (3600 / EOLR),,
+針車,主流,8,實際人數,Số người thực tế IE sắp đặt,手工,,,
+針車,主流,9,設備種類,Những công cụ sử dụng,下拉,,machine_type 段+全名為鍵,針車/成型有;STF 真檔標「所用工具」同義
+針車,主流,10,備註,Ghi chú,手工,,,
+針車,支流,1,序號,STT,公式,列序自動,,
+針車,支流,2,工序名稱,Tên thao tác,手工,,,
+針車,支流,3,正常時間,Thời gian thực chất,手工,,,
+針車,支流,4,寬放率%,Trừ hao 10%,手工,,,預設 10
+針車,支流,5,標準時間,Tiêu chuẩn thời gian giây/đôi,公式,正常時間 * (1 + 寬放率/100),,
+針車,支流,6,生產目標,Mục tiêu sản xuất (đôi/H),公式,3600 / 標準時間,,
+針車,支流,7,理論人數,Số người lý luận,公式,標準時間 / (3600 / EOLR),,
+針車,支流,8,實際人數,Số người thực tế IE sắp đặt,手工,,,
+針車,支流,9,設備種類,Những công cụ sử dụng,下拉,,machine_type 段+全名為鍵,針車/成型有;STF 真檔標「所用工具」同義
+針車,支流,10,備註,Ghi chú,手工,,,
+成型,成型主區,1,序號,STT,公式,列序自動,,
+成型,成型主區,2,工序名稱,Tên thao tác,手工,,,
+成型,成型主區,3,正常時間,Thời gian thực chất,手工,,,
+成型,成型主區,4,寬放率%,Trừ hao 10%,手工,,,預設 10
+成型,成型主區,5,標準時間,Tiêu chuẩn thời gian giây/đôi,公式,正常時間 * (1 + 寬放率/100),,
+成型,成型主區,6,生產目標,Mục tiêu sản xuất (đôi/H),公式,3600 / 標準時間,,
+成型,成型主區,7,理論人數,Số người lý luận,公式,標準時間 / (3600 / EOLR),,
+成型,成型主區,8,實際人數,Số người thực tế IE sắp đặt,手工,,,
+成型,成型主區,9,設備種類,Những công cụ sử dụng,下拉,,machine_type 段+全名為鍵,針車/成型有;STF 真檔標「所用工具」同義
+成型,成型主區,10,備註,Ghi chú,手工,,,
+成型,成型UV,1,序號,STT,公式,列序自動,,
+成型,成型UV,2,工序名稱,Tên thao tác,手工,,,
+成型,成型UV,3,正常時間,Thời gian thực chất,手工,,,
+成型,成型UV,4,寬放率%,Trừ hao 10%,手工,,,預設 10
+成型,成型UV,5,標準時間,Tiêu chuẩn thời gian giây/đôi,公式,正常時間 * (1 + 寬放率/100),,
+成型,成型UV,6,生產目標,Mục tiêu sản xuất (đôi/H),公式,3600 / 標準時間,,
+成型,成型UV,7,理論人數,Số người lý luận,公式,標準時間 / (3600 / EOLR),,
+成型,成型UV,8,實際人數,Số người thực tế IE sắp đặt,手工,,,
+成型,成型UV,9,設備種類,Những công cụ sử dụng,下拉,,machine_type 段+全名為鍵,針車/成型有;STF 真檔標「所用工具」同義
+成型,成型UV,10,備註,Ghi chú,手工,,,
+STF,打粗,1,序號,STT,公式,列序自動,,
+STF,打粗,2,工序名稱,Tên thao tác,手工,,,
+STF,打粗,3,正常時間,Thời gian thực chất,手工,,,
+STF,打粗,4,寬放率%,Trừ hao 10%,手工,,,預設 10
+STF,打粗,5,標準時間,Tiêu chuẩn thời gian giây/đôi,公式,正常時間 * (1 + 寬放率/100),,
+STF,打粗,6,生產目標,Mục tiêu sản xuất (đôi/H),公式,3600 / 標準時間,,
+STF,打粗,7,理論人數,Số người lý luận,公式,標準時間 / (3600 / EOLR),,"★STF 段 EOLR 190 固定,除數 18.947"
+STF,打粗,8,實際人數,Số người thực tế IE sắp đặt,手工,,,
+STF,打粗,9,設備種類,Những công cụ sử dụng,下拉,,machine_type 段+全名為鍵,針車/成型有;STF 真檔標「所用工具」同義
+STF,打粗,10,備註,Ghi chú,手工,,,
+STF,水洗,1,序號,STT,公式,列序自動,,
+STF,水洗,2,工序名稱,Tên thao tác,手工,,,
+STF,水洗,3,正常時間,Thời gian thực chất,手工,,,
+STF,水洗,4,寬放率%,Trừ hao 10%,手工,,,預設 10
+STF,水洗,5,標準時間,Tiêu chuẩn thời gian giây/đôi,公式,正常時間 * (1 + 寬放率/100),,
+STF,水洗,6,生產目標,Mục tiêu sản xuất (đôi/H),公式,3600 / 標準時間,,
+STF,水洗,7,理論人數,Số người lý luận,公式,標準時間 / (3600 / EOLR),,"★STF 段 EOLR 190 固定,除數 18.947"
+STF,水洗,8,實際人數,Số người thực tế IE sắp đặt,手工,,,
+STF,水洗,9,設備種類,Những công cụ sử dụng,下拉,,machine_type 段+全名為鍵,針車/成型有;STF 真檔標「所用工具」同義
+STF,水洗,10,備註,Ghi chú,手工,,,
+STF,照射,1,序號,STT,公式,列序自動,,
+STF,照射,2,工序名稱,Tên thao tác,手工,,,
+STF,照射,3,正常時間,Thời gian thực chất,手工,,,
+STF,照射,4,寬放率%,Trừ hao 10%,手工,,,預設 10
+STF,照射,5,標準時間,Tiêu chuẩn thời gian giây/đôi,公式,正常時間 * (1 + 寬放率/100),,
+STF,照射,6,生產目標,Mục tiêu sản xuất (đôi/H),公式,3600 / 標準時間,,
+STF,照射,7,理論人數,Số người lý luận,公式,標準時間 / (3600 / EOLR),,"★STF 段 EOLR 190 固定,除數 18.947"
+STF,照射,8,實際人數,Số người thực tế IE sắp đặt,手工,,,
+STF,照射,9,設備種類,Những công cụ sử dụng,下拉,,machine_type 段+全名為鍵,針車/成型有;STF 真檔標「所用工具」同義
+STF,照射,10,備註,Ghi chú,手工,,,
+STF,貼底,1,序號,STT,公式,列序自動,,
+STF,貼底,2,工序名稱,Tên thao tác,手工,,,
+STF,貼底,3,正常時間,Thời gian thực chất,手工,,,
+STF,貼底,4,寬放率%,Trừ hao 10%,手工,,,預設 10
+STF,貼底,5,標準時間,Tiêu chuẩn thời gian giây/đôi,公式,正常時間 * (1 + 寬放率/100),,
+STF,貼底,6,生產目標,Mục tiêu sản xuất (đôi/H),公式,3600 / 標準時間,,
+STF,貼底,7,理論人數,Số người lý luận,公式,標準時間 / (3600 / EOLR),,"★STF 段 EOLR 190 固定,除數 18.947"
+STF,貼底,8,實際人數,Số người thực tế IE sắp đặt,手工,,,
+STF,貼底,9,設備種類,Những công cụ sử dụng,下拉,,machine_type 段+全名為鍵,針車/成型有;STF 真檔標「所用工具」同義
+STF,貼底,10,備註,Ghi chú,手工,,,
+針車,主流,99,水蜘蛛_理論人數,Nhện nước - lý luận,手工,,,
+針車,主流,99,水蜘蛛_實際人數,Nhện nước - thực tế,手工,,,
+成型,成型主區,99,水蜘蛛_理論人數,Nhện nước - lý luận,手工,,,
+成型,成型主區,99,水蜘蛛_實際人數,Nhện nước - thực tế,手工,,,
+STF,貼底,99,水蜘蛛_理論人數,Nhện nước - lý luận,手工,,,
+STF,貼底,99,水蜘蛛_實際人數,Nhện nước - thực tế,手工,,,
+針車,電腦針車,1,序號,STT,公式,列序自動,,
+針車,電腦針車,2,工序名稱,Tên thao tác,手工,,,
+針車,電腦針車,4,換線芯時間,Thời gian thay suốt (giây/đôi),公式,32 / 雙每次,,
+針車,電腦針車,5,手工時間,Thời gian thủ công,手工,,,
+針車,電腦針車,6,換夾板,Thời gian Đổi khuôn,手工,,,
+針車,電腦針車,7,機器時間,Thời gian máy,手工,,,
+針車,電腦針車,8,總共時間,Tổng thời gian của máy,公式,換線芯時間 + 換夾板 + 機器時間,,"機器佔用,算機台產能"
+針車,電腦針車,9,正常時間,Thời gian thực chất,公式,換線芯時間 + 手工時間 + 換夾板,,"人力,9:1 多數決"
+針車,電腦針車,10,寬放率%,Trừ hao 10%,手工,,,
+針車,電腦針車,11,標準時間,Tiêu chuẩn thời gian,公式,正常時間 * 1.1,,
+針車,電腦針車,12,生產目標,Mục tiêu sản xuất (Đôi/H),公式,3600 / 標準時間,,
+針車,電腦針車,13,理論人數,Số người lý luận,公式,標準時間 / (3600 / EOLR),,
+針車,電腦針車,14,實際人數,Số người thực tế IE sắp đặt,手工,,,
+針車,電腦針車,15,設備種類,Những công cụ sử dụng,下拉,,machine_type,
+針車,電腦針車,16,備註,Ghi chú,手工,,,
+針車,電腦針車,3,雙/每次,Số đôi / Suốt,手工,,,
