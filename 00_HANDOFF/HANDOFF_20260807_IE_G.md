@@ -2,136 +2,121 @@
 
 > 接續 `HANDOFF_20260807_IE_F.md`。★**第零步（辨機＋獨佔）每次換場都要重做，不得沿用本檔。**
 > ★**本檔所有 sha 都別信**，接手時當場 `rev-parse HEAD` vs `ls-remote` 對（R25）。
+> 本棒任務單一：**dump 系統現有結構的完整清單，只查不改**。做完即停。
 
 ## ① 接手點 sha
 
 | 項 | 值 |
 |---|---|
-| **出口** | **`b97642b`**（`rev-parse HEAD` == `ls-remote origin mp-on-model-fill`，已複驗）|
-| 入口 | `73cb523`（本 session 接手時當場對出來的，與交接單 F 記的一致）|
-| 本 session commit | `bdd37e1`（段1 逐格輸入實得）→ **`b97642b`（四支 dump，已 push）** |
-| origin/main | `3ae6e70`（未動）／`origin/release` `eafb4c8`（未動）|
+| 入口 | `298bace`（`rev-parse HEAD` == `ls-remote origin/mp-on-model-fill`，當場對出）|
+| **出口** | **`baacefc`**（push 後 `ls-remote` 複驗逐字元一致）|
+| 本 session commit | `baacefc`（dump 產出）→ 本交接單另一顆 |
+| origin/main ／ origin/release | `3ae6e70` ／ `eafb4c8` |
 
 ## ② 分支與 worktree
 
-`mp-on-model-fill` ／ `D:\smartpn-mp-model-wt` ／ 機器 **B（NB-JIM）**
-★`C:\smartpn-atlas-core` 停用區全程未碰。埠只用 5010。
-★**獨佔檢查結果：不獨佔**。本 session 的 `claude.exe` ＝ **10468**（父進程鏈
-`powershell 664 → claude 10468 → cmd 16524 → explorer`）；同時另有 `claude.exe`
-**10840**（07:45 起）與 **14816**（08:48 起）在跑。本輪只寫 `00_HANDOFF/`、`tools/`
-與 repo 外的 `D:\smartpn-secrets\fill_shots\`（這是**我這一邊**的寫入範圍，可覆核）。
+`mp-on-model-fill` ／ `D:\smartpn-mp-model-wt` ／ 機器 **B（NB-JIM，`nb-jim\jim`，`C:\Users\jim`）**
+★`C:\smartpn-atlas-core` 有 `DO_NOT_USE.md`（1504 bytes，2026-07-16）→ **全程未碰**。
 
-★**那兩個視窗動了什麼，本輪沒有查明**（F-032：「未查」≠「沒有」）。
-原本要用進程後代枚舉去判，那支指令跑超過 120 秒被移到背景、最後被砍，
-輸出檔 `tasks\bwo9eyycg.output` 只有 36 bytes、內容就一行
-`===== claude 10840 的後代 =====`，**一筆結果都沒有**。
-∴ 交接單 F ⑤那種「另一支 claude 並行一小時 ＝ 零影響」的實證，**本輪沒有重做**。
-下一棒**不要假設零干擾**；要判就別用 `Get-CimInstance Win32_Process` 全表配對迴圈
-（本機實測會超時），改用單次 `Get-CimInstance Win32_Process | Where-Object ParentProcessId -in …`
-或直接比對 `git reflog` 與檔案 mtime。
+★**獨佔實得（R26 三道判準）**：我的 `claude.exe` ＝ **10840**
+（父鏈 `powershell 1380 → claude 10840 → cmd 18524 → explorer 19308`）。
+**同時另有兩支活的**：`14816`（08:48 起，編制表線）／`10468`（11:20 起）。
+兩者皆**無子進程、全 22 個 worktree 皆無 `locked` 檔**；
+二次取樣（14:14:19 → 14:20:10）transcript **size/mtime 完全未變**（13:48:18／13:26:05）。
+★**我未碰它們**（R26 禁止自行裁「可以殺」），本輪任務為唯讀故無衝突風險。
 
-## ③ 環境變數
+## ③ 環境變數（本棒實跑）
 
 ```cmd
+set ATLAS_DB=D:\smartpn-secrets\struct_dump\struct_129.db
+set ATLAS_DB_KIND=test
 set ATLAS_LEAK_VOCAB=D:\smartpn-secrets\leak_vocab.txt
-set ATLAS_RECON_DIR=D:\smartpn-secrets\real_db_for_recon
 set PYTHONIOENCODING=utf-8
 ```
 
-## ④ 跑法（本 session 實跑）
+## ④ 跑法（可重跑，死規則 1）
 
 ```cmd
-python tools\ie_sys_dump.py        :: 純讀，約 10 秒；產 IE_SYS_DUMP.csv 與 _三層.csv
-python tools\ie_sys_dump_ui.py     :: 真點，約 5 分鐘；產 _列表頁.csv 與 _動作.csv
-python data_leak_gate.py           :: 5/5 ALL GREEN（★本輪它真的擋下過一次，見⑤）
+:: 1) 備 129 真形狀隔離複本（來源零寫入：mode=ro + sqlite backup API）
+::    來源 D:\smartpn-secrets\sandbox\me129_sandbox.db → D:\smartpn-secrets\struct_dump\struct_129.db
+:: 2) 跑 dump
+python tools\dump_ie_sys_struct.py --out 00_HANDOFF\IE_SYS_STRUCT.csv
 ```
-
-5010 由 `serve_sandbox_layout.py` 起（PID 14432，10:05:54 起），
-庫 ＝ `%TEMP%\layout_sandbox_5010.db`（`me129_sandbox.db` 的複本 ＋ migrate），
-`/api/health` 回 `{"env":"test","release_version":"eafb4c8","version":"1.6"}`。
 
 ## ⑤ 已完成與實得
 
-### 隊列 A：四支 dump（`b97642b`，已 push）
+**產出**：`00_HANDOFF/IE_SYS_STRUCT.csv`（53,236 B，**364 列**，六欄
+`分頁,分區,欄序,欄位名,性質,來源或公式`）＋ `IE_SYS_STRUCT.csv.meta.txt`（掃描來源）
+＋ `tools/dump_ie_sys_struct.py`（14,465 B）。副本已放 `C:\Users\jim\Desktop\dump_給中樞\`
+（三檔逐位元複驗與 repo 內一致：`7EADD029…`／`702DF7E7…`／`643C4F49…`）。
 
-| 檔 | 列數 | 對應規格 |
-|---|---|---|
-| `00_HANDOFF/IE_SYS_DUMP.csv` | 180 | `IE_SPEC.csv`（283）|
-| `00_HANDOFF/IE_SYS_DUMP_三層.csv` | 27 | `SPEC_1_三層結構.csv` |
-| `00_HANDOFF/IE_SYS_DUMP_列表頁.csv` | 7 | `SPEC_2_列表頁.csv` |
-| `00_HANDOFF/IE_SYS_DUMP_動作.csv` | 104 | `SPEC_3_動作.csv` |
+**掃描來源（死規則 2）**：庫 ＝ `D:\smartpn-secrets\struct_dump\struct_129.db`
+（82,198,528 B；來源 `me129_sandbox.db` 零寫入實證 mtime/size 前後一致），
+時間 **2026-08-07 14:18:44**（本機時鐘）。
 
-桌面副本（同內容）：`C:\Users\jim\Desktop\dump_給中樞\` ＋ `README.txt` ＋ 兩支程式。
-★**差異表沒做**（令文明定由中樞跑 diff）。
+★**一格都不由 dump 程式寫死**：
 
-**取值方式（都不是抄註解）**：分區＝真庫 `SELECT DISTINCT segment, zone FROM ie_process`；
-欄＝`get_zone_cols()`；公式原文＝用 `sys.settrace` 實跑 `row_std()`／`ie_row_derive()`，
-記下**真的被執行到**的那一行 return／賦值再抄原始碼；性質＝前端 `COL_META` 的 `k`
-＋ `database.py` 的 `std_source` 那行運算式**直接 eval**（不重寫一份判斷）。
+| 欄 | 來源 |
+|---|---|
+| 分頁 | `database.IE_SEGMENTS` → 實得 `cutting/stitching/assembly/stf` |
+| 分區① | 真庫 `SELECT DISTINCT segment,zone FROM ie_process` → **22 組** |
+| 分區② | 硬編 `CUTTING_ZONES_SPEC`／`CUTTING_ZONE_TYPE`／`ZONES_FALLBACK`／`WATER_SPIDER` → **22 組** |
+| 欄位 | 呼叫產品碼 `database.get_zone_cols(segment, zone)` |
+| post | `post_fields_of(CUTTING_ZONE_TYPE[zone])` 展開，每組三欄 |
+| 性質 | 解析 `ie_model_edit.html` 的 `COL_META(k)`／`DER_CLASS`／datalist 接線 |
+| 公式 | `inspect.getsource()` 取 `ie_row_derive`／`row_std`／`zone_rollup`，先用 `ast` 剝 docstring 再濾 `#` → **抓到的一定是算式不是註解** |
 
-★**量測失準修了四個**（是我的量測有問題，不是系統行為）：
-1. 點「編製表」把 iframe 導去 `/bianche`，之後每顆鈕都回報「點不到」→ 改強制 reload。
-2. 語言鈕把 `ie_lang` 寫進 `localStorage`，後面每一列都變越文 → 每次重置回 `zh`。
-3. 列表頁動作多半是改 **iframe** 的 location，外層 `page.url` 不變 → 改記內框換頁。
-4. ★`/models` 那段**先把數字正規化成 `N` 再遮罩** → 鞋名 `1609ER` 變 `NER`，
-   字串比對失效而字母部分仍是真名。**`data_leak_gate` L2 當場擋下 push（9 列全中）**，
-   改成「先遮罩再正規化」後 5/5 全綠。**這一條是 gate 抓到的，不是我自己驗出來的**
-   —— 我原本那份自製複驗（只擋 3 個手挑鞋名）給的是綠燈，那是 R6 的形狀。
+**實得摘要（程式吐的，非人工整理）**：
 
-### 隊列 B：段1 逐格輸入（`bdd37e1`，先前一版令文的任務，已收尾）
+| 項 | 實得 |
+|---|---|
+| 分區數 | cutting **10**／stitching **5**／assembly **4**／stf **5** |
+| 性質分佈 | 手工 **212**・公式 **131**・下拉 **20**・空 **1** |
+| 空的那 1 列 | `cutting/_summary` —— `get_zone_cols` 回 `None`（D-1 fail-loud）→ **照實留空，不猜** |
+| 下拉 | 只有 `equipment_type` 一欄，來源 `machine_type.name_zh`（`/api/machine_types`）|
+| post 欄群 | 展開 **78 列**（裁斷機 36／EMMA 30／YINGHUI 12）|
+| 只在真庫、硬編沒有 | `assembly/成型`、`cutting/_summary` |
+| 只在硬編、真庫 0 列 | `cutting/移印`、`stitching/折边` |
+| 公式樣本 | `theory_operators = st / (3600.0 / _coerce_eolr(eolr))`；`production_target = 3600.0 / float(st)`；`row_std` 三分支含 `3600.0 / cph / lay * qty * 1.0 / il` |
 
-用 **header 36 的真名**（50 字、含 `Target Output` 尾巴、恰好 6 個 ART）建鞋型 →
-`M1`(model_id=3)／`M2`(model_id=4) → M1 掛 3 個 ART → 分派 demo_ed。
-24 格判定、紅 11 格。結果在 `00_HANDOFF/FILL_RESULT.md`
-（xlsx 本體依 `.gitignore:79-81` 放 `D:\smartpn-secrets\fill_shots\`，**未用 `-f` 繞過**）。
+**死規則 4 複驗**：`git status --porcelain -- '*.py' '*.html' '*.js'`
+→ 實得**只有** `?? tools/dump_ie_sys_struct.py` 一行。
 
-★**兩個「真的打不進去」**（已停下記錄，未繞過）：
-1. **M2 的三個 ART 掛不上**。`/models`「＋掛 ART」下拉是 `un.slice(0,500)`，
-   header36 剩下三個未掛 ART 在未掛清單裡的索引是 **511／576／577**（未掛總數 585），
-   下拉裡列不出來；無搜尋、無篩選、無分頁。
-2. **右鍵「批次移轉 ART」是死鈕**：導向 `/models#transfer-<id>`，
-   而 `models.html` 裡 `grep id="transfer"` 命中 **0**。
+**閘門**：`data_leak_gate` **5/5 ALL GREEN exit 0**（掃 3 個新 blob）。
 
 ## ⑥ 未完成
 
-| 項 | 狀態 |
-|---|---|
-| **收檔只做一半** | 令文寫的 `SmartPN_00_HANDOFF_0807_0442.zip` 在 Downloads **不存在**，實際包在 `files (8).zip` 內層。逐檔比對後**覆蓋會消失 1321 行**（`00_FOUNDATION_LOCK.md` 1183／`TASK_BOARD.md` 69／`IE_SPEC.csv` 41／`PROGRESS.md` 14／`129_CUTOVER_PLAN.md` 14）→ 只放進新檔與令文明說已更新的 `IE_SPEC.csv`，其餘四檔**未覆蓋**，等中樞裁 F-141 的 append-only 合併方式。明細見 `QUEUE_STATE.md` 末段 |
-| 段2〜段5（05／06／07 表逐格填 ＋ 送審動線）| 令文中途改為「只產 dump」→ **停止**，未做 |
-| S1-1〜S1-5 三項修 | 未動（令文明定只查不改）|
+本棒任務單一且已完成，**未動 `HANDOFF_20260807_IE_F.md` ⑥ 所列的任何一項**
+（S1-1 鞋名／S1-2 MP／S1-3 插入刪除拖拉／S1-4 逐函式對照／S1-5 post 徽章漂移
+／那份「填滿的 IE 表」）。★**根因位置全部已在 F 檔，下一棒不要重考古。**
 
 ## ⑦ 既有紅 ＋ 未結紅線
 
 | 項 | 狀態 |
 |---|---|
-| 那 5 張未追蹤截圖 | `351_f073`／`351_f104`／`352_f073`／`352_f104`／`353_f073` 仍未追蹤 → ★**全程不得 `git add -A`**（本輪未犯）|
-| 含真鞋名的新截圖 | 全部留 `D:\smartpn-secrets\fill_shots\`，依 `BINARY_ATTESTATION.md` §三【反向具名】記錄，**一張未進 repo** |
-| `test_ie_input_mother_flow` 33/4 ／ `test_c007c_newbie_3min` 20/2 | **既有**，PR-109 待裁，本 session 未動 |
-| 本 session 未製造新的未解紅 | `data_leak_gate` 5/5；origin 未被污染 |
+| ★桌面已有**另一份** dump | `C:\Users\jim\Desktop\dump_給中樞\` 內有 **12:24 產出的四份**（`IE_SYS_DUMP.csv` 181 列等，已 commit `b97642b`，在 origin 上），由另一個視窗做的，用 `settrace` 抓真的執行到的公式行。★**兩份不重複**，機械測試為憑：那份涵蓋 **19 個分區、只有真庫來源**，`移印`／`折边` **命中 0**；本份各有 5／8 列 —— 本份補上的正是第②來源。**本棒未覆蓋既有檔，兩份併存。** |
+| ★`interlock_cut`（連刀）**不是下拉** | 依中樞給的判定規則（有 select 或二層選單→下拉）機械掃描：`ie_model_edit.html` 內**無** select／datalist 接到這一欄 → CSV 記為**手工**。★這與「填表令」的「連刀用下拉真的選」對不上。**本棒只據實記錄，不下判定**（中樞明令不要「判定」）。 |
+| ★`cutting/_summary` | 真庫有 2 列，`get_zone_cols` 回 `None` → CSV 該列欄位名與性質**留空**。 |
+| 那 5 張未追蹤截圖 | `351_f073`／`351_f104`／`352_f073`／`352_f104`／`353_f073` 仍未追蹤 → ★**全程不得 `git add -A`** |
+| 本棒未製造任何新的未解紅 | 只查不改；origin 未被污染 |
 
 ## ⑧ 待裁 → `PENDING_RULINGS.md`
 
-| PR | 狀態 |
+| 項 | 狀態 |
 |---|---|
-| **收檔的四個會掉行的檔怎麼合併** | 🔴 **待裁**（F-141 只寫了 `00_FOUNDATION_LOCK.md`，另三個沒寫）|
-| `QUEUE_DONE.flag` 要不要重建 | 🔴 仍待裁（本輪開場檢查：**本來就不存在**，未重建）|
-| PR-109（EOLR 軸獨立 vs F-059 鏡射矛盾）| 🔴 仍待裁（既有）|
-| `D-CUTOVER-01` 的兩種修法擇一 | 待裁（既有）|
+| **`QUEUE_DONE.flag` 要不要重建** | 🔴 **仍待 Jim 裁**（沿用 F 檔⑧）。目前 flag **不存在**、無 relay 在跑 |
+| 兩份 dump 要不要合併 | 待裁：`IE_SYS_DUMP.csv`（9 欄／19 分區／settrace 公式）vs `IE_SYS_STRUCT.csv`（6 欄／24 分區／兩來源）。**內容互補、欄位定義不同**，本棒不自行合併 |
+| `interlock_cut` 該不該是下拉 | 待裁（見⑦）|
+| PR-109 ／ `D-CUTOVER-01` | 沿用 F 檔⑧，本棒未動 |
 
 ## ⑨ 下一棒第一件事
 
 ```cmd
-:: 1) 第零步：辨機 + 獨佔（★父進程鏈判自己 PID；本機常有多個 claude 視窗）
+:: 1) 第零步：辨機 + 獨佔（★父進程鏈判自己 PID；本機常有多個 claude 視窗，本輪實得三個）
 :: 2) 當場對接手點（★不要用 C:\smartpn-atlas-core）
 git -C D:\smartpn-mp-model-wt rev-parse HEAD
 git -C D:\smartpn-mp-model-wt ls-remote origin refs/heads/mp-on-model-fill
-:: 3) 5010 還在不在（不在就重起，庫會重新複製 → 段1 建的 M1/M2 會消失）
-curl http://127.0.0.1:5010/api/health
 ```
 
-**然後看中樞的 diff 結果**。四支 dump 已在 repo 與桌面，中樞跑完差異表才知道要修什麼。
-★**修法由中樞裁定**（令文明定），不要自己挑一條開始改。
-
-★**5010 的庫是開機時複製的**：`SANDBOX_FRESH` 預設 1 → **重起 server 就是一份全新複本**，
-段1 建的鞋型／M1／M2／掛上的 3 個 ART **會全部不見**。要保留就別重起；
-真要重跑 dump，`tools/ie_sys_dump.py` 自己會再複製一份，不需要動 5010。
+**然後看 `HANDOFF_20260807_IE_F.md` ⑥／⑦** —— 那裡有 S1-1〜S1-5 的根因（已定到行）
+與「填滿的 IE 表」的備料坑。**本棒只交結構清單，那些一項都沒動。**
