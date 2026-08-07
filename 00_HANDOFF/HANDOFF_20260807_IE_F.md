@@ -131,6 +131,32 @@ origin tip vs 核可版**非文件檔差異 0**；bundle 解出 `eafb4c87da68`�
 衍生層取數鏈**已經存在**：`model_ie_process` → `zone_rollup()`
 （`database.py:3634-3646`，`list_ie_blocks` 用的就是它）→ **照 D-42 接這一份，不要再寫一份**。
 
+### ★三-5（S1-5）post 徽章與欄位對不上：根因（`ie_model_edit.html`，本棒實讀）
+
+```
+590  tb.querySelectorAll('[data-pv=...]').forEach(e=>{ e.style.display = on?'':'none'; });
+594  // ★colspan **恆為 3**（含隱藏的兩欄）：隱藏欄寬度為 0，收合時視覺上仍只蓋住徽章那一格，
+596  if(h1) h1.setAttribute('colspan','3');
+751  h+='<th data-ph1="..." colspan="3"'                       ← 建表時也恆 3
+773  '<th class="num" data-pv="..."'+(on?'':' style="display:none"')  ← hdr2 隱藏兩欄
+```
+
+🔴 **594 行那句註解的前提是錯的**：`display:none` **不是「寬度為 0」**，
+它把儲存格**整個從表格的欄格線裡拿掉**。於是收合狀態下
+**hdr1 宣告跨 3 欄、hdr2 實際只剩 1 欄** → 每一個收合的 post 組都讓徽章往右**多漂 2 欄**。
+
+★**這就是「合成三組看不出來、真形狀六組爆開」的機械原因**：漂移量 ＝ 收合組數 × 2，
+三組時前兩個徽章還壓得到欄、六組時後四個徽章全被推到右側沒有對應欄
+（＝Jim 實得的「貼补强／涂边烘毛边／热压／磨皮 四個擠在右側」）。
+
+**修法方向（兩者擇一，都要先驗）**：
+① 收合時把 `data-pv` 那兩欄改成 `visibility:collapse` 或 `width:0` 的**保留欄**寫法
+   （欄還在、只是不可見）→ colspan 3 才對得上；
+② 或讓 `colspan` **隨可見欄數動態改**（收合 1／展開 3）。
+★**不論選哪個，`test_iui_layout.py` 的「欄數判準 ＝ thead th 數」（C-007b②）必須仍成立** ——
+那條契約是既有斷言在守的，別為了修版面把它弄壞。
+★紅向（Jim 令）：**徽章數 ≠ 欄組數 → 必紅**；★驗收要 **post 六組以上**的真形狀分區截圖。
+
 ### ★三-3 插入／刪除／拖拉：根因
 
 `ie_model_edit.html` grep `contextmenu|draggable|dragstart|刪除|插入|ctx-` → **命中 0**。
