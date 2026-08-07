@@ -1,0 +1,8 @@
+﻿欄序,欄位名,性質,值從哪來,規則
+1,鞋名,,esc(b.shoe),rowspan=2
+2,model,,esc(b.model_key),rowspan=2
+3,ART,,"(b.arts.length?b.arts.map(esc).join('、'):'<span style=""color:#aaa"">'+T(",rowspan=2
+4,eolr,,r.eolr,
+5,裁斷,,fmt(r.cutting),
+6,針車,,fmt(r.stitching),
+7,成型,,fmt(r.assembly),

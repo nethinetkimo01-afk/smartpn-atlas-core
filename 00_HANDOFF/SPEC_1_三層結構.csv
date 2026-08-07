@@ -1,0 +1,20 @@
+﻿層,欄位名,性質,存哪(表.欄),值從哪來,顯示在哪,規則
+鞋名,shoe_name,手工,ie_version.display_name,manager 建鞋型時輸入,列表頁鞋名欄/編輯頁頂端,不可空;同名視為同一鞋名(跨列合併)
+鞋名,raw_name,來源,ob_header.model_name,既有資料匯入的原文;新建時=display_name,不顯示(僅比對用),"永不改寫,拆解只寫 display_name"
+鞋名,needs_review,公式,ie_version.needs_review,拆解後長度<4 或無 Target Output 且長度=欄寬上限,鞋名旁「待確認」徽章,1=顯示徽章
+鞋名,model_count,公式,(即時算),COUNT(model WHERE shoe=本鞋名),不顯示;=0 時列表顯示「這個鞋型還沒有 Model」,
+Model,model_key,手工,model.model_key,"manager 建 Model 時輸入,★不自動建議(Jim 08-04)",列表頁 model 欄,全廠唯一;不可空
+Model,shoe_name,來源,model.shoe_name,建 Model 時所在的鞋名,不顯示(用於分組),
+Model,art_list,公式,(即時算),GROUP_CONCAT(ob_articles.art WHERE model_id=本Model),"列表頁 ART 欄,逗號分隔",
+Model,first_art_id,公式,model.first_art_id,第一個掛入的 ART;之後不因搬走而變(F-080),不顯示,決定 IE 本體來源(F-079)
+Model,cutting_mp@60,公式,"(即時算,不存)","zone_rollup(cutting,60) 實際人數加總 − 移出MP",列表頁 cutting 欄(eolr60 列),"★灰底鎖死,永不可手改(M029)"
+Model,cutting_mp@120,公式,"(即時算,不存)","同上,EOLR120",列表頁 cutting 欄(eolr120 列),同上
+Model,stitching_mp@60/120,公式,"(即時算,不存)","zone_rollup(stitching,eolr)",列表頁 stitching 欄,同上
+Model,assembly_mp@60/120,公式,"(即時算,不存)","zone_rollup(assembly,eolr)",列表頁 Assembly 欄,同上
+Model,stf_mp@190,公式,"(即時算,不存)","zone_rollup(stf,190)",★列表頁【新增第 9 欄 STF】,"★補洞:原規格漏此欄,C2B=CSA+STF 取不到"
+Model,assigned_to,下拉,model_assignment.editor_id,manager 從 editor 清單選,列表頁「我的」欄徽章,分派單位=Model(F-082)
+Model,stage_status,公式,ie_stage.status,草稿/待審/已通過/已駁回,編輯頁頂端狀態條,"已通過=鎖定,editor 改不動"
+Model,reject_reason,來源,ie_stage.reject_reason,manager 駁回時填,編輯頁頂端紅底條顯示原文,
+ART,art_no,手工,ob_articles.art,manager 掛 ART 時輸入,列表頁 ART 欄,不可空;全廠唯一
+ART,model_id,來源,ob_articles.model_id,掛的時候決定,不顯示,ART 不可獨立存在(F-019)
+ART,is_first,公式,(即時算),art_id = model.first_art_id,不顯示,"第一個帶入 IE 內容,其餘只掛勾(F-064/079)"

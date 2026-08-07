@@ -1,0 +1,21 @@
+﻿畫面,動作/欄位,誰能做,做了會怎樣,備註
+列表頁,左鍵雙擊 model 那一格,editor(限分派給自己)/manager,進編輯頁 /ie-edit?model_id=&eolr=,★雙擊鞋名或 ART 無反應
+列表頁,右鍵 model 列,manager,選單:新增 ART / 批次移轉 ART / 分派給編輯者 / 送審 / Model管理 / 刪除 Model,
+列表頁,右鍵 model 列,editor(自己的),選單:新增 ART / 送審,
+列表頁,右鍵 model 列,唯讀,選單:查看(無可改項),
+列表頁,右鍵鞋名列,manager,選單:在此鞋型新增 Model / 改鞋名 / 刪鞋名,
+列表頁,「+ 新增鞋型」按鈕,manager 才顯示,★頁面內對話框:鞋型名輸入 + 建立/取消。禁 window.prompt,"建好後列表出現該鞋名,標「這個鞋型還沒有 Model」"
+列表頁,「重新載入」按鈕,全部,重抓資料,
+列表頁,搜尋框,全部,即時篩鞋名/model/ART,
+Model管理,model_key,手工,manager,改鍵;唯一性檢查,
+Model管理,掛 ART,manager,"輸入 ART 編號 → 掛上;★第一個掛的其 IE 成為 Model 本體,第二個之後只掛勾",畫面提示哪一個是第一個
+Model管理,解掛 ART,manager,移除歸屬;★Model 的 IE 留著不動(F-080),
+Model管理,MP 六格,公式,"★全部灰底鎖死,顯示 zone_rollup 算出的值;無 IE 資料顯示「—」",★移除「存 MP」按鈕與端點(D-25)
+Model管理,刪 Model,manager,底下有 ART 時擋下並指名,
+編輯頁,EOLR 60/120 切換,editor/manager,"切換兩版;★源頭欄相同,只有實際人數各一組",STF 段不受影響(固定190)
+編輯頁,儲存,editor,寫入;成功綠條3秒消失/失敗紅條人看得懂,離開未存要攔
+編輯頁,空白新增列,editor,直接打字即新增一道,★不設「新增」按鈕
+編輯頁,右鍵某一道,editor,刪除這一道 / 在此上方插入一列,★7/22 已完成的功能
+編輯頁,拖拉某一道,editor,調整道序,★設了拖拉就不設上下箭頭
+編輯頁,Enter / Escape / Tab,editor,提交 / 取消 / 依欄序移動跳過灰底欄,
+編輯頁,語言 中/英/越,全部,切換並持久化 localStorage('ie_lang'),無 vi 值降級顯示 zh 並標示

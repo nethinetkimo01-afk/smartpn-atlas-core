@@ -1,0 +1,10 @@
+﻿欄序,欄位名,性質,值從哪來,規則
+1,我的,公式,assigned_to = 當前使用者 → 綠底徽章「分派給我」;否則灰底「非我維護」,"跟著 model 列走,不跨鞋名(F-082)"
+2,鞋名,來源,ie_version.display_name,★跨列合併(rowspan):同 display_name 的所有 Model 併成一組
+3,model,來源,model.model_key,★每個 model 佔兩列(eolr 60/120);★只有這一格可左鍵雙擊進編輯
+4,ART,公式,該 model 底下 ART 逗號分隔,★跨 model 的兩列合併(ART 掛 Model 不掛 eolr)
+5,eolr,常數,60 / 120 兩列,
+6,cutting,公式,"zone_rollup(cutting,該列eolr)",★一位小數;無值顯示「—」不顯示 0
+7,stitching,公式,"zone_rollup(stitching,該列eolr)",同上
+8,Assembly,公式,"zone_rollup(assembly,該列eolr)",同上
+9,★STF,公式,"zone_rollup(stf,190)",★新增欄。兩列相同(STF 固定 190)

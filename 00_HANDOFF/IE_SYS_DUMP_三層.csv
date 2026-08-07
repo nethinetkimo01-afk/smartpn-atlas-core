@@ -1,0 +1,28 @@
+﻿層,欄位名,性質,存哪(表.欄),值從哪來,顯示在哪,規則
+鞋名,id,,ie_version.id,,admin_users.html／allocation.html／app_shell.html／backup_admin.html／bianche.html／ds03_ob_interface.html／ds04.html／eolr_settings.html／equipment_types_admin.html／ie_cell_detail.html／ie_cutting.html／ie_detail.html／ie_interface.html／ie_list.html／ie_matrix.html／ie_model_edit.html／ie_sum.html／import_admin.html／login.html／models.html／recalc_cutting_admin.html／review_queue.html／selfcheck.html,PK
+鞋名,header_id,,ie_version.header_id,database.py::backfill_ie_version,ds03_ob_interface.html／ie_cell_detail.html／ie_detail.html／ie_interface.html／ie_list.html／ie_matrix.html／ie_model_edit.html／models.html／review_queue.html,NOT NULL
+鞋名,display_name,,ie_version.display_name,database.py::backfill_ie_version,admin_users.html／ie_interface.html／ie_list.html／ie_model_edit.html／models.html／review_queue.html,NOT NULL
+鞋名,source_name,,ie_version.source_name,database.py::backfill_ie_version,,
+鞋名,cleaned_by,,ie_version.cleaned_by,database.py::backfill_ie_version,,
+鞋名,updated_at,,ie_version.updated_at,database.py::backfill_ie_version,ds03_ob_interface.html／import_admin.html,
+鞋名,needs_review,,ie_version.needs_review,database.py::backfill_ie_version,,NOT NULL；預設 0
+鞋名,review_reason,,ie_version.review_reason,database.py::backfill_ie_version,,
+Model,id,,model.id,database.py::create_model／set_model_mp／transfer_arts／update_model,admin_users.html／allocation.html／app_shell.html／backup_admin.html／bianche.html／ds03_ob_interface.html／ds04.html／eolr_settings.html／equipment_types_admin.html／ie_cell_detail.html／ie_cutting.html／ie_detail.html／ie_interface.html／ie_list.html／ie_matrix.html／ie_model_edit.html／ie_sum.html／import_admin.html／login.html／models.html／recalc_cutting_admin.html／review_queue.html／selfcheck.html,PK
+Model,model_key,,model.model_key,database.py::create_model／transfer_arts／update_model／derive_models_from_fob,bianche.html／ie_cell_detail.html／ie_interface.html／ie_list.html／ie_model_edit.html／models.html,NOT NULL
+Model,display_name,,model.display_name,database.py::create_model／rename_shoe_name／transfer_arts／update_model／derive_models_from_fob,admin_users.html／ie_interface.html／ie_list.html／ie_model_edit.html／models.html／review_queue.html,NOT NULL；預設 ''
+Model,created_by,,model.created_by,database.py::create_model／transfer_arts／derive_models_from_fob,,預設 ''
+Model,created_at,,model.created_at,,admin_users.html,NOT NULL；預設 datetime('now')
+Model,updated_at,,model.updated_at,database.py::set_model_mp／rename_shoe_name／update_model,ds03_ob_interface.html／import_admin.html,NOT NULL；預設 datetime('now')
+Model,cutting_mp,,model.cutting_mp,database.py::create_model／set_model_mp,ie_interface.html／models.html,
+Model,stitching_mp,,model.stitching_mp,database.py::create_model／set_model_mp,ie_interface.html／models.html,
+Model,assembly_mp,,model.assembly_mp,database.py::create_model／set_model_mp,ie_interface.html／models.html,
+Model,stock_mp,,model.stock_mp,database.py::create_model／set_model_mp,ie_interface.html,
+ART,id,,ob_articles.id,database.py::transfer_arts,admin_users.html／allocation.html／app_shell.html／backup_admin.html／bianche.html／ds03_ob_interface.html／ds04.html／eolr_settings.html／equipment_types_admin.html／ie_cell_detail.html／ie_cutting.html／ie_detail.html／ie_interface.html／ie_list.html／ie_matrix.html／ie_model_edit.html／ie_sum.html／import_admin.html／login.html／models.html／recalc_cutting_admin.html／review_queue.html／selfcheck.html,PK
+ART,header_id,,ob_articles.header_id,database.py::add_art_to_model／transfer_arts／derive_models_from_fob,ds03_ob_interface.html／ie_cell_detail.html／ie_detail.html／ie_interface.html／ie_list.html／ie_matrix.html／ie_model_edit.html／models.html／review_queue.html,NOT NULL
+ART,art,,ob_articles.art,database.py::add_art_to_model／transfer_arts／derive_models_from_fob,admin_users.html／allocation.html／ds03_ob_interface.html／ds04.html／ie_cell_detail.html／ie_cutting.html／ie_detail.html／ie_interface.html／ie_list.html／ie_matrix.html／import_admin.html／models.html／recalc_cutting_admin.html／review_queue.html,NOT NULL
+ART,model_id,,ob_articles.model_id,database.py::add_art_to_model／transfer_arts／derive_models_from_fob,ie_cell_detail.html／ie_interface.html／ie_list.html／ie_model_edit.html／models.html,
+段,id,,ie_stage.id,database.py::init_db／set_stage_approved／unlock_stage／create_ie_stage,admin_users.html／allocation.html／app_shell.html／backup_admin.html／bianche.html／ds03_ob_interface.html／ds04.html／eolr_settings.html／equipment_types_admin.html／ie_cell_detail.html／ie_cutting.html／ie_detail.html／ie_interface.html／ie_list.html／ie_matrix.html／ie_model_edit.html／ie_sum.html／import_admin.html／login.html／models.html／recalc_cutting_admin.html／review_queue.html／selfcheck.html,PK
+段,header_id,,ie_stage.header_id,database.py::init_db／set_stage_approved／unlock_stage／create_ie_stage,ds03_ob_interface.html／ie_cell_detail.html／ie_detail.html／ie_interface.html／ie_list.html／ie_matrix.html／ie_model_edit.html／models.html／review_queue.html,NOT NULL
+段,stage_name,,ie_stage.stage_name,database.py::init_db／set_stage_approved／unlock_stage／create_ie_stage,ie_cell_detail.html／ie_interface.html／review_queue.html,NOT NULL
+段,created_at,,ie_stage.created_at,,admin_users.html,預設 CURRENT_TIMESTAMP
+段,is_approved,,ie_stage.is_approved,database.py::init_db／set_stage_approved／unlock_stage／create_ie_stage,ie_cell_detail.html,預設 0

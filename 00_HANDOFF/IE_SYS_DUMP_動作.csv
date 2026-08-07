@@ -1,0 +1,105 @@
+﻿畫面,動作/欄位,誰能做,做了會怎樣,備註
+列表頁,按鈕 中文（lang-zh）,manager,沒有反應,
+列表頁,按鈕 English（lang-en）,manager,畫面文字改變,
+列表頁,按鈕 Tiếng Việt（lang-vi）,manager,畫面文字改變,
+列表頁,按鈕 IE 表（tab-ie）,manager,沒有反應,
+列表頁,按鈕 編製表（tab-bz）,manager,畫面文字改變；內框換頁 → /bianche,
+列表頁,按鈕 ＋ 新增鞋型（btn-new-shoe）,manager,彈出對話框「新增鞋型」（有輸入框）,
+列表頁,按鈕 重新載入（btn-reload）,manager,沒有反應,
+列表頁,按鈕 產能導出（btn-export）,manager,沒有反應,
+列表頁,右鍵 model 列（選單項目）,manager,新增 ART／送審／在此鞋型新增 Model／分派給編輯者／批次移轉 ART／Model 管理／鎖定（設為 trusted source）／解鎖／刪除 Model,"id: ctx-addart,ctx-review,ctx-newmodel,ctx-assign,ctx-transfer,ctx-manage,ctx-lock,ctx-unlock,ctx-delete"
+列表頁,右鍵→新增 ART（ctx-addart）,manager,彈出對話框「新增 ART」（有輸入框）,
+列表頁,右鍵→送審（ctx-review）,manager,彈出對話框「送審」（確認框）,
+列表頁,右鍵→在此鞋型新增 Model（ctx-newmodel）,manager,彈出對話框「在鞋型「«真名»」底下新增 Model」（有輸入框）,
+列表頁,右鍵→分派給編輯者（ctx-assign）,manager,彈出對話框「分派給編輯者」（有輸入框）,
+列表頁,右鍵→批次移轉 ART（ctx-transfer）,manager,內框換頁 → /models#transfer-1,
+列表頁,右鍵→Model 管理（ctx-manage）,manager,內框換頁 → /models#model-1,
+列表頁,右鍵→鎖定（設為 trusted source）（ctx-lock）,manager,彈出對話框「設為鎖定版」（確認框）,
+列表頁,右鍵→解鎖（ctx-unlock）,manager,彈出對話框「解鎖」（確認框）,
+列表頁,右鍵→刪除 Model（ctx-delete）,manager,彈出對話框「刪除 Model」（確認框）,
+列表頁,左鍵雙擊 model 格,manager,內框換頁 → /ie-edit?model_id=1&eolr=60&segment=cutting,
+列表頁,左鍵雙擊 鞋名格,manager,訊息：只能從 Model 進入編輯：請雙擊 model 那一格（鞋名層／ART 層不開放改 MP）,
+列表頁,左鍵雙擊 ART 格,manager,訊息：只能從 Model 進入編輯：請雙擊 model 那一格（鞋名層／ART 層不開放改 MP）,
+Model管理頁,按鈕 ↻ 重新整理,manager,沒有反應,onclick=loadAll()
+Model管理頁,按鈕 ＋ 新增鞋型,manager,訊息：請先填鞋型名,onclick=addShoe()
+Model管理頁,按鈕 ＋ 建 Model（含鞋名）,manager,訊息：建 Model 失敗：model_key 必填,onclick=createModel()
+Model管理頁,按鈕 改名,manager,彈出對話框「改鞋名」（有輸入框）,onclick=renameShoe('«真名»')
+Model管理頁,按鈕 刪鞋名,manager,彈出對話框「刪除鞋名」（確認框）,onclick=deleteShoe('«真名»')
+Model管理頁,按鈕 ＋ 新增 Model,manager,沒有反應,onclick=showAddModel('«真名»')
+Model管理頁,按鈕 改鍵,manager,彈出對話框「改 Model 唯一鍵」（有輸入框）,"onclick=renameModel(N,'«真名»N')"
+Model管理頁,按鈕 刪 Model,manager,訊息：此 Model 底下還有 1 個 ART，請先把 ART 抽掉/搬走再刪,"onclick=deleteModel(N,N)"
+Model管理頁,按鈕 ✎ 編輯 MP,manager,沒有反應,onclick=toggleMpEditor(N)
+Model管理頁,按鈕 存 MP,manager,訊息：MP 已存,onclick=saveMp(N)
+Model管理頁,按鈕 存,manager,點不到（TimeoutError）,"onclick=saveMpEolr(N,N)"
+Model管理頁,按鈕 ✕,manager,彈出對話框「解除 ART 歸屬」（確認框）,"onclick=unassign('«真名»',N)"
+Model管理頁,按鈕 ＋掛 ART,manager,沒有反應,onclick=showAssign(N)
+Model管理頁,按鈕 改鍵,manager,彈出對話框「改 Model 唯一鍵」（有輸入框）,"onclick=renameModel(N,'testN')"
+Model管理頁,按鈕 改鍵,manager,彈出對話框「改 Model 唯一鍵」（有輸入框）,"onclick=renameModel(N,'MN')"
+Model管理頁,MP EOLR 六格 input.mp-e,manager,共 24 格：可輸入 0、disabled 24,
+編輯頁,頂部按鈕清單,manager,← 返回／60／120／儲存／中文／English／Tiếng Việt／裁斷／針車／成型／STF／重新連線,"id: btn-back,eolr-60,eolr-120,btn-save,lang-zh,lang-en,lang-vi,tab-cutting,tab-stitching,tab-assembly,tab-stf,btn-retry"
+編輯頁,右鍵選單元素,manager,0,
+編輯頁,draggable元素,manager,0,
+編輯頁,contextmenu監聽,manager,0,
+編輯頁,表格列數,manager,9,
+編輯頁,輸入格數,manager,124,
+編輯頁,唯讀格數,manager,124,
+列表頁,按鈕 中文（lang-zh）,data_entry,沒有反應,
+列表頁,按鈕 English（lang-en）,data_entry,畫面文字改變,
+列表頁,按鈕 Tiếng Việt（lang-vi）,data_entry,畫面文字改變,
+列表頁,按鈕 IE 表（tab-ie）,data_entry,沒有反應,
+列表頁,按鈕 編製表（tab-bz）,data_entry,畫面文字改變；內框換頁 → /bianche,
+列表頁,按鈕 ＋ 新增鞋型（btn-new-shoe）,data_entry,點不到（TimeoutError）,
+列表頁,按鈕 重新載入（btn-reload）,data_entry,沒有反應,
+列表頁,按鈕 產能導出（btn-export）,data_entry,沒有反應,
+列表頁,右鍵 model 列（選單項目）,data_entry,新增 ART／送審,"id: ctx-addart,ctx-review"
+列表頁,右鍵→新增 ART（ctx-addart）,data_entry,彈出對話框「新增 ART」（有輸入框）,
+列表頁,右鍵→送審（ctx-review）,data_entry,彈出對話框「送審」（確認框）,
+列表頁,左鍵雙擊 model 格,data_entry,內框換頁 → /ie-edit?model_id=1&eolr=60&segment=cutting,
+列表頁,左鍵雙擊 鞋名格,data_entry,訊息：只能從 Model 進入編輯：請雙擊 model 那一格（鞋名層／ART 層不開放改 MP）,
+列表頁,左鍵雙擊 ART 格,data_entry,訊息：只能從 Model 進入編輯：請雙擊 model 那一格（鞋名層／ART 層不開放改 MP）,
+Model管理頁,按鈕 ↻ 重新整理,data_entry,沒有反應,onclick=loadAll()
+Model管理頁,按鈕 ＋ 新增鞋型,data_entry,訊息：請先填鞋型名,onclick=addShoe()
+Model管理頁,按鈕 ＋ 建 Model（含鞋名）,data_entry,訊息：建 Model 失敗：需要管理員或主管權限,onclick=createModel()
+Model管理頁,按鈕 改名,data_entry,彈出對話框「改鞋名」（有輸入框）,onclick=renameShoe('«真名»')
+Model管理頁,按鈕 刪鞋名,data_entry,彈出對話框「刪除鞋名」（確認框）,onclick=deleteShoe('«真名»')
+Model管理頁,按鈕 ＋ 新增 Model,data_entry,沒有反應,onclick=showAddModel('«真名»')
+Model管理頁,按鈕 改鍵,data_entry,彈出對話框「改 Model 唯一鍵」（有輸入框）,"onclick=renameModel(N,'«真名»N')"
+Model管理頁,按鈕 刪 Model,data_entry,訊息：此 Model 底下還有 1 個 ART，請先把 ART 抽掉/搬走再刪,"onclick=deleteModel(N,N)"
+Model管理頁,按鈕 ✎ 編輯 MP,data_entry,沒有反應,onclick=toggleMpEditor(N)
+Model管理頁,按鈕 存 MP,data_entry,訊息：存 MP 失敗：需要管理員或主管權限,onclick=saveMp(N)
+Model管理頁,按鈕 存,data_entry,點不到（TimeoutError）,"onclick=saveMpEolr(N,N)"
+Model管理頁,按鈕 ✕,data_entry,彈出對話框「解除 ART 歸屬」（確認框）,"onclick=unassign('«真名»',N)"
+Model管理頁,按鈕 ＋掛 ART,data_entry,沒有反應,onclick=showAssign(N)
+Model管理頁,按鈕 改鍵,data_entry,彈出對話框「改 Model 唯一鍵」（有輸入框）,"onclick=renameModel(N,'testN')"
+Model管理頁,按鈕 改鍵,data_entry,彈出對話框「改 Model 唯一鍵」（有輸入框）,"onclick=renameModel(N,'MN')"
+Model管理頁,MP EOLR 六格 input.mp-e,data_entry,共 24 格：可輸入 0、disabled 24,
+編輯頁,頂部按鈕清單,data_entry,← 返回／60／120／儲存／中文／English／Tiếng Việt／裁斷／針車／成型／STF／重新連線,"id: btn-back,eolr-60,eolr-120,btn-save,lang-zh,lang-en,lang-vi,tab-cutting,tab-stitching,tab-assembly,tab-stf,btn-retry"
+編輯頁,右鍵選單元素,data_entry,0,
+編輯頁,draggable元素,data_entry,0,
+編輯頁,contextmenu監聽,data_entry,0,
+編輯頁,表格列數,data_entry,9,
+編輯頁,輸入格數,data_entry,124,
+編輯頁,唯讀格數,data_entry,124,
+Model管理頁,按鈕 ↻ 重新整理,read_only,沒有反應,onclick=loadAll()
+Model管理頁,按鈕 ＋ 新增鞋型,read_only,訊息：請先填鞋型名,onclick=addShoe()
+Model管理頁,按鈕 ＋ 建 Model（含鞋名）,read_only,訊息：建 Model 失敗：需要管理員或主管權限,onclick=createModel()
+Model管理頁,按鈕 改名,read_only,彈出對話框「改鞋名」（有輸入框）,onclick=renameShoe('«真名»')
+Model管理頁,按鈕 刪鞋名,read_only,彈出對話框「刪除鞋名」（確認框）,onclick=deleteShoe('«真名»')
+Model管理頁,按鈕 ＋ 新增 Model,read_only,沒有反應,onclick=showAddModel('«真名»')
+Model管理頁,按鈕 改鍵,read_only,彈出對話框「改 Model 唯一鍵」（有輸入框）,"onclick=renameModel(N,'«真名»N')"
+Model管理頁,按鈕 刪 Model,read_only,訊息：此 Model 底下還有 1 個 ART，請先把 ART 抽掉/搬走再刪,"onclick=deleteModel(N,N)"
+Model管理頁,按鈕 ✎ 編輯 MP,read_only,沒有反應,onclick=toggleMpEditor(N)
+Model管理頁,按鈕 存 MP,read_only,訊息：存 MP 失敗：需要管理員或主管權限,onclick=saveMp(N)
+Model管理頁,按鈕 存,read_only,點不到（TimeoutError）,"onclick=saveMpEolr(N,N)"
+Model管理頁,按鈕 ✕,read_only,彈出對話框「解除 ART 歸屬」（確認框）,"onclick=unassign('«真名»',N)"
+Model管理頁,按鈕 ＋掛 ART,read_only,沒有反應,onclick=showAssign(N)
+Model管理頁,按鈕 改鍵,read_only,彈出對話框「改 Model 唯一鍵」（有輸入框）,"onclick=renameModel(N,'testN')"
+Model管理頁,按鈕 改鍵,read_only,彈出對話框「改 Model 唯一鍵」（有輸入框）,"onclick=renameModel(N,'MN')"
+Model管理頁,MP EOLR 六格 input.mp-e,read_only,共 24 格：可輸入 0、disabled 24,
+編輯頁,頂部按鈕清單,read_only,← 返回／60／120／儲存／中文／English／Tiếng Việt／裁斷／針車／成型／STF／重新連線,"id: btn-back,eolr-60,eolr-120,btn-save,lang-zh,lang-en,lang-vi,tab-cutting,tab-stitching,tab-assembly,tab-stf,btn-retry"
+編輯頁,右鍵選單元素,read_only,0,
+編輯頁,draggable元素,read_only,0,
+編輯頁,contextmenu監聽,read_only,0,
+編輯頁,表格列數,read_only,9,
+編輯頁,輸入格數,read_only,124,
+編輯頁,唯讀格數,read_only,124,

@@ -1,0 +1,181 @@
+﻿頁籤,分區,欄序,欄位名,性質,公式原文,來源參照,精度,備註
+成型,成型,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+成型,成型,2,設備種類,下拉,,machine_type.name_zh,文字,ie_process.equipment_type
+成型,成型,3,正常時間,手工,,,,ie_process.normal_time
+成型,成型,4,寬放%,手工,,,,ie_process.allowance_pct
+成型,成型,5,標準時間,公式,nt * (1.0 + (10.0 if ap is None else ap) / 100.0),,Math.round(v*1e6)/1e6,ie_process.standard_time
+成型,成型,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+成型,成型,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+成型,成型,8,實際人數,手工,,,,ie_process.actual_operators
+成型,成型UV,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+成型,成型UV,2,設備種類,下拉,,machine_type.name_zh,文字,ie_process.equipment_type
+成型,成型UV,3,正常時間,手工,,,,ie_process.normal_time
+成型,成型UV,4,寬放%,手工,,,,ie_process.allowance_pct
+成型,成型UV,5,標準時間,公式,nt * (1.0 + (10.0 if ap is None else ap) / 100.0),,Math.round(v*1e6)/1e6,ie_process.standard_time
+成型,成型UV,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+成型,成型UV,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+成型,成型UV,8,實際人數,手工,,,,ie_process.actual_operators
+成型,成型主區,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+成型,成型主區,2,設備種類,下拉,,machine_type.name_zh,文字,ie_process.equipment_type
+成型,成型主區,3,正常時間,手工,,,,ie_process.normal_time
+成型,成型主區,4,寬放%,手工,,,,ie_process.allowance_pct
+成型,成型主區,5,標準時間,公式,nt * (1.0 + (10.0 if ap is None else ap) / 100.0),,Math.round(v*1e6)/1e6,ie_process.standard_time
+成型,成型主區,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+成型,成型主區,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+成型,成型主區,8,實際人數,手工,,,,ie_process.actual_operators
+成型,水蜘蛛,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+成型,水蜘蛛,2,實際人數,手工,,,,ie_process.actual_operators
+裁斷,ATOM,1,材料類別,手工,,,文字,ie_process.mat_cat
+裁斷,ATOM,2,部件名稱,手工,,,文字,ie_process.part_name
+裁斷,ATOM,3,層數,手工,,,,ie_process.layers_per_cut
+裁斷,ATOM,4,片數,手工,,,,ie_process.qty_per_pair
+裁斷,ATOM,5,標準時間,手工,,,,ie_process.standard_time
+裁斷,ATOM,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+裁斷,ATOM,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+裁斷,ATOM,8,實際人數,手工,,,,ie_process.actual_operators
+裁斷,EMMA,1,材料類別,手工,,,文字,ie_process.mat_cat
+裁斷,EMMA,2,部件名稱,手工,,,文字,ie_process.part_name
+裁斷,EMMA,3,層數,手工,,,,ie_process.layers_per_cut
+裁斷,EMMA,4,片數,手工,,,,ie_process.qty_per_pair
+裁斷,EMMA,5,標準時間,手工,,,,ie_process.standard_time
+裁斷,EMMA,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+裁斷,EMMA,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+裁斷,EMMA,8,實際人數,手工,,,,ie_process.actual_operators
+裁斷,EMMA,9,印线/画线_標時,手工,,model_post_op.name_zh,,ie_process.post_marking_std（post_fields_of('B')）
+裁斷,EMMA,10,印线/画线_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_marking_ops（post_fields_of('B')）
+裁斷,EMMA,11,印线/画线_實際人數,手工,,model_post_op.name_zh,,ie_process.post_marking_act（post_fields_of('B')）
+裁斷,EMMA,12,削皮_標時,手工,,model_post_op.name_zh,,ie_process.post_skiving_std（post_fields_of('B')）
+裁斷,EMMA,13,削皮_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_skiving_ops（post_fields_of('B')）
+裁斷,EMMA,14,削皮_實際人數,手工,,model_post_op.name_zh,,ie_process.post_skiving_act（post_fields_of('B')）
+裁斷,EMMA,15,贴补强_標時,手工,,model_post_op.name_zh,,ie_process.post_attach_std（post_fields_of('B')）
+裁斷,EMMA,16,贴补强_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_attach_ops（post_fields_of('B')）
+裁斷,EMMA,17,贴补强_實際人數,手工,,model_post_op.name_zh,,ie_process.post_attach_act（post_fields_of('B')）
+裁斷,EMMA,18,涂边/烘毛边_標時,手工,,model_post_op.name_zh,,ie_process.post_edge_std（post_fields_of('B')）
+裁斷,EMMA,19,涂边/烘毛边_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_edge_ops（post_fields_of('B')）
+裁斷,EMMA,20,涂边/烘毛边_實際人數,手工,,model_post_op.name_zh,,ie_process.post_edge_act（post_fields_of('B')）
+裁斷,EMMA,21,热压_標時,手工,,model_post_op.name_zh,,ie_process.post_heat_std（post_fields_of('B')）
+裁斷,EMMA,22,热压_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_heat_ops（post_fields_of('B')）
+裁斷,EMMA,23,热压_實際人數,手工,,model_post_op.name_zh,,ie_process.post_heat_act（post_fields_of('B')）
+裁斷,Laser,1,材料類別,手工,,,文字,ie_process.mat_cat
+裁斷,Laser,2,部件名稱,手工,,,文字,ie_process.part_name
+裁斷,Laser,3,層數,手工,,,,ie_process.layers_per_cut
+裁斷,Laser,4,片數,手工,,,,ie_process.qty_per_pair
+裁斷,Laser,5,標準時間,手工,,,,ie_process.standard_time
+裁斷,Laser,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+裁斷,Laser,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+裁斷,Laser,8,實際人數,手工,,,,ie_process.actual_operators
+裁斷,YINGHUI,1,材料類別,手工,,,文字,ie_process.mat_cat
+裁斷,YINGHUI,2,部件名稱,手工,,,文字,ie_process.part_name
+裁斷,YINGHUI,3,層數,手工,,,,ie_process.layers_per_cut
+裁斷,YINGHUI,4,片數,手工,,,,ie_process.qty_per_pair
+裁斷,YINGHUI,5,標準時間,手工,,,,ie_process.standard_time
+裁斷,YINGHUI,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+裁斷,YINGHUI,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+裁斷,YINGHUI,8,實際人數,手工,,,,ie_process.actual_operators
+裁斷,YINGHUI,9,烘鞋垫_標時,手工,,model_post_op.name_zh,,ie_process.post_marking_std（post_fields_of('D')）
+裁斷,YINGHUI,10,烘鞋垫_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_marking_ops（post_fields_of('D')）
+裁斷,YINGHUI,11,烘鞋垫_實際人數,手工,,model_post_op.name_zh,,ie_process.post_marking_act（post_fields_of('D')）
+裁斷,YINGHUI,12,轉印鞋垫_標時,手工,,model_post_op.name_zh,,ie_process.post_skiving_std（post_fields_of('D')）
+裁斷,YINGHUI,13,轉印鞋垫_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_skiving_ops（post_fields_of('D')）
+裁斷,YINGHUI,14,轉印鞋垫_實際人數,手工,,model_post_op.name_zh,,ie_process.post_skiving_act（post_fields_of('D')）
+裁斷,_summary,,,,,,,"get_zone_cols('cutting','_summary') 回 None"
+裁斷,水蜘蛛,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+裁斷,水蜘蛛,2,實際人數,手工,,,,ie_process.actual_operators
+裁斷,裁斷手工,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+裁斷,裁斷手工,2,標準時間,手工,,,,ie_process.standard_time
+裁斷,裁斷手工,3,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+裁斷,裁斷手工,4,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+裁斷,裁斷手工,5,實際人數,手工,,,,ie_process.actual_operators
+裁斷,裁斷機,1,材料類別,手工,,,文字,ie_process.mat_cat
+裁斷,裁斷機,2,部件名稱,手工,,,文字,ie_process.part_name
+裁斷,裁斷機,3,連刀,手工,,,,ie_process.interlock_cut
+裁斷,裁斷機,4,層數,手工,,,,ie_process.layers_per_cut
+裁斷,裁斷機,5,片數,手工,,,,ie_process.qty_per_pair
+裁斷,裁斷機,6,標準刀數/H,手工,,,,ie_process.cut_per_hour
+裁斷,裁斷機,7,標準時間,公式,3600.0 / cph / lay * qty * 1.0 / il,,Math.round(v*1e6)/1e6,ie_process.standard_time
+裁斷,裁斷機,8,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+裁斷,裁斷機,9,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+裁斷,裁斷機,10,實際人數,手工,,,,ie_process.actual_operators
+裁斷,裁斷機,11,印线/画线_標時,手工,,model_post_op.name_zh,,ie_process.post_marking_std（post_fields_of('A')）
+裁斷,裁斷機,12,印线/画线_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_marking_ops（post_fields_of('A')）
+裁斷,裁斷機,13,印线/画线_實際人數,手工,,model_post_op.name_zh,,ie_process.post_marking_act（post_fields_of('A')）
+裁斷,裁斷機,14,削皮_標時,手工,,model_post_op.name_zh,,ie_process.post_skiving_std（post_fields_of('A')）
+裁斷,裁斷機,15,削皮_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_skiving_ops（post_fields_of('A')）
+裁斷,裁斷機,16,削皮_實際人數,手工,,model_post_op.name_zh,,ie_process.post_skiving_act（post_fields_of('A')）
+裁斷,裁斷機,17,贴补强_標時,手工,,model_post_op.name_zh,,ie_process.post_attach_std（post_fields_of('A')）
+裁斷,裁斷機,18,贴补强_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_attach_ops（post_fields_of('A')）
+裁斷,裁斷機,19,贴补强_實際人數,手工,,model_post_op.name_zh,,ie_process.post_attach_act（post_fields_of('A')）
+裁斷,裁斷機,20,涂边/烘毛边_標時,手工,,model_post_op.name_zh,,ie_process.post_edge_std（post_fields_of('A')）
+裁斷,裁斷機,21,涂边/烘毛边_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_edge_ops（post_fields_of('A')）
+裁斷,裁斷機,22,涂边/烘毛边_實際人數,手工,,model_post_op.name_zh,,ie_process.post_edge_act（post_fields_of('A')）
+裁斷,裁斷機,23,热压_標時,手工,,model_post_op.name_zh,,ie_process.post_heat_std（post_fields_of('A')）
+裁斷,裁斷機,24,热压_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_heat_ops（post_fields_of('A')）
+裁斷,裁斷機,25,热压_實際人數,手工,,model_post_op.name_zh,,ie_process.post_heat_act（post_fields_of('A')）
+裁斷,裁斷機,26,磨皮_標時,手工,,model_post_op.name_zh,,ie_process.post_polish_std（post_fields_of('A')）
+裁斷,裁斷機,27,磨皮_理論人數,公式,v/div   其中 div = 3600/EOLR,model_post_op.name_zh,Math.round(v*1e6)/1e6,ie_process.post_polish_ops（post_fields_of('A')）
+裁斷,裁斷機,28,磨皮_實際人數,手工,,model_post_op.name_zh,,ie_process.post_polish_act（post_fields_of('A')）
+裁斷,轉印,1,材料類別,手工,,,文字,ie_process.mat_cat
+裁斷,轉印,2,部件名稱,手工,,,文字,ie_process.part_name
+裁斷,轉印,3,標準時間,手工,,,,ie_process.standard_time
+裁斷,轉印,4,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+裁斷,轉印,5,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+STF,打粗,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+STF,打粗,2,設備種類,下拉,,machine_type.name_zh,文字,ie_process.equipment_type
+STF,打粗,3,正常時間,手工,,,,ie_process.normal_time
+STF,打粗,4,寬放%,手工,,,,ie_process.allowance_pct
+STF,打粗,5,標準時間,公式,nt * (1.0 + (10.0 if ap is None else ap) / 100.0),,Math.round(v*1e6)/1e6,ie_process.standard_time
+STF,打粗,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+STF,打粗,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+STF,打粗,8,實際人數,手工,,,,ie_process.actual_operators
+STF,水洗,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+STF,水洗,2,設備種類,下拉,,machine_type.name_zh,文字,ie_process.equipment_type
+STF,水洗,3,正常時間,手工,,,,ie_process.normal_time
+STF,水洗,4,寬放%,手工,,,,ie_process.allowance_pct
+STF,水洗,5,標準時間,公式,nt * (1.0 + (10.0 if ap is None else ap) / 100.0),,Math.round(v*1e6)/1e6,ie_process.standard_time
+STF,水洗,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+STF,水洗,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+STF,水洗,8,實際人數,手工,,,,ie_process.actual_operators
+STF,水蜘蛛,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+STF,水蜘蛛,2,實際人數,手工,,,,ie_process.actual_operators
+STF,照射,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+STF,照射,2,設備種類,下拉,,machine_type.name_zh,文字,ie_process.equipment_type
+STF,照射,3,正常時間,手工,,,,ie_process.normal_time
+STF,照射,4,寬放%,手工,,,,ie_process.allowance_pct
+STF,照射,5,標準時間,公式,nt * (1.0 + (10.0 if ap is None else ap) / 100.0),,Math.round(v*1e6)/1e6,ie_process.standard_time
+STF,照射,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+STF,照射,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+STF,照射,8,實際人數,手工,,,,ie_process.actual_operators
+STF,貼底,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+STF,貼底,2,設備種類,下拉,,machine_type.name_zh,文字,ie_process.equipment_type
+STF,貼底,3,正常時間,手工,,,,ie_process.normal_time
+STF,貼底,4,寬放%,手工,,,,ie_process.allowance_pct
+STF,貼底,5,標準時間,公式,nt * (1.0 + (10.0 if ap is None else ap) / 100.0),,Math.round(v*1e6)/1e6,ie_process.standard_time
+STF,貼底,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+STF,貼底,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+STF,貼底,8,實際人數,手工,,,,ie_process.actual_operators
+針車,主流,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+針車,主流,2,設備種類,下拉,,machine_type.name_zh,文字,ie_process.equipment_type
+針車,主流,3,正常時間,手工,,,,ie_process.normal_time
+針車,主流,4,寬放%,手工,,,,ie_process.allowance_pct
+針車,主流,5,標準時間,公式,nt * (1.0 + (10.0 if ap is None else ap) / 100.0),,Math.round(v*1e6)/1e6,ie_process.standard_time
+針車,主流,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+針車,主流,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+針車,主流,8,實際人數,手工,,,,ie_process.actual_operators
+針車,支流,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+針車,支流,2,設備種類,下拉,,machine_type.name_zh,文字,ie_process.equipment_type
+針車,支流,3,正常時間,手工,,,,ie_process.normal_time
+針車,支流,4,寬放%,手工,,,,ie_process.allowance_pct
+針車,支流,5,標準時間,公式,nt * (1.0 + (10.0 if ap is None else ap) / 100.0),,Math.round(v*1e6)/1e6,ie_process.standard_time
+針車,支流,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+針車,支流,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+針車,支流,8,實際人數,手工,,,,ie_process.actual_operators
+針車,水蜘蛛,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+針車,水蜘蛛,2,實際人數,手工,,,,ie_process.actual_operators
+針車,電腦針車,1,工序／流程名稱,手工,,,文字,ie_process.process_name
+針車,電腦針車,2,設備種類,下拉,,machine_type.name_zh,文字,ie_process.equipment_type
+針車,電腦針車,3,正常時間,手工,,,,ie_process.normal_time
+針車,電腦針車,4,寬放%,手工,,,,ie_process.allowance_pct
+針車,電腦針車,5,標準時間,公式,nt * (1.0 + (10.0 if ap is None else ap) / 100.0),,Math.round(v*1e6)/1e6,ie_process.standard_time
+針車,電腦針車,6,生産目標,公式,3600.0 / float(st),,Math.round(v*1e6)/1e6,ie_process.production_target
+針車,電腦針車,7,理論人數,公式,st / (3600.0 / _coerce_eolr(eolr)),,Math.round(v*1e6)/1e6,ie_process.theory_operators
+針車,電腦針車,8,實際人數,手工,,,,ie_process.actual_operators
