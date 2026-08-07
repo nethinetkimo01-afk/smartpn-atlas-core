@@ -1,0 +1,10 @@
+掃描時間（本機時鐘）：2026-08-07 14:18:44 
+掃描庫：D:\smartpn-secrets\struct_dump\struct_129.db
+  size=82198528 bytes　mtime=2026-08-07 14:18:34
+DB 讀取錯誤：(無)
+前端來源：D:\smartpn-mp-model-wt\ie_model_edit.html
+產品碼：D:\smartpn-mp-model-wt\flask_backend\database.py
+IE_SEGMENTS=['cutting', 'stitching', 'assembly', 'stf']
+真庫 distinct(segment,zone) 共 22 組
+zone_rollup 算式：zone_rollup: theory=theory；actual=actual if has_actual else None；has_actual=has_actual；has_theory=has_theory
+CSV 列數（不含表頭）：364

@@ -1,0 +1,365 @@
+﻿分頁,分區,欄序,欄位名,性質,來源或公式
+cutting,ATOM,1,mat_cat,手工,來源①真庫(ie_process 92 列)
+cutting,ATOM,2,part_name,手工,來源①真庫(ie_process 92 列)
+cutting,ATOM,3,layers_per_cut,手工,來源①真庫(ie_process 92 列)
+cutting,ATOM,4,qty_per_pair,手工,來源①真庫(ie_process 92 列)
+cutting,ATOM,5,standard_time,公式,"來源①真庫(ie_process 92 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,ATOM,6,production_target,公式,來源①真庫(ie_process 92 列)；ie_row_derive: 3600.0 / float(st)
+cutting,ATOM,7,theory_operators,公式,來源①真庫(ie_process 92 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,ATOM,8,actual_operators,手工,來源①真庫(ie_process 92 列)
+cutting,EMMA,1,mat_cat,手工,來源①真庫(ie_process 42 列)
+cutting,EMMA,2,part_name,手工,來源①真庫(ie_process 42 列)
+cutting,EMMA,3,layers_per_cut,手工,來源①真庫(ie_process 42 列)
+cutting,EMMA,4,qty_per_pair,手工,來源①真庫(ie_process 42 列)
+cutting,EMMA,5,standard_time,公式,"來源①真庫(ie_process 42 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,EMMA,6,production_target,公式,來源①真庫(ie_process 42 列)；ie_row_derive: 3600.0 / float(st)
+cutting,EMMA,7,theory_operators,公式,來源①真庫(ie_process 42 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,EMMA,8,actual_operators,手工,來源①真庫(ie_process 42 列)
+cutting,EMMA,9,post_marking_std,手工,post 欄群展開 post_fields_of('B')；組名=印线/画线
+cutting,EMMA,10,post_marking_theory,公式,post 欄群展開 post_fields_of('B')；組名=印线/画线；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,EMMA,11,post_marking_actual,手工,post 欄群展開 post_fields_of('B')；組名=印线/画线
+cutting,EMMA,12,post_skiving_std,手工,post 欄群展開 post_fields_of('B')；組名=削皮
+cutting,EMMA,13,post_skiving_theory,公式,post 欄群展開 post_fields_of('B')；組名=削皮；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,EMMA,14,post_skiving_actual,手工,post 欄群展開 post_fields_of('B')；組名=削皮
+cutting,EMMA,15,post_attach_std,手工,post 欄群展開 post_fields_of('B')；組名=贴补强
+cutting,EMMA,16,post_attach_theory,公式,post 欄群展開 post_fields_of('B')；組名=贴补强；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,EMMA,17,post_attach_actual,手工,post 欄群展開 post_fields_of('B')；組名=贴补强
+cutting,EMMA,18,post_edge_std,手工,post 欄群展開 post_fields_of('B')；組名=涂边/烘毛边
+cutting,EMMA,19,post_edge_theory,公式,post 欄群展開 post_fields_of('B')；組名=涂边/烘毛边；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,EMMA,20,post_edge_actual,手工,post 欄群展開 post_fields_of('B')；組名=涂边/烘毛边
+cutting,EMMA,21,post_heat_std,手工,post 欄群展開 post_fields_of('B')；組名=热压
+cutting,EMMA,22,post_heat_theory,公式,post 欄群展開 post_fields_of('B')；組名=热压；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,EMMA,23,post_heat_actual,手工,post 欄群展開 post_fields_of('B')；組名=热压
+cutting,Laser,1,mat_cat,手工,來源①真庫(ie_process 1 列)
+cutting,Laser,2,part_name,手工,來源①真庫(ie_process 1 列)
+cutting,Laser,3,layers_per_cut,手工,來源①真庫(ie_process 1 列)
+cutting,Laser,4,qty_per_pair,手工,來源①真庫(ie_process 1 列)
+cutting,Laser,5,standard_time,公式,"來源①真庫(ie_process 1 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,Laser,6,production_target,公式,來源①真庫(ie_process 1 列)；ie_row_derive: 3600.0 / float(st)
+cutting,Laser,7,theory_operators,公式,來源①真庫(ie_process 1 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,Laser,8,actual_operators,手工,來源①真庫(ie_process 1 列)
+cutting,YINGHUI,1,mat_cat,手工,來源①真庫(ie_process 13 列)
+cutting,YINGHUI,2,part_name,手工,來源①真庫(ie_process 13 列)
+cutting,YINGHUI,3,layers_per_cut,手工,來源①真庫(ie_process 13 列)
+cutting,YINGHUI,4,qty_per_pair,手工,來源①真庫(ie_process 13 列)
+cutting,YINGHUI,5,standard_time,公式,"來源①真庫(ie_process 13 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,YINGHUI,6,production_target,公式,來源①真庫(ie_process 13 列)；ie_row_derive: 3600.0 / float(st)
+cutting,YINGHUI,7,theory_operators,公式,來源①真庫(ie_process 13 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,YINGHUI,8,actual_operators,手工,來源①真庫(ie_process 13 列)
+cutting,YINGHUI,9,post_marking_std,手工,post 欄群展開 post_fields_of('D')；組名=烘鞋垫
+cutting,YINGHUI,10,post_marking_theory,公式,post 欄群展開 post_fields_of('D')；組名=烘鞋垫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,YINGHUI,11,post_marking_actual,手工,post 欄群展開 post_fields_of('D')；組名=烘鞋垫
+cutting,YINGHUI,12,post_skiving_std,手工,post 欄群展開 post_fields_of('D')；組名=轉印鞋垫
+cutting,YINGHUI,13,post_skiving_theory,公式,post 欄群展開 post_fields_of('D')；組名=轉印鞋垫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,YINGHUI,14,post_skiving_actual,手工,post 欄群展開 post_fields_of('D')；組名=轉印鞋垫
+cutting,_summary,,,,來源①真庫(ie_process 2 列)；get_zone_cols 回 None
+cutting,水蜘蛛,1,process_name,手工,來源①真庫(ie_process 11 列)
+cutting,水蜘蛛,2,actual_operators,手工,來源①真庫(ie_process 11 列)
+cutting,裁斷手工,1,process_name,手工,來源①真庫(ie_process 17 列)
+cutting,裁斷手工,2,standard_time,公式,"來源①真庫(ie_process 17 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,裁斷手工,3,production_target,公式,來源①真庫(ie_process 17 列)；ie_row_derive: 3600.0 / float(st)
+cutting,裁斷手工,4,theory_operators,公式,來源①真庫(ie_process 17 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,裁斷手工,5,actual_operators,手工,來源①真庫(ie_process 17 列)
+cutting,裁斷機,1,mat_cat,手工,來源①真庫(ie_process 8068 列)
+cutting,裁斷機,2,part_name,手工,來源①真庫(ie_process 8068 列)
+cutting,裁斷機,3,interlock_cut,手工,來源①真庫(ie_process 8068 列)
+cutting,裁斷機,4,layers_per_cut,手工,來源①真庫(ie_process 8068 列)
+cutting,裁斷機,5,qty_per_pair,手工,來源①真庫(ie_process 8068 列)
+cutting,裁斷機,6,cut_per_hour,手工,來源①真庫(ie_process 8068 列)
+cutting,裁斷機,7,standard_time,公式,"來源①真庫(ie_process 8068 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,裁斷機,8,production_target,公式,來源①真庫(ie_process 8068 列)；ie_row_derive: 3600.0 / float(st)
+cutting,裁斷機,9,theory_operators,公式,來源①真庫(ie_process 8068 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,裁斷機,10,actual_operators,手工,來源①真庫(ie_process 8068 列)
+cutting,裁斷機,11,post_marking_std,手工,post 欄群展開 post_fields_of('A')；組名=印线/画线
+cutting,裁斷機,12,post_marking_theory,公式,post 欄群展開 post_fields_of('A')；組名=印线/画线；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,裁斷機,13,post_marking_actual,手工,post 欄群展開 post_fields_of('A')；組名=印线/画线
+cutting,裁斷機,14,post_skiving_std,手工,post 欄群展開 post_fields_of('A')；組名=削皮
+cutting,裁斷機,15,post_skiving_theory,公式,post 欄群展開 post_fields_of('A')；組名=削皮；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,裁斷機,16,post_skiving_actual,手工,post 欄群展開 post_fields_of('A')；組名=削皮
+cutting,裁斷機,17,post_attach_std,手工,post 欄群展開 post_fields_of('A')；組名=贴补强
+cutting,裁斷機,18,post_attach_theory,公式,post 欄群展開 post_fields_of('A')；組名=贴补强；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,裁斷機,19,post_attach_actual,手工,post 欄群展開 post_fields_of('A')；組名=贴补强
+cutting,裁斷機,20,post_edge_std,手工,post 欄群展開 post_fields_of('A')；組名=涂边/烘毛边
+cutting,裁斷機,21,post_edge_theory,公式,post 欄群展開 post_fields_of('A')；組名=涂边/烘毛边；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,裁斷機,22,post_edge_actual,手工,post 欄群展開 post_fields_of('A')；組名=涂边/烘毛边
+cutting,裁斷機,23,post_heat_std,手工,post 欄群展開 post_fields_of('A')；組名=热压
+cutting,裁斷機,24,post_heat_theory,公式,post 欄群展開 post_fields_of('A')；組名=热压；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,裁斷機,25,post_heat_actual,手工,post 欄群展開 post_fields_of('A')；組名=热压
+cutting,裁斷機,26,post_polish_std,手工,post 欄群展開 post_fields_of('A')；組名=磨皮
+cutting,裁斷機,27,post_polish_theory,公式,post 欄群展開 post_fields_of('A')；組名=磨皮；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,裁斷機,28,post_polish_actual,手工,post 欄群展開 post_fields_of('A')；組名=磨皮
+cutting,轉印,1,mat_cat,手工,來源①真庫(ie_process 1 列)
+cutting,轉印,2,part_name,手工,來源①真庫(ie_process 1 列)
+cutting,轉印,3,standard_time,公式,"來源①真庫(ie_process 1 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,轉印,4,production_target,公式,來源①真庫(ie_process 1 列)；ie_row_derive: 3600.0 / float(st)
+cutting,轉印,5,theory_operators,公式,來源①真庫(ie_process 1 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,裁斷機,1,mat_cat,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,裁斷機,2,part_name,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,裁斷機,3,interlock_cut,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,裁斷機,4,layers_per_cut,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,裁斷機,5,qty_per_pair,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,裁斷機,6,cut_per_hour,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,裁斷機,7,standard_time,公式,"來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,裁斷機,8,production_target,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+cutting,裁斷機,9,theory_operators,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,裁斷機,10,actual_operators,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,裁斷機,11,post_marking_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=印线/画线
+cutting,裁斷機,12,post_marking_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=印线/画线
+cutting,裁斷機,13,post_marking_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=印线/画线
+cutting,裁斷機,14,post_skiving_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=削皮
+cutting,裁斷機,15,post_skiving_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=削皮
+cutting,裁斷機,16,post_skiving_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=削皮
+cutting,裁斷機,17,post_attach_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=贴补强
+cutting,裁斷機,18,post_attach_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=贴补强
+cutting,裁斷機,19,post_attach_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=贴补强
+cutting,裁斷機,20,post_edge_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=涂边/烘毛边
+cutting,裁斷機,21,post_edge_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=涂边/烘毛边
+cutting,裁斷機,22,post_edge_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=涂边/烘毛边
+cutting,裁斷機,23,post_heat_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=热压
+cutting,裁斷機,24,post_heat_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=热压
+cutting,裁斷機,25,post_heat_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=热压
+cutting,裁斷機,26,post_polish_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=磨皮
+cutting,裁斷機,27,post_polish_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=磨皮
+cutting,裁斷機,28,post_polish_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('A')；組名=磨皮
+cutting,裁斷手工,1,process_name,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,裁斷手工,2,standard_time,公式,"來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,裁斷手工,3,production_target,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+cutting,裁斷手工,4,theory_operators,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,裁斷手工,5,actual_operators,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,ATOM,1,mat_cat,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,ATOM,2,part_name,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,ATOM,3,layers_per_cut,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,ATOM,4,qty_per_pair,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,ATOM,5,standard_time,公式,"來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,ATOM,6,production_target,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+cutting,ATOM,7,theory_operators,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,ATOM,8,actual_operators,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,EMMA,1,mat_cat,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,EMMA,2,part_name,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,EMMA,3,layers_per_cut,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,EMMA,4,qty_per_pair,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,EMMA,5,standard_time,公式,"來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,EMMA,6,production_target,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+cutting,EMMA,7,theory_operators,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,EMMA,8,actual_operators,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,EMMA,9,post_marking_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=印线/画线
+cutting,EMMA,10,post_marking_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=印线/画线
+cutting,EMMA,11,post_marking_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=印线/画线
+cutting,EMMA,12,post_skiving_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=削皮
+cutting,EMMA,13,post_skiving_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=削皮
+cutting,EMMA,14,post_skiving_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=削皮
+cutting,EMMA,15,post_attach_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=贴补强
+cutting,EMMA,16,post_attach_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=贴补强
+cutting,EMMA,17,post_attach_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=贴补强
+cutting,EMMA,18,post_edge_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=涂边/烘毛边
+cutting,EMMA,19,post_edge_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=涂边/烘毛边
+cutting,EMMA,20,post_edge_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=涂边/烘毛边
+cutting,EMMA,21,post_heat_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=热压
+cutting,EMMA,22,post_heat_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=热压
+cutting,EMMA,23,post_heat_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('B')；組名=热压
+cutting,Laser,1,mat_cat,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,Laser,2,part_name,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,Laser,3,layers_per_cut,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,Laser,4,qty_per_pair,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,Laser,5,standard_time,公式,"來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,Laser,6,production_target,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+cutting,Laser,7,theory_operators,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,Laser,8,actual_operators,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,YINGHUI,1,mat_cat,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,YINGHUI,2,part_name,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,YINGHUI,3,layers_per_cut,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,YINGHUI,4,qty_per_pair,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,YINGHUI,5,standard_time,公式,"來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,YINGHUI,6,production_target,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+cutting,YINGHUI,7,theory_operators,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,YINGHUI,8,actual_operators,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,YINGHUI,9,post_marking_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('D')；組名=烘鞋垫
+cutting,YINGHUI,10,post_marking_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('D')；組名=烘鞋垫
+cutting,YINGHUI,11,post_marking_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('D')；組名=烘鞋垫
+cutting,YINGHUI,12,post_skiving_std,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('D')；組名=轉印鞋垫
+cutting,YINGHUI,13,post_skiving_theory,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('D')；組名=轉印鞋垫
+cutting,YINGHUI,14,post_skiving_actual,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；post 欄群展開 post_fields_of('D')；組名=轉印鞋垫
+cutting,移印,1,mat_cat,手工,來源②硬編清單(CUTTING_ZONES_SPEC)
+cutting,移印,2,part_name,手工,來源②硬編清單(CUTTING_ZONES_SPEC)
+cutting,移印,3,standard_time,公式,"來源②硬編清單(CUTTING_ZONES_SPEC)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,移印,4,production_target,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；ie_row_derive: 3600.0 / float(st)
+cutting,移印,5,theory_operators,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,轉印,1,mat_cat,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,轉印,2,part_name,手工,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫
+cutting,轉印,3,standard_time,公式,"來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+cutting,轉印,4,production_target,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+cutting,轉印,5,theory_operators,公式,來源②硬編清單(CUTTING_ZONES_SPEC)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+cutting,水蜘蛛,1,process_name,手工,來源②硬編清單(WATER_SPIDER)；★同名亦見於真庫
+cutting,水蜘蛛,2,actual_operators,手工,來源②硬編清單(WATER_SPIDER)；★同名亦見於真庫
+stitching,主流,1,process_name,手工,來源①真庫(ie_process 212 列)
+stitching,主流,2,equipment_type,下拉,來源①真庫(ie_process 212 列)；machine_type.name_zh（/api/machine_types）
+stitching,主流,3,normal_time,手工,來源①真庫(ie_process 212 列)
+stitching,主流,4,allowance_pct,手工,來源①真庫(ie_process 212 列)
+stitching,主流,5,standard_time,公式,"來源①真庫(ie_process 212 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stitching,主流,6,production_target,公式,來源①真庫(ie_process 212 列)；ie_row_derive: 3600.0 / float(st)
+stitching,主流,7,theory_operators,公式,來源①真庫(ie_process 212 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stitching,主流,8,actual_operators,手工,來源①真庫(ie_process 212 列)
+stitching,支流,1,process_name,手工,來源①真庫(ie_process 513 列)
+stitching,支流,2,equipment_type,下拉,來源①真庫(ie_process 513 列)；machine_type.name_zh（/api/machine_types）
+stitching,支流,3,normal_time,手工,來源①真庫(ie_process 513 列)
+stitching,支流,4,allowance_pct,手工,來源①真庫(ie_process 513 列)
+stitching,支流,5,standard_time,公式,"來源①真庫(ie_process 513 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stitching,支流,6,production_target,公式,來源①真庫(ie_process 513 列)；ie_row_derive: 3600.0 / float(st)
+stitching,支流,7,theory_operators,公式,來源①真庫(ie_process 513 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stitching,支流,8,actual_operators,手工,來源①真庫(ie_process 513 列)
+stitching,水蜘蛛,1,process_name,手工,來源①真庫(ie_process 150 列)
+stitching,水蜘蛛,2,actual_operators,手工,來源①真庫(ie_process 150 列)
+stitching,電腦針車,1,process_name,手工,來源①真庫(ie_process 23 列)
+stitching,電腦針車,2,equipment_type,下拉,來源①真庫(ie_process 23 列)；machine_type.name_zh（/api/machine_types）
+stitching,電腦針車,3,normal_time,手工,來源①真庫(ie_process 23 列)
+stitching,電腦針車,4,allowance_pct,手工,來源①真庫(ie_process 23 列)
+stitching,電腦針車,5,standard_time,公式,"來源①真庫(ie_process 23 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stitching,電腦針車,6,production_target,公式,來源①真庫(ie_process 23 列)；ie_row_derive: 3600.0 / float(st)
+stitching,電腦針車,7,theory_operators,公式,來源①真庫(ie_process 23 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stitching,電腦針車,8,actual_operators,手工,來源①真庫(ie_process 23 列)
+stitching,主流,1,process_name,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stitching,主流,2,equipment_type,下拉,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；machine_type.name_zh（/api/machine_types）
+stitching,主流,3,normal_time,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stitching,主流,4,allowance_pct,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stitching,主流,5,standard_time,公式,"來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stitching,主流,6,production_target,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+stitching,主流,7,theory_operators,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stitching,主流,8,actual_operators,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stitching,支流,1,process_name,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stitching,支流,2,equipment_type,下拉,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；machine_type.name_zh（/api/machine_types）
+stitching,支流,3,normal_time,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stitching,支流,4,allowance_pct,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stitching,支流,5,standard_time,公式,"來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stitching,支流,6,production_target,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+stitching,支流,7,theory_operators,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stitching,支流,8,actual_operators,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stitching,折边,1,process_name,手工,來源②硬編清單(ZONES_FALLBACK)
+stitching,折边,2,equipment_type,下拉,來源②硬編清單(ZONES_FALLBACK)；machine_type.name_zh（/api/machine_types）
+stitching,折边,3,normal_time,手工,來源②硬編清單(ZONES_FALLBACK)
+stitching,折边,4,allowance_pct,手工,來源②硬編清單(ZONES_FALLBACK)
+stitching,折边,5,standard_time,公式,"來源②硬編清單(ZONES_FALLBACK)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stitching,折边,6,production_target,公式,來源②硬編清單(ZONES_FALLBACK)；ie_row_derive: 3600.0 / float(st)
+stitching,折边,7,theory_operators,公式,來源②硬編清單(ZONES_FALLBACK)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stitching,折边,8,actual_operators,手工,來源②硬編清單(ZONES_FALLBACK)
+stitching,電腦針車,1,process_name,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stitching,電腦針車,2,equipment_type,下拉,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；machine_type.name_zh（/api/machine_types）
+stitching,電腦針車,3,normal_time,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stitching,電腦針車,4,allowance_pct,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stitching,電腦針車,5,standard_time,公式,"來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stitching,電腦針車,6,production_target,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+stitching,電腦針車,7,theory_operators,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stitching,電腦針車,8,actual_operators,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stitching,水蜘蛛,1,process_name,手工,來源②硬編清單(WATER_SPIDER)；★同名亦見於真庫
+stitching,水蜘蛛,2,actual_operators,手工,來源②硬編清單(WATER_SPIDER)；★同名亦見於真庫
+assembly,成型,1,process_name,手工,來源①真庫(ie_process 120 列)
+assembly,成型,2,equipment_type,下拉,來源①真庫(ie_process 120 列)；machine_type.name_zh（/api/machine_types）
+assembly,成型,3,normal_time,手工,來源①真庫(ie_process 120 列)
+assembly,成型,4,allowance_pct,手工,來源①真庫(ie_process 120 列)
+assembly,成型,5,standard_time,公式,"來源①真庫(ie_process 120 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+assembly,成型,6,production_target,公式,來源①真庫(ie_process 120 列)；ie_row_derive: 3600.0 / float(st)
+assembly,成型,7,theory_operators,公式,來源①真庫(ie_process 120 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+assembly,成型,8,actual_operators,手工,來源①真庫(ie_process 120 列)
+assembly,成型UV,1,process_name,手工,來源①真庫(ie_process 32 列)
+assembly,成型UV,2,equipment_type,下拉,來源①真庫(ie_process 32 列)；machine_type.name_zh（/api/machine_types）
+assembly,成型UV,3,normal_time,手工,來源①真庫(ie_process 32 列)
+assembly,成型UV,4,allowance_pct,手工,來源①真庫(ie_process 32 列)
+assembly,成型UV,5,standard_time,公式,"來源①真庫(ie_process 32 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+assembly,成型UV,6,production_target,公式,來源①真庫(ie_process 32 列)；ie_row_derive: 3600.0 / float(st)
+assembly,成型UV,7,theory_operators,公式,來源①真庫(ie_process 32 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+assembly,成型UV,8,actual_operators,手工,來源①真庫(ie_process 32 列)
+assembly,成型主區,1,process_name,手工,來源①真庫(ie_process 425 列)
+assembly,成型主區,2,equipment_type,下拉,來源①真庫(ie_process 425 列)；machine_type.name_zh（/api/machine_types）
+assembly,成型主區,3,normal_time,手工,來源①真庫(ie_process 425 列)
+assembly,成型主區,4,allowance_pct,手工,來源①真庫(ie_process 425 列)
+assembly,成型主區,5,standard_time,公式,"來源①真庫(ie_process 425 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+assembly,成型主區,6,production_target,公式,來源①真庫(ie_process 425 列)；ie_row_derive: 3600.0 / float(st)
+assembly,成型主區,7,theory_operators,公式,來源①真庫(ie_process 425 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+assembly,成型主區,8,actual_operators,手工,來源①真庫(ie_process 425 列)
+assembly,水蜘蛛,1,process_name,手工,來源①真庫(ie_process 205 列)
+assembly,水蜘蛛,2,actual_operators,手工,來源①真庫(ie_process 205 列)
+assembly,成型主區,1,process_name,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+assembly,成型主區,2,equipment_type,下拉,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；machine_type.name_zh（/api/machine_types）
+assembly,成型主區,3,normal_time,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+assembly,成型主區,4,allowance_pct,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+assembly,成型主區,5,standard_time,公式,"來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+assembly,成型主區,6,production_target,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+assembly,成型主區,7,theory_operators,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+assembly,成型主區,8,actual_operators,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+assembly,成型UV,1,process_name,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+assembly,成型UV,2,equipment_type,下拉,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；machine_type.name_zh（/api/machine_types）
+assembly,成型UV,3,normal_time,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+assembly,成型UV,4,allowance_pct,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+assembly,成型UV,5,standard_time,公式,"來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+assembly,成型UV,6,production_target,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+assembly,成型UV,7,theory_operators,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+assembly,成型UV,8,actual_operators,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+assembly,水蜘蛛,1,process_name,手工,來源②硬編清單(WATER_SPIDER)；★同名亦見於真庫
+assembly,水蜘蛛,2,actual_operators,手工,來源②硬編清單(WATER_SPIDER)；★同名亦見於真庫
+stf,打粗,1,process_name,手工,來源①真庫(ie_process 25 列)
+stf,打粗,2,equipment_type,下拉,來源①真庫(ie_process 25 列)；machine_type.name_zh（/api/machine_types）
+stf,打粗,3,normal_time,手工,來源①真庫(ie_process 25 列)
+stf,打粗,4,allowance_pct,手工,來源①真庫(ie_process 25 列)
+stf,打粗,5,standard_time,公式,"來源①真庫(ie_process 25 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stf,打粗,6,production_target,公式,來源①真庫(ie_process 25 列)；ie_row_derive: 3600.0 / float(st)
+stf,打粗,7,theory_operators,公式,來源①真庫(ie_process 25 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stf,打粗,8,actual_operators,手工,來源①真庫(ie_process 25 列)
+stf,水洗,1,process_name,手工,來源①真庫(ie_process 55 列)
+stf,水洗,2,equipment_type,下拉,來源①真庫(ie_process 55 列)；machine_type.name_zh（/api/machine_types）
+stf,水洗,3,normal_time,手工,來源①真庫(ie_process 55 列)
+stf,水洗,4,allowance_pct,手工,來源①真庫(ie_process 55 列)
+stf,水洗,5,standard_time,公式,"來源①真庫(ie_process 55 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stf,水洗,6,production_target,公式,來源①真庫(ie_process 55 列)；ie_row_derive: 3600.0 / float(st)
+stf,水洗,7,theory_operators,公式,來源①真庫(ie_process 55 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stf,水洗,8,actual_operators,手工,來源①真庫(ie_process 55 列)
+stf,水蜘蛛,1,process_name,手工,來源①真庫(ie_process 149 列)
+stf,水蜘蛛,2,actual_operators,手工,來源①真庫(ie_process 149 列)
+stf,照射,1,process_name,手工,來源①真庫(ie_process 40 列)
+stf,照射,2,equipment_type,下拉,來源①真庫(ie_process 40 列)；machine_type.name_zh（/api/machine_types）
+stf,照射,3,normal_time,手工,來源①真庫(ie_process 40 列)
+stf,照射,4,allowance_pct,手工,來源①真庫(ie_process 40 列)
+stf,照射,5,standard_time,公式,"來源①真庫(ie_process 40 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stf,照射,6,production_target,公式,來源①真庫(ie_process 40 列)；ie_row_derive: 3600.0 / float(st)
+stf,照射,7,theory_operators,公式,來源①真庫(ie_process 40 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stf,照射,8,actual_operators,手工,來源①真庫(ie_process 40 列)
+stf,貼底,1,process_name,手工,來源①真庫(ie_process 99 列)
+stf,貼底,2,equipment_type,下拉,來源①真庫(ie_process 99 列)；machine_type.name_zh（/api/machine_types）
+stf,貼底,3,normal_time,手工,來源①真庫(ie_process 99 列)
+stf,貼底,4,allowance_pct,手工,來源①真庫(ie_process 99 列)
+stf,貼底,5,standard_time,公式,"來源①真庫(ie_process 99 列)；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stf,貼底,6,production_target,公式,來源①真庫(ie_process 99 列)；ie_row_derive: 3600.0 / float(st)
+stf,貼底,7,theory_operators,公式,來源①真庫(ie_process 99 列)；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stf,貼底,8,actual_operators,手工,來源①真庫(ie_process 99 列)
+stf,打粗,1,process_name,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,打粗,2,equipment_type,下拉,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；machine_type.name_zh（/api/machine_types）
+stf,打粗,3,normal_time,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,打粗,4,allowance_pct,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,打粗,5,standard_time,公式,"來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stf,打粗,6,production_target,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+stf,打粗,7,theory_operators,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stf,打粗,8,actual_operators,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,貼底,1,process_name,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,貼底,2,equipment_type,下拉,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；machine_type.name_zh（/api/machine_types）
+stf,貼底,3,normal_time,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,貼底,4,allowance_pct,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,貼底,5,standard_time,公式,"來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stf,貼底,6,production_target,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+stf,貼底,7,theory_operators,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stf,貼底,8,actual_operators,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,照射,1,process_name,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,照射,2,equipment_type,下拉,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；machine_type.name_zh（/api/machine_types）
+stf,照射,3,normal_time,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,照射,4,allowance_pct,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,照射,5,standard_time,公式,"來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stf,照射,6,production_target,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+stf,照射,7,theory_operators,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stf,照射,8,actual_operators,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,水洗,1,process_name,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,水洗,2,equipment_type,下拉,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；machine_type.name_zh（/api/machine_types）
+stf,水洗,3,normal_time,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,水洗,4,allowance_pct,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,水洗,5,standard_time,公式,"來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')"
+stf,水洗,6,production_target,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: 3600.0 / float(st)
+stf,水洗,7,theory_operators,公式,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫；ie_row_derive: st / (3600.0 / _coerce_eolr(eolr))
+stf,水洗,8,actual_operators,手工,來源②硬編清單(ZONES_FALLBACK)；★同名亦見於真庫
+stf,水蜘蛛,1,process_name,手工,來源②硬編清單(WATER_SPIDER)；★同名亦見於真庫
+stf,水蜘蛛,2,actual_operators,手工,來源②硬編清單(WATER_SPIDER)；★同名亦見於真庫
