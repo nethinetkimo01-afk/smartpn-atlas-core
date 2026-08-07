@@ -2714,6 +2714,38 @@ def migrate_post_to_long(conn=None, dry_run=False):
     return {'ops': made_ops, 'values': made_vals, 'skipped_existing': skipped}
 
 
+# ★★`list_ie_models()` 的分區小計批量查詢用的**具名欄清單**（中樞 2026-08-07 裁定）。
+#
+#   ★**中樞給的理由要更正**：那裡原本是 `SELECT *`，裁定說「不要靠欄序」——
+#     但 `get_conn()` 設了 `conn.row_factory = sqlite3.Row`（`database.py:177/194`），
+#     存取一律 **by name**（`r['zone']`），∴ **欄序從來就不是那裡的風險**。
+#   ★**真的風險是下一行的 `dict(r)`**：它把**整列 43 欄**攤成 dict 餵進 `zone_rollup()`。
+#     加一欄 → 那個 dict 就多一個鍵，而 `ie_row_derive`／`row_std`／`zone_rollup`
+#     都是 `row.get(k)` 取值 —— 新欄若剛好與某個既有鍵同名或同語意，
+#     會**安靜地**改變算出來的數字，沒有任何錯誤訊息。具名之後這條路被關掉。
+#   ★順帶：10,295 列 × 43 欄 → 25 欄，批量查詢的傳輸量也降下來。
+#
+#   ★**清單怎麼保證不漏**：不靠人背。`test_mip_named_cols.py` 用 AST 掃
+#     `ie_row_derive`／`row_std`／`zone_rollup` 實際讀了哪些鍵，
+#     與 `PRAGMA table_info(model_ie_process)` 取交集，斷言本清單**涵蓋**它們。
+#     少列一欄 → 那支守衛紅。∴ 這份清單是**被斷言守著的**，不是碰巧對。
+MIP_ROLLUP_COLS = (
+    # 分組鍵與排序
+    'model_id', 'eolr', 'segment', 'zone', 'seq',
+    # row_std 的三套算法要的源頭欄
+    'layers_per_cut', 'qty_per_pair', 'cut_per_hour', 'interlock_cut',
+    'standard_time', 'normal_time', 'allowance_pct',
+    # zone_rollup 直接讀的
+    'actual_operators',
+    # post 欄群舊六欄的退路（`_post_dyn` 沒掛上時走這條）
+    'post_marking_std', 'post_skiving_std', 'post_attach_std',
+    'post_edge_std', 'post_heat_std', 'post_polish_std',
+    'post_marking_act', 'post_skiving_act', 'post_attach_act',
+    'post_edge_act', 'post_heat_act', 'post_polish_act',
+)
+MIP_ROLLUP_SELECT = ', '.join(MIP_ROLLUP_COLS)
+
+
 def zone_rollup(rows, eolr, segment, zone):
     """一個分區的小計：理論人數／實際人數／IE 秒 —— **全系統唯一實作**（D-42 單一表述律）。
 
@@ -3631,7 +3663,7 @@ def list_ie_models(eolrs=(60, 120)):
         #     若改成逐段呼叫 `get_model_ie_sheet()` 是 199×2×4 ≈ 1592 次查詢＋1592 次
         #     排程表取值，列表頁會垮。單一表述要的是「算術一份」，不是「查詢方式一份」。
         grp = {}
-        for r in conn.execute('SELECT * FROM model_ie_process'):
+        for r in conn.execute('SELECT %s FROM model_ie_process' % MIP_ROLLUP_SELECT):
             k = (r['model_id'], r['eolr'], r['segment'])
             grp.setdefault(k, {}).setdefault(r['zone'], []).append(dict(r))
         th_sum, ac_sum, th_n, ac_n = {}, {}, {}, {}

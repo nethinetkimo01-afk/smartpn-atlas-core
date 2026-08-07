@@ -36,6 +36,10 @@ flask_backend/Run
 # 測試輸出、匯出 xlsx、log 等
 flask_backend/test_output/
 *.log
+# relay 的 worktree 獨佔鎖（`tools/runner/queue_resume.py` 取／釋放）。
+# ★它是**執行期產物**：留在 git status 裡會讓下一棒以為工作樹髒了，
+#   而髒工作樹會讓 deploy 的 preflight 0-2 直接拒絕開始（回滾靠 reset --hard）。
+.atlas_worktree.lock
 # 臨時測試腳本
 flask_backend/check_ie.py
 

@@ -79,12 +79,14 @@ def read_state(path):
 
 
 def count_claude():
-    """在場的 claude.exe 顆數（獨佔守門用）。回 (n, 說明字串)。
+    """在場的 claude.exe 顆數（**全機**，不分 worktree）。回 (n, 說明字串)。
 
     ★R7：`encoding='utf-8'`，**禁 `text=True`**（系統預設碼頁在 129 會擷取不到輸出，
       而空輸出會被誤讀成「0 顆」→ 守門形同虛設）。
-    ★探不到就回 -1 並讓呼叫端**當作有人在場**（fail-closed）——
+    ★探不到就回 1 並讓呼叫端**當作有人在場**（fail-closed）——
       「查不出來」不等於「沒有人」。
+    ★**這個數字本身不再是守門判準**（見 `worktree_busy`）——它只是「機器上有沒有人」，
+      而問題是「**這個 worktree** 上有沒有人」。留著是因為第 2／3 條判準要它當前提。
     """
     try:
         p = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq claude.exe', '/NH', '/FO', 'CSV'],
@@ -93,6 +95,167 @@ def count_claude():
         return len(lines), 'tasklist 實得 %d 行' % len(lines)
     except Exception as e:
         return 1, 'tasklist 探測失敗（%s）→ fail-closed 當作有人在場' % e
+
+
+LOCK_NAME = '.atlas_worktree.lock'
+IDLE_SEC = int(os.environ.get('ATLAS_WT_IDLE_SEC') or '900')      # 15 分鐘沒動靜 ＝ 不算在跑
+
+
+def _pid_alive(pid):
+    try:
+        p = subprocess.run(['tasklist', '/FI', 'PID eq %d' % pid, '/NH', '/FO', 'CSV'],
+                           capture_output=True, encoding='utf-8', errors='replace', timeout=60)
+        return ('"%d"' % pid) in (p.stdout or '')
+    except Exception:
+        return True          # 查不出來 → 當作還活著（fail-closed）
+
+
+def _project_dir_for(worktree):
+    r"""claude 把 cwd 轉成 `~\.claude\projects\<mangled>` 的目錄名。
+
+    實得對應（本機驗過）：`D:\smartpn-mp-model-wt` → `D--smartpn-mp-model-wt`；
+    `C:\Users\jim` → `C--Users-jim`。規則 ＝ 去掉 `:`、把 `\` 與 `:` 換成 `-`。
+    """
+    w = os.path.abspath(worktree).replace('\\', '-').replace('/', '-').replace(':', '-')
+    return os.path.join(os.path.expanduser('~'), '.claude', 'projects', w)
+
+
+def _newest_mtime(paths):
+    newest = 0.0
+    for p in paths:
+        try:
+            if os.path.isfile(p):
+                newest = max(newest, os.path.getmtime(p))
+            elif os.path.isdir(p):
+                for fn in os.listdir(p):
+                    fp = os.path.join(p, fn)
+                    if os.path.isfile(fp):
+                        newest = max(newest, os.path.getmtime(fp))
+        except OSError:
+            pass
+    return newest
+
+
+def _gitdir_of(worktree):
+    """linked worktree 的 `.git` 是一個**檔案**（內容 `gitdir: <路徑>`），不是目錄。"""
+    g = os.path.join(worktree, '.git')
+    try:
+        if os.path.isfile(g):
+            with open(g, encoding='utf-8', errors='replace') as f:
+                line = f.readline().strip()
+            if line.startswith('gitdir:'):
+                return line.split(':', 1)[1].strip()
+        if os.path.isdir(g):
+            return g
+    except OSError:
+        pass
+    return None
+
+
+SKIP_DIRS = {'.git', '__pycache__', 'node_modules', '.venv', 'venv', 'screenshots',
+             'test_output', '.pytest_cache', 'wheels'}
+
+
+def _newest_worktree_write(wt, cutoff):
+    """工作樹裡有沒有**檔案**在 `cutoff` 之後被寫過。回 (最新檔案的 age 秒, 命中的相對路徑 or None)。
+
+    ★**一命中就立刻回傳**（early exit）：不是為了漂亮，是為了讓這條判準在大 repo 上也只要
+      毫秒級 —— 排程每 2 小時跑一次，不能因為守門本身太慢而拖住。
+    ★跳過 `.git`／`__pycache__`／`screenshots` 等：它們會被**非人為**動作改動
+      （gc、編譯、測試產圖），拿它們當「有人在工作」的證據會**永遠判忙**。
+    """
+    import time as _t
+    newest = 0.0
+    for dirpath, dirnames, filenames in os.walk(wt):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for fn in filenames:
+            fp = os.path.join(dirpath, fn)
+            try:
+                m = os.path.getmtime(fp)
+            except OSError:
+                continue
+            if m > newest:
+                newest = m
+            if m >= cutoff:
+                return _t.time() - m, os.path.relpath(fp, wt)
+    return (_t.time() - newest if newest else None), None
+
+
+def worktree_busy(worktree):
+    r"""**這個 worktree** 上有沒有 claude 在動。回 (busy, 說明字串)。
+
+    ★**中樞 2026-08-07 裁定**：舊判準是「全機有任何一顆 claude.exe 就跳過」，
+      實得 `queue_resume_log` **START 31 次、exit=3 有 28 次** ——
+      本機常態同時開 2〜3 個視窗（編制表線在 `D:\smartpn-wt-bianzhi-spec`），
+      於是排程幾乎永遠不接手，48 小時長跑等於白跑。改成只認本 worktree。
+
+    ★★**為什麼不是「純比對 cwd」（實得推翻了那個做法）**：
+      claude 的工作 session **cwd 不一定等於它在動的 worktree**。
+      2026-08-07 15:5x 實測：專案目錄 `D--smartpn-mp-model-wt` 最新 jsonl 停在**前一天 20:30**，
+      而當下**正有一個 session 在動這個 worktree**（它的 cwd 是 `C:\Users\jim`）。
+      → 純 cwd 比對會判「沒人」，放 relay 進來**與人雙寫**。
+      ∴ 三條判準**任一成立就算 busy**，而不是只看 cwd：
+
+        ①**鎖檔**（權威）：`<worktree>\.atlas_worktree.lock` 內的 PID 還活著。
+          relay 自己啟動前會寫、結束時刪（見 `main`）。
+        ②**cwd 比對**：本 worktree 對應的 `.claude/projects` 目錄有 jsonl 在 IDLE 內被寫過，
+          且機器上真的有 claude.exe。
+        ③**工作樹近期寫入**：該 worktree 的 `.git/index`／`HEAD`／`logs/HEAD` 在 IDLE 內被動過，
+          且機器上真的有 claude.exe。★這一條才擋得住上面那個 cwd 在別處的 session。
+
+    ★**殘留風險（據實記，不假裝沒有）**：純「思考中、尚未寫檔」超過 `ATLAS_WT_IDLE_SEC`
+      的 session，三條都測不到。要完全消除只能讓**所有**寫入者都取鎖，
+      而互動 session 不會自己取鎖。∴ 這是**已知的、有界的**殘留風險，
+      不是「已經解決」。要縮小就調低 `ATLAS_WT_IDLE_SEC`（代價：更常跳過）。
+    """
+    wt = os.path.abspath(worktree)
+    now = __import__('time').time()
+
+    # ① 鎖檔
+    lock = os.path.join(wt, LOCK_NAME)
+    if os.path.isfile(lock):
+        try:
+            with open(lock, encoding='utf-8', errors='replace') as f:
+                pid = int((f.read().split() or ['0'])[0])
+        except Exception:
+            pid = 0
+        if pid and _pid_alive(pid):
+            return True, '①鎖檔 %s 的 PID %d 還活著' % (LOCK_NAME, pid)
+        return False, '①鎖檔存在但 PID %s 已離場（殘留鎖，忽略）' % (pid or '?')
+
+    n_claude, detail = count_claude()
+    if n_claude <= 0:
+        return False, '全機沒有任何 claude.exe（%s）' % detail
+
+    # ② cwd 比對（本 worktree 的 .claude 專案目錄）
+    pdir = _project_dir_for(wt)
+    age2 = now - _newest_mtime([pdir]) if os.path.isdir(pdir) else None
+    if age2 is not None and age2 < IDLE_SEC:
+        return True, ('②本 worktree 的 session 目錄 %.0f 秒前還在寫（%s）'
+                      % (age2, os.path.basename(pdir)))
+
+    # ③ git 狀態近期被動過（commit／checkout／add 都會動這幾個檔）
+    gd = _gitdir_of(wt)
+    probes = [os.path.join(gd, x) for x in ('index', 'HEAD', os.path.join('logs', 'HEAD'))] if gd else []
+    age3 = now - _newest_mtime(probes) if probes else None
+    if age3 is not None and age3 < IDLE_SEC:
+        return True, '③工作樹 git 狀態 %.0f 秒前被動過（有 %d 顆 claude.exe 在機器上）' % (age3, n_claude)
+
+    # ④ ★**工作樹檔案**近期被寫過 —— 這一條是本輪複驗當場補的，不是設計時想到的。
+    #   實得（2026-08-07 15:5x，本檔改完自己跑一次）：判準③說「git 1717 秒沒動 → 閒置」，
+    #   但**當下正有 session 在編輯這棵樹的檔案** —— 它只是連續 28 分鐘都在改檔、
+    #   沒有下任何會動 `.git/index` 的指令。∴ ①②③ 全部沒命中，relay 會被放進來雙寫。
+    #   ★**「沒有 commit」不等於「沒有人在工作」** —— 編輯期比 commit 期長得多。
+    age4, hit4 = _newest_worktree_write(wt, now - IDLE_SEC)
+    if hit4:
+        return True, ('④工作樹檔案 %.0f 秒前被寫過（%s；有 %d 顆 claude.exe 在機器上）'
+                      % (age4, hit4, n_claude))
+
+    return False, ('本 worktree 閒置（cwd 目錄 %s／git %s／檔案 %s；'
+                   '全機 %d 顆 claude.exe 但都不在動這棵）'
+                   % ('%.0fs' % age2 if age2 is not None else 'n/a',
+                      '%.0fs' % age3 if age3 is not None else 'n/a',
+                      '%.0fs' % age4 if age4 is not None else 'n/a', n_claude))
 
 
 def decide(kv):
@@ -145,11 +308,17 @@ def main(argv=None):
     #   （2026-08-01 實例：兩顆 session 同時在同一 worktree 寫檔並各自 commit）。
     #   ★判準刻意保守（有任何一顆就跳過）：所有 claude.exe 的 cmdline 完全一樣，
     #     分不出誰是誰；寧可少跑一輪，也不要兩顆一起寫。
-    n_claude, detail = (0, '--force 跳過守門（自測）') if a.force else count_claude()
-    if n_claude > 0:
-        print('  [i] 跳過：偵測到 %d 顆 claude.exe 在場（%s）——'
-              '不再開第二顆動同一個 worktree。' % (n_claude, detail))
-        print('      下一次排程觸發會再判一次；等現有 session 退場就會自己接上。')
+    # ★守門範圍 ＝ **這個 worktree**，不是整台機器（中樞 2026-08-07 裁定）。
+    #   `WORKTREE` 以狀態檔內的值優先（隊列自己說它在哪棵樹上跑），否則用本檔所在的 repo。
+    wt = (kv.get('WORKTREE') or '').strip() or REPO
+    busy, detail = (False, '--force 跳過守門（自測）') if a.force else worktree_busy(wt)
+    print('  獨佔判準（worktree 範圍）：%s' % wt)
+    print('    %s' % detail)
+    if busy:
+        print('  [i] 跳過：**本 worktree** 上有 claude 在動 —— 不開第二顆動同一棵樹。')
+        print('      ★其他 worktree 有 claude 在跑**不再**擋住這裡'
+              '（舊判準是全機，實得 31 次觸發被跳過 28 次）。')
+        print('      下一次排程觸發會再判一次；等它退場就會自己接上。')
         return 3
 
     cmd = ['cmd', '/c', a.relay]
@@ -164,7 +333,25 @@ def main(argv=None):
     #   改為同步：排程工作在 relay 跑完前一直是 Running，
     #   配合工作設定 `MultipleInstances=IgnoreNew`，下一次觸發會自動跳過而不是疊跑。
     #   （`ExecutionTimeLimit=0` ＝ 不限時，否則 24 輪會被 Windows 中途砍掉。）
-    p = subprocess.run(cmd, cwd=os.path.dirname(a.relay))
+    # ★取鎖再跑（`worktree_busy` 的第①條判準就是讀它）：讓下一次排程觸發、
+    #   或另一個視窗，都能**機械地**看出這棵樹正在被 relay 動。
+    #   `finally` 釋放；殘留鎖由 `worktree_busy` 以「PID 已離場」判掉，不會卡死。
+    lock = os.path.join(os.path.abspath(wt), LOCK_NAME)
+    try:
+        with open(lock, 'w', encoding='utf-8') as f:
+            f.write('%d relay queue_resume\n' % os.getpid())
+        print('  取鎖：%s（PID %d）' % (lock, os.getpid()))
+    except OSError as e:
+        print('  [!] 取鎖失敗（%r）→ 仍繼續，但這一輪對外看不出鎖' % (e,))
+    try:
+        p = subprocess.run(cmd, cwd=os.path.dirname(a.relay))
+    finally:
+        try:
+            if os.path.isfile(lock):
+                os.remove(lock)
+                print('  釋放鎖：%s' % lock)
+        except OSError as e:
+            print('  [!] 釋放鎖失敗（%r）→ 殘留鎖會被下次的 PID 存活檢查判掉' % (e,))
     print('  [OK] relay 已結束，exit=%s。輪次紀錄看 '
           r'D:\smartpn-secrets\runner\runner_log.txt' % p.returncode)
     return 0 if p.returncode == 0 else 1

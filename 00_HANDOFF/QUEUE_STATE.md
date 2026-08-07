@@ -5,10 +5,73 @@
 > 不是 `QUEUE_DONE` 就從「下一項」接著跑。
 
 ```
-QUEUE_STATE=QUEUE_DONE
-QUEUE_NAME=P 隊列（中樞 2026-08-07 令，四項）：P-3 版面 → 多地備份/rollback 演練 → 重跑 pack drill+bf → merge release 產包部署 5010
-ITEM=4 出包 ＋ 部署 5010
-STATUS=DONE —— **四項全綠，P 隊列到此結束**  # 授權＝PENDING_RULINGS PR-114 ＋ Jim 2026-08-07 明令
+QUEUE_STATE=RUNNING
+QUEUE_NAME=S 隊列（中樞 2026-08-07 令）：清障五項 → 通過後才下 48 小時隊列
+ITEM=清障 5/5 已完成，等中樞驗收
+STATUS=清障完成，**等中樞放行才開 48 小時隊列**  # ★②類（merge release／推 approved_commit／碰 129）中樞已裁「本輪一律不做」
+S_WHY=★**為什麼 P 隊列收隊後這裡要翻回 RUNNING**：中樞 2026-08-07 裁定第 1 項。
+      舊值 QUEUE_STATE=QUEUE_DONE 會讓 `queue_resume.py` 判「不啟動」→ relay 永遠不接手。
+      ★本棒刻意把這一項**放到最後才做**：前面四項還沒 commit 時就翻成 RUNNING，
+      排程一觸發（每 2 小時）就會撞到半成品的 relay 腳本。
+S1_DONE=**排程守門改成 worktree 範圍**（`tools/runner/queue_resume.py`）。
+      舊判準 `count_claude() > 0` 是**全機**計數 → 實得 `queue_resume_log` START 31 次、
+      **exit=3（skipped）28 次**、exit=0 僅 2 次；本機常態同時開 2〜3 個視窗
+      （編制表線在 `D:\smartpn-wt-bianzhi-spec`）→ 排程幾乎永遠不接手。
+      ★★**純比對 cwd 的做法被實得推翻**：claude 的 cwd **不一定等於它在動的 worktree**。
+        2026-08-07 15:5x 實測 `D--smartpn-mp-model-wt` 專案目錄最新 jsonl 停在**前一天 20:30**，
+        而當下正有 session 在動這棵樹（cwd 是 `C:\Users\jim`）→ 純 cwd 比對會判「沒人」，
+        放 relay 進來**與人雙寫**。∴ 改成**四**條判準任一成立即 busy：
+        ①鎖檔 `.atlas_worktree.lock` 的 PID 還活著（relay 自己取／釋放）
+        ②本 worktree 的 `.claude/projects` 目錄在 `ATLAS_WT_IDLE_SEC`(900s) 內被寫過
+        ③本 worktree 的 `.git/index`／`HEAD`／`logs/HEAD` 在同窗口內被動過
+        ④**工作樹檔案**在同窗口內被寫過（跳過 `.git`／`screenshots`／`__pycache__` 等
+          會被非人為動作改動的目錄；一命中就 early exit，實測 **0.21 秒**）
+      ★★**第④條是本輪複驗當場補的，不是設計時想到的**：改完先自己跑一次，
+        實得判準③說「git 1717 秒沒動 → 閒置」，而**當下正有 session 在編輯這棵樹** ——
+        它只是連續 28 分鐘都在改檔、沒下任何會動 `.git/index` 的指令。
+        ∴ ①②③ 全部沒命中，relay 會被放進來雙寫。
+        **「沒有 commit」不等於「沒有人在工作」，而編輯期比 commit 期長得多。**
+      守衛 `test_queue_resume_guard.py` **17 綠/0 紅**，兩條紅向都實跑：
+        E 段換回舊判準 → 同一棵閒置樹立刻被判忙（＝28/31 的成因），還原後回綠；
+        G 段 git 沒動但檔案剛被編輯 → 仍判忙（命中④），把檔案也放久才判閒置。
+      ★**殘留風險據實記**：純「思考中、超過 900 秒完全沒寫任何檔」的 session 四條都測不到。
+        要完全消除只能讓所有寫入者都取鎖，而互動 session 不會自己取鎖。**有界、已知、未解**。
+S2_DONE=**F-150／F-151 修掉**（`D:\smartpn-secrets\runner\auto_resume.bat`，改前已備份到
+      `runner/_backup_20260807/auto_resume.bat.orig`，sha256 複驗一致）。
+      F-150：`:loop` 加讀 `QUEUE_STATE.md`（呼叫 `queue_resume.py` 報告模式，**單一解析器**，
+             不在 .bat 裡再寫一份 parser）→ 新增 `:stop_state` 出口。
+             修前實得：2026-08-06 隊列已 DONE 卻又空轉 3 輪，每輪真燒一個 session。
+      F-151：EXPORT leak 探針**移出 .bat**成 `tools/runner/export_leak_probe.py`。
+             ★不是加 `%%d` 跳脫 —— 那只撐到下一個在 .bat 裡寫字串的人。
+             cmd 在**解析階段**就把 `%d'%` 展開成空字串 → python 收到 `print('hits=len(h))`
+             → SyntaxError → 被當成「leak 沒過」。實得 EXPORT SKIP 39／WRITTEN 0，
+             桌面 `STATUS_auto.md` 從上線至今**一次都沒產生過**。
+             新探針退出碼分三態：0 乾淨／1 真有命中／**2 探針自己壞了** ——
+             F-151 拖了 39 次沒被發現，正是因為「壞了」和「有 leak」用同一個碼。
+S3_DONE=**R00_MAX_ROUNDS 24 → 200**（同檔）。修前實得 2026-08-01T04:45:31
+      `STOP: max progress rounds reached (24); queue NOT done`。48 小時約需 30〜60 輪。
+S4_DONE=**「缺欄 × schema 有/無」對照表** → `00_HANDOFF/IE_80COL_GAP.csv`（76 列，
+      產生器 `tools/dump_80col_gap.py` 可重跑）。
+      ★**B 批 ＝ 0 格**：中樞點名的缺欄（目標產能(EOLR)／備註／設備種類）**全部 schema 已有**
+      → **一次 `ALTER TABLE` 都不需要**，只改 `get_zone_cols()` 欄清單（A 批 51 格）。
+      序號 20 格歸 N 批（中樞 1-3 裁：即時算不存欄位）。
+      ★另有 3 區（電腦針車 12／ATOM 9／裁斷機 6 ＝ 27 欄）**列不出欄名**：
+        要對照 `IE_標準格式.csv`，而該檔在 D:／桌面／Downloads **全都找不到**。**未猜**。
+S5_DONE=**`SELECT *` 改具名欄位**（`database.py` 的 `list_ie_models()` 分區小計批量查詢）。
+      ★**中樞給的理由要更正**：`get_conn()` 設了 `row_factory = sqlite3.Row`
+      （`database.py:177/194`），存取一律 **by name** → **欄序從來不是那裡的風險**。
+      真風險是下一行的 `dict(r)`：把整列 43 欄攤成 dict 餵進 `zone_rollup()`，
+      加欄會**安靜地**多塞鍵進算式。具名後關掉這條路，順帶 43→25 欄。
+      守衛 `test_mip_named_cols.py` **12 綠/0 紅**。
+      ★★**這支守衛第一版自己就是假綠**（已修，教訓入帳）：AST 只掃 `row['k']`／`row.get('k')`，
+        而 `row_std()` 是透過巢狀 helper `f('layers_per_cut')` 取值 → 整組裁斷機源頭欄被漏掉，
+        `row_std 讀到 0 個鍵` 卻照樣判綠。改成「收集函式體內所有字串常數再與 PRAGMA 取交集」。
+S_SCANNED=★按類別掃全檔（不只改被點名那一處）：`SELECT * FROM model_ie_process` 全檔共 **6 處**
+      （1736／2661／2989／3114／3370／3634）。本輪只改 3634（中樞點名、且是唯一的**全表掃描**）；
+      其餘 5 處都是單列或已用 WHERE 收斂，同型但爆炸半徑小。**據實列出，未一併改，列待裁。**
+S_LOCK=`.atlas_worktree.lock` 已加進 `.gitignore`（執行期產物；留在 git status 會讓
+      deploy 的 preflight 0-2「工作樹乾淨」直接拒絕開始）。
+NEXT_ITEM=等中樞驗收清障五項；通過後才下 48 小時隊列（②類本輪一律不做）
 P1_DONE=P-3 由**另一個視窗**（claude.exe PID 9112）完成並 push `dccef11`，本棒接手時當場 ls-remote
         對出 origin/mp-on-model-fill ＝ dccef11 ＝ 本地 HEAD → **不重做**（中樞已審過）。
         機械複驗：`hdr.frozen`／`hdr.main` 在 `ie_model_edit.html` 只剩 292/294 行的

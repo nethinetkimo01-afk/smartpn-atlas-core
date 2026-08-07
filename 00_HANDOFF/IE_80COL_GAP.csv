@@ -1,0 +1,77 @@
+﻿分頁,分區,缺的欄(中樞用語),對應欄名(schema),schema有無,批次,說明
+assembly,成型,(整區),,,,get_zone_cols 回 None → D-1 fail-loud，不列缺欄
+assembly,成型UV,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+assembly,成型UV,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+assembly,成型UV,備註,remark,schema有,A,
+assembly,成型主區,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+assembly,成型主區,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+assembly,成型主區,備註,remark,schema有,A,
+assembly,水蜘蛛,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+assembly,水蜘蛛,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+assembly,水蜘蛛,備註,remark,schema有,A,
+assembly,水蜘蛛,設備種類,equipment_type,schema有,A,中樞1-5裁：二層下拉；Cutting 段字典無資料→顯示空清單+「尚未建機種」提示，不擋輸入
+cutting,ATOM,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+cutting,ATOM,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+cutting,ATOM,備註,remark,schema有,A,
+cutting,ATOM,設備種類,equipment_type,schema有,A,中樞1-5裁：二層下拉；Cutting 段字典無資料→顯示空清單+「尚未建機種」提示，不擋輸入
+cutting,EMMA,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+cutting,EMMA,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+cutting,EMMA,備註,remark,schema有,A,
+cutting,EMMA,設備種類,equipment_type,schema有,A,中樞1-5裁：二層下拉；Cutting 段字典無資料→顯示空清單+「尚未建機種」提示，不擋輸入
+cutting,Laser,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+cutting,Laser,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+cutting,Laser,備註,remark,schema有,A,
+cutting,Laser,設備種類,equipment_type,schema有,A,中樞1-5裁：二層下拉；Cutting 段字典無資料→顯示空清單+「尚未建機種」提示，不擋輸入
+cutting,YINGHUI,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+cutting,YINGHUI,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+cutting,YINGHUI,備註,remark,schema有,A,
+cutting,YINGHUI,設備種類,equipment_type,schema有,A,中樞1-5裁：二層下拉；Cutting 段字典無資料→顯示空清單+「尚未建機種」提示，不擋輸入
+cutting,_summary,(整區),,,,get_zone_cols 回 None → D-1 fail-loud，不列缺欄
+cutting,水蜘蛛,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+cutting,水蜘蛛,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+cutting,水蜘蛛,備註,remark,schema有,A,
+cutting,水蜘蛛,設備種類,equipment_type,schema有,A,中樞1-5裁：二層下拉；Cutting 段字典無資料→顯示空清單+「尚未建機種」提示，不擋輸入
+cutting,裁斷手工,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+cutting,裁斷手工,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+cutting,裁斷手工,備註,remark,schema有,A,
+cutting,裁斷手工,設備種類,equipment_type,schema有,A,中樞1-5裁：二層下拉；Cutting 段字典無資料→顯示空清單+「尚未建機種」提示，不擋輸入
+cutting,裁斷機,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+cutting,裁斷機,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+cutting,裁斷機,備註,remark,schema有,A,
+cutting,裁斷機,設備種類,equipment_type,schema有,A,中樞1-5裁：二層下拉；Cutting 段字典無資料→顯示空清單+「尚未建機種」提示，不擋輸入
+cutting,轉印,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+cutting,轉印,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+cutting,轉印,備註,remark,schema有,A,
+cutting,轉印,設備種類,equipment_type,schema有,A,中樞1-5裁：二層下拉；Cutting 段字典無資料→顯示空清單+「尚未建機種」提示，不擋輸入
+stf,打粗,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+stf,打粗,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+stf,打粗,備註,remark,schema有,A,
+stf,水洗,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+stf,水洗,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+stf,水洗,備註,remark,schema有,A,
+stf,水蜘蛛,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+stf,水蜘蛛,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+stf,水蜘蛛,備註,remark,schema有,A,
+stf,水蜘蛛,設備種類,equipment_type,schema有,A,中樞1-5裁：二層下拉；Cutting 段字典無資料→顯示空清單+「尚未建機種」提示，不擋輸入
+stf,照射,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+stf,照射,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+stf,照射,備註,remark,schema有,A,
+stf,貼底,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+stf,貼底,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+stf,貼底,備註,remark,schema有,A,
+stitching,主流,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+stitching,主流,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+stitching,主流,備註,remark,schema有,A,
+stitching,支流,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+stitching,支流,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+stitching,支流,備註,remark,schema有,A,
+stitching,水蜘蛛,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+stitching,水蜘蛛,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+stitching,水蜘蛛,備註,remark,schema有,A,
+stitching,水蜘蛛,設備種類,equipment_type,schema有,A,中樞1-5裁：二層下拉；Cutting 段字典無資料→顯示空清單+「尚未建機種」提示，不擋輸入
+stitching,電腦針車,目標產能(EOLR),eolr,schema有,A,中樞1-4裁：用 model_ie_process.eolr，段層顯示取該段任一列的 eolr
+stitching,電腦針車,序號,seq,schema有(seq),N,中樞1-3裁：**即時算不存欄位**（現況同分區 seq 重複 1957 組）→ 渲染層產生，不進資料欄
+stitching,電腦針車,備註,remark,schema有,A,
+stitching,電腦針車,(中樞點名缺 12 欄),,,需標準格式檔,IE_標準格式.csv 在本機找不到（D:／桌面／Downloads 全搜）→ 不猜欄名
+cutting,ATOM,(中樞點名缺 9 欄),,,需標準格式檔,IE_標準格式.csv 在本機找不到（D:／桌面／Downloads 全搜）→ 不猜欄名
+cutting,裁斷機,(中樞點名缺 6 欄),,,需標準格式檔,IE_標準格式.csv 在本機找不到（D:／桌面／Downloads 全搜）→ 不猜欄名
