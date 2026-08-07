@@ -36,6 +36,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -51,6 +52,14 @@ WHEELS = os.path.join(PACK, 'wheels')
 BUNDLE = os.path.join(PACK, 'release.bundle')
 # ★包內 bundle 的固定 ref 名（與 build_129_pack.PACK_REF 一致；安裝端以同名 fetch）。
 BUNDLE_REF = 'refs/heads/_pack_release'
+
+# ★八步化用到的兩支同包模組（129_CUTOVER_PLAN 第一部／第二部⑦）。
+#   明示把 PACK 放進 sys.path：本檔可能被 `_pack_main.py` import，也可能被直接跑，
+#   兩條路徑的 sys.path[0] 不同 —— 靠「剛好在同一個目錄」是碰巧為真，不是被守住的性質。
+if PACK not in sys.path:
+    sys.path.insert(0, PACK)
+import _backup_129 as bk129          # noqa: E402
+import _smoke_129 as smoke129        # noqa: E402
 
 # ★用 reconfigure 而不是 `sys.stdout = TextIOWrapper(sys.stdout.buffer, ...)`（R7 也是這樣寫的）：
 #   重包一層的話，誰先包誰後包就會決定生死——外層 wrapper 一被回收就把底下的 buffer 關掉，
@@ -72,7 +81,10 @@ DEFAULT_BRANCH = os.environ.get('ATLAS_BRANCH') or 'release'
 DEFAULT_PORT = int(os.environ.get('ATLAS_PORT') or '5000')
 
 ACTUAL_COND = 'actual_operators IS NOT NULL AND actual_operators <> 0'
-FAIL_STAGES = ('detect', 'deps', 'verify_import', 'remote', 'bridge', 'first_update')
+FAIL_STAGES = ('detect', 'deps', 'verify_import', 'remote', 'bridge', 'first_update',
+               # ★八步化（129_CUTOVER_PLAN 第二部）新增的可演練失敗點。
+               #   每一個都對應計畫裡明訂的一條紅向，**沒有演練鉤子的紅向等於沒驗過**。
+               'backup', 'stop', 'smoke', 'integrity')
 # 誤打指令會生出來的 0 byte 檔（`cd` 打成獨立一行、`start`／`timeout` 被當檔名重導向…）。
 # 只清「檔名在這張表內 **且** 大小為 0」的——有內容的同名檔一律不動（可能是別人的東西）。
 JUNK_NAMES = ('cd', 'start', 'timeout', 'echo', 'set', 'python', 'git', 'pause', 'exit')
@@ -372,10 +384,84 @@ class Deploy:
             return self.fail('preflight', '0-4 現場 DB 可讀', '%s 讀不到 ie_process' % self.db)
         self.r['pre'] = pre
         self.r['pre_alive'] = port_alive(self.port)
-        self.step('0-4 拍進場前快照', True, '%s　服務存活=%s' % (fp_str(pre), self.r['pre_alive']))
+        # ★三段 MP 的 Σ 也要在**這一刻**拍下來（⑧ 要拿它比）。表不存在 → None，不是 0。
+        self.r['pre_mp'] = self.mp_sums()
+        self.step('0-4 拍進場前快照', True, '%s　服務存活=%s　三段MP Σ=%r'
+                  % (fp_str(pre), self.r['pre_alive'], self.r['pre_mp']))
+
+        # ── ① 前置檢查的其餘兩項（129_CUTOVER_PLAN 第二部①：健康頁 200 / 磁碟空間 > 備份檔 ×3）──
+        self.pre_health()
+        if not self.pre_diskspace():
+            return False
 
         self.check_last_good()
         return True
+
+    def pre_health(self):
+        """★**據實記錄，不當閘門** —— 這是對計畫文字的一處明示偏離，理由是機械的：
+
+        `129_CUTOVER_PLAN` 第二部①寫「健康頁 200」。但 `MACHINES.md` 機器 C 段實記
+        **「129 的 port 5000 進場前就是死的（既有故障，非本包造成）」**，
+        `restore()` 也因此把斷言寫成「服務存活狀態 **== 進場前**」而不是「活著」。
+        ∴ 把「健康頁 200」做成擋門 → **129 首次安裝必然過不了第①步**，
+        而擋下來的原因與這次要裝的東西**完全無關**。
+        → 這一步的產出是**事實 + 警告**，不是綠紅。真正守住「服務有沒有變壞」的是
+          ⑥ 起服務的 health 200，與 `restore()` 的「存活狀態 == 進場前」。
+        """
+        st, body = None, ''
+        try:
+            with urllib.request.urlopen('http://127.0.0.1:%d/api/health' % self.port, timeout=5) as f:
+                st = f.status
+                body = f.read().decode('utf-8', 'replace')[:160]
+        except urllib.error.HTTPError as e:
+            st = e.code
+        except Exception as e:
+            body = repr(e)
+        self.r['pre_health'] = st
+        if st == 200:
+            return self.step('0-6 進場前健康頁（據實記錄，不擋門）', True, 'HTTP 200 %s' % body[:100])
+        self.warn('進場前健康頁**不是 200**（實得 %s）。★這**不擋安裝**：129 的 5000 進場前'
+                  '就是死的（既有故障，見 MACHINES.md 機器 C）。真正的守門在 ⑥ 起服務 health 200。'
+                  % (st if st is not None else body[:60]))
+        return self.step('0-6 進場前健康頁（據實記錄，不擋門）', True,
+                         '實得 %s → 已記警告，續行' % (st if st is not None else body[:60]))
+
+    def pre_diskspace(self):
+        """磁碟空間 > 備份檔 ×3。★量的是**三個備份地各自所在的磁碟**，不是「C 槽夠不夠」——
+        三地可能落在不同顆碟上，只量一顆等於沒量。"""
+        need = 0
+        try:
+            need += os.path.getsize(self.db)
+        except OSError:
+            pass
+        fb = os.path.join(self.root, 'flask_backend')
+        for dirpath, dirnames, filenames in os.walk(fb):
+            dirnames[:] = [d for d in dirnames if d not in ('__pycache__', 'auto_backup', 'backup')]
+            for fn in filenames:
+                try:
+                    need += os.path.getsize(os.path.join(dirpath, fn))
+                except OSError:
+                    pass
+        want = need * 3
+        self.r['backup_need_bytes'] = need
+        rows, ok = [], True
+        for label, d in bk129.file_sites():
+            drive = os.path.splitdrive(os.path.abspath(d))[0] or os.path.abspath(d)
+            try:
+                free = shutil.disk_usage(drive + '\\').free
+            except Exception as e:
+                rows.append('%s(%s)=量不到 %r' % (label, drive, e))
+                ok = False
+                continue
+            rows.append('%s(%s)=%.1f GB' % (label, drive, free / 1e9))
+            if free < want:
+                ok = False
+        if not ok:
+            return self.fail('preflight', '0-7 三地磁碟空間 > 備份檔 ×3',
+                             '需要 %.2f GB（單份 %.2f GB ×3）；實得 %s'
+                             % (want / 1e9, need / 1e9, '；'.join(rows)))
+        return self.step('0-7 三地磁碟空間 > 備份檔 ×3', True,
+                         '需要 %.2f GB；實得 %s' % (want / 1e9, '；'.join(rows)))
 
     # ── 0-5. last_good_commit 解不出來也不准崩（中樞裁 2026-07-17）──
     def check_last_good(self):
@@ -786,6 +872,149 @@ class Deploy:
         self.step('8-2 更新鍵路徑：真 HTTP /api/system/update', False, detail)
         return False
 
+    # ── ② 多地備份 ＋ 四項驗證（129_CUTOVER_PLAN 第一部）──
+    def multisite_backup(self):
+        """四地備份 ＋ 四項驗證。**缺一不算成功 → 停，不進第三步。**
+
+        ★這一步失敗**不還原**：它跑在停服務與換碼**之前**，一根手指都還沒動到現場。
+          「備份失敗就回滾」聽起來很安全，實際上是拿一個沒必要的動作去碰一個完好的系統。
+        """
+        self.r['stage'] = 'backup'
+        if self.sim == 'backup':
+            return self.fail('backup', '② 多地備份 ＋ 四項驗證', '（演練）強制備份驗證失敗')
+        _emit('')
+        _emit('  ── ② 多地備份 ＋ 四項驗證（缺一不算成功）' + '─' * 22)
+        approved = self.r.get('bundle_target') or self.bundle_target() or ''
+        health_text = 'HTTP %s（進場前）' % self.r.get('pre_health')
+        try:
+            res = bk129.run_full(self.db, self.root, approved or head_commit(self.root),
+                                 health_text, BUNDLE if os.path.isfile(BUNDLE) else None,
+                                 approved or None)
+        except Exception as e:
+            return self.fail('backup', '② 多地備份 ＋ 四項驗證', '備份過程例外：%r' % e)
+        self.r['backup'] = {
+            'ok': res['ok'], 'zip': os.path.basename(res['zip'] or ''),
+            'checks': [(c[0], c[2], c[3]) for c in res['checks']],
+            'code_site': res['code_site'],
+            'sites': [(l, p) for l, p, _ in res['placed']]}
+        if not res['ok']:
+            bad = '／'.join(c[0] for c in res['checks'] if not c[2])
+            return self.fail('backup', '② 多地備份 ＋ 四項驗證（缺一不算成功）',
+                             '未過的項：%s → **停止更新，不進第三步**' % (bad or '第4地(GitHub 碼)'))
+        return self.step('② 多地備份 ＋ 四項驗證（四項全過）', True,
+                         '%s；三地 sha256 一致' % os.path.basename(res['zip']))
+
+    # ── ③ 停服務 ──
+    def stop_before_swap(self):
+        """停 watchdog → 停 serve → **複驗 port 無監聽**。
+
+        ★複驗才是這一步的重點：`taskkill` 回 0 只代表「訊號送出去了」，
+          不代表埠放掉了。埠沒放掉就換碼 → 舊行程還握著舊的 .py 與 DB handle，
+          而它接下來寫回去的東西**會蓋掉剛換好的碼**（且完全安靜）。
+        """
+        self.r['stage'] = 'stop'
+        if self.sim == 'stop':
+            return self.fail('stop', '③ 停服務', '（演練）強制停服務失敗')
+        pids = pids_on_port(self.port)
+        stop_service(self.port, timeout=30)
+        alive = port_alive(self.port)
+        still = pids_on_port(self.port)
+        if alive or still:
+            return self.fail('stop', '③ 停服務（複驗 port 無監聽）',
+                             'port %d 仍在監聽（PID %s）' % (self.port, still or '未知'))
+        return self.step('③ 停服務（複驗 port 無監聽）', True,
+                         '收掉 PID %s；port %d 已無監聽' % (pids or '無（進場前就沒在跑）', self.port))
+
+    # ── ⑦ 冒煙五條（30 秒內）──
+    def smoke(self):
+        self.r['stage'] = 'smoke'
+        if self.sim == 'smoke':
+            return self.fail('smoke', '⑦ 冒煙五條（30 秒內）', '（演練）強制冒煙失敗')
+        _emit('')
+        _emit('  ── ⑦ 冒煙五條（30 秒內）' + '─' * 38)
+        try:
+            ok, checks, el = smoke129.run_smoke(self.root, self.db, self.port, self.r['python'])
+        except Exception as e:
+            return self.fail('smoke', '⑦ 冒煙五條（30 秒內）', '冒煙過程例外：%r' % e)
+        self.r['smoke'] = {'ok': ok, 'elapsed': el,
+                           'checks': [(c['name'], c['ok'], c['detail']) for c in checks]}
+        if not ok:
+            bad = '；'.join(c['name'] for c in checks if not c['ok'])
+            return self.fail('smoke', '⑦ 冒煙五條（30 秒內）', '未過：%s' % bad)
+        return self.step('⑦ 冒煙五條（30 秒內）', True,
+                         '%d 條全綠，%.1f 秒' % (len(checks), el or 0))
+
+    def mp_sums(self):
+        """三段 MP 的 Σ。★表不存在時回 None，**不回 0** —— 0 和「沒有這張表」是兩件事，
+        混在一起會讓「migration 新建了 model_mp」被誤判成「Σ 從 0 變成 N ＝ 資料被動過」。"""
+        if not os.path.isfile(self.db):
+            return None
+        try:
+            c = sqlite3.connect('file:' + self.db.replace('\\', '/') + '?mode=ro', uri=True)
+        except sqlite3.Error:
+            return None
+        try:
+            c.execute('PRAGMA query_only = ON')
+            try:
+                row = c.execute('SELECT SUM(cutting_mp), SUM(stitching_mp), SUM(assembly_mp) '
+                                'FROM model_mp').fetchone()
+            except sqlite3.Error:
+                return None
+            return tuple(row)
+        finally:
+            c.close()
+
+    # ── ⑧ 資料完整性複驗 ──
+    def integrity(self):
+        """`ie_process` 筆數與更新前相同；三段 MP 的 Σ 與更新前相同。"""
+        self.r['stage'] = 'integrity'
+        if self.sim == 'integrity':
+            return self.fail('integrity', '⑧ 資料完整性複驗', '（演練）強制完整性失敗')
+        post = fingerprint(self.db)
+        self.r['post'] = post
+        pre = self.r['pre']
+        rows_ok = (post['ie_process_rows'] == pre['ie_process_rows'])
+        if not rows_ok:
+            return self.fail('integrity', '⑧-a ie_process 筆數 == 更新前',
+                             '更新前 %s ／ 更新後 %s' % (pre['ie_process_rows'], post['ie_process_rows']))
+        self.step('⑧-a ie_process 筆數 == 更新前', True,
+                  '%s 筆（未變）' % post['ie_process_rows'])
+
+        pre_mp, post_mp = self.r.get('pre_mp'), self.mp_sums()
+        self.r['post_mp'] = post_mp
+        if pre_mp is None:
+            # migration 新建 model_mp 是**預期中的**，不是資料被動過。據實記錄，不判紅。
+            self.warn('三段 MP 的 Σ：更新前 `model_mp` **表不存在**（migration 新建）→ '
+                      '本次無可比較基準，據實記為未驗項，不假裝驗過。更新後 Σ=%r' % (post_mp,))
+            self.step('⑧-b 三段 MP 的 Σ == 更新前（更新前無此表 → 未驗項）', True,
+                      '更新前=無此表 ／ 更新後=%r' % (post_mp,))
+        elif post_mp != pre_mp:
+            return self.fail('integrity', '⑧-b 三段 MP 的 Σ == 更新前',
+                             '更新前 %r ／ 更新後 %r' % (pre_mp, post_mp))
+        else:
+            self.step('⑧-b 三段 MP 的 Σ == 更新前', True, '%r（未變）' % (post_mp,))
+        return self.step('⑧ 資料完整性複驗', True,
+                         'ie_process=%s　actual-header=%s　Σ=%r'
+                         % (post['ie_process_rows'], post['actual_headers'], post['actual_sum']))
+
+    # ── 安裝 rollback 入口到 D:\（讓現場一行指令，不用臨場想路徑）──
+    def install_rollback(self):
+        src = os.path.join(PACK, 'atlas_129_rollback.bat')
+        tgt = os.environ.get('ATLAS_ROLLBACK_BAT') or r'D:\atlas_129_rollback.bat'
+        try:
+            if not os.path.isfile(src):
+                return self.warn('包內沒有 atlas_129_rollback.bat → 未安裝還原入口')
+            os.makedirs(os.path.dirname(tgt), exist_ok=True)
+            # ★.bat 用 `%~dp0` 找同目錄的 `_rollback_129.py`，所以放 D:\ 的那份要指回包內。
+            with open(src, 'r', encoding='ascii', errors='replace') as f:
+                body = f.read()
+            body = body.replace('"%~dp0_rollback_129.py"', '"%s"' % os.path.join(PACK, '_rollback_129.py'))
+            with open(tgt, 'w', encoding='ascii', errors='replace') as f:
+                f.write(body)
+            return self.step('還原入口已安裝', True, '%s <備份檔名>' % tgt)
+        except Exception as e:
+            return self.warn('還原入口安裝失敗（%r）→ 仍可用包內的 %s' % (e, src))
+
     # ── 回復安全態（D-37）──
     def restore(self, reason):
         self.r['restored'] = True
@@ -837,14 +1066,26 @@ class Deploy:
             self.r['detail'] = '前置檢查不過（未動任何東西）：%s' % self.r['detail']
             return self.r
 
+        # ── ② 多地備份 ＋ 四項驗證 ──
+        # ★這一步失敗**不還原**：它跑在停服務與換碼之前，現場一根手指都還沒被動過。
+        #   還原本身就是動作，對一個完好的系統做不必要的動作，是把風險憑空造出來。
+        if not self.multisite_backup():
+            self.r['detail'] = '②多地備份四項驗證未過（未動任何東西）：%s' % self.r['detail']
+            return self.r
+
         # 這之後任一步失敗 → 回復安全態。
-        for fn in (self.detect, self.deps, self.verify_import, self.set_remote, self.bridge,
-                   self.first_update):
+        # ★順序即 129_CUTOVER_PLAN 第二部的八步：③停服務 → ④換碼 → ⑤migration＋⑥起服務
+        #   （這兩步在 me129_first_update 那條既有安全鏈裡，不重寫它）→ ⑦冒煙 → ⑧完整性。
+        #   detect／deps／verify_import 是**跑得起來的前提**，不是八步之一，故排在③之前。
+        for fn in (self.detect, self.deps, self.verify_import, self.set_remote,
+                   self.stop_before_swap, self.bridge, self.first_update,
+                   self.smoke, self.integrity):
             if not fn():
                 self.restore(self.r['detail'])
                 return self.r
 
         self.clean_junk()
+        self.install_rollback()
 
         # ★部署到此已成功。以下的按鍵路徑驗證**不會**、也**不該**改變這件事：
         #   r['ok'] 在驗證之前就設定，驗證只寫 r['verify_button']。兩個事實分開記，

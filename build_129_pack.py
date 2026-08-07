@@ -37,7 +37,27 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, 'deploy_129')
 # 包的內容物（白名單；不是「整個資料夾抓下去」——那會把 last_run.log／__pycache__ 一起帶上機）
 PACK_FILES = ('deploy_129.bat', '_pack_main.py', '_deploy_129.py', '_credcheck.py',
-              'OPERATIONS_129.md', 'README.md')
+              'OPERATIONS_129.md', 'README.md',
+              # ★八步化（129_CUTOVER_PLAN 第二部）新增的三支驅動 ＋ 還原入口。
+              #   `atlas_129_rollback.bat` 一定要在包裡：它是現場**出事那一刻**唯一要打的那一行，
+              #   放 repo 裡等於沒有——包會離開 repo，出事時沒人有 repo。
+              '_backup_129.py', '_smoke_129.py', '_rollback_129.py', 'atlas_129_rollback.bat',
+              # ★演練輸出隨包出貨（129_CUTOVER_PLAN 第三部「演練紀錄附在包裡」＋第六部第 1／2 項）。
+              #   ★副檔名是 `.md` 不是 `.log`：`.gitignore:38` 的 `*.log` 是給**跑出來的執行記錄**用的，
+              #   而這兩份是**要出貨的證物**——沒版控的話乾淨 clone 建包會在這裡直接失敗。
+              #   用 `git add -f` 繞過那條規則也能過，但那是把「規則不適用」偷偷變成「規則被繞過」。
+              'BACKUP_VERIFY.md', 'ROLLBACK_DRILL.md')
+
+# ★隨包出貨的文件（來源在 `00_HANDOFF/`，包內落到 `docs/`）。
+#   理由與 OPERATIONS_129.md 同一條：**包會離開 repo，說明必須跟著包走**。
+PACK_DOCS = (('00_HANDOFF/129_CUTOVER_PLAN.md', 'docs/129_CUTOVER_PLAN.md'),
+             ('00_HANDOFF/IE_操作卡.md',        'docs/IE_操作卡.md'),
+             ('00_HANDOFF/IE_使用手冊.md',      'docs/IE_使用手冊.md'),
+             ('00_HANDOFF/MODEL_SETUP_GUIDE.md', 'docs/MODEL_SETUP_GUIDE.md'))
+
+# ★已知限制：**零資料分區規格凍結**（四個）。寫成產生式常數而不是散在文件裡——
+#   R25 帳本單一表述律：同一個事實只准一份權威表述。
+FROZEN_ZONES = ('裁斷手工', 'YINGHUI', '移印', '轉印')
 # ★README.md 為什麼**必須**在包裡（PR-114 附帶條件，不是裝飾）：
 #   本批依中樞 2026-08-05 明示「I-G 完成後不停下等中樞審，直接執行 I-H 產包」出包，
 #   ∴ 包內截圖**未經中樞逐張審查**。收到包的人有權在拆包當下就知道這件事——
@@ -183,6 +203,29 @@ def main():
     for f in PACK_FILES:
         shutil.copyfile(os.path.join(SRC, f), os.path.join(out, f))
         files[f] = sha256(os.path.join(out, f))
+
+    # ── 隨包文件（docs/）＋ 已知限制 ──
+    doc_missing = [s for s, _d in PACK_DOCS if not os.path.isfile(os.path.join(ROOT, s))]
+    if doc_missing:
+        print('[X] 缺隨包文件：%s → 拒絕建包' % '、'.join(doc_missing))
+        return 1
+    os.makedirs(os.path.join(out, 'docs'), exist_ok=True)
+    for s, d in PACK_DOCS:
+        shutil.copyfile(os.path.join(ROOT, s), os.path.join(out, d))
+        files[d] = sha256(os.path.join(out, d))
+    limits = os.path.join(out, 'docs', 'KNOWN_LIMITS.md')
+    with open(limits, 'w', encoding='utf-8') as fh:
+        fh.write('# 已知限制（本包）\n\n'
+                 '## 零資料分區規格凍結（%d 個）\n\n'
+                 '下列分區在 129 現場**沒有任何資料**，∴ 其規格**尚未定版、本包不保證其行為**：\n\n'
+                 % len(FROZEN_ZONES))
+        for z in FROZEN_ZONES:
+            fh.write('- **%s**\n' % z)
+        fh.write('\n★這不是缺陷，是**據實標示**：沒有真資料就定不出規格，\n'
+                 '  硬定一份出來只會變成「看起來有規格、上線才發現對不上」。\n'
+                 '  這四區在畫面上仍會顯示（分區標題列＋空白新增列），只是**內容規格待現場有資料後再定**。\n\n'
+                 '## 截圖\n\n包內／repo 內的截圖**未經中樞逐張審查**（見 README.md）。\n')
+    files['docs/KNOWN_LIMITS.md'] = sha256(limits)
 
     # ★自包裹碼本體（中樞紅字令 2026-07-24 根治）：把核可 release 打成 git bundle 放進包內。
     #   安裝時零網路、零登入、零憑證即可換碼；憑證只影響**日後**自動更新。
