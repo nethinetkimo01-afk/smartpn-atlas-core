@@ -5,11 +5,58 @@
 > 不是 `QUEUE_DONE` 就從「下一項」接著跑。
 
 ```
-QUEUE_STATE=RUNNING
+QUEUE_STATE=QUEUE_DONE
 QUEUE_NAME=P 隊列（中樞 2026-08-07 令，四項）：P-3 版面 → 多地備份/rollback 演練 → 重跑 pack drill+bf → merge release 產包部署 5010
-ITEM=1 P-3（中樞第三次退回）「凍結區／主計算區」佔整列表頭
-STATUS=**修畢，等中樞審截圖**  # ★中樞令：第 1 項截圖過審才准執行 2〜4
-NEXT_ITEM=2（多地備份與 rollback，照 129_CUTOVER_PLAN.md）——**被 P-3 的截圖審查擋著，不是沒事做**
+ITEM=4 出包 ＋ 部署 5010
+STATUS=DONE —— **四項全綠，P 隊列到此結束**  # 授權＝PENDING_RULINGS PR-114 ＋ Jim 2026-08-07 明令
+P1_DONE=P-3 由**另一個視窗**（claude.exe PID 9112）完成並 push `dccef11`，本棒接手時當場 ls-remote
+        對出 origin/mp-on-model-fill ＝ dccef11 ＝ 本地 HEAD → **不重做**（中樞已審過）。
+        機械複驗：`hdr.frozen`／`hdr.main` 在 `ie_model_edit.html` 只剩 292/294 行的
+        `renderLegend()`，`zoneTable()` 的 hdr1 內已無；守衛 `test_p3_band_header.py` 365 行新增。
+P1_LESSON=★**本棒開場的獨佔驗證抓到它**：R26 三道判準跑完發現 9112 是活的（父進程鏈自證非我這條），
+        Jim 關掉後複驗只剩我的 10840 才動工。★而且它**真的在同一個工作樹寫檔**——
+        07:52 grep 到的 `atlas_i18n.js:71` 還是舊長句，09:00 再讀已是修後版。
+        **獨佔驗證不是儀式，這一輪它擋掉的是一次真的並發改檔。**
+P2_DONE=多地備份四項驗證 ＋ 八步 ＋ rollback（commit `789b0db`）。129_CUTOVER_PLAN 第六部
+        第 1／2／3 項原標「待實作」＝**動到正式機資料的那條保護實際上不存在**，本輪補上。
+        `_backup_129.py`（零第三方依賴，DB 用 sqlite backup API 取一致性快照）／
+        `_smoke_129.py`（純標準庫真 HTTP）／`_rollback_129.py`＋`atlas_129_rollback.bat`（ASCII-only）。
+        ★rollback **實際演練** 11 綠/0 紅：10295 →（真的刪 500 列）9795 → 還原 10295，
+        Σ 1836.18 一併回復；來源鏡像 mtime／size 全程未變。
+        守衛 `test_129_backup_rollback.py` **32 綠/0 紅**，Jim 明訂的四條紅向**全部實測會紅**。
+P3_DONE=重跑 pack drill ＋ bf（commit `eafb4c8`）。★**第一次重跑 87/87 全綠但綠得沒有意義**——
+        去看鏡像區才發現三個備份地一個檔都沒有。定因兩個真缺陷：
+        ①`_pack_main.Pack` 覆寫 `run_all` 並自己抄了一份步驟表 → 八步在**現場雙擊那條路上是死碼**，
+          而 87 條斷言沒有一條在數「安裝走過哪幾步」。修法：抽 `Deploy.core_sequence()` 單一表述；
+          守衛 `test_129_pack_steps.py` **23 綠/0 紅**（紅向換回舊寫法：②⑦⑧確實消失且**照樣 ok=True**）。
+        ②冒煙4 會讓 **129 首裝被自己擋掉並自動還原**：`data_entry` 是唯一有 `ie_edit` 的角色，
+          而 F-032 明訂編輯者只能編輯派給自己的 → 臨時 `_smk_ed` 沒有分派 → 必然被擋。
+          修法：目標 Model 暫時分派、用完精準移除（`ie_assignments` 是加列表，完全可逆）。
+        修後實得：pack drill **87/87 綠 0 紅**（八步真的跑起來：③收 PID、⑦冒煙、⑧筆數 10295 未變、
+        三地各 6 份、還原入口裝到鏡像區）／bf **51 綠 0 紅**（修前 50/1，f-1 exit 1）。
+        ★四個真實備份位置演練前後**皆不存在** —— 零污染，機械複驗過。
+P4_DONE=三閘門全綠（全部重跑，未沿用）：`data_leak_gate` **5/5**／`hub_gate` **83/83**
+        （CAT1 18・CAT2 18・CAT3 1・CAT4 26・CAT5 10・CAT6 10）／`breaker_gate` **7 項全擋**。
+        隔離庫 kind=test、隔離埠 **5798**，跑完即銷毀；未碰 5000 本尊／正式庫／真 129。
+        release **純 FF** `bd5c412..eafb4c8`（非 force，ls-remote 複驗）；
+        `approved_commit` bd5c412 → **eafb4c8**（plumbing 造 `3ae6e70` 在 origin/main 之上，
+        機械複驗**只動一個檔、3 增 3 刪**；逐項外洩舉證 4 綠/0 紅——閘門的「待 push」範圍掃不到它）。
+        ★`last_good` 維持 **9c1e8e6**（129 仍未部署，回滾錨點不變）。
+        正式建包（未用 `--allow-unaligned`）：三 sha 自然對齊 → 包在
+        **`C:\Users\jim\Desktop\deploy_129_20260807_1004_eafb4c8`**，`gate_aligned=True`、
+        bundle 28.0 MB 取碼自證 HEAD=eafb4c87da68。
+        包內附：`docs/129_CUTOVER_PLAN.md`／`IE_操作卡.md`／`IE_使用手冊.md`／`MODEL_SETUP_GUIDE.md`／
+        `KNOWN_LIMITS.md`（四個零資料分區凍結：裁斷手工／YINGHUI／移印／轉印）／
+        `BACKUP_VERIFY.md`（備份驗證輸出）／`ROLLBACK_DRILL.md`（演練紀錄）／`atlas_129_rollback.bat`。
+        5010 以本批新碼重起（先依 netstat 精準收掉舊服務 PID 852）：
+        health 實得 `release_version=eafb4c8`／`env=test`；`_q6_walkthrough_5010.py` **19 綠/0 紅 exit 0**。
+P_FLAG=**已刪 `D:\smartpn-secrets\QUEUE_DONE.flag`**（520 bytes；Jim 本輪明令）→ relay 可再啟動。
+       ★要收隊時記得重建它，否則 relay 會一路空轉到 `R00_MAX_ROUNDS`（見 R3_WHY／F-150）。
+P_UNVERIFIED=★**真 129 上一次都沒跑過**（R21：換環境視同未測）。以上全部只對機器 B NB-JIM
+       的演練環境有效。★另有一項**已知且未修**的既有弱點：`restore()` 開頭固定 `stop_service()`，
+       ∴ 當「進場前服務是活的」時，還原-3「服務存活狀態 == 進場前」必然判紅。
+       129 現場 5000 進場前就是死的 → 不會觸發；但它是**碰巧為真**，不是被守住的性質。列待裁。
+NEXT_ITEM=—（P 隊列已 QUEUE_DONE；下一棒請等新令）
 P3_DONE=**守衛 `flask_backend/tests/test_p3_band_header.py` 46 綠/0 紅 exit 0**；
         紅向 `_p3_redproof.py` **19 綠/0 紅 exit 0**（四個變異各自**實體**抽掉皆真轉紅：
         M1 讓標籤回到表頭→`B-1` 8 條紅【★中樞指定的那條】／M2 底色改回同色→`B-5` 6 條紅／
