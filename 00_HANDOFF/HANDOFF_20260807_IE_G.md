@@ -19,7 +19,16 @@
 ★**獨佔檢查結果：不獨佔**。本 session 的 `claude.exe` ＝ **10468**（父進程鏈
 `powershell 664 → claude 10468 → cmd 16524 → explorer`）；同時另有 `claude.exe`
 **10840**（07:45 起）與 **14816**（08:48 起）在跑。本輪只寫 `00_HANDOFF/`、`tools/`
-與 repo 外的 `D:\smartpn-secrets\fill_shots\`。
+與 repo 外的 `D:\smartpn-secrets\fill_shots\`（這是**我這一邊**的寫入範圍，可覆核）。
+
+★**那兩個視窗動了什麼，本輪沒有查明**（F-032：「未查」≠「沒有」）。
+原本要用進程後代枚舉去判，那支指令跑超過 120 秒被移到背景、最後被砍，
+輸出檔 `tasks\bwo9eyycg.output` 只有 36 bytes、內容就一行
+`===== claude 10840 的後代 =====`，**一筆結果都沒有**。
+∴ 交接單 F ⑤那種「另一支 claude 並行一小時 ＝ 零影響」的實證，**本輪沒有重做**。
+下一棒**不要假設零干擾**；要判就別用 `Get-CimInstance Win32_Process` 全表配對迴圈
+（本機實測會超時），改用單次 `Get-CimInstance Win32_Process | Where-Object ParentProcessId -in …`
+或直接比對 `git reflog` 與檔案 mtime。
 
 ## ③ 環境變數
 
