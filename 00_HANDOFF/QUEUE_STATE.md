@@ -740,3 +740,36 @@ D fail-closed --state <不存在的檔>                              → exit 2
 - ∴ **目前沒有自動續跑。** 本檔是狀態源，但把它接上 `auto_run` 需要動
   `auto_run.py` 或把 `auto_resume.bat` 掛進排程 —— Jim 令「只查不改，由中樞決定」，
   故**未動**。
+
+---
+
+## 2026-08-07 12:24 隊列「四支 dump」——★五項全部完成
+
+| # | 項 | 狀態 | 憑據 |
+|---|---|---|---|
+| 1 | 收檔 | ⚠️ **部分**（見下） | 包在 `files (8).zip` 內層，非令文寫的 Downloads 直放路徑 |
+| 2 | dump 程式 ＋ 前三份 | ✅ | `tools/ie_sys_dump.py`；180／27／7 列 |
+| 3 | 第四份（動作，三角色真點） | ✅ | `tools/ie_sys_dump_ui.py`；104 列，manager/data_entry/read_only 各一遍 |
+| 4 | commit ＋ push ＋ ls-remote 複驗 | ✅ | `b97642b`；`rev-parse HEAD` == `ls-remote origin mp-on-model-fill` |
+| 5 | QUEUE_STATE ＋ 九欄交接單 | ✅ | 本段 ＋ `HANDOFF_20260807_IE_G.md` |
+
+**★第 1 項為什麼是「部分」**（不是漏做，是刻意停下來記錄）：
+
+- 令文指的 `C:\Users\jim\Downloads\SmartPN_00_HANDOFF_0807_0442.zip` **該路徑不存在**；
+  實際包在 `C:\Users\jim\Downloads\files (8).zip` 的內層（外層另有四份 SPEC csv）。
+- 解到暫存區後**逐檔機械比對**，覆蓋會消失的行：**合計 1321 行**
+  | 檔 | 新 size | 現 size | 會消失行 |
+  |---|---|---|---|
+  | `00_FOUNDATION_LOCK.md` | 56218 | 145432 | **1183** |
+  | `TASK_BOARD.md` | 3826 | 13709 | 69 |
+  | `IE_SPEC.csv` | 24448 | 25589 | 41 |
+  | `PROGRESS.md` | 4402 | 5775 | 14 |
+  | `129_CUTOVER_PLAN.md` | 4060 | 6052 | 14 |
+- ∴ **只放進「新檔」與令文明說已更新的 `IE_SPEC.csv`**（283 欄／18 分區已到位，
+  本輪的 dump 就是對它產的）；`00_FOUNDATION_LOCK.md`／`TASK_BOARD.md`／
+  `PROGRESS.md`／`129_CUTOVER_PLAN.md` **未覆蓋**，等中樞裁 append-only 合併方式（F-141）。
+- 進來的新檔：`SPEC_1_三層結構.csv`／`SPEC_2_列表頁.csv`／`SPEC_3_動作.csv`／
+  `SPEC_4_送審動線.csv`／`ROADMAP.md`／`中樞盤點.md`／`BIANZHI_GAP_RULING.csv`／
+  `BIANZHI_TEST_SCENARIO.md`。
+
+`D:\smartpn-secrets\QUEUE_DONE.flag`：本輪開場檢查 → **本來就不存在**，未重建（relay 可續跑）。
