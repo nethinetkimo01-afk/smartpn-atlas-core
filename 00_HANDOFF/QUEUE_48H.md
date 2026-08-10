@@ -126,3 +126,6 @@
    指令:`python tools/status_push.py --now/--progress/--last/--red/--next/--pending`
    —— 該支自帶 leak gate(exit code 判生死)與 ls-remote 複驗,閘門非 0 會自動撤回 commit。
    中樞讀取:`https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/STATUS.md`
+8. **地基每次 append,同一輪一併推到 status repo**(F-166,Jim 2026-08-10)。
+   `tools/status_push.py` 已把 `00_FOUNDATION_LOCK.md` 一起帶,不需額外指令。
+   地基讀取:`https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/00_FOUNDATION_LOCK.md`

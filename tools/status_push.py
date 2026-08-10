@@ -49,7 +49,12 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 WORK_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATUS_REPO = r'D:\smartpn-status'
 STATUS_IN_WORK = os.path.join(WORK_ROOT, '00_HANDOFF', 'STATUS.md')
+FOUNDATION_NAME = '00_FOUNDATION_LOCK.md'
+FOUNDATION_IN_WORK = os.path.join(WORK_ROOT, '00_HANDOFF', FOUNDATION_NAME)
 GATE_PY = os.path.join(WORK_ROOT, 'data_leak_gate.py')
+# status repo 允許出現的東西。多一個檔就中止 —— 「只放狀態，不含程式碼」是這個
+# public repo 的存在前提，靠這行機械守住，不靠記得。
+ALLOWED = {'.git', 'STATUS.md', FOUNDATION_NAME}
 
 # 七行的欄名與順序＝Jim 定死（2026-08-10）。不得增刪、不得改序。
 FIELDS = ['更新時間', '現在在跑', '進度', '上一項實得', '⛔紅燈', '下一項', '待裁事項']
@@ -129,21 +134,24 @@ def main():
     print(text.rstrip())
     print('-' * 68)
 
-    dest = os.path.join(STATUS_REPO, 'STATUS.md')
-    shutil.copyfile(STATUS_IN_WORK, dest)
+    shutil.copyfile(STATUS_IN_WORK, os.path.join(STATUS_REPO, 'STATUS.md'))
 
-    # ★鐵則①複驗：status repo 裡除了 STATUS.md 與 .git，不准有別的東西。
-    strays = [n for n in os.listdir(STATUS_REPO) if n not in ('.git', 'STATUS.md')]
+    # ★F-166（Jim 2026-08-10）：地基同一輪一併推，所有視窗改讀 raw URL。
+    #   status repo 是**唯讀鏡像**——真要判斷以 smartpn-core 的版本為準（F-166 末段）。
+    shutil.copyfile(FOUNDATION_IN_WORK, os.path.join(STATUS_REPO, FOUNDATION_NAME))
+
+    # ★鐵則①複驗：status repo 只准有這兩個檔（＋.git）。仍是「只放狀態與地基，不含程式碼」。
+    strays = [n for n in os.listdir(STATUS_REPO) if n not in ALLOWED]
     if strays:
-        raise SystemExit(f'❌ status repo 出現非狀態檔（違反「只放狀態」）：{strays}')
-    print('✅ 鐵則①：status repo 內容 = 僅 STATUS.md（已複驗）')
+        raise SystemExit(f'❌ status repo 出現不該有的檔（違反「只放狀態」）：{strays}')
+    print(f'✅ 鐵則①：status repo 內容 = {sorted(ALLOWED - {".git"})}（已複驗）')
 
     if a.dry_run:
         rc = run_gate_on(STATUS_REPO)
         print(f'\n[dry-run] leak gate exit={rc}（未 commit、未 push）')
         return rc
 
-    run(['git', 'add', 'STATUS.md'], STATUS_REPO)
+    run(['git', 'add', 'STATUS.md', FOUNDATION_NAME], STATUS_REPO)
     rc, _ = run(['git', 'diff', '--cached', '--quiet'], STATUS_REPO, check=False)
     if rc == 0:
         print('（STATUS.md 內容無變化 — 不產生空 commit）')
@@ -174,7 +182,9 @@ def main():
     if local != remote:
         raise SystemExit('❌ ls-remote 複驗不符 —— push 沒真的上去')
     print('✅ ls-remote 複驗相符')
-    print('\nraw URL: https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/STATUS.md')
+    base = 'https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/'
+    print(f'\nraw URL(狀態): {base}STATUS.md')
+    print(f'raw URL(地基): {base}{FOUNDATION_NAME}')
     return 0
 
 

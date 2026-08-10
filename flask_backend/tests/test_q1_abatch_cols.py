@@ -5,24 +5,30 @@ r"""Q1 守衛：補 80 欄 A 批（Jim 2026-08-10）。
   ① 欄數對不上 → 必紅
   ② `seq` 存成欄位 → 必紅
 
-★口徑取捨（先講清楚，免得後面有人把紅調成綠）：
-  隊列原文寫「該分區欄數 ＝ 標準格式欄數」。**A 批做完仍達不到那個數**，
-  因為標準格式列出的缺欄不只 A 批那三種（例如 cutting/ATOM 還缺
-  `machine_speed`／`machine_cut_time`／`machine_efficiency`，那些 schema 沒有）。
-  ∴ 本檔把①拆成兩層，兩層都是機械比對、都不許人手調：
-    ①-a 每個分區的欄清單 ＝ base ＋ 該分區**應補的 A 批欄**，逐欄逐序比對。
-    ①-b 補完後**剩餘缺口** ＝ 本檔釘死的那一份。缺口變大變小都紅
-        —— 它是「還欠多少」的帳，不是可以慢慢忘掉的 TODO。
-  把①寫成「等於標準格式欄數」會讓這條**現在就是紅的、而且 A 批做對也不會變綠**，
-  那種紅過幾天就會被當成背景噪音關掉。分層之後每一層都能真的綠、也真的會紅。
+★★F-158「紅向不准寫死欄數」：本檔**沒有任何字面欄數／格數**。
+  判準是一條規則，兩份檔案（`IE_標準格式.csv` ＋ `migrate.py` 的遷移鏈）餵進去算：
 
-★A 批 51 格 → 實做 33 格、18 格不做，逐格有據（見 `database.ZONE_EXTRA_COLS` 註解
-  與 `00_HANDOFF/PENDING_RULINGS.md`）：標準格式（F-147 唯一基準）給水蜘蛛只有 2 欄，
-  裁斷段只有 ATOM 有設備種類。硬補那 18 格會讓①-a 當場自相矛盾。
+      應補欄(某分區) ＝ 標準格式列為缺的欄 ∩ schema 有的欄 ∩ 非 seq ∩ 不在 base 裡
+
+  標準格式改了、schema 加欄了，本檔的期望值**自動跟著變**，不需要有人回來改數字。
+  ★第一版寫的是 `assertEqual(n, 33)` 與一份手抄的 `RESIDUAL` 字典 —— 那正是 F-158
+    要禁的形狀：數字一旦與檔案脫鉤，檔案改了它就變成假紅（或更糟，變成假綠）。
+    那份手抄 `RESIDUAL` 當初還真的抄錯過（把 `equipment_type` 記進針車／成型／STF，
+    而那些 base 本來就有），被守衛自己抓出來。
+
+★為什麼不直接斷言「欄數 ＝ 標準格式欄數」（隊列原文的字面寫法）：
+  標準格式列的缺欄裡有兩類**本來就不該補進資料欄**的：
+    ·`seq`：中樞 1-3 裁定序號是**即時算的列序**、渲染層產生（紅向②就是在守這件事）。
+    ·schema 沒有的欄（`machine_speed`／`cut_machine_operators` …）：補那些要 ALTER TABLE，
+      屬 Q4 範圍，而 Q1 明令「不動 schema」。
+  ∴ 直接用「等於標準格式欄數」會讓這條**現在就是紅的、而且 Q1 做到完美也不會變綠**。
+  那種紅過幾天就會被當成背景噪音關掉。改成上面那條規則之後，每一層都能真的綠、也真的會紅
+  —— 剩下那些沒補的，由 `test_residual_is_only_seq_or_missing_from_schema` 逐欄說明白為什麼。
 """
 import csv
 import io
 import os
+import re
 import sys
 import unittest
 
@@ -31,145 +37,156 @@ sys.path.insert(0, os.path.join(ROOT, 'flask_backend'))
 import database as db  # noqa: E402
 
 STD_CSV = os.path.join(ROOT, '00_HANDOFF', 'IE_標準格式.csv')
+MIGRATE = os.path.join(ROOT, 'flask_backend', 'migrate.py')
 HTML = os.path.join(ROOT, 'ie_model_edit.html')
 I18N = os.path.join(ROOT, 'atlas_i18n.js')
 
-# 標準格式的中文對應名 → schema 欄名（schema 實得 43 欄，migrate.py 遷移鏈掃出）
+# 標準格式的欄名 → schema 欄名。兩套名的收斂與否見 PENDING_RULINGS PR-Q1b。
 ALIAS = {'note': 'remark', 'machine_type': 'equipment_type'}
 
-# ①-b 釘死的剩餘缺口：補完 A 批之後，標準格式仍列為缺、而本輪不做的欄。
-#     值是 schema 名（經 ALIAS 正規化）。**這份表變動即紅**。
-#     ★`seq` 會**永遠**留在這份缺口裡，那是對的：標準格式把「序號」列成一欄，
-#       但中樞 1-3 裁定它是**即時算的列序**、渲染層產生、不落資料欄（紅向②）。
-#       ∴ 這一格是「標準格式與裁定的口徑差」，不是待補的工作 —— 留在帳上、不補。
-#     ★以下內容由 `IE_標準格式.csv` ＋ `get_zone_cols()` 機械算出，不是手寫的。
-#       手寫過一版，把 `equipment_type` 誤記進針車／成型／STF（那些 base 本來就有），
-#       被本條當場擋下 —— 這條守衛第一次生效就是抓自己。
-RESIDUAL = {
-    ('assembly', '成型UV'):   ['seq'],
-    ('assembly', '成型主區'):  ['seq'],
-    ('cutting', 'ATOM'):     ['seq', 'process_name', 'machine_speed',
-                              'machine_cut_time', 'machine_efficiency', 'allowance_pct'],
-    ('cutting', 'EMMA'):     ['seq'],
-    ('cutting', 'Laser'):    ['seq'],
-    ('cutting', 'YINGHUI'):  ['seq'],
-    ('cutting', '移印'):      ['eolr'],
-    ('cutting', '裁斷手工'):   ['seq'],
-    ('cutting', '裁斷機'):    ['seq', 'normal_time', 'allowance_pct', 'cut_machine_operators'],
-    ('cutting', '轉印'):      ['seq'],
-    ('stf', '打粗'):          ['seq'],
-    ('stf', '水洗'):          ['seq'],
-    ('stf', '照射'):          ['seq'],
-    ('stf', '貼底'):          ['seq'],
-    ('stitching', '主流'):    ['seq'],
-    ('stitching', '折边'):    ['eolr'],
-    ('stitching', '支流'):    ['seq'],
-    ('stitching', '電腦針車'): ['seq', 'pairs_per_bobbin', 'bobbin_change_time',
-                              'manual_time', 'clamp_change_time', 'machine_time',
-                              'total_machine_time', 'machine_efficiency', 'machine_speed'],
-}
+# 序號不進資料欄（中樞 1-3 裁）。這是**規則**不是數字，可以寫死。
+NEVER_A_DATA_COL = {'seq'}
 
 
-def _std_rows():
-    raw = open(STD_CSV, 'rb').read().decode('utf-8-sig')
-    return list(csv.reader(io.StringIO(raw)))[1:]
+def _read(path, binary_utf8_sig=False):
+    with open(path, 'rb') as f:
+        raw = f.read()
+    return raw.decode('utf-8-sig' if binary_utf8_sig else 'utf-8', 'replace')
 
 
-def _std_split():
-    """回 (有欄序的欄, 無欄序的欄=缺口)，欄名已正規化成 schema 名。"""
+def schema_cols():
+    """`model_ie_process` 的最終欄集 —— 從 migrate.py 的遷移鏈機械掃出，不手抄。"""
+    src = _read(MIGRATE)
+    created = re.search(r'CREATE TABLE IF NOT EXISTS model_ie_process \((.*?)\)\'\'\'',
+                        src, re.S)
+    cols = set()
+    if created:
+        for line in created.group(1).splitlines():
+            m = re.match(r'\s*(\w+)\s+\w', line)
+            if m and m.group(1).upper() not in ('UNIQUE', 'PRIMARY'):
+                cols.add(m.group(1))
+    cols.update(re.findall(r'ALTER TABLE model_ie_process ADD COLUMN (\w+)', src))
+    return cols
+
+
+def std_split():
+    """標準格式：(有欄序＝系統已有, 無欄序＝缺)，欄名已正規化成 schema 名。"""
+    rows = list(csv.reader(io.StringIO(_read(STD_CSV, True))))[1:]
     have, miss = {}, {}
-    for r in _std_rows():
+    for r in rows:
         key = (r[0], r[1])
         col = ALIAS.get(r[4], r[4])
         (have if r[2].strip() else miss).setdefault(key, []).append(col)
     return have, miss
 
 
+def expected_extras():
+    """由檔案推導的「每個分區應補哪些欄」。這就是①的期望值來源。"""
+    _, miss = std_split()
+    sch = schema_cols()
+    out = {}
+    for key, cols in miss.items():
+        base = db._zone_cols_base(*key)
+        if base is None:          # D-1 fail-loud 的分區不在本檔管轄
+            continue
+        want = [c for c in cols
+                if c in sch and c not in NEVER_A_DATA_COL and c not in base]
+        if want:
+            out[key] = want
+    return out
+
+
+def all_zones():
+    have, miss = std_split()
+    return set(list(have) + list(miss))
+
+
 class TestQ1ABatch(unittest.TestCase):
 
-    def test_1a_zone_cols_equal_base_plus_abatch(self):
-        """①-a 每個分區欄清單 ＝ base ＋ 該分區應補的 A 批欄（逐欄逐序）。"""
-        for (seg, zone), extra in db.ZONE_EXTRA_COLS.items():
-            base = db._zone_cols_base(seg, zone)
-            self.assertIsNotNone(base, f'{seg}/{zone}：base 回 None（分區不該是未知的）')
+    def test_1_extra_map_equals_file_derived(self):
+        """① `ZONE_EXTRA_COLS` 必須等於「兩份檔案算出來的那一份」，逐分區逐欄。
+
+        表是靜態寫在 database.py 的（避免後端相依 00_HANDOFF/），
+        但它**沒有自己的意見** —— 與檔案不符即紅。
+        """
+        want = {k: sorted(v) for k, v in expected_extras().items()}
+        got = {k: sorted(v) for k, v in db.ZONE_EXTRA_COLS.items()}
+        self.assertEqual(got, want, 'ZONE_EXTRA_COLS 與標準格式＋schema 推導結果不符')
+
+    def test_1_zone_cols_equal_base_plus_extras(self):
+        """① 每個分區的欄清單 ＝ base ＋ 應補欄（逐欄逐序，不是只比個數）。"""
+        for key, extra in expected_extras().items():
+            base = db._zone_cols_base(*key)
             want = list(base) + [c for c in extra if c not in base]
-            got = db.get_zone_cols(seg, zone)
-            self.assertEqual(got, want, f'{seg}/{zone} 欄清單對不上')
+            self.assertEqual(db.get_zone_cols(*key), want, f'{key} 欄清單對不上')
 
-    def test_1a_added_cell_count_is_33(self):
-        """①-a 本輪實補格數必須恰好 33（A 批 51 − 標準格式沒有的 18）。"""
-        n = 0
-        for (seg, zone), extra in db.ZONE_EXTRA_COLS.items():
-            base = db._zone_cols_base(seg, zone) or []
-            n += len([c for c in extra if c not in base])
-        self.assertEqual(n, 33, f'實補格數 {n} ≠ 33')
-
-    def test_1a_extras_are_supported_by_standard(self):
-        """①-a 補的每一欄都要是標準格式真的列為缺的（不得自己加戲）。"""
-        _, miss = _std_split()
-        for (seg, zone), extra in db.ZONE_EXTRA_COLS.items():
-            allowed = set(miss.get((seg, zone), []))
+    def test_1_nothing_added_beyond_file(self):
+        """① 反向：不得補標準格式沒說缺的欄（擋「自己加戲」）。"""
+        _, miss = std_split()
+        for key, extra in db.ZONE_EXTRA_COLS.items():
+            allowed = set(miss.get(key, []))
             for c in extra:
-                self.assertIn(c, allowed,
-                              f'{seg}/{zone} 補了 {c}，但標準格式沒把它列為缺欄')
+                self.assertIn(c, allowed, f'{key} 補了 {c}，標準格式沒把它列為缺欄')
 
-    def test_1b_residual_gap_is_pinned(self):
-        """①-b 補完後的剩餘缺口 ＝ 釘死的那一份。缺口變大變小都紅。"""
-        _, miss = _std_split()
-        got = {}
-        for key, m in miss.items():
-            cur = db.get_zone_cols(*key)
-            if cur is None:          # D-1 fail-loud 的分區另案，不在本條管轄
+    def test_1_unlisted_zones_untouched(self):
+        """① 推導結果沒點到的分區（例如水蜘蛛），欄清單必須與 base 逐位相同。"""
+        want = expected_extras()
+        for key in all_zones():
+            if key in want:
                 continue
-            left = [c for c in m if c not in cur]
-            if left:
-                got[key] = left
-        self.assertEqual({k: sorted(v) for k, v in got.items()},
-                         {k: sorted(v) for k, v in RESIDUAL.items()},
-                         '剩餘缺口與釘死的清單不符')
+            base = db._zone_cols_base(*key)
+            self.assertEqual(db.get_zone_cols(*key), base, f'{key} 不該被動到')
 
     def test_2_seq_never_a_data_column(self):
-        """② `seq` 一旦出現在任何分區的欄清單就紅（序號＝即時算列序，不落資料欄）。"""
-        have, miss = _std_split()
-        offenders = []
-        for key in set(list(have) + list(miss)):
-            cur = db.get_zone_cols(*key) or []
-            if 'seq' in cur:
-                offenders.append(key)
-        self.assertEqual(offenders, [], f'這些分區把 seq 當成資料欄：{offenders}')
+        """② `seq` 出現在任何分區的欄清單就紅（序號＝即時算列序，不落資料欄）。"""
+        bad = [k for k in all_zones() if 'seq' in (db.get_zone_cols(*k) or [])]
+        self.assertEqual(bad, [], f'這些分區把 seq 當成資料欄：{bad}')
 
-    def test_2_seq_not_in_any_extra_map(self):
-        """② 連 `ZONE_EXTRA_COLS` 都不許出現 seq（擋住「下一棒順手加進去」）。"""
+    def test_2_seq_not_in_extra_map(self):
+        """② 連 `ZONE_EXTRA_COLS` 都不許出現 seq（擋「下一棒順手加進去」）。"""
         for key, extra in db.ZONE_EXTRA_COLS.items():
             self.assertNotIn('seq', extra, f'{key} 的附加欄含 seq')
 
-    def test_frontend_col_meta_covers_every_emitted_col(self):
-        """前端 `COL_META` 少一鍵 ＝ 該欄被 `if(!m) return;` **靜默丟棄**（不報錯、畫面就是沒有）。
-
-        ∴ 後端吐得出來的欄，前端一律要有 meta。這條就是在擋「補了欄但畫面沒有」。
+    def test_residual_is_only_seq_or_missing_from_schema(self):
+        """補完後**剩下沒補的**，每一欄都要能歸到兩個已裁定的理由之一：
+        ①它是 `seq`（不落資料欄）②schema 沒有這一欄（要 ALTER TABLE，屬 Q4）。
+        歸不到 → 紅，代表出現了「沒人裁定過、也沒補」的欄，那才是真缺口。
         """
-        html = open(HTML, 'rb').read().decode('utf-8', 'replace')
+        _, miss = std_split()
+        sch = schema_cols()
+        unexplained = {}
+        for key, cols in miss.items():
+            cur = db.get_zone_cols(*key)
+            if cur is None:
+                continue
+            left = [c for c in cols
+                    if c not in cur and c not in NEVER_A_DATA_COL and c in sch]
+            if left:
+                unexplained[key] = left
+        self.assertEqual(unexplained, {}, f'這些欄沒補、也沒有已裁定的理由：{unexplained}')
+
+    def test_frontend_col_meta_covers_every_emitted_col(self):
+        """前端 `COL_META` 少一鍵 ＝ 該欄被 `if(!m) return;` **靜默丟棄**（不報錯、畫面就是沒有）。"""
+        html = _read(HTML)
         block = html[html.index('const COL_META = {'):]
         block = block[:block.index('\n};')]
         meta_keys = {ln.split(':')[0].strip()
                      for ln in block.splitlines()[1:]
                      if ':' in ln and not ln.strip().startswith('//')}
-        have, miss = _std_split()
         emitted = set()
-        for key in set(list(have) + list(miss)):
+        for key in all_zones():
             emitted.update(db.get_zone_cols(*key) or [])
-        missing = sorted(emitted - meta_keys)
-        self.assertEqual(missing, [], f'COL_META 缺這些鍵，畫面會靜默少欄：{missing}')
+        self.assertEqual(sorted(emitted - meta_keys), [],
+                         'COL_META 缺鍵 → 畫面會靜默少欄')
 
     def test_i18n_has_title_for_every_emitted_col(self):
         """語言表少一鍵 → 表頭渲染成 `⟪col.xxx⟫`（`colTitle()` 的缺鍵形狀）。"""
-        js = open(I18N, 'rb').read().decode('utf-8', 'replace')
-        have, miss = _std_split()
+        js = _read(I18N)
         emitted = set()
-        for key in set(list(have) + list(miss)):
+        for key in all_zones():
             emitted.update(db.get_zone_cols(*key) or [])
-        missing = sorted(c for c in emitted if f"'col.{c}'" not in js)
-        self.assertEqual(missing, [], f'語言表缺這些鍵，表頭會變問號：{missing}')
+        self.assertEqual(sorted(c for c in emitted if f"'col.{c}'" not in js), [],
+                         '語言表缺鍵 → 表頭會變問號')
 
 
 if __name__ == '__main__':

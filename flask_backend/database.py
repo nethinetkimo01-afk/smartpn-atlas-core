@@ -2336,21 +2336,36 @@ def known_zone(segment, zone):
 #     不進資料欄——現況同分區 seq 已重複 1957 組，存欄位等於把錯的鍵固化。
 #   ★附加欄的先後 = 標準格式列出這三欄的相對順序（備註→設備種類→EOLR）。
 #     標準格式沒給它們「欄序」值，∴ **顯示位置屬暫定、待裁**（已列 PENDING_RULINGS）。
+#   ★★2026-08-10 二修（F-158「紅向不准寫死欄數，一律從標準格式算出」）：
+#     本表改為**由檔案機械推導**的結果，判準是一條規則、不是一份人挑的清單：
+#         標準格式列為缺的欄 ∩ schema 有的欄 ∩ 非 seq ∩ 不在 base 裡
+#     ∴ 不再引用 gap 表的「A 批」當範圍 —— gap 表是在沒有基準時點名的，
+#       它**漏列**了 cutting/移印 與 stitching/折边 的 eolr、ATOM 的
+#       `process_name`／`allowance_pct`、裁斷機的 `normal_time`／`allowance_pct`，
+#       而那些全都符合「schema 已有、只改欄清單」的 A 批定義。
+#     ★表仍寫成靜態字面，但**它必須等於推導結果**，由 `test_q1_abatch_cols`
+#       每次跑時重算比對。寫成執行時讀 CSV 會讓後端多一個
+#       `00_HANDOFF/` 檔案的執行期相依（那個目錄不隨後端出貨）。
+#     ★`normal_time` 進裁斷機這一格與 F-024（type A 十欄不含正常時間）有張力，
+#       暫定以 F-147「標準格式＝唯一基準」為準並照推導結果補，已列 PENDING_RULINGS。
 ZONE_EXTRA_COLS = {
     ('assembly',  '成型UV'):   ['remark', 'eolr'],
     ('assembly',  '成型主區'):  ['remark', 'eolr'],
-    ('cutting',   'ATOM'):    ['remark', 'equipment_type', 'eolr'],
+    ('cutting',   'ATOM'):    ['remark', 'process_name', 'allowance_pct',
+                               'equipment_type', 'eolr'],
     ('cutting',   'EMMA'):    ['remark', 'eolr'],
     ('cutting',   'Laser'):   ['remark', 'eolr'],
     ('cutting',   'YINGHUI'): ['remark', 'eolr'],
+    ('cutting',   '移印'):     ['eolr'],
     ('cutting',   '裁斷手工'):  ['remark', 'eolr'],
-    ('cutting',   '裁斷機'):   ['remark', 'eolr'],
+    ('cutting',   '裁斷機'):   ['remark', 'normal_time', 'allowance_pct', 'eolr'],
     ('cutting',   '轉印'):     ['remark', 'eolr'],
     ('stf',       '打粗'):     ['remark', 'eolr'],
     ('stf',       '水洗'):     ['remark', 'eolr'],
     ('stf',       '照射'):     ['remark', 'eolr'],
     ('stf',       '貼底'):     ['remark', 'eolr'],
     ('stitching', '主流'):     ['remark', 'eolr'],
+    ('stitching', '折边'):     ['eolr'],
     ('stitching', '支流'):     ['remark', 'eolr'],
     ('stitching', '電腦針車'):  ['remark', 'eolr'],
 }

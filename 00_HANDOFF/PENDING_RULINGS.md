@@ -858,3 +858,29 @@ clamp_change_time / machine_time / total_machine_time    (stitching/電腦針車
 **Jim 已明令「Q4 整項跳過」,本輪照令跳過,不自行重啟。**
 但「0 欄」這個數字現在是錯的,留著會讓下一棒以為 schema 已經齊了。
 **要中樞裁**:Q4 是否重開(需 ALTER TABLE),或這些欄改列入後續批次。
+
+---
+
+# PR-Q1d · F-158 落地後 A 批從 33 格變 39 格(2026-08-10)
+
+F-158「紅向不准寫死欄數,一律從 `IE_標準格式.csv` 算出」上線後,
+把判準改成一條**規則**(標準格式缺欄 ∩ schema 有 ∩ 非 seq ∩ 不在 base),
+推導結果比原先依 gap 表挑的多 6 格 —— gap 表在沒有基準時**漏列**了:
+
+| 分區 | 漏列的欄 |
+|---|---|
+| cutting/移印 | `eolr` |
+| stitching/折边 | `eolr` |
+| cutting/ATOM | `process_name`、`allowance_pct` |
+| cutting/裁斷機 | `normal_time`、`allowance_pct` |
+
+六格全部符合「schema 已有,只改欄清單」的 A 批定義,已一併補上。
+**這不是擴大範圍,是同一條規則套完整。**
+
+**★要中樞裁(有張力)**:`normal_time` 進 `cutting/裁斷機`。
+F-024 寫「type A 十欄**不含**正常時間」,標準格式(F-147 唯一基準)卻把
+正常時間列為裁斷機的缺欄。暫定以 F-147 為準補上(較新、且被指定為唯一基準),
+但 `row_normal_time()` 目前一律回 `None`,∴ 這一欄在裁斷機會是**手填源頭欄**。
+若中樞裁定 F-024 優先,把該欄從 `ZONE_EXTRA_COLS` 移除即可,測試會自動跟著變
+(判準從檔案算,不是寫死的數字)——但那樣就得同時修標準格式,否則
+`test_residual_is_only_seq_or_missing_from_schema` 會判它是「沒補又沒理由」而轉紅。
