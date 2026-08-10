@@ -898,3 +898,21 @@ F-173(★中樞不能寫 status repo,裁定要靠 code append 才會上網址)�
 
 **Q11~Q17 查證**:存在但只是範圍佔位,屬 C-007c/QA 隊列(應為 QA-11~QA-17),
 無個別定義。詳見 `QUEUE_48H.md` 末段。
+
+## 2026-08-10 · Q3 完成
+
+| 欄 | 值 |
+|---|---|
+| ITEM | Q3 · `model_ie_process` 一律具名查詢 |
+| STATUS | **DONE** |
+| EVIDENCE_SHA | `926ac4a` |
+| NEXT_ITEM | Q4 · 補 80 欄 B 批(含 F-169 欄名收斂,需 ALTER TABLE) |
+| BLOCKED_BY | (無) |
+
+**Q3 實得**:四處接上 `mip_sheet_select()`(必填檢查／存檔回讀／版本衝突／編輯頁取列);
+遷移 seed 為唯一例外,帶裁定註記(欄集由本遷移定義)。
+★守衛抓到真缺口:版本戳還吃 `machine`／`machine_qty`／`process_name_vi`／`process_name_zh`,
+不在任何分區顯示欄裡,少帶會讓併發偵測**安靜失效** → 已把顯示欄∪版本戳欄∪小計鏈欄全部聯集。
+真 DB 實跑:**37 具名欄 / 全表 43 欄**,SQL 取回 3 列,缺欄零。
+紅向:SELECT * 復活 → 3 紅;拿掉例外註記 → 1 紅;還原 7/7 綠。
+回歸:Q1+Q2 守衛 15/15、MIP 12 綠/0 紅、C-007b 24 綠/0 紅、D-1 7 綠/0 紅、leak gate 5/5。
