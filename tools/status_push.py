@@ -63,8 +63,23 @@ STATUS_IN_WORK = os.path.join(WORK_ROOT, '00_HANDOFF', 'STATUS.md')
 #     「複製了卻沒放行」或「放行了卻沒複製」在結構上不可能發生。
 #     ★推之前逐檔預掃過（詞庫 279 key）：六份**全部 ART 0 命中、鞋型詞 0 命中**，
 #       `CURRENT_STATE.md` 亦然 ⇒ 不需代號化。判生死的仍是 leak gate 的 exit code。
-MIRRORED = ('00_FOUNDATION_LOCK.md', 'IE_標準格式.csv', 'QUEUE_48H.md',
-            'IE_開發流程_JIM定版.md', 'PENDING_RULINGS.md', 'CURRENT_STATE.md')
+#   ★2026-08-10 三度追加：編制表六份(Jim)。IE 七檔 + 編制表六檔 ＝ 十三檔。
+#     編制表線與 IE 線是兩條線(worktree 都不同)，但**中樞只有一個**，
+#     它要同時看得到兩邊才排得出順序 —— 這就是「新視窗開場要讀的檔一律推上去」(F-167)。
+#     ★推之前逐檔預掃(詞庫 279 key)：編制表六份**全部 ART 0 命中、鞋型詞 0 命中**
+#       ⇒ 不需代號化。判生死的仍是 leak gate 的 exit code，不是這個預掃。
+MIRRORED = (
+    # 【IE】
+    '00_FOUNDATION_LOCK.md', 'IE_標準格式.csv', 'QUEUE_48H.md',
+    'IE_開發流程_JIM定版.md', 'PENDING_RULINGS.md', 'CURRENT_STATE.md',
+    # 【編制表】
+    'BIANZHI_BLOCKS.md',        # 14 區塊結構（Jim 定，主）
+    'BIANZHI_SPEC.csv',         # 規格 75 欄
+    'BIANZHI_GAP.csv',          # 差異表
+    'BIANZHI_GAP_RULING.csv',   # 19 條預裁
+    'BIANZHI_TEST_SCENARIO.md',  # 七幕期望值
+    'SHARED_SPEC.md',           # IE×編制表共用（233／EOLR／MP／PPH／標時三套算法）
+)
 GATE_PY = os.path.join(WORK_ROOT, 'data_leak_gate.py')
 # status repo 允許出現的東西。多一個檔就中止 —— 「只放狀態，不含程式碼」是這個
 # public repo 的存在前提，靠這行機械守住，不靠記得。

@@ -264,3 +264,32 @@ Q6 系統驗證 / Q7 新手三分鐘 / Q8 零回歸+leak / Q9 斷網無鑰匙雙
 
 ★`QA-9.5` 的編號沿用 `CURRENT_STATE.md` 原寫法(它排在 QA-10 出包之後、QA-11 之前),
 **不改號**——改號會讓既有交接檔對不上(F-159 立此前綴規矩的同一理由)。
+
+---
+
+# 死規則第 8 條 · 再擴充:十三檔(Jim 2026-08-10)
+
+**IE 七檔 + 編制表六檔 = 十三檔。任一有異動,同一輪一併推 status repo。**
+
+| # | 檔 | 線 | 是什麼 |
+|---|---|---|---|
+| 1 | `STATUS.md` | IE | 七行狀態 |
+| 2 | `00_FOUNDATION_LOCK.md` | IE | 唯一權威地基(F-166) |
+| 3 | `IE_標準格式.csv` | IE | 272 欄唯一基準(F-147/F-167) |
+| 4 | `QUEUE_48H.md` | IE | 現行隊列 |
+| 5 | `IE_開發流程_JIM定版.md` | IE | Jim 定的八步流程 |
+| 6 | `PENDING_RULINGS.md` | IE | 待裁事項 |
+| 7 | `CURRENT_STATE.md` | IE | 現況與 QA 隊列進度 |
+| 8 | `BIANZHI_BLOCKS.md` | 編制表 | **14 區塊結構(Jim 定,主)** |
+| 9 | `BIANZHI_SPEC.csv` | 編制表 | 規格 75 欄 |
+| 10 | `BIANZHI_GAP.csv` | 編制表 | 差異表 |
+| 11 | `BIANZHI_GAP_RULING.csv` | 編制表 | 19 條預裁 |
+| 12 | `BIANZHI_TEST_SCENARIO.md` | 編制表 | 七幕期望值 |
+| 13 | `SHARED_SPEC.md` | 共用 | 233／EOLR／MP／PPH／標時三套算法 |
+
+★**為什麼編制表也要上去**:編制表線與 IE 線是兩條線(worktree 都不同),
+但**中樞只有一個**,它要同時看得到兩邊才排得出順序。
+
+**實作**:`tools/status_push.py` 的 `MIRRORED`。`ALLOWED` 由它算出 → **加檔只改一處**。
+**推前一律跑 leak gate 判 exit code**;編制表六份首次納入前已逐檔預掃(詞庫 279 key):
+**全部 ART 0 命中、鞋型詞 0 命中** → 不需代號化。
