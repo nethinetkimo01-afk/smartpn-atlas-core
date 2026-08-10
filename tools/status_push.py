@@ -110,6 +110,20 @@ MIRRORED = (
     '1-2_三角色動線.md',         # F-114 階段 1-2
     'IE_規格書_初稿.md',         # F-114 階段 1-1
     'D-2_IE對帳基準.md',         # D-2 對帳基準本文（原列 MIRRORED_PENDING，已到檔）
+    '2-1_模擬資料集.csv',        # 中樞直推（F-114 階段 2-1）
+    '2-2_期望值與判準.md',       # 中樞直推（F-114 階段 2-2）
+    # ★同一批：中樞在本輪推送進行中又直推三份，`ALLOWED` 當場中止（實得，本輪撞到）。
+    #   照 Jim 同一條規則補登記；不登記的話**任何人都推不了 STATUS**。
+    '1-3_衝擊面.md',             # 中樞直推（F-114 階段 1-3）
+    'B-2_權限矩陣.md',           # 中樞直推
+    '長跑前置確認.md',            # 中樞直推
+    # 【Q7 六份真檔逐格填入】Jim 2026-08-10 指示上架。四份互相支撐，缺一份就看不出
+    #   「那一格為什麼是這個判定」：清單給列與性質、對照給逐格判定、兩份落單清單
+    #   給「兩邊各自多出什麼」。★真值已過 Masker（鞋名／ART 代號化，數值一格不改）。
+    'IE_系統欄位清單.csv',       # 189 列 / 21 分區：分頁|分區|欄位|性質|型別|公式原文|來源參照
+    'IE_真檔填入對照.csv',       # 4326 列 × 六份判定（值／OK／DIFF／FAIL／EMPTY／IN／NOT-IN／未查）
+    'IE_缺欄清單.csv',           # 真檔有、系統沒有（22 筆）
+    'IE_系統多出清單.csv',       # 系統有、六份都沒資料（89 筆）
 )
 
 PROGRESS_SHEET = 'IE_進度總表.md'
@@ -223,8 +237,38 @@ def _restamp_progress_sheet():
         print('✅ ' + PROGRESS_SHEET + ' 來源戳已重寫（' + str(len(parts)) + ' 份實抓）')
 
 
+def _sha_conflicts(a):
+    """回 [(檔名, 本機sha, repo sha, 本機bytes, repo bytes, 本機是否為repo的嚴格前綴)]。
+
+    只比對**兩邊都存在**的檔：repo 沒有的檔是「這一輪新上架」，不是衝突。
+    ★`--accept-local-all` / `--accept-local a,b` 明確放行；沒放行的一律回報成衝突。
+    ★`PROGRESS_SHEET` 由本支每輪重寫，必然不同 → 不納入比對（見呼叫端註解）。
+    """
+    import hashlib
+    ok = set() if not getattr(a, 'accept_local', None) else {
+        s.strip() for s in a.accept_local.split(',') if s.strip()}
+    out = []
+    for name in MIRRORED + MIRRORED_PENDING:
+        if name == PROGRESS_SHEET or name in ok or getattr(a, 'accept_local_all', False):
+            continue
+        src = os.path.join(WORK_ROOT, '00_HANDOFF', name)
+        dst = os.path.join(STATUS_REPO, name)
+        if not os.path.isfile(src) or not os.path.isfile(dst):
+            continue
+        lb, rb = open(src, 'rb').read(), open(dst, 'rb').read()
+        if lb == rb:
+            continue
+        out.append((name, hashlib.sha256(lb).hexdigest(), hashlib.sha256(rb).hexdigest(),
+                    len(lb), len(rb), rb.startswith(lb)))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument('--accept-local', default=None,
+                    help='明確放行這幾個檔以本機版覆蓋 repo 版（逗號分隔）')
+    ap.add_argument('--accept-local-all', action='store_true',
+                    help='放行全部（★慎用：這正是會把中樞直推的新版蓋掉的那條路）')
     ap.add_argument('--now', required=True, help='現在在跑哪一項')
     ap.add_argument('--progress', required=True, help='進度')
     ap.add_argument('--last', required=True, help='上一項實得')
@@ -264,6 +308,27 @@ def main():
 
     # ★F-166（Jim 2026-08-10）：地基同一輪一併推，所有視窗改讀 raw URL。
     #   status repo 是**唯讀鏡像**——真要判斷以 smartpn-core 的版本為準（F-166 末段）。
+    # ★★★複製前先比對 repo 端與本機端 sha256（Jim 2026-08-10 指示）。
+    #   治的是這個形狀：**中樞直推到 repo 的檔，本機 `00_HANDOFF/` 還是舊版**，
+    #   而複製方向是 `00_HANDOFF → repo` ⇒ 下一次推 STATUS 就用舊版蓋掉新版，
+    #   **而且沒有任何一條紅會報**（實得：`中樞快問亂答紀錄_投訴用.md`
+    #   repo 12665B vs 本機 7712B，差一步就把第 12~14 次整段抹掉）。
+    #   ∴ 不一致 → **中止並指名哪個檔**，不得靜默以本機覆蓋。
+    #   要覆蓋必須明講：`--accept-local <檔名,檔名>` 或 `--accept-local-all`。
+    #   ★`PROGRESS_SHEET` 例外：它由 `_restamp_progress_sheet()` 每輪自己重寫，
+    #     本來就必然與 repo 端不同，納入比對會讓這條守衛每次都紅（然後被關掉）。
+    conflicts = _sha_conflicts(a)
+    if conflicts:
+        print('\n❌ repo 端與本機端不一致 —— 中止，不以本機覆蓋：')
+        for name, lsha, rsha, lb, rb, prefix in conflicts:
+            print('   %s' % name)
+            print('       本機 %s (%d B)  repo %s (%d B)' % (lsha[:12], lb, rsha[:12], rb))
+            print('       本機是 repo 的嚴格前綴（＝repo 較新，append-only）：%s' % prefix)
+        print('\n   處置：① repo 較新 → 先把 repo 版取回 00_HANDOFF/ 再推')
+        print('         ② 確定要用本機版覆蓋 → 加 --accept-local %s'
+              % ','.join(c[0] for c in conflicts))
+        raise SystemExit('❌ 因 sha256 不一致而中止（%d 檔）' % len(conflicts))
+
     mirrored_now = list(MIRRORED)
     still_missing = []
     for name in MIRRORED + MIRRORED_PENDING:
