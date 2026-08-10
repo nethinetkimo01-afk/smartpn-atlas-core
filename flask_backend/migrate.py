@@ -1097,6 +1097,53 @@ MIGRATIONS = [
             'DROP TABLE IF EXISTS model_post_op',
         ],
     },
+    {
+        'id': 'M036',
+        'desc': (
+            'Q4 補 80 欄 B 批 ＋ F-169 欄名收斂（Jim 2026-08-10）。'
+            '★前提怎麼變的：Q4 原判「B 批 ＝ 0 格，一次 ALTER TABLE 都不用」，'
+            '那是在「`IE_標準格式.csv` 在本機找不到」時做的。基準到齊後前提垮 → '
+            'F-168 通則「前提被推翻，跳過的裁定自動失效」→ Q4 回隊列。'
+            '★★但**不是十欄，是七欄**：標準格式列為缺、schema 也沒有的共 10 個，'
+            '其中 **3 個是公式欄**（`bobbin_change_time`＝32/雙每次、'
+            '`machine_efficiency`＝3600/機器切割時間、`total_machine_time`＝換線芯+換夾板+機器時間）。'
+            '**衍生欄不落庫**（D-25：落庫就會有人去改它，改了就跟源頭對不上）→ 不建欄，'
+            '由取值鏈讀取時算。∴ 本遷移只加 **7 個手工源頭欄**。'
+            '★F-169：欄名權威 ＝ 標準格式的「欄位名(系統)」→ 備註 `note`、設備種類 `machine_type`。'
+            '**舊欄 `remark`／`equipment_type` 不刪、資料不動**（Jim 定：標為過渡態），'
+            '本遷移把舊欄的值**複製**進新欄，之後讀取一律走新欄名。'
+            '★為什麼是複製不是改名：`ALTER TABLE ... RENAME COLUMN` 在本檔 `FORBIDDEN` 裡，'
+            '而且改名會讓所有還在讀舊名的呼叫端**當場壞掉且是安靜的**（欄不見 → 取值回 None）。'
+            '複製 ＋ 過渡態可以一邊換一邊驗，任何時點兩邊都讀得到。'
+            '★`down` 只還原「複製進去的值」（把新欄清成 NULL）——**欄本身不刪**：'
+            '`DROP COLUMN` 在 `FORBIDDEN` 裡（R2 只加不改），未被讀取的空欄是惰性的。'
+            '這是據實的部分回退，不是「回退成功但沒事做」；要整個退回去只能走備份還原。'),
+        'sql': [
+            # ── B 批 7 個手工源頭欄（性質＝手工，取自 IE_標準格式.csv）──────────────
+            # cutting/ATOM
+            'ALTER TABLE model_ie_process ADD COLUMN machine_speed REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN machine_cut_time REAL',
+            # cutting/裁斷機
+            'ALTER TABLE model_ie_process ADD COLUMN cut_machine_operators REAL',
+            # stitching/電腦針車
+            'ALTER TABLE model_ie_process ADD COLUMN pairs_per_bobbin REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN manual_time REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN clamp_change_time REAL',
+            'ALTER TABLE model_ie_process ADD COLUMN machine_time REAL',
+            # ── F-169 欄名收斂：新欄 ＋ 把舊欄的值搬過來（舊欄留著當過渡態）─────────
+            'ALTER TABLE model_ie_process ADD COLUMN note TEXT',
+            'ALTER TABLE model_ie_process ADD COLUMN machine_type TEXT',
+            'UPDATE model_ie_process SET note = remark '
+            'WHERE note IS NULL AND remark IS NOT NULL',
+            'UPDATE model_ie_process SET machine_type = equipment_type '
+            'WHERE machine_type IS NULL AND equipment_type IS NOT NULL',
+        ],
+        'down': [
+            # 只還原資料，不動欄（DROP COLUMN 是 FORBIDDEN）。舊欄從頭到尾沒被碰過。
+            'UPDATE model_ie_process SET note = NULL',
+            'UPDATE model_ie_process SET machine_type = NULL',
+        ],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────
