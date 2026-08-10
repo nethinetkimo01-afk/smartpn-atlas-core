@@ -880,3 +880,21 @@ D fail-closed --state <不存在的檔>                              → exit 2
 F-170(`normal_time` 進裁斷機轉正式)、F-171(水蜘蛛/裁斷段以標準格式為準,原處置正確)、
 F-172(`中樞交接_20260807.md` 刪除,獨有內容先併入 F-174)、
 F-173(★中樞不能寫 status repo,裁定要靠 code append 才會上網址)。
+
+## 2026-08-10 · Q2 完成
+
+| 欄 | 值 |
+|---|---|
+| ITEM | Q2 · 前端寫死點全部改動態 |
+| STATUS | **DONE** |
+| EVIDENCE_SHA | `06cd9c9` |
+| NEXT_ITEM | Q3 · `database.py` `SELECT *` 改具名欄位 |
+| BLOCKED_BY | (無) |
+
+**Q2 實得**:四個字面常數具名化(`POST_SUB`／`POST_PREFIX`／`SEQ_COL_COUNT`／`ZONE_TAIL_MP`
+＋ `postKeyOf()`),四處 `slice(3)` 收斂成一處;三段註解的過期欄數移除。
+紅向三條各自實跑轉紅(3 紅／3 紅／1 紅),還原後 6/6 綠。
+回歸:Q1 守衛 9/9、C-007b 24 綠/0 紅、D-1 7 綠/0 紅、leak gate 5/5。
+
+**Q11~Q17 查證**:存在但只是範圍佔位,屬 C-007c/QA 隊列(應為 QA-11~QA-17),
+無個別定義。詳見 `QUEUE_48H.md` 末段。
