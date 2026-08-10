@@ -95,7 +95,10 @@ MIRRORED = (
     #   ★兩份可由 `tools/ie_baseline_{extract,anchor}.py` 從真檔重跑產生，
     #     sha256 逐位元相同 ⇒ 鏡像上去的是可重現的基準，不是一次性快照。
     'IE_對帳基準_原始值.csv',      # 檔4：11 分區 / 358 道 / 1351 資料格（數值一格未改）
-    'IE_對帳基準_彙總錨點.csv',    # 段合計＋SUM.C2B／SUM_Stock 實得＋公式原文與自檢
+    'IE_對帳基準_彙總錨點.csv',
+    # 【任務A 看板 + 錯誤紀錄】2026-08-10 已落地
+    'DC_任務列表.md',            # 任務A（資料中心）的任務列表（F-183）
+    '中樞快問亂答紀錄_投訴用.md',  # ★append-only：禁改、禁刪、禁軟化；沿用編號往下寫    # 段合計＋SUM.C2B／SUM_Stock 實得＋公式原文與自檢
 )
 
 PROGRESS_SHEET = 'IE_進度總表.md'
@@ -113,7 +116,9 @@ _STAMP_SOURCES = ('STATUS.md', 'QUEUE_48H.md', 'IE_任務列表.md',
 #   五類搜尋全部 0 命中（Downloads 含子目錄／桌面／D: 四個工作區／全部 zip 逐包／近 30 分鐘落地）
 #   → **尚未交進來**。登記在這裡，檔案一出現就自動納入鏡像，
 #   在那之前每次推送印出「還缺哪幾份」，宣告了卻沒交不會靜靜地被忘掉。
-MIRRORED_PENDING = ('中樞快問亂答紀錄_投訴用.md', 'DC_任務列表.md')
+# ★2026-08-10：上面兩份已落地，移進 MIRRORED。
+#   新宣告：`D-2_IE對帳基準.md`（尚未到檔，00_HANDOFF/ 與 Downloads/ 皆 0 命中）。
+MIRRORED_PENDING = ('D-2_IE對帳基準.md',)
 
 GATE_PY = os.path.join(WORK_ROOT, 'data_leak_gate.py')
 # status repo 允許出現的東西。多一個檔就中止 —— 「只放狀態，不含程式碼」是這個

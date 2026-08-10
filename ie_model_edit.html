@@ -1168,12 +1168,18 @@ async function saveAll(){
   //   不在 SRC_CLASS 裡、也不以 `s-` 開頭），仍由下面的 `takePost()` 專責處理。
   // ★衍生欄一樣不會被收：`derInput()` 給的 class 是 `DER_CLASS[c]||('d-'+c)`，
   //   兩者都不符合上面兩種形狀；而且後端白名單也沒有它們（兩層都關著）。
+  // ★源頭欄 input 的 class 前綴。具名而不是就地寫 `'s-'` 與 `slice(2)`：
+  //   那個 `2` 是**前綴長度**，與 Q2 收掉的 `slice(3)`（`ps-`/`po-`/`pa-`）同一種
+  //   寫死。前綴哪天從 `s-` 改成 `src-`，`slice(2)` 會安靜地切錯一個字元，
+  //   切出來的欄名查無此欄 → 那一格**存不進去而且不報錯**。
+  //   ∴ 一律 `SRC_PREFIX.length`，改前綴只改一處。
+  const SRC_PREFIX = 's-';
   const CLS2COL = {};
   Object.keys(SRC_CLASS).forEach(col=>{ CLS2COL[SRC_CLASS[col]]=col; });
   const colOfInput = el=>{
     const cls=el.className;
     if(CLS2COL[cls]) return CLS2COL[cls];
-    return cls.indexOf('s-')===0 ? cls.slice(2) : null;
+    return cls.indexOf(SRC_PREFIX)===0 ? cls.slice(SRC_PREFIX.length) : null;
   };
   document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
     const z=tr.dataset.zone, seq=parseInt(tr.dataset.seq,10);

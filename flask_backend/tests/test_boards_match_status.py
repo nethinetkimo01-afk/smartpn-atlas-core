@@ -33,7 +33,16 @@ STATUS = os.path.join(H, 'STATUS.md')
 #   ★但「不存在就跳過」本身是個後門，∴ 另有一條斷言：它必須真的在
 #     `MIRRORED_PENDING` 裡才准缺席（見 `test_missing_board_is_really_pending`）。
 _ALL_BOARDS = ('IE_進度總表.md', 'IE_任務列表.md', 'DC_任務列表.md')
-BOARDS = {n: os.path.join(H, n) for n in _ALL_BOARDS if os.path.isfile(os.path.join(H, n))}
+# ★★兩條線的看板**追蹤不同的東西**（F-183）：
+#   任務B（IE）的兩份追 `QUEUE_48H.md` 的 Q 項 → 要對得上 STATUS 的「現在在跑」。
+#   任務A（資料中心）的 `DC_任務列表.md` **沒有 Q 項**，它追的是資料中心自己的工作。
+#   第一版把三份一起要求「標 🔄 的必須是 STATUS 說的 Q7」→ DC 那份沒有任何 Q 項，
+#   實得 `[] != ['Q7']` 當場轉紅。那是**假紅**：DC 板沒錯，是判準套錯了對象。
+#   ∴ 分家：Q 項相關的斷言只套 IE 家族；DC 板另有它自己的斷言。
+_IE_BOARDS = ('IE_進度總表.md', 'IE_任務列表.md')
+_DC_BOARDS = ('DC_任務列表.md',)
+BOARDS = {n: os.path.join(H, n) for n in _IE_BOARDS if os.path.isfile(os.path.join(H, n))}
+DC_BOARDS = {n: os.path.join(H, n) for n in _DC_BOARDS if os.path.isfile(os.path.join(H, n))}
 RULINGS = os.path.join(H, 'PENDING_RULINGS.md')
 
 DONE, RUNNING, TODO = '✅', '🔄', '⬜'
@@ -123,11 +132,31 @@ class TestBoardsMatchStatus(unittest.TestCase):
     def test_boards_agree_with_each_other(self):
         """③ 兩份看板彼此也要一致 —— 兩份都對得上 STATUS 卻互相矛盾是可能的
         （某一份漏列某項時）。指名哪一項、兩邊各是什麼。"""
-        a, b = list(BOARDS)
-        sa, sb = board_states(read(BOARDS[a])), board_states(read(BOARDS[b]))
-        bad = [f'{k}（{a}={sa[k]}、{b}={sb[k]}）'
-               for k in sorted(set(sa) & set(sb)) if sa[k] != sb[k]]
-        self.assertEqual(bad, [], '兩份看板不一致：' + '；'.join(bad))
+        names = list(BOARDS)
+        self.assertGreaterEqual(len(names), 2, 'IE 家族看板少於兩份，這條無從比')
+        bad = []
+        # ★逐對比，不寫死「就兩份」—— 第一版寫 `a, b = list(BOARDS)`，
+        #   DC 板到檔後 BOARDS 變三個元素 → `ValueError: too many values to unpack`。
+        #   測試自己因為多一份檔就爆掉，那不是紅、是壞掉。
+        for i in range(len(names)):
+            for j in range(i + 1, len(names)):
+                a, b = names[i], names[j]
+                sa, sb = board_states(read(BOARDS[a])), board_states(read(BOARDS[b]))
+                bad += [f'{k}（{a}={sa[k]}、{b}={sb[k]}）'
+                        for k in sorted(set(sa) & set(sb)) if sa[k] != sb[k]]
+        self.assertEqual(bad, [], '看板不一致：' + '；'.join(bad))
+
+    def test_dc_board_exists_and_is_not_a_q_board(self):
+        """★任務A 的看板：必須存在（F-183 第 2 點），且**不該**有 IE 的 Q 項。
+
+        它若冒出 Q 項，代表兩條線的內容混在一起了 —— 那正是 F-183 要分開的東西。
+        """
+        self.assertTrue(DC_BOARDS,
+                        'DC_任務列表.md 不在 00_HANDOFF/ —— 任務A 沒有看板可追蹤')
+        for name, path in DC_BOARDS.items():
+            st = board_states(read(path))
+            q = sorted(k for k in st if k.startswith('Q'))
+            self.assertEqual(q, [], f'{name} 出現了 IE 的 Q 項：{q}（兩條線混在一起）')
 
     def test_missing_board_is_really_pending(self):
         """★缺席的看板必須真的在 `MIRRORED_PENDING` 裡。
@@ -140,8 +169,11 @@ class TestBoardsMatchStatus(unittest.TestCase):
             'sp_for_boards', os.path.join(ROOT, 'tools', 'status_push.py'))
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
+        # ★要看**兩個家族的聯集** —— 分家之後只看 `BOARDS`（IE 家族）會把
+        #   已經到檔的 DC 板判成「缺席」，然後說它被刪掉了。實得就踩過一次。
+        present = set(BOARDS) | set(DC_BOARDS)
         for n in _ALL_BOARDS:
-            if n in BOARDS:
+            if n in present:
                 continue
             self.assertIn(n, m.MIRRORED_PENDING,
                           f'{n} 不在 00_HANDOFF/ 也不在 MIRRORED_PENDING —— 它是被刪掉的，不是待交付')
