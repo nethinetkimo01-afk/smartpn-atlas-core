@@ -101,7 +101,11 @@ _STAMP_SOURCES = ('STATUS.md', 'QUEUE_48H.md', 'IE_任務列表.md',
 # ★2026-08-10：兩份都已交進來（`files (14).zip` → `SmartPN_00_HANDOFF_0810_0404.zip`），
 #   已移進 MIRRORED。這個 tuple 留空**不刪**：下次再宣告新檔時直接寫進來即可，
 #   而空 tuple 本身是一句話「目前沒有欠交的檔」。
-MIRRORED_PENDING = ()
+# ★2026-08-10 再宣告一份：`中樞快問亂答紀錄_投訴用.md`（7712 bytes，append-only）。
+#   五類搜尋全部 0 命中（Downloads 含子目錄／桌面／D: 四個工作區／全部 zip 逐包／近 30 分鐘落地）
+#   → **尚未交進來**。登記在這裡，檔案一出現就自動納入鏡像，
+#   在那之前每次推送印出「還缺哪幾份」，宣告了卻沒交不會靜靜地被忘掉。
+MIRRORED_PENDING = ('中樞快問亂答紀錄_投訴用.md',)
 
 GATE_PY = os.path.join(WORK_ROOT, 'data_leak_gate.py')
 # status repo 允許出現的東西。多一個檔就中止 —— 「只放狀態，不含程式碼」是這個
