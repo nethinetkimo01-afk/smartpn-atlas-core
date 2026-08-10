@@ -26,8 +26,14 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 H = os.path.join(ROOT, '00_HANDOFF')
 STATUS = os.path.join(H, 'STATUS.md')
-BOARDS = {'IE_進度總表.md': os.path.join(H, 'IE_進度總表.md'),
-          'IE_任務列表.md': os.path.join(H, 'IE_任務列表.md')}
+# ★F-183：兩條任務線各有一份任務列表。`DC_任務列表.md`（任務A＝資料中心）
+#   **到檔才納入** —— 它還在 `MIRRORED_PENDING`，檔案不存在時把它算進去會讓本檔
+#   永遠紅，而永遠紅的守衛幾天後就會被關掉（同 `test_index_urls_reachable`
+#   對待交付段的處理）。
+#   ★但「不存在就跳過」本身是個後門，∴ 另有一條斷言：它必須真的在
+#     `MIRRORED_PENDING` 裡才准缺席（見 `test_missing_board_is_really_pending`）。
+_ALL_BOARDS = ('IE_進度總表.md', 'IE_任務列表.md', 'DC_任務列表.md')
+BOARDS = {n: os.path.join(H, n) for n in _ALL_BOARDS if os.path.isfile(os.path.join(H, n))}
 RULINGS = os.path.join(H, 'PENDING_RULINGS.md')
 
 DONE, RUNNING, TODO = '✅', '🔄', '⬜'
@@ -122,6 +128,23 @@ class TestBoardsMatchStatus(unittest.TestCase):
         bad = [f'{k}（{a}={sa[k]}、{b}={sb[k]}）'
                for k in sorted(set(sa) & set(sb)) if sa[k] != sb[k]]
         self.assertEqual(bad, [], '兩份看板不一致：' + '；'.join(bad))
+
+    def test_missing_board_is_really_pending(self):
+        """★缺席的看板必須真的在 `MIRRORED_PENDING` 裡。
+
+        少了這條，「檔案不存在就跳過」會變成後門：任何人只要把一份看板刪掉，
+        上面所有斷言就都不管它了 —— 而刪掉一份看板正是最該被擋下來的事。
+        """
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            'sp_for_boards', os.path.join(ROOT, 'tools', 'status_push.py'))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        for n in _ALL_BOARDS:
+            if n in BOARDS:
+                continue
+            self.assertIn(n, m.MIRRORED_PENDING,
+                          f'{n} 不在 00_HANDOFF/ 也不在 MIRRORED_PENDING —— 它是被刪掉的，不是待交付')
 
     def test_no_hardcoded_foundation_ceiling(self):
         """④ 不得寫死地基條目上限（`F-155~F-179` 這種）。條目一直在長。"""
