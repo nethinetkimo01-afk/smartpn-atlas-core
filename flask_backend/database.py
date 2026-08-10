@@ -3341,10 +3341,23 @@ IE_ROW_NUM_SRC = ('qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_c
                   # ★M032：post 工序的**實際人數**（人工可調欄，F-004 第三類）。
                   #   漏收這一組 → 員工在畫面上填得進去、按存檔沒報錯、重載卻不見了
                   #   （＝靜默失敗，F-035 已踩過同一個坑）。
-                  'post_marking_act', 'post_skiving_act', 'post_attach_act',
-                  'post_edge_act', 'post_heat_act', 'post_polish_act')
+                  # ★M037（PR-Q6a）：欄名 `_act` → `_actual`（標準格式為準）。
+                  'post_marking_actual', 'post_skiving_actual', 'post_attach_actual',
+                  'post_edge_actual', 'post_heat_actual', 'post_polish_actual',
+                  # ★★Q4 B 批（M036）的七個手工源頭欄（Jim 2026-08-10 點名先修）。
+                  #   它們在 `COL_META` 是 `k:'src'`（黃底可填），但**先前不在本清單裡** ——
+                  #   ＝ 員工填得進去、按存檔不報錯、重載卻不見了。
+                  #   這正是上面那段註解記過的同一個坑（F-035／M032），只是換一批欄再犯一次。
+                  #   ∴ 補欄這件事有三段，缺一段就是靜默失敗：
+                  #     ① schema（M036）② 畫面欄清單（ZONE_EXTRA_COLS ＋ COL_META ＋ 語言表）
+                  #     ③ **寫入白名單**（本清單）—— ③ 最容易漏，因為前兩段做完畫面就「看起來對了」。
+                  'machine_speed', 'machine_cut_time', 'cut_machine_operators',
+                  'pairs_per_bobbin', 'manual_time', 'clamp_change_time', 'machine_time')
+# ★F-169（M036）：`equipment_type` → `machine_type`、`remark` → `note`。
+#   舊名的欄與資料都還在（過渡態），但**寫入一律走新名** ——
+#   繼續寫舊名 → 畫面讀新名、存檔寫舊名，兩邊永遠對不上，且完全不報錯。
 IE_ROW_TXT_SRC = ('process_name', 'process_name_vi', 'process_name_zh',
-                  'machine', 'equipment_type', 'remark')
+                  'machine', 'machine_type', 'note')
 
 
 def _ie_row_prepare(eolr, segment, zone, standard_time, normal_time,

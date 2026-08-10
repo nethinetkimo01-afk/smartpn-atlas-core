@@ -142,3 +142,55 @@ class TestMachineDerived(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
+
+
+class TestWriteWhitelist(unittest.TestCase):
+    r"""★寫入白名單守衛（Jim 2026-08-10 點名先修）。
+
+    補一個欄有**三段**，缺任一段都是**靜默失敗**：
+      ① schema（`migrate.py`）
+      ② 畫面欄清單（`ZONE_EXTRA_COLS` ＋ `COL_META` ＋ 語言表）
+      ③ **寫入白名單**（`IE_ROW_NUM_SRC`／`IE_ROW_TXT_SRC`）
+    ③ 最容易漏，因為 ①② 做完畫面就「看起來對了」——
+    員工填得進去、按存檔不報錯、重載卻不見了（F-035／M032 已踩過兩次）。
+    """
+
+    def test_every_editable_col_is_writable(self):
+        """★畫面上可填（`COL_META` 的 `k:'src'`）的欄，一律要在寫入白名單裡。
+
+        這條把三段綁在一起：只要有人補了欄、給了輸入格、卻忘了白名單，就紅。
+        """
+        html = read(HTML)
+        block = html[html.index('const COL_META = {'):]
+        block = block[:block.index('\n};')]
+        editable = set()
+        for ln in block.splitlines()[1:]:
+            t = ln.strip()
+            if t.startswith('//') or ':' not in t:
+                continue
+            if "k:'src'" in t:
+                editable.add(t.split(':')[0].strip())
+        writable = set(db.IE_ROW_NUM_SRC) | set(db.IE_ROW_TXT_SRC)
+        # 這幾個由專屬參數走，不經白名單（`_ie_row_prepare` 的具名參數）
+        BY_PARAM = {'standard_time', 'normal_time', 'allowance_pct',
+                    'actual_operators', 'part_name', 'mat_cat'}
+        missing = sorted(editable - writable - BY_PARAM)
+        self.assertEqual(missing, [],
+                         f'這些欄畫面可填但存不進去（靜默失敗）：{missing}')
+
+    def test_whitelist_uses_new_names_only(self):
+        """★白名單不得殘留 F-169／M037 的舊欄名。
+
+        繼續寫舊名 → 畫面讀新名、存檔寫舊名，兩邊永遠對不上，而且完全不報錯。
+        """
+        writable = set(db.IE_ROW_NUM_SRC) | set(db.IE_ROW_TXT_SRC)
+        for old in ('remark', 'equipment_type',
+                    'post_marking_act', 'post_skiving_act', 'post_attach_act',
+                    'post_edge_act', 'post_heat_act', 'post_polish_act'):
+            self.assertNotIn(old, writable, f'白名單仍用舊名 {old}')
+
+    def test_derived_cols_never_writable(self):
+        """★三個公式欄**不得**出現在白名單（可寫 ＝ 人能改掉算出來的值）。"""
+        writable = set(db.IE_ROW_NUM_SRC) | set(db.IE_ROW_TXT_SRC)
+        for c in DERIVED:
+            self.assertNotIn(c, writable, f'衍生欄 {c} 竟然可寫')
