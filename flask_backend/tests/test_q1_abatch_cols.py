@@ -116,10 +116,18 @@ class TestQ1ABatch(unittest.TestCase):
         self.assertEqual(got, want, 'ZONE_EXTRA_COLS 與標準格式＋schema 推導結果不符')
 
     def test_1_zone_cols_equal_base_plus_extras(self):
-        """① 每個分區的欄清單 ＝ base ＋ 應補欄（逐欄逐序，不是只比個數）。"""
+        """① 每個分區的欄清單 ＝ base ＋ schema 補欄 ＋ 公式欄（逐欄逐序）。
+
+        ★公式欄（`ZONE_DERIVED_COLS`）是**另一張表**：它們 schema 永遠不會有，
+          由取值鏈算。兩張表分開，上面那條「∩ schema 有的欄」的斷言才守得住
+          —— 併成一張就只能放寬，而放寬之後「有人把衍生欄 ALTER 進庫」就判不出來。
+        """
         for key, extra in expected_extras().items():
             base = db._zone_cols_base(*key)
-            want = list(base) + [c for c in extra if c not in base]
+            want = list(base)
+            for c in list(extra) + list(db.ZONE_DERIVED_COLS.get(key, ())):
+                if c not in want:
+                    want.append(c)
             self.assertEqual(db.get_zone_cols(*key), want, f'{key} 欄清單對不上')
 
     def test_1_nothing_added_beyond_file(self):
@@ -134,7 +142,7 @@ class TestQ1ABatch(unittest.TestCase):
         """① 推導結果沒點到的分區（例如水蜘蛛），欄清單必須與 base 逐位相同。"""
         want = expected_extras()
         for key in all_zones():
-            if key in want:
+            if key in want or key in db.ZONE_DERIVED_COLS:
                 continue
             base = db._zone_cols_base(*key)
             self.assertEqual(db.get_zone_cols(*key), base, f'{key} 不該被動到')

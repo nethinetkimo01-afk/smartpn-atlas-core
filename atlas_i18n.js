@@ -75,6 +75,10 @@
     'col.manual_time':           { zh: '手工時間', en: 'Manual Time', vi: 'T.gian thủ công' },
     'col.clamp_change_time':     { zh: '換夾板', en: 'Clamp Change', vi: 'Đổi kẹp' },
     'col.machine_time':          { zh: '機器時間', en: 'Machine Time', vi: 'T.gian máy' },
+    // ★三個公式欄（中文取自標準格式「欄位名(中)」，不自己編）
+    'col.bobbin_change_time':    { zh: '換線芯時間', en: 'Bobbin Change Time', vi: 'T.gian đổi suốt' },
+    'col.total_machine_time':    { zh: '總共時間', en: 'Total Machine Time', vi: 'Tổng t.gian máy' },
+    'col.machine_efficiency':    { zh: '機器效率', en: 'Machine Efficiency', vi: 'Hiệu suất máy' },
     'col.seq':               { zh: '#', en: '#', vi: '#' },
     'col.post_std':          { zh: '標時', en: 'Std Time', vi: 'T.gian TC' },
 

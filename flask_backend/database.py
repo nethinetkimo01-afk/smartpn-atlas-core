@@ -2380,6 +2380,36 @@ ZONE_EXTRA_COLS = {
 }
 
 
+# ★★衍生欄（性質＝**公式**）的補欄清單 —— 與上面那張表**刻意分開**。
+#
+#   兩張表的差別是一句話：`ZONE_EXTRA_COLS` 是「schema 有欄、只是沒列進畫面」，
+#   本表是「**schema 永遠不會有這一欄**，值由取值鏈讀取時算」。
+#   ★分開而不是併成一張的理由（不是風格問題）：
+#     `test_q1_abatch_cols` 對 `ZONE_EXTRA_COLS` 的斷言是
+#     「＝ 標準格式列為缺的欄 **∩ schema 有的欄**」。把公式欄塞進去，那條斷言只能放寬
+#     —— 而放寬之後，「有人不小心 ALTER TABLE 把衍生欄建進庫裡」這件事就再也判不出來。
+#     ∴ 公式欄另立一表，兩條斷言各守各的，兩邊都還是機械判準。
+#
+#   ★本表同樣**由檔案機械推導**（F-158 的同一條理由，判準是規則不是清單）：
+#       標準格式列為缺的欄 ∩ 性質＝公式 ∩ **schema 沒有** ∩ 非 seq ∩ 不在 base 裡
+#     由 `test_q6_derive_cols.test_1_derived_map_equals_file_derived` 每次重算比對。
+#   ★`seq` 的性質也是「公式」（列序自動），但它是**渲染層產生的列序、不落資料欄**
+#     （中樞 1-3 裁，`NEVER_A_DATA_COL`）→ 推導規則把它排除，本表不得出現。
+#   ★`cutting/裁斷機` 的 `normal_time` 性質也是公式（`3600/標準刀數/層數*片數/1.1/連刀`），
+#     但它**在 schema 裡**（M036 之前就有）且已由 F-170／F-147 裁定為
+#     裁斷機的**手填源頭欄** → 落在 `ZONE_EXTRA_COLS`，不在本表。
+#     推導規則的「∩ schema 沒有」這一刀就是在守這件事，不靠人記得。
+#
+#   ★M036 為什麼不建這三欄（`migrate.py` 的 M036 `desc` 原文）：
+#     **衍生欄不落庫**（D-25：落庫就會有人去改它，改了就跟源頭對不上）。
+#     ∴ 這三欄從頭到尾只存在於「畫面欄清單」與「取值鏈的輸出」兩處，DB 裡沒有它們。
+ZONE_DERIVED_COLS = {
+    ('cutting',   'ATOM'):    ['machine_efficiency'],
+    ('stitching', '電腦針車'):  ['bobbin_change_time', 'total_machine_time',
+                               'machine_efficiency'],
+}
+
+
 def get_zone_cols(segment, zone):
     """該段該分區實際有哪些欄 ＝ `_zone_cols_base()` ＋ `ZONE_EXTRA_COLS`（Q1 A 批）。
 
@@ -2393,11 +2423,15 @@ def get_zone_cols(segment, zone):
     base = _zone_cols_base(segment, zone)
     if base is None:
         return None
-    extra = ZONE_EXTRA_COLS.get((segment, (zone or '').strip()))
-    if not extra:
-        return base
-    # 已經有的不重複加（例如 stitching/assembly/stf 泛用八欄本來就含 equipment_type）
-    return list(base) + [c for c in extra if c not in base]
+    z = (zone or '').strip()
+    # ★順序：base → schema 補欄 → 公式欄。公式欄排最後而不是插在來源欄旁邊，
+    #   是因為標準格式**沒給這三欄「欄序」**（它們正是「無欄序＝系統缺」那一群），
+    #   ∴ 顯示位置屬暫定、待裁。
+    out = list(base)
+    for c in list(ZONE_EXTRA_COLS.get((segment, z), ())) +             list(ZONE_DERIVED_COLS.get((segment, z), ())):
+        if c not in out:          # 已經有的不重複加
+            out.append(c)
+    return out
 
 
 def _zone_cols_base(segment, zone):
@@ -2654,61 +2688,113 @@ def ie_row_derive(row, eolr, segment=None, zone=None):
         out['theory_operators'] = st / (3600.0 / _coerce_eolr(eolr))
         if st:                       # 非 0 才算；0 或 None 一律留 None（F-105）
             out['production_target'] = 3600.0 / float(st)
-    out.update(machine_derive(row, segment, zone))
+    out.update({'bobbin_change_time': row_bobbin_change_time(row, segment, zone),
+                'total_machine_time': row_total_machine_time(row, segment, zone),
+                'machine_efficiency': row_machine_efficiency(row, segment, zone)})
     return out
 
 
-# ★★Q5 後、Q6 前的追加（Jim 2026-08-10）：三個公式欄的取值鏈。
-#   M036 **刻意不建這三個欄**（衍生欄不落庫，D-25）。但取值鏈不做，
-#   Q6 的 diff 會把它們照成「系統缺這三欄」——**那是假差異**，
-#   而假差異最傷的地方是：它跟真差異長得一模一樣，會逼下一棒去建欄，
-#   一建就違反 D-25，而且從此有人可以手改一個「算出來的」值。∴ 先做掉。
+# ══════════════════════════════════════════════════════════════════════════════
+# 三個公式欄的取值鏈（M036 刻意不建這三欄，D-25 衍生欄不落庫）
 #
-#   公式（Jim 給的原文，逐字對應）：
-#     bobbin_change_time = 32 ÷ 雙每次(`pairs_per_bobbin`)
-#     machine_efficiency = 3600 ÷ 機器切割時間(`machine_cut_time`)      ← cutting/ATOM
-#                        = 3600 ÷ 總共時間(`total_machine_time`)        ← stitching/電腦針車
-#     total_machine_time = 換線芯時間 + 換夾板 + 機器時間
-#                        = bobbin_change_time + clamp_change_time + machine_time
-#   ∴ 鏈是有順序的：pairs_per_bobbin → bobbin_change_time → total_machine_time
-#                    → machine_efficiency。中間斷一節，後面一律 None。
-MACHINE_DERIVED_COLS = ('bobbin_change_time', 'total_machine_time', 'machine_efficiency')
-BOBBIN_CHANGE_NUMERATOR = 32.0      # Jim 給的常數：32 / 雙每次
+#   ★★本段採 **B 線（derive-cols）的實作**（Jim 2026-08-10 兩線收斂裁定：
+#     以 A 線為準，但 B 線有的東西手動挑進來）。逐項對過，B 線有三件 A 線沒有的：
+#     ① `ZONE_DERIVED_COLS` —— 把三欄放進 `get_zone_cols()` 的輸出。
+#        A 線只在取值鏈算、`get_zone_cols` 沒列它們 →**畫面上根本不會出現那三欄**
+#        （實得：ATOM／電腦針車 各 15 欄，三欄都不在）。Q6 的 diff 那時是靠
+#        工具端補算才歸零 —— 等於「帳對上了，畫面沒有」。這是真缺口。
+#     ② **一欄一支函式、依分區分派** —— 與 `row_std()`／`row_normal_time()` 同形狀。
+#        紅向「抽掉任一條公式 → 該欄回 None」要成立，前提是每條公式各有一個
+#        可單獨抽掉的位置；混在一支裡，「抽掉一條」會變成「順手改壞別條」。
+#     ③ 三項缺一即 None 的**證據**：`Change bobbin time`／`Clamp change-over`／
+#        `Machine time`／`Prs/time` 在六份真檔裡都是 20 格，是同時出現的一組。
+#        A 線只論證「補 0 不對」，B 線指得出為什麼。
+#   ★A 線原本的 `machine_derive()` 由本段取代；`ie_row_derive` 改呼叫三支函式。
+# ══════════════════════════════════════════════════════════════════════════════
+
+# 換一次線芯的秒數。★不是「可調參數」，是標準格式公式 `32 / 雙每次` 的分子原文。
+#   具名而不是就地寫 32：紅向②要抽掉的是**這條公式**，具名之後抽掉它是一個明確的動作。
+BOBBIN_CHANGE_SECONDS = 32.0
+
+# 一小時的秒數（機器效率 ＝ 3600 ÷ 時間 ⇒ 每小時做幾次）。
+SECONDS_PER_HOUR = 3600.0
 
 
-def machine_derive(row, segment=None, zone=None):
-    """機器類三個衍生欄。**一律回三個鍵**（值可能是 None），不落庫。
+def _row_num(row, key):
+    """取一格並轉 float（原名 `_num`，挑進 A 線時改名——本檔別處已有一個吃值的區域 `_num`）；空值／非數字一律 `None`（不是 0）。
 
-    ★缺源頭欄 → 回 `None`，**不回 0**：0 在畫面上看起來是個算出來的答案，
-      而它真正的語意是「這一格算不出來」。同 F-105 對生産目標的處置。
-    ★除數為 0 或 None 一律 None，不 raise —— 這是顯示層的值，
-      一格算不出來不該讓整頁掛掉。
+    ★`None` 與 `0` 在這一段是**兩件事**：`None` ＝ 這一格沒填，`0` ＝ 填了零。
+      混成 0 會讓「沒填」在下游長出一個看起來正常的數字（F-105 的同一個坑）。
     """
-    def f(k):
-        v = row.get(k)
-        try:
-            return float(v) if v is not None and v != '' else None
-        except (TypeError, ValueError):
-            return None
+    v = row.get(key)
+    try:
+        return float(v) if v is not None and v != '' else None
+    except (TypeError, ValueError):
+        return None
 
-    def div(num, den):
-        return None if not den else num / den
 
-    bobbin = div(BOBBIN_CHANGE_NUMERATOR, f('pairs_per_bobbin'))
-    parts = [bobbin, f('clamp_change_time'), f('machine_time')]
-    # ★三項**都要有**才算總共時間：少一項就當算不出來。
-    #   把 None 當 0 加起來會得到一個「看起來像總時間」的數，那比空著更糟。
-    total = sum(parts) if all(p is not None for p in parts) else None
-    if zone == 'ATOM':
-        eff = div(3600.0, f('machine_cut_time'))
-    elif zone == '電腦針車':
-        eff = div(3600.0, total)
+def row_bobbin_change_time(row, segment, zone):
+    """換線芯時間 ＝ `32 / 雙每次`（`stitching/電腦針車`；其餘分區回 `None`）。
+
+    ★`雙每次` ＝ `pairs_per_bobbin`（標準格式「雙/每次」，真檔 `Prs/time`）。
+    ★`pairs_per_bobbin` 空或 0 → `None`：**不得除以 0、不得填 0 頂替**（F-105）。
+      填 0 會讓「還沒填雙每次」的列在畫面上長出一個換線芯時間，而那個數字沒有來源。
+    """
+    if (segment, (zone or '').strip()) != ('stitching', '電腦針車'):
+        return None
+    ppb = _row_num(row, 'pairs_per_bobbin')
+    if not ppb:                      # None 或 0 都走這條
+        return None
+    return BOBBIN_CHANGE_SECONDS / ppb
+
+
+def row_total_machine_time(row, segment, zone):
+    """總共時間 ＝ `換線芯時間 + 換夾板 + 機器時間`（`stitching/電腦針車`）。
+
+    ★**三項缺任一即回 `None`**，不把缺項當 0 補。
+      判準不是偏好，是標準格式「真庫列數」那一欄的實得：
+      `Change bobbin time`／`Clamp change-over`／`Machine time`／`Prs/time`
+      在六份真檔裡**都是 20 格** —— 這四欄在真資料裡是**同時出現的一組**。
+      ∴「缺一項」在真資料裡代表那一列還沒填完，不代表那一項是零；
+      補 0 會算出一個偏小的總時間，再經 `3600 ÷ 總時間` 放大成一個偏大的效率，
+      而畫面上完全看不出它是半套資料算出來的。
+    ★`換線芯時間` 取的是**本檔算出來的值**，不是 DB 存值（DB 裡根本沒有這一欄）——
+      ∴ 抽掉 `row_bobbin_change_time` 那條公式，這一欄會跟著回 `None`（紅向②的連鎖）。
+    """
+    if (segment, (zone or '').strip()) != ('stitching', '電腦針車'):
+        return None
+    parts = (row_bobbin_change_time(row, segment, zone),
+             _row_num(row, 'clamp_change_time'),
+             _row_num(row, 'machine_time'))
+    if any(p is None for p in parts):
+        return None
+    return sum(parts)
+
+
+def row_machine_efficiency(row, segment, zone):
+    """機器效率 —— **兩條公式，依分區分派**（標準格式原文）：
+
+      `cutting/ATOM`        ＝ `3600 / 機器切割時間`（`machine_cut_time`）
+      `stitching/電腦針車`   ＝ `3600 / 總共時間`（`row_total_machine_time()`）
+
+    ★兩條**絕不共用一個分母**（F-022 對標準時間的同一條紀律）：
+      ATOM 沒有「總共時間」這一組欄、電腦針車沒有「機器切割時間」——
+      寫成一條再 `or` 起來，會在其中一邊拿另一邊的欄去算，而結果看起來是個正常數字。
+    ★分母 `None` 或 0 → `None`（F-105：不得除以 0、不得填 0 頂替）。
+    """
+    key = (segment, (zone or '').strip())
+    if key == ('cutting', 'ATOM'):
+        denom = _row_num(row, 'machine_cut_time')
+    elif key == ('stitching', '電腦針車'):
+        denom = row_total_machine_time(row, segment, zone)
     else:
-        # 其他分區標準格式沒有這一欄 → 不給值（給了就是憑空多一欄）
-        eff = None
-    return {'bobbin_change_time': bobbin,
-            'total_machine_time': total,
-            'machine_efficiency': eff}
+        return None
+    if not denom:
+        return None
+    return SECONDS_PER_HOUR / denom
+
+
+
 
 
 # ══════════════════════════════════════════════════════════════════════════════

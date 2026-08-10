@@ -67,52 +67,70 @@ class TestMachineDerived(unittest.TestCase):
     # ── 公式本身 ──────────────────────────────────────────────────────────────
     def test_bobbin_change_time(self):
         """32 ÷ 雙每次。"""
-        r = db.machine_derive({'pairs_per_bobbin': 8})
-        self.assertAlmostEqual(r['bobbin_change_time'], 4.0)
+        v = db.row_bobbin_change_time({'pairs_per_bobbin': 8}, 'stitching', '電腦針車')
+        self.assertAlmostEqual(v, 4.0)
 
     def test_total_machine_time_is_sum_of_three(self):
         """換線芯時間 + 換夾板 + 機器時間。"""
-        r = db.machine_derive({'pairs_per_bobbin': 8,       # → 換線芯 4
-                               'clamp_change_time': 3,
-                               'machine_time': 10}, 'stitching', '電腦針車')
-        self.assertAlmostEqual(r['total_machine_time'], 17.0)
+        v = db.row_total_machine_time({'pairs_per_bobbin': 8,   # → 換線芯 4
+                                       'clamp_change_time': 3,
+                                       'machine_time': 10}, 'stitching', '電腦針車')
+        self.assertAlmostEqual(v, 17.0)
 
     def test_machine_efficiency_atom_uses_cut_time(self):
         """ATOM：3600 ÷ 機器切割時間。"""
-        r = db.machine_derive({'machine_cut_time': 12}, 'cutting', 'ATOM')
-        self.assertAlmostEqual(r['machine_efficiency'], 300.0)
+        v = db.row_machine_efficiency({'machine_cut_time': 12}, 'cutting', 'ATOM')
+        self.assertAlmostEqual(v, 300.0)
 
     def test_machine_efficiency_sewing_uses_total(self):
         """電腦針車：3600 ÷ 總共時間（＝上面那條鏈的結果）。"""
-        r = db.machine_derive({'pairs_per_bobbin': 8, 'clamp_change_time': 3,
-                               'machine_time': 10}, 'stitching', '電腦針車')
-        self.assertAlmostEqual(r['machine_efficiency'], 3600.0 / 17.0)
+        v = db.row_machine_efficiency({'pairs_per_bobbin': 8, 'clamp_change_time': 3,
+                                       'machine_time': 10}, 'stitching', '電腦針車')
+        self.assertAlmostEqual(v, 3600.0 / 17.0)
 
     def test_other_zones_get_no_efficiency(self):
         """其他分區標準格式沒有這一欄 → 不給值（給了就是憑空多一欄）。"""
-        r = db.machine_derive({'machine_cut_time': 12}, 'cutting', '裁斷機')
-        self.assertIsNone(r['machine_efficiency'])
+        self.assertIsNone(db.row_machine_efficiency({'machine_cut_time': 12},
+                                                    'cutting', '裁斷機'))
 
     # ── 缺源頭 → None，不是 0 ─────────────────────────────────────────────────
     def test_missing_source_gives_none_not_zero(self):
         """缺源頭欄一律 `None`。0 在畫面上看起來是個算出來的答案，那比空著更糟。"""
-        r = db.machine_derive({}, 'stitching', '電腦針車')
+        out = db.ie_row_derive({}, 60, 'stitching', '電腦針車')
         for c in DERIVED:
-            self.assertIsNone(r[c], f'{c} 在缺源頭時回了 {r[c]!r}')
+            self.assertIsNone(out[c], f'{c} 在缺源頭時回了 {out[c]!r}')
 
     def test_partial_source_does_not_fake_a_total(self):
         """三項少一項 → 總共時間 `None`。把 None 當 0 加會得到一個**看起來像總時間**的數。"""
-        r = db.machine_derive({'pairs_per_bobbin': 8, 'machine_time': 10},
-                              'stitching', '電腦針車')   # 少 clamp_change_time
-        self.assertIsNone(r['total_machine_time'])
-        self.assertIsNone(r['machine_efficiency'], '總時間算不出來，效率也不該有值')
+        row = {'pairs_per_bobbin': 8, 'machine_time': 10}   # 少 clamp_change_time
+        self.assertIsNone(db.row_total_machine_time(row, 'stitching', '電腦針車'))
+        self.assertIsNone(db.row_machine_efficiency(row, 'stitching', '電腦針車'),
+                          '總時間算不出來，效率也不該有值')
 
     def test_zero_divisor_gives_none_not_crash(self):
         """除數為 0 → `None`，且不得 raise（一格算不出來不該讓整頁掛掉）。"""
-        r = db.machine_derive({'pairs_per_bobbin': 0, 'machine_cut_time': 0},
-                              'cutting', 'ATOM')
-        self.assertIsNone(r['bobbin_change_time'])
-        self.assertIsNone(r['machine_efficiency'])
+        row = {'pairs_per_bobbin': 0, 'machine_cut_time': 0}
+        self.assertIsNone(db.row_bobbin_change_time(row, 'stitching', '電腦針車'))
+        self.assertIsNone(db.row_machine_efficiency(row, 'cutting', 'ATOM'))
+
+    def test_derived_cols_appear_in_zone_cols(self):
+        """★三欄必須真的出現在 `get_zone_cols()` 的輸出裡（`ZONE_DERIVED_COLS`）。
+
+        這條就是兩線收斂時抓到的缺口：只在取值鏈算而沒放進欄清單，
+        **畫面上根本不會出現那三欄**，但 Q6 的 diff 靠工具端補算照樣歸零
+        —— 帳對上了，畫面沒有。診斷不出來的綠燈比紅燈危險。
+        """
+        for (seg, zone), cols in db.ZONE_DERIVED_COLS.items():
+            got = db.get_zone_cols(seg, zone) or []
+            for c in cols:
+                self.assertIn(c, got, f'{seg}/{zone} 的欄清單沒有 {c}')
+
+    def test_derived_cols_absent_elsewhere(self):
+        """★沒宣告的分區不得出現這三欄（憑空多一欄，畫面看不出它不該存在）。"""
+        for seg, zone in (('stf', '打粗'), ('cutting', '裁斷機'), ('stitching', '主流')):
+            got = db.get_zone_cols(seg, zone) or []
+            for c in DERIVED:
+                self.assertNotIn(c, got, f'{seg}/{zone} 不該有 {c}')
 
     def test_ie_row_derive_carries_them(self):
         """三個鍵必須從 `ie_row_derive()` 一起出來（呼叫端只認那一個出口）。"""
