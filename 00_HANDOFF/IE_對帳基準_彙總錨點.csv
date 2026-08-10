@@ -1,0 +1,84 @@
+來源分頁,區塊,項目,欄目,值
+SUM.C2B,各段,cutting,實際人數,11.5
+SUM.C2B,各段,cutting,PPH(雙/人/H),5.217391304347826
+SUM.C2B,各段,stitching,實際人數,23.5
+SUM.C2B,各段,stitching,PPH(雙/人/H),2.5531914893617023
+SUM.C2B,各段,assembly,實際人數,23.5
+SUM.C2B,各段,assembly,PPH(雙/人/H),2.5531914893617023
+SUM.C2B,各段,stf,實際人數,16
+SUM.C2B,各段,stf,PPH(雙/人/H),3.75
+SUM.C2B,各段,合計,Total PPH,0.8053691275167785
+SUM.C2B,各段,—,目標產能(原文),60双/H (480双 /8H)
+SUM.C2B,段合計,cutting,段 IE 秒(Tổng thời gian),496.4509049897471
+SUM.C2B,段合計,stitching,段 IE 秒(Tổng thời gian),1184.81
+SUM.C2B,段合計,assembly,段 IE 秒(Tổng thời gian),1153.6799999999998
+SUM.C2B,段合計,stf,段 IE 秒(Tổng thời gian),902.22
+SUM.C2B,段合計,合計,段 IE 秒(Tổng thời gian),3907.9209049897468
+SUM.C2B,部門對照,Cutting + Stitching,MP,91.14
+SUM.C2B,部門對照,Cutting + Stitching,E-PPH,2.045205178845732
+SUM.C2B,部門對照,Cutting + Stitching,實際MP,37
+SUM.C2B,部門對照,Cutting + Stitching,實際PPH,1.6216216216216217
+SUM.C2B,部門對照,Cutting + Stitching,Diff(E-PPH−PPH),-0.42358355722411045
+SUM.C2B,部門對照,Cutting + Stitching,Eff,0.6343115647836678
+SUM.C2B,部門對照,Assembly,MP,61.019999999999996
+SUM.C2B,部門對照,Assembly,E-PPH,3.054736152081285
+SUM.C2B,部門對照,Assembly,實際MP,23.5
+SUM.C2B,部門對照,Assembly,實際PPH,2.5531914893617023
+SUM.C2B,部門對照,Assembly,Diff(E-PPH−PPH),-0.5015446627195828
+SUM.C2B,部門對照,Assembly,Eff,0.6686512647246827
+SUM.C2B,部門對照,Stockfitting,MP,64.42
+SUM.C2B,部門對照,Stockfitting,E-PPH,2.893511331884508
+SUM.C2B,部門對照,Stockfitting,實際MP,16
+SUM.C2B,部門對照,Stockfitting,實際PPH,3.75
+SUM.C2B,部門對照,Stockfitting,Diff(E-PPH−PPH),0.856488668115492
+SUM.C2B,部門對照,Stockfitting,Eff,1.0368025751072962
+SUM.C2B,部門對照,CSA,MP,152.16
+SUM.C2B,部門對照,CSA,E-PPH,1.225026288117771
+SUM.C2B,部門對照,CSA,實際MP,60.5
+SUM.C2B,部門對照,CSA,實際PPH,0.9917355371900827
+SUM.C2B,部門對照,CSA,Diff(E-PPH−PPH),-0.23329075092768825
+SUM.C2B,部門對照,CSA,Eff,0.6476501259177809
+SUM.C2B,註記,—,Labor count,216.6 Operators
+SUM.C2B,註記,—,C2B MP,77.0 Operators
+SUM_Stock,各段,打粗,實際人數,3
+SUM_Stock,各段,打粗,PPH(雙/人/H),63.333333333333336
+SUM_Stock,各段,水洗,實際人數,1
+SUM_Stock,各段,水洗,PPH(雙/人/H),190
+SUM_Stock,各段,照射,實際人數,4
+SUM_Stock,各段,照射,PPH(雙/人/H),47.5
+SUM_Stock,各段,貼底,實際人數,43
+SUM_Stock,各段,貼底,PPH(雙/人/H),4.4186046511627906
+SUM_Stock,各段,合計,Total PPH,3.725490196078431
+SUM_Stock,各段,—,目標產能(原文),190双/H (1520双 /8H)
+SUM_Stock,段合計,打粗,段 IE 秒(Tổng thời gian),63.580000000000005
+SUM_Stock,段合計,水洗,段 IE 秒(Tổng thời gian),8.8
+SUM_Stock,段合計,照射,段 IE 秒(Tổng thời gian),75.9
+SUM_Stock,段合計,貼底,段 IE 秒(Tổng thời gian),753.94
+SUM_Stock,段合計,合計,段 IE 秒(Tổng thời gian),902.22
+SUM_Stock,部門對照,Stockfitting,MP,64.42
+SUM_Stock,部門對照,Stockfitting,E-PPH,2.893511331884508
+SUM_Stock,部門對照,Stockfitting,實際MP,51
+SUM_Stock,部門對照,Stockfitting,實際PPH,3.7254901960784315
+SUM_Stock,部門對照,Stockfitting,Diff(E-PPH−PPH),0.8319788641939234
+SUM_Stock,部門對照,Stockfitting,Eff,1.0300260876882943
+SUM_Stock,註記,—,Labor count,64.4 Operators
+SUM_Stock,註記,—,Stockfitting MP,51.0 Operators
+SUM.C2B,公式原文,O17,合計公式,=D17+G17+J17+M17+J19
+SUM.C2B,公式原文,O17,運算元 D17 快取值,496.4509049897471
+SUM.C2B,公式原文,O17,運算元 G17 快取值,1184.81
+SUM.C2B,公式原文,O17,運算元 J17 快取值,1153.6799999999998
+SUM.C2B,公式原文,O17,運算元 M17 快取值,902.22
+SUM.C2B,公式原文,O17,運算元 J19 快取值,135.36
+SUM.C2B,自檢,O17,公式重算(用同批快取運算元),3872.5209049897467
+SUM.C2B,自檢,O17,該格快取值,3907.9209049897468
+SUM.C2B,自檢,O17,差(快取−重算),35.40000000000009
+SUM.C2B,自檢,O17,判定,★不一致：這份檔改過某格但沒重算，錨點以「該格快取值」為準前請先確認
+SUM_Stock,公式原文,O19,合計公式,=M19+J19+G19+D19
+SUM_Stock,公式原文,O19,運算元 M19 快取值,753.94
+SUM_Stock,公式原文,O19,運算元 J19 快取值,75.9
+SUM_Stock,公式原文,O19,運算元 G19 快取值,8.8
+SUM_Stock,公式原文,O19,運算元 D19 快取值,63.580000000000005
+SUM_Stock,自檢,O19,公式重算(用同批快取運算元),902.22
+SUM_Stock,自檢,O19,該格快取值,902.22
+SUM_Stock,自檢,O19,差(快取−重算),0.0
+SUM_Stock,自檢,O19,判定,一致
