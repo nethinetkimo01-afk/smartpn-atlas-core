@@ -1,1373 +1,1238 @@
 分頁,分區,道序,欄位名(系統),值
-assembly,成型UV,1,actual_operators,實際人數
-assembly,成型UV,1,allowance_pct,寬放率%
-assembly,成型UV,1,normal_time,正常時間 (秒/雙)
-assembly,成型UV,1,note,備注
-assembly,成型UV,1,process_name,流程名稱:
-assembly,成型UV,1,production_target,生产目标
-assembly,成型UV,1,standard_time,標准時間 (秒/雙)
-assembly,成型UV,1,theory_operators,理論人數
-assembly,成型UV,2,actual_operators,1
-assembly,成型UV,2,allowance_pct,10
-assembly,成型UV,2,normal_time,14
-assembly,成型UV,2,process_name,CMEVA quét nước xử lý UV (P-5-2NF)
-assembly,成型UV,2,production_target,233.76623376623374
-assembly,成型UV,2,standard_time,15.400000000000002
-assembly,成型UV,2,theory_operators,0.7973777777777779
-assembly,成型UV,3,process_name,CMEVA擦处理 UV (P-5-2NF)
-assembly,成型UV,4,note,4800
-assembly,成型UV,4,process_name,"Qua hòm sấy (90"")"
-assembly,成型UV,5,process_name,"过烘箱 (90"")"
-assembly,成型UV,6,process_name,"Hòm lạnh (60"")"
-assembly,成型UV,7,process_name,"冷凍箱 (60"")"
-assembly,成型UV,8,allowance_pct,10
-assembly,成型UV,8,normal_time,2
-assembly,成型UV,8,process_name,Thu liệu/Kiểm tra CMEVA+Đóng mộc
-assembly,成型UV,8,production_target,1636.3636363636363
-assembly,成型UV,8,standard_time,2.2
-assembly,成型UV,8,theory_operators,0.11391111111111112
-assembly,成型UV,9,process_name,收料/检查CMEVA+蓋章
-assembly,成型UV,10,note,7200
-assembly,成型UV,10,process_name,"Qua máy phóng xạ (20"")"
-assembly,成型UV,11,process_name,"过照射机 (20"")"
-assembly,成型UV,12,allowance_pct,10
-assembly,成型UV,12,normal_time,2
-assembly,成型UV,12,process_name,Thu liệu
-assembly,成型UV,12,production_target,1636.3636363636363
-assembly,成型UV,12,standard_time,2.2
-assembly,成型UV,12,theory_operators,0.11391111111111112
-assembly,成型UV,13,process_name,收料
-assembly,成型UV,14,process_name,"Mục tiêu sản lượng 1520 đôi/8h (190 đôi/h),Tổng số người biên chế 1 người"
-assembly,成型UV,15,process_name,"目标产量 1520双/8H(190双/1H),总需要编制人数 1人"
-assembly,成型UV,16,process_name,Số máy móc cần dùng : 
-assembly,成型UV,17,process_name,需用机台:
-assembly,成型主區,1,actual_operators,實際人數
-assembly,成型主區,1,allowance_pct,寬放率%
-assembly,成型主區,1,normal_time,正常時間 (秒/雙)
-assembly,成型主區,1,note,備注
-assembly,成型主區,1,process_name,流程名稱:
-assembly,成型主區,1,production_target,生产目标
-assembly,成型主區,1,standard_time,標准時間 (秒/雙)
-assembly,成型主區,1,theory_operators,理論人數
-assembly,成型主區,2,actual_operators,1
-assembly,成型主區,2,allowance_pct,10
-assembly,成型主區,2,normal_time,15
-assembly,成型主區,2,process_name,Xỏ dây khuy
-assembly,成型主區,2,production_target,218.1818181818182
-assembly,成型主區,2,standard_time,16.5
-assembly,成型主區,2,theory_operators,0.275
-assembly,成型主區,3,process_name,穿对扣鞋带
-assembly,成型主區,4,allowance_pct,10
-assembly,成型主區,4,normal_time,15
-assembly,成型主區,4,note,1745.4545454545455
-assembly,成型主區,4,process_name,Hấp ốp gót
-assembly,成型主區,4,production_target,218.1818181818182
-assembly,成型主區,4,standard_time,16.5
-assembly,成型主區,4,theory_operators,0.275
-assembly,成型主區,5,process_name,后蹄料软化
-assembly,成型主區,6,allowance_pct,10
-assembly,成型主區,6,normal_time,18.5
-assembly,成型主區,6,note,1415.2334152334151
-assembly,成型主區,6,process_name,Phun keo dán lót trong cuộn ống 
-assembly,成型主區,6,production_target,176.9041769041769
-assembly,成型主區,6,standard_time,20.35
-assembly,成型主區,6,theory_operators,0.33916666666666667
-assembly,成型主區,7,process_name,喷胶贴领口内里
-assembly,成型主區,8,actual_operators,1
-assembly,成型主區,8,allowance_pct,10
-assembly,成型主區,8,normal_time,19.6
-assembly,成型主區,8,note,1335.8070500927643
-assembly,成型主區,8,process_name,Định hình gót (nóng)
-assembly,成型主區,8,production_target,166.97588126159553
-assembly,成型主區,8,standard_time,21.560000000000002
-assembly,成型主區,8,theory_operators,0.3593333333333334
-assembly,成型主區,9,process_name,后跟热定型
-assembly,成型主區,10,allowance_pct,10
-assembly,成型主區,10,normal_time,28
-assembly,成型主區,10,note,935.064935064935
-assembly,成型主區,10,process_name,Định hình gót (Lạnh)
-assembly,成型主區,10,production_target,116.88311688311687
-assembly,成型主區,10,standard_time,30.800000000000004
-assembly,成型主區,10,theory_operators,0.5133333333333334
-assembly,成型主區,11,process_name,后跟冷定型 
-assembly,成型主區,12,allowance_pct,10
-assembly,成型主區,12,normal_time,18
-assembly,成型主區,12,note,1454.5454545454545
-assembly,成型主區,12,process_name,Là phẳng gót sau
-assembly,成型主區,12,production_target,181.8181818181818
-assembly,成型主區,12,standard_time,19.8
-assembly,成型主區,12,theory_operators,0.33
-assembly,成型主區,13,process_name,后饰捶平
-assembly,成型主區,14,actual_operators,1
-assembly,成型主區,14,allowance_pct,10
-assembly,成型主區,14,normal_time,52
-assembly,成型主區,14,note,503.49650349650346
-assembly,成型主區,14,process_name,May đế giữa
-assembly,成型主區,14,production_target,62.93706293706293
-assembly,成型主區,14,standard_time,57.2
-assembly,成型主區,14,theory_operators,0.9533333333333334
-assembly,成型主區,15,process_name,车拉帮
-assembly,成型主區,16,actual_operators,1
-assembly,成型主區,16,allowance_pct,10
-assembly,成型主區,16,normal_time,10.2
-assembly,成型主區,16,process_name,Phối phom
-assembly,成型主區,16,production_target,320.855614973262
-assembly,成型主區,16,standard_time,11.22
-assembly,成型主區,16,theory_operators,0.187
-assembly,成型主區,17,process_name,配楦
-assembly,成型主區,18,allowance_pct,10
-assembly,成型主區,18,normal_time,27.6
-assembly,成型主區,18,process_name,Lồng phom
-assembly,成型主區,18,production_target,118.57707509881422
-assembly,成型主區,18,standard_time,30.360000000000003
-assembly,成型主區,18,theory_operators,0.506
-assembly,成型主區,19,process_name,入楦
-assembly,成型主區,20,actual_operators,1
-assembly,成型主區,20,allowance_pct,10
-assembly,成型主區,20,normal_time,21
-assembly,成型主區,20,note,1246.7532467532467
-assembly,成型主區,20,process_name,Quét keo lót trong mũi
-assembly,成型主區,20,production_target,155.84415584415584
-assembly,成型主區,20,standard_time,23.1
-assembly,成型主區,20,theory_operators,0.385
-assembly,成型主區,21,process_name,鞋头内里擦胶 
-assembly,成型主區,22,allowance_pct,10
-assembly,成型主區,22,normal_time,20
-assembly,成型主區,22,note,1309.090909090909
-assembly,成型主區,22,process_name,Hấp nóng mũi giày/ Chỉnh lý mặt giày
-assembly,成型主區,22,production_target,163.63636363636363
-assembly,成型主區,22,standard_time,22
-assembly,成型主區,22,theory_operators,0.36666666666666664
-assembly,成型主區,23,process_name,鞋头软化/反鞋羽
-assembly,成型主區,24,actual_operators,1
-assembly,成型主區,24,allowance_pct,10
-assembly,成型主區,24,normal_time,26.2
-assembly,成型主區,24,note,999.3060374739764
-assembly,成型主區,24,process_name,Gò mũi
-assembly,成型主區,24,production_target,124.91325468424705
-assembly,成型主區,24,standard_time,28.82
-assembly,成型主區,24,theory_operators,0.48033333333333333
-assembly,成型主區,25,process_name,前帮
-assembly,成型主區,26,allowance_pct,10
-assembly,成型主區,26,normal_time,26
-assembly,成型主區,26,process_name,Quét keo eo chân gò (U-249F)
-assembly,成型主區,26,production_target,125.87412587412587
-assembly,成型主區,26,standard_time,28.6
-assembly,成型主區,26,theory_operators,0.4766666666666667
-assembly,成型主區,27,process_name,拉腰帮(U-249F)
-assembly,成型主區,28,note,3987.6923076923076
-assembly,成型主區,28,process_name,"Hòm sấy xoay (130"")"
-assembly,成型主區,29,process_name,"旋转烘箱 (130"")"
-assembly,成型主區,30,actual_operators,1
-assembly,成型主區,30,allowance_pct,10
-assembly,成型主區,30,normal_time,30.9
-assembly,成型主區,30,process_name,Kéo eo 
-assembly,成型主區,30,production_target,105.9135039717564
-assembly,成型主區,30,standard_time,33.99
-assembly,成型主區,30,theory_operators,0.5665
-assembly,成型主區,31,process_name,拉腰帮
-assembly,成型主區,32,allowance_pct,10
-assembly,成型主區,32,normal_time,15
-assembly,成型主區,32,process_name,Cột dây khuy
-assembly,成型主區,32,production_target,218.1818181818182
-assembly,成型主區,32,standard_time,16.5
-assembly,成型主區,32,theory_operators,0.275
-assembly,成型主區,33,process_name,绑对扣鞋带 
-assembly,成型主區,34,actual_operators,0.5
-assembly,成型主區,34,allowance_pct,10
-assembly,成型主區,34,normal_time,15
-assembly,成型主區,34,process_name,Vệ sinh keo chân gò
-assembly,成型主區,34,production_target,218.1818181818182
-assembly,成型主區,34,standard_time,16.5
-assembly,成型主區,34,theory_operators,0.275
-assembly,成型主區,35,process_name,除胶帮脚
-assembly,成型主區,36,allowance_pct,10
-assembly,成型主區,36,normal_time,12
-assembly,成型主區,36,note,2181.8181818181815
-assembly,成型主區,36,process_name,Gò gót
-assembly,成型主區,36,production_target,272.7272727272727
-assembly,成型主區,36,standard_time,13.200000000000001
-assembly,成型主區,36,theory_operators,0.22000000000000003
-assembly,成型主區,37,process_name,打后帮
-assembly,成型主區,38,actual_operators,1
-assembly,成型主區,38,allowance_pct,10
-assembly,成型主區,38,normal_time,46.2
-assembly,成型主區,38,note,566.7060212514757
-assembly,成型主區,38,process_name,Vẽ chì viền chân gò
-assembly,成型主區,38,production_target,70.83825265643446
-assembly,成型主區,38,standard_time,50.82000000000001
-assembly,成型主區,38,theory_operators,0.8470000000000001
-assembly,成型主區,39,process_name,鞋面画线
-assembly,成型主區,40,note,1920
-assembly,成型主區,40,process_name,"Hòm sấy nóng (150"")"
-assembly,成型主區,41,process_name,"热定型(150"")"
-assembly,成型主區,42,actual_operators,1
-assembly,成型主區,42,allowance_pct,10
-assembly,成型主區,42,normal_time,50.3
-assembly,成型主區,42,note,520.5132839327671
-assembly,成型主區,42,process_name,Mài thô và xịt bụi mặt giày  (Vị trí mũi+TPU)
-assembly,成型主區,42,production_target,65.06416049159589
-assembly,成型主區,42,standard_time,55.33
-assembly,成型主區,42,theory_operators,0.9221666666666667
-assembly,成型主區,43,process_name,鞋面打磨与吹灰(鞋头+TPU)
-assembly,成型主區,44,actual_operators,1
-assembly,成型主區,44,allowance_pct,10
-assembly,成型主區,44,normal_time,15
-assembly,成型主區,44,process_name,Phối đế+ mặt giày
-assembly,成型主區,44,production_target,218.1818181818182
-assembly,成型主區,44,standard_time,16.5
-assembly,成型主區,44,theory_operators,0.275
-assembly,成型主區,45,process_name,配大底+鞋面
-assembly,成型主區,46,allowance_pct,10
-assembly,成型主區,46,normal_time,18
-assembly,成型主區,46,note,1454.5454545454545
-assembly,成型主區,46,process_name,Rửa chèn đế giữa (233BV V3)
-assembly,成型主區,46,production_target,181.8181818181818
-assembly,成型主區,46,standard_time,19.8
-assembly,成型主區,46,theory_operators,0.33
-assembly,成型主區,47,process_name,中底插入(233BV V3)
-assembly,成型主區,48,allowance_pct,10
-assembly,成型主區,48,normal_time,20
-assembly,成型主區,48,process_name,Quét nước rửa mặt giày (233BV V3) (Vị trí da giả)
-assembly,成型主區,48,production_target,163.63636363636363
-assembly,成型主區,48,standard_time,22
-assembly,成型主區,48,theory_operators,0.36666666666666664
-assembly,成型主區,49,process_name,鞋面入清洗(233BV V3)
-assembly,成型主區,50,note,1600
-assembly,成型主區,50,process_name,Hòm sấy(90'') 
-assembly,成型主區,51,process_name,烘箱(90'')
-assembly,成型主區,52,actual_operators,2
-assembly,成型主區,52,allowance_pct,10
-assembly,成型主區,52,normal_time,22
-assembly,成型主區,52,note,1190.082644628099
-assembly,成型主區,52,process_name,Quét xử lí đế (dây viền đế (317)
-assembly,成型主區,52,production_target,148.76033057851237
-assembly,成型主區,52,standard_time,24.200000000000003
-assembly,成型主區,52,theory_operators,0.4033333333333334
-assembly,成型主區,53,process_name,大底擦处理 (沿条 (317) 
-assembly,成型主區,54,allowance_pct,10
-assembly,成型主區,54,normal_time,48
-assembly,成型主區,54,process_name,Quét xử lý mặt giày (224-2+180-2)
-assembly,成型主區,54,production_target,68.18181818181817
-assembly,成型主區,54,standard_time,52.800000000000004
-assembly,成型主區,54,theory_operators,0.8800000000000001
-assembly,成型主區,55,process_name,鞋面处理(224-2+180-2)
-assembly,成型主區,56,note,1600
-assembly,成型主區,56,process_name,Hòm sấy(90'') 
-assembly,成型主區,57,process_name,烘箱(90'')
-assembly,成型主區,58,actual_operators,實際人數
-assembly,成型主區,58,allowance_pct,寬放率%
-assembly,成型主區,58,normal_time,正常時間 (秒/雙)
-assembly,成型主區,58,note,備注
-assembly,成型主區,58,process_name,流程名稱:
-assembly,成型主區,58,production_target,生产目标
-assembly,成型主區,58,standard_time,標准時間 (秒/雙)
-assembly,成型主區,58,theory_operators,理論人數
-assembly,成型主區,59,actual_operators,2
+assembly,成型UV,1,actual_operators,1
+assembly,成型UV,1,allowance_pct,10
+assembly,成型UV,1,normal_time,14
+assembly,成型UV,1,process_name,CMEVA quét nước xử lý UV (P-5-2NF)
+assembly,成型UV,1,production_target,233.76623376623374
+assembly,成型UV,1,standard_time,15.400000000000002
+assembly,成型UV,1,theory_operators,0.7973777777777779
+assembly,成型UV,2,process_name,CMEVA擦处理 UV (P-5-2NF)
+assembly,成型UV,3,note,4800
+assembly,成型UV,3,process_name,"Qua hòm sấy (90"")"
+assembly,成型UV,4,process_name,"过烘箱 (90"")"
+assembly,成型UV,5,process_name,"Hòm lạnh (60"")"
+assembly,成型UV,6,process_name,"冷凍箱 (60"")"
+assembly,成型UV,7,allowance_pct,10
+assembly,成型UV,7,normal_time,2
+assembly,成型UV,7,process_name,Thu liệu/Kiểm tra CMEVA+Đóng mộc
+assembly,成型UV,7,production_target,1636.3636363636363
+assembly,成型UV,7,standard_time,2.2
+assembly,成型UV,7,theory_operators,0.11391111111111112
+assembly,成型UV,8,process_name,收料/检查CMEVA+蓋章
+assembly,成型UV,9,note,7200
+assembly,成型UV,9,process_name,"Qua máy phóng xạ (20"")"
+assembly,成型UV,10,process_name,"过照射机 (20"")"
+assembly,成型UV,11,allowance_pct,10
+assembly,成型UV,11,normal_time,2
+assembly,成型UV,11,process_name,Thu liệu
+assembly,成型UV,11,production_target,1636.3636363636363
+assembly,成型UV,11,standard_time,2.2
+assembly,成型UV,11,theory_operators,0.11391111111111112
+assembly,成型UV,12,process_name,收料
+assembly,成型UV,13,process_name,"Mục tiêu sản lượng 1520 đôi/8h (190 đôi/h),Tổng số người biên chế 1 người"
+assembly,成型UV,14,process_name,"目标产量 1520双/8H(190双/1H),总需要编制人数 1人"
+assembly,成型UV,15,process_name,Số máy móc cần dùng : 
+assembly,成型UV,16,process_name,需用机台:
+assembly,成型主區,1,actual_operators,1
+assembly,成型主區,1,allowance_pct,10
+assembly,成型主區,1,normal_time,15
+assembly,成型主區,1,process_name,Xỏ dây khuy
+assembly,成型主區,1,production_target,218.1818181818182
+assembly,成型主區,1,standard_time,16.5
+assembly,成型主區,1,theory_operators,0.275
+assembly,成型主區,2,process_name,穿对扣鞋带
+assembly,成型主區,3,allowance_pct,10
+assembly,成型主區,3,normal_time,15
+assembly,成型主區,3,note,1745.4545454545455
+assembly,成型主區,3,process_name,Hấp ốp gót
+assembly,成型主區,3,production_target,218.1818181818182
+assembly,成型主區,3,standard_time,16.5
+assembly,成型主區,3,theory_operators,0.275
+assembly,成型主區,4,process_name,后蹄料软化
+assembly,成型主區,5,allowance_pct,10
+assembly,成型主區,5,normal_time,18.5
+assembly,成型主區,5,note,1415.2334152334151
+assembly,成型主區,5,process_name,Phun keo dán lót trong cuộn ống 
+assembly,成型主區,5,production_target,176.9041769041769
+assembly,成型主區,5,standard_time,20.35
+assembly,成型主區,5,theory_operators,0.33916666666666667
+assembly,成型主區,6,process_name,喷胶贴领口内里
+assembly,成型主區,7,actual_operators,1
+assembly,成型主區,7,allowance_pct,10
+assembly,成型主區,7,normal_time,19.6
+assembly,成型主區,7,note,1335.8070500927643
+assembly,成型主區,7,process_name,Định hình gót (nóng)
+assembly,成型主區,7,production_target,166.97588126159553
+assembly,成型主區,7,standard_time,21.560000000000002
+assembly,成型主區,7,theory_operators,0.3593333333333334
+assembly,成型主區,8,process_name,后跟热定型
+assembly,成型主區,9,allowance_pct,10
+assembly,成型主區,9,normal_time,28
+assembly,成型主區,9,note,935.064935064935
+assembly,成型主區,9,process_name,Định hình gót (Lạnh)
+assembly,成型主區,9,production_target,116.88311688311687
+assembly,成型主區,9,standard_time,30.800000000000004
+assembly,成型主區,9,theory_operators,0.5133333333333334
+assembly,成型主區,10,process_name,后跟冷定型 
+assembly,成型主區,11,allowance_pct,10
+assembly,成型主區,11,normal_time,18
+assembly,成型主區,11,note,1454.5454545454545
+assembly,成型主區,11,process_name,Là phẳng gót sau
+assembly,成型主區,11,production_target,181.8181818181818
+assembly,成型主區,11,standard_time,19.8
+assembly,成型主區,11,theory_operators,0.33
+assembly,成型主區,12,process_name,后饰捶平
+assembly,成型主區,13,actual_operators,1
+assembly,成型主區,13,allowance_pct,10
+assembly,成型主區,13,normal_time,52
+assembly,成型主區,13,note,503.49650349650346
+assembly,成型主區,13,process_name,May đế giữa
+assembly,成型主區,13,production_target,62.93706293706293
+assembly,成型主區,13,standard_time,57.2
+assembly,成型主區,13,theory_operators,0.9533333333333334
+assembly,成型主區,14,process_name,车拉帮
+assembly,成型主區,15,actual_operators,1
+assembly,成型主區,15,allowance_pct,10
+assembly,成型主區,15,normal_time,10.2
+assembly,成型主區,15,process_name,Phối phom
+assembly,成型主區,15,production_target,320.855614973262
+assembly,成型主區,15,standard_time,11.22
+assembly,成型主區,15,theory_operators,0.187
+assembly,成型主區,16,process_name,配楦
+assembly,成型主區,17,allowance_pct,10
+assembly,成型主區,17,normal_time,27.6
+assembly,成型主區,17,process_name,Lồng phom
+assembly,成型主區,17,production_target,118.57707509881422
+assembly,成型主區,17,standard_time,30.360000000000003
+assembly,成型主區,17,theory_operators,0.506
+assembly,成型主區,18,process_name,入楦
+assembly,成型主區,19,actual_operators,1
+assembly,成型主區,19,allowance_pct,10
+assembly,成型主區,19,normal_time,21
+assembly,成型主區,19,note,1246.7532467532467
+assembly,成型主區,19,process_name,Quét keo lót trong mũi
+assembly,成型主區,19,production_target,155.84415584415584
+assembly,成型主區,19,standard_time,23.1
+assembly,成型主區,19,theory_operators,0.385
+assembly,成型主區,20,process_name,鞋头内里擦胶 
+assembly,成型主區,21,allowance_pct,10
+assembly,成型主區,21,normal_time,20
+assembly,成型主區,21,note,1309.090909090909
+assembly,成型主區,21,process_name,Hấp nóng mũi giày/ Chỉnh lý mặt giày
+assembly,成型主區,21,production_target,163.63636363636363
+assembly,成型主區,21,standard_time,22
+assembly,成型主區,21,theory_operators,0.36666666666666664
+assembly,成型主區,22,process_name,鞋头软化/反鞋羽
+assembly,成型主區,23,actual_operators,1
+assembly,成型主區,23,allowance_pct,10
+assembly,成型主區,23,normal_time,26.2
+assembly,成型主區,23,note,999.3060374739764
+assembly,成型主區,23,process_name,Gò mũi
+assembly,成型主區,23,production_target,124.91325468424705
+assembly,成型主區,23,standard_time,28.82
+assembly,成型主區,23,theory_operators,0.48033333333333333
+assembly,成型主區,24,process_name,前帮
+assembly,成型主區,25,allowance_pct,10
+assembly,成型主區,25,normal_time,26
+assembly,成型主區,25,process_name,Quét keo eo chân gò (U-249F)
+assembly,成型主區,25,production_target,125.87412587412587
+assembly,成型主區,25,standard_time,28.6
+assembly,成型主區,25,theory_operators,0.4766666666666667
+assembly,成型主區,26,process_name,拉腰帮(U-249F)
+assembly,成型主區,27,note,3987.6923076923076
+assembly,成型主區,27,process_name,"Hòm sấy xoay (130"")"
+assembly,成型主區,28,process_name,"旋转烘箱 (130"")"
+assembly,成型主區,29,actual_operators,1
+assembly,成型主區,29,allowance_pct,10
+assembly,成型主區,29,normal_time,30.9
+assembly,成型主區,29,process_name,Kéo eo 
+assembly,成型主區,29,production_target,105.9135039717564
+assembly,成型主區,29,standard_time,33.99
+assembly,成型主區,29,theory_operators,0.5665
+assembly,成型主區,30,process_name,拉腰帮
+assembly,成型主區,31,allowance_pct,10
+assembly,成型主區,31,normal_time,15
+assembly,成型主區,31,process_name,Cột dây khuy
+assembly,成型主區,31,production_target,218.1818181818182
+assembly,成型主區,31,standard_time,16.5
+assembly,成型主區,31,theory_operators,0.275
+assembly,成型主區,32,process_name,绑对扣鞋带 
+assembly,成型主區,33,actual_operators,0.5
+assembly,成型主區,33,allowance_pct,10
+assembly,成型主區,33,normal_time,15
+assembly,成型主區,33,process_name,Vệ sinh keo chân gò
+assembly,成型主區,33,production_target,218.1818181818182
+assembly,成型主區,33,standard_time,16.5
+assembly,成型主區,33,theory_operators,0.275
+assembly,成型主區,34,process_name,除胶帮脚
+assembly,成型主區,35,allowance_pct,10
+assembly,成型主區,35,normal_time,12
+assembly,成型主區,35,note,2181.8181818181815
+assembly,成型主區,35,process_name,Gò gót
+assembly,成型主區,35,production_target,272.7272727272727
+assembly,成型主區,35,standard_time,13.200000000000001
+assembly,成型主區,35,theory_operators,0.22000000000000003
+assembly,成型主區,36,process_name,打后帮
+assembly,成型主區,37,actual_operators,1
+assembly,成型主區,37,allowance_pct,10
+assembly,成型主區,37,normal_time,46.2
+assembly,成型主區,37,note,566.7060212514757
+assembly,成型主區,37,process_name,Vẽ chì viền chân gò
+assembly,成型主區,37,production_target,70.83825265643446
+assembly,成型主區,37,standard_time,50.82000000000001
+assembly,成型主區,37,theory_operators,0.8470000000000001
+assembly,成型主區,38,process_name,鞋面画线
+assembly,成型主區,39,note,1920
+assembly,成型主區,39,process_name,"Hòm sấy nóng (150"")"
+assembly,成型主區,40,process_name,"热定型(150"")"
+assembly,成型主區,41,actual_operators,1
+assembly,成型主區,41,allowance_pct,10
+assembly,成型主區,41,normal_time,50.3
+assembly,成型主區,41,note,520.5132839327671
+assembly,成型主區,41,process_name,Mài thô và xịt bụi mặt giày  (Vị trí mũi+TPU)
+assembly,成型主區,41,production_target,65.06416049159589
+assembly,成型主區,41,standard_time,55.33
+assembly,成型主區,41,theory_operators,0.9221666666666667
+assembly,成型主區,42,process_name,鞋面打磨与吹灰(鞋头+TPU)
+assembly,成型主區,43,actual_operators,1
+assembly,成型主區,43,allowance_pct,10
+assembly,成型主區,43,normal_time,15
+assembly,成型主區,43,process_name,Phối đế+ mặt giày
+assembly,成型主區,43,production_target,218.1818181818182
+assembly,成型主區,43,standard_time,16.5
+assembly,成型主區,43,theory_operators,0.275
+assembly,成型主區,44,process_name,配大底+鞋面
+assembly,成型主區,45,allowance_pct,10
+assembly,成型主區,45,normal_time,18
+assembly,成型主區,45,note,1454.5454545454545
+assembly,成型主區,45,process_name,Rửa chèn đế giữa (233BV V3)
+assembly,成型主區,45,production_target,181.8181818181818
+assembly,成型主區,45,standard_time,19.8
+assembly,成型主區,45,theory_operators,0.33
+assembly,成型主區,46,process_name,中底插入(233BV V3)
+assembly,成型主區,47,allowance_pct,10
+assembly,成型主區,47,normal_time,20
+assembly,成型主區,47,process_name,Quét nước rửa mặt giày (233BV V3) (Vị trí da giả)
+assembly,成型主區,47,production_target,163.63636363636363
+assembly,成型主區,47,standard_time,22
+assembly,成型主區,47,theory_operators,0.36666666666666664
+assembly,成型主區,48,process_name,鞋面入清洗(233BV V3)
+assembly,成型主區,49,note,1600
+assembly,成型主區,49,process_name,Hòm sấy(90'') 
+assembly,成型主區,50,process_name,烘箱(90'')
+assembly,成型主區,51,actual_operators,2
+assembly,成型主區,51,allowance_pct,10
+assembly,成型主區,51,normal_time,22
+assembly,成型主區,51,note,1190.082644628099
+assembly,成型主區,51,process_name,Quét xử lí đế (dây viền đế (317)
+assembly,成型主區,51,production_target,148.76033057851237
+assembly,成型主區,51,standard_time,24.200000000000003
+assembly,成型主區,51,theory_operators,0.4033333333333334
+assembly,成型主區,52,process_name,大底擦处理 (沿条 (317) 
+assembly,成型主區,53,allowance_pct,10
+assembly,成型主區,53,normal_time,48
+assembly,成型主區,53,process_name,Quét xử lý mặt giày (224-2+180-2)
+assembly,成型主區,53,production_target,68.18181818181817
+assembly,成型主區,53,standard_time,52.800000000000004
+assembly,成型主區,53,theory_operators,0.8800000000000001
+assembly,成型主區,54,process_name,鞋面处理(224-2+180-2)
+assembly,成型主區,55,note,1600
+assembly,成型主區,55,process_name,Hòm sấy(90'') 
+assembly,成型主區,56,process_name,烘箱(90'')
+assembly,成型主區,57,actual_operators,2
+assembly,成型主區,57,allowance_pct,10
+assembly,成型主區,57,normal_time,23.5
+assembly,成型主區,57,process_name,Quét keo đế ( 6100UL)
+assembly,成型主區,57,production_target,139.26499032882012
+assembly,成型主區,57,standard_time,25.85
+assembly,成型主區,57,theory_operators,0.43083333333333335
+assembly,成型主區,58,process_name,大底擦膠( 6100UL)
 assembly,成型主區,59,allowance_pct,10
-assembly,成型主區,59,normal_time,23.5
-assembly,成型主區,59,process_name,Quét keo đế ( 6100UL)
-assembly,成型主區,59,production_target,139.26499032882012
-assembly,成型主區,59,standard_time,25.85
-assembly,成型主區,59,theory_operators,0.43083333333333335
-assembly,成型主區,60,process_name,大底擦膠( 6100UL)
-assembly,成型主區,61,allowance_pct,10
-assembly,成型主區,61,normal_time,52.3
-assembly,成型主區,61,process_name,Quét keo mặt giày  (W-108L)
-assembly,成型主區,61,production_target,62.57604727968017
-assembly,成型主區,61,standard_time,57.53
-assembly,成型主區,61,theory_operators,0.9588333333333333
-assembly,成型主區,62,process_name,鞋面擦膠 (W-108L)
-assembly,成型主區,63,note,1600
-assembly,成型主區,63,process_name,Hòm sấy (90'') 
-assembly,成型主區,64,process_name,烘箱(90'')
-assembly,成型主區,65,actual_operators,2
+assembly,成型主區,59,normal_time,52.3
+assembly,成型主區,59,process_name,Quét keo mặt giày  (W-108L)
+assembly,成型主區,59,production_target,62.57604727968017
+assembly,成型主區,59,standard_time,57.53
+assembly,成型主區,59,theory_operators,0.9588333333333333
+assembly,成型主區,60,process_name,鞋面擦膠 (W-108L)
+assembly,成型主區,61,note,1600
+assembly,成型主區,61,process_name,Hòm sấy (90'') 
+assembly,成型主區,62,process_name,烘箱(90'')
+assembly,成型主區,63,actual_operators,2
+assembly,成型主區,63,allowance_pct,10
+assembly,成型主區,63,normal_time,102.1
+assembly,成型主區,63,process_name,Dán đế
+assembly,成型主區,63,production_target,32.0541358739204
+assembly,成型主區,63,standard_time,112.31
+assembly,成型主區,63,theory_operators,1.8718333333333335
+assembly,成型主區,64,process_name,貼底
+assembly,成型主區,65,actual_operators,1
 assembly,成型主區,65,allowance_pct,10
-assembly,成型主區,65,normal_time,102.1
-assembly,成型主區,65,process_name,Dán đế
-assembly,成型主區,65,production_target,32.0541358739204
-assembly,成型主區,65,standard_time,112.31
-assembly,成型主區,65,theory_operators,1.8718333333333335
-assembly,成型主區,66,process_name,貼底
-assembly,成型主區,67,actual_operators,1
+assembly,成型主區,65,normal_time,19
+assembly,成型主區,65,note,1377.9904306220094
+assembly,成型主區,65,process_name,Ép xung quanh giày
+assembly,成型主區,65,production_target,172.24880382775117
+assembly,成型主區,65,standard_time,20.900000000000002
+assembly,成型主區,65,theory_operators,0.3483333333333334
+assembly,成型主區,66,process_name,墙式压机
 assembly,成型主區,67,allowance_pct,10
-assembly,成型主區,67,normal_time,19
-assembly,成型主區,67,note,1377.9904306220094
-assembly,成型主區,67,process_name,Ép xung quanh giày
-assembly,成型主區,67,production_target,172.24880382775117
-assembly,成型主區,67,standard_time,20.900000000000002
-assembly,成型主區,67,theory_operators,0.3483333333333334
-assembly,成型主區,68,process_name,墙式压机
-assembly,成型主區,69,allowance_pct,10
-assembly,成型主區,69,normal_time,25
-assembly,成型主區,69,note,1047.272727272727
-assembly,成型主區,69,process_name,Hơ EVA và mũi giày
-assembly,成型主區,69,production_target,130.90909090909088
-assembly,成型主區,69,standard_time,27.500000000000004
-assembly,成型主區,69,theory_operators,0.45833333333333337
-assembly,成型主區,70,process_name,烘EVA&鞋头
-assembly,成型主區,71,note,1440
-assembly,成型主區,71,process_name,Hòm lạnh (360'')
-assembly,成型主區,72,process_name,"冷凍箱(360"")"
-assembly,成型主區,73,actual_operators,1
+assembly,成型主區,67,normal_time,25
+assembly,成型主區,67,note,1047.272727272727
+assembly,成型主區,67,process_name,Hơ EVA và mũi giày
+assembly,成型主區,67,production_target,130.90909090909088
+assembly,成型主區,67,standard_time,27.500000000000004
+assembly,成型主區,67,theory_operators,0.45833333333333337
+assembly,成型主區,68,process_name,烘EVA&鞋头
+assembly,成型主區,69,note,1440
+assembly,成型主區,69,process_name,Hòm lạnh (360'')
+assembly,成型主區,70,process_name,"冷凍箱(360"")"
+assembly,成型主區,71,actual_operators,1
+assembly,成型主區,71,allowance_pct,10
+assembly,成型主區,71,normal_time,20.2
+assembly,成型主區,71,process_name,Tháo dây tháo phom
+assembly,成型主區,71,production_target,162.016201620162
+assembly,成型主區,71,standard_time,22.220000000000002
+assembly,成型主區,71,theory_operators,0.37033333333333335
+assembly,成型主區,72,process_name,拔鞋帶拔楦頭
 assembly,成型主區,73,allowance_pct,10
-assembly,成型主區,73,normal_time,20.2
-assembly,成型主區,73,process_name,Tháo dây tháo phom
-assembly,成型主區,73,production_target,162.016201620162
-assembly,成型主區,73,standard_time,22.220000000000002
-assembly,成型主區,73,theory_operators,0.37033333333333335
-assembly,成型主區,74,process_name,拔鞋帶拔楦頭
+assembly,成型主區,73,normal_time,38
+assembly,成型主區,73,process_name,Gắn đinh (12 đinh)
+assembly,成型主區,73,production_target,86.12440191387559
+assembly,成型主區,73,standard_time,41.800000000000004
+assembly,成型主區,73,theory_operators,0.6966666666666668
+assembly,成型主區,74,process_name,上钉 (12钉)
+assembly,成型主區,75,actual_operators,1
 assembly,成型主區,75,allowance_pct,10
-assembly,成型主區,75,normal_time,38
-assembly,成型主區,75,process_name,Gắn đinh (12 đinh)
-assembly,成型主區,75,production_target,86.12440191387559
-assembly,成型主區,75,standard_time,41.800000000000004
-assembly,成型主區,75,theory_operators,0.6966666666666668
-assembly,成型主區,76,process_name,上钉 (12钉)
-assembly,成型主區,77,actual_operators,1
+assembly,成型主區,75,normal_time,20.8
+assembly,成型主區,75,process_name,Bù keo/ Ấn đế
+assembly,成型主區,75,production_target,157.34265734265733
+assembly,成型主區,75,standard_time,22.880000000000003
+assembly,成型主區,75,theory_operators,0.38133333333333336
+assembly,成型主區,76,process_name,补胶/压大底
 assembly,成型主區,77,allowance_pct,10
-assembly,成型主區,77,normal_time,20.8
-assembly,成型主區,77,process_name,Bù keo/ Ấn đế
-assembly,成型主區,77,production_target,157.34265734265733
-assembly,成型主區,77,standard_time,22.880000000000003
-assembly,成型主區,77,theory_operators,0.38133333333333336
-assembly,成型主區,78,process_name,补胶/压大底
+assembly,成型主區,77,normal_time,16.5
+assembly,成型主區,77,note,1586.776859504132
+assembly,成型主區,77,process_name,Lồng đệm
+assembly,成型主區,77,production_target,198.3471074380165
+assembly,成型主區,77,standard_time,18.150000000000002
+assembly,成型主區,77,theory_operators,0.30250000000000005
+assembly,成型主區,78,process_name,塞鞋垫
+assembly,成型主區,79,actual_operators,2
 assembly,成型主區,79,allowance_pct,10
-assembly,成型主區,79,normal_time,16.5
-assembly,成型主區,79,note,1586.776859504132
-assembly,成型主區,79,process_name,Lồng đệm
-assembly,成型主區,79,production_target,198.3471074380165
-assembly,成型主區,79,standard_time,18.150000000000002
-assembly,成型主區,79,theory_operators,0.30250000000000005
-assembly,成型主區,80,process_name,塞鞋垫
-assembly,成型主區,81,actual_operators,2
+assembly,成型主區,79,normal_time,81.3
+assembly,成型主區,79,process_name,Xỏ dây giày
+assembly,成型主區,79,production_target,40.25494800402549
+assembly,成型主區,79,standard_time,89.43
+assembly,成型主區,79,theory_operators,1.4905000000000002
+assembly,成型主區,80,process_name,穿鞋带
 assembly,成型主區,81,allowance_pct,10
-assembly,成型主區,81,normal_time,81.3
-assembly,成型主區,81,process_name,Xỏ dây giày
-assembly,成型主區,81,production_target,40.25494800402549
-assembly,成型主區,81,standard_time,89.43
-assembly,成型主區,81,theory_operators,1.4905000000000002
-assembly,成型主區,82,process_name,穿鞋带
+assembly,成型主區,81,normal_time,21.2
+assembly,成型主區,81,process_name,Kiểm tra và chỉnh lý giày
+assembly,成型主區,81,production_target,154.3739279588336
+assembly,成型主區,81,standard_time,23.32
+assembly,成型主區,81,theory_operators,0.38866666666666666
+assembly,成型主區,82,process_name,"修鞋,包检"
+assembly,成型主區,83,actual_operators,1
 assembly,成型主區,83,allowance_pct,10
-assembly,成型主區,83,normal_time,21.2
-assembly,成型主區,83,process_name,Kiểm tra và chỉnh lý giày
-assembly,成型主區,83,production_target,154.3739279588336
-assembly,成型主區,83,standard_time,23.32
-assembly,成型主區,83,theory_operators,0.38866666666666666
-assembly,成型主區,84,process_name,"修鞋,包检"
-assembly,成型主區,85,actual_operators,1
+assembly,成型主區,83,normal_time,18.5
+assembly,成型主區,83,process_name,Nhét giấy
+assembly,成型主區,83,production_target,176.9041769041769
+assembly,成型主區,83,standard_time,20.35
+assembly,成型主區,83,theory_operators,0.33916666666666667
+assembly,成型主區,84,process_name,鞋头填充纸
 assembly,成型主區,85,allowance_pct,10
-assembly,成型主區,85,normal_time,18.5
-assembly,成型主區,85,process_name,Nhét giấy
-assembly,成型主區,85,production_target,176.9041769041769
-assembly,成型主區,85,standard_time,20.35
-assembly,成型主區,85,theory_operators,0.33916666666666667
-assembly,成型主區,86,process_name,鞋头填充纸
-assembly,成型主區,87,allowance_pct,10
-assembly,成型主區,87,normal_time,20.9
-assembly,成型主區,87,process_name,Gấp hộp
-assembly,成型主區,87,production_target,156.58982166159197
-assembly,成型主區,87,standard_time,22.990000000000002
-assembly,成型主區,87,theory_operators,0.3831666666666667
-assembly,成型主區,88,process_name,折內盒
-assembly,成型主區,89,actual_operators,1
-assembly,成型主區,89,process_name,Nhện nước
-assembly,成型主區,89,theory_operators,1
-assembly,成型主區,90,process_name,水蜘蛛
-assembly,成型主區,91,process_name,"1.Mục tiêu sản lượng: 60 đôi/H (480 đôi/8H),Tổng số người 24 người "
-assembly,成型主區,92,process_name,"1.目标产能: 60双/H (480双/8H),需编制 24人"
-assembly,成型主區,93,process_name,"Số máy móc cần dùng: Máy hấp gót 1 máy, Máy phun keo 1 máy, Máy định hình gót 2 máy, Máy gò gót 1 máy, Máy máy đế giữa 1 máy ,Máy hấp giày 1 máy, Máy vẽ chì 1 máy,Máy mài thô 1 máy, Máy ép toàn phần 1 máy, Máy hơ 2 máy, Máy lăn keo 1 máy, Gò mũi 1 máy, Máy là phẳng 1 máy."
-assembly,成型主區,94,process_name,"需用机台: 后跟蒸湿机1台,喷胶机1台,打后帮机1台,拉帮机1台,鞋面蒸湿机1台,画线机1台,ARO 磨机1台,墙式压机1台,洪熱机2台,過膠機 1台,前帮机1台,捶平机1台."
-cutting,ATOM,1,actual_operators,"實際
-人數"
-cutting,ATOM,1,allowance_pct,寬放率%
-cutting,ATOM,1,layers_per_cut,层数
-cutting,ATOM,1,machine_cut_time,机器切割时间
-cutting,ATOM,1,machine_efficiency,機器效率 (雙/台/H）
-cutting,ATOM,1,machine_speed,機器速度
-cutting,ATOM,1,machine_type,"Tên máy
-Name of machine
-机器名稱"
-cutting,ATOM,1,note,備注
-cutting,ATOM,1,process_name,流程名稱:
-cutting,ATOM,1,production_target,"生产
-目标 (双/小时)"
-cutting,ATOM,1,standard_time,標准時間 (秒/雙)
-cutting,ATOM,1,theory_operators,"理論
-人數"
-cutting,ATOM,2,actual_operators,1
-cutting,ATOM,2,allowance_pct,12
-cutting,ATOM,2,layers_per_cut,4
-cutting,ATOM,2,machine_cut_time,6.5
-cutting,ATOM,2,machine_efficiency,553.8461538461538
-cutting,ATOM,2,machine_speed,10
-cutting,ATOM,2,machine_type,ATOM
-cutting,ATOM,2,process_name,Thân MTN 
-cutting,ATOM,2,production_target,494.5054945054944
-cutting,ATOM,2,standard_time,7.280000000000001
-cutting,ATOM,2,theory_operators,0.12133333333333335
-cutting,ATOM,3,process_name,鞋羽内外腰
-cutting,ATOM,4,allowance_pct,12
-cutting,ATOM,4,layers_per_cut,4
-cutting,ATOM,4,machine_cut_time,19.02
-cutting,ATOM,4,machine_efficiency,12
-cutting,ATOM,4,machine_speed,10
-cutting,ATOM,4,process_name,Lót trong thân mũi
-cutting,ATOM,4,production_target,168.9950428120775
-cutting,ATOM,4,standard_time,21.302400000000002
-cutting,ATOM,4,theory_operators,0.35504
-cutting,ATOM,5,process_name,鞋头内里
-cutting,ATOM,6,allowance_pct,12
-cutting,ATOM,6,layers_per_cut,2
-cutting,ATOM,6,machine_cut_time,9.375
-cutting,ATOM,6,machine_efficiency,12
-cutting,ATOM,6,machine_speed,10
-cutting,ATOM,6,process_name,Lưỡi gà 
-cutting,ATOM,6,production_target,342.8571428571428
-cutting,ATOM,6,standard_time,10.500000000000002
-cutting,ATOM,6,theory_operators,0.17500000000000002
-cutting,ATOM,7,process_name,鞋舌
-cutting,ATOM,8,allowance_pct,12
-cutting,ATOM,8,layers_per_cut,2
-cutting,ATOM,8,machine_cut_time,11.08
-cutting,ATOM,8,machine_efficiency,12
-cutting,ATOM,8,machine_speed,10
-cutting,ATOM,8,process_name,Bao gót 
-cutting,ATOM,8,production_target,290.0979886539453
-cutting,ATOM,8,standard_time,12.409600000000001
-cutting,ATOM,8,theory_operators,0.2068266666666667
-cutting,ATOM,9,process_name,后蹄片
-cutting,裁斷機,1,allowance_pct,寬放率%
-cutting,裁斷機,1,cut_machine_operators,裁机要求人数
-cutting,裁斷機,1,cut_per_hour,"標准刀数
-(刀/小时)"
-cutting,裁斷機,1,layers_per_cut,层数
-cutting,裁斷機,1,mat_cat,材料类别
-cutting,裁斷機,1,normal_time,正常時間 (秒/雙)
-cutting,裁斷機,1,part_name,部件名称
-cutting,裁斷機,1,qty_per_pair,"片数
-(雙)"
-cutting,裁斷機,1,standard_time,"標准時間
-(秒/雙) "
-cutting,裁斷機,1,theory_operators,理论人数
+assembly,成型主區,85,normal_time,20.9
+assembly,成型主區,85,process_name,Gấp hộp
+assembly,成型主區,85,production_target,156.58982166159197
+assembly,成型主區,85,standard_time,22.990000000000002
+assembly,成型主區,85,theory_operators,0.3831666666666667
+assembly,成型主區,86,process_name,折內盒
+assembly,成型主區,87,actual_operators,1
+assembly,成型主區,87,process_name,Nhện nước
+assembly,成型主區,87,theory_operators,1
+assembly,成型主區,88,process_name,水蜘蛛
+assembly,成型主區,89,process_name,"1.Mục tiêu sản lượng: 60 đôi/H (480 đôi/8H),Tổng số người 24 người "
+assembly,成型主區,90,process_name,"1.目标产能: 60双/H (480双/8H),需编制 24人"
+assembly,成型主區,91,process_name,"Số máy móc cần dùng: Máy hấp gót 1 máy, Máy phun keo 1 máy, Máy định hình gót 2 máy, Máy gò gót 1 máy, Máy máy đế giữa 1 máy ,Máy hấp giày 1 máy, Máy vẽ chì 1 máy,Máy mài thô 1 máy, Máy ép toàn phần 1 máy, Máy hơ 2 máy, Máy lăn keo 1 máy, Gò mũi 1 máy, Máy là phẳng 1 máy."
+assembly,成型主區,92,process_name,"需用机台: 后跟蒸湿机1台,喷胶机1台,打后帮机1台,拉帮机1台,鞋面蒸湿机1台,画线机1台,ARO 磨机1台,墙式压机1台,洪熱机2台,過膠機 1台,前帮机1台,捶平机1台."
+cutting,ATOM,1,actual_operators,1
+cutting,ATOM,1,allowance_pct,12
+cutting,ATOM,1,layers_per_cut,4
+cutting,ATOM,1,machine_cut_time,6.5
+cutting,ATOM,1,machine_efficiency,553.8461538461538
+cutting,ATOM,1,machine_speed,10
+cutting,ATOM,1,machine_type,ATOM
+cutting,ATOM,1,process_name,Thân MTN 
+cutting,ATOM,1,production_target,494.5054945054944
+cutting,ATOM,1,standard_time,7.280000000000001
+cutting,ATOM,1,theory_operators,0.12133333333333335
+cutting,ATOM,2,process_name,鞋羽内外腰
+cutting,ATOM,3,allowance_pct,12
+cutting,ATOM,3,layers_per_cut,4
+cutting,ATOM,3,machine_cut_time,19.02
+cutting,ATOM,3,machine_efficiency,12
+cutting,ATOM,3,machine_speed,10
+cutting,ATOM,3,process_name,Lót trong thân mũi
+cutting,ATOM,3,production_target,168.9950428120775
+cutting,ATOM,3,standard_time,21.302400000000002
+cutting,ATOM,3,theory_operators,0.35504
+cutting,ATOM,4,process_name,鞋头内里
+cutting,ATOM,5,allowance_pct,12
+cutting,ATOM,5,layers_per_cut,2
+cutting,ATOM,5,machine_cut_time,9.375
+cutting,ATOM,5,machine_efficiency,12
+cutting,ATOM,5,machine_speed,10
+cutting,ATOM,5,process_name,Lưỡi gà 
+cutting,ATOM,5,production_target,342.8571428571428
+cutting,ATOM,5,standard_time,10.500000000000002
+cutting,ATOM,5,theory_operators,0.17500000000000002
+cutting,ATOM,6,process_name,鞋舌
+cutting,ATOM,7,allowance_pct,12
+cutting,ATOM,7,layers_per_cut,2
+cutting,ATOM,7,machine_cut_time,11.08
+cutting,ATOM,7,machine_efficiency,12
+cutting,ATOM,7,machine_speed,10
+cutting,ATOM,7,process_name,Bao gót 
+cutting,ATOM,7,production_target,290.0979886539453
+cutting,ATOM,7,standard_time,12.409600000000001
+cutting,ATOM,7,theory_operators,0.2068266666666667
+cutting,ATOM,8,process_name,后蹄片
+cutting,裁斷機,1,allowance_pct,10
+cutting,裁斷機,1,cut_machine_operators,1.5
+cutting,裁斷機,1,cut_per_hour,550
+cutting,裁斷機,1,layers_per_cut,4
+cutting,裁斷機,1,mat_cat,1.2-1.4MM 人造皮 
+cutting,裁斷機,1,normal_time,5.950413223140496
+cutting,裁斷機,1,part_name,Viền cổ MTN 領口内外腰
+cutting,裁斷機,1,qty_per_pair,4
+cutting,裁斷機,1,standard_time,6.545454545454546
+cutting,裁斷機,1,theory_operators,0.11850000000000001
 cutting,裁斷機,2,allowance_pct,10
-cutting,裁斷機,2,cut_machine_operators,1.5
 cutting,裁斷機,2,cut_per_hour,550
 cutting,裁斷機,2,layers_per_cut,4
-cutting,裁斷機,2,mat_cat,1.2-1.4MM 人造皮 
-cutting,裁斷機,2,normal_time,5.950413223140496
-cutting,裁斷機,2,part_name,Viền cổ MTN 領口内外腰
-cutting,裁斷機,2,qty_per_pair,4
-cutting,裁斷機,2,standard_time,6.545454545454546
-cutting,裁斷機,2,theory_operators,0.11850000000000001
+cutting,裁斷機,2,normal_time,2.975206611570248
+cutting,裁斷機,2,part_name,Gót trên 后饰片
+cutting,裁斷機,2,qty_per_pair,2
+cutting,裁斷機,2,standard_time,3.272727272727273
+cutting,裁斷機,2,theory_operators,0.05454545454545455
 cutting,裁斷機,3,allowance_pct,10
 cutting,裁斷機,3,cut_per_hour,550
-cutting,裁斷機,3,layers_per_cut,4
-cutting,裁斷機,3,normal_time,2.975206611570248
-cutting,裁斷機,3,part_name,Gót trên 后饰片
-cutting,裁斷機,3,qty_per_pair,2
-cutting,裁斷機,3,standard_time,3.272727272727273
-cutting,裁斷機,3,theory_operators,0.05454545454545455
+cutting,裁斷機,3,layers_per_cut,6
+cutting,裁斷機,3,mat_cat,0.7-0.9MM 人造反毛皮
+cutting,裁斷機,3,normal_time,3.9669421487603307
+cutting,裁斷機,3,part_name,Lót trong lỗ dây MTN 鞋眼片内外腰内里 
+cutting,裁斷機,3,qty_per_pair,4
+cutting,裁斷機,3,standard_time,4.363636363636364
+cutting,裁斷機,3,theory_operators,0.07272727272727274
 cutting,裁斷機,4,allowance_pct,10
 cutting,裁斷機,4,cut_per_hour,550
 cutting,裁斷機,4,layers_per_cut,6
-cutting,裁斷機,4,mat_cat,0.7-0.9MM 人造反毛皮
-cutting,裁斷機,4,normal_time,3.9669421487603307
-cutting,裁斷機,4,part_name,Lót trong lỗ dây MTN 鞋眼片内外腰内里 
-cutting,裁斷機,4,qty_per_pair,4
-cutting,裁斷機,4,standard_time,4.363636363636364
-cutting,裁斷機,4,theory_operators,0.07272727272727274
+cutting,裁斷機,4,normal_time,1.9834710743801653
+cutting,裁斷機,4,part_name,Lót trong lưỡi gà 鞋舌内里
+cutting,裁斷機,4,qty_per_pair,2
+cutting,裁斷機,4,standard_time,2.181818181818182
+cutting,裁斷機,4,theory_operators,0.03636363636363637
 cutting,裁斷機,5,allowance_pct,10
 cutting,裁斷機,5,cut_per_hour,550
-cutting,裁斷機,5,layers_per_cut,6
-cutting,裁斷機,5,normal_time,1.9834710743801653
-cutting,裁斷機,5,part_name,Lót trong lưỡi gà 鞋舌内里
+cutting,裁斷機,5,layers_per_cut,4
+cutting,裁斷機,5,normal_time,2.975206611570248
+cutting,裁斷機,5,part_name,Lót trong viền cổ 領口内里
 cutting,裁斷機,5,qty_per_pair,2
-cutting,裁斷機,5,standard_time,2.181818181818182
-cutting,裁斷機,5,theory_operators,0.03636363636363637
+cutting,裁斷機,5,standard_time,3.272727272727273
+cutting,裁斷機,5,theory_operators,0.05454545454545455
 cutting,裁斷機,6,allowance_pct,10
-cutting,裁斷機,6,cut_per_hour,550
-cutting,裁斷機,6,layers_per_cut,4
-cutting,裁斷機,6,normal_time,2.975206611570248
-cutting,裁斷機,6,part_name,Lót trong viền cổ 領口内里
+cutting,裁斷機,6,cut_per_hour,420
+cutting,裁斷機,6,layers_per_cut,6
+cutting,裁斷機,6,mat_cat,4MM 不织布+自粘
+cutting,裁斷機,6,normal_time,2.5974025974025974
+cutting,裁斷機,6,part_name,Xốp lưỡi gà 鞋舌泡棉 
 cutting,裁斷機,6,qty_per_pair,2
-cutting,裁斷機,6,standard_time,3.272727272727273
-cutting,裁斷機,6,theory_operators,0.05454545454545455
+cutting,裁斷機,6,standard_time,2.857142857142857
+cutting,裁斷機,6,theory_operators,0.04761904761904762
 cutting,裁斷機,7,allowance_pct,10
 cutting,裁斷機,7,cut_per_hour,420
-cutting,裁斷機,7,layers_per_cut,6
-cutting,裁斷機,7,mat_cat,4MM 不织布+自粘
-cutting,裁斷機,7,normal_time,2.5974025974025974
-cutting,裁斷機,7,part_name,Xốp lưỡi gà 鞋舌泡棉 
+cutting,裁斷機,7,layers_per_cut,4
+cutting,裁斷機,7,mat_cat,10MM 泡棉
+cutting,裁斷機,7,normal_time,3.8961038961038956
+cutting,裁斷機,7,part_name,Xốp viền cổ 领口泡棉
 cutting,裁斷機,7,qty_per_pair,2
-cutting,裁斷機,7,standard_time,2.857142857142857
-cutting,裁斷機,7,theory_operators,0.04761904761904762
+cutting,裁斷機,7,standard_time,4.285714285714286
+cutting,裁斷機,7,theory_operators,0.07142857142857142
 cutting,裁斷機,8,allowance_pct,10
-cutting,裁斷機,8,cut_per_hour,420
-cutting,裁斷機,8,layers_per_cut,4
-cutting,裁斷機,8,mat_cat,10MM 泡棉
-cutting,裁斷機,8,normal_time,3.8961038961038956
-cutting,裁斷機,8,part_name,Xốp viền cổ 领口泡棉
-cutting,裁斷機,8,qty_per_pair,2
-cutting,裁斷機,8,standard_time,4.285714285714286
-cutting,裁斷機,8,theory_operators,0.07142857142857142
+cutting,裁斷機,8,cut_per_hour,380
+cutting,裁斷機,8,layers_per_cut,10
+cutting,裁斷機,8,mat_cat,0.6MM不织布+自粘
+cutting,裁斷機,8,normal_time,1.7224880382775116
+cutting,裁斷機,8,part_name,Gia cố lỗ dây MTN 鞋眼片内外腰
+cutting,裁斷機,8,qty_per_pair,4
+cutting,裁斷機,8,standard_time,1.8947368421052628
+cutting,裁斷機,8,theory_operators,0.03157894736842105
 cutting,裁斷機,9,allowance_pct,10
 cutting,裁斷機,9,cut_per_hour,380
-cutting,裁斷機,9,layers_per_cut,10
-cutting,裁斷機,9,mat_cat,0.6MM不织布+自粘
-cutting,裁斷機,9,normal_time,1.7224880382775116
-cutting,裁斷機,9,part_name,Gia cố lỗ dây MTN 鞋眼片内外腰
+cutting,裁斷機,9,layers_per_cut,6
+cutting,裁斷機,9,mat_cat,1.5MM 不织布
+cutting,裁斷機,9,normal_time,5.741626794258372
+cutting,裁斷機,9,part_name,Gia cố thân giày MTN 鞋羽补强内外腰
 cutting,裁斷機,9,qty_per_pair,4
-cutting,裁斷機,9,standard_time,1.8947368421052628
-cutting,裁斷機,9,theory_operators,0.03157894736842105
+cutting,裁斷機,9,standard_time,6.31578947368421
+cutting,裁斷機,9,theory_operators,0.10526315789473682
 cutting,裁斷機,10,allowance_pct,10
 cutting,裁斷機,10,cut_per_hour,380
-cutting,裁斷機,10,layers_per_cut,6
-cutting,裁斷機,10,mat_cat,1.5MM 不织布
-cutting,裁斷機,10,normal_time,5.741626794258372
-cutting,裁斷機,10,part_name,Gia cố thân giày MTN 鞋羽补强内外腰
-cutting,裁斷機,10,qty_per_pair,4
-cutting,裁斷機,10,standard_time,6.31578947368421
-cutting,裁斷機,10,theory_operators,0.10526315789473682
+cutting,裁斷機,10,layers_per_cut,10
+cutting,裁斷機,10,mat_cat,特多龙布
+cutting,裁斷機,10,normal_time,1.7224880382775116
+cutting,裁斷機,10,part_name,Gia cố mũi 鞋头补强
+cutting,裁斷機,10,qty_per_pair,2
+cutting,裁斷機,10,standard_time,1.8947368421052628
+cutting,裁斷機,10,theory_operators,0.03157894736842105
 cutting,裁斷機,11,allowance_pct,10
 cutting,裁斷機,11,cut_per_hour,380
-cutting,裁斷機,11,layers_per_cut,10
-cutting,裁斷機,11,mat_cat,特多龙布
-cutting,裁斷機,11,normal_time,1.7224880382775116
-cutting,裁斷機,11,part_name,Gia cố mũi 鞋头补强
+cutting,裁斷機,11,layers_per_cut,6
+cutting,裁斷機,11,mat_cat,0.5-0.6MM 热熔胶
+cutting,裁斷機,11,normal_time,2.870813397129186
+cutting,裁斷機,11,part_name,Ốp mũi giày 鞋头胶片
 cutting,裁斷機,11,qty_per_pair,2
-cutting,裁斷機,11,standard_time,1.8947368421052628
-cutting,裁斷機,11,theory_operators,0.03157894736842105
+cutting,裁斷機,11,standard_time,3.157894736842105
+cutting,裁斷機,11,theory_operators,0.05263157894736841
 cutting,裁斷機,12,allowance_pct,10
 cutting,裁斷機,12,cut_per_hour,380
-cutting,裁斷機,12,layers_per_cut,6
-cutting,裁斷機,12,mat_cat,0.5-0.6MM 热熔胶
-cutting,裁斷機,12,normal_time,2.870813397129186
-cutting,裁斷機,12,part_name,Ốp mũi giày 鞋头胶片
+cutting,裁斷機,12,layers_per_cut,2
+cutting,裁斷機,12,mat_cat,1.65-1.95MM  热熔胶
+cutting,裁斷機,12,normal_time,8.612440191387558
+cutting,裁斷機,12,part_name,Ốp gót 后港料
 cutting,裁斷機,12,qty_per_pair,2
-cutting,裁斷機,12,standard_time,3.157894736842105
-cutting,裁斷機,12,theory_operators,0.05263157894736841
+cutting,裁斷機,12,standard_time,9.473684210526315
+cutting,裁斷機,12,theory_operators,0.15789473684210525
 cutting,裁斷機,13,allowance_pct,10
 cutting,裁斷機,13,cut_per_hour,380
-cutting,裁斷機,13,layers_per_cut,2
-cutting,裁斷機,13,mat_cat,1.65-1.95MM  热熔胶
-cutting,裁斷機,13,normal_time,8.612440191387558
-cutting,裁斷機,13,part_name,Ốp gót 后港料
+cutting,裁斷機,13,layers_per_cut,4
+cutting,裁斷機,13,mat_cat,EVA 中底
+cutting,裁斷機,13,normal_time,4.306220095693779
+cutting,裁斷機,13,part_name,Vải đế giữa 中底
 cutting,裁斷機,13,qty_per_pair,2
-cutting,裁斷機,13,standard_time,9.473684210526315
-cutting,裁斷機,13,theory_operators,0.15789473684210525
+cutting,裁斷機,13,standard_time,4.7368421052631575
+cutting,裁斷機,13,theory_operators,0.07894736842105263
 cutting,裁斷機,14,allowance_pct,10
-cutting,裁斷機,14,cut_per_hour,380
-cutting,裁斷機,14,layers_per_cut,4
-cutting,裁斷機,14,mat_cat,EVA 中底
-cutting,裁斷機,14,normal_time,4.306220095693779
-cutting,裁斷機,14,part_name,Vải đế giữa 中底
-cutting,裁斷機,14,qty_per_pair,2
-cutting,裁斷機,14,standard_time,4.7368421052631575
-cutting,裁斷機,14,theory_operators,0.07894736842105263
+cutting,裁斷機,14,cut_machine_operators,1
+cutting,裁斷機,14,cut_per_hour,360
+cutting,裁斷機,14,layers_per_cut,1
+cutting,裁斷機,14,normal_time,36.36363636363636
+cutting,裁斷機,14,part_name,Chặt lại thân 鞋羽 (改刀)
+cutting,裁斷機,14,qty_per_pair,4
+cutting,裁斷機,14,standard_time,40
+cutting,裁斷機,14,theory_operators,0.6666666666666666
 cutting,裁斷機,15,allowance_pct,10
-cutting,裁斷機,15,cut_machine_operators,1
-cutting,裁斷機,15,cut_per_hour,360
+cutting,裁斷機,15,cut_machine_operators,2
+cutting,裁斷機,15,cut_per_hour,EMMA
 cutting,裁斷機,15,layers_per_cut,1
-cutting,裁斷機,15,normal_time,36.36363636363636
-cutting,裁斷機,15,part_name,Chặt lại thân 鞋羽 (改刀)
+cutting,裁斷機,15,mat_cat,1.2-1.4MM 涂料 牛面皮
+cutting,裁斷機,15,normal_time,13.98181818181818
+cutting,裁斷機,15,part_name,Lỗ dây MTN 鞋眼片内外腰
 cutting,裁斷機,15,qty_per_pair,4
-cutting,裁斷機,15,standard_time,40
-cutting,裁斷機,15,theory_operators,0.6666666666666666
+cutting,裁斷機,15,standard_time,24
+cutting,裁斷機,15,theory_operators,0.4
 cutting,裁斷機,16,allowance_pct,10
-cutting,裁斷機,16,cut_machine_operators,2
-cutting,裁斷機,16,cut_per_hour,EMMA
 cutting,裁斷機,16,layers_per_cut,1
-cutting,裁斷機,16,mat_cat,1.2-1.4MM 涂料 牛面皮
-cutting,裁斷機,16,normal_time,13.98181818181818
-cutting,裁斷機,16,part_name,Lỗ dây MTN 鞋眼片内外腰
-cutting,裁斷機,16,qty_per_pair,4
-cutting,裁斷機,16,standard_time,24
-cutting,裁斷機,16,theory_operators,0.4
-cutting,裁斷機,17,allowance_pct,10
-cutting,裁斷機,17,layers_per_cut,1
-cutting,裁斷機,17,normal_time,34.099999999999994
-cutting,裁斷機,17,part_name,Mũi giày 鞋头
-cutting,裁斷機,17,qty_per_pair,2
-cutting,裁斷機,17,standard_time,16.2
-cutting,裁斷機,17,theory_operators,0.26999999999999996
+cutting,裁斷機,16,normal_time,34.099999999999994
+cutting,裁斷機,16,part_name,Mũi giày 鞋头
+cutting,裁斷機,16,qty_per_pair,2
+cutting,裁斷機,16,standard_time,16.2
+cutting,裁斷機,16,theory_operators,0.26999999999999996
+cutting,裁斷機,17,allowance_pct,12
+cutting,裁斷機,17,cut_per_hour,ATOM
+cutting,裁斷機,17,layers_per_cut,4
+cutting,裁斷機,17,mat_cat,1.2-1.4MM 人造皮 
+cutting,裁斷機,17,normal_time,6.348214285714286
+cutting,裁斷機,17,part_name,Thân MTN 鞋羽内外腰 (Dao vòng ngoài)
+cutting,裁斷機,17,qty_per_pair,4
+cutting,裁斷機,17,standard_time,7.11
+cutting,裁斷機,17,theory_operators,0.11850000000000001
 cutting,裁斷機,18,allowance_pct,12
-cutting,裁斷機,18,cut_per_hour,ATOM
-cutting,裁斷機,18,layers_per_cut,4
-cutting,裁斷機,18,mat_cat,1.2-1.4MM 人造皮 
-cutting,裁斷機,18,normal_time,6.348214285714286
-cutting,裁斷機,18,part_name,Thân MTN 鞋羽内外腰 (Dao vòng ngoài)
-cutting,裁斷機,18,qty_per_pair,4
-cutting,裁斷機,18,standard_time,7.11
-cutting,裁斷機,18,theory_operators,0.11850000000000001
+cutting,裁斷機,18,layers_per_cut,2
+cutting,裁斷機,18,normal_time,12.223214285714285
+cutting,裁斷機,18,part_name,Lưỡi gà 鞋舌
+cutting,裁斷機,18,qty_per_pair,2
+cutting,裁斷機,18,standard_time,13.69
+cutting,裁斷機,18,theory_operators,0.22816666666666666
 cutting,裁斷機,19,allowance_pct,12
 cutting,裁斷機,19,layers_per_cut,2
-cutting,裁斷機,19,normal_time,12.223214285714285
-cutting,裁斷機,19,part_name,Lưỡi gà 鞋舌
+cutting,裁斷機,19,normal_time,13.619642857142855
+cutting,裁斷機,19,part_name,Bao gót 后蹄片
 cutting,裁斷機,19,qty_per_pair,2
-cutting,裁斷機,19,standard_time,13.69
-cutting,裁斷機,19,theory_operators,0.22816666666666666
+cutting,裁斷機,19,standard_time,15.254
+cutting,裁斷機,19,theory_operators,0.2542333333333333
 cutting,裁斷機,20,allowance_pct,12
-cutting,裁斷機,20,layers_per_cut,2
-cutting,裁斷機,20,normal_time,13.619642857142855
-cutting,裁斷機,20,part_name,Bao gót 后蹄片
+cutting,裁斷機,20,layers_per_cut,4
+cutting,裁斷機,20,mat_cat,特多龙布
+cutting,裁斷機,20,normal_time,6.110714285714286
+cutting,裁斷機,20,part_name,Lót trong mũi 鞋头内里 
 cutting,裁斷機,20,qty_per_pair,2
-cutting,裁斷機,20,standard_time,15.254
-cutting,裁斷機,20,theory_operators,0.2542333333333333
-cutting,裁斷機,21,allowance_pct,12
-cutting,裁斷機,21,layers_per_cut,4
-cutting,裁斷機,21,mat_cat,特多龙布
-cutting,裁斷機,21,normal_time,6.110714285714286
-cutting,裁斷機,21,part_name,Lót trong mũi 鞋头内里 
-cutting,裁斷機,21,qty_per_pair,2
-cutting,裁斷機,21,standard_time,6.844
-cutting,裁斷機,21,theory_operators,0.11406666666666668
-cutting,裁斷機,22,cut_per_hour,外包裁 
-cutting,裁斷機,22,part_name,Đệm giày 鞋垫
-cutting,裁斷機,23,cut_machine_operators,1
-cutting,裁斷機,23,part_name,Cắt dây giày + tai lưỡi gà 热切鞋带+鞋舌拉带
-cutting,裁斷機,23,standard_time,9
-cutting,裁斷機,23,theory_operators,0.15
-cutting,裁斷機,24,part_name,"Đục lỗ  Thân má trong/ngoài (12 lỗ) (chặt lại) 
+cutting,裁斷機,20,standard_time,6.844
+cutting,裁斷機,20,theory_operators,0.11406666666666668
+cutting,裁斷機,21,cut_per_hour,外包裁 
+cutting,裁斷機,21,part_name,Đệm giày 鞋垫
+cutting,裁斷機,22,cut_machine_operators,1
+cutting,裁斷機,22,part_name,Cắt dây giày + tai lưỡi gà 热切鞋带+鞋舌拉带
+cutting,裁斷機,22,standard_time,9
+cutting,裁斷機,22,theory_operators,0.15
+cutting,裁斷機,23,part_name,"Đục lỗ  Thân má trong/ngoài (12 lỗ) (chặt lại) 
 鞋羽内/外腰冲孔 (12孔) (改刀)"
-cutting,裁斷機,24,standard_time,18
-cutting,裁斷機,24,theory_operators,0.3
-cutting,裁斷機,25,part_name,"Thông lỗ đinh lưỡi gà, lỗ dây MTN, bao gót, Thân MTN 
+cutting,裁斷機,23,standard_time,18
+cutting,裁斷機,23,theory_operators,0.3
+cutting,裁斷機,24,part_name,"Thông lỗ đinh lưỡi gà, lỗ dây MTN, bao gót, Thân MTN 
  鞋舌, 鞋眼片内外腰,后蹄片通钉孔,鞋羽内外腰"
-cutting,裁斷機,25,standard_time,20
-cutting,裁斷機,25,theory_operators,0.3333333333333333
-cutting,裁斷機,26,cut_machine_operators,1
-cutting,裁斷機,26,part_name,Nhện nước 水蜘蛛
-stf,打粗,1,actual_operators,實際人數
-stf,打粗,1,allowance_pct,寬放率%
-stf,打粗,1,normal_time,正常時間 (秒/雙)
-stf,打粗,1,note,備注
-stf,打粗,1,process_name,流程名稱:
-stf,打粗,1,production_target,生产目标
-stf,打粗,1,standard_time,標准時間 (秒/雙)
-stf,打粗,1,theory_operators,理論人數
-stf,打粗,2,actual_operators,3
-stf,打粗,2,allowance_pct,10
-stf,打粗,2,normal_time,45.8
-stf,打粗,2,process_name,Mài thô RB (mũi+gót)
-stf,打粗,2,production_target,71.45692735212386
-stf,打粗,2,standard_time,50.38
-stf,打粗,2,theory_operators,2.6589444444444448
-stf,打粗,3,process_name,RB(鞋头+后跟) 打粗
-stf,打粗,4,allowance_pct,10
-stf,打粗,4,normal_time,12
-stf,打粗,4,process_name,Mài thô CMEVA
-stf,打粗,4,production_target,272.7272727272727
-stf,打粗,4,standard_time,13.200000000000001
-stf,打粗,4,theory_operators,0.6966666666666668
-stf,打粗,5,process_name,CMEVA打粗
-stf,打粗,6,process_name,"Mục tiêu sản lượng 1520 đôi/8h (190 đôi/h),Tổng số người biên chế 3 người"
-stf,打粗,7,process_name,"目标产量 190双/H(1520双/8H),需要编制人数 3人"
-stf,打粗,8,process_name,Số máy móc cần dùng : Máy mài thô 3 máy.
-stf,打粗,9,process_name,需用机台 : 打粗机3台.
-stf,水洗,1,actual_operators,實際人數
-stf,水洗,1,allowance_pct,寬放率%
-stf,水洗,1,normal_time,正常時間 (秒/雙)
-stf,水洗,1,note,備注
-stf,水洗,1,process_name,流程名稱:
-stf,水洗,1,production_target,生产目标
-stf,水洗,1,standard_time,標准時間 (秒/雙)
-stf,水洗,1,theory_operators,理論人數
-stf,水洗,2,actual_operators,0.5
-stf,水洗,2,allowance_pct,10
-stf,水洗,2,normal_time,2
-stf,水洗,2,process_name,Thả liệu
-stf,水洗,2,production_target,1636.3636363636363
-stf,水洗,2,standard_time,2.2
-stf,水洗,2,theory_operators,0.11611111111111112
-stf,水洗,3,process_name,备料
-stf,水洗,4,note,8947.199999999999
-stf,水洗,4,process_name,Máy rửa đế (375'')
-stf,水洗,5,process_name,洗底机 (375'')
-stf,水洗,6,note,4800
-stf,水洗,6,process_name,"Hòm sấy (60"")"
-stf,水洗,7,process_name,"烘箱 (60"")"
-stf,水洗,8,allowance_pct,10
-stf,水洗,8,normal_time,2
-stf,水洗,8,process_name,Thu liệu
-stf,水洗,8,production_target,1636.3636363636363
-stf,水洗,8,standard_time,2.2
-stf,水洗,8,theory_operators,0.11611111111111112
-stf,水洗,9,process_name,收料
-stf,水洗,10,actual_operators,0.5
-stf,水洗,10,allowance_pct,10
-stf,水洗,10,normal_time,2
-stf,水洗,10,process_name,Thả liệu
-stf,水洗,10,production_target,1636.3636363636363
-stf,水洗,10,standard_time,2.2
-stf,水洗,10,theory_operators,0.11611111111111112
-stf,水洗,11,process_name,备料
-stf,水洗,12,note,9340.54054054054
-stf,水洗,12,process_name,"Máy rửa CMEVA (185"")"
-stf,水洗,13,process_name,"水洗机(洗 CMEVA )(185"")"
-stf,水洗,14,note,13521.12676056338
-stf,水洗,14,process_name,"Hòm sấy (213"")"
-stf,水洗,15,process_name,"烘箱(213"")"
-stf,水洗,16,allowance_pct,10
-stf,水洗,16,normal_time,2
-stf,水洗,16,process_name,Thu liệu
-stf,水洗,16,production_target,1636.3636363636363
-stf,水洗,16,standard_time,2.2
-stf,水洗,16,theory_operators,0.11611111111111112
-stf,水洗,17,process_name,收料
-stf,水洗,18,process_name,"Mục tiêu sản lượng 1520 đôi/8h (190 đôi/h),Tổng số người biên chế 1 người"
-stf,水洗,19,process_name,目标产量 1520双/8H(190双/H) 总需要编制人数1人
-stf,水洗,20,process_name,Số máy móc cần dùng : Máy rửa 2 máy 
-stf,水洗,21,process_name,需用机台 : 水洗机2台.
-stf,照射,1,actual_operators,實際人數
-stf,照射,1,allowance_pct,寬放率%
-stf,照射,1,normal_time,正常時間 (秒/雙)
-stf,照射,1,note,備注
-stf,照射,1,process_name,流程名稱:
-stf,照射,1,production_target,生产目标
-stf,照射,1,standard_time,標准時間 (秒/雙)
-stf,照射,1,theory_operators,理論人數
-stf,照射,2,actual_operators,3
-stf,照射,2,allowance_pct,10
-stf,照射,2,normal_time,51
-stf,照射,2,process_name,Đế giữa CMEVA quét nước xử lý (UV56) 
-stf,照射,2,production_target,64.1711229946524
-stf,照射,2,standard_time,56.1
-stf,照射,2,theory_operators,2.9608333333333334
-stf,照射,3,process_name,中底CMEVA擦处理  (UV56) 
-stf,照射,4,note,3200
-stf,照射,4,process_name,"Qua hòm sấy (90"")"
-stf,照射,5,process_name,"过烘箱 (90"")"
-stf,照射,6,note,2618.181818181818
-stf,照射,6,process_name,Hòm lạnh (110'')
-stf,照射,7,process_name,"冷凍箱(110"")"
-stf,照射,8,process_name,Nguyên liệu tự động qua máy chiếu xạ
-stf,照射,9,process_name,材料自动过照射机
-stf,照射,10,note,4800
-stf,照射,10,process_name,"Qua máy phóng xạ (30"")"
-stf,照射,11,process_name,"过照射机 (30"")"
-stf,照射,12,process_name,Thu liệu tự động
-stf,照射,13,process_name,自动收料
-stf,照射,14,process_name,"Mục tiêu sản lượng 1520 đôi/8h (190 đôi/h),Tổng số người biên chế 3 người"
-stf,照射,15,process_name,"目标产量 1520双/8H(190双/1H),总需要编制人数 3人"
-stf,照射,16,process_name,Số máy móc cần dùng : 
-stf,照射,17,process_name,需用机台:
-stf,貼底,1,actual_operators,實際人數
-stf,貼底,1,allowance_pct,寬放率%
-stf,貼底,1,normal_time,正常時間 (秒/雙)
-stf,貼底,1,note,備注
-stf,貼底,1,process_name,流程名稱:
-stf,貼底,1,production_target,生产目标
-stf,貼底,1,standard_time,標准時間 (秒/雙)
-stf,貼底,1,theory_operators,理論人數
-stf,貼底,2,actual_operators,1
-stf,貼底,2,allowance_pct,10
-stf,貼底,2,normal_time,18
-stf,貼底,2,process_name,Quét nước rửa TPU (233BK V3)
-stf,貼底,2,production_target,181.8181818181818
-stf,貼底,2,standard_time,19.8
-stf,貼底,2,theory_operators,1.0450000000000002
-stf,貼底,3,process_name,TPU入清洗 (233BK V3)
-stf,貼底,4,actual_operators,1
-stf,貼底,4,allowance_pct,10
-stf,貼底,4,normal_time,21
-stf,貼底,4,process_name,Quét nước rửa BOOST (233BK V3)
-stf,貼底,4,production_target,155.84415584415584
-stf,貼底,4,standard_time,23.1
-stf,貼底,4,theory_operators,1.2191666666666667
-stf,貼底,5,process_name,BOOST入清洗 (233BK V3)
-stf,貼底,6,note,2400
-stf,貼底,6,process_name,"Hòm sấy (90"")"
-stf,貼底,7,process_name,"烘箱(90"")"
-stf,貼底,8,actual_operators,2
-stf,貼底,8,allowance_pct,10
-stf,貼底,8,normal_time,27
-stf,貼底,8,process_name,Quét xử lý RB (317)
-stf,貼底,8,production_target,121.2121212121212
-stf,貼底,8,standard_time,29.700000000000003
-stf,貼底,8,theory_operators,1.5675000000000003
-stf,貼底,9,process_name,RB擦处理 (317) 
-stf,貼底,10,actual_operators,2
-stf,貼底,10,allowance_pct,10
-stf,貼底,10,normal_time,32
-stf,貼底,10,process_name,"Quét keo CMEVA (vị trí dán BOOST,TPU) (5800LF-2) "
-stf,貼底,10,production_target,102.27272727272727
-stf,貼底,10,standard_time,35.2
-stf,貼底,10,theory_operators,1.857777777777778
-stf,貼底,11,process_name,"CMEVA擦胶 (贴BOOST,TPU位置) (5800LF-2) "
-stf,貼底,12,actual_operators,1
-stf,貼底,12,allowance_pct,10
-stf,貼底,12,normal_time,18
-stf,貼底,12,process_name,Quét keo TPU (5800LF-2) 
-stf,貼底,12,production_target,181.8181818181818
-stf,貼底,12,standard_time,19.8
-stf,貼底,12,theory_operators,1.0450000000000002
-stf,貼底,13,process_name,TPU擦胶 (5800LF-2) 
-stf,貼底,14,actual_operators,1
-stf,貼底,14,allowance_pct,10
-stf,貼底,14,normal_time,20
-stf,貼底,14,process_name,Quét keo BOOST(5800LF-2) 
-stf,貼底,14,production_target,163.63636363636363
-stf,貼底,14,standard_time,22
-stf,貼底,14,theory_operators,1.1611111111111112
-stf,貼底,15,process_name,BOOST擦胶(5800LF-2) 
-stf,貼底,16,note,2400
-stf,貼底,16,process_name,"Hòm sấy (90"")"
-stf,貼底,17,process_name,"烘箱(90"")"
-stf,貼底,18,actual_operators,1
-stf,貼底,18,allowance_pct,10
-stf,貼底,18,normal_time,18
-stf,貼底,18,process_name,Dán BOOST với CMEVA
-stf,貼底,18,production_target,181.8181818181818
-stf,貼底,18,standard_time,19.8
-stf,貼底,18,theory_operators,1.0450000000000002
-stf,貼底,19,process_name,贴BOOST与 CMEVA
-stf,貼底,20,actual_operators,1
-stf,貼底,20,allowance_pct,10
-stf,貼底,20,normal_time,19
-stf,貼底,20,process_name,Dán TPU với CMEVA
-stf,貼底,20,production_target,172.24880382775117
-stf,貼底,20,standard_time,20.900000000000002
-stf,貼底,20,theory_operators,1.1030555555555557
-stf,貼底,21,process_name,贴TPU与 CMEVA
-stf,貼底,22,note,2400
-stf,貼底,22,process_name,"Hòm sấy (90"")"
-stf,貼底,23,process_name,"烘箱(90"")"
-stf,貼底,24,actual_operators,2
-stf,貼底,24,allowance_pct,10
-stf,貼底,24,normal_time,34
-stf,貼底,24,process_name,Quét keo RB(5800LF-2)
-stf,貼底,24,production_target,96.25668449197859
-stf,貼底,24,standard_time,37.400000000000006
-stf,貼底,24,theory_operators,1.9738888888888892
-stf,貼底,25,process_name,RB擦胶(5800LF-2) 
-stf,貼底,26,actual_operators,3
-stf,貼底,26,allowance_pct,10
-stf,貼底,26,normal_time,52
-stf,貼底,26,process_name,Quét keo CMEVA (5800LF-2) 
-stf,貼底,26,production_target,62.93706293706293
-stf,貼底,26,standard_time,57.2
-stf,貼底,26,theory_operators,3.018888888888889
-stf,貼底,27,process_name,CMEVA擦胶 (5800LF-2) 
-stf,貼底,28,note,2400
-stf,貼底,28,process_name,"Hòm sấy (90"")"
-stf,貼底,29,process_name,"烘箱(90"")"
-stf,貼底,30,actual_operators,3
-stf,貼底,30,allowance_pct,10
-stf,貼底,30,normal_time,52
-stf,貼底,30,process_name,Dán RB (mũi+gót) với CMEVA 
-stf,貼底,30,production_target,62.93706293706293
-stf,貼底,30,standard_time,57.2
-stf,貼底,30,theory_operators,3.018888888888889
-stf,貼底,31,process_name,贴RB/CPU(鞋头+后跟）与CMEVA
-stf,貼底,32,actual_operators,1
-stf,貼底,32,allowance_pct,10
-stf,貼底,32,normal_time,18
-stf,貼底,32,process_name,Ép dập đế
-stf,貼底,32,production_target,181.8181818181818
-stf,貼底,32,standard_time,19.8
-stf,貼底,32,theory_operators,1.0450000000000002
-stf,貼底,33,process_name,拳头压
-stf,貼底,34,actual_operators,1
-stf,貼底,34,allowance_pct,10
-stf,貼底,34,normal_time,21
-stf,貼底,34,note,1246.7532467532467
-stf,貼底,34,process_name,Ép thủy lực
-stf,貼底,34,production_target,155.84415584415584
-stf,貼底,34,standard_time,23.1
-stf,貼底,34,theory_operators,1.2191666666666667
-stf,貼底,35,process_name,墙试压机
-stf,貼底,36,actual_operators,實際人數
-stf,貼底,36,allowance_pct,寬放率%
-stf,貼底,36,normal_time,正常時間 (秒/雙)
-stf,貼底,36,note,備注
-stf,貼底,36,process_name,流程名稱:
-stf,貼底,36,production_target,生产目标
-stf,貼底,36,standard_time,標准時間 (秒/雙)
-stf,貼底,36,theory_operators,理論人數
+cutting,裁斷機,24,standard_time,20
+cutting,裁斷機,24,theory_operators,0.3333333333333333
+cutting,裁斷機,25,cut_machine_operators,1
+cutting,裁斷機,25,part_name,Nhện nước 水蜘蛛
+stf,打粗,1,actual_operators,3
+stf,打粗,1,allowance_pct,10
+stf,打粗,1,normal_time,45.8
+stf,打粗,1,process_name,Mài thô RB (mũi+gót)
+stf,打粗,1,production_target,71.45692735212386
+stf,打粗,1,standard_time,50.38
+stf,打粗,1,theory_operators,2.6589444444444448
+stf,打粗,2,process_name,RB(鞋头+后跟) 打粗
+stf,打粗,3,allowance_pct,10
+stf,打粗,3,normal_time,12
+stf,打粗,3,process_name,Mài thô CMEVA
+stf,打粗,3,production_target,272.7272727272727
+stf,打粗,3,standard_time,13.200000000000001
+stf,打粗,3,theory_operators,0.6966666666666668
+stf,打粗,4,process_name,CMEVA打粗
+stf,打粗,5,process_name,"Mục tiêu sản lượng 1520 đôi/8h (190 đôi/h),Tổng số người biên chế 3 người"
+stf,打粗,6,process_name,"目标产量 190双/H(1520双/8H),需要编制人数 3人"
+stf,打粗,7,process_name,Số máy móc cần dùng : Máy mài thô 3 máy.
+stf,打粗,8,process_name,需用机台 : 打粗机3台.
+stf,水洗,1,actual_operators,0.5
+stf,水洗,1,allowance_pct,10
+stf,水洗,1,normal_time,2
+stf,水洗,1,process_name,Thả liệu
+stf,水洗,1,production_target,1636.3636363636363
+stf,水洗,1,standard_time,2.2
+stf,水洗,1,theory_operators,0.11611111111111112
+stf,水洗,2,process_name,备料
+stf,水洗,3,note,8947.199999999999
+stf,水洗,3,process_name,Máy rửa đế (375'')
+stf,水洗,4,process_name,洗底机 (375'')
+stf,水洗,5,note,4800
+stf,水洗,5,process_name,"Hòm sấy (60"")"
+stf,水洗,6,process_name,"烘箱 (60"")"
+stf,水洗,7,allowance_pct,10
+stf,水洗,7,normal_time,2
+stf,水洗,7,process_name,Thu liệu
+stf,水洗,7,production_target,1636.3636363636363
+stf,水洗,7,standard_time,2.2
+stf,水洗,7,theory_operators,0.11611111111111112
+stf,水洗,8,process_name,收料
+stf,水洗,9,actual_operators,0.5
+stf,水洗,9,allowance_pct,10
+stf,水洗,9,normal_time,2
+stf,水洗,9,process_name,Thả liệu
+stf,水洗,9,production_target,1636.3636363636363
+stf,水洗,9,standard_time,2.2
+stf,水洗,9,theory_operators,0.11611111111111112
+stf,水洗,10,process_name,备料
+stf,水洗,11,note,9340.54054054054
+stf,水洗,11,process_name,"Máy rửa CMEVA (185"")"
+stf,水洗,12,process_name,"水洗机(洗 CMEVA )(185"")"
+stf,水洗,13,note,13521.12676056338
+stf,水洗,13,process_name,"Hòm sấy (213"")"
+stf,水洗,14,process_name,"烘箱(213"")"
+stf,水洗,15,allowance_pct,10
+stf,水洗,15,normal_time,2
+stf,水洗,15,process_name,Thu liệu
+stf,水洗,15,production_target,1636.3636363636363
+stf,水洗,15,standard_time,2.2
+stf,水洗,15,theory_operators,0.11611111111111112
+stf,水洗,16,process_name,收料
+stf,水洗,17,process_name,"Mục tiêu sản lượng 1520 đôi/8h (190 đôi/h),Tổng số người biên chế 1 người"
+stf,水洗,18,process_name,目标产量 1520双/8H(190双/H) 总需要编制人数1人
+stf,水洗,19,process_name,Số máy móc cần dùng : Máy rửa 2 máy 
+stf,水洗,20,process_name,需用机台 : 水洗机2台.
+stf,照射,1,actual_operators,3
+stf,照射,1,allowance_pct,10
+stf,照射,1,normal_time,51
+stf,照射,1,process_name,Đế giữa CMEVA quét nước xử lý (UV56) 
+stf,照射,1,production_target,64.1711229946524
+stf,照射,1,standard_time,56.1
+stf,照射,1,theory_operators,2.9608333333333334
+stf,照射,2,process_name,中底CMEVA擦处理  (UV56) 
+stf,照射,3,note,3200
+stf,照射,3,process_name,"Qua hòm sấy (90"")"
+stf,照射,4,process_name,"过烘箱 (90"")"
+stf,照射,5,note,2618.181818181818
+stf,照射,5,process_name,Hòm lạnh (110'')
+stf,照射,6,process_name,"冷凍箱(110"")"
+stf,照射,7,process_name,Nguyên liệu tự động qua máy chiếu xạ
+stf,照射,8,process_name,材料自动过照射机
+stf,照射,9,note,4800
+stf,照射,9,process_name,"Qua máy phóng xạ (30"")"
+stf,照射,10,process_name,"过照射机 (30"")"
+stf,照射,11,process_name,Thu liệu tự động
+stf,照射,12,process_name,自动收料
+stf,照射,13,process_name,"Mục tiêu sản lượng 1520 đôi/8h (190 đôi/h),Tổng số người biên chế 3 người"
+stf,照射,14,process_name,"目标产量 1520双/8H(190双/1H),总需要编制人数 3人"
+stf,照射,15,process_name,Số máy móc cần dùng : 
+stf,照射,16,process_name,需用机台:
+stf,貼底,1,actual_operators,1
+stf,貼底,1,allowance_pct,10
+stf,貼底,1,normal_time,18
+stf,貼底,1,process_name,Quét nước rửa TPU (233BK V3)
+stf,貼底,1,production_target,181.8181818181818
+stf,貼底,1,standard_time,19.8
+stf,貼底,1,theory_operators,1.0450000000000002
+stf,貼底,2,process_name,TPU入清洗 (233BK V3)
+stf,貼底,3,actual_operators,1
+stf,貼底,3,allowance_pct,10
+stf,貼底,3,normal_time,21
+stf,貼底,3,process_name,Quét nước rửa BOOST (233BK V3)
+stf,貼底,3,production_target,155.84415584415584
+stf,貼底,3,standard_time,23.1
+stf,貼底,3,theory_operators,1.2191666666666667
+stf,貼底,4,process_name,BOOST入清洗 (233BK V3)
+stf,貼底,5,note,2400
+stf,貼底,5,process_name,"Hòm sấy (90"")"
+stf,貼底,6,process_name,"烘箱(90"")"
+stf,貼底,7,actual_operators,2
+stf,貼底,7,allowance_pct,10
+stf,貼底,7,normal_time,27
+stf,貼底,7,process_name,Quét xử lý RB (317)
+stf,貼底,7,production_target,121.2121212121212
+stf,貼底,7,standard_time,29.700000000000003
+stf,貼底,7,theory_operators,1.5675000000000003
+stf,貼底,8,process_name,RB擦处理 (317) 
+stf,貼底,9,actual_operators,2
+stf,貼底,9,allowance_pct,10
+stf,貼底,9,normal_time,32
+stf,貼底,9,process_name,"Quét keo CMEVA (vị trí dán BOOST,TPU) (5800LF-2) "
+stf,貼底,9,production_target,102.27272727272727
+stf,貼底,9,standard_time,35.2
+stf,貼底,9,theory_operators,1.857777777777778
+stf,貼底,10,process_name,"CMEVA擦胶 (贴BOOST,TPU位置) (5800LF-2) "
+stf,貼底,11,actual_operators,1
+stf,貼底,11,allowance_pct,10
+stf,貼底,11,normal_time,18
+stf,貼底,11,process_name,Quét keo TPU (5800LF-2) 
+stf,貼底,11,production_target,181.8181818181818
+stf,貼底,11,standard_time,19.8
+stf,貼底,11,theory_operators,1.0450000000000002
+stf,貼底,12,process_name,TPU擦胶 (5800LF-2) 
+stf,貼底,13,actual_operators,1
+stf,貼底,13,allowance_pct,10
+stf,貼底,13,normal_time,20
+stf,貼底,13,process_name,Quét keo BOOST(5800LF-2) 
+stf,貼底,13,production_target,163.63636363636363
+stf,貼底,13,standard_time,22
+stf,貼底,13,theory_operators,1.1611111111111112
+stf,貼底,14,process_name,BOOST擦胶(5800LF-2) 
+stf,貼底,15,note,2400
+stf,貼底,15,process_name,"Hòm sấy (90"")"
+stf,貼底,16,process_name,"烘箱(90"")"
+stf,貼底,17,actual_operators,1
+stf,貼底,17,allowance_pct,10
+stf,貼底,17,normal_time,18
+stf,貼底,17,process_name,Dán BOOST với CMEVA
+stf,貼底,17,production_target,181.8181818181818
+stf,貼底,17,standard_time,19.8
+stf,貼底,17,theory_operators,1.0450000000000002
+stf,貼底,18,process_name,贴BOOST与 CMEVA
+stf,貼底,19,actual_operators,1
+stf,貼底,19,allowance_pct,10
+stf,貼底,19,normal_time,19
+stf,貼底,19,process_name,Dán TPU với CMEVA
+stf,貼底,19,production_target,172.24880382775117
+stf,貼底,19,standard_time,20.900000000000002
+stf,貼底,19,theory_operators,1.1030555555555557
+stf,貼底,20,process_name,贴TPU与 CMEVA
+stf,貼底,21,note,2400
+stf,貼底,21,process_name,"Hòm sấy (90"")"
+stf,貼底,22,process_name,"烘箱(90"")"
+stf,貼底,23,actual_operators,2
+stf,貼底,23,allowance_pct,10
+stf,貼底,23,normal_time,34
+stf,貼底,23,process_name,Quét keo RB(5800LF-2)
+stf,貼底,23,production_target,96.25668449197859
+stf,貼底,23,standard_time,37.400000000000006
+stf,貼底,23,theory_operators,1.9738888888888892
+stf,貼底,24,process_name,RB擦胶(5800LF-2) 
+stf,貼底,25,actual_operators,3
+stf,貼底,25,allowance_pct,10
+stf,貼底,25,normal_time,52
+stf,貼底,25,process_name,Quét keo CMEVA (5800LF-2) 
+stf,貼底,25,production_target,62.93706293706293
+stf,貼底,25,standard_time,57.2
+stf,貼底,25,theory_operators,3.018888888888889
+stf,貼底,26,process_name,CMEVA擦胶 (5800LF-2) 
+stf,貼底,27,note,2400
+stf,貼底,27,process_name,"Hòm sấy (90"")"
+stf,貼底,28,process_name,"烘箱(90"")"
+stf,貼底,29,actual_operators,3
+stf,貼底,29,allowance_pct,10
+stf,貼底,29,normal_time,52
+stf,貼底,29,process_name,Dán RB (mũi+gót) với CMEVA 
+stf,貼底,29,production_target,62.93706293706293
+stf,貼底,29,standard_time,57.2
+stf,貼底,29,theory_operators,3.018888888888889
+stf,貼底,30,process_name,贴RB/CPU(鞋头+后跟）与CMEVA
+stf,貼底,31,actual_operators,1
+stf,貼底,31,allowance_pct,10
+stf,貼底,31,normal_time,18
+stf,貼底,31,process_name,Ép dập đế
+stf,貼底,31,production_target,181.8181818181818
+stf,貼底,31,standard_time,19.8
+stf,貼底,31,theory_operators,1.0450000000000002
+stf,貼底,32,process_name,拳头压
+stf,貼底,33,actual_operators,1
+stf,貼底,33,allowance_pct,10
+stf,貼底,33,normal_time,21
+stf,貼底,33,note,1246.7532467532467
+stf,貼底,33,process_name,Ép thủy lực
+stf,貼底,33,production_target,155.84415584415584
+stf,貼底,33,standard_time,23.1
+stf,貼底,33,theory_operators,1.2191666666666667
+stf,貼底,34,process_name,墙试压机
+stf,貼底,35,actual_operators,0.5
+stf,貼底,35,allowance_pct,10
+stf,貼底,35,normal_time,10
+stf,貼底,35,process_name,Cắt dây viền
+stf,貼底,35,production_target,327.27272727272725
+stf,貼底,35,standard_time,11
+stf,貼底,35,theory_operators,0.5805555555555556
+stf,貼底,36,process_name,剪沿条
 stf,貼底,37,actual_operators,0.5
 stf,貼底,37,allowance_pct,10
-stf,貼底,37,normal_time,10
-stf,貼底,37,process_name,Cắt dây viền
-stf,貼底,37,production_target,327.27272727272725
-stf,貼底,37,standard_time,11
-stf,貼底,37,theory_operators,0.5805555555555556
-stf,貼底,38,process_name,剪沿条
-stf,貼底,39,actual_operators,0.5
+stf,貼底,37,normal_time,8
+stf,貼底,37,process_name,Quét xử lý dây viền đế (vị trí logo sau gót) (317)
+stf,貼底,37,production_target,409.09090909090907
+stf,貼底,37,standard_time,8.8
+stf,貼底,37,theory_operators,0.4644444444444445
+stf,貼底,38,process_name,沿条擦处理 (贴大底后跟标位置 (317)
+stf,貼底,39,actual_operators,1
 stf,貼底,39,allowance_pct,10
-stf,貼底,39,normal_time,8
-stf,貼底,39,process_name,Quét xử lý dây viền đế (vị trí logo sau gót) (317)
-stf,貼底,39,production_target,409.09090909090907
-stf,貼底,39,standard_time,8.8
-stf,貼底,39,theory_operators,0.4644444444444445
-stf,貼底,40,process_name,沿条擦处理 (贴大底后跟标位置 (317)
-stf,貼底,41,actual_operators,1
-stf,貼底,41,allowance_pct,10
-stf,貼底,41,normal_time,22
-stf,貼底,41,process_name,Quét xử lý dây viền (1026-A)
-stf,貼底,41,production_target,148.76033057851237
-stf,貼底,41,standard_time,24.200000000000003
-stf,貼底,41,theory_operators,1.2772222222222225
-stf,貼底,42,process_name,沿条擦处理 (1026A)
-stf,貼底,43,note,2400
-stf,貼底,43,process_name,"Hòm sấy (90"")"
-stf,貼底,44,process_name,"烘箱(90"")"
+stf,貼底,39,normal_time,22
+stf,貼底,39,process_name,Quét xử lý dây viền (1026-A)
+stf,貼底,39,production_target,148.76033057851237
+stf,貼底,39,standard_time,24.200000000000003
+stf,貼底,39,theory_operators,1.2772222222222225
+stf,貼底,40,process_name,沿条擦处理 (1026A)
+stf,貼底,41,note,2400
+stf,貼底,41,process_name,"Hòm sấy (90"")"
+stf,貼底,42,process_name,"烘箱(90"")"
+stf,貼底,43,actual_operators,2
+stf,貼底,43,allowance_pct,10
+stf,貼底,43,normal_time,34
+stf,貼底,43,process_name,Quét keo dây viền (5800LF-2) 
+stf,貼底,43,production_target,96.25668449197859
+stf,貼底,43,standard_time,37.400000000000006
+stf,貼底,43,theory_operators,1.9738888888888892
+stf,貼底,44,process_name,沿条擦胶(5800LF-2) 
 stf,貼底,45,actual_operators,2
 stf,貼底,45,allowance_pct,10
-stf,貼底,45,normal_time,34
-stf,貼底,45,process_name,Quét keo dây viền (5800LF-2) 
-stf,貼底,45,production_target,96.25668449197859
-stf,貼底,45,standard_time,37.400000000000006
-stf,貼底,45,theory_operators,1.9738888888888892
-stf,貼底,46,process_name,沿条擦胶(5800LF-2) 
-stf,貼底,47,actual_operators,2
-stf,貼底,47,allowance_pct,10
-stf,貼底,47,normal_time,36
-stf,貼底,47,process_name,Quét keo CMEVA (vị trí dán dây viền đế) (5800LF-2) 
-stf,貼底,47,production_target,90.9090909090909
-stf,貼底,47,standard_time,39.6
-stf,貼底,47,theory_operators,2.0900000000000003
-stf,貼底,48,process_name,CMEVA擦胶(贴沿条位置)(5800LF-2) 
-stf,貼底,49,note,2400
-stf,貼底,49,process_name,"Hòm sấy (90"")"
-stf,貼底,50,process_name,"烘箱(90"")"
-stf,貼底,51,actual_operators,4
+stf,貼底,45,normal_time,36
+stf,貼底,45,process_name,Quét keo CMEVA (vị trí dán dây viền đế) (5800LF-2) 
+stf,貼底,45,production_target,90.9090909090909
+stf,貼底,45,standard_time,39.6
+stf,貼底,45,theory_operators,2.0900000000000003
+stf,貼底,46,process_name,CMEVA擦胶(贴沿条位置)(5800LF-2) 
+stf,貼底,47,note,2400
+stf,貼底,47,process_name,"Hòm sấy (90"")"
+stf,貼底,48,process_name,"烘箱(90"")"
+stf,貼底,49,actual_operators,4
+stf,貼底,49,allowance_pct,10
+stf,貼底,49,normal_time,62
+stf,貼底,49,process_name,Dán CMEVA với dây viền đế
+stf,貼底,49,production_target,52.785923753665685
+stf,貼底,49,standard_time,68.2
+stf,貼底,49,theory_operators,3.599444444444445
+stf,貼底,50,process_name,贴CMEVA与沿条
+stf,貼底,51,actual_operators,1
 stf,貼底,51,allowance_pct,10
-stf,貼底,51,normal_time,62
-stf,貼底,51,process_name,Dán CMEVA với dây viền đế
-stf,貼底,51,production_target,52.785923753665685
-stf,貼底,51,standard_time,68.2
-stf,貼底,51,theory_operators,3.599444444444445
-stf,貼底,52,process_name,贴CMEVA与沿条
+stf,貼底,51,normal_time,21
+stf,貼底,51,note,1246.7532467532467
+stf,貼底,51,process_name,Ép thủy lực
+stf,貼底,51,production_target,155.84415584415584
+stf,貼底,51,standard_time,23.1
+stf,貼底,51,theory_operators,1.2191666666666667
+stf,貼底,52,process_name,墙试压机
 stf,貼底,53,actual_operators,1
 stf,貼底,53,allowance_pct,10
-stf,貼底,53,normal_time,21
-stf,貼底,53,note,1246.7532467532467
-stf,貼底,53,process_name,Ép thủy lực
-stf,貼底,53,production_target,155.84415584415584
-stf,貼底,53,standard_time,23.1
-stf,貼底,53,theory_operators,1.2191666666666667
-stf,貼底,54,process_name,墙试压机
+stf,貼底,53,normal_time,22
+stf,貼底,53,note,1190.082644628099
+stf,貼底,53,process_name,Dập khuy logo sau gót (2 khuy)
+stf,貼底,53,production_target,148.76033057851237
+stf,貼底,53,standard_time,24.200000000000003
+stf,貼底,53,theory_operators,1.2772222222222225
+stf,貼底,54,process_name,打扣底后跟标(2扣)
 stf,貼底,55,actual_operators,1
 stf,貼底,55,allowance_pct,10
-stf,貼底,55,normal_time,22
-stf,貼底,55,note,1190.082644628099
-stf,貼底,55,process_name,Dập khuy logo sau gót (2 khuy)
-stf,貼底,55,production_target,148.76033057851237
-stf,貼底,55,standard_time,24.200000000000003
-stf,貼底,55,theory_operators,1.2772222222222225
-stf,貼底,56,process_name,打扣底后跟标(2扣)
-stf,貼底,57,actual_operators,1
-stf,貼底,57,allowance_pct,10
-stf,貼底,57,normal_time,12
-stf,貼底,57,process_name,Vẽ định vị gót sau
-stf,貼底,57,production_target,272.7272727272727
-stf,貼底,57,standard_time,13.200000000000001
-stf,貼底,57,theory_operators,0.6966666666666668
-stf,貼底,58,process_name,画定位后跟
-stf,貼底,59,note,2400
-stf,貼底,59,process_name,"Hòm sấy (90"")"
-stf,貼底,60,process_name,"烘箱(90"")"
-stf,貼底,61,actual_operators,1
-stf,貼底,61,allowance_pct,10
-stf,貼底,61,normal_time,11
-stf,貼底,61,process_name,Quét xử lý logo sau gót (317)
-stf,貼底,61,production_target,297.52066115702473
-stf,貼底,61,standard_time,12.100000000000001
-stf,貼底,61,theory_operators,0.6386111111111112
-stf,貼底,62,process_name,大底后跟标擦处理 (317)
-stf,貼底,63,note,2400
-stf,貼底,63,process_name,"Hòm sấy (90"")"
-stf,貼底,64,process_name,"烘箱(90"")"
+stf,貼底,55,normal_time,12
+stf,貼底,55,process_name,Vẽ định vị gót sau
+stf,貼底,55,production_target,272.7272727272727
+stf,貼底,55,standard_time,13.200000000000001
+stf,貼底,55,theory_operators,0.6966666666666668
+stf,貼底,56,process_name,画定位后跟
+stf,貼底,57,note,2400
+stf,貼底,57,process_name,"Hòm sấy (90"")"
+stf,貼底,58,process_name,"烘箱(90"")"
+stf,貼底,59,actual_operators,1
+stf,貼底,59,allowance_pct,10
+stf,貼底,59,normal_time,11
+stf,貼底,59,process_name,Quét xử lý logo sau gót (317)
+stf,貼底,59,production_target,297.52066115702473
+stf,貼底,59,standard_time,12.100000000000001
+stf,貼底,59,theory_operators,0.6386111111111112
+stf,貼底,60,process_name,大底后跟标擦处理 (317)
+stf,貼底,61,note,2400
+stf,貼底,61,process_name,"Hòm sấy (90"")"
+stf,貼底,62,process_name,"烘箱(90"")"
+stf,貼底,63,actual_operators,1
+stf,貼底,63,allowance_pct,10
+stf,貼底,63,normal_time,15
+stf,貼底,63,process_name,Quét keo dây viền đế (vị trí logo sau gót) (5800LF-2) 
+stf,貼底,63,production_target,218.1818181818182
+stf,貼底,63,standard_time,16.5
+stf,貼底,63,theory_operators,0.8708333333333333
+stf,貼底,64,process_name,沿条擦胶(贴大底后跟标位置) (5800LF-2) 
 stf,貼底,65,actual_operators,1
 stf,貼底,65,allowance_pct,10
-stf,貼底,65,normal_time,15
-stf,貼底,65,process_name,Quét keo dây viền đế (vị trí logo sau gót) (5800LF-2) 
-stf,貼底,65,production_target,218.1818181818182
-stf,貼底,65,standard_time,16.5
-stf,貼底,65,theory_operators,0.8708333333333333
-stf,貼底,66,process_name,沿条擦胶(贴大底后跟标位置) (5800LF-2) 
-stf,貼底,67,actual_operators,1
-stf,貼底,67,allowance_pct,10
-stf,貼底,67,normal_time,14
-stf,貼底,67,process_name,Quét keo logo sau gót (5800LF-2) 
-stf,貼底,67,production_target,233.76623376623374
-stf,貼底,67,standard_time,15.400000000000002
-stf,貼底,67,theory_operators,0.8127777777777779
-stf,貼底,68,process_name,大底后跟标擦胶 (5800LF-2) 
-stf,貼底,69,note,2400
-stf,貼底,69,process_name,"Hòm sấy (90"")"
-stf,貼底,70,process_name,"烘箱(90"")"
+stf,貼底,65,normal_time,14
+stf,貼底,65,process_name,Quét keo logo sau gót (5800LF-2) 
+stf,貼底,65,production_target,233.76623376623374
+stf,貼底,65,standard_time,15.400000000000002
+stf,貼底,65,theory_operators,0.8127777777777779
+stf,貼底,66,process_name,大底后跟标擦胶 (5800LF-2) 
+stf,貼底,67,note,2400
+stf,貼底,67,process_name,"Hòm sấy (90"")"
+stf,貼底,68,process_name,"烘箱(90"")"
+stf,貼底,69,actual_operators,1
+stf,貼底,69,allowance_pct,10
+stf,貼底,69,normal_time,18
+stf,貼底,69,process_name,Dán logo sau gót
+stf,貼底,69,production_target,181.8181818181818
+stf,貼底,69,standard_time,19.8
+stf,貼底,69,theory_operators,1.0450000000000002
+stf,貼底,70,process_name,贴大底后跟标
 stf,貼底,71,actual_operators,1
 stf,貼底,71,allowance_pct,10
-stf,貼底,71,normal_time,18
-stf,貼底,71,process_name,Dán logo sau gót
-stf,貼底,71,production_target,181.8181818181818
-stf,貼底,71,standard_time,19.8
-stf,貼底,71,theory_operators,1.0450000000000002
-stf,貼底,72,process_name,贴大底后跟标
-stf,貼底,73,actual_operators,1
+stf,貼底,71,normal_time,21
+stf,貼底,71,note,1246.7532467532467
+stf,貼底,71,process_name,Ép thủy lực
+stf,貼底,71,production_target,155.84415584415584
+stf,貼底,71,standard_time,23.1
+stf,貼底,71,theory_operators,1.2191666666666667
+stf,貼底,72,process_name,墙试压机
+stf,貼底,73,actual_operators,2
 stf,貼底,73,allowance_pct,10
-stf,貼底,73,normal_time,21
-stf,貼底,73,note,1246.7532467532467
-stf,貼底,73,process_name,Ép thủy lực
-stf,貼底,73,production_target,155.84415584415584
-stf,貼底,73,standard_time,23.1
-stf,貼底,73,theory_operators,1.2191666666666667
-stf,貼底,74,process_name,墙试压机
-stf,貼底,75,actual_operators,2
-stf,貼底,75,allowance_pct,10
-stf,貼底,75,normal_time,29.4
-stf,貼底,75,process_name,Vệ sinh/Chỉnh lý/Đóng gói
-stf,貼底,75,production_target,111.31725417439702
-stf,貼底,75,standard_time,32.34
-stf,貼底,75,theory_operators,1.7068333333333336
-stf,貼底,76,process_name,清洁/整理/包装
-stf,貼底,77,actual_operators,3
-stf,貼底,77,process_name,Nhện nước
-stf,貼底,77,theory_operators,3
-stf,貼底,78,process_name,水蜘蛛
-stf,貼底,79,process_name," Mục tiêu sản lượng 1520 đôi/8h (190 đôi/h),Tổng số người biên chế 43 người"
-stf,貼底,80,process_name,"目标产量 1520双/8H(190双/1H),总需要编制人数43人"
-stf,貼底,81,process_name,"Số máy móc cần dùng :Máy ép thủy lực 2 máy, Máy dập khuy 1 máy"
-stf,貼底,82,process_name,"需用机台:墙式压机2台,打扣机1台."
-stitching,主流,1,actual_operators,實際人數
-stitching,主流,1,allowance_pct,寬放率%
-stitching,主流,1,normal_time,正常時間 (秒/雙)
-stitching,主流,1,note,備注
-stitching,主流,1,process_name,流程名稱:
-stitching,主流,1,production_target,生产目标
-stitching,主流,1,standard_time,標准時間 (秒/雙)
-stitching,主流,1,theory_operators,理論人數
-stitching,主流,2,actual_operators,1
-stitching,主流,2,allowance_pct,10
-stitching,主流,2,normal_time,53.2
-stitching,主流,2,process_name,May cuộn ống
-stitching,主流,2,production_target,61.51742993848256
-stitching,主流,2,standard_time,58.52000000000001
-stitching,主流,2,theory_operators,0.9753333333333335
-stitching,主流,3,process_name,车内领口
-stitching,主流,4,actual_operators,1
-stitching,主流,4,allowance_pct,10
-stitching,主流,4,normal_time,54
-stitching,主流,4,process_name,Phun keo dán xốp cuộn ống (Lạnh)
-stitching,主流,4,production_target,60.6060606060606
-stitching,主流,4,standard_time,59.400000000000006
-stitching,主流,4,theory_operators,0.9900000000000001
-stitching,主流,5,process_name,喷胶贴领口泡棉(冷)
-stitching,主流,6,actual_operators,1
-stitching,主流,6,allowance_pct,10
-stitching,主流,6,normal_time,50.7
-stitching,主流,6,process_name,Lộn cuộn ống
-stitching,主流,6,production_target,64.550833781603
-stitching,主流,6,standard_time,55.77000000000001
-stitching,主流,6,theory_operators,0.9295000000000002
-stitching,主流,7,process_name,翻內领口
-stitching,主流,8,actual_operators,1.5
-stitching,主流,8,allowance_pct,10
-stitching,主流,8,normal_time,80.2
-stitching,主流,8,process_name,May mép lỗ dây
-stitching,主流,8,production_target,40.807073226025835
-stitching,主流,8,standard_time,88.22000000000001
-stitching,主流,8,theory_operators,1.4703333333333335
-stitching,主流,9,process_name,车鞋眼片边沿
-stitching,主流,10,actual_operators,1
-stitching,主流,10,allowance_pct,10
-stitching,主流,10,normal_time,41
-stitching,主流,10,process_name,Đục lỗ (20 lỗ )
-stitching,主流,10,production_target,79.82261640798225
-stitching,主流,10,standard_time,45.1
-stitching,主流,10,theory_operators,0.7516666666666667
-stitching,主流,11,process_name,冲孔 (20 lỗ )
-stitching,主流,12,actual_operators,1
-stitching,主流,12,allowance_pct,10
-stitching,主流,12,normal_time,10.8
-stitching,主流,12,process_name,Dâp khuy(4 lỗ )
-stitching,主流,12,production_target,303.03030303030295
-stitching,主流,12,standard_time,11.880000000000003
-stitching,主流,12,theory_operators,0.19800000000000004
-stitching,主流,13,process_name,打口 (4 lỗ )
-stitching,主流,14,allowance_pct,10
-stitching,主流,14,normal_time,20
-stitching,主流,14,process_name,Cắt mép lỗ dây
-stitching,主流,14,production_target,163.63636363636363
-stitching,主流,14,standard_time,22
-stitching,主流,14,theory_operators,0.36666666666666664
-stitching,主流,15,process_name,鞋眼修边
-stitching,主流,16,actual_operators,1
-stitching,主流,16,allowance_pct,10
-stitching,主流,16,normal_time,26
-stitching,主流,16,process_name,Phun keo dán lót trong thân
-stitching,主流,16,production_target,125.87412587412587
-stitching,主流,16,standard_time,28.6
-stitching,主流,16,theory_operators,0.4766666666666667
-stitching,主流,17,process_name,喷胶贴鞋羽内里
-stitching,主流,18,allowance_pct,10
-stitching,主流,18,normal_time,22
-stitching,主流,18,process_name,Phun keo dán lót trong mũi
-stitching,主流,18,production_target,148.76033057851237
-stitching,主流,18,standard_time,24.200000000000003
-stitching,主流,18,theory_operators,0.4033333333333334
-stitching,主流,19,process_name,喷胶贴鞋头内里
-stitching,主流,20,actual_operators,1
-stitching,主流,20,allowance_pct,10
-stitching,主流,20,normal_time,18.3
-stitching,主流,20,process_name,May viền chân gò lót trong mũi 
-stitching,主流,20,production_target,178.8375558867362
-stitching,主流,20,standard_time,20.130000000000003
-stitching,主流,20,theory_operators,0.3355
-stitching,主流,21,process_name,鞋头内里压邦脚线
-stitching,主流,22,allowance_pct,10
-stitching,主流,22,normal_time,28
-stitching,主流,22,process_name,May mép lót trong lưỡi gà với lót trong mũi
-stitching,主流,22,production_target,116.88311688311687
-stitching,主流,22,standard_time,30.800000000000004
-stitching,主流,22,theory_operators,0.5133333333333334
-stitching,主流,23,process_name,鞋舌内里与鞋头内里车合
-stitching,主流,24,actual_operators,1
-stitching,主流,24,allowance_pct,10
-stitching,主流,24,normal_time,54
-stitching,主流,24,process_name,May vi tính cố định lỗ dây
-stitching,主流,24,production_target,60.6060606060606
-stitching,主流,24,standard_time,59.400000000000006
-stitching,主流,24,theory_operators,0.9900000000000001
-stitching,主流,25,process_name,电脑车固定鞋眼片
-stitching,主流,26,actual_operators,1
-stitching,主流,26,process_name,Nhện nước
-stitching,主流,26,theory_operators,1
-stitching,主流,27,process_name,水蜘蛛
-stitching,主流,28,process_name,"1.Mục tiêu sản lượng: 60 đôi/H (480 đôi/8H),Tổng số người 24 người"
-stitching,主流,29,process_name,"目标产量 480双/8H(60双/1H),总需要编制人数24人"
-stitching,主流,30,process_name,"Máy cần dùng : Máy 1 kim 11 máy, Máy vi tính nhỏ 4 máy, Máy ZZ 2 máy, Máy phun keo 3 máy, Máy đục lỗ 1 máy,  Máy dập khuy 2 máy, Máy 2 kim 1 máy."
-stitching,主流,31,process_name,"2.需用机台: 高单机11台,小型电脑针车4台,拼缝车机2台,喷胶机3台, 冲孔机1台,打扣机2台, 高双机1台."
-stitching,支流,1,actual_operators,實際人數
-stitching,支流,1,allowance_pct,寬放率%
-stitching,支流,1,normal_time,正常時間 (秒/雙)
-stitching,支流,1,note,備注
-stitching,支流,1,process_name,流程名稱:
-stitching,支流,1,production_target,生产目标
-stitching,支流,1,standard_time,標准時間 (秒/雙)
-stitching,支流,1,theory_operators,理論人數
-stitching,支流,2,actual_operators,3
-stitching,支流,2,allowance_pct,10
-stitching,支流,2,normal_time,23.4
-stitching,支流,2,process_name,May nối lưỡi gà với mũi giày  
-stitching,支流,2,production_target,139.86013986013984
-stitching,支流,2,standard_time,25.740000000000002
-stitching,支流,2,theory_operators,0.42900000000000005
-stitching,支流,3,process_name,鞋舌与鞋头反接车合
-stitching,支流,4,allowance_pct,10
-stitching,支流,4,normal_time,24
-stitching,支流,4,process_name,"Quét keo , là bằng vị trí may nối mũi giày với lưỡi gà"
-stitching,支流,4,production_target,136.36363636363635
-stitching,支流,4,standard_time,26.400000000000002
-stitching,支流,4,theory_operators,0.44000000000000006
-stitching,支流,5,process_name,"鞋头与鞋舌反接位擦胶,锤平"
-stitching,支流,6,allowance_pct,10
-stitching,支流,6,normal_time,13
-stitching,支流,6,process_name,Dán xốp lưỡi gà với lót trong lưỡi gà
-stitching,支流,6,production_target,251.74825174825173
-stitching,支流,6,standard_time,14.3
-stitching,支流,6,theory_operators,0.23833333333333334
-stitching,支流,7,process_name,鞋舌泡棉与鞋舌内里贴合
-stitching,支流,8,allowance_pct,10
-stitching,支流,8,normal_time,15
-stitching,支流,8,process_name,Dán gia cố lưỡi gà 
-stitching,支流,8,production_target,218.1818181818182
-stitching,支流,8,standard_time,16.5
-stitching,支流,8,theory_operators,0.275
-stitching,支流,9,process_name,贴鞋舌补强
-stitching,支流,10,allowance_pct,10
-stitching,支流,10,normal_time,44
-stitching,支流,10,process_name,May lưỡi gà với lót trong lưỡi gà
-stitching,支流,10,production_target,74.38016528925618
-stitching,支流,10,standard_time,48.400000000000006
-stitching,支流,10,theory_operators,0.8066666666666668
-stitching,支流,11,process_name,鞋舌与鞋舌内里电脑车合
-stitching,支流,12,actual_operators,1
-stitching,支流,12,allowance_pct,10
-stitching,支流,12,normal_time,20.6
-stitching,支流,12,process_name,May diễu nắp mũi
-stitching,支流,12,production_target,158.87025595763458
-stitching,支流,12,standard_time,22.660000000000004
-stitching,支流,12,theory_operators,0.3776666666666667
-stitching,支流,13,process_name,鞋头车饰线
-stitching,支流,14,allowance_pct,10
-stitching,支流,14,normal_time,27
-stitching,支流,14,process_name,Dập khuy 
-stitching,支流,14,production_target,121.2121212121212
-stitching,支流,14,standard_time,29.700000000000003
-stitching,支流,14,theory_operators,0.49500000000000005
-stitching,支流,15,process_name,打扣
-stitching,支流,16,actual_operators,1
-stitching,支流,16,allowance_pct,10
-stitching,支流,16,normal_time,56
-stitching,支流,16,process_name,May thân giày với lỗ dây MTN 
-stitching,支流,16,production_target,58.441558441558435
-stitching,支流,16,standard_time,61.60000000000001
-stitching,支流,16,theory_operators,1.0266666666666668
-stitching,支流,17,process_name,鞋羽与鞋眼片内外腰电脑车
-stitching,支流,18,actual_operators,1
-stitching,支流,18,allowance_pct,10
-stitching,支流,18,normal_time,22.5
-stitching,支流,18,process_name,ZZ thân giày má trong ngoài
-stitching,支流,18,production_target,145.45454545454544
-stitching,支流,18,standard_time,24.750000000000004
-stitching,支流,18,theory_operators,0.41250000000000003
-stitching,支流,19,process_name,鞋羽内外腰拼缝
-stitching,支流,20,allowance_pct,10
-stitching,支流,20,normal_time,18
-stitching,支流,20,process_name,May chặn đường ZZ
-stitching,支流,20,production_target,181.8181818181818
-stitching,支流,20,standard_time,19.8
-stitching,支流,20,theory_operators,0.33
-stitching,支流,21,process_name,拼缝位压线
-stitching,支流,22,actual_operators,1.5
-stitching,支流,22,allowance_pct,10
-stitching,支流,22,normal_time,79.8
-stitching,支流,22,process_name,May thân giày với mũi giày
-stitching,支流,22,production_target,41.011619958988376
-stitching,支流,22,standard_time,87.78
-stitching,支流,22,theory_operators,1.463
-stitching,支流,23,process_name,鞋羽与鞋头车合
-stitching,支流,24,actual_operators,1
-stitching,支流,24,allowance_pct,10
-stitching,支流,24,normal_time,14.3
-stitching,支流,24,process_name,ZZ bao gót
-stitching,支流,24,production_target,228.8620470438652
-stitching,支流,24,standard_time,15.730000000000002
-stitching,支流,24,theory_operators,0.2621666666666667
-stitching,支流,25,process_name,后蹄片拼缝
-stitching,支流,26,allowance_pct,10
-stitching,支流,26,normal_time,17.6
-stitching,支流,26,process_name,May ZZ đường dao chẻ ốp gót
-stitching,支流,26,production_target,185.95041322314046
-stitching,支流,26,standard_time,19.360000000000003
-stitching,支流,26,theory_operators,0.3226666666666667
-stitching,支流,27,process_name,后蹄料切刀口拼缝 
-stitching,支流,28,actual_operators,1
-stitching,支流,28,allowance_pct,10
-stitching,支流,28,normal_time,51
-stitching,支流,28,process_name,May bao gót
-stitching,支流,28,production_target,64.1711229946524
-stitching,支流,28,standard_time,56.1
-stitching,支流,28,theory_operators,0.935
-stitching,支流,29,process_name,车后蹄片
-stitching,支流,30,actual_operators,0.5
-stitching,支流,30,allowance_pct,10
-stitching,支流,30,normal_time,28
-stitching,支流,30,process_name,Quét keo chống thấm đường may (5611)
-stitching,支流,30,production_target,116.88311688311687
-stitching,支流,30,standard_time,30.800000000000004
-stitching,支流,30,theory_operators,0.5133333333333334
-stitching,支流,31,process_name,刷防水胶 (5611)
-stitching,支流,32,process_name,Hòm sấy(90'') 
-stitching,支流,33,process_name,烘箱(90'')
-stitching,支流,34,actual_operators,1
-stitching,支流,34,allowance_pct,10
-stitching,支流,34,normal_time,22
-stitching,支流,34,process_name,May ốp gót
-stitching,支流,34,production_target,148.76033057851237
-stitching,支流,34,standard_time,24.200000000000003
-stitching,支流,34,theory_operators,0.4033333333333334
-stitching,支流,35,process_name,车后蹄料
-stitching,支流,36,allowance_pct,10
-stitching,支流,36,normal_time,13
-stitching,支流,36,process_name,Phun keo bao gót  
-stitching,支流,36,production_target,251.74825174825173
-stitching,支流,36,standard_time,14.3
-stitching,支流,36,theory_operators,0.23833333333333334
-stitching,支流,37,process_name,喷胶贴后蹄片
-stitching,支流,38,allowance_pct,10
-stitching,支流,38,normal_time,14
-stitching,支流,38,process_name,Phun keo dán ốp gót 
-stitching,支流,38,production_target,233.76623376623374
-stitching,支流,38,standard_time,15.400000000000002
-stitching,支流,38,theory_operators,0.2566666666666667
-stitching,支流,39,process_name,喷胶贴后蹄料
-stitching,支流,40,actual_operators,1
-stitching,支流,40,allowance_pct,10
-stitching,支流,40,normal_time,48
-stitching,支流,40,process_name,May lót trong mũi với lót trong lỗ dây MTN 
-stitching,支流,40,production_target,68.18181818181817
-stitching,支流,40,standard_time,52.800000000000004
-stitching,支流,40,theory_operators,0.8800000000000001
-stitching,支流,41,process_name,鞋头内里与鞋眼片内里内外腰电脑车
-stitching,支流,42,actual_operators,1
-stitching,支流,42,allowance_pct,10
-stitching,支流,42,normal_time,41
-stitching,支流,42,process_name,May lót trong mũi với lót trong viền cổ 
-stitching,支流,42,production_target,79.82261640798225
-stitching,支流,42,standard_time,45.1
-stitching,支流,42,theory_operators,0.7516666666666667
-stitching,支流,43,process_name,鞋头内里与领口内里车合
-stitching,支流,44,note,Kaizen lean 2 giảm 0.5 người
-stitching,支流,44,process_name,Quét keo dán cố định mép biên may nối lót
-stitching,支流,45,process_name,内里反接位擦胶贴固定
-stitching,支流,46,actual_operators,0.5
-stitching,支流,46,allowance_pct,10
-stitching,支流,46,normal_time,26.7
-stitching,支流,46,note,Kaizen lean 2
-stitching,支流,46,process_name,Quét keo dán cố định mép biên may nối lót
-stitching,支流,46,production_target,122.57405515832481
-stitching,支流,46,standard_time,29.37
-stitching,支流,46,theory_operators,0.4895
-stitching,支流,47,process_name,内里反接位擦胶贴固定
-stitching,電腦針車,1,actual_operators,"實際
-人數"
-stitching,電腦針車,1,allowance_pct,寬放率%
-stitching,電腦針車,1,bobbin_change_time,"換線
-芯時間
-(秒/雙)"
-stitching,電腦針車,1,clamp_change_time,换夹板
-stitching,電腦針車,1,machine_efficiency,機器效率 (雙/台/H）
-stitching,電腦針車,1,machine_time,机器时间
-stitching,電腦針車,1,machine_type,"Tên máy
-Name of
- machine
- 机器名稱"
-stitching,電腦針車,1,manual_time,手工时间
-stitching,電腦針車,1,normal_time,正常時間 (秒/雙)
-stitching,電腦針車,1,note,備注
-stitching,電腦針車,1,pairs_per_bobbin,雙/1次
-stitching,電腦針車,1,process_name,流程名稱:
-stitching,電腦針車,1,production_target,"小时生产
-目标"
-stitching,電腦針車,1,standard_time,標准時間 (秒/雙)
-stitching,電腦針車,1,theory_operators,"理論
-人數"
-stitching,電腦針車,1,total_machine_time,"總共時間
-(秒/雙)"
-stitching,電腦針車,2,actual_operators,2
-stitching,電腦針車,2,allowance_pct,10
-stitching,電腦針車,2,bobbin_change_time,1.4545454545454546
-stitching,電腦針車,2,clamp_change_time,4
-stitching,電腦針車,2,machine_efficiency,195.07389162561577
-stitching,電腦針車,2,machine_time,13
-stitching,電腦針車,2,machine_type,"Máy vi tính trung
+stf,貼底,73,normal_time,29.4
+stf,貼底,73,process_name,Vệ sinh/Chỉnh lý/Đóng gói
+stf,貼底,73,production_target,111.31725417439702
+stf,貼底,73,standard_time,32.34
+stf,貼底,73,theory_operators,1.7068333333333336
+stf,貼底,74,process_name,清洁/整理/包装
+stf,貼底,75,actual_operators,3
+stf,貼底,75,process_name,Nhện nước
+stf,貼底,75,theory_operators,3
+stf,貼底,76,process_name,水蜘蛛
+stf,貼底,77,process_name," Mục tiêu sản lượng 1520 đôi/8h (190 đôi/h),Tổng số người biên chế 43 người"
+stf,貼底,78,process_name,"目标产量 1520双/8H(190双/1H),总需要编制人数43人"
+stf,貼底,79,process_name,"Số máy móc cần dùng :Máy ép thủy lực 2 máy, Máy dập khuy 1 máy"
+stf,貼底,80,process_name,"需用机台:墙式压机2台,打扣机1台."
+stitching,主流,1,actual_operators,1
+stitching,主流,1,allowance_pct,10
+stitching,主流,1,normal_time,53.2
+stitching,主流,1,process_name,May cuộn ống
+stitching,主流,1,production_target,61.51742993848256
+stitching,主流,1,standard_time,58.52000000000001
+stitching,主流,1,theory_operators,0.9753333333333335
+stitching,主流,2,process_name,车内领口
+stitching,主流,3,actual_operators,1
+stitching,主流,3,allowance_pct,10
+stitching,主流,3,normal_time,54
+stitching,主流,3,process_name,Phun keo dán xốp cuộn ống (Lạnh)
+stitching,主流,3,production_target,60.6060606060606
+stitching,主流,3,standard_time,59.400000000000006
+stitching,主流,3,theory_operators,0.9900000000000001
+stitching,主流,4,process_name,喷胶贴领口泡棉(冷)
+stitching,主流,5,actual_operators,1
+stitching,主流,5,allowance_pct,10
+stitching,主流,5,normal_time,50.7
+stitching,主流,5,process_name,Lộn cuộn ống
+stitching,主流,5,production_target,64.550833781603
+stitching,主流,5,standard_time,55.77000000000001
+stitching,主流,5,theory_operators,0.9295000000000002
+stitching,主流,6,process_name,翻內领口
+stitching,主流,7,actual_operators,1.5
+stitching,主流,7,allowance_pct,10
+stitching,主流,7,normal_time,80.2
+stitching,主流,7,process_name,May mép lỗ dây
+stitching,主流,7,production_target,40.807073226025835
+stitching,主流,7,standard_time,88.22000000000001
+stitching,主流,7,theory_operators,1.4703333333333335
+stitching,主流,8,process_name,车鞋眼片边沿
+stitching,主流,9,actual_operators,1
+stitching,主流,9,allowance_pct,10
+stitching,主流,9,normal_time,41
+stitching,主流,9,process_name,Đục lỗ (20 lỗ )
+stitching,主流,9,production_target,79.82261640798225
+stitching,主流,9,standard_time,45.1
+stitching,主流,9,theory_operators,0.7516666666666667
+stitching,主流,10,process_name,冲孔 (20 lỗ )
+stitching,主流,11,actual_operators,1
+stitching,主流,11,allowance_pct,10
+stitching,主流,11,normal_time,10.8
+stitching,主流,11,process_name,Dâp khuy(4 lỗ )
+stitching,主流,11,production_target,303.03030303030295
+stitching,主流,11,standard_time,11.880000000000003
+stitching,主流,11,theory_operators,0.19800000000000004
+stitching,主流,12,process_name,打口 (4 lỗ )
+stitching,主流,13,allowance_pct,10
+stitching,主流,13,normal_time,20
+stitching,主流,13,process_name,Cắt mép lỗ dây
+stitching,主流,13,production_target,163.63636363636363
+stitching,主流,13,standard_time,22
+stitching,主流,13,theory_operators,0.36666666666666664
+stitching,主流,14,process_name,鞋眼修边
+stitching,主流,15,actual_operators,1
+stitching,主流,15,allowance_pct,10
+stitching,主流,15,normal_time,26
+stitching,主流,15,process_name,Phun keo dán lót trong thân
+stitching,主流,15,production_target,125.87412587412587
+stitching,主流,15,standard_time,28.6
+stitching,主流,15,theory_operators,0.4766666666666667
+stitching,主流,16,process_name,喷胶贴鞋羽内里
+stitching,主流,17,allowance_pct,10
+stitching,主流,17,normal_time,22
+stitching,主流,17,process_name,Phun keo dán lót trong mũi
+stitching,主流,17,production_target,148.76033057851237
+stitching,主流,17,standard_time,24.200000000000003
+stitching,主流,17,theory_operators,0.4033333333333334
+stitching,主流,18,process_name,喷胶贴鞋头内里
+stitching,主流,19,actual_operators,1
+stitching,主流,19,allowance_pct,10
+stitching,主流,19,normal_time,18.3
+stitching,主流,19,process_name,May viền chân gò lót trong mũi 
+stitching,主流,19,production_target,178.8375558867362
+stitching,主流,19,standard_time,20.130000000000003
+stitching,主流,19,theory_operators,0.3355
+stitching,主流,20,process_name,鞋头内里压邦脚线
+stitching,主流,21,allowance_pct,10
+stitching,主流,21,normal_time,28
+stitching,主流,21,process_name,May mép lót trong lưỡi gà với lót trong mũi
+stitching,主流,21,production_target,116.88311688311687
+stitching,主流,21,standard_time,30.800000000000004
+stitching,主流,21,theory_operators,0.5133333333333334
+stitching,主流,22,process_name,鞋舌内里与鞋头内里车合
+stitching,主流,23,actual_operators,1
+stitching,主流,23,allowance_pct,10
+stitching,主流,23,normal_time,54
+stitching,主流,23,process_name,May vi tính cố định lỗ dây
+stitching,主流,23,production_target,60.6060606060606
+stitching,主流,23,standard_time,59.400000000000006
+stitching,主流,23,theory_operators,0.9900000000000001
+stitching,主流,24,process_name,电脑车固定鞋眼片
+stitching,主流,25,actual_operators,1
+stitching,主流,25,process_name,Nhện nước
+stitching,主流,25,theory_operators,1
+stitching,主流,26,process_name,水蜘蛛
+stitching,主流,27,process_name,"1.Mục tiêu sản lượng: 60 đôi/H (480 đôi/8H),Tổng số người 24 người"
+stitching,主流,28,process_name,"目标产量 480双/8H(60双/1H),总需要编制人数24人"
+stitching,主流,29,process_name,"Máy cần dùng : Máy 1 kim 11 máy, Máy vi tính nhỏ 4 máy, Máy ZZ 2 máy, Máy phun keo 3 máy, Máy đục lỗ 1 máy,  Máy dập khuy 2 máy, Máy 2 kim 1 máy."
+stitching,主流,30,process_name,"2.需用机台: 高单机11台,小型电脑针车4台,拼缝车机2台,喷胶机3台, 冲孔机1台,打扣机2台, 高双机1台."
+stitching,支流,1,actual_operators,3
+stitching,支流,1,allowance_pct,10
+stitching,支流,1,normal_time,23.4
+stitching,支流,1,process_name,May nối lưỡi gà với mũi giày  
+stitching,支流,1,production_target,139.86013986013984
+stitching,支流,1,standard_time,25.740000000000002
+stitching,支流,1,theory_operators,0.42900000000000005
+stitching,支流,2,process_name,鞋舌与鞋头反接车合
+stitching,支流,3,allowance_pct,10
+stitching,支流,3,normal_time,24
+stitching,支流,3,process_name,"Quét keo , là bằng vị trí may nối mũi giày với lưỡi gà"
+stitching,支流,3,production_target,136.36363636363635
+stitching,支流,3,standard_time,26.400000000000002
+stitching,支流,3,theory_operators,0.44000000000000006
+stitching,支流,4,process_name,"鞋头与鞋舌反接位擦胶,锤平"
+stitching,支流,5,allowance_pct,10
+stitching,支流,5,normal_time,13
+stitching,支流,5,process_name,Dán xốp lưỡi gà với lót trong lưỡi gà
+stitching,支流,5,production_target,251.74825174825173
+stitching,支流,5,standard_time,14.3
+stitching,支流,5,theory_operators,0.23833333333333334
+stitching,支流,6,process_name,鞋舌泡棉与鞋舌内里贴合
+stitching,支流,7,allowance_pct,10
+stitching,支流,7,normal_time,15
+stitching,支流,7,process_name,Dán gia cố lưỡi gà 
+stitching,支流,7,production_target,218.1818181818182
+stitching,支流,7,standard_time,16.5
+stitching,支流,7,theory_operators,0.275
+stitching,支流,8,process_name,贴鞋舌补强
+stitching,支流,9,allowance_pct,10
+stitching,支流,9,normal_time,44
+stitching,支流,9,process_name,May lưỡi gà với lót trong lưỡi gà
+stitching,支流,9,production_target,74.38016528925618
+stitching,支流,9,standard_time,48.400000000000006
+stitching,支流,9,theory_operators,0.8066666666666668
+stitching,支流,10,process_name,鞋舌与鞋舌内里电脑车合
+stitching,支流,11,actual_operators,1
+stitching,支流,11,allowance_pct,10
+stitching,支流,11,normal_time,20.6
+stitching,支流,11,process_name,May diễu nắp mũi
+stitching,支流,11,production_target,158.87025595763458
+stitching,支流,11,standard_time,22.660000000000004
+stitching,支流,11,theory_operators,0.3776666666666667
+stitching,支流,12,process_name,鞋头车饰线
+stitching,支流,13,allowance_pct,10
+stitching,支流,13,normal_time,27
+stitching,支流,13,process_name,Dập khuy 
+stitching,支流,13,production_target,121.2121212121212
+stitching,支流,13,standard_time,29.700000000000003
+stitching,支流,13,theory_operators,0.49500000000000005
+stitching,支流,14,process_name,打扣
+stitching,支流,15,actual_operators,1
+stitching,支流,15,allowance_pct,10
+stitching,支流,15,normal_time,56
+stitching,支流,15,process_name,May thân giày với lỗ dây MTN 
+stitching,支流,15,production_target,58.441558441558435
+stitching,支流,15,standard_time,61.60000000000001
+stitching,支流,15,theory_operators,1.0266666666666668
+stitching,支流,16,process_name,鞋羽与鞋眼片内外腰电脑车
+stitching,支流,17,actual_operators,1
+stitching,支流,17,allowance_pct,10
+stitching,支流,17,normal_time,22.5
+stitching,支流,17,process_name,ZZ thân giày má trong ngoài
+stitching,支流,17,production_target,145.45454545454544
+stitching,支流,17,standard_time,24.750000000000004
+stitching,支流,17,theory_operators,0.41250000000000003
+stitching,支流,18,process_name,鞋羽内外腰拼缝
+stitching,支流,19,allowance_pct,10
+stitching,支流,19,normal_time,18
+stitching,支流,19,process_name,May chặn đường ZZ
+stitching,支流,19,production_target,181.8181818181818
+stitching,支流,19,standard_time,19.8
+stitching,支流,19,theory_operators,0.33
+stitching,支流,20,process_name,拼缝位压线
+stitching,支流,21,actual_operators,1.5
+stitching,支流,21,allowance_pct,10
+stitching,支流,21,normal_time,79.8
+stitching,支流,21,process_name,May thân giày với mũi giày
+stitching,支流,21,production_target,41.011619958988376
+stitching,支流,21,standard_time,87.78
+stitching,支流,21,theory_operators,1.463
+stitching,支流,22,process_name,鞋羽与鞋头车合
+stitching,支流,23,actual_operators,1
+stitching,支流,23,allowance_pct,10
+stitching,支流,23,normal_time,14.3
+stitching,支流,23,process_name,ZZ bao gót
+stitching,支流,23,production_target,228.8620470438652
+stitching,支流,23,standard_time,15.730000000000002
+stitching,支流,23,theory_operators,0.2621666666666667
+stitching,支流,24,process_name,后蹄片拼缝
+stitching,支流,25,allowance_pct,10
+stitching,支流,25,normal_time,17.6
+stitching,支流,25,process_name,May ZZ đường dao chẻ ốp gót
+stitching,支流,25,production_target,185.95041322314046
+stitching,支流,25,standard_time,19.360000000000003
+stitching,支流,25,theory_operators,0.3226666666666667
+stitching,支流,26,process_name,后蹄料切刀口拼缝 
+stitching,支流,27,actual_operators,1
+stitching,支流,27,allowance_pct,10
+stitching,支流,27,normal_time,51
+stitching,支流,27,process_name,May bao gót
+stitching,支流,27,production_target,64.1711229946524
+stitching,支流,27,standard_time,56.1
+stitching,支流,27,theory_operators,0.935
+stitching,支流,28,process_name,车后蹄片
+stitching,支流,29,actual_operators,0.5
+stitching,支流,29,allowance_pct,10
+stitching,支流,29,normal_time,28
+stitching,支流,29,process_name,Quét keo chống thấm đường may (5611)
+stitching,支流,29,production_target,116.88311688311687
+stitching,支流,29,standard_time,30.800000000000004
+stitching,支流,29,theory_operators,0.5133333333333334
+stitching,支流,30,process_name,刷防水胶 (5611)
+stitching,支流,31,process_name,Hòm sấy(90'') 
+stitching,支流,32,process_name,烘箱(90'')
+stitching,支流,33,actual_operators,1
+stitching,支流,33,allowance_pct,10
+stitching,支流,33,normal_time,22
+stitching,支流,33,process_name,May ốp gót
+stitching,支流,33,production_target,148.76033057851237
+stitching,支流,33,standard_time,24.200000000000003
+stitching,支流,33,theory_operators,0.4033333333333334
+stitching,支流,34,process_name,车后蹄料
+stitching,支流,35,allowance_pct,10
+stitching,支流,35,normal_time,13
+stitching,支流,35,process_name,Phun keo bao gót  
+stitching,支流,35,production_target,251.74825174825173
+stitching,支流,35,standard_time,14.3
+stitching,支流,35,theory_operators,0.23833333333333334
+stitching,支流,36,process_name,喷胶贴后蹄片
+stitching,支流,37,allowance_pct,10
+stitching,支流,37,normal_time,14
+stitching,支流,37,process_name,Phun keo dán ốp gót 
+stitching,支流,37,production_target,233.76623376623374
+stitching,支流,37,standard_time,15.400000000000002
+stitching,支流,37,theory_operators,0.2566666666666667
+stitching,支流,38,process_name,喷胶贴后蹄料
+stitching,支流,39,actual_operators,1
+stitching,支流,39,allowance_pct,10
+stitching,支流,39,normal_time,48
+stitching,支流,39,process_name,May lót trong mũi với lót trong lỗ dây MTN 
+stitching,支流,39,production_target,68.18181818181817
+stitching,支流,39,standard_time,52.800000000000004
+stitching,支流,39,theory_operators,0.8800000000000001
+stitching,支流,40,process_name,鞋头内里与鞋眼片内里内外腰电脑车
+stitching,支流,41,actual_operators,1
+stitching,支流,41,allowance_pct,10
+stitching,支流,41,normal_time,41
+stitching,支流,41,process_name,May lót trong mũi với lót trong viền cổ 
+stitching,支流,41,production_target,79.82261640798225
+stitching,支流,41,standard_time,45.1
+stitching,支流,41,theory_operators,0.7516666666666667
+stitching,支流,42,process_name,鞋头内里与领口内里车合
+stitching,支流,43,note,Kaizen lean 2 giảm 0.5 người
+stitching,支流,43,process_name,Quét keo dán cố định mép biên may nối lót
+stitching,支流,44,process_name,内里反接位擦胶贴固定
+stitching,支流,45,actual_operators,0.5
+stitching,支流,45,allowance_pct,10
+stitching,支流,45,normal_time,26.7
+stitching,支流,45,note,Kaizen lean 2
+stitching,支流,45,process_name,Quét keo dán cố định mép biên may nối lót
+stitching,支流,45,production_target,122.57405515832481
+stitching,支流,45,standard_time,29.37
+stitching,支流,45,theory_operators,0.4895
+stitching,支流,46,process_name,内里反接位擦胶贴固定
+stitching,電腦針車,1,actual_operators,2
+stitching,電腦針車,1,allowance_pct,10
+stitching,電腦針車,1,bobbin_change_time,1.4545454545454546
+stitching,電腦針車,1,clamp_change_time,4
+stitching,電腦針車,1,machine_efficiency,195.07389162561577
+stitching,電腦針車,1,machine_time,13
+stitching,電腦針車,1,machine_type,"Máy vi tính trung
 中型电脑针车"
-stitching,電腦針車,2,manual_time,30
-stitching,電腦針車,2,normal_time,35.45454545454545
-stitching,電腦針車,2,pairs_per_bobbin,22
-stitching,電腦針車,2,process_name,May diễu bao gót
-stitching,電腦針車,2,production_target,92.3076923076923
-stitching,電腦針車,2,standard_time,39
-stitching,電腦針車,2,theory_operators,0.65
-stitching,電腦針車,2,total_machine_time,18.454545454545453
-stitching,電腦針車,3,process_name,电脑车后蹄片饰线
-stitching,電腦針車,4,allowance_pct,10
-stitching,電腦針車,4,bobbin_change_time,1.6
-stitching,電腦針車,4,clamp_change_time,10
-stitching,電腦針車,4,machine_efficiency,90.9090909090909
-stitching,電腦針車,4,machine_time,28
-stitching,電腦針車,4,machine_type,"Máy vi tính trung
+stitching,電腦針車,1,manual_time,30
+stitching,電腦針車,1,normal_time,35.45454545454545
+stitching,電腦針車,1,pairs_per_bobbin,22
+stitching,電腦針車,1,process_name,May diễu bao gót
+stitching,電腦針車,1,production_target,92.3076923076923
+stitching,電腦針車,1,standard_time,39
+stitching,電腦針車,1,theory_operators,0.65
+stitching,電腦針車,1,total_machine_time,18.454545454545453
+stitching,電腦針車,2,process_name,电脑车后蹄片饰线
+stitching,電腦針車,3,allowance_pct,10
+stitching,電腦針車,3,bobbin_change_time,1.6
+stitching,電腦針車,3,clamp_change_time,10
+stitching,電腦針車,3,machine_efficiency,90.9090909090909
+stitching,電腦針車,3,machine_time,28
+stitching,電腦針車,3,machine_type,"Máy vi tính trung
 中型电脑针车"
-stitching,電腦針車,4,manual_time,76
-stitching,電腦針車,4,normal_time,87.6
-stitching,電腦針車,4,pairs_per_bobbin,20
-stitching,電腦針車,4,process_name,May viền cổ ngoài + gót trên + thân MTN 
-stitching,電腦針車,4,production_target,37.359900373599004
-stitching,電腦針車,4,standard_time,96.36
-stitching,電腦針車,4,theory_operators,1.606
-stitching,電腦針車,4,total_machine_time,39.6
-stitching,電腦針車,5,process_name,"鞋羽内外腰与外领口 ,后饰片电脑车合"
+stitching,電腦針車,3,manual_time,76
+stitching,電腦針車,3,normal_time,87.6
+stitching,電腦針車,3,pairs_per_bobbin,20
+stitching,電腦針車,3,process_name,May viền cổ ngoài + gót trên + thân MTN 
+stitching,電腦針車,3,production_target,37.359900373599004
+stitching,電腦針車,3,standard_time,96.36
+stitching,電腦針車,3,theory_operators,1.606
+stitching,電腦針車,3,total_machine_time,39.6
+stitching,電腦針車,4,process_name,"鞋羽内外腰与外领口 ,后饰片电脑车合"

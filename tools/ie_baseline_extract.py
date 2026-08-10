@@ -109,6 +109,9 @@ class Masker:
         return ART_RE.sub(art, s)
 
 
+DROPPED = []          # 丟掉的續表頭列，逐列指名（不靜默，F-116）
+
+
 def extract(path):
     """回 {(seg, zone): [ {系統欄名: 值}, … ]}，道序即 list 順序（F-119 合併重排）。"""
     wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
@@ -130,14 +133,70 @@ def extract(path):
         if key is None:
             continue
         width = max(idx.values()) + 1
+        got = []
         for row in ws.iter_rows(min_row=hrow + 1, max_col=width, values_only=True):
             if len(row) <= key or row[key] is None or not str(row[key]).strip():
                 continue
             rec = {c: (row[i] if i < len(row) else None) for c, i in idx.items()}
             rec.pop('seq', None)              # 序號＝渲染層列序，不落資料欄（中樞 1-3 裁）
-            out.setdefault(z, []).append(rec)
+            got.append(rec)
+        # ★★續表頭列（2026-08-10 修）：真檔表頭是**多語數列**（越／英／中），
+        #   `header_row()` 只認得英文那列 ⇒ 其下的中文表頭列被當成「道1」抄進基準。
+        #   實得：**11/11 個分區的道1 都是表頭列**（`allowance_pct='寬放率%'`、
+        #   `part_name='部件名称'`），∴ 全檔道序整體 +1、1351 格裡約 100 格是表頭字。
+        #   判準（機械、不看字面）：**表頭正下方連續、且整列沒有任何一格是數字**的列。
+        #   ★只丟表頭正下方連續那幾列 —— 中段的群組標題列不在此列，留著照實呈現。
+        cut = 0
+        while cut < len(got) and not any(_isnum(v) for v in got[cut].values()):
+            cut += 1
+        for rec in got[:cut]:
+            DROPPED.append((z[0], z[1], sn, '｜'.join(
+                '%s=%s' % (k, str(v).replace('\n', '⏎')[:16])
+                for k, v in sorted(rec.items()) if v is not None)))
+        out.setdefault(z, []).extend(got[cut:])
     wb.close()
     return out
+
+
+def _isnum(v):
+    if v is None or isinstance(v, bool):
+        return False
+    if isinstance(v, (int, float)):
+        return True
+    try:
+        float(str(v).strip().replace(',', ''))
+        return True
+    except ValueError:
+        return False
+
+
+def assert_row1_is_data(data):
+    """★**必紅斷言：驗的是抽取器，不是資料。**
+
+    抽取器把表頭列當資料時，**產出的檔案看起來完全正常**（欄名對、格數多、沒有例外）
+    —— 這正是 F-149／F-151 的形狀：壞掉的東西自己不會喊。
+    ∴ 這條斷言直接盯著「道1 的三個數值欄裡有沒有非數值文字」，
+      有 → 立刻紅，並指名分區與實際內容。
+    """
+    bad = []
+    for (seg, zone), rows in sorted(data.items()):
+        if not rows:
+            continue
+        r = rows[0]
+        for col in ('normal_time', 'allowance_pct', 'standard_time'):
+            v = r.get(col)
+            if v is None or (isinstance(v, str) and not v.strip()):
+                continue
+            if not _isnum(v):
+                bad.append('%s/%s 道1 的 %s = %r（非數值文字）'
+                           % (seg, zone, col, str(v).replace('\n', '⏎')[:30]))
+    if bad:
+        sys.stderr.write('\n❌ 抽取器紅向：道1 疑似仍是表頭列 —— 逐筆指名\n')
+        for b in bad:
+            sys.stderr.write('   %s\n' % b)
+        raise SystemExit('❌ assert_row1_is_data 失敗（%d 筆）' % len(bad))
+    print('✅ 抽取器紅向 assert_row1_is_data 通過：%d 個分區的道1 三個數值欄皆非表頭文字'
+          % len(data))
 
 
 def score(data):
@@ -173,8 +232,21 @@ def main():
               % ('、'.join('檔%d' % t for t in sorted(tied)),
                  '、'.join('檔%d=%d道' % (i, r) for s, r, i in rank if s == best)))
 
+    print('\n── 丟掉的續表頭列（逐列指名，不靜默）──────────────────────────')
+    for seg, zone, sn, sample in DROPPED:
+        print('  %s/%s（分頁 %s）：%s' % (seg, zone, sn, sample[:120]))
+    print('  合計丟棄 %d 列（六份全掃）' % len(DROPPED))
+
     mask = Masker()
     data = alldata[picked]
+    # ★★抽取器紅向：擋的是「表頭列又被當成道1」這件事本身
+    assert_row1_is_data(data)
+    print('   選定檔的道1 實際內容：')
+    for (seg, zone), rows in sorted(data.items()):
+        r = rows[0] if rows else {}
+        show = {k: r.get(k) for k in ('process_name', 'part_name', 'normal_time',
+                                      'allowance_pct', 'standard_time') if r.get(k) is not None}
+        print('     %-9s %-6s %s' % (seg, zone, str(show)[:110]))
     # ★★推之前的預掃（同 F-166／F-167 的做法）：詞庫逐 key 掃**原始值**，
     #   先知道要不要代號化。判生死的仍是 `data_leak_gate.py` 的 exit code，預掃只是先看。
     raw_txt = '\n'.join(str(v) for rs in data.values() for r in rs for v in r.values()
