@@ -250,10 +250,21 @@ def main():
         print(f'⚠️ 已宣告但尚未交進來，本輪未鏡像：{still_missing}')
 
     # ★鐵則①複驗：status repo 只准有這兩個檔（＋.git）。仍是「只放狀態與地基，不含程式碼」。
-    strays = [n for n in os.listdir(STATUS_REPO) if n not in ALLOWED]
+    actual = sorted(n for n in os.listdir(STATUS_REPO) if n != '.git')
+    strays = [n for n in actual if n not in ALLOWED]
     if strays:
         raise SystemExit(f'❌ status repo 出現不該有的檔（違反「只放狀態」）：{strays}')
-    print(f'✅ 鐵則①：status repo 內容 = {sorted(ALLOWED - {".git"})}（已複驗）')
+    # ★這裡必須印**實際目錄內容**，不是 ALLOWED。
+    #   先前印的是 `sorted(ALLOWED - {'.git'})` —— 而 ALLOWED 含 `MIRRORED_PENDING`，
+    #   於是「已宣告但還沒交進來」的檔會被印成「status repo 內容」，
+    #   後面還跟著「（已複驗）」三個字。**那句話當時是假的**：
+    #   複驗只驗了「沒有多餘的檔」（strays），從來沒驗過「這些檔真的在」。
+    #   實得：本輪它把 `中樞快問亂答紀錄_投訴用.md` 印進內容清單，而該檔根本沒交進來。
+    #   ∴ 改印實際內容，並把兩件事分開講 —— 有幾個、少了哪幾個。
+    missing = sorted(n for n in ALLOWED if n != '.git' and n not in actual)
+    print(f'✅ 鐵則①：status repo 實際內容 {len(actual)} 檔 = {actual}')
+    if missing:
+        print(f'   （允許清單有、目錄裡沒有：{missing} —— 待交付，非違規）')
 
     if a.dry_run:
         rc = run_gate_on(STATUS_REPO)
