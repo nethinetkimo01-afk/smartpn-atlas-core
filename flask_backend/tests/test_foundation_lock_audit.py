@@ -191,25 +191,54 @@ def main():
         'E': ('移印', ['mat_cat', 'part_name', 'standard_time',
                       'production_target', 'theory_operators']),
     }
+    # ★★★2026-08-10 修「假紅」（Jim 裁 ■四：稽核腳本跟著 F-170 改）。
+    #
+    # 這一條**從 Q1 開始就一直是紅的**，而它紅的原因不是系統壞了，是**判準過期**：
+    #   它拿 `get_zone_cols()`（＝畫面實際欄清單）去對 cea4a81 的 `_cutHead` 欄組。
+    #   而 Q1（A 批補欄）／Q4（B 批 M036）／PR-DER1（三個公式欄）之後，
+    #   `get_zone_cols()` ＝ `_cutHead 欄組` ＋ 標準格式要求補的欄 —— **本來就不會相等**。
+    #   F-170 已裁「以 F-147 為準」：標準格式是唯一基準，補欄是照裁定做的，不是缺陷。
+    #
+    # ★**假紅同樣有害**（CLAUDE.md 坑 #3）：一條永遠紅、而且做到完美也不會變綠的斷言，
+    #   過幾天就會被當成背景噪音，最後被關掉 —— 連同它本來守得住的東西一起沒了。
+    #
+    # ★**這不是把斷言放寬**，是把它對到正確的那一層（牙齒反而多一顆）：
+    #   F-024 記的「五 type 各有各的欄組」＝ `_cutHead` 的欄組 ＝ 現在的
+    #   **`_zone_cols_base()`**（補欄是 `ZONE_EXTRA_COLS`／`ZONE_DERIVED_COLS` 疊上去的）。
+    #   ∴ 改成兩層各自判：
+    #     ① base 這一層**逐欄逐序全等**（少一欄／改一個順序照樣紅 —— 這是原判準的本意）
+    #     ② 補上去的每一欄都要**能被那兩張表解釋**（憑空多一欄照樣紅）
+    #   —— 而那兩張表各自都被「與標準格式推導結果相符」的斷言守著
+    #   （`test_q1_abatch_cols` ／ `test_q5b_machine_derived`），∴ 沒有任何一層是靠人記得。
     bad24 = []
     for ty, (zone, want) in sorted(CUTHEAD.items()):
-        got = db.get_zone_cols('cutting', zone) or []
-        if list(got) != list(want):
-            lack = [c for c in want if c not in got]
-            extra = [c for c in got if c not in want]
-            bad24.append('%s(%s) 地基%d欄/現版%d欄%s%s'
-                         % (zone, ty, len(want), len(got),
+        base = db._zone_cols_base('cutting', zone) or []
+        if list(base) != list(want):
+            lack = [c for c in want if c not in base]
+            extra = [c for c in base if c not in want]
+            bad24.append('%s(%s) 地基%d欄/base %d欄%s%s'
+                         % (zone, ty, len(want), len(base),
                             ('，缺 %s' % '+'.join(lack)) if lack else '',
                             ('，多 %s' % '+'.join(extra)) if extra else ''))
-    n_ws = len(db.get_zone_cols('cutting', db.WATER_SPIDER))
-    n_sew = len(db.get_zone_cols('stitching', '主流'))
-    if n_ws != 2:
-        bad24.append('水蜘蛛 地基2欄/現版%d欄' % n_ws)
-    if n_sew != 8:      # ★F-104：7→8（生産目標恢復）
-        bad24.append('針車 地基8欄/現版%d欄' % n_sew)
+    for seg, zone, n in (('cutting', db.WATER_SPIDER, 2), ('stitching', '主流', 8)):
+        got = len(db._zone_cols_base(seg, zone) or [])
+        if got != n:        # ★F-104：針車 7→8（生産目標恢復）
+            bad24.append('%s 地基%d欄/base %d欄' % (zone, n, got))
+    # ② 補欄必須有出處：兩張**由標準格式推導**的表，不得有第三個來源。
+    for seg, zone in ([('cutting', z) for _, (z, _) in CUTHEAD.items()]
+                      + [('cutting', db.WATER_SPIDER), ('stitching', '主流')]):
+        base = db._zone_cols_base(seg, zone) or []
+        full = db.get_zone_cols(seg, zone) or []
+        allowed = set(base) | set(db.ZONE_EXTRA_COLS.get((seg, zone), ())) \
+            | set(db.ZONE_DERIVED_COLS.get((seg, zone), ()))
+        orphan = [c for c in full if c not in allowed]
+        if orphan:
+            bad24.append('%s 多出沒有出處的欄 %s（不在 base／補欄表／公式欄表）'
+                         % (zone, '+'.join(orphan)))
     rec('F-024', 'MECH', not bad24,
-        ('五 type 逐欄對上 _cutHead 原碼＋F-104 恢復生産目標（A10/C8/D8/M5/E5）'
-         '+水蜘蛛2+針車8'
+        ('五 type 的 base 逐欄對上 _cutHead 原碼＋F-104 生産目標（A10/C8/D8/M5/E5）'
+         '＋水蜘蛛2＋針車8；補欄全部有出處（ZONE_EXTRA_COLS／ZONE_DERIVED_COLS，'
+         '兩表皆由標準格式推導）'
          if not bad24 else '；'.join(bad24)))
 
     # ── F-073 IE 表全部段、全部分區「生産目標」出現次數 ＝ 0 ────────────────────
