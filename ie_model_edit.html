@@ -1153,22 +1153,37 @@ async function saveAll(){
   //     兩個 key **不會同時出現**（畫面一次只畫一個語言的名稱欄），而後端對
   //     「沒送的欄」是**不動**（`if extra.get(k) is not None`）——
   //     ∴ 用越文存檔不會把中文工序名清掉，反之亦然。**這是結構保證，不是約定。**
-  const SRC = {part:'part_name', cat:'mat_cat', pn:'process_name',
-               pnvi:'process_name_vi', nt:'normal_time',
-               ap:'allowance_pct', ac:'actual_operators', lay:'layers_per_cut',
-               qty:'qty_per_pair', cph:'cut_per_hour', il:'interlock_cut',
-               eq:'equipment_type', mc:'machine', mq:'machine_qty', rm:'remark',
-               // ★手填標時分區（ATOM/Laser/移印…）：標時本身就是源頭欄，class 是 s-standard_time。
-               //   漏收這一個 → 員工填的標時**存不進去而且不報錯**（實得，本輪抓到）。
-               's-standard_time':'standard_time'};
+  // ★★2026-08-10：這裡原本是一份**手抄的 class→欄名對照表**，它就是 D-42 說的
+  //   「第二份表述必然先過期」——而且過期是**安靜的**：欄補在 `get_zone_cols`／
+  //   `COL_META`，畫面畫得出黃底格、人填得進去、按存檔不報錯，**重載就沒了**。
+  //   已經踩過三次：`s-standard_time`（手填標時分區）、M032 的 `pa-*`（post 實際人數），
+  //   以及本輪抓到的 Q4 B 批七欄 ＋ F-169 的 `note`／`machine_type` 共九欄。
+  //
+  // ★改法：**不再有第二份清單** —— 直接從 DOM 裡真的被畫出來的源頭欄反推欄名。
+  //   `rowHtml()` 給源頭欄的 class 只有兩種來源（見該函式）：
+  //     ① `SRC_CLASS[c]`（短代號，如 `nt`／`ap`）—— 取它的**反查表**
+  //     ② `'s-'+c`（沒有短代號的欄）—— 去掉 `s-` 前綴就是欄名
+  //   ∴ 「補一欄要記得改這裡」這件事**結構上消失**：欄一旦畫得出來就送得出去。
+  // ★post 欄群**不走這條**（它們的 class 是 `ps-`/`pa-`/`po-` 前綴，
+  //   不在 SRC_CLASS 裡、也不以 `s-` 開頭），仍由下面的 `takePost()` 專責處理。
+  // ★衍生欄一樣不會被收：`derInput()` 給的 class 是 `DER_CLASS[c]||('d-'+c)`，
+  //   兩者都不符合上面兩種形狀；而且後端白名單也沒有它們（兩層都關著）。
+  const CLS2COL = {};
+  Object.keys(SRC_CLASS).forEach(col=>{ CLS2COL[SRC_CLASS[col]]=col; });
+  const colOfInput = el=>{
+    const cls=el.className;
+    if(CLS2COL[cls]) return CLS2COL[cls];
+    return cls.indexOf('s-')===0 ? cls.slice(2) : null;
+  };
   document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
     const z=tr.dataset.zone, seq=parseInt(tr.dataset.seq,10);
     const row={zone:z,seq:seq}; let any=false;
-    Object.keys(SRC).forEach(cls=>{
-      const el=tr.querySelector('input.'+cls);
-      if(!el) return;
+    // ★只收**沒有 disabled** 的格子：衍生欄是 readonly＋disabled，不可能混進來。
+    tr.querySelectorAll('input:not([disabled])').forEach(el=>{
+      const col=colOfInput(el);
+      if(!col) return;
       const val=(el.value||'').trim();
-      row[SRC[cls]]=val;
+      row[col]=val;
       if(val!=='') any=true;
     });
     // ★★PR-125：動態組（有 op_id）走 `post_values` 寫長表；舊六欄維持 `<key>_std/_act`。
