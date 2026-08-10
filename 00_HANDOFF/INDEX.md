@@ -33,7 +33,7 @@ raw 不供目錄列表，會 404；本檔的守衛就在擋這件事）：
 `欄位字典.csv`／`BIANZHI_開發流程.md`／`BIANZHI_BLOCKS.md`／`BIANZHI_SPEC.csv`／
 `BIANZHI_GAP.csv`／`BIANZHI_GAP_RULING.csv`／`BIANZHI_TEST_SCENARIO.md`／`SHARED_SPEC.md`／
 `IE_對帳基準_原始值.csv`／`IE_對帳基準_彙總錨點.csv`／
-`DC_任務列表.md`／`中樞快問亂答紀錄_投訴用.md`／`B-4_書面測試計畫.md`
+`DC_任務列表.md`／`中樞快問亂答紀錄_投訴用.md`／`B-4_書面測試計畫.md`／`GATES.json`
 
 **對帳基準（D-2 前置，Jim 2026-08-10）**：中樞算對帳基準時讀這兩份。
 - `IE_對帳基準_原始值.csv` —— 六份真檔中**覆蓋最廣**那一份（檔4）的逐格原始值。

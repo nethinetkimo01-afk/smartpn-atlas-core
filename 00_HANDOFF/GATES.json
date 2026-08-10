@@ -1,0 +1,74 @@
+{
+  "_說明": "F-114 七階段的階段閘門。★狀態照實填，不填漂亮的 —— 這個檔的用途就是讓跳階留下痕跡。",
+  "_判準": "done=true 必須有 evidence；0-4 另需 confirmed_at；後段 true 而前段 false 即跳階。由 test_stage_gate_passed 機械驗。",
+  "_出處": "F-114（七階段出口條件）＋ F-112（五步流程與主輔關係）",
+  "_目前這一輪": "IE 表的 F-112 重做。階段 0-1 已備齊，0-2 起未做 —— Q1~Q7 那批屬階段 4，在 0-3/0-4 未過的情況下先做了，那是既成事實（見 _既成事實 欄），不由本檔追認。",
+  "_既成事實": "Q1~Q7（階段 4 實作）於 0-3 差異表與 0-4 Jim 確認之前即已執行。本檔不把階段 4 標 done —— 標了就是用閘門追認跳階，那會讓這個檔從『擋跳階』變成『幫跳階背書』。",
+
+  "0-1_需求來源": {
+    "done": true,
+    "evidence": "Jim 骨架＝四頁籤(裁斷/針車/成型/STF)→分區→道（F-112 主輔關係，主）；真檔六份實得於 D:\\smartpn-secrets\\JIM_SOURCE_FILES\\IE真檔6份\\，2026-08-10 實查檔數 6（輔，不得拿來改骨架）"
+  },
+  "0-2_現況實查": {
+    "done": false,
+    "evidence": ""
+  },
+  "0-3_差異表": {
+    "done": false,
+    "evidence": ""
+  },
+  "0-4_Jim確認差異表": {
+    "done": false,
+    "evidence": "",
+    "confirmed_at": ""
+  },
+  "1-1_規格書": {
+    "done": false,
+    "evidence": ""
+  },
+  "1-2_三角色動線": {
+    "done": false,
+    "evidence": ""
+  },
+  "1-3_衝擊面": {
+    "done": false,
+    "evidence": ""
+  },
+  "1-4_驗收範圍": {
+    "done": false,
+    "evidence": ""
+  },
+  "2-1_模擬資料集": {
+    "done": false,
+    "evidence": ""
+  },
+  "2-2_期望值": {
+    "done": false,
+    "evidence": ""
+  },
+  "2-3_跑通": {
+    "done": false,
+    "evidence": ""
+  },
+  "2-4_對真檔": {
+    "done": false,
+    "evidence": ""
+  },
+  "3-1_版面模擬": {
+    "done": false,
+    "evidence": ""
+  },
+  "3-2_Jim點頭": {
+    "done": false,
+    "evidence": "",
+    "confirmed_at": ""
+  },
+  "4_實作": {
+    "done": false,
+    "evidence": ""
+  },
+  "5_驗收": {
+    "done": false,
+    "evidence": ""
+  }
+}
