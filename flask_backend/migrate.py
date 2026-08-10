@@ -1144,6 +1144,34 @@ MIGRATIONS = [
             'UPDATE model_ie_process SET machine_type = NULL',
         ],
     },
+    {
+        'id': 'M037',
+        'desc': (
+            'PR-Q6a：post 欄名收斂（Jim 2026-08-10 裁定，照 F-169 先例）。'
+            '★Q6 的 diff 逐欄比對後只剩這一項：'
+            '基準 `IE_標準格式.csv` 用 `post_<key>_theory`／`post_<key>_actual`，'
+            'schema 現有 `post_<key>_ops`／`post_<key>_act`。`_std` 兩邊同名，不動。'
+            '涉及 cutting/EMMA 10 格、YINGHUI 4 格、裁斷機 12 格，共 26 格。'
+            '★做法與 F-169 完全相同：ADD 新欄 → 複製值 → 讀取改走新名 → '
+            '**舊欄留過渡態不刪**（`RENAME COLUMN`／`DROP COLUMN` 都在 `FORBIDDEN` 裡）。'
+            '為什麼不改名：改名會讓所有還在讀舊名的呼叫端**當場壞掉且是安靜的**'
+            '（欄不見 → 取值回 None）。複製＋過渡態可以一邊換一邊驗。'
+            '★`down` 只把新欄清成 NULL，欄本身不刪 —— 據實的部分回退。'),
+        'sql': [s for key in ('post_marking', 'post_skiving', 'post_attach',
+                              'post_edge', 'post_heat', 'post_polish')
+                for s in (
+                    f'ALTER TABLE model_ie_process ADD COLUMN {key}_theory REAL',
+                    f'ALTER TABLE model_ie_process ADD COLUMN {key}_actual REAL',
+                    f'UPDATE model_ie_process SET {key}_theory = {key}_ops '
+                    f'WHERE {key}_theory IS NULL AND {key}_ops IS NOT NULL',
+                    f'UPDATE model_ie_process SET {key}_actual = {key}_act '
+                    f'WHERE {key}_actual IS NULL AND {key}_act IS NOT NULL',
+                )],
+        'down': [s for key in ('post_marking', 'post_skiving', 'post_attach',
+                               'post_edge', 'post_heat', 'post_polish')
+                 for s in (f'UPDATE model_ie_process SET {key}_theory = NULL',
+                           f'UPDATE model_ie_process SET {key}_actual = NULL')],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────

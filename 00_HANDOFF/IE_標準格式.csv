@@ -180,17 +180,6 @@ stitching,電腦針車,,總共時間,total_machine_time,公式,換線芯時間 +
 stitching,電腦針車,,機器效率,machine_efficiency,公式,3600 / 總共時間,"★補:六份真檔有,系統缺","真檔 Machine productivity,20 格"
 stitching,電腦針車,,機器速度,machine_speed,手工,,"★補:六份真檔有,系統缺","真檔 Machine speed,8 格"
 stitching,電腦針車,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
-assembly,成型,1,工序名稱,process_name,手工,,真庫,120
-assembly,成型,2,設備種類,machine_type,下拉,,"真庫 ／ ★補:六份真檔有,系統缺",120
-assembly,成型,3,正常時間,normal_time,手工,,真庫,120
-assembly,成型,4,寬放率%,allowance_pct,手工,,真庫,120
-assembly,成型,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫,120
-assembly,成型,6,生產目標,production_target,公式,3600.0 / float(st),真庫,120
-assembly,成型,7,理論人數,theory_operators,公式,st / (3600.0 / _coerce_eolr(eolr)),真庫,120
-assembly,成型,8,實際人數,actual_operators,手工,,真庫,120
-assembly,成型,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺","六份真檔 STT/Seq.No,891 格"
-assembly,成型,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
-assembly,成型,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
 assembly,成型UV,1,工序名稱,process_name,手工,,真庫+硬編清單,32
 assembly,成型UV,2,設備種類,machine_type,下拉,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",32
 assembly,成型UV,3,正常時間,normal_time,手工,,真庫+硬編清單,32
@@ -202,14 +191,14 @@ assembly,成型UV,8,實際人數,actual_operators,手工,,真庫+硬編清單,32
 assembly,成型UV,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺","六份真檔 STT/Seq.No,891 格"
 assembly,成型UV,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
 assembly,成型UV,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
-assembly,成型主區,1,工序名稱,process_name,手工,,真庫+硬編清單,425
-assembly,成型主區,2,設備種類,machine_type,下拉,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",425
-assembly,成型主區,3,正常時間,normal_time,手工,,真庫+硬編清單,425
-assembly,成型主區,4,寬放率%,allowance_pct,手工,,真庫+硬編清單,425
-assembly,成型主區,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,425
-assembly,成型主區,6,生產目標,production_target,公式,3600.0 / float(st),真庫+硬編清單,425
-assembly,成型主區,7,理論人數,theory_operators,公式,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,425
-assembly,成型主區,8,實際人數,actual_operators,手工,,真庫+硬編清單,425
+assembly,成型主區,1,工序名稱,process_name,手工,,真庫+硬編清單 ／ 真庫,425
+assembly,成型主區,2,設備種類,machine_type,下拉,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺 ／ 真庫 ／ ★補:六份真檔有,系統缺",425
+assembly,成型主區,3,正常時間,normal_time,手工,,真庫+硬編清單 ／ 真庫,425
+assembly,成型主區,4,寬放率%,allowance_pct,手工,,真庫+硬編清單 ／ 真庫,425
+assembly,成型主區,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單 ／ 真庫,425
+assembly,成型主區,6,生產目標,production_target,公式,3600.0 / float(st),真庫+硬編清單 ／ 真庫,425
+assembly,成型主區,7,理論人數,theory_operators,公式,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單 ／ 真庫,425
+assembly,成型主區,8,實際人數,actual_operators,手工,,真庫+硬編清單 ／ 真庫,425
 assembly,成型主區,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺","六份真檔 STT/Seq.No,891 格"
 assembly,成型主區,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
 assembly,成型主區,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2

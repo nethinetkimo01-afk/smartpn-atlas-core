@@ -13,7 +13,7 @@ r"""Q6：`IE_標準格式.csv` vs 系統，逐分區逐欄 diff。**只查不改
   ① `get_zone_cols()`      —— 資料欄（畫面上可填/可看的欄）
   ② `ie_row_derive()`      —— 衍生欄（讀取時算、不落庫：標時／生産目標／理論人數
                                 ＋ Q5 後追加的三個機器公式欄）
-  ③ `post_fields_of()`     —— post 工序欄群（每組三欄：`_std`／`_ops`／`_act`）
+  ③ `post_fields_of()`     —— post 工序欄群（每組三欄：`_std`／`_theory`／`_actual`，M037 後）
   ④ `seq`                  —— **渲染層即時算的列序**（中樞 1-3 裁），不是資料欄；
                                 標準格式把它列成一欄，∴ 這裡要當成「系統有」才不會變成假差異。
 
@@ -84,7 +84,7 @@ def system_cols(seg, zone):
     # ③ post 欄群
     ztype = db.zone_type_of(seg, zone)
     for key in (db.post_fields_of(ztype) or []):
-        for suffix in ('_std', '_ops', '_act'):
+        for suffix in ('_std', '_theory', '_actual'):   # ★M037 後的欄名（標準格式為準）
             cols.add(f'post_{key}{suffix}' if not key.startswith('post_') else key + suffix)
     # 電腦針車的效率走總共時間那條（ATOM 走機器切割時間，已在上面）
     if 'total_machine_time' in cols:

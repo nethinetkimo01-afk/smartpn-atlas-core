@@ -1394,12 +1394,12 @@ IE_IMPORT_COLS = (
     'normal_time', 'allowance_pct', 'standard_time', 'actual_operators',
     'qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_cut',
     'machine', 'equipment_type',
-    'post_marking_std', 'post_marking_ops', 'post_skiving_std', 'post_skiving_ops',
-    'post_attach_std', 'post_attach_ops', 'post_edge_std', 'post_edge_ops',
-    'post_heat_std', 'post_heat_ops', 'post_polish_std', 'post_polish_ops',
+    'post_marking_std', 'post_marking_theory', 'post_skiving_std', 'post_skiving_theory',
+    'post_attach_std', 'post_attach_theory', 'post_edge_std', 'post_edge_theory',
+    'post_heat_std', 'post_heat_theory', 'post_polish_std', 'post_polish_theory',
     # ★M032 補的 post 實際人數（人工可調欄）
-    'post_marking_act', 'post_skiving_act', 'post_attach_act',
-    'post_edge_act', 'post_heat_act', 'post_polish_act',
+    'post_marking_actual', 'post_skiving_actual', 'post_attach_actual',
+    'post_edge_actual', 'post_heat_actual', 'post_polish_actual',
 )
 
 
@@ -1412,11 +1412,11 @@ IE_IMPORT_COLS = (
 IE_IMPORT_NUM_COLS = (
     'normal_time', 'allowance_pct', 'standard_time', 'actual_operators',
     'qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_cut',
-    'post_marking_std', 'post_marking_ops', 'post_skiving_std', 'post_skiving_ops',
-    'post_attach_std', 'post_attach_ops', 'post_edge_std', 'post_edge_ops',
-    'post_heat_std', 'post_heat_ops', 'post_polish_std', 'post_polish_ops',
-    'post_marking_act', 'post_skiving_act', 'post_attach_act',
-    'post_edge_act', 'post_heat_act', 'post_polish_act',
+    'post_marking_std', 'post_marking_theory', 'post_skiving_std', 'post_skiving_theory',
+    'post_attach_std', 'post_attach_theory', 'post_edge_std', 'post_edge_theory',
+    'post_heat_std', 'post_heat_theory', 'post_polish_std', 'post_polish_theory',
+    'post_marking_actual', 'post_skiving_actual', 'post_attach_actual',
+    'post_edge_actual', 'post_heat_actual', 'post_polish_actual',
 )
 
 
@@ -2891,8 +2891,8 @@ MIP_ROLLUP_COLS = (
     # post 欄群舊六欄的退路（`_post_dyn` 沒掛上時走這條）
     'post_marking_std', 'post_skiving_std', 'post_attach_std',
     'post_edge_std', 'post_heat_std', 'post_polish_std',
-    'post_marking_act', 'post_skiving_act', 'post_attach_act',
-    'post_edge_act', 'post_heat_act', 'post_polish_act',
+    'post_marking_actual', 'post_skiving_actual', 'post_attach_actual',
+    'post_edge_actual', 'post_heat_actual', 'post_polish_actual',
 )
 MIP_ROLLUP_SELECT = ', '.join(MIP_ROLLUP_COLS)
 
@@ -3134,8 +3134,8 @@ EOLR_PAIR = {60: 120, 120: 60}
 # 這些是「各配一組」的欄（F-076：兩種佈線各配一組實際人數）——同步時**不碰**
 ACTUAL_ONLY_COLS = (
     'actual_operators',
-    'post_marking_act', 'post_skiving_act', 'post_attach_act',
-    'post_edge_act', 'post_heat_act', 'post_polish_act',
+    'post_marking_actual', 'post_skiving_actual', 'post_attach_actual',
+    'post_edge_actual', 'post_heat_actual', 'post_polish_actual',
 )
 
 
