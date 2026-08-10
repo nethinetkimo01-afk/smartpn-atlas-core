@@ -5850,6 +5850,62 @@ def list_equipment_types(include_inactive=False):
         conn.close()
 
 
+# ★★Q5（Jim 2026-08-10）：IE 段（小寫）↔ `machine_type.segment` 的**對照層**。
+#
+#   兩邊的字面**本來就對不上**，而且不是大小寫的問題：
+#     IE 段：cutting / stitching / assembly / stf
+#     機種段：Stitching / Assembly / Stockfitting
+#   `stf` ↔ `Stockfitting` 靠 `.title()` 之類的字串把戲**永遠推不出來**。
+#   先前沒有這一層，前端只能自己猜或整份 63 列全給 —— 全給等於「成型段能選針車的機器」，
+#   而那在畫面上看起來完全正常。
+#
+#   ★`cutting` 對到 `None` 是**刻意的**，不是漏填：機種字典裡根本沒有裁斷段。
+#     ∴ 它要走的是「空清單 ＋ 尚未建機種提示」，**不是**「對照不到 → 報錯 → 擋住輸入」。
+#     Jim 定死：**不擋輸入**。裁斷段的人照樣要能把這一格填完送審。
+IE_SEGMENT_TO_MACHINE_SEGMENT = {
+    'cutting': None,            # ★機種字典無此段 → 空清單＋提示，不擋輸入
+    'stitching': 'Stitching',
+    'assembly': 'Assembly',
+    'stf': 'Stockfitting',
+}
+
+# 機種字典裡沒有這一段時，畫面要顯示的話。放這裡而不是前端寫死：
+# 前端寫死＝第二份表述，語言表換了它不會跟（D-42）。
+MACHINE_TYPE_EMPTY_HINT_KEY = 'hint.no_machine_type'
+
+
+def machine_types_for_ie_segment(ie_segment):
+    """某個 IE 段可選的機種清單（Q5 第一階已由段決定，前端只出第二階）。
+
+    回 `{ok, options, ie_segment, machine_segment, empty, hint_key, degraded?}`。
+
+    ★`options` 的每一筆都帶 **`id`** —— 那是**唯一鍵**（Q5 明令）。
+      不可以用 `(segment, name_zh)`：`('Assembly','打磨机')` 在真庫裡**有兩列**
+      （越文 `Máy mài thô` 與 `Máy mài thô (mài keo mũi)` ＝ 兩台不同的機器）。
+      拿中文名當鍵 → 兩台機器變成一台，選了哪一台**存進去也分不出來**，
+      而畫面上看起來就是一個正常的選項。這是紅向①要守的東西。
+
+    ★段對不上（cutting）→ `ok:True` ＋ `options:[]` ＋ `empty:True`，**不是** `ok:False`。
+      回 `ok:False` 會讓呼叫端把它當錯誤處理 → 很容易就變成「擋住輸入」，
+      而那是紅向②要守的東西。
+    """
+    seg = (ie_segment or '').strip().lower()
+    ms = IE_SEGMENT_TO_MACHINE_SEGMENT.get(seg, None)
+    base = {'ok': True, 'ie_segment': seg, 'machine_segment': ms,
+            'hint_key': MACHINE_TYPE_EMPTY_HINT_KEY}
+    if ms is None:
+        # 這一段本來就沒有機種資料（cutting），或是沒見過的段名。
+        return dict(base, options=[], empty=True)
+    all_ = list_machine_types()
+    opts = [o for o in all_.get('options', []) if o.get('segment') == ms]
+    out = dict(base, options=opts, empty=not opts)
+    if all_.get('degraded'):
+        # 降級來源沒有真的 id（canonical 常數不是資料列）→ 據實標記，不假造 id。
+        out['degraded'] = True
+        out['reason'] = all_.get('reason')
+    return out
+
+
 def list_machine_types():
     """機種二階字典（machine_type，M020）：回全部 63 列，依 segment→seq 排序。
 
@@ -5868,8 +5924,12 @@ def list_machine_types():
     conn = get_conn()
     err = None
     try:
+        # ★★Q5：`id` 一定要撈出來 —— 它是**唯一鍵**（Jim 明令）。
+        #   先前這裡沒有 id，前端只拿得到 (segment, seq, name_zh, name_vi)，
+        #   於是「唯一鍵」只能自己拼；拼成 (segment, name_zh) 就會把
+        #   Assembly/打磨机 那兩台不同的機器併成一台（紅向①）。
         rows = conn.execute(
-            'SELECT segment, seq, name_zh, name_vi FROM machine_type '
+            'SELECT id, segment, seq, name_zh, name_vi FROM machine_type '
             'ORDER BY segment ASC, seq ASC'
         ).fetchall()
         opts = [dict(r) for r in rows]
@@ -5881,7 +5941,11 @@ def list_machine_types():
         return {'ok': True, 'options': opts, 'source': 'db', 'count': len(opts)}
     # ── 全空 → canonical 回退（永不空單降級）─────────────────────────────────────
     import migrate  # 延遲載入(與 init_db 一致)；migrate 不 import database，無循環
-    seed = [{'segment': s, 'seq': q, 'name_zh': zh, 'name_vi': vi}
+    # ★降級回退**不假造 id**：canonical 常數不是資料列，沒有真的主鍵。
+    #   給 `id: None` ＋ `degraded: True`，讓呼叫端知道「這批沒有唯一鍵可用」，
+    #   而不是給一個看起來像 id 的序號讓它拿去存檔（存進去就再也分不出真假）。
+    #   此時可用的次佳鍵是 `(segment, seq)` —— 實查 63 列全域唯一。
+    seed = [{'id': None, 'segment': s, 'seq': q, 'name_zh': zh, 'name_vi': vi}
             for (s, q, zh, vi) in migrate.MACHINE_TYPE_SEED]
     reason = err or 'machine_type table empty (0 rows)'
     try:  # ASCII-only：129 繁中 cp950 stderr 安全（不用中文避免 UnicodeEncodeError 吞輸出）
