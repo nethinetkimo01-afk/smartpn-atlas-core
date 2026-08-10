@@ -63,7 +63,7 @@ def index_named_files():
     for u in index_urls():
         name = urllib.parse.unquote(u.rsplit('/', 1)[-1]).rstrip(')。，,')
         out.add(name)
-    out.update(re.findall(r'`([^`]+\.(?:md|csv))`', txt))
+    out.update(re.findall(r'`([^`]+\.(?:md|csv|json))`', txt))
     return out
 
 

@@ -72,7 +72,7 @@ def _names_in(txt):
     out = set()
     for u in re.findall(r'https://raw\.githubusercontent\.com/\S+', txt):
         out.add(u.rstrip(_TRAIL).rsplit('/', 1)[-1])
-    out.update(re.findall(r'`([^`]+\.(?:md|csv))`', txt))
+    out.update(re.findall(r'`([^`]+\.(?:md|csv|json))`', txt))
     return {urllib.parse.unquote(n).rstrip(_TRAIL) for n in out if n}
 
 
