@@ -35,6 +35,7 @@ fail-closed：閘門非 0 → 撤掉剛做的 commit、不 push、回非 0。
 import argparse
 import importlib.util
 import os
+import re
 import shutil
 import urllib.parse
 import subprocess
@@ -86,7 +87,13 @@ MIRRORED = (
     '欄位字典.csv',              # 46 個相異欄位：中/系統名、性質、型別、值域、公式、用在哪
     # 【任務列表】
     'IE_任務列表.md',            # A 現行隊列 / B 出包前必補 / C 上線後補 / D 中樞的活
+    'IE_進度總表.md',            # 一頁看完整條線（★會腐爛，來源戳由本支同輪重寫）
 )
+
+PROGRESS_SHEET = 'IE_進度總表.md'
+# 進度總表「來源」那一段要引用哪幾份（順序＝它原文的順序）
+_STAMP_SOURCES = ('STATUS.md', 'QUEUE_48H.md', 'IE_任務列表.md',
+                  'IE_標準格式.csv', '00_FOUNDATION_LOCK.md')
 # ★已宣告但**尚未交進來**的檔（2026-08-10：BIANZHI_開發流程.md，Jim 說在下次的 zip 裡）。
 #   放這裡而不是直接塞進 MIRRORED：塞進去會讓每次推送都因為 copyfile 找不到檔而中止。
 #   放這裡的效果是——檔案一出現就自動納入鏡像，不必再改一次程式；
@@ -144,6 +151,46 @@ def run_gate_on(repo_dir):
                 pass
 
 
+def _restamp_progress_sheet():
+    """把進度總表的「產生時間／來源」那一段換成**本輪實得**。
+
+    ★為什麼要有這支（Jim 2026-08-10）：進度總表是**快照**，它一定會腐爛。
+      最糟的不是內容舊，是**它自稱「全部實抓，非記憶」而那句話變成假的** ——
+      讀的人會照那個時間戳與各檔 bytes 去信它，而那些數字停在產生它的那一刻。
+    ★只重寫**來源戳**（時間、各檔 bytes、F 上限），**不動內文的 Q 表**：
+      Q 表是有判斷的敘述，機器改不了；但戳只要是真的，讀的人就看得出
+      「戳是 11:40、Q 表卻寫 Q7 進行中」這兩件事是不是同一個時點。
+      機器能保證的是戳，不是敘述 —— 把不能保證的也一起自動改，才是真的危險。
+    """
+    path = os.path.join(WORK_ROOT, '00_HANDOFF', PROGRESS_SHEET)
+    if not os.path.isfile(path):
+        return
+    with open(path, 'rb') as f:
+        txt = f.read().decode('utf-8', 'replace')
+    parts = []
+    for n in _STAMP_SOURCES:
+        p = os.path.join(WORK_ROOT, '00_HANDOFF', n)
+        if not os.path.isfile(p):
+            continue
+        raw = open(p, 'rb').read()
+        if n == '00_FOUNDATION_LOCK.md':
+            ids = sorted(set(re.findall(r'F-\d{3}', raw.decode('utf-8', 'replace'))))
+            top = ids[-1] if ids else '?'
+            parts.append('`' + n + '` ' + str(len(raw)) + ' bytes（F 上限 ' + top + '）')
+        else:
+            parts.append('`' + n + '` ' + str(len(raw)) + ' bytes')
+    now = datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S %z')
+    block = ('**產生時間**：' + now + '（UTC+07 Hanoi，本機時區實得）\n'
+             '**來源（全部實抓，非記憶；本段由 `tools/status_push.py` 每輪重寫）**：\n'
+             + ' ／ '.join(parts))
+    new, n_sub = re.subn(r'\*\*產生時間\*\*.*?(?=\n\n)', lambda m: block,
+                         txt, count=1, flags=re.S)
+    if n_sub and new != txt:
+        with open(path, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(new)
+        print('✅ ' + PROGRESS_SHEET + ' 來源戳已重寫（' + str(len(parts)) + ' 份實抓）')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--now', required=True, help='現在在跑哪一項')
@@ -180,6 +227,8 @@ def main():
     print('-' * 68)
 
     shutil.copyfile(STATUS_IN_WORK, os.path.join(STATUS_REPO, 'STATUS.md'))
+
+    _restamp_progress_sheet()
 
     # ★F-166（Jim 2026-08-10）：地基同一輪一併推，所有視窗改讀 raw URL。
     #   status repo 是**唯讀鏡像**——真要判斷以 smartpn-core 的版本為準（F-166 末段）。
