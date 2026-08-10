@@ -2305,3 +2305,19 @@ echo B_ESCAPED: print('hits=%%d'%%len(h)) → print('hits=%d'%len(h))  ← 正�
 ★重排在 `zoneTable()` 一處做完,`thead` 與 `tbody` 吃**同一個陣列**(`rowHtml(...,cols,...)`)
 → **兩層錯位在結構上不可能發生**,不是「小心一點就不會錯」。
 ★**這條是既有缺陷,不是本輪弄出來的**;是 P-3② 的底色一上去才讓它現形(D-39:能歸因的不是異常)。
+
+**F-154 ★STATUS 中轉:狀態走公開 repo,不走對話貼上(Jim 2026-08-10 定)**
+起因:中樞在對話裡收不到 Jim 貼的內容,**連續三次全空白**。
+「靠人貼上」這條通道已證實不可靠 → 改成**中樞自己抓**。
+- repo:`Jimforsmartpn/smartpn-status`(**public**),本機 `D:\smartpn-status`
+- 內容:**只有 `STATUS.md` 一個檔**,固定七行,欄名與順序定死:
+  `更新時間 / 現在在跑 / 進度 / 上一項實得 / ⛔紅燈 / 下一項 / 待裁事項`
+- **不含任何程式碼、不含真鞋名、不含真 ART 料號**(三條同時成立才算合規)
+- 產生器 `tools/status_push.py` 留在**工作 repo**,不進 status repo;
+  它用 importlib 載 `data_leak_gate` 並把 `ROOT` 指到 status repo 來掃,
+  **閘門檔一個位元組都不落進公開 repo**(曾考慮複製過去再跑 → 違反「只放狀態」,否決)。
+- push 前一律跑 leak gate,**判 exit code 不判畫面文字**;非 0 → 自動 `reset` 撤回、不 push。
+★紅向實證(2026-08-10 實跑,不是推論):
+  塞入假 ART 形狀字串 → `L1 ❌ 1 個新 blob`、`4/5 FAIL`、`exit=1`、commit 被自動撤回,
+  遠端 `ls-remote` 仍停在乾淨的 `b9f97e0`。**證明對這個 repo 閘門真的會擋,不是空綠。**
+★「範圍為空 → ALL GREEN」是**空綠**,不得當成閘門有效的證據(首次 dry-run 就是這情形)。

@@ -1,0 +1,182 @@
+# -*- coding: utf-8 -*-
+"""
+status_push.py — STATUS 中轉：產 00_HANDOFF/STATUS.md（固定七行）→ leak gate → push 到
+public repo `Jimforsmartpn/smartpn-status`（Jim 2026-08-10 Q0 指令）。
+
+★為什麼有這支：
+  中樞在對話裡收不到 Jim 貼的內容（三次全空白）。改成「中樞自己抓」——
+  狀態放公開 repo 的固定路徑，中樞用 raw URL 直接 GET，不再依賴貼上。
+
+★這個 public repo 的鐵則（違反其一就是洩漏）：
+  ① 只放 STATUS.md（狀態），不含任何程式碼
+  ② 不含真鞋名、不含真 ART 料號
+  ③ push 前一律跑 data_leak_gate.py，exit code 判生死，不看畫面文字
+
+★閘門怎麼跑到「另一個 repo」上而不把程式碼帶進去：
+  data_leak_gate.py 的 ROOT 是模組層變數（= 它自己所在目錄），git 呼叫都在
+  執行時讀 ROOT。所以用 importlib 載進來、把 ROOT 指到 status repo 再呼叫 main()，
+  就能掃那個 repo —— **閘門檔本身留在工作 repo，一個位元組都不落進 status repo**。
+  （曾考慮把 data_leak_gate.py 複製過去再跑，那會違反鐵則①，否決。）
+
+  ROOT 覆寫的前提已逐項查證：DB_CANDIDATES 雖用 ROOT 組路徑，但全檔沒有任何地方
+  使用它；load_shoe_vocab() 只認環境變數 ATLAS_LEAK_VOCAB，與 ROOT 無關。
+
+fail-closed：閘門非 0 → 撤掉剛做的 commit、不 push、回非 0。
+  「掃不出來」與「掃過沒事」不是同一件事，一律當前者處置。
+
+用法：
+  python tools/status_push.py --now "Q1 補 80 欄（A 批）" --progress "1/10" \
+      --last "Q0：repo 已建，閘門 4/4 綠" --red "無" \
+      --next "Q2 前端寫死點改動態" --pending "無"
+
+  --dry-run 只產檔與跑閘門，不 commit、不 push。
+"""
+import argparse
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+
+# ★不可寫成 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, ...)：
+#   data_leak_gate 在 import 時也會對 sys.stdout.buffer 再包一層並改綁 sys.stdout，
+#   舊 wrapper 一旦失去參照就被 GC，__del__ 會把底層 buffer 關掉 →
+#   閘門第一個 print 就 ValueError: I/O operation on closed file（實際撞過）。
+#   reconfigure 是原地改編碼，不換物件，沒有這個問題。
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+
+WORK_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STATUS_REPO = r'D:\smartpn-status'
+STATUS_IN_WORK = os.path.join(WORK_ROOT, '00_HANDOFF', 'STATUS.md')
+GATE_PY = os.path.join(WORK_ROOT, 'data_leak_gate.py')
+
+# 七行的欄名與順序＝Jim 定死（2026-08-10）。不得增刪、不得改序。
+FIELDS = ['更新時間', '現在在跑', '進度', '上一項實得', '⛔紅燈', '下一項', '待裁事項']
+
+
+def run(args, cwd, check=True):
+    p = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out = p.stdout.decode('utf-8', 'replace').rstrip()
+    if out:
+        print(out)
+    if check and p.returncode != 0:
+        raise SystemExit(f'❌ 指令失敗（rc={p.returncode}）：{" ".join(args)}')
+    return p.returncode, out
+
+
+def build_status(vals):
+    """七行，一行一欄，不多不少。"""
+    lines = [f'{k}: {vals[k]}' for k in FIELDS]
+    assert len(lines) == 7, f'必須七行，實得 {len(lines)}'
+    return '\n'.join(lines) + '\n'
+
+
+def run_gate_on(repo_dir):
+    """把 data_leak_gate 載進來、ROOT 指到 repo_dir 再跑。回傳 exit code。"""
+    spec = importlib.util.spec_from_file_location('dlg_for_status', GATE_PY)
+    m = importlib.util.module_from_spec(spec)
+    stdout_bak = sys.stdout             # 保住參照，別讓閘門改綁後被 GC 關掉 buffer
+    argv_bak = sys.argv
+    spec.loader.exec_module(m)          # 模組層只有常數與函式定義，main() 不會被觸發
+    m.ROOT = repo_dir                   # ← 掃 status repo，閘門檔本身不搬過去
+    m.R = []                            # 斷言累加器歸零（同一 process 內重跑要乾淨）
+    sys.argv = ['data_leak_gate.py']    # 不傳範圍 → 掃「本地有、remote 沒有」的 commit
+    try:
+        return m.main()
+    finally:
+        sys.argv = argv_bak
+        gate_stdout, sys.stdout = sys.stdout, stdout_bak
+        if gate_stdout is not stdout_bak:
+            try:
+                gate_stdout.detach()    # 只解除包裝，不關底層 buffer
+            except Exception:
+                pass
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--now', required=True, help='現在在跑哪一項')
+    ap.add_argument('--progress', required=True, help='進度')
+    ap.add_argument('--last', required=True, help='上一項實得')
+    ap.add_argument('--red', required=True, help='⛔紅燈（沒有就寫「無」）')
+    ap.add_argument('--next', required=True, dest='nxt', help='下一項')
+    ap.add_argument('--pending', required=True, help='待裁事項（沒有就寫「無」）')
+    ap.add_argument('--msg', default=None, help='commit message，預設用「現在在跑」')
+    ap.add_argument('--dry-run', action='store_true')
+    a = ap.parse_args()
+
+    if not os.path.isdir(os.path.join(STATUS_REPO, '.git')):
+        raise SystemExit(f'❌ 找不到 status repo：{STATUS_REPO}')
+
+    now = datetime.now().astimezone()
+    vals = {
+        '更新時間': now.strftime('%Y-%m-%d %H:%M:%S %z') + '（UTC+07 Hanoi，本機時區實得）',
+        '現在在跑': a.now,
+        '進度': a.progress,
+        '上一項實得': a.last,
+        '⛔紅燈': a.red,
+        '下一項': a.nxt,
+        '待裁事項': a.pending,
+    }
+    text = build_status(vals)
+
+    os.makedirs(os.path.dirname(STATUS_IN_WORK), exist_ok=True)
+    with open(STATUS_IN_WORK, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
+    print(f'✅ 已產 {STATUS_IN_WORK}（{len(text.splitlines())} 行）')
+    print('-' * 68)
+    print(text.rstrip())
+    print('-' * 68)
+
+    dest = os.path.join(STATUS_REPO, 'STATUS.md')
+    shutil.copyfile(STATUS_IN_WORK, dest)
+
+    # ★鐵則①複驗：status repo 裡除了 STATUS.md 與 .git，不准有別的東西。
+    strays = [n for n in os.listdir(STATUS_REPO) if n not in ('.git', 'STATUS.md')]
+    if strays:
+        raise SystemExit(f'❌ status repo 出現非狀態檔（違反「只放狀態」）：{strays}')
+    print('✅ 鐵則①：status repo 內容 = 僅 STATUS.md（已複驗）')
+
+    if a.dry_run:
+        rc = run_gate_on(STATUS_REPO)
+        print(f'\n[dry-run] leak gate exit={rc}（未 commit、未 push）')
+        return rc
+
+    run(['git', 'add', 'STATUS.md'], STATUS_REPO)
+    rc, _ = run(['git', 'diff', '--cached', '--quiet'], STATUS_REPO, check=False)
+    if rc == 0:
+        print('（STATUS.md 內容無變化 — 不產生空 commit）')
+        return 0
+
+    has_head = run(['git', 'rev-parse', '--verify', 'HEAD'], STATUS_REPO, check=False)[0] == 0
+    run(['git', 'commit', '-m', a.msg or f'STATUS: {a.now}'], STATUS_REPO)
+
+    gate_rc = run_gate_on(STATUS_REPO)
+    print(f'\nleak gate exit code = {gate_rc}')
+    if gate_rc != 0:
+        # fail-closed：撤掉這顆 commit，絕不 push
+        if has_head:
+            run(['git', 'reset', '--hard', 'HEAD~1'], STATUS_REPO)
+        else:
+            run(['git', 'update-ref', '-d', 'HEAD'], STATUS_REPO)
+        print('❌ 閘門非 0 → 已撤回 commit，未 push。')
+        return gate_rc
+    print('✅ 閘門 exit 0 → 放行 push')
+
+    run(['git', 'push', '-u', 'origin', 'main'], STATUS_REPO)
+
+    # ls-remote 複驗：本地 HEAD 與遠端 main 必須同一顆
+    local = run(['git', 'rev-parse', 'HEAD'], STATUS_REPO)[1].strip()
+    remote = run(['git', 'ls-remote', 'origin', 'refs/heads/main'], STATUS_REPO)[1].split()[0]
+    print(f'\nlocal  HEAD = {local}')
+    print(f'remote main = {remote}')
+    if local != remote:
+        raise SystemExit('❌ ls-remote 複驗不符 —— push 沒真的上去')
+    print('✅ ls-remote 複驗相符')
+    print('\nraw URL: https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/STATUS.md')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -121,3 +121,8 @@
 4. context 將滿依九欄模板寫交接單
 5. 待裁事項寫 PENDING_RULINGS,**用最合理做法先做並註明「暫定,待裁」**
 6. QUEUE_DONE 才停
+7. **每完成一項即產 `00_HANDOFF/STATUS.md`(固定七行)並 push 到 public repo
+   `Jimforsmartpn/smartpn-status`**(Jim 2026-08-10 Q0)。
+   指令:`python tools/status_push.py --now/--progress/--last/--red/--next/--pending`
+   —— 該支自帶 leak gate(exit code 判生死)與 ls-remote 複驗,閘門非 0 會自動撤回 commit。
+   中樞讀取:`https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/STATUS.md`
