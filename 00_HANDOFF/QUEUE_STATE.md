@@ -836,3 +836,36 @@ D fail-closed --state <不存在的檔>                              → exit 2
   `BIANZHI_TEST_SCENARIO.md`。
 
 `D:\smartpn-secrets\QUEUE_DONE.flag`：本輪開場檢查 → **本來就不存在**，未重建（relay 可續跑）。
+
+---
+
+# 2026-08-10 · 48 小時隊列(Q0~Q10)
+
+| 欄 | 值 |
+|---|---|
+| ITEM | Q1 · 補 80 欄(A 批) |
+| STATUS | **DONE** |
+| EVIDENCE_SHA | `e7e7274`(core / mp-on-model-fill),STATUS repo `79b4fe9` |
+| NEXT_ITEM | Q2 · 前端寫死點全部改動態 |
+| BLOCKED_BY | (無) |
+
+| ITEM | STATUS | EVIDENCE_SHA | 備註 |
+|---|---|---|---|
+| Q0 建 STATUS 中轉 | DONE | `8f9b33d` / status `b9f97e0` | public repo 已建;閘門紅向實證 exit=1 自動撤回 |
+| Q1 補 80 欄 A 批 | DONE | `e7e7274` | 51 格拆 33+18,實補 33;18 格列 PENDING_RULINGS |
+| Q2 前端寫死點 | TODO | — | — |
+| Q3 SELECT * 改具名 | TODO | — | — |
+| Q4 補 80 欄 B 批 | **SKIP** | — | Jim 令整項跳過;★但「0 欄」前提已不成立,見 PR-Q1c |
+| Q5 設備種類二層下拉 | TODO | — | — |
+| Q6 diff 歸零 | TODO | — | — |
+| Q7 六份真檔自動導入 | TODO | — | — |
+| Q8 272 欄逐格驗收 | TODO | — | — |
+| Q9 權限操作 | TODO | — | — |
+| Q10 全畫面截圖 | TODO | — | — |
+
+**Q1 實得(數字都是跑出來的,不是估的)**:
+- A 批 51 格 = 標準格式支持 **33** + 標準格式沒有 **18**(水蜘蛛 4×3=12、equipment_type×6 裁斷區)
+- 逐分區增量:ATOM +3,其餘 15 區各 +2 = **33**;水蜘蛛/移印/折边 **未動**
+- 紅向①(ATOM 少補一欄)→ `實補格數 32 != 33` 轉紅;紅向②(注入 seq)→ **8 條裡 5 條轉紅**;還原後 8/8 綠
+- 既有測試:D-1 **7 綠/0 紅**(紅向模式仍紅 3 條)、C-007b **24 綠/0 紅**
+- leak gate **5/5 ALL GREEN**,`GATE_EXIT=0`,掃過 6 個新 blob(非空綠)
