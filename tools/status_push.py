@@ -55,7 +55,10 @@ STATUS_IN_WORK = os.path.join(WORK_ROOT, '00_HANDOFF', 'STATUS.md')
 #   標準格式要上去，是因為 F-163 第③步要新視窗確認 272 欄；不推上去那一步做不到。
 #   通則：**「新視窗開場需要讀的檔」一律推上去**。要加檔就加進這個 tuple，
 #   `ALLOWED` 與複製迴圈都吃同一份，不會出現「複製了卻沒放行」或反過來。
-MIRRORED = ('00_FOUNDATION_LOCK.md', 'IE_標準格式.csv')
+#   ★2026-08-10 追加 `QUEUE_48H.md`：中樞讀不到隊列就無法判斷還剩什麼。
+#     （中樞提的理由是「讀不到 Q11~Q17」；實得該檔**只有 Q1~Q10**、`Q1[1-7]` 命中 0 ——
+#       推上去正好讓它自己看到,不必再靠轉述。這正是 F-155「以檔案為準」的用途。）
+MIRRORED = ('00_FOUNDATION_LOCK.md', 'IE_標準格式.csv', 'QUEUE_48H.md')
 GATE_PY = os.path.join(WORK_ROOT, 'data_leak_gate.py')
 # status repo 允許出現的東西。多一個檔就中止 —— 「只放狀態，不含程式碼」是這個
 # public repo 的存在前提，靠這行機械守住，不靠記得。
