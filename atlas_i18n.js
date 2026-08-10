@@ -63,6 +63,10 @@
     'col.production_target': { zh: '生産目標', en: 'Production Target', vi: 'Mục tiêu sản lượng' },
     'col.theory_operators':  { zh: '理論人數', en: 'Theoretical MP',  vi: 'Nhân lực lý thuyết' },
     'col.actual_operators':  { zh: '實際人數', en: 'Actual MP',       vi: 'Nhân lực thực tế' },
+    // ★Q1（Jim 2026-08-10）A 批補欄：標準格式的「目標產能(EOLR)」。
+    //   語言表沒有這一鍵 → 表頭會渲染成 `⟪col.eolr⟫`（`colTitle()` 的缺鍵形狀），
+    //   ∴ 補欄清單與補語言表**必須同一輪**，少一邊就是畫面上一格問號。
+    'col.eolr':              { zh: '目標產能', en: 'Target Output',   vi: 'Năng suất mục tiêu' },
     'col.seq':               { zh: '#', en: '#', vi: '#' },
     'col.post_std':          { zh: '標時', en: 'Std Time', vi: 'T.gian TC' },
 

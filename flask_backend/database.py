@@ -2315,7 +2315,68 @@ def known_zone(segment, zone):
         return False          # 讀不到庫 → 保持 fail-loud，不放行
 
 
+# ★★Q1（Jim 2026-08-10）：補 80 欄 A 批 —— **只加欄清單，不動 schema**。
+#   來源優先序：`00_HANDOFF/IE_標準格式.csv`（F-147，唯一基準）＞ `IE_80COL_GAP.csv`。
+#   兩者衝突時以標準格式為準——gap 表自己寫著「IE_標準格式.csv 在本機找不到 → 不猜欄名」，
+#   它是在**沒有基準**的情況下點名的；基準到齊後就該以基準為準。
+#
+#   ★A 批 51 格 → 實做 **33 格**，另 **18 格不做**（逐格有據，非估計）：
+#     ·水蜘蛛 4 分區 × 3 欄 ＝ 12 格：標準格式給水蜘蛛**只有 2 欄**
+#       （工序名稱／實際人數），沒有 eolr／備註／設備種類。硬加會讓
+#       Q1 自己的紅向①「該分區欄數 ＝ 標準格式欄數」當場轉紅。
+#     ·`equipment_type` × 6 個裁斷分區 ＝ 6 格：標準格式的裁斷段
+#       **只有 ATOM 有設備種類**，EMMA／Laser／YINGHUI／裁斷手工／裁斷機／轉印都沒有。
+#     這 18 格寫進 PENDING_RULINGS，暫定不做、待裁。
+#
+#   ★欄名用 **schema 名**（`remark`／`equipment_type`），不是標準格式的中文對應名
+#     （`note`／`machine_type`）——本函式回的是資料欄 key，且 Q1 明令不動 schema。
+#     schema 實得 43 欄（`migrate.py` 遷移鏈掃出）確認 `eolr`／`remark`／
+#     `equipment_type`／`seq` 都在，A 批「schema 有」成立。
+#   ★**`seq` 不在這裡**（紅向②）：序號是**即時算列序**、渲染層產生，
+#     不進資料欄——現況同分區 seq 已重複 1957 組，存欄位等於把錯的鍵固化。
+#   ★附加欄的先後 = 標準格式列出這三欄的相對順序（備註→設備種類→EOLR）。
+#     標準格式沒給它們「欄序」值，∴ **顯示位置屬暫定、待裁**（已列 PENDING_RULINGS）。
+ZONE_EXTRA_COLS = {
+    ('assembly',  '成型UV'):   ['remark', 'eolr'],
+    ('assembly',  '成型主區'):  ['remark', 'eolr'],
+    ('cutting',   'ATOM'):    ['remark', 'equipment_type', 'eolr'],
+    ('cutting',   'EMMA'):    ['remark', 'eolr'],
+    ('cutting',   'Laser'):   ['remark', 'eolr'],
+    ('cutting',   'YINGHUI'): ['remark', 'eolr'],
+    ('cutting',   '裁斷手工'):  ['remark', 'eolr'],
+    ('cutting',   '裁斷機'):   ['remark', 'eolr'],
+    ('cutting',   '轉印'):     ['remark', 'eolr'],
+    ('stf',       '打粗'):     ['remark', 'eolr'],
+    ('stf',       '水洗'):     ['remark', 'eolr'],
+    ('stf',       '照射'):     ['remark', 'eolr'],
+    ('stf',       '貼底'):     ['remark', 'eolr'],
+    ('stitching', '主流'):     ['remark', 'eolr'],
+    ('stitching', '支流'):     ['remark', 'eolr'],
+    ('stitching', '電腦針車'):  ['remark', 'eolr'],
+}
+
+
 def get_zone_cols(segment, zone):
+    """該段該分區實際有哪些欄 ＝ `_zone_cols_base()` ＋ `ZONE_EXTRA_COLS`（Q1 A 批）。
+
+    ★拆成 base ＋ 附加而不是逐個 return 後面手動接：base 有六個 return 分支
+      （type A／B,C,D／M／E／泛用八欄／兜底五欄），逐個改要改六處、漏一處就是
+      「有些分區補了有些沒補」，而那正好**在畫面上看不出來**。附加在單一出口做，
+      漏補在結構上不可能發生。
+    ★`None`（未知分區 D-1 fail-loud、`_summary`）**原樣回 None**，不轉成 []：
+      呼叫端靠 `None` 分辨「這裡沒有欄」與「這裡有零欄」。
+    """
+    base = _zone_cols_base(segment, zone)
+    if base is None:
+        return None
+    extra = ZONE_EXTRA_COLS.get((segment, (zone or '').strip()))
+    if not extra:
+        return base
+    # 已經有的不重複加（例如 stitching/assembly/stf 泛用八欄本來就含 equipment_type）
+    return list(base) + [c for c in extra if c not in base]
+
+
+def _zone_cols_base(segment, zone):
     """該段該分區實際有哪些欄（地基版 getZoneCols ＋ _cutHead 兩條路徑，欄名一字不改）。
 
     ★★D-1（中樞 2026-08-05 差異表裁定）：**未知分區一律 fail-loud**。

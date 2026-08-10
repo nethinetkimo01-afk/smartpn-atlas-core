@@ -475,6 +475,16 @@ const COL_META = {
   production_target: {k:'der',  w:92},
   theory_operators: {k:'der',  w:92},
   actual_operators: {k:'man',  w:92},   // 人工判斷欄
+  // ★★Q1（Jim 2026-08-10）A 批補欄：目標產能(EOLR)。
+  //   ★`k:'der'`（灰底鎖死）而不是 `'src'`：它的值**取自 `model_ie_process.eolr`**
+  //     （中樞 1-4 裁），是這一列所屬 EOLR 版本（60／120）的隨附值，**不是逐列手填的**。
+  //     給成 `'src'` 會出現一格可以打字的黃底 —— 填了之後與頁頂 EOLR 切換鈕互相打架，
+  //     而畫面上看不出哪一邊才算數（D-25 要防的正是這個形狀）。
+  //   ★**沒有為它新建段層表**：段層顯示取該段任一列的 `eolr`，不落第二份權威。
+  //   ★`COL_META` 缺鍵的分區會被 `rowHtml()`／表頭的 `if(!m) return;` **靜默丟棄整欄**
+  //     —— 後端補了欄、前端沒補 meta，結果是「欄補了但畫面上沒有」且不報錯。
+  //     ∴ 這一項與 `get_zone_cols` 的 `ZONE_EXTRA_COLS` 必須同一輪改完。
+  eolr:             {k:'der',  w:92},
 };
 // ★欄位標題的唯一取法。**版面各處一律呼叫它，不得再出現任何中文欄名字面。**
 function colTitle(c){ return AtlasI18n.t('col.'+c); }

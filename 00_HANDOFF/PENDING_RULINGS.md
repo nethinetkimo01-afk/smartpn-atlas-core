@@ -800,3 +800,61 @@ cutting/裁斷手工 -> ['process_name','standard_time','production_target','the
 
 **要中樞裁**：這一組要不要在本期做完？不做的話，畫面上限就是六組，
 而真庫已有 6 個 header 把六組用滿、中樞掃到的 MODEL-D 需要 7 組（＝ M035 當初的立案理由）。
+
+---
+
+# PR-Q1 · A 批 51 格裡有 18 格與標準格式牴觸(2026-08-10,Q1 實得)
+
+**背景**:`IE_80COL_GAP.csv` 的 A 批點名 51 格。但該表自己在說明欄寫著
+「IE_標準格式.csv 在本機找不到(D:／桌面／Downloads 全搜)→ 不猜欄名」
+—— 它是在**沒有基準**的情況下點名的。基準現已到齊(`00_HANDOFF/IE_標準格式.csv`,
+272 列,F-147「唯一基準」),逐格比對後 **51 = 33 + 18**。
+
+**已做的 33 格**:標準格式明列為缺欄者。
+**暫定不做的 18 格**(本項待裁):
+
+| 類 | 格數 | 實得 |
+|---|---|---|
+| 水蜘蛛 4 分區 × 3 欄 | 12 | 標準格式給水蜘蛛**只有 2 欄**(工序名稱／實際人數),沒有 eolr／備註／設備種類 |
+| `equipment_type` × 6 裁斷分區 | 6 | 標準格式的裁斷段**只有 ATOM 有設備種類**;EMMA／Laser／YINGHUI／裁斷手工／裁斷機／轉印都沒有 |
+
+**為什麼暫定不做**:Q1 自己的紅向①是「該分區欄數 = 標準格式欄數」。
+硬補這 18 格會讓①**當場自相矛盾**——照 gap 表補就違反標準格式,兩份權威打架時
+以 F-147 指定的唯一基準為準,是這裡唯一不用猜的做法。
+
+**要中樞裁**:①水蜘蛛到底有沒有 EOLR／備註／設備種類?
+②裁斷段除 ATOM 外要不要設備種類(Q5 的二層下拉會不會用到)?
+裁定為「要」的話,改 `database.ZONE_EXTRA_COLS` 一處即可,並同步更新
+`test_q1_abatch_cols.py` 的 `RESIDUAL`(該表由標準格式機械算出,不是手寫)。
+
+---
+
+# PR-Q1b · 欄名口徑:標準格式 vs schema 兩套名(2026-08-10)
+
+標準格式用 `note`(備註)、`machine_type`(設備種類);
+schema 實得 43 欄(`migrate.py` 遷移鏈掃出)用 `remark`、`equipment_type`。
+
+本輪**用 schema 名**(Q1 明令不動 schema,且 `get_zone_cols` 回的是資料欄 key),
+在測試裡以 `ALIAS` 對照表做正規化。**要中樞裁**:兩套名要不要收斂成一套?
+收斂的話是改標準格式還是改 schema(後者要 ALTER TABLE,屬 Q4 範圍)。
+
+---
+
+# PR-Q1c · ★Q4「B 批 0 欄」的前提已不成立(2026-08-10,重要)
+
+Q4 被判「B 批 = 0 格,一次 ALTER TABLE 都不用」→ 整項跳過。
+但那個結論同樣是在「標準格式檔找不到」時做的。基準到齊後,標準格式列出而
+**schema 沒有**的欄至少有:
+
+```
+machine_speed / machine_cut_time / machine_efficiency   (cutting/ATOM)
+cut_machine_operators                                    (cutting/裁斷機)
+pairs_per_bobbin / bobbin_change_time / manual_time /
+clamp_change_time / machine_time / total_machine_time    (stitching/電腦針車)
+```
+
+實得依據:`migrate.py` 的 `model_ie_process` 遷移鏈掃出最終 43 欄,上列皆不在其中。
+
+**Jim 已明令「Q4 整項跳過」,本輪照令跳過,不自行重啟。**
+但「0 欄」這個數字現在是錯的,留著會讓下一棒以為 schema 已經齊了。
+**要中樞裁**:Q4 是否重開(需 ALTER TABLE),或這些欄改列入後續批次。
