@@ -1,0 +1,118 @@
+# -*- coding: utf-8 -*-
+r"""鏡像新鮮度守衛：**遠端那一份要跟本機這一份是同一份**（Jim 2026-08-10）。
+
+★治的是本輪真的發生過的漏，不是假想：
+  `test_index_urls_reachable` 只驗「檔在不在」（HTTP 200），**不驗「是不是最新」**。
+  一份檔改了卻沒推，它照樣全綠 —— 而讀網址的人拿到的是舊內容，
+  且**沒有任何跡象**告訴他那是舊的。這比 404 更難發現：404 至少會讓人停下來。
+
+★判準用 **sha256 逐位元**，不用 bytes 數：
+  兩份檔剛好一樣長但內容不同是可能的（改一個字、換一個數字），
+  比大小會放過那種情況，而那正是「內容被改了」最常見的形狀。
+  訊息裡**同時報 sha 前 12 碼與 bytes** —— sha 判真偽，bytes 讓人一眼看出差多少。
+
+★`STATUS.md` 不在比對範圍：它由 `status_push.py` 在**推送當下**產生，
+  本機那一份永遠是上一輪的。把它算進來會讓這支永遠紅。
+  （這不是網開一面：`STATUS.md` 的新鮮度由「每完成一項就推」那條死規則保證，
+   而且它每一輪都會被覆寫，舊內容不會留著騙人。）
+
+★網路探針與內容不符**分開報**：探針失敗＝環境問題，不是檔案問題。
+"""
+import hashlib
+import os
+import sys
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+H_DIR = os.path.join(ROOT, '00_HANDOFF')
+PUSH = os.path.join(ROOT, 'tools', 'status_push.py')
+BASE = 'https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/'
+HDRS = {'User-Agent': 'mirror-freshness-guard', 'Cache-Control': 'no-cache'}
+PROBE = 'INDEX.md'
+# 推送當下才產生的檔，本機必然落後一輪 —— 見檔頭說明。
+SKIP = {'STATUS.md'}
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def push_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('sp_for_mirror', PUSH)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def fetch(name):
+    url = BASE + urllib.parse.quote(name)
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=HDRS),
+                                    timeout=30) as r:
+            return r.status, r.read(), None
+    except urllib.error.HTTPError as e:
+        return e.code, b'', None
+    except Exception as e:
+        return None, b'', f'{type(e).__name__}: {e}'
+
+
+class TestMirrorMatchesSource(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        st, _, err = fetch(PROBE)
+        cls.online = (st == 200)
+        cls.err = err or f'HTTP {st}'
+
+    def test_0_probe(self):
+        """★網路探針。它失敗＝環境問題，下面的紅不代表鏡像不同步。"""
+        self.assertTrue(self.online, f'網路探針失敗（{PROBE}）：{self.err}')
+
+    def test_every_mirrored_file_matches_remote(self):
+        """★每個 MIRRORED 檔：worktree 的 sha256 == 遠端 raw 的 sha256。"""
+        if not self.online:
+            self.skipTest('網路探針已紅')
+        m = push_module()
+        bad, missing = [], []
+        for n in m.MIRRORED:
+            if n in SKIP:
+                continue
+            local_p = os.path.join(H_DIR, n)
+            if not os.path.isfile(local_p):
+                missing.append(n)
+                continue
+            with open(local_p, 'rb') as f:
+                lb = f.read()
+            st, rb, err = fetch(n)
+            if st != 200:
+                bad.append(f'{n} → 遠端 {err or ("HTTP " + str(st))}')
+                continue
+            if sha(lb) != sha(rb):
+                bad.append(f'{n} → 本機 {sha(lb)[:12]} ({len(lb)}B) '
+                           f'vs 遠端 {sha(rb)[:12]} ({len(rb)}B)')
+        self.assertEqual(missing, [],
+                         f'這些檔在 MIRRORED 裡但 00_HANDOFF/ 沒有：{missing}')
+        self.assertEqual(bad, [], '鏡像與本機不同步：' + '；'.join(bad))
+
+    def test_skip_list_is_justified(self):
+        """★跳過清單只准放「推送當下才產生」的檔，且那些檔必須真的在 MIRRORED 裡。
+
+        少了這條，跳過清單會變成把不想修的紅塞進去的地方。
+        """
+        m = push_module()
+        # ★`STATUS.md` **不在 `MIRRORED`** —— 它由 `status_push` 另外複製過去。
+        #   第一版斷言「跳過的必須在 MIRRORED」→ 當場假紅。
+        #   正確的判準是：跳過的檔必須真的是「會被推上去、但本機必然落後」那一類，
+        #   而 `STATUS.md` 是唯一一個（它在推送當下才產生）。
+        self.assertNotIn('STATUS.md', m.MIRRORED,
+                         'STATUS.md 竟然進了 MIRRORED —— 那它就該納入比對，跳過清單要改')
+        self.assertEqual(SKIP, {'STATUS.md'},
+                         f'跳過清單被擴大了：{SKIP} —— 每加一個都要在檔頭寫清楚理由')
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)
