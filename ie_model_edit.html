@@ -42,7 +42,9 @@ td.mp-cell{background:#ececec;color:#555;text-align:right;font-family:Consolas,m
 .msg.err{display:block;background:#fdecea;color:#b3261e}
 
 /* ══════ I-UI 介面層（IE_UI_SPEC.md §三～§五）══════════════════════════════
-   ★核心難題：裁斷機 13 + post 組數×3 欄，七組時 34 欄。
+   ★核心難題：裁斷機的主計算欄 ＋ post 組數 × 每組子欄數 —— post 組數一多就爆寬。
+     （★**這裡不寫死是幾欄**：舊註解寫的「13 + …，七組時 34 欄」在 Q1 補欄後已過期。
+       欄數一律去 `IE_標準格式.csv` 算，版面裡的算式見 `total`／F-158。）
      解法 ＝ **三段結構**：凍結區（序號+名稱，貼左不動）／主計算區（常駐可見）／
      post 欄群（預設收合成徽章，點開才出三欄，只有它橫捲）。
    ★判準（§七之一）：**post 七組時主計算區不橫捲看得完**。
@@ -486,6 +488,25 @@ const COL_META = {
   //     ∴ 這一項與 `get_zone_cols` 的 `ZONE_EXTRA_COLS` 必須同一輪改完。
   eolr:             {k:'der',  w:92},
 };
+
+// ★★Q2（Jim 2026-08-10）：版面上與「欄數」有關的常數一律具名並**從長度算出**。
+//   先前散在四處的字面數字各有各的來源，看起來都是「3」「2」但意思不同：
+//     `posts.length*3` 的 3 ＝ 每組 post 有幾個子欄
+//     `total-2`     的 2 ＝ 區段標題列尾端有幾個 MP 格
+//     `colspan="3"` 的 3 ＝ 同第一個，但寫在另一處
+//     `slice(3)`    的 3 ＝ `ps-`/`po-`/`pa-` 前綴有幾個字元
+//   四個數字沒有任何一個是「欄數」本身，卻全都會因為改欄而失效 ——
+//   而且失效是**安靜的**（表頭少一格 → 欄名整排位移 → 斷言讀到隔壁欄的名字）。
+//   具名之後，加一個子欄或改前綴只要改這裡一處，四個地方自動跟上。
+const POST_SUB = ['std', 'ops', 'act'];          // 每組 post 的子欄：標時／理論人數／實際人數
+const POST_PREFIX = {std:'ps-', ops:'po-', act:'pa-'};
+const SEQ_COL_COUNT = 1;                          // 表頭最左的 `#` 欄（不是資料欄，見 F-158/紅向②）
+const ZONE_TAIL_MP = ['zone-th', 'zone-ac'];      // 區段標題列尾端的 MP 格（理論／實際）
+// 由 class 反推 post key —— 取代四處 `slice(3)`，前綴長度不再散落。
+function postKeyOf(cls){
+  for(const k of POST_SUB){ const pre=POST_PREFIX[k]; if(cls.indexOf(pre)===0) return cls.slice(pre.length); }
+  return null;
+}
 // ★欄位標題的唯一取法。**版面各處一律呼叫它，不得再出現任何中文欄名字面。**
 function colTitle(c){ return AtlasI18n.t('col.'+c); }
 // ★★I-B1 §六「工序名」：post 欄群的工序名來自 `model_post_op`（後端 `post_fields`
@@ -594,7 +615,9 @@ function applyPostVis(z,k){
   // 徽章欄（收合時顯示）／三欄（展開時顯示）
   // ★收合時：第一欄改顯示徽章、另外兩欄隱藏 —— **每組永遠恰好三欄**。
   //   ★★不可以多出一個「佔位欄」：全庫的欄數判準是 `thead tr.hdr2 th` 的數目
-  //     （裁斷機 29／YINGHUI 15），多一欄會安靜地把那條契約打破（本輪踩過一次）。
+  //     （**不寫死是幾欄**：Q1 補欄後舊註解的 29／15 當場過期 —— 註解裡的欄數與
+//       紅向裡的欄數一樣不能硬編，F-158。要對數就去 `IE_標準格式.csv` 算）。
+//     多一欄會安靜地把那條契約打破（本輪踩過一次）。
   tb.querySelectorAll('[data-pb="'+cssq(k)+'"]').forEach(e=>{ e.style.display = on?'none':''; });
   tb.querySelectorAll('[data-pi="'+cssq(k)+'"]').forEach(e=>{ e.style.display = on?'':'none'; });
   tb.querySelectorAll('[data-pv="'+cssq(k)+'"]').forEach(e=>{ e.style.display = on?'':'none'; });
@@ -747,7 +770,7 @@ function zoneTable(z){
   //   ★`材料類別` 仍**不是**凍結欄（照舊會捲出去），既有 L-2d 前提自證不變。
   const cols=[...cols0.filter(c=>NAME_COLS.includes(c)),
               ...cols0.filter(c=>!NAME_COLS.includes(c))];
-  const total=1+cols.length+posts.length*3;   // ★M032：每組 post 三欄（標時/理論/實際）
+  const total=SEQ_COL_COUNT+cols.length+posts.length*POST_SUB.length;
   const zi=esc(z.zone);
   // ★★分區名（§六「分區名」）：`data-zone*` 屬性一律維持**原始中文鍵**（選擇器、
   //   payload、後端比對全靠它）；**只有顯示文字**換語言。
@@ -761,7 +784,7 @@ function zoneTable(z){
   let h='<table class="zt" data-zone="'+zi+'"><thead>';
   // 區段標題列（可展開／收合 + 分區小計）
   h+='<tr class="zone-h" data-zone-h="'+zi+'" onclick="toggleZone(this)">'+
-     '<td colspan="'+Math.max(1,total-2)+'">'+
+     '<td colspan="'+Math.max(1,total-ZONE_TAIL_MP.length)+'">'+
        '<span class="caret" data-caret="'+zi+'">▼</span> '+
        '<span data-zone-name="'+zi+'">'+zname+'</span>'+
        '<span style="font-weight:400;color:#889;font-size:12px;margin-left:8px">'+info+'</span>'+
@@ -811,7 +834,7 @@ function zoneTable(z){
        (mainN>0? '<th colspan="'+mainN+'"></th>':'');
     posts.forEach(p=>{
       const on=postOpen(z.zone,p.key);
-      h+='<th data-ph1="'+esc(p.key)+'" colspan="3"'+
+      h+='<th data-ph1="'+esc(p.key)+'" colspan="'+POST_SUB.length+'"'+
          ' title="'+esc(AtlasI18n.t('tip.badge'))+'">'+
          '<span class="pbadge'+(on?' on':'')+'" data-bk="'+esc(p.key)+'"'+
          ' onclick="togglePost(\''+esc(z.zone)+'\',\''+esc(p.key)+'\')">'+postLabelHtml(p)+
@@ -826,7 +849,9 @@ function zoneTable(z){
     h+='<th class="'+cc+frz+'"'+(cc?'':' style="width:'+m.w+'px"')+
        ' data-col="'+esc(c)+'">'+esc(colTitle(c))+'</th>'; });
   // ★M032：每組 post 三個表頭（標時／理論人數／實際人數）——欄數判準是 thead 的 th 數，
-  //   所以裁斷機 22→28（1+9+6×3）、YINGHUI 12→14（1+7+2×3）。**分層之後這個數不變。**
+  //   欄數 ＝ `SEQ_COL_COUNT + cols.length + posts.length*POST_SUB.length`（就是 `total`）。
+//   **不在註解裡寫死是幾欄**（F-158）：舊註解寫的 22→28／12→14 在 Q1 補欄後已過期。
+//   **分層之後這個數不變。**
   //   ★每組**恰好三欄**：第一欄的表頭永遠在（收合時它就是徽章欄的表頭），
   //     另外兩欄隨展開狀態顯示／隱藏。**欄數契約（thead tr.hdr2 th 的數目）因此不變。**
   posts.forEach(p=>{
@@ -894,8 +919,8 @@ document.addEventListener('keydown', function(ev){
       const c0=(t.className||'').split(/\s+/)[0];
       const key=(Object.keys(SRC_CLASS).find(k=>SRC_CLASS[k]===c0)) ||
                 (c0==='s-standard_time'?'standard_time':null) ||
-                (c0.indexOf('ps-')===0? c0.slice(3)+'_std' : null) ||
-                (c0.indexOf('pa-')===0? c0.slice(3)+'_act' : null);
+                (c0.indexOf(POST_PREFIX.std)===0? postKeyOf(c0)+'_std' : null) ||
+                (c0.indexOf(POST_PREFIX.act)===0? postKeyOf(c0)+'_act' : null);
       const orig = (rr && key && rr[key]!==null && rr[key]!==undefined)? rr[key] : '';
       t.value = orig===''? '' : String(orig);
       t.classList.remove('bad');
@@ -1060,7 +1085,7 @@ function recalc(){
     if(st!=null){ zSec[z]=(zSec[z]||0)+st; segSec+=st; }
     // ★每個後製工序各自：標時(手填) → 理論人數(公式) = 標時 ÷ eolrDiv
     tr.querySelectorAll('input[class^="ps-"]').forEach(inp=>{
-      const key=inp.className.slice(3);
+      const key=postKeyOf(inp.className);
       const v=num(inp);
       const out=tr.querySelector('input.po-'+key);
       if(out) out.value = (v===null)?'—':(Math.round((v/div)*1e6)/1e6);
@@ -1135,7 +1160,7 @@ async function saveAll(){
     const opmap=POST_OP[z]||{};
     const pvs={};
     const takePost=(inp, which)=>{
-      const key=inp.className.slice(3);
+      const key=postKeyOf(inp.className);
       const val=(inp.value||'').trim();
       if(val!=='') any=true;
       if(opmap[key]){
