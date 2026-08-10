@@ -1732,8 +1732,10 @@ def model_review_precheck(model_id, conn=None):
     own = conn is None
     c = conn or get_conn()
     try:
+        # ★Q3：具名。`dict(r)` 會把整列攤成 dict，Q4 一 ALTER TABLE 就多塞鍵。
         rows = [dict(r) for r in c.execute(
-            'SELECT * FROM model_ie_process WHERE model_id=? ORDER BY segment, zone, seq, eolr',
+            'SELECT ' + mip_sheet_select(c) + ' FROM model_ie_process '
+            'WHERE model_id=? ORDER BY segment, zone, seq, eolr',
             (model_id,))]
     finally:
         if own:
@@ -2741,6 +2743,12 @@ def migrate_post_to_long(conn=None, dry_run=False):
         op_cache = {}
         for r in rows:
             key = (r['model_id'], r['segment'], r['zone'])
+            # ★★Q3 例外（Jim 2026-08-10 裁定的唯一允許處）：
+            #   **此處 `SELECT *` 的欄集由本遷移自己定義，不受後續加欄影響。**
+            #   理由：下面要取的是 `post_seed_for(ztype)` 動態算出的
+            #   `<legacy_key>_std`／`_act`，欄名在編譯期不存在，具名列不出來；
+            #   且它只在「把舊六欄搬進長表」這一次遷移裡跑，跑完就不再讀。
+            #   ★取值前一律 `in fullk` 檢查（下面兩行），∴ 未來加欄不會改變它的行為。
             full = c.execute('SELECT * FROM model_ie_process WHERE id=?',
                              (r['id'],)).fetchone()
             fullk = full.keys()
@@ -2827,6 +2835,64 @@ MIP_ROLLUP_COLS = (
     'post_edge_act', 'post_heat_act', 'post_polish_act',
 )
 MIP_ROLLUP_SELECT = ', '.join(MIP_ROLLUP_COLS)
+
+
+# ★★Q3 第二段（Jim 2026-08-10）：`get_model_ie_sheet()` 是上面那條的**雙胞胎**。
+#   `list_ie_models()`（列表頁）已具名，但編輯頁這條還是 `SELECT *` → `dict(r)`，
+#   同一個病原封不動留著：整列攤成 dict 餵進 `ie_row_derive`／`row_std`，
+#   而那些函式都是 `row.get(k)` 取值 —— 加一欄若與既有鍵同名或同語意，
+#   **安靜地**改掉算出來的數字。D-42 說的「重複即腐爛」，這次腐的是修補本身。
+#
+# ★清單**不手抄**（F-158 的同一條理由：手抄的清單會腐爛）：
+#   由「所有靜態宣告分區的 `_zone_cols_base` ＋ `ZONE_EXTRA_COLS` ＋ post 欄群 ＋ 鍵欄」
+#   取聯集算出來。Q1 那種補欄只要改 `ZONE_EXTRA_COLS`，這裡自動跟上。
+# ★再與 `PRAGMA table_info` 取交集才進 SQL：
+#   欄清單裡有衍生欄（`production_target`／`theory_operators` 是算出來的、不落庫），
+#   直接塞進 SELECT 會 `no such column` 當場炸掉。交集是機械的，不必有人記得哪些是衍生欄。
+def _mip_sheet_cols_wanted():
+    """編輯頁一列**想要**哪些欄（尚未與真實 schema 取交集）。純函式，不連庫。"""
+    want = {'id', 'model_id', 'eolr', 'segment', 'zone', 'seq',
+            'updated_by', 'updated_at'}
+    zones = [('cutting', z) for z in CUTTING_ZONES_SPEC]
+    zones += [('cutting', z) for z in CUTTING_ZONE_TYPE]
+    for seg, zs in ZONES_FALLBACK.items():
+        zones += [(seg, z) for z in zs]
+    for seg in ('cutting', 'stitching', 'assembly', 'stf'):
+        zones.append((seg, WATER_SPIDER))
+    for seg, z in zones:
+        want.update(_zone_cols_base(seg, z) or ())
+        want.update(ZONE_EXTRA_COLS.get((seg, z), ()))
+    # post 欄群舊六欄的退路（`_post_dyn` 沒掛上時走這條），與 MIP_ROLLUP_COLS 同源
+    want.update(c for c in MIP_ROLLUP_COLS if c.startswith('post_'))
+    # ★★不只「畫面上看得到的欄」——**下游函式讀什麼也要一起帶**。
+    #   本輪實得（`test_q3_named_cols_only` ④ 當場判紅）：版本戳 `ie_row_version()`
+    #   還吃 `machine`／`machine_qty`／`process_name_vi`／`process_name_zh`，
+    #   那四欄不在任何分區的顯示欄裡。少帶它們 → 戳算在**缺欄的列**上、值恆定，
+    #   **併發偵測結構上失效**，而失效是安靜的（看起來一切正常，同事的值就是不見了）。
+    #   ∴ 三個來源全部聯集：顯示欄 ∪ 版本戳欄 ∪ 小計鏈欄。
+    want.update(IE_ROW_VERSION_COLS)
+    want.update(MIP_ROLLUP_COLS)
+    return want
+
+
+_MIP_SHEET_SELECT_CACHE = None
+
+
+def mip_sheet_select(conn):
+    """回 `get_model_ie_sheet()` 用的具名欄字串（想要的 ∩ 真的有的）。
+
+    ★與真實 schema 取交集，而不是相信 `_mip_sheet_cols_wanted()`：
+      衍生欄不落庫（D-25），塞進 SELECT 會 `no such column`。
+    ★整個 process 只算一次；schema 在執行期不會變（改 schema 要重啟）。
+    """
+    global _MIP_SHEET_SELECT_CACHE
+    if _MIP_SHEET_SELECT_CACHE is None:
+        have = {r[1] for r in conn.execute('PRAGMA table_info(model_ie_process)')}
+        cols = sorted(_mip_sheet_cols_wanted() & have)
+        if not cols:                      # 交集為空 ＝ 環境不對，fail-loud 不要靜默回 SELECT *
+            raise RuntimeError('mip_sheet_select: 欄清單與 schema 交集為空')
+        _MIP_SHEET_SELECT_CACHE = ', '.join(cols)
+    return _MIP_SHEET_SELECT_CACHE
 
 
 def zone_rollup(rows, eolr, segment, zone):
@@ -3101,7 +3167,11 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
         #   → 存好之後回應裡的 `standard_time_calc`／`theory_operators` 全是 `None`。
         #   庫裡的值是對的（下一次 GET 就看得到 36），**只有這個回應在說謊** ——
         #   呼叫端若信它，畫面存完會閃一下「—」。同 F-022／C-007c Q5 的形狀。
-        got = conn.execute('SELECT * FROM model_ie_process WHERE model_id=? AND eolr=? '
+        # ★Q3：具名。這一行的結果會整列灌進回應（下面的 `out.update`），
+        #   `SELECT *` 等於「schema 加什麼欄，API 回應就多什麼欄」——
+        #   呼叫端看不出多了什麼，也沒有任何測試會發現。
+        got = conn.execute('SELECT ' + mip_sheet_select(conn) +
+                           ' FROM model_ie_process WHERE model_id=? AND eolr=? '
                            'AND segment=? AND zone=? AND seq=?',
                            (model_id, e, seg, z, int(seq))).fetchone()
         d = ie_row_derive(dict(got), e, seg, z)
@@ -3226,7 +3296,11 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
       **不傳（None）＝ 沿用舊行為**（後到者覆蓋），既有呼叫端一個都不受影響。
     """
     seq = int(seq)
-    row = conn.execute('SELECT * FROM model_ie_process '
+    # ★Q3：具名。版本戳只吃 `IE_ROW_VERSION_COLS`，但 `SELECT *` 會讓
+    #   「未來新增的欄」也進到這一列 —— 戳本身不受影響，可是同一個 row 物件
+    #   還會被下游拿去用，多出來的鍵一樣是安靜的。守衛斷言涵蓋關係。
+    row = conn.execute('SELECT ' + mip_sheet_select(conn) +
+                       ' FROM model_ie_process '
                        'WHERE model_id=? AND eolr=? AND segment=? AND zone=? AND seq=?',
                        (model_id, e, seg, z, seq)).fetchone()
     if base_row_version is not None:
@@ -3481,8 +3555,11 @@ def get_model_ie_sheet(model_id, eolr, segment):
     #   留著查詢就等於留著一條「下次順手貼回去」的路。
     conn = get_conn()
     try:
+        # ★★Q3 主標的：這條是 `list_ie_models()` 的雙胞胎。那條 2026-08-07 已具名，
+        #   這條原封不動留著 `SELECT *` → `dict(r)` → `ie_row_derive`／`row_std`。
+        #   D-42「重複即腐爛」，這次腐的是修補本身。
         rows = conn.execute(
-            'SELECT * FROM model_ie_process '
+            'SELECT ' + mip_sheet_select(conn) + ' FROM model_ie_process '
             'WHERE model_id=? AND eolr=? AND segment=? ORDER BY zone,seq',
             (model_id, e, seg)).fetchall()
     finally:
