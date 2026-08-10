@@ -58,7 +58,13 @@ STATUS_IN_WORK = os.path.join(WORK_ROOT, '00_HANDOFF', 'STATUS.md')
 #   ★2026-08-10 追加 `QUEUE_48H.md`：中樞讀不到隊列就無法判斷還剩什麼。
 #     （中樞提的理由是「讀不到 Q11~Q17」；實得該檔**只有 Q1~Q10**、`Q1[1-7]` 命中 0 ——
 #       推上去正好讓它自己看到,不必再靠轉述。這正是 F-155「以檔案為準」的用途。）
-MIRRORED = ('00_FOUNDATION_LOCK.md', 'IE_標準格式.csv', 'QUEUE_48H.md')
+#   ★2026-08-10 再追加三份(Jim)：開發流程定版、待裁事項、現況。
+#     ALLOWED 由 MIRRORED 算出 ⇒ 加檔只改這一個 tuple，複製迴圈與允許清單自動同步；
+#     「複製了卻沒放行」或「放行了卻沒複製」在結構上不可能發生。
+#     ★推之前逐檔預掃過（詞庫 279 key）：六份**全部 ART 0 命中、鞋型詞 0 命中**，
+#       `CURRENT_STATE.md` 亦然 ⇒ 不需代號化。判生死的仍是 leak gate 的 exit code。
+MIRRORED = ('00_FOUNDATION_LOCK.md', 'IE_標準格式.csv', 'QUEUE_48H.md',
+            'IE_開發流程_JIM定版.md', 'PENDING_RULINGS.md', 'CURRENT_STATE.md')
 GATE_PY = os.path.join(WORK_ROOT, 'data_leak_gate.py')
 # status repo 允許出現的東西。多一個檔就中止 —— 「只放狀態，不含程式碼」是這個
 # public repo 的存在前提，靠這行機械守住，不靠記得。
