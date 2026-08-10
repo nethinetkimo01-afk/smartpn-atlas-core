@@ -129,7 +129,7 @@ cutting,轉印,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺
 cutting,轉印,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
 cutting,轉印,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
 stitching,主流,1,工序名稱,process_name,手工,,真庫+硬編清單,212
-stitching,主流,2,equipment_type,equipment_type,下拉,,真庫+硬編清單,212
+stitching,主流,2,設備種類,machine_type,下拉,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",212
 stitching,主流,3,正常時間,normal_time,手工,,真庫+硬編清單,212
 stitching,主流,4,寬放率%,allowance_pct,手工,,真庫+硬編清單,212
 stitching,主流,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,212
@@ -138,10 +138,9 @@ stitching,主流,7,理論人數,theory_operators,公式,st / (3600.0 / _coerce_e
 stitching,主流,8,實際人數,actual_operators,手工,,真庫+硬編清單,212
 stitching,主流,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺","六份真檔 STT/Seq.No,891 格"
 stitching,主流,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
-stitching,主流,,設備種類,machine_type,下拉,,"★補:六份真檔有,系統缺","真檔 Tên máy/所用工具,中越雙語成對;參照 machine_type 段+全名"
 stitching,主流,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
 stitching,折边,1,工序名稱,process_name,手工,,硬編清單,
-stitching,折边,2,equipment_type,equipment_type,下拉,,硬編清單,
+stitching,折边,2,設備種類,machine_type,下拉,,硬編清單,
 stitching,折边,3,正常時間,normal_time,手工,,硬編清單,
 stitching,折边,4,寬放率%,allowance_pct,手工,,硬編清單,
 stitching,折边,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",硬編清單,
@@ -150,7 +149,7 @@ stitching,折边,7,理論人數,theory_operators,公式,st / (3600.0 / _coerce_e
 stitching,折边,8,實際人數,actual_operators,手工,,硬編清單,
 stitching,折边,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
 stitching,支流,1,工序名稱,process_name,手工,,真庫+硬編清單,513
-stitching,支流,2,equipment_type,equipment_type,下拉,,真庫+硬編清單,513
+stitching,支流,2,設備種類,machine_type,下拉,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",513
 stitching,支流,3,正常時間,normal_time,手工,,真庫+硬編清單,513
 stitching,支流,4,寬放率%,allowance_pct,手工,,真庫+硬編清單,513
 stitching,支流,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,513
@@ -159,12 +158,11 @@ stitching,支流,7,理論人數,theory_operators,公式,st / (3600.0 / _coerce_e
 stitching,支流,8,實際人數,actual_operators,手工,,真庫+硬編清單,513
 stitching,支流,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺","六份真檔 STT/Seq.No,891 格"
 stitching,支流,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
-stitching,支流,,設備種類,machine_type,下拉,,"★補:六份真檔有,系統缺","真檔 Tên máy/所用工具,中越雙語成對;參照 machine_type 段+全名"
 stitching,支流,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
 stitching,水蜘蛛,1,工序名稱,process_name,手工,,真庫+硬編清單,150
 stitching,水蜘蛛,2,實際人數,actual_operators,手工,,真庫+硬編清單,150
 stitching,電腦針車,1,工序名稱,process_name,手工,,真庫+硬編清單,23
-stitching,電腦針車,2,equipment_type,equipment_type,下拉,,真庫+硬編清單,23
+stitching,電腦針車,2,設備種類,machine_type,下拉,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",23
 stitching,電腦針車,3,正常時間,normal_time,手工,,真庫+硬編清單,23
 stitching,電腦針車,4,寬放率%,allowance_pct,手工,,真庫+硬編清單,23
 stitching,電腦針車,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,23
@@ -180,11 +178,10 @@ stitching,電腦針車,,換夾板,clamp_change_time,手工,,"★補:六份真檔
 stitching,電腦針車,,機器時間,machine_time,手工,,"★補:六份真檔有,系統缺","真檔 Machine time,20 格"
 stitching,電腦針車,,總共時間,total_machine_time,公式,換線芯時間 + 換夾板 + 機器時間,"★補:六份真檔有,系統缺","真檔 Machine time total,20 格"
 stitching,電腦針車,,機器效率,machine_efficiency,公式,3600 / 總共時間,"★補:六份真檔有,系統缺","真檔 Machine productivity,20 格"
-stitching,電腦針車,,設備種類,machine_type,下拉,,"★補:六份真檔有,系統缺","真檔 Tool/所用工具,21 格"
 stitching,電腦針車,,機器速度,machine_speed,手工,,"★補:六份真檔有,系統缺","真檔 Machine speed,8 格"
 stitching,電腦針車,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
 assembly,成型,1,工序名稱,process_name,手工,,真庫,120
-assembly,成型,2,equipment_type,equipment_type,下拉,,真庫,120
+assembly,成型,2,設備種類,machine_type,下拉,,"真庫 ／ ★補:六份真檔有,系統缺",120
 assembly,成型,3,正常時間,normal_time,手工,,真庫,120
 assembly,成型,4,寬放率%,allowance_pct,手工,,真庫,120
 assembly,成型,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫,120
@@ -193,10 +190,9 @@ assembly,成型,7,理論人數,theory_operators,公式,st / (3600.0 / _coerce_eo
 assembly,成型,8,實際人數,actual_operators,手工,,真庫,120
 assembly,成型,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺","六份真檔 STT/Seq.No,891 格"
 assembly,成型,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
-assembly,成型,,設備種類,machine_type,下拉,,"★補:六份真檔有,系統缺","真檔 Tên máy/所用工具,中越雙語成對;參照 machine_type 段+全名"
 assembly,成型,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
 assembly,成型UV,1,工序名稱,process_name,手工,,真庫+硬編清單,32
-assembly,成型UV,2,equipment_type,equipment_type,下拉,,真庫+硬編清單,32
+assembly,成型UV,2,設備種類,machine_type,下拉,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",32
 assembly,成型UV,3,正常時間,normal_time,手工,,真庫+硬編清單,32
 assembly,成型UV,4,寬放率%,allowance_pct,手工,,真庫+硬編清單,32
 assembly,成型UV,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,32
@@ -205,10 +201,9 @@ assembly,成型UV,7,理論人數,theory_operators,公式,st / (3600.0 / _coerce_
 assembly,成型UV,8,實際人數,actual_operators,手工,,真庫+硬編清單,32
 assembly,成型UV,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺","六份真檔 STT/Seq.No,891 格"
 assembly,成型UV,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
-assembly,成型UV,,設備種類,machine_type,下拉,,"★補:六份真檔有,系統缺","真檔 Tên máy/所用工具,中越雙語成對;參照 machine_type 段+全名"
 assembly,成型UV,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
 assembly,成型主區,1,工序名稱,process_name,手工,,真庫+硬編清單,425
-assembly,成型主區,2,equipment_type,equipment_type,下拉,,真庫+硬編清單,425
+assembly,成型主區,2,設備種類,machine_type,下拉,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",425
 assembly,成型主區,3,正常時間,normal_time,手工,,真庫+硬編清單,425
 assembly,成型主區,4,寬放率%,allowance_pct,手工,,真庫+硬編清單,425
 assembly,成型主區,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,425
@@ -217,12 +212,11 @@ assembly,成型主區,7,理論人數,theory_operators,公式,st / (3600.0 / _coe
 assembly,成型主區,8,實際人數,actual_operators,手工,,真庫+硬編清單,425
 assembly,成型主區,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺","六份真檔 STT/Seq.No,891 格"
 assembly,成型主區,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
-assembly,成型主區,,設備種類,machine_type,下拉,,"★補:六份真檔有,系統缺","真檔 Tên máy/所用工具,中越雙語成對;參照 machine_type 段+全名"
 assembly,成型主區,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
 assembly,水蜘蛛,1,工序名稱,process_name,手工,,真庫+硬編清單,205
 assembly,水蜘蛛,2,實際人數,actual_operators,手工,,真庫+硬編清單,205
 stf,打粗,1,工序名稱,process_name,手工,,真庫+硬編清單,25
-stf,打粗,2,equipment_type,equipment_type,下拉,,真庫+硬編清單,25
+stf,打粗,2,設備種類,machine_type,下拉,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",25
 stf,打粗,3,正常時間,normal_time,手工,,真庫+硬編清單,25
 stf,打粗,4,寬放率%,allowance_pct,手工,,真庫+硬編清單,25
 stf,打粗,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,25
@@ -231,10 +225,9 @@ stf,打粗,7,理論人數,theory_operators,公式,st / (3600.0 / _coerce_eolr(eo
 stf,打粗,8,實際人數,actual_operators,手工,,真庫+硬編清單,25
 stf,打粗,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺","六份真檔 STT/Seq.No,891 格"
 stf,打粗,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
-stf,打粗,,設備種類,machine_type,下拉,,"★補:六份真檔有,系統缺","真檔 Tên máy/所用工具,中越雙語成對;參照 machine_type 段+全名"
 stf,打粗,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
 stf,水洗,1,工序名稱,process_name,手工,,真庫+硬編清單,55
-stf,水洗,2,equipment_type,equipment_type,下拉,,真庫+硬編清單,55
+stf,水洗,2,設備種類,machine_type,下拉,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",55
 stf,水洗,3,正常時間,normal_time,手工,,真庫+硬編清單,55
 stf,水洗,4,寬放率%,allowance_pct,手工,,真庫+硬編清單,55
 stf,水洗,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,55
@@ -243,12 +236,11 @@ stf,水洗,7,理論人數,theory_operators,公式,st / (3600.0 / _coerce_eolr(eo
 stf,水洗,8,實際人數,actual_operators,手工,,真庫+硬編清單,55
 stf,水洗,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺","六份真檔 STT/Seq.No,891 格"
 stf,水洗,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
-stf,水洗,,設備種類,machine_type,下拉,,"★補:六份真檔有,系統缺","真檔 Tên máy/所用工具,中越雙語成對;參照 machine_type 段+全名"
 stf,水洗,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
 stf,水蜘蛛,1,工序名稱,process_name,手工,,真庫+硬編清單,149
 stf,水蜘蛛,2,實際人數,actual_operators,手工,,真庫+硬編清單,149
 stf,照射,1,工序名稱,process_name,手工,,真庫+硬編清單,40
-stf,照射,2,equipment_type,equipment_type,下拉,,真庫+硬編清單,40
+stf,照射,2,設備種類,machine_type,下拉,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",40
 stf,照射,3,正常時間,normal_time,手工,,真庫+硬編清單,40
 stf,照射,4,寬放率%,allowance_pct,手工,,真庫+硬編清單,40
 stf,照射,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,40
@@ -257,10 +249,9 @@ stf,照射,7,理論人數,theory_operators,公式,st / (3600.0 / _coerce_eolr(eo
 stf,照射,8,實際人數,actual_operators,手工,,真庫+硬編清單,40
 stf,照射,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺","六份真檔 STT/Seq.No,891 格"
 stf,照射,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
-stf,照射,,設備種類,machine_type,下拉,,"★補:六份真檔有,系統缺","真檔 Tên máy/所用工具,中越雙語成對;參照 machine_type 段+全名"
 stf,照射,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2
 stf,貼底,1,工序名稱,process_name,手工,,真庫+硬編清單,99
-stf,貼底,2,equipment_type,equipment_type,下拉,,真庫+硬編清單,99
+stf,貼底,2,設備種類,machine_type,下拉,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",99
 stf,貼底,3,正常時間,normal_time,手工,,真庫+硬編清單,99
 stf,貼底,4,寬放率%,allowance_pct,手工,,真庫+硬編清單,99
 stf,貼底,5,標準時間,standard_time,公式,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,99
@@ -269,5 +260,4 @@ stf,貼底,7,理論人數,theory_operators,公式,st / (3600.0 / _coerce_eolr(eo
 stf,貼底,8,實際人數,actual_operators,手工,,真庫+硬編清單,99
 stf,貼底,,序號,seq,公式,列序自動,"★補:六份真檔有,系統缺","六份真檔 STT/Seq.No,891 格"
 stf,貼底,,備註,note,手工,,"★補:六份真檔有,系統缺","六份真檔 Ghi chú/Remarks,297 格"
-stf,貼底,,設備種類,machine_type,下拉,,"★補:六份真檔有,系統缺","真檔 Tên máy/所用工具,中越雙語成對;參照 machine_type 段+全名"
 stf,貼底,,目標產能(EOLR),eolr,來源,,"段層參數,非逐列欄位",CSA 段 960(120雙/H)或 480(60雙/H);STF 段 1520(190雙/H);成型UV 1491.2

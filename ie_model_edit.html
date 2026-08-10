@@ -463,12 +463,12 @@ const COL_META = {
   qty_per_pair:     {k:'src',  w:70},
   cut_per_hour:     {k:'src',  w:88},
   interlock_cut:    {k:'src',  w:64},
-  equipment_type:   {k:'src',  w:100},
+  machine_type:     {k:'src',  w:100},   // ★F-169：舊名 equipment_type
   normal_time:      {k:'src',  w:88},
   allowance_pct:    {k:'src',  w:68},
   machine:          {k:'src',  w:100},
   machine_qty:      {k:'src',  w:78},
-  remark:           {k:'src',  w:110},
+  note:             {k:'src',  w:110},   // ★F-169：舊名 remark
   standard_time:    {k:'der',  w:96},
   // ★★F-104（Jim 2026-08-05）：`production_target`（生産目標）**恢復**。
   //   F-049 與 F-073 均作廢 —— 六份真檔逐字確認：Stitching／Assembly／STF 各分頁皆有此欄。
@@ -487,6 +487,16 @@ const COL_META = {
   //     —— 後端補了欄、前端沒補 meta，結果是「欄補了但畫面上沒有」且不報錯。
   //     ∴ 這一項與 `get_zone_cols` 的 `ZONE_EXTRA_COLS` 必須同一輪改完。
   eolr:             {k:'der',  w:92},
+  // ★★Q4 B 批（M036，Jim 2026-08-10）：標準格式性質＝**手工** → 一律 `k:'src'`（黃底可填）。
+  //   三個公式欄（bobbin_change_time／machine_efficiency／total_machine_time）**不在這裡**：
+  //   衍生欄不落庫也不給輸入格（D-25），由取值鏈算完直接顯示。
+  machine_speed:        {k:'src', w:88},    // 機器速度（ATOM／電腦針車）
+  machine_cut_time:     {k:'src', w:96},    // 機器切割時間（ATOM）
+  cut_machine_operators:{k:'src', w:96},    // 裁斷機所需人數（裁斷機）
+  pairs_per_bobbin:     {k:'src', w:80},    // 雙/每次（電腦針車）
+  manual_time:          {k:'src', w:88},    // 手工時間（電腦針車）
+  clamp_change_time:    {k:'src', w:80},    // 換夾板（電腦針車）
+  machine_time:         {k:'src', w:88},    // 機器時間（電腦針車）
 };
 
 // ★★Q2（Jim 2026-08-10）：版面上與「欄數」有關的常數一律具名並**從長度算出**。

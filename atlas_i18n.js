@@ -53,12 +53,12 @@
     'col.qty_per_pair':      { zh: '片數',     en: 'Pcs / Pair',      vi: 'Số miếng' },
     'col.cut_per_hour':      { zh: '標準刀數/H', en: 'Cuts / Hour',   vi: 'Số dao/giờ' },
     'col.interlock_cut':     { zh: '連刀',     en: 'Interlock',       vi: 'Dao liên' },
-    'col.equipment_type':    { zh: '設備種類', en: 'Machine Type',    vi: 'Loại máy' },
+    'col.machine_type':      { zh: '設備種類', en: 'Machine Type',    vi: 'Loại máy' },
     'col.normal_time':       { zh: '正常時間', en: 'Normal Time',     vi: 'Thời gian thường' },
     'col.allowance_pct':     { zh: '寬放%',    en: 'Allowance %',     vi: 'Hệ số nới %' },
     'col.machine':           { zh: '機器名稱', en: 'Machine',         vi: 'Tên máy' },
     'col.machine_qty':       { zh: '機器數量', en: 'Machine Qty',     vi: 'Số lượng máy' },
-    'col.remark':            { zh: '備註',     en: 'Remark',          vi: 'Ghi chú' },
+    'col.note':              { zh: '備註',     en: 'Remark',          vi: 'Ghi chú' },
     'col.standard_time':     { zh: '標準時間', en: 'Standard Time',   vi: 'Thời gian tiêu chuẩn' },
     'col.production_target': { zh: '生産目標', en: 'Production Target', vi: 'Mục tiêu sản lượng' },
     'col.theory_operators':  { zh: '理論人數', en: 'Theoretical MP',  vi: 'Nhân lực lý thuyết' },
@@ -67,6 +67,14 @@
     //   語言表沒有這一鍵 → 表頭會渲染成 `⟪col.eolr⟫`（`colTitle()` 的缺鍵形狀），
     //   ∴ 補欄清單與補語言表**必須同一輪**，少一邊就是畫面上一格問號。
     'col.eolr':              { zh: '目標產能', en: 'Target Output',   vi: 'Năng suất mục tiêu' },
+    // ★Q4 B 批補欄（M036）。中文一律取自 `IE_標準格式.csv` 的「欄位名(中)」，不自己編。
+    'col.machine_speed':         { zh: '機器速度', en: 'Machine Speed', vi: 'Tốc độ máy' },
+    'col.machine_cut_time':      { zh: '機器切割時間', en: 'Machine Cut Time', vi: 'T.gian máy cắt' },
+    'col.cut_machine_operators': { zh: '裁斷機所需人數', en: 'Cutting Machine MP', vi: 'Nhân lực máy chặt' },
+    'col.pairs_per_bobbin':      { zh: '雙/每次', en: 'Pairs / Bobbin', vi: 'Đôi / lần' },
+    'col.manual_time':           { zh: '手工時間', en: 'Manual Time', vi: 'T.gian thủ công' },
+    'col.clamp_change_time':     { zh: '換夾板', en: 'Clamp Change', vi: 'Đổi kẹp' },
+    'col.machine_time':          { zh: '機器時間', en: 'Machine Time', vi: 'T.gian máy' },
     'col.seq':               { zh: '#', en: '#', vi: '#' },
     'col.post_std':          { zh: '標時', en: 'Std Time', vi: 'T.gian TC' },
 

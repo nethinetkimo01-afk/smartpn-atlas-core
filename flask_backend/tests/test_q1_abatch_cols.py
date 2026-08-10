@@ -41,8 +41,10 @@ MIGRATE = os.path.join(ROOT, 'flask_backend', 'migrate.py')
 HTML = os.path.join(ROOT, 'ie_model_edit.html')
 I18N = os.path.join(ROOT, 'atlas_i18n.js')
 
-# 標準格式的欄名 → schema 欄名。兩套名的收斂與否見 PENDING_RULINGS PR-Q1b。
-ALIAS = {'note': 'remark', 'machine_type': 'equipment_type'}
+# ★F-169 已收斂（M036 落地 + Q4-b 讀取面切換）：標準格式的「欄位名(系統)」就是
+#   讀取用的欄名，**不再需要對照表**。留成空 dict 而不是刪掉，是為了讓
+#   「哪天又出現兩套名」有個明確的地方可看 —— 空的對照表本身就是一句話：現在只有一套。
+ALIAS = {}
 
 # 序號不進資料欄（中樞 1-3 裁）。這是**規則**不是數字，可以寫死。
 NEVER_A_DATA_COL = {'seq'}

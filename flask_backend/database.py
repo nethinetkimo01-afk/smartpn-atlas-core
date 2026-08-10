@@ -2354,25 +2354,29 @@ def known_zone(segment, zone):
 #     ★F-169：欄名最終以 `IE_標準格式.csv` 的「欄位名(系統)」為準（`note`／`machine_type`），
 #       現行 schema 的 `remark`／`equipment_type` 是**過渡態**，收斂屬 Q4（F-168 已放回隊列）。
 ZONE_EXTRA_COLS = {
-    ('assembly',  '成型UV'):   ['remark', 'eolr'],
-    ('assembly',  '成型主區'):  ['remark', 'eolr'],
-    ('cutting',   'ATOM'):    ['remark', 'process_name', 'allowance_pct',
-                               'equipment_type', 'eolr'],
-    ('cutting',   'EMMA'):    ['remark', 'eolr'],
-    ('cutting',   'Laser'):   ['remark', 'eolr'],
-    ('cutting',   'YINGHUI'): ['remark', 'eolr'],
+    ('assembly',  '成型UV'):   ['note', 'eolr'],
+    ('assembly',  '成型主區'):  ['note', 'eolr'],
+    ('cutting',   'ATOM'):    ['note', 'process_name', 'machine_speed',
+                               'machine_cut_time', 'allowance_pct',
+                               'machine_type', 'eolr'],
+    ('cutting',   'EMMA'):    ['note', 'eolr'],
+    ('cutting',   'Laser'):   ['note', 'eolr'],
+    ('cutting',   'YINGHUI'): ['note', 'eolr'],
     ('cutting',   '移印'):     ['eolr'],
-    ('cutting',   '裁斷手工'):  ['remark', 'eolr'],
-    ('cutting',   '裁斷機'):   ['remark', 'normal_time', 'allowance_pct', 'eolr'],
-    ('cutting',   '轉印'):     ['remark', 'eolr'],
-    ('stf',       '打粗'):     ['remark', 'eolr'],
-    ('stf',       '水洗'):     ['remark', 'eolr'],
-    ('stf',       '照射'):     ['remark', 'eolr'],
-    ('stf',       '貼底'):     ['remark', 'eolr'],
-    ('stitching', '主流'):     ['remark', 'eolr'],
+    ('cutting',   '裁斷手工'):  ['note', 'eolr'],
+    ('cutting',   '裁斷機'):   ['note', 'normal_time', 'allowance_pct',
+                               'cut_machine_operators', 'eolr'],
+    ('cutting',   '轉印'):     ['note', 'eolr'],
+    ('stf',       '打粗'):     ['note', 'eolr'],
+    ('stf',       '水洗'):     ['note', 'eolr'],
+    ('stf',       '照射'):     ['note', 'eolr'],
+    ('stf',       '貼底'):     ['note', 'eolr'],
+    ('stitching', '主流'):     ['note', 'eolr'],
     ('stitching', '折边'):     ['eolr'],
-    ('stitching', '支流'):     ['remark', 'eolr'],
-    ('stitching', '電腦針車'):  ['remark', 'eolr'],
+    ('stitching', '支流'):     ['note', 'eolr'],
+    ('stitching', '電腦針車'):  ['note', 'pairs_per_bobbin', 'manual_time',
+                               'clamp_change_time', 'machine_time',
+                               'machine_speed', 'eolr'],
 }
 
 
@@ -2485,7 +2489,9 @@ def _zone_cols_base(segment, zone):
                 'production_target', 'theory_operators']
     # Task L：STF 段欄位組與 assembly 完全一致（不另立 STF 版本）——地基版原註
     if segment in ('stitching', 'assembly', 'stf'):
-        return ['process_name', 'equipment_type', 'normal_time', 'allowance_pct',
+        # ★F-169（Jim 2026-08-10）：設備種類的欄名 ＝ `machine_type`（標準格式「欄位名(系統)」）。
+        #   舊名 `equipment_type` 的欄與資料都還在（M036 只加不改），但**讀取一律走新名**。
+        return ['process_name', 'machine_type', 'normal_time', 'allowance_pct',
                 'standard_time', 'production_target',
                 'theory_operators', 'actual_operators']
     return ['process_name', 'standard_time', 'production_target',
