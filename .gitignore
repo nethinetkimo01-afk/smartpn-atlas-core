@@ -83,3 +83,11 @@ NIGHT_MASTER_PLAN_*.md
 # ★真實原檔一律 repo 外（D-01）：leak gate 讀不到 xlsx 內文，不可靠它把關
 00_HANDOFF/**/*.xlsx
 00_HANDOFF/*.xlsx
+
+# ★2026-08-10：這兩類**不進 repo**，靠檔案規則擋，不靠記得
+#   截圖：F-164／隊列 Q10 —— 一律存 D:\smartpn-secrets\，repo 不收
+#   （本輪 `git add -A 00_HANDOFF/` 真的把 5 張 PNG 收進 index 過，故補這條）
+00_HANDOFF/screenshots/
+#   STATUS.md：每完成一項就重寫一次，推的目的地是 smartpn-status（F-166/F-167），
+#   追蹤進 core 只會製造 churn
+00_HANDOFF/STATUS.md

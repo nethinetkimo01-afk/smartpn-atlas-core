@@ -2347,7 +2347,10 @@ def known_zone(segment, zone):
 #       每次跑時重算比對。寫成執行時讀 CSV 會讓後端多一個
 #       `00_HANDOFF/` 檔案的執行期相依（那個目錄不隨後端出貨）。
 #     ★`normal_time` 進裁斷機這一格與 F-024（type A 十欄不含正常時間）有張力，
-#       暫定以 F-147「標準格式＝唯一基準」為準並照推導結果補，已列 PENDING_RULINGS。
+#       **F-170（Jim 2026-08-10）裁定：以 F-147「標準格式＝唯一基準」為準，暫定轉正式。**
+#       F-024 不刪，就地標「以 F-147 為準」（見下方 `row_normal_time` 的引用處）。
+#     ★F-169：欄名最終以 `IE_標準格式.csv` 的「欄位名(系統)」為準（`note`／`machine_type`），
+#       現行 schema 的 `remark`／`equipment_type` 是**過渡態**，收斂屬 Q4（F-168 已放回隊列）。
 ZONE_EXTRA_COLS = {
     ('assembly',  '成型UV'):   ['remark', 'eolr'],
     ('assembly',  '成型主區'):  ['remark', 'eolr'],
@@ -2498,6 +2501,10 @@ def row_normal_time(row, segment, zone):
       與「**這欄是手填、去看 DB**」。回存值會讓兩者長得一模一樣（D-25 要防的形狀）。
     ★裁斷機（type A）雖然也走刀數公式，但它的畫面**沒有正常時間欄**
       （F-024 type A 十欄不含 `normal_time`）→ 不在此列，回 `None`。
+    ★★F-024 **以 F-147 為準**（F-170，Jim 2026-08-10）：標準格式把「正常時間」列為
+      裁斷機的缺欄，∴ `ZONE_EXTRA_COLS` 已把它補進裁斷機的欄清單。F-024 不刪，
+      但畫面上裁斷機**現在有**這一欄；本函式仍回 `None` ＝ 它是**手填源頭欄**，
+      不是衍生欄（與針車／成型／STF 同待遇，F-004）。
     ★**函式保留、不刪**：呼叫端（`ie_row_derive` 的 `normal_time_calc`、
       前端 `rowHtml` 的 der 判斷）契約不變 —— 哪天真有衍生分區，改這裡一處即可。
       刪掉它會讓那條「後端說了算、版面不硬編」的判準鏈斷掉（本檔 :173 原則）。

@@ -8,7 +8,8 @@ public repo `Jimforsmartpn/smartpn-status`（Jim 2026-08-10 Q0 指令）。
   狀態放公開 repo 的固定路徑，中樞用 raw URL 直接 GET，不再依賴貼上。
 
 ★這個 public repo 的鐵則（違反其一就是洩漏）：
-  ① 只放 STATUS.md（狀態），不含任何程式碼
+  ① 只放 `STATUS.md` ＋ `MIRRORED` 那幾份「新視窗開場要讀的檔」（F-167），
+     **不含任何程式碼**。`ALLOWED` 每次執行機械複驗，多一個檔就中止。
   ② 不含真鞋名、不含真 ART 料號
   ③ push 前一律跑 data_leak_gate.py，exit code 判生死，不看畫面文字
 
@@ -35,6 +36,7 @@ import argparse
 import importlib.util
 import os
 import shutil
+import urllib.parse
 import subprocess
 import sys
 from datetime import datetime
@@ -49,12 +51,15 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 WORK_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATUS_REPO = r'D:\smartpn-status'
 STATUS_IN_WORK = os.path.join(WORK_ROOT, '00_HANDOFF', 'STATUS.md')
-FOUNDATION_NAME = '00_FOUNDATION_LOCK.md'
-FOUNDATION_IN_WORK = os.path.join(WORK_ROOT, '00_HANDOFF', FOUNDATION_NAME)
+# ★F-167（Jim 2026-08-10）：status repo 放三份 —— 狀態、地基、標準格式。
+#   標準格式要上去，是因為 F-163 第③步要新視窗確認 272 欄；不推上去那一步做不到。
+#   通則：**「新視窗開場需要讀的檔」一律推上去**。要加檔就加進這個 tuple，
+#   `ALLOWED` 與複製迴圈都吃同一份，不會出現「複製了卻沒放行」或反過來。
+MIRRORED = ('00_FOUNDATION_LOCK.md', 'IE_標準格式.csv')
 GATE_PY = os.path.join(WORK_ROOT, 'data_leak_gate.py')
 # status repo 允許出現的東西。多一個檔就中止 —— 「只放狀態，不含程式碼」是這個
 # public repo 的存在前提，靠這行機械守住，不靠記得。
-ALLOWED = {'.git', 'STATUS.md', FOUNDATION_NAME}
+ALLOWED = {'.git', 'STATUS.md'} | set(MIRRORED)
 
 # 七行的欄名與順序＝Jim 定死（2026-08-10）。不得增刪、不得改序。
 FIELDS = ['更新時間', '現在在跑', '進度', '上一項實得', '⛔紅燈', '下一項', '待裁事項']
@@ -138,7 +143,9 @@ def main():
 
     # ★F-166（Jim 2026-08-10）：地基同一輪一併推，所有視窗改讀 raw URL。
     #   status repo 是**唯讀鏡像**——真要判斷以 smartpn-core 的版本為準（F-166 末段）。
-    shutil.copyfile(FOUNDATION_IN_WORK, os.path.join(STATUS_REPO, FOUNDATION_NAME))
+    for name in MIRRORED:
+        shutil.copyfile(os.path.join(WORK_ROOT, '00_HANDOFF', name),
+                        os.path.join(STATUS_REPO, name))
 
     # ★鐵則①複驗：status repo 只准有這兩個檔（＋.git）。仍是「只放狀態與地基，不含程式碼」。
     strays = [n for n in os.listdir(STATUS_REPO) if n not in ALLOWED]
@@ -151,7 +158,7 @@ def main():
         print(f'\n[dry-run] leak gate exit={rc}（未 commit、未 push）')
         return rc
 
-    run(['git', 'add', 'STATUS.md', FOUNDATION_NAME], STATUS_REPO)
+    run(['git', 'add', 'STATUS.md', *MIRRORED], STATUS_REPO)
     rc, _ = run(['git', 'diff', '--cached', '--quiet'], STATUS_REPO, check=False)
     if rc == 0:
         print('（STATUS.md 內容無變化 — 不產生空 commit）')
@@ -184,7 +191,8 @@ def main():
     print('✅ ls-remote 複驗相符')
     base = 'https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/'
     print(f'\nraw URL(狀態): {base}STATUS.md')
-    print(f'raw URL(地基): {base}{FOUNDATION_NAME}')
+    for name in MIRRORED:
+        print(f'raw URL: {base}{urllib.parse.quote(name)}')
     return 0
 
 

@@ -129,3 +129,26 @@
 8. **地基每次 append,同一輪一併推到 status repo**(F-166,Jim 2026-08-10)。
    `tools/status_push.py` 已把 `00_FOUNDATION_LOCK.md` 一起帶,不需額外指令。
    地基讀取:`https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/00_FOUNDATION_LOCK.md`
+
+---
+
+# ★Q4 放回隊列(F-168,Jim 2026-08-10)
+
+原判「B 批 = 0 格,一次 ALTER TABLE 都不用」→ 整項跳過。
+該結論建立在「`IE_標準格式.csv` 在本機找不到」之上。基準到齊後,
+標準格式列出而 schema(`migrate.py` 遷移鏈實得 43 欄)**沒有**的欄至少十個:
+
+```
+machine_speed / machine_cut_time / machine_efficiency   (cutting/ATOM)
+cut_machine_operators                                    (cutting/裁斷機)
+pairs_per_bobbin / bobbin_change_time / manual_time /
+clamp_change_time / machine_time / total_machine_time    (stitching/電腦針車)
+```
+
+**前提垮 → 跳過的裁定自動失效(F-168 通則)→ Q4 照本檔上方原樣做,不需另行放行。**
+
+★Q4 同時要處理 **F-169 欄名收斂**:權威 = 標準格式的「欄位名(系統)」
+→ 備註 `note`(現行 schema 是 `remark`)、設備種類 `machine_type`(現行是 `equipment_type`)。
+收斂前 `get_zone_cols()` 回 schema 名,測試以 `ALIAS` 對照,**那是過渡態,不是第二套權威**。
+
+**執行順序不變**:Q2 → Q3 → **Q4** → Q5 → … → QUEUE_DONE。
