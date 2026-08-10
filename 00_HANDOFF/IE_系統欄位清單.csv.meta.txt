@@ -1,0 +1,10 @@
+掃描時間（本機時鐘）：2026-08-10 21:41:01
+真庫（分區枚舉來源）：C:\Users\jim\AppData\Local\Temp\layout_sandbox_5010.db
+  size=90984448 bytes  mtime=2026-08-10 11:06:06
+產品碼：D:\smartpn-mp-model-wt\flask_backend\database.py
+前端：D:\smartpn-mp-model-wt\ie_model_edit.html
+IE_SEGMENTS=('cutting', 'stitching', 'assembly', 'stf')
+真庫 distinct(segment,zone)=22 組
+get_zone_cols 回 None（未列進清單，見 stdout 指名）：1 組
+    cutting / _summary（真庫 2 列）
+CSV 列數（不含表頭）：189

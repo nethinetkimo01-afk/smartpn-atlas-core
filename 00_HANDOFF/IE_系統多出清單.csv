@@ -1,0 +1,90 @@
+﻿分頁,分區,欄位名(系統),性質,型別,來源參照
+assembly,成型,process_name,手工,TEXT,model_ie_process.process_name
+assembly,成型,machine_type,下拉,TEXT,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
+assembly,成型,normal_time,手工,REAL,model_ie_process.normal_time
+assembly,成型,allowance_pct,手工,REAL,model_ie_process.allowance_pct
+assembly,成型,standard_time,公式,REAL,DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+assembly,成型,production_target,公式,(schema 無·衍生),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+assembly,成型,theory_operators,公式,REAL,DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+assembly,成型,actual_operators,手工,REAL,model_ie_process.actual_operators
+assembly,成型UV,machine_type,下拉,TEXT,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
+assembly,成型UV,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+assembly,成型主區,machine_type,下拉,TEXT,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
+assembly,成型主區,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+assembly,水蜘蛛,process_name,手工,TEXT,model_ie_process.process_name
+assembly,水蜘蛛,actual_operators,手工,REAL,model_ie_process.actual_operators
+cutting,ATOM,mat_cat,手工,TEXT,model_ie_process.mat_cat
+cutting,ATOM,part_name,手工,TEXT,model_ie_process.part_name
+cutting,ATOM,qty_per_pair,手工,REAL,model_ie_process.qty_per_pair
+cutting,ATOM,note,手工,TEXT,model_ie_process.note
+cutting,ATOM,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+cutting,EMMA,mat_cat,手工,TEXT,model_ie_process.mat_cat
+cutting,EMMA,part_name,手工,TEXT,model_ie_process.part_name
+cutting,EMMA,layers_per_cut,手工,REAL,model_ie_process.layers_per_cut
+cutting,EMMA,qty_per_pair,手工,REAL,model_ie_process.qty_per_pair
+cutting,EMMA,standard_time,公式,REAL,DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,EMMA,production_target,公式,(schema 無·衍生),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,EMMA,theory_operators,公式,REAL,DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,EMMA,actual_operators,手工,REAL,model_ie_process.actual_operators
+cutting,EMMA,note,手工,TEXT,model_ie_process.note
+cutting,EMMA,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+cutting,Laser,mat_cat,手工,TEXT,model_ie_process.mat_cat
+cutting,Laser,part_name,手工,TEXT,model_ie_process.part_name
+cutting,Laser,layers_per_cut,手工,REAL,model_ie_process.layers_per_cut
+cutting,Laser,qty_per_pair,手工,REAL,model_ie_process.qty_per_pair
+cutting,Laser,standard_time,公式,REAL,DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,Laser,production_target,公式,(schema 無·衍生),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,Laser,theory_operators,公式,REAL,DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,Laser,actual_operators,手工,REAL,model_ie_process.actual_operators
+cutting,Laser,note,手工,TEXT,model_ie_process.note
+cutting,Laser,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+cutting,YINGHUI,mat_cat,手工,TEXT,model_ie_process.mat_cat
+cutting,YINGHUI,part_name,手工,TEXT,model_ie_process.part_name
+cutting,YINGHUI,layers_per_cut,手工,REAL,model_ie_process.layers_per_cut
+cutting,YINGHUI,qty_per_pair,手工,REAL,model_ie_process.qty_per_pair
+cutting,YINGHUI,standard_time,公式,REAL,DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,YINGHUI,production_target,公式,(schema 無·衍生),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,YINGHUI,theory_operators,公式,REAL,DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,YINGHUI,actual_operators,手工,REAL,model_ie_process.actual_operators
+cutting,YINGHUI,note,手工,TEXT,model_ie_process.note
+cutting,YINGHUI,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+cutting,水蜘蛛,process_name,手工,TEXT,model_ie_process.process_name
+cutting,水蜘蛛,actual_operators,手工,REAL,model_ie_process.actual_operators
+cutting,裁斷手工,process_name,手工,TEXT,model_ie_process.process_name
+cutting,裁斷手工,standard_time,公式,REAL,DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,裁斷手工,production_target,公式,(schema 無·衍生),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,裁斷手工,theory_operators,公式,REAL,DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,裁斷手工,actual_operators,手工,REAL,model_ie_process.actual_operators
+cutting,裁斷手工,note,手工,TEXT,model_ie_process.note
+cutting,裁斷手工,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+cutting,裁斷機,interlock_cut,手工,INTEGER,model_ie_process.interlock_cut
+cutting,裁斷機,production_target,公式,(schema 無·衍生),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,裁斷機,actual_operators,手工,REAL,model_ie_process.actual_operators
+cutting,裁斷機,note,手工,TEXT,model_ie_process.note
+cutting,裁斷機,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+cutting,轉印,mat_cat,手工,TEXT,model_ie_process.mat_cat
+cutting,轉印,part_name,手工,TEXT,model_ie_process.part_name
+cutting,轉印,standard_time,公式,REAL,DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,轉印,production_target,公式,(schema 無·衍生),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,轉印,theory_operators,公式,REAL,DER_CLASS（前端衍生欄，灰底鎖死不可手改）
+cutting,轉印,note,手工,TEXT,model_ie_process.note
+cutting,轉印,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+stf,打粗,machine_type,下拉,TEXT,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
+stf,打粗,note,手工,TEXT,model_ie_process.note
+stf,打粗,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+stf,水洗,machine_type,下拉,TEXT,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
+stf,水洗,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+stf,水蜘蛛,process_name,手工,TEXT,model_ie_process.process_name
+stf,水蜘蛛,actual_operators,手工,REAL,model_ie_process.actual_operators
+stf,照射,machine_type,下拉,TEXT,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
+stf,照射,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+stf,貼底,machine_type,下拉,TEXT,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
+stf,貼底,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+stitching,主流,machine_type,下拉,TEXT,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
+stitching,主流,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+stitching,支流,machine_type,下拉,TEXT,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
+stitching,支流,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
+stitching,水蜘蛛,process_name,手工,TEXT,model_ie_process.process_name
+stitching,水蜘蛛,actual_operators,手工,REAL,model_ie_process.actual_operators
+stitching,電腦針車,machine_speed,手工,REAL,model_ie_process.machine_speed
+stitching,電腦針車,eolr,來源,INTEGER,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）

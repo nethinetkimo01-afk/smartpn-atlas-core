@@ -1,0 +1,23 @@
+﻿分頁,分區,真檔表頭原文,出現在哪幾份,真檔分頁名
+cutting,裁斷機,30,檔1、檔2,Cutting 
+cutting,ATOM,120,檔1、檔2、檔3,ATOM-自动化、自动化
+stitching,支流,30,檔1、檔2、檔3,Sub-Stiching、Sub.Stitching(支流)
+stitching,主流,30,檔1、檔2、檔3,Stitching、Stitching（主流)
+assembly,成型主區,30,檔1、檔2、檔3,Assembly 1、Assembly 2
+stf,打粗,190,檔1、檔2、檔3, 打粗
+stf,水洗,190,檔1、檔2、檔3,水洗、水洗 
+stf,貼底,190,檔1、檔2、檔3,贴大底 、贴大底  
+cutting,裁斷機,960,檔3,Cutting
+stitching,電腦針車,120,檔3,电脑针车、电脑针车_ART-B2
+stf,照射,190,檔3,照射
+assembly,成型UV,190,檔3,照射(成型UV)
+cutting,ATOM,60,檔4,自动化
+stitching,電腦針車,60,檔4、檔5、檔6,电脑针车
+stitching,支流,60,檔4、檔5、檔6,Sub Stiching、Sub-Stiching
+stitching,主流,60,檔4、檔5、檔6,Stiching
+assembly,成型主區,60,檔4、檔5、檔6,Assembly 1、Assembly 2
+stf,打粗,18.94736842105263,檔4、檔5、檔6, 打粗
+stf,水洗,18.94736842105263,檔4、檔5、檔6,水洗 
+stf,照射,18.94736842105263,檔4、檔5、檔6,照射
+stf,貼底,18.94736842105263,檔4、檔5、檔6,贴大底.1、贴大底.2
+assembly,成型UV,19.313304721030043,檔4、檔5、檔6,照射(成型UV)
