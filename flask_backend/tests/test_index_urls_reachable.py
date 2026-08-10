@@ -151,7 +151,13 @@ class TestIndexUrlsReachable(unittest.TestCase):
         if not pending:
             self.skipTest('INDEX 目前沒有待交付段')
         m = _push_module()
-        for n in sorted(_names_in(pending)):
+        # ★只認**表格列**裡的檔名，不認說明文字。
+        #   說明段常常要提到「某某檔交進來之後就該從本段移走」——
+        #   那是在講歷史，不是在宣告它還沒交。第一版把整段的反引號名字都算進去，
+        #   於是「解釋這條規則」本身就會讓這條規則轉紅（實得踩過）。
+        rows = '\n'.join(ln for ln in pending.split('\n')
+                         if ln.lstrip().startswith('|') and '---' not in ln)
+        for n in sorted(_names_in(rows)):
             if n.endswith('.py') or n == 'INDEX.md':
                 continue
             self.assertIn(n, m.MIRRORED_PENDING,
