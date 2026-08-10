@@ -69,6 +69,8 @@ STATUS_IN_WORK = os.path.join(WORK_ROOT, '00_HANDOFF', 'STATUS.md')
 #     ★推之前逐檔預掃(詞庫 279 key)：編制表六份**全部 ART 0 命中、鞋型詞 0 命中**
 #       ⇒ 不需代號化。判生死的仍是 leak gate 的 exit code，不是這個預掃。
 MIRRORED = (
+    # 【入口】★新視窗第一個讀的就是它；任何新檔上架必須同輪在它裡面加一行
+    'INDEX.md',
     # 【IE】
     '00_FOUNDATION_LOCK.md', 'IE_標準格式.csv', 'QUEUE_48H.md',
     'IE_開發流程_JIM定版.md', 'PENDING_RULINGS.md', 'CURRENT_STATE.md',
