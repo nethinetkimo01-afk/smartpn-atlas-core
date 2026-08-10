@@ -101,6 +101,15 @@ MIRRORED = (
     '中樞快問亂答紀錄_投訴用.md',  # ★append-only：禁改、禁刪、禁軟化；沿用編號往下寫
     'B-4_書面測試計畫.md',       # Q8 的範圍判準（要驗／不驗／BLOCKED）
     'GATES.json',                # F-114 階段閘門：走到哪一階、有沒有跳階    # 段合計＋SUM.C2B／SUM_Stock 實得＋公式原文與自檢
+    # 【中樞直推、本輪補登記】Jim 2026-08-10。這四份**已經在 repo 上**（中樞直推），
+    #   但 MIRRORED 與 INDEX 都沒登記 —— 那等於「檔在架上卻沒人知道」，
+    #   而 `test_index_matches_mirrored` 比對的是這兩邊，漏登記兩邊都看不出來。
+    #   ★本輪同時把 repo 上的版本取回 `00_HANDOFF/` 當推送來源；不取回的話，
+    #     下一次推送會用本機的舊版（或缺檔）去蓋掉 repo 上的新版。
+    '3-1_版面規格.md',           # F-114 階段 3-1
+    '1-2_三角色動線.md',         # F-114 階段 1-2
+    'IE_規格書_初稿.md',         # F-114 階段 1-1
+    'D-2_IE對帳基準.md',         # D-2 對帳基準本文（原列 MIRRORED_PENDING，已到檔）
 )
 
 PROGRESS_SHEET = 'IE_進度總表.md'
@@ -120,7 +129,11 @@ _STAMP_SOURCES = ('STATUS.md', 'QUEUE_48H.md', 'IE_任務列表.md',
 #   在那之前每次推送印出「還缺哪幾份」，宣告了卻沒交不會靜靜地被忘掉。
 # ★2026-08-10：上面兩份已落地，移進 MIRRORED。
 #   新宣告：`D-2_IE對帳基準.md`（尚未到檔，00_HANDOFF/ 與 Downloads/ 皆 0 命中）。
-MIRRORED_PENDING = ('D-2_IE對帳基準.md',)
+# ★★2026-08-10 21:56 之後（Jim 補登記指令）：`D-2_IE對帳基準.md` 已由中樞直推到
+#   status repo（5102 bytes，實查得），本輪取回 `00_HANDOFF/` 並移進 MIRRORED。
+#   ∴ 這個 tuple 回到空的 —— **留空不刪**：空 tuple 本身是一句話
+#   「目前沒有欠交的檔」，下次再宣告新檔時直接寫進來即可。
+MIRRORED_PENDING = ()
 
 GATE_PY = os.path.join(WORK_ROOT, 'data_leak_gate.py')
 # status repo 允許出現的東西。多一個檔就中止 —— 「只放狀態，不含程式碼」是這個
