@@ -29,7 +29,8 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 H_DIR = os.path.join(ROOT, '00_HANDOFF')
 PUSH = os.path.join(ROOT, 'tools', 'status_push.py')
-BASE = 'https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/'
+BASE_REPO = 'https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/'
+ORIGIN = 'https://github.com/Jimforsmartpn/smartpn-status.git'
 HDRS = {'User-Agent': 'mirror-freshness-guard', 'Cache-Control': 'no-cache'}
 PROBE = 'INDEX.md'
 # 推送當下才產生的檔，本機必然落後一輪 —— 見檔頭說明。
@@ -48,8 +49,25 @@ def push_module():
     return m
 
 
-def fetch(name):
-    url = BASE + urllib.parse.quote(name)
+def remote_head():
+    """status repo 遠端 main 的 sha。
+
+    ★**一律走釘 sha 的路徑，不走 `main/`**（F-176）：`main/` 有 CDN 快取，
+      推完立刻跑會拿到上一版 → 本檔會報一整排「不同步」而其實同步得好好的。
+      實得：`INDEX.md` CDN 4901B、釘 sha 4931B、本機 4931B —— 只有 CDN 是舊的。
+      **假紅比沒有測試更糟**：它會讓人去查一個不存在的不同步。
+    ★釘 sha 是 immutable 路徑，內容一旦推上去就不再變，∴ 沒有快取問題。
+    """
+    import subprocess
+    p = subprocess.run(['git', 'ls-remote', ORIGIN, 'refs/heads/main'],
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    out = p.stdout.decode('utf-8', 'replace').split()
+    return out[0] if out else None
+
+
+def fetch(name, sha_ref=None):
+    ref = sha_ref or 'main'
+    url = BASE_REPO + ref + '/' + urllib.parse.quote(name)
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=HDRS),
                                     timeout=30) as r:
@@ -64,12 +82,14 @@ class TestMirrorMatchesSource(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        st, _, err = fetch(PROBE)
+        cls.sha_ref = remote_head()
+        st, _, err = fetch(PROBE, cls.sha_ref)
         cls.online = (st == 200)
-        cls.err = err or f'HTTP {st}'
+        cls.err = err or f'HTTP {st}（遠端 sha={cls.sha_ref}）'
 
     def test_0_probe(self):
         """★網路探針。它失敗＝環境問題，下面的紅不代表鏡像不同步。"""
+        self.assertIsNotNone(self.sha_ref, 'git ls-remote 取不到 status repo 的 main sha')
         self.assertTrue(self.online, f'網路探針失敗（{PROBE}）：{self.err}')
 
     def test_every_mirrored_file_matches_remote(self):
@@ -87,7 +107,7 @@ class TestMirrorMatchesSource(unittest.TestCase):
                 continue
             with open(local_p, 'rb') as f:
                 lb = f.read()
-            st, rb, err = fetch(n)
+            st, rb, err = fetch(n, self.sha_ref)
             if st != 200:
                 bad.append(f'{n} → 遠端 {err or ("HTTP " + str(st))}')
                 continue
