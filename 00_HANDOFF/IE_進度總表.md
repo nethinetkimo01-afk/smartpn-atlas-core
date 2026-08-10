@@ -1,8 +1,8 @@
 # IE 線 · 進度總表
 
-**產生時間**：2026-08-10 14:01:00 +0700（UTC+07 Hanoi，本機時區實得）
+**產生時間**：2026-08-10 15:21:33 +0700（UTC+07 Hanoi，本機時區實得）
 **來源（全部實抓，非記憶；本段由 `tools/status_push.py` 每輪重寫）**：
-`STATUS.md` 558 bytes ／ `QUEUE_48H.md` 15218 bytes ／ `IE_任務列表.md` 8648 bytes ／ `IE_標準格式.csv` 31183 bytes ／ `00_FOUNDATION_LOCK.md` 171578 bytes（F 上限 F-182）
+`STATUS.md` 672 bytes ／ `QUEUE_48H.md` 15218 bytes ／ `IE_任務列表.md` 8648 bytes ／ `IE_標準格式.csv` 31183 bytes ／ `00_FOUNDATION_LOCK.md` 173165 bytes（F 上限 F-183）
 
 ---
 
