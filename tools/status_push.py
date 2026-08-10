@@ -79,12 +79,18 @@ MIRRORED = (
     'BIANZHI_GAP_RULING.csv',   # 19 條預裁
     'BIANZHI_TEST_SCENARIO.md',  # 七幕期望值
     'SHARED_SPEC.md',           # IE×編制表共用（233／EOLR／MP／PPH／標時三套算法）
+    'BIANZHI_開發流程.md',       # 十三步（八步＋五補＋A~H 系統面）
+    # 【共用字典】
+    '欄位字典.csv',              # 46 個相異欄位：中/系統名、性質、型別、值域、公式、用在哪
 )
 # ★已宣告但**尚未交進來**的檔（2026-08-10：BIANZHI_開發流程.md，Jim 說在下次的 zip 裡）。
 #   放這裡而不是直接塞進 MIRRORED：塞進去會讓每次推送都因為 copyfile 找不到檔而中止。
 #   放這裡的效果是——檔案一出現就自動納入鏡像，不必再改一次程式；
 #   在那之前每次推送都會印出「還缺哪幾份」，∴「宣告了但沒交」不會靜靜地被忘掉。
-MIRRORED_PENDING = ('BIANZHI_開發流程.md',)
+# ★2026-08-10：兩份都已交進來（`files (14).zip` → `SmartPN_00_HANDOFF_0810_0404.zip`），
+#   已移進 MIRRORED。這個 tuple 留空**不刪**：下次再宣告新檔時直接寫進來即可，
+#   而空 tuple 本身是一句話「目前沒有欠交的檔」。
+MIRRORED_PENDING = ()
 
 GATE_PY = os.path.join(WORK_ROOT, 'data_leak_gate.py')
 # status repo 允許出現的東西。多一個檔就中止 —— 「只放狀態，不含程式碼」是這個

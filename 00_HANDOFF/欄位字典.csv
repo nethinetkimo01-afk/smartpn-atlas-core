@@ -1,0 +1,47 @@
+﻿欄位名(中),欄位名(系統),性質,型別,精度,值域,公式,來源,用在幾處,用在哪
+材料類別,mat_cat,手工,文字,—,—,,真庫+硬編清單,7,cutting/ATOM、cutting/EMMA、cutting/Laser、cutting/YINGHUI、cutting/移印、cutting/裁斷機
+部件名稱,part_name,手工,文字,—,—,,真庫+硬編清單,7,cutting/ATOM、cutting/EMMA、cutting/Laser、cutting/YINGHUI、cutting/移印、cutting/裁斷機
+層數,layers_per_cut,手工,整數,0,≥1,,真庫+硬編清單,5,cutting/ATOM、cutting/EMMA、cutting/Laser、cutting/YINGHUI、cutting/裁斷機
+片數/雙,qty_per_pair,手工,整數,0,≥1,,真庫+硬編清單,5,cutting/ATOM、cutting/EMMA、cutting/Laser、cutting/YINGHUI、cutting/裁斷機
+標準時間,standard_time,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None el",真庫+硬編清單,19,全部分區
+生產目標,production_target,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,19,全部分區
+理論人數,theory_operators,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,19,全部分區
+實際人數,actual_operators,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,21,全部分區
+序號,seq,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",17,全部分區
+備註,note,手工,文字,—,—,,"★補:六份真檔有,系統缺",17,全部分區
+工序名稱,process_name,手工,文字,—,—,,"★補:六份真檔有,系統缺",17,全部分區
+機器速度,machine_speed,手工,文字,—,—,,"★補:六份真檔有,系統缺",2,cutting/ATOM、stitching/電腦針車
+機器切割時間,machine_cut_time,手工,小數,完整精度,>0,,"★補:六份真檔有,系統缺",1,cutting/ATOM
+機器效率,machine_efficiency,公式,文字,—,—,3600 / 機器切割時間,"★補:六份真檔有,系統缺",2,cutting/ATOM、stitching/電腦針車
+寬放率%,allowance_pct,手工,整數,0,"0~100,預設10",,"★補:六份真檔有,系統缺",13,assembly/成型、assembly/成型UV、assembly/成型主區、cutting/ATOM、cutting/裁斷機、stf/打粗
+設備種類,machine_type,下拉,文字,—,參照 machine_type.id,,"★補:六份真檔有,系統缺",11,assembly/成型、assembly/成型UV、assembly/成型主區、cutting/ATOM、stf/打粗、stf/水洗
+目標產能(EOLR),eolr,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",19,全部分區
+post·印线/画线·標準時間,post_marking_std,手工,小數,完整精度,>0,,真庫+硬編清單,3,cutting/EMMA、cutting/YINGHUI、cutting/裁斷機
+post·印线/画线·理論人數,post_marking_theory,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,3,cutting/EMMA、cutting/YINGHUI、cutting/裁斷機
+post·印线/画线·實際人數,post_marking_actual,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,3,cutting/EMMA、cutting/YINGHUI、cutting/裁斷機
+post·削皮·標準時間,post_skiving_std,手工,小數,完整精度,>0,,真庫+硬編清單,3,cutting/EMMA、cutting/YINGHUI、cutting/裁斷機
+post·削皮·理論人數,post_skiving_theory,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,3,cutting/EMMA、cutting/YINGHUI、cutting/裁斷機
+post·削皮·實際人數,post_skiving_actual,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,3,cutting/EMMA、cutting/YINGHUI、cutting/裁斷機
+post·贴补强·標準時間,post_attach_std,手工,小數,完整精度,>0,,真庫+硬編清單,2,cutting/EMMA、cutting/裁斷機
+post·贴补强·理論人數,post_attach_theory,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,2,cutting/EMMA、cutting/裁斷機
+post·贴补强·實際人數,post_attach_actual,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,2,cutting/EMMA、cutting/裁斷機
+post·涂边/烘毛边·標準時間,post_edge_std,手工,小數,完整精度,>0,,真庫+硬編清單,2,cutting/EMMA、cutting/裁斷機
+post·涂边/烘毛边·理論人數,post_edge_theory,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,2,cutting/EMMA、cutting/裁斷機
+post·涂边/烘毛边·實際人數,post_edge_actual,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,2,cutting/EMMA、cutting/裁斷機
+post·热压·標準時間,post_heat_std,手工,小數,完整精度,>0,,真庫+硬編清單,2,cutting/EMMA、cutting/裁斷機
+post·热压·理論人數,post_heat_theory,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,2,cutting/EMMA、cutting/裁斷機
+post·热压·實際人數,post_heat_actual,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,2,cutting/EMMA、cutting/裁斷機
+連刀,interlock_cut,手工,整數,0,"1/2/4/6/8/16,預設1",,真庫+硬編清單,1,cutting/裁斷機
+標準刀數/H,cut_per_hour,手工,整數,0,≥1,,真庫+硬編清單,1,cutting/裁斷機
+post·磨皮·標準時間,post_polish_std,手工,小數,完整精度,>0,,真庫+硬編清單,1,cutting/裁斷機
+post·磨皮·理論人數,post_polish_theory,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,1,cutting/裁斷機
+post·磨皮·實際人數,post_polish_actual,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,1,cutting/裁斷機
+正常時間,normal_time,公式,小數,完整精度,>0,3600/標準刀數/層數*片數/1.1/連刀,"★補:六份真檔有,系統缺",12,assembly/成型、assembly/成型UV、assembly/成型主區、cutting/裁斷機、stf/打粗、stf/水洗
+裁斷機所需人數,cut_machine_operators,手工,小數,"完整精度,顯示一位",≥0,,"★補:六份真檔有,系統缺",1,cutting/裁斷機
+equipment_type,equipment_type,下拉,文字,—,參照 machine_type.id,,真庫+硬編清單,11,assembly/成型、assembly/成型UV、assembly/成型主區、stf/打粗、stf/水洗、stf/照射
+雙/每次,pairs_per_bobbin,手工,整數,0,≥1,,"★補:六份真檔有,系統缺",1,stitching/電腦針車
+換線芯時間,bobbin_change_time,公式,小數,完整精度,>0,32 / 雙每次,"★補:六份真檔有,系統缺",1,stitching/電腦針車
+手工時間,manual_time,手工,小數,完整精度,>0,,"★補:六份真檔有,系統缺",1,stitching/電腦針車
+換夾板,clamp_change_time,手工,小數,完整精度,>0,,"★補:六份真檔有,系統缺",1,stitching/電腦針車
+機器時間,machine_time,手工,小數,完整精度,>0,,"★補:六份真檔有,系統缺",1,stitching/電腦針車
+總共時間,total_machine_time,公式,小數,完整精度,>0,換線芯時間 + 換夾板 + 機器時間,"★補:六份真檔有,系統缺",1,stitching/電腦針車
