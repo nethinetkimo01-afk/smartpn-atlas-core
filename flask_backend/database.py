@@ -2654,7 +2654,61 @@ def ie_row_derive(row, eolr, segment=None, zone=None):
         out['theory_operators'] = st / (3600.0 / _coerce_eolr(eolr))
         if st:                       # 非 0 才算；0 或 None 一律留 None（F-105）
             out['production_target'] = 3600.0 / float(st)
+    out.update(machine_derive(row, segment, zone))
     return out
+
+
+# ★★Q5 後、Q6 前的追加（Jim 2026-08-10）：三個公式欄的取值鏈。
+#   M036 **刻意不建這三個欄**（衍生欄不落庫，D-25）。但取值鏈不做，
+#   Q6 的 diff 會把它們照成「系統缺這三欄」——**那是假差異**，
+#   而假差異最傷的地方是：它跟真差異長得一模一樣，會逼下一棒去建欄，
+#   一建就違反 D-25，而且從此有人可以手改一個「算出來的」值。∴ 先做掉。
+#
+#   公式（Jim 給的原文，逐字對應）：
+#     bobbin_change_time = 32 ÷ 雙每次(`pairs_per_bobbin`)
+#     machine_efficiency = 3600 ÷ 機器切割時間(`machine_cut_time`)      ← cutting/ATOM
+#                        = 3600 ÷ 總共時間(`total_machine_time`)        ← stitching/電腦針車
+#     total_machine_time = 換線芯時間 + 換夾板 + 機器時間
+#                        = bobbin_change_time + clamp_change_time + machine_time
+#   ∴ 鏈是有順序的：pairs_per_bobbin → bobbin_change_time → total_machine_time
+#                    → machine_efficiency。中間斷一節，後面一律 None。
+MACHINE_DERIVED_COLS = ('bobbin_change_time', 'total_machine_time', 'machine_efficiency')
+BOBBIN_CHANGE_NUMERATOR = 32.0      # Jim 給的常數：32 / 雙每次
+
+
+def machine_derive(row, segment=None, zone=None):
+    """機器類三個衍生欄。**一律回三個鍵**（值可能是 None），不落庫。
+
+    ★缺源頭欄 → 回 `None`，**不回 0**：0 在畫面上看起來是個算出來的答案，
+      而它真正的語意是「這一格算不出來」。同 F-105 對生産目標的處置。
+    ★除數為 0 或 None 一律 None，不 raise —— 這是顯示層的值，
+      一格算不出來不該讓整頁掛掉。
+    """
+    def f(k):
+        v = row.get(k)
+        try:
+            return float(v) if v is not None and v != '' else None
+        except (TypeError, ValueError):
+            return None
+
+    def div(num, den):
+        return None if not den else num / den
+
+    bobbin = div(BOBBIN_CHANGE_NUMERATOR, f('pairs_per_bobbin'))
+    parts = [bobbin, f('clamp_change_time'), f('machine_time')]
+    # ★三項**都要有**才算總共時間：少一項就當算不出來。
+    #   把 None 當 0 加起來會得到一個「看起來像總時間」的數，那比空著更糟。
+    total = sum(parts) if all(p is not None for p in parts) else None
+    if zone == 'ATOM':
+        eff = div(3600.0, f('machine_cut_time'))
+    elif zone == '電腦針車':
+        eff = div(3600.0, total)
+    else:
+        # 其他分區標準格式沒有這一欄 → 不給值（給了就是憑空多一欄）
+        eff = None
+    return {'bobbin_change_time': bobbin,
+            'total_machine_time': total,
+            'machine_efficiency': eff}
 
 
 # ══════════════════════════════════════════════════════════════════════════════

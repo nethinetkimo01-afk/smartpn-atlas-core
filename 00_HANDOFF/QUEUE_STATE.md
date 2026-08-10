@@ -937,3 +937,25 @@ F-169 新增 `note`／`machine_type` 並複製舊欄值,舊欄不刪(過渡態)�
 合併後 **272 → 262 列**;`remark`/`note` 0 重複。
 讀取面三處同步切換(get_zone_cols / COL_META / 語言表),`ZONE_EXTRA_COLS` **47 格**(機械重算)。
 紅向③:後端舊名復活 2 紅、前端舊鍵復活 1 紅,還原 5/5 綠。
+
+## 2026-08-10 · Q5 + 追加項 完成
+
+| ITEM | STATUS | EVIDENCE_SHA | 實得 |
+|---|---|---|---|
+| Q5 設備種類二層下拉 | **DONE** | `37532ab` | IE 段對照層;唯一鍵改用 `machine_type.id`;cutting 空清單不擋輸入 |
+| 追加·三公式欄取值鏈 | **DONE** | (本顆) | `machine_derive()`;三欄不落庫不給輸入格 |
+
+NEXT_ITEM:**Q6 diff 歸零(基準已改 262 列)**。BLOCKED_BY:(無)
+
+**Q5 實得**:`list_machine_types()` 先前**沒撈 id** → 唯一鍵只能自己拼,
+拼成 `(segment,name_zh)` 會把 `Assembly/打磨机` 兩台併成一台(越文 `Máy mài thô` vs
+`Máy mài thô (mài keo mũi)`,實查確認是兩列)。已補 id。
+對照層:stitching→Stitching 20、assembly→Assembly 29、stf→Stockfitting 14(合 63),
+**cutting→None → 空清單 + hint_key,`ok` 仍為 True**(回 `ok:False` 等於擋住輸入)。
+紅向①(拿掉 id)1 紅、②(cutting 回 ok:False)3 紅,還原 9/9 綠。
+
+**追加項實得**:鏈是有順序的 —— `pairs_per_bobbin` → `bobbin_change_time`(32÷雙每次)
+→ `total_machine_time`(換線芯+換夾板+機器時間) → `machine_efficiency`
+(ATOM:3600÷機器切割時間;電腦針車:3600÷總共時間)。
+三項少一項 → 總時間 None(當 0 加會得到一個**看起來像總時間**的數)。
+紅向(建成資料欄 / 給可輸入格)各 1 紅,還原 12/12 綠。
