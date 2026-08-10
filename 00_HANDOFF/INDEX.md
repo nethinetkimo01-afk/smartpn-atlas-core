@@ -31,7 +31,17 @@ raw 不供目錄列表，會 404；本檔的守衛就在擋這件事）：
 
 `IE_開發流程_JIM定版.md`／`PENDING_RULINGS.md`／`CURRENT_STATE.md`／`IE_任務列表.md`／`IE_進度總表.md`／
 `欄位字典.csv`／`BIANZHI_開發流程.md`／`BIANZHI_BLOCKS.md`／`BIANZHI_SPEC.csv`／
-`BIANZHI_GAP.csv`／`BIANZHI_GAP_RULING.csv`／`BIANZHI_TEST_SCENARIO.md`／`SHARED_SPEC.md`
+`BIANZHI_GAP.csv`／`BIANZHI_GAP_RULING.csv`／`BIANZHI_TEST_SCENARIO.md`／`SHARED_SPEC.md`／
+`IE_對帳基準_原始值.csv`／`IE_對帳基準_彙總錨點.csv`
+
+**對帳基準（D-2 前置，Jim 2026-08-10）**：中樞算對帳基準時讀這兩份。
+- `IE_對帳基準_原始值.csv` —— 六份真檔中**覆蓋最廣**那一份（檔4）的逐格原始值。
+  `分頁|分區|道序|欄位名(系統)|值`，11 分區／358 道／1351 資料格。
+  ★**所有數值一格未改**；鞋名與 ART 走代號化（預掃實得兩者皆 0 命中，∴ 代號 0 個）。
+- `IE_對帳基準_彙總錨點.csv` —— 段合計 ＋ `SUM.C2B`／`SUM_Stock` 上**人算好的格**，
+  附**公式原文與自檢**。★`SUM.C2B` 的 `O17` 自檢**不一致**（快取 3907.9209 vs
+  公式重算 3872.5209，差 35.40）—— 拿它當錨點前先看該檔的「判定」列。
+- 兩份可由 `tools/ie_baseline_{extract,anchor}.py` 從真檔重跑，sha256 逐位元相同。
 
 ★**這一段與 `tools/status_push.py` 的 `MIRRORED` 必須一致**。
 不一致 ＝ 有檔上架了卻沒人知道，或本檔列了一個 404 的網址。
