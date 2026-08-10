@@ -80,10 +80,16 @@ MIRRORED = (
     'BIANZHI_TEST_SCENARIO.md',  # 七幕期望值
     'SHARED_SPEC.md',           # IE×編制表共用（233／EOLR／MP／PPH／標時三套算法）
 )
+# ★已宣告但**尚未交進來**的檔（2026-08-10：BIANZHI_開發流程.md，Jim 說在下次的 zip 裡）。
+#   放這裡而不是直接塞進 MIRRORED：塞進去會讓每次推送都因為 copyfile 找不到檔而中止。
+#   放這裡的效果是——檔案一出現就自動納入鏡像，不必再改一次程式；
+#   在那之前每次推送都會印出「還缺哪幾份」，∴「宣告了但沒交」不會靜靜地被忘掉。
+MIRRORED_PENDING = ('BIANZHI_開發流程.md',)
+
 GATE_PY = os.path.join(WORK_ROOT, 'data_leak_gate.py')
 # status repo 允許出現的東西。多一個檔就中止 —— 「只放狀態，不含程式碼」是這個
 # public repo 的存在前提，靠這行機械守住，不靠記得。
-ALLOWED = {'.git', 'STATUS.md'} | set(MIRRORED)
+ALLOWED = {'.git', 'STATUS.md'} | set(MIRRORED) | set(MIRRORED_PENDING)
 
 # 七行的欄名與順序＝Jim 定死（2026-08-10）。不得增刪、不得改序。
 FIELDS = ['更新時間', '現在在跑', '進度', '上一項實得', '⛔紅燈', '下一項', '待裁事項']
@@ -167,9 +173,18 @@ def main():
 
     # ★F-166（Jim 2026-08-10）：地基同一輪一併推，所有視窗改讀 raw URL。
     #   status repo 是**唯讀鏡像**——真要判斷以 smartpn-core 的版本為準（F-166 末段）。
-    for name in MIRRORED:
-        shutil.copyfile(os.path.join(WORK_ROOT, '00_HANDOFF', name),
-                        os.path.join(STATUS_REPO, name))
+    mirrored_now = list(MIRRORED)
+    still_missing = []
+    for name in MIRRORED + MIRRORED_PENDING:
+        src = os.path.join(WORK_ROOT, '00_HANDOFF', name)
+        if name in MIRRORED_PENDING and not os.path.isfile(src):
+            still_missing.append(name)
+            continue
+        shutil.copyfile(src, os.path.join(STATUS_REPO, name))
+        if name not in mirrored_now:
+            mirrored_now.append(name)        # 已交付 → 這一輪就納入
+    if still_missing:
+        print(f'⚠️ 已宣告但尚未交進來，本輪未鏡像：{still_missing}')
 
     # ★鐵則①複驗：status repo 只准有這兩個檔（＋.git）。仍是「只放狀態與地基，不含程式碼」。
     strays = [n for n in os.listdir(STATUS_REPO) if n not in ALLOWED]
@@ -182,7 +197,7 @@ def main():
         print(f'\n[dry-run] leak gate exit={rc}（未 commit、未 push）')
         return rc
 
-    run(['git', 'add', 'STATUS.md', *MIRRORED], STATUS_REPO)
+    run(['git', 'add', 'STATUS.md', *mirrored_now], STATUS_REPO)
     rc, _ = run(['git', 'diff', '--cached', '--quiet'], STATUS_REPO, check=False)
     if rc == 0:
         print('（STATUS.md 內容無變化 — 不產生空 commit）')
@@ -215,7 +230,7 @@ def main():
     print('✅ ls-remote 複驗相符')
     base = 'https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/'
     print(f'\nraw URL(狀態): {base}STATUS.md')
-    for name in MIRRORED:
+    for name in mirrored_now:
         print(f'raw URL: {base}{urllib.parse.quote(name)}')
     return 0
 
