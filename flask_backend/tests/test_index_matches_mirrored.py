@@ -79,8 +79,30 @@ def index_named_files():
         name = urllib.parse.unquote(u.rsplit('/', 1)[-1]).rstrip(')。，,')
         out.add(name)
     exts = sorted({n.rsplit('.', 1)[-1].lower() for n in mirrored_names() if '.' in n})
-    out.update(re.findall(r'`([^`]+\.(?:%s))`' % '|'.join(re.escape(e) for e in exts), txt))
+    for raw in re.findall(r'`([^`]+\.(?:%s))`' % '|'.join(re.escape(e) for e in exts), txt):
+        # ★反引號裡也可能是**URL 編碼過的**檔名（本檔正文就示範了一個，用來說明
+        #   中文檔名貼進某些工具會被截斷）。不 unquote 的話會多出一個
+        #   `IE_%E6%A8%99...csv` 這種根本不存在的「檔名」——實得，且它讓
+        #   「提到幾個檔」這個數字憑空多 1（Jim 裁定二的守衛就是數這個數）。
+        out.add(urllib.parse.unquote(raw))
     return out
+
+
+_ABSENT_RE = re.compile(r'<!--\s*NOT_IN_DATACENTER:\s*(.*?)\s*-->', re.S)
+
+
+def declared_absent():
+    """INDEX 自己宣告「本檔會提到、但不在本 repo」的檔名。
+
+    ★為什麼要有這個宣告，而不是讓守衛去猜：正文一定會提到已移除的檔
+      （說明為什麼移除）或住在別處的檔。守衛沒有辦法從語意分辨
+      「這是上架清單」與「這是在講一件事」——**能猜的守衛就是會猜錯的守衛**。
+      改成 INDEX 明文宣告：要提就要登記，登記本身就是一次覆核。
+    """
+    m = _ABSENT_RE.search(read(INDEX))
+    if not m:
+        return set()
+    return {s.strip() for s in m.group(1).split(',') if s.strip()}
 
 
 class TestIndexMatchesMirrored(unittest.TestCase):
@@ -114,6 +136,41 @@ class TestIndexMatchesMirrored(unittest.TestCase):
         mentioned = index_named_files()
         missing = sorted(n for n in mirrored_names() if n not in mentioned)
         self.assertEqual(missing, [], f'這些檔上架了但 INDEX 沒提：{missing}')
+
+    def test_index_count_equals_datacenter_count(self):
+        """⑤ ★Jim 2026-08-11 裁定二：**INDEX 提到的檔數 ＝ 資料中心實際檔數**，不等則紅。
+
+        ★為什麼在③④之外還要這條**數字**的：改建後 `MIRRORED` 由 `git ls-tree`
+          當場產生 ⇒ **任何人直推一個檔，它就自動進 MIRRORED**。
+          ③④ 是集合關係，能告訴你「哪一個沒對上」；這一條是一個數字，
+          能在**還沒去比對之前**就告訴你「差了幾份」——
+          而人是會先看數字再決定要不要查的。
+        ★正文刻意提到的「不在本 repo」的檔，由 INDEX 的
+          `<!-- NOT_IN_DATACENTER: ... -->` 明文宣告後扣除（見 `declared_absent`）。
+        """
+        named = index_named_files() - declared_absent()
+        have = mirrored_names()
+        extra = sorted(named - have)
+        missing = sorted(have - named)
+        self.assertEqual(
+            len(named), len(have),
+            'INDEX 提到 %d 個檔、資料中心實際 %d 個。\n'
+            '  INDEX 提到但不在資料中心（會 404）：%s\n'
+            '  在資料中心但 INDEX 沒提（等於不存在）：%s\n'
+            '  ★若是刻意提及，加進 INDEX 的 <!-- NOT_IN_DATACENTER: ... --> 那一行。'
+            % (len(named), len(have), extra, missing))
+
+    def test_declared_absent_really_is_absent(self):
+        """⑥ 反向守衛：宣告成「不在本 repo」的檔，**必須真的不在**。
+
+        ★不然這行宣告就成了萬用豁免：把一個確實上架的檔寫進去，
+          ⑤ 就會少數一個而永遠綠 —— 那正是 R24／R26「能自行判斷例外的檢查
+          等於沒有檢查」的同型。宣告只能用來**扣除不存在的**，不能用來消音。
+        """
+        have = mirrored_names()
+        wrong = sorted(n for n in declared_absent() if n in have)
+        self.assertEqual(wrong, [],
+                         f'這些檔被宣告成「不在資料中心」，但它們確實在：{wrong}')
 
     def test_index_carries_no_stale_column_count(self):
         """⑤ INDEX 不得寫死欄數（F-158 同理）。
