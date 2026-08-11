@@ -924,3 +924,66 @@ F-024 寫「type A 十欄**不含**正常時間」,標準格式(F-147 唯一基�
 **要中樞裁**:標準格式要不要把 `assembly/成型` 那 11 列併進 `成型主區`(→ 251 列、22 分區)?
 併了 diff 就零。**code 不自行合併分區** —— 合併分區比合併欄列風險大得多,
 且 F-162 第 4 條點名的正是「diff 裡把分區併成一個」。
+
+
+---
+
+## ⛔R-126 公開 repo 的 **commit 訊息**殘留真 ART —— 需 `filter-repo` + force-push（②類）
+
+**狀態：待 Jim 在場逐步授權。檔案內容已全清，只剩 commit 訊息。**
+
+### 一、現況（2026-08-11 實測）
+
+| 面向 | 實得 |
+|---|---|
+| 遠端**檔案內容** | ✅ 90 檔全掃，真 ART **0 命中**、真鞋型詞 **0 命中** |
+| 遠端**commit 訊息** | 🔴 全歷史含 **7 個相異真 ART 料號**（形狀＝2碼英文+4碼數字） |
+
+### 二、要清哪些 commit、哪些檔
+
+| commit | 問題 | 性質 |
+|---|---|---|
+| `537374e` | 引入 `MAP_真檔原始表頭.csv`（304 KB／3730 行，**1967 行命中＝52.7%**，含 7 個相異真 ART ＋ 3 個真鞋名） | 檔案內容；該檔已於 `e2ef43d` 移除，但**歷史仍可 checkout 取回** |
+| `d8ae657` | 引入 `IE_缺欄清單.csv`，其第 11 行帶真 ART（底線前綴） | 同上，已於 `e2ef43d` 代號化 |
+| `ba2e418` | 引入 `00_FOUNDATION_LOCK.md`，表頭列寫出起點真檔檔名（內含真 ART） | 同上，已於 `e2ef43d` 換為 `SRC-IE-01` |
+| **`e2ef43d`** | ★**止血 commit 自己的訊息**逐一寫出了被移除的料號 | **訊息**；本輪造成，非既有 |
+
+★第四項是本輪**新造成的**，據實登記，不藏：`pre-commit` 只掃檔案內容，
+訊息那一面當時沒有閘門。**修洩漏的那一顆 commit 自己變成了洩漏。**
+同輪已補 `.git/hooks/commit-msg` 並做紅向實證（寫入料號的訊息 → `commit exit 1`）。
+
+### 三、清法
+
+```bash
+# ① 先備份整個 repo（force-push 不可逆）
+git clone --mirror https://github.com/Jimforsmartpn/smartpn-status /d/_backup_status_$(date +%%Y%%m%%d)
+
+# ② 內容：把該檔從全歷史抹掉
+git filter-repo --path 'MAP_真檔原始表頭.csv' --invert-paths
+
+# ③ 訊息：把料號換成描述（--replace-message 吃「舊==>新」對照檔，
+#    對照檔本身含真值 ⇒ 放 D:\smartpn-secrets\，用完刪，不進任何 repo）
+git filter-repo --replace-message D:\smartpn-secrets\_msg_replacements.txt
+
+# ④ force-push（★②類，需 Jim 在場逐步授權）
+git push --force origin main
+```
+
+### 四、清完要怎麼驗（缺一項就當沒清乾淨）
+
+1. `git clone` 一份**全新的**（不要用本機這份 —— 本機有舊物件，會給假綠）
+2. 全歷史物件掃描：`git rev-list --all --objects` 逐 blob，真 ART ＋ 詞庫 **雙 0 命中**
+   ★掃之前先 `git fetch`；`ls-tree` 一律加 `-z`；並自檢「每個檔都讀得到內容」——
+   這兩個坑本輪各踩過一次，**兩次都讓掃描器很有自信地印出假的 0 命中**
+3. commit 訊息掃描：`git log --all --format=%%H%%n%%B` 真 ART **0 命中**
+4. 舊 sha 直取應失敗：`git cat-file -t 537374e` → 該物件不該還在
+5. 33 + 11 個 raw URL 全部仍 **HTTP 200** 且 byte 數不變（清歷史不得順手弄丟現行內容）
+6. ★GitHub 端仍可能保留舊 commit 的快取（force-push 後 dangling object 仍可由
+   完整 sha 直接存取一段時間）⇒ 清完**同輪開 GitHub Support ticket 要求 GC**，
+   否則第 4 項在網頁端仍可能取得到
+
+### 五、順帶：不依賴本機的閘門（建議一併裁）
+
+現在的兩道 hook 在 `.git/hooks/`，**不隨 clone 帶走** ⇒ 換機器／中樞直推就沒有保護。
+建議加一個 GitHub Action 做 **ART 形狀掃描**（形狀是可寫死的常數，
+不需要詞庫，∴ 不必把 secret 放進 Actions）。鞋型詞庫那一半仍只能靠本機 hook。

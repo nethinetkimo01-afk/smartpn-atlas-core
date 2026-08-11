@@ -13,13 +13,13 @@
     "evidence": "https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_%E7%B3%BB%E7%B5%B1%E6%AC%84%E4%BD%8D%E6%B8%85%E5%96%AE.csv （189 列/21 分區，真庫枚舉，性質與公式原文取自 database.py inspect.getsource）"
   },
   "0-3_差異表": {
-    "done": true,
-    "evidence": "https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_%E5%B7%AE%E7%95%B0%E8%A1%A8_%E7%9C%9F%E6%AA%94vs%E7%B3%BB%E7%B5%B1.csv （129 欄結構層：AUTO-結構一致 98／AUTO-多數決 1／HOLD-六份 2／HOLD-系統 28）"
+    "done": false,
+    "evidence": "★2026-08-11 撤回:原標 true 所依據的 IE_差異表_真檔vs系統.csv 只有【兩欄】(真檔 vs 系統),缺 F-112 第③步要求的【Jim 結構】欄。已重做為 IE_差異表_三欄_Jim結構vs真檔vs系統.csv(251 欄,三欄併排),待 code 逐欄驗證後才可再標 true。"
   },
   "0-4_Jim確認差異表": {
-    "done": true,
-    "evidence": "Jim 2026-08-10 對話原話「note不用管oK」。HOLD-六份 2 欄皆為 note（主流 2/6、電腦針車 1/4），Jim 裁定不用管、保留。HOLD-系統 28 欄已逐筆分類、無一需砍：eolr 11（表頭層非缺陷）／machine_type 8＋machine_speed 1（真檔寫在別處）／note 3（選填）／裁斷機 actual_operators 1（該區用 cut_machine_operators，兩次獨立抽取一致）／ATOM 3＋interlock_cut 1（該區真檔不填）。★規格書維持 189 欄，不砍。",
-    "confirmed_at": "2026-08-10"
+    "done": false,
+    "evidence": "★2026-08-11 撤回:Jim 2026-08-10「note不用管oK」是針對【兩欄版】差異表所做的確認,該版不符 F-112 第③步規格。三欄版重出後須重新請 Jim 確認。",
+    "confirmed_at": ""
   },
   "1-1_規格書": {
     "done": false,

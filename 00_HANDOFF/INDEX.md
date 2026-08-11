@@ -1,5 +1,29 @@
 # SmartPN 資料中心 · 唯一入口
 
+## ★ 架構（2026-08-11 改建，Jim 指令）：本機與 GitHub **是同一份**
+
+| 位置 | 角色 |
+|---|---|
+| `D:\smartpn-datacenter\` | 本機資料中心，可讀可寫。**它就是 `smartpn-status` 的工作樹** |
+| GitHub `Jimforsmartpn/smartpn-status` | 遠端資料中心，新視窗用 raw URL 讀 |
+| 兩者 | ★**同一個 git repo**。推 ＝ `git push`，拉 ＝ `git pull`。**沒有複製、沒有方向、不會有兩份不同步** |
+
+★**改建前的病根**：舊流程是 `00_HANDOFF/` →（`status_push.py` 複製）→ status repo。
+**複製有方向，而方向錯是靜默的**——2026-08-11 實得：本機 `中樞快問亂答紀錄_投訴用.md`
+停在 7712 bytes、repo 上是中樞直推的 12665 bytes，複製方向 `00_HANDOFF → repo`
+**差一步就把第 12~14 次整段抹掉，且不會有任何一條紅**。改成同一個 repo 之後，
+「兩份不同步」在結構上不可能發生。
+
+★**閘門改掛 `pre-commit` hook**（`.git/hooks/`，非 repo 內容，不違反「只放狀態不含程式碼」）。
+理由：閘門長在推送腳本裡，**繞過腳本就等於繞過閘門**——本 repo 上曾有 12 個檔是直推進來的，
+其中 `MAP_真檔原始表頭.csv` 含 7 個真 ART、3 個真鞋名、1967 行命中（佔全檔 52.7%），
+而閘門**一次都沒跑過它**（已於 2026-08-11 移除）。hook 掛在 repo 上，`git commit` 是唯一入口。
+
+★`00_HANDOFF/` 自此為**非權威副本**（見該目錄的 `README_非權威.md`）。
+`tools/status_push.py` 已縮成**只推 `STATUS.md`**，不再複製任何其他檔。
+
+---
+
 新視窗第一個讀的就是本檔。下面每一行是一個 **raw 檔案網址**（不是資料夾網址）。
 
 ★**不得寫成資料夾網址**：`raw.githubusercontent.com` 不供目錄列表，
@@ -143,11 +167,51 @@ repo 版寫 `电脑针车_<真ART>`、交來的是代號版。已就地替換成
 | `中樞盤點.md` | 中樞盤點 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/%E4%B8%AD%E6%A8%9E%E7%9B%A4%E9%BB%9E.md |
 | `中樞職責定義書.md` | 中樞職責定義 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/%E4%B8%AD%E6%A8%9E%E8%81%B7%E8%B2%AC%E5%AE%9A%E7%BE%A9%E6%9B%B8.md |
 
+## 中樞直推、2026-08-11 補登記（11 份）
+
+這 11 份**早就在本 repo 上**，但從來不在 `INDEX` 也不在任何允許清單——它們是繞過
+`status_push.py` 直推進來的，所以 `鐵則①` 的 stray 檢查每次執行都當場中止，
+**任何人都推不了 STATUS**。本輪逐份掃過：**真 ART 0 命中、鞋型詞 0 命中**
+（其中六份檔頭自己就寫著「代號化版本」），∴ **留下並補登記**，不移除。
+
+★同批第 12 份 `MAP_真檔原始表頭.csv` **已移除**：它含 **7 個相異真 ART 料號**
+（形狀＝2碼英文+4碼數字；最高頻的三個各出現 703／640／614 次）與 **3 個真鞋名**，
+**1967／3730 行命中（52.7%）**。移除理由不是「內容不好」，是**它根本不該進公開 repo**，
+且不需要任何代號對照表就能處置。
+★**本段刻意不寫出那些料號本身**——`data_leak_gate` 的鐵則：
+「規格／文件不得出現符合 ART 形狀的字串，示例一律寫『2碼英文+4碼數字』」。
+本檔第一版就是因為把料號寫進說明而**被 pre-commit hook 當場擋下**（實得，非假設）。
+
+| 檔 | 一句話 | 網址 |
+|---|---|---|
+| `SPEC_IE規格書_定版.md` | IE 規格書定版（代號化版） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SPEC_IE%E8%A6%8F%E6%A0%BC%E6%9B%B8_%E5%AE%9A%E7%89%88.md |
+| `SPEC_IE規格書_六份實讀.md` | 六份真檔實讀的規格書（代號化版） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SPEC_IE%E8%A6%8F%E6%A0%BC%E6%9B%B8_%E5%85%AD%E4%BB%BD%E5%AF%A6%E8%AE%80.md |
+| `SPEC_IE欄位定版_六份多數決.md` | IE 欄位定版：六份多數決（代號化版） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SPEC_IE%E6%AC%84%E4%BD%8D%E5%AE%9A%E7%89%88_%E5%85%AD%E4%BB%BD%E5%A4%9A%E6%95%B8%E6%B1%BA.md |
+| `SPEC_IE欄位結構_五種.md` | IE 欄位結構五種（代號化版） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SPEC_IE%E6%AC%84%E4%BD%8D%E7%B5%90%E6%A7%8B_%E4%BA%94%E7%A8%AE.md |
+| `SPEC_編制表_完整規格書.md` | 編制表完整規格書（代號化版） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SPEC_%E7%B7%A8%E5%88%B6%E8%A1%A8_%E5%AE%8C%E6%95%B4%E8%A6%8F%E6%A0%BC%E6%9B%B8.md |
+| `SPEC_編制表_14區塊分解.md` | 編制表 14 區塊分解（代號化版） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SPEC_%E7%B7%A8%E5%88%B6%E8%A1%A8_14%E5%8D%80%E5%A1%8A%E5%88%86%E8%A7%A3.md |
+| `SRC_六份真檔規格_多數決.csv` | 六份真檔規格多數決 129 欄 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SRC_%E5%85%AD%E4%BB%BD%E7%9C%9F%E6%AA%94%E8%A6%8F%E6%A0%BC_%E5%A4%9A%E6%95%B8%E6%B1%BA.csv |
+| `SRC_橫向工序欄群_六份多數決.csv` | 橫向工序欄群：六份多數決 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SRC_%E6%A9%AB%E5%90%91%E5%B7%A5%E5%BA%8F%E6%AC%84%E7%BE%A4_%E5%85%AD%E4%BB%BD%E5%A4%9A%E6%95%B8%E6%B1%BA.csv |
+| `SRC_橫向工序欄群_逐檔明細.csv` | 橫向工序欄群：逐檔明細 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SRC_%E6%A9%AB%E5%90%91%E5%B7%A5%E5%BA%8F%E6%AC%84%E7%BE%A4_%E9%80%90%E6%AA%94%E6%98%8E%E7%B4%B0.csv |
+| `SYS_現有系統規格.csv` | 現有系統規格 189 欄 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SYS_%E7%8F%BE%E6%9C%89%E7%B3%BB%E7%B5%B1%E8%A6%8F%E6%A0%BC.csv |
+| `IE_差異表_三欄_Jim結構vs真檔vs系統.csv` | 三欄併排差異表（Jim結構／真檔實得／系統現況） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_%E5%B7%AE%E7%95%B0%E8%A1%A8_%E4%B8%89%E6%AC%84_Jim%E7%B5%90%E6%A7%8Bvs%E7%9C%9F%E6%AA%94vs%E7%B3%BB%E7%B5%B1.csv |
+
 ---
 
-★**這一段與 `tools/status_push.py` 的 `MIRRORED` 必須一致**。
+<!-- NOT_IN_DATACENTER: MAP_真檔原始表頭.csv, README_非權威.md -->
+
+★**上面那行 HTML 註解是給守衛讀的**，不是裝飾。本檔正文會**刻意提到**一些
+「不在本 repo 裡」的檔名（已移除的、或住在工作 repo 的），而守衛比對的是
+**「本檔提到的檔數 ＝ 本 repo 實際檔數」**（Jim 2026-08-11 裁定二）。
+沒有這行宣告，那些刻意的提及會被判成「INDEX 列了一個會 404 的檔」——
+**那是假紅，而假紅會逼人去把守衛關掉，比沒有守衛更糟**。
+∴ 要在正文提到一個不在本 repo 的檔，**必須同輪把它加進上面那行**。
+
+★**本檔必須與「這個 repo 裡實際有哪些檔」一致**。
 不一致 ＝ 有檔上架了卻沒人知道，或本檔列了一個 404 的網址。
-`test_index_matches_mirrored` 每次跑都機械比對兩邊，不靠人記得。
+`test_index_matches_mirrored` 每次跑都**直接列這個 repo 的實際檔案**做機械比對
+（改建前它比的是 `status_push.py` 的 `MIRRORED` 手維清單——**清單本身就會腐爛**；
+現在比的是 `git ls-tree`，沒有可以腐爛的中間人）。
 
 ## 已宣告、尚未交進來（**還沒有網址，別去抓**）
 

@@ -25,6 +25,11 @@ td.m{background:#fff8d8}td.d{background:#ebedf0;color:#4b5563;padding:5px 7px;te
 td.txt input{text-align:left;min-width:190px}td.num input{text-align:right;min-width:78px}
 td input:focus{background:#fff;box-shadow:inset 0 0 0 2px #1b6ef3}
 td.err{box-shadow:inset 0 0 0 2px #e5484d}
+td select.sel{border:0;background:transparent;font:inherit;padding:4px 6px;width:100%;outline:none;cursor:pointer}
+td select.sel:focus{background:#fff;box-shadow:inset 0 0 0 2px #1b6ef3}
+td .seg{font-size:10px;color:#6b7280;padding:0 6px 3px;letter-spacing:.3px}
+td .nomt{display:block;padding:5px 7px;color:#9aa3af;font-style:italic}
+td.m:has(select){min-width:150px}
 .fz{position:sticky;left:0;background:#fafbfc;z-index:2;text-align:center;color:#6b7280;min-width:38px}
 tr.new td{background:#fcfdff}tr.new input::placeholder{color:#aab2bd;font-style:italic}
 footer{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:2px solid #d8dbe0;padding:9px 16px;font-size:13px;z-index:30}
@@ -33,7 +38,7 @@ footer b{color:#1b6ef3;font-size:15px}
 </style></head><body>
 <header><div class="acts"><button class="btn">返回列表</button><button class="btn pri" onclick="alert('原型:此處會存檔')">存檔</button><button class="btn warn" onclick="alert('原型:此處會送審')">送審</button></div>
 <div class="crumb">SIM-MODEL-01<span>/</span>ART SIM-A1<span>/</span>EOLR <span id="eo">60</span> 雙/H</div></header>
-<div class="legend"><span class="sw m"></span>黃底 = 你要填的<span class="sw d"></span>灰底 = 系統自動算<span style="margin-left:14px">無值顯示 <b>–</b>,不顯示 0</span></div>
+<div class="legend"><span class="sw m"></span>黃底 = 你要填的<span class="sw d"></span>灰底 = 系統自動算<span style="margin-left:14px">無值顯示 <b>–</b>,不顯示 0</span><span style="margin-left:14px">連刀 1/2/4/6/8/16 下拉　設備種類二層下拉(段→機種,鍵用 id)</span></div>
 <nav id="nav"></nav><main id="main"></main>
 <footer>段合計　理論人數 <b id="ft">–</b>　實際人數 <b id="fa">–</b><span class="tip">(捲動時固定,填到第 80 道也看得到)</span></footer>
 <script>
@@ -73,12 +78,27 @@ function mkrow(z,i,isNew){
     const td=document.createElement('td'); td.dataset.k=c.k;
     const isM=c.nat==='手工'||c.nat==='下拉';
     td.className=(isM?'m ':'d ')+(c.t==='TEXT'?'txt':'num');
-    if(isM){const ip=document.createElement('input');ip.dataset.k=c.k;
-      if(c.k==='actual_operators')ip.placeholder='人工判斷';
-      else if(isNew)ip.placeholder=c.lbl;
-      if(!isNew&&c.k==='allowance_pct')ip.value='10';
-      ip.addEventListener('input',()=>calc(z,tr));
-      td.appendChild(ip);}
+    if(isM){
+      if(c.k==='interlock_cut'){
+        const sel=document.createElement('select');sel.dataset.k=c.k;sel.className='sel';
+        sel.innerHTML='<option value="">–</option>'+INTERLOCK.map(v=>'<option value="'+v+'">'+v+'</option>').join('');
+        if(!isNew)sel.value='1';
+        sel.addEventListener('change',()=>calc(z,tr));td.appendChild(sel);
+      } else if(c.k==='machine_type'){
+        const seg=SEGMAP[cur];const list=seg?MT[seg]:null;
+        if(!list){const w=document.createElement('span');w.className='nomt';w.textContent='尚未建機種';td.appendChild(w);td.title='Cutting 段無機種資料,空清單但不擋輸入(Q5)';}
+        else{const sel=document.createElement('select');sel.dataset.k=c.k;sel.className='sel';
+          sel.innerHTML='<option value="">–</option>'+list.map(m=>'<option value="'+m.id+'">'+m.zh+'｜'+m.vi+'</option>').join('');
+          td.appendChild(sel);
+          const t=document.createElement('div');t.className='seg';t.textContent=seg;td.appendChild(t);}
+      } else {
+        const ip=document.createElement('input');ip.dataset.k=c.k;
+        if(c.k==='actual_operators')ip.placeholder='人工判斷';
+        else if(isNew)ip.placeholder=c.lbl;
+        if(!isNew&&c.k==='allowance_pct')ip.value='10';
+        ip.addEventListener('input',()=>calc(z,tr));
+        td.appendChild(ip);}
+    }
     else td.textContent='–';
     tr.appendChild(td);});
   return tr;
