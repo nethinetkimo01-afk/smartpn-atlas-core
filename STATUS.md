@@ -6904,67 +6904,50 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 > 手寫的事實會腐爛，而**讀的人不知道它爛了**（實得：手寫「main ＝ 1a53e66」害下一棒誤報
 > 「治理骨架從未落地」，真相是本地 clone 落後 41 個 commit）。要改內容 → 改 `handoff.py`。
 
-**產生時間**：2026-07-28 15:06:34（本機時鐘）
+**產生時間**：2026-08-11 11:17:10（本機時鐘）
 
 ## 1. 我在哪台（D-38／R21 第零步；實跑，不是讀來的）
 
 | 探針（實跑）| 實得 |
 |---|---|
-| `whoami` | `laptop-8k8nquut\user` |
-| `%USERPROFILE%` | `C:\Users\user` |
-| `dir /b D:\smartpn-secrets` | `gov_sanitize_map.txt`、`leak_vocab.txt`、`leak_vocab.txt.bak`、`real_db_for_recon`、`sandbox` |
+| `whoami` | `nb-jim\jim` |
+| `%USERPROFILE%` | `C:\Users\jim` |
+| `dir /b D:\smartpn-secrets` | `JIM_SOURCE_FILES`、`NIGHT_MASTER_PLAN_20260716.md`、`_R126_msg_map.txt`、`_R126_tree_map.txt`、`a1_evidence`、`a_pack_demo.db`、`a_pack_demo.db-shm`、`a_pack_demo.db-wal`、`a_pack_demo_serve.log`、`backup`、`candidate_fingerprints.md`、`deident_map_20260716.json`、`fill_shots`、`gov_sanitize_map.txt`、`leak_vocab.txt`、`leak_vocab_baseline.txt`、`leak_vocab_me129.txt`、`leakgate_redproof_cases.txt`、`q6_5010_pid.txt`、`q6_5010_shots`、`q7_5010_serve.log`、`q7_manualfill.log`、`rb_drill`、`real_db_for_recon`、`runner`、`sandbox`、`shots_48h`、`shots_q7_manualfill`、`shots_sim`、`struct_dump` |
 
-✅ **辨出 ＝ `機器 A：`user` 機`**（台帳判準：帳號名 + `%USERPROFILE%` 同時命中且全檔唯一）。
+✅ **辨出 ＝ `機器 B：`jim-Acer``**（台帳判準：帳號名 + `%USERPROFILE%` 同時命中且全檔唯一）。
 
 <details><summary>台帳中該機那一段（`00_HANDOFF/MACHINES.md` 原文，機械取出）</summary>
 
-**辨識指紋**（第 5 棒 2026-07-17 實跑 `whoami` / `hostname` / `ls`）：
+★**指紋列已於 2026-07-17 夜（本棒）在該機首次實跑補齊**（先前為第 3／4 棒 HANDOFF 轉錄、未在該機實測）。
+下表「實得」欄為本機實跑值；`handoff.py` 辨機需要 `whoami`／`hostname` 命中本段，故補上。
 
-| 探針 | 實得 |
+| 探針（本棒實跑）| 實得 |
 |---|---|
-| `whoami` | **`user`** |
-| `%USERPROFILE%` | **`C:\Users\user`** |
-| `hostname` | `LAPTOP-8K8NQUUT` |
-| 桌面 | 🔴 **`C:\Users\user\Desktop` 不存在**；真桌面 ＝ **`C:\Users\user\OneDrive\Desktop`**（已被 OneDrive 接管）|
+| `whoami` | **`nb-jim\jim`** |
+| 帳號名（acct，辨機 matcher 用）| `jim` |
+| `hostname` | **`NB-Jim`**（先前只有人稱「jim-Acer」，hostname 未記；本棒實測補上）|
+| `%USERPROFILE%` | **`C:\Users\jim`** |
+| 桌面 | 🟢 **`C:\Users\jim\Desktop` 存在**（與機器 A 相反，實測確認）|
+| OneDrive | 🟢 `C:\Users\jim\OneDrive` 存在；`OneDrive\Desktop` **不存在**（真桌面＝`C:\Users\jim\Desktop`）|
 | 磁碟 | `C:` ＋ `D:` 皆在 |
 
-| 項 | 實得（第 5 棒 2026-07-17 實測）|
+| 項 | 實得（2026-07-17 夜 本棒實測；未實測者標明）|
 |---|---|
-| **工作區** | **`D:\smartpn-core-clean`**（唯一工作區；repo ＝ `Jimforsmartpn/smartpn-core`）|
-| **Python** | **3.14.5**。`where python` 首位 ＝ `C:\Users\user\AppData\Local\Microsoft\WindowsApps\python.exe`（shim）；實體 ＝ `C:\Users\user\AppData\Local\Python\pythoncore-3.14-64\python.exe`。**主 python 有 flask**（≠ 129 的形態）|
-| **詞庫** `ATLAS_LEAK_VOCAB` | ✅ `D:\smartpn-secrets\leak_vocab.txt` — **279 詞**（實數）|
-| **基準庫** `ATLAS_RECON_DIR` | ✅ `D:\smartpn-secrets\real_db_for_recon\atlas.db` — **16 MB**，指紋 **ie_process=20,434／actual-header=140／Σ=76357.1897042778**。**A0 驗身實跑 8/8 全綠** ★**2026-07-17 08:51 才出現**（第 4 棒當時記為「不存在」）|
-| **A0 期望值** | ✅ `D:\smartpn-secrets\real_db_for_recon\baseline_expect.json`（repo 外，入規27）|
-| **R-129 fixture** | ✅ `D:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db` — 82 MB，指紋 **10,295／18／1836.18**。★**口徑（R10）：ME129 的較早期快照，≠ 現場現值（10,347／18／1920.18）**。同一份亦已出現在 `D:\smartpn-secrets\real_db_for_recon\` |
-| **角色** | 程式碼批、隔離副本上的資料工作、模擬環境演練（R-129）。**基準庫已就位 → 資料批的 A0 前置本機可過** |
-
-**禁區（本機專屬，別跟別台混）**：
-
-| 路徑 | 本機實得 | 處置 |
-|---|---|---|
-| `C:\smartpn-atlas-core` | **停用的舊工作區**：`fcb4135`、分支 `taskO1-same-eolr-siblings`、remote ＝ 舊 repo `nethinetkimo01-afk`、**push URL ＝ `DO_NOT_PUSH_OLD_REPO`** | ⛔ **程式碼禁用**。只讀其 DB／原始檔。★**R-129 演練的舊樹 `16ccdff` 由此取**（`git archive`）|
-| `D:\smartpn-atlas-core` | 舊 `dev-iever` 工作區，`a06de1e`；**R-129 fixture 所在** | ⛔ 程式碼禁用；只讀 |
-| **port 5000** | 🟡 **有一支 `serve.py`（pid 3956）＋ `watchdog.py`（pid 16808）在跑，08:22 起，聽 `0.0.0.0:5000`** | **零觸碰**（不是 129，是本機既有服務）。★注意 `_deploy_129.py` 的 `DEFAULT_PORT=5000`／`DEFAULT_REPO=C:\smartpn-atlas-core` —— **在本機裸跑 deploy_129 會打到它**。演練一律 `--port 5799 --root <模擬區>`（`test_deploy_129_drill.py` 已用 `assert SIM_PORT != 5000` 硬擋）|
-| **↑ 它是什麼（2026-07-17 第 6 棒補；D-39／R22 來源動作入帳）** | **＝開機自啟的 Jim 本機服務，不是任何 agent 的殘留** | **證據（實跑）**：① 啟動資料夾內有 **`SmartPN Flask Server.lnk`**（2026-06-10）與 **`SmartPN Atlas Automation Watchdog.cmd`**（2026-05-13）；② 起始時刻 **08:22:57／08:23:02** ＝ 登入（`explorer.exe` **08:21:58**）後約 60 秒；③ 父進程 ＝ 已離場的登入 shell（pid 15888），**非 `claude.exe`**。★**所以它「無主」不是異常，是能歸因的**（R22：**能歸因的不是異常**）。★**別用 cmdline 模糊比對收殘留**——`python.*serve.py` 會**第一個殺掉它**（見 R26）|
-| **⚠️ port 5000 已於 2026-07-21 被接管（中樞授權「限此項」；上兩列描述已超越）** | **本尊 5000 現＝`D:\smartpn-core-clean` 新碼（車 1d）**，非 atlas-core 舊碼 | **實得（D-51 本尊律 + D-38 實得回寫）**：接管前本尊由**舊工作區 `D:\smartpn-atlas-core`** 服務（開機 `SmartPN Flask Server.lnk` 原指該處 `start.bat`；`/api/health` 需登入＝舊碼）＝**正是 D-51 事故根因**。接管動作：停舊 watchdog/serve → 起 **core-clean serve.py + watchdog**（fresh 測試庫自動烙印 production 過守門）→ **`.lnk` 重指 `D:\smartpn-core-clean\flask_backend\start.bat`**（原目標備份桌面 `lnk_original_backup.txt`）。舊 atlas-core 81 MB 庫**留碟未刪**可回復。★**下棒辨機時：5000 不再是「atlas-core 零觸碰舊服務」，而是 core-clean 本尊**；仍**勿裸跑 `_deploy_129.py`（其 `DEFAULT_PORT=5000`）打到它**，演練照舊隔離 5799。★橫幅條件化後（裁1）**正式(production)設定不顯示橫幅**——本尊 5000 若烙印 production 則不顯示，屬正常。|
-
-> ★**同路徑 ≠ 同東西**：`C:\smartpn-atlas-core` 在**機器 C（129）**上是**正式現場 repo**，
-> 在**本機**是**停用的舊區**。**絕不可因為路徑一樣就套用另一台的結論。**
-
-**★本機的工作排程器「派不動 `/it`（互動權杖）排程」（2026-07-24 實跑，R21 回寫義務）**
-
-| 探針（機械，可複跑）| 實得 |
-|---|---|
-| 建一個 `/ru <本機使用者> /it` 的 schtask，`/tr` 指向一個只寫一行 log 的 .bat，然後 `schtasks /run` | **執行體一個字都沒跑**；`schtasks /query` → **`Status: Queued`**、`Last Result: 0`；等 20 秒仍無 log |
-| 我的工作階段是不是互動階段 | **是**：`(Get-Process -Id $PID).SessionId` ＝ `explorer` 的 SessionId ＝ **13**；`Schedule` 服務 Running |
-
-- **後果（會誤診的地方）**：D-48 更新鍵是**單一通道**——按下去只做 `schtasks /run` 觸發排程。
-  在本機，觸發會**回 200 triggered 但排程永遠不跑** → 看起來像「更新鍵壞了」，實際是**本機派不動 /it**。
-- **處置（本機演練一律照這條）**：`test_deploy_129_pack_drill.py` 開場先跑探針；派不動時，
-  四劇本改用**排程 XML 裡那條命令列**（`nightly_update.bat`）直接跑，並把「**Windows 派工**」
-  那一段**據實列為未驗項**（R6：測不出來就不要假裝測得出來）。
-- **真 129 的條件不同**（ie5 本人就登入坐在那台上），故這是**本機環境限制、不是包的缺陷**；
-  但也**不能拿本機的綠去宣稱 129 的派工可用**（R21：換環境視同未測）。
+| **工作區** | **`D:\smartpn-core-clean`**（`main` 本棒開場落後 origin/main **32 commit** → 已 `--ff-only` 對齊 `28d83f1`；非 force、純本地）|
+| **Python** | **3.14.6**，實體 ＝ `C:\Users\jim\AppData\Local\Programs\Python\Python314\python.exe`（**有 flask**，≠129 形態）|
+| **詞庫** `ATLAS_LEAK_VOCAB` | 🟢 `D:\smartpn-secrets\leak_vocab.txt` — **279 詞**（`data_leak_gate.load_shoe_vocab()` 實得，非手寫）|
+| **基準庫** `ATLAS_RECON_DIR` | 🟢 `D:\smartpn-secrets\real_db_for_recon\atlas.db` — **A0 驗身實跑 8/8 全綠 exit 0**；同目錄有 `baseline_expect.json` |
+| **`D:\smartpn-secrets` 內容** | `real_db_for_recon`、`leak_vocab.txt`、`leak_vocab_baseline.txt`、`leak_vocab_me129.txt`、`candidate_fingerprints.md`、`deident_map_20260716.json`、`NIGHT_MASTER_PLAN_20260716.md` |
+| **git identity（repo scope）** | `Claude Code <noreply@anthropic.com>`（與既有歷史一致）|
+| **local `release` 分支** | **無**（只有 `origin/release`＝`3142f15`）|
+| **port 5000** | 🟢 **空**（本機無自啟 `serve.py`／`watchdog`，與機器 A 相反——機器 A 有 Jim 開機自啟服務佔 5000）|
+| **`C:\smartpn-atlas-core`** | 存在且含 `DO_NOT_USE.md` ＝ **停用舊區**（程式碼禁用，只讀其 DB／原始檔）|
+| Google Drive | ❌ **無**（2026-07-16 記載：無 `G:\`、無 `GoogleDriveFS.exe`、`Y:`/`Z:` 是公司網芳非 Drive）→ 結果出口只走本機桌面 |
+| **角色定位（2026-07-17 夜 本棒中樞裁）** | ★**非 r129 作業機**。r129 加固（`origin/r129-ops-hardening`／P-14）、deploy-pack、handoff.py(P-13) 皆在**機器 A（`user`）**發生並 push origin。**本機接手時：不得從規格重建（會分叉已稽核成果），全②類 hold，等中樞按排**（中樞分流 (b)）|
+| **`test_deploy_129_drill.py` 執行方法學（2026-07-18 本棒實得）** | ★**只能前景獨佔跑**：它起 `serve.py` 子程序並用 `os._exit(0)` 自我重啟，**背景任務追蹤會誤殺整棵樹**（本棒實得三次 `killed`/`hang`）；**兩輪 drill 並跑會互殺**（＝R26／FINDING-B「環境不獨佔就別開始跑」）。**前景獨佔一次即 97/97**。fixture 用 env 覆寫：`ATLAS_FIXTURE_DB`（機器 B 無 me129 快照，用 recon `atlas.db`）/`ATLAS_SIM_PORT=5800`/`ATLAS_OLD_TREE_REPO=C:\smartpn-atlas-core`；且需 `ATLAS_DRILL=1` 才跑 |
+| **`D:\smartpn-secrets\sandbox\me129_sandbox.db`** | 🔴 **不存在**（2026-07-31 A8-2 棒實得；`D:\smartpn-secrets` 下只有 `real_db_for_recon`／`a1_evidence`／`runner` 三個目錄）。**影響**：檔頭寫「環境：serve_sandbox_layout.py」的測試在本機**無法用預設路徑跑**——`test_sum_c2b_strict.py`（已於 A8-2 改吃 `SUMSTRICT_SRC` 環境變數，可指隔離複本）、`test_model_key_bianche.py`（**仍寫死**，且其 ③ 段需要「同鞋名異 Model」**真形狀**，recon 基材 `model` 列數 ＝ **0** → 該段整段不執行 ⇒ ④(a) 紅向**在本機無法複驗**）。★**不得捏造 Model 分組頂替**（＝系統自己對自己）|
+| **recon 基材與 sandbox 庫的形狀差異（2026-07-31 A8-2 實得，會讓斷言假紅）** | ① `actual_operators=''`（空字串）格數 ＝ **0**（sandbox 有 41）→ 「抽掉 `_ie_num` 必崩 header 19」測不出來；② **無 header 161**；③ `model` 列數 **0**；④ 建庫時間早於 `interlock_cut` 欄 → 需先跑 `database.init_db()` 自癒，否則 `get_ie_cell_data` 整支 `ok:False`；⑤ `ie_stage` **140 列 0 核可** → `get_ie_sum` 一律回 0，須先 `is_approved=1` 才比得下去 |
+| 已知事故 | **稽核 CLI（`claude.exe`）曾與該機 Windows 不相容** → `hub_audit.py` 起不動稽核員（fail-closed）。根因 ＝ native binary 套件 `@anthropic-ai\claude-code-win32-x64` 缺席；**已於該棒修復**（`claude --version` ＝ 2.1.212）。追認案 ＝ `PENDING_RELEASE` P-08 |
 
 ---
 
@@ -6977,15 +6960,15 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 | 項 | 實得（指令當場取）|
 |---|---|
-| 現在 branch @ sha | `main` @ **`9a3bb5b`** |
-| `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **1 ahead / 0 behind** |
-| `release` vs `origin/release` | `git rev-list --left-right --count release...origin/release` → **0 ahead / 40 behind**　🔴 **落後 40 個 commit** |
-| `origin/main` tip | **`a97503b`** |
-| `origin/release` tip | **`cea4a81`** |
+| 現在 branch @ sha | `mp-on-model-fill` @ **`20348f7`** |
+| `main` vs `origin/main` | `git rev-list --left-right --count main...origin/main` → **0 ahead / 141 behind**　🔴 **落後 141 個 commit** |
+| `release` vs `origin/release` | 🔴 `release` 或 `origin/release` **不存在** |
+| `origin/main` tip | **`37036b4`** |
+| `origin/release` tip | **`eafb4c8`** |
 | `RELEASE_GATE.approved_branch` | `release` |
 | `RELEASE_GATE.approved_commit` | **`cea4a81`** |
 | `RELEASE_GATE.last_good_commit` | `9c1e8e6` |
-| **三 sha 對帳** | 🟢 **一致**：`origin/release` ＝ `approved_commit` ＝ `cea4a81` |
+| **三 sha 對帳** | 🔴 **不一致**：origin/release ＝ `eafb4c8`，approved_commit ＝ `cea4a81` → **不是同一顆** → **R5「release 永不指向未過閘門的狀態」的判定前提已失守，別按更新** |
 | 工作區 | 🟢 乾淨（`git status --porcelain` 0 行） |
 
 ## 3. 環境驗身（資產在不在＝當場探，不是抄台帳）
@@ -6998,10 +6981,15 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 ## 4. 未結事項（從 `STATUS.md` **解析**出來，不是手抄）
 
-**PENDING_RELEASE**：解析得 **31 列**，其中**未結 22 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
+**PENDING_RELEASE**：解析得 **36 列**，其中**未結 27 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
 
 | # | 摘要（權威表述在 `PENDING_RELEASE` 段本表，本處只是**當場產生的索引**）|
 |---|---|
+| **P-39🆕⚙️** | **A2 合併鍵拿掉 FOB → merge main**（中樞總單 A2／裁定①；分支 `aline-mp-on-model`，受稽起點 `b9950d2`，本批 `d00702 |
+| **P-38🆕⚖️** | **改 `test_model_merge_key.py` 的判準 ② 以對齊裁定①——需在「有 `me129_sandbox.db` 的機器」連同紅向一起做**（D-32／R17 |
+| **P-37🆕🐞** | **`get_ie_sum` 把 `get_ie_cell_data` 的失敗吞成「0 人」→ 修復排隊**（A8-2 棒實得，**本批未順手修**，避免測試批夾帶產品修改） |
+| **P-36🆕⚖️** | **請中樞指派：④(a) 的紅向需在「有 `me129_sandbox.db` 的機器」複驗**（機器 B 做不到，**非本棒偷懶**） |
+| **P-35🆕⚙️** | **A8-2 壞斷言先真紅再修 → merge main**（中樞總單 A8 第 2 條／裁定②待修 ④；分支 `aline-mp-on-model`，受稽起點 `b3093d7` |
 | **P-31🆕🎨** | **版面通則套 `allocation.html`（勾選分配表）→ merge main**（中樞總單 item#5 首頁；分支 `layout-allocation-m5`，自  |
 | **P-32🆕🐞** | **Model CRUD 補全 Edit/Delete＋新增即現 → 併一次性大包 item 1**（中樞紅字令 2026-07-27，Jim 撞斷點；分支 `model-chai |
 | **P-33🆕🐞** | **SUM_C2B 六區塊空字串致 500 崩潰修復 → 併一次性大包**（中樞嚴格自測發現，D-57 當場修；分支 `sum-c2b-numeric-fix`，碼 `eb2656 |
@@ -7025,7 +7013,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 | **P-08✅** | **稽核 CLI 損毀 → 稽核基礎設施異動請裁**（**CLI 已修復，但仍請追認**） |
 | **P-06** | **BUG-1／BUG-2 修復：`get_bianche_csa_data` 對齊 `get_bianche_data`** |
 
-**JIM_QUESTIONS**：解析得 **9 列**，其中**未結 6 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
+**JIM_QUESTIONS**：解析得 **10 列**，其中**未結 7 項**（口徑 ＝ 只有「標題被 `~~` 劃掉」或「列內明寫已結案／已放行／已完成」才算已結；**判不出來一律當未結**——漏報未結事項是安靜的，多報一項只是多讀一行）。
 
 | # | 摘要（權威表述在 `JIM_QUESTIONS` 段本表，本處只是**當場產生的索引**）|
 |---|---|
@@ -7035,6 +7023,7 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 | **J-08** | **zone → 單位的歸屬**（`unit-mapping-j05` 批）：`主流`／`支流`／`貼底`／`水洗`／cutting 數字 zone 各屬**哪個單位**？以及那  |
 | **J-09** | **製令的排序基準**（`unit-mapping-j05` 批）：`說明表` O 欄「實際累積」是**逐筆累加**的，順序決定每張單的完成日期。說明表是**人工列序**，非欄位可 |
 | **J-07** | **月份是否該 scope 訂單？**（B6 實測，2026-07-17）<br>`ds04_orders` **無 month 欄** → 查一個**從未匯入的月份**（`209 |
+| **J-10** | **同一 ART 同一條線，同時有外包與非外包的訂單時，該分列還是取 MAX？**（A2 批實得，2026-07-31）<br>真資料實得：同一 `(lean, ART)` 底下  |
 
 ## 5. 這一段是怎麼來的（可複核）
 
