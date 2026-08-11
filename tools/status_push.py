@@ -50,7 +50,10 @@ from datetime import datetime
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 WORK_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STATUS_REPO = r'D:\smartpn-status'
+# ★2026-08-11 改建（Jim 指令）：資料中心 ＝ `D:\smartpn-datacenter`，
+#   它**就是** `smartpn-status` 的工作樹。本支自此**只推 `STATUS.md` 一個檔**，
+#   其餘檔一律直接在資料中心編輯後 `git push` —— 沒有複製，就沒有方向可以搞錯。
+STATUS_REPO = r'D:\smartpn-datacenter'
 STATUS_IN_WORK = os.path.join(WORK_ROOT, '00_HANDOFF', 'STATUS.md')
 # ★F-167（Jim 2026-08-10）：status repo 放三份 —— 狀態、地基、標準格式。
 #   標準格式要上去，是因為 F-163 第③步要新視窗確認 272 欄；不推上去那一步做不到。
@@ -69,70 +72,29 @@ STATUS_IN_WORK = os.path.join(WORK_ROOT, '00_HANDOFF', 'STATUS.md')
 #     它要同時看得到兩邊才排得出順序 —— 這就是「新視窗開場要讀的檔一律推上去」(F-167)。
 #     ★推之前逐檔預掃(詞庫 279 key)：編制表六份**全部 ART 0 命中、鞋型詞 0 命中**
 #       ⇒ 不需代號化。判生死的仍是 leak gate 的 exit code，不是這個預掃。
-MIRRORED = (
-    # 【入口】★新視窗第一個讀的就是它；任何新檔上架必須同輪在它裡面加一行
-    'INDEX.md',
-    # 【IE】
-    '00_FOUNDATION_LOCK.md', 'IE_標準格式.csv', 'QUEUE_48H.md',
-    'IE_開發流程_JIM定版.md', 'PENDING_RULINGS.md', 'CURRENT_STATE.md',
-    # 【編制表】
-    'BIANZHI_BLOCKS.md',        # 14 區塊結構（Jim 定，主）
-    'BIANZHI_SPEC.csv',         # 規格 75 欄
-    'BIANZHI_GAP.csv',          # 差異表
-    'BIANZHI_GAP_RULING.csv',   # 19 條預裁
-    'BIANZHI_TEST_SCENARIO.md',  # 七幕期望值
-    'SHARED_SPEC.md',           # IE×編制表共用（233／EOLR／MP／PPH／標時三套算法）
-    'BIANZHI_開發流程.md',       # 十三步（八步＋五補＋A~H 系統面）
-    # 【共用字典】
-    '欄位字典.csv',              # 46 個相異欄位：中/系統名、性質、型別、值域、公式、用在哪
-    # 【任務列表】
-    'IE_任務列表.md',            # A 現行隊列 / B 出包前必補 / C 上線後補 / D 中樞的活
-    'IE_進度總表.md',            # 一頁看完整條線（★會腐爛，來源戳由本支同輪重寫）
-    # 【對帳基準】D-2 前置（Jim 2026-08-10）：中樞算對帳基準要讀的兩份。
-    #   ★推之前逐檔預掃（詞庫 279 key）：**鞋型詞 0 命中、ART 形狀 0 命中** ⇒ 不需代號化
-    #     （代號化本來就做了，只是資料格裡沒有鞋名／ART —— 那些只在真檔表頭列）。
-    #     判生死的仍是 `data_leak_gate.py` 的 exit code，預掃只是先知道要不要代號化。
-    #   ★兩份可由 `tools/ie_baseline_{extract,anchor}.py` 從真檔重跑產生，
-    #     sha256 逐位元相同 ⇒ 鏡像上去的是可重現的基準，不是一次性快照。
-    'IE_對帳基準_原始值.csv',      # 檔4：11 分區 / 358 道 / 1351 資料格（數值一格未改）
-    'IE_對帳基準_彙總錨點.csv',
-    # 【任務A 看板 + 錯誤紀錄】2026-08-10 已落地
-    'DC_任務列表.md',            # 任務A（資料中心）的任務列表（F-183）
-    '中樞快問亂答紀錄_投訴用.md',  # ★append-only：禁改、禁刪、禁軟化；沿用編號往下寫
-    'B-4_書面測試計畫.md',       # Q8 的範圍判準（要驗／不驗／BLOCKED）
-    'GATES.json',                # F-114 階段閘門：走到哪一階、有沒有跳階    # 段合計＋SUM.C2B／SUM_Stock 實得＋公式原文與自檢
-    # 【中樞直推、本輪補登記】Jim 2026-08-10。這四份**已經在 repo 上**（中樞直推），
-    #   但 MIRRORED 與 INDEX 都沒登記 —— 那等於「檔在架上卻沒人知道」，
-    #   而 `test_index_matches_mirrored` 比對的是這兩邊，漏登記兩邊都看不出來。
-    #   ★本輪同時把 repo 上的版本取回 `00_HANDOFF/` 當推送來源；不取回的話，
-    #     下一次推送會用本機的舊版（或缺檔）去蓋掉 repo 上的新版。
-    '3-1_版面規格.md',           # F-114 階段 3-1
-    '1-2_三角色動線.md',         # F-114 階段 1-2
-    'IE_規格書_初稿.md',         # F-114 階段 1-1
-    'D-2_IE對帳基準.md',         # D-2 對帳基準本文（原列 MIRRORED_PENDING，已到檔）
-    '2-1_模擬資料集.csv',        # 中樞直推（F-114 階段 2-1）
-    '2-2_期望值與判準.md',       # 中樞直推（F-114 階段 2-2）
-    # ★同一批：中樞在本輪推送進行中又直推三份，`ALLOWED` 當場中止（實得，本輪撞到）。
-    #   照 Jim 同一條規則補登記；不登記的話**任何人都推不了 STATUS**。
-    '1-3_衝擊面.md',             # 中樞直推（F-114 階段 1-3）
-    'B-2_權限矩陣.md',           # 中樞直推
-    '長跑前置確認.md',            # 中樞直推
-    # 【Q7 六份真檔逐格填入】Jim 2026-08-10 指示上架。四份互相支撐，缺一份就看不出
-    #   「那一格為什麼是這個判定」：清單給列與性質、對照給逐格判定、兩份落單清單
-    #   給「兩邊各自多出什麼」。★真值已過 Masker（鞋名／ART 代號化，數值一格不改）。
-    'IE_系統欄位清單.csv',       # 189 列 / 21 分區：分頁|分區|欄位|性質|型別|公式原文|來源參照
-    'IE_真檔填入對照.csv',       # 4326 列 × 六份判定（值／OK／DIFF／FAIL／EMPTY／IN／NOT-IN／未查）
-    'IE_缺欄清單.csv',           # 真檔有、系統沒有（22 筆）
-    'IE_系統多出清單.csv',       # 系統有、六份都沒資料（89 筆）
-    'IE_電腦針車九欄_多數決.csv',  # 九欄各在幾份出現（機械數）＋真檔公式原文
-    # 【中樞直推第三批】Jim 2026-08-10 指示補登記。★取檔方式＝**raw URL 抓下來放進
-    #   `00_HANDOFF/`**，不是拿本機舊版去蓋 repo（方向錯了就是靜默回滾，見下方 sha 守衛）。
-    'SIM_完整IE表.csv',          # 模擬 IE 表 63 道（不含真鞋名／真 ART）
-    'SIM_分區小計期望.csv',        # 各分區小計期望值
-    'SIM_輸入判準.md',           # 輸入流程與第三節 12 條斷言
-    'IE_差異表_真檔vs系統.csv',    # 真檔 vs 系統差異表
-    'IE_規格書_v2.md',           # 規格書 v2
-)
+DATACENTER = r'D:\smartpn-datacenter'
+
+def _datacenter_files():
+    """資料中心**實際有哪些檔** —— 當場 `git ls-tree`，不手維清單。
+
+    ★2026-08-11 改建（Jim 指令）之前，這裡是一份 78 項的手寫 tuple。
+      它的壞法是安靜的：中樞直推的檔不會出現在清單裡，於是 `ALLOWED` 的
+      stray 檢查**每次執行都當場中止**（實得：12 個檔就是這樣卡住所有人推 STATUS），
+      而「清單漏了誰」沒有任何一條紅會講。
+      改成產生式之後，清單與現實**在結構上不可能不一致**（R25 帳本單一表述律）。
+    ★用 `-z`：不加的話 git 會把中文檔名做八進位轉義，取出來的名字對不上實際檔案。
+    """
+    try:
+        out = subprocess.run(['git', 'ls-tree', '-r', '-z', '--name-only', 'HEAD'],
+                             cwd=DATACENTER, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL).stdout
+    except Exception:
+        return ()
+    names = [f.decode('utf-8', 'replace') for f in out.split(b'\x00') if f.strip()]
+    return tuple(n for n in names if n != 'STATUS.md')
+
+
+MIRRORED = _datacenter_files()
 
 PROGRESS_SHEET = 'IE_進度總表.md'
 # 進度總表「來源」那一段要引用哪幾份（順序＝它原文的順序）
@@ -310,7 +272,14 @@ def main():
     print(text.rstrip())
     print('-' * 68)
 
-    shutil.copyfile(STATUS_IN_WORK, os.path.join(STATUS_REPO, 'STATUS.md'))
+    # ★2026-08-11 實得：這一行原本在 `--dry-run` 判斷**之前**，於是「只印不動」
+    #   其實會把 STATUS.md 寫進資料中心 —— 本輪一次 dry-run 的產物就這樣被
+    #   下一顆 commit 順手帶上去（無害，但 `--dry-run` 說謊了）。
+    #   ∴ 改成 dry-run 不落檔：宣稱不動就真的不動，否則沒有人會再相信這個旗標。
+    if not a.dry_run:
+        shutil.copyfile(STATUS_IN_WORK, os.path.join(STATUS_REPO, 'STATUS.md'))
+    else:
+        print('[dry-run] 不寫入資料中心的 STATUS.md')
 
     _restamp_progress_sheet()
 
@@ -325,30 +294,22 @@ def main():
     #   要覆蓋必須明講：`--accept-local <檔名,檔名>` 或 `--accept-local-all`。
     #   ★`PROGRESS_SHEET` 例外：它由 `_restamp_progress_sheet()` 每輪自己重寫，
     #     本來就必然與 repo 端不同，納入比對會讓這條守衛每次都紅（然後被關掉）。
-    conflicts = _sha_conflicts(a)
-    if conflicts:
-        print('\n❌ repo 端與本機端不一致 —— 中止，不以本機覆蓋：')
-        for name, lsha, rsha, lb, rb, prefix in conflicts:
-            print('   %s' % name)
-            print('       本機 %s (%d B)  repo %s (%d B)' % (lsha[:12], lb, rsha[:12], rb))
-            print('       本機是 repo 的嚴格前綴（＝repo 較新，append-only）：%s' % prefix)
-        print('\n   處置：① repo 較新 → 先把 repo 版取回 00_HANDOFF/ 再推')
-        print('         ② 確定要用本機版覆蓋 → 加 --accept-local %s'
-              % ','.join(c[0] for c in conflicts))
-        raise SystemExit('❌ 因 sha256 不一致而中止（%d 檔）' % len(conflicts))
+    # ★2026-08-11 改建：`_sha_conflicts` 守衛**不再呼叫**。
+    #   它是為了擋「複製方向錯」而存在的；複製迴圈既然整段移除，
+    #   它守的那個危險就不存在了。函式本體保留備查（記錄當時的病灶形狀），
+    #   但**不得再接回來**——留著它會讓人以為還需要比對兩份，
+    #   而「還有兩份可以比」正是這次要消滅的前提。
+    #   ★資料中心與 GitHub 是同一個 repo，落後就 `git pull`，不是「取回覆蓋」。
 
-    mirrored_now = list(MIRRORED)
-    still_missing = []
-    for name in MIRRORED + MIRRORED_PENDING:
-        src = os.path.join(WORK_ROOT, '00_HANDOFF', name)
-        if name in MIRRORED_PENDING and not os.path.isfile(src):
-            still_missing.append(name)
-            continue
-        shutil.copyfile(src, os.path.join(STATUS_REPO, name))
-        if name not in mirrored_now:
-            mirrored_now.append(name)        # 已交付 → 這一輪就納入
-    if still_missing:
-        print(f'⚠️ 已宣告但尚未交進來，本輪未鏡像：{still_missing}')
+    # ★★2026-08-11 改建：**複製迴圈已整段移除**（Jim 指令）。
+    #   它原本把 `00_HANDOFF/` 的每一個 MIRRORED 檔覆蓋到資料中心。
+    #   病根不是它會出錯，是**它有方向，而方向錯是靜默的**：
+    #   實得——本機 `中樞快問亂答紀錄_投訴用.md` 停在 7712 bytes、
+    #   資料中心是中樞直推的 12665 bytes，這個迴圈**差一步就把第 12~14 次整段抹掉，
+    #   而且不會有任何一條紅**。加 sha 守衛只是讓它中止，治標不治本。
+    #   現在資料中心就是 repo 的工作樹 ⇒ 「兩份不同步」在結構上不存在。
+    #   本支只負責 `STATUS.md`（上面已 copyfile 過去），其餘檔直接在資料中心編輯。
+    mirrored_now = []
 
     # ★鐵則①複驗：status repo 只准有這兩個檔（＋.git）。仍是「只放狀態與地基，不含程式碼」。
     actual = sorted(n for n in os.listdir(STATUS_REPO) if n != '.git')

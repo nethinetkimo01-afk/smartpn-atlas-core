@@ -1,0 +1,252 @@
+﻿分頁,分區,欄序,欄位名(系統),欄位名(中),性質,型別,精度,值域,公式,來源,系統實況
+cutting,ATOM,1,mat_cat,材料類別,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,ATOM,2,part_name,部件名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,ATOM,3,layers_per_cut,層數,手工,整數,0,≥1,,真庫+硬編清單,✅ 系統已有
+cutting,ATOM,4,qty_per_pair,片數/雙,手工,整數,0,≥1,,真庫+硬編清單,✅ 系統已有
+cutting,ATOM,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+cutting,ATOM,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+cutting,ATOM,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+cutting,ATOM,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+cutting,ATOM,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+cutting,ATOM,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,ATOM,,process_name,工序名稱,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,ATOM,,machine_speed,機器速度,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,ATOM,,machine_cut_time,機器切割時間,手工,小數,完整精度,>0,,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,ATOM,,machine_efficiency,機器效率,公式,文字,—,—,3600 / 機器切割時間,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,ATOM,,allowance_pct,寬放率%,手工,整數,0,"0~100,預設10",,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,ATOM,,machine_type,設備種類,下拉,文字,—,參照 machine_type.id,,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,ATOM,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+cutting,EMMA,1,mat_cat,材料類別,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,EMMA,2,part_name,部件名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,EMMA,3,layers_per_cut,層數,手工,整數,0,≥1,,真庫+硬編清單,✅ 系統已有
+cutting,EMMA,4,qty_per_pair,片數/雙,手工,整數,0,≥1,,真庫+硬編清單,✅ 系統已有
+cutting,EMMA,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+cutting,EMMA,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+cutting,EMMA,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+cutting,EMMA,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+cutting,EMMA,9,post_marking_std,印線畫線(劃線)·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,EMMA,10,post_marking_theory,印線畫線(劃線)·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,EMMA,11,post_marking_actual,印線畫線(劃線)·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,EMMA,12,post_skiving_std,削皮·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,EMMA,13,post_skiving_theory,削皮·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,EMMA,14,post_skiving_actual,削皮·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,EMMA,15,post_attach_std,貼補強·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,EMMA,16,post_attach_theory,貼補強·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,EMMA,17,post_attach_actual,貼補強·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,EMMA,18,post_edge_std,塗邊·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,EMMA,19,post_edge_theory,塗邊·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,EMMA,20,post_edge_actual,塗邊·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,EMMA,21,post_heat_std,熱壓·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,EMMA,22,post_heat_theory,熱壓·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,EMMA,23,post_heat_actual,熱壓·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,EMMA,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+cutting,EMMA,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,EMMA,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+cutting,Laser,1,mat_cat,材料類別,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,Laser,2,part_name,部件名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,Laser,3,layers_per_cut,層數,手工,整數,0,≥1,,真庫+硬編清單,✅ 系統已有
+cutting,Laser,4,qty_per_pair,片數/雙,手工,整數,0,≥1,,真庫+硬編清單,✅ 系統已有
+cutting,Laser,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+cutting,Laser,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+cutting,Laser,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+cutting,Laser,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+cutting,Laser,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+cutting,Laser,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,Laser,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+cutting,YINGHUI,1,mat_cat,材料類別,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,YINGHUI,2,part_name,部件名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,YINGHUI,3,layers_per_cut,層數,手工,整數,0,≥1,,真庫+硬編清單,✅ 系統已有
+cutting,YINGHUI,4,qty_per_pair,片數/雙,手工,整數,0,≥1,,真庫+硬編清單,✅ 系統已有
+cutting,YINGHUI,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+cutting,YINGHUI,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+cutting,YINGHUI,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+cutting,YINGHUI,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+cutting,YINGHUI,9,post_marking_std,印線畫線(劃線)·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,YINGHUI,10,post_marking_theory,印線畫線(劃線)·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,YINGHUI,11,post_marking_actual,印線畫線(劃線)·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,YINGHUI,12,post_skiving_std,削皮·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,YINGHUI,13,post_skiving_theory,削皮·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,YINGHUI,14,post_skiving_actual,削皮·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,YINGHUI,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+cutting,YINGHUI,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,YINGHUI,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+cutting,水蜘蛛,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,水蜘蛛,2,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+cutting,移印,1,mat_cat,材料類別,手工,文字,—,—,,硬編清單,🔴 系統缺
+cutting,移印,2,part_name,部件名稱,手工,文字,—,—,,硬編清單,🔴 系統缺
+cutting,移印,3,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",硬編清單,🔴 系統缺
+cutting,移印,4,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),硬編清單,🔴 系統缺
+cutting,移印,5,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),硬編清單,🔴 系統缺
+cutting,移印,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",🔴 系統缺
+cutting,裁斷手工,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,裁斷手工,2,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+cutting,裁斷手工,3,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+cutting,裁斷手工,4,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+cutting,裁斷手工,5,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+cutting,裁斷手工,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+cutting,裁斷手工,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,裁斷手工,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+cutting,裁斷機,1,mat_cat,材料類別,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,裁斷機,2,part_name,部件名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,裁斷機,3,interlock_cut,連刀,手工,整數,0,"1/2/4/6/8/16,預設1",,真庫+硬編清單,✅ 系統已有
+cutting,裁斷機,4,layers_per_cut,層數,手工,整數,0,≥1,,真庫+硬編清單,✅ 系統已有
+cutting,裁斷機,5,qty_per_pair,片數/雙,手工,整數,0,≥1,,真庫+硬編清單,✅ 系統已有
+cutting,裁斷機,6,cut_per_hour,標準刀數/H,手工,整數,0,≥1,,真庫+硬編清單,✅ 系統已有
+cutting,裁斷機,7,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+cutting,裁斷機,8,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+cutting,裁斷機,9,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+cutting,裁斷機,10,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+cutting,裁斷機,11,post_marking_std,印線畫線(劃線)·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,12,post_marking_theory,印線畫線(劃線)·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,13,post_marking_actual,印線畫線(劃線)·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,14,post_skiving_std,削皮·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,15,post_skiving_theory,削皮·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,16,post_skiving_actual,削皮·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,17,post_attach_std,貼補強·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,18,post_attach_theory,貼補強·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,19,post_attach_actual,貼補強·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,20,post_edge_std,塗邊·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,21,post_edge_theory,塗邊·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,22,post_edge_actual,塗邊·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,23,post_heat_std,熱壓·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,24,post_heat_theory,熱壓·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,25,post_heat_actual,熱壓·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,26,post_polish_std,打磨·標時,手工,小數,完整精度,>0,,真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,27,post_polish_theory,打磨·理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,28,post_polish_actual,打磨·實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,🔴 系統缺
+cutting,裁斷機,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+cutting,裁斷機,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,裁斷機,,normal_time,正常時間,公式,小數,完整精度,>0,3600/標準刀數/層數*片數/1.1/連刀,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,裁斷機,,allowance_pct,寬放率%,手工,整數,0,"0~100,預設10",,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,裁斷機,,cut_machine_operators,裁機要求人數,手工,小數,"完整精度,顯示一位",≥0,,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,裁斷機,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+cutting,轉印,1,mat_cat,材料類別,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,轉印,2,part_name,部件名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+cutting,轉印,3,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+cutting,轉印,4,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+cutting,轉印,5,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+cutting,轉印,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+cutting,轉印,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+cutting,轉印,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+stitching,主流,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+stitching,主流,2,machine_type,設備種類,下拉,文字,—,參照 machine_type.id,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",✅ 系統已有
+stitching,主流,3,normal_time,正常時間,手工,小數,完整精度,>0,,真庫+硬編清單,✅ 系統已有
+stitching,主流,4,allowance_pct,寬放率%,手工,整數,0,"0~100,預設10",,真庫+硬編清單,✅ 系統已有
+stitching,主流,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+stitching,主流,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+stitching,主流,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+stitching,主流,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+stitching,主流,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+stitching,主流,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+stitching,主流,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+stitching,折边,1,process_name,工序名稱,手工,文字,—,—,,硬編清單,🔴 系統缺
+stitching,折边,2,machine_type,設備種類,下拉,文字,—,參照 machine_type.id,,硬編清單,🔴 系統缺
+stitching,折边,3,normal_time,正常時間,手工,小數,完整精度,>0,,硬編清單,🔴 系統缺
+stitching,折边,4,allowance_pct,寬放率%,手工,整數,0,"0~100,預設10",,硬編清單,🔴 系統缺
+stitching,折边,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",硬編清單,🔴 系統缺
+stitching,折边,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),硬編清單,🔴 系統缺
+stitching,折边,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),硬編清單,🔴 系統缺
+stitching,折边,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,硬編清單,🔴 系統缺
+stitching,折边,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",🔴 系統缺
+stitching,支流,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+stitching,支流,2,machine_type,設備種類,下拉,文字,—,參照 machine_type.id,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",✅ 系統已有
+stitching,支流,3,normal_time,正常時間,手工,小數,完整精度,>0,,真庫+硬編清單,✅ 系統已有
+stitching,支流,4,allowance_pct,寬放率%,手工,整數,0,"0~100,預設10",,真庫+硬編清單,✅ 系統已有
+stitching,支流,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+stitching,支流,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+stitching,支流,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+stitching,支流,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+stitching,支流,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+stitching,支流,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+stitching,支流,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+stitching,水蜘蛛,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+stitching,水蜘蛛,2,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+stitching,電腦針車,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+stitching,電腦針車,2,machine_type,設備種類,下拉,文字,—,參照 machine_type.id,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",✅ 系統已有
+stitching,電腦針車,3,normal_time,正常時間,手工,小數,完整精度,>0,,真庫+硬編清單,✅ 系統已有
+stitching,電腦針車,4,allowance_pct,寬放率%,手工,整數,0,"0~100,預設10",,真庫+硬編清單,✅ 系統已有
+stitching,電腦針車,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+stitching,電腦針車,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+stitching,電腦針車,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+stitching,電腦針車,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+stitching,電腦針車,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+stitching,電腦針車,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+stitching,電腦針車,,pairs_per_bobbin,雙/每次,手工,整數,0,≥1,,"★補:六份真檔有,系統缺",✅ 系統已有
+stitching,電腦針車,,bobbin_change_time,換線芯時間,公式,小數,完整精度,>0,32 / 雙每次,"★補:六份真檔有,系統缺",✅ 系統已有
+stitching,電腦針車,,manual_time,手工時間,手工,小數,完整精度,>0,,"★補:六份真檔有,系統缺",✅ 系統已有
+stitching,電腦針車,,clamp_change_time,換夾板,手工,小數,完整精度,>0,,"★補:六份真檔有,系統缺",✅ 系統已有
+stitching,電腦針車,,machine_time,機器時間,手工,小數,完整精度,>0,,"★補:六份真檔有,系統缺",✅ 系統已有
+stitching,電腦針車,,total_machine_time,總共時間,公式,小數,完整精度,>0,換線芯時間 + 換夾板 + 機器時間,"★補:六份真檔有,系統缺",✅ 系統已有
+stitching,電腦針車,,machine_efficiency,機器效率,公式,文字,—,—,3600 / 總共時間,"★補:六份真檔有,系統缺",✅ 系統已有
+stitching,電腦針車,,machine_speed,機器速度,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+stitching,電腦針車,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+assembly,成型UV,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+assembly,成型UV,2,machine_type,設備種類,下拉,文字,—,參照 machine_type.id,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",✅ 系統已有
+assembly,成型UV,3,normal_time,正常時間,手工,小數,完整精度,>0,,真庫+硬編清單,✅ 系統已有
+assembly,成型UV,4,allowance_pct,寬放率%,手工,整數,0,"0~100,預設10",,真庫+硬編清單,✅ 系統已有
+assembly,成型UV,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+assembly,成型UV,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+assembly,成型UV,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+assembly,成型UV,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+assembly,成型UV,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+assembly,成型UV,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+assembly,成型UV,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+assembly,成型主區,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單 ／ 真庫,✅ 系統已有
+assembly,成型主區,2,machine_type,設備種類,下拉,文字,—,參照 machine_type.id,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺 ／ 真庫 ／ ★補:六份真檔有,系統缺",✅ 系統已有
+assembly,成型主區,3,normal_time,正常時間,手工,小數,完整精度,>0,,真庫+硬編清單 ／ 真庫,✅ 系統已有
+assembly,成型主區,4,allowance_pct,寬放率%,手工,整數,0,"0~100,預設10",,真庫+硬編清單 ／ 真庫,✅ 系統已有
+assembly,成型主區,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單 ／ 真庫,✅ 系統已有
+assembly,成型主區,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單 ／ 真庫,✅ 系統已有
+assembly,成型主區,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單 ／ 真庫,✅ 系統已有
+assembly,成型主區,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單 ／ 真庫,✅ 系統已有
+assembly,成型主區,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+assembly,成型主區,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+assembly,成型主區,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+assembly,水蜘蛛,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+assembly,水蜘蛛,2,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+stf,打粗,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+stf,打粗,2,machine_type,設備種類,下拉,文字,—,參照 machine_type.id,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",✅ 系統已有
+stf,打粗,3,normal_time,正常時間,手工,小數,完整精度,>0,,真庫+硬編清單,✅ 系統已有
+stf,打粗,4,allowance_pct,寬放率%,手工,整數,0,"0~100,預設10",,真庫+硬編清單,✅ 系統已有
+stf,打粗,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+stf,打粗,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+stf,打粗,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+stf,打粗,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+stf,打粗,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+stf,打粗,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+stf,打粗,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+stf,水洗,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+stf,水洗,2,machine_type,設備種類,下拉,文字,—,參照 machine_type.id,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",✅ 系統已有
+stf,水洗,3,normal_time,正常時間,手工,小數,完整精度,>0,,真庫+硬編清單,✅ 系統已有
+stf,水洗,4,allowance_pct,寬放率%,手工,整數,0,"0~100,預設10",,真庫+硬編清單,✅ 系統已有
+stf,水洗,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+stf,水洗,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+stf,水洗,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+stf,水洗,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+stf,水洗,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+stf,水洗,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+stf,水洗,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+stf,水蜘蛛,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+stf,水蜘蛛,2,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+stf,照射,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+stf,照射,2,machine_type,設備種類,下拉,文字,—,參照 machine_type.id,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",✅ 系統已有
+stf,照射,3,normal_time,正常時間,手工,小數,完整精度,>0,,真庫+硬編清單,✅ 系統已有
+stf,照射,4,allowance_pct,寬放率%,手工,整數,0,"0~100,預設10",,真庫+硬編清單,✅ 系統已有
+stf,照射,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+stf,照射,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+stf,照射,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+stf,照射,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+stf,照射,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+stf,照射,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+stf,照射,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有
+stf,貼底,1,process_name,工序名稱,手工,文字,—,—,,真庫+硬編清單,✅ 系統已有
+stf,貼底,2,machine_type,設備種類,下拉,文字,—,參照 machine_type.id,,"真庫+硬編清單 ／ ★補:六份真檔有,系統缺",✅ 系統已有
+stf,貼底,3,normal_time,正常時間,手工,小數,完整精度,>0,,真庫+硬編清單,✅ 系統已有
+stf,貼底,4,allowance_pct,寬放率%,手工,整數,0,"0~100,預設10",,真庫+硬編清單,✅ 系統已有
+stf,貼底,5,standard_time,標準時間,公式,小數,完整精度,>0,"st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",真庫+硬編清單,✅ 系統已有
+stf,貼底,6,production_target,生產目標,公式,小數,完整精度,>0,3600.0 / float(st),真庫+硬編清單,✅ 系統已有
+stf,貼底,7,theory_operators,理論人數,公式,小數,"完整精度,顯示一位",≥0,st / (3600.0 / _coerce_eolr(eolr)),真庫+硬編清單,✅ 系統已有
+stf,貼底,8,actual_operators,實際人數,手工,小數,"完整精度,顯示一位",≥0,,真庫+硬編清單,✅ 系統已有
+stf,貼底,,seq,序號,公式,整數,—,"列序,不存欄位",列序自動,"★補:六份真檔有,系統缺",— 即時算不落地
+stf,貼底,,note,備註,手工,文字,—,—,,"★補:六份真檔有,系統缺",✅ 系統已有
+stf,貼底,,eolr,EOLR,來源,整數,0,CSA 960或480;STF 1520,,"段層參數,非逐列欄位",✅ 系統已有

@@ -17,7 +17,13 @@ import unittest
 import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-INDEX = os.path.join(ROOT, '00_HANDOFF', 'INDEX.md')
+# ★2026-08-11 改建：權威的 `INDEX.md` 在**資料中心**（＝ status repo 的工作樹），
+#   不再是 `00_HANDOFF/` 的副本。副本存在的唯一理由是離線備查，
+#   拿副本來驗會驗到一份沒人在用的檔（而且不會有紅）。
+DATACENTER = r'D:\smartpn-datacenter'
+INDEX = os.path.join(DATACENTER, 'INDEX.md')
+if not os.path.isfile(INDEX):      # 其他機器沒有資料中心 → 退回工作 repo 的副本
+    INDEX = os.path.join(ROOT, '00_HANDOFF', 'INDEX.md')
 PUSH = os.path.join(ROOT, 'tools', 'status_push.py')
 BASE = 'https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/'
 
@@ -57,13 +63,23 @@ def index_urls():
 
 
 def index_named_files():
-    """INDEX 裡提到的檔名（網址裡的 ＋ 反引號列的）。"""
+    """INDEX 裡提到的檔名（網址裡的 ＋ 反引號列的）。
+
+    ★副檔名清單**由 `MIRRORED` 當場算出，不手寫**（R25 產生式）。
+      原本寫死 `(md|csv|json)`，而 `MIRRORED` 裡有 `PROTO_IE編輯頁.html` ⇒
+      該檔**明明就寫在 INDEX 裡**卻被判成「上架了但沒提」——**假紅**。
+      假紅比沒有斷言更糟：它會逼人去把斷言關掉（CLAUDE.md 第三坑）。
+      改成從 `MIRRORED` 推導之後，日後再上架任何新副檔名都不會重演；
+      ★注意這是**放寬比對面、不是放寬判準**：要求「每個上架的檔都要被提到」
+      一字未動，只是讓「被提到」認得出 .html 這種寫法。
+    """
     txt = read(INDEX)
     out = set()
     for u in index_urls():
         name = urllib.parse.unquote(u.rsplit('/', 1)[-1]).rstrip(')。，,')
         out.add(name)
-    out.update(re.findall(r'`([^`]+\.(?:md|csv|json))`', txt))
+    exts = sorted({n.rsplit('.', 1)[-1].lower() for n in mirrored_names() if '.' in n})
+    out.update(re.findall(r'`([^`]+\.(?:%s))`' % '|'.join(re.escape(e) for e in exts), txt))
     return out
 
 

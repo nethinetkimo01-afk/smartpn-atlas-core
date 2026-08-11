@@ -39,7 +39,22 @@ raw 不供目錄列表，會 404；本檔的守衛就在擋這件事）：
 `IE_系統欄位清單.csv`／`IE_真檔填入對照.csv`／`IE_缺欄清單.csv`／`IE_系統多出清單.csv`／
 `IE_電腦針車九欄_多數決.csv`／
 `SIM_完整IE表.csv`／`SIM_分區小計期望.csv`／`SIM_輸入判準.md`／
-`IE_差異表_真檔vs系統.csv`／`IE_規格書_v2.md`
+`IE_差異表_真檔vs系統.csv`／`IE_規格書_v2.md`／`PROTO_IE編輯頁.html`／
+`IE_規格書_v3_標準格式為準.csv`／`IE_缺口清單_動工前必補.md`／`IE_規格書_v4.md`
+
+★**規格書四份的關係，別拿錯**（2026-08-11）：
+- `IE_規格書_v3_標準格式為準.csv` —— **251 欄規格本體**，每欄有性質/型別/精度/值域/公式/來源。
+- `IE_規格書_v4.md` —— **F-114 階段 1-1 的產出**，v3 CSV 的**驗證與判準層**。
+  逐欄對 `get_zone_cols` ＋ post 種子驗過，實得 **真缺口 0 欄**。
+  `IE_規格書_v2.md` 的**缺口段作廢**（它以系統現況為基準，把「缺 54 欄」寫成事實）。
+- `IE_缺口清單_動工前必補.md` —— ★**它的「缺 54 欄 / 21.5%」已證明為假缺口**，
+  留檔備查、不刪（見 v4 §五）。39 欄 post_* 早已由 F-127 動態長表實作；
+  另 15 欄（折边 9、移印 6）`get_zone_cols` 逐字都在。
+  病根：該清單比對的 `IE_系統欄位清單.csv` 是**真庫枚舉**產的，
+  **0 列的分區不會被枚舉出來** → 「有欄但沒資料」被讀成「沒有欄」。
+★取回這三份時**釘 sha 一律用 `git hash-object --no-filters`** ——
+  本機 `core.autocrlf=true`，不加旗標會先把 CRLF 正規化，算出來與 API 的 sha 不符
+  （v3 CSV 實得 `daef41a5…` vs API `820243a4…`，同樣 38355 bytes）。
 
 **Q7 六份真檔逐格填入（Jim 2026-08-10：系統為主、真檔為輔）**：這四份要一起讀。
 - `IE_系統欄位清單.csv` —— **列**的來源。`分頁|分區|欄位名(系統)|性質|型別|公式原文|來源參照`，
@@ -58,6 +73,77 @@ raw 不供目錄列表，會 404；本檔的守衛就在擋這件事）：
   附**公式原文與自檢**。★`SUM.C2B` 的 `O17` 自檢**不一致**（快取 3907.9209 vs
   公式重算 3872.5209，差 35.40）—— 拿它當錨點前先看該檔的「判定」列。
 - 兩份可由 `tools/ie_baseline_{extract,anchor}.py` 從真檔重跑，sha256 逐位元相同。
+
+## 補交 32 份（2026-08-11 上架）
+
+這 32 份**檔案本來就在 `00_HANDOFF/`**，但不在 `MIRRORED`、也不在本檔 ——
+對只讀 raw URL 的中樞而言**等於不存在**。本輪一次補齊：每上架一份補一行。
+
+★**鏡像的一律是 repo 版，不是交來的 zip 版**：逐份做過位元級比對，實得
+IDENTICAL 17／僅換行差 9／repo 為超集 1／內容分歧 5。分歧五份中
+`129_CUTOVER_PLAN.md`／`TASK_BOARD.md`／`PROGRESS.md` **repo 較新**
+（repo 獨有 14／69／14 行落地實得）⇒ 不覆蓋。
+
+★★另三份分歧（`IE_COLUMN_FINAL.md`／`IE_COLUMN_SPEC.md`／`IE_SPEC.md`）差的是**真 ART 料號**：
+repo 版寫 `电脑针车_<真ART>`、交來的是代號版。已就地替換成代號（新舊同長度，
+∴ 可機械證明「除該 token 外一位元未動」），且替換產物與交來的版本**逐位元相同**。
+★★★同輪補掉一個**已在架上**的同型殘留：`IE_缺欄清單.csv` 第 11 行同樣帶真 ART，
+而它早已上架、公開可讀（實測 HTTP 200）。**代號化只做「要交的那幾份」是不夠的 ——
+已上架的也要一起掃**（本輪實得）。
+
+**【IE 規格線 13 份】**
+
+| 檔 | 一句話 | 網址 |
+|---|---|---|
+| `IE_SPEC.md` | IE 規格本體：分頁×型體×道數 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_SPEC.md |
+| `IE_SPEC_FINAL.md` | IE 規格定版 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_SPEC_FINAL.md |
+| `IE_SPEC.csv` | IE 規格逐欄表 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_SPEC.csv |
+| `IE_SPEC_V2.csv` | IE 規格逐欄表 v2 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_SPEC_V2.csv |
+| `IE_COLUMN_SPEC.md` | 欄位規格：每欄的性質與公式 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_COLUMN_SPEC.md |
+| `IE_COLUMN_FINAL.md` | 欄位定版（含 r11 `I=SUM−F`） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_COLUMN_FINAL.md |
+| `IE_FLOW_AND_IMPL.md` | 流程與實作對照 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_FLOW_AND_IMPL.md |
+| `IE_UI_SPEC.md` | IE 畫面規格 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_UI_SPEC.md |
+| `IE_TEST_SCENARIO.md` | IE 測試情境 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_TEST_SCENARIO.md |
+| `IE_GAP.csv` | IE 差異表 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_GAP.csv |
+| `IE_GAP_V2.csv` | IE 差異表 v2 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_GAP_V2.csv |
+| `IE_使用手冊.md` | IE 使用手冊（出包附件） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8A.md |
+| `IE_操作卡.md` | IE 操作卡（出包附件） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/IE_%E6%93%8D%E4%BD%9C%E5%8D%A1.md |
+
+**【編制表線 6 份】**
+
+| 檔 | 一句話 | 網址 |
+|---|---|---|
+| `BIANZHI_FRS.md` | 編制表功能需求 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/BIANZHI_FRS.md |
+| `BIANZHI_PLAN.md` | 編制表計畫 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/BIANZHI_PLAN.md |
+| `BIANZHI_SPEC.md` | 編制表規格本文（`.csv` 是逐欄表，兩份都要） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/BIANZHI_SPEC.md |
+| `BIANZHI_SPEC_DRAFT.csv` | 編制表規格草案 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/BIANZHI_SPEC_DRAFT.csv |
+| `BIANZHI_TASKS_AND_TEST.md` | 編制表任務與測試 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/BIANZHI_TASKS_AND_TEST.md |
+| `BIANZHI_UI_SPEC.md` | 編制表畫面規格 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/BIANZHI_UI_SPEC.md |
+
+**【SPEC 四份】**
+
+| 檔 | 一句話 | 網址 |
+|---|---|---|
+| `SPEC_1_三層結構.csv` | 鞋名／Model／ART 三層 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SPEC_1_%E4%B8%89%E5%B1%A4%E7%B5%90%E6%A7%8B.csv |
+| `SPEC_2_列表頁.csv` | 列表頁欄位 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SPEC_2_%E5%88%97%E8%A1%A8%E9%A0%81.csv |
+| `SPEC_3_動作.csv` | 動作（新增／編輯／刪除／送審） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SPEC_3_%E5%8B%95%E4%BD%9C.csv |
+| `SPEC_4_送審動線.csv` | 送審動線 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/SPEC_4_%E9%80%81%E5%AF%A9%E5%8B%95%E7%B7%9A.csv |
+
+**【治理與計畫 9 份】**
+
+| 檔 | 一句話 | 網址 |
+|---|---|---|
+| `00_HUB_MASTER.md` | 中樞主檔 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/00_HUB_MASTER.md |
+| `129_CUTOVER_PLAN.md` | 129 切換計畫（★repo 版含落地實得，比舊版新） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/129_CUTOVER_PLAN.md |
+| `MASTER_PLAN.md` | 總計畫 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/MASTER_PLAN.md |
+| `PLAN_16H.md` | 16 小時計畫 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/PLAN_16H.md |
+| `PROGRESS.md` | 進度（★repo 版為超集） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/PROGRESS.md |
+| `ROADMAP.md` | 路線圖 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/ROADMAP.md |
+| `TASK_BOARD.md` | 任務板（★repo 版含綠燈判定，比舊版新） | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/TASK_BOARD.md |
+| `中樞盤點.md` | 中樞盤點 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/%E4%B8%AD%E6%A8%9E%E7%9B%A4%E9%BB%9E.md |
+| `中樞職責定義書.md` | 中樞職責定義 | https://raw.githubusercontent.com/Jimforsmartpn/smartpn-status/main/%E4%B8%AD%E6%A8%9E%E8%81%B7%E8%B2%AC%E5%AE%9A%E7%BE%A9%E6%9B%B8.md |
+
+---
 
 ★**這一段與 `tools/status_push.py` 的 `MIRRORED` 必須一致**。
 不一致 ＝ 有檔上架了卻沒人知道，或本檔列了一個 404 的網址。
