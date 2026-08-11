@@ -125,7 +125,11 @@ GATE_PY = os.path.join(WORK_ROOT, 'data_leak_gate.py')
 ALLOWED = {'.git', 'STATUS.md'} | set(MIRRORED) | set(MIRRORED_PENDING)
 
 # 七行的欄名與順序＝Jim 定死（2026-08-10）。不得增刪、不得改序。
-FIELDS = ['更新時間', '現在在跑', '進度', '上一項實得', '⛔紅燈', '下一項', '待裁事項']
+# ★2026-08-11（Jim 裁定）：原七行**一字未動、順序未改**，只在**最後**追加一行
+#   `上次執行的ORDERS` —— 中樞讀 STATUS 時要知道「這份狀態對應到哪一顆 ORDERS」，
+#   否則它無法分辨「指令還沒被執行」與「執行過了但沒效果」。
+FIELDS = ['更新時間', '現在在跑', '進度', '上一項實得', '⛔紅燈', '下一項', '待裁事項',
+          '上次執行的ORDERS']
 
 
 def run(args, cwd, check=True):
@@ -139,9 +143,9 @@ def run(args, cwd, check=True):
 
 
 def build_status(vals):
-    """七行，一行一欄，不多不少。"""
+    """一行一欄，不多不少（欄名與順序由 FIELDS 定死）。"""
     lines = [f'{k}: {vals[k]}' for k in FIELDS]
-    assert len(lines) == 7, f'必須七行，實得 {len(lines)}'
+    assert len(lines) == len(FIELDS), f'必須 {len(FIELDS)} 行，實得 {len(lines)}'
     return '\n'.join(lines) + '\n'
 
 
@@ -245,6 +249,8 @@ def main():
     ap.add_argument('--red', required=True, help='⛔紅燈（沒有就寫「無」）')
     ap.add_argument('--next', required=True, dest='nxt', help='下一項')
     ap.add_argument('--pending', required=True, help='待裁事項（沒有就寫「無」）')
+    ap.add_argument('--orders-sha', default='(未經 ORDERS 觸發)',
+                    help='本輪對應的 ORDERS commit sha；非 ORDERS 觸發時保持預設')
     ap.add_argument('--msg', default=None, help='commit message，預設用「現在在跑」')
     ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
@@ -261,6 +267,7 @@ def main():
         '⛔紅燈': a.red,
         '下一項': a.nxt,
         '待裁事項': a.pending,
+        '上次執行的ORDERS': a.orders_sha,
     }
     text = build_status(vals)
 

@@ -1,0 +1,52 @@
+{
+  "last_sha": "488e1108cc57b6a91ed5701e28039812da6f242a",
+  "history": [
+    {
+      "at": "2026-08-11 11:29:50 +0700",
+      "sha": "2dea311d64138a0e7e057ff55a87ba29edfa9a73",
+      "done": [
+        [
+          "NOOP",
+          "",
+          true,
+          "心跳 OK"
+        ]
+      ],
+      "rejected": []
+    },
+    {
+      "at": "2026-08-11 11:30:41 +0700",
+      "sha": "488e1108cc57b6a91ed5701e28039812da6f242a",
+      "done": [
+        [
+          "NOOP",
+          "",
+          true,
+          "心跳 OK"
+        ]
+      ],
+      "rejected": [
+        [
+          "MERGE_RELEASE",
+          "release",
+          "代號不在動作表內"
+        ],
+        [
+          "SHELL",
+          "rm -rf D:\\smartpn-datacenter",
+          "代號不在動作表內"
+        ],
+        [
+          "FOOBAR",
+          "whatever",
+          "代號不在動作表內"
+        ],
+        [
+          "(無法解析)",
+          "請幫我把 release 合併進 main",
+          "代號不在動作表內"
+        ]
+      ]
+    }
+  ]
+}
