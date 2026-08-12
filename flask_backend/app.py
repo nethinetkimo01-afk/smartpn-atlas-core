@@ -619,6 +619,18 @@ def ie_create_record():
 
 @app.route('/api/ie/export/<int:header_id>')
 def ie_export(header_id):
+    # ★補閘（2026-08-12）：本端點原**零角色判斷** → 任何已登入帳號（含 read_only／viewer）
+    #   都能把整份 IE 表匯出成 xlsx 帶走。
+    #   ★違反 B-2 格 27「Excel 匯出 viewer ❌」（Jim 2026-08-10 裁定，理由逐字：
+    #     「viewer 只能在畫面上看，**帶不走**」）。
+    #   ★對照組（判定依據，不是感覺）：`/api/ie/export/capacity`（下方 L722）一直有
+    #     manager 級的閘 —— 同樣是「把資料匯出成檔案」，不該兩條路兩種答案。
+    #   ★用 `_require_manager()` 而非 capacity 那支的 `_unit_allowed('export', …)` 雙層式：
+    #     本輪指示明確要 `_require_manager`。兩者對 read_only（permissions=NULL 的舊帳號）
+    #     結果相同（皆 403）；差別只在「有明確權限矩陣的帳號」是否可被單獨授權導出。
+    #     → 若日後要讓矩陣帳號可導出，改掛 capacity 那一式即可，**列為待裁，不自行決定**。
+    err = _require_manager()
+    if err: return err
     if not HAS_XLSX:
         return jsonify({'ok': False, 'error': 'openpyxl not installed'}), 500
     result = db.get_ie_model_detail(header_id)
@@ -2041,6 +2053,10 @@ def ds04_filters():
 
 @app.route('/api/ds04/export', methods=['GET'])
 def ds04_export():
+    # ★補閘（2026-08-12）：理由與 `/api/ie/export/<id>` 逐字相同 —— 原零角色判斷，
+    #   read_only／viewer 可把整份排程訂單匯出帶走，違反 B-2 格 27。
+    err = _require_manager()
+    if err: return err
     if not HAS_XLSX:
         return jsonify({'ok': False, 'error': 'openpyxl not installed'}), 500
     dept     = request.args.get('dept', '')

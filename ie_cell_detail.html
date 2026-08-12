@@ -568,14 +568,11 @@ function getZoneCols(seg, zone) {
     if (zone === '裁斷機') {
       return ['process_name','part_name','layers_per_cut','qty_per_pair','cut_per_hour','standard_time','production_target','theory_operators','actual_operators'];
     }
-    // ★★D-3 同材共裁：14 欄，與後端 database.py::get_zone_cols 的 type G **逐欄同序**。
-    //   （裁斷段的實際渲染走 _cutHead，本函式在裁斷段是欄位清單用途；
-    //     兩份不同步會讓「有哪些欄」與「畫出哪些欄」分岔，而兩邊各自看都正常。）
-    if (zone === '同材共裁') {
-      return ['seq','mat_cat','part_name','interlock_cut','layers_per_cut','qty_per_pair',
-              'cut_per_hour','normal_time','allowance_pct','standard_time',
-              'production_target','theory_operators','actual_operators','machine'];
-    }
+    // ★★F-131（Jim 2026-08-06）：D-3 的「同材共裁 ＝ 第 9 個裁斷分區、type G、14 欄」
+    //   **整項回退，本分支已移除**。同材共裁是**外移單位**（歸編制表勾選表），
+    //   不是 IE 表 cutting 段的分區。後端 `database.py` L2186-2196／L2503 早已移除；
+    //   真庫實得 `zone='同材共裁'` ＝ **0 列**（全表 20434 列）→ 移除不丟任何資料。
+    //   ★不要動編制表側：`ALLOCATION_UNITS` 的外移單位「同材共裁自動化」是對的。
     return ['process_name','standard_time','production_target','actual_operators'];
   }
   // Task L：STF 段欄位組與 assembly 完全一致（不另立 STF 版本）
@@ -1019,13 +1016,19 @@ function renderCuttingTab(data) {
 // ── Cutting zone card — 各區欄位照 27_WORKING_RULES.md 定案 ──────────────────
 // A=裁斷機(19) B=ATOM/EMMA(18) C=Laser(8) D=YINGHUI(12) E=移印/轉印(5)
 // Task H 定案：裁斷手工 插在 ①裁斷機 之後、ATOM 之前，編號順延；ATOM/EMMA 精簡為 C 型(5欄)
-// ★★D-3（中樞 2026-08-05）：第 9 個裁斷分區「同材共裁」＝ 編號 ⑨、type **G**（14 欄）。
-//   type 代號取 `G` 不取 `E` 的理由見 database.py CUTTING_ZONE_TYPE 的註解
-//   （既有 type E ＝ 移印/轉印 ＝ 5 欄，掛成 E 會讓同一代號有兩種欄組 ＝ R4 撞號形狀）。
-//   ★本檔與 database.py 的 CUTTING_ZONE_TYPE **必須逐鍵相同**，
-//     test_d3_gongcai_zone.py 的 G-1 就是機械比對這兩份（前後端分岔是安靜的）。
-const CUTTING_ZONE_NUM  = {'裁斷機':'①','裁斷手工':'②','ATOM':'③','EMMA':'④','Laser':'⑤','YINGHUI':'⑥','移印':'⑦','轉印':'⑧','同材共裁':'⑨'};
-const CUTTING_ZONE_TYPE = {'裁斷機':'A','裁斷手工':'M','ATOM':'C','EMMA':'C','Laser':'C','YINGHUI':'D','移印':'E','轉印':'E','同材共裁':'G'};
+// ★★本檔與 `database.py` 的 `CUTTING_ZONE_TYPE` **必須逐鍵相同** —— 前後端分岔是**安靜的**：
+//   兩邊各自看都正常，只有資料落在分岔的那一格時才會不見，而且不會有任何錯誤訊息。
+//   判準 ＝ 機械比對兩份 dict（見 `test_d3_gongcai_zone.py` G-1）。
+// ★★F-131（Jim 2026-08-06）：**`同材共裁`／type G 整項回退，已從本檔移除**。
+//   D-3 把它當成第 9 個裁斷分區（編號 ⑨、14 欄）是**中樞誤判**；它是**外移單位**，
+//   歸編制表勾選表，不是 IE 表 cutting 段的分區。真庫實得 `zone='同材共裁'` ＝ 0 列。
+// ★★F-132（Jim 2026-08-06 更正二）：**EMMA 由 `C` 改 `B`** —— 它需要 post 欄群。
+//   真形狀庫實查：EMMA 47 列中 **20 列有 post**（skiving4／attach8／edge8／heat4）。
+//   先前掛 `C`（`post_fields_of('C')` ＝ `[]`）→ **那 20 列 post 資料在畫面上一欄都不會出現**，
+//   且不報錯 —— D-25 要防的「安靜地不見」。這是真缺陷，不是風格問題。
+//   `B` ＝ `POST_ALL[:5]`（不含磨皮），涵蓋 EMMA 實得的四種。
+const CUTTING_ZONE_NUM  = {'裁斷機':'①','裁斷手工':'②','ATOM':'③','EMMA':'④','Laser':'⑤','YINGHUI':'⑥','移印':'⑦','轉印':'⑧'};
+const CUTTING_ZONE_TYPE = {'裁斷機':'A','裁斷手工':'M','ATOM':'C','EMMA':'B','Laser':'C','YINGHUI':'D','移印':'E','轉印':'E'};
 
 function renderCuttingZoneCard(z, eolr) {
   const zone  = z.zone;
@@ -1118,25 +1121,6 @@ function _cutHead(type) {
     r4 = V3+CV+vi('TC<br>thời gian')+vi('Số người<br>lý luận')+vi('TC<br>thời gian')+vi('Số người<br>lý luận');
     r5 = E3+CE+en('Std time<br>(Secs)')+en('Operators<br>theory')+en('Std time<br>(Secs)')+en('Operators<br>theory');
     r6 = Z3+CZ+zh('烘鞋垫<br>標時','th-formula-col')+zh('理論人數','th-theory-col')+zh('轉印鞋垫<br>標時','th-formula-col')+zh('理論人數','th-theory-col');
-  } else if (type === 'G') {
-    // ★★D-3 同材共裁：14 欄（序號｜材料類別｜部件名稱｜連刀｜層數｜片數/雙｜刀數/H｜
-    //   正常時間｜寬放率%｜標準時間｜生產目標｜理論人數｜實際人數｜機器名稱）。
-    //   欄的出處逐欄見 database.py get_zone_cols 的 type G 註解（**每欄都有出處，非自創**）。
-    //   ★序號欄取代 B3 的空白格：同材共裁是**跨部件配對**的分區，沒有序號就指不出
-    //     「哪一列跟哪一列共裁」。∴ 它在最左邊、且是四列表頭裡唯一 rowspan 的欄。
-    const seqH = '<th rowspan="4" class="th-cut-group" style="background:#1C1C1E;color:#3A3A3C;min-width:38px">序號</th>';
-    r3 = DEL+seqH+B3+G(11,'同材共裁');
-    r4 = V3+vi('Dao<br>liền')+vi('Số<br>lớp')+vi('Số pk<br>/đôi')+vi('Số<br>dao/H')
-        +vi('TG<br>bình thường')+vi('Hệ số<br>dư %')+vi('TC<br>thời gian')
-        +vi('Mục tiêu<br>sản xuất')+vi('Số người<br>lý luận')+vi('Số người<br>thực tế')+vi('Tên<br>máy');
-    r5 = E3+en('Inter<br>lock')+en('No.of<br>Layer')+en('Qty<br>(1Prs)')+en('Cut<br>(Pr/H)')
-        +en('Normal<br>time')+en('Allow<br>%')+en('Std time<br>(Secs)')
-        +en('Output<br>target')+en('Operators<br>theory')+en('Operators<br>actual')+en('Machine<br>name');
-    r6 = Z3+zh('連刀','')+zh('層數','')+zh('件數','')+zh('刀數/H','')
-        +zh('正常時間','th-formula-col')+zh('寬放率%','')
-        +zh('標准時間<br><span style="font-size:8px;font-weight:400">(秒/雙)</span>','th-formula-col')
-        +zh('生産目標','th-formula-col')+zh('理論人數','th-theory-col')
-        +zh('實際人數','th-actual-col')+zh('機器名稱','');
   } else {
     r3 = DEL+B3+G(2,'裁断');
     r4 = V3+vi('TC<br>thời gian')+vi('Số người<br>lý luận');
@@ -1213,38 +1197,8 @@ function renderCuttingRow(row, zone, type, eolr, groupFirstId, groupSize) {
         <button class="cut-merge-btn" onclick="openMergeModal(${zoneJ},${pid},'cutting')" title="合併多工序">合</button>
       </div></td>`;
   }
-  // ★★D-3 type G（同材共裁）的四個衍生格：走 F-004 的**完整兩步鏈**
-  //   正常時間 = 3600 ÷ 刀數/H ÷ 層數 × 片數 ÷ 連刀      （IE_SPEC.md §二 H，裁斷刀數公式）
-  //   標準時間 = 正常時間 × (1 + 寬放率/100)              （F-004；IE_SPEC.md §二 J）
-  //   生産目標 = 3600 ÷ 標準時間                          （F-104，工序層永不變）
-  //   理論人數 = 標準時間 ÷ (3600 ÷ EOLR)                 （F-004）
-  //   ★與 type A 的差別：A 把兩步收斂成一步（無 normal_time／allowance_pct 兩欄），
-  //     G 兩欄都在 → **必須走兩步**，否則寬放率欄會變成「填了沒有用」的死欄。
-  const gCells = () => {
-    const lay = parseFloat(row.layers_per_cut), qty = parseFloat(row.qty_per_pair);
-    const cph = parseFloat(row.cut_per_hour);
-    const il  = parseFloat(row.interlock_cut) || 1;
-    const rawA = row.allowance_pct;
-    const alw = (rawA == null || rawA === '' || isNaN(parseFloat(rawA))) ? 10 : parseFloat(rawA);
-    let ntV = '', stV = '', ptV = '', thV = '', stRaw = '';
-    if (lay > 0 && qty > 0 && cph > 0) {
-      const nt = 3600 / cph / lay * qty / il;
-      const st = nt * (1 + alw / 100);
-      ntV = fmtNum(nt); stRaw = st; stV = fmtNum(st);
-      if (st > 0) { ptV = fmtNum(3600 / st); thV = fmtNum(parseFloat((st / divisor).toFixed(4))); }
-    }
-    return `<td class="formula-cell cutting-nt-g" data-pid="${pid}">${ntV}</td>`
-         + `<td class="num" style="padding:0"><input class="cell-inp" data-cfield="allowance_pct" value="${dv(rawA)}" onblur="commitEditStatic(this,${pid},'allowance_pct')" onkeydown="if(event.key==='Enter')this.blur()" oninput="recalcCuttingStdByPid(${pid})"></td>`
-         + `<td class="formula-cell cutting-std-g" data-pid="${pid}">${stV}</td>`
-         + `<td class="formula-cell cutting-pt-g" data-pid="${pid}">${ptV}</td>`
-         + `<td class="formula-cell theory-cell cutting-th-g" data-pid="${pid}" data-stdtime="${stRaw}" data-zone="${esc(zone)}">${thV}</td>`;
-  };
   let h = '<tr>';
   h += `<td class="del-cell"><button class="btn-ins" onclick="insertRowAfter(${pid})" title="在此列下方插入工序">插</button><button class="btn-del" onclick="deleteRow(${pid})" title="刪除">×</button></td>`;
-  // ★D-3 type G：序號欄在材料類別左邊（與 _cutHead 的 seqH 同位）。
-  //   同材共裁是**跨部件配對**的分區，沒有序號就指不出哪一列跟哪一列共裁。
-  if (type === 'G')
-    h += `<td class="num" style="cursor:text;font-size:9px" onclick="startTextEdit(this,${pid},'seq')" data-tip="點擊編輯">${esc(row.seq ?? '')}</td>`;
   // Task H: 裁斷手工(type M) 無材料類別欄，只有 流程名稱/標時/理論/要求人數
   if (type !== 'M')
     h += `<td class="num" style="cursor:text;font-size:9px;min-width:50px" onclick="startTextEdit(this,${pid},'mat_cat')" data-tip="點擊編輯">${esc(row.mat_cat||'')}</td>`;
@@ -1260,15 +1214,6 @@ function renderCuttingRow(row, zone, type, eolr, groupFirstId, groupSize) {
   } else if (type === 'D') {
     h += edM('layers_per_cut',row.layers_per_cut)+edM('qty_per_pair',row.qty_per_pair)+edM('standard_time',std)+thC(std)+actTd;
     h += postCells(postFieldsOf('D'));
-  } else if (type === 'G') {
-    // ★★D-3 同材共裁：連刀｜層數｜片數｜刀數/H ＋ gCells()5 格（正常/寬放/標時/生產目標/理論）
-    //   ＋ 實際人數 ＋ 機器名稱 ＝ 4+5+1+1 ＝ 11，加上 DEL 之後的 序號｜材料類別｜部件名稱 3 欄
-    //   ＝ **14 欄**，與 _cutHead 的 G(11,'同材共裁') colspan 逐格對齊。
-    //   ★**無 post 欄群**：同材共裁是裁斷本工序的配對，不是後製工序
-    //     （post_fields_of('G') 落在 else 分支回 [] —— 這是保守預設，已列 PR-116 待裁）。
-    h += ilSel()+edMA('layers_per_cut',row.layers_per_cut)+edMA('qty_per_pair',row.qty_per_pair)
-       + edMA('cut_per_hour',row.cut_per_hour)+gCells()+actTd
-       + `<td class="num" style="cursor:text;font-size:9px" onclick="startTextEdit(this,${pid},'machine')" data-tip="點擊編輯">${esc(row.machine||'')}</td>`;
   } else {
     h += edM('standard_time',std)+thC(std);
   }
@@ -1628,18 +1573,6 @@ function _rowStd(row, seg, zone) {
       const il  = parseFloat(row.interlock_cut) || 1;
       return (lay > 0 && qty > 0 && cph > 0) ? (3600 / cph / lay * qty * 1.0 / il) : NaN;   // Task H: ÷連刀
     }
-    // ★★D-3 同材共裁（type G）：兩步鏈（正常時間 → ×(1+寬放/100)）。
-    //   與後端 database.py::row_std 的 '同材共裁' 分支**必須同式**，
-    //   否則畫面總計與 API 取數會對不起來，而**兩邊各自看都正常**（最難查的形狀）。
-    //   test_d3_gongcai_zone.py 的 G-5 就是拿同一組輸入比對前後端兩式的結果。
-    if (zone === '同材共裁') {
-      const lay = parseFloat(row.layers_per_cut), qty = parseFloat(row.qty_per_pair), cph = parseFloat(row.cut_per_hour);
-      const il  = parseFloat(row.interlock_cut) || 1;
-      if (!(lay > 0 && qty > 0 && cph > 0)) return NaN;
-      const nt = 3600 / cph / lay * qty * 1.0 / il;
-      const ap = (row.allowance_pct != null && row.allowance_pct !== '') ? parseFloat(row.allowance_pct) : 10;
-      return nt * (1 + (isNaN(ap) ? 10 : ap) / 100);
-    }
     return parseFloat(row.standard_time);   // 裁斷手工/ATOM/EMMA/Laser… 手工標時
   }
   // Task L：STF 併入 stitching/assembly 公式（正常時間×(1+寬放/100)，缺 normal_time→存值）
@@ -1707,22 +1640,13 @@ function renderCuttingTotalRow(z, zone, type, eolr) {
   // Task H: 裁斷手工(M) 無材料欄 → lead 只有 del + 總計(name)
   const lead = (type === 'M')
     ? E + `<td class="zt-cell zt-title">總計</td>`
-    // ★D-3 type G 多一個序號欄 → lead ＝ del + seq + mat_cat + 總計(name) ＝ 4 格
-    : (type === 'G')
-      ? E + E + E + `<td class="zt-cell zt-title">總計</td>`
-      : E + E + `<td class="zt-cell zt-title">總計</td>`;   // del, mat_cat, name
+    : E + E + `<td class="zt-cell zt-title">總計</td>`;   // del, mat_cat, name
   let mid, tail = '';
   if (type === 'A')      { mid = E + E + E + E + std + th + ac; tail = postT(postFieldsOf('A')); } // 層/件/刀/連刀 + 6 組後製
   else if (type === 'M') { mid = std + th + ac; }                  // 裁斷手工: 標時/理論/要求人數
   else if (type === 'B') { mid = E + E + std + th + ac;     tail = postT(postFieldsOf('B')); }
   else if (type === 'C') { mid = E + E + std + th + ac; }
   else if (type === 'D') { mid = E + E + std + th + ac;     tail = postT(postFieldsOf('D')); }
-  // ★★D-3 type G（同材共裁）：11 格 ＝ 連刀/層/件/刀(4 空) + 正常時間(空) + 寬放率(空)
-  //   + 標時總計 + 生産目標(空) + 理論總計 + 實際總計 + 機器名稱(空)。
-  //   ★正常時間與生産目標**刻意不給總計**：前者加總無業務意義（標時才是要加的），
-  //     後者是 `3600÷標時` 的**倒數關係**，加總會得到一個沒有意義的數
-  //     —— 給了它一個數字，讀的人就會拿去用（同 R12「不默認舊值靜默算」的形狀）。
-  else if (type === 'G') { mid = E + E + E + E + E + E + std + E + th + ac + E; }
   else                   { mid = std + th; }                       // type E: 只有 std/theory
   return `<tr class="zone-total-row" data-total-seg="cutting" data-total-zone="${esc(zone)}">${lead}${mid}${tail}</tr>`;
 }
@@ -1760,62 +1684,7 @@ function findDataRow(pid) {
   return null;
 }
 
-// ★★D-3 同材共裁（type G）的即時重算：F-004 完整兩步鏈。
-//   正常時間 = 3600÷刀數/H÷層數×片數÷連刀 → 標準時間 = 正常×(1+寬放/100)
-//   → 生産目標 = 3600÷標準時間（F-104）、理論人數 = 標準時間÷(3600÷EOLR)
-//   ★四格**一起更新**：只更新其中幾格會讓畫面出現「理論人數有值、生産目標空白」
-//     這種對不起來的狀態（F-104 註解裡點名過的形狀）。
-function recalcGongcaiByPid(pid) {
-  const ntCell  = document.querySelector(`.cutting-nt-g[data-pid="${pid}"]`);
-  const stdCell = document.querySelector(`.cutting-std-g[data-pid="${pid}"]`);
-  const ptCell  = document.querySelector(`.cutting-pt-g[data-pid="${pid}"]`);
-  const thCell  = document.querySelector(`.cutting-th-g[data-pid="${pid}"]`);
-  if (!stdCell) return;
-  const tr = stdCell.closest('tr');
-  let lay = NaN, qty = NaN, cph = NaN, alw = NaN;
-  tr.querySelectorAll('input.cell-inp[data-cfield]').forEach(inp => {
-    const v = parseFloat(inp.value);
-    if (inp.dataset.cfield === 'layers_per_cut') lay = v;
-    if (inp.dataset.cfield === 'qty_per_pair')   qty = v;
-    if (inp.dataset.cfield === 'cut_per_hour')   cph = v;
-    if (inp.dataset.cfield === 'allowance_pct')  alw = v;
-  });
-  const selIl = tr.querySelector('select.cut-interlock');
-  const il    = selIl ? (parseFloat(selIl.value) || 1) : (parseFloat(findDataRow(pid)?.row?.interlock_cut) || 1);
-  // 寬放率空白 → 預設 10（與後端 DEFAULT_ALLOWANCE_PCT 同值；不是靜默補舊值，是本欄的規格預設）
-  const a = isNaN(alw) ? 10 : alw;
-  const divisor = 3600 / EOLR;
-  if (lay > 0 && qty > 0 && cph > 0) {
-    const nt  = 3600 / cph / lay * qty / il;
-    const st  = nt * (1 + a / 100);
-    if (ntCell)  ntCell.textContent  = fmtNum(nt);
-    stdCell.textContent = fmtNum(st);
-    if (ptCell)  ptCell.textContent  = (st > 0) ? fmtNum(3600 / st) : '';
-    if (thCell)  { thCell.dataset.stdtime = st; thCell.textContent = fmtNum(st / divisor); }
-  } else {
-    if (ntCell)  ntCell.textContent  = '';
-    stdCell.textContent = '';
-    if (ptCell)  ptCell.textContent  = '';
-    if (thCell)  { thCell.dataset.stdtime = ''; thCell.textContent = ''; }
-  }
-  const dr = findDataRow(pid);
-  if (dr) {
-    dr.row.layers_per_cut = isNaN(lay) ? null : lay;
-    dr.row.qty_per_pair   = isNaN(qty) ? null : qty;
-    dr.row.cut_per_hour   = isNaN(cph) ? null : cph;
-    dr.row.allowance_pct  = isNaN(alw) ? null : alw;
-    dr.row.interlock_cut  = il;
-    refreshZoneTotals(DATA.segment || SEG, dr.z.zone);
-  }
-}
-
 function recalcCuttingStdByPid(pid) {
-  // ★★D-3：同材共裁（type G）走**兩步鏈**且多了寬放率／正常時間／生産目標三格，
-  //   與 type A 的一步鏈不同 → 先分流。**沒有這一段的話，G 的輸入格會靜默沒反應**
-  //   （下面的 `if (!stdCell) return` 會直接吃掉它，而畫面看起來只是「數字沒變」）。
-  if (document.querySelector(`.cutting-std-g[data-pid="${pid}"]`)) {
-    return recalcGongcaiByPid(pid);
-  }
   const stdCell = document.querySelector(`.cutting-std-a[data-pid="${pid}"]`);
   const thCell  = document.querySelector(`.cutting-th-a[data-pid="${pid}"]`);
   if (!stdCell) return;
