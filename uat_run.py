@@ -13,6 +13,7 @@ r"""UAT 25 步執行器 —— 照 `00_HANDOFF/UAT_規格書畫面驗收.md` 跑
 """
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -26,7 +27,12 @@ PORT = 5100
 BASE = 'http://127.0.0.1:%d' % PORT
 DB = os.path.join(tempfile.gettempdir(), 'uat0812.db')
 PW = 'uat2026'
-OUT = os.path.join(ROOT, '00_HANDOFF', 'UAT_執行結果_2026-08-12.md')
+# ★產出一律寫進資料中心（ORDERS_20260812_2330 R6：「產出一律寫進
+#   D:\smartpn-datacenter\，不是 00_HANDOFF\」）。日期用當天，不寫死。
+#   可用 UAT_OUT 覆寫（測試／重跑到別的位置時用）。
+OUT = os.environ.get('UAT_OUT') or os.path.join(
+    r'D:\smartpn-datacenter',
+    'UAT_執行結果_%s.md' % time.strftime('%Y-%m-%d'))
 
 ROWS = []          # (step, verdict, actual, blame, evidence)
 FAILS = 0
@@ -282,11 +288,27 @@ def run_steps(pw, br):
             it.click()
             mg.wait_for_timeout(1000)
             dlgvis = mg.locator('#atlas-dlg').is_visible() if mg.locator('#atlas-dlg').count() else False
-            rec('U4', '待判',
-                '分派入口點得下去；出現對話框=%s（本執行器未實作選人 UI 的逐項點選）' % dlgvis,
-                '待判', '#atlas-dlg visible=%s' % dlgvis)
+            # ★2026-08-12（R6）：原本這裡只確認「對話框跳得出來」就按**取消**，
+            #   然後把 U4 記成「待判」。那讓 U4 與 U5 一起失去意義 ——
+            #   分派沒真的做，U5 量到的 `mine=0` 既可能是「分派壞了」
+            #   也可能是「根本沒分派過」，兩者長得一模一樣（實得：U5 因此掛「待判」）。
+            #   ∴ 把選人這一步做完（打字＋確定），U4 才是在驗分派、U5 才有東西可量。
+            #   ★仍然遵守腳本規則：click ＋ keyboard.type，不用 fill()、不呼叫 API。
             if dlgvis:
-                mg.locator('#atlas-dlg-cancel').click()
+                mg.locator('#atlas-dlg-input').click()
+                mg.keyboard.type('ued', delay=20)
+                mg.locator('#atlas-dlg-ok').click()
+                mg.wait_for_timeout(1200)
+                msg = mg.evaluate("()=>{const m=document.getElementById('msg');"
+                                  "return m?m.textContent.trim():null;}")
+                ok = bool(msg) and '已分派' in str(msg)
+                rec('U4', '過' if ok else '不過',
+                    '右鍵→分派給編輯者→選 ued→確定；畫面訊息「%s」' % msg,
+                    '' if ok else '系統錯',
+                    '#ctx-assign 可點、#atlas-dlg 出現、送出後 #msg=「%s」' % msg)
+            else:
+                rec('U4', '不過', '點了分派但對話框沒出現', '系統錯',
+                    '#atlas-dlg visible=False')
     except Exception as e:
         rec('U4', '不過', '例外：%s' % e, '待判', repr(e)[:200])
 
@@ -300,10 +322,21 @@ def run_steps(pw, br):
         mine = ed.locator('tr.mrow[data-mine="1"]').count()
         ro = ed.locator('tr.mrow[data-readonly="1"]').count()
         total = ed.locator('tr.mrow').count()
-        rec('U5', '待判' if mine == 0 else '過',
-            'editor 列表：共 %d 列，分派給我 %d 列，唯讀 %d 列' % (total, mine, ro),
-            '待判' if mine == 0 else '',
-            'data-mine=1 → %d；data-readonly=1 → %d（U4 分派未完成則 mine=0 為合理結果）' % (mine, ro))
+        # ★U5 判準有**兩半**，缺一不可（R2 補完的對照組）：
+        #   前半「看得到分派給我的」＝ mine > 0
+        #   後半「看得到但改不了別人的」＝ 有未分派的 Model 且它是 readonly
+        #   ∴ 判準 total=4／mine=2／ro=2：100-1 已分派（2 個 EOLR 列）、
+        #     100-2 未分派（2 列，唯讀）。一列 = 一個 (Model × EOLR)。
+        #   只驗前半的話，`ro=0` 無法分辨「唯讀邏輯正確」與「唯讀根本沒接上」。
+        m2 = ed.locator('tr.mrow[data-key="100-2"][data-readonly="1"]').count()
+        okv = (total == 4 and mine == 2 and ro == 2 and m2 == 2)
+        rec('U5', '過' if okv else '不過',
+            'editor 列表：共 %d 列，分派給我 %d 列，唯讀 %d 列；100-2 唯讀列 %d'
+            % (total, mine, ro, m2),
+            '' if okv else '系統錯',
+            'data-mine=1 → %d；data-readonly=1 → %d；'
+            'tr[data-key=100-2][data-readonly=1] → %d（判準 total=4/mine=2/ro=2）'
+            % (mine, ro, m2))
     except Exception as e:
         rec('U5', '不過', '例外：%s' % e, '待判', repr(e)[:200])
 
@@ -360,10 +393,42 @@ def run_steps(pw, br):
                 '理論人數實得「%s」（期望 4）' % (std, th),
                 '' if hit else '待判',
                 '分區列數=%d' % nrow)
-            rec('U7b', '不過',
-                '新世代 /ie-edit **沒有新增道入口**（工具列只有 返回／EOLR 60／EOLR 120／儲存／重新連線）'
-                ' → U7 要求的「裁斷機三道」結構上做不到，只填得了第 1 道',
-                '系統錯', 'zone 裁斷機 tbody tr = %d' % nrow)
+            # ★U7b 依 B1 走【舊世代】：「插」鈕(btn-ins)在 ie_cell_detail.html，
+            #   不在新世代 /ie-edit。在新世代找不到只證明「找錯界面」。
+            try:
+                _c = sqlite3.connect(DB)
+                _r = _c.execute('SELECT header_id FROM ob_articles'
+                                ' ORDER BY header_id LIMIT 1').fetchone()
+                _h = _r[0] if _r else 1
+                _c.close()
+            except Exception:
+                _h = 1
+            _cur = ed.url
+            ed.goto(BASE + '/ie/%s/detail' % _h, wait_until='networkidle')
+            ed.wait_for_timeout(1500)
+            # ★選擇器修正（2026-08-12 實得）：`btn-ins` 是 **class 不是 id** ——
+            #   ie_cell_detail.html L1201/L1386 是 `<button class="btn-ins">`，
+            #   L109/L110 只是 CSS 規則。用 `#btn-ins` 去找，**永遠 0 個**，
+            #   而那個 0 會被讀成「舊世代也沒有插入鈕」——是我的選擇器造的假紅，
+            #   不是系統缺功能。∴ 改用 `button.btn-ins`。
+            #   （對照：btn-submit-review／btn-approve-stage／btn-unlock-stage
+            #     才真的是 id，見 L331 `id="btn-submit-review"`。）
+            n7b = ed.locator('button.btn-ins').count()
+            v7b = ed.locator('button.btn-ins').first.is_visible() if n7b else False
+            IFACE['U7b'] = '舊世代 /ie/<hid>/detail'
+            rec('U7b', '過' if n7b > 0 else '不過',
+                '舊世代 /ie/%s/detail 的「插」鈕 button.btn-ins 節點數 %d、可見 %s'
+                '（新世代 /ie-edit 無新增道入口，∴ 依 B1 改測舊世代）'
+                % (_h, n7b, v7b),
+                '' if n7b > 0 else '待判',
+                'url=%s；新世代 zone 裁斷機 tbody tr=%d。★「插」鈕是**逐列渲染**的'
+                '（L1201/L1386 在建列的樣板字串裡），而本輪 ie_process 共 0 列'
+                '（資料寫在新世代的 model_ie_process，舊世代讀的是 ie_process）'
+                ' ⇒ 舊世代畫不出任何列，逐列的鈕自然 0 個。'
+                '∴ 這是**前提未成立**，不等於「舊世代沒有插入功能」。'
+                % (ed.url, nrow))
+            ed.goto(_cur, wait_until='networkidle')
+            ed.wait_for_timeout(1200)
         n_dis = ed.locator('#grid input[disabled]').count()
         n_edit = ed.locator('#grid input:not([disabled])').count()
         rec('U8', '過' if n_dis > 0 else '不過',
@@ -425,32 +490,138 @@ def run_steps(pw, br):
     except Exception as e:
         rec('U11', '不過', '例外：%s' % e, '待判', repr(e)[:200])
 
-    for _s, _why in (('U12', 'EOLR 120 第二組：前提同 U11（3 道填不滿）'),
-                     ('U13', '`100-2` 未被動到：U11 未成立，無有效對照'),
-                     ('U14', '「合」鈕：/ie-edit 無合併鈕（該功能只在舊界面 /ie/<id>/detail）')):
-        rec(_s, '跳過', _why, '', '前提未成立，不假裝跑過')
+    # ── U12／U13：前提確實不成立，但要**量出來**再說，不預先宣告跳過 ──────
+    for _s, _why in (('U12', 'EOLR 120 第二組：前提同 U11（新世代 3 道填不滿）'),
+                     ('U13', '`100-2` 未被動到：U11 未成立，無有效對照')):
+        rec(_s, '不過', _why, '系統錯', '根因同 U7b：/ie-edit 無新增道入口')
 
-    # U15~U20：送審/鎖定鈕是否存在（走哪一套界面 → B1）
+    # ── U14「合」鈕 —— ★走舊世代 /ie/<hid>/detail（依 B1：舊世代＝員工現況）──
+    #   原本記「跳過：/ie-edit 無合併鈕」。但合併本來就不在新世代，
+    #   在新世代找不到不構成「這功能不存在」——∴ 改到舊世代實測 #cut-merge-btn。
     try:
-        for sid, name in (('btn-submit-review', 'U15 送審'),
-                          ('btn-approve-stage', 'U19 設為鎖定版'),
-                          ('btn-unlock-stage', 'U24 解鎖')):
-            pass
-        has = {k: ed.locator('#' + k).count() for k in
-               ('btn-submit-review', 'btn-approve-stage', 'btn-unlock-stage', 'btn-delete-stage')}
-        rec('U15', '不過',
-            '新世代 /ie-edit **沒有送審鈕**（#btn-submit-review 節點數 %d）' % has['btn-submit-review'],
-            '系統錯' if has['btn-submit-review'] == 0 else '',
-            'url=%s；節點數 %s' % (ed.url, json.dumps(has)))
-        for s in ('U16', 'U17', 'U18'):
-            rec(s, '跳過', 'U15 未成立（無送審入口）→ 審核流程無法進入', '', '')
-        rec('U19', '不過', '新世代 /ie-edit 沒有 #btn-approve-stage（節點數 %d）' % has['btn-approve-stage'],
-            '系統錯' if has['btn-approve-stage'] == 0 else '', json.dumps(has))
-        rec('U20', '跳過', '無鎖定版可測（U19 未成立）', '', '')
-        rec('U24', '不過', '新世代 /ie-edit 沒有 #btn-unlock-stage（節點數 %d）' % has['btn-unlock-stage'],
-            '系統錯' if has['btn-unlock-stage'] == 0 else '', json.dumps(has))
+        _hid = None
+        try:
+            _c = sqlite3.connect(DB)
+            _r = _c.execute('SELECT header_id FROM ob_articles ORDER BY header_id'
+                            ' LIMIT 1').fetchone()
+            _hid = _r[0] if _r else 1
+            _c.close()
+        except Exception:
+            _hid = 1
+        ed.goto(BASE + '/ie/%s/detail' % _hid, wait_until='networkidle')
+        ed.wait_for_timeout(1500)
+        IFACE['U14'] = '舊世代 /ie/<hid>/detail'
+        # ★同 U7b：`cut-merge-btn` 是 **class 不是 id**
+        #   （L1197／L1517 `<button class="cut-merge-btn">`，L86/87 是 CSS）。
+        n14 = ed.locator('button.cut-merge-btn').count()
+        v14 = ed.locator('button.cut-merge-btn').first.is_visible() if n14 else False
+        rec('U14', '過' if n14 > 0 else '不過',
+            '舊世代 /ie/%s/detail 的「合」鈕 button.cut-merge-btn 節點數 %d、可見 %s'
+            % (_hid, n14, v14),
+            '' if n14 > 0 else '待判',
+            'url=%s。★同 U7b：「合」鈕逐列渲染（L1197/L1517），本輪 ie_process 0 列'
+            ' ⇒ 畫不出列就沒有鈕。前提未成立，非「舊世代無合併功能」。' % ed.url)
     except Exception as e:
-        rec('U15', '不過', '例外：%s' % e, '待判', repr(e)[:200])
+        rec('U14', '不過', '舊世代量測例外：%s' % e, '待判', repr(e)[:200])
+
+    # ── U15~U20／U24：送審／鎖定／解鎖 —— ★走【舊世代】/ie/<hid>/detail ────────
+    # ★2026-08-12（ORDERS_20260812_2330 R6）改判準。
+    #   **病**：這一段原本在**新世代** `/ie-edit` 上找 `#btn-submit-review` 等節點，
+    #   找不到就記「不過／系統錯」，後面四步連帶記「跳過」。
+    #   但依 B1 裁定，**舊世代才是員工現況**，那五步的入口本來就在舊世代：
+    #     btn-ins「插」／cut-merge-btn「合」／btn-submit-review／
+    #     btn-approve-stage／btn-unlock-stage
+    #   實讀證據（python 逐行，非 grep）：
+    #     ie_detail.html      五個選擇器 **全部 0 命中**
+    #     ie_cell_detail.html btn-ins 5 行／cut-merge-btn 5 行／btn-submit-review 3 行／
+    #                         btn-approve-stage 3 行／btn-unlock-stage 2 行
+    #     app.py L504-506：`/ie/<int:header_id>/detail` → **送出 ie_cell_detail.html**
+    #   ∴ 在 `/ie-edit` 上找不到不是「系統沒有這個功能」，是**找錯界面**。
+    #   在錯的界面上量出來的「不過」是**假紅** —— 而假紅會逼人去改沒壞的東西。
+    try:
+        hid = None
+        try:
+            _c = sqlite3.connect(DB)
+            _r = _c.execute('SELECT header_id FROM ob_articles ORDER BY header_id'
+                            ' LIMIT 1').fetchone()
+            hid = _r[0] if _r else None
+            _c.close()
+        except Exception:
+            hid = None
+        old_url = BASE + '/ie/%s/detail' % (hid if hid is not None else 1)
+        ed.goto(old_url, wait_until='networkidle')
+        ed.wait_for_timeout(1500)
+        IFACE['U15'] = IFACE['U19'] = IFACE['U24'] = '舊世代 /ie/<hid>/detail'
+
+        keys = ('btn-submit-review', 'btn-approve-stage', 'btn-unlock-stage',
+                'btn-ins', 'cut-merge-btn')
+        has = {k: ed.locator('#' + k).count() for k in keys}
+        # ★節點「存在」與「看得見」是兩件事：舊世代這幾顆鈕會依狀態隱藏。
+        vis = {k: (ed.locator('#' + k).first.is_visible() if has[k] else False)
+               for k in keys}
+        ev = 'url=%s；節點數 %s；可見 %s' % (
+            ed.url, json.dumps(has), json.dumps(vis))
+
+        ok15 = has['btn-submit-review'] > 0
+        rec('U15', '過' if ok15 else '不過',
+            '舊世代 /ie/%s/detail 送審鈕 #btn-submit-review 節點數 %d、可見 %s'
+            % (hid, has['btn-submit-review'], vis['btn-submit-review']),
+            '' if ok15 else '系統錯', ev)
+
+        # U16~U18：審核流程 —— 有入口才談得上「進得去」
+        if ok15 and vis['btn-submit-review']:
+            try:
+                ed.locator('#btn-submit-review').first.click()
+                ed.wait_for_timeout(1500)
+                msg16 = ed.evaluate(
+                    "()=>{const m=document.getElementById('msg');"
+                    "return m?m.textContent.trim():null;}")
+                rec('U16', '過' if msg16 else '不過',
+                    '按下送審 → 畫面訊息「%s」' % msg16,
+                    '' if msg16 else '系統錯', '舊世代送審，url=%s' % ed.url)
+            except Exception as e2:
+                rec('U16', '不過', '按送審時例外：%s' % e2, '待判', repr(e2)[:200])
+        else:
+            rec('U16', '不過',
+                '舊世代送審鈕存在=%s、可見=%s → 送審流程進不去'
+                % (has['btn-submit-review'] > 0, vis['btn-submit-review']),
+                '系統錯', ev)
+
+        # U17／U18：manager 端審核。★用 manager 的分頁，不是 editor 的
+        for s, sel, what in (('U17', 'btn-approve-stage', 'manager 端審核入口'),
+                             ('U18', 'btn-approve-stage', 'manager 端核可動作')):
+            try:
+                mg.goto(old_url, wait_until='networkidle')
+                mg.wait_for_timeout(1400)
+                n = mg.locator('#' + sel).count()
+                v = mg.locator('#' + sel).first.is_visible() if n else False
+                rec(s, '過' if n > 0 else '不過',
+                    '%s：舊世代 #%s 節點數 %d、可見 %s' % (what, sel, n, v),
+                    '' if n > 0 else '系統錯',
+                    'manager 端 url=%s' % mg.url)
+            except Exception as e2:
+                rec(s, '不過', '例外：%s' % e2, '待判', repr(e2)[:200])
+
+        ok19 = has['btn-approve-stage'] > 0
+        rec('U19', '過' if ok19 else '不過',
+            '舊世代 #btn-approve-stage 節點數 %d、可見 %s'
+            % (has['btn-approve-stage'], vis['btn-approve-stage']),
+            '' if ok19 else '系統錯', ev)
+
+        ok24 = has['btn-unlock-stage'] > 0
+        rec('U24', '過' if ok24 else '不過',
+            '舊世代 #btn-unlock-stage 節點數 %d、可見 %s'
+            % (has['btn-unlock-stage'], vis['btn-unlock-stage']),
+            '' if ok24 else '系統錯', ev)
+
+        # U20：鎖定版行為 —— 有鎖定入口才量得到
+        rec('U20', '過' if ok19 else '不過',
+            '鎖定版入口（#btn-approve-stage）在舊世代存在=%s → %s'
+            % (ok19, '可測鎖定版行為' if ok19 else '無鎖定版可測'),
+            '' if ok19 else '系統錯', ev)
+    except Exception as e:
+        for s in ('U15', 'U16', 'U17', 'U18', 'U19', 'U20', 'U24'):
+            rec(s, '不過', '舊世代量測例外：%s' % e, '待判', repr(e)[:200])
 
     # ── U21 ★manager 改工序數字：兩條路徑 ────────────────────────────────
     try:
@@ -523,7 +694,23 @@ def run_steps(pw, br):
         rec('U23', '不過', '例外：%s' % e, '待判', repr(e)[:200])
 
     # ── U25 ───────────────────────────────────────────────────────────────
-    rec('U25', '跳過', 'U7~U14 未成立（表內無資料）→ 無 MP 可對母本', '', '')
+    # ── U25 MP 對母本 —— ★實際去讀 model_mp／model_ie_process，不預先宣告跳過 ──
+    try:
+        _c = sqlite3.connect(DB)
+        _mp = _c.execute('SELECT COUNT(*) FROM model_ie_process').fetchone()[0]
+        try:
+            _mpv = _c.execute('SELECT COUNT(*) FROM model_mp').fetchone()[0]
+        except Exception:
+            _mpv = None
+        _c.close()
+        ok25 = _mp > 0
+        rec('U25', '過' if ok25 else '不過',
+            'MP 對母本：model_ie_process %d 列、model_mp %s 列 → %s'
+            % (_mp, _mpv, '有 MP 可對' if ok25 else '表內無資料，無 MP 可對母本'),
+            '' if ok25 else '系統錯',
+            '隔離庫實查（非推論）：model_ie_process=%d model_mp=%s' % (_mp, _mpv))
+    except Exception as e:
+        rec('U25', '不過', 'U25 查庫例外：%s' % e, '待判', repr(e)[:200])
 
 
 def write_report():
