@@ -141,6 +141,13 @@ async function loadAll(){
 // 固定鈕依角色顯示：F-030 只留四個，其中「新增鞋型」是 manager 的（F-028）。
 function applyRoleUI(){
   $('btn-new-shoe').style.display = CAN_MANAGE()? '':'none';
+  // ★U22 修（2026-08-12）：viewer 不得看到「產能導出」鈕。
+  //   B-2 格 26／必紅 #6（Jim 2026-08-10 裁定，理由逐字：「viewer 只能在畫面上看，**帶不走**」）。
+  //   ★F-013②：❌ 的意思是**畫面上看不到那個入口**，不是「點了被擋」——
+  //     先前只靠後端 `/api/ie/export/capacity` 的 403 擋，鈕照樣渲染 → UAT U22 實測判不過。
+  //   ★用 `CAN_EDIT()`（admin/manager/data_entry）而不是 `CAN_MANAGE()`：
+  //     B-2 格 26「產能導出」是 admin ✅ manager ✅ editor ✅ viewer ❌ —— editor 要留著。
+  const ex=$('btn-export'); if(ex) ex.style.display = CAN_EDIT()? '':'none';
 }
 function isMine(b){ return (b.header_ids||[]).some(h=>MINE.has(h)); }
 

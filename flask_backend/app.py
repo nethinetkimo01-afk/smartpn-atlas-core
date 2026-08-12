@@ -808,6 +808,17 @@ def ie_cell_save():
     except (TypeError, ValueError):
         return _bad('cell_id 需為有效整數')
     d['cell_id'] = cell_id
+    # ★★U23 修（中樞 2026-08-12 裁定）：**權限檢查一律排在存在性檢查之前**。
+    #   病（UAT U23 實得）：原順序是「先查 `get_header_id_by_process` → 查無回 **404**」，
+    #   權限檢查排在它後面 → `read_only` 打**不存在**的 id 得 404、打**存在**的 id 得 403。
+    #   **這個 404/403 的差異本身就是一支存在性探測器**：無權限的帳號可以逐一試 id，
+    #   用回應碼把「哪些工序格存在」掃出來（資訊洩漏）。
+    #   ★角色閘用 `_require_ie_editor()`（admin/data_entry，manager 403）—— 它**不需要 hid**，
+    #     所以擺得到存在性檢查前面。分派範圍仍由下方 `_can_edit_ie(hid)` 負責（要 hid，只能在後面）。
+    #   ∴ 兩段式：先「你這個角色根本不能改」→ 403；再「這一格存不存在」→ 404；
+    #     最後「這一格有沒有派給你」→ 403。
+    err = _require_ie_editor()
+    if err: return err
     hid = db.get_header_id_by_process(cell_id)
     if hid is None:
         return _nf('工序格不存在')
@@ -2335,6 +2346,11 @@ def bianche_lean_hc_post():
 
 @app.route('/api/bianche/export', methods=['GET'])
 def bianche_export_xlsx():
+    # ★補閘（中樞 2026-08-12 裁：與 `/api/ie/export/<id>`、`/api/ds04/export` 同一類）：
+    #   原**零角色判斷** → 任何已登入帳號（含 read_only／viewer）可把整份編制表匯出帶走，
+    #   違反 B-2 格 27「Excel 匯出 viewer ❌」。
+    err = _require_manager()
+    if err: return err
     if not HAS_XLSX:
         return jsonify({'ok': False, 'error': 'openpyxl not installed'}), 500
     month = request.args.get('month', '2026-06')
