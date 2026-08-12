@@ -19,7 +19,7 @@
            font-size:14px; color:#fff; }
   .b-success{background:var(--ok);} .b-failed{background:var(--bad);}
   .b-noop{background:var(--noop);} .b-skipped{background:var(--wait);} .b-none{background:var(--mut);}
-  .b-running{background:var(--run);} .b-key{background:var(--bad);}
+  .b-key{background:var(--bad);}   /* ★.b-running 隨 doUpdate 一併移除（2026-08-12）：唯一用處是「更新中…」徽章 */
   .big { font-size: 15px; margin: 14px 0 6px; }
   .kv { display:grid; grid-template-columns: 120px 1fr; gap:6px 14px; font-size:13px; margin-top:12px; }
   .kv .k { color:var(--mut); }
@@ -37,9 +37,7 @@
   .btn { display:inline-block; border:0; border-radius:9px; padding:11px 20px; font-size:15px;
          font-weight:700; color:#fff; background:var(--ok); cursor:pointer; }
   .btn[disabled]{ background:#9aa5b1; cursor:default; }
-  .spin { display:inline-block; width:14px; height:14px; border:2px solid #fff; border-top-color:transparent;
-          border-radius:50%; margin-right:8px; vertical-align:-2px; animation:sp .8s linear infinite; }
-  @keyframes sp { to { transform: rotate(360deg); } }
+  /* ★.spin / @keyframes sp 隨 doUpdate 一併移除（2026-08-12）：唯一用處是「觸發更新中…」轉圈 */
   .steps { margin:10px 0 0; padding-left:20px; font-size:13px; line-height:1.7; }
   .steps code { background:#eef2f7; padding:1px 6px; border-radius:5px; font-size:12px; }
   .keybox { border:1px solid #f3c9c9; background:#fdf3f3; border-radius:10px; padding:14px 16px; margin-top:12px; }
@@ -51,12 +49,9 @@
   <h1>系統更新 · 自檢</h1>
   <div class="sub">★A 包已移除「立即更新」按鈕（避免誤觸）。更新改由自包裹更新包執行；本頁只顯示狀態。員工與主管皆可查看。<span class="refresh" onclick="load()">↻ 重新整理</span></div>
 
-  <!-- 更新控制 + 即時狀態 -->
-  <div class="card">
-    <span id="updHint" class="muted" style="margin-left:12px;font-size:13px"></span>
-    <div id="updStatus" style="margin-top:14px"></div>
-  </div>
-
+  <!-- ★整張「更新控制 + 即時狀態」卡片移除（2026-08-12）：#updHint 全站 0 個寫入者、
+       #updStatus 的唯一寫入者是已移除的 setStatus() → 這張卡永遠是空白的。
+       留著空容器比刪掉更糟：下一棒會以為那裡本來該有東西而去找「為什麼沒顯示」。 -->
   <div class="card" id="latest">
     <div class="muted">載入中…</div>
   </div>
@@ -95,79 +90,18 @@ function keyStepsHtml(L){
   '</div>';
 }
 
-let POLL = null;
-function setStatus(html){ document.getElementById('updStatus').innerHTML = html; }
-function stopPoll(){ if(POLL){ clearInterval(POLL); POLL=null; } }
-
-async function doUpdate(){
-  const btn = document.getElementById('btnUpd');
-  stopPoll();
-  btn.disabled = true;
-  setStatus('<span class="badge b-running"><span class="spin"></span>觸發更新中…</span>');
-  let d;
-  try {
-    const res = await fetch('/api/system/update', {method:'POST', credentials:'same-origin'});
-    d = await res.json();
-  } catch(e){
-    setStatus('<span class="badge b-failed">觸發失敗</span><div class="detail">'+esc(e.message)+'</div>');
-    btn.disabled = false; return;
-  }
-  if(!d.ok){
-    // 觸發不成（多半＝排程未註冊）——明講，不靜默
-    setStatus('<span class="badge b-failed">無法觸發更新</span><div class="detail">'+
-      esc(d.error||'未知錯誤')+'</div>');
-    btn.disabled = false; return;
-  }
-  // 已觸發 → 輪詢 selfcheck 等新結果（latest.time 變新即完成）
-  const prevTime = d.prev_time || '';
-  setStatus('<span class="badge b-running"><span class="spin"></span>更新中…（排程執行同一條安全鏈，約數十秒）</span>');
-  let tries = 0;
-  POLL = setInterval(async () => {
-    tries++;
-    let s;
-    try { s = await (await fetch('/api/system/selfcheck',{credentials:'same-origin'})).json(); }
-    catch(e){ return; }
-    const L = s && s.latest;
-    if(L && L.time && L.time !== prevTime){
-      stopPoll(); btn.disabled = false;
-      renderResult(L);
-      load();  // 同步刷新下方 latest/history 卡
-    } else if(tries >= 40){  // ~40×3s = 2 分鐘上限
-      stopPoll(); btn.disabled = false;
-      setStatus('<span class="badge b-skipped">尚無新結果</span>'+
-        '<div class="detail">已觸發排程但 2 分鐘內未見新結果。可能：排程需 ie5 已登入才會跑，或仍在執行。'+
-        '請按「↻ 重新整理」查看，或稍後再看下方紀錄。</div>');
-    }
-  }, 3000);
-}
-
-// 把一筆 selfcheck 結果渲染成使用者看得懂的狀態
-function renderResult(L){
-  const r = L.result;
-  if(isKeyLost(L)){
-    setStatus('<span class="badge b-key">🔑 鑰匙失效（這次沒更新到）</span>'+keyStepsHtml(L));
-    return;
-  }
-  if(r==='success'){
-    setStatus('<span class="badge b-success">已更新到 '+esc(L.new_commit||L.local_commit||'新版')+'</span>'+
-      '<div class="detail">'+esc(L.detail||'')+'</div>'+
-      '<div class="muted" style="margin-top:8px">服務重啟中，數秒後自動重新整理…</div>');
-    setTimeout(()=>location.reload(), 5000);
-    return;
-  }
-  if(r==='no-op'){
-    setStatus('<span class="badge b-noop">已是最新（未更新）</span><div class="detail">'+esc(L.detail||'')+'</div>');
-    return;
-  }
-  if(r==='skipped'){
-    setStatus('<span class="badge b-skipped">等待中樞核可</span><div class="detail">'+esc(L.detail||'')+'</div>');
-    return;
-  }
-  // failed（非鑰匙）：已退回、指紋不變
-  setStatus('<span class="badge b-failed">更新失敗，已自動退回'+(L.rolled_back?'（現場資料指紋不變）':'')+'</span>'+
-    '<div class="detail">'+esc(L.detail||'')+'</div>');
-}
-
+// ★死碼移除（2026-08-12）：A 包已移除「立即更新」按鈕（見頁頂 .sub 說明），
+//   本頁只顯示狀態、不觸發更新。隨之整棵子樹沒有任何呼叫點，全部刪除：
+//     doUpdate()      ── 唯一入口是已不存在的 #btnUpd；`document.getElementById('btnUpd')`
+//                        回 null，下一行 `btn.disabled = true` 會擲 TypeError。
+//                        目前沒有東西呼叫它所以炸不到，但這條路徑一旦被接回就是立即當掉。
+//     renderResult()  ── 唯一呼叫點在 doUpdate 的輪詢回呼裡。
+//     setStatus()     ── 唯一呼叫點在 doUpdate 與 renderResult。
+//     POLL / stopPoll() ── 只服務 doUpdate 的輪詢。
+//   連帶：`<div id="updStatus">` 是 setStatus 的唯一寫入目標，已一併移除（留著就是一個
+//   永遠空白的容器，下一棒會以為那裡本來該有東西）。
+//   ★保留 isKeyLost()／keyStepsHtml()／esc()／cls()／LABEL：下方 latest／history 卡
+//     （load() 這條活路徑）仍在用。
 async function load(){
   let d;
   try {

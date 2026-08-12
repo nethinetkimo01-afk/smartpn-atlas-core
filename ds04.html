@@ -461,8 +461,18 @@ function render(rows) {
           </div>
           <div class="model-body">
             <table><thead>
+              <!-- ★D-25 群組表頭：colspan 總和**必須等於下一列的 th 數（10）**。
+                   原本是 3+2+3+1=9 —— 少一格 → 整排左移一欄 → 畫面上「小時排量」的表頭
+                   是灰底寫著「衍生欄（自動計算，鎖）」，底下的格子卻是 `cell-src` 淡黃可填。
+                   ★這正是 D-25 要防的形狀：同一欄，表頭說鎖死、格子說可填，而**錯位是安靜的**
+                   （沒有任何東西會報錯，只是每一欄的分類標籤都指到隔壁欄）。
+                   分組依據取自 tbody 逐格的 class（見下方 cell-src／cell-drv）：
+                     源頭 4 ＝ ART／訂單號／數量／小時排量(cell-src)
+                     衍生 2 ＝ 完成時數(cell-drv)／累積完成時數(cell-drv)
+                     其他 3 ＝ 交期／預計完成日／外包鞋面
+                     空   1 ＝ 操作 -->
               <tr class="grp-hdr">
-                <th colspan="3" class="grp-src">源頭欄（人填／匯入）</th>
+                <th colspan="4" class="grp-src">源頭欄（人填／匯入）</th>
                 <th colspan="2" class="grp-drv">衍生欄（自動計算，鎖）</th>
                 <th colspan="3" class="grp-src">其他（唯讀）</th>
                 <th></th>

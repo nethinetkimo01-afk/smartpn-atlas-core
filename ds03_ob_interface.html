@@ -1156,7 +1156,6 @@ async function initAuth(){
 async function checkVersionStatus(){
   const btn = document.getElementById('btn-update');
   if(!btn) return;   // A包已移除更新鈕（Jim 令）——元素不在就什麼都不做
-  if(!btn) return;
   try{
     const r = await fetch('/api/system/version_status');
     const d = await r.json();

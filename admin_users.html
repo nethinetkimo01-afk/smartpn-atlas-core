@@ -321,20 +321,50 @@ function showMsg(type, text) {
   setTimeout(() => { el.className = 'msg'; }, 4000);
 }
 
-let _MY_ROLE = 'admin';
+// ★fail-closed（2026-08-12）：預設 null ＝「還不知道你是誰」＝**最小權限**。
+//   原本預設 'admin' 且 catch{} 靜默 —— 失敗方向是**放寬**：/api/me 掛掉、回非 JSON、
+//   或整段擲例外時，_MY_ROLE 就停在 'admin'，「admin」選項留在下拉裡。
+//   ★同一 codebase 的其餘頁全是 fail-closed（ie_list.html 預設 read_only、
+//     bianche.html/ie_cell_detail.html 的 CAN_EDIT 預設 false、eolr_settings.html
+//     catch 也設 false）——這一頁是唯一的反例，改成一致。
+//   ★這一層只是畫面收斂：真正擋提權的是後端 /api/users POST/PUT 的
+//     `me.role != 'admin' and role == 'admin' → 403`（不靠畫面，也不該靠）。
+let _MY_ROLE = null;
 
 async function initAdminAuth() {
+  // 先收斂再查：拿到明確的 admin 才把「管理員」選項放回去。
+  // 順序刻意如此 —— 「查完再收斂」在 await 期間會有一段可選 admin 的空窗。
+  const adminOpt = document.querySelector('#f-role option[value="admin"]');
+  if (adminOpt) adminOpt.remove();
   try {
     const r = await fetch('/api/me');
     const d = await r.json();
-    if (d.ok && d.user) {
+    if (d.ok && d.user && d.user.role) {
       _MY_ROLE = d.user.role;
-      if (_MY_ROLE === 'manager') {
-        const adminOpt = document.querySelector('#f-role option[value="admin"]');
-        if (adminOpt) adminOpt.remove();
+      if (_MY_ROLE === 'admin' && adminOpt) {
+        // ★插回**原位（第一個）**，不是 appendChild —— append 會讓「管理員」跑到選單最後，
+        //   等於 admin 看到的選單順序跟 manager 不一樣（同一份 UI 兩種長相）。
+        const sel = document.getElementById('f-role');
+        sel.insertBefore(adminOpt, sel.firstElementChild);
       }
+    } else {
+      authDegraded('伺服器未回傳身分（/api/me 無 user）');
     }
-  } catch {}
+  } catch (e) {
+    // ★不得靜默：catch{} 會讓「權限判定失敗」看起來跟「你不是 admin」一模一樣。
+    authDegraded(e && e.message ? e.message : String(e));
+  }
+}
+
+// 權限判定失敗 → 明講，且**不自動消失**（showMsg 4 秒後會清掉，那對這種狀態等於靜默）。
+function authDegraded(why) {
+  const el = document.getElementById('msg');
+  if (el) {
+    el.className = 'msg err';
+    el.textContent = '⚠ 無法確認你的角色（' + why + '）——'
+      + '已收斂為最小權限：不提供「管理員」角色選項。請重新整理或重新登入。';
+  }
+  console.error('[initAdminAuth] 權限判定失敗，已 fail-closed：', why);
 }
 
 loadUsers();

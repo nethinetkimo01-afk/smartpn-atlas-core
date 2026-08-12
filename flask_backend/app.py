@@ -2361,6 +2361,18 @@ def bianche_export_xlsx():
 @app.route('/api/bianche/import_manual', methods=['POST'])
 def bianche_import_manual():
     """Import xlsx: only read 協理給/編制/本月編制 columns."""
+    # ★補閘（2026-08-12）：本端點原**零角色判斷**，只有全域 before_request(_require_login)
+    #   擋未登入 → 任何已登入帳號（含 read_only，含 ALLOC_USERS 那組分派帳號）都能
+    #   覆寫任意月份的編制表人力數字。
+    #   判定依據是**對照組**，不是感覺：寫同一批資料的三支手填端點全部是 _require_manager
+    #     - /api/bianche/model_manual (POST)  → set_bianche_model_manual
+    #     - /api/bianche/lean_hc      (POST)  → set_bianche_lean_hc
+    #     - /api/bianche/dept_hc      (POST)  → set_bianche_dept_hc
+    #   而本端點下面正好就呼叫這同三支（見 CSA/OCS/RB/QC 迴圈）→ xlsx 這條路把 manager
+    #   閘整個繞過去了。★不需繞過畫面：bianche.html 的匯入 <input type=file> 無條件渲染、
+    #   不受該頁 _CAN_EDIT 管，唯讀帳號用滑鼠就做得到。
+    err = _require_manager()
+    if err: return err
     if not HAS_XLSX:
         return jsonify({'ok': False, 'error': 'openpyxl not installed'}), 500
     if 'file' not in request.files:

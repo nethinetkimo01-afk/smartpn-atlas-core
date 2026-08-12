@@ -6742,6 +6742,8 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 | **J-09** | **製令的排序基準**（`unit-mapping-j05` 批）：`說明表` O 欄「實際累積」是**逐筆累加**的，順序決定每張單的完成日期。說明表是**人工列序**，非欄位可推 → 請 Jim 說明排序依據（交期？訂單號？投產序？） | **不阻塞**：J-05 推導鏈本身已驗證（給定順序即可算對，6/6）。**只有順序來源未定** |
 | **J-07** | **月份是否該 scope 訂單？**（B6 實測，2026-07-17）<br>`ds04_orders` **無 month 欄** → 查一個**從未匯入的月份**（`2098-05`）**回了同一批訂單**，卻配**預設 eolr 120**（該鞋型本月設的是 60）+ **零勾選** → **數字看起來完全正常，但沒有一個是對的**（＝R12 明文示警的形狀）。<br>**不逕判 bug**：與決策①「全表覆蓋＝當期唯一快照」的讀法**相容**，**兩種讀法都說得通** → 屬業務真相。<br>→ **請 Jim 裁**：① 訂單應**按月存**（則需加 month 欄 + 匯入時落月份）；② **全表覆蓋＝只有當期**（則查他月應**回空或明確報錯**，而非靜默回本月資料配 fallback eolr）| **不阻塞**；B6 已據實記為 B4b 紅，未自行改邏輯 |
 | **J-10** | **同一 ART 同一條線，同時有外包與非外包的訂單時，該分列還是取 MAX？**（A2 批實得，2026-07-31）<br>真資料實得：同一 `(lean, ART)` 底下 `is_outsource_upper` **不一致的組數 ＝ 22**（全庫 1454 列未刪訂單，其中 70 列標外包）。<br>現行以 `MAX(is_outsource_upper)` 收斂成一個值 → 那 22 組**整組被當成外包**，而外包 upper 的裁斷/針車人力算 0 → **看起來完全正常，但有一部分本廠要做的量被算成 0 人**。<br>**A2 沿用 MAX 不動**（保守預設，D-31）：改成「依外包分列」會讓同一顆 ART 出現在同一條線的**兩列**，而下游 `_mv()`／`p_ext` 是**逐 ART 加總移出量**（`database.py:5176`／`5625`）→ **重複計算**。<br>→ **請 Jim 裁**：① 同 ART 同線本來就可能一部分外包一部分自製（則要分列，且下游逐 ART 加總要一起改）；② 外包是 ART 層級屬性、訂單層級的差異是資料錯誤（則該在匯入時 fail-loud 擋下，而不是靜默取 MAX）| **不阻塞**：A2 已據實記錄且**未擅自改口徑**；下游重複計算風險已量化，改法待裁 |
+| **J-11** | **「manager 不改工序數字」要不要涵蓋第二條寫入路徑？**（B-2 矩陣裁定實得，2026-08-12）<br>Jim 2026-08-12 裁定「manager 不能改 IE 工序數字」，並指 `_can_edit_ie`／`_require_editor` 為**正確實作、不修**。該句成立，但**IE 工序數字有兩條寫入路徑，這兩個閘只管得到第一條**：<br>① `ie_cell_detail.html`(`/ie/<id>/detail`) → `/api/ie/cell/*`、`/api/ie/stages/<id>` POST → `_can_edit_ie` → **manager 403**（`app.py` L241-242 明寫「manager 無法編輯 IE 工序資料」）<br>② **`ie_model_edit.html`(`/ie-edit`) → `/api/model/<id>/ie_row` PUT(L2691)／`ie_rows` POST(L2727)／`ie_row` DELETE(L2752) → `_require_editplus`（L162-167，manager **在白名單內**）＋ `_require_model_assigned`（L187-188 對非 data_entry **直接 return None**）→ manager 通過**；畫面層 `ie_model_edit.html` L1272 `READONLY = !me.user \|\| me.user.role==='read_only'` 也只擋 read_only → **manager 拿到完整編輯 UI 且真的寫得進 DB**。<br>→ **請 Jim 裁**：① 路徑②也要擋 manager（則三支端點改閘 ＋ `READONLY` 加 manager ＋ 補紅向，屬②類程式碼變更）；② 不擋（則 B-2 格 11/13/14/17 的 ❌ 必須註明「僅限 `/ie/<id>/detail` 路徑」，否則矩陣對不上實際做得到的事）| **不阻塞**：B-2 四格已依裁定改為 ❌ 並記錄原值（第五節）；**未擅自改任何程式碼**（裁定明文不修）。缺口已寫入 `00_HANDOFF/B-2_權限矩陣.md` §5-4 |
+| **J-12** | **B-2 格 28「Excel 匯入」manager ✅ 與實作衝突**（同上批實得，2026-08-12）<br>矩陣格 28 標 manager **✅**，但 IE 側匯入端點 `/api/ie/import/apply`（`app.py` L1004）走的是 `_can_edit_ie` → **manager 實際被擋 403**。<br>→ **請 Jim 裁**：① 矩陣錯（則格 28 的 manager 改 ❌）；② 格 28 指的是**別的匯入口**（`/api/ds04/import`、`/api/bianche/import_manual` 等編制表側匯入，那幾支是 `_require_manager` → manager 確實可以）→ 則格 28 要**拆成兩格**分別標示。| **不阻塞**：本批未動格 28 |
 | J-06 | ~~「C/S/A 相同」的 C/S/A 指什麼~~ | ✅ **已結案，不必問**：`01.2024` R22 Jim 自己標的欄頭 ＝ **Cut / Stitching / Assembly**（＝裁斷/針車/成型）。證據見上「J-04 FOB 挖掘」段 |
 
 ## 給新 session 的三個提醒（都是實測踩過的）
@@ -6893,6 +6895,104 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 2. 排 `PENDING_RELEASE`（②，待中樞放行 merge main + 決定 release 推進時機）。
 3. ★連動：D-48 夜更在真 129 尚未實證過一次（ie5 憑證在場為推定）。今晚 `2a4dea3`（HOTFIX-下拉全空）
    自動到位與否＝D-48 首次實證，明早以「機台欄能否選」為判；若未到位，備雙擊包快路（廠內任一人可執行）。
+
+---
+
+# FIX-0812-四項修正（分支 `mp-on-model-fill`，2026-08-12）
+
+**批目標**：把 8/12 唯讀稽查抓到的四項落地並逐項紅向 ——
+① `/api/bianche/import_manual` 補 `_require_manager`（🔴 資安缺口）
+② `ds04.html` 群組表頭 colspan 3→4（D-25 欄分類錯位）
+③ `admin_users.html` 權限判定改 fail-closed
+④ 死碼移除（`selfcheck.html` doUpdate 子樹、`ds03_ob_interface.html` 重複 return）
+**分流**＝②（動 `flask_backend/app.py` 與四支 HTML）→ **merge main／release 推進排 `PENDING_RELEASE`，本批未自行執行。**
+
+## ★ 檔案 SHA256（改後；本批所有行號一律以此組 SHA 為準）
+
+| 檔 | SHA256（改後） |
+|---|---|
+| `flask_backend/app.py` | `5272b5442152fe8858f8af57e2ce2675f3706c6d064afcd4cf8143f5a3194c27` |
+| `flask_backend/database.py` | `43f16a0b017d11c237d942d8d261d7826e787bef820e9a27c0c1f5de244de3af`（**未改**） |
+| `ds04.html` | `6d3e3a4a7b0faa423e2475c51b465cf25f97d4687e78aef95f127f6b3146022b` |
+| `admin_users.html` | `0e2f13d5b4bef7b17a4da2aa2213209d8665ee9f848c3fb2e8bbffb68cf338b9` |
+| `selfcheck.html` | `841d2d4d9ffd0755bc27b79eab445f761a0c987020aae084d5ed8b188c7c8f0c` |
+| `ds03_ob_interface.html` | `20ab14d36cf0b7e49d398965fe8253aa72b94bb41005e2a50436259b198642e3` |
+| `ie_model_edit.html` | `ce9b55a848e3fb1eabed5be4ea0f993dc09843ef7d6c31495a46693e3df42449`（**未改**） |
+| `ie_cell_detail.html` | `0b7461c0c2ae6092c64a73d137bfed248071799afdbd87b65aa2d6d77bb74ddd`（**未改**） |
+| `00_HANDOFF/B-2_權限矩陣.md` | `26e988d1cd03c0e0edaed029070f4d050b3f792e85b277cf6e80611be86340dd` |
+| `test_fix0812_four.py`（新） | `8552cb5410b140ae641f65d6b3cebc9488ae922138a989994ea3ec4bfb9d73d2` |
+
+★**稽查起手的 app.py 快照是 `ecb522bb…`（工作樹較 HEAD 多 17 行），本批動工時已變成
+`155fb179…`（＝HEAD `e06006e` 原樣）** —— 另一 session 在期間把 8/12 補的三處閘
+（`/admin`、`/api/ds02/upload`、`/api/ds01/upload`）**還原掉了**。本批**未自行復原**（不在交辦範圍）
+→ 見下方「順帶抓到、本批未修」。
+
+## 各項綠紅（`python test_fix0812_four.py` 實跑，**28 綠 / 0 紅**，含逐項紅向）
+
+| 項 | 綠向斷言 | 實得 | 綠紅 |
+|---|---|---|---|
+| F1-a | `read_only` 打 `/api/bianche/import_manual` → 403 | HTTP **403**「需要管理員或主管權限」 | 🟢 |
+| F1-b | **對照組** `manager` 打同一支 → 不是 403 | HTTP **200** `{"ok":true,"updated_csa":1}` | 🟢 |
+| F2-a | 群組 colspan 總和 == 欄數 | 總和 **10** ＝ 欄名列 **10** ＝ tbody **10** | 🟢 |
+| F2-b | 逐欄語意：`cell-src`↔`grp-src`、`cell-drv`↔`grp-drv` | 語意違規 **0** | 🟢 |
+| F3-a | `/api/me` 掛掉 → 無 admin 選項 **且** `#msg` 明講失敗 | admin 選項 **0** 個、選單 3 個、`#msg`＝「⚠ 無法確認你的角色（Failed to fetch）…已收斂為最小權限」 | 🟢 |
+| F3-b | admin 正常登入 → admin 選項在且**仍在第一位** | 1 個、`options[0].value=='admin'` | 🟢 |
+| F4-a | `selfcheck.html` 死碼子樹清空 | 殘留 **0** | 🟢 |
+| F4-b | `ds03` 重複 return 只剩 1 次 | **1** 次 | 🟢 |
+
+## ★ 紅向實證（抽掉→必紅→還原→綠，**每一條都跑過**）
+
+| 突變 | 抽掉什麼 | 抽掉後實得 | 該條轉紅？ |
+|---|---|---|---|
+| R-F1 | `import_manual` 的 `_require_manager()` | `read_only` → **HTTP 200 `{"ok":true,"updated_csa":1,"updated_dept":0}`** ← **唯讀帳號真的把資料寫進 DB** | ✅ 轉紅 |
+| R-F2 | colspan 4→3 | 總和 **9** vs 欄數 10；語意違規 **2**：`小時排量(第4欄) tbody=cell-src 但表頭群組=「衍生欄（自動計算，鎖）」`、`累積完成時數(第6欄) tbody=cell-drv 但表頭群組=「其他（唯讀）」` | ✅ 轉紅 |
+| R-F3 | 改回 `_MY_ROLE='admin'` + `catch{}` | `/api/me` 掛掉時 admin 選項 **1 個**、`#msg` **空字串**（＝靜默） | ✅ 轉紅 |
+| R-F4a | 把 `doUpdate` 貼回去 | 殘留 5 項（`function doUpdate`／`btnUpd`／`updStatus`／`function setStatus`／`function stopPoll`） | ✅ 轉紅 |
+| R-F4b | 把重複 return 貼回去 | `if(!btn) return;` 出現 **2** 次 | ✅ 轉紅 |
+| 還原後複驗 | — | 四項全部回綠 | ✅ |
+
+★**本批被自己的斷言抓到兩次（據實記錄，不是事後美化）**：
+1. **假紅**：F4-a 第一版把「死碼移除的理由註解」當成殘留死碼判紅
+   （HTML 註解續行不以 `<!--` 開頭 → 過濾器沒濾掉）。**修的是斷言（改成掃碼不掃註解），不是修正本身。**
+2. **紅錯地方**：R-F1 第一版的突變錨點
+   （`err = _require_manager()\n if err: return err\n if not HAS_XLSX:`）在 `app.py` 裡**命中 2 次**，
+   `replace(...,1)` 換掉的是 `/api/ds04/import`，import_manual 的閘原封不動 →
+   跑出「抽掉閘之後 `read_only` 仍得 403」的紅。
+   ★**那條紅是真紅但指錯對象**：若當時當成「修正沒生效」去改 `app.py`，就會改壞一支沒問題的端點。
+   → 錨點改唯一 ＋ `mutate()` 加**唯一性斷言**（命中 ≠ 1 即擲例外，不准靠「第 1 次命中」猜）。
+
+## ★ 順帶抓到、本批未修（避免夾帶）
+
+1. **另一 session 還原掉 8/12 補的三處閘**：`/admin`（L1337，原 `_require_manager`）、
+   `/api/ds02/upload`（L1345）、`/api/ds01/upload` —— 現況**全部無角色閘**，
+   任何已登入帳號（含 `read_only`）可覆寫 `ds01`/`ds02` 主檔。**本批未自行復原**（不在交辦範圍）
+   → **請中樞裁：是刻意回退還是誤刪？** 若是誤刪 → 排 `PENDING_RELEASE` 補回並補紅向。
+2. **`grep` 會靜默跳過 `ie_model_edit.html`**：該檔含 **4 個 NUL 位元組**（L316／L323，
+   刻意當快照鍵分隔符）→ `grep` 判為 binary 直接不掃。
+   **任何用 `grep` 掃全站 HTML 得出的結論，在這一支上從未被檢查過。**
+   本批以 python 實讀補驗（該檔 `dblclick`／`contextmenu` 確為 0 命中，結論成立），
+   但**判準本身有洞** → 後續掃描一律改用非 grep 工具。
+3. **B-2 權限矩陣與實作的缺口** → 已進 `JIM_QUESTIONS` **J-11／J-12**（見該段）。
+
+## ★ 未驗項（據實記錄，不弱化判準）
+
+- **`/api/bianche/import_manual` 的 `alloc_user` 攻擊面未實測**：全域
+  `before_request` 放行 `session['alloc_user'] in ALLOC_USERS`，該組帳號**無 `sys_users` 記錄**
+  → `_auth_user()` 回 None → `_require_manager()` 應回 403。**推論成立但未跑過**
+  （需種 `ALLOC_USERS` 帳號的 fixture）。→ 排 `PENDING_RELEASE` 補測。
+- **三閘門（`data_leak_gate` / `hub_gate` / `breaker_gate`）本批未跑** —— 未 push，故未到 push 前關卡。
+
+## branch + commit
+
+- 分支 `mp-on-model-fill`；**未 merge main、未推 release、未碰 129、未碰 5000**（②類，排 `PENDING_RELEASE`）。
+
+## 下一步
+
+1. `hub_audit.py --batch FIX-0812-四項修正` 全票制稽核。
+2. **`DUMP_按鈕與入口.csv` 以四種入口寫法重跑**（`addEventListener` / 行內 `on*` /
+   `元素.onclick` 屬性指派 / `<form onsubmit>` / `<label><input type=file onchange>`）——
+   **本批尚未執行**，以 python 實讀（不得用 grep，理由見上）。
+3. 等 J-11／J-12 裁定後再動 B-2 格 11/13/14/17 的路徑註記與格 28。
 
 ---
 
