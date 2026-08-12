@@ -37,6 +37,7 @@ import importlib.util
 import os
 import re
 import shutil
+import socket
 import urllib.parse
 import subprocess
 import sys
@@ -128,8 +129,14 @@ ALLOWED = {'.git', 'STATUS.md'} | set(MIRRORED) | set(MIRRORED_PENDING)
 # ★2026-08-11（Jim 裁定）：原七行**一字未動、順序未改**，只在**最後**追加一行
 #   `上次執行的ORDERS` —— 中樞讀 STATUS 時要知道「這份狀態對應到哪一顆 ORDERS」，
 #   否則它無法分辨「指令還沒被執行」與「執行過了但沒效果」。
+# ★2026-08-12（ORDERS_20260812_2230 R1-3）：同樣**只在最後追加**一行 `心跳`。
+#   為什麼 `心跳` 不能就用 `更新時間` 頂替：`更新時間` 是「這份狀態的內容寫於何時」，
+#   看守要問的是另一個問題 ——「**那台機器最後一次還有在動是什麼時候**」。
+#   兩者平常同值，但正是**不同值的時候**才有用：內容沒進展（更新時間不動）
+#   而心跳仍在跳 ＝ 活著只是沒事做；心跳停了 ＝ 死了。工單原話：
+#   「沒有心跳 = 死了，不是正常」。∴ 它必須是獨立一行，不能靠別的欄位推論。
 FIELDS = ['更新時間', '現在在跑', '進度', '上一項實得', '⛔紅燈', '下一項', '待裁事項',
-          '上次執行的ORDERS']
+          '上次執行的ORDERS', '心跳']
 
 
 def run(args, cwd, check=True):
@@ -251,6 +258,10 @@ def main():
     ap.add_argument('--pending', required=True, help='待裁事項（沒有就寫「無」）')
     ap.add_argument('--orders-sha', default='(未經 ORDERS 觸發)',
                     help='本輪對應的 ORDERS commit sha；非 ORDERS 觸發時保持預設')
+    ap.add_argument('--heartbeat', default=None,
+                    help='心跳時間，預設＝現在（看守用來判斷「還活著沒」）')
+    ap.add_argument('--no-git', action='store_true',
+                    help='寫入資料中心的 STATUS.md 後就停：不 add／不 commit／不 push')
     ap.add_argument('--msg', default=None, help='commit message，預設用「現在在跑」')
     ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
@@ -268,6 +279,8 @@ def main():
         '下一項': a.nxt,
         '待裁事項': a.pending,
         '上次執行的ORDERS': a.orders_sha,
+        '心跳': (a.heartbeat or now.strftime('%Y-%m-%d %H:%M:%S %z'))
+                + f'（機器 {socket.gethostname()}，最後活動時間）',
     }
     text = build_status(vals)
 
@@ -318,11 +331,68 @@ def main():
     #   本支只負責 `STATUS.md`（上面已 copyfile 過去），其餘檔直接在資料中心編輯。
     mirrored_now = []
 
-    # ★鐵則①複驗：status repo 只准有這兩個檔（＋.git）。仍是「只放狀態與地基，不含程式碼」。
+    # ★鐵則①複驗。2026-08-12 改判準（ORDERS_20260812_2230 R1-3）：
+    #   **病**：原判準是「名字不在 `ALLOWED` 就中止」，而 `ALLOWED` 由
+    #   `git ls-tree HEAD` 算出。但工單／規格書現在是經 **Google Drive** 落地的，
+    #   永遠是 untracked ⇒ 永遠不在 `ALLOWED` ⇒ **每一次推 STATUS 都當場中止**。
+    #   實得本輪：ORDERS_20260812_2230.md、SPEC_停止條件與自動化架構.md、
+    #   SPEC_每步機械完成條件.md、11部_0-8補完_20260812.md 全被判成「不該有的檔」。
+    #   （L83 那行註解記過同一種病：「12 個檔就是這樣卡住所有人推 STATUS」——
+    #     改成產生式只治好了手維清單，沒治好「來源不是 git」這件事。）
+    #   **判準本身沒有壞，是它問錯問題**：鐵則①要守的是
+    #   「這個**公開** repo 裡不含程式碼」，不是「目錄裡只准有 git 認得的名字」。
+    #   ∴ 改成問真正該問的：
+    #     ① git **忽略**的（`_s2_run/` 等）—— 不可能被 commit，不看。
+    #     ② 狀態文件（.md/.csv）—— 本來就該在，放行。
+    #     ③ 其餘（.py/.js/.sql/.html/.json/.db…）—— **這才是違規**，中止。
+    #   這是不變式（依副檔名機械判定），不是名單快照，∴ 中樞再直推幾份 .md 都不會腐爛。
+    STATE_EXT = {'.md', '.csv'}
+    CODE_EXT = {'.py', '.js', '.sql', '.html', '.json', '.db', '.bat', '.ps1'}
     actual = sorted(n for n in os.listdir(STATUS_REPO) if n != '.git')
-    strays = [n for n in actual if n not in ALLOWED]
+
+    # ★`ALLOWED` 裝的是 `git ls-tree -r` 的**完整路徑**（`tools/s2/s2_fill.py`），
+    #   而 `actual` 是 `os.listdir` 的**頂層名**（`tools`）—— 兩邊型別根本對不上，
+    #   ∴ 任何「有追蹤但在子目錄裡」的東西都會被誤判成 stray。取頂層分量才比得下去。
+    TRACKED_TOP = {n.replace('\\', '/').split('/')[0] for n in ALLOWED}
+
+    def _git_ignored(name):
+        rc = subprocess.run(['git', 'check-ignore', '-q', name], cwd=STATUS_REPO,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL).returncode
+        return rc == 0
+
+    # ── 已經被 commit 進公開 repo 的程式碼：**擋不掉了，但必須每輪吵** ──────
+    #   .gitignore 對**已追蹤**的檔完全無效 ⇒ 加 ignore 治不了它。
+    #   真正的處置（從公開 repo 移除 ＋ 視情況改寫歷史）屬②類，要 Jim 在場，
+    #   ∴ 這裡**不自行執行**，只保證它不會安靜地被忘掉。
+    #   ★為什麼不乾脆中止：中止並不會讓那些碼下架，只會讓 STATUS 永遠推不出去 ——
+    #     「自動化死掉」和「碼還在公開」變成兩個問題而不是一個。∴ 放行 ＋ 大聲講。
+    published_code = sorted(n for n in ALLOWED
+                            if os.path.splitext(n)[1].lower() in CODE_EXT)
+    if published_code:
+        print('⚠️ 鐵則①**既有違規**（非本批造成，屬②類待 Jim 裁）：'
+              f'公開 repo 內已追蹤 {len(published_code)} 個程式碼檔')
+        for n in published_code[:12]:
+            print(f'     - {n}')
+        if len(published_code) > 12:
+            print(f'     …另有 {len(published_code) - 12} 個')
+
+    # ── 還沒被 commit 的：這才是「擋得住」的，照擋 ─────────────────────
+    strays = []
+    for n in actual:
+        if n in TRACKED_TOP:
+            continue                      # 已追蹤：上面已列管，擋也擋不回來
+        if _git_ignored(n):
+            continue                      # git 不可能收它 ⇒ 沒有公開風險
+        if os.path.isfile(os.path.join(STATUS_REPO, n)) \
+                and os.path.splitext(n)[1].lower() in STATE_EXT:
+            continue                      # 中樞經 Drive 直推的狀態／規格文件
+        strays.append(n)
     if strays:
-        raise SystemExit(f'❌ status repo 出現不該有的檔（違反「只放狀態」）：{strays}')
+        raise SystemExit(
+            f'❌ status repo 出現**尚未追蹤的非狀態檔**（違反「只放狀態、不含程式碼」）：{strays}\n'
+            f'   —— 這是公開 repo，離被公開只差一次 `git add -A`。\n'
+            f'   要嘛移走，要嘛加進 {STATUS_REPO}\\.gitignore。')
     # ★這裡必須印**實際目錄內容**，不是 ALLOWED。
     #   先前印的是 `sorted(ALLOWED - {'.git'})` —— 而 ALLOWED 含 `MIRRORED_PENDING`，
     #   於是「已宣告但還沒交進來」的檔會被印成「status repo 內容」，
@@ -339,6 +409,22 @@ def main():
         rc = run_gate_on(STATUS_REPO)
         print(f'\n[dry-run] leak gate exit={rc}（未 commit、未 push）')
         return rc
+
+    if a.no_git:
+        # ★心跳專用（2026-08-12）。**檔案已經寫進資料中心了**，到此為止。
+        #   為什麼需要這個模式 —— 現況同時有三件事成立：
+        #     ① GitHub 帳號停權（403）⇒ push 一定失敗。
+        #     ② 待推範圍裡的 `.tmp.driveupload/*` 二進位 blob 被 leak gate 判為
+        #        含真實生產資料 ⇒ 三紅線③「leak-scan 非 0 → 全局停 push」。
+        #     ③ 送達通道其實是 **Google Drive 同步資料夾**，不是 git。
+        #   而原路徑在 gate 非 0 時會 `git reset --hard HEAD~1` ——
+        #   那會把**我們剛寫好的 STATUS.md 一起還原掉**，心跳反而消失。
+        #   ∴ 心跳走「只落檔、不碰 git」：符合三紅線（不 push），
+        #     又讓中樞經 Drive 讀得到。要 commit 是另一件事，不在心跳這條路上。
+        print('\n[--no-git] STATUS.md 已寫入資料中心（Drive 會同步）；'
+              '未 add／未 commit／未 push。')
+        print('           理由：GitHub 停權 ＋ 待推範圍 leak gate 非 0（三紅線③）。')
+        return 0
 
     run(['git', 'add', 'STATUS.md', *mirrored_now], STATUS_REPO)
     rc, _ = run(['git', 'diff', '--cached', '--quiet'], STATUS_REPO, check=False)

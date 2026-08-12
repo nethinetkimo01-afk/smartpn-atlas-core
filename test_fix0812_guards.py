@@ -203,10 +203,7 @@ MUT = {
            '    #   —— 原無任何 `_require_*`，read_only 可覆寫主檔。\n'
            '    err = _require_manager()\n    if err: return err\n',
            '    #   —— 原無任何 `_require_*`，read_only 可覆寫主檔。\n'),
-    # ★`_require_ie_editor()` 單獨當錨點會命中 **4** 次 —— 第 4 個是**函式定義**
-    #   `def _require_ie_editor():`（`()` 是 `():` 的子字串）。把定義換成 `_require_editplus()`
-    #   會直接把函式改名，紅向就變成「語法還在但東西沒了」的假象。∴ 帶 `err = ` 前綴限定為呼叫點。
-    'J11': (APP, 'err = _require_ie_editor()', 'err = _require_editplus()'),
+    # ★J11 不走這張表 —— 見下方 mutate_j11()（函式域限定，不靠全檔命中數）。
     'FRONT': (MODEL_EDIT,
               "READONLY = !me.user || !['admin','data_entry'].includes(me.user.role);",
               "READONLY = !me.user || me.user.role==='read_only';"),
@@ -225,6 +222,61 @@ def mutate(key, expect_n=1):
                            % (n, key, expect_n))
     wr(p, orig.replace(new, old))
     return orig, p
+
+
+# ══ J11 的突變：函式域限定 ═══════════════════════════════════════════════════
+# ★為什麼不用上面那張表（實得 2026-08-12）：
+#   原本靠「全檔 `err = _require_ie_editor()` 恰好命中 3 次」當錨點。U23 修正
+#   （403 先於 404）在 `/api/ie/cell/save` 補了**第 4 個**呼叫點（app.py L820），
+#   命中數 3→4 → `mutate()` 直接 RuntimeError，**整支測試在紅向段炸掉，
+#   連前面已經跑綠的 30 幾項都拿不到 report()**（看起來像整組壞了，其實產品沒問題）。
+#   「3」從來就不是判準 —— 判準是「**這三支端點各自有一道閘**」。
+#   全檔計數是**快照**，別處一加閘就腐爛；函式域計數是**不變式**。
+# ∴ 逐函式限定：每支函式域內必須**恰好 1 個**呼叫點（多或少都當紅），
+#   別處再加幾道閘都不影響本條。
+J11_FUNCS = ('api_model_ie_row', 'api_model_ie_rows_batch', 'api_model_ie_row_delete')
+J11_CALL = 'err = _require_ie_editor()'
+J11_CALL_OLD = 'err = _require_editplus()'
+
+
+def _func_span(text, name):
+    """回 (start, end)：`def <name>(` 行首 → 下一個頂層 `@app.route`／`def ` 之前。
+
+    ★`(` 不可省：少了它 `api_model_ie_row` 會同時吃到 `api_model_ie_row_delete`。
+    """
+    key = '\ndef %s(' % name
+    i = text.find(key)
+    if i < 0:
+        raise RuntimeError('找不到函式 %s —— 端點被改名或刪了，本條失效' % name)
+    s = i + 1
+    e = len(text)
+    for nxt in ('\n@app.route', '\ndef '):
+        k = text.find(nxt, s + 1)
+        if 0 <= k < e:
+            e = k
+    return s, e
+
+
+def mutate_j11():
+    """把三支端點的 `_require_ie_editor` 換回 `_require_editplus`（白名單含 manager）。
+
+    ★不是換成不存在的名字 —— 那會變成 NameError→500，「非 403」是**炸出來的**，
+      證不了「閘鬆掉會放 manager 進來」。`_require_editplus` 真的存在（app.py L162），
+      所以這個突變是**回到 J-11 修正前的真實行為**。
+    """
+    orig = rd(APP)
+    call, old = nl(J11_CALL, orig), nl(J11_CALL_OLD, orig)
+    out = orig
+    for fn in J11_FUNCS:
+        s, e = _func_span(out, fn)
+        seg = out[s:e]
+        n = seg.count(call)
+        if n != 1:
+            raise RuntimeError('函式 %s 域內 `%s` 命中 %d 次，預期恰好 1'
+                               % (fn, J11_CALL, n))
+        out = out[:s] + seg.replace(call, old) + out[e:]
+    wr(APP, out)
+    return orig, APP
 
 
 MID = None
@@ -305,8 +357,8 @@ def main():
             s3b.stop()
         finally:
             wr(p, orig)
-        # J11（三支一起換回 _require_editplus）
-        orig, p = mutate('J11', expect_n=3)
+        # J11（三支一起換回 _require_editplus；函式域限定，見 mutate_j11）
+        orig, p = mutate_j11()
         try:
             s4 = Server(dbp); ck('R-J11 前提：server 起得來', s4.start())
             _pre, a2, b2, d2 = probe_J11(s4.base, MID, '紅J11')
