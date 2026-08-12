@@ -6989,10 +6989,38 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 ## 下一步
 
 1. `hub_audit.py --batch FIX-0812-四項修正` 全票制稽核。
-2. **`DUMP_按鈕與入口.csv` 以四種入口寫法重跑**（`addEventListener` / 行內 `on*` /
-   `元素.onclick` 屬性指派 / `<form onsubmit>` / `<label><input type=file onchange>`）——
-   **本批尚未執行**，以 python 實讀（不得用 grep，理由見上）。
+2. ~~`DUMP_按鈕與入口.csv` 重跑~~ → ✅ **已完成**（見下段）。
 3. 等 J-11／J-12 裁定後再動 B-2 格 11/13/14/17 的路徑註記與格 28。
+
+## ★ `DUMP_按鈕與入口.csv`（產生式，`python dump_entries.py` 當場重生）
+
+| 檔 | SHA256 |
+|---|---|
+| `dump_entries.py`（新） | `05331a0fd9cf12a20dd71363712df3e5da9418c078137c325473d975a05f53e6` |
+| `00_HANDOFF/DUMP_按鈕與入口.csv`（新） | `c583ca231d8bc78f1c10b279449e5444f8b938577b9b8a18b3c3088854416a44` |
+
+**23 支 HTML／23 條路由，入口總數 395**（路由↔檔名由 `app.py` 當場解析，非手抄）。
+**以 python 逐行實讀，未用 grep** —— `ie_model_edit.html` 含 4 個 NUL，grep 會靜默跳過。
+
+| 入口寫法 | 數量 |
+|---|---:|
+| `addEventListener` | 31 |
+| 行內 `on*` 屬性 | 355 |
+| **`元素.onclick = …` 屬性指派** | **2** |
+| **`<form onsubmit>`** | **3** |
+| **`<label><input type=file onchange>`** | **4** |
+
+★**「只掃 A+B 會漏掉什麼」的實得（這才是這張表存在的理由）**：
+
+| 檔 | 漏掉數 | 漏掉的是什麼 |
+|---|---:|---|
+| **`login.html`** | **1（＝全部）** | ★★ 只掃 A+B → **這頁變成 0 個入口**。唯一入口是 L31 `<form onsubmit="doLogin(event)">`（`#btnLogin` 是 `type=submit`，無 onclick）|
+| `import_admin.html` | 4 | L79／L99 `<form onsubmit="uploadFile(event,'ds02'\|'ds01')">` ＋ L81／L101 兩個 `<input type=file>`（**無 onchange**，由 form 提交帶出）|
+| `bianche.html` | 2 | **L103 `<input type=file onchange="importXlsx(this)">` ← 即本批 F1 那個 🔴 資安缺口的入口** ＋ L127 `uploadDs04(this)` |
+| `ie_matrix.html` | 2 | L208 `td.onclick = () => window.open('/ie/'+row.header_id,'_blank')`、L213 `td.onclick = () => openDetail(...)` —— 該頁**全部**點擊入口都是屬性指派 |
+
+★∴ 先前「行內 `ondblclick` 全站 0 命中」這類以 grep 得出的結論，
+**判準本身涵蓋不到 C／D／E 三種寫法，且完全掃不到 `ie_model_edit.html`**。本表取代之。
 
 ---
 
