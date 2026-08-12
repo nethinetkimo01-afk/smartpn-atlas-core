@@ -329,8 +329,25 @@ AtlasI18n.onChange(function(){
   applyStaticText();
   if(SHEET){ renderGrid(SHEET); restoreInputs(snap); recalc(); }
 });
-async function setSeg(s){ SEG=s; await load(); }
-async function setEolr(e){ EOLR=e; await load(); }
+// ★★C-016（2026-08-12）：切段／切 EOLR 要把 URL 同步更新。
+//   病（UAT U10 追根因時抓到）：先前只改頁內變數 `SEG`／`EOLR`，**URL 一動不動** →
+//   使用者切到針車段按 F5，會依舊 URL 用 `segment=cutting` 重載，**被丟回裁斷段**、
+//   失去所在位置；而且畫面上完全看不出為什麼。
+//   ★這也曾把一次 UAT 判成假的「系統錯」：F5 後讀不到值，其實是**讀錯段**
+//     （那張表根本沒被畫出來），不是值不見了。
+// ★用 `replaceState` **不是** `pushState`：切段是「換檢視」不是「換頁」——
+//   用 pushState 會讓每切一次就多一筆歷史，使用者按上一頁得按七、八次才回得到列表。
+//   replaceState 之後：F5 停在當前段；按上一頁 → 回**列表**（不是回裁斷段）。
+function _syncUrl(){
+  try{
+    const u=new URL(location.href);
+    u.searchParams.set('segment', SEG);
+    u.searchParams.set('eolr', String(EOLR));
+    history.replaceState(null, '', u.toString());
+  }catch(e){ /* 舊瀏覽器沒有 URL/History → 靜默略過，不影響既有行為 */ }
+}
+async function setSeg(s){ SEG=s; _syncUrl(); await load(); }
+async function setEolr(e){ EOLR=e; _syncUrl(); await load(); }
 
 async function load(){
   renderTabs();
