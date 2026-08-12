@@ -166,6 +166,34 @@ def _require_editplus():
         return jsonify({'ok': False, 'error': '需要編輯以上權限'}), 403
     return None
 
+def _require_ie_editor():
+    """**IE 工序數字**的寫入權：`admin` / `data_entry`。**manager 一律擋**。
+
+    ★Jim 2026-08-12 裁定（J-11）：「**manager 不能改 IE 工序數字**」——
+      裁的是**那件事**，不是「不能走某一條路徑」。
+    ★病（J-11 實得，非紙上）：同一件事有**兩條寫入路徑**，先前只有一條擋得住 ——
+      - 路徑①：`/ie/<id>/detail` → `/api/ie/cell/*`、`/api/ie/stages/<id>` POST
+        → `_can_edit_ie()` L241-242 → manager **403**
+      - 路徑②：`/ie-edit` → `/api/model/<id>/ie_row` PUT／`ie_rows` POST／`ie_row` DELETE
+        → 原掛 `_require_editplus()`，而它的白名單**含 manager** → **manager 寫得進去**。
+      ∴ 「manager 不能改」在 API 層根本不成立，只是剛好沒人走那條路。
+    ★錯誤訊息**與 `_can_edit_ie()` 用同一句**（`manager 無法編輯 IE 工序資料`）——
+      兩條路徑對使用者必須是同一個說法，不然同一個人在兩頁會看到兩種理由（D-42）。
+    ★**只管角色，不管分派**：分派仍由 `_require_model_assigned()` 負責，維持家族
+      「角色閘 + 分派閘」兩段式寫法，不把兩件事併成一個函式。
+    ★為什麼不直接用 `_require_editor()`：那支的角色集雖然剛好也是 {admin, data_entry}，
+      但它的語意與訊息是**送審**（「需要編輯員或管理員權限（送審）」）。
+      拿送審的閘去守編輯，會讓使用者按儲存卻收到送審的錯誤 —— 訊息說謊比沒訊息更糟。
+    """
+    u = _auth_user()
+    if not u:
+        return jsonify({'ok': False, 'error': '請先登入'}), 401
+    if u['role'] == 'manager':
+        return jsonify({'ok': False, 'error': 'manager 無法編輯 IE 工序資料'}), 403
+    if u['role'] not in ('admin', 'data_entry'):
+        return jsonify({'ok': False, 'error': '需要編輯以上權限'}), 403
+    return None
+
 def _require_model_assigned(model_id):
     """★F-032 後端閘：編輯者**只能編輯派給自己的** Model。
 
@@ -1334,8 +1362,17 @@ def get_epph():
 
 # ── Import Admin ──────────────────────────────────────────────────────────────
 
+# ── 資料匯入後台（manager/admin 限定；editor/read_only → 403） ────────────────
+#   ★補閘（2026-08-12，中樞指示收回後重排）：本頁原是 `/admin*` 家族裡**唯一沒有頁面級閘**
+#     的一頁（`/admin/users`、`/admin/equipment-types` 皆 `_require_manager`，
+#     `/admin/recalc-cutting` 是 `_require_admin`）。
+#   ★取 `_require_manager` 而非 `_require_admin` 的理由：本頁自己的寫入端點
+#     `import_corrections` 已是 `_require_manager`，同頁兩種級別會讓「進得去卻按不動」，
+#     不是更嚴而是更亂。
 @app.route('/admin')
 def admin_page():
+    err = _require_manager()
+    if err: return err
     return send_from_directory('..', 'import_admin.html')
 
 @app.route('/api/stats', methods=['GET'])
@@ -1344,6 +1381,13 @@ def get_stats():
 
 @app.route('/api/ds02/upload', methods=['POST'])
 def upload_ds02():
+    # ★補閘（2026-08-12，中樞指示收回後重排）：本端點原**無任何 `_require_*`**，
+    #   只有全域 `before_request(_require_login)` 擋未登入 → **任何已登入帳號（含 read_only）
+    #   都能覆寫 ds02_fob 主檔**（`db.import_ds02_records` 對既有 art 是 UPDATE，不是 append）。
+    #   ★對照組（判定依據，不是感覺）：同性質的 Excel 匯入 `/api/ds04/import` 一直是
+    #     `_require_manager`。同一件事（上傳 xlsx 覆寫主檔）不該兩條路兩種答案。
+    err = _require_manager()
+    if err: return err
     if 'file' not in request.files:
         return jsonify({'ok': False, 'error': 'No file uploaded'}), 400
     f = request.files['file']
@@ -1369,6 +1413,10 @@ def upload_ds02():
 
 @app.route('/api/ds01/upload', methods=['POST'])
 def upload_ds01():
+    # ★補閘（2026-08-12，中樞指示收回後重排）：理由與 `upload_ds02` 逐字相同
+    #   —— 原無任何 `_require_*`，read_only 可覆寫主檔。
+    err = _require_manager()
+    if err: return err
     if 'file' not in request.files:
         return jsonify({'ok': False, 'error': 'No file uploaded'}), 400
     f = request.files['file']
@@ -2695,14 +2743,17 @@ def api_model_ie_row(model_id):
     ★**沒有寫 MP 的路**：MP 是 `Σ(IE秒)÷(3600÷EOLR)` 算出來的衍生值。
       body 就算夾帶 `mp`／`theory_operators` 也**一律忽略**（不是靜默接受，是根本不讀）。
 
-    ★權限＝`_require_editplus`（data_entry/manager/admin，擋 read_only）。
+    ★權限＝`_require_ie_editor`（data_entry/admin；**manager 擋**，擋 read_only）。
       **這一條就是 A 包本身**：F-006「全系統只有兩處可人工輸入：①各製程明細表 ②部件勾選表」，
       本端點正是①的寫入口；F-028「編輯者可以編輯製程明細表（含新增/刪除道）」。
       原本掛 `_require_manager()` → **編輯者按儲存一律 403**，
       A 包定義「員工能正確輸入一份完整 IE 表」結構上不成立
       （C-007c 動線實測 E-8 實得：「沒有存進去：需要管理員或主管權限」）。
+    ★**J-11（Jim 2026-08-12 裁定）**：原為 `_require_editplus`，其白名單**含 manager**
+      → 「manager 不能改 IE 工序數字」在這條路徑上不成立（路徑①早已擋，路徑②沒擋）。
+      改掛 `_require_ie_editor`。**editor 不受影響**（仍 data_entry ✅ ＋ 分派閘照舊）。
     """
-    err = _require_editplus()
+    err = _require_ie_editor()
     if err: return err
     # ★F-032：角色對了還不夠，還要**這個 Model 有派給你**（見 `_require_model_assigned`）。
     err = _require_model_assigned(model_id)
@@ -2732,10 +2783,13 @@ def api_model_ie_rows_batch(model_id):
 
     ★為什麼要有這條：畫面原本是一道打一次 `PUT ie_row`＝**一道一個交易**，
       存到一半斷線 → 庫裡一半新一半舊，而員工只看到一句「沒有存進去」。
-    ★權限與單筆完全相同（`_require_editplus` ＋ `_require_model_assigned`）——
+    ★權限與單筆完全相同（`_require_ie_editor` ＋ `_require_model_assigned`）——
       新開一條寫入口卻放寬權限，等於把前面兩道閘白做了。
+    ★**J-11（Jim 2026-08-12 裁定）**：原為 `_require_editplus`（含 manager）→ 改
+      `_require_ie_editor`。**三支必須同時改**：只改單筆的話，manager 走整批存檔
+      照樣寫得進去（而畫面上按的就是同一顆「儲存」）。
     """
-    err = _require_editplus()
+    err = _require_ie_editor()
     if err: return err
     err = _require_model_assigned(model_id)
     if err: return err
@@ -2753,11 +2807,13 @@ def api_model_ie_rows_batch(model_id):
 def api_model_ie_row_delete(model_id):
     """刪掉某一道（F-028：編輯者可編輯製程明細表，**含新增/刪除道**）。
 
-    ★權限與 PUT 同為 `_require_editplus`——刪道是編輯者做得到的事，
+    ★權限與 PUT 同為 `_require_ie_editor`——刪道是編輯者做得到的事，
       不是 manager only（F-028 已更正 F-027）。
     ★C-007c Q5 補：原本 Model 層沒有刪道的路，D-57 的 CRUD 六件缺兩腿。
+    ★**J-11（Jim 2026-08-12 裁定）**：原為 `_require_editplus`（含 manager）→ 改
+      `_require_ie_editor`。刪道也是「改 IE 工序數字」——把一道刪掉，該段 MP 就變了。
     """
-    err = _require_editplus()
+    err = _require_ie_editor()
     if err: return err
     # ★F-032：刪道比改格更嚴重，同樣要驗分派（見 `_require_model_assigned`）。
     err = _require_model_assigned(model_id)

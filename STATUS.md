@@ -7024,6 +7024,105 @@ git show <ref>:flask_backend/migrate.py | grep -oE "'id':\s*'M0[0-9]{2}'"
 
 ---
 
+# FIX-0812b-補閘三處＋J-11＋J-12＋三語補倒（分支 `mp-on-model-fill`，2026-08-12）
+
+**批目標**：① 補回中樞先前指示收回的三處閘；② J-11 裁定落地（路徑②一起擋 manager）；
+③ J-12 裁定落地（B-2 格 28）；④ 規格書自檢卡住的三樣補倒成 `DUMP_三語與錯誤訊息.md`。
+**分流**＝②（動 `app.py` 與 `ie_model_edit.html`）→ merge main／release 排 `PENDING_RELEASE`，未自行執行。
+
+## ★ 檔案 SHA256（改後；本批行號一律以此組為準）
+
+| 檔 | SHA256 |
+|---|---|
+| `flask_backend/app.py` | `bd917b6d4ad619f720940e21c84e70eddfb986fb30fcb84d09f34224fc6d1e2d` |
+| `ie_model_edit.html` | `241ef865ef5e03e1b52696ecb17358d6d1d6ea3db93f29cfe11bb754dd4cf279` |
+| `00_HANDOFF/B-2_權限矩陣.md` | `b593a9d46d54e2196de441eccc849602346af498085ada35570f230dea89b03c` |
+| `00_HANDOFF/DUMP_三語與錯誤訊息.md`（新） | `f83409d2f02d1f4d5da1b567155f957405eaab5a0f5136d150b5270c0ee72e36` |
+| `dump_i18n_errors.py`（新） | `38439512456f5151fb18b450d91a623a80ce409102dafd2a3cf5fc56e581ed07` |
+| `test_fix0812_guards.py`（新） | `b2fabe4d9a8909156248f032c883a95fdf350c0737663a12e131c9b9656fb025` |
+| `atlas_i18n.js` | `ef91fb46c27781a9c96dc014b17e44fe868922180f830120f6f7744f945146e4`（**未改**） |
+| `ie_cell_detail.html` | `0b7461c0c2ae6092c64a73d137bfed248071799afdbd87b65aa2d6d77bb74ddd`（**未改**） |
+
+★**`DUMP_資安_8頁閘門查證.md` 查無** —— 本工作樹、`D:\smartpn-core-clean`、`git log --all`
+全無此檔，origin 因帳號停權無法查（`git fetch` → 403）。**patch 與紅向由本批自行重寫**，未等。
+
+## 各項綠紅（`python test_fix0812_guards.py` 實跑，**33 綠 / 0 紅**）
+
+| 項 | 端點／位置 | 綠向實得 | 綠紅 |
+|---|---|---|---|
+| G1 | `/admin`（L1337-1345） | `read_only`→**403**；對照 `manager`→**200** | 🟢 |
+| G2 | `/api/ds02/upload`（L1382-1390） | `read_only`→**403**；對照 `manager`→**200** | 🟢 |
+| G3 | `/api/ds01/upload`（L1414-1419） | `read_only`→**403**；對照 `manager`→**200** | 🟢 |
+| J11-a | `/api/model/<id>/ie_row` PUT(L2739)／`ie_rows` POST(L2778)／`ie_row` DELETE(L2806) | `manager`→**三支全 403**「manager 無法編輯 IE 工序資料」 | 🟢 |
+| J11-b | 同上（**對照組**） | `data_entry`（已分派）→**三支全 200** | 🟢 |
+| J11-c | `ie_model_edit.html` L1272 `READONLY` | `manager` 開 `/ie-edit` → 儲存鈕 `display:none`（**看不到**，F-013②） | 🟢 |
+| J11-d | 同上（**對照組**） | `data_entry` → 儲存鈕**看得到** | 🟢 |
+
+**修法**：新增 `_require_ie_editor()`（`app.py`，緊接 `_require_editplus` 之後），
+形狀與家族一致（`err = _require_X()` / `if err: return err`），
+**錯誤訊息與 `_can_edit_ie()` 用同一句**（兩條路徑對使用者同一個說法）。
+★**只換那三支**；其餘六支 `_require_editplus`（`ds03/save`、`ds03/delete`、`ds03/add_art`、
+`lookup/add`、`ie/add_art`、`model/<id>/add_art`）**一行未動**（已逐支列出複核）。
+★不用 `_require_editor()` 的理由寫在該函式 docstring：它的角色集雖同為 {admin,data_entry}，
+但語意與訊息是**送審**——拿送審的閘守編輯，使用者按儲存會收到送審的錯誤，**訊息說謊比沒訊息更糟**。
+
+## ★ 紅向實證（抽掉→必紅→還原→綠，每條都跑過）
+
+| 突變 | 抽掉後實得 | 轉紅 |
+|---|---|---|
+| R-G1 | `/admin`：`ro=200`（其餘兩處仍 403） | ✅ |
+| R-G2 | `ds02/upload`：`ro=200`；**對照 G1／G3 仍 403**（證是這一處，不是整台壞） | ✅ |
+| R-G3 | `ds01/upload`：`ro=200`；**對照 G1／G2 仍 403** | ✅ |
+| R-J11 | 換回 `_require_editplus` → **`manager` 三支全 200**（＝J-11 那個洞的活證據）；**對照 `data_entry` 仍全 200** | ✅ |
+| R-FRONT | `READONLY` 改回只擋 `read_only` → `manager` 儲存鈕 `True`（看得到）；對照 `data_entry` 仍 `True` | ✅ |
+| 還原後複驗 | 三處 403／J-11 三支 403／畫面 manager 看不到 —— 全回綠 | ✅ |
+
+★**本批被自己的斷言抓到兩次（據實記錄）**：
+1. G2 錨點是憑記憶拼的、與原文不符 → `mutate()` 當場擲例外（**沒有靜默略過**，這是刻意設計）。
+2. J11 錨點 `_require_ie_editor()` 命中 **4** 次 —— 第 4 個是**函式定義** `def _require_ie_editor():`
+   （`()` 是 `():` 的子字串）。若換下去會直接把函式改名，紅向就變成「語法還在但東西沒了」的假象。
+   → 改用 `err = _require_ie_editor()` 限定為呼叫點。
+
+## ★ `DUMP_三語與錯誤訊息.md`（產生式，`python dump_i18n_errors.py`）
+
+**三件的答案（含兩處據實更正）**：
+
+1. **4-1 完整 i18n 字典** —— `atlas_i18n.js` 三個結構：`var T` **198 條**（zh/en/vi **全滿，0 缺**）、
+   `var ZONE` **18 條**（key 本身就是 zh）、`var NAMES` 3 條。
+   ★**更正**：`ie_model_edit.html` L465-466 寫著「與 `ie_cell_detail` 走同一份語言表」——**與現況不符**。
+   實測 `ie_cell_detail.html` 的 `AtlasI18n` 出現次數 ＝ **0**，**連 `atlas_i18n.js` 都沒引入**。
+   它自成一套：`LANG` ＋ `applyLangUI()` ＋ 元素上的 `data-zh`／`data-vi`（全頁只 5 處），
+   且 **只支援 zh／vi** —— L473 `LANG = (_storedLang === 'en') ? 'zh' : _storedLang;`
+   註解逐字 `// ie_cell only supports ZH/VI`（選 en 會被**靜默降級**成 zh）。
+   → **「`ie_cell_detail.html` 的完整 i18n 字典」＝ 查無**（它沒有 key→三語對照表）。
+2. **4-2 196 個欄名** —— ★**「196」是誤讀，據實更正**：`IE_系統欄位清單.csv` 的 196 列
+   是**（分頁 × 分區 × 欄位）組合**，同一欄位在幾個分區出現就佔幾列。
+   去重後只有 **26 個相異系統欄名**（`standard_time`×18、`actual_operators`×20…）。
+   → **不存在「其餘 183 個欄名」**；那 183 是重複計數。26 個**全部**有三語來源
+   （`atlas_i18n.js` 的 `col.*` 30 條 ＋ `00_HANDOFF/欄位字典.csv` 46 條），**查無三語 ＝ 0**。
+   ★`ie_cell_detail.html` 的 `COL_LABELS` **13 條全部只有中文**；三語覆蓋層 `SEG_COL_LABELS` 只 **1** 條（STF 段）。
+   L1421 `lbl = COL_LABELS[col] || col;` → 字典沒有的欄，畫面**直接顯示原始 key**（如 `machine_speed`）。
+3. **4-3 錯誤訊息全集 285 條** —— **只有 4 條走 `AtlasI18n`（1.4%）**，其餘 281 條寫死。
+   ★**後端 `jsonify` 的 `error` 一律無三語**（後端沒有語言層，訊息直接落到畫面）——
+   **這是全站三語最大的缺口：操作失敗時看到的那一句，永遠是中文。**
+
+★本檔第一版產出過**三個假 🔴**（把 `col.`／`seg.`／`std.` 這種**動態組鍵前綴**
+（`AtlasI18n.t('col.'+c)`）誤報成缺字），已修產生器並在文件內註明。
+
+## ★ 未驗項（據實記錄）
+
+- **`ie_model_edit.html` 的 hdr1／hdr2 colspan 契約未實跑驗證**。契約 ＝
+  `hdr1 的 colspan 總和 == hdr2 的 th 數`（＝`SEQ_COL_COUNT + cols.length + posts.length*POST_SUB.length`）。
+  該表頭是**執行時組出來的**（`zoneTable()` L843-880），靜態解析驗不了，要真渲染才算數。
+  ds04 那一組同性質契約本輪已驗（並抓到少一格）→ 本項比照辦理，**排下一批**。
+- **`alloc_user` 對 `/api/bianche/import_manual` 的攻擊面**（前批未驗項）仍未補測。
+
+## branch + commit
+
+未 merge main、未推 release、未碰 129、未碰 5000。**push 仍失敗（GitHub 帳號停權 403）**，commit 留本地。
+
+---
+
 <!-- HANDOFF:BEGIN (generated by handoff.py — 產生式，禁手改；改了下次重生就沒了) -->
 
 # HANDOFF — 現場交接（D-28 的「器」；**本段由 `python handoff.py --write` 產生**）

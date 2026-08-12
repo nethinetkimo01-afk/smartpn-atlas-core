@@ -1269,7 +1269,13 @@ async function saveAll(){
   try{
     const me=await api('/api/me');
     $('who').textContent = me.user? ('· '+me.user.display_name+'（'+me.user.role+'）'):'';
-    READONLY = !me.user || me.user.role==='read_only';
+    // ★J-11（Jim 2026-08-12 裁定）：**manager 一併唯讀**。
+    //   裁的是「manager 不能改 IE 工序數字」——這一頁就是改工序數字的地方。
+    //   原本只擋 read_only → manager 拿到完整編輯 UI，按了儲存才被後端 403，
+    //   而 F-013②／F-015② 要的是**看不到可改入口**，不是「點了被擋」。
+    //   ★角色集刻意與後端 `_require_ie_editor()` 互為鏡像（admin/data_entry 可改）——
+    //     畫面與 API 兩邊必須是同一套判準，不然「畫面說可以、後端說不行」又會回來。
+    READONLY = !me.user || !['admin','data_entry'].includes(me.user.role);
     if(READONLY){
       $('btn-save').style.display='none';
       renderLegend();                       // ★唯讀那句話也在語言表裡（legend.readonly）
