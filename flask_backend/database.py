@@ -1533,7 +1533,12 @@ def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
         return {'imported': 0, 'reseq': 0, 'skipped_existing': False, 'source_header_id': src_hid,
                 'coerced': 0, 'unreadable': [], 'unreadable_n': 0}
     used = {}                       # (segment, zone) → 已占用的 seq 集合
-    ins_cols = ['model_id', 'eolr'] + cols
+    # ★G2-3：導進來的道也要有版本可掛（M038 的 `CHECK (stage_id IS NOT NULL)`）。
+    #   這個 Model 通常是**全新的**、一版都沒有 → `_model_ensure_stage` 當場建初版。
+    #   少了這行，「把第一個 ART 的內容導成 Model 的 IE 表本體」會整條路寫不進去 ——
+    #   而 editor 看到的一樣是一張空表（跟修復前的 0 列同一個畫面，卻是另一個病因）。
+    sid = _model_ensure_stage(conn, model_id, user)
+    ins_cols = ['model_id', 'eolr', 'stage_id'] + cols
     ph = ','.join('?' * (len(ins_cols) + 1))       # +1 ＝ updated_by
     n, reseq, coerced, unreadable = 0, 0, 0, []
     numcols = [c for c in IE_IMPORT_NUM_COLS if c in cols]
@@ -1564,7 +1569,8 @@ def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
         conn.execute(
             "INSERT INTO model_ie_process (%s,updated_by,updated_at) "
             "VALUES (%s,datetime('now'))" % (','.join(ins_cols), ph),
-            [model_id, eolr] + [d[c] for c in cols] + [user or 'system:F-064-first-art'])
+            [model_id, eolr, sid] + [d[c] for c in cols]
+            + [user or 'system:F-064-first-art'])
         n += 1
     # ★F-059：導入只寫得進來源 header 的那個 EOLR，另一版會是**整片空的**。
     #   而地基寫的是「兩份除實際人數外其餘完全相同」——∴ 導完就把源頭欄鏡過去。
@@ -1572,7 +1578,8 @@ def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
     mirrored = 0
     for (mseg, mzone), pool in used.items():
         for s in sorted(pool):
-            mirrored += _sync_sibling_eolr(conn, model_id, eolr, mseg, mzone, s, user)
+            mirrored += _sync_sibling_eolr(conn, model_id, eolr, mseg, mzone, s, user,
+                                           stage_id=sid)
     return {'imported': n, 'reseq': reseq, 'skipped_existing': False,
             'source_header_id': src_hid,          # 留痕：這份本體是從哪個 header 搬來的
             'mirrored_eolr': mirrored,            # 鏡到另一個 EOLR 的道數（F-059）
@@ -1700,7 +1707,7 @@ def user_is_assigned_model(model_id, user_id):
 SEG_LABEL_ZH = {'cutting': '裁斷', 'stitching': '針車', 'assembly': '成型', 'stf': 'STF'}
 
 
-def model_review_precheck(model_id, conn=None):
+def model_review_precheck(model_id, conn=None, stage_id=None):
     """送審前的**必填檢查** —— 回「**哪一格**沒填」的清單（劇本幕七 7-2）。
 
     ★判準不是「有沒有資料」，是「**這一道算不算得出標時**」：
@@ -1728,15 +1735,20 @@ def model_review_precheck(model_id, conn=None):
       **已登錄 `PENDING_RULINGS` PR-124 待中樞裁**（規格說四欄 vs 實作只有兩欄）。
 
     回 `(missing, warnings)`；`missing` 非空才擋送審。`warnings` 目前恆為空（保留欄位）。
+
+    ★`stage_id`（G2-3）：驗**哪一版**的必填。不限版的話，另存過的 Model
+      會拿舊版沒填完的那幾格來擋新版送審 —— 員工在畫面上明明每一格都填了，
+      卻被指名「第 N 道沒填」，而畫面上根本沒有那一道（它在別的版本裡）。
     """
     own = conn is None
     c = conn or get_conn()
     try:
+        sid = _model_active_stage(c, model_id, stage_id)
         # ★Q3：具名。`dict(r)` 會把整列攤成 dict，Q4 一 ALTER TABLE 就多塞鍵。
         rows = [dict(r) for r in c.execute(
             'SELECT ' + mip_sheet_select(c) + ' FROM model_ie_process '
-            'WHERE model_id=? ORDER BY segment, zone, seq, eolr',
-            (model_id,))]
+            'WHERE model_id=? AND stage_id=? ORDER BY segment, zone, seq, eolr',
+            (model_id, sid))]
     finally:
         if own:
             c.close()
@@ -3404,7 +3416,76 @@ ACTUAL_ONLY_COLS = (
 )
 
 
-def _sync_sibling_eolr(conn, model_id, eolr, segment, zone, seq, user=''):
+# ── ★G2-3：Model 路的「當前有效版本」（M038 之後每一列都屬於某一版）───────────
+#
+# ★口徑**與 header 路的 `_effective_stage_id()` 對齊**（D-42：同一個問題不得有兩種答案）：
+#     指定了 → 用指定的；否則 → 鎖定版(is_approved=1)；再否則 → 最新版(id 最大)。
+#   為什麼鎖定版排在最新版前面：鎖定版是下游編制表的取數來源（trusted source）。
+#   若照「一律最新」，editor 一按另存（新版是草稿），下游當場改吃**沒人審過的草稿** ——
+#   而且畫面不會有任何提示。header 路 2026-08 已經是這個口徑，兩條路不同步就是下一個坑。
+def _model_active_stage(conn, model_id, stage_id=None):
+    """回有效版本的 id；**指定了但那一版不屬於這個 Model → 回 None**（不退而求其次）。
+
+    ★指定錯了就回 None、由呼叫端擋下，不是安靜地改用別版：
+      「我以為在改 A 版，其實寫進了 B 版」是這整支功能最貴的失敗形狀。
+    """
+    if stage_id:
+        r = conn.execute('SELECT id FROM model_ie_stage WHERE id=? AND model_id=?',
+                         (stage_id, model_id)).fetchone()
+        return r[0] if r else None
+    r = conn.execute('SELECT id FROM model_ie_stage WHERE model_id=? '
+                     'ORDER BY COALESCE(is_approved,0) DESC, id DESC LIMIT 1',
+                     (model_id,)).fetchone()
+    return r[0] if r else None
+
+
+def _model_eff_stage_clause(a='model_ie_process'):
+    """聚合查詢用的相關子查詢：把 `model_ie_process` 限制在**該列自己那個 Model** 的有效版本。
+
+    ★**沒有這一條會怎樣**（不是理論風險，是 G2-2 直接造出來的形狀）：
+      另存一版 ＝ `model_ie_process` 從 N 列變 2N 列。`list_ie_models()` 是
+      **整張表一次撈**再分組加總的 → 列表頁每一個 MP 當場**翻倍**。
+      而翻倍是安靜的：沒有錯誤、沒有紅字，只是每個數字都變兩倍。
+    ★用相關子查詢（不是先查一次再帶參數）：一次查詢裡有很多個 model_id，
+      每一列要各自對到**自己 Model** 的有效版本。
+    """
+    return (f"{a}.stage_id = (SELECT s.id FROM model_ie_stage s "
+            f"WHERE s.model_id = {a}.model_id "
+            f"ORDER BY COALESCE(s.is_approved,0) DESC, s.id DESC LIMIT 1)")
+
+
+def _model_ensure_stage(conn, model_id, user=''):
+    """**寫入路**用：取有效版本；一版都沒有就當場建「初版」。**在呼叫端的交易裡做。**
+
+    ★為什麼非有這支不可：M038 給 `model_ie_process.stage_id` 釘了
+      `CHECK (stage_id IS NOT NULL)` —— 一個**還沒有任何版本**的 Model
+      （新建的 Model 就是這樣）第一次寫入時沒有 stage 可掛，寫入會**當場失敗**。
+      這支等於把 M038 對既有資料做的回填（每個 model 建一個「初版」）
+      延伸到「未來才出現的 Model」上，口徑一致。
+    """
+    sid = _model_active_stage(conn, model_id)
+    if sid:
+        return sid
+    conn.execute('INSERT INTO model_ie_stage (model_id, stage_name, is_approved, created_by) '
+                 "VALUES (?, '初版', 0, ?)", (model_id, user or 'system:G2-3'))
+    return conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+
+
+def _model_stage_or_error(conn, model_id, stage_id, user=''):
+    """寫入路的版本解析：帶了就驗、沒帶就取（必要時建）。回 `(sid, err)`。"""
+    if stage_id:
+        sid = _model_active_stage(conn, model_id, stage_id)
+        if not sid:
+            return None, {'ok': False,
+                          'error': '指定的版本不存在，或不屬於這個 Model（實得 stage_id=%r）'
+                                   % (stage_id,),
+                          'error_key': 'err.stage.notfound',
+                          'error_args': {'stage_id': stage_id}}
+        return sid, None
+    return _model_ensure_stage(conn, model_id, user), None
+
+
+def _sync_sibling_eolr(conn, model_id, eolr, segment, zone, seq, user='', stage_id=None):
     """把這一道的**源頭欄**同步到另一個 EOLR 的同一道（F-059）。
 
     ★為什麼要有這支（實得，非推論）：先前 `model_ie_process` 的鍵含 eolr，
@@ -3416,45 +3497,51 @@ def _sync_sibling_eolr(conn, model_id, eolr, segment, zone, seq, user=''):
     ★同步的是**源頭欄**，不是全部：`actual_operators` 與 `post_*_act` 一律不碰
       （F-076：兩種佈線各配一組實際人數）。
     ★對側不存在該道 → 建一列（結構要一致，否則「除實際人數外完全相同」就不成立）。
+    ★**G2-3：同步限定在同一版之內。** 不限的話，在新版改一格會把值同步到
+      **舊版的 120**（舊版的那一列同樣符合 model/eolr/seg/zone/seq）——
+      「改新版不動舊版」當場破功，而且只有切 EOLR 才看得出來。
+      `stage_id` 由呼叫端（`_ie_row_write`）給；`None` 代表沒有版本可掛，直接不同步。
     """
     other = EOLR_PAIR.get(int(eolr))
     if other is None:
         return 0
+    if not stage_id:
+        return 0
     cols = [r[1] for r in conn.execute('PRAGMA table_info(model_ie_process)')]
     KEYS = ('id', 'model_id', 'eolr', 'segment', 'zone', 'seq',
-            'updated_by', 'updated_at')
+            'stage_id', 'updated_by', 'updated_at')
     src_cols = [c for c in cols if c not in KEYS and c not in ACTUAL_ONLY_COLS]
     row = conn.execute(
         'SELECT %s FROM model_ie_process WHERE model_id=? AND eolr=? '
-        'AND segment=? AND zone=? AND seq=?'
+        'AND segment=? AND zone=? AND seq=? AND stage_id=?'
         % ','.join('"%s"' % c for c in src_cols),
-        (model_id, int(eolr), segment, zone, int(seq))).fetchone()
+        (model_id, int(eolr), segment, zone, int(seq), stage_id)).fetchone()
     if row is None:
         return 0
     vals = [row[c] for c in src_cols]
     tgt = conn.execute(
         'SELECT id FROM model_ie_process WHERE model_id=? AND eolr=? '
-        'AND segment=? AND zone=? AND seq=?',
-        (model_id, other, segment, zone, int(seq))).fetchone()
+        'AND segment=? AND zone=? AND seq=? AND stage_id=?',
+        (model_id, other, segment, zone, int(seq), stage_id)).fetchone()
     if tgt:
         conn.execute(
             'UPDATE model_ie_process SET %s, updated_by=?, updated_at=datetime(\'now\') '
             'WHERE id=?' % ','.join('"%s"=?' % c for c in src_cols),
             vals + [user or '', tgt['id']])
     else:
-        allc = ['model_id', 'eolr', 'segment', 'zone', 'seq'] + src_cols
+        allc = ['model_id', 'eolr', 'segment', 'zone', 'seq', 'stage_id'] + src_cols
         conn.execute(
             'INSERT INTO model_ie_process (%s,updated_by,updated_at) '
             'VALUES (%s,?,datetime(\'now\'))'
             % (','.join('"%s"' % c for c in allc), ','.join('?' * len(allc))),
-            [model_id, other, segment, zone, int(seq)] + vals + [user or ''])
+            [model_id, other, segment, zone, int(seq), stage_id] + vals + [user or ''])
     return 1
 
 
 def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
                         part_name=None, mat_cat=None, standard_time=None,
                         normal_time=None, allowance_pct=None, actual_operators=None,
-                        extra=None, user='', base_row_version=None):
+                        extra=None, user='', base_row_version=None, stage_id=None):
     """設「某 Model 某 EOLR 某段某分區某道」的**源頭欄**。
 
     源頭欄（可寫）：`normal_time`（正常時間）／`allowance_pct`（寬放%）／
@@ -3480,8 +3567,14 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
         _lk = _model_frozen_error(model_id, conn)
         if _lk:
             return _lk
+        # ★G2-3：先把「寫到哪一版」定下來。帶了就驗（不屬於這個 Model → 擋），
+        #   沒帶就取有效版本（一版都沒有 → 建初版，見 `_model_ensure_stage`）。
+        sid, serr = _model_stage_or_error(conn, model_id, stage_id, user)
+        if serr:
+            return serr
         bad = _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user,
-                            base_row_version=base_row_version, post_values=pvals)
+                            base_row_version=base_row_version, post_values=pvals,
+                            stage_id=sid)
         if bad:
             conn.rollback()
             return bad
@@ -3497,11 +3590,11 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
         #   呼叫端看不出多了什麼，也沒有任何測試會發現。
         got = conn.execute('SELECT ' + mip_sheet_select(conn) +
                            ' FROM model_ie_process WHERE model_id=? AND eolr=? '
-                           'AND segment=? AND zone=? AND seq=?',
-                           (model_id, e, seg, z, int(seq))).fetchone()
+                           'AND segment=? AND zone=? AND seq=? AND stage_id=?',
+                           (model_id, e, seg, z, int(seq), sid)).fetchone()
         d = ie_row_derive(dict(got), e, seg, z)
         out = {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
-               'zone': z, 'seq': int(seq)}
+               'zone': z, 'seq': int(seq), 'stage_id': sid}
         out.update({k: got[k] for k in got.keys()})
         out.update(d)
         return out
@@ -3621,7 +3714,7 @@ def ie_row_version(row):
 
 
 def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user,
-                  base_row_version=None, post_values=None):
+                  base_row_version=None, post_values=None, stage_id=None):
     """在**呼叫端給的交易**裡寫一道。**不 commit、不 close、不 rollback**。
 
     回 `None` ＝ 寫好了；回 `dict` ＝ 擋下（呼叫端負責 rollback 並把它當回應）。
@@ -3632,15 +3725,29 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
       「安靜地覆蓋掉同事剛存的東西」。∴ 擋下並**說得出是誰、什麼時候、現在的值是什麼**，
       不是只回「衝突」（F-026-4：說得出為什麼）。
       **不傳（None）＝ 沿用舊行為**（後到者覆蓋），既有呼叫端一個都不受影響。
+
+    ★`stage_id`（G2-3）：這一道要寫進**哪一版**。由呼叫端先用
+      `_model_stage_or_error()` 解析好再傳進來 —— 這裡不再自己解析，
+      因為整批存檔的 N 道**必須全部落在同一版**（每道各自解析的話，
+      中途剛好有人按了通過，前幾道與後幾道會分屬兩版，而那是安靜的）。
+    ★沒有 `stage_id` 就**不寫**：M038 的 `CHECK (stage_id IS NOT NULL)` 會擋，
+      但擋在 SQLite 層的訊息人看不懂 —— 在這裡先擋，說得出是哪一道。
     """
     seq = int(seq)
+    if not stage_id:
+        return {'ok': False,
+                'error': '這一道沒有指定版本（%s段／%s／第 %d 道）——'
+                         'Model 路每一列都必須屬於某一版' % (SEG_LABEL_ZH.get(seg, seg), z, seq),
+                'error_key': 'err.stage.missing',
+                'error_args': {'seg': SEG_LABEL_ZH.get(seg, seg), 'z': z, 'seq': seq}}
     # ★Q3：具名。版本戳只吃 `IE_ROW_VERSION_COLS`，但 `SELECT *` 會讓
     #   「未來新增的欄」也進到這一列 —— 戳本身不受影響，可是同一個 row 物件
     #   還會被下游拿去用，多出來的鍵一樣是安靜的。守衛斷言涵蓋關係。
     row = conn.execute('SELECT ' + mip_sheet_select(conn) +
                        ' FROM model_ie_process '
-                       'WHERE model_id=? AND eolr=? AND segment=? AND zone=? AND seq=?',
-                       (model_id, e, seg, z, seq)).fetchone()
+                       'WHERE model_id=? AND eolr=? AND segment=? AND zone=? AND seq=? '
+                       'AND stage_id=?',
+                       (model_id, e, seg, z, seq, stage_id)).fetchone()
     if base_row_version is not None:
         cur = ie_row_version(row) if row else None
         if cur != base_row_version:
@@ -3673,20 +3780,22 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
         conn.execute("UPDATE model_ie_process SET %s, updated_by=?, "
                      "updated_at=datetime('now') WHERE id=?" % ','.join(sets), args)
     else:
-        cols = ['model_id', 'eolr', 'segment', 'zone', 'seq', 'part_name', 'mat_cat'] + list(vals)
-        args = [model_id, e, seg, z, seq, part_name, mat_cat] + list(vals.values())
+        cols = (['model_id', 'eolr', 'segment', 'zone', 'seq', 'stage_id',
+                 'part_name', 'mat_cat'] + list(vals))
+        args = [model_id, e, seg, z, seq, stage_id, part_name, mat_cat] + list(vals.values())
         conn.execute("INSERT INTO model_ie_process (%s,updated_by,updated_at) "
                      "VALUES (%s,?,datetime('now'))"
                      % (','.join(cols), ','.join('?' * len(cols))), args + [user or ''])
     # ★F-059：源頭欄同步到另一個 EOLR（實際人數不同步）。
     #   放在同一個交易裡 —— 兩版分岔是「安靜的」，不能有一半成功的可能。
-    _sync_sibling_eolr(conn, model_id, e, seg, z, seq, user)
+    # ★G2-3：同步**限定同一版**，否則會把新版的值寫進舊版的孿生列。
+    _sync_sibling_eolr(conn, model_id, e, seg, z, seq, user, stage_id=stage_id)
     # ★★PR-125 之三：動態 post 值寫長表。**同一個交易**（跟本列一起成功或一起回滾）——
     #   分開寫會出現「道存了、post 沒存」的半套，而畫面看起來完全正常。
     if post_values:
         rid = conn.execute('SELECT id FROM model_ie_process WHERE model_id=? AND eolr=? '
-                           'AND segment=? AND zone=? AND seq=?',
-                           (model_id, e, seg, z, seq)).fetchone()
+                           'AND segment=? AND zone=? AND seq=? AND stage_id=?',
+                           (model_id, e, seg, z, seq, stage_id)).fetchone()
         if rid is None:
             return {'ok': False, 'error': '寫入後找不到該道（%s／%s／第 %d 道）' % (seg, z, seq)}
         for pv in post_values:
@@ -3706,7 +3815,7 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
     return None
 
 
-def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None):
+def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None, stage_id=None):
     """★**整批存檔：全部成功才落庫，任一道失敗整筆 rollback**（劇本幕七 7-5）。
 
     **為什麼非有這條不可**（實得，不是理論風險）：畫面 `ie_model_edit.html::save()`
@@ -3752,13 +3861,20 @@ def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None):
         if _lk:
             return _lk
         conn.execute('BEGIN')
+        # ★G2-3：**整批只解析一次版本**，所有道共用同一個 `sid`。
+        #   逐道各自解析的話，中途剛好有人按了通過／另存，前幾道與後幾道會分屬兩版 ——
+        #   而那是安靜的（存檔照樣回 ok，畫面上那張表在庫裡卻被切成兩半）。
+        sid, serr = _model_stage_or_error(conn, model_id, stage_id, user)
+        if serr:
+            conn.rollback()
+            return serr
         for i, (e, seg, z, r, vals, pvals) in enumerate(prepared):
             if fault_at is not None and i == int(fault_at):
                 raise RuntimeError('模擬存檔中途斷線（第 %d 道）' % (i + 1))
             bad = _ie_row_write(conn, model_id, e, seg, z, r.get('seq', 1),
                                 r.get('part_name'), r.get('mat_cat'), vals, user,
                                 base_row_version=r.get('base_row_version'),
-                                post_values=pvals)
+                                post_values=pvals, stage_id=sid)
             if bad:
                 conn.rollback()
                 bad['row_index'] = i
@@ -3766,7 +3882,7 @@ def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None):
                 bad['row_prefix'] = i + 1        # ★I-B1：外層「第 N 道：」的代碼參數
                 return bad
         conn.commit()
-        return {'ok': True, 'model_id': model_id, 'saved': len(prepared)}
+        return {'ok': True, 'model_id': model_id, 'saved': len(prepared), 'stage_id': sid}
     except Exception as ex:
         # ★整筆回滾：庫內零殘留。前面已經寫進交易的那幾道**一起消失**。
         try:
@@ -3781,7 +3897,7 @@ def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None):
         conn.close()
 
 
-def delete_model_ie_row(model_id, eolr, segment, zone, seq, user=''):
+def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=None):
     """刪掉某 Model／某 EOLR／某段／某分區的**一道**（F-028：編輯者可新增**/刪除**道）。
 
     ★C-007c Q5 實得：Model 層原本只有 `upsert_model_ie_row`，**沒有任何刪道的路**——
@@ -3806,18 +3922,28 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user=''):
         eolrs = _eolr_both(eolr)
         seq = int(seq)
         conn.execute('BEGIN')
+        # ★★G2-3：刪道**必須限定版本**。不限的話，在草稿版按一下「刪」會把
+        #   **每一版**同一個位置的那道一起刪掉 —— 包含已通過鎖定的版本。
+        #   而且畫面只會回 `deleted: 2`（看起來就是兩個 EOLR），
+        #   要切到舊版才看得出來被刪空了（＝安靜的越版破壞，比擋不住更難查）。
+        sid, serr = _model_stage_or_error(conn, model_id, stage_id, user)
+        if serr:
+            conn.rollback()
+            return serr
         cur = conn.execute(
             'DELETE FROM model_ie_process '
-            ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND eolr IN (%s)'
+            ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND stage_id=? '
+            '   AND eolr IN (%s)'
             % ','.join('?' * len(eolrs)),
-            [model_id, segment, zone, seq] + eolrs)
+            [model_id, segment, zone, seq, sid] + eolrs)
         # ★★03 部 A4「序號重排」：刪掉第 3 道之後，第 4、5 道要變成 3、4 ——
         #   不重排的話畫面上會留下 `1 2 4 5` 這種**跳號**，而 `seq` 在 Model 層
         #   同時是**顯示序號**與**儲存鍵**：跳號不只難看，還會讓「第幾道」這句話
         #   在人與庫之間對不起來（後端的驗證訊息就是用「第 N 道」指名的）。
-        moved = _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, seq, -1)
+        moved = _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, seq, -1,
+                                    stage_id=sid)
         conn.commit()
-        return {'ok': True, 'deleted': cur.rowcount, 'renumbered': moved}
+        return {'ok': True, 'deleted': cur.rowcount, 'renumbered': moved, 'stage_id': sid}
     except Exception as e:
         try:
             conn.rollback()
@@ -3837,7 +3963,8 @@ def _eolr_both(eolr):
     return eolrs
 
 
-def _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, from_seq, delta):
+def _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, from_seq, delta,
+                        stage_id=None):
     """把該分區內 `seq > from_seq` 的道整段位移 `delta`（+1 插入／-1 刪除後重排）。
 
     **在呼叫端給的交易裡做，不 commit。** 回傳實際移動的列數。
@@ -3849,25 +3976,33 @@ def _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, from_seq, delta):
       ∴ 先全部搬進去再搬回來，**結構上不可能撞號**，不是「多半不會撞」。
     ★`model_ie_post_value` 掛的是 `row_id`（不是 seq）→ 位移不必也不可以動它；
       動了反而會讓 post 值跟錯道（PR-125 的長表就是為此才用 row_id）。
+    ★**G2-3：位移一律限定在同一版之內**（`stage_id` 由呼叫端給）。
+      不限的話，在草稿版插一道會把**所有版本**該分區的序號一起往下推 ——
+      鎖定版的 `seq` 被動到，而 `seq` 在 Model 層同時是儲存鍵與顯示序號：
+      鎖定版沒有任何欄位的值改變，「第幾道」卻整段偏移了（＝最難查的那種變動）。
     """
     if delta == 0:
         return 0
+    if not stage_id:
+        return 0
     ph = ','.join('?' * len(eolrs))
     base = (' FROM model_ie_process WHERE model_id=? AND segment=? AND zone=?'
-            ' AND seq>? AND eolr IN (%s)' % ph)
-    args = [model_id, segment, zone, int(from_seq)] + eolrs
+            ' AND seq>? AND stage_id=? AND eolr IN (%s)' % ph)
+    args = [model_id, segment, zone, int(from_seq), stage_id] + eolrs
     n = conn.execute('SELECT COUNT(*)' + base, args).fetchone()[0]
     if not n:
         return 0
     conn.execute('UPDATE model_ie_process SET seq=-(seq+(?))'
                  ' WHERE id IN (SELECT id' + base + ')', [delta] + args)
     conn.execute('UPDATE model_ie_process SET seq=-seq'
-                 ' WHERE model_id=? AND segment=? AND zone=? AND seq<0 AND eolr IN (%s)' % ph,
-                 [model_id, segment, zone] + eolrs)
+                 ' WHERE model_id=? AND segment=? AND zone=? AND seq<0 AND stage_id=?'
+                 ' AND eolr IN (%s)' % ph,
+                 [model_id, segment, zone, stage_id] + eolrs)
     return n
 
 
-def insert_model_ie_row_after(model_id, eolr, segment, zone, after_seq, user=''):
+def insert_model_ie_row_after(model_id, eolr, segment, zone, after_seq, user='',
+                              stage_id=None):
     """在第 `after_seq` 道的**下方**插入一道空白道（03 部 A4「插入在下方、序號重排」）。
 
     ★**為什麼非有這條後端不可**（本輪實得，不是理論）：Model 層原本只有
@@ -3910,15 +4045,22 @@ def insert_model_ie_row_after(model_id, eolr, segment, zone, after_seq, user='')
         if after < 0:
             return {'ok': False, 'error': '插入位置不合法（實得 %r）' % (after_seq,)}
         conn.execute('BEGIN')
-        moved = _shift_model_ie_seq(conn, model_id, eolrs, seg, zone, after, +1)
+        # ★G2-3：插道與位移都只作用在**這一版**（見 `_shift_model_ie_seq` 的說明）。
+        sid, serr = _model_stage_or_error(conn, model_id, stage_id, user)
+        if serr:
+            conn.rollback()
+            return serr
+        moved = _shift_model_ie_seq(conn, model_id, eolrs, seg, zone, after, +1,
+                                    stage_id=sid)
         new_seq = after + 1
         for e in eolrs:
             conn.execute(
-                'INSERT INTO model_ie_process(model_id,eolr,segment,zone,seq,'
-                "updated_by,updated_at) VALUES(?,?,?,?,?,?,datetime('now'))",
-                (model_id, e, seg, zone, new_seq, user or ''))
+                'INSERT INTO model_ie_process(model_id,eolr,segment,zone,seq,stage_id,'
+                "updated_by,updated_at) VALUES(?,?,?,?,?,?,?,datetime('now'))",
+                (model_id, e, seg, zone, new_seq, sid, user or ''))
         conn.commit()
-        return {'ok': True, 'seq': new_seq, 'inserted': len(eolrs), 'renumbered': moved}
+        return {'ok': True, 'seq': new_seq, 'inserted': len(eolrs), 'renumbered': moved,
+                'stage_id': sid}
     except Exception as e:
         try:
             conn.rollback()
@@ -3985,11 +4127,18 @@ def production_target_for_model(model_id):
     return {'value': vals[0], 'state': 'ok', 'detail': rows, 'note': ''}
 
 
-def get_model_ie_sheet(model_id, eolr, segment):
+def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
     """畫面 B 一個段頁籤要畫的東西：分區 → 道，每道帶 IE 秒與**算出來的** MP。
 
     回 {zones:[{zone, rows:[{seq,part_name,mat_cat,standard_time,mp}], zone_mp}], seg_mp, divisor}
     ★MP 一律在這裡算，不從 DB 讀——**存了就會有人去改它**。
+
+    ★`stage_id`（G2-3）：要看哪一版。**不帶 ＝ 有效版本**（鎖定版優先，沒有就最新）。
+      沒有這一條，另存新版之後這張表會把**兩版的道混在一起畫** ——
+      同一個 (分區, seq) 出現兩列，畫面看起來像「重複了」，
+      而員工在上面改的那一列究竟是哪一版，沒有人說得出來。
+    ★回應一律帶 `stage_id`：前端要能斷言「我看到的就是我要的那一版」
+      （C-016 同型：重整後讀值前先確認帶對段）。
     """
     try:
         e = _coerce_eolr(eolr)
@@ -4006,10 +4155,17 @@ def get_model_ie_sheet(model_id, eolr, segment):
         # ★★Q3 主標的：這條是 `list_ie_models()` 的雙胞胎。那條 2026-08-07 已具名，
         #   這條原封不動留著 `SELECT *` → `dict(r)` → `ie_row_derive`／`row_std`。
         #   D-42「重複即腐爛」，這次腐的是修補本身。
+        sid = _model_active_stage(conn, model_id, stage_id)
+        if stage_id and not sid:
+            return {'ok': False,
+                    'error': '指定的版本不存在，或不屬於這個 Model（實得 stage_id=%r）'
+                             % (stage_id,),
+                    'error_key': 'err.stage.notfound',
+                    'error_args': {'stage_id': stage_id}}
         rows = conn.execute(
             'SELECT ' + mip_sheet_select(conn) + ' FROM model_ie_process '
-            'WHERE model_id=? AND eolr=? AND segment=? ORDER BY zone,seq',
-            (model_id, e, seg)).fetchall()
+            'WHERE model_id=? AND eolr=? AND segment=? AND stage_id=? ORDER BY zone,seq',
+            (model_id, e, seg, sid)).fetchall()
     finally:
         conn.close()
     by_zone = {}
@@ -4181,6 +4337,10 @@ def get_model_ie_sheet(model_id, eolr, segment):
                     'zone_actual': round(z_actual, 6) if z_has_actual else None,
                     'zone_mp': round(z_theory, 6)})     # 舊欄名保留（相容既有畫面/測試）
     return {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
+            # ★G2-3：**回應一定要說出這是哪一版**。少了它，前端切版後
+            #   只能相信「我送了什麼就拿到什麼」——而 C-016 已經踩過一次
+            #   「以為帶對段、其實沒帶」的坑（重整後讀到的是別的東西）。
+            'stage_id': sid,
             'divisor': div, 'zones': out,
             # ★F-073：生産目標的值與狀態**不再隨 IE 表回去**（月度資料不進地基側）。
             #   需要它的是編制表側，那邊自己呼叫 production_target_for_model()。
@@ -4191,11 +4351,13 @@ def get_model_ie_sheet(model_id, eolr, segment):
             'seg_mp': round(seg_theory, 6)}            # 舊欄名保留
 
 
-def get_model_mp_derived(model_id, eolr):
+def get_model_mp_derived(model_id, eolr, stage_id=None):
     """該 Model 該 EOLR 的四段 MP —— **全部由 IE 秒算出來**（衍生，不存）。
 
     ★沒有任何一道 IE 秒的段 → 該段回 None（未填），**不回 0**：
       「0 個人力」與「還沒輸入」是兩件事，混在一起沒有人會發現。
+    ★`stage_id`（G2-3）：不帶 ＝ 有效版本。**這是加總，不限版就是直接翻倍**
+      （另存一版 → 每段 MP ×2，而且沒有任何錯誤訊息）。
     """
     try:
         e = _coerce_eolr(eolr)
@@ -4204,9 +4366,11 @@ def get_model_mp_derived(model_id, eolr):
     div = mp_divisor(e)
     conn = get_conn()
     try:
+        sid = _model_active_stage(conn, model_id, stage_id)
         rows = conn.execute(
             'SELECT segment,normal_time,allowance_pct,standard_time,actual_operators '
-            'FROM model_ie_process WHERE model_id=? AND eolr=?', (model_id, e)).fetchall()
+            'FROM model_ie_process WHERE model_id=? AND eolr=? AND stage_id=?',
+            (model_id, e, sid)).fetchall()
     finally:
         conn.close()
     # ★逐筆算再加總——不是把整段的秒數 SUM 起來除一次。
@@ -4222,7 +4386,8 @@ def get_model_mp_derived(model_id, eolr):
         if r['actual_operators'] is not None:
             ac_sum[seg] = ac_sum.get(seg, 0.0) + r['actual_operators']
             ac_n[seg] = ac_n.get(seg, 0) + 1
-    out = {'model_id': model_id, 'eolr': e, 'divisor': div, 'theory': {}, 'actual': {}}
+    out = {'model_id': model_id, 'eolr': e, 'divisor': div, 'stage_id': sid,
+           'theory': {}, 'actual': {}}
     for seg in IE_SEGMENTS:
         th = th_sum.get(seg) if th_n.get(seg) else None
         ac = ac_sum.get(seg) if ac_n.get(seg) else None
@@ -4270,8 +4435,15 @@ def list_ie_models(eolrs=(60, 120)):
         #   ★維持**單次批量查詢**再分組：129 實得 199 顆 ob_header／588 個 ART，
         #     若改成逐段呼叫 `get_model_ie_sheet()` 是 199×2×4 ≈ 1592 次查詢＋1592 次
         #     排程表取值，列表頁會垮。單一表述要的是「算術一份」，不是「查詢方式一份」。
+        # ★★G2-3：**整張表一次撈 → 必須帶版本條件**。這裡是本輪最危險的一處：
+        #   G2-2 的另存把 `model_ie_process` 從 N 列變成 2N 列，而這條查詢
+        #   原本沒有任何版本限制 → 列表頁每一個 MP **當場翻倍**，
+        #   而翻倍是安靜的（沒有錯、沒有紅字，只是每個數字都變兩倍）。
+        #   用相關子查詢（`_model_eff_stage_clause`）而不是先查一次再帶參數：
+        #   一次查詢裡有很多個 model_id，每一列要各自對到**自己 Model** 的有效版本。
         grp = {}
-        for r in conn.execute('SELECT %s FROM model_ie_process' % MIP_ROLLUP_SELECT):
+        for r in conn.execute('SELECT %s FROM model_ie_process WHERE %s'
+                              % (MIP_ROLLUP_SELECT, _model_eff_stage_clause())):
             k = (r['model_id'], r['eolr'], r['segment'])
             grp.setdefault(k, {}).setdefault(r['zone'], []).append(dict(r))
         th_sum, ac_sum, th_n, ac_n = {}, {}, {}, {}
@@ -5945,6 +6117,124 @@ def create_ie_stage(header_id, stage_name, source_stage_id=None):
         return {'ok': True, 'stage_id': new_stage, 'stage_name': stage_name,
                 'copied_rows': copied_rows, 'source_stage_id': src_stage}
     except Exception as e:
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def get_model_ie_stages(model_id):
+    """該 Model 的版本清單（新→舊）。對應 header 路的 `get_ie_stages()`。"""
+    conn = get_conn()
+    try:
+        return [dict(r) for r in conn.execute(
+            'SELECT id, stage_name, is_approved, approved_at, approved_by, '
+            '       created_by, created_at '
+            '  FROM model_ie_stage WHERE model_id=? ORDER BY id DESC',
+            (model_id,))]
+    finally:
+        conn.close()
+
+
+# ★`_model_active_stage()` 原本定義在這裡（「沒指定 → 最新版」）。
+#   G2-3 把它上移到寫入路那一段並改成**與 header 路同口徑**（鎖定版優先），
+#   兩份會腐爛成兩種答案（D-42），∴ 這裡不留第二份。
+def create_model_ie_stage(model_id, stage_name, source_stage_id=None, user=''):
+    """★G2-2：Model 路的「另存新檔」＝ 建新版 ＋ 複製來源版的**整組**資料。
+
+    回 `{ok, stage_id, stage_name, copied_rows, copied_post_values, source_stage_id}`。
+
+    ★★為什麼這裡複製**兩張**表，而 header 路的 `create_ie_stage()` 只複製兩張裡的另外兩張：
+      兩條路的「整組」組成**本來就不一樣**，逐表比對過（2026-08-13，工單明令）：
+
+          header 路           model 路              複製？
+          ie_process       →  model_ie_process      ✅ 兩邊都複製
+          ie_process_group →  （model 路沒有這張表） —— 見下
+          ie_group_headcount → （同上）              ——
+          （header 路沒有）  →  model_ie_post_value  ✅ **本函式複製，舊路沒有這一張**
+
+      ∴ 「照舊路做」在這裡是**做不到也不該做**的：照抄會漏掉 `model_ie_post_value`，
+      而那張表是 model 路 post 工序的全部數值。
+
+    ★`model_ie_post_value.row_id` 指向 `model_ie_process(id)`。複製後的新列拿到**新 id**，
+      ∴ 必須用 `id_map` 逐列重對應 —— 不重對應的話，新版的 post 值全部指向**舊版的列**，
+      畫面看起來有值（讀得到舊列），但改新版的 post 值會**改到舊版**。
+      這正是 header 路 `create_ie_stage()` 在 `ie_group_headcount` 上犯的同一個錯
+      （它複製了 group、卻沒把 headcount 依新 group_id 搬過去 → 另存後合併人數整組遺失，
+        已記入 `_ASK.md` A-07，另案修，本函式不夾帶）。
+
+    ★命名：**editor 自己命名**（C-021），不是系統流水號。空白與重名的防呆照 header 路的作法
+      （後端強制，前端擋只是輔助 —— 直接打 API 一樣要防）。
+    """
+    conn = get_conn()
+    try:
+        src_stage = _model_active_stage(conn, model_id, source_stage_id)
+
+        name = (stage_name or '').strip()
+        if not name:
+            from datetime import datetime as _dt
+            name = '新版本 ' + _dt.now().strftime('%m/%d')
+        existing = {r[0] for r in conn.execute(
+            'SELECT stage_name FROM model_ie_stage WHERE model_id=?', (model_id,))}
+        if name in existing:
+            n = 2
+            while f'{name} ({n})' in existing:
+                n += 1
+            name = f'{name} ({n})'
+
+        conn.execute(
+            'INSERT INTO model_ie_stage (model_id, stage_name, is_approved, created_by) '
+            'VALUES (?,?,0,?)', (model_id, name, user or ''))
+        new_stage = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+
+        copied_rows = 0
+        copied_pv = 0
+        id_map = {}
+        if src_stage:
+            # ── ① model_ie_process：動態取欄，除 id 外全複製，stage_id 換新版 ──
+            #    ★動態取欄（不寫死欄名）：這張表有 64 欄且還會再長
+            #    （M037 才剛加 26 格 post 欄）。寫死的欄名清單會在下一支遷移之後
+            #    **安靜地少複製幾欄** —— 新版看起來建好了，某些數值卻是空的。
+            cols = [r[1] for r in conn.execute('PRAGMA table_info(model_ie_process)')]
+            copy_cols = [c for c in cols if c != 'id']
+            sel = ', '.join('"%s"' % c for c in copy_cols)
+            ph = ', '.join('?' * len(copy_cols))
+            stage_idx = copy_cols.index('stage_id')
+            for r in conn.execute(
+                    f'SELECT id, {sel} FROM model_ie_process '
+                    'WHERE model_id=? AND stage_id=?', (model_id, src_stage)):
+                vals = [r[c] for c in copy_cols]
+                vals[stage_idx] = new_stage
+                conn.execute(
+                    f'INSERT INTO model_ie_process ({sel}) VALUES ({ph})', vals)
+                id_map[r['id']] = conn.execute(
+                    'SELECT last_insert_rowid()').fetchone()[0]
+                copied_rows += 1
+
+            # ── ② model_ie_post_value：row_id 依 id_map 重對應 ──────────────
+            if id_map:
+                pcols = [r[1] for r in
+                         conn.execute('PRAGMA table_info(model_ie_post_value)')]
+                pcopy = [c for c in pcols if c != 'id']
+                psel = ', '.join('"%s"' % c for c in pcopy)
+                pph = ', '.join('?' * len(pcopy))
+                row_idx = pcopy.index('row_id')
+                qmarks = ','.join('?' * len(id_map))
+                for r in conn.execute(
+                        f'SELECT {psel} FROM model_ie_post_value '
+                        f'WHERE row_id IN ({qmarks})', tuple(id_map)):
+                    pvals = [r[c] for c in pcopy]
+                    pvals[row_idx] = id_map[r['row_id']]
+                    conn.execute(
+                        f'INSERT INTO model_ie_post_value ({psel}) VALUES ({pph})',
+                        pvals)
+                    copied_pv += 1
+
+        conn.commit()
+        return {'ok': True, 'stage_id': new_stage, 'stage_name': name,
+                'copied_rows': copied_rows, 'copied_post_values': copied_pv,
+                'source_stage_id': src_stage}
+    except Exception as e:
+        conn.rollback()
         return {'ok': False, 'error': str(e)}
     finally:
         conn.close()

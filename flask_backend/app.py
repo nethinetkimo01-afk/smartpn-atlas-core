@@ -2790,12 +2790,78 @@ def _ie_write_result(res):
     return jsonify(res)
 
 
+def _stage_arg(src=None):
+    """取 `stage_id`（G2-4 版本切換）：query string 或 body 都收，回 int 或 None。
+
+    ★**空字串／`0`／亂碼一律當作「沒帶」**，不是當作 stage 0：
+      前端下拉在還沒載入版本清單時送出的就是空字串，
+      把它當成一個不存在的版本 → 整張表回空白，而員工只會看到「資料不見了」。
+    """
+    v = (src or {}).get('stage_id') if src is not None else request.args.get('stage_id')
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+@app.route('/api/model/<int:model_id>/ie_stages', methods=['GET', 'POST'])
+def api_model_ie_stages(model_id):
+    """★G2-4：Model 路的**版本清單／另存新檔**（對應 header 路的 `/api/ie/<id>/stages`）。
+
+    · `GET`  → `{ok, stages:[{id, stage_name, is_approved, approved_at, …}], active_stage_id}`
+      下拉要標的三態（工單 G2-4）就是這三個欄位算出來的：
+        `is_approved=1` → **✅ ＋ 通過日期**；
+        `is_approved=0` 但有 `approved_at` → **曾通過 ＋ 日期**（解鎖過的版本）；
+        兩者皆無 → **草稿**。
+      ★三態在**後端算好一起回去**（`badge`／`badge_date`），不是讓每個畫面各判一次 ——
+        判斷散在前端的話，列表頁與編輯頁遲早會對同一版顯示不同的狀態。
+    · `POST {stage_name, source_stage_id?}` → 另存新檔（`create_model_ie_stage`，複製整組）
+
+    ★權限：**看＝誰都能看**（唯讀帳號要看得到有哪些版本才知道自己在看哪一版）；
+      **另存＝`_require_ie_editor` ＋ 分派閘**，與其他寫入口一字相同 ——
+      新開一條寫入口卻放寬權限，等於把前面兩道閘白做了（J-11 那次三支一起改的理由）。
+    ★另存**不受鎖定阻擋**（H8-2：鎖定後按另存要能成功，新版是草稿）——
+      鎖定擋的是「改鎖定版」，不是「以它為底另開一版」。這正是鎖定版的用途。
+    """
+    if request.method == 'GET':
+        stages = db.get_model_ie_stages(model_id)
+        for s in stages:
+            if s.get('is_approved'):
+                s['badge'], s['badge_date'] = 'approved', s.get('approved_at')
+            elif s.get('approved_at'):
+                s['badge'], s['badge_date'] = 'was_approved', s.get('approved_at')
+            else:
+                s['badge'], s['badge_date'] = 'draft', None
+        act = None
+        for s in stages:                       # 有效版本＝鎖定版優先，否則最新（與後端同口徑）
+            if s.get('is_approved'):
+                act = s['id']; break
+        if act is None and stages:
+            act = max(s['id'] for s in stages)
+        return jsonify({'ok': True, 'stages': stages, 'active_stage_id': act})
+    err = _require_ie_editor()
+    if err: return err
+    err = _require_model_assigned(model_id)
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    res = db.create_model_ie_stage(model_id, d.get('stage_name'),
+                                   source_stage_id=_stage_arg(d),
+                                   user=u.get('username', ''))
+    return jsonify(res), (200 if res.get('ok') else 400)
+
+
 @app.route('/api/model/<int:model_id>/ie', methods=['GET'])
 def api_model_ie_sheet(model_id):
-    """畫面 B 的一個段頁籤：分區 → 道，每道帶 IE 秒與**算出來的** MP。"""
+    """畫面 B 的一個段頁籤：分區 → 道，每道帶 IE 秒與**算出來的** MP。
+
+    ★`?stage_id=`（G2-3/G2-4）：要看哪一版。不帶 ＝ 有效版本（鎖定版優先，否則最新）。
+      回應**一定帶 `stage_id`**，前端才能斷言「我看到的就是我要的那一版」（C-016）。
+    """
     eolr = request.args.get('eolr', 60)
     seg = request.args.get('segment', 'cutting')
-    return jsonify(db.get_model_ie_sheet(model_id, eolr, seg))
+    return jsonify(db.get_model_ie_sheet(model_id, eolr, seg, stage_id=_stage_arg()))
 
 
 @app.route('/api/model/<int:model_id>/ie_row', methods=['PUT'])
@@ -2834,7 +2900,10 @@ def api_model_ie_row(model_id):
         user=u.get('username', ''),
         # ★7-4 併發：前端讀到這一道時的 `row_version`（取數 API 一起帶出來的內容版本戳）。
         #   **不帶＝沿用舊行為**（後到者覆蓋），既有呼叫端零影響。
-        base_row_version=d.get('base_row_version')))
+        base_row_version=d.get('base_row_version'),
+        # ★G2-3：寫進哪一版。畫面帶著它讀、就要帶著它寫 ——
+        #   讀的時候看 v2、寫的時候沒帶（落到有效版本 v1），是這支功能最貴的失敗形狀。
+        stage_id=_stage_arg(d)))
 
 
 @app.route('/api/model/<int:model_id>/ie_rows', methods=['POST'])
@@ -2862,7 +2931,7 @@ def api_model_ie_rows_batch(model_id):
     fault_at = d.get('fault_at') if os.environ.get('ATLAS_ALLOW_FAULT_INJECT') == '1' else None
     return _ie_write_result(db.save_model_ie_rows(
         model_id, d.get('eolr'), d.get('segment'), d.get('rows'),
-        user=u.get('username', ''), fault_at=fault_at))
+        user=u.get('username', ''), fault_at=fault_at, stage_id=_stage_arg(d)))
 
 
 @app.route('/api/model/<int:model_id>/ie_row', methods=['POST'])
@@ -2886,7 +2955,7 @@ def api_model_ie_row_insert(model_id):
     u = _auth_user() or {}
     return _ie_write_result(db.insert_model_ie_row_after(
         model_id, d.get('eolr'), d.get('segment'), d.get('zone'),
-        d.get('after_seq', 0), user=u.get('username', '')))
+        d.get('after_seq', 0), user=u.get('username', ''), stage_id=_stage_arg(d)))
 
 
 @app.route('/api/model/<int:model_id>/ie_row', methods=['DELETE'])
@@ -2908,13 +2977,17 @@ def api_model_ie_row_delete(model_id):
     u = _auth_user() or {}
     return _ie_write_result(db.delete_model_ie_row(
         model_id, d.get('eolr'), d.get('segment'), d.get('zone'), d.get('seq'),
-        user=u.get('username', '')))
+        user=u.get('username', ''), stage_id=_stage_arg(d)))
 
 
 @app.route('/api/model/<int:model_id>/mp_derived', methods=['GET'])
 def api_model_mp_derived(model_id):
-    """該 Model 該 EOLR 的四段 MP（**衍生**，唯讀；沒有對應的 PUT）。"""
-    return jsonify(db.get_model_mp_derived(model_id, request.args.get('eolr', 60)) or {})
+    """該 Model 該 EOLR 的四段 MP（**衍生**，唯讀；沒有對應的 PUT）。
+
+    ★`?stage_id=`（G2-3）：不帶 ＝ 有效版本。這是加總，不限版就是直接翻倍。
+    """
+    return jsonify(db.get_model_mp_derived(model_id, request.args.get('eolr', 60),
+                                           stage_id=_stage_arg()) or {})
 
 
 @app.route('/ie-list')
