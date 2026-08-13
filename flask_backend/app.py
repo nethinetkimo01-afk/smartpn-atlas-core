@@ -2835,6 +2835,30 @@ def api_model_ie_rows_batch(model_id):
         user=u.get('username', ''), fault_at=fault_at))
 
 
+@app.route('/api/model/<int:model_id>/ie_row', methods=['POST'])
+def api_model_ie_row_insert(model_id):
+    """在某一道的**下方**插入一道空白道（03 部 A4：「插」在下方插入、序號重排）。
+
+    body: `{eolr, segment, zone, after_seq}`；`after_seq=0` ＝ 插在第 1 道之前。
+
+    ★**為什麼要新開這一條、而不是讓畫面自己改號後整批存回去**：
+      `PUT ie_row`／`POST ie_rows` 一次只寫**一個 EOLR**，而序號位移必須
+      兩版一起（F-059）—— 前端自己搬號，60 搬了、120 沒搬，兩版當場分岔，
+      而那要切一次 EOLR 才看得出來（安靜的分岔）。位移必須是後端的一個交易。
+    ★權限與 PUT／DELETE **完全相同**（`_require_ie_editor` ＋ `_require_model_assigned`）——
+      新開一條寫入口卻放寬權限，等於把前面兩道閘白做了（J-11 那次三支一起改的理由）。
+    """
+    err = _require_ie_editor()
+    if err: return err
+    err = _require_model_assigned(model_id)
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return _ie_write_result(db.insert_model_ie_row_after(
+        model_id, d.get('eolr'), d.get('segment'), d.get('zone'),
+        d.get('after_seq', 0), user=u.get('username', '')))
+
+
 @app.route('/api/model/<int:model_id>/ie_row', methods=['DELETE'])
 def api_model_ie_row_delete(model_id):
     """刪掉某一道（F-028：編輯者可編輯製程明細表，**含新增/刪除道**）。

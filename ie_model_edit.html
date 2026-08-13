@@ -63,8 +63,22 @@ table.zt{width:max-content;min-width:100%}
 .zt th.frz,.zt td.frz{position:sticky;z-index:2;background:#fff}
 .zt thead th.frz{z-index:6;background:#eef2fa}
 .zt tr.zone-h td.frz{background:#f0f4ff}
-.zt .frz-1{left:0;width:40px;min-width:40px;max-width:40px;text-align:center;color:#8a97b3}
-.zt .frz-2{left:40px;min-width:150px}
+/* ★★03 部 A4「增刪道」：「插」「×」兩顆鈕住在**序號欄裡面**，不另開一欄。
+   理由不是版面好看，是**欄數契約**：全庫的欄數判準是 `thead tr.hdr2 th` 的數目
+   （`test_c007b`／`test_f047`／`test_f051` 都在數它）。多開一個操作欄會讓那個數
+   整批 +1 —— 而錯位是安靜的（斷言照樣讀得到東西，只是讀到隔壁欄）。
+   ∴ 序號欄由 40px 加寬到 76px 裝下「序號 ＋ 插 ＋ ×」，`frz-2` 的 left 同步跟上
+   （兩個數字是**同一件事的兩面**：left 就是前一欄的寬。改一個沒改另一個，
+   凍結區會裂開一條縫或互相疊住，而那在短分區裡看不出來）。 */
+.zt .frz-1{left:0;width:76px;min-width:76px;max-width:76px;text-align:center;color:#8a97b3}
+.zt .frz-2{left:76px;min-width:150px}
+.zt .rowact{display:inline-flex;gap:1px;margin-left:3px;vertical-align:middle}
+.zt .btn-ins,.zt .btn-del{background:transparent;border:none;cursor:pointer;padding:0 2px;
+  border-radius:3px;line-height:1}
+.zt .btn-ins{font-size:12px;color:#1a2744}
+.zt .btn-ins:hover{color:#007AFF;background:#F0F7FF}
+.zt .btn-del{font-size:14px;color:#1a2744}
+.zt .btn-del:hover{color:#FF3B30;background:#FFF2F1}
 /* 凍結區右緣給一條線，讓人看得出「這兩欄不會動」*/
 .zt .frz-2{box-shadow:2px 0 0 -1px #cbd5e6}
 /* 表頭固定：垂直捲動時表頭不動（§三之二）*/
@@ -135,6 +149,10 @@ input.bad{border:2px solid #d93025 !important;background:#fdecea !important}
      ★放在 <head> ＝ 頁面 inline script 之前：`AtlasI18n` 必須先存在，
        否則 `COL_META` 那一批取字會在解析期就炸掉。 -->
 <script src="/atlas_i18n.js?v=ib1-1"></script>
+<!-- ★A4 刪道要先問一句「確定嗎」。用 `atlas_dialog.js`（＝舊世代 `deleteRow()` 用的同一支），
+     **不另造第二套對話框**（D-42）；也不用原生 `confirm()` —— 原生框的字不進語言表，
+     切到越文時會冒出一句中文，而 §六 說的是整頁三語。 -->
+<script src="/atlas_dialog.js?v=a4-1"></script>
 </head>
 <body>
 <div class="top">
@@ -566,6 +584,18 @@ const SRC_CLASS = {normal_time:'nt', allowance_pct:'ap', actual_operators:'ac',
 //   讓既有測試的選擇器（input.tg-out）直接對得上，不必兩邊各改一次。
 const DER_CLASS = {standard_time:'st-out', production_target:'tg-out',
                    theory_operators:'th-out'};
+// ★★class → 欄名的反查（理由與口徑見 `saveAll()` 內那一整段註解）。
+//   **提到模組層**是因為 A4 的 `gridDirty()` 也要用同一份：兩處各寫一份 ＝ D-42 的
+//   「第二份表述必然先過期」，而過期的形狀會是「畫面說沒改、其實改了」——
+//   使用者按「插」，剛打的字安靜地不見。
+const SRC_PREFIX = 's-';
+const CLS2COL = {};
+Object.keys(SRC_CLASS).forEach(col=>{ CLS2COL[SRC_CLASS[col]]=col; });
+function colOfInput(el){
+  const cls=el.className;
+  if(CLS2COL[cls]) return CLS2COL[cls];
+  return cls.indexOf(SRC_PREFIX)===0 ? cls.slice(SRC_PREFIX.length) : null;
+}
 
 // ★`extra`＝額外屬性（I-B1 的 `list=`／`title=`）；`degraded`＝§六的降級標示。
 //   ★兩者都**不動 class**（見 CSS 註解：本頁多處以 className 全等反查欄名）。
@@ -676,8 +706,21 @@ function colCls(c){
 }
 function rowHtml(z, r, cols, posts, stdSrc, isNew){
   const s=r.seq;
+  // ★★03 部 A4：「插」＝在**這一列下方**插入、「×」＝刪這一道，兩顆都住在序號欄裡
+  //   （不另開欄 —— 見 CSS 的欄數契約註解）。
+  // ★**常駐空白新增列（isNew）不給這兩顆鈕**：那一列在庫裡根本不存在，
+  //   「在不存在的道下方插入」與「刪一個不存在的道」都只會拿到後端的錯誤訊息，
+  //   而使用者看到的是「按了沒反應」——按得下去卻做不到事，比沒有鈕更糟。
+  //   新增道的入口是那一列本身（F-015 一功能一入口）。
+  const act = isNew ? '' :
+    ('<span class="rowact">'+
+     '<button type="button" class="btn-ins" data-ins="'+s+'" title="'+esc(AtlasI18n.t('tip.ins'))+'"'+
+     ' onclick="insertRowBelow(\''+esc(z)+'\','+s+')">'+esc(AtlasI18n.t('btn.ins'))+'</button>'+
+     '<button type="button" class="btn-del" data-del="'+s+'" title="'+esc(AtlasI18n.t('tip.del'))+'"'+
+     ' onclick="deleteRowAt(\''+esc(z)+'\','+s+')">'+esc(AtlasI18n.t('btn.del'))+'</button>'+
+     '</span>');
   let h='<tr data-zone="'+esc(z)+'" data-seq="'+s+'"'+(isNew?' data-newrow="1"':'')+
-        '><td class="muted frz frz-1">'+s+'</td>';
+        '><td class="muted frz frz-1">'+s+act+'</td>';
   cols.forEach(c=>{
     let m=COL_META[c]; if(!m) return;
     // ★三套算法各走各的（Jim 令）：標時在「手填分區」是**源頭欄（黃底可填）**，
@@ -875,7 +918,9 @@ function zoneTable(z){
     });
     h+='</tr>';
   }
-  h+='<tr class="hdr2"><th class="frz frz-1" style="width:40px">'+
+  // ★寬度不再寫在這裡：`.zt .frz-1` 已經定死 76px（含 A4 的兩顆鈕）。
+  //   行內 style 會與 CSS 搶同一件事，而搶輸贏是安靜的（本頁 `.pbc` 那次踩過）。
+  h+='<tr class="hdr2"><th class="frz frz-1">'+
      esc(AtlasI18n.t('col.seq'))+'</th>';
   cols.forEach(c=>{ const m=COL_META[c]; if(!m) return;
     const cc=colCls(c), frz=NAME_COLS.includes(c)?' frz frz-2':'';
@@ -962,11 +1007,92 @@ document.addEventListener('keydown', function(ev){
     t.blur();
   }
 });
+// ══ 03 部 A4 增刪道 ═══════════════════════════════════════════════════════════
+// ★★這兩支**不在前端搬序號**，只把「在第幾道下方插入／刪第幾道」告訴後端。
+//   理由（本輪實得）：序號位移必須**兩個 EOLR 一起**（F-059），而畫面的存檔口
+//   （`POST ie_rows`）一次只寫一個 EOLR —— 前端自己搬號 ⇒ 60 搬了、120 沒搬，
+//   兩版當場分岔，而那要切一次 EOLR 才看得出來。∴ 位移是後端的一個交易
+//   （`insert_model_ie_row_after` / `delete_model_ie_row`），前端只送指令。
+// ★**先存再動**（與舊世代 `flushPendingEdits()` 同一個口徑）：插／刪都會 `load()` 重繪，
+//   而重繪會沖掉還沒存的輸入。不先存 ＝ 使用者按一下「插」，剛打的東西安靜地不見了。
+// 畫面上有沒有「填了但還沒存」的格子？**逐格比對進頁時讀到的值**，不是「有沒有輸入格」。
+// ★為什麼不無條件先存一次：無條件存會把**整段每一道**的 `updated_at`／`updated_by`
+//   全部蓋成現在（沒改的道也算「我改的」），而 7-4 的併發戳就是靠這兩欄 ——
+//   等於每按一次「插」就把同事的版本戳全部作廢。
+function gridDirty(){
+  const zr={};
+  (SHEET&&SHEET.zones||[]).forEach(z=>{ zr[z.zone]={};
+    (z.rows||[]).forEach(r=>{ zr[z.zone][r.seq]=r; }); });
+  const same=(a,b)=>{
+    const x=(a===null||a===undefined)?'':String(a).trim();
+    const y=(b===null||b===undefined)?'':String(b).trim();
+    if(x===y) return true;
+    const nx=parseFloat(x), ny=parseFloat(y);            // 「10」與「10.0」不算改過
+    return x!==''&&y!==''&&!isNaN(nx)&&!isNaN(ny)&&nx===ny;
+  };
+  let dirty=false;
+  document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
+    if(dirty) return;
+    const r=(zr[tr.dataset.zone]||{})[parseInt(tr.dataset.seq,10)];
+    tr.querySelectorAll('input:not([disabled])').forEach(el=>{
+      if(dirty) return;
+      const v=(el.value||'').trim();
+      if(!r){ if(v!=='') dirty=true; return; }          // 常駐空白新增列：有字就是有改
+      const c0=(el.className||'').split(/\s+/)[0];
+      const key=colOfInput({className:c0}) ||
+                (c0.indexOf(POST_PREFIX.std)===0? postKeyOf(c0)+'_std' : null) ||
+                (c0.indexOf(POST_PREFIX.act)===0? postKeyOf(c0)+'_act' : null);
+      if(!key) return;
+      // ★寬放%：既有列沒值時**畫面上顯示的是預設 10**（見 rowHtml）——
+      //   拿 null 去比就會判成「改過了」，於是每按一次「插」都白存一次整段
+      //   （而白存會把所有道的版本戳作廢）。比對必須吃**畫面上那個值的來源**。
+      let base=r[key];
+      if(key==='allowance_pct' && (base===null||base===undefined||base==='')) base=ALLOWANCE_DEFAULT;
+      if(!same(base, v)) dirty=true;
+    });
+  });
+  return dirty;
+}
+async function _flushBeforeStructural(){
+  // 沒改過就什麼都不做（不寫、不重載）；改過就先存 —— 存不過（例如必填未填）
+  // 就**不要**繼續動結構，讓使用者先把那一格處理掉。
+  if(!gridDirty()) return true;
+  return await saveAll()===true;
+}
+async function insertRowBelow(z, seq){
+  if(READONLY||LOCKED) return;
+  if(!(await _flushBeforeStructural())) return;
+  try{
+    const r=await api('/api/model/'+MODEL_ID+'/ie_row',{method:'POST',
+      body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,after_seq:seq})});
+    await load();
+    msg(AtlasI18n.t('st.rowins',{n:seq,m:(r.renumbered||0)}),true);
+  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
+}
+async function deleteRowAt(z, seq){
+  if(READONLY||LOCKED) return;
+  // ★刪道無法復原 → 先問。用 `atlas_dialog.js`（舊世代同一支），字走語言表。
+  const ok = await AtlasDialog.confirm({title:AtlasI18n.t('tip.del'),
+    message:AtlasI18n.t('ask.delrow',{n:seq}),
+    okText:AtlasI18n.t('btn.del')+' '+seq, danger:true});
+  if(!ok) return;
+  if(!(await _flushBeforeStructural())) return;
+  try{
+    const r=await api('/api/model/'+MODEL_ID+'/ie_row',{method:'DELETE',
+      body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,seq:seq})});
+    await load();
+    msg(AtlasI18n.t('st.rowdel',{n:seq,m:(r.renumbered||0)}),true);
+  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
+}
 function applyReadonly(){
   // ★R11：鎖定版與唯讀帳號走**同一條**唯讀路徑（一個實作，不做兩套）。
   //   ★但這只是顯示層：真正的凍結在後端，繞過畫面直打 API 一樣被擋。
   if(!READONLY && !LOCKED) return;
   const b=$('btn-save'); if(b) b.style.display='none';
+  // ★F-015②／F-016：唯讀與鎖定版**不得出現任何可改入口** —— 增刪道是改得最兇的一種
+  //   （刪一道，整段 MP 就變了）。留著鈕讓人按了才被後端 403／409，
+  //   正是「畫面說可以、後端說不行」那個被裁掉的形狀。
+  document.querySelectorAll('#grid .rowact').forEach(e=>{ e.style.display='none'; });
   document.querySelectorAll('#grid input').forEach(i=>{
     i.disabled=true; i.readOnly=true; i.tabIndex=-1;
     i.style.background='transparent'; i.style.border='none'; i.style.color='#555';
@@ -1190,14 +1316,8 @@ async function saveAll(){
   //   寫死。前綴哪天從 `s-` 改成 `src-`，`slice(2)` 會安靜地切錯一個字元，
   //   切出來的欄名查無此欄 → 那一格**存不進去而且不報錯**。
   //   ∴ 一律 `SRC_PREFIX.length`，改前綴只改一處。
-  const SRC_PREFIX = 's-';
-  const CLS2COL = {};
-  Object.keys(SRC_CLASS).forEach(col=>{ CLS2COL[SRC_CLASS[col]]=col; });
-  const colOfInput = el=>{
-    const cls=el.className;
-    if(CLS2COL[cls]) return CLS2COL[cls];
-    return cls.indexOf(SRC_PREFIX)===0 ? cls.slice(SRC_PREFIX.length) : null;
-  };
+  //   ★`SRC_PREFIX`／`CLS2COL`／`colOfInput` 已提到模組層（見上方定義）——
+  //     A4 的 `gridDirty()` 吃的必須是**同一份**反查，不是另抄一份。
   document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
     const z=tr.dataset.zone, seq=parseInt(tr.dataset.seq,10);
     const row={zone:z,seq:seq}; let any=false;
@@ -1239,7 +1359,7 @@ async function saveAll(){
     if(bv) row.base_row_version=bv;
     rows.push(row);
   });
-  if(!rows.length){ msg(AtlasI18n.t('st.nothing'),false); return; }
+  if(!rows.length){ msg(AtlasI18n.t('st.nothing'),false); return false; }
   // ★I-UI §五「存檔中」：存檔鈕轉 disabled ＋ 文字改「儲存中」——
   //   不改的話使用者會連按，於是同一批送兩次（而第二次會撞上 7-4 的版本戳）。
   const sb=$('btn-save');
@@ -1257,6 +1377,7 @@ async function saveAll(){
     msg(AtlasI18n.t('st.saved',{n:(r.saved||rows.length), eolr:EOLR,
                                 seg:AtlasI18n.t('seg.'+SEG)}),true);
     await load();
+    return true;                                       // ★A4：呼叫端要判「存進去了沒」
   }catch(e){
     // 存不進去就明講並重載回真值——不留「看起來存好了」的畫面。
     // ★I-UI §五「存檔失敗」：**人看得懂的訊息，不顯示堆疊**。
@@ -1275,6 +1396,7 @@ async function saveAll(){
     msg(AtlasI18n.t('st.savefail',{e:shown}),false);
     // ★定位吃 `e`（結構化欄位優先，後端原句當退路）；`#badnote` 顯示**翻譯後**那一句。
     markBadFromError(e, shown);
+    return false;                                      // ★A4：沒存進去 → 不准接著動結構
   }finally{
     if(sb){ sb.disabled=false; sb.textContent=AtlasI18n.t('btn.save'); }
   }

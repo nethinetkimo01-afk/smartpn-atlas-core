@@ -3611,6 +3611,7 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user=''):
 
     ★回傳 `deleted` ＝ 實際刪掉的列數（不是只回 ok:True）——
       呼叫端要能斷言「真的刪掉了」，而不是「呼叫沒報錯」（R6 綠燈不等於證據）。
+    ★回傳 `renumbered` ＝ 序號重排時往前移的列數（03 部 A4「序號重排」）。
     """
     conn = get_conn()
     try:
@@ -3623,18 +3624,127 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user=''):
         # ★F-059：刪道要**兩個 EOLR 一起刪**。只刪一版 → 60 有這道、120 沒有，
         #   「除實際人數外完全相同」當場不成立，而且畫面上切個 EOLR 才看得出來
         #   （＝安靜的分岔）。同一個交易，不留一半成功的可能。
-        eolrs = [int(eolr)]
-        sib = EOLR_PAIR.get(int(eolr))
-        if sib is not None:
-            eolrs.append(sib)
+        eolrs = _eolr_both(eolr)
+        seq = int(seq)
+        conn.execute('BEGIN')
         cur = conn.execute(
             'DELETE FROM model_ie_process '
             ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND eolr IN (%s)'
             % ','.join('?' * len(eolrs)),
             [model_id, segment, zone, seq] + eolrs)
+        # ★★03 部 A4「序號重排」：刪掉第 3 道之後，第 4、5 道要變成 3、4 ——
+        #   不重排的話畫面上會留下 `1 2 4 5` 這種**跳號**，而 `seq` 在 Model 層
+        #   同時是**顯示序號**與**儲存鍵**：跳號不只難看，還會讓「第幾道」這句話
+        #   在人與庫之間對不起來（後端的驗證訊息就是用「第 N 道」指名的）。
+        moved = _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, seq, -1)
         conn.commit()
-        return {'ok': True, 'deleted': cur.rowcount}
+        return {'ok': True, 'deleted': cur.rowcount, 'renumbered': moved}
     except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def _eolr_both(eolr):
+    """該 EOLR ＋ 它的孿生版（F-059：結構性動作一律兩版一起做）。"""
+    eolrs = [int(eolr)]
+    sib = EOLR_PAIR.get(int(eolr))
+    if sib is not None:
+        eolrs.append(sib)
+    return eolrs
+
+
+def _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, from_seq, delta):
+    """把該分區內 `seq > from_seq` 的道整段位移 `delta`（+1 插入／-1 刪除後重排）。
+
+    **在呼叫端給的交易裡做，不 commit。** 回傳實際移動的列數。
+
+    ★★為什麼要**兩段式**（先搬進負數區、再搬回來）：
+      `UNIQUE(model_id, eolr, segment, zone, seq)` 在單一句 `SET seq=seq+1` 的
+      **中途**就會被撞到 —— SQLite **不保證** UPDATE 掃列的順序，升冪時
+      第一列 `2→3` 就會撞上還沒動的 `3`。負數區保證是空的（seq 恆 ≥ 1），
+      ∴ 先全部搬進去再搬回來，**結構上不可能撞號**，不是「多半不會撞」。
+    ★`model_ie_post_value` 掛的是 `row_id`（不是 seq）→ 位移不必也不可以動它；
+      動了反而會讓 post 值跟錯道（PR-125 的長表就是為此才用 row_id）。
+    """
+    if delta == 0:
+        return 0
+    ph = ','.join('?' * len(eolrs))
+    base = (' FROM model_ie_process WHERE model_id=? AND segment=? AND zone=?'
+            ' AND seq>? AND eolr IN (%s)' % ph)
+    args = [model_id, segment, zone, int(from_seq)] + eolrs
+    n = conn.execute('SELECT COUNT(*)' + base, args).fetchone()[0]
+    if not n:
+        return 0
+    conn.execute('UPDATE model_ie_process SET seq=-(seq+(?))'
+                 ' WHERE id IN (SELECT id' + base + ')', [delta] + args)
+    conn.execute('UPDATE model_ie_process SET seq=-seq'
+                 ' WHERE model_id=? AND segment=? AND zone=? AND seq<0 AND eolr IN (%s)' % ph,
+                 [model_id, segment, zone] + eolrs)
+    return n
+
+
+def insert_model_ie_row_after(model_id, eolr, segment, zone, after_seq, user=''):
+    """在第 `after_seq` 道的**下方**插入一道空白道（03 部 A4「插入在下方、序號重排」）。
+
+    ★**為什麼非有這條後端不可**（本輪實得，不是理論）：Model 層原本只有
+      `upsert_model_ie_row`（寫指定 seq）與 `delete_model_ie_row`（刪指定 seq），
+      **沒有任何位移 seq 的路**。前端若自己「把下面幾道改號後整批存回去」，
+      有兩個結構性破口：
+        ① `upsert` 一次只寫**一個 EOLR**，而位移必須兩版一起（F-059）——
+           在 60 插一道，120 的序號不動 ⇒ 兩版當場分岔，切 EOLR 才看得出來。
+        ② 位移過的道其 `base_row_version`（7-4 併發戳）對的是**舊 seq 的內容**，
+           送回去必然 409；拿掉戳又等於把併發保護關掉。
+      ∴ 位移是**後端的一個交易**，不是前端的一串寫入。
+
+    ★插進去的是**空白道**（除了 seq 什麼都沒有），不是複製上一道 ——
+      複製會憑空生出一組看起來正常的數字，而看起來正常的錯誤沒有人會發現。
+    ★`after_seq=0` ＝ 插在最前面（第 1 道之前）。
+
+    回 `{'ok':True,'seq':新道序號,'inserted':列數,'renumbered':下移的列數}`
+    """
+    conn = get_conn()
+    try:
+        if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
+            return {'ok': False, 'error': 'Model 不存在'}
+        # ★R11：插道也是改這張表 —— 鎖定版三條路（改／刪／插）要同一把鎖，
+        #   漏一條等於沒鎖（刪那條就是這樣被抓到的）。
+        _lk = _model_locked_error(model_id, conn)
+        if _lk:
+            return _lk
+        # ★鍵的驗證走**與存檔同一支**（D-42）：段別／分區在這條新路上一樣要擋得住，
+        #   不然「插道」會變成一條比較鬆的寫入口，而哪一條比較鬆是安靜的。
+        try:
+            e0, seg, zone, _v, _p = _ie_row_prepare(eolr, segment, zone,
+                                                    None, None, None, None, None)
+        except ValueError as ex:
+            return dict({'ok': False, 'error': str(ex)}, **err_payload(ex))
+        eolrs = _eolr_both(e0)
+        try:
+            after = int(after_seq)
+        except (TypeError, ValueError):
+            return {'ok': False, 'error': '插入位置不合法（實得 %r）' % (after_seq,)}
+        if after < 0:
+            return {'ok': False, 'error': '插入位置不合法（實得 %r）' % (after_seq,)}
+        conn.execute('BEGIN')
+        moved = _shift_model_ie_seq(conn, model_id, eolrs, seg, zone, after, +1)
+        new_seq = after + 1
+        for e in eolrs:
+            conn.execute(
+                'INSERT INTO model_ie_process(model_id,eolr,segment,zone,seq,'
+                "updated_by,updated_at) VALUES(?,?,?,?,?,?,datetime('now'))",
+                (model_id, e, seg, zone, new_seq, user or ''))
+        conn.commit()
+        return {'ok': True, 'seq': new_seq, 'inserted': len(eolrs), 'renumbered': moved}
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         return {'ok': False, 'error': str(e)}
     finally:
         conn.close()

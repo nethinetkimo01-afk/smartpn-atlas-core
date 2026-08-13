@@ -38,6 +38,23 @@
     'btn.togglepost': { zh: '點一下展開／收合這一組', en: 'Click to expand / collapse this group',
                         vi: 'Bấm để mở / thu gọn nhóm này' },
     'lang.label':    { zh: '語言',     en: 'Language', vi: 'Ngôn ngữ' },
+    /* —— 03 部 A4 增刪道（`btn-ins`「插」在**下方**插入／`btn-del`「×」刪該道）——
+       ★鈕面上的字（`btn.ins`／`btn.del`）與舊世代 `ie_cell_detail.html` **逐字相同**：
+         同一件事在兩套界面上長得一樣，人才不必學兩次。 */
+    'btn.ins':       { zh: '插',       en: '+',        vi: '+' },
+    'btn.del':       { zh: '×',        en: '×',        vi: '×' },
+    'tip.ins':       { zh: '在此列下方插入工序', en: 'Insert a row below this one',
+                       vi: 'Chèn một công đoạn bên dưới dòng này' },
+    'tip.del':       { zh: '刪除這一道', en: 'Delete this row', vi: 'Xoá công đoạn này' },
+    'ask.delrow':    { zh: '確定刪除第 {n} 道？此操作無法復原，之後的序號會自動往前遞補。',
+                       en: 'Delete row {n}? This cannot be undone; later rows are renumbered.',
+                       vi: 'Xoá công đoạn {n}? Không thể hoàn tác; các dòng sau sẽ được đánh số lại.' },
+    'st.rowins':     { zh: '已在第 {n} 道下方插入一道（後面 {m} 道序號已重排）',
+                       en: 'Inserted a row below row {n} ({m} later rows renumbered)',
+                       vi: 'Đã chèn một dòng dưới công đoạn {n} ({m} dòng sau được đánh số lại)' },
+    'st.rowdel':     { zh: '已刪除第 {n} 道（後面 {m} 道序號已重排）',
+                       en: 'Deleted row {n} ({m} later rows renumbered)',
+                       vi: 'Đã xoá công đoạn {n} ({m} dòng sau được đánh số lại)' },
 
     /* —— 製程段（頁籤）—— */
     'seg.cutting':   { zh: '裁斷', en: 'Cutting',   vi: 'Chặt' },
