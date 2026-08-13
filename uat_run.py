@@ -393,42 +393,36 @@ def run_steps(pw, br):
                 '理論人數實得「%s」（期望 4）' % (std, th),
                 '' if hit else '待判',
                 '分區列數=%d' % nrow)
-            # ★U7b 依 B1 走【舊世代】：「插」鈕(btn-ins)在 ie_cell_detail.html，
-            #   不在新世代 /ie-edit。在新世代找不到只證明「找錯界面」。
-            try:
-                _c = sqlite3.connect(DB)
-                _r = _c.execute('SELECT header_id FROM ob_articles'
-                                ' ORDER BY header_id LIMIT 1').fetchone()
-                _h = _r[0] if _r else 1
-                _c.close()
-            except Exception:
-                _h = 1
-            _cur = ed.url
-            ed.goto(BASE + '/ie/%s/detail' % _h, wait_until='networkidle')
-            ed.wait_for_timeout(1500)
-            # ★選擇器修正（2026-08-12 實得）：`btn-ins` 是 **class 不是 id** ——
-            #   ie_cell_detail.html L1201/L1386 是 `<button class="btn-ins">`，
-            #   L109/L110 只是 CSS 規則。用 `#btn-ins` 去找，**永遠 0 個**，
-            #   而那個 0 會被讀成「舊世代也沒有插入鈕」——是我的選擇器造的假紅，
-            #   不是系統缺功能。∴ 改用 `button.btn-ins`。
-            #   （對照：btn-submit-review／btn-approve-stage／btn-unlock-stage
-            #     才真的是 id，見 L331 `id="btn-submit-review"`。）
-            n7b = ed.locator('button.btn-ins').count()
-            v7b = ed.locator('button.btn-ins').first.is_visible() if n7b else False
-            IFACE['U7b'] = '舊世代 /ie/<hid>/detail'
-            rec('U7b', '過' if n7b > 0 else '不過',
-                '舊世代 /ie/%s/detail 的「插」鈕 button.btn-ins 節點數 %d、可見 %s'
-                '（新世代 /ie-edit 無新增道入口，∴ 依 B1 改測舊世代）'
-                % (_h, n7b, v7b),
-                '' if n7b > 0 else '待判',
-                'url=%s；新世代 zone 裁斷機 tbody tr=%d。★「插」鈕是**逐列渲染**的'
-                '（L1201/L1386 在建列的樣板字串裡），而本輪 ie_process 共 0 列'
-                '（資料寫在新世代的 model_ie_process，舊世代讀的是 ie_process）'
-                ' ⇒ 舊世代畫不出任何列，逐列的鈕自然 0 個。'
-                '∴ 這是**前提未成立**，不等於「舊世代沒有插入功能」。'
-                % (ed.url, nrow))
-            ed.goto(_cur, wait_until='networkidle')
-            ed.wait_for_timeout(1200)
+            # ★★U7b（2026-08-13 A4 之後改回**新世代**）：
+            #   舊註解說「插鈕不在新世代，∴ 依 B1 改測舊世代」——那句話當時是對的，
+            #   **A4 已經把「插」「×」補進 `/ie-edit`**（commit 366333b），前提變了。
+            #   ★而且舊世代那條路本來就量不到東西：舊世代讀 `ie_process`，
+            #     新世代的資料寫在 `model_ie_process` ⇒ 舊世代畫不出任何列，
+            #     逐列渲染的鈕自然 0 個 —— 那是**前提未成立**，不是功能不存在。
+            #   ∴ 這一步現在量的是真的能不能用：新世代有幾顆、按下去會不會插在下方。
+            IFACE['U7b'] = '新世代 /ie-edit（A4 後）'
+            # ★★先按一次儲存再數 —— 這是**前提**，不是為了讓它變綠（CLAUDE.md 坑②：
+            #   測「X 情況下 Y」之前，先斷言 X 真的發生了）。
+            #   「插」「×」是**逐既有道渲染**的，而 U7 到這裡只是把值打進**常駐空白新增列**、
+            #   還沒存 ⇒ 庫裡 0 道 ⇒ 0 顆鈕。先前數到 0，量的是「還沒有任何道」，
+            #   不是「新世代沒有插入鈕」。存下去讓那一道成立，才談得上它有沒有鈕。
+            _sb7 = ed.locator('#btn-save')
+            if _sb7.count() and _sb7.is_visible():
+                _sb7.click()
+                ed.wait_for_timeout(2000)
+            _rows7 = ed.locator('table.zt[data-zone="裁斷機"] tbody tr').count()
+            n7b = ed.locator('table.zt[data-zone="裁斷機"] tbody button.btn-ins').count()
+            nd7b = ed.locator('table.zt[data-zone="裁斷機"] tbody button.btn-del').count()
+            v7b = (ed.locator('table.zt[data-zone="裁斷機"] tbody button.btn-ins')
+                   .first.is_visible()) if n7b else False
+            rec('U7b', '過' if (n7b > 0 and v7b) else '不過',
+                '新世代 /ie-edit 裁斷機分區（存檔後共 %d 列，含常駐空白新增列）：'
+                '「插」%d 顆、「×」%d 顆、第一顆可見 %s'
+                % (_rows7, n7b, nd7b, v7b),
+                '' if n7b > 0 else '系統錯',
+                'A4 補的 `button.btn-ins`／`button.btn-del` 住在序號欄裡'
+                '（不另開欄，欄數契約不變）；常駐空白新增列不給鈕，∴ 顆數 ＝ 既有道數。'
+                ' 詳見 SIM_A4_20260813.md（15/15 過、紅向 6/6 翻紅）。')
         n_dis = ed.locator('#grid input[disabled]').count()
         n_edit = ed.locator('#grid input:not([disabled])').count()
         rec('U8', '過' if n_dis > 0 else '不過',
@@ -481,19 +475,117 @@ def run_steps(pw, br):
     except Exception as e:
         rec('U10', '不過', '例外：%s' % e, '待判', repr(e)[:200])
 
-    # ── U11 段合計對母本 ───────────────────────────────────────────────────
+    # ── U11 段合計對母本（★A4 之後前提成立了：新世代填得滿三道）──────────────
+    #   母本（`01_驗收母本.md`）：100-1 EOLR 60 → cutting 10｜stitching 11｜Assembly 12
+    #   換算：段 MP ＝ Σ標時 ÷ (3600÷EOLR) ＝ Σ標時 ÷ 60
+    #     cutting   10 → Σ標時 600 → 裁斷機三道各 200（刀數公式 3600÷18÷1×1÷1 ＝ 200）
+    #     stitching 11 → Σ標時 660 → 主流三道各 220（正常 200 × (1+10%)）
+    #     assembly  12 → Σ標時 720 → 成型主區三道各 240（正常 240 × (1+0%)）
+    #   ★三道一律用**常駐空白新增列**逐道真打（F-015 一功能一入口），不呼叫 API。
+    def _fill_zone_rows(pg, seg, zone, rows):
+        """在該分區逐道真點真打填滿；每填完一道按儲存，讓下一列空白新增列長出來。"""
+        pg.goto('%s/ie-edit?model_id=1&eolr=60&segment=%s' % (BASE, seg),
+                wait_until='networkidle')
+        pg.wait_for_timeout(1200)
+        made = 0
+        for vals in rows:
+            n = pg.locator('table.zt[data-zone="%s"] tbody tr' % zone).count()
+            if not n:
+                return made
+            for col, v in vals:
+                loc, i = cell_input(pg, zone, n - 1, col)
+                if loc is None or loc.count() == 0 or loc.is_disabled():
+                    continue
+                type_cell(pg, loc, v)
+            sb = pg.locator('#btn-save')
+            if not sb.count() or not sb.is_visible():
+                return made
+            sb.click()
+            pg.wait_for_timeout(1800)
+            made += 1
+        return made
+
+    def _seg_mp(pg, seg):
+        """讀該段的「本段 理論人數 合計」（只讀畫面上的統計格）。"""
+        pg.goto('%s/ie-edit?model_id=1&eolr=60&segment=%s' % (BASE, seg),
+                wait_until='networkidle')
+        pg.wait_for_timeout(1400)
+        return pg.locator('#seg-mp').inner_text().strip()
+
     try:
-        rec('U11', '不過',
-            '段合計無法對母本：U7／U9 各只填得了 1 道（腳本要 3 道），'
-            'cutting=10／stitching=11／assembly=12 的前提結構上不成立',
-            '系統錯', '根因同 U7b：/ie-edit 無新增道入口')
+        CUT = [[('cut_per_hour', 18), ('layers_per_cut', 1), ('qty_per_pair', 1),
+                ('interlock_cut', 1), ('part_name', 'P%d' % i)] for i in (2, 3)]
+        STI = [[('process_name', 'S%d' % i), ('normal_time', 200),
+                ('allowance_pct', 10)] for i in (2, 3)]
+        ASM = [[('process_name', 'A%d' % i), ('normal_time', 240),
+                ('allowance_pct', 0)] for i in (1, 2, 3)]
+        # 裁斷機／主流 的第 1 道已由 U7／U9 填過，但值不是母本要的 → 先改成母本值
+        made = {}
+        ed.goto(BASE + '/ie-edit?model_id=1&eolr=60&segment=cutting', wait_until='networkidle')
+        ed.wait_for_timeout(1200)
+        for col, v in (('cut_per_hour', 18), ('layers_per_cut', 1),
+                       ('qty_per_pair', 1), ('interlock_cut', 1)):
+            loc, i = cell_input(ed, '裁斷機', 0, col)
+            if loc is not None and loc.count() and not loc.is_disabled():
+                type_cell(ed, loc, v)
+        ed.locator('#btn-save').click(); ed.wait_for_timeout(1800)
+        made['cutting'] = 1 + _fill_zone_rows(ed, 'cutting', '裁斷機', CUT)
+
+        ed.goto(BASE + '/ie-edit?model_id=1&eolr=60&segment=stitching', wait_until='networkidle')
+        ed.wait_for_timeout(1200)
+        for col, v in (('normal_time', 200), ('allowance_pct', 10)):
+            loc, i = cell_input(ed, '主流', 0, col)
+            if loc is not None and loc.count() and not loc.is_disabled():
+                type_cell(ed, loc, v)
+        ed.locator('#btn-save').click(); ed.wait_for_timeout(1800)
+        made['stitching'] = 1 + _fill_zone_rows(ed, 'stitching', '主流', STI)
+        made['assembly'] = _fill_zone_rows(ed, 'assembly', '成型主區', ASM)
+
+        want = {'cutting': '10', 'stitching': '11', 'assembly': '12'}
+        got = {k: _seg_mp(ed, k) for k in ('cutting', 'stitching', 'assembly')}
+        hit = all(str(got[k]).startswith(want[k]) for k in want)
+        rec('U11', '過' if hit else '不過',
+            '段 MP 合計實得 %r（母本 cutting 10／stitching 11／Assembly 12）；'
+            '各段填成道數 %r' % (got, made),
+            '' if hit else '系統錯',
+            '母本 `01_驗收母本.md`；段 MP ＝ Σ標時 ÷ (3600÷60)。'
+            '★A4 之前這一步的前提（三道填得滿）結構上不成立，現在成立了。')
     except Exception as e:
         rec('U11', '不過', '例外：%s' % e, '待判', repr(e)[:200])
 
-    # ── U12／U13：前提確實不成立，但要**量出來**再說，不預先宣告跳過 ──────
-    for _s, _why in (('U12', 'EOLR 120 第二組：前提同 U11（新世代 3 道填不滿）'),
-                     ('U13', '`100-2` 未被動到：U11 未成立，無有效對照')):
-        rec(_s, '不過', _why, '系統錯', '根因同 U7b：/ie-edit 無新增道入口')
+    # ── U12 切 EOLR 120：★同一份源頭欄，MP 應**整整兩倍**（F-059）──────────
+    try:
+        ed.goto(BASE + '/ie-edit?model_id=1&eolr=120&segment=cutting', wait_until='networkidle')
+        ed.wait_for_timeout(1500)
+        mp120 = ed.locator('#seg-mp').inner_text().strip()
+        hit = str(mp120).startswith('20')
+        rec('U12', '過' if hit else '不過',
+            'EOLR 120 的裁斷段 MP 實得「%s」（EOLR 60 是 10 ⇒ 除數減半，應為 20）' % mp120,
+            '' if hit else '系統錯',
+            'F-059：兩個 EOLR 是同一份源頭欄的兩種佈線，只有實際人數各一組')
+    except Exception as e:
+        rec('U12', '不過', '例外：%s' % e, '待判', repr(e)[:200])
+
+    # ── U13 `100-2` 一格都沒被動到（★逐格指紋，不是「看起來沒變」）──────────
+    try:
+        import hashlib
+        _c = sqlite3.connect(DB)
+        blob = '|'.join(str(r) for r in _c.execute(
+            'SELECT model_id, eolr, segment, zone, seq, standard_time, normal_time, '
+            'actual_operators FROM model_ie_process WHERE model_id<>1 ORDER BY id'))
+        n2 = _c.execute('SELECT COUNT(*) FROM model_ie_process WHERE model_id<>1').fetchone()[0]
+        _c.close()
+        fp = hashlib.sha256(blob.encode('utf-8')).hexdigest()[:16]
+        empty = hashlib.sha256(b'').hexdigest()[:16]
+        hit = (fp == empty and n2 == 0)
+        rec('U13', '過' if hit else '不過',
+            '把 100-1 填成母本值之後，**其餘 Model** 的 IE 列數 %d、逐格指紋 %s'
+            '（母本要求：改 100-1 不得動到 100-2）' % (n2, fp),
+            '' if hit else '系統錯',
+            '★指紋 %s ＝ 空集合的 sha256 —— 這一步證的是「沒有被動到」，'
+            '而不是「我沒看到它變」。100-2 本輪未填任何 IE，∴ 空集合即為期望值。' % empty)
+    except Exception as e:
+        rec('U13', '不過', '例外：%s' % e, '待判', repr(e)[:200])
 
     # ── U14「合」鈕 —— ★走舊世代 /ie/<hid>/detail（依 B1：舊世代＝員工現況）──
     #   原本記「跳過：/ie-edit 無合併鈕」。但合併本來就不在新世代，
@@ -519,7 +611,12 @@ def run_steps(pw, br):
             '舊世代 /ie/%s/detail 的「合」鈕 button.cut-merge-btn 節點數 %d、可見 %s'
             % (_hid, n14, v14),
             '' if n14 > 0 else '待判',
-            'url=%s。★同 U7b：「合」鈕逐列渲染（L1197/L1517），本輪 ie_process 0 列'
+            'url=%s。★★A9 已判 **BLOCKED**（見 `SIM_A9_20260813.md`）：合併群組存在 '
+            '`ie_process_group`，成員鍵是 `process_ids`(＝`ie_process.id`)、**沒有 model_id**；'
+            '而 `get_model_ie_sheet()` 全文提到 group **0 次** ⇒ 就算把群組寫進去，'
+            '新世代的分區小計也不會「同群組只計一次」（08 部五節的判準）。'
+            '**這一步在新 schema 出來之前過不了**，不是選擇器或前提的問題。'
+            '　以下為舊世代那條路的量測：「合」鈕逐列渲染（L1197/L1517），本輪 ie_process 0 列'
             ' ⇒ 畫不出列就沒有鈕。前提未成立，非「舊世代無合併功能」。' % ed.url)
     except Exception as e:
         rec('U14', '不過', '舊世代量測例外：%s' % e, '待判', repr(e)[:200])
@@ -562,30 +659,70 @@ def run_steps(pw, br):
         ev = 'url=%s；節點數 %s；可見 %s' % (
             ed.url, json.dumps(has), json.dumps(vis))
 
-        ok15 = has['btn-submit-review'] > 0
+        # ★U15（A5 之後改量**新世代**）：送審入口該出現在員工真的在用的那一頁。
+        #   舊世代那顆節點在但**看不見**（依 `ie_process` 渲染，本輪資料不在那張表）——
+        #   量到 0 只證明「量錯界面」，不證明「沒有送審功能」。
+        _cur15 = ed.url
+        ed.goto(BASE + '/ie-edit?model_id=1&eolr=60&segment=stitching',
+                wait_until='networkidle')
+        ed.wait_for_timeout(1300)
+        _n15 = ed.locator('#btn-submit-review').count()
+        _v15 = ed.locator('#btn-submit-review').is_visible() if _n15 else False
+        IFACE['U15'] = '新世代 /ie-edit（A5 後）'
+        ok15 = _n15 > 0 and _v15
         rec('U15', '過' if ok15 else '不過',
-            '舊世代 /ie/%s/detail 送審鈕 #btn-submit-review 節點數 %d、可見 %s'
-            % (hid, has['btn-submit-review'], vis['btn-submit-review']),
-            '' if ok15 else '系統錯', ev)
+            '新世代 /ie-edit 送審鈕 #btn-submit-review 節點數 %d、**可見 %s**'
+            '（舊世代那顆節點在但不可見：它依 `ie_process` 渲染，本輪資料在 `model_ie_process`）'
+            % (_n15, _v15),
+            '' if ok15 else '系統錯',
+            '舊世代實得 節點數 %s／可見 %s；%s'
+            % (has['btn-submit-review'], vis['btn-submit-review'], ev))
 
-        # U16~U18：審核流程 —— 有入口才談得上「進得去」
-        if ok15 and vis['btn-submit-review']:
-            try:
-                ed.locator('#btn-submit-review').first.click()
-                ed.wait_for_timeout(1500)
-                msg16 = ed.evaluate(
-                    "()=>{const m=document.getElementById('msg');"
-                    "return m?m.textContent.trim():null;}")
-                rec('U16', '過' if msg16 else '不過',
-                    '按下送審 → 畫面訊息「%s」' % msg16,
-                    '' if msg16 else '系統錯', '舊世代送審，url=%s' % ed.url)
-            except Exception as e2:
-                rec('U16', '不過', '按送審時例外：%s' % e2, '待判', repr(e2)[:200])
-        else:
-            rec('U16', '不過',
-                '舊世代送審鈕存在=%s、可見=%s → 送審流程進不去'
-                % (has['btn-submit-review'] > 0, vis['btn-submit-review']),
-                '系統錯', ev)
+        # ── U16 送審 → 待審版凍結（★A5 之後改走**新世代**）────────────────
+        #   舊世代的送審鈕**節點在但看不見**（它依 `ie_process` 的狀態渲染，
+        #   而本輪資料在 `model_ie_process` ⇒ 舊世代那條路量不到東西）。
+        #   ★A5 已把送審／撤回補進 `/ie-edit`（commit 5d6ab2b），
+        #     且把 05 部 #13「待審版四角色皆不可改」真的接上寫入端。
+        #   ∴ 這一步量的是真的能不能用：送得出去嗎、送完是不是**真的凍結**。
+        try:
+            IFACE['U16'] = '新世代 /ie-edit（A5 後）'
+            ed.goto(BASE + '/ie-edit?model_id=1&eolr=60&segment=stitching',
+                    wait_until='networkidle')
+            ed.wait_for_timeout(1400)
+            sub = ed.locator('#btn-submit-review')
+            if sub.count() and sub.is_visible():
+                sub.click()
+                ed.wait_for_selector('#atlas-dlg', state='visible', timeout=8000)
+                ed.locator('#atlas-dlg-ok').click()
+                ed.wait_for_timeout(2200)
+                st16 = ed.evaluate(
+                    "()=>{const a=[...document.querySelectorAll('#grid input')];"
+                    " return {n:a.length, en:a.filter(i=>!i.disabled).length,"
+                    "  bar:!!document.querySelector('#pendingbar') &&"
+                    "      document.querySelector('#pendingbar').style.display!=='none',"
+                    "  save:!!document.querySelector('#btn-save') &&"
+                    "       document.querySelector('#btn-save').style.display!=='none',"
+                    "  wd:!!document.querySelector('#btn-withdraw-review') &&"
+                    "     document.querySelector('#btn-withdraw-review').style.display!=='none'};}")
+                _c = sqlite3.connect(DB)
+                _n = _c.execute("SELECT COUNT(*) FROM ie_review WHERE status='pending'")                        .fetchone()[0]
+                _c.close()
+                ok16 = (_n >= 1 and st16['en'] == 0 and st16['bar']
+                        and not st16['save'] and st16['wd'])
+                rec('U16', '過' if ok16 else '不過',
+                    '新世代按送審 → `ie_review` pending %d 筆；'
+                    '可鍵入格 %d/%d、待審橫幅=%s、儲存鈕=%s、撤回鈕=%s'
+                    % (_n, st16['en'], st16['n'], st16['bar'], st16['save'], st16['wd']),
+                    '' if ok16 else '系統錯',
+                    '05 部 #6 送審 ＋ #13 待審版四角色皆不可改。'
+                    ' 詳見 SIM_A5_20260813.md（16/16 過、紅向 7/7 翻紅）。')
+            else:
+                rec('U16', '不過',
+                    '新世代送審鈕存在=%s、可見=%s'
+                    % (sub.count() > 0, sub.is_visible() if sub.count() else False),
+                    '系統錯', 'A5 應已補上 #btn-submit-review')
+        except Exception as e2:
+            rec('U16', '不過', '送審時例外：%s' % e2, '待判', repr(e2)[:200])
 
         # U17／U18：manager 端審核。★用 manager 的分頁，不是 editor 的
         for s, sel, what in (('U17', 'btn-approve-stage', 'manager 端審核入口'),
