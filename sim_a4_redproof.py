@@ -66,8 +66,16 @@ def parse(path):
 def run_sim(tag):
     env = dict(os.environ, SIM_A4_OUT=OUT, SIM_A4_REDPROOF=tag,
                SIM_A4_PORT=str(5103), PYTHONIOENCODING='utf-8')
+    # ★★先刪報表再跑：不刪的話,劇情中途炸掉時檔案會**停在上一輪的內容**,
+    #   而紅向是拿報表比對的 ⇒ 它會安靜地比到別人的結果（本輪踩過,N2/N6 各誤判一次）。
+    try:
+        os.remove(OUT)
+    except OSError:
+        pass
     subprocess.run([sys.executable, SIM, '--headless'], cwd=ROOT, env=env,
                    capture_output=True, encoding='utf-8', errors='replace', timeout=900)
+    if not os.path.exists(OUT):
+        return {}          # 連報表都沒寫出來 ＝ 全部沒跑到（一律當翻紅）
     return parse(OUT)
 
 

@@ -38,6 +38,23 @@
     'btn.togglepost': { zh: '點一下展開／收合這一組', en: 'Click to expand / collapse this group',
                         vi: 'Bấm để mở / thu gọn nhóm này' },
     'lang.label':    { zh: '語言',     en: 'Language', vi: 'Ngôn ngữ' },
+    /* —— 05 部二節 #6#7 送審／撤回（03 部 C1：pending 時兩鈕互換）—— */
+    'btn.submit_review':   { zh: '送審', en: 'Submit for review', vi: 'Gửi duyệt' },
+    'btn.withdraw_review': { zh: '取消審核', en: 'Withdraw', vi: 'Huỷ gửi duyệt' },
+    'ask.submit':   { zh: '確定把這一版送審？送出後這一版會凍結，四個角色都不能改，直到主管審完或你自己撤回。',
+                      en: 'Submit this version for review? It freezes for everyone until reviewed or withdrawn.',
+                      vi: 'Gửi bản này đi duyệt? Bản này sẽ bị khoá cho đến khi được duyệt hoặc bạn huỷ gửi.' },
+    'ask.withdraw': { zh: '確定撤回送審？撤回後這一版回到草稿，你就可以繼續改。',
+                      en: 'Withdraw the review request? The version returns to draft and becomes editable.',
+                      vi: 'Huỷ gửi duyệt? Bản này quay lại bản nháp và có thể chỉnh sửa.' },
+    'st.submitted': { zh: '已送審（{n} 張表），這一版現在凍結', en: 'Submitted for review ({n} sheets); this version is now frozen',
+                      vi: 'Đã gửi duyệt ({n} bảng); bản này hiện bị khoá' },
+    'st.withdrawn': { zh: '已撤回送審（{n} 張表），這一版回到草稿，可以改了',
+                      en: 'Review withdrawn ({n} sheets); back to draft and editable',
+                      vi: 'Đã huỷ gửi duyệt ({n} bảng); quay lại bản nháp, có thể sửa' },
+    'st.pending':   { zh: '★這一版正在送審中，四個角色都不能改（送審者：{who}，時間：{when}）。要修改請先按「取消審核」。',
+                      en: '★This version is under review and is frozen for all roles (by {who} at {when}). Withdraw it first to edit.',
+                      vi: '★Bản này đang chờ duyệt và bị khoá với mọi vai trò ({who}, {when}). Hãy huỷ gửi duyệt trước khi sửa.' },
     /* —— 03 部 A4 增刪道（`btn-ins`「插」在**下方**插入／`btn-del`「×」刪該道）——
        ★鈕面上的字（`btn.ins`／`btn.del`）與舊世代 `ie_cell_detail.html` **逐字相同**：
          同一件事在兩套界面上長得一樣，人才不必學兩次。 */

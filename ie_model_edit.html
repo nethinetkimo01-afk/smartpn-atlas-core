@@ -167,6 +167,14 @@ input.bad{border:2px solid #d93025 !important;background:#fdecea !important}
     <button id="eolr-120" onclick="setEolr(120)">120</button>
   </span>
   <button class="btn g" id="btn-save" onclick="saveAll()"></button>
+  <!-- ★05 部二節 #6#7 送審／撤回。**兩顆鈕互換**（03 部 C1）：pending 時只出現「取消審核」。
+       ★閘 ＝ 04 部閘 3 `_require_editor`（admin ✅／**manager ❌**／data_entry ✅／read_only ❌），
+         而 F-013②／F-015② 說 ❌ 的意思是**畫面上看不到那個入口**，不是「點了被擋」——
+         ∴ 這兩顆由 `applyReviewUi()` 決定顯不顯示，不是畫出來再讓後端回 403。 -->
+  <button class="btn" id="btn-submit-review" style="display:none"
+          onclick="submitReview()"></button>
+  <button class="btn" id="btn-withdraw-review" style="display:none"
+          onclick="withdrawReview()"></button>
   <!-- ★語言切換器（§六：三語 zh/en/vi，持久化 localStorage('ie_lang')） -->
   <span id="langbox"></span>
   <span class="muted" id="who"></span>
@@ -181,6 +189,11 @@ input.bad{border:2px solid #d93025 !important;background:#fdecea !important}
   <!-- ★I-UI §五「已駁回」：頁頂顯示駁回原因原文，輸入格恢復可編輯。 -->
   <div id="rejectbar" style="display:none;margin:6px 0;padding:8px 12px;border-radius:5px;
        background:#fff4e5;border:1px solid #e0b98c;color:#7a4a12;font-size:13px"></div>
+  <!-- ★05 部 #13「待審版凍結」：進頁就看得到**為什麼改不了**，不是按了存檔才知道。
+       與 `#lockbar` 同一個形狀（兩種凍結、一種表現），但解法不同 ——
+       待審要「撤回」或等審，鎖定要主管解鎖。訊息各自說得出自己那條路。 -->
+  <div id="pendingbar" style="display:none;margin:6px 0;padding:8px 12px;border-radius:5px;
+       background:#eaf1ff;border:1px solid #9db6e8;color:#20386b;font-weight:700;font-size:13px"></div>
   <!-- ★I-UI §五「必填未填」：指名哪一格（紅框 + 這一行訊息），不得只說「有欄位未填」。 -->
   <div id="badnote" class="badnote" style="display:none"></div>
   <!-- ★R11：鎖定版橫幅。進頁就看得到，不是按存檔才知道（填了半小時才被擋＝把人的時間丟掉）。 -->
@@ -266,6 +279,12 @@ let POST_OP={};
 // ★R11：鎖定版旗標。**只當顯示用** —— 真正的閘在後端（upsert/delete 各一道），
 //   前端灰底繞得過去，後端擋不擋才是「凍結」的定義。
 let LOCKED=false;
+// ★05 部一節的狀態機：draft／pending／rejected／approved。**由後端給，前端不自己判**
+//   （前端自己判 ＝ 畫面與 API 兩套判準，「畫面說可以、後端說不行」就是這樣來的）。
+let REVIEW={status:'draft'};
+// ★待審版凍結（05 部 #13、03 部 C5「四角色皆不可改」）。與 `LOCKED` 分成兩個旗標而不是
+//   合成一個：兩者的**解法不同**（撤回／請主管解鎖），畫面要說得出是哪一種。
+let PENDING=false;
 
 function goBack(){ location.href='/ie-list'; }
 
@@ -284,6 +303,8 @@ function applyStaticText(){
   set('btn-back',  AtlasI18n.t('btn.back'));
   set('btn-save',  AtlasI18n.t('btn.save'));
   set('btn-retry', AtlasI18n.t('btn.retry'));
+  set('btn-submit-review',   AtlasI18n.t('btn.submit_review'));
+  set('btn-withdraw-review', AtlasI18n.t('btn.withdraw_review'));
   set('offbar-txt',AtlasI18n.t('st.offline'));
   set('lab-seg-ie-sec', AtlasI18n.t('sum.iesec'));
   set('lab-seg-mp',     AtlasI18n.t('sum.mp'));
@@ -295,6 +316,7 @@ function applyStaticText(){
   document.documentElement.setAttribute('lang',
     {zh:'zh-TW',en:'en',vi:'vi'}[AtlasI18n.lang()]||'zh-TW');
   renderLegend();
+  applyReviewUi();          // ★兩顆審核鈕的字剛換過語言，狀態橫幅也要跟著重填
   if($('divnote') && SHEET) $('divnote').textContent =
     AtlasI18n.t('sum.divnote',{eolr:EOLR,div:SHEET.divisor});
   renderTabs();
@@ -436,30 +458,77 @@ async function load(){
 //      （兩個都不存在）。**兩個錯各自都足以讓它永遠不顯示**，所以誰也沒發現另一個。
 //   ★`ie_cell_detail.html:654` 早就寫對了（`?header_id=`）—— 同一件事兩份實作，
 //     其中一份是錯的（R25：按類別掃才抓得到這種形狀）。
+// ★★A5（2026-08-13）：改吃 **`GET /api/model/<id>/review`** —— **一支、Model 層、後端算好**。
+//   原本這裡是「列表 API 拿 header_ids → 逐 header 打 `/api/ie/review/list`」，
+//   ∴ 「這個 Model 現在是什麼狀態」這件事有**兩份實作**（前端一份、後端一份），
+//   而上面那兩個 class-1 缺陷正是前端那份自己算錯的。狀態機的判定歸後端一處（D-42）。
+//   ★順帶把兩個既有缺陷一起關掉：不再打 manager 專屬的無參數 `review/list`（editor 403），
+//     也不再讀不存在的 `rows`／`list` 鍵。
 async function loadReviewState(){
-  const bar=$('rejectbar'); if(!bar) return;
   try{
-    // 這個 Model 的 header_id 從列表 API 拿（editor 讀得到自己的）
-    const ml=await api('/api/ie_model_list');
-    const m=(ml.models||[]).find(x=>String(x.model_id)===String(MODEL_ID))||{};
-    const hids=(m.header_ids||[]);
-    let rej=null;
-    for(const h of hids){
-      const r=await api('/api/ie/review/list?header_id='+h);
-      const list=r.reviews||[];
-      // ★只看**最新那一筆**：重送之後最新是 pending，橫幅就該收起來。
-      //   用 `find(status==='rejected')` 會翻出上一輪的駁回，於是改完重送了
-      //   畫面還在喊「被駁回」（那比不顯示更糟——它會讓人以為送審沒生效）。
-      if(list.length && (list[0].status||'')==='rejected'){ rej=list[0]; break; }
-    }
-    if(rej){
+    REVIEW = await api('/api/model/'+MODEL_ID+'/review');
+  }catch(e){
+    // ★讀不到狀態時**不假裝是草稿**：草稿 ＝「可以改」，猜錯的方向會讓人改一版
+    //   其實正在待審的表。維持上一次讀到的狀態，並讓 `applyReviewUi` 把鈕收起來。
+    REVIEW = Object.assign({}, REVIEW, {unknown:true});
+  }
+  PENDING = (REVIEW.status==='pending');
+  applyReviewUi();
+}
+// 兩條橫幅 ＋ 兩顆鈕的顯示規則**只寫在這一支**（畫面各處不重打，D-42）。
+function applyReviewUi(){
+  const st=REVIEW||{}, bar=$('rejectbar'), pb=$('pendingbar');
+  if(bar){
+    if(st.status==='rejected'){
       bar.style.display='';
       // ★駁回原因是**使用者輸入的文字**（§六不涵蓋）→ 原文照顯示，只翻外框那句話。
       bar.innerHTML=AtlasI18n.t('st.rejected',
-        {r:esc(rej.reject_reason||rej.reason||rej.note
-               ||AtlasI18n.t('st.reject_noreason'))});
+        {r:esc(st.reject_reason||AtlasI18n.t('st.reject_noreason'))});
     }else{ bar.style.display='none'; bar.textContent=''; }
-  }catch(e){ bar.style.display='none'; }
+  }
+  if(pb){
+    pb.style.display = PENDING? '' : 'none';
+    pb.textContent = PENDING
+      ? AtlasI18n.t('st.pending',{who:st.submitted_by||'(未署名)',
+                                  when:st.submitted_at||'(無時間)'})
+      : '';
+  }
+  // ★03 部 C1「pending 時兩鈕互換」＋ 04 部閘 3（manager ❌）。
+  //   ★`READONLY` 在本頁 ＝「不是 admin／data_entry」，與 `_require_ie_editor` 互為鏡像；
+  //     而 `_require_editor`（送審那道閘）的白名單剛好也是 {admin, data_entry}
+  //     —— 兩支閘的**集合相同但語意不同**，∴ 這裡跟著送審那一支的語意寫，
+  //     哪天角色集分岔了，改的是這一行而不是去動 READONLY。
+  const canReview = !READONLY && !st.unknown;
+  const sb=$('btn-submit-review'), wb=$('btn-withdraw-review');
+  // ★鎖定版不給送審／撤回：已通過的版本不在狀態機的這兩條邊上（05 部一節）。
+  if(sb) sb.style.display = (canReview && !PENDING && !LOCKED)? '' : 'none';
+  if(wb) wb.style.display = (canReview &&  PENDING && !LOCKED)? '' : 'none';
+}
+async function submitReview(){
+  if(READONLY||LOCKED||PENDING) return;
+  if(!await AtlasDialog.confirm({title:AtlasI18n.t('btn.submit_review'),
+      message:AtlasI18n.t('ask.submit'), okText:AtlasI18n.t('btn.submit_review')})) return;
+  // ★送審前先把畫面上的修改存進去 —— 送出去的必須是**主管將看到的那一份**。
+  //   不先存 ＝ 員工看到的與主管審的是兩張表，而畫面上看不出來。
+  if(!(await _flushBeforeStructural())) return;
+  try{
+    const r=await api('/api/model/'+MODEL_ID+'/review/submit',{method:'POST',body:'{}'});
+    await load();
+    msg(AtlasI18n.t('st.submitted',{n:(r.count||0)}),true);
+  }catch(e){
+    // ★7-2 必填未填：後端回 `incomplete` 並**指名到格**，這裡照樣圈出那一格。
+    const shown=errText(e); msg(shown,false); markBadFromError(e, shown);
+  }
+}
+async function withdrawReview(){
+  if(READONLY||LOCKED||!PENDING) return;
+  if(!await AtlasDialog.confirm({title:AtlasI18n.t('btn.withdraw_review'),
+      message:AtlasI18n.t('ask.withdraw'), okText:AtlasI18n.t('btn.withdraw_review')})) return;
+  try{
+    const r=await api('/api/model/'+MODEL_ID+'/review/withdraw',{method:'POST',body:'{}'});
+    await load();
+    msg(AtlasI18n.t('st.withdrawn',{n:(r.count||0)}),true);
+  }catch(e){ msg(errText(e),false); }
 }
 
 // 欄位鏈照規格書 00_HANDOFF/27_WORKING_RULES.md:178（原文，非自創）：
@@ -981,7 +1050,7 @@ document.addEventListener('keydown', function(ev){
     // 提交（＝存檔）。★不做「Enter 跳下一格」——那會讓「提交」與「移動」搶同一顆鍵，
     //   而使用者分不出這次按下去會發生哪一件（IE_UI_SPEC §四把兩者分給 Enter 與 Tab）。
     ev.preventDefault();
-    if(!READONLY && !LOCKED) saveAll();
+    if(!READONLY && !LOCKED && !PENDING) saveAll();
   }else if(ev.key==='Escape'){
     // 取消 ＝ 把這一格還原成**進頁時的值**，不是清空。
     ev.preventDefault();
@@ -1060,7 +1129,7 @@ async function _flushBeforeStructural(){
   return await saveAll()===true;
 }
 async function insertRowBelow(z, seq){
-  if(READONLY||LOCKED) return;
+  if(READONLY||LOCKED||PENDING) return;
   if(!(await _flushBeforeStructural())) return;
   try{
     const r=await api('/api/model/'+MODEL_ID+'/ie_row',{method:'POST',
@@ -1070,7 +1139,7 @@ async function insertRowBelow(z, seq){
   }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
 }
 async function deleteRowAt(z, seq){
-  if(READONLY||LOCKED) return;
+  if(READONLY||LOCKED||PENDING) return;
   // ★刪道無法復原 → 先問。用 `atlas_dialog.js`（舊世代同一支），字走語言表。
   const ok = await AtlasDialog.confirm({title:AtlasI18n.t('tip.del'),
     message:AtlasI18n.t('ask.delrow',{n:seq}),
@@ -1087,8 +1156,17 @@ async function deleteRowAt(z, seq){
 function applyReadonly(){
   // ★R11：鎖定版與唯讀帳號走**同一條**唯讀路徑（一個實作，不做兩套）。
   //   ★但這只是顯示層：真正的凍結在後端，繞過畫面直打 API 一樣被擋。
-  if(!READONLY && !LOCKED) return;
-  const b=$('btn-save'); if(b) b.style.display='none';
+  // ★★三種唯讀走**同一條**路徑（唯讀帳號／鎖定版／待審版）——一個實作，不做三套。
+  //   漏掉任何一種都是「畫面說可以、後端說不行」，而那是安靜的。
+  // ★★這一支必須**兩個方向都做得到**（唯讀→可編輯 也要能還原）。
+  //   ★本輪 A5 實得的真缺陷：`#btn-save` 是**頁面層的常駐節點**，不隨 `renderGrid()` 重畫。
+  //     原本這裡只在唯讀時把它藏起來、非唯讀時直接 `return` ——
+  //     ∴ 撤回送審（或解鎖）之後 `load()` 重繪，格子都恢復可鍵入了，
+  //     **儲存鈕卻永遠是隱藏的**：使用者能打字、能改，就是存不了，而畫面上看不出原因。
+  //     （先前沒被抓到，是因為鎖定／解鎖在舊動線上都伴隨整頁重載。）
+  const b=$('btn-save');
+  if(!READONLY && !LOCKED && !PENDING){ if(b) b.style.display=''; return; }
+  if(b) b.style.display='none';
   // ★F-015②／F-016：唯讀與鎖定版**不得出現任何可改入口** —— 增刪道是改得最兇的一種
   //   （刪一道，整段 MP 就變了）。留著鈕讓人按了才被後端 403／409，
   //   正是「畫面說可以、後端說不行」那個被裁掉的形狀。

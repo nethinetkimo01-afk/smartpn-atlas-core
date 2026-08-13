@@ -3155,6 +3155,139 @@ def _model_locked_error(model_id, conn=None):
             'locked_header_ids': st['locked_header_ids']}
 
 
+def model_review_state(model_id, conn=None):
+    """該 Model 目前的**送審狀態**（05 部一節的狀態機，掛在版本上、由 `ie_review` 記）。
+
+    回 `{'status': 'draft'|'pending'|'rejected'|'approved', 'header_ids': [...],
+         'pending_header_ids': [...], 'submitted_by':…, 'submitted_at':…,
+         'reject_reason':…}`
+
+    ★口徑：**逐 header 取「最新那一筆」再合併**。
+      只要有任何一個 header 還 pending，整個 Model 就是「待審」——
+      Model 是分派與送審的單位（F-029／D2），底下 header 各自一半的狀態
+      在畫面上表現不出來，而表現不出來的狀態就是**沒有人會發現的狀態**。
+    ★只看最新那一筆（`ORDER BY id DESC LIMIT 1`）：撤回後再送審，最新是 pending；
+      用「有沒有出現過 rejected」去判，會讓改完重送的表**永遠掛著駁回**
+      （`ie_model_edit.html::loadReviewState` 的註解點名過同一個形狀）。
+    """
+    own = conn is None
+    conn = conn or get_conn()
+    try:
+        hids = _model_header_ids(conn, model_id)
+        out = {'status': 'draft', 'header_ids': hids, 'pending_header_ids': [],
+               'submitted_by': None, 'submitted_at': None, 'reject_reason': None}
+        if not hids:
+            return out
+        latest = []
+        for h in hids:
+            r = conn.execute(
+                'SELECT status, submitted_by, submitted_at, reject_reason '
+                ' FROM ie_review WHERE header_id=? ORDER BY id DESC LIMIT 1', (h,)).fetchone()
+            if r:
+                latest.append((h, dict(r)))
+        pend = [h for h, r in latest if r['status'] == 'pending']
+        if pend:
+            r0 = [r for h, r in latest if r['status'] == 'pending'][0]
+            out.update(status='pending', pending_header_ids=pend,
+                       submitted_by=r0['submitted_by'], submitted_at=r0['submitted_at'])
+            return out
+        rej = [r for h, r in latest if r['status'] == 'rejected']
+        if rej:
+            out.update(status='rejected', reject_reason=rej[0]['reject_reason'])
+            return out
+        if latest and all(r['status'] == 'approved' for h, r in latest):
+            out.update(status='approved')
+        return out
+    finally:
+        if own:
+            conn.close()
+
+
+def _model_pending_error(model_id, conn=None):
+    """**待審版凍結**（05 部二節 #13、03 部 C5：「四角色皆不可改」）。沒送審回 None。
+
+    ★**為什麼這道閘非有不可**：A5 補上「送審」鈕之後，`pending` 這個狀態**真的會出現**。
+      狀態機說待審版四角色皆不可改，而修這一批之前 `pending` 對寫入端**完全沒有效力**
+      —— 實得：送審後 editor 照樣改得動、`manager` 那端看到的表與他按下審核時
+      看到的**不是同一張**。審核通過的是一份會動的東西 ＝ 審核這件事失去意義。
+    ★與鎖定版走**同一個形狀**（`ok:False` ＋ 說得出為什麼 ＋ `_ie_write_result` 轉 409），
+      不另發明一種擋法；差別只在解法不同（待審要撤回或等審，鎖定要主管解鎖）。
+    ★fail-open 的方向是刻意的：`ie_review` 表不在（舊庫）→ 當作沒送審。
+      這道閘是**狀態機的效力**，不是資安閘；讓一個舊庫整個寫不進去比放行更糟。
+    """
+    own = conn is None
+    conn = conn or get_conn()
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                            "AND name='ie_review'").fetchone():
+            return None
+        st = model_review_state(model_id, conn)
+        if st['status'] != 'pending':
+            return None
+        who = st['submitted_by'] or '(未署名)'
+        when = st['submitted_at'] or '(無時間)'
+        return {'ok': False, 'pending': True,
+                'error': '這一版**正在送審中**，不能改（待審版四角色皆不可改）。'
+                         '要修改請先「撤回送審」，或等主管審完。'
+                         '送審者：%s，時間：%s' % (who, when),
+                'error_key': 'err.pending', 'error_args': {'who': who, 'when': when},
+                'pending_header_ids': st['pending_header_ids']}
+    finally:
+        if own:
+            conn.close()
+
+
+def _model_frozen_error(model_id, conn=None):
+    """**這張表現在能不能改**？不能就回一個說得出為什麼的錯誤；能改回 None。
+
+    兩種凍結，**同一個入口**：
+      ① 已通過(鎖定版) → `_model_locked_error`（05 部 #12：任何修改回 409）
+      ② 待審中          → `_model_pending_error`（05 部 #13：四角色皆不可改）
+
+    ★★**為什麼要合成一支**：寫入端有四條路（改一格／整批存／刪道／插道），
+      每條各自 `if 鎖定 … if 待審 …` ＝ 同一條規則有四份表述，而漏掉一條是**安靜的**
+      —— R11 那次就是「只擋改不擋刪」，鎖定版被 editor 整張刪空而 HTTP 回 200。
+      合成一支之後，「哪些狀態不能改」只有一個地方寫得出來，
+      將來多一種凍結狀態（例如「已作廢」），四條路自動跟上。
+    ★順序：鎖定優先。兩者同時成立時，鎖定的解法（找主管解鎖）才是使用者真正要做的事。
+    """
+    own = conn is None
+    conn = conn or get_conn()
+    try:
+        return _model_locked_error(model_id, conn) or _model_pending_error(model_id, conn)
+    finally:
+        if own:
+            conn.close()
+
+
+def withdraw_model_review(model_id, username=''):
+    """把某個 **Model** 的送審整批撤回（05 部二節 #7：待審 → 草稿）。
+
+    ★**為什麼要有 Model 版**：`withdraw_ie_review` 是 header 層的，而送審
+      （`submit_model_review`）是**整個 Model 底下所有 header 一起送**。
+      撤回若留給畫面逐 header 打一次，中途失敗就會出現「一半撤回、一半還在待審」
+      —— 而 `model_review_state` 對「有任何一個 pending」的判定是 pending，
+      於是畫面顯示還在待審、佇列裡卻少了幾筆，兩邊都對不起來。
+    ★沒有任何待審 → 回 `ok:False` 並說清楚（不是靜默成功：靜默成功會讓
+      「撤回了」與「本來就沒送審」長得一樣）。
+    """
+    conn = get_conn()
+    try:
+        hids = _model_header_ids(conn, model_id)
+    finally:
+        conn.close()
+    if not hids:
+        return {'ok': False, 'error': '這個 Model 底下還沒有 ART／IE 表，沒有東西可撤回'}
+    done, skipped = [], []
+    for hid in hids:
+        r = withdraw_ie_review(hid, username)
+        (done if r.get('ok') else skipped).append(hid)
+    if not done:
+        return {'ok': False, 'error': '沒有待審核的送審可取消'}
+    return {'ok': True, 'model_id': model_id, 'header_ids': done,
+            'count': len(done), 'skipped': skipped}
+
+
 def lock_model(model_id, user='', note=''):
     """把整個 Model 鎖成 trusted source（manager 專屬；R11 動線的「鎖定」那一步）。
 
@@ -3190,8 +3323,41 @@ def lock_model(model_id, user='', note=''):
     if errs:
         return {'ok': False, 'error': '部分 header 鎖定失敗：%s' % errs,
                 'locked': locked}
+    # ★★05 部二節 #9：「待審 →**通過 → 設為鎖定版**→ 已通過」是**同一個轉移**。
+    #   修這一批之前，鎖定只動 `ie_stage.is_approved`，**`ie_review` 那一筆留在 pending**
+    #   —— 兩份狀態各走各的。A5 把「待審＝凍結」接上寫入端之後，這個裂縫立刻變成真缺陷：
+    #   送審 → 鎖定 → 解鎖之後，`ie_review` 還是 pending ⇒ **解了鎖照樣改不動**，
+    #   而畫面說的是「已解鎖」（`test_r11_lock_flow` ⑥-b/⑥-c 當場判紅，實得）。
+    #   ∴ 鎖定 ＝ 通過：把還掛著的 pending 一起結掉。
+    _close_pending_reviews(model_id, user, 'approved')
     return {'ok': True, 'model_id': model_id, 'locked_header_ids': locked,
             'count': len(locked)}
+
+
+def _close_pending_reviews(model_id, user='', to='approved'):
+    """把這個 Model 底下**還掛著 pending** 的送審記錄一起結掉。回結掉的筆數。
+
+    ★只動 `pending`：已 approved／rejected／withdrawn 的是歷史，改它等於改帳。
+    ★`ie_review` 表不在（舊庫）→ 什麼都不做（與 `_model_pending_error` 同一個方向）。
+    """
+    conn = get_conn()
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                            "AND name='ie_review'").fetchone():
+            return 0
+        hids = _model_header_ids(conn, model_id)
+        if not hids:
+            return 0
+        cur = conn.execute(
+            "UPDATE ie_review SET status=?, reviewed_by=?, reviewed_at=datetime('now')"
+            " WHERE status='pending' AND header_id IN (%s)" % ','.join('?' * len(hids)),
+            [to, user or ''] + hids)
+        conn.commit()
+        return cur.rowcount
+    except Exception:
+        return 0
+    finally:
+        conn.close()
 
 
 def unlock_model(model_id, user=''):
@@ -3209,6 +3375,10 @@ def unlock_model(model_id, user=''):
         (done if r.get('ok') else errs).append(hid)
     if errs:
         return {'ok': False, 'error': '部分 header 解鎖失敗：%s' % errs, 'unlocked': done}
+    # ★05 部二節 #11：解鎖 → **草稿**。草稿 ＝ 改得動 —— ∴ 解鎖必須把還掛著的 pending
+    #   一起收掉，否則畫面說「已解鎖」而寫入端還被待審凍結擋著（改不動且看不出為什麼）。
+    #   收成 `withdrawn` 不是 `approved`：解鎖是**把通過收回**，不是又通過一次。
+    _close_pending_reviews(model_id, user, 'withdrawn')
     return {'ok': True, 'model_id': model_id, 'unlocked_header_ids': done,
             'count': len(done)}
 
@@ -3298,7 +3468,7 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
         #   實測（`test_r11_lock_flow.py`，修復前實得）：鎖定後 editor 繞過前端直打
         #   `PUT /api/model/<id>/ie_row` → **HTTP 200 且真的寫進去**（2.0 → 999.0）。
         #   鎖定版是下游編制表的取數來源（trusted source）——鎖不住，下游每個數字都不算數。
-        _lk = _model_locked_error(model_id, conn)
+        _lk = _model_frozen_error(model_id, conn)
         if _lk:
             return _lk
         bad = _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user,
@@ -3569,7 +3739,7 @@ def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None):
     try:
         if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
             return {'ok': False, 'error': 'Model 不存在'}
-        _lk = _model_locked_error(model_id, conn)
+        _lk = _model_frozen_error(model_id, conn)
         if _lk:
             return _lk
         conn.execute('BEGIN')
@@ -3618,7 +3788,7 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user=''):
         # ★R11（S1）：改與刪是**同一把鎖的兩條路**——只擋改不擋刪，等於沒鎖。
         #   實測（修復前實得）：鎖定後 editor 刪道 → `HTTP 200 {'deleted': 1}`，
         #   逐格指紋變成 `e3b0c442…`（＝空字串的 sha256）＝**整張鎖定版被刪空**。
-        _lk = _model_locked_error(model_id, conn)
+        _lk = _model_frozen_error(model_id, conn)
         if _lk:
             return _lk
         # ★F-059：刪道要**兩個 EOLR 一起刪**。只刪一版 → 60 有這道、120 沒有，
@@ -3713,7 +3883,7 @@ def insert_model_ie_row_after(model_id, eolr, segment, zone, after_seq, user='')
             return {'ok': False, 'error': 'Model 不存在'}
         # ★R11：插道也是改這張表 —— 鎖定版三條路（改／刪／插）要同一把鎖，
         #   漏一條等於沒鎖（刪那條就是這樣被抓到的）。
-        _lk = _model_locked_error(model_id, conn)
+        _lk = _model_frozen_error(model_id, conn)
         if _lk:
             return _lk
         # ★鍵的驗證走**與存檔同一支**（D-42）：段別／分區在這條新路上一樣要擋得住，

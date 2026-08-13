@@ -344,6 +344,21 @@ def main():
             # ── ⑦ 駁回帶原因 → editor 看得到 → 重送 ───────────────────────
             print('\n-- ⑦ 駁回（帶原因）→ editor 看得到 → 重送 --')
             REASON = 'R11 實測：裁斷機第 1 道實際人數請重新確認'
+            # ★★A5（2026-08-13）：這裡**必須先重送一次**，`REVIEW_ID` 那一筆已經不是 pending 了。
+            #   為什麼：05 部二節 #9「待審 →**通過 → 設為鎖定版**」是同一個轉移，
+            #   ∴ ⑤ 鎖定時那筆送審就結掉了（approved）；⑥ 解鎖 → #11 回**草稿**，
+            #   也不會留著 pending。而 `reject_review` 本來就只收 pending（防重複審核）。
+            #   ★**不是把斷言放寬**：⑦-a/b/c 驗的東西（駁回帶得進原因、editor 讀得到、
+            #     看得到原文）一字未改，改的只是「要有一筆**現在正在待審**的送審可以駁」
+            #     這個前提 —— 那正是狀態機說的樣子。
+            #   ★沒有這一步的話 ⑦ 是在駁一筆已通過的送審，那條路在 05 部裡不存在。
+            st7z, rz = call(base, '/api/model/%d/review/submit' % MID, ed, 'POST', {})
+            ck('⑦-0 ★解鎖後重送審成功（#11 解鎖回草稿 → 才送得出去）',
+               st7z == 200 and rz.get('ok'), 'HTTP %d／回應 %r' % (st7z, rz))
+            st7y, q0 = call(base, '/api/ie/review/queue', mgr)
+            _p0 = [r for r in q0.get('reviews', []) if r.get('status') == 'pending'
+                   and str(r.get('header_id')) == str(HID)]
+            REVIEW_ID = _p0[0]['id'] if _p0 else REVIEW_ID
             st7, rj = call(base, '/api/ie/review/%s/reject' % REVIEW_ID, mgr, 'POST',
                            {'reason': REASON})
             ck('⑦-a 駁回成功且**帶得進原因**', st7 == 200 and rj.get('ok'),

@@ -405,19 +405,26 @@ def main():
             return 2
         from playwright.sync_api import sync_playwright
         headless = '--headless' in sys.argv
-        with sync_playwright() as pw:
-            br = pw.chromium.launch(headless=headless, slow_mo=0 if headless else 45)
-            try:
-                ctx = br.new_context(viewport={'width': 1680, 'height': 1000})
-                pg = ctx.new_page()
-                login(pg, 'sed')
-                open_edit(pg, mid)
-                run(pg, mid)
-                ctx2 = br.new_context(viewport={'width': 1680, 'height': 1000})
-                run_readonly(ctx2.new_page(), mid)
-            finally:
-                br.close()
-        api_probe(mid)
+        # ★★劇情跑到一半炸掉**也要落檔**：只有跑完才寫報表的話，紅向拿去比對的
+        #   會是**上一輪**留下的檔（本輪 A5 紅向踩過，兩個突變各誤判一次）。
+        #   炸掉時記一筆 `CRASH`，沒跑到的項在報表裡就是**缺席**，而缺席 ≠ 過。
+        try:
+            with sync_playwright() as pw:
+                br = pw.chromium.launch(headless=headless, slow_mo=0 if headless else 45)
+                try:
+                    ctx = br.new_context(viewport={'width': 1680, 'height': 1000})
+                    pg = ctx.new_page()
+                    login(pg, 'sed')
+                    open_edit(pg, mid)
+                    run(pg, mid)
+                    ctx2 = br.new_context(viewport={'width': 1680, 'height': 1000})
+                    run_readonly(ctx2.new_page(), mid)
+                finally:
+                    br.close()
+            api_probe(mid)
+        except Exception as ex:
+            rec('CRASH', '不過', '劇情中斷：%s' % str(ex).splitlines()[0][:200],
+                blame='系統錯', evidence='中斷之後的項目在本報表中缺席 ＝ 沒跑到')
     finally:
         srv.terminate()
         try:

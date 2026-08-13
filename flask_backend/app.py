@@ -2673,6 +2673,34 @@ def api_model_review_submit(model_id):
     return _ie_write_result(db.submit_model_review(model_id, u.get('username', '')))
 
 
+@app.route('/api/model/<int:model_id>/review/withdraw', methods=['POST'])
+def api_model_review_withdraw(model_id):
+    """把 **Model** 的送審整批撤回（05 部二節 #7：待審 → 草稿）。
+
+    ★權限與送審**同一道閘** `_require_editor`（04 部閘 3：admin ✅／manager ❌／
+      data_entry ✅／read_only ❌）—— 送得出去卻撤不回來，等於把人鎖在待審狀態裡。
+    ★為什麼不讓畫面逐 header 打 `/api/ie/review/withdraw`：送審是整個 Model 一起送的，
+      逐 header 撤回會出現「一半撤回、一半還在待審」，而畫面判 pending 只要有一個就算
+      —— 顯示還在待審、佇列裡卻少了幾筆，兩邊都對不起來。
+    """
+    err = _require_editor()
+    if err: return err
+    u = _auth_user() or {}
+    return jsonify(db.withdraw_model_review(model_id, u.get('username', '')))
+
+
+@app.route('/api/model/<int:model_id>/review', methods=['GET'])
+def api_model_review_state(model_id):
+    """這個 Model 現在是**草稿／待審／已駁回／已通過**（05 部一節的狀態機）。
+
+    ★誰都讀得到（只要登入）：待審版四角色皆不可改，∴ **四個角色都要看得出來
+      現在為什麼改不了**。把狀態藏起來只會讓人以為系統壞了（F-026-4 同型）。
+    """
+    if not session.get('user_id'):
+        return jsonify({'ok': False, 'error': '請先登入'}), 401
+    return jsonify(dict(db.model_review_state(model_id), ok=True))
+
+
 @app.route('/api/model/<int:model_id>/lock', methods=['GET', 'POST', 'DELETE'])
 def api_model_lock(model_id):
     """Model 的**鎖定版**開關（R11 動線的「鎖定／解鎖」那兩步）。
@@ -2751,7 +2779,9 @@ def _ie_write_result(res):
       —— body 一字未改，訊息照樣是 `j.error`，畫面文字不變。
     """
     if isinstance(res, dict) and res.get('ok') is False:
-        if res.get('locked') or res.get('conflict'):
+        # ★`pending`（待審版凍結，05 部 #13）與 `locked` 同樣是**狀態擋下**，同樣 409：
+        #   只看狀態碼的呼叫端（監控／重試器）必須也看得出這次寫入沒有發生。
+        if res.get('locked') or res.get('conflict') or res.get('pending'):
             return jsonify(res), 409
         if res.get('incomplete'):            # 7-2 必填未填（已指名到格）
             return jsonify(res), 400
