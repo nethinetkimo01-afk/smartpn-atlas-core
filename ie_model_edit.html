@@ -175,6 +175,14 @@ input.bad{border:2px solid #d93025 !important;background:#fdecea !important}
           onclick="submitReview()"></button>
   <button class="btn" id="btn-withdraw-review" style="display:none"
           onclick="withdrawReview()"></button>
+  <!-- ★05 部五節 鎖定版。**manager 專屬**（04 部閘 2：admin ✅／manager ✅／其餘 ❌）——
+       注意這與上面兩顆的角色集**剛好相反**：本頁的 `READONLY` 涵蓋 manager
+       （J-11：manager 不改工序數字），但鎖定／解鎖正是 manager 的事。
+       ∴ 這兩顆**不能跟著 READONLY 走**，要各判各的（`CAN_LOCK`）。 -->
+  <button class="btn" id="btn-approve-stage" style="display:none"
+          onclick="lockModel()"></button>
+  <button class="btn" id="btn-unlock-stage" style="display:none"
+          onclick="unlockModel()"></button>
   <!-- ★語言切換器（§六：三語 zh/en/vi，持久化 localStorage('ie_lang')） -->
   <span id="langbox"></span>
   <span class="muted" id="who"></span>
@@ -305,6 +313,8 @@ function applyStaticText(){
   set('btn-retry', AtlasI18n.t('btn.retry'));
   set('btn-submit-review',   AtlasI18n.t('btn.submit_review'));
   set('btn-withdraw-review', AtlasI18n.t('btn.withdraw_review'));
+  set('btn-approve-stage',   AtlasI18n.t('btn.lock'));
+  set('btn-unlock-stage',    AtlasI18n.t('btn.unlock'));
   set('offbar-txt',AtlasI18n.t('st.offline'));
   set('lab-seg-ie-sec', AtlasI18n.t('sum.iesec'));
   set('lab-seg-mp',     AtlasI18n.t('sum.mp'));
@@ -500,9 +510,36 @@ function applyReviewUi(){
   //     哪天角色集分岔了，改的是這一行而不是去動 READONLY。
   const canReview = !READONLY && !st.unknown;
   const sb=$('btn-submit-review'), wb=$('btn-withdraw-review');
-  // ★鎖定版不給送審／撤回：已通過的版本不在狀態機的這兩條邊上（05 部一節）。
+  // ★鎖定版不給送審／撤回：C-019「鎖定 ＝ 停止收新版」，∴ 連送審的入口都不給
+  //   （後端也擋，兩層 —— 畫面藏起來是 F-013②，後端 409 是鐵律②）。
   if(sb) sb.style.display = (canReview && !PENDING && !LOCKED)? '' : 'none';
   if(wb) wb.style.display = (canReview &&  PENDING && !LOCKED)? '' : 'none';
+  // ★05 部五節 A6 鎖定／解鎖：**manager 專屬**（＋admin），與上面兩顆**角色集相反**。
+  //   ★兩顆互換：鎖著只出現「解鎖」，沒鎖只出現「設為鎖定版」——
+  //     兩顆同時在，使用者得先去讀橫幅才知道現在是哪一種狀態。
+  const lb2=$('btn-approve-stage'), ub=$('btn-unlock-stage');
+  if(lb2) lb2.style.display = (CAN_LOCK && !LOCKED)? '' : 'none';
+  if(ub)  ub.style.display  = (CAN_LOCK &&  LOCKED)? '' : 'none';
+}
+async function lockModel(){
+  if(!CAN_LOCK || LOCKED) return;
+  if(!await AtlasDialog.confirm({title:AtlasI18n.t('btn.lock'),
+      message:AtlasI18n.t('ask.lock'), okText:AtlasI18n.t('btn.lock'), danger:true})) return;
+  try{
+    const r=await api('/api/model/'+MODEL_ID+'/lock',{method:'POST',body:'{}'});
+    await load();
+    msg(AtlasI18n.t('st.locked_ok',{n:(r.count||0)}),true);
+  }catch(e){ msg(errText(e),false); }
+}
+async function unlockModel(){
+  if(!CAN_LOCK || !LOCKED) return;
+  if(!await AtlasDialog.confirm({title:AtlasI18n.t('btn.unlock'),
+      message:AtlasI18n.t('ask.unlock'), okText:AtlasI18n.t('btn.unlock')})) return;
+  try{
+    const r=await api('/api/model/'+MODEL_ID+'/lock',{method:'DELETE',body:'{}'});
+    await load();
+    msg(AtlasI18n.t('st.unlocked_ok',{n:(r.count||0)}),true);
+  }catch(e){ msg(errText(e),false); }
 }
 async function submitReview(){
   if(READONLY||LOCKED||PENDING) return;
@@ -1039,6 +1076,11 @@ function toggleZone(tr){
 //   每次 renderGrid 後都要再套一次 —— 表格是重畫的，只在開場關一次會被下一次渲染復活
 //   （而且是安靜地復活：畫面看起來仍是唯讀的那一頁，格子卻又能打字了）。
 let READONLY=false;
+// ★A6 鎖定／解鎖 ＝ **manager 專屬**（04 部閘 2：admin ✅／manager ✅／其餘 ❌）。
+//   ★刻意**不**沿用 `READONLY` 取反：本頁的 READONLY 涵蓋 manager（J-11：manager
+//     不改工序數字），而鎖定正是 manager 的職權 —— 兩個角色集**相反**。
+//     用一個旗標兼差兩件事，哪天其中一邊的角色集動了，另一邊會安靜地跟著錯。
+let CAN_LOCK=false;
 // ══ I-UI §四 互動層：Enter 提交／Escape 取消／Tab 依欄序且**跳過灰底** ═════════
 //   ★Tab 跳過灰底不是靠 JS 攔截，是靠 `derInput()` 已經帶了 `disabled tabindex="-1"`
 //     —— 瀏覽器原生就不會停在那些格。**結構上做到**比事件攔截可靠
@@ -1493,6 +1535,8 @@ async function saveAll(){
     //   ★角色集刻意與後端 `_require_ie_editor()` 互為鏡像（admin/data_entry 可改）——
     //     畫面與 API 兩邊必須是同一套判準，不然「畫面說可以、後端說不行」又會回來。
     READONLY = !me.user || !['admin','data_entry'].includes(me.user.role);
+    // 與後端 `_require_manager()` 互為鏡像（04 部閘 2）。
+    CAN_LOCK = !!me.user && ['admin','manager'].includes(me.user.role);
     if(READONLY){
       $('btn-save').style.display='none';
       renderLegend();                       // ★唯讀那句話也在語言表裡（legend.readonly）

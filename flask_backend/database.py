@@ -1787,6 +1787,15 @@ def submit_model_review(model_id, username=''):
     try:
         if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
             return {'ok': False, 'error': 'Model 不存在（model_id=%r）' % (model_id,)}
+        # ★★C-019（Jim 2026-08-12）：**鎖定 ＝ 停止收新版**。
+        #   ∴ 鎖定期間連「送審」都要擋 —— 不擋的話待審佇列會出現一筆
+        #   主管**審了也不能動**的東西（審過要鎖，可是它已經鎖著），
+        #   而佇列上看不出這一筆是這種狀態。擋在這裡，訊息說得出要先解鎖。
+        #   ★放在必填檢查**之前**：先講「這張鎖著」比先講「第 3 道少填一格」有用得多
+        #     —— 後者會讓人去填完再送一次，然後撞上同一道鎖。
+        _lk = _model_locked_error(model_id, conn)
+        if _lk:
+            return _lk
         miss, warn = model_review_precheck(model_id, conn)
         if miss:
             head = '；'.join('%s 的「%s」' % (m['where'], m['label']) for m in miss[:3])
