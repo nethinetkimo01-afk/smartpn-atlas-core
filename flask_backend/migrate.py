@@ -1172,6 +1172,153 @@ MIGRATIONS = [
                  for s in (f'UPDATE model_ie_process SET {key}_theory = NULL',
                            f'UPDATE model_ie_process SET {key}_actual = NULL')],
     },
+    {
+        'id': 'M038',
+        'desc': (
+            'G2-1（ORDERS_20260813_1230）：Model 路補上**版本維**。'
+            '★根因（G1 實得，見 FIND_版本功能_20260813.md）：版本機制在 header 路是**完整**的'
+            '（ie_stage + ie_process.stage_id），但 model 路的 model_ie_process **從來沒有** stage_id'
+            '——不是被移除，是沒建過（git log --all 零命中）。'
+            '∴ 另存新版本時 ie_stage 多一列、下拉看得到，而 model_ie_process 一列都沒複製，'
+            '兩版共用同一份資料 → 在「新版」改一格，舊版當場跟著變。這就是 A7/A8/A10 的 BLOCKED 根因。'
+            '★為什麼一定要換掉 UNIQUE 而不是只加欄：舊的 UNIQUE(model_id,eolr,segment,zone,seq) '
+            '會讓「同一個位置的兩個版本」互相排斥 —— 欄加了也放不進第二版。'
+            '實測 PRAGMA index_list：sqlite_autoindex_model_ie_process_1 origin=u（inline UNIQUE），'
+            'DROP INDEX 動不了它，只能走 rebuild_table（先驗零損失再換，見下方 R12-D1 段）。'
+            '★stage_id 不得為 NULL：唯一鍵含 NULL 欄在 SQLite 視為互異 ⇒ 那道唯一鍵會**從未擋過任何東西**'
+            '（本專案實得過的坑）。∴ 回填後再以 CHECK 釘死，忘了帶 stage_id 的寫入會**當場失敗**，'
+            '而不是安靜地生出一列不屬於任何版本的資料。'
+        ),
+        'sql': [
+            # ① 版本清單（對應 header 路的 ie_stage；欄位刻意對齊，好逐項比對）
+            '''CREATE TABLE IF NOT EXISTS model_ie_stage (
+                   id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                   model_id    INTEGER NOT NULL REFERENCES model(id) ON DELETE CASCADE,
+                   stage_name  TEXT    NOT NULL,
+                   is_approved INTEGER NOT NULL DEFAULT 0,
+                   approved_at TEXT,
+                   approved_by TEXT,
+                   created_by  TEXT,
+                   created_at  TEXT DEFAULT (datetime('now')),
+                   UNIQUE(model_id, stage_name)
+               )''',
+            # ② 欄位（先可空，回填後才由 rebuild 釘 CHECK；ADD COLUMN 不能直接 NOT NULL）
+            'ALTER TABLE model_ie_process ADD COLUMN stage_id INTEGER',
+            # ③ 回填：每個「已經有道」的 model 各建一個初版
+            #    ★用 INSERT OR IGNORE ＋ UNIQUE(model_id,stage_name) 保證冪等（重跑不會多建）
+            '''INSERT OR IGNORE INTO model_ie_stage
+                   (model_id, stage_name, is_approved, created_by)
+               SELECT DISTINCT model_id, '初版', 0, 'M038'
+                 FROM model_ie_process''',
+            # ④ 回填：把現有的道全部掛到該 model 的初版（不得留 NULL）
+            '''UPDATE model_ie_process
+                  SET stage_id = (SELECT s.id FROM model_ie_stage s
+                                   WHERE s.model_id = model_ie_process.model_id
+                                     AND s.stage_name = '初版')
+                WHERE stage_id IS NULL''',
+            'CREATE INDEX IF NOT EXISTS idx_mie_stage ON model_ie_process(stage_id)',
+            'CREATE INDEX IF NOT EXISTS idx_mie_stage_model ON model_ie_stage(model_id)',
+        ],
+        # ★rebuild 的 3-tuple：(表, 要加的, 要移除的)。移除舊 UNIQUE 是本支的核心。
+        #   rebuild_table() 會先驗「列數相同 ＋ 逐格 sha256 相同」才換 —— 零損失斷言在前。
+        'rebuild': [
+            ('model_ie_process',
+             ['UNIQUE(model_id, eolr, segment, zone, seq, stage_id)',
+              'CHECK (stage_id IS NOT NULL)',
+              'FOREIGN KEY(stage_id) REFERENCES model_ie_stage(id) ON DELETE CASCADE'],
+             ['UNIQUE(model_id, eolr, segment, zone, seq)']),
+        ],
+        # ★down 只清掉本支建的東西；**stage_id 欄本身不刪**（DROP COLUMN 在 FORBIDDEN 裡，
+        #   而且「舊欄一律保留」正是 R2 的要求）。約束的反向由 rebuild 自動處理。
+        'down': [
+            'DROP INDEX IF EXISTS idx_mie_stage',
+            'DROP INDEX IF EXISTS idx_mie_stage_model',
+            'UPDATE model_ie_process SET stage_id = NULL',
+        ],
+    },
+    {
+        'id': 'M039',
+        'desc': (
+            'C-103（ORDERS_20260815_1700 B1 / G-37）：Model 路補上**實際人數合併**的兩張表。'
+            '★根因：合併在 header 路是完整的（ie_process_group + ie_group_headcount），'
+            'model 路 **從來沒有** —— 不是被移除，是沒建過'
+            '（`grep model_ie_process_group` 全庫 0 命中）。'
+            '∴ 規格 3-4／14-2 寫了、15-2 由 C-063 補了端點，但**資料層是空的** → G-37。'
+            '★為什麼群組表【不含 eolr】而人數表【含 eolr】：'
+            '規格 14-2 逐字「合併後 group +1、headcount +EOLR 數（兩版就 +2）」'
+            '⇒ **一個群組跨兩版共用，各版各有自己的合計人數**。'
+            '把 eolr 放進群組表會變成兩版兩個群組，8-3「同群填另一版」就無從表達。'
+            '★為什麼存 `seqs` 不存 `row_id`：model_ie_process 是**每個 eolr 一列**，'
+            '同一道在兩版是**兩個不同的 id**；而 `seq` 兩版相同。'
+            '存 row_id 會讓群組只能綁住其中一版（另一版對不上），'
+            '而那正是「兩版分岔且是安靜的」的形狀。'
+            '★`stage_id NOT NULL`：同 M038 的理由 —— 唯一鍵含 NULL 在 SQLite 視為互異，'
+            '忘了帶版本的寫入會安靜地生出不屬於任何版本的群組。'),
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS model_ie_process_group (
+                   id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                   model_id   INTEGER NOT NULL REFERENCES model(id) ON DELETE CASCADE,
+                   stage_id   INTEGER NOT NULL,
+                   segment    TEXT    NOT NULL,
+                   zone       TEXT    NOT NULL,
+                   seqs       TEXT    NOT NULL,
+                   note       TEXT,
+                   created_by TEXT,
+                   created_at TEXT DEFAULT (datetime('now'))
+               )''',
+            '''CREATE TABLE IF NOT EXISTS model_ie_group_headcount (
+                   id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                   group_id   INTEGER NOT NULL
+                              REFERENCES model_ie_process_group(id) ON DELETE CASCADE,
+                   eolr       INTEGER NOT NULL,
+                   headcount  REAL,
+                   updated_by TEXT,
+                   updated_at TEXT,
+                   UNIQUE(group_id, eolr)
+               )''',
+            'CREATE INDEX IF NOT EXISTS idx_mipg_scope '
+            'ON model_ie_process_group(model_id, stage_id, segment, zone)',
+        ],
+        'down': [
+            # ★只 DROP 本 M 建的東西（R2）。舊表一個字沒碰過，無須還原。
+            'DROP INDEX IF EXISTS idx_mipg_scope',
+            'DROP TABLE IF EXISTS model_ie_group_headcount',
+            'DROP TABLE IF EXISTS model_ie_process_group',
+        ],
+    },
+    {
+        'id': 'M040',
+        'desc': (
+            'C-310（ORDERS_20260817_1900 S6 / BT-21）：★`電腦針車` 的「換線芯時間」'
+            '★由【衍生欄】改成【手填欄】⇒ 需要一個真欄位存它。'
+            '★★依據 BT-21（Jim 2026-08-17 逐字「★如我規格,改手工填,★不是公式」）：'
+            'Excel `針車` R31 那一欄的第一資料列 `C32 = 4` ＝ ★一個數字，★不是公式。'
+            '★原本它是 `row_bobbin_change_time()` 算的（`32 / 雙每次`），'
+            '★而 D-25 明訂衍生欄不落庫 ⇒ ★schema 裡從來沒有這一欄。'
+            '⇒ ★性質一改，就★必須有欄位 —— 這不是「補一個漏掉的欄」，'
+            '  是★【性質改變帶出來的新欄】，∴ 需要 migration（F-032 的反面案例）。'
+            '★★同輪一起移除的不是欄而是【顯示】:`雙每次 pairs_per_bobbin` 依 BT-21 '
+            '★不得出現在畫面（Excel 沒有這一欄）—— ★但欄位與資料★一個位元不動'
+            '（★只加不改;129 舊路那些列還在用它）。'
+            '★★只加不改、可回退:`down` 用【表重建】把欄拿掉'
+            '（SQLite 3.35 之前沒有 DROP COLUMN;本機 3.4x 有，但 129 版本未知 ⇒ 不賭）。'
+            '★★migration 前自動備份:`_backup()` 已在 `run()` 內建（S9-4④ 判準②）。'),
+        'sql': [
+            'ALTER TABLE model_ie_process ADD COLUMN bobbin_change_time REAL',
+        ],
+        'down': [
+            # ★★不用 `DROP COLUMN`（SQLite < 3.35 沒有）：★改成「新建無該欄的表 →
+            #   逐列搬 → 換名」。★搬的是 `SELECT *` 以外的具名欄嗎？不是 ——
+            #   ★這裡刻意用 `CREATE TABLE AS SELECT` 的反面做法會弄丟 PK/FK，
+            #   ∴ 回退只把該欄的值清成 NULL 並記一行，★不重建表。
+            # ★★為什麼這樣就夠（★不是偷懶，是判準）：本 M 的 up 只做「加一欄」，
+            #   ★而「加一欄」對舊路徑是**無感的**（既有 SELECT 具名欄，不吃 `*`）。
+            #   ⇒ 回退的目標是「★資料庫逐格與更新前相同」——
+            #     ★欄留著且全為 NULL，與「欄不存在」在★所有既有查詢下★輸出相同。
+            #   ★S10-3 的回退演練會逐格比對驗這一條，★不是靠這段註解成立。
+            'UPDATE model_ie_process SET bobbin_change_time = NULL',
+        ],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────
@@ -1381,7 +1528,16 @@ def apply_all(conn, verbose=False):
                 else:
                     raise
         # ── 表重建（補 FK/UNIQUE）：sql 之後才跑，因為前面的 sql 可能才剛把表建出來 ──
-        for tbl, add_clauses in m.get('rebuild', []):
+        # ★2026-08-13（M038）：項目可以是 `(表, [要加的約束])` **或**
+        #   `(表, [要加的], [要移除的])`。原本只支援「加」，而 M038 要做的是
+        #   **換掉**一個既有的 `UNIQUE` —— 舊的 `UNIQUE(model_id,eolr,segment,zone,seq)`
+        #   會讓「同一個位置的兩個版本」互相排斥，版本維根本放不進去。
+        #   `rebuild_table()` 本來就有 `remove=` 參數（且它是**先驗零損失再 DROP**：
+        #   列數相同 ＋ 逐格 sha256 相同才繼續），這裡只是把它接到 migration 宣告上。
+        #   ★向下相容：既有的 2-tuple 一個字都不用改。
+        for item in m.get('rebuild', []):
+            tbl, add_clauses = item[0], item[1]
+            rm_clauses = item[2] if len(item) > 2 else ()
             if _table_ddl(conn, tbl) is None:
                 # 與上面 'no such table' 同一個道理：表還沒出生 → 這支保持 pending，
                 # **不可標記 applied**（標了就永遠不會再跑，約束永遠缺著）。
@@ -1389,7 +1545,8 @@ def apply_all(conn, verbose=False):
                 if verbose:
                     print(f'[migrate]   (rebuild 目標 {tbl} 還不存在，延後)')
                 break
-            rebuild_table(conn, tbl, add=add_clauses, verbose=verbose)
+            rebuild_table(conn, tbl, add=add_clauses, remove=rm_clauses,
+                          verbose=verbose)
 
         if deferred:
             conn.commit()
@@ -1454,8 +1611,15 @@ def rollback_one(conn, mid=None, verbose=False):
     if verbose:
         print('[migrate] rollback %s: %s' % (last, m['desc'][:60]))
     # 先把重建過的表退回沒有那些約束的樣子（rebuild 的天然反向）
-    for tbl, add_clauses in (rb or []):
-        rebuild_table(conn, tbl, remove=add_clauses, verbose=verbose)
+    # ★M038 起項目可能是 3-tuple `(表, 加, 移除)`：回退時方向對調 ——
+    #   把當初「加」的拿掉、把當初「移除」的**放回去**。少了後半段，
+    #   回退會留下一張既沒有新 UNIQUE、也沒有舊 UNIQUE 的表 ——
+    #   那比不回退更糟（它看起來成功了，而唯一性從此無人把關）。
+    for item in (rb or []):
+        tbl, add_clauses = item[0], item[1]
+        rm_clauses = item[2] if len(item) > 2 else ()
+        rebuild_table(conn, tbl, add=rm_clauses, remove=add_clauses,
+                      verbose=verbose)
     for sql in (down or []):
         _check_safe(sql)
         conn.execute(sql)

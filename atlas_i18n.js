@@ -88,6 +88,116 @@
     'st.rowdel':     { zh: '已刪除第 {n} 道（後面 {m} 道序號已重排）',
                        en: 'Deleted row {n} ({m} later rows renumbered)',
                        vi: 'Đã xoá công đoạn {n} ({m} dòng sau được đánh số lại)' },
+    /* —— ★★C-052（2026-08-15，G-29）加一組 post 工序 ——
+       D-4 第 3 題裁定：`post_fields_of()` 只是「新建時先給幾組」，不是上限。
+       ★真檔實得 5／6／7 組，而且組別也不同（型體-C 有「强式片皮」「擦膠」）
+         ⇒ 組名**不得寫死**，一律由使用者輸入。 */
+    /* ★★C-055（2026-08-15，G-33）版本下拉 ＋ 另存新檔（規格 8-2）。
+       ★三態徽章的字在這裡，**判斷在後端**（`badge`）—— 前端只翻譯，不重判。 */
+    'btn.saveas':    { zh: '另存新檔',  en: 'Save as…',  vi: 'Lưu thành bản mới…' },
+    'ask.saveas':    { zh: '這一版要叫什麼名字？',
+                       en: 'Name this new version:',
+                       vi: 'Đặt tên cho bản mới này:' },
+    'ph.saveas':     { zh: '例如：8月改版、試作版',
+                       en: 'e.g. Aug revision, trial',
+                       vi: 'ví dụ: bản sửa tháng 8, bản thử' },
+    'hint.saveas':   { zh: '★名字由你自己取,不是系統流水號。新版是【草稿】,'
+                           + '以現在這一版為底整組複製過去,原版一個字都不會動。',
+                       en: 'You name it yourself (not an auto number). The new version is a '
+                           + 'draft copied from the current one; the original is untouched.',
+                       vi: 'Bạn tự đặt tên (không phải số tự động). Bản mới là bản nháp sao '
+                           + 'chép từ bản hiện tại; bản gốc không thay đổi.' },
+    'st.saveas':     { zh: '已另存新版「{name}」,現在編輯的是新版',
+                       en: 'Saved as new version "{name}"; you are now editing it',
+                       vi: 'Đã lưu bản mới "{name}"; bạn đang chỉnh sửa bản này' },
+    'stage.unnamed': { zh: '未命名版本 #{id}', en: 'Unnamed version #{id}',
+                       vi: 'Bản chưa đặt tên #{id}' },
+    'stage.badge.approved':     { zh: '✅ 通過', en: '✅ Approved', vi: '✅ Đã duyệt' },
+    'stage.badge.was_approved': { zh: '曾通過',  en: 'Was approved', vi: 'Đã từng duyệt' },
+    'stage.badge.draft':        { zh: '草稿',    en: 'Draft',       vi: 'Bản nháp' },
+    /* ★★C-057（2026-08-15，G-27）未分派橫幅。訊息要**說得出解法**（請主管分派），
+       不是只說「沒有權限」—— F-026-4：說得出為什麼，而且說得出怎麼修。 */
+    'bar.unassigned': { zh: '這個型體還沒有分派給你，所以是唯讀的。要編輯請先請主管把它分派給你。',
+                        en: 'This model is not assigned to you, so it is read-only. '
+                            + 'Ask your supervisor to assign it to you first.',
+                        vi: 'Model này chưa được giao cho bạn nên chỉ đọc. '
+                            + 'Hãy nhờ quản lý giao model này cho bạn trước.' },
+    'btn.addpost':   { zh: '＋工序組',  en: '+ Group',  vi: '+ Nhóm' },
+    'tip.addpost':   { zh: '在這個分區加一組橫向工序（第 7、第 8 組…）',
+                       en: 'Add a post-process group to this zone (7th, 8th…)',
+                       vi: 'Thêm một nhóm công đoạn sau cho khu vực này (nhóm 7, 8…)' },
+    'ask.addpost':   { zh: '在「{z}」加一組橫向工序，名稱是？',
+                       en: 'Name of the new post-process group in "{z}"?',
+                       vi: 'Tên nhóm công đoạn sau mới trong "{z}"?' },
+    'ph.addpost':    { zh: '例如：强式片皮、擦膠',
+                       en: 'e.g. skiving (heavy), cementing',
+                       vi: 'ví dụ: lạng da, quét keo' },
+    'hint.addpost':  { zh: '加完之後這一組會多出「標時／理論人數／實際人數」三欄；'
+                           + '分區小計與頁籤合計會自動含入。',
+                       en: 'The group adds three columns (std time / theoretical / actual); '
+                           + 'zone and tab subtotals include it automatically.',
+                       vi: 'Nhóm này sẽ thêm ba cột (thời gian chuẩn / lý thuyết / thực tế); '
+                           + 'tổng khu vực và tổng tab tự động tính vào.' },
+    'st.postadd':    { zh: '已新增工序組「{name}」（第 {n} 組）',
+                       en: 'Added post-process group "{name}" (group {n})',
+                       vi: 'Đã thêm nhóm công đoạn "{name}" (nhóm {n})' },
+
+    /* —— ★C-110（2026-08-16，B1／G-37）實際人數合併 —— */
+    'tip.mergesel':  { zh: '點序號可選取這一道，選兩道以上再按「合併人數」',
+                       en: 'Click the row number to select; pick 2+ rows then "Merge headcount"',
+                       vi: 'Bấm số dòng để chọn; chọn từ 2 dòng rồi bấm "Gộp nhân lực"' },
+    'btn.merge':     { zh: '合併人數',  en: 'Merge HC',  vi: 'Gộp NL' },
+    'tip.merge':     { zh: '把選取的幾道合成一個群組，實際人數【只計一次】',
+                       en: 'Merge the selected rows into one group; headcount counts once',
+                       vi: 'Gộp các dòng đã chọn thành một nhóm; nhân lực chỉ tính một lần' },
+    'ask.merge':     { zh: '把「{z}」的第 {seqs} 道合成一個群組，合計實際人數是？',
+                       en: 'Merge rows {seqs} in "{z}" into one group. Total actual headcount?',
+                       vi: 'Gộp các dòng {seqs} trong "{z}" thành một nhóm. Tổng nhân lực thực tế?' },
+    'ph.merge':      { zh: '例如：2',  en: 'e.g. 2',  vi: 'ví dụ: 2' },
+    'hint.merge':    { zh: '★這個數字是【人手填的】，不套任何公式；'
+                           + '分區小計會用它取代群內各道的實際人數（只計一次）。'
+                           + '★理論人數與標準時間完全不受影響。'
+                           + '★兩個 EOLR 版本各填各的，這裡填的是目前這一版。',
+                       en: 'Hand-entered, no formula. The zone subtotal uses this instead of the '
+                           + 'members\' individual headcounts (counted once). Theoretical headcount '
+                           + 'and standard time are unaffected. Each EOLR version has its own value.',
+                       vi: 'Nhập tay, không có công thức. Tổng khu vực dùng số này thay cho nhân lực '
+                           + 'từng dòng (chỉ tính một lần). Nhân lực lý thuyết và thời gian chuẩn '
+                           + 'không đổi. Mỗi phiên bản EOLR có số riêng.' },
+    'st.mergemin':   { zh: '★至少要選兩道才能合併（點序號選取）',
+                       en: 'Select at least two rows to merge (click row numbers)',
+                       vi: 'Cần chọn ít nhất hai dòng để gộp (bấm số dòng)' },
+    'st.merged':     { zh: '已合併第 {seqs} 道（群組 #{n}）',
+                       en: 'Merged rows {seqs} (group #{n})',
+                       vi: 'Đã gộp các dòng {seqs} (nhóm #{n})' },
+    'zone.group':    { zh: '　合併 {seqs} ＝ {n} 人',
+                       en: '　Merged {seqs} = {n}',
+                       vi: '　Gộp {seqs} = {n}' },
+    'btn.unmerge':   { zh: '解除',  en: 'Unmerge',  vi: 'Tách' },
+    'tip.unmerge':   { zh: '解除這個合併群；★群內各道原本的實際人數一字不動',
+                       en: 'Dissolve this group; members\' own headcounts are left untouched',
+                       vi: 'Tách nhóm này; nhân lực từng dòng giữ nguyên' },
+    'ask.unmerge':   { zh: '要解除群組 #{id} 嗎？群內各道原本的實際人數不會被改動。',
+                       en: 'Dissolve group #{id}? Members\' own headcounts stay unchanged.',
+                       vi: 'Tách nhóm #{id}? Nhân lực từng dòng giữ nguyên.' },
+    'st.unmerged':   { zh: '已解除群組 #{id}',
+                       en: 'Group #{id} dissolved',
+                       vi: 'Đã tách nhóm #{id}' },
+
+    /* —— ★C-123（2026-08-16，B1／G-5）改合計人數 —— */
+    /*    規格第六部逐字：「★直接點合併列的『合計人數』格改（黃底手填）」＋「不另開對話框」。
+          ∴ 這裡是**就地輸入框**，不是 prompt —— 與合併（要先問一次）刻意不同。 */
+    'tip.grouphc':   { zh: '★直接改這個數字（黃底手填）；群內各道原本的實際人數一字不動',
+                       en: 'Edit this number in place (hand-entered). Members\' own headcounts stay untouched',
+                       vi: 'Sửa trực tiếp số này (nhập tay). Nhân lực từng dòng giữ nguyên' },
+    'zone.grouppre': { zh: '　合併 {seqs} ＝ ', en: '　Merged {seqs} = ', vi: '　Gộp {seqs} = ' },
+    'zone.grouppost':{ zh: ' 人', en: '', vi: '' },
+    'st.hcsaved':    { zh: '群組 #{id} 的合計人數已改為 {n}（★群內各道實際人數未動）',
+                       en: 'Group #{id} headcount set to {n} (members\' own headcounts untouched)',
+                       vi: 'Nhân lực nhóm #{id} đổi thành {n} (nhân lực từng dòng giữ nguyên)' },
+    'st.hcbad':      { zh: '★合計人數要填數字（留空 = 清掉這一版的合計人數）',
+                       en: 'Headcount must be a number (blank clears it for this version)',
+                       vi: 'Nhân lực phải là số (để trống sẽ xoá giá trị của phiên bản này)' },
 
     /* —— 製程段（頁籤）—— */
     'seg.cutting':   { zh: '裁斷', en: 'Cutting',   vi: 'Chặt' },
@@ -95,41 +205,51 @@
     'seg.assembly':  { zh: '成型', en: 'Assembly',  vi: 'Gò' },
     'seg.stf':       { zh: 'STF',  en: 'STF',       vi: 'STF' },
 
-    /* —— 欄位標題（COL_META）—— */
-    'col.process_name':      { zh: '工序／流程名稱', en: 'Process Name', vi: 'Tên công đoạn' },
-    'col.part_name':         { zh: '部件名稱', en: 'Part Name',       vi: 'Tên chi tiết' },
-    'col.mat_cat':           { zh: '材料類別', en: 'Material Type',   vi: 'Loại vật liệu' },
+    /* —— 欄位標題（COL_META）——
+       ★★C-310（2026-08-17）：★zh 一律改成【Jim 在 Excel 上打的那個字】。
+       ★依據 BT-17（Excel ＝ 規格書本體）+ BT-18（不一致 → 改系統）
+              + `01_JIM做事邏輯` 7-2 C2③ 逐字
+              「★上面每一個字,★是不是【現場的人會看到的那個字】?」
+       ★★為什麼不是「換個同義詞而已」（★這一段是本次改動的理由,不是風格說明）：
+          Jim 打開系統要拿它對他自己的 Excel。★欄名不一樣,他★對不起來 ——
+          「材料類別」vs「材料」、「片數」vs「片數/雙」、「設備種類」vs「所用工具/機器名稱」
+          ★每一個都要他在腦子裡轉一次,★而 C1 已經定死:★他說不好用 ＝ 不合格。
+       ★★`en` / `vi` ★一個字不動:Jim 改的是中文那一欄,★沒有動英越 ⇒ 依「一格不動」不碰。
+       ★逐條的【改前 → 改後】記在 `_PROCESS\08_CHANGE_LOG` C-310。 */
+    'col.process_name':      { zh: '流程', en: 'Process Name', vi: 'Tên công đoạn' },
+    'col.part_name':         { zh: '部件', en: 'Part Name',       vi: 'Tên chi tiết' },
+    'col.mat_cat':           { zh: '材料', en: 'Material Type',   vi: 'Loại vật liệu' },
     'col.layers_per_cut':    { zh: '層數',     en: 'Layers',          vi: 'Số lớp' },
-    'col.qty_per_pair':      { zh: '片數',     en: 'Pcs / Pair',      vi: 'Số miếng' },
+    'col.qty_per_pair':      { zh: '片數/雙',  en: 'Pcs / Pair',      vi: 'Số miếng' },
     'col.cut_per_hour':      { zh: '標準刀數/H', en: 'Cuts / Hour',   vi: 'Số dao/giờ' },
     'col.interlock_cut':     { zh: '連刀',     en: 'Interlock',       vi: 'Dao liên' },
-    'col.machine_type':      { zh: '設備種類', en: 'Machine Type',    vi: 'Loại máy' },
-    'col.normal_time':       { zh: '正常時間', en: 'Normal Time',     vi: 'Thời gian thường' },
-    'col.allowance_pct':     { zh: '寬放%',    en: 'Allowance %',     vi: 'Hệ số nới %' },
+    'col.machine_type':      { zh: '所用工具/機器名稱', en: 'Machine Type',    vi: 'Loại máy' },
+    'col.normal_time':       { zh: '正常時間 (秒/雙)', en: 'Normal Time',     vi: 'Thời gian thường' },
+    'col.allowance_pct':     { zh: '寬放率%',  en: 'Allowance %',     vi: 'Hệ số nới %' },
     'col.machine':           { zh: '機器名稱', en: 'Machine',         vi: 'Tên máy' },
     'col.machine_qty':       { zh: '機器數量', en: 'Machine Qty',     vi: 'Số lượng máy' },
     'col.note':              { zh: '備註',     en: 'Remark',          vi: 'Ghi chú' },
-    'col.standard_time':     { zh: '標準時間', en: 'Standard Time',   vi: 'Thời gian tiêu chuẩn' },
+    'col.standard_time':     { zh: '標準時間(秒/雙)', en: 'Standard Time',   vi: 'Thời gian tiêu chuẩn' },
     'col.production_target': { zh: '生産目標', en: 'Production Target', vi: 'Mục tiêu sản lượng' },
     'col.theory_operators':  { zh: '理論人數', en: 'Theoretical MP',  vi: 'Nhân lực lý thuyết' },
     'col.actual_operators':  { zh: '實際人數', en: 'Actual MP',       vi: 'Nhân lực thực tế' },
     // ★Q1（Jim 2026-08-10）A 批補欄：標準格式的「目標產能(EOLR)」。
     //   語言表沒有這一鍵 → 表頭會渲染成 `⟪col.eolr⟫`（`colTitle()` 的缺鍵形狀），
     //   ∴ 補欄清單與補語言表**必須同一輪**，少一邊就是畫面上一格問號。
-    'col.eolr':              { zh: '目標產能', en: 'Target Output',   vi: 'Năng suất mục tiêu' },
+    'col.eolr':              { zh: 'EOLR', en: 'Target Output',   vi: 'Năng suất mục tiêu' },
     // ★Q4 B 批補欄（M036）。中文一律取自 `IE_標準格式.csv` 的「欄位名(中)」，不自己編。
     'col.machine_speed':         { zh: '機器速度', en: 'Machine Speed', vi: 'Tốc độ máy' },
     'col.machine_cut_time':      { zh: '機器切割時間', en: 'Machine Cut Time', vi: 'T.gian máy cắt' },
     'col.cut_machine_operators': { zh: '裁斷機所需人數', en: 'Cutting Machine MP', vi: 'Nhân lực máy chặt' },
     'col.pairs_per_bobbin':      { zh: '雙/每次', en: 'Pairs / Bobbin', vi: 'Đôi / lần' },
-    'col.manual_time':           { zh: '手工時間', en: 'Manual Time', vi: 'T.gian thủ công' },
-    'col.clamp_change_time':     { zh: '換夾板', en: 'Clamp Change', vi: 'Đổi kẹp' },
-    'col.machine_time':          { zh: '機器時間', en: 'Machine Time', vi: 'T.gian máy' },
+    'col.manual_time':           { zh: '手工时间', en: 'Manual Time', vi: 'T.gian thủ công' },
+    'col.clamp_change_time':     { zh: '换夹板', en: 'Clamp Change', vi: 'Đổi kẹp' },
+    'col.machine_time':          { zh: '机器时间', en: 'Machine Time', vi: 'T.gian máy' },
     // ★三個公式欄（中文取自標準格式「欄位名(中)」，不自己編）
-    'col.bobbin_change_time':    { zh: '換線芯時間', en: 'Bobbin Change Time', vi: 'T.gian đổi suốt' },
+    'col.bobbin_change_time':    { zh: '換線芯時間(秒/雙)', en: 'Bobbin Change Time', vi: 'T.gian đổi suốt' },
     'col.total_machine_time':    { zh: '總共時間', en: 'Total Machine Time', vi: 'Tổng t.gian máy' },
     'col.machine_efficiency':    { zh: '機器效率', en: 'Machine Efficiency', vi: 'Hiệu suất máy' },
-    'col.seq':               { zh: '#', en: '#', vi: '#' },
+    'col.seq':               { zh: '序號', en: '#', vi: '#' },
     'col.post_std':          { zh: '標時', en: 'Std Time', vi: 'T.gian TC' },
 
     /* —— 表頭分組／分區標題列 —— */
