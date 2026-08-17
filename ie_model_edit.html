@@ -32,6 +32,14 @@ input::placeholder{color:#b3bdd0;opacity:1}
 /* ★D-25：源頭欄＝黃底可填；衍生欄＝灰底鎖死 */
 input.ie-sec{width:88px;text-align:right;font-family:Consolas,monospace;font-size:12px;
   padding:3px 5px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc}
+/* ★★C-123（2026-08-16，B1／G-5）合併群的【合計人數】＝**手填**（規格 3-4／8-5）
+   → 沿用 `input.ie-sec` 那一組黃底 + 金框,★不另立一套顏色:
+     5-7 逐字「手填 ★黃底」—— 換一種黃就是換一種意思,而使用者只會看到「怪」。
+   ★寬度另給(38px):它住在分區標題列的徽章裡,不是表格欄,88px 會把整條標題撐開。 */
+.zt input.ghc, span.mgroup input.ghc{width:38px;text-align:right;
+  font-family:Consolas,monospace;font-size:11px;padding:0 3px;
+  border:1px solid #d9b441;border-radius:3px;background:#fff8dc}
+span.mgroup input.ghc:disabled{background:#ececec;border-color:#cbd5e6;color:#555}
 td.mp-cell{background:#ececec;color:#555;text-align:right;font-family:Consolas,monospace}
 .sum{margin-top:10px;padding:8px 12px;background:#fff;border:1px solid #e2e8f3;border-radius:5px;
   font-size:13px;display:flex;gap:20px;align-items:center;flex-wrap:wrap}
@@ -166,6 +174,18 @@ input.bad{border:2px solid #d93025 !important;background:#fdecea !important}
     <button id="eolr-60"  onclick="setEolr(60)">60</button>
     <button id="eolr-120" onclick="setEolr(120)">120</button>
   </span>
+  <!-- ★★C-055（2026-08-15，G-33）：**版本下拉 ＋ 另存新檔**。
+       規格 8-2 逐字：「版本 ＝ editor 自己的工作區；★**另存新檔時 editor 自己命名**，
+       不是系統流水號；下拉標示：✅+通過日期 / 曾通過+日期 / 草稿」。
+       ★2026-08-14 七幕實得：`/ie-edit` 可見 button/select id 清單裡
+         **一個 select 都沒有** —— 而 API 層 `POST /api/model/<id>/ie_stages` 早就通了
+         （實測 200、版本數 1→2、`model_ie_process` 38→74）。缺的只有這兩個入口。
+       ⇒ 第五幕 5-9~5-12 與第六幕 6-3~6-4 **共 6 步驗不了**（07_GAP 九節排第 2 的理由）。
+       ★下拉的三態徽章由**後端算好**（`badge`／`badge_date`）——
+         判斷散在前端的話，列表頁與編輯頁遲早會對同一版顯示不同狀態（D-42）。 -->
+  <select id="stage-sel" style="display:none;margin-right:6px;padding:4px 6px;font-size:13px;
+          border:1px solid #b7c4e0;border-radius:4px" onchange="switchStage(this.value)"></select>
+  <button class="btn" id="btn-save-as" style="display:none" onclick="saveAsStage()"></button>
   <button class="btn g" id="btn-save" onclick="saveAll()"></button>
   <!-- ★05 部二節 #6#7 送審／撤回。**兩顆鈕互換**（03 部 C1）：pending 時只出現「取消審核」。
        ★閘 ＝ 04 部閘 3 `_require_editor`（admin ✅／**manager ❌**／data_entry ✅／read_only ❌），
@@ -207,6 +227,12 @@ input.bad{border:2px solid #d93025 !important;background:#fdecea !important}
   <!-- ★R11：鎖定版橫幅。進頁就看得到，不是按存檔才知道（填了半小時才被擋＝把人的時間丟掉）。 -->
   <div id="lockbar" style="display:none;margin:6px 0;padding:8px 12px;border-radius:5px;
        background:#fdecea;border:1px solid #e0a49c;color:#8c2d22;font-weight:700;font-size:13px"></div>
+  <!-- ★★C-057（2026-08-15，G-27）：**未分派橫幅** —— 與 #lockbar／#pendingbar 同一個形狀，
+       但解法不同（這一種要「請主管分派」）。三個橫幅各自說得出自己那條路。
+       ★進頁就看得到「為什麼改不了」：2026-08-14 實得是填完一整頁按存檔才被 403 擋，
+         那正是「填了半小時才被擋＝把人的時間丟掉」那句話說的形狀。 -->
+  <div id="assignbar" style="display:none;margin:6px 0;padding:8px 12px;border-radius:5px;
+       background:#fff6e5;border:1px solid #e3c07a;color:#7a5518;font-weight:700;font-size:13px"></div>
   <!-- ★F-026-1：表頭上方常駐一行白話說明（手填是什麼、衍生怎麼算），
        讓填表的人一眼認出該填哪裡——呼應 F-004／F-006 手填點總紀律。 -->
   <!-- ★I-B1：說明列的字**全部**來自語言表（`renderLegend()`），markup 內不留任何字面。
@@ -293,6 +319,13 @@ let REVIEW={status:'draft'};
 // ★待審版凍結（05 部 #13、03 部 C5「四角色皆不可改」）。與 `LOCKED` 分成兩個旗標而不是
 //   合成一個：兩者的**解法不同**（撤回／請主管解鎖），畫面要說得出是哪一種。
 let PENDING=false;
+// ★★C-057（2026-08-15，G-27）：**未分派**＝第四種唯讀。
+//   與 LOCKED／PENDING 分成獨立旗標而不是併進 READONLY：三者的**解法不同**
+//   （唯讀帳號→換帳號／鎖定版→請主管解鎖／未分派→請主管分派），畫面要說得出是哪一種。
+//   ★值由後端 `/api/model/<id>/ie` 的 `can_edit` 給（同一支 `user_is_assigned_model()`），
+//     前端**不自己判**。★預設 `false`（＝可編輯）而不是 true：
+//     這一格在 `load()` 成功時一定會被覆寫；預設 true 會讓「還沒載完」長得像「沒權限」。
+let UNASSIGNED=false;
 
 function goBack(){ location.href='/ie-list'; }
 
@@ -405,7 +438,10 @@ async function load(){
   try{
     const [mods,sheet]=await Promise.all([
       api('/api/models'),
-      api('/api/model/'+MODEL_ID+'/ie?eolr='+EOLR+'&segment='+SEG),
+      // ★C-055：帶 stage_id —— 不帶會讓另存新版之後這張表把**兩版的道混在一起畫**
+      //   （同一個 (分區,seq) 出現兩列，而員工在上面改的是哪一版沒有人說得出來）。
+      api('/api/model/'+MODEL_ID+'/ie?eolr='+EOLR+'&segment='+SEG
+          +(STAGE_ID? ('&stage_id='+encodeURIComponent(STAGE_ID)) : '')),
       // ★I-B1 §六「機種名 machine_type.name_vi」：字典抓一次就好（快取在 MACHINE_TYPES）。
       //   ★抓不到**不擋畫面**（IE 表不是靠它才能填），但也不假裝有 —— 清單留空，
       //     設備種類欄就沒有外語副名可顯示，這件事在畫面上是看得出來的。
@@ -414,6 +450,24 @@ async function load(){
     $('ttl').textContent = (m.display_name||'?')+' · '+(m.model_key||'?');
     document.title = 'IE 表編輯 · '+(m.model_key||'');
     SHEET=sheet;
+    // ★★C-057：分派狀態由後端說了算。缺鍵時（舊後端）維持 false ＝ 可編輯，
+    //   不把「後端還沒升級」誤判成「沒有權限」——那會讓現場整批人突然改不了東西。
+    // ★★用 `assigned_to_me` 而**不是** `can_edit`：
+    //   manager 的 `can_edit` 也是 false（J-11：manager 不改 IE 工序數字），
+    //   但他不是「沒被分派」—— 拿 can_edit 當旗標會讓 manager 看到
+    //   「請主管把它分派給你」這句話，而他自己就是主管。
+    //   ★三種凍結各自說得出自己那條路，這一條的紀律在 `applyReadonly()` 開頭那段註解。
+    //   manager 走的是既有的 `READONLY`（本頁的 READONLY 涵蓋 manager）。
+    UNASSIGNED = (sheet.assigned_to_me === false);
+    const ab = $('assignbar');
+    if(ab){
+      ab.style.display = UNASSIGNED ? '' : 'none';
+      ab.textContent = UNASSIGNED ? AtlasI18n.t('bar.unassigned') : '';
+    }
+    // ★C-055：版本清單在 sheet 之後載（要先知道 UNASSIGNED 才決定另存鈕顯不顯示）。
+    //   ★`await`：不 await 的話下拉會在 `applyReadonly()` 之後才出現，
+    //     那一瞬間唯讀帳號看得到一顆可按的另存鈕（閃一下 ＝ 使用者真的按得到）。
+    await loadStages();
     // ★★劇本 7-4 併發：記下**進頁這一刻**每一道的內容版本戳（後端算的 sha256 前 16 碼）。
     //   存檔時原樣送回；後端比對不上 ＝ 在你編輯的期間有別人存過 → 擋下，
     //   不讓你安靜地覆蓋掉同事的東西。★每次 load() 都重建，不累積舊戳。
@@ -753,6 +807,15 @@ function mtDatalistHtml(){
     '<option value="'+esc(m.name_zh)+'" label="'+esc(mtLabel(m))+'"></option>').join('')+
     '</datalist>';
 }
+// ★★C-054（2026-08-15，G-32）：連刀的固定六選一（規格 2-2 #8「下拉，固定 1/2/4/6/8/16」）。
+//   ★清單與後端 `INTERLOCK_CUT_CHOICES` **必須一致** —— 不一致的話畫面選得到、
+//     存檔被擋，而使用者看到的是「我明明是從下拉選的」。
+//     兩份清單的一致性由 `verify_c054.py` 逐值比對（不靠人記得）。
+const INTERLOCK_CHOICES = [1, 2, 4, 6, 8, 16];
+function ilDatalistHtml(){
+  return '<datalist id="ilist">'+INTERLOCK_CHOICES.map(v=>
+    '<option value="'+v+'"></option>').join('')+'</datalist>';
+}
 // ★I-UI §三之二：post 欄群的展開狀態 {分區: Set(工序 key)}。**預設全部收合**。
 //   ★收合／展開一律用 CSS `display` 切，**不重繪整張表** ——
 //     重繪會把使用者還沒存的輸入值一起沖掉（那是靜默資料遺失，比版面難看嚴重得多）。
@@ -825,8 +888,19 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
      '<button type="button" class="btn-del" data-del="'+s+'" title="'+esc(AtlasI18n.t('tip.del'))+'"'+
      ' onclick="deleteRowAt(\''+esc(z)+'\','+s+')">'+esc(AtlasI18n.t('btn.del'))+'</button>'+
      '</span>');
+  // ★★C-110（2026-08-16，B1／G-37）：合併用的**選取**掛在序號格上。
+  //   ★刻意【不新增 <td>／checkbox 欄】—— 分區欄數的判準是 thead 的 th 數（C-007b ②），
+  //     多一格會安靜地污染既有斷言（同 C-052「＋工序組」那顆鈕的處置，原因一樣）。
+  //   ★不吃 ins/del 兩顆鈕的點擊：用 `closest('button')` 判斷，
+  //     **不改那兩顆鈕**（改它們＝動到已驗過的 C-048 入口，F-032/R-INC1）。
+  const selK = z + '|' + s;
+  const selOn = MERGE_SEL.has(selK);
   let h='<tr data-zone="'+esc(z)+'" data-seq="'+s+'"'+(isNew?' data-newrow="1"':'')+
-        '><td class="muted frz frz-1">'+s+act+'</td>';
+        '><td class="muted frz frz-1'+(selOn?' merge-sel':'')+'"'+
+        ' data-mergesel="'+esc(selK)+'"'+
+        ' onclick="if(!event.target.closest(\'button\'))toggleMergeSel(\''+esc(z)+'\','+s+')"'+
+        ' style="cursor:pointer'+(selOn?';background:#fde68a;font-weight:700':'')+'"'+
+        ' title="'+esc(AtlasI18n.t('tip.mergesel'))+'">'+s+act+'</td>';
   cols.forEach(c=>{
     let m=COL_META[c]; if(!m) return;
     // ★三套算法各走各的（Jim 令）：標時在「手填分區」是**源頭欄（黃底可填）**，
@@ -885,7 +959,30 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
       }
       // ★★§六「機種名 machine_type.name_vi」：值不動（存 name_zh），
       //   顯示面接字典：datalist 的 label ＋ 格子底下那一行唯讀副名。
-      if(c==='equipment_type'){
+      // ★★C-054（2026-08-15，G-32）：連刀 ＝ **下拉,固定 1/2/4/6/8/16**（規格 2-2 #8）。
+      //   ★用 `list=`（datalist）而不是把 `<input>` 換成 `<select>`：
+      //     本頁有 **13 處**選擇器逐字寫著 `input`（saveAll／recalc／gridDirty／
+      //     markBadFromError／post 欄群…）。換成 select 要同時改那 13 處，
+      //     漏一處就是「畫面填得進去、存檔沒收到」——正是 F-035／M032 記過兩次的靜默失敗。
+      //     ∴ 顯示層給下拉、**判準擋在資料層**（`INTERLOCK_CUT_CHOICES` 白名單），
+      //     繞過畫面直打 API 一樣被擋。這比只換一個 tag 更接近規格要的「固定」。
+      //   ★仍是待辦（已記 07_GAP G-32）：要真正的 `<select>`（連打字都不可能），
+      //     得先把那 13 處選擇器一起收斂成一個具名常數。那是獨立的一批。
+      if(c==='interlock_cut'){
+        extra=' list="ilist" inputmode="numeric"';
+      }
+      // ★★C-318（2026-08-17，S8 逐格比對實得）：★下拉原本★只綁在舊欄名 `equipment_type`。
+      //   ★而 **F-169（Jim 2026-08-10）** 逐字把設備種類的欄名定為 **`machine_type`**
+      //   （標準格式「欄位名(系統)」），★`database.py` 的 `get_zone_cols()` 回的也是 `machine_type`
+      //   ⇒ ★★畫面上那一欄的 key 是 `machine_type`，★而這個判斷只認 `equipment_type`
+      //     ⇒ ★★「所用工具/機器名稱」那一格★根本沒有下拉，★是一個純文字輸入框。
+      //   ★★症狀為什麼沒被發現：★沒有下拉★不會報錯 —— 它只是「可以亂打」，
+      //     而畫面上一個有下拉的框與沒下拉的框★長得一模一樣（D-25 要防的形狀）。
+      //   ★Jim 的 Excel 上這一欄★有下拉（具名範圍 `MT_Stitching` / `MT_Assembly` /
+      //     `MT_Stockfitting`）⇒ 依 **BT-18**（系統與 Excel 不一致 → 改系統）★補上。
+      //   ★★兩個名字都認：`machine_type` 是現行、`equipment_type` 是舊路（M036 只加不改，
+      //     舊欄與資料都還在）—— ★只認新名會讓舊路那些列的下拉不見，★那是另一個方向的同型錯。
+      if(c==='equipment_type'||c==='machine_type'){
         extra=' list="mtlist"';
         const mt=mtByZh(v);
         if(mt){
@@ -958,8 +1055,69 @@ function zoneTable(z){
   //   payload、後端比對全靠它）；**只有顯示文字**換語言。
   //   兩件事分開，切語言才不會把整組既有斷言與存檔口一起打斷。
   const zname=AtlasI18n.zoneHtml(z.zone, esc);
-  const info=(posts.length? (AtlasI18n.t('zone.posts')+posts.map(p=>postLabelHtml(p)).join('｜'))
+  // ★★C-052（2026-08-15，G-29）：**加一組 post 工序**的畫面入口。
+  //   D-4 第 3 題裁定：`post_fields_of()` 只是「新建時先給幾組」，manager 想加
+  //   第 7、第 8 組只是多一列 `model_post_op`。資料層與（本輪新開的）
+  //   `POST /api/model/<id>/post_ops` 都在了 —— 缺的最後一段就是這顆鈕。
+  //   2026-08-14 七幕實得：裁斷機畫面固定 6 組，第 7 組「涂边 20」**填不進去**。
+  //   ★放在既有的 `info` <span> 裡（分區標題列那個 colspan 儲存格內），
+  //     **不新增 <td>／<th>** —— 分區欄數的判準是 thead 的 th 數（C-007b ②），
+  //     多一格會安靜地污染既有斷言（F-047 那次已經踩過同一個坑）。
+  //   ★`stopPropagation`：標題列整列綁著 `toggleZone`，不擋住就會「按了加組、分區收合」。
+  //   ★只在**本來就有 post 欄群的分區**出現：沒有 post 的分區加一組沒有意義，
+  //     而且會讓「這個分區有沒有 post」在畫面上變得看不出來。
+  const addPostBtn = posts.length
+    ? '<button type="button" class="btn-addpost" data-addpost="'+zi+'"'+
+      ' title="'+esc(AtlasI18n.t('tip.addpost'))+'"'+
+      ' onclick="event.stopPropagation();addPostOp(\''+esc(z.zone)+'\')"'+
+      ' style="margin-left:6px;font-size:11px;padding:1px 6px;border:1px solid #b7c4e0;'+
+      'border-radius:3px;background:#eef3fc;cursor:pointer">'+
+      esc(AtlasI18n.t('btn.addpost'))+'</button>'
+    : '';
+  // ★★C-110（2026-08-16，B1／G-37）：合併／解除的入口。
+  //   ★放在同一個 `info` <span> 裡，理由與 addPostBtn 完全相同：不新增 <td>／<th>。
+  //   ★「合併選取」只在選了 ≥2 道時才可按 —— 後端 `model_save_ie_group()` 也擋
+  //     （「合併至少要兩道」），前端只是先講清楚，★兩層都要有（15-6：不靠前端擋）。
+  const _msel = [...MERGE_SEL].filter(k=>k.split('|')[0]===z.zone)
+                              .map(k=>+k.split('|')[1]).sort((a,b)=>a-b);
+  const mergeBtn = '<button type="button" class="btn-merge" data-merge="'+zi+'"'+
+      ' title="'+esc(AtlasI18n.t('tip.merge'))+'"'+
+      ' onclick="event.stopPropagation();mergeSelected(\''+esc(z.zone)+'\')"'+
+      ' style="margin-left:6px;font-size:11px;padding:1px 6px;border:1px solid #b7c4e0;'+
+      'border-radius:3px;background:'+(_msel.length>=2?'#fde68a':'#eef3fc')+';cursor:pointer">'+
+      esc(AtlasI18n.t('btn.merge'))+(_msel.length?('('+_msel.length+')'):'')+'</button>';
+  // ★既有群：逐群顯示「成員 + 合計人數 + 解除」。
+  //   ★資料來自後端回傳的 `z.groups`（C-110 補的那一格）——★前端不自己算群，
+  //     自己算就會與 `zone_rollup` 的「只計一次」分岔（D-42）。
+  //   ★★C-123（2026-08-16，B1／G-5）【改合計人數】——規格第六部逐字：
+  //     「★直接點合併列的『合計人數』格改（黃底手填）」「不另開對話框」。
+  //     ∴ 這一格是**就地 <input>**，不是 prompt（合併才用 prompt，因為那時群還不存在）。
+  //   ★黃底 = 手填欄的既有慣例（5-7：手填黃底、衍生灰底鎖死）——★不另立一套顏色。
+  //   ★唯讀/鎖定/待審/未分派時 `disabled`：與其他寫入入口同一組條件；
+  //     ★但真正的閘在後端（`model_update_ie_group()` 自己驗鎖定版，15-6）。
+  const _hcDis = (READONLY||LOCKED||PENDING||UNASSIGNED) ? ' disabled' : '';
+  const groupsHtml = (z.groups||[]).map(g=>
+      '<span class="mgroup" data-group="'+g.id+'"'+
+      ' style="margin-left:6px;padding:1px 5px;border:1px solid #93c5fd;border-radius:3px;'+
+      'background:#eff6ff;font-size:11px">'+
+      esc(AtlasI18n.t('zone.grouppre',{seqs:(g.seqs||[]).join('+')}))+
+      '<input type="text" class="ghc" data-ghc="'+g.id+'"'+
+      ' value="'+esc((g.headcount===null||g.headcount===undefined)?'':String(g.headcount))+'"'+
+      ' placeholder="—" title="'+esc(AtlasI18n.t('tip.grouphc'))+'"'+
+      ' onchange="saveGroupHc('+g.id+',this)"'+
+      ' onkeydown="if(event.key===\'Enter\'){event.preventDefault();this.blur();}'+
+      'if(event.key===\'Escape\'){this.value=this.defaultValue;this.blur();}"'+
+      _hcDis+'>'+
+      esc(AtlasI18n.t('zone.grouppost'))+
+      '<button type="button" class="btn-unmerge" data-unmerge="'+g.id+'"'+
+      ' title="'+esc(AtlasI18n.t('tip.unmerge'))+'"'+
+      ' onclick="event.stopPropagation();unmergeGroup('+g.id+')"'+
+      ' style="margin-left:4px;font-size:11px;padding:0 4px;border:1px solid #f5a3a3;'+
+      'border-radius:3px;background:#fff1f1;cursor:pointer">'+
+      esc(AtlasI18n.t('btn.unmerge'))+'</button></span>').join('');
+  const info=(posts.length? (AtlasI18n.t('zone.posts')+posts.map(p=>postLabelHtml(p)).join('｜')+addPostBtn)
                           : AtlasI18n.t('zone.noposts'))+
+    mergeBtn + groupsHtml +
     AtlasI18n.t('zone.stdsrc')+AtlasI18n.t('std.'+(
       ['formula_cut','manual','formula_allowance'].indexOf(z.std_source)>=0
         ? z.std_source : 'unknown'));
@@ -1195,6 +1353,183 @@ async function deleteRowAt(z, seq){
     msg(AtlasI18n.t('st.rowdel',{n:seq,m:(r.renumbered||0)}),true);
   }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
 }
+// ★★C-052（2026-08-15，G-29）：新增一組 post 工序。
+//   ★走 `AtlasDialog.prompt` 不用 `window.prompt` —— 規格第六部「對話框用頁面內元件
+//     (#atlas-dlg)」，理由是原生 prompt 會被瀏覽器**永久靜默關閉**（第一幕紅向①在守這件事）。
+//   ★三種唯讀（唯讀帳號／鎖定版／待審版）與 `insertRowBelow`／`deleteRowAt` 走**同一條**
+//     前置判斷，不另寫一套：漏掉任何一種就是「畫面說可以、後端說不行」，而那是安靜的。
+//   ★成功後 `load()` 重繪整頁 —— 新增一組會改變**欄數**（thead th 數 +3），
+//     只補畫一格會讓表頭與資料列錯位（P-3 的欄數契約）。
+async function addPostOp(z){
+  if(READONLY||LOCKED||PENDING) return;
+  const name = await AtlasDialog.prompt({
+    title: AtlasI18n.t('btn.addpost'),
+    label: AtlasI18n.t('ask.addpost',{z:z}),
+    placeholder: AtlasI18n.t('ph.addpost'),
+    hint: AtlasI18n.t('hint.addpost')});
+  if(name===null) return;                       // 取消：★不留痕（同 A4-9）
+  if(!(await _flushBeforeStructural())) return; // 重繪會沖掉未存輸入 ⇒ 先存再動結構（A4-10）
+  try{
+    const r=await api('/api/model/'+MODEL_ID+'/post_ops',{method:'POST',
+      body:JSON.stringify({segment:SEG,zone:z,name_zh:name})});
+    await load();
+    msg(AtlasI18n.t('st.postadd',{name:name,n:(r.seq||0)}),true);
+  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
+}
+// ══ ★★C-110（2026-08-16，B1／G-37）實際人數合併 ═══════════════════════════════
+// 規格 3-4 / 8-2 / 14-2 / 14-3 / 15-2。★後端本輪之前就做完了（表、四支函式、三支端點、
+// zone_rollup 只計一次 C-103）——★缺的只有這一段畫面入口，而缺它就等於功能不存在
+// （Jim 2026-08-15：「實際人數合併這個功能，我沒看到。」）。
+//
+// ★選取狀態放在**模組層變數**，不放 DOM：`load()` 每次都重繪整張表，
+//   放 DOM 會在重繪後整批消失，而使用者會以為自己沒點到。
+const MERGE_SEL = new Set();     // 元素為 '<zone>|<seq>'
+
+function toggleMergeSel(z, s){
+  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;   // 與其他寫入入口同一組條件
+  const k = z + '|' + s;
+  MERGE_SEL.has(k) ? MERGE_SEL.delete(k) : MERGE_SEL.add(k);
+  // ★就地改樣式 + 更新鈕上的計數，★不整頁重繪 —— 重繪會沖掉未存的輸入（同 A4-10）。
+  const td = document.querySelector('td[data-mergesel="'+CSS.escape(k)+'"]');
+  if(td){
+    const on = MERGE_SEL.has(k);
+    td.classList.toggle('merge-sel', on);
+    td.style.background = on ? '#fde68a' : '';
+    td.style.fontWeight = on ? '700' : '';
+  }
+  const n = [...MERGE_SEL].filter(x=>x.split('|')[0]===z).length;
+  document.querySelectorAll('button.btn-merge').forEach(b=>{
+    const zt = b.closest('table.zt');
+    if(!zt) return;
+    const nm = zt.querySelector('[data-zone-name]');
+    if(nm && nm.textContent.trim().indexOf(z)===0){
+      b.textContent = AtlasI18n.t('btn.merge') + (n?('('+n+')'):'');
+      b.style.background = n>=2 ? '#fde68a' : '#eef3fc';
+    }
+  });
+}
+
+async function mergeSelected(z){
+  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
+  const seqs = [...MERGE_SEL].filter(k=>k.split('|')[0]===z)
+                             .map(k=>+k.split('|')[1]).sort((a,b)=>a-b);
+  if(seqs.length < 2){ msg(AtlasI18n.t('st.mergemin'), false); return; }
+  const hc = await AtlasDialog.prompt({
+    title: AtlasI18n.t('btn.merge'),
+    label: AtlasI18n.t('ask.merge',{z:z, seqs:seqs.join('+')}),
+    placeholder: AtlasI18n.t('ph.merge'),
+    hint: AtlasI18n.t('hint.merge')});
+  if(hc===null) return;                          // 取消：不留痕
+  if(!(await _flushBeforeStructural())) return;  // 先存再動結構（A4-10）
+  try{
+    // ★`eolr` 一定要帶：合計人數是**每一版一列**（UNIQUE(group_id, eolr)），
+    //   不帶就不知道這個數字是哪一版的（規格 14-1 / 8-3）。
+    const r=await api('/api/model/'+MODEL_ID+'/ie_group',{method:'POST',
+      body:JSON.stringify({eolr:EOLR, segment:SEG, zone:z, seqs:seqs,
+                           headcount:(hc===''?null:Number(hc))})});
+    MERGE_SEL.clear();
+    await load();
+    msg(AtlasI18n.t('st.merged',{seqs:seqs.join('+'), n:(r.group_id||0)}), true);
+  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}), false); }
+}
+
+async function unmergeGroup(gid){
+  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
+  if(!(await AtlasDialog.confirm({title: AtlasI18n.t('btn.unmerge'),
+                                  label: AtlasI18n.t('ask.unmerge',{id:gid})}))) return;
+  if(!(await _flushBeforeStructural())) return;
+  try{
+    // ★解除合併★只刪群與人數，**各道原 actual_operators 一字不動**（規格 8-9）——
+    //   後端 `model_delete_ie_group()` 就是這樣做的，前端不得再自己去清格子。
+    await api('/api/model/'+MODEL_ID+'/ie_group/'+gid,{method:'DELETE'});
+    MERGE_SEL.clear();
+    await load();
+    msg(AtlasI18n.t('st.unmerged',{id:gid}), true);
+  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}), false); }
+}
+
+// ★★C-123（2026-08-16，B1／G-5）改合計人數 —— 規格 8-5 / 第六部。
+//   ★只打 PATCH，★**不碰群內任何一道的 `actual_operators`**（8-5 逐字：
+//     「分區實際人數合計 +3;★群內各道 actual_operators 一字不動」）——
+//     後端 `model_update_ie_group()` 也只寫 `model_ie_group_headcount` 一張表。
+//   ★`eolr` 必帶：合計人數是**每一版一列**（UNIQUE(group_id, eolr)，規格 14-1 / 8-3）。
+//     不帶 = 不知道這個數字是哪一版的，而畫面上兩版長得一樣 —— 那是靜默寫錯版。
+async function saveGroupHc(gid, el){
+  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
+  const raw = (el.value||'').trim();
+  // ★留空 = 清掉這一版的合計人數（回到「各道自己算」），★不是 0 —— 0 是一個真的人數。
+  let hc = null;
+  if(raw !== ''){
+    const n = Number(raw);
+    if(!isFinite(n)){ msg(AtlasI18n.t('st.hcbad'), false); el.value = el.defaultValue; return; }
+    hc = n;
+  }
+  try{
+    await api('/api/model/'+MODEL_ID+'/ie_group/'+gid,{method:'PATCH',
+      body:JSON.stringify({eolr:EOLR, headcount:hc})});
+    el.defaultValue = raw;
+    await load();                       // ★重載才看得到分區小計跟著變（那正是 8-5 要驗的）
+    msg(AtlasI18n.t('st.hcsaved',{id:gid, n:(hc===null?'—':hc)}), true);
+  }catch(e){
+    el.value = el.defaultValue;         // ★失敗就把畫面退回去，不留一個「看起來存了」的數字
+    msg(AtlasI18n.t('st.savefail',{e:errText(e)}), false);
+  }
+}
+
+// ══ ★★C-055（2026-08-15，G-33）版本下拉 ＋ 另存新檔 ══════════════════════════
+// 規格 8-2。API 層早就通了（`GET/POST /api/model/<id>/ie_stages`），本輪補的是入口。
+let STAGES=[], STAGE_ID=null;
+// ★徽章文字**由後端的 `badge`／`badge_date` 決定**，前端只負責翻譯 ——
+//   前端自己判 approved/was_approved/draft ＝ 第二份判準，必然與列表頁分岔（D-42）。
+function stageLabel(s){
+  const nm = s.stage_name || AtlasI18n.t('stage.unnamed',{id:s.id});
+  const d  = s.badge_date ? (' ' + String(s.badge_date).slice(0,10)) : '';
+  return nm + '　' + AtlasI18n.t('stage.badge.'+(s.badge||'draft')) + d;
+}
+async function loadStages(){
+  const sel=$('stage-sel'), sa=$('btn-save-as');
+  try{
+    const r=await api('/api/model/'+MODEL_ID+'/ie_stages');
+    STAGES = r.stages||[];
+    STAGE_ID = (STAGE_ID && STAGES.some(s=>String(s.id)===String(STAGE_ID)))
+               ? STAGE_ID : (r.active_stage_id||null);
+  }catch(e){ STAGES=[]; STAGE_ID=null; }
+  if(sel){
+    // ★**唯讀帳號也看得到下拉**（規格 8-2：要知道自己在看哪一版）——
+    //   看得到 ≠ 改得了。∴ 這一顆不跟著 READONLY 藏。
+    sel.style.display = STAGES.length ? '' : 'none';
+    sel.innerHTML = STAGES.map(s=>
+      '<option value="'+s.id+'"'+(String(s.id)===String(STAGE_ID)?' selected':'')+'>'+
+      esc(stageLabel(s))+'</option>').join('');
+  }
+  // ★另存**不受鎖定阻擋**（H8-2：鎖定後按另存要能成功，新版是草稿）——
+  //   鎖定擋的是「改鎖定版」，不是「以它為底另開一版」。這正是鎖定版的用途。
+  //   ∴ 這一顆只看 READONLY 與 UNASSIGNED，**不看 LOCKED／PENDING**。
+  if(sa) sa.style.display = (!READONLY && !UNASSIGNED) ? '' : 'none';
+}
+async function switchStage(id){
+  if(!id || String(id)===String(STAGE_ID)) return;
+  if(!(await _flushBeforeStructural())) return;   // 切版會重繪 ⇒ 先存再切（同 A4-10）
+  STAGE_ID = id;
+  await load();
+}
+async function saveAsStage(){
+  if(READONLY||UNASSIGNED) return;
+  const name = await AtlasDialog.prompt({
+    title: AtlasI18n.t('btn.saveas'),
+    label: AtlasI18n.t('ask.saveas'),
+    placeholder: AtlasI18n.t('ph.saveas'),
+    hint: AtlasI18n.t('hint.saveas')});
+  if(name===null) return;                          // 取消：★不留痕
+  if(!(await _flushBeforeStructural())) return;
+  try{
+    const r=await api('/api/model/'+MODEL_ID+'/ie_stages',{method:'POST',
+      body:JSON.stringify({stage_name:name, stage_id:STAGE_ID})});
+    STAGE_ID = r.stage_id || r.id || STAGE_ID;     // ★切到新版,不是留在舊版上
+    await load();
+    msg(AtlasI18n.t('st.saveas',{name:name}),true);
+  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
+}
 function applyReadonly(){
   // ★R11：鎖定版與唯讀帳號走**同一條**唯讀路徑（一個實作，不做兩套）。
   //   ★但這只是顯示層：真正的凍結在後端，繞過畫面直打 API 一樣被擋。
@@ -1206,8 +1541,16 @@ function applyReadonly(){
   //     ∴ 撤回送審（或解鎖）之後 `load()` 重繪，格子都恢復可鍵入了，
   //     **儲存鈕卻永遠是隱藏的**：使用者能打字、能改，就是存不了，而畫面上看不出原因。
   //     （先前沒被抓到，是因為鎖定／解鎖在舊動線上都伴隨整頁重載。）
+  // ★★C-057（2026-08-15，G-27）：**第四種唯讀 ＝ 未分派**，走同一條路徑。
+  //   2026-08-14 七幕 1-7 實得：editor 打開沒分派給自己的 Model →
+  //     可改節點 **55 個**、存檔鈕 True、右鍵仍出 ctx-addart／ctx-review；
+  //     直打 API 403、DB 闖入列 0 ⇒ 資料安全，但**畫面在說謊**，
+  //     員工填完一整頁按存檔才被拒。違反 F-013②「❌ ＝ 畫面上看不到，不是點了被擋」。
+  //   ★`UNASSIGNED` 由後端 `can_edit` 給（`load()` 設），**版面不自己判**：
+  //     前端自己判 ＝ 兩套判準，而「哪一邊比較鬆」是安靜的（D-42）。
+  //   ★併進**既有的**三種唯讀而不是另寫一套 —— 這正是這一支開頭那段註解的紀律。
   const b=$('btn-save');
-  if(!READONLY && !LOCKED && !PENDING){ if(b) b.style.display=''; return; }
+  if(!READONLY && !LOCKED && !PENDING && !UNASSIGNED){ if(b) b.style.display=''; return; }
   if(b) b.style.display='none';
   // ★F-015②／F-016：唯讀與鎖定版**不得出現任何可改入口** —— 增刪道是改得最兇的一種
   //   （刪一道，整段 MP 就變了）。留著鈕讓人按了才被後端 403／409，
@@ -1233,7 +1576,8 @@ function renderGrid(sheet){
   (sheet.zones||[]).forEach(z=>{ h+='<div class="ztwrap">'+zoneTable(z)+'</div>'; });
   // ★I-B1：機種字典的 `<datalist>` 跟著表一起重繪（語言一換，label 就換）。
   //   放在 `#grid` 內＝**只有一份**，不會每一格各長一個（重複的那份必然先過期）。
-  $('grid').outerHTML='<div id="grid">'+mtDatalistHtml()+h+'</div>';
+  // ★C-054：連刀的 datalist 與機種的並列輸出(兩者都是「顯示層下拉」,判準都在資料層)
+  $('grid').outerHTML='<div id="grid">'+mtDatalistHtml()+ilDatalistHtml()+h+'</div>';
   // 收合狀態在重繪後要還原（否則切頁籤回來全部彈開）
   (sheet.zones||[]).forEach(z=>(z.post_fields||[]).forEach(p=>applyPostVis(z.zone,p.key)));
   syncTopH();
@@ -1328,7 +1672,14 @@ function zoneStdSource(z){
 function num(el){ const v=el?((el.value||'').trim()):''; if(v==='') return null;
                   const n=parseFloat(v); return (isNaN(n)||n<0)?null:n; }
 function recalc(){
-  const div=3600/EOLR;
+  // ★★C-053 之二（2026-08-15，S3 第一趟實得）：除數**由後端給**，不在這裡就地算。
+  //   `3600/EOLR` 這一行是 G-30 的**第三個頭**：後端逐列已經用 18.947 算對了 STF，
+  //   而這裡每次 oninput 都拿 30 重算一次蓋回格子 ⇒ **畫面永遠是錯的那個數字**，
+  //   而 API 是對的 —— 兩邊不一致，且看畫面的人不會知道。
+  //   ★`SHEET.divisor` 由 `get_model_ie_sheet()` 用 `mp_divisor(e, seg)` 算好，
+  //     ∴「哪一段用哪個 EOLR」全系統只有一個地方說了算（D-42 單一表述律）。
+  //   ★退路 `3600/EOLR` 只在 SHEET 還沒載入時用得到（骨架期），不是常態路徑。
+  const div=(SHEET && SHEET.divisor) ? SHEET.divisor : 3600/EOLR;
   const zTh={}, zAc={}, zSec={};
   let segTh=0, segAc=0, segSec=0, hasAc=false;
   document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
@@ -1344,12 +1695,73 @@ function recalc(){
       st=num(q('input.s-standard_time'));
       if(st===null) st=num(q('input.nt'));      // 該分區若只給正常時間欄，仍當手填標時
     }else{
-      const nt=num(q('input.nt'));
+      // ★★C-050 之二（2026-08-15，S3 第一趟實得）：正常時間**可能是衍生欄**。
+      //   電腦針車的正常時間 ＝ 換線芯＋手工＋換夾板（規格 2-4 #11，C-050 已接線），
+      //   ∴ 它渲染成 `d-normal_time`（灰底鎖死），**不是** `input.nt`（黃底源頭欄）。
+      //   ⇒ 這裡只找 `input.nt` 會拿到 null → 標時算不出來 → 整道理論人數 0。
+      //   實得（S3 第一趟）：API 回 `normal_time: 34.6` 而畫面標時是「—」——
+      //   ★**後端算對了、畫面不知道**，而第五幕送審的必填檢查指的正是那一格。
+      //
+      // ★★而且不能只是「把後端算好的值讀回來」：那個值是**進頁那一刻**的，
+      //   使用者一改手工時間，它就過期了（劇本幕四 4-3 要驗的正是「改一格追到底」）。
+      //   ∴ 這裡**即時重算整條結構 D 的鏈**，口徑與 `database.py::row_*` 逐字相同：
+      //     換線芯 ＝ 32 ÷ 雙每次        總共時間 ＝ 換線芯 ＋ 換夾板 ＋ 機器時間
+      //     機器效率 ＝ 3600 ÷ 總共時間   ★正常時間 ＝ 換線芯 ＋ 手工 ＋ 換夾板
+      //   ★**機器時間不進正常時間** —— 那是機器佔用，不是人力佔用（規格 2-4 #11 逐字）。
+      //   ★三項缺任一即「—」，**不把缺項當 0 補**（同後端 `row_total_machine_time`）：
+      //     補 0 會算出偏小的時間、再經 3600÷ 放大成偏大的效率，而畫面看不出是半套資料。
+      const ppb=num(q('input.s-pairs_per_bobbin'));
+      const bob=(ppb&&ppb>0)? (32/ppb) : null;
+      const clp=num(q('input.s-clamp_change_time'));
+      const mct=num(q('input.s-machine_time'));
+      const man=num(q('input.s-manual_time'));
+      const tot=(bob!==null&&clp!==null&&mct!==null)? (bob+clp+mct) : null;
+      const eff=(tot!==null&&tot!==0)? (3600/tot) : null;
+      const ntCalc=(bob!==null&&man!==null&&clp!==null)? (bob+man+clp) : null;
+      const put=(sel,v)=>{ const e2=q(sel); if(e2) e2.value = (v===null?'—':(Math.round(v*1e6)/1e6)); };
+      if(q('input.d-bobbin_change_time')) put('input.d-bobbin_change_time', bob);
+      if(q('input.d-total_machine_time')) put('input.d-total_machine_time', tot);
+      if(q('input.d-machine_efficiency')) put('input.d-machine_efficiency', eff);
+      if(q('input.d-normal_time'))        put('input.d-normal_time', ntCalc);
+      // ★手填分區走 `.nt`；衍生分區用剛算好的 `ntCalc`（不是讀那格的舊值）。
+      let nt=num(q('input.nt'));
+      if(nt===null) nt=ntCalc;
       const apRaw=((q('input.ap')||{}).value||'').trim();
       const ap=apRaw===''?10:parseFloat(apRaw);
       if(nt!==null&&!isNaN(ap)&&ap>=0) st=nt*(1+ap/100);
     }
+    // ★★C-050 之二（續）：ATOM 的機器效率 ＝ 3600 ÷ 機器切割時間（規格 2-3 #7）。
+    //   與電腦針車**絕不共用一個分母**（F-022 同一條紀律）：ATOM 沒有「總共時間」、
+    //   電腦針車沒有「機器切割時間」；寫成一條再 `or` 起來，會在其中一邊拿另一邊的欄去算，
+    //   而結果看起來是個正常數字。∴ 這一條獨立、只在該格存在時才寫。
+    //   實得（S3 第一趟）：ATOM·D4 `machine_efficiency: None` —— 切割時間 14.6 填了，
+    //   效率那一格卻是空的，因為畫面從來沒有算過它（只有後端算，而後端的值不隨輸入更新）。
+    if(q('input.s-machine_cut_time') && q('input.d-machine_efficiency')){
+      const mc=num(q('input.s-machine_cut_time'));
+      const e3=q('input.d-machine_efficiency');
+      e3.value = (mc===null||mc===0)?'—':(Math.round((3600/mc)*1e6)/1e6);
+    }
     const stOut=q('input.st-out'), thOut=q('input.th-out'), tgOut=q('input.tg-out');
+    // ★★C-051 之二（2026-08-15，S3 第二趟實得）：**水蜘蛛的理論人數不由標時算**。
+    //   規格 2-6：水蜘蛛「正常時間／標準時間／生產目標 ★空，不得強制必填、不得填 0」，
+    //   而「理論人數（欄序 999）手工／實際人數（欄序 1000）手工，★**與理論人數填同一數**」。
+    //   ⇒ 它沒有標時 ⇒ 下面那條 `st==null → '—'` 會把後端算好的 2／3 **蓋成「—」**。
+    //   實得（S3 第二趟）：API 回 `theory_operators: 2.0`，畫面顯示「—」，
+    //   四頁籤合計因此各少 2／2／2／3 ＝ **9 人** —— 而那正是 C-051 要修好的東西，
+    //   ★後端修對了，前端又把它蓋回去（同 C-053 之二 的形狀：同一個值有兩份實作）。
+    //   ∴ 水蜘蛛走**鏡射**：理論人數 ← 實際人數，與後端 `ie_row_derive()` 逐字相同。
+    const isWS = (z === '水蜘蛛');
+    if(isWS){
+      const acv=num(q('input.ac'));
+      if(thOut) thOut.value = (acv===null?'—':(Math.round(acv*1e6)/1e6));
+      if(stOut) stOut.value='—';
+      if(tgOut) tgOut.value='—';
+      // ★標時加總【跳過】水蜘蛛、人數加總【含入】（規格 2-6／3-1）——
+      //   ∴ 這一列只加人數，不加秒數，然後就跳過下面那一整段。
+      if(acv!==null){ zTh[z]=(zTh[z]||0)+acv; segTh+=acv;
+                      zAc[z]=(zAc[z]||0)+acv; segAc+=acv; hasAc=true; }
+      return;
+    }
     if(stOut) stOut.value = st==null?'—':(Math.round(st*1e6)/1e6);
     // ★★F-104 把「生産目標」整欄**復活**了（公式 ＝ 3600 ÷ 標準時間，工序層永不變的衍生欄），
     //   但這支 recalc 停在 F-073 的世界：格子畫得出來、**改源頭欄時卻不重算**，
