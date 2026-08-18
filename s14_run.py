@@ -3051,9 +3051,15 @@ def act19(br, rec):
     return s14_c642.act19(br, rec)
 
 
+def act20(br, rec):
+    """★角色 manager · K9 剩下那四步 —— ★實作在 `s14_k9.py`。"""
+    import s14_k9
+    return s14_k9.act20(br, rec)
+
+
 ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
         '5': act5, '6': act6, '7': act7, '8': act8, '9': act9,
-        '16': act16, '17': act17, '18': act18, '19': act19}
+        '16': act16, '17': act17, '18': act18, '19': act19, '20': act20}
 
 
 def main():
