@@ -1537,6 +1537,57 @@ MIGRATIONS = [
             'UPDATE model_ie_process SET bobbin_change_time = NULL',
         ],
     },
+    {
+        'id': 'M044',
+        'desc': (
+            'C-631（ORDERS_20260818_1700 幕 7 的 7-11／S12,Jim 2026-08-18 口述）：'
+            '★★「★同一版本(通過的是 V1,反審核後又送 V1)= 只改某些欄位 → '
+            '★★記錄改了哪些欄位:★分區 | 第幾列 | 欄位名 | ★舊值 → 新值。'
+            '★基準 = ★下拉框裡那一版(綠字那一版)的內容。'
+            '★理由(Jim):★關係到未來責任的追查。」'
+            '★★2026-08-18 實得(C-630):★審核歷史 9 欄裡沒有差異欄、整段文字「→」0 次、'
+            '★全庫連一張 diff/audit/cell 類的表都沒有 ⇒ ★這件事★不存在。'
+            '★★兩張表各管一件事,★不合併:'
+            '  ① `model_ie_stage_snapshot` = ★【基準】—— 通過的那一刻把那一版的內容留一份。'
+            '     ★UNIQUE(model_id, eolr, stage_id):★一版一個 EOLR 只留最新那一份基準'
+            '     (★下一次比對的基準就是【上一次通過時】的樣子)。'
+            '  ② `ie_review_cell_diff` = ★【結果】—— 那一次通過相對於基準改了哪幾格。'
+            '★★為什麼不把差異塞進 `ie_review` 的欄位:★一次通過可能改了 N 格,'
+            '  ★塞成一個字串就再也查不動(★「哪一列的層數被誰改過」問不出來)。'
+            '★只加不改、可回退。'),
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS model_ie_stage_snapshot (
+                id        INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_id  INTEGER NOT NULL,
+                eolr      INTEGER NOT NULL,
+                stage_id  INTEGER NOT NULL,
+                payload   TEXT NOT NULL,
+                taken_by  TEXT DEFAULT '',
+                taken_at  TEXT,
+                UNIQUE(model_id, eolr, stage_id)
+            )''',
+            '''CREATE TABLE IF NOT EXISTS ie_review_cell_diff (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                review_id   INTEGER NOT NULL,
+                model_id    INTEGER,
+                eolr        INTEGER,
+                stage_id    INTEGER,
+                zone        TEXT,
+                seq         INTEGER,
+                field_key   TEXT,
+                field_label TEXT,
+                old_value   TEXT,
+                new_value   TEXT,
+                created_at  TEXT
+            )''',
+            'CREATE INDEX IF NOT EXISTS idx_ircd_review ON ie_review_cell_diff(review_id)',
+        ],
+        'down': [
+            'DROP INDEX IF EXISTS idx_ircd_review',
+            'DROP TABLE IF EXISTS ie_review_cell_diff',
+            'DROP TABLE IF EXISTS model_ie_stage_snapshot',
+        ],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────

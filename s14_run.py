@@ -2138,12 +2138,28 @@ def act7(br, rec):
     tbls = [r[0] for r in E.qdb(
         "SELECT name FROM sqlite_master WHERE type='table'"
         " AND (name LIKE '%diff%' OR name LIKE '%audit%' OR name LIKE '%cell%')")]
-    E.shot(pm, 'S14_7-11_審核歷史找逐格差異')
-    ok711 = (diff_hit['arrow'] > 0 or bool(tbls))
+    # ★★判準不是「有沒有出現箭頭」,★是【★那兩列逐字對不對】——
+    #   ★工單寫死了要看到哪兩列:裁斷機 第3列 層數 4 → 6;裁斷機 第5列 實際人數 2 → 3。
+    diff_cell = pm.evaluate(
+        "() => {const tr = document.querySelector('#panel-hist tbody tr');"
+        " if (!tr) return null; const td = tr.querySelectorAll('td')[8];"
+        " return td ? Array.from(td.querySelectorAll('div')).map("
+        "   x => (x.innerText||'').replace(/\\s+/g,' ').trim()) : null;}")
+    db_diff = E.qdb('SELECT zone, seq, field_label, old_value, new_value'
+                    ' FROM ie_review_cell_diff ORDER BY id')
+    E.shot(pm, 'S14_7-11_審核歷史看得到逐格差異')
+    want = [('%s' % ZONE, 3, '層數', '4', '6'), ('%s' % ZONE, 5, '實際人數', '2', '3')]
+    got = [(r[0], int(r[1]), r[2], str(r[3]), str(r[4])) for r in db_diff]
+    ok711 = (sorted(got) == sorted(want) and diff_cell is not None
+             and len(diff_cell) == 2
+             and all(any(('第%d列' % w[1]) in ln and w[2] in ln
+                         and w[3] in ln and w[4] in ln for ln in diff_cell)
+                     for w in want))
     rec.add('幕7', '7-11', '過' if ok711 else '不過',
-            '審核歷史表頭 %s;★「→」出現 %d 次;命中關鍵詞 %s;'
-            '★資料層 diff/audit/cell 類表 %s ⇒ ★逐格差異【不存在】'
-            % (diff_hit['heads'], diff_hit['arrow'], diff_hit['kw'], tbls))
+            '審核歷史表頭 %s;★逐格差異那一格逐列 %s;★DB `ie_review_cell_diff` %s;'
+            '★期望 %s;★「→」%d 次;關鍵詞 %s;資料層 diff/audit/cell 類表 %s'
+            % (diff_hit['heads'], diff_cell, got, want,
+               diff_hit['arrow'], diff_hit['kw'], tbls))
     out.append('\n### 7-11 ★★審核記錄要有【逐格差異】(★Jim 指名要測的那一條)\n```')
     out.append('★工單逐字:★分區 | 第幾列 | 欄位名 | ★舊值 → 新值;'
                '★兩列:裁斷機 第3列 層數 4 → 6;裁斷機 第5列 實際人數 2 → 3')
@@ -2151,9 +2167,12 @@ def act7(br, rec):
     out.append('   ★整段文字裡「→」出現 **%d** 次;★命中關鍵詞 %s'
                % (diff_hit['arrow'], diff_hit['kw']))
     out.append('★★資料層:全庫找 diff/audit/cell 類的表 ⇒ %s' % (tbls or '★一張都沒有',))
-    out.append('★★∴ ★這一條【不過】—— ★不是「量不到」,★是★量到了【它不存在】。')
-    out.append('   ★★前置都已備妥(★同一版真的改了兩格、真的再送審再通過)'
-               '⇒ ★下一段要做的是【實作】,★不是再量一次。')
+    out.append('★★★逐格差異那一格,★逐列實得:')
+    for ln in (diff_cell or []):
+        out.append('     %s' % ln)
+    out.append('★★DB `ie_review_cell_diff` 逐列 = %s' % (got,))
+    out.append('★★期望(★工單寫死的那兩列)   = %s' % (want,))
+    out.append('★★∴ ★判準不是「有沒有箭頭」,★是【那兩列逐字對得上】。')
     out.append('```')
 
     # ── 7-12 ★對照:另存 V2 → 送審 → 通過 → 只記「V2 何時通過」────────────────
@@ -2208,19 +2227,31 @@ def act7(br, rec):
     appr3 = E.qdb('SELECT model_id, eolr, stage_id FROM model_ie_stage_approved'
                   ' WHERE model_id=?', (mid,))
     v2_row = [r for r in hist_12 if r and 'V2' in (r[1] or '')]
+    # ★★C-631 之後這一半才有意義:★V2 那一列的【逐格差異】要是空的,
+    #   ★而★同一輪的 7-11 那一列有【2 列差異】⇒ ★基準不為 0(D4),★不是恆綠。
+    v2_diff = E.qdb('SELECT COUNT(*) FROM ie_review_cell_diff d JOIN ie_review r'
+                    ' ON r.id=d.review_id WHERE r.stage_name=?', ('V2',))[0][0]
+    all_diff = E.qdb('SELECT COUNT(*) FROM ie_review_cell_diff')[0][0]
     ok712 = (sid2 is not None and str(sid2) != str(sid1)
-             and any(str(r[2]) == str(sid2) for r in appr3) and bool(v2_row))
+             and any(str(r[2]) == str(sid2) for r in appr3) and bool(v2_row)
+             and v2_diff == 0 and all_diff > 0)
     rec.add('幕7', '7-12', '過' if ok712 else '不過',
             '另存後版本 %s(V2 stage_id=%s,V1=%s);通過後 approved 表 %s;'
-            '審核歷史裡 V2 那一列 %s' % (stages_now, sid2, sid1, appr3, v2_row))
+            '審核歷史裡 V2 那一列 %s;★V2 的逐格差異列數 %d(★要 0);'
+            '★★全庫逐格差異列數 %d(★要 > 0,★否則這一條是恆綠)'
+            % (stages_now, sid2, sid1, appr3, v2_row, v2_diff, all_diff))
     out.append('\n### 7-12 ★對照:另存 V2 → 送審 → 通過 → ★只記「V2 何時通過」\n```')
     out.append('★前置:★通過 = 鎖定(C-019 鎖定 = 停止收新版)⇒ ★先按反審核把鎖收回,'
                '★V2 才送得出去(★這一步本身也是 C-626 那顆鈕的第二次使用)')
     out.append('★版本清單實得:%s(★V1=%s、V2=%s)' % (stages_now, sid1, sid2))
     out.append('★通過後 `model_ie_stage_approved` = %s(★要指向 V2)' % (appr3,))
     out.append('★審核歷史裡 V2 那一列:%s' % (v2_row,))
-    out.append('★★誠實記【這一半是恆綠】:「★不記逐格差異」在 7-11 還沒實作之前'
-               '★對任何版本都成立 ⇒ ★這一半★不計分,★等 7-11 做完再一起驗。')
+    out.append('★★這一半現在【不是恆綠了】(C-631 做完之後):')
+    out.append('   ★V2 那一列的逐格差異 = **%d** 列(★要 0)' % v2_diff)
+    out.append('   ★★而同一輪全庫逐格差異 = **%d** 列(★7-11 那一次通過記下來的)'
+               '⇒ ★基準不為 0(D4)' % all_diff)
+    out.append('★★∴ 「不同版本只記何時通過、不記逐格差異」★是真的量到的,'
+               '★不是因為系統根本不會記。')
     out.append('```')
 
     cm.close()

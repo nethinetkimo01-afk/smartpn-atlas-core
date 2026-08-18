@@ -728,7 +728,13 @@ def get_reviews(header_id=None, status=None):
         if status:    q += ' AND r.status=?';    params.append(status)
         q += ' ORDER BY r.submitted_at DESC, r.id DESC'
         rows = conn.execute(q, params).fetchall()
-        return [dict(r) for r in rows]
+        out = [dict(r) for r in rows]
+        # ★★C-631:★同一版再送審再通過的那幾筆,要把【逐格差異】一起帶回去
+        #   —— ★畫面不另外打一支 API:★一列記錄與它的差異是同一件事,分兩次拿會對不齊。
+        dmap = review_cell_diffs([r['id'] for r in out], conn=conn)
+        for r in out:
+            r['cell_diffs'] = dmap.get(r['id'], [])
+        return out
     finally:
         conn.close()
 
@@ -4232,6 +4238,151 @@ def model_stage_approved_all(model_id, conn=None):
             c.close()
 
 
+def _stage_cells(conn, model_id, eolr, stage_id):
+    """★這一版【現在】的內容:{(zone, seq): {欄位 key: 值}}。
+
+    ★★只收【手填欄】(★Excel 上性質是手填的那些)+ ★這個 EOLR 的實際人數:
+      ★公式欄(標準時間／理論人數)是★算出來的 —— ★源頭欄改了它一定跟著改,
+      ★記它等於同一件事記兩遍,★而讀的人會以為有人動了兩個地方。
+    ★實際人數掛在 `model_ie_row_actual(row_id, eolr)`(C-511)⇒ ★兩版各自,★各比各的。
+    """
+    try:
+        rows = conn.execute(
+            'SELECT id, segment, zone, seq FROM model_ie_process'
+            ' WHERE model_id=? AND stage_id=? ORDER BY segment, zone, seq',
+            (model_id, stage_id)).fetchall()
+    except Exception:
+        return {}
+    if not rows:
+        return {}
+    ids = [r['id'] for r in rows]
+    act = row_actual_map(conn, ids, eolr)
+    out = {}
+    for r in rows:
+        seg, z, seq = r['segment'], r['zone'], r['seq']
+        # ★一列一次撈完(★不是逐欄各查一次 —— 那是 N×M 次查詢)
+        full = dict(conn.execute('SELECT * FROM model_ie_process WHERE id=?',
+                                 (r['id'],)).fetchone())
+        cell = {}
+        for k in (get_zone_cols(seg, z) or []):
+            if str(k).startswith('post::'):
+                continue
+            try:
+                if ie_excel_ok() and _XLS.excel_col_nature(seg, z, k) == '公式':
+                    continue
+            except Exception:
+                pass
+            if k in full:                     # ★不是真欄(虛擬欄)→ 跳過
+                cell[k] = full[k]
+        cell['actual_operators'] = act.get(r['id'])
+        out['%s\x1f%s\x1f%s' % (seg, z, seq)] = cell
+    return out
+
+
+def _fmt_cell(v):
+    """★比對與顯示用的字面值。★None ＝ 空;★整數不要印成 6.0(★人看的是「6」)。"""
+    if v is None or v == '':
+        return ''
+    if isinstance(v, float) and v == int(v):
+        return str(int(v))
+    return str(v)
+
+
+def stage_snapshot_get(model_id, eolr, stage_id, conn=None):
+    """★上一次通過那一刻留下的【基準】;★沒有就回 None(★＝這一版還沒通過過)。"""
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        r = c.execute('SELECT payload FROM model_ie_stage_snapshot'
+                      ' WHERE model_id=? AND eolr=? AND stage_id=?',
+                      (model_id, int(eolr), stage_id)).fetchone()
+        return json.loads(r[0]) if r else None
+    except Exception:
+        return None
+    finally:
+        if own:
+            c.close()
+
+
+def stage_snapshot_put(model_id, eolr, stage_id, cells, user='', conn=None):
+    """★把【現在這一版的內容】存成下一次的基準(★一版一個 EOLR 只留最新那一份)。"""
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        c.execute(
+            'INSERT INTO model_ie_stage_snapshot(model_id,eolr,stage_id,payload,'
+            "taken_by,taken_at) VALUES(?,?,?,?,?,datetime('now'))"
+            ' ON CONFLICT(model_id,eolr,stage_id) DO UPDATE SET payload=excluded.payload,'
+            " taken_by=excluded.taken_by, taken_at=datetime('now')",
+            (model_id, int(eolr), stage_id, json.dumps(cells, ensure_ascii=False), user or ''))
+        if own:
+            c.commit()
+        return True
+    except Exception:
+        return False
+    finally:
+        if own:
+            c.close()
+
+
+def stage_cells_diff(old, new):
+    """★逐格比對 → [{zone, seq, field_key, old, new}]。
+
+    ★★只比【兩版都有的那一列】的格 —— ★工單 7-11 逐字要的是「改了哪些欄位」。
+      ★新增／刪除【整列】★本輪不記:★工單沒寫,★不自行擴充(★不加 Jim 沒說的東西)。
+      ★★這一句是【已知界線】,不是漏掉 —— 下一棒要加要先問 Jim。
+    """
+    out = []
+    for key in sorted(set(old or {}) & set(new or {})):
+        o, n = (old or {}).get(key) or {}, (new or {}).get(key) or {}
+        seg, zone, seq = key.split('\x1f')
+        for k in sorted(set(o) | set(n)):
+            ov, nv = _fmt_cell(o.get(k)), _fmt_cell(n.get(k))
+            if ov != nv:
+                out.append({'segment': seg, 'zone': zone, 'seq': seq,
+                            'field_key': k, 'old': ov, 'new': nv})
+    return out
+
+
+def _diff_field_label(segment, zone, key):
+    """★欄位名 = ★Jim 在 Excel 上打的那個字(★使用者看到什麼,記錄就寫什麼)。"""
+    try:
+        if ie_excel_ok():
+            lab = _XLS.excel_col_label(segment, zone, key)
+            if lab:
+                return lab
+    except Exception:
+        pass
+    return {'actual_operators': '實際人數', 'layers_per_cut': '層數',
+            'qty_per_pair': '片數', 'cut_per_hour': '標準刀數',
+            'interlock_cut': '連刀', 'normal_time': '正常時間',
+            'allowance_pct': '寬放率', 'standard_time': '標準時間'}.get(key, key)
+
+
+def review_cell_diffs(review_ids=None, conn=None):
+    """★審核歷史要顯示的逐格差異:{review_id: [列…]}。"""
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        q = ('SELECT review_id, zone, seq, field_label, old_value, new_value'
+             ' FROM ie_review_cell_diff')
+        args = []
+        if review_ids:
+            q += ' WHERE review_id IN (%s)' % ','.join('?' * len(review_ids))
+            args = list(review_ids)
+        q += ' ORDER BY id'
+        out = {}
+        for r in c.execute(q, args):
+            out.setdefault(r[0], []).append(
+                {'zone': r[1], 'seq': r[2], 'field': r[3], 'old': r[4], 'new': r[5]})
+        return out
+    except Exception:
+        return {}
+    finally:
+        if own:
+            c.close()
+
+
 def model_stage_unapprove(model_id, eolr, conn=None):
     """★把這個 EOLR 的通過版收回(解鎖)。"""
     own = conn is None
@@ -4290,6 +4441,23 @@ def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
     #   送審 → 鎖定 → 解鎖之後，`ie_review` 還是 pending ⇒ **解了鎖照樣改不動**，
     #   而畫面說的是「已解鎖」（`test_r11_lock_flow` ⑥-b/⑥-c 當場判紅，實得）。
     #   ∴ 鎖定 ＝ 通過：把還掛著的 pending 一起結掉。
+    # ★★C-631(7-11):★【通過】這一刻是唯一能算逐格差異的時點 ——
+    #   ★基準 = 上次通過時留的那一份快照(★＝下拉框裡綠字那一版的內容)。
+    #   ★要先把【這一次通過的是哪幾筆送審記錄】抓下來:
+    #     `_close_pending_reviews()` 一跑,那幾筆就不是 pending 了,★事後認不出來。
+    _rids = []
+    if eolr is not None:
+        _c = get_conn()
+        try:
+            _hids = _model_header_ids(_c, model_id)
+            if _hids:
+                _rids = [r[0] for r in _c.execute(
+                    "SELECT id FROM ie_review WHERE status='pending' AND header_id IN (%s)"
+                    % ','.join('?' * len(_hids)), _hids)]
+        except Exception:
+            _rids = []
+        finally:
+            _c.close()
     _close_pending_reviews(model_id, user, 'approved')
     # ★★C-513(S6-3):★同時記下「★這個 EOLR 的通過版是哪一版」——
     #   ★下拉框的綠色字體讀的就是它;★UNIQUE(model_id,eolr) 保證只有一個。
@@ -4303,6 +4471,33 @@ def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
             finally:
                 _c.close()
         if _sid:
+            # ★★C-631:★比對 → 記錄 → 換基準,★三件在同一個時點做完。
+            #   ★順序不能換:★先比(拿舊基準)★再換(存新基準)——
+            #     ★反過來的話新舊變成同一份,★差異永遠是 0,★而且不會報錯。
+            _c = get_conn()
+            try:
+                _prev = stage_snapshot_get(model_id, eolr, _sid, conn=_c)
+                _cur = _stage_cells(_c, model_id, eolr, _sid)
+                # ★★上一次通過的【不是同一版】(例:上次 V1、這次 V2)⇒ `_prev` 是 None
+                #   ⇒ ★不記逐格差異,★只記「這一版何時通過」(★工單 S12 情況②／7-12)。
+                _diffs = stage_cells_diff(_prev, _cur) if _prev is not None else []
+                for _rid in (_rids or []):
+                    for _df in _diffs:
+                        _c.execute(
+                            'INSERT INTO ie_review_cell_diff(review_id,model_id,eolr,'
+                            'stage_id,zone,seq,field_key,field_label,old_value,new_value,'
+                            "created_at) VALUES(?,?,?,?,?,?,?,?,?,?,datetime('now'))",
+                            (_rid, model_id, int(eolr), _sid, _df['zone'], _df['seq'],
+                             _df['field_key'],
+                             _diff_field_label(_df['segment'], _df['zone'], _df['field_key']),
+                             _df['old'], _df['new']))
+                _c.commit()
+                stage_snapshot_put(model_id, eolr, _sid, _cur, user, conn=_c)
+                _c.commit()
+            except Exception:
+                pass
+            finally:
+                _c.close()
             _appr = model_stage_approve(model_id, eolr, _sid, user)
     return {'ok': True, 'model_id': model_id, 'locked_header_ids': locked,
             'count': len(locked), 'approved': _appr}

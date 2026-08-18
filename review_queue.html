@@ -29,6 +29,8 @@ table.hist th{background:#243a63;color:#fff;padding:7px 9px;text-align:left;font
 table.hist td{padding:6px 9px;border-bottom:1px solid #eef1f7;vertical-align:top}
 .st{display:inline-block;padding:1px 9px;border-radius:10px;font-size:11px;font-weight:700}
 .st-pending{background:#fff3e0;color:#e65100}.st-approved{background:#e8f5e9;color:#1b5e20}
+/* ★C-631：同一版再送審再通過 → 改了哪幾格（分區｜第幾列｜欄位名｜舊值→新值）。 */
+td.cd{font-size:12px;line-height:1.5;max-width:340px}
 .st-rejected{background:#fdecea;color:#c0392b}.st-withdrawn{background:#eceff1;color:#546e7a}
 .denied{padding:60px;text-align:center;color:#c0392b;font-size:16px}
 </style>
@@ -102,7 +104,7 @@ async function loadHistory(){
   if(!rows.length){ p.innerHTML='<div class="empty">尚無任何送審記錄</div>'; return; }
   p.innerHTML = `<table class="hist"><thead><tr>
       <th>鞋型 / ART</th><th>版本</th><th>送審人</th><th>送審時間</th>
-      <th>結果</th><th>審核人</th><th>審核時間</th><th>駁回原因</th><th>動作</th></tr></thead><tbody>` +
+      <th>結果</th><th>審核人</th><th>審核時間</th><th>駁回原因</th><th>逐格差異</th><th>動作</th></tr></thead><tbody>` +
     rows.map(r=>`<tr>
       <td>${esc(r.model_name||'(已刪)')}<div class="sub" style="font-size:11px;color:#889">${esc(r.art||'')}</div></td>
       <td>${esc(r.stage_name||('#'+(r.stage_id??'')))}</td>
@@ -112,6 +114,9 @@ async function loadHistory(){
       <td>${esc(r.reviewed_by||'—')}</td>
       <td>${esc(r.reviewed_at||'—')}</td>
       <td>${esc(r.reject_reason||'')}</td>
+      <td class="cd">${(r.cell_diffs||[]).length
+          ? (r.cell_diffs||[]).map(d=>`<div>${esc(d.zone)} 第${esc(d.seq)}列 ${esc(d.field)}：${esc(d.old||'（空）')} → <b>${esc(d.new||'（空）')}</b></div>`).join('')
+          : '<span class="sub" style="color:#889">—</span>'}</td>
       <td>${r.status==='approved'
             ? `<button class="b-no" id="btn-unapprove-${r.id}" onclick="unapprove(${r.id})">反審核</button>`
             : ''}</td>
