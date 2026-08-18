@@ -244,6 +244,19 @@ def main():
                     pg.wait_for_timeout(900)
                     for zone in X.EXCEL_ZONE_ORDER[seg]:
                         out_rows += do_zone(pg, seg, zone, shots)
+                    # ★★C-611（D5）：【整段填完】這一張要證的是【整段】，
+                    #   ★而它原本就在【最後一區】拍完的同一個捲動位置拍
+                    #   ⇒ ★與 `S3_<段>_其它直工.png` ★sha256 逐位元相同
+                    #   ⇒ ★依 D5：★它對【整段填完】這件事★不構成證據。
+                    #   ★修法：★先捷回最上面（★等【捲動真的停在 0】這個可觀察訊號，
+                    #     ★不用固定 sleep——固定 sleep 在快的機器上會提早拍）再拍。
+                    #   ★捲動用 `mouse.wheel`（★真的滾輪事件）——★不用 `evaluate` 去改
+                    #     捲動位置：D1 明文 `evaluate` ★只准【讀】。
+                    pg.mouse.wheel(0, -30000)
+                    try:
+                        pg.wait_for_function('() => window.scrollY === 0', timeout=5000)
+                    except Exception:
+                        pass
                     E.shot(pg, 'S3_%s_填完' % SEGNAME[seg])
                 c.close()
             finally:
