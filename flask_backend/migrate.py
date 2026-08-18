@@ -1588,6 +1588,33 @@ MIGRATIONS = [
             'DROP TABLE IF EXISTS model_ie_stage_snapshot',
         ],
     },
+    {
+        'id': 'M045',
+        'desc': (
+            'C-643(裁定 1 後半,Jim 2026-08-18:「manager ★只看到 editor 送審的那一版」):'
+            '★★送審要記下【他送的是哪一版】—— ★而現在★沒有這個值。'
+            '★★2026-08-18 實得(C-642 逐格量測):editor 明明停在【初版】按送審'
+            '(前端探針 STAGE_ID=1),★而 `ie_review` 那一列是 `stage_id=`★NULL、'
+            '`stage_name=`★「草稿版」(★最新那一版的名字)⇒ ★記錄指向的是另一版。'
+            '★★為什麼不塞進既有的 `ie_review.stage_id`(★C-629 已經裁過同一題):'
+            '  ★那一欄的語意是【header 路 `ie_stage` 的 id】,★而且 schema 上就是'
+            '  `FOREIGN KEY(stage_id) REFERENCES ie_stage(id)`,★`PRAGMA foreign_keys = ON`。'
+            '  ⇒ ★把 `model_ie_stage` 的 id 塞進去:★同一欄兩種 id(D-42),'
+            '    ★而且會撞外鍵 —— ★不撞的時候更糟:★剛好對到 `ie_stage` 另一列,'
+            '    ★於是「哪一版被送審」指到一個★不相干的版本,★而且不會報錯。'
+            '★★為什麼不靠 `stage_name` 認:★實得同一個 Model 底下★有兩列都叫「初版」'
+            '  (`model_ie_stage` id 1 與 2)⇒ ★名字不是鍵。'
+            '★∴ ★另立一欄 `model_stage_id`,★語意單一:【Model 路那一版的 id】。'
+            '★只加不改、可回退(同 M040／M041:加一欄對既有具名查詢無感)。'),
+        'sql': [
+            'ALTER TABLE ie_review ADD COLUMN model_stage_id INTEGER',
+        ],
+        'down': [
+            # ★同 M040 的判準:up 只做「加一欄」⇒ 回退把值清成 NULL 即與「欄不存在」
+            #   在所有既有查詢下輸出相同(★不重建表,SQLite < 3.35 沒有 DROP COLUMN)。
+            'UPDATE ie_review SET model_stage_id = NULL',
+        ],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────

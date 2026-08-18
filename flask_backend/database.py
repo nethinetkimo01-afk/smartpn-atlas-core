@@ -659,7 +659,8 @@ def get_header_id_by_group(group_id):
 
 # ── IE Review Workflow ───────────────────────────────────────────────────────
 
-def submit_ie_review(header_id, stage_id, submitted_by, stage_name=None):
+def submit_ie_review(header_id, stage_id, submitted_by, stage_name=None,
+                     model_stage_id=None):
     """編輯員送審：把該鞋型的指定版本送審 → 建 ie_review status=pending。
     同鞋型已有 pending → 擋（一次一筆）。送審審核與鎖定版(is_approved)無關、不動它。
 
@@ -681,10 +682,14 @@ def submit_ie_review(header_id, stage_id, submitted_by, stage_name=None):
         if sname is None and stage_id:
             srow = conn.execute('SELECT stage_name FROM ie_stage WHERE id=?', (stage_id,)).fetchone()
             sname = srow['stage_name'] if srow else None
+        # ★★C-643(M045):★`model_stage_id` ＝【Model 路那一版的 id】—— ★另一欄,
+        #   ★不與 `stage_id`(header 路 `ie_stage` 的 id)共用(★理由見 M045 的 desc:
+        #   同一欄兩種 id ＋ 外鍵指的是別張表 ＋ 名字不是鍵(有兩版都叫「初版」))。
         rid = conn.execute(
-            "INSERT INTO ie_review (header_id, stage_id, stage_name, status, submitted_by, submitted_at) "
-            "VALUES (?,?,?,'pending',?,datetime('now'))",
-            (header_id, stage_id, sname, submitted_by)
+            "INSERT INTO ie_review (header_id, stage_id, stage_name, status, submitted_by,"
+            " submitted_at, model_stage_id) "
+            "VALUES (?,?,?,'pending',?,datetime('now'),?)",
+            (header_id, stage_id, sname, submitted_by, model_stage_id)
         ).lastrowid
         conn.commit()
         return {'ok': True, 'review_id': rid}
@@ -1886,7 +1891,7 @@ def model_review_precheck(model_id, conn=None, stage_id=None):
     return missing, warnings
 
 
-def submit_model_review(model_id, username=''):
+def submit_model_review(model_id, username='', stage_id=None):
     """把某個 **Model** 送審（F-029：送審是實際存在的動作），底下所有 header 一起送。
 
     ★**送審前先過必填檢查**（劇本幕七 7-2）：沒填完就送過去，
@@ -1943,9 +1948,27 @@ def submit_model_review(model_id, username=''):
         # ★★C-629:★送出去的是【下拉框上那一版】—— ★審核記錄要記得它叫什麼名字
         #   (S12 四欄:時間／誰／動作／★版本名稱)。★沒有名字的話,審核歷史的【版本】欄
         #   ★印出來是「#」,★而「哪一版被通過」正是責任追查要問的第一件事。
+        # ★★C-643(裁定 1 後半):★送的是【畫面上那一版】—— ★呼叫端(畫面)給 `stage_id`。
+        #   ★★為什麼不能沿用「有效版本」(★這一段就是 C-642 量到的那個缺陷):
+        #     `_model_active_stage(conn, model_id)` 不帶 id ＝ `is_approved DESC, id DESC`
+        #     ⇒ ★editor 停在【初版】送審,★記到的是【最新那一版】的名字。
+        #     ★實得(C-642):畫面 STAGE_ID=1(初版),`ie_review.stage_name`=「草稿版」。
+        #   ★帶了就驗:★`_model_active_stage(conn, model_id, stage_id)` 對【不屬於這個
+        #     Model】的 id 回 None ⇒ ★擋下並說得出實得,★不是安靜地改用別版。
+        #   ★沒帶(舊呼叫端／header 路)＝ 沿用原本行為,★一個都不受影響。
+        _sid = None
+        if stage_id:
+            _sid = _model_active_stage(conn, model_id, stage_id)
+            if not _sid:
+                return {'ok': False,
+                        'error': '要送審的版本不存在，或不屬於這個 Model'
+                                 '（實得 stage_id=%r、model_id=%r）' % (stage_id, model_id),
+                        'error_key': 'err.stage.notfound',
+                        'error_args': {'stage_id': stage_id}}
+        else:
+            _sid = _model_active_stage(conn, model_id)
         _sname = None
         try:
-            _sid = _model_active_stage(conn, model_id)
             if _sid:
                 _sr = conn.execute('SELECT stage_name FROM model_ie_stage WHERE id=?',
                                    (_sid,)).fetchone()
@@ -1958,7 +1981,8 @@ def submit_model_review(model_id, username=''):
         return {'ok': False, 'error': '這個 Model 底下還沒有 ART／IE 表，沒有東西可送審'}
     done, errs = [], []
     for hid in hids:
-        r = submit_ie_review(hid, None, username, stage_name=_sname)
+        r = submit_ie_review(hid, None, username, stage_name=_sname,
+                             model_stage_id=_sid)
         (done if r.get('ok') else errs).append(hid)
     if errs:
         return {'ok': False, 'error': '部分 header 送審失敗：%s' % errs,

@@ -221,7 +221,27 @@ def act19(br, rec):
     per_stage = [(s[0], s[1], E.qdb(
         'SELECT COUNT(*) FROM model_ie_process WHERE model_id=? AND stage_id=? '
         'AND segment=? AND zone=?', (MID, s[0], ZS, ZONE))[0][0]) for s in stages]
-    pend = E.qdb("SELECT stage_id FROM ie_review WHERE status='pending' ORDER BY id DESC LIMIT 1")
+    # ★★C-643:★送審那一列記的是【哪一版】—— ★`model_stage_id`(M045)與名字都要是畫面那一版
+    pend = E.qdb("SELECT id, stage_id, model_stage_id, COALESCE(stage_name,'') "
+                 "FROM ie_review WHERE status='pending' ORDER BY id DESC LIMIT 1")
+    scr_sid = m3.get('stage_id')                     # ★按送審那一刻畫面上停的那一版
+    scr_name = E.qdb('SELECT stage_name FROM model_ie_stage WHERE id=?', (scr_sid,))
+    scr_name = scr_name[0][0] if scr_name else None
+    rec_msid = pend[0][2] if pend else None
+    rec_sname = pend[0][3] if pend else None
+    latest_sid = E.qdb('SELECT MAX(id) FROM model_ie_stage WHERE model_id=?', (MID,))[0][0]
+    # ★★D4:★基準要成立 —— ★畫面那一版 ★不能是最新那一版,★不然「記對」與「記成最新」一樣
+    base_ok = (scr_sid is not None and latest_sid is not None
+               and str(scr_sid) != str(latest_sid))
+    ok_m4 = bool(base_ok and pend and str(rec_msid) == str(scr_sid)
+                 and rec_sname == scr_name)
+    rec.add('C642切版送審', 'M-4', '過' if ok_m4 else ('不過' if base_ok else '未取得證據'),
+            '★基準:按送審那一刻畫面停在 stage_id=%s(「%s」)、★最新那一版 stage_id=%s '
+            '⇒ ★畫面那一版 ≠ 最新 = %s;'
+            '★★`ie_review` 實得:model_stage_id=%s(要 %s)、stage_name=%r(要 %r)、'
+            'stage_id(header 路那一欄)=%s'
+            % (scr_sid, scr_name, latest_sid, base_ok, rec_msid, scr_sid,
+               rec_sname, scr_name, (pend[0][1] if pend else None)))
 
     def _cells(m):
         return '\n'.join('     · 分區 %s 第 %s 道 class=%s 欄=%s ★SHEET=%r ★畫面=%r(%s)'
@@ -262,7 +282,12 @@ def act19(br, rec):
         out.append('     · %s %s HTTP %s body=%s resp=%s'
                    % (it['m'], it['url'], it.get('status'), it['body'], it.get('resp')))
     out.append('★DB:每一版在【%s】有幾道 → %s' % (ZONE, per_stage))
-    out.append('★DB:ie_review 待審那一版 = %s' % (pend[0][0] if pend else None))
+    out.append('★★C-643 送審記到哪一版:★畫面停在 stage_id=%s(「%s」)、最新那一版 %s'
+               % (scr_sid, scr_name, latest_sid))
+    out.append('   ★`ie_review` 實得:model_stage_id=%s(要 %s)／stage_name=%r(要 %r)／'
+               'stage_id(header 路)=%s ⇒ ★M-4 = %s'
+               % (rec_msid, scr_sid, rec_sname, scr_name,
+                  (pend[0][1] if pend else None), '過' if ok_m4 else '不過'))
     if saveas_note:
         out.append('★另存新檔那一步的例外:%s' % saveas_note)
     out.append('```')
@@ -270,4 +295,4 @@ def act19(br, rec):
               'a', encoding='utf-8') as f:
         f.write('\n' + '\n'.join(out) + '\n')
     print('\n'.join(out))
-    return 0 if ok else 1
+    return 0 if (ok and ok_m4) else 1

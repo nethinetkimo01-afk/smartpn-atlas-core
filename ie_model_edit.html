@@ -605,7 +605,12 @@ async function submitReview(){
   //   不先存 ＝ 員工看到的與主管審的是兩張表，而畫面上看不出來。
   if(!(await _flushBeforeStructural())) return;
   try{
-    const r=await api('/api/model/'+MODEL_ID+'/review/submit',{method:'POST',body:'{}'});
+    // ★★C-643：★送出去的是【下拉框上那一版】⇒ `stage_id` 要送出去。
+    //   ★不送的話後端退回「有效版本」（is_approved DESC, id DESC）——
+    //   ★實得（C-642）：editor 停在【初版】按送審，`ie_review` 記到的是【草稿版】
+    //   ⇒ ★審核記錄指向的是**另一版**，而畫面上看不出來。
+    const r=await api('/api/model/'+MODEL_ID+'/review/submit',{method:'POST',
+      body:JSON.stringify({stage_id:STAGE_ID})});
     await load();
     // ★★C-450（Jim 2026-08-17 親答 Q1）：★送審【完全不擋】,★但★仍然要【講】。
     //   ★後端現在把還沒填的格隨【成功回應】一起帶回(`incomplete` + `notice`)——

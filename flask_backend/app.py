@@ -2680,8 +2680,12 @@ def api_model_review_submit(model_id):
     err = _require_editor()
     if err: return err
     u = _auth_user() or {}
+    # ★★C-643(裁定 1 後半):★`stage_id` ＝【畫面上那一版】—— ★不帶就沿用舊行為(有效版本)。
+    #   ★實得(C-642):不帶的時候 editor 停在初版送審,而記錄記到的是最新那一版。
+    d = request.get_json(force=True, silent=True) or {}
     # ★7-2：必填未填會回 `incomplete` ＋ `missing`（指名到格）→ `_ie_write_result` 轉 400
-    return _ie_write_result(db.submit_model_review(model_id, u.get('username', '')))
+    return _ie_write_result(db.submit_model_review(model_id, u.get('username', ''),
+                                                   stage_id=_stage_arg(d)))
 
 
 @app.route('/api/model/<int:model_id>/review/withdraw', methods=['POST'])
