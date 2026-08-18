@@ -605,7 +605,18 @@ async function submitReview(){
   try{
     const r=await api('/api/model/'+MODEL_ID+'/review/submit',{method:'POST',body:'{}'});
     await load();
-    msg(AtlasI18n.t('st.submitted',{n:(r.count||0)}),true);
+    // ★★C-450（Jim 2026-08-17 親答 Q1）：★送審【完全不擋】,★但★仍然要【講】。
+    //   ★後端現在把還沒填的格隨【成功回應】一起帶回(`incomplete` + `notice`)——
+    //   ★這裡把它顯示出來並圈出那幾格,★但★**不影響「已送審」這件事**。
+    //   ★★為什麼要圈:★不擋不等於不講。★員工要看得見自己少填了哪幾格,★然後自行判斷。
+    //   ★訊息用【綠色/成功】色系(第二個參數 true):★它是提示,★不是錯誤。
+    if(r && r.incomplete){
+      msg(AtlasI18n.t('st.submitted',{n:(r.count||0)})+'　'+
+          (r.notice||('★還有 '+(r.missing_count||0)+' 格沒填（仍已送審）')), true);
+      try{ markBadFromError({body:r}, r.notice||''); }catch(_e){}
+    }else{
+      msg(AtlasI18n.t('st.submitted',{n:(r.count||0)}),true);
+    }
   }catch(e){
     // ★7-2 必填未填：後端回 `incomplete` 並**指名到格**，這裡照樣圈出那一格。
     const shown=errText(e); msg(shown,false); markBadFromError(e, shown);
@@ -1141,7 +1152,23 @@ function zoneTable(z){
       ' style="margin-left:4px;font-size:11px;padding:0 4px;border:1px solid #f5a3a3;'+
       'border-radius:3px;background:#fff1f1;cursor:pointer">'+
       esc(AtlasI18n.t('btn.unmerge'))+'</button>')+'</span>').join('');
-  const info=(posts.length? (AtlasI18n.t('zone.posts')+posts.map(p=>postLabelHtml(p)).join('｜')+addPostBtn)
+  // ★★C-451(Jim 2026-08-17 親答 Q2):★post 組★**可增可删**,★而畫面上★只有【增】沒有【删】。
+  //   ★實得:`delete_model_post_op()` 與 `DELETE /api/model/<id>/post_ops` ★早就在,
+  //     ★前端 `grep delPostOp` ★**0 命中** ⇒ ★★能力在、★入口不在
+  //     ⇒ ★對使用者而言★這個功能不存在(★同 C-110 合併那一次:后端做完了、畫面沒入口)。
+  //   ★權限:★editor 以上可用(★端點已是 `_require_ie_editor` = admin/data_entry),
+  //     ★畫面側跟著同一組條件(READONLY/LOCKED/PENDING/UNASSIGNED)。
+  //   ★停用不實刪(active=0):★已經填過的值★不能因為删一組就消失。
+  const _postDis = (READONLY||LOCKED||PENDING||UNASSIGNED);
+  const postList = posts.map(p=>postLabelHtml(p)+(_postDis?'':
+      '<span class="btn-delpost" data-delpost="'+esc(String(p.op_id||''))+'"'+
+      ' data-delzone="'+esc(z.zone)+'" data-dellabel="'+esc(String(p.label||''))+'"'+
+      ' data-delkey="'+esc(String(p.key||''))+'"'+
+      ' title="'+esc(AtlasI18n.t('tip.delpost'))+'"'+
+      ' onclick="event.stopPropagation();delPostOp(this)"'+
+      ' style="margin-left:2px;cursor:pointer;color:#b45309;font-weight:700">×</span>')
+    ).join('｜');
+  const info=(posts.length? (AtlasI18n.t('zone.posts')+postList+addPostBtn)
                           : AtlasI18n.t('zone.noposts'))+
     mergeBtn + groupsHtml +
     AtlasI18n.t('zone.stdsrc')+AtlasI18n.t('std.'+(
@@ -1400,6 +1427,28 @@ async function addPostOp(z){
       body:JSON.stringify({segment:SEG,zone:z,name_zh:name})});
     await load();
     msg(AtlasI18n.t('st.postadd',{name:name,n:(r.seq||0)}),true);
+  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
+}
+async function delPostOp(el){
+  // ★參數改吃 element：★onclick 字串裡不再有巢狀引號（第一版就壞在那一層逃逸）。
+  const z=el.getAttribute('data-delzone')||'';
+  const opId=parseInt(el.getAttribute('data-delpost')||'0',10);
+  const label=el.getAttribute('data-dellabel')||'';
+  // ★★C-451:★預設六組沒有 op_id ⇒ ★改用 `legacy_key`(= 畫面那一組的 key)讓後端找列。
+  const lkey=el.getAttribute('data-delkey')||'';
+  // ★★C-451(Q2):★停用一組 post 工序。★與 `addPostOp` 對稱,★同一組條件、同一條紀律。
+  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
+  if(!opId && !lkey){ msg(AtlasI18n.t('st.delpost_noid'),false); return; }
+  if(!await AtlasDialog.confirm({title:AtlasI18n.t('btn.delpost'),
+      message:AtlasI18n.t('ask.delpost',{name:label,z:z}),
+      okText:AtlasI18n.t('btn.delpost')})) return;
+  // ★重繪會沖掉未存輸入 ⇒ ★先存再動結構(A4-10,★與 addPostOp 同一條)
+  if(!(await _flushBeforeStructural())) return;
+  try{
+    await api('/api/model/'+MODEL_ID+'/post_ops',{method:'DELETE',
+      body:JSON.stringify({post_op_id:opId,segment:SEG,zone:z,legacy_key:lkey})});
+    await load();
+    msg(AtlasI18n.t('st.postdel',{name:label}),true);
   }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
 }
 // ══ ★★C-110（2026-08-16，B1／G-37）實際人數合併 ═══════════════════════════════

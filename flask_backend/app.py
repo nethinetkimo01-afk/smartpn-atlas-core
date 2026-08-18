@@ -2772,21 +2772,43 @@ def _ie_write_result(res):
       —— 對只看 HTTP 狀態碼的呼叫端（監控、重試器、其他服務）而言，
       這是一次「成功的寫入」。∴ 狀態碼要說實話。
 
-    ★**只把三種明確的擋下轉成 4xx/5xx，其餘一律維持 200**（既有呼叫端零影響）：
-      `locked`（鎖定版）／`conflict`（併發，7-4）→ **409**；
-      `rolled_back`（整批存檔中途失敗已回滾，7-5）→ **500**。
+    ★★C-056②（2026-08-15，G-35）：**判準反過來了 —— `ok:false` 一律不得回 200。**
+
+      修正前這裡是**白名單**：「只把三種明確的擋下轉成 4xx/5xx，**其餘一律維持 200**」。
+      那句話讀起來像謹慎，實際上是把「沒有被列舉到的失敗」全部標成成功 ——
+      而最常見的失敗（輸入驗證：負數／文字／全形／超長）**正好不在那三種裡**。
+
+      2026-08-14 七幕 7-3 實得，逐字：
+        `PUT ie_row {normal_time:-5}` → **HTTP 200**，
+        body `{'error':'正常時間 不可為負（實得 -5.0）','ok':False}`；
+        ★回頭查 DB：全庫 `normal_time<0` ＝ **0 列**。
+      ⇒ 資料是安全的，**回應碼在說謊**。任何照 HTTP 狀態判斷的呼叫端
+        （監控／重試器／其他服務／未來的整合）都會認定這次寫入成功了。
+
+      ★這是 05_HUB_RULES 十一節「三種假活著」的第一種：**上游做了但下游沒動**，
+        而判準（狀態碼）看起來完全正常。
+      ★修法從**列舉**改成**不變式**（8-6：同一種病第二次 → 改不變式）：
+        不再問「哪些失敗要轉 4xx」，改成「**成功才給 2xx**」。
+        新增一種失敗時，它預設就是誠實的 —— 不必有人記得回來加一行。
+
+    ★狀態碼分派（`ok:false` 時）：
+        `locked`／`conflict`／`pending`  → **409**（狀態擋下：鎖定版／併發／待審）
+        `rolled_back`                   → **500**（整批中途失敗已回滾，7-5）
+        ★其餘一律                        → **400**（用戶端送來的東西不合法）
     ★前端 `api()` 的判準是 `if(!r.ok||j.ok===false) throw new Error(j.error||…)`
-      —— body 一字未改，訊息照樣是 `j.error`，畫面文字不變。
+      —— 兩個條件本來就是 `or`，∴ body 一字未改、畫面文字不變、行為不變。
     """
     if isinstance(res, dict) and res.get('ok') is False:
         # ★`pending`（待審版凍結，05 部 #13）與 `locked` 同樣是**狀態擋下**，同樣 409：
         #   只看狀態碼的呼叫端（監控／重試器）必須也看得出這次寫入沒有發生。
         if res.get('locked') or res.get('conflict') or res.get('pending'):
             return jsonify(res), 409
-        if res.get('incomplete'):            # 7-2 必填未填（已指名到格）
-            return jsonify(res), 400
         if res.get('rolled_back'):
             return jsonify(res), 500
+        # ★★兜底 400 —— 含 `incomplete`（7-2 必填未填）與所有輸入驗證錯誤。
+        #   ★**不要**改成「未知失敗回 500」：500 的語意是「伺服器壞了」，
+        #     而這些是「你送來的東西不合法」。標成 500 會讓重試器一直重試同一份壞資料。
+        return jsonify(res), 400
     return jsonify(res)
 
 
@@ -2861,7 +2883,26 @@ def api_model_ie_sheet(model_id):
     """
     eolr = request.args.get('eolr', 60)
     seg = request.args.get('segment', 'cutting')
-    return jsonify(db.get_model_ie_sheet(model_id, eolr, seg, stage_id=_stage_arg()))
+    out = db.get_model_ie_sheet(model_id, eolr, seg, stage_id=_stage_arg())
+    # ★★C-057（2026-08-15，G-27）：回應帶 `can_edit` —— **後端說了算，版面不自己判**。
+    #
+    #   2026-08-14 七幕 1-7 實得：editor 打開一個**沒有分派給自己**的 Model 的編輯頁，
+    #     · 可改節點 **55 個**、存檔鈕 `True`、右鍵仍出 `ctx-addart`／`ctx-review`
+    #     · 直打 `PUT ie_row` → **403**、DB 闖入列 **0**
+    #   ⇒ 資料是安全的，但**畫面在說謊**：員工填完一整頁按存檔才被拒。
+    #   違反 F-013②「❌ ＝ **畫面上看不到**，不是點了被擋」。
+    #
+    #   ★判準與 `_require_model_assigned()` **同一支** `user_is_assigned_model()`
+    #     —— 前端自己判就是兩套判準，而「哪一邊比較鬆」是安靜的（D-42）。
+    #   ★列表頁早就標對了（`data-mine=0`）；缺的是**編輯頁沒有拿到這個事實**。
+    u = _auth_user() or {}
+    out['can_edit'] = bool(
+        u.get('role') in ('admin', 'data_entry')
+        and (u.get('role') != 'data_entry'
+             or db.user_is_assigned_model(model_id, u.get('id'))))
+    out['assigned_to_me'] = bool(
+        u.get('role') != 'data_entry' or db.user_is_assigned_model(model_id, u.get('id')))
+    return jsonify(out)
 
 
 @app.route('/api/model/<int:model_id>/ie_row', methods=['PUT'])
@@ -2978,6 +3019,112 @@ def api_model_ie_row_delete(model_id):
     return _ie_write_result(db.delete_model_ie_row(
         model_id, d.get('eolr'), d.get('segment'), d.get('zone'), d.get('seq'),
         user=u.get('username', ''), stage_id=_stage_arg(d)))
+
+
+# ── Model 路 · 實際人數合併三支端點（C-103；規格 15-2，C-063 已擬定契約）──────
+#
+#   ★閘與 `ie_row` **完全相同**：`_require_ie_editor` ＋ `_require_model_assigned`。
+#     15-1 逐字「manager 不改 IE 工序數字，★兩條寫入路徑都要擋」——
+#     合併改的是**實際人數**，同屬「IE 工序數字」，∴ 同一組閘。
+#   ★★15-5 兩則歷史錯誤的形狀是「用管理動作的閘去擋編輯者的日常動作」
+#     （`_require_manager` 掛上去 → editor 一律 403）。合併是 editor 的日常動作,
+#     ∴ 這裡**不得**掛 `_require_manager`。
+
+@app.route('/api/model/<int:model_id>/ie_group', methods=['POST'])
+def api_model_ie_group_create(model_id):
+    """建合併群 ＋ 寫該 EOLR 的合計人數（★同一個交易，規格 14-3）。
+
+    body: `eolr｜segment｜zone｜seqs[]｜headcount｜note｜stage_id`
+    ★`seqs` 是**道的序號**不是 row id：同一道在 60/120 兩版是兩列不同的 id，
+      而 seq 兩版相同 —— 群組跨兩版共用（M039 desc）。
+    """
+    err = _require_ie_editor()
+    if err: return err
+    err = _require_model_assigned(model_id)
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return _ie_write_result(db.model_save_ie_group(
+        model_id, d.get('eolr'), d.get('segment'), d.get('zone'),
+        d.get('seqs') or d.get('process_ids') or [],
+        d.get('headcount'), note=d.get('note', ''),
+        stage_id=_stage_arg(d), user=u.get('username', '')))
+
+
+@app.route('/api/model/<int:model_id>/ie_group/<int:group_id>', methods=['PATCH'])
+def api_model_ie_group_update(model_id, group_id):
+    """改某一版的合計人數。★群內各道的 `actual_operators` 一字不動（規格 8-5）。"""
+    err = _require_ie_editor()
+    if err: return err
+    err = _require_model_assigned(model_id)
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return _ie_write_result(db.model_update_ie_group(
+        model_id, group_id, d.get('eolr'), d.get('headcount'),
+        user=u.get('username', '')))
+
+
+@app.route('/api/model/<int:model_id>/ie_group/<int:group_id>', methods=['DELETE'])
+def api_model_ie_group_delete(model_id, group_id):
+    """解除合併。★兩張表都刪；★各道原 `actual_operators` 一字不動（規格 8-9）。"""
+    err = _require_ie_editor()
+    if err: return err
+    err = _require_model_assigned(model_id)
+    if err: return err
+    u = _auth_user() or {}
+    return _ie_write_result(db.model_delete_ie_group(
+        model_id, group_id, user=u.get('username', '')))
+
+
+@app.route('/api/model/<int:model_id>/post_ops', methods=['GET', 'POST', 'DELETE'])
+def api_model_post_ops(model_id):
+    """★★C-052（2026-08-15，G-29）：post 工序組的 **HTTP 入口**。
+
+    GET    `?segment=cutting&zone=裁斷機`  → 該分區現有的 post 組清單
+    POST   body `{segment, zone, name_zh, name_vi?}` → 新增一組（第 7、第 8…）
+    DELETE body `{post_op_id}`                       → 停用一組（active=0，不實刪）
+
+    ★**為什麼要新開這一條**：D-4 第 3 題裁定早就寫著「manager 想加第 7、第 8 組，
+      只是多一列 `model_post_op`，不動 schema、不改任何常數」，而資料層
+      （`model_post_ops()`／M035 的 INSERT／`get_model_ie_sheet()` 的取數端）
+      **全部都在**。缺的只有這一段 —— `model_post_op` 在本檔先前是 **0 命中**，
+      ∴ 那條裁定從頭到尾**沒有任何路徑走得到**，畫面永遠只有六組。
+      2026-08-14 七幕實得：裁斷段少一組（標時 20 ／ 理論 0.667），
+      而且組別也對不上（真檔有「强式片皮」「擦膠」，畫面沒有）。
+
+    ★★權限與 `ie_row` 三支**完全相同**（`_require_ie_editor` ＋ `_require_model_assigned`）。
+      新開一條寫入口卻放寬權限，等於把前面兩道閘白做了（J-11 那次三支一起改的理由）。
+      ★GET 也要驗身分（`_require_ie_editor` 之外的角色讀清單沒有意義，
+        而且會變成一條不經意的資料外洩路徑）—— 但 **GET 不驗分派**：
+        看得到自己沒被分派的 Model 的欄位結構不構成風險，改才構成。
+    """
+    if request.method == 'GET':
+        err = _require_ie_editor()
+        if err: return err
+        seg = (request.args.get('segment') or '').strip()
+        z = (request.args.get('zone') or '').strip()
+        if not seg or not z:
+            return jsonify({'ok': False,
+                            'error': '缺 segment 或 zone（實得 %r／%r）' % (seg, z)}), 400
+        return jsonify({'ok': True, 'ops': db.model_post_ops(model_id, seg, z)})
+
+    err = _require_ie_editor()
+    if err: return err
+    err = _require_model_assigned(model_id)
+    if err: return err
+    d = request.get_json(force=True) or {}
+    if request.method == 'POST':
+        r = db.add_model_post_op(model_id, d.get('segment'), d.get('zone'),
+                                 d.get('name_zh'), d.get('name_vi'))
+    else:
+        # ★★C-451(Q2):★預設六組在長表裡沒有列 ⇒ 沒有 `post_op_id`。
+        #   ⇒ ★前端改送 `legacy_key`+段+分區,★資料層先種再依 key 找出那一列。
+        r = db.delete_model_post_op(model_id, d.get('post_op_id'),
+                                    segment=d.get('segment'), zone=d.get('zone'),
+                                    legacy_key=d.get('legacy_key'))
+    # ★★C-056 的同一條紀律：`ok:False` **不得回 200**（回應碼不說謊）。
+    return jsonify(r), (200 if r.get('ok') else 400)
 
 
 @app.route('/api/model/<int:model_id>/mp_derived', methods=['GET'])

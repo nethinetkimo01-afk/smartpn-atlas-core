@@ -252,6 +252,23 @@
     'col.bobbin_change_time':    { zh: '換線芯時間(秒/雙)', en: 'Bobbin Change Time', vi: 'T.gian đổi suốt' },
     'col.total_machine_time':    { zh: '總共時間', en: 'Total Machine Time', vi: 'Tổng t.gian máy' },
     'col.machine_efficiency':    { zh: '機器效率', en: 'Machine Efficiency', vi: 'Hiệu suất máy' },
+    // ★★C-450/C-451（Jim 2026-08-17 親答 Q1/Q2）新增的字。
+    //   ★中文是【現場的人會看到的那個字】(C-277);en/vi 一併給,★不留 ⟪缺鍵⟫。
+    'btn.delpost':   { zh: '刪除這一組', en: 'Delete group', vi: 'Xoá nhóm' },
+    'tip.delpost':   { zh: '停用這一組後製工序（已填的值不會消失）',
+                       en: 'Disable this post group (existing values are kept)',
+                       vi: 'Vô hiệu hoá nhóm này (giá trị đã nhập vẫn giữ)' },
+    'ask.delpost':   { zh: '要停用「{name}」這一組嗎？（{z}）已填的值不會消失。',
+                       en: 'Disable group "{name}" in {z}? Existing values are kept.',
+                       vi: 'Vô hiệu hoá nhóm "{name}" ({z})? Giá trị đã nhập vẫn giữ.' },
+    'st.postdel':    { zh: '已停用「{name}」', en: 'Group "{name}" disabled',
+                       vi: 'Đã vô hiệu hoá "{name}"' },
+    'st.delpost_noid': { zh: '這一組還沒有編號，無法停用（請先重新載入）',
+                         en: 'This group has no id yet; reload first',
+                         vi: 'Nhóm này chưa có mã; hãy tải lại' },
+    'note.incomplete': { zh: '這些格子還沒填（★仍然送得出審，請自行判斷）：{cells}。',
+                         en: 'Still empty (submitted anyway, your call): {cells}.',
+                         vi: 'Còn trống (vẫn đã gửi duyệt, bạn tự quyết): {cells}.' },
     'col.seq':               { zh: '序號', en: '#', vi: '#' },
     'col.post_std':          { zh: '標時', en: 'Std Time', vi: 'T.gian TC' },
 

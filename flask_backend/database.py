@@ -1830,17 +1830,39 @@ def submit_model_review(model_id, username=''):
         _lk = _model_locked_error(model_id, conn)
         if _lk:
             return _lk
+        # ══════════════════════════════════════════════════════════════════
+        # ★★C-450（Jim 2026-08-17 親答 Q1）：★送審【★完全不擋】。
+        #
+        #   ★★Jim 逐字:「★**完全不擋**。送審按下去★一定送得出去,
+        #     ★**系統只提示不阻止**,★員工自行判斷。」
+        #
+        #   ★★這一條【★覆蓋】PR-123 / PR-124 記的「保守預設」——
+        #     舊行為:名稱空白→擋;水蜘蛛沒填人數→擋;★填一半→擋;整列全空→不擋。
+        #     ★而真庫實得:★裁斷機「填一半」的列★大量存在
+        #     ⇒ ★一律要求算得出標時 ⇒ ★**約四成裁斷道送不出去**。
+        #   ★★為什麼 Jim 這樣裁(★寫下來,★免得下一棒又「善意地」加回去):
+        #     ★現場【本來就會有填不完的道】—— ★那不是錯誤,是現況。
+        #     ★擋住它 = ★逼員工去編一個數字把格子填滿,★而編出來的數字會進編制表。
+        #     ⇒ ★★擋門看起來是在保護資料,★實際上是在製造假資料。
+        #
+        #   ★★改成【提示不阻止】:`missing` 照算、★照回給畫面(★讓人看得見缺哪幾格),
+        #     ★但★**不再 return** —— ★送審照送。
+        #   ★`warnings` 與 `missing` 一起帶回,★畫面負責顯示。
+        #   ★★紅向:★把下面那個 `return` 加回去 → 該列送不出審 → ★必紅。
+        # ══════════════════════════════════════════════════════════════════
         miss, warn = model_review_precheck(model_id, conn)
+        _advice = None
         if miss:
             head = '；'.join('%s 的「%s」' % (m['where'], m['label']) for m in miss[:3])
             more = ('，另外還有 %d 格' % (len(miss) - 3)) if len(miss) > 3 else ''
-            return {'ok': False, 'incomplete': True, 'missing': miss,
-                    'missing_count': len(miss), 'warnings': warn,
-                    'error': '這些格子還沒填，先填完再送審：%s%s。' % (head, more),
-                    # ★I-B1 §六：代碼化（原句一字未動）。`cells` 是**指名到格**的原文，
-                    #   它由分區名＋道次＋欄名組成 —— 那些是資料，翻譯層不動它。
-                    'error_key': 'err.incomplete',
-                    'error_args': {'cells': head + more, 'n': len(miss)}}
+            # ★★只提示,★不阻止(Jim Q1)。★訊息仍然【指名到格】——
+            #   ★不擋不代表不講:員工要看得見自己少填了哪幾格,★然後自行判斷。
+            _advice = {'incomplete': True, 'missing': miss,
+                       'missing_count': len(miss), 'warnings': warn,
+                       'notice': '這些格子還沒填（★仍然送得出審，請自行判斷）：%s%s。'
+                                 % (head, more),
+                       'notice_key': 'note.incomplete',
+                       'notice_args': {'cells': head + more, 'n': len(miss)}}
         hids = _model_header_ids(conn, model_id)
     finally:
         conn.close()
@@ -1853,7 +1875,12 @@ def submit_model_review(model_id, username=''):
     if errs:
         return {'ok': False, 'error': '部分 header 送審失敗：%s' % errs,
                 'submitted': done, 'failed': errs}
-    return {'ok': True, 'model_id': model_id, 'header_ids': done, 'count': len(done)}
+    # ★★C-450:★送審成功時★把【還沒填的格】一起帶回去(★提示,不阻止)——
+    #   ★不帶回去的話「不擋」就變成「不講」,★員工不知道自己少填了什麼。
+    _out = {'ok': True, 'model_id': model_id, 'header_ids': done, 'count': len(done)}
+    if _advice:
+        _out.update(_advice)
+    return _out
 
 
 def remove_art_from_header(art, header_id, confirm_delete=False):
@@ -3353,6 +3380,42 @@ def model_post_ops(model_id, segment, zone, conn=None):
             c.close()
 
 
+def ensure_post_seeded(model_id, segment, zone):
+    """★把該 (Model,段,分區) 的【預設幾組】種進 `model_post_op`（★冪等）。
+
+    ★★C-451（2026-08-18）:★本段★原本內嵌在 `add_model_post_op` 裡 ——
+      ★而【刪除】也需要它(★預設六組在長表裡沒有列 ⇒ 沒有 `op_id` ⇒ 刪不掉)。
+      ★∴ 抽成具名函式,★讓「加」與「刪」★走同一支種子(D-42:同一件事只有一份表述)。
+    ★已經種過就不再種 —— 判準是 `model_post_ops()` 非空。
+    ★回傳:有沒有真的種(True/False)。
+    """
+    seg = (segment or '').strip()
+    z = (zone or '').strip()
+    if not seg or not z or model_post_ops(model_id, seg, z):
+        return False
+    _seed = post_seed_for(zone_type_of(seg, z)) or []
+    if not _seed:
+        return False
+    _c0 = get_conn()
+    try:
+        for _i, (_lk, _nm) in enumerate(_seed, 1):
+            _c0.execute(
+                'INSERT OR IGNORE INTO model_post_op'
+                '(model_id,segment,zone,seq,name_zh,name_vi,legacy_key,active)'
+                ' VALUES(?,?,?,?,?,NULL,?,1)',
+                (model_id, seg, z, _i, _nm, _lk))
+        _c0.commit()
+    except Exception:
+        return False                  # 表不存在（尚未 migrate）＝ 舊庫，不是故障
+    finally:
+        _c0.close()
+    try:
+        migrate_post_to_long()        # 把舊六欄已填的值搬進長表（無損、冪等）
+    except Exception:
+        pass
+    return True
+
+
 def add_model_post_op(model_id, segment, zone, name_zh, name_vi=None):
     """★★C-052（2026-08-15，G-29）：**新增一組 post 工序**（第 7、第 8… 組）。
 
@@ -3396,26 +3459,10 @@ def add_model_post_op(model_id, segment, zone, name_zh, name_vi=None):
     #   本來就有的那幾組種進去**（帶 `legacy_key`，∴ 畫面/payload/存檔口的 key 一個字不變），
     #   再呼叫 `migrate_post_to_long()` 把舊六欄裡**已經填過的值**搬進長表（無損、冪等）。
     #   ⇒ 使用者按下「＋工序組」看到的是「原本六組 ＋ 新的一組」，不是「只剩新的一組」。
-    if not model_post_ops(model_id, seg, z):
-        _seed = post_seed_for(zone_type_of(seg, z)) or []
-        if _seed:
-            _c0 = get_conn()
-            try:
-                for _i, (_lk, _nm) in enumerate(_seed, 1):
-                    _c0.execute(
-                        'INSERT OR IGNORE INTO model_post_op'
-                        '(model_id,segment,zone,seq,name_zh,name_vi,legacy_key,active)'
-                        ' VALUES(?,?,?,?,?,NULL,?,1)',
-                        (model_id, seg, z, _i, _nm, _lk))
-                _c0.commit()
-            except Exception:
-                pass                      # 表不存在（尚未 migrate）＝ 舊庫，不是故障
-            finally:
-                _c0.close()
-            try:
-                migrate_post_to_long()    # 把舊六欄已填的值搬進長表（無損、冪等）
-            except Exception:
-                pass
+    # ★★C-451:★改呼叫具名的 `ensure_post_seeded()` —— ★原本這一整段內嵌在這裡,
+    #   ★而【刪除】也要種同一批(預設六組在長表裡沒有列 ⇒ 沒有 op_id ⇒ 刪不掉)。
+    #   ★兩份表述必有一份先腐爛(D-42)⇒ ★抽成一支,兩邊共用。
+    ensure_post_seeded(model_id, seg, z)
     c = get_conn()
     try:
         dup = c.execute(
@@ -3441,7 +3488,38 @@ def add_model_post_op(model_id, segment, zone, name_zh, name_vi=None):
         c.close()
 
 
-def delete_model_post_op(model_id, post_op_id):
+def delete_model_post_op(model_id, post_op_id, segment=None, zone=None, legacy_key=None):
+    """停用一組 post 工序（`active=0`，★**不實刪**）。
+
+    ★★C-451（Jim 2026-08-17 親答 Q2）:★**預設六組也要刪得掉**。
+      ★病灶(★與 `add_model_post_op` 的 C-052 之二 ★同一個):
+        ★預設六組在 `model_post_op` 裡★根本沒有列(它們是 `POST_LABEL` 的常數),
+        ★∴ `get_model_ie_sheet()` 回的 `op_id` 是 **None**
+        ⇒ ★畫面上那顆刪除 × ★拿不到 id ⇒ ★★「可增可刪」只對【加出來的那幾組】成立。
+      ★修法:★刪之前★先把該 (Model,段,分區) 的既有組★種進長表(★與「加」走同一支種子),
+        ★再依 `legacy_key` 找出那一列來停用。
+      ★★冪等:已經種過就不再種(`if not model_post_ops(...)`),★與 add 同一條。
+    """
+    # ★★C-451:★種子(★冪等;★與「加」走同一支 `ensure_post_seeded`)。
+    #   ★第一版寫成 `add_model_post_op(..., _seed_only=True)` 再 `except TypeError: pass`
+    #   —— ★那是【靜默失敗】:參數不存在時什麼都沒做,★而刪除照樣回 ok。
+    #   ★∴ 改成呼叫具名種子函式,★失敗要看得見。
+    if legacy_key and segment and zone:
+        ensure_post_seeded(model_id, segment, zone)
+    if legacy_key and segment and zone:
+        _c = get_conn()
+        try:
+            r = _c.execute('SELECT id FROM model_post_op WHERE model_id=? AND segment=? '
+                           'AND zone=? AND legacy_key=? AND COALESCE(active,1)=1',
+                           (model_id, segment, zone, legacy_key)).fetchone()
+            if r:
+                post_op_id = r[0]
+        finally:
+            _c.close()
+    return _delete_model_post_op_raw(model_id, post_op_id)
+
+
+def _delete_model_post_op_raw(model_id, post_op_id):
     """停用一組 post 工序（`active=0`，★**不實刪**）。
 
     ★不實刪的理由：`model_ie_post_value` 上掛著各道填過的值。
