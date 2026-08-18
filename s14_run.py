@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 
 import sim7_env as E
@@ -82,21 +83,40 @@ def seg_zones(pg, mid, seg):
     return pg.evaluate(READ_ZONES)
 
 
+HEAD = ('# S14 全功能劇本 · 逐幕結果\n\n'
+        '> ★依 `_ORDERS\\ORDERS_20260818_1700_S13無人值守與S14全功能劇本.md`。\n'
+        '> ★真畫面、真點擊、真輸入;★每一幕結束就落檔,★不留到最後。\n'
+        '> ★★同一幕重跑 ⇒ ★【就地取代】那一節,★不追加(★否則同一幕會出現好幾份,\n'
+        '>   ★而讀的人分不出哪一份是最後那一次)。\n')
+
+
 def write_result(act_title, lines):
-    """★每一幕結束就落檔(★不留到最後)。"""
+    """★每一幕結束就落檔(★不留到最後);★同一幕重跑 → ★就地取代那一節。"""
     os.makedirs(os.path.dirname(RESULT), exist_ok=True)
-    head = ''
-    if not os.path.exists(RESULT):
-        head = ('# S14 全功能劇本 · 逐幕結果(%s)\n\n'
-                '> ★依 `_ORDERS\\ORDERS_20260818_1700_S13無人值守與S14全功能劇本.md`。\n'
-                '> ★真畫面、真點擊、真輸入;★每一幕結束就落檔,★不留到最後。\n' % E.RUN_DATE)
-    with io.open(RESULT, 'a', encoding='utf-8', newline='') as f:
-        if head:
-            f.write(head)
-        f.write('\n---\n\n## %s\n\n' % act_title)
-        for ln in lines:
-            f.write(ln + '\n')
-    print('★落檔 %s' % RESULT)
+    key = act_title.split('·')[0].strip()          # 例:「★幕 5 」
+    body = '\n---\n\n## %s\n\n%s\n' % (act_title, '\n'.join(lines))
+    old = ''
+    if os.path.exists(RESULT):
+        old = io.open(RESULT, encoding='utf-8').read()
+    parts = old.split('\n---\n\n## ')
+    head = parts[0] if parts and parts[0].strip() else HEAD
+    secs = []
+    for p in parts[1:]:
+        title = p.split('\n', 1)[0]
+        if title.split('·')[0].strip() == key:
+            continue                               # ★同一幕的舊那一節 → 丟掉
+        secs.append('\n---\n\n## ' + p.rstrip('\n') + '\n')
+    secs.append(body)
+
+    def order(s):
+        m = re.search(r'幕\s*(\d+)', s.split('\n', 3)[2] if s.count('\n') > 2 else s)
+        return int(m.group(1)) if m else 99
+    secs.sort(key=order)
+    with io.open(RESULT, 'w', encoding='utf-8', newline='') as f:
+        f.write(head.rstrip('\n') + '\n')
+        for s in secs:
+            f.write(s)
+    print('★落檔 %s(★%s 這一節就地取代)' % (RESULT, key))
 
 
 def act1(br, rec):
@@ -764,7 +784,13 @@ def act4(br, rec):
                 wait_until='networkidle')
         pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
         d = pg.evaluate(MT_JS)
-        E.shot(pg, 'S14_4-%s_機台下拉' % l1)
+        # ★★D5:★整頁截圖與 1-3 那張★逐位元相同 ⇒ ★它對「這一段有機台下拉」不構成證據。
+        #   ⇒ ★改拍【那個分區的表格】(★元素截圖):★看得到「所用工具/機器名稱」那一欄。
+        try:
+            pg.locator('table.zt[data-zone="%s"]' % zone).first.screenshot(
+                path=os.path.join(E.SHOT, 'S14_4-%s_機台下拉.png' % l1))
+        except Exception:
+            E.shot(pg, 'S14_4-%s_機台下拉' % l1)
         # ★越文 + 中文:★label 要與 value(中文名)不同,★且 label 裡看得到中文名
         both = [o for o in d['opts'] if o['l'] and o['v'] and o['l'].strip() != o['v'].strip()]
         rows41.append((seg, l1, segname, zone, want_n, d, len(both)))
@@ -816,7 +842,12 @@ def act4(br, rec):
     dcut = pg.evaluate(MT_JS)
     ncut = pg.evaluate("() => document.querySelectorAll('table.zt input.s-machine_type,"
                        " table.zt input.s-equipment_type').length")
-    E.shot(pg, 'S14_4-5_裁斷段沒有機台下拉')
+    # ★★D5:同上 —— ★改拍【裁斷機那個分區的表格】,★證得了「這一欄不在裡面」
+    try:
+        pg.locator('table.zt[data-zone="裁斷機"]').first.screenshot(
+            path=os.path.join(E.SHOT, 'S14_4-5_裁斷段沒有機台下拉.png'))
+    except Exception:
+        E.shot(pg, 'S14_4-5_裁斷段沒有機台下拉')
     ok45 = (ncut == 0 and not dcut['has_input'])
     rec.add('幕4', '4-5', '過' if ok45 else '不過',
             '裁斷段 機器名稱輸入格節點數 = %d(要 0);下拉 = %s' % (ncut, dcut['has_datalist']))
@@ -919,10 +950,18 @@ def act5(br, rec):
         ac = cellof(r, 'ac')
         pairs.append((r['seq'], S3.num(th['full']) if th and th['full'] else None,
                       S3.num(ac['full']) if (ac and ac['full']) else S3.num(ac['val']) if ac else None))
-    ok51 = bool(pairs) and all(t is not None and a is not None and S3.close(t, a)
-                               for _s, t, a in pairs)
+    # ★★C-620:★分區小計也要跟著 —— ★一格都沒手動填的分區,★小計不得是空的
+    zsum = pg.evaluate("z => {const td = document.querySelector("
+                       "`td[data-zone-ac=\"${z}\"]`);"
+                       " return td ? (td.textContent||'').trim() : null;}", ZONE)
+    want_sum = sum(t for _s, t, _a in pairs if t is not None)
+    ok_sum = (S3.num(zsum) is not None and S3.close(S3.num(zsum), want_sum))
+    ok51 = (bool(pairs)
+            and all(t is not None and a is not None and S3.close(t, a) for _s, t, a in pairs)
+            and ok_sum)
     rec.add('幕5', '5-1', '過' if ok51 else '不過',
-            '；'.join('第%s道 理論 %s / 實際 %s' % p for p in pairs))
+            '；'.join('第%s道 理論 %s / 實際 %s' % p for p in pairs)
+            + '；分區實際人數小計 %s(期望 %s)' % (zsum, want_sum))
     out.append('\n### 5-1 ★實際人數★預設 = 理論人數\n```')
     for s_, t_, a_ in pairs:
         out.append('★第 %s 道　理論人數 %s　實際人數 %s　%s'
@@ -930,6 +969,9 @@ def act5(br, rec):
                                              and S3.close(t_, a_)) else '★不同'))
     out.append('★★理論人數★彼此不同(%s)⇒ ★這條判準不是「都等於同一個數字」的恆綠'
                % sorted({t for _s, t, _a in pairs}))
+    out.append('★★分區【實際人數小計】= %s(★期望 = 理論人數合計 %s)⇒ %s'
+               % (zsum, want_sum, '相符' if ok_sum else '★不符'))
+    out.append('   ★這一半比顯示更重要:★F-052 的「ART 段 MP = 該段實際人數加總」吃的就是它')
     out.append('```')
 
     # ── 5-2 ★手動改一格 → 理論人數再變 → ★那一格不被蓋回 ────────────────

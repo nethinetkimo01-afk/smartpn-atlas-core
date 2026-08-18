@@ -3869,10 +3869,20 @@ def zone_rollup(rows, eolr, segment, zone, groups=None):
         if d['standard_time_calc'] is not None:
             ie_sec += float(d['standard_time_calc'])
         ac = r.get('actual_operators')
+        # ★★C-620（Jim 2026-08-18，ORDERS_20260818_1600 S7 逐字）：
+        #   「★實際人數★預設 ＝ ★理論人數，★可修改；★要有【是否人工覆寫】旗標：
+        #     ★未覆寫的跟著理論人數變；★已覆寫的不被蓋回」
+        #   ★★旗標就是 `actual_operators IS NULL` —— ★**不新增欄位**：
+        #     ★NULL ＝ 沒有人動過 ⇒ 未覆寫 ⇒ 取理論人數；
+        #     ★非 NULL ＝ 有人打過字 ⇒ 已覆寫 ⇒ 就用他打的那個數字。
+        #   ★不修的後果（S14 幕 5-1 實得）：一個【一格都沒手動填】的分區，
+        #     ★實際人數小計會是 **None** —— 而 F-052 的「ART 段 MP ＝ 該段實際人數加總」
+        #     ★正是吃這個數字 ⇒ ★整段 MP 變成沒有值，★而畫面看起來只是空白。
+        ac_eff = ac if ac is not None else d['theory_operators']
         # ★入群的道:它的 actual_operators **不進小計**（改由群組的合計人數代表）。
         #   ★但那一格的值**原地保留不動**（規格 8-9:解除合併後各道原值一字不動）。
-        if ac is not None and r.get('seq') not in grouped_seqs:
-            actual += float(ac); has_actual = True
+        if ac_eff is not None and r.get('seq') not in grouped_seqs:
+            actual += float(ac_eff); has_actual = True
         # ★★D-4（中樞 2026-08-05）：post 值優先讀**長表**（動態清單），沒有才退回舊六欄。
         #   `_post_dyn` 由 `get_model_ie_sheet()` 掛上（一次查完，非 N+1）。
         #   ★口徑一字不改（F-047／M032）：IE 秒 ＋= std、理論人數 ＋= std÷(3600÷EOLR)、

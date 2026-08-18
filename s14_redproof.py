@@ -56,6 +56,14 @@ BREAK_C = [
 ]
 
 
+# ★★幕 5-1 的紅向 —— ★工單 S7 逐字:「★紅向:★拿掉旗標 → ★改過的被蓋回 → ★必紅」
+#   ★弄壞法:★把 `recalc()` 裡「只碰 `data-auto=1` 的格子」那個條件拿掉
+#   ⇒ ★連【已覆寫】的格子也被理論人數蓋回去。
+BREAK_D = (
+    "    if(_acEl && _acEl.getAttribute('data-auto')==='1'){",
+    "    if(_acEl){   /* ★紅向:拿掉旗標 */")
+
+
 def run_act(tag, act):
     env = dict(os.environ, SIM7_DATE='20260818_RED_%s' % tag)
     r = subprocess.run([sys.executable, 's14_run.py', '--act', act, '--headless'],
@@ -103,6 +111,13 @@ def one(name, mark, want_red_step, target=None, act='2'):
 
 def main():
     print('★ie_model_edit.html sha256(修法在的時候) = %s' % sha(HTML))
+    only = sys.argv[1] if len(sys.argv) > 1 else ''
+    if only == 'D':
+        d = one('S7_FLAG', BREAK_D, '5-2', act='5')
+        print()
+        print('=' * 78)
+        print('★S7「拿掉旗標 → 改過的被蓋回 → 必紅」紅向成立 = %s' % d)
+        return 0 if d else 1
     a = one('C615', BREAK_A, '2-2')
     b = one('C616', BREAK_B, '2-6')
     c = one('S0_EOLR', BREAK_C, '3-2', target=DBPY, act='3')

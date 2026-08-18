@@ -1099,6 +1099,20 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
            ' style="margin-left:3px;font-size:11px;padding:0 5px;border:1px solid #b7c4e0;'+
            'border-radius:3px;background:'+(selOn?'#fde68a':'#eef3fc')+';cursor:pointer">'+
            esc(AtlasI18n.t('btn.merge'))+'</button>') : '';
+      // ★★C-620（Jim 2026-08-18，S7 逐字）：★實際人數★預設 ＝ ★理論人數。
+      //   ★旗標 ＝ `actual_operators` 是不是 null ——★**不新增欄位**：
+      //     ★null ＝ 沒有人動過 ⇒ ★格子裡先放理論人數，並標 `data-auto="1"`；
+      //     ★`recalc()` 會讓 `data-auto` 的格子★跟著理論人數變；
+      //     ★存檔時 `data-auto` 的格子★不送出 ⇒ ★庫裡仍是 null ⇒ ★仍然是【未覆寫】；
+      //     ★員工一打字就把 `data-auto` 拿掉 ⇒ ★已覆寫 ⇒ ★之後不再被蓋回。
+      //   ★不這樣做的後果（S14 幕 5-1 實得）：那一格是**空白**，
+      //     ★而 `zone_rollup()` 只累加非 None ⇒ ★一格都沒填的分區小計 ＝ None。
+      if(c==='actual_operators' && !isNew
+         && (v===null || v===undefined || String(v).trim()==='')
+         && r.theory_operators!==null && r.theory_operators!==undefined){
+        v = r.theory_operators;
+        extra += ' data-auto="1"';
+      }
       h+='<td class="'+colCls(c)+(NAME_COLS.includes(c)?' frz frz-2':'')+'">'
          +srcInput(cls, z, s, v, phEff, txt, extra, degraded)+_mb+below+'</td>';
     }
@@ -1351,6 +1365,16 @@ let CAN_LOCK=false;
 //   ★Tab 跳過灰底不是靠 JS 攔截，是靠 `derInput()` 已經帶了 `disabled tabindex="-1"`
 //     —— 瀏覽器原生就不會停在那些格。**結構上做到**比事件攔截可靠
 //     （攔截漏一個分支就破功，而破功是安靜的）。本函式只負責 Enter／Escape。
+// ★★C-620：★員工在實際人數格裡★真的打了字 ⇒ ★把【未覆寫】旗標拿掉 ⇒ ★之後不再被蓋回。
+//   ★用 `input` 事件（★只有【使用者輸入】會觸發）—— ★`recalc()` 用程式指定 `value`
+//   ★**不會**觸發它,★所以「跟著理論人數變」不會被誤判成「人工覆寫」。
+document.addEventListener('input', function(ev){
+  const t=ev.target;
+  if(t && t.tagName==='INPUT' && t.classList && t.classList.contains('ac')
+     && t.getAttribute('data-auto')==='1'){
+    t.removeAttribute('data-auto');
+  }
+}, true);
 document.addEventListener('keydown', function(ev){
   const t=ev.target;
   if(!t || t.tagName!=='INPUT' || !t.closest('#grid')) return;
@@ -2106,6 +2130,16 @@ function recalc(){
       if(v!==null){ zSec[z]=(zSec[z]||0)+v; segSec+=v;
                     zTh[z]=(zTh[z]||0)+v/rdiv; segTh+=v/rdiv; }
     });
+    // ★★C-620：★未覆寫（`data-auto="1"`）的實際人數★跟著理論人數變。
+    //   ★已覆寫的（員工打過字，`data-auto` 已被拿掉）★一個位元都不碰 ——
+    //   ★這正是 S7 那條「★已覆寫的不被蓋回」；★紅向 ＝ 拿掉這個 if 的條件，
+    //   ★改過的值就會被理論人數蓋回去（★必紅）。
+    const _acEl=q('input.ac');
+    if(_acEl && _acEl.getAttribute('data-auto')==='1'){
+      const _th=(thOut && thOut.getAttribute('data-full')!=='')
+        ? thOut.getAttribute('data-full') : null;
+      _acEl.value = (_th===null||_th===undefined) ? '' : _th;
+    }
     const acRaw=((q('input.ac')||{}).value||'').trim();
     if(acRaw!==''){
       const ac=parseFloat(acRaw);
@@ -2182,6 +2216,11 @@ async function saveAll(){
     tr.querySelectorAll('input:not([disabled])').forEach(el=>{
       const col=colOfInput(el);
       if(!col) return;
+      // ★★C-620：★`data-auto="1"` ＝ 這一格的數字是【跟著理論人數來的】，
+      //   ★沒有人動過 ⇒ ★**不送出** ⇒ ★庫裡仍是 null ⇒ ★仍然是【未覆寫】。
+      //   ★送出去的話，★存一次檔就把它變成【已覆寫】—— ★而畫面看起來完全一樣
+      //   （★之後理論人數再變，它就不跟了，★而沒有人會知道是哪一次存檔造成的）。
+      if(el.getAttribute('data-auto')==='1') return;
       const val=(el.value||'').trim();
       row[col]=val;
       if(val!=='') any=true;
