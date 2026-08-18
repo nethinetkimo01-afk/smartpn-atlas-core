@@ -324,3 +324,204 @@ def act17(br, rec):
     out.append('```')
     R.write_result('★角色 viewer · 只能看／不得帶出／只看得到鎖定版', out)
     return 0 if okall else 1
+
+
+def act18(br, rec):
+    r"""★角色 manager(s7mgr)· K9 ——★這一段做【裁定 1 的後半】:
+       ★manager 打開編輯頁,★他看到的是不是 editor 送審的那一版。
+
+    ★裁定 1 逐字(Jim 2026-08-18):「manager ★只看到 editor 送審的那一版,
+      ★版本下拉不出現在 manager 畫面」。
+    ★前半(版本下拉不出現)★C-627 已經做掉;★後半(★看到的是【送審的那一版】)
+      ★C-640 那一輪順手量到★不成立 —— ★這一段把它量清楚並修掉。
+    """
+    import s14_run as R
+    import s3_verify as S3
+    import sim7_act1 as A1
+    A1.REC = rec
+    out = []
+    mid, _m2, _m3 = A1.run_act1(br)
+    MID = int(mid)
+    ZS, ZONE = 'stitching', '針車主流'
+
+    def open_edit(p, m=None):
+        p.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, m or MID, ZS),
+               wait_until='networkidle')
+        p.wait_for_selector('table.zt[data-zone]', timeout=15000)
+
+    def newseq(p):
+        z = S3.read_zone(p, ZONE)
+        nr = [r for r in (z['rows'] if z else []) if r['isnew']]
+        return nr[-1]['seq'] if nr else None
+
+    def type_row(p, nt, nm):
+        sq = newseq(p)
+        S3.type_cell(p, ZONE, sq, 'nt', nt)
+        S3.type_cell(p, ZONE, sq, 'ap', 10)
+        S3.type_cell(p, ZONE, sq, 'pn', nm)
+        R._save(p)
+        p.reload(wait_until='networkidle')
+        p.wait_for_selector('table.zt[data-zone]', timeout=15000)
+
+    # ══ 前置(★不計分,★全部真畫面)══════════════════════════════════════════
+    #   ★★基準要成立(D4):★同一輪裡要有【兩版而且內容不一樣】,★而且
+    #   ★★editor 送審的【不是】最新那一版 —— ★不然「停在送審那一版」與
+    #     「停在最新那一版」★量起來一模一樣,★那條判準什麼都沒驗到。
+    ce = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pe = ce.new_page()
+    E.login(pe, 'editor')
+    open_edit(pe)
+    for nt, nm in ((30, '送審甲'), (45, '送審乙'), (60, '送審丙')):
+        type_row(pe, nt, nm)
+
+    # ── ★另存一版【草稿版】,★裡面多一道 ⇒ 它會是【最新那一版】 ─────────────
+    draft_name = '草稿丁'
+    n_stage_before = E.qdb('SELECT COUNT(*) FROM model_ie_stage WHERE model_id=?',
+                           (MID,))[0][0]
+    saveas_note = ''
+    try:
+        pe.locator('#btn-save-as').first.click()
+        pe.wait_for_selector('#atlas-dlg-ok', timeout=5000)
+        pe.locator('#atlas-dlg input').first.click()
+        pe.keyboard.type('草稿版', delay=5)
+        pe.locator('#atlas-dlg-ok').first.click()
+        pe.wait_for_function(
+            "() => document.querySelectorAll('#stage-sel option').length >= 2",
+            timeout=15000)
+        pe.wait_for_selector('table.zt[data-zone]', timeout=15000)
+        sq = newseq(pe)
+        S3.type_cell(pe, ZONE, sq, 'nt', 90)
+        S3.type_cell(pe, ZONE, sq, 'ap', 10)
+        S3.type_cell(pe, ZONE, sq, 'pn', draft_name)
+        R._save(pe)
+        pe.wait_for_function(
+            "n => Array.from(document.querySelectorAll('table.zt tbody input.pn'))"
+            ".map(x => x.value).indexOf(n) >= 0", arg=draft_name, timeout=10000)
+        _shot_el(pe, 'table.zt[data-zone="%s"]' % ZONE, 'S14_K9-0_editor的草稿版多一道')
+    except Exception as ex:
+        saveas_note = str(ex)[:150]
+    n_stage_after = E.qdb('SELECT COUNT(*) FROM model_ie_stage WHERE model_id=?',
+                          (MID,))[0][0]
+
+    # ── ★★真的用版本下拉切回【初版】才送審(★送的是舊那一版,★不是最新那一版)──
+    _first = pe.evaluate(
+        "() => Array.from(document.querySelectorAll('#stage-sel option'))"
+        ".filter(o => (o.textContent||'').indexOf('初版') >= 0).map(o => o.value)")
+    if _first:
+        pe.locator('#stage-sel').first.select_option(_first[0])
+        pe.wait_for_timeout(1200)
+    pe.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    _shot_el(pe, 'table.zt[data-zone="%s"]' % ZONE, 'S14_K9-0b_editor送審之前畫面上那一版')
+    # ★★送審這一步要【看得見它到底有沒有成功】——★上一輪它安靜地沒送出去,
+    #   ★而 ie_review 空的時候基準就不成立,判準只會印「未取得證據」看不出原因。
+    sub_btn = pe.evaluate("() => {const b = document.getElementById('btn-submit-review');"
+                          " return {exists: !!b, visible: !!(b && b.offsetParent !== null),"
+                          " ro: !!window.READONLY, pend: !!window.PENDING,"
+                          " lock: !!window.LOCKED};}")
+    sub_resp = {}
+    try:
+        with pe.expect_response(lambda r: '/review/submit' in r.url, timeout=15000) as ri:
+            pe.locator('#btn-submit-review').first.click()
+            try:
+                pe.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+                pe.locator('#atlas-dlg-ok').first.click()
+            except Exception:
+                pass
+        _r = ri.value
+        sub_resp = {'status': _r.status, 'body': _r.text()[:300]}
+    except Exception as ex:
+        sub_resp = {'status': None, 'body': '★沒有發出 /review/submit:%s' % str(ex)[:180]}
+    pe.wait_for_timeout(1500)
+    sub_msg = pe.evaluate("() => {const m = document.getElementById('msg');"
+                          " return m ? (m.innerText || '').trim().slice(0, 200) : null;}")
+    _shot_el(pe, '.top', 'S14_K9-0c_editor按完送審的狀態列')
+    ce.close()
+
+    # ── ★★DB 上【真的送審的是哪一版】(★不拿畫面的假設當基準) ─────────────────
+    sub = E.qdb("SELECT stage_id, COALESCE(stage_name,'') FROM ie_review "
+                "WHERE status='pending' ORDER BY id DESC LIMIT 1")
+    sub_sid = sub[0][0] if sub else None
+    sub_name = sub[0][1] if sub else ''
+    latest_sid = E.qdb('SELECT MAX(id) FROM model_ie_stage WHERE model_id=?',
+                       (MID,))[0][0]
+
+    def _names(sid):
+        return [r[0] for r in E.qdb(
+            "SELECT COALESCE(process_name,'') FROM model_ie_process "
+            'WHERE model_id=? AND stage_id=? AND segment=? AND zone=? ORDER BY seq',
+            (MID, sid, ZS, ZONE)) if r[0]]
+
+    sub_names, latest_names = _names(sub_sid), _names(latest_sid)
+    # ★★基準(D4):★送審那一版 ≠ 最新那一版,★而且兩版內容真的不一樣
+    base_ok = (sub_sid is not None and latest_sid is not None
+               and int(sub_sid) != int(latest_sid)
+               and sub_names and latest_names and sub_names != latest_names)
+
+    # ══ manager 上場 ══════════════════════════════════════════════════════════
+    cm = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pm = cm.new_page()
+    E.login(pm, 'manager')
+    open_edit(pm)
+    mgr_vals = _pn_vals(pm)
+    _shot_el(pm, 'table.zt[data-zone="%s"]' % ZONE, 'S14_K-1_manager打開編輯頁看到哪一版')
+    # ★API 層:manager 不指名版本 → 後端釘的是哪一版(★畫面藏起來不算擋,D2)
+    st_m, jm = E.api_as('manager', 'GET',
+                        '/api/model/%s/ie?eolr=120&segment=%s' % (MID, ZS))
+    api_sid = (jm or {}).get('stage_id')
+    # ★對照組:★editor 沒指名時停在最新那一版 —— ★他【本來就該】看得到自己的草稿
+    #   ⇒ ★「manager 被釘住」不是「大家都被釘住」
+    st_e, je = E.api_as('editor', 'GET',
+                        '/api/model/%s/ie?eolr=120&segment=%s' % (MID, ZS))
+    ed_api_sid = (je or {}).get('stage_id')
+
+    # ── K-1 ★manager 停在【送審的那一版】 ────────────────────────────────────
+    ok_k1 = (base_ok and mgr_vals == sub_names
+             and str(api_sid) == str(sub_sid) and st_m == 200
+             and str(ed_api_sid) == str(latest_sid) and st_e == 200)
+    rec.add('角色manager', 'K-1', '過' if ok_k1 else ('不過' if base_ok else '未取得證據'),
+            '★基準:版本 %d → %d;★editor 送審的是 stage_id=%s(「%s」)工序 %s;'
+            '★最新那一版 stage_id=%s 工序 %s ⇒ ★送審的≠最新 = %s、兩版不一樣 = %s;'
+            '★① 畫面:manager 打開編輯頁看到 %s ⇒ ★= 送審那一版 = %s;'
+            '★② API(不指名版本):manager → stage_id=%s(要 %s)、HTTP %s;'
+            '★對照組 editor → stage_id=%s(要 %s ⇒ 他該看得到自己的最新草稿)、HTTP %s'
+            % (n_stage_before, n_stage_after, sub_sid, sub_name, sub_names,
+               latest_sid, latest_names, str(sub_sid) != str(latest_sid),
+               sub_names != latest_names, mgr_vals, mgr_vals == sub_names,
+               api_sid, sub_sid, st_m, ed_api_sid, latest_sid, st_e)
+            + ';★送審那一步:鈕 %s、HTTP %s、回應 %s'
+            % (sub_btn, sub_resp.get('status'), sub_resp.get('body')))
+
+    # ── K-2 ★版本下拉不出現在 manager 畫面(★裁定 1 的前半,C-627;★這一輪一起看住)──
+    mgr_sel = pm.evaluate("() => {const s = document.getElementById('stage-sel');"
+                          " return {exists: !!s, visible: !!(s && s.offsetParent !== null),"
+                          " n: s ? s.options.length : 0};}")
+    _shot_el(pm, '.top', 'S14_K-2_manager的工具列沒有版本下拉')
+    ok_k2 = not mgr_sel['visible']
+    rec.add('角色manager', 'K-2', '過' if ok_k2 else '不過',
+            '★manager 畫面上版本下拉:存在 %s / ★看得見 %s(要 False)/ 選項 %d 個'
+            % (mgr_sel['exists'], mgr_sel['visible'], mgr_sel['n']))
+    cm.close()
+
+    if saveas_note:
+        out.append('★另存新檔那一步的例外:%s' % saveas_note)
+    out.append('★送審那一步實得:鈕 %s;★HTTP %s;★回應 %s;★狀態列「%s」'
+               % (sub_btn, sub_resp.get('status'), sub_resp.get('body'), sub_msg))
+    out.append('### ★manager(s7mgr)· K9 第一段:★他打開編輯頁停在哪一版')
+    out.append('```')
+    out.append('★基準(D4,★先確認不是恆綠):版本數 %d → %d' % (n_stage_before, n_stage_after))
+    out.append('   ★editor 真的送審的是 stage_id=%s(「%s」)⇒ 工序 %s'
+               % (sub_sid, sub_name, sub_names))
+    out.append('   ★最新那一版 stage_id=%s ⇒ 工序 %s' % (latest_sid, latest_names))
+    out.append('   ★送審的 ≠ 最新 = %s;★兩版內容不一樣 = %s'
+               % (str(sub_sid) != str(latest_sid), sub_names != latest_names))
+    out.append('★K-1 ★manager 打開編輯頁看到 %s ⇒ ★= 送審那一版 = %s'
+               % (mgr_vals, mgr_vals == sub_names))
+    out.append('   ★API(不指名版本):manager → stage_id=%s(要 %s);'
+               '★對照組 editor → stage_id=%s(要 %s)'
+               % (api_sid, sub_sid, ed_api_sid, latest_sid))
+    out.append('★K-2 ★版本下拉:存在 %s / 看得見 %s(要 False)/ 選項 %d'
+               % (mgr_sel['exists'], mgr_sel['visible'], mgr_sel['n']))
+    out.append('★★manager 這一段判定 = %s' % ('過' if (ok_k1 and ok_k2) else '★未全過'))
+    out.append('```')
+    R.write_result('★角色 manager · 他打開編輯頁停在哪一版(裁定 1 的後半)', out)
+    return 0 if (ok_k1 and ok_k2) else 1

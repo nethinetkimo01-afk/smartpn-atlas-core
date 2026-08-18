@@ -3038,8 +3038,15 @@ def act17(br, rec):
     return s14_roles.act17(br, rec)
 
 
+def act18(br, rec):
+    """★角色 manager —— ★實作在 `s14_roles.py`。"""
+    import s14_roles
+    return s14_roles.act18(br, rec)
+
+
 ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
-        '5': act5, '6': act6, '7': act7, '8': act8, '9': act9, '16': act16, '17': act17}
+        '5': act5, '6': act6, '7': act7, '8': act8, '9': act9,
+        '16': act16, '17': act17, '18': act18}
 
 
 def main():
