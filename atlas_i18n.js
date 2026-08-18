@@ -112,6 +112,15 @@
                        vi: 'Đã lưu bản mới "{name}"; bạn đang chỉnh sửa bản này' },
     'stage.unnamed': { zh: '未命名版本 #{id}', en: 'Unnamed version #{id}',
                        vi: 'Bản chưa đặt tên #{id}' },
+    /* ★★C-653（S14 K8 E-15／裁定 5，Jim 2026-08-18）刪除一個【未通過】的版。
+       ★這一顆只在後端算出 `can_delete` 時才出現 —— 文字不帶「不能刪」那半邊，
+         因為那半邊使用者根本看不到入口（F-013②）。 */
+    'btn.delstage':  { zh: '刪除這一版', en: 'Delete this version',
+                       vi: 'Xoá bản này' },
+    'st.delstage':   { zh: '已刪除這一版', en: 'Version deleted',
+                       vi: 'Đã xoá bản này' },
+    'st.delstagefail': { zh: '沒有刪掉：{e}', en: 'Not deleted: {e}',
+                       vi: 'Chưa xoá được: {e}' },
     'stage.badge.approved':     { zh: '✅ 通過', en: '✅ Approved', vi: '✅ Đã duyệt' },
     'stage.badge.was_approved': { zh: '曾通過',  en: 'Was approved', vi: 'Đã từng duyệt' },
     'stage.badge.draft':        { zh: '草稿',    en: 'Draft',       vi: 'Bản nháp' },

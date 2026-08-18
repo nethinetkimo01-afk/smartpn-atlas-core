@@ -186,6 +186,11 @@ input.bad{border:2px solid #d93025 !important;background:#fdecea !important}
   <select id="stage-sel" style="display:none;margin-right:6px;padding:4px 6px;font-size:13px;
           border:1px solid #b7c4e0;border-radius:4px" onchange="switchStage(this.value)"></select>
   <button class="btn" id="btn-save-as" style="display:none" onclick="saveAsStage()"></button>
+  <!-- ★★C-653（S14 K8 E-15／裁定 5，Jim 2026-08-18）删除一個【未通過】的版。
+       ★這一顆只在【目前選的那一版 `can_delete`】時才出現（`loadStages()` 決定）——
+         F-013②：❌ ＝【畫面上看不到那個入口】，不是「點了被擋」。
+       ★`can_delete` 由後端算（與 `badge` 同一條紀律），前端不重判。 -->
+  <button class="btn" id="btn-del-stage" style="display:none" onclick="delStage()"></button>
   <button class="btn g" id="btn-save" onclick="saveAll()"></button>
   <!-- ★05 部二節 #6#7 送審／撤回。**兩顆鈕互換**（03 部 C1）：pending 時只出現「取消審核」。
        ★閘 ＝ 04 部閘 3 `_require_editor`（admin ✅／**manager ❌**／data_entry ✅／read_only ❌），
@@ -344,6 +349,7 @@ function applyStaticText(){
   set('btn-back',  AtlasI18n.t('btn.back'));
   set('btn-save',  AtlasI18n.t('btn.save'));
   set('btn-retry', AtlasI18n.t('btn.retry'));
+  set('btn-del-stage', AtlasI18n.t('btn.delstage'));
   set('btn-submit-review',   AtlasI18n.t('btn.submit_review'));
   set('btn-withdraw-review', AtlasI18n.t('btn.withdraw_review'));
   set('btn-approve-stage',   AtlasI18n.t('btn.lock'));
@@ -2045,6 +2051,18 @@ async function loadStages(){
   //   鎖定擋的是「改鎖定版」，不是「以它為底另開一版」。這正是鎖定版的用途。
   //   ∴ 這一顆只看 READONLY 與 UNASSIGNED，**不看 LOCKED／PENDING**。
   if(sa) sa.style.display = (!READONLY && !UNASSIGNED) ? '' : 'none';
+  // ★★C-653（E-15／裁定 5）刪版鈕：**只在目前這一版刪得掉的時候才出現**。
+  //   ★`can_delete` 是後端算的（`model_stage_ever_approved()`：現在是通過版、
+  //     **或**帳上曾有一筆 approved ⇒ 都不能刪）—— 前端不重判，也不自己看 badge：
+  //     badge 讀的是 `model_ie_stage_approved`，而**反審核會把那一列清掉**
+  //     ⇒ 拿 badge 判會讓「通過後又反審核」的版本在畫面上長出刪鈕（裁定 5 說不能刪）。
+  //   ★manager 一起排除：他連版本下拉都不該看到（裁定 1），更不會有刪版入口。
+  const db_ = $('btn-del-stage');
+  if(db_){
+    const cur = STAGES.find(s=>String(s.id)===String(STAGE_ID));
+    db_.style.display = (!READONLY && !UNASSIGNED && !IS_MANAGER
+                         && cur && cur.can_delete) ? '' : 'none';
+  }
 }
 async function switchStage(id){
   if(!id || String(id)===String(STAGE_ID)) return;
@@ -2068,6 +2086,24 @@ async function saveAsStage(){
     await load();
     msg(AtlasI18n.t('st.saveas',{name:name}),true);
   }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
+}
+// ★★C-653（S14 K8 E-15／裁定 5，Jim 2026-08-18：「未審核通過的可刪；已通過的、
+//   以及通過後又反審核的版本，都不能刪」）。
+// ★**不跳確認對話框** —— 本頁既有的刪除（工序旁的「×」，幕 2-6 逐字「直接刪，不跳對話框」）
+//   就是這個做法；這裡另立一套二次確認 ＝ 同一頁兩種刪除手感，而工單沒有寫這一條。
+// ★刪掉的如果就是**現在看的那一版** ⇒ `STAGE_ID` 設回 null，讓 `load()` 依後端的
+//   `active_stage_id` 重新決定停在哪一版（留著一個已經不存在的 id 會讓下一次請求
+//   指向空版本，畫面變成整片空白而看不出原因）。
+async function delStage(){
+  if(READONLY||UNASSIGNED||IS_MANAGER) return;
+  const id = STAGE_ID;
+  if(!id) return;
+  try{
+    await api('/api/model/'+MODEL_ID+'/ie_stages/'+id,{method:'DELETE'});
+    STAGE_ID = null;
+    await load();
+    msg(AtlasI18n.t('st.delstage'),true);
+  }catch(e){ msg(AtlasI18n.t('st.delstagefail',{e:errText(e)}),false); }
 }
 function applyReadonly(){
   // ★R11：鎖定版與唯讀帳號走**同一條**唯讀路徑（一個實作，不做兩套）。

@@ -8310,6 +8310,105 @@ def create_ie_stage(header_id, stage_name, source_stage_id=None):
         conn.close()
 
 
+def model_stage_ever_approved(model_id, stage_id, conn=None):
+    """★這一版【曾經通過過】嗎(★裁定 5:通過後又反審核的,★仍然算通過過)。
+
+    ★★為什麼不能只看 `model_ie_stage_approved`(★這一條是本函式存在的全部理由):
+      ★反審核走 `unapprove_review()` → `unlock_model()`,★它會把
+      `model_ie_stage_approved` 那一列★清掉 —— ★只看那張表的話,
+      ★「通過後又反審核」的版本會★變成【查無通過紀錄】⇒ ★變成可刪,
+      ★而裁定 5 逐字說它★不能刪。
+    ★∴ 第二個來源是 `ie_review`:★通過那一筆(`status='approved'` ＋ `model_stage_id`)
+      ★反審核★不會改它 —— `unapprove_review()` 是【INSERT 一列 unapproved】,
+      ★不是把原本那一列改掉(★該函式 docstring 逐字:「原本那一列是『通過』這件事
+      發生過的證據,改掉它等於改帳」)⇒ ★那一列就是「曾通過」的帳。
+    """
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        r = c.execute('SELECT 1 FROM model_ie_stage_approved '
+                      'WHERE model_id=? AND stage_id=?',
+                      (model_id, int(stage_id))).fetchone()
+        if r:
+            return True
+        r = c.execute("SELECT 1 FROM ie_review WHERE model_stage_id=? "
+                      "AND status='approved'", (int(stage_id),)).fetchone()
+        return bool(r)
+    except Exception:
+        return False
+    finally:
+        if own:
+            c.close()
+
+
+def delete_model_ie_stage(model_id, stage_id, user=''):
+    """★S14 K8 E-15 / ★裁定 5(Jim 2026-08-18):★刪掉一個【沒通過過】的版本。
+
+    ★裁定 5 逐字:「★未審核通過的可刪;★已通過的、以及通過後又反審核的版本,★都不能刪」
+      ⇒ 擋的判準是 `model_stage_ever_approved()`(★兩個來源,見該函式)。
+
+    ★刪的範圍 = ★`create_model_ie_stage()` 複製過去的【整組】,★一張不多一張不少:
+      `model_ie_process` / `model_ie_row_actual` / `model_ie_post_actual` /
+      `model_ie_post_value` / `model_ie_process_group` / `model_ie_group_headcount`
+      ＋ 這一版的 `model_ie_stage_snapshot`。
+      ★★兩支必須成對:★另存複製了七張、刪只刪一張的話,★孤兒列會掛在
+      【已經不存在的 stage】底下 —— ★而下一次 `last_insert_rowid()` 把那個 id 發給別人時,
+      ★那些孤兒列會★長回別人的版本裡。
+    ★回 `{ok, deleted:{...}}`;★擋下來時回 `{ok:False, code:409, error}`,
+      ★由路由把 `code` 換成 HTTP 狀態(★409 = 「這一版的狀態不允許」,不是 400 打錯字)。
+    """
+    conn = get_conn()
+    try:
+        r = conn.execute('SELECT id, stage_name FROM model_ie_stage '
+                         'WHERE id=? AND model_id=?',
+                         (int(stage_id), model_id)).fetchone()
+        if not r:
+            return {'ok': False, 'code': 404, 'error': '這一版不存在'}
+        if model_stage_ever_approved(model_id, stage_id, conn=conn):
+            return {'ok': False, 'code': 409,
+                    'error': '「%s」已經審核通過過，不能刪除'
+                             '（通過後又反審核的版本也一樣）' % (r['stage_name'] or stage_id)}
+        rids = [x[0] for x in conn.execute(
+            'SELECT id FROM model_ie_process WHERE model_id=? AND stage_id=?',
+            (model_id, int(stage_id)))]
+        gids = [x[0] for x in conn.execute(
+            'SELECT id FROM model_ie_process_group WHERE model_id=? AND stage_id=?',
+            (model_id, int(stage_id)))]
+        n_pv = n_ra = n_pa = n_hc = 0
+        for _rid in rids:
+            n_pv += conn.execute('DELETE FROM model_ie_post_value WHERE row_id=?',
+                                 (_rid,)).rowcount or 0
+            n_ra += conn.execute('DELETE FROM model_ie_row_actual WHERE row_id=?',
+                                 (_rid,)).rowcount or 0
+            n_pa += conn.execute('DELETE FROM model_ie_post_actual WHERE row_id=?',
+                                 (_rid,)).rowcount or 0
+        for _gid in gids:
+            n_hc += conn.execute(
+                'DELETE FROM model_ie_group_headcount WHERE group_id=?',
+                (_gid,)).rowcount or 0
+        n_g = conn.execute(
+            'DELETE FROM model_ie_process_group WHERE model_id=? AND stage_id=?',
+            (model_id, int(stage_id))).rowcount or 0
+        n_r = conn.execute(
+            'DELETE FROM model_ie_process WHERE model_id=? AND stage_id=?',
+            (model_id, int(stage_id))).rowcount or 0
+        n_sn = conn.execute(
+            'DELETE FROM model_ie_stage_snapshot WHERE model_id=? AND stage_id=?',
+            (model_id, int(stage_id))).rowcount or 0
+        conn.execute('DELETE FROM model_ie_stage WHERE id=? AND model_id=?',
+                     (int(stage_id), model_id))
+        conn.commit()
+        return {'ok': True, 'model_id': model_id, 'stage_id': int(stage_id),
+                'stage_name': r['stage_name'],
+                'deleted': {'rows': n_r, 'post_values': n_pv, 'row_actual': n_ra,
+                            'post_actual': n_pa, 'groups': n_g, 'headcount': n_hc,
+                            'snapshots': n_sn}}
+    except Exception as ex:
+        return {'ok': False, 'code': 400, 'error': str(ex)}
+    finally:
+        conn.close()
+
+
 def get_model_ie_stages(model_id):
     """該 Model 的版本清單（新→舊）。對應 header 路的 `get_ie_stages()`。"""
     conn = get_conn()

@@ -2926,6 +2926,11 @@ def api_model_ie_stages(model_id):
                 s['badge'], s['badge_date'] = 'was_approved', s.get('approved_at')
             else:
                 s['badge'], s['badge_date'] = 'draft', None
+            # ★★C-653(S14 K8 E-15 / 裁定 5):★這一版刪不刪得掉,★後端算好一起回去。
+            #   ★與 `badge` 同一條紀律:判斷散在前端的話,列表頁與編輯頁遲早會對
+            #   ★同一版給出不同答案(D-42);★而且【看得到刪鈕】必須與【刪得掉】同一個口徑,
+            #   ★否則畫面畫得出入口、後端回 409 —— 那正是 F-013②「❌ = 看不到」在擋的形狀。
+            s['can_delete'] = not db.model_stage_ever_approved(model_id, s['id'])
         act = None
         for s in stages:                       # 有效版本＝鎖定版優先，否則最新（與後端同口徑）
             if s.get('is_approved'):
@@ -2954,6 +2959,29 @@ def api_model_ie_stages(model_id):
                                    source_stage_id=_stage_arg(d),
                                    user=u.get('username', ''))
     return jsonify(res), (200 if res.get('ok') else 400)
+
+
+@app.route('/api/model/<int:model_id>/ie_stages/<int:stage_id>', methods=['DELETE'])
+def api_model_ie_stage_delete(model_id, stage_id):
+    """★★C-653(S14 K8 E-15):★刪掉一個【沒通過過】的版本。
+
+    ★裁定 5(Jim 2026-08-18)逐字:「★未審核通過的可刪;★已通過的、以及通過後又反審核的,
+      ★都不能刪」—— ★三種版本的判準在 `db.delete_model_ie_stage()` 一支裡,
+      ★路由不自己再判一次(★兩份判準必然分岔,D-42)。
+    ★權限:★與【另存新檔】(同一條路的 POST)★一字相同 —— `_require_ie_editor()`
+      ＋ `_require_model_assigned()`。★新開一條寫入口卻放寬權限,
+      ★等於把前面兩道閘白做(★J-11 那次三支一起改的理由)。
+      ⇒ ★manager 直打這一支 = 403(★他連工序數字都不能改,更不會刪整版)。
+    ★狀態碼:★被裁定 5 擋下來 = ★**409**(「這一版的狀態不允許」),★不是 400 ——
+      400 的意思是「你送來的東西有問題」,★而使用者送來的東西沒有問題,是版本的狀態不允許。
+    """
+    err = _require_ie_editor()
+    if err: return err
+    err = _require_model_assigned(model_id)
+    if err: return err
+    u = _auth_user() or {}
+    res = db.delete_model_ie_stage(model_id, stage_id, user=u.get('username', ''))
+    return jsonify(res), (200 if res.get('ok') else int(res.get('code', 400)))
 
 
 @app.route('/api/model/<int:model_id>/ie', methods=['GET'])
