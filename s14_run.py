@@ -3087,6 +3087,12 @@ def act25(br, rec):
     return s14_k8e.act25(br, rec)
 
 
+def act28(br, rec):
+    '''★角色 admin · K11(看得到什麼/按得動什麼/該擋的有沒有擋)—— ★實作在 `s14_k8h.py`。'''
+    import s14_k8h
+    return s14_k8h.act28(br, rec)
+
+
 def act27(br, rec):
     '''★角色 editor · K8 第六段(送審/駁回原因原文/不該看到審核鈕與反審核)—— ★實作在 `s14_k8g.py`。'''
     import s14_k8g
@@ -3103,7 +3109,7 @@ ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
         '5': act5, '6': act6, '7': act7, '8': act8, '9': act9,
         '16': act16, '17': act17, '18': act18, '19': act19, '20': act20,
         '21': act21, '22': act22, '23': act23, '24': act24, '25': act25,
-        '26': act26, '27': act27}
+        '26': act26, '27': act27, '28': act28}
 
 
 def main():
