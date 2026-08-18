@@ -1287,6 +1287,27 @@ MIGRATIONS = [
         ],
     },
     {
+        'id': 'M041',
+        'desc': (
+            'C-321（ORDERS_20260817_1900 S6 / BT-23）：★逐列 EOLR 用【自己的欄】`row_eolr`,'
+            '★★不得共用版本鍵 `eolr`。'
+            '★★為什麼(★這是差一步就寫壞資料的那一個坑):'
+            '`model_ie_process.eolr` 是★【那一列屬於哪一個版本】的鍵 —— M039 逐字'
+            '「model_ie_process 是★每個 eolr 一列」,同一道在兩版是兩個 id。'
+            '⇒ ★把 Jim 的逐列 EOLR(190)寫進 `eolr`,★那一列會★同時離開 60 版與 120 版,'
+            '★在兩個頁面上都消失,★而且不會報錯。'
+            '★∴ 版本鍵與工序目標產能是★兩個概念,★各自一欄。'
+            '★依據 BT-23(Jim 2026-08-17:「我有新增 EOLR,表示這幾個區 eolr 不同,照做」);'
+            '★默認 190(Excel 分區合計列 C 欄逐字「默認190」,五處)。'
+            '★只加不改、可回退(同 M040 的理由:加一欄對舊查詢無感)。'),
+        'sql': [
+            'ALTER TABLE model_ie_process ADD COLUMN row_eolr REAL',
+        ],
+        'down': [
+            'UPDATE model_ie_process SET row_eolr = NULL',
+        ],
+    },
+    {
         'id': 'M040',
         'desc': (
             'C-310（ORDERS_20260817_1900 S6 / BT-21）：★`電腦針車` 的「換線芯時間」'

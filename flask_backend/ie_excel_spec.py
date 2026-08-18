@@ -211,7 +211,7 @@ EXCEL_ZONE_COLS = {
     ('assembly', '成型UV'): [
         ('序號', 'seq', '手填', None),
         ('流程', 'process_name', '手填', None),
-        ('EOLR', 'eolr', '手填', None),
+        ('EOLR', 'row_eolr', '手填', None),
         ('正常時間 (秒/雙)', 'normal_time', '手填', None),
         ('寬放率%', 'allowance_pct', '手填', None),
         ('標準時間(秒/雙)', 'standard_time', '公式', '=D25*((1+(E25/100)))'),
@@ -229,7 +229,7 @@ EXCEL_ZONE_COLS = {
     ('stf', '打粗'): [
         ('序號', 'seq', '手填', None),
         ('流程', 'process_name', '手填', None),
-        ('EOLR', 'eolr', '手填', None),
+        ('EOLR', 'row_eolr', '手填', None),
         ('正常時間 (秒/雙)', 'normal_time', '手填', None),
         ('寬放率%', 'allowance_pct', '手填', None),
         ('標準時間(秒/雙)', 'standard_time', '公式', '=D10*((1+(E10/100)))'),
@@ -242,7 +242,7 @@ EXCEL_ZONE_COLS = {
     ('stf', '水洗'): [
         ('序號', 'seq', '手填', None),
         ('流程', 'process_name', '手填', None),
-        ('EOLR', 'eolr', '手填', None),
+        ('EOLR', 'row_eolr', '手填', None),
         ('正常時間 (秒/雙)', 'normal_time', '手填', None),
         ('寬放率%', 'allowance_pct', '手填', None),
         ('標準時間(秒/雙)', 'standard_time', '公式', '=D17*((1+(E17/100)))'),
@@ -255,7 +255,7 @@ EXCEL_ZONE_COLS = {
     ('stf', '照射'): [
         ('序號', 'seq', '手填', None),
         ('流程', 'process_name', '手填', None),
-        ('EOLR', 'eolr', '手填', None),
+        ('EOLR', 'row_eolr', '手填', None),
         ('正常時間 (秒/雙)', 'normal_time', '手填', None),
         ('寬放率%', 'allowance_pct', '手填', None),
         ('標準時間(秒/雙)', 'standard_time', '公式', '=D24*((1+(E24/100)))'),
@@ -268,7 +268,7 @@ EXCEL_ZONE_COLS = {
     ('stf', '貼底'): [
         ('序號', 'seq', '手填', None),
         ('流程', 'process_name', '手填', None),
-        ('EOLR', 'eolr', '手填', None),
+        ('EOLR', 'row_eolr', '手填', None),
         ('正常時間 (秒/雙)', 'normal_time', '手填', None),
         ('寬放率%', 'allowance_pct', '手填', None),
         ('標準時間(秒/雙)', 'standard_time', '公式', '=D30*((1+(E30/100)))'),

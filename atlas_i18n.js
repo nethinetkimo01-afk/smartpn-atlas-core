@@ -236,7 +236,10 @@
     // ★Q1（Jim 2026-08-10）A 批補欄：標準格式的「目標產能(EOLR)」。
     //   語言表沒有這一鍵 → 表頭會渲染成 `⟪col.eolr⟫`（`colTitle()` 的缺鍵形狀），
     //   ∴ 補欄清單與補語言表**必須同一輪**，少一邊就是畫面上一格問號。
-    'col.eolr':              { zh: 'EOLR', en: 'Target Output',   vi: 'Năng suất mục tiêu' },
+    'col.eolr':              { zh: '目標產能', en: 'Target Output',   vi: 'Năng suất mục tiêu' },
+    // ★★C-321(BT-23)：★逐列 EOLR 是【另一欄】—— ★Jim 在 Excel 上的欄名逐字就是「EOLR」。
+    //   ★`col.eolr`(版本鍵)的 zh 還原成「目標產能」:★它不是 Jim 那一欄,★不該頂用他的字。
+    'col.row_eolr':          { zh: 'EOLR', en: 'EOLR',            vi: 'EOLR' },
     // ★Q4 B 批補欄（M036）。中文一律取自 `IE_標準格式.csv` 的「欄位名(中)」，不自己編。
     'col.machine_speed':         { zh: '機器速度', en: 'Machine Speed', vi: 'Tốc độ máy' },
     'col.machine_cut_time':      { zh: '機器切割時間', en: 'Machine Cut Time', vi: 'T.gian máy cắt' },

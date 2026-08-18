@@ -681,7 +681,21 @@ const COL_META = {
   //   ★`COL_META` 缺鍵的分區會被 `rowHtml()`／表頭的 `if(!m) return;` **靜默丟棄整欄**
   //     —— 後端補了欄、前端沒補 meta，結果是「欄補了但畫面上沒有」且不報錯。
   //     ∴ 這一項與 `get_zone_cols` 的 `ZONE_EXTRA_COLS` 必須同一輪改完。
+  // ★★C-320（2026-08-17，BT-23）：★`eolr` 由 `'der'` 改 `'src'` —— ★它是【逐列手填】。
+  //   ★上面那段註解（Q1／中樞 1-4）說的是【段層那一個 EOLR】—— ★那時候 IE 表上
+  //     每一列的 eolr 都只是「所屬版本 60/120 的隨附值」，∴ 鎖成灰底是對的。
+  //   ★★而 Jim 2026-08-17 的 Excel ★新增了【逐列 EOLR 欄】(BT-23 逐字:
+  //     「我有新增 EOLR,表示這幾個區 eolr 不同,照做」)，★默認 **190** ——
+  //     ★成型UV `C24`；STF 打粗/水洗/照射/貼底 `C9/C16/C23/C29`，★逐格確認。
+  //   ★★它現在★只出現在那 5 個分區（`get_zone_cols` 的 Excel 分支決定）
+  //     ⇒ ★改成 `'src'` ★不會讓別的分區多出一格可打字的黃底（上面那段顧慮的形狀）。
+  //   ★理論人數改用【該列自己的 EOLR】當除數 —— 見 `recalc()` 的 `rowDiv()`。
   eolr:             {k:'der',  w:92},
+  // ★★C-321(2026-08-17，BT-23)：★逐列 EOLR ＝ ★**另一欄** `row_eolr`（M041 建）,
+  //   ★★不是上面那個 `eolr` —— ★`eolr` 是【這一列屬於哪一個版本】的鍵(60/120),
+  //   ★寫 190 進去那一列會★同時離開兩個版本、★在兩個頁面上都消失,★而且不報錯。
+  //   ★∴ `eolr` 維持 `'der'`(灰底鎖死,隨版本);★`row_eolr` 才是黃底手填,默認 **190**。
+  row_eolr:         {k:'src',  w:92},
   // ★★Q4 B 批（M036，Jim 2026-08-10）：標準格式性質＝**手工** → 一律 `k:'src'`（黃底可填）。
   //   三個公式欄（bobbin_change_time／machine_efficiency／total_machine_time）**不在這裡**：
   //   衍生欄不落庫也不給輸入格（D-25），由取值鏈算完直接顯示。
@@ -695,7 +709,12 @@ const COL_META = {
   // ★★三個**公式欄**（M036 刻意不建欄、D-25 衍生欄不落庫）。一律 `k:'der'`：
   //   灰底鎖死、不給輸入格。給成 'src' 會讓「算出來的值」變成人可以改的值 ——
   //   改完之後畫面上的數字與源頭欄對不上，而看不出是哪一邊錯（Q5b 紅向在守這件事）。
-  bobbin_change_time:   {k:'der', w:96},    // 換線芯時間 ＝ 32 / 雙每次
+  // ★★C-320（2026-08-17，BT-21）：★`bobbin_change_time` 由 `'der'` 改 `'src'`。
+  //   ★Jim 2026-08-17 逐字:「★如我規格,★改手工填,★不是公式」
+  //   ★機械佐證:Excel `針車` R31「換線芯時間(秒/雙)」第一資料列 `C32 = 4` ★是數字,不是公式。
+  //   ★舊公式 `32 / 雙每次` 的分母「雙每次」★Jim 明訂【不加】⇒ ★那條公式算不出來。
+  //   ★配套:migration **M040** 建了真欄位（衍生欄不落庫 ⇒ 改成手填就必須有欄位）。
+  bobbin_change_time:   {k:'src', w:96},    // ★換線芯時間 ＝ ★手填（BT-21）
   total_machine_time:   {k:'der', w:88},    // 總共時間 ＝ 換線芯 + 換夾板 + 機器時間
   machine_efficiency:   {k:'der', w:88},    // 機器效率 ＝ 3600 / 機器切割時間 或 / 總共時間
 };
@@ -1687,14 +1706,55 @@ function recalc(){
     const q=sel=>tr.querySelector(sel);
     const src=zoneStdSource(z);
     let st=null;
+    // ══════════════════════════════════════════════════════════════════════════
+    // ★★C-320（2026-08-17，BT-17／BT-18）：★標準時間★收斂成【一條公式】。
+    //
+    //   ★★Excel 逐格實得（★22 個有標時欄的分區,★22 條公式★逐字相同）:
+    //         標準時間(秒/雙) ＝ 正常時間(秒/雙) × (1 + 寬放率% / 100)
+    //      裁斷機 J11 `=I11*((1+(H11/100)))`　ATOM I28 `=G28*((1+(H28/100)))`
+    //      裁斷手工 E20 / 移印 E60 / 轉印 E68 / 針車類 ★全部同一條。
+    //
+    //   ★★這一段★推翻了本函式原本的三分支（＝ F-022 的「三套算法依分區分派」）:
+    //      `formula_cut` ★原本直接 `st = 3600/cph/lay*qty/il` ⇒ ★**寬放沒進來**
+    //         實得(S9-1 真畫面):裁斷機 標時 ★畫面 `6` / Excel `6.6`;
+    //                            理論人數 ★畫面 `0.2` / Excel `0.22`
+    //      `manual`      ★原本 `st = 標時存值 or 正常時間` ⇒ ★**寬放也沒進來**
+    //         實得:裁斷手工/移印/轉印 理論人數 ★畫面 `0.333333` / Excel `0.366667`
+    //      ⇒ ★★後端已經改對了（C-310,19 案例不符 0）,★而畫面自己又算了一次★算成舊的。
+    //      ★★這正是 D-42／C-053 之二／C-051 之二 記過三次的同一種病:
+    //        ★**同一個值有兩份實作** —— 後端修好,前端把它蓋回去,★而且是安靜的。
+    //
+    //   ★修法:★把【正常時間怎麼來】依分區分派（那是 Excel 上真正的差別）,
+    //          ★而【標時 = 正常 ×(1+寬放)】★全分區共用一條。
+    // ══════════════════════════════════════════════════════════════════════════
+    let ntSrc=null;                       // 這一列的「正常時間」（依 Excel 的分區公式）
     if(src==='formula_cut'){
+      // ★裁斷機 I11 `=(3600/標準刀數/層數/連刀)*片數/雙` —— ★它是【正常時間】,不是標時
       const lay=num(q('input.lay')), qty=num(q('input.qty')), cph=num(q('input.cph'));
       const il=num(q('input.il'))||1;
-      if(lay>0&&qty>0&&cph>0) st=3600/cph/lay*qty*1.0/il;
+      if(lay>0&&qty>0&&cph>0) ntSrc=3600/cph/lay/il*qty;
+      const dn=q('input.d-normal_time');
+      if(dn) dn.value = (ntSrc===null?'—':(Math.round(ntSrc*1e6)/1e6));
+    }else if(src==='formula_machine'){
+      // ★機器型四區 ATOM/EMMA/Laser/YINGHUI:G28 `=機器切割時間/層數*片數/雙`
+      //   ★判準★由後端給（`std_source==='formula_machine'`）,★不在版面硬編分區名 ——
+      //     ★分區名會變（BT-18 本輪就改過一次:主流→針車主流),★而硬編的名字不會跟著變。
+      //     ★這是本檔 :173 的原則:「後端說了算、版面不硬編」。
+      const mc=num(q('input.s-machine_cut_time')), lay=num(q('input.lay')), qty=num(q('input.qty'));
+      if(mc!==null&&lay>0&&qty>0) ntSrc=mc/lay*qty;
+      const dn=q('input.d-normal_time');
+      if(dn) dn.value = (ntSrc===null?'—':(Math.round(ntSrc*1e6)/1e6));
     }else if(src==='manual'){
-      st=num(q('input.s-standard_time'));
-      if(st===null) st=num(q('input.nt'));      // 該分區若只給正常時間欄，仍當手填標時
-    }else{
+      // ★裁斷手工／移印／轉印:★正常時間【手填】,★標時 = 正常 ×(1+寬放)
+      ntSrc=num(q('input.nt'));
+      if(ntSrc===null) ntSrc=num(q('input.s-normal_time'));
+    }
+    if(ntSrc!==null){
+      const apR0=((q('input.ap')||{}).value||'').trim();
+      const ap0=apR0===''?10:parseFloat(apR0);
+      if(!isNaN(ap0)&&ap0>=0) st=ntSrc*(1+ap0/100);
+    }
+    if(st===null && src!=='formula_cut' && src!=='manual'){
       // ★★C-050 之二（2026-08-15，S3 第一趟實得）：正常時間**可能是衍生欄**。
       //   電腦針車的正常時間 ＝ 換線芯＋手工＋換夾板（規格 2-4 #11，C-050 已接線），
       //   ∴ 它渲染成 `d-normal_time`（灰底鎖死），**不是** `input.nt`（黃底源頭欄）。
@@ -1710,16 +1770,31 @@ function recalc(){
       //   ★**機器時間不進正常時間** —— 那是機器佔用，不是人力佔用（規格 2-4 #11 逐字）。
       //   ★三項缺任一即「—」，**不把缺項當 0 補**（同後端 `row_total_machine_time`）：
       //     補 0 會算出偏小的時間、再經 3600÷ 放大成偏大的效率，而畫面看不出是半套資料。
-      const ppb=num(q('input.s-pairs_per_bobbin'));
-      const bob=(ppb&&ppb>0)? (32/ppb) : null;
+      // ★★C-320（2026-08-17，BT-21 + BT-22 的更正）：★兩處改動,★逐條有據。
+      //   ① ★換線芯時間 ★改讀【手填格】`input.s-bobbin_change_time`,
+      //      ★不再算 `32 / 雙每次`（BT-21:Jim 逐字「改手工填,不是公式」;
+      //        ★而「雙每次」那一欄他明訂【不加】⇒ 分母根本不存在）。
+      //   ② ★★正常時間 ★不是三項相加 —— ★是【機器側 − 人工側】的取差:
+      //      ★Excel `針車` G32 逐字
+      //        `=IF((C32+E32+F32)>D32, (C32+E32+F32)-D32, (C33+D33+E33)-F33)`
+      //        C=換線芯 D=手工时间 E=换夹板 F=机器时间
+      //      ⇒ 機器側 = 換線芯+换夹板+机器时间;★機器側 > 手工时间 ⇒ 正常 = 機器側 − 手工
+      //      ★用 Jim 自己填的值:4+8+76 = 88 > 60 ⇒ 正常 = **28**,標時 30.8,理論 1.026667
+      //      ★★舊寫法（換線芯+手工+換夾板）會算出 4+60+8 = 72 ⇒ 標時 79.2 ⇒ 理論 2.64
+      //        ★**理論人數差 2.57 倍**,★而畫面上兩者都是一個看起來正常的數字。
+      //      ★`02_確認結果` ★七之三節 = BT-22 的更正（中樞誤述 Jim 的公式）。
+      //   ★FALSE 分支（機器側 ≤ 手工时间）⇒ ★回 null（「這一列算不出來」）,
+      //      ★不編數字、★不回 0 —— ★Excel 那一半指到【下一列】,是列位移錯誤（已列 J-18）。
+      const bob=num(q('input.s-bobbin_change_time'));
       const clp=num(q('input.s-clamp_change_time'));
       const mct=num(q('input.s-machine_time'));
       const man=num(q('input.s-manual_time'));
       const tot=(bob!==null&&clp!==null&&mct!==null)? (bob+clp+mct) : null;
       const eff=(tot!==null&&tot!==0)? (3600/tot) : null;
-      const ntCalc=(bob!==null&&man!==null&&clp!==null)? (bob+man+clp) : null;
+      const ntCalc=(tot!==null&&man!==null&&tot>man)? (tot-man) : null;
       const put=(sel,v)=>{ const e2=q(sel); if(e2) e2.value = (v===null?'—':(Math.round(v*1e6)/1e6)); };
-      if(q('input.d-bobbin_change_time')) put('input.d-bobbin_change_time', bob);
+      // ★★C-320:★不再往 `d-bobbin_change_time` 寫值 —— ★那一格現在是【手填】(`s-`),
+      //   ★寫回去會把使用者剛打的數字蓋掉,★而且是安靜的(D-25 第一原則)。
       if(q('input.d-total_machine_time')) put('input.d-total_machine_time', tot);
       if(q('input.d-machine_efficiency')) put('input.d-machine_efficiency', eff);
       if(q('input.d-normal_time'))        put('input.d-normal_time', ntCalc);
@@ -1741,6 +1816,16 @@ function recalc(){
       const e3=q('input.d-machine_efficiency');
       e3.value = (mc===null||mc===0)?'—':(Math.round((3600/mc)*1e6)/1e6);
     }
+    // ★★C-320（BT-23）：★逐列 EOLR —— ★這一列有自己的 EOLR 格 ⇒ ★除數用它自己的。
+    //   ★Excel 逐格:成型UV/打粗/水洗/照射/貼底 的理論人數 `=標時/(3600/該列C欄)`;默認 **190**。
+    //   ★★與 `SHEET.divisor`（段層）★不同層:段層一個值 vs 列層各自一個值 ——
+    //     ★段層固定 ⇒ 改某一列的 EOLR 畫面不會變,★那條裁定就落不了地。
+    //   ★實得(S9-1 真畫面):成型UV 理論人數 ★畫面 `0.183333`(= 11/60,段層)
+    //     ／ Excel `0.580556`(= 11/(3600/190),列層)。
+    //   ★沒有 EOLR 格的分區 ⇒ ★沿用 `div`,★一個位元未動。
+    const rowEolrEl=q('input.s-row_eolr');
+    const rowEolr=rowEolrEl?num(rowEolrEl):null;
+    const rdiv=(rowEolrEl)?(3600/((rowEolr&&rowEolr>0)?rowEolr:190)):div;
     const stOut=q('input.st-out'), thOut=q('input.th-out'), tgOut=q('input.tg-out');
     // ★★C-051 之二（2026-08-15，S3 第二趟實得）：**水蜘蛛的理論人數不由標時算**。
     //   規格 2-6：水蜘蛛「正常時間／標準時間／生產目標 ★空，不得強制必填、不得填 0」，
@@ -1770,7 +1855,7 @@ function recalc(){
     //   ∴ 這裡補回即時算，口徑與後端 `database.py::ie_row_derive` **逐字相同**：
     //   ★F-105：標時 `null` 或 `0` 一律顯示「—」，**不得除以 0、不得填 0 頂替**（劇本 7-1）。
     if(tgOut) tgOut.value = (st==null||st===0)?'—':(Math.round((3600/st)*1e6)/1e6);
-    const th = st==null?null:(st/div);
+    const th = st==null?null:(st/rdiv);
     if(thOut) thOut.value = th==null?'—':(Math.round(th*1e6)/1e6);
     if(th!=null){ zTh[z]=(zTh[z]||0)+th; segTh+=th; }
     if(st!=null){ zSec[z]=(zSec[z]||0)+st; segSec+=st; }
@@ -1779,12 +1864,12 @@ function recalc(){
       const key=postKeyOf(inp.className);
       const v=num(inp);
       const out=tr.querySelector('input.po-'+key);
-      if(out) out.value = (v===null)?'—':(Math.round((v/div)*1e6)/1e6);
+      if(out) out.value = (v===null)?'—':(Math.round((v/rdiv)*1e6)/1e6);
       // ★F-047：post 欄群**進分區小計**（與後端 database.py 同一口徑）。
       //   先前只填該格、不進 zTh ＝ 畫面上的分區小計把整個橫向工序群漏掉
       //   （裁斷機 45.6 而非 225.6）。★紅向：拿掉下面兩行 → 分區 IE 秒立刻掉回 45.6。
       if(v!==null){ zSec[z]=(zSec[z]||0)+v; segSec+=v;
-                    zTh[z]=(zTh[z]||0)+v/div; segTh+=v/div; }
+                    zTh[z]=(zTh[z]||0)+v/rdiv; segTh+=v/rdiv; }
     });
     const acRaw=((q('input.ac')||{}).value||'').trim();
     if(acRaw!==''){

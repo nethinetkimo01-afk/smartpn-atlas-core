@@ -2239,7 +2239,31 @@ SEG_LABEL = {'cutting': '裁斷', 'stitching': '針車', 'assembly': '成型', '
 #     （F-121／F-125 之二的「19 個」以及 F-115／F-119 提到的同材共裁，一併作廢。）
 #   ★**不要動編制表側**：`ALLOCATION_UNITS` 的外移單位「同材共裁自動化」是對的，
 #     那才是這個名稱真正該在的地方。本次回退只撤 IE 表分區這一面。
-CUTTING_ZONES_SPEC = ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YINGHUI', '移印', '轉印']
+# ★★其它直工 —— ★**水蜘蛛在 Jim 的 Excel 裡不是分區，是【其它直工】的一列**。
+#   ★逐格實得（`裁斷` R73-R77 / `針車` R36-R40 / `成型` R29-R33 / `STF` R34-R38）：
+#       ■ 分區:其它直工　欄 ＝ 序號 | 流程 | 實際人數（★只有三欄）
+#       第 1 列「流程」＝ 水蜘蛛，第 2 列「流程」＝ 配色員
+#   ⇒ ★系統把「水蜘蛛」做成一個**分區**（三欄，含理論人數）＝ ★與 Excel 不一致
+#     ⇒ 依 BT-18 改系統：★**其它直工是分區，水蜘蛛是它的一列**。
+#   ★BT-25 逐字:「其它直工…★只取實際人數」「★它沒有標準時間欄」
+#   ★BT-26 逐字:合計 ★標時【跳過】水蜘蛛與其它直工;★人數【含入】
+#     機械佐證（★不是我推的，是 Excel 自己的公式）：`裁斷` R6 三條鏈 ——
+#       標時鏈 `=J14+M14+P14+S14+V14+Y14+AB14+E22+I30+I38+I46+I54+E62+E70`  ★不含其它直工
+#       理論鏈 `=K14+N14+…+F62+F70`                                        ★不含其它直工
+#       人數鏈 `=L14+O14+…+G70+C78`                                        ★★結尾 `+C78` ＝ 其它直工
+OTHER_DIRECT = '其它直工'
+OTHER_DIRECT_COLS = ['process_name', 'actual_operators']
+
+# ★★C-320（2026-08-17，S9-1 真畫面實得）：★裁斷段的分區清單★補上【其它直工】。
+#   ★★怎麼抓到的（★這一項是 S8 的逐格比對★量不到的）：
+#     S8 比的是「★**這 23 個分區的欄**對不對」——★它是【拿著分區名去問系統】。
+#     ★而畫面上的分區清單是★**另一條路**：`ie_zones_with_source()` → 本清單／`ZONES_FALLBACK`。
+#     ⇒ ★欄全對、★而畫面上★根本沒有那個分區的表格。
+#     ★S9-1 真畫面實得逐字：「★畫面上找不到這一分區的表格(table.zt[data-zone])」★共 8 個分區。
+#   ★★∴ 判準（★寫進 09_失敗紀錄）：★**「欄對得上」不等於「畫面上有那一區」** ——
+#     ★逐格比對要多一個維度：★**分區清單本身**。
+CUTTING_ZONES_SPEC = ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YINGHUI',
+                      '移印', '轉印', '其它直工']
 # ★其餘段的 fallback：**不是憑空編的**，是 2026-08-01 從真庫機械讀出來的該段實際分區
 #   （`SELECT DISTINCT zone FROM ie_process WHERE segment=?` on
 #    D:\smartpn-secrets\real_db_for_recon\atlas.db）。
@@ -2256,7 +2280,10 @@ CUTTING_ZONES_SPEC = ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YIN
 #   ★`折边` 真庫 0 列但**刻意保留**——F-090：它「該有，只是還沒建資料」，
 #     不得因 0 列而移除。∴ 退路 ⊇ 真庫，而不是 ＝ 真庫。
 ZONES_FALLBACK = {
-    'stitching': ['主流', '支流', '折边', '電腦針車'],
+    # ★★C-320:舊那一行 `'stitching': ['主流','支流','折边','電腦針車']` ★已刪 ——
+    #   ★它與下面新那一行是【同一個 dict key】⇒ ★兩行並存時後者覆蓋前者,
+    #   ★而「有兩行、其中一行永遠不生效」★是最難讀的一種狀態(0-0-4 第 3 條:一個真相一個位置)。
+    #   ★舊名 主流/支流 ★仍認得 —— 見 `ZONE_ALIAS` 與 `known_zone()` 的真庫路徑。
     # ★★F-125 之一（中樞 2026-08-05，**更正 F-120 的判定**）：
     #   成型頁籤定版 ＝ **`成型主區` / `成型UV`**（仍是兩區，改的是名稱不是數量）。
     #   F-120 原說「以真庫寫法 `成型` 為準、`成型主區` 作廢」——但**兩個名稱都是真庫寫法**
@@ -2266,8 +2293,22 @@ ZONES_FALLBACK = {
     #   （D-2：分區以真庫為準）——**資料層不動，兩邊都不改名、不合併**（R2 只加不改）。
     #   ★代價（F-125 之一 已明記）：`成型` 改走真庫路徑後，**讀不到庫時它會 fail-loud**。
     #     ∴ 無庫環境的探針一律用定版名 `成型主區`，用 `成型` 會拿到 None。
-    'assembly':  ['成型主區', '成型UV'],
-    'stf':       ['打粗', '貼底', '照射', '水洗'],
+    # ★★C-320（2026-08-17，BT-18）：★退路清單改成【Jim 的 Excel 上的分區名與順序】。
+    #   ★★為什麼要改（★不是為了好看）：★這份退路是【★庫裡還沒有 IE 資料時】用的
+    #     ⇒ ★**全新安裝、以及 129 上線第一天（Model 路一列都沒有）走的就是它**
+    #     ⇒ ★它就是【員工第一眼看到的分區清單】。
+    #   ★逐格對照（Excel ←→ 舊退路）：
+    #       針車主流 ←→ `主流`        針車支流 ←→ `支流`
+    #       成型主流 ←→ `成型主區`     成型支流 ←→ ★**舊退路根本沒有這一區**
+    #       其它直工 ←→ ★**四段全都沒有**（★水蜘蛛先前被當成「列不是分區」而移出清單，
+    #                     ★而 Jim 的 Excel 把它放進【其它直工】這個★分區★的第 1 列）
+    #   ★★舊名【不刪、仍認得】：`ZONE_ALIAS` 有對照，`known_zone()` 仍經真庫認得
+    #     ⇒ ★129 舊路那 10,295 列（用舊名）★一列都不會讀不出來（F-063 同一條紀律）。
+    #   ★順序 = Excel 上分區出現的順序（`ie_excel_spec.EXCEL_ZONE_ORDER`）——
+    #     ★★順序也是規格：Jim 的表由上到下就是那個順序，★頁面照它排，人才對得起來。
+    'stitching': ['針車主流', '針車支流', '折边', '電腦針車', OTHER_DIRECT],
+    'assembly':  ['成型主流', '成型支流', '成型UV', OTHER_DIRECT],
+    'stf':       ['打粗', '水洗', '照射', '貼底', OTHER_DIRECT],
     # ★★F-125 之二（中樞 2026-08-05）：**水蜘蛛是「列」不是「分區」**，
     #   分區定版維持 **19 個**，它**不列為第 20 個** → ∴ 三段的退路清單都把它拿掉。
     #   那 515 列（assembly 205／cutting 11／stf 149／stitching 150）**一列未動**：
@@ -2349,20 +2390,7 @@ ZONE_ALIAS = {('stitching', '主流'): '針車主流',
               ('assembly', '成型主區'): '成型主流',
               ('assembly', '成型'): '成型主流'}
 
-# ★★其它直工 —— ★**水蜘蛛在 Jim 的 Excel 裡不是分區，是【其它直工】的一列**。
-#   ★逐格實得（`裁斷` R73-R77 / `針車` R36-R40 / `成型` R29-R33 / `STF` R34-R38）：
-#       ■ 分區:其它直工　欄 ＝ 序號 | 流程 | 實際人數（★只有三欄）
-#       第 1 列「流程」＝ 水蜘蛛，第 2 列「流程」＝ 配色員
-#   ⇒ ★系統把「水蜘蛛」做成一個**分區**（三欄，含理論人數）＝ ★與 Excel 不一致
-#     ⇒ 依 BT-18 改系統：★**其它直工是分區，水蜘蛛是它的一列**。
-#   ★BT-25 逐字:「其它直工…★只取實際人數」「★它沒有標準時間欄」
-#   ★BT-26 逐字:合計 ★標時【跳過】水蜘蛛與其它直工;★人數【含入】
-#     機械佐證（★不是我推的，是 Excel 自己的公式）：`裁斷` R6 三條鏈 ——
-#       標時鏈 `=J14+M14+P14+S14+V14+Y14+AB14+E22+I30+I38+I46+I54+E62+E70`  ★不含其它直工
-#       理論鏈 `=K14+N14+…+F62+F70`                                        ★不含其它直工
-#       人數鏈 `=L14+O14+…+G70+C78`                                        ★★結尾 `+C78` ＝ 其它直工
-OTHER_DIRECT = '其它直工'
-OTHER_DIRECT_COLS = ['process_name', 'actual_operators']
+
 
 # ★Excel 的後製組名 → schema 欄名前綴。★這張表是**對照**，不是新定義：
 #   六個組名逐字取自 `裁斷` R10 的 M/P/S/V/Y/AB 欄，右邊是 `POST_ALL` 既有欄名。
@@ -3063,9 +3091,9 @@ def _row_eolr_divisor(row, segment, zone):
     z = (zone or '').strip()
     if not (ie_excel_ok() and (segment, z) in _XLS.EXCEL_ZONE_COLS):
         return None
-    if 'eolr' not in _XLS.excel_cols(segment, z):
+    if 'row_eolr' not in _XLS.excel_cols(segment, z):
         return None
-    e = _row_num(row, 'eolr') or ROW_EOLR_DEFAULT
+    e = _row_num(row, 'row_eolr') or ROW_EOLR_DEFAULT
     return 3600.0 / e
 
 
@@ -3144,8 +3172,20 @@ def ie_row_derive(row, eolr, segment=None, zone=None):
     if (zone or '').strip() == WATER_SPIDER:
         ao = _row_num(row, 'actual_operators')
         out['theory_operators'] = ao          # None 就維持 None
-    out.update({'bobbin_change_time': row_bobbin_change_time(row, segment, zone),
-                'total_machine_time': row_total_machine_time(row, segment, zone),
+    # ★★C-321（2026-08-17，BT-21）：★`bobbin_change_time` ★不再進衍生輸出。
+    #   ★★這一行是「性質改變會連鎖」的★第三個環節,★而它★最難抓:
+    #     ① schema(M040 建欄) ② 畫面欄清單(COL_META 改 src) ③ 寫入白名單(IE_ROW_NUM_SRC)
+    #     ★★④ ←── ★**衍生輸出**:本函式回的 dict 會【蓋在存值上面】。
+    #   ★不拿掉的後果(★S9-1 真畫面實得,★不是推論):
+    #     `row_bobbin_change_time()` 現在一律回 **None**(它已改成手填)
+    #     ⇒ 取數 API 回 `bobbin_change_time: None` ⇒ ★**蓋掉 DB 裡剛存進去的 4**
+    #     ⇒ 畫面重繪後那一格是空的 ⇒ ★下一次存檔把【空的】寫回去 ⇒ ★值被清掉
+    #     ⇒ 正常時間算不出來 ⇒ ★電腦針車的 正常/標準/理論 ★三欄全是「—」。
+    #   ★★症狀完全不像根因:看起來是「公式壞了」,★實際是【衍生輸出蓋掉手填值】。
+    #   ★判準(★寫進 09_失敗紀錄):★**一欄從公式改成手填,要追四個地方,不是三個** ——
+    #     ★第四個是「★它還在不在衍生輸出裡」。★前三個做完畫面就「看起來對了」,
+    #     ★第四個要等【存了再重載】才看得出來。
+    out.update({'total_machine_time': row_total_machine_time(row, segment, zone),
                 'machine_efficiency': row_machine_efficiency(row, segment, zone)})
     return out
 
@@ -4290,7 +4330,19 @@ IE_ROW_NUM_SRC = ('qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_c
                   #     ① schema（M036）② 畫面欄清單（ZONE_EXTRA_COLS ＋ COL_META ＋ 語言表）
                   #     ③ **寫入白名單**（本清單）—— ③ 最容易漏，因為前兩段做完畫面就「看起來對了」。
                   'machine_speed', 'machine_cut_time', 'cut_machine_operators',
-                  'pairs_per_bobbin', 'manual_time', 'clamp_change_time', 'machine_time')
+                  'pairs_per_bobbin', 'manual_time', 'clamp_change_time', 'machine_time',
+                  # ★★C-321(2026-08-17):★兩個新的手填源頭欄。
+                  #   ★`bobbin_change_time` 換線芯時間(BT-21,公式改手填,M040 建欄)
+                  #   ★`row_eolr`           逐列 EOLR(BT-23,M041 建欄;★不是版本鍵 `eolr`)
+                  # ★★漏這一段的後果★本輪【真的踩到了】(★據實記,不掩):
+                  #   兩欄已經在 `COL_META`(黃底可填)與 `get_zone_cols`(畫得出來),
+                  #   ★S9-1 真畫面 234 格★全部打得進去、★存檔不報錯 ——
+                  #   ★而重載之後那兩欄★是空的 ⇒ 取值鏈拿不到輸入 ⇒
+                  #   ★電腦針車與五個逐列 EOLR 分區的★正常/標準/理論★三欄全變「—」。
+                  #   ★這就是上面那段註解記過三次的同一個坑(F-035／M032／Q4 B 批),
+                  #   ★★第四次:「①schema ②畫面欄清單 ③**寫入白名單**」——★③ 最容易漏,
+                  #   ★因為前兩段做完★畫面就「看起來對了」。
+                  'bobbin_change_time', 'row_eolr')
 # ★F-169（M036）：`equipment_type` → `machine_type`、`remark` → `note`。
 #   舊名的欄與資料都還在（過渡態），但**寫入一律走新名** ——
 #   繼續寫舊名 → 畫面讀新名、存檔寫舊名，兩邊永遠對不上，且完全不報錯。
@@ -5136,9 +5188,30 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                     #   前端才不必自己去猜「這一組對應庫裡哪一列」。
                     'post_fields': zpost_meta,
                     'post_source': 'dynamic' if dyn_ops else 'legacy',
-                    'std_source': ('formula_cut' if (seg == 'cutting' and z == '裁斷機')
-                                   else 'manual' if seg == 'cutting'
-                                   else 'formula_allowance'),
+                    # ★★C-320（2026-08-17，BT-17／BT-18）：★`std_source` 重新定義。
+                    #   ★★改前:裁斷機 `formula_cut`、★其餘裁斷區一律 `manual`、其他段 `formula_allowance`
+                    #     ⇒ ★前端看到 `manual` 就把【標準時間】畫成★**黃底手填格**
+                    #       (`if(c==='standard_time' && stdSrc==='manual') m={k:'src'}`)
+                    #     ⇒ ★★裁斷手工／移印／轉印／ATOM 等 7 個分區的標時★是【人填的】。
+                    #   ★★而 Excel 上★**沒有任何一個分區的標準時間是手填** ——
+                    #     22 個有標時欄的分區,★22 條公式逐字都是 `正常時間 ×(1+寬放率/100)`
+                    #     （機械證據:`ie_excel_spec.py` 的性質欄,由 Excel 產生,公式數逐區對得上）
+                    #   ★實得(S9-1 真畫面):移印 標準時間 ★畫面讀回空白,★而理論人數 0.333333
+                    #     (= 正常時間 10 ÷ 30,★寬放沒進來)／ Excel 應為 11.0 與 0.366667。
+                    #   ★∴ ★`manual` 這個值★對 Excel 定義過的分區不再成立。
+                    # ★三個值的分工（★差別只在【正常時間怎麼來】,★標時一律乘寬放）:
+                    #   `formula_cut`     裁斷機:正常 = (3600/標準刀數/層數/連刀)*片數/雙
+                    #   `formula_machine` ATOM/EMMA/Laser/YINGHUI:正常 = 機器切割時間/層數*片數/雙
+                    #   `formula_allowance` 其餘:正常 = ★手填（或電腦針車的取差公式）
+                    # ★★舊值 `manual` ★保留在前端（`zoneStdSource` 的分支還在）——
+                    #   ★129 舊路 header 那條線還在用它,★拔掉會動到不該動的東西（F-032）。
+                    'std_source': (
+                        'formula_cut' if (seg == 'cutting' and z == '裁斷機')
+                        else 'formula_machine' if (seg == 'cutting'
+                                                   and z in ('ATOM', 'EMMA', 'Laser', 'YINGHUI'))
+                        else 'formula_allowance' if (seg, z) in excel_zone_keys()
+                        else 'manual' if seg == 'cutting'
+                        else 'formula_allowance'),
                     'zone_theory': round(z_theory, 6),
                     # ★F-047：分區 IE 秒／雙（各道標時＋post 欄群標時）——編製表倒推的輸入口徑。
                     #   zone_theory ＝ zone_ie_sec ÷ (3600÷EOLR)，兩者同源，畫面兩格都要對得上。
