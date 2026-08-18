@@ -414,6 +414,16 @@ def act18(br, rec):
     _shot_el(pe, 'table.zt[data-zone="%s"]' % ZONE, 'S14_K9-0b_editor送審之前畫面上那一版')
     # ★★送審這一步要【看得見它到底有沒有成功】——★上一輪它安靜地沒送出去,
     #   ★而 ie_review 空的時候基準就不成立,判準只會印「未取得證據」看不出原因。
+    # ★★K-4 的對照組要在【送審之前】取(★D6:★量測工具自己的口徑)——
+    #   ★送審之後那一版就是【待審】⇒ ★editor 的格子本來就唯讀(★那是對的行為)
+    #   ⇒ ★拿那時候的 editor 當對照組,★「editor 也改不動」會被誤讀成【系統壞了】。
+    #   ★實得:先前這樣量到 editor 可改格 = 0 ⇒ ★K-4 判不過,★而被測物其實沒問題。
+    ed_editable_pre = pe.evaluate(
+        "() => Array.from(document.querySelectorAll('table.zt tbody input'))"
+        ".filter(x => !x.disabled && !x.readOnly).length")
+    st_put_e_pre, _bep = E.api_as('editor', 'PUT', '/api/model/%s/ie_row' % MID,
+                                  {'eolr': 120, 'segment': ZS, 'zone': ZONE, 'seq': 1,
+                                   'normal_time': 30})     # ★同值寫回:★不改變資料內容
     sub_btn = pe.evaluate("() => {const b = document.getElementById('btn-submit-review');"
                           " return {exists: !!b, visible: !!(b && b.offsetParent !== null),"
                           " ro: !!window.READONLY, pend: !!window.PENDING,"
@@ -520,6 +530,56 @@ def act18(br, rec):
     st_m3, jm3 = E.api_as('manager', 'GET',
                           '/api/model/%s/ie?eolr=120&segment=%s&stage_id=%s'
                           % (MID, ZS, sub_sid))
+    # ── K-4 ★★K9 逐字「★他不該看到:★編輯 IE 的入口」(★三層 + 對照組,D2)──────────
+    #   ★① 畫面:可改格 0 + 存檔鈕看不見(★「❌」的定義是【看不到】,不是點了被擋)
+    #   ★② API:直呼 PUT ie_row → 403/405/409
+    #   ★★③ 資料層:★回頭查 DB 指紋【真的沒被改】(★只驗回應碼不算 —— 回 403 卻寫進去了是最危險的形狀)
+    #   ★★對照組:★editor 同一支要【不被擋】,否則「全部都被擋」也會過,而那代表系統壞了
+    cm2 = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pm2 = cm2.new_page()
+    E.login(pm2, 'manager')
+    open_edit(pm2)
+    mgr_editable = pm2.evaluate(
+        "() => Array.from(document.querySelectorAll('table.zt tbody input'))"
+        ".filter(x => !x.disabled && !x.readOnly).length")
+    mgr_save = pm2.evaluate("() => {const b = document.getElementById('btn-save');"
+                            " return !!(b && b.offsetParent !== null);}")
+    mgr_saveas = pm2.evaluate("() => {const b = document.getElementById('btn-save-as');"
+                              " return !!(b && b.offsetParent !== null);}")
+    # ★★D5:★這一步★不拍截圖 —— ★manager 的工具列已經由 K-2 那一張拍過,
+    #   ★同一個畫面同一個狀態再拍一張會【逐位元相同】,★而「一張截圖要能證明別的截圖
+    #   證不了的事,否則不要拍」。★K-4 的證據是【DOM 計數 + API 回應碼 + DB 指紋】三層。
+    # ★對照組 editor 用的是【送審之前】那一組(見上方 ed_editable_pre／st_put_e_pre)
+    ce2 = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pe2 = ce2.new_page()
+    E.login(pe2, 'editor')
+    open_edit(pe2)
+    ed_editable_now = pe2.evaluate(
+        "() => Array.from(document.querySelectorAll('table.zt tbody input'))"
+        ".filter(x => !x.disabled && !x.readOnly).length")
+    ce2.close()
+    cm2.close()
+    fp_pre = _fp_ie(MID)
+    st_put_m, _bm = E.api_as('manager', 'PUT', '/api/model/%s/ie_row' % MID,
+                             {'eolr': 120, 'segment': ZS, 'zone': ZONE, 'seq': 1,
+                              'normal_time': 99})
+    fp_post = _fp_ie(MID)
+    ok_k4 = (mgr_editable == 0 and not mgr_save and not mgr_saveas
+             and st_put_m in (403, 405, 409) and fp_pre == fp_post
+             and ed_editable_pre > 0 and st_put_e_pre == 200)
+    rec.add('角色manager', 'K-4', '過' if ok_k4 else '不過',
+            '★K9 逐字「不該看到:編輯 IE 的入口」三層 + 對照組:'
+            '★① 畫面 manager 可改格 %d(要 0)／存檔鈕看得見 %s(要 False)／另存鈕 %s(要 False);'
+            '★★對照組 editor【送審之前】同一頁可改格 %d(要 > 0 ⇒ 不是整頁都不能改);'
+            '★② API manager 直呼 PUT ie_row → %s(要 403/405/409);'
+            '★★對照組 editor【送審之前】同一支 → %s(要 200 ⇒ 不是大家都被擋);'
+            '★★③ 資料層 manager 被擋之後 DB 指紋 %s → %s ⇒ ★沒被改 = %s;'
+            '★(順帶記,★不計分)★送審【之後】editor 可改格 = %d —— ★那一版是【待審】,'
+            '★本來就該唯讀 ⇒ ★對照組不能用那個時點,不然「editor 也改不動」會被誤讀成系統壞了'
+            % (mgr_editable, mgr_save, mgr_saveas, ed_editable_pre, st_put_m, st_put_e_pre,
+               fp_pre[:24] + '…', fp_post[:24] + '…', fp_pre == fp_post,
+               ed_editable_now))
+
     ok_k3 = (other_sid is not None and st_m2 == 403 and st_e2 == 200 and st_m3 == 200)
     rec.add('角色manager', 'K-3', '過' if ok_k3 else '不過',
             '★D2 三層的 ②:★manager 指名【別版 stage_id=%s】→ HTTP %s(要 403;原文「%s」);'
