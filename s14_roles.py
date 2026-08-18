@@ -438,7 +438,11 @@ def act18(br, rec):
     ce.close()
 
     # ── ★★DB 上【真的送審的是哪一版】(★不拿畫面的假設當基準) ─────────────────
-    sub = E.qdb("SELECT stage_id, COALESCE(stage_name,'') FROM ie_review "
+    # ★★C-644(★量測工具的口徑,D6):★「送審的那一版」要讀 ★`model_stage_id`(C-643／M045)。
+    #   ★先前這裡讀的是 `stage_id` —— ★那一欄的語意是【header 路 `ie_stage` 的 id】,
+    #   ★Model 路一律留 NULL(★C-629／C-643 兩次都刻意不動它)
+    #   ⇒ ★取到 None ⇒ ★基準永遠做不出來,★而畫面其實已經對了(★工具在說謊,不是被測物壞)。
+    sub = E.qdb("SELECT model_stage_id, COALESCE(stage_name,'') FROM ie_review "
                 "WHERE status='pending' ORDER BY id DESC LIMIT 1")
     sub_sid = sub[0][0] if sub else None
     sub_name = sub[0][1] if sub else ''
@@ -501,6 +505,28 @@ def act18(br, rec):
             '★manager 畫面上版本下拉:存在 %s / ★看得見 %s(要 False)/ 選項 %d 個'
             % (mgr_sel['exists'], mgr_sel['visible'], mgr_sel['n']))
     cm.close()
+
+    # ── K-3 ★★D2 ② API 層:★manager【指名別版】要被擋(★畫面藏起來不算擋)────────
+    #   ★對照組(★D2 的另一半):★同一支、同一個版本,★editor 指名要 200 ——
+    #   ★不然「全部都被擋」也會過,★而那代表系統壞了,不是權限對了。
+    other_sid = latest_sid if str(latest_sid) != str(sub_sid) else None
+    st_m2, jm2 = E.api_as('manager', 'GET',
+                          '/api/model/%s/ie?eolr=120&segment=%s&stage_id=%s'
+                          % (MID, ZS, other_sid))
+    st_e2, je2 = E.api_as('editor', 'GET',
+                          '/api/model/%s/ie?eolr=120&segment=%s&stage_id=%s'
+                          % (MID, ZS, other_sid))
+    # ★manager 指名【送審那一版】要 200(★不是把他整個擋掉)
+    st_m3, jm3 = E.api_as('manager', 'GET',
+                          '/api/model/%s/ie?eolr=120&segment=%s&stage_id=%s'
+                          % (MID, ZS, sub_sid))
+    ok_k3 = (other_sid is not None and st_m2 == 403 and st_e2 == 200 and st_m3 == 200)
+    rec.add('角色manager', 'K-3', '過' if ok_k3 else '不過',
+            '★D2 三層的 ②:★manager 指名【別版 stage_id=%s】→ HTTP %s(要 403;原文「%s」);'
+            '★manager 指名【送審那一版 stage_id=%s】→ HTTP %s(要 200 ⇒ 不是把他整個擋掉);'
+            '★★對照組 editor 指名同一個別版 → HTTP %s(要 200 ⇒ 不是大家都被擋)'
+            % (other_sid, st_m2, ((jm2 or {}).get('error') or '')[:60],
+               sub_sid, st_m3, st_e2))
 
     if saveas_note:
         out.append('★另存新檔那一步的例外:%s' % saveas_note)

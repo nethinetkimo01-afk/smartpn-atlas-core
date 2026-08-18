@@ -4247,6 +4247,43 @@ def model_stage_approved_id(model_id, eolr, conn=None):
             c.close()
 
 
+def model_submitted_stage_id(model_id, conn=None):
+    """★★C-644(裁定 1 後半,Jim 2026-08-18:「manager ★只看到 editor 送審的那一版」):
+    ★這個 Model ★被送審的那一版是哪一版(★沒有就回 None)。
+
+    ★取的是【最近一筆 review 記錄】上記的 `model_stage_id`(★C-643／M045 那一欄)——
+      ★`pending` 優先(★現在正在等審的那一版);★沒有 pending 就退回【最後一筆有記版本的】
+      ⇒ ★manager 通過之後要能從【已審核明細】回到同一版按反審核(幕 7-5),
+        ★∴ 通過之後不能當作「沒有送審那一版」。
+    ★★回 None 的情形(★一次也沒送審過)★刻意不擋:★那時候 manager 看到什麼★工單沒有寫,
+      ★於是沿用既有行為(有效版本)—— ★不加工單沒寫的規則。
+    """
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        hids = _model_header_ids(c, model_id)
+        if not hids:
+            return None
+        q = ('SELECT model_stage_id FROM ie_review '
+             'WHERE model_stage_id IS NOT NULL AND header_id IN (%s) '
+             % ','.join('?' * len(hids)))
+        r = c.execute(q + "AND status='pending' ORDER BY id DESC LIMIT 1", hids).fetchone()
+        if r is None:
+            r = c.execute(q + 'ORDER BY id DESC LIMIT 1', hids).fetchone()
+        if r is None:
+            return None
+        sid = r[0]
+        # ★那一版還在不在(★刪版之後不要指到一個不存在的 id)
+        ok = c.execute('SELECT 1 FROM model_ie_stage WHERE id=? AND model_id=?',
+                       (sid, model_id)).fetchone()
+        return sid if ok else None
+    except Exception:
+        return None
+    finally:
+        if own:
+            c.close()
+
+
 def model_stage_approved_all(model_id, conn=None):
     """★這個 Model 每個 EOLR 各自的通過版:{eolr: stage_id}。"""
     own = conn is None

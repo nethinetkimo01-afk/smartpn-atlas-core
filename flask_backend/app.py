@@ -2854,6 +2854,26 @@ def _stage_arg(src=None):
 #     ★這裡是把【同一條規則】補到 model 路,★不是新規則(D-42 單一表述:一條規則一份實作)。
 #   ★★後端擋,★不是前端藏:★直打 `/api/model/<id>/ie?stage_id=<草稿>` 一樣要被擋(D2 ②)。
 # ══════════════════════════════════════════════════════════════════════════════
+def _ie_submitted_only():
+    """★★C-644(裁定 1,Jim 2026-08-18 逐字):「manager ★只看到 editor 送審的那一版,
+    ★版本下拉不出現在 manager 畫面」——★前半 C-627 已做(畫面),★這一支管【後半】。
+
+    ★★口徑與 `_ie_locked_only()` 是【同一個形狀】(角色 → 只看得到某一版),★不是新機制。
+    ★為什麼只認 manager:★admin 是全權(既有 `_require_*` 一路都這樣分);
+      ★data_entry 要看得到自己的草稿(★他就是在改的人);★read_only 走鎖定版那一條。
+    """
+    u = _auth_user()
+    return bool(u and u.get('role') == 'manager')
+
+
+def _model_submitted_stage(model_id):
+    """★manager 在這個 Model 上【看得到的那一版】= 送審的那一版;★沒有回 None。"""
+    try:
+        return db.model_submitted_stage_id(model_id)
+    except Exception:
+        return None
+
+
 def _model_locked_stage(model_id, eolr):
     """★唯讀帳號在這個 Model／這個 EOLR 上【看得到的那一版】= 通過(鎖定)版;沒有回 None。"""
     sid = None
@@ -2957,6 +2977,19 @@ def api_model_ie_sheet(model_id):
             return jsonify({'ok': False,
                             'error': '唯讀帳號只看得到鎖定版'}), 403
         _sid = _lk
+    # ★★C-644(裁定 1 後半):★manager 看到的是【editor 送審的那一版】——
+    #   ★形狀與上面那一段【完全一樣】(①指名別版 → 403,不安靜換版;② 沒指名 → 釘住)。
+    #   ★★實得(C-639/C-640/C-641 三輪都量到):manager 打開編輯頁看到的是【最新那一版】
+    #     ⇒ ★他通過的不是送審那一版,★而畫面上看不出來。
+    #   ★★沒有送審記錄時★不擋(回 None ⇒ 這一段整個跳過):★那時候要看哪一版工單沒寫,
+    #     ★沿用既有行為(有效版本)——★不加工單沒寫的規則。
+    elif _ie_submitted_only():
+        _sb = _model_submitted_stage(model_id)
+        if _sb is not None:
+            if _sid and int(_sid) != int(_sb):
+                return jsonify({'ok': False,
+                                'error': '主管只看得到送審的那一版'}), 403
+            _sid = _sb
     out = db.get_model_ie_sheet(model_id, eolr, seg, stage_id=_sid)
     # ★★C-057（2026-08-15，G-27）：回應帶 `can_edit` —— **後端說了算，版面不自己判**。
     #
