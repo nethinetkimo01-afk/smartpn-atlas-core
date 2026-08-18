@@ -20,6 +20,7 @@ import sys
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 HTML = os.path.join(ROOT, 'ie_model_edit.html')
+DBPY = os.path.join(ROOT, 'flask_backend', 'database.py')
 
 # ★弄壞法:把「分區級 std_source 也算衍生」那一段拿掉 ⇒ 回到只看該列的 normal_time_calc
 BREAK_A = (
@@ -39,33 +40,55 @@ def sha(p):
     return hashlib.sha256(io.open(p, 'rb').read()).hexdigest()
 
 
-def run_act2(tag):
+# ★★幕 3 的紅向 —— ★工單 S0 逐字:「★紅向:讓源頭欄各存一份 → ★改一版另一版不變 → ★必紅」
+#   ★弄壞法:★把【寫】那一頭的本尊列查找/插入從 `CANON_EOLR` 換成【這一版的 eolr】
+#   ⇒ ★60 與 120 各寫各的列 ＝ ★源頭欄各存一份(★正是 C-511 之前的形狀)。
+NL = chr(10)
+BREAK_C = [
+    # ① 讀本尊列那一頭:CANON_EOLR → 這一版的 e
+    ("                       (model_id, CANON_EOLR, seg, z, seq, stage_id)).fetchone()"
+     + NL + "    # ★實際人數★不進源頭列",
+     "                       (model_id, e, seg, z, seq, stage_id)).fetchone()"
+     + NL + "    # ★實際人數★不進源頭列"),
+    # ② 插入那一頭一起換,否則會插回本尊列 ⇒ 弄壞得不徹底
+    ("        args = ([model_id, CANON_EOLR, seg, z, seq, stage_id, part_name, mat_cat]",
+     "        args = ([model_id, e, seg, z, seq, stage_id, part_name, mat_cat]"),
+]
+
+
+def run_act(tag, act):
     env = dict(os.environ, SIM7_DATE='20260818_RED_%s' % tag)
-    r = subprocess.run([sys.executable, 's14_run.py', '--act', '2', '--headless'],
+    r = subprocess.run([sys.executable, 's14_run.py', '--act', act, '--headless'],
                        cwd=ROOT, capture_output=True, encoding='utf-8',
                        errors='replace', env=env, timeout=1800)
     out = (r.stdout or '') + (r.stderr or '')
     v = {}
-    for m in re.finditer(r'\[(過|不過|未取得證據)\]\s+(2-\d)\s', out):
+    for m in re.finditer(r'\[(過|不過|未取得證據)\]\s+(\d-\d)\s', out):
         v[m.group(2)] = m.group(1)
     return v, out
 
 
-def one(name, mark, want_red_step):
-    src = io.open(HTML, encoding='utf-8').read()
-    old, new = mark
-    if old not in src:
-        print('★★%s:★找不到要弄壞的那一段 —— ★紅向不成立(★工具先驗不過)' % name)
-        return False
-    before = sha(HTML)
-    shutil.copy2(HTML, HTML + '.redbak')
-    io.open(HTML, 'w', encoding='utf-8', newline='').write(src.replace(old, new, 1))
+def one(name, mark, want_red_step, target=None, act='2'):
+    target = target or HTML
+    src = io.open(target, encoding='utf-8').read()
+    marks = mark if isinstance(mark, list) else [mark]
+    for old, _new in marks:
+        if old not in src:
+            print('★★%s:★找不到要弄壞的那一段 —— ★紅向不成立(★工具先驗不過)' % name)
+            print('     缺的是:%r' % old[:80])
+            return False
+    before = sha(target)
+    shutil.copy2(target, target + '.redbak')
+    broken = src
+    for old, new in marks:
+        broken = broken.replace(old, new, 1)
+    io.open(target, 'w', encoding='utf-8', newline='').write(broken)
     try:
-        v, out = run_act2(name)
+        v, out = run_act(name, act)
     finally:
-        shutil.copy2(HTML + '.redbak', HTML)
-        os.remove(HTML + '.redbak')
-    after = sha(HTML)
+        shutil.copy2(target + '.redbak', target)
+        os.remove(target + '.redbak')
+    after = sha(target)
     got = v.get(want_red_step, '(沒跑到)')
     red = (got == '不過')
     print('── %s ──' % name)
@@ -82,12 +105,14 @@ def main():
     print('★ie_model_edit.html sha256(修法在的時候) = %s' % sha(HTML))
     a = one('C615', BREAK_A, '2-2')
     b = one('C616', BREAK_B, '2-6')
+    c = one('S0_EOLR', BREAK_C, '3-2', target=DBPY, act='3')
     print()
     print('=' * 78)
-    print('★C-615 紅向成立 = %s' % a)
-    print('★C-616 紅向成立 = %s' % b)
-    print('★★兩條都成立 = %s' % (a and b))
-    return 0 if (a and b) else 1
+    print('★C-615 紅向成立      = %s' % a)
+    print('★C-616 紅向成立      = %s' % b)
+    print('★S0 兩版同源 紅向成立 = %s(★工單 S0 逐字要求的那一條)' % c)
+    print('★★三條都成立 = %s' % (a and b and c))
+    return 0 if (a and b and c) else 1
 
 
 if __name__ == '__main__':

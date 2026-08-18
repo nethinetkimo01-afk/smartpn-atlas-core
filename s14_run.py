@@ -561,7 +561,177 @@ def act2(br, rec):
     return 0 if ok else 1
 
 
-ACTS = {'1': act1, '2': act2}
+def _save(pg):
+    """★真按存檔鈕,★等【存檔鈕解除 disabled】這個可觀察訊號(★不用固定 sleep)。"""
+    pg.locator('#btn-save').first.click()
+    try:
+        pg.wait_for_function("() => {const b = document.getElementById('btn-save');"
+                             " return b && !b.disabled;}", timeout=20000)
+    except Exception:
+        pass
+
+
+def _switch_eolr(pg, e):
+    """★真點 EOLR 切換鈕(★不呼叫 setEolr()),★等表格重畫完。"""
+    pg.locator('#eolr-%d' % e).first.click()
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    pg.wait_for_function('e => (new URL(location.href)).searchParams.get("eolr") === String(e)',
+                         arg=e, timeout=8000)
+
+
+# ★源頭欄 = ★兩版共用【只存一份】那一族;★`ac`／`pa-*` 是【每版各一組】⇒ 比對時排除
+PER_VERSION = ('ac', 'pa-')
+DERIVED = ('st-out', 'th-out', 'd-', 'po-')
+
+
+def act3(br, rec):
+    """★幕 3 · EOLR 兩版同源。"""
+    import s3_verify as S3
+    import sim7_act1 as A1
+    A1.REC = rec
+    out = []
+    mid, _m2, _m3 = A1.run_act1(br)
+    c = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pg = c.new_page()
+    E.login(pg, 'editor')
+    ZONE = '裁斷機'
+
+    def srcmap(seq_):
+        """★這一列【源頭欄】的逐格內容(★排除衍生欄與每版各一組的欄)。"""
+        row = [r for r in S3.read_zone(pg, ZONE)['rows'] if r['seq'] == seq_]
+        if not row:
+            return {}
+        m = {}
+        for cc in row[0]['cells']:
+            cls = cc['cls'].split()[0]
+            if cls.startswith(PER_VERSION) or cls.startswith(DERIVED):
+                continue
+            m[cls] = cc['val']
+        return m
+
+    def cellval(seq_, cls):
+        row = [r for r in S3.read_zone(pg, ZONE)['rows'] if r['seq'] == seq_]
+        if not row:
+            return None, None
+        for cc in row[0]['cells']:
+            if cc['cls'].split()[0] == cls:
+                return cc['val'], cc['full']
+        return None, None
+
+    # ── 先在 ★60 版 建一道並存起來(★真點真打)──────────────────────────────
+    pg.goto('%s/ie-edit?model_id=%s&eolr=60&segment=cutting' % (E.BASE, mid),
+            wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    z0 = S3.read_zone(pg, ZONE)
+    newrow = [r for r in z0['rows'] if r['isnew']]
+    seq = newrow[-1]['seq'] if newrow else z0['rows'][0]['seq']
+    for cls, val in (('lay', 4), ('qty', 2), ('cph', 300), ('il', 1), ('ap', 10)):
+        S3.type_cell(pg, ZONE, seq, cls, val)
+    _save(pg)
+    pg.reload(wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    saved = [r for r in S3.read_zone(pg, ZONE)['rows'] if not r['isnew']]
+    sq = saved[-1]['seq'] if saved else seq
+    E.shot(pg, 'S14_3-0_60版建好一道')
+    out.append('### 3-0 ★前置:在 **60 版** 真點真打建好一道(★下面全部以它為準)\n```')
+    out.append('★列 seq = %s;★層數 4 / 片數 2 / 標準刀數 300 / 連刀 1 / 寬放率 10' % sq)
+    out.append('```')
+
+    # ── 3-1 ★在 60 版把【層數】改成 9 ────────────────────────────────────
+    before60 = srcmap(sq)
+    ok, why = S3.type_cell(pg, ZONE, sq, 'lay', 9)
+    _save(pg)
+    pg.reload(wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    lay60, _f = cellval(sq, 'lay')
+    E.shot(pg, 'S14_3-1_60版層數改成9')
+    ok31 = ok and S3.num(lay60) == 9
+    rec.add('幕3', '3-1', '過' if ok31 else '不過',
+            '60 版 層數 %s → %s(打得進去 %s %s)'
+            % (before60.get('lay'), lay60, ok, why if not ok else ''))
+    out.append('\n### 3-1 ★在 60 版把某道的【層數】改成 9\n```')
+    out.append('★★基準(D4):★改之前 60 版 層數 = %s(★不是 9 ⇒ 這條判準不是恆綠)'
+               % before60.get('lay'))
+    out.append('★改之後 60 版 層數 = %s' % lay60)
+    out.append('```')
+
+    # ── 3-2 ★切到 120 → ★那一格立刻是 9 ────────────────────────────────
+    src60 = srcmap(sq)
+    _switch_eolr(pg, 120)
+    lay120, _f2 = cellval(sq, 'lay')
+    src120 = srcmap(sq)
+    E.shot(pg, 'S14_3-2_切到120版')
+    ok32 = (S3.num(lay120) == 9)
+    rec.add('幕3', '3-2', '過' if ok32 else '不過', '切到 120 之後 層數 = %s(要 9)' % lay120)
+    out.append('\n### 3-2 ★切到 120 → ★那一格立刻是 9(★沒有重新載入頁面,★真點 EOLR 鈕)\n```')
+    out.append('★120 版 層數 = %s' % lay120)
+    out.append('```')
+
+    # ── 3-3 ★切版前後 DOM 逐格 diff:★源頭欄差異 0 ──────────────────────
+    keys = sorted(set(src60) | set(src120))
+    diff = [(k, src60.get(k), src120.get(k)) for k in keys if src60.get(k) != src120.get(k)]
+    ok33 = (len(src60) > 0) and not diff
+    rec.add('幕3', '3-3', '過' if ok33 else '不過',
+            '源頭欄 %d 格;★差異 %d 格 %s' % (len(src60), len(diff), diff or ''))
+    out.append('\n### 3-3 ★切版前後 DOM 逐格 diff:★源頭欄差異 0\n```')
+    out.append('★★基準(D4):★比對的源頭欄 = %d 格(★為 0 的話這條判準什麼都沒驗到)' % len(src60))
+    out.append('★60 版:%s' % src60)
+    out.append('★120版:%s' % src120)
+    out.append('★★差異 = %d 格 %s' % (len(diff), diff or '(無)'))
+    out.append('```')
+
+    # ── 3-4 ★實際人數兩版各自;★理論人數各自(TT = 3600/EOLR)──────────────
+    S3.type_cell(pg, ZONE, sq, 'ac', 7)          # 120 版 實際人數 = 7
+    _save(pg)
+    _switch_eolr(pg, 60)
+    S3.type_cell(pg, ZONE, sq, 'ac', 5)          # 60 版 實際人數 = 5
+    _save(pg)
+    pg.reload(wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    ac60, _ = cellval(sq, 'ac')
+    st60, st60f = cellval(sq, 'st-out')
+    th60, th60f = cellval(sq, 'th-out')
+    E.shot(pg, 'S14_3-4_60版實際人數5')
+    _switch_eolr(pg, 120)
+    ac120, _ = cellval(sq, 'ac')
+    st120, st120f = cellval(sq, 'st-out')
+    th120, th120f = cellval(sq, 'th-out')
+    E.shot(pg, 'S14_3-4_120版實際人數7')
+    exp_th60 = S3.num(st60f) / (3600.0 / 60) if S3.num(st60f) is not None else None
+    exp_th120 = S3.num(st120f) / (3600.0 / 120) if S3.num(st120f) is not None else None
+    ok_ac = (S3.num(ac60) == 5 and S3.num(ac120) == 7)
+    ok_th = (S3.close(S3.num(th60f), exp_th60) and S3.close(S3.num(th120f), exp_th120)
+             and not S3.close(S3.num(th60f), S3.num(th120f)))
+    ok_st = S3.close(S3.num(st60f), S3.num(st120f))
+    ok34 = ok_ac and ok_th and ok_st
+    rec.add('幕3', '3-4', '過' if ok34 else '不過',
+            '實際人數 60=%s / 120=%s(要 5 / 7);理論人數 60=%s(期望 %s)/ 120=%s(期望 %s);'
+            '標時兩版 %s vs %s(★源頭欄 ⇒ 要相同)'
+            % (ac60, ac120, th60f, exp_th60, th120f, exp_th120, st60f, st120f))
+    out.append('\n### 3-4 ★實際人數兩版各自;★理論人數各自(TT = 3600/EOLR)\n```')
+    out.append('★實際人數  60 版 = %s(打 5)　120 版 = %s(打 7)⇒ ★兩版各自 = %s'
+               % (ac60, ac120, ok_ac))
+    out.append('★標準時間  60 版 = %s　120 版 = %s ⇒ ★源頭欄兩版相同 = %s'
+               % (st60f, st120f, ok_st))
+    out.append('★理論人數  60 版 = %s(期望 標時/(3600/60) = %s)' % (th60f, exp_th60))
+    out.append('★理論人數  120版 = %s(期望 標時/(3600/120) = %s)' % (th120f, exp_th120))
+    out.append('★★兩版理論人數★不相同 = %s(★相同的話 TT 沒有跟著版本走)'
+               % (not S3.close(S3.num(th60f), S3.num(th120f))))
+    out.append('★顯示值:60 版「%s」/ 120 版「%s」' % (th60, th120))
+    out.append('```')
+
+    c.close()
+    ok = ok31 and ok32 and ok33 and ok34
+    out.append('\n### ★幕 3 判定\n```')
+    out.append('★3-1 %s　★3-2 %s　★3-3 %s　★3-4 %s'
+               % tuple('過' if x else '★不過' for x in (ok31, ok32, ok33, ok34)))
+    out.append('★★幕 3 = %s' % ('過' if ok else '★未全過(★見上面逐步)'))
+    out.append('```')
+    write_result('★幕 3 · EOLR 兩版同源(editor 視角)', out)
+    return 0 if ok else 1
+
+
+ACTS = {'1': act1, '2': act2, '3': act3}
 
 
 def main():
