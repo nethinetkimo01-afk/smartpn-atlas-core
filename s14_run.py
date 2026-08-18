@@ -2779,8 +2779,261 @@ def act9(br, rec):
     return 0 if (ok91 and ok92 and ok93 and ok94 and ok95) else 1
 
 
+# ★act16 用的選擇器：JS 裡用雙引號，Python 這一層就不必再跳脫（跳脫寫錯過一次）
+JS_ROWS_SEL = '"table.zt[data-zone=\'裁斷機\'] tbody tr[data-seq]"'
+
+
+def act16(br, rec):
+    """★幕 1 的【1-6 補驗】· ★頁首與表頭凍結 —— ★C-638。
+
+    ★★為什麼要另外一段(★不是把 act1 再跑一次):
+      ★act1 的 1-6 判到【未取得證據】,★原因不是系統壞,★是★**基準不足**(D4):
+      `.ztwrap` 是【一個分區一個】、`max-height:72vh` 是【上限】,
+      ★那個 Model 每一區只有 2 道 ⇒ 容器高 == 內容高 ⇒ ★垂直永遠不會捲
+      ⇒ ★sticky 沒有東西可以黏,★量不到。
+    ★★∴ 這一段先【把一個分區的道數用真畫面加到夠多】(★按工序旁的「插入」,★不種資料),
+      ★等到 `.ztwrap` 真的垂直可捲(★基準 > 0)★之後★再量表頭凍不凍結。
+    """
+    import s3_verify as S3
+    import sim7_act1 as A1
+    A1.REC = rec
+    out = []
+    mid, _m2, _m3 = A1.run_act1(br)
+    ZONE = '裁斷機'
+    ce = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pg = ce.new_page()
+    E.login(pg, 'editor')
+    pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=cutting' % (E.BASE, mid),
+            wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+
+    def rows():
+        z = S3.read_zone(pg, ZONE)
+        return [r for r in (z['rows'] if z else []) if not r['isnew']]
+
+    def newseq():
+        z = S3.read_zone(pg, ZONE)
+        nr = [r for r in (z['rows'] if z else []) if r['isnew']]
+        return nr[-1]['seq'] if nr else None
+
+    def wrap0():
+        # ★重畫的那一瞬間 `.ztwrap` 會短暫不在（實得：按「插入」之後整區重畫）——
+        #   ★等它回來再讀，★不是當場炸掉（炸掉會把【時點沒等】報成【沒有容器】）。
+        try:
+            pg.wait_for_selector('.ztwrap', timeout=10000)
+        except Exception:
+            pass
+        ws = pg.evaluate(BOX_JS)['wraps']
+        return ws[0] if ws else {'sh': None, 'ch': None, 'sw': None, 'cw': None,
+                                 'vscroll': False, 'hscroll': False, 'i': -1}
+
+    # ── 前置(不計分):★先真打一道,★「插入」要有一列可以按 ────────────────────
+    n_pre = len(rows())
+    if not n_pre:
+        sq = newseq()
+        S3.type_cell(pg, ZONE, sq, 'nt', 30)
+        S3.type_cell(pg, ZONE, sq, 'ap', 10)
+        S3.type_cell(pg, ZONE, sq, 'pn', '凍結基準第一道')
+        _save(pg)
+        pg.reload(wait_until='networkidle')
+        pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    w_before = wrap0()
+    n0 = len(rows())
+
+    # ── ★真按「插入」把這一區加到【容器真的垂直可捲】為止(★上限 80 次,★不無限跑)──
+    # ★★停止條件用【道數】不用【容器高度】：★重畫中途讀到的容器尺寸會跳
+    #   （實得：同一支跑兩次，一次停在 18 道/366px、一次停在 13 道/116px）——
+    #   ★道數是穩定的可觀察值，★而 24 道 ≈ 可捲範圍 500 px 以上，★夠量 sticky。
+    N_TARGET = 24
+    clicks, grew = 0, []
+    while clicks < 80:
+        rs = rows()
+        if len(rs) >= N_TARGET:
+            break
+        if not rs:
+            break
+        seq = rs[-1]['seq']
+        try:
+            pg.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] .btn-ins'
+                       % (ZONE, seq)).first.click(timeout=5000)
+        except Exception as ex:
+            grew.append('★第 %d 次按插入失敗:%s' % (clicks + 1, str(ex)[:60]))
+            break
+        clicks += 1
+        try:
+            pg.wait_for_function(
+                'n => document.querySelectorAll('
+                + JS_ROWS_SEL + ').length > n',
+                arg=len(rs), timeout=8000)
+        except Exception:
+            pass
+    # ★重畫中途讀會讀到 0（實得:同一次跑印出「加到 0 道」而容器明明是 1386/720）——
+    #   ★讀三次取最大，★不是讀一次就當真（D6:先確認量測工具沒在說謊）。
+    n1 = 0
+    for _t in range(3):
+        try:
+            pg.wait_for_selector('table.zt[data-zone]', timeout=8000)
+        except Exception:
+            pass
+        n1 = max(n1, len(rows()))
+        if n1 >= N_TARGET:
+            break
+        pg.wait_for_timeout(400)
+    w_after = wrap0()
+    S3.shot_zone(pg, ZONE, 'S14_1-6a_裁斷機加到容器可捲')
+
+    # ── ★量①:頁首跟【視窗】捲 ────────────────────────────────────────────
+    # ★★滑鼠要先移到【任何 .ztwrap 以外】的地方 —— ★否則滾輪捲的是那個容器，
+    #   ★而不是視窗（★實得：第一版 scrollY 0→0，★被誤讀成「頁首量不到」）。
+    def mouse_outside():
+        box = pg.evaluate("() => {const w = document.querySelector('.ztwrap');"
+                          " const r = w ? w.getBoundingClientRect() : null;"
+                          " return {right: r ? r.right : 0, w: window.innerWidth,"
+                          " h: window.innerHeight};}")
+        x = min(box['w'] - 6, max(box['right'] + 20, box['w'] - 6))
+        pg.mouse.move(x, box['h'] / 2)
+
+    mouse_outside()
+    pg.mouse.wheel(0, -3000)
+    pg.wait_for_timeout(250)
+    b0 = pg.evaluate(BOX_JS)
+    pg.mouse.wheel(0, 1400)
+    try:
+        pg.wait_for_function('y => window.scrollY > y + 200', arg=b0['y'], timeout=5000)
+    except Exception:
+        pass
+    bw = pg.evaluate(BOX_JS)
+    ok_head = (b0['head'] == bw['head'] and bw['y'] > b0['y'] + 200)
+    E.shot(pg, 'S14_1-6b_視窗往下捲之後')
+
+    # ── ★量②:表頭在 `.ztwrap` 裡 sticky ★(★這一次容器【真的可捲】)──────────
+    # ★★表頭有【兩列】(hdr1 群組列 / hdr2 欄名列)＋最上面一列分區標題(`zone-h`)：
+    #   ★要逐列量，★不能只量一列 —— ★只量一列時「動了 34 px」看不出是哪一列在動。
+    HEAD_JS = r"""() => {
+      const w = document.querySelector('.ztwrap');
+      const t = w ? w.querySelector('table.zt') : null;
+      const out = {wrap: w ? Math.round(w.getBoundingClientRect().top) : null,
+                   wy: w ? Math.round(w.scrollTop) : null, rows: []};
+      if (t) Array.from(t.querySelectorAll('thead tr')).forEach((tr, i) => {
+        const th = tr.querySelector('th');
+        out.rows.push({i: i, cls: tr.className,
+                       top: th ? Math.round(th.getBoundingClientRect().top) : null,
+                       h: th ? Math.round(th.getBoundingClientRect().height) : null,
+                       sticky: th ? getComputedStyle(th).position : null,
+                       stickyTop: th ? getComputedStyle(th).top : null});
+      });
+      return out;
+    }"""
+    tb = pg.locator('table.zt[data-zone="%s"] tbody' % ZONE).first
+    tb.scroll_into_view_if_needed(timeout=5000)
+    bb = tb.bounding_box()
+    pg.mouse.move(bb['x'] + bb['width'] / 2, bb['y'] + min(120, bb['height'] / 2))
+    # ★★先把容器捲回【最上面】再量 —— ★`scroll_into_view` 會把它捲到底，
+    #   ★捲到底之後再往下捲【捲不動】，滾輪會冒泡到外層（實得：66 → 66）。
+    pg.mouse.wheel(0, -3000)
+    try:
+        pg.wait_for_function('() => {const w = document.querySelector(".ztwrap");'
+                             ' return w && w.scrollTop === 0;}', timeout=5000)
+    except Exception:
+        pass
+    # ★★★先捲一小段【讓 sticky 先卡上】再取基準 —— ★這一條是 D6 又一次：
+    #   ★thead 裡第 0 列是分區標題列(`zone-h`)，★捲之前 hdr1 在它下面(top 171)，
+    #   ★捲之後才貼到容器頂(top 140)。★那 31 px ★是【卡上去】的過程，
+    #   ★★不是「表頭沒凍結」—— ★從 scrollTop=0 取基準必然把它讀成「動了」。
+    _w0 = pg.evaluate(BOX_JS)
+    _rng = (_w0['wraps'][0]['sh'] - _w0['wraps'][0]['ch']) if _w0['wraps'] else 0
+    pg.mouse.wheel(0, 120)
+    try:
+        pg.wait_for_function('() => {const w = document.querySelector(".ztwrap");'
+                             ' return w && w.scrollTop >= 100;}', timeout=5000)
+    except Exception:
+        pass
+    b1 = pg.evaluate(BOX_JS)
+    _hd1 = pg.evaluate(HEAD_JS)
+    E.shot(pg, 'S14_1-6b2_容器先捲一小段讓表頭卡上')
+    # ★★捲【剩下範圍的一半】，★不要捲到底：★捲到底之後多出來的滾輪量會冒泡到視窗，
+    #   ★視窗一動表頭當然跟著動 —— ★那是「捲過頭」，★不是「表頭沒凍結」
+    #   （★實得：範圍 366 px 時捲 900 ⇒ 容器到底 366、視窗又被捲 34 ⇒ 表頭 200→166）。
+    _delta = max(80, int((_rng - (b1['wy'] or 0)) * 0.5))
+    pg.mouse.wheel(0, _delta)
+    try:
+        pg.wait_for_function(
+            'wy => {const w = document.querySelector(".ztwrap");'
+            ' return w && w.scrollTop > wy + 50;}', arg=b1['wy'], timeout=5000)
+    except Exception:
+        pass
+    b2 = pg.evaluate(BOX_JS)
+    E.shot(pg, 'S14_1-6c_在表格容器裡往下捲之後')
+    hd2 = pg.evaluate(HEAD_JS)
+    # ★hd1 ＝【sticky 已經卡上之後】那個時點的逐列位置（★不是 scrollTop=0 那個時點）——
+    #   ★兩個時點之間【只有容器在捲】⇒ ★表頭該一格都不動。
+    hd1 = _hd1
+    can_test = bool(b1['wraps'][0]['vscroll'])
+    scrolled = (b2['wy'] is not None and b1['wy'] is not None and b2['wy'] > b1['wy'] + 50)
+    # ★★量②要成立的前提：★這一段【只有容器在捲】。★視窗也跟著動的話，
+    #   ★表頭的位置就不只受 sticky 影響 ⇒ ★那一次不算證據（★據實記，不判系統壞）。
+    win_still = (b1['y'] == b2['y'])
+    # ★逐列判：★每一列表頭在【兩個時點】的螢幕位置差 ≤ 1 px 才算凍結
+    _rowmove = [(r1['cls'], (r2['top'] - r1['top'])
+                 if (r1['top'] is not None and r2['top'] is not None) else None)
+                for r1, r2 in zip(hd1['rows'], hd2['rows'])
+                if (r1['cls'] or '').startswith('hdr')]
+    _rows_still = bool(_rowmove) and all(m is not None and abs(m) <= 1
+                                         for _c, m in _rowmove)
+    ok_th = (b1['th'] == b2['th'] and scrolled and win_still and _rows_still)
+    verdict = ('過' if (ok_head and ok_th) else
+               ('未取得證據' if not (can_test and scrolled and win_still) else '不過'))
+    rec.add('幕1', '1-6', verdict,
+            '★把 %s 由 %d 道加到 %d 道(★真按「插入」%d 次)⇒ ★容器 scrollH/clientH '
+            '%s/%s → %s/%s、★垂直可捲 %s → %s;'
+            '★頁首:scrollY %s→%s 位置 %s→%s;★表頭:ztwrap.scrollTop %s→%s 位置 %s→%s'
+            % (ZONE, n0, n1, clicks, w_before['sh'], w_before['ch'],
+               w_after['sh'], w_after['ch'], w_before['vscroll'], w_after['vscroll'],
+               b0['y'], bw['y'], b0['head'], bw['head'],
+               b1['wy'], b2['wy'], b1['th'], b2['th']))
+    out.append('')
+    out.append('### 1-6 ★頁首與表頭凍結:★往下捲 → 它們不動(★C-638 補驗)')
+    out.append('```')
+    out.append('★★先把【基準】做出來(D4:基準為 0 的判準什麼都沒驗到):')
+    out.append('★真按工序旁的「插入」%d 次 ⇒ %s 由 %d 道 → ★%d 道(★真畫面,★不種資料)'
+               % (clicks, ZONE, n0, n1))
+    out.append('★容器(第一個 `.ztwrap`)scrollH/clientH %s/%s → ★%s/%s;★垂直可捲 %s → ★%s'
+               % (w_before['sh'], w_before['ch'], w_after['sh'], w_after['ch'],
+                  w_before['vscroll'], w_after['vscroll']))
+    for g in grew:
+        out.append('   %s' % g)
+    out.append('★① 頁首 → 跟【視窗】捲　scrollY %s → %s(★真的捲了 = %s)'
+               % (b0['y'], bw['y'], bw['y'] > b0['y'] + 200))
+    out.append('   頁首 top/left %s → %s ⇒ ★%s'
+               % (b0['head'], bw['head'], '不動' if ok_head else '★動了'))
+    out.append('★② 表頭 → 在 `.ztwrap`(max-height:72vh)裡 sticky')
+    out.append('   ★滑鼠移到表格上再捲 %d px(★可捲範圍 %d px,★只捲一半不捲到底):'
+               'ztwrap.scrollTop %s → %s(★容器真的捲了 = %s)'
+               % (_delta, _rng, b1['wy'], b2['wy'], scrolled))
+    out.append('   ★★同一段【視窗沒有跟著動】= %s(scrollY %s → %s)'
+               % (win_still, b1['y'], b2['y']))
+    out.append('   表頭 top/left %s → %s ⇒ ★%s'
+               % (b1['th'], b2['th'], '不動' if ok_th else '★動了'))
+    out.append('★★表頭【逐列】量(★容器 top %s;★捲之前 scrollTop %s → 捲之後 %s):'
+               % (hd1['wrap'], hd1['wy'], hd2['wy']))
+    for r1, r2 in zip(hd1['rows'], hd2['rows']):
+        out.append('   第%d列 class「%s」 position:%s top:%s ⇒ ★螢幕 top %s → %s(★差 %s px)'
+                   % (r1['i'], r1['cls'], r1['sticky'], r1['stickyTop'],
+                      r1['top'], r2['top'],
+                      (r2['top'] - r1['top']) if (r1['top'] is not None
+                                                  and r2['top'] is not None) else '?'))
+    out.append('★★判定 1-6 = ★%s' % verdict)
+    if verdict == '未取得證據':
+        out.append('   ★★據實記:★容器可捲 = %s、★這一次真的捲了 = %s ⇒ ★量不到 ≠ 壞了'
+                   % (can_test, scrolled))
+    out.append('```')
+    ce.close()
+    write_result('★幕 1 · 建立與版面(★1-6 補驗:表頭凍結)', out)
+    return 0 if verdict == '過' else 1
+
+
 ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
-        '5': act5, '6': act6, '7': act7, '8': act8, '9': act9}
+        '5': act5, '6': act6, '7': act7, '8': act8, '9': act9, '16': act16}
 
 
 def main():
