@@ -1625,21 +1625,115 @@ async function rowDragEnd(){
 //   一顆鈕做兩件事，是為了讓入口只有一個（同一個位置、同一個字）。
 function mergeRowBtn(z, s){
   if(mergeDisabled()) return;
-  const k=z+'|'+s;
-  const n=[...MERGE_SEL].filter(x=>x.split('|')[0]===z).length;
-  if(MERGE_SEL.has(k) && n>=2){ mergeSelected(z); return; }
-  toggleMergeSel(z, s);
-  const n2=[...MERGE_SEL].filter(x=>x.split('|')[0]===z).length;
-  document.querySelectorAll('button.btn-merge-row').forEach(b=>{
-    const kk=b.getAttribute('data-mergerow')||'';
-    if(kk.split('|')[0]!==z) return;
-    b.style.background = MERGE_SEL.has(kk) ? '#fde68a' : '#eef3fc';
+  openMergePicker(z, s);
+}
+
+// == C-622（Jim 2026-08-18，S7 逐字 5-3）合併挑選清單 ==========================
+//   逐字：「點某列實際人數旁的『合』-> 跳出【該分區所有工序】清單
+//           （勾選 | 序號 | 工序/部件名 | 目前實際人數），被按的那一列預設勾起來」
+//   ★改前是【點選模式】：點序號選一列、再點另一列、再按一次已選的那顆才合併 --
+//     ★那要求使用者先知道「這顆鈕按第一次是選、按第二次才是做」，
+//     ★而畫面上沒有任何一個字說得出這件事（S14 幕 5-3 第一趟就是卡在這裡）。
+//   ★清單只讀【這一個分區那張表】的列 => 「不得跨分區」是**結構上做不到**，
+//     不是靠一個判斷式擋（擋得掉的東西也漏得掉）。
+//   ★值取自畫面上的 input（不是 SHEET 快取）：使用者剛打還沒存的數字也要看得到，
+//     否則清單上的「目前實際人數」與他眼前那一格對不起來。
+function _mpickRows(z){
+  const tb = document.querySelector('table.zt[data-zone="'+cssq(z)+'"]');
+  if(!tb) return [];
+  return [...tb.querySelectorAll('tbody tr[data-seq]:not([data-newrow])')].map(tr=>{
+    const nEl = tr.querySelector('input.pnvi,input.pn,input.part');
+    const aEl = tr.querySelector('input.ac');
+    const gEl = tr.querySelector('td[data-group-cell] input.ghc');
+    let nm = nEl ? (nEl.value||'').trim() : '';
+    if(!nm && nEl) nm = (nEl.placeholder||'').trim();      // 還沒填名字的道：不留空白
+    return {seq: parseInt(tr.dataset.seq,10),
+            name: nm,
+            act: aEl ? (aEl.value||'').trim() : (gEl ? (gEl.value||'').trim() : '')};
   });
-  if(n2>=2) msg(AtlasI18n.t('st.mergeready',{n:n2}), true);
+}
+function closeMergePicker(){
+  const m = document.getElementById('merge-pick-mask');
+  if(m && m.parentNode) m.parentNode.removeChild(m);
+}
+function openMergePicker(z, s){
+  if(mergeDisabled()) return;
+  closeMergePicker();
+  const rows = _mpickRows(z);
+  // 預設勾起來的：被按的那一列 + 先前用序號格選過的（同一分區）
+  const pre = new Set([s]);
+  [...MERGE_SEL].filter(k=>k.split('|')[0]===z).forEach(k=>pre.add(+k.split('|')[1]));
+  const mask = document.createElement('div');
+  mask.id = 'merge-pick-mask';
+  mask.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:99999;'
+                     + 'display:flex;align-items:center;justify-content:center';
+  mask.innerHTML =
+    '<div id="merge-pick" role="dialog" aria-modal="true" style="background:#fff;'
+    + 'border-radius:10px;min-width:460px;max-width:min(680px,94vw);'
+    + 'box-shadow:0 12px 40px rgba(0,0,0,.25);overflow:hidden">'
+    + '<div id="merge-pick-title" style="padding:14px 18px;font-weight:700;font-size:15px;'
+    + 'border-bottom:1px solid #E5E5EA">'
+    + esc(AtlasI18n.t('mpick.title',{z:z})) + '</div>'
+    + '<div style="padding:12px 18px;max-height:52vh;overflow:auto">'
+    + '<table id="merge-pick-tbl" style="width:100%;border-collapse:collapse;font-size:13px">'
+    + '<thead><tr style="background:#F2F2F7">'
+    + '<th style="padding:6px 8px;width:44px">' + esc(AtlasI18n.t('mpick.ck')) + '</th>'
+    + '<th style="padding:6px 8px;width:56px;text-align:right">' + esc(AtlasI18n.t('mpick.seq')) + '</th>'
+    + '<th style="padding:6px 8px;text-align:left">' + esc(AtlasI18n.t('mpick.name')) + '</th>'
+    + '<th style="padding:6px 8px;width:110px;text-align:right">' + esc(AtlasI18n.t('mpick.act')) + '</th>'
+    + '</tr></thead><tbody>'
+    + rows.map(r =>
+        '<tr data-mpick-seq="' + r.seq + '" style="border-bottom:1px solid #EFEFF4">'
+        + '<td style="padding:5px 8px;text-align:center">'
+        + '<input type="checkbox" class="mpick-ck" data-mpick="' + r.seq + '"'
+        + (pre.has(r.seq) ? ' checked' : '') + '></td>'
+        + '<td style="padding:5px 8px;text-align:right;font-family:Consolas,monospace">'
+        + r.seq + '</td>'
+        + '<td class="mpick-name" style="padding:5px 8px">' + esc(r.name) + '</td>'
+        + '<td class="mpick-act" style="padding:5px 8px;text-align:right;'
+        + 'font-family:Consolas,monospace">' + esc(r.act === '' ? '\u2014' : r.act)
+        + '</td></tr>').join('')
+    + '</tbody></table>'
+    + '<div style="margin-top:12px">'
+    + '<label for="merge-pick-hc" style="display:block;font-size:13px;color:#3A3A3C;'
+    + 'margin-bottom:6px">' + esc(AtlasI18n.t('mpick.hclabel')) + '</label>'
+    + '<input id="merge-pick-hc" type="text" autocomplete="off" placeholder="'
+    + esc(AtlasI18n.t('ph.merge')) + '" style="width:100%;box-sizing:border-box;'
+    + 'padding:9px 11px;font-size:14px;border:1px solid #C7C7CC;border-radius:6px">'
+    + '<div style="margin-top:8px;font-size:12px;color:#8E8E93;line-height:1.5">'
+    + esc(AtlasI18n.t('hint.merge')) + '</div>'
+    + '<div id="merge-pick-err" style="margin-top:8px;font-size:13px;color:#B71C1C;'
+    + 'font-weight:600;display:none"></div></div></div>'
+    + '<div style="padding:12px 18px;display:flex;gap:10px;justify-content:flex-end;'
+    + 'background:#F9F9FB;border-top:1px solid #E5E5EA">'
+    + '<button type="button" id="merge-pick-cancel" style="padding:8px 18px;font-size:14px;'
+    + 'border-radius:6px;cursor:pointer;border:1px solid #C7C7CC;background:#fff">'
+    + esc(AtlasI18n.t('mpick.cancel')) + '</button>'
+    + '<button type="button" id="merge-pick-ok" style="padding:8px 18px;font-size:14px;'
+    + 'border-radius:6px;cursor:pointer;border:1px solid #007AFF;background:#007AFF;'
+    + 'color:#fff">' + esc(AtlasI18n.t('mpick.ok')) + '</button></div></div>';
+  document.body.appendChild(mask);
+  function onKey(ev){ if(ev.key === 'Escape'){ ev.preventDefault(); bye(); } }
+  function bye(){ document.removeEventListener('keydown', onKey, true); closeMergePicker(); }
+  mask.addEventListener('mousedown', ev => { if(ev.target === mask) bye(); });
+  document.addEventListener('keydown', onKey, true);
+  document.getElementById('merge-pick-cancel').addEventListener('click', bye);
+  document.getElementById('merge-pick-ok').addEventListener('click', async () => {
+    const seqs = [...mask.querySelectorAll('input.mpick-ck')]
+                   .filter(x => x.checked).map(x => +x.getAttribute('data-mpick'))
+                   .sort((a,b) => a-b);
+    const er = document.getElementById('merge-pick-err');
+    // ★少於兩道就地擋下、★對話框不關 -- 關掉等於把已勾的那幾格丟掉，使用者要重勾一次。
+    if(seqs.length < 2){ er.textContent = AtlasI18n.t('st.mergemin');
+                         er.style.display = 'block'; return; }
+    const hc = (document.getElementById('merge-pick-hc').value||'').trim();
+    bye();
+    await doMerge(z, seqs, hc);
+  });
+  document.getElementById('merge-pick-hc').focus();
 }
 
 async function mergeSelected(z){
-  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
   const seqs = [...MERGE_SEL].filter(k=>k.split('|')[0]===z)
                              .map(k=>+k.split('|')[1]).sort((a,b)=>a-b);
   if(seqs.length < 2){ msg(AtlasI18n.t('st.mergemin'), false); return; }
@@ -1649,6 +1743,11 @@ async function mergeSelected(z){
     placeholder: AtlasI18n.t('ph.merge'),
     hint: AtlasI18n.t('hint.merge')});
   if(hc===null) return;                          // 取消：不留痕
+  await doMerge(z, seqs, hc);
+}
+
+async function doMerge(z, seqs, hc){
+  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
   if(!(await _flushBeforeStructural())) return;  // 先存再動結構（A4-10）
   try{
     // ★`eolr` 一定要帶：合計人數是**每一版一列**（UNIQUE(group_id, eolr)），
@@ -2150,6 +2249,26 @@ function recalc(){
     //   不加 ＝ 畫面上的實際人數把整個橫向工序群漏掉（裁斷段 180/225.6 秒都在 post 欄群），
     //   F-052 的 ART 段 MP 跟著錯。★紅向：拿掉下面這段 → 分區實際人數立刻掉回只算本體那一道。
     tr.querySelectorAll('input[class^="pa-"]').forEach(inp=>{
+      const raw=((inp.value||'')+'').trim();
+      if(raw==='') return;
+      const v=parseFloat(raw);
+      if(!isNaN(v)&&v>=0){ zAc[z]=(zAc[z]||0)+v; segAc+=v; hasAc=true; }
+    });
+  });
+  // == C-623（2026-08-18，S14 幕 5-6 真畫面實得）：合併群的【合計人數】要進分區小計 ==
+  //   ★實得：把 3 道合起來、合計人數填 5 之後，分區【實際人數小計】＝ 1.1
+  //     —— ★那 5 個人**整個不見了**（不是「算了兩次」，是「一次都沒算」）。
+  //   ★根因：上面那個迴圈是【逐列】加 `input.ac`，★而群裡那 3 列的實際人數格
+  //     已經被 rowspan 併成【一格】（格子裡是 `input.ghc`）⇒ ★三列都沒有 `input.ac`
+  //     ⇒ 加不到；★而群的合計人數，★從頭到尾沒有任何一行把它加進來。
+  //   ★後端 `zone_rollup(groups=…)`（C-103）**早就算對了**（未入群各道 ＋ 群的合計人數，
+  //     群只計一次）⇒ ★這是【前端 recalc() 把後端算好的值蓋掉】那一種形狀
+  //     （09_失敗紀錄 第 21 次：後端對、畫面錯，★而看畫面的人不會知道）。
+  //   ★口徑與後端逐字相同：★一個群只加一次；★合計人數留空的群不加
+  //     （留空 ＝ 還沒填，★不是 0 —— 0 是一個真的人數）。
+  document.querySelectorAll('table.zt[data-zone]').forEach(t=>{
+    const z=t.getAttribute('data-zone');
+    t.querySelectorAll('td[data-group-cell] input.ghc').forEach(inp=>{
       const raw=((inp.value||'')+'').trim();
       if(raw==='') return;
       const v=parseFloat(raw);

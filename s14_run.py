@@ -929,18 +929,43 @@ def act5(br, rec):
         return nr[-1]['seq'] if nr else None
 
     # ── 前置:真點真打建 4 道(★正常時間各不同 ⇒ 理論人數各不同,★不是恆綠)──────
+    #   ★工序名也真打:★5-3 的清單有一欄是【工序/部件名】——★留空就量不到那一欄
+    #   ★★另一個分區(針車支流)也建 2 道:★「不得跨分區」如果別的分區是空的,
+    #     ★那條判準★恆綠(D4)——★有 2 道在旁邊,清單多收一列就會被抓到。
     NT = [12, 18, 24, 30]
-    for v in NT:
+    PN = ['前幫車縫', '鞋舌貼合', '鞋口折邊', '商標車縫']
+    for v, nm in zip(NT, PN):
         s = newseq()
         S3.type_cell(pg, ZONE, s, 'nt', v)
         S3.type_cell(pg, ZONE, s, 'ap', 10)
+        S3.type_cell(pg, ZONE, s, 'pn', nm)
+        _save(pg)
+        pg.reload(wait_until='networkidle')
+        pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    ZONE2 = '針車支流'
+
+    def newseq2():
+        z2 = S3.read_zone(pg, ZONE2)
+        nr = [r for r in z2['rows'] if r['isnew']]
+        return nr[-1]['seq'] if nr else None
+
+    for v, nm in ((15, '支流甲'), (21, '支流乙')):
+        s = newseq2()
+        S3.type_cell(pg, ZONE2, s, 'nt', v)
+        S3.type_cell(pg, ZONE2, s, 'ap', 10)
+        S3.type_cell(pg, ZONE2, s, 'pn', nm)
         _save(pg)
         pg.reload(wait_until='networkidle')
         pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
     rs = rows()
-    E.shot(pg, 'S14_5-0_針車主流建好4道')
-    out.append('### 5-0 ★前置:在 針車主流 真點真打建 **4 道**(正常時間 12/18/24/30、寬放率 10)\n```')
+    rs2 = [r for r in S3.read_zone(pg, ZONE2)['rows'] if not r['isnew']]
+    S3.shot_zone(pg, ZONE, 'S14_5-0_針車主流建好4道')
+    out.append('### 5-0 ★前置:在 針車主流 真點真打建 **4 道**'
+               '(正常時間 12/18/24/30、寬放率 10、工序名各不同)\n```')
     out.append('★實得列數 = %d(★D4 基準,★不是 0)' % len(rs))
+    out.append('★★另一個分區【%s】也建了 %d 道 —— ★這是 5-3「不得跨分區」的【對照組】:'
+               % (ZONE2, len(rs2)))
+    out.append('   ★旁邊如果是空的,「清單只有本分區」這條判準★恆綠(D4)。')
     out.append('```')
 
     # ── 5-1 ★實際人數★預設 = 理論人數 ────────────────────────────────────
@@ -1006,44 +1031,222 @@ def act5(br, rec):
              " inAcCell: bs.every(b => {const td = b.closest('td');"
              "   return !!(td && td.querySelector('input.ac'));})};}")
     mb = pg.evaluate(MB_JS, ZONE)
+    clicked = int(rs[0]['seq'])
     first_mb = pg.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] button.btn-merge-row'
-                          % (ZONE, rs[0]['seq'])).first
+                          % (ZONE, clicked)).first
     S3.bring_into_view(pg, first_mb)
     first_mb.click()
-    pg.wait_for_timeout(400)
-    dlg = pg.evaluate("() => {const d = document.getElementById('atlas-dlg');"
-                      " if (!(d && d.offsetParent !== null)) return null;"
-                      " return {text: (d.innerText||'').slice(0, 400),"
-                      " checks: d.querySelectorAll('input[type=checkbox]').length};}")
-    E.shot(pg, 'S14_5-3_按了合之後')
-    listed = bool(dlg and dlg['checks'] >= len(rs))
-    ok53 = listed
+    # ★等不到清單★不是例外,★是【這一步不過】——★紅向那一輪就是要走到這裡並記下「不過」。
+    #   ★丟例外會讓 5-3 連一行實得都印不出來,★那樣紅向永遠「沒跑到」而不是「翻紅」。
+    try:
+        pg.wait_for_selector('#merge-pick', timeout=8000)
+    except Exception:
+        pass
+    PICK_JS = ("() => {const d = document.getElementById('merge-pick');"
+               " if (!(d && d.offsetParent !== null)) return null;"
+               " const hd = Array.from(d.querySelectorAll('#merge-pick-tbl thead th'))"
+               "              .map(x => (x.innerText||'').trim());"
+               " const rs = Array.from(d.querySelectorAll('#merge-pick-tbl tbody tr[data-mpick-seq]'))"
+               "   .map(tr => ({seq: +tr.getAttribute('data-mpick-seq'),"
+               "     name: (tr.querySelector('.mpick-name').innerText||'').trim(),"
+               "     act:  (tr.querySelector('.mpick-act').innerText||'').trim(),"
+               "     ck:   tr.querySelector('input.mpick-ck').checked}));"
+               " return {title: (document.getElementById('merge-pick-title').innerText||'').trim(),"
+               "         head: hd, rows: rs,"
+               "         hc: !!document.getElementById('merge-pick-hc')};}")
+    pk = pg.evaluate(PICK_JS)
+    E.shot(pg, 'S14_5-3_按了合_該分區所有工序清單')
+    zseqs = sorted(int(r['seq']) for r in rs)
+    pseqs = sorted(r['seq'] for r in pk['rows']) if pk else []
+    z2seqs = sorted(int(r['seq']) for r in rs2)
+    # ★★兩個分區的序號【都從 1 起算】⇒ ★用序號比對「有沒有混進來」★量不到東西。
+    #   ★∴ 跨分區這一條★改用【工序名】比對 —— ★名字全庫唯一,★混進來一眼看得到。
+    pnames = [r['name'] for r in pk['rows']] if pk else []
+    z2names = [c['val'] for r in rs2 for c in r['cells'] if c['cls'].split()[0] == 'pn']
+    ok_all = (pseqs == zseqs)
+    ok_cross = bool(z2names) and not (set(pnames) & set(z2names))
+    ok_head = (pk is not None
+               and pk['head'] == ['勾選', '序號', '工序／部件名', '目前實際人數'])
+    ok_pre = (pk is not None
+              and [r['seq'] for r in pk['rows'] if r['ck']] == [clicked])
+    ok_name = (pk is not None and all(r['name'] for r in pk['rows']))
+    ok53 = ok_all and ok_cross and ok_head and ok_pre and ok_name and bool(pk and pk['hc'])
     rec.add('幕5', '5-3', '過' if ok53 else '不過',
-            '「合」鈕 %d 顆、文字 %s、都在實際人數格裡 %s;按下去出現清單 = %s(勾選框 %s)'
-            % (mb['n'], sorted(set(mb['txt'])), mb['inAcCell'], bool(dlg),
-               dlg['checks'] if dlg else 0))
+            '清單列 %s(本分區 %s);另一分區的工序名 %s ★沒混進來 = %s;欄頭 %s;'
+            '預設勾起來的 = %s(按的是第 %s 道);名稱欄都非空 = %s'
+            % (pseqs, zseqs, z2names, ok_cross,
+               pk['head'] if pk else None,
+               [r['seq'] for r in pk['rows'] if r['ck']] if pk else None,
+               clicked, ok_name))
     out.append('\n### 5-3 ★點某列實際人數旁的「合」→ ★跳出【該分區所有工序】清單\n```')
     out.append('★「合」鈕:★%d 顆;★顯示文字 = %s;★★都在【實際人數格】裡 = %s'
                % (mb['n'], sorted(set(mb['txt'])), mb['inAcCell']))
-    out.append('★按下去之後 → ★對話框 = %s;★勾選框數 = %s(★要 ≥ 該分區道數 %d)'
-               % (bool(dlg), dlg['checks'] if dlg else 0, len(rs)))
-    if not ok53:
-        out.append('★★實得:★★沒有跳出【該分區所有工序】的勾選清單。')
-        out.append('   ★現行做法 = ★【點選模式】:點第一列選取 → 點第二列選取 →')
-        out.append('     ★再點一次已選的那顆才合併(★選滿兩列以上才合得起來)。')
-        out.append('   ★★工單 S7 逐字要的是:「按下去 → ★列出該分區【所有工序】')
-        out.append('     (勾選 | 序號 | 工序/部件名 | 目前實際人數),★被按的那一列預設勾起來」')
-        out.append('   ⇒ ★★這一步★不過(★據實記,★不改判準)。')
+    out.append('★按第 %s 道那一顆 ⇒ ★對話框標題 = 「%s」' % (clicked, pk['title'] if pk else '★沒跳'))
+    out.append('★★欄頭實得 = %s　(★工單逐字要:勾選 | 序號 | 工序/部件名 | 目前實際人數)'
+               % (pk['head'] if pk else None))
+    out.append('★★清單逐列:')
+    for r in (pk['rows'] if pk else []):
+        out.append('   %s 第 %s 道　%s　目前實際人數 %s'
+                   % ('☑' if r['ck'] else '☐', r['seq'], r['name'], r['act']))
+    out.append('★★【該分區所有工序】= %s;★本分區實得 = %s ⇒ %s'
+               % (pseqs, zseqs, '★一道不多一道不少' if ok_all else '★對不上'))
+    out.append('★★【不得跨分區】對照組:★同一頁的「%s」有 %s 這幾道(工序名 %s)'
+               % (ZONE2, z2seqs, z2names))
+    out.append('   ⇒ ★清單裡的工序名 = %s ⇒ ★★一個都沒有混進來 = %s' % (pnames, ok_cross))
+    out.append('   ★★兩區的序號【都從 1 起算】⇒ ★用序號比對量不到東西,★∴ 用工序名比對。')
+    out.append('   ★★這一半是 D4:★旁邊那個分區如果是空的,這條判準★恆綠。')
+    out.append('★★【被按的那一列預設勾起來】:★勾起來的 = %s(★按的是第 %s 道)= %s'
+               % ([r['seq'] for r in pk['rows'] if r['ck']] if pk else None, clicked, ok_pre))
+    out.append('★合計人數輸入框 `#merge-pick-hc` 在對話框裡 = %s' % bool(pk and pk['hc']))
+    out.append('```')
+
+    # ── 5-4 ★勾選 3 道 → 填合計人數 5 → 確定 ──────────────────────────────
+    pick3 = zseqs[:3]
+    for sq in pick3[1:]:
+        ck = pg.locator('#merge-pick input.mpick-ck[data-mpick="%s"]' % sq).first
+        ck.click()
+    hcbox = pg.locator('#merge-pick-hc').first
+    hcbox.click()
+    pg.keyboard.type('5', delay=20)
+    E.shot(pg, 'S14_5-4_勾了3道並填合計人數5')
+    ck_now = pg.evaluate("() => Array.from(document.querySelectorAll('#merge-pick input.mpick-ck'))"
+                         ".filter(x => x.checked).map(x => +x.getAttribute('data-mpick'))")
+    hc_now = pg.evaluate("() => document.getElementById('merge-pick-hc').value")
+    # ★合併前的逐格值(★5-7 要逐格對回來,★所以在按下【確定】之前先量)
+    def snap():
+        d = {}
+        for r in rows():
+            ac = cellof(r, 'ac')
+            th = cellof(r, 'th-out')
+            st = cellof(r, 'st-out')
+            d[int(r['seq'])] = (S3.num(ac['val']) if ac else None,
+                           S3.num(th['full']) if th and th['full'] else None,
+                           S3.num(st['full']) if st and st['full'] else None)
+        return d
+    before = snap()
+    order_before = [int(r['seq']) for r in rows()]
+    pg.locator('#merge-pick-ok').first.click()
+    pg.wait_for_selector('#merge-pick', state='detached', timeout=10000)
+    pg.wait_for_selector('table.zt[data-zone="%s"] td[data-group-cell]' % ZONE, timeout=15000)
+    S3.shot_zone(pg, ZONE, 'S14_5-4_合併之後的針車主流')
+    ok54 = (sorted(ck_now) == sorted(pick3) and hc_now == '5')
+    rec.add('幕5', '5-4', '過' if ok54 else '不過',
+            '勾了 %s、合計人數框打了「%s」→ 按【確定】' % (sorted(ck_now), hc_now))
+    out.append('\n### 5-4 ★勾選 3 道 → 填合計人數 5 → 確定\n```')
+    out.append('★勾起來的 = %s(★要 3 道:%s)' % (sorted(ck_now), pick3))
+    out.append('★合計人數框實得 = 「%s」(★逐字元打進去,★不是 fill())' % hc_now)
+    out.append('★按【確定】→ ★對話框關掉、★畫面出現群組格 = True')
+    out.append('```')
+
+    # ── 5-5 ★那 3 道排在一起;序號不重編;實際人數合併成一格顯示 5 ─────────────
+    after_rows = rows()
+    order_after = [int(r['seq']) for r in after_rows]
+    G_JS = ("z => {const t = document.querySelector(`table.zt[data-zone=\"${z}\"]`);"
+            " const td = t.querySelector('td[data-group-cell]');"
+            " if (!td) return null;"
+            " const tr = td.closest('tr');"
+            " const all = Array.from(t.querySelectorAll('tbody tr[data-seq]:not([data-newrow])'));"
+            " const st = all.indexOf(tr); const n = +td.getAttribute('rowspan');"
+            " return {gid: +td.getAttribute('data-group-cell'), rowspan: n,"
+            "   hc: (td.querySelector('input.ghc')||{}).value,"
+            "   members: all.slice(st, st + n).map(x => +x.dataset.seq),"
+            "   unmerge: !!td.querySelector('button.btn-unmerge'),"
+            "   acInputs: t.querySelectorAll('tbody input.ac').length};}")
+    g = pg.evaluate(G_JS, ZONE)
+    ok_adj = (g is not None and sorted(g['members']) == pick3)
+    ok_seq = (order_after == order_before)
+    ok_one = (g is not None and g['rowspan'] == 3 and (g['hc'] or '') == '5')
+    ok55 = ok_adj and ok_seq and ok_one
+    rec.add('幕5', '5-5', '過' if ok55 else '不過',
+            '群成員 %s(要 %s、排在一起);序號順序 %s → %s;合計格 rowspan=%s 值=%s'
+            % (g['members'] if g else None, pick3, order_before, order_after,
+               g['rowspan'] if g else None, g['hc'] if g else None))
+    out.append('\n### 5-5 ★那 3 道排在一起;★序號不重編;★實際人數合併成一格顯示 5\n```')
+    out.append('★群裡連續的那幾列 = %s(★要 %s)⇒ ★排在一起 = %s'
+               % (g['members'] if g else None, pick3, ok_adj))
+    out.append('★★序號:合併前 %s → 合併後 %s ⇒ ★沒有重編 = %s'
+               % (order_before, order_after, ok_seq))
+    out.append('★★實際人數:★整群共用【一格】(rowspan = %s)、★格子裡 = 「%s」'
+               % (g['rowspan'] if g else None, g['hc'] if g else None))
+    out.append('★那一格旁邊有【解除】鈕 = %s;★該分區剩下的獨立實際人數框 = %s 個'
+               % (g['unmerge'] if g else None, g['acInputs'] if g else None))
+    out.append('```')
+
+    # ── 5-6 ★分區小計 = 未入群各道 + 5;理論人數與標時一格不動 ────────────────
+    zsum2 = pg.evaluate("z => {const td = document.querySelector("
+                        "`td[data-zone-ac=\"${z}\"]`);"
+                        " return td ? (td.textContent||'').trim() : null;}", ZONE)
+    outside = [sq for sq in order_after if sq not in pick3]
+    want2 = sum((before[sq][0] or 0) for sq in outside) + 5
+    ok_sum2 = (S3.num(zsum2) is not None and S3.close(S3.num(zsum2), want2))
+    after = snap()
+    same_th = [sq for sq in order_after
+               if (before[sq][1] is None) == (after[sq][1] is None)
+               and (before[sq][1] is None or S3.close(before[sq][1], after[sq][1]))]
+    same_st = [sq for sq in order_after
+               if (before[sq][2] is None) == (after[sq][2] is None)
+               and (before[sq][2] is None or S3.close(before[sq][2], after[sq][2]))]
+    ok56 = ok_sum2 and len(same_th) == len(order_after) and len(same_st) == len(order_after)
+    rec.add('幕5', '5-6', '過' if ok56 else '不過',
+            '分區小計 %s(期望 未入群 %s 合計 %s + 群 5 = %s);理論人數不動 %d/%d;標時不動 %d/%d'
+            % (zsum2, outside, want2 - 5, want2, len(same_th), len(order_after),
+               len(same_st), len(order_after)))
+    out.append('\n### 5-6 ★分區小計 = 未入群各道 + 5(★群只算一次);★理論人數與標時一格不動\n```')
+    out.append('★未入群的道 = %s,★它們的實際人數 = %s ⇒ 合計 %s'
+               % (outside, [before[sq][0] for sq in outside], want2 - 5))
+    out.append('★★分區【實際人數小計】實得 = %s(★期望 %s + 群 5 = %s)⇒ %s'
+               % (zsum2, want2 - 5, want2, '相符' if ok_sum2 else '★不符'))
+    out.append('   ★★群裡那 3 道的實際人數(%s)★沒有被加進去 ⇒ ★群只算一次'
+               % [before[sq][0] for sq in pick3])
+    out.append('★理論人數 合併前後逐格相同 = %d / %d 道' % (len(same_th), len(order_after)))
+    out.append('★標準時間 合併前後逐格相同 = %d / %d 道' % (len(same_st), len(order_after)))
+    out.append('```')
+
+    # ── 5-7 ★按【解除】→ 3 道實際人數逐格回到合併前;序號不重排 ────────────────
+    ub = pg.locator('table.zt[data-zone="%s"] button.btn-unmerge' % ZONE).first
+    S3.bring_into_view(pg, ub)
+    ub.click()
+    pg.wait_for_selector('#atlas-dlg', timeout=8000)
+    E.shot(pg, 'S14_5-7_按解除的確認框')
+    pg.locator('#atlas-dlg-ok').first.click()
+    # ★★等【解除真的落定】的可觀察訊號:★那張表★重新畫好了(★4 個獨立實際人數框都在)
+    #   ★而且★群組格已經不在。★只等 `detached` 不夠 —— `load()` 會把整張表拆掉再畫，
+    #   ★拆掉的那一瞬間「群組格不在」也成立,★而那時整張表也不在(★上一趟就是這樣炸的)。
+    pg.wait_for_function(
+        "a => {const t = document.querySelector(`table.zt[data-zone=\"${a[0]}\"]`);"
+        " if (!t) return false;"
+        " if (t.querySelector('td[data-group-cell]')) return false;"
+        " return t.querySelectorAll('tbody input.ac').length >= a[1];}",
+        arg=[ZONE, len(rs)], timeout=20000)
+    S3.shot_zone(pg, ZONE, 'S14_5-7_解除之後的針車主流')
+    un = snap()
+    order_un = [int(r['seq']) for r in rows()]
+    back = [sq for sq in pick3
+            if (before[sq][0] is None) == (un[sq][0] is None)
+            and (before[sq][0] is None or S3.close(before[sq][0], un[sq][0]))]
+    ok57 = (len(back) == 3 and order_un == order_after)
+    rec.add('幕5', '5-7', '過' if ok57 else '不過',
+            '解除後 %s 的實際人數 %s(合併前 %s);序號順序 %s → %s'
+            % (pick3, [un[sq][0] for sq in pick3], [before[sq][0] for sq in pick3],
+               order_after, order_un))
+    out.append('\n### 5-7 ★點合計人數旁的【解除】→ ★3 道實際人數逐格回原值;★序號不重排\n```')
+    for sq in pick3:
+        out.append('★第 %s 道　合併前 %s → 解除後 %s　%s'
+                   % (sq, before[sq][0], un[sq][0],
+                      '相同' if sq in back else '★不同'))
+    out.append('★★序號順序:合併後 %s → 解除後 %s ⇒ ★沒有重排 = %s'
+               % (order_after, order_un, order_un == order_after))
+    out.append('★群組格(td[data-group-cell])★已經不在畫面上 = True')
     out.append('```')
 
     c.close()
-    ok = ok51 and ok52 and ok53
-    out.append('\n### ★幕 5 判定(★本段只跑到 5-3)\n```')
-    out.append('★5-1 %s　★5-2 %s　★5-3 %s'
-               % tuple('過' if x else '★不過' for x in (ok51, ok52, ok53)))
-    out.append('★★5-4 ~ 5-7 ★本段未跑 —— ★先把 5-3 的實得定下來再往下走')
+    ok = ok51 and ok52 and ok53 and ok54 and ok55 and ok56 and ok57
+    out.append('\n### ★幕 5 判定\n```')
+    out.append('★5-1 %s　★5-2 %s　★5-3 %s　★5-4 %s　★5-5 %s　★5-6 %s　★5-7 %s'
+               % tuple('過' if x else '★不過'
+                       for x in (ok51, ok52, ok53, ok54, ok55, ok56, ok57)))
     out.append('```')
-    write_result('★幕 5 · 實際人數與合併(editor 視角)· ★本段 5-1 ~ 5-3', out)
+    write_result('★幕 5 · 實際人數與合併(editor 視角)· 5-1 ~ 5-7', out)
     return 0 if ok else 1
 
 

@@ -164,6 +164,19 @@
                        vi: 'Nhập tay, không có công thức. Tổng khu vực dùng số này thay cho nhân lực '
                            + 'từng dòng (chỉ tính một lần). Nhân lực lý thuyết và thời gian chuẩn '
                            + 'không đổi. Mỗi phiên bản EOLR có số riêng.' },
+    /* —— ★C-622（Jim 2026-08-18，S7 逐字 5-3）合併挑選清單 —— */
+    'mpick.title':   { zh: '合併實際人數 —— 「{z}」',
+                       en: 'Merge actual headcount — "{z}"',
+                       vi: 'Gộp nhân lực thực tế — "{z}"' },
+    'mpick.ck':      { zh: '勾選', en: 'Pick', vi: 'Chọn' },
+    'mpick.seq':     { zh: '序號', en: 'No.', vi: 'STT' },
+    'mpick.name':    { zh: '工序／部件名', en: 'Process / part name', vi: 'Công đoạn / chi tiết' },
+    'mpick.act':     { zh: '目前實際人數', en: 'Current actual headcount', vi: 'Nhân lực hiện tại' },
+    'mpick.hclabel': { zh: '合計實際人數（這一版）',
+                       en: 'Total actual headcount (this version)',
+                       vi: 'Tổng nhân lực thực tế (phiên bản này)' },
+    'mpick.ok':      { zh: '確定', en: 'OK', vi: 'Xác nhận' },
+    'mpick.cancel':  { zh: '取消', en: 'Cancel', vi: 'Huỷ' },
     'st.mergemin':   { zh: '至少要選兩道才能合併（點序號選取）',
                        en: 'Select at least two rows to merge (click row numbers)',
                        vi: 'Cần chọn ít nhất hai dòng để gộp (bấm số dòng)' },

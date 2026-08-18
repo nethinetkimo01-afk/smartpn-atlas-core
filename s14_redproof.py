@@ -64,6 +64,34 @@ BREAK_D = (
     "    if(_acEl){   /* ★紅向:拿掉旗標 */")
 
 
+# ★★C-622 的紅向 —— ★工單 S7 逐字 5-3:「跳出【該分區所有工序】清單」
+#   ★弄壞法:★把清單的來源從【這一個分區那張表】換成【整頁所有分區的表】
+#   ⇒ ★別的分區那幾道會一起跑進清單裡(★正是「不得跨分區」要擋的形狀)。
+#   ★這個弄壞法同時證明兩件事:★① 5-3 那條判準真的在量東西;
+#     ★② 對照組(針車支流那 2 道)★不是擺著好看 —— ★它們一混進來就被抓到。
+BREAK_E = (
+    "  const tb = document.querySelector('table.zt[data-zone=\"'+cssq(z)+'\"]');"
+    + NL + "  if(!tb) return [];"
+    + NL + "  return [...tb.querySelectorAll('tbody tr[data-seq]:not([data-newrow])')].map(tr=>{",
+    "  const tb = document;   /* ★紅向:弄壞 C-622 的分區範圍 */"
+    + NL + "  return [...tb.querySelectorAll("
+    + "'table.zt[data-zone] tbody tr[data-seq]:not([data-newrow])')].map(tr=>{")
+
+# ★★C-623 的紅向 —— ★工單 S7 逐字 5-6:「分區小計 = 未入群各道 + 5(★群只算一次)」
+#   ★弄壞法:★把「合併群的合計人數加進分區小計」那一行停掉
+#   ⇒ ★回到修法之前的形狀:★那 5 個人整個不見,小計只剩未入群那一道。
+BREAK_F = (
+    "      if(!isNaN(v)&&v>=0){ zAc[z]=(zAc[z]||0)+v; segAc+=v; hasAc=true; }"
+    + NL + "    });"
+    + NL + "  });"
+    + NL + "  document.querySelectorAll('td[data-zone-th]')",
+    "      if(false){ zAc[z]=(zAc[z]||0)+v; segAc+=v; hasAc=true; }"
+    + "   /* ★紅向:弄壞 C-623 */"
+    + NL + "    });"
+    + NL + "  });"
+    + NL + "  document.querySelectorAll('td[data-zone-th]')")
+
+
 def run_act(tag, act):
     env = dict(os.environ, SIM7_DATE='20260818_RED_%s' % tag)
     r = subprocess.run([sys.executable, 's14_run.py', '--act', act, '--headless'],
@@ -112,6 +140,15 @@ def one(name, mark, want_red_step, target=None, act='2'):
 def main():
     print('★ie_model_edit.html sha256(修法在的時候) = %s' % sha(HTML))
     only = sys.argv[1] if len(sys.argv) > 1 else ''
+    if only == 'E':
+        e = one('C622', BREAK_E, '5-3', act='5')
+        f = one('C623', BREAK_F, '5-6', act='5')
+        print()
+        print('=' * 78)
+        print('★C-622「該分區所有工序 / 不得跨分區」紅向成立 = %s' % e)
+        print('★C-623「群的合計人數要進分區小計」紅向成立   = %s' % f)
+        print('★★兩條都成立 = %s' % (e and f))
+        return 0 if (e and f) else 1
     if only == 'D':
         d = one('S7_FLAG', BREAK_D, '5-2', act='5')
         print()
