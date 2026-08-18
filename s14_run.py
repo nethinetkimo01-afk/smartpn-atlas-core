@@ -3129,12 +3129,18 @@ def act26(br, rec):
     return s14_k8f.act26(br, rec)
 
 
+def act33(br, rec):
+    """★裁定 6「電腦針車 IF 照規格書作業」的 D1 真畫面 —— ★實作在 `s14_c660.py`。"""
+    import s14_c660
+    return s14_c660.act33(br, rec)
+
+
 ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
         '5': act5, '6': act6, '7': act7, '8': act8, '9': act9,
         '16': act16, '17': act17, '18': act18, '19': act19, '20': act20,
         '21': act21, '22': act22, '23': act23, '24': act24, '25': act25,
         '26': act26, '27': act27, '28': act28, '29': act29,
-        '30': act30, '31': act31, '32': act32}
+        '30': act30, '31': act31, '32': act32, '33': act33}
 
 
 def main():
