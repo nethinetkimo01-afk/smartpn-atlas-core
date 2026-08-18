@@ -242,13 +242,14 @@ def act29(br, rec):
             '★是【那時候一筆待審都沒有】⇒ ★那一格什麼都沒量到(★恆綠的第三種形狀);'
             '★修法:editor 真按送審(%s)做出 %d 筆 pending → 四個角色同一時點各看一次 ⇒ '
             'editor %d／manager %d／viewer %d／admin %d 顆;'
-            '★★★對照表當場比出來的【第一個真缺陷】:`#btn-submit-review` 這一列 '
-            'editor True／manager False／★★viewer **True**／admin True ⇒ '
-            '★★【唯讀帳號看得到「送審」鈕】(K10 逐字「viewer 只能看」;'
+            '★★★對照表當場比出來的【第一個真缺陷】:`#btn-submit-review` 這一列'
+            '(★★本輪實得,★★不是寫死的字串 —— ★C-657 抓到這三個字原本是寫死的:'
+            '★C-656 那輪它剛好與實得相同 ⇒ 看不出來,★而修好之後它還在印 True '
+            '⇒ ★報表會說「缺陷還在」而缺陷已經沒了):%s ⇒ '
+            '%s(K10 逐字「viewer 只能看」;'
             'F-013②/C-323「❌ = 看不到,不是點了被擋」⇒ 看得到就已經不對);'
             '★後端那一半也量完:viewer 直呼 `POST /review/submit` ⇒ HTTP %s、'
             '`ie_review` %d → %d ⇒ %s;'
-            '★★本段不修(K12 的交付是【對照表】)⇒ 下一段修;'
             '★★表上的【不對稱】共 %d 處(★這才是 K12 的產出):%s'
             % (N_BASE,
                {k: cell('editor', k) for k in ('可改節點', '#btn-save', '#stage-sel')},
@@ -260,6 +261,13 @@ def act29(br, rec):
                st_sub, n_pending,
                tbl['editor']['確認通過鈕(有待審)'], tbl['manager']['確認通過鈕(有待審)'],
                tbl['viewer']['確認通過鈕(有待審)'], tbl['admin']['確認通過鈕(有待審)'],
+               '／'.join('%s %s' % (r, tbl[r]['#btn-submit-review']) for r in ROLES),
+               ('★★【唯讀帳號看得到「送審」鈕】—— ★缺陷仍在'
+                if tbl['viewer']['#btn-submit-review'] else
+                '★★viewer = False ⇒ ★C-657 已修好(★C-656 那輪是 True);'
+                '★對照組 editor／admin 仍為 %s／%s ⇒ 功能沒被弄壞'
+                % (tbl['editor']['#btn-submit-review'],
+                   tbl['admin']['#btn-submit-review'])),
                st_v_sub, nrev0, nrev1,
                ('資料層沒被寫進去' if nrev1 == nrev0 else '★★資料層真的寫進去了'),
                len(asym), [a[0] for a in asym]))
@@ -328,10 +336,24 @@ def act29(br, rec):
         out.append('   %-20s %s' % (k, vals))
     out.append('')
     out.append('★★★對照表當場比出來的【第一個真缺陷】(★K12 的產出就是這種東西)')
-    out.append('   ★`#btn-submit-review` 這一列:editor True／manager False／'
-               '★★**viewer True**／admin True')
-    out.append('   ⇒ ★★【唯讀帳號 viewer 看得到「送審」鈕】。'
-               '★K10 逐字「viewer ★只能看」;')
+    # ★★D6(★C-657 這一輪抓到的,★量測工具自己的錯):★這三行原本是【寫死的字串】
+    #   「editor True／manager False／★viewer True／admin True」—— ★不管量到什麼都照印。
+    #   ★C-656 那一輪它剛好與實得相同 ⇒ ★沒人看得出來它是寫死的;
+    #   ★★C-657 修好之後 viewer 已經是 False,★而它★還在印 True
+    #     ⇒ ★★報表會說「缺陷還在」,而缺陷已經沒了 —— ★報表看起來是被測物有問題,
+    #       ★實際上是量測方法有問題(★09 鐵則第 7 的同一族)。
+    #   ⇒ ★改成【印 `tbl` 裡真的量到的值】。
+    _sr = {r: tbl[r]['#btn-submit-review'] for r in ROLES}
+    out.append('   ★`#btn-submit-review` 這一列(★本輪實得):'
+               + '／'.join('%s %s' % (r, _sr[r]) for r in ROLES))
+    _sr_bad = bool(_sr['viewer'])
+    out.append('   ⇒ %s'
+               % ('★★【唯讀帳號 viewer ★看得到「送審」鈕】—— ★缺陷仍在。'
+                  if _sr_bad else
+                  '★★viewer = **False** ⇒ ★★C-657 已修好(★C-656 那一輪是 True);'
+                  '★對照組 editor／admin 仍為 %s／%s ⇒ ★功能沒被弄壞。'
+                  % (_sr['editor'], _sr['admin']))
+               + '★K10 逐字「viewer ★只能看」;')
     out.append('     ★F-013②／C-323:「★❌ 的定義是【看不到】,★不是『點了被擋』」'
                '⇒ ★★看得到就已經不對,★與後端擋不擋無關')
     out.append('   ★★後端那一半也量完(★兩種壞法要分得出來):'

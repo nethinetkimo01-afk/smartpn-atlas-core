@@ -3093,6 +3093,12 @@ def act29(br, rec):
     return s14_k8i.act29(br, rec)
 
 
+def act30(br, rec):
+    '''★K10 補修(viewer 看不到送審鈕)—— ★實作在 `s14_k10a.py`。'''
+    import s14_k10a
+    return s14_k10a.act30(br, rec)
+
+
 def act28(br, rec):
     '''★角色 admin · K11(看得到什麼/按得動什麼/該擋的有沒有擋)—— ★實作在 `s14_k8h.py`。'''
     import s14_k8h
@@ -3115,7 +3121,8 @@ ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
         '5': act5, '6': act6, '7': act7, '8': act8, '9': act9,
         '16': act16, '17': act17, '18': act18, '19': act19, '20': act20,
         '21': act21, '22': act22, '23': act23, '24': act24, '25': act25,
-        '26': act26, '27': act27, '28': act28, '29': act29}
+        '26': act26, '27': act27, '28': act28, '29': act29,
+        '30': act30}
 
 
 def main():

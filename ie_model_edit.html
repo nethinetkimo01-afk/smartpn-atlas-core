@@ -568,7 +568,9 @@ function applyReviewUi(){
   //     而 `_require_editor`（送審那道閘）的白名單剛好也是 {admin, data_entry}
   //     —— 兩支閘的**集合相同但語意不同**，∴ 這裡跟著送審那一支的語意寫，
   //     哪天角色集分岔了，改的是這一行而不是去動 READONLY。
-  const canReview = !READONLY && !st.unknown;
+  //   ★★C-657:★再加一個 `ROLE_READY` —— ★「★角色還沒問到」與「★角色是唯讀」
+  //     ★是兩件不同的事,★而它們要的結果一樣(不給入口),★理由不一樣(見宣告處)。
+  const canReview = ROLE_READY && !READONLY && !st.unknown;
   const sb=$('btn-submit-review'), wb=$('btn-withdraw-review');
   // ★鎖定版不給送審／撤回：C-019「鎖定 ＝ 停止收新版」，∴ 連送審的入口都不給
   //   （後端也擋，兩層 —— 畫面藏起來是 F-013②，後端 409 是鐵律②）。
@@ -1384,6 +1386,23 @@ let READONLY=false;
 //     不改工序數字），而鎖定正是 manager 的職權 —— 兩個角色集**相反**。
 //     用一個旗標兼差兩件事，哪天其中一邊的角色集動了，另一邊會安靜地跟著錯。
 let CAN_LOCK=false;
+// ★★C-657:【★角色還沒問到之前 = ★未知】—— ★這一顆旗標治的是【時序】,不是角色集。
+//   ★★實得(C-656 對照表 → C-657 診斷欄):`#btn-submit-review` viewer = **True**,
+//     而同一輪 viewer 的 `READONLY` = **True** ⇒ ★角色判對了,★鈕還是看得到 ⇒ 不是角色集的錯。
+//   ★真因是【★兩件事湊在一起】:
+//     ① 開場的 `applyStaticText()` 是**同步**跑的,★在 `await api('/api/me')` **之前**
+//        —— ★那一刻 `READONLY` 還是宣告時的預設 `false`(＝「可編輯」),
+//        ★於是 `applyReviewUi()` 把送審鈕**顯示出來**。
+//     ② 之後本來會由 `load()` → `loadReviewState()` → `applyReviewUi()` 收回去,
+//        ★★而 viewer 的 `load()` **會拋**:C-640「唯讀帳號只看得到鎖定版」,
+//        ★這個 Model 沒有鎖定版 ⇒ `GET /api/model/<id>/ie` 回 **403**
+//        ⇒ ★走進 `load()` 的 `catch` ⇒ **`applyReviewUi()` 這一輩子不會再跑**
+//        ⇒ ★那顆鈕就**停在①顯示出來的樣子**(實得診斷:viewer `loadfail`=True)。
+//   ★∴ 修在【單一那一支】(D-42):★`applyReviewUi()` 多問一句「★角色問到了沒」——
+//     ★不是去 `applyStaticText()` 裡拿掉那一次呼叫(那只擋得住【現在這一條】路徑,
+//     ★下一個在 `/api/me` 之前呼叫 `applyReviewUi()` 的人會把它安靜地開回來)。
+//   ★方向刻意選 **fail-closed**:未知 ⇒ 不給入口。反過來(未知就先給)正是這個缺陷本身。
+let ROLE_READY=false;
 // ★★C-627（Jim 2026-08-18 裁定 #1，逐字）：「manager ★只看到 editor 送審的那一版，
 //   ★★版本下拉★不出現在 manager 畫面」。
 //   ★刻意**不**併進 CAN_LOCK：CAN_LOCK 是 {admin, manager}，而裁定講的是 manager 這一個角色
@@ -2676,6 +2695,10 @@ async function saveAll(){
     // 與後端 `_require_manager()` 互為鏡像（04 部閘 2）。
     CAN_LOCK = !!me.user && ['admin','manager'].includes(me.user.role);
     IS_MANAGER = !!me.user && me.user.role==='manager';   // ★C-627 裁定 #1
+    // ★★C-657:★到這一行才算【角色問到了】。★`/api/me` 拋的話**不設**(維持 false)
+    //   ⇒ 問不到角色 ＝ 不給送審入口(fail-closed);★然後補跑一次那支唯一的顯示規則。
+    ROLE_READY = true;
+    applyReviewUi();
     if(READONLY){
       $('btn-save').style.display='none';
       renderLegend();                       // ★唯讀那句話也在語言表裡（legend.readonly）
