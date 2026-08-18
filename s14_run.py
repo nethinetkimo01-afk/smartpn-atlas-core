@@ -3069,10 +3069,16 @@ def act22(br, rec):
     return s14_k8b.act22(br, rec)
 
 
+def act23(br, rec):
+    """★角色 editor · K8 第三段(E-9 合／E-10 解除)—— ★實作在 `s14_k8c.py`。"""
+    import s14_k8c
+    return s14_k8c.act23(br, rec)
+
+
 ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
         '5': act5, '6': act6, '7': act7, '8': act8, '9': act9,
         '16': act16, '17': act17, '18': act18, '19': act19, '20': act20,
-        '21': act21, '22': act22}
+        '21': act21, '22': act22, '23': act23}
 
 
 def main():
