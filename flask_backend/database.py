@@ -7097,6 +7097,28 @@ def model_save_ie_group(model_id, eolr, segment, zone, seqs, headcount,
     import json as _json
     conn = get_conn()
     try:
+        # ★★C-323（2026-08-18，S9-2 8-8 真畫面實得）：★這裡原本擋不到【畫面按下去的那個鎖】。
+        #   ★★兩份「鎖定」,★不是同一張表:
+        #     ① ★畫面那顆「設為鎖定版」→ `lock_model()` → `set_stage_approved()`
+        #        → 寫的是 ★**header 路的 `ie_stage.is_approved`**
+        #     ② ★本函式原本只呼叫 `_model_stage_locked(conn, st)`
+        #        → 查的是 ★**model 路的 `model_ie_stage.is_approved`**
+        #   ⇒ ★★兩張不同的表 ⇒ ★①鎖了、②查不到 ⇒ ★這道閘★從來沒有生效過。
+        #   ★★S9-2 8-8 真畫面實得(★三層驗,逐層都紅):
+        #     畫面層 lockbar=True、★合併鈕與解除鈕★仍然可見
+        #     API 層 直打 PATCH → ★**200**(期望 409)
+        #     ★資料層 ★回頭查 DB:headcount ★9.0 → **77.0** ⇒ ★★值真的被改了
+        #   ★★為什麼嚴重:★鎖定版 = 下游【編制表】的取數來源(F-062)——
+        #     ★改得動它 = ★整廠 MP 的來源可以被靜默改掉,★而畫面顯示它是鎖定版。
+        #   ★修法:★改用 `_model_frozen_error(model_id, conn)` —— ★與【改一格／整批存／
+        #     刪道／插道】四條寫入路★走同一道閘。該函式自己的註解逐字寫著:
+        #     「同一條規則有四份表述,★而漏掉一條是**安靜的**」——
+        #     ★★合併這三支就是★第五、六、七條路,★當時沒有一起折進來。
+        #   ★它同時擋【鎖定】與【待審中】(05 部 #13:四角色皆不可改),★兩種凍結一個入口。
+        _fz = _model_frozen_error(model_id, conn)
+        if _fz:
+            return _fz
+
         # ★`_model_stage_or_error()` 回的是 **(sid, err) 兩元組**,不是單值。
         #   ★第一版寫成單值 → `st` 是 tuple → 直接被綁進 SQL 參數,
         #     報「type 'tuple' is not supported」。★介面讀錯,不是功能壞。
@@ -7139,6 +7161,28 @@ def model_update_ie_group(model_id, group_id, eolr, headcount, user=''):
     """改某一版的合計人數。★群內各道的 `actual_operators` 一字不動（規格 8-5）。"""
     conn = get_conn()
     try:
+        # ★★C-323（2026-08-18，S9-2 8-8 真畫面實得）：★這裡原本擋不到【畫面按下去的那個鎖】。
+        #   ★★兩份「鎖定」,★不是同一張表:
+        #     ① ★畫面那顆「設為鎖定版」→ `lock_model()` → `set_stage_approved()`
+        #        → 寫的是 ★**header 路的 `ie_stage.is_approved`**
+        #     ② ★本函式原本只呼叫 `_model_stage_locked(conn, st)`
+        #        → 查的是 ★**model 路的 `model_ie_stage.is_approved`**
+        #   ⇒ ★★兩張不同的表 ⇒ ★①鎖了、②查不到 ⇒ ★這道閘★從來沒有生效過。
+        #   ★★S9-2 8-8 真畫面實得(★三層驗,逐層都紅):
+        #     畫面層 lockbar=True、★合併鈕與解除鈕★仍然可見
+        #     API 層 直打 PATCH → ★**200**(期望 409)
+        #     ★資料層 ★回頭查 DB:headcount ★9.0 → **77.0** ⇒ ★★值真的被改了
+        #   ★★為什麼嚴重:★鎖定版 = 下游【編制表】的取數來源(F-062)——
+        #     ★改得動它 = ★整廠 MP 的來源可以被靜默改掉,★而畫面顯示它是鎖定版。
+        #   ★修法:★改用 `_model_frozen_error(model_id, conn)` —— ★與【改一格／整批存／
+        #     刪道／插道】四條寫入路★走同一道閘。該函式自己的註解逐字寫著:
+        #     「同一條規則有四份表述,★而漏掉一條是**安靜的**」——
+        #     ★★合併這三支就是★第五、六、七條路,★當時沒有一起折進來。
+        #   ★它同時擋【鎖定】與【待審中】(05 部 #13:四角色皆不可改),★兩種凍結一個入口。
+        _fz = _model_frozen_error(model_id, conn)
+        if _fz:
+            return _fz
+
         row = conn.execute(
             'SELECT stage_id FROM model_ie_process_group WHERE id=? AND model_id=?',
             (group_id, model_id)).fetchone()
@@ -7172,6 +7216,28 @@ def model_delete_ie_group(model_id, group_id, user=''):
     """解除合併:兩張表都刪。★各道原 `actual_operators` 一字不動（規格 8-9）。"""
     conn = get_conn()
     try:
+        # ★★C-323（2026-08-18，S9-2 8-8 真畫面實得）：★這裡原本擋不到【畫面按下去的那個鎖】。
+        #   ★★兩份「鎖定」,★不是同一張表:
+        #     ① ★畫面那顆「設為鎖定版」→ `lock_model()` → `set_stage_approved()`
+        #        → 寫的是 ★**header 路的 `ie_stage.is_approved`**
+        #     ② ★本函式原本只呼叫 `_model_stage_locked(conn, st)`
+        #        → 查的是 ★**model 路的 `model_ie_stage.is_approved`**
+        #   ⇒ ★★兩張不同的表 ⇒ ★①鎖了、②查不到 ⇒ ★這道閘★從來沒有生效過。
+        #   ★★S9-2 8-8 真畫面實得(★三層驗,逐層都紅):
+        #     畫面層 lockbar=True、★合併鈕與解除鈕★仍然可見
+        #     API 層 直打 PATCH → ★**200**(期望 409)
+        #     ★資料層 ★回頭查 DB:headcount ★9.0 → **77.0** ⇒ ★★值真的被改了
+        #   ★★為什麼嚴重:★鎖定版 = 下游【編制表】的取數來源(F-062)——
+        #     ★改得動它 = ★整廠 MP 的來源可以被靜默改掉,★而畫面顯示它是鎖定版。
+        #   ★修法:★改用 `_model_frozen_error(model_id, conn)` —— ★與【改一格／整批存／
+        #     刪道／插道】四條寫入路★走同一道閘。該函式自己的註解逐字寫著:
+        #     「同一條規則有四份表述,★而漏掉一條是**安靜的**」——
+        #     ★★合併這三支就是★第五、六、七條路,★當時沒有一起折進來。
+        #   ★它同時擋【鎖定】與【待審中】(05 部 #13:四角色皆不可改),★兩種凍結一個入口。
+        _fz = _model_frozen_error(model_id, conn)
+        if _fz:
+            return _fz
+
         row = conn.execute(
             'SELECT stage_id FROM model_ie_process_group WHERE id=? AND model_id=?',
             (group_id, model_id)).fetchone()

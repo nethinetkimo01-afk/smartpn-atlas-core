@@ -1099,7 +1099,14 @@ function zoneTable(z){
   //     （「合併至少要兩道」），前端只是先講清楚，★兩層都要有（15-6：不靠前端擋）。
   const _msel = [...MERGE_SEL].filter(k=>k.split('|')[0]===z.zone)
                               .map(k=>+k.split('|')[1]).sort((a,b)=>a-b);
-  const mergeBtn = '<button type="button" class="btn-merge" data-merge="'+zi+'"'+
+  // ★★C-323（2026-08-18，S9-2 8-8 實得）：★鎖定／待審／唯讀／未分派時★不畫這兩顆鈕。
+  //   ★★依驗收三判準①(00_START_HERE 六節):「★**❌ 的定義是【看不到】,★不是點了被擋**」。
+  //   ★實得:鎖定版上 `lockbar=True`,★而合併鈕與解除鈕★仍然可見(★可以按下去)。
+  //   ★下面那格「合計人數」早就有 `_hcDis` 擋(disabled),★而兩顆鈕★漏了 ——
+  //     ⇒ ★同一組條件、★三個入口,★只做了一個(D-42「同一條規則多份表述」的同一種病)。
+  //   ★後端那道閘同輪也補了(C-323 的 `_model_frozen_error`)⇒ ★兩層都關,★缺一不可。
+  const _mDis = (READONLY||LOCKED||PENDING||UNASSIGNED);
+  const mergeBtn = _mDis ? '' : '<button type="button" class="btn-merge" data-merge="'+zi+'"'+
       ' title="'+esc(AtlasI18n.t('tip.merge'))+'"'+
       ' onclick="event.stopPropagation();mergeSelected(\''+esc(z.zone)+'\')"'+
       ' style="margin-left:6px;font-size:11px;padding:1px 6px;border:1px solid #b7c4e0;'+
@@ -1128,12 +1135,12 @@ function zoneTable(z){
       'if(event.key===\'Escape\'){this.value=this.defaultValue;this.blur();}"'+
       _hcDis+'>'+
       esc(AtlasI18n.t('zone.grouppost'))+
-      '<button type="button" class="btn-unmerge" data-unmerge="'+g.id+'"'+
+      (_mDis ? '' : '<button type="button" class="btn-unmerge" data-unmerge="'+g.id+'"'+
       ' title="'+esc(AtlasI18n.t('tip.unmerge'))+'"'+
       ' onclick="event.stopPropagation();unmergeGroup('+g.id+')"'+
       ' style="margin-left:4px;font-size:11px;padding:0 4px;border:1px solid #f5a3a3;'+
       'border-radius:3px;background:#fff1f1;cursor:pointer">'+
-      esc(AtlasI18n.t('btn.unmerge'))+'</button></span>').join('');
+      esc(AtlasI18n.t('btn.unmerge'))+'</button>')+'</span>').join('');
   const info=(posts.length? (AtlasI18n.t('zone.posts')+posts.map(p=>postLabelHtml(p)).join('｜')+addPostBtn)
                           : AtlasI18n.t('zone.noposts'))+
     mergeBtn + groupsHtml +

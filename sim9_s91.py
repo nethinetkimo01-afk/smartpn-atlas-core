@@ -71,6 +71,28 @@ def sha_of(path):
     return hashlib.sha256(open(path, 'rb').read()).hexdigest()
 
 
+def _cell_took(row, cls, want):
+    """★那一格真的收到值了嗎(★讀 input.value,★只讀不寫)。
+
+    ★比法:★去掉前後空白後比【數值】—— 畫面會把 `4` 顯示成 `4`、`190` 顯示成 `190`,
+      ★但使用者打的是字串,∴ 數值比才不會被格式差異騙過去。
+    ★讀不到那一格 → 回 False(★當成沒進去,★不放寬)。
+    """
+    try:
+        loc = row.locator('input.%s' % cls.replace('/', chr(92) + '/'))
+        if not loc.count():
+            return False
+        got = (loc.first.input_value() or '').strip()
+    except Exception:
+        return False
+    if got == '':
+        return False
+    try:
+        return abs(float(got) - float(want)) < 1e-9
+    except (TypeError, ValueError):
+        return got == str(want).strip()
+
+
 def zone_row_i(pg, zone, i):
     """★讀該分區【第 i 個資料列】的全部格子(class → value)。★只讀不寫。
 
@@ -146,7 +168,21 @@ def run(pg, mid, REC, ACT='S9-1'):
                         cls += pk
                     else:
                         cls = A2.src_cls(key)
-                    if A2.type_into(pg, row, cls, v):
+                    # ★★C-324(2026-08-18):★打完【讀回那一格】確認真的進去了,★沒進去重打一次。
+                    #   ★★為什麼要有這一步(★實得,★不是預防性寫法):
+                    #     同一支腳本連跑六趟,★其中一趟 `電腦針車 第2列` 的換線芯★沒進去
+                    #     ⇒ 正常/標準/理論三欄變「—」⇒ ★S9-1 差異 0 → 6,
+                    #     ★而且它連帶讓第五幕 5-1 送審失敗(必填檢查指名那一格)⇒ ★5-1~5-4 全紅。
+                    #   ★★根因是【時點】不是【功能】:`type_into` 打完按 Tab 等 **90ms**、
+                    #     `save` 等 **1800ms** —— ★都是【固定 sleep】。
+                    #     ★F-149／SKILL D5 逐字:「★不得用固定 sleep —— 固定 sleep 在快的機器上
+                    #     會提早拍」。★這裡是同一條的另一面:提早【打下一格】。
+                    #   ★修法:★不改產品碼(★它沒壞)——★改量測工具,★讓它【自己確認】。
+                    #   ★★重打一次仍失敗才記【打不進】—— ★那才是真的打不進去。
+                    okc = A2.type_into(pg, row, cls, v)
+                    if okc and not _cell_took(row, cls, v):
+                        okc = A2.type_into(pg, row, cls, v)     # ★重打一次
+                    if okc and _cell_took(row, cls, v):
                         ok_cells.append(cls)
                         filled_cells += 1
                     else:
