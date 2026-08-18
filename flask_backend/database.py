@@ -659,9 +659,17 @@ def get_header_id_by_group(group_id):
 
 # ── IE Review Workflow ───────────────────────────────────────────────────────
 
-def submit_ie_review(header_id, stage_id, submitted_by):
+def submit_ie_review(header_id, stage_id, submitted_by, stage_name=None):
     """編輯員送審：把該鞋型的指定版本送審 → 建 ie_review status=pending。
-    同鞋型已有 pending → 擋（一次一筆）。送審審核與鎖定版(is_approved)無關、不動它。"""
+    同鞋型已有 pending → 擋（一次一筆）。送審審核與鎖定版(is_approved)無關、不動它。
+
+    ★★C-629(S12 四欄:時間／誰／動作／**版本名稱**):★`stage_name` 可由呼叫端直接給。
+      ★為什麼要多這個參數:★Model 版 IE 的版本在 `model_ie_stage`(下拉框那一份),
+        ★而本函式原本只認 header 路的 `ie_stage` ⇒ ★Model 送審一律 stage_id=None
+        ⇒ ★審核記錄的【版本】欄實得印出「**#**」(2026-08-18 幕 7 實得)。
+      ★★不把 model_ie_stage 的 id 塞進 `stage_id`:★那一欄的語意是 header 路的版本,
+        ★塞進去之後同一欄會有兩種 id,★而讀的人分不出來(D-42 兩份判準同型)。
+        ★∴ 只補【名稱】—— ★S12 要的就是名稱。"""
     conn = get_conn()
     try:
         existing = conn.execute(
@@ -669,8 +677,8 @@ def submit_ie_review(header_id, stage_id, submitted_by):
         ).fetchone()
         if existing:
             return {'ok': False, 'error': '已有待審核的送審記錄，請先撤回或等待審核結果'}
-        sname = None
-        if stage_id:
+        sname = stage_name
+        if sname is None and stage_id:
             srow = conn.execute('SELECT stage_name FROM ie_stage WHERE id=?', (stage_id,)).fetchone()
             sname = srow['stage_name'] if srow else None
         rid = conn.execute(
@@ -759,6 +767,62 @@ def reject_review(review_id, reviewer, reason):
         return {'ok': False, 'error': str(e)}
     finally:
         conn.close()
+
+def unapprove_review(review_id, reviewer=''):
+    """★★反審核（Jim 2026-08-18 口述 S12）：manager 從【已審核的明細】把通過收回。
+
+    ★**不重造**：「把通過收回」這件事本身走既有的 `unlock_model()` ——
+      它同時清 `model_ie_stage_approved`（★下拉框的綠字讀的就是那張表）、
+      解掉各 header 的鎖定、並把還掛著的 pending 收成 withdrawn。
+      系統裡只有一種「把通過收回」，不另發明第二種。
+    ★本函式只多做一件既有函式沒有的事：★**在審核記錄裡多留一列**
+      （時間／誰／反審核／版本名稱，S12 四欄）—— 不留的話「誰在什麼時候
+      把哪一版收回」在帳上不存在，而 S12 寫明這關係到未來責任的追查。
+    ★留法是 **INSERT 一列**，不是把原本那一列改掉：原本那一列是「通過」這件事
+      發生過的證據，改掉它等於改帳（與 `_close_pending_reviews` 只動 pending 同一個方向）。
+    ★狀態機：`model_review_state()` 逐 header 取最新那一筆 ——
+      最新變成 `unapproved` ⇒ 不是 pending／rejected／approved ⇒ 回到 **draft**
+      ＝ 工單 7-6 的「回到可指派的狀況」。
+    """
+    conn = get_conn()
+    try:
+        r = conn.execute(
+            'SELECT id, header_id, stage_id, stage_name, status, submitted_by,'
+            ' submitted_at FROM ie_review WHERE id=?', (review_id,)).fetchone()
+        if not r:
+            return {'ok': False, 'error': '送審記錄不存在'}
+        if r['status'] != 'approved':
+            return {'ok': False,
+                    'error': '只有「已通過」的那一筆能反審核（這一筆是「%s」）' % r['status']}
+        row = dict(r)
+        mrow = conn.execute(
+            'SELECT DISTINCT model_id FROM ob_articles'
+            ' WHERE header_id=? AND model_id IS NOT NULL', (row['header_id'],)).fetchone()
+        model_id = mrow[0] if mrow else None
+    finally:
+        conn.close()
+    if not model_id:
+        return {'ok': False, 'error': '這一筆送審記錄找不到對應的 Model'}
+    res = unlock_model(model_id, user=reviewer)
+    if not res.get('ok'):
+        return res
+    conn = get_conn()
+    try:
+        cur = conn.execute(
+            "INSERT INTO ie_review (header_id, stage_id, stage_name, status,"
+            " submitted_by, submitted_at, reviewed_by, reviewed_at)"
+            " VALUES (?,?,?,'unapproved',?,?,?,datetime('now'))",
+            (row['header_id'], row['stage_id'], row['stage_name'],
+             row['submitted_by'], row['submitted_at'], reviewer or ''))
+        conn.commit()
+        new_id = cur.lastrowid
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+    return {'ok': True, 'model_id': model_id, 'review_id': review_id,
+            'unapproved_review_id': new_id, 'unlocked': res.get('count', 0)}
+
 
 # ── IE Stage Approval / 鎖定版 (Step 2) ───────────────────────────────────────
 
@@ -1870,13 +1934,25 @@ def submit_model_review(model_id, username=''):
                        'notice_key': 'note.incomplete',
                        'notice_args': {'cells': head + more, 'n': len(miss)}}
         hids = _model_header_ids(conn, model_id)
+        # ★★C-629:★送出去的是【下拉框上那一版】—— ★審核記錄要記得它叫什麼名字
+        #   (S12 四欄:時間／誰／動作／★版本名稱)。★沒有名字的話,審核歷史的【版本】欄
+        #   ★印出來是「#」,★而「哪一版被通過」正是責任追查要問的第一件事。
+        _sname = None
+        try:
+            _sid = _model_active_stage(conn, model_id)
+            if _sid:
+                _sr = conn.execute('SELECT stage_name FROM model_ie_stage WHERE id=?',
+                                   (_sid,)).fetchone()
+                _sname = (_sr['stage_name'] if _sr else None) or None
+        except Exception:
+            _sname = None
     finally:
         conn.close()
     if not hids:
         return {'ok': False, 'error': '這個 Model 底下還沒有 ART／IE 表，沒有東西可送審'}
     done, errs = [], []
     for hid in hids:
-        r = submit_ie_review(hid, None, username)
+        r = submit_ie_review(hid, None, username, stage_name=_sname)
         (done if r.get('ok') else errs).append(hid)
     if errs:
         return {'ok': False, 'error': '部分 header 送審失敗：%s' % errs,
@@ -5899,12 +5975,37 @@ def list_ie_models(eolrs=(60, 120)):
         #   ★∴ 列表頁不能再用「列自己的 eolr」分組 —— ★那個欄現在恆為 0。
         #   ★改法:★本尊列撈一次,★對每一個 EOLR 版本【各套一次那一版的實際人數】。
         #   ★理論人數與 IE 秒本來就只跟【除數】有關,∴ 同一批列算兩次即可。
-        _base_rows = [dict(r) for r in
-                      conn.execute('SELECT %s FROM model_ie_process WHERE %s'
-                                   % (MIP_ROLLUP_SELECT, _model_eff_stage_clause()))]
-        _all_ids = [r['id'] for r in _base_rows if r.get('id') is not None]
+        # ★★C-628(S12 逐字,Jim 2026-08-18):★★IE 總表【只顯示審核通過的版本】的數字;
+        #   ★沒有審核版本的 Model → ★三欄★空白。
+        #   ★★先前這裡走的是 `_model_eff_stage_clause()`(有效版本 = 通過版優先,
+        #     ★否則最新那一版)⇒ ★**沒送審過的草稿數字照樣出現在總表上**。
+        #     ★實得(2026-08-18 幕 7):editor 填完 5 道、★還沒送審,總表就有 2.2/4.4;
+        #     ★manager 按反審核之後,那兩個數字★一格都沒變 —— ★因為它們本來就不是
+        #     「通過版的數字」。⇒ ★總表在說一件它證明不了的事(哪些數字是被審過的)。
+        #   ★★改成【只認 `model_ie_stage_approved`】:那張表 UNIQUE(model_id, eolr),
+        #     ★通過寫進去、反審核刪掉 —— ★總表跟著它走,★不再有第二份判準。
+        #   ★★相關子查詢帶 `eolr` 參數:通過版是【每個 EOLR 各一個】(60 一個、120 一個),
+        #     ★∴ 每個 EOLR 各撈一次自己那一版,★不能共用同一批列。
+        _has_appr = bool(conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='model_ie_stage_approved'").fetchone())
+        _appr_clause = ("model_ie_process.stage_id = (SELECT a.stage_id FROM"
+                        " model_ie_stage_approved a"
+                        " WHERE a.model_id = model_ie_process.model_id AND a.eolr = ?)")
         grp = {}
         for e_ in eolrs:
+            # ★舊庫沒有這張表(migration 還沒跑)→ ★退回舊口徑,★不是整張總表變空白
+            #   （與 `_model_pending_error` 對舊庫 fail-open 同一個方向：
+            #     讓一個舊庫整片顯示不出來，比顯示得寬鬆更糟）。
+            if _has_appr:
+                _base_rows = [dict(r) for r in conn.execute(
+                    'SELECT %s FROM model_ie_process WHERE %s'
+                    % (MIP_ROLLUP_SELECT, _appr_clause), (int(e_),))]
+            else:
+                _base_rows = [dict(r) for r in conn.execute(
+                    'SELECT %s FROM model_ie_process WHERE %s'
+                    % (MIP_ROLLUP_SELECT, _model_eff_stage_clause()))]
+            _all_ids = [r['id'] for r in _base_rows if r.get('id') is not None]
             _am = row_actual_map(conn, _all_ids, e_)
             _pm = post_actual_map(conn, _all_ids, e_)
             for r in _base_rows:

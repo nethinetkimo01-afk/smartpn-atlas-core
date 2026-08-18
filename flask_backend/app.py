@@ -3370,6 +3370,17 @@ def ie_review_approve(review_id):
     u = _auth_user()
     return jsonify(db.approve_review(review_id, u['username']))
 
+@app.route('/api/ie/review/<int:review_id>/unapprove', methods=['POST'])
+def ie_review_unapprove(review_id):
+    """★反審核（S12：manager 從【已審核的明細】找出來按反審核）。**manager 專屬**（F-016）。
+
+    ★與通過／駁回同一道閘 `_require_manager()` —— 收回通過的職權不比通過小。
+    """
+    err = _require_manager()
+    if err: return err
+    u = _auth_user()
+    return _ie_write_result(db.unapprove_review(review_id, (u or {}).get('username', '')))
+
 @app.route('/api/ie/review/<int:review_id>/reject', methods=['POST'])
 def ie_review_reject(review_id):
     err = _require_manager()

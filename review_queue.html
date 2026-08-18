@@ -56,7 +56,7 @@ table.hist td{padding:6px 9px;border-bottom:1px solid #eef1f7;vertical-align:top
 <script>
 let ME = null;
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-const stName = {pending:'待審', approved:'已通過', rejected:'已駁回', withdrawn:'已撤回'};
+const stName = {pending:'待審', approved:'已通過', rejected:'已駁回', withdrawn:'已撤回', unapproved:'反審核'};
 
 async function init(){
   try{ const r = await fetch('/api/me'); const d = await r.json(); ME = d.ok ? d.user : null; }catch{}
@@ -102,7 +102,7 @@ async function loadHistory(){
   if(!rows.length){ p.innerHTML='<div class="empty">尚無任何送審記錄</div>'; return; }
   p.innerHTML = `<table class="hist"><thead><tr>
       <th>鞋型 / ART</th><th>版本</th><th>送審人</th><th>送審時間</th>
-      <th>結果</th><th>審核人</th><th>審核時間</th><th>駁回原因</th></tr></thead><tbody>` +
+      <th>結果</th><th>審核人</th><th>審核時間</th><th>駁回原因</th><th>動作</th></tr></thead><tbody>` +
     rows.map(r=>`<tr>
       <td>${esc(r.model_name||'(已刪)')}<div class="sub" style="font-size:11px;color:#889">${esc(r.art||'')}</div></td>
       <td>${esc(r.stage_name||('#'+(r.stage_id??'')))}</td>
@@ -112,10 +112,27 @@ async function loadHistory(){
       <td>${esc(r.reviewed_by||'—')}</td>
       <td>${esc(r.reviewed_at||'—')}</td>
       <td>${esc(r.reject_reason||'')}</td>
+      <td>${r.status==='approved'
+            ? `<button class="b-no" id="btn-unapprove-${r.id}" onclick="unapprove(${r.id})">反審核</button>`
+            : ''}</td>
     </tr>`).join('') + '</tbody></table>';
 }
 
 function viewIE(hid){ window.open('/ie/'+hid+'/detail', '_blank'); }
+
+// ★★C-626：★反審核（S12：manager 從【已審核的明細】找出來按反審核 → 回到可指派）。
+//   ★後端 `unapprove_review()` 靠的是既有的 `unlock_model()`（它會清掉通過版）——
+//     缺的一直是**這個入口**。2026-08-18 實得：三個畫面找「反審核」命中 0，而後端函式在
+//     ⇒ 使用者做不到（09_失敗紀錄第 21 次同型：後端有、前端沒有入口）。
+async function unapprove(id){
+  if(!await AtlasDialog.confirm({
+        title:'反審核',
+        message:'把這一版的「通過」收回？收回後這個 Model 回到可指派、可再編輯的狀態。',
+        okText:'反審核', danger:true})) return;
+  const j = await (await fetch(`/api/ie/review/${id}/unapprove`, {method:'POST'})).json();
+  if(!j.ok){ await AtlasDialog.alert({title:'反審核失敗', message:String(j.error||'（後端未回傳原因）')}); return; }
+  await Promise.all([loadQueue(), loadHistory()]);
+}
 
 async function approve(id){
   if(!await AtlasDialog.confirm({

@@ -1614,7 +1614,7 @@ def act6(br, rec):
 
 
 def act7(br, rec):
-    """★幕 7 · 審核 → 反審核 → 同版本再送審（★Jim 指名要測）。★本輪【只量不改】。"""
+    """★幕 7 · 審核 → 反審核 → 同版本再送審（★Jim 指名要測）。★本段跑到 7-7。"""
     import s3_verify as S3
     import sim7_act1 as A1
     A1.REC = rec
@@ -1683,6 +1683,25 @@ def act7(br, rec):
     out.append('★按下去之後 `ie_review` 狀態分佈 = %s ⇒ ★pending = %d(★要 > 0)' % (st_q, pend))
     out.append('```')
 
+    # ── ★7-4/7-7 的【基準】:★通過之前先量一次 IE 總表(★D4:基準不為 0/空才算驗過)──
+    #   ★★上一圈把「7-4 出現數字」判過,★而那時的基準是【幕 1 的空表】——
+    #     ★空表本來就沒有數字 ⇒ ★那一版的判準證明不了「數字是因為【通過】才出現的」。
+    #   ★這裡把基準改成:★資料已經填好(5 道)、★只差【還沒通過】。
+    LIST_JS = ("() => Array.from(document.querySelectorAll('tr.mrow')).map(tr => ({"
+               " model: tr.getAttribute('data-model'), eolr: tr.getAttribute('data-eolr'),"
+               " mp: Array.from(tr.querySelectorAll('td.mp')).map("
+               "      td => (td.innerText||'').trim())}))")
+    pg.goto('%s/ie-list' % E.BASE, wait_until='networkidle')
+    pg.wait_for_selector('tr.mrow', timeout=15000)
+    mp_before = [r for r in pg.evaluate(LIST_JS) if str(r['model']) == str(mid)]
+    E.shot(pg, 'S14_7-4基準_IE總表_通過之前')
+    num_before = [r for r in mp_before if any(x not in ('', '—') for x in r['mp'])]
+    out.append('\n### ★7-4／7-7 的【基準】· ★通過之前的 IE 總表\n```')
+    out.append('★這個 Model 的列:%s' % (mp_before,))
+    out.append('★★有數字的列 = **%d**(★資料已經填好 5 道,★只差還沒通過)' % len(num_before))
+    out.append('```')
+    open_edit()
+
     # ── 7-2 ★manager 通過 → ★V1 在下拉框變綠字 ────────────────────────────
     cm = br.new_context(viewport={'width': 1900, 'height': 1000})
     pm = cm.new_page()
@@ -1692,9 +1711,12 @@ def act7(br, rec):
     pm.wait_for_timeout(1200)
     # ★★工單逐字:manager【不該看到】版本下拉框 —— ★這一條在這裡順手量(★不改)
     mgr_sel = stage_sel(pm)
+    # ★★D2 ①:「❌」的定義是【看不到】⇒ ★只數【看得見的】可改節點
+    #   (★藏起來的 node 還在 DOM 裡 —— 數它會把「藏好了」誤報成「沒藏」)。
     mgr_edit = pm.evaluate(
         "() => Array.from(document.querySelectorAll("
-        "'input:not([disabled]):not([readonly]), select:not([disabled])')).length")
+        "'input:not([disabled]):not([readonly]), select:not([disabled])'))"
+        " .filter(x => x.offsetParent !== null).length")
     apr = pm.evaluate("() => {const b = document.getElementById('btn-approve-stage');"
                       " return {exists: !!b, visible: !!(b && b.offsetParent !== null)};}")
     if apr['visible']:
@@ -1723,14 +1745,16 @@ def act7(br, rec):
                    % (o['v'], o['t'], o['approved'], o['color']))
     out.append('★★綠字那一版 = %s(★#0a7d2b = 綠)' % (green and green[0]['v']))
     out.append('```')
-    out.append('\n### ★順手量(★工單逐字:manager【不該看到】版本下拉框與編輯 IE 的入口)\n```')
+    out.append('\n### ★★C-627 · manager【不該看到】版本下拉框(★裁定 #1)\n```')
     out.append('★manager 在 /ie-edit 上:★版本下拉 visible = %s、選項 %d 個'
                % (mgr_sel and mgr_sel['visible'],
                   len(mgr_sel['opts']) if mgr_sel else 0))
     out.append('★manager 在 /ie-edit 上:★可改節點(input/select 未 disabled)= %d 個' % mgr_edit)
     out.append('★★Jim 2026-08-18 裁定 #1 逐字:「manager 只看到 editor 送審的那一版,')
-    out.append('   ★版本下拉不出現在 manager 畫面」⇒ ★上面兩個數字都要是 0/False。')
-    out.append('★★本輪【只量不改】—— ★實得記在這裡,★修在下一段。')
+    out.append('   ★版本下拉不出現在 manager 畫面」⇒ ★兩個數字都要是 0/False。')
+    out.append('★★上一圈(修之前)實得:★visible = True、★選項 1 個、★可改節點 1 個。')
+    out.append('★★D2 對照組:★同一顆下拉在 editor 端★仍然看得到(★見 7-2 的逐項)——')
+    out.append('   ★∴ 這不是「整頁都沒有下拉」,★是【只有 manager 這一邊沒有】。')
     out.append('```')
 
     # ── 7-3 ★審核記錄多一列:時間 / 誰 / 通過 / V1 ─────────────────────────
@@ -1746,17 +1770,25 @@ def act7(br, rec):
     hist_rows = pm.evaluate("() => document.querySelectorAll('#panel-hist tbody tr').length")
     E.shot(pm, 'S14_7-3_審核歷史')
     db_hist = E.qdb("SELECT status, COUNT(*) FROM ie_review GROUP BY status")
-    ok73 = (hist_rows > 0 and '通過' in hist_txt)
+    # ★★C-629:★S12 四欄之一是【版本名稱】—— ★把它當判準量,★不只印出來。
+    #   ★修之前實得:版本欄印「#」(stage_name 是 NULL)⇒ 「哪一版被通過」記不下來。
+    ver_cell = pm.evaluate(
+        "() => {const tr = document.querySelector('#panel-hist tbody tr');"
+        " return tr ? (tr.querySelectorAll('td')[1].innerText||'').trim() : null;}")
+    ok73 = (hist_rows > 0 and '通過' in hist_txt
+            and bool(ver_cell) and not ver_cell.startswith('#'))
     rec.add('幕7', '7-3', '過' if ok73 else '不過',
-            '審核歷史列數 %d;內文含「通過」= %s;DB ie_review 狀態分佈 %s;'
-            'HTTP %s' % (hist_rows, '通過' in hist_txt, db_hist,
-                         ph.status if ph else None))
+            '審核歷史列數 %d;內文含「通過」= %s;★版本欄實得「%s」(★不得是 #);'
+            'DB ie_review 狀態分佈 %s;HTTP %s'
+            % (hist_rows, '通過' in hist_txt, ver_cell, db_hist,
+               ph.status if ph else None))
     out.append('\n### 7-3 ★審核記錄多一列:★時間 / 誰 / 通過 / V1\n```')
     out.append('★入口:`/ie/reviews` → 分頁【審核歷史】')
     out.append('★歷史列數 = %d;★DB `ie_review` 狀態分佈 = %s' % (hist_rows, db_hist))
     out.append('★歷史面板文字(前 400 字):')
     out.append('   %s' % (hist_txt[:400].replace('\n', ' / ')))
-    out.append('★★工單要的四件:時間 / 誰 / 通過 / ★哪一版 —— ★逐件對照見上面那段文字。')
+    out.append('★★工單要的四件:時間 / 誰 / 通過 / ★哪一版')
+    out.append('★★【哪一版】那一欄實得 = 「%s」(★C-629 修之前是「#」= 記不下來)' % ver_cell)
     out.append('```')
 
     # ── 7-4 ★IE 總表:★該 Model 那一列的三欄★出現數字 ─────────────────────
@@ -1772,9 +1804,11 @@ def act7(br, rec):
     mp_after = [r for r in all_rows if str(r["model"]) == str(mid)]
     E.shot(pm, 'S14_7-4_IE總表_通過後')
     has_num = [r for r in mp_after if any(x not in ('', '—') for x in r['mp'])]
-    ok74 = bool(has_num)
+    ok74 = (bool(has_num) and not num_before)
     rec.add('幕7', '7-4', '過' if ok74 else '不過',
-            'IE 總表 mrow 共 %d 列(★工具先驗:抓得到列);該 Model(id=%s)的列 %s ⇒ 有數字的列 %d' % (len(all_rows), mid, mp_after, len(has_num)))
+            'IE 總表 mrow 共 %d 列(★工具先驗:抓得到列);該 Model(id=%s)的列 %s ⇒ '
+            '有數字的列 %d;★基準(通過之前,資料已填好)有數字的列 %d'
+            % (len(all_rows), mid, mp_after, len(has_num), len(num_before)))
     out.append('\n### 7-4 ★IE 總表:★該 Model 那一列的三欄★出現數字\n```')
     out.append('★★D6 工具先驗:★整張表 `tr.mrow` 共 **%d** 列(★抓得到列,★不是選擇器壞了)'
                % len(all_rows))
@@ -1783,82 +1817,178 @@ def act7(br, rec):
     out.append('★該 Model(model_id = %s)的列:' % mid)
     for r in mp_after:
         out.append('   EOLR %s　三欄 = %s' % (r['eolr'], r['mp']))
-    out.append('★★有數字的列 = %d(★通過之前 1-3 量到的是全部「—」)' % len(has_num))
+    out.append('★★有數字的列 = %d(★★基準:★同一份資料在【通過之前】有數字的列 = %d)'
+               % (len(has_num), len(num_before)))
+    out.append('★★∴ 這一步量到的是【通過】造成的差,★不是【有沒有資料】造成的差。')
     out.append('```')
 
-    # ── 7-5 ★★manager 從【已審核的明細】找出 V1 → ★按反審核 ────────────────
-    #   ★本輪【只量不改】:★先量【入口在不在】—— ★節點數,★不是「點了會不會錯」。
+    # ── 7-5 ★★manager 從【已審核的明細】找出 V1 → ★按反審核 ─────────────────
+    #   ★C-626 補了入口之後,★這一段從【只量入口】改成【真的按下去】。
+    #   ★量法不變:★先數【看得見的可點節點】裡命中「反審核」幾個(D2 ①:看不看得到),
+    #     ★再按 —— ★兩件事分開記,★免得「按成功了」把「入口在不在」蓋過去。
+    HIT_JS = ("() => {const all = Array.from(document.querySelectorAll("
+              "'button, a, [role=button], [onclick]'));"
+              " const vis = all.filter(x => x.offsetParent !== null);"
+              " const hit = vis.filter(x => /反審核|取消審核|撤銷通過|unapprove/i"
+              "   .test((x.innerText||'') + ' ' + (x.id||'') + ' '"
+              "          + (x.getAttribute('onclick')||'')));"
+              " return {vis: vis.length, hit: hit.length,"
+              "         txt: hit.map(x => (x.innerText||'').trim() || x.id)};}")
+
+    def goto_hist(page):
+        page.goto(E.BASE + '/ie/reviews', wait_until='networkidle')
+        page.wait_for_timeout(900)
+        try:
+            page.locator('#tab-hist').first.click()
+            page.wait_for_timeout(1000)
+        except Exception:
+            pass
+
     ent = {}
     for name, url in (('審核歷史', '/ie/reviews'), ('IE 總表', '/ie-list'),
                       ('編輯頁', '/ie-edit?model_id=%s&eolr=120' % mid)):
-        pm.goto(E.BASE + url, wait_until='networkidle')
-        pm.wait_for_timeout(900)
         if name == '審核歷史':
-            try:
-                pm.locator('#tab-hist').first.click()
-                pm.wait_for_timeout(1000)
-            except Exception:
-                pass
-        ent[name] = pm.evaluate(
-            "() => {const all = Array.from(document.querySelectorAll("
-            "'button, a, [role=button], [onclick]'));"
-            " const vis = all.filter(x => x.offsetParent !== null);"
-            " const hit = vis.filter(x => /反審核|取消審核|撤銷通過|unapprove/i"
-            "   .test((x.innerText||'') + ' ' + (x.id||'') + ' '"
-            "          + (x.getAttribute('onclick')||'')));"
-            " return {vis: vis.length, hit: hit.length,"
-            "         txt: hit.map(x => (x.innerText||'').trim() || x.id)};}")
-    E.shot(pm, 'S14_7-5_找反審核入口')
+            goto_hist(pm)
+        else:
+            pm.goto(E.BASE + url, wait_until='networkidle')
+            pm.wait_for_timeout(900)
+        ent[name] = pm.evaluate(HIT_JS)
+    # ★★D2 對照組:★同一個入口,★editor 那一邊★不該有(★工單:editor 不該看到反審核)
+    ent_ed = None
+    try:
+        pg.goto(E.BASE + '/ie/reviews', wait_until='networkidle')
+        pg.wait_for_timeout(900)
+        ent_ed = pg.evaluate(HIT_JS)
+    except Exception:
+        pass
+    goto_hist(pm)
+    hist_before = pm.evaluate("() => document.querySelectorAll('#panel-hist tbody tr').length")
+    # ★★D5:★這裡【刻意不拍】「已審核明細上的反審核鈕」——★它與 7-3 那張是同一個畫面
+    #   (同一個分頁、同一列、同一顆鈕)⇒ ★拍出來 sha256 相同,★對這一步不構成證據。
+    #   ★這一步的證據是:★DOM 命中數(hit=1、txt=['反審核'])+ ★確認框那張 + ★按完那張。
     n_hit = sum(v['hit'] for v in ent.values())
-    ok75 = (n_hit > 0)
+    # ★真按下去(★真點擊,★不是直打 API)
+    clicked = False
+    if ent['審核歷史']['hit'] > 0:
+        pm.locator('#panel-hist button:has-text("反審核")').first.click()
+        try:
+            pm.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+            E.shot(pm, 'S14_7-5_反審核確認框')
+            pm.locator('#atlas-dlg-ok').first.click()
+            clicked = True
+        except Exception:
+            pass
+        # ★等【狀態落定的可觀察訊號】:歷史列數變多(★不是固定 sleep,D5)
+        try:
+            pm.wait_for_function(
+                "n => document.querySelectorAll('#panel-hist tbody tr').length > n",
+                arg=hist_before, timeout=8000)
+        except Exception:
+            pass
+    hist_after = pm.evaluate("() => document.querySelectorAll('#panel-hist tbody tr').length")
+    E.shot(pm, 'S14_7-5_反審核後的審核歷史')
+    db_unappr = E.qdb("SELECT id, stage_name, status, reviewed_by, reviewed_at"
+                      " FROM ie_review WHERE status='unapproved' ORDER BY id")
+    ok75 = (n_hit > 0 and clicked and hist_after == hist_before + 1 and len(db_unappr) == 1)
     rec.add('幕7', '7-5', '過' if ok75 else '不過',
-            '三個畫面找【反審核】入口:%s ⇒ 命中合計 %d' % (ent, n_hit))
+            '三個畫面找【反審核】入口:%s ⇒ 命中合計 %d;★對照組 editor 端 %s;'
+            '按下去 %s;審核歷史列數 %d→%d;DB unapproved 列 %s'
+            % (ent, n_hit, ent_ed, clicked, hist_before, hist_after, db_unappr))
     out.append('\n### 7-5 ★★manager 從【已審核的明細】找出 V1 → ★按反審核\n```')
     for k, v in ent.items():
         out.append('   %-8s 看得見的可點節點 %3d 個　★命中「反審核」= %d %s'
                    % (k, v['vis'], v['hit'], v['txt']))
-    out.append('★★命中合計 = %d' % n_hit)
-    out.append('★★D2 ①:「❌」的定義是【看不到】—— ★這裡量的正是【看不看得到】,')
-    out.append('   ★不是「點了會不會錯」。★對照組:同三個畫面看得見的可點節點各有幾十個')
-    out.append('   ⇒ ★不是「整頁都抓不到東西」,★是【只有這個入口抓不到】。')
-    out.append('★★後端有沒有這件事:`database.py` `model_stage_unapprove()` ★存在')
-    out.append('   ⇒ ★★這是 09_失敗紀錄 第 21 次那個形狀:★後端有、★前端沒有入口')
-    out.append('     ⇒ ★★使用者做不到。★本輪【只量不改】,★修在下一段。')
+    out.append('★★命中合計 = %d(★上一圈量到的是 0 —— ★C-626 補的就是這個入口)' % n_hit)
+    out.append('★★D2 對照組(★該擋的那一邊):★editor 在同一個 /ie/reviews 上 = %s' % (ent_ed,))
+    out.append('★★真點擊:★按下「反審核」→ 確認框 → 確定 ⇒ 按成功 = %s' % clicked)
+    out.append('★審核歷史列數 %d → %d(★要 +1)' % (hist_before, hist_after))
+    out.append('★DB `ie_review` status=unapproved 的列:%s' % (db_unappr,))
     out.append('```')
 
-    # ── 7-6 ~ 7-12:★前置(反審核)沒有入口 ⇒ ★據實記【未跑】,★不假造 ──────────
-    for stp, desc in (('7-6', 'V1 綠色消失;回到可指派;審核記錄多一列 時間/誰/反審核/V1'),
-                      ('7-7', 'IE 總表該 Model 三欄變回空白'),
-                      ('7-8', 'manager 再指派一次給 editor'),
+    # ── 7-6 ★V1 綠色消失;回到可指派;審核記錄多一列 時間/誰/反審核/V1 ──────────
+    open_edit()
+    sel_un = stage_sel(pg)
+    green_un = [o for o in (sel_un['opts'] if sel_un else []) if o['approved'] == '1']
+    E.shot(pg, 'S14_7-6_editor端綠字已消失')
+    appr_tbl = E.qdb('SELECT model_id, eolr, stage_id FROM model_ie_stage_approved'
+                     ' WHERE model_id=?', (mid,))
+    st_now = E.api_as('manager', 'GET', '/api/model/%s/review' % mid)
+    lock_now = E.api_as('manager', 'GET', '/api/model/%s/lock' % mid)
+    # ★審核記錄那一列的四件:時間 / 誰 / 動作 / 版本名稱 —— ★逐件從畫面文字拿
+    row_txt = pm.evaluate(
+        "() => {const tr = Array.from(document.querySelectorAll('#panel-hist tbody tr'))"
+        "  .find(x => /反審核/.test(x.innerText||''));"
+        " return tr ? Array.from(tr.querySelectorAll('td')).map("
+        "   t => (t.innerText||'').replace(/\\s+/g,' ').trim()) : null;}")
+    four = {'時間': bool(row_txt and row_txt[6]), '誰': bool(row_txt and row_txt[5]),
+            '動作=反審核': bool(row_txt and '反審核' in row_txt[4]),
+            '版本名稱': bool(row_txt and row_txt[1])}
+    ok76 = (len(green_un) == 0 and not appr_tbl
+            and (st_now[1] or {}).get('status') == 'draft'
+            and not (lock_now[1] or {}).get('locked')
+            and all(four.values()))
+    rec.add('幕7', '7-6', '過' if ok76 else '不過',
+            'editor 端綠字 %d 個;model_ie_stage_approved %s;送審狀態 %s;鎖定 %s;'
+            '審核記錄那一列四件 %s ⇒ 逐欄 %s'
+            % (len(green_un), appr_tbl, (st_now[1] or {}).get('status'),
+               (lock_now[1] or {}).get('locked'), four, row_txt))
+    out.append('\n### 7-6 ★V1 綠色消失;★回到可指派;★審核記錄多一列\n```')
+    out.append('★editor 端版本下拉:綠字(data-approved=1)= **%d** 個(★要 0);逐項 %s'
+               % (len(green_un), sel_un and sel_un['opts']))
+    out.append('★資料層:`model_ie_stage_approved` 這個 Model 的列 = %s(★要空)' % (appr_tbl,))
+    out.append('★回到可指派:`GET /api/model/%s/review` ⇒ status = **%s**(★draft = 草稿,'
+               '★不是 pending/approved);鎖定 = %s'
+               % (mid, (st_now[1] or {}).get('status'), (lock_now[1] or {}).get('locked')))
+    out.append('★審核記錄那一列(★S12 四欄)逐格:%s' % (row_txt,))
+    out.append('   ⇒ %s' % four)
+    out.append('```')
+
+    # ── 7-7 ★IE 總表:★該 Model 三欄★變回空白 ─────────────────────────────
+    pm.goto('%s/ie-list' % E.BASE, wait_until='networkidle')
+    pm.wait_for_selector('tr.mrow', timeout=15000)
+    all_rows2 = pm.evaluate(
+        "() => Array.from(document.querySelectorAll('tr.mrow')).map(tr => ({"
+        " model: tr.getAttribute('data-model'), eolr: tr.getAttribute('data-eolr'),"
+        " mp: Array.from(tr.querySelectorAll('td.mp')).map(td => (td.innerText||'').trim())}))")
+    mp_un = [r for r in all_rows2 if str(r['model']) == str(mid)]
+    E.shot(pm, 'S14_7-7_IE總表_反審核後')
+    still = [r for r in mp_un if any(x not in ('', '—') for x in r['mp'])]
+    ok77 = (bool(mp_un) and not still)
+    rec.add('幕7', '7-7', '過' if ok77 else '不過',
+            'IE 總表 mrow 共 %d 列;該 Model 的列 %s ⇒ 還有數字的列 %d(★要 0;'
+            '★7-4 通過時是 2 列有數字)' % (len(all_rows2), mp_un, len(still)))
+    out.append('\n### 7-7 ★IE 總表:★該 Model 三欄★變回空白\n```')
+    out.append('★★D4 基準不為 0:★7-4(通過後)量到【有數字的列 = %d】⇒ ★這裡的 0 才有意義'
+               % len(has_num))
+    out.append('★整張表 `tr.mrow` 共 %d 列(★工具先驗:抓得到列)' % len(all_rows2))
+    for r in mp_un:
+        out.append('   EOLR %s　三欄 = %s' % (r['eolr'], r['mp']))
+    out.append('★★還有數字的列 = %d(★要 0)' % len(still))
+    out.append('```')
+
+    # ── 7-8 ~ 7-12:★本段不做(★段要切小);★據實記【未取得證據】,★不假造 ────────
+    for stp, desc in (('7-8', 'manager 再指派一次給 editor'),
                       ('7-9', 'editor 在【同一個 V1】改兩格:第3列 層數 4→6;第5列 實際人數 2→3'),
                       ('7-10', 'editor 送審 V1 → manager 通過'),
                       ('7-11', '★審核記錄要有【逐格差異】:分區|第幾列|欄位名|舊值→新值'),
                       ('7-12', '對照:另存 V2 → 送審 → 通過 → 只記何時通過,不記逐格差異')):
-        rec.add('幕7', stp, '未取得證據',
-                '★前置 7-5(反審核)在畫面上沒有入口 ⇒ ★這一步★跑不到,★不假造')
-    out.append('\n### 7-6 ~ 7-12 ★本輪【未跑】\n```')
-    out.append('★理由:★7-5【反審核】在畫面上沒有入口 ⇒ 7-6 之後★整條鏈跑不到。')
-    for stp, desc in (('7-6', 'V1 綠色消失;回到可指派;記錄多一列 時間/誰/反審核/V1'),
-                      ('7-7', 'IE 總表該 Model 三欄變回空白'),
-                      ('7-8', 'manager 再指派一次給 editor'),
-                      ('7-9', 'editor 在【同一個 V1】改兩格'),
-                      ('7-10', 'editor 送審 V1 → manager 通過'),
-                      ('7-11', '★審核記錄要有【逐格差異】(★Jim 指名要測的那一條)'),
-                      ('7-12', '對照:另存 V2 送審通過 → 只記何時通過')):
-        out.append('   %-5s %s' % (stp, desc))
-    out.append('★★據實記:★標【未取得證據】,★不標「不過」也不標「過」——')
-    out.append('   ★「不過」會讓人以為量過了而系統壞了;★這裡是★根本沒跑到。')
+        rec.add('幕7', stp, '未取得證據', '★本段只做到 7-7(★段要切小);★下一段從 7-8 起跑')
+    out.append('\n### 7-8 ~ 7-12 ★本段未跑\n```')
+    out.append('★理由:★本段 = 幕 7 的【修】(C-626 反審核入口 / C-627 manager 版本下拉)'
+               '+ ★7-5 ~ 7-7 複量。★7-8 起是下一段。')
+    out.append('★★據實記:★標【未取得證據】,★不標「過」也不標「不過」。')
     out.append('```')
 
     cm.close()
     ce.close()
-    ok = ok71 and ok72 and ok73 and ok74 and ok75
-    out.append('\n### ★幕 7 判定(★本輪只量不改)\n```')
-    out.append('★7-1 %s　★7-2 %s　★7-3 %s　★7-4 %s　★7-5 %s'
-               % tuple('過' if x else '★不過' for x in (ok71, ok72, ok73, ok74, ok75)))
-    out.append('★7-6 ~ 7-12 ★未取得證據(★前置沒有入口)')
+    ok = ok71 and ok72 and ok73 and ok74 and ok75 and ok76 and ok77
+    out.append('\n### ★幕 7 判定(★本段 7-1 ~ 7-7)\n```')
+    out.append('★7-1 %s　★7-2 %s　★7-3 %s　★7-4 %s　★7-5 %s　★7-6 %s　★7-7 %s'
+               % tuple('過' if x else '★不過'
+                       for x in (ok71, ok72, ok73, ok74, ok75, ok76, ok77)))
+    out.append('★7-8 ~ 7-12 ★未取得證據(★本段只做到 7-7)')
     out.append('```')
-    write_result('★幕 7 · 審核 → 反審核 → 同版本再送審(★只量不改)· 7-1 ~ 7-5', out)
+    write_result('★幕 7 · 審核 → 反審核 → 同版本再送審 · 7-1 ~ 7-7', out)
     return 0 if ok else 1
 
 

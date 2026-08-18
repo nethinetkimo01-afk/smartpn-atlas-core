@@ -1361,6 +1361,12 @@ let READONLY=false;
 //     不改工序數字），而鎖定正是 manager 的職權 —— 兩個角色集**相反**。
 //     用一個旗標兼差兩件事，哪天其中一邊的角色集動了，另一邊會安靜地跟著錯。
 let CAN_LOCK=false;
+// ★★C-627（Jim 2026-08-18 裁定 #1，逐字）：「manager ★只看到 editor 送審的那一版，
+//   ★★版本下拉★不出現在 manager 畫面」。
+//   ★刻意**不**併進 CAN_LOCK：CAN_LOCK 是 {admin, manager}，而裁定講的是 manager 這一個角色
+//     —— 用一個旗標兼差兩件事，哪天其中一邊的角色集動了，另一邊會安靜地跟著錯
+//     （與上面 READONLY／CAN_LOCK 分開寫是同一個理由）。
+let IS_MANAGER=false;
 // ══ I-UI §四 互動層：Enter 提交／Escape 取消／Tab 依欄序且**跳過灰底** ═════════
 //   ★Tab 跳過灰底不是靠 JS 攔截，是靠 `derInput()` 已經帶了 `disabled tabindex="-1"`
 //     —— 瀏覽器原生就不會停在那些格。**結構上做到**比事件攔截可靠
@@ -1827,7 +1833,10 @@ async function loadStages(){
   if(sel){
     // ★**唯讀帳號也看得到下拉**（規格 8-2：要知道自己在看哪一版）——
     //   看得到 ≠ 改得了。∴ 這一顆不跟著 READONLY 藏。
-    sel.style.display = STAGES.length ? '' : 'none';
+    // ★★C-627：★manager 例外 —— 裁定 #1「版本下拉不出現在 manager 畫面」。
+    //   ★2026-08-18 實得：manager 在 /ie-edit 上版本下拉 visible=True、選項 1 個、
+    //     可改節點 1 個（就是這一顆 select）⇒ 三個數字都該是 0/False。
+    sel.style.display = (STAGES.length && !IS_MANAGER) ? '' : 'none';
     // 通過的那一版用綠色字 —— 一個 EOLR 只會有一個（資料層 UNIQUE 保證）。
     sel.innerHTML = STAGES.map(s=>{
       const green = APPROVED_STAGE_ID && String(s.id)===String(APPROVED_STAGE_ID);
@@ -2432,6 +2441,7 @@ async function saveAll(){
     READONLY = !me.user || !['admin','data_entry'].includes(me.user.role);
     // 與後端 `_require_manager()` 互為鏡像（04 部閘 2）。
     CAN_LOCK = !!me.user && ['admin','manager'].includes(me.user.role);
+    IS_MANAGER = !!me.user && me.user.role==='manager';   // ★C-627 裁定 #1
     if(READONLY){
       $('btn-save').style.display='none';
       renderLegend();                       // ★唯讀那句話也在語言表裡（legend.readonly）
