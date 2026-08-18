@@ -3061,6 +3061,49 @@ def api_model_ie_row_delete(model_id):
         user=u.get('username', ''), stage_id=_stage_arg(d)))
 
 
+@app.route('/api/model/<int:model_id>/ie_import_sources', methods=['GET'])
+def api_model_ie_import_sources(model_id):
+    """★匯入來源清單(S8-2:★鞋名 / ART / Model ★三種找法都吃同一個 `q`)。
+
+    query: `q`(必填)、`segment`、`zone`(給了才回該分區的筆數 `n_rows`)
+
+    ★★為什麼三種找法共用一個輸入框而不是三個:Jim 逐字是
+      「★用★鞋名 或 art 或 model 去找」—— ★他要的是【找得到】,
+      ★不是先選一種分類再打字。回傳的 `match` 欄說得出這一筆是被哪一種命中的。
+    ★權限與其他 IE 寫入口同一組閘的【讀那一半】:`_require_ie_editor`——
+      ★這支會列出【別的 Model 的鞋名/ART】,★不是給唯讀帳號逛的。
+    """
+    err = _require_ie_editor()
+    if err: return err
+    return jsonify({'ok': True, 'rows': db.search_ie_model_sources(
+        request.args.get('q', ''), request.args.get('segment'),
+        request.args.get('zone'), exclude_model_id=model_id)})
+
+
+@app.route('/api/model/<int:model_id>/ie_import_zone', methods=['POST'])
+def api_model_ie_import_zone(model_id):
+    """★分區匯入(S8):★把來源 Model【同一個分區】那幾筆★接在現有那幾筆的後面。
+
+    body: `{eolr, segment, zone, source_model_id}`
+
+    ★權限與 `ie_row` 的 PUT/POST/DELETE ★一字相同
+      (`_require_ie_editor` ＋ `_require_model_assigned`)——
+      ★匯入是【新增一批道】,★等同於連按幾次「插入」再逐格填,
+      ★新開一條寫入口卻放寬權限,等於把前面兩道閘白做了(J-11 三支一起改的理由)。
+    ★狀態碼走 `_ie_write_result`:★鎖定/待審 → **409**(S8-5 的第二層)。
+    """
+    err = _require_ie_editor()
+    if err: return err
+    err = _require_model_assigned(model_id)
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    return _ie_write_result(db.import_model_ie_zone(
+        model_id, d.get('eolr'), d.get('segment'), d.get('zone'),
+        d.get('source_model_id'), user=u.get('username', ''),
+        stage_id=_stage_arg(d)))
+
+
 # ── Model 路 · 實際人數合併三支端點（C-103；規格 15-2，C-063 已擬定契約）──────
 #
 #   ★閘與 `ie_row` **完全相同**：`_require_ie_editor` ＋ `_require_model_assigned`。

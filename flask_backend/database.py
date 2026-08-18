@@ -5626,6 +5626,257 @@ def insert_model_ie_row_after(model_id, eolr, segment, zone, after_seq, user='',
         conn.close()
 
 
+# ── ★★Model 路 · 分區匯入(S8,Jim 2026-08-18 逐字;C-633)────────────────────
+#
+#   ★★為什麼不能直接用 header 路那一支(`import_ie_zone()`)—— ★C-632 查過才寫:
+#     那一支寫的是 `ie_process`(header 路,★沒有 stage_id/EOLR 版本觀念),
+#     ★而【最終界面 = Model 路】的 IE 在 `model_ie_process`
+#     (★鍵含 stage_id;★源頭欄只存一份 `eolr = CANON_EOLR`;★實際人數在另一張表)。
+#     ★C-632 實得:★分區上的「匯入」鍵命中 **0/23**,★而同頁看得見的可點節點
+#     45/23/21/23 ⇒ ★不是抓不到東西,★是【★只有這個入口不存在】。
+#   ★★語意★照 header 路那一支的形狀寫,★不另發明第二種「匯入」——
+#     ★但★插入規則★依 Jim 逐字(S8-3)是【★接在後面】,★不是覆蓋:
+#     header 路那一支是 soft-delete 目標分區後整批覆蓋,
+#     ★Jim 這次逐字:「★原本已經有的資料不要去動,★從後面開始插入」。
+#     ⇒ ★兩支的【插入規則】不同是★工單指定的,★不是漏了對齊。
+
+MIP_IMPORT_SKIP_COLS = (
+    # ★鍵欄與稽核欄:由【目前這一版】自己決定,★不從來源帶
+    'id', 'model_id', 'eolr', 'segment', 'zone', 'seq', 'stage_id',
+    'updated_by', 'updated_at', 'row_eolr',
+    # ★★S8-4 逐字:【公式欄(標準時間/理論人數)★不複製值】——
+    #   ★由目前這一版的公式自己算。理由(工單原文):目標版的 TT 可能不同(60 vs 120),
+    #   ★複製值會把來源版的算法帶進來,★而畫面上兩者長得一模一樣(D-25 要防的形狀)。
+    'standard_time',
+    # ★理論人數不落庫(衍生欄);post 欄群的理論人數同理 —— ★列在這裡是為了讓
+    #   「哪些欄不帶」在★一個地方看得完,★不必去別處推。
+    'post_marking_theory', 'post_skiving_theory', 'post_attach_theory',
+    'post_edge_theory', 'post_heat_theory', 'post_polish_theory',
+    # ★每一版各一組的值(F-076/C-511):★不走欄,★走 `model_ie_row_actual`
+    #   與 `model_ie_post_actual` —— 見 `import_model_ie_zone()` 裡那一段。
+    'actual_operators',
+    'post_marking_actual', 'post_skiving_actual', 'post_attach_actual',
+    'post_edge_actual', 'post_heat_actual', 'post_polish_actual',
+    'post_marking_act', 'post_skiving_act', 'post_attach_act',
+    'post_edge_act', 'post_heat_act', 'post_polish_act',
+)
+
+
+def _mip_import_copy_cols(conn):
+    """匯入要逐欄搬的欄 ＝ `model_ie_process` 真實欄 − `MIP_IMPORT_SKIP_COLS`。
+
+    ★★不手抄清單(F-158 同一條理由:★手抄的清單會腐爛)——
+      ★schema 之後多一欄,★匯入自動跟著搬;★要【不搬】才必須有人明寫進 skip 清單。
+      ★反過來(白名單)的話,★新增欄會【安靜地】不被匯入,★而畫面上看不出來少了什麼。
+    """
+    have = [r[1] for r in conn.execute('PRAGMA table_info(model_ie_process)')]
+    return [c for c in have if c not in MIP_IMPORT_SKIP_COLS]
+
+
+def search_ie_model_sources(q, segment=None, zone=None, exclude_model_id=None):
+    """★匯入來源的【三種找法】(S8-2 逐字:★鞋名 或 ART 或 Model)。
+
+    回 `[{model_id, model_key, display_name, arts, match:[…], n_rows}]`
+      `match`  ＝ 這一筆是被哪一種找法命中的(★鞋名/ART/Model)——
+                 ★畫面要說得出「為什麼它出現在清單上」。
+      `n_rows` ＝ ★該來源【這個分區】有幾筆(★給了 segment/zone 才算)。
+                 ★S8-2 的例子是「選一個★有 8 筆的來源」⇒ ★筆數要在【選之前】就看得到,
+                 ★否則使用者只能選了才知道是 0 筆(★S8-5「來源 0 筆要明白提示」的前一步)。
+    ★空字串 → 回 `[]`(★不回整庫):Jim 逐字是「★用鞋名 或 art 或 model 去找」。
+    """
+    q = (q or '').strip()
+    if not q:
+        return []
+    conn = get_conn()
+    try:
+        like = '%%%s%%' % q
+        rows = conn.execute(
+            'SELECT m.id AS model_id, m.model_key, m.display_name FROM model m '
+            ' WHERE (m.display_name LIKE ? OR m.model_key LIKE ? '
+            '        OR EXISTS(SELECT 1 FROM ob_articles a '
+            '                  WHERE a.model_id = m.id AND a.art LIKE ?)) '
+            '   AND (? IS NULL OR m.id != ?) '
+            ' ORDER BY m.display_name, m.model_key LIMIT 50',
+            (like, like, like, exclude_model_id, exclude_model_id)).fetchall()
+        out = []
+        ql = q.lower()
+        for r in rows:
+            arts = [a[0] for a in conn.execute(
+                'SELECT art FROM ob_articles WHERE model_id=? ORDER BY art LIMIT 20',
+                (r['model_id'],))]
+            match = []
+            if ql in (r['display_name'] or '').lower():
+                match.append('鞋名')
+            if ql in (r['model_key'] or '').lower():
+                match.append('Model')
+            if any(ql in (a or '').lower() for a in arts):
+                match.append('ART')
+            n_rows = None
+            if segment and zone:
+                _sid = _model_active_stage(conn, r['model_id'])
+                n_rows = conn.execute(
+                    'SELECT COUNT(*) FROM model_ie_process '
+                    ' WHERE model_id=? AND eolr=? AND segment=? AND zone=? AND stage_id=?',
+                    (r['model_id'], CANON_EOLR, segment, zone,
+                     _sid)).fetchone()[0] if _sid else 0
+            out.append({'model_id': r['model_id'], 'model_key': r['model_key'] or '',
+                        'display_name': r['display_name'] or '',
+                        'arts': arts, 'match': match, 'n_rows': n_rows})
+        return out
+    finally:
+        conn.close()
+
+
+def import_model_ie_zone(model_id, eolr, segment, zone, source_model_id, user='',
+                         stage_id=None):
+    """★把【來源 Model 的同一個分區】那幾筆,★接在目標分區★現有那幾筆的★後面。
+
+    ★★S8-3 逐字(★這一段是重點):
+      「★原本已經有的資料 → ★不要去動(★一格都不動);★新的從後面開始插入;
+        ★原本 2 筆 + 來源 8 筆 → ★執行後 10 筆,★那 8 筆在原本 2 筆的後面。」
+    ⇒ ★機械形狀:`new_seq = max(現有 seq) + i + 1`,★★對舊列一句 UPDATE 都不下 ——
+      ★不是「先算好新序號再重排」,★是【★根本不碰舊列】。
+      ∴ 8-4「★前 X 筆逐格 bit 相同」在★結構上成立,★不必靠測試守著。
+
+    ★不帶過來的三件(★兩件工單明寫、★一件是結構決定的):
+      ① ★公式欄(標準時間) —— ★見 `MIP_IMPORT_SKIP_COLS`
+      ② ★合併群 —— ★`model_ie_process_group` ★一列都不寫。
+         ★理由(工單 S8-4):★群存的是【來源的序號】,★帶過來會指到錯的列。
+      ③ ★來源那一版的 stage/EOLR 鍵 —— ★新列一律掛【目標這一版】。
+
+    ★每一版各一組的值照樣帶:★實際人數走 `model_ie_row_actual`(★這一版),
+      ★post 的 std 走 `model_ie_post_value`、act 走 `model_ie_post_actual` ——
+      ★★post 組是【掛在 (model, 段, 分區) 上】的,★來源的 `post_op_id`
+      ★在目標 Model 上不存在 ⇒ ★以【名稱】對映;
+      ★★對不到的★不自己建組 —— ★建組會改動目標分區的【欄結構】,
+      ★而那會連帶動到「原本那幾筆」的畫面(★S8-3 說的是一格都不動)。
+      ⇒ ★改成回一個 `post_unmatched` 計數,★畫面說得出來,★不是靜默丟掉。
+
+    回 `{'ok':True,'inserted':n,'before':X,'after':X+n,'first_seq':…,'last_seq':…,
+         'source_model_id':…,'post_unmatched':k}`
+    """
+    conn = get_conn()
+    try:
+        if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
+            return {'ok': False, 'error': 'Model 不存在'}
+        try:
+            src_mid = int(source_model_id)
+        except (TypeError, ValueError):
+            return {'ok': False, 'error': '沒有選來源(實得 %r)' % (source_model_id,)}
+        if not conn.execute('SELECT 1 FROM model WHERE id=?', (src_mid,)).fetchone():
+            return {'ok': False, 'error': '找不到來源 Model(實得 id=%r)' % (src_mid,)}
+        # ★R11/C-323:匯入也是【改這張表】—— ★鎖定版與待審版走★與改/刪/插★同一把鎖。
+        #   ★漏一條等於沒鎖(★刪那一條就是這樣被抓到的)。
+        _lk = _model_frozen_error(model_id, conn)
+        if _lk:
+            return _lk
+        # ★鍵的驗證走【與存檔同一支】(D-42):★段別/分區在這條新路上一樣要擋得住,
+        #   ★不然「匯入」會變成一條比較鬆的寫入口,★而哪一條比較鬆是安靜的。
+        try:
+            e0, seg, z, _v, _p = _ie_row_prepare(eolr, segment, zone,
+                                                 None, None, None, None, None)
+        except ValueError as ex:
+            return dict({'ok': False, 'error': str(ex)}, **err_payload(ex))
+        conn.execute('BEGIN')
+        sid, serr = _model_stage_or_error(conn, model_id, stage_id, user)
+        if serr:
+            conn.rollback()
+            return serr
+        # ★來源那一版:★與畫面同口徑(通過版優先、否則最新)——`_model_active_stage`。
+        src_sid = _model_active_stage(conn, src_mid)
+        if not src_sid:
+            conn.rollback()
+            return {'ok': False,
+                    'error': '來源 Model 還沒有任何 IE 版本(實得 stage 0 個)'}
+        cols = _mip_import_copy_cols(conn)
+        src_rows = conn.execute(
+            'SELECT id, %s FROM model_ie_process '
+            ' WHERE model_id=? AND eolr=? AND segment=? AND zone=? AND stage_id=? '
+            ' ORDER BY seq' % ','.join(cols),
+            (src_mid, CANON_EOLR, seg, z, src_sid)).fetchall()
+        if not src_rows:
+            # ★S8-5:★來源該分區 0 筆 → ★明白提示,★不得靜默什麼都不做。
+            conn.rollback()
+            return {'ok': False,
+                    'error': '來源那個 Model 的【%s】分區一筆都沒有(實得 0 筆)——'
+                             '沒有東西可以匯入' % z,
+                    'inserted': 0}
+        before = conn.execute(
+            'SELECT COUNT(*) FROM model_ie_process '
+            ' WHERE model_id=? AND eolr=? AND segment=? AND zone=? AND stage_id=?',
+            (model_id, CANON_EOLR, seg, z, sid)).fetchone()[0]
+        maxseq = conn.execute(
+            'SELECT COALESCE(MAX(seq),0) FROM model_ie_process '
+            ' WHERE model_id=? AND eolr=? AND segment=? AND zone=? AND stage_id=?',
+            (model_id, CANON_EOLR, seg, z, sid)).fetchone()[0]
+
+        # ★post 組以【名稱】對映(來源 op_id → 目標 op_id);★對不到的計數回報。
+        def _ops_of(mid):
+            out = {}
+            try:
+                for r in conn.execute(
+                        'SELECT id, name_zh, legacy_key FROM model_post_op '
+                        ' WHERE model_id=? AND segment=? AND zone=?', (mid, seg, z)):
+                    out[r['id']] = (r['name_zh'] or r['legacy_key'] or '').strip()
+            except sqlite3.OperationalError:
+                pass                    # ★舊庫沒有 post 組表 → ★沒有 post 值可搬
+            return out
+
+        src_ops = _ops_of(src_mid)
+        tgt_ops = {v: k for k, v in _ops_of(model_id).items()}
+        src_ids = [r['id'] for r in src_rows]
+        act_map = row_actual_map(conn, src_ids, e0)
+        pv_map = post_values_for_rows(src_ids, conn)
+        pact_map = post_actual_map(conn, src_ids, e0)
+        post_unmatched = 0
+        ph = ','.join('?' * (len(cols) + 6))
+        for i, r in enumerate(src_rows):
+            new_seq = maxseq + i + 1
+            conn.execute(
+                'INSERT INTO model_ie_process'
+                '(model_id,eolr,segment,zone,seq,stage_id,%s,updated_by,updated_at) '
+                "VALUES(%s,?,datetime('now'))" % (','.join(cols), ph),
+                [model_id, CANON_EOLR, seg, z, new_seq, sid]
+                + [r[c] for c in cols] + [user or ''])
+            nid = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+            # ★實際人數:★每一版各一組 ⇒ ★寫進【目前這一版】那張表,★不是欄。
+            if r['id'] in act_map:
+                row_actual_set(conn, nid, e0, act_map[r['id']], user)
+            for pid, v in (pv_map.get(r['id']) or {}).items():
+                tid = tgt_ops.get(src_ops.get(pid, '\x00'))
+                if not tid:
+                    post_unmatched += 1
+                    continue
+                conn.execute(
+                    'INSERT INTO model_ie_post_value(row_id,post_op_id,std,act,'
+                    "updated_by,updated_at) VALUES(?,?,?,NULL,?,datetime('now'))",
+                    (nid, tid, v.get('std'), user or ''))
+            for k, av in (pact_map.get(r['id']) or {}).items():
+                if isinstance(k, int):
+                    tid = tgt_ops.get(src_ops.get(k, '\x00'))
+                    if tid:
+                        post_actual_set(conn, nid, e0, av, post_op_id=tid, user=user)
+                elif k:
+                    post_actual_set(conn, nid, e0, av, post_op_id=None,
+                                    legacy_key=k, user=user)
+        conn.commit()
+        return {'ok': True, 'inserted': len(src_rows), 'before': before,
+                'after': before + len(src_rows),
+                'first_seq': maxseq + 1, 'last_seq': maxseq + len(src_rows),
+                'source_model_id': src_mid, 'source_stage_id': src_sid,
+                'stage_id': sid, 'segment': seg, 'zone': z, 'eolr': e0,
+                'post_unmatched': post_unmatched}
+    except Exception as ex:
+        # ★S8-5:★匯入是【一個交易】—— ★任一筆失敗全回滾(★不得只插一半)。
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return {'ok': False, 'error': str(ex), 'rolled_back': True}
+    finally:
+        conn.close()
+
+
 def production_target_for_model(model_id):
     """該 Model 的**生産目標**（F-051：排程表取值，鍵 ＝ 部門 + ART）。
 
