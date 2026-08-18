@@ -937,7 +937,18 @@ def equipment_types_api():
 @app.route('/api/machine_types', methods=['GET'])
 def machine_types_api():
     # 機種二階字典（M020，源頭參考表）：回全部 63 列(segment/seq/name_zh/name_vi)。
-    # 兩階機種下拉來源，任何登入者可讀；前端依 segment 分組並依該列製程段自動過濾第一階。
+    # ★★C-500（Jim 2026-08-18《所用工具》原檔到齊）：★接受 `?ie_segment=`。
+    #   ★★兩層下拉的【第一層】= segment,★由【後端】決定 —— ★不在版面硬編。
+    #     Stitching 20 / Assembly 29 / Stockfitting 14 ★合計 63(★與 Jim 的檔逐列相同)。
+    #   ★★為什麼一定要有這個參數(★這就是本輪要修的缺陷之一):
+    #     ★前端原本抓【全部 63 列】做成★**一張 `mtlist`**,★三段共用
+    #     ⇒ ★★成型的格子裡選得到針車的機器(高单机…),★而畫面上看不出哪些不該出現。
+    #     ★本檔原註解自己寫著「前端依 segment 分組並依該列製程段自動過濾第一階」——
+    #     ★★而前端★從來沒有做那件事。★註解描述的是【意圖】,不是【實得】。
+    #   ★不帶參數 → 維持原行為(回全部 63 列),★舊呼叫端一個位元不用改。
+    seg = (request.args.get('ie_segment') or '').strip()
+    if seg:
+        return jsonify(db.machine_types_for_ie_segment(seg))
     return jsonify(db.list_machine_types())
 
 # ── Task K：設備種類管理（manager/admin 限定；editor/read_only → 403） ─────────
@@ -2721,9 +2732,12 @@ def api_model_lock(model_id):
     u = _auth_user() or {}
     d = request.get_json(silent=True) or {}
     if request.method == 'POST':
+        # ★★C-513(S6-3):★通過版是【每個 EOLR 各一個】⇒ 鎖定要說出是哪一版的哪一個 EOLR。
         return jsonify(db.lock_model(model_id, user=u.get('username', ''),
-                                     note=d.get('note', '')))
-    return jsonify(db.unlock_model(model_id, user=u.get('username', '')))
+                                     note=d.get('note', ''),
+                                     eolr=d.get('eolr'), stage_id=d.get('stage_id')))
+    return jsonify(db.unlock_model(model_id, user=u.get('username', ''),
+                                   eolr=d.get('eolr')))
 
 
 @app.route('/api/model/<int:model_id>/mp', methods=['PUT'])
@@ -2848,7 +2862,11 @@ def api_model_ie_stages(model_id):
     """
     if request.method == 'GET':
         stages = db.get_model_ie_stages(model_id)
+        # ★★C-513(S6-3):★這個 EOLR 的通過版 —— ★下拉框的綠色字體讀它。
+        _e = request.args.get('eolr')
+        _appr = db.model_stage_approved_id(model_id, _e) if _e else None
         for s in stages:
+            s['approved_eolr'] = bool(_appr and int(s['id']) == int(_appr))
             if s.get('is_approved'):
                 s['badge'], s['badge_date'] = 'approved', s.get('approved_at')
             elif s.get('approved_at'):
@@ -2861,7 +2879,9 @@ def api_model_ie_stages(model_id):
                 act = s['id']; break
         if act is None and stages:
             act = max(s['id'] for s in stages)
-        return jsonify({'ok': True, 'stages': stages, 'active_stage_id': act})
+        return jsonify({'ok': True, 'stages': stages, 'active_stage_id': act,
+                        'approved_stage_id': _appr,
+                        'approved_by_eolr': db.model_stage_approved_all(model_id)})
     err = _require_ie_editor()
     if err: return err
     err = _require_model_assigned(model_id)
@@ -2997,6 +3017,26 @@ def api_model_ie_row_insert(model_id):
     return _ie_write_result(db.insert_model_ie_row_after(
         model_id, d.get('eolr'), d.get('segment'), d.get('zone'),
         d.get('after_seq', 0), user=u.get('username', ''), stage_id=_stage_arg(d)))
+
+
+@app.route('/api/model/<int:model_id>/ie_rows/reorder', methods=['POST'])
+def api_model_ie_rows_reorder(model_id):
+    """★排序道:把一個分區的道換成畫面上拖出來的新順序。
+
+    body `{eolr, segment, zone, order:[舊序號…]}`
+    ★權限與其他寫入口★一字相同(`_require_ie_editor` ＋ 分派閘)——
+      新開一條寫入口卻放寬權限,等於把前面兩道閘白做了。
+    """
+    err = _require_ie_editor()
+    if err: return err
+    err = _require_model_assigned(model_id)
+    if err: return err
+    d = request.get_json(force=True) or {}
+    u = _auth_user() or {}
+    r = db.reorder_model_ie_rows(model_id, d.get('eolr'), d.get('segment'),
+                                 d.get('zone'), d.get('order'),
+                                 user=u.get('username', ''), stage_id=_stage_arg(d))
+    return jsonify(r), (200 if r.get('ok') else 400)
 
 
 @app.route('/api/model/<int:model_id>/ie_row', methods=['DELETE'])

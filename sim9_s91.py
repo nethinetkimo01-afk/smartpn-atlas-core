@@ -12,7 +12,7 @@ r"""S9-1 · ★用【Excel 上 Jim 填的值】逐格輸入,★系統算出的�
    ★禁 fill() 一次塞、★禁 evaluate() 改 DOM(evaluate 只用來【讀】)、
    ★禁種資料進庫(結構由第一幕真畫面建;本檔只填格)、★禁直打 API 代替點擊
 
-★★期望值哪來(★不是我編的):`ie_excel_spec.py` 由 Jim 的 Excel 機械產生,
+★★期望值哪來(★不是我編的):執行期直接讀 Jim 的 Excel,
    ★本檔用 Excel 的公式對【同一組輸入】算一次,★再與畫面上讀回來的值比。
 """
 import hashlib
@@ -30,7 +30,7 @@ SP = (r'C:\Users\jim\AppData\Local\Temp\claude\D--smartpn-datacenter'
 JIM = json.load(open(os.path.join(SP, 'jim_values.json'), encoding='utf-8'))
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_backend'))
-import ie_excel_spec as S            # noqa: E402
+import ie_excel_source as S       # noqa: E402  ★執行期讀 Excel(★沒有第二份定義)
 
 PAGE_EOLR = {'cutting': 120, 'stitching': 120, 'assembly': 60, 'stf': 190}
 # ★STF 頁在 Excel 上 EOLR=190,★而系統的版本切換只有 60/120(CSA 兩版)

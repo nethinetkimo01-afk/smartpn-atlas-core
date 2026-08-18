@@ -128,6 +128,118 @@ def _mt_insert_statements(seed=MACHINE_TYPE_SEED):
             'INSERT OR IGNORE INTO machine_type (segment, seq, name_zh, name_vi) VALUES ' + vals)
     return stmts
 
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ★★M042 的資料遷移:一道工序【兩列】→【一列】
+#
+#   ★挑本尊:★120 版優先(Jim:「兩版源頭欄若原本就不一致 → 以 120 版為準」),
+#     ★沒有 120 版就取現有 eolr 最大的那一列。
+#   ★兩版源頭欄不一致的每一格 → ★逐格寫進 `model_ie_eolr_merge_log`
+#     （★不得靜默取一邊 —— 靜默取一邊等於把 Jim 填過的東西弄不見而沒有人知道）。
+#   ★實際人數:兩版各自搬進 `model_ie_row_actual`。
+#   ★本尊的 `eolr` 改成 **0** ＝「這一列不屬於任何一版,它是源頭」。
+# ══════════════════════════════════════════════════════════════════════════════
+CANON_EOLR = 0
+_M042_KEYS = ('id', 'model_id', 'eolr', 'segment', 'zone', 'seq', 'stage_id',
+              'updated_by', 'updated_at', 'row_version')
+_M042_ACTUAL = ('actual_operators',)
+# ★兩種舊命名都在 schema 裡（`_act` 與 `_actual`）——★兩種都要搬,漏一種就漏一半人數。
+_M042_POST_ACT = ('post_marking_actual', 'post_skiving_actual', 'post_attach_actual',
+                  'post_edge_actual', 'post_heat_actual', 'post_polish_actual',
+                  'post_marking_act', 'post_skiving_act', 'post_attach_act',
+                  'post_edge_act', 'post_heat_act', 'post_polish_act')
+
+
+def _m042_canonicalize(conn, verbose=False):
+    conn.row_factory = sqlite3.Row
+    cols = [r[1] for r in conn.execute('PRAGMA table_info(model_ie_process)')]
+    src_cols = [c for c in cols
+                if c not in _M042_KEYS and c not in _M042_ACTUAL and c not in _M042_POST_ACT]
+    rows = conn.execute(
+        'SELECT * FROM model_ie_process WHERE eolr <> ? ORDER BY model_id, stage_id, '
+        'segment, zone, seq, eolr', (CANON_EOLR,)).fetchall()
+    groups = {}
+    for r in rows:
+        groups.setdefault((r['model_id'], r['stage_id'], r['segment'], r['zone'], r['seq']),
+                          []).append(r)
+    n_group = n_drop = n_log = n_act = 0
+    for key, rs in groups.items():
+        canon = None
+        for r in rs:
+            if int(r['eolr'] or 0) == 120:
+                canon = r
+                break
+        if canon is None:
+            canon = max(rs, key=lambda r: int(r['eolr'] or 0))
+        n_group += 1
+        for r in rs:
+            # ★兩版都要留一組實際人數(★即使是 None ——「這一版沒填」也是一個事實)
+            conn.execute(
+                'INSERT OR REPLACE INTO model_ie_row_actual'
+                '(row_id, eolr, actual_operators, updated_by, updated_at)'
+                " VALUES(?,?,?,?,datetime('now'))",
+                (canon['id'], int(r['eolr'] or 0), r['actual_operators'],
+                 r['updated_by'] or ''))
+            n_act += 1
+            for pc in _M042_POST_ACT:
+                if pc in cols and r[pc] is not None:
+                    conn.execute(
+                        'INSERT OR REPLACE INTO model_ie_post_actual'
+                        '(row_id, post_op_id, legacy_key, eolr, act, updated_by, updated_at)'
+                        " VALUES(?,NULL,?,?,?,?,datetime('now'))",
+                        (canon['id'], pc.replace('_actual', '').replace('_act', ''),
+                         int(r['eolr'] or 0),
+                         r[pc], r['updated_by'] or ''))
+            if r['id'] == canon['id']:
+                continue
+            # ★逐格對帳:不一致的每一格都留下紀錄
+            for c in src_cols:
+                if r[c] != canon[c]:
+                    conn.execute(
+                        'INSERT INTO model_ie_eolr_merge_log'
+                        '(model_id,stage_id,segment,zone,seq,col,kept,dropped,'
+                        ' kept_eolr,dropped_eolr,created_at)'
+                        " VALUES(?,?,?,?,?,?,?,?,?,?,datetime('now'))",
+                        (key[0], key[1], key[2], key[3], key[4], c,
+                         None if canon[c] is None else str(canon[c]),
+                         None if r[c] is None else str(r[c]),
+                         int(canon['eolr'] or 0), int(r['eolr'] or 0)))
+                    n_log += 1
+            # ★動態 post 值:把分身的 std 併到本尊(★本尊沒有那一格才補,不覆蓋)
+            try:
+                conn.execute(
+                    'INSERT OR IGNORE INTO model_ie_post_value'
+                    '(row_id, post_op_id, std, act, updated_by, updated_at)'
+                    ' SELECT ?, post_op_id, std, act, updated_by, updated_at'
+                    ' FROM model_ie_post_value WHERE row_id=?', (canon['id'], r['id']))
+                conn.execute(
+                    'INSERT OR REPLACE INTO model_ie_post_actual'
+                    '(row_id, post_op_id, legacy_key, eolr, act, updated_by, updated_at)'
+                    " SELECT ?, post_op_id, '', ?, act, updated_by, datetime('now')"
+                    ' FROM model_ie_post_value WHERE row_id=? AND act IS NOT NULL',
+                    (canon['id'], int(r['eolr'] or 0), r['id']))
+                conn.execute('DELETE FROM model_ie_post_value WHERE row_id=?', (r['id'],))
+            except sqlite3.OperationalError:
+                pass                     # 舊庫還沒有動態 post 表 → 沒事可做
+            conn.execute('DELETE FROM model_ie_process WHERE id=?', (r['id'],))
+            n_drop += 1
+        # ★本尊自己的動態 post act 也要進 per-eolr 表
+        try:
+            conn.execute(
+                'INSERT OR REPLACE INTO model_ie_post_actual'
+                '(row_id, post_op_id, legacy_key, eolr, act, updated_by, updated_at)'
+                " SELECT ?, post_op_id, '', ?, act, updated_by, datetime('now')"
+                ' FROM model_ie_post_value WHERE row_id=? AND act IS NOT NULL',
+                (canon['id'], int(canon['eolr'] or 0), canon['id']))
+        except sqlite3.OperationalError:
+            pass
+        conn.execute('UPDATE model_ie_process SET eolr=? WHERE id=?',
+                     (CANON_EOLR, canon['id']))
+    if verbose:
+        print('[migrate]   M042:工序 %d 道;刪掉分身 %d 列;實際人數搬 %d 筆;'
+              '★兩版不一致逐格記錄 %d 格' % (n_group, n_drop, n_act, n_log))
+
+
 # ── Migration list (append-only) ──────────────────────────────────────────────
 MIGRATIONS = [
     {
@@ -1287,6 +1399,91 @@ MIGRATIONS = [
         ],
     },
     {
+        'id': 'M043',
+        'desc': (
+            'C-513（ORDERS_20260818_1300 S6-3,Jim 2026-08-18 口述）：'
+            '★★「審核通過的那一版顯示綠色字體,★只有一個,★60 一個 120 一個」。'
+            '★先前 Model 的鎖定掛在 header 路的 `ie_stage.is_approved` 上,'
+            '★那一層★沒有 EOLR 這個維度 ⇒ 「60 一個、120 一個」★存不下來。'
+            '★★本表用 **UNIQUE(model_id, eolr)** 讓「一個 EOLR 只能有一個通過版」'
+            '★成為結構保證 —— ★不是靠「設新的之前記得清舊的」這種流程約定'
+            '（流程約定漏一次就出現兩個綠,而且不會報錯）。'
+            '★只加不改、可回退。'),
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS model_ie_stage_approved (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_id    INTEGER NOT NULL,
+                eolr        INTEGER NOT NULL,
+                stage_id    INTEGER NOT NULL,
+                approved_by TEXT DEFAULT '',
+                approved_at TEXT,
+                UNIQUE(model_id, eolr)
+            )''',
+        ],
+        'down': [
+            'DROP TABLE IF EXISTS model_ie_stage_approved',
+        ],
+    },
+    {
+        'id': 'M042',
+        'desc': (
+            'C-511（ORDERS_20260818_1200 S0,Jim 2026-08-18）：'
+            '★★EOLR 60/120 兩版【同源】—— ★源頭欄只存一份。'
+            '★★根因:兩個「eolr」同名不同義 —— ①`model_ie_process.eolr` 是【版本鍵】'
+            '（這一列屬於 60 版還是 120 版）②頁面 EOLR 是【TT = 3600/EOLR 的參數】'
+            '（只影響理論人數怎麼算）。系統把切版做成【換一整組列】'
+            '⇒ 60 版與 120 版是兩組獨立的列 ⇒ 源頭欄可以各填各的'
+            '⇒ ★Jim 一切過去就看到不一樣。'
+            '★★Jim 逐字:「不接受兩版各存一份再同步(漏一次就永遠不一樣且不報錯);'
+            '只接受源頭欄只存一份,結構上就不可能不一樣」。'
+            '★做法:①`model_ie_process` 一道工序只留【一列】,`eolr` 設為 0（＝本尊,不屬於任何一版）'
+            '②實際人數移到 `model_ie_row_actual(row_id, eolr)`'
+            '③post 實際人數移到 `model_ie_post_actual(row_id, eolr)`'
+            '④理論人數算出來、不落庫。'
+            '★兩版源頭欄原本就不一致時,★以 120 版為準,★並逐格記進 `model_ie_eolr_merge_log`'
+            '（★不得靜默取一邊）。'
+            '★只加不改、可回退:`down` 只刪新表與 log,★不動 `model_ie_process` 的欄。'
+            '★遷移前自動備份:`_backup()` 已在 `run()` 內建。'),
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS model_ie_row_actual (
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                row_id           INTEGER NOT NULL,
+                eolr             INTEGER NOT NULL,
+                actual_operators REAL,
+                updated_by       TEXT DEFAULT '',
+                updated_at       TEXT,
+                UNIQUE(row_id, eolr)
+            )''',
+            '''CREATE TABLE IF NOT EXISTS model_ie_post_actual (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                row_id      INTEGER NOT NULL,
+                post_op_id  INTEGER,
+                legacy_key  TEXT DEFAULT '',
+                eolr        INTEGER NOT NULL,
+                act         REAL,
+                updated_by  TEXT DEFAULT '',
+                updated_at  TEXT,
+                UNIQUE(row_id, post_op_id, legacy_key, eolr)
+            )''',
+            '''CREATE TABLE IF NOT EXISTS model_ie_eolr_merge_log (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_id   INTEGER, stage_id INTEGER,
+                segment    TEXT, zone TEXT, seq INTEGER,
+                col        TEXT,
+                kept       TEXT,          -- 以 120 版為準留下來的值
+                dropped    TEXT,          -- 另一版原本的值（★據實留存,不是丟掉）
+                kept_eolr  INTEGER, dropped_eolr INTEGER,
+                created_at TEXT
+            )''',
+        ],
+        'py': lambda conn, verbose=False: _m042_canonicalize(conn, verbose),
+        'down': [
+            'DROP TABLE IF EXISTS model_ie_post_actual',
+            'DROP TABLE IF EXISTS model_ie_row_actual',
+            'DROP TABLE IF EXISTS model_ie_eolr_merge_log',
+        ],
+    },
+    {
         'id': 'M041',
         'desc': (
             'C-321（ORDERS_20260817_1900 S6 / BT-23）：★逐列 EOLR 用【自己的欄】`row_eolr`,'
@@ -1556,6 +1753,22 @@ def apply_all(conn, verbose=False):
         #   `rebuild_table()` 本來就有 `remove=` 參數（且它是**先驗零損失再 DROP**：
         #   列數相同 ＋ 逐格 sha256 相同才繼續），這裡只是把它接到 migration 宣告上。
         #   ★向下相容：既有的 2-tuple 一個字都不用改。
+        # ★★C-510(2026-08-18):★支援 `py` —— ★需要【逐列判斷】的資料遷移。
+        #   ★為什麼要加這個口:M042 要把「一道兩列」併成「一道一列」,
+        #     ★而挑哪一列當本尊、兩版源頭欄不一致時記哪幾格,★用純 SQL 寫得出來但沒有人讀得懂,
+        #     ★而讀不懂的遷移在出事的那一天沒有人敢回退。
+        #   ★`py` 拿到的是【同一條連線、同一個交易】,與 `sql` 完全同一條路。
+        if m.get('py') and not deferred:
+            try:
+                m['py'](conn, verbose)
+            except Exception as e:
+                msg = str(e).lower()
+                if 'no such table' in msg:
+                    deferred = True
+                    if verbose:
+                        print('[migrate]   (表還不存在，延後: %s)' % e)
+                else:
+                    raise
         for item in m.get('rebuild', []):
             tbl, add_clauses = item[0], item[1]
             rm_clauses = item[2] if len(item) > 2 else ()

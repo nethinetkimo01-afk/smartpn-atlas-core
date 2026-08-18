@@ -1569,8 +1569,14 @@ def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
         conn.execute(
             "INSERT INTO model_ie_process (%s,updated_by,updated_at) "
             "VALUES (%s,datetime('now'))" % (','.join(ins_cols), ph),
-            [model_id, eolr, sid] + [d[c] for c in cols]
+            # ★★C-511:★導入的是【源頭欄】⇒ 一律進本尊列(eolr = CANON_EOLR)。
+            #   ★來源 header 的 EOLR(`eolr`)★只決定【實際人數算哪一版】。
+            [model_id, CANON_EOLR, sid] + [d[c] for c in cols]
             + [user or 'system:F-064-first-art'])
+        _newid = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+        if d.get('actual_operators') is not None:
+            row_actual_set(conn, _newid, eolr, d.get('actual_operators'),
+                           user or 'system:F-064-first-art')
         n += 1
     # ★★C-100（2026-08-15，J-10 結案）：**導入時不再鏡射另一個 EOLR。**
     #
@@ -2331,7 +2337,7 @@ ZONES_FALLBACK = {
     #                     ★而 Jim 的 Excel 把它放進【其它直工】這個★分區★的第 1 列）
     #   ★★舊名【不刪、仍認得】：`ZONE_ALIAS` 有對照，`known_zone()` 仍經真庫認得
     #     ⇒ ★129 舊路那 10,295 列（用舊名）★一列都不會讀不出來（F-063 同一條紀律）。
-    #   ★順序 = Excel 上分區出現的順序（`ie_excel_spec.EXCEL_ZONE_ORDER`）——
+    #   ★順序 = Excel 上分區出現的順序（執行期讀 Excel）——
     #     ★★順序也是規格：Jim 的表由上到下就是那個順序，★頁面照它排，人才對得起來。
     'stitching': ['針車主流', '針車支流', '折边', '電腦針車', OTHER_DIRECT],
     'assembly':  ['成型主流', '成型支流', '成型UV', OTHER_DIRECT],
@@ -2383,7 +2389,7 @@ WATER_SPIDER = '水蜘蛛'
 #     BT-18 ★**系統與 Excel 不一致 → 一律改系統**，不改 Excel
 #     BT-19 往後改動:★先改 Excel → 再改系統
 #
-#   ★`ie_excel_spec.py` 是**由那個 xlsx 機械產生**的（產生器 `gen_excel_spec.py`）——
+#   ★`ie_excel_source.py` 是**執行期直接讀那個 xlsx**（★沒有第二份定義）——
 #     ★不是手打的。理由不是省事：手打 **225** 個欄名 ＝ 225 次打錯的機會，
 #     ★而打錯了在畫面上看起來完全正常（D-25 要防的「安靜地錯」）。
 #     Excel 改了 → 重跑產生器 → 這一層自動跟上（BT-19 的路徑就是這樣落地的）。
@@ -2393,15 +2399,42 @@ WATER_SPIDER = '水蜘蛛'
 #     ★而不是整個後端起不來 —— 起不來的話 129 現場會直接掛掉。
 #     ★但它掛不上時 `ie_excel_ok()` 回 False，S8 的逐格比對會**當場判不合格**，
 #     ∴ 「安靜地退回舊行為」不會被當成通過。
+# ══════════════════════════════════════════════════════════════════════════════
+# ★★C-508(Jim 2026-08-18,ORDERS_20260818_1100 S1)：★欄位規格改成【執行期讀 Excel】。
+#
+#   ★★換掉的是什麼:先前 `ie_excel_spec.py` 是【由 Excel 機械產生的靜態表】——
+#     ★就算是機械產生的,★它仍然是一份【與 Excel 並存的定義】:
+#     ★Jim 改了 Excel 而沒有人重跑產生器 ⇒ ★兩邊分岔,★而分岔是安靜的。
+#   ★Jim 2026-08-18 逐字:「★Excel 是執行期讀取的唯一來源,系統不保留第二份欄位定義」
+#     「★沒有第二份,就不會有差異,也不需要比對迴圈」
+#   ⇒ ★`ie_excel_source` 每次取用都看一次檔案(mtime/size),★變了就重新解析
+#     ⇒ ★★改 Excel 一格 → 重整畫面就變了,★程式碼一行都不必動。
+#   ★★fail-loud:★讀不到/解析失敗 ★不回退到內建定義 —— `ie_excel_error()` 會回一句話,
+#     ★畫面要把它顯示出來(「安靜地退回舊定義」正是這一輪要根治的東西)。
+# ══════════════════════════════════════════════════════════════════════════════
 try:
-    import ie_excel_spec as _XLS
+    import ie_excel_source as _XLS
 except Exception:                     # pragma: no cover - 只在檔案缺失時走到
     _XLS = None
 
 
 def ie_excel_ok():
-    """Excel 規格層掛上了嗎（S8 逐格比對的前置判準）。"""
-    return _XLS is not None and bool(getattr(_XLS, 'EXCEL_ZONE_COLS', None))
+    """Excel 規格來源掛上了嗎。"""
+    return _XLS is not None and _XLS.ok()
+
+
+def ie_excel_error():
+    """★讀不到 / 解析失敗時的那一句話（★給畫面顯示,不得吞掉）。"""
+    if _XLS is None:
+        return '規格來源模組載入失敗（ie_excel_source）'
+    return _XLS.load_error()
+
+
+def ie_excel_source_info():
+    """★現在讀的是哪一個規格檔（★證據用）。"""
+    if _XLS is None:
+        return {'path': None, 'ok': False, 'error': '規格來源模組載入失敗'}
+    return _XLS.source_info()
 
 
 def excel_zone_keys():
@@ -2651,6 +2684,61 @@ ZONE_DERIVED_COLS = {
 }
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# ★★C-507(Jim 2026-08-18,ORDERS_20260818_1000 S2 第 7 項)：★小數位照 Excel。
+#
+#   ★Jim 逐字:「★逐欄讀 Excel 的 `number_format` 套用;★不得自訂、
+#     ★不得四捨五入後再存」⇒ ★兩件事要分開:
+#       ★【顯示】幾位小數 → 由 Excel 的 number_format 決定
+#       ★【存】的值      → ★永遠完整精度(★存的是 0.36666666…,不是 0.3667)
+#   ★先前畫面一律 `Math.round(v*1e6)/1e6`(六位)——★那是自訂的,
+#     ★而 Excel 上實得只有三種:4 位(時間/人數)、0 位(序號/寬放/EOLR/機器數量)、
+#     ★1 位(電腦針車的手工时间/换夹板/机器时间)。
+#   ★`post::<組>::<kind>` 要展開成畫面上的 `post_<組>_<kind>` —— ★與 `get_zone_cols()`
+#     同一張對照,★不另抄一份(D-42:第二份表述必然先過期)。
+# ══════════════════════════════════════════════════════════════════════════════
+def zone_col_decimals(segment, zone):
+    """該分區【每一欄在 Excel 上顯示幾位小數】。回 {畫面欄 key: 位數 or None}。"""
+    z0 = (zone or '').strip()
+    if not (ie_excel_ok() and (segment, z0) in _XLS.EXCEL_ZONE_COLS):
+        return {}
+    out = {}
+    for _nm, key, _nat, _f in _XLS.EXCEL_ZONE_COLS[(segment, z0)]:
+        dec = _XLS.excel_col_dec(segment, z0, key)
+        k = key
+        if key.startswith('post::'):
+            grp, kind = key.split('::')[1], key.split('::')[2]
+            col = _POST_GROUP_KEY.get(grp)
+            if col is None:
+                continue
+            k = '%s_%s' % (col, kind)
+        out[k] = dec
+    return out
+
+
+def excel_post_groups(segment, zone):
+    """★這個分區在 Excel 上有哪幾組 post 欄(★回 schema 的 key,依 Excel 的欄序)。
+
+    ★★C-512(Jim 2026-08-18,雙向判準):★回 `None` ＝「Excel 沒定義這一分區」
+      （★呼叫端沿用舊行為);★回 `[]` ＝ ★**Excel 說這一區沒有 post 欄群**。
+    ★★為什麼要分辨這兩件事:★先前 EMMA 掛 type `B`(五組)、YINGHUI 掛 `D`(兩組),
+      ★而 Jim 的 Excel 上這兩區★只有 11 欄、★一組 post 都沒有
+      ⇒ ★畫面各多出 5 組與 2 組(共 7 欄)。
+      ★單向判準(只看「Excel 有而畫面沒有」)★量不到它 —— ★缺是 0,而它多了 7 欄。
+    """
+    z0 = (zone or '').strip()
+    if not (ie_excel_ok() and (segment, z0) in _XLS.EXCEL_ZONE_COLS):
+        return None
+    out = []
+    for _nm, key, _nat, _f in _XLS.EXCEL_ZONE_COLS[(segment, z0)]:
+        if not key.startswith('post::'):
+            continue
+        col = _POST_GROUP_KEY.get(key.split('::')[1])
+        if col and col not in out:
+            out.append(col)
+    return out
+
+
 def get_zone_cols(segment, zone):
     """該段該分區實際有哪些欄 ＝ `_zone_cols_base()` ＋ `ZONE_EXTRA_COLS`（Q1 A 批）。
 
@@ -2696,31 +2784,19 @@ def get_zone_cols(segment, zone):
             if key not in out:
                 out.append(key)
             # ══════════════════════════════════════════════════════════════════
-            # ★★C-310 之二：★`production_target`（生産目標）★留著,★★Excel 上沒有這一欄。
+            # ★★C-505(Jim 2026-08-18,ORDERS_20260818_1000 S2 第 1 項)：
+            #   ★★`production_target`(生產目標)★整欄移除 —— ★Excel 上沒有這一欄。
             #
-            #   ★★這是本輪唯一一處「★不照 Excel 的字面」的地方,★∴ 理由要寫到能被推翻:
-            #   ① ★**F-104(Jim 2026-08-05)明文要求它存在**,且逐字附了紅向:
-            #      `02_確認結果` BT-2 逐字「紅向:★讓生產目標欄消失 → ★必紅(F-104 明訂)」。
-            #      ⇒ ★刪掉它會★當場踩爛一條 Jim 自己訂的紅向。
-            #   ② ★★Excel 的那四個分頁是【中樞產生的模擬網頁版】(C-274 / C-277),
-            #      ★Jim 是在中樞給的版面上改【資料與公式】——
-            #      ★而生産目標★從來沒有出現在中樞產的那個版面裡
-            #      ⇒ ★它的「不存在」是★**中樞漏產**,★不是 Jim 刪掉它。
-            #      ★★這個分辨是關鍵:「Jim 沒有的」與「Jim 刪掉的」★是兩件事。
-            #   ③ ★工單 S8-2 的心算點自己寫著「裁斷機…★**生產目標 600**」
-            #      ⇒ ★工單自己也預期它在(3600 ÷ 6.0 = 600)。
-            #   ★★∴ 依 S6「不創作」那條的★逐字:「Excel ★**沒有的不得加**」——
-            #     ★「不得加」管的是【新增】,★而它★本來就在(F-104)⇒ ★留著不是「加」。
-            #   ★位置:插在 `standard_time` 之後 —— 出處是 F-147 標準格式與六份真檔
-            #     (Stitching/Assembly/STF 各分頁逐字「標准时间 → 生产目标」相鄰)。
-            #     ★不放最後:放最後會讓它跑到 post 十八欄的右邊,★離它的來源欄很遠。
-            #   ★★這一項★已列 `_PROCESS\09_JIM_QUESTIONS`(附搜尋輸出),★標 BLOCKED,
-            #     ★而【現在的做法】= 照 F-104 留著,★不停在那裡等答案。
-            #   ★S8 逐格比對會把它算成★【系統多出 Excel 沒有的欄】並★逐格列出,
-            #     ★不會被藏起來 —— ★差異數不為 0 這件事本身就是給 Jim 看的。
+            #   ★★這一段先前寫著「F-104 明文要求它存在 ⇒ 留著」,★Jim 2026-08-18 逐字推翻:
+            #     「★移除生產目標欄」「★舊 F 條目(F-104 / F-105)★不得覆蓋 Jim 的 Excel」
+            #     ⇒ ★依 **BT-18**「Excel 是本體,不一致一律改系統」。
+            #   ★★判準的方向也一起改了:先前只驗【Excel 有、系統沒有】(缺),
+            #     ★Jim 2026-08-18 補令改成★**雙向**——【★系統有、Excel 沒有】= ★多 → ★移除。
+            #     ★先前那 19 個分區各多一欄,★在單向判準下★量不到(缺 = 0 照樣是綠的)。
+            #   ★取值鏈 `production_target_for_model()` ★保留 —— ★編制表側仍要用;
+            #     ★移除的是【IE 表畫面上的那一欄】,★不是那個概念。
             # ══════════════════════════════════════════════════════════════════
-            if key == 'standard_time' and 'production_target' not in out:
-                out.append('production_target')
+
         return out
 
     base = _zone_cols_base(segment, zone)
@@ -3667,6 +3743,9 @@ def migrate_post_to_long(conn=None, dry_run=False):
 #     少列一欄 → 那支守衛紅。∴ 這份清單是**被斷言守著的**，不是碰巧對。
 MIP_ROLLUP_COLS = (
     # 分組鍵與排序
+    # ★★C-511:★`id` 進清單 —— ★實際人數現在掛在 `model_ie_row_actual(row_id, eolr)`,
+    #   ★沒有 row_id 就對不回那一版的人數(★而對不回來只會顯示成「這一段沒人填」)。
+    'id',
     'model_id', 'eolr', 'segment', 'zone', 'seq',
     # row_std 的三套算法要的源頭欄
     'layers_per_cut', 'qty_per_pair', 'cut_per_hour', 'interlock_cut',
@@ -4012,7 +4091,79 @@ def withdraw_model_review(model_id, username=''):
             'count': len(done), 'skipped': skipped}
 
 
-def lock_model(model_id, user='', note=''):
+def model_stage_approve(model_id, eolr, stage_id, user=''):
+    """★把【這個 EOLR 的通過版】設成 `stage_id`。★同一個 EOLR 只會有一個。
+
+    ★「只有一個」由 `UNIQUE(model_id, eolr)` 保證 —— ★設新的自動把舊的換掉,
+      ★不是先跑一句 DELETE 再 INSERT（那樣中間那一瞬間是 0 個,而且漏跑就變 2 個）。
+    """
+    conn = get_conn()
+    try:
+        conn.execute(
+            'INSERT INTO model_ie_stage_approved'
+            '(model_id,eolr,stage_id,approved_by,approved_at)'
+            " VALUES(?,?,?,?,datetime('now'))"
+            ' ON CONFLICT(model_id,eolr) DO UPDATE SET stage_id=excluded.stage_id,'
+            " approved_by=excluded.approved_by, approved_at=datetime('now')",
+            (model_id, int(eolr), int(stage_id), user or ''))
+        conn.commit()
+        return {'ok': True, 'model_id': model_id, 'eolr': int(eolr),
+                'stage_id': int(stage_id)}
+    except Exception as ex:
+        return {'ok': False, 'error': str(ex)}
+    finally:
+        conn.close()
+
+
+def model_stage_approved_id(model_id, eolr, conn=None):
+    """★這個 EOLR 現在的通過版是哪一版(★沒有就回 None)。"""
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        r = c.execute('SELECT stage_id FROM model_ie_stage_approved '
+                      'WHERE model_id=? AND eolr=?',
+                      (model_id, int(eolr))).fetchone()
+        return r[0] if r else None
+    except Exception:
+        return None
+    finally:
+        if own:
+            c.close()
+
+
+def model_stage_approved_all(model_id, conn=None):
+    """★這個 Model 每個 EOLR 各自的通過版:{eolr: stage_id}。"""
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        return {int(r[0]): r[1] for r in c.execute(
+            'SELECT eolr, stage_id FROM model_ie_stage_approved WHERE model_id=?',
+            (model_id,))}
+    except Exception:
+        return {}
+    finally:
+        if own:
+            c.close()
+
+
+def model_stage_unapprove(model_id, eolr, conn=None):
+    """★把這個 EOLR 的通過版收回(解鎖)。"""
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        c.execute('DELETE FROM model_ie_stage_approved WHERE model_id=? AND eolr=?',
+                  (model_id, int(eolr)))
+        if own:
+            c.commit()
+        return True
+    except Exception:
+        return False
+    finally:
+        if own:
+            c.close()
+
+
+def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
     """把整個 Model 鎖成 trusted source（manager 專屬；R11 動線的「鎖定」那一步）。
 
     ★不重造：逐 header 走既有的 `set_stage_approved()`（它同時寫 `lock_history` 留痕）。
@@ -4054,8 +4205,21 @@ def lock_model(model_id, user='', note=''):
     #   而畫面說的是「已解鎖」（`test_r11_lock_flow` ⑥-b/⑥-c 當場判紅，實得）。
     #   ∴ 鎖定 ＝ 通過：把還掛著的 pending 一起結掉。
     _close_pending_reviews(model_id, user, 'approved')
+    # ★★C-513(S6-3):★同時記下「★這個 EOLR 的通過版是哪一版」——
+    #   ★下拉框的綠色字體讀的就是它;★UNIQUE(model_id,eolr) 保證只有一個。
+    _appr = None
+    if eolr is not None:
+        _sid = stage_id
+        if not _sid:
+            _c = get_conn()
+            try:
+                _sid = _model_active_stage(_c, model_id)
+            finally:
+                _c.close()
+        if _sid:
+            _appr = model_stage_approve(model_id, eolr, _sid, user)
     return {'ok': True, 'model_id': model_id, 'locked_header_ids': locked,
-            'count': len(locked)}
+            'count': len(locked), 'approved': _appr}
 
 
 def _close_pending_reviews(model_id, user='', to='approved'):
@@ -4084,7 +4248,7 @@ def _close_pending_reviews(model_id, user='', to='approved'):
         conn.close()
 
 
-def unlock_model(model_id, user=''):
+def unlock_model(model_id, user='', eolr=None):
     """解鎖整個 Model（manager 專屬）。逐 header 走既有的 `unlock_stage()`。"""
     conn = get_conn()
     try:
@@ -4103,6 +4267,18 @@ def unlock_model(model_id, user=''):
     #   一起收掉，否則畫面說「已解鎖」而寫入端還被待審凍結擋著（改不動且看不出為什麼）。
     #   收成 `withdrawn` 不是 `approved`：解鎖是**把通過收回**，不是又通過一次。
     _close_pending_reviews(model_id, user, 'withdrawn')
+    # ★★C-513:★解鎖 = 把【這個 EOLR】的通過版收回;★沒指定 EOLR 就全部收回。
+    if eolr is not None:
+        model_stage_unapprove(model_id, eolr)
+    else:
+        _c = get_conn()
+        try:
+            _c.execute('DELETE FROM model_ie_stage_approved WHERE model_id=?', (model_id,))
+            _c.commit()
+        except Exception:
+            pass
+        finally:
+            _c.close()
     return {'ok': True, 'model_id': model_id, 'unlocked_header_ids': done,
             'count': len(done)}
 
@@ -4111,6 +4287,83 @@ def unlock_model(model_id, user=''):
 #   「兩份**除了實際人數之外其餘完全相同**」（F-059 原文，地基）。
 #   ∴ 源頭欄只准填一次；只有**實際人數**那一組各配各的。
 EOLR_PAIR = {60: 120, 120: 60}
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ★★C-511(ORDERS_20260818_1200 S0,Jim 2026-08-18)：★EOLR 兩版【同源】。
+#
+#   ★★先前的形狀:一道工序在 60 版與 120 版是★兩列(`eolr` 是列的一部分),
+#     ★靠 `_sync_sibling_eolr()` 把源頭欄同步過去。
+#     ★Jim 逐字否掉這個做法:「★同步漏一次就永遠不一樣,★而且不會報錯」。
+#   ★★現在的形狀:★一道工序【一列】,★`eolr = CANON_EOLR(0)` ＝「這一列是源頭,
+#     ★不屬於任何一版」⇒ ★源頭欄★結構上不可能兩版不一樣。
+#   ★隨版本走的只有兩種值:
+#       ★實際人數        `model_ie_row_actual(row_id, eolr)`
+#       ★post 實際人數   `model_ie_post_actual(row_id, post_op_id, eolr)`
+#   ★理論人數 ★算出來、不落庫(TT = 3600 / 該版 EOLR)。
+# ══════════════════════════════════════════════════════════════════════════════
+CANON_EOLR = 0
+
+
+def row_actual_map(conn, row_ids, eolr):
+    """一批列在【這一版】的實際人數:{row_id: 實際人數}。★一次查完,不是 N+1。"""
+    if not row_ids:
+        return {}
+    try:
+        q = ('SELECT row_id, actual_operators FROM model_ie_row_actual '
+             'WHERE eolr=? AND row_id IN (%s)' % ','.join('?' * len(row_ids)))
+        return {r[0]: r[1] for r in conn.execute(q, [int(eolr)] + list(row_ids))}
+    except Exception:
+        return {}                      # 表還沒建 ＝ 還沒 migrate
+
+
+def row_actual_set(conn, row_id, eolr, value, user=''):
+    """寫這一列在【這一版】的實際人數。"""
+    conn.execute(
+        'INSERT INTO model_ie_row_actual(row_id,eolr,actual_operators,updated_by,updated_at)'
+        " VALUES(?,?,?,?,datetime('now'))"
+        ' ON CONFLICT(row_id,eolr) DO UPDATE SET actual_operators=excluded.actual_operators,'
+        " updated_by=excluded.updated_by, updated_at=datetime('now')",
+        (int(row_id), int(eolr), value, user or ''))
+
+
+def post_actual_map(conn, row_ids, eolr):
+    """一批列在【這一版】的 post 實際人數:{row_id: {post_op_id: act, legacy_key: act}}。"""
+    if not row_ids:
+        return {}
+    try:
+        q = ('SELECT row_id, post_op_id, legacy_key, act FROM model_ie_post_actual '
+             'WHERE eolr=? AND row_id IN (%s)' % ','.join('?' * len(row_ids)))
+        out = {}
+        for r in conn.execute(q, [int(eolr)] + list(row_ids)):
+            k = r[1] if r[1] else (r[2] or '')
+            out.setdefault(r[0], {})[k] = r[3]
+        return out
+    except Exception:
+        return {}
+
+
+def post_actual_set(conn, row_id, eolr, act, post_op_id=None, legacy_key='', user=''):
+    conn.execute(
+        'INSERT INTO model_ie_post_actual'
+        '(row_id,post_op_id,legacy_key,eolr,act,updated_by,updated_at)'
+        " VALUES(?,?,?,?,?,?,datetime('now'))"
+        ' ON CONFLICT(row_id,post_op_id,legacy_key,eolr) DO UPDATE SET act=excluded.act,'
+        " updated_by=excluded.updated_by, updated_at=datetime('now')",
+        (int(row_id), post_op_id, legacy_key or '', int(eolr), act, user or ''))
+
+
+def model_eolr_versions(conn, model_id, stage_id=None):
+    """★這個 Model 目前【真的存在】哪幾個 EOLR 版本(★由操作員存出來的,BT-16)。"""
+    try:
+        q = ('SELECT DISTINCT a.eolr FROM model_ie_row_actual a '
+             'JOIN model_ie_process p ON p.id=a.row_id WHERE p.model_id=?')
+        args = [model_id]
+        if stage_id:
+            q += ' AND p.stage_id=?'
+            args.append(stage_id)
+        return sorted(int(r[0]) for r in conn.execute(q, args))
+    except Exception:
+        return []
 # 這些是「各配一組」的欄（F-076：兩種佈線各配一組實際人數）——同步時**不碰**
 ACTUAL_ONLY_COLS = (
     'actual_operators',
@@ -4189,7 +4442,20 @@ def _model_stage_or_error(conn, model_id, stage_id, user=''):
 
 
 def _sync_sibling_eolr(conn, model_id, eolr, segment, zone, seq, user='', stage_id=None):
-    """把這一道的**源頭欄**同步到另一個 EOLR 的同一道（F-059）。
+    """★★C-511(2026-08-18):★這一支已經【沒有事情可做】,★回 0。
+
+    ★★為什麼留著空殼而不刪掉:★它的呼叫點與這一段歷史★要留給下一棒看得見 ——
+      ★先前的做法是「兩版各存一份源頭欄,★存檔時同步過去」,
+      ★Jim 2026-08-18 逐字否決:「★同步漏一次就永遠不一樣,★而且不會報錯」。
+      ⇒ ★改成【源頭欄只存一份】(`eolr = CANON_EOLR`)之後,★根本沒有第二份要同步。
+    ★★紅向:★把源頭欄改回兩版各存一份 → ★改一版另一版不變 → ★必紅。
+    """
+    return 0
+
+
+def _sync_sibling_eolr_obsolete(conn, model_id, eolr, segment, zone, seq, user='',
+                                stage_id=None):
+    """（★已停用,原文留存）把這一道的**源頭欄**同步到另一個 EOLR 的同一道（F-059）。
 
     ★為什麼要有這支（實得，非推論）：先前 `model_ie_process` 的鍵含 eolr，
       而 `upsert_model_ie_row()` 只寫被指定的那個 eolr → 在 60 填完，**120 是空的**。
@@ -4372,14 +4638,21 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
         # ★Q3：具名。這一行的結果會整列灌進回應（下面的 `out.update`），
         #   `SELECT *` 等於「schema 加什麼欄，API 回應就多什麼欄」——
         #   呼叫端看不出多了什麼，也沒有任何測試會發現。
+        # ★★C-511:★回讀的是【本尊那一列】(源頭欄只存一份);
+        #   ★實際人數再從【這一版】那張表補回來 —— ★回應要與畫面看到的一致。
         got = conn.execute('SELECT ' + mip_sheet_select(conn) +
                            ' FROM model_ie_process WHERE model_id=? AND eolr=? '
                            'AND segment=? AND zone=? AND seq=? AND stage_id=?',
-                           (model_id, e, seg, z, int(seq), sid)).fetchone()
-        d = ie_row_derive(dict(got), e, seg, z)
+                           (model_id, CANON_EOLR, seg, z, int(seq), sid)).fetchone()
+        if got is None:
+            return {'ok': False,
+                    'error': '寫入後找不到該道（%s／%s／第 %s 道）' % (seg, z, seq)}
+        gd = dict(got)
+        gd['actual_operators'] = row_actual_map(conn, [gd['id']], e).get(gd['id'])
+        d = ie_row_derive(gd, e, seg, z)
         out = {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
                'zone': z, 'seq': int(seq), 'stage_id': sid}
-        out.update({k: got[k] for k in got.keys()})
+        out.update(gd)
         out.update(d)
         return out
     except Exception as ex:
@@ -4586,13 +4859,34 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
     # ★Q3：具名。版本戳只吃 `IE_ROW_VERSION_COLS`，但 `SELECT *` 會讓
     #   「未來新增的欄」也進到這一列 —— 戳本身不受影響，可是同一個 row 物件
     #   還會被下游拿去用，多出來的鍵一樣是安靜的。守衛斷言涵蓋關係。
+    # ★★C-511:★源頭欄只存一份 ⇒ ★找的是【本尊那一列】(eolr = CANON_EOLR),
+    #   ★不是「這一版的那一列」。★`e` 只用在【實際人數要寫進哪一版】。
     row = conn.execute('SELECT ' + mip_sheet_select(conn) +
                        ' FROM model_ie_process '
                        'WHERE model_id=? AND eolr=? AND segment=? AND zone=? AND seq=? '
                        'AND stage_id=?',
-                       (model_id, e, seg, z, seq, stage_id)).fetchone()
+                       (model_id, CANON_EOLR, seg, z, seq, stage_id)).fetchone()
+    # ★實際人數★不進源頭列 —— 它是【每一版各一組】的值(S0-2)。
+    act_val = vals.pop('actual_operators', '__NOT_GIVEN__')
+    # ★舊六欄的 post 實際人數同理(★`post_marking_act` 這一族)——
+    #   ★留在本尊列上就會變成【兩版共用一個數字】,★而它是每版各一組。
+    post_act_vals = {}
+    for _c in list(vals):
+        if _c.startswith('post_') and _c.endswith('_act'):
+            post_act_vals[_c[:-len('_act')]] = vals.pop(_c)
     if base_row_version is not None:
-        cur = ie_row_version(row) if row else None
+        # ★★C-511 之二(★本輪驗證當場抓到的真缺陷):★版本戳兩邊要用【同一份資料】算。
+        #   ★`ie_row_version()` 吃 `actual_operators` —— ★而它現在★不在本尊列上,
+        #     ★是 `model_ie_row_actual(row_id, eolr)` 那一版的值。
+        #   ★讀那一頭(`get_model_ie_sheet`)算的是【overlay 之後】的列,
+        #     ★寫這一頭若拿【原始表列】算 ⇒ ★兩個戳永遠不一樣
+        #     ⇒ ★★每一次存檔都被自己的併發偵測擋成「有人改過了」,
+        #        ★而畫面上的訊息指著【上一個分區的第 1 道】,★離根因很遠。
+        #   ★實得:第一個分區存得進去,★第二個分區起★一列都建不出來。
+        _rv = dict(row) if row else None
+        if _rv is not None:
+            _rv['actual_operators'] = row_actual_map(conn, [_rv['id']], e).get(_rv['id'])
+        cur = ie_row_version(_rv) if _rv else None
         if cur != base_row_version:
             return {'ok': False, 'conflict': True,
                     'error': '這一道在你編輯的期間被別人改過了'
@@ -4625,7 +4919,8 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
     else:
         cols = (['model_id', 'eolr', 'segment', 'zone', 'seq', 'stage_id',
                  'part_name', 'mat_cat'] + list(vals))
-        args = [model_id, e, seg, z, seq, stage_id, part_name, mat_cat] + list(vals.values())
+        args = ([model_id, CANON_EOLR, seg, z, seq, stage_id, part_name, mat_cat]
+                + list(vals.values()))
         conn.execute("INSERT INTO model_ie_process (%s,updated_by,updated_at) "
                      "VALUES (%s,?,datetime('now'))"
                      % (','.join(cols), ','.join('?' * len(cols))), args + [user or ''])
@@ -4633,12 +4928,22 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
     #   放在同一個交易裡 —— 兩版分岔是「安靜的」，不能有一半成功的可能。
     # ★G2-3：同步**限定同一版**，否則會把新版的值寫進舊版的孿生列。
     _sync_sibling_eolr(conn, model_id, e, seg, z, seq, user, stage_id=stage_id)
+    # ★★C-511:★實際人數寫進【這一版】。★源頭欄在上面那一列(本尊),兩者分開。
+    _rid = conn.execute('SELECT id FROM model_ie_process WHERE model_id=? AND eolr=? '
+                        'AND segment=? AND zone=? AND seq=? AND stage_id=?',
+                        (model_id, CANON_EOLR, seg, z, seq, stage_id)).fetchone()
+    if _rid is not None and act_val != '__NOT_GIVEN__':
+        row_actual_set(conn, _rid[0], e, act_val, user)
+    if _rid is not None and post_act_vals:
+        for _base, _v in post_act_vals.items():
+            post_actual_set(conn, _rid[0], e, _v, post_op_id=None,
+                            legacy_key=_base, user=user)
     # ★★PR-125 之三：動態 post 值寫長表。**同一個交易**（跟本列一起成功或一起回滾）——
     #   分開寫會出現「道存了、post 沒存」的半套，而畫面看起來完全正常。
     if post_values:
         rid = conn.execute('SELECT id FROM model_ie_process WHERE model_id=? AND eolr=? '
                            'AND segment=? AND zone=? AND seq=? AND stage_id=?',
-                           (model_id, e, seg, z, seq, stage_id)).fetchone()
+                           (model_id, CANON_EOLR, seg, z, seq, stage_id)).fetchone()
         if rid is None:
             return {'ok': False, 'error': '寫入後找不到該道（%s／%s／第 %d 道）' % (seg, z, seq)}
         for pv in post_values:
@@ -4648,6 +4953,9 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
                 conn.execute('DELETE FROM model_ie_post_value WHERE row_id=? AND post_op_id=?',
                              (rid[0], pv['op_id']))
                 continue
+            # ★★C-511:★`std` 是源頭欄(只存一份);★`act` 是每版一組 → 另一張表。
+            post_actual_set(conn, rid[0], e, pv['act'], post_op_id=pv['op_id'],
+                            user=user)
             conn.execute(
                 'INSERT INTO model_ie_post_value(row_id,post_op_id,std,act,updated_by,updated_at)'
                 " VALUES(?,?,?,?,?,datetime('now'))"
@@ -4803,12 +5111,13 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=No
 
 
 def _eolr_both(eolr):
-    """該 EOLR ＋ 它的孿生版（F-059：結構性動作一律兩版一起做）。"""
-    eolrs = [int(eolr)]
-    sib = EOLR_PAIR.get(int(eolr))
-    if sib is not None:
-        eolrs.append(sib)
-    return eolrs
+    """★結構性動作(插道/刪道/位移)要動的列 ＝ ★本尊那一列,★就一列。
+
+    ★★C-511:先前一道工序在兩版各一列,∴ 這裡要回 `[60, 120]` 才不會只刪一半。
+      ★現在源頭欄只存一份(`eolr = CANON_EOLR`)⇒ ★動一列就是動全部,
+      ★而「兩版的結構會不會不一致」這個問題★結構上不存在了。
+    """
+    return [CANON_EOLR]
 
 
 def _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, from_seq, delta,
@@ -4847,6 +5156,85 @@ def _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, from_seq, delta,
                  ' AND eolr IN (%s)' % ph,
                  [model_id, segment, zone, stage_id] + eolrs)
     return n
+
+
+def reorder_model_ie_rows(model_id, eolr, segment, zone, order, user='',
+                          stage_id=None):
+    """★把一個分區的道重新排序(★拖拉之後把新順序整批寫回)。
+
+    `order` ＝ 這個分區【現在畫面上由上到下】的舊序號清單,例如 `[3, 1, 2]`
+    ⇒ 原本第 3 道排到第 1 位。回 `{'ok':True, 'moved': n, 'map': {舊:新}}`。
+
+    ★★兩段式寫回(先搬進負數區再搬回來):`UNIQUE(model_id, eolr, segment, zone, seq)`
+      在單句 UPDATE 的★中途★就會被撞到(SQLite 不保證掃列順序)。
+      ★負數區保證是空的(seq 恆 ≥ 1)⇒ ★結構上不可能撞號,不是「多半不會撞」。
+    ★★合併群存的是 `seqs`(★不是 row_id)⇒ ★重排之後★群的鍵會指到別的道。
+      ⇒ ★同一個交易裡把群的 `seqs` 一起換成新號碼,★不然合併群會安靜地跟錯道。
+    """
+    try:
+        e0, seg, z, _v, _p = _ie_row_prepare(eolr, segment, zone, None, None, None, None, None)
+    except ValueError as ex:
+        return {'ok': False, 'error': str(ex)}
+    try:
+        want = [int(x) for x in (order or [])]
+    except (TypeError, ValueError):
+        return {'ok': False, 'error': '排序清單裡有不是數字的項目'}
+    if not want:
+        return {'ok': False, 'error': '排序清單是空的'}
+    if len(set(want)) != len(want):
+        return {'ok': False, 'error': '排序清單裡有重複的序號'}
+    conn = get_conn()
+    try:
+        conn.execute('BEGIN')
+        sid, serr = _model_stage_or_error(conn, model_id, stage_id, user)
+        if serr:
+            conn.rollback()
+            return serr
+        cur = [r[0] for r in conn.execute(
+            'SELECT seq FROM model_ie_process WHERE model_id=? AND eolr=? '
+            'AND segment=? AND zone=? AND stage_id=? ORDER BY seq',
+            (model_id, CANON_EOLR, seg, z, sid))]
+        if sorted(want) != sorted(cur):
+            conn.rollback()
+            return {'ok': False,
+                    'error': '排序清單與這個分區現在的道對不起來（畫面 %s／目前 %s）'
+                             % (want, cur)}
+        newmap = {old: i + 1 for i, old in enumerate(want)}
+        # 先全部搬進負數區
+        for old, new in newmap.items():
+            conn.execute(
+                'UPDATE model_ie_process SET seq=? WHERE model_id=? AND eolr=? '
+                'AND segment=? AND zone=? AND stage_id=? AND seq=?',
+                (-new, model_id, CANON_EOLR, seg, z, sid, old))
+        conn.execute(
+            'UPDATE model_ie_process SET seq=-seq WHERE model_id=? AND eolr=? '
+            'AND segment=? AND zone=? AND stage_id=? AND seq<0',
+            (model_id, CANON_EOLR, seg, z, sid))
+        # 合併群的 seqs 跟著換號
+        try:
+            for g in conn.execute(
+                    'SELECT id, seqs FROM model_ie_process_group '
+                    'WHERE model_id=? AND stage_id=? AND segment=? AND zone=?',
+                    (model_id, sid, seg, z)).fetchall():
+                old_seqs = [int(x) for x in str(g['seqs'] or '').split(',') if x.strip()]
+                if not old_seqs:
+                    continue
+                new_seqs = sorted(newmap.get(q, q) for q in old_seqs)
+                conn.execute('UPDATE model_ie_process_group SET seqs=? WHERE id=?',
+                             (','.join(str(q) for q in new_seqs), g['id']))
+        except sqlite3.OperationalError:
+            pass                      # 舊庫沒有合併群表 → 沒事可做
+        conn.commit()
+        return {'ok': True, 'moved': len(want), 'stage_id': sid,
+                'map': {str(k): v for k, v in newmap.items()}}
+    except Exception as ex:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return {'ok': False, 'error': str(ex)}
+    finally:
+        conn.close()
 
 
 def insert_model_ie_row_after(model_id, eolr, segment, zone, after_seq, user='',
@@ -5013,6 +5401,15 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
     seg = (segment or '').strip()
     if seg not in IE_SEGMENTS:
         return {'ok': False, 'error': '段別不合法（實得 %r）' % (segment,)}
+    # ★★C-509(ORDERS_20260818_1100 S1 ④)：★規格檔讀不到 / 解析失敗 → ★fail-loud。
+    #   ★★不得回退到內建定義:回退之後畫面照樣畫得出一張表,★而那張表不是 Jim 的規格
+    #     ⇒ ★員工在一份【錯的欄位定義】上填了一整天,★而畫面上看不出來。
+    #   ★★也不得畫空白表格:空白會被讀成「這個 Model 還沒有資料」。
+    #   ⇒ ★回一句看得懂的話,★由畫面顯示出來。
+    if not ie_excel_ok():
+        return {'ok': False, 'spec_error': ie_excel_error(),
+                'error': '規格檔目前讀不到,畫面暫時不能顯示：%s' % ie_excel_error(),
+                'error_key': 'err.spec.unreadable'}
     # ★★C-053 之二（2026-08-15，S3 第一趟實得）：**這一行是 G-30 的第三個頭**。
     #   後端逐列的 `theory_operators` 已經對了（打粗 44 → 2.322222），
     #   ★但這個 `divisor` 回給前端之後，`recalc()` 拿它即時重算 → 畫面顯示 44÷30 ＝ 1.466667。
@@ -5035,15 +5432,23 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                              % (stage_id,),
                     'error_key': 'err.stage.notfound',
                     'error_args': {'stage_id': stage_id}}
+        # ★★C-511:★讀的是【本尊那一列】—— ★源頭欄不隨版本分身。
         rows = conn.execute(
             'SELECT ' + mip_sheet_select(conn) + ' FROM model_ie_process '
             'WHERE model_id=? AND eolr=? AND segment=? AND stage_id=? ORDER BY zone,seq',
-            (model_id, e, seg, sid)).fetchall()
+            (model_id, CANON_EOLR, seg, sid)).fetchall()
+        # ★隨版本走的兩種值:實際人數 / post 實際人數 —— ★這裡才帶【這一版】的。
+        _ids = [r['id'] for r in rows]
+        _amap = row_actual_map(conn, _ids, e)
+        _pamap = post_actual_map(conn, _ids, e)
     finally:
         conn.close()
     by_zone = {}
     for r in rows:
-        by_zone.setdefault(r['zone'], []).append(dict(r))
+        d = dict(r)
+        d['actual_operators'] = _amap.get(d['id'])
+        d['_post_actual'] = _pamap.get(d['id'], {})
+        by_zone.setdefault(r['zone'], []).append(d)
     # ★★D-4：掛上動態 post 值（`_post_dyn`）。**一次查完**：先撈這一段全部列的值，
     #   再依分區取各自的清單 —— 不是每列各查一次（一個 200 道的段會打 200 次庫）。
     #   ★清單為空（該分區還沒建任何 post 工序）→ **不掛 `_post_dyn`**，
@@ -5070,33 +5475,51 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                         {'post_op_id': o['id'], 'seq': o['seq'], 'name_zh': o['name_zh'],
                          'name_vi': o['name_vi'], 'legacy_key': o['legacy_key'],
                          'std': (_rv.get(o['id']) or {}).get('std'),
-                         'act': (_rv.get(o['id']) or {}).get('act')}
+                         # ★★C-511:★act 取【這一版】那一組,★不取本尊列上的舊值。
+                         # ★op_id 找不到就用 legacy_key 再找一次 ——
+                         #   ★存檔可能走舊六欄那條路(payload 沒有 op_id),
+                         #   ★而它存的是同一件事。★兩條路一份輸出。
+                         'act': ((_r.get('_post_actual') or {}).get(o['id'])
+                                 if (_r.get('_post_actual') or {}).get(o['id']) is not None
+                                 else (_r.get('_post_actual') or {}).get(
+                                     o['legacy_key'] or ''))}
                         for o in _ops]
         finally:
             _c2.close()
-    zones_order = ie_zones_for(seg)
+    # ══════════════════════════════════════════════════════════════════════════
+    # ★★C-506(Jim 2026-08-18,ORDERS_20260818_1000 S1)：★分區清單★一律照 Excel。
+    #
+    #   ★★這一段先前有三個來源在搶同一件事,★而它們互相不知道對方存在:
+    #     ① `ie_zones_for(seg)` —— ★非裁斷段讀的是【舊路 `ie_process` 的 DISTINCT zone】
+    #        ⇒ ★129 現場那 10,295 列用的是舊名(主流/支流/成型主區…)
+    #        ⇒ ★畫面上長出來的是【舊分區名】,★而不是 Jim 的 Excel 上那 23 個。
+    #     ② `for z in by_zone` 補漏 —— 真庫有列、清單沒有的分區也畫出來(★不吞資料)
+    #     ③ ★`WATER_SPIDER` 無條件 append(C-051)—— ★每一頁籤都憑空多一個「水蜘蛛」分區
+    #   ★★Jim 2026-08-18 逐字:「★水蜘蛛不是分區,是【其它直工】底下的一列」
+    #     「★系統若有獨立水蜘蛛分區,★移除」⇒ ★③ ★整條刪掉。
+    #
+    #   ★改法(★不是把 ③ 註解掉就算):★Excel 定義過的段 ⇒ ★清單 = Excel 的分區與順序,
+    #     ★順序也是規格(Jim 的表由上到下就是那個順序)。
+    #   ★★② 保留 —— ★但★排除水蜘蛛:它不是分區,★不得因為有舊列就長回一張分區卡。
+    #     ★舊列★不刪、★不吞:它們的欄(流程/實際人數)與【其它直工】逐欄相同,
+    #     ★由下面的 `_fold` 併進【其它直工】顯示 ⇒ ★★資料看得到,★而分區數 = 23。
+    # ══════════════════════════════════════════════════════════════════════════
+    if ie_excel_ok() and getattr(_XLS, 'EXCEL_ZONE_ORDER', {}).get(seg):
+        zones_order = list(_XLS.EXCEL_ZONE_ORDER[seg])
+    else:
+        zones_order = ie_zones_for(seg)
+    # ★水蜘蛛的舊列 → 併進【其它直工】(★它在 Excel 上就是那一區的一列)
+    if WATER_SPIDER in by_zone:
+        _ws = by_zone.pop(WATER_SPIDER)
+        _tgt = by_zone.setdefault(OTHER_DIRECT, [])
+        _base = max([r.get('seq') or 0 for r in _tgt] or [0])
+        for _k, _r in enumerate(_ws):
+            _r['zone'] = OTHER_DIRECT
+            _r['seq'] = _base + _k + 1
+            _tgt.append(_r)
     for z in by_zone:
-        if z not in zones_order:
+        if z not in zones_order and z != WATER_SPIDER:
             zones_order.append(z)          # 真庫有、清單沒有的分區也要出現，不吞掉
-    # ★★C-051（2026-08-15，G-28）：**水蜘蛛在四頁籤一律出現，即使一列都沒有。**
-    #
-    #   規格 2-6 逐字：「特殊列 · 水蜘蛛（欄序 999/1000，**四頁籤皆有**）」。
-    #   F-125 之二把水蜘蛛排除在**分區清單**之外是對的（它是【列】不是【分區】，
-    #   分區數不因它 +1），而那條裁定同時寫著「`get_model_ie_sheet()` 的
-    #   『清單沒有也要出現』補漏會讓它的列照樣顯示」——
-    #   ★但上面那個補漏是 `for z in by_zone`：**它只救【已經有列】的**。
-    #
-    #   ⇒ 一個從零建的 Model，`by_zone` 是空的 ⇒ 水蜘蛛連一個可以打字的地方都沒有
-    #     ⇒ **永遠建不出來**。2026-08-14 七幕實得：四頁籤都找不到
-    #     `table.zt[data-zone="水蜘蛛"]`，本輪合計少 **9 人**（裁斷2/針車2/成型2/STF3）。
-    #     而且畫面上看不出來 —— 少的是「一個本來就沒出現的東西」。
-    #
-    #   ★放在**最後**：與規格 2-6「用 999/1000 當欄序，讓它永遠排在最後」同向。
-    #   ★**不動 `ie_zones_with_source()`**：那支是「分區清單」，水蜘蛛進去就會讓
-    #     分區數變 19／5／3／5，第二幕的分區數斷言當場翻紅 —— F-125 之二要防的正是那個。
-    #     ∴ 修在「這一頁要畫哪些列群」這一層，不修在「有哪些分區」那一層。
-    if WATER_SPIDER not in zones_order:
-        zones_order.append(WATER_SPIDER)
     out = []
     seg_theory = seg_actual = 0.0
     seg_ie_sec = 0.0
@@ -5134,6 +5557,11 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
         #     這一條就是「新舊並存不分岔」的關鍵：同一個 key 在畫面、payload、存檔口
         #     **是同一個字串**，不會出現「畫面填的與庫裡存的對不起來」（本裁定的紅向①）。
         dyn_ops = zone_ops.get(z) or []
+        # ★★C-512:★Excel 說了這一區有哪幾組 post —— ★沒有就一組都不畫。
+        _xp = excel_post_groups(seg, z)
+        if _xp is not None:
+            zposts = [k for k in zposts if k in _xp]
+            dyn_ops = [o for o in dyn_ops if (o['legacy_key'] or '') in _xp]
         if dyn_ops:
             zpost_meta = [{'key': (o['legacy_key'] or ('op%d' % o['id'])),
                            'label': o['name_zh'], 'label_vi': o['name_vi'],
@@ -5249,14 +5677,20 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                 # ★這裡只**帶出這一格要畫什麼**；`_std`／`_act` 進不進小計由
                 #   `zone_rollup()` 一家決定（紅向也改抽那裡，見該函式）。
                 if not dyn_ops:          # 動態路的 `_act` 已在上面由 `_post_dyn` 填好
-                    row[base + '_act'] = (r[base + '_act']
-                                          if (base + '_act') in r.keys() else None)
+                    # ★★C-511:★舊六欄的實際人數也是【每版一組】⇒ 先讀每版表,
+                    #   ★讀不到才退回本尊列上的舊值(★129 舊資料還沒搬過來時走這條)。
+                    _pa = (r.get('_post_actual') or {}).get(base)
+                    row[base + '_act'] = (_pa if _pa is not None else
+                                          (r.get(base + '_act')
+                                           if isinstance(r, dict) else None))
             rs.append(row)
         seg_theory += z_theory
         seg_ie_sec += z_ie_sec
         if z_has_actual:
             seg_actual += z_actual; seg_has_actual = True
         out.append({'zone': z, 'rows': rs,
+                    # ★★C-507:★這一區每一欄在 Excel 上顯示幾位小數(★畫面照它顯示)。
+                    'col_dec': zone_col_decimals(seg, z),
                     # ★欄位規格隨分區走（C-007b）：畫面照這個畫，**不得硬編欄數**。
                     #   分區決定欄，不是版面決定欄。
                     'zone_type': ztype,
@@ -5273,7 +5707,7 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                     #     ⇒ ★★裁斷手工／移印／轉印／ATOM 等 7 個分區的標時★是【人填的】。
                     #   ★★而 Excel 上★**沒有任何一個分區的標準時間是手填** ——
                     #     22 個有標時欄的分區,★22 條公式逐字都是 `正常時間 ×(1+寬放率/100)`
-                    #     （機械證據:`ie_excel_spec.py` 的性質欄,由 Excel 產生,公式數逐區對得上）
+                    #     （機械證據:執行期讀 Excel 的性質欄,公式數逐區對得上）
                     #   ★實得(S9-1 真畫面):移印 標準時間 ★畫面讀回空白,★而理論人數 0.333333
                     #     (= 正常時間 10 ÷ 30,★寬放沒進來)／ Excel 應為 11.0 與 0.366667。
                     #   ★∴ ★`manual` 這個值★對 Excel 定義過的分區不再成立。
@@ -5344,11 +5778,15 @@ def get_model_mp_derived(model_id, eolr, stage_id=None):
         #     · 水蜘蛛的理論人數鏡射拿不到分區 → 段合計少 9 人（G-28）
         #   ★三個缺口在這一支**同時**發作，而它是【段層 MP】的來源 ——
         #     也就是編制表取數會讀到的那個數字。∴ 這一行漏帶參數的代價最大。
-        rows = conn.execute(
-            'SELECT segment,zone,normal_time,allowance_pct,standard_time,'
+        # ★★C-511:★本尊列 + 這一版的實際人數(★不再各讀各的那一組列)。
+        rows = [dict(r) for r in conn.execute(
+            'SELECT id,segment,zone,normal_time,allowance_pct,standard_time,'
             'actual_operators,pairs_per_bobbin,manual_time,clamp_change_time '
             'FROM model_ie_process WHERE model_id=? AND eolr=? AND stage_id=?',
-            (model_id, e, sid)).fetchall()
+            (model_id, CANON_EOLR, sid)).fetchall()]
+        _am = row_actual_map(conn, [r['id'] for r in rows], e)
+        for r in rows:
+            r['actual_operators'] = _am.get(r['id'])
     finally:
         conn.close()
     # ★逐筆算再加總——不是把整段的秒數 SUM 起來除一次。
@@ -5419,11 +5857,28 @@ def list_ie_models(eolrs=(60, 120)):
         #   而翻倍是安靜的（沒有錯、沒有紅字，只是每個數字都變兩倍）。
         #   用相關子查詢（`_model_eff_stage_clause`）而不是先查一次再帶參數：
         #   一次查詢裡有很多個 model_id，每一列要各自對到**自己 Model** 的有效版本。
+        # ★★C-511:★源頭欄只有【一份】(本尊列,eolr = CANON_EOLR)。
+        #   ★∴ 列表頁不能再用「列自己的 eolr」分組 —— ★那個欄現在恆為 0。
+        #   ★改法:★本尊列撈一次,★對每一個 EOLR 版本【各套一次那一版的實際人數】。
+        #   ★理論人數與 IE 秒本來就只跟【除數】有關,∴ 同一批列算兩次即可。
+        _base_rows = [dict(r) for r in
+                      conn.execute('SELECT %s FROM model_ie_process WHERE %s'
+                                   % (MIP_ROLLUP_SELECT, _model_eff_stage_clause()))]
+        _all_ids = [r['id'] for r in _base_rows if r.get('id') is not None]
         grp = {}
-        for r in conn.execute('SELECT %s FROM model_ie_process WHERE %s'
-                              % (MIP_ROLLUP_SELECT, _model_eff_stage_clause())):
-            k = (r['model_id'], r['eolr'], r['segment'])
-            grp.setdefault(k, {}).setdefault(r['zone'], []).append(dict(r))
+        for e_ in eolrs:
+            _am = row_actual_map(conn, _all_ids, e_)
+            _pm = post_actual_map(conn, _all_ids, e_)
+            for r in _base_rows:
+                rr = dict(r)
+                rr['actual_operators'] = _am.get(rr.get('id'))
+                _pa = _pm.get(rr.get('id')) or {}
+                for _b in ('post_marking', 'post_skiving', 'post_attach',
+                           'post_edge', 'post_heat', 'post_polish'):
+                    if _b in _pa:
+                        rr[_b + '_act'] = _pa[_b]
+                k = (rr['model_id'], int(e_), rr['segment'])
+                grp.setdefault(k, {}).setdefault(rr['zone'], []).append(rr)
         th_sum, ac_sum, th_n, ac_n = {}, {}, {}, {}
         for k, zmap in grp.items():
             for z, zrows in zmap.items():
@@ -7414,6 +7869,22 @@ def create_model_ie_stage(model_id, stage_name, source_stage_id=None, user=''):
                     'SELECT last_insert_rowid()').fetchone()[0]
                 copied_rows += 1
 
+            # ── ①之二 ★★C-511:★每版實際人數兩張表也要跟著複製 ──────────────
+            #   ★不複製的後果:另存出來的新版★實際人數整片空白,
+            #   ★而源頭欄看起來都在 ⇒ ★「另存」看起來成功了,人數卻不見了。
+            if id_map:
+                for _old, _new in id_map.items():
+                    conn.execute(
+                        'INSERT OR IGNORE INTO model_ie_row_actual'
+                        '(row_id,eolr,actual_operators,updated_by,updated_at)'
+                        ' SELECT ?, eolr, actual_operators, updated_by, updated_at'
+                        ' FROM model_ie_row_actual WHERE row_id=?', (_new, _old))
+                    conn.execute(
+                        'INSERT OR IGNORE INTO model_ie_post_actual'
+                        '(row_id,post_op_id,legacy_key,eolr,act,updated_by,updated_at)'
+                        ' SELECT ?, post_op_id, legacy_key, eolr, act, updated_by, updated_at'
+                        ' FROM model_ie_post_actual WHERE row_id=?', (_new, _old))
+
             # ── ② model_ie_post_value：row_id 依 id_map 重對應 ──────────────
             if id_map:
                 pcols = [r[1] for r in
@@ -7847,6 +8318,27 @@ IE_SEGMENT_TO_MACHINE_SEGMENT = {
 MACHINE_TYPE_EMPTY_HINT_KEY = 'hint.no_machine_type'
 
 
+def machine_label(name_vi, name_zh):
+    """★機器在畫面上顯示的那個字 = ★**越文 + 中文**(Jim 2026-08-18)。
+
+    ★★出處(★不是我編的格式):Jim 上傳的《Những_công_cụ_sử_dụng_所用工具.xlsx》
+      ★每一格逐字就是「越文 中文」連在一起,例:
+        `Máy 1 kim 高单机` / `Máy vi tính trung 中型电脑针车` / `Máy chiếu xạ UV UV照射机`
+    ★★`vi == zh` 時★只顯示一次 —— ★逐格實得:`Stockfitting #2` 的
+      `name_vi` 與 `name_zh` ★都是 `Auto Buffing`,★而 Jim 的檔★只寫一次。
+      ★不收這一條的話,★那一列會顯示成 `Auto Buffing Auto Buffing`
+      ⇒ ★★與 Jim 的檔對不上(★本輪逐列比對就是這樣抓到的,★63 列中唯一的一列)。
+    ★★這一支是【唯一表述】:★產品碼與比對腳本★吃同一支 —— ★兩邊各寫一份必有一份先腐爛(D-42)。
+    """
+    vi = (name_vi or '').strip()
+    zh = (name_zh or '').strip()
+    if not vi:
+        return zh
+    if not zh or vi == zh:
+        return vi
+    return '%s %s' % (vi, zh)
+
+
 def machine_types_for_ie_segment(ie_segment):
     """某個 IE 段可選的機種清單（Q5 第一階已由段決定，前端只出第二階）。
 
@@ -7870,7 +8362,8 @@ def machine_types_for_ie_segment(ie_segment):
         # 這一段本來就沒有機種資料（cutting），或是沒見過的段名。
         return dict(base, options=[], empty=True)
     all_ = list_machine_types()
-    opts = [o for o in all_.get('options', []) if o.get('segment') == ms]
+    opts = [dict(o, label=machine_label(o.get('name_vi'), o.get('name_zh')))
+            for o in all_.get('options', []) if o.get('segment') == ms]
     out = dict(base, options=opts, empty=not opts)
     if all_.get('degraded'):
         # 降級來源沒有真的 id（canonical 常數不是資料列）→ 據實標記，不假造 id。

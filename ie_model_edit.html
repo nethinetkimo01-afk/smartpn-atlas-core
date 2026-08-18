@@ -580,7 +580,8 @@ async function lockModel(){
   if(!await AtlasDialog.confirm({title:AtlasI18n.t('btn.lock'),
       message:AtlasI18n.t('ask.lock'), okText:AtlasI18n.t('btn.lock'), danger:true})) return;
   try{
-    const r=await api('/api/model/'+MODEL_ID+'/lock',{method:'POST',body:'{}'});
+    const r=await api('/api/model/'+MODEL_ID+'/lock',{method:'POST',
+      body:JSON.stringify({eolr:EOLR, stage_id:STAGE_ID})});
     await load();
     msg(AtlasI18n.t('st.locked_ok',{n:(r.count||0)}),true);
   }catch(e){ msg(errText(e),false); }
@@ -590,7 +591,8 @@ async function unlockModel(){
   if(!await AtlasDialog.confirm({title:AtlasI18n.t('btn.unlock'),
       message:AtlasI18n.t('ask.unlock'), okText:AtlasI18n.t('btn.unlock')})) return;
   try{
-    const r=await api('/api/model/'+MODEL_ID+'/lock',{method:'DELETE',body:'{}'});
+    const r=await api('/api/model/'+MODEL_ID+'/lock',{method:'DELETE',
+      body:JSON.stringify({eolr:EOLR})});
     await load();
     msg(AtlasI18n.t('st.unlocked_ok',{n:(r.count||0)}),true);
   }catch(e){ msg(errText(e),false); }
@@ -796,8 +798,10 @@ function srcInput(cls,z,s,val,ph,txt,extra,degraded){
          'style="width:94%;'+(txt?'':'text-align:right;font-family:Consolas,monospace;')+
          'padding:3px 4px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc;font-size:12px">';
 }
-function derInput(cls,z,s,val,tip){
-  return '<input class="'+cls+'" data-zone="'+esc(z)+'" data-seq="'+s+'" value="'+fmt(val)+'" '+
+function derInput(cls,z,s,val,tip,col){
+  return '<input class="'+cls+'" data-zone="'+esc(z)+'" data-seq="'+s+'"'+
+         ' data-full="'+(val===null||val===undefined?'':esc(String(val)))+'"'+
+         ' value="'+(col?fmtCol(val,z,col):fmt(val))+'" '+
          'readonly disabled tabindex="-1" title="'+esc(tip||AtlasI18n.t('tip.derived'))+'" '+
          'style="width:94%;text-align:right;border:none;background:transparent;color:#555;'+
          'font-family:Consolas,monospace;font-size:12px">';
@@ -815,12 +819,22 @@ const ALLOWANCE_DEFAULT = 10;
 //   ★不這樣做的後果：越文名被存進 `equipment_type` → 同一台機器在庫裡有兩個名字，
 //     而編制表側是用 name_zh 去對的（安靜地對不起來）。
 let MACHINE_TYPES = [];
+let MACHINE_TYPES_SEG = null;      // ★這份清單是【哪一段】的
+// ★★C-500（Jim 2026-08-18）：★依【本頁的製程段】抓清單 —— ★不是抓全部 63 列。
+//   ★★原本的病:`/api/machine_types` 不帶參數 → 回全部 63 列 → 做成一張 `mtlist`
+//     ⇒ ★成型的格子裡選得到針車的機器,★而畫面上看不出哪些不該出現。
+//   ★★Jim 的原檔《Những_công_cụ_sử_dụng_所用工具.xlsx》★實得就是【三段各一張】:
+//     Stitching **20** / Assembly **29** / Stockfitting **14** ★合計 **63**。
+//     ⇒ ★上一輪工單「一張通用清單」★已由 Jim 撤銷(原檔到齊,實得是三段各一張)。
+//   ★第一層(段)由★後端決定(`ie_segment` → machine segment);★版面不硬編那個對照。
+//   ★切頁籤(SEG 改變)要★重抓 —— 不重抓的話第二段會沿用第一段的清單(★而且是安靜的)。
 async function loadMachineTypes(){
-  if(MACHINE_TYPES.length) return MACHINE_TYPES;
+  if(MACHINE_TYPES.length && MACHINE_TYPES_SEG===SEG) return MACHINE_TYPES;
   try{
-    const j=await api('/api/machine_types');
+    const j=await api('/api/machine_types?ie_segment='+encodeURIComponent(SEG||''));
     MACHINE_TYPES=(j.options||j.machine_types||[]).filter(m=>m && m.name_zh);
-  }catch(e){ MACHINE_TYPES=[]; }
+    MACHINE_TYPES_SEG=SEG;
+  }catch(e){ MACHINE_TYPES=[]; MACHINE_TYPES_SEG=null; }
   return MACHINE_TYPES;
 }
 function mtByZh(zh){
@@ -829,12 +843,20 @@ function mtByZh(zh){
   return MACHINE_TYPES.find(m=>String(m.name_zh).trim()===k)||null;
 }
 // 機種名的語言值：只有 zh/vi 兩個欄（字典沒有 en）→ en 一律降級顯示 zh 並標示。
-function mtLabel(m){ return AtlasI18n.dynText({zh:m.name_zh, vi:m.name_vi}); }
+function mtLabel(m){
+  // ★★C-500:★顯示【越文 + 中文】(Jim 2026-08-18 的原檔就是這個格式)。
+  //   ★`label` 由★後端 `machine_label()` 算好 —— ★前端不自己拼,
+  //   ★否則「vi==zh 只顯示一次」那條規則會有兩份實作(Stockfitting #2 `Auto Buffing`)。
+  //   ★退路:後端沒給 label(舊回應)才用原本的單語顯示。
+  return m.label || AtlasI18n.dynText({zh:m.name_zh, vi:m.name_vi});
+}
 function mtDatalistHtml(){
   if(!MACHINE_TYPES.length) return '';
   // ★`value` ＝ name_zh（存值），`label` ＝ 當前語言的顯示名。
+  // ★★C-500:★label 前面帶【序號】—— ★Jim 的檔每一頁都有 `STT 序號`(★分頁內流水號)。
+  //   ★`value` 仍然是 `name_zh`(★存值一個位元不變)——★序號只在顯示面。
   return '<datalist id="mtlist">'+MACHINE_TYPES.map(m=>
-    '<option value="'+esc(m.name_zh)+'" label="'+esc(mtLabel(m))+'"></option>').join('')+
+    '<option value="'+esc(m.name_zh)+'" label="'+esc((m.seq?m.seq+'. ':'')+mtLabel(m))+'"></option>').join('')+
     '</datalist>';
 }
 // ★★C-054（2026-08-15，G-32）：連刀的固定六選一（規格 2-2 #8「下拉，固定 1/2/4/6/8/16」）。
@@ -850,10 +872,20 @@ function ilDatalistHtml(){
 //   ★收合／展開一律用 CSS `display` 切，**不重繪整張表** ——
 //     重繪會把使用者還沒存的輸入值一起沖掉（那是靜默資料遺失，比版面難看嚴重得多）。
 const POST_OPEN = {};
-function postOpen(z,k){ return !!(POST_OPEN[z] && POST_OPEN[z][k]); }
+// ══ 後製工序欄群：預設【展開】════════════════════════════════════════════════
+//   先前預設是收合：一組三欄只露出第一欄，另外兩欄 display:none。
+//   後果是使用者按了徽章之後欄位「不見了」，而 Excel 上這一區本來就有那幾欄
+//   —— 看不到就等於填不進去。∴ 預設展開，收合改由使用者自己按。
+//   收合／展開只切 display，三欄一直在 DOM 裡，值不會因為切換而消失。
+function postOpen(z,k){
+  const m=POST_OPEN[z];
+  if(m && Object.prototype.hasOwnProperty.call(m,k)) return !!m[k];
+  return true;
+}
 function togglePost(z,k){
+  const cur=postOpen(z,k);
   POST_OPEN[z]=POST_OPEN[z]||{};
-  POST_OPEN[z][k]=!POST_OPEN[z][k];
+  POST_OPEN[z][k]=!cur;
   applyPostVis(z,k);
 }
 // ★一次展開／收合該分區**全部** post 欄群。
@@ -903,7 +935,7 @@ function colCls(c){
   if(NAME_COLS.includes(c)) return 'flex';
   return '';
 }
-function rowHtml(z, r, cols, posts, stdSrc, isNew){
+function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
   const s=r.seq;
   // ★★03 部 A4：「插」＝在**這一列下方**插入、「×」＝刪這一道，兩顆都住在序號欄裡
   //   （不另開欄 —— 見 CSS 的欄數契約註解）。
@@ -925,7 +957,10 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
   //     **不改那兩顆鈕**（改它們＝動到已驗過的 C-048 入口，F-032/R-INC1）。
   const selK = z + '|' + s;
   const selOn = MERGE_SEL.has(selK);
-  let h='<tr data-zone="'+esc(z)+'" data-seq="'+s+'"'+(isNew?' data-newrow="1"':'')+
+  const _drag = (!isNew && !mergeDisabled())
+    ? ' draggable="true" ondragstart="rowDragStart(event)" ondragover="rowDragOver(event)"'+
+      ' ondrop="rowDrop(event)" ondragend="rowDragEnd(event)"' : '';
+  let h='<tr data-zone="'+esc(z)+'" data-seq="'+s+'"'+(isNew?' data-newrow="1"':'')+_drag+
         '><td class="muted frz frz-1'+(selOn?' merge-sel':'')+'"'+
         ' data-mergesel="'+esc(selK)+'"'+
         ' onclick="if(!event.target.closest(\'button\'))toggleMergeSel(\''+esc(z)+'\','+s+')"'+
@@ -955,7 +990,7 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
       h+='<td class="mp-cell '+colCls(c)+(NAME_COLS.includes(c)?' frz frz-2':'')+'">'
          +derInput(DER_CLASS[c]||('d-'+c), z, s, r[DER_SRC[c]||c],
             c==='theory_operators'?AtlasI18n.t('tip.theory')
-            :(c==='normal_time'?AtlasI18n.t('tip.normaltime'):''))+'</td>';
+            :(c==='normal_time'?AtlasI18n.t('tip.normaltime'):''), c)+'</td>';
     }else{
       const txt=['process_name','part_name','mat_cat','equipment_type','machine','remark'].includes(c);
       let v=r[c];
@@ -1022,8 +1057,37 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew){
             below='<div class="i18n-alt" data-mt-alt="'+esc(String(v))+'">'+esc(lab)+'</div>';
         }
       }
+      if(c==='actual_operators' && gi && !isNew){
+        // 群裡的第二列起：這一格已經被第一列的 rowspan 佔走了，不再畫。
+        if(gi.pos>0) return;
+        // 群的第一列：整群共用一格，格子裡是合計人數（手填），右邊一顆「解除」。
+        h+='<td class="'+colCls(c)+'" rowspan="'+gi.size+'"'+
+           ' data-group-cell="'+gi.id+'" style="background:#eff6ff">'+
+           '<input type="text" class="ghc" data-ghc="'+gi.id+'"'+
+           ' value="'+esc(gi.headcount==null?'':String(gi.headcount))+'"'+
+           ' placeholder="—" onchange="saveGroupHc('+gi.id+',this)"'+
+           ' onkeydown="if(event.key===\'Enter\'){event.preventDefault();this.blur();}'+
+           'if(event.key===\'Escape\'){this.value=this.defaultValue;this.blur();}"'+
+           (mergeDisabled()?' disabled':'')+
+           ' style="width:64%;text-align:right;padding:3px 4px;border:1px solid #d9b441;'+
+           'border-radius:3px;background:#fff8dc;font-family:Consolas,monospace;font-size:12px">'+
+           (mergeDisabled()?'':
+             '<button type="button" class="btn-unmerge" data-unmerge="'+gi.id+'"'+
+             ' onclick="unmergeGroup('+gi.id+')"'+
+             ' style="margin-left:4px;font-size:11px;padding:0 4px;border:1px solid #f5a3a3;'+
+             'border-radius:3px;background:#fff1f1;cursor:pointer">'+
+             esc(AtlasI18n.t('btn.unmerge'))+'</button>')+
+           '</td>';
+        return;
+      }
+      const _mb = (c==='actual_operators' && !isNew && !mergeDisabled())
+        ? ('<button type="button" class="btn-merge-row" data-mergerow="'+esc(z)+'|'+s+'"'+
+           ' onclick="mergeRowBtn(\''+esc(z)+'\','+s+')"'+
+           ' style="margin-left:3px;font-size:11px;padding:0 5px;border:1px solid #b7c4e0;'+
+           'border-radius:3px;background:'+(selOn?'#fde68a':'#eef3fc')+';cursor:pointer">'+
+           esc(AtlasI18n.t('btn.merge'))+'</button>') : '';
       h+='<td class="'+colCls(c)+(NAME_COLS.includes(c)?' frz frz-2':'')+'">'
-         +srcInput(cls, z, s, v, phEff, txt, extra, degraded)+below+'</td>';
+         +srcInput(cls, z, s, v, phEff, txt, extra, degraded)+_mb+below+'</td>';
     }
   });
   // ★裁斷橫向多工序欄群：每工序 標時(黃底手填) + 理論人數(灰底鎖死)
@@ -1117,41 +1181,12 @@ function zoneTable(z){
   //     ⇒ ★同一組條件、★三個入口,★只做了一個(D-42「同一條規則多份表述」的同一種病)。
   //   ★後端那道閘同輪也補了(C-323 的 `_model_frozen_error`)⇒ ★兩層都關,★缺一不可。
   const _mDis = (READONLY||LOCKED||PENDING||UNASSIGNED);
-  const mergeBtn = _mDis ? '' : '<button type="button" class="btn-merge" data-merge="'+zi+'"'+
-      ' title="'+esc(AtlasI18n.t('tip.merge'))+'"'+
-      ' onclick="event.stopPropagation();mergeSelected(\''+esc(z.zone)+'\')"'+
-      ' style="margin-left:6px;font-size:11px;padding:1px 6px;border:1px solid #b7c4e0;'+
-      'border-radius:3px;background:'+(_msel.length>=2?'#fde68a':'#eef3fc')+';cursor:pointer">'+
-      esc(AtlasI18n.t('btn.merge'))+(_msel.length?('('+_msel.length+')'):'')+'</button>';
-  // ★既有群：逐群顯示「成員 + 合計人數 + 解除」。
-  //   ★資料來自後端回傳的 `z.groups`（C-110 補的那一格）——★前端不自己算群，
-  //     自己算就會與 `zone_rollup` 的「只計一次」分岔（D-42）。
-  //   ★★C-123（2026-08-16，B1／G-5）【改合計人數】——規格第六部逐字：
-  //     「★直接點合併列的『合計人數』格改（黃底手填）」「不另開對話框」。
-  //     ∴ 這一格是**就地 <input>**，不是 prompt（合併才用 prompt，因為那時群還不存在）。
-  //   ★黃底 = 手填欄的既有慣例（5-7：手填黃底、衍生灰底鎖死）——★不另立一套顏色。
-  //   ★唯讀/鎖定/待審/未分派時 `disabled`：與其他寫入入口同一組條件；
-  //     ★但真正的閘在後端（`model_update_ie_group()` 自己驗鎖定版，15-6）。
-  const _hcDis = (READONLY||LOCKED||PENDING||UNASSIGNED) ? ' disabled' : '';
-  const groupsHtml = (z.groups||[]).map(g=>
-      '<span class="mgroup" data-group="'+g.id+'"'+
-      ' style="margin-left:6px;padding:1px 5px;border:1px solid #93c5fd;border-radius:3px;'+
-      'background:#eff6ff;font-size:11px">'+
-      esc(AtlasI18n.t('zone.grouppre',{seqs:(g.seqs||[]).join('+')}))+
-      '<input type="text" class="ghc" data-ghc="'+g.id+'"'+
-      ' value="'+esc((g.headcount===null||g.headcount===undefined)?'':String(g.headcount))+'"'+
-      ' placeholder="—" title="'+esc(AtlasI18n.t('tip.grouphc'))+'"'+
-      ' onchange="saveGroupHc('+g.id+',this)"'+
-      ' onkeydown="if(event.key===\'Enter\'){event.preventDefault();this.blur();}'+
-      'if(event.key===\'Escape\'){this.value=this.defaultValue;this.blur();}"'+
-      _hcDis+'>'+
-      esc(AtlasI18n.t('zone.grouppost'))+
-      (_mDis ? '' : '<button type="button" class="btn-unmerge" data-unmerge="'+g.id+'"'+
-      ' title="'+esc(AtlasI18n.t('tip.unmerge'))+'"'+
-      ' onclick="event.stopPropagation();unmergeGroup('+g.id+')"'+
-      ' style="margin-left:4px;font-size:11px;padding:0 4px;border:1px solid #f5a3a3;'+
-      'border-radius:3px;background:#fff1f1;cursor:pointer">'+
-      esc(AtlasI18n.t('btn.unmerge'))+'</button>')+'</span>').join('');
+  // 合併／解除的入口已經移到【每一列的實際人數格旁】與【合計人數格旁】
+  //   （Jim 2026-08-18：「按鈕在正確位置」）——分區標題列上不再重複一份。
+  //   一個功能一個入口：兩個入口做同一件事，使用者第一次點的那個就是他以為的用法，
+  //   而兩邊的狀態遲早會不同步。
+  const mergeBtn = '';
+  const groupsHtml = '';
   // ★★C-451(Jim 2026-08-17 親答 Q2):★post 組★**可增可删**,★而畫面上★只有【增】沒有【删】。
   //   ★實得:`delete_model_post_op()` 與 `DELETE /api/model/<id>/post_ops` ★早就在,
   //     ★前端 `grep delPostOp` ★**0 命中** ⇒ ★★能力在、★入口不在
@@ -1263,8 +1298,15 @@ function zoneTable(z){
   //   於是該列吃到寬放%預設 10 → saveAll 的 any 判定為真 → **每按一次儲存就在每個空分區
   //   長出一條只有寬放%的鬼列**（實得：針車段只打 1 道，畫面回報「已儲存 5 道」）。
   //   空分區正確的樣子是「只有一行空白新增列」，seq 從 1 起。
-  const rows = z.rows;
-  rows.forEach(r=>{ h+=rowHtml(z.zone,r,cols,posts,z.std_source,false); });
+  // 合併群的列排在一起 —— 只動【顯示順序】，序號一個不動。
+  //   排在一起才畫得出「實際人數併成一格」（rowspan 要求那幾列相鄰）。
+  const gmap = {};                       // seq -> {id, size, pos, headcount}
+  (z.groups||[]).forEach(g=>{
+    const sq=(g.seqs||[]).slice().sort((a,b)=>a-b);
+    sq.forEach((q,i)=>{ gmap[q]={id:g.id, size:sq.length, pos:i, headcount:g.headcount}; });
+  });
+  const rows = orderRowsByGroup(z.rows, gmap);
+  rows.forEach(r=>{ h+=rowHtml(z.zone,r,cols,posts,z.std_source,false,gmap[r.seq]); });
   // ★seq 避開畫面上已畫出的列（撞號會讓後存的蓋掉前存的——實得母本 10 變 6）
   // ★F-026-3：常駐一行空白新增列，淡色 placeholder 提示；**不另設「新增」按鈕**
   //   （F-015 一功能一入口）。isNew=true → 不帶寬放預設值，否則整列永遠「有值」而被存出鬼列。
@@ -1484,6 +1526,78 @@ function toggleMergeSel(z, s){
   });
 }
 
+// 群的列排在一起：以群內最小序號的位置當錨點，整群搬過去。序號本身一格不動。
+function orderRowsByGroup(rows, gmap){
+  const out=[], used=new Set();
+  (rows||[]).forEach(r=>{
+    if(used.has(r.seq)) return;
+    const g=gmap[r.seq];
+    if(!g){ out.push(r); used.add(r.seq); return; }
+    (rows||[]).filter(x=>gmap[x.seq] && gmap[x.seq].id===g.id)
+              .sort((a,b)=>a.seq-b.seq)
+              .forEach(x=>{ if(!used.has(x.seq)){ out.push(x); used.add(x.seq); } });
+  });
+  return out;
+}
+function mergeDisabled(){ return READONLY||LOCKED||PENDING||UNASSIGNED; }
+// ══ 排序道：直接把那一列拖到想要的位置 ══════════════════════════════════════
+//   用拖拉而不是上下箭頭：箭頭要按 N 次才移得動 N 格，而且每按一次都要等一次回應。
+//   放開之後才送出一次，中途只是畫面在動。
+let DRAG_ROW = null;
+function rowDragStart(ev){
+  const tr = ev.target.closest('tr[data-seq]');
+  if(!tr || tr.dataset.newrow){ ev.preventDefault(); return; }
+  DRAG_ROW = tr;
+  tr.style.opacity = '0.45';
+  try{ ev.dataTransfer.effectAllowed='move'; ev.dataTransfer.setData('text/plain', tr.dataset.seq); }catch(e){}
+}
+function rowDragOver(ev){
+  if(!DRAG_ROW) return;
+  const tr = ev.target.closest('tr[data-seq]');
+  if(!tr || tr===DRAG_ROW || tr.dataset.newrow) return;
+  if(tr.closest('table')!==DRAG_ROW.closest('table')) return;   // 只在同一個分區裡排
+  ev.preventDefault();
+  const rect = tr.getBoundingClientRect();
+  const after = (ev.clientY - rect.top) > rect.height/2;
+  tr.parentNode.insertBefore(DRAG_ROW, after ? tr.nextSibling : tr);
+}
+function rowDrop(ev){ if(DRAG_ROW) ev.preventDefault(); }
+async function rowDragEnd(){
+  const tr = DRAG_ROW; DRAG_ROW = null;
+  if(!tr) return;
+  tr.style.opacity = '';
+  const tb = tr.closest('table.zt');
+  if(!tb) return;
+  const z = tb.getAttribute('data-zone');
+  const order = [...tb.querySelectorAll('tbody tr[data-seq]:not([data-newrow])')]
+                  .map(x=>parseInt(x.dataset.seq,10));
+  try{
+    await api('/api/model/'+MODEL_ID+'/ie_rows/reorder',{method:'POST',
+      body:JSON.stringify({eolr:EOLR, segment:SEG, zone:z, order:order})});
+    await load();
+    msg(AtlasI18n.t('st.reordered',{z:z}), true);
+  }catch(e){
+    await load();                      // 送不出去就把畫面拉回真實的順序
+    msg(AtlasI18n.t('st.savefail',{e:errText(e)}), false);
+  }
+}
+// 每一列那顆「合」：先選、選滿兩列以上再按一下就合併。
+//   一顆鈕做兩件事，是為了讓入口只有一個（同一個位置、同一個字）。
+function mergeRowBtn(z, s){
+  if(mergeDisabled()) return;
+  const k=z+'|'+s;
+  const n=[...MERGE_SEL].filter(x=>x.split('|')[0]===z).length;
+  if(MERGE_SEL.has(k) && n>=2){ mergeSelected(z); return; }
+  toggleMergeSel(z, s);
+  const n2=[...MERGE_SEL].filter(x=>x.split('|')[0]===z).length;
+  document.querySelectorAll('button.btn-merge-row').forEach(b=>{
+    const kk=b.getAttribute('data-mergerow')||'';
+    if(kk.split('|')[0]!==z) return;
+    b.style.background = MERGE_SEL.has(kk) ? '#fde68a' : '#eef3fc';
+  });
+  if(n2>=2) msg(AtlasI18n.t('st.mergeready',{n:n2}), true);
+}
+
 async function mergeSelected(z){
   if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
   const seqs = [...MERGE_SEL].filter(k=>k.split('|')[0]===z)
@@ -1561,11 +1675,13 @@ function stageLabel(s){
   const d  = s.badge_date ? (' ' + String(s.badge_date).slice(0,10)) : '';
   return nm + '　' + AtlasI18n.t('stage.badge.'+(s.badge||'draft')) + d;
 }
+let APPROVED_STAGE_ID = null;
 async function loadStages(){
   const sel=$('stage-sel'), sa=$('btn-save-as');
   try{
-    const r=await api('/api/model/'+MODEL_ID+'/ie_stages');
+    const r=await api('/api/model/'+MODEL_ID+'/ie_stages?eolr='+EOLR);
     STAGES = r.stages||[];
+    APPROVED_STAGE_ID = r.approved_stage_id||null;
     STAGE_ID = (STAGE_ID && STAGES.some(s=>String(s.id)===String(STAGE_ID)))
                ? STAGE_ID : (r.active_stage_id||null);
   }catch(e){ STAGES=[]; STAGE_ID=null; }
@@ -1573,9 +1689,18 @@ async function loadStages(){
     // ★**唯讀帳號也看得到下拉**（規格 8-2：要知道自己在看哪一版）——
     //   看得到 ≠ 改得了。∴ 這一顆不跟著 READONLY 藏。
     sel.style.display = STAGES.length ? '' : 'none';
-    sel.innerHTML = STAGES.map(s=>
-      '<option value="'+s.id+'"'+(String(s.id)===String(STAGE_ID)?' selected':'')+'>'+
-      esc(stageLabel(s))+'</option>').join('');
+    // 通過的那一版用綠色字 —— 一個 EOLR 只會有一個（資料層 UNIQUE 保證）。
+    sel.innerHTML = STAGES.map(s=>{
+      const green = APPROVED_STAGE_ID && String(s.id)===String(APPROVED_STAGE_ID);
+      return '<option value="'+s.id+'"'+
+        (String(s.id)===String(STAGE_ID)?' selected':'')+
+        (green?' data-approved="1" style="color:#0a7d2b;font-weight:700"':'')+'>'+
+        esc(stageLabel(s))+'</option>';
+    }).join('');
+    sel.style.color = (APPROVED_STAGE_ID &&
+                       String(STAGE_ID)===String(APPROVED_STAGE_ID)) ? '#0a7d2b' : '';
+    sel.style.fontWeight = (APPROVED_STAGE_ID &&
+                       String(STAGE_ID)===String(APPROVED_STAGE_ID)) ? '700' : '';
   }
   // ★另存**不受鎖定阻擋**（H8-2：鎖定後按另存要能成功，新版是草稿）——
   //   鎖定擋的是「改鎖定版」，不是「以它為底另開一版」。這正是鎖定版的用途。
@@ -1625,8 +1750,20 @@ function applyReadonly(){
   //     前端自己判 ＝ 兩套判準，而「哪一邊比較鬆」是安靜的（D-42）。
   //   ★併進**既有的**三種唯讀而不是另寫一套 —— 這正是這一支開頭那段註解的紀律。
   const b=$('btn-save');
-  if(!READONLY && !LOCKED && !PENDING && !UNASSIGNED){ if(b) b.style.display=''; return; }
-  if(b) b.style.display='none';
+  if(!READONLY && !LOCKED && !PENDING && !UNASSIGNED){
+    if(b){ b.style.display=''; b.removeAttribute('data-locked'); }
+    return;
+  }
+  // 鎖定版：存檔鈕留著，按下去說清楚「這一版不能覆蓋，請用另存新檔」。
+  //   留著才答得出使用者的問題（鈕不見了，他只會以為系統壞了）；
+  //   真正的攔截仍在後端，繞過畫面直打 API 一樣被擋。
+  if(b){
+    if(LOCKED && !READONLY && !UNASSIGNED){
+      b.style.display=''; b.setAttribute('data-locked','1');
+    }else{
+      b.style.display='none'; b.removeAttribute('data-locked');
+    }
+  }
   // ★F-015②／F-016：唯讀與鎖定版**不得出現任何可改入口** —— 增刪道是改得最兇的一種
   //   （刪一道，整段 MP 就變了）。留著鈕讓人按了才被後端 403／409，
   //   正是「畫面說可以、後端說不行」那個被裁掉的形狀。
@@ -1645,6 +1782,7 @@ function renderGrid(sheet){
       '</div></div>';
     return;
   }
+  loadDec(sheet);
   let h='';
   // ★每張分區表各自包一個橫捲容器：post 欄群展開後只有**它自己**橫捲，
   //   凍結區（序號＋名稱）靠 sticky 貼左不動（§七之二）。
@@ -1674,6 +1812,33 @@ function syncTopH(){
 }
 window.addEventListener('resize', syncTopH);
 function fmt(v){ return (v===null||v===undefined)?'—':(Math.round(v*1e6)/1e6); }
+// ══ 小數位照 Excel 的 number_format（後端 `col_dec`，來源是 Jim 的 Excel）══════
+//   顯示幾位由 Excel 決定；`data-full` 帶完整精度 —— 顯示是顯示、值是值，
+//   兩者分開之後「顯示成 4 位」就不會把真正的數字磨掉。
+const ZDEC = {};
+function loadDec(sheet){
+  Object.keys(ZDEC).forEach(k=>delete ZDEC[k]);
+  (sheet&&sheet.zones||[]).forEach(z=>{ ZDEC[z.zone]=z.col_dec||{}; });
+}
+function decOf(z,c){
+  const m=ZDEC[z]; if(!m) return null;
+  const d=m[c]; return (d===undefined)?null:d;
+}
+// 寫回一個衍生格：`data-full` 留完整精度、`value` 照 Excel 的小數位。
+//   兩者分開之後，「畫面顯示 4 位」與「算得對不對」就不是同一件事 ——
+//   要比對精度看 `data-full`，要看格式看 `value`。
+function putVal(el,v,z,c){
+  if(!el) return;
+  el.setAttribute('data-full', (v===null||v===undefined)?'':String(v));
+  el.value = (v===null||v===undefined)?'—':fmtCol(v,z,c);
+}
+function fmtCol(v,z,c){
+  if(v===null||v===undefined||v==='') return '—';
+  const n=Number(v); if(isNaN(n)) return String(v);
+  const d=decOf(z,c);
+  if(d===null||d===undefined) return String(v);
+  return n.toFixed(d);
+}
 function cssq(s){ return String(s).replace(/"/g,'\\"'); }
 
 // ══ I-UI §五 狀態層：離線／必填指名 ══════════════════════════════════════════
@@ -1789,8 +1954,7 @@ function recalc(){
       const lay=num(q('input.lay')), qty=num(q('input.qty')), cph=num(q('input.cph'));
       const il=num(q('input.il'))||1;
       if(lay>0&&qty>0&&cph>0) ntSrc=3600/cph/lay/il*qty;
-      const dn=q('input.d-normal_time');
-      if(dn) dn.value = (ntSrc===null?'—':(Math.round(ntSrc*1e6)/1e6));
+      putVal(q('input.d-normal_time'), ntSrc, z, 'normal_time');
     }else if(src==='formula_machine'){
       // ★機器型四區 ATOM/EMMA/Laser/YINGHUI:G28 `=機器切割時間/層數*片數/雙`
       //   ★判準★由後端給（`std_source==='formula_machine'`）,★不在版面硬編分區名 ——
@@ -1798,8 +1962,7 @@ function recalc(){
       //     ★這是本檔 :173 的原則:「後端說了算、版面不硬編」。
       const mc=num(q('input.s-machine_cut_time')), lay=num(q('input.lay')), qty=num(q('input.qty'));
       if(mc!==null&&lay>0&&qty>0) ntSrc=mc/lay*qty;
-      const dn=q('input.d-normal_time');
-      if(dn) dn.value = (ntSrc===null?'—':(Math.round(ntSrc*1e6)/1e6));
+      putVal(q('input.d-normal_time'), ntSrc, z, 'normal_time');
     }else if(src==='manual'){
       // ★裁斷手工／移印／轉印:★正常時間【手填】,★標時 = 正常 ×(1+寬放)
       ntSrc=num(q('input.nt'));
@@ -1848,12 +2011,12 @@ function recalc(){
       const tot=(bob!==null&&clp!==null&&mct!==null)? (bob+clp+mct) : null;
       const eff=(tot!==null&&tot!==0)? (3600/tot) : null;
       const ntCalc=(tot!==null&&man!==null&&tot>man)? (tot-man) : null;
-      const put=(sel,v)=>{ const e2=q(sel); if(e2) e2.value = (v===null?'—':(Math.round(v*1e6)/1e6)); };
+      const put=(sel,v,cc)=>putVal(q(sel), v, z, cc);
       // ★★C-320:★不再往 `d-bobbin_change_time` 寫值 —— ★那一格現在是【手填】(`s-`),
       //   ★寫回去會把使用者剛打的數字蓋掉,★而且是安靜的(D-25 第一原則)。
-      if(q('input.d-total_machine_time')) put('input.d-total_machine_time', tot);
-      if(q('input.d-machine_efficiency')) put('input.d-machine_efficiency', eff);
-      if(q('input.d-normal_time'))        put('input.d-normal_time', ntCalc);
+      if(q('input.d-total_machine_time')) put('input.d-total_machine_time', tot, 'total_machine_time');
+      if(q('input.d-machine_efficiency')) put('input.d-machine_efficiency', eff, 'machine_efficiency');
+      if(q('input.d-normal_time'))        put('input.d-normal_time', ntCalc, 'normal_time');
       // ★手填分區走 `.nt`；衍生分區用剛算好的 `ntCalc`（不是讀那格的舊值）。
       let nt=num(q('input.nt'));
       if(nt===null) nt=ntCalc;
@@ -1869,8 +2032,8 @@ function recalc(){
     //   效率那一格卻是空的，因為畫面從來沒有算過它（只有後端算，而後端的值不隨輸入更新）。
     if(q('input.s-machine_cut_time') && q('input.d-machine_efficiency')){
       const mc=num(q('input.s-machine_cut_time'));
-      const e3=q('input.d-machine_efficiency');
-      e3.value = (mc===null||mc===0)?'—':(Math.round((3600/mc)*1e6)/1e6);
+      putVal(q('input.d-machine_efficiency'),
+             (mc===null||mc===0)?null:(3600/mc), z, 'machine_efficiency');
     }
     // ★★C-320（BT-23）：★逐列 EOLR —— ★這一列有自己的 EOLR 格 ⇒ ★除數用它自己的。
     //   ★Excel 逐格:成型UV/打粗/水洗/照射/貼底 的理論人數 `=標時/(3600/該列C欄)`;默認 **190**。
@@ -1894,7 +2057,7 @@ function recalc(){
     const isWS = (z === '水蜘蛛');
     if(isWS){
       const acv=num(q('input.ac'));
-      if(thOut) thOut.value = (acv===null?'—':(Math.round(acv*1e6)/1e6));
+      putVal(thOut, acv, z, 'theory_operators');
       if(stOut) stOut.value='—';
       if(tgOut) tgOut.value='—';
       // ★標時加總【跳過】水蜘蛛、人數加總【含入】（規格 2-6／3-1）——
@@ -1903,16 +2066,16 @@ function recalc(){
                       zAc[z]=(zAc[z]||0)+acv; segAc+=acv; hasAc=true; }
       return;
     }
-    if(stOut) stOut.value = st==null?'—':(Math.round(st*1e6)/1e6);
+    putVal(stOut, st, z, 'standard_time');
     // ★★F-104 把「生産目標」整欄**復活**了（公式 ＝ 3600 ÷ 標準時間，工序層永不變的衍生欄），
     //   但這支 recalc 停在 F-073 的世界：格子畫得出來、**改源頭欄時卻不重算**，
     //   要等存檔重載才由後端補上 → 員工改完層數看到「標時變了、生産目標沒變」，
     //   而畫面**不會說它是舊的**（D-25 要防的「安靜地不同步」；劇本幕四 4-1 的鏈就斷在這一步）。
     //   ∴ 這裡補回即時算，口徑與後端 `database.py::ie_row_derive` **逐字相同**：
     //   ★F-105：標時 `null` 或 `0` 一律顯示「—」，**不得除以 0、不得填 0 頂替**（劇本 7-1）。
-    if(tgOut) tgOut.value = (st==null||st===0)?'—':(Math.round((3600/st)*1e6)/1e6);
+    if(tgOut) putVal(tgOut, (st==null||st===0)?null:(3600/st), z, 'production_target');
     const th = st==null?null:(st/rdiv);
-    if(thOut) thOut.value = th==null?'—':(Math.round(th*1e6)/1e6);
+    putVal(thOut, th, z, 'theory_operators');
     if(th!=null){ zTh[z]=(zTh[z]||0)+th; segTh+=th; }
     if(st!=null){ zSec[z]=(zSec[z]||0)+st; segSec+=st; }
     // ★每個後製工序各自：標時(手填) → 理論人數(公式) = 標時 ÷ eolrDiv
@@ -1920,7 +2083,7 @@ function recalc(){
       const key=postKeyOf(inp.className);
       const v=num(inp);
       const out=tr.querySelector('input.po-'+key);
-      if(out) out.value = (v===null)?'—':(Math.round((v/rdiv)*1e6)/1e6);
+      putVal(out, (v===null)?null:(v/rdiv), z, key+'_theory');
       // ★F-047：post 欄群**進分區小計**（與後端 database.py 同一口徑）。
       //   先前只填該格、不進 zTh ＝ 畫面上的分區小計把整個橫向工序群漏掉
       //   （裁斷機 45.6 而非 225.6）。★紅向：拿掉下面兩行 → 分區 IE 秒立刻掉回 45.6。
@@ -1962,6 +2125,11 @@ function recalc(){
 }
 
 async function saveAll(){
+  const _sb=$('btn-save');
+  if(_sb && _sb.getAttribute('data-locked')==='1'){
+    msg(AtlasI18n.t('st.lockedsave'), false);
+    return false;
+  }
   const rows=[];
   // ★只送**源頭欄**；衍生欄（st-out/th-out/po-*）連送都不送（`tg-out` 隨 F-073 一併消失）
   //   ——後端白名單也沒有它們，前端就算夾帶也寫不進去。
