@@ -1875,6 +1875,10 @@ def model_review_precheck(model_id, conn=None, stage_id=None):
             'SELECT ' + mip_sheet_select(c) + ' FROM model_ie_process '
             'WHERE model_id=? AND stage_id=? ORDER BY segment, zone, seq, eolr',
             (model_id, sid))]
+        # ★★C-660（裁定 6）:★送審必填檢查也要認得【照規格書算出來的】正常時間 ——
+        #   ★不掛 `_next_row` 的話，走 FALSE 分支的那一道會被判成「正常時間沒填」，
+        #   ★而畫面上那一格是灰底鎖死、根本填不了（＝ C-050 之三 那個坑的同一形狀）。
+        _ie_attach_next(rows)
     finally:
         if own:
             c.close()
@@ -3068,6 +3072,30 @@ def _zone_cols_base(segment, zone):
             'theory_operators', 'actual_operators']
 
 
+def _ie_attach_next(rows):
+    """★把【同一分區的次一道】掛到每一列的 `_next_row`（★C-660）。
+
+    ★為什麼要有這一支:★裁定 6「電腦針車 IF 照規格書作業」——
+      ★規格書那條 IF 的 FALSE 分支★指向【下一列】(`(C33+D33+E33)-F33`)，
+      ★∴ 一列算不算得出正常時間，★取決於它下面那一列。
+    ★單一表述（D-42）:★排序與「誰是下一列」只在這裡做一次;
+      ★`row_normal_time()` 只讀 `row['_next_row']`，★不自己排序、★不查庫。
+    ★分組鍵 ＝ (segment, zone) —— ★跨分區不得互相當「下一列」
+      （分區之間隔著「分區合計」列，★規格書上也是不同的區塊）。
+    ★沒帶 `_next_row` 的呼叫端 ⇒ `row.get('_next_row')` 回 None
+      ⇒ ★FALSE 分支回 None ＝ ★C-660 之前的行為（★安全退化，★不會安靜地生出一個數字）。
+    ★回傳 `rows` 本身（就地掛鍵），方便呼叫端串接。
+    """
+    buckets = {}
+    for r in rows:
+        buckets.setdefault((r.get('segment'), r.get('zone')), []).append(r)
+    for _k, rs in buckets.items():
+        rs = sorted(rs, key=lambda x: (x.get('seq') is None, x.get('seq')))
+        for i, r in enumerate(rs):
+            r['_next_row'] = rs[i + 1] if i + 1 < len(rs) else None
+    return rows
+
+
 def row_normal_time(row, segment, zone):
     """一列的**正常時間**——只在它是衍生欄時回值，否則回 `None`（＝沿用手填的存值）。
 
@@ -3167,7 +3195,35 @@ def row_normal_time(row, segment, zone):
     machine_side = bob + clamp + mach
     if machine_side > manual:
         return machine_side - manual
-    return None                # ★FALSE 分支 = Excel 的列位移錯誤，見上方說明
+    # ══════════════════════════════════════════════════════════════════════════
+    # ★★C-660（Jim 2026-08-18 ★裁定 6:「電腦針車 IF ★照規格書作業」）
+    #   ★FALSE 分支★不再回 None，★改成【逐字照規格書】。
+    #   ★規格書逐格實得（`DC\M1_IE\IE規格書_Jim版.xlsx` ★分頁「針車」G32 儲存格原字串）:
+    #       =IF((C32+E32+F32)>D32,(C32+E32+F32)-D32,★(C33+D33+E33)-F33)
+    #       C＝換線芯時間  D＝手工时间  E＝换夹板  F＝机器时间
+    #   ⇒ ★FALSE ＝ 【★下一列】的(換線芯＋手工＋換夾板) − 【★下一列】的機器時間。
+    #   ★「下一列」＝ ★同一分區、★依 seq 排序的次一道 ——
+    #     由載入端呼叫 `_ie_attach_next()` 掛在 `row['_next_row']`（★單一表述:
+    #     ★算術留在本函式一處，★排序只在載入端做一次，★不讓每個呼叫端各排各的）。
+    #   ★★空白格 ＝ 0（★這是 Excel 自己的語意，★不是我補的防呆）:
+    #     ★沒有下一列（＝分區的★最後一個資料列;★規格書那一格指到空白的「分區合計」列）
+    #     ⇒ 0＋0＋0−0 ＝ ★**0**;★下一列某幾格沒填 ⇒ ★那幾格當 0。
+    #   ★★這一段【推翻了本函式先前的處置】，★據實記、★不掩:
+    #     先前(C-310)寫的是「FALSE 分支 ⇒ 回 None，★不編一個數字出來」，
+    #     ★理由是「回 0 會讓那一列標時 0、理論人數 0，畫面上看起來『填完了、就是 0 個人』
+    #     ＝ F-105 要防的形狀」—— ★那是【中樞的判斷】，★已寫成 J-18 送交裁定。
+    #     ★★Jim 2026-08-18 裁定 6 逐字「電腦針車 IF ★照規格書作業」⇒ ★以規格書為準，
+    #     ★∴ 中樞那個 None 的處置★撤回。★★★本函式★不得再自己補防呆:
+    #     ★「最後一列算出 0」是規格書算出來的結果，★不是缺陷，★不得靜默改成 None。
+    #   ★★TRUE 分支上方那道「本列四項缺一即 None」的既有守衛★一個位元未動 ——
+    #     ★裁定 6 管的是【那條 IF】，★不是【本列缺值時怎麼辦】(C7:一份工單只跨一段)。
+    # ══════════════════════════════════════════════════════════════════════════
+    nxt = row.get('_next_row') or {}
+    def _blank0(k):
+        v = _row_num(nxt, k)
+        return 0.0 if v is None else v          # ★Excel 空白格 ＝ 0
+    return (_blank0('bobbin_change_time') + _blank0('manual_time')
+            + _blank0('clamp_change_time') - _blank0('machine_time'))
 
 
 def row_std(row, segment, zone):
@@ -6116,6 +6172,11 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
         d['actual_operators'] = _amap.get(d['id'])
         d['_post_actual'] = _pamap.get(d['id'], {})
         by_zone.setdefault(r['zone'], []).append(d)
+    # ★★C-660（裁定 6）:★掛【同一分區的次一道】—— ★電腦針車那條 IF 的 FALSE 分支要用。
+    #   ★上面的 SELECT 已 `ORDER BY zone,seq`;`_ie_attach_next()` 仍自己再排一次
+    #   （★不依賴呼叫端的排序 —— ★依賴排序的東西一旦有人改 SQL 就會安靜地錯）。
+    for _rs in by_zone.values():
+        _ie_attach_next(_rs)
     # ★★D-4：掛上動態 post 值（`_post_dyn`）。**一次查完**：先撈這一段全部列的值，
     #   再依分區取各自的清單 —— 不是每列各查一次（一個 200 道的段會打 200 次庫）。
     #   ★清單為空（該分區還沒建任何 post 工序）→ **不掛 `_post_dyn`**，
