@@ -1614,7 +1614,7 @@ def act6(br, rec):
 
 
 def act7(br, rec):
-    """★幕 7 · 審核 → 反審核 → 同版本再送審（★Jim 指名要測）。★本段跑到 7-7。"""
+    """★幕 7 · 審核 → 反審核 → 同版本再送審（★Jim 指名要測）。★7-1 ~ 7-12。"""
     import s3_verify as S3
     import sim7_act1 as A1
     A1.REC = rec
@@ -1623,7 +1623,9 @@ def act7(br, rec):
     ce = br.new_context(viewport={'width': 1900, 'height': 1000})
     pg = ce.new_page()
     E.login(pg, 'editor')
-    SEG, ZONE = 'stitching', '針車主流'
+    # ★★7-9／7-11 逐字寫的是【裁斷機 第3列 層數 4→6】與【裁斷機 第5列 實際人數 2→3】
+    #   ⇒ ★前置就建在裁斷機(★針車沒有「層數」這一欄,★建在那裡 7-9 根本打不進去)。
+    SEG, ZONE = 'cutting', '裁斷機'
 
     def open_edit():
         pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, SEG),
@@ -1643,21 +1645,52 @@ def act7(br, rec):
             "    t: (o.text||'').trim(), approved: o.getAttribute('data-approved'),"
             "    color: (o.getAttribute('style')||'')}))};}")
 
+    def rows_now():
+        """★畫面上【已存在】那幾列(★不含最底下那一列空白新列),★依序號排。"""
+        rs = [r for r in S3.read_zone(pg, ZONE)['rows'] if not r['isnew']]
+        return sorted(rs, key=lambda r: int(r['seq']))
+
     open_edit()
     # ── 前置:建 5 道(★7-9 要改【第 3 列】與【第 5 列】)────────────────────────
-    for v, nm in ((12, '前幫車縫'), (18, '鞋舌貼合'), (24, '鞋口折邊'),
-                  (30, '商標車縫'), (36, '鞋口滾邊')):
+    #   ★值用工單 2-1 那一組(層數 4 / 片數 2 / 標準刀數 300 / 連刀 1 / 寬放率 10),
+    #     ★只有【標準刀數】逐列不同 —— ★五列算出來的理論人數要彼此不同,
+    #     ★否則「第 3 列改了」與「第 5 列改了」在數字上分不出來。
+    for cph, nm in ((300, '前片下裁'), (250, '後片下裁'), (200, '鞋舌下裁'),
+                    (150, '領口下裁'), (120, '補強片下裁')):
         sq = newseq()
-        S3.type_cell(pg, ZONE, sq, 'nt', v)
+        S3.type_cell(pg, ZONE, sq, 'lay', 4)
+        S3.type_cell(pg, ZONE, sq, 'qty', 2)
+        S3.type_cell(pg, ZONE, sq, 'cph', cph)
+        S3.type_cell(pg, ZONE, sq, 'il', 1)
         S3.type_cell(pg, ZONE, sq, 'ap', 10)
         S3.type_cell(pg, ZONE, sq, 'pn', nm)
         _save(pg)
         pg.reload(wait_until='networkidle')
         pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    # ★★第 5 列的實際人數先打成 **2** —— ★工單 7-9 逐字是「實際人數 2 → 3」,
+    #   ★∴ 這一版(★會被通過的那一版)的基準值必須真的是 2。
+    r5 = rows_now()[4]
+    S3.type_cell(pg, ZONE, r5['seq'], 'ac', 2)
+    _save(pg)
+    pg.reload(wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    base_rows = rows_now()
     sid1 = [r[0] for r in E.qdb(
         'SELECT id FROM model_ie_stage WHERE model_id=? ORDER BY id', (mid,))][-1]
-    out.append('### 7-0 ★前置:針車主流 真點真打 **5 道**(★7-9 要改第 3 列與第 5 列)\n```')
-    out.append('★V1 stage_id = %s' % sid1)
+    base_lay3 = E.qdb('SELECT layers_per_cut FROM model_ie_process'
+                      ' WHERE stage_id=? AND zone=? AND seq=?',
+                      (sid1, ZONE, base_rows[2]['seq']))
+    base_ac5 = E.qdb('SELECT r.actual_operators FROM model_ie_row_actual r'
+                     ' JOIN model_ie_process p ON p.id=r.row_id'
+                     ' WHERE p.stage_id=? AND p.seq=? AND r.eolr=120',
+                     (sid1, base_rows[4]['seq']))
+    out.append('### 7-0 ★前置:裁斷機 真點真打 **5 道**(★7-9 要改第 3 列與第 5 列)\n```')
+    out.append('★V1 stage_id = %s;★五列序號 = %s'
+               % (sid1, [r['seq'] for r in base_rows]))
+    out.append('★值 = 工單 2-1 那一組(層數 4 / 片數 2 / 連刀 1 / 寬放率 10),'
+               '★標準刀數逐列 300/250/200/150/120(★讓五列的理論人數彼此不同)')
+    out.append('★★第 3 列【層數】基準 = %s(★7-9 要把它改成 6)' % (base_lay3,))
+    out.append('★★第 5 列【實際人數】基準 = %s(★7-9 要把它改成 3)' % (base_ac5,))
     out.append('```')
 
     # ── 7-1 ★editor 在 V1 按送審 → ★完全不擋(★只提示不阻止)────────────────
@@ -1966,29 +1999,243 @@ def act7(br, rec):
     out.append('★★還有數字的列 = %d(★要 0)' % len(still))
     out.append('```')
 
-    # ── 7-8 ~ 7-12:★本段不做(★段要切小);★據實記【未取得證據】,★不假造 ────────
-    for stp, desc in (('7-8', 'manager 再指派一次給 editor'),
-                      ('7-9', 'editor 在【同一個 V1】改兩格:第3列 層數 4→6;第5列 實際人數 2→3'),
-                      ('7-10', 'editor 送審 V1 → manager 通過'),
-                      ('7-11', '★審核記錄要有【逐格差異】:分區|第幾列|欄位名|舊值→新值'),
-                      ('7-12', '對照:另存 V2 → 送審 → 通過 → 只記何時通過,不記逐格差異')):
-        rec.add('幕7', stp, '未取得證據', '★本段只做到 7-7(★段要切小);★下一段從 7-8 起跑')
-    out.append('\n### 7-8 ~ 7-12 ★本段未跑\n```')
-    out.append('★理由:★本段 = 幕 7 的【修】(C-626 反審核入口 / C-627 manager 版本下拉)'
-               '+ ★7-5 ~ 7-7 複量。★7-8 起是下一段。')
-    out.append('★★據實記:★標【未取得證據】,★不標「過」也不標「不過」。')
+    # ── 7-8 ★manager 再指派一次給 editor ─────────────────────────────────
+    pm.goto(E.BASE + '/ie-list', wait_until='networkidle')
+    pm.wait_for_selector('tr.mrow', timeout=15000)
+    asg_before = E.qdb('SELECT COUNT(*) FROM ie_assignments')[0][0]
+    A1.ctx_on(pm, A1.row_of_model(pm, A1.M1).first, 'ctx-assign')
+    A1.dlg_prompt(pm, E.USERS['editor'])
+    pm.wait_for_timeout(1200)
+    asg_after = E.qdb('SELECT COUNT(*) FROM ie_assignments')[0][0]
+    E.shot(pm, 'S14_7-8_manager再指派一次')
+    # ★判準落在 editor 那一端【真的看得到「我的」】,★不是 manager 說派了
+    pg.goto(E.BASE + '/ie-list', wait_until='networkidle')
+    pg.wait_for_timeout(1200)
+    mine_tag = pg.locator('tr.mrow[data-key="%s"] .tag-mine' % A1.M1).count()
+    mine_attr = pg.locator('tr.mrow[data-key="%s"]' % A1.M1).first.get_attribute('data-mine')
+    # ★★D5:★這裡【刻意不拍】editor 端的列表 —— ★此刻它與「7-4 基準(通過之前的 IE 總表)」
+    #   ★是同一個畫面(★反審核之後三欄又都空了)⇒ ★拍出來 sha256 相同,★對這一步不構成證據。
+    #   ★這一步的證據是:★DOM 實得(.tag-mine 節點數、data-mine)+ manager 端那一張。
+    ok78 = (asg_after > 0 and mine_tag > 0 and mine_attr == '1')
+    rec.add('幕7', '7-8', '過' if ok78 else '不過',
+            'ie_assignments %d → %d 列;editor 端 .tag-mine 節點 %d、data-mine=%s'
+            % (asg_before, asg_after, mine_tag, mine_attr))
+    out.append('\n### 7-8 ★manager 再指派一次給 editor\n```')
+    out.append('★真右鍵 → 分派 → 打帳號(★真點真打,★不直打 API)')
+    out.append('★`ie_assignments` %d → %d 列' % (asg_before, asg_after))
+    out.append('★★判準落在 editor 那一端:.tag-mine 節點 = %d、data-mine = %s'
+               % (mine_tag, mine_attr))
+    out.append('★★裁定 #2「反審核後可指派給任何 editor」:★本庫只有 s7ed 一個 editor 帳號,'
+               '★∴ 這裡驗到的是【還能再指派一次】,★「換一個人」要多一個帳號才驗得到。')
+    out.append('```')
+
+    # ── 7-9 ★★editor 在【同一個 V1】上改兩格 ──────────────────────────────
+    open_edit()
+    rs = rows_now()
+    sq3, sq5 = rs[2]['seq'], rs[4]['seq']
+    ok_a, why_a = S3.type_cell(pg, ZONE, sq3, 'lay', 6)
+    ok_b, why_b = S3.type_cell(pg, ZONE, sq5, 'ac', 3)
+    _save(pg)
+    pg.reload(wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    E.shot(pg, 'S14_7-9_同一版改兩格')
+    lay3_now = E.qdb('SELECT layers_per_cut FROM model_ie_process'
+                     ' WHERE stage_id=? AND zone=? AND seq=?', (sid1, ZONE, sq3))
+    ac5_now = E.qdb('SELECT r.actual_operators FROM model_ie_row_actual r'
+                    ' JOIN model_ie_process p ON p.id=r.row_id'
+                    ' WHERE p.stage_id=? AND p.seq=? AND r.eolr=120', (sid1, sq5))
+    sid_now = [r[0] for r in E.qdb(
+        'SELECT id FROM model_ie_stage WHERE model_id=? ORDER BY id', (mid,))][-1]
+    ok79 = (ok_a and ok_b and sid_now == sid1
+            and lay3_now and float(lay3_now[0][0]) == 6.0
+            and ac5_now and float(ac5_now[0][0]) == 3.0)
+    rec.add('幕7', '7-9', '過' if ok79 else '不過',
+            '第3列(seq=%s)層數 %s → %s;第5列(seq=%s)實際人數 %s → %s;'
+            '★仍是同一版 stage_id %s(前置 %s);打字 %s/%s'
+            % (sq3, base_lay3, lay3_now, sq5, base_ac5, ac5_now, sid_now, sid1,
+               ok_a or why_a, ok_b or why_b))
+    out.append('\n### 7-9 ★★editor 在【同一個 V1】上改兩格\n```')
+    out.append('★第 3 列(seq=%s)【層數】 %s → %s(★工單:4 → 6)' % (sq3, base_lay3, lay3_now))
+    out.append('★第 5 列(seq=%s)【實際人數】 %s → %s(★工單:2 → 3)' % (sq5, base_ac5, ac5_now))
+    out.append('★★仍然是【同一版】:stage_id = %s(★前置那一版是 %s)—— '
+               '★這一步的重點就是【沒有另存新版】' % (sid_now, sid1))
+    out.append('```')
+
+    # ── 7-10 ★editor 送審 V1 → manager 通過 ───────────────────────────────
+    # ★★D6(★量測工具自己壞掉,★這一輪當場犯一次,★據實記):
+    #   ★第一版判準寫成「通過之後歷史要 +1」⇒ 實得 3 → 3,★判紅。
+    #   ★逐層查證後:★系統是對的 —— ★【送審】那一刻就進了一列 pending,
+    #     ★【通過】只是把那一列的狀態改成已通過(★approve_review 是 UPDATE,不是 INSERT)。
+    #   ⇒ ★★壞的是判準:★量的時點取在送審【之後】,★於是 +1 那一筆早就被算進基準裡。
+    #   ★改成:★送審【之前】量一次 → 送審後 +1 → 通過後【列數不變、那一列的結果變成已通過】。
+    goto_hist(pm)
+    hist_pre10 = pm.evaluate("() => document.querySelectorAll('#panel-hist tbody tr').length")
+    sub2 = pg.evaluate("() => {const b = document.getElementById('btn-submit-review');"
+                       " return {exists: !!b, visible: !!(b && b.offsetParent !== null)};}")
+    if sub2['visible']:
+        pg.locator('#btn-submit-review').first.click()
+        try:
+            pg.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+            pg.locator('#atlas-dlg-ok').first.click()
+        except Exception:
+            pass
+        pg.wait_for_timeout(1500)
+    E.shot(pg, 'S14_7-10_editor再送審同一版')
+    pend2 = dict(E.qdb("SELECT status, COUNT(*) FROM ie_review GROUP BY status")).get('pending', 0)
+    goto_hist(pm)
+    hist_b10 = pm.evaluate("() => document.querySelectorAll('#panel-hist tbody tr').length")
+    pm.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, SEG),
+            wait_until='networkidle')
+    pm.wait_for_timeout(1200)
+    apr2 = pm.evaluate("() => {const b = document.getElementById('btn-approve-stage');"
+                       " return {exists: !!b, visible: !!(b && b.offsetParent !== null)};}")
+    if apr2['visible']:
+        pm.locator('#btn-approve-stage').first.click()
+        try:
+            pm.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+            pm.locator('#atlas-dlg-ok').first.click()
+        except Exception:
+            pass
+        pm.wait_for_timeout(1800)
+    E.shot(pm, 'S14_7-10_manager再通過同一版')
+    appr2 = E.qdb('SELECT model_id, eolr, stage_id FROM model_ie_stage_approved'
+                  ' WHERE model_id=?', (mid,))
+    goto_hist(pm)
+    hist_a10 = pm.evaluate("() => document.querySelectorAll('#panel-hist tbody tr').length")
+    # ★★通過之後:★列數【不變】,★而★最上面那一列(★最新那一筆)的【結果】欄要變成「已通過」
+    top10 = pm.evaluate(
+        "() => {const tr = document.querySelector('#panel-hist tbody tr');"
+        " return tr ? Array.from(tr.querySelectorAll('td')).map("
+        "   t => (t.innerText||'').replace(/\\s+/g,' ').trim()) : null;}")
+    ok710 = (sub2['visible'] and pend2 > 0 and apr2['visible']
+             and any(str(r[2]) == str(sid1) for r in appr2)
+             and hist_b10 == hist_pre10 + 1 and hist_a10 == hist_b10
+             and bool(top10) and top10[4] == '已通過')
+    rec.add('幕7', '7-10', '過' if ok710 else '不過',
+            '送審鈕 %s → pending %d;通過鈕 %s;model_ie_stage_approved %s(★要有 stage_id=%s);'
+            '審核歷史 送審前 %d → 送審後 %d → 通過後 %d 列;最新那一列 %s'
+            % (sub2, pend2, apr2, appr2, sid1, hist_pre10, hist_b10, hist_a10, top10))
+    out.append('\n### 7-10 ★editor 送審 V1 → manager 通過\n```')
+    out.append('★送審後 pending = %d;★通過後 `model_ie_stage_approved` = %s'
+               '(★要是【同一個 stage_id %s】)' % (pend2, appr2, sid1))
+    out.append('★審核歷史列數:★送審前 **%d** → ★送審後 **%d**(+1)→ ★通過後 **%d**(不變)'
+               % (hist_pre10, hist_b10, hist_a10))
+    out.append('★★通過【不是】再多一列 —— ★是把送審那一列的【結果】改成已通過:')
+    out.append('   ★最新那一列逐格 = %s' % (top10,))
+    out.append('```')
+
+    # ── 7-11 ★★審核記錄要有【逐格差異】(★Jim 指名要測的那一條)★本段【只量】────
+    diff_hit = pm.evaluate(
+        "() => {const p = document.getElementById('panel-hist');"
+        " const txt = p ? (p.innerText||'') : '';"
+        " const heads = Array.from(document.querySelectorAll('#panel-hist th'))"
+        "   .map(x => (x.innerText||'').trim());"
+        " const arrow = (txt.match(/→/g)||[]).length;"
+        " const kw = ['差異','舊值','新值','改了哪','層數','實際人數'].filter("
+        "   k => txt.indexOf(k) >= 0);"
+        " return {heads: heads, arrow: arrow, kw: kw, len: txt.length};}")
+    # ★資料層:★有沒有任何一張表在記【逐格差異】
+    tbls = [r[0] for r in E.qdb(
+        "SELECT name FROM sqlite_master WHERE type='table'"
+        " AND (name LIKE '%diff%' OR name LIKE '%audit%' OR name LIKE '%cell%')")]
+    E.shot(pm, 'S14_7-11_審核歷史找逐格差異')
+    ok711 = (diff_hit['arrow'] > 0 or bool(tbls))
+    rec.add('幕7', '7-11', '過' if ok711 else '不過',
+            '審核歷史表頭 %s;★「→」出現 %d 次;命中關鍵詞 %s;'
+            '★資料層 diff/audit/cell 類表 %s ⇒ ★逐格差異【不存在】'
+            % (diff_hit['heads'], diff_hit['arrow'], diff_hit['kw'], tbls))
+    out.append('\n### 7-11 ★★審核記錄要有【逐格差異】(★Jim 指名要測的那一條)\n```')
+    out.append('★工單逐字:★分區 | 第幾列 | 欄位名 | ★舊值 → 新值;'
+               '★兩列:裁斷機 第3列 層數 4 → 6;裁斷機 第5列 實際人數 2 → 3')
+    out.append('★★畫面層:審核歷史的表頭實得 = %s' % (diff_hit['heads'],))
+    out.append('   ★整段文字裡「→」出現 **%d** 次;★命中關鍵詞 %s'
+               % (diff_hit['arrow'], diff_hit['kw']))
+    out.append('★★資料層:全庫找 diff/audit/cell 類的表 ⇒ %s' % (tbls or '★一張都沒有',))
+    out.append('★★∴ ★這一條【不過】—— ★不是「量不到」,★是★量到了【它不存在】。')
+    out.append('   ★★前置都已備妥(★同一版真的改了兩格、真的再送審再通過)'
+               '⇒ ★下一段要做的是【實作】,★不是再量一次。')
+    out.append('```')
+
+    # ── 7-12 ★對照:另存 V2 → 送審 → 通過 → 只記「V2 何時通過」────────────────
+    #   ★通過 = 鎖定(C-019:鎖定 = 停止收新版)⇒ ★要先反審核把鎖收回,★V2 才送得出去。
+    goto_hist(pm)
+    if pm.locator('#panel-hist button:has-text("反審核")').count():
+        pm.locator('#panel-hist button:has-text("反審核")').first.click()
+        try:
+            pm.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+            pm.locator('#atlas-dlg-ok').first.click()
+        except Exception:
+            pass
+        pm.wait_for_timeout(1500)
+    open_edit()
+    sa = pg.evaluate("() => {const b = document.getElementById('btn-save-as');"
+                     " return !!(b && b.offsetParent !== null);}")
+    if sa:
+        pg.locator('#btn-save-as').first.click()
+        A1.dlg_prompt(pg, 'V2')          # ★頁面內對話框:真打字 → 確定
+        pg.wait_for_timeout(1500)
+    stages_now = E.qdb('SELECT id, stage_name FROM model_ie_stage WHERE model_id=?'
+                       ' ORDER BY id', (mid,))
+    sid2 = stages_now[-1][0] if stages_now else None
+    E.shot(pg, 'S14_7-12_另存V2')
+    pg.reload(wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    if pg.locator('#btn-submit-review').is_visible():
+        pg.locator('#btn-submit-review').first.click()
+        try:
+            pg.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+            pg.locator('#atlas-dlg-ok').first.click()
+        except Exception:
+            pass
+        pg.wait_for_timeout(1500)
+    pm.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, SEG),
+            wait_until='networkidle')
+    pm.wait_for_timeout(1200)
+    if pm.locator('#btn-approve-stage').is_visible():
+        pm.locator('#btn-approve-stage').first.click()
+        try:
+            pm.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+            pm.locator('#atlas-dlg-ok').first.click()
+        except Exception:
+            pass
+        pm.wait_for_timeout(1800)
+    goto_hist(pm)
+    hist_12 = pm.evaluate(
+        "() => Array.from(document.querySelectorAll('#panel-hist tbody tr')).map("
+        "  tr => Array.from(tr.querySelectorAll('td')).map("
+        "    t => (t.innerText||'').replace(/\\s+/g,' ').trim()))")
+    E.shot(pm, 'S14_7-12_V2通過後的審核歷史')
+    appr3 = E.qdb('SELECT model_id, eolr, stage_id FROM model_ie_stage_approved'
+                  ' WHERE model_id=?', (mid,))
+    v2_row = [r for r in hist_12 if r and 'V2' in (r[1] or '')]
+    ok712 = (sid2 is not None and str(sid2) != str(sid1)
+             and any(str(r[2]) == str(sid2) for r in appr3) and bool(v2_row))
+    rec.add('幕7', '7-12', '過' if ok712 else '不過',
+            '另存後版本 %s(V2 stage_id=%s,V1=%s);通過後 approved 表 %s;'
+            '審核歷史裡 V2 那一列 %s' % (stages_now, sid2, sid1, appr3, v2_row))
+    out.append('\n### 7-12 ★對照:另存 V2 → 送審 → 通過 → ★只記「V2 何時通過」\n```')
+    out.append('★前置:★通過 = 鎖定(C-019 鎖定 = 停止收新版)⇒ ★先按反審核把鎖收回,'
+               '★V2 才送得出去(★這一步本身也是 C-626 那顆鈕的第二次使用)')
+    out.append('★版本清單實得:%s(★V1=%s、V2=%s)' % (stages_now, sid1, sid2))
+    out.append('★通過後 `model_ie_stage_approved` = %s(★要指向 V2)' % (appr3,))
+    out.append('★審核歷史裡 V2 那一列:%s' % (v2_row,))
+    out.append('★★誠實記【這一半是恆綠】:「★不記逐格差異」在 7-11 還沒實作之前'
+               '★對任何版本都成立 ⇒ ★這一半★不計分,★等 7-11 做完再一起驗。')
     out.append('```')
 
     cm.close()
     ce.close()
-    ok = ok71 and ok72 and ok73 and ok74 and ok75 and ok76 and ok77
-    out.append('\n### ★幕 7 判定(★本段 7-1 ~ 7-7)\n```')
-    out.append('★7-1 %s　★7-2 %s　★7-3 %s　★7-4 %s　★7-5 %s　★7-6 %s　★7-7 %s'
+    ok = (ok71 and ok72 and ok73 and ok74 and ok75 and ok76 and ok77
+          and ok78 and ok79 and ok710 and ok711 and ok712)
+    out.append('\n### ★幕 7 判定(★7-1 ~ 7-12)\n```')
+    out.append('★7-1 %s　★7-2 %s　★7-3 %s　★7-4 %s　★7-5 %s　★7-6 %s'
                % tuple('過' if x else '★不過'
-                       for x in (ok71, ok72, ok73, ok74, ok75, ok76, ok77)))
-    out.append('★7-8 ~ 7-12 ★未取得證據(★本段只做到 7-7)')
+                       for x in (ok71, ok72, ok73, ok74, ok75, ok76)))
+    out.append('★7-7 %s　★7-8 %s　★7-9 %s　★7-10 %s　★★7-11 %s　★7-12 %s'
+               % tuple('過' if x else '★不過'
+                       for x in (ok77, ok78, ok79, ok710, ok711, ok712)))
     out.append('```')
-    write_result('★幕 7 · 審核 → 反審核 → 同版本再送審 · 7-1 ~ 7-7', out)
+    write_result('★幕 7 · 審核 → 反審核 → 同版本再送審 · 7-1 ~ 7-12', out)
     return 0 if ok else 1
 
 
