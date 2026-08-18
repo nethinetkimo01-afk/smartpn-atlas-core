@@ -4751,6 +4751,21 @@ def _ie_row_prepare(eolr, segment, zone, standard_time, normal_time,
         if extra.get(k) is None:
             continue
         vals[k] = _coerce_mp('' if extra[k] == '' else extra[k], k, k)
+    # ★★C-609：舊六欄 post 實際人數有【三個名字】，而沒有任何兩個對得上。
+    #   ★畫面（舊六欄那條路）送出的是 `<key>_act`；
+    #   ★寫入白名單 `IE_ROW_NUM_SRC`（M037 改名後）只認 `<key>_actual`；
+    #   ★C-511 把實際人數搬進【每版表】的那段比對的又是 `_act`。
+    #   ⇒ `_act` 在這一行就被丟掉，而搬家碼永遠看不到它要搬的東西
+    #   ⇒ ★★填得進去、存檔不報錯、★重整就沒了（F-035／M032 同一個坑）。
+    #   ★修法：在【入口】就歸一，`_act` 一律收成標準名 `_actual`；
+    #   ★只收白名單裡真的有的那六個（★不讓任意欄名借這條路寫進來）。
+    for _k in list(extra):
+        if not (_k.startswith('post_') and _k.endswith('_act')):
+            continue
+        _canon = _k[:-len('_act')] + '_actual'
+        if _canon not in IE_ROW_NUM_SRC or _canon in vals or extra.get(_k) is None:
+            continue
+        vals[_canon] = _coerce_mp('' if extra[_k] == '' else extra[_k], _k, _canon)
     # ★★C-054（2026-08-15，G-32）：連刀是**固定六選一**，不是任意數字。
     #   規格 2-2 #8 逐字：「連刀｜下拉｜1/2/4/6/8/16｜預設 1」。
     #   2026-08-14 七幕實得：DOM 是 `{'tag':'INPUT','list':'','type':'text'}`，
@@ -4872,8 +4887,13 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
     #   ★留在本尊列上就會變成【兩版共用一個數字】,★而它是每版各一組。
     post_act_vals = {}
     for _c in list(vals):
-        if _c.startswith('post_') and _c.endswith('_act'):
-            post_act_vals[_c[:-len('_act')]] = vals.pop(_c)
+        # ★★C-609：白名單裡的標準名是 `_actual`（M037）——
+        #   ★先前這裡只比 `_act`，★而 `post_marking_actual` 不以 `_act` 結尾
+        #   ⇒ ★這個迴圈★一次也沒命中過 ⇒ 實際人數留在本尊列（★兩版共用一個數字）。
+        for _sfx in ('_actual', '_act'):
+            if _c.startswith('post_') and _c.endswith(_sfx):
+                post_act_vals[_c[:-len(_sfx)]] = vals.pop(_c)
+                break
     if base_row_version is not None:
         # ★★C-511 之二(★本輪驗證當場抓到的真缺陷):★版本戳兩邊要用【同一份資料】算。
         #   ★`ie_row_version()` 吃 `actual_operators` —— ★而它現在★不在本尊列上,
@@ -5680,9 +5700,17 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                     # ★★C-511:★舊六欄的實際人數也是【每版一組】⇒ 先讀每版表,
                     #   ★讀不到才退回本尊列上的舊值(★129 舊資料還沒搬過來時走這條)。
                     _pa = (r.get('_post_actual') or {}).get(base)
-                    row[base + '_act'] = (_pa if _pa is not None else
-                                          (r.get(base + '_act')
-                                           if isinstance(r, dict) else None))
+                    # ★★C-609：退路讀的是【本尊列上的舊值】——
+                    #   ★庫裡那一欄叫 `<key>_actual`（M037），★不叫 `<key>_act`；
+                    #   ★而 `r` 是 `sqlite3.Row` 不是 dict ⇒ ★舊寫法永遠取到 None
+                    #   ⇒ ★這條退路從來沒有生效過（129 舊資料還沒搬過來時就靠它）。
+                    if _pa is None:
+                        _lk = base + '_actual'
+                        try:
+                            _pa = r[_lk] if _lk in r.keys() else None
+                        except Exception:
+                            _pa = r.get(_lk) if isinstance(r, dict) else None
+                    row[base + '_act'] = _pa
             rs.append(row)
         seg_theory += z_theory
         seg_ie_sec += z_ie_sec
