@@ -197,6 +197,58 @@
                        en: 'Group #{id} dissolved',
                        vi: 'Đã tách nhóm #{id}' },
 
+    /* —— ★C-633（Jim 2026-08-18，S8 逐字）分區匯入 —— */
+    'btn.import':    { zh: '匯入', en: 'Import', vi: 'Nhập' },
+    'tip.import':    { zh: '從別的鞋型匯入這個分區的工序；接在現有的後面，原本的一格都不動',
+                       en: 'Import this zone’s processes from another shoe; appended after the '
+                           + 'existing rows, none of which are touched',
+                       vi: 'Nhập công đoạn của khu vực này từ giày khác; thêm vào sau '
+                           + 'các dòng hiện có, không sửa dòng nào' },
+    'imp.title':     { zh: '匯入「{z}」—— 從別的鞋型',
+                       en: 'Import "{z}" — from another shoe',
+                       vi: 'Nhập "{z}" — từ giày khác' },
+    'imp.qlabel':    { zh: '用【鞋名】或【ART】或【Model】找',
+                       en: 'Search by shoe name, ART or Model',
+                       vi: 'Tìm theo tên giày, ART hoặc Model' },
+    'imp.qph':       { zh: '打鞋名、ART 或 Model', en: 'Type shoe name, ART or Model',
+                       vi: 'Nhập tên giày, ART hoặc Model' },
+    'imp.find':      { zh: '找', en: 'Search', vi: 'Tìm' },
+    'imp.h.shoe':    { zh: '鞋名', en: 'Shoe', vi: 'Giày' },
+    'imp.h.model':   { zh: 'Model', en: 'Model', vi: 'Model' },
+    'imp.h.art':     { zh: 'ART', en: 'ART', vi: 'ART' },
+    'imp.h.n':       { zh: '這個分區筆數', en: 'Rows in this zone', vi: 'Số dòng khu vực này' },
+    'imp.h.hit':     { zh: '找到的方式', en: 'Matched by', vi: 'Khớp theo' },
+    'imp.empty':     { zh: '沒有找到符合「{q}」的鞋型',
+                       en: 'No shoe matches "{q}"', vi: 'Không tìm thấy giày khớp "{q}"' },
+    'imp.typing':    { zh: '請先輸入鞋名／ART／Model 再按「找」',
+                       en: 'Type a shoe name / ART / Model first, then press Search',
+                       vi: 'Hãy nhập tên giày / ART / Model rồi bấm Tìm' },
+    'imp.hint':      { zh: '匯入的那幾筆會接在現有 {n} 筆的後面；原本的一格都不動。'
+                           + '標準時間與理論人數由這一版自己算；合併群不會帶過來。',
+                       en: 'Imported rows are appended after the existing {n} rows; none of the '
+                           + 'existing cells change. Standard time and theoretical headcount are '
+                           + 'recomputed by this version; merge groups are not carried over.',
+                       vi: 'Các dòng nhập sẽ thêm sau {n} dòng hiện có; không ô nào bị '
+                           + 'sửa. Thời gian chuẩn và nhân lực lý thuyết do phiên bản này '
+                           + 'tự tính; nhóm gộp không được mang theo.' },
+    'imp.pick':      { zh: '請先在清單上選一個來源',
+                       en: 'Pick a source from the list first',
+                       vi: 'Hãy chọn một nguồn trong danh sách' },
+    'imp.zero':      { zh: '這個來源的「{z}」分區是 0 筆，選它匯不到東西',
+                       en: 'That source has 0 rows in "{z}" — nothing would be imported',
+                       vi: 'Nguồn này có 0 dòng ở "{z}" — không có gì để nhập' },
+    'imp.ok':        { zh: '執行匯入', en: 'Import', vi: 'Nhập' },
+    'imp.cancel':    { zh: '取消', en: 'Cancel', vi: 'Huỷ' },
+    'st.importing':  { zh: '匯入中…', en: 'Importing…', vi: 'Đang nhập…' },
+    'st.imported':   { zh: '已從「{src}」匯入 {n} 筆：{a} → {b} 筆（新的序號 {f}…{l}）',
+                       en: 'Imported {n} rows from "{src}": {a} → {b} rows (new nos. {f}…{l})',
+                       vi: 'Đã nhập {n} dòng từ "{src}": {a} → {b} dòng (STT mới {f}…{l})' },
+    'st.imppost':    { zh: '另有 {n} 格工序欄的值沒有對應的欄可放（來源有、這個鞋型沒有）——那幾格沒有匯入',
+                       en: '{n} post-process cells had no matching column here (source has it, this '
+                           + 'shoe does not) — those cells were not imported',
+                       vi: 'Có {n} ô công đoạn sau không có cột tương ứng ở đây — '
+                           + 'những ô đó không được nhập' },
+
     /* —— ★C-123（2026-08-16，B1／G-5）改合計人數 —— */
     /*    規格第六部逐字：「★直接點合併列的『合計人數』格改（黃底手填）」＋「不另開對話框」。
           ∴ 這裡是**就地輸入框**，不是 prompt —— 與合併（要先問一次）刻意不同。 */

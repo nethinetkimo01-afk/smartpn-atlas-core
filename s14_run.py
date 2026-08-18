@@ -2284,22 +2284,32 @@ def act8(br, rec):
     #   ★量法與 C-626 那一次同一支:★數【看得見的可點節點】裡命中「匯入」幾個,
     #     ★並且★同時數【整頁看得見的可點節點】當對照組 ——
     #     ★否則「命中 0」分不出是【沒有這顆鈕】還是【整頁都抓不到東西】。
+    # ★★D6 工具先驗(★這一輪★真的抓到,據實記):★第一版只寫
+    #   「命中【匯入】的可點節點」⇒ ★分區標題列 `tr.zone-h` 自己有 `onclick`(收合),
+    #   ★而它的 `innerText` ★含子節點那顆鈕的字「匯入」 ⇒ ★它也被算成一顆
+    #   ⇒ ★實得 **46 = 23 顆鈕 + 23 條標題列**,★而工單要的是【每分區一顆】。
+    #   ⇒ ★口徑改成【★最內層那一個】(★命中集合裡不含其他命中者的節點)。
+    #   ★★這個修正★不會把「0 顆」變成「有」:★沒有鈕的時候 h0 是空的,★最內層也是 0
+    #     (★C-632 那一輪跑這個新口徑一樣是 0/23)—— ★∴ 它治的是【多算】,不是【放寬】。
+    #   ★`hit_all` 一起留著:★兩個數字都印出來,★下一棒看得出差在哪。
     HIT = ("() => {const zs = [];"
            " document.querySelectorAll('table.zt[data-zone]').forEach(t => {"
            "   const all = Array.from(t.querySelectorAll("
            "     'button, a, [role=button], [onclick]'))"
            "     .filter(x => x.offsetParent !== null);"
-           "   const hit = all.filter(x => /匯入|import/i.test("
+           "   const h0 = all.filter(x => /匯入|import/i.test("
            "     (x.innerText||'') + ' ' + (x.id||'') + ' '"
            "     + (x.getAttribute('onclick')||'')));"
+           "   const hit = h0.filter(x => !h0.some(y => y !== x && x.contains(y)));"
            "   zs.push({zone: t.getAttribute('data-zone'), vis: all.length,"
-           "            hit: hit.length});});"
+           "            hit: hit.length, hit_all: h0.length});});"
            " const page = Array.from(document.querySelectorAll("
            "   'button, a, [role=button], [onclick]'))"
            "   .filter(x => x.offsetParent !== null);"
-           " const phit = page.filter(x => /匯入|import/i.test("
+           " const p0 = page.filter(x => /匯入|import/i.test("
            "   (x.innerText||'') + ' ' + (x.id||'') + ' '"
            "   + (x.getAttribute('onclick')||'')));"
+           " const phit = p0.filter(x => !p0.some(y => y !== x && x.contains(y)));"
            " return {zones: zs, page_vis: page.length, page_hit: phit.length,"
            "         page_txt: phit.map(x => (x.innerText||'').trim() || x.id)};}")
 
@@ -2329,7 +2339,9 @@ def act8(br, rec):
     out.append('★★四段分區數合計 = **%d**(★工單 23);★分區內命中「匯入」= **%d**'
                % (tot_zone, n_zone_hit))
     out.append('★★對照組:★同一批頁面【看得見的可點節點】各有幾十個'
-               ' ⇒ ★不是整頁抓不到東西,★是【只有這個入口抓不到】。')
+               ' ⇒ ★數字有沒有動,★分得出是【這個入口】還是【整頁】。')
+    out.append('★★口徑(D6 修過):★命中只算【最內層那一個】—— ★分區標題列自己有 onclick'
+               '(收合)且 innerText 含子節點的「匯入」二字,★不排掉會每個分區多算一顆。')
     out.append('```')
 
     # ── 8-1 ~ 8-7:★入口不在 ⇒ ★據實記【未取得證據】,★不假造 ──────────────
@@ -2340,8 +2352,11 @@ def act8(br, rec):
                       ('8-5', '那 8 筆在最後面'),
                       ('8-6', '再測 ART 找、Model 找各一次'),
                       ('8-7', '鎖定版不能匯入')):
-        rec.add('幕8', stp, '過' if ok80 else '未取得證據',
-                '★前置 8-0(分區上的「匯入」鍵)命中 %d/%d ⇒ ★這一步跑不到,★不假造'
+        # ★★這一行★不得寫成「前置過 ⇒ 這一步過」——★那是【假綠】:
+        #   ★入口在了(23/23)★只證明【點得到】,★8-1~8-7 的劇本★這一版根本沒跑。
+        #   ⇒ ★一律【未取得證據】,★直到這幾步真的在畫面上跑過。
+        rec.add('幕8', stp, '未取得證據',
+                '★入口已在(命中 %d/%d),★但這一步的劇本本版未跑 ⇒ ★不標「過」也不標「不過」'
                 % (n_zone_hit, tot_zone))
     out.append('\n### 8-1 ~ 8-7 ★本段【未跑】\n```')
     out.append('★理由:★分區上沒有【匯入】入口 ⇒ 8-1 之後整條鏈跑不到。')

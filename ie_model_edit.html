@@ -1230,9 +1230,21 @@ function zoneTable(z){
       ' onclick="event.stopPropagation();delPostOp(this)"'+
       ' style="margin-left:2px;cursor:pointer;color:#b45309;font-weight:700">×</span>')
     ).join('｜');
+  // ★★C-633b(S8-1 逐字:「★每一個分區都有一顆匯入」,★23 個分區每一個都要有)。
+  //   ★★與 `addPostBtn` 的差別:★那一顆只有【有 post 組的分區】才畫;
+  //     ★這一顆★每一個分區都要有 ⇒ ★不掛在 `posts.length` 底下。
+  //   ★鎖定/待審/唯讀/未分派 → ★不畫(★C-323:❌ 的定義是【看不到】,不是點了被擋)。
+  const _impDis = (READONLY||LOCKED||PENDING||UNASSIGNED);
+  const impBtn = _impDis ? '' :
+    '<button type="button" class="btn-import" data-import="'+zi+'"'+
+    ' title="'+esc(AtlasI18n.t('tip.import'))+'"'+
+    ' onclick="event.stopPropagation();openImportPicker(\''+esc(z.zone)+'\')"'+
+    ' style="margin-left:6px;font-size:11px;padding:1px 6px;border:1px solid #b7c4e0;'+
+    'border-radius:3px;background:#eef3fc;cursor:pointer">'+
+    esc(AtlasI18n.t('btn.import'))+'</button>';
   const info=(posts.length? (AtlasI18n.t('zone.posts')+postList+addPostBtn)
                           : AtlasI18n.t('zone.noposts'))+
-    mergeBtn + groupsHtml +
+    mergeBtn + groupsHtml + impBtn +
     AtlasI18n.t('zone.stdsrc')+AtlasI18n.t('std.'+(
       ['formula_cut','manual','formula_allowance'].indexOf(z.std_source)>=0
         ? z.std_source : 'unknown'));
@@ -1737,6 +1749,166 @@ function openMergePicker(z, s){
     await doMerge(z, seqs, hc);
   });
   document.getElementById('merge-pick-hc').focus();
+}
+
+
+// ── ★★C-633b（Jim 2026-08-18，S8 逐字）分區匯入的畫面那一半 ────────────────
+//
+//   ★★C-632 量到的形狀:★後端能力在(header 路)、★Model 路的入口★不存在
+//     —— ★分區內命中「匯入」= **0/23**,★而同頁看得見的可點節點 45/23/21/23。
+//     ⇒ ★D1:「API 回 200 只證明端點會動;★使用者要的是他【點得到】」。
+//   ★★入口做法★照 `addPostOp` 那一顆(同一個 `info` <span> 裡)——
+//     ★不新增 <td>/<th>:分區欄數的判準是 thead 的 th 數(C-007b ②),
+//     ★多一格會安靜地污染那條斷言。
+//   ★★`event.stopPropagation()`:★分區標題列整列是【收合鈕】(`onclick="toggleZone(this)"`),
+//     ★不擋的話按「匯入」會順手把分區收起來(★而使用者以為是自己點錯)。
+//   ★★鎖定/待審/唯讀/未分派 → ★★這顆鈕根本不畫(C-323 的同一組條件):
+//     ★驗收三判準①「★❌ 的定義是【看不到】,★不是點了被擋」。
+//     ★後端那道閘同輪也在(`_model_frozen_error`)⇒ ★兩層都關,★缺一不可。
+let IMP_PICK = null;                 // 目前選中的來源 {model_id, display_name, n_rows}
+
+function closeImportPicker(){
+  const m = document.getElementById('imp-mask');
+  if(m && m.parentNode) m.parentNode.removeChild(m);
+}
+
+function _impRowsNow(z){
+  // ★現有幾筆 —— ★由【畫面上這個分區的列數】讀,★不另外打一支 API:
+  //   ★提示要說的是【使用者現在看到的那幾筆】,★兩個數字若不同,他信畫面。
+  return document.querySelectorAll('tr[data-zone="'+cssq(z)+'"][data-seq]').length;
+}
+
+function openImportPicker(z){
+  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
+  closeImportPicker();
+  IMP_PICK = null;
+  const have = _impRowsNow(z);
+  const mask = document.createElement('div');
+  mask.id = 'imp-mask';
+  mask.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:99999;'
+                     + 'display:flex;align-items:center;justify-content:center';
+  mask.innerHTML =
+    '<div id="imp-dlg" role="dialog" aria-modal="true" style="background:#fff;'
+    + 'border-radius:10px;min-width:560px;max-width:min(820px,94vw);'
+    + 'box-shadow:0 12px 40px rgba(0,0,0,.25);overflow:hidden">'
+    + '<div id="imp-title" style="padding:14px 18px;font-weight:700;font-size:15px;'
+    + 'border-bottom:1px solid #E5E5EA">' + esc(AtlasI18n.t('imp.title',{z:z})) + '</div>'
+    + '<div style="padding:12px 18px">'
+    + '<label for="imp-q" style="display:block;font-size:13px;color:#3A3A3C;'
+    + 'margin-bottom:6px">' + esc(AtlasI18n.t('imp.qlabel')) + '</label>'
+    + '<div style="display:flex;gap:8px">'
+    + '<input id="imp-q" type="text" autocomplete="off" placeholder="'
+    + esc(AtlasI18n.t('imp.qph')) + '" style="flex:1;box-sizing:border-box;'
+    + 'padding:9px 11px;font-size:14px;border:1px solid #C7C7CC;border-radius:6px">'
+    + '<button type="button" id="imp-find" style="padding:8px 18px;font-size:14px;'
+    + 'border-radius:6px;cursor:pointer;border:1px solid #C7C7CC;background:#fff">'
+    + esc(AtlasI18n.t('imp.find')) + '</button></div>'
+    + '<div id="imp-list" style="margin-top:10px;max-height:44vh;overflow:auto"></div>'
+    + '<div style="margin-top:8px;font-size:12px;color:#8E8E93;line-height:1.5">'
+    + esc(AtlasI18n.t('imp.hint',{n:have})) + '</div>'
+    + '<div id="imp-err" style="margin-top:8px;font-size:13px;color:#B71C1C;'
+    + 'font-weight:600;display:none"></div></div>'
+    + '<div style="padding:12px 18px;display:flex;gap:10px;justify-content:flex-end;'
+    + 'background:#F9F9FB;border-top:1px solid #E5E5EA">'
+    + '<button type="button" id="imp-cancel" style="padding:8px 18px;font-size:14px;'
+    + 'border-radius:6px;cursor:pointer;border:1px solid #C7C7CC;background:#fff">'
+    + esc(AtlasI18n.t('imp.cancel')) + '</button>'
+    + '<button type="button" id="imp-ok" style="padding:8px 18px;font-size:14px;'
+    + 'border-radius:6px;cursor:pointer;border:1px solid #007AFF;background:#007AFF;'
+    + 'color:#fff">' + esc(AtlasI18n.t('imp.ok')) + '</button></div></div>';
+  document.body.appendChild(mask);
+  function onKey(ev){ if(ev.key === 'Escape'){ ev.preventDefault(); bye(); } }
+  function bye(){ document.removeEventListener('keydown', onKey, true); closeImportPicker(); }
+  mask.addEventListener('mousedown', ev => { if(ev.target === mask) bye(); });
+  document.addEventListener('keydown', onKey, true);
+  document.getElementById('imp-cancel').addEventListener('click', bye);
+  const er = document.getElementById('imp-err');
+  function seterr(t){ er.textContent = t||''; er.style.display = t? 'block':'none'; }
+
+  async function doFind(){
+    const q = (document.getElementById('imp-q').value||'').trim();
+    IMP_PICK = null;
+    if(!q){ seterr(AtlasI18n.t('imp.typing'));
+            document.getElementById('imp-list').innerHTML = ''; return; }
+    seterr('');
+    try{
+      const r = await api('/api/model/'+MODEL_ID+'/ie_import_sources?q='
+                          + encodeURIComponent(q) + '&segment=' + encodeURIComponent(SEG)
+                          + '&zone=' + encodeURIComponent(z));
+      const rows = r.rows||[];
+      const box = document.getElementById('imp-list');
+      if(!rows.length){ box.innerHTML = ''; seterr(AtlasI18n.t('imp.empty',{q:q})); return; }
+      box.innerHTML =
+        '<table id="imp-tbl" style="width:100%;border-collapse:collapse;font-size:13px">'
+        + '<thead><tr style="background:#F2F2F7">'
+        + '<th style="padding:6px 8px;width:44px"></th>'
+        + '<th style="padding:6px 8px;text-align:left">' + esc(AtlasI18n.t('imp.h.shoe')) + '</th>'
+        + '<th style="padding:6px 8px;text-align:left">' + esc(AtlasI18n.t('imp.h.model')) + '</th>'
+        + '<th style="padding:6px 8px;text-align:left">' + esc(AtlasI18n.t('imp.h.art')) + '</th>'
+        + '<th style="padding:6px 8px;width:110px;text-align:right">'
+        + esc(AtlasI18n.t('imp.h.n')) + '</th>'
+        + '<th style="padding:6px 8px;width:110px;text-align:left">'
+        + esc(AtlasI18n.t('imp.h.hit')) + '</th></tr></thead><tbody>'
+        + rows.map(x =>
+            '<tr data-imp-src="' + x.model_id + '" data-imp-n="' + (x.n_rows==null?'':x.n_rows)
+            + '" style="border-bottom:1px solid #EFEFF4;cursor:pointer">'
+            + '<td style="padding:5px 8px;text-align:center">'
+            + '<input type="radio" name="imp-src" class="imp-ck" data-imp="' + x.model_id + '"></td>'
+            + '<td class="imp-shoe" style="padding:5px 8px">' + esc(x.display_name) + '</td>'
+            + '<td class="imp-model" style="padding:5px 8px">' + esc(x.model_key) + '</td>'
+            + '<td class="imp-art" style="padding:5px 8px">'
+            + esc((x.arts||[]).join('、')) + '</td>'
+            + '<td class="imp-n" style="padding:5px 8px;text-align:right;'
+            + 'font-family:Consolas,monospace">'
+            + esc(x.n_rows==null? '—' : String(x.n_rows)) + '</td>'
+            + '<td class="imp-hit" style="padding:5px 8px;color:#6b7280">'
+            + esc((x.match||[]).join('／')) + '</td></tr>').join('')
+        + '</tbody></table>';
+      box.querySelectorAll('tr[data-imp-src]').forEach(tr => {
+        tr.addEventListener('click', () => {
+          const ck = tr.querySelector('input.imp-ck');
+          if(ck) ck.checked = true;
+          const n = tr.getAttribute('data-imp-n');
+          IMP_PICK = {model_id: +tr.getAttribute('data-imp-src'),
+                      name: (tr.querySelector('.imp-shoe')||{}).textContent||'',
+                      n_rows: (n===''? null : +n)};
+          // ★0 筆的來源★當場說,★不等他按下去才說(S8-5「不得靜默」的前一步)
+          seterr(IMP_PICK.n_rows === 0 ? AtlasI18n.t('imp.zero',{z:z}) : '');
+        });
+      });
+    }catch(e){ seterr(errText(e)); }
+  }
+  document.getElementById('imp-find').addEventListener('click', doFind);
+  document.getElementById('imp-q').addEventListener('keydown', ev => {
+    if(ev.key === 'Enter'){ ev.preventDefault(); doFind(); }
+  });
+  document.getElementById('imp-ok').addEventListener('click', async () => {
+    // ★沒選來源就地擋下、★對話框不關 —— 關掉等於把他打的字丟掉。
+    if(!IMP_PICK){ seterr(AtlasI18n.t('imp.pick')); return; }
+    bye();
+    await doImport(z, IMP_PICK);
+  });
+  document.getElementById('imp-q').focus();
+}
+
+async function doImport(z, pick){
+  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
+  if(!(await _flushBeforeStructural())) return;   // 先存再動結構（A4-10，與插道/合併同一條）
+  msg(AtlasI18n.t('st.importing'), true);
+  try{
+    // ★`eolr` 與 `stage_id` 都要帶:★來源取【目前頁面 EOLR】那一版(S8-2 末行),
+    //   ★而寫進去的是【目前正在編的這一版】—— ★不帶 stage_id 會寫到「有效版本」,
+    //   ★那在切過版之後就不是他眼前這一版(G2-3 的同一個坑)。
+    const r = await api('/api/model/'+MODEL_ID+'/ie_import_zone',{method:'POST',
+      body:JSON.stringify({eolr:EOLR, segment:SEG, zone:z,
+                           source_model_id:pick.model_id, stage_id:STAGE_ID})});
+    await load();
+    let t = AtlasI18n.t('st.imported',{src:pick.name, n:r.inserted, a:r.before,
+                                       b:r.after, f:r.first_seq, l:r.last_seq});
+    // ★對不到的 post 欄★說出來 —— ★靜默丟掉是最壞的形狀(值不見了而畫面正常)。
+    if(r.post_unmatched) t += '　' + AtlasI18n.t('st.imppost',{n:r.post_unmatched});
+    msg(t, true);
+  }catch(e){ msg(errText(e), false); }
 }
 
 async function mergeSelected(z){
