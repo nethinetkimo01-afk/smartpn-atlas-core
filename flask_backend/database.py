@@ -744,22 +744,64 @@ def get_reviews(header_id=None, status=None):
         conn.close()
 
 def approve_review(review_id, reviewer):
-    """經理確認通過：status→approved。只有 pending 可審（防重複審核）。不動 is_approved(鎖定版)。"""
+    """經理確認通過：status→approved。只有 pending 可審（防重複審核）。
+
+    ★★C-647(修 K-6,2026-08-18 實得):★★系統裡曾經有【兩個「通過」入口】做不同的事。
+      ① 審核頁 `/ie/reviews`「確認通過」→ 本函式:★原本整支只翻 `ie_review.status`
+      ② 編輯頁那顆(字面【鎖定】)→ `lock_model()`:綠字 + 逐格差異 + 收掉 pending
+      ⇒ ★走 ① 通過的那一版 ★不會變綠字(★C-646 實得:`model_ie_stage_approved` 0 列/要 1、
+        ★editor 端下拉 `data-approved=1` 0 個/要 1)。
+    ★★而【哪一個才對】系統自己已經定案:`lock_model` 註解逐字寫
+      「待審 →**通過 → 設為鎖定版**→ 已通過」是★**同一個轉移**(05 部二節 #9)
+      ⇒ ★① 只做了那個轉移的一半。
+    ★★∴ 修法 = ★【Model 路】改走既有的 `lock_model()`,★不另發明第二種「通過」——
+      ★形狀與 `unapprove_review()` 完全對稱(它已經是 header→model 查 `ob_articles`
+      再呼既有的 `unlock_model()`)。
+    ★★header 路(`model_stage_id IS NULL`)★一行不動:★那一路沒有 Model、沒有
+      `model_ie_stage_approved`,★原本那一句 UPDATE 就是它的全部。
+    ★★EOLR 取【這個 Model 真的存在哪幾版】(`model_eolr_versions()` —— ★總表用的
+      就是這一份口徑,BT-16/C-100「版本由操作員存檔時選擇」)。★不寫死 60/120:
+      ★寫死等於畫面自己生成一個不存在的版本。
+      ★★為什麼是【每一版都設】而不是挑一版:★`unapprove_review()` 走的
+      `unlock_model(eolr=None)` 是★把這個 Model ★所有 EOLR 的通過版一起收回
+      ⇒ ★通過那一邊只設一版的話,兩邊不對稱(收得回、設不滿)。
+    """
     conn = get_conn()
     try:
-        r = conn.execute("SELECT status FROM ie_review WHERE id=?", (review_id,)).fetchone()
+        r = conn.execute(
+            'SELECT id, header_id, status, model_stage_id FROM ie_review WHERE id=?',
+            (review_id,)).fetchone()
         if not r: return {'ok': False, 'error': '送審記錄不存在'}
         if r['status'] != 'pending':
             return {'ok': False, 'error': f'此送審已是「{r["status"]}」，不能重複審核'}
-        conn.execute(
-            "UPDATE ie_review SET status='approved', reviewed_by=?, reviewed_at=datetime('now') WHERE id=?",
-            (reviewer, review_id))
-        conn.commit()
-        return {'ok': True}
+        row = dict(r)
+        model_id = None
+        if row.get('model_stage_id') is not None:
+            m = conn.execute(
+                'SELECT DISTINCT model_id FROM ob_articles'
+                ' WHERE header_id=? AND model_id IS NOT NULL', (row['header_id'],)).fetchone()
+            model_id = m[0] if m else None
+        if model_id is None:
+            # ★header 路 ＝ 原本那一句 UPDATE，一行不動。
+            conn.execute(
+                "UPDATE ie_review SET status='approved', reviewed_by=?, reviewed_at=datetime('now') WHERE id=?",
+                (reviewer, review_id))
+            conn.commit()
+            return {'ok': True}
+        eolrs = model_eolr_versions(conn).get(int(model_id), [])
     except Exception as e:
         return {'ok': False, 'error': str(e)}
     finally:
         conn.close()
+    # ★★Model 路：走既有的 `lock_model()`（★`_close_pending_reviews` 會把這一筆
+    #   pending 一起收成 approved ＋ 記 reviewed_by/at ⇒ ★不必再自己 UPDATE 一次）。
+    res = lock_model(model_id, user=reviewer, note='審核頁「確認通過」',
+                     eolr=(eolrs or None), stage_id=row['model_stage_id'])
+    if not res.get('ok'):
+        return res
+    return {'ok': True, 'model_id': model_id, 'review_id': review_id,
+            'stage_id': row['model_stage_id'], 'eolrs': eolrs,
+            'locked': res.get('count', 0), 'approved': res.get('approved')}
 
 def reject_review(review_id, reviewer, reason):
     """經理駁回：status→rejected + 原因。只有 pending 可審。不動 is_approved(鎖定版)。"""
@@ -4467,7 +4509,19 @@ def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
     ★不重造：逐 header 走既有的 `set_stage_approved()`（它同時寫 `lock_history` 留痕）。
       該 header 若還沒有任何 stage（Model 版 IE 的常態 —— IE 在 `model_ie_process`，
       `ie_stage` 只當版本錨點），就用既有的 `create_ie_stage()` 先建一個錨點再鎖。
+
+    ★★C-647:★`eolr` 可以是【一個】(編輯頁那顆鈕:畫面上就停在某一個 EOLR)
+      ★也可以是【一串】(審核頁「確認通過」:manager 那一頁沒有 EOLR 這個維度 ⇒
+      ★把這個 Model 真的存在的每一版都設成通過版)。
+      ★★只有【每個 EOLR 各一份】的那半段跟著跑一輪 —— ★逐 header 的鎖定、
+      ★收 pending、抓 `_rids` ★都與 EOLR 無關,★跑一次即可
+      (★跑兩次會多寫一份 `lock_history`,★而那是「鎖了兩次」的意思,不是實情)。
+      ★★`_rids` 在 `_close_pending_reviews` ★之前抓一次、給每一版共用:
+      ★收掉之後那幾筆就不是 pending 了,★第二版再抓會抓到空的 ⇒ 逐格差異會漏掉那一版。
     """
+    _eolrs = ([] if eolr is None else
+              [int(x) for x in eolr] if isinstance(eolr, (list, tuple, set))
+              else [int(eolr)])
     conn = get_conn()
     try:
         hids = _model_header_ids(conn, model_id)
@@ -4507,7 +4561,7 @@ def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
     #   ★要先把【這一次通過的是哪幾筆送審記錄】抓下來:
     #     `_close_pending_reviews()` 一跑,那幾筆就不是 pending 了,★事後認不出來。
     _rids = []
-    if eolr is not None:
+    if _eolrs:
         _c = get_conn()
         try:
             _hids = _model_header_ids(_c, model_id)
@@ -4523,7 +4577,7 @@ def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
     # ★★C-513(S6-3):★同時記下「★這個 EOLR 的通過版是哪一版」——
     #   ★下拉框的綠色字體讀的就是它;★UNIQUE(model_id,eolr) 保證只有一個。
     _appr = None
-    if eolr is not None:
+    for _e in _eolrs:
         _sid = stage_id
         if not _sid:
             _c = get_conn()
@@ -4537,8 +4591,8 @@ def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
             #     ★反過來的話新舊變成同一份,★差異永遠是 0,★而且不會報錯。
             _c = get_conn()
             try:
-                _prev = stage_snapshot_get(model_id, eolr, _sid, conn=_c)
-                _cur = _stage_cells(_c, model_id, eolr, _sid)
+                _prev = stage_snapshot_get(model_id, _e, _sid, conn=_c)
+                _cur = _stage_cells(_c, model_id, _e, _sid)
                 # ★★上一次通過的【不是同一版】(例:上次 V1、這次 V2)⇒ `_prev` 是 None
                 #   ⇒ ★不記逐格差異,★只記「這一版何時通過」(★工單 S12 情況②／7-12)。
                 _diffs = stage_cells_diff(_prev, _cur) if _prev is not None else []
@@ -4548,20 +4602,20 @@ def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
                             'INSERT INTO ie_review_cell_diff(review_id,model_id,eolr,'
                             'stage_id,zone,seq,field_key,field_label,old_value,new_value,'
                             "created_at) VALUES(?,?,?,?,?,?,?,?,?,?,datetime('now'))",
-                            (_rid, model_id, int(eolr), _sid, _df['zone'], _df['seq'],
+                            (_rid, model_id, int(_e), _sid, _df['zone'], _df['seq'],
                              _df['field_key'],
                              _diff_field_label(_df['segment'], _df['zone'], _df['field_key']),
                              _df['old'], _df['new']))
                 _c.commit()
-                stage_snapshot_put(model_id, eolr, _sid, _cur, user, conn=_c)
+                stage_snapshot_put(model_id, _e, _sid, _cur, user, conn=_c)
                 _c.commit()
             except Exception:
                 pass
             finally:
                 _c.close()
-            _appr = model_stage_approve(model_id, eolr, _sid, user)
+            _appr = model_stage_approve(model_id, _e, _sid, user)
     return {'ok': True, 'model_id': model_id, 'locked_header_ids': locked,
-            'count': len(locked), 'approved': _appr}
+            'count': len(locked), 'approved': _appr, 'approved_eolrs': _eolrs}
 
 
 def _close_pending_reviews(model_id, user='', to='approved'):
