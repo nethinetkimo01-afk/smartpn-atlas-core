@@ -2271,11 +2271,12 @@ def act7(br, rec):
 
 
 def act8(br, rec):
-    """★幕 8 · 分區匯入。★本段【只量不改】—— ★先量入口在不在(D2 ①:節點數)。"""
+    """★幕 8 · 分區匯入(★C-635:8-1 ~ 8-7 ★真跑;8-0 的量法見下)。"""
+    import s3_verify as S3
     import sim7_act1 as A1
     A1.REC = rec
     out = []
-    mid, _m2, _m3 = A1.run_act1(br)
+    mid, mid2, _m3 = A1.run_act1(br)
     ce = br.new_context(viewport={'width': 1900, 'height': 1000})
     pg = ce.new_page()
     E.login(pg, 'editor')
@@ -2313,7 +2314,7 @@ def act8(br, rec):
            " return {zones: zs, page_vis: page.length, page_hit: phit.length,"
            "         page_txt: phit.map(x => (x.innerText||'').trim() || x.id)};}")
 
-    zall, tot_zone, tot_hit = [], 0, 0
+    zall, tot_zone = [], 0
     for seg, segname in SEGS:
         pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, seg),
                 wait_until='networkidle')
@@ -2322,7 +2323,6 @@ def act8(br, rec):
         E.shot(pg, 'S14_8-0_%s段找匯入鍵' % segname)
         zall.append((segname, r))
         tot_zone += len(r['zones'])
-        tot_hit += sum(z['hit'] for z in r['zones']) + 0
 
     n_zone_hit = sum(sum(z['hit'] for z in r['zones']) for _sn, r in zall)
     ok80 = (tot_zone == 23 and n_zone_hit == tot_zone)
@@ -2330,48 +2330,265 @@ def act8(br, rec):
             '四段分區數合計 %d(★工單 23);★分區內命中「匯入」= %d;'
             '★逐段 %s' % (tot_zone, n_zone_hit,
                           [(sn, r['page_vis'], r['page_hit']) for sn, r in zall]))
-    out.append('### 8-0 ★先量:★23 個分區有沒有「匯入」鍵(★D2 ①:入口節點數)\n```')
+    out.append('### 8-0 ★23 個分區有沒有「匯入」鍵(★D2 ①:入口節點數)\n```')
     out.append('★★工單 S8 逐字:「★每一個分區(23 個)都有一顆【匯入】」')
     for sn, r in zall:
         out.append('★%s 段:分區 %d 個;★該頁看得見的可點節點 %d 個 ⇒ ★命中「匯入」= %d %s'
                    % (sn, len(r['zones']), r['page_vis'], r['page_hit'], r['page_txt']))
-        out.append('   ★逐分區:%s' % [(z['zone'], z['vis'], z['hit']) for z in r['zones']])
     out.append('★★四段分區數合計 = **%d**(★工單 23);★分區內命中「匯入」= **%d**'
                % (tot_zone, n_zone_hit))
-    out.append('★★對照組:★同一批頁面【看得見的可點節點】各有幾十個'
-               ' ⇒ ★數字有沒有動,★分得出是【這個入口】還是【整頁】。')
     out.append('★★口徑(D6 修過):★命中只算【最內層那一個】—— ★分區標題列自己有 onclick'
-               '(收合)且 innerText 含子節點的「匯入」二字,★不排掉會每個分區多算一顆。')
+               '(收合)且 innerText 含子節點的「匯入」二字,★不排掉會每個分區多算一顆'
+               '(★C-634 第一次跑實得 46 = 23 顆鈕 + 23 條標題列)。')
     out.append('```')
 
-    # ── 8-1 ~ 8-7:★入口不在 ⇒ ★據實記【未取得證據】,★不假造 ──────────────
-    for stp, desc in (('8-1', '目標分區先有 2 筆'),
-                      ('8-2', '點該分區的「匯入」→ 用鞋名找 → 選一個有 8 筆的來源'),
-                      ('8-3', '執行匯入 → 共 10 筆'),
-                      ('8-4', '前 2 筆逐格 bit 相同(序號、值、全部欄位)'),
-                      ('8-5', '那 8 筆在最後面'),
-                      ('8-6', '再測 ART 找、Model 找各一次'),
-                      ('8-7', '鎖定版不能匯入')):
-        # ★★這一行★不得寫成「前置過 ⇒ 這一步過」——★那是【假綠】:
-        #   ★入口在了(23/23)★只證明【點得到】,★8-1~8-7 的劇本★這一版根本沒跑。
-        #   ⇒ ★一律【未取得證據】,★直到這幾步真的在畫面上跑過。
-        rec.add('幕8', stp, '未取得證據',
-                '★入口已在(命中 %d/%d),★但這一步的劇本本版未跑 ⇒ ★不標「過」也不標「不過」'
-                % (n_zone_hit, tot_zone))
-    out.append('\n### 8-1 ~ 8-7 ★本段【未跑】\n```')
-    out.append('★理由:★分區上沒有【匯入】入口 ⇒ 8-1 之後整條鏈跑不到。')
-    out.append('★★後端有沒有這件事(★查了才寫):`database.py` ★有 `import_ie_zone()` 與'
-               ' `get_ie_import_zones()`,★端點 `/api/ie/import_zones`——')
-    out.append('   ★★但那一支走的是【header 路的 `ie_process`】,'
-               '★而 Model 版 IE 在 `model_ie_process`(帶 stage_id 與 EOLR)。')
-    out.append('   ⇒ ★★這一幕不是「補一顆鈕」就好:★要一支【Model 路】的匯入'
-               '(★來源取同一分區、目前 EOLR 那一版;★公式欄不複製;★合併群不帶過來;'
-               '★從後面插入)。')
-    out.append('★★據實記:★標【未取得證據】,★不標「不過」也不標「過」。')
+    # ══ 8-1 ~ 8-7 ★真跑 ═══════════════════════════════════════════════════
+    #   ★分區選【針車主流】:★源頭欄是手填的【正常時間 + 寬放率】,★真打得進去
+    #     (★裁斷機那一區的正常時間是走刀數公式的,★量的會變成別件事)。
+    #   ★★來源那一份資料★也是【真畫面真打】出來的 —— ★不種資料(D1)。
+    ZS, ZONE = 'stitching', '針車主流'
+    # ★★D6(★這一輪第三次):★`run_act1()` 回的 model_id 是【字串】(從 `data-model` 讀的),
+    #   ★而清單那邊是 `+tr.getAttribute('data-imp-src')` = ★數字
+    #   ⇒ ★`x['src'] == mid2` 永遠 False ⇒ ★8-2/8-6 判「不過」★而畫面是對的
+    #     (★實得那一次:清單明明是 [('GD-M2','8','鞋名')],★斷言卻說「沒找到」)。
+    #   ⇒ ★★兩邊在同一個地方收斂成 int,★不是在每個比較點各轉一次。
+    MID, MID2 = int(mid), int(mid2)
+    SRC_ITEMS = [(11, '來源甲'), (12, '來源乙'), (13, '來源丙'), (14, '來源丁'),
+                 (15, '來源戊'), (16, '來源己'), (17, '來源庚'), (18, '來源辛')]
+    TGT_ITEMS = [(21, '目標子'), (22, '目標丑')]
+
+    def open_edit(p, m):
+        p.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, m, ZS),
+               wait_until='networkidle')
+        p.wait_for_selector('table.zt[data-zone]', timeout=15000)
+
+    def zrows(p):
+        z = S3.read_zone(p, ZONE)
+        return [r for r in (z['rows'] if z else []) if not r['isnew']]
+
+    def newseq(p):
+        z = S3.read_zone(p, ZONE)
+        nr = [r for r in (z['rows'] if z else []) if r['isnew']]
+        return nr[-1]['seq'] if nr else None
+
+    def build(p, m, items):
+        open_edit(p, m)
+        for nt, nm in items:
+            s = newseq(p)
+            S3.type_cell(p, ZONE, s, 'nt', nt)
+            S3.type_cell(p, ZONE, s, 'ap', 10)
+            S3.type_cell(p, ZONE, s, 'pn', nm)
+            _save(p)
+            p.reload(wait_until='networkidle')
+            p.wait_for_selector('table.zt[data-zone]', timeout=15000)
+        return zrows(p)
+
+    def names(rs):
+        """每一列的【工序/部件名】—— ★用來看「哪幾筆、什麼順序」。"""
+        got = []
+        for r in rs:
+            v = ''
+            for cc in r['cells']:
+                if cc['cls'].split()[0] in ('pn', 's-process_name'):
+                    v = cc['val'] or ''
+                    break
+            got.append(v)
+        return got
+
+    def nrows_db(m):
+        return E.qdb('SELECT COUNT(*) FROM model_ie_process WHERE model_id=? '
+                     'AND segment=? AND zone=?', (m, ZS, ZONE))[0][0]
+
+    # ── 前置(不計分):manager ★真右鍵★把 GD-M2 也分派給 editor ────────────────
+    #   ★來源那一份資料要 editor 自己打進去(D1:不種資料)⇒ ★他得先被分派。
+    cm = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pm = cm.new_page()
+    E.login(pm, 'manager')
+    pm.goto(E.BASE + '/ie-list', wait_until='networkidle')
+    pm.wait_for_timeout(900)
+    A1.ctx_on(pm, A1.row_of_model(pm, A1.M2).first, 'ctx-assign')
+    A1.dlg_prompt(pm, E.USERS['editor'])
+    pm.wait_for_timeout(1200)
+    cm.close()
+
+    src_rows = build(pg, mid2, SRC_ITEMS)
+    S3.shot_zone(pg, ZONE, 'S14_8-1a_來源GD-M2建好8道')
+    tgt_pre = build(pg, mid, TGT_ITEMS)
+    S3.shot_zone(pg, ZONE, 'S14_8-1b_目標GD-M1先有2筆')
+    ok81 = (len(tgt_pre) == 2 and len(src_rows) == 8)
+    rec.add('幕8', '8-1', '過' if ok81 else '不過',
+            '★目標分區(GD-M1／%s)實得 %d 筆;★來源(GD-M2／同一分區)實得 %d 筆'
+            '(★X=2、Y=8 ★都不是 0 ⇒ 不是恆綠);★兩邊都是真打進去的'
+            % (ZONE, len(tgt_pre), len(src_rows)))
+
+    # ── 8-2 點該分區的「匯入」→ ★用鞋名找 → 選那個有 8 筆的來源 ───────────────
+    def open_imp():
+        pg.locator('table.zt[data-zone="%s"] button.btn-import' % ZONE).first.click()
+        pg.wait_for_selector('#imp-dlg', timeout=8000)
+
+    def find_by(q):
+        pg.locator('#imp-q').first.click()
+        pg.keyboard.press('Control+A')
+        pg.keyboard.type(str(q), delay=25)          # ★逐字元,★不是 fill()
+        pg.locator('#imp-find').first.click()
+        pg.wait_for_selector('#imp-tbl tr[data-imp-src]', timeout=8000)
+        return pg.evaluate(
+            "() => Array.from(document.querySelectorAll('#imp-tbl tr[data-imp-src]'))"
+            " .map(tr => ({src:+tr.getAttribute('data-imp-src'),"
+            "   shoe:(tr.querySelector('.imp-shoe')||{}).textContent||'',"
+            "   model:(tr.querySelector('.imp-model')||{}).textContent||'',"
+            "   art:(tr.querySelector('.imp-art')||{}).textContent||'',"
+            "   n:(tr.querySelector('.imp-n')||{}).textContent||'',"
+            "   hit:(tr.querySelector('.imp-hit')||{}).textContent||''}))")
+
+    def pick_and_go(src):
+        pg.locator('#imp-tbl tr[data-imp-src="%s"]' % src).first.click()
+        pg.locator('#imp-ok').first.click()
+        pg.wait_for_selector('#imp-dlg', state='detached', timeout=8000)
+        pg.wait_for_timeout(1500)
+        pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+
+    open_imp()
+    lst = find_by('GD-SHOE-1')
+    E.shot(pg, 'S14_8-2_用鞋名找到來源清單')
+    hit2 = [x for x in lst if x['src'] == MID2]
+    ok82 = (len(hit2) == 1 and hit2[0]['n'].strip() == '8'
+            and '鞋名' in hit2[0]['hit'] and not any(x['src'] == MID for x in lst))
+    rec.add('幕8', '8-2', '過' if ok82 else '不過',
+            '★用鞋名「GD-SHOE-1」找 → 清單 %d 筆 %s;★選到的那一筆該分區筆數 = %s、'
+            '找到的方式 = %s;★清單裡沒有自己(GD-M1)= %s'
+            % (len(lst), [(x['model'], x['n'], x['hit']) for x in lst],
+               hit2[0]['n'].strip() if hit2 else '(沒找到)',
+               hit2[0]['hit'] if hit2 else '—',
+               not any(x['src'] == MID for x in lst)))
+
+    # ── 8-3 執行匯入 → 共 10 筆 ────────────────────────────────────────────
+    pick_and_go(mid2)
+    tgt_post = zrows(pg)
+    S3.shot_zone(pg, ZONE, 'S14_8-3_匯入後共10筆')
+    ok83 = (len(tgt_post) == 10 and nrows_db(mid) == 10)
+    rec.add('幕8', '8-3', '過' if ok83 else '不過',
+            '★匯入前 %d 筆 + 來源 %d 筆 → ★畫面實得 **%d** 筆;★回頭查 DB 同一分區 %d 列'
+            % (len(tgt_pre), len(src_rows), len(tgt_post), nrows_db(mid)))
+
+    # ── 8-4 ★前 2 筆逐格 bit 相同(★DOM 逐格,★不是只看後端)──────────────────
+    diff = []
+    for i in range(min(2, len(tgt_pre), len(tgt_post))):
+        a, b = tgt_pre[i], tgt_post[i]
+        if a['seq'] != b['seq']:
+            diff.append('第%d列 序號 %s→%s' % (i + 1, a['seq'], b['seq']))
+        ca, cb = a['cells'], b['cells']
+        if len(ca) != len(cb):
+            diff.append('第%d列 格數 %d→%d' % (i + 1, len(ca), len(cb)))
+            continue
+        for x, y in zip(ca, cb):
+            if (x['cls'], x['val'], x['full'], x['dis'], x['ro']) != \
+               (y['cls'], y['val'], y['full'], y['dis'], y['ro']):
+                diff.append('第%d列 %s:%r→%r' % (i + 1, x['cls'], x['val'], y['val']))
+    ncell = sum(len(r['cells']) for r in tgt_pre[:2])
+    ok84 = (len(tgt_pre) == 2 and ncell > 0 and not diff)
+    rec.add('幕8', '8-4', '過' if ok84 else '不過',
+            '★前 2 筆逐格差異 **%d** 格(★比了 %d 格:class/值/data-full/disabled/readonly);'
+            '★%s' % (len(diff), ncell, diff[:4] or '一格都沒動'))
+
+    # ── 8-5 ★那 8 筆在最後面,序號接著編 ────────────────────────────────────
+    seqs = [r['seq'] for r in tgt_post]
+    nm_pre, nm_src, nm_post = names(tgt_pre), names(src_rows), names(tgt_post)
+    ok85 = (seqs == [str(i) for i in range(1, 11)]
+            and nm_post[:2] == nm_pre and nm_post[2:] == nm_src)
+    rec.add('幕8', '8-5', '過' if ok85 else '不過',
+            '★序號 %s;★前 2 筆的工序名 %s(★匯入前 %s);★後 8 筆 %s(★來源 %s)'
+            % (seqs, nm_post[:2], nm_pre, nm_post[2:], nm_src))
+
+    # ── 8-6 ★再測 ART 找、Model 找各一次(★各真的匯一次)────────────────────
+    open_imp()
+    l_art = find_by('A-201')
+    E.shot(pg, 'S14_8-6a_用ART找')
+    pick_and_go(mid2)
+    n_after_art = len(zrows(pg))
+    open_imp()
+    l_mod = find_by('GD-M2')
+    E.shot(pg, 'S14_8-6b_用Model找')
+    pick_and_go(mid2)
+    rows_final = zrows(pg)
+    S3.shot_zone(pg, ZONE, 'S14_8-6c_三種找法各匯一次後')
+    nm_fin = names(rows_final)
+    ok86 = (any('ART' in x['hit'] for x in l_art if x['src'] == MID2)
+            and any('Model' in x['hit'] for x in l_mod if x['src'] == MID2)
+            and n_after_art == 18 and len(rows_final) == 26
+            and nm_fin[:2] == nm_pre
+            and [r['seq'] for r in rows_final] == [str(i) for i in range(1, 27)])
+    rec.add('幕8', '8-6', '過' if ok86 else '不過',
+            '★ART 找「A-201」→ 命中方式 %s、匯入後 %d 筆;'
+            '★Model 找「GD-M2」→ 命中方式 %s、匯入後 %d 筆;'
+            '★前 2 筆的工序名仍是 %s;★序號 1…%s 連續'
+            % ([x['hit'] for x in l_art if x['src'] == MID2], n_after_art,
+               [x['hit'] for x in l_mod if x['src'] == MID2], len(rows_final),
+               nm_fin[:2], rows_final[-1]['seq'] if rows_final else '—'))
+
+    # ── 8-7 ★鎖定版不能匯入(★三層:入口節點 0 / API 409 / ★回頭查 DB 沒改)────
+    #   ★前置(不計分):editor 送審 → manager【通過並鎖定】(★狀態機:草稿→送審→通過)。
+    pg.locator('#btn-submit-review').first.click()
+    try:
+        pg.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+        pg.locator('#atlas-dlg-ok').first.click()
+    except Exception:
+        pass
+    pg.wait_for_timeout(1200)
+    cm2 = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pm2 = cm2.new_page()
+    E.login(pm2, 'manager')
+    pm2.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, ZS),
+             wait_until='networkidle')
+    try:
+        pm2.wait_for_selector('#btn-approve-stage', timeout=15000)
+        pm2.locator('#btn-approve-stage').first.click()
+        pm2.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+        pm2.locator('#atlas-dlg-ok').first.click()
+    except Exception:
+        pass
+    pm2.wait_for_timeout(1500)
+    appr_hdr = E.qdb('SELECT COUNT(*) FROM ie_stage WHERE is_approved=1')[0][0]
+    cm2.close()
+
+    open_edit(pg, mid)
+    n_db_pre = nrows_db(mid)
+    ent = pg.evaluate(HIT)
+    E.shot(pg, 'S14_8-7_鎖定版上沒有匯入鍵')
+    n_hit_locked = sum(z['hit'] for z in ent['zones'])
+    st_api, js_api = E.api_as('editor', 'POST',
+                              '/api/model/%s/ie_import_zone' % mid,
+                              {'eolr': 120, 'segment': ZS, 'zone': ZONE,
+                               'source_model_id': mid2})
+    n_db_post = nrows_db(mid)
+    ok87 = (appr_hdr >= 1 and n_hit_locked == 0 and st_api in (403, 405, 409)
+            and n_db_pre == n_db_post and n_db_pre > 0)
+    rec.add('幕8', '8-7', '過' if ok87 else '不過',
+            '★鎖定實得 ie_stage 已通過 %d 筆;★① 畫面層:該頁分區內「匯入」節點 = **%d**'
+            '(★對照組:同頁看得見的可點節點 %d 個);★② API 層:直打 POST ie_import_zone → **%s**;'
+            '★③ 資料層:該分區 DB 列數 %d → %d'
+            % (appr_hdr, n_hit_locked, ent['page_vis'], st_api, n_db_pre, n_db_post))
+
+    out.append('\n### 8-1 ~ 8-7 ★真跑(★真點真打,★不種資料)\n```')
+    out.append('★分區 = 針車主流(★源頭欄【正常時間 + 寬放率】是手填的,★打得進去);'
+               '★來源那 8 筆★也是 editor 在真畫面打出來的。')
+    out.append('★8-1 目標 %d 筆 / 來源 %d 筆(★X、Y 都不是 0)'
+               % (len(tgt_pre), len(src_rows)))
+    out.append('★8-2 用鞋名找 → 清單 %s;★清單先顯示【該分區筆數】⇒ 選之前就知道是 8 筆'
+               % [(x['model'], x['n'], x['hit']) for x in lst])
+    out.append('★8-3 匯入後 ★畫面 %d 筆 / DB %d 列' % (len(tgt_post), nrows_db(mid)))
+    out.append('★8-4 ★前 2 筆逐格差異 **%d** 格(比了 %d 格:class/值/data-full/disabled/readonly)'
+               % (len(diff), ncell))
+    out.append('★8-5 序號 %s;★後 8 筆 = 來源那 8 筆,★順序一致' % seqs)
+    out.append('★8-6 ART 找 → %d 筆;Model 找 → %d 筆;★前 2 筆仍然沒動'
+               % (n_after_art, len(rows_final)))
+    out.append('★8-7 鎖定版三層:★入口節點 %d / ★API %s / ★DB %d → %d'
+               % (n_hit_locked, st_api, n_db_pre, n_db_post))
     out.append('```')
     ce.close()
-    write_result('★幕 8 · 分區匯入(★只量不改)· 8-0', out)
-    return 0 if ok80 else 1
+    write_result('★幕 8 · 分區匯入 · 8-0 ~ 8-7', out)
+    return 0 if (ok80 and ok81 and ok82 and ok83 and ok84 and ok85 and ok86
+                 and ok87) else 1
 
 
 ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
