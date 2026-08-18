@@ -731,7 +731,144 @@ def act3(br, rec):
     return 0 if ok else 1
 
 
-ACTS = {'1': act1, '2': act2, '3': act3}
+def act4(br, rec):
+    """★幕 4 · 機台下拉。"""
+    import s3_verify as S3
+    import sim7_act1 as A1
+    A1.REC = rec
+    out = []
+    mid, _m2, _m3 = A1.run_act1(br)
+    c = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pg = c.new_page()
+    E.login(pg, 'editor')
+
+    # ★工單 S9:★第一層 = Jim 的檔的【分頁名】,★而畫面上的第一層就是【段頁籤】
+    LAYER1 = [('stitching', 'Stitching', '針車', '針車主流', 20),
+              ('assembly', 'Assembly', '成型', '成型主流', 29),
+              ('stf', 'Stockfitting', 'STF', '打粗', 14)]
+
+    MT_JS = r"""() => {
+      const inp = document.querySelector('table.zt input.s-machine_type,'
+                                       + ' table.zt input.s-equipment_type');
+      const lid = inp ? inp.getAttribute('list') : null;
+      const dl = lid ? document.getElementById(lid) : null;
+      const opts = dl ? Array.from(dl.querySelectorAll('option')).map(
+          o => ({v: o.value, l: o.getAttribute('label') || ''})) : null;
+      return {has_input: !!inp, list_attr: lid, has_datalist: !!dl,
+              n: opts ? opts.length : 0, opts: opts ? opts.slice(0, 60) : []};
+    }"""
+
+    rows41 = []
+    for seg, l1, segname, zone, want_n in LAYER1:
+        pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, seg),
+                wait_until='networkidle')
+        pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+        d = pg.evaluate(MT_JS)
+        E.shot(pg, 'S14_4-%s_機台下拉' % l1)
+        # ★越文 + 中文:★label 要與 value(中文名)不同,★且 label 裡看得到中文名
+        both = [o for o in d['opts'] if o['l'] and o['v'] and o['l'].strip() != o['v'].strip()]
+        rows41.append((seg, l1, segname, zone, want_n, d, len(both)))
+
+    # ── 4-1 / 4-2 ★點得開下拉;★第一層 = 三個分頁 ──────────────────────────
+    ok41 = all(d['has_input'] and d['has_datalist'] for _s, _l, _n, _z, _w, d, _b in rows41)
+    rec.add('幕4', '4-1/4-2', '過' if ok41 else '不過',
+            '；'.join('%s:輸入格 %s 下拉 %s' % (l1, d['has_input'], d['has_datalist'])
+                      for _s, l1, _n, _z, _w, d, _b in rows41))
+    out.append('### 4-1 / 4-2 ★機器名稱欄點得開下拉;★第一層 = 三個分頁\n```')
+    out.append('★工單 S9:★第一層 = Jim 的檔的【分頁名】Stitching / Assembly / Stockfitting')
+    out.append('★畫面上的第一層 = ★段頁籤(★使用者先選段,★下拉只給那一段的機器)')
+    for _s, l1, segname, _z, _w, d, _b in rows41:
+        out.append('★%-13s(%s)機器名稱輸入格 = %s;★下拉清單 = %s(list="%s")'
+                   % (l1, segname, d['has_input'], d['has_datalist'], d['list_attr']))
+    out.append('```')
+
+    # ── 4-3 ★第二層:越文 + 中文 ────────────────────────────────────────
+    ok43 = all(b > 0 and b == d['n'] for _s, _l, _n, _z, _w, d, b in rows41)
+    rec.add('幕4', '4-3', '過' if ok43 else '不過',
+            '；'.join('%s:%d/%d 個選項的顯示名與存值不同(越文+中文)'
+                      % (l1, b, d['n']) for _s, l1, _n, _z, _w, d, b in rows41))
+    out.append('\n### 4-3 ★第二層:該分頁的機器,★顯示越文 + 中文\n```')
+    for _s, l1, _n, _z, _w, d, b in rows41:
+        out.append('★%-13s 選項 %d 個;★顯示名(label)與存值(value,中文)★不同的 = %d'
+                   % (l1, d['n'], b))
+        for o in d['opts'][:3]:
+            out.append('     value「%s」 label「%s」' % (o['v'], o['l']))
+    out.append('```')
+
+    # ── 4-4 ★三段選項數 20 / 29 / 14 ──────────────────────────────────
+    bad44 = [(l1, d['n'], w) for _s, l1, _n, _z, w, d, _b in rows41 if d['n'] != w]
+    ok44 = not bad44
+    rec.add('幕4', '4-4', '過' if ok44 else '不過',
+            '；'.join('%s %d(要 %d)' % (l1, d['n'], w)
+                      for _s, l1, _n, _z, w, d, _b in rows41))
+    out.append('\n### 4-4 ★三段選項數:20 / 29 / 14(★合計 63)\n```')
+    tot = 0
+    for _s, l1, _n, _z, w, d, _b in rows41:
+        tot += d['n']
+        out.append('★%-13s 實得 %d　要 %d　%s' % (l1, d['n'], w, '相符' if d['n'] == w else '★不符'))
+    out.append('★合計 實得 %d　要 63　%s' % (tot, '相符' if tot == 63 else '★不符'))
+    out.append('```')
+
+    # ── 4-5 ★裁斷段★沒有機器名稱下拉 ──────────────────────────────────
+    pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=cutting' % (E.BASE, mid),
+            wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    dcut = pg.evaluate(MT_JS)
+    ncut = pg.evaluate("() => document.querySelectorAll('table.zt input.s-machine_type,"
+                       " table.zt input.s-equipment_type').length")
+    E.shot(pg, 'S14_4-5_裁斷段沒有機台下拉')
+    ok45 = (ncut == 0 and not dcut['has_input'])
+    rec.add('幕4', '4-5', '過' if ok45 else '不過',
+            '裁斷段 機器名稱輸入格節點數 = %d(要 0);下拉 = %s' % (ncut, dcut['has_datalist']))
+    out.append('\n### 4-5 ★裁斷段 9 個分區★沒有機器名稱下拉(★分區本身就是機台,Jim 2026-08-18)\n```')
+    out.append('★★D2 ①:「看不到」的定義是【★入口節點數 = 0】,★不是「點了被擋」')
+    out.append('★裁斷段 機器名稱輸入格節點數 = **%d**(★必須 0)' % ncut)
+    out.append('★★對照組(★這一半常被漏掉):★同一輪針車/成型/STF ★都有(見 4-1),'
+               '★否則「全部都沒有」也會過,★而那代表功能壞了')
+    out.append('```')
+
+    # ── 4-6 ★選一個 → 存檔 → 重整 → ★還在 ─────────────────────────────
+    seg46, _l1, _sn, zone46, _w, d46, _b = rows41[0]
+    pick = d46['opts'][0]['v'] if d46['opts'] else None
+    pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, seg46),
+            wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    z = S3.read_zone(pg, zone46)
+    newrow = [r for r in z['rows'] if r['isnew']]
+    seq = newrow[-1]['seq'] if newrow else z['rows'][0]['seq']
+    for cls, val in (('nt', 12), ('ap', 10)):
+        S3.type_cell(pg, zone46, seq, cls, val)
+    okpick, why = S3.type_cell(pg, zone46, seq, 's-machine_type', pick)
+    _save(pg)
+    pg.reload(wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    saved = [r for r in S3.read_zone(pg, zone46)['rows'] if not r['isnew']]
+    back = None
+    if saved:
+        for cc in saved[-1]['cells']:
+            if cc['cls'].split()[0] in ('s-machine_type', 's-equipment_type'):
+                back = cc['val']
+    E.shot(pg, 'S14_4-6_選機台存檔重整後')
+    ok46 = (pick is not None and back is not None and str(back).strip() == str(pick).strip())
+    rec.add('幕4', '4-6', '過' if ok46 else '不過',
+            '選「%s」(打得進去 %s %s)→ 存檔重整後 = 「%s」' % (pick, okpick, why if not okpick else '', back))
+    out.append('\n### 4-6 選一個 → 存檔 → 重整 → ★還在\n```')
+    out.append('★在 %s / %s 第 %s 道選「%s」' % (seg46, zone46, seq, pick))
+    out.append('★存檔 → 重整 → 實得「%s」⇒ %s' % (back, '還在' if ok46 else '★不見了'))
+    out.append('```')
+
+    c.close()
+    ok = ok41 and ok43 and ok44 and ok45 and ok46
+    out.append('\n### ★幕 4 判定\n```')
+    out.append('★4-1/4-2 %s　★4-3 %s　★4-4 %s　★4-5 %s　★4-6 %s'
+               % tuple('過' if x else '★不過' for x in (ok41, ok43, ok44, ok45, ok46)))
+    out.append('★★幕 4 = %s' % ('過' if ok else '★未全過(★見上面逐步)'))
+    out.append('```')
+    write_result('★幕 4 · 機台下拉(editor 視角)', out)
+    return 0 if ok else 1
+
+
+ACTS = {'1': act1, '2': act2, '3': act3, '4': act4}
 
 
 def main():
