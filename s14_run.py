@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+import time
 
 import sim7_env as E
 
@@ -3044,15 +3045,22 @@ def act18(br, rec):
     return s14_roles.act18(br, rec)
 
 
+def act19(br, rec):
+    """★C-642 切版本→送審 逐格量測(★只量不改)—— ★實作在 `s14_c642.py`。"""
+    import s14_c642
+    return s14_c642.act19(br, rec)
+
+
 ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
         '5': act5, '6': act6, '7': act7, '8': act8, '9': act9,
-        '16': act16, '17': act17, '18': act18}
+        '16': act16, '17': act17, '18': act18, '19': act19}
 
 
 def main():
     act = '1'
     if '--act' in sys.argv:
         act = sys.argv[sys.argv.index('--act') + 1]
+    t0 = time.time()                       # ★★本輪的起點(★截圖判準只算本輪那幾張)
     kv, log = E.seed()
     if kv is None:
         print('★種不了帳號\n' + log[-1200:])
@@ -3078,18 +3086,34 @@ def main():
     finally:
         E.stop_server(srv)
     rec.dump(os.path.join(E.ORD, 'S14_act%s_%s.json' % (act, E.RUN_DATE)))
-    h = {}
+    # ★★C-642(★量測工具自己的口徑,D6):★D5 的判準是【★同輪】sha256 相同 = 0,
+    #   ★而 `E.SHOT` 是【一整天共用】的目錄 —— 先前這裡掃的是【整個目錄】,
+    #   ★於是【上一輪別的 act 拍的同一個狀態】會被算成本輪重複
+    #   (★實得:C-642 這一輪與 C-641 的 `S14_K9-0` 撞號,而那兩張本來就不同輪)。
+    #   ⇒ ★★本輪 = ★這一次跑【真的寫出來】的那幾張(mtime ≥ 開跑時間);
+    #     ★整個目錄那個數字★照樣印出來(★不隱藏),★但它★不是 D5 的判準。
+    h, hall = {}, {}
     if os.path.isdir(E.SHOT):
         for f in sorted(os.listdir(E.SHOT)):
-            if f.endswith('.png'):
-                h.setdefault(hashlib.sha256(open(os.path.join(E.SHOT, f), 'rb').read())
-                             .hexdigest(), []).append(f)
+            if not f.endswith('.png'):
+                continue
+            fp = os.path.join(E.SHOT, f)
+            hx = hashlib.sha256(open(fp, 'rb').read()).hexdigest()
+            hall.setdefault(hx, []).append(f)
+            if os.path.getmtime(fp) >= t0 - 1:
+                h.setdefault(hx, []).append(f)
     dup = sum(len(v) for v in h.values() if len(v) > 1)
-    print('★同輪截圖 %d 張;★sha256 相同 %d 張(★必須 0)'
+    print('★★本輪截圖 %d 張;★sha256 相同 %d 張(★必須 0)'
           % (sum(len(v) for v in h.values()), dup))
     for k, v in h.items():
         if len(v) > 1:
-            print('   ★重複 %s' % v)
+            print('   ★本輪重複 %s' % v)
+    print('★(參考)整個 %s 目錄 %d 張;★跨輪撞號 %d 張 —— ★不是 D5 的判準'
+          % (os.path.basename(E.SHOT), sum(len(v) for v in hall.values()),
+             sum(len(v) for v in hall.values() if len(v) > 1)))
+    for k, v in hall.items():
+        if len(v) > 1:
+            print('   ★跨輪相同 %s' % v)
     return rc
 
 

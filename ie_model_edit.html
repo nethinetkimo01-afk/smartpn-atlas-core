@@ -1456,6 +1456,18 @@ function gridDirty(){
     tr.querySelectorAll('input:not([disabled])').forEach(el=>{
       if(dirty) return;
       const v=(el.value||'').trim();
+      // ★★C-642：`data-auto="1"` ＝ 這一格的數字是**跟著理論人數算出來的**、沒有人動過，
+      //   而 `saveAll()` 對它的處置是**不送出**（C-620：送了就把「未覆寫」變成「已覆寫」）。
+      //   ∴ 它在這裡也**不算改過** —— 不排除的話：庫裡是 null、畫面顯示 1.1，
+      //   `same(null,'1.1')` 永遠是 false ⇒ **`gridDirty()` 結構上永遠是真**，
+      //   於是每一個結構動作（送審／切版／另存／插入／刪除）都先白存一次整段。
+      //   ★實得（C-642 逐格量測，真畫面）：切回初版那一刻對不上的 3 格
+      //   **全部**是 `class=ac`（`actual_operators`），SHEET=None／畫面=1.1／1.65／2.2；
+      //   而那次白存沒帶 stage_id ⇒ 撞上樂觀鎖 409 ⇒ `submitReview()` 整支 return，
+      //   `/review/submit` **一次都沒發出**（＝Jim 看到的「送審按鈕沒反應」）。
+      //   ★兩支必須是**同一個口徑**：`saveAll()` 送不出去的格，`gridDirty()` 就不能算它髒 ——
+      //   一邊說「有改」、一邊說「不送」，中間那一次存檔就是**必定失敗**的存檔。
+      if(el.getAttribute('data-auto')==='1') return;
       if(!r){ if(v!=='') dirty=true; return; }          // 常駐空白新增列：有字就是有改
       const c0=(el.className||'').split(/\s+/)[0];
       const key=colOfInput({className:c0}) ||
@@ -1483,7 +1495,8 @@ async function insertRowBelow(z, seq){
   if(!(await _flushBeforeStructural())) return;
   try{
     const r=await api('/api/model/'+MODEL_ID+'/ie_row',{method:'POST',
-      body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,after_seq:seq})});
+      // ★C-642：`stage_id` 與存檔同一個理由 —— 不帶就插到「有效版本」那一版去
+      body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,after_seq:seq,stage_id:STAGE_ID})});
     await load();
     msg(AtlasI18n.t('st.rowins',{n:seq,m:(r.renumbered||0)}),true);
   }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
@@ -1501,7 +1514,8 @@ async function deleteRowAt(z, seq){
   if(!(await _flushBeforeStructural())) return;
   try{
     const r=await api('/api/model/'+MODEL_ID+'/ie_row',{method:'DELETE',
-      body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,seq:seq})});
+      // ★C-642：同上 —— 不帶 `stage_id` 會刪到【別的版本】那一道（而畫面看起來像刪對了）
+      body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,seq:seq,stage_id:STAGE_ID})});
     await load();
     msg(AtlasI18n.t('st.rowdel',{n:seq,m:(r.renumbered||0)}),true);
   }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
@@ -2567,8 +2581,15 @@ async function saveAll(){
     //   存到第 5 道時斷線，前 4 道**已經落庫**，庫裡變成一半新一半舊，
     //   而員工看到的只有一句「沒有存進去」（安靜的半套資料）。
     //   改走 `POST /ie_rows`：全部成功才落庫，任一道失敗整筆 rollback、庫內零殘留。
+    // ★★C-642：`stage_id` **一定要帶**（與分區匯入同一個理由，見 `importZone()`）——
+    //   不帶的話後端走 `_model_ensure_stage()` ＝「有效版本」
+    //   （`ORDER BY is_approved DESC, id DESC LIMIT 1`），而畫面上的是 `STAGE_ID`。
+    //   ★實得（C-642 逐格量測）：畫面停在【初版】(stage 1) 按存檔 → 後端釘到【草稿版】(stage 3)
+    //   → 拿草稿版那一道的版本戳去比初版送來的 base ⇒ **409「被別人改過了」，而那個別人是自己**。
+    //   ★★樂觀鎖不在的話它不會報錯，會**安靜地寫進另一版** ——
+    //   `_model_active_stage()` 的註解自己說了：那是這整支功能最貴的失敗形狀。
     const r=await api('/api/model/'+MODEL_ID+'/ie_rows',{method:'POST',
-      body:JSON.stringify({eolr:EOLR,segment:SEG,rows:rows})});
+      body:JSON.stringify({eolr:EOLR,segment:SEG,rows:rows,stage_id:STAGE_ID})});
     setOffline(false);
     msg(AtlasI18n.t('st.saved',{n:(r.saved||rows.length), eolr:EOLR,
                                 seg:AtlasI18n.t('seg.'+SEG)}),true);
