@@ -1250,7 +1250,370 @@ def act5(br, rec):
     return 0 if ok else 1
 
 
-ACTS = {'1': act1, '2': act2, '3': act3, '4': act4, '5': act5}
+
+# ── 幕 6 用的三張表（★工單逐字的 N / M / K）───────────────────────────────────
+#   ★N = 工序列（model_ie_process）★M = 合併群（model_ie_process_group）
+#   ★K = 群的合計人數（model_ie_group_headcount）★另帶一張 post 值表當旁證。
+#   ★口徑抄 `sim7_act8.cnt()`（★同一個算術只寫一份，不另發明第二套）。
+V_TABLES = ('model_ie_process', 'model_ie_process_group',
+            'model_ie_group_headcount', 'model_ie_post_value')
+
+
+def _cnt(mid, table, stage_id=None):
+    if table == 'model_ie_group_headcount':
+        q = ('SELECT COUNT(*) FROM model_ie_group_headcount h '
+             'JOIN model_ie_process_group g ON g.id=h.group_id WHERE g.model_id=?')
+    elif table == 'model_ie_post_value':
+        q = ('SELECT COUNT(*) FROM model_ie_post_value v '
+             'JOIN model_ie_process p ON p.id=v.row_id WHERE p.model_id=?')
+    else:
+        q = 'SELECT COUNT(*) FROM %s WHERE model_id=?' % table
+    a = [mid]
+    if stage_id is not None:
+        q += (' AND g.stage_id=?' if table == 'model_ie_group_headcount' else
+              ' AND p.stage_id=?' if table == 'model_ie_post_value' else
+              ' AND stage_id=?')
+        a.append(stage_id)
+    return E.qdb(q, tuple(a))[0][0]
+
+
+def _stage_fp(mid, sid):
+    """★某一版【三張表】的指紋 —— 6-3 要逐列 bit 比對（口徑抄 sim7_act8.stage_fp）。"""
+    a = E.qdb("SELECT seq, COALESCE(normal_time,''), COALESCE(actual_operators,''), "
+              "COALESCE(standard_time,'') FROM model_ie_process "
+              "WHERE model_id=? AND stage_id=? ORDER BY eolr, segment, zone, seq", (mid, sid))
+    b = E.qdb("SELECT id, segment, zone, seqs FROM model_ie_process_group "
+              "WHERE model_id=? AND stage_id=? ORDER BY id", (mid, sid))
+    c = E.qdb("SELECT h.group_id, h.eolr, COALESCE(h.headcount,'') "
+              "FROM model_ie_group_headcount h JOIN model_ie_process_group g "
+              "ON g.id=h.group_id WHERE g.model_id=? AND g.stage_id=? "
+              "ORDER BY h.group_id, h.eolr", (mid, sid))
+    return json.dumps([a, b, c], ensure_ascii=False, sort_keys=True)
+
+
+def _stages(mid):
+    return [r[0] for r in E.qdb(
+        'SELECT id FROM model_ie_stage WHERE model_id=? ORDER BY id', (mid,))]
+
+
+def _dlg_n(pg):
+    """★畫面上【現在】有沒有一個看得見的頁面內對話框（★節點數，不是「有沒有報錯」）。"""
+    return pg.evaluate("() => {const d = document.getElementById('atlas-dlg');"
+                       " return (d && d.offsetParent !== null) ? 1 : 0;}")
+
+
+def act6(br, rec):
+    """★幕 6 · 版本與存檔。"""
+    import s3_verify as S3
+    import sim7_act1 as A1
+    A1.REC = rec
+    out = []
+    mid, _m2, _m3 = A1.run_act1(br)
+    c = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pg = c.new_page()
+    E.login(pg, 'editor')
+    SEG, ZONE = 'stitching', '針車主流'
+
+    def open_edit():
+        pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, SEG),
+                wait_until='networkidle')
+        pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+
+    def rows():
+        return [r for r in S3.read_zone(pg, ZONE)['rows'] if not r['isnew']]
+
+    def cellof(r, cls):
+        for cc in r['cells']:
+            if cc['cls'].split()[0] == cls:
+                return cc
+        return None
+
+    def newseq():
+        nr = [r for r in S3.read_zone(pg, ZONE)['rows'] if r['isnew']]
+        return nr[-1]['seq'] if nr else None
+
+    open_edit()
+
+    # ── 前置:建 3 道 + ★用「合」把前 2 道合起來(合計人數 5)⇒ ★K > 0(D4)────────
+    for v, nm in ((12, '前幫車縫'), (18, '鞋舌貼合'), (24, '鞋口折邊')):
+        sq = newseq()
+        S3.type_cell(pg, ZONE, sq, 'nt', v)
+        S3.type_cell(pg, ZONE, sq, 'ap', 10)
+        S3.type_cell(pg, ZONE, sq, 'pn', nm)
+        _save(pg)
+        pg.reload(wait_until='networkidle')
+        pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    rs = rows()
+    seqs = sorted(int(r['seq']) for r in rs)
+    mb = pg.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] button.btn-merge-row'
+                    % (ZONE, seqs[0])).first
+    S3.bring_into_view(pg, mb)
+    mb.click()
+    pg.wait_for_selector('#merge-pick', timeout=8000)
+    pg.locator('#merge-pick input.mpick-ck[data-mpick="%s"]' % seqs[1]).first.click()
+    pg.locator('#merge-pick-hc').first.click()
+    pg.keyboard.type('5', delay=20)
+    pg.locator('#merge-pick-ok').first.click()
+    pg.wait_for_selector('table.zt[data-zone="%s"] td[data-group-cell]' % ZONE, timeout=15000)
+    sid1 = _stages(mid)[-1]
+    base = {t: _cnt(mid, t, sid1) for t in V_TABLES}
+    S3.shot_zone(pg, ZONE, 'S14_6-0_V1建好3道並合併2道')
+    out.append('### 6-0 ★前置:針車主流 3 道 + ★用「合」把第 %s、%s 道合起來(合計人數 5)\n```'
+               % (seqs[0], seqs[1]))
+    out.append('★這一版 stage_id = %s;★三張表逐表列數(★D4 基準):' % sid1)
+    for t in V_TABLES:
+        out.append('   %-28s = %d %s' % (t, base[t],
+                                         '★= 0 ⇒ 這一張的 N→2N 是恆綠,★本幕不拿它計分'
+                                         if base[t] == 0 else ''))
+    out.append('★★工單逐字要的 K(合計人數表)= %d ⇒ %s'
+               % (base['model_ie_group_headcount'],
+                  '★K > 0,計分' if base['model_ie_group_headcount'] > 0 else '★K = 0,★不計分'))
+    out.append('```')
+
+    # ── 6-1 ★[存檔] → ★馬上存,★不問名稱 ──────────────────────────────────
+    tgt = seqs[2]
+    S3.type_cell(pg, ZONE, tgt, 'nt', 42)
+    n_before = _dlg_n(pg)
+    pg.locator('#btn-save').first.click()
+    pg.wait_for_function("() => {const b = document.getElementById('btn-save');"
+                         " return b && !b.disabled;}", timeout=20000)
+    n_after = _dlg_n(pg)
+    db_nt = E.qdb('SELECT normal_time FROM model_ie_process WHERE model_id=? AND stage_id=? '
+                  'AND segment=? AND zone=? AND seq=? AND eolr=(SELECT MIN(eolr) FROM '
+                  'model_ie_process WHERE model_id=? AND stage_id=? AND segment=? AND zone=? '
+                  'AND seq=?)', (mid, sid1, SEG, ZONE, tgt, mid, sid1, SEG, ZONE, tgt))
+    got_nt = float(db_nt[0][0]) if (db_nt and db_nt[0][0] is not None) else None
+    n_stage_after = len(_stages(mid))
+    # ★★D5:★這一張要證的是【整個畫面上沒有任何對話框】——
+    #   ★視窗截圖與 6-4 那張★逐位元相同(★同一個捲動位置、同一區),對 6-1 不構成證據。
+    #   ★∴ 改拍【整頁】:★遮罩層 `#atlas-dlg-mask` 是 `position:fixed` 蓋滿全頁,
+    #     ★整頁截圖裡它在不在★一眼看得到,★而整頁的長度也讓它與視窗截圖不可能相同。
+    try:
+        pg.screenshot(path=os.path.join(E.SHOT, 'S14_6-1_按存檔之後整頁沒有對話框.png'),
+                      full_page=True)
+    except Exception:
+        E.shot(pg, 'S14_6-1_按存檔之後整頁沒有對話框')
+    ok61 = (n_before == 0 and n_after == 0 and got_nt == 42.0 and n_stage_after == 1)
+    rec.add('幕6', '6-1', '過' if ok61 else '不過',
+            '按 [存檔] 前後 對話框節點 %d → %d(要 0);DB 那一格 = %s(打的是 42);'
+            '版本數仍是 %d(★存檔★不會生出新版本)' % (n_before, n_after, got_nt, n_stage_after))
+    out.append('\n### 6-1 ★[存檔] → ★馬上存,★不問名稱\n```')
+    out.append('★在第 %s 道打 正常時間 = 42 → 按 [存檔]' % tgt)
+    out.append('★★對話框節點數:按之前 %d → 按之後 %d(★要 0 —— ★「不問名稱」的定義是'
+               '【看不到那個框】,★不是「跳出來但可以按取消」)' % (n_before, n_after))
+    out.append('★DB 逐格複查:那一格 = %s(★畫面說存好了不算,★要庫裡真的有)' % got_nt)
+    out.append('★版本數 = %d(★[存檔] ★不生新版本 —— ★生新版本的是 [另存新檔])' % n_stage_after)
+    out.append('```')
+
+    # ── 6-2 ★[另存新檔] → 跳輸入框 → 命名 V2 → ★三張表 N/M/K → 2N/2M/2K ────
+    tot_before = {t: _cnt(mid, t) for t in V_TABLES}
+    pg.locator('#btn-save-as').first.click()
+    pg.wait_for_selector('#atlas-dlg-input', timeout=8000)
+    ask = pg.evaluate("() => (document.getElementById('atlas-dlg-title').innerText||'').trim()"
+                      " + ' / ' + (document.getElementById('atlas-dlg-label').innerText||'').trim()")
+    pg.locator('#atlas-dlg-input').first.click()
+    pg.keyboard.press('Control+A')
+    pg.keyboard.type('V2', delay=25)
+    E.shot(pg, 'S14_6-2_另存新檔的命名框')
+    pg.locator('#atlas-dlg-ok').first.click()
+    pg.wait_for_function("n => {const s = document.getElementById('stage-sel');"
+                         " return s && s.options.length >= n;}", arg=2, timeout=20000)
+    sids = _stages(mid)
+    sid2 = sids[-1]
+    tot_after = {t: _cnt(mid, t) for t in V_TABLES}
+    new_cnt = {t: _cnt(mid, t, sid2) for t in V_TABLES}
+    dbl = {t: (tot_before[t], tot_after[t], tot_after[t] == tot_before[t] * 2)
+           for t in V_TABLES}
+    same = {t: (base[t], new_cnt[t], new_cnt[t] == base[t]) for t in V_TABLES}
+    scored = [t for t in V_TABLES if base[t] > 0]
+    ok62 = (len(sids) == 2 and bool(ask)
+            and base['model_ie_group_headcount'] > 0
+            and all(dbl[t][2] for t in scored) and all(same[t][2] for t in scored))
+    opts = pg.evaluate("() => Array.from(document.getElementById('stage-sel').options)"
+                       ".map(o => (o.text||'').trim())")
+    rec.add('幕6', '6-2', '過' if ok62 else '不過',
+            '命名框「%s」→ 打 V2;版本 %s;逐表【全庫】%s;逐表【新版 vs 來源版】%s;'
+            '計分的表 = %s(★列數 0 的表不計分,0→0 恆綠)'
+            % (ask, sids,
+               {t: '%d→%d(%s)' % (v[0], v[1],
+                                  '★列數 0,不計分' if base[t] == 0
+                                  else '★2N' if v[2] else '★不是 2N')
+                for t, v in dbl.items()},
+               {t: '%d vs %d(%s)' % (v[0], v[1], '★相等' if v[2] else '★不等')
+                for t, v in same.items()}, scored))
+    out.append('\n### 6-2 ★[另存新檔] → ★跳輸入框 → 命名 V2 → ★三張表 N/M/K → 2N/2M/2K\n```')
+    out.append('★按 [另存新檔] → ★跳出命名框:「%s」→ ★逐字元打「V2」' % ask)
+    out.append('★版本 id 由 %s 變成 %s;★版本下拉的選項 = %s' % ([sid1], sids, opts))
+    out.append('★★三張表(★全庫,★這個 Model 只有這兩版 ⇒ N→2N 成立):')
+    for t in V_TABLES:
+        v = dbl[t]
+        out.append('   %-28s %3d → %3d　%s' % (t, v[0], v[1],
+                   '★列數 0 ⇒ 0→0 恆綠,★不計分' if base[t] == 0
+                   else '★= 2N' if v[2] else '★★不是 2N'))
+    out.append('★★另一半(★比「翻倍」更耐用的不變式):★新版逐表列數 == 來源版')
+    for t in V_TABLES:
+        v = same[t]
+        out.append('   %-28s 來源版 %3d / 新版 %3d　%s' % (t, v[0], v[1],
+                   '★列數 0 ⇒ 恆綠,★不計分' if base[t] == 0
+                   else '★相等' if v[2] else '★★不等'))
+    out.append('   ★理由:「N→2N」★只有在【該 Model 只有一版】時才成立;')
+    out.append('     ★多一版之後拿它當判準會★假紅(sim7 第八幕踩過)。★兩條本輪都附。')
+    out.append('★★K(合計人數表)來源版 = %d ⇒ %s'
+               % (base['model_ie_group_headcount'],
+                  '★K > 0,本步計分' if base['model_ie_group_headcount'] > 0
+                  else '★K = 0 ⇒ 恆綠,不計分'))
+    out.append('```')
+
+    # ── 6-3 ★在 V2 改一格 → 切回 V1 → ★V1 三張表一字不動 ────────────────────
+    fp1_before = _stage_fp(mid, sid1)
+    rs2 = rows()
+    tgt3 = sorted(int(r['seq']) for r in rs2)[2]
+    S3.type_cell(pg, ZONE, tgt3, 'nt', 77)
+    _save(pg)
+    fp1_after = _stage_fp(mid, sid1)
+    v2_nt = E.qdb('SELECT DISTINCT normal_time FROM model_ie_process WHERE model_id=? '
+                  'AND stage_id=? AND segment=? AND zone=? AND seq=?',
+                  (mid, sid2, SEG, ZONE, tgt3))
+    S3.shot_zone(pg, ZONE, 'S14_6-3_V2把第3道改成77')
+    ok63 = (fp1_before == fp1_after
+            and any(x[0] is not None and float(x[0]) == 77.0 for x in v2_nt))
+    rec.add('幕6', '6-3', '過' if ok63 else '不過',
+            '在 V2 把第 %s 道正常時間改成 77(V2 實得 %s);'
+            '★V1(stage=%s)三張表指紋 前後相同 = %s(★逐列 bit 比對)'
+            % (tgt3, [x[0] for x in v2_nt], sid1, fp1_before == fp1_after))
+    out.append('\n### 6-3 ★在 V2 改一格 → ★V1 三張表一字不動\n```')
+    out.append('★在 V2 把第 %s 道【正常時間】改成 **77**(★改之前那一版是 42)' % tgt3)
+    out.append('★V2 庫裡實得 = %s' % [x[0] for x in v2_nt])
+    out.append('★★V1(stage=%s)【三張表指紋】★逐列 bit 比對:改動前後★相同 = %s'
+               % (sid1, fp1_before == fp1_after))
+    out.append('   ★指紋 = 工序列(seq/正常時間/實際人數/標時)+ 合併群 + 群合計人數 三張一起')
+    out.append('```')
+
+    # ── 6-4 ★版本下拉:選 V1 → ★下面內容變成 V1 的 ──────────────────────────
+    v2_shown = None
+    for r in rows():
+        if int(r['seq']) == tgt3:
+            v2_shown = S3.num(cellof(r, 'nt')['val'])
+    pg.select_option('#stage-sel', str(sid1))
+    pg.wait_for_function(
+        "a => {const t = document.querySelector(`table.zt[data-zone=\"${a[0]}\"]`);"
+        " if (!t) return false;"
+        " const tr = t.querySelector(`tbody tr[data-seq=\"${a[1]}\"]`);"
+        " if (!tr) return false;"
+        " const i = tr.querySelector('input.nt');"
+        " return !!i && (i.value||'').trim() !== '' && parseFloat(i.value) !== 77;}",
+        arg=[ZONE, tgt3], timeout=20000)
+    v1_shown = None
+    for r in rows():
+        if int(r['seq']) == tgt3:
+            v1_shown = S3.num(cellof(r, 'nt')['val'])
+    sel_now = pg.evaluate("() => document.getElementById('stage-sel').value")
+    S3.shot_zone(pg, ZONE, 'S14_6-4_版本下拉切回V1')
+    ok64 = (v2_shown == 77.0 and v1_shown == 42.0 and str(sel_now) == str(sid1))
+    rec.add('幕6', '6-4', '過' if ok64 else '不過',
+            '版本下拉選 V1(value=%s)⇒ 第 %s 道正常時間 由 %s 變成 %s(V1 該是 42、V2 該是 77)'
+            % (sel_now, tgt3, v2_shown, v1_shown))
+    out.append('\n### 6-4 ★版本下拉:選 V1 → ★下面內容變成 V1 的\n```')
+    out.append('★切之前(在 V2)第 %s 道 正常時間 = %s' % (tgt3, v2_shown))
+    out.append('★★用【版本下拉 #stage-sel】真的選 V1(value = %s)' % sel_now)
+    out.append('★切之後 第 %s 道 正常時間 = %s(★V1 的值是 42)' % (tgt3, v1_shown))
+    out.append('   ★★這一步不是看「下拉框變了」,★是看【下面的內容跟著變】——')
+    out.append('     ★下拉框自己變是必然的,★內容不跟著變才是缺陷。')
+    out.append('```')
+
+    # ── 6-5 ★鎖定版按 [存檔] → ★擋下並提示「請用另存新檔」───────────────────
+    #   ★前置(不計分):editor 送審 V1 → manager 通過並鎖定。
+    #   ★★狀態機逐字:草稿 → 送審中 → 通過 → 鎖定;★不先送審,通過鈕本來就不該出現。
+    pg.locator('#btn-submit-review').first.click()
+    try:
+        pg.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+        pg.locator('#atlas-dlg-ok').first.click()
+    except Exception:
+        pass
+    pg.wait_for_timeout(1200)
+    cm = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pm = cm.new_page()
+    E.login(pm, 'manager')
+    pm.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, SEG),
+            wait_until='networkidle')
+    pm.wait_for_selector('#btn-approve-stage', timeout=15000)
+    pm.locator('#btn-approve-stage').first.click()
+    try:
+        pm.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+        pm.locator('#atlas-dlg-ok').first.click()
+    except Exception:
+        pass
+    pm.wait_for_timeout(1500)
+    # ★★「鎖定」在庫裡★有兩張表(★C-323 逐字記過):
+    #   ① header 路 `ie_stage.is_approved` —— ★畫面那顆「通過並鎖定」寫的是它
+    #   ② model  路 `model_ie_stage.is_approved`
+    #   ★∴ 這裡★兩張都讀、★兩個實得都印出來 —— ★判準★不吊死在單一欄位名
+    #     (★吊死的後果:★系統明明擋住了,★而斷言因為查錯表判它沒鎖)。
+    appr_model = E.qdb('SELECT is_approved FROM model_ie_stage WHERE id=?', (sid1,))
+    appr_hdr = E.qdb('SELECT COUNT(*) FROM ie_stage WHERE is_approved=1')
+    cm.close()
+
+    open_edit()
+    pg.select_option('#stage-sel', str(sid1))
+    pg.wait_for_timeout(1500)
+    locked_ui = pg.evaluate(
+        "() => {const b = document.getElementById('btn-save');"
+        " return {exists: !!b, disabled: !!(b && b.disabled),"
+        "         lockflag: b ? b.getAttribute('data-locked') : null,"
+        "         visible: !!(b && b.offsetParent !== null)};}")
+    fp1_pre = _stage_fp(mid, sid1)
+    if locked_ui['visible'] and not locked_ui['disabled']:
+        pg.locator('#btn-save').first.click()
+        pg.wait_for_timeout(900)
+    note = pg.evaluate("() => {const n = document.getElementById('msg') "
+                       "|| document.querySelector('.msg,#status,#note');"
+                       " return n ? (n.innerText||'').trim() : '';}")
+    # ★★D2 ②:★API 層 —— ★繞過畫面直打一支寫入端點,★要被擋(★不是 2xx)
+    st_api, _js = E.api_as('editor', 'PUT', '/api/model/%s/ie_row' % mid,
+                           {'eolr': 120, 'segment': SEG, 'zone': ZONE, 'seq': tgt3,
+                            'normal_time': 99})
+    fp1_post = _stage_fp(mid, sid1)
+    E.shot(pg, 'S14_6-5_鎖定版按存檔被擋')
+    hint_ok = ('另存新檔' in (note or ''))
+    api_ok = st_api in (403, 405, 409)
+    ok65 = (locked_ui['lockflag'] == '1' and hint_ok and api_ok and fp1_pre == fp1_post)
+    rec.add('幕6', '6-5', '過' if ok65 else '不過',
+            '鎖定實得:model_ie_stage.is_approved=%s / ie_stage 已通過筆數=%s;'
+            '存檔鈕 %s;提示原文「%s」(含「另存新檔」= %s);'
+            '★API 層 直打 PUT ie_row → %s(要 403/405/409);'
+            '★資料層 三張表指紋 前後相同 = %s'
+            % (appr_model and appr_model[0][0], appr_hdr and appr_hdr[0][0],
+               locked_ui, note, hint_ok, st_api, fp1_pre == fp1_post))
+    out.append('\n### 6-5 ★鎖定版按 [存檔] → ★擋下並提示「請用另存新檔」\n```')
+    out.append('★前置(不計分):editor 送審 V1 → manager 按【通過並鎖定】')
+    out.append('★★「鎖定」在庫裡有【兩張表】(C-323):')
+    out.append('   model 路 `model_ie_stage.is_approved`(id=%s)= %s'
+               % (sid1, appr_model and appr_model[0][0]))
+    out.append('   header 路 `ie_stage` 已通過筆數 = %s ★← 畫面那顆鈕寫的是這一張'
+               % (appr_hdr and appr_hdr[0][0]))
+    out.append('   ★∴ 判準★不吊死在單一欄位名 —— ★查錯表會把「系統擋住了」判成「沒鎖」。')
+    out.append('★存檔鈕現況:%s(★`data-locked=1` = 畫面層知道這一版鎖著)' % locked_ui)
+    out.append('★★按下去之後的提示【原文】:「%s」' % note)
+    out.append('   ⇒ ★含「另存新檔」= %s(★工單逐字要的是這句話,★不是「存檔失敗」)' % hint_ok)
+    out.append('★★第二層(D2 ②)★API:★繞過畫面直打 `PUT /api/model/%s/ie_row`'
+               '(正常時間 99)→ ★HTTP **%s**(要 403/405/409)' % (mid, st_api))
+    out.append('★★第三層(D2 ③):★擋下之後回頭查 DB —— ★V1 三張表指紋前後相同 = %s'
+               % (fp1_pre == fp1_post))
+    out.append('   ★★只驗「畫面說擋了」不算:★回 403 但實際寫進去了,★是最危險的形狀。')
+    out.append('```')
+
+    c.close()
+    ok = ok61 and ok62 and ok63 and ok64 and ok65
+    out.append('\n### ★幕 6 判定\n```')
+    out.append('★6-1 %s　★6-2 %s　★6-3 %s　★6-4 %s　★6-5 %s'
+               % tuple('過' if x else '★不過' for x in (ok61, ok62, ok63, ok64, ok65)))
+    out.append('```')
+    write_result('★幕 6 · 版本與存檔(editor + manager)· 6-1 ~ 6-5', out)
+    return 0 if ok else 1
+
+
+ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
+        '5': act5, '6': act6}
 
 
 def main():
