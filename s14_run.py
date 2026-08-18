@@ -2591,8 +2591,196 @@ def act8(br, rec):
                  and ok87) else 1
 
 
+def act9(br, rec):
+    """★幕 9 · IE 總表(★C-636:★本段【只量不改】—— ★先量五步各是什麼形狀)。"""
+    import s3_verify as S3
+    import sim7_act1 as A1
+    A1.REC = rec
+    out = []
+    mid, mid2, _m3 = A1.run_act1(br)
+    MID, MID2 = int(mid), int(mid2)
+    ZS, ZONE = 'stitching', '針車主流'
+    ce = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pg = ce.new_page()
+    E.login(pg, 'editor')
+
+    def open_edit(m):
+        pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, m, ZS),
+                wait_until='networkidle')
+        pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+
+    def zrows():
+        z = S3.read_zone(pg, ZONE)
+        return [r for r in (z['rows'] if z else []) if not r['isnew']]
+
+    def newseq():
+        z = S3.read_zone(pg, ZONE)
+        nr = [r for r in (z['rows'] if z else []) if r['isnew']]
+        return nr[-1]['seq'] if nr else None
+
+    def cell(r, *cands):
+        for cc in r['cells']:
+            if cc['cls'].split()[0] in cands:
+                return cc['val']
+        return None
+
+    # ── 前置(不計分):editor 真打 3 道(★正常時間各不同 ⇒ 實際人數不會全部一樣)──
+    open_edit(mid)
+    for nt, nm in ((30, '總表甲'), (45, '總表乙'), (60, '總表丙')):
+        s = newseq()
+        S3.type_cell(pg, ZONE, s, 'nt', nt)
+        S3.type_cell(pg, ZONE, s, 'ap', 10)
+        S3.type_cell(pg, ZONE, s, 'pn', nm)
+        _save(pg)
+        pg.reload(wait_until='networkidle')
+        pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    rs = zrows()
+    acts = [cell(r, 'ac', 's-actual_operators') for r in rs]
+
+    def fnum(v):
+        try:
+            return float(str(v).replace(',', ''))
+        except (TypeError, ValueError):
+            return None
+
+    sum_act = sum(x for x in (fnum(v) for v in acts) if x is not None)
+    S3.shot_zone(pg, ZONE, 'S14_9-0_editor建好3道')
+
+    # ── 讀 IE 總表(★同一個讀法用在通過前/通過後,★口徑只有一份)──────────────
+    READ_LIST = ("() => Array.from(document.querySelectorAll('tr.mrow'))"
+                 " .map(tr => ({key: tr.getAttribute('data-key'),"
+                 "   model: tr.getAttribute('data-model'),"
+                 "   eolr: tr.getAttribute('data-eolr'),"
+                 "   mp: Array.from(tr.querySelectorAll('td.mp'))"
+                 "        .map(td => (td.innerText||'').trim())}))")
+
+    def read_list(p):
+        p.goto(E.BASE + '/ie-list', wait_until='networkidle')
+        p.wait_for_timeout(1200)
+        return p.evaluate(READ_LIST)
+
+    def of(rows, m):
+        return [r for r in rows if r['model'] and int(r['model']) == m]
+
+    before = read_list(pg)
+    E.shot(pg, 'S14_9-1a_通過前的IE總表')
+    b1 = of(before, MID)
+    blank_before = all(all(x in ('—', '', '-') for x in r['mp']) for r in b1)
+
+    # ── 前置:editor 送審 → manager【通過並鎖定】(★狀態機,★不直接改欄位)────────
+    open_edit(mid)
+    pg.locator('#btn-submit-review').first.click()
+    try:
+        pg.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+        pg.locator('#atlas-dlg-ok').first.click()
+    except Exception:
+        pass
+    pg.wait_for_timeout(1200)
+    cm = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pm = cm.new_page()
+    E.login(pm, 'manager')
+    pm.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, ZS),
+            wait_until='networkidle')
+    try:
+        pm.wait_for_selector('#btn-approve-stage', timeout=15000)
+        pm.locator('#btn-approve-stage').first.click()
+        pm.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+        pm.locator('#atlas-dlg-ok').first.click()
+    except Exception:
+        pass
+    pm.wait_for_timeout(1500)
+    appr = E.qdb('SELECT COUNT(*) FROM ie_stage WHERE is_approved=1')[0][0]
+    cm.close()
+
+    after = read_list(pg)
+    E.shot(pg, 'S14_9-1b_通過後的IE總表')
+    a1 = of(after, MID)
+    has_num_after = any(any(fnum(x) is not None for x in r['mp']) for r in a1)
+    ok91 = (blank_before and has_num_after and appr >= 1)
+    rec.add('幕9', '9-1', '過' if ok91 else '不過',
+            '★同一份資料:★通過【前】GD-M1 三欄 %s(★全部空白 = %s);'
+            '★通過【後】%s(★出現數字 = %s);★ie_stage 已通過 %d 筆'
+            % ([r['mp'] for r in b1], blank_before,
+               [r['mp'] for r in a1], has_num_after, appr))
+
+    # ── 9-2 沒有審核版本的 Model → 三欄空白(★GD-M2 從頭到尾沒送審)───────────
+    a2 = of(after, MID2)
+    n_m2_rows = E.qdb('SELECT COUNT(*) FROM model_ie_process WHERE model_id=?',
+                      (MID2,))[0][0]
+    blank_m2 = bool(a2) and all(all(x in ('—', '', '-') for x in r['mp']) for r in a2)
+    ok92 = blank_m2
+    rec.add('幕9', '9-2', '過' if ok92 else '不過',
+            '★GD-M2(★沒有審核版本)三欄 %s ⇒ 空白 = %s;'
+            '★對照組:★同一輪 GD-M1(★有通過版)是 %s;★GD-M2 底下 IE 列數 = %d'
+            % ([r['mp'] for r in a2], blank_m2, [r['mp'] for r in a1], n_m2_rows))
+
+    # ── 9-3 ★60 與 120 都有 → 兩列;★只有一個 → 一列 ───────────────────────
+    #   ★★實得 EOLR 版本數 = `model_ie_row_actual` 上真的存在的那幾版(BT-16:操作員存出來的)。
+    eo_db = [r[0] for r in E.qdb(
+        'SELECT DISTINCT a.eolr FROM model_ie_row_actual a '
+        'JOIN model_ie_process p ON p.id=a.row_id WHERE p.model_id=? ORDER BY a.eolr',
+        (MID,))]
+    eo_ui = sorted(r['eolr'] for r in a1)
+    ok93 = (len(eo_ui) == len(eo_db)) if eo_db else None
+    rec.add('幕9', '9-3', '過' if ok93 else ('不過' if ok93 is False else '未取得證據'),
+            '★DB 上真的存在的 EOLR 版本 %s(%d 版);★總表上 GD-M1 佔 %d 列(EOLR %s)'
+            % (eo_db, len(eo_db), len(eo_ui), eo_ui))
+
+    # ── 9-4 ★三欄 = 實際人數加總 ───────────────────────────────────────────
+    ui_st = [fnum(r['mp'][1]) for r in a1 if len(r['mp']) > 1]
+    db_sum = E.qdb('SELECT COALESCE(SUM(a.actual_operators),0) FROM model_ie_row_actual a '
+                   'JOIN model_ie_process p ON p.id=a.row_id '
+                   'WHERE p.model_id=? AND p.segment=? AND a.eolr=?',
+                   (MID, ZS, 120))[0][0]
+    # ★★D6(★這一輪又一次):★第一版拿 `model_ie_row_actual` 的 SUM 當基準 ⇒ 實得 **0**,
+    #   ★而畫面上三道明明是 1.1 / 1.65 / 2.2。★原因:★實際人數【預設 = 理論人數】(5-1),
+    #   ★沒有被手改過的那幾道★根本不落那張表 —— ★∴ 那個 SUM 量的不是「實際人數」,
+    #   ★是「★被手改過的實際人數」。⇒ ★基準改回【★畫面上那三道的合計】(★使用者看到的那個數),
+    #   ★DB 的 SUM ★仍然印出來當佐證,★不當判準。
+    hit94 = [x for x in ui_st if x is not None and abs(x - sum_act) < 0.051]
+    ok94 = (sum_act > 0 and bool(hit94))
+    rec.add('幕9', '9-4', '過' if ok94 else '不過',
+            '★編輯頁那 3 道的實際人數 %s(★合計 **%.2f**);★總表【針車】欄實得 %s '
+            '⇒ ★對得上的列 %d(★基準 %.2f 不是 0);'
+            '★佐證(不當判準):`model_ie_row_actual` 該段該版 SUM = %s '
+            '—— ★預設值不落表,★那張表只收【被手改過的】'
+            % (acts, sum_act, ui_st, len(hit94), sum_act, db_sum))
+
+    # ── 9-5 ★雙擊 model 那一格 → 進編輯頁;★沒有編輯按鈕 ──────────────────
+    nedit = pg.evaluate(
+        "() => Array.from(document.querySelectorAll('button, a, [role=button]'))"
+        " .filter(x => x.offsetParent !== null && /編輯|edit/i.test("
+        "   (x.innerText||'') + ' ' + (x.id||''))).length")
+    # ★入口只有【model 那一格】(`td.mk`,ie_list.html L250 逐字:「只有 model 這一格是入口」)
+    pg.locator('tr.mrow[data-model="%s"] td.mk' % MID).first.dblclick()
+    pg.wait_for_timeout(2000)
+    url = pg.url
+    ok95 = ('/ie-edit' in url and ('model_id=%d' % MID) in url and nedit == 0)
+    E.shot(pg, 'S14_9-5_雙擊model進編輯頁')
+    rec.add('幕9', '9-5', '過' if ok95 else '不過',
+            '★雙擊後網址 = %s(★含 /ie-edit 與 model_id=%d = %s);'
+            '★總表上看得見的「編輯」鈕 = %d 顆(★工單:沒有編輯按鈕)'
+            % (url, MID, ('/ie-edit' in url and ('model_id=%d' % MID) in url), nedit))
+
+    out.append('### 幕 9 · IE 總表(★只量不改)\n```')
+    out.append('★9-1 ★通過前 %s → ★通過後 %s(★同一份資料,★中間只做了送審+通過)'
+               % ([r['mp'] for r in b1], [r['mp'] for r in a1]))
+    out.append('★9-2 ★沒有審核版本的 GD-M2:%s;★對照組 GD-M1(有通過版):%s'
+               % ([r['mp'] for r in a2], [r['mp'] for r in a1]))
+    out.append('★9-3 ★DB 上真的存在的 EOLR 版本 %s;★總表佔 %d 列(EOLR %s)'
+               % (eo_db, len(eo_ui), eo_ui))
+    out.append('★9-4 ★實際人數 %s(合計 %.2f)/ DB 合計 %s / 總表針車欄 %s'
+               % (acts, sum_act, db_sum, ui_st))
+    out.append('★9-5 ★雙擊後網址 %s;★看得見的「編輯」鈕 %d 顆' % (url, nedit))
+    out.append('★★本段【只量不改】—— ★實作碼一行未改。')
+    out.append('```')
+    ce.close()
+    write_result('★幕 9 · IE 總表(★只量不改)· 9-1 ~ 9-5', out)
+    return 0 if (ok91 and ok92 and ok93 and ok94 and ok95) else 1
+
+
 ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
-        '5': act5, '6': act6, '7': act7, '8': act8}
+        '5': act5, '6': act6, '7': act7, '8': act8, '9': act9}
 
 
 def main():
