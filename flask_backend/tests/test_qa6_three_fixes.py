@@ -273,12 +273,20 @@ def main():
            and abs(s_ac - EXP_ACTUAL) < 1e-9 and abs(l_ac - EXP_ACTUAL) < 1e-9,
            'sheet=%r list=%r' % (s_ac, l_ac))
 
+        # ★★C-637（2026-08-18）：★這裡取列的方式【改了】—— ★不是缺陷，是★判準過期。
+        #   ★舊寫法 `[r for r in rows if r['eolr'] == EOLR][0]` 預設「每個 Model 都有
+        #   60/120 兩列」；★而 BT-16／C-100 已定案「EOLR 版本由操作員存檔時選擇、
+        #   系統不自動生成」⇒ ★完全沒填過的 EMPTY 此刻 **0 版** ⇒ ★總表畫【一列、
+        #   eolr = None】。★舊寫法在這種 Model 上會 IndexError（★實得：本輪抓到）。
+        #   ★T-6 要驗的東西★沒有變：★沒填過的段回 None，★不是 0。
         eblk = [b for b in lst['models'] if b['model_id'] == EMPTY][0]
-        e60 = [r for r in eblk['rows'] if r['eolr'] == EOLR][0]
+        e60 = eblk['rows'][0]
         ck('T-6 ★對照組：完全沒填過的段回 None 不是 0（沒填≠0 個人，補 0 會編出假數字）',
-           e60['theory'].get('cutting') is None and e60['actual'].get('cutting') is None,
-           'theory=%r actual=%r' % (e60['theory'].get('cutting'),
-                                    e60['actual'].get('cutting')))
+           len(eblk['rows']) == 1 and e60['eolr'] is None
+           and e60['theory'].get('cutting') is None and e60['actual'].get('cutting') is None,
+           '★0 版 → 列數 %d（★應 1）、EOLR %r（★應 None）；theory=%r actual=%r'
+           % (len(eblk['rows']), e60['eolr'], e60['theory'].get('cutting'),
+              e60['actual'].get('cutting')))
 
         # ═══════ ④ F-073 取代 F-072：生産目標整欄移出 IE 表 ═══════
         # ★沿革（不改寫歷史，只更新現行口徑）：F-049 判裁斷段沒這欄 → F-051 改判為排程表取值

@@ -184,10 +184,13 @@ function render(){
     //   雙擊必然進 `?eolr=60` → 編輯頁 0 列，員工以為兩個月的資料不見了。
     const hasE = b.rows.filter(r=>['cutting','stitching','assembly','stf']
                     .some(s=>r[s]!==null&&r[s]!==undefined)).map(r=>r.eolr);
-    const openE = hasE.length? hasE[0] : (b.rows[0]?b.rows[0].eolr:60);
+    // ★★C-637（9-3）：一版都沒有的 Model 只畫一列且 `eolr === null` ——
+    //   ★雙擊仍要進得去（那正是 editor 建第一版的入口），∴ 這裡退回 60，
+    //   ★編輯頁上的 60/120 切換由【操作員自己選】（BT-16：版本由操作員存檔時選擇）。
+    const openE = hasE.length? hasE[0] : ((b.rows[0]&&b.rows[0].eolr)?b.rows[0].eolr:60);
     b.rows.forEach((r,i)=>{
       h+='<tr class="mrow'+(mine?' mine':'')+'" data-model="'+b.model_id+'"'+
-         ' data-key="'+esc(b.model_key)+'" data-eolr="'+r.eolr+'"'+
+         ' data-key="'+esc(b.model_key)+'" data-eolr="'+(r.eolr==null?'':r.eolr)+'"'+
          ' data-open-eolr="'+openE+'" data-has-eolr="'+hasE.join(',')+'"'+
          ' data-mine="'+(mine?'1':'0')+'"'+
          ' data-hids="'+esc((b.header_ids||[]).join(','))+'"'+
@@ -200,7 +203,8 @@ function render(){
            '<td class="mk" rowspan="'+b.rows.length+'">'+esc(b.model_key)+'</td>'+
            '<td class="arts-cell" rowspan="'+b.rows.length+'">'+(b.arts.length?b.arts.map(esc).join('、'):'<span style="color:#aaa">'+T('list.noart')+'</span>')+'</td>';
       }
-      h+='<td>'+r.eolr+'</td><td class="mp">'+fmt(r.cutting)+'</td>'+
+      // ★C-637：沒有任何版本時 EOLR 欄顯示「—」（★5-7：無值顯示「—」，絕不顯 0）
+      h+='<td>'+(r.eolr==null?'—':r.eolr)+'</td><td class="mp">'+fmt(r.cutting)+'</td>'+
          '<td class="mp">'+fmt(r.stitching)+'</td><td class="mp">'+fmt(r.assembly)+'</td></tr>';
     });
   });
@@ -284,7 +288,19 @@ function openCtx(ev,tr){
   //   編輯者        ＝ 編輯明細表／新增 ART／送審
   //   唯讀          ＝ **一項可改入口都不出**（選單只剩「查看」）
   let body='';
-  if(CAN_EDIT()){
+  // ★★C-057（2026-08-15，G-27）：**editor 對【沒分派給自己】的 Model 不得出現可改入口。**
+  //   2026-08-14 七幕 1-7 實得：editor 對 GD-M3（`data-mine=0`）右鍵，
+  //   仍然出 `['ctx-addart','ctx-review']` —— 兩項都是**改得到東西**的入口
+  //   （新增 ART 會動 Model 的 IE 本體；送審會改狀態機）。
+  //   直打 API 是 403、DB 沒被改，∴ 資料安全 —— 但違反 F-013②
+  //   「❌ ＝ **畫面上看不到**，不是點了被擋」。
+  //   ★判準與後端 `_require_model_assigned()` 同源：`data_entry` 才看分派，
+  //     manager／admin 本來就管全部（F-032 的分派者是 manager）。
+  //   ★用**這一列自己的** `data-mine`（`isMine()` 已算好，見 :179/:192），
+  //     不另外打一支 API —— 兩份判準必然漂移（D-42）。
+  const MINE_ROW = (tr.dataset.mine === '1');
+  const CAN_EDIT_THIS = CAN_EDIT() && (ME.role!=='data_entry' || MINE_ROW);
+  if(CAN_EDIT_THIS){
     // ★F-038（Jim 2026-08-01 裁定）：「編輯」只保留**左鍵雙擊 model 格**這一個入口，
     //   右鍵選單不再出「編輯」——F-015③「同一動作入口數 > 1 = 缺陷」以此裁定為準，
     //   F-029/F-030 原列的「右鍵含編輯」不刪但不再適用。

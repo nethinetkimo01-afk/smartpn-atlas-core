@@ -6374,8 +6374,54 @@ def get_model_mp_derived(model_id, eolr, stage_id=None):
     return out
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# ★★C-637（S14 幕 9 的 9-3；Jim 2026-08-18 逐字：「60 與 120 都有 → 兩列；只有一個 → 一列」）
+#   ★依據 BT-16／C-100（已定案）：「EOLR 版本★由【操作員存檔時選擇】，★系統不自動生成」
+#   ⇒ ★總表★不得再寫死兩列 —— 那等於畫面自己生成了一個【不存在的版本】。
+#   ★★「真的存在」的機械定義 = ★該 Model 底下【隨版本走】的資料裡出現過的 eolr：
+#       model_ie_row_actual / model_ie_post_actual        （C-511：版本只剩這兩種值）
+#       model_ie_group_headcount                          （合併群的人數，逐版各配各）
+#       model_ie_stage_approved / model_ie_stage_snapshot  （通過版是每個 EOLR 各一個）
+#       model_mp                                          （段層 MP，逐版）
+#       model_ie_process.eolr（★排除 CANON_EOLR）        （★舊庫：C-511 之前 eolr 是列的一部分）
+#   ★一版都沒有 → ★回 []；★呼叫端畫【一列、EOLR 欄空白、三欄空白】，
+#     ★★不是 0 列 —— 0 列會讓 Model 整個從總表上消失，而 9-2 要求它
+#     【看得見且三欄空白】（沒有審核版本的 Model → 三欄空白）。
+# ═════════════════════════════════════════════════════════════════════════════
+def model_eolr_versions(conn):
+    """{model_id: [真的存在的 eolr, ...]}。
+
+    ★缺表（舊庫還沒 migrate）★只跳過那一個來源，不整支炸掉 ——
+    ★否則一個舊庫整張總表畫不出來（與 `_has_appr` fail-open 同一個方向）。
+    """
+    out = {}
+
+    def _q(sql, args=()):
+        try:
+            for r in conn.execute(sql, args):
+                if r[0] is None or r[1] is None:
+                    continue
+                out.setdefault(int(r[0]), set()).add(int(r[1]))
+        except Exception:
+            pass
+    _q('SELECT p.model_id, a.eolr FROM model_ie_row_actual a '
+       'JOIN model_ie_process p ON p.id = a.row_id')
+    _q('SELECT p.model_id, a.eolr FROM model_ie_post_actual a '
+       'JOIN model_ie_process p ON p.id = a.row_id')
+    _q('SELECT g.model_id, h.eolr FROM model_ie_group_headcount h '
+       'JOIN model_ie_process_group g ON g.id = h.group_id')
+    _q('SELECT model_id, eolr FROM model_ie_stage_approved')
+    _q('SELECT model_id, eolr FROM model_ie_stage_snapshot')
+    _q('SELECT model_id, eolr FROM model_mp')
+    _q('SELECT model_id, eolr FROM model_ie_process WHERE eolr <> ?', (CANON_EOLR,))
+    return {k: sorted(v) for k, v in out.items()}
+
+
 def list_ie_models(eolrs=(60, 120)):
-    """畫面 A（IE 鞋型列表）的資料：一個 Model 一塊，每個 EOLR 一列。
+    """畫面 A（IE 鞋型列表）的資料：一個 Model 一塊，★【真的存在的】每個 EOLR 一列。
+
+    ★★C-637：`eolrs` 參數★只為相容保留，★列出來的是 `model_eolr_versions()`
+    算出來的【真的存在的那幾版】—— ★不再寫死 60/120 兩列（BT-16）。
 
     欄序（Jim 母本）：鞋名 | model | ART | eolr | cutting | stitching | Assembly。
     ★MP 全部是**算出來的**（Σ IE 秒 ÷ 除數），不從任何地方讀死值。
@@ -6438,8 +6484,12 @@ def list_ie_models(eolrs=(60, 120)):
         _appr_clause = ("model_ie_process.stage_id = (SELECT a.stage_id FROM"
                         " model_ie_stage_approved a"
                         " WHERE a.model_id = model_ie_process.model_id AND a.eolr = ?)")
+        # ★★C-637：先算【每個 Model 真的存在哪幾版】——
+        #   ★聚合也只跑這些版（沒有人存過的版本，撈了也只會是空的）。
+        _ver = model_eolr_versions(conn)
+        _agg_eolrs = sorted({e for v in _ver.values() for e in v})
         grp = {}
-        for e_ in eolrs:
+        for e_ in _agg_eolrs:
             # ★舊庫沒有這張表(migration 還沒跑)→ ★退回舊口徑,★不是整張總表變空白
             #   （與 `_model_pending_error` 對舊庫 fail-open 同一個方向：
             #     讓一個舊庫整片顯示不出來，比顯示得寬鬆更糟）。
@@ -6481,7 +6531,12 @@ def list_ie_models(eolrs=(60, 120)):
         blk = {'model_id': m['id'], 'model_key': m['model_key'],
                'shoe': m['display_name'] or '', 'arts': arts.get(m['id'], []),
                'header_ids': hids.get(m['id'], []), 'rows': []}
-        for e in eolrs:
+        # ★★C-637（9-3）：★60 與 120 都有 → 兩列；★只有一個 → ★一列；
+        #   ★★一版都沒有（剛新建的 Model）→ ★仍然畫【一列】，★EOLR 欄 None（畫面「—」）、
+        #     三欄空白 —— ★不畫 0 列，★否則 Model 從總表上整個消失（9-2 要它看得見）。
+        _es = _ver.get(m['id']) or []
+        blk['eolrs'] = _es
+        for e in (_es or [None]):
             row = {'eolr': e, 'theory': {}, 'actual': {}}
             for seg in ('cutting', 'stitching', 'assembly', 'stf'):
                 k = (m['id'], e, seg)
