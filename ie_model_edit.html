@@ -979,7 +979,20 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
     //   ★**不修的後果是 D-25 第一原則被違反**（位階高於所有 R 規則）：
     //     衍生欄可手改 → 「算出來的」與「有人改過的」長得一模一樣，而且是**安靜地**。
     //     另一半後果是畫面對不起來：標準時間 6.6 有值、正常時間空白（F-104 點名過的形狀）。
-    if(c==='normal_time' && r.normal_time_calc!==null && r.normal_time_calc!==undefined)
+    // ★★C-615（2026-08-18，S14 幕 2-2 真畫面實得）：★判準原本只看【這一列】的
+    //   `normal_time_calc` —— ★而**常駐空白新增列**（isNew）在庫裡不存在，
+    //   ★它的 `r` 沒有 `normal_time_calc` ⇒ ★正常時間被畫成【手填源頭欄 `nt`】，
+    //   ★而 `recalc()` 的 formula_cut／formula_machine 分支只寫 `input.d-normal_time`
+    //   ⇒ ★★員工在裁斷機新增一道、打完層數/片數/標準刀數/連刀之後：
+    //        ★標準時間 6.6000 有值、理論人數 0.2200 有值、★**正常時間空白**
+    //        （★上面那段註解自己預言過這個形狀，★這一輪把它量到了）
+    //      ★而且那一格是【黃底可打字】的 ⇒ ★員工會以為要自己填，
+    //        ★一填就把公式值蓋掉（★存檔後才變回衍生欄 ＝ 安靜地丟失）—— ★違反 D-25 第一原則。
+    //   ★修法照本檔 :173 的原則「判準由後端給、不由版面硬編」：
+    //     ★`stdSrc` ＝ 後端給的**分區級** `std_source`，★它在新列上一樣有值。
+    const _ntDer = (r.normal_time_calc !== null && r.normal_time_calc !== undefined)
+                   || ['formula_cut','formula_machine'].includes(stdSrc);
+    if(c==='normal_time' && _ntDer)
       m={k:'der',w:m.w};
     // ★F-073：`k:'val'`（取值欄）分支整段移除 —— IE 表側已無取值欄。
     //   留著這個分支，等於留著「後端一旦回傳取值鍵，畫面就自動把欄畫回來」的路。
@@ -1435,11 +1448,14 @@ async function insertRowBelow(z, seq){
 }
 async function deleteRowAt(z, seq){
   if(READONLY||LOCKED||PENDING) return;
-  // ★刪道無法復原 → 先問。用 `atlas_dialog.js`（舊世代同一支），字走語言表。
-  const ok = await AtlasDialog.confirm({title:AtlasI18n.t('tip.del'),
-    message:AtlasI18n.t('ask.delrow',{n:seq}),
-    okText:AtlasI18n.t('btn.del')+' '+seq, danger:true});
-  if(!ok) return;
+  // ★★C-616（Jim 2026-08-18，ORDERS_20260818_1600 S11 ＋ ORDERS_20260818_1700 幕 2-6 逐字）：
+  //   「★每一列工序旁★兩顆：「★×」刪除、「★插入」；★按下去★直接作業，★不跳對話框」
+  //   ⇒ 這裡原本先 `AtlasDialog.confirm()` 再刪 —— ★那是【工單沒寫的防呆】，
+  //     ★而工單是**明文相反**的（不是沒提到，是說了不要）。
+  //   ★實得（S14 幕 2-6，修改前）：按「×」→ ★跳對話框、★列數 2→2（★沒刪掉）；
+  //     同一列按「插入」→ ★不跳、★列數 1→2（★兩顆行為不一致，而只有一顆合規）。
+  //   ★據實記後果（★不掩）：刪道無法復原，拿掉確認之後★誤觸就直接少一道。
+  //     ★這是 Jim 的裁定，★不是中樞的判斷；★要改回來由 Jim 明示。
   if(!(await _flushBeforeStructural())) return;
   try{
     const r=await api('/api/model/'+MODEL_ID+'/ie_row',{method:'DELETE',

@@ -300,7 +300,268 @@ def act1(br, rec):
     return 0 if ok else 1
 
 
-ACTS = {'1': act1}
+def act2(br, rec):
+    """★幕 2 · 填值與公式。"""
+    import s3_verify as S3
+    import sim7_act1 as A1
+    A1.REC = rec
+    out = []
+    mid, _m2, _m3 = A1.run_act1(br)
+    c = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pg = c.new_page()
+    E.login(pg, 'editor')
+    pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=cutting' % (E.BASE, mid),
+            wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    ZONE = '裁斷機'
+
+    # ── 2-1 ★裁斷機第 1 列逐格輸入(★工單逐字的那五個值)────────────────────────
+    FILL = [('層數', 'lay', 'layers_per_cut', 4), ('片數', 'qty', 'qty_per_pair', 2),
+            ('標準刀數', 'cph', 'cut_per_hour', 300), ('連刀', 'il', 'interlock_cut', 1),
+            ('寬放率', 'ap', 'allowance_pct', 10)]
+    z0 = S3.read_zone(pg, ZONE)
+    newrow = [r for r in z0['rows'] if r['isnew']]
+    seq = newrow[-1]['seq'] if newrow else z0['rows'][0]['seq']
+    typed = []
+    for label, cls, key, val in FILL:
+        ok, why = S3.type_cell(pg, ZONE, seq, cls, val)
+        typed.append((label, key, val, ok, why))
+    E.shot(pg, 'S14_2-1_裁斷機第1列打完')
+    ok21 = all(x[3] for x in typed)
+    rec.add('幕2', '2-1', '過' if ok21 else '不過',
+            '；'.join('%s=%s %s' % (x[0], x[2], '打進去' if x[3] else '★' + str(x[4]))
+                      for x in typed))
+    out.append('### 2-1 ★裁斷機第 1 列逐格輸入(★真點真打,逐字元)\n```')
+    out.append('★列 seq = %s(★畫面上那一列空白新列)' % seq)
+    for label, key, val, ok, why in typed:
+        out.append('★%-5s = %-4s → %s' % (label, val, '打進去' if ok else '★打不進去:' + str(why)))
+    out.append('```')
+
+    # ── 2-2 ★正常時間 / 標準時間 / 理論人數 ★自動算出,★完整精度 ───────────────
+    def der(zone, seq_, keys):
+        z = S3.read_zone(pg, zone)
+        row = [r for r in z['rows'] if r['seq'] == seq_]
+        if not row:
+            return {}, {}
+        # ★`read_zone` 回的 `cells` 是 ★list;★`cell_of` 吃的是 ★dict(class → cell)
+        #   ⇒ ★直接傳 list 進去★永遠找不到任何一格(★而它會安靜地回 None)
+        cells = {cc['cls'].split()[0]: cc for cc in row[0]['cells']}
+        src = {}
+        for _l, cls, key, _v in FILL:
+            cc = S3.cell_of(cells, key, cls)
+            src[key] = S3.num(cc['full'] if cc and cc['full'] not in (None, '') else
+                              (cc['val'] if cc else None))
+        got = {}
+        for key, cls in keys:
+            cc = S3.cell_of(cells, key, cls)
+            got[key] = {'full': S3.num(cc['full']) if cc and cc['full'] not in (None, '') else None,
+                        'text': (cc['val'] if cc else None),
+                        'locked': bool(cc and (cc['dis'] or cc['ro'])) if cc else None}
+        return src, got
+
+    DER = [('normal_time', 'nt'), ('standard_time', 'st-out'), ('theory_operators', 'th-out')]
+    # ★★打完最後一格要先【離開那一格】,★衍生欄才會重算 ——
+    #   ★不等它就讀,★讀到的是【上一次重算的結果】(★而那看起來就像「公式算錯」)。
+    #   ★等的是【可觀察訊號】:衍生欄的 `data-full` 有值(★不是固定 sleep,D5)。
+    pg.keyboard.press('Tab')
+    try:
+        pg.wait_for_function(
+            'a => {const r = document.querySelector(`table.zt[data-zone="裁斷機"]'
+            ' tr[data-seq="${a}"]`); if (!r) return false;'
+            ' const d = r.querySelector("input.d-normal_time, input.st-out, input.th-out");'
+            ' return !!(d && d.getAttribute("data-full"));}', arg=seq, timeout=8000)
+    except Exception:
+        pass
+    src, got = der(ZONE, seq, DER)
+    # ★★把【存檔前】那一列★逐格攤開存起來 —— ★不是存檔後再讀一次
+    #   (★第一版就是讀在 reload 之後 ⇒ ★攤開的是【存檔後】那一列,★證不了存檔前的事)
+    _z = S3.read_zone(pg, ZONE)
+    _r = [r for r in _z['rows'] if r['seq'] == seq]
+    presave_cells = ([(cc['cls'].split()[0], cc['val'], cc['full'])
+                      for cc in _r[0]['cells']
+                      if any(k in cc['cls'] for k in ('nt', 'normal', 'st-out', 'th-out',
+                                                      'lay', 'qty', 'cph', 'il', 'ap'))]
+                     if _r else [])
+    exp = {k: S3.expected('cutting', ZONE, k, src) for k, _c in DER}
+    # ★★存檔前判【畫面顯示值】,★存檔後判【data-full 完整精度】—— ★兩件不同的事:
+    #   ★使用者打完就要【看得到】算出來的數字(★顯示值);
+    #   ★而【完整精度】是存進去那一份的事 ⇒ ★分開判,★不混成一個 True/False。
+    def shown_ok(k):
+        txt = got.get(k, {}).get('text')
+        n_ = S3.num(txt)
+        return n_ is not None and S3.close(n_, exp[k])
+    bad22 = [k for k, _c in DER if not shown_ok(k)]
+    # ★存檔 → ★重整 → ★再讀一次(★算得出來 ≠ 存得住)
+    pg.locator('#btn-save').first.click()
+    try:
+        pg.wait_for_function("() => {const b=document.getElementById('btn-save');"
+                             " return b && !b.disabled;}", timeout=15000)
+    except Exception:
+        pass
+    pg.reload(wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    z2 = S3.read_zone(pg, ZONE)
+    saved = [r for r in z2['rows'] if not r['isnew']]
+    seq2 = saved[-1]['seq'] if saved else seq
+    src2, got2 = der(ZONE, seq2, DER)
+    exp2 = {k: S3.expected('cutting', ZONE, k, src2) for k, _c in DER}
+    bad22b = [k for k, _c in DER if not S3.close(got2.get(k, {}).get('full'), exp2[k])]
+    E.shot(pg, 'S14_2-2_存檔重整後的衍生欄')
+    ok22 = not bad22 and not bad22b
+    rec.add('幕2', '2-2', '過' if ok22 else '不過',
+            '存檔前不符 %s;存檔重整後不符 %s;實得 %s'
+            % (bad22 or 0, bad22b or 0,
+               {k: got2.get(k, {}).get('full') for k, _c in DER}))
+    out.append('\n### 2-2 ★正常時間 / 標準時間 / 理論人數 ★自動算出(★完整精度,★讀 data-full)\n```')
+    out.append('★源頭欄實得:%s' % src2)
+    out.append('★TT = 3600 / 120 = %s' % (3600.0 / 120))
+    for k, _c in DER:
+        out.append('★%-17s 實得 %-22s 期望 %-22s 相符 %s;★鎖住 %s'
+                   % (k, repr(got2.get(k, {}).get('full')), repr(exp2[k]),
+                      S3.close(got2.get(k, {}).get('full'), exp2[k]),
+                      got2.get(k, {}).get('locked')))
+    out.append('★★存檔【前】—— ★判的是【畫面顯示值】(★打完就要看得到):')
+    out.append('   ★★那一列★存檔前★的每一格(class / 顯示值 / data-full)——'
+               '★先把實得攤開,★不靠猜:')
+    for cls_, v_, f_ in presave_cells:
+        out.append('     %-18s 顯示「%s」 data-full %s' % (cls_, v_, f_))
+    for k, _c in DER:
+        out.append('   %-17s 顯示「%s」/ data-full %s;期望 %s ⇒ %s'
+                   % (k, got.get(k, {}).get('text'), repr(got.get(k, {}).get('full')),
+                      repr(exp[k]), '相符' if k not in bad22 else '★不符'))
+    out.append('★存檔前不符 %d 欄;★★存檔→重整後不符 %d 欄(★算得出來 ≠ 存得住)'
+               % (len(bad22), len(bad22b)))
+    out.append('```')
+
+    # ── 2-3 ★post 標準時間留空 → 理論人數顯示「—」,★不顯示 0 ────────────────
+    z3 = S3.read_zone(pg, ZONE)
+    row3 = [r for r in z3['rows'] if r['seq'] == seq2]
+    cells3 = ({cc['cls'].split()[0]: cc for cc in row3[0]['cells']} if row3 else {})
+    posts = []
+    for grp, col in S3.POST_GRP.items():
+        sc = cells3.get('ps-' + col)
+        tc = cells3.get('po-' + col)
+        if sc is None or tc is None:
+            posts.append((grp, None, None, '★畫面上找不到這一組'))
+            continue
+        std_empty = (sc['val'] is None or str(sc['val']).strip() == '')
+        posts.append((grp, str(sc['val'] or ''), str(tc['val'] or ''),
+                      '' if std_empty else '★這一組標時不是空的'))
+    empty_grp = [p for p in posts if p[1] == '' and not p[3]]
+    dash = [p for p in empty_grp if p[2].strip() == '—']
+    zero = [p for p in empty_grp if p[2].strip() in ('0', '0.0', '0.00')]
+    ok23 = bool(empty_grp) and len(dash) == len(empty_grp) and not zero
+    rec.add('幕2', '2-3', '過' if ok23 else '不過',
+            'post 標時留空的組 %d;顯示「—」%d;顯示 0 %d' % (len(empty_grp), len(dash), len(zero)))
+    out.append('\n### 2-3 ★post 標準時間留空 → ★理論人數顯示「—」,★不顯示 0\n```')
+    out.append('★★基準(D4):★標時留空的 post 組 = %d 組(★為 0 的話這條判準什麼都沒驗到)'
+               % len(empty_grp))
+    for grp, sv, tv, note in posts:
+        out.append('★%-8s 標時「%s」→ 理論人數顯示「%s」%s' % (grp, sv, tv, note))
+    out.append('★顯示「—」%d 組;★顯示 0 %d 組(★必須 0)' % (len(dash), len(zero)))
+    out.append('```')
+
+    # ── 2-4 ★小數位 = Excel 的 number_format ────────────────────────────────
+    dec_bad, dec_rows = [], []
+    for key, cls in DER + [(k, c) for _l, c, k, _v in FILL]:
+        want = X.excel_col_dec('cutting', ZONE, key)
+        cc = S3.cell_of(cells3, key, cls)
+        txt = '' if not cc else str(cc['val'] or '')
+        if want is None or txt == '' or S3.num(txt) is None:
+            dec_rows.append((key, want, txt, '—'))
+            continue
+        got_dec = len(txt.split('.')[1]) if '.' in txt else 0
+        ok = (got_dec == want)
+        dec_rows.append((key, want, txt, '相符' if ok else '★不符'))
+        if not ok:
+            dec_bad.append((key, want, txt, got_dec))
+    ok24 = not dec_bad
+    rec.add('幕2', '2-4', '過' if ok24 else '不過',
+            '比得了的欄 %d;不符 %d %s'
+            % (len([r for r in dec_rows if r[3] != '—']), len(dec_bad), dec_bad or ''))
+    out.append('\n### 2-4 ★小數位 = Excel 的 number_format\n```')
+    for key, want, txt, note in dec_rows:
+        out.append('★%-17s Excel 小數位 %-4s 畫面顯示「%s」%s' % (key, want, txt, note))
+    out.append('★比得了的欄 %d;★不符 %d'
+               % (len([r for r in dec_rows if r[3] != '—']), len(dec_bad)))
+    out.append('```')
+
+    # ── 2-5 ★Tab 向右跳:★只跳手填框,★公式欄與唯讀欄跳過 ─────────────────────
+    first = pg.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] input:not([disabled])'
+                       % (ZONE, seq2)).first
+    S3.bring_into_view(pg, first)
+    first.click(timeout=5000)
+    ACT_JS = ("() => {const a = document.activeElement; if (!a) return null;"
+              " const tr = a.closest('tr'); const t = a.closest('table.zt');"
+              " return {cls: a.className || '', dis: !!a.disabled,"
+              " ro: !!a.readOnly, ti: a.getAttribute('tabindex'),"
+              " zone: t ? t.getAttribute('data-zone') : null,"
+              " seq: tr ? tr.getAttribute('data-seq') : null};}")
+    order = [pg.evaluate(ACT_JS)]
+    for _i in range(14):
+        pg.keyboard.press('Tab')
+        pg.wait_for_timeout(40)
+        order.append(pg.evaluate(ACT_JS))
+    stops = [o for o in order if o]
+    bad25 = [o for o in stops if o['dis'] or o['ro'] or o['ti'] == '-1'
+             or o['cls'].startswith(('st-out', 'th-out', 'd-', 'po-'))]
+    ok25 = (len(stops) > 3) and not bad25
+    rec.add('幕2', '2-5', '過' if ok25 else '不過',
+            'Tab 停了 %d 格;★停在公式/唯讀欄 %d 格' % (len(stops), len(bad25)))
+    out.append('\n### 2-5 ★Tab 向右跳:★只跳手填框,★公式欄與唯讀欄跳過(★逐格記錄跳的順序)\n```')
+    for i, o in enumerate(order):
+        out.append('  %2d. %s' % (i, o))
+    out.append('★停了 %d 格;★★停在【公式欄 / 唯讀欄 / tabindex=-1】的 = %d(★必須 0)'
+               % (len(stops), len(bad25)))
+    out.append('```')
+
+    # ── 2-6 ★工序旁「×」直接刪、「插入」直接插 —— ★都不跳對話框 ────────────────
+    def nrows():
+        return len([r for r in S3.read_zone(pg, ZONE)['rows'] if not r['isnew']])
+
+    def dlg_open():
+        return pg.evaluate("() => {const d = document.getElementById('atlas-dlg');"
+                           " return !!(d && d.offsetParent !== null);}")
+
+    n0 = nrows()
+    pg.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] .btn-ins' % (ZONE, seq2)).first.click()
+    pg.wait_for_timeout(500)
+    dlg_ins = dlg_open()
+    try:
+        pg.wait_for_function('n => document.querySelectorAll('
+                             '\'table.zt[data-zone="裁斷機"] tbody tr[data-seq]\').length > n',
+                             arg=n0, timeout=8000)
+    except Exception:
+        pass
+    n1 = nrows()
+    E.shot(pg, 'S14_2-6_按插入之後')
+    pg.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] .btn-del' % (ZONE, seq2)).first.click()
+    pg.wait_for_timeout(500)
+    dlg_del = dlg_open()
+    E.shot(pg, 'S14_2-6_按刪除之後')
+    n2 = nrows()
+    ok26 = (n1 == n0 + 1 and not dlg_ins) and (n2 == n1 - 1 and not dlg_del)
+    rec.add('幕2', '2-6', '過' if ok26 else '不過',
+            '插入:列數 %d→%d 跳對話框 %s;刪除:列數 %d→%d 跳對話框 %s'
+            % (n0, n1, dlg_ins, n1, n2, dlg_del))
+    out.append('\n### 2-6 ★工序旁「×」→ 直接刪;「插入」→ 直接插 —— ★都不跳對話框\n```')
+    out.append('★★基準(D4):★動作前列數 = %d(★不是 0)' % n0)
+    out.append('★插入 → 列數 %d → %d(要 +1);★跳對話框 = %s(★必須 False)' % (n0, n1, dlg_ins))
+    out.append('★刪除 → 列數 %d → %d(要 -1);★跳對話框 = %s(★必須 False)' % (n1, n2, dlg_del))
+    out.append('```')
+
+    c.close()
+    ok = ok21 and ok22 and ok23 and ok24 and ok25 and ok26
+    out.append('\n### ★幕 2 判定\n```')
+    out.append('★2-1 %s　★2-2 %s　★2-3 %s　★2-4 %s　★2-5 %s　★2-6 %s'
+               % tuple('過' if x else '★不過' for x in (ok21, ok22, ok23, ok24, ok25, ok26)))
+    out.append('★★幕 2 = %s' % ('過' if ok else '★未全過(★見上面逐步)'))
+    out.append('```')
+    write_result('★幕 2 · 填值與公式(editor 視角)', out)
+    return 0 if ok else 1
+
+
+ACTS = {'1': act1, '2': act2}
 
 
 def main():
