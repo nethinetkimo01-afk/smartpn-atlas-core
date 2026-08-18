@@ -868,7 +868,144 @@ def act4(br, rec):
     return 0 if ok else 1
 
 
-ACTS = {'1': act1, '2': act2, '3': act3, '4': act4}
+def act5(br, rec):
+    """★幕 5 · 實際人數與合併。"""
+    import s3_verify as S3
+    import sim7_act1 as A1
+    A1.REC = rec
+    out = []
+    mid, _m2, _m3 = A1.run_act1(br)
+    c = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pg = c.new_page()
+    E.login(pg, 'editor')
+    SEG, ZONE = 'stitching', '針車主流'
+    pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, SEG),
+            wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+
+    def rows():
+        return [r for r in S3.read_zone(pg, ZONE)['rows'] if not r['isnew']]
+
+    def cellof(r, cls):
+        for cc in r['cells']:
+            if cc['cls'].split()[0] == cls:
+                return cc
+        return None
+
+    def newseq():
+        z = S3.read_zone(pg, ZONE)
+        nr = [r for r in z['rows'] if r['isnew']]
+        return nr[-1]['seq'] if nr else None
+
+    # ── 前置:真點真打建 4 道(★正常時間各不同 ⇒ 理論人數各不同,★不是恆綠)──────
+    NT = [12, 18, 24, 30]
+    for v in NT:
+        s = newseq()
+        S3.type_cell(pg, ZONE, s, 'nt', v)
+        S3.type_cell(pg, ZONE, s, 'ap', 10)
+        _save(pg)
+        pg.reload(wait_until='networkidle')
+        pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    rs = rows()
+    E.shot(pg, 'S14_5-0_針車主流建好4道')
+    out.append('### 5-0 ★前置:在 針車主流 真點真打建 **4 道**(正常時間 12/18/24/30、寬放率 10)\n```')
+    out.append('★實得列數 = %d(★D4 基準,★不是 0)' % len(rs))
+    out.append('```')
+
+    # ── 5-1 ★實際人數★預設 = 理論人數 ────────────────────────────────────
+    pairs = []
+    for r in rs:
+        th = cellof(r, 'th-out')
+        ac = cellof(r, 'ac')
+        pairs.append((r['seq'], S3.num(th['full']) if th and th['full'] else None,
+                      S3.num(ac['full']) if (ac and ac['full']) else S3.num(ac['val']) if ac else None))
+    ok51 = bool(pairs) and all(t is not None and a is not None and S3.close(t, a)
+                               for _s, t, a in pairs)
+    rec.add('幕5', '5-1', '過' if ok51 else '不過',
+            '；'.join('第%s道 理論 %s / 實際 %s' % p for p in pairs))
+    out.append('\n### 5-1 ★實際人數★預設 = 理論人數\n```')
+    for s_, t_, a_ in pairs:
+        out.append('★第 %s 道　理論人數 %s　實際人數 %s　%s'
+                   % (s_, t_, a_, '相同' if (t_ is not None and a_ is not None
+                                             and S3.close(t_, a_)) else '★不同'))
+    out.append('★★理論人數★彼此不同(%s)⇒ ★這條判準不是「都等於同一個數字」的恆綠'
+               % sorted({t for _s, t, _a in pairs}))
+    out.append('```')
+
+    # ── 5-2 ★手動改一格 → 理論人數再變 → ★那一格不被蓋回 ────────────────
+    tgt = rs[0]['seq']
+    S3.type_cell(pg, ZONE, tgt, 'ac', 9)
+    _save(pg)
+    S3.type_cell(pg, ZONE, tgt, 'nt', 36)          # ★理論人數會跟著變
+    _save(pg)
+    pg.reload(wait_until='networkidle')
+    pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    r0 = [r for r in rows() if r['seq'] == tgt][0]
+    th_after = S3.num(cellof(r0, 'th-out')['full'])
+    ac_after = S3.num(cellof(r0, 'ac')['val'])
+    th_before = [t for s_, t, _a in pairs if s_ == tgt][0]
+    ok52 = (ac_after == 9) and (th_after is not None and not S3.close(th_after, th_before))
+    rec.add('幕5', '5-2', '過' if ok52 else '不過',
+            '實際人數改 9 之後又改正常時間:理論人數 %s → %s;實際人數 = %s(要 9)'
+            % (th_before, th_after, ac_after))
+    out.append('\n### 5-2 ★手動改一格 → 理論人數再變 → ★那一格★不被蓋回\n```')
+    out.append('★第 %s 道 實際人數 手動改成 **9**' % tgt)
+    out.append('★再把正常時間 改成 36 ⇒ ★理論人數 %s → %s(★真的變了 = %s)'
+               % (th_before, th_after,
+                  th_after is not None and not S3.close(th_after, th_before)))
+    out.append('★★而實際人數 = **%s**(★要 9 ⇒ ★沒有被蓋回)' % ac_after)
+    out.append('```')
+
+    # ── 5-3 ★點某列實際人數旁的「合」→ ★跳出【該分區所有工序】清單 ──────────
+    MB_JS = ("z => {const t = document.querySelector(`table.zt[data-zone=\"${z}\"]`);"
+             " if (!t) return null;"
+             " const bs = Array.from(t.querySelectorAll('button.btn-merge-row'));"
+             " return {n: bs.length, txt: bs.map(b => (b.innerText||'').trim()),"
+             " inAcCell: bs.every(b => {const td = b.closest('td');"
+             "   return !!(td && td.querySelector('input.ac'));})};}")
+    mb = pg.evaluate(MB_JS, ZONE)
+    first_mb = pg.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] button.btn-merge-row'
+                          % (ZONE, rs[0]['seq'])).first
+    S3.bring_into_view(pg, first_mb)
+    first_mb.click()
+    pg.wait_for_timeout(400)
+    dlg = pg.evaluate("() => {const d = document.getElementById('atlas-dlg');"
+                      " if (!(d && d.offsetParent !== null)) return null;"
+                      " return {text: (d.innerText||'').slice(0, 400),"
+                      " checks: d.querySelectorAll('input[type=checkbox]').length};}")
+    E.shot(pg, 'S14_5-3_按了合之後')
+    listed = bool(dlg and dlg['checks'] >= len(rs))
+    ok53 = listed
+    rec.add('幕5', '5-3', '過' if ok53 else '不過',
+            '「合」鈕 %d 顆、文字 %s、都在實際人數格裡 %s;按下去出現清單 = %s(勾選框 %s)'
+            % (mb['n'], sorted(set(mb['txt'])), mb['inAcCell'], bool(dlg),
+               dlg['checks'] if dlg else 0))
+    out.append('\n### 5-3 ★點某列實際人數旁的「合」→ ★跳出【該分區所有工序】清單\n```')
+    out.append('★「合」鈕:★%d 顆;★顯示文字 = %s;★★都在【實際人數格】裡 = %s'
+               % (mb['n'], sorted(set(mb['txt'])), mb['inAcCell']))
+    out.append('★按下去之後 → ★對話框 = %s;★勾選框數 = %s(★要 ≥ 該分區道數 %d)'
+               % (bool(dlg), dlg['checks'] if dlg else 0, len(rs)))
+    if not ok53:
+        out.append('★★實得:★★沒有跳出【該分區所有工序】的勾選清單。')
+        out.append('   ★現行做法 = ★【點選模式】:點第一列選取 → 點第二列選取 →')
+        out.append('     ★再點一次已選的那顆才合併(★選滿兩列以上才合得起來)。')
+        out.append('   ★★工單 S7 逐字要的是:「按下去 → ★列出該分區【所有工序】')
+        out.append('     (勾選 | 序號 | 工序/部件名 | 目前實際人數),★被按的那一列預設勾起來」')
+        out.append('   ⇒ ★★這一步★不過(★據實記,★不改判準)。')
+    out.append('```')
+
+    c.close()
+    ok = ok51 and ok52 and ok53
+    out.append('\n### ★幕 5 判定(★本段只跑到 5-3)\n```')
+    out.append('★5-1 %s　★5-2 %s　★5-3 %s'
+               % tuple('過' if x else '★不過' for x in (ok51, ok52, ok53)))
+    out.append('★★5-4 ~ 5-7 ★本段未跑 —— ★先把 5-3 的實得定下來再往下走')
+    out.append('```')
+    write_result('★幕 5 · 實際人數與合併(editor 視角)· ★本段 5-1 ~ 5-3', out)
+    return 0 if ok else 1
+
+
+ACTS = {'1': act1, '2': act2, '3': act3, '4': act4, '5': act5}
 
 
 def main():
