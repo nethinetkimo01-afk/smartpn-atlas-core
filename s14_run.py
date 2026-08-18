@@ -1612,8 +1612,258 @@ def act6(br, rec):
     return 0 if ok else 1
 
 
+
+def act7(br, rec):
+    """★幕 7 · 審核 → 反審核 → 同版本再送審（★Jim 指名要測）。★本輪【只量不改】。"""
+    import s3_verify as S3
+    import sim7_act1 as A1
+    A1.REC = rec
+    out = []
+    mid, _m2, _m3 = A1.run_act1(br)
+    ce = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pg = ce.new_page()
+    E.login(pg, 'editor')
+    SEG, ZONE = 'stitching', '針車主流'
+
+    def open_edit():
+        pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, SEG),
+                wait_until='networkidle')
+        pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+
+    def newseq():
+        nr = [r for r in S3.read_zone(pg, ZONE)['rows'] if r['isnew']]
+        return nr[-1]['seq'] if nr else None
+
+    def stage_sel(page):
+        return page.evaluate(
+            "() => {const s = document.getElementById('stage-sel');"
+            " if (!s) return null;"
+            " return {visible: s.offsetParent !== null, value: s.value,"
+            "  opts: Array.from(s.options).map(o => ({v: o.value,"
+            "    t: (o.text||'').trim(), approved: o.getAttribute('data-approved'),"
+            "    color: (o.getAttribute('style')||'')}))};}")
+
+    open_edit()
+    # ── 前置:建 5 道(★7-9 要改【第 3 列】與【第 5 列】)────────────────────────
+    for v, nm in ((12, '前幫車縫'), (18, '鞋舌貼合'), (24, '鞋口折邊'),
+                  (30, '商標車縫'), (36, '鞋口滾邊')):
+        sq = newseq()
+        S3.type_cell(pg, ZONE, sq, 'nt', v)
+        S3.type_cell(pg, ZONE, sq, 'ap', 10)
+        S3.type_cell(pg, ZONE, sq, 'pn', nm)
+        _save(pg)
+        pg.reload(wait_until='networkidle')
+        pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+    sid1 = [r[0] for r in E.qdb(
+        'SELECT id FROM model_ie_stage WHERE model_id=? ORDER BY id', (mid,))][-1]
+    out.append('### 7-0 ★前置:針車主流 真點真打 **5 道**(★7-9 要改第 3 列與第 5 列)\n```')
+    out.append('★V1 stage_id = %s' % sid1)
+    out.append('```')
+
+    # ── 7-1 ★editor 在 V1 按送審 → ★完全不擋(★只提示不阻止)────────────────
+    sub = pg.evaluate("() => {const b = document.getElementById('btn-submit-review');"
+                      " return {exists: !!b, visible: !!(b && b.offsetParent !== null),"
+                      "         disabled: !!(b && b.disabled)};}")
+    if sub['visible']:
+        pg.locator('#btn-submit-review').first.click()
+        try:
+            pg.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+            pg.locator('#atlas-dlg-ok').first.click()
+        except Exception:
+            pass
+        pg.wait_for_timeout(1500)
+    st_q = E.qdb("SELECT status, COUNT(*) FROM ie_review GROUP BY status")
+    E.shot(pg, 'S14_7-1_editor送審後')
+    pend = dict(st_q).get('pending', 0)
+    ok71 = (sub['visible'] and not sub['disabled'] and pend > 0)
+    rec.add('幕7', '7-1', '過' if ok71 else '不過',
+            '送審鈕 %s;送審後 ie_review 狀態分佈 %s(pending %d)' % (sub, st_q, pend))
+    out.append('\n### 7-1 ★editor 在 V1 按送審 → ★完全不擋\n```')
+    out.append('★送審鈕實得:%s' % sub)
+    out.append('★按下去之後 `ie_review` 狀態分佈 = %s ⇒ ★pending = %d(★要 > 0)' % (st_q, pend))
+    out.append('```')
+
+    # ── 7-2 ★manager 通過 → ★V1 在下拉框變綠字 ────────────────────────────
+    cm = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pm = cm.new_page()
+    E.login(pm, 'manager')
+    pm.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, SEG),
+            wait_until='networkidle')
+    pm.wait_for_timeout(1200)
+    # ★★工單逐字:manager【不該看到】版本下拉框 —— ★這一條在這裡順手量(★不改)
+    mgr_sel = stage_sel(pm)
+    mgr_edit = pm.evaluate(
+        "() => Array.from(document.querySelectorAll("
+        "'input:not([disabled]):not([readonly]), select:not([disabled])')).length")
+    apr = pm.evaluate("() => {const b = document.getElementById('btn-approve-stage');"
+                      " return {exists: !!b, visible: !!(b && b.offsetParent !== null)};}")
+    if apr['visible']:
+        pm.locator('#btn-approve-stage').first.click()
+        try:
+            pm.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+            pm.locator('#atlas-dlg-ok').first.click()
+        except Exception:
+            pass
+        pm.wait_for_timeout(1800)
+    E.shot(pm, 'S14_7-2_manager按通過後')
+    open_edit()
+    sel_after = stage_sel(pg)
+    green = [o for o in (sel_after['opts'] if sel_after else []) if o['approved'] == '1']
+    E.shot(pg, 'S14_7-2_editor看到V1變綠字')
+    ok72 = (apr['visible'] and len(green) == 1
+            and '0a7d2b' in (green[0]['color'] if green else ''))
+    rec.add('幕7', '7-2', '過' if ok72 else '不過',
+            '通過鈕 %s;通過後 editor 端下拉選項 %s ⇒ 綠字那一版 %s'
+            % (apr, sel_after and sel_after['opts'], green))
+    out.append('\n### 7-2 ★manager 通過 → ★V1 在下拉框變綠色字體\n```')
+    out.append('★manager 端【通過並鎖定】鈕:%s' % apr)
+    out.append('★通過之後 editor 端版本下拉逐項:')
+    for o in (sel_after['opts'] if sel_after else []):
+        out.append('   value=%s　「%s」　data-approved=%s　style=%s'
+                   % (o['v'], o['t'], o['approved'], o['color']))
+    out.append('★★綠字那一版 = %s(★#0a7d2b = 綠)' % (green and green[0]['v']))
+    out.append('```')
+    out.append('\n### ★順手量(★工單逐字:manager【不該看到】版本下拉框與編輯 IE 的入口)\n```')
+    out.append('★manager 在 /ie-edit 上:★版本下拉 visible = %s、選項 %d 個'
+               % (mgr_sel and mgr_sel['visible'],
+                  len(mgr_sel['opts']) if mgr_sel else 0))
+    out.append('★manager 在 /ie-edit 上:★可改節點(input/select 未 disabled)= %d 個' % mgr_edit)
+    out.append('★★Jim 2026-08-18 裁定 #1 逐字:「manager 只看到 editor 送審的那一版,')
+    out.append('   ★版本下拉不出現在 manager 畫面」⇒ ★上面兩個數字都要是 0/False。')
+    out.append('★★本輪【只量不改】—— ★實得記在這裡,★修在下一段。')
+    out.append('```')
+
+    # ── 7-3 ★審核記錄多一列:時間 / 誰 / 通過 / V1 ─────────────────────────
+    ph = pm.goto('%s/ie/reviews' % E.BASE, wait_until='networkidle')
+    pm.wait_for_timeout(800)
+    try:
+        pm.locator('#tab-hist').first.click()
+        pm.wait_for_timeout(1200)
+    except Exception:
+        pass
+    hist_txt = pm.evaluate("() => (document.getElementById('panel-hist')"
+                           " || {}).innerText || ''")
+    hist_rows = pm.evaluate("() => document.querySelectorAll('#panel-hist tbody tr').length")
+    E.shot(pm, 'S14_7-3_審核歷史')
+    db_hist = E.qdb("SELECT status, COUNT(*) FROM ie_review GROUP BY status")
+    ok73 = (hist_rows > 0 and '通過' in hist_txt)
+    rec.add('幕7', '7-3', '過' if ok73 else '不過',
+            '審核歷史列數 %d;內文含「通過」= %s;DB ie_review 狀態分佈 %s;'
+            'HTTP %s' % (hist_rows, '通過' in hist_txt, db_hist,
+                         ph.status if ph else None))
+    out.append('\n### 7-3 ★審核記錄多一列:★時間 / 誰 / 通過 / V1\n```')
+    out.append('★入口:`/ie/reviews` → 分頁【審核歷史】')
+    out.append('★歷史列數 = %d;★DB `ie_review` 狀態分佈 = %s' % (hist_rows, db_hist))
+    out.append('★歷史面板文字(前 400 字):')
+    out.append('   %s' % (hist_txt[:400].replace('\n', ' / ')))
+    out.append('★★工單要的四件:時間 / 誰 / 通過 / ★哪一版 —— ★逐件對照見上面那段文字。')
+    out.append('```')
+
+    # ── 7-4 ★IE 總表:★該 Model 那一列的三欄★出現數字 ─────────────────────
+    pm.goto('%s/ie-list' % E.BASE, wait_until='networkidle')
+    pm.wait_for_selector('tr.mrow', timeout=15000)
+    # ★★D6 工具先驗:★先把【整張表所有 mrow】讀出來,★再挑這個 Model 的那幾列。
+    #   ★第一趣直接用 `tr.mrow[data-model="<id>"]` 選,★回 [] —— ★而那時分不出
+    #     是【總表沒有這個 Model】還是【選擇器抓不到】。★兩者要的處置完全相反。
+    all_rows = pm.evaluate(
+        "() => Array.from(document.querySelectorAll('tr.mrow')).map(tr => ({"
+        " model: tr.getAttribute('data-model'), eolr: tr.getAttribute('data-eolr'),"
+        " mp: Array.from(tr.querySelectorAll('td.mp')).map(td => (td.innerText||'').trim())}))")
+    mp_after = [r for r in all_rows if str(r["model"]) == str(mid)]
+    E.shot(pm, 'S14_7-4_IE總表_通過後')
+    has_num = [r for r in mp_after if any(x not in ('', '—') for x in r['mp'])]
+    ok74 = bool(has_num)
+    rec.add('幕7', '7-4', '過' if ok74 else '不過',
+            'IE 總表 mrow 共 %d 列(★工具先驗:抓得到列);該 Model(id=%s)的列 %s ⇒ 有數字的列 %d' % (len(all_rows), mid, mp_after, len(has_num)))
+    out.append('\n### 7-4 ★IE 總表:★該 Model 那一列的三欄★出現數字\n```')
+    out.append('★★D6 工具先驗:★整張表 `tr.mrow` 共 **%d** 列(★抓得到列,★不是選擇器壞了)'
+               % len(all_rows))
+    out.append('   ★前幾列長這樣:%s'
+               % [(r['model'], r['eolr'], r['mp']) for r in all_rows[:4]])
+    out.append('★該 Model(model_id = %s)的列:' % mid)
+    for r in mp_after:
+        out.append('   EOLR %s　三欄 = %s' % (r['eolr'], r['mp']))
+    out.append('★★有數字的列 = %d(★通過之前 1-3 量到的是全部「—」)' % len(has_num))
+    out.append('```')
+
+    # ── 7-5 ★★manager 從【已審核的明細】找出 V1 → ★按反審核 ────────────────
+    #   ★本輪【只量不改】:★先量【入口在不在】—— ★節點數,★不是「點了會不會錯」。
+    ent = {}
+    for name, url in (('審核歷史', '/ie/reviews'), ('IE 總表', '/ie-list'),
+                      ('編輯頁', '/ie-edit?model_id=%s&eolr=120' % mid)):
+        pm.goto(E.BASE + url, wait_until='networkidle')
+        pm.wait_for_timeout(900)
+        if name == '審核歷史':
+            try:
+                pm.locator('#tab-hist').first.click()
+                pm.wait_for_timeout(1000)
+            except Exception:
+                pass
+        ent[name] = pm.evaluate(
+            "() => {const all = Array.from(document.querySelectorAll("
+            "'button, a, [role=button], [onclick]'));"
+            " const vis = all.filter(x => x.offsetParent !== null);"
+            " const hit = vis.filter(x => /反審核|取消審核|撤銷通過|unapprove/i"
+            "   .test((x.innerText||'') + ' ' + (x.id||'') + ' '"
+            "          + (x.getAttribute('onclick')||'')));"
+            " return {vis: vis.length, hit: hit.length,"
+            "         txt: hit.map(x => (x.innerText||'').trim() || x.id)};}")
+    E.shot(pm, 'S14_7-5_找反審核入口')
+    n_hit = sum(v['hit'] for v in ent.values())
+    ok75 = (n_hit > 0)
+    rec.add('幕7', '7-5', '過' if ok75 else '不過',
+            '三個畫面找【反審核】入口:%s ⇒ 命中合計 %d' % (ent, n_hit))
+    out.append('\n### 7-5 ★★manager 從【已審核的明細】找出 V1 → ★按反審核\n```')
+    for k, v in ent.items():
+        out.append('   %-8s 看得見的可點節點 %3d 個　★命中「反審核」= %d %s'
+                   % (k, v['vis'], v['hit'], v['txt']))
+    out.append('★★命中合計 = %d' % n_hit)
+    out.append('★★D2 ①:「❌」的定義是【看不到】—— ★這裡量的正是【看不看得到】,')
+    out.append('   ★不是「點了會不會錯」。★對照組:同三個畫面看得見的可點節點各有幾十個')
+    out.append('   ⇒ ★不是「整頁都抓不到東西」,★是【只有這個入口抓不到】。')
+    out.append('★★後端有沒有這件事:`database.py` `model_stage_unapprove()` ★存在')
+    out.append('   ⇒ ★★這是 09_失敗紀錄 第 21 次那個形狀:★後端有、★前端沒有入口')
+    out.append('     ⇒ ★★使用者做不到。★本輪【只量不改】,★修在下一段。')
+    out.append('```')
+
+    # ── 7-6 ~ 7-12:★前置(反審核)沒有入口 ⇒ ★據實記【未跑】,★不假造 ──────────
+    for stp, desc in (('7-6', 'V1 綠色消失;回到可指派;審核記錄多一列 時間/誰/反審核/V1'),
+                      ('7-7', 'IE 總表該 Model 三欄變回空白'),
+                      ('7-8', 'manager 再指派一次給 editor'),
+                      ('7-9', 'editor 在【同一個 V1】改兩格:第3列 層數 4→6;第5列 實際人數 2→3'),
+                      ('7-10', 'editor 送審 V1 → manager 通過'),
+                      ('7-11', '★審核記錄要有【逐格差異】:分區|第幾列|欄位名|舊值→新值'),
+                      ('7-12', '對照:另存 V2 → 送審 → 通過 → 只記何時通過,不記逐格差異')):
+        rec.add('幕7', stp, '未取得證據',
+                '★前置 7-5(反審核)在畫面上沒有入口 ⇒ ★這一步★跑不到,★不假造')
+    out.append('\n### 7-6 ~ 7-12 ★本輪【未跑】\n```')
+    out.append('★理由:★7-5【反審核】在畫面上沒有入口 ⇒ 7-6 之後★整條鏈跑不到。')
+    for stp, desc in (('7-6', 'V1 綠色消失;回到可指派;記錄多一列 時間/誰/反審核/V1'),
+                      ('7-7', 'IE 總表該 Model 三欄變回空白'),
+                      ('7-8', 'manager 再指派一次給 editor'),
+                      ('7-9', 'editor 在【同一個 V1】改兩格'),
+                      ('7-10', 'editor 送審 V1 → manager 通過'),
+                      ('7-11', '★審核記錄要有【逐格差異】(★Jim 指名要測的那一條)'),
+                      ('7-12', '對照:另存 V2 送審通過 → 只記何時通過')):
+        out.append('   %-5s %s' % (stp, desc))
+    out.append('★★據實記:★標【未取得證據】,★不標「不過」也不標「過」——')
+    out.append('   ★「不過」會讓人以為量過了而系統壞了;★這裡是★根本沒跑到。')
+    out.append('```')
+
+    cm.close()
+    ce.close()
+    ok = ok71 and ok72 and ok73 and ok74 and ok75
+    out.append('\n### ★幕 7 判定(★本輪只量不改)\n```')
+    out.append('★7-1 %s　★7-2 %s　★7-3 %s　★7-4 %s　★7-5 %s'
+               % tuple('過' if x else '★不過' for x in (ok71, ok72, ok73, ok74, ok75)))
+    out.append('★7-6 ~ 7-12 ★未取得證據(★前置沒有入口)')
+    out.append('```')
+    write_result('★幕 7 · 審核 → 反審核 → 同版本再送審(★只量不改)· 7-1 ~ 7-5', out)
+    return 0 if ok else 1
+
+
 ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
-        '5': act5, '6': act6}
+        '5': act5, '6': act6, '7': act7}
 
 
 def main():
