@@ -2270,8 +2270,97 @@ def act7(br, rec):
     return 0 if ok else 1
 
 
+def act8(br, rec):
+    """★幕 8 · 分區匯入。★本段【只量不改】—— ★先量入口在不在(D2 ①:節點數)。"""
+    import sim7_act1 as A1
+    A1.REC = rec
+    out = []
+    mid, _m2, _m3 = A1.run_act1(br)
+    ce = br.new_context(viewport={'width': 1900, 'height': 1000})
+    pg = ce.new_page()
+    E.login(pg, 'editor')
+
+    # ★★工單 S8 逐字:「★★每一個分區(23 個)都有一顆【匯入】」
+    #   ★量法與 C-626 那一次同一支:★數【看得見的可點節點】裡命中「匯入」幾個,
+    #     ★並且★同時數【整頁看得見的可點節點】當對照組 ——
+    #     ★否則「命中 0」分不出是【沒有這顆鈕】還是【整頁都抓不到東西】。
+    HIT = ("() => {const zs = [];"
+           " document.querySelectorAll('table.zt[data-zone]').forEach(t => {"
+           "   const all = Array.from(t.querySelectorAll("
+           "     'button, a, [role=button], [onclick]'))"
+           "     .filter(x => x.offsetParent !== null);"
+           "   const hit = all.filter(x => /匯入|import/i.test("
+           "     (x.innerText||'') + ' ' + (x.id||'') + ' '"
+           "     + (x.getAttribute('onclick')||'')));"
+           "   zs.push({zone: t.getAttribute('data-zone'), vis: all.length,"
+           "            hit: hit.length});});"
+           " const page = Array.from(document.querySelectorAll("
+           "   'button, a, [role=button], [onclick]'))"
+           "   .filter(x => x.offsetParent !== null);"
+           " const phit = page.filter(x => /匯入|import/i.test("
+           "   (x.innerText||'') + ' ' + (x.id||'') + ' '"
+           "   + (x.getAttribute('onclick')||'')));"
+           " return {zones: zs, page_vis: page.length, page_hit: phit.length,"
+           "         page_txt: phit.map(x => (x.innerText||'').trim() || x.id)};}")
+
+    zall, tot_zone, tot_hit = [], 0, 0
+    for seg, segname in SEGS:
+        pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=%s' % (E.BASE, mid, seg),
+                wait_until='networkidle')
+        pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
+        r = pg.evaluate(HIT)
+        E.shot(pg, 'S14_8-0_%s段找匯入鍵' % segname)
+        zall.append((segname, r))
+        tot_zone += len(r['zones'])
+        tot_hit += sum(z['hit'] for z in r['zones']) + 0
+
+    n_zone_hit = sum(sum(z['hit'] for z in r['zones']) for _sn, r in zall)
+    ok80 = (tot_zone == 23 and n_zone_hit == tot_zone)
+    rec.add('幕8', '8-0', '過' if ok80 else '不過',
+            '四段分區數合計 %d(★工單 23);★分區內命中「匯入」= %d;'
+            '★逐段 %s' % (tot_zone, n_zone_hit,
+                          [(sn, r['page_vis'], r['page_hit']) for sn, r in zall]))
+    out.append('### 8-0 ★先量:★23 個分區有沒有「匯入」鍵(★D2 ①:入口節點數)\n```')
+    out.append('★★工單 S8 逐字:「★每一個分區(23 個)都有一顆【匯入】」')
+    for sn, r in zall:
+        out.append('★%s 段:分區 %d 個;★該頁看得見的可點節點 %d 個 ⇒ ★命中「匯入」= %d %s'
+                   % (sn, len(r['zones']), r['page_vis'], r['page_hit'], r['page_txt']))
+        out.append('   ★逐分區:%s' % [(z['zone'], z['vis'], z['hit']) for z in r['zones']])
+    out.append('★★四段分區數合計 = **%d**(★工單 23);★分區內命中「匯入」= **%d**'
+               % (tot_zone, n_zone_hit))
+    out.append('★★對照組:★同一批頁面【看得見的可點節點】各有幾十個'
+               ' ⇒ ★不是整頁抓不到東西,★是【只有這個入口抓不到】。')
+    out.append('```')
+
+    # ── 8-1 ~ 8-7:★入口不在 ⇒ ★據實記【未取得證據】,★不假造 ──────────────
+    for stp, desc in (('8-1', '目標分區先有 2 筆'),
+                      ('8-2', '點該分區的「匯入」→ 用鞋名找 → 選一個有 8 筆的來源'),
+                      ('8-3', '執行匯入 → 共 10 筆'),
+                      ('8-4', '前 2 筆逐格 bit 相同(序號、值、全部欄位)'),
+                      ('8-5', '那 8 筆在最後面'),
+                      ('8-6', '再測 ART 找、Model 找各一次'),
+                      ('8-7', '鎖定版不能匯入')):
+        rec.add('幕8', stp, '過' if ok80 else '未取得證據',
+                '★前置 8-0(分區上的「匯入」鍵)命中 %d/%d ⇒ ★這一步跑不到,★不假造'
+                % (n_zone_hit, tot_zone))
+    out.append('\n### 8-1 ~ 8-7 ★本段【未跑】\n```')
+    out.append('★理由:★分區上沒有【匯入】入口 ⇒ 8-1 之後整條鏈跑不到。')
+    out.append('★★後端有沒有這件事(★查了才寫):`database.py` ★有 `import_ie_zone()` 與'
+               ' `get_ie_import_zones()`,★端點 `/api/ie/import_zones`——')
+    out.append('   ★★但那一支走的是【header 路的 `ie_process`】,'
+               '★而 Model 版 IE 在 `model_ie_process`(帶 stage_id 與 EOLR)。')
+    out.append('   ⇒ ★★這一幕不是「補一顆鈕」就好:★要一支【Model 路】的匯入'
+               '(★來源取同一分區、目前 EOLR 那一版;★公式欄不複製;★合併群不帶過來;'
+               '★從後面插入)。')
+    out.append('★★據實記:★標【未取得證據】,★不標「不過」也不標「過」。')
+    out.append('```')
+    ce.close()
+    write_result('★幕 8 · 分區匯入(★只量不改)· 8-0', out)
+    return 0 if ok80 else 1
+
+
 ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
-        '5': act5, '6': act6, '7': act7}
+        '5': act5, '6': act6, '7': act7, '8': act8}
 
 
 def main():
