@@ -3081,10 +3081,16 @@ def act24(br, rec):
     return s14_k8d.act24(br, rec)
 
 
+def act25(br, rec):
+    """★角色 editor · K8 第五段前半(E-12/E-13/E-14)—— ★實作在 `s14_k8e.py`。"""
+    import s14_k8e
+    return s14_k8e.act25(br, rec)
+
+
 ACTS = {'1': act1, '2': act2, '3': act3, '4': act4,
         '5': act5, '6': act6, '7': act7, '8': act8, '9': act9,
         '16': act16, '17': act17, '18': act18, '19': act19, '20': act20,
-        '21': act21, '22': act22, '23': act23, '24': act24}
+        '21': act21, '22': act22, '23': act23, '24': act24, '25': act25}
 
 
 def main():
