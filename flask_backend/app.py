@@ -2841,6 +2841,35 @@ def _stage_arg(src=None):
     return n if n > 0 else None
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# ★★C-640(S14 角色 viewer,Jim 2026-08-18 逐字:「viewer 登入 → ★只能看,★不得帶出資料;
+#   ★★只看得到鎖定版」)
+#   ★實得(C-639,真畫面):viewer 開 /ie-edit 看到的是 ['唯讀甲','唯讀乙','唯讀丙','★草稿丁']
+#     —— ★那是【最新那一版(草稿)】,★而鎖定版只有前三道 ⇒ ★他看到了不該看到的版本。
+#   ★★header 路早就是這樣做的(`get_ie_stages(header_id, locked_only=_ie_locked_only())`)——
+#     ★這裡是把【同一條規則】補到 model 路,★不是新規則(D-42 單一表述:一條規則一份實作)。
+#   ★★後端擋,★不是前端藏:★直打 `/api/model/<id>/ie?stage_id=<草稿>` 一樣要被擋(D2 ②)。
+# ══════════════════════════════════════════════════════════════════════════════
+def _model_locked_stage(model_id, eolr):
+    """★唯讀帳號在這個 Model／這個 EOLR 上【看得到的那一版】= 通過(鎖定)版;沒有回 None。"""
+    sid = None
+    try:
+        if eolr is not None:
+            sid = db.model_stage_approved_id(model_id, eolr)
+    except Exception:
+        sid = None
+    if sid is None:
+        # ★沒有指定 EOLR(或那個 EOLR 沒有通過版)→ 退回這個 Model 的通過版(任一版)
+        try:
+            for st in db.get_model_ie_stages(model_id):
+                if st.get('is_approved'):
+                    sid = st['id']
+                    break
+        except Exception:
+            sid = None
+    return sid
+
+
 @app.route('/api/model/<int:model_id>/ie_stages', methods=['GET', 'POST'])
 def api_model_ie_stages(model_id):
     """★G2-4：Model 路的**版本清單／另存新檔**（對應 header 路的 `/api/ie/<id>/stages`）。
@@ -2879,6 +2908,15 @@ def api_model_ie_stages(model_id):
                 act = s['id']; break
         if act is None and stages:
             act = max(s['id'] for s in stages)
+        # ★★C-640:★唯讀帳號【只看得到鎖定版】—— ★連「有哪些版本」都只給他那一版。
+        #   ★本函式原本的註解寫「看＝誰都能看(唯讀帳號要看得到有哪些版本才知道自己在看哪一版)」;
+        #   ★★Jim 2026-08-18 逐字把它推翻了:「viewer ★只看得到鎖定版」⇒ ★以工單為準。
+        #   ★而且這一條 header 路早就這樣做(`get_ie_stages(..., locked_only=)`)——
+        #   ★兩條路做法不一樣本身就是缺陷。
+        if _ie_locked_only():
+            _lk = _model_locked_stage(model_id, _e)
+            stages = [s for s in stages if _lk and int(s['id']) == int(_lk)]
+            act = _lk
         return jsonify({'ok': True, 'stages': stages, 'active_stage_id': act,
                         'approved_stage_id': _appr,
                         'approved_by_eolr': db.model_stage_approved_all(model_id)})
@@ -2903,7 +2941,19 @@ def api_model_ie_sheet(model_id):
     """
     eolr = request.args.get('eolr', 60)
     seg = request.args.get('segment', 'cutting')
-    out = db.get_model_ie_sheet(model_id, eolr, seg, stage_id=_stage_arg())
+    _sid = _stage_arg()
+    # ★★C-640:★唯讀帳號只看得到鎖定版 —— ★①【指名要別版】直接擋(403,不是安靜地換一版:
+    #   ★安靜地換會讓「我看到的就是我要的那一版」這句話不成立);★② 沒指名 → 釘在鎖定版。
+    if _ie_locked_only():
+        _lk = _model_locked_stage(model_id, eolr)
+        if _lk is None:
+            return jsonify({'ok': False,
+                            'error': '這個型體還沒有鎖定版；唯讀帳號只看得到鎖定版'}), 403
+        if _sid and int(_sid) != int(_lk):
+            return jsonify({'ok': False,
+                            'error': '唯讀帳號只看得到鎖定版'}), 403
+        _sid = _lk
+    out = db.get_model_ie_sheet(model_id, eolr, seg, stage_id=_sid)
     # ★★C-057（2026-08-15，G-27）：回應帶 `can_edit` —— **後端說了算，版面不自己判**。
     #
     #   2026-08-14 七幕 1-7 實得：editor 打開一個**沒有分派給自己**的 Model 的編輯頁，

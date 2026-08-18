@@ -227,18 +227,48 @@ def act17(br, rec):
         "() => Array.from(document.querySelectorAll('#stage-sel option'))"
         ".map(o => (o.textContent||'').trim())")
     _shot_el(pv, 'table.zt[data-zone="%s"]' % ZONE, 'S14_V-4_viewer看到的是鎖定版')
-    base_ok = (n_stage_after > n_stage_before and draft_name in draft_vals)
-    ok_v4 = (base_ok and v_vals == locked_vals and draft_name not in v_vals
+    # ★★【鎖定版是哪一版】要從 DB 問,★不能假設是 editor 一開始那一版:
+    #   ★實得(本輪):editor 送審的是【初版】,★而 manager 的畫面預設停在【最新那一版】
+    #   ⇒ ★他按通過的是【草稿版】。★那是 K9(manager 只看到送審的那一版)那一段的事,
+    #   ★★這一段【照 DB 上真的鎖定的那一版】比,★不自己假設(否則量到的是我的假設,不是系統)。
+    lk = E.qdb('SELECT stage_id FROM model_ie_stage_approved WHERE model_id=? AND eolr=?',
+               (MID, 120))
+    lk_sid = lk[0][0] if lk else None
+    other = E.qdb('SELECT id, stage_name FROM model_ie_stage WHERE model_id=? AND id<>? '
+                  'ORDER BY id', (MID, lk_sid or -1))
+    other_sid = other[0][0] if other else None
+
+    def _names(sid):
+        return [r[0] for r in E.qdb(
+            "SELECT COALESCE(process_name,'') FROM model_ie_process "
+            'WHERE model_id=? AND stage_id=? AND segment=? AND zone=? ORDER BY seq',
+            (MID, sid, ZS, ZONE)) if r[0]]
+
+    lk_names = _names(lk_sid) if lk_sid else []
+    other_names = _names(other_sid) if other_sid else []
+    # ★★API 層(D2 ②):★繞過畫面【指名要那個沒鎖定的版本】—— ★viewer 要被擋、★editor 不該被擋
+    _path = ('/api/model/%s/ie?eolr=120&segment=%s&stage_id=%s' % (MID, ZS, other_sid))
+    st_v_other, _jv = E.api_as('viewer', 'GET', _path) if other_sid else (None, None)
+    st_e_other, _je = E.api_as('editor', 'GET', _path) if other_sid else (None, None)
+    # ★基準(D4):★同一輪真的有【兩版而且內容不一樣】,★否則「只看得到鎖定版」是恆綠
+    base_ok = (lk_sid is not None and other_sid is not None
+               and lk_names and other_names and lk_names != other_names)
+    ok_v4 = (base_ok and v_vals == lk_names and len(v_stage_opts) == 1
+             and st_v_other in (403, 405, 409) and st_e_other == 200
              and n_appr >= 1)
     rec.add('角色viewer', 'V-4', '過' if ok_v4 else ('不過' if base_ok else '未取得證據'),
-            '★基準:版本數 %d → %d、草稿版裡有「%s」= %s(★基準不成立就不是綠也不是紅);'
-            '★viewer 看到的工序 %s;★鎖定版 %s ⇒ 逐格相同 = %s;'
-            '★草稿那一道「%s」出現在 viewer 畫面上 = %s(要 False);'
-            '★版本下拉選項:viewer %s / 對照組 editor %s(★看得見 = %s);通過版筆數 %d'
-            % (n_stage_before, n_stage_after, draft_name, draft_name in draft_vals,
-               v_vals, locked_vals, v_vals == locked_vals,
-               draft_name, draft_name in v_vals,
-               v_stage_opts, ed_stage_opts, ed_stage_vis, n_appr))
+            '★基準:版本 %d → %d;★鎖定版 stage_id=%s 的工序 %s;'
+            '★另一版 stage_id=%s 的工序 %s ⇒ 兩版不一樣 = %s;'
+            '★① 畫面:viewer 看到 %s ⇒ ★= 鎖定版 = %s;'
+            '★版本下拉選項:viewer %s(要 1 個)/ 對照組 editor %s;'
+            '★② API:viewer 指名【沒鎖定的那一版】→ %s(要 403/405/409);'
+            '★對照組 editor 同一支 → %s(要 200 ⇒ 不是「大家都被擋」);'
+            '★③ 通過版筆數 %d(★基準不是 0)'
+            % (n_stage_before, n_stage_after, lk_sid, lk_names,
+               other_sid, other_names, lk_names != other_names,
+               v_vals, v_vals == lk_names,
+               v_stage_opts, ed_stage_opts,
+               st_v_other, st_e_other, n_appr))
 
     # ── V-5 ★改不動(★三層 + 對照組) ─────────────────────────────────────────
     v_editable = pv.evaluate(
@@ -279,12 +309,15 @@ def act17(br, rec):
     out.append('★③ ★該擋的有沒有擋(★三層都驗,★而且都有對照組)')
     out.append('   ★不得帶出資料:畫面 %d 顆(對照組 manager %d 顆)/ API %s / DB 指紋相同 %s'
                % (n_export, mgr_export, st_exp, fp_pre == fp_post))
-    out.append('   ★只看得到鎖定版(★基準:同一輪真的有一版沒鎖定的草稿,版本數 %d → %d):'
+    out.append('   ★只看得到鎖定版(★基準:兩版而且內容不一樣,版本數 %d → %d):'
                % (n_stage_before, n_stage_after))
-    out.append('      viewer 看到 %s;鎖定版 %s ⇒ 相同 %s;草稿那一道「%s」出現 = %s(要 False)'
-               % (v_vals, locked_vals, v_vals == locked_vals, draft_name,
-                  draft_name in v_vals))
-    out.append('      版本下拉選項:viewer %s / editor %s' % (v_stage_opts, ed_stage_opts))
+    out.append('      ★鎖定版 stage_id=%s 的工序 %s;★另一版 stage_id=%s 的工序 %s'
+               % (lk_sid, lk_names, other_sid, other_names))
+    out.append('      viewer 看到 %s ⇒ ★= 鎖定版 = %s' % (v_vals, v_vals == lk_names))
+    out.append('      版本下拉選項:viewer %s(要只有鎖定版那一個)/ editor %s'
+               % (v_stage_opts, ed_stage_opts))
+    out.append('      ★API 層:viewer 指名【沒鎖定的那一版】(stage_id=%s)→ %s;'
+               '★對照組 editor → %s' % (other_sid, st_v_other, st_e_other))
     out.append('   ★改不動:可改格 %d(對照組 editor %d)/ PUT ie_row %s / DB 指紋相同 %s'
                % (v_editable, ed_editable, st_put, fp2_pre == fp2_post))
     out.append('★★viewer 判定 = %s' % ('過' if okall else '★未全過(見上面逐步)'))
