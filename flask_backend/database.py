@@ -6441,7 +6441,31 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                     # ★欄位規格隨分區走（C-007b）：畫面照這個畫，**不得硬編欄數**。
                     #   分區決定欄，不是版面決定欄。
                     'zone_type': ztype,
-                    'cols': zcols,
+                    # ★★C-711（2026-08-20，N14）：**畫面欄清單不帶 post 欄群**。
+                    #   規格 `M1_IE/10_SPEC.md` §2-2 寫的是「結構 B ＝ **14 基本欄 ＋ post 欄群**」
+                    #   —— 兩件事，不是一份清單。而 `get_zone_cols()` 是**資料層**清單，
+                    #   裁斷機那 18 個 `post_*_std/_theory/_actual` 是 `model_ie_process` 上的真欄，
+                    #   資料層要它們（`_stage_cells()` L4437、`_extra_keys` 下面那一段都靠它取值）
+                    #   ∴ **不動 `zcols` 本身**，只在送去畫面的這一格濾掉。
+                    # ★為什麼是缺陷不是風格：畫面畫 post 欄群走的是 `post_fields`（另一條路），
+                    #   `cols` 裡那 18 個 key **沒有 `COL_META`** → 被 `if(!m) return;` 靜默丟掉，
+                    #   而 `ie_model_edit.html` L1186
+                    #   `total = SEQ_COL_COUNT + cols.length + posts.length*POST_SUB.length`
+                    #   **把它們算了兩次**（一次在 `cols.length`、一次在 post 群），只畫得出一次。
+                    #   ⇒ 分區標題列 `colspan` 多 18。
+                    # ★D1 真畫面實得（C-710，站 5140、editor 真登入、真 DOM）：
+                    #   裁斷機 `tr.zone-h` 48 / `tr.hdr1` 48 / `tr.hdr2` **30** / tbody 30；
+                    #   分區小計「理論人數」離它該對齊的欄 **1,780px**、「實際人數」**1,758px**；
+                    #   ★對照組同頁另外 8 個分區差全部 **0**（`get_zone_cols` 帶 post_ 的**只有裁斷機**）。
+                    # ★`post::` 一併濾：`_stage_cells()` L4437 對同一份清單已經是這樣處理的，
+                    #   兩個消費者對同一個來源用同一條界線，不是各自加防呆。
+                    # ★`None` 原樣送出去，**不轉成 `[]`**：`get_zone_cols()` 對未知分區
+                    #   是 fail-loud 回 `None`（規格 1-2-d），把它變成空清單就等於把
+                    #   「這一區我不認得」偷偷改寫成「這一區沒有欄」—— 那正是 1-2-d 要防的。
+                    'cols': (None if zcols is None else
+                             [k for k in zcols
+                              if not (str(k).startswith('post_')
+                                      or str(k).startswith('post::'))]),
                     # ★★PR-125：清單以**動態長表**為準（可 7、8 組），沒有才退回靜態六組。
                     #   `op_id` 一併帶出來 —— 存檔口要靠它寫 `model_ie_post_value`，
                     #   前端才不必自己去猜「這一組對應庫裡哪一列」。
