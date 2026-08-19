@@ -22,7 +22,7 @@ import sim7_env as E
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
-XLSX = r'D:\smartpn-datacenter\DC\M1_IE\IE規格書_Jim版.xlsx'
+XLSX = r'D:\smartpn-datacenter\DC\1_規格\IE規格書_Jim版.xlsx'
 # ★★C-612（D6，★本 session 第三次量測工具自己壞掉）：
 #   ★原本寫 ROW=13 —— ★而 `針車!R13` 是【分區合計】那一列，★不是欄名列；
 #   ★R13C10 實得是 `None` ⇒ ★改的是一個空格 ⇒ ★畫面當然不會變

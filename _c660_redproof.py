@@ -13,7 +13,7 @@ import io, re, sys, hashlib, importlib.util, types
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 DBPY = r'D:\smartpn-mp-model-wt\flask_backend\database.py'
-XLSX = r'D:\smartpn-datacenter\DC\M1_IE\IE規格書_Jim版.xlsx'
+XLSX = r'D:\smartpn-datacenter\DC\1_規格\IE規格書_Jim版.xlsx'
 SRC0 = io.open(DBPY, encoding='utf-8', newline='').read()
 SHA0 = hashlib.sha256(SRC0.encode('utf-8')).hexdigest()
 print('★被測物 sha256(跑之前) =', SHA0)

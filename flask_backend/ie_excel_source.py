@@ -27,7 +27,7 @@ import threading
 
 # ★來源檔:預設走 DC(資訊中心)那一份;★允許用環境變數換路徑(129 現場的路徑不同)。
 XLSX = os.environ.get('ATLAS_IE_SPEC_XLSX',
-                      r'D:\smartpn-datacenter\DC\M1_IE\IE規格書_Jim版.xlsx')
+                      r'D:\smartpn-datacenter\DC\1_規格\IE規格書_Jim版.xlsx')
 SHEETS = ('裁斷', '針車', '成型', 'STF')
 SEG = {'裁斷': 'cutting', '針車': 'stitching', '成型': 'assembly', 'STF': 'stf'}
 

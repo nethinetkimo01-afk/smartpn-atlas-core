@@ -33,7 +33,7 @@ PW = 'sim2026'
 # ★DC = 會同步回 Google Drive 的資訊中心（folder id 1ojm-Y4eDJ78zZ8SXBykB2183Z5H3yNcm）。
 #   寫在 DC 之外 = 中樞讀不到 = 對下一棒不存在（ORDERS_20260814_1900）。
 DC = r'D:\smartpn-datacenter\DC'
-ORD = os.path.join(DC, '_ORDERS')
+ORD = os.path.join(DC, '3_過程', '劇本證據')
 # ★2026-08-15(ORDERS_20260815_0900 S4):截圖與逐列檔一律帶【當輪日期】。
 #   上一輪寫死 shots_20260814 / SIM7_rows.json —— 這一輪只要跑一次
 #   就會把 08-14 的證據【就地覆蓋】,而且是靜默的。

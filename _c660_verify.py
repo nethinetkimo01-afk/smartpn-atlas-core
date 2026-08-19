@@ -10,7 +10,7 @@ r"""C-660 · 裁定 6「電腦針車 IF ★照規格書作業」——★純函�
 import io, os, re, sys, importlib.util
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
-XLSX = r'D:\smartpn-datacenter\DC\M1_IE\IE規格書_Jim版.xlsx'
+XLSX = r'D:\smartpn-datacenter\DC\1_規格\IE規格書_Jim版.xlsx'
 DBPY = r'D:\smartpn-mp-model-wt\flask_backend\database.py'
 
 # ── 載入被測物(★只取兩支純函式,不起 server)────────────────────────────
