@@ -23,7 +23,10 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FB = os.path.join(ROOT, 'flask_backend')
-PORT = int(os.environ.get('SIM7_PORT', '5140'))
+# ★★C-684(Jim 2026-08-19 13:4x N-2):★量測用的臨時站改從 **5141** 起。
+#   ★5140 讓給【常駐測試站】(`station.py`)—— ★那是 Jim 手上那個網址,★要一直開著。
+#   ★兩邊共用一個埠的話:`start_server()` 遇到埠被佔是 fail-loud ⇒ ★每一次量測都會被常駐站擋死。
+PORT = int(os.environ.get('SIM7_PORT', '5141'))
 BASE = 'http://127.0.0.1:%d' % PORT
 DB = os.path.join(tempfile.gettempdir(), 'sim7_%d.db' % PORT)
 PW = 'sim2026'
