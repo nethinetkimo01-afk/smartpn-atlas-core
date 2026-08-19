@@ -11,6 +11,7 @@ r"""SIM 七幕 · S1 環境 + 共用工具（ORDERS_20260814_1800）。
 import http.cookiejar
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -101,7 +102,31 @@ def wait_health(t=90):
     return False
 
 
+def _port_busy(port=None):
+    """★埠上有沒有人在聽（★不問它是誰，只問綁不綁得上）。"""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.settimeout(1.0)
+        return s.connect_ex(('127.0.0.1', int(port or PORT))) == 0
+    finally:
+        s.close()
+
+
 def start_server():
+    # ★★C-662（2026-08-19）：★開跑前先問埠——★D6「量測工具自己壞掉」的第一名。
+    #   ★★實得（★這一輪花了四跑才釘到）：埠 5140 上有一支 **05:26:28** 啟動的殘留 server，
+    #   ★而 `flask_backend/database.py` 是 **06:23** 才改的 ⇒ ★★每一輪都再 spawn 一支新的，
+    #     ★而 `wait_health()` 只問「/api/health 回不回 200」—— ★那支舊的會回，
+    #     ⇒ ★★測的是【改動前的後端】，★而畫面看起來完全正常（★這正是 D6 要治的形狀）。
+    #   ★★★它比「跑不起來」危險：★它會給你一份【綿的】或【紅的】報告，
+    #     ★而那份報告量的不是你剛改的那份碼。
+    #   ★修法：★開跑前埠已被佔 ⇒ ★★fail-loud（★不静默沿用）；
+    #     ★啟完再確認 child 還活著（★綁不上的話 child 會馬上死）。
+    if _port_busy():
+        raise SystemExit(
+            '★★埠 %d 已經有人在聽 ⇒ ★不啟新 server（靜默沿用舊的 = 量錯東西）。'
+            '★先殺掉它：Get-NetTCPConnection -LocalPort %d -State Listen '
+            '| %% { Stop-Process -Id $_.OwningProcess -Force }' % (PORT, PORT))
     # ★ATLAS_ALLOW_FAULT_INJECT=1：第七幕 7-5「存檔中途斷線」要用的故障注入開關。
     #   app.py L2929-2931 逐字：`fault_at` 只在測試模式下才讀，正式現場不設此變數。
     env = dict(os.environ, ATLAS_DB=DB, ATLAS_PORT=str(PORT),
@@ -110,6 +135,18 @@ def start_server():
     log = open(os.path.join(tempfile.gettempdir(), 'sim7_server_%d.log' % PORT), 'w')
     p = subprocess.Popen([sys.executable, '-u', 'serve.py'], cwd=FB, env=env,
                          stdout=log, stderr=subprocess.STDOUT)
+    # ★★C-662：★確認【我剛啟的這一支】真的活著 —— ★綁不上埠的話它會馬上死，
+    #   ★而 `wait_health()` 會被【別人的 server】答走 ⇒ ★結果看起來是綿的。
+    for _ in range(20):
+        if p.poll() is not None:
+            raise SystemExit(
+                '★★剛啟的 server 馬上就死了（rc=%s）⇒ ★不得繼續（繼續等於在量別人的 server）。'
+                '★log：%s' % (p.returncode,
+                                    os.path.join(tempfile.gettempdir(),
+                                                 'sim7_server_%d.log' % PORT)))
+        if _port_busy():
+            break
+        time.sleep(0.5)
     return p
 
 

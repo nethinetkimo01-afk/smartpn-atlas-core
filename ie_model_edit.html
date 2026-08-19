@@ -2316,6 +2316,26 @@ function recalc(){
   const div=(SHEET && SHEET.divisor) ? SHEET.divisor : 3600/EOLR;
   const zTh={}, zAc={}, zSec={};
   let segTh=0, segAc=0, segSec=0, hasAc=false;
+  // ★★C-662（2026-08-19，裁定 6 的【畫面】那一半 / 任務清單 N1b）：
+  //   ★【同一分區的下一列】只在這裡算一次（單一表述 D-42）——
+  //   ★口徑逐字同後端 `database.py::_ie_attach_next()`：
+  //     ★分組鍵 = 分區（跨分區不得互相當「下一列」）、★依 `seq` 排序、★沒有下一列 ⇒ null。
+  //   ★★包含【常駐空白新增列】（`data-newrow="1"`），★據實記理由：
+  //     工單逐字寫的是「同一分區的下一列 `tr[data-seq]`」，★沒排除新增列；
+  //     ★而它全空 ⇒ 0+0+0−0 = **0**，★與後端「沒有下一列 ⇒ 0」★同一個數；
+  //     ★使用者一在新增列打字 ⇒ 上一列【當場】跟著變，★存檔後與後端收斂到同一個值。
+  const NEXT_TR=(()=>{
+    const bk={}, mp=new Map();
+    document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
+      (bk[tr.dataset.zone]=bk[tr.dataset.zone]||[]).push(tr);
+    });
+    Object.keys(bk).forEach(z=>{
+      const rs=bk[z].slice().sort((x,y)=>
+        (parseFloat(x.dataset.seq)||0)-(parseFloat(y.dataset.seq)||0));
+      rs.forEach((tr,i)=>mp.set(tr, (i+1<rs.length)? rs[i+1] : null));
+    });
+    return mp;
+  })();
   document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
     const z=tr.dataset.zone;
     const q=sel=>tr.querySelector(sel);
@@ -2404,7 +2424,26 @@ function recalc(){
       const man=num(q('input.s-manual_time'));
       const tot=(bob!==null&&clp!==null&&mct!==null)? (bob+clp+mct) : null;
       const eff=(tot!==null&&tot!==0)? (3600/tot) : null;
-      const ntCalc=(tot!==null&&man!==null&&tot>man)? (tot-man) : null;
+      // ★★C-662（2026-08-19，Jim ★裁定 6「電腦針車 IF ★照規格書作業」）：
+      //   ★本行先前只寫了 TRUE 分支，FALSE 仍是 C-310 的 `null`。
+      //   ★★C-661 實得（D1 真畫面）：後端 `get_model_ie_sheet()` 回 `normal_time_calc = -4.0`，
+      //     ★而畫面上標時/理論人數都是「—」 ⇒ ★★裁定 6 在畫面上沒落地。
+      //     ★★這就是 D-42「同一個值兩份實作」——本檔 L2447 自己記過同型（C-051）。
+      //   ★規格書逐字（`IE規格書_Jim版.xlsx` 分頁「針車」G32 儲存格原字串）：
+      //     `=IF((C32+E32+F32)>D32,(C32+E32+F32)-D32,(C33+D33+E33)-F33)`
+      //     C＝換線芯  D＝手工时间  E＝换夹板  F＝机器时间
+      //   ⇒ ★FALSE ＝【下一列】的（換線芯＋手工＋換夾板）−【下一列】的機器時間。
+      //   ★★空白格＝0（★Excel 自己的語意，★不是我補的防呆）：沒有下一列、
+      //     或下一列那幾格沒填 ⇒ 那幾格當 0；★全空 ⇒ **0**。
+      //   ★★上方【本列四項缺一即 null】的既有守衛（`tot`/`man`）★一個位元未動 ——
+      //     ★裁定 6 管的是【那條 IF】，★不是【本列缺值時怎麼辦】（C7：一份工單只跨一段）。
+      //   ★★據實記：走 FALSE 會算出【負數】（−4）、分區最後一列算出【0】——
+      //     ★那是規格書算出來的，★不夠 max(0,…)、★不補防呆（與後端逐字同口徑）。
+      const nxTr=NEXT_TR.get(tr)||null;
+      const nxNum=sel=>{ const v=num(nxTr?nxTr.querySelector(sel):null); return v===null?0:v; };
+      const ntFalse=nxNum('input.s-bobbin_change_time')+nxNum('input.s-manual_time')
+                   +nxNum('input.s-clamp_change_time')-nxNum('input.s-machine_time');
+      const ntCalc=(tot!==null&&man!==null)? ((tot>man)? (tot-man) : ntFalse) : null;
       const put=(sel,v,cc)=>putVal(q(sel), v, z, cc);
       // ★★C-320:★不再往 `d-bobbin_change_time` 寫值 —— ★那一格現在是【手填】(`s-`),
       //   ★寫回去會把使用者剛打的數字蓋掉,★而且是安靜的(D-25 第一原則)。

@@ -32,6 +32,9 @@ import sim7_env as E
 import sim7_act2 as A2
 from s14_roles import _shot_el
 
+# ★★截圖檔名一律【只寫狀態,不寫結論】(C-658 記過的坑:★檔名是【拍之前就先寫好的結論】,
+#   ★而實得正好相反)—— ★結論寫在 rec/SESSION,★不寫在檔名上。
+
 ZONE = '電腦針車'
 EOLR = 120                      # ★除數 = 3600/120 = 30
 
@@ -48,7 +51,13 @@ C_MAN, C_CLAMP, C_MACH = 's-manual_time', 's-clamp_change_time', 's-machine_time
 #   ★常駐空白新增列(isNew)沒有 `normal_time_calc` ⇒ 正常時間被畫成【手填源頭欄 `nt`】;
 #   ★而【存過的列】有 calc ⇒ 畫成【衍生欄 `nt-out`】(★與 `st-out`/`th-out` 同族)。
 #   ⇒ ★候選 class 依序試:先 `nt-out`(衍生)、再 `nt`(源頭)。
-C_NT = ('nt-out', 'nt')
+# ★★D6 第三次工具先驗（C-662，★據實記）：★候選 class 少列了【真正那一個】。
+#   ★實查 `ie_model_edit.html` L790 `DER_CLASS = {standard_time:'st-out',
+#     production_target:'tg-out', theory_operators:'th-out'}` —— ★裡面 **沒有** `normal_time`；
+#   ★L1017 逐字 `derInput(DER_CLASS[c]||('d-'+c), ...)` ⇒ ★衜生的正常時間那一格
+#   ★class 是 **`d-normal_time`**，★不是 `nt-out`（`nt-out` 根本不存在）。
+#   ⇒ ★舊候選 `('nt-out','nt')` 對【存過的列】★一定讀不到 ⇒ ★錯的是量法。
+C_NT = ('d-normal_time', 'nt-out', 'nt')
 C_AP, C_ST, C_TH = 'ap', ('st-out', 'st'), ('th-out', 'th')
 
 # ★第一列:機器側 4+8+76 = 88 ≤ 手工 200 ⇒ ★走 FALSE 分支
@@ -137,7 +146,7 @@ def act33(br, rec):
     r_one = _read(pg)
     nt_only = _cell(r_one, 1, C_NT)
     _shot_el(pg, 'table.zt[data-zone="%s"]' % ZONE,
-             'S14_C660_1_只有第一列_正常時間0')
+             'S14_C660_1_只有第一列_存檔後')
     notes.append('★D4 基準② ★只有第一列(沒有下一列)⇒ 正常時間 = **%s**'
                  '(★規格書指到空白的「分區合計」列 ⇒ 0+0+0−0);打不進去的欄 %s;存檔訊息「%s」'
                  % (nt_only, bad1 or '無', msg1))
@@ -155,8 +164,34 @@ def act33(br, rec):
     th1 = _cell(r_two, 1, C_TH)
     th2 = _cell(r_two, 2, C_TH)
     _shot_el(pg, 'table.zt[data-zone="%s"]' % ZONE,
-             'S14_C660_2_兩列_第一列變負4_第二列28')
+             'S14_C660_2_兩列_存檔後')
     print('★DOM 逐格(第一列)= %s' % (r_two[0] if r_two else None))
+    print('★DOM 逐格(第二列)= %s' % (r_two[1] if r_two and len(r_two) > 1 else None))
+    # ★★C-662 ②：★先確認【頁面拿到的 payload】是不是同一支
+    #   `get_model_ie_sheet` 的輸出（★這一條沒查完★不要假設）。
+    probe = pg.evaluate("""() => {
+      const S = (typeof SHEET === 'undefined') ? null : SHEET;   // ★let 不挂 window
+      const zs = (S && S.zones) || [];
+      const z = zs.find(x => x.zone === '電腦針車');
+      if (!z) return {found:false, zones: zs.map(x=>x.zone)};
+      return {found:true, std_source: z.std_source,
+              model_id: (typeof MODEL_ID==='undefined')?null:MODEL_ID,
+              seg: (typeof SEG==='undefined')?null:SEG,
+              eolr: (typeof EOLR==='undefined')?null:EOLR,
+              url_stage: (typeof STAGE_ID==='undefined')?null:STAGE_ID,
+              sheet_stage: S.stage_id,
+              rows: (z.rows||[]).map(r => ({seq:r.seq, ntc:r.normal_time_calc,
+                                            bob:r.bobbin_change_time, man:r.manual_time,
+                                            clp:r.clamp_change_time, mch:r.machine_time}))};
+    }""")
+    print('★★C-662 payload probe = %s' % (probe,))
+    import sqlite3 as _sq
+    _c = _sq.connect(E.DB); _c.row_factory = _sq.Row
+    print('★★C-662 DB probe = %s' % ([dict(x) for x in _c.execute(
+        'SELECT id,model_id,stage_id,eolr,segment,zone,seq,bobbin_change_time,manual_time,'
+        'clamp_change_time,machine_time,normal_time FROM model_ie_process '
+        "WHERE segment='stitching' ORDER BY model_id,zone,seq").fetchall()],))
+    _c.close()
 
     # ★期望值:★照規格書算,★不是照系統回什麼
     want_nt1 = V_BOB + V_MAN + V_CLAMP - V_MACH                          # −4
@@ -189,7 +224,7 @@ def act33(br, rec):
     nt1_red = _cell(r_red, 1, C_NT)
     want_red = V_BOB + 160 + V_CLAMP - V_MACH                            # 96
     _shot_el(pg, 'table.zt[data-zone="%s"]' % ZONE,
-             'S14_C660_3_紅向_下一列手工160_第一列變96')
+             'S14_C660_3_紅向_下一列手工打成160後')
     ok6 = (hit_red and A2.close(nt1_red, want_red) and not A2.close(nt1_red, want_nt1))
     notes.append('★★D3 紅向⑥ ★真打【第二列】手工时间 60 → 160 ⇒ ★第一列 **%s → %s**'
                  '(規格書 %s)⇒ ★原判準 −4 ★不再成立 = 翻紅 %s'
