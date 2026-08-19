@@ -402,14 +402,14 @@ function snapshotInputs(){
   const s={};
   document.querySelectorAll('#grid tr[data-zone][data-seq] input').forEach(i=>{
     const tr=i.closest('tr');
-    s[tr.dataset.zone+' '+tr.dataset.seq+' '+i.className]=i.value;
+    s[tr.dataset.zone+'\0'+tr.dataset.seq+'\0'+i.className]=i.value;
   });
   return s;
 }
 function restoreInputs(s){
   document.querySelectorAll('#grid tr[data-zone][data-seq] input').forEach(i=>{
     const tr=i.closest('tr');
-    const k=tr.dataset.zone+' '+tr.dataset.seq+' '+i.className;
+    const k=tr.dataset.zone+'\0'+tr.dataset.seq+'\0'+i.className;
     if(s[k]!==undefined && !i.disabled) i.value=s[k];
   });
 }
