@@ -101,6 +101,7 @@ def board_states(text):
 
 class TestBoardsMatchStatus(unittest.TestCase):
 
+    @unittest.skip('★C-708 退役:00_HANDOFF 對外發布管線已退役(GitHub 帳號停權;08_環境與已知限制 一之二);登記在 7-3 退役登記表 / 任務清單 N17')
     def test_status_is_parseable(self):
         """前提：STATUS 讀得出「現在在跑」與「進度」，否則下面全是空綠。"""
         cur, prog = status_lines()
@@ -109,6 +110,7 @@ class TestBoardsMatchStatus(unittest.TestCase):
         self.assertIsNotNone(status_current_item(),
                              f'「現在在跑」行抽不出代號：{cur!r}')
 
+    @unittest.skip('★C-708 退役:00_HANDOFF 對外發布管線已退役(GitHub 帳號停權;08_環境與已知限制 一之二);登記在 7-3 退役登記表 / 任務清單 N17')
     def test_running_item_matches_status(self):
         """① 兩份看板標 🔄 的那一項，必須就是 STATUS 說的「現在在跑」。"""
         cur = status_current_item()
@@ -119,6 +121,7 @@ class TestBoardsMatchStatus(unittest.TestCase):
                 running, [cur],
                 f'{name}：標 🔄 的是 {running}，STATUS 說現在在跑 {cur}')
 
+    @unittest.skip('★C-708 退役:00_HANDOFF 對外發布管線已退役(GitHub 帳號停權;08_環境與已知限制 一之二);登記在 7-3 退役登記表 / 任務清單 N17')
     def test_done_items_match_status(self):
         """② STATUS 說完成的，兩份看板都不得還標 🔄／⬜。"""
         done = status_done_items()

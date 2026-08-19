@@ -121,6 +121,7 @@ class TestIndexMatchesMirrored(unittest.TestCase):
                or u.endswith('/')]
         self.assertEqual(bad, [], f'這些是資料夾網址，會 404：{bad}')
 
+    @unittest.skip('★C-708 退役:00_HANDOFF 對外發布管線已退役(GitHub 帳號停權;08_環境與已知限制 一之二);登記在 7-3 退役登記表 / 任務清單 N17')
     def test_every_url_points_at_a_mirrored_file(self):
         """③ INDEX 列的每一條網址，都必須是真的上架的檔（否則新視窗拿到 404）。"""
         have = mirrored_names()
@@ -131,12 +132,14 @@ class TestIndexMatchesMirrored(unittest.TestCase):
                 bad.append(name)
         self.assertEqual(sorted(set(bad)), [], f'INDEX 列了沒上架的檔：{sorted(set(bad))}')
 
+    @unittest.skip('★C-708 退役:00_HANDOFF 對外發布管線已退役(GitHub 帳號停權;08_環境與已知限制 一之二);登記在 7-3 退役登記表 / 任務清單 N17')
     def test_every_mirrored_file_is_mentioned(self):
         """④ 反向：上架了卻沒在 INDEX 提到 ＝ 那份檔等於不存在。"""
         mentioned = index_named_files()
         missing = sorted(n for n in mirrored_names() if n not in mentioned)
         self.assertEqual(missing, [], f'這些檔上架了但 INDEX 沒提：{missing}')
 
+    @unittest.skip('★C-708 退役:00_HANDOFF 對外發布管線已退役(GitHub 帳號停權;08_環境與已知限制 一之二);登記在 7-3 退役登記表 / 任務清單 N17')
     def test_index_count_equals_datacenter_count(self):
         """⑤ ★Jim 2026-08-11 裁定二：**INDEX 提到的檔數 ＝ 資料中心實際檔數**，不等則紅。
 

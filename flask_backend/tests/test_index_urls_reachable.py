@@ -96,6 +96,7 @@ class TestIndexUrlsReachable(unittest.TestCase):
         cls.online = (st == 200)
         cls.probe_err = err or f'HTTP {st}'
 
+    @unittest.skip('★C-708 退役:00_HANDOFF 對外發布管線已退役(GitHub 帳號停權;08_環境與已知限制 一之二);登記在 7-3 退役登記表 / 任務清單 N17')
     def test_0_probe(self):
         """★網路探針：抓一個一定在的檔。它失敗 ＝ 環境問題，不是清單問題。"""
         self.assertTrue(self.online,

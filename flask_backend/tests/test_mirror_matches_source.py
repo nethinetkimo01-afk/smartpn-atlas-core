@@ -107,6 +107,7 @@ class TestMirrorMatchesSource(unittest.TestCase):
         cls.online = (st == 200)
         cls.err = err or f'HTTP {st}（遠端 sha={cls.sha_ref}）'
 
+    @unittest.skip('★C-708 退役:00_HANDOFF 對外發布管線已退役(GitHub 帳號停權;08_環境與已知限制 一之二);登記在 7-3 退役登記表 / 任務清單 N17')
     def test_0_probe(self):
         """★網路探針。它失敗＝環境問題，下面的紅不代表鏡像不同步。"""
         self.assertIsNotNone(self.sha_ref, 'git ls-remote 取不到 status repo 的 main sha')
