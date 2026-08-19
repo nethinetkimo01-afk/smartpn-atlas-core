@@ -189,7 +189,13 @@ def run(pg_mgr, br):
         eolrs.append(r.nth(i).get_attribute('data-eolr'))
         tds = [c.strip() for c in r.nth(i).locator('td').all_inner_texts()]
         eo_txt.append(tds[-4] if len(tds) >= 4 else '')     # 欄序：… | eolr | 三欄 MP
-    all_dash = bool(mps) and all(all(x == '—' for x in m) for m in mps)
+    # ★★Jim 2026-08-19 M-2 逐字：「★★只顯示審核通過版本的數字;★沒有審核版本的 → ★三欄空白」。
+    #   ★★本條判準【又改了一次】—— ★不是缺陷，是★判準過期（與 C-637 同型）：
+    #     ★舊斷言 `三欄 == '—'`，★而上面那段註解自己引的 S14 9-2 就寫著「★三欄★空白」
+    #     ⇒ ★註解與斷言互相矛盾，★先前是斷言贏。★現在照 Jim 逐字：★空白。
+    #   ★EOLR 欄★仍是「—」（★5-7／C-637 沒被推翻）：
+    #     ★「—」＝這一格沒有值，★空白＝這一版沒有被審過 —— ★兩件事不共用同一個符號。
+    all_dash = bool(mps) and all(all(x == '' for x in m) for m in mps)
     eo_dash = bool(eo_txt) and all(x == '—' for x in eo_txt)
     s = E.shot(pg, '1-3_新增Model_GD-M1')
     REC.add(ACT, '1-3', '過' if (n_rows == 1 and all_dash and eo_dash) else '不過',
@@ -197,7 +203,8 @@ def run(pg_mgr, br):
             'MP 三欄實得 %s' % (n_rows, eolrs, eo_txt, mps),
             '' if (n_rows == 1 and all_dash and eo_dash) else '系統錯',
             '%s；★BT-16／C-100「EOLR 版本由操作員存檔時選擇、系統不自動生成」'
-            '（★C-637 把 5-2 的「寫死兩列」換掉）／5-7「無值顯示—，絕不顯 0」' % s)
+            '（★C-637 把 5-2 的「寫死兩列」換掉）／5-7「無值顯示—，絕不顯 0」'
+            '／★C-679：MP 三欄改判「★空白」（Jim 2026-08-19 M-2 逐字）' % s)
 
     # ── 1-4 掛第一個 ART A-101 ─────────────────────────────────────────────
     n0, fp0 = ie_fingerprint()

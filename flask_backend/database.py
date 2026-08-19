@@ -2723,9 +2723,9 @@ def known_zone(segment, zone):
 #     ★F-169：欄名最終以 `IE_標準格式.csv` 的「欄位名(系統)」為準（`note`／`machine_type`），
 #       現行 schema 的 `remark`／`equipment_type` 是**過渡態**，收斂屬 Q4（F-168 已放回隊列）。
 ZONE_EXTRA_COLS = {
-    ('assembly',  '成型UV'):   ['note', 'eolr'],
-    ('assembly',  '成型主區'):  ['note', 'eolr'],
-    ('cutting',   'ATOM'):    ['note', 'process_name', 'machine_speed',
+    ('assembly',  '成型UV'):   ['eolr'],
+    ('assembly',  '成型主區'):  ['eolr'],
+    ('cutting',   'ATOM'):    ['process_name', 'machine_speed',
                                'machine_cut_time', 'allowance_pct',
                                'machine_type', 'eolr'],
     # ★★C-050 之四（2026-08-15，S3 第一趟實得）：**結構 C 的六個機器型分區補
@@ -2736,32 +2736,32 @@ ZONE_EXTRA_COLS = {
     #   ★`machine_type`（機器名稱，規格 2-3 #12）一併補齊：同一條「六區相同」。
     #     ★2026-08-10 Q1 當時把它列為「標準格式的裁斷段只有 ATOM 有設備種類」而不做；
     #       那是**標準格式的欄序表**沒列，不是規格 2-3 沒要求。以 DC 規格 2-3 為準（C-029①）。
-    ('cutting',   'EMMA'):    ['note', 'machine_speed', 'machine_cut_time',
+    ('cutting',   'EMMA'):    ['machine_speed', 'machine_cut_time',
                                'machine_type', 'eolr'],
-    ('cutting',   'Laser'):   ['note', 'machine_speed', 'machine_cut_time',
+    ('cutting',   'Laser'):   ['machine_speed', 'machine_cut_time',
                                'machine_type', 'eolr'],
-    ('cutting',   'YINGHUI'): ['note', 'machine_speed', 'machine_cut_time',
+    ('cutting',   'YINGHUI'): ['machine_speed', 'machine_cut_time',
                                'machine_type', 'eolr'],
-    ('cutting',   '移印'):     ['note', 'machine_speed', 'machine_cut_time',
+    ('cutting',   '移印'):     ['machine_speed', 'machine_cut_time',
                                'machine_type', 'eolr'],
     # ★★C-050 之四：**裁斷手工是結構 B**（規格 2-2「B 裁斷橫向：裁斷機、裁斷手工，14+post×3」）。
     #   實得：`缺欄 ['layers_per_cut','qty_per_pair','cut_per_hour','interlock_cut','allowance_pct']`
     #   ⇒ 五個源頭欄都不在畫面上 ⇒ **只能手填標時**，刀數公式整條走不到。
     #   ★與裁斷機補**同一組**（同結構就是同欄），不逐區各挑一份。
-    ('cutting',   '裁斷手工'):  ['note', 'layers_per_cut', 'qty_per_pair', 'cut_per_hour',
+    ('cutting',   '裁斷手工'):  ['layers_per_cut', 'qty_per_pair', 'cut_per_hour',
                                'interlock_cut', 'normal_time', 'allowance_pct',
                                'cut_machine_operators', 'eolr'],
-    ('cutting',   '裁斷機'):   ['note', 'normal_time', 'allowance_pct',
+    ('cutting',   '裁斷機'):   ['normal_time', 'allowance_pct',
                                'cut_machine_operators', 'eolr'],
-    ('cutting',   '轉印'):     ['note', 'machine_speed', 'machine_cut_time',
+    ('cutting',   '轉印'):     ['machine_speed', 'machine_cut_time',
                                'machine_type', 'eolr'],
-    ('stf',       '打粗'):     ['note', 'eolr'],
-    ('stf',       '水洗'):     ['note', 'eolr'],
-    ('stf',       '照射'):     ['note', 'eolr'],
-    ('stf',       '貼底'):     ['note', 'eolr'],
-    ('stitching', '主流'):     ['note', 'eolr'],
+    ('stf',       '打粗'):     ['eolr'],
+    ('stf',       '水洗'):     ['eolr'],
+    ('stf',       '照射'):     ['eolr'],
+    ('stf',       '貼底'):     ['eolr'],
+    ('stitching', '主流'):     ['eolr'],
     ('stitching', '折边'):     ['eolr'],
-    ('stitching', '支流'):     ['note', 'eolr'],
+    ('stitching', '支流'):     ['eolr'],
     # ★★C-097（2026-08-15，G-31 / BT-15）：`電腦針車` 欄清單對齊規格 2-4（18 欄）。
     #   ★兩處改動，各有出處：
     #     ＋`machine_qty`   規格 2-4 **#18 機器數量**（手填，整數）。
@@ -2785,7 +2785,7 @@ ZONE_EXTRA_COLS = {
     #       ②把三個衍生欄落庫（★違反 D-25：落庫就會有人去改它，改了就跟源頭對不上）。
     #     ★工單的假設是「這一整套都還沒做」，實得是 **C-050 已經做完計算鏈**，
     #       只差這一個欄清單。**照實得做，不照假設做。**
-    ('stitching', '電腦針車'):  ['note', 'pairs_per_bobbin', 'manual_time',
+    ('stitching', '電腦針車'):  ['pairs_per_bobbin', 'manual_time',
                                'clamp_change_time', 'machine_time',
                                'machine_qty', 'eolr'],
 }
@@ -6720,8 +6720,14 @@ def list_ie_models(eolrs=(60, 120)):
                 ac = ac_sum.get(k) if ac_n.get(k) else None
                 row['theory'][seg] = th
                 row['actual'][seg] = ac
-                # 列表那一格：**實際人數優先**（那才是段的人力真值），沒填才退回理論人數
-                row[seg] = ac if ac is not None else th
+                # ★★Jim 2026-08-19 M-2 逐字：「★三欄 ＝ **實際人數加總**，★不得減移出」。
+                #   ★先前這裡是「實際人數優先，**沒填才退回理論人數**」——
+                #   ★那讓總表在一格裡混了兩種東西：有人填過的是實際、沒人填過的是理論，
+                #     ★而畫面上**看不出來是哪一種** ⇒ 那正是 C-628 要治的同一個形狀
+                #     （總表在說一件它證明不了的事）。
+                #   ★∴ 改成只認實際人數：沒人填過 → None → 畫面空白（★fmtMP()），
+                #     ★不拿理論人數頂替。「不得減移出」本來就成立——本函式不碰 allocation。
+                row[seg] = ac
             blk['rows'].append(row)
         out.append(blk)
     # ★④（Jim 2026-08-03 追加驗收）：**未指派 Model 的 ART 也要照原樣顯示，Model 欄空白**。

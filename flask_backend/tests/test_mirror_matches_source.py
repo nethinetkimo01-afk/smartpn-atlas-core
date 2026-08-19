@@ -59,8 +59,28 @@ def remote_head():
     ★釘 sha 是 immutable 路徑，內容一旦推上去就不再變，∴ 沒有快取問題。
     """
     import subprocess
-    p = subprocess.run(['git', 'ls-remote', ORIGIN, 'refs/heads/main'],
-                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    # ★★C-679(2026-08-19 實得):★這一行★把整套測試掛死 35 分鐘 ——
+    #   `git ls-remote` 對 GitHub 發出去、★帳號已停權 ⇒ ★git 停在【等憑證輸入】,
+    #   ★沒有 timeout、★沒有關掉互動提示 ⇒ ★★它★永遠不會回來,
+    #   ★而 pytest 停在第 20 個測試,★畫面上只看到「..F...FF.FF.F..Fss.」不動 ——
+    #   ★★看起來像測試很慢,★實際上是一支子行程在等一個永遠不會有的人輸入密碼。
+    #   ★實得:pid 17484 `git ls-remote https://github.com/Jimforsmartpn/smartpn-status.git`
+    #         起於 12:18:51,★到 12:5x 仍活著;★pytest 主行程 CPU 只用了 1.2 秒。
+    # ★★修法(★Jim 2026-08-19「不得彈登入視窗、不得問帳密」+「不碰 GitHub」):
+    #   ① `GIT_TERMINAL_PROMPT=0` / `GIT_ASKPASS` / `SSH_ASKPASS` ⇒ ★要憑證就★當場失敗,不等人
+    #   ② `timeout=` ⇒ ★就算閘門漏了,★也★最多卡這麼久
+    #   ★★不改判準:取不到 sha 時本檔原本就會 skip / 報「取不到」,★行為一致。
+    env = dict(os.environ)
+    env.update({'GIT_TERMINAL_PROMPT': '0', 'GIT_ASKPASS': 'echo',
+                'SSH_ASKPASS': 'echo', 'GCM_INTERACTIVE': 'never',
+                'GIT_CONFIG_COUNT': '1',
+                'GIT_CONFIG_KEY_0': 'credential.helper', 'GIT_CONFIG_VALUE_0': ''})
+    try:
+        p = subprocess.run(['git', 'ls-remote', ORIGIN, 'refs/heads/main'],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           env=env, timeout=20)
+    except subprocess.TimeoutExpired:
+        return None
     out = p.stdout.decode('utf-8', 'replace').split()
     return out[0] if out else None
 
