@@ -123,10 +123,16 @@ def start():
 
 
 def stop():
+    # ★★C-687(2026-08-19):★taskkill ★會卡住 —— ★15:46 那次卡滿 60 秒丟 TimeoutExpired,
+    #   ★看門狗當場中斷,★之後站掛了就★沒有人再把它起來(★Jim 16:0x 親查 5140 沒有輸出)。
+    #   ★∴ ★這裡不得讓例外飛出去:★逾時縮短、★接住、★接不住還有下面那段等埠放掉。
     pid = _pid()
     if pid:
-        subprocess.run(['taskkill', '/PID', str(pid), '/F', '/T'],
-                       capture_output=True, timeout=60)
+        try:
+            subprocess.run(['taskkill', '/PID', str(pid), '/F', '/T'],
+                           capture_output=True, timeout=20)
+        except Exception as e:
+            print('★taskkill 沒有正常結束(%s)—— ★不當成致命,繼續往下等埠放掉' % e)
     for _ in range(20):
         if not _busy():
             break
