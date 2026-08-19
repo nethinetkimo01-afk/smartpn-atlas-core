@@ -127,8 +127,16 @@ def tearDownModule():
 class TestSourceColsRoundTrip(unittest.TestCase):
     """A. 真跑：填 → 存 → 重新讀，值不漂。"""
 
+    # ★★C-672(2026-08-19):★有【固定值域】的欄不能餵 12.5 ——
+    #   實得:`upsert 失敗:連刀只能是 1／2／4／6／8／16 其中之一(實得 12.5)`
+    #   ⇒ ★那是【探測值】不合法,★不是系統擋錯人(D6:先驗量測工具,再看被測物)。
+    #   ★這裡只列【後端真的在擋】的那些欄,★不憑印象加。
+    DOMAIN_PROBE = {'interlock_cut': 2}
+
     def _probe_value(self, col, real):
         """給這一欄一個**不會被當成空值**的探測值。TEXT 給字串、數值給浮點。"""
+        if col in self.DOMAIN_PROBE:
+            return self.DOMAIN_PROBE[col]
         return 'ZZ-%s' % col[:8] if real[col] == 'TEXT' else 12.5
 
     def test_every_source_col_survives_save_and_reload(self):
@@ -156,13 +164,57 @@ class TestSourceColsRoundTrip(unittest.TestCase):
             c = sqlite3.connect(db.DB_PATH)
             c.row_factory = sqlite3.Row
             try:
+                # ══════════════════════════════════════════════════════════════
+                # ★★C-672(2026-08-19):★這一句原本查 `eolr=EOLR`(＝ 60),
+                #   ★那是【每一版各存一列】的舊規格。
+                #   ★被誰在哪一天推翻:★Jim 2026-08-18 · ORDERS_20260818_1600 **S0**
+                #     「★★只接受:源頭欄【只存一份】」「★不接受:兩版各存一份再同步
+                #       (★漏一次就永遠不一樣且不報錯)」「★實際人數 兩版各一組」
+                #   ⇒ ★落地 = **C-511**:源頭欄那一列存在 `eolr = CANON_EOLR`(＝ 0),
+                #     ★而【實際人數】搬去 `model_ie_row_actual(row_id, eolr)` 每版一組。
+                #   ★實得(C-672 逐值):`upsert_model_ie_row(…, 60, …)` 回的 `eolr` 是 **0**,
+                #     ★庫裡也只有那一列(eolr=0)⇒ ★原本那句 `eolr=60` 查到的一定是 None,
+                #     ★而它斷言「整列都沒寫進去」—— ★量錯的是查詢,★不是系統。
+                # ══════════════════════════════════════════════════════════════
                 got = c.execute(
                     'SELECT * FROM model_ie_process WHERE model_id=? AND eolr=? '
                     'AND segment=? AND zone=? AND seq=1',
-                    (MODEL_ID, EOLR, seg, zone)).fetchone()
+                    (MODEL_ID, db.CANON_EOLR, seg, zone)).fetchone()
+                # ★實際人數不在本尊列上,★在每版一組的那張表 —— ★兩邊都要查,
+                #   ★不然「兩版各自」這一半就沒有人在守。
+                act_row = c.execute(
+                    'SELECT actual_operators FROM model_ie_row_actual '
+                    'WHERE row_id=? AND eolr=?',
+                    (got['id'], EOLR)).fetchone() if got is not None else None
             finally:
                 c.close()
             self.assertIsNotNone(got, f'{seg}/{zone} 整列都沒寫進去')
+            # ★★C-672:★post 六組的【實際人數】同樣是「兩版各一組」(S0)——
+            #   ★C-511 之後它們寫的是 `model_ie_post_actual(row_id, legacy_key, eolr)`,
+            #   ★不是 `model_ie_process.post_<組>_actual` 那一欄。
+            #   ★實得:不查那張表就會判成「填了存檔後重開就不見了」×6(marking/skiving/
+            #     attach/edge/heat/polish)—— ★而它們其實★都在,只是在另一張表。
+            post_want = {k: want.pop(k) for k in list(want) if k.endswith('_actual')}
+            if post_want:
+                c2 = sqlite3.connect(db.DB_PATH)
+                try:
+                    have = {r[0]: r[1] for r in c2.execute(
+                        'SELECT legacy_key, act FROM model_ie_post_actual '
+                        'WHERE row_id=? AND eolr=?', (got['id'], EOLR))}
+                finally:
+                    c2.close()
+                for k, v in sorted(post_want.items()):
+                    lk = k[:-len('_actual')]          # post_marking_actual → post_marking
+                    self.assertIn(lk, have,
+                                  f'{seg}/{zone} {k} 沒進 model_ie_post_actual(eolr={EOLR})')
+                    self.assertEqual(str(have[lk])[:6], str(v)[:6],
+                                     f'{seg}/{zone} {k} 存進去又讀不回來')
+            act_want = want.pop('actual_operators', None)
+            if act_want is not None:
+                self.assertIsNotNone(
+                    act_row, f'{seg}/{zone} 實際人數沒進 model_ie_row_actual(eolr={EOLR})')
+                self.assertEqual(str(act_row[0])[:6], str(act_want)[:6],
+                                 f'{seg}/{zone} 實際人數存進去又讀不回來')
             lost = [c2 for c2, v in want.items()
                     if got[c2] is None or str(got[c2])[:6] != str(v)[:6]]
             if lost:
