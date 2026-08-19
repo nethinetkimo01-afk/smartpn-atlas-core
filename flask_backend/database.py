@@ -4448,13 +4448,18 @@ def _stage_cells(conn, model_id, eolr, stage_id):
         return {}
     ids = [r['id'] for r in rows]
     act = row_actual_map(conn, ids, eolr)
+    # ★★Q3(Jim 2026-08-10)★具名查詢:★這裡原本是 `SELECT *` → `dict(r)`(C-631 加的)。
+    #   ★真欄集改由 `PRAGMA table_info` 取一次 —— ★它取代的是原本靠 `SELECT *` 的鍵集
+    #   來判「k 是不是真欄(虛擬欄要跳過)」那一件事。
+    #   ★實得(C-713 probe,★量過才改):`SELECT *` 的鍵集與 `PRAGMA` 的欄集
+    #   ★★67 欄逐欄相同 ⇒ ★換判準不會多挑或少挑任何一欄。
+    #   ★★不用 `mip_sheet_select()`:那是【畫面那一份】具名 46 欄,★套進來會在
+    #   cutting/裁斷機 ★掉 6 個 post_*_theory ★而且不會報錯(N15 那一格量過)。
+    real = {c[1] for c in conn.execute('PRAGMA table_info(model_ie_process)')}
     out = {}
     for r in rows:
         seg, z, seq = r['segment'], r['zone'], r['seq']
-        # ★一列一次撈完(★不是逐欄各查一次 —— 那是 N×M 次查詢)
-        full = dict(conn.execute('SELECT * FROM model_ie_process WHERE id=?',
-                                 (r['id'],)).fetchone())
-        cell = {}
+        cols = []
         for k in (get_zone_cols(seg, z) or []):
             if str(k).startswith('post::'):
                 continue
@@ -4463,8 +4468,15 @@ def _stage_cells(conn, model_id, eolr, stage_id):
                     continue
             except Exception:
                 pass
-            if k in full:                     # ★不是真欄(虛擬欄)→ 跳過
-                cell[k] = full[k]
+            if k in real:                     # ★不是真欄(虛擬欄)→ 跳過
+                cols.append(k)
+        cell = {}
+        if cols:
+            # ★一列一次撈完(★不是逐欄各查一次 —— 那是 N×M 次查詢)
+            got = conn.execute(
+                'SELECT %s FROM model_ie_process WHERE id=?'
+                % ','.join('"%s"' % k for k in cols), (r['id'],)).fetchone()
+            cell = {k: got[k] for k in cols}
         cell['actual_operators'] = act.get(r['id'])
         out['%s\x1f%s\x1f%s' % (seg, z, seq)] = cell
     return out
