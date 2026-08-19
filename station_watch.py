@@ -24,7 +24,7 @@ sys.stderr = _lf
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import station                                             # noqa: E402
 
-OUTBOX = r'D:\smartpn-datacenter\DC\_OUTBOX.md'
+OUTBOX = r'D:\smartpn-datacenter\DC\2_指令\02_OUT.md'
 # ★★C-687(Jim 2026-08-19 16:1x P1/P4):★看板上「可驗」那幾行★不得在站沒開時還掛著網址。
 #   ★★為什麼由【看門狗】來寫,★不是由 runner 寫:
 #     ★runner 那邊的閘門(Ensure-Station / Write-Board)★已經改好了,★但★現在跑的那支
@@ -33,8 +33,8 @@ OUTBOX = r'D:\smartpn-datacenter\DC\_OUTBOX.md'
 #   ★∴ ★看門狗每 60 秒探測完★順手把【可驗清單.md】寫成當下實得:
 #     ★通   → 貼真正的可驗內容(可驗清單_內容.md)
 #     ★不通 → ★只留一行「測試站未啟動,暫時無法驗」⇒ ★舊 runner 照貼也是【真的】
-VERIFY_SRC = r'D:\smartpn-datacenter\DC\_PROCESS\可驗清單_內容.md'
-VERIFY_OUT = r'D:\smartpn-datacenter\DC\_PROCESS\可驗清單.md'
+VERIFY_SRC = r'D:\smartpn-datacenter\DC\3_過程\可驗清單_內容.md'
+VERIFY_OUT = r'D:\smartpn-datacenter\DC\3_過程\可驗清單.md'
 DOWN_LINE = '★測試站未啟動,暫時無法驗 —— ★現在沒有可以點的網址(自己會一直重試)'
 
 

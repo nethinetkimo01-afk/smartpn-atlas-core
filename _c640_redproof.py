@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 P = r'flask_backend\app.py'
-OUT = r'D:\smartpn-datacenter\DC\_ORDERS\S14_act17_20260815.json'
+OUT = r'D:\smartpn-datacenter\DC\3_過程\劇本證據\S14_act17_20260815.json'
 PAIRS = [
     # (好的, 壞的)
     ("        if _ie_locked_only():\n            _lk = _model_locked_stage(model_id, _e)",

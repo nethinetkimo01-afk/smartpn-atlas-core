@@ -14,7 +14,7 @@ import os
 import subprocess
 import sys
 
-OUT = r'D:\smartpn-datacenter\DC\_ORDERS\S14_act19_20260815.json'
+OUT = r'D:\smartpn-datacenter\DC\3_過程\劇本證據\S14_act19_20260815.json'
 CASES = [
     ('R1 前端不送 stage_id', 'ie_model_edit.html',
      ("    const r=await api('/api/model/'+MODEL_ID+'/review/submit',{method:'POST',\n"

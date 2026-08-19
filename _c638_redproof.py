@@ -13,7 +13,7 @@ GOOD = '.zt thead th{position:sticky;top:0;z-index:5}'
 #   (★實得:第一版紅向【沒紅】,★那是【缺陷沒放進去】,不是判準壞)。
 #   ⇒ ★連 `top` 一起拿掉:★`top:auto` = ★不做垂直吸附。
 BAD = '.zt thead th{position:static;top:auto;z-index:5}'
-OUT = r'D:\smartpn-datacenter\DC\_ORDERS\S14_act16_20260815.json'
+OUT = r'D:\smartpn-datacenter\DC\3_過程\劇本證據\S14_act16_20260815.json'
 
 
 def sha(p):

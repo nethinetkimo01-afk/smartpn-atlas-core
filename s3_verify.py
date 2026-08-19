@@ -268,7 +268,7 @@ def main():
         E.stop_server(srv)
 
     want = sum(len(v) for v in X.EXCEL_ZONE_COLS.values())
-    path = r'D:\smartpn-datacenter\DC\_PROCESS\畫面逐欄_20260818.csv'
+    path = r'D:\smartpn-datacenter\DC\3_過程\畫面逐欄_20260818.csv'
     with open(path, 'w', encoding='utf-8-sig', newline='') as f:
         w = csv.writer(f)
         w.writerow(['頁籤', '分區', '欄序', '欄位名', '看得到', '填得進去', '算得對',

@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 P = 'ie_model_edit.html'
-OUT = r'D:\smartpn-datacenter\DC\_ORDERS\S14_act19_20260815.json'
+OUT = r'D:\smartpn-datacenter\DC\3_過程\劇本證據\S14_act19_20260815.json'
 # (好的, 壞的)
 PAIRS = [
     ("      if(el.getAttribute('data-auto')==='1') return;\n"

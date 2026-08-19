@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 P = 'flask_backend/app.py'
-OUT = r'D:\smartpn-datacenter\DC\_ORDERS\S14_act18_20260815.json'
+OUT = r'D:\smartpn-datacenter\DC\3_過程\劇本證據\S14_act18_20260815.json'
 GOOD = ("    u = _auth_user()\n"
         "    return bool(u and u.get('role') == 'manager')")
 BAD = ("    u = _auth_user()\n"
