@@ -2976,6 +2976,27 @@ def get_zone_cols(segment, zone):
     return out
 
 
+# ★★C-712（2026-08-20，N21）：**送到畫面的欄清單**——與 `get_zone_cols()` 分家的那條界線。
+#
+#   ★為什麼要有這一支（而不是各處自己濾一次 `post_`）：
+#     `get_zone_cols()` 是**資料層**清單 —— 裁斷機那 18 個 `post_*_std/_theory/_actual`
+#     是 `model_ie_process` 上的真欄，`_stage_cells()`、`_extra_keys` 都靠它取值。
+#     ★而**畫面**的欄清單不含 post 欄群：規格 `M1_IE/10_SPEC.md` §2-2 第一句逐字是
+#     「結構 B ＝ **14 基本欄 ＋ post 欄群**」—— 兩件事，post 走 `post_fields` 那條路。
+#   ★C-711 已經在 payload 那一格濾過一次。**若測試再自己濾一次，就是第二份清單**——
+#     而「不再有第二份清單」正是本檔 `_extra_keys` 那段註解記過的教訓（手抄清單一定過期）。
+#     ∴ 把界線收斂成這一支具名函式，payload 與測試**用同一個字串**。
+#   ★★它不是新規則，是把 C-711 那一行搬到有名字的地方；行為逐位元相同。
+#   ★`None` 原樣回：未知分區 fail-loud（規格 1-2-d），不得偷偷變成「這一區沒有欄」。
+def screen_cols(segment, zone):
+    """畫面欄清單 ＝ `get_zone_cols()` 去掉 post 欄群（`post_` / `post::`）。"""
+    cols = get_zone_cols(segment, zone)
+    if cols is None:
+        return None
+    return [k for k in cols
+            if not (str(k).startswith('post_') or str(k).startswith('post::'))]
+
+
 def _zone_cols_base(segment, zone):
     """該段該分區實際有哪些欄（地基版 getZoneCols ＋ _cutHead 兩條路徑，欄名一字不改）。
 
@@ -6459,13 +6480,12 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                     #   ★對照組同頁另外 8 個分區差全部 **0**（`get_zone_cols` 帶 post_ 的**只有裁斷機**）。
                     # ★`post::` 一併濾：`_stage_cells()` L4437 對同一份清單已經是這樣處理的，
                     #   兩個消費者對同一個來源用同一條界線，不是各自加防呆。
-                    # ★`None` 原樣送出去，**不轉成 `[]`**：`get_zone_cols()` 對未知分區
+                    # ★★C-712（N21）：界線收斂成具名的 `screen_cols()`，**測試與這裡用同一支**
+                    #   —— 原本這裡是就地濾（C-711），測試若自己再濾一次就成了第二份清單。
+                    #   ★`None` 原樣送出去，**不轉成 `[]`**：`get_zone_cols()` 對未知分區
                     #   是 fail-loud 回 `None`（規格 1-2-d），把它變成空清單就等於把
                     #   「這一區我不認得」偷偷改寫成「這一區沒有欄」—— 那正是 1-2-d 要防的。
-                    'cols': (None if zcols is None else
-                             [k for k in zcols
-                              if not (str(k).startswith('post_')
-                                      or str(k).startswith('post::'))]),
+                    'cols': screen_cols(seg, z),
                     # ★★PR-125：清單以**動態長表**為準（可 7、8 組），沒有才退回靜態六組。
                     #   `op_id` 一併帶出來 —— 存檔口要靠它寫 `model_ie_post_value`，
                     #   前端才不必自己去猜「這一組對應庫裡哪一列」。

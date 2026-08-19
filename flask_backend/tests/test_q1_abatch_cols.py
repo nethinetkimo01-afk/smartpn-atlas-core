@@ -311,18 +311,42 @@ class TestQ1ABatch(unittest.TestCase):
         meta_keys = {ln.split(':')[0].strip()
                      for ln in block.splitlines()[1:]
                      if ':' in ln and not ln.strip().startswith('//')}
+    # ★★C-712（2026-08-20，N21）：`emitted` 改讀 `db.screen_cols()`，**不再讀 `get_zone_cols()`**。
+    #
+    #   ★★這不是「為了讓它綠而改測試」——★三選一判（Jim 的規定）先判過：
+    #     · 本條斷言的**原則**沒有變，也沒有被推翻：
+    #       「★每一個**送到畫面**的欄，都必須有 `COL_META` / 語言表鍵，否則被
+    #        `if(!m) return;` 靜默丟棄」——★C-712 一個字都沒有放寬它。
+    #     · 變的是【去哪裡拿那份「送到畫面的欄」】。★原本拿 `get_zone_cols()`，
+    #       ★而那是**資料層**清單：裁斷機那 18 個 `post_*_std/_theory/_actual` 是
+    #       `model_ie_process` 上的真欄，資料層要它們，★**但畫面不畫它們**——
+    #       規格 `M1_IE/10_SPEC.md` §2-2 第一句逐字：「結構 B ＝ **14 基本欄 ＋ post 欄群**」，
+    #       ★post 欄群走 `post_fields` 那條路（畫面上真的有 18 個 post 子欄，另外畫）。
+    #     · ∴ 判定 = **③ 系統寫錯**（C-671 當初也判 ③）：系統把兩份清單混成一份。
+    #       ★★系統那一半已由 **C-711** 修掉（payload 不再送 post_，
+    #         裁斷機分區標題列 colspan **48 → 30**、分區小計偏移 **484/462px → 0/0**，
+    #         thead 那 39 個 th 前後逐項相同 = 一欄都沒少）。
+    #       ★★本條剩下的是【測試量錯了對象】——★量的是資料層那一份。
+    #   ★為什麼是 `db.screen_cols()` 而不是在這裡自己濾掉 `post_`：
+    #     ★那會是**第二份清單**，而 `database.py` 自己的註解記過這個病
+    #     （手抄清單一定過期 → 「畫面填得進去、存檔沒收到」）。
+    #     ∴ payload 與本檔**呼叫同一支函式**，同一個界線只有一個定義。
+    #   ★★仍未做（據實記，不假裝做完）：沒有加「畫面欄不得出現任何 `post_*`」那條新斷言——
+    #     那是**新增紅向**，工單沒寫的不加（Jim 的規定）。★已記在任務清單 N21。
         emitted = set()
         for key in all_zones():
-            emitted.update(db.get_zone_cols(*key) or [])
+            emitted.update(db.screen_cols(*key) or [])
         self.assertEqual(sorted(emitted - meta_keys), [],
                          'COL_META 缺鍵 → 畫面會靜默少欄')
 
     def test_i18n_has_title_for_every_emitted_col(self):
         """語言表少一鍵 → 表頭渲染成 `⟪col.xxx⟫`（`colTitle()` 的缺鍵形狀）。"""
         js = _read(I18N)
+        # ★C-712（N21）：同上一條——`emitted` ＝ **送到畫面**的那一份（`screen_cols`），
+        #   不是資料層那一份（`get_zone_cols`）。理由與三選一判逐字寫在上一條。
         emitted = set()
         for key in all_zones():
-            emitted.update(db.get_zone_cols(*key) or [])
+            emitted.update(db.screen_cols(*key) or [])
         self.assertEqual(sorted(c for c in emitted if f"'col.{c}'" not in js), [],
                          '語言表缺鍵 → 表頭會變問號')
 
