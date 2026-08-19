@@ -1,0 +1,592 @@
+{
+ "標的model_id": 1,
+ "來源model_id": 2,
+ "前置_分派來源": "無例外",
+ "前置_打不進去的格": [],
+ "前置_來源": {
+  "同分區": [
+   [
+    1,
+    "M6源1",
+    null
+   ],
+   [
+    2,
+    "M6源2",
+    null
+   ],
+   [
+    3,
+    "M6源3",
+    null
+   ],
+   [
+    4,
+    "M6源4",
+    null
+   ],
+   [
+    5,
+    "M6源5",
+    null
+   ],
+   [
+    6,
+    "M6源6",
+    null
+   ],
+   [
+    7,
+    "M6源7",
+    null
+   ],
+   [
+    8,
+    "M6源8",
+    null
+   ]
+  ],
+  "★別分區": [
+   [
+    1,
+    "M6別分區甲",
+    null
+   ],
+   [
+    2,
+    "M6別分區乙",
+    null
+   ]
+  ],
+  "★實際人數@120": [
+   [
+    1,
+    7.0
+   ],
+   [
+    2,
+    7.0
+   ],
+   [
+    3,
+    7.0
+   ],
+   [
+    4,
+    7.0
+   ],
+   [
+    5,
+    7.0
+   ],
+   [
+    6,
+    7.0
+   ],
+   [
+    7,
+    7.0
+   ],
+   [
+    8,
+    7.0
+   ]
+  ],
+  "★實際人數@60": [
+   [
+    1,
+    3.0
+   ],
+   [
+    2,
+    3.0
+   ],
+   [
+    3,
+    3.0
+   ],
+   [
+    4,
+    3.0
+   ],
+   [
+    5,
+    3.0
+   ],
+   [
+    6,
+    3.0
+   ],
+   [
+    7,
+    3.0
+   ],
+   [
+    8,
+    3.0
+   ]
+  ]
+ },
+ "前置_標的": [
+  [
+   1,
+   "M6標的甲",
+   null
+  ],
+  [
+   2,
+   "M6標的乙",
+   null
+  ]
+ ],
+ "1_逐分區匯入鈕": {
+  "cutting": [
+   {
+    "zone": "裁斷機",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "裁斷手工",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "ATOM",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "EMMA",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "Laser",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "YINGHUI",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "移印",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "轉印",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "其它直工",
+    "vis": true,
+    "n": 1
+   }
+  ],
+  "stitching": [
+   {
+    "zone": "針車主流",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "針車支流",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "折边",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "電腦針車",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "其它直工",
+    "vis": true,
+    "n": 1
+   }
+  ],
+  "assembly": [
+   {
+    "zone": "成型主流",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "成型支流",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "成型UV",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "其它直工",
+    "vis": true,
+    "n": 1
+   }
+  ],
+  "stf": [
+   {
+    "zone": "打粗",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "水洗",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "照射",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "貼底",
+    "vis": true,
+    "n": 1
+   },
+   {
+    "zone": "其它直工",
+    "vis": true,
+    "n": 1
+   }
+  ]
+ },
+ "1_分區數": 23,
+ "1_匯入鈕總數": 23,
+ "1_沒有鈕的分區": [],
+ "1_不只一顆的分區": [],
+ "★條1_23個分區各一顆匯入": true,
+ "★條1_基準不為0": true,
+ "2_三種找法": {
+  "鞋名": {
+   "打的字": "GD-SHOE-1",
+   "清單": [
+    {
+     "id": 2,
+     "n": "8",
+     "shoe": "GD-SHOE-1",
+     "model": "GD-M2",
+     "art": "A-201"
+    }
+   ],
+   "命中來源": true
+  },
+  "ART": {
+   "打的字": "A-201",
+   "清單": [
+    {
+     "id": 2,
+     "n": "8",
+     "shoe": "GD-SHOE-1",
+     "model": "GD-M2",
+     "art": "A-201"
+    }
+   ],
+   "命中來源": true
+  },
+  "Model": {
+   "打的字": "GD-M2",
+   "清單": [
+    {
+     "id": 2,
+     "n": "8",
+     "shoe": "GD-SHOE-1",
+     "model": "GD-M2",
+     "art": "A-201"
+    }
+   ],
+   "命中來源": true
+  }
+ },
+ "★條2_三種找法都找得到": true,
+ "★條2_基準不為0": true,
+ "3_匯入": {
+  "http": 200,
+  "body": "{\"after\":10,\"before\":2,\"eolr\":120,\"first_seq\":3,\"inserted\":8,\"last_seq\":10,\"ok\":true,\"post_unmatched\":0,\"segment\":\"stitching\",\"source_model_id\":2,\"source_stage_id\":3,\"stage_id\":1,\"zone\":\"\\u91dd\\u8eca\\u4e3b\\u6d41\"}\n"
+ },
+ "3_標的": {
+  "匯入前": [
+   [
+    1,
+    "M6標的甲",
+    null
+   ],
+   [
+    2,
+    "M6標的乙",
+    null
+   ]
+  ],
+  "匯入後": [
+   [
+    1,
+    "M6標的甲",
+    null
+   ],
+   [
+    2,
+    "M6標的乙",
+    null
+   ],
+   [
+    3,
+    "M6源1",
+    null
+   ],
+   [
+    4,
+    "M6源2",
+    null
+   ],
+   [
+    5,
+    "M6源3",
+    null
+   ],
+   [
+    6,
+    "M6源4",
+    null
+   ],
+   [
+    7,
+    "M6源5",
+    null
+   ],
+   [
+    8,
+    "M6源6",
+    null
+   ],
+   [
+    9,
+    "M6源7",
+    null
+   ],
+   [
+    10,
+    "M6源8",
+    null
+   ]
+  ]
+ },
+ "3_前2列逐欄相同": true,
+ "3_後面接的工序名": [
+  "M6源1",
+  "M6源2",
+  "M6源3",
+  "M6源4",
+  "M6源5",
+  "M6源6",
+  "M6源7",
+  "M6源8"
+ ],
+ "★條3_2加8等於10且原本不動且從後面插": true,
+ "★條3_基準不為0": true,
+ "4_不該帶進來的": {
+  "別分區的名": [
+   "M6別分區甲",
+   "M6別分區乙"
+  ],
+  "實得帶進來的名": [
+   "M6源1",
+   "M6源2",
+   "M6源3",
+   "M6源4",
+   "M6源5",
+   "M6源6",
+   "M6源7",
+   "M6源8"
+  ]
+ },
+ "4_EOLR": {
+  "來源@120": {
+   "1": 7.0,
+   "2": 7.0,
+   "3": 7.0,
+   "4": 7.0,
+   "5": 7.0,
+   "6": 7.0,
+   "7": 7.0,
+   "8": 7.0
+  },
+  "來源@60": {
+   "1": 3.0,
+   "2": 3.0,
+   "3": 3.0,
+   "4": 3.0,
+   "5": 3.0,
+   "6": 3.0,
+   "7": 3.0,
+   "8": 3.0
+  },
+  "★匯進來的@120": {
+   "3": 7.0,
+   "4": 7.0,
+   "5": 7.0,
+   "6": 7.0,
+   "7": 7.0,
+   "8": 7.0,
+   "9": 7.0,
+   "10": 7.0
+  },
+  "匯進來的@60": {},
+  "要的值(120那一組)": 7,
+  "不該出現的值(60那一組)": 3
+ },
+ "★條4_只取同一分區": true,
+ "★條4_取的是目前頁面EOLR那一組值": true,
+ "★條4_基準不為0": true,
+ "5_欄性取自哪一區": "stitching / 針車主流(★不跨分區 union)",
+ "5_不走欄而走每版表的": [
+  "actual_operators"
+ ],
+ "5_standard_time實得": {
+  "來源那 8 列": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "匯入進來那 8 列": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "★說明": "standard_time 規格書逐欄實得 = 公式 ⇒ 從不落庫 ⇒ ★「來源有值可被複製」做不出來 ⇒ 舊判準基準 0,已作廢"
+ },
+ "5_匯入逐欄搬的欄": [
+  "part_name",
+  "mat_cat",
+  "normal_time",
+  "allowance_pct",
+  "process_name",
+  "process_name_vi",
+  "process_name_zh",
+  "qty_per_pair",
+  "layers_per_cut",
+  "cut_per_hour",
+  "interlock_cut",
+  "machine",
+  "equipment_type",
+  "machine_qty",
+  "remark",
+  "post_marking_std",
+  "post_marking_ops",
+  "post_skiving_std",
+  "post_skiving_ops",
+  "post_attach_std",
+  "post_attach_ops",
+  "post_edge_std",
+  "post_edge_ops",
+  "post_heat_std",
+  "post_heat_ops",
+  "post_polish_std",
+  "post_polish_ops",
+  "machine_speed",
+  "machine_cut_time",
+  "cut_machine_operators",
+  "pairs_per_bobbin",
+  "manual_time",
+  "clamp_change_time",
+  "machine_time",
+  "note",
+  "machine_type",
+  "bobbin_change_time"
+ ],
+ "5_規格書_公式欄": [
+  "standard_time",
+  "theory_operators"
+ ],
+ "5_規格書_手填欄(且是真欄)": [
+  "allowance_pct",
+  "machine_qty",
+  "machine_type",
+  "normal_time",
+  "process_name"
+ ],
+ "5_公式欄跑進清單的": [],
+ "5_手填欄沒進清單的": [],
+ "★條5_公式欄不複製值": true,
+ "★條5_基準不為0": true,
+ "6_挑選框勾選數": 8,
+ "6_合併群": {
+  "來源群數": [
+   0,
+   1
+  ],
+  "標的群數": [
+   0,
+   0
+  ],
+  "★來源在【匯的那個分區】的群數": 1,
+  "匯的分區": "針車主流",
+  "合併例外": "無",
+  "第二次匯入": {
+   "http": 200,
+   "body": "{\"after\":18,\"before\":10,\"eolr\":120,\"first_seq\":11,\"inserted\":8,\"last_seq\":18,\"ok\":true,\"post_unmatched\":0,\"segment\":\"stitching\",\"source_model_id\":2,\"source_stage_id\":3,\"stage_id\":1,\"zone\":\"\\u91dd\\u8ec"
+  }
+ },
+ "★條6_合併群不帶過來": true,
+ "★條6_基準不為0": true,
+ "7_鎖定": {
+  "送審http": 200,
+  "通過http": 200,
+  "鎖定後匯入鈕總數": 0,
+  "逐分區": [
+   {
+    "zone": "針車主流",
+    "vis": true,
+    "n": 0
+   },
+   {
+    "zone": "針車支流",
+    "vis": true,
+    "n": 0
+   },
+   {
+    "zone": "折边",
+    "vis": true,
+    "n": 0
+   },
+   {
+    "zone": "電腦針車",
+    "vis": true,
+    "n": 0
+   },
+   {
+    "zone": "其它直工",
+    "vis": true,
+    "n": 0
+   }
+  ],
+  "直呼API": 409,
+  "body": "{'error': '這是**鎖定版**，不能改（鎖定版 ＝ 下游編制表的取數來源）。要修改請先請主管解鎖。鎖定的版本：鎖定版', 'error_args': {'v': '鎖定版'}, 'error_key': 'err.locked', 'locked': True, 'locked_header_ids': [1], 'ok': False}",
+  "DB前": 18,
+  "DB後": 18
+ },
+ "★條7_鎖定版不能匯入": true,
+ "★條7_基準不為0": true
+}
