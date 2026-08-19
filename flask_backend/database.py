@@ -6614,9 +6614,26 @@ def get_model_mp_derived(model_id, eolr, stage_id=None):
         #   ★三個缺口在這一支**同時**發作，而它是【段層 MP】的來源 ——
         #     也就是編制表取數會讀到的那個數字。∴ 這一行漏帶參數的代價最大。
         # ★★C-511:★本尊列 + 這一版的實際人數(★不再各讀各的那一組列)。
+        # ★★C-720（N3）：★這一支的具名欄清單★少了電腦針車那條 IF 要讀的
+        #   `machine_time` / `bobbin_change_time`，也少了排序用的 `seq`。
+        #   ★缺欄的症狀不是報錯，是【安靜地換一條鏈】：
+        #     `row_normal_time()` 的守衛「四項缺一即 None」→ 回 None
+        #     → `row_std()` 退回 `f('normal_time')` 讀 **DB 存值**
+        #     → 段層 MP 拿到的是【手填殘值】算出來的數字，
+        #       而編輯頁那條路（`get_model_ie_sheet()` 走 `mip_sheet_select()`，欄是齊的）
+        #       算的是【規格書那條 IF】—— ★同一個 Model 的同一段，兩個畫面兩個數字。
+        #   ★實得（C-720 隔離庫，真列 id=17 補上唯一缺的 `bobbin_change_time`）：
+        #     段層 MP `theory['stitching']` = **4.65**　／　編輯頁 `seg_theory` = **0.9975**
+        #   ★而【段層 MP 就是編制表取數會讀到的那個數字】（見上方 C-053 原註），
+        #     ∴ 錯的是拿去排人力的那一個。
+        # ★`_ie_attach_next()`：C-660 那條 IF 的 FALSE 分支指向【同分區依 seq 的次一道】，
+        #   本支先前★沒有掛 `_next_row` ⇒ FALSE 分支永遠當「沒有下一列」。
+        #   ★掛法與 `get_model_ie_sheet()` 同形（分區各排各的），★算術仍只在
+        #   `row_normal_time()` 一處（D-42 單一表述律）。
         rows = [dict(r) for r in conn.execute(
-            'SELECT id,segment,zone,normal_time,allowance_pct,standard_time,'
-            'actual_operators,pairs_per_bobbin,manual_time,clamp_change_time '
+            'SELECT id,segment,zone,seq,normal_time,allowance_pct,standard_time,'
+            'actual_operators,pairs_per_bobbin,manual_time,clamp_change_time,'
+            'machine_time,bobbin_change_time '
             'FROM model_ie_process WHERE model_id=? AND eolr=? AND stage_id=?',
             (model_id, CANON_EOLR, sid)).fetchall()]
         _am = row_actual_map(conn, [r['id'] for r in rows], e)
@@ -6624,6 +6641,11 @@ def get_model_mp_derived(model_id, eolr, stage_id=None):
             r['actual_operators'] = _am.get(r['id'])
     finally:
         conn.close()
+    _by_zone = {}
+    for r in rows:
+        _by_zone.setdefault((r['segment'], r['zone']), []).append(r)
+    for _rs in _by_zone.values():
+        _ie_attach_next(_rs)
     # ★逐筆算再加總——不是把整段的秒數 SUM 起來除一次。
     #   兩者在「每筆寬放率不同」時**結果不一樣**，而逐筆才是規格書那條鏈。
     th_sum, th_n = {}, {}
