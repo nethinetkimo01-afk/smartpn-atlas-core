@@ -1554,16 +1554,48 @@ def _import_num(v):
     ★空字串 → NULL（「沒填」與「0」是兩件事，不得補 0）。
     ★看不懂的字串 → NULL **並計數回報**，不靜默吞掉（D-51 fail-loud 精神：
       安靜地變成 0 或 NULL 的資料錯誤，沒有人會發現）。
+
+    ★★C-719（N5）：**負數也是「不能用的值」，一樣回 NULL 並計數回報**。
+      ★依據不是我自己裁的口徑，是規格書已經寫著的那一條：
+        規格 9-4 判準 **7-3** 逐字「負數／文字／全形數字／超長字串 ⇒ **擋下**」。
+        ∴ 這裡不是新增防呆，是把**已有的規格套到漏掉的那條路**
+        （Jim 的規定逐字：「★系統與規格書不一致 → 一律改系統」）。
+      ★★缺口是實測出來的，不是讀碼推測（C-719 三支探針，隔離庫、真路徑）：
+        · 存檔口（`save_model_ie_rows`→`_ie_row_prepare`→`_coerce_mp`）**擋**：
+          實得 `ok=False / error_key='err.mp.negative'`，庫裡原本的 7.5 一個位元組沒動。
+        · **匯入口（`materialize_model_ie_from_art` → 本函式）不擋**：
+          ART 母表種 `qty_per_pair=-5` → `imported=1`、**-5.0 真的落進 `model_ie_process`**。
+        · 落地之後兩邊各讀各的（**同一格、同一列、同一條裁斷機公式**）：
+            後端 `_row_num()` 讀成 -5.0 → `row_normal_time()` ＝ **-30.0**
+            畫面 `num()`（`ie_model_edit.html` L2306 `n<0 ? null`）讀成 null → **算不出來**
+          ⇒ **API 一個數、畫面另一個數，而畫面不會說它們不一樣**（D-25 的安靜不同步）。
+        · 對照組（鑑別力）：同一條路換成 `+5` ⇒ 兩邊都是 **30.0**，逐位元相同。
+      ★為什麼是修**這一支**而不是改前端 `num()` 或後端 `_row_num()`：
+        ① 改 `num()` 不濾負數 ＝ 讓規格書判定**不合法**的值在畫面上被當合法算；
+        ② 改 `_row_num()` 濾負數 ＝ 讓後端**靜默**把不合法值當「沒填」，
+           與存檔口 `_coerce_mp` 的 fail-loud 相反，且把資料錯誤蓋掉；
+        ③ 只有擋在**入口**才與 `_coerce_mp` 同一口徑（D-42 單一表述律）——
+           兩個入口一鬆一緊，「哪一條路比較鬆」正是那種安靜缺陷。
+      ★歸進 `unreadable`（不另開回傳欄位）：它的語意就是「**這一格的值不能用，
+        已丟棄並計數回報**」，負數逐字符合；另開一欄要動兩個呼叫端的回傳形狀，
+        而那超出本輪確認的範圍（變更五步第 2 步：範圍外不准動）。
     """
-    if v is None or isinstance(v, (int, float)):
+    if v is None:
         return v, False, False
-    s = str(v).strip()
-    if s == '':
-        return None, True, False
-    try:
-        return float(s), True, False
-    except ValueError:
+    if isinstance(v, (int, float)):
+        f, chg = float(v), False
+    else:
+        s = str(v).strip()
+        if s == '':
+            return None, True, False
+        try:
+            f, chg = float(s), True
+        except ValueError:
+            return None, True, True
+    if f < 0:
+        # ★丟棄並回報（不是靜默改成 0，也不是原樣放進去）。
         return None, True, True
+    return (v if not chg else f), chg, False
 
 
 def _model_header_ids(conn, model_id):
