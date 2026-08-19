@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>送審審核 — 待審佇列 / 審核歷史</title>
+<title>送審審核 — 待審佇列 / 審核記錄</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Microsoft JhengHei',Arial,sans-serif;background:#f2f4f8;color:#1a2744}
@@ -44,7 +44,7 @@ td.cd{font-size:12px;line-height:1.5;max-width:340px}
 <div class="wrap" id="main" style="display:none">
   <div class="tabs">
     <button class="tab active" id="tab-queue" onclick="showTab('queue')">待審佇列<span class="count-badge" id="q-count">0</span></button>
-    <button class="tab" id="tab-hist" onclick="showTab('hist')">審核歷史</button>
+    <button class="tab" id="tab-hist" onclick="showTab('hist')">審核記錄</button>
   </div>
   <div class="panel" id="panel-queue"></div>
   <div class="panel" id="panel-hist" style="display:none"></div>
@@ -100,11 +100,19 @@ async function loadQueue(){
 async function loadHistory(){
   const p = document.getElementById('panel-hist');
   let d; try{ d = await (await fetch('/api/ie/review/history')).json(); }catch{ p.innerHTML='<div class="empty">載入失敗</div>'; return; }
-  const rows = (d.reviews||[]);
-  if(!rows.length){ p.innerHTML='<div class="empty">尚無任何送審記錄</div>'; return; }
+  // ★★C-681（Jim 2026-08-19 M-3 逐字：「審核記錄四欄：時間／誰／動作／版本名稱
+  //   （★只記通過的版本）」）：★這一份只列【通過的版本】上發生過的事 ——
+  //   `approved`（通過）與 `unapproved`（反審核，S12 那一列）。
+  //   ★`rejected`／`withdrawn`／`pending` 不進來：它們不是「通過的版本」。
+  //   ★駁回沒有被丟掉 —— `ie_review` 那一列原封不動，editor 在編輯頁看得到原文
+  //     （M-3 條 2b 實得：「⛔ 這一版被駁回了。　原因：…」）。
+  //   ★同時「駁回原因」那一欄一起拿掉：濾完之後它每一列都是空的，
+  //     留著等於在畫面上放一欄永遠沒有值的東西。
+  const rows = (d.reviews||[]).filter(r => r.status==='approved' || r.status==='unapproved');
+  if(!rows.length){ p.innerHTML='<div class="empty">尚無通過的版本</div>'; return; }
   p.innerHTML = `<table class="hist"><thead><tr>
       <th>鞋型 / ART</th><th>版本</th><th>送審人</th><th>送審時間</th>
-      <th>結果</th><th>審核人</th><th>審核時間</th><th>駁回原因</th><th>逐格差異</th><th>動作</th></tr></thead><tbody>` +
+      <th>動作</th><th>誰</th><th>時間</th><th>逐格差異</th><th>反審核</th></tr></thead><tbody>` +
     rows.map(r=>`<tr>
       <td>${esc(r.model_name||'(已刪)')}<div class="sub" style="font-size:11px;color:#889">${esc(r.art||'')}</div></td>
       <td>${esc(r.stage_name||('#'+(r.stage_id??'')))}</td>
@@ -113,7 +121,6 @@ async function loadHistory(){
       <td><span class="st st-${r.status}">${stName[r.status]||esc(r.status)}</span></td>
       <td>${esc(r.reviewed_by||'—')}</td>
       <td>${esc(r.reviewed_at||'—')}</td>
-      <td>${esc(r.reject_reason||'')}</td>
       <td class="cd">${(r.cell_diffs||[]).length
           ? (r.cell_diffs||[]).map(d=>`<div>${esc(d.zone)} 第${esc(d.seq)}列 ${esc(d.field)}：${esc(d.old||'（空）')} → <b>${esc(d.new||'（空）')}</b></div>`).join('')
           : '<span class="sub" style="color:#889">—</span>'}</td>

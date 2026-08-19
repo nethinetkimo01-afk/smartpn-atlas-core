@@ -804,7 +804,18 @@ def approve_review(review_id, reviewer):
             'locked': res.get('count', 0), 'approved': res.get('approved')}
 
 def reject_review(review_id, reviewer, reason):
-    """經理駁回：status→rejected + 原因。只有 pending 可審。不動 is_approved(鎖定版)。"""
+    """經理駁回：status→rejected + 原因。只有 pending 可審。不動 is_approved(鎖定版)。
+
+    ★★C-681（Jim M-3 逐字「駁回原因必填（不填按不下去）」）：★原因擋在**這裡**。
+      ★2026-08-19 實得：真畫面空白按下去擋得住（`AtlasDialog` 回「請輸入內容」、DB 沒變），
+        ★但**直呼 API 帶 `reason:''` → 200，那一筆真的變成 rejected、`reject_reason` 是空字串**
+        ⇒ 交付前自檢 A5 三個數字（入口 0／API 403-405-409／DB 沒改）★第二、三個都不成立。
+      ★為什麼擋在資料層而不是只擋在路由：`reject_review()` 是「駁回」這件事的唯一入口，
+        必填擋在它身上，之後任何新畫面／新路由接上來都自動有；擋在路由上就只保得住那一條路。
+      ★空白的駁回原因 ＝ 編輯者收到的只有「被駁回」三個字，無從修起 —— 這正是必填的理由。
+    """
+    if not str(reason or '').strip():
+        return {'ok': False, 'error': '駁回原因必填'}
     conn = get_conn()
     try:
         r = conn.execute("SELECT status FROM ie_review WHERE id=?", (review_id,)).fetchone()

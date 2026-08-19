@@ -3545,7 +3545,9 @@ def ie_review_reject(review_id):
     if err: return err
     u = _auth_user()
     d = request.get_json(force=True) or {}
-    return jsonify(db.reject_review(review_id, u['username'], d.get('reason', '')))
+    # ★★C-681:★改走 `_ie_write_result` —— ★`jsonify()` 會把 `ok:False` 一起回 **200**,
+    #   ★而「駁回原因必填」擋下來的那一次★正好是 `ok:False`(C-056② 同型:回應碼在說謊)。
+    return _ie_write_result(db.reject_review(review_id, u['username'], d.get('reason', '')))
 
 # ── IE Stage Approval ─────────────────────────────────────────────────────────
 
