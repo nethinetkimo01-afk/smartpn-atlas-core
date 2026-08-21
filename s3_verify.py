@@ -34,7 +34,7 @@ FILL = {
     'layers_per_cut': 4, 'qty_per_pair': 2, 'cut_per_hour': 300, 'interlock_cut': 2,
     'allowance_pct': 12, 'normal_time': 25, 'machine_speed': 2000,
     'machine_cut_time': 30, 'actual_operators': 3, 'machine_qty': 2,
-    'note': '備', 'machine_type': '平車', 'row_eolr': 190,
+    'note': '備', 'row_eolr': 190,
     'bobbin_change_time': 4, 'manual_time': 60, 'clamp_change_time': 8,
     'machine_time': 76,
     'post_marking_std': 12, 'post_skiving_std': 14, 'post_attach_std': 16,
@@ -139,6 +139,39 @@ def type_cell(pg, zone, seq, cls, val):
         except Exception as ex:
             last = str(ex)[:60]
     return False, last or '點不到'
+
+
+def zone_fill(pg, zone, seq):
+    """★這一區真正要打進去的那一組值(★= FILL + 當場取到的機種)。
+
+    ★為什麼機種不能寫死在 FILL 裡:C-741 把這一欄由【打字 + datalist】改成
+      ★真的 `<select>` ⇒ ★★只選得到清單裡真的有的機種;
+    ★而【針車 / 成型 / STF 三段的機種清單各不相同】(C-766 實得 20 / 29 / 14 個,
+      ★裁斷根本沒有這一欄)⇒ ★寫死的 '平車' ★三段一段都沒有(C-766 那 11 個紅全是它)。
+
+    ★★據實更正上一輪寫過的一句(C-782 用紅向 R4 量出來的):
+      ✗ 「一個寫死的值★三段不可能同時對」—— ★★不成立。
+      ✓ ★三段【共同】都有的值今天有 2 個:'手工' 與 '烘箱'(逐字比對 C-766 落檔)
+        ⇒ ★寫死其中一個,★今天三段都會過。
+      ⇒ ★★∴ 不寫死的理由★不是「不可能」,★是【它已經過期過一次】:
+        ★那份清單是【資料】,★會被改;★而當場從那一格自己的 `<option>` 取,
+        ★清單怎麼變都跟得上,★不會再有下一個 '平車'。
+    ★∴ 這一欄的值★當場從那一格自己的 `<option>` 裡取【第一個非空值】。
+    ★取不到就★不給值 —— ★由呼叫端記「腳本沒有給這一欄的值」判紅,★不吞掉。
+    """
+    f = dict(FILL)
+    f.pop('machine_type', None)
+    try:
+        loc = pg.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] select.s-machine_type'
+                         % (zone, seq))
+        if loc.count():
+            vals = loc.first.evaluate(
+                'e => Array.from(e.options).map(o => o.value).filter(v => v !== "")')
+            if vals:
+                f['machine_type'] = vals[0]
+    except Exception:
+        pass
+    return f
 
 
 def shot_zone(pg, zone, name):
@@ -317,13 +350,14 @@ def do_zone(pg, seg, zone, shots):
     seq = newrow[-1]['seq'] if newrow else None
     fill_note = {}
     src = {}
+    fz = zone_fill(pg, zone, seq)
     # ── ② 填:手填欄真打進去 ────────────────────────────────────────────────
     for nm, key, nat, _f in cols:
         if key == 'seq' or nat != '手填':
             continue
         kind, cls, col, sub = scr_key(seg, zone, key)
         fk = col + '_' + sub if kind == 'post' else key
-        val = FILL.get(fk)
+        val = fz.get(fk)
         if val is None:
             fill_note[key] = (False, '腳本沒有給這一欄的值')
             continue
@@ -391,7 +425,7 @@ def do_zone(pg, seg, zone, shots):
         else:
             ok = fill_note.get(key, (False, '沒有打'))[0]
             fk = col + '_' + sub if kind == 'post' else key
-            want = FILL.get(fk)
+            want = fz.get(fk)
             back = cell['val'] if cell else None
             same = (back is not None and str(back).strip() != '' and
                     (num(back) == num(want) if num(want) is not None
