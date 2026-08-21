@@ -18,7 +18,6 @@ r"""★C-642 · ★【切版本之後送審送不出去】的第一段:★只量
   ③ ★把每一個 `/api/...` 寫入請求的【post body】原樣記下來 —— ★要看得見它有沒有帶 stage_id。
 """
 import json
-import os
 
 import sim7_env as E
 from s14_roles import _shot_el
@@ -291,8 +290,12 @@ def act19(br, rec):
     if saveas_note:
         out.append('★另存新檔那一步的例外:%s' % saveas_note)
     out.append('```')
-    with open(os.path.join(E.DC, '3_過程', '劇本結果_%s.md' % E.RUN_DATE.split('_')[0]),
-              'a', encoding='utf-8') as f:
-        f.write('\n' + '\n'.join(out) + '\n')
+    # ★★C-751:★落檔改走 `s14_run.write_result()` —— ★同一支、★同一套切節規則。
+    #   ★病史:★這裡本來是 `open(..., 'a')` **追加**,★而 `out` 的第一行是 `### `(三級)
+    #     ⇒ ★★這一段的結果會落進【當時的最後一節】裡面(★C-750 實得:落進「幕 2」),
+    #     ★重跑則一直往下疊 —— ★★而 `s14_run.py` 的 `HEAD` 自己寫著
+    #     「同一幕重跑 ⇒ 就地取代那一節,不追加(否則讀的人分不出哪一份是最後那一次)」。
+    #   ★★不自己發明寫法:★`R` 就是本函式開頭已經 import 的那一支 `s14_run`。
+    R.write_result('★C-642 · 切版本→送審 逐格量測(★只量不改)· M-1 ~ M-4', out)
     print('\n'.join(out))
     return 0 if (ok and ok_m4) else 1
