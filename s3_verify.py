@@ -74,7 +74,7 @@ READ_ZONE = """(z) => {
   const rows = Array.from(t.querySelectorAll('tbody tr[data-seq]')).map(tr => ({
       seq: tr.getAttribute('data-seq'), isnew: !!tr.getAttribute('data-newrow'),
       drag: tr.getAttribute('draggable') === 'true',
-      cells: Array.from(tr.querySelectorAll('input')).map(i => ({
+      cells: Array.from(tr.querySelectorAll('input,select')).map(i => ({
           cls: i.className, val: i.value, full: i.getAttribute('data-full'),
           dis: i.disabled, ro: i.readOnly, hidden: i.offsetParent === null }))}));
   return {ths: ths, rows: rows};
@@ -102,7 +102,7 @@ def bring_into_view(pg, el):
 
 def type_cell(pg, zone, seq, cls, val):
     """★真點真打一格(逐字元);★打不進去回 False。"""
-    loc = pg.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] input.%s'
+    loc = pg.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] :is(input,select).%s'
                      % (zone, seq, cls.replace('/', '\\/')))
     if not loc.count():
         return False, '畫面上沒有這一格'
@@ -110,6 +110,16 @@ def type_cell(pg, zone, seq, cls, val):
     try:
         if el.is_disabled():
             return False, '灰底鎖死'
+    except Exception as ex:
+        return False, str(ex)[:60]
+    # ★★C-741:★連刀/機種已經是真的 `<select>` ⇒ ★用選的,★不是敲的。
+    #   ★選不到那個值就是【實得選不到】—— ★回 False 由呼叫端判紅,★不吞掉。
+    try:
+        if (el.evaluate('e => e.tagName') or '').upper() == 'SELECT':
+            bring_into_view(pg, el)
+            el.select_option(value=str(val), timeout=3000)
+            pg.wait_for_timeout(120)
+            return True, ''
     except Exception as ex:
         return False, str(ex)[:60]
     last = ''

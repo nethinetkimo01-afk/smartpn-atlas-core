@@ -165,7 +165,7 @@ def act19(br, rec):
         S3.type_cell(pe, ZONE, sq, 'pn', '草稿丁')
         R._save(pe)
         pe.wait_for_function(
-            "n => Array.from(document.querySelectorAll('table.zt tbody input.pn'))"
+            "n => Array.from(document.querySelectorAll('table.zt tbody :is(input,select).pn'))"
             ".map(x => x.value).indexOf(n) >= 0", arg='草稿丁', timeout=10000)
     except Exception as ex:
         saveas_note = str(ex)[:180]
@@ -291,7 +291,7 @@ def act19(br, rec):
     if saveas_note:
         out.append('★另存新檔那一步的例外:%s' % saveas_note)
     out.append('```')
-    with open(os.path.join(E.DC, '_PROCESS', '劇本結果_%s.md' % E.RUN_DATE.split('_')[0]),
+    with open(os.path.join(E.DC, '3_過程', '劇本結果_%s.md' % E.RUN_DATE.split('_')[0]),
               'a', encoding='utf-8') as f:
         f.write('\n' + '\n'.join(out) + '\n')
     print('\n'.join(out))

@@ -109,7 +109,7 @@ table.zt{width:max-content;min-width:100%}
    使用者會覺得「這一格點不動」而完全看不出原因。Playwright 的實得訊息逐字是
    `<th class="flex frz frz-2">部件名稱</th> from <thead> subtree intercepts pointer events`）。
    ∴ 給資料列一個捲動邊界，讓瀏覽器把它捲到固定表頭**下面**而不是後面。 */
-.zt tbody tr,.zt tbody td,.zt tbody input{scroll-margin-top:calc(var(--top-h) + 74px)}
+.zt tbody tr,.zt tbody td,.zt tbody :is(input,select){scroll-margin-top:calc(var(--top-h) + 74px)}
 /* 欄寬（§三之三 F-026）：數值欄一律 72px、名稱欄彈性、機器名稱 140px */
 .zt th.num,.zt td.num{width:72px;min-width:72px;max-width:72px}
 .zt th.mcn,.zt td.mcn{width:140px;min-width:140px}
@@ -137,8 +137,14 @@ table.zt{width:max-content;min-width:100%}
 .offbar{position:sticky;top:var(--top-h);z-index:20;margin:0;padding:7px 12px;background:#7a3b12;
   color:#fff;font-size:12px;display:none;align-items:center;gap:12px}
 .offbar.on{display:flex}
-/* 必填未填：**指名那一格**，紅框 + 訊息（§五）*/
-input.bad{border:2px solid #d93025 !important;background:#fdecea !important}
+/* 必填未填：**指名那一格**，紅框 + 訊息（§五）
+   ★★C-741（2026-08-21，E8／G-32）：連刀與機種★真的換成 `<select>` 了 ——
+     ★這裡（與上面那條 `scroll-margin-top`）★寫死 `input` 的話，
+     ★`markBadFromError()` 明明給那一格加了 `bad`，★而**紅框畫不出來**
+     ＝「後端指名了哪一格出錯、畫面上看不出來是哪一格」（比沒指名更難查）。
+   ★★這兩條的 `:is(input,select)` ★必須與 JS 那一層的 `CELL_TAG` 逐字同一個集合 ——
+     ★CSS 讀不到 JS 的常數，★∴ 由量表逐字比對（★不靠人記得）。 */
+:is(input,select).bad{border:2px solid #d93025 !important;background:#fdecea !important}
 .badnote{color:#b3261e;font-size:12px;margin:4px 0}
 /* ★I-B1 §六：降級／副名的淡色樣式。
    `.i18n-fb` 由 atlas_i18n.js 自己帶（元件的東西跟著元件走，D-42）；
@@ -305,6 +311,26 @@ function errText(e){
   return (e.rowPrefix? AtlasI18n.t('err.rowprefix',{i:e.rowPrefix}) : '')+body;
 }
 // ★I-B1：段名只留**鍵**，顯示名一律 `AtlasI18n.t('seg.'+k)`（語言表是唯一表述）。
+// ══ ★★C-740(E8 / G-32 餘項)· 格子的【標籤】只准寫在這兩個常數裡 ══════════
+//   ★病史(C-054 之二 逐字):規格 2-2 #8 要真正的 `<select>`(連打字都不可能),
+//   ★而本頁有一批選擇器把 `input` 這個【標籤】寫死了 —— 換 tag 要同時改那一批,
+//   ★★漏一處 =「畫面填得進去、存檔沒收到」(F-035／M032 已記過兩次的靜默失敗)。
+//   ★C-739 逐處量過(★真畫面上把那一格【真的換成 <select>】再問 `el.matches()`):
+//     選擇器寫死 `input` **21 處**、`tagName` 比 `'INPUT'` **2 處**;
+//     ★★而【連刀 / 所用工具·機器名稱 兩格換成 <select> 之後會停止命中】的是 **11 處** ——
+//     `saveAll`(★存檔沒收到)／`gridDirty`(★畫面說沒改其實改了)／
+//     `applyReadonly`(★鎖定版鎖不住)／`keydown`(★Tab 跳不過去)／
+//     `snapshotInputs`＋`restoreInputs`／`markBadFromError` 四處。
+//   ∴ ★這兩個常數 = 那一批的【唯一表述】:往後要多認一種格子,★只改這裡一行,
+//     ★不必再去記那一批散在哪幾行(★D-42:第二份表述必然先過期)。
+// ★★為什麼是【兩個】不是一個:一個在 CSS 那一層、一個在 DOM 那一層,
+//   ★合成一個會逼其中一邊做字串轉換 —— ★那就是下一份會過期的表述。
+// ★★注意(★C-739 據實):★本頁收斂完★不等於可以換 tag ——
+//   ★劇本那一側(`sim7_act2.py` 的 `type_into` / 紅向⑤)★也把 `input` 寫死了,
+//   ★真的要換成 `<select>` 時★那一側要一起改。
+const CELL_TAG = ':is(input,select)';        // ★CSS 這一層:當【型別選擇器】用
+const CELL_TAGS = ['INPUT', 'SELECT'];       // ★DOM 這一層:比 `el.tagName` 用
+const isCell = el => !!el && CELL_TAGS.indexOf(el.tagName) >= 0;
 const SEGS=['cutting','stitching','assembly','stf'];
 const qs=new URLSearchParams(location.search);
 const MODEL_ID=parseInt(qs.get('model_id')||'0',10);
@@ -400,14 +426,14 @@ function renderLegend(){
 //   （本頁 `POST_OPEN` 那段註解講的是同一個坑）。
 function snapshotInputs(){
   const s={};
-  document.querySelectorAll('#grid tr[data-zone][data-seq] input').forEach(i=>{
+  document.querySelectorAll('#grid tr[data-zone][data-seq] '+CELL_TAG).forEach(i=>{
     const tr=i.closest('tr');
     s[tr.dataset.zone+'\0'+tr.dataset.seq+'\0'+i.className]=i.value;
   });
   return s;
 }
 function restoreInputs(s){
-  document.querySelectorAll('#grid tr[data-zone][data-seq] input').forEach(i=>{
+  document.querySelectorAll('#grid tr[data-zone][data-seq] '+CELL_TAG).forEach(i=>{
     const tr=i.closest('tr');
     const k=tr.dataset.zone+'\0'+tr.dataset.seq+'\0'+i.className;
     if(s[k]!==undefined && !i.disabled) i.value=s[k];
@@ -810,6 +836,39 @@ function srcInput(cls,z,s,val,ph,txt,extra,degraded){
          'style="width:94%;'+(txt?'':'text-align:right;font-family:Consolas,monospace;')+
          'padding:3px 4px;border:1px solid #d9b441;border-radius:3px;background:#fff8dc;font-size:12px">';
 }
+// ★★C-741（2026-08-21，E8／G-32）：★連刀與機種★真正的 `<select>`（★連打字都不可能）。
+//   ★C-054 逐字寫的前置「★得先把那些選擇器一起收斂成一個具名常數」★已由 **C-740** 做完
+//     （`CELL_TAG` / `CELL_TAGS` / `isCell()`，見本檔最上面）⇒ ★地基在了才動這一動；
+//     ★順序反過來的話那些處會**一處一處安靜失效**（`saveAll()` 那一處失效
+//     ＝「畫面填得進去、存檔沒收到」，F-035／M032 記過兩次的形狀）。
+//   ★★`class` / `data-zone` / `data-seq` / `oninput` 與 `srcInput()` **逐字相同** ——
+//     本頁多處以 `className` 全等反查欄名（`CLS2COL` / `colOfInput()`），
+//     ★換 tag **不得順手動 class**，否則存檔那一側查無此欄（一樣是安靜的）。
+//   ★★`<select>` 沒有 `value=` 屬性、也沒有 `placeholder`：
+//     ① 現值靠 `<option selected>`；
+//     ② placeholder 改成【空值那一個 option 的字】——★空值那一格**必須留著**，
+//        否則選錯了就**清不掉**（只能換成另一個錯的），而 `<input>` 時代清得掉。
+//   ★★現值不在清單裡 ⇒ ★**一定要補一個 option 給它**（`data-off="1"` ＋字面標示）：
+//     不補的話瀏覽器會自己跳到第一個 option ＝ 使用者沒動過、值卻被畫面換掉，
+//     按下存檔就落庫。★舊資料與別段的機種名都會踩到這一顆。
+function srcSelect(cls,z,s,val,ph,extra,opts){
+  const cur=(val==null?'':String(val)).trim();
+  let h='<option value=""'+(cur===''?' selected':'')+'>'+esc(ph||'')+'</option>';
+  let hit=false;
+  (opts||[]).forEach(o=>{
+    const ov=String(o.v);
+    if(ov===cur) hit=true;
+    h+='<option value="'+esc(ov)+'"'+(ov===cur?' selected':'')+'>'+
+       esc(o.l==null?ov:o.l)+'</option>';
+  });
+  if(cur!=='' && !hit)
+    h+='<option value="'+esc(cur)+'" selected data-off="1">'+
+       esc(AtlasI18n.t('opt.offlist',{v:cur}))+'</option>';
+  return '<select class="'+cls+'" data-zone="'+esc(z)+'" data-seq="'+s+'"'+
+         (extra||'')+' oninput="recalc()" '+
+         'style="width:94%;padding:3px 4px;border:1px solid #d9b441;border-radius:3px;'+
+         'background:#fff8dc;font-size:12px">'+h+'</select>';
+}
 function derInput(cls,z,s,val,tip,col){
   return '<input class="'+cls+'" data-zone="'+esc(z)+'" data-seq="'+s+'"'+
          ' data-full="'+(val===null||val===undefined?'':esc(String(val)))+'"'+
@@ -862,23 +921,24 @@ function mtLabel(m){
   //   ★退路:後端沒給 label(舊回應)才用原本的單語顯示。
   return m.label || AtlasI18n.dynText({zh:m.name_zh, vi:m.name_vi});
 }
-function mtDatalistHtml(){
-  if(!MACHINE_TYPES.length) return '';
-  // ★`value` ＝ name_zh（存值），`label` ＝ 當前語言的顯示名。
-  // ★★C-500:★label 前面帶【序號】—— ★Jim 的檔每一頁都有 `STT 序號`(★分頁內流水號)。
-  //   ★`value` 仍然是 `name_zh`(★存值一個位元不變)——★序號只在顯示面。
-  return '<datalist id="mtlist">'+MACHINE_TYPES.map(m=>
-    '<option value="'+esc(m.name_zh)+'" label="'+esc((m.seq?m.seq+'. ':'')+mtLabel(m))+'"></option>').join('')+
-    '</datalist>';
+// ★★C-741（2026-08-21，E8／G-32）：★這一欄換成真的 `<select>` 之後，`<datalist id="mtlist">`
+//   ★**沒有人用了** —— 留著它 ＝ 同一份清單在畫面上有**兩份表述**（D-42），
+//   而沒有人用的那一份**必然先過期**（改了 option 的顯示規則只會改到有人用的那一份）。
+//   ∴ ★同一個來源（`MACHINE_TYPES`）改成直接吐選項，★整頁只有一份。
+function mtOptions(){
+  // ★`value` ＝ name_zh（存值），顯示名 ＝ 當前語言。
+  // ★★C-500:★顯示名前面帶【序號】—— ★Jim 的檔每一頁都有 `STT 序號`(★分頁內流水號)。
+  //   ★`value` 仍然是 `name_zh`(★存值一個位元不變)——★序號與語言只在顯示面。
+  return MACHINE_TYPES.map(m=>({v:m.name_zh, l:(m.seq?m.seq+'. ':'')+mtLabel(m)}));
 }
 // ★★C-054（2026-08-15，G-32）：連刀的固定六選一（規格 2-2 #8「下拉，固定 1/2/4/6/8/16」）。
 //   ★清單與後端 `INTERLOCK_CUT_CHOICES` **必須一致** —— 不一致的話畫面選得到、
 //     存檔被擋，而使用者看到的是「我明明是從下拉選的」。
 //     兩份清單的一致性由 `verify_c054.py` 逐值比對（不靠人記得）。
 const INTERLOCK_CHOICES = [1, 2, 4, 6, 8, 16];
-function ilDatalistHtml(){
-  return '<datalist id="ilist">'+INTERLOCK_CHOICES.map(v=>
-    '<option value="'+v+'"></option>').join('')+'</datalist>';
+// ★★C-741:★同上 —— `<datalist id="ilist">` 換成直接吐選項（★清單只有這一份）。
+function ilOptions(){
+  return INTERLOCK_CHOICES.map(v=>({v:v, l:String(v)}));
 }
 // ★I-UI §三之二：post 欄群的展開狀態 {分區: Set(工序 key)}。**預設全部收合**。
 //   ★收合／展開一律用 CSS `display` 切，**不重繪整張表** ——
@@ -1027,7 +1087,9 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
                  : colTitle(c));
       // ★凍結區第二欄 ＝ 該分區的**名稱欄**（機台分區是部件名稱、其餘是工序名稱）——
       //   由 `cols` 決定，版面不硬編（同 PR-123 必填欄那次的教訓）。
-      let cls=SRC_CLASS[c]||('s-'+c), extra='', below='', phEff=ph, degraded=false;
+      // ★★C-741:`opts` ＝ 這一格是不是【真的 `<select>`】的唯一旗標(★非 null 就是)。
+      //   ★不用「欄名再比一次」當旗標 —— 那會變成同一個判斷在兩處各寫一份(D-42)。
+      let cls=SRC_CLASS[c]||('s-'+c), extra='', below='', phEff=ph, degraded=false, opts=null;
       // ★★§六「工序名 `process_name_vi`」：**切到越文時編輯的是越文那一欄**，
       //   不是把中文欄翻譯後存回去（那會讓越南籍員工存一次檔就蓋掉中文工序名）。
       //   ★英文沒有對應欄 → 依 §六降級：仍編輯中文欄，並在格子下標示語言。
@@ -1058,8 +1120,15 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
       //     繞過畫面直打 API 一樣被擋。這比只換一個 tag 更接近規格要的「固定」。
       //   ★仍是待辦（已記 07_GAP G-32）：要真正的 `<select>`（連打字都不可能），
       //     得先把那 13 處選擇器一起收斂成一個具名常數。那是獨立的一批。
+      // ★★C-741（2026-08-21）：★上面那一句「仍是待辦」★已經做完了 ——
+      //   ★**C-739** 逐處點出來（實得不是 13 處是 21＋2 處，★換 tag 會斷的是 11 處）、
+      //   ★**C-740** 收斂成 `CELL_TAG` / `CELL_TAGS` / `isCell()`、
+      //   ★**本段** 才真的換 tag。★上面那一段原文一個字不刪 —— ★它記的是【為什麼當時不換】，
+      //     而那個理由（「漏一處就是存檔沒收到」）★到現在仍然成立，只是前置做完了。
+      //   ★★資料層白名單 `INTERLOCK_CUT_CHOICES` **原封不動** —— ★換 tag ★不是判準搬家：
+      //     繞過畫面直打 API 仍舊被擋。★顯示層變嚴，★資料層不因此放寬。
       if(c==='interlock_cut'){
-        extra=' list="ilist" inputmode="numeric"';
+        opts=ilOptions();
       }
       // ★★C-318（2026-08-17，S8 逐格比對實得）：★下拉原本★只綁在舊欄名 `equipment_type`。
       //   ★而 **F-169（Jim 2026-08-10）** 逐字把設備種類的欄名定為 **`machine_type`**
@@ -1072,8 +1141,9 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
       //     `MT_Stockfitting`）⇒ 依 **BT-18**（系統與 Excel 不一致 → 改系統）★補上。
       //   ★★兩個名字都認：`machine_type` 是現行、`equipment_type` 是舊路（M036 只加不改，
       //     舊欄與資料都還在）—— ★只認新名會讓舊路那些列的下拉不見，★那是另一個方向的同型錯。
+      //   ★★C-741:★換成真的 `<select>`(★兩個名字仍然都認 —— ★上面那條理由沒有變)。
       if(c==='equipment_type'||c==='machine_type'){
-        extra=' list="mtlist"';
+        opts=mtOptions();
         const mt=mtByZh(v);
         if(mt){
           const lab=mtLabel(mt);
@@ -1125,8 +1195,10 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
         v = r.theory_operators;
         extra += ' data-auto="1"';
       }
+      // ★★C-741:★`opts` 非 null ⇒ ★這一格是真的 `<select>`(★連打字都不可能)。
       h+='<td class="'+colCls(c)+(NAME_COLS.includes(c)?' frz frz-2':'')+'">'
-         +srcInput(cls, z, s, v, phEff, txt, extra, degraded)+_mb+below+'</td>';
+         +(opts? srcSelect(cls, z, s, v, phEff, extra, opts)
+               : srcInput(cls, z, s, v, phEff, txt, extra, degraded))+_mb+below+'</td>';
     }
   });
   // ★裁斷橫向多工序欄群：每工序 標時(黃底手填) + 理論人數(灰底鎖死)
@@ -1417,14 +1489,14 @@ let IS_MANAGER=false;
 //   ★**不會**觸發它,★所以「跟著理論人數變」不會被誤判成「人工覆寫」。
 document.addEventListener('input', function(ev){
   const t=ev.target;
-  if(t && t.tagName==='INPUT' && t.classList && t.classList.contains('ac')
+  if(t && isCell(t) && t.classList && t.classList.contains('ac')
      && t.getAttribute('data-auto')==='1'){
     t.removeAttribute('data-auto');
   }
 }, true);
 document.addEventListener('keydown', function(ev){
   const t=ev.target;
-  if(!t || t.tagName!=='INPUT' || !t.closest('#grid')) return;
+  if(!t || !isCell(t) || !t.closest('#grid')) return;
   if(ev.key==='Enter'){
     // 提交（＝存檔）。★不做「Enter 跳下一格」——那會讓「提交」與「移動」搶同一顆鍵，
     //   而使用者分不出這次按下去會發生哪一件（IE_UI_SPEC §四把兩者分給 Enter 與 Tab）。
@@ -1482,7 +1554,7 @@ function gridDirty(){
   document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
     if(dirty) return;
     const r=(zr[tr.dataset.zone]||{})[parseInt(tr.dataset.seq,10)];
-    tr.querySelectorAll('input:not([disabled])').forEach(el=>{
+    tr.querySelectorAll(CELL_TAG+':not([disabled])').forEach(el=>{
       if(dirty) return;
       const v=(el.value||'').trim();
       // ★★C-642：`data-auto="1"` ＝ 這一格的數字是**跟著理論人數算出來的**、沒有人動過，
@@ -1703,9 +1775,9 @@ function _mpickRows(z){
   const tb = document.querySelector('table.zt[data-zone="'+cssq(z)+'"]');
   if(!tb) return [];
   return [...tb.querySelectorAll('tbody tr[data-seq]:not([data-newrow])')].map(tr=>{
-    const nEl = tr.querySelector('input.pnvi,input.pn,input.part');
-    const aEl = tr.querySelector('input.ac');
-    const gEl = tr.querySelector('td[data-group-cell] input.ghc');
+    const nEl = tr.querySelector(CELL_TAG+'.pnvi,'+CELL_TAG+'.pn,'+CELL_TAG+'.part');
+    const aEl = tr.querySelector(CELL_TAG+'.ac');
+    const gEl = tr.querySelector('td[data-group-cell] '+CELL_TAG+'.ghc');
     let nm = nEl ? (nEl.value||'').trim() : '';
     if(!nm && nEl) nm = (nEl.placeholder||'').trim();      // 還沒填名字的道：不留空白
     return {seq: parseInt(tr.dataset.seq,10),
@@ -1780,7 +1852,7 @@ function openMergePicker(z, s){
   document.addEventListener('keydown', onKey, true);
   document.getElementById('merge-pick-cancel').addEventListener('click', bye);
   document.getElementById('merge-pick-ok').addEventListener('click', async () => {
-    const seqs = [...mask.querySelectorAll('input.mpick-ck')]
+    const seqs = [...mask.querySelectorAll(CELL_TAG+'.mpick-ck')]
                    .filter(x => x.checked).map(x => +x.getAttribute('data-mpick'))
                    .sort((a,b) => a-b);
     const er = document.getElementById('merge-pick-err');
@@ -1909,7 +1981,7 @@ function openImportPicker(z){
         + '</tbody></table>';
       box.querySelectorAll('tr[data-imp-src]').forEach(tr => {
         tr.addEventListener('click', () => {
-          const ck = tr.querySelector('input.imp-ck');
+          const ck = tr.querySelector(CELL_TAG+'.imp-ck');
           if(ck) ck.checked = true;
           const n = tr.getAttribute('data-imp-n');
           IMP_PICK = {model_id: +tr.getAttribute('data-imp-src'),
@@ -2161,7 +2233,7 @@ function applyReadonly(){
   //   （刪一道，整段 MP 就變了）。留著鈕讓人按了才被後端 403／409，
   //   正是「畫面說可以、後端說不行」那個被裁掉的形狀。
   document.querySelectorAll('#grid .rowact').forEach(e=>{ e.style.display='none'; });
-  document.querySelectorAll('#grid input').forEach(i=>{
+  document.querySelectorAll('#grid '+CELL_TAG).forEach(i=>{
     i.disabled=true; i.readOnly=true; i.tabIndex=-1;
     i.style.background='transparent'; i.style.border='none'; i.style.color='#555';
   });
@@ -2183,7 +2255,11 @@ function renderGrid(sheet){
   // ★I-B1：機種字典的 `<datalist>` 跟著表一起重繪（語言一換，label 就換）。
   //   放在 `#grid` 內＝**只有一份**，不會每一格各長一個（重複的那份必然先過期）。
   // ★C-054：連刀的 datalist 與機種的並列輸出(兩者都是「顯示層下拉」,判準都在資料層)
-  $('grid').outerHTML='<div id="grid">'+mtDatalistHtml()+ilDatalistHtml()+h+'</div>';
+  // ★★C-741:★兩格都換成真的 `<select>` 之後,★這兩張 `<datalist>` ★沒有人用了 ⇒ ★不再輸出。
+  //   ★留著一張沒有人用的清單 ＝ D-42：★第二份表述必然先過期,
+  //   ★而過期的形狀是「S14 去問 datalist 有幾個選項、答案永遠對，畫面上卻不是它」。
+  //   ★選項改由 `mtOptions()` / `ilOptions()` 直接進 `<select>`(★來源一個字沒換)。
+  $('grid').outerHTML='<div id="grid">'+h+'</div>';
   // 收合狀態在重繪後要還原（否則切頁籤回來全部彈開）
   (sheet.zones||[]).forEach(z=>(z.post_fields||[]).forEach(p=>applyPostVis(z.zone,p.key)));
   syncTopH();
@@ -2245,7 +2321,7 @@ async function retryOnline(){
 window.addEventListener('offline',()=>setOffline(true));
 window.addEventListener('online',()=>setOffline(false));
 function clearBad(){
-  document.querySelectorAll('input.bad').forEach(i=>i.classList.remove('bad'));
+  document.querySelectorAll(CELL_TAG+'.bad').forEach(i=>i.classList.remove('bad'));
   const n=$('badnote'); if(n){ n.style.display='none'; n.textContent=''; }
 }
 // ★把後端指名的那一格**在畫面上圈出來**（紅框）並把原句顯示在頁頂。
@@ -2268,9 +2344,9 @@ function markBadFromError(e, shown){
     const tr0=document.querySelector('tr[data-zone="'+cssq(e.zone)+'"][data-seq="'+e.seq+'"]');
     if(tr0){
       const fk=(e.eargs||{}).fk;
-      const el=fk? tr0.querySelector('input.'+(SRC_CLASS[fk]||('s-'+fk))) : null;
+      const el=fk? tr0.querySelector(CELL_TAG+'.'+(SRC_CLASS[fk]||('s-'+fk))) : null;
       if(el){ el.classList.add('bad'); el.focus(); return; }
-      tr0.querySelectorAll('input:not([readonly])').forEach(i=>i.classList.add('bad'));
+      tr0.querySelectorAll(CELL_TAG+':not([readonly])').forEach(i=>i.classList.add('bad'));
       return;
     }
   }
@@ -2284,10 +2360,10 @@ function markBadFromError(e, shown){
   let hit=false;
   Object.keys(LAB2CLS).forEach(lab=>{
     if(text.indexOf(lab)<0) return;
-    const el=tr.querySelector('input.'+LAB2CLS[lab]);
+    const el=tr.querySelector(CELL_TAG+'.'+LAB2CLS[lab]);
     if(el){ el.classList.add('bad'); if(!hit){ el.focus(); hit=true; } }
   });
-  if(!hit) tr.querySelectorAll('input:not([readonly])').forEach(i=>i.classList.add('bad'));
+  if(!hit) tr.querySelectorAll(CELL_TAG+':not([readonly])').forEach(i=>i.classList.add('bad'));
 }
 
 // ★源頭欄一改，衍生欄當場重算；實際人數一調，分區/段加總跟著變（活加總，不是寫死）。
@@ -2365,7 +2441,15 @@ function recalc(){
     if(src==='formula_cut'){
       // ★裁斷機 I11 `=(3600/標準刀數/層數/連刀)*片數/雙` —— ★它是【正常時間】,不是標時
       const lay=num(q('input.lay')), qty=num(q('input.qty')), cph=num(q('input.cph'));
-      const il=num(q('input.il'))||1;
+      // ★★C-741 據實(★C-739/C-740 兩段的抽取器【沒有】抽到這一處,★本段實查才發現):
+      //   ★本函式開頭 L2360 有一個★區域別名 `const q=sel=>tr.querySelector(sel);`,
+      //   ★而那兩段的抽取器只認 `.querySelector(` 這種【直接呼叫】⇒ ★`q('…')` 整族看不見。
+      //   ★這一處是那一族裡★唯一指到【連刀】那一格的 —— ★不改的話症狀是:
+      //     連刀選得到、存得進去,★而 `num(null)` ⇒ `null` ⇒ `||1` ⇒ ★**正常時間永遠按連刀=1 算**,
+      //     ★畫面不報錯、數字看起來也「有」⇒ ★比「存檔沒收到」更難查。
+      //   ★其餘 24 處 `q('input.…')` 指的都是【仍然是 `<input>`】的欄(lay/qty/cph/ap/ac/d-*),
+      //     ★本段★不順手改 —— ★改了等於宣稱那些欄也會換 tag,★而那不是實得。
+      const il=num(q(CELL_TAG+'.il'))||1;
       if(lay>0&&qty>0&&cph>0) ntSrc=3600/cph/lay/il*qty;
       putVal(q('input.d-normal_time'), ntSrc, z, 'normal_time');
     }else if(src==='formula_machine'){
@@ -2511,10 +2595,10 @@ function recalc(){
     if(th!=null){ zTh[z]=(zTh[z]||0)+th; segTh+=th; }
     if(st!=null){ zSec[z]=(zSec[z]||0)+st; segSec+=st; }
     // ★每個後製工序各自：標時(手填) → 理論人數(公式) = 標時 ÷ eolrDiv
-    tr.querySelectorAll('input[class^="ps-"]').forEach(inp=>{
+    tr.querySelectorAll(CELL_TAG+'[class^="ps-"]').forEach(inp=>{
       const key=postKeyOf(inp.className);
       const v=num(inp);
-      const out=tr.querySelector('input.po-'+key);
+      const out=tr.querySelector(CELL_TAG+'.po-'+key);
       putVal(out, (v===null)?null:(v/rdiv), z, key+'_theory');
       // ★F-047：post 欄群**進分區小計**（與後端 database.py 同一口徑）。
       //   先前只填該格、不進 zTh ＝ 畫面上的分區小計把整個橫向工序群漏掉
@@ -2562,7 +2646,7 @@ function recalc(){
     //   與後端 database.py `get_model_ie_sheet` 的 post 迴圈同一口徑。
     //   不加 ＝ 畫面上的實際人數把整個橫向工序群漏掉（裁斷段 180/225.6 秒都在 post 欄群），
     //   F-052 的 ART 段 MP 跟著錯。★紅向：拿掉下面這段 → 分區實際人數立刻掉回只算本體那一道。
-    tr.querySelectorAll('input[class^="pa-"]').forEach(inp=>{
+    tr.querySelectorAll(CELL_TAG+'[class^="pa-"]').forEach(inp=>{
       const raw=((inp.value||'')+'').trim();
       if(raw==='') return;
       const v=parseFloat(raw);
@@ -2582,7 +2666,7 @@ function recalc(){
   //     （留空 ＝ 還沒填，★不是 0 —— 0 是一個真的人數）。
   document.querySelectorAll('table.zt[data-zone]').forEach(t=>{
     const z=t.getAttribute('data-zone');
-    t.querySelectorAll('td[data-group-cell] input.ghc').forEach(inp=>{
+    t.querySelectorAll('td[data-group-cell] '+CELL_TAG+'.ghc').forEach(inp=>{
       const raw=((inp.value||'')+'').trim();
       if(raw==='') return;
       const v=parseFloat(raw);
@@ -2646,7 +2730,7 @@ async function saveAll(){
     const z=tr.dataset.zone, seq=parseInt(tr.dataset.seq,10);
     const row={zone:z,seq:seq}; let any=false;
     // ★只收**沒有 disabled** 的格子：衍生欄是 readonly＋disabled，不可能混進來。
-    tr.querySelectorAll('input:not([disabled])').forEach(el=>{
+    tr.querySelectorAll(CELL_TAG+':not([disabled])').forEach(el=>{
       const col=colOfInput(el);
       if(!col) return;
       // ★★C-620：★`data-auto="1"` ＝ 這一格的數字是【跟著理論人數來的】，
@@ -2673,10 +2757,10 @@ async function saveAll(){
         row[key+'_'+(which==='std'?'std':'act')]=val;
       }
     };
-    tr.querySelectorAll('input[class^="ps-"]').forEach(inp=>takePost(inp,'std'));
+    tr.querySelectorAll(CELL_TAG+'[class^="ps-"]').forEach(inp=>takePost(inp,'std'));
     // ★M032：post 工序的實際人數（源頭／人工可調欄）也要送出。
     //   漏送 → 員工填得進去、按存檔不報錯、重載卻不見了（靜默失敗，F-035 踩過同一個坑）。
-    tr.querySelectorAll('input[class^="pa-"]').forEach(inp=>takePost(inp,'act'));
+    tr.querySelectorAll(CELL_TAG+'[class^="pa-"]').forEach(inp=>takePost(inp,'act'));
     const pvList=Object.keys(pvs).map(k=>pvs[k]);
     if(pvList.length) row.post_values=pvList;
     if(!any) return;                                     // 整列空白就不送

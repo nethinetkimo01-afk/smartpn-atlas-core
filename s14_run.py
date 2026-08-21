@@ -5,7 +5,7 @@ r"""★S14 全功能劇本(ORDERS_20260818_1700)—— ★有流程、有數據�
   ★真畫面:headed/headless 瀏覽器、★真點擊、★真輸入
   ★禁:直呼函式 / 直打 API 代替點擊 / 種資料 / fill() 一次塞 / evaluate() 改 DOM(只准讀)
   ★每一步:★截圖 + DOM 實得
-  ★★每一幕結束把結果寫進 `_PROCESS\劇本結果_<日期>.md`,★不留到最後
+  ★★每一幕結束把結果寫進 `3_過程\劇本結果_<日期>.md`,★不留到最後
 
 用法:python s14_run.py --act 1 [--headless]
 """
@@ -23,7 +23,7 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_backend'))
 import ie_excel_source as X            # noqa: E402
 
-RESULT = os.path.join(E.DC, '_PROCESS', '劇本結果_%s.md' % E.RUN_DATE.split('_')[0])
+RESULT = os.path.join(E.DC, '3_過程', '劇本結果_%s.md' % E.RUN_DATE.split('_')[0])
 SEGS = (('cutting', '裁斷'), ('stitching', '針車'), ('assembly', '成型'), ('stf', 'STF'))
 
 # ★★工單 S2 逐字的 23 個分區(★這一份是【工單】那一邊;
@@ -85,7 +85,7 @@ def seg_zones(pg, mid, seg):
 
 
 HEAD = ('# S14 全功能劇本 · 逐幕結果\n\n'
-        '> ★依 `_ORDERS\\ORDERS_20260818_1700_S13無人值守與S14全功能劇本.md`。\n'
+        '> ★依 `3_過程\\工單\\ORDERS_20260818_1700_S13無人值守與S14全功能劇本.md`。\n'
         '> ★真畫面、真點擊、真輸入;★每一幕結束就落檔,★不留到最後。\n'
         '> ★★同一幕重跑 ⇒ ★【就地取代】那一節,★不追加(★否則同一幕會出現好幾份,\n'
         '>   ★而讀的人分不出哪一份是最後那一次)。\n')
@@ -389,7 +389,7 @@ def act2(br, rec):
         pg.wait_for_function(
             'a => {const r = document.querySelector(`table.zt[data-zone="裁斷機"]'
             ' tr[data-seq="${a}"]`); if (!r) return false;'
-            ' const d = r.querySelector("input.d-normal_time, input.st-out, input.th-out");'
+            ' const d = r.querySelector(":is(input,select).d-normal_time, :is(input,select).st-out, :is(input,select).th-out");'
             ' return !!(d && d.getAttribute("data-full"));}', arg=seq, timeout=8000)
     except Exception:
         pass
@@ -768,14 +768,27 @@ def act4(br, rec):
               ('assembly', 'Assembly', '成型', '成型主流', 29),
               ('stf', 'Stockfitting', 'STF', '打粗', 14)]
 
+    # ★★C-741（2026-08-21，E8／G-32）：★機種那一格★已經是真的 `<select>`：
+    #   ①`<datalist id="mtlist">` **不再輸出**（沒有人用的那一份清單必然先過期，D-42）
+    #     ⇒ ★選項改從 `<select>` 自己的 `<option>` 讀（★那才是使用者真的看到的清單）；
+    #   ②「有沒有下拉」的判準從 `list=` 改成【tag 是不是 SELECT】——★這是**變嚴**：
+    #     `list=` 只是「旁邊掛一張建議清單、仍然可以亂打」，`<select>` 是「打都打不進去」。
+    #   ★★空值那一個 option **不算一個機種** —— ★不扣掉的話 4-4 的「20/29/14」
+    #     會全部各多一個，而那是一個**看起來很像對的錯**。
+    #   ★退路留著（`has_datalist`）：★真的退回 `<input list=>` 時這一支仍量得到，
+    #     ★而 4-1 的判準吃的是「有下拉」不是「一定是 select」。
     MT_JS = r"""() => {
-      const inp = document.querySelector('table.zt input.s-machine_type,'
-                                       + ' table.zt input.s-equipment_type');
+      const inp = document.querySelector('table.zt :is(input,select).s-machine_type,'
+                                       + ' table.zt :is(input,select).s-equipment_type');
+      const isSel = !!inp && inp.tagName === 'SELECT';
       const lid = inp ? inp.getAttribute('list') : null;
       const dl = lid ? document.getElementById(lid) : null;
-      const opts = dl ? Array.from(dl.querySelectorAll('option')).map(
-          o => ({v: o.value, l: o.getAttribute('label') || ''})) : null;
-      return {has_input: !!inp, list_attr: lid, has_datalist: !!dl,
+      const src = isSel ? inp : dl;
+      const opts = src ? Array.from(src.querySelectorAll('option'))
+          .filter(o => o.value !== '')
+          .map(o => ({v: o.value, l: o.getAttribute('label') || o.textContent || ''})) : null;
+      return {has_input: !!inp, is_select: isSel, list_attr: lid || '',
+              has_datalist: isSel || !!dl,
               n: opts ? opts.length : 0, opts: opts ? opts.slice(0, 60) : []};
     }"""
 
@@ -841,8 +854,8 @@ def act4(br, rec):
             wait_until='networkidle')
     pg.wait_for_selector('table.zt[data-zone]', timeout=15000)
     dcut = pg.evaluate(MT_JS)
-    ncut = pg.evaluate("() => document.querySelectorAll('table.zt input.s-machine_type,"
-                       " table.zt input.s-equipment_type').length")
+    ncut = pg.evaluate("() => document.querySelectorAll('table.zt :is(input,select).s-machine_type,"
+                       " table.zt :is(input,select).s-equipment_type').length")
     # ★★D5:同上 —— ★改拍【裁斷機那個分區的表格】,★證得了「這一欄不在裡面」
     try:
         pg.locator('table.zt[data-zone="裁斷機"]').first.screenshot(
@@ -1030,7 +1043,7 @@ def act5(br, rec):
              " const bs = Array.from(t.querySelectorAll('button.btn-merge-row'));"
              " return {n: bs.length, txt: bs.map(b => (b.innerText||'').trim()),"
              " inAcCell: bs.every(b => {const td = b.closest('td');"
-             "   return !!(td && td.querySelector('input.ac'));})};}")
+             "   return !!(td && td.querySelector(':is(input,select).ac'));})};}")
     mb = pg.evaluate(MB_JS, ZONE)
     clicked = int(rs[0]['seq'])
     first_mb = pg.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] button.btn-merge-row'
@@ -1051,7 +1064,7 @@ def act5(br, rec):
                "   .map(tr => ({seq: +tr.getAttribute('data-mpick-seq'),"
                "     name: (tr.querySelector('.mpick-name').innerText||'').trim(),"
                "     act:  (tr.querySelector('.mpick-act').innerText||'').trim(),"
-               "     ck:   tr.querySelector('input.mpick-ck').checked}));"
+               "     ck:   tr.querySelector(':is(input,select).mpick-ck').checked}));"
                " return {title: (document.getElementById('merge-pick-title').innerText||'').trim(),"
                "         head: hd, rows: rs,"
                "         hc: !!document.getElementById('merge-pick-hc')};}")
@@ -1104,13 +1117,13 @@ def act5(br, rec):
     # ── 5-4 ★勾選 3 道 → 填合計人數 5 → 確定 ──────────────────────────────
     pick3 = zseqs[:3]
     for sq in pick3[1:]:
-        ck = pg.locator('#merge-pick input.mpick-ck[data-mpick="%s"]' % sq).first
+        ck = pg.locator('#merge-pick :is(input,select).mpick-ck[data-mpick="%s"]' % sq).first
         ck.click()
     hcbox = pg.locator('#merge-pick-hc').first
     hcbox.click()
     pg.keyboard.type('5', delay=20)
     E.shot(pg, 'S14_5-4_勾了3道並填合計人數5')
-    ck_now = pg.evaluate("() => Array.from(document.querySelectorAll('#merge-pick input.mpick-ck'))"
+    ck_now = pg.evaluate("() => Array.from(document.querySelectorAll('#merge-pick :is(input,select).mpick-ck'))"
                          ".filter(x => x.checked).map(x => +x.getAttribute('data-mpick'))")
     hc_now = pg.evaluate("() => document.getElementById('merge-pick-hc').value")
     # ★合併前的逐格值(★5-7 要逐格對回來,★所以在按下【確定】之前先量)
@@ -1149,10 +1162,10 @@ def act5(br, rec):
             " const all = Array.from(t.querySelectorAll('tbody tr[data-seq]:not([data-newrow])'));"
             " const st = all.indexOf(tr); const n = +td.getAttribute('rowspan');"
             " return {gid: +td.getAttribute('data-group-cell'), rowspan: n,"
-            "   hc: (td.querySelector('input.ghc')||{}).value,"
+            "   hc: (td.querySelector(':is(input,select).ghc')||{}).value,"
             "   members: all.slice(st, st + n).map(x => +x.dataset.seq),"
             "   unmerge: !!td.querySelector('button.btn-unmerge'),"
-            "   acInputs: t.querySelectorAll('tbody input.ac').length};}")
+            "   acInputs: t.querySelectorAll('tbody :is(input,select).ac').length};}")
     g = pg.evaluate(G_JS, ZONE)
     ok_adj = (g is not None and sorted(g['members']) == pick3)
     ok_seq = (order_after == order_before)
@@ -1217,7 +1230,7 @@ def act5(br, rec):
         "a => {const t = document.querySelector(`table.zt[data-zone=\"${a[0]}\"]`);"
         " if (!t) return false;"
         " if (t.querySelector('td[data-group-cell]')) return false;"
-        " return t.querySelectorAll('tbody input.ac').length >= a[1];}",
+        " return t.querySelectorAll('tbody :is(input,select).ac').length >= a[1];}",
         arg=[ZONE, len(rs)], timeout=20000)
     S3.shot_zone(pg, ZONE, 'S14_5-7_解除之後的針車主流')
     un = snap()
@@ -1351,7 +1364,7 @@ def act6(br, rec):
     S3.bring_into_view(pg, mb)
     mb.click()
     pg.wait_for_selector('#merge-pick', timeout=8000)
-    pg.locator('#merge-pick input.mpick-ck[data-mpick="%s"]' % seqs[1]).first.click()
+    pg.locator('#merge-pick :is(input,select).mpick-ck[data-mpick="%s"]' % seqs[1]).first.click()
     pg.locator('#merge-pick-hc').first.click()
     pg.keyboard.type('5', delay=20)
     pg.locator('#merge-pick-ok').first.click()
@@ -1501,7 +1514,7 @@ def act6(br, rec):
         " if (!t) return false;"
         " const tr = t.querySelector(`tbody tr[data-seq=\"${a[1]}\"]`);"
         " if (!tr) return false;"
-        " const i = tr.querySelector('input.nt');"
+        " const i = tr.querySelector(':is(input,select).nt');"
         " return !!i && (i.value||'').trim() !== '' && parseFloat(i.value) !== 77;}",
         arg=[ZONE, tgt3], timeout=20000)
     v1_shown = None
