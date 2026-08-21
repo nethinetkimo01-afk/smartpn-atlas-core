@@ -182,7 +182,7 @@ async function doRestore(name, at){
   //   是為了把「打錯字」與「按取消」這兩件事的既有處置一字不改地保住。
   const typed = await AtlasDialog.prompt({
     title:'再確認一次', label:'請輸入「還原」兩個字以確認', placeholder:'還原',
-    hint:'這一步是刻意的：還原會覆蓋現有資料，不能手滑點過去。', okText:'執行還原'});
+    hint:'還原會覆蓋現有資料，不能手滑點過去。', okText:'執行還原'});
   if (typed === null){ show($('resMsg'), false, '已取消'); return; }   // ★取消不留痕
   if (typed !== '還原'){ show($('resMsg'), false, '已取消（確認字串不符）'); return; }
   show($('resMsg'), true, '還原中…');

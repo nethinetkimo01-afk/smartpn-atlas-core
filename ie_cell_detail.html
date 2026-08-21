@@ -714,7 +714,7 @@ async function approveCurrentStage() {
   // ★allowEmpty：這一格原本就是 `prompt(...) || ''` ——【選填】。
   //   不加 allowEmpty 會把它悄悄變成必填，而呼叫端一個字都不會報。
   const note = await AtlasDialog.prompt({
-    title:'鎖定版備註', label:'備註（選填）', value:'',
+    title:'鎖定版附註', label:'附註（選填）', value:'',
     placeholder:'例如：套用於 7 月編制',
     hint:'留白也可以按【確定】——這一格是選填的。', okText:'確定', allowEmpty:true});
   if (note === null) return;                   // ★取消不留痕（與「留白確定」是兩件事）
@@ -911,7 +911,7 @@ async function showLockHistory() {
           + '<tr style="background:#F5F5F7"><th style="text-align:left;padding:6px">生效時間</th>'
           + '<th style="text-align:left;padding:6px">版本</th>'
           + '<th style="text-align:left;padding:6px">設定者</th>'
-          + '<th style="text-align:left;padding:6px">備註</th></tr>';
+          + '<th style="text-align:left;padding:6px">附註</th></tr>';
     for (const it of r.history) {
       h += `<tr style="border-top:1px solid #eee"><td style="padding:6px">${esc(it.effective_at||'')}</td>`
          + `<td style="padding:6px">${esc(it.stage_name||'')}</td>`

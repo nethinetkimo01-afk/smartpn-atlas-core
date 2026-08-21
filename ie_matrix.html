@@ -115,7 +115,7 @@
     <div id="dp-has"></div>
   </div>
   <div class="detail-section">
-    <h3>缺少 sheets（待補）</h3>
+    <h3>缺少 sheets</h3>
     <div id="dp-miss"></div>
   </div>
   <div class="detail-section">
@@ -257,7 +257,7 @@ function openDetail(row, types, clickedType) {
   const missingTypes = types.filter((t, i) => row.cells[i].status === 'missing').map(t => t.display);
   const badge = document.getElementById('dp-pending-badge');
   if (missingTypes.length) {
-    badge.innerHTML = `<span class="pending-badge">待補 ${missingTypes.length} 個 sheet</span>`;
+    badge.innerHTML = `<span class="pending-badge">缺少 ${missingTypes.length} 個 sheet</span>`;
   } else {
     badge.innerHTML = '';
   }
