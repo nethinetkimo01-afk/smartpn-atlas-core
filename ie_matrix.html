@@ -146,6 +146,14 @@ async function loadMatrix() {
 
 function renderStats(s) {
   const bar = document.getElementById('stats-bar');
+  // ★母體是空的時候（`sheet_types` 一列都沒有 → 後端 database.py L1338 早退回 `stats:{}`），
+  //   原本會把 `undefined` 直接印在畫面上：總 ART 數：undefined ／ 完成率：undefined%。
+  //   ★129 上線用空白資料庫（Jim 2026-08-22 裁定）⇒ 第一天打開這一頁就是這個狀態。
+  //   ★∴ 這裡只多一道分支把話講清楚；★有資料的那條路一個字都沒動。
+  if (!s || s.total_arts === undefined) {
+    bar.innerHTML = '<div class="stat">尚無資料</div>';
+    return;
+  }
   bar.innerHTML = `
     <div class="stat">總 ART 數：<strong>${s.total_arts}</strong></div>
     <div class="stat danger">無 IE 資料：<strong>${s.no_ie_count}</strong> 個</div>
