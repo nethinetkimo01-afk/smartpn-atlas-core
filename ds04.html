@@ -117,6 +117,9 @@ td.cell-drv::after{content:'🔒';font-size:8px;opacity:.35;margin-left:3px;vert
       <option value="">載入中…</option>
     </select>
   </label>
+  <!-- J2（Jim 2026-08-22 中樞裁定）：★版本不再只有【匯入】生得出來 ——
+       ★沒匯入就永遠填不了月度參數，也就永遠算不出滿載率與效率。 -->
+  <button class="btn" style="background:#2d5a9e;color:#fff;padding:3px 8px;font-size:11px" onclick="createVersion()" title="建立一個空版本（manager+，留痕）：先取名字 → 建好即成為現用版 → 接著才填得了當月工作天與每日工時">＋ 建立版本</button>
   <button class="btn" style="background:#3b5a80;color:#fff;padding:3px 8px;font-size:11px" onclick="renameVersion()" title="改現用版名稱（manager+，留痕）">改名</button>
   <button class="btn" style="background:#5a3b3b;color:#fff;padding:3px 8px;font-size:11px" onclick="deleteVersion()" title="刪除一個空版（現用版／唯一版／非空版皆不可刪，留痕）">刪版</button>
   <span id="verParams" style="font-size:11px;color:#ffd48a;cursor:pointer" onclick="editVersionParams()" title="月度參數隨版本存；沒填的話效率/滿載率一律不顯示（不會用預設值頂替）。點這裡填。"></span>
@@ -256,6 +259,29 @@ async function onMonthChange() {
 
 // ── 版本制（中樞裁定 2026-07-24#4）──────────────────────────────────────────
 // ★選單裡選的是**現用版**：它驅動明細／編製表／匯出。切版不是「篩選」，是換掉整份資料集。
+// ★建立版本（J2 · Jim 2026-08-22 中樞裁定）：★空版 → 才填得了月度參數。
+//   ★為什麼建完就設成現用版：月參那條路 editVersionParams() 讀的是 **/version/current**
+//     ⇒ 新版不設現用，J2 那句「才能填當月工作天與每日工時」就做不到。
+//   ★空名不在這裡再擋一次 —— AtlasDialog.prompt 預設就擋空（allowEmpty 預設 false）；
+//     撞名由後端擋（版本不覆蓋版本）。
+//   ★權限：後端 _require_manager()（manager／admin）；★同一列的改名／刪版也沒有做前端角色隱藏。
+//   ★★建了第一版之後，version_id IS NULL 的舊列會被 version_where() 濾掉（看不到）——
+//     這不是本函式做錯：空版本來就該是空的。病在那些舊列從來沒有被補標到任何一版（07_GAP G-55）。
+async function createVersion() {
+  const name = await AtlasDialog.prompt({
+    title:'建立版本', label:'版本名稱', placeholder:'2026-08 排程 第1版',
+    hint:'建出來的是空版（0 筆訂單）。\n建好即成為現用版，接著就能填【當月工作天】與【每日工時】。\n同名的版本建不出來。',
+    okText:'建立'});
+  if (name === null) return;                   // ★取消不留痕
+  const r = await fetch('/api/ds04/version/create', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name, make_current:true})
+  }).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
+  if (!r.ok) { await AtlasDialog.alert({title:'建不出來', message:String(r.error||'（後端未回傳原因）')}); return; }
+  showToast('已建立版本「' + r.name + '」');
+  await loadVersions(); loadData();
+}
+
 async function loadVersions() {
   const sel = document.getElementById('selVersion');
   if (!sel) return;
@@ -263,7 +289,7 @@ async function loadVersions() {
   const cur = await fetch('/api/ds04/version/current').then(r=>r.json()).catch(()=>({ok:false}));
   const vs = (r.versions)||[];
   if (!vs.length) {
-    sel.innerHTML = '<option value="">（尚無版本：匯入時輸入名稱即建立第一版）</option>';
+    sel.innerHTML = '<option value="">（尚無版本：按【＋ 建立版本】，或匯入時輸入名稱）</option>';
   } else {
     sel.innerHTML = vs.map(v =>
       `<option value="${v.id}" ${v.is_current?'selected':''}>${v.name}（${v.orders} 筆）</option>`).join('');
@@ -300,7 +326,7 @@ async function editVersionParams() {
   const cur = await fetch('/api/ds04/version/current').then(r=>r.json()).catch(()=>({ok:false}));
   if (!cur.version) {
     await AtlasDialog.alert({title:'尚無版本',
-      message:'請先匯入一次 DS-04（匯入時要輸入版本名稱）'});
+      message:'請先按【＋ 建立版本】建一個版本（或匯入一次 DS-04）'});
     return;
   }
   // ★兩格分兩次問，維持原本的兩步動線；任一步取消即整個放棄（★取消不留痕）。
@@ -329,7 +355,7 @@ async function renameVersion() {
   const cur = await fetch('/api/ds04/version/current').then(r=>r.json()).catch(()=>({ok:false}));
   if (!cur.version) {
     await AtlasDialog.alert({title:'尚無版本',
-      message:'請先匯入一次 DS-04（匯入時輸入版本名稱）'});
+      message:'請先按【＋ 建立版本】建一個版本（或匯入一次 DS-04）'});
     return;
   }
   const name = await AtlasDialog.prompt({
