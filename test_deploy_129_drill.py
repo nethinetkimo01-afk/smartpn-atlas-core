@@ -10,6 +10,7 @@
   | 直譯器 | `python` on PATH，**沒有 flask** | 全新 venv 置於 PATH 首位，**沒有 flask** | 離線裝依賴是本包存在的理由 |
   | 啟動形態 | `start.bat` 用**裸 `python`** 起 serve.py | 同（16ccdff 的 start.bat 本來就是這形態） | 偵測「服務真正用哪支 python」 |
   | 庫 | 真尺寸真形狀 | **真尺寸真形狀 fixture**（見下口徑） | migrate/指紋/健康頁都吃庫的實際內容 |
+  | 包 | 桌面上那顆雙擊包 | **`build_129_pack.py` 現建的真包**（有 `MANIFEST.json` ＋ `release.bundle`） | preflight **0-5 包完整性**逐檔對 sha256（規格 4-1）——repo 的 `deploy_129` 目錄**不是一顆包** |
 
 ★★ 口徑（R10，這段最重要，別跳過）：
   fixture ＝ `D:\\smartpn-atlas-core\\real_db_for_recon\\me129_atlas.db.db`，
@@ -43,8 +44,11 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-PACK = os.path.join(ROOT, 'deploy_129')
-sys.path.insert(0, PACK)
+# ★PACKSRC ＝ 包的**原始碼**（repo 的 deploy_129 目錄），★只拿來 import 助手常式
+#   （fingerprint／port_alive／stop_service）。★它**不是一顆包**：裡面沒有 MANIFEST.json、
+#   也沒有 release.bundle。★★真正被測的那份碼一律從下面的 PACK（真包）以**子行程**跑。
+PACKSRC = os.path.join(ROOT, 'deploy_129')
+sys.path.insert(0, PACKSRC)
 import _deploy_129 as dep  # noqa: E402
 
 OLD_TREE_REPO = os.environ.get('ATLAS_OLD_TREE_REPO') or r'C:\smartpn-atlas-core'
@@ -68,6 +72,14 @@ SIM_PY_EXE = os.path.join(SIM_PY, 'Scripts', 'python.exe')
 SIM_DB = os.path.join(SIM_REPO, 'flask_backend', 'data', 'atlas.db')
 SIM_FB = os.path.join(SIM_REPO, 'flask_backend')
 SIM_SELFCHECK = os.path.join(SIM_FB, 'data', 'nightly_selfcheck.json')
+SIM_DESKTOP = os.path.join(SIM, 'desktop')            # 鏡像 129 的桌面：★包放這裡
+# ★★G-70（C-818）：`PACK` 從「repo 的 deploy_129 目錄」改成「`build_129_pack.py` **建出來的那顆包**」。
+#   ★理由不是為了讓誰變綠：C-817 依規格 **4-1** 在 preflight 加了 **0-5 包完整性**（逐檔對
+#   `MANIFEST.json` 的 sha256），★而 repo 目錄本來就不是一顆包（沒有 MANIFEST.json、沒有
+#   release.bundle）⇒ 對著它跑**必然**停在 0-5（C-817 實測：ok=False／stage=preflight／bridge 呼叫 0 次）。
+#   ★★正解是讓演練對著**真包**跑，★**不是**把 0-5 放寬 —— 為了讓一支演練變綠去放寬判準，
+#   正是這顆庫自己記過的病。★而這樣改同時把現場那條路整條納進來：桌面 → 包 → _pack_main.py。
+PACK = os.path.join(SIM_DESKTOP, 'deploy_129')        # ★真包（每趟演練開場現建）
 # ★drill 名的排程：跑完自刪，絕不碰真機的「Atlas 每日備份」「SmartPN 每晚自動更新」。
 DRILL_BACKUP_TASK = 'atlas_deploy_drill_backup'
 DRILL_NIGHTLY_TASK = 'atlas_deploy_drill_nightly'
@@ -1205,6 +1217,24 @@ def offline_proof():
           '缺：%s' % missing if missing else '%d 項全數在場' % len(names))
 
 
+def build_pack():
+    """用**正式建包器**把包產到鏡像桌面（★連建包器一起驗）。
+
+    ★PACK_RELEASE_REF=HEAD：本批（含自包裹 me129_first_update）尚未進正式 release →
+      驗收要用「將被核可的那份」打 bundle，否則裝進去的 me129 不認 `--bundle`（實得 exit 2）。
+      正式出包一律在中樞把本批推進 release 之後重建。
+    ★做法與 `test_deploy_129_pack_drill.py` 的 build_pack() 同一套（同一個事實只准一份做法）。
+    """
+    rmtree_hard(SIM_DESKTOP)
+    os.makedirs(SIM_DESKTOP, exist_ok=True)
+    env = dict(os.environ)
+    env['PACK_RELEASE_REF'] = os.environ.get('PACK_RELEASE_REF') or 'HEAD'
+    env['PYTHONIOENCODING'] = 'utf-8'
+    return subprocess.run([sys.executable, os.path.join(ROOT, 'build_129_pack.py'), '--out', PACK],
+                          cwd=ROOT, capture_output=True, encoding='utf-8', errors='replace',
+                          timeout=1800, env=env)
+
+
 def main():
     if os.environ.get('ATLAS_DRILL') != '1':
         emit('[X] 請先 set ATLAS_DRILL=1（本演練會起服務、動隔離區的庫）')
@@ -1225,6 +1255,30 @@ def main():
     emit('          ＝ ME129 **較早期快照**，**不等於**現場現值（10,347／18／1920.18）。')
     emit('          → 真尺寸真形狀 fixture，非現場現值的複製；零損失斷言比「前後相同」，不比某個定值。')
     emit('隔離 port：%d（絕不用 5000）' % SIM_PORT)
+    emit('')
+
+    # ★★前提（G-70／C-818）：先把**真包**建出來，演練才有東西可以跑。
+    #   ★不建包就等於拿 repo 目錄當包 —— 那不是一顆包（沒有 MANIFEST.json）⇒ preflight 0-5 必然擋下。
+    bp = build_pack()
+    mf = os.path.join(PACK, 'MANIFEST.json')
+    bd = os.path.join(PACK, 'release.bundle')
+    ok_pack = bp.returncode == 0 and os.path.isfile(mf) and os.path.isfile(bd)
+    emit('包      ：%s' % PACK)
+    emit('          build_129_pack.py exit=%s／MANIFEST.json %s／release.bundle %s'
+         % (bp.returncode, '在' if os.path.isfile(mf) else '★不在',
+            '在' if os.path.isfile(bd) else '★不在'))
+    if not ok_pack:
+        emit((bp.stdout or '')[-1500:])
+        emit((bp.stderr or '')[-800:])
+        emit('[X] 建包沒成功 → ★不往下跑。★往下跑會停在 preflight 0-5，'
+             '而那是**包沒建出來**、不是部署碼有問題 —— ★分不清楚的演練沒有舉證力。')
+        return 2
+    n_files = len((json.load(open(mf, encoding='utf-8')) or {}).get('files') or {})
+    check('前提：演練對著 build_129_pack.py 建出來的**真包**跑（MANIFEST.json ＋ release.bundle 都在），'
+          '不是拿 repo 的 deploy_129 目錄當包（G-70）',
+          ok_pack and n_files > 0,
+          'PACK=%s　MANIFEST files=%d　bundle=%.1f MB'
+          % (PACK, n_files, os.path.getsize(bd) / 1048576.0))
     emit('')
 
     try:
