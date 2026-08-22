@@ -799,9 +799,16 @@ def approve_review(review_id, reviewer):
                      eolr=(eolrs or None), stage_id=row['model_stage_id'])
     if not res.get('ok'):
         return res
-    return {'ok': True, 'model_id': model_id, 'review_id': review_id,
+    _out = {'ok': True, 'model_id': model_id, 'review_id': review_id,
             'stage_id': row['model_stage_id'], 'eolrs': eolrs,
             'locked': res.get('count', 0), 'approved': res.get('approved')}
+    # ★★C-831(G-79 R-3 ②):★這一支★自己重組一個 dict ⇒
+    #   ★★`lock_model()` 帶回來的【帳沒記成】那幾格會在這裡被丟掉
+    #   ⇒ ★審核頁那一條路又回到【什麼都看不見】。★∴ 逐格轉過來。
+    for _k in ('error_key', 'error_args', 'spec_error', 'snapshot_errors', 'notice'):
+        if res.get(_k) is not None:
+            _out[_k] = res[_k]
+    return _out
 
 def reject_review(review_id, reviewer, reason):
     """經理駁回：status→rejected + 原因。只有 pending 可審。不動 is_approved(鎖定版)。
@@ -4765,6 +4772,15 @@ def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
     # ★★C-513(S6-3):★同時記下「★這個 EOLR 的通過版是哪一版」——
     #   ★下拉框的綠色字體讀的就是它;★UNIQUE(model_id,eolr) 保證只有一個。
     _appr = None
+    # ★★C-831(G-79 R-3 ②):★下面那一段原本是 `except Exception: pass` ——
+    #   ★C-830 讓 `_stage_cells()` 在 Excel 讀不到時丟 `RuntimeError`
+    #     (★不再安靜換成內建欄位定義),★★而那個例外★就是被這裡吃掉的:
+    #     ★逐格差異沒算、★新基準沒寫,★★而回給畫面的東西★一個字都沒提
+    #     ⇒ 【有人看得見】這一半 = 0(★C-830 實測、★C-831 重量過)。
+    #   ★★∴ 不吞:★收集起來,★隨回應帶回去。
+    #   ★★而【准不准過】★一個字都沒改 —— `model_stage_approve()` 在那個 `try`
+    #     之外,★C-830 四格實測都 `ok:true`;★★這一段管的是【帳】,★不是【閘】。
+    _snap_errs = []
     for _e in _eolrs:
         _sid = stage_id
         if not _sid:
@@ -4797,13 +4813,33 @@ def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
                 _c.commit()
                 stage_snapshot_put(model_id, _e, _sid, _cur, user, conn=_c)
                 _c.commit()
-            except Exception:
-                pass
+            except Exception as _ex:      # ★★C-831:★不再 `pass`(理由見上面)
+                _snap_errs.append({'eolr': int(_e), 'stage_id': _sid,
+                                   'error': '%s: %s' % (type(_ex).__name__, _ex)})
             finally:
                 _c.close()
             _appr = model_stage_approve(model_id, _e, _sid, user)
-    return {'ok': True, 'model_id': model_id, 'locked_header_ids': locked,
+    _ret = {'ok': True, 'model_id': model_id, 'locked_header_ids': locked,
             'count': len(locked), 'approved': _appr, 'approved_eolrs': _eolrs}
+    # ★★C-831(G-79 R-3 ②):★通過了,★而【逐格差異 + 下一次的基準】沒有寫成
+    #   ⇒ ★★要說出來。★`ok` 仍是 True(★通過本身成立),
+    #   ★而回應裡★必須有一格看得見的話。
+    #   ★兩個代碼分開:★規格來源讀不到是一件事(★有人能處理),
+    #     ★其他例外是另一件(★要帶原因)。
+    #   ★`notice` 是給【沒有語言表】的頁用的(★`review_queue.html` 就是,
+    #     ★C-831 實查它 `AtlasI18n` 0 處)。
+    if _snap_errs:
+        _ret['snapshot_errors'] = _snap_errs
+        if not ie_excel_ok():
+            _ret['spec_error'] = ie_excel_error()
+            _ret['error_key'] = 'err.spec.snapshot'
+            _ret['notice'] = '這一版已經通過了。但是規格來源讀不到,所以【這一次改了哪幾格】與【下一次比對用的基準】都沒有寫成。請通知管理員把規格檔放回位置,再請他把這一版反審核後重新通過一次。'
+        else:
+            _ret['error_key'] = 'err.snapshot.failed'
+            _ret['error_args'] = {'why': _snap_errs[0]['error']}
+            _ret['notice'] = ('這一版已經通過了。但是【這一次改了哪幾格】與【下一次比對用的基準】沒有寫成(原因:%s)。請通知管理員,再請他把這一版反審核後重新通過一次。'
+                              % _snap_errs[0]['error'])
+    return _ret
 
 
 def _close_pending_reviews(model_id, user='', to='approved'):
@@ -6262,8 +6298,16 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
     #   ★★也不得畫空白表格:空白會被讀成「這個 Model 還沒有資料」。
     #   ⇒ ★回一句看得懂的話,★由畫面顯示出來。
     if not ie_excel_ok():
+        # ★★C-831(G-79 R-3):★這一句是【使用者眼睛看到的那一句】。
+        #   ★C-831 實測(★拿產品那一份 `atlas_i18n.js` 與本頁 `errText()` 真的跑起來,
+        #     ★不是靜態掃):語言表沒有 `err.spec.unreadable` ⇒ `errText()` 退回原句
+        #     ⇒ ★★三語都顯示同一句,★而它帶著一個 Windows 路徑與 `FileNotFoundError`。
+        #   ★R-3 逐字:「★譯文要講【怎麼辦】,★不是講【哪個檔開不起來】」。
+        #   ★★∴ 原句改成【怎麼辦】,★而技術細節★一個字都沒有丟 ——
+        #     ★它仍逐字在 `spec_error` 那一格(★給紀錄與工程用,★不上畫面)。
+        #   ★`atlas_i18n.js` 的 `err.spec.unreadable` zh 欄與這一句★逐字相同(D-42)。
         return {'ok': False, 'spec_error': ie_excel_error(),
-                'error': '規格檔目前讀不到,畫面暫時不能顯示：%s' % ie_excel_error(),
+                'error': '規格來源目前讀不到,IE 欄位表暫時不能顯示。系統不會改用另一份欄位定義。請通知管理員把規格檔放回位置;放好之後重新整理本頁即可,不必重開系統。',
                 'error_key': 'err.spec.unreadable'}
     # ★★C-053 之二（2026-08-15，S3 第一趟實得）：**這一行是 G-30 的第三個頭**。
     #   後端逐列的 `theory_operators` 已經對了（打粗 44 → 2.322222），

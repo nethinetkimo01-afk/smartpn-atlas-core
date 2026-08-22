@@ -617,7 +617,10 @@ async function lockModel(){
     const r=await api('/api/model/'+MODEL_ID+'/lock',{method:'POST',
       body:JSON.stringify({eolr:EOLR, stage_id:STAGE_ID})});
     await load();
-    msg(AtlasI18n.t('st.locked_ok',{n:(r.count||0)}),true);
+    // ★★C-831（G-79 R-3 ②）：後端說【通過了，而帳沒記成】時**不得只印成功那一句**。
+    //   ★`ok` 仍是 true（通過本身成立）∴ `api()` 不會 throw ⇒ 這裡要自己看一眼。
+    if(r.error_key) msg(AtlasI18n.t(r.error_key, r.error_args||{}),false);
+    else msg(AtlasI18n.t('st.locked_ok',{n:(r.count||0)}),true);
   }catch(e){ msg(errText(e),false); }
 }
 async function unlockModel(){

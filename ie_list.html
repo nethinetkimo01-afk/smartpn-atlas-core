@@ -384,7 +384,9 @@ async function ctxLock(mid){
       okText:AtlasI18n.t('act.lock')})) return;
   try{
     const j=await api('/api/model/'+parseInt(mid,10)+'/lock',{method:'POST',body:'{}'});
-    msg(AtlasI18n.t('msg.lock.ok',{n:(j.count||0)}),true);
+    // ★★C-831（G-79 R-3 ②）：同 `ie_model_edit.html` —— `ok:true` 而帳沒記成時要說出來。
+    if(j.error_key) msg(AtlasI18n.t(j.error_key, j.error_args||{}),false);
+    else msg(AtlasI18n.t('msg.lock.ok',{n:(j.count||0)}),true);
     loadAll();
   }catch(e){ msg(AtlasI18n.t('msg.lock.fail',{e:e.message}),false); }
 }

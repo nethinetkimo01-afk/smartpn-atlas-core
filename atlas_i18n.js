@@ -445,6 +445,13 @@
                          vi: 'Nhóm này chưa có giá trị (bấm để mở và nhập)' },
     'tip.machine':     { zh: '機種字典：{name}', en: 'Machine dictionary: {name}',
                          vi: 'Từ điển loại máy: {name}' },
+    /* ★★C-741（2026-08-21，E8／G-32）：連刀與機種換成真的 `<select>` 之後，
+       ★庫裡的現值**有可能不在清單裡**（舊資料／別段的機種名）。
+       ★那一個值**一定要留一個 option 給它** —— 不留的話瀏覽器會自己跳到第一個 option，
+         ＝**使用者沒有動過、值卻被畫面換掉**，而按下存檔就落庫（靜默改值）。
+       ★∴ 補的那一個要**看得出來它不在清單裡**，不是安靜地混在裡面。 */
+    'opt.offlist':     { zh: '{v}（不在清單）', en: '{v} (not in list)',
+                         vi: '{v} (không có trong danh sách)' },
 
     /* —— 狀態層（IE_UI_SPEC §五，十一種）—— */
     'st.loading':   { zh: '載入中…', en: 'Loading…', vi: 'Đang tải…' },
@@ -525,6 +532,19 @@
     'err.rolledback':    { zh: '存檔沒有完成，**整筆已還原**，庫裡沒有留下半套資料。原因：{why}。請重新載入後再存一次。',
                            en: 'The save did not complete — **the whole batch was rolled back**, so no half-written data remains. Reason: {why}. Reload and save again.',
                            vi: 'Việc lưu chưa hoàn tất — **toàn bộ đã được hoàn tác**, không còn dữ liệu dở dang. Lý do: {why}. Hãy tải lại rồi lưu lại.' },
+    /* ★★C-831（G-79 R-3）：`err.spec.unreadable` 先前**不在這張表裡** ——
+       `errText()` 拿不到代碼就退回後端原句，而原句帶著 Windows 路徑與
+       `FileNotFoundError`（C-831 把本檔與 `errText()` 真的跑起來量過，三語都是同一句）。
+       ★三句都講【怎麼辦】，不講【哪個檔開不起來】；技術細節留在 `spec_error`（不上畫面）。 */
+    'err.spec.unreadable': { zh: '規格來源目前讀不到,IE 欄位表暫時不能顯示。系統不會改用另一份欄位定義。請通知管理員把規格檔放回位置;放好之後重新整理本頁即可,不必重開系統。',
+                           en: 'The specification source cannot be read right now, so the IE column sheet cannot be shown. The system will NOT fall back to a different column definition. Please tell an administrator to put the specification file back in place; once it is there, just refresh this page — no need to restart the system.',
+                           vi: 'Hiện không đọc được nguồn quy cách nên chưa hiển thị được bảng cột IE. Hệ thống sẽ KHÔNG tự đổi sang một bộ định nghĩa cột khác. Vui lòng báo quản trị viên đặt lại tệp quy cách về đúng vị trí; sau khi đặt xong chỉ cần tải lại trang này, không cần khởi động lại hệ thống.' },
+    'err.spec.snapshot': { zh: '這一版已經通過了。但是規格來源讀不到,所以【這一次改了哪幾格】與【下一次比對用的基準】都沒有寫成。請通知管理員把規格檔放回位置,再請他把這一版反審核後重新通過一次。',
+                           en: 'This version has been approved. However, the specification source cannot be read, so neither “which cells changed this time” nor “the baseline for the next comparison” was written. Please tell an administrator to put the specification file back in place, then ask them to un-approve and re-approve this version.',
+                           vi: 'Bản này đã được duyệt. Tuy nhiên không đọc được nguồn quy cách nên cả “lần này đã sửa những ô nào” lẫn “mốc so sánh cho lần sau” đều chưa được ghi. Vui lòng báo quản trị viên đặt lại tệp quy cách về đúng vị trí, rồi nhờ họ huỷ duyệt và duyệt lại bản này.' },
+    'err.snapshot.failed': { zh: '這一版已經通過了。但是【這一次改了哪幾格】與【下一次比對用的基準】沒有寫成(原因:{why})。請通知管理員,再請他把這一版反審核後重新通過一次。',
+                           en: 'This version has been approved. However, “which cells changed this time” and “the baseline for the next comparison” were not written (reason: {why}). Please tell an administrator, then ask them to un-approve and re-approve this version.',
+                           vi: 'Bản này đã được duyệt. Tuy nhiên “lần này đã sửa những ô nào” và “mốc so sánh cho lần sau” chưa được ghi (lý do: {why}). Vui lòng báo quản trị viên, rồi nhờ họ huỷ duyệt và duyệt lại bản này.' },
     'err.incomplete':    { zh: '這些格子還沒填，先填完再送審：{cells}。',
                            en: 'These cells are still empty — fill them in before submitting for review: {cells}.',
                            vi: 'Những ô này chưa nhập — hãy điền xong rồi mới gửi duyệt: {cells}.' },
