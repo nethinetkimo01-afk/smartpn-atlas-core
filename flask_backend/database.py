@@ -2718,15 +2718,31 @@ def known_zone(segment, zone):
         return (z in CUTTING_ZONE_TYPE) or (z in CUTTING_ZONES_SPEC)
     if z in (ZONES_FALLBACK.get(segment) or []):
         return True
-    # ★★D-2：**分區一律以真庫為準**，靜態清單只是「真庫查不到時的退路」。
-    #   ∴ 靜態清單沒有、但**真庫裡真的有資料**的分區，一樣要認得
-    #   —— 否則新分區一建進來就會被 D-1 的 fail-loud 當成幽靈分區擋掉，
-    #   而它明明有資料（`成型` 120 列就是這個形狀，本輪實得）。
-    #   ★放在靜態檢查之後：常見分區短路，不必為它們開連線。
-    try:
-        return z in (ie_zones_for(segment) or [])
-    except Exception:
-        return False          # 讀不到庫 → 保持 fail-loud，不放行
+    # ★★C-829（G-80 / SPEC 第二十一部 21-3 R-2・R-5）：★這裡原本是【讀舊表 `ie_process`】
+    #   —— `return z in (ie_zones_for(segment) or [])`（★舊註記 D-2「分區一律以真庫為準」）。
+    #   ★★為什麼要拿掉（★不是為了好看）：`ie_zones_for()` 最後讀的是
+    #     `SELECT DISTINCT zone FROM ie_process` ⇒ ★★舊表【多一列】就等於【多一個定義】，
+    #     ★而 `ie_process` 是**舊路的資料**、不是**分區的定義**。
+    #     ★實測（C-828 21-1-b）：只往舊表塞三列從沒定義過的分區名，
+    #       `known_zone()` False → True、`get_zone_cols()` None → **8 欄**，★且沒有任何告警
+    #       ⇒ ★★D-1 的 fail-loud 被**資料**關掉了。
+    #   ★★而這一條本來就與本函式自己的 docstring 相違（★上面逐字：
+    #     「純結構判斷，不連庫…本函式只認**結構上宣告過**的分區」）
+    #     ⇒ ★本次是讓碼回到它自己那一句，★不是新規矩。
+    # ★★舊名【仍然認得】，★改由 `ZONE_ALIAS` **宣告**認得（★不是由**資料**認得）：
+    #   ★129 舊路 `ie_process` 那 10,295 列用的是舊名（`主流`/`支流`/`成型主區`/`成型`），
+    #   ★規格 `08_環境與已知限制` L180 逐字「不得因無 Model 而消失」
+    #   ⇒ ★這四個名字一列都不能讀不出來。
+    #   ★★而實查（C-829；母體：全庫 437 個 .py，遮掉註解與字串後的整字比對）：
+    #     `ZONE_ALIAS` 【會叫】的呼叫端 = **0**（★唯一那一處是它自己的定義行 L2643）
+    #     ⇒ ★★上面三處註解寫著「舊名仍認得，見 `ZONE_ALIAS`」——
+    #       ★其實一直是**靠這條讀舊表的路**在認得，★`ZONE_ALIAS` 從來沒有被叫過。
+    #   ⇒ ★★本次把那個宣稱**接上去**：舊名改由這張**靜態對照表**認得
+    #     ⇒ ★舊表是空的時候它**照樣認得**（★而原來那一條反而認不得），
+    #     ★而舊表多一列假分區它**不會**多認一個。
+    if (segment, z) in ZONE_ALIAS:
+        return True
+    return False
 
 
 # ★★Q1（Jim 2026-08-10）：補 80 欄 A 批 —— **只加欄清單，不動 schema**。
