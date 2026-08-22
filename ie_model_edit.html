@@ -653,7 +653,7 @@ async function submitReview(){
     //   ★訊息用【綠色/成功】色系(第二個參數 true):★它是提示,★不是錯誤。
     if(r && r.incomplete){
       msg(AtlasI18n.t('st.submitted',{n:(r.count||0)})+'　'+
-          (r.notice||('★還有 '+(r.missing_count||0)+' 格沒填（仍已送審）')), true);
+          (r.notice||('還有 '+(r.missing_count||0)+' 格沒填（仍已送審）')), true);
       try{ markBadFromError({body:r}, r.notice||''); }catch(_e){}
     }else{
       msg(AtlasI18n.t('st.submitted',{n:(r.count||0)}),true);

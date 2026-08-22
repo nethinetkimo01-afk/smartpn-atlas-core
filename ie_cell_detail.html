@@ -1971,7 +1971,7 @@ function _renderBlock3(d) {
       <th>EOLR</th>
       <th><span class="vi">Nhân viên</span><span class="en">Operators</span><span class="zh">人員</span></th>
       <th>PPH</th></tr></thead><tbody>${body}</tbody></table>
-    <div class="sumc2b-note">★口徑：外移工序**獨立成區**（Jim 原始檔即如此）；Block② 段小計與 Block④ 群組**皆不含**它。</div></div>`;
+    <div class="sumc2b-note">外移工序獨立成區；上方的段小計與下方的群組都不含它。</div></div>`;
 }
 
 function _renderBlock56() {
@@ -1998,11 +1998,11 @@ function _renderBlock56() {
 function _renderPendingList(d) {
   const p = d.pending_fields || [];
   if (!p.length) return '';
-  return `<div class="sumc2b-block"><div class="sumc2b-blocktitle">待定義清單（單一清單，交中樞）</div>
+  return `<div class="sumc2b-block"><div class="sumc2b-blocktitle">待定義清單</div>
     <ul style="margin:6px 0 4px 18px;font-size:11px;color:#8D6E00;line-height:1.7">
       ${p.map(x => `<li>${esc(x)}</li>`).join('')}
     </ul>
-    <div class="sumc2b-note">★這些欄位**畫面上一律留白或顯「待定義」**——不顯示推不出來的數字。</div></div>`;
+    <div class="sumc2b-note">這些欄位畫面上一律留白或顯示「待定義」，不會顯示推算不出來的數字。</div></div>`;
 }
 
 function renderSumC2b(d) {

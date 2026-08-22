@@ -261,7 +261,7 @@ async function deleteModel(id,artN){
 async function renameShoe(old){
   const n=await AtlasDialog.prompt({
     title:'改鞋名', label:'新的鞋名', value:old,
-    hint:'會改到此鞋名底下**所有** Model（F-007：一個鞋名可以有多個 Model）。',
+    hint:'會改到此鞋名底下所有 Model（一個鞋名可以有多個 Model）。',
     okText:'改鞋名'});
   if(n===null)return;                          // ★取消不留痕
   if(!n||n===old)return;

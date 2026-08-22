@@ -842,7 +842,7 @@ async function changeEolrModal(headerId){
   //     → 舊碼會彈「EOLR 只能是 60 或 120」**罵一個根本沒輸入的人**。取消現在不留痕。
   const eolrStr = await AtlasDialog.prompt({
     title:'修改 EOLR', label:'新的 EOLR', value:'120',
-    hint:'只能是 60 或 120（F-059：兩份除實際人數外其餘完全相同）。',
+    hint:'只能是 60 或 120（兩份除實際人數外其餘完全相同）。',
     okText:'修改',
     validate:(v)=>[60,120].includes(parseInt(v,10)) ? null : 'EOLR 只能是 60 或 120'});
   if(eolrStr===null) return;                   // ★取消不留痕
