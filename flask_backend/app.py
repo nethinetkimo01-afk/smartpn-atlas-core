@@ -1692,7 +1692,7 @@ def backup_admin_page():
 
 @app.route('/api/backup/status', methods=['GET'])
 def backup_status_api():
-    err = _require_admin()
+    err = _require_manager()
     if err:
         return err
     return jsonify({'ok': True, 'status': _bk.status()})
@@ -1700,7 +1700,7 @@ def backup_status_api():
 
 @app.route('/api/backup/settings', methods=['GET'])
 def backup_settings_get_api():
-    err = _require_admin()
+    err = _require_manager()
     if err:
         return err
     return jsonify({'ok': True, 'settings': _bk.settings()})
@@ -1708,7 +1708,7 @@ def backup_settings_get_api():
 
 @app.route('/api/backup/settings', methods=['POST'])
 def backup_settings_post_api():
-    err = _require_admin()
+    err = _require_manager()
     if err:
         return err
     d = request.get_json(silent=True) or {}
@@ -1741,7 +1741,7 @@ def backup_settings_post_api():
 
 @app.route('/api/backup/list', methods=['GET'])
 def backup_list_api():
-    err = _require_admin()
+    err = _require_manager()
     if err:
         return err
     return jsonify({'ok': True, 'backups': _bk.list_backups()})
@@ -1749,7 +1749,7 @@ def backup_list_api():
 
 @app.route('/api/backup/run', methods=['POST'])
 def backup_run_api():
-    err = _require_admin()
+    err = _require_manager()
     if err:
         return err
     try:
@@ -1780,7 +1780,7 @@ def backup_restore_api():
 @app.route('/api/backup/peek', methods=['GET'])
 def backup_peek_api():
     """1g 唯讀檢視：用 read-only 連線看最新資料，防誤改。"""
-    err = _require_admin()
+    err = _require_manager()
     if err:
         return err
     try:
