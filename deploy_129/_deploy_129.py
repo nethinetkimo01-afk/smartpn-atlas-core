@@ -32,6 +32,7 @@ CLI（Jim 不會用到任何一個；全是演練/測試用）：
   2  演練參數誤用
 """
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -389,6 +390,11 @@ class Deploy:
         self.step('0-4 拍進場前快照', True, '%s　服務存活=%s　三段MP Σ=%r'
                   % (fp_str(pre), self.r['pre_alive'], self.r['pre_mp']))
 
+        # ── 0-5 包完整性（規格：1_規格\M1_IE\129上線與更新規劃 §4-1，C-816；GAP G-68）──
+        #   ★位置寫在規格裡：0-4 之後、pre_health 之前 —— preflight 是【一步都還沒動現場】的階段。
+        if not self.pack_integrity():
+            return False
+
         # ── ① 前置檢查的其餘兩項（129_CUTOVER_PLAN 第二部①：健康頁 200 / 磁碟空間 > 備份檔 ×3）──
         self.pre_health()
         if not self.pre_diskspace():
@@ -396,6 +402,70 @@ class Deploy:
 
         self.check_last_good()
         return True
+
+    def pack_integrity(self):
+        r"""0-5 包完整性：逐份對 MANIFEST.json 記的 sha256。
+
+        ★規格：`1_規格\M1_IE\129上線與更新規劃` §4-1（C-816 立節）；★缺口 G-68。
+        ★★為什麼不能只靠 `git bundle verify`（C-810 紅向 R15 實測，不是推的）：
+          release.bundle 從 30,645,827 截到 1,048,576 bytes（3.4%）
+          ⇒ `git bundle verify` 仍 **rc=0**、逐字「is okay / The bundle records a complete history.」
+          ⇒ 它只讀檔頭與 prerequisites，**不驗 packfile 本體**。
+          ★那顆截斷包會一路走到【第 5 步 分支橋】才 `fatal: early EOF` 死掉
+            —— 機器已被動過、人已經在現場等 ⇒ 病不是「算錯數字」，是「壞在很後面才知道」。
+        ★★fail-closed（§4-1-2 ④）：下面三種都不准往下走 ——
+          找不到 MANIFEST／讀不出 files／列的檔不存在或 sha256 對不上。
+        ★★母體（§4-1-3 ①）：files 是空的 → 判不合格，**不是**判通過。
+        """
+        mf = os.path.join(PACK, 'MANIFEST.json')
+        if not os.path.isfile(mf):
+            return self.fail('preflight', '0-5 包完整性',
+                             '找不到 %s → 這不是一個完整的包（fail-closed：不往下走）' % mf)
+        try:
+            with io.open(mf, encoding='utf-8') as f:
+                man = json.load(f)
+        except Exception as e:                                   # noqa: BLE001
+            return self.fail('preflight', '0-5 包完整性',
+                             '%s 讀不出來：%s: %s' % (mf, type(e).__name__, e))
+
+        files = man.get('files')
+        if not isinstance(files, dict) or not files:
+            return self.fail('preflight', '0-5 包完整性',
+                             'MANIFEST.json 的 files 讀不出來或是空的（型別 %s，%d 項）'
+                             % (type(files).__name__, len(files) if hasattr(files, '__len__') else -1))
+        if 'release.bundle' not in files:
+            return self.fail('preflight', '0-5 包完整性',
+                             'MANIFEST.files 裡沒有 release.bundle 這個鍵 → 不合格'
+                             '（★沒有那一項不等於那一項沒事）')
+
+        bad, checked, total_bytes = [], 0, 0
+        for rel in sorted(files):
+            p = os.path.join(PACK, rel.replace('/', os.sep))
+            want = files[rel]
+            if not os.path.isfile(p):
+                bad.append('%s：包裡不存在（MANIFEST 記 sha256=%s）' % (rel, str(want)[:16]))
+                continue
+            h = hashlib.sha256()
+            with open(p, 'rb') as f:
+                for chunk in iter(lambda: f.read(1 << 20), b''):
+                    h.update(chunk)
+            got = h.hexdigest()
+            size = os.path.getsize(p)
+            checked += 1
+            total_bytes += size
+            # ★逐字元相同（§4-1-2 ③）：不得用前綴比、不得只比 bytes。
+            if got != want:
+                bad.append('%s：MANIFEST 記 %s／實算 %s／檔 %d bytes' % (rel, want, got, size))
+
+        if bad:
+            return self.fail('preflight', '0-5 包完整性',
+                             '逐份對 MANIFEST sha256：%d/%d 份不合 → %s'
+                             % (len(bad), len(files), '；'.join(bad[:5])))
+        return self.step('0-5 包完整性', True,
+                         '逐份對 MANIFEST sha256：%d 份全同（共 %d bytes；'
+                         'release.bundle %d bytes）'
+                         % (checked, total_bytes,
+                            os.path.getsize(os.path.join(PACK, 'release.bundle'))))
 
     def pre_health(self):
         """★**據實記錄，不當閘門** —— 這是對計畫文字的一處明示偏離，理由是機械的：
