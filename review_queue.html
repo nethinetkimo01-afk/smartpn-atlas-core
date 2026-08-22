@@ -54,8 +54,22 @@ td.cd{font-size:12px;line-height:1.5;max-width:340px}
 <!-- ★頁面內對話框元件。**絕對路徑**：本頁掛 /ie/reviews，
      相對路徑會解成 /ie/atlas_dialog.js → 轉址成 HTML，元件靜默不存在。 -->
 <script src="/atlas_dialog.js?v=f077-1"></script>
+<!-- ★★C-832（G-79 R-3 收尾 L-5）：**本頁接上三語層**。
+     先前這一頁沒有語言表，後端只好為它另外帶一句 `notice` ——
+     而那一句與語言表的 zh 欄是【兩份逐字相同的表述】（D-42：第二份必然先過期）。
+     ★接上之後後端不再產 `notice`，那一份整個收掉。
+     ★**絕對路徑**（同上）：本頁掛 /ie/reviews，相對路徑會解成 /ie/atlas_i18n.js。 -->
+<script src="/atlas_i18n.js?v=ib1-1"></script>
 
 <script>
+if(!window.AtlasI18n){   // ★載不到要看得見，不是什麼都不出現（下面七行逐字同 ie_list.html）
+  window.AtlasI18n={_broken:true,LANGS:['zh','en','vi'],MARK:'(zh)',persisted:false,
+    lang:()=>'zh', setLang:()=>'zh', t:k=>'⟪'+k+'⟫',
+    dyn:m=>({text:(m&&m.zh)||'',fb:false}), dynText:m=>(m&&m.zh)||'',
+    dynHtml:m=>(m&&m.zh)||'', zone:z=>({text:z||'',fb:false}),
+    zoneText:z=>z||'', zoneHtml:z=>z||'', onChange:()=>{},
+    switcherHtml:()=>'', syncSwitcher:()=>{}, _keys:()=>[], _zones:()=>[]};
+}
 let ME = null;
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const stName = {pending:'待審', approved:'已通過', rejected:'已駁回', withdrawn:'已撤回', unapproved:'反審核'};
@@ -158,8 +172,11 @@ async function approve(id){
   // ★★C-831（G-79 R-3 ②）：**通過了，而【逐格差異＋下一次的基準】沒有寫成**。
   //   ★`ok` 是 true ⇒ 上面那一道擋不到它；先前這裡什麼都不會出現
   //   （`lock_model()` 那一層 `except Exception: pass` 把例外吃掉了，C-830／C-831 實測）。
-  //   ★本頁**沒有語言表**（`AtlasI18n` 0 處，C-831 實查）⇒ 顯示後端帶來的 `notice` 原句。
-  if(j.notice) await AtlasDialog.alert({title:'通過了，但有一件要處理', message:String(j.notice)});
+  // ★★C-832（收尾 L-5）：C-831 這裡讀的是後端另外帶的 `notice` 原句，
+  //   而那一句與語言表的 zh 欄**逐字相同** ＝ 同一句話兩份權威表述（D-42）。
+  //   ★★改成與另外兩頁（`ie_model_edit.html`／`ie_list.html`）**同一份**：讀 `error_key`。
+  if(j.error_key) await AtlasDialog.alert({title:AtlasI18n.t('dlg.approved_partial.t'),
+                                           message:AtlasI18n.t(j.error_key, j.error_args||{})});
   await Promise.all([loadQueue(), loadHistory()]);
 }
 async function reject(id){

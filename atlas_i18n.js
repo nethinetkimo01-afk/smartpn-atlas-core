@@ -619,6 +619,12 @@
                     en: 'This page has unsaved changes. Leave anyway?',
                     vi: 'Trang này còn thay đổi chưa lưu. Vẫn rời đi chứ?' },
     'dlg.leave_t': { zh: '還沒存檔', en: 'Unsaved changes', vi: 'Chưa lưu' },
+    /* ★★C-832（G-79 R-3 收尾 L-5）：審核頁【通過了，而帳沒記成】那一框的**標題**。
+       ★內文已經從這張表來（`err.spec.snapshot`／`err.snapshot.failed`），
+       標題再硬編一句中文的話，換成 en／vi 時會出現**半頁翻譯**的框。 */
+    'dlg.approved_partial.t': { zh: '通過了，但有一件要處理',
+                       en: 'Approved — but one thing needs attention',
+                       vi: 'Đã duyệt — nhưng còn một việc cần xử lý' },
 
     /* ══ 列表頁的對話框（§六「對話框」）══════════════════════════════════════
        ★半頁翻譯比不翻更糟：使用者會以為「這裡沒翻＝這裡壞了」。∴ 連提示段落一起收。 */

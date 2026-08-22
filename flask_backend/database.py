@@ -805,7 +805,9 @@ def approve_review(review_id, reviewer):
     # ★★C-831(G-79 R-3 ②):★這一支★自己重組一個 dict ⇒
     #   ★★`lock_model()` 帶回來的【帳沒記成】那幾格會在這裡被丟掉
     #   ⇒ ★審核頁那一條路又回到【什麼都看不見】。★∴ 逐格轉過來。
-    for _k in ('error_key', 'error_args', 'spec_error', 'snapshot_errors', 'notice'):
+    #   ★C-832:`notice` 已從 `lock_model()` 收掉 ⇒ 這一列也拿掉,
+    #     ★留著等於留一條【下次順手把它貼回去】的路。
+    for _k in ('error_key', 'error_args', 'spec_error', 'snapshot_errors'):
         if res.get(_k) is not None:
             _out[_k] = res[_k]
     return _out
@@ -4826,19 +4828,20 @@ def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
     #   ★而回應裡★必須有一格看得見的話。
     #   ★兩個代碼分開:★規格來源讀不到是一件事(★有人能處理),
     #     ★其他例外是另一件(★要帶原因)。
-    #   ★`notice` 是給【沒有語言表】的頁用的(★`review_queue.html` 就是,
-    #     ★C-831 實查它 `AtlasI18n` 0 處)。
+    #   ★★C-832(收尾 L-5):C-831 還另外帶了一格 `notice`(中文原句),
+    #     理由是【`review_queue.html` 沒有語言表】。★而那一句與語言表的
+    #     zh 欄逐字相同 ＝ 同一句話兩份權威表述(D-42:第二份必然先過期)。
+    #   ★★C-832 把那一頁接上語言表 ⇒ ★這裡**不再產 `notice`**：
+    #     ★後端只負責【是哪一件】(`error_key` + `error_args`),
+    #     ★【要怎麼講】一律在 `atlas_i18n.js` 那一份。
     if _snap_errs:
         _ret['snapshot_errors'] = _snap_errs
         if not ie_excel_ok():
             _ret['spec_error'] = ie_excel_error()
             _ret['error_key'] = 'err.spec.snapshot'
-            _ret['notice'] = '這一版已經通過了。但是規格來源讀不到,所以【這一次改了哪幾格】與【下一次比對用的基準】都沒有寫成。請通知管理員把規格檔放回位置,再請他把這一版反審核後重新通過一次。'
         else:
             _ret['error_key'] = 'err.snapshot.failed'
             _ret['error_args'] = {'why': _snap_errs[0]['error']}
-            _ret['notice'] = ('這一版已經通過了。但是【這一次改了哪幾格】與【下一次比對用的基準】沒有寫成(原因:%s)。請通知管理員,再請他把這一版反審核後重新通過一次。'
-                              % _snap_errs[0]['error'])
     return _ret
 
 
