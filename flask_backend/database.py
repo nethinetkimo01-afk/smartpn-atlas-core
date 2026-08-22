@@ -2980,6 +2980,21 @@ def get_zone_cols(segment, zone):
     #   ★`post::<組>::<std|theory|actual>` 展開成 schema 真欄 `post_<組>_<...>`：
     #     Excel 把六組後製橫向展開成 18 欄，而系統 schema 本來就有那 18 欄。
     # ══════════════════════════════════════════════════════════════════════════
+    # ══════════════════════════════════════════════════════════════════════════
+    # ★★C-830(G-79 R-2,規格 M1_IE/10_SPEC 20-3 R-2 逐字):
+    #   ★★【Excel 讀不到 → 不得安靜換成另一份欄位定義】。
+    #   ★改之前的形狀(實測,同一顆庫同一支碼只把 Excel 拿掉):
+    #     get_zone_cols('cutting','ATOM')  10 欄 → ★**15 欄**
+    #     ★多出來的裡面有 `production_target` —— ★那正是 C-505 依 Jim 2026-08-18
+    #     逐字令**整欄移除**的那一欄 ⇒ ★Excel 一不在它自己回來了,★而且不報錯。
+    #   ★★為什麼回 `None` 而不是丟例外:★呼叫端(`screen_cols()`、payload L6548、
+    #     `_extra_keys`)★早就在用 `None` 分辨【這裡沒有欄】—— ★D-1 未知分區走的是
+    #     同一個出口 ⇒ ★沿用它,★不新造第二種 fail-loud 形狀。
+    #   ★★範圍只到【Excel 讀不到】這一件:★Excel 在、而這個分區不在 Excel 上的,
+    #     ★照舊走下面 base(★129 舊名 `主流`/`成型` 那一群靠它)—— ★不在本條的範圍內。
+    # ══════════════════════════════════════════════════════════════════════════
+    if not ie_excel_ok():
+        return None
     z0 = (zone or '').strip()
     if ie_excel_ok() and (segment, z0) in _XLS.EXCEL_ZONE_COLS:
         out = []
@@ -3038,6 +3053,12 @@ def get_zone_cols(segment, zone):
 #   ★`None` 原樣回：未知分區 fail-loud（規格 1-2-d），不得偷偷變成「這一區沒有欄」。
 def screen_cols(segment, zone):
     """畫面欄清單 ＝ `get_zone_cols()` 去掉 post 欄群（`post_` / `post::`）。"""
+    # ★★C-830(G-79 R-2):★這一支**沒有另加一道守衛** —— ★它靠上游 `get_zone_cols()`
+    #   的那一道(Excel 讀不到 → `None`)⇒ ★下面 `cols is None` 這兩行就會原樣回 `None`。
+    #   ★實測:Excel 拿掉 ⇒ screen_cols('cutting','裁斷機') ★11 欄 → **None**
+    #   (★改之前是 11 欄 → **14 欄**,★而那 14 欄長得完全正常)。
+    #   ★★據實記:★這是【一道守衛管兩支】,★不是【兩道】——
+    #     ★把上游那一道拿掉,★這一支當場回到 14 欄(★紅向 R03 咬的就是這一件)。
     cols = get_zone_cols(segment, zone)
     if cols is None:
         return None
@@ -4485,6 +4506,25 @@ def _stage_cells(conn, model_id, eolr, stage_id):
       ★記它等於同一件事記兩遍,★而讀的人會以為有人動了兩個地方。
     ★實際人數掛在 `model_ie_row_actual(row_id, eolr)`(C-511)⇒ ★兩版各自,★各比各的。
     """
+    # ══════════════════════════════════════════════════════════════════════════
+    # ★★C-830(G-79 R-2):★★這一支要**自己有一道**,★不能只靠 `get_zone_cols()` ——
+    #   ★下面那一行是 `for k in (get_zone_cols(seg, z) or []):` ⇒ ★★`or []` 會把
+    #   上游的 `None`(fail-loud)★吃成【這一區零欄】,★而且★不報錯。
+    #   ★★那樣比原本更難看見:★逐格比對會拿到一份【只剩 actual_operators】的內容,
+    #     ★而 `stage_snapshot_put()` 會把它**存成下一次的基準** ⇒ ★假基準會留在帳上。
+    #   ★改之前的形狀(實測,只把 Excel 拿掉):★欄集 **26 欄 → 12 欄** ——
+    #     ★少的 18 欄全部是後製六組×3;★多出來的 4 欄含 `normal_time`/`standard_time`
+    #     ★兩個**公式欄**(★Excel 不在時連【公式欄要排除】那一條也一起失效)。
+    #   ★★為什麼是丟例外而不是回 `{}`:★`{}` 正是它現在會回的東西之一(沒有列),
+    #     ★拿它當【壞掉】的訊號★分不出【真的沒有列】與【欄清單取不到】。
+    #   ★★據實記:★呼叫端 L4743 外面包著 `except Exception: pass` ⇒ ★這一丟
+    #     **不會**冒到畫面上;★它擋掉的是【把假基準寫進帳】,★不是【讓人看見】。
+    #     ★那一層要不要放行,★不在 R-2 的三支之內 ⇒ ★本輪沒有動它。
+    # ══════════════════════════════════════════════════════════════════════════
+    if not ie_excel_ok():
+        raise RuntimeError(
+            '規格來源(Excel)讀不到,逐格比對的欄清單無法成立,不得改用內建定義:%s'
+            % ie_excel_error())
     try:
         rows = conn.execute(
             'SELECT id, segment, zone, seq FROM model_ie_process'
