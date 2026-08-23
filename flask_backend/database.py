@@ -3451,51 +3451,42 @@ def mp_divisor(eolr, segment=None):
     return 3600.0 / _coerce_eolr(eolr)
 
 
+class IeSpecUnavailable(RuntimeError):
+    """★分區清單問不出來 —— ★丟它,★不得回一份【看起來很正常的清單】。
+
+    ★★C-836(10_SPEC 第二十一部 21-3 **R-3**「fail-loud 一路到底」,★承 20-3 R-2):
+      ★R-3 逐字:「Excel 讀不到時,★★不得回退到 ② 那一份碼裡的清單、★也不得回退到
+      ③ 舊表」⇒ ★★而【回 `[]`】也是一種安靜的答案(★空白會被讀成「這一段沒有分區」)
+      ⇒ ★∴ 問不出來的時候★丟例外,★由呼叫端翻成 `err.spec.unreadable` 那一句話。
+    """
+
+
 def ie_zones_for(segment):
-    """該段有哪些分區。
+    """該段有哪些分區 —— ★★一律以那一份 Excel 為準(BT-17 / BT-18 / BT-19)。
 
-    裁斷 ＝ Jim 指定清單。其餘段：**優先讀當前庫的真結構**；
-    庫裡還沒有 IE 資料時才用 fallback（見 ZONES_FALLBACK：從真庫機械讀來、註明日期）。
-
-    ★★C-835（10_SPEC 第二十一部 21-3 **R-4**「source 那一格要有人接住」）：
-      ★本函式原本叫 `ie_zones_with_source()`，★回的是 `(清單, source)` 兩格，
-      ★docstring 逐字寫著「★畫面要讓人看得出來這不是本機真結構」。
-      ★★而實查（C-828 量過、★C-835 重量）：★產品碼裡**接住 `source` 的呼叫端 = 0**
-        —— ★唯一那一支 `ie_zones_for()` 寫的是 `ie_zones_with_source(segment)[0]`，
-        ★★source 生出來就被丟掉；★而唯一那一條會回到畫面的 route `GET /api/ie_zones`
-        回的格子只有 `ok`／`segment`／`zones`，★★沒有 source 那一格
-        （★而那一條已經在同一輪依 R-6 收掉了）。
-      ⇒ ★★R-4 判準是【要嘛 source 一路回到畫面上、要嘛不得留著「函式回了而沒有人接」
-        這個形狀】★∴ 這裡收的是**形狀**：兩支併成一支、★只回清單。
-      ★★這不是把那句宣稱藏起來 —— ★【這份清單哪來的】要讓人看得出來這件事★仍然成立，
-        ★只是它現在★沒有實作；★要做的時候★從這裡重新長出來，★不是把死格子留著充數。
+    ★★C-836(21-3 **R-3** fail-loud 一路到底):★本支★★不再有第二個來源。
+      ★★改前實得(★同一顆複本、同一支碼,★量出來的,★不是看碼推):
+        ① Excel 在  ⇒ 四段(9/5/4/5)與 `EXCEL_ZONE_ORDER` ★逐格相同
+        ② ★把 Excel 拿掉(`ATLAS_IE_SPEC_XLSX` 指到不存在的檔)⇒ ★★它照樣回
+           **一模一樣的四份清單** —— cutting 來自 `CUTTING_ZONES_SPEC`、
+           其餘三段來自 `ZONES_FALLBACK` ⇒ ★★這正是 R-3 明文禁止的
+           【安靜地換成另一份看起來很正常的清單】。
+        ③ ★往舊表 `ie_process` 塞**一列**從沒有定義過的分區 ⇒
+           `ie_zones_for('stitching')` ★★整份被換成 `['ZZ假分區戊']`
+           ⇒ ★★【資料】變成了【定義】(21-3 R-2 / R-5 的那一面)。
+      ★★∴ 改成:★Excel 掛不上 ⇒ 丟 `IeSpecUnavailable`;
+        ★Excel 掛得上而★這一段它沒有定義過 ⇒ ★也丟(★不得回退到舊表,★也不回空清單)。
+      ★★`CUTTING_ZONES_SPEC` / `ZONES_FALLBACK` ★本輪★沒有刪 —— ★`known_zone()`
+        L2728/L2729 與 `list_all_zone_cols()` 還在用它們;★動它們是 R-2 那一件,
+        ★★不是本輪的範圍(★逐字記在 10_SPEC 29-9)。
     """
     seg = (segment or '').strip()
-    if seg == 'cutting':
-        return list(CUTTING_ZONES_SPEC)
-    conn = get_conn()
-    try:
-        # ★★D-6（中樞 2026-08-05 差異表裁定）：**排除 `_summary`**。
-        #   它是**彙總列混在 `zone` 欄裡**（129 真庫實得 2 列），不是分區 ——
-        #   `get_zone_cols()` 對它一直是回 None，卻會被這支枚舉出來當成一個分區，
-        #   於是任何「該段有哪些分區」的清單都會多出一個永遠沒有欄位的東西。
-        # ★★F-125 之二（中樞 2026-08-05）：**水蜘蛛同理排除** —— 它是**列不是分區**，
-        #   分區定版維持 19 個，它不列為第 20 個。**排除的只是「分區清單」這一面**：
-        #   `known_zone()` 仍認得它、`get_zone_cols()` 仍給它兩欄、那 515 列一列未動，
-        #   且 `get_model_ie_sheet()` 的「清單沒有也要出現」補漏會讓它的列照樣顯示。
-        rows = conn.execute(
-            "SELECT DISTINCT zone FROM ie_process WHERE segment=? AND zone IS NOT NULL "
-            "AND TRIM(zone)<>'' AND zone<>'_summary' AND zone<>? ORDER BY zone",
-            (seg, WATER_SPIDER)).fetchall()
-        zs = [r['zone'] for r in rows]
-    except Exception:
-        zs = []
-    finally:
-        conn.close()
-    if zs:
-        return zs
-    return list(ZONES_FALLBACK.get(seg, []))
-
+    if not ie_excel_ok():
+        raise IeSpecUnavailable(ie_excel_error())
+    zs = list((getattr(_XLS, 'EXCEL_ZONE_ORDER', None) or {}).get(seg) or [])
+    if not zs:
+        raise IeSpecUnavailable('規格檔上沒有這一段的分區定義（實得段別 %r）' % (segment,))
+    return zs
 
 DEFAULT_ALLOWANCE_PCT = 10.0     # 寬放率預設 10（database.py 既有行為／21_CURRENT_STATUS.md:142）
 
@@ -6419,10 +6410,18 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
     #     ★舊列★不刪、★不吞:它們的欄(流程/實際人數)與【其它直工】逐欄相同,
     #     ★由下面的 `_fold` 併進【其它直工】顯示 ⇒ ★★資料看得到,★而分區數 = 23。
     # ══════════════════════════════════════════════════════════════════════════
-    if ie_excel_ok() and getattr(_XLS, 'EXCEL_ZONE_ORDER', {}).get(seg):
-        zones_order = list(_XLS.EXCEL_ZONE_ORDER[seg])
-    else:
+    # ★★C-836(21-3 **R-3**):★原本這裡是 `if Excel 有這一段 … else ie_zones_for(seg)`
+    #   —— ★而 `else` 那一條讀的是**舊表 `ie_process`**(21-3 ③)。
+    #   ★21-4 說它【現在走不到】,★而【走不到】要三道守衛同時成立
+    #     ⇒ ★Jim 的 Excel 少掉任何一段,★它★當場活起來。
+    #   ★★∴ 兩條路★併成一條:★清單一律問 `ie_zones_for()`(★它現在只認 Excel),
+    #     ★問不出來 ⇒ ★★fail-loud,★★與 L6311 那一句★同一句話、同一個 `error_key`。
+    try:
         zones_order = ie_zones_for(seg)
+    except IeSpecUnavailable as _zerr:
+        return {'ok': False, 'spec_error': str(_zerr),
+                'error': '規格來源目前讀不到,IE 欄位表暫時不能顯示。系統不會改用另一份欄位定義。請通知管理員把規格檔放回位置;放好之後重新整理本頁即可,不必重開系統。',
+                'error_key': 'err.spec.unreadable'}
     # ★水蜘蛛的舊列 → 併進【其它直工】(★它在 Excel 上就是那一區的一列)
     if WATER_SPIDER in by_zone:
         _ws = by_zone.pop(WATER_SPIDER)
