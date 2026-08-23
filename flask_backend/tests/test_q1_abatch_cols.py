@@ -248,10 +248,12 @@ class TestQ1ABatch(unittest.TestCase):
         #   F-125 之二(中樞 2026-08-05)+ ORDERS_20260818_1600 S2(Jim 逐字
         #   「『水蜘蛛』不是分區 → 系統若有獨立分區,★移除」)
         #   ⇒ ★★裁定的形狀是【移出分區清單、但那 515 列照樣顯示】,
-        #     ★∴ 它★不在 `ie_zones_with_source()` 的清單裡,★而 `get_zone_cols()` 仍回兩欄。
+        #     ★∴ 它★不在 `ie_zones_for()` 的清單裡,★而 `get_zone_cols()` 仍回兩欄。
+        #   ★★C-835:原本叫的是 `ie_zones_with_source()`(回兩格),★它依 21-3 R-4
+        #     併回 `ie_zones_for()` 只回清單 ⇒ ★這裡跟著改,★斷言的實質一個字沒動。
         #   ★這裡★不是「跳過它」,★是【把那個裁定寫成斷言】—— 形狀變了就紅。
         for seg in sorted({k[0] for k in zones}):
-            listed, _src = db.ie_zones_with_source(seg)
+            listed = db.ie_zones_for(seg)
             self.assertNotIn(db.WATER_SPIDER, listed,
                              f'{seg}:水蜘蛛又跑回分區清單(F-125 之二 / S2 明文移除)')
         # ★★C-671 實得(★據實記,★不照註解抄):`database.py` L2500 那段註解寫著

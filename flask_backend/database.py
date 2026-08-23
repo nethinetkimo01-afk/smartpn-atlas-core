@@ -2494,7 +2494,8 @@ OTHER_DIRECT_COLS = ['process_name', 'actual_operators']
 # ★★C-320（2026-08-17，S9-1 真畫面實得）：★裁斷段的分區清單★補上【其它直工】。
 #   ★★怎麼抓到的（★這一項是 S8 的逐格比對★量不到的）：
 #     S8 比的是「★**這 23 個分區的欄**對不對」——★它是【拿著分區名去問系統】。
-#     ★而畫面上的分區清單是★**另一條路**：`ie_zones_with_source()` → 本清單／`ZONES_FALLBACK`。
+#     ★而畫面上的分區清單是★**另一條路**：`ie_zones_for()` → 本清單／`ZONES_FALLBACK`。
+#     （★C-835：這一支原本叫 `ie_zones_with_source()`，依 21-3 R-4 併成 `ie_zones_for()`。）
 #     ⇒ ★欄全對、★而畫面上★根本沒有那個分區的表格。
 #     ★S9-1 真畫面實得逐字：「★畫面上找不到這一分區的表格(table.zt[data-zone])」★共 8 個分區。
 #   ★★∴ 判準（★寫進 09_失敗紀錄）：★**「欄對得上」不等於「畫面上有那一區」** ——
@@ -2708,7 +2709,7 @@ def known_zone(segment, zone):
     """這個分區在系統裡**真的有定義**嗎（D-1 fail-loud 的判準）。
 
     ★純結構判斷，不連庫 —— `get_zone_cols()` 本身是純函式，不該為了驗名字去開連線。
-      真庫那一份由 `ie_zones_with_source()` 負責；本函式只認**結構上宣告過**的分區。
+      真庫那一份由 `ie_zones_for()` 負責；本函式只認**結構上宣告過**的分區。
     """
     z = (zone or '').strip()
     if not z:
@@ -3450,17 +3451,28 @@ def mp_divisor(eolr, segment=None):
     return 3600.0 / _coerce_eolr(eolr)
 
 
-def ie_zones_with_source(segment):
-    """該段有哪些分區，**並回報這份清單哪來的**（spec／db／fallback）。
+def ie_zones_for(segment):
+    """該段有哪些分區。
 
-    裁斷 ＝ Jim 指定清單（spec）。其餘段：**優先讀當前庫的真結構**（db）；
+    裁斷 ＝ Jim 指定清單。其餘段：**優先讀當前庫的真結構**；
     庫裡還沒有 IE 資料時才用 fallback（見 ZONES_FALLBACK：從真庫機械讀來、註明日期）。
-    ★為什麼要回 source：畫面要讓人看得出「這是本機真結構」還是「還沒有資料、先給你一份參考」——
-      不標的話，員工會以為新機器上那份就是自己廠的分區。
+
+    ★★C-835（10_SPEC 第二十一部 21-3 **R-4**「source 那一格要有人接住」）：
+      ★本函式原本叫 `ie_zones_with_source()`，★回的是 `(清單, source)` 兩格，
+      ★docstring 逐字寫著「★畫面要讓人看得出來這不是本機真結構」。
+      ★★而實查（C-828 量過、★C-835 重量）：★產品碼裡**接住 `source` 的呼叫端 = 0**
+        —— ★唯一那一支 `ie_zones_for()` 寫的是 `ie_zones_with_source(segment)[0]`，
+        ★★source 生出來就被丟掉；★而唯一那一條會回到畫面的 route `GET /api/ie_zones`
+        回的格子只有 `ok`／`segment`／`zones`，★★沒有 source 那一格
+        （★而那一條已經在同一輪依 R-6 收掉了）。
+      ⇒ ★★R-4 判準是【要嘛 source 一路回到畫面上、要嘛不得留著「函式回了而沒有人接」
+        這個形狀】★∴ 這裡收的是**形狀**：兩支併成一支、★只回清單。
+      ★★這不是把那句宣稱藏起來 —— ★【這份清單哪來的】要讓人看得出來這件事★仍然成立，
+        ★只是它現在★沒有實作；★要做的時候★從這裡重新長出來，★不是把死格子留著充數。
     """
     seg = (segment or '').strip()
     if seg == 'cutting':
-        return list(CUTTING_ZONES_SPEC), 'spec'
+        return list(CUTTING_ZONES_SPEC)
     conn = get_conn()
     try:
         # ★★D-6（中樞 2026-08-05 差異表裁定）：**排除 `_summary`**。
@@ -3481,12 +3493,8 @@ def ie_zones_with_source(segment):
     finally:
         conn.close()
     if zs:
-        return zs, 'db'
-    return list(ZONES_FALLBACK.get(seg, [])), 'fallback'
-
-
-def ie_zones_for(segment):
-    return ie_zones_with_source(segment)[0]
+        return zs
+    return list(ZONES_FALLBACK.get(seg, []))
 
 
 DEFAULT_ALLOWANCE_PCT = 10.0     # 寬放率預設 10（database.py 既有行為／21_CURRENT_STATUS.md:142）

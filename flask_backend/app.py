@@ -3357,11 +3357,26 @@ def api_ie_model_list():
     return jsonify(db.list_ie_models())
 
 
-@app.route('/api/ie_zones', methods=['GET'])
-def api_ie_zones():
-    """該段有哪些分區：裁斷用指定清單，其餘段從真庫讀（不硬編）。"""
-    seg = request.args.get('segment', 'cutting')
-    return jsonify({'ok': True, 'segment': seg, 'zones': db.ie_zones_for(seg)})
+# ══════════════════════════════════════════════════════════════════════════
+# ★★C-835（10_SPEC 第二十一部 21-3 **R-6**「只准一個口徑」）：
+#   `GET /api/ie_zones` ★**收掉了**，★這裡留碑不留碼 —— ★不要再加回來。
+#
+#   ★為什麼收：★同一個問題有兩個答案 ——
+#     · 這一條回的是 ③ **舊表 `ie_process` 的 `DISTINCT zone`**（`db.ie_zones_for()`）
+#     · `/api/model/<id>/ie` 回的是 ① **那一份 Excel**（`EXCEL_ZONE_ORDER`）
+#   ★C-835 實得（同一顆庫、同一支碼、真的打 HTTP，六段逐段）：
+#     · `cutting`／`stitching`／`stf`／`assembly` 四段★清單逐格相同，
+#       ★★而那是**這一顆庫的資料剛好對得上**，★不是同一個來源 ——
+#       ★往 `ie_process` 塞一列假分區，★這一條就多一個、★另一條不動（C-835 錨②）。
+#     · ★★`stockfit`／不存在的段：★這一條回 **200 `ok:true` `zones:[]`**
+#       （＝【這個段是有的，只是沒有分區】），★而 `/api/model/<id>/ie` 回
+#       **`ok:false`「段別不合法」** ⇒ ★★**兩個答案**，★而且這一條是 fail-quiet
+#       的那一邊（D-1：缺口看起來像已存在，比缺口本身更危險）。
+#
+#   ★為什麼是收這一條、不是收另一條：★實查 **92** 個 `html`/`js`
+#     ★★**0** 處在打這條 route（C-828 量過一次、★C-835 重量仍是 0）；
+#     ★而 `/api/model/<id>/ie` 是 `/ie-edit` 那一頁的正門。
+# ══════════════════════════════════════════════════════════════════════════
 
 
 @app.route('/api/model/split_legacy_mp', methods=['POST'])
