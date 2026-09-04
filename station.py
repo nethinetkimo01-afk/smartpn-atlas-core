@@ -82,6 +82,30 @@ def _pid():
         return None
 
 
+def _listen_pid():
+    """★誰在聽 PORT —— ★問作業系統,★不問 pid 檔(C-896)。
+
+    ★為什麼要這一支:pid 檔是【我們自己記的】,★它會不見(★見 `stop()` 的註解);
+      ★而【誰在聽那個埠】是★作業系統的事實,★不會因為我們把檔刪了就變。
+    ★★這一支是 `stop()` 找不到 pid 時的退路,★也是 `start()` 把 pid 檔補回來的來源。
+    """
+    try:
+        p = subprocess.run(['netstat', '-ano'], capture_output=True, timeout=TIMEOUT)
+        out = (p.stdout or b'').decode('utf-8', 'replace')
+    except Exception:
+        return None
+    for ln in out.splitlines():
+        # ★要比【本地位址那一欄】結尾是 :PORT,★而且★只認 LISTENING ——
+        #   ★不加 LISTENING 會撈到 TIME_WAIT／ESTABLISHED 那些【對方】的 pid。
+        parts = ln.split()
+        if len(parts) >= 5 and 'LISTENING' in ln and parts[1].endswith(':%d' % PORT):
+            try:
+                return int(parts[-1])
+            except ValueError:
+                continue
+    return None
+
+
 def seed():
     os.makedirs(HOME, exist_ok=True)
     src = SEED % {'fb': FB, 'db': DB, 'pw': PW}
@@ -97,6 +121,18 @@ def start():
     if _busy():
         ok, msg = health()
         if ok:
+            # ★★C-896:★這一條路★原本不寫 pid 檔 ⇒ ★pid 檔一旦不見就★永遠補不回來,
+            #   ★而看門狗【碼比站新】那條靠 `getmtime(PIDF)`,★檔不在就 OSError → return
+            #   ⇒ ★★重起那條路★安靜地死掉(★實得:pid 檔不存在而站跑著,watch.log
+            #     「停了(pid=None,埠 5140 還有人在聽:True)」重複十餘次,★長期沒人發現)。
+            #   ★∴ ★在這裡★把它補回來 —— ★來源是【誰在聽那個埠】這個作業系統事實。
+            lp = _listen_pid()
+            if lp and _pid() != lp:
+                try:
+                    open(PIDF, 'w').write(str(lp))
+                    print('★pid 檔補回來了:%s ← 真的在聽 %d 的是 pid %d' % (PIDF, PORT, lp))
+                except OSError as e:
+                    print('★pid 檔補不回來(%s)—— ★據實印,★不當成起站失敗' % e)
             print('已經在跑了:%s(%s)' % (BASE, msg))
             return 0
         raise SystemExit('★埠 %d 有人在聽,★但 /api/health 不通:%s' % (PORT, msg))
@@ -126,22 +162,37 @@ def stop():
     # ★★C-687(2026-08-19):★taskkill ★會卡住 —— ★15:46 那次卡滿 60 秒丟 TimeoutExpired,
     #   ★看門狗當場中斷,★之後站掛了就★沒有人再把它起來(★Jim 16:0x 親查 5140 沒有輸出)。
     #   ★∴ ★這裡不得讓例外飛出去:★逾時縮短、★接住、★接不住還有下面那段等埠放掉。
-    pid = _pid()
+    # ★★C-896:★找 pid 的順序 —— ★pid 檔 → ★找不到就問【誰在聽那個埠】。
+    #   ★只看 pid 檔的話,★檔一不見就★連殺都殺不動(★而那正是本節那條鏈的第二步)。
+    pid = _pid() or _listen_pid()
+    rc = None
     if pid:
         try:
-            subprocess.run(['taskkill', '/PID', str(pid), '/F', '/T'],
-                           capture_output=True, timeout=20)
+            r = subprocess.run(['taskkill', '/PID', str(pid), '/F', '/T'],
+                               capture_output=True, timeout=20)
+            rc = r.returncode
         except Exception as e:
             print('★taskkill 沒有正常結束(%s)—— ★不當成致命,繼續往下等埠放掉' % e)
     for _ in range(20):
         if not _busy():
             break
         time.sleep(0.5)
+
+    # ★★C-896:★判【停了沒有】★一律以【埠有沒有真的放掉】為準 ——
+    #   ★不是以【taskkill 有沒有被呼叫】為準(★原本連它的離開碼都沒人看)。
+    #   ★實得:`taskkill` 對【另一個 S4U 工作階段】起的行程會回★存取被拒(rc=1),
+    #     ★而舊碼把它吞掉、★照樣刪 pid 檔、★照樣印【停了】★照樣 return 0
+    #     ⇒ ★★行程還活著而把手被丟掉 ⇒ ★之後誰都重起不了它,★而且★不報錯。
+    if _busy():
+        print('★★沒停成功:埠 %d 還有人在聽(pid=%s,taskkill 離開碼=%s)。'
+              '★pid 檔★保留不刪 —— ★刪了就再也找不到它。' % (PORT, pid, rc))
+        return 1
+
     try:
         os.remove(PIDF)
     except Exception:
         pass
-    print('停了(pid=%s,埠 %d 還有人在聽:%s)' % (pid, PORT, _busy()))
+    print('停了(pid=%s,埠 %d 還有人在聽:False)' % (pid, PORT))
     return 0
 
 
