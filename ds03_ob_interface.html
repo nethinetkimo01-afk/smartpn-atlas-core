@@ -174,10 +174,15 @@ td.grand-dept{color:#0d1a44;font-weight:800}
   <div class="rf"><label>Material</label><input id="h-material" type="text" class="w90" placeholder="Upper material" oninput="headerChanged()"></div>
   <div class="rf"><label>Category</label><input id="h-category" type="text" class="w90" placeholder="Category" oninput="headerChanged()"></div>
   <div class="rf"><label>EOLR</label>
+    <!-- ★★C-908(規格 `10_SPEC` 第 37 部 37-2 / 37-6 條 1;Jim 2026-09-04 15:18 逐字
+         「eolr 出現了 190,錯誤,★永遠只有 120 跟 60」):
+         ★這是【Model 層】的 EOLR(`ob_header.eolr`)⇒ ★選項數 = 2,★逐字 {60,120}。
+         ★★拿掉的是 `150` —— ★它★不在 Jim 點名的那一頁上,★是照 37-6 條 1
+         【機械枚舉每一個 Model 層 EOLR 選單】掃出來的第三個選項。
+         ★實查:`ob_header.eolr` 全庫 distinct ＝ 只有 `60`(4 列)⇒ ★★沒有任何一列在用 150。 -->
     <select id="h-eolr" class="w60" onchange="eolrChanged()">
       <option value="60">60</option>
       <option value="120">120</option>
-      <option value="150">150</option>
     </select>
   </div>
   <div class="rf"><label>Run</label>

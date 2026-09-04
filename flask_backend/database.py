@@ -3433,6 +3433,14 @@ def zone_type_of(segment, zone):
 #     本輪照規格 1-3 先落地「190 固定」並具名；改成可設定時只動這一個常數的來源。
 STF_EOLR = 190.0
 
+# ★★C-908（2026-09-04，規格 `10_SPEC` 第 37 部 37-1 / 37-2；Jim 15:18 逐字
+#   「eolr 出現了 190,錯誤,永遠只有 120 跟 60」）：
+#   ★★EOLR 是【兩層】—— 上面 `STF_EOLR` 是★**製程層**（37-3 那五個製程，190）；
+#     這一個是★**Model 層**（37-1：`model_eolr` ＝ 版本鍵）★只准 60 或 120。
+#   ★具名而不是就地寫 `(60, 120)`：37-2 的驗收句要的是「這一份母體」，
+#     散在各處等於同一個值兩份實作（`09_失敗紀錄` 第 37 條）。
+MODEL_EOLR = (60, 120)
+
 
 def mp_divisor(eolr, segment=None):
     """3600 ÷ **該段** EOLR。CSA 120→30、CSA 60→60；★`stf` 段一律 190→18.947。
@@ -6833,7 +6841,20 @@ def model_eolr_versions(conn):
     _q('SELECT model_id, eolr FROM model_ie_stage_snapshot')
     _q('SELECT model_id, eolr FROM model_mp')
     _q('SELECT model_id, eolr FROM model_ie_process WHERE eolr <> ?', (CANON_EOLR,))
-    return {k: sorted(v) for k, v in out.items()}
+    # ★★C-908（規格 `10_SPEC` 第 37 部 37-2；Jim 2026-09-04 15:18 逐字
+    #   「eolr 出現了 190,錯誤,永遠只有 120 跟 60」）：
+    #   ★★Model 層的版本清單★只准 `MODEL_EOLR`。
+    #   ★★根因（★實查，不是推的）：上面那幾個來源裡，`model_ie_row_actual.eolr`
+    #     是【Model 層的版本鍵】，★而它★撿到了製程層的 190
+    #     （實得：`model_id=4` 的 stf 段 6 列，`s7ed` 2026-09-03 10:59 寫的）
+    #     ⇒ `DISTINCT` 出來就多一版 ⇒ ★IE 總表多畫一列 `eolr=190`、
+    #        雙擊帶 `?eolr=190` 進編輯頁（★而那一頁的切換鈕只有 60／120）。
+    #   ★★這正是 37-1 要防的【同名不同義】：兩層共用一個欄名，
+    #     ∴ 這裡★過濾的是【Model 層這一份口徑】，★不動製程層那個 190
+    #     （`model_ie_process.row_eolr` ＝ 規格層的 `process_eolr`，★一格都不碰）。
+    #   ★★不順手刪那 6 列：★它們是站上真的資料（STF 段的實際人數），
+    #     ★刪資料不在 Jim 那一則的範圍裡 —— ★據實記進 SESSION，★不掩蓋。
+    return {k: sorted(e for e in v if e in MODEL_EOLR) for k, v in out.items()}
 
 
 def list_ie_models(eolrs=(60, 120)):
