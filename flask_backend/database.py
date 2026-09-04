@@ -3521,6 +3521,85 @@ def _row_eolr_divisor(row, segment, zone):
     return 3600.0 / e
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# ★★C-909(2026-09-04)——規格 `DC\1_規格\M1_IE\10_SPEC.md` **第 37 部 37-4**
+#   (★C-907 已先把規格改完;★本段是照它改碼,★順序 = Jim 2026-09-04 15:18【四】逐字)
+#
+#   ★Jim 原話(逐字,★不摘要):
+#     「假設貼底 eolr=190,MP=95,等於 PPH=2,所以換回到 EOLR=120,表示需要 MP 需要 60,
+#      所以整個 model 的 MP,是用 60 加回,而不是用 95 加回,但這 5 個製程設定為 190,
+#      是因為 MP 跟機台固定,所以無法減人,故用 EOLR=190 讓生產去安排 MP 及機台」
+#
+#   ⇒ ★兩式★逐字照抄規格 37-4(★等價式只記在規格裡,★不在碼裡取代 Jim 的原式):
+#         PPH       = 該製程 EOLR ÷ 該製程 MP
+#         換算後 MP = Model EOLR ÷ PPH
+#
+#   ★★該製程【自己那個 MP】★一格都不動(Jim:MP 跟機台固定,無法減人)——
+#     ★變的只有【加進 Model 總 MP 的那一個數】。∴ 逐格比對那 460 格★不受影響。
+#   ★★除以 0(該製程 MP 為 0 或空)⇒ ★【量不到】,★★不得當成 0 加進去(37-4 逐字)。
+#   ★★精度 = 完整精度,★不得先四捨五入再相加 ⇒ 這三支★一個 round 都沒有。
+# ══════════════════════════════════════════════════════════════════════════════
+def process_eolr_zones():
+    """★37-3 那五個製程的【母體】—— ★機械枚舉,★★不手打名單。
+
+    ★機械定義 ＝ Excel 欄清單裡有 `row_eolr`(＝規格層的 `process_eolr`)的分區。
+    ★手打的名單一定會漏(★漏的正好是手打的人想不到的那一支);
+    ★而這一份與 `_row_eolr_divisor` 用的是★**同一個判斷** ⇒
+      「★哪幾列用 190 算」與「★哪幾列要換算」★★不可能對不上(D-42 單一表述律)。
+    ★實得(2026-09-04 機械枚舉):**5** ＝ 成型UV／打粗／水洗／照射／貼底 ＝ 37-3 那五個。
+    """
+    if not ie_excel_ok():
+        return set()
+    return {(seg, z) for (seg, z) in _XLS.EXCEL_ZONE_COLS
+            if 'row_eolr' in _XLS.excel_cols(seg, z)}
+
+
+def row_process_eolr(row, segment, zone):
+    """★該列的【製程層 EOLR】(規格層欄名 `process_eolr` ＝ 表欄 `row_eolr`)。
+
+    ★這一分區沒有這一層 → 回 `None`,★與 `_row_eolr_divisor` 同一條紀律:
+      呼叫端才分得出「★這一列有製程層 EOLR ⇒ 要換算」與
+      「★這一列本來就走 Model 層那個 ⇒ ★不換算」(規格 37-4:★其餘製程不換算)。
+    ★★取值走 `_row_eolr_divisor` 反推,★不另外讀一次那一欄 ——
+      ★兩份實作必然漂移,而【算 MP 用的 EOLR】與【換算用的 EOLR】必須是同一個。
+    """
+    div = _row_eolr_divisor(row, segment, zone)
+    return None if div is None else 3600.0 / div
+
+
+def mp_pph(process_eolr, process_mp):
+    """★規格 37-4 第一式:`PPH ＝ 該製程 EOLR ÷ 該製程 MP`。
+
+    ★★該製程 MP 為 0 或空 ⇒ 除不了 ⇒ 回 `None` ＝【★量不到】,
+      ★★★不得當成 0 加進去(37-4 逐字;★0 會讓「沒填」看起來像「真的 0 個人」)。
+    """
+    if process_eolr is None or process_mp is None:
+        return None
+    try:
+        mp = float(process_mp)
+    except (TypeError, ValueError):
+        return None
+    if mp == 0.0:
+        return None
+    return float(process_eolr) / mp
+
+
+def mp_converted(model_eolr, pph):
+    """★規格 37-4 第二式:`換算後 MP ＝ Model EOLR ÷ PPH`。
+
+    ★`PPH` 是 `None`(上一式量不到)或 0 ⇒ ★仍是【量不到】,★不回 0。
+    """
+    if model_eolr is None or pph is None:
+        return None
+    try:
+        p = float(pph)
+    except (TypeError, ValueError):
+        return None
+    if p == 0.0:
+        return None
+    return float(model_eolr) / p
+
+
 def ie_row_derive(row, eolr, segment=None, zone=None):
     """一筆工序的**衍生欄**（讀取時算，不落庫）。
 
@@ -6763,7 +6842,13 @@ def get_model_mp_derived(model_id, eolr, stage_id=None):
         rows = [dict(r) for r in conn.execute(
             'SELECT id,segment,zone,seq,normal_time,allowance_pct,standard_time,'
             'actual_operators,pairs_per_bobbin,manual_time,clamp_change_time,'
-            'machine_time,bobbin_change_time '
+            # ★★C-909(37-4):★補上 `row_eolr` —— ★這一支要換算,就得拿得到【該製程 EOLR】。
+            #   ★缺這一欄的症狀不是報錯,是【安靜地換一條鏈】(C-720 同一個病):
+            #     `_row_eolr_divisor()` 讀不到 → 一律退回 `ROW_EOLR_DEFAULT`(190),
+            #     ★哪天有人把某一列的 `row_eolr` 改成別的值,★這一支算出來的還是 190。
+            #   ★實得(2026-09-04 station.db):`row_eolr` 非 NULL **10** 列,★值全是 190
+            #     ⇒ ★★補這一欄★不改變任何一格現有數字(★段層 MP 一位小數都沒動)。
+            'machine_time,bobbin_change_time,row_eolr '
             'FROM model_ie_process WHERE model_id=? AND eolr=? AND stage_id=?',
             (model_id, CANON_EOLR, sid)).fetchall()]
         _am = row_actual_map(conn, [r['id'] for r in rows], e)
@@ -6780,6 +6865,13 @@ def get_model_mp_derived(model_id, eolr, stage_id=None):
     #   兩者在「每筆寬放率不同」時**結果不一樣**，而逐筆才是規格書那條鏈。
     th_sum, th_n = {}, {}
     ac_sum, ac_n = {}, {}
+    # ★★C-909(規格 37-4):★Model 總 MP —— ★★那五個製程加的是【換算後 MP】,★不是它自己那個。
+    #   ★★逐【列】換算,★不是逐【段】:成型UV 在 `assembly` 段裡面 ⇒ 段層的粒度切不出它
+    #     ⇒ ★段層換算會把差額報得比實際小(★C-907 探針就是卡在這一點)。
+    #   ★兩個口徑各算各的(理論／實際)—— ★兩者本來就是兩欄,★不互相頂替。
+    tot = {'theory': 0.0, 'actual': 0.0}
+    tot_n = {'theory': 0, 'actual': 0}
+    tot_missing = []                 # ★量不到的那幾列(★指名,★不補 0)
     for r in rows:
         seg = r['segment']
         d = ie_row_derive(dict(r), e, seg, r['zone'])     # ★C-053：帶段與分區
@@ -6789,6 +6881,23 @@ def get_model_mp_derived(model_id, eolr, stage_id=None):
         if r['actual_operators'] is not None:
             ac_sum[seg] = ac_sum.get(seg, 0.0) + r['actual_operators']
             ac_n[seg] = ac_n.get(seg, 0) + 1
+        # ── ★37-4:這一列要不要換算,由【它有沒有製程層 EOLR】決定(★母體見 `process_eolr_zones()`)
+        pe = row_process_eolr(dict(r), seg, r['zone'])
+        for kind, mp_row in (('theory', d['theory_operators']),
+                             ('actual', r['actual_operators'])):
+            if pe is None:                       # ★其餘製程:★不換算,原值加進去
+                if mp_row is not None:
+                    tot[kind] += float(mp_row)
+                    tot_n[kind] += 1
+                continue
+            conv = mp_converted(e, mp_pph(pe, mp_row))
+            if conv is None:                     # ★★量不到:★不得當成 0 加進去
+                tot_missing.append({'kind': kind, 'row_id': r['id'], 'segment': seg,
+                                    'zone': r['zone'], 'process_eolr': pe,
+                                    'process_mp': mp_row})
+            else:
+                tot[kind] += conv
+                tot_n[kind] += 1
     out = {'model_id': model_id, 'eolr': e, 'divisor': div, 'stage_id': sid,
            'theory': {}, 'actual': {}}
     for seg in IE_SEGMENTS:
@@ -6798,6 +6907,15 @@ def get_model_mp_derived(model_id, eolr, stage_id=None):
         out['actual'][seg] = ac
         # 舊欄名保留：段層級的「人數」對外仍以段名為 key（實際人數優先，沒填才給理論）
         out[seg] = ac if ac is not None else th
+    # ★★C-909(37-4):★★Model 總 MP —— ★加的是【換算後 MP】。
+    #   ★一列都加不進去(母體全空)⇒ ★回 `None`,★★不是 0(★「沒有資料」與「0 個人」是兩件事)。
+    #   ★`round(...,6)` 只在★最後輸出那一刻做一次 —— ★★加總過程是完整精度(37-4 逐字)。
+    #   ★★與 `D-23` 的關係:`F-102` 已把 D-23 釐清成【★滿載率不納入 STF】,
+    #     ★而 `C2B ＝ CSA ＋ Stockfitting`(F-102 逐字)⇒ ★MP 總數本來就含 STF,
+    #     ★本鍵不與 D-23 牴觸;★段層四個值★一個都沒動。
+    out['total_mp'] = round(tot['theory'], 6) if tot_n['theory'] else None
+    out['total_mp_actual'] = round(tot['actual'], 6) if tot_n['actual'] else None
+    out['total_mp_unmeasurable'] = tot_missing      # ★量不到的逐列指名(fail-loud)
     return out
 
 
