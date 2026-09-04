@@ -1192,6 +1192,8 @@ def alloc_parts():
 @app.route('/api/allocation/export_ref', methods=['GET'])
 def alloc_export_ref():
     """Download reference xlsx — format differs per unit type."""
+    err = _require_manager()          # GATE-C902：匯出端點一律 manager+（10_SPEC 15-6a-1）
+    if err: return err
     if not HAS_XLSX:
         return jsonify({'ok': False, 'error': 'openpyxl not installed'}), 500
     from flask import send_file
@@ -1285,6 +1287,8 @@ def alloc_export_ref():
 
 @app.route('/api/allocation/export', methods=['GET'])
 def alloc_export():
+    err = _require_manager()          # GATE-C902：匯出端點一律 manager+（10_SPEC 15-6a-1）
+    if err: return err
     if not HAS_XLSX:
         return jsonify({'ok': False, 'error': 'openpyxl not installed'}), 500
     unit = request.args.get('unit', '')
@@ -2209,6 +2213,8 @@ def api_users_delete(uid):
 
 @app.route('/download/<path:filename>')
 def download_test_output(filename):
+    err = _require_manager()          # GATE-C902：下載端點一律 manager+（10_SPEC 15-6a-1）
+    if err: return err
     from flask import send_from_directory
     safe = os.path.basename(filename)
     return send_from_directory(
