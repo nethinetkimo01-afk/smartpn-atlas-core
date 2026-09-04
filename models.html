@@ -43,7 +43,7 @@
   <div class="sub">MP 掛在 Model（同 Model 的 ART 共用同一組 MP）。<b>未填＝紅字待填</b>（fail-loud）；負數/非數字會被擋。<span class="muted" id="who"></span> <button class="btn s" onclick="loadAll()">↻ 重新整理</button></div>
   <div id="msg" class="msg"></div>
 
-  <div class="card">
+  <div class="card" id="card-new">
     <div class="row">
       <label>鞋型名</label><input id="nShoe" class="src" placeholder="如 100">
       <button class="btn g" id="btn-add-shoe" onclick="addShoe()">＋ 新增鞋型</button>
@@ -74,6 +74,8 @@
 </div>
 <!-- ★頁面內對話框元件（絕對路徑，理由見 ie_list.html）。 -->
 <script src="/atlas_dialog.js?v=f077-1"></script>
+<!-- ★C-903 / G-106:畫面層角色渲染(規格 15-6a-2-a);★後端閘才是真的閘。 -->
+<script src="/atlas_roleui.js?v=c903"></script>
 <script>
 const $=id=>document.getElementById(id);
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
@@ -91,12 +93,18 @@ async function loadAll(){
     const [me,mods,arts]=await Promise.all([
       api('/api/me').catch(()=>({})), api('/api/models'), api('/api/arts')]);
     $('who').textContent = me.user? ('· '+me.user.display_name+'（'+me.user.role+'）') : '';
+    // ★C-903 / G-106:同一趟 /api/me 直接餵給 AtlasRoleUI ——
+    //   render() 要【同步】讀得到角色,不然會先渲染一排寫入鈕再拿掉(閃一下)。
+    AtlasRoleUI.setMe(me.user);
+    if(!AtlasRoleUI.canManage()) AtlasRoleUI.drop(['#card-new']);
     MODELS=mods.models||[]; ARTS=arts.arts||[];
     render();
   }catch(e){ msg('載入失敗：'+e.message,false); }
 }
 function render(){
   // group models by 鞋名(display_name)
+  // ★C-903 / G-106:一次取好,底下逐顆用(★規格 15-6a-2-a 二:門檻 = 那一顆自己那支端點的閘)。
+  const CAN_MANAGE = AtlasRoleUI.canManage();
   const groups={};
   MODELS.forEach(m=>{const k=m.display_name||'（未命名鞋名）';(groups[k]=groups[k]||[]).push(m)});
   const names=Object.keys(groups).sort();
@@ -110,30 +118,30 @@ function render(){
   names2.forEach(nm=>{
     const nmq=esc(nm).replace(/'/g,"\\'");
     h+='<div class="shoe" data-shoe="'+esc(nm)+'"><div class="shoe-h"><span class="nm">👟 '+esc(nm)+'</span>'+
-       '<button class="btn s" onclick="renameShoe(\''+nmq+'\')">改名</button>'+
-       '<button class="btn r" onclick="deleteShoe(\''+nmq+'\')">刪鞋名</button>'+
-       '<button class="btn g" onclick="showAddModel(\''+nmq+'\')">＋ 新增 Model</button>'+
+       (CAN_MANAGE? '<button class="btn s" onclick="renameShoe(\''+nmq+'\')">改名</button>' : '')+
+       (CAN_MANAGE? '<button class="btn r" onclick="deleteShoe(\''+nmq+'\')">刪鞋名</button>' : '')+
+       (CAN_MANAGE? '<button class="btn g" onclick="showAddModel(\''+nmq+'\')">＋ 新增 Model</button>' : '')+
        '<span id="addm-'+cssId(nm)+'"></span></div>';
     groups[nm].forEach(m=>{
       const arts=artByModel[m.id]||[];
       h+='<div class="model" data-model="'+m.id+'" data-key="'+esc(m.model_key)+'">'+
          '<div class="row"><span class="mk">'+esc(m.model_key)+'</span>'+
          '<span class="muted">('+arts.length+' ART)</span>'+
-         '<button class="btn s" onclick="renameModel('+m.id+',\''+esc(m.model_key).replace(/'/g,"\\'")+'\')">改鍵</button>'+
-         '<button class="btn r" onclick="deleteModel('+m.id+','+arts.length+')">刪 Model</button>'+
+         (CAN_MANAGE? '<button class="btn s" onclick="renameModel('+m.id+',\''+esc(m.model_key).replace(/'/g,"\\'")+'\')">改鍵</button>' : '')+
+         (CAN_MANAGE? '<button class="btn r" onclick="deleteModel('+m.id+','+arts.length+')">刪 Model</button>' : '')+
          // ★編輯鈕在 Model 上（母本硬規則）——鞋名層與 ART 層沒有這顆鈕，也沒有對應端點。
-         '<button class="btn g btn-edit-mp" data-model="'+m.id+'" onclick="toggleMpEditor('+m.id+')">✎ 編輯 MP</button>'+
+         (CAN_MANAGE? '<button class="btn g btn-edit-mp" data-model="'+m.id+'" onclick="toggleMpEditor('+m.id+')">✎ 編輯 MP</button>' : '')+
          '</div>';
       // ★舊層（M026：每 Model 一組、不分 EOLR，手填）——**保留不動**（R2 只加不改）。
       //   已被「MP＝從 IE 秒算」取代，但舊測試仍在驗它，不擅自退役。
       //   ★已列 PENDING_RELEASE 請中樞裁：/models 上這兩條已被取代的 MP 寫入路徑何時收掉。
       h+='<div class="mps"><label>MP（舊層 · 已被 IE 秒衍生取代）→</label>'+
          mpCell(m,'cutting_mp','C')+mpCell(m,'stitching_mp','S')+mpCell(m,'assembly_mp','A')+
-         '<button class="btn" onclick="saveMp('+m.id+')">存 MP</button></div>';
+         (CAN_MANAGE? '<button class="btn" onclick="saveMp('+m.id+')">存 MP</button>' : '')+'</div>';
       h+=mpEolrTable(m);
       h+='<div class="arts">';
-      arts.forEach(a=>{h+='<span class="chip">'+esc(a.art)+'<button title="抽掉(解除歸屬)" onclick="unassign(\''+esc(a.art).replace(/'/g,"\\'")+'\','+a.header_id+')">✕</button></span>'});
-      h+=' <button class="btn s" onclick="showAssign('+m.id+')">＋掛 ART</button>'+
+      arts.forEach(a=>{h+='<span class="chip">'+esc(a.art)+(CAN_MANAGE? '<button title="抽掉(解除歸屬)" onclick="unassign(\''+esc(a.art).replace(/'/g,"\\'")+'\','+a.header_id+')">✕</button>' : '')+'</span>'});
+      h+=(CAN_MANAGE? ' <button class="btn s" onclick="showAssign('+m.id+')">＋掛 ART</button>' : '')+
          '<span id="asg'+m.id+'"></span></div>';
       h+='</div>';
     });
@@ -167,8 +175,8 @@ function mpEolrTable(m){
          ' data-seg="'+seg+'" value="'+esc(mpNum(d[seg]))+'" placeholder="未填" disabled'+
          ' style="width:64px;text-align:right;font-family:Consolas,monospace;padding:2px 4px;'+
          'border:1px solid #cbd5e6;border-radius:3px"></td>').join('')+
-       '<td style="padding:2px 8px"><button class="btn btn-save-mp" data-model="'+m.id+'"'+
-       ' data-eolr="'+e+'" onclick="saveMpEolr('+m.id+','+e+')" disabled>存</button></td></tr>';
+       (AtlasRoleUI.canManage()? '<td style="padding:2px 8px"><button class="btn btn-save-mp" data-model="'+m.id+'"'+
+       ' data-eolr="'+e+'" onclick="saveMpEolr('+m.id+','+e+')" disabled>存</button></td>' : '<td></td>')+'</tr>';
   });
   return t+'</table>';
 }
@@ -224,7 +232,10 @@ async function createModelUnder(shoe){
 function mpCell(m,field,lab){
   const v=m[field];
   const unfilled = (v===null||v===undefined) ? '<span class="unfilled">未填</span>' : '';
-  return '<span>'+lab+':<input class="mp" id="mp_'+field+'_'+m.id+'" type="number" step="any" value="'+(v==null?'':v)+'">'+unfilled+'</span>';
+  // ★C-903 / G-106 #14「乙 唯讀化」:8-4 逐字【連黃底也不能填】——
+  //   【不能填】是填不進去,★不是看不到;藏起來 = viewer 連查都查不了。
+  const ro = AtlasRoleUI.canManage()? '' : ' readonly';
+  return '<span>'+lab+':<input class="mp" id="mp_'+field+'_'+m.id+'" type="number" step="any"'+ro+' value="'+(v==null?'':v)+'">'+unfilled+'</span>';
 }
 async function createModel(){
   const body={model_key:$('nKey').value, display_name:$('nDisp').value,

@@ -62,7 +62,7 @@
   </div>
 
   <!-- 1b 備份設定 -->
-  <div class="card">
+  <div class="card" id="card-backup-settings">
     <h2>備份設定</h2>
     <label for="offsite">異地備份資料夾路徑</label>
     <input id="offsite" placeholder="例：\\\\NAS\\atlas_backup 或 E:\\atlas_backup">
@@ -100,6 +100,8 @@
 
 <!-- ★頁面內對話框元件（絕對路徑，理由見 ie_list.html）。 -->
 <script src="/atlas_dialog.js?v=f077-1"></script>
+<!-- ★C-903 / G-106:畫面層角色渲染(規格 15-6a-2-a);★後端閘才是真的閘。 -->
+<script src="/atlas_roleui.js?v=c903"></script>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -133,6 +135,7 @@ async function loadStatus(){
 
 async function loadSettings(){
   const j = await api('/api/backup/settings');
+  if(!$('offsite')) return;   // ★C-903 / G-106:非 manager 那張卡已移除(#30)——元素不在就什麼都不做
   if (!j.ok) return;
   $('offsite').value = j.settings.offsite_dir || '';
   $('freq').value = j.settings.frequency;
@@ -203,6 +206,10 @@ async function loadPeek(){
 }
 
 loadStatus(); loadSettings(); loadList(); loadPeek();
+</script>
+<script>
+// ★C-903 / G-106:15-6a-2-a #28 #29 #30:立即備份／儲存設定／三格設定 ⇒ _require_manager ⇒ 甲 藏。
+AtlasRoleUI.apply({manage:{drop:['#btnBackup','#card-backup-settings']}});
 </script>
 </body>
 </html>

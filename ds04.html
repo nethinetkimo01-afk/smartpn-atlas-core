@@ -119,15 +119,15 @@ td.cell-drv::after{content:'🔒';font-size:8px;opacity:.35;margin-left:3px;vert
   </label>
   <!-- J2（Jim 2026-08-22 中樞裁定）：★版本不再只有【匯入】生得出來 ——
        ★沒匯入就永遠填不了月度參數，也就永遠算不出滿載率與效率。 -->
-  <button class="btn" style="background:#2d5a9e;color:#fff;padding:3px 8px;font-size:11px" onclick="createVersion()" title="建立一個空版本（manager+，留痕）：先取名字 → 建好即成為現用版 → 接著才填得了當月工作天與每日工時">＋ 建立版本</button>
-  <button class="btn" style="background:#3b5a80;color:#fff;padding:3px 8px;font-size:11px" onclick="renameVersion()" title="改現用版名稱（manager+，留痕）">改名</button>
-  <button class="btn" style="background:#5a3b3b;color:#fff;padding:3px 8px;font-size:11px" onclick="deleteVersion()" title="刪除一個空版（現用版／唯一版／非空版皆不可刪，留痕）">刪版</button>
+  <button id="btn-ver-create" class="btn" style="background:#2d5a9e;color:#fff;padding:3px 8px;font-size:11px" onclick="createVersion()" title="建立一個空版本（manager+，留痕）：先取名字 → 建好即成為現用版 → 接著才填得了當月工作天與每日工時">＋ 建立版本</button>
+  <button id="btn-ver-rename" class="btn" style="background:#3b5a80;color:#fff;padding:3px 8px;font-size:11px" onclick="renameVersion()" title="改現用版名稱（manager+，留痕）">改名</button>
+  <button id="btn-ver-delete" class="btn" style="background:#5a3b3b;color:#fff;padding:3px 8px;font-size:11px" onclick="deleteVersion()" title="刪除一個空版（現用版／唯一版／非空版皆不可刪，留痕）">刪版</button>
   <span id="verParams" style="font-size:11px;color:#ffd48a;cursor:pointer" onclick="editVersionParams()" title="月度參數隨版本存；沒填的話效率/滿載率一律不顯示（不會用預設值頂替）。點這裡填。"></span>
   <a href="/eolr-settings">EOLR設定 →</a>
   <a href="/allocation">勾選表 →</a>
   <a href="/bianche">廠務編制表 →</a>
   <button id="btnAdd" class="btn btn-add" onclick="openAdd()">＋ 新增指令</button>
-  <button class="btn btn-dl" onclick="downloadXlsx()">⬇ 下載 xlsx</button>
+  <button id="btn-dl-xlsx" class="btn btn-dl" onclick="downloadXlsx()">⬇ 下載 xlsx</button>
   <button id="btnConfirm" class="btn btn-confirm" onclick="toggleLock()">確認本月資料</button>
 </div>
 
@@ -176,6 +176,8 @@ td.cell-drv::after{content:'🔒';font-size:8px;opacity:.35;margin-left:3px;vert
 
 <!-- ★頁面內對話框元件（絕對路徑，理由見 ie_list.html）。 -->
 <script src="/atlas_dialog.js?v=f077-1"></script>
+<!-- ★C-903 / G-106:畫面層角色渲染(規格 15-6a-2-a);★後端閘才是真的閘。 -->
+<script src="/atlas_roleui.js?v=c903"></script>
 
 <script>
 const DEPT_ORDER = ['1部','2部','3部','5部','6部','7部','8部','9部','10部','11部','11部 (2)','12部'];
@@ -214,6 +216,9 @@ function updateLockUI() {
   const btn = document.getElementById('btnConfirm');
   const addBtn = document.getElementById('btnAdd');
   const ls = document.getElementById('lockStatus');
+  // ★C-903 / G-106:非 manager 那三顆已被移除(15-6a-2-a #18 #20 #21)
+  //   ——元素不在就什麼都不做,不得 throw(【每一頁打得開】那一項)。
+  if(!btn || !addBtn || !ls) return;
   if (_locked) {
     btn.textContent = '🔒 已鎖定（點此解鎖）';
     btn.classList.add('locked');
@@ -296,6 +301,7 @@ async function loadVersions() {
   }
   // 月度參數：**沒填就講清楚缺什麼**，不顯示假數字（fail-loud）
   const box = document.getElementById('verParams');
+  if(!box) return;   // ★C-903 / G-106:非 manager 已移除 #21
   const miss = (cur.missing_params)||[];
   const v = cur.version;
   if (!v) { box.textContent = vs.length ? '' : ''; box.title = ''; return; }
@@ -642,6 +648,10 @@ function downloadXlsx(){
 }
 document.getElementById('overlay').addEventListener('click',function(e){if(e.target===this)closeModal();});
 init();
+</script>
+<script>
+// ★C-903 / G-106:15-6a-2-a #15~#21,七顆的端點全掛 _require_manager ⇒ 甲 藏。
+AtlasRoleUI.apply({manage:{drop:['#btn-ver-create','#btn-ver-rename','#btn-ver-delete','#btn-dl-xlsx','#btnAdd','#btnConfirm','#verParams']}});
 </script>
 </body>
 </html>

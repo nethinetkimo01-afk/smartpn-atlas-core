@@ -143,7 +143,7 @@ body{font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;background
     <div class="art-add-wrap" id="art-add-area" style="display:none">
       <input id="art-add-inp" class="art-add-inp" type="text" placeholder="新增 ART" maxlength="10"
              onkeydown="if(event.key==='Enter')addArt()">
-      <button class="btn-art-add" onclick="addArt()">+ 新增</button>
+      <button id="btn-art-add" class="btn-art-add" onclick="addArt()">+ 新增</button>
       <span class="art-msg" id="art-msg"></span>
     </div>
   </div>
@@ -200,6 +200,8 @@ body{font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;background
 <!-- ★頁面內對話框元件。**絕對路徑**：本頁掛 /ie/<int:header_id>，
      相對路徑會解成 /ie/atlas_dialog.js → 被登入守門轉址成 HTML，元件靜默不存在。 -->
 <script src="/atlas_dialog.js?v=f077-1"></script>
+<!-- ★C-903 / G-106:畫面層角色渲染(規格 15-6a-2-a);★後端閘才是真的閘。 -->
+<script src="/atlas_roleui.js?v=c903"></script>
 
 <script>
 let modelData  = null;
@@ -498,6 +500,9 @@ function renderGrid(data){
 
 // ── Main load ─────────────────────────────────────
 async function loadDetail(){
+  // ★C-903 / G-106:先把角色讀進來,底下三處要同步讀得到
+  //   (★AtlasRoleUI 讀不到 /api/me 一律當 read_only ⇒ 寧可少給)。
+  await AtlasRoleUI.load();
   headerId = getHeaderId();
   if(!headerId){
     document.getElementById('loading').innerHTML='<div class="error-box">URL 格式錯誤</div>';
@@ -529,9 +534,13 @@ async function loadDetail(){
 
     document.getElementById('loading').style.display         = 'none';
     document.getElementById('info-bar').style.display        = 'flex';
-    document.getElementById('art-add-area').style.display    = 'flex';
+    // ★C-903 / G-106 #35:新增 ART ⇒ _require_editplus ⇒ 甲 藏(★整區拿掉,節點數 0)
+    if(AtlasRoleUI.canEdit()){ document.getElementById('art-add-area').style.display = 'flex'; }
+    else { AtlasRoleUI.drop(['#art-add-area']); }
     document.getElementById('view-toggle-bar').style.display = 'flex';
-    document.getElementById('btn-export').style.display      = 'inline-flex';
+    // ★C-903 / G-106 #33:⬇Excel(帶出類)⇒ _require_manager ⇒ 甲 藏
+    if(AtlasRoleUI.canManage()){ document.getElementById('btn-export').style.display = 'inline-flex'; }
+    else { AtlasRoleUI.drop(['#btn-export']); }
     // Start in segment view; load cutting process data
     setView('segment');
     loadCuttingProcess();
@@ -547,7 +556,7 @@ async function loadDetail(){
 function renderArts(data){
   const allArts = data.header.arts || [];
   const chips = allArts.map(a=>`
-    <span class="art-chip">${esc(a)}<button class="art-remove" title="移除 ${esc(a)}" onclick="removeArt('${esc(a)}')">×</button></span>`).join('');
+    <span class="art-chip">${esc(a)}${AtlasRoleUI.canManage()?`<button class="art-remove" title="移除 ${esc(a)}" onclick="removeArt('${esc(a)}')">×</button>`:''}</span>`).join('');
   document.getElementById('info-arts').innerHTML = chips||'<span style="color:#aaa;font-size:11px">—</span>';
 }
 

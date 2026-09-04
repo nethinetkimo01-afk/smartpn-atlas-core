@@ -158,9 +158,9 @@ td.grand-dept{color:#0d1a44;font-weight:800}
   <h1>DS-03 · IE/LC Operation Breakdown (OB)</h1>
   <div class="header-right">
     <button class="btn btn-open" onclick="showRecordBrowser()">📂 Open</button>
-    <button class="btn btn-new" onclick="newRecord()">＋ New</button>
+    <button id="btn-new-rec" class="btn btn-new" onclick="newRecord()">＋ New</button>
     <button class="btn btn-lookup" onclick="toggleLookup()">📚 Lookup</button>
-    <button class="btn btn-save" onclick="saveData()">💾 Save</button>
+    <button id="btn-save-rec" class="btn btn-save" onclick="saveData()">💾 Save</button>
     <span id="save-status" class="save-status" style="display:none"></span>
     <span class="version">v1.4</span>
   </div>
@@ -198,7 +198,7 @@ td.grand-dept{color:#0d1a44;font-weight:800}
   <div class="art-add-wrap">
     <input id="art-add-inp" class="art-add-inp" type="text" placeholder="add ART..." maxlength="10"
            onkeydown="if(event.key==='Enter')addArtToHeader()">
-    <button class="btn-art-add" onclick="addArtToHeader()">+</button>
+    <button id="btn-art-add" class="btn-art-add" onclick="addArtToHeader()">+</button>
   </div>
 </div>
 
@@ -398,6 +398,8 @@ td.grand-dept{color:#0d1a44;font-weight:800}
        被登入守門轉址到 /login → **拿到一頁 HTML 當 JS 執行**、元件靜默不存在。
      ★必須在下面那支 inline script 之前載入 —— 它是 IIFE，載完 window.AtlasDialog 就在。 -->
 <script src="/atlas_dialog.js?v=f077-1"></script>
+<!-- ★C-903 / G-106:畫面層角色渲染(規格 15-6a-2-a);★後端閘才是真的閘。 -->
+<script src="/atlas_roleui.js?v=c903"></script>
 
 <script>
 // ════════════════════════════════════════════════════════
@@ -1190,5 +1192,9 @@ initAuth();
 </script>
 <!-- 車 1d（2026-07-21）：版本橫幅，最小侵入，不動既有頁面結構/功能 -->
 <script src="version_banner.js?v=car1d-1"></script>
+<script>
+// ★C-903 / G-106:15-6a-2-a #22~#27 ⇒ _require_editplus。★drop 那四個是【功能入口與新增用的空白格】;★freeze 那 11 格是【資料格】—— 8-4 逐字【連黃底也不能填】,★而【不能填】不是【看不到】⇒ 唯讀化,值仍看得見。
+AtlasRoleUI.apply({edit:{drop:['#btn-new-rec','#btn-save-rec','#btn-art-add','#art-add-inp'],freeze:['#h-art','#h-season','#h-model','#h-material','#h-category','#h-eolr','#h-run','#epph-cutting','#epph-stitching','#epph-assembly','#epph-stock']}});
+</script>
 </body>
 </html>

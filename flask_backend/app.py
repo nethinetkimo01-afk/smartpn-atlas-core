@@ -455,6 +455,38 @@ def atlas_i18n_js():
 
 # ── Frontend ─────────────────────────────────────────────────────────────────
 
+# ★C-903 / G-106:畫面層的角色渲染(`10_SPEC` 15-6a-2-a)。
+#   走法**逐字照** `/atlas_dialog.js` 與 `/atlas_i18n.js`（顯式路由 ＋ no-cache ＋
+#   讀檔失敗 fail-safe），**不另造第二套靜態供應機制**（D-42）。
+#   ★而 fail-safe 的方向與那兩支**相反**：讀不到檔就回一個 **fail-closed** 的殼——
+#     `canManage()`/`canEdit()` 一律 false ⇒ 寫入鈕對**每一個人**都不見（連 manager 也是）。
+#     ★理由：這一層擋的是「viewer 看得到他按不動的鈕」；回退成「大家都看得到」＝
+#     安靜地把入口放回去，正是本層要治的病。壞要壞得看得見。
+@app.route('/atlas_roleui.js')
+def atlas_roleui_js():
+    try:
+        with open(os.path.join(_repo_root(), 'atlas_roleui.js'), 'r', encoding='utf-8') as f:
+            body = f.read()
+    except Exception:
+        body = ('window.AtlasRoleUI={_broken:true,'
+                'role:function(){return "read_only"},'
+                'canManage:function(){return false},canEdit:function(){return false},'
+                'setMe:function(){return null},'
+                'load:function(){return Promise.resolve(null)},'
+                'drop:function(s){var n=0;(s||[]).forEach(function(q){'
+                'document.querySelectorAll(q).forEach(function(e){e.remove();n++})});return n},'
+                'freeze:function(s){var n=0;(s||[]).forEach(function(q){'
+                'document.querySelectorAll(q).forEach(function(e){'
+                'if(e.tagName==="SELECT"||e.type==="checkbox"||e.type==="radio"||'
+                'e.tagName==="BUTTON"){e.disabled=true}else{e.readOnly=true}n++})});return n},'
+                'apply:function(sp){var A=window.AtlasRoleUI;sp=sp||{};'
+                'if(sp.manage){A.drop(sp.manage.drop);A.freeze(sp.manage.freeze)}'
+                'if(sp.edit){A.drop(sp.edit.drop);A.freeze(sp.edit.freeze)}'
+                'return Promise.resolve(-1)}};')
+    resp = app.response_class(body, mimetype='application/javascript')
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
+
 @app.route('/')
 def index():
     """★C-007c 修：根路徑原本**直接送 DS-03 且無登入守門**——

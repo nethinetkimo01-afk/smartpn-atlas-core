@@ -98,8 +98,8 @@ body{font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;background:#FFFF
   <a href="/admin/users" class="btn-outline" id="btn-admin-users" style="display:none">帳號管理</a>
   <a href="/eolr-settings" style="font-size:11px;color:#8E8E93;text-decoration:none">EOLR設定</a>
   <a href="/allocation"    style="font-size:11px;color:#8E8E93;text-decoration:none">勾選表</a>
-  <button class="btn-sm"  onclick="exportXlsx()">⬇ 匯出</button>
-  <label class="btn-outline" style="cursor:pointer;font-size:12px">⬆ 匯入
+  <button id="btn-export" class="btn-sm"  onclick="exportXlsx()">⬇ 匯出</button>
+  <label id="lbl-import" class="btn-outline" style="cursor:pointer;font-size:12px">⬆ 匯入
     <input type="file" accept=".xlsx" style="display:none" onchange="importXlsx(this)">
   </label>
 </div>
@@ -203,6 +203,8 @@ body{font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;background:#FFFF
 <!-- ★頁面內對話框元件（絕對路徑，理由見 ie_list.html）。
      ★編制表側：本輪**只換對話框、不動任何取數邏輯**（Jim 令編制表 backlog）。 -->
 <script src="/atlas_dialog.js?v=f077-1"></script>
+<!-- ★C-903 / G-106:畫面層角色渲染(規格 15-6a-2-a);★後端閘才是真的閘。 -->
+<script src="/atlas_roleui.js?v=c903"></script>
 
 <script>
 const MONTH_KEYS = ['avg_lc','working_hours','external_hours','deduct_hours','actual_direct'];
@@ -859,5 +861,9 @@ loadAll();
 })();
 </script>
 <script src="version_banner.js?v=car1d-1"></script>
+<script>
+// ★C-903 / G-106:15-6a-2-a #31 #32:⬇匯出(帶出類)與 ⬆匯入(寫入類)⇒ _require_manager ⇒ 甲 藏。
+AtlasRoleUI.apply({manage:{drop:['#btn-export','#lbl-import']}});
+</script>
 </body>
 </html>
