@@ -4965,13 +4965,25 @@ def post_actual_map(conn, row_ids, eolr):
 
 
 def post_actual_set(conn, row_id, eolr, act, post_op_id=None, legacy_key='', user=''):
+    """★★C-895(10_SPEC 第 34 部):`post_op_id` ★一律不得寫進 `NULL`。
+
+    ★理由:本表的 `UNIQUE(row_id,post_op_id,legacy_key,eolr)` 裡 `post_op_id` 可空,
+      ★而 SQL 裡 `NULL` ≠ `NULL` ⇒ ★只要它是 NULL,★那個 UNIQUE ★永遠撞不上
+      ⇒ ★下面那句 `ON CONFLICT … DO UPDATE` ★永遠不觸發
+      ⇒ ★★每存一次就 INSERT 一列全新的(★實得:同一格疊到 48 份、1,440 列冗餘)。
+    ★★∴ 呼叫端仍可以傳 `None`(★舊六組 post 本來就沒有長表 id),★而落庫一律折成 `0`。
+      ★`0` 是 falsy ⇒ 讀取端 `k = r[1] if r[1] else (r[2] or '')` ★走的仍是 legacy_key 那條,
+      ★行為逐字不變;★而真的 `post_op_id` 是 AUTOINCREMENT 正整數 ⇒ ★不可能撞號。
+    ★另有結構閂:`M046` 給本表掛了 `CHECK (post_op_id IS NOT NULL)` ——
+      ★這一行要是哪天被改回去寫 NULL,★★資料庫會當場擋下來,★不會再安靜地長。
+    """
     conn.execute(
         'INSERT INTO model_ie_post_actual'
         '(row_id,post_op_id,legacy_key,eolr,act,updated_by,updated_at)'
         " VALUES(?,?,?,?,?,?,datetime('now'))"
         ' ON CONFLICT(row_id,post_op_id,legacy_key,eolr) DO UPDATE SET act=excluded.act,'
         " updated_by=excluded.updated_by, updated_at=datetime('now')",
-        (int(row_id), post_op_id, legacy_key or '', int(eolr), act, user or ''))
+        (int(row_id), int(post_op_id or 0), legacy_key or '', int(eolr), act, user or ''))
 
 
 def model_eolr_versions(conn, model_id, stage_id=None):

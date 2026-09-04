@@ -240,6 +240,53 @@ def _m042_canonicalize(conn, verbose=False):
               '★兩版不一致逐格記錄 %d 格' % (n_group, n_drop, n_act, n_log))
 
 
+def _m046_dedupe_post_actual(conn, verbose=False):
+    """C-895：清掉 `model_ie_post_actual` 的重複列，再把 `post_op_id` 的 NULL 正規化成 0。
+
+    ★根因（10_SPEC 第 34 部）：`UNIQUE(row_id, post_op_id, legacy_key, eolr)` 裡
+      `post_op_id` **可空**，而舊六組 post 走的正是 `post_op_id=None` 那一條；
+      SQL 裡 `NULL` ≠ `NULL` ⇒ 那個 UNIQUE **永遠撞不上** ⇒ `ON CONFLICT` 永遠不觸發
+      ⇒ **每存一次 INSERT 一列新的**。
+    ★∴ 只刪不修 ＝ 下一次存檔又長回來。順序寫死：**先清 → 再正規化 → 再上 CHECK**
+      （CHECK 由本支後面的 `rebuild` 掛上；不先正規化，rebuild 搬資料當場違反 CHECK）。
+    ★留哪一列：`id` 最大那一列 ＝ **最後寫進去的那一份** ＝ 使用者最後看到的值。
+      （不是留最小的：那會把畫面上的值倒退成第一次存檔那一版，而且不會報錯。）
+    ★冪等：跑第二次時重複列 0、NULL 0 ⇒ 兩條 SQL 都動 0 列，安全重跑。
+    """
+    if _table_ddl(conn, 'model_ie_post_actual') is None:
+        raise sqlite3.OperationalError('no such table: model_ie_post_actual')
+
+    n_before = conn.execute('SELECT COUNT(*) FROM model_ie_post_actual').fetchone()[0]
+    # ★鍵要用 COALESCE 折平：NULL 在 GROUP BY 裡才會被歸成同一組
+    #   （GROUP BY 把 NULL 當同一組，但 UNIQUE 不會 —— 兩邊語意不同，正是本病的根）。
+    n_key = conn.execute(
+        'SELECT COUNT(*) FROM (SELECT 1 FROM model_ie_post_actual '
+        'GROUP BY row_id, COALESCE(post_op_id,-1), legacy_key, eolr)').fetchone()[0]
+
+    conn.execute(
+        'DELETE FROM model_ie_post_actual WHERE id NOT IN ('
+        '  SELECT MAX(id) FROM model_ie_post_actual '
+        '  GROUP BY row_id, COALESCE(post_op_id,-1), legacy_key, eolr)')
+    n_after = conn.execute('SELECT COUNT(*) FROM model_ie_post_actual').fetchone()[0]
+    if n_after != n_key:
+        raise RuntimeError(
+            '[migrate:M046] 清完之後列數 %d ≠ 去重後鍵數 %d（★不繼續，庫沒有動 CHECK）'
+            % (n_after, n_key))
+
+    n_null = conn.execute(
+        'SELECT COUNT(*) FROM model_ie_post_actual WHERE post_op_id IS NULL').fetchone()[0]
+    conn.execute('UPDATE model_ie_post_actual SET post_op_id=0 WHERE post_op_id IS NULL')
+    left = conn.execute(
+        'SELECT COUNT(*) FROM model_ie_post_actual WHERE post_op_id IS NULL').fetchone()[0]
+    if left:
+        raise RuntimeError('[migrate:M046] 正規化之後仍有 %d 列是 NULL' % left)
+
+    if verbose:
+        print('[migrate]   M046：%d 列 → %d 列（★刪掉重複 %d 列）；'
+              'NULL 正規化成 0 共 %d 列'
+              % (n_before, n_after, n_before - n_after, n_null))
+
+
 # ── Migration list (append-only) ──────────────────────────────────────────────
 MIGRATIONS = [
     {
@@ -1613,6 +1660,36 @@ MIGRATIONS = [
             # ★同 M040 的判準:up 只做「加一欄」⇒ 回退把值清成 NULL 即與「欄不存在」
             #   在所有既有查詢下輸出相同(★不重建表,SQLite < 3.35 沒有 DROP COLUMN)。
             'UPDATE ie_review SET model_stage_id = NULL',
+        ],
+    },
+    {
+        'id': 'M046',
+        'desc': (
+            'C-895(Jim 2026-09-04 `01_IN_只做產品五件` 一之 2 逐字:'
+            '「★實際人數表★每存一次多一批重複列(同一格 29 份、990 列)」):'
+            '★★根因 —— `model_ie_post_actual` 的 `UNIQUE(row_id,post_op_id,legacy_key,eolr)` 裡 '
+            '`post_op_id` ★可空,★而【舊六組 post】走的正是 `post_actual_set(..., post_op_id=None)` '
+            '那一條;★SQL 裡 `NULL` ≠ `NULL` ⇒ ★那個 UNIQUE ★★永遠撞不上 ⇒ '
+            '`ON CONFLICT … DO UPDATE` ★永遠不觸發 ⇒ ★★每存一次就 INSERT 一列全新的。'
+            '★★對照組(★證明是 NULL 造成的,★不是 upsert 本來就不會動):'
+            '隔壁 `model_ie_row_actual` ★同一支檔、★同樣的 upsert 寫法,'
+            '★而 `UNIQUE(row_id,eolr)` ★兩欄都 NOT NULL ⇒ ★實得 39 列 · 重複 0。'
+            '★★開場實查 station.db:總列數 1,609 / 去重後鍵數 169 / ★多出來 1,440 列 / '
+            '重複的鍵 90 個 / 同一格最多 48 份 / `post_op_id` 是 NULL 的 1,609 之 1,609。'
+            '★★處置(★順序寫死,★不得反):①先清重複(同鍵只留 `id` 最大 ＝ 最後寫進去那一份)'
+            '②再把 NULL 正規化成 `0`(★`0` 是 falsy ⇒ 讀取端 `r[1] if r[1] else …` 一行都不必改;'
+            '★真 id 是 AUTOINCREMENT 正整數 ⇒ 不會撞號)'
+            '③再上表級 `CHECK (post_op_id IS NOT NULL)` ⇒ ★★往後結構上不可能再寫進 NULL。'
+            '★★只刪不修 = 下一次存檔又長回來 ⇒ ★三件缺一不可。'
+            '★寫入端 `post_actual_set()` 另外收口成 `int(post_op_id or 0)`(★同一個 C 號)。'
+            '★可回退:`down` 把 CHECK 拆掉(★被清掉的重複列★救不回來 —— '
+            '★而那正是本支要清的東西,★`_backup()` 已在 `run()` 內建)。'),
+        # ★本支沒有手寫 SQL(清理走 `py`、上約束走 `rebuild`),★而 `apply_all()` 是
+        #   `for sql in m['sql']` ⇒ ★少這個鍵會 `KeyError`,★不是「沒事做」。
+        'sql': [],
+        'py': lambda conn, verbose=False: _m046_dedupe_post_actual(conn, verbose),
+        'rebuild': [
+            ('model_ie_post_actual', ['CHECK (post_op_id IS NOT NULL)']),
         ],
     },
 ]
