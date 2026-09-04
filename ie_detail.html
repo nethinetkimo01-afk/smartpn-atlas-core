@@ -120,7 +120,7 @@ body{font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;background
   <h1 id="page-title">IE 明細</h1>
   <div class="header-right">
     <button class="btn-export" id="btn-export" onclick="exportExcel()" style="display:none">⬇ Excel</button>
-    <a href="/ie" class="btn-link">← IE 列表</a>
+    <a href="/ie-list" class="btn-link">← IE 列表</a>
     <div id="status-dot" title="伺服器狀態" style="width:8px;height:8px;border-radius:50%;background:#aaa;display:inline-block;flex-shrink:0;cursor:default"></div>
     <button id="btn-reconnect" onclick="reconnect()" style="display:none;background:#ef4444;color:#fff;border:none;border-radius:4px;padding:3px 9px;font-size:11px;cursor:pointer;font-weight:500">重新連線</button>
     <span class="version">v1.2</span>
@@ -590,7 +590,7 @@ async function removeArt(art){
       body:JSON.stringify({art, header_id:hid})}).then(x=>x.json());
     if(r.deleted_header){
       alert('已移除最後一個 ART，鞋型記錄已刪除，返回列表');
-      window.location.href='/ie'; return;
+      window.location.href='/ie-list'; return;
     }
     modelData.header.arts = modelData.header.arts.filter(a=>a!==art);
     renderArts(modelData);
