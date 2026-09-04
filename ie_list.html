@@ -26,7 +26,6 @@ tr.mrow{cursor:pointer}
 tr.mrow:hover td{background:#f0f4ff}
 td.mp{text-align:right;font-family:Consolas,monospace;background:#ececec;color:#555}
 td.shoe,td.mk{font-weight:700}
-.hint{margin:8px 0;padding:7px 11px;background:#eef4ff;border-left:4px solid #4a6cf7;font-size:12px}
 /* ★F-031 分派標示：一眼看出「我今天要做哪幾個」 */
 .tag-mine{display:inline-block;padding:1px 7px;border-radius:9px;background:#1f7a4d;color:#fff;font-size:11px}
 .tag-not{display:inline-block;padding:1px 7px;border-radius:9px;background:#e6eaf2;color:#8a93a6;font-size:11px}
@@ -69,12 +68,6 @@ tr.mrow.mine td.mk{color:#1f7a4d}
 
 <div class="wrap">
   <div id="msg" class="msg"></div>
-  <!-- ★F-052 口徑（先前這裡寫「Σ IE 秒 ÷ (3600÷EOLR)」＝ 錯，已更正）現在寫在
-       語言表的 `list.hint` 裡，三語同一份 —— 口徑只有一份表述才不會各改各的。 -->
-  <div class="hint">
-    <span id="hint-body"></span>
-    <div id="hint-mine" style="margin-top:4px;font-weight:700;color:#1f7a4d"></div>
-  </div>
   <table id="grid"><tbody><tr><td id="grid-loading"></td></tr></tbody></table>
 </div>
 
@@ -242,9 +235,6 @@ function render(){
   if(!n && !nUn && !PENDING_SHOES.length) h+='<tr><td colspan="'+NC+'" style="color:#888" id="st-empty">'+
       T('list.empty')+(CAN_MANAGE()?T('list.empty.mgr'):T('list.empty.ed'))+'</td></tr>';
   $('grid').innerHTML=h+'</tbody>';
-  // ★工作清單口徑要講明：0 筆分派時，員工要看得出是「還沒派給我」而不是「系統壞了」。
-  if(showMine) $('hint-mine').textContent =
-    nMine? AtlasI18n.t('list.mine.some',{n:nMine}) : AtlasI18n.t('list.mine.none');
   bindRows();
 }
 
@@ -504,7 +494,6 @@ function applyStaticText(){
   set('btn-export',  AtlasI18n.t('list.export'));
   set('grid-loading',AtlasI18n.t('st.loading'));
   const q=$('q'); if(q) q.placeholder=AtlasI18n.t('list.search');
-  const hb=$('hint-body'); if(hb) hb.innerHTML=AtlasI18n.t('list.hint');
   const lb=$('langbox');
   if(lb && !document.getElementById('langsw')) lb.innerHTML=AtlasI18n.switcherHtml();
   AtlasI18n.syncSwitcher();
