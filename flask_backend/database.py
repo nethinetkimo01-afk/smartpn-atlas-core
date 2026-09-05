@@ -9566,7 +9566,7 @@ def get_ie_sum(header_id, eolr=120):
     # ★大底課（Stockfitting／STF）**先空白不動**（中樞裁定 2026-07-24 第 2 項；D-23 STF 凍結）：
     #   **不取數、不推算、不預設值** —— 把它當 0 也是一種預設值，而 0 會一路加進 CSA/C2B/總計，
     #   看起來完全正常。故此段一律回 None 並標 `frozen`，由前端留白。
-    STF_NOTE = '大底課（Stockfitting）依中樞裁定先空白不動：不取數、不推算、不預設值'
+    STF_NOTE = '大底課（Stockfitting）這一段先空白：不取數、不推算、不給預設值'
     seg_results['stf'] = {'operators': None, 'pph': None, 'tct_sum': None,
                           'target_output': target_output, 'frozen': True, 'note': STF_NOTE}
 
@@ -9639,7 +9639,7 @@ def get_ie_sum(header_id, eolr=120):
     pending.append('Block2 大底課三欄（標準產量／貼底人員／生產效率）：' + STF_NOTE)
     pending.append('Block2 總計（Total PPH／TCT）：含大底課 → 待定義')
     pending.append('Block4 Stockfitting／C2B 列：同上（含大底課）')
-    pending.append('Block4 E-PPH／Diff／Eff：目標效率 0.8 的來源未定（JIM_QUESTIONS S-1）')
+    pending.append('Block4 E-PPH／Diff／Eff：目標效率 0.8 的來源未定')
     result['pending_fields'] = pending
     return result
 
