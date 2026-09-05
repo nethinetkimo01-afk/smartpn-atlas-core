@@ -126,7 +126,7 @@ function render(){
       // ★舊層（M026：每 Model 一組、不分 EOLR，手填）——**保留不動**（R2 只加不改）。
       //   已被「MP＝從 IE 秒算」取代，但舊測試仍在驗它，不擅自退役。
       //   ★已列 PENDING_RELEASE 請中樞裁：/models 上這兩條已被取代的 MP 寫入路徑何時收掉。
-      h+='<div class="mps"><label>MP（舊層 · 已被 IE 秒衍生取代）→</label>'+
+      h+='<div class="mps"><label>MP</label>'+
          mpCell(m,'cutting_mp','C')+mpCell(m,'stitching_mp','S')+mpCell(m,'assembly_mp','A')+
          (CAN_MANAGE? '<button class="btn" onclick="saveMp('+m.id+')">存 MP</button>' : '')+'</div>';
       h+=mpEolrTable(m);
