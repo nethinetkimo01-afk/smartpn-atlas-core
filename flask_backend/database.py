@@ -6448,6 +6448,19 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
         d = dict(r)
         d['actual_operators'] = _amap.get(d['id'])
         d['_post_actual'] = _pamap.get(d['id'], {})
+        # ★★C-918（G-122／10_SPEC 39-3）：★post【實際人數】隨版本走 ⇒ 出處一律是
+        #   `model_ie_post_actual`，★**不是** `model_ie_process` 那一列上的 `post_*_act`。
+        #   ★病灶：`model_post_op` 全庫 0 列 ⇒ `_post_dyn` 一列都掛不上 ⇒ `zone_rollup()`
+        #     走【舊六欄退路】讀 `r['post_*_act']` ⇒ ★而那一欄在庫上是 NULL
+        #     ⇒ ★post 的實際人數整組不見（實得：`裁斷機`／`eolr 120` 後端 4.0、畫面 4.7）。
+        #   ★★【退回舊六欄】退的是**欄位清單**（哪六組），★不是**值的出處** —— 兩件事。
+        #   ★這一段與 `list_ie_models()` 裡那一段**同一個形狀**（那邊早就這樣掛了）：
+        #     ★∴ 修法是把兩條路對齊，★不是在 `zone_rollup()` 裡多一條分支。
+        #   ★`_post_dyn` 掛得上時 `zone_rollup()` 會 `continue` 掉舊六欄那一段
+        #     ⇒ ★結構上不會算兩次。
+        for _k, _v in (d['_post_actual'] or {}).items():
+            if isinstance(_k, str) and _k.startswith('post_'):
+                d[_k + '_act'] = _v
         by_zone.setdefault(r['zone'], []).append(d)
     # ★★C-660（裁定 6）:★掛【同一分區的次一道】—— ★電腦針車那條 IF 的 FALSE 分支要用。
     #   ★上面的 SELECT 已 `ORDER BY zone,seq`;`_ie_attach_next()` 仍自己再排一次
@@ -7047,6 +7060,17 @@ def list_ie_models(eolrs=(60, 120)):
         _ver = model_eolr_versions(conn)
         _agg_eolrs = sorted({e for v in _ver.values() for e in v})
         grp = {}
+        # ★★C-918（G-121／10_SPEC 39-2）：★合併群也要帶進來 —— ★總表這一條路★漏了。
+        #   ★規格 3-4 逐字「同群組小計【只計一次】…未入群的照自己的」，
+        #     ★而 `zone_rollup()` 的 `groups` ★預設是 `None`，
+        #     ★`groups=None` 的行為是【逐位元回到 C-103 之前】（那是它自己的 docstring）
+        #     ⇒ ★★「收斂成一份函式」★不等於「兩條路算出同一個數」：
+        #       ★呼叫端少帶一個具名參數，★函式不會報錯，★只是**安靜地不折抵**。
+        #   ★實得（C-917 幕 9，真畫面）：`裁斷機`／`eolr 120` 總表 3.883333、
+        #     編輯頁 4.0／4.7 —— ★同一個 Model 同一版同一段，★三個地方三個數字。
+        #   ★★版本口徑★與上面撈列那一段★同一條（通過版優先／退回有效版本）——
+        #     ★群與列**不得走兩套版本判準**，★否則會把 A 版的群套到 B 版的列上。
+        _gmap = {}
         for e_ in _agg_eolrs:
             # ★舊庫沒有這張表(migration 還沒跑)→ ★退回舊口徑,★不是整張總表變空白
             #   （與 `_model_pending_error` 對舊庫 fail-open 同一個方向：
@@ -7072,10 +7096,48 @@ def list_ie_models(eolrs=(60, 120)):
                         rr[_b + '_act'] = _pa[_b]
                 k = (rr['model_id'], int(e_), rr['segment'])
                 grp.setdefault(k, {}).setdefault(rr['zone'], []).append(rr)
+            # ★★C-918：這一版的合併群 —— ★版本判準與上面撈列那一段★同一條。
+            #   ★`LEFT JOIN` 不是 `JOIN`（沿用 `model_ie_groups()` 的理由,M039 desc）：
+            #     ★用 JOIN 會讓「群建了但這一版還沒填人數」的群★整個消失,
+            #     ★而畫面上看起來就像沒合併過（★安靜地不見）。
+            #   ★`headcount is None` 的群：`zone_rollup()` 只把它的 `seqs` 記進
+            #     `grouped_seqs`（那幾道不重複計）、★不加人數 —— ★口徑與編輯頁逐字相同。
+            _gq = ('SELECT g.model_id, g.segment, g.zone, g.seqs, h.headcount'
+                   '  FROM model_ie_process_group g'
+                   '  %s'
+                   '  LEFT JOIN model_ie_group_headcount h'
+                   '    ON h.group_id = g.id AND h.eolr = ?')
+            if _has_appr:
+                _gq = _gq % ('  JOIN model_ie_stage_approved a'
+                             '    ON a.model_id = g.model_id'
+                             '   AND a.stage_id = g.stage_id AND a.eolr = ?')
+                _gargs = (int(e_), int(e_))
+            else:
+                _gq = _gq % ('  JOIN (SELECT s.model_id AS mid,'
+                             '  (SELECT s2.id FROM model_ie_stage s2'
+                             '    WHERE s2.model_id = s.model_id'
+                             '    ORDER BY COALESCE(s2.is_approved,0) DESC, s2.id DESC'
+                             '    LIMIT 1) AS sid FROM model_ie_stage s GROUP BY s.model_id) v'
+                             '    ON v.mid = g.model_id AND v.sid = g.stage_id')
+                _gargs = (int(e_),)
+            try:
+                for _g in conn.execute(_gq, _gargs):
+                    _gk = (_g['model_id'], int(e_), _g['segment'], _g['zone'])
+                    _gmap.setdefault(_gk, []).append(
+                        {'seqs': [int(x) for x in json.loads(_g['seqs'])],
+                         'headcount': _g['headcount']})
+            except sqlite3.OperationalError:
+                # ★只吞【舊庫沒有 M039 那兩張表】這一種;★其餘一律往上拋
+                #   （與 `get_model_ie_sheet()` 裡那一段同一條,★不寫 bare except）。
+                pass
         th_sum, ac_sum, th_n, ac_n = {}, {}, {}, {}
         for k, zmap in grp.items():
             for z, zrows in zmap.items():
-                roll = zone_rollup(zrows, k[1], k[2], z)
+                # ★★C-918（G-121／10_SPEC 39-2）：★把該版的合併群帶進去 ——
+                #   ★先前這裡是 `zone_rollup(zrows, k[1], k[2], z)`（★少帶 `groups=`）
+                #   ⇒ 規格 3-4【只計一次】★在總表這一條路上★從來沒生效過。
+                roll = zone_rollup(zrows, k[1], k[2], z,
+                                   groups=_gmap.get((k[0], k[1], k[2], z)))
                 if roll['has_theory']:
                     th_sum[k] = th_sum.get(k, 0.0) + roll['theory']
                     th_n[k] = th_n.get(k, 0) + 1
