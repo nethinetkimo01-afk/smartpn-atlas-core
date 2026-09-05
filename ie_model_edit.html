@@ -2857,7 +2857,20 @@ async function saveAll(){
     //   而 F-013②／F-015② 要的是**看不到可改入口**，不是「點了被擋」。
     //   ★角色集刻意與後端 `_require_ie_editor()` 互為鏡像（admin/data_entry 可改）——
     //     畫面與 API 兩邊必須是同一套判準，不然「畫面說可以、後端說不行」又會回來。
-    READONLY = !me.user || !['admin','data_entry'].includes(me.user.role);
+    //   ★★【上面這兩行已被 C-938 取代 · 原文不刪】——**從這一刀起兩邊不再是鏡像**，
+    //     理由寫在下面。
+    // ★★C-938（規格 `10_SPEC` 8-4-10；Jim 2026-09-05 實測）：**admin 移出可編輯集合**。
+    //   ★原本寫的是 `['admin','data_entry']` —— 那讓 admin **同時**落在【可編輯集合】
+    //     與下一行的【可鎖定集合 `CAN_LOCK`】裡 ⇒ **兩顆鈕必然同框**。
+    //     ★Jim 逐字：「我使用 s7adm 登入，又可以編輯，又可以設定為鎖定版，這不對，
+    //       編輯是編輯員的事，鎖定是 manager 的事，兩個按鈕不可能同時出現在一個畫面上」。
+    //   ★★根因**不是**「某一顆鈕忘了藏」，是**兩個角色集交集不空** ⇒ 改的是**這一行**，
+    //     不是去逐顆藏（逐顆藏 ＝ 第二份權威表述，D-42；而且會漏掉資料格能不能打字）。
+    //   ★★後端 `_require_ie_editor()` **仍然含 admin**，本刀一個字都沒動 ——
+    //     8-4-10【沒有做的】① 逐字：Jim 沒裁後端 403 ⇒ **不猜、不補**，已列進 02_OUT 問他。
+    //   ★拿掉的是【編輯】那一顆、**不是**【鎖定】那一顆：8-4 那張表逐字 admin 可做 ＝ 建 manager
+    //     （沒有「改 IE」），而 8-4-1 閘 2 逐字 admin 可鎖定 ⇒ 鎖定那一顆留著。
+    READONLY = !me.user || !['data_entry'].includes(me.user.role);
     // 與後端 `_require_manager()` 互為鏡像（04 部閘 2）。
     CAN_LOCK = !!me.user && ['admin','manager'].includes(me.user.role);
     IS_MANAGER = !!me.user && me.user.role==='manager';   // ★C-627 裁定 #1
