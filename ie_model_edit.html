@@ -874,16 +874,26 @@ function srcInput(cls,z,s,val,ph,txt,extra,degraded){
 //   ★★現值不在清單裡 ⇒ ★**一定要補一個 option 給它**（`data-off="1"` ＋字面標示）：
 //     不補的話瀏覽器會自己跳到第一個 option ＝ 使用者沒動過、值卻被畫面換掉，
 //     按下存檔就落庫。★舊資料與別段的機種名都會踩到這一顆。
-function srcSelect(cls,z,s,val,ph,extra,opts){
+// ★★C-946(2026-09-05,★規格 `10_SPEC` ★第 41 部 41-1／41-2):★多收一個 `grp`
+//   ＝【第一層】那個群標題。★非空 ⇒ 選項整批包進 `<optgroup label="grp">`
+//   ⇒ ★點開下拉★兩層都看得到(★第一層＝段、★第二層＝該段的機器)。
+//   ★★空值那一個 `<option>` 與【現值不在清單裡】那一個 ★留在群外面 ——
+//     ★它們**不是字典裡的機器**;★包進群裡會讓「第二層選項數」多算兩顆
+//     (★41-4 ② 那條判準數的就是群內那一批),★而畫面上看不出差別。
+//   ★★`grp` 空/沒給 ⇒ ★★一個位元都不變(連刀那一欄走的就是這一條路)。
+function srcSelect(cls,z,s,val,ph,extra,opts,grp){
   const cur=(val==null?'':String(val)).trim();
   let h='<option value=""'+(cur===''?' selected':'')+'>'+esc(ph||'')+'</option>';
   let hit=false;
+  const g=(grp==null?'':String(grp)).trim();
+  if(g) h+='<optgroup label="'+esc(g)+'">';
   (opts||[]).forEach(o=>{
     const ov=String(o.v);
     if(ov===cur) hit=true;
     h+='<option value="'+esc(ov)+'"'+(ov===cur?' selected':'')+'>'+
        esc(o.l==null?ov:o.l)+'</option>';
   });
+  if(g) h+='</optgroup>';
   if(cur!=='' && !hit)
     h+='<option value="'+esc(cur)+'" selected data-off="1">'+
        esc(AtlasI18n.t('opt.offlist',{v:cur}))+'</option>';
@@ -914,6 +924,9 @@ const ALLOWANCE_DEFAULT = 10;
 //     而編制表側是用 name_zh 去對的（安靜地對不起來）。
 let MACHINE_TYPES = [];
 let MACHINE_TYPES_SEG = null;      // ★這份清單是【哪一段】的
+// ★★C-946:【第一層】的字(`machine_type.segment`)—— ★後端 `/api/machine_types` 給的
+//   `machine_segment`,★★不是前端自己從 `SEG` 推的。★裁斷段回 `null` ⇒ 這裡是 ''。
+let MACHINE_SEG_LABEL = '';
 // ★★C-500（Jim 2026-08-18）：★依【本頁的製程段】抓清單 —— ★不是抓全部 63 列。
 //   ★★原本的病:`/api/machine_types` 不帶參數 → 回全部 63 列 → 做成一張 `mtlist`
 //     ⇒ ★成型的格子裡選得到針車的機器,★而畫面上看不出哪些不該出現。
@@ -928,7 +941,11 @@ async function loadMachineTypes(){
     const j=await api('/api/machine_types?ie_segment='+encodeURIComponent(SEG||''));
     MACHINE_TYPES=(j.options||j.machine_types||[]).filter(m=>m && m.name_zh);
     MACHINE_TYPES_SEG=SEG;
-  }catch(e){ MACHINE_TYPES=[]; MACHINE_TYPES_SEG=null; }
+    // ★★C-946:【第一層】那個字 ＝ 後端回的 `machine_segment`(Stitching/Assembly/Stockfitting)。
+    //   ★★由**後端**給 —— ★前端不自己拿 `SEG` 去拼(★那會變成第二份 `ie_segment → machine segment`
+    //   對照表,★而第二份必然先過期:後端加一段,畫面上的第一層還是舊的,★而且不報錯)。
+    MACHINE_SEG_LABEL=j.machine_segment||'';
+  }catch(e){ MACHINE_TYPES=[]; MACHINE_TYPES_SEG=null; MACHINE_SEG_LABEL=''; }
   return MACHINE_TYPES;
 }
 function mtByZh(zh){
@@ -1113,6 +1130,9 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
       // ★★C-741:`opts` ＝ 這一格是不是【真的 `<select>`】的唯一旗標(★非 null 就是)。
       //   ★不用「欄名再比一次」當旗標 —— 那會變成同一個判斷在兩處各寫一份(D-42)。
       let cls=SRC_CLASS[c]||('s-'+c), extra='', below='', phEff=ph, degraded=false, opts=null;
+      // ★★C-946:`grp` ＝ 這一格下拉的【第一層】群標題。★null ⇒ 這一格沒有第一層
+      //   (★連刀那一欄就是 null —— ★Jim 只說機台是兩層,★不加他沒說的東西)。
+      let grp=null;
       // ★★§六「工序名 `process_name_vi`」：**切到越文時編輯的是越文那一欄**，
       //   不是把中文欄翻譯後存回去（那會讓越南籍員工存一次檔就蓋掉中文工序名）。
       //   ★英文沒有對應欄 → 依 §六降級：仍編輯中文欄，並在格子下標示語言。
@@ -1167,6 +1187,10 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
       //   ★★C-741:★換成真的 `<select>`(★兩個名字仍然都認 —— ★上面那條理由沒有變)。
       if(c==='equipment_type'||c==='machine_type'){
         opts=mtOptions();
+        // ★★C-946(規格 41-1):【第一層】＝ 本頁那一段的 machine segment。
+        //   ★★第一層**不是換段的入口**(41-2 中樞自裁)—— ★成型的格子裡★仍然選不到
+        //     針車的機器(★C-500 那一條一個字不動);★這裡只是把那一層**顯示出來**。
+        grp=MACHINE_SEG_LABEL||null;
         const mt=mtByZh(v);
         if(mt){
           const lab=mtLabel(mt);
@@ -1220,7 +1244,7 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
       }
       // ★★C-741:★`opts` 非 null ⇒ ★這一格是真的 `<select>`(★連打字都不可能)。
       h+='<td class="'+colCls(c)+(NAME_COLS.includes(c)?' frz frz-2':'')+'">'
-         +(opts? srcSelect(cls, z, s, v, phEff, extra, opts)
+         +(opts? srcSelect(cls, z, s, v, phEff, extra, opts, grp)
                : srcInput(cls, z, s, v, phEff, txt, extra, degraded))+_mb+below+'</td>';
     }
   });
