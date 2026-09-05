@@ -48,9 +48,9 @@ os.environ['ATLAS_DB'] = %(db)r
 import database as db, migrate
 db.init_db()
 c = sqlite3.connect(%(db)r); migrate.apply_all(c, verbose=False); c.commit(); c.close()
-for u, n, r in (('s7adm','S7管理','admin'), ('s7mgr','S7經理','manager'),
-                ('s7ed','S7編輯','data_entry'), ('s7ed2','S7編輯二','data_entry'),
-                ('s7view','S7檢視','viewer')):
+for u, n, r in (('admin','S7管理','admin'), ('manager','S7經理','manager'),
+                ('editor','S7編輯','data_entry'), ('s7ed2','S7編輯二','data_entry'),
+                ('viewer','S7檢視','viewer')):
     try: db.create_user(u, n, r, %(pw)r)
     except Exception: pass
 print('SEED_OK')
@@ -210,7 +210,8 @@ def data():
     ★為什麼是搬,不是另外種一份:★sim7 那條紀律是「★禁止種資料進庫 —— 種子只建帳號,
       鞋型/Model/ART/工序★全部走真畫面」⇒ ★那份庫裡的每一列★都是真畫面點出來的。
       ★另外寫一支「塞示範資料」的腳本 = ★憑空生一份沒人點過的資料給 Jim 看。
-    ★帳號一模一樣(s7adm / s7mgr / s7ed / s7ed2 / s7view,同一組密碼)。
+    ★帳號一模一樣(admin / manager / editor / s7ed2 / viewer,同一組密碼;
+      ★C-945 依規格 8-4-7 改成角色名,★s7ed2 那一位不改 —— 見 8-4-7b ②)。
     """
     import glob
     import shutil
