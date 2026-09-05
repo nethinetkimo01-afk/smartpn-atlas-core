@@ -585,6 +585,15 @@
     'list.tip.entry': { zh: '雙擊進入編輯（只有 Model 這一格可以）',
                         en: 'Double-click to edit (only this Model cell is the entry point)',
                         vi: 'Bấm đúp để sửa (chỉ ô Model này là lối vào)' },
+    /* ★★C-936（規格 8-4-9）：被角色閘擋下來時畫面上那一句。
+       ★裁十二題 第 6 題逐字【該擋的頁不得顯示 API 回的 JSON 原文，改成一句話】
+       ⇒ ★這裡寫的是**給使用者看的一句話**，不放節次號、不放 role 代碼。 */
+    'list.tip.noedit': { zh: '你這個角色不能編輯 IE 明細表',
+                         en: 'Your role cannot edit the IE sheet',
+                         vi: 'Vai trò của bạn không sửa được bảng IE' },
+    'list.err.role':   { zh: '編輯是編輯員的事：你這個角色不能進 IE 編輯頁',
+                         en: 'Editing belongs to the editor role — your role cannot open the IE editor',
+                         vi: 'Việc sửa thuộc về nhân viên biên tập — vai trò của bạn không mở được trang sửa IE' },
     'list.err.entry': { zh: '只能從 Model 進入編輯：請雙擊 model 那一格（鞋名層／ART 層不開放改 MP）',
                         en: 'Editing starts from the Model only: double-click the model cell (the shoe and ART levels cannot change MP)',
                         vi: 'Chỉ vào sửa từ Model: hãy bấm đúp ô model (cấp kiểu giày / ART không sửa được MP)' },

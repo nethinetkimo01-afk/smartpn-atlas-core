@@ -117,6 +117,14 @@ let BLOCKS=[], PENDING_SHOES=[], UNASSIGNED=[];
 let ME={role:'read_only',id:0}, MINE=new Set();
 const CAN_EDIT   = ()=>['admin','manager','data_entry'].includes(ME.role);   // 改明細表／勾選表／送審／新增 ART
 const CAN_MANAGE = ()=>['admin','manager'].includes(ME.role);                // 建鞋型／Model 管理／移轉／刪除／分派／審核
+// ★★C-936（規格 8-4-9）：**雙擊 model 那一格 = 編輯入口，只有 editor 進得去。**
+//   ★★不是用 `CAN_EDIT()` —— 那一個含 admin／manager，而 8-4-9 條文逐字寫著
+//     【誰進得去：只有 editor(role = data_entry)】。
+//   ★依據：① 裁十二題 第 1 題【manager 雙擊要不要直接擋掉 → 擋掉】
+//          ② 8-4-6 逐字【viewer：只能看】【admin 要編或要審時，用對應角色的帳號登入】
+//   ★★這一道是**畫面層**：手打網址 /ie-edit 仍然進得去 —— 那是十四項第 4 項的地盤，
+//     ★8-4-9【沒有做的】① 已據實寫明，**不得拿本行當那一條做完了的證據**。
+const CAN_ENTER_EDIT = ()=> ME.role==='data_entry';
 
 async function loadAll(){
   try{
@@ -256,16 +264,31 @@ function bindRows(){
     const mid=tr.dataset.model;
     const mk=tr.querySelector('td.mk');           // ← 只有 model 這一格是入口
     if(mk && mid){
-      mk.classList.add('model-entry');
-      mk.title=AtlasI18n.t('list.tip.entry');
-      mk.style.cursor='pointer';
-      mk.addEventListener('dblclick',ev=>{
-        ev.stopPropagation();
-        // ★帶「有資料的那個 EOLR」進去（見 render() 的 data-open-eolr 註解）。
-        //   沒有任何資料的新 Model 才退回這一列自己的 EOLR。
-        location.href='/ie-edit?model_id='+mid+
-          '&eolr='+(tr.dataset.openEolr||tr.dataset.eolr||60)+'&segment=cutting';
-      });
+      // ★★C-936（規格 8-4-9）：**角色閘**。進不去的那三個角色，這一格
+      //   ①不長成入口的樣子（不加 `model-entry`、不換游標）
+      //   ②雙擊下去**說得出為什麼** —— 8-4-9 條文逐字：不得只是「沒有反應」。
+      //   ★★寫成 if / else，**不寫 `return`** —— 這一段在 `forEach` 的回呼裡，
+      //     `return` 會把下面鞋名格／ ART 格那一段與 **`contextmenu`** 一起跳掉，
+      //     等於把 manager 的右鍵選單（分派／審核／刪除）一併拆掉。
+      if(!CAN_ENTER_EDIT()){
+        mk.title=AtlasI18n.t('list.tip.noedit');
+        mk.style.cursor='default';
+        mk.addEventListener('dblclick',ev=>{
+          ev.stopPropagation();
+          msg(AtlasI18n.t('list.err.role'),false);
+        });
+      }else{
+        mk.classList.add('model-entry');
+        mk.title=AtlasI18n.t('list.tip.entry');
+        mk.style.cursor='pointer';
+        mk.addEventListener('dblclick',ev=>{
+          ev.stopPropagation();
+          // ★帶「有資料的那個 EOLR」進去（見 render() 的 data-open-eolr 註解）。
+          //   沒有任何資料的新 Model 才退回這一列自己的 EOLR。
+          location.href='/ie-edit?model_id='+mid+
+            '&eolr='+(tr.dataset.openEolr||tr.dataset.eolr||60)+'&segment=cutting';
+        });
+      }
     }
     // 鞋名格／ART 格：雙擊**明確不進編輯**，並告訴使用者為什麼
     tr.querySelectorAll('td.shoe, td.arts-cell').forEach(td=>{
