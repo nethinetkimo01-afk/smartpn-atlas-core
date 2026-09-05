@@ -6781,12 +6781,12 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                         else 'formula_allowance' if (seg, z) in excel_zone_keys()
                         else 'manual' if seg == 'cutting'
                         else 'formula_allowance'),
-                    'zone_theory': round(z_theory, 6),
+                    'zone_theory': z_theory,       # ★C-951/42-2:輸出不取位
                     # ★F-047：分區 IE 秒／雙（各道標時＋post 欄群標時）——編製表倒推的輸入口徑。
                     #   zone_theory ＝ zone_ie_sec ÷ (3600÷EOLR)，兩者同源，畫面兩格都要對得上。
-                    'zone_ie_sec': round(z_ie_sec, 6),
+                    'zone_ie_sec': z_ie_sec,       # ★C-951/42-2:輸出不取位
                     # ★分區實際人數 ＝ 該分區各筆實際人數的**活加總**
-                    'zone_actual': round(z_actual, 6) if z_has_actual else None,
+                    'zone_actual': z_actual if z_has_actual else None,   # ★C-951/42-2
                     # ★★C-110（2026-08-16，B1／G-37）：**把合併群一起回給畫面**。
                     #   實得：`_mgroups` 早就算出來了（本函式 L4692-4699），也已經餵給
                     #   `zone_rollup(groups=…)` 讓小計只計一次（C-103）——
@@ -6796,7 +6796,7 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                     #     （同一件事後端有、前端沒有 ⇒ 員工做不到）。
                     #   ★只是把**已經算好**的值放進回應：不新增查詢、不動小計、不改任何公式。
                     'groups': _mgroups.get((seg, z)) or [],
-                    'zone_mp': round(z_theory, 6)})     # 舊欄名保留（相容既有畫面/測試）
+                    'zone_mp': z_theory})              # 舊欄名保留（相容既有畫面/測試）★C-951/42-2
     return {'ok': True, 'model_id': model_id, 'eolr': e, 'segment': seg,
             # ★G2-3：**回應一定要說出這是哪一版**。少了它，前端切版後
             #   只能相信「我送了什麼就拿到什麼」——而 C-016 已經踩過一次
@@ -6805,11 +6805,11 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
             'divisor': div, 'zones': out,
             # ★F-073：生産目標的值與狀態**不再隨 IE 表回去**（月度資料不進地基側）。
             #   需要它的是編制表側，那邊自己呼叫 production_target_for_model()。
-            'seg_theory': round(seg_theory, 6),
-            'seg_ie_sec': round(seg_ie_sec, 6),
+            'seg_theory': seg_theory,       # ★C-951/42-2:輸出不取位
+            'seg_ie_sec': seg_ie_sec,       # ★C-951/42-2:輸出不取位
             # ★段實際人數 ＝ 各筆實際人數的**活加總**（不落庫、不寫死、不取第一筆）
-            'seg_actual': round(seg_actual, 6) if seg_has_actual else None,
-            'seg_mp': round(seg_theory, 6)}            # 舊欄名保留
+            'seg_actual': seg_actual if seg_has_actual else None,   # ★C-951/42-2
+            'seg_mp': seg_theory}                      # 舊欄名保留 ★C-951/42-2
 
 
 def get_model_mp_derived(model_id, eolr, stage_id=None):
