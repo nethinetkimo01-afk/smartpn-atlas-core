@@ -219,7 +219,7 @@ async function loadMonthParams(){
     st.innerHTML = '🔴 未填：'+miss.join('、')+'（需求人數/移出人數/滿載率不顯示）';
     st.style.color='#B71C1C';
   } else {
-    st.innerHTML = '本月上班時數 = <b>'+r.monthly_hours+'</b> 小時（工作天 '+r.working_days+' × 日 '+r.daily_hours+'）';
+    st.innerHTML = '<span data-c6="2">本月上班時數 =</span> <b data-c6="3">'+r.monthly_hours+'</b> <span data-c6="3">小時</span>';
     st.style.color='#2E7D32';
   }
 }
@@ -359,7 +359,7 @@ function renderTab(tabIdx) {
   const movedMP=tabFlat.filter(i=>i.is_checked).reduce((s,i)=>s+(i.theory_mp||0),0);
   const csaMP  =tabFlat.filter(i=>!i.is_checked).reduce((s,i)=>s+(i.theory_mp||0),0);
   document.getElementById('statText').innerHTML=
-    `${tab.name}　外移MP: <b>${movedMP.toFixed(1)}</b>　留CSA: <b>${csaMP.toFixed(1)}</b>　共 <b>${tabFlat.length}</b> 筆`;
+    `<span data-c6="6">${tab.name}</span>　<span data-c6="2">外移MP:</span> <b data-c6="3">${movedMP.toFixed(1)}</b>　<span data-c6="2">留CSA:</span> <b data-c6="3">${csaMP.toFixed(1)}</b>　共 <b data-c6="3">${tabFlat.length}</b> 筆`;
 
   const ncols=tab.cols.length+1;
   let html='';
@@ -367,7 +367,7 @@ function renderTab(tabIdx) {
   tab.zones.forEach(zone=>{
     const leanMap=zoneMap[zone.key]||{};
     const hasData=Object.keys(leanMap).some(lk=>Object.keys(leanMap[lk]).length>0);
-    html+=`<div class="zone-section"><div class="zone-header">${esc(zone.label)}`;
+    html+=`<div class="zone-section"><div class="zone-header" data-c6="1">${esc(zone.label)}`;
     if(!hasData) html+=' <span style="font-size:11px;opacity:.6;font-weight:400">（無資料）</span>';
     html+='</div>';
 

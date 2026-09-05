@@ -193,7 +193,7 @@ td.grand-dept{color:#0d1a44;font-weight:800}
       <option value="4">Lan 4</option>
     </select>
   </div>
-  <span class="rec-id" id="rec-id-display">—</span>
+  <span class="rec-id" id="rec-id-display" data-c6="3">—</span>
 </div>
 
 <!-- ═══ ARTS ROW ═══ -->
@@ -209,7 +209,7 @@ td.grand-dept{color:#0d1a44;font-weight:800}
 
 <!-- ═══ E-PPH BAR ═══ -->
 <div class="epph-bar" id="epph-bar">
-  <span class="epph-label">E-PPH (from DS-02 LC)</span>
+  <span class="epph-label" data-c6="2">E-PPH</span>
   <div class="epph-item"><label>Cutting</label><input id="epph-cutting" type="number" step="0.01" value="" placeholder="0.00" oninput="renderSums()"></div>
   <div class="epph-item"><label>Stitching</label><input id="epph-stitching" type="number" step="0.01" value="" placeholder="0.00" oninput="renderSums()"></div>
   <div class="epph-item"><label>Assembly</label><input id="epph-assembly" type="number" step="0.01" value="" placeholder="0.00" oninput="renderSums()"></div>
@@ -219,10 +219,10 @@ td.grand-dept{color:#0d1a44;font-weight:800}
 <!-- ═══ L1 TABS ═══ -->
 <div class="tabs-l1">
   <div class="t1 sum active" id="t1-sum-c2b" onclick="switchL1('sum-c2b')">SUM_C2B <span class="badge">READ</span></div>
-  <div class="t1 sum" id="t1-sum-stock" onclick="switchL1('sum-stock')">SUM_Stock <span class="badge">READ</span></div>
+  <div class="t1 sum" id="t1-sum-stock" onclick="switchL1('sum-stock')" data-c6="5">SUM_Stock <span class="badge">READ</span></div>
   <div class="t1-sep"></div>
-  <div class="t1" id="t1-c2b" onclick="switchL1('c2b')">C2B Sub-sheets</div>
-  <div class="t1" id="t1-stock" onclick="switchL1('stock')">Stock Sub-sheets</div>
+  <div class="t1" id="t1-c2b" onclick="switchL1('c2b')" data-c6="5">C2B Sub-sheets</div>
+  <div class="t1" id="t1-stock" onclick="switchL1('stock')" data-c6="5">Stock Sub-sheets</div>
 </div>
 
 <!-- ═══ L2 TABS C2B ═══ -->

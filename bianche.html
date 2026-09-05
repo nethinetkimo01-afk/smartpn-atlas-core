@@ -181,11 +181,11 @@ body{font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;background:#FFFF
         <button class="unit-tab" data-tab="RB"  onclick="showUnitTab('RB')">RB</button>
         <button class="unit-tab" data-tab="QC"  onclick="showUnitTab('QC')">QC</button>
       </div>
-      <span class="zone-count" id="detailCount"></span>
+      <span class="zone-count" id="detailCount" data-c6="3"></span>
     </div>
     <!-- CSA：鞋型 LEAN 明細 -->
     <div class="unit-pane" data-bz-unit="CSA" style="padding:10px 14px">
-      <div class="unit-total" id="total-CSA"></div>
+      <div class="unit-total" id="total-CSA" data-c6="3"></div>
       <div id="csaDetailContainer"><div class="loading-msg">載入中…</div></div>
     </div>
     <!-- OCS / RB / QC：部門群組人數（get_bianche_dept 結構）-->
@@ -250,7 +250,7 @@ function renderBzStatus(sumR, state) {
   el.style.background = ok ? '#E8F6EC' : '#FFF6E5';
   el.innerHTML =
     `<span style="font-weight:700;color:#1C1C1E">當前月份 <b>${esc(month())}</b></span>`
-    + `<span style="color:#1D7340;font-weight:600">✓ ${withN}/${total} 單位有資料</span>`
+    + `<span style="color:#1D7340;font-weight:600" data-c6="3">✓ ${withN}/${total} 單位有資料</span>`
     + (missing.length
         ? `<span style="color:#B26A00;font-weight:600">⚠ ${missing.length} 單位本月未匯入：${esc(missing.join('、'))}</span>`
         : `<span style="color:#1D7340">全部單位已匯入</span>`);
@@ -288,10 +288,10 @@ async function loadFlow() {
         border:2px solid ${isCur?stt.dot:'transparent'};border-radius:8px;background:${stt.bg};padding:8px 10px">
       <div style="display:flex;align-items:center;gap:6px">
         <span style="width:8px;height:8px;border-radius:50%;background:${stt.dot};flex-shrink:0"></span>
-        <span style="font-size:12px;font-weight:700;color:${stt.fg}">${s.id}. ${esc(s.name)}</span>
+        <span style="font-size:12px;font-weight:700;color:${stt.fg}" data-c6="1">${s.id}. ${esc(s.name)}</span>
       </div>
       <div style="font-size:10px;color:${stt.fg};margin-top:3px">${stt.label}${gated?'（鎖）':''}</div>
-      <div style="font-size:10px;color:#8E8E93;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.detail)}</div>
+      <div style="font-size:10px;color:#8E8E93;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" data-c6="3">${esc(s.detail)}</div>
       ${recalcTag}
     </div>`;
   }).join('');
@@ -500,7 +500,7 @@ function renderDetail(data) {
   const leans = data.leans || [];
   // Task BZ：CSA 直工本月 = 各 LEAN N 小計加總（可追溯，顯示於 unit-total）
   const csaTot = leans.reduce((s,lg)=> s + (Number(lg.total_bianzhi)||0), 0);
-  const ct = document.getElementById('total-CSA'); if(ct) ct.textContent = `CSA 直工本月（各 LEAN 直工小計 N 加總）＝ ${fmtN(round1(csaTot))}`;
+  const ct = document.getElementById('total-CSA'); if(ct) ct.textContent = `CSA 直工本月 ＝ ${fmtN(round1(csaTot))}`;
   if (!leans.length) {
     // Task BZ（正式庫形狀）：無資料不得空白——顯示 12 欄結構 + 明確狀態 + 小計列（狀態看得見）
     document.getElementById('csaDetailContainer').innerHTML = emptyDetailTable();
@@ -526,7 +526,7 @@ function renderDetail(data) {
       html += `<div class="lean-card" id="${leanId}">
         <div class="lean-hdr" onclick="toggleLean('${esc(lg.lean)}')">
           <span class="lean-label">${esc(lg.lean)}</span>
-          <span style="font-size:10px;color:#8E8E93">EOLR ${lg.eolr}</span>
+          <span style="font-size:10px;color:#8E8E93" data-c6="3">EOLR ${lg.eolr}</span>
           <span class="lean-total-bz">編制 <b>${fmtN(lg.total_bianzhi)}</b></span>
           <span class="lean-collapse-arrow" id="arr-${leanId}">▼</span>
         </div>

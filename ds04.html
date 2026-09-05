@@ -456,7 +456,7 @@ function render(rows) {
       <div class="dept-header" onclick="toggleDept('${dId}')">
         <span class="toggle-arrow">▼</span>
         ${esc(dept)}
-        <span class="dept-stats">共 ${deptRows.length} 筆，總數量 ${deptQty.toLocaleString()} 雙</span>
+        <span class="dept-stats" data-c6="3">共 ${deptRows.length} 筆，總數量 ${deptQty.toLocaleString()} 雙</span>
       </div>
       <div class="dept-body">`;
 
@@ -473,7 +473,7 @@ function render(rows) {
         <div class="lean-header" onclick="toggleLean('${lId}')">
           <span class="lean-toggle">▶</span>
           <span class="lc">${esc(lean)}</span>
-          <span class="lt">${leanRows.length} 筆，${leanQty.toLocaleString()} 雙${wb2?` 外包 ${wb2}`:''}</span>
+          <span class="lt" data-c6="3">${leanRows.length} 筆，${leanQty.toLocaleString()} 雙${wb2?` 外包 ${wb2}`:''}</span>
         </div>
         <div class="lean-body">`;
 

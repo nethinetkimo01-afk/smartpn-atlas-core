@@ -122,8 +122,7 @@ async function load(){
   const L = d.latest;
   const box = document.getElementById('latest');
   if(!L){
-    box.innerHTML = '<span class="badge b-none">尚無紀錄</span>'+
-      '<div class="detail">'+esc(d.note||'排程可能還沒跑過第一次。')+'</div>';
+    box.innerHTML = '<span class="badge b-none">尚無紀錄</span>';
   } else {
     const r = L.result;
     const label = isKeyLost(L) ? '🔑 鑰匙失效' : (LABEL[r]||r);

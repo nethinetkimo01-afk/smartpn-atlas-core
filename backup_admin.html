@@ -112,7 +112,7 @@ async function loadStatus(){
   // 異地未設定 → 紅字告警（1b 要求）
   $('alert').innerHTML = s.alerts && s.alerts.length
     ? '<div class="alert red">⚠️ 備份有風險<ul>' + s.alerts.map(a => '<li>' + a + '</li>').join('') + '</ul></div>'
-    : '<div class="alert grn">✅ 備份正常：最近備份 ' + s.last_at + '（' + s.age_hours + ' 小時前），共 ' + s.count + ' 份，異地副本已建立</div>';
+    : '<div class="alert grn"><span data-c6="3">✅ 備份正常</span></div>';
   $('stats').innerHTML = [
     ['最近備份時間', s.last_at || '從未備份'],
     ['距今', s.age_hours != null ? s.age_hours + ' 小時' : '—'],
@@ -121,7 +121,7 @@ async function loadStatus(){
     ['異地副本', !s.offsite_configured ? '❌ 未設定' : (s.offsite_ok ? '✅ 已建立' : '❌ 缺這一份')],
     ['共幾份', s.count + ' 份' + (s.bad_count ? '（壞 ' + s.bad_count + '）' : '')],
     ['ie_process 列數', s.ie_process_rows != null ? s.ie_process_rows.toLocaleString() : '—'],
-  ].map(([k,v]) => '<div class="stat"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>').join('');
+  ].map(([k,v]) => '<div class="stat"><div class="k" data-c6="2">' + k + '</div><div class="v" data-c6="3">' + v + '</div></div>').join('');
 }
 
 async function loadSettings(){
@@ -193,7 +193,7 @@ async function loadPeek(){
   const items = Object.entries(j.counts).map(([k,v]) => [k, v.toLocaleString()]);
   items.push(['有 actual 的 header', j.actual_headers]);
   $('peek').innerHTML = items.map(([k,v]) =>
-    '<div class="stat"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>').join('');
+    '<div class="stat"><div class="k" data-c6="2">' + k + '</div><div class="v" data-c6="3">' + v + '</div></div>').join('');
 }
 
 loadStatus(); loadSettings(); loadList(); loadPeek();

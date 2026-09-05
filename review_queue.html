@@ -39,7 +39,7 @@ td.cd{font-size:12px;line-height:1.5;max-width:340px}
 <div class="topbar">
   <h1>🗂 送審審核</h1>
   <a href="/ie-list">← 返回 IE 清單</a>
-  <span id="whoami" style="margin-left:auto;font-size:12px;color:#9fc0ff"></span>
+  <span id="whoami" style="margin-left:auto;font-size:12px;color:#9fc0ff" data-c6="3"></span>
 </div>
 <div class="wrap" id="main" style="display:none">
   <div class="tabs">
@@ -100,8 +100,8 @@ async function loadQueue(){
   p.innerHTML = rows.map(r=>`
     <div class="qcard" data-id="${r.id}">
       <div class="meta">
-        <div class="model">${esc(r.model_name||'(已刪鞋型)')} <span class="sub">ART ${esc(r.art||'—')}</span></div>
-        <div class="sub">送審版本：<b>${esc(r.stage_name||('#'+(r.stage_id??'')))}</b>　送審人：${esc(r.submitted_by||'—')}　送審時間：${esc(r.submitted_at||'—')}</div>
+        <div class="model" data-c6="3">${esc(r.model_name||'(已刪鞋型)')} <span class="sub" data-c6="3">ART ${esc(r.art||'—')}</span></div>
+        <div class="sub" data-c6="3">送審版本：<b data-c6="3">${esc(r.stage_name||('#'+(r.stage_id??'')))}</b>　送審人：${esc(r.submitted_by||'—')}　送審時間：${esc(r.submitted_at||'—')}</div>
       </div>
       <div class="qbtns">
         <button class="b-view" onclick="viewIE(${r.header_id})">查看</button>

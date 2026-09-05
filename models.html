@@ -40,7 +40,7 @@
 <body>
 <div class="wrap">
   <h1>三層結構維護 · 鞋名 → Model →（C/S/A MP）→ ART</h1>
-  <div class="sub"><span class="muted" id="who"></span> <button class="btn s" onclick="loadAll()">↻ 重新整理</button></div>
+  <div class="sub"><span class="muted" id="who" data-c6="3"></span> <button class="btn s" onclick="loadAll()">↻ 重新整理</button></div>
   <div id="msg" class="msg"></div>
 
   <div class="card" id="card-new">
@@ -108,7 +108,7 @@ function render(){
   if(!names2.length) h='<div class="muted">目前沒有鞋型。用上面「＋ 新增鞋型」建第一個。</div>';
   names2.forEach(nm=>{
     const nmq=esc(nm).replace(/'/g,"\\'");
-    h+='<div class="shoe" data-shoe="'+esc(nm)+'"><div class="shoe-h"><span class="nm">👟 '+esc(nm)+'</span>'+
+    h+='<div class="shoe" data-shoe="'+esc(nm)+'"><div class="shoe-h"><span class="nm" data-c6="3">👟 '+esc(nm)+'</span>'+
        (CAN_MANAGE? '<button class="btn s" onclick="renameShoe(\''+nmq+'\')">改名</button>' : '')+
        (CAN_MANAGE? '<button class="btn r" onclick="deleteShoe(\''+nmq+'\')">刪鞋名</button>' : '')+
        (CAN_MANAGE? '<button class="btn g" onclick="showAddModel(\''+nmq+'\')">＋ 新增 Model</button>' : '')+
@@ -116,8 +116,8 @@ function render(){
     groups[nm].forEach(m=>{
       const arts=artByModel[m.id]||[];
       h+='<div class="model" data-model="'+m.id+'" data-key="'+esc(m.model_key)+'">'+
-         '<div class="row"><span class="mk">'+esc(m.model_key)+'</span>'+
-         '<span class="muted">('+arts.length+' ART)</span>'+
+         '<div class="row"><span class="mk" data-c6="3">'+esc(m.model_key)+'</span>'+
+         '<span class="muted" data-c6="3">('+arts.length+' ART)</span>'+
          (CAN_MANAGE? '<button class="btn s" onclick="renameModel('+m.id+',\''+esc(m.model_key).replace(/'/g,"\\'")+'\')">改鍵</button>' : '')+
          (CAN_MANAGE? '<button class="btn r" onclick="deleteModel('+m.id+','+arts.length+')">刪 Model</button>' : '')+
          // ★編輯鈕在 Model 上（母本硬規則）——鞋名層與 ART 層沒有這顆鈕，也沒有對應端點。
@@ -131,7 +131,7 @@ function render(){
          (CAN_MANAGE? '<button class="btn" onclick="saveMp('+m.id+')">存 MP</button>' : '')+'</div>';
       h+=mpEolrTable(m);
       h+='<div class="arts">';
-      arts.forEach(a=>{h+='<span class="chip">'+esc(a.art)+(CAN_MANAGE? '<button title="抽掉(解除歸屬)" onclick="unassign(\''+esc(a.art).replace(/'/g,"\\'")+'\','+a.header_id+')">✕</button>' : '')+'</span>'});
+      arts.forEach(a=>{h+='<span class="chip" data-c6="3">'+esc(a.art)+(CAN_MANAGE? '<button title="抽掉(解除歸屬)" onclick="unassign(\''+esc(a.art).replace(/'/g,"\\'")+'\','+a.header_id+')">✕</button>' : '')+'</span>'});
       h+=(CAN_MANAGE? ' <button class="btn s" onclick="showAssign('+m.id+')">＋掛 ART</button>' : '')+
          '<span id="asg'+m.id+'"></span></div>';
       h+='</div>';

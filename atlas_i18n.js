@@ -376,9 +376,9 @@
                     vi: 'Tổng giây IE / đôi của công đoạn' },
     'sum.mp':     { zh: '本段 理論人數 合計', en: 'Segment theoretical MP total',
                     vi: 'Tổng nhân lực lý thuyết của công đoạn' },
-    'sum.actual': { zh: '本段 實際人數 合計（各筆活加總）',
-                    en: 'Segment actual MP total (live sum)',
-                    vi: 'Tổng nhân lực thực tế của công đoạn (cộng động)' },
+    'sum.actual': { zh: '本段 實際人數 合計',
+                    en: 'Segment actual MP total',
+                    vi: 'Tổng nhân lực thực tế của công đoạn' },
     'sum.divnote': { zh: '（除數 3600÷{eolr} = {div}）', en: '(divisor 3600÷{eolr} = {div})',
                      vi: '(số chia 3600÷{eolr} = {div})' },
 

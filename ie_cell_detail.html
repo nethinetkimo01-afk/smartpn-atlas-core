@@ -303,10 +303,10 @@ body.hide-secondary .col-secondary{display:none}
 
 <div class="topbar">
   <a class="back-link" href="/ie-list">← 返回列表</a>
-  <div class="topbar-model" id="modelName">載入中…</div>
-  <div class="eolr-badge" id="eolrBadge">EOLR 120</div>
+  <div class="topbar-model" id="modelName" data-c6="3">載入中…</div>
+  <div class="eolr-badge" id="eolrBadge" data-c6="3">EOLR 120</div>
   <div class="topbar-meta" id="modelMeta"></div>
-  <div class="topbar-meta" id="modelModelInfo" style="color:#4527a0;font-weight:600"></div>
+  <div class="topbar-meta" id="modelModelInfo" data-c6="3" style="color:#4527a0;font-weight:600"></div>
   <div class="topbar-spacer"></div>
   <select class="stage-select" id="stageSelect" onchange="switchStage(this.value)">
     <option value="">— 版本 —</option>
@@ -1045,7 +1045,7 @@ function renderCuttingZoneCard(z, eolr) {
   <div class="zone-header">
     <div class="zone-left">
       ${foldBtn}
-      <span class="zone-name">${num ? num + ' ' : ''}${esc(zone)}</span>
+      <span class="zone-name" data-c6="1">${num ? num + ' ' : ''}${esc(zone)}</span>
       <span class="zone-count">${rows.length} 道</span>
     </div>
     <div class="zone-actions">${CAN_EDIT ? `<button class="btn-import" onclick="openImportModal(${zoneJ},'cutting')">⬇ 匯入</button>` : ''}</div>
@@ -1313,10 +1313,10 @@ function renderZoneCard(z, seg, eolr) {
   let h = `<div class="${cardCls}"><div class="${hdrCls}">
     <div class="zone-left">
       ${foldBtn}
-      <span class="zone-name">${zLabel}</span>
+      <span class="zone-name" data-c6="1">${zLabel}</span>
       <span class="zone-count">${z.rows.length} 道</span>
       ${isLocked   ? '<span class="badge badge-lock">鎖定</span>' : ''}
-      ${isWS       ? '<span class="badge badge-ws">Water Spider</span>' : ''}
+      ${isWS       ? '<span class="badge badge-ws" data-c6="3">Water Spider</span>' : ''}
       ${isOffline  ? '<span class="badge badge-off">離線統計</span>' : ''}
       ${hasPending ? '<span class="badge badge-pend">待手工</span>' : ''}
     </div>

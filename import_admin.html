@@ -106,11 +106,11 @@ async function loadStats() {
     const data = await res.json();
     if (!data.ok) { document.getElementById('stat-grid').innerHTML = '<div class="loading">Error.</div>'; return; }
     document.getElementById('stat-grid').innerHTML = `
-      <div class="stat-card"><div class="stat-label">DS-01 (SP) Records</div><div class="stat-value">${data.ds01_count.toLocaleString()}</div></div>
-      <div class="stat-card"><div class="stat-label">DS-02 (FOB) Records</div><div class="stat-value">${data.ds02_count.toLocaleString()}</div></div>
-      <div class="stat-card"><div class="stat-label">DS-03 (OB) Records</div><div class="stat-value">${data.ds03_count.toLocaleString()}</div></div>
-      <div class="stat-card"><div class="stat-label">Viet→Chinese Pairs</div><div class="stat-value">${data.lookup_count.toLocaleString()}</div></div>
-      <div class="stat-card"><div class="stat-label">Change Log Entries</div><div class="stat-value">${data.change_log_count.toLocaleString()}</div></div>
+      <div class="stat-card"><div class="stat-label" data-c6="2">DS-01 (SP) Records</div><div class="stat-value" data-c6="3">${data.ds01_count.toLocaleString()}</div></div>
+      <div class="stat-card"><div class="stat-label" data-c6="2">DS-02 (FOB) Records</div><div class="stat-value" data-c6="3">${data.ds02_count.toLocaleString()}</div></div>
+      <div class="stat-card"><div class="stat-label" data-c6="2">DS-03 (OB) Records</div><div class="stat-value" data-c6="3">${data.ds03_count.toLocaleString()}</div></div>
+      <div class="stat-card"><div class="stat-label" data-c6="2">Viet→Chinese Pairs</div><div class="stat-value" data-c6="3">${data.lookup_count.toLocaleString()}</div></div>
+      <div class="stat-card"><div class="stat-label" data-c6="2">Change Log Entries</div><div class="stat-value" data-c6="3">${data.change_log_count.toLocaleString()}</div></div>
     `;
   } catch(e) {
     document.getElementById('stat-grid').innerHTML = '<div class="loading">Server offline.</div>';

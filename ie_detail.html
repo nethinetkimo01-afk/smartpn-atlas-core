@@ -131,7 +131,7 @@ body{font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;background
 <div class="info-bar" id="info-bar" style="display:none">
   <div class="info-section">
     <div class="info-label">鞋型</div>
-    <div class="info-value" id="info-model">—</div>
+    <div class="info-value" id="info-model" data-c6="3">—</div>
   </div>
   <div class="info-section">
     <div class="info-label">EOLR</div>
@@ -169,7 +169,7 @@ body{font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;background
     <div id="seg-panel-assembly"  style="display:none"></div>
     <div id="seg-panel-stf"       style="display:none"></div>
     <div class="mp-summary">
-      <div class="section-title">MP 彙總（唯讀 · 來自 ob_epph）</div>
+      <div class="section-title">MP 彙總</div>
       <div class="mp-grid" id="seg-mp-grid">—</div>
     </div>
   </div>
@@ -188,7 +188,7 @@ body{font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;background
   </div>
   <!-- MP Summary -->
   <div class="mp-summary">
-    <div class="section-title">MP 彙總（唯讀 · 來自 ob_epph）</div>
+    <div class="section-title">MP 彙總</div>
     <div class="mp-grid" id="mp-grid">—</div>
   </div>
 </div>
@@ -320,7 +320,7 @@ function renderCuttingZones(data){
   }
   const pending = zones['待分區']||[];
   if(pending.length) html += buildPendingSection(pending);
-  if(!st.total) html += '<div class="grid-loading" style="color:#aaa">此鞋型無裁斷段資料</div>';
+  if(!st.total) html += '<div class="grid-loading" style="color:#aaa">尚無資料</div>';
   panel.innerHTML = html;
 }
 
@@ -331,7 +331,7 @@ function buildZoneSection(zone, rows){
       <span class="zone-name" style="color:${zone.color}">${esc(zone.label)}</span>
       ${hasData
         ? `<span class="zone-count">${rows.length} 行</span>`
-        : `<span class="zone-empty-note">暫無資料 · 結構已建立</span>`}
+        : `<span class="zone-empty-note" data-c6="3">(無資料)</span>`}
     </div>
     ${hasData?'<div class="zone-body">'+buildZoneTable(rows)+'</div>':''}
   </div>`;

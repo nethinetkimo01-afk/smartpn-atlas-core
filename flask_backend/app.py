@@ -3722,7 +3722,7 @@ def system_selfcheck():
     path = _selfcheck_path()
     if not os.path.isfile(path):
         return jsonify({'ok': True, 'latest': None, 'history': [], 'app_version': '1.6',
-                        'note': '尚無每晚自動更新紀錄（排程可能還沒跑過第一次）'})
+                        'note': '尚無每晚自動更新紀錄'})
     try:
         with open(path, 'r', encoding='utf-8') as f:
             data = _json.load(f)
