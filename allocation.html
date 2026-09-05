@@ -360,7 +360,7 @@ function renderTab(tabIdx) {
   const movedMP=tabFlat.filter(i=>i.is_checked).reduce((s,i)=>s+(i.theory_mp||0),0);
   const csaMP  =tabFlat.filter(i=>!i.is_checked).reduce((s,i)=>s+(i.theory_mp||0),0);
   document.getElementById('statText').innerHTML=
-    `${tab.name}　外移MP: <b>${movedMP.toFixed(2)}</b>　留CSA: <b>${csaMP.toFixed(2)}</b>　共 <b>${tabFlat.length}</b> 筆`;
+    `${tab.name}　外移MP: <b>${movedMP.toFixed(1)}</b>　留CSA: <b>${csaMP.toFixed(1)}</b>　共 <b>${tabFlat.length}</b> 筆`;
 
   const ncols=tab.cols.length+1;
   let html='';
@@ -382,7 +382,7 @@ function renderTab(tabIdx) {
       html+=`<div class="lean-block">
         <div class="lean-label">
           <span class="lean-code">${esc(lean)}</span>
-          <span class="lean-stat">外移 ${lMoved.toFixed(2)} MP　留CSA ${lCsa.toFixed(2)} MP</span>
+          <span class="lean-stat">外移 ${lMoved.toFixed(1)} MP　留CSA ${lCsa.toFixed(1)} MP</span>
         </div>
         <table><thead><tr><th></th>`;
       tab.cols.forEach(c=>{ html+=`<th class="${c.cls} ${c.cls==='num'?'col-num':'col-text'}">${esc(c.label)}</th>`; });
@@ -400,7 +400,7 @@ function renderTab(tabIdx) {
           const dis=(_locked || !_canEdit)?'disabled':'';   // Task I：無編輯權→勾選框禁用(全灰)
           const ct=item.ct_sec;
           const outVal=ct?(3600/ct).toFixed(1):'—';
-          const stfMp=(ct&&mg.order_qty>0)?(mg.order_qty/(3600/ct)/222).toFixed(3):'—';
+          const stfMp=(ct&&mg.order_qty>0)?(mg.order_qty/(3600/ct)/222).toFixed(1):'—';
           const mpv=item.theory_mp;
 
           html+=`<tr class="part-row${chk?'':' unchecked'}">
@@ -411,7 +411,7 @@ function renderTab(tabIdx) {
             else if(c.key==='ct_sec')       v=ct?ct.toFixed(1):'—';
             else if(c.key==='_output')      v=outVal;
             else if(c.key==='_stf_mp')      v=stfMp;
-            else if(c.key==='theory_mp')    v=mpv!=null?`<span class="mp-val${(!mpv||mpv===0)?' zero':''}">${mpv.toFixed(4)}</span>`:'—';
+            else if(c.key==='theory_mp')    v=mpv!=null?`<span class="mp-val${(!mpv||mpv===0)?' zero':''}">${mpv.toFixed(1)}</span>`:'—';
             else v=esc(String(item[c.key]||'—'));
             html+=`<td class="${c.cls} ${c.cls==='num'?'col-num':'col-text'}">${v}</td>`;
           });

@@ -108,7 +108,8 @@ function setEolr(v) {
 
 function fmt(n, dp=4) {
   if (n === null || n === undefined) return '—';
-  return Number(n).toFixed(dp);
+  // ★★C-944(規格 40-2):★一律一位 —— ★`dp` 那個參數★不再決定顯示位數。
+  return Number(n).toFixed(1);
 }
 
 function load() {

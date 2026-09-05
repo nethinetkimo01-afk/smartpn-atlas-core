@@ -2303,7 +2303,25 @@ function syncTopH(){
   if(t) document.documentElement.style.setProperty('--top-h', t.offsetHeight+'px');
 }
 window.addEventListener('resize', syncTopH);
-function fmt(v){ return (v===null||v===undefined)?'—':(Math.round(v*1e6)/1e6); }
+// ★★C-944(★規格 40-2 逐字):【畫面上所有數值一律顯示到小數第一位。
+//   儲存值仍是完整精度,只在顯示層取位。】—— ★取代 C-507【讀 Excel 的 number_format】。
+//   ★★這一支★只准被【顯示】那一層叫;★要拿去【算】的一律讀 `data-full`。
+function dec1(v){
+  if(v===null||v===undefined||v==='') return '—';
+  const n=Number(v); if(isNaN(n)) return String(v);
+  return n.toFixed(1);
+}
+// ★★C-944:★源頭欄要拿去【算】的時候讀這一支 —— ★`data-full` 在就讀它(★完整精度),
+//   ★不在才退回 `.value`(★員工自己打的字,★那本來就是完整的)。
+//   ★★不這樣做的後果:分區/段小計會拿【顯示用的、四捨五入過的】數去加
+//   ⇒ ★★那就是【值被改掉】(★40-3 明文是紅),★而畫面看起來完全正常。
+function srcNum(el){
+  if(!el) return '';
+  const f=el.getAttribute && el.getAttribute('data-full');
+  if(f!==null && f!==undefined && String(f).trim()!=='') return String(f).trim();
+  return ((el.value||'')+'').trim();
+}
+function fmt(v){ return dec1(v); }
 // ══ 小數位照 Excel 的 number_format（後端 `col_dec`，來源是 Jim 的 Excel）══════
 //   顯示幾位由 Excel 決定；`data-full` 帶完整精度 —— 顯示是顯示、值是值，
 //   兩者分開之後「顯示成 4 位」就不會把真正的數字磨掉。
@@ -2327,9 +2345,10 @@ function putVal(el,v,z,c){
 function fmtCol(v,z,c){
   if(v===null||v===undefined||v==='') return '—';
   const n=Number(v); if(isNaN(n)) return String(v);
-  const d=decOf(z,c);
-  if(d===null||d===undefined) return String(v);
-  return n.toFixed(d);
+  // ★★C-944(規格 40-2):★一律一位 —— ★`decOf()` 那條路(Excel `col_dec`)
+  //   ★40-4 已標【已被 2026-09-05 取代 · Jim】;★原本 `d===null` 那一條
+  //   ★會★原樣吐出完整浮點(★改前量表實得:畫面上的 0.18333333333333332)。
+  return n.toFixed(1);
 }
 function cssq(s){ return String(s).replace(/"/g,'\\"'); }
 
@@ -2595,7 +2614,7 @@ function recalc(){
     //   ∴ 水蜘蛛走**鏡射**：理論人數 ← 實際人數，與後端 `ie_row_derive()` 逐字相同。
     const isWS = (z === '水蜘蛛');
     if(isWS){
-      const acv=num(q('input.ac'));
+      const acv=num(srcNum(q('input.ac')));   // ★C-944:讀 data-full,不讀顯示值
       putVal(thOut, acv, z, 'theory_operators');
       if(stOut) stOut.value='—';
       if(tgOut) tgOut.value='—';
@@ -2637,9 +2656,14 @@ function recalc(){
     if(_acEl && _acEl.getAttribute('data-auto')==='1'){
       const _th=(thOut && thOut.getAttribute('data-full')!=='')
         ? thOut.getAttribute('data-full') : null;
-      _acEl.value = (_th===null||_th===undefined) ? '' : _th;
+      // ★★C-944:★兩層分開 —— `data-full` 留完整精度、`value` 顯示一位。
+      //   ★★安全在結構上:`data-auto="1"` 的格子 `saveAll()` ★連送都不送
+      //   ⇒ ★顯示取位★不可能把庫裡的值改掉(★40-3 那條紅線)。
+      _acEl.setAttribute('data-full',
+        (_th===null||_th===undefined) ? '' : String(_th));
+      _acEl.value = (_th===null||_th===undefined) ? '' : dec1(_th);
     }
-    const acRaw=((q('input.ac')||{}).value||'').trim();
+    const acRaw=srcNum(q('input.ac'));        // ★C-944:讀 data-full,不讀顯示值
     if(acRaw!==''){
       const ac=parseFloat(acRaw);
       // ★★C-721（2026-08-20，N6 真畫面實得）：★拿掉 `ac>=0` —— ★那一道閘讓
@@ -2698,20 +2722,20 @@ function recalc(){
   });
   document.querySelectorAll('td[data-zone-th]').forEach(td=>{
     const z=td.getAttribute('data-zone-th');
-    td.textContent = zTh[z]!==undefined ? (Math.round(zTh[z]*1e6)/1e6) : '—';
+    td.textContent = zTh[z]!==undefined ? dec1(zTh[z]) : '—';
   });
   document.querySelectorAll('td[data-zone-ac]').forEach(td=>{
     const z=td.getAttribute('data-zone-ac');
-    td.textContent = zAc[z]!==undefined ? (Math.round(zAc[z]*1e6)/1e6) : '—';
+    td.textContent = zAc[z]!==undefined ? dec1(zAc[z]) : '—';
   });
   document.querySelectorAll('span[data-zone-sec]').forEach(sp=>{
     const z=sp.getAttribute('data-zone-sec');
-    sp.textContent = zSec[z]!==undefined ? (Math.round(zSec[z]*1e6)/1e6) : '—';
+    sp.textContent = zSec[z]!==undefined ? dec1(zSec[z]) : '—';
   });
   const segSecEl=$('seg-ie-sec');
-  if(segSecEl) segSecEl.textContent = segSec? (Math.round(segSec*1e6)/1e6) : '—';
-  $('seg-mp').textContent   = segTh? (Math.round(segTh*1e6)/1e6) : '—';
-  $('seg-actual').textContent = hasAc? (Math.round(segAc*1e6)/1e6) : '—';
+  if(segSecEl) segSecEl.textContent = segSec? dec1(segSec) : '—';
+  $('seg-mp').textContent   = segTh? dec1(segTh) : '—';
+  $('seg-actual').textContent = hasAc? dec1(segAc) : '—';
 }
 
 async function saveAll(){

@@ -161,11 +161,12 @@ function applyRoleUI(){
 }
 function isMine(b){ return (b.header_ids||[]).some(h=>MINE.has(h)); }
 
-function fmt(v){ return (v===null||v===undefined)?'—':(Math.round(v*1e6)/1e6); }
+// ★★C-944(規格 40-2):★畫面上一律顯示到小數第一位;★值那一層不動。
+function fmt(v){ return (v===null||v===undefined)?'—':Number(v).toFixed(1); }
 // Jim 2026-08-19 M-2 逐字:「只顯示審核通過版本的數字;沒有審核版本的 → 三欄空白」。
 // EOLR 欄仍走 fmt() 的「—」(C-637);只有 cutting/stitching/Assembly 三欄改成空白 ——
 // 「—」是「這一格沒有值」,空白是「這一版沒有被審過」,兩件事不共用同一個符號。
-function fmtMP(v){ return (v===null||v===undefined)?'':(Math.round(v*1e6)/1e6); }
+function fmtMP(v){ return (v===null||v===undefined)?'':Number(v).toFixed(1); }
 
 function render(){
   const q=($('q').value||'').trim().toLowerCase();
