@@ -81,24 +81,12 @@ form input:focus,form select:focus{outline:none;border-color:#1a2744}
   <!-- Assignment Panel -->
   <div class="card" id="assign-panel">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-      <strong>指派管理（資料建立人員 ↔ 鞋型）</strong>
+      <strong>指派管理</strong>
       <button class="btn btn-primary btn-sm" onclick="loadAssignPanel()">↻ 重整</button>
     </div>
     <div id="assign-content" style="font-size:13px;color:#888">載入中…</div>
   </div>
 
-  <div class="card" style="font-size:13px;color:#555">
-    <strong>各角色可以做什麼</strong>
-    <ul style="margin-top:8px;padding-left:18px;line-height:2">
-      <li><span class="badge badge-admin">管理員</span> — 建帳號、指派任務、核准修改、鎖定合格版、決定主表顯示版本</li>
-      <li><span class="badge badge-manager">主管</span> — 新增/編輯/刪除鞋型、指派任務（不可管理帳號）</li>
-      <li><span class="badge badge-data_entry">資料建立</span> — 填寫IE資料、送審</li>
-      <li><span class="badge badge-read_only">只讀</span> — 看資料不能改</li>
-    </ul>
-    <div style="margin-top:10px"><strong>固定外移單位帳號：</strong>
-      tongcai（同材共裁自動化）、dianno（電腦針車折邊）、dacu（打粗水洗照射）
-    </div>
-  </div>
 </div>
 
 <!-- Add/Edit Modal -->

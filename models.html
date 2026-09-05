@@ -40,17 +40,13 @@
 <body>
 <div class="wrap">
   <h1>三層結構維護 · 鞋名 → Model →（C/S/A MP）→ ART</h1>
-  <div class="sub">MP 掛在 Model（同 Model 的 ART 共用同一組 MP）。<b>未填＝紅字待填</b>（fail-loud）；負數/非數字會被擋。<span class="muted" id="who"></span> <button class="btn s" onclick="loadAll()">↻ 重新整理</button></div>
+  <div class="sub"><span class="muted" id="who"></span> <button class="btn s" onclick="loadAll()">↻ 重新整理</button></div>
   <div id="msg" class="msg"></div>
 
   <div class="card" id="card-new">
     <div class="row">
       <label>鞋型名</label><input id="nShoe" class="src" placeholder="如 100">
       <button class="btn g" id="btn-add-shoe" onclick="addShoe()">＋ 新增鞋型</button>
-      <span class="muted">建好後在該鞋型底下按「＋ 新增 Model」。</span>
-    </div>
-    <div class="muted" style="margin-top:6px">
-      鞋名不是獨立表（＝Model 的分組值）：新增鞋型先在畫面上出現，**建了第一個 Model 才真正存在**。
     </div>
     <!-- ★快捷：一次把鞋名＋Model 建好（原有流程，保留不動）。
          新增鞋型→在鞋型底下新增 Model 是分兩步的流程；兩條路都通，不互斥。 -->
@@ -66,11 +62,6 @@
 
   <div id="tree"><div class="muted">載入中…</div></div>
 
-  <div class="card" id="mp-rule-note" style="margin-top:14px;border-left:4px solid #c0392b">
-    <b>MP 只能按 Model 進入編輯。</b>
-    <span class="muted">鞋名層與 ART 層都不能改 MP</span>——
-    <span class="muted">不是把按鈕藏起來，是後端根本沒有那條路（沒有對應端點）。</span>
-  </div>
 </div>
 <!-- ★頁面內對話框元件（絕對路徑，理由見 ie_list.html）。 -->
 <script src="/atlas_dialog.js?v=f077-1"></script>

@@ -67,15 +67,6 @@ td{padding:5px 8px;border-bottom:1px solid #edf0f7;white-space:nowrap}
   <!-- DS-02 Import -->
   <div class="section">
     <h2>DS-02 · Import FOB Price List</h2>
-    <p>
-      Upload the FOB Price List Excel file (system export).<br>
-      Required: <span class="spec-tag">Article #</span> and at least two of:
-      <span class="spec-tag">Cutting</span><span class="spec-tag">Stitching</span>
-      <span class="spec-tag">Stockfitting</span><span class="spec-tag">Assembly</span>
-      <span class="spec-tag">LC Total</span><br>
-      Also mapped: Model #, Model Name, Factory, Season, Category, Stage, Valid From, LC CTB.<br>
-      Dedup key: <strong>Article #</strong>. Changed fields are logged to change_log.
-    </p>
     <form onsubmit="uploadFile(event,'ds02')">
       <div class="upload-row">
         <input type="file" id="file-ds02" accept=".xlsx,.xls" required class="file-input">
@@ -88,14 +79,6 @@ td{padding:5px 8px;border-bottom:1px solid #edf0f7;white-space:nowrap}
   <!-- DS-01 Import -->
   <div class="section">
     <h2>DS-01 · Import Season Plan (SP)</h2>
-    <p>
-      Upload the Season Plan Excel export (~6 383 rows × 76 cols).<br>
-      Required columns: <span class="spec-tag">Article ID</span>
-      <span class="spec-tag">Product Type DESC</span>
-      <span class="spec-tag">Calendar Month</span><br>
-      Quantity column: <span class="spec-tag">Total</span> (or Quantity / Qty).<br>
-      All 76 columns are stored as raw JSON. Dedup key: ART + Type + Month.
-    </p>
     <form onsubmit="uploadFile(event,'ds01')">
       <div class="upload-row">
         <input type="file" id="file-ds01" accept=".xlsx,.xls" required class="file-input">
@@ -111,7 +94,7 @@ td{padding:5px 8px;border-bottom:1px solid #edf0f7;white-space:nowrap}
       <h2>DS-02 Records <span class="badge-count" id="ds02-count">—</span></h2>
       <button class="btn btn-load" onclick="loadDs02List()">Load List</button>
     </div>
-    <div id="ds02-list"><span class="loading">Click "Load List" to view records.</span></div>
+    <div id="ds02-list"><span class="loading">尚無資料</span></div>
   </div>
 
 </div><!-- /content -->

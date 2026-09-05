@@ -250,7 +250,6 @@ table.zt{width:max-content;min-width:100%}
        ★F-073（Jim 2026-08-04，依 F-062）：生産目標是**月度資料**（排程表每月給的值），
          IE 表是地基永不變 → 這一欄整個移出 IE 表，連「為什麼是 —」的說明列都不留
          （留著說明列＝留著一條「下次順手把值貼回來」的路）。它只出現在編制表側。 -->
-  <div class="note" id="legend"></div>
   <table id="grid"><tbody><tr><td>載入中…</td></tr></tbody></table>
   <!-- ★統計格：一律灰底、**沒有任何 input**，鍵盤滑鼠都進不去（手填點總紀律） -->
   <div class="sum">
@@ -408,24 +407,11 @@ function applyStaticText(){
 //     其餘 th ＝ #eef2fa）——**說明裡的顏色必須跟畫面上看到的是同一個**，
 //     否則這句話會變成另一份會腐爛的表述（R25）。
 //   ★唯讀帳號也要看得到：他一樣在看這張表，一樣需要知道哪兩欄不會動。
-function bandsHtml(){
-  return '<div style="margin-top:5px">'+esc(AtlasI18n.t('legend.bands'))+
-    '<b style="background:#d7e1f7;border:1px solid #8ea6d8;padding:1px 6px;border-radius:3px">'+
-      esc(AtlasI18n.t('hdr.frozen'))+'</b> '+AtlasI18n.t('legend.frozen')+' '+
-    '<b style="background:#eef2fa;border:1px solid #cbd5e6;padding:1px 6px;border-radius:3px">'+
-      esc(AtlasI18n.t('hdr.main'))+'</b> '+AtlasI18n.t('legend.main')+'</div>';
-}
-function renderLegend(){
-  const g=$('legend'); if(!g) return;
-  if(READONLY){ g.innerHTML=AtlasI18n.t('legend.readonly')+bandsHtml(); return; }
-  g.innerHTML =
-    '<b style="background:#fff8dc;border:1px solid #d9b441;padding:1px 6px;border-radius:3px">'+
-      esc(AtlasI18n.t('legend.yellow'))+'</b> '+AtlasI18n.t('legend.body')+' '+
-    '<b style="background:#ececec;border:1px solid #ccc;padding:1px 6px;border-radius:3px">'+
-      esc(AtlasI18n.t('legend.grey'))+'</b> '+AtlasI18n.t('legend.body2')+' '+
-    esc(AtlasI18n.t('legend.formula'))+' <b>'+esc(AtlasI18n.t('legend.dash'))+'</b>'+
-    bandsHtml();
-}
+// ★C-947（Jim 2026-09-05【二】2-1）：畫面上不得出現說明文字
+//   ★依 10_SPEC 5-9-4 白名單判準：只准六類（分區名/欄位名/值/下拉選項/按鈕/標題）
+//   ★★整條拿掉，不是刪幾個字（Jim【三】1 逐字）。
+function bandsHtml(){ return ''; }
+function renderLegend(){ const g=$('legend'); if(g) g.innerHTML=''; }
 // ★★切語言 ＝ 重繪，而重繪會沖掉還沒存的輸入 → **先取樣、後回填**。
 //   不做這件事的後果是：員工填到一半切語言，填的東西安靜地不見了
 //   （本頁 `POST_OPEN` 那段註解講的是同一個坑）。

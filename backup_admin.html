@@ -46,7 +46,6 @@
 <body>
 <div class="wrap">
   <h1>備份與還原</h1>
-  <p class="sub">atlas.db 的一致性快照、異地副本、輪替與還原。全部畫面操作，不需要命令列。</p>
 
   <div id="alert"></div>
 
@@ -56,7 +55,6 @@
     <div class="grid" id="stats"><div class="stat"><div class="k">載入中…</div></div></div>
     <div class="row">
       <button class="pri" id="btnBackup" onclick="runBackup()">立即備份</button>
-      <span class="hint" id="runHint">建立一致性快照 → 驗證列數 → 複製到異地 → 輪替舊檔</span>
     </div>
     <div class="msg" id="runMsg"></div>
   </div>
@@ -66,12 +64,10 @@
     <h2>備份設定</h2>
     <label for="offsite">異地備份資料夾路徑</label>
     <input id="offsite" placeholder="例：\\\\NAS\\atlas_backup 或 E:\\atlas_backup">
-    <div class="hint">另一台機器／NAS／外接碟的資料夾。<b>留空＝只有本機一份，這台壞掉資料就全沒了。</b></div>
     <label for="freq">備份頻率</label>
     <select id="freq"><option value="daily">每日一次</option><option value="every12h">每 12 小時一次</option></select>
     <label for="keep">保留天數</label>
     <input id="keep" type="number" min="1" max="3650" value="30">
-    <div class="hint">超過天數的舊備份自動刪除（最新一份永遠保留）。</div>
     <div class="row"><button class="pri" onclick="saveSettings()">儲存設定</button></div>
     <div class="msg" id="setMsg"></div>
   </div>
@@ -79,10 +75,6 @@
   <!-- 1e 還原 -->
   <div class="card">
     <h2>還原</h2>
-    <div class="hint" style="margin-bottom:8px">
-      選一份備份 → 二次確認 → <b>還原前會自動先備份目前資料</b> → 覆蓋。
-      還原前請先停止 ME129 上的 server，否則舊 WAL 會蓋掉還原結果。
-    </div>
     <table>
       <thead><tr><th>備份時間</th><th>檔名</th><th>大小</th><th>異地副本</th><th></th></tr></thead>
       <tbody id="list"><tr><td colspan="5">載入中…</td></tr></tbody>
@@ -93,7 +85,6 @@
   <!-- 1g 唯讀檢視 -->
   <div class="card">
     <h2>唯讀檢視（目前資料庫）</h2>
-    <div class="ro">🔒 read-only 連線（mode=ro + query_only）——只能看，改不了。</div>
     <div class="grid" id="peek"><div class="stat"><div class="k">載入中…</div></div></div>
   </div>
 </div>

@@ -383,48 +383,6 @@
                      vi: '(số chia 3600÷{eolr} = {div})' },
 
     /* —— 說明列（#legend）—— */
-    'legend.yellow':   { zh: '黃底', en: 'Yellow', vi: 'Nền vàng' },
-    'legend.grey':     { zh: '灰底', en: 'Grey', vi: 'Nền xám' },
-    'legend.body': {
-      zh: '＝<b>你要填的</b>（正常時間、寬放%、片數、層數、標準刀數、連刀、實際人數）；',
-      en: '= <b>fields you fill in</b> (normal time, allowance %, pcs, layers, cuts/hour, interlock, actual MP);',
-      vi: '= <b>ô bạn phải nhập</b> (thời gian thường, % nới, số miếng, số lớp, số dao/giờ, dao liên, nhân lực thực tế);'
-    },
-    'legend.body2': {
-      zh: '＝<b>改不了</b>：標準時間與理論人數是<b>系統算的</b>。',
-      en: '= <b>read-only</b>: standard time and theoretical MP are <b>computed by the system</b>.',
-      vi: '= <b>không sửa được</b>: thời gian tiêu chuẩn và nhân lực lý thuyết do <b>hệ thống tính</b>.'
-    },
-    'legend.formula': {
-      zh: '算法：標準時間依分區而定（裁斷機走刀數公式、針車類＝正常×(1+寬放%)、ATOM 類直接手填）；理論人數＝標準時間÷(3600÷EOLR)。',
-      en: 'Formulas: standard time depends on the zone (cutting machine = cut-count formula, stitching = normal × (1 + allowance %), ATOM = manual); theoretical MP = standard time ÷ (3600 ÷ EOLR).',
-      vi: 'Công thức: thời gian tiêu chuẩn tuỳ khu vực (máy chặt = công thức số dao, may = thường × (1 + % nới), ATOM = nhập tay); nhân lực lý thuyết = thời gian tiêu chuẩn ÷ (3600 ÷ EOLR).'
-    },
-    'legend.dash': { zh: '沒有值顯示「—」，不顯示 0。', en: 'Empty values show “—”, never 0.',
-                     vi: 'Không có giá trị thì hiện “—”, không hiện 0.' },
-    /* ★P-3：兩段的**描述**。名字在 `hdr.frozen`／`hdr.main`，描述在這裡，
-       由 `renderLegend()` 在頁頂黃底說明列**整頁組一次**（不再進表頭）。 */
-    'legend.bands': { zh: '版面分兩段（看底色）：', en: 'The sheet has two bands (see shading): ',
-                      vi: 'Bảng chia hai vùng (xem nền màu): ' },
-    'legend.frozen': {
-      zh: '＝序號與部件名稱，橫向捲動時貼左不動。',
-      en: '= sequence no. and part name; stay pinned to the left while scrolling sideways.',
-      vi: '= số thứ tự và tên chi tiết, luôn dính bên trái khi cuộn ngang.'
-    },
-    'legend.main': {
-      zh: '＝源頭欄 ＋ 標時／生産目標／理論人數／實際人數，常駐可見；再往右才是可收合的橫向工序欄群。',
-      en: '= source fields + std time / production target / theoretical MP / actual MP, always visible; '
-          + 'further right are the collapsible post-process column groups.',
-      vi: '= cột nguồn + t.gian TC / mục tiêu sản lượng / NL lý thuyết / NL thực tế, luôn hiển thị; '
-          + 'xa hơn về bên phải mới là nhóm cột công đoạn sau có thể thu gọn.'
-    },
-    'legend.readonly': {
-      zh: '<b>唯讀帳號</b>：這一頁只能看，不能改。（黃底＝別人要填的、灰底＝系統算的；你兩種都改不了）',
-      en: '<b>Read-only account</b>: this page is view-only. (Yellow = for others to fill, grey = system-computed; you can change neither.)',
-      vi: '<b>Tài khoản chỉ xem</b>: trang này chỉ để xem, không sửa được. (Nền vàng = người khác nhập, nền xám = hệ thống tính; bạn không sửa được cả hai.)'
-    },
-
-    /* —— 提示（placeholder / title）—— */
     'ph.manual_judge': { zh: '人工判斷', en: 'Manual judgement', vi: 'Đánh giá thủ công' },
     'ph.allowance':    { zh: '{col}（預設 {n}）', en: '{col} (default {n})', vi: '{col} (mặc định {n})' },
     'tip.derived':     { zh: '公式算出來的，不能手改', en: 'Computed by formula — not editable',

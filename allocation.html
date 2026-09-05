@@ -101,13 +101,12 @@ input[type=checkbox]{width:14px;height:14px;cursor:pointer}
 <!-- ★月度參數（中樞紅字令 2026-07-24）：勾選表頂部直接填工作天/日工時，不用跨頁找。
      手填色底；未填→紅點+需求/移出/滿載率隱藏並指名；填 0/負/非數字→拒收。 -->
 <div class="mp-bar" id="mpBar" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 20px;background:#FFF8E1;border-bottom:1px solid #f0d98a;font-size:13px">
-  <b style="color:#8D6E00">本月參數（算移出人數用）</b>
+  <b style="color:#8D6E00">本月參數</b>
   <label style="display:flex;align-items:center;gap:4px">當月工作天
     <input id="mpWorkingDays" type="number" min="1" step="1" style="width:70px;background:#FFFDE7;border:1px solid #C7A500;border-radius:4px;padding:3px 6px" onchange="saveMonthParams()" oninput="mpBlockBad(this)"></label>
   <label style="display:flex;align-items:center;gap:4px">每日工時
     <input id="mpDailyHours" type="number" min="0.1" step="0.5" style="width:70px;background:#FFFDE7;border:1px solid #C7A500;border-radius:4px;padding:3px 6px" onchange="saveMonthParams()" oninput="mpBlockBad(this)"></label>
   <span id="mpStatus" style="font-weight:600"></span>
-  <span style="color:#8D6E00;font-size:11px">＝本月上班時數（工作天 × 日工時）；需求人數 = ΣIE秒×數量 ÷ 3600 ÷ 本月上班時數</span>
 </div>
 
 <div class="stat-bar">
