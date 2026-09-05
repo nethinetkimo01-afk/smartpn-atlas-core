@@ -374,6 +374,11 @@ function applyStaticText(){
   const set=(id,txt)=>{ const e=$(id); if(e) e.textContent=txt; };
   set('btn-back',  AtlasI18n.t('btn.back'));
   set('btn-save',  AtlasI18n.t('btn.save'));
+  // ★★C-928(規格 8-2-a):★這一行原本★不存在 —— `btn-save-as` 的 innerHTML 在 L194
+  //   就是空的,★而這一支逐顆補字時★獨獨漏了它 ⇒ ★畫面上是【一顆空白的鈕】,
+  //   ★Jim 2026-09-05 逐字【我沒看到 editor 可以另存新版本的功能,只有儲存功能】。
+  //   ★鍵 `btn.saveas` 早就在 atlas_i18n.js(三語齊),★從來沒有人叫它。
+  set('btn-save-as', AtlasI18n.t('btn.saveas'));
   set('btn-retry', AtlasI18n.t('btn.retry'));
   set('btn-del-stage', AtlasI18n.t('btn.delstage'));
   set('btn-submit-review',   AtlasI18n.t('btn.submit_review'));

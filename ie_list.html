@@ -64,6 +64,12 @@ tr.mrow.mine td.mk{color:#1f7a4d}
   <button class="btn g" id="btn-new-shoe" onclick="newShoe()"></button>
   <button class="btn" id="btn-reload" onclick="loadAll()"></button>
   <button class="btn" id="btn-export" onclick="exportCap()"></button>
+  <!-- ★★C-928(規格 8-4-8):★manager 的【審核】入口。★C-927 實查:manager 登入
+       走殼 /app#ie,殼載的是【本頁】,★而本頁一個通往審核的入口都沒有 ——
+       ★那顆鈕只長在舊頁 ie_interface.html L150(殼不載它)⇒ 入口長在替身上。
+       ★口徑與舊頁那一顆★一字相同(admin / manager);★editor 與 viewer 看不到。 -->
+  <button class="btn" id="btn-review-queue" style="display:none"
+          onclick="location.href='/ie/reviews'"></button>
 </div>
 
 <div class="wrap">
@@ -141,6 +147,9 @@ function applyRoleUI(){
   //   ★用 `CAN_EDIT()`（admin/manager/data_entry）而不是 `CAN_MANAGE()`：
   //     B-2 格 26「產能導出」是 admin ✅ manager ✅ editor ✅ viewer ❌ —— editor 要留著。
   const ex=$('btn-export'); if(ex) ex.style.display = CAN_EDIT()? '':'none';
+  // ★★C-928(規格 8-4-8):★審核 = 建鞋型／分派／審核那一組(L113 CAN_MANAGE 的註解
+  //   自己就寫著【…／分派／審核】)⇒ ★用 CAN_MANAGE(),★與舊頁那一顆同一個口徑。
+  const rq=$('btn-review-queue'); if(rq) rq.style.display = CAN_MANAGE()? '':'none';
 }
 function isMine(b){ return (b.header_ids||[]).some(h=>MINE.has(h)); }
 
@@ -492,6 +501,7 @@ function applyStaticText(){
   set('btn-new-shoe',AtlasI18n.t('list.newshoe'));
   set('btn-reload',  AtlasI18n.t('list.reload'));
   set('btn-export',  AtlasI18n.t('list.export'));
+  set('btn-review-queue', AtlasI18n.t('list.reviewq'));   // ★★C-928(規格 8-4-8)
   set('grid-loading',AtlasI18n.t('st.loading'));
   const q=$('q'); if(q) q.placeholder=AtlasI18n.t('list.search');
   const lb=$('langbox');

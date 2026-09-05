@@ -558,6 +558,9 @@
     'list.newshoe':  { zh: '＋ 新增鞋型', en: '+ New shoe type', vi: '+ Thêm kiểu giày' },
     'list.reload':   { zh: '重新載入', en: 'Reload', vi: 'Tải lại' },
     'list.export':   { zh: '產能導出', en: 'Export capacity', vi: 'Xuất năng lực' },
+    /* ★★C-928(規格 8-4-8):★審核佇列【入口】。★舊頁 ie_interface.html L150 那一顆
+       是寫死的中文,★而本尊 ie_list.html 走三語 ⇒ ★字放這裡,★不在 HTML 裡寫死。 */
+    'list.reviewq':  { zh: '🗂 審核佇列', en: '🗂 Review queue', vi: '🗂 Hàng chờ duyệt' },
     'list.col.mine': { zh: '我的', en: 'Mine', vi: 'Của tôi' },
     'list.col.shoe': { zh: '鞋名', en: 'Shoe', vi: 'Kiểu giày' },
     'list.col.model': { zh: 'Model', en: 'Model', vi: 'Model' },
