@@ -3442,6 +3442,26 @@ STF_EOLR = 190.0
 MODEL_EOLR = (60, 120)
 
 
+def coerce_model_eolr(v):
+    """★【Model 層版本鍵】專用的收斂(規格 `10_SPEC` 37-8-2,C-958)。
+
+    ★★與 `_coerce_eolr()` **不是同一支**,★而這正是 37-1 的重點:
+      `_coerce_eolr()` 收的是【任何一層】的 EOLR —— ★★製程層那個 **190** 走的就是它
+      (`mp_divisor()` 的 `3600 ÷ 190`)⇒ ★★在那一支收緊 = ★把 STF 段整個算爆。
+      本支收的是【★版本鍵】:★這一列屬於哪一版 ⇒ ★★只准 `MODEL_EOLR`。
+    ★★fail-loud:★不在名單 → ★拒收,★並★把實得那個值印出來 ——
+      ★★不得靜默改成 60 或 120(★那等於把使用者的數字寫到別的版本去,★而畫面看不出來)。
+    ★實得(C-958 探針,★改之前):`PUT /api/model/4/ie_row` 送 `eolr=999`
+      ⇒ ★HTTP 200 . `ok=true` . `model_ie_row_actual` ★真的多一列。
+    """
+    e = _coerce_eolr(v)                     # ★先過共用那一關(整數 . 正數),★訊息不重寫
+    if e not in MODEL_EOLR:
+        raise IeInputError(
+            'EOLR 版本只有 %s（實得 %s）' % ('／'.join(str(x) for x in MODEL_EOLR), e),
+            'err.row.badeolr', {'v': e, 'allow': list(MODEL_EOLR)})
+    return e
+
+
 def mp_divisor(eolr, segment=None):
     """3600 ÷ **該段** EOLR。CSA 120→30、CSA 60→60；★`stf` 段一律 190→18.947。
 
@@ -5451,7 +5471,10 @@ def _ie_row_prepare(eolr, segment, zone, standard_time, normal_time,
       `save_model_ie_rows`（整批）**必須用同一份驗證**。各驗各的 ＝ 整批那條路
       會長出一組比較鬆的判準，而「哪一條路比較鬆」是安靜的。
     """
-    e = _coerce_eolr(eolr)
+    # ★★C-958(規格 37-8):★這裡的 `eolr` 是【Model 層★版本鍵】 ⇒ ★只准 60/120。
+    #   ★先前叫的是 `_coerce_eolr()`(★任何正整數都收)⇒ ★製程層的 190 進得來,
+    #   ★實得:站上 6 列 `model_ie_row_actual.eolr=190`(`s7ed` 2026-09-03 10:59)。
+    e = coerce_model_eolr(eolr)
     seg = (segment or '').strip()
     if seg not in IE_SEGMENTS:
         raise IeInputError('段別不合法（實得 %r）' % (segment,),
