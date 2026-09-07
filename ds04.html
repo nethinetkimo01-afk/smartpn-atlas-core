@@ -515,13 +515,16 @@ function render(rows) {
                 <th>交期</th><th>預計完成日</th><th>外包鞋面</th><th>操作</th>
               </tr></thead><tbody>`;
 
+        // C-998 · 10_SPEC 40-2:畫面上所有數值一律顯示到小數第一位(顯示層取位,值不動)
+        const _d1 = v => Number(v).toLocaleString(undefined,{maximumFractionDigits:1});
+
         // Layer 4: 訂單明細（★既有明細一律唯讀 D-24／lineage §102：無「編輯」；數量變更只能重匯入）
         mr.forEach(r => {
           const dis = _locked ? 'disabled' : '';
           const php = (r.per_hour_output!=null) ? r.per_hour_output : null;
-          const ch  = (r.complete_hours!=null) ? r.complete_hours.toLocaleString() : null;
-          const cch = (r.cumulative_complete_hours!=null) ? r.cumulative_complete_hours.toLocaleString() : null;
-          const phpCell = (php!=null) ? php.toLocaleString()
+          const ch  = (r.complete_hours!=null) ? _d1(r.complete_hours) : null;
+          const cch = (r.cumulative_complete_hours!=null) ? _d1(r.cumulative_complete_hours) : null;
+          const phpCell = (php!=null) ? _d1(php)
                           : `<span class="pending" title="小時排量未填，完成時數無法計算">待填</span>`;
           const chCell  = (ch!=null) ? ch
                           : `<span class="pending" title="缺：${esc(r.complete_hours_missing||'小時排量')}">待定</span>`;
@@ -576,7 +579,8 @@ function recalcCompleteHours() {
   const qty = parseFloat(document.getElementById('fQty').value)||0;
   const php = parseFloat(document.getElementById('fPerHour').value);
   const el = document.getElementById('fCompleteHours');
-  if (php && php>0) { el.textContent = (qty/php).toLocaleString(undefined,{maximumFractionDigits:2}); el.style.color='#37474f'; }
+  // C-998 · 10_SPEC 40-2:這一格是即時預覽,同樣是【畫面上的數值】⇒ 2 位改 1 位
+  if (php && php>0) { el.textContent = (qty/php).toLocaleString(undefined,{maximumFractionDigits:1}); el.style.color='#37474f'; }
   else { el.innerHTML = '<span class="pending">待填（需小時排量&gt;0）</span>'; }
 }
 function openAdd() {
