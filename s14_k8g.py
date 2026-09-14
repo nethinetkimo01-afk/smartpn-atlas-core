@@ -125,7 +125,8 @@ def act27(br, rec):
                   and st_sub == 200 and R1 == R0 + 1
                   and not sub_after and wd_after and pend_after
                   and db_sub and db_sub[0][0] == 'pending'
-                  and db_sub[0][1] == 's7ed'
+                  # ★C-1065:`8-4-7b` ⑤ —— 綁回種子,不再寫死帳號字面
+                  and db_sub[0][1] == E.USERS['editor']
                   and str(db_sub[0][2]) == str(STAGE))
 
     # ══ E-17 ★看得到駁回原因【原文】═════════════════════════════════════════

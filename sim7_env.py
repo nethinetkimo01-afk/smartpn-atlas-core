@@ -43,7 +43,9 @@ ORD = os.path.join(DC, '3_過程', '劇本證據')
 RUN_DATE = os.environ.get('SIM7_DATE', '20260815')
 SHOT = os.path.join(ORD, 'shots_%s' % RUN_DATE)
 
-USERS = {'admin': 's7adm', 'manager': 's7mgr', 'editor': 's7ed', 'viewer': 's7view',
+# ★★C-1065(2026-09-15):`45-2` 步② + `8-4-7b` ④ —— 種子不再建舊那四個帳號,一律用角色名;
+#   s7ed2 不改名(`8-4-7b` ②)。依據 Jim 2026-09-05 逐字「账号名称直接用 editor，manager，admin」(`C-926`)。
+USERS = {'admin': 'admin', 'manager': 'manager', 'editor': 'editor', 'viewer': 'viewer',
          # ★C-658:★第二個 editor(★裁定 2 的【換人】那一半才量得到)
          'editor2': 's7ed2'}
 
@@ -55,16 +57,16 @@ os.environ['ATLAS_DB'] = %(db)r
 import database as db, migrate
 db.init_db()
 c = sqlite3.connect(%(db)r); migrate.apply_all(c, verbose=False); c.commit(); c.close()
-db.create_user('s7adm',  'S7管理', 'admin',      %(pw)r)
-db.create_user('s7mgr',  'S7經理', 'manager',    %(pw)r)
-db.create_user('s7ed',   'S7編輯', 'data_entry', %(pw)r)
+db.create_user('admin',   'S7管理', 'admin',      %(pw)r)
+db.create_user('manager', 'S7經理', 'manager',    %(pw)r)
+db.create_user('editor',  'S7編輯', 'data_entry', %(pw)r)
 # ★★C-658:★第二個 editor —— ★裁定 2「反審核後可指派給【任何】editor」的
 #   ★【★換人】那一半,★只有一個 editor 帳號的話★量不到(★指派回同一個人
 #   ★與「可以指派給任何人」★是兩件事,★而它們在庫裡長得一樣)。
 #   ★★種子【只准建帳號】—— 這一行正是那條規則允許的東西;
 #   ★鞋型／Model／ART／工序★仍然全部走真畫面。
 db.create_user('s7ed2',  'S7編輯乙', 'data_entry', %(pw)r)
-db.create_user('s7view', 'S7唯讀', 'read_only',  %(pw)r)
+db.create_user('viewer',  'S7唯讀', 'read_only',  %(pw)r)
 c = sqlite3.connect(%(db)r)
 n_model = c.execute("SELECT COUNT(*) FROM model").fetchone()[0]
 try:
