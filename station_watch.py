@@ -1,12 +1,15 @@
 # -*- coding: utf-8 -*-
 r"""常駐測試站的看門狗(Jim 2026-08-19 13:4x N-2:「★掛掉 → 自己重起,並在 _OUTBOX 記一行」)。
 
-★每 60 秒問一次 `/api/health`(★逾時 20 秒);★不通 → ★重起 → ★在 `_OUTBOX` 記一行。
+★每 60 秒問一次【站在不在】:★㈠ 5140 有沒有 LISTENING ★㈡ `/api/health` 200(★逾時 20 秒)
+  —— ★兩個★任一不成立 → ★重起 → ★在 `_OUTBOX` 記一行。
+★★C-1041(`G-215`):★★不看程式碼 mtime(★規格 `DC\1_規格\測試站規格.md` **3-2d-2**)。
 ★★_OUTBOX 只寫【要 Jim 知道的】那一種,★一句話,★不附證據不附出處。
 ★★連續不通只記【第一次】那一行 —— ★否則他手機上會被同一件事洗版。
 """
 import io
 import os
+import re                                                  # ★C-1069(`G-218`):`note()` 的錨改用正規式
 import sys
 import time
 import traceback
@@ -56,58 +59,70 @@ def write_verify(up):
 
 
 EVERY = 60
-ROOT = os.path.dirname(os.path.abspath(__file__))
-# ★★Jim N-2 逐字:「★寫完就更新過來」、「★不要等一整段做完才更新」
-#   ⇒ ★不靠人記得 `restart`:★每 60 秒比一次【服務出去的碼】的最新 mtime 與【站起來的時間】,
-#     ★碼比較新就自己重起。★站起來的時間 = `station.pid` 的 mtime(★start() 寫的就是它)。
-WATCH_DIRS = (os.path.join(ROOT, 'flask_backend'), ROOT)
-WATCH_EXT = ('.py', '.html', '.js')
-SKIP_DIR = ('__pycache__', '.git', 'node_modules', 'deploy_129', '00_HANDOFF',
-            'verification', 'nightly', 'docs', 'tests')
+# ★★C-1041(`G-215`)· 2026-09-14 ★中樞裁定★逐字:
+#   【看門狗只看【5140 有沒有 LISTENING】,不看程式碼 mtime。
+#     程式碼變了要重起 → 由紅向自己在還原完之後明確叫一次重起,不靠看門狗猜。
+#     理由:看門狗的職責是「站掛了叫起來」,不是「程式變了自動重啟」,兩件混在一起就會互踢。】
+#   ⇒ ★★【比程式碼時間 → 重起】那一整段(★它的三個常數 ＋ 那一支走檔案樹的函式)
+#     ★與 `C-1041` 第一刀那個【量測閂】★★一起拿掉。
+#   ★★為什麼:★紅向/驗收每一案都寫被監看的檔 ⇒ ★時間戳一律換成現在 ⇒ ★看門狗 60 秒內必定
+#     重起一次,★落在下一趟量測中途 ⇒ `ERR_CONNECTION_REFUSED` ⇒ ★★假綠 ⇒ ★連續四圈孤兒圈。
+#   ★規格:`DC\1_規格\測試站規格.md` **3-2d-2**(★條文 ＋ 驗收 W1~W7 ＋ 紅向 R1~R3)。
+#   ★★本段★刻意★不把那幾個舊名字寫出來 —— ★規格 W4 逐字要它們在本檔★各 0 次,
+#     ★而【註解自己滿足了判準】是庫裡逐字記過的一型。
 
 
-def newest_code_mtime():
-    newest = 0.0
-    for base in WATCH_DIRS:
-        for d, dirs, files in os.walk(base):
-            dirs[:] = [x for x in dirs if x not in SKIP_DIR]
-            for f in files:
-                if f.endswith(WATCH_EXT):
-                    try:
-                        newest = max(newest, os.path.getmtime(os.path.join(d, f)))
-                    except OSError:
-                        pass
-            if base == ROOT:
-                dirs[:] = []          # ★repo 根目錄只看第一層,★不整棵走
-    return newest
+# ★★C-1069(`G-218`)· 規格 `DC\1_規格\測試站規格.md` **3-2d-2b** ㈠㈡ —— ★★三選一判是③【系統寫錯】:
+#   ★舊版的錨★靠【`02_OUT` 裡碰巧有某個字面】,★而 `C-999` 補了那張【開放問題狀態表】之後
+#     ★整份★找不到那個序列 ⇒ `ValueError: substring not found` ⇒ ★★站救回來了(`W3` 合),
+#     ★★而【在 `_OUTBOX` 記一行】★一個位元都沒寫出去(★`C-1055` ★真的跑出來的)。
+#   ★★㈠ ★兩條路★都要有:★路一 有 `^## ` ⇒ 插在【★第一個】之前(`02_OUT` 逐字【最新在最上面】);
+#     ★路二 ★一個 `^## ` 都沒有 ⇒ ★接在★檔尾。★★缺一 = ★下一個【substring not found】。
+#   ★★㈡ ★整支包 `try` —— ★【救站】是 Jim `N-2` 的★主條,【記一行】是★附條
+#     ⇒ ★★附條炸掉★★不得讓 `tick()` 中斷(★中斷 ⇒ `_state['down']` 停在舊值 ⇒
+#       【連續不通只記第一次】那一條★跟著死);★★而★寫不進去★要在 `watch.log` 留一行(★★不得靜默)。
+_OUT_ANCHOR_RE = re.compile(r'(?m)^## ')
 
 
 def note(line):
-    s = io.open(OUTBOX, encoding='utf-8').read()
-    mark = '---\n\n'
-    i = s.index(mark) + len(mark)
-    blk = '## %s · 要你知道的\n\n%s\n\n' % (time.strftime('%Y-%m-%d %H:%M'), line)
-    io.open(OUTBOX, 'w', encoding='utf-8', newline='\n').write(s[:i] + blk + s[i:])
+    try:
+        s = io.open(OUTBOX, encoding='utf-8').read()
+        m = _OUT_ANCHOR_RE.search(s)
+        blk = '## %s · 要你知道的\n\n%s\n\n' % (time.strftime('%Y-%m-%d %H:%M'), line)
+        if m:                                              # ★路一
+            head, tail = s[:m.start()], s[m.start():]
+        else:                                              # ★路二:接在檔尾
+            head, tail = s, ''
+            if not head.endswith('\n\n'):                  # ★否則 `##` 會接在別人那一行尾巴
+                head += '\n' if head.endswith('\n') else '\n\n'
+        io.open(OUTBOX, 'w', encoding='utf-8', newline='\n').write(head + blk + tail)
+    except Exception:
+        # ★★寫不進去★不得靜默(★規格 3-2d-2b ㈡)—— ★而主條(救站)★已經做完了
+        print('%s note() 寫不進 02_OUT ★附條炸掉,不拖垮主條' % time.strftime('%H:%M:%S'))
+        traceback.print_exc()
 
 
 _state = {'down': False}
 
 
 def tick():
-    """★一次檢查:通 → 什麼都不做;不通 → 重起 + (第一次才)在 _OUTBOX 記一行。"""
+    """★一次檢查:站在 → 什麼都不做;站不在 → 重起 + (第一次才)在 _OUTBOX 記一行。
+
+    ★★【站在不在】★兩個都要成立(★規格 `測試站規格.md` **3-2d-2** ①②):
+      ㈠ `station._listen_pid()` —— ★誰在聽 5140(★問作業系統,★不問 pid 檔)
+      ㈡ `station.health()` —— `/api/health` **200**(★Jim **N-2** 本來就有的那一條)
+    ★★兩個都要 = ★更嚴,★不是更鬆:★只看 ㈠ ⇒ 站在聽卻每一發都 500 會被判成活;
+      ★只看 ㈡ ⇒ ★裁定逐字那一句【只看 LISTENING】就沒有落地。
+    """
+    lp = station._listen_pid()
     ok, _msg = station.health()
-    write_verify(ok)                     # ★★P1/P4:每一次探測完都把可驗清單寫成當下實得
-    if ok:
+    up = bool(lp) and ok
+    write_verify(up)                     # ★★P1/P4:每一次探測完都把可驗清單寫成當下實得
+    if up:
         _state['down'] = False
-        try:
-            started = os.path.getmtime(station.PIDF)
-        except OSError:
-            return
-        if newest_code_mtime() > started + 2:
-            print('%s 碼比站新 → 重起' % time.strftime('%H:%M:%S'))
-            station.stop()
-            station.start()
         return
+    print('%s 站不在(LISTENING=%s · health=%s) → 重起'
+          % (time.strftime('%H:%M:%S'), lp, ok))
     try:
         station.stop()
         station.start()
