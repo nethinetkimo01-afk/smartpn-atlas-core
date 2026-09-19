@@ -5,7 +5,7 @@
 <title>IE 表編輯 · 依 Model</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;font-family:"Microsoft JhengHei",system-ui,sans-serif;background:#f4f6fb;color:#1a2744}
+body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:#f4f6fb;color:#1a2744}
 .top{position:sticky;top:0;z-index:5;background:#1a2744;color:#fff;padding:10px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .top .ttl{font-size:15px;font-weight:700}
 .top .muted{color:#a9b6cf;font-size:12px}
@@ -20,9 +20,9 @@ body{margin:0;font-family:"Microsoft JhengHei",system-ui,sans-serif;background:#
   border-radius:5px 5px 0 0;cursor:pointer;font-size:13px}
 .tabs button.on{background:#fff;font-weight:700;color:#1a2744}
 .wrap{padding:0 16px 24px}
-table{border-collapse:collapse;width:100%;background:#fff}
-th,td{border:1px solid #e2e8f3;padding:5px 8px;font-size:12px}
-th{background:#eef2fa;font-weight:700;text-align:left}
+table{border-collapse:collapse;width:100%;background:#fff;border:1px solid #E5E5EA;font-size:11px}
+th,td{border:1px solid #E5E5EA;padding:4px 8px;font-size:11px}
+th{background:#1C1C1E;color:#fff;font-weight:700;text-align:left;padding:5px 8px;font-size:10px;border:1px solid #3A3A3C}
 /* ★F-026-2 分區區段標題列：整列可點展開／收合，右側常駐分區小計 */
 tr.zone-h td{background:#f0f4ff;font-weight:700;color:#2b4a8b;cursor:pointer;user-select:none}
 tr.zone-h:hover td{background:#e4ecff}
@@ -69,7 +69,7 @@ td.mp-cell{background:#ececec;color:#555;text-align:right;font-family:Consolas,m
 table.zt{width:max-content;min-width:100%}
 /* 凍結區：序號 + 名稱欄，橫捲時貼左不動（§七之二）*/
 .zt th.frz,.zt td.frz{position:sticky;z-index:2;background:#fff}
-.zt thead th.frz{z-index:6;background:#eef2fa}
+.zt thead th.frz{z-index:6;background:#1C1C1E;color:#fff}
 .zt tr.zone-h td.frz{background:#f0f4ff}
 /* ★★03 部 A4「增刪道」：「插」「×」兩顆鈕住在**序號欄裡面**，不另開一欄。
    理由不是版面好看，是**欄數契約**：全庫的欄數判準是 `thead tr.hdr2 th` 的數目
@@ -96,13 +96,13 @@ table.zt{width:max-content;min-width:100%}
    不能寫死 26px。寫死的話，沒有 hdr1 的分區其表頭會浮空 26px（而浮空是安靜的：
    看起來只是「有點怪」，實際是捲動時資料列會鑽進那道縫）。 */
 .zt thead tr.hdr1 + tr.hdr2 th{top:26px}
-.zt thead tr.hdr1 th{background:#e4ecff}
+.zt thead tr.hdr1 th{background:#1C1C1E;color:#fff}
 /* ★★P-3② 兩段改用**底色分隔**（取代原本那一整列「凍結區／主計算區」說明表頭）：
    凍結區表頭深一階 ＋ 兩段之間的分隔線加深 → 一眼分得出哪兩欄不會動。
    ★只染**表頭**，資料格一格都不碰 —— 資料格的底色是 D-25 第一原則的語意
      （黃底＝源頭欄可填／灰底＝衍生欄鎖死）。拿資料格底色去分「區段」，
      等於用同一個訊號講兩件事，而第一原則的位階高於任何版面需求。 */
-.zt thead tr.hdr2 th.frz{background:#d7e1f7}
+.zt thead tr.hdr2 th.frz{background:#1C1C1E}
 .zt .frz-2{box-shadow:2px 0 0 -1px #8ea6d8}
 /* ★★固定表頭**不得蓋住你要點的那一格**（本輪實測抓到的真缺陷：
    捲到某一列時，`thead th` 正好壓在該列上面 —— 點下去點到的是表頭，
@@ -114,7 +114,7 @@ table.zt{width:max-content;min-width:100%}
 .zt th.num,.zt td.num{width:72px;min-width:72px;max-width:72px}
 .zt th.mcn,.zt td.mcn{width:140px;min-width:140px}
 .zt th.flex,.zt td.flex{min-width:150px}
-.zt input.num-in{width:100%;text-align:right;font-family:Consolas,monospace;font-size:12px}
+.zt input.num-in{width:100%;text-align:right;font-family:Consolas,monospace;font-size:11px}
 /* post 欄群徽章（§三之二）：收合成「工序名 + 標時」，**有值才顯示**，點徽章展開該組 */
 /* ★徽章欄的寬度規則要**同時**吃 th 與 td：只寫 td 會讓同一欄的表頭是 72px、
    資料格是 104px —— 欄寬由兩條規則搶，瀏覽器挑一個，而挑哪個是安靜的（本輪踩過）。 */
@@ -275,7 +275,12 @@ if(!window.AtlasI18n){
 }
 const $=id=>document.getElementById(id);
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-function msg(t,ok){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err');}
+// ★C-975(規格 10_SPEC 5-9-13-10 #4 / 5-9-13-11 二 ①):第 7 類是【登記制】——
+//   第三個參數 c7 只在【那一句本身有規格節次撐著】時才帶;★沒帶就把兩個屬性拿掉,
+//   ★不得讓 #msg 變成一整格的免死金牌(★那正是 5-9-13-3 逐字堵掉的洞)。
+function msg(t,ok,c7){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err');
+  if(c7){m.setAttribute('data-c6','7');m.setAttribute('data-c7',c7);}
+  else{m.removeAttribute('data-c6');m.removeAttribute('data-c7');}}
 async function api(p,o){
   const r=await fetch(p,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o||{}));
   if(r.status===401){location.href='/login';throw new Error('未登入')}
@@ -593,12 +598,61 @@ function applyReviewUi(){
   //   （後端也擋，兩層 —— 畫面藏起來是 F-013②，後端 409 是鐵律②）。
   if(sb) sb.style.display = (canReview && !PENDING && !LOCKED)? '' : 'none';
   if(wb) wb.style.display = (canReview &&  PENDING && !LOCKED)? '' : 'none';
+  // ★★C-1034（規格 10_SPEC 8-4-16【二】【三】②）：【❌ ＝ 入口節點數 0】蓋過 display:none
+  //   （15-6a-2-c【二】裁定逐字：❌ ＝ 入口節點數 0，從 DOM 拿掉）。
+  //   ★上面那兩行**一個字都沒動** —— 它們管的是【該看到的角色看該看到的那一顆】
+  //     （pending 時兩顆互換，03 部 C1）；這一段管的是【不該看到的角色一顆都沒有】。
+  //   ★★ROLE_READY 未成立時**不動**：/api/me 回來前拿掉會誤刪 editor 的鈕（C-657 fail-open，
+  //     與 C-987 的 CAN_LOCK 那一段同一條紀律）。
+  //   ★拿掉之後 `$()` 回 null，上面兩行的 `if(sb)`／`if(wb)` 守得住，重跑不炸。
+  if(ROLE_READY && !CAN_SUBMIT){
+    if(sb) sb.remove();
+    if(wb) wb.remove();
+  }
+  // ★★C-1035（規格 10_SPEC 8-4-17【三】③-b）：【刪版】那一顆的**第二個施加點**。
+  //   ★★判準只有一個（`CAN_DELSTAGE`）—— 這裡與 `loadStages()` 那一處是**同一個判準**的
+  //     兩個施加點，★不是兩份判準（那一顆鈕有**兩條重繪路徑**）。
+  //   ★★為什麼非要兩處（★真畫面實測，非紙上）：`loadStages()` 會在 `ROLE_READY` 成立
+  //     **之前**跑到 ⇒ 那一刻不動（fail-open，對的）；admin／manager 後面**又跑了一次**
+  //     所以是 0，★而 `viewer` 那一趟 `GET /api/model/<id>/ie` **403**（8-2：他只看得到
+  //     鎖定版，而那顆沒有）⇒ **沒有第二次** ⇒ 那一段再也沒跑到 ⇒ 他的節點數是 **1**。
+  //   ★∴【只放一處】＝【賭時序】，而時序在 viewer 身上不成立。
+  //   ★`.remove()` 冪等＋`if(db3_)` 護著 ⇒ 重跑不炸；ROLE_READY 未成立時**不動**。
+  if(ROLE_READY && !CAN_DELSTAGE){
+    const db3_ = $('btn-del-stage');
+    if(db3_) db3_.remove();
+  }
+  // ★★C-1038（規格 10_SPEC 8-4-20【三】①-b）：【另存】那一顆的**第二個施加點**。
+  //   ★★判準只有一個（`CAN_SAVEAS`）—— 這裡與 `loadStages()` 那一處是**同一個判準**的
+  //     兩個施加點，★不是兩份判準（那一顆鈕有**兩條重繪路徑**）。
+  //   ★★為什麼非要兩處（★真畫面實測，非紙上 —— C-1038 驗收 S4 當場咬到）：
+  //     `loadStages()` 會在 `ROLE_READY` 成立**之前**跑到 ⇒ 那一刻不動（fail-open，對的）；
+  //     admin／manager 後面**又跑了一次**所以是 0，★而 `viewer` 那一趟
+  //     `GET /api/model/<id>/ie` **403**（8-2：他只看得到鎖定版）⇒ **沒有第二次**
+  //     ⇒ 那一段再也沒跑到 ⇒ 他的節點數是 **1**。★與 C-1035 刪版那一顆同一型。
+  //   ★`.remove()` 冪等＋`if(sa3_)` 護著 ⇒ 重跑不炸；ROLE_READY 未成立時**不動**。
+  if(ROLE_READY && !CAN_SAVEAS){
+    const sa3_ = $('btn-save-as');
+    if(sa3_) sa3_.remove();
+  }
   // ★05 部五節 A6 鎖定／解鎖：**manager 專屬**（＋admin），與上面兩顆**角色集相反**。
   //   ★兩顆互換：鎖著只出現「解鎖」，沒鎖只出現「設為鎖定版」——
   //     兩顆同時在，使用者得先去讀橫幅才知道現在是哪一種狀態。
   const lb2=$('btn-approve-stage'), ub=$('btn-unlock-stage');
-  if(lb2) lb2.style.display = (CAN_LOCK && !LOCKED)? '' : 'none';
-  if(ub)  ub.style.display  = (CAN_LOCK &&  LOCKED)? '' : 'none';
+  // ★★C-987（規格 15-6a-2-c；G-164）：【❌ = 入口節點數 0】蓋過 display:none。
+  //   ★角色問到了（ROLE_READY）而不在 CAN_LOCK={admin,manager} 集合 ⇒ editor／viewer
+  //     **不該看到【鎖定】**（Jim 2026-09-06 20:05 第 12 項）⇒ 從 DOM 拿掉，不是藏起來。
+  //   ★用 .remove()：角色一問到就在**畫出來的那一刻**拿掉（沿用 15-6a-2-b【四】那條紀律）。
+  //   ★★ROLE_READY 未成立時**不動**：/api/me 回來前拿掉會誤刪 manager 的鈕（fail-open 才對）。
+  if(ROLE_READY && !CAN_LOCK){
+    if(lb2) lb2.remove();
+    if(ub)  ub.remove();
+  }else{
+    // ★CAN_LOCK 角色：兩顆在 LOCKED／未鎖之間**狀態切換**——這是「該看到的角色看該看到的那一顆」，
+    //   不是「不該看到」，∴ 仍走 display（互換：鎖著只出現解鎖，沒鎖只出現設為鎖定版）。
+    if(lb2) lb2.style.display = (CAN_LOCK && !LOCKED)? '' : 'none';
+    if(ub)  ub.style.display  = (CAN_LOCK &&  LOCKED)? '' : 'none';
+  }
 }
 async function lockModel(){
   if(!CAN_LOCK || LOCKED) return;
@@ -1490,6 +1544,25 @@ let READONLY=false;
 //     不改工序數字），而鎖定正是 manager 的職權 —— 兩個角色集**相反**。
 //     用一個旗標兼差兩件事，哪天其中一邊的角色集動了，另一邊會安靜地跟著錯。
 let CAN_LOCK=false;
+// ★★C-1034（規格 10_SPEC 8-4-16【三】②）：【送審／撤回】＝ 只有 editor（data_entry）。
+//   ★依據：8-4-12【二】那張表逐字【admin | 存檔 / 另存 / 送審 | ★不可】（Jim 2026-09-11）。
+//   ★刻意**不**沿用 `READONLY` 取反：READONLY 現在管的是【資料格能不能打字 ＋ 存檔鈕】，
+//     而這一顆管的是【送審／撤回】—— 兩件事兩個旗標（與 CAN_LOCK 同型）。
+//     用一個旗標兼差兩件事，哪天其中一邊的角色集動了，另一邊會安靜地跟著錯。
+let CAN_SUBMIT=false;
+// ★★C-1035（規格 10_SPEC 8-4-17【三】③）：【刪版】＝ 只有 editor（data_entry）。
+//   ★與後端 `_require_stage_deleter()` **互為鏡像**（畫面說得出口的，後端一定擋得住）。
+//   ★★這一顆管的是【誰**不該看到**】；★而【該看到的人這一刻看不看得到】（can_delete：
+//     通過過的版本不可刪）★仍由原本那一行 `db_.style.display = …` 管 —— ★兩件事**不併**。
+let CAN_DELSTAGE=false;
+// ★★C-1038（規格 10_SPEC 8-4-20【三】①）：【另存】＝ 只有 editor（data_entry）——
+//   ★8-4-12【二】那張表逐字：editor 可／manager 不可／admin 不可／viewer 不可。
+//   ★★與後端 `_require_ie_editor()`（C-983 已收成 ('data_entry',)）**互為鏡像**。
+//   ★★這一顆管的是【誰**不該看到**】；★而【該看到的人這一刻存不存得了】
+//     （READONLY／UNASSIGNED）★仍由原本那一行 `sa.style.display = …` 管 —— ★兩件事**不併**
+//     （併了之後 editor 開到不是分派給他的 Model 會被 .remove()，
+//      ★再開回自己那一顆就**永遠長不回來** —— 與 C-1035 刪版那一刀同型）。
+let CAN_SAVEAS=false;
 // ★★C-657:【★角色還沒問到之前 = ★未知】—— ★這一顆旗標治的是【時序】,不是角色集。
 //   ★★實得(C-656 對照表 → C-657 診斷欄):`#btn-submit-review` viewer = **True**,
 //     而同一輪 viewer 的 `READONLY` = **True** ⇒ ★角色判對了,★鈕還是看得到 ⇒ 不是角色集的錯。
@@ -2150,13 +2223,23 @@ async function loadStages(){
     STAGE_ID = (STAGE_ID && STAGES.some(s=>String(s.id)===String(STAGE_ID)))
                ? STAGE_ID : (r.active_stage_id||null);
   }catch(e){ STAGES=[]; STAGE_ID=null; }
+  // ★★C-987（規格 15-6a-2-c；G-164）：manager【不該看到版本下拉】(C-627 裁定 #1)——
+  //   ★【❌ = 入口節點數 0】蓋過 display:none ⇒ 從 DOM 拿掉，不是藏起來。
+  //   ★loadStages() 只在 load() 裡跑 ⇒ 角色一定問到了(ROLE_READY)∴ 直接 .remove()。
+  //   ★sel 拿掉後 $('stage-sel') = null，下面每一段都有 if(sel) 護著；manager 不需要這顆。
+  // ★★【上面這四行、連同它下面那一行 .remove()，已被 C-1030 取代 · 原文不刪】——
+  //   ★★C-1030（規格 10_SPEC **8-4-12**【一】那張表；Jim 2026-09-11 逐字：
+  //     「除了 viewer，只能看到確認版本，其它角色都可以看到所有版本」）：
+  //     ★★manager **看得到**版本下拉，★而且列出**所有版本**。
+  //   ★★被推翻的**不是** 15-6a-2-c【二】那個【甲】口徑（❌ = 入口節點數 0）——
+  //     被推翻的是【manager 屬於「不該看到」那一群】**這個前提本身**。
+  //     ∴ 這一刀是**把那一行拿掉**，不是把它改回 display:none。
+  //   ★★【能做什麼】那一面**維持**（8-4-12 逐字「差異只在編輯權利」）：
+  //     manager 仍然 READONLY（不能編）、仍然沒有刪版入口（下面 #btn-del-stage）。
   if(sel){
     // ★**唯讀帳號也看得到下拉**（規格 8-2：要知道自己在看哪一版）——
-    //   看得到 ≠ 改得了。∴ 這一顆不跟著 READONLY 藏。
-    // ★★C-627：★manager 例外 —— 裁定 #1「版本下拉不出現在 manager 畫面」。
-    //   ★2026-08-18 實得：manager 在 /ie-edit 上版本下拉 visible=True、選項 1 個、
-    //     可改節點 1 個（就是這一顆 select）⇒ 三個數字都該是 0/False。
-    sel.style.display = (STAGES.length && !IS_MANAGER) ? '' : 'none';
+    //   看得到 ≠ 改得了。∴ 這一顆不跟著 READONLY 藏（viewer 留著，15-6a-2-a B 列）。
+    sel.style.display = (STAGES.length) ? '' : 'none';
     // 通過的那一版用綠色字 —— 一個 EOLR 只會有一個（資料層 UNIQUE 保證）。
     sel.innerHTML = STAGES.map(s=>{
       const green = APPROVED_STAGE_ID && String(s.id)===String(APPROVED_STAGE_ID);
@@ -2180,11 +2263,39 @@ async function loadStages(){
   //     badge 讀的是 `model_ie_stage_approved`，而**反審核會把那一列清掉**
   //     ⇒ 拿 badge 判會讓「通過後又反審核」的版本在畫面上長出刪鈕（裁定 5 說不能刪）。
   //   ★manager 一起排除：他連版本下拉都不該看到（裁定 1），更不會有刪版入口。
+  //   ★★【上面這一行的**理由**已被 C-1030 取代 · 原文不刪】——★8-4-12 之後 manager
+  //     **看得到**版本下拉；★而【刪版】屬於【能做什麼】那一面（8-4-12 逐字「維持」）
+  //     ⇒ ★★這一行的**行為**一個位元都沒動（manager 仍然沒有刪版入口），改的只是理由。
   const db_ = $('btn-del-stage');
   if(db_){
     const cur = STAGES.find(s=>String(s.id)===String(STAGE_ID));
     db_.style.display = (!READONLY && !UNASSIGNED && !IS_MANAGER
                          && cur && cur.can_delete) ? '' : 'none';
+  }
+  // ★★C-1035（規格 10_SPEC 8-4-17【三】③）：【❌ ＝ 入口節點數 0】蓋過 display:none
+  //   （15-6a-2-c【二】裁定逐字：❌ ＝ 入口節點數 0，從 DOM 拿掉）。
+  //   ★★上面那三行**一個字都沒動** —— 它們管的是【該看到的角色，這一版刪不刪得掉】
+  //     （`can_delete`：通過過的版本不長刪鈕，C-653／裁定 5）；
+  //     ★這一段管的是【**不該看到**的角色一顆都沒有】⇒ ★兩件事**不併成一個判斷**
+  //     （併了之後 editor 切到通過版會被 .remove()，★再切回草稿版就**永遠長不回來**）。
+  //   ★★ROLE_READY 未成立時**不動**：/api/me 回來前拿掉會誤刪 editor 的鈕
+  //     （C-657 fail-open，與上面 CAN_SUBMIT／CAN_LOCK 兩段同一條紀律）。
+  //   ★拿掉之後 `$()` 回 null，上面的 `if(db_)` 守得住，重跑不炸。
+  if(ROLE_READY && !CAN_DELSTAGE){
+    const db2_ = $('btn-del-stage');
+    if(db2_) db2_.remove();
+  }
+  // ★★C-1038（規格 10_SPEC 8-4-20【三】①）：【❌ ＝ 入口節點數 0】蓋過 display:none
+  //   （15-6a-2-c【二】裁定逐字：❌ ＝ 入口節點數 0，從 DOM 拿掉）。
+  //   ★★上面那一行 `sa.style.display = …` **一個字都沒動** —— 它管的是【該看到的角色，
+  //     這一版存不存得了】（READONLY／UNASSIGNED）；★這一段管的是【**不該看到**的角色
+  //     一顆都沒有】⇒ ★兩件事**不併成一個判斷**。
+  //   ★★ROLE_READY 未成立時**不動**：/api/me 回來前拿掉會誤刪 editor 的鈕
+  //     （C-657 fail-open，與 CAN_SUBMIT／CAN_LOCK／CAN_DELSTAGE 三段同一條紀律）。
+  //   ★拿掉之後 `$()` 回 null，上面的 `if(sa)` 守得住，重跑不炸。
+  if(ROLE_READY && !CAN_SAVEAS){
+    const sa2_ = $('btn-save-as');
+    if(sa2_) sa2_.remove();
   }
 }
 async function switchStage(id){
@@ -2906,7 +3017,21 @@ async function saveAll(){
     //     （沒有「改 IE」），而 8-4-1 閘 2 逐字 admin 可鎖定 ⇒ 鎖定那一顆留著。
     READONLY = !me.user || !['data_entry'].includes(me.user.role);
     // 與後端 `_require_manager()` 互為鏡像（04 部閘 2）。
-    CAN_LOCK = !!me.user && ['admin','manager'].includes(me.user.role);
+    // CAN_LOCK = !!me.user && ['admin','manager'].includes(me.user.role);
+    // ★★C-1033（規格 10_SPEC 8-4-15【四】②）：★上面那一行【已被 8-4-15 取代 · Jim ·
+    //   2026-09-11】—— ★★原文不刪，★整行逐字留著（前面加 //），★而**不得留成活碼**：
+    //   留活的會讓 admin 又落回可鎖定集合，下一棒讀到會以為這一刀沒下。
+    //   ★依據：8-4-12【二】那張表逐字【admin | 審核 / 駁回 / 通過 / **鎖定** / 反審核 | ★不可】。
+    //   ★★`applyReviewUi()` 裡那一段（!CAN_LOCK ⇒ 兩顆 .remove()）**一個字都沒加** ——
+    //     admin 走的是 C-987 已經寫好的那一條（15-6a-2-c【三】#1/#2）。
+    //   ★★與後端不再是【_require_manager 的鏡像】，改成 `_require_locker()` 的鏡像。
+    CAN_LOCK = !!me.user && ['manager'].includes(me.user.role);
+    // ★★C-1034（規格 8-4-16【三】②）：與後端 `_require_submitter()` 互為鏡像。
+    CAN_SUBMIT = !!me.user && ['data_entry'].includes(me.user.role);
+    // ★★C-1035（規格 8-4-17【三】③）：與後端 `_require_stage_deleter()` 互為鏡像。
+    CAN_DELSTAGE = !!me.user && ['data_entry'].includes(me.user.role);
+    // ★★C-1038（規格 8-4-20【三】①）：與後端 `_require_ie_editor()` 互為鏡像。
+    CAN_SAVEAS = !!me.user && ['data_entry'].includes(me.user.role);
     IS_MANAGER = !!me.user && me.user.role==='manager';   // ★C-627 裁定 #1
     // ★★C-657:★到這一行才算【角色問到了】。★`/api/me` 拋的話**不設**(維持 false)
     //   ⇒ 問不到角色 ＝ 不給送審入口(fail-closed);★然後補跑一次那支唯一的顯示規則。
@@ -2917,7 +3042,7 @@ async function saveAll(){
       renderLegend();                       // ★唯讀那句話也在語言表裡（legend.readonly）
     }
   }catch(e){}
-  if(!MODEL_ID){ msg(AtlasI18n.t('st.nomodelid'),false); return; }
+  if(!MODEL_ID){ msg(AtlasI18n.t('st.nomodelid'),false,'16-4-a'); return; }   // ★C-975:登記 16-4-a
   await load();
 })();
 </script>
