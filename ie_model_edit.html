@@ -78,7 +78,15 @@ table.zt{width:max-content;min-width:100%}
    ∴ 序號欄由 40px 加寬到 76px 裝下「序號 ＋ 插 ＋ ×」，`frz-2` 的 left 同步跟上
    （兩個數字是**同一件事的兩面**：left 就是前一欄的寬。改一個沒改另一個，
    凍結區會裂開一條縫或互相疊住，而那在短分區裡看不出來）。 */
-.zt .frz-1{left:0;width:76px;min-width:76px;max-width:76px;text-align:center;color:#8a97b3}
+/* ★★C-1113:`47-2` 條 3 逐字前兩句【資料格:數字靠右、等寬字】。
+   序號格在 `47-4` 第一條的判準母體裡（`C-1112` 四個分區真畫面實得：唯一不合點就是這一欄，
+   cutting 9 格／stitching 5／assembly 4／stf 5，皆 TD · center · 比例字）。
+   ★`text-align:right` 與 `font-family:Consolas,monospace` **逐字照抄**同檔既有宣告
+   （L33 `input.ie-sec`／L43 `td.mp-cell`／L117 `.zt input.num-in`）——不自創。
+   ★★03 部 A4【增刪道】一個位元都沒動：「插」「×」仍住在序號欄裡面、不另開一欄；
+     A4 條文逐字只約束【鈕住在序號欄內】【不另開一欄】，沒有約束這一欄的對齊方式。
+   ★★寬 76px 與 `.frz-2` 的 left:76px 都沒動——那兩個數字仍是同一件事的兩面。 */
+.zt .frz-1{left:0;width:76px;min-width:76px;max-width:76px;text-align:right;font-family:Consolas,monospace;color:#8a97b3}
 .zt .frz-2{left:76px;min-width:150px}
 .zt .rowact{display:inline-flex;gap:1px;margin-left:3px;vertical-align:middle}
 .zt .btn-ins,.zt .btn-del{background:transparent;border:none;cursor:pointer;padding:0 2px;
