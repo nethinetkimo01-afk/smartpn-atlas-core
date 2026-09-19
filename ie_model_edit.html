@@ -808,22 +808,22 @@ const COL_META = {
   //   ★★它現在★只出現在那 5 個分區（`get_zone_cols` 的 Excel 分支決定）
   //     ⇒ ★改成 `'src'` ★不會讓別的分區多出一格可打字的黃底（上面那段顧慮的形狀）。
   //   ★理論人數改用【該列自己的 EOLR】當除數 —— 見 `recalc()` 的 `rowDiv()`。
-  eolr:             {k:'der',  w:92},
+  eolr:             {k:'der',  w:72},
   // ★★C-321(2026-08-17，BT-23)：★逐列 EOLR ＝ ★**另一欄** `row_eolr`（M041 建）,
   //   ★★不是上面那個 `eolr` —— ★`eolr` 是【這一列屬於哪一個版本】的鍵(60/120),
   //   ★寫 190 進去那一列會★同時離開兩個版本、★在兩個頁面上都消失,★而且不報錯。
   //   ★∴ `eolr` 維持 `'der'`(灰底鎖死,隨版本);★`row_eolr` 才是黃底手填,默認 **190**。
-  row_eolr:         {k:'src',  w:92},
+  row_eolr:         {k:'src',  w:72},
   // ★★Q4 B 批（M036，Jim 2026-08-10）：標準格式性質＝**手工** → 一律 `k:'src'`（黃底可填）。
   //   三個公式欄（bobbin_change_time／machine_efficiency／total_machine_time）**不在這裡**：
   //   衍生欄不落庫也不給輸入格（D-25），由取值鏈算完直接顯示。
-  machine_speed:        {k:'src', w:88},    // 機器速度（ATOM／電腦針車）
-  machine_cut_time:     {k:'src', w:96},    // 機器切割時間（ATOM）
-  cut_machine_operators:{k:'src', w:96},    // 裁斷機所需人數（裁斷機）
-  pairs_per_bobbin:     {k:'src', w:80},    // 雙/每次（電腦針車）
-  manual_time:          {k:'src', w:88},    // 手工時間（電腦針車）
-  clamp_change_time:    {k:'src', w:80},    // 換夾板（電腦針車）
-  machine_time:         {k:'src', w:88},    // 機器時間（電腦針車）
+  machine_speed:        {k:'src', w:72},    // 機器速度（ATOM／電腦針車）
+  machine_cut_time:     {k:'src', w:72},    // 機器切割時間（ATOM）
+  cut_machine_operators:{k:'src', w:72},    // 裁斷機所需人數（裁斷機）
+  pairs_per_bobbin:     {k:'src', w:72},    // 雙/每次（電腦針車）
+  manual_time:          {k:'src', w:72},    // 手工時間（電腦針車）
+  clamp_change_time:    {k:'src', w:72},    // 換夾板（電腦針車）
+  machine_time:         {k:'src', w:72},    // 機器時間（電腦針車）
   // ★★三個**公式欄**（M036 刻意不建欄、D-25 衍生欄不落庫）。一律 `k:'der'`：
   //   灰底鎖死、不給輸入格。給成 'src' 會讓「算出來的值」變成人可以改的值 ——
   //   改完之後畫面上的數字與源頭欄對不上，而看不出是哪一邊錯（Q5b 紅向在守這件事）。
@@ -832,9 +832,9 @@ const COL_META = {
   //   ★機械佐證:Excel `針車` R31「換線芯時間(秒/雙)」第一資料列 `C32 = 4` ★是數字,不是公式。
   //   ★舊公式 `32 / 雙每次` 的分母「雙每次」★Jim 明訂【不加】⇒ ★那條公式算不出來。
   //   ★配套:migration **M040** 建了真欄位（衍生欄不落庫 ⇒ 改成手填就必須有欄位）。
-  bobbin_change_time:   {k:'src', w:96},    // ★換線芯時間 ＝ ★手填（BT-21）
-  total_machine_time:   {k:'der', w:88},    // 總共時間 ＝ 換線芯 + 換夾板 + 機器時間
-  machine_efficiency:   {k:'der', w:88},    // 機器效率 ＝ 3600 / 機器切割時間 或 / 總共時間
+  bobbin_change_time:   {k:'src', w:72},    // ★換線芯時間 ＝ ★手填（BT-21）
+  total_machine_time:   {k:'der', w:72},    // 總共時間 ＝ 換線芯 + 換夾板 + 機器時間
+  machine_efficiency:   {k:'der', w:72},    // 機器效率 ＝ 3600 / 機器切割時間 或 / 總共時間
 };
 
 // ★★Q2（Jim 2026-08-10）：版面上與「欄數」有關的常數一律具名並**從長度算出**。
