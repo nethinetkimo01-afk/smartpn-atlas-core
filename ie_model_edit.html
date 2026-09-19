@@ -123,6 +123,17 @@ table.zt{width:max-content;min-width:100%}
 .zt th.mcn,.zt td.mcn{width:140px;min-width:140px}
 .zt th.flex,.zt td.flex{min-width:150px}
 .zt input.num-in{width:100%;text-align:right;font-family:Consolas,monospace;font-size:11px}
+/* ★★C-1114（規格 M1_IE\10_SPEC 47-9；條文 47-2 條 3 逐字第四句【0 顯示灰色 0】）：
+   值為 0 的資料格★前景改灰。★灰值 `#555` **逐字照抄**同檔既有宣告
+   （`td.mp-cell`／`span.mgroup input.ghc:disabled`／`applyReadonly()` 的 `i.style.color`）——不自創；
+   `#555` = `rgb(85, 85, 85)` ⇒ R==G==B 且非純黑純白 ⇒ 47-4 那把尺認得的【灰】。
+   ★★只動【前景】：底色一個位元都沒動 —— D-25 第一原則（黃底＝手填源頭／灰底＝衍生鎖死）
+     與 F-035 講的是**底色**，那是條 3 第五句（3e）的事，要中樞裁，本刀不碰。
+   ★★class 掛在 **td** 上、**不掛 input** —— 讀碼查出 `snapshotInputs()`／`restoreInputs()`
+     拿 `input.className` **全等**當 key。掛在 input 上 ⇒ 快照時 key 帶著 `zero-v`、
+     而重繪後的新 input 沒有它 ⇒ 對不上 ⇒ **切語言時填到一半的值會安靜地不見**
+     （那正是那兩支函式自己的註解寫著要防的坑）。∴ 掛 td，input 的 class 一個位元都不動。 */
+.zt td.zero-v,.zt td.zero-v :is(input,select){color:#555}
 /* post 欄群徽章（§三之二）：收合成「工序名 + 標時」，**有值才顯示**，點徽章展開該組 */
 /* ★徽章欄的寬度規則要**同時**吃 th 與 td：只寫 td 會讓同一欄的表頭是 72px、
    資料格是 104px —— 欄寬由兩條規則搶，瀏覽器挑一個，而挑哪個是安靜的（本輪踩過）。 */
@@ -2551,6 +2562,27 @@ function zoneStdSource(z){
 }
 function num(el){ const v=el?((el.value||'').trim()):''; if(v==='') return null;
                   const n=parseFloat(v); return (isNaN(n)||n<0)?null:n; }
+// ★★C-1114（規格 M1_IE\10_SPEC 47-9；條文 47-2 條 3 逐字第四句【0 顯示灰色 0】）：
+//   值為 0 的資料格掛 `zero-v`，由 CSS 上灰（顏色寫在樣式層，不在這裡寫死）。
+//   ★零值的尺與 47-4 那把驗收尺**同一個口徑**：'0'／'0.0'／'0.00'
+//     （小數位由 Excel 的 `col_dec` 決定 ⇒ 不能只比 `=== '0'`）。
+//   ★**空格不算**：值是空字串的是「還沒填」，那是條 3 第三句（3c）的事，
+//     要中樞裁，本刀一格都不碰。
+//   ★掛在 **td** 上（不掛 input）：理由見 CSS 那一段（`input.className` 被當 key 全等比對）。
+//   ★區段標題列（`tr.zone-h`）不是資料格，排除 —— 與 47-4 那把尺的母體同一個口徑。
+//   ★為什麼掛在 `recalc()` 的結尾（不另外綁一個事件）：`recalc()` 本來就是值變動的
+//     唯一匯流處 —— ①初繪（`renderGrid()` 末行叫它）②使用者每打一個字（每一格都寫著
+//     `oninput="recalc()"`）③切頁籤（`restoreInputs()` 後叫它）。掛一處三條路全涵蓋；
+//     另外綁事件 = D-42【第二份表述必然先過期】。
+const ZERO_RE=/^-?0(\.0+)?$/;
+function applyZero(){
+  document.querySelectorAll('#grid table.zt tbody td').forEach(td=>{
+    if(td.closest('tr.zone-h')) return;
+    const inp=td.querySelector('input');
+    const v=inp ? (inp.value||'') : (td.textContent||'');
+    td.classList.toggle('zero-v', ZERO_RE.test(v.trim()));
+  });
+}
 function recalc(){
   // ★★C-053 之二（2026-08-15，S3 第一趟實得）：除數**由後端給**，不在這裡就地算。
   //   `3600/EOLR` 這一行是 G-30 的**第三個頭**：後端逐列已經用 18.947 算對了 STF，
@@ -2865,6 +2897,7 @@ function recalc(){
   if(segSecEl) segSecEl.textContent = segSec? dec1(segSec) : '—';
   $('seg-mp').textContent   = segTh? dec1(segTh) : '—';
   $('seg-actual').textContent = hasAc? dec1(segAc) : '—';
+  applyZero();
 }
 
 async function saveAll(){
