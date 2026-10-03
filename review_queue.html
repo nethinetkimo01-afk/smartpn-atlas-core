@@ -27,7 +27,8 @@ body{font-family:'Microsoft JhengHei',Arial,sans-serif;background:#f2f4f8;color:
 table.hist{width:100%;border-collapse:collapse;font-size:12.5px}
 table.hist th{background:#243a63;color:#fff;padding:7px 9px;text-align:left;font-weight:600;white-space:nowrap}
 table.hist td{padding:6px 9px;border-bottom:1px solid #eef1f7;vertical-align:top}
-.st{display:inline-block;padding:1px 9px;border-radius:10px;font-size:11px;font-weight:700}
+table.hist td button{white-space:nowrap}
+.st{display:inline-block;padding:1px 9px;border-radius:10px;font-size:11px;font-weight:700;white-space:nowrap}
 .st-pending{background:#fff3e0;color:#e65100}.st-approved{background:#e8f5e9;color:#1b5e20}
 /* ★C-631：同一版再送審再通過 → 改了哪幾格（分區｜第幾列｜欄位名｜舊值→新值）。 */
 td.cd{font-size:12px;line-height:1.5;max-width:340px}
@@ -38,6 +39,12 @@ td.cd{font-size:12px;line-height:1.5;max-width:340px}
    ★這一支排在 .st-approved 後面 ⇒ ★同分特異性★後面那一條贏（★兩個 class 都掛得住）。 */
 .st-approved-void{background:#eceff1;color:#546e7a}
 .denied{padding:60px;text-align:center;color:#c0392b;font-size:16px}
+/* ★★C-1233（規格 10_SPEC 8-4-24 · Jim 2026-09-28 逐字：「送審的界面無法依 model
+   或 art 查詢」）：★查詢框。★形狀照【分區匯入】那一組（一個輸入框吃三種找法）。*/
+.find{display:flex;align-items:center;gap:8px;margin:0 0 12px}
+.find-l{font-size:13px;color:#3a4a66;white-space:nowrap}
+.find-i{flex:1;max-width:420px;box-sizing:border-box;padding:8px 11px;font-size:14px;border:1px solid #c7c7cc;border-radius:6px}
+.find-c{padding:7px 16px;font-size:13px;border-radius:6px;cursor:pointer;border:1px solid #c7c7cc;background:#fff}
 </style>
 </head>
 <body>
@@ -51,7 +58,17 @@ td.cd{font-size:12px;line-height:1.5;max-width:340px}
     <button class="tab active" id="tab-queue" onclick="showTab('queue')">待審佇列<span class="count-badge" id="q-count">0</span></button>
     <button class="tab" id="tab-hist" onclick="showTab('hist')">審核記錄</button>
   </div>
+  <div class="find" id="find-queue">
+    <label class="find-l" for="q-queue" data-c6="2">查詢</label>
+    <input class="find-i" id="q-queue" type="text" autocomplete="off" data-c6="2" placeholder="鞋名 / Model / ART">
+    <button type="button" class="find-c" id="c-queue">清空</button>
+  </div>
   <div class="panel" id="panel-queue"></div>
+  <div class="find" id="find-hist" style="display:none">
+    <label class="find-l" for="q-hist" data-c6="2">查詢</label>
+    <input class="find-i" id="q-hist" type="text" autocomplete="off" data-c6="2" placeholder="鞋名 / Model / ART">
+    <button type="button" class="find-c" id="c-hist">清空</button>
+  </div>
   <div class="panel" id="panel-hist" style="display:none"></div>
 </div>
 <div class="wrap" id="denied" style="display:none"><div class="denied">你沒有權限</div></div>
@@ -76,6 +93,36 @@ if(!window.AtlasI18n){   // ★載不到要看得見，不是什麼都不出現�
     switcherHtml:()=>'', syncSwitcher:()=>{}, _keys:()=>[], _zones:()=>[]};
 }
 let ME = null;
+// ★★C-1233（規格 10_SPEC 8-4-24）：★兩個清單的**母體**各留一份 ——
+//   ★查詢是【前端過濾】：★8-4-24【本節沒有做的】① 逐字【前端過濾還是後端帶參數
+//   Jim 沒有說 ⇒ 不裁、不猜；呈現決定中樞自己做】⇒ ★選前端，★理由是機械的：
+//   ★★清空要【全部回來】（驗收 ⑤），★留著母體就不必再打一次 API，
+//   ★★也就不會出現【清空之後列數與查之前不同】那種安靜的不一致。
+let ROWS_Q = [], ROWS_H = [];
+function qWord(id){ const e = document.getElementById(id); return e ? String(e.value||'').trim() : ''; }
+function qFilter(rows, id){
+  // ★三種找法吃**同一個**輸入框（與分區匯入 `ie_import_sources` 同一個口徑：
+  //   Jim 逐字「用鞋名 或 art 或 model 去找」—— ★他要的是【找得到】，
+  //   ★不是先選一種分類再打字）。
+  //   ★`model_name` ＝ 鞋名（現撈 ob_header.model_name ＝ model.display_name）
+  //   ★`model_key`  ＝ Model（C-1233 同一刀在 get_reviews() 多回的那一欄）
+  //   ★`art`        ＝ ART
+  const q = qWord(id).toLowerCase();
+  if(!q) return rows;
+  return rows.filter(r => [r.model_name, r.model_key, r.art]
+    .some(v => String(v==null?'':v).toLowerCase().includes(q)));
+}
+function bindFind(){
+  // ★即時過濾（打一個字就少一批）——★呈現決定，★不問 Jim（第 0 層逐字）。
+  const w = [['q-queue','c-queue',()=>loadQueue(true)],
+             ['q-hist','c-hist',  ()=>loadHistory(true)]];
+  for(const [qid, cid, fn] of w){
+    const qi = document.getElementById(qid);
+    const cb = document.getElementById(cid);
+    if(qi) qi.addEventListener('input', fn);
+    if(cb) cb.addEventListener('click', ()=>{ if(qi) qi.value=''; fn(); });
+  }
+}
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const stName = {pending:'待審', approved:'已通過', rejected:'已駁回', withdrawn:'已撤回', unapproved:'反審核'};
 
@@ -94,7 +141,14 @@ const CAN_AUDIT_C1032 = () => !!ME && ME.role === 'manager';
 
 async function init(){
   try{ const r = await fetch('/api/me'); const d = await r.json(); ME = d.ok ? d.user : null; }catch{}
-  if(!ME || !['admin','manager','data_entry'].includes(ME.role)){
+  //if(!ME || !['admin','manager','data_entry'].includes(ME.role)){   ← ★舊那一行(★C-1233 已取代,★逐字留著)
+  // ★★C-1233(規格 10_SPEC 8-4-25 · Jim 2026-09-28 裁【A】):★★四個角色都看得到審核記錄。
+  //   ★★上面那一整段 C-1079 的說明★一個字都不刪 —— ★它記的是【當時的口徑】(09-18)。
+  //   ★★read_only 進得來之後★走的是★下面那一段【不是 manager】的路(C-1031 已經寫好):
+  //   ★#tab-queue / #panel-queue / #find-queue ★從 DOM 拿掉(節點數 0)⇒ ★只剩審核記錄,
+  //   ★而【反審核】那一格★仍由 CAN_AUDIT_C1032() 判 ⇒ ★viewer 那一格★空的。
+  //   ★★∴【你沒有權限】那一塊★現在只剩【沒登入】會走到 —— ★原文一個字都不刪。
+  if(!ME || !['admin','manager','data_entry','read_only'].includes(ME.role)){
     // ★★C-1079(規格 10_SPEC 8-4-14-a【二】):8-4-14【一】那張表 viewer 那一列【#tab-queue】那一格
     //   ★已被 8-4-12【四】取代(★中樞 · 2026-09-18) ⇒ ★★#tab-queue / #panel-queue 從 DOM 拿掉(節點數 0)。
     //   ★★而【你沒有權限】那一塊★仍然要在 —— ★下面那一行原文一個字都沒動
@@ -102,16 +156,21 @@ async function init(){
     //   ★沿用 C-1031 已經寫好的那一組 ?.remove() —— ★★不新造第二種寫法。
     document.getElementById('tab-queue')?.remove();
     document.getElementById('panel-queue')?.remove();
+    document.getElementById('find-queue')?.remove();   // ★★C-1233:那一塊拿掉了,★它的查詢框也要一起(★不然畫面上會留一個濾不到東西的框)
     document.getElementById('denied').style.display='block'; return;
   }
-  document.getElementById('whoami').textContent = `${ME.display_name||ME.username}（${ME.role}）`;
+  document.getElementById('whoami').textContent = `${ME.display_name||ME.username}`;
   document.getElementById('main').style.display='block';
+  bindFind();                       // ★★C-1233(8-4-24):★綁在【main 顯示出來之後】——
+  //   ★★那兩個框是 main 裡面的節點;★綁在它之前也綁得到(它們一直在 DOM 上),
+  //   ★而擺在這裡是為了讓【看得到】與【綁得到】★在同一行順序上讀得出來。
   if(!CAN_AUDIT_C1032()){
     // ★★editor:【待審佇列】那顆頁籤與那一塊 ⇒ ★★從 DOM 拿掉(★節點數 0)——
     //   ★15-6a-2-c【二】裁定逐字:❌ = 入口節點數 0,★display:none ★不算過。
     //   ★這一段跑在 /api/me 回來之後 ⇒ ★角色一定問到了才動手(★沿用 15-6a-2-b【四】那一條紀律)。
     document.getElementById('tab-queue')?.remove();
     document.getElementById('panel-queue')?.remove();
+    document.getElementById('find-queue')?.remove();   // ★★C-1233:那一塊拿掉了,★它的查詢框也要一起(★不然畫面上會留一個濾不到東西的框)
     showTab('hist');
     await loadHistory();
     return;
@@ -128,14 +187,34 @@ function showTab(t){
   const pq = document.getElementById('panel-queue');
   if(pq) pq.style.display = t==='queue'?'block':'none';
   document.getElementById('panel-hist').style.display  = t==='hist'?'block':'none';
+  // ★★C-1233(8-4-24):★查詢框跟著它那一塊走 —— ★兩塊各一個框,★不共用一個
+  //   (★共用會讓【切過去之後上一塊的字還在濾】,★而人看不出來)。
+  const fq = document.getElementById('find-queue');
+  if(fq) fq.style.display = t==='queue'?'flex':'none';
+  const fh = document.getElementById('find-hist');
+  if(fh) fh.style.display = t==='hist'?'flex':'none';
 }
 
-async function loadQueue(){
+//async function loadQueue(){   ← ★舊那一行(★C-1233 已取代,★逐字留著)
+// ★★C-1233：★`useCache` ＝ 【只重畫，不重打 API】—— ★查詢每打一個字就跑一次，
+//   ★不加它會對後端打出一串請求，★而那不是【查詢】要的（8-4-24）。
+async function loadQueue(useCache){
   const p = document.getElementById('panel-queue');
-  let d; try{ d = await (await fetch('/api/ie/review/queue')).json(); }catch{ p.innerHTML='<div class="empty">載入失敗</div>'; return; }
-  const rows = (d.reviews||[]);
+  if(!p) return;                        // ★editor／viewer 那一趟這一塊已從 DOM 拿掉
+  if(!useCache){
+    let d; try{ d = await (await fetch('/api/ie/review/queue')).json(); }catch{ p.innerHTML='<div class="empty">載入失敗</div>'; return; }
+    ROWS_Q = (d.reviews||[]);
+  }
+  //const rows = (d.reviews||[]);   ← ★舊那一行(★C-1233 已取代,★逐字留著)
+  const rows = qFilter(ROWS_Q, 'q-queue');
   document.getElementById('q-count').textContent = rows.length;
   // ★C-975(規格 10_SPEC 5-9-13-10 #2):母體 0 列的狀態回話 ⇒ 白名單第 7 類,登記 data-c7="5-10-1"
+  // ★★C-1233（8-4-24 驗收 ⑧ 逐字：打一個一定不存在的字串 ⇒ 列數 0 ★而且★畫面上
+  //   ★說得出【查不到】—— ★★不得只是空白區塊）。★★這一句與下面那一句★不得合併：
+  //   ★【母體 0 列】與【查完剩 0 列】是**兩件事**，★合成一句話人就分不出來。
+  if(!rows.length && qWord('q-queue')){
+    p.innerHTML='<div class="empty" data-c6="7" data-c7="8-4-24">查不到：'
+              + esc(qWord('q-queue')) + '</div>'; return; }
   if(!rows.length){ p.innerHTML='<div class="empty" data-c6="7" data-c7="5-10-1">目前沒有待審核的送審 🎉</div>'; return; }
   p.innerHTML = rows.map(r=>`
     <div class="qcard" data-id="${r.id}">
@@ -151,9 +230,14 @@ async function loadQueue(){
     </div>`).join('');
 }
 
-async function loadHistory(){
+//async function loadHistory(){   ← ★舊那一行(★C-1233 已取代,★逐字留著)
+async function loadHistory(useCache){          // ★★C-1233:同 loadQueue,★不重打 API
   const p = document.getElementById('panel-hist');
-  let d; try{ d = await (await fetch('/api/ie/review/history')).json(); }catch{ p.innerHTML='<div class="empty">載入失敗</div>'; return; }
+  if(!p) return;
+  if(!useCache){
+    let d; try{ d = await (await fetch('/api/ie/review/history')).json(); }catch{ p.innerHTML='<div class="empty">載入失敗</div>'; return; }
+    ROWS_H = (d.reviews||[]);
+  }
   // ★★C-681（Jim 2026-08-19 M-3 逐字：「審核記錄四欄：時間／誰／動作／版本名稱
   //   （★只記通過的版本）」）：★這一份只列【通過的版本】上發生過的事 ——
   //   `approved`（通過）與 `unapproved`（反審核，S12 那一列）。
@@ -168,8 +252,14 @@ async function loadHistory(){
   //   ★Jim 2026-09-11 逐字:【審核記錄 = 何時換版本、送審、駁回(含原因)、通過、反審核、再指派】
   //   ⇒ ★★pending / rejected / withdrawn ★必須進得來 ⇒ ★★一列都不濾。
   //   ★兩份都是 Jim 逐字(C-681 08-19 / 09-11)⇒ ★依位階【往下長,不得往上頂】⇒ ★以 09-11 為準。
-  const rowsC1032 = (d.reviews||[]);
+  //const rowsC1032 = (d.reviews||[]);   ← ★舊那一行(★C-1233 已取代,★逐字留著)
+  // ★★C-1233(8-4-24):★母體改成 ROWS_H,★再套過濾 —— ★★一列都不濾掉的那一條
+  //   (C-1032 · 8-4-14【二】)★一個字都不改:★過濾的是【查詢字串】,★不是狀態。
+  const rowsC1032 = qFilter(ROWS_H, 'q-hist');
   //if(!rows.length){ p.innerHTML='<div class="empty">尚無通過的版本</div>'; return; }   ← ★舊那一行(★C-1032 已取代,★逐字留著)
+  if(!rowsC1032.length && qWord('q-hist')){     // ★★C-1233(8-4-24 驗收 ⑧)
+    p.innerHTML='<div class="empty" data-c6="7" data-c7="8-4-24">查不到：'
+              + esc(qWord('q-hist')) + '</div>'; return; }
   if(!rowsC1032.length){ p.innerHTML='<div class="empty">尚無審核記錄</div>'; return; }
   // ★★C-1032(規格 8-4-14【二】最後一段):★上面那一句【尚無通過的版本】
   //   描述的是★已經不存在的母體 ⇒ ★改成【尚無審核記錄】(★原文不刪)。
