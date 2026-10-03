@@ -1473,7 +1473,22 @@ function zoneTable(z){
   //   ★`stopPropagation`：標題列整列綁著 `toggleZone`，不擋住就會「按了加組、分區收合」。
   //   ★只在**本來就有 post 欄群的分區**出現：沒有 post 的分區加一組沒有意義，
   //     而且會讓「這個分區有沒有 post」在畫面上變得看不出來。
-  const addPostBtn = posts.length
+  // ★★C-1267(2026-10-03):★唯讀 / 鎖定 / 待審 / 未分派 ⇒ ★★這一顆★也不畫。
+  //   ★依據(★規格書 0 位元 —— 條文早就在):`1_規格\M1_IE\10_SPEC` **8-4-12**【二】那張表
+  //     `viewer` 的【編輯 IE:★不可】＋ 同節【驗收】逐字
+  //     【★每個「不可」驗三層:★入口節點數 **0** / API 403-405-409 / 回頭查 DB 沒改】。
+  //   ★★病(`C-1267` 實得,★真畫面量到的,★不是紙上):`viewer` 在 `model 1`(★有鎖定版,
+  //     ★表格載得出來)的 `cutting` 分區★**看得到這一顆**(vis True · elementFromPoint
+  //     命中自己 True · rect [394,161]),★按得下去,★而按了★畫面沒變 · ★沒有任何 API ·
+  //     ★庫一列沒動 ⇒ ★一顆【看得到、按得下去、按了沒反應】的鈕
+  //     (★`C-961` 逐字【人看得到、按得下去、★按了畫面有變,四條全過才算過】的第三條不成立)。
+  //   ★★根因:同一檔 `_mDis`(合併)/ `_postDis`(刪組 ×)/ `_impDis`(匯入)★三處都掛
+  //     `(READONLY||LOCKED||PENDING||UNASSIGNED)`,★只有這一顆漏掛 ⇒ 與 `C-323` 那次
+  //     【合併鈕漏掛同一組條件】★同一個形狀(`D-42`:同一條規則多份表述,只做了一部分)。
+  //   ★★鎖定版上 `editor` 也不畫(★與 `_impDis` / `_postDis` 同口徑:鎖定版改不動,
+  //     ★畫一顆加組的鈕等於騙人);★未鎖定且已分派的 Model 上 `editor` ★照舊看得到。
+  const _addPostDis = (READONLY||LOCKED||PENDING||UNASSIGNED);
+  const addPostBtn = (posts.length && !_addPostDis)
     ? '<button type="button" class="btn-addpost" data-addpost="'+zi+'"'+
       ' title="'+esc(AtlasI18n.t('tip.addpost'))+'"'+
       ' onclick="event.stopPropagation();addPostOp(\''+esc(z.zone)+'\')"'+
