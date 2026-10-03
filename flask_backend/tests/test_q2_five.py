@@ -317,9 +317,16 @@ def main():
                 pg.click('button[type=submit]'); pg.wait_for_timeout(1400)
                 pg.goto(base + '/ie-edit?model_id=%d&eolr=60&segment=stitching' % MID,
                         wait_until='networkidle'); pg.wait_for_timeout(1200)
-                who = pg.locator('#who').inner_text()
+                # ★★C-1262(規格 `M1_IE\10_SPEC` **50-4**):錨從 `#who` 改成 `/api/me`。
+                #   ★理由:`50-4` 裁定【頁首不再顯示使用者名稱】⇒ `#who` 在本頁上已經不存在,
+                #   ★而這一條要證的是【現在這個 session 真的是唯讀帳號】—— ★權威本來就在 API,
+                #   ★`#who` 只是它的顯示層。★★沒有把這一條刪掉或放寬。
+                #   ★原行逐字:`who = pg.locator('#who').inner_text()`。
+                who = pg.evaluate("async()=>{const r=await fetch('/api/me');"
+                                  "const j=await r.json();"
+                                  "return (j.user&&j.user.display_name)||'';}")
                 ck('R9-5a 前提自證：畫面上真的是**唯讀帳號**在看（不是別人的 session）',
-                   '唯讀' in who, '#who 實得 %r' % who)
+                   '唯讀' in who, '/api/me display_name 實得 %r' % who)
                 inputs = pg.locator('input:not([type=hidden])')
                 n_in = inputs.count()
                 editable = 0

@@ -6,7 +6,18 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:#f4f6fb;color:#1a2744}
-.top{position:sticky;top:0;z-index:5;background:#1a2744;color:#fff;padding:10px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+/* ★★C-1262(規格 `M1_IE\10_SPEC` **50-1**):頁首★**不得被任何一層蓋住**。
+   ★刀前現量(站 5140 真畫面 · `editor` · 裁断頁 · 捲到底):`.top` 的 `z-index` **5**、
+     而 `.zt thead th` / `th.frz` / `th.actcol` / `tr.hdr1 th` 四者逐值 **6**
+     ⇒ ★欄頭蓋過頁首:頁首五顆鈐(`#btn-back`/`#ttl`/`#btn-save`/`#btn-submit-review`/`#langbox`)
+     `elementFromPoint` 命中自己 **0 之 5**、頁首帶五個代表點 **0/5**(命中的是 `th`/`th.num`)、
+     與頁首帶相交的 `th` **29** 顆 ⇒ ★★`C-961` 逐字【人看得到、按得下去】整條破。
+   ★**為何是 22**:`.tabs` 現得 **21**(`49-6`【②-a】),而第九則【〇】逐字
+     【由上到下固定為 ①頁首 ②頁籤列】⇒ 頁首要在頁籤之上 ⇒ 21 ＋ 1。
+   ★**為何不壓欄頭**:`th.frz` 的 **6** 是 `47-12`【凍結區】的實作(它要蓋過同一张表裏
+     其它 `th` 的 **5**)⇒ 動它會把凍結欄弄壞。★∴ 抬頁首,不壓欄頭。
+   ★★本行★**只改 `z-index` 那一個值**,其餘一個位元不動。 */
+.top{position:sticky;top:0;z-index:22;background:#1a2744;color:#fff;padding:10px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .top .ttl{font-size:15px;font-weight:700}
 .top .muted{color:#a9b6cf;font-size:12px}
 .btn{padding:5px 12px;border:1px solid #cbd5e6;background:#fff;color:#1a2744;border-radius:4px;cursor:pointer;font-size:12px}
@@ -174,6 +185,17 @@ table.zt{width:max-content;min-width:100%}
   background:#eef2fa;font-size:11px;cursor:pointer;white-space:nowrap;user-select:none;
   font-family:Consolas,monospace}
 .pbadge:hover{background:#dbe4f7}
+/* ★★C-1262(規格 `M1_IE\10_SPEC` **50-3**):往右拉時★組頭★**不得被凍結欄蓋住**。
+   ★刀前現量(`scrollLeft` **750**):`印线/画线` 組頭`rect.left` **243.5** < 凍結區右緘 **265.0**
+     ⇒ 被蓋 **22** px(**10.2%**),`elementFromPoint` 打它左 8 px ★命中 `th.frz.frz-2`。
+   ★**只黏徽章,不黏整顆 `th`**:組頭 `th` 的 `colspan` 是`POST_SUB.length` ⇒ 整顆黏住會讓它底下那三欄的欄名
+     與資料格★**錯開**,而★**錯位是安靜的**(同檔 `colspan` 契約那一段註解逐字寫著這一句)。
+   ★`--frz-w` ★**不寫死** —— `.frz-2` 是 `min-width:150px` 的彈性欄(實得 **173** px);
+     ★它由 `syncTopH()` ★逐表量出來寫進 `table.zt`,★形状逐字照同一支既有的
+     `--top-h` / `--tabs-h`(不自創);★`226px` 只是JS 還沒跑到那一刺的退路(76＋150)。
+   ★`sticky` 的 containing block 就是它自己那一顆 `th`⇒ ★【該組捲出去時徽章跟著走】
+     ★由結構保証,★不靠 JS 判。 */
+.zt thead tr.hdr1 th[data-ph1] .pbadge{position:sticky;left:var(--frz-w,226px)}
 .pbadge.on{background:#4a6cf7;color:#fff;border-color:#4a6cf7}
 /* ★「有值才顯示」：沒值時**不畫徽章**，只留一個極淡的佔位點，
    讓人看得出這一組沒走過（不是「有值但為零」）。 */
@@ -270,7 +292,13 @@ table.zt{width:max-content;min-width:100%}
           onclick="unlockModel()"></button>
   <!-- ★語言切換器（§六：三語 zh/en/vi，持久化 localStorage('ie_lang')） -->
   <span id="langbox"></span>
-  <span class="muted" id="who" data-c6="3"></span>
+  <!-- ★★C-1262(規格 `M1_IE\10_SPEC` **50-4**):頁首★**不再顯示使用者名稱**。
+       ★依據:中樞【第九則 · 定稿】【〇】逐字【頁首右邊仍有「S7編輯」字樣 → 拿掉】。
+       ★刀前現量(站 5140 · `editor` 真登入 · 四個頁籤):`#who` 的 `textContent` ★逐趣 `· S7編輯`。
+       ★★`49-2` 裁的是【把 `(<role>)` 那一段拿掉,只顯示 `display_name`】;★本刀再把 `display_name` ★也拿掉。
+       ★★母體★**只有本支**:`ie_list.html` / `models.html` / `review_queue.html` 三支★本刀 **0** 位元
+       （★第九則逐字點的是 `A03_editor_cutting_right_viewport.png` ＝ **IE 編輯頁**）。
+       ★★而 `test_q2_five.py` 那一條【前提自證】的錨★同一刀改成 `/api/me` —— ★沒有把判準刪掉。 -->
 </div>
 
 <div class="tabs" id="tabs"></div>
@@ -2536,6 +2564,16 @@ function syncTopH(){
   if(t) document.documentElement.style.setProperty('--top-h', t.offsetHeight+'px');
   const b=document.getElementById('tabs');
   if(b) document.documentElement.style.setProperty('--tabs-h', b.offsetHeight+'px');
+  // ★★C-1262(規格 `M1_IE\10_SPEC` **50-3**):`--frz-w` ＝ 該张表凍結區
+  //   (`序號` ＋ `名稱欄`)的★**實際**總宽。★走的是與上面兩行
+  //   ★**逐字同一條路**(量出來,不寫死)—— `.frz-2` 是 `min-width:150px`
+  //   的彈性欄(实得 **173** px),寫死會在欄名變長時整排錯位。
+  //   ★逐表各自寫(不寫在 `:root`):九张分區表的凍結區宽★不一樣。
+  document.querySelectorAll('table.zt').forEach(tb=>{
+    let w=0;
+    tb.querySelectorAll('thead tr.hdr2 th.frz').forEach(th=>{ w+=th.offsetWidth; });
+    if(w>0) tb.style.setProperty('--frz-w', w+'px');
+  });
 }
 window.addEventListener('resize', syncTopH);
 // ★★C-944(★規格 40-2 逐字):【畫面上所有數值一律顯示到小數第一位。
@@ -3131,7 +3169,10 @@ async function saveAll(){
   applyStaticText();
   try{
     const me=await api('/api/me');
-    $('who').textContent = me.user? ('· '+me.user.display_name):'';
+    // ★★C-1262(規格 `M1_IE\10_SPEC` **50-4**):上面那一行★**已拿掉** ——
+    //   原行逐字是 `$('who').textContent = me.user? ('· '+me.user.display_name):'';`
+    //   ★而 `#who` 那一個 `span` 也跟著拿掉(見頁首那一段註解)。
+    //   ★`me` 本身★**不動** —— 下面的角色判定還要用它。
     // ★J-11（Jim 2026-08-12 裁定）：**manager 一併唯讀**。
     //   裁的是「manager 不能改 IE 工序數字」——這一頁就是改工序數字的地方。
     //   原本只擋 read_only → manager 拿到完整編輯 UI，按了儲存才被後端 403，
