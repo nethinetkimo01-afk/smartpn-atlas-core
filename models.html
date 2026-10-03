@@ -83,7 +83,7 @@ async function loadAll(){
   try{
     const [me,mods,arts]=await Promise.all([
       api('/api/me').catch(()=>({})), api('/api/models'), api('/api/arts')]);
-    $('who').textContent = me.user? ('· '+me.user.display_name+'（'+me.user.role+'）') : '';
+    $('who').textContent = me.user? ('· '+me.user.display_name) : '';
     // ★C-903 / G-106:同一趟 /api/me 直接餵給 AtlasRoleUI ——
     //   render() 要【同步】讀得到角色,不然會先渲染一排寫入鈕再拿掉(閃一下)。
     AtlasRoleUI.setMe(me.user);

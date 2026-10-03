@@ -366,7 +366,7 @@
     'std.manual':            { zh: '手填', en: 'Manual entry', vi: 'Nhập tay' },
     'std.formula_allowance': { zh: '正常×(1+寬放)', en: 'Normal × (1 + allowance)',
                                vi: 'Thường × (1 + nới)' },
-    'std.unknown':           { zh: '？', en: '?', vi: '?' },
+    'std.unknown':           { zh: '待定', en: '?', vi: '?' },
     'zone.iesec':    { zh: '分區 IE 秒 ', en: 'Zone IE sec ', vi: 'Giây IE khu ' },
     'zone.subtotal': { zh: '　｜　分區小計 →', en: '  |  Zone subtotal →',
                        vi: '  |  Cộng khu →' },
@@ -449,9 +449,11 @@
                       vi: '⛔ <b>Bản này đã bị trả lại.</b>  Lý do: {r}  — sửa xong có thể gửi duyệt lại.' },
     'st.reject_noreason': { zh: '(對方沒有填原因)', en: '(no reason given)',
                             vi: '(không nêu lý do)' },
-    'st.nomodelid': { zh: '缺 model_id：本頁只能從列表雙擊某個 Model 進來（MP 只能按 Model 編輯）',
-                      en: 'Missing model_id: open this page by double-clicking a Model in the list (MP is edited per Model)',
-                      vi: 'Thiếu model_id: hãy mở trang này bằng cách bấm đúp vào một Model trong danh sách (MP chỉ sửa theo Model)' },
+    /* ★C-975(規格 10_SPEC 5-9-13-4 實例三 / 5-9-13-10 #4):第 7 類第 ③ 條【不得夾帶說明】
+       ⇒ 三語各去掉那一段括號夾註;★指名缺哪一項那一句一個字不改,16-4-a 仍然滿足。 */
+    'st.nomodelid': { zh: '缺 model_id：本頁只能從列表雙擊某個 Model 進來',
+                      en: 'Missing model_id: open this page by double-clicking a Model in the list',
+                      vi: 'Thiếu model_id: hãy mở trang này bằng cách bấm đúp vào một Model trong danh sách' },
 
     /* —— 後端錯誤句（隊列 5b：`database.py::IeInputError` 的代碼）——
        ★中文欄一律**與後端原句逐字相同**（同一件事只有一份權威表述，D-42）；
@@ -519,6 +521,9 @@
     /* ★★C-928(規格 8-4-8):★審核佇列【入口】。★舊頁 ie_interface.html L150 那一顆
        是寫死的中文,★而本尊 ie_list.html 走三語 ⇒ ★字放這裡,★不在 HTML 裡寫死。 */
     'list.reviewq':  { zh: '🗂 審核佇列', en: '🗂 Review queue', vi: '🗂 Hàng chờ duyệt' },
+    // ★★C-1031(規格 8-4-13):★【審核記錄】那一顆的字 —— ★三語一次給齊
+    //   (★庫裡記過:i18n 的 fail-loud 佔位會滿足【有字】判準 ⇒ 不得只給 zh)。
+    'list.reviewhist': { zh: '📜 審核記錄', en: '📜 Review history', vi: '📜 Lịch sử duyệt' },
     'list.col.mine': { zh: '我的', en: 'Mine', vi: 'Của tôi' },
     'list.col.shoe': { zh: '鞋名', en: 'Shoe', vi: 'Kiểu giày' },
     'list.col.model': { zh: 'Model', en: 'Model', vi: 'Model' },

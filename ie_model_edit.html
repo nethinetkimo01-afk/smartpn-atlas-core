@@ -15,7 +15,18 @@ body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:#f4f6fb;col
 .eolr-sw{display:flex;gap:0;border:1px solid #4a6cf7;border-radius:4px;overflow:hidden}
 .eolr-sw button{padding:5px 14px;border:none;background:#fff;color:#1a2744;cursor:pointer;font-size:12px}
 .eolr-sw button.on{background:#4a6cf7;color:#fff;font-weight:700}
-.tabs{display:flex;gap:4px;padding:10px 16px 0}
+/* ★★C-1250（規格 `M1_IE\10_SPEC` 47-13【一】條 1：頁籤列往下捲到底仍整顆落在視窗內、
+   且點它中心點命中它自己）—— ★Jim 2026-10-02 逐字【第2,我向下捲動,畫面變這樣】＋
+   中樞【第六則】【二】A 逐字【頁籤永遠完整可按】。
+   ★刀前現量（站 5140 真畫面 · 捲到底）：`#tabs` pos=static ⇒ box.y ＝ **-1056**、
+   四顆鈕 inview=False／hitself=False ★16 顆全不過 —— ★它整列直接捲出視窗，所以按不到。
+   ★∴ 頁籤列自己要 `sticky`，黏在頂欄（`--top-h`）下方。
+   ★`z-index:21` 的理由是機械的：要蓋過 `.zt thead th.frz` 的 **6** 與 `.offbar` 的 **20**，
+     否則「在視窗內」成立而「點得到自己」仍不成立（elementFromPoint 命中別人）。
+   ★底色 `#f4f6fb` ★逐字照抄同檔 `body{background:#f4f6fb}`（不自創顏色）—— 不給底色的話
+     表格會從頁籤的縫裡透出來。 */
+.tabs{display:flex;gap:4px;padding:10px 16px 0;position:sticky;top:var(--top-h);
+  z-index:21;background:#f4f6fb}
 .tabs button{padding:6px 16px;border:1px solid #d6ddea;border-bottom:none;background:#e8edf7;
   border-radius:5px 5px 0 0;cursor:pointer;font-size:13px}
 .tabs button.on{background:#fff;font-weight:700;color:#1a2744}
@@ -57,7 +68,10 @@ td.mp-cell{background:#ececec;color:#555;text-align:right;font-family:Consolas,m
      post 欄群（預設收合成徽章，點開才出三欄，只有它橫捲）。
    ★判準（§七之一）：**post 七組時主計算區不橫捲看得完**。
      ∴ 凍結區 40+名稱 ＋ 主計算區（數值欄一律 72px）必須塞得進一個螢幕。 */
-:root{--top-h:46px}
+/* ★★C-1250(規格 `M1_IE\10_SPEC` 47-13;條文 47-13【一】那兩條)：`--tabs-h` ＝ 頁籤列的
+   **實際**高度。★形狀逐字照同一行既有的 `--top-h`（不自創）；★預設值 40px 是現量出來的
+   （站 5140 真畫面 `#tabs` box.h ＝ 40），★而真值由 `syncTopH()` 每次量出來覆寫。 */
+:root{--top-h:46px;--tabs-h:40px}
 /* ★★分區表各自一個捲動容器（橫向給 post 欄群、縱向給長分區）。
    **表頭固定在這個容器內、不是固定在視窗**：先前用視窗層級 sticky，
    多張分區表堆疊時後一張的表頭會**壓在前一張的資料列上面** ——
@@ -89,6 +103,21 @@ table.zt{width:max-content;min-width:100%}
 .zt .frz-1{left:0;width:76px;min-width:76px;max-width:76px;text-align:right;font-family:Consolas,monospace;color:#8a97b3}
 .zt .frz-2{left:76px;min-width:150px}
 .zt .rowact{display:inline-flex;gap:1px;margin-left:3px;vertical-align:middle}
+/* ★★C-1251(10_SPEC 47-14):【該列最右邊】那一欄。★寬度**寫死** ——
+   不給寬度會讓表格把餘寬分給它,★而【數值欄等寬】那一條(47-10 / C-1117)會跳不合。 */
+.zt .actcol{width:44px;min-width:44px;text-align:center;padding:0 2px}
+/* ★★C-1251(10_SPEC 47-14【五】):那一欄★【固定在右邊】—— ★與 47-12 那兩條
+   【序號、部件固定在左邊】是★同一個機制、方向相反。
+   ★依據是★現量:31 欄那兩張表★不橫捲時那一欄 box x=2298.4 > 視窗寬 1600
+     ⇒ ★38 顆鈕裡 26 顆【看不到】⇒ ★違反 C-961 逐字【人看得到、按得下去】。
+   ★形狀★逐字照抄同檔 `.zt th.frz,.zt td.frz`(position/z-index/background)
+     與 `.zt thead th.frz`(z-index:6 · #1C1C1E · 白字)那兩行,★不自創。
+   ★★而上面 C-1113 那一段註解的最後兩句(【仍住在序號欄裡面、不另開一欄】)
+     ★★已被本刀★取代 ⇒ ★據實記著(★原文★一個字不刪)。*/
+.zt th.actcol,.zt td.actcol{position:sticky;right:0;z-index:2;background:#fff}
+.zt thead th.actcol{z-index:6;background:#1C1C1E;color:#fff}
+/* 固定欄左緣給一條線,讓人看得出「這一欄不會動」—— 方向照 `.zt .frz-2` 那一行反過來 */
+.zt .actcol{box-shadow:-2px 0 0 -1px #cbd5e6}
 .zt .btn-ins,.zt .btn-del{background:transparent;border:none;cursor:pointer;padding:0 2px;
   border-radius:3px;line-height:1}
 .zt .btn-ins{font-size:12px;color:#1a2744}
@@ -117,25 +146,12 @@ table.zt{width:max-content;min-width:100%}
    使用者會覺得「這一格點不動」而完全看不出原因。Playwright 的實得訊息逐字是
    `<th class="flex frz frz-2">部件名稱</th> from <thead> subtree intercepts pointer events`）。
    ∴ 給資料列一個捲動邊界，讓瀏覽器把它捲到固定表頭**下面**而不是後面。 */
-.zt tbody tr,.zt tbody td,.zt tbody :is(input,select){scroll-margin-top:calc(var(--top-h) + 74px)}
+/* ★★C-1250（規格 47-13【一】條 2）：上面那條捲動邊界原本只扣頂欄高 ＋ 74px，
+   ★頁籤列現在也固定住了 ⇒ 不把它算進去，Tab 跳格時那一格會被**頁籤列**蓋住
+   （而「被蓋住」是安靜的：使用者只覺得這一格點不動）。★只在原式裡多加一項，其餘不動。 */
+.zt tbody tr,.zt tbody td,.zt tbody :is(input,select){scroll-margin-top:calc(var(--top-h) + var(--tabs-h) + 74px)}
 /* 欄寬（§三之三 F-026）：數值欄一律 72px、名稱欄彈性、機器名稱 140px */
 .zt th.num,.zt td.num{width:72px;min-width:72px;max-width:72px}
-/* ★★C-1178（規格 `M1_IE\10_SPEC` 47-11；條文 47-2 條 6 第三句【整列一屏看完，不得橫向捲動】
-   ＋ 47-3 ⑨【裁斷機 post 18 欄分兩塊放同一分區，不橫捲】）。
-   ★下刀前真畫面實得（`_c1178_liang_before.json`，站 5140，1600×1000）：
-     全庫 23 張分區表裡**只有 1 張**橫捲 —— 裁斷機那一張 2274px / 容器 1568px ⇒ 橫捲 706px。
-     前 12 欄已占 977px ⇒ post 18 欄每欄只剩 32.8px，而數字欄現值 72px（C-1117）
-     ⇒ **條文第一句「收窄到一屏放得下」做不到** ⇒ 走第二句【分兩塊】。
-   ★第一塊仍輸出 30 個 `hdr2 th`（欄數契約一格不動），post 那 18 個是**佔位格**。
-   ★★`!important` 不是裝飾：`applyPostVis()` 展開時會把 `style.display` 寫成 ''，
-     沒有它第一塊那 18 欄會**跟著回來**，而回來就又橫捲了（且是安靜的）。 */
-.zt th.phold{display:none!important}
-/* 第二塊的兩層表頭 sticky 位移：照 `.zt thead tr.hdr1 + tr.hdr2 th` 那一條，不另訂數字 */
-.zt thead tr.hdr1p + tr.hdr2p th{top:26px}
-/* 兩塊之間留白（47-2 條 7）；`min-width:0` 蓋掉 `table.zt` 的 `min-width:100%` ——
-   不蓋的話第二塊會被撐到 1568，那 196px 的餘寬會平均分給 18 個數字欄（實得 72→83），
-   而 47-2 條 6a【數字欄等寬】那把尺是**跨表**數「數字欄有幾種寬」的。 */
-table.zt.ztp{margin-top:6px;min-width:0}
 .zt th.mcn,.zt td.mcn{width:140px;min-width:140px}
 .zt th.flex,.zt td.flex{min-width:150px}
 .zt input.num-in{width:100%;text-align:right;font-family:Consolas,monospace;font-size:11px}
@@ -169,7 +185,10 @@ table.zt.ztp{margin-top:6px;min-width:0}
 .skel{height:13px;border-radius:3px;background:linear-gradient(90deg,#eef1f7,#e2e8f3,#eef1f7);
   background-size:200% 100%;animation:sk 1.1s linear infinite;margin:7px 0}
 @keyframes sk{0%{background-position:200% 0}100%{background-position:0 0}}
-.offbar{position:sticky;top:var(--top-h);z-index:20;margin:0;padding:7px 12px;background:#7a3b12;
+/* ★★C-1250（規格 47-13【一】條 2：頁籤列不得被任何一層蓋住）：離線條原本黏在 `--top-h`，
+   ★而頁籤列現在也黏在 `--top-h` ⇒ 兩層會疊在同一條線上（離線時頁籤被蓋住一半）。
+   ★∴ 離線條往下讓一格，黏在頁籤列下方。★只動 `top` 這一個值，其餘一個位元不動。 */
+.offbar{position:sticky;top:calc(var(--top-h) + var(--tabs-h));z-index:20;margin:0;padding:7px 12px;background:#7a3b12;
   color:#fff;font-size:12px;display:none;align-items:center;gap:12px}
 .offbar.on{display:flex}
 /* 必填未填：**指名那一格**，紅框 + 訊息（§五）
@@ -412,6 +431,13 @@ function renderTabs(){
 function applyStaticText(){
   const set=(id,txt)=>{ const e=$(id); if(e) e.textContent=txt; };
   set('btn-back',  AtlasI18n.t('btn.back'));
+  // ★★C-1252(規格 `47-15` 條 2):★被嵌在殼(`app_shell.html`)的 `<iframe>` 裡時,
+  //   ★自己那一顆返回鈕★**不顯示** —— ★殼自己已經有一顆「← 返回 IE 表」,
+  //   ★兩顆一起出現就是 Jim 2026-10-02 逐字【返回鈕兩顆 → 一顆】。
+  //   ★★沒被嵌時(★直接打 `/ie-edit`)★照舊顯示 —— ★否則那一層★一顆返回鈕也沒有。
+  //   ★撺在這裡(而不是開場跑一次)的理由:★切語言會重跑 `applyStaticText()` ⇒ ★每次重設。
+  { const bb=$('btn-back');
+    if(bb) bb.style.display = (window.parent !== window) ? 'none' : ''; }
   set('btn-save',  AtlasI18n.t('btn.save'));
   // ★★C-928(規格 8-2-a):★這一行原本★不存在 —— `btn-save-as` 的 innerHTML 在 L194
   //   就是空的,★而這一支逐顆補字時★獨獨漏了它 ⇒ ★畫面上是【一顆空白的鈕】,
@@ -510,7 +536,12 @@ async function load(){
       //     設備種類欄就沒有外語副名可顯示，這件事在畫面上是看得出來的。
       loadMachineTypes()]);
     const m=(mods.models||[]).find(x=>x.id===MODEL_ID)||{};
-    $('ttl').textContent = (m.display_name||'?')+' · '+(m.model_key||'?');
+    // ★★C-1252(規格 `47-15` 條 1):★`#ttl` ★**只放型體名稱** ——
+    //   ★原本是 `display_name + ' · ' + model_key`,★而 `display_name` 本身就常以代號起頭
+    //   (★實得逐字 `C879 逐格比對標準測試資料 · C879-STD`)⇒ ★同一格裡代號串出現兩次。
+    //   ★Jim 2026-10-02 逐字【型體代號出現兩次 → 一次】。
+    //   ★`document.title` ★**沒改** —— ★它不在畫面上(★走殼時是 `<iframe>` 的 title)。
+    $('ttl').textContent = (m.display_name||'?');
     document.title = 'IE 表編輯 · '+(m.model_key||'');
     SHEET=sheet;
     // ★★C-057：分派狀態由後端說了算。缺鍵時（舊後端）維持 false ＝ 可編輯，
@@ -669,6 +700,21 @@ function applyReviewUi(){
   if(ROLE_READY && !CAN_SAVEAS){
     const sa3_ = $('btn-save-as');
     if(sa3_) sa3_.remove();
+  }
+  // ★★C-1233（規格 10_SPEC 8-4-23 驗收 ⑤ ㈡）：【存檔】那一顆的**第二個施加點**。
+  //   ★★判準只有一個（`READONLY`）—— 這裡與 `applyReadonly()` 那一處是**同一個判準**的
+  //     兩個施加點，★不是兩份判準（★那一顆鈕有**兩條重繪路徑**）。
+  //   ★★為什麼非要兩處（★真畫面實測，非紙上 —— C-1233 的量表當場咬到）：
+  //     `viewer` 打開【沒有鎖定版】的那一顆時 `GET /api/model/<id>/ie` **403**
+  //     （8-2：他只看得到鎖定版）⇒ `load()` 走 catch ⇒ `renderGrid()` **沒有第二次**
+  //     ⇒ `applyReadonly()` 再也沒跑到 ⇒ 他的【存檔】節點數是 **1**。
+  //     ★實得：`viewer` / `model_id=4` ⇒ 存檔 **1**、另存 0、送審 0
+  //     （另存與送審是 0，正因為 C-1038 / C-1034 已經各自加過第二個施加點）。
+  //   ★∴【只放一處】＝【賭時序】，而時序在 viewer 身上不成立。★與 C-1035／C-1038 同一型。
+  //   ★`.remove()` 冪等＋`if(sv3_)` 護著 ⇒ 重跑不炸；ROLE_READY 未成立時**不動**。
+  if(ROLE_READY && READONLY){
+    const sv3_ = $('btn-save');
+    if(sv3_) sv3_.remove();
   }
   // ★05 部五節 A6 鎖定／解鎖：**manager 專屬**（＋admin），與上面兩顆**角色集相反**。
   //   ★兩顆互換：鎖著只出現「解鎖」，沒鎖只出現「設為鎖定版」——
@@ -865,6 +911,7 @@ const COL_META = {
 const POST_SUB = ['std', 'ops', 'act'];          // 每組 post 的子欄：標時／理論人數／實際人數
 const POST_PREFIX = {std:'ps-', ops:'po-', act:'pa-'};
 const SEQ_COL_COUNT = 1;                          // 表頭最左的 `#` 欄（不是資料欄，見 F-158/紅向②）
+const ACT_COL_COUNT = 1;                          // ★C-1251:【該列最右邊】那一欄(插/× 兩顆鈕;10_SPEC 47-14)
 const ZONE_TAIL_MP = ['zone-th', 'zone-ac'];      // 區段標題列尾端的 MP 格（理論／實際）
 // ★★C-894（10_SPEC 第 33 部）：**欄位 class ＝ 第一個 class token**，不是整串 `className`。
 //   執行期會有**狀態 class** 被加在後面（現行只有 `bad` ＝ 必填未填／格式錯的紅框），
@@ -1079,13 +1126,8 @@ function togglePost(z,k){
 //   有它的理由：裁斷機七組時，要逐顆點七次才填得完一列 —— 那不是「可收合」是「難用」。
 //   ★這**不違反**「預設收合」：預設仍是收合，這只是一個明確的開關。
 function expandAllPosts(z, on){
-  // ★★C-1178（規格 47-11）：一個分區現在有【兩塊】（post 欄群在第二塊 `table.zt.ztp`）——
-  //   只抓第一張表 ⇒ 展開／收合對第二塊完全沒作用，而【按了畫面沒變】是安靜的。
-  //   ★用一個 `tb` 的**替身**（那幾張表的聯集）取代原本那一張：★以下每一行都不動。
-  const _tbs=[...document.querySelectorAll('table.zt[data-zone="'+cssq(z)+'"]')];
-  if(!_tbs.length) return 0;
-  const tb={querySelectorAll:s=>_tbs.reduce((a,t)=>a.concat([...t.querySelectorAll(s)]),[]),
-            querySelector:s=>{for(const t of _tbs){const e=t.querySelector(s); if(e) return e;} return null;}};
+  const tb=document.querySelector('table.zt[data-zone="'+cssq(z)+'"]');
+  if(!tb) return 0;
   const keys=[...tb.querySelectorAll('th[data-ph1]')].map(e=>e.getAttribute('data-ph1'));
   const want = (on===undefined)? !keys.every(k=>postOpen(z,k)) : !!on;
   POST_OPEN[z]=POST_OPEN[z]||{};
@@ -1096,13 +1138,8 @@ function expandAllPosts(z, on){
 }
 function applyPostVis(z,k){
   const on=postOpen(z,k);
-  // ★★C-1178（規格 47-11）：一個分區現在有【兩塊】（post 欄群在第二塊 `table.zt.ztp`）——
-  //   只抓第一張表 ⇒ 展開／收合對第二塊完全沒作用，而【按了畫面沒變】是安靜的。
-  //   ★用一個 `tb` 的**替身**（那幾張表的聯集）取代原本那一張：★以下每一行都不動。
-  const _tbs=[...document.querySelectorAll('table.zt[data-zone="'+cssq(z)+'"]')];
-  if(!_tbs.length) return;
-  const tb={querySelectorAll:s=>_tbs.reduce((a,t)=>a.concat([...t.querySelectorAll(s)]),[]),
-            querySelector:s=>{for(const t of _tbs){const e=t.querySelector(s); if(e) return e;} return null;}};
+  const tb=document.querySelector('table.zt[data-zone="'+cssq(z)+'"]');
+  if(!tb) return;
   // 徽章欄（收合時顯示）／三欄（展開時顯示）
   // ★收合時：第一欄改顯示徽章、另外兩欄隱藏 —— **每組永遠恰好三欄**。
   //   ★★不可以多出一個「佔位欄」：全庫的欄數判準是 `thead tr.hdr2 th` 的數目
@@ -1114,12 +1151,10 @@ function applyPostVis(z,k){
   tb.querySelectorAll('[data-pv="'+cssq(k)+'"]').forEach(e=>{ e.style.display = on?'':'none'; });
   tb.querySelectorAll('td[data-pc="'+cssq(k)+'"],th[data-pc="'+cssq(k)+'"]')
     .forEach(e=>e.classList.toggle('pbc', !on));
-  // ★★C-1178：兩塊各有一個 `th[data-ph1]`（第一塊是佔位格、第二塊是徽章格）——
-  //   只補第一個 ⇒ 第二塊的 colspan 沒人顧，而攤平錯位是安靜的。
-  const h1=tb.querySelectorAll('th[data-ph1="'+cssq(k)+'"]');
+  const h1=tb.querySelector('th[data-ph1="'+cssq(k)+'"]');
   // ★colspan **恆為 3**（含隱藏的兩欄）：隱藏欄寬度為 0，收合時視覺上仍只蓋住徽章那一格，
   //   但「第一層攤平後與第二層逐欄對齊」這件事**結構上永遠成立**（攤平錯位是安靜的）。
-  h1.forEach(e=>e.setAttribute('colspan','3'));
+  if(h1) h1.setAttribute('colspan','3');
   tb.querySelectorAll('.pbadge[data-bk="'+cssq(k)+'"]').forEach(e=>e.classList.toggle('on',on));
 }
 // ★I-UI §三之三：數值欄一律 72px（值域 0-100 的欄不拉寬），名稱欄彈性、機器名稱 140px。
@@ -1133,61 +1168,6 @@ function colCls(c){
   if(c==='machine') return 'mcn';
   if(NAME_COLS.includes(c)) return 'flex';
   return '';
-}
-// ══ ★★C-1178（規格 `M1_IE\10_SPEC` 47-11；條文 47-2 條 6 第三句 ＋ 47-3）══════════
-//   ★post 那 18 欄現在畫在【第二塊】（`table.zt.ztp`，同一個 `.ztwrap` ＝ 同一分區）。
-//   ★★這一段的碼**一個字都沒改** —— 只是從 `rowHtml()` 裡**原文整段搬出來**，
-//     讓第一塊（主欄）與第二塊（post 欄）吃**同一份實作**（D-42：同一件事不留第二份表述；
-//     抄第二份的後果是其中一份先腐爛，而腐爛是安靜的）。
-//   ★為什麼要分兩塊（不是「版面好看」）：47-2 條 6 逐字【整列一屏看完，不得橫向捲動】，
-//     而站 5140 真畫面實得（`_c1178_liang_before.json`，1600×1000）裁斷機那一張
-//     表寬 2274 / 容器 1568 ⇒ **橫捲 706**；前 12 欄已占 977 ⇒ post 18 欄每欄只剩 32.8px，
-//     而數字欄現值 72px（C-1117）⇒ **條文第一句「收窄到一屏放得下」做不到** ⇒ 走第二句。
-function postCellsHtml(z, r, posts, s){
-  let h='';
-  // ★裁斷橫向多工序欄群：每工序 標時(黃底手填) + 理論人數(灰底鎖死)
-  // ★M032（錯一 class-1）：每個 post 工序**三欄** —— 標時(黃底手填) + 理論人數(灰底鎖死)
-  //   + **實際人數(黃底可填，placeholder「人工判斷」)**。
-  //   先前只有前兩欄 → 分區/段的實際人數結構上漏掉整個橫向工序群，
-  //   而裁斷段 225.6 秒裡有 180 秒在 post 欄群（F-047），F-052 的 ART 段 MP 跟著錯。
-  //   實際人數是**人工可調欄**（F-004 第三類／F-006「人數合併無固定規則，是人工判斷」），
-  //   不是衍生欄，所以走 srcInput（黃底）而不是 derInput。
-  //   ★★I-UI §三之二：**預設收合成一個徽章**（工序名 + 標時），**有值才顯示**；
-  //     點徽章才展開該組的三欄。收合／展開只切 `display`，三欄一直在 DOM 裡 ——
-  //     這樣使用者還沒存的輸入值**不會因為收合而消失**（重繪才會沖掉）。
-  posts.forEach(p=>{
-    const on=postOpen(z,p.key);
-    const sv=r[p.key+'_std'];
-    const has=(sv!==null&&sv!==undefined&&String(sv).trim()!=='');
-    const badge = has
-      ? '<span class="pbadge'+(on?' on':'')+'" data-bk="'+esc(p.key)+'" title="'+
-        esc(AtlasI18n.t('tip.badge'))+'"'+
-        ' onclick="togglePost(\''+esc(z)+'\',\''+esc(p.key)+'\')">'+postLabelHtml(p)+' '+
-        fmt(sv)+'</span>'
-      : '<span class="pnone" title="'+esc(AtlasI18n.t('tip.nopost'))+'"'+
-        ' onclick="togglePost(\''+esc(z)+'\',\''+esc(p.key)+'\')">·</span>';
-    // ★★每組**恰好三欄**（欄數契約不變）：第一欄在收合時放徽章、展開時放標時輸入格。
-    h+='<td class="num'+(on?'':' pbc')+'" data-pc="'+esc(p.key)+'">'
-         +'<span data-pb="'+esc(p.key)+'"'+(on?' style="display:none"':'')+'>'+badge+'</span>'
-         +'<span data-pi="'+esc(p.key)+'"'+(on?'':' style="display:none"')+'>'
-         +srcInput('ps-'+p.key, z, s, sv, postLabel(p))+'</span></td>'+
-       '<td class="mp-cell num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+'>'
-         +derInput('po-'+p.key, z, s, r[p.key+'_ops'],
-          AtlasI18n.t('tip.post_theory',{p:postLabel(p)}))+'</td>'+
-       '<td class="num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+'>'
-         +srcInput('pa-'+p.key, z, s, r[p.key+'_act'], AtlasI18n.t('ph.manual_judge'))+'</td>';
-  });
-  return h;
-}
-// ★★C-1178：【第二塊】的資料列 ＝ 序號（只讀，不帶插／×／合併選取 —— 同一個入口不開第二個，
-//   F-015 一功能一入口）＋ post 18 欄。`data-zone`／`data-seq` 與第一塊**相同**，
-//   多一個 `data-rowpart="post"` 讓【以列為單位計數】的地方認得出它（見 `_rowParts`）。
-function rowPostHtml(z, r, posts, isNew){
-  const s=r.seq;
-  return '<tr data-zone="'+esc(z)+'" data-seq="'+s+'" data-rowpart="post"'+
-         (isNew?' data-newrow="1"':'')+'>'+
-         '<td class="muted frz frz-1">'+s+'</td>'+
-         postCellsHtml(z,r,posts,s)+'</tr>';
 }
 function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
   const s=r.seq;
@@ -1219,7 +1199,7 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
         ' data-mergesel="'+esc(selK)+'"'+
         ' onclick="if(!event.target.closest(\'button\'))toggleMergeSel(\''+esc(z)+'\','+s+')"'+
         ' style="cursor:pointer'+(selOn?';background:#fde68a;font-weight:700':'')+'"'+
-        ' title="'+esc(AtlasI18n.t('tip.mergesel'))+'">'+s+act+'</td>';
+        ' title="'+esc(AtlasI18n.t('tip.mergesel'))+'">'+s+'</td>';
   cols.forEach(c=>{
     let m=COL_META[c]; if(!m) return;
     // ★三套算法各走各的（Jim 令）：標時在「手填分區」是**源頭欄（黃底可填）**，
@@ -1390,9 +1370,43 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
                : srcInput(cls, z, s, v, phEff, txt, extra, degraded))+_mb+below+'</td>';
     }
   });
-  // ★★C-1178（規格 47-11）：post 那 18 欄**不再接在這一列後面** —— 它們在【第二塊】
-  //   （`rowPostHtml()`／`postCellsHtml()`）。★第一塊的 `hdr2` 仍輸出 30 個 `th`
-  //   （post 那 18 個是 `phold` 佔位格）⇒ **欄數契約一格都沒動**。
+  // ★裁斷橫向多工序欄群：每工序 標時(黃底手填) + 理論人數(灰底鎖死)
+  // ★M032（錯一 class-1）：每個 post 工序**三欄** —— 標時(黃底手填) + 理論人數(灰底鎖死)
+  //   + **實際人數(黃底可填，placeholder「人工判斷」)**。
+  //   先前只有前兩欄 → 分區/段的實際人數結構上漏掉整個橫向工序群，
+  //   而裁斷段 225.6 秒裡有 180 秒在 post 欄群（F-047），F-052 的 ART 段 MP 跟著錯。
+  //   實際人數是**人工可調欄**（F-004 第三類／F-006「人數合併無固定規則，是人工判斷」），
+  //   不是衍生欄，所以走 srcInput（黃底）而不是 derInput。
+  //   ★★I-UI §三之二：**預設收合成一個徽章**（工序名 + 標時），**有值才顯示**；
+  //     點徽章才展開該組的三欄。收合／展開只切 `display`，三欄一直在 DOM 裡 ——
+  //     這樣使用者還沒存的輸入值**不會因為收合而消失**（重繪才會沖掉）。
+  posts.forEach(p=>{
+    const on=postOpen(z,p.key);
+    const sv=r[p.key+'_std'];
+    const has=(sv!==null&&sv!==undefined&&String(sv).trim()!=='');
+    const badge = has
+      ? '<span class="pbadge'+(on?' on':'')+'" data-bk="'+esc(p.key)+'" title="'+
+        esc(AtlasI18n.t('tip.badge'))+'"'+
+        ' onclick="togglePost(\''+esc(z)+'\',\''+esc(p.key)+'\')">'+postLabelHtml(p)+' '+
+        fmt(sv)+'</span>'
+      : '<span class="pnone" title="'+esc(AtlasI18n.t('tip.nopost'))+'"'+
+        ' onclick="togglePost(\''+esc(z)+'\',\''+esc(p.key)+'\')">·</span>';
+    // ★★每組**恰好三欄**（欄數契約不變）：第一欄在收合時放徽章、展開時放標時輸入格。
+    h+='<td class="num'+(on?'':' pbc')+'" data-pc="'+esc(p.key)+'">'
+         +'<span data-pb="'+esc(p.key)+'"'+(on?' style="display:none"':'')+'>'+badge+'</span>'
+         +'<span data-pi="'+esc(p.key)+'"'+(on?'':' style="display:none"')+'>'
+         +srcInput('ps-'+p.key, z, s, sv, postLabel(p))+'</span></td>'+
+       '<td class="mp-cell num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+'>'
+         +derInput('po-'+p.key, z, s, r[p.key+'_ops'],
+          AtlasI18n.t('tip.post_theory',{p:postLabel(p)}))+'</td>'+
+       '<td class="num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+'>'
+         +srcInput('pa-'+p.key, z, s, r[p.key+'_act'], AtlasI18n.t('ph.manual_judge'))+'</td>';
+  });
+  // ★★C-1251(Jim 2026-10-02【二】B / 10_SPEC 47-14):★序號格只放數字,
+  //   ★那兩顆鈕移到【該列最右邊】那一欄。★常駐空白新增列 act='' ⇒ ★那一格是**空殼**
+  //   (A4-11 照舊:空白新增列不給這兩顆鈕),★而格數仍然一致 ——
+  //   ★欄數契約(每一列 td 數 == thead tr.hdr2 th 數,C-007b ②)★兩邊同步。
+  h+='<td class="actcol">'+act+'</td>';
   return h+'</tr>';
 }
 // ★F-026-2：分區＝**區段標題列**，該列右側直接顯示分區小計（理論人數／實際人數），
@@ -1414,7 +1428,7 @@ function zoneTable(z){
   //   ★`材料類別` 仍**不是**凍結欄（照舊會捲出去），既有 L-2d 前提自證不變。
   const cols=[...cols0.filter(c=>NAME_COLS.includes(c)),
               ...cols0.filter(c=>!NAME_COLS.includes(c))];
-  const total=SEQ_COL_COUNT+cols.length+posts.length*POST_SUB.length;
+  const total=SEQ_COL_COUNT+cols.length+posts.length*POST_SUB.length+ACT_COL_COUNT;
   const zi=esc(z.zone);
   // ★★分區名（§六「分區名」）：`data-zone*` 屬性一律維持**原始中文鍵**（選擇器、
   //   payload、後端比對全靠它）；**只有顯示文字**換語言。
@@ -1544,11 +1558,14 @@ function zoneTable(z){
        (nameCol? '<th class="frz frz-2"></th>' : '')+
        (mainN>0? '<th colspan="'+mainN+'"></th>':'');
     posts.forEach(p=>{
-      // ★★C-1178：第一塊★只留【佔位格】—— colspan 契約逐格照舊
-      //   （`hdr1` colspan 總和 == `hdr2` th 數），★而佔位格 `display:none!important`
-      //   ⇒ **數得到、不佔寬**。徽章（可點的那顆）在第二塊的 `hdr1p`，不留第二顆。
-      h+='<th class="phold" data-ph1="'+esc(p.key)+'" colspan="'+POST_SUB.length+'"></th>';
+      const on=postOpen(z.zone,p.key);
+      h+='<th data-ph1="'+esc(p.key)+'" colspan="'+POST_SUB.length+'"'+
+         ' title="'+esc(AtlasI18n.t('tip.badge'))+'">'+
+         '<span class="pbadge'+(on?' on':'')+'" data-bk="'+esc(p.key)+'"'+
+         ' onclick="togglePost(\''+esc(z.zone)+'\',\''+esc(p.key)+'\')">'+postLabelHtml(p)+
+         '</span></th>';
     });
+    h+='<th class="actcol"></th>';   // ★C-1251:最右邊那一欄的第一層 —— ★留**空殼**(同檔標籤儲存格的形狀),★第一層攤平後的格數跟著 ＋1
     h+='</tr>';
   }
   // ★寬度不再寫在這裡：`.zt .frz-1` 已經定死 76px（含 A4 的兩顆鈕）。
@@ -1566,13 +1583,14 @@ function zoneTable(z){
   //   ★每組**恰好三欄**：第一欄的表頭永遠在（收合時它就是徽章欄的表頭），
   //     另外兩欄隨展開狀態顯示／隱藏。**欄數契約（thead tr.hdr2 th 的數目）因此不變。**
   posts.forEach(p=>{
-    // ★★C-1178：第一塊★只留【佔位格】—— 欄數契約（`thead tr.hdr2 th` 的數目）一格不動；
-    //   `data-pc`／`data-pv` 兩個屬性★照舊留著（有人的判準在數它），
-    //   ★而 `applyPostVis()` 展開時會把 `style.display` 寫成 '' ⇒ CSS 那一條用 `!important`。
-    h+='<th class="num phold" data-pc="'+esc(p.key)+'"></th>'+
-       '<th class="num phold" data-pv="'+esc(p.key)+'"></th>'+
-       '<th class="num phold" data-pv="'+esc(p.key)+'"></th>';
+    const on=postOpen(z.zone,p.key);
+    h+='<th class="num'+(on?'':' pbc')+'" data-pc="'+esc(p.key)+'">'+
+       '<span style="font-weight:400;color:#889">'+esc(AtlasI18n.t('col.post_std'))+'</span></th>'+
+       ['col.theory_operators','col.actual_operators'].map(k=>
+         '<th class="num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+
+         '><span style="font-weight:400;color:#889">'+esc(AtlasI18n.t(k))+'</span></th>').join('');
   });
+  h+='<th class="actcol"></th>';   // ★C-1251:最右邊那一欄的第二層 —— ★留**空殼**(畫面不得有系統沒有的字)
   h+='</tr></thead><tbody>';
   // ★D-F047-03：空分區**不得憑空補一列假的「既有列」**。
   //   舊碼 `z.rows.length? z.rows : [{seq:1}]` 會在沒有資料的分區畫出一列 isNew=false 的列，
@@ -1595,53 +1613,16 @@ function zoneTable(z){
   // ★F-073：空白新增列不再預帶生産目標（該欄已整個移出 IE 表）。
   h+=rowHtml(z.zone,{seq:nx},cols,posts,z.std_source,true);
   h+='</tbody></table>';
-  // ══ ★★C-1178（規格 47-11；條文 47-2 條 6 第三句 ＋ 47-2【二】＋ 47-3 ⑨）══════════
-  //   ★【第二塊】＝ 序號 ＋ post 18 欄。★**仍在同一個 `.ztwrap` 裡** ⇒ 條文逐字
-  //     【仍在同一分區裡】；兩塊之間留白 6px（條 7【留白】）。
-  //   ★兩層表頭用 `hdr1p`／`hdr2p`（**不是** `hdr1`／`hdr2`）：欄數契約數的是
-  //     `thead tr.hdr2 th`，第二塊借用那個 class 會讓那個數安靜地從 30 變 48。
-  //   ★表頭與資料格的產生器**與第一塊同一份**（上面切出來的原文 ＋ `postCellsHtml`）。
-  if(posts.length){
-    h+='<table class="zt ztp" data-zone="'+zi+'" data-part="post"><thead>'+
-       '<tr class="hdr1p"><th class="frz frz-1"></th>';
-    posts.forEach(p=>{
-      const on=postOpen(z.zone,p.key);
-      h+='<th data-ph1="'+esc(p.key)+'" colspan="'+POST_SUB.length+'"'+
-         ' title="'+esc(AtlasI18n.t('tip.badge'))+'">'+
-         '<span class="pbadge'+(on?' on':'')+'" data-bk="'+esc(p.key)+'"'+
-         ' onclick="togglePost(\''+esc(z.zone)+'\',\''+esc(p.key)+'\')">'+postLabelHtml(p)+
-         '</span></th>';
-    });
-    h+='</tr><tr class="hdr2p"><th class="frz frz-1">'+
-       esc(AtlasI18n.t('col.seq'))+'</th>';
-  posts.forEach(p=>{
-    const on=postOpen(z.zone,p.key);
-    h+='<th class="num'+(on?'':' pbc')+'" data-pc="'+esc(p.key)+'">'+
-       '<span style="font-weight:400;color:#889">'+esc(AtlasI18n.t('col.post_std'))+'</span></th>'+
-       ['col.theory_operators','col.actual_operators'].map(k=>
-         '<th class="num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+
-         '><span style="font-weight:400;color:#889">'+esc(AtlasI18n.t(k))+'</span></th>').join('');
-  });
-    h+='</tr></thead><tbody>';
-    rows.forEach(r=>{ h+=rowPostHtml(z.zone,r,posts); });
-    h+=rowPostHtml(z.zone,{seq:nx},posts,true);
-    h+='</tbody></table>';
-  }
   return h;
 }
 // ★F-026-2 展開／收合：只切 tbody 顯示，小計仍留在標題列上（收合後照樣看得到小計）。
 function toggleZone(tr){
   const z=tr.getAttribute('data-zone-h');
-  // ★★C-1178（規格 47-11）：一個分區現在有【兩塊】—— 只切第一塊的 `tbody`
-  //   ＝ 收合之後第二塊還攤在那裡，而使用者看到的是【收不掉】（安靜的）。
-  const _tbs=[...document.querySelectorAll('table.zt[data-zone="'+cssq(z)+'"]')];
-  const _main=_tbs[0]||tr.closest('table.zt');
-  const tb=_main.querySelector('tbody');
+  const tb=tr.closest('table.zt').querySelector('tbody');
   const hide = tb.style.display!=='none';
   tb.style.display = hide? 'none':'';
-  _tbs.slice(1).forEach(t=>{ t.style.display = hide? 'none':''; });
   const c=tr.querySelector('.caret'); if(c) c.textContent = hide? '▶':'▼';
-  _tbs.forEach(t=>t.setAttribute('data-collapsed', hide?'1':'0'));
+  tr.closest('table.zt').setAttribute('data-collapsed', hide?'1':'0');
 }
 // ★F-015②／F-016 角色渲染：唯讀帳號**不得出現任何可改入口**。
 //   每次 renderGrid 後都要再套一次 —— 表格是重畫的，只在開場關一次會被下一次渲染復活
@@ -2104,10 +2085,7 @@ function closeImportPicker(){
 function _impRowsNow(z){
   // ★現有幾筆 —— ★由【畫面上這個分區的列數】讀,★不另外打一支 API:
   //   ★提示要說的是【使用者現在看到的那幾筆】,★兩個數字若不同,他信畫面。
-  // ★★C-1178:第二塊(post 18 欄)那個 `<tr>` 的 `zone`/`seq` 與第一塊相同 ⇒ 要排除,
-  //   ★不排除的話這個數字會變兩倍(★而它是給使用者看的【現有幾筆】)。
-  return document.querySelectorAll(
-    'tr[data-zone="'+cssq(z)+'"][data-seq]:not([data-rowpart])').length;
+  return document.querySelectorAll('tr[data-zone="'+cssq(z)+'"][data-seq]').length;
 }
 
 function openImportPicker(z){
@@ -2474,6 +2452,26 @@ function applyReadonly(){
     if(b){ b.style.display=''; b.removeAttribute('data-locked'); }
     return;
   }
+  // ★★C-1233（規格 10_SPEC 8-4-23 驗收 ⑤ ㈡ 逐字：【存檔】／【另存新檔】／【送審】
+  //   ★三顆★**節點數 0** —— ★15-6a-2-c【二】裁定逐字：❌ ＝ 入口節點數 0，
+  //   ★★`display:none` ★**不算過**）。★★上面與下面的原文★一個字都不刪。
+  //   ★★只對【唯讀帳號】那一種 `.remove()` —— ★LOCKED／PENDING／UNASSIGNED 那三種
+  //     ★★仍走下面那一段的 display 切換：★它們在**同一頁**會來回翻（撤回送審／解鎖之後
+  //     要長回來），★而★角色★在同一頁★不會變 ⇒ `.remove()` 對它不會【永遠長不回來】
+  //     （這條紀律 C-1035 刪版／C-1038 另存 那兩刀逐字寫過）。
+  //   ★★`ROLE_READY` 未成立時★不動（C-657：角色還沒問到 ＝ 未知，不提早拿掉）。
+  //   ★★【另存新檔】與【送審】那兩顆★本刀★一個字都不加 —— ★C-1038／C-1034 已經
+  //     各自 `.remove()` 過了（現撈：`sa3_.remove()` / `sb.remove()`）。
+  //if(ROLE_READY && READONLY && b){ b.remove(); return; }   ← ★★C-1233 自己第一版那一行(★逐字留著,★★它是錯的,★見下面)
+  // ★★C-1233 ★**判準當場咬到本刀自己**:上面那一行的 `return` ★跳過了
+  //   ★本函式★尾端那一段【把 `#grid` 的格子 `disabled` ＋ `readOnly`】
+  //   ⇒ ★實得(真畫面):`admin` 在 M4 上【可填格】= **200** 個(★應 0),
+  //   ★而【存檔鈕】卻真的 0 ⇒ ★★一半對一半反,★而那★不是產品本來的樣子,
+  //   ★★是★這一刀弄出來的迴歸。★★處置 = ★**不 return**,★讓它往下走完。
+  //   ★★`b.remove()` 之後 `b` 仍是一個【脫離文件的節點】⇒ ★下面那一段
+  //   ★`if(b){ b.style.display=… }` ★動它★不會報錯、★也影響不到畫面;
+  //   ★★而下一次進來 `$('btn-save')` 回 null ⇒ ★這一行的 `&& b` 守得住。
+  if(ROLE_READY && READONLY && b){ b.remove(); }
   // 鎖定版：存檔鈕留著，按下去說清楚「這一版不能覆蓋，請用另存新檔」。
   //   留著才答得出使用者的問題（鈕不見了，他只會以為系統壞了）；
   //   真正的攔截仍在後端，繞過畫面直打 API 一樣被擋。
@@ -2530,9 +2528,14 @@ function showSkeleton(){
 }
 // ★`--top-h` 是頂欄的**實際**高度：頂欄會換行（視窗窄時變兩層），寫死 46px 會讓
 //   固定表頭卡在錯的位置、進而蓋住資料列（本輪踩過）。∴ 量出來，不寫死。
+// ★★C-1250（規格 `M1_IE\10_SPEC` 47-13）：`--tabs-h` 走**同一條路**量出來，不寫死 ——
+//   頁籤列在窄視窗下也會換行（四顆鈕 ＋ padding），寫死 40px 會讓離線條與捲動邊界
+//   卡在錯的位置、進而蓋住頁籤或資料格（＝ 本節刀前量到的那個現象的另一面）。
 function syncTopH(){
   const t=document.querySelector('.top');
   if(t) document.documentElement.style.setProperty('--top-h', t.offsetHeight+'px');
+  const b=document.getElementById('tabs');
+  if(b) document.documentElement.style.setProperty('--tabs-h', b.offsetHeight+'px');
 }
 window.addEventListener('resize', syncTopH);
 // ★★C-944(★規格 40-2 逐字):【畫面上所有數值一律顯示到小數第一位。
@@ -2675,18 +2678,6 @@ function applyZero(){
     td.classList.toggle('zero-v', ZERO_RE.test(v.trim()));
   });
 }
-// ══ ★★C-1178（規格 47-11）：一列現在由【兩塊】各出一個 `<tr>` ═══════════════════
-//   兩個 `<tr>` 的 `data-zone`／`data-seq` **相同**，第二塊多一個 `data-rowpart="post"`。
-//   ★凡是【以列為範圍】去找格子的地方都要吃這一份**聯集** —— 不吃的後果是 post 那 18 欄
-//     從此不進 `recalc()`／不進 `saveAll()`，★而**兩者都是安靜的**（畫面上理論人數
-//     永遠空白、存檔少存 18 欄而且不報錯）。
-//   ★而【以列為單位計數／配對】的地方要**排除**第二塊（`:not([data-rowpart])`）：
-//     不排除 ⇒ 列數變兩倍（匯入提示、「同一分區的下一列」、`saveAll()` 的 payload）。
-function _rowParts(tr){
-  const z=tr.dataset.zone, s=tr.dataset.seq;
-  return [tr].concat([...document.querySelectorAll(
-    'tr[data-rowpart="post"][data-zone="'+cssq(z)+'"][data-seq="'+s+'"]')]);
-}
 function recalc(){
   // ★★C-053 之二（2026-08-15，S3 第一趟實得）：除數**由後端給**，不在這裡就地算。
   //   `3600/EOLR` 這一行是 G-30 的**第三個頭**：後端逐列已經用 18.947 算對了 STF，
@@ -2708,7 +2699,7 @@ function recalc(){
   //     ★使用者一在新增列打字 ⇒ 上一列【當場】跟著變，★存檔後與後端收斂到同一個值。
   const NEXT_TR=(()=>{
     const bk={}, mp=new Map();
-    document.querySelectorAll('tr[data-zone][data-seq]:not([data-rowpart])').forEach(tr=>{
+    document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
       (bk[tr.dataset.zone]=bk[tr.dataset.zone]||[]).push(tr);
     });
     Object.keys(bk).forEach(z=>{
@@ -2718,7 +2709,7 @@ function recalc(){
     });
     return mp;
   })();
-  document.querySelectorAll('tr[data-zone][data-seq]:not([data-rowpart])').forEach(tr=>{
+  document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
     const z=tr.dataset.zone;
     const q=sel=>tr.querySelector(sel);
     const src=zoneStdSource(z);
@@ -2902,19 +2893,17 @@ function recalc(){
     if(th!=null){ zTh[z]=(zTh[z]||0)+th; segTh+=th; }
     if(st!=null){ zSec[z]=(zSec[z]||0)+st; segSec+=st; }
     // ★每個後製工序各自：標時(手填) → 理論人數(公式) = 標時 ÷ eolrDiv
-    // ★★C-1178：post 那幾格在第二塊 —— 用 `_rowParts()` 的聯集找，
-    //   `po-`（理論人數）與 `ps-`（標時）在**同一個 `<tr>` 裡**，所以往 `_pt` 找。
-    _rowParts(tr).forEach(_pt=>_pt.querySelectorAll(CELL_TAG+'[class^="ps-"]').forEach(inp=>{
+    tr.querySelectorAll(CELL_TAG+'[class^="ps-"]').forEach(inp=>{
       const key=postKeyOf(inp.className);
       const v=num(inp);
-      const out=_pt.querySelector(CELL_TAG+'.po-'+key);
+      const out=tr.querySelector(CELL_TAG+'.po-'+key);
       putVal(out, (v===null)?null:(v/rdiv), z, key+'_theory');
       // ★F-047：post 欄群**進分區小計**（與後端 database.py 同一口徑）。
       //   先前只填該格、不進 zTh ＝ 畫面上的分區小計把整個橫向工序群漏掉
       //   （裁斷機 45.6 而非 225.6）。★紅向：拿掉下面兩行 → 分區 IE 秒立刻掉回 45.6。
       if(v!==null){ zSec[z]=(zSec[z]||0)+v; segSec+=v;
                     zTh[z]=(zTh[z]||0)+v/rdiv; segTh+=v/rdiv; }
-    }));
+    });
     // ★★C-620：★未覆寫（`data-auto="1"`）的實際人數★跟著理論人數變。
     //   ★已覆寫的（員工打過字，`data-auto` 已被拿掉）★一個位元都不碰 ——
     //   ★這正是 S7 那條「★已覆寫的不被蓋回」；★紅向 ＝ 拿掉這個 if 的條件，
@@ -2960,13 +2949,12 @@ function recalc(){
     //   與後端 database.py `get_model_ie_sheet` 的 post 迴圈同一口徑。
     //   不加 ＝ 畫面上的實際人數把整個橫向工序群漏掉（裁斷段 180/225.6 秒都在 post 欄群），
     //   F-052 的 ART 段 MP 跟著錯。★紅向：拿掉下面這段 → 分區實際人數立刻掉回只算本體那一道。
-    // ★★C-1178：同上 —— post 實際人數在第二塊。
-    _rowParts(tr).forEach(_pt=>_pt.querySelectorAll(CELL_TAG+'[class^="pa-"]').forEach(inp=>{
+    tr.querySelectorAll(CELL_TAG+'[class^="pa-"]').forEach(inp=>{
       const raw=((inp.value||'')+'').trim();
       if(raw==='') return;
       const v=parseFloat(raw);
       if(!isNaN(v)&&v>=0){ zAc[z]=(zAc[z]||0)+v; segAc+=v; hasAc=true; }
-    }));
+    });
   });
   // == C-623（2026-08-18，S14 幕 5-6 真畫面實得）：合併群的【合計人數】要進分區小計 ==
   //   ★實得：把 3 道合起來、合計人數填 5 之後，分區【實際人數小計】＝ 1.1
@@ -3042,9 +3030,7 @@ async function saveAll(){
   //   ∴ 一律 `SRC_PREFIX.length`，改前綴只改一處。
   //   ★`SRC_PREFIX`／`CLS2COL`／`colOfInput` 已提到模組層（見上方定義）——
   //     A4 的 `gridDirty()` 吃的必須是**同一份**反查，不是另抄一份。
-  // ★★C-1178：第二塊那個 `<tr>` 的 `zone`／`seq` 與第一塊相同 —— 不排除的話
-  //   同一列會送出**兩筆** payload（一筆只有主欄、一筆只有 post），後送的蓋掉先送的。
-  document.querySelectorAll('tr[data-zone][data-seq]:not([data-rowpart])').forEach(tr=>{
+  document.querySelectorAll('tr[data-zone][data-seq]').forEach(tr=>{
     const z=tr.dataset.zone, seq=parseInt(tr.dataset.seq,10);
     const row={zone:z,seq:seq}; let any=false;
     // ★只收**沒有 disabled** 的格子：衍生欄是 readonly＋disabled，不可能混進來。
@@ -3075,13 +3061,10 @@ async function saveAll(){
         row[key+'_'+(which==='std'?'std':'act')]=val;
       }
     };
-    // ★★C-1178：post 那 18 欄在第二塊 —— 少吃這一份聯集 ＝ 標時／實際人數**存不進去而且不報錯**。
-    _rowParts(tr).forEach(_pt=>_pt.querySelectorAll(CELL_TAG+'[class^="ps-"]')
-      .forEach(inp=>takePost(inp,'std')));
+    tr.querySelectorAll(CELL_TAG+'[class^="ps-"]').forEach(inp=>takePost(inp,'std'));
     // ★M032：post 工序的實際人數（源頭／人工可調欄）也要送出。
     //   漏送 → 員工填得進去、按存檔不報錯、重載卻不見了（靜默失敗，F-035 踩過同一個坑）。
-    _rowParts(tr).forEach(_pt=>_pt.querySelectorAll(CELL_TAG+'[class^="pa-"]')
-      .forEach(inp=>takePost(inp,'act')));
+    tr.querySelectorAll(CELL_TAG+'[class^="pa-"]').forEach(inp=>takePost(inp,'act'));
     const pvList=Object.keys(pvs).map(k=>pvs[k]);
     if(pvList.length) row.post_values=pvList;
     if(!any) return;                                     // 整列空白就不送
@@ -3148,7 +3131,7 @@ async function saveAll(){
   applyStaticText();
   try{
     const me=await api('/api/me');
-    $('who').textContent = me.user? ('· '+me.user.display_name+'（'+me.user.role+'）'):'';
+    $('who').textContent = me.user? ('· '+me.user.display_name):'';
     // ★J-11（Jim 2026-08-12 裁定）：**manager 一併唯讀**。
     //   裁的是「manager 不能改 IE 工序數字」——這一頁就是改工序數字的地方。
     //   原本只擋 read_only → manager 拿到完整編輯 UI，按了儲存才被後端 403，

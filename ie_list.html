@@ -70,6 +70,13 @@ tr.mrow.mine td.mk{color:#1f7a4d}
        ★口徑與舊頁那一顆★一字相同(admin / manager);★editor 與 viewer 看不到。 -->
   <button class="btn" id="btn-review-queue" style="display:none"
           onclick="location.href='/ie/reviews'"></button>
+  <!-- ★★C-1031(規格 8-4-13):★【審核記錄】唯讀入口 —— ★8-4-12【一】那張表逐字
+       【除了 viewer,所有角色都可以看到審核記錄】⇒ ★editor 要有一顆★進得去的入口。
+       ★★與上面那一顆【審核佇列】★分開兩顆:佇列 = 能做(admin / manager),
+       　記錄 = 資料(★除 viewer 外都看得到)⇒ ★★上面那一顆★一個字都沒動。
+       ★帶 #hist 進去 ⇒ 直接落在【審核記錄】那一頁籤。 -->
+  <button class="btn" id="btn-review-hist" style="display:none"
+          onclick="location.href='/ie/reviews#hist'"></button>
 </div>
 
 <div class="wrap">
@@ -117,6 +124,19 @@ let BLOCKS=[], PENDING_SHOES=[], UNASSIGNED=[];
 let ME={role:'read_only',id:0}, MINE=new Set();
 const CAN_EDIT   = ()=>['admin','manager','data_entry'].includes(ME.role);   // 改明細表／勾選表／送審／新增 ART
 const CAN_MANAGE = ()=>['admin','manager'].includes(ME.role);                // 建鞋型／Model 管理／移轉／刪除／分派／審核
+// ★★C-1032(規格 10_SPEC 8-4-14【一】那張表):★【審核】那一族 = 能做那一面 ⇒ ★★只有 manager。
+//   ★★上面 CAN_MANAGE 那一行★一個字都沒動 —— ★它還管著【建鞋型 / Model 管理 / 移轉 / 刪除 / 分派】那幾顆。
+const IS_AUDITOR = ()=>ME.role==='manager';
+// ★★C-1033(規格 10_SPEC 8-4-15【四】③):★【鎖定 / 解鎖】那一族 = 能做那一面 ⇒ ★★只有 manager。
+//   ★★上面 CAN_MANAGE 那一行★一個字都沒動 —— ★它還管著【建鞋型 / Model 管理 / 移轉 / 刪除 / 分派】。
+//   ★★刻意**不**沿用 IS_AUDITOR():【審核】與【鎖定】是兩件事,角色集現在剛好相同;
+//     用一支兼差兩件事,哪天其中一邊動了,另一邊會安靜地跟著錯。
+const IS_LOCKER = ()=>ME.role==='manager';
+// ★★C-1034(規格 10_SPEC 8-4-16【三】③):★【送審】那一族 = 能做那一面 ⇒ ★★只有 editor。
+//   ★★上面 CAN_EDIT 那一行★一個字都沒動 —— ★它還管著 `ctx-addart`(新增 ART =【編輯 IE】那一欄,
+//     ★admin 那一格是 G-205,★本刀只記不修)。
+//   ★★刻意**不**沿用 IS_AUDITOR() / IS_LOCKER():三件事三個旗標,角色集現在不同也不該共用。
+const IS_SUBMITTER = ()=>ME.role==='data_entry';
 // ★★C-936（規格 8-4-9）：**雙擊 model 那一格 = 編輯入口，只有 editor 進得去。**
 //   ★★不是用 `CAN_EDIT()` —— 那一個含 admin／manager，而 8-4-9 條文逐字寫著
 //     【誰進得去：只有 editor(role = data_entry)】。
@@ -124,13 +144,24 @@ const CAN_MANAGE = ()=>['admin','manager'].includes(ME.role);                // 
 //          ② 8-4-6 逐字【viewer：只能看】【admin 要編或要審時，用對應角色的帳號登入】
 //   ★★這一道是**畫面層**：手打網址 /ie-edit 仍然進得去 —— 那是十四項第 4 項的地盤，
 //     ★8-4-9【沒有做的】① 已據實寫明，**不得拿本行當那一條做完了的證據**。
-const CAN_ENTER_EDIT = ()=> ME.role==='data_entry';
+//const CAN_ENTER_EDIT = ()=> ME.role==='data_entry';   ← ★舊那一行(★C-1233 已取代,★逐字留著)
+// ★★C-1233（規格 10_SPEC 8-4-23 · Jim 2026-09-28 逐字：「admin、manager、viewer、editor
+//   都可以點進去看，只是只有 editor 可以編輯」）：★★【進入編輯頁】與【編輯】是**兩件事**。
+//   ★★上面那一整段 C-936 的說明★一個字都不刪 —— ★它記的是【當時的口徑】(中樞 09-05)。
+//   ★★中樞 09-05 把 Jim 那一句【manager 不能編 IE】讀成【入口收掉】—— ★中樞判錯,
+//     ★Jim 09-28 逐字更正：★★**收掉的是編輯，不是入口**。
+//   ★★寫成四個角色逐個列名，★不寫 `!!ME.role`：★母體要看得見
+//     （★`read_only` 是 viewer 在庫裡的角色字面 —— ★現撈 `sys_users` 實得）。
+//   ★★【改不改得動】★這一行★管不到 —— ★那一半在 ie_model_edit.html 的 READONLY
+//     （逐字 `!['data_entry'].includes(me.user.role)`）★與後端 `_require_ie_editor()`，
+//     ★兩層★本刀★一個字都沒放寬（8-4-10／8-4-11／8-4-16 仍然有效）。
+const CAN_ENTER_EDIT = ()=> ['admin','manager','data_entry','read_only'].includes(ME.role);
 
 async function loadAll(){
   try{
     const [me,d]=await Promise.all([api('/api/me').catch(()=>({})),api('/api/ie_model_list')]);
     if(me.user){ ME={role:me.user.role,id:me.user.id}; }
-    $('who').textContent = me.user? ('· '+me.user.display_name+'（'+me.user.role+'）'):'';
+    $('who').textContent = me.user? ('· '+me.user.display_name):'';
     BLOCKS=d.models||[];
     UNASSIGNED=d.unassigned||[];
     // ★F-031：編輯者進這頁不是來瀏覽全部鞋型，是來看「我該做哪幾個」。
@@ -158,6 +189,22 @@ function applyRoleUI(){
   // ★★C-928(規格 8-4-8):★審核 = 建鞋型／分派／審核那一組(L113 CAN_MANAGE 的註解
   //   自己就寫著【…／分派／審核】)⇒ ★用 CAN_MANAGE(),★與舊頁那一顆同一個口徑。
   const rq=$('btn-review-queue'); if(rq) rq.style.display = CAN_MANAGE()? '':'none';
+  // ★★C-1032(規格 8-4-14【一】+【三】③):★上面那一行★已被 8-4-14 取代 · Jim · 2026-09-11
+  //   ★★原文不刪。★兩處要改:① admin 也收掉(CAN_MANAGE 包含 admin)。
+  //   ② ★★display:'none' ★不算過 —— 15-6a-2-c【二】裁定逐字:❌ = 入口節點數 0(★從 DOM 拿掉);
+  //     ★而 8-4-12【四】驗收逐字要的就是【審核鈕入口節點數 = 0】。
+  //   ★這一行跟著上面那一行跑(★/api/me 已經回來了)⇒ ★角色一定問到了才動手。
+  if(rq){ if(IS_AUDITOR()) rq.style.display=''; else rq.remove(); }
+  // ★★C-1031(規格 8-4-13【一】那張表):★【審核記錄】= 資料那一面 ⇒ CAN_EDIT()
+  //   (admin / manager / data_entry);★★viewer ⇒ ★從 DOM 拿掉(★節點數 0),★不是 display:none
+  //   —— ★15-6a-2-c【二】裁定逐字:❌ = 入口節點數 0,★display:none 不算過。
+  //   ★這一行跑在 loadAll() 裡(★/api/me 已經回來)⇒ ★角色一定問到了才動手。
+  //const rh=$('btn-review-hist'); if(rh){ if(CAN_EDIT()) rh.style.display=''; else rh.remove(); }   ← ★舊那一行(★C-1233 已取代,★逐字留著)
+  // ★★C-1233（規格 10_SPEC 8-4-25 · Jim 2026-09-28 裁【A】逐字：「四個角色都能看審核記錄。
+  //   它是追責用的，越多人看得到越透明。editor 看得到所有人的，不只自己的。」）：
+  //   ★★上面那一段 C-1031 的說明★一個字都不刪；★★viewer 那一格由【拿掉】改成【留著】。
+  //   ★而【審核】那一顆（btn-review-queue）★一個字都不動 —— ★它是【能做】那一面，只有 manager。
+  const rh=$('btn-review-hist'); if(rh){ rh.style.display=''; }
 }
 function isMine(b){ return (b.header_ids||[]).some(h=>MINE.has(h)); }
 
@@ -339,7 +386,13 @@ function openCtx(ev,tr){
     //   129 現場 model=0，每個 Model 都是 manager 從零建的 → 三個動作全部做不了。
     //   ∴ 一律改綁 **model_id**（Model 才是 F-007 的鍵），後端沒有 header 就當場建一顆。
     if(mid) body+=item('ctx-addart',AtlasI18n.t('ctx.addart'),'ctxAddArt('+mid+')');
-    if(mid) body+=item('ctx-review',AtlasI18n.t('ctx.review'),'ctxReview('+mid+')');
+    // ★★C-1034(規格 8-4-16【二】那張表 + 【三】③):★下面那一行【已被 8-4-16 取代 ·
+    //   Jim · 2026-09-11】—— ★★原文不刪,★整行逐字留著(前面加 //),★而**不得留成活碼**:
+    //   留活的會讓 admin / manager 又落回可送審集合,下一棒讀到會以為這一刀沒下。
+    //   ★改的是【誰】:CAN_EDIT() = {admin,manager,data_entry} ⇒ IS_SUBMITTER() = {data_entry}。
+    //   ★★不加進 body = ★節點數 0(這個選單是字串組出來的)—— ★不是 display:none。
+    // if(mid) body+=item('ctx-review',AtlasI18n.t('ctx.review'),'ctxReview('+mid+')');
+    if(mid && IS_SUBMITTER()) body+=item('ctx-review',AtlasI18n.t('ctx.review'),'ctxReview('+mid+')');
   }
   if(CAN_MANAGE()){
     body+=item('ctx-newmodel',AtlasI18n.t('ctx.newmodel'),"ctxNewModel('"+shoeName.replace(/'/g,"\\'")+"')");
@@ -348,7 +401,15 @@ function openCtx(ev,tr){
     if(mid) body+=item('ctx-manage',AtlasI18n.t('ctx.manage'),'ctxManage('+mid+')');
     // ★R11：鎖定／解鎖是 manager 專屬（editor 能自鎖自解＝審核形同虛設，後端 403 已擋，
     //   這裡連入口都不給）。鎖定版 ＝ 下游編制表的取數來源（trusted source）。
-    if(mid) body+='<div class="sep"></div>'+
+    // ★★C-1033(規格 8-4-15【二】那張表 + 【四】③):★下面那三行【已被 8-4-15 取代 ·
+    //   Jim · 2026-09-11】—— ★★原文不刪,★整段逐字留著(前面加 //),★而**不得留成活碼**。
+    //   ★改的是【誰】:CAN_MANAGE() = {admin,manager} ⇒ IS_LOCKER() = {manager}。
+    //   ★★不加進 body = ★節點數 0(★這個選單是字串組出來的)—— ★不是 display:none
+    //     (★15-6a-2-c【二】裁定逐字:❌ = 入口節點數 0)。
+    // if(mid) body+='<div class="sep"></div>'+
+    //   item('ctx-lock',AtlasI18n.t('ctx.lock'),'ctxLock('+mid+')')+
+    //   item('ctx-unlock',AtlasI18n.t('ctx.unlock'),'ctxUnlock('+mid+')');
+    if(mid && IS_LOCKER()) body+='<div class="sep"></div>'+
       item('ctx-lock',AtlasI18n.t('ctx.lock'),'ctxLock('+mid+')')+
       item('ctx-unlock',AtlasI18n.t('ctx.unlock'),'ctxUnlock('+mid+')');
     if(mid) body+='<div class="sep"></div>'+
@@ -526,6 +587,7 @@ function applyStaticText(){
   set('btn-reload',  AtlasI18n.t('list.reload'));
   set('btn-export',  AtlasI18n.t('list.export'));
   set('btn-review-queue', AtlasI18n.t('list.reviewq'));   // ★★C-928(規格 8-4-8)
+  set('btn-review-hist',  AtlasI18n.t('list.reviewhist'));  // ★★C-1031(規格 8-4-13)
   set('grid-loading',AtlasI18n.t('st.loading'));
   const q=$('q'); if(q) q.placeholder=AtlasI18n.t('list.search');
   const lb=$('langbox');
