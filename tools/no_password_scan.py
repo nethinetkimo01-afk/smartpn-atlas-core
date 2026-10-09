@@ -49,7 +49,11 @@ def main():
         con = sqlite3.connect('file:' + dbp.replace(chr(92), '/') + '?mode=ro', uri=True)
         # L1
         left = con.execute("SELECT username FROM sys_users WHERE username IN ('tongcai','dianno','dacu')").fetchall()
-        ck('L1a', '三個帳號已不在庫裡', left == [], left)
+        # ★2026-10-09 遷移規格(舊系統遷移範圍與帳號 條 16、驗收 (m)):這三個帳號遷移後以 viewer(read_only)存在,
+        #   有密碼雜湊、強制首次改密碼;★仍然不得是免密碼帳號。庫裡沒有(未遷移的站)也算過。
+        _rows = con.execute("SELECT username, role, password_hash, must_change_password FROM sys_users WHERE username IN ('tongcai','dianno','dacu')").fetchall()
+        ck('L1a', '三個帳號:不在庫裡,或(遷移後)是 read_only、有密碼雜湊、強制改密碼 —— 不得是免密碼帳號',
+           all(r[1] == 'read_only' and (r[2] or '') != '' and r[3] == 1 for r in _rows), _rows)
         codes = {}
         for nm in ('tongcai', 'dianno', 'dacu'):
             pg = fresh()
@@ -59,7 +63,11 @@ def main():
             after = api(pg, 'GET', '/api/ie_model_list')
             codes[nm] = (r1['s'], r2['s'], r3['s'], after['s'])
             pg.close()
-        ck('L1b', '輸入這三個帳號名(空密碼 / 不給密碼 / 密碼=帳號名)一律 401,之後仍是未登入(401)', all(v == (401, 401, 401, 401) for v in codes.values()), codes)
+        # 空密碼 / 不給密碼 ⇒ 401(沒有免密碼);庫裡有帳號時,「密碼 = 帳號名」是遷移的預設密碼 ⇒ 登得進去但被迫先改密碼(其餘 API 一律 403);
+        #   庫裡沒有帳號時 ⇒ 全部 401。
+        _exist = bool(_rows)
+        ck('L1b', '三個帳號:空密碼 / 不給密碼一律 401;密碼=帳號名(遷移預設)只能進到「必須改密碼」(之後其他功能 403),不得直接用',
+           all((v[0], v[1]) == (401, 401) and ((v[2], v[3]) == (200, 403) if _exist else (v[2], v[3]) == (401, 401)) for v in codes.values()), codes)
         pg = fresh()
         pg.locator('#username').fill('tongcai')
         pg.keyboard.press('Enter')

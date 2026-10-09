@@ -14,7 +14,9 @@ OUT = r'D:\smartpn-datacenter\DC\5_產出\舊系統資料_20261009'
 RAW = os.path.join(OUT, 'raw')
 L = lambda *p: json.load(open(os.path.join(*p), encoding='utf-8'))
 recs = L(RAW, 'ie_list.json')['records']
-new = L(OUT, '重算結果_新系統.json')['headers']
+new = L(OUT, os.environ.get('DIFF_NEW', '重算結果_新系統.json'))['headers']
+XLSX = os.environ.get('DIFF_XLSX', '重算差異表.xlsx')
+STATJ = os.environ.get('DIFF_STAT', '')
 tail = re.compile(r'\s*Target Output\s*:?.*$', re.I)
 clean = lambda s: re.sub(r'\s+', ' ', tail.sub('', s)).strip()
 SEG = ('cutting', 'stitching', 'assembly', 'stf')
@@ -39,11 +41,11 @@ for r in recs:
     der = nv.get('derived')
     old4 = {sg: num(r.get(OLD_KEY[sg])) for sg in SEG}
     new4 = {sg: (num(der['seg'][sg]) if der else None) for sg in SEG} if der else {sg: None for sg in SEG}
-    base = {'header_id': h, 'shoe': nm, 'model': 'H%d' % h, 'arts': r['arts'], 'eolr': e, 'old': old4, 'new': new4, 'is1609': is1609}
+    base = {'header_id': h, 'shoe': nm, 'model': nv.get('model_name') or 'H%d' % h, 'arts': r['arts'], 'eolr': e, 'old': old4, 'new': new4, 'is1609': is1609}
     if is1609:
         excl.append(base); continue
     if not der:
-        base['why'] = '沒有任何工序明細(新系統:無IE資料,不補 0)'; notcmp.append(base); continue
+        base['why'] = nv.get('why') or '沒有任何工序明細(新系統:無IE資料,不補 0)'; notcmp.append(base); continue
     if all(v is None for v in old4.values()):
         base['why'] = '畫面原值四欄全空(source 為空字串;舊系統自己沒有這四個數字)'; notcmp.append(base); continue
     if all(v is None for v in new4.values()):
@@ -149,7 +151,7 @@ for x in cmpc: w5.append([x['header_id'], x['shoe'], x['eolr'], SEGZ[x['seg']], 
 w5.column_dimensions['H'].width = 100
 for w in (w3, w4, w5):
     for c in w[1]: c.font = Font(bold=True); c.fill = fill
-wb.save(os.path.join(OUT, '重算差異表.xlsx'))
-json.dump({'stats': S, 'comparable': len(rows), 'not_comparable': len(notcmp), 'excluded_1609': len(excl), 'c_total': len(cmpc), 'c_same': nc_ok}, open(os.path.join(OUT, '重算差異_統計.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
-print('已存:', os.path.join(OUT, '重算差異表.xlsx'))
+wb.save(os.path.join(OUT, XLSX))
+json.dump({'stats': S, 'comparable': len(rows), 'not_comparable': len(notcmp), 'excluded_1609': len(excl), 'c_total': len(cmpc), 'c_same': nc_ok}, open(os.path.join(OUT, STATJ or '重算差異_統計.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+print('已存:', os.path.join(OUT, XLSX))
 print('前 5 列(差異% 最大):', [(x['shoe'][:16], x['eolr'], round(x['pct'], 1) if x['pct'] is not None else None) for x in rows[:5]])

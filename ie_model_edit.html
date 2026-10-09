@@ -2645,9 +2645,11 @@ async function loadStages(){
       const cur = STAGES.find(s=>String(s.id)===String(SCRATCH_ID ? SCRATCH_SRC : STAGE_ID));
       if(cur){
         const ok = APPROVED_STAGE_ID && String(cur.id)===String(APPROVED_STAGE_ID);
-        st.textContent = ok ? '✅ 已核准版' : '草稿';
-        st.style.background = ok ? '#e3f6e8' : '#fff4d6';
-        st.style.color = ok ? '#0a7d2b' : '#8a6100';
+        // ★規格 20261009導入版與匯入判準 條 14:舊系統導入的版本(版本名 = 舊系統導入)在編輯頁看得出來「舊系統導入,尚未核准」
+        const imp = !ok && String(cur.stage_name||'').indexOf('舊系統導入')===0;
+        st.textContent = ok ? '✅ 已核准版' : (imp ? AtlasI18n.t('st.legacy_draft') : '草稿');
+        st.style.background = ok ? '#e3f6e8' : (imp ? '#fde7d4' : '#fff4d6');
+        st.style.color = ok ? '#0a7d2b' : (imp ? '#a04a00' : '#8a6100');
         st.style.display = '';
       } else st.style.display = 'none';
     }

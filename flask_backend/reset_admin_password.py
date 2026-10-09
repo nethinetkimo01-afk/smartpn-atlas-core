@@ -29,8 +29,11 @@ def main():
     conn = sqlite3.connect(path)
     row = conn.execute("SELECT id, username FROM sys_users WHERE role='admin' AND locked=0 ORDER BY id").fetchall()
     conn.close()
+    if len(row) > 1:
+        # 舊系統遷移之後會有第二個 admin 角色帳號(jim):緊急重設的對象仍是安裝時建的那個帳號名 `admin`(2026-10-09)
+        row = [r for r in row if r[1] == 'admin'] or row
     if len(row) != 1:
-        print('[X] 庫裡的 admin 帳號有 %d 個(應該剛好 1 個),請找中樞處理,什麼都沒動' % len(row))
+        print('[X] 庫裡的 admin 帳號有 %d 個(應該剛好 1 個,或其中有一個叫 admin),請找中樞處理,什麼都沒動' % len(row))
         return 2
     uid, uname = row[0]
     pw = os.environ.get('ATLAS_ADMIN_NEW_PW')      # 只給自動演練用;現場一律當場輸入

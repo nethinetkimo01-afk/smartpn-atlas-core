@@ -28,6 +28,8 @@
   /* ══ 靜態文字（三語齊備；缺一個就是缺陷，不做隱性退回）══════════════════ */
   var T = {
     /* —— 按鈕 —— */
+    'st.legacy_draft': { zh: '舊系統導入,尚未核准', en: 'Imported from old system, not yet approved',
+                       vi: 'Nhập từ hệ thống cũ, chưa được duyệt' },
     'btn.back':      { zh: '← 返回',   en: '← Back',   vi: '← Quay lại' },
     'btn.save':      { zh: '儲存',     en: 'Save',     vi: 'Lưu' },
     'btn.saving':    { zh: '儲存中…',  en: 'Saving…',  vi: 'Đang lưu…' },

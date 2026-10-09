@@ -839,7 +839,10 @@ function updPaint(state, label){
   b.classList.toggle('go', state==='go');
   b.classList.toggle('busy', state==='busy');
   b.disabled = (state!=='go');
-  b.innerHTML = (state==='busy' ? '<span class="spin"></span>' : '') + (label || '更新');
+  b.innerHTML = (state==='busy' ? '<span class="spin"></span>' : '') + '更新';       // 鈕上的字永遠是「更新」(三態規格);目前步驟顯示在旁邊的 #updstep
+  // 目前步驟:寫在滑過提示(_upd.tip)與分頁標題;按鈕旁邊不放任何字(版面規格 T-d)
+  if(window._updTitle0===undefined) window._updTitle0 = document.title;
+  document.title = (state==='busy' && label) ? ('〔更新:'+label+'〕'+window._updTitle0) : window._updTitle0;
 }
 async function refreshUpdateKey(){
   try{
@@ -848,7 +851,7 @@ async function refreshUpdateKey(){
     const cur = (s.current==null ? '第 ? 批' : ('第 '+s.current+' 批'));
     if(s.running || _upd.busy){
       // 規格 20261009:畫面要看得到「現在做到哪一步」
-      const g=s.progress; const lab=(g&&g.step_label)?('更新:'+g.step_label):'更新中';
+      const g=s.progress; const lab=(g&&g.step_label)?g.step_label:'';
       _upd.tip=(g&&g.step_label)?('更新中:'+g.step_label+'('+Math.round(g.elapsed_s)+' 秒)'):'更新中,請稍候';
       if(s.poll_timeout_s) _upd.limit=s.poll_timeout_s;
       updPaint('busy', lab);

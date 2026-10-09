@@ -75,7 +75,7 @@ def main():
             h = health()
             row = {'t': el, 'health_started': h.get('started_at'), 'down': h.get('down')}
             try:
-                row['A_btn'] = A.evaluate("(document.getElementById('btn-update')||{}).textContent")
+                row['A_btn'] = A.evaluate("((document.getElementById('btn-update')||{}).textContent||'')+'|'+document.title")
             except Exception:
                 row['A_btn'] = None
             try:

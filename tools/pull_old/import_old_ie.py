@@ -1,0 +1,261 @@
+# -*- coding: utf-8 -*-
+"""import_old_ie.py —— 舊系統 IE 資料匯入新系統(規格 20261009舊系統遷移範圍與帳號 + 20261009_ART一對多Model的處置)。
+
+  只讀 `舊系統資料_20261009\\raw\\` 的原樣檔,寫的是 --db 指的庫(預設 = 5140 庫的【複本】做演練;--apply 才寫真庫)。
+  整批一個交易:任何一步丟例外 ⇒ 整批 rollback。匯入前備份由呼叫者做(--apply 會檢查 10 分鐘內有「匯入前」備份)。
+
+  範圍:ie_list.json 的 121 筆 header(★102 筆清單外的不匯);排除設定檔指定名稱的 Model 全部(Jim 10:10 裁定跳過的那個鞋型)。
+  轉換:鞋型名去掉「Target Output…」尾巴;去尾後同名 → 一個鞋型一個同名 Model;ART 全掛上去。
+        同一個 ART 出現在 2 個以上【鞋型】⇒ 在每個 Model 底下都不建立(Jim 11:54 裁定);只在同一鞋型的 60/120 兩個 header 都有 ⇒ 正常。
+  工序:★共用一份(本尊列,CANON_EOLR)。同鞋型有多個 header 時取【工序列數最多】的那一個當本尊(同數取 EOLR 大者、再取編號小者),
+        走新系統自己的橋 materialize_model_ie_from_art;沒被選中的 header 的工序列只留在舊結構表 ie_process(原樣保存,不進 Model 本體,報告逐一列出)。
+        合併組與人數、實際人數:分 EOLR 各存一份(本尊 header 的兩個 EOLR 視圖)。
+  舊結構表(ob_header / ob_articles / ie_process):照 129 現場的形狀留一份(header 編號 = 100000 + 舊編號,可回溯);
+        指派(ie_assignments)掛在這些 header 上,與舊系統逐 header 一一對應。
+  帳號:15 個,預設密碼 = 帳號名、強制首次登入改密碼;舊密碼一個都不讀。
+用法: python import_old_ie.py [--db <庫>] [--apply]"""
+import os, sys, json, re, shutil, sqlite3, time, argparse, collections, glob
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
+RAW = r'D:\smartpn-datacenter\DC\5_產出\舊系統資料_20261009\raw'
+OUT = r'D:\smartpn-datacenter\DC\5_產出\舊系統資料_20261009'
+OFF = 100000
+IMPORT_STAGE = '舊系統導入'
+SEGS = ('cutting', 'stitching', 'assembly', 'stf')
+TAIL = re.compile(r'\s*Target\s*Output.*$', re.I | re.S)
+CFG = json.load(open(os.path.join(OUT, '_遷移設定.json'), encoding='utf-8'))      # 帳號清單與裁定名單放資料中心,不進程式庫
+EXPECT_ONE_TO_MANY = set(CFG['expect_one_to_many'])
+
+ACCOUNTS = [tuple(x) for x in CFG['accounts']]      # (帳號名, 新角色, 顯示名稱或 None, 備註)
+
+
+ap = argparse.ArgumentParser()
+ap.add_argument('--db', default='')
+ap.add_argument('--apply', action='store_true')
+ap.add_argument('--tag', default='')
+ap.add_argument('--backend', default=os.path.join(ROOT, 'flask_backend'), help='要用哪一版的 database.py(10-08 安裝版的 flask_backend 路徑)')
+ap.add_argument('--src-db', default=r'D:\smartpn-station\station.db', help='演練時複製哪顆庫')
+ap.add_argument('--backup-glob', default=r'D:\smartpn-station\backup\開發站動工前\*匯入前*.db')
+a = ap.parse_args()
+REAL = r'D:\smartpn-station\station.db'
+if a.apply:
+    DBP = a.db or REAL
+    bks = [p for p in glob.glob(a.backup_glob) if time.time() - os.path.getmtime(p) < 600]
+    assert bks, '找不到 10 分鐘內的「匯入前」整庫備份(先跑 python tools\\dev_backup.py 匯入前),不匯入'
+else:
+    DBP = os.path.join(os.environ.get('TEMP', '.'), '_import_dryrun.db')
+    for p in (DBP, DBP + '-wal', DBP + '-shm'):
+        if os.path.exists(p):
+            os.remove(p)
+    s = sqlite3.connect('file:' + a.src_db.replace('\\', '/') + '?mode=ro', uri=True)
+    t = sqlite3.connect(DBP)
+    s.backup(t); t.commit(); t.close(); s.close()
+os.environ['ATLAS_DB'] = DBP
+sys.path.insert(0, a.backend)
+import database as d  # noqa: E402
+assert os.path.abspath(d.DB_PATH) == os.path.abspath(DBP), (d.DB_PATH, DBP)
+L = lambda *p: json.load(open(os.path.join(RAW, *p), encoding='utf-8'))
+T0 = time.time()
+REPORT = {'db': DBP, 'apply': a.apply}
+
+# ── 1 讀來源、算範圍 ──
+recs = L('ie_list.json')['records']
+assert len(recs) == 121, len(recs)
+H = {}
+for r in recs:
+    det = L('header_%d' % r['id'], 'detail.json')['header']
+    nm = TAIL.sub('', det.get('model_name') or r['model_name']).strip()
+    H[r['id']] = dict(id=r['id'], name=nm, eolr=int(r['eolr']), arts=list(r['arts']), season=r.get('season'),
+                      material=r.get('material'), category=det.get('category'), run=det.get('run'))
+excl_1609 = [h for h, v in H.items() if v['name'].upper().startswith(CFG['exclude_name_prefix'].upper())]
+kept = {h: v for h, v in H.items() if h not in excl_1609}
+REPORT['header_total'] = len(H)
+REPORT['excluded_1609_headers'] = sorted(excl_1609)
+art_models = collections.defaultdict(set)
+for h, v in kept.items():
+    for x in v['arts']:
+        art_models[x].add(v['name'])
+one_to_many = {x for x, s in art_models.items() if len(s) > 1}
+assert one_to_many == EXPECT_ONE_TO_MANY, ('一對多的 ART 與裁定名單不同,停', sorted(one_to_many ^ EXPECT_ONE_TO_MANY))
+REPORT['one_to_many_arts'] = sorted(one_to_many)
+skipped_headers, imp = [], {}
+for h, v in kept.items():
+    v['arts_kept'] = [x for x in v['arts'] if x not in one_to_many]
+    if not v['arts_kept']:
+        skipped_headers.append(h)
+    else:
+        imp[h] = v
+REPORT['skipped_headers_all_arts_excluded'] = sorted(skipped_headers)
+by_name = collections.defaultdict(list)
+for h, v in sorted(imp.items()):
+    by_name[v['name']].append(h)
+
+
+def cell(h, sg, e):
+    c = L('header_%d' % h, 'cell_%s_e%d.json' % (sg, e))
+    return [x for z in c['zones'] if z['zone'] != '_summary' for x in z['rows']]
+
+
+def nrows(h):
+    return sum(len(cell(h, sg, imp[h]['eolr'])) for sg in SEGS)
+
+
+# ── 2 開寫:一個交易 ──
+conn = d.get_conn()
+conn.execute('BEGIN')
+try:
+    # 2.1 帳號
+    uid = {}
+    for un, role, dn, note in ACCOUNTS:
+        conn.execute("INSERT INTO sys_users (username, display_name, role, password_hash, active, must_change_password, created_by, updated_at) "
+                     "VALUES (?,?,?,?,1,1,'migration',datetime('now'))", (un, dn or un, role, d._hash_pw(un)))
+        uid[un] = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+        conn.execute("INSERT INTO activity_log(category,actor,actor_role,action,target,result,detail) VALUES (?,?,?,?,?,?,?)",
+                     ('account', '系統(舊資料遷移)', 'system', '遷移建立帳號', un, '成功',
+                      '角色=%s;%s;首次登入強制改密碼;舊系統密碼未讀取' % (role, note or '一般')))
+    REPORT['accounts'] = len(uid)
+    # 2.2 主檔:Model / 舊結構 header / ART
+    # ★只匯人填的欄位(規格 20261009導入版與匯入判準 三):舊結構表也一樣,計算欄(tct / theory_operators / formula / value_type)
+    #   與狀態欄(flag / is_locked / source_sheet / group_info / id / stage)一律不搬,讓新系統自己算;群組另走 model_ie_process_group。
+    leg_cols = {r[1] for r in conn.execute('PRAGMA table_info(ie_process)')} & set(d.IE_IMPORT_COLS)
+    model_id, n_art, n_hdr, n_leg = {}, 0, 0, 0
+    leg_rows = {}                                   # h -> [(legacy_id, old_row_id, seg, row)]
+    for nm, hs in by_name.items():
+        key = nm
+        if conn.execute('SELECT 1 FROM model WHERE model_key=?', (key,)).fetchone():
+            raise RuntimeError('model_key 已存在,停:%r' % key)
+        conn.execute("INSERT INTO model (model_key, display_name, created_by) VALUES (?,?,?)", (key, nm, 'migration'))
+        mid = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+        model_id[nm] = mid
+        for h in hs:
+            v = imp[h]
+            hn = OFF + h
+            conn.execute("INSERT INTO ob_header(id, model_name, season, material, category, eolr, run, created_at, updated_at) "
+                         "VALUES (?,?,?,?,?,?,?,datetime('now'),datetime('now'))",
+                         (hn, nm, v['season'], v['material'], v['category'], v['eolr'], v['run']))
+            n_hdr += 1
+            for x in v['arts_kept']:
+                conn.execute('INSERT INTO ob_articles(header_id, art, model_id) VALUES (?,?,?)', (hn, x, mid))
+                n_art += 1
+    REPORT['models'] = len(model_id); REPORT['headers_imported'] = n_hdr; REPORT['art_rows'] = n_art
+    # 2.3 指派(掛在舊結構 header 上)
+    n_as = 0
+    for h in imp:
+        for asg in L('header_%d' % h, 'assignments.json').get('assignments', []):
+            if asg['username'] not in uid:
+                raise RuntimeError('指派指到不在 15 個帳號裡的人:%r' % asg['username'])
+            conn.execute('INSERT OR IGNORE INTO ie_assignments(header_id, user_id) VALUES (?,?)', (OFF + h, uid[asg['username']]))
+            n_as += 1
+    REPORT['assignments'] = n_as
+    # 2.4 工序:舊結構表 ie_process(每個 header 一份,art = 該 header 第一個保留的 ART)
+    for h, v in imp.items():
+        hn = OFF + h
+        art0 = v['arts_kept'][0]
+        sid = None
+        rows_all = []
+        for sg in SEGS:
+            rows = cell(h, sg, v['eolr'])
+            if rows and sid is None:
+                sid = conn.execute('INSERT INTO ie_stage(header_id, stage_name, is_approved) VALUES (?,?,0)', (hn, IMPORT_STAGE)).lastrowid
+            for x in rows:
+                dd = {k: val for k, val in x.items() if k in leg_cols and k != 'id'}
+                dd.update({'header_id': hn, 'art': art0, 'segment': sg, 'stage_id': sid})
+                for k in list(dd):
+                    if isinstance(dd[k], (dict, list)):
+                        dd[k] = json.dumps(dd[k], ensure_ascii=False)
+                ks = list(dd)
+                conn.execute('INSERT INTO ie_process (%s) VALUES (%s)' % (','.join(ks), ','.join('?' * len(ks))), [dd[k] for k in ks])
+                lid = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+                rows_all.append((lid, x['id'], sg, x))
+                n_leg += 1
+        leg_rows[h] = rows_all
+    REPORT['legacy_process_rows'] = n_leg
+    # 2.5 每個鞋型選本尊 header,走新系統的橋導成 Model 工序本體;再補實際人數(第二個 EOLR 視圖)與合併組
+    plan, n_model_rows, n_grp, n_hc, n_act2, dropped = [], 0, 0, 0, 0, []
+    for nm, hs in by_name.items():
+        mid = model_id[nm]
+        cand = sorted(hs, key=lambda h: (-len(leg_rows[h]), -imp[h]['eolr'], h))
+        ch = cand[0]
+        for o in cand[1:]:
+            if leg_rows[o]:
+                dropped.append({'model': nm, 'header': o, 'eolr': imp[o]['eolr'], 'rows': len(leg_rows[o]), 'kept_header': ch,
+                                'kept_rows': len(leg_rows[ch])})
+        if not leg_rows[ch]:
+            plan.append({'model': nm, 'chosen': ch, 'rows': 0}); continue
+        art0 = imp[ch]['arts_kept'][0]
+        mat = d.materialize_model_ie_from_art(conn, mid, OFF + ch, art0, user='migration')
+        # 導入版(規格 四):版本來源標「舊系統導入」,草稿,不核准、不鎖定
+        conn.execute("UPDATE model_ie_stage SET stage_name=?, created_by=?, is_approved=0 WHERE model_id=?", (IMPORT_STAGE, IMPORT_STAGE, mid))
+        if mat.get('imported', 0) != len(leg_rows[ch]):
+            raise RuntimeError('橋導入列數不符:%s 舊 %d 新 %s' % (nm, len(leg_rows[ch]), mat))
+        n_model_rows += mat['imported']
+        # 舊列(依 segment,zone,seq,id 排)與新列(依 id)一一對應:橋就是照這個順序一列一列寫的
+        order = sorted(leg_rows[ch], key=lambda t: (t[2], t[3].get('zone') or '', t[3].get('seq') or 0, t[0]))
+        newrows = conn.execute('SELECT id, segment, zone, seq FROM model_ie_process WHERE model_id=? ORDER BY id', (mid,)).fetchall()
+        assert len(order) == len(newrows), (nm, len(order), len(newrows))
+        e_own = imp[ch]['eolr']
+        idmap = {}
+        for (lid, oid, sg, x), nr in zip(order, newrows):
+            assert nr['segment'] == sg and nr['zone'] == x.get('zone'), (nm, sg, x.get('zone'), tuple(nr))
+            idmap[oid] = (nr['id'], nr['seq'], sg, x.get('zone'))
+        views = [(e_own, lambda sg, e=e_own: cell(ch, sg, e))]
+        if e_own != 120:                            # 舊系統預設視圖是 120:本尊 header 是 60 時,多一份 120 視圖
+            views.append((120, lambda sg: [x for z in L('header_%d' % ch, 'cell_%s.json' % sg)['zones'] if z['zone'] != '_summary' for x in z['rows']]))
+        groups = {}                                  # (segment, zone, 舊 group_id) -> {'seqs':[], 'hc':{eolr:val}, 'note'}
+        for ev, getter in views:
+            for sg in SEGS:
+                for x in getter(sg):
+                    nid = idmap.get(x['id'])
+                    if not nid:
+                        continue
+                    if ev != e_own and x.get('actual_operators') is not None:
+                        d.row_actual_set(conn, nid[0], ev, x['actual_operators'], 'migration'); n_act2 += 1
+                    gi = x.get('group_info')
+                    if isinstance(gi, str):
+                        try: gi = json.loads(gi)
+                        except Exception: gi = None
+                    if isinstance(gi, dict) and gi.get('group_id') is not None:
+                        g = groups.setdefault((sg, x.get('zone'), gi['group_id']), {'seqs': [], 'hc': {}, 'note': gi.get('note') or ''})
+                        if ev == e_own and nid[1] not in g['seqs']:
+                            g['seqs'].append(nid[1])
+                        g['hc'][ev] = gi.get('headcount')
+        sid_m = conn.execute('SELECT id FROM model_ie_stage WHERE model_id=? ORDER BY id LIMIT 1', (mid,)).fetchone()[0]
+        for (sg, zn, gid), g in groups.items():
+            seqs = sorted(g['seqs'])
+            if len(seqs) < 2:
+                continue                              # 只有一道的「群」不是合併
+            conn.execute('INSERT INTO model_ie_process_group(model_id, stage_id, segment, zone, seqs, note, created_by) VALUES (?,?,?,?,?,?,?)',
+                         (mid, sid_m, sg, zn, json.dumps(seqs), g['note'], 'migration'))
+            ngid = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+            n_grp += 1
+            for ev, hcv in g['hc'].items():
+                if hcv is not None:
+                    conn.execute("INSERT INTO model_ie_group_headcount(group_id, eolr, headcount, updated_by, updated_at) VALUES (?,?,?,?,datetime('now'))",
+                                 (ngid, ev, hcv, 'migration')); n_hc += 1
+        plan.append({'model': nm, 'chosen': ch, 'rows': mat['imported'], 'reseq': mat.get('reseq')})
+    REPORT.update({'model_process_rows': n_model_rows, 'groups': n_grp, 'group_headcounts': n_hc, 'actual_other_eolr': n_act2,
+                   'dropped_row_sets': dropped, 'plan': plan})
+    # 2.6 結構自檢(任一不過 ⇒ 例外 ⇒ 整批回滾)
+    bad = conn.execute("SELECT art, COUNT(DISTINCT model_id) n FROM ob_articles WHERE model_id IS NOT NULL GROUP BY UPPER(TRIM(art)) HAVING n>1").fetchall()
+    assert not bad, ('有 ART 掛兩個 Model', [tuple(b) for b in bad][:5])
+    for ar in EXPECT_ONE_TO_MANY:
+        assert not conn.execute('SELECT 1 FROM ob_articles WHERE art=?', (ar,)).fetchone(), ('一對多 ART 不該存在', ar)
+    assert not conn.execute("SELECT 1 FROM ob_header WHERE UPPER(model_name) LIKE ?", (CFG['exclude_name_prefix'].upper() + '%',)).fetchone()
+    assert not conn.execute("SELECT 1 FROM model WHERE UPPER(model_key) LIKE '%TARGET OUTPUT%'").fetchone()
+    pw_bad = conn.execute("SELECT username FROM sys_users WHERE created_by='migration' AND must_change_password<>1").fetchall()
+    assert not pw_bad
+    if a.apply:
+        conn.commit()
+    else:
+        conn.commit()                                # 演練複本也提交(為了後面對帳要讀);複本之後可丟
+except BaseException:
+    conn.rollback()
+    conn.close()
+    raise
+conn.close()
+REPORT['elapsed_s'] = round(time.time() - T0, 1)
+json.dump(REPORT, open(os.path.join(OUT, '匯入結果_%s.json' % (a.tag or ('正式' if a.apply else '演練'))), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+print(json.dumps({k: v for k, v in REPORT.items() if k not in ('plan', 'dropped_row_sets')}, ensure_ascii=False, indent=1))
+print('被選為本尊的 header 數 %d;沒被選中而工序列只留舊結構表的 %d 個' % (len(REPORT['plan']), len(REPORT['dropped_row_sets'])))
