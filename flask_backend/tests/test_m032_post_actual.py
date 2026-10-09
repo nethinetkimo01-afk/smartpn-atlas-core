@@ -86,13 +86,20 @@ def typein(pg, sel, value):
         pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
                     ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
         pg.wait_for_timeout(150)
+    # ★★C-741(2026-08-21,E8/G-32):★連刀那一格已經是真的 `<select>` ——
+    #   ★對 `<select>` 逐字敲鍵盤 = 瀏覽器【按字母跳 option】,★選到哪一個不受控;
+    #   ★∴ 先問 tagName,★是 SELECT 就【真的用選的】。★其餘格子照舊逐字敲。
+    if (loc.first.evaluate('e => e.tagName') or '').upper() == 'SELECT':
+        loc.first.select_option(str(value))
+        pg.wait_for_timeout(30)
+        return
     loc.click()
     loc.press_sequentially(str(value), delay=10)
     pg.wait_for_timeout(30)
 
 
 def cell(z, seq, cls):
-    return 'tr[data-zone="%s"][data-seq="%d"] input.%s' % (z, seq, cls)
+    return 'tr[data-zone="%s"][data-seq="%d"] :is(input,select).%s' % (z, seq, cls)
 
 
 def setup():

@@ -148,7 +148,7 @@ async function init(){
   //   ★#tab-queue / #panel-queue / #find-queue ★從 DOM 拿掉(節點數 0)⇒ ★只剩審核記錄,
   //   ★而【反審核】那一格★仍由 CAN_AUDIT_C1032() 判 ⇒ ★viewer 那一格★空的。
   //   ★★∴【你沒有權限】那一塊★現在只剩【沒登入】會走到 —— ★原文一個字都不刪。
-  if(!ME || !['admin','manager','data_entry','read_only'].includes(ME.role)){
+  if(!ME || !['admin','manager','data_entry','read_only','agent'].includes(ME.role)){
     // ★★C-1079(規格 10_SPEC 8-4-14-a【二】):8-4-14【一】那張表 viewer 那一列【#tab-queue】那一格
     //   ★已被 8-4-12【四】取代(★中樞 · 2026-09-18) ⇒ ★★#tab-queue / #panel-queue 從 DOM 拿掉(節點數 0)。
     //   ★★而【你沒有權限】那一塊★仍然要在 —— ★下面那一行原文一個字都沒動
@@ -267,16 +267,24 @@ async function loadHistory(useCache){          // ★★C-1233:同 loadQueue,★
   //   <th>動作</th><th>誰</th><th>時間</th><th>逐格差異</th><th>反審核</th></tr></thead><tbody>` +
   p.innerHTML = `<table class="hist"><thead><tr>
       <th>鞋型 / ART</th><th>版本</th><th>送審人</th><th>送審時間</th>
-      <th>動作</th><th>駁回原因</th><th>誰</th><th>時間</th><th>逐格差異</th><th>反審核</th></tr></thead><tbody>` +
+      <th>動作</th><th>駁回原因</th><th>誰</th><th>來源</th><th>時間</th><th>鎖定版換版</th><th>逐格差異</th><th>反審核</th></tr></thead><tbody>` +
     rowsC1032.map(r=>`<tr>
-      <td>${esc(r.model_name||'(已刪)')}<div class="sub" style="font-size:11px;color:#889">${esc(r.art||'')}</div></td>
+      <td>${esc(r.model_name||'(已刪)')}<div class="sub" style="font-size:11px;color:#889">${esc(r.art||'')}${r.art_changed?' <b style="color:#b00020">ART 組成已變更</b>':''}</div></td>
       <td>${esc(r.stage_name||('#'+(r.stage_id??'')))}</td>
       <td>${esc(r.submitted_by||'—')}</td>
       <td>${esc(r.submitted_at||'—')}</td>
       <td><span class="st st-${r.status}${r.approval_void?' st-approved-void':''}">${stName[r.status]||esc(r.status)}</span></td>
       <td class="rr">${/* ★★C-1032(規格 8-4-14【二】):【駁回原因】—— ★值 = 後端 get_reviews() 本來就回的 reject_reason(★後端 0 位元)。★非 rejected 的列 ⇒ 、—。★rejected 而原因是空字串(★直呼 API 帶 reason:'' 進來的那種)⇒ 、(未填)、—— ★不得印成、—、,那會跟【不是駁回】混成同一格。 */''}${r.status==='rejected' ? (String(r.reject_reason||'').trim() ? esc(r.reject_reason) : '（未填）') : '—'}</td>
       <td>${esc(r.reviewed_by||'—')}</td>
+      <td>${esc(r.source||'—')}</td>
       <td>${esc(r.reviewed_at||'—')}</td>
+      <td>${/* ★★C-1298(規格 51-4 驗收③:★同一筆看得到【誰 / 何時 / 原版本 → 新版本】四項齊)
+              ——★【誰】【何時】是左邊那兩格;★這一格 = 【原版本 → 新版本】。
+              ★值讀後端 get_reviews() 回的 lock_prev_stage_name(★權威是 ie_review 那一列,
+              ★M048 加的欄);★沒換過版的列 ⇒ ★【—】(★不印空白:空白分不出【沒換】與【壞了】)。 */''
+          }${r.lock_prev_stage_name
+              ? esc(r.lock_prev_stage_name) + ' → ' + esc(r.stage_name||('#'+(r.stage_id??'')))
+              : '—'}</td>
       <td class="cd">${(r.cell_diffs||[]).length
           ? (r.cell_diffs||[]).map(d=>`<div>${esc(d.zone)} 第${esc(d.seq)}列 ${esc(d.field)}：${esc(d.old||'（空）')} → <b>${esc(d.new||'（空）')}</b></div>`).join('')
           : '<span class="sub" style="color:#889">—</span>'}</td>
@@ -306,11 +314,45 @@ async function unapprove(id){
 }
 
 async function approve(id){
+  // ★★C-1298(規格 51-1 逐字:【manager 核准一筆送審 = 該版本成為鎖定版】):
+  //   ★下面那一句原本逐字是【確認通過此送審？（不會改動鎖定版設定）】——
+  //   ★★那一句★在 51-1 之後★是假的(位階:規格 → 畫面,★畫面不得有系統沒有的字)
+  //   ⇒ ★改成講實話。★★舊那一行★原文留著:
+  //       message:'確認通過此送審？（不會改動鎖定版設定）',
   if(!await AtlasDialog.confirm({
         title:'通過送審',
-        message:'確認通過此送審？（不會改動鎖定版設定）',
+        message:'確認通過此送審？（通過後這一版成為鎖定版）',
         okText:'通過'})) return;
-  const j = await (await fetch(`/api/ie/review/${id}/approve`, {method:'POST'})).json();
+  let j = await (await fetch(`/api/ie/review/${id}/approve`, {method:'POST'})).json();
+  // ★★C-1298(規格 51-3 / 51-4 / 51-5):★同一行(Model + ART + EOLR)已有鎖定版
+  //   ⇒ ★後端★什麼都沒動,★只回 need_lock_confirm ⇒ ★★先跳提示。
+  //   ★★那一句★逐字是規格 51-3 的字串(★修正單條 3 原文),★★全站只有這一份。
+  if(j.need_lock_confirm){
+    const yes = await AtlasDialog.confirm({
+          title:'已有鎖定版',
+          message:'此版本已有鎖定版,是否解除原本的鎖定版本,更改為這一版?',
+          okText:'是', cancelText:'否'});
+    // ★★【否】(★含 Esc / 點遮罩 —— ★AtlasDialog 的 confirm 兩者都回 false):
+    //   ★照 51-5 逐字【照一般駁回流程,駁回原因預設「…」,manager 可改】
+    //   ⇒ ★★走既有的 reject()(★同一支、同一道必填閘),★只多帶一個預設值。
+    //   ★★原鎖定版★一個位元都沒動:★這一條路上★approve 那一支★根本沒跑到 lock_model()。
+    if(!yes){ await reject(id, '已有鎖定版,manager 選擇不更換'); return; }
+    j = await (await fetch(`/api/ie/review/${id}/approve`, {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({confirm:true})})).json();
+    // ★★第 3a 條(Jim 10-07 ⑨⑩):另一個 EOLR 也有鎖定版 ⇒ 緊接著第二個提示。
+    //   ★兩個提示都答完才動手(後端在第二個沒答之前一個位元都不動)。
+    if(j.need_other_confirm){
+      const oe = (j.other||[]).map(o=>o.eolr).join('/');
+      const yes2 = await AtlasDialog.confirm({
+            title:'另一個 EOLR 也有鎖定版',
+            message:'另一個 EOLR('+oe+')也有鎖定版,是否一併解除?',
+            okText:'是', cancelText:'否'});
+      j = await (await fetch(`/api/ie/review/${id}/approve`, {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({confirm:true, confirm_other:!!yes2})})).json();
+    }
+  }
   // ★同一條動線上的 alert 一併換掉：使用者勾了「防止此頁面產生其他對話方塊」之後，
   //   native alert 同樣不顯示 —— 失敗原因會靜默消失，人只會看到「按了沒反應」。
   if(!j.ok){ await AtlasDialog.alert({title:'通過失敗', message:String(j.error||'（後端未回傳原因）')}); return; }
@@ -324,13 +366,16 @@ async function approve(id){
                                            message:AtlasI18n.t(j.error_key, j.error_args||{})});
   await Promise.all([loadQueue(), loadHistory()]);
 }
-async function reject(id){
+// ★★C-1298(規格 51-5):★多一個★選填參數 `defReason` —— ★【否】那一條路帶預設原因進來
+//   (★`manager` 改得動:★它只是輸入框的 value)。★★不帶 ⇒ ★★與現行★逐字相同的行為。
+async function reject(id, defReason){
   // ★駁回原因改為**必填**（元件本身擋空值並擋在框內說明理由）。
   //   原本用 native prompt 且**允許空字串**，與它自己的字面「請填寫駁回原因」互相矛盾；
   //   而沒有原因的駁回，編輯者收到的就只有「被駁回」三個字，等於把資訊丟掉。
   //   ★這是一處**行為變更**，已寫進 PENDING_RULINGS 待中樞裁（本線編號 PR-101）。
   const reason = await AtlasDialog.prompt({
     title:'駁回送審', label:'駁回原因',
+    value: defReason || '',           // ★★C-1298(51-5):★預設那一句,★改得動
     placeholder:'寫清楚哪裡要改，編輯者會原文看到',
     hint:'編輯者的畫面會顯示這段原文。寫「不行」之類的字，對方無從修起。',
     okText:'駁回'});
@@ -342,5 +387,7 @@ async function reject(id){
 }
 init();
 </script>
+<!-- 表格對齊基準 20261009:對齊只在 atlas_table.js 定義(class 套用),本頁不另寫 -->
+<script src="/atlas_table.js?v=20261009-1"></script>
 </body>
 </html>

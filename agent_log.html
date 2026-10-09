@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>agent 查詢記錄</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Microsoft JhengHei',Arial,sans-serif;background:#f5f7fa;color:#333;font-size:14px}
+.topbar{background:#1a2744;color:#fff;padding:12px 24px;display:flex;align-items:center;gap:16px}
+.topbar a{color:#aad4ff;text-decoration:none;font-size:13px}
+.topbar .title{font-size:16px;font-weight:bold;flex:1}
+.page{max-width:1000px;margin:24px auto;padding:0 16px}
+.card{background:#fff;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.1);padding:20px;margin-bottom:20px}
+h2{font-size:16px;color:#1a2744;margin-bottom:6px}
+.sub{font-size:12px;color:#888;margin-bottom:12px;line-height:1.6}
+table{width:100%;border-collapse:collapse}
+th{background:#1a2744;color:#fff;padding:8px 10px;text-align:left;font-weight:normal;font-size:13px}
+td{padding:8px 10px;border-bottom:1px solid #eee;vertical-align:top;font-size:13px}
+input{width:100%;padding:8px 10px;border:1px solid #ccc;border-radius:4px;font-size:14px}
+button{margin-top:10px;padding:7px 16px;border:0;border-radius:4px;background:#1a2744;color:#fff;font-size:14px;cursor:pointer}
+pre{white-space:pre-wrap;background:#f2f5fb;border-radius:4px;padding:10px;margin-top:10px;font-family:inherit;font-size:13px}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a href="/ie-list">← 返回 IE 清單</a>
+  <span class="title">agent 查詢記錄</span>
+</div>
+<div class="page">
+  <div class="card" id="ask-card" style="display:none">
+    <h2>問 agent(只有管理員能用)</h2>
+    <div class="sub">雛形:不接外部 API、不產生任何外部呼叫;只讀 IE 總表現算,結果只顯示,不寫回任何原始資料。每問一次下面就多一筆記錄。</div>
+    <input id="q" placeholder="例如:B4-M1 的人力是多少?(寫出 Model、鞋名或 ART 的名字)">
+    <button id="ask">送出</button>
+    <pre id="ans" style="display:none"></pre>
+  </div>
+  <div class="card">
+    <h2>查詢記錄</h2>
+    <div class="sub">agent 每次查詢記一筆:何時、誰觸發、問什麼、讀了哪些資料、回答摘要。manager、admin 看得到。</div>
+    <table><thead><tr><th>時間</th><th>誰觸發</th><th>問什麼</th><th>讀了哪些資料</th><th>回答摘要</th></tr></thead><tbody id="body"></tbody></table>
+  </div>
+</div>
+<script>
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+async function load(){
+  var r=await fetch('/api/agent/query_log'); var d=await r.json();
+  var b=document.getElementById('body');
+  if(!d.ok){ b.innerHTML='<tr><td colspan="5">'+esc(d.error||'讀不到')+'</td></tr>'; return; }
+  b.innerHTML=(d.log||[]).map(function(x){
+    return '<tr><td style="white-space:nowrap">'+esc((x.at||'').slice(0,19))+'</td><td>'+esc(x.triggered_by)+'</td><td>'+esc(x.question)+'</td><td>'+esc(x.data_read)+'</td><td style="white-space:pre-wrap">'+esc(x.answer_summary)+'</td></tr>';
+  }).join('')||'<tr><td colspan="5" style="color:#aaa">還沒有查詢記錄</td></tr>';
+}
+(async function(){
+  try{ var me=await (await fetch('/api/me')).json(); if(me.ok&&me.user&&me.user.role==='admin') document.getElementById('ask-card').style.display=''; }catch(e){}
+  load();
+})();
+document.getElementById('ask').addEventListener('click', async function(){
+  var q=document.getElementById('q').value.trim(); if(!q) return;
+  var r=await fetch('/api/agent/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q})});
+  var d=await r.json(); var a=document.getElementById('ans'); a.style.display='';
+  a.textContent=d.ok? d.answer : (d.error||'失敗'); load();
+});
+</script>
+</body>
+</html>

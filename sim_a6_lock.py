@@ -126,9 +126,9 @@ def type_cell(pg, loc, text):
 def add_row(pg, text, nt, ac):
     n = pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).count()
     tr = pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).nth(n - 1)
-    type_cell(pg, tr.locator('input.pn'), text)
-    type_cell(pg, tr.locator('input.nt'), nt)
-    type_cell(pg, tr.locator('input.ac'), ac)
+    type_cell(pg, tr.locator(':is(input,select).pn'), text)
+    type_cell(pg, tr.locator(':is(input,select).nt'), nt)
+    type_cell(pg, tr.locator(':is(input,select).ac'), ac)
     pg.locator('#btn-save').click()
     pg.wait_for_timeout(1400)
 
@@ -318,7 +318,7 @@ def run_after_unlock(br, mid):
     d = pg.evaluate("""() => {const a=[...document.querySelectorAll('#grid input')];
       return {n:a.length, enabled:a.filter(i=>!i.disabled).length};}""")
     tr = pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).nth(0)
-    type_cell(pg, tr.locator('input.nt'), 33)
+    type_cell(pg, tr.locator(':is(input,select).nt'), 33)
     pg.locator('#btn-save').click()
     pg.wait_for_timeout(1600)
     import sqlite3

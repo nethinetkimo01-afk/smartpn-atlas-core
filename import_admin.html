@@ -60,7 +60,7 @@ td{padding:5px 8px;border-bottom:1px solid #edf0f7;white-space:nowrap}
       <button class="btn btn-refresh" onclick="loadStats()">↻ Refresh</button>
     </div>
     <div class="stat-grid" id="stat-grid">
-      <div class="loading">Loading...</div>
+      <div class="loading" data-c6="7" data-c7="5-10-5">Loading...</div>
     </div>
   </div>
 
@@ -156,7 +156,7 @@ async function uploadFile(event, ds) {
 
 async function loadDs02List() {
   const el = document.getElementById('ds02-list');
-  el.innerHTML = '<div class="loading">Loading...</div>';
+  el.innerHTML = '<div class="loading" data-c6="7" data-c7="5-10-5">Loading...</div>';
   try {
     const res = await fetch('/api/ds02/list?limit=200');
     const data = await res.json();

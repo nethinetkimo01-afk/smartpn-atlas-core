@@ -137,7 +137,7 @@ def act24(br, rec):
     N1 = n_rows(MID)
     scr_pn = pe.evaluate(
         "z => Array.from(document.querySelectorAll('table.zt[data-zone=\"'+z+'\"]"
-        " tbody input.pn')).map(x => x.value).filter(v => v)", ZONE)
+        " tbody :is(input,select).pn')).map(x => x.value).filter(v => v)", ZONE)
     _shot_el(pe, 'table.zt[data-zone="%s"]' % ZONE, 'S14_E-11f_匯入之後標的多了三道')
     cm.close()
     ce.close()

@@ -72,7 +72,8 @@ def _git(args, timeout=20):
     cred = ['-c', 'credential.interactive=false', '-c', 'credential.guiPrompt=false']
     try:
         p = subprocess.run(['git'] + cred + args, cwd=ROOT, capture_output=True,
-                           encoding='utf-8', errors='replace', timeout=timeout, env=env)
+                           encoding='utf-8', errors='replace', timeout=timeout, env=env,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000))   # 不得閃黑窗
         return p.returncode, (p.stdout or '').strip(), (p.stderr or '').strip()
     except Exception as e:
         return 1, '', str(e)

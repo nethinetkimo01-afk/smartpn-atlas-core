@@ -151,14 +151,14 @@ def names(pg):
       const t=[...document.querySelectorAll('table.zt')].find(x=>x.dataset.zone===z);
       if(!t) return null;
       return [...t.querySelectorAll('tbody tr')].map(tr => {
-        const i=tr.querySelector('input.pn'); return i? i.value.trim() : '';
+        const i=tr.querySelector(':is(input,select).pn'); return i? i.value.trim() : '';
       });
     }""", ZONE)
 
 
 def name_input(pg, row_i):
     return pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).nth(row_i) \
-             .locator('input.pn')
+             .locator(':is(input,select).pn')
 
 
 def hdr2_count(pg):

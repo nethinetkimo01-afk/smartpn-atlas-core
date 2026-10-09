@@ -77,18 +77,29 @@ def parse_frontend(html_path):
 
     # datalist／二層下拉的接線：哪一欄真的掛了 `list=`。
     # 實得形狀 ＝ `mtDatalistHtml()` ＋ `/api/machine_types`（machine_type.name_zh）。
-    if re.search(r'mtDatalistHtml\s*\(', t):
+    # ★★C-741（2026-08-21，E8／G-32）：★機種與連刀**已經是真的 `<select>`** ——
+    #   `mtDatalistHtml()` 改名成 `mtOptions()`、`<datalist>` 不再輸出。
+    #   ★這一支原本靠 `mtDatalistHtml` 這個**函式名**認人 ⇒ ★改名之後它會安靜地
+    #     回「一個下拉欄都沒有」（★不報錯，只是說了一句過期的話）。
+    #   ★∴ 認人的判準改成**畫面上真的設了 `opts=`** 的那幾欄（＝真的吐 `<select>`），
+    #     ★`list=`（datalist）那條路留著：哪天有欄回頭用它，這一支仍認得出來。
+    if re.search(r'(mtOptions|mtDatalistHtml)\s*\(', t):
         api = re.search(r"api\(\s*['\"](/api/machine_types)['\"]", t)
         fld = re.search(r"MACHINE_TYPES\s*=\s*\(j\.options[^\n]*?m\.(\w+)\)", t)
         src = 'machine_type.%s（%s）' % (fld.group(1) if fld else '', api.group(1) if api else '')
-        # 只在**真的把 list= 接到那一欄**時才算下拉
+        selcols = set()
+        for m2 in re.finditer(r"if\(c==='(\w+)'(?:\|\|c==='(\w+)')?\)\{[^}]*?opts=\w+Options\(",
+                              t, re.S):
+            selcols.update(g for g in m2.groups() if g)
         for col in out['kind']:
             cls = out['src_class'].get(col)
+            if col in selcols:
+                out['datalist'][col] = src
+                continue
             if not cls:
                 continue
             if re.search(r"srcInput\(\s*['\"]%s['\"][^\n]*?(mtList|list=)" % re.escape(cls), t) \
-               or re.search(r"%s[^\n]{0,120}mtDatalistHtml" % re.escape(cls), t) \
-               or (col == 'equipment_type' and re.search(r'mtDatalistHtml', t)):
+               or re.search(r"%s[^\n]{0,120}mtDatalistHtml" % re.escape(cls), t):
                 out['datalist'][col] = src
     return out
 

@@ -69,12 +69,17 @@ def settings():
 
 # 驗證用：這些表的列數必須與來源完全相同，任一不符即判定壞備份
 VERIFY_TABLES = ['ie_process', 'ob_header', 'ie_sheet_data', 'ie_stage',
-                 'allocation_item', 'ds04_orders', 'ob_articles']
+                 'allocation_item', 'ds04_orders', 'ob_articles',
+                 # 2026-10-07:新資料模型的表也要驗(沒有這些表的舊庫 → None,不影響)
+                 'model', 'model_ie_stage', 'model_ie_process', 'model_ie_row_actual', 'model_post_op']
 
 
 def _counts(path):
     """開啟 DB（唯讀）回傳各表列數；順帶跑 integrity_check。"""
-    uri = 'file:' + path.replace('\\', '/').replace('?', '%3f').replace('#', '%23') + '?mode=ro'
+    # 2026-10-07:備份也放共享資料夾 ⇒ 還原/驗證會開 UNC 路徑上的檔。sqlite 的 URI 對 UNC 要寫成 file:////主機/分享/…,
+    #   寫成 file://主機/… 會被當成『網址的主機』而報 invalid uri authority(實得)。
+    q = path.replace('\\', '/').replace('?', '%3f').replace('#', '%23')
+    uri = ('file://' + q if q.startswith('//') else 'file:' + q) + '?mode=ro'
     conn = sqlite3.connect(uri, uri=True)
     try:
         out = {}
@@ -88,7 +93,28 @@ def _counts(path):
         conn.close()
 
 
-def backup(src=DB, dst_dir=BACKUP_DIR, offsite=None, keep_days=None):
+def _act(action, target, ok, detail=''):
+    try:
+        import database as _d
+        _d.log_activity('backup', '系統', 'system', action, target, ok, detail)
+    except Exception:
+        pass
+
+
+def backup(src=DB, dst_dir=BACKUP_DIR, offsite=None, keep_days=None, to_share=True):
+    """備份(本機一份 + 共享一份)。★日誌規格:備份成敗一律記一筆(`日誌.md`)。"""
+    try:
+        r = _backup_impl(src, dst_dir, offsite, keep_days, to_share)
+    except Exception as e:
+        _act('備份失敗', os.path.basename(str(src)), False, '%s: %s' % (type(e).__name__, e))
+        raise
+    _act('備份成功', os.path.basename(r['path']), True, '')
+    if '失敗' in str(r.get('share', '')) and to_share:
+        _act('共享備份失敗', os.path.basename(r['path']), False, '本機那份照常保留;恢復連線後自動補傳')
+    return r
+
+
+def _backup_impl(src=DB, dst_dir=BACKUP_DIR, offsite=None, keep_days=None, to_share=True):
     """建立一致性快照 → 驗證 → 異地複製 → 輪替。回傳 dict 供管理頁顯示。
     offsite/keep_days 預設讀管理頁設定（None＝去讀設定，不是「不做異地」）。"""
     cfg = settings()
@@ -135,6 +161,8 @@ def backup(src=DB, dst_dir=BACKUP_DIR, offsite=None, keep_days=None):
     try:
         with d:
             s.backup(d)
+        d.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        d.execute('PRAGMA journal_mode=DELETE')       # 備份檔是單一檔案,不留 -wal / -shm(搬到共享、複製、刪除都不會漏檔)
     finally:
         s.close()
         d.close()
@@ -147,15 +175,39 @@ def backup(src=DB, dst_dir=BACKUP_DIR, offsite=None, keep_days=None):
         raise RuntimeError(f'❌ 備份驗證失敗，已標記為 {os.path.basename(bad)}：{detail}')
 
     off_status = _copy_offsite(dst, offsite)
+    # ★2026-10-07(Jim 裁):每天備份 = 本機一份 + 共享資料夾一份;共享連不上 ⇒ 本機照備、寫系統記錄、不中斷
+    try:
+        if not to_share:       # 還原前的『保命備份』只留本機:共享的每日備份夾是給【每天自動備份】用的,不混進還原動作產生的檔
+            raise RuntimeError('這一份不送共享(還原前保命備份)')
+        import share_backup as _sb
+        share_status = _sb.copy_daily(dst)
+    except Exception as e:          # 連 import 都壞了也不能讓本機備份失敗
+        share_status = '共享備份沒做(%s: %s)' % (type(e).__name__, e)
+    print('[backup] ' + share_status)
+    try:                           # 恢復連線後補傳(規格 20261007_正式站 條 6)
+        if to_share:
+            import share_backup as _sb2
+            n_up, up_msg = _sb2.catch_up(dst_dir, log=('失敗' not in share_status))
+            print('[backup] ' + up_msg)
+            if n_up:
+                share_status += ';' + up_msg
+    except Exception as e:
+        print('[backup] 補傳沒做(%s: %s)' % (type(e).__name__, e))
     # 輪替改走日14/週8（見 prune_gfs）；異地那份同步輪替，否則異地會無限長大。
-    pruned = prune_gfs(dst_dir, cfg['keep_daily'], cfg['keep_weekly'])
+    # ★規格書修正單_20261007_正式站與上線順序 條 7:兩端都「保留 30 天、每天一份、超過自動刪」。
+    #   原本本機是日 14 + 週 8(`prune_gfs`),改成跟共享同一套規則(`share_backup.prune`,同一份表述)。
+    try:
+        import share_backup as _sb3
+        pruned = _sb3.prune(dst_dir, int(cfg['keep_days'] or 30), pattern='atlas_*.db')
+    except Exception:
+        pruned = prune_gfs(dst_dir, cfg['keep_daily'], cfg['keep_weekly'])
     if offsite and os.path.isdir(offsite):
         try:
             prune_gfs(offsite, cfg['keep_daily'], cfg['keep_weekly'])
         except OSError as e:
             print(f'[backup] ⚠ 異地輪替失敗（不影響本次備份）：{e}')
     return {'ok': True, 'path': dst, 'size': os.path.getsize(dst),
-            'at': ts, 'detail': detail, 'offsite': off_status,
+            'at': ts, 'detail': detail, 'offsite': off_status, 'share': share_status,
             'pruned': disk_pruned + pruned, 'disk': disk}
 
 
@@ -399,7 +451,7 @@ def restore(backup_path, target=DB, backup_dir=None):
     want_counts, _ = _counts(backup_path)
     pre = None
     if os.path.isfile(target):
-        pre = backup(target, backup_dir)['path']    # 還原前先保住現況
+        pre = backup(target, backup_dir, to_share=False)['path']    # 還原前先保住現況
         if os.path.abspath(pre) == os.path.abspath(backup_path):
             raise RuntimeError(
                 '❌ 還原中止：保命備份與來源備份撞名（%s）——再做下去會覆蓋掉你要還原的那份。'

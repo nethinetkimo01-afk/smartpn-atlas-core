@@ -14,6 +14,21 @@ app.run() 當開發後備。
 """
 import os
 import sys
+
+# ★開機自動收尾(規格 20261009 更新流程驗收與逾時):在載入 app / database【之前】先看「更新進行中」標記。
+#   標記還在、更新行程已不在 ⇒ 上次更新死在半路(停電/當機/被殺)⇒ 先自動回滾,再往下起服務。
+#   放在最前面,是因為回滾會把程式檔換回舊版;之後才 import 的模組讀到的就是回滾後的檔。
+#   ★不依賴看門狗、不依賴更新行程記得回滾:5140 沒有看門狗,129 也不把復原責任丟給它。
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import update_common as _uc
+    _uc.standby_stop(int(os.environ.get('ATLAS_PORT', '5000')))        # 備援頁(更新失敗時留下的)先讓出埠
+    _r = _uc.recover_if_unfinished(print)
+    if _r:
+        print('開機收尾結果:%s' % _r)
+except Exception as _e:                      # 收尾本身出錯不得讓服務起不來(標記還在,下次啟動會再試)
+    print('開機收尾出錯(不影響起服務):%s: %s' % (type(_e).__name__, _e))
+
 import database as db
 import db_identity
 import release_gate

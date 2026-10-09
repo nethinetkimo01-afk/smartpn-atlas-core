@@ -365,19 +365,19 @@ def main():
             #   ∴ 改成：同一列的工序名填字（any=true）、必填的正常時間留空。
             # ②存檔關卡：真打字（不是塞 value）——`press_sequentially` 才會走完整的
             #   輸入事件鏈，和使用者做的事一樣。
-            cell = epg.locator('#grid table.zt tbody tr[data-seq] input.nt'
+            cell = epg.locator('#grid table.zt tbody tr[data-seq] :is(input,select).nt'
                                ':not([readonly]):not([disabled])').first
             ck('S-05a 前提自證：找得到可輸入的「正常時間」格', cell.count() > 0, '')
             cell.click(); cell.press('Control+a'); cell.press_sequentially('abc', delay=15)
             epg.click('#btn-save')
             epg.wait_for_timeout(2500)
-            bad = epg.evaluate("()=>[...document.querySelectorAll('#grid input.bad')]"
+            bad = epg.evaluate("()=>[...document.querySelectorAll('#grid :is(input,select).bad')]"
                                ".map(e=>e.className)")
             note = epg.evaluate("()=>{const n=document.getElementById('badnote');"
                                 "return n? {vis:n.style.display!=='none', txt:n.textContent}:null;}")
             m5 = epg.locator('#msg').inner_text()
             ck('S-05-2a ★★★存檔關卡：值不合法 → **紅框指名到那一格**'
-               '（實得 input.bad ＝ %d 個，不得為 0）' % len(bad), len(bad) > 0,
+               '（實得 :is(input,select).bad ＝ %d 個，不得為 0）' % len(bad), len(bad) > 0,
                '★這條在隊列 5 之前從來沒生效過（重繪當場把紅框沖掉）；實得 %s' % bad[:2])
             ck('S-05-2b ★而且訊息**指名是哪一道**、不是只說「有欄位未填」。實得 %r'
                % (m5[:64]), ('道' in m5 or '第' in m5) and '⟪' not in m5,
@@ -392,7 +392,7 @@ def main():
             open_edit(epg, base, MID1, 'stitching')
             epg.evaluate("""()=>{
               const nt=document.querySelector(
-                '#grid input.nt:not([readonly]):not([disabled])');
+                '#grid :is(input,select).nt:not([readonly]):not([disabled])');
               if(nt){ nt.value='33'; nt.dispatchEvent(new Event('input',{bubbles:true})); }
             }""")
             # ★★不能用「route handler 裡 time.sleep」來押住存檔請求：
@@ -427,8 +427,8 @@ def main():
             open_edit(epg, base, MID1, 'stitching')
             epg.evaluate("""()=>{
               const tr=[...document.querySelectorAll('#grid tr[data-zone][data-seq]')]
-                .find(r=>r.querySelector('input.nt:not([readonly]):not([disabled])'));
-              if(tr){ const nt=tr.querySelector('input.nt');
+                .find(r=>r.querySelector(':is(input,select).nt:not([readonly]):not([disabled])'));
+              if(tr){ const nt=tr.querySelector(':is(input,select).nt');
                       nt.value='33'; nt.dispatchEvent(new Event('input',{bubbles:true})); }
             }""")
             epg.click('#btn-save')
@@ -458,7 +458,7 @@ def main():
             open_edit(epg, base, MID1, 'stitching')
             epg.evaluate("""()=>{
               const nt=document.querySelector(
-                '#grid input.nt:not([readonly]):not([disabled])');
+                '#grid :is(input,select).nt:not([readonly]):not([disabled])');
               if(nt){ nt.value='44'; nt.dispatchEvent(new Event('input',{bubbles:true})); }
             }""")
             epg.route('**/api/model/*/ie_rows', lambda r: r.fulfill(

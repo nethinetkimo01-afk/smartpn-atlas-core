@@ -30,7 +30,7 @@
 </style>
 <div class="hdr"><h1>🔧 裁斷標準時間重算 ×1.0</h1><a href="/ie-list">← 返回 IE 清單</a></div>
 <div class="wrap">
-  <div id="denied">您沒有權限使用此頁（限 admin）。</div>
+  <div id="denied">你沒有權限</div>
   <div id="app" style="display:none">
     <div id="msg" class="msg"></div>
 
@@ -70,6 +70,8 @@ let BUSY = false;
 const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const fmt = v => v==null?'NULL':(Math.round(v*1e6)/1e6);
 function showMsg(m,cls){const e=document.getElementById('msg');e.textContent=m;e.className='msg '+cls;}
+// ★C-982 · 規格 5-10-6:【操作進行中】那一句是暫態句 ⇒ 掛第 7 類登記碼
+function showBusy(m){const e=document.getElementById('msg');e.className='msg busy';e.innerHTML='<span data-c6="7" data-c7="5-10-6"></span>';e.firstChild.textContent=m;}
 function clearMsg(){document.getElementById('msg').className='msg';}
 
 async function init(){
@@ -110,7 +112,7 @@ async function apply(){
   try{
     const res=await fetch('/api/recalc/cutting/apply',{method:'POST'});
     const d=await res.json();
-    if(res.status===409 && d.busy){ showMsg('⏳ 重算進行中（另一操作尚未完成），請稍候再試。','busy'); return; }
+    if(res.status===409 && d.busy){ showBusy('⏳ 重算進行中，請稍候再試。'); return; }
     if(!d.ok){ showMsg('執行失敗：'+(d.error||''),'err'); document.getElementById('applyResult').textContent=''; return; }
     if(d.changed===0){ showMsg('無需變更（公式列已是 ×1.0）。','ok'); return; }
     showMsg(`✓ 完成：實改 ${d.changed} 筆。備份檔：${d.backup_file}`,'ok');
@@ -140,7 +142,7 @@ async function rollback(file){
   try{
     const res=await fetch('/api/recalc/cutting/rollback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({backup_file:file})});
     const d=await res.json();
-    if(res.status===409 && d.busy){ showMsg('⏳ 重算/還原進行中，請稍候再試。','busy'); return; }
+    if(res.status===409 && d.busy){ showBusy('⏳ 重算/還原進行中，請稍候再試。'); return; }
     if(!d.ok){ showMsg('還原失敗：'+(d.error||''),'err'); return; }
     showMsg(`✓ 已由 ${file} 還原（還原前狀態另存 ${d.guard}）。`,'ok');
     loadBackups();

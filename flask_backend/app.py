@@ -104,7 +104,34 @@ def _parse_excel(path, col_map, pk_field):
     return records, {'total': len(records), 'unmapped_cols': unmapped[:10]}
 
 app = Flask(__name__, static_folder='..', static_url_path='')
-app.secret_key = os.environ.get('ATLAS_SECRET', 'smartpn-allocation-demo-key')
+def _load_secret_key():
+    """★帳號管理條 13:不得有後門。原本這裡寫死一把公開在程式碼裡的金鑰,任何人拿到程式碼就能自己簽一張
+    「我是 admin」的登入憑證,不用密碼就進來。改成:環境變數 ATLAS_SECRET 優先;沒有就用這台機器自己產生、
+    存在 data 資料夾(不進 git、也不能被網頁下載)的隨機金鑰。"""
+    k = os.environ.get('ATLAS_SECRET')
+    if k:
+        return k
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, '.secret_key')
+    try:
+        with open(p, 'r', encoding='ascii') as f:
+            k = f.read().strip()
+        if len(k) >= 32:
+            return k
+    except OSError:
+        pass
+    k = os.urandom(32).hex()
+    with open(p, 'w', encoding='ascii') as f:
+        f.write(k)
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
+    return k
+
+
+app.secret_key = _load_secret_key()
 CORS(app, supports_credentials=True)
 
 # ── Startup: print 00_MUST_READ_FIRST so every Code session sees the rules ──
@@ -117,17 +144,15 @@ try:
 except Exception:
     pass
 
-# ── Allocation users (Phase 1, no password — demo identity switch) ─────────────
-ALLOC_USERS = {
-    'jim':     {'role': 'admin',     'unit': None,        'name': 'Jim (Admin)'},
-    'tongcai': {'role': 'unit_user', 'unit': '同材共裁自動化', 'name': '同材共裁自動化'},
-    'dianno':  {'role': 'unit_user', 'unit': '電腦針車折邊',  'name': '電腦針車折邊'},
-    'dacu':    {'role': 'unit_user', 'unit': '打粗水洗照射',  'name': '打粗水洗照射'},
-}
+# ── 勾選分配的使用者身分 ────────────────────────────────────────────────────────
+# ★規格書修正單_20261007_帳號管理 條 7a、13:原本這裡有一張「ALLOC_USERS」(jim 與三個單位),
+#   登入只要【輸入帳號名、不用密碼】就成立(「demo identity switch」),已整套移除。
+#   現在勾選分配的身分只從【真正用密碼登入的帳號】導出:admin → 管理身分;其他角色沒有分配身分。
+#   (單位帳號 tongcai / dianno / dacu 已刪;日後要開放另立規格,走一般帳號規則。)
 def _current_user():
-    u = session.get('alloc_user')
-    if u and u in ALLOC_USERS:
-        return {'username': u, **ALLOC_USERS[u]}
+    u = _auth_user()
+    if u and u.get('role') == 'admin':
+        return {'username': u['username'], 'role': 'admin', 'unit': None, 'name': u.get('display_name') or u['username']}
     return None
 
 # ── sys_users session auth helper ────────────────────────────────────────────
@@ -138,6 +163,32 @@ def _auth_user():
     if not uid:
         return None
     return db.get_user_by_id(uid)
+
+# ── C-972 / 10_SPEC 43-6 + 43-6-a：【被擋的那幾頁】不得把 API 回的 JSON 原文印在畫面上 ──
+#   Jim 裁定逐字：「改成一句話『你沒有權限』」；理由逐字：「畫面上不得出現不是給使用者看的字」。
+#   ★那一句逐字就是「你沒有權限」——不得另外編一句更好聽的，也不得放進 <title>（放了命中會變 2）。
+#   ★這一支只給【頁】用。API 端點仍回 jsonify 403：15-6a 那一族判準靠的就是那個行為，
+#     兩個口徑分開，不互相頂替（母體與灰區逐支列在 10_SPEC 43-6-a）。
+#   ★整份 HTML 不得出現 {" / error / traceback ——含 CSS、註解、class 名。
+_DENY_PAGE_HTML = (
+    '<!doctype html>\n'
+    '<html lang=zh-Hant>\n'
+    '<meta charset=utf-8>\n'
+    '<title>403</title>\n'
+    '<style>\n'
+    'body{font-family:system-ui,sans-serif;margin:0;height:100vh;display:flex;\n'
+    '     align-items:center;justify-content:center;background:#f6f7f9}\n'
+    'p{font-size:20px;color:#333}\n'
+    '</style>\n'
+    '<p>你沒有權限</p>\n'
+    '</html>\n'
+)
+
+
+def _deny_page():
+    """C-972：頁被擋時回這一句話（HTTP 仍是 403——這一刀只換畫面上印什麼，不是把頁開放）。"""
+    return _DENY_PAGE_HTML, 403, {'Content-Type': 'text/html; charset=utf-8'}
+
 
 def _require_admin():
     u = _auth_user()
@@ -152,11 +203,123 @@ def _require_manager():
         return jsonify({'ok': False, 'error': '需要管理員或主管權限'}), 403
     return None
 
+def _require_review_reader():
+    """★★C-1031(規格 10_SPEC 8-4-13):【審核記錄】= **資料**那一面。
+
+    ★Jim 2026-09-11 逐字:「除了 viewer,所有角色都可以看到審核記錄,就是包含何時換版本,
+      審核駁回資料等」⇒ admin / manager / data_entry 都回 200;read_only(viewer)⇒ **403**。
+    ★★`_require_manager()` 那一支★一個字都不動 —— 它管的是【能做】那一面
+      (待審佇列 / 通過 / 駁回 / 反審核);★動它會把另外那一整批端點一起改掉
+      (★理由與 43-6-a【三】① 同型)。
+    """
+    # ★★C-1233(規格 10_SPEC 8-4-25):★上面那一段 C-1031 的說明★一個字都不刪 ——
+    #   ★它記的是【當時的口徑】(Jim 2026-09-11)。★而 Jim 2026-09-28 裁【A】逐字:
+    #     「四個角色都能看審核記錄。它是追責用的,越多人看得到越透明。」
+    #   ★★兩份都是 Jim 逐字 ⇒ ★依位階【往下長,不得往上頂】⇒ ★以 09-28 為準。
+    #   ★★舊那兩行★原字面留著:
+    #       if not u or u['role'] not in ('admin', 'manager', 'data_entry'):
+    #           return jsonify({'ok': False, 'error': '需要編輯員、主管或管理員權限（審核記錄）'}), 403
+    #   ★★改的★只有 read_only 那一格(403 ⇒ 200);★★【沒登入】那一格★仍然 403 ——
+    #   ★8-4-25 驗收 ⑥ 逐字:未登入打這一支★不得是 404(★404 不算擋)。
+    #   ★★`_require_auditor()` / `_require_manager()` / `_require_locker()` ★三支
+    #   ★一個字都不動 —— ★它們管的是【能做】那一面(待審佇列 / 通過 / 駁回 / 反審核 / 鎖定)。
+    u = _auth_user()
+    if not u or u['role'] not in ('admin', 'manager', 'data_entry', 'read_only', 'agent'):
+        return jsonify({'ok': False, 'error': '請先登入（審核記錄）'}), 403
+    return None
+
+def _require_auditor():
+    """★★C-1032(規格 10_SPEC 8-4-14):【審核】那一族 = **能做**那一面,★★只有 manager。
+
+    ★Jim 2026-09-11 逐字:「除了 manager 有審核功能,其它沒有」;★該則驗收逐字:
+      「manager:審核鈕在;editor / admin / viewer:審核鈕入口節點數 = 0,★直打 API 403」
+      ⇒ ★★admin 也 403(★8-4-12【二】那張表 admin 那一列逐字【審核…不可】)。
+    ★★`_require_manager()` 那一支★一個字都不動 —— ★它掛在另外那一整批端點上
+      (匯出 / 基礎資料 / 帳號 / MP 覆寫 …),★動它會把它們一起改掉(理由與 43-6-a【三】① 同型)。
+    ★★`_require_review_reader()`(C-1031)★也不動 —— ★它是【資料】那一面(審核記錄)。
+    ★★【鎖定 / 解鎖】那一半★本刀★不碰(★8-4-14【五】①:另一刀)。
+    """
+    u = _auth_user()
+    if not u or u['role'] != 'manager':
+        return jsonify({'ok': False, 'error': '需要主管權限（審核）'}), 403
+    return None
+
+def _require_locker():
+    """★★C-1033(規格 10_SPEC 8-4-15):【鎖定 / 解鎖】那一族 = **能做**那一面,★★只有 manager。
+
+    ★依據:8-4-12【二】那張表逐字【admin | 審核 / 駁回 / 通過 / **鎖定** / 反審核 | ★不可】
+      (Jim 2026-09-11 逐字);★8-4-15【一】已判:8-4-10【條文】③ 後半與 8-4-11④
+      那兩句(admin 可鎖定)★已被本節取代 —— ★原文不刪,★逐處在規格原處都標了。
+    ★★`_require_manager()` 那一支★一個字都不動 —— ★它掛在另外那一整批端點上
+      (匯出 / 基礎資料 / 帳號 / MP 覆寫 / 結構 …),★動它會把它們一起改掉。
+    ★★刻意**不**共用 `_require_auditor()`(C-1032)—— ★【審核】與【鎖定】是兩件事,
+      角色集現在剛好相同;★用一支兼差兩件事,哪天其中一邊動了,另一邊會安靜地跟著錯
+      (★這條紀律 ie_model_edit.html 的 CAN_LOCK 那一行自己逐字寫過)。
+    ★★`GET /api/model/<id>/lock`(問狀態)★不走這道閘 —— ★它是【看】,8-4-15【三】。
+    """
+    u = _auth_user()
+    if not u or u['role'] != 'manager':
+        return jsonify({'ok': False, 'error': '需要主管權限（鎖定／解鎖）'}), 403
+    return None
+
 def _require_editor():
     """送審/取消審核：編輯員(data_entry)或管理員(admin)。manager 不送審(只審核)。"""
     u = _auth_user()
     if not u or u['role'] not in ('admin', 'data_entry'):
         return jsonify({'ok': False, 'error': '需要編輯員或管理員權限（送審）'}), 403
+    return None
+
+def _require_submitter():
+    """★★C-1034(規格 10_SPEC 8-4-16):【存檔 / 另存 / 送審】那一欄 = **能做**那一面,★★只有 editor。
+
+    ★依據:8-4-12【二】那張表逐字【admin | **存檔 / 另存 / 送審** | ★不可】(Jim 2026-09-11 逐字);
+      ★同一張表 manager 這一欄也逐字【不可】⇒ ★角色集 = {data_entry} 一個。
+    ★★上面 `_require_editor()` 那一支★一個字都沒動(★原文不刪)—— ★而它的呼叫點★歸零:
+      ★留著才看得出這一刀換掉的是什麼;★下一棒★不得拿【它還在】讀成【admin 還送得動】。
+    ★★刻意**不**共用 `_require_ie_editor()`(角色集現在剛好也是 {data_entry})——
+      【編輯 IE 工序數字】與【送審 / 撤回】是**兩件事**:前者還要過 `_require_model_assigned()`,
+      後者的錯誤訊息要說【送審】。★用一支兼差兩件事,哪天其中一邊動了,另一邊會安靜地跟著錯
+      —— ★這條紀律 `_require_ie_editor()` 自己的 docstring 逐字寫過(「訊息說謊比沒訊息更糟」)。
+    ★★`_require_manager()` 那一支★一個字都不動 —— 它身上有 86 處呼叫點(匯出 / 基礎資料 /
+      帳號 / MP 覆寫 / 結構 / ★刪版 …),★動它會把它們一起改掉。
+    ★★【刪版】`POST /api/ie/stages/<h>/<s>/delete` ★不走這道閘 —— ★它仍是 `_require_manager()`,
+      ★admin 現在仍 200 ⇒ **G-204**,只記不修(8-4-16【一】㈢ / 【五】①)。
+    ★★`GET /api/model/<id>/review`(問狀態)★不走這道閘 —— ★它是【看】(8-4-16【二】)。
+    """
+    u = _auth_user()
+    if not u or u['role'] != 'data_entry':
+        return jsonify({'ok': False, 'error': '需要編輯員權限（送審／撤回）'}), 403
+    return None
+
+def _require_stage_deleter():
+    """★★C-1035(規格 10_SPEC 8-4-17):【刪版】那一格 = **能做**那一面,★★只有 editor。
+
+    ★依據(★★五處互相同向,★不是中樞挑一邊 —— ★8-4-17【依據】):
+      ① 8-4-12【二】那張表逐字:admin 與 manager 兩列的【存檔 / 另存 / 送審】欄★都是【不可】,
+         ★而 editor 那一列是【可】(Jim 2026-09-11 逐字);
+      ② 8-4-16【一】㈢ 逐字:【刪版】屬【存檔 / 另存 / 送審】那一欄;
+      ③ 15-3【流程端點】逐字:`刪版本 … POST ★草稿 editor 可刪;通過版要先解鎖`;
+      ④ 第 31-3 部【功能 29】驗收 ①(★以 editor 為主詞);⑤ 14_TEST_SCENARIO 9-9。
+    ★★動手之前的實得(_c1035_probe.py 現打,★假 id):★★三個角色★全部相反 ——
+      editor **403**(★而規格說可)· manager **200**(★而規格說不可)· admin **200**(★G-204)。
+      ★∴ 這一刀★不只是【收掉 admin】—— ★★editor **根本刪不了版**,★而那是他的本職功能。
+      ★44-2 第 2 條逐字記過一次:【Jim 用 editor 登入只看到儲存】—— ★到本刀才查出根因。
+    ★★`_require_manager()` 那一支★一個字都不動 —— ★它身上還有 **83** 處呼叫點
+      (匯出 / 基礎資料 / 帳號 / MP 覆寫 / 結構 …),★動它會把它們一起改掉
+      (★理由與 43-6-a【三】① · 8-4-13【二】① · 8-4-14【三】① · 8-4-15【四】① 同型)。
+      ★★而 8-4-16 寫的【那 86 處】★是 grep -c 整行命中數的口徑;★本圈 tokenize 現撈
+        (★遮 COMMENT/STRING 的**字元**,★不遮整行)實得 **84** ⇒ ★兩個口徑不同,★不得照抄。
+    ★★刻意**不**共用 `_require_submitter()`(C-1034;★角色集現在剛好也是 {data_entry})——
+      ★【送審 / 撤回】與【刪版】是**兩件事**:★後者★還要過**業務規則**那一層
+      (★通過過的版本 ⇒ **409**,★不是 403),★而錯誤訊息要說【刪版】。
+      ★用一支兼差兩件事,哪天其中一邊動了,另一邊會安靜地跟著錯
+      —— ★這條紀律 `_require_ie_editor()` 自己的 docstring 逐字寫過。
+    ★★`can_delete` / `model_stage_ever_approved()` ★★0 位元 —— ★它們是【業務規則】那一層,
+      ★與這道【角色閘】是**兩層**;★【功能 29】驗收 ② 逐字:【409 不是 403,兩者不可互換】。
+    """
+    u = _auth_user()
+    if not u or u['role'] != 'data_entry':
+        return jsonify({'ok': False, 'error': '需要編輯員權限（刪版）'}), 403
     return None
 
 def _require_editplus():
@@ -190,7 +353,15 @@ def _require_ie_editor():
         return jsonify({'ok': False, 'error': '請先登入'}), 401
     if u['role'] == 'manager':
         return jsonify({'ok': False, 'error': 'manager 無法編輯 IE 工序資料'}), 403
-    if u['role'] not in ('admin', 'data_entry'):
+    # ★★C-983(規格 `10_SPEC` 8-4-11):角色集**拿掉 `admin`** ── 依 Jim 2026-09-06 20:05
+    #   【第 12 項】逐字「每個『不該看到』驗三層:入口節點數 0 / **直呼 API 403-405-409** /
+    #   回頭查 DB 沒改」。病(C-981 實得):`/ie-edit` 上 admin 的編輯入口已經看不到了(8-4-10),
+    #   而**後端這一道仍放行** → admin 直呼 `PUT /api/model/5/ie_row` 回 **200**
+    #   ⇒ 「畫面說改不了、後端讓你改」,和 F-032 那次同一個形狀的病。
+    #   ★改**這一行**而不是逐支去掛:那 14 支的角色閘只有這一處(D-42,單一權威表述)。
+    #   ★`data_entry` 不受影響;分派仍由 `_require_model_assigned()` 負責。
+    #   ★admin 要編時**用 editor 帳號登入**（8-4-6 Jim 逐字），不在同一個身分上混。
+    if u['role'] not in ('data_entry',):
         return jsonify({'ok': False, 'error': '需要編輯以上權限'}), 403
     return None
 
@@ -256,7 +427,7 @@ def _user_exists(uid):
 def _ie_locked_only():
     """唯讀帳號(role=read_only)進 IE：只能看鎖定版。admin/manager/data_entry 看所有版本。"""
     u = _auth_user()
-    return bool(u and u.get('role') == 'read_only')
+    return bool(u and u.get('role') in ('read_only', 'agent'))      # agent 權限等同 viewer
 
 def _can_edit_ie(header_id):
     """Returns (can_edit: bool, err_tuple_or_None).
@@ -317,10 +488,101 @@ def _api_safety_net(e):
         if is_api:
             return jsonify({'ok': False, 'error': e.description, 'code': e.code}), (e.code or 400)
         return e
-    import traceback; traceback.print_exc()
+    import traceback
+    tb = traceback.format_exc()
+    traceback.print_exc()
+    # ★規格 `錯誤處理.md` 條 4:畫面一句白話 + 一組錯誤編號;堆疊等細節只寫進 error_log,用編號查
+    _u = None
+    try:
+        _u = _auth_user()
+    except Exception:
+        pass
+    code = db.new_error_code(request.method, request.path, (_u or {}).get('username', ''), tb)
+    msg = '發生錯誤,請稍後再試。(錯誤編號 %s)' % code
     if is_api:
-        return jsonify({'ok': False, 'error': f'請求無法處理（{type(e).__name__}）'}), 400
-    raise e
+        return jsonify({'ok': False, 'error': msg, 'error_code': code}), 500
+    return ('<!doctype html><meta charset=utf-8><title>錯誤</title>'
+            '<p style="font:20px system-ui,sans-serif;padding:40px">%s</p>' % msg), 500, {'Content-Type': 'text/html; charset=utf-8'}
+
+# ── 日誌(規格 `日誌.md`)· 依「路徑 + 方法」對照成白話動作,成功/失敗看回應碼 ─────────────
+import re as _re_act
+_ACT_RULES = [
+    ('POST', r'^/api/model/(\d+)/review/submit$',        'review',  '送審',       'model'),
+    ('POST', r'^/api/model/(\d+)/review/withdraw$',      'review',  '撤回送審',   'model'),
+    ('POST', r'^/api/ie/review/submit$',                  'review',  '送審',       ''),
+    ('POST', r'^/api/ie/review/withdraw$',                'review',  '撤回送審',   ''),
+    ('POST', r'^/api/ie/review/(\d+)/approve$',          'review',  '核准',       'review'),
+    ('POST', r'^/api/ie/review/(\d+)/reject$',           'review',  '駁回',       'review'),
+    ('POST', r'^/api/ie/review/(\d+)/unapprove$',        'review',  '反審核',     'review'),
+    ('POST', r'^/api/update/apply$',                      'update',  '更新鍵:開始更新', ''),
+    ('GET',  r'^/api/summary/import/template$',           'import',  '總結欄位導入表:下載空白範本', ''),
+    ('POST', r'^/api/summary/import/preview$',            'import',  '總結欄位導入表:上傳預覽', ''),
+    ('POST', r'^/api/summary/import/commit$',             'import',  '總結欄位導入表:確認匯入', ''),
+    ('POST', r'^/api/backup/restore$',                    'backup',  '還原備份',   ''),
+    ('POST', r'^/api/machine_types$',                     'machine', '機器名稱:新增', ''),
+    ('PUT',  r'^/api/machine_types/(\d+)$',              'machine', '機器名稱:修改(改名/停用/啟用/排序)', 'machine'),
+    ('DELETE', r'^/api/machine_types/(\d+)$',            'machine', '機器名稱:刪除', 'machine'),
+    ('GET',  r'^/api/ie/export/(capacity|\d+)$',         'export',  '匯出 Excel', ''),
+    ('GET',  r'^/api/bianche/export$',                    'export',  '匯出 Excel(編制表)', ''),
+    ('GET',  r'^/api/ds04/export$',                       'export',  '匯出 Excel(進度表)', ''),
+    ('GET',  r'^/api/allocation/export(_ref)?$',          'export',  '匯出 Excel(勾選)', ''),
+]
+_ACT_COMPILED = [(m, _re_act.compile(p), c, a, t) for (m, p, c, a, t) in _ACT_RULES]
+
+
+@app.after_request
+def _activity_after(resp):
+    try:
+        if request.method == 'OPTIONS':
+            return resp
+        for m, rx, cat, act, tgt in _ACT_COMPILED:
+            if m != request.method:
+                continue
+            mt = rx.match(request.path)
+            if not mt:
+                continue
+            u = _auth_user()
+            who = u['username'] if u else '(未登入)'
+            role = u['role'] if u else ''
+            target = request.path
+            if tgt == 'model' and mt.groups():
+                target = db.model_key_of(int(mt.group(1))) or ('Model #' + mt.group(1))
+            elif tgt == 'review' and mt.groups():
+                target = '審核 #' + mt.group(1)
+            elif tgt == 'machine' and mt.groups():
+                target = '機器 #' + mt.group(1)
+            elif cat == 'export':
+                target = request.path
+            ok = resp.status_code < 400
+            why = '' if ok else ('HTTP %d' % resp.status_code)
+            if ok and resp.is_json:                     # HTTP 200 但內容寫 ok:false(例如「已是最新」)也算失敗
+                try:
+                    j = resp.get_json(silent=True)
+                    if isinstance(j, dict) and j.get('ok') is False:
+                        ok, why = False, str(j.get('error') or '')[:120]
+                except Exception:
+                    pass
+            db.log_activity(cat, who, role, act, target, ok, why)
+            break
+    except Exception:
+        pass
+    return resp
+
+
+@app.route('/api/activity_log', methods=['GET'])
+def api_activity_log():
+    err = _require_manager()
+    if err: return err
+    me = _auth_user()
+    return jsonify({'ok': True, 'log': db.activity_log_list(me['role'], me['username'])})
+
+
+@app.route('/activity-log')
+def activity_log_page():
+    err = _require_manager()
+    if err: return _deny_page()
+    return send_from_directory('..', 'activity_log.html')
+
 
 # ── Global login guard ───────────────────────────────────────────────────────
 
@@ -332,7 +594,9 @@ def _api_safety_net(e):
 # 跳過登入檢查（任何人皆可取得）；裁1 把它改成顯式路由（見下方 version_banner_js()）以便
 # server 端依環境條件化內容，為保持同等可見度（不因這次重構意外把它變成需登入）故列入白名單。
 # 這兩個是本次唯一異動的免登入項；其餘受保護端點未登入仍 401（見 test_health_open.py 斷言）。
-_OPEN_PATHS = {'/login', '/api/login', '/api/allocation/login', '/api/health',
+_OPEN_PATHS = {'/login', '/api/login', '/api/health',
+               # 更新通知(倒數/更新中)與畫面用的 JS:免登入,不含任何資料(只有「幾分鐘後更新」)
+               '/api/update/notice', '/atlas_upd.js',
                '/version_banner.js',
                # ★`/atlas_dialog.js`（中樞 2026-08-05）：純 UI 元件，**不含任何資料**。
                #   列入白名單的理由與 version_banner.js 同 —— 它是顯式路由（endpoint 不是
@@ -346,19 +610,52 @@ _OPEN_PATHS = {'/login', '/api/login', '/api/allocation/login', '/api/health',
                #   → 整頁文字變成 `⟪key⟫`（本元件刻意的 fail-loud），使用者只會看到一頁亂碼。
                '/atlas_i18n.js'}
 
+_STATIC_EXT_OK = {'.js', '.css', '.png', '.jpg', '.jpeg', '.svg', '.ico', '.gif', '.woff', '.woff2', '.html'}
+_STATIC_PUBLIC = {'login.html'}
+
+
+def _static_gate():
+    """★帳號管理條 13:靜態檔原本把整個專案資料夾(含程式原始碼、flask_backend\\data 底下的資料庫與金鑰)都當網頁檔案送人,
+    而且不用登入。改成白名單:只送【最上層】的 html / js / css / 圖檔;其餘一律 404。html 頁面要登入才給(login.html 例外)。"""
+    name = request.path.lstrip('/')
+    if not name or '/' in name or '\\' in name or name.startswith('.'):
+        return ('Not Found', 404)
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in _STATIC_EXT_OK:
+        return ('Not Found', 404)
+    if ext == '.html' and name not in _STATIC_PUBLIC and not session.get('user_id'):
+        return redirect('/login')
+    return None
+
+
 @app.before_request
 def _require_login():
     if request.endpoint == 'static':
-        return
+        return _static_gate()
     if request.path in _OPEN_PATHS:
         return
     uid = session.get('user_id')
-    alloc = session.get('alloc_user')
-    if uid or (alloc and alloc in ALLOC_USERS):
+    alloc = None
+    if uid and not db.get_user_by_id(uid):
+        # ★帳號管理條 8:帳號被停用 ⇒ 他手上已登入的連線也立刻失效(不能等他自己登出)
+        session.clear()
+        uid = None
+        alloc = None
+        if request.path.startswith('/api/'):
+            return jsonify({'ok': False, 'error': '請先登入'}), 401
+        return redirect('/login')
+    if uid:
+        # ★帳號管理條 9:首次登入(或被重設密碼後)必須先改密碼——改完前,除了改密碼那一頁/那支 API、登出、/api/me,什麼都不能用
+        if uid and session.get('must_change') and request.path not in _CHANGE_PW_OK:
+            if request.path.startswith('/api/'):
+                return jsonify({'ok': False, 'error': '請先修改密碼', 'must_change_password': True}), 403
+            return redirect('/change-password')
         return
     if request.path.startswith('/api/'):
         return jsonify({'ok': False, 'error': '請先登入'}), 401
     return redirect('/login')
+
+_CHANGE_PW_OK = {'/change-password', '/api/me/password', '/api/logout', '/api/me', '/atlas_dialog.js', '/atlas_i18n.js'}
 
 # 裁1（2026-07-21）：版本橫幅伺服器端條件化——環境判定信號。
 # 中樞裁定：**正式(production)設定下絕不可顯示橫幅**，否則 release 推上 129 後，正式機
@@ -419,6 +716,22 @@ def atlas_dialog_js():
                 'return Promise.resolve(false);},'
                 'alert:function(){return Promise.resolve();},'
                 'isOpen:function(){return false;}};')
+    resp = app.response_class(body, mimetype='application/javascript')
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
+
+
+# ★表格對齊基準（規格書修正單_20261009_表格對齊基準 條 10）：全系統表格的對齊只在這一支定義，
+#   靠 class（.a-t／.a-n／.a-c）套用。供應法與 `/atlas_dialog.js` 相同（顯式路由＋no-cache）；
+#   純 UI、不含資料，所以與 atlas_roleui.js 一樣要登入才拿得到。
+@app.route('/atlas_table.js')
+def atlas_table_js():
+    try:
+        with open(os.path.join(_repo_root(), 'atlas_table.js'), 'r', encoding='utf-8') as f:
+            body = f.read()
+    except Exception:
+        # 讀不到就明講：console 報錯、頁面頂端不另加字（對齊壞了不影響資料）。
+        body = 'window.AtlasTable={_broken:true};console.error("atlas_table.js 載入失敗：表格對齊未套用，請通知管理者");'
     resp = app.response_class(body, mimetype='application/javascript')
     resp.headers['Cache-Control'] = 'no-cache'
     return resp
@@ -661,8 +974,12 @@ def ie_export(header_id):
     #     本輪指示明確要 `_require_manager`。兩者對 read_only（permissions=NULL 的舊帳號）
     #     結果相同（皆 403）；差別只在「有明確權限矩陣的帳號」是否可被單獨授權導出。
     #     → 若日後要讓矩陣帳號可導出，改掛 capacity 那一式即可，**列為待裁，不自行決定**。
-    err = _require_manager()
-    if err: return err
+    # ★2026-10-07(Jim 裁,`權限總表.md` 35):viewer 可匯出 Excel,但匯出一律留記錄(`_activity_after`);
+    #   上面那一段「viewer ❌」是【當時的口徑】,已被取代,原文不刪。四個角色(含 agent)都可匯。
+    if not _auth_user():
+        return jsonify({'ok': False, 'error': '請先登入'}), 401
+    if not _unit_allowed('export', True):
+        return _unit_403('export')
     if not HAS_XLSX:
         return jsonify({'ok': False, 'error': 'openpyxl not installed'}), 500
     result = db.get_ie_model_detail(header_id)
@@ -768,7 +1085,11 @@ def ie_export_capacity():
     """Task E/G: IE 產能彙總表導出（36 欄，欄名回源自 數據源-IE标准）。
     Task G 定案：36 全欄；取值來源=IE 鎖定版+offline 撥人；缺真實資料時產能/人數欄留空(BLOCKED)。
     admin/manager 限定（前端按鈕亦限定，此處後端強制擋）。"""
-    if not _unit_allowed('export', _require_manager() is None):   # Task T：導出 單元雙層防線
+    # ★2026-10-07(Jim 裁,`權限總表.md` 35):四個角色(含 viewer、agent)都可匯出 IE Excel,但匯出一律留記錄(見 _activity_after)。
+    #   原本 manager 以上才行(B-2 格 27「viewer ❌」)—— 已被這一裁取代,原文留在 10_SPEC 15-6a-1。
+    if not _auth_user():
+        return jsonify({'ok': False, 'error': '請先登入'}), 401
+    if not _unit_allowed('export', True):   # Task T：導出 單元雙層防線(只擋「明確設了矩陣」的帳號)
         return _unit_403('export')
     if not HAS_XLSX:
         return jsonify({'ok': False, 'error': 'openpyxl not installed'}), 500
@@ -978,16 +1299,77 @@ def machine_types_api():
     #     ★本檔原註解自己寫著「前端依 segment 分組並依該列製程段自動過濾第一階」——
     #     ★★而前端★從來沒有做那件事。★註解描述的是【意圖】,不是【實得】。
     #   ★不帶參數 → 維持原行為(回全部 63 列),★舊呼叫端一個位元不用改。
+    if request.args.get('grouped'):
+        # ★2026-10-07 兩個下拉:第一層可切段 ⇒ 三段一次給齊
+        return jsonify(db.machine_types_grouped())
     seg = (request.args.get('ie_segment') or '').strip()
     if seg:
         return jsonify(db.machine_types_for_ie_segment(seg))
     return jsonify(db.list_machine_types())
 
+# ── 2026-10-07 機器名稱維護(管 machine_type 表;規格書修正單_20261007_機器名稱 第二、三節)────────
+#   權限照既有「設備種類」頁:manager / admin 可進可改;editor / viewer 進得去、只能看(沒有新增/儲存鈕)。
+@app.route('/admin/machine-types')
+def machine_types_page():
+    if not _auth_user():
+        return redirect('/login')
+    return send_from_directory('..', 'machine_types_admin.html')
+
+
+@app.route('/api/machine_types/admin', methods=['GET'])
+def machine_types_admin_list_api():
+    u = _auth_user()
+    if not u:
+        return jsonify({'ok': False, 'error': '請先登入'}), 401
+    r = db.machine_types_admin_list()
+    r['can_edit'] = u['role'] in ('admin', 'manager')
+    return jsonify(r)
+
+
+@app.route('/api/machine_types', methods=['POST'])
+def machine_types_add_api():
+    if not _unit_allowed('base_data', _require_manager() is None):
+        return _unit_403('base_data')
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    r = db.add_machine_type(d.get('segment'), d.get('seq'), d.get('name_zh'), d.get('name_vi'), u.get('username', ''))
+    return jsonify(r), (200 if r.get('ok') else 400)
+
+
+@app.route('/api/machine_types/<int:mid>', methods=['PUT'])
+def machine_types_update_api(mid):
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    r = db.update_machine_type(mid, u.get('username', ''), segment=d.get('segment'), seq=d.get('seq'),
+                               name_zh=d.get('name_zh'), name_vi=d.get('name_vi'), active=d.get('active'))
+    return jsonify(r), (200 if r.get('ok') else (409 if r.get('referenced') else 400))
+
+
+@app.route('/api/machine_types/<int:mid>', methods=['DELETE'])
+def machine_types_delete_api(mid):
+    err = _require_manager()
+    if err: return err
+    u = _auth_user() or {}
+    r = db.delete_machine_type(mid, u.get('username', ''))
+    return jsonify(r), (200 if r.get('ok') else (409 if r.get('referenced') else 400))
+
+
+@app.route('/api/machine_types/log', methods=['GET'])
+def machine_types_log_api():
+    err = _require_manager()
+    if err: return err
+    return jsonify(db.machine_type_log_list())
+
+
 # ── Task K：設備種類管理（manager/admin 限定；editor/read_only → 403） ─────────
 @app.route('/admin/equipment-types')
 def equipment_types_page():
     err = _require_manager()
-    if err: return err
+    if err: return _deny_page()   # C-972 / 43-6
     return send_from_directory('..', 'equipment_types_admin.html')
 
 @app.route('/api/equipment_types/admin', methods=['GET'])
@@ -1026,7 +1408,7 @@ def equipment_types_delete(tid):
 @app.route('/admin/recalc-cutting')
 def recalc_cutting_page():
     err = _require_admin()
-    if err: return err
+    if err: return _deny_page()   # C-972 / 43-6
     return send_from_directory('..', 'recalc_cutting_admin.html')
 
 @app.route('/api/recalc/cutting/preview', methods=['GET'])
@@ -1131,19 +1513,7 @@ def ie_update_mp():
 
 # ── 勾選分配系統 (Allocation Phase 1) ───────────────────────────────────────────
 
-@app.route('/api/allocation/login', methods=['POST'])
-def alloc_login():
-    d = request.get_json(force=True)
-    u = (d.get('username') or '').strip().lower()
-    if u not in ALLOC_USERS:
-        return jsonify({'ok': False, 'error': 'unknown user'}), 401
-    session['alloc_user'] = u
-    return jsonify({'ok': True, 'username': u, **ALLOC_USERS[u]})
-
-@app.route('/api/allocation/logout', methods=['POST'])
-def alloc_logout():
-    session.pop('alloc_user', None)
-    return jsonify({'ok': True})
+# ★「輸入帳號名即登入」的 /api/allocation/login 與 /api/allocation/logout 已整個移除(帳號管理條 7a、13)。
 
 @app.route('/api/allocation/me', methods=['GET'])
 def alloc_me():
@@ -1442,7 +1812,7 @@ def get_epph():
 @app.route('/admin')
 def admin_page():
     err = _require_manager()
-    if err: return err
+    if err: return _deny_page()   # C-972 / 43-6
     return send_from_directory('..', 'import_admin.html')
 
 @app.route('/api/stats', methods=['GET'])
@@ -2153,55 +2523,99 @@ def ds04_export():
 @app.route('/admin/users')
 def admin_users_page():
     err = _require_manager()
-    if err: return err
+    if err: return _deny_page()   # C-972 / 43-6
     return send_from_directory('..', 'admin_users.html')
 
 @app.route('/api/users', methods=['GET'])
 def api_users_list():
     err = _require_manager()
     if err: return err
-    return jsonify({'ok': True, 'users': db.list_users()})
+    me = _auth_user()
+    return jsonify({'ok': True, 'users': db.list_users_for(me['role']), 'me': {'role': me['role'], 'username': me['username'],
+                    'can_create': list(db.ACCOUNT_MANAGES.get(me['role'], ()))}})
+
+def _acct_resp(r):
+    if r.get('ok'):
+        return jsonify({'ok': True})
+    return jsonify({'ok': False, 'error': r.get('error')}), r.get('code', 400)
 
 @app.route('/api/users', methods=['POST'])
 def api_users_create():
+    """帳號管理條 1~5:admin 只建 manager / agent;manager 只建 editor / viewer;不得同級或更高。"""
     err = _require_manager()
     if err: return err
     me = _auth_user()
-    d = request.get_json(force=True) or {}
-    role = d.get('role', 'read_only')
-    if me.get('role') != 'admin' and role == 'admin':
-        return jsonify({'ok': False, 'error': '無權建立管理員帳號'}), 403
-    return jsonify(db.create_user(
-        d.get('username',''), d.get('display_name',''),
-        role, d.get('password',''),
-        d.get('active',1)
-    ))
+    d = request.get_json(silent=True) or {}
+    return _acct_resp(db.account_create(me['id'], d.get('username'), d.get('display_name'), d.get('role'), d.get('password')))
 
 @app.route('/api/users/<int:uid>', methods=['PUT'])
 def api_users_update(uid):
+    """只能改:顯示名稱、停用/啟用。角色不能改;密碼走 /reset_password(上層只能重設,看不到)。"""
+    err = _require_manager()
+    if err: return err
+    me = _auth_user()
+    d = request.get_json(silent=True) or {}
+    if not _user_exists(uid):
+        return _nf('帳號不存在')
+    if d.get('role') is not None or d.get('password'):
+        return jsonify({'ok': False, 'error': '角色不能改;密碼請用「重設密碼」'}), 400
+    if d.get('active') is not None:
+        r = db.account_set_active(me['id'], uid, int(d.get('active')))
+        if not r.get('ok'):
+            return _acct_resp(r)
+    if d.get('display_name') is not None:
+        r = db.account_rename(me['id'], uid, d.get('display_name'))
+        if not r.get('ok'):
+            return _acct_resp(r)
+    return jsonify({'ok': True})
+
+@app.route('/api/users/<int:uid>/reset_password', methods=['POST'])
+def api_users_reset_password(uid):
     err = _require_manager()
     if err: return err
     me = _auth_user()
     if not _user_exists(uid):
         return _nf('帳號不存在')
     d = request.get_json(silent=True) or {}
-    if me.get('role') != 'admin':
-        if d.get('role') == 'admin':
-            return jsonify({'ok': False, 'error': '無權設定管理員角色'}), 403
-        target = db.get_user_by_id(uid)
-        if target and target.get('role') == 'admin':
-            return jsonify({'ok': False, 'error': '無權修改管理員帳號'}), 403
-    return jsonify(db.update_user(
-        uid,
-        display_name=d.get('display_name'),
-        role=d.get('role'),
-        password=d.get('password') or None,
-        active=d.get('active')
-    ))
+    return _acct_resp(db.account_reset_password(me['id'], uid, d.get('new_password')))
+
+@app.route('/api/account_log', methods=['GET'])
+def api_account_log():
+    err = _require_manager()
+    if err: return err
+    me = _auth_user()
+    return jsonify({'ok': True, 'log': db.account_log_list(me['role'])})
+
+@app.route('/api/agent/query', methods=['POST'])
+def api_agent_query():
+    """agent 查詢功能(雛形,本階段不接 API):只有 admin 用得了;其他角色(含 manager)一律 403。"""
+    err = _require_admin()
+    if err: return err
+    me = _auth_user()
+    d = request.get_json(silent=True) or {}
+    qn = (d.get('question') or d.get('q') or '').strip()
+    if not qn:
+        return jsonify({'ok': False, 'error': '請輸入問題'}), 400
+    r = db.agent_answer(qn)                   # 只讀、本機現算;不接 API、不產生任何外部呼叫、不寫回任何原始資料
+    db.agent_query_log_add(me['username'], qn, r['data_read'], r['text'])
+    return jsonify({'ok': True, 'style': r['style'], 'answer': r['text'], 'data_read': r['data_read'],
+                    'note': '雛形:只做固定的本機查詢,不接 API'})
+
+@app.route('/api/agent/query_log', methods=['GET'])
+def api_agent_query_log():
+    err = _require_manager()
+    if err: return err
+    return jsonify({'ok': True, 'log': db.agent_query_log_list()})
+
+@app.route('/agent-log')
+def agent_log_page():
+    err = _require_manager()
+    if err: return _deny_page()
+    return send_from_directory('..', 'agent_log.html')
 
 @app.route('/api/users/<int:uid>/permissions', methods=['PUT'])
 def api_users_permissions(uid):
-    # Task T：設定帳號功能權限矩陣（manager+admin；admin 目標僅 admin 可動）
+    # Task T：設定帳號功能權限矩陣（只有「權責範圍內」的上層能動；admin 目標不可設）
     err = _require_manager()
     if err: return err
     me = _auth_user()
@@ -2210,8 +2624,8 @@ def api_users_permissions(uid):
         return jsonify({'ok': False, 'error': '帳號不存在'}), 404
     if target.get('role') == 'admin':
         return jsonify({'ok': False, 'error': 'admin 帳號不受矩陣限制（永遠全部）'}), 400
-    if me.get('role') != 'admin' and target.get('role') == 'admin':
-        return jsonify({'ok': False, 'error': '無權修改管理員帳號'}), 403
+    if not db.can_manage_role(me['role'], target.get('role')):
+        return jsonify({'ok': False, 'error': '你沒有權限管理這個帳號'}), 403
     d = request.get_json(force=True) or {}
     units = d.get('units', [])
     if not isinstance(units, list):
@@ -2230,23 +2644,17 @@ def api_me_units():
 
 @app.route('/api/users/<int:uid>', methods=['DELETE'])
 def api_users_delete(uid):
+    """帳號管理條 8:帳號不得刪除,只能停用(他過去的送審/核准/編輯記錄照原樣保留)。"""
     err = _require_manager()
     if err: return err
-    if not _user_exists(uid):
-        return _nf('帳號不存在')
-    me = _auth_user()
-    if me.get('role') != 'admin':
-        target = db.get_user_by_id(uid)
-        if target and target.get('role') == 'admin':
-            return jsonify({'ok': False, 'error': '無權刪除管理員帳號'}), 403
-    return jsonify(db.delete_user(uid))
+    return jsonify({'ok': False, 'error': '帳號不得刪除,只能停用'}), 403
 
 # ── Test-output file downloads ───────────────────────────────────────────────
 
 @app.route('/download/<path:filename>')
 def download_test_output(filename):
     err = _require_manager()          # GATE-C902：下載端點一律 manager+（10_SPEC 15-6a-1）
-    if err: return err
+    if err: return _deny_page()   # C-972 / 43-6
     from flask import send_from_directory
     safe = os.path.basename(filename)
     return send_from_directory(
@@ -2589,19 +2997,39 @@ def api_login():
     password = d.get('password') or ''
     user = db.verify_login(username, password)
     if not user:
+        db.log_activity('login', '(未登入)', '', '登入失敗', username or '(空)', False, '帳號或密碼錯誤')
         return jsonify({'ok': False, 'error': '帳號或密碼錯誤'}), 401
+    db.log_activity('login', user['username'], user['role'], '登入', user['username'], True)
     session['user_id'] = user['id']
-    # Also keep alloc_user for backward compatibility if unit user
-    UNIT_MAP = {'tongcai': '同材共裁自動化', 'dianno': '電腦針車折邊', 'dacu': '打粗水洗照射'}
-    if username in UNIT_MAP:
-        session['alloc_user'] = username
+    session['must_change'] = bool(user.get('must_change_password'))
     return jsonify({'ok': True, 'user': {
         'id': user['id'], 'username': user['username'],
         'display_name': user['display_name'], 'role': user['role']
-    }})
+    }, 'must_change_password': bool(user.get('must_change_password'))})
+
+@app.route('/change-password')
+def change_password_page():
+    if not session.get('user_id'):
+        return redirect('/login')
+    return send_from_directory('..', 'change_password.html')
+
+@app.route('/api/me/password', methods=['POST'])
+def api_change_own_password():
+    uid = session.get('user_id')
+    if not uid:
+        return jsonify({'ok': False, 'error': '請先登入'}), 401
+    d = request.get_json(silent=True) or {}
+    r = db.change_own_password(uid, d.get('old_password'), d.get('new_password'))
+    if r.get('ok'):
+        session['must_change'] = False
+        return jsonify({'ok': True})
+    return jsonify({'ok': False, 'error': r.get('error')}), r.get('code', 400)
 
 @app.route('/api/logout', methods=['POST'])
 def api_logout():
+    _u = _auth_user()
+    if _u:
+        db.log_activity('login', _u['username'], _u['role'], '登出', _u['username'], True)
     session.clear()
     return jsonify({'ok': True})
 
@@ -2715,7 +3143,13 @@ def api_model_assign(model_id):
 @app.route('/api/model/<int:model_id>/review/submit', methods=['POST'])
 def api_model_review_submit(model_id):
     """把 **Model** 送審（F-029）。同上：原本綁 hids[0]，新 Model 一律送不出去。"""
-    err = _require_editor()
+    # err = _require_editor()
+    # ★★C-1036（規格 8-4-18【三】①）:★上面那一行由【活碼】改成【註解】—— ★原文一個字都不刪。
+    #   ★依據 8-4-16【四】M9 逐字【呼叫點 = 0】＋C-1032 / C-1033 紀律【舊那一行不得留成活碼】。
+    #   ★★四個角色一格都沒變（★admin 動手之前本來就 403）⇒ ★★這不是改功能（G-207）。
+    # ★★C-1034(規格 8-4-16【一】㈠①【三】①):★上面那一行【err = _require_editor()】
+    #   ★已被 8-4-16 取代 · Jim · 2026-09-11 —— ★原文不刪。★★admin 一律 403。
+    err = _require_submitter()
     if err: return err
     u = _auth_user() or {}
     # ★★C-643(裁定 1 後半):★`stage_id` ＝【畫面上那一版】—— ★不帶就沿用舊行為(有效版本)。
@@ -2723,7 +3157,8 @@ def api_model_review_submit(model_id):
     d = request.get_json(force=True, silent=True) or {}
     # ★7-2：必填未填會回 `incomplete` ＋ `missing`（指名到格）→ `_ie_write_result` 轉 400
     return _ie_write_result(db.submit_model_review(model_id, u.get('username', ''),
-                                                   stage_id=_stage_arg(d)))
+                                                   stage_id=_stage_arg(d),
+                                                   eolr=d.get('eolr')))
 
 
 @app.route('/api/model/<int:model_id>/review/withdraw', methods=['POST'])
@@ -2736,7 +3171,14 @@ def api_model_review_withdraw(model_id):
       逐 header 撤回會出現「一半撤回、一半還在待審」，而畫面判 pending 只要有一個就算
       —— 顯示還在待審、佇列裡卻少了幾筆，兩邊都對不起來。
     """
-    err = _require_editor()
+    # err = _require_editor()
+    # ★★C-1036（規格 8-4-18【三】①）:★上面那一行由【活碼】改成【註解】—— ★原文一個字都不刪。
+    #   ★依據 8-4-16【四】M9 逐字【呼叫點 = 0】＋C-1032 / C-1033 紀律【舊那一行不得留成活碼】。
+    #   ★★四個角色一格都沒變（★admin 動手之前本來就 403）⇒ ★★這不是改功能（G-207）。
+    # ★★C-1034(規格 8-4-16【一】㈠②【三】①):★上面那一行【err = _require_editor()】
+    #   ★已被 8-4-16 取代 · Jim · 2026-09-11 —— ★原文不刪。
+    #   ★撤回與送審★仍然同一道閘:送得出去卻撤不回來,等於把人鎖在待審狀態裡。
+    err = _require_submitter()
     if err: return err
     u = _auth_user() or {}
     return jsonify(db.withdraw_model_review(model_id, u.get('username', '')))
@@ -2768,8 +3210,16 @@ def api_model_lock(model_id):
       前端灰底只是提示，繞過前端照樣得被擋（R11 修復前實得：繞得過去）。
     """
     if request.method == 'GET':
+        _sid = request.args.get('stage_id', type=int)
+        if _sid:
+            # ★修正單 ⑥:鎖定看【這一版】—— 同 Model 的草稿版不算鎖定
+            return jsonify(dict(db.stage_lock_state(model_id, _sid, eolr=request.args.get('eolr', type=int)), ok=True))
         return jsonify(dict(db.model_lock_state(model_id), ok=True))
     err = _require_manager()
+    # ★★C-1033(規格 8-4-15【三】①②【四】①):★上面那一行【err = _require_manager()】
+    #   ★已被 8-4-15 取代 · Jim · 2026-09-11 —— ★原文不刪。
+    #   ★POST = 鎖定 / DELETE = 解鎖 ⇒ ★★admin 一律 403;★GET 在上面就 return 了,★不受影響。
+    err = _require_locker()
     if err: return err
     u = _auth_user() or {}
     d = request.get_json(silent=True) or {}
@@ -2955,25 +3405,49 @@ def api_model_ie_stages(model_id):
         stages = db.get_model_ie_stages(model_id)
         # ★★C-513(S6-3):★這個 EOLR 的通過版 —— ★下拉框的綠色字體讀它。
         _e = request.args.get('eolr')
-        _appr = db.model_stage_approved_id(model_id, _e) if _e else None
+        # ★★C-984(G-83 · 規格 `10_SPEC` 8-2-b):★綠字與徽章★同一次查詢、同一份帳。
+        #   ★`model_stage_approved_id()` 只回 stage_id,★而條 1 還要那一列的
+        #   `approved_at` 當 `badge_date` ⇒ ★改叫 `_row()` 一次拿回來。
+        _arow = db.model_stage_approved_row(model_id, _e) if _e else None
+        _appr = _arow['stage_id'] if _arow else None
         for s in stages:
             s['approved_eolr'] = bool(_appr and int(s['id']) == int(_appr))
-            if s.get('is_approved'):
-                s['badge'], s['badge_date'] = 'approved', s.get('approved_at')
-            elif s.get('approved_at'):
-                s['badge'], s['badge_date'] = 'was_approved', s.get('approved_at')
+            # ★★C-984(G-83 · 規格 8-2-b-1):★三態讀【通過帳】,
+            #   ★★不再讀 `model_ie_stage.is_approved` / `approved_at` 那兩欄 ——
+            #   ★C-984 段 A 基線機械實得:`UPDATE model_ie_stage SET` 產品碼 **0** 句、
+            #   ★兩句 INSERT 都把 `is_approved` 寫死 **0**、`approved_at` 寫入點 **0** 處
+            #   ⇒ ★★那兩欄恆為 0/NULL ⇒ 徽章★恆為 `draft`(★而綠字那一路是對的)。
+            #   ★★不選【補寫那兩欄】的理由逐字在 8-2-b:那等於立第三份通過帳(D-42),
+            #   ★而反審核那條路還得再記得清一次 —— ★正是 D-42 在防的形狀。
+            #   ★那兩欄★本刀一個字不改(條 5),★留著它們是現況的證據。
+            if s['approved_eolr']:
+                s['badge'], s['badge_date'] = 'approved', (_arow or {}).get('approved_at')
             else:
-                s['badge'], s['badge_date'] = 'draft', None
+                # ★條 `1-a`:沒帶 `eolr` 時【這個 EOLR】不成立 ⇒ 改問【任何一個 EOLR】。
+                _any = (None if _e else
+                        db.model_stage_approved_any_at(model_id, s['id']))
+                if _any is not None:
+                    s['badge'], s['badge_date'] = 'approved', _any
+                else:
+                    # ★條 2:曾通過(通過後又反審核)—— 口徑沿用 `model_stage_ever_approved()`。
+                    _was = db.model_stage_ever_approved_at(model_id, s['id'])
+                    if _was is not None:
+                        s['badge'], s['badge_date'] = 'was_approved', _was
+                    else:
+                        s['badge'], s['badge_date'] = 'draft', None
             # ★★C-653(S14 K8 E-15 / 裁定 5):★這一版刪不刪得掉,★後端算好一起回去。
             #   ★與 `badge` 同一條紀律:判斷散在前端的話,列表頁與編輯頁遲早會對
             #   ★同一版給出不同答案(D-42);★而且【看得到刪鈕】必須與【刪得掉】同一個口徑,
             #   ★否則畫面畫得出入口、後端回 409 —— 那正是 F-013②「❌ = 看不到」在擋的形狀。
             s['can_delete'] = not db.model_stage_ever_approved(model_id, s['id'])
+        # ★★規格書修正單 20261007 第 1 條(Jim:「最新的草稿」):編輯頁預設開【最新的草稿版】——
+        #   最新的、而且不是這個 EOLR 的通過版;全是通過版時才退回最新一版。
+        #   (總表仍只認通過版,第 2 條;兩邊定義不同是對的。)
         act = None
-        for s in stages:                       # 有效版本＝鎖定版優先，否則最新（與後端同口徑）
-            if s.get('is_approved'):
-                act = s['id']; break
-        if act is None and stages:
+        _drafts = [s for s in stages if not s.get('approved_eolr')]
+        if _drafts:
+            act = max(s['id'] for s in _drafts)
+        elif stages:
             act = max(s['id'] for s in stages)
         # ★★C-640:★唯讀帳號【只看得到鎖定版】—— ★連「有哪些版本」都只給他那一版。
         #   ★本函式原本的註解寫「看＝誰都能看(唯讀帳號要看得到有哪些版本才知道自己在看哪一版)」;
@@ -2996,6 +3470,19 @@ def api_model_ie_stages(model_id):
     res = db.create_model_ie_stage(model_id, d.get('stage_name'),
                                    source_stage_id=_stage_arg(d),
                                    user=u.get('username', ''))
+    return jsonify(res), (200 if res.get('ok') else 400)
+
+
+@app.route('/api/model/<int:model_id>/ie_stages/<int:stage_id>', methods=['PUT'])
+def api_model_ie_stage_rename(model_id, stage_id):
+    # 鎖定版上用工具產生的【暫存版】→ 另存新版時改名成正式草稿(權限同另存:editor + 已分派)
+    err = _require_ie_editor()
+    if err: return err
+    err = _require_model_assigned(model_id)
+    if err: return err
+    d = request.get_json(force=True, silent=True) or {}
+    u = _auth_user() or {}
+    res = db.rename_model_ie_stage(model_id, stage_id, d.get('stage_name'), user=u.get('username', ''))
     return jsonify(res), (200 if res.get('ok') else 400)
 
 
@@ -3395,6 +3882,63 @@ def api_ie_model_list():
     return jsonify(db.list_ie_models())
 
 
+# ══ 2026-10-08 規格書修正單_20261008_總表頁簽與總結欄位 ═══════════════════════════════════
+@app.route('/api/ie_summary', methods=['GET'])
+def api_ie_summary():
+    """IE 總表的頁簽資料(人數 / PPH / 標時 / 效率對比 / 鞋型資訊):一列 = Model + ART + EOLR;
+    只認已核准鎖定版,沒有鎖定版的列全部回 null(畫面顯示「—」)。四個角色都看得到。"""
+    return jsonify(db.ie_summary())
+
+
+_IMPORT_MAX_BYTES = 5 * 1024 * 1024
+
+
+@app.route('/api/summary/import/template', methods=['GET'])
+def api_summary_import_template():
+    """導入表:下載空白範本(只有第一列欄名,欄名與規格一致;規格 6-18)。manager / admin 才行(與匯入同一道閘)。"""
+    err = _require_manager()
+    if err: return err
+    import io as _io
+    from flask import send_file
+    return send_file(_io.BytesIO(db.summary_import_template_bytes()), as_attachment=True, download_name='導入表_空白範本.xlsx',
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@app.route('/api/summary/import/preview', methods=['POST'])
+def api_summary_import_preview():
+    """導入表:上傳 .xlsx → 只回預覽,不寫任何資料(規格 6-11)。manager / admin 才行(6-15)。"""
+    err = _require_manager()
+    if err: return err
+    f = request.files.get('file')
+    if not f or not (f.filename or '').lower().endswith('.xlsx'):
+        return jsonify({'ok': False, 'error': '請選一個 Excel 檔(.xlsx)', 'error_key': 'imp.err.notxlsx'}), 400
+    data = f.read(_IMPORT_MAX_BYTES + 1)
+    if len(data) > _IMPORT_MAX_BYTES:
+        return jsonify({'ok': False, 'error': '檔案太大(上限 5 MB)', 'error_key': 'imp.err.toobig'}), 400
+    me = _auth_user() or {}
+    r = db.summary_import_preview(me.get('username', ''), os.path.basename(f.filename), data)
+    return jsonify(r), (200 if r.get('ok') else r.get('code', 400))
+
+
+@app.route('/api/summary/import/commit', methods=['POST'])
+def api_summary_import_commit():
+    """導入表:manager / admin 看過預覽、選「整批覆蓋 / 整批跳過」之後才真的寫入(6-11、6-13、6-17)。"""
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    me = _auth_user() or {}
+    r = db.summary_import_commit(me.get('username', ''), me.get('role', ''), d.get('token'), d.get('mode'))
+    return jsonify(r), (200 if r.get('ok') else r.get('code', 400))
+
+
+@app.route('/api/summary/import/log', methods=['GET'])
+def api_summary_import_log():
+    """匯入記錄:誰、何時、檔名、對上幾列、改了哪幾格(舊值 → 新值)。admin、manager 看得到(6-14)。"""
+    err = _require_manager()
+    if err: return err
+    return jsonify(db.summary_import_log_list())
+
+
 # ══════════════════════════════════════════════════════════════════════════
 # ★★C-835（10_SPEC 第二十一部 21-3 **R-6**「只准一個口徑」）：
 #   `GET /api/ie_zones` ★**收掉了**，★這裡留碑不留碼 —— ★不要再加回來。
@@ -3525,7 +4069,13 @@ def ie_unassign(header_id):
 @app.route('/api/ie/review/submit', methods=['POST'])
 def ie_review_submit():
     # 送審：編輯員(data_entry)或 admin；manager 不送審
-    err = _require_editor()
+    # ★★C-1034(規格 8-4-16【一】㈠③):★上面那一句【或 admin】★已被 8-4-16 取代 ·
+    #   Jim · 2026-09-11 —— ★原文不刪。★改成【★只有編輯員(data_entry)】。
+    # err = _require_editor()
+    # ★★C-1036（規格 8-4-18【三】①）:★上面那一行由【活碼】改成【註解】—— ★原文一個字都不刪。
+    #   ★依據 8-4-16【四】M9 逐字【呼叫點 = 0】＋C-1032 / C-1033 紀律【舊那一行不得留成活碼】。
+    #   ★★四個角色一格都沒變（★admin 動手之前本來就 403）⇒ ★★這不是改功能（G-207）。
+    err = _require_submitter()
     if err: return err
     u = _auth_user()
     d = request.get_json(force=True) or {}
@@ -3536,7 +4086,13 @@ def ie_review_submit():
 @app.route('/api/ie/review/withdraw', methods=['POST'])
 def ie_review_withdraw():
     # 取消審核(撤回)：編輯員或 admin
-    err = _require_editor()
+    # ★★C-1034(規格 8-4-16【一】㈠④):★上面那一句【或 admin】★已被 8-4-16 取代 ·
+    #   Jim · 2026-09-11 —— ★原文不刪。★改成【★只有編輯員(data_entry)】。
+    # err = _require_editor()
+    # ★★C-1036（規格 8-4-18【三】①）:★上面那一行由【活碼】改成【註解】—— ★原文一個字都不刪。
+    #   ★依據 8-4-16【四】M9 逐字【呼叫點 = 0】＋C-1032 / C-1033 紀律【舊那一行不得留成活碼】。
+    #   ★★四個角色一格都沒變（★admin 動手之前本來就 403）⇒ ★★這不是改功能（G-207）。
+    err = _require_submitter()
     if err: return err
     u = _auth_user()
     d = request.get_json(force=True) or {}
@@ -3563,6 +4119,14 @@ def ie_review_list():
 @app.route('/api/ie/review/queue', methods=['GET'])
 def ie_review_queue():
     # 待審佇列：只列 pending，manager/admin
+    # ★★C-1032(規格 10_SPEC 8-4-14【一】那張表 + 【三】①):★上面那一句【manager/admin】
+    #   ★已被 8-4-14 取代 · Jim · 2026-09-11 —— ★★原文不刪。★改成【★只有 manager】。
+    # ★★為什麼要多這一道、而不是只換下面那一行的 _require_manager():
+    #   `_unit_allowed()` 逐字 `if u.get('role') == 'admin': return True`
+    #   ⇒ ★★單換角色閘★擋不住 admin(★庫裡記過:安全閂防的是【它被寫下來時的世界】)
+    #   ⇒ ★★這一道要★排在它★前面。★`_unit_allowed()` 那一支★一個字都沒動。
+    err = _require_auditor()
+    if err: return err
     if not _unit_allowed('audit', _require_manager() is None):    # Task T：審核 單元雙層防線
         return _unit_403('audit')
     return jsonify({'ok': True, 'reviews': db.get_reviews(status='pending')})
@@ -3570,16 +4134,30 @@ def ie_review_queue():
 @app.route('/api/ie/review/history', methods=['GET'])
 def ie_review_history():
     # 審核歷史：全部記錄（不只 pending），manager/admin
-    err = _require_manager()
+    # ★★C-1031(規格 10_SPEC 8-4-13 + 15-3 那一行的取代標):★上面那一句與下面這一行
+    #   【err = _require_manager()】★已被 8-4-13 取代 · Jim · 2026-09-11 —— ★原文不刪:
+    #       err = _require_manager()
+    #   ★改成 _require_review_reader():admin / manager / data_entry ⇒ 200;read_only ⇒ 403。
+    #   ★★同一支檔裡【佇列 / 通過 / 駁回 / 反審核】那幾支★一個字都沒動(★一次一刀)。
+    err = _require_review_reader()
     if err: return err
     return jsonify({'ok': True, 'reviews': db.get_reviews(status=None)})
 
 @app.route('/api/ie/review/<int:review_id>/approve', methods=['POST'])
 def ie_review_approve(review_id):
     err = _require_manager()
+    # ★★C-1032(規格 8-4-14【一】):★上面那一行【err = _require_manager()】已被 8-4-14 取代
+    #   · Jim · 2026-09-11 —— ★原文不刪;★下面這兩行是現行那一道(★admin ⇒ 403)。
+    err = _require_auditor()
     if err: return err
     u = _auth_user()
-    return jsonify(db.approve_review(review_id, u['username']))
+    # ★★C-1298(規格 **51-3**):★【是】那一趟帶 `{"confirm": true}` 進來。
+    #   ★`silent=True`:★現行呼叫端(第一趟)★不帶 body —— ★`force=True` 會當場 400,
+    #     ★而那一趟正是要拿 `need_lock_confirm` 的那一趟。
+    _d = request.get_json(silent=True) or {}
+    return jsonify(db.approve_review(review_id, u['username'],
+                                     confirm=_d.get('confirm'),
+                                     confirm_other=_d.get('confirm_other')))
 
 @app.route('/api/ie/review/<int:review_id>/unapprove', methods=['POST'])
 def ie_review_unapprove(review_id):
@@ -3588,6 +4166,9 @@ def ie_review_unapprove(review_id):
     ★與通過／駁回同一道閘 `_require_manager()` —— 收回通過的職權不比通過小。
     """
     err = _require_manager()
+    # ★★C-1032(規格 8-4-14【一】):★上面那一行【err = _require_manager()】已被 8-4-14 取代
+    #   · Jim · 2026-09-11 —— ★原文不刪(★docstring 那一句也不刪:★它記的是【當時的口徑】)。
+    err = _require_auditor()
     if err: return err
     u = _auth_user()
     return _ie_write_result(db.unapprove_review(review_id, (u or {}).get('username', '')))
@@ -3595,6 +4176,9 @@ def ie_review_unapprove(review_id):
 @app.route('/api/ie/review/<int:review_id>/reject', methods=['POST'])
 def ie_review_reject(review_id):
     err = _require_manager()
+    # ★★C-1032(規格 8-4-14【一】):★上面那一行【err = _require_manager()】已被 8-4-14 取代
+    #   · Jim · 2026-09-11 —— ★原文不刪。
+    err = _require_auditor()
     if err: return err
     u = _auth_user()
     d = request.get_json(force=True) or {}
@@ -3607,6 +4191,8 @@ def ie_review_reject(review_id):
 @app.route('/api/ie/stages/<int:header_id>/<int:stage_id>/approve', methods=['POST'])
 def ie_stage_approve(header_id, stage_id):
     err = _require_manager()
+    # ★★C-1033(規格 8-4-15【三】③):★上面那一行已被 8-4-15 取代 · Jim · 2026-09-11 —— 原文不刪。
+    err = _require_locker()
     if err: return err
     d = request.get_json(silent=True) or {}
     u = _auth_user()
@@ -3616,6 +4202,8 @@ def ie_stage_approve(header_id, stage_id):
 @app.route('/api/ie/stages/<int:header_id>/unlock', methods=['POST'])
 def ie_stage_unlock(header_id):
     err = _require_manager()
+    # ★★C-1033(規格 8-4-15【三】④):★上面那一行已被 8-4-15 取代 · Jim · 2026-09-11 —— 原文不刪。
+    err = _require_locker()
     if err: return err
     u = _auth_user()
     return jsonify(db.unlock_stage(header_id, u.get('username') if u else ''))
@@ -3628,12 +4216,102 @@ def ie_stage_lock_history(header_id):
 
 @app.route('/api/ie/stages/<int:header_id>/<int:stage_id>/delete', methods=['POST'])
 def ie_stage_delete(header_id, stage_id):
-    err = _require_manager()
+    # ★★C-1035(規格 10_SPEC 8-4-17【二】【三】①):★下面那一行【err = _require_manager()】
+    #   ★已被 8-4-17 取代 · Jim · 2026-09-11 —— ★★原文不刪,★而★整行留成【註解】,
+    #   ★★不得留成活碼(★G-207 那一條:C-1034 留成活碼 ⇒ 拿掉新那一行就會安靜地退回舊閘)。
+    #       err = _require_manager()
+    #   ⇒ ★★admin **403** · manager **403** · ★★editor ★由 403 改成★過得了閘。
+    #   ★★業務規則那一層(通過過的版本 ⇒ 409)★在 db.delete_ie_stage() 裡,★本刀 0 位元。
+    err = _require_stage_deleter()
     if err: return err
     u = _auth_user()
-    return jsonify(db.delete_ie_stage(stage_id, header_id, u.get('username') if u else ''))
+    # ★★C-1037(規格 10_SPEC 8-4-19【三】【四】):★下面那一行★已被 8-4-19 取代 ——
+    #   ★★原文不刪,★而★整行留成【註解】,★★不得留成活碼(★G-207 那一條:
+    #   ★留成活碼的話,拿掉新那一行就會安靜地退回舊行為,★而沒有人會發現)。
+    #       return jsonify(db.delete_ie_stage(stage_id, header_id, u.get('username') if u else ''))
+    #   ⇒ ★★業務規則擋下來 ⇒ **409**(★不再是 200,★G-208);★那一版不存在 ⇒ **404**。
+    #   ★★口徑與活路 api_model_ie_stage_delete() 逐字相同,★不另立第二份。
+    res = db.delete_ie_stage(stage_id, header_id, u.get('username') if u else '')
+    return jsonify(res), (200 if res.get('ok') else int(res.get('code', 400)))
 
 # ── Health check ─────────────────────────────────────────────────────────────
+
+# ── 第 10 批:更新鍵(規格 M1_IE\規格書修正單_20261005_更新鍵 條 3~6)──────────────
+#   ★條 3:只有 manager 看得到、按得到 ⇒ viewer / editor / admin 一律 403(畫面那邊也不長出節點)。
+def _require_updater():
+    u = _auth_user()
+    if not u or u['role'] not in ('manager', 'admin'):
+        return jsonify({'ok': False, 'error': '只有主管(manager)可以使用更新鍵'}), 403
+    return None
+
+
+@app.route('/api/update/status', methods=['GET'])
+def api_update_status():
+    err = _require_updater()
+    if err: return err
+    import update_key
+    return jsonify(update_key.status())
+
+
+@app.route('/api/system_log', methods=['GET'])
+def api_system_log():
+    # 系統記錄(連不上更新來源等):manager / admin 查得到
+    err = _require_manager()
+    if err: return err
+    return jsonify(db.system_log_list())
+
+
+@app.route('/api/update/notice', methods=['GET'])
+def api_update_notice():
+    # 免登入、不含任何資料:每個開著的畫面都靠它顯示「系統將在 N 分鐘後更新,請先存檔」
+    import update_common
+    resp = jsonify(update_common.notice())
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
+@app.route('/atlas_upd.js')
+def atlas_upd_js():
+    try:
+        with open(os.path.join(_repo_root(), 'atlas_upd.js'), 'r', encoding='utf-8') as f:
+            body = f.read()
+    except Exception:
+        body = '/* atlas_upd.js unavailable */'
+    resp = app.response_class(body, mimetype='application/javascript')
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
+
+
+@app.after_request
+def _inject_upd_script(resp):
+    # 每一頁 HTML 都自動掛上更新通知腳本(倒數橫幅 / 更新中遮罩 / 更新完自動恢復),不必逐頁改
+    try:
+        if resp.status_code == 200 and resp.mimetype == 'text/html':
+            resp.direct_passthrough = False          # send_from_directory 的檔案回應預設是直通串流,要先關掉才讀得到內容
+            b = resp.get_data(as_text=True)
+            if '</body>' in b and 'atlas_upd.js' not in b:
+                resp.set_data(b.replace('</body>', '<script src="/atlas_upd.js"></script></body>', 1))
+    except Exception:
+        pass
+    return resp
+
+
+@app.route('/api/update/apply', methods=['POST'])
+def api_update_apply():
+    err = _require_updater()
+    if err: return err
+    import update_key, update_common
+    # 規格條 16:在 5140 用 service 模式真機成功前,現場(manager)不得按更新鍵;要更新由 admin(Jim 指派的人)按
+    if update_common.settings().get('field_lock') and (_auth_user() or {}).get('role') != 'admin':
+        return jsonify({'ok': False, 'error': '更新由 Jim 執行,請聯絡 Jim', 'code': 'E-UPD-LOCK'}), 403
+    return jsonify(update_key.apply(os.environ.get('ATLAS_PORT', '5140'), db.DB_PATH if hasattr(db, 'DB_PATH') else os.environ.get('ATLAS_DB', '')))
+
+
+# 本站(這支程式行程)的啟動時間;health 印出來(2026-10-09 預防)
+import time as _time_boot_mod
+_time_boot = _time_boot_mod
+_BOOT_AT = _time_boot.strftime('%Y-%m-%d %H:%M:%S')
+
 
 @app.route('/api/health', methods=['GET'])
 def health():
@@ -3642,20 +4320,36 @@ def health():
     # health（health 要求快、且對外免登入，不能因為 fetch 卡住而變成假死探針）。
     # fail-safe：release_gate 讀不到/丟例外一律回空字串，health 永不因此 500（原 ok/version 兩鍵不變）。
     release_version = ''
-    approved_branch = ''
     try:
         _, _info = release_gate.check_release(fetch=False)
         release_version = (_info.get('approved_commit') or '')[:7]
-        approved_branch = _info.get('approved_branch') or ''
     except Exception:
         pass
     # 裁1（2026-07-21）：env＝目前環境判定（production/sample/baseline/test），供前端／
     # 監控辨識；fail-safe 已內建於 _env_kind()（讀不到一律回 production＝最保守）。
     env = _env_kind()
+    # 2026-10-09 預防(中樞):健康頁(免登入)多印四樣 —— 批次 / 版本號 / 資料庫路徑 / 啟動時間。
+    #   ★只印這四樣「這個站是哪一個」的識別資訊;★絕不印任何資料內容或帳號。
+    #   用途:一眼看出這個埠上跑的是哪一批、讀的是哪顆庫、什麼時候起來的(查「舊系統還是新系統」不必登入)。
+    #   fail-safe:讀不到就給空值,health 永不因此 500。
+    batch = None
+    try:
+        import update_key as _uk
+        batch = _uk.current_batch()
+    except Exception:
+        pass
+    try:
+        db_path = os.path.abspath(db.DB_PATH)
+    except Exception:
+        db_path = ''
+    # 2026-10-09 規格 20261009_129台帳與可見性 第三節:approved_branch 拿掉(GitHub 已停用,永遠無意義);
+    #   db_path 只印【檔名】,不印完整路徑(免登入看得到目錄結構不好)。ok / env 保留(服務存活判斷用)。
     return jsonify({'ok': True, 'version': '1.6',
                      'release_version': release_version,
-                     'approved_branch': approved_branch,
-                     'env': env})
+                     'env': env,
+                     'batch': batch,
+                     'db_file': os.path.basename(db_path) if db_path else '',
+                     'started_at': _BOOT_AT})
 
 # ── System update ─────────────────────────────────────────────────────────────
 
@@ -3664,21 +4358,26 @@ def _repo_root():
 
 @app.route('/api/system/version_status', methods=['GET'])
 def system_version_status():
+    """★2026-10-09(規格 20261009_129台帳與可見性 / 20261009_工具列按鈕與更新鈕 條 11):
+    舊做法走 GitHub(release_gate.check_release(fetch=True)):git fetch 一失敗 ⇒ 沒有 up_to_date 這個鍵 ⇒ 前端當成「有新版本」。
+    GitHub 已停用 ⇒ 那顆橘色鈕永遠亮,是假訊號。改成:讀【共享路徑的更新包】比目前批次。
+      連得到、有比目前新的包 ⇒ up_to_date=False(真的有新版)
+      連得到、沒有新包      ⇒ up_to_date=True
+      連不到 / 認證被拒     ⇒ reachable=False、up_to_date=None(★不得回 False):前端反灰、顯示「連不到更新路徑」
+    ★不得再有「無法判斷就當成有新版本」。"""
     err = _require_manager()
     if err: return err
     try:
-        # 發佈閘（G2）：更新目標＝release 分支且必須等於中樞核可的 commit。
-        # 舊行為是直接看 origin/main，開發者一 push 半成品現場就能拉走 → 白畫面。
-        ok, info = release_gate.check_release(fetch=True)
-        return jsonify({'ok': True, 'can_update': ok, 'up_to_date': info.get('up_to_date', False),
-                        'local_commit': info.get('local_commit', ''),
-                        'remote_commit': info.get('remote_commit', ''),
-                        'approved_commit': info.get('approved_commit', ''),
-                        'approved_branch': info.get('approved_branch', ''),
-                        'approved_by': info.get('approved_by', ''),
-                        'approved_at': info.get('approved_at', ''),
-                        'reason': info.get('reason', ''),
-                        'message': info.get('message', '')})
+        import update_key
+        st = update_key.status()
+        reach = bool(st.get('reachable'))
+        avail = st.get('available')
+        return jsonify({'ok': True, 'reachable': reach, 'reach_code': st.get('reach_code'),
+                        'up_to_date': (None if not reach else (avail is None)),
+                        'can_update': bool(reach and avail),
+                        'current_batch': st.get('current'),
+                        'available_batch': (avail or {}).get('batch'),
+                        'message': ('連不到更新路徑' if not reach else ('可更新:第 %s 批' % avail['batch'] if avail else '已是最新'))})
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 500
 

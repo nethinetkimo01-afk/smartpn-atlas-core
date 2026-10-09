@@ -91,3 +91,26 @@ NIGHT_MASTER_PLAN_*.md
 #   STATUS.md：每完成一項就重寫一次，推的目的地是 smartpn-status（F-166/F-167），
 #   追蹤進 core 只會製造 churn
 00_HANDOFF/STATUS.md
+
+# ★2026-10-09(C-1339,Jim 13:08 裁:commit 由執行端處理):下列一律不進 repo,靠檔案規則擋,不靠記得
+#   開發站整份副本(含 .db 備份)、自測截圖/輸出、pytest 產物、session 鎖
+_devstation/
+_station_shots/
+_m*_out.json
+_m*_pytest*.xml
+_*_out.json
+.session.lock*
+#   各站自己的設定(含共享路徑),更新包也不覆蓋(tools/build_update_pack.py 的 SITE_CONFIG)
+flask_backend/update_source.json
+flask_backend/backup_target.json
+#   舊系統撈回的真實工廠資料放資料中心(DC\5_產出\舊系統資料_*),不進程式庫
+舊系統資料_*/
+**/raw/header_*/
+**/raw/extra_header_*/
+*.db
+*.db-wal
+*.db-shm
+#   一次性報告產生器:內文寫死真鞋型名(= 真資料),不進程式庫
+tools/pull_old/write_pending_doc.py
+_evi.txt
+_sc_sum.txt

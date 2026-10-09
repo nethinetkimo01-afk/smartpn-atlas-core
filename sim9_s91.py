@@ -79,7 +79,7 @@ def _cell_took(row, cls, want):
     ★讀不到那一格 → 回 False(★當成沒進去,★不放寬)。
     """
     try:
-        loc = row.locator('input.%s' % cls.replace('/', chr(92) + '/'))
+        loc = row.locator(':is(input,select).%s' % cls.replace('/', chr(92) + '/'))
         if not loc.count():
             return False
         got = (loc.first.input_value() or '').strip()
@@ -108,7 +108,7 @@ def zone_row_i(pg, zone, i):
         const r = rs[a.i - 1];
         if (!r) return null;
         const o = {};
-        r.querySelectorAll('input').forEach(x => { o[x.className] = x.value; });
+        r.querySelectorAll('input,select').forEach(x => { o[x.className] = x.value; });
         return o;
     }""", {'z': zone, 'i': i})
 

@@ -101,7 +101,8 @@ def git(root, *args, timeout=120):
     env.setdefault('GCM_INTERACTIVE', 'Never')
     cred = ['-c', 'credential.interactive=false', '-c', 'credential.guiPrompt=false']
     return subprocess.run(['git', *cred, *args], cwd=root, capture_output=True,
-                          encoding='utf-8', errors='replace', timeout=timeout, env=env)
+                          encoding='utf-8', errors='replace', timeout=timeout, env=env,
+                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000))   # 不得閃黑窗
 
 
 def head_commit(root, short=True):

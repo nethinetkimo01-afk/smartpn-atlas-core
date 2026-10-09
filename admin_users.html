@@ -50,6 +50,8 @@ form input:focus,form select:focus{outline:none;border-color:#1a2744}
 <div class="topbar">
   <a href="/ie-list" style="background:#2a3a5c;color:#fff;padding:5px 14px;border-radius:5px;text-decoration:none;font-size:13px;font-weight:600">← 返回 IE 清單</a>
   <span class="title">帳號管理</span>
+  <a href="/activity-log">日誌</a>
+  <a href="/agent-log">agent 查詢記錄</a>
   <a href="/admin">管理後台</a>
 </div>
 
@@ -60,7 +62,7 @@ form input:focus,form select:focus{outline:none;border-color:#1a2744}
     <div id="msg" class="msg"></div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
       <strong>帳號列表</strong>
-      <button class="btn btn-primary" onclick="openAdd()">+ 新增帳號</button>
+      <span id="add-btns"></span>
     </div>
     <table id="tbl">
       <thead>
@@ -68,6 +70,7 @@ form input:focus,form select:focus{outline:none;border-color:#1a2744}
           <th>帳號</th>
           <th>顯示名稱</th>
           <th>角色</th>
+          <th>首次登入</th>
           <th>功能權限（Task T）</th>
           <th>狀態</th>
           <th>建立時間</th>
@@ -76,6 +79,14 @@ form input:focus,form select:focus{outline:none;border-color:#1a2744}
       </thead>
       <tbody id="tbody"></tbody>
     </table>
+  </div>
+
+  <div class="card" id="log-panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+      <strong>帳號操作記錄</strong>
+      <span style="font-size:12px;color:#888">誰、何時、建了誰 / 停用了誰 / 重設了誰的密碼(只看得到你權責範圍內的)</span>
+    </div>
+    <table id="log-tbl"><thead><tr><th>時間</th><th>誰做的</th><th>做了什麼</th><th>對誰</th><th>說明</th></tr></thead><tbody id="log-body"></tbody></table>
   </div>
 
   <!-- Assignment Panel -->
@@ -108,25 +119,33 @@ form input:focus,form select:focus{outline:none;border-color:#1a2744}
     <div class="form-row">
       <div>
         <label>角色 *</label>
-        <select id="f-role">
-          <option value="admin">管理員</option>
-          <option value="manager">主管</option>
-          <option value="data_entry" selected>資料建立</option>
-          <option value="read_only">只讀</option>
-        </select>
+        <select id="f-role"></select>
         <div class="role-hint" id="role-hint"></div>
       </div>
       <div>
-        <label id="pw-label">密碼 *</label>
-        <input type="password" id="f-password" placeholder="留空=不修改（編輯時）" autocomplete="new-password">
+        <label id="pw-label">第一組密碼 *</label>
+        <input type="password" id="f-password" placeholder="至少 8 個字元" autocomplete="new-password">
+        <div class="role-hint">對方第一次登入時,系統會要他自己改成他的密碼</div>
       </div>
-    </div>
-    <div style="margin-top:10px">
-      <label><input type="checkbox" id="f-active" checked> 帳號啟用</label>
     </div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">取消</button>
       <button class="btn btn-primary" onclick="saveUser()">儲存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 重設密碼 -->
+<div class="modal-backdrop" id="reset-modal">
+  <div class="modal">
+    <h3 id="reset-title">重設密碼</h3>
+    <div id="reset-msg" class="msg"></div>
+    <label style="display:block;font-size:12px;color:#666;margin:10px 0 2px">新的暫時密碼(至少 8 個字元)</label>
+    <input type="password" id="reset-pw" autocomplete="new-password" style="width:100%;padding:7px 10px;border:1px solid #ccc;border-radius:4px;font-size:14px">
+    <div class="role-hint">你設的是暫時密碼,畫面上之後不會再顯示它;對方下次登入會被要求改成他自己的。</div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeReset()">取消</button>
+      <button class="btn btn-primary" onclick="doReset()">重設</button>
     </div>
   </div>
 </div>
@@ -136,14 +155,16 @@ form input:focus,form select:focus{outline:none;border-color:#1a2744}
 <script src="/atlas_dialog.js?v=f077-1"></script>
 
 <script>
-const ROLE_LABELS = {admin:'管理員', manager:'主管', data_entry:'資料建立', read_only:'只讀'};
-const ROLE_BADGES = {admin:'badge-admin', manager:'badge-manager', data_entry:'badge-data_entry', read_only:'badge-read_only'};
+const ROLE_LABELS = {admin:'管理員', manager:'主管', data_entry:'編輯員', read_only:'唯讀', agent:'agent'};
+const ROLE_BADGES = {admin:'badge-admin', manager:'badge-manager', data_entry:'badge-data_entry', read_only:'badge-read_only', agent:'badge-read_only'};
 const ROLE_HINTS  = {
-  admin:'建帳號、核准修改、鎖定合格版、全部管理權限',
-  manager:'新增/編輯/刪除鞋型、指派任務（不可管理帳號）',
-  data_entry:'填寫IE資料、送審',
-  read_only:'看資料不能改'
+  manager:'建立與停用編輯員、唯讀帳號;指派鞋型;核准送審',
+  data_entry:'填寫 IE 資料、送審',
+  read_only:'看資料,不能改',
+  agent:'系統內查詢用,只讀(只有管理員能建立與使用)'
 };
+const ACTION_LABELS = {create:'建立帳號', disable:'停用帳號', enable:'重新啟用', reset_password:'重設密碼', change_own_password:'自己改密碼', rename:'改顯示名稱'};
+let _CAN_CREATE = [];
 
 // ── Task T：功能權限矩陣 ──────────────────────────────────────────────────────
 const UNIT_ORDER  = ['ie_edit','select_parts','allocate','import','export','audit','base_data'];
@@ -193,6 +214,9 @@ async function loadUsers() {
   const r = await fetch('/api/users');
   const d = await r.json();
   if (!d.ok) { showMsg('err', d.error); return; }
+  _CAN_CREATE = (d.me && d.me.can_create) || [];
+  const ab = document.getElementById('add-btns');
+  ab.innerHTML = _CAN_CREATE.map(function(ro){ return '<button class="btn btn-primary" style="margin-left:6px" onclick="openAdd(\''+ro+'\')">+ 建' + (ROLE_LABELS[ro]||ro) + '</button>'; }).join('');
   const tbody = document.getElementById('tbody');
   tbody.innerHTML = '';
   for (const u of d.users) {
@@ -202,13 +226,18 @@ async function loadUsers() {
       <td><strong>${esc(u.username)}</strong></td>
       <td>${esc(u.display_name)}</td>
       <td><span class="badge ${ROLE_BADGES[u.role]||''}">${ROLE_LABELS[u.role]||u.role}</span></td>
+      <td style="font-size:12px;color:#888">${u.must_change_password ? '等他改密碼' : ''}</td>
       <td style="font-size:12px">${permCell(u)}</td>
       <td>${u.active ? '✅ 啟用' : '⛔ 停用'}</td>
       <td style="font-size:12px;color:#888">${(u.created_at||'').slice(0,16)}</td>
       <td>
         ${u.locked ? '<span style="color:#888;font-size:12px">系統帳號</span>' :
-          `<button class="btn btn-sm btn-edit" onclick="openEdit(${JSON.stringify(u)})">編輯</button>
-           <button class="btn btn-sm btn-danger" onclick="deleteUser(${u.id},'${esc(u.username)}')" style="margin-left:4px">刪除</button>`}
+          (u.can_manage ?
+          `<button class="btn btn-sm btn-edit" onclick="resetPw(${u.id},'${esc(u.username)}')">重設密碼</button>
+           ${u.active
+             ? `<button class="btn btn-sm btn-danger" onclick="setActive(${u.id},'${esc(u.username)}',0)" style="margin-left:4px">停用</button>`
+             : `<button class="btn btn-sm btn-primary" onclick="setActive(${u.id},'${esc(u.username)}',1)" style="margin-left:4px">重新啟用</button>`}`
+          : '<span style="color:#aaa;font-size:12px">不在你的權責內</span>')}
       </td>`;
     tbody.appendChild(tr);
   }
@@ -216,33 +245,15 @@ async function loadUsers() {
 
 function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-function openAdd() {
-  document.getElementById('modal-title').textContent = '新增帳號';
+function openAdd(role) {
+  document.getElementById('modal-title').textContent = '建立' + (ROLE_LABELS[role]||role) + '帳號';
   document.getElementById('edit-id').value = '';
   document.getElementById('f-username').value = '';
-  document.getElementById('f-username').disabled = false;
   document.getElementById('f-displayname').value = '';
-  document.getElementById('f-role').value = 'data_entry';
+  const sel = document.getElementById('f-role');
+  sel.innerHTML = _CAN_CREATE.map(function(ro){ return '<option value="'+ro+'">'+(ROLE_LABELS[ro]||ro)+'</option>'; }).join('');
+  sel.value = role;
   document.getElementById('f-password').value = '';
-  document.getElementById('f-password').placeholder = '請設定密碼';
-  document.getElementById('pw-label').textContent = '密碼 *';
-  document.getElementById('f-active').checked = true;
-  document.getElementById('modal-msg').className = 'msg';
-  document.getElementById('modal').classList.add('open');
-  updateRoleHint();
-}
-
-function openEdit(u) {
-  document.getElementById('modal-title').textContent = '編輯帳號';
-  document.getElementById('edit-id').value = u.id;
-  document.getElementById('f-username').value = u.username;
-  document.getElementById('f-username').disabled = true;
-  document.getElementById('f-displayname').value = u.display_name;
-  document.getElementById('f-role').value = u.role;
-  document.getElementById('f-password').value = '';
-  document.getElementById('f-password').placeholder = '留空＝不修改密碼';
-  document.getElementById('pw-label').textContent = '新密碼（選填）';
-  document.getElementById('f-active').checked = !!u.active;
   document.getElementById('modal-msg').className = 'msg';
   document.getElementById('modal').classList.add('open');
   updateRoleHint();
@@ -259,13 +270,11 @@ document.addEventListener('keydown', e => { if(e.key==='Escape') closeModal(); }
 document.getElementById('modal').addEventListener('click', e => { if(e.target===document.getElementById('modal')) closeModal(); });
 
 async function saveUser() {
-  const id = document.getElementById('edit-id').value;
   const body = {
     username:     document.getElementById('f-username').value.trim().toLowerCase(),
     display_name: document.getElementById('f-displayname').value.trim(),
     role:         document.getElementById('f-role').value,
     password:     document.getElementById('f-password').value,
-    active:       document.getElementById('f-active').checked ? 1 : 0,
   };
   const showModalErr = (msg) => {
     const el = document.getElementById('modal-msg');
@@ -274,32 +283,56 @@ async function saveUser() {
   if (!body.username) return showModalErr('帳號不能空白');
   if (/\s/.test(body.username)) return showModalErr('帳號不能包含空格');
   if (!body.display_name) return showModalErr('顯示名稱不能空白');
-  if (!body.role) return showModalErr('請選擇角色');
-  if (!id && !body.password) return showModalErr('新帳號必須設定密碼');
-  if (!id && body.password.length < 3) return showModalErr('密碼至少3個字元');
-  const url = id ? `/api/users/${id}` : '/api/users';
-  const method = id ? 'PUT' : 'POST';
-  const r = await fetch(url, {method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  if (!body.password || body.password.length < 8) return showModalErr('第一組密碼至少 8 個字元');
+  const r = await fetch('/api/users', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
   const d = await r.json();
   if (d.ok) {
     closeModal();
-    showMsg('ok', id ? '帳號已更新' : '帳號已建立');
-    loadUsers();
+    showMsg('ok', '帳號已建立;對方第一次登入會被要求改密碼');
+    loadUsers(); loadLog();
   } else {
     document.getElementById('modal-msg').className = 'msg err';
     document.getElementById('modal-msg').textContent = d.error || '操作失敗';
   }
 }
 
-async function deleteUser(id, uname) {
-  if (!await AtlasDialog.confirm({
-        title:'刪除帳號',
-        message:`確認刪除帳號「${uname}」？此操作無法復原。`,
-        okText:'刪除', danger:true})) return;
-  const r = await fetch(`/api/users/${id}`, {method:'DELETE'});
+async function setActive(id, uname, on) {
+  const ok = await AtlasDialog.confirm({
+        title: on ? '重新啟用帳號' : '停用帳號',
+        message: on ? `確認重新啟用「${uname}」?` : `確認停用「${uname}」?停用後他登不進去,但他過去做過的記錄照原樣保留。帳號不會被刪除。`,
+        okText: on ? '啟用' : '停用', danger: !on});
+  if (!ok) return;
+  const r = await fetch(`/api/users/${id}`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({active:on})});
   const d = await r.json();
-  if (d.ok) { showMsg('ok', `帳號「${uname}」已刪除`); loadUsers(); }
-  else showMsg('err', d.error || '刪除失敗');
+  if (d.ok) { showMsg('ok', on ? `「${uname}」已重新啟用` : `「${uname}」已停用`); loadUsers(); loadLog(); }
+  else showMsg('err', d.error || '操作失敗');
+}
+
+let _resetId = null;
+function resetPw(id, uname) {
+  _resetId = id;
+  document.getElementById('reset-title').textContent = `重設「${uname}」的密碼`;
+  document.getElementById('reset-pw').value = '';
+  document.getElementById('reset-msg').className = 'msg';
+  document.getElementById('reset-modal').classList.add('open');
+}
+function closeReset() { document.getElementById('reset-modal').classList.remove('open'); }
+async function doReset() {
+  const pw = document.getElementById('reset-pw').value;
+  const r = await fetch(`/api/users/${_resetId}/reset_password`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({new_password: pw})});
+  const d = await r.json();
+  if (d.ok) { closeReset(); showMsg('ok', '密碼已重設;對方下次登入會被要求再改一次'); loadUsers(); loadLog(); }
+  else { const el = document.getElementById('reset-msg'); el.className = 'msg err'; el.textContent = d.error || '重設失敗'; }
+}
+
+async function loadLog() {
+  const r = await fetch('/api/account_log');
+  const d = await r.json();
+  const body = document.getElementById('log-body');
+  if (!d.ok) { body.innerHTML = '<tr><td colspan="5">' + esc(d.error||'讀不到記錄') + '</td></tr>'; return; }
+  body.innerHTML = (d.log||[]).map(function(x){
+    return '<tr><td style="font-size:12px;white-space:nowrap">'+esc((x.at||'').slice(0,19))+'</td><td>'+esc(x.actor)+' <span style="color:#888;font-size:11px">('+(ROLE_LABELS[x.actor_role]||x.actor_role)+')</span></td><td>'+(ACTION_LABELS[x.action]||esc(x.action))+'</td><td>'+esc(x.target)+' <span style="color:#888;font-size:11px">('+(ROLE_LABELS[x.target_role]||x.target_role)+')</span></td><td style="font-size:12px;color:#666">'+esc(x.note)+'</td></tr>';
+  }).join('') || '<tr><td colspan="5" style="color:#aaa">還沒有記錄</td></tr>';
 }
 
 function showMsg(type, text) {
@@ -356,6 +389,7 @@ function authDegraded(why) {
 }
 
 loadUsers();
+loadLog();
 loadAssignPanel();
 initAdminAuth();
 

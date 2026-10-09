@@ -87,7 +87,7 @@ PAGE = r"""() => {
     合鈕: Array.from(document.querySelectorAll('button.btn-merge-row'))
             .filter(b => b.offsetParent !== null).length,
     分區表數: document.querySelectorAll('table.zt[data-zone]').length,
-    工序名: Array.from(document.querySelectorAll('table.zt tbody input.part'))
+    工序名: Array.from(document.querySelectorAll('table.zt tbody :is(input,select).part'))
               .map(x => x.value).filter(v => v)
   };
 }"""

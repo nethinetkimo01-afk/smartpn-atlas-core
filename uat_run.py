@@ -145,7 +145,7 @@ def read_cell(pg, zone, row_i, col):
       const i=ths.findIndex(th=>th.dataset.col===c); if(i<0) return null;
       const rows=t.querySelectorAll('tbody tr'); if(!rows[r]) return null;
       const td=rows[r].querySelectorAll('td')[i]; if(!td) return null;
-      const inp=td.querySelector('input');
+      const inp=td.querySelector('input,select');
       return inp ? inp.value : td.textContent.trim();
     }""", [zone, row_i, col])
 

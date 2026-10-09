@@ -32,13 +32,13 @@ READ_JS = """() => {
         hidden: th.offsetParent === null
     })) : null;
     const nr = t.querySelector('tbody tr[data-newrow="1"]');
-    const ins = nr ? Array.from(nr.querySelectorAll('input')).map(i => ({
+    const ins = nr ? Array.from(nr.querySelectorAll('input,select')).map(i => ({
         cls: i.className, ro: i.readOnly, dis: i.disabled,
         hidden: i.offsetParent === null
     })) : null;
     const cells = nr ? Array.from(nr.querySelectorAll('td')).map(td => ({
         cls: td.className, hidden: td.offsetParent === null,
-        has_input: !!td.querySelector('input')
+        has_input: !!td.querySelector('input,select')
     })) : null;
     out.push({zone: z, ths: ths, inputs: ins, cells: cells,
               rows: t.querySelectorAll('tbody tr[data-zone][data-seq]').length});

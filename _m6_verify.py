@@ -397,7 +397,7 @@ def main():
                                'button.btn-merge-row' % ZONE).first.click()
                     pe.wait_for_selector('#merge-pick', state='visible', timeout=10000)
                     pe.wait_for_timeout(500)
-                    boxes = pe.locator('#merge-pick-tbl input.mpick-ck')
+                    boxes = pe.locator('#merge-pick-tbl :is(input,select).mpick-ck')
                     n_box = boxes.count()
                     for i in range(min(2, n_box)):
                         if not boxes.nth(i).is_checked():

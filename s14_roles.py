@@ -35,7 +35,7 @@ def _shot_el(pg, sel, name):
 def _pn_vals(pg):
     """畫面上這一段看得到的工序名(★使用者看到的那一份)。"""
     return pg.evaluate(
-        "() => Array.from(document.querySelectorAll('table.zt tbody input.pn'))"
+        "() => Array.from(document.querySelectorAll('table.zt tbody :is(input,select).pn'))"
         ".map(x => x.value).filter(v => v)")
 
 
@@ -115,7 +115,7 @@ def act17(br, rec):
         S3.type_cell(pe, ZONE, sq, 'pn', draft_name)
         R._save(pe)
         pe.wait_for_function(
-            "n => Array.from(document.querySelectorAll('table.zt tbody input.pn'))"
+            "n => Array.from(document.querySelectorAll('table.zt tbody :is(input,select).pn'))"
             ".map(x => x.value).indexOf(n) >= 0", arg=draft_name, timeout=10000)
         draft_vals = _pn_vals(pe)
         _shot_el(pe, 'table.zt[data-zone="%s"]' % ZONE, 'S14_V-0a_editor的草稿版多一道')
@@ -395,7 +395,7 @@ def act18(br, rec):
         S3.type_cell(pe, ZONE, sq, 'pn', draft_name)
         R._save(pe)
         pe.wait_for_function(
-            "n => Array.from(document.querySelectorAll('table.zt tbody input.pn'))"
+            "n => Array.from(document.querySelectorAll('table.zt tbody :is(input,select).pn'))"
             ".map(x => x.value).indexOf(n) >= 0", arg=draft_name, timeout=10000)
         _shot_el(pe, 'table.zt[data-zone="%s"]' % ZONE, 'S14_K9-0_editor的草稿版多一道')
     except Exception as ex:

@@ -93,7 +93,7 @@ def main():
                 keys = set(json.loads(body).keys())
             except Exception:
                 pass
-            EXPECT_KEYS = {'ok', 'version', 'release_version', 'approved_branch'}
+            EXPECT_KEYS = {'ok', 'version', 'release_version', 'env', 'batch', 'db_file', 'started_at'}   # 2026-10-09 中樞:拿掉 approved_branch,多印批次/資料庫檔名/啟動時間
             rec(f"① 未登入 /api/health → 200 且鍵集嚴格=={sorted(EXPECT_KEYS)}（st={st}, keys={sorted(keys) if keys else keys}）",
                 st == 200 and keys == EXPECT_KEYS)
 

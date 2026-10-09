@@ -180,7 +180,7 @@ def main():
             note_ok, note_txt = visible_text(fr, '.legend, .hint, .note, #legend, .desc')
             ck('N-9 表頭上方有一行白話說明（F-026-1）', note_ok, '說明列：%s' % note_txt)
             n_src = fr.locator('table.zt input:not([disabled]):visible').count()
-            n_der = fr.locator('input.der[disabled], input[class*=der][disabled], '
+            n_der = fr.locator(':is(input,select).der[disabled], input[class*=der][disabled], '
                                'td.mp-cell').count()
             ck('N-10 ★該填的（黃底源頭欄）看得見', n_src > 0, '可填格 %d 個' % n_src)
             ck('N-11 ★不該填的（灰底衍生欄）填不進去', n_der > 0,
@@ -204,17 +204,30 @@ def main():
             zt = fr.locator('table.zt[data-zone="裁斷機"]')
             filled = 0
             row0 = zt.locator('tbody tr').first
-            for cls, val in (('input.part', '鞋面部件'), ('input.qty', '11'),
-                             ('input.lay', '1'), ('input.cph', '1'),
-                             ('input.il', '1'), ('input.ac', '3')):
+            # ★★C-741（2026-08-21，E8／G-32）：★連刀（`il`）★已經是真的 `<select>` ——
+            #   ①選擇器不得再寫死 `input`；②★`fill()` 對 `<select>` 會直接丟錯。
+            #   ★這一格改成【真的用選的】（★連打字都不可能，正是換 tag 要的）；
+            #   ★其餘五格仍是 `<input>`，★照舊打字（★不順手改成一律 select_option，
+            #     ★那會宣稱那五格也換了 tag，而那不是實得）。
+            for cls, val in ((':is(input,select).part', '鞋面部件'),
+                             (':is(input,select).qty', '11'),
+                             (':is(input,select).lay', '1'),
+                             (':is(input,select).cph', '1'),
+                             (':is(input,select).il', '1'),
+                             (':is(input,select).ac', '3')):
                 loc = row0.locator(cls)
                 if loc.count() > 0:
-                    loc.first.fill(val); filled += 1
+                    el = loc.first
+                    if (el.evaluate('e => e.tagName') or '').upper() == 'SELECT':
+                        el.select_option(val)
+                    else:
+                        el.fill(val)
+                    filled += 1
             pg.wait_for_timeout(1000)
             ck('N-14 ★六個源頭欄都填得進去', filled >= 6, '實際填入 %d 個欄' % filled)
             # ★標時顯示在唯讀 input.st-out 的 value 裡，不在 body 文字中——
             #   拿 body 文字找數字會漏掉（本輪實得），要讀 input_value()。
-            st_out = row0.locator('input.st-out')
+            st_out = row0.locator(':is(input,select).st-out')
             st_val = st_out.first.input_value() if st_out.count() > 0 else ''
             ck('N-15 ★填完當場看得到算出來的標時（不必等存檔才知道對不對）',
                '39600' in (st_val or ''), '標時欄實得「%s」（期望 39600）' % st_val)
@@ -248,11 +261,11 @@ def main():
             fr2.locator('tr.mrow td.mk').first.dblclick(); pg2.wait_for_timeout(2500)
             fr2 = pg2.frame(name='frame-ie') or fr2
             body3 = fr2.locator('body').inner_text()
-            st2 = fr2.locator('table.zt[data-zone=\"裁斷機\"] tbody tr').first.locator('input.st-out')
+            st2 = fr2.locator('table.zt[data-zone=\"裁斷機\"] tbody tr').first.locator(':is(input,select).st-out')
             st2v = st2.first.input_value() if st2.count() > 0 else ''
             # ★部件名與標時都在 input 的 value 裡，不在 inner_text——
             #   拿 body 文字判會誤判成「沒存到」（本輪實得：標時明明存了卻判紅）。
-            pt2 = fr2.locator('table.zt tbody tr input.part')
+            pt2 = fr2.locator('table.zt tbody tr :is(input,select).part')
             pt2v = pt2.first.input_value() if pt2.count() > 0 else ''
             ck('N-18 ★重開後看得到剛才填的東西',
                '鞋面部件' in (pt2v or '') and '39600' in (st2v or ''),

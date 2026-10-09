@@ -128,17 +128,17 @@ def type_cell(pg, loc, text):
 
 def name_input(pg, row_i):
     return pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).nth(row_i) \
-             .locator('input.pn')
+             .locator(':is(input,select).pn')
 
 
 def add_row(pg, text, nt=None, ac=None):
     n = pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).count()
     tr = pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).nth(n - 1)
-    type_cell(pg, tr.locator('input.pn'), text)
+    type_cell(pg, tr.locator(':is(input,select).pn'), text)
     if nt is not None:
-        type_cell(pg, tr.locator('input.nt'), nt)
+        type_cell(pg, tr.locator(':is(input,select).nt'), nt)
     if ac is not None:
-        type_cell(pg, tr.locator('input.ac'), ac)
+        type_cell(pg, tr.locator(':is(input,select).ac'), ac)
     pg.locator('#btn-save').click()
     pg.wait_for_timeout(1400)
 

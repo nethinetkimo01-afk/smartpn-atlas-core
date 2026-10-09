@@ -176,7 +176,11 @@ def main():
             for cls, v in (('part', 'R11-D1'), ('cat', '皮'), ('il', '1'),
                            ('lay', '4'), ('qty', '12'), ('cph', '300'), ('ac', '2')):
                 loc = pg.locator('tr[data-zone="裁斷機"][data-seq="1"] input.%s' % cls)
-                loc.click(); loc.press_sequentially(v, delay=8)
+                # ★★C-741:★連刀 = `<select>` ⇒ 用選的(★其餘格子照舊敲)。
+                if (loc.first.evaluate('e => e.tagName') or '').upper() == 'SELECT':
+                    loc.first.select_option(str(v))
+                else:
+                    loc.click(); loc.press_sequentially(v, delay=8)
             pg.wait_for_timeout(300)
             pg.click('#btn-save'); pg.wait_for_timeout(1600)
             saved = pg.locator('#msg').inner_text()

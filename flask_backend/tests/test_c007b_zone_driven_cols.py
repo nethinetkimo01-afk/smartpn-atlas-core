@@ -140,26 +140,29 @@ def main():
 
             # ④ 三套算法 + 即時重算，逐格對四個驗證值
             cut = 'table.zt[data-zone="裁斷機"] tbody tr'
-            pg.locator(cut).first.locator('input.lay').fill('1')
-            pg.locator(cut).first.locator('input.qty').fill('11')
-            pg.locator(cut).first.locator('input.cph').fill('1')
-            pg.locator(cut).first.locator('input.il').fill('1')
+            pg.locator(cut).first.locator(':is(input,select).lay').fill('1')
+            pg.locator(cut).first.locator(':is(input,select).qty').fill('11')
+            pg.locator(cut).first.locator(':is(input,select).cph').fill('1')
+            # ★★C-741:連刀已經是真的 `<select>` —— ★選擇器不得再寫死 `input`,
+            #   ★而且 `fill()` 對 `<select>` 會直接丟錯(★不是安靜失效,★但也不是系統壞)。
+            pg.locator(cut).first.locator(':is(input,select).il').select_option('1')
             pg.wait_for_timeout(400)
-            v1 = pg.locator(cut).first.locator('input.st-out').input_value()
+            v1 = pg.locator(cut).first.locator(':is(input,select).st-out').input_value()
             ck('④-1 ★裁斷機刀數公式：層1件11刀1連刀1 → 標時 39600',
                abs(float(v1) - 39600) < 1e-6, v1)
-            pg.locator(cut).first.locator('input.il').fill('2'); pg.wait_for_timeout(400)
-            v2 = pg.locator(cut).first.locator('input.st-out').input_value()
+            pg.locator(cut).first.locator(':is(input,select).il').select_option('2')
+            pg.wait_for_timeout(400)
+            v2 = pg.locator(cut).first.locator(':is(input,select).st-out').input_value()
             ck('④-2 ★★改連刀 2 → 即時重算成 19800（沒按儲存）',
                abs(float(v2) - 19800) < 1e-6, '%s → %s' % (v1, v2))
-            th2 = pg.locator(cut).first.locator('input.th-out').input_value()
+            th2 = pg.locator(cut).first.locator(':is(input,select).th-out').input_value()
             ck('④-2b 理論人數同步重算（19800÷60 = 330）',
                abs(float(th2) - 330) < 1e-6, th2)
 
             atom = 'table.zt[data-zone="ATOM"] tbody tr'
-            box = pg.locator(atom).first.locator('input.s-standard_time')
+            box = pg.locator(atom).first.locator(':is(input,select).s-standard_time')
             if box.count() == 0:
-                box = pg.locator(atom).first.locator('input.nt')
+                box = pg.locator(atom).first.locator(':is(input,select).nt')
             # ★先看在不在，再問可不可填——不然「被鎖成公式」時 locator 會逾時中止，
             #   變成崩潰而不是乾淨判紅（紅得對，但讀的人看不出紅在哪）。
             has_src = box.count() > 0
@@ -175,19 +178,19 @@ def main():
             # 手填分區：標時就是那一格源頭欄本身（沒有另一個灰底 st-out）
             v3 = box.input_value()
             ck('④-3 ★ATOM 手填標時 7.5（不套裁斷機公式）', abs(float(v3) - 7.5) < 1e-9, v3)
-            th3 = pg.locator(atom).first.locator('input.th-out').input_value()
+            th3 = pg.locator(atom).first.locator(':is(input,select).th-out').input_value()
             ck('④-3b ★ATOM 理論人數由手填標時算出（7.5÷60 = 0.125）',
                abs(float(th3) - 0.125) < 1e-9, th3)
             ck('④-3c ★ATOM 沒有灰底 st-out（標時不是衍生欄）',
-               pg.locator(atom).first.locator('input.st-out').count() == 0)
+               pg.locator(atom).first.locator(':is(input,select).st-out').count() == 0)
 
             pg.goto(base + '/ie-edit?model_id=%d&eolr=60&segment=stitching' % mid,
                     wait_until='networkidle'); pg.wait_for_timeout(1400)
             st = 'table.zt tbody tr'
-            pg.locator(st).first.locator('input.nt').fill('12.5')
-            pg.locator(st).first.locator('input.ap').fill('10')
+            pg.locator(st).first.locator(':is(input,select).nt').fill('12.5')
+            pg.locator(st).first.locator(':is(input,select).ap').fill('10')
             pg.wait_for_timeout(400)
-            v4 = pg.locator(st).first.locator('input.st-out').input_value()
+            v4 = pg.locator(st).first.locator(':is(input,select).st-out').input_value()
             ck('④-4 ★針車 正常×(1+寬放/100)：12.5/10% → 13.75',
                abs(float(v4) - 13.75) < 1e-6, v4)
             ck('④-5 ★針車分區沒有 post 欄（三套算法各走各的，欄也各走各的）',

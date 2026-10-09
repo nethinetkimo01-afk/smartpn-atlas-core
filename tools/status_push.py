@@ -266,8 +266,17 @@ def main():
     ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
 
-    if not os.path.isdir(os.path.join(STATUS_REPO, '.git')):
-        raise SystemExit(f'❌ 找不到 status repo：{STATUS_REPO}')
+    # ★2026-08-12：`.git` 只有在**真的要 commit／push** 時才是必要條件。
+    #   原本它是無條件的硬性前提 —— 於是「資料中心沒有 git」會讓連
+    #   **落一個 STATUS.md 檔**都做不到，而落檔根本不需要 git（送達走 Drive）。
+    #   後果是心跳跟 git 綁死：git 一出事，外面看到的是「這台機器沒有心跳」＝死了。
+    #   ∴ 落檔路徑（--no-git）不看 git；要進 git 的路徑才檢查。
+    GIT_OK = os.path.isdir(os.path.join(STATUS_REPO, '.git'))
+    if not GIT_OK and not (a.no_git or a.dry_run):
+        raise SystemExit(f'❌ 要 commit／push 但找不到 status repo：{STATUS_REPO}\n'
+                         f'   （只想落檔給 Drive 同步的話用 --no-git）')
+    if not GIT_OK:
+        print(f'ℹ️ {STATUS_REPO} 不是 git 工作樹 → 只落檔，不碰 git（心跳照推）')
 
     now = datetime.now().astimezone()
     vals = {
@@ -346,9 +355,18 @@ def main():
     #     ② 狀態文件（.md/.csv）—— 本來就該在，放行。
     #     ③ 其餘（.py/.js/.sql/.html/.json/.db…）—— **這才是違規**，中止。
     #   這是不變式（依副檔名機械判定），不是名單快照，∴ 中樞再直推幾份 .md 都不會腐爛。
+    # ★沒有 git 就**跳過**這一整段（不是放行，是問不出來）：
+    #   本段要分辨「已追蹤／被 ignore／尚未追蹤」，三個問題都只有 git 答得出來。
+    #   沒有 git 時 `ALLOWED` 會退化成空集合 ⇒ 目錄裡每一個檔都被判成 stray ⇒
+    #   連 STATUS 都落不了檔。而此時**根本不會 commit**（上面已擋），
+    #   ∴ 沒有任何東西會被推上公開 repo，這段檢查也就沒有保護對象。
+    #   ★注意方向：跳過的前提是「不會 commit」。真要 commit 時 GIT_OK 必為真，
+    #     這段一定會跑到 —— 檢查沒有被削弱，只是不在無關的路徑上擋路。
+    if not GIT_OK:
+        print('ℹ️ 無 git → 跳過鐵則①的追蹤狀態檢查（本輪不 commit，無公開風險）')
     STATE_EXT = {'.md', '.csv'}
     CODE_EXT = {'.py', '.js', '.sql', '.html', '.json', '.db', '.bat', '.ps1'}
-    actual = sorted(n for n in os.listdir(STATUS_REPO) if n != '.git')
+    actual = sorted(n for n in os.listdir(STATUS_REPO) if n != '.git') if GIT_OK else []
 
     # ★`ALLOWED` 裝的是 `git ls-tree -r` 的**完整路徑**（`tools/s2/s2_fill.py`），
     #   而 `actual` 是 `os.listdir` 的**頂層名**（`tools`）—— 兩邊型別根本對不上，

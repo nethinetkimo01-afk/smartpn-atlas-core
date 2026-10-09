@@ -172,6 +172,13 @@ def main_loop(max_iterations=None):
     n = 0
     while max_iterations is None or n < max_iterations:
         n += 1
+        try:                           # 備援頁(更新失敗留下的)佔著埠 ≠ 服務活著:先讓出埠,再往下走「重啟」
+            import update_common as _uc
+            if _uc.standby_alive():
+                log('埠被備援頁佔著(服務不在):讓出埠並重啟服務')
+                _uc.standby_stop(PORT)
+        except Exception:
+            pass
         if port_alive():
             if _fails:
                 log(f'服務恢復（先前連續失敗 {_fails} 次）')

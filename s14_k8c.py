@@ -93,7 +93,7 @@ def act23(br, rec):
           return {n_rows: rows.length,
                   cols: Array.from(document.querySelectorAll('#merge-pick-tbl thead th'))
                     .map(x => (x.innerText||'').trim()),
-                  checked: rows.filter(r => r.querySelector('input.mpick-ck').checked)
+                  checked: rows.filter(r => r.querySelector(':is(input,select).mpick-ck').checked)
                     .map(r => +r.getAttribute('data-mpick-seq')),
                   names: rows.map(r => (r.querySelector('.mpick-name')||{}).innerText),
                   acts: rows.map(r => ((r.querySelector('.mpick-act')||{}).innerText||'').trim()),
@@ -119,7 +119,7 @@ def act23(br, rec):
 
     # ── ★② 按得動:★勾第二道 + 填合計人數 → 確定 ──────────────────────────────
     HC = '9'
-    pe.locator('#merge-pick-tbl tr[data-mpick-seq="%s"] input.mpick-ck' % s_b).first.check()
+    pe.locator('#merge-pick-tbl tr[data-mpick-seq="%s"] :is(input,select).mpick-ck' % s_b).first.check()
     pe.locator('#merge-pick-hc').first.click()
     pe.keyboard.type(HC, delay=10)
     st_merge = {}
@@ -135,7 +135,7 @@ def act23(br, rec):
     grp_scr = pe.evaluate(
         """(z) => {const t = document.querySelector('table.zt[data-zone="'+z+'"]');
           const cell = t.querySelector('td[data-group-cell]');
-          const inp = cell ? cell.querySelector('input.ghc') : null;
+          const inp = cell ? cell.querySelector(':is(input,select).ghc') : null;
           const un = cell ? cell.querySelector('button.btn-unmerge') : null;
           const rows = Array.from(t.querySelectorAll('tbody tr[data-seq]'))
             .filter(r => !r.hasAttribute('data-newrow'))

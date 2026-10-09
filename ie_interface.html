@@ -728,12 +728,22 @@ async function checkVersionStatus(){
     const d = await r.json();
     if(!d.ok) return;
     btn.style.display = 'inline-block';
-    if(d.up_to_date){
+    // ★2026-10-09:只有「共享路徑真的有比目前新的包」才顯示有新版本;連不到更新路徑 ⇒ 反灰(disabled)並說明;
+    //   無法判斷(欄位缺、後端沒給)⇒ 把鈕藏起來。★不得再有「無法判斷就顯示有新版本」。
+    if(d.reachable===false){
+      btn.textContent = '連不到更新路徑';
+      btn.style.background = '#aaa';
+      btn.disabled = true;
+    } else if(d.can_update===true){
+      btn.disabled = false;
+      btn.textContent = '有新版本，點擊更新';
+      btn.style.background = '#f97316';
+    } else if(d.up_to_date===true){
+      btn.disabled = true;
       btn.textContent = '已是最新';
       btn.style.background = '#aaa';
     } else {
-      btn.textContent = '有新版本，點擊更新';
-      btn.style.background = '#f97316';
+      btn.style.display = 'none';
     }
   }catch{}
 }
@@ -1249,7 +1259,7 @@ async function exportCapacity(){
     const r = await fetch('/api/ie/export/capacity');
     if(!r.ok){
       let msg = '導出失敗';
-      if(r.status === 403) msg = '需要管理員或主管權限才能導出';
+      if(r.status === 403) msg = '你沒有權限';   // C-974 · 43-6-b 四 第 4 處
       else { try{ msg = (await r.json()).error || msg; }catch(_){} }
       alert(msg);
       return;

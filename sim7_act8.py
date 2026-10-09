@@ -212,7 +212,7 @@ def ui_set_hc(pg, gid, val):
     ★回 (走到畫面沒有, 說明) —— 判準看回傳值,★不看我送了什麼。
       入口不存在就回 False,由呼叫端退回直打 API 並★記【不計分】(同 8-2 的處置)。
     """
-    sel = 'input.ghc[data-ghc="%s"]' % gid
+    sel = ':is(input,select).ghc[data-ghc="%s"]' % gid
     try:
         pg.wait_for_selector(sel, state='visible', timeout=8000)
     except Exception:

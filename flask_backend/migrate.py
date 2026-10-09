@@ -1692,6 +1692,292 @@ MIGRATIONS = [
             ('model_ie_post_actual', ['CHECK (post_op_id IS NOT NULL)']),
         ],
     },
+    {
+        'id': 'M047',
+        'desc': (
+            'C-1296(規格 `M1_IE\\10_SPEC` **51-2c**,中樞【第十二則】【一】裁定第 2 條逐字):'
+            '★★「送審」與「鎖定」兩件記錄★加上 `ART` 這一鍵 ⇒ ★鎖定判斷單位 = '
+            '`Model` + `ART` + `EOLR`。★★只改這兩張表(★**加欄,不刪欄**);'
+            '★`ob_articles`(ART 表)與 `model_ie_stage`(IE 版本表)★★一個字不動(★同 51-2b)。'
+            '★★為什麼 `UNIQUE` 也要換:★舊的 `UNIQUE(model_id,eolr)` 讓'
+            '【同一個 Model 下兩個不同 ART 各自鎖定】★★結構上放不進去(★第二筆會把第一筆換掉)'
+            '—— ★而 51-2c 驗收② 要的正是【核准 A 那一筆 ⇒ B 不受影響】。'
+            '★走既有 `rebuild` 口:`rebuild_table()` ★先驗零損失(列數相同＋逐格 sha256 相同)'
+            '★才 DROP ⇒ ★既有 8 列搬得過去。'
+            '★★舊列的 `art` ★一律是空字串 `\'\'`(★**不猜**:現行結構沒有這一維,'
+            '★而 `model` 1 實得有 **2** 個 `art` ⇒ ★舊列該算哪個 `art` ★要中樞裁,'
+            '★已寫 `02_OUT`)—— ★空字串★不與任何真 `art` 相撞,★∴ 現行唯一性★一個字沒變。'
+            '★可回退:`down` 把 `UNIQUE` 換回兩鍵並 `DROP COLUMN art`;'
+            '★★據實:回退那一步用 `INSERT OR IGNORE` ⇒ ★★升級後【同一個 '
+            '`model`+`eolr` 底下有多個 `art`】的話,★回退會★丟掉除第一筆以外的列。'),
+        'sql': [
+            "ALTER TABLE ie_review ADD COLUMN art TEXT",
+            "ALTER TABLE model_ie_stage_approved ADD COLUMN art TEXT NOT NULL DEFAULT ''",
+        ],
+        'rebuild': [
+            ('model_ie_stage_approved',
+             ['UNIQUE(model_id, art, eolr)'], ['UNIQUE(model_id, eolr)']),
+        ],
+        'down': [
+            ("CREATE TABLE IF NOT EXISTS _m047_down_tmp ("
+             "id INTEGER PRIMARY KEY AUTOINCREMENT, model_id INTEGER NOT NULL, "
+             "eolr INTEGER NOT NULL, stage_id INTEGER NOT NULL, "
+             "approved_by TEXT DEFAULT '', approved_at TEXT, UNIQUE(model_id, eolr))"),
+            ("INSERT OR IGNORE INTO _m047_down_tmp "
+             "(id,model_id,eolr,stage_id,approved_by,approved_at) "
+             "SELECT id,model_id,eolr,stage_id,approved_by,approved_at "
+             "FROM model_ie_stage_approved"),
+            'DROP TABLE model_ie_stage_approved',
+            'ALTER TABLE _m047_down_tmp RENAME TO model_ie_stage_approved',
+            'ALTER TABLE ie_review DROP COLUMN art',
+        ],
+    },
+    {
+        'id': 'M048',
+        'desc': (
+            'C-1298(規格 `M1_IE\\10_SPEC` **51-4**,修正單條 4 逐字):'
+            '★★按【是】之後【★原鎖定版解除 + 這一筆成為鎖定版】兩件事★要一起進★審核記錄 '
+            '—— ★而審核記錄那一列(`ie_review`)原本★記不下【原版本】是哪一版 '
+            '⇒ ★加兩欄(★**加欄,不刪欄**):`lock_prev_stage_id` / `lock_prev_stage_name`。'
+            '★★為什麼要連名字一起存:★【原版本】那一版之後可能被改名或刪掉,'
+            '★只存 `id` 的話審核記錄上那一格★日後印不出字 —— '
+            '★而 51-4 驗收③ 要的正是【同一筆看得到 原版本 → 新版本】。'
+            '★★`model_ie_stage`(IE 版本表)與 `model_ie_stage_approved`(通過帳)'
+            '★一個字不動(★同 51-2b/51-2c)。★可回退:`down` 把兩欄 DROP 掉。'),
+        'sql': [
+            'ALTER TABLE ie_review ADD COLUMN lock_prev_stage_id INTEGER',
+            'ALTER TABLE ie_review ADD COLUMN lock_prev_stage_name TEXT',
+        ],
+        'down': [
+            'ALTER TABLE ie_review DROP COLUMN lock_prev_stage_name',
+            'ALTER TABLE ie_review DROP COLUMN lock_prev_stage_id',
+        ],
+    },
+    {
+        'id': 'M049',
+        'desc': (
+            '2026-10-06 修正單 ⑤⑥(鎖定版 = Model + ART + EOLR):送審那一筆要記【送的是哪個 EOLR】,'
+            '核准時只鎖那一個 EOLR(同一個 Model 的 60 鎖定不影響 120 送審)。'
+            '加欄不刪欄:`ie_review.eolr`(舊列為 NULL = 沿用舊行為:核准時鎖該 Model 所有 EOLR)。'
+            '可回退:`down` DROP COLUMN。'),
+        'sql': [
+            'ALTER TABLE ie_review ADD COLUMN eolr INTEGER',
+        ],
+        'down': [
+            'ALTER TABLE ie_review DROP COLUMN eolr',
+        ],
+    },
+    {
+        'id': 'M050',
+        'desc': (
+            '2026-10-07 規格書修正單_20261007_機器名稱 第二、三節:機器名稱維護畫面。'
+            '加欄不刪欄:`machine_type.active`(1=啟用、0=停用;停用後新資料選不到,已引用的舊資料照常顯示)。'
+            '新表 `machine_type_log`:新增/改名/停用/啟用/排序/刪除各記一筆(誰/何時/動了哪一筆/改前改後)。'
+            '可回退:`down` DROP 該欄與該表。'),
+        'sql': [
+            'ALTER TABLE machine_type ADD COLUMN active INTEGER NOT NULL DEFAULT 1',
+            '''CREATE TABLE IF NOT EXISTS machine_type_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at TEXT NOT NULL DEFAULT (datetime('now')),
+                by_user TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL,
+                machine_id INTEGER,
+                before_json TEXT,
+                after_json TEXT)''',
+        ],
+        'down': [
+            'DROP TABLE IF EXISTS machine_type_log',
+            'ALTER TABLE machine_type DROP COLUMN active',
+        ],
+    },
+    {
+        'id': 'M051',
+        'desc': (
+            '2026-10-07 規格書修正單_20261007_機器名稱 第一節(④):「所用工具/機器名稱」改兩個下拉,第一層可切到別段。'
+            '機器只存中文名時分不出它屬於哪一段(8 個中文名跨段重複,例:高单機 Stitching#1 / Assembly#1),'
+            '所以工序列多存【這台機器實際所屬的段】:加欄不刪欄 `model_ie_process.machine_segment`(舊列為 NULL = 沿用舊行為:依本頁那一段)。'
+            '可回退:`down` DROP COLUMN。'),
+        'sql': [
+            'ALTER TABLE model_ie_process ADD COLUMN machine_segment TEXT',
+        ],
+        'down': [
+            'ALTER TABLE model_ie_process DROP COLUMN machine_segment',
+        ],
+    },
+    {
+        'id': 'M052',
+        'desc': (
+            '2026-10-07 規格書修正單_20261007_129取包 條 7:共享資料夾連不上要「寫進系統記錄給 manager / admin 查」。'
+            '現有的各種 log 表都是某一件事專用的,沒有通用的系統記錄 ⇒ 新表 `system_log`(時間 / 等級 / 來源 / 一句話)。'
+            '加表不刪表。可回退:`down` DROP TABLE。'),
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS system_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                level TEXT NOT NULL DEFAULT 'info',
+                source TEXT NOT NULL DEFAULT '',
+                message TEXT NOT NULL DEFAULT '')''',
+        ],
+        'down': [
+            'DROP TABLE IF EXISTS system_log',
+        ],
+    },
+    {
+        'id': 'M053',
+        'desc': (
+            '2026-10-07 規格書修正單_20261007_帳號管理 條 8~11:帳號只停用不刪除;密碼首次登入強制改;帳號操作一律留記錄。'
+            '加欄不刪欄:`sys_users.must_change_password`(1=下次登入必須先改密碼;舊帳號預設 0 = 沿用舊行為)、'
+            '`sys_users.created_by`(誰建的;舊帳號為空)。'
+            '新表 `account_log`:建帳 / 停用 / 啟用 / 重設密碼 / 自己改密碼 各記一筆(誰、何時、對誰、對方角色)。'
+            '可回退:`down` DROP 該表與兩欄。'),
+        'sql': [
+            'ALTER TABLE sys_users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0',
+            "ALTER TABLE sys_users ADD COLUMN created_by TEXT NOT NULL DEFAULT ''",
+            '''CREATE TABLE IF NOT EXISTS account_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                actor TEXT NOT NULL DEFAULT '',
+                actor_role TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL,
+                target TEXT NOT NULL DEFAULT '',
+                target_role TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '')''',
+        ],
+        'down': [
+            'DROP TABLE IF EXISTS account_log',
+            'ALTER TABLE sys_users DROP COLUMN created_by',
+            'ALTER TABLE sys_users DROP COLUMN must_change_password',
+        ],
+    },
+    {
+        'id': 'M054',
+        'desc': (
+            '2026-10-07 規格書修正單_20261007_帳號管理 條 7a、13、驗收 (i):刪除 tongcai / dianno / dacu 三個「不用密碼即可登入」的系統帳號'
+            '(連同程式裡的免密碼登入機制一併移除)。條 8 例外:屬機制缺陷,直接刪除、不走停用;'
+            '安全閘:只刪【locked=1 且沒有任何指派記錄】的那三列(`ie_assignments` 有引用的不刪,留給人處理);'
+            '其餘帳號一個都不動。可回退:`down` 把三列放回去(locked=1,仍然登不進去——程式已拒絕 locked 帳號登入)。'),
+        'sql': [
+            """DELETE FROM sys_users WHERE username IN ('tongcai','dianno','dacu') AND locked=1
+                AND id NOT IN (SELECT user_id FROM ie_assignments WHERE user_id IS NOT NULL)""",
+        ],
+        'down': [
+            """INSERT OR IGNORE INTO sys_users (username, display_name, role, locked) VALUES
+                ('tongcai','同材共裁自動化','read_only',1),('dianno','電腦針車折邊','read_only',1),('dacu','打粗水洗照射','read_only',1)""",
+        ],
+    },
+    {
+        'id': 'M055',
+        'desc': (
+            '2026-10-07 規格書修正單_20261006_agent角色 條 4、5:每筆資料與審核記錄加一欄「來源」(人做的寫帳號名,agent 做的寫 agent);'
+            'agent 每次查詢記一筆(何時 / 誰觸發 / 問什麼 / 讀了哪些資料 / 回答摘要)。'
+            '加欄不刪欄:`ie_review.source`、`model_ie_process.source`(舊列由現有的 reviewed_by / submitted_by / updated_by 回填,不改其他欄);'
+            '用觸發器在寫入時自動填(帳號角色是 agent ⇒ 寫「agent」,否則寫帳號名),所以所有寫入路徑一次到位、不必逐處改碼。'
+            '新表 `agent_query_log`。本階段 agent 不寫任何資料,此欄為將來預留。可回退:`down` 拿掉觸發器、表與兩欄。'),
+        'sql': [
+            "ALTER TABLE ie_review ADD COLUMN source TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE model_ie_process ADD COLUMN source TEXT NOT NULL DEFAULT ''",
+            """UPDATE ie_review SET source = COALESCE(NULLIF(reviewed_by,''),NULLIF(reviewer,''),submitted_by,'')""",
+            """UPDATE model_ie_process SET source = COALESCE(updated_by,'')""",
+            """CREATE TABLE IF NOT EXISTS agent_query_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                triggered_by TEXT NOT NULL DEFAULT '',
+                question TEXT NOT NULL DEFAULT '',
+                data_read TEXT NOT NULL DEFAULT '',
+                answer_summary TEXT NOT NULL DEFAULT '')""",
+            """CREATE TRIGGER IF NOT EXISTS trg_ie_review_source_ins AFTER INSERT ON ie_review
+               BEGIN UPDATE ie_review SET source = CASE WHEN EXISTS(SELECT 1 FROM sys_users u WHERE u.username=COALESCE(NULLIF(NEW.reviewed_by,''),NULLIF(NEW.reviewer,''),NEW.submitted_by,'') AND u.role='agent') THEN 'agent' ELSE COALESCE(NULLIF(NEW.reviewed_by,''),NULLIF(NEW.reviewer,''),NEW.submitted_by,'') END WHERE id = NEW.id; END""",
+            """CREATE TRIGGER IF NOT EXISTS trg_ie_review_source_upd AFTER UPDATE OF status, reviewed_by, reviewer ON ie_review
+               BEGIN UPDATE ie_review SET source = CASE WHEN EXISTS(SELECT 1 FROM sys_users u WHERE u.username=COALESCE(NULLIF(NEW.reviewed_by,''),NULLIF(NEW.reviewer,''),NEW.submitted_by,'') AND u.role='agent') THEN 'agent' ELSE COALESCE(NULLIF(NEW.reviewed_by,''),NULLIF(NEW.reviewer,''),NEW.submitted_by,'') END WHERE id = NEW.id; END""",
+            """CREATE TRIGGER IF NOT EXISTS trg_mip_source_ins AFTER INSERT ON model_ie_process
+               BEGIN UPDATE model_ie_process SET source = CASE WHEN EXISTS(SELECT 1 FROM sys_users u WHERE u.username=COALESCE(NEW.updated_by,'') AND u.role='agent') THEN 'agent' ELSE COALESCE(NEW.updated_by,'') END WHERE id = NEW.id; END""",
+            """CREATE TRIGGER IF NOT EXISTS trg_mip_source_upd AFTER UPDATE OF updated_by ON model_ie_process
+               BEGIN UPDATE model_ie_process SET source = CASE WHEN EXISTS(SELECT 1 FROM sys_users u WHERE u.username=COALESCE(NEW.updated_by,'') AND u.role='agent') THEN 'agent' ELSE COALESCE(NEW.updated_by,'') END WHERE id = NEW.id; END""",
+        ],
+        'down': [
+            'DROP TRIGGER IF EXISTS trg_mip_source_upd',
+            'DROP TRIGGER IF EXISTS trg_mip_source_ins',
+            'DROP TRIGGER IF EXISTS trg_ie_review_source_upd',
+            'DROP TRIGGER IF EXISTS trg_ie_review_source_ins',
+            'DROP TABLE IF EXISTS agent_query_log',
+            'ALTER TABLE model_ie_process DROP COLUMN source',
+            'ALTER TABLE ie_review DROP COLUMN source',
+        ],
+    },
+    {
+        'id': 'M056',
+        'desc': (
+            '2026-10-07 規格 `日誌.md`、`錯誤處理.md`、`資料保存期限.md`:新表 `activity_log`(日誌:時間 / 誰 / 做了什麼 / 對象 / 成功或失敗,保存 90 天自動刪)'
+            '與 `error_log`(「其他錯誤」那一類:畫面只給白話一句 + 錯誤編號,細節寫這裡,用編號查)。加表不刪表;可回退:`down` DROP 兩張表。'),
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS activity_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                category TEXT NOT NULL DEFAULT '',
+                actor TEXT NOT NULL DEFAULT '',
+                actor_role TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL,
+                target TEXT NOT NULL DEFAULT '',
+                result TEXT NOT NULL DEFAULT '成功',
+                detail TEXT NOT NULL DEFAULT '')''',
+            'CREATE INDEX IF NOT EXISTS idx_activity_log_at ON activity_log(at)',
+            '''CREATE TABLE IF NOT EXISTS error_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code TEXT NOT NULL,
+                at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                method TEXT NOT NULL DEFAULT '',
+                path TEXT NOT NULL DEFAULT '',
+                actor TEXT NOT NULL DEFAULT '',
+                detail TEXT NOT NULL DEFAULT '')''',
+        ],
+        'down': [
+            'DROP TABLE IF EXISTS error_log',
+            'DROP TABLE IF EXISTS activity_log',
+        ],
+    },
+    {
+        'id': 'M057',
+        'desc': (
+            '2026-10-08 規格書修正單_20261008_總表頁簽與總結欄位 第六節(導入表):'
+            '`model_art_info`(一列 = 一個 Model + ART:季度/材料類/Category/顏色/中碼數/大底碼/編制人數三組/Labor count;'
+            '不含 EOLR、不屬於任何版本、不受鎖定影響);`summary_import_log`(匯入記錄:誰/何時/檔名/對上幾列/改了哪幾格);'
+            '`summary_import_pending`(上傳後、確認前的預覽暫存)。加表不刪表、不動既有欄;可回退:`down` DROP 三張表。'),
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS model_art_info (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_id INTEGER NOT NULL REFERENCES model(id) ON DELETE CASCADE,
+                art TEXT NOT NULL,
+                season TEXT, material TEXT, category TEXT, color TEXT,
+                mid_size TEXT, outsole_size TEXT,
+                hc_cs REAL, hc_assembly REAL, hc_stf REAL,
+                labor_count TEXT,
+                updated_at TEXT, updated_by TEXT,
+                UNIQUE (model_id, art))''',
+            '''CREATE TABLE IF NOT EXISTS summary_import_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                actor TEXT NOT NULL DEFAULT '',
+                actor_role TEXT NOT NULL DEFAULT '',
+                filename TEXT NOT NULL DEFAULT '',
+                mode TEXT NOT NULL DEFAULT '',
+                total_rows INTEGER NOT NULL DEFAULT 0,
+                matched_rows INTEGER NOT NULL DEFAULT 0,
+                unmatched_rows INTEGER NOT NULL DEFAULT 0,
+                changed_cells INTEGER NOT NULL DEFAULT 0,
+                detail TEXT NOT NULL DEFAULT '')''',
+            '''CREATE TABLE IF NOT EXISTS summary_import_pending (
+                token TEXT PRIMARY KEY,
+                actor TEXT NOT NULL DEFAULT '',
+                filename TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                payload TEXT NOT NULL DEFAULT '')''',
+        ],
+        'down': [
+            'DROP TABLE IF EXISTS summary_import_pending',
+            'DROP TABLE IF EXISTS summary_import_log',
+            'DROP TABLE IF EXISTS model_art_info',
+        ],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────

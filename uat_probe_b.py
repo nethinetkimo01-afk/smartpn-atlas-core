@@ -152,7 +152,7 @@ def main():
                     const ths=[...t.querySelectorAll('thead tr.hdr2 th')];
                     const i=ths.findIndex(th=>th.dataset.col==='standard_time');
                     const td=t.querySelectorAll('tbody tr')[0].querySelectorAll('td')[i];
-                    const p=td.querySelector('input');return p?p.value:td.textContent.trim();}"""))
+                    const p=td.querySelector('input,select');return p?p.value:td.textContent.trim();}"""))
             # ② 切段頁籤（不是重開頁面）
             tab = ed.locator('#tab-stitching')
             print('② 切段頁籤 #tab-stitching 存在=%s' % (tab.count() > 0))
@@ -172,7 +172,7 @@ def main():
                     const ths=[...t.querySelectorAll('thead tr.hdr2 th')];
                     const i=ths.findIndex(th=>th.dataset.col==='standard_time');
                     const td=t.querySelectorAll('tbody tr')[0].querySelectorAll('td')[i];
-                    const p=td.querySelector('input');return p?p.value:td.textContent.trim();}"""))
+                    const p=td.querySelector('input,select');return p?p.value:td.textContent.trim();}"""))
             ed.locator('#btn-save').click(); ed.wait_for_timeout(2500)
             print('④ payload =', (sent[-1][:600] if sent else '（無 /ie_rows 請求）'))
             print('   回應   =', resp[-1] if resp else '（無）')
@@ -184,7 +184,7 @@ def main():
               const ths=[...t.querySelectorAll('thead tr.hdr2 th')];
               const i=ths.findIndex(th=>th.dataset.col==='normal_time');
               const td=t.querySelectorAll('tbody tr')[0].querySelectorAll('td')[i];
-              const p=td.querySelector('input');
+              const p=td.querySelector('input,select');
               return {url:location.href, normal_time:(p?p.value:td.textContent.trim())};}""")
             print('⑤⑥ F5 後讀回 =', json.dumps(back, ensure_ascii=False))
             br.close()

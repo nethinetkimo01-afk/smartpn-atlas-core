@@ -106,3 +106,18 @@ def _build(p):
 def _ack(p):
     # 回覆內容由 poll_orders 組進 STATUS 的待裁欄（中樞每輪 curl 讀 STATUS）
     return True, 'ACK 請求已收到（回覆內容寫進 STATUS 待裁欄）'
+
+
+@action('RUN_STAGE', r'^S\d{1,2}$', '階段連跑：跑到 <階段>_DONE.flag 才停')
+def _run_stage(p):
+    """★階段連跑（Jim 2026-08-11 裁定 A 案）。停止條件只有三個：
+    ① 該階段全綠 → 寫 flag 停 ② 第一個非計畫內異常 → 全停 ③ 需裁的標 BLOCKED、其餘照跑。
+    ★本函式**不代為判斷階段內容** —— 它只驗前置與 flag，實際執行由 session 依配方跑。
+      理由同 RUN_QUEUE：把「這個階段要做什麼」交給公開檔案驅動，
+      等於把判斷權讓給任何能寫該檔的人。
+    """
+    import os
+    flag = os.path.join(DC, '%s_DONE.flag' % p)
+    if os.path.isfile(flag):
+        return True, '%s 已完成（%s 存在）' % (p, os.path.basename(flag))
+    return True, '%s 未完成：無 %s_DONE.flag，需 session 依配方連跑' % (p, p)

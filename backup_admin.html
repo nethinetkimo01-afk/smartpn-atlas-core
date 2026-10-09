@@ -92,22 +92,24 @@
 <!-- ★頁面內對話框元件（絕對路徑，理由見 ie_list.html）。 -->
 <script src="/atlas_dialog.js?v=f077-1"></script>
 <!-- ★C-903 / G-106:畫面層角色渲染(規格 15-6a-2-a);★後端閘才是真的閘。 -->
-<script src="/atlas_roleui.js?v=c903"></script>
+<script src="/atlas_roleui.js?v=c971"></script>
 
 <script>
 const $ = id => document.getElementById(id);
 const mb = n => (n/1048576).toFixed(1) + ' MB';
 function show(el, ok, text){ el.className = 'msg ' + (ok ? 'ok' : 'err'); el.textContent = text; }
+// ★C-982 · 規格 5-10-6:【操作進行中】那一句是暫態句 ⇒ 掛第 7 類登記碼;★字一個都沒改,★只是包一層 span 讓 data-c6/data-c7 落在【直接父層】
+function showBusy(el, text){ el.className = 'msg ok'; el.innerHTML = '<span data-c6="7" data-c7="5-10-6"></span>'; el.firstChild.textContent = text; }
 async function api(path, opt){
   const r = await fetch(path, Object.assign({headers:{'Content-Type':'application/json'}}, opt||{}));
   let j = {}; try { j = await r.json(); } catch(e){ j = {ok:false, error:'HTTP ' + r.status}; }
-  if (!r.ok && !j.error) j.error = 'HTTP ' + r.status;
+  if (!r.ok && !j.error) j.error = 'HTTP ' + r.status;  j._status = r.status;   // C-974 · 43-6-b 二①c:★只有 403 那一趟才換字
   return j;
 }
 
 async function loadStatus(){
   const j = await api('/api/backup/status');
-  if (!j.ok){ $('alert').innerHTML = '<div class="alert red">讀取狀態失敗：' + (j.error||'') + '</div>'; return; }
+  if (!j.ok){ $('alert').innerHTML = '<div class="alert red">' + (j._status === 403 ? '你沒有權限' : '讀取狀態失敗：' + (j.error||'')) + '</div>'; return; }   // C-974 · 43-6-b 四 第 5 處
   const s = j.status;
   // 異地未設定 → 紅字告警（1b 要求）
   $('alert').innerHTML = s.alerts && s.alerts.length
@@ -142,7 +144,7 @@ async function saveSettings(){
 
 async function runBackup(){
   const b = $('btnBackup'); b.disabled = true; b.textContent = '備份中…';
-  show($('runMsg'), true, '正在建立快照並驗證，請稍候…');
+  showBusy($('runMsg'), '正在建立快照並驗證，請稍候…');
   const j = await api('/api/backup/run', {method:'POST'});
   b.disabled = false; b.textContent = '立即備份';
   if (j.ok){
@@ -155,14 +157,24 @@ async function runBackup(){
 }
 
 async function loadList(){
+  // ★C-971 / G-153 / 規格 10_SPEC 15-6a-2-b:【還原這份】打的是 POST /api/backup/restore
+  //   → app.py:1799 _require_admin ⇒ 非 admin 一律【甲 藏】（15-6 逐字：❌ = 畫面上看不到）。
+  // ★角色要問在【畫出來的那一刻】：這一段每次重畫都跑（立即備份完、還原完各會再叫一次），
+  //   而頁尾那一次 AtlasRoleUI.apply() 只在載入時跑一次 —— 只往它的 drop 名單加 selector
+  //   會安靜地無效（掃的時候這些鈕還沒被畫出來，而它不報錯）。15-6a-2-b【四】。
+  // ★門檻統一由 AtlasRoleUI 出（fail-closed：/api/me 讀不到 ⇒ 當成 read_only）。
+  await AtlasRoleUI.load();
+  const 可還原 = AtlasRoleUI.canAdmin();
   const j = await api('/api/backup/list');
   const tb = $('list');
-  if (!j.ok){ tb.innerHTML = '<tr><td colspan="5">讀取失敗：' + (j.error||'') + '</td></tr>'; return; }
+  if (!j.ok){ tb.innerHTML = '<tr><td colspan="5">' + (j._status === 403 ? '你沒有權限' : '讀取失敗：' + (j.error||'')) + '</td></tr>'; return; }   // C-974 · 43-6-b 四 第 7 處
   if (!j.backups.length){ tb.innerHTML = '<tr><td colspan="5">還沒有任何備份。按上面「立即備份」建立第一份。</td></tr>'; return; }
   tb.innerHTML = j.backups.map(b =>
     '<tr><td>' + b.at + '</td><td><code>' + b.name + '</code></td><td>' + mb(b.size) + '</td>' +
     '<td><span class="tag ' + (b.offsite?'y':'n') + '">' + (b.offsite?'有':'無') + '</span></td>' +
-    '<td><button class="dgr" onclick="doRestore(\'' + b.name + '\',\'' + b.at + '\')">還原這份</button></td></tr>').join('');
+    '<td>' + (可還原
+      ? '<button class="dgr" onclick="doRestore(\'' + b.name + '\',\'' + b.at + '\')">還原這份</button>'
+      : '') + '</td></tr>').join('');
 }
 
 async function doRestore(name, at){
@@ -189,7 +201,7 @@ async function doRestore(name, at){
 
 async function loadPeek(){
   const j = await api('/api/backup/peek');
-  if (!j.ok){ $('peek').innerHTML = '<div class="stat"><div class="k">讀取失敗</div><div class="v">' + (j.error||'') + '</div></div>'; return; }
+  if (!j.ok){ $('peek').innerHTML = j._status === 403 ? '<div class="stat"><div class="k">你沒有權限</div></div>' : '<div class="stat"><div class="k">讀取失敗</div><div class="v">' + (j.error||'') + '</div></div>'; return; }   // C-974 · 43-6-b 四 第 6 處
   const items = Object.entries(j.counts).map(([k,v]) => [k, v.toLocaleString()]);
   items.push(['有 actual 的 header', j.actual_headers]);
   $('peek').innerHTML = items.map(([k,v]) =>

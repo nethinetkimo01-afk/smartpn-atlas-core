@@ -92,9 +92,21 @@ def parse_col_meta():
 
 
 def parse_datalist_cols():
-    """哪些欄在畫面上帶 list="..."（datalist 建議清單）或 <select>。"""
+    """哪些欄在畫面上帶 list="..."（datalist 建議清單）或 <select>。
+
+    ★★C-741（2026-08-21，E8／G-32）：連刀與機種**已經是真的 `<select>`** ——
+      畫面改成在 `rowHtml()` 裡把 `opts` 設起來（`ilOptions()`／`mtOptions()`），
+      再由 `srcSelect()` 吐 `<select>`；`extra=' list="'` 與 `<datalist>` 都不再存在。
+    ★∴ 這一支原本的兩條 regex **兩條都會抓到空的** —— 而它不會報錯，
+      只會安靜地說「這個系統一個下拉欄都沒有」（★正是它要防的那種過期表述）。
+    ★兩條路都留著：`list=`（若哪天有欄回頭用 datalist）＋ `opts=`（現行 select）。
+    """
     dl = set(re.findall(r"if\(c==='(\w+)'\)\{[^}]*extra=' list=\"", EDIT_SRC))
-    sel = set(re.findall(r"<select[^>]*data-col=\"(\w+)\"", EDIT_SRC))
+    sel = set()
+    for m in re.finditer(r"if\(c==='(\w+)'(?:\|\|c==='(\w+)')?\)\{[^}]*?opts=\w+Options\(",
+                         EDIT_SRC, re.S):
+        sel.update(g for g in m.groups() if g)
+    sel |= set(re.findall(r"<select[^>]*data-col=\"(\w+)\"", EDIT_SRC))
     return dl, sel
 
 

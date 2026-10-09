@@ -37,7 +37,6 @@ input:focus{border-color:#1a2744}
   </form>
 </div>
 <script>
-const UNIT_USERS = new Set(['tongcai','dianno','dacu']);
 
 async function doLogin(e) {
   e.preventDefault();
@@ -58,8 +57,8 @@ async function doLogin(e) {
       // Route based on role
       const role = d.user.role;
       const uname = d.user.username;
-      if (UNIT_USERS.has(uname)) {
-        window.location.href = '/allocation';
+      if (d.must_change_password) {
+        window.location.href = '/change-password';      // 帳號管理條 9:首次登入(或被重設)強制先改密碼
       } else {
         // Task S：登入後預設進最外層主頁簽外框（預設 IE表）
         window.location.href = '/app#ie';

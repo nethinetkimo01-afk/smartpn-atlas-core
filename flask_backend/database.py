@@ -352,15 +352,7 @@ def init_db():
             created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
             updated_at   TEXT    NOT NULL DEFAULT (datetime('now'))
         )''')
-        # Seed fixed external unit accounts (no password = locked, login not needed via UI)
-        ts = now_iso()
-        conn.executemany(
-            '''INSERT OR IGNORE INTO sys_users (username, display_name, role, locked, created_at, updated_at)
-               VALUES (?,?,?,1,?,?)''',
-            [('tongcai','同材共裁自動化','read_only',ts,ts),
-             ('dianno', '電腦針車折邊',  'read_only',ts,ts),
-             ('dacu',   '打粗水洗照射',  'read_only',ts,ts)]
-        )
+        # ★2026-10-07(帳號管理條 7a):不再種「不用密碼的單位帳號」(tongcai / dianno / dacu)。
         conn.commit()
     # Migration (Task T): sys_users.permissions — 功能權限矩陣（JSON array of unit keys）。
     # NULL = 舊帳號（依角色預設，遷移零變化）; 非 NULL = admin 明確設定的矩陣（權威）。
@@ -444,9 +436,35 @@ def init_db():
 
 # ── User management ──────────────────────────────────────────────────────────
 
-def _hash_pw(pw: str) -> str:
+def _legacy_hash(pw: str) -> str:
+    """舊格式(無鹽 sha256)。只用來【驗證】舊帳號的舊密碼;驗證成功當下就換成加鹽的新格式。"""
     import hashlib
     return hashlib.sha256(pw.encode()).hexdigest()
+
+
+_PBKDF2_ITERS = 200000
+
+
+def _hash_pw(pw: str) -> str:
+    """★規格書修正單_20261007_帳號管理 條 9:密碼不得以明文存放 ⇒ 加鹽 PBKDF2-SHA256(每個密碼各自一把隨機鹽)。
+    格式 `pbkdf2$次數$鹽(hex)$雜湊(hex)`;任何人(含 admin)都只能重設、不可能讀回。"""
+    import hashlib, os as _os
+    salt = _os.urandom(16)
+    h = hashlib.pbkdf2_hmac('sha256', pw.encode('utf-8'), salt, _PBKDF2_ITERS)
+    return 'pbkdf2$%d$%s$%s' % (_PBKDF2_ITERS, salt.hex(), h.hex())
+
+
+def _check_pw(pw: str, stored: str) -> bool:
+    import hashlib, hmac
+    stored = stored or ''
+    if stored.startswith('pbkdf2$'):
+        try:
+            _, n, salt, h = stored.split('$')
+            got = hashlib.pbkdf2_hmac('sha256', pw.encode('utf-8'), bytes.fromhex(salt), int(n))
+            return hmac.compare_digest(got.hex(), h)
+        except Exception:
+            return False
+    return hmac.compare_digest(_legacy_hash(pw), stored)
 
 # ── Task T：功能權限矩陣 ───────────────────────────────────────────────────────
 # 單元（unit）＝可細分授權的功能。admin 不受矩陣限（永遠全部）。
@@ -513,7 +531,7 @@ def list_users():
 def create_user(username, display_name, role, password, active=1):
     if not username or not display_name or not password:
         return {'ok': False, 'error': '帳號、名稱、密碼不能空白'}
-    if role not in ('admin','manager','data_entry','read_only'):
+    if role not in ('admin','manager','data_entry','read_only','agent'):
         return {'ok': False, 'error': '角色無效'}
     conn = get_conn()
     try:
@@ -585,11 +603,28 @@ def verify_login(username, password):
     if not row or not row['active']:
         return None
     if row['locked']:
-        # locked accounts (tongcai/dianno/dacu) — no password required
-        return {k: row[k] for k in ('id','username','display_name','role','active','locked')}
-    if _hash_pw(password) != row['password_hash']:
+        # ★帳號管理條 13:沒有任何「不用密碼就能登入」的例外。locked(系統帳號)一律拒絕登入。
         return None
-    return {k: row[k] for k in ('id','username','display_name','role','active','locked')}
+    if not _check_pw(password, row['password_hash']):
+        return None
+    # 舊格式密碼驗證成功 ⇒ 順手換成加鹽的新格式(不改變密碼本身)
+    if not str(row['password_hash']).startswith('pbkdf2$'):
+        try:
+            c2 = get_conn()
+            c2.execute('UPDATE sys_users SET password_hash=? WHERE id=?', (_hash_pw(password), row['id']))
+            c2.commit()
+            c2.close()
+        except Exception:
+            pass
+    out = {k: row[k] for k in ('id','username','display_name','role','active','locked')}
+    try:
+        c3 = get_conn()
+        r3 = c3.execute('SELECT must_change_password FROM sys_users WHERE id=?', (row['id'],)).fetchone()
+        c3.close()
+        out['must_change_password'] = int(r3[0]) if r3 else 0
+    except Exception:
+        out['must_change_password'] = 0     # 舊庫(還沒跑 M053)沒有這一欄
+    return out
 
 def get_user_by_id(uid):
     conn = get_conn()
@@ -598,6 +633,396 @@ def get_user_by_id(uid):
     ).fetchone()
     conn.close()
     return dict(row) if row else None
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 帳號管理(規格書修正單_20261007_帳號管理)
+#   · admin 只建/停用 manager 與 agent;manager 只建/停用 editor(data_entry) 與 viewer(read_only)
+#   · 任何人不得建立同級或更高;admin 角色不由畫面產生
+#   · 帳號只停用不刪除(過去的送審/核准/編輯記錄存的是帳號名,照原樣保留)
+#   · 密碼首次登入強制改;加鹽雜湊;上層只能重設、看不到
+#   · 建帳/停用/啟用/重設/自己改密碼 一律寫 account_log
+# ═══════════════════════════════════════════════════════════════════════════
+ACCOUNT_MANAGES = {'admin': ('manager', 'agent'), 'manager': ('data_entry', 'read_only')}
+ROLE_ZH = {'admin': '管理員', 'manager': '主管', 'data_entry': '編輯員', 'read_only': '唯讀', 'agent': 'agent'}
+PW_BLOCKLIST = {'sim2026', 'password', '12345678', '123456789', 'admin1234', 'abcd1234', 'abcd.1234'}      # abcd.1234 = 129 安裝時 admin 的初始密碼(Jim 2026-10-08 裁);改完就不能再設回去
+
+
+def can_manage_role(actor_role, target_role):
+    return target_role in ACCOUNT_MANAGES.get(actor_role, ())
+
+
+def pw_problem(pw, username=''):
+    """密碼不合格就回一句原因,合格回 None。"""
+    pw = pw or ''
+    if len(pw) < 8:
+        return '密碼至少 8 個字元'
+    if pw.lower() in PW_BLOCKLIST or pw.lower() == (username or '').lower():
+        return '這個密碼太好猜,請換一個'
+    return None
+
+
+_ACCT_ZH = {'create': '建帳號', 'disable': '停用帳號', 'enable': '啟用帳號', 'reset_password': '重設密碼',
+            'change_own_password': '自己改密碼', 'rename': '改顯示名稱', 'admin_password_emergency_reset': 'admin 密碼緊急重設'}
+
+
+def log_account(actor, actor_role, action, target, target_role, note='', conn=None):
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        c.execute('INSERT INTO account_log(actor,actor_role,action,target,target_role,note) VALUES(?,?,?,?,?,?)',
+                  (actor or '', actor_role or '', action, target or '', target_role or '', note or ''))
+        # ★日誌規格:建/改帳號一律也記進日誌(帳號操作記錄本身永久;日誌那份受 90 天限制)
+        log_activity('account', actor, actor_role, _ACCT_ZH.get(action, action), target, True, note or '', conn=c)
+        if own:
+            c.commit()
+    finally:
+        if own:
+            c.close()
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 日誌(規格 `日誌.md`)· 保存 90 天(`資料保存期限.md`)· 錯誤編號(`錯誤處理.md`)
+# ═══════════════════════════════════════════════════════════════════════════
+ACTIVITY_KEEP_DAYS = 90
+_LAST_PURGE = {'day': None}
+
+
+def log_activity(category, actor, actor_role, action, target='', ok=True, detail='', conn=None):
+    """寫一筆日誌:時間(自動)/ 誰 / 做了什麼 / 對象 / 成功或失敗。寫不進去也不得拖垮呼叫端。"""
+    own = conn is None
+    try:
+        c = conn or get_conn()
+        try:
+            c.execute('INSERT INTO activity_log(category,actor,actor_role,action,target,result,detail) VALUES(?,?,?,?,?,?,?)',
+                      (category or '', actor or '', actor_role or '', action, str(target or '')[:200],
+                       '成功' if ok else '失敗', str(detail or '')[:300]))
+            if own:
+                c.commit()
+        finally:
+            if own:
+                c.close()
+        _maybe_purge_activity()
+    except Exception:
+        pass
+
+
+def purge_activity_log(days=ACTIVITY_KEEP_DAYS, now=None):
+    """日誌 90 天自動刪(只動 activity_log 與 error_log;審核記錄、帳號操作記錄、帳號一筆都不碰)。回刪了幾筆。"""
+    from datetime import datetime as _d, timedelta as _td
+    cutoff = ((now or _d.now()) - _td(days=days)).strftime('%Y-%m-%d %H:%M:%S')
+    c = get_conn()
+    try:
+        n1 = c.execute('DELETE FROM activity_log WHERE at < ?', (cutoff,)).rowcount
+        n2 = c.execute('DELETE FROM error_log WHERE at < ?', (cutoff,)).rowcount
+        c.commit()
+        return n1 + n2
+    finally:
+        c.close()
+
+
+def _maybe_purge_activity():
+    """每天第一次有人寫日誌時順手清一次(不需要排程)。"""
+    from datetime import date as _dt
+    t = _dt.today()
+    if _LAST_PURGE['day'] == t:
+        return
+    _LAST_PURGE['day'] = t
+    try:
+        purge_activity_log()
+    except Exception:
+        pass
+
+
+def activity_log_list(actor_role, actor_name, limit=500):
+    """admin 看全部;manager 只看自己權責內(自己做的 + editor/viewer 做的 + 系統事件);其他角色不給。"""
+    c = get_conn()
+    try:
+        rows = [dict(r) for r in c.execute(
+            'SELECT id,at,category,actor,actor_role,action,target,result,detail FROM activity_log ORDER BY id DESC LIMIT ?', (int(limit) * 4,))]
+    finally:
+        c.close()
+    if actor_role == 'admin':
+        return rows[:int(limit)]
+    if actor_role != 'manager':
+        return []
+    # manager = 自己做的 + editor/viewer 做的 + 系統事件(備份、更新、錯誤);看不到 admin / agent 做的、也看不到「(未登入)」的失敗登入
+    out = [r for r in rows if r['actor'] == actor_name
+           or r['actor_role'] in ('data_entry', 'read_only', 'system')
+           or r['category'] in ('backup', 'update', 'error')]
+    return out[:int(limit)]
+
+
+def new_error_code(method, path, actor, detail):
+    """「其他錯誤」:給畫面一組編號 E-YYYYMMDD-NNNN,細節寫 error_log(用編號查)。"""
+    from datetime import datetime as _d
+    day = _d.now().strftime('%Y%m%d')
+    try:
+        c = get_conn()
+        try:
+            n = c.execute("SELECT COUNT(*) FROM error_log WHERE code LIKE ?", ('E-' + day + '-%',)).fetchone()[0] + 1
+            code = 'E-%s-%04d' % (day, n)
+            c.execute('INSERT INTO error_log(code,method,path,actor,detail) VALUES(?,?,?,?,?)',
+                      (code, method or '', (path or '')[:200], actor or '', (detail or '')[:4000]))
+            c.commit()
+        finally:
+            c.close()
+        log_activity('error', actor or '(未登入)', '', '系統錯誤', code, False, (path or '')[:120])
+        return code
+    except Exception:
+        return 'E-%s-0000' % day
+
+
+def model_key_of(model_id):
+    try:
+        c = get_conn()
+        try:
+            r = c.execute('SELECT model_key FROM model WHERE id=?', (model_id,)).fetchone()
+        finally:
+            c.close()
+        return r[0] if r else None
+    except Exception:
+        return None
+
+
+def display_name_of(username):
+    try:
+        c = get_conn()
+        try:
+            r = c.execute('SELECT display_name FROM sys_users WHERE username=?', (username,)).fetchone()
+        finally:
+            c.close()
+        return (r[0] or username) if r else username
+    except Exception:
+        return username
+
+
+def _acct_actor(conn, actor_id):
+    r = conn.execute('SELECT id,username,role FROM sys_users WHERE id=? AND active=1', (actor_id,)).fetchone()
+    return dict(r) if r else None
+
+
+def account_create(actor_id, username, display_name, role, password):
+    import re as _re
+    conn = get_conn()
+    try:
+        me = _acct_actor(conn, actor_id)
+        if not me:
+            return {'ok': False, 'error': '請先登入', 'code': 401}
+        if not can_manage_role(me['role'], role):
+            if role == 'admin':
+                why = '管理員帳號由安裝程序建立,畫面上不能新增'
+            elif role == 'agent':
+                why = 'agent 帳號只有管理員能建立'
+            elif me['role'] in ACCOUNT_MANAGES:
+                why = '你的角色不能建立這種帳號(不得建立同級或更高,也不得跨級)'
+            else:
+                why = '你的角色沒有建立帳號的權限'
+            return {'ok': False, 'error': why, 'code': 403}
+        username = (username or '').strip().lower()
+        display_name = (display_name or '').strip()
+        if not _re.match(r'^[a-z0-9_.\-]{3,32}$', username):
+            return {'ok': False, 'error': '帳號只能用英文小寫、數字、. _ -,3 到 32 個字', 'code': 400}
+        if not display_name:
+            return {'ok': False, 'error': '顯示名稱不能空白', 'code': 400}
+        bad = pw_problem(password, username)
+        if bad:
+            return {'ok': False, 'error': bad, 'code': 400}
+        if conn.execute('SELECT 1 FROM sys_users WHERE username=?', (username,)).fetchone():
+            return {'ok': False, 'error': '這個帳號名稱已經有人用了(同一個人只有一個帳號,離職只能停用,不得轉交)', 'code': 409}
+        conn.execute('INSERT INTO sys_users (username, display_name, role, password_hash, active, must_change_password, created_by, updated_at)'
+                     " VALUES (?,?,?,?,1,1,?,datetime('now'))",
+                     (username, display_name, role, _hash_pw(password), me['username']))
+        log_account(me['username'], me['role'], 'create', username, role, '建立;首次登入須改密碼', conn)
+        conn.commit()
+        return {'ok': True}
+    finally:
+        conn.close()
+
+
+def _acct_target(conn, me, uid):
+    t = conn.execute('SELECT id,username,role,active,locked FROM sys_users WHERE id=?', (uid,)).fetchone()
+    if not t:
+        return None, {'ok': False, 'error': '帳號不存在', 'code': 404}
+    t = dict(t)
+    if t['locked'] or not can_manage_role(me['role'], t['role']) or t['id'] == me['id']:
+        return None, {'ok': False, 'error': '你沒有權限管理這個帳號', 'code': 403}
+    return t, None
+
+
+def account_set_active(actor_id, uid, active):
+    conn = get_conn()
+    try:
+        me = _acct_actor(conn, actor_id)
+        if not me:
+            return {'ok': False, 'error': '請先登入', 'code': 401}
+        t, err = _acct_target(conn, me, uid)
+        if err:
+            return err
+        conn.execute("UPDATE sys_users SET active=?, updated_at=datetime('now') WHERE id=?", (1 if active else 0, uid))
+        log_account(me['username'], me['role'], 'enable' if active else 'disable', t['username'], t['role'],
+                    '啟用' if active else '停用(不刪除;他過去的記錄照原樣保留)', conn)
+        conn.commit()
+        return {'ok': True}
+    finally:
+        conn.close()
+
+
+def account_reset_password(actor_id, uid, new_pw):
+    conn = get_conn()
+    try:
+        me = _acct_actor(conn, actor_id)
+        if not me:
+            return {'ok': False, 'error': '請先登入', 'code': 401}
+        t, err = _acct_target(conn, me, uid)
+        if err:
+            return err
+        bad = pw_problem(new_pw, t['username'])
+        if bad:
+            return {'ok': False, 'error': bad, 'code': 400}
+        conn.execute("UPDATE sys_users SET password_hash=?, must_change_password=1, updated_at=datetime('now') WHERE id=?",
+                     (_hash_pw(new_pw), uid))
+        log_account(me['username'], me['role'], 'reset_password', t['username'], t['role'], '重設密碼;對方下次登入須再改', conn)
+        conn.commit()
+        return {'ok': True}
+    finally:
+        conn.close()
+
+
+def account_rename(actor_id, uid, display_name):
+    display_name = (display_name or '').strip()
+    if not display_name:
+        return {'ok': False, 'error': '顯示名稱不能空白', 'code': 400}
+    conn = get_conn()
+    try:
+        me = _acct_actor(conn, actor_id)
+        if not me:
+            return {'ok': False, 'error': '請先登入', 'code': 401}
+        t, err = _acct_target(conn, me, uid)
+        if err:
+            return err
+        conn.execute("UPDATE sys_users SET display_name=?, updated_at=datetime('now') WHERE id=?", (display_name, uid))
+        log_account(me['username'], me['role'], 'rename', t['username'], t['role'], '改顯示名稱', conn)
+        conn.commit()
+        return {'ok': True}
+    finally:
+        conn.close()
+
+
+def change_own_password(uid, old_pw, new_pw):
+    conn = get_conn()
+    try:
+        row = conn.execute('SELECT id,username,role,password_hash,locked,active FROM sys_users WHERE id=?', (uid,)).fetchone()
+        if not row or not row['active'] or row['locked']:
+            return {'ok': False, 'error': '這個帳號不能改密碼', 'code': 403}
+        if not _check_pw(old_pw or '', row['password_hash']):
+            return {'ok': False, 'error': '目前的密碼不對', 'code': 400}
+        bad = pw_problem(new_pw, row['username'])
+        if bad:
+            return {'ok': False, 'error': bad, 'code': 400}
+        if _check_pw(new_pw, row['password_hash']):
+            return {'ok': False, 'error': '新密碼不能和目前的一樣', 'code': 400}
+        conn.execute("UPDATE sys_users SET password_hash=?, must_change_password=0, updated_at=datetime('now') WHERE id=?",
+                     (_hash_pw(new_pw), uid))
+        log_account(row['username'], row['role'], 'change_own_password', row['username'], row['role'], '自己改密碼', conn)
+        conn.commit()
+        return {'ok': True}
+    finally:
+        conn.close()
+
+
+def list_users_for(actor_role):
+    """帳號清單:admin 看全部;manager 只看自己權責內的(編輯員、唯讀)。不含密碼(連雜湊都不回)。"""
+    rows = list_users()
+    for r in rows:
+        r.pop('password_hash', None)
+    if actor_role == 'admin':
+        scope = rows
+    else:
+        scope = [r for r in rows if r['role'] in ACCOUNT_MANAGES.get(actor_role, ())]
+    conn = get_conn()
+    try:
+        ex = {r['id']: (r['must_change_password'], r['created_by']) for r in conn.execute(
+            'SELECT id, must_change_password, created_by FROM sys_users')}
+    finally:
+        conn.close()
+    for r in scope:
+        r['must_change_password'], r['created_by'] = ex.get(r['id'], (0, ''))
+        r['can_manage'] = can_manage_role(actor_role, r['role']) and not r['locked']
+    return scope
+
+
+def account_log_list(actor_role, limit=300):
+    conn = get_conn()
+    try:
+        rows = [dict(r) for r in conn.execute('SELECT id,at,actor,actor_role,action,target,target_role,note FROM account_log ORDER BY id DESC LIMIT ?', (int(limit),))]
+    finally:
+        conn.close()
+    if actor_role == 'admin':
+        return rows
+    scope = ACCOUNT_MANAGES.get(actor_role, ())
+    return [r for r in rows if r['target_role'] in scope]
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# agent 查詢(規格書修正單_20261006_agent角色;雛形:不接 API、不產生任何外部呼叫、不寫任何原始資料)
+#   · 只讀:用 list_ie_models()(IE 總表,只認通過版)現算,結果只顯示、不寫回
+#   · 每次查詢記一筆 agent_query_log:何時 / 誰觸發 / 問什麼 / 讀了哪些資料 / 回答摘要
+#   · 呈現只有「文字」一種樣式(規格 條 10)
+# ═══════════════════════════════════════════════════════════════════════════
+def agent_answer(question):
+    q = (question or '').strip().lower()
+    L = list_ie_models()['models']
+    hit = [b for b in L if q and (b['model_key'].lower() in q or (b['shoe'] or '').lower() in q
+                                  or any(a.lower() in q for a in (b['arts'] or [])))]
+    def fmt(v):
+        return '—' if v is None else ('%.2f' % v)
+    if hit:
+        lines, read = [], ['IE 總表(通過版數字)']
+        for b in hit:
+            read.append('Model ' + b['model_key'])
+            for r in b['rows']:
+                lines.append('%s(%s)ART %s EOLR %s:裁斷 %s／針車 %s／成型 %s(實際人數加總,只認通過版)' % (
+                    b['model_key'], b['shoe'] or '', '、'.join(b['arts'] or []) or '—', r['eolr'] if r['eolr'] is not None else '—',
+                    fmt(r['cutting']), fmt(r['stitching']), fmt(r['assembly'])))
+        return {'text': '\n'.join(lines), 'style': 'text', 'data_read': read}
+    n = len(L)
+    n_ver = sum(1 for b in L if b['eolrs'])
+    return {'text': '目前 IE 總表有 %d 個 Model,其中 %d 個有版本。要查哪個 Model、鞋名或 ART 的人力,請直接在問題裡寫出名字。(雛形:只做固定的本機查詢,不接 API)' % (n, n_ver),
+            'style': 'text', 'data_read': ['IE 總表(通過版數字)']}
+
+
+def agent_query_log_add(triggered_by, question, data_read, summary):
+    conn = get_conn()
+    try:
+        conn.execute('INSERT INTO agent_query_log(triggered_by,question,data_read,answer_summary) VALUES(?,?,?,?)',
+                     (triggered_by or '', (question or '')[:500], '、'.join(data_read or [])[:500], (summary or '')[:300]))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def agent_query_log_list(limit=200):
+    conn = get_conn()
+    try:
+        return [dict(r) for r in conn.execute('SELECT id,at,triggered_by,question,data_read,answer_summary FROM agent_query_log ORDER BY id DESC LIMIT ?', (int(limit),))]
+    finally:
+        conn.close()
+
+
+def _minutes_ago(ts):
+    """資料庫時間戳(UTC 或本地,都是 datetime('now') 系)距現在幾分鐘;解析不了就當 0。"""
+    from datetime import datetime as _d
+    try:
+        t = _d.strptime(str(ts)[:19], '%Y-%m-%d %H:%M:%S')
+    except Exception:
+        return 0
+    now_utc = _d.utcnow()
+    now_loc = _d.now()
+    # model_ie_process.updated_at 用 datetime('now')(UTC);取兩種解讀中不為負的那個較小者
+    cands = [(now_utc - t).total_seconds() / 60.0, (now_loc - t).total_seconds() / 60.0]
+    cands = [c for c in cands if c >= -1]
+    return int(max(0, min(cands))) if cands else 0
+
 
 # ── IE Assignments ───────────────────────────────────────────────────────────
 
@@ -660,7 +1085,7 @@ def get_header_id_by_group(group_id):
 # ── IE Review Workflow ───────────────────────────────────────────────────────
 
 def submit_ie_review(header_id, stage_id, submitted_by, stage_name=None,
-                     model_stage_id=None):
+                     model_stage_id=None, art=None, eolr=None):
     """編輯員送審：把該鞋型的指定版本送審 → 建 ie_review status=pending。
     同鞋型已有 pending → 擋（一次一筆）。送審審核與鎖定版(is_approved)無關、不動它。
 
@@ -685,12 +1110,27 @@ def submit_ie_review(header_id, stage_id, submitted_by, stage_name=None,
         # ★★C-643(M045):★`model_stage_id` ＝【Model 路那一版的 id】—— ★另一欄,
         #   ★不與 `stage_id`(header 路 `ie_stage` 的 id)共用(★理由見 M045 的 desc:
         #   同一欄兩種 id ＋ 外鍵指的是別張表 ＋ 名字不是鍵(有兩版都叫「初版」))。
-        rid = conn.execute(
-            "INSERT INTO ie_review (header_id, stage_id, stage_name, status, submitted_by,"
-            " submitted_at, model_stage_id) "
-            "VALUES (?,?,?,'pending',?,datetime('now'),?)",
-            (header_id, stage_id, sname, submitted_by, model_stage_id)
-        ).lastrowid
+        # ★★C-1296(規格 **51-2c**):★送審那一筆記 `art`。
+        #   ★`art=None`(★預設)⇒ ★SQL 與 `M047` 之前★逐字相同 —— ★呼叫端
+        #   還沒有人傳 `art`(★入口怎麼取得 `ART` ★規格缺,★已寫 `02_OUT` 要中樞裁)
+        #   ⇒ ★★不半套:★沒給就★不寫那一欄,★不自己猜一個 `art` 填進帳裡。
+        if art is None:
+            rid = conn.execute(
+                "INSERT INTO ie_review (header_id, stage_id, stage_name, status, submitted_by,"
+                " submitted_at, model_stage_id) "
+                "VALUES (?,?,?,'pending',?,datetime('now'),?)",
+                (header_id, stage_id, sname, submitted_by, model_stage_id)
+            ).lastrowid
+        else:
+            rid = conn.execute(
+                "INSERT INTO ie_review (header_id, stage_id, stage_name, status, submitted_by,"
+                " submitted_at, model_stage_id, art) "
+                "VALUES (?,?,?,'pending',?,datetime('now'),?,?)",
+                (header_id, stage_id, sname, submitted_by, model_stage_id, art)
+            ).lastrowid
+        if eolr is not None:
+            # ★M049:送審記【哪個 EOLR】—— 核准時只鎖這一個
+            conn.execute('UPDATE ie_review SET eolr=? WHERE id=?', (int(eolr), rid))
         conn.commit()
         return {'ok': True, 'review_id': rid}
     except Exception as e:
@@ -722,10 +1162,18 @@ def get_reviews(header_id=None, status=None):
     附 model_name + first art 供顯示。LEFT JOIN 讓孤兒記錄仍查得到。"""
     conn = get_conn()
     try:
-        q = '''SELECT r.id, r.header_id, r.stage_id, r.stage_name, r.status,
+        q = '''SELECT r.id, r.header_id, r.stage_id, r.model_stage_id, r.stage_name, r.status,
                       r.submitted_by, r.submitted_at, r.reviewed_by, r.reviewed_at, r.reject_reason,
-                      h.model_name,
-                      (SELECT art FROM ob_articles WHERE header_id=r.header_id ORDER BY id LIMIT 1) AS art
+                      r.source,
+                      h.model_name, r.art AS art_rec,
+                      (SELECT art FROM ob_articles WHERE header_id=r.header_id ORDER BY id LIMIT 1) AS art,
+                      -- ★★C-1233(規格 10_SPEC 8-4-24):★多回【Model】那一欄(model_key)。
+                      --   ★上面 h.model_name 是【鞋名】(= model.display_name),不是 Model;
+                      --   ★8-4-24 要的三個查詢鍵與 5-2 列表頁那三欄逐字同名:鞋名 / Model / ART。
+                      --   ★取法與上面那一欄 art 完全對稱(同一張 ob_articles、同一個 ORDER BY id LIMIT 1),
+                      --   ★不另發明第二種對應法。LEFT JOIN 的精神照舊:掛不到 model 就回 NULL,不濾掉那一列。
+                      (SELECT m.model_key FROM ob_articles a JOIN model m ON a.model_id=m.id
+                        WHERE a.header_id=r.header_id ORDER BY a.id LIMIT 1) AS model_key
                FROM ie_review r LEFT JOIN ob_header h ON r.header_id=h.id
                WHERE 1=1'''
         params = []
@@ -736,14 +1184,60 @@ def get_reviews(header_id=None, status=None):
         out = [dict(r) for r in rows]
         # ★★C-631:★同一版再送審再通過的那幾筆,要把【逐格差異】一起帶回去
         #   —— ★畫面不另外打一支 API:★一列記錄與它的差異是同一件事,分兩次拿會對不齊。
+        # ★2a:審核記錄上標「ART 組成已變更」—— 這筆記的 ART 組成 ≠ 該 Model 現在掛的全部 ART
+        for r in out:
+            r['art_changed'] = False
+            try:
+                if r.get('art_rec'):
+                    _m = conn.execute('SELECT DISTINCT model_id FROM ob_articles WHERE header_id=? '
+                                      'AND model_id IS NOT NULL', (r['header_id'],)).fetchone()
+                    if _m and r['art_rec'] != model_art_key(conn, _m[0]):
+                        r['art_changed'] = True
+                    r['art'] = r['art_rec'].replace(',', '、')
+            except Exception:
+                pass
         dmap = review_cell_diffs([r['id'] for r in out], conn=conn)
         for r in out:
             r['cell_diffs'] = dmap.get(r['id'], [])
+        # ★★C-985（G-162 · 規格 `10_SPEC` 8-4-8-b-1 條 1／4／5）：
+        #   ★【審核記錄】上【已通過】那一列★畫綠 ⟺ ★那一版★**現在**還是這個 Model 的通過版。
+        #   ★權威★只有一份 = 通過帳 `model_ie_stage_approved`（★與下拉綠字、與 `8-2-b-1` 條 1
+        #     ★同一份）—— ★這裡★不另外算一份，★口徑逐字沿用 `model_stage_approved_any_at()`。
+        #   ★`approval_void` = True ★只表示【★這一列記的「通過」現在已經不算數了】——
+        #     ★★它★不改帳：`ie_review` ★一列都沒動（★條 3），★畫面上那四欄的字也照舊。
+        #   ★★非 `approved` 的列★恆 False（★條 4：★前端只翻譯，★不再判一次）。
+        #   ★★header 路（`model_stage_id` 空／掛不到 Model）★恆 False（★條 5 的盲區，
+        #     ★那一路沒有通過帳，而【反審核】對它本來就不成立）。
+        hmap = {}
+        for hr in conn.execute('SELECT header_id, model_id FROM ob_articles'
+                               ' WHERE model_id IS NOT NULL'):
+            hmap.setdefault(hr[0], hr[1])
+        for r in out:
+            void = False
+            if r.get('status') == 'approved' and r.get('model_stage_id') is not None:
+                mid = hmap.get(r['header_id'])
+                if mid is not None:
+                    void = model_stage_approved_any_at(
+                        mid, r['model_stage_id'], conn=conn) is None
+            r['approval_void'] = void
+        # ★★C-1298(規格 **51-4** 驗收③):★【原版本 → 新版本】那一格的料。
+        #   ★★另一趟查,★不塞進上面那一句主 SELECT:★主 SELECT 一旦缺欄
+        #     ★**整頁 500**(★M048 之前的庫),★而這兩欄只影響一格 ⇒
+        #     ★缺欄時★一律 None(★畫面印【—】),★審核記錄照樣開得起來。
+        try:
+            _lmap = {x[0]: (x[1], x[2]) for x in conn.execute(
+                'SELECT id, lock_prev_stage_id, lock_prev_stage_name FROM ie_review')}
+        except Exception:
+            _lmap = {}
+        for r in out:
+            _lp = _lmap.get(r['id'])
+            r['lock_prev_stage_id'] = _lp[0] if _lp else None
+            r['lock_prev_stage_name'] = _lp[1] if _lp else None
         return out
     finally:
         conn.close()
 
-def approve_review(review_id, reviewer):
+def approve_review(review_id, reviewer, confirm=None, confirm_other=None):
     """經理確認通過：status→approved。只有 pending 可審（防重複審核）。
 
     ★★C-647(修 K-6,2026-08-18 實得):★★系統裡曾經有【兩個「通過」入口】做不同的事。
@@ -765,6 +1259,24 @@ def approve_review(review_id, reviewer):
       ★★為什麼是【每一版都設】而不是挑一版:★`unapprove_review()` 走的
       `unlock_model(eolr=None)` 是★把這個 Model ★所有 EOLR 的通過版一起收回
       ⇒ ★通過那一邊只設一版的話,兩邊不對稱(收得回、設不滿)。
+
+    ★★C-1298(規格 `M1_IE\10_SPEC` **51-3**/**51-4**,`C-1292` 已變動):
+      ★★`confirm` 這一個參數 = ★51-3 那道【先跳提示】——
+      ★【同一行】的口徑★照 **51-2d** 逐字 = `Model` + `ART` + `EOLR`
+        (★`ART` 取★這一筆送審記錄上的 `art`(M047);★沒有 ⇒ 空字串,
+         ★★與 `lock_model()`/`model_stage_approve()` 的預設★同一鍵 ⇒ ★對得上)。
+      ★★`confirm` 不給★而那一行★已有鎖定版 ⇒ ★★**什麼都不動**,★回
+        `need_lock_confirm` ——★★回應裡★不帶那一句中文:★C-832(D-42)已裁過
+        同一題【同一句話兩份權威表述,第二份必然先過期】⇒ ★那一句★只在
+        `review_queue.html` 一份(★51-3 的字串★逐字在那裡)。
+      ★★`confirm` 給了 ⇒ ★★**不另造一條「換鎖定版」的路**:既有
+        `model_stage_approve()` 那一句 `ON CONFLICT(model_id,art,eolr) DO UPDATE`
+        ★本身就是【★原鎖定版解除 ＋ 這一筆成為鎖定版】★同一個交易
+        (★它的註解逐字:「設新的自動把舊的換掉,不是先跑一句 DELETE 再 INSERT」)
+        ⇒ ★51-4 缺的★只有【帳】:★把【原版本】記進 `ie_review` 那一列。
+      ★★【否】那一半(**51-5**)★不在這一支:★它逐字是【照一般駁回流程】
+        ⇒ ★走既有 `reject_review()`(★原因必填那道閘★一個字不改),
+        ★預設那一句由畫面帶進來(★`manager` 改得動)。
     """
     conn = get_conn()
     try:
@@ -789,19 +1301,124 @@ def approve_review(review_id, reviewer):
             conn.commit()
             return {'ok': True}
         eolrs = model_eolr_versions(conn).get(int(model_id), [])
+        # ★★M049(修正單 ⑤⑥):送審那一筆有記 EOLR ⇒ 只審/鎖【那一個 EOLR】,
+        #   提示也只看那一個(60 鎖定後 120 送審核准不跳提示);舊列(NULL)沿用舊行為。
+        try:
+            _re = conn.execute('SELECT eolr FROM ie_review WHERE id=?', (review_id,)).fetchone()
+            if _re and _re[0] is not None:
+                eolrs = [int(_re[0])]
+        except Exception:
+            pass
+        # ★★C-1298(規格 **51-3**;判斷單位照 **51-2d** = Model + ART + EOLR):
+        #   ★★這一行★已有鎖定版嗎 —— ★權威只有一份 = 通過帳
+        #     `model_ie_stage_approved`(★與下拉綠字、與 `approval_void` 同一份),
+        #     ★這裡★不另外算一份,★口徑逐字沿用 `model_stage_approved_row()`。
+        #   ★`art` 取這一筆送審記錄上的那一格(M047 加的欄;★`approve` 這一條路
+        #     ★從 `C-1296` 起★本來就要 M047 —— `model_stage_approve()` 的 INSERT
+        #     ★已經寫死三鍵 ⇒ ★這裡★不再另加一道容忍)。
+        _art = (conn.execute('SELECT art FROM ie_review WHERE id=?',
+                             (review_id,)).fetchone() or [''])[0] or ''
+        # ★2a:送審之後 ART 組成又變了 ⇒ 這一筆送的是舊的唯一值 ⇒ 不能核准,要重新送審
+        if _art and _art != model_art_key(conn, model_id):
+            return {'ok': False, 'art_changed': True,
+                    'error': 'ART 組成已變更(送審時:%s;現在:%s),請重新送審'
+                             % (_art, model_art_key(conn, model_id) or '(無)')}
+        _prev = []
+        for _e in (eolrs or []):
+            _pr = model_stage_approved_row(model_id, _e, conn=conn, art=_art)
+            if not _pr:
+                continue
+            _nm = conn.execute('SELECT stage_name FROM model_ie_stage WHERE id=?',
+                               (_pr['stage_id'],)).fetchone()
+            _prev.append({'eolr': int(_e), 'stage_id': _pr['stage_id'],
+                          'stage_name': (_nm[0] if _nm else None),
+                          'approved_at': _pr['approved_at']})
     except Exception as e:
         return {'ok': False, 'error': str(e)}
     finally:
         conn.close()
+    # ★★C-1298(規格 **51-3** 逐字【先跳提示】):★★沒帶 `confirm` ★而這一行
+    #   ★已有鎖定版 ⇒ ★★一個位元都不動(★`lock_model()` 還沒被呼到)。
+    #   ★★回應裡★不帶那一句中文(★理由見 docstring:C-832 / D-42)——
+    #     ★畫面拿 `need_lock_confirm` 這一格去跳 51-3 那個提示。
+    if _prev and not confirm:
+        return {'ok': False, 'need_lock_confirm': True,
+                'model_id': model_id, 'review_id': review_id,
+                'stage_id': row['model_stage_id'], 'art': _art,
+                'eolrs': eolrs, 'prev_locked': _prev}
     # ★★Model 路：走既有的 `lock_model()`（★`_close_pending_reviews` 會把這一筆
     #   pending 一起收成 approved ＋ 記 reviewed_by/at ⇒ ★不必再自己 UPDATE 一次）。
+    # ★★C-1298:★`art` 往下傳 —— ★不傳的話【量的時候用三鍵、寫的時候用空字串】
+    #   ⇒ ★提示跳得出來而換的是另一列(★兩個口徑分開 = 09_失敗紀錄那一型)。
+    # ★★第 3a 條(Jim 10-07 ⑨⑩):第 3 條按【是】之後,若【另一個 EOLR】也有鎖定版 ⇒ 再問一次。
+    #   工序資料兩個 EOLR 共用一份(eolr=0),改一邊 = 兩邊都變,另一個 EOLR 的鎖定版
+    #   已不代表它當初審過的內容。★沒有另一個鎖定版 ⇒ 不問;★兩個提示都沒答完 ⇒ 一個位元都不動。
+    _other = []
+    if _prev and len(eolrs or []) == 1:
+        _oc = get_conn()
+        try:
+            for _o in _oc.execute(
+                    'SELECT eolr, stage_id FROM model_ie_stage_approved '
+                    "WHERE model_id=? AND eolr<>? AND (art=? OR art='')",
+                    (model_id, int(eolrs[0]), _art)).fetchall():
+                if int(_o[1]) == int(row['model_stage_id'] or 0):
+                    continue          # 另一個 EOLR 鎖的就是同一版 ⇒ 內容沒變,不用問
+                _nm = _oc.execute('SELECT stage_name FROM model_ie_stage WHERE id=?', (_o[1],)).fetchone()
+                _other.append({'eolr': int(_o[0]), 'stage_id': int(_o[1]),
+                               'stage_name': (_nm[0] if _nm else None)})
+        finally:
+            _oc.close()
+    if _other and confirm_other is None:
+        return {'ok': False, 'need_other_confirm': True, 'model_id': model_id,
+                'review_id': review_id, 'this_eolr': int(eolrs[0]), 'other': _other}
     res = lock_model(model_id, user=reviewer, note='審核頁「確認通過」',
-                     eolr=(eolrs or None), stage_id=row['model_stage_id'])
+                     eolr=(eolrs or None), stage_id=row['model_stage_id'], art=_art)
     if not res.get('ok'):
         return res
     _out = {'ok': True, 'model_id': model_id, 'review_id': review_id,
             'stage_id': row['model_stage_id'], 'eolrs': eolrs,
             'locked': res.get('count', 0), 'approved': res.get('approved')}
+    if _other and confirm_other:
+        _uc = get_conn()
+        try:
+            for _o in _other:
+                model_stage_unapprove(model_id, _o['eolr'])
+                # ★審核記錄多一列(誰 / 何時 / 哪一版 / 哪個 EOLR / 原因),狀態 = unapproved(與反審核同一種)
+                _uc.execute(
+                    "INSERT INTO ie_review (header_id, stage_id, stage_name, status, submitted_by,"
+                    " submitted_at, reviewed_by, reviewed_at, reject_reason, model_stage_id, art, eolr)"
+                    " VALUES (?,NULL,?,'unapproved',?,datetime('now'),?,datetime('now'),?,?,?,?)",
+                    (row['header_id'], _o['stage_name'], reviewer or '', reviewer or '',
+                     '因另一 EOLR 換版而解除', _o['stage_id'], _art or None, _o['eolr']))
+            _uc.commit()
+            _out['other_unlocked'] = [_o['eolr'] for _o in _other]
+        except Exception as _ex:
+            _out['other_unlock_error'] = '%s: %s' % (type(_ex).__name__, _ex)
+        finally:
+            _uc.close()
+    elif _other:
+        _out['other_kept'] = [_o['eolr'] for _o in _other]
+    # ★★C-1298(規格 **51-4** 逐字【兩件事一起寫進審核記錄(誰 / 何時 / 原版本 → 新版本)】):
+    #   ★【誰 / 何時】`_close_pending_reviews()` 已經寫進同一列(`reviewed_by`/`reviewed_at`);
+    #   ★★缺的是【原版本】⇒ ★記在★同一列(★51-4 驗收③ 逐字要【同一筆】看得到)。
+    #   ★不吞:記不成要★說出來(★`ok` 仍 True —— 通過本身成立,★與 C-831 同一個方向)。
+    if _prev:
+        _names = []
+        for _p in _prev:
+            _n = _p.get('stage_name') or ('#%s' % _p.get('stage_id'))
+            if _n not in _names:
+                _names.append(_n)
+        _out['lock_prev'] = _prev
+        _c = get_conn()
+        try:
+            _c.execute('UPDATE ie_review SET lock_prev_stage_id=?,'
+                       ' lock_prev_stage_name=? WHERE id=?',
+                       (_prev[0]['stage_id'], '、'.join(_names), review_id))
+            _c.commit()
+        except Exception as _ex:
+            _out['lock_log_error'] = '%s: %s' % (type(_ex).__name__, _ex)
+        finally:
+            _c.close()
     # ★★C-831(G-79 R-3 ②):★這一支★自己重組一個 dict ⇒
     #   ★★`lock_model()` 帶回來的【帳沒記成】那幾格會在這裡被丟掉
     #   ⇒ ★審核頁那一條路又回到【什麼都看不見】。★∴ 逐格轉過來。
@@ -860,8 +1477,8 @@ def unapprove_review(review_id, reviewer=''):
     conn = get_conn()
     try:
         r = conn.execute(
-            'SELECT id, header_id, stage_id, stage_name, status, submitted_by,'
-            ' submitted_at FROM ie_review WHERE id=?', (review_id,)).fetchone()
+            'SELECT id, header_id, stage_id, model_stage_id, stage_name, status,'
+            ' submitted_by, submitted_at FROM ie_review WHERE id=?', (review_id,)).fetchone()
         if not r:
             return {'ok': False, 'error': '送審記錄不存在'}
         if r['status'] != 'approved':
@@ -872,10 +1489,33 @@ def unapprove_review(review_id, reviewer=''):
             'SELECT DISTINCT model_id FROM ob_articles'
             ' WHERE header_id=? AND model_id IS NOT NULL', (row['header_id'],)).fetchone()
         model_id = mrow[0] if mrow else None
+        # ★★C-986（G-163 · 規格 `10_SPEC` 8-4-8-c-1 條 3）：
+        #   ★上面那道 `r['status'] != 'approved'` ★問的是【★這一列的 status】，
+        #   ★而【反審核】★不改那一列（8-4-8-b 條 3：★它是帳，★另外插一列）
+        #   ⇒ ★★同一列★永遠是 `approved` ⇒ ★★它★永遠攔不住第二次。
+        # ★C-986 段 A 實得（沙盒）：對一顆【已經不是通過版】的列再按一次 ⇒
+        #   **HTTP 200** · `ok=True` · 帳上★多一列【反審核】，
+        #   ★★而它★實際收回 **0** 筆（通過帳 2 列 → 2 列）＝ ★★一列假帳。
+        # ★★這一句★不是新的防呆 —— ★★上面那道守衛★本來就在，★而它自己的錯誤訊息
+        #   ★逐字寫著【只有「已通過」的那一筆能反審核】⇒ ★它★說的與★它★做的
+        #   ★不是同一件事；★這一刀★只把【做的】改成【說的】。
+        # ★權威★不另立第三份：★逐字沿用 `model_stage_approved_any_at()`
+        #   （★與下拉綠字 `8-2-b`、與審核記錄顏色 `8-4-8-b` ★同一份）。
+        # ★★盲區（條 5）：`model_stage_id` 空的那一路★沒有通過帳可讀 ⇒ ★★不判，
+        #   ★照舊往下走（★它更早就會回【找不到對應的 Model】）。
+        void = False
+        if model_id is not None and row.get('model_stage_id') is not None:
+            void = model_stage_approved_any_at(
+                model_id, row['model_stage_id'], conn=conn) is None
     finally:
         conn.close()
     if not model_id:
         return {'ok': False, 'error': '這一筆送審記錄找不到對應的 Model'}
+    if void:
+        # ★`conflict` ⇒ `_ie_write_result()` 回 **409**（業務規則擋）——
+        #   ★★不是 403：403 是角色閘，★而 manager ★有★這個職權（F-016）。
+        return {'ok': False, 'conflict': True,
+                'error': '這一版現在已經不是這個 Model 的通過版，不能再反審核一次'}
     res = unlock_model(model_id, user=reviewer)
     if not res.get('ok'):
         return res
@@ -887,8 +1527,12 @@ def unapprove_review(review_id, reviewer=''):
             " VALUES (?,?,?,'unapproved',?,?,?,datetime('now'))",
             (row['header_id'], row['stage_id'], row['stage_name'],
              row['submitted_by'], row['submitted_at'], reviewer or ''))
-        conn.commit()
         new_id = cur.lastrowid
+        # ★2a:反審核那一列也要記 ART 組成(與 EOLR)—— ART 欄不得留空
+        conn.execute('UPDATE ie_review SET art=(SELECT art FROM ie_review WHERE id=?),'
+                     ' eolr=(SELECT eolr FROM ie_review WHERE id=?) WHERE id=?',
+                     (review_id, review_id, new_id))
+        conn.commit()
     except Exception as e:
         return {'ok': False, 'error': str(e)}
     finally:
@@ -952,11 +1596,51 @@ def get_lock_history(header_id):
         conn.close()
 
 
+def ie_stage_ever_approved(stage_id, header_id, conn=None):
+    """★★C-1037(規格 10_SPEC 8-4-19【二】【四】順序 3):★這一版【曾經鎖定過】嗎。
+
+    ★【裁定 5】Jim 2026-08-18 第 5 條逐字:「★未審核通過的可刪;★已通過的、
+      ★以及★通過後又反審核的版本,★都不能刪」——【功能 29】驗收 ③ 逐字說這一件最易漏。
+    ★header 路的【通過】=【鎖定版】(`ie_stage.is_approved=1`,★8-4-17【三】已機械證),
+      ★【反審核】=【解鎖】。
+    ★★為什麼看 `lock_history`(★這一條是本函式存在的全部理由):
+      ★`set_stage_approved()` 每鎖一次 INSERT 一列 `lock_history`;
+      ★而 `unlock_stage()` 逐字只做 `UPDATE ie_stage SET is_approved=0`,★一列都不刪
+      ⇒ ★★【鎖過、又解鎖】那一種★在 `lock_history` 上★留得住。
+      ★只看 `is_approved` 的話,那一種會變成【查無紀錄】⇒ 變成可刪,★而裁定 5 說不能刪。
+    ★★本支★★不看 `is_approved` —— ★那是【現在】那一把尺(★delete 的順序 2 在管);
+      ★本支管的是【曾經】⇒ ★★兩把尺分開,★不合成一支。
+    ★★不共用活路那一支 `model_stage_ever_approved()` —— ★兩張表不同
+      (★那一支吃 `model_ie_stage` / `model_ie_stage_approved`);
+      ★用一支兼差兩件事,哪天其中一邊動了,★另一邊會安靜地跟著錯(C-1033 逐字)。
+    """
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        r = c.execute('SELECT 1 FROM lock_history WHERE header_id=? AND stage_id=? LIMIT 1',
+                      (header_id, int(stage_id))).fetchone()
+        return r is not None
+    except Exception:
+        return False
+    finally:
+        if own:
+            c.close()
+
+
 def delete_ie_stage(stage_id, header_id, user=None):
     """版本控制 Step 3: 刪除版本（含保護）。
     保護：鎖定版不能刪(先解鎖)、至少留一個版本。
     乾淨刪：只刪被指定那一版的 工序 + 合併群組 + stage 本體，不動別版。
-    權限(admin/manager)由路由 _require_manager 把關。"""
+    權限(admin/manager)由路由 _require_manager 把關。
+
+    ★★C-1035(規格 8-4-17):★上面那一句【權限(admin/manager)…_require_manager】
+      ★已被取代 —— ★原文不刪。★現在的閘是 `_require_stage_deleter()`(★只有 data_entry)。
+    ★★C-1037(規格 8-4-19【四】):★每一個失敗出口都帶 `code`,★由路由換成 HTTP 狀態 ——
+      ★順序寫死:1 不存在 404 / 2 現行鎖定版 409 / 3 ★曾經鎖定過 409(裁定 5)/
+      4 至少留一版 409 / 5 例外 400。
+      ★★3 排在 4 之前:①裁定 5 是 Jim 的裁定,【至少留一版】查無 Jim 出處 ⇒ 位階高的先判;
+      ②排在後面的話,現有那 2 列會永遠先被【至少留一版】擋掉 ⇒ 裁定 5 那一層
+      變成【母體 0 的恆綠】,★量不到也證不出來。"""
     conn = get_conn()
     try:
         srow = conn.execute(
@@ -964,13 +1648,30 @@ def delete_ie_stage(stage_id, header_id, user=None):
             'FROM ie_stage WHERE id=? AND header_id=?',
             (stage_id, header_id)).fetchone()
         if not srow:
-            return {'ok': False, 'error': '版本不存在'}
+            # ★★C-1037(8-4-19【四】順序 1):★15-4 逐字【404 資源不存在】;★活路同一口徑。
+            #   ★舊那一行(★原文不刪,★整行留成註解,★不得留成活碼):
+            #       return {'ok': False, 'error': '版本不存在'}
+            return {'ok': False, 'code': 404, 'error': '版本不存在'}
         if srow['is_approved']:
-            return {'ok': False, 'error': '這是鎖定版，請先解鎖再刪除', 'locked': True}
+            # ★★C-1037(8-4-19【四】順序 2):★15-4 逐字【409 動鎖定版】＋功能 29 驗收 ②。
+            #   ★舊那一行(★原文不刪):
+            #       return {'ok': False, 'error': '這是鎖定版，請先解鎖再刪除', 'locked': True}
+            return {'ok': False, 'code': 409,
+                    'error': '這是鎖定版，請先解鎖再刪除', 'locked': True}
+        # ★★C-1037(8-4-19【四】順序 3):★★【裁定 5】那一層 —— ★C-1037 之前整支沒有它
+        #   (G-209)。★★這一塊★必須排在下面【至少留一版】之前,★理由見本支 docstring。
+        if ie_stage_ever_approved(stage_id, header_id, conn=conn):
+            return {'ok': False, 'code': 409, 'ever_approved': True,
+                    'error': '「%s」已經鎖定過，不能刪除（解鎖之後也一樣）'
+                             % (srow['stage_name'] or stage_id)}
         total = conn.execute(
             'SELECT COUNT(*) FROM ie_stage WHERE header_id=?', (header_id,)).fetchone()[0]
         if total <= 1:
-            return {'ok': False, 'error': '至少需保留一個版本，不能刪除', 'last_one': True}
+            # ★★C-1037(8-4-19【四】順序 4):★功能 29 驗收 ② 逐字【409 才是業務規則擋】。
+            #   ★舊那一行(★原文不刪):
+            #       return {'ok': False, 'error': '至少需保留一個版本，不能刪除', 'last_one': True}
+            return {'ok': False, 'code': 409,
+                    'error': '至少需保留一個版本，不能刪除', 'last_one': True}
         # 乾淨刪：只刪這一版的資料
         n_proc  = conn.execute('DELETE FROM ie_process WHERE stage_id=? AND header_id=?',
                                (stage_id, header_id)).rowcount
@@ -981,7 +1682,10 @@ def delete_ie_stage(stage_id, header_id, user=None):
         return {'ok': True, 'deleted_stage': stage_id, 'stage_name': srow['stage_name'],
                 'deleted_processes': n_proc, 'deleted_groups': n_group}
     except Exception as e:
-        return {'ok': False, 'error': str(e)}
+        # ★★C-1037(8-4-19【四】順序 5):★與活路同一口徑(★例外 = 400)。
+        #   ★舊那一行(★原文不刪):
+        #       return {'ok': False, 'error': str(e)}
+        return {'ok': False, 'code': 400, 'error': str(e)}
     finally:
         conn.close()
 
@@ -1783,6 +2487,28 @@ def _infer_art_eolr(conn, art):
     return int(r[0]) if r else None
 
 
+def _art_other_model(conn, art, model_id, exclude=()):
+    """規格書修正單_20261009_ART一對多Model的處置 條 2:同一個 ART 不得掛在兩個以上 Model。
+    回這個 ART 目前掛在【別的】Model 的 (model_id, model_key, display_name);沒有 → None。
+    exclude = 本次一起要搬走的 (art, header_id) 列(搬移是換家,不是多掛一個)。"""
+    rows = conn.execute(
+        "SELECT a.art, a.header_id, m.id AS mid, m.model_key, m.display_name FROM ob_articles a "
+        "JOIN model m ON m.id=a.model_id WHERE UPPER(TRIM(a.art))=UPPER(TRIM(?)) AND a.model_id IS NOT NULL AND a.model_id<>?",
+        (art, model_id if model_id is not None else -1)).fetchall()
+    ex = {(str(x[0]).strip().upper(), x[1]) for x in exclude}
+    for r in rows:
+        if (str(r['art']).strip().upper(), r['header_id']) in ex:
+            continue
+        return {'model_id': r['mid'], 'model_key': r['model_key'], 'display_name': r['display_name']}
+    return None
+
+
+def _art_in_other_model_error(art, other):
+    nm = (other.get('display_name') or other.get('model_key') or ('#%s' % other['model_id']))
+    return {'ok': False, 'code': 'ART_IN_OTHER_MODEL', 'current_model': other,
+            'error': 'ART「%s」已經掛在 Model「%s」底下;同一個 ART 不能掛在兩個 Model。要換請先從那個 Model 搬移,不要重複新增。' % (art, nm)}
+
+
 def add_art_to_model(model_id, art, eolr=None, user=''):
     """把一個 ART 掛到某個 Model 底下（**不依賴既有 ob_header**）。
 
@@ -1808,6 +2534,10 @@ def add_art_to_model(model_id, art, eolr=None, user=''):
         if dup:
             conn.rollback()
             return {'ok': False, 'error': '這個 Model 底下已經有 ART「%s」' % a}
+        other = _art_other_model(conn, a, model_id)
+        if other:
+            conn.rollback()
+            return _art_in_other_model_error(a, other)
         conn.execute('INSERT INTO ob_articles (header_id, art, model_id) VALUES (?,?,?)',
                      (hid, a, model_id))
         conn.execute(
@@ -1989,7 +2719,7 @@ def model_review_precheck(model_id, conn=None, stage_id=None):
     return missing, warnings
 
 
-def submit_model_review(model_id, username='', stage_id=None):
+def submit_model_review(model_id, username='', stage_id=None, eolr=None):
     """把某個 **Model** 送審（F-029：送審是實際存在的動作），底下所有 header 一起送。
 
     ★**送審前先過必填檢查**（劇本幕七 7-2）：沒填完就送過去，
@@ -2006,7 +2736,9 @@ def submit_model_review(model_id, username='', stage_id=None):
         #   而佇列上看不出這一筆是這種狀態。擋在這裡，訊息說得出要先解鎖。
         #   ★放在必填檢查**之前**：先講「這張鎖著」比先講「第 3 道少填一格」有用得多
         #     —— 後者會讓人去填完再送一次，然後撞上同一道鎖。
-        _lk = _model_locked_error(model_id, conn)
+        #   ★★2026-10-06 修正單 ⑥ 修改:鎖定版本身不能再送(它已是鎖定版),
+        #   ★但【另存新版的草稿】要能送審 —— 核准時才走 51-3 的「已有鎖定版」提示。
+        _lk = _model_locked_error(model_id, conn, stage_id, _staged=True, eolr=eolr)
         if _lk:
             return _lk
         # ══════════════════════════════════════════════════════════════════
@@ -2078,9 +2810,15 @@ def submit_model_review(model_id, username='', stage_id=None):
     if not hids:
         return {'ok': False, 'error': '這個 Model 底下還沒有 ART／IE 表，沒有東西可送審'}
     done, errs = [], []
+    # ★2a:所有 ART 一起送審,送審記錄記下全部 ART(ART 欄不得留空;沒有任何 ART 才是 None)
+    _c2 = get_conn()
+    try:
+        _akey = model_art_key(_c2, model_id)
+    finally:
+        _c2.close()
     for hid in hids:
         r = submit_ie_review(hid, None, username, stage_name=_sname,
-                             model_stage_id=_sid)
+                             model_stage_id=_sid, eolr=eolr, art=(_akey or None))
         (done if r.get('ok') else errs).append(hid)
     if errs:
         return {'ok': False, 'error': '部分 header 送審失敗：%s' % errs,
@@ -3329,12 +4067,19 @@ def row_normal_time(row, segment, zone):
     #   ★★TRUE 分支上方那道「本列四項缺一即 None」的既有守衛★一個位元未動 ——
     #     ★裁定 6 管的是【那條 IF】，★不是【本列缺值時怎麼辦】(C7:一份工單只跨一段)。
     # ══════════════════════════════════════════════════════════════════════════
-    nxt = row.get('_next_row') or {}
-    def _blank0(k):
-        v = _row_num(nxt, k)
-        return 0.0 if v is None else v          # ★Excel 空白格 ＝ 0
-    return (_blank0('bobbin_change_time') + _blank0('manual_time')
-            + _blank0('clamp_change_time') - _blank0('machine_time'))
+    # ★★C-1289(2026-10-05)：★上面那一整段【FALSE 分支取【下一列】】★已被規格取代，
+    #   ★★原文一個字不刪(它是 C-660 那一刻的依據)。★取代它的是:
+    #   `DC\1_規格\M1_IE\10_SPEC.md` **2-4-1**(★C-1288 · 中樞 · 2026-10-04)逐字:
+    #       ★★「否則」那一半:Excel 原文指到★**下一列(第 33 列)**,★而同一份檔其他公式
+    #          都指同一列 ⇒ ★★中樞判定是複製位移,★照【同一列】寫(修正單第 5 條逐字)。
+    #   ⇒ ★FALSE ＝ 【★同一列】的(換線芯 + 手工 + 換夾板) − 【★同一列】的機器時間。
+    # ★★為什麼照規格不照 C-660:位階【Jim 的規定 → 規格書 → 指令 → 系統】——
+    #   ★規格書 2-4-1 已變(C-1288),★系統跟著變;★不是本函式自己判的。
+    # ★`_ie_attach_next()` 與 `_next_row` ★不刪:★呼叫端契約不變,
+    #   ★而「下一列」那一式★留在上面的註解裡追溯得到(★D-42 單一表述:算術只在這一處)。
+    # ★★四項缺一即 None 那道守衛★在本行之前,★一個位元未動 ⇒ 到這裡四項都有值,
+    #   ★∴ ★不需要「空白格 ＝ 0」那一支(★那是「下一列可能不存在」才要的)。
+    return (bob + manual + clamp) - mach
 
 
 def row_std(row, segment, zone):
@@ -4101,6 +4846,15 @@ def migrate_post_to_long(conn=None, dry_run=False):
                     continue                      # 這一組這一列全空 → 不建、不搬
                 if key not in op_cache:
                     op_cache[key] = {}
+                    if not dry_run:
+                        # ★整組種齊:只替有值的那幾組建列,會讓該分區的清單「變成唯一權威」而其餘組當場消失
+                        #   (實得 2026-10-07:替 GD-M30 按＋工序組 → 全庫遷移 → GD-M3 裁斷機 6 組只剩 2 組)
+                        for _i, (_lk, _nm) in enumerate(post_seed_for(ztype), 1):
+                            c.execute(
+                                'INSERT OR IGNORE INTO model_post_op'
+                                '(model_id,segment,zone,seq,name_zh,name_vi,legacy_key,active,created_by)'
+                                " VALUES(?,?,?,?,?,NULL,?,1,'migrate_post_to_long')",
+                                (r['model_id'], r['segment'], r['zone'], _i, _nm, _lk))
                 if legacy_key not in op_cache[key]:
                     exist = c.execute(
                         'SELECT id FROM model_post_op WHERE model_id=? AND segment=? '
@@ -4170,6 +4924,10 @@ MIP_ROLLUP_COLS = (
     # row_std 的三套算法要的源頭欄
     'layers_per_cut', 'qty_per_pair', 'cut_per_hour', 'interlock_cut',
     'standard_time', 'normal_time', 'allowance_pct',
+    # ★★2026-10-07 補:正常時間的衍生鏈(`row_normal_time`)讀的五欄——ATOM/EMMA/Laser/YINGHUI 與電腦針車。
+    #   ★漏了它們 ⇒ 這幾區在總表上正常時間=None ⇒ 理論人數=0、預設實際人數=None,整區安靜地從總表消失
+    #   (實得 GD-M4 裁斷:編輯頁 4.76、總表 2.02;120 差 3.36)。上面註解說的 AST 守衛從未存在,改由自檢「數字一致性」守。
+    'machine_cut_time', 'bobbin_change_time', 'clamp_change_time', 'machine_time', 'manual_time',
     # zone_rollup 直接讀的
     'actual_operators',
     # post 欄群舊六欄的退路（`_post_dyn` 沒掛上時走這條）
@@ -4370,12 +5128,67 @@ def model_lock_state(model_id, conn=None):
             conn.close()
 
 
-def _model_locked_error(model_id, conn=None):
+def model_art_key(conn, model_id):
+    """★修正單 2a(2026-10-07 Jim 新裁):一個 Model 的所有 ART 一起送審、一起鎖定。
+    唯一值的 ART 那一段 = 該 Model【當下掛的全部 ART】,排序後以逗號串起來(例 `A-101,A-102`)。
+    沒有任何 ART ⇒ 空字串。ART 組成一變(增/減)⇒ 這個字串就變 ⇒ 視為新的唯一值、要重新送審。"""
+    rows = conn.execute('SELECT DISTINCT TRIM(art) FROM ob_articles '
+                        'WHERE model_id=? AND art IS NOT NULL AND TRIM(art)<>""', (model_id,)).fetchall()
+    return ','.join(sorted({r[0] for r in rows}))
+
+
+def _stage_lock_row(conn, model_id, stage_id, eolr=None):
+    """★2026-10-06 修正單 ⑥:鎖定掛在【那一版】上(model_ie_stage_approved 的 stage_id),
+    不再是整個 Model 一起凍。回該版的鎖定列(有幾個 EOLR/ART 鎖著它),沒鎖回 []。"""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                        "AND name='model_ie_stage_approved'").fetchone():
+        return []
+    _q = ('SELECT eolr, art FROM model_ie_stage_approved WHERE model_id=? AND stage_id=? '
+          'AND (art=? OR art=\'\')')
+    _a = [model_id, stage_id, model_art_key(conn, model_id)]
+    if eolr is not None:
+        _q += ' AND eolr=?'; _a.append(int(eolr))
+    return conn.execute(_q, _a).fetchall()
+
+
+def stage_lock_state(model_id, stage_id, conn=None, eolr=None):
+    """某一版是不是鎖定版(修正單 ⑥)。回 {'locked', 'stage_names', 'header_ids':[], 'locked_header_ids':[]}。"""
+    own = conn is None
+    conn = conn or get_conn()
+    try:
+        rows = _stage_lock_row(conn, model_id, stage_id, eolr)
+        nm = conn.execute('SELECT stage_name FROM model_ie_stage WHERE id=? AND model_id=?',
+                          (stage_id, model_id)).fetchone()
+        return {'locked': bool(rows), 'stage_names': [nm[0]] if (rows and nm) else [],
+                'header_ids': [], 'locked_header_ids': [],
+                'locked_eolr': sorted({r[0] for r in rows}), 'stage_id': stage_id}
+    finally:
+        if own:
+            conn.close()
+
+
+def _model_locked_error(model_id, conn=None, stage_id=None, _staged=False, eolr=None):
     """鎖定時回一個**說得出為什麼**的錯誤；沒鎖回 None。
 
     ★訊息要指名是哪個版本鎖著、要找誰解 —— 只回「不能改」會讓員工以為系統壞了
       （F-026-4 同型：沒有值顯示「—」還要說得出為什麼）。
     """
+    if _staged:
+        # ★修正單 ⑥:只有【被鎖的那一版】本身不能存;同 Model 的草稿版照常可改。
+        _own = conn is None
+        _c = conn or get_conn()
+        try:
+            _sid = stage_id if stage_id else _model_active_stage(_c, model_id)
+            if not _sid or not _stage_lock_row(_c, model_id, _sid, eolr):
+                return None
+            _nm = _c.execute('SELECT stage_name FROM model_ie_stage WHERE id=?', (_sid,)).fetchone()
+            _v = (_nm[0] if _nm else '') or '(未命名版本)'
+        finally:
+            if _own:
+                _c.close()
+        return {'ok': False, 'locked': True,
+                'error': '這一版已核准鎖定，不能存檔覆蓋；修改請用另存新版。鎖定的版本：%s' % _v,
+                'error_key': 'err.locked', 'error_args': {'v': _v}}
     st = model_lock_state(model_id, conn)
     if not st['locked']:
         return None
@@ -4470,7 +5283,7 @@ def _model_pending_error(model_id, conn=None):
             conn.close()
 
 
-def _model_frozen_error(model_id, conn=None):
+def _model_frozen_error(model_id, conn=None, stage_id=None, eolr=None):
     """**這張表現在能不能改**？不能就回一個說得出為什麼的錯誤；能改回 None。
 
     兩種凍結，**同一個入口**：
@@ -4487,7 +5300,8 @@ def _model_frozen_error(model_id, conn=None):
     own = conn is None
     conn = conn or get_conn()
     try:
-        return _model_locked_error(model_id, conn) or _model_pending_error(model_id, conn)
+        return (_model_locked_error(model_id, conn, stage_id, _staged=True, eolr=eolr)
+                or _model_pending_error(model_id, conn))
     finally:
         if own:
             conn.close()
@@ -4521,7 +5335,7 @@ def withdraw_model_review(model_id, username=''):
             'count': len(done), 'skipped': skipped}
 
 
-def model_stage_approve(model_id, eolr, stage_id, user=''):
+def model_stage_approve(model_id, eolr, stage_id, user='', art=''):
     """★把【這個 EOLR 的通過版】設成 `stage_id`。★同一個 EOLR 只會有一個。
 
     ★「只有一個」由 `UNIQUE(model_id, eolr)` 保證 —— ★設新的自動把舊的換掉,
@@ -4529,31 +5343,127 @@ def model_stage_approve(model_id, eolr, stage_id, user=''):
     """
     conn = get_conn()
     try:
+        # ★★C-1296(規格 **51-2c**):★`art` 進鍵 —— ★`ON CONFLICT` 跟著換成
+        #   三鍵(`M047` 的 `UNIQUE(model_id,art,eolr)`)。★`art` 不給 ⇒ 空字串
+        #   ⇒ ★與 `M047` 之前★同一列、★同一個行為(★舊列的 `art` 也是空字串)。
+        if art:
+            conn.execute("DELETE FROM model_ie_stage_approved WHERE model_id=? AND eolr=? AND art=''",
+                         (model_id, int(eolr)))
         conn.execute(
             'INSERT INTO model_ie_stage_approved'
-            '(model_id,eolr,stage_id,approved_by,approved_at)'
-            " VALUES(?,?,?,?,datetime('now'))"
-            ' ON CONFLICT(model_id,eolr) DO UPDATE SET stage_id=excluded.stage_id,'
+            '(model_id,art,eolr,stage_id,approved_by,approved_at)'
+            " VALUES(?,?,?,?,?,datetime('now'))"
+            ' ON CONFLICT(model_id,art,eolr) DO UPDATE SET stage_id=excluded.stage_id,'
             " approved_by=excluded.approved_by, approved_at=datetime('now')",
-            (model_id, int(eolr), int(stage_id), user or ''))
+            (model_id, art or '', int(eolr), int(stage_id), user or ''))
         conn.commit()
         return {'ok': True, 'model_id': model_id, 'eolr': int(eolr),
-                'stage_id': int(stage_id)}
+                'stage_id': int(stage_id), 'art': art or ''}
     except Exception as ex:
         return {'ok': False, 'error': str(ex)}
     finally:
         conn.close()
 
 
-def model_stage_approved_id(model_id, eolr, conn=None):
+def model_stage_approved_id(model_id, eolr, conn=None, art=None):
     """★這個 EOLR 現在的通過版是哪一版(★沒有就回 None)。"""
     own = conn is None
     c = conn or get_conn()
     try:
-        r = c.execute('SELECT stage_id FROM model_ie_stage_approved '
-                      'WHERE model_id=? AND eolr=?',
-                      (model_id, int(eolr))).fetchone()
+        # ★★C-1296(規格 `M1_IE\10_SPEC` **51-2c**):★`art` 這一鍵 ——
+        #   ★`art=None` ⇒ ★**不帶這個條件**(★行為與 `M047` 之前★逐字相同);
+        #   ★給了 ⇒ ★鎖定判斷單位 = `Model` + `ART` + `EOLR`。
+        _sql = ('SELECT stage_id FROM model_ie_stage_approved '
+                'WHERE model_id=? AND eolr=?')
+        _a = [model_id, int(eolr)]
+        if art is not None:
+            _sql += ' AND art=?'
+            _a.append(art)
+        r = c.execute(_sql, _a).fetchone()
         return r[0] if r else None
+    except Exception:
+        return None
+    finally:
+        if own:
+            c.close()
+
+
+def model_stage_approved_row(model_id, eolr, conn=None, art=None):
+    """★★C-984(G-83 · 規格 `10_SPEC` 8-2-b-1 條 1):★這個 EOLR 的通過版★那一整列。
+
+    ★`model_stage_approved_id()` 只回 `stage_id`,★而 8-2-b-1 條 1 要的
+      `badge_date` = ★同一列的 `approved_at` —— ★★同一次查詢一起拿回去,
+      ★不是綠字查一次、日期再查一次(★各查一次 = 兩個口徑,★那正是條 1 在擋的)。
+    """
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        # ★★C-1296(規格 `M1_IE\10_SPEC` **51-2c**):★`art` 這一鍵 ——
+        #   ★`art=None` ⇒ ★**不帶這個條件**(★行為與 `M047` 之前★逐字相同);
+        #   ★給了 ⇒ ★鎖定判斷單位 = `Model` + `ART` + `EOLR`。
+        _sql = ('SELECT stage_id, approved_at FROM model_ie_stage_approved '
+                'WHERE model_id=? AND eolr=?')
+        _a = [model_id, int(eolr)]
+        if art is not None:
+            # ★2a:舊資料的 art 是空字串 ⇒ 視同現行 ART 組成(新鎖定一律寫完整組成,不留空)
+            _sql += ' AND (art=? OR art=\'\')'
+            _a.append(art)
+        r = c.execute(_sql, _a).fetchone()
+        return {'stage_id': r[0], 'approved_at': r[1]} if r else None
+    except Exception:
+        return None
+    finally:
+        if own:
+            c.close()
+
+
+def model_stage_approved_any_at(model_id, stage_id, conn=None):
+    """★★C-984(規格 8-2-b-1 條 `1-a`):★不帶 `eolr` 的時候 ——
+    ★這一版是不是【★任何一個 EOLR】的通過版;★是就回★最新那一筆 `approved_at`。
+
+    ★回 `None` = 【不是任何一個 EOLR 的通過版】(★★不是「查不到」)——
+      ★呼叫端拿它當三態的第一關,★∴ 這裡★不得把例外吞成「是」。
+    """
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        r = c.execute('SELECT MAX(approved_at) FROM model_ie_stage_approved '
+                      'WHERE model_id=? AND stage_id=?',
+                      (model_id, int(stage_id))).fetchone()
+        return r[0] if (r and r[0] is not None) else None
+    except Exception:
+        return None
+    finally:
+        if own:
+            c.close()
+
+
+def model_stage_ever_approved_at(model_id, stage_id, conn=None):
+    """★★C-984(規格 8-2-b-1 條 2):★這一版【曾經通過過】的那一天。
+
+    ★口徑★逐字沿用 `model_stage_ever_approved()`(★不另立第二份判準):
+      ①通過帳 `model_ie_stage_approved` 有這一版 → 那一列的 `approved_at`;
+      ②`ie_review` 有一列 `status='approved'` 且 `model_stage_id` = 這一版
+        → `reviewed_at`;★`reviewed_at` 是空就退回 `submitted_at`。
+    ★★為什麼要第二個來源:★反審核走 `unapprove_review()` → `unlock_model()`,
+      ★它會把通過帳那一列★清掉 —— ★只看①的話,★【通過後又反審核】的版本
+      ★會變成【查無通過紀錄】⇒ ★徽章退回【草稿】,★而 8-2 逐字要它是【曾通過】。
+    ★回 `None` = 【從來沒通過過】。
+    """
+    own = conn is None
+    c = conn or get_conn()
+    try:
+        r = c.execute('SELECT MAX(approved_at) FROM model_ie_stage_approved '
+                      'WHERE model_id=? AND stage_id=?',
+                      (model_id, int(stage_id))).fetchone()
+        if r and r[0] is not None:
+            return r[0]
+        r = c.execute("SELECT reviewed_at, submitted_at FROM ie_review "
+                      "WHERE model_stage_id=? AND status='approved' "
+                      "ORDER BY id DESC LIMIT 1", (int(stage_id),)).fetchone()
+        if r:
+            return r[0] or r[1]
+        return None
     except Exception:
         return None
     finally:
@@ -4598,14 +5508,20 @@ def model_submitted_stage_id(model_id, conn=None):
             c.close()
 
 
-def model_stage_approved_all(model_id, conn=None):
+def model_stage_approved_all(model_id, conn=None, art=None):
     """★這個 Model 每個 EOLR 各自的通過版:{eolr: stage_id}。"""
     own = conn is None
     c = conn or get_conn()
     try:
-        return {int(r[0]): r[1] for r in c.execute(
-            'SELECT eolr, stage_id FROM model_ie_stage_approved WHERE model_id=?',
-            (model_id,))}
+        # ★★C-1296(規格 `M1_IE\10_SPEC` **51-2c**):★`art` 這一鍵 ——
+        #   ★`art=None` ⇒ ★**不帶這個條件**(★行為與 `M047` 之前★逐字相同);
+        #   ★給了 ⇒ ★鎖定判斷單位 = `Model` + `ART` + `EOLR`。
+        _sql = 'SELECT eolr, stage_id FROM model_ie_stage_approved WHERE model_id=?'
+        _a = [model_id]
+        if art is not None:
+            _sql += ' AND art=?'
+            _a.append(art)
+        return {int(r[0]): r[1] for r in c.execute(_sql, _a)}
     except Exception:
         return {}
     finally:
@@ -4789,13 +5705,20 @@ def review_cell_diffs(review_ids=None, conn=None):
             c.close()
 
 
-def model_stage_unapprove(model_id, eolr, conn=None):
+def model_stage_unapprove(model_id, eolr, conn=None, art=None):
     """★把這個 EOLR 的通過版收回(解鎖)。"""
     own = conn is None
     c = conn or get_conn()
     try:
-        c.execute('DELETE FROM model_ie_stage_approved WHERE model_id=? AND eolr=?',
-                  (model_id, int(eolr)))
+        # ★★C-1296(規格 `M1_IE\10_SPEC` **51-2c**):★`art` 這一鍵 ——
+        #   ★`art=None` ⇒ ★**不帶這個條件**(★行為與 `M047` 之前★逐字相同);
+        #   ★給了 ⇒ ★鎖定判斷單位 = `Model` + `ART` + `EOLR`。
+        _sql = 'DELETE FROM model_ie_stage_approved WHERE model_id=? AND eolr=?'
+        _a = [model_id, int(eolr)]
+        if art is not None:
+            _sql += ' AND art=?'
+            _a.append(art)
+        c.execute(_sql, _a)
         if own:
             c.commit()
         return True
@@ -4806,7 +5729,7 @@ def model_stage_unapprove(model_id, eolr, conn=None):
             c.close()
 
 
-def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
+def lock_model(model_id, user='', note='', eolr=None, stage_id=None, art=None):
     """把整個 Model 鎖成 trusted source（manager 專屬；R11 動線的「鎖定」那一步）。
 
     ★不重造：逐 header 走既有的 `set_stage_approved()`（它同時寫 `lock_history` 留痕）。
@@ -4926,7 +5849,8 @@ def lock_model(model_id, user='', note='', eolr=None, stage_id=None):
                                    'error': '%s: %s' % (type(_ex).__name__, _ex)})
             finally:
                 _c.close()
-            _appr = model_stage_approve(model_id, _e, _sid, user)
+            # ★★C-1296(規格 **51-2c**):★`art` 往下傳(★不給 ⇒ 空字串,行為不變)。
+            _appr = model_stage_approve(model_id, _e, _sid, user, art=art or '')
     _ret = {'ok': True, 'model_id': model_id, 'locked_header_ids': locked,
             'count': len(locked), 'approved': _appr, 'approved_eolrs': _eolrs}
     # ★★C-831(G-79 R-3 ②):★通過了,★而【逐格差異 + 下一次的基準】沒有寫成
@@ -4977,7 +5901,7 @@ def _close_pending_reviews(model_id, user='', to='approved'):
         conn.close()
 
 
-def unlock_model(model_id, user='', eolr=None):
+def unlock_model(model_id, user='', eolr=None, art=None):
     """解鎖整個 Model（manager 專屬）。逐 header 走既有的 `unlock_stage()`。"""
     conn = get_conn()
     try:
@@ -4998,11 +5922,17 @@ def unlock_model(model_id, user='', eolr=None):
     _close_pending_reviews(model_id, user, 'withdrawn')
     # ★★C-513:★解鎖 = 把【這個 EOLR】的通過版收回;★沒指定 EOLR 就全部收回。
     if eolr is not None:
-        model_stage_unapprove(model_id, eolr)
+        # ★★C-1296(規格 **51-2c**):★`art` 往下傳(★`None` ⇒ 不帶,行為不變)。
+        model_stage_unapprove(model_id, eolr, art=art)
     else:
         _c = get_conn()
         try:
-            _c.execute('DELETE FROM model_ie_stage_approved WHERE model_id=?', (model_id,))
+            _sql = 'DELETE FROM model_ie_stage_approved WHERE model_id=?'
+            _a = [model_id]
+            if art is not None:
+                _sql += ' AND art=?'
+                _a.append(art)
+            _c.execute(_sql, _a)
             _c.commit()
         except Exception:
             pass
@@ -5120,6 +6050,10 @@ ACTUAL_ONLY_COLS = (
 #   為什麼鎖定版排在最新版前面：鎖定版是下游編制表的取數來源（trusted source）。
 #   若照「一律最新」，editor 一按另存（新版是草稿），下游當場改吃**沒人審過的草稿** ——
 #   而且畫面不會有任何提示。header 路 2026-08 已經是這個口徑，兩條路不同步就是下一個坑。
+SCRATCH_PREFIX = '~scratch~'      # ★2026-10-07 修正單 7a:鎖定版上用工具(合併/匯入/+工序組…)時的【暫存版】——
+                                  #   工具照常動作,但寫在暫存版上;按「另存新版」才改名成正式草稿,不按就丟掉。鎖定版一個字不動。
+
+
 def _model_active_stage(conn, model_id, stage_id=None):
     """回有效版本的 id；**指定了但那一版不屬於這個 Model → 回 None**（不退而求其次）。
 
@@ -5131,6 +6065,7 @@ def _model_active_stage(conn, model_id, stage_id=None):
                          (stage_id, model_id)).fetchone()
         return r[0] if r else None
     r = conn.execute('SELECT id FROM model_ie_stage WHERE model_id=? '
+                     "AND stage_name NOT LIKE '~scratch~%' "
                      'ORDER BY COALESCE(is_approved,0) DESC, id DESC LIMIT 1',
                      (model_id,)).fetchone()
     return r[0] if r else None
@@ -5147,7 +6082,7 @@ def _model_eff_stage_clause(a='model_ie_process'):
       每一列要各自對到**自己 Model** 的有效版本。
     """
     return (f"{a}.stage_id = (SELECT s.id FROM model_ie_stage s "
-            f"WHERE s.model_id = {a}.model_id "
+            f"WHERE s.model_id = {a}.model_id AND s.stage_name NOT LIKE '~scratch~%' "
             f"ORDER BY COALESCE(s.is_approved,0) DESC, s.id DESC LIMIT 1)")
 
 
@@ -5355,7 +6290,7 @@ def upsert_model_ie_row(model_id, eolr, segment, zone, seq,
         #   實測（`test_r11_lock_flow.py`，修復前實得）：鎖定後 editor 繞過前端直打
         #   `PUT /api/model/<id>/ie_row` → **HTTP 200 且真的寫進去**（2.0 → 999.0）。
         #   鎖定版是下游編制表的取數來源（trusted source）——鎖不住，下游每個數字都不算數。
-        _lk = _model_frozen_error(model_id, conn)
+        _lk = _model_frozen_error(model_id, conn, stage_id, eolr)
         if _lk:
             return _lk
         # ★G2-3：先把「寫到哪一版」定下來。帶了就驗（不屬於這個 Model → 擋），
@@ -5439,7 +6374,7 @@ IE_ROW_NUM_SRC = ('qty_per_pair', 'layers_per_cut', 'cut_per_hour', 'interlock_c
 #   舊名的欄與資料都還在（過渡態），但**寫入一律走新名** ——
 #   繼續寫舊名 → 畫面讀新名、存檔寫舊名，兩邊永遠對不上，且完全不報錯。
 IE_ROW_TXT_SRC = ('process_name', 'process_name_vi', 'process_name_zh',
-                  'machine', 'machine_type', 'note')
+                  'machine', 'machine_type', 'machine_segment', 'note')
 
 # ★★C-054（2026-08-15，G-32）：連刀的六個合法值（規格 2-2 #8）。
 #   ★具名常數而不是散在三處的字面清單：畫面的 datalist、後端白名單、錯誤訊息
@@ -5652,21 +6587,16 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
             _rv['actual_operators'] = row_actual_map(conn, [_rv['id']], e).get(_rv['id'])
         cur = ie_row_version(_rv) if _rv else None
         if cur != base_row_version:
+            _who = display_name_of((row['updated_by'] if row else None) or '') if (row and row['updated_by']) else '(未署名)'
+            _mins = _minutes_ago(row['updated_at'] if row else None)
             return {'ok': False, 'conflict': True,
-                    'error': '這一道在你編輯的期間被別人改過了'
-                             '（%s段／%s／第 %d 道，%s）。'
-                             '最後修改者：%s，時間：%s。'
-                             '請先重新載入看他改了什麼，再決定要不要覆蓋。'
-                             % (SEG_LABEL_ZH.get(seg, seg), z, seq,
-                                '該道已被刪除' if not row else '有人存過',
-                                (row['updated_by'] if row else '(該道已不存在)') or '(未署名)',
-                                (row['updated_at'] if row else '—') or '(無)'),
+                    # ★規格 `錯誤處理.md` 條 3:兩人同改同一版,後存的被擋,一句白話
+                    'error': '這一版已被 %s 在 %s 分前改過,請重整' % (_who, _mins),
                     # ★I-B1 §六：代碼化（原句一字未動）
                     'error_key': 'err.conflict',
-                    'error_args': {'seg': SEG_LABEL_ZH.get(seg, seg), 'z': z, 'seq': seq,
+                    'error_args': {'seg': SEG_LABEL_ZH.get(seg, seg), 'z': z, 'seq': seq, 'mins': _mins,
                                    'what': ('deleted' if not row else 'saved'),
-                                   'who': ((row['updated_by'] if row else None)
-                                           or '(未署名)'),
+                                   'who': _who,
                                    'when': ((row['updated_at'] if row else None) or '—')},
                     'segment': seg, 'zone': z, 'seq': seq,
                     'their_row_version': cur, 'your_base_row_version': base_row_version,
@@ -5777,7 +6707,7 @@ def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None, st
     try:
         if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
             return {'ok': False, 'error': 'Model 不存在'}
-        _lk = _model_frozen_error(model_id, conn)
+        _lk = _model_frozen_error(model_id, conn, stage_id, eolr)
         if _lk:
             return _lk
         conn.execute('BEGIN')
@@ -5833,7 +6763,7 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=No
         # ★R11（S1）：改與刪是**同一把鎖的兩條路**——只擋改不擋刪，等於沒鎖。
         #   實測（修復前實得）：鎖定後 editor 刪道 → `HTTP 200 {'deleted': 1}`，
         #   逐格指紋變成 `e3b0c442…`（＝空字串的 sha256）＝**整張鎖定版被刪空**。
-        _lk = _model_frozen_error(model_id, conn)
+        _lk = _model_frozen_error(model_id, conn, stage_id, eolr)
         if _lk:
             return _lk
         # ★F-059：刪道要**兩個 EOLR 一起刪**。只刪一版 → 60 有這道、120 沒有，
@@ -6027,7 +6957,7 @@ def insert_model_ie_row_after(model_id, eolr, segment, zone, after_seq, user='',
             return {'ok': False, 'error': 'Model 不存在'}
         # ★R11：插道也是改這張表 —— 鎖定版三條路（改／刪／插）要同一把鎖，
         #   漏一條等於沒鎖（刪那條就是這樣被抓到的）。
-        _lk = _model_frozen_error(model_id, conn)
+        _lk = _model_frozen_error(model_id, conn, stage_id, eolr)
         if _lk:
             return _lk
         # ★鍵的驗證走**與存檔同一支**（D-42）：段別／分區在這條新路上一樣要擋得住，
@@ -6230,7 +7160,7 @@ def import_model_ie_zone(model_id, eolr, segment, zone, source_model_id, user=''
             return {'ok': False, 'error': '找不到來源 Model(實得 id=%r)' % (src_mid,)}
         # ★R11/C-323:匯入也是【改這張表】—— ★鎖定版與待審版走★與改/刪/插★同一把鎖。
         #   ★漏一條等於沒鎖(★刪那一條就是這樣被抓到的)。
-        _lk = _model_frozen_error(model_id, conn)
+        _lk = _model_frozen_error(model_id, conn, stage_id, eolr)
         if _lk:
             return _lk
         # ★鍵的驗證走【與存檔同一支】(D-42):★段別/分區在這條新路上一樣要擋得住,
@@ -6679,6 +7609,7 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
             _extra_keys = set(zcols or ()) | {
                 'process_name', 'process_name_vi', 'process_name_zh',
                 'machine', 'equipment_type', 'machine_qty', 'remark',
+                'machine_segment',          # ★2026-10-07:這台機器實際所屬的段(兩個下拉的第一層)
                 # ★★併發用的版本戳（劇本幕七 7-4）：畫面讀到這一道時是哪一版。
                 #   存檔時原樣送回 `base_updated_at`，後端比對 → 對不上代表
                 #   **在你編輯的期間有別人存過**，這時候寫下去就是無聲覆蓋同事的東西。
@@ -7081,6 +8012,10 @@ def list_ie_models(eolrs=(60, 120)):
         # ★★C-637：先算【每個 Model 真的存在哪幾版】——
         #   ★聚合也只跑這些版（沒有人存過的版本，撈了也只會是空的）。
         _ver = model_eolr_versions(conn)
+        # ★2026-10-08 總表頁簽:哪幾個 (Model, EOLR) 有【已核准鎖定版】(只認 model_ie_stage_approved,與上面撈列同一條判準)
+        _appr_set = set()
+        if _has_appr:
+            _appr_set = {(r_[0], int(r_[1])) for r_ in conn.execute('SELECT model_id, eolr FROM model_ie_stage_approved')}
         _agg_eolrs = sorted({e for v in _ver.values() for e in v})
         grp = {}
         # ★★C-918（G-121／10_SPEC 39-2）：★合併群也要帶進來 —— ★總表這一條路★漏了。
@@ -7139,6 +8074,7 @@ def list_ie_models(eolrs=(60, 120)):
                 _gq = _gq % ('  JOIN (SELECT s.model_id AS mid,'
                              '  (SELECT s2.id FROM model_ie_stage s2'
                              '    WHERE s2.model_id = s.model_id'
+                             "    AND s2.stage_name NOT LIKE '~scratch~%'"
                              '    ORDER BY COALESCE(s2.is_approved,0) DESC, s2.id DESC'
                              '    LIMIT 1) AS sid FROM model_ie_stage s GROUP BY s.model_id) v'
                              '    ON v.mid = g.model_id AND v.sid = g.stage_id')
@@ -7154,6 +8090,7 @@ def list_ie_models(eolrs=(60, 120)):
                 #   （與 `get_model_ie_sheet()` 裡那一段同一條,★不寫 bare except）。
                 pass
         th_sum, ac_sum, th_n, ac_n = {}, {}, {}, {}
+        ie_sum = {}      # ★2026-10-08 總表頁簽「標時」:各段 IE 秒合計,與編輯頁 seg_ie_sec 同走 zone_rollup()(D-42 單一表述)
         for k, zmap in grp.items():
             for z, zrows in zmap.items():
                 # ★★C-918（G-121／10_SPEC 39-2）：★把該版的合併群帶進去 ——
@@ -7164,6 +8101,7 @@ def list_ie_models(eolrs=(60, 120)):
                 if roll['has_theory']:
                     th_sum[k] = th_sum.get(k, 0.0) + roll['theory']
                     th_n[k] = th_n.get(k, 0) + 1
+                    ie_sum[k] = ie_sum.get(k, 0.0) + roll['ie_sec']
                 if roll['has_actual']:
                     ac_sum[k] = ac_sum.get(k, 0.0) + roll['actual']
                     ac_n[k] = ac_n.get(k, 0) + 1
@@ -7180,13 +8118,15 @@ def list_ie_models(eolrs=(60, 120)):
         _es = _ver.get(m['id']) or []
         blk['eolrs'] = _es
         for e in (_es or [None]):
-            row = {'eolr': e, 'theory': {}, 'actual': {}}
+            row = {'eolr': e, 'theory': {}, 'actual': {}, 'std': {},
+                   'locked': (e is not None and (m['id'], int(e)) in _appr_set)}
             for seg in ('cutting', 'stitching', 'assembly', 'stf'):
                 k = (m['id'], e, seg)
                 th = th_sum.get(k) if th_n.get(k) else None
                 ac = ac_sum.get(k) if ac_n.get(k) else None
                 row['theory'][seg] = th
                 row['actual'][seg] = ac
+                row['std'][seg] = ie_sum.get(k) if th_n.get(k) else None
                 # ★★Jim 2026-08-19 M-2 逐字：「★三欄 ＝ **實際人數加總**，★不得減移出」。
                 #   ★先前這裡是「實際人數優先，**沒填才退回理論人數**」——
                 #   ★那讓總表在一格裡混了兩種東西：有人填過的是實際、沒人填過的是理論，
@@ -7513,11 +8453,17 @@ def transfer_arts(items, to_model_id=None, new_model=None, user=''):
             if not conn.execute("SELECT 1 FROM model WHERE id=?", (target,)).fetchone():
                 return {'ok': False, 'error': f'目標 model_id {target} 不存在'}
         moved = []
+        _ex = [((i.get('art') or '').strip(), i.get('header_id')) for i in items]
         for it in items:
             art = (it.get('art') or '').strip()
             hid = it.get('header_id')
             if not art or hid is None:
                 continue
+            if target is not None:
+                _o = _art_other_model(conn, art, target, _ex)
+                if _o:                       # 搬過去會變成同時掛兩個 Model ⇒ 整批擋下,指名現在掛在哪
+                    conn.rollback()
+                    return _art_in_other_model_error(art, _o)
             cur_row = conn.execute("SELECT model_id FROM ob_articles WHERE art=? AND header_id=?", (art, hid)).fetchone()
             if not cur_row:
                 continue
@@ -8947,11 +9893,60 @@ def get_model_ie_stages(model_id):
     """該 Model 的版本清單（新→舊）。對應 header 路的 `get_ie_stages()`。"""
     conn = get_conn()
     try:
-        return [dict(r) for r in conn.execute(
+        rows = [dict(r) for r in conn.execute(
             'SELECT id, stage_name, is_approved, approved_at, approved_by, '
             '       created_by, created_at '
             '  FROM model_ie_stage WHERE model_id=? ORDER BY id DESC',
             (model_id,))]
+    finally:
+        conn.close()
+    # 暫存版不進清單;超過 12 小時沒人認領的(使用者關了頁沒按另存)順手清掉
+    _old = [r['id'] for r in rows if str(r['stage_name']).startswith(SCRATCH_PREFIX)
+            and _scratch_age_hours(r.get('created_at')) > 12]
+    for _sid in _old:
+        try:
+            delete_model_ie_stage(model_id, _sid, user='system:scratch-purge')
+        except Exception:
+            pass
+    return [r for r in rows if not str(r['stage_name']).startswith(SCRATCH_PREFIX)]
+
+
+def _scratch_age_hours(created_at):
+    try:
+        from datetime import datetime as _d
+        t = _d.strptime(str(created_at)[:19], '%Y-%m-%d %H:%M:%S')
+        return (_d.utcnow() - t).total_seconds() / 3600.0
+    except Exception:
+        return 0.0
+
+
+def rename_model_ie_stage(model_id, stage_id, new_name, user=''):
+    """把【暫存版】改名成正式草稿(= 鎖定版上「另存新版」的收尾)。只准改暫存版;名字重複就加 (2)。"""
+    conn = get_conn()
+    try:
+        r = conn.execute('SELECT stage_name FROM model_ie_stage WHERE id=? AND model_id=?',
+                         (stage_id, model_id)).fetchone()
+        if not r:
+            return {'ok': False, 'error': '版本不存在'}
+        if not str(r[0]).startswith(SCRATCH_PREFIX):
+            return {'ok': False, 'error': '只有暫存版可以這樣改名'}
+        name = (new_name or '').strip()
+        if not name:
+            from datetime import datetime as _dt
+            name = '新版本 ' + _dt.now().strftime('%m/%d')
+        existing = {x[0] for x in conn.execute(
+            'SELECT stage_name FROM model_ie_stage WHERE model_id=? AND id<>?', (model_id, stage_id))}
+        if name in existing:
+            n = 2
+            while '%s (%d)' % (name, n) in existing:
+                n += 1
+            name = '%s (%d)' % (name, n)
+        conn.execute('UPDATE model_ie_stage SET stage_name=? WHERE id=?', (name, stage_id))
+        conn.commit()
+        return {'ok': True, 'stage_id': stage_id, 'stage_name': name}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
     finally:
         conn.close()
 
@@ -9031,12 +10026,12 @@ def model_save_ie_group(model_id, eolr, segment, zone, seqs, headcount,
         #     ★資料層 ★回頭查 DB:headcount ★9.0 → **77.0** ⇒ ★★值真的被改了
         #   ★★為什麼嚴重:★鎖定版 = 下游【編制表】的取數來源(F-062)——
         #     ★改得動它 = ★整廠 MP 的來源可以被靜默改掉,★而畫面顯示它是鎖定版。
-        #   ★修法:★改用 `_model_frozen_error(model_id, conn)` —— ★與【改一格／整批存／
+        #   ★修法:★改用 `_model_frozen_error(model_id, conn, stage_id, eolr)` —— ★與【改一格／整批存／
         #     刪道／插道】四條寫入路★走同一道閘。該函式自己的註解逐字寫著:
         #     「同一條規則有四份表述,★而漏掉一條是**安靜的**」——
         #     ★★合併這三支就是★第五、六、七條路,★當時沒有一起折進來。
         #   ★它同時擋【鎖定】與【待審中】(05 部 #13:四角色皆不可改),★兩種凍結一個入口。
-        _fz = _model_frozen_error(model_id, conn)
+        _fz = _model_frozen_error(model_id, conn, stage_id, eolr)
         if _fz:
             return _fz
 
@@ -9727,6 +10722,228 @@ def machine_label(name_vi, name_zh):
     return '%s %s' % (vi, zh)
 
 
+# ══════════════════════════════════════════════════════════════════════
+# ★★2026-10-07 規格書修正單_20261007_機器名稱:機器名稱維護(管 machine_type 表)
+#   規則(第三節):已引用 ⇒ 不准改名、不准刪;停用不受限、可復原;不做合併;排序隨時可改;每次操作記一筆。
+MACHINE_SEGMENTS = ('Stitching', 'Assembly', 'Stockfitting')
+
+
+def _machine_ref_count(conn, name_zh, segment=None):
+    """這個機器名稱(存值 = name_zh)被幾道工序引用(所有版本、所有 Model,含草稿與鎖定版)。"""
+    if not name_zh:
+        return 0
+    n = 0
+    try:
+        _q = 'SELECT COUNT(*) FROM model_ie_process WHERE machine_type=?'
+        _a = [name_zh]
+        if segment:
+            # 同名跨段不合併:只算【屬於這一段】的工序。
+            #   新資料記了 machine_segment(第一層選的段)⇒ 以它為準;
+            #   舊資料沒有 ⇒ 依本頁那一段(段 → IE 段 靠既有的對照表反查,不另造一份)。
+            _ie = [k for k, v in IE_SEGMENT_TO_MACHINE_SEGMENT.items() if v == segment]
+            _in = ('segment IN (%s)' % ','.join('?' * len(_ie))) if _ie else '0'
+            _q += (" AND (machine_segment=? OR (COALESCE(machine_segment,'')='' AND %s))" % _in)
+            _a += [segment] + _ie
+        n += conn.execute(_q, _a).fetchone()[0]
+    except Exception:
+        pass
+    return n
+
+
+def _machine_log(conn, user, action, mid, before, after):
+    import json as _j
+    conn.execute('INSERT INTO machine_type_log (by_user, action, machine_id, before_json, after_json)'
+                 ' VALUES (?,?,?,?,?)',
+                 (user or '', action, mid,
+                  _j.dumps(before, ensure_ascii=False) if before is not None else None,
+                  _j.dumps(after, ensure_ascii=False) if after is not None else None))
+
+
+def _machine_row(conn, mid):
+    r = conn.execute('SELECT id, segment, seq, name_zh, name_vi, COALESCE(active,1) AS active '
+                     'FROM machine_type WHERE id=?', (mid,)).fetchone()
+    return dict(r) if r else None
+
+
+def machine_types_admin_list():
+    conn = get_conn()
+    try:
+        rows = conn.execute('SELECT id, segment, seq, name_zh, name_vi, COALESCE(active,1) AS active '
+                            'FROM machine_type ORDER BY segment, seq, id').fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d['ref_count'] = _machine_ref_count(conn, d['name_zh'], d['segment'])
+            out.append(d)
+        return {'ok': True, 'options': out, 'segments': list(MACHINE_SEGMENTS)}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def add_machine_type(segment, seq, name_zh, name_vi, user=''):
+    segment = (segment or '').strip()
+    name_zh = (name_zh or '').strip()
+    name_vi = (name_vi or '').strip()
+    if segment not in MACHINE_SEGMENTS:
+        return {'ok': False, 'error': '段必填,且只能是 Stitching / Assembly / Stockfitting'}
+    if not name_zh:
+        return {'ok': False, 'error': '中文名必填'}
+    conn = get_conn()
+    try:
+        if conn.execute('SELECT 1 FROM machine_type WHERE segment=? AND name_zh=? AND name_vi=?',
+                        (segment, name_zh, name_vi)).fetchone():
+            return {'ok': False, 'error': '這個段底下已有相同的中文名與越南文名'}
+        try:
+            seq = int(seq)
+        except (TypeError, ValueError):
+            seq = (conn.execute('SELECT COALESCE(MAX(seq),0) FROM machine_type WHERE segment=?',
+                                (segment,)).fetchone()[0]) + 1
+        cur = conn.execute('INSERT INTO machine_type (segment, seq, name_zh, name_vi, active) VALUES (?,?,?,?,1)',
+                           (segment, seq, name_zh, name_vi))
+        mid = cur.lastrowid
+        _machine_log(conn, user, 'add', mid, None, _machine_row(conn, mid))
+        conn.commit()
+        return {'ok': True, 'id': mid}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def update_machine_type(mid, user='', segment=None, seq=None, name_zh=None, name_vi=None, active=None):
+    conn = get_conn()
+    try:
+        cur = _machine_row(conn, mid)
+        if not cur:
+            return {'ok': False, 'error': '機器不存在'}
+        new = dict(cur)
+        if segment is not None: new['segment'] = str(segment).strip()
+        if name_zh is not None: new['name_zh'] = str(name_zh).strip()
+        if name_vi is not None: new['name_vi'] = str(name_vi).strip()
+        renamed = any(new[k] != cur[k] for k in ('segment', 'name_zh', 'name_vi'))
+        if renamed:
+            ref = _machine_ref_count(conn, cur['name_zh'], cur['segment'])
+            if ref > 0:
+                return {'ok': False, 'referenced': True, 'ref_count': ref,
+                        'error': '名稱已被引用,不可修改'}
+            if new['segment'] not in MACHINE_SEGMENTS:
+                return {'ok': False, 'error': '段必填,且只能是 Stitching / Assembly / Stockfitting'}
+            if not new['name_zh']:
+                return {'ok': False, 'error': '中文名必填'}
+            if conn.execute('SELECT 1 FROM machine_type WHERE segment=? AND name_zh=? AND name_vi=? AND id<>?',
+                            (new['segment'], new['name_zh'], new['name_vi'], mid)).fetchone():
+                return {'ok': False, 'error': '這個段底下已有相同的中文名與越南文名'}
+            conn.execute('UPDATE machine_type SET segment=?, name_zh=?, name_vi=? WHERE id=?',
+                         (new['segment'], new['name_zh'], new['name_vi'], mid))
+            _machine_log(conn, user, 'rename', mid, cur, _machine_row(conn, mid))
+            cur = _machine_row(conn, mid)
+        if seq is not None:
+            try:
+                sq = int(seq)
+            except (TypeError, ValueError):
+                return {'ok': False, 'error': '順序要是整數'}
+            if sq != cur['seq']:
+                conn.execute('UPDATE machine_type SET seq=? WHERE id=?', (sq, mid))
+                _machine_log(conn, user, 'reorder', mid, cur, _machine_row(conn, mid))
+                cur = _machine_row(conn, mid)
+        if active is not None:
+            a = 1 if int(active) else 0
+            if a != int(cur['active']):
+                conn.execute('UPDATE machine_type SET active=? WHERE id=?', (a, mid))
+                _machine_log(conn, user, 'enable' if a else 'disable', mid, cur, _machine_row(conn, mid))
+        conn.commit()
+        return {'ok': True}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def delete_machine_type(mid, user=''):
+    conn = get_conn()
+    try:
+        cur = _machine_row(conn, mid)
+        if not cur:
+            return {'ok': False, 'error': '機器不存在'}
+        ref = _machine_ref_count(conn, cur['name_zh'], cur['segment'])
+        if ref > 0:
+            return {'ok': False, 'referenced': True, 'ref_count': ref,
+                    'error': '已被引用,請改用停用'}
+        conn.execute('DELETE FROM machine_type WHERE id=?', (mid,))
+        _machine_log(conn, user, 'delete', mid, cur, None)
+        conn.commit()
+        return {'ok': True}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def log_system(level, source, message):
+    """通用系統記錄(規格書修正單_20261007_129取包 條 7)。寫不進去也不得拖垮呼叫端。"""
+    try:
+        conn = get_conn()
+        try:
+            conn.execute('INSERT INTO system_log (level, source, message) VALUES (?,?,?)',
+                         (level or 'info', source or '', str(message)[:500]))
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+
+def system_log_list(limit=200):
+    conn = get_conn()
+    try:
+        rows = conn.execute('SELECT id, at, level, source, message FROM system_log '
+                            'ORDER BY id DESC LIMIT ?', (int(limit),)).fetchall()
+        return {'ok': True, 'log': [dict(r) for r in rows]}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def machine_type_log_list(limit=200):
+    conn = get_conn()
+    try:
+        rows = conn.execute('SELECT id, at, by_user, action, machine_id, before_json, after_json '
+                            'FROM machine_type_log ORDER BY id DESC LIMIT ?', (int(limit),)).fetchall()
+        return {'ok': True, 'log': [dict(r) for r in rows]}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+def machine_types_grouped():
+    """★兩個下拉用:三段的機器一次給齊(啟用的 / 已停用的分開),每段數量現撈、不寫死。"""
+    all_ = list_machine_types()
+    by, inact = {}, {}
+    for o in all_.get('options', []):
+        by.setdefault(o.get('segment'), []).append(
+            dict(o, label=machine_label(o.get('name_vi'), o.get('name_zh'))))
+    try:
+        _c = get_conn()
+        try:
+            for r in _c.execute('SELECT id, segment, seq, name_zh, name_vi FROM machine_type '
+                                'WHERE COALESCE(active,1)=0 ORDER BY segment, seq').fetchall():
+                inact.setdefault(r['segment'], []).append(
+                    dict(dict(r), label=machine_label(r['name_vi'], r['name_zh'])))
+        finally:
+            _c.close()
+    except Exception:
+        pass
+    return {'ok': True, 'segments': list(MACHINE_SEGMENTS), 'by_segment': by, 'inactive_by_segment': inact,
+            'degraded': bool(all_.get('degraded'))}
+
+
 def machine_types_for_ie_segment(ie_segment):
     """某個 IE 段可選的機種清單（Q5 第一階已由段決定，前端只出第二階）。
 
@@ -9753,6 +10970,18 @@ def machine_types_for_ie_segment(ie_segment):
     opts = [dict(o, label=machine_label(o.get('name_vi'), o.get('name_zh')))
             for o in all_.get('options', []) if o.get('segment') == ms]
     out = dict(base, options=opts, empty=not opts)
+    # ★修正單 5:停用的機器【新資料選不到】(不在 options),但已引用的舊資料照常顯示 ⇒ 另外回一份給畫面認名字
+    try:
+        _c = get_conn()
+        try:
+            out['inactive_options'] = [
+                dict(dict(r), label=machine_label(r['name_vi'], r['name_zh']))
+                for r in _c.execute('SELECT id, segment, seq, name_zh, name_vi FROM machine_type '
+                                    'WHERE segment=? AND COALESCE(active,1)=0 ORDER BY seq', (ms,)).fetchall()]
+        finally:
+            _c.close()
+    except Exception:
+        out['inactive_options'] = []
     if all_.get('degraded'):
         # 降級來源沒有真的 id（canonical 常數不是資料列）→ 據實標記，不假造 id。
         out['degraded'] = True
@@ -9782,11 +11011,21 @@ def list_machine_types():
         #   先前這裡沒有 id，前端只拿得到 (segment, seq, name_zh, name_vi)，
         #   於是「唯一鍵」只能自己拼；拼成 (segment, name_zh) 就會把
         #   Assembly/打磨机 那兩台不同的機器併成一台（紅向①）。
-        rows = conn.execute(
-            'SELECT id, segment, seq, name_zh, name_vi FROM machine_type '
-            'ORDER BY segment ASC, seq ASC'
-        ).fetchall()
+        try:
+            rows = conn.execute(
+                'SELECT id, segment, seq, name_zh, name_vi FROM machine_type '
+                'WHERE COALESCE(active,1)=1 ORDER BY segment ASC, seq ASC'
+            ).fetchall()
+        except Exception:          # 舊庫還沒有 active 欄(M050 之前)
+            rows = conn.execute(
+                'SELECT id, segment, seq, name_zh, name_vi FROM machine_type '
+                'ORDER BY segment ASC, seq ASC'
+            ).fetchall()
         opts = [dict(r) for r in rows]
+        if not opts:
+            # 全部都被停用 ≠ 表壞掉:有資料列就照實回空,不要退回 canonical 常數把停用的又變回來
+            if conn.execute('SELECT COUNT(*) FROM machine_type').fetchone()[0] > 0:
+                return {'ok': True, 'options': [], 'source': 'db', 'count': 0}
     except Exception as e:
         opts, err = [], str(e)      # 舊庫未跑 M020 → no such table 等
     finally:
@@ -12519,5 +13758,354 @@ def get_bianzhi_months():
         return {'ok': True, 'months': ['2026-05', '2026-06', '2026-07']}
     except Exception as e:
         return {'ok': False, 'error': str(e)}
+    finally:
+        conn.close()
+
+
+
+# ══════════════════════════════════════════════════════════════════════════════════════════
+# 2026-10-08 規格書修正單_20261008_總表頁簽與總結欄位 —— IE 總表的頁簽制總結欄位 + 導入表
+#   一列 = Model + ART + EOLR(Jim ①)。數字一律取【已核准鎖定版】;沒有鎖定版 → 全部 None(畫面「—」),不取草稿值。
+#   算術只有這一份:人數/標時走 list_ie_models()(= zone_rollup,與編輯頁同源),PPH/Eff/E-PPH/Diff 在這裡算。
+#   ★60 與 120 的 PPH 相同、標時相同、人數成比例是【正確結果】(人數同比例放大,商不變)——不得「修正」。
+# ══════════════════════════════════════════════════════════════════════════════════════════
+import math as _math
+
+SUMMARY_CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'summary_config.json')
+
+
+def summary_config():
+    """常數 233、0.8 一律從設定檔讀(規格第四節:寫在設定檔,不寫死在程式)。讀不到就明講,不退回寫死的值。"""
+    try:
+        with open(SUMMARY_CONFIG_PATH, encoding='utf-8-sig') as f:
+            c = json.load(f)
+        return {'eff_divisor': float(c['eff_divisor']), 'target_ratio': float(c['target_ratio'])}
+    except Exception as e:
+        raise RuntimeError('總結欄位的常數設定檔讀不到或格式不對(%s):%s' % (SUMMARY_CONFIG_PATH, e))
+
+
+# 導入表欄名(第一列)→ 庫欄名。欄名固定、順序不限、多出來的欄忽略(規格 6-8)。
+SUMMARY_IMPORT_COLS = [
+    ('季度', 'season', 'text'), ('材料類', 'material', 'text'), ('Category', 'category', 'text'),
+    ('顏色', 'color', 'text'), ('中碼數', 'mid_size', 'text'), ('大底碼', 'outsole_size', 'text'),
+    ('編制人數_CS', 'hc_cs', 'num'), ('編制人數_Assembly', 'hc_assembly', 'num'),
+    ('編制人數_Stockfitting', 'hc_stf', 'num'), ('Labor count', 'labor_count', 'text'),
+]
+_SUMMARY_LABEL = {f: lab for lab, f, _t in SUMMARY_IMPORT_COLS}
+
+
+def _ceil_int(v):
+    """無條件進位到整數(只有人數頁簽的 CSA、C2B 用)。先 round 到 6 位:45.0000000001 這種浮點雜訊不得被進成 46。"""
+    return None if v is None else int(_math.ceil(round(float(v), 6)))
+
+
+def _sum_all(vals):
+    """四捨五入以外的唯一規則:有任何一段沒有值 → 整個合計沒有值(None),不拿缺的當 0。"""
+    return None if any(v is None for v in vals) else float(sum(vals))
+
+
+def _div(a, b):
+    return None if (a is None or b is None or float(b) == 0.0) else float(a) / float(b)
+
+
+def summary_row_values(eolr, locked, actual, std, info, cfg):
+    """一列的全部頁簽數字(純函式:只看傳進來的東西,不查庫 —— 自檢與畫面用的是同一支)。
+    actual / std:{'cutting','stitching','assembly','stf'} → 實際人數 / 標時(秒);info:導入表那一列(或 {})。"""
+    none5 = lambda keys: {k: None for k in keys}
+    out = {
+        'hc': none5(('cutting', 'stitching', 'assembly', 'stf', 'csa', 'c2b')),
+        'pph': none5(('cs', 'assembly', 'stf', 'csa', 'c2b')),
+        'std': none5(('cutting', 'stitching', 'assembly', 'stf', 'total')),
+        'eff': none5(('hc_cs', 'hc_assembly', 'hc_stf', 'hc_csa', 'hc_c2b', 'e_pph_csa', 'e_pph_c2b', 'diff_csa', 'diff_c2b')),
+        'eff_csa': None, 'eff_c2b': None,
+    }
+    if not locked or eolr is None:
+        return out                                   # 沒有鎖定版:固定區 Eff 與右側全部「—」,不取草稿值
+    a = actual or {}
+    t = std or {}
+    cut, sti, asm, stf = a.get('cutting'), a.get('stitching'), a.get('assembly'), a.get('stf')
+    csa_raw = _sum_all([cut, sti, asm])
+    c2b_raw = _sum_all([cut, sti, asm, stf])
+    out['hc'] = {'cutting': cut, 'stitching': sti, 'assembly': asm, 'stf': stf,
+                 'csa': _ceil_int(csa_raw), 'c2b': _ceil_int(c2b_raw)}      # ★只有這兩欄進位;其餘一律保留小數
+    out['std'] = {'cutting': t.get('cutting'), 'stitching': t.get('stitching'), 'assembly': t.get('assembly'), 'stf': t.get('stf'),
+                  'total': _sum_all([t.get('cutting'), t.get('stitching'), t.get('assembly'), t.get('stf')])}
+    e = float(eolr)
+    # ★PPH 的分母是各段【自己的人數】(Jim ⑩),且用未進位的人數 —— 進位只是人數頁簽 CSA/C2B 兩欄的顯示規則
+    cs_den = _sum_all([cut, sti])
+    out['pph'] = {'cs': _div(e, cs_den), 'assembly': _div(e, asm), 'stf': _div(e, stf),
+                  'csa': _div(e, csa_raw), 'c2b': _div(e, c2b_raw)}
+    inf = info or {}
+    hcs, hca, hcf = inf.get('hc_cs'), inf.get('hc_assembly'), inf.get('hc_stf')
+    hc_csa = _sum_all([hcs, hca])
+    hc_c2b = _sum_all([hcs, hca, hcf])
+    div_, ratio = cfg['eff_divisor'], cfg['target_ratio']
+    e_csa = None if hc_csa in (None, 0) else (ratio / hc_csa) * div_
+    e_c2b = None if hc_c2b in (None, 0) else (ratio / hc_c2b) * div_
+    out['eff'] = {'hc_cs': hcs, 'hc_assembly': hca, 'hc_stf': hcf, 'hc_csa': hc_csa, 'hc_c2b': hc_c2b,
+                  'e_pph_csa': e_csa, 'e_pph_c2b': e_c2b,
+                  'diff_csa': (None if (out['pph']['csa'] is None or e_csa is None) else out['pph']['csa'] - e_csa),
+                  'diff_c2b': (None if (out['pph']['c2b'] is None or e_c2b is None) else out['pph']['c2b'] - e_c2b)}
+    out['eff_csa'] = (None if (out['pph']['csa'] is None or hc_csa is None) else out['pph']['csa'] * hc_csa / div_)
+    out['eff_c2b'] = (None if (out['pph']['c2b'] is None or hc_c2b is None) else out['pph']['c2b'] * hc_c2b / div_)
+    return out
+
+
+def _summary_info_map(conn):
+    m = {}
+    try:
+        for r in conn.execute('SELECT * FROM model_art_info'):
+            m[(r['model_id'], r['art'])] = dict(r)
+    except sqlite3.OperationalError:
+        pass                                          # 舊庫還沒跑 M057 → 視同「還沒導入任何東西」
+    return m
+
+
+def ie_summary():
+    """IE 總表的頁簽資料:一列 = Model + ART + EOLR。回 {ok, rows[], config}。"""
+    cfg = summary_config()
+    base = list_ie_models()
+    conn = get_conn()
+    try:
+        info = _summary_info_map(conn)
+    finally:
+        conn.close()
+    rows = []
+    for b in base['models']:
+        arts = b['arts'] or ['']
+        for art in arts:
+            inf = info.get((b['model_id'], art)) or {}
+            for r in b['rows']:
+                v = summary_row_values(r['eolr'], r.get('locked'), r.get('actual'), r.get('std'), inf, cfg)
+                rows.append({
+                    'model_id': b['model_id'], 'model_key': b['model_key'], 'shoe': b['shoe'], 'art': art,
+                    'arts': b['arts'], 'header_ids': b['header_ids'], 'eolr': r['eolr'], 'locked': bool(r.get('locked')),
+                    'season': inf.get('season'), 'labor_count': inf.get('labor_count'),
+                    # ★規格 1-6 / 驗收 (h):沒有鎖定版的列,「右側全部欄位」(含鞋型資訊頁簽)一律「—」;
+                    #   季度、Labor count 在固定區,不屬於那一句,照導入表顯示。
+                    'material': inf.get('material') if r.get('locked') else None,
+                    'category': inf.get('category') if r.get('locked') else None,
+                    'color': inf.get('color') if r.get('locked') else None,
+                    'mid_size': inf.get('mid_size') if r.get('locked') else None,
+                    'outsole_size': inf.get('outsole_size') if r.get('locked') else None,
+                    'has_import': bool(inf), **v})
+    return {'ok': True, 'rows': rows, 'config': cfg}
+
+
+# ───────────────────────────── 導入表(規格第六節 6-7 ~ 6-17)─────────────────────────────
+def summary_import_template_bytes():
+    """「下載空白範本」:一個只有第一列欄名的 .xlsx,欄名與規格第六節那一行一字不差(Model、ART 在最前面)。"""
+    import io as _io
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = '導入表'
+    ws.append(['Model', 'ART'] + [lab for lab, _f, _t in SUMMARY_IMPORT_COLS])
+    for i in range(1, ws.max_column + 1):
+        ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = 18
+    buf = _io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _cell_text(v):
+    if v is None:
+        return None
+    if isinstance(v, float) and v == int(v):
+        v = int(v)
+    t = str(v).strip()
+    return t or None
+
+
+def _parse_import_xlsx(data):
+    """讀 .xlsx → ({'rows':[{row, model, art, values:{庫欄:值}}], 'bad':[...], 'dups':[...], 'ignored_cols':[...], 'missing_cols':[...]}).
+    第一列是欄名;一列一個 Model + ART;必要欄只有 Model、ART;其餘欄缺了就那一格不導入(不整張退回)。空白格 = 沒給值,不清掉庫裡的舊值。"""
+    import io as _io
+    import openpyxl
+    wb = openpyxl.load_workbook(_io.BytesIO(data), data_only=True, read_only=True)
+    ws = wb.worksheets[0]
+    it = ws.iter_rows(values_only=True)
+    try:
+        head = next(it)
+    except StopIteration:
+        raise ValueError('檔案是空的:第一列要放欄名')
+    names = [(_cell_text(h) or '') for h in head]
+    idx = {}
+    for i, n in enumerate(names):
+        if n and n.casefold() not in idx:
+            idx[n.casefold()] = i
+    if 'model' not in idx or 'art' not in idx:
+        raise ValueError('第一列找不到必要欄名「Model」或「ART」(欄名要一字不差;順序不限)')
+    cols = []
+    for lab, f, typ in SUMMARY_IMPORT_COLS:
+        if lab.casefold() in idx:
+            cols.append((lab, f, typ, idx[lab.casefold()]))
+    known = {'model', 'art'} | {lab.casefold() for lab, _f, _t in SUMMARY_IMPORT_COLS}
+    ignored = [n for n in names if n and n.casefold() not in known]
+    missing = [lab for lab, f, typ in SUMMARY_IMPORT_COLS if lab.casefold() not in idx]
+    rows, bad, seen, dups = [], [], {}, []
+    for n, r in enumerate(it, start=2):
+        if r is None or all(c is None or str(c).strip() == '' for c in r):
+            continue
+        model = _cell_text(r[idx['model']]) if idx['model'] < len(r) else None
+        art = _cell_text(r[idx['art']]) if idx['art'] < len(r) else None
+        if not model or not art:
+            bad.append({'row': n, 'col': 'Model / ART', 'value': '', 'why': 'Model 或 ART 是空的,這一列跳過', 'why_key': 'imp.why.nokey'})
+            continue
+        vals = {}
+        for lab, f, typ, ci in cols:
+            raw = r[ci] if ci < len(r) else None
+            if raw is None or str(raw).strip() == '':
+                continue
+            if typ == 'num':
+                try:
+                    x = float(str(raw).strip().replace(',', ''))
+                    if x < 0 or x != x:
+                        raise ValueError
+                    vals[f] = x
+                except ValueError:
+                    bad.append({'row': n, 'col': lab, 'value': str(raw)[:30], 'why': '不是有效的數字,這一格不導入', 'why_key': 'imp.why.badnum'})
+            else:
+                vals[f] = _cell_text(raw)
+        key = (model, art)
+        if key in seen:
+            dups.append({'row': n, 'model': model, 'art': art, 'same_as_row': seen[key]})
+            rows = [x for x in rows if (x['model'], x['art']) != key]      # 同一 Model+ART 出現多列:以最後一列為準
+        seen[key] = n
+        rows.append({'row': n, 'model': model, 'art': art, 'values': vals})
+    wb.close()
+    return {'rows': rows, 'bad': bad, 'dups': dups, 'ignored_cols': ignored, 'missing_cols': missing}
+
+
+def summary_import_preview(actor, filename, data):
+    """上傳 → 比對 → 預覽(★不寫任何資料;只存一份暫存等 manager 確認)。回 {ok, token, summary, unmatched, changes, ...}。"""
+    import secrets
+    try:
+        parsed = _parse_import_xlsx(data)
+    except Exception as e:
+        return {'ok': False, 'error': '讀不懂這個檔案:%s' % e, 'error_key': 'imp.err.parse', 'error_args': {'e': str(e)}, 'code': 400}
+    conn = get_conn()
+    try:
+        mid = {}
+        for r in conn.execute('SELECT id, model_key FROM model'):
+            mid[r['model_key']] = r['id']
+        artset = {(r['model_id'], r['art']) for r in conn.execute('SELECT model_id, art FROM ob_articles WHERE model_id IS NOT NULL')}
+        info = _summary_info_map(conn)
+        matched, unmatched, changes = [], [], []
+        for rec in parsed['rows']:
+            m = mid.get(rec['model'])
+            if m is None:
+                unmatched.append({'row': rec['row'], 'model': rec['model'], 'art': rec['art'], 'why': '系統裡沒有這個 Model', 'why_key': 'imp.why.nomodel'})
+                continue
+            if (m, rec['art']) not in artset:
+                unmatched.append({'row': rec['row'], 'model': rec['model'], 'art': rec['art'], 'why': '這個 Model 底下沒有掛這個 ART', 'why_key': 'imp.why.noart'})
+                continue
+            old = info.get((m, rec['art'])) or {}
+            ch = []
+            for f, newv in rec['values'].items():
+                ov = old.get(f)
+                same = (ov is not None and newv is not None and ((float(ov) == float(newv)) if isinstance(newv, float) else str(ov) == str(newv)))
+                if not same:
+                    ch.append({'row': rec['row'], 'model': rec['model'], 'art': rec['art'], 'field': f, 'label': _SUMMARY_LABEL[f],
+                               'old': ov, 'new': newv, 'had_old': ov is not None})
+            matched.append({'model_id': m, 'model': rec['model'], 'art': rec['art'], 'values': rec['values'], 'row': rec['row']})
+            changes.extend(ch)
+        token = secrets.token_hex(16)
+        payload = {'matched': matched, 'changes': changes, 'unmatched': unmatched, 'total': len(parsed['rows']),
+                   'bad': parsed['bad'], 'dups': parsed['dups']}
+        conn.execute('DELETE FROM summary_import_pending WHERE created_at < datetime(\'now\',\'localtime\',\'-1 day\')')
+        conn.execute('INSERT INTO summary_import_pending (token, actor, filename, payload) VALUES (?,?,?,?)',
+                     (token, actor, filename, json.dumps(payload, ensure_ascii=False)))
+        conn.commit()
+    finally:
+        conn.close()
+    overwrite_n = sum(1 for c in changes if c['had_old'])
+    return {'ok': True, 'token': token, 'filename': filename,
+            'summary': {'total_rows': len(parsed['rows']), 'matched_rows': len(matched), 'unmatched_rows': len(unmatched),
+                        'changed_cells': len(changes), 'overwrite_cells': overwrite_n, 'new_cells': len(changes) - overwrite_n,
+                        'bad_cells': len(parsed['bad']), 'duplicate_rows': len(parsed['dups'])},
+            'unmatched': unmatched[:300], 'changes': changes[:500], 'changes_total': len(changes),
+            'bad': parsed['bad'][:100], 'dups': parsed['dups'][:50],
+            'ignored_cols': parsed['ignored_cols'], 'missing_cols': parsed['missing_cols']}
+
+
+def summary_import_commit(actor, role, token, mode):
+    """manager / admin 確認後才真的寫入。mode:'overwrite'(整批覆蓋)| 'skip'(整批跳過已有值的格,只補空的)。
+    ★匯入前自動備份整庫(備份不成就不寫);★整筆一個交易,任何一步失敗全部不寫入;★留匯入記錄。"""
+    if mode not in ('overwrite', 'skip'):
+        return {'ok': False, 'error': '請選「整批覆蓋」或「整批跳過」', 'error_key': 'imp.err.mode', 'code': 400}
+    conn = get_conn()
+    try:
+        row = conn.execute('SELECT * FROM summary_import_pending WHERE token=?', (token or '',)).fetchone()
+        if not row:
+            return {'ok': False, 'error': '找不到這次的預覽(可能已經確認過、或已過期)。請重新上傳檔案。', 'error_key': 'imp.err.nopending', 'code': 404}
+        pl = json.loads(row['payload'])
+        filename = row['filename']
+    finally:
+        conn.close()
+    # ① 先備份整庫(失敗就不往下寫 —— 規格 6-17)
+    try:
+        import db_backup
+        bk = db_backup.backup(src=DB_PATH)
+    except Exception as e:
+        return {'ok': False, 'error': '匯入前自動備份沒成功,所以沒有匯入任何東西(%s)' % type(e).__name__, 'error_key': 'imp.err.backup', 'error_args': {'e': type(e).__name__}, 'code': 500}
+    # ② 整筆交易
+    conn = get_conn()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        applied = []
+        by_key = {}
+        for c in pl['changes']:
+            by_key.setdefault((c['model'], c['art']), []).append(c)
+        for rec in pl['matched']:
+            mine = by_key.get((rec['model'], rec['art']), [])
+            todo = [c for c in mine if (mode == 'overwrite' or not c['had_old'])]
+            if not todo:
+                continue
+            cur = conn.execute('SELECT id FROM model_art_info WHERE model_id=? AND art=?', (rec['model_id'], rec['art'])).fetchone()
+            if not cur:
+                conn.execute('INSERT INTO model_art_info (model_id, art, updated_at, updated_by) VALUES (?,?,datetime(\'now\',\'localtime\'),?)',
+                             (rec['model_id'], rec['art'], actor))
+            for c in todo:
+                f = c['field']
+                assert f in _SUMMARY_LABEL                    # 欄名只能是白名單裡的(組 SQL 用)
+                conn.execute('UPDATE model_art_info SET %s=?, updated_at=datetime(\'now\',\'localtime\'), updated_by=? WHERE model_id=? AND art=?' % f,
+                             (c['new'], actor, rec['model_id'], rec['art']))
+                applied.append(c)
+        conn.execute("""INSERT INTO summary_import_log (actor, actor_role, filename, mode, total_rows, matched_rows, unmatched_rows, changed_cells, detail)
+                        VALUES (?,?,?,?,?,?,?,?,?)""",
+                     (actor, role, filename, mode, pl['total'], len(pl['matched']), len(pl['unmatched']), len(applied),
+                      json.dumps({'changes': applied[:2000], 'unmatched': pl['unmatched'][:500], 'skipped_cells': len(pl['changes']) - len(applied),
+                                  'backup': os.path.basename(str(bk.get('path', '')))}, ensure_ascii=False)))
+        conn.execute('DELETE FROM summary_import_pending WHERE token=?', (token,))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': '匯入失敗,整筆都沒有寫入(%s)' % type(e).__name__, 'error_key': 'imp.err.rollback', 'error_args': {'e': type(e).__name__}, 'code': 500}
+    finally:
+        conn.close()
+    return {'ok': True, 'mode': mode, 'matched_rows': len(pl['matched']), 'unmatched_rows': len(pl['unmatched']),
+            'changed_cells': len(applied), 'skipped_cells': len(pl['changes']) - len(applied),
+            'backup': os.path.basename(str(bk.get('path', '')))}
+
+
+def summary_import_log_list(limit=100):
+    conn = get_conn()
+    try:
+        out = []
+        for r in conn.execute('SELECT id, at, actor, actor_role, filename, mode, total_rows, matched_rows, unmatched_rows, changed_cells, detail '
+                              'FROM summary_import_log ORDER BY id DESC LIMIT ?', (int(limit),)):
+            d = dict(r)
+            try:
+                dd = json.loads(d.pop('detail') or '{}')
+            except Exception:
+                dd = {}
+            d['changes'] = dd.get('changes', [])
+            d['unmatched'] = dd.get('unmatched', [])
+            d['skipped_cells'] = dd.get('skipped_cells', 0)
+            out.append(d)
+        return {'ok': True, 'log': out}
+    except sqlite3.OperationalError:
+        return {'ok': True, 'log': []}
     finally:
         conn.close()

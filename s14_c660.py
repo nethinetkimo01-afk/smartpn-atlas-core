@@ -45,7 +45,7 @@ EOLR = 120                      # ★除數 = 3600/120 = 30
 #    'nt','ap','st-out','th-out','ac','s-machine_type','mq']
 C_PN, C_BOB = 'pn', 's-bobbin_change_time'
 C_MAN, C_CLAMP, C_MACH = 's-manual_time', 's-clamp_change_time', 's-machine_time'
-# ★★D6 第二次工具先驗(★量測工具自己又錯一次,★據實記):★我原本讀 `input.nt` ⇒ 讀到 None,
+# ★★D6 第二次工具先驗(★量測工具自己又錯一次,★據實記):★我原本讀 `:is(input,select).nt` ⇒ 讀到 None,
 #   ★而【直接呼叫 `get_model_ie_sheet()`】拿到的是 `normal_time_calc = -4.0` ——
 #   ★★∴ 錯的是【量法】不是【被測物】。★根因逐字在 `ie_model_edit.html` L996~997:
 #   ★常駐空白新增列(isNew)沒有 `normal_time_calc` ⇒ 正常時間被畫成【手填源頭欄 `nt`】;

@@ -117,18 +117,6 @@ input[type=checkbox]{width:14px;height:14px;cursor:pointer}
 
 <div class="content" id="content"><div class="loading">載入中...</div></div>
 
-<div class="overlay" id="loginOverlay">
-  <div class="login-box">
-    <h3>切換身份</h3>
-    <div class="lrow"><label>帳號</label><input id="lUser" placeholder="jim / tongcai / dianno / dacu"></div>
-    <div class="lrow"><label>密碼</label><input id="lPass" type="password" placeholder="tongcai"></div>
-    <div class="lbtns">
-      <button class="btn btn-cancel" onclick="closeLogin()">取消</button>
-      <button class="btn btn-save" onclick="doLogin()">登入</button>
-    </div>
-  </div>
-</div>
-
 <div class="toast" id="toast"></div>
 
 <!-- ★頁面內對話框元件。**絕對路徑**：本頁同時掛 /allocation 與 /ie/cutting（兩段），
@@ -260,7 +248,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','
 async function checkSession() {
   try {
     const r = await fetch('/api/allocation/me').then(r=>r.json());
-    if (r.ok && r.username) { _role=r.role; _unit=r.unit; _username=r.username; }
+    if (r.ok && r.user && r.user.username) { _role=r.user.role; _unit=r.user.unit; _username=r.user.username; }
     else { _role=null; _unit=null; _username=null; }
   } catch { _role=null; }
   updateWhoUI();
@@ -475,22 +463,14 @@ async function toggleLock(){
   }
 }
 
-function openLogin(){ document.getElementById('loginOverlay').classList.add('show'); }
-function closeLogin(){ document.getElementById('loginOverlay').classList.remove('show'); }
-async function doLogin(){
-  const u=document.getElementById('lUser').value.trim();
-  const p=document.getElementById('lPass').value;
-  const r=await fetch('/api/allocation/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})}).then(r=>r.json());
-  if(r.ok){ _role=r.role; _unit=r.unit; _username=r.username; closeLogin(); updateWhoUI(); showToast(`已切換：${r.name}`); _allData=null; loadData(); }
-  else showToast('登入失敗: '+(r.error||''));
-}
-document.getElementById('loginOverlay').addEventListener('click',function(e){if(e.target===this)closeLogin();});
-document.getElementById('lPass').addEventListener('keydown',function(e){if(e.key==='Enter')doLogin();});
+function openLogin(){ location.href='/login'; }   // 沒有「輸入帳號名切換身份」了:要換人就回登入頁用密碼登入
 
 function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.style.display='block';clearTimeout(t._tm);t._tm=setTimeout(()=>{t.style.display='none';},2500);}
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 
 init();
 </script>
+<!-- 表格對齊基準 20261009:對齊只在 atlas_table.js 定義(class 套用),本頁不另寫 -->
+<script src="/atlas_table.js?v=20261009-1"></script>
 </body>
 </html>

@@ -79,6 +79,13 @@ def typein(pg, sel, value):
         pg.evaluate("()=>document.querySelectorAll('table.zt[data-zone]')"
                     ".forEach(t=>expandAllPosts(t.dataset.zone,true))")
         pg.wait_for_timeout(150)
+    # ★★C-741(2026-08-21,E8/G-32):★連刀那一格已經是真的 `<select>` ——
+    #   ★對 `<select>` 逐字敲鍵盤 = 瀏覽器【按字母跳 option】,★選到哪一個不受控;
+    #   ★∴ 先問 tagName,★是 SELECT 就【真的用選的】。★其餘格子照舊逐字敲。
+    if (loc.first.evaluate('e => e.tagName') or '').upper() == 'SELECT':
+        loc.first.select_option(str(value))
+        pg.wait_for_timeout(24)
+        return
     loc.click()
     loc.press_sequentially(str(value), delay=8)
     pg.wait_for_timeout(25)
@@ -250,13 +257,13 @@ def main():
                 'table.zt[data-zone="%s"] tbody tr' % ZONE,
                 """els => els.filter(t => !t.dataset.newrow).map(t => ({
                      seq: t.dataset.seq,
-                     part: (t.querySelector('input.part')||{}).value,
-                     lay:  (t.querySelector('input.lay')||{}).value,
-                     qty:  (t.querySelector('input.qty')||{}).value,
-                     cph:  (t.querySelector('input.cph')||{}).value,
-                     il:   (t.querySelector('input.il')||{}).value,
-                     mark: (t.querySelector('input.ps-post_marking')||{}).value,
-                     heat: (t.querySelector('input.ps-post_heat')||{}).value }))""")
+                     part: (t.querySelector(':is(input,select).part')||{}).value,
+                     lay:  (t.querySelector(':is(input,select).lay')||{}).value,
+                     qty:  (t.querySelector(':is(input,select).qty')||{}).value,
+                     cph:  (t.querySelector(':is(input,select).cph')||{}).value,
+                     il:   (t.querySelector(':is(input,select).il')||{}).value,
+                     mark: (t.querySelector(':is(input,select).ps-post_marking')||{}).value,
+                     heat: (t.querySelector(':is(input,select).ps-post_heat')||{}).value }))""")
             ck('②-2 ★★該 ART 原有的 IE 工序看得到（列數）',
                len(got) == len(SRCROWS),
                '畫面實得 %d 列 ／ 舊資料 %d 列%s'

@@ -213,9 +213,9 @@ def main():
             ck('F-3 ★欄數契約：1(序號) ＋ 10(裁斷機欄) ＋ 7×3 ＝ 32',
                n_cols == 1 + 10 + 7 * 3, '實得 %d 欄' % n_cols)
             pg.evaluate("()=>expandAllPosts('裁斷機',true)"); pg.wait_for_timeout(300)
-            has7 = pg.locator(Z + 'tbody tr[data-seq="1"] input.ps-' + k7).count()
-            ck('F-4 ★★第 7 組**填得進去**：`input.ps-%s` 在該列上存在且可編輯' % k7,
-               has7 == 1 and pg.locator(Z + 'tbody tr[data-seq="1"] input.ps-'
+            has7 = pg.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).ps-' + k7).count()
+            ck('F-4 ★★第 7 組**填得進去**：`:is(input,select).ps-%s` 在該列上存在且可編輯' % k7,
+               has7 == 1 and pg.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).ps-'
                                         + k7).is_editable(),
                '實得 %d 個輸入格' % has7)
             shot(pg, '畫面畫出七組post')
@@ -224,9 +224,9 @@ def main():
             print('\n-- ③ 各填一組 → 存 → 重開值還在 --')
             for (nm, lk, v) in POST7:
                 key = lk or k7
-                el = pg.locator(Z + 'tbody tr[data-seq="1"] input.ps-' + key)
+                el = pg.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).ps-' + key)
                 el.click(); el.press('Control+a'); el.press_sequentially(str(v), delay=8)
-            ac7 = pg.locator(Z + 'tbody tr[data-seq="1"] input.pa-' + k7)
+            ac7 = pg.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).pa-' + k7)
             ac7.click(); ac7.press_sequentially('1.5', delay=10)
             pg.wait_for_timeout(250)
             posted = []
@@ -244,12 +244,12 @@ def main():
             back = {}
             for (nm, lk, v) in POST7:
                 key = lk or k7
-                back[nm] = pg.locator(Z + 'tbody tr[data-seq="1"] input.ps-' + key).input_value()
+                back[nm] = pg.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).ps-' + key).input_value()
             bad = [(nm, back[nm], v) for (nm, lk, v) in POST7
                    if abs(float(back[nm] or -1) - v) > 1e-9]
             ck('S-3 ★★★重開頁後**七組的值全部還在**（逐組比，不是抽樣）',
                not bad, '對上 %d 組／對不上 %s' % (7 - len(bad), bad or '無'))
-            v_ac7 = pg.locator(Z + 'tbody tr[data-seq="1"] input.pa-' + k7).input_value()
+            v_ac7 = pg.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).pa-' + k7).input_value()
             ck('S-4 ★第 7 組的**實際人數**也存得回來 ＝ 1.5（M032 那一欄在新路上沒漏）',
                abs(float(v_ac7 or -1) - 1.5) < 1e-9, '實得 %r' % v_ac7)
             shot(pg, '重開後七組值還在')
@@ -284,7 +284,7 @@ def main():
                             'post_edge_std': 999})
             pg.goto(URL, wait_until='networkidle'); pg.wait_for_timeout(1300)
             pg.evaluate("()=>expandAllPosts('裁斷機',true)"); pg.wait_for_timeout(250)
-            shown = pg.locator(Z + 'tbody tr[data-seq="1"] input.ps-post_edge').input_value()
+            shown = pg.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).ps-post_edge').input_value()
             zc3 = zone_of(base, MID, ed)
             c = sqlite3.connect(WORK)
             raw6 = c.execute("SELECT post_edge_std FROM model_ie_process WHERE model_id=? "

@@ -107,14 +107,18 @@ def act22(br, rec):
     #     —— ★★選項★不是寫死的,是 `/api/machine_types?ie_segment=<段>` 撈回來的
     #     (`ie_model_edit.html` L829 逐字記過:不帶段參數會回全部 63 列)。
     #   ★★D4:★先印【選項有幾個】—— ★0 個的話「選得到」是恆綠(什麼都選不到也不會紅)。
+    #   ★★C-741(2026-08-21):★這一欄已經是真的 `<select>` ⇒ ★`<datalist id="mtlist">`
+    #     ★不再輸出,★選項改從 `<select>` 自己的 `<option>` 讀;★空值那一個不算機種。
     dl = pe.evaluate(
-        """() => {const inp = document.querySelector('table.zt input.s-machine_type');
+        """() => {const inp = document.querySelector('table.zt :is(input,select).s-machine_type');
           const list = inp ? inp.getAttribute('list') : null;
-          const d = list ? document.getElementById(list) : null;
-          return {has_input: !!inp, list: list,
-                  n_opts: d ? d.querySelectorAll('option').length : 0,
-                  opts: d ? Array.from(d.querySelectorAll('option')).slice(0, 5)
-                              .map(o => o.value) : []};}""")
+          const d = (inp && inp.tagName === 'SELECT') ? inp
+                  : (list ? document.getElementById(list) : null);
+          const os = d ? Array.from(d.querySelectorAll('option')).filter(o => o.value !== '')
+                       : [];
+          return {has_input: !!inp, list: list || '',
+                  tag: inp ? inp.tagName : '',
+                  n_opts: os.length, opts: os.slice(0, 5).map(o => o.value)};}""")
     sq_m = real_seqs()[0]
     pick = (dl['opts'] or [''])[0]
     ok_type, err_type = S3.type_cell(pe, ZONE, sq_m, 's-machine_type', pick)
@@ -124,20 +128,21 @@ def act22(br, rec):
     scr_m = pe.evaluate(
         "a => {const tr = document.querySelector('table.zt[data-zone=\"'+a.z+'\"]"
         " tbody tr[data-seq=\"'+a.s+'\"]');"
-        " const i = tr && tr.querySelector('input.s-machine_type');"
+        " const i = tr && tr.querySelector(':is(input,select).s-machine_type');"
         " return i ? i.value : null;}", {'z': ZONE, 's': sq_m})
     db_m = E.qdb("SELECT COALESCE(machine_type,''), COALESCE(equipment_type,'')"
                  ' FROM model_ie_process WHERE model_id=? AND seq=?', (MID, sq_m))
     _shot_el(pe, 'table.zt[data-zone="%s"]' % ZONE, 'S14_E-7_機台下拉選完之後')
-    ok_e7 = (dl['has_input'] and dl['list'] == 'mtlist' and dl['n_opts'] > 0
+    # ★★C-741:「有下拉」的判準從 `list=='mtlist'` 改成【tag 是 SELECT】——★變嚴不是放寬。
+    ok_e7 = (dl['has_input'] and dl['tag'] == 'SELECT' and dl['n_opts'] > 0
              and ok_type and bool(pick) and scr_m == pick
              and bool(db_m) and pick in tuple(db_m[0]))
     rec.add('角色editor', 'E-7', '過' if ok_e7 else ('不過' if dl['n_opts'] else '未取得證據'),
-            '★K8 逐字「機台下拉」·★① 看得到:那一格 input 存在 %s、`list=%s`、'
-            '★★下拉選項 %d 個(★D4:★必須 > 0,★否則「選得到」是恆綠)、前五個 %s;'
-            '★② 按得動:真打入「%s」(打不進去:%s);'
+            '★K8 逐字「機台下拉」·★① 看得到:那一格存在 %s、tag=%s(★C-741 起要 SELECT)、'
+            '`list=%s`、★★下拉選項 %d 個(★D4:★必須 > 0,★否則「選得到」是恆綠)、前五個 %s;'
+            '★② 按得動:真選入「%s」(選不進去:%s);'
             '★③ 落地:畫面回讀「%s」、DB (machine_type, equipment_type) = %s'
-            % (dl['has_input'], dl['list'], dl['n_opts'], dl['opts'], pick,
+            % (dl['has_input'], dl['tag'], dl['list'], dl['n_opts'], dl['opts'], pick,
                err_type or '無', scr_m, db_m))
 
     # ══ E-8 ★實際人數改值 ═════════════════════════════════════════════════════
@@ -146,7 +151,7 @@ def act22(br, rec):
     #   ★★落地要查 `model_ie_row_actual(row_id, eolr)`(C-511:實際人數跟著版本走),
     #     ★不是查 `model_ie_process.actual_operators`。
     JS_AC = ("a => {const tr = document.querySelector('table.zt[data-zone=\"'+a.z+'\"]"
-             " tbody tr[data-seq=\"'+a.s+'\"]'); const i = tr && tr.querySelector('input.ac');"
+             " tbody tr[data-seq=\"'+a.s+'\"]'); const i = tr && tr.querySelector(':is(input,select).ac');"
              " return i ? {val: i.value, auto: i.getAttribute('data-auto')} : null;}")
     SQL_AC = ('SELECT a.actual_operators FROM model_ie_row_actual a'
               ' JOIN model_ie_process p ON p.id = a.row_id'

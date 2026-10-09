@@ -136,7 +136,7 @@ def act21(br, rec):
         """(z) => {const t = document.querySelector('table.zt[data-zone="'+z+'"]');
           const tr = t && t.querySelector('tbody tr[data-seq]');
           if (!tr) return [];
-          return Array.from(tr.querySelectorAll('input'))
+          return Array.from(tr.querySelectorAll('input,select'))
             .filter(x => !x.disabled && !x.readOnly).map(x => x.className);}""", ZONE)
     WANT = (('part', None), ('cat', '皮'), ('lay', 4), ('qty', 2),
             ('cph', None), ('il', 1), ('ap', 10))
@@ -158,7 +158,7 @@ def act21(br, rec):
         pe.wait_for_selector('table.zt[data-zone]', timeout=15000)
     scr = pe.evaluate(
         "z => Array.from(document.querySelectorAll('table.zt[data-zone=\"'+z+'\"]"
-        " tbody input.part')).map(x => x.value).filter(v => v)", ZONE)
+        " tbody :is(input,select).part')).map(x => x.value).filter(v => v)", ZONE)
     _shot_el(pe, 'table.zt[data-zone="%s"]' % ZONE, 'S14_E-4_editor逐格填完兩道')
     n_db1 = E.qdb('SELECT COUNT(*) FROM model_ie_process WHERE model_id=?', (MID,))[0][0]
     db_row = E.qdb(
@@ -183,7 +183,7 @@ def act21(br, rec):
     seq1 = pe.evaluate(
         "z => {const r = document.querySelector('table.zt[data-zone=\"'+z+'\"]"
         " tbody tr[data-seq]'); return r ? r.getAttribute('data-seq') : null;}", ZONE)
-    first = pe.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] input.lay'
+    first = pe.locator('table.zt[data-zone="%s"] tr[data-seq="%s"] :is(input,select).lay'
                        % (ZONE, seq1)).first
     S3.bring_into_view(pe, first)
     first.click()

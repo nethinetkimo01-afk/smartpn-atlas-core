@@ -90,7 +90,8 @@ def _listen_pid():
     ★★這一支是 `stop()` 找不到 pid 時的退路,★也是 `start()` 把 pid 檔補回來的來源。
     """
     try:
-        p = subprocess.run(['netstat', '-ano'], capture_output=True, timeout=TIMEOUT)
+        p = subprocess.run(['netstat', '-ano'], capture_output=True, timeout=TIMEOUT,
+                           creationflags=0x08000000)   # CREATE_NO_WINDOW:pythonw 起的子行程不得閃黑窗
         out = (p.stdout or b'').decode('utf-8', 'replace')
     except Exception:
         return None
@@ -110,7 +111,8 @@ def seed():
     os.makedirs(HOME, exist_ok=True)
     src = SEED % {'fb': FB, 'db': DB, 'pw': PW}
     p = subprocess.run([sys.executable, '-c', src], cwd=FB, capture_output=True,
-                       timeout=180, env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+                       timeout=180, env=dict(os.environ, PYTHONIOENCODING='utf-8'),
+                       creationflags=0x08000000)   # CREATE_NO_WINDOW
     out = (p.stdout or b'').decode('utf-8', 'replace') + (p.stderr or b'').decode('utf-8', 'replace')
     if 'SEED_OK' not in out:
         raise SystemExit('★種帳號失敗:%s' % out[-600:])
@@ -118,6 +120,12 @@ def seed():
 
 
 def start():
+    try:                                  # 更新失敗時可能留著備援頁佔著埠:先讓出來,才起得了真站
+        sys.path.insert(0, FB)
+        import update_common as _uc
+        _uc.standby_stop(PORT)
+    except Exception as e:
+        print('備援頁檢查略過(%s)' % e)
     if _busy():
         ok, msg = health()
         if ok:
@@ -168,8 +176,9 @@ def stop():
     rc = None
     if pid:
         try:
-            r = subprocess.run(['taskkill', '/PID', str(pid), '/F', '/T'],
-                               capture_output=True, timeout=20)
+            r = subprocess.run(['taskkill', '/PID', str(pid), '/F'],   # ★不加 /T(2026-10-09 事故:/T 連更新行程一起殺);站沒有需要一起殺的子行程
+                               capture_output=True, timeout=20,
+                               creationflags=0x08000000)   # CREATE_NO_WINDOW
             rc = r.returncode
         except Exception as e:
             print('★taskkill 沒有正常結束(%s)—— ★不當成致命,繼續往下等埠放掉' % e)

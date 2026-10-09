@@ -1,0 +1,124 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>機器名稱維護</title>
+<style>
+  :root{--line:#e4e9f2;--ink:#1d1d1f;--mut:#8a8a8e}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,"Microsoft JhengHei",sans-serif;color:var(--ink);background:#f5f5f7}
+  .hdr{background:#1a2744;color:#fff;padding:12px 20px;display:flex;align-items:center;justify-content:space-between}
+  .hdr h1{font-size:16px;margin:0;font-weight:600}
+  .hdr a{color:#cdd6f4;font-size:13px;text-decoration:none}
+  .wrap{max-width:1100px;margin:20px auto;padding:0 16px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px;overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+  th{color:var(--mut);font-weight:600;font-size:12px}
+  tr.seg td{background:#e3ebfb;font-weight:700;color:#2b4a8b}
+  tr.off td{color:#8a8a8e;background:#fafafa}
+  input.f{padding:4px 6px;border:1px solid #c7c7cc;border-radius:5px;font-size:13px}
+  input.f.seq{width:60px}
+  input.f.nm{width:190px}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;margin-right:3px}
+  .btn:hover{background:#f0f4fb}
+  .btn-pri{background:#1a2744;color:#fff;border-color:#1a2744}
+  .btn-danger{color:#c0392b;border-color:#f0c9c4}
+  .badge{font-size:11px;padding:2px 7px;border-radius:10px}
+  .b-on{background:#e5f6ec;color:#1d9e6b}.b-off{background:#f0f0f0;color:#8a8a8e}
+  .ref{font-size:11px;color:#b26a00}
+  .add-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:13px;display:none}
+  .msg.err{background:#fdecea;color:#b71c1c;display:block}
+  .msg.ok{background:#e8f5e9;color:#1b5e20;display:block}
+  .ro{font-size:12px;color:#8a5a00;background:#fff6e0;border:1px solid #f0d9a0;border-radius:8px;padding:8px 12px;margin-bottom:12px}
+</style>
+<div class="hdr">
+  <h1>⚙ 機器名稱維護</h1>
+  <a href="/ie-list">← 返回 IE 清單</a>
+</div>
+<div class="wrap">
+  <div id="msg" class="msg"></div>
+  <div id="ro" class="ro" style="display:none">你的角色只能查看這份清單,不能新增、修改、停用或刪除。</div>
+  <div id="addcard"></div>
+  <div class="card"><table id="tbl"><thead><tr>
+    <th>段</th><th style="width:80px">順序</th><th>中文名</th><th>越南文名</th><th style="width:90px">狀態</th><th style="width:90px">被引用</th><th id="th-act" style="width:330px">操作</th>
+  </tr></thead><tbody id="tbody"></tbody></table></div>
+  <div id="logcard"></div>
+</div>
+<script src="/atlas_dialog.js?v=f077-1"></script>
+<script>
+let CAN_EDIT=false, SEGS=['Stitching','Assembly','Stockfitting'];
+const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function showMsg(m,ok){const e=document.getElementById('msg');e.textContent=m;e.className='msg '+(ok?'ok':'err');clearTimeout(e._t);e._t=setTimeout(()=>{e.className='msg';},6000);}
+async function call(method,url,body){
+  const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  let j={}; try{ j=await r.json(); }catch(e){}
+  return {status:r.status, j};
+}
+async function load(){
+  const {j}=await call('GET','/api/machine_types/admin');
+  if(!j.ok){ showMsg(j.error||'讀不到清單',false); return; }
+  CAN_EDIT=!!j.can_edit; SEGS=j.segments||SEGS;
+  document.getElementById('ro').style.display=CAN_EDIT?'none':'';
+  // ★editor / viewer:整塊「新增」與「操作」欄【不建節點】(不是藏起來)
+  document.getElementById('addcard').innerHTML = CAN_EDIT ? (
+    '<div class="card"><div style="font-weight:600;margin-bottom:10px">新增機器</div><div class="add-row">'+
+    '<select id="n-seg" class="f" style="padding:5px">'+SEGS.map(s=>'<option>'+s+'</option>').join('')+'</select>'+
+    '<input id="n-seq" class="f seq" type="number" placeholder="順序">'+
+    '<input id="n-zh" class="f nm" placeholder="中文名(必填)">'+
+    '<input id="n-vi" class="f nm" placeholder="越南文名">'+
+    '<button class="btn btn-pri" id="btn-add" onclick="addM()">＋ 新增</button></div></div>') : '';
+  document.getElementById('th-act').style.display = CAN_EDIT ? '' : 'none';
+  const by={}; (j.options||[]).forEach(m=>{(by[m.segment]=by[m.segment]||[]).push(m);});
+  let h='';
+  SEGS.forEach(seg=>{
+    const list=by[seg]||[];
+    h+='<tr class="seg"><td colspan="'+(CAN_EDIT?7:6)+'">'+esc(seg)+'(共 '+list.length+' 台,啟用 '+list.filter(m=>m.active).length+' 台)</td></tr>';
+    list.forEach(m=>{
+      const ref=m.ref_count>0;
+      h+='<tr data-id="'+m.id+'" class="'+(m.active?'':'off')+'">'+
+        '<td>'+esc(m.segment)+'</td>'+
+        '<td>'+(CAN_EDIT?'<input class="f seq" type="number" id="seq-'+m.id+'" value="'+m.seq+'">':esc(m.seq))+'</td>'+
+        '<td>'+(CAN_EDIT?'<input class="f nm" id="zh-'+m.id+'" value="'+esc(m.name_zh)+'">':esc(m.name_zh))+'</td>'+
+        '<td>'+(CAN_EDIT?'<input class="f nm" id="vi-'+m.id+'" value="'+esc(m.name_vi)+'">':esc(m.name_vi))+'</td>'+
+        '<td><span class="badge '+(m.active?'b-on':'b-off')+'">'+(m.active?'啟用':'已停用')+'</span></td>'+
+        '<td>'+(ref?'<span class="ref">'+m.ref_count+' 道工序</span>':'—')+'</td>'+
+        (CAN_EDIT?('<td>'+
+          '<button class="btn" onclick="saveM('+m.id+')">儲存</button>'+
+          '<button class="btn" onclick="toggleM('+m.id+','+(m.active?0:1)+')">'+(m.active?'停用':'復原啟用')+'</button>'+
+          '<button class="btn btn-danger" onclick="delM('+m.id+')">刪除</button></td>'):'')+
+        '</tr>';
+    });
+  });
+  document.getElementById('tbody').innerHTML=h;
+  if(CAN_EDIT) loadLog(); else document.getElementById('logcard').innerHTML='';
+}
+async function loadLog(){
+  const {j}=await call('GET','/api/machine_types/log');
+  const rows=(j.log||[]);
+  const act={add:'新增',rename:'改名',reorder:'改順序',disable:'停用',enable:'復原啟用',delete:'刪除'};
+  const cell=s=>{ if(!s) return '—'; try{ const o=JSON.parse(s); return esc([o.segment,o.seq,o.name_zh,o.name_vi,o.active?'':'(停用)'].filter(x=>x!=='').join(' / ')); }catch(e){ return esc(s); } };
+  document.getElementById('logcard').innerHTML='<div class="card"><div style="font-weight:600;margin-bottom:10px">操作記錄(最近 '+rows.length+' 筆)</div><table id="logtbl"><thead><tr><th>時間</th><th>誰</th><th>動作</th><th>改前</th><th>改後</th></tr></thead><tbody>'+
+    rows.map(r=>'<tr><td>'+esc(r.at)+'</td><td>'+esc(r.by_user)+'</td><td>'+esc(act[r.action]||r.action)+'</td><td>'+cell(r.before_json)+'</td><td>'+cell(r.after_json)+'</td></tr>').join('')+'</tbody></table></div>';
+}
+async function addM(){
+  const b={segment:document.getElementById('n-seg').value, seq:document.getElementById('n-seq').value,
+           name_zh:document.getElementById('n-zh').value, name_vi:document.getElementById('n-vi').value};
+  const {status,j}=await call('POST','/api/machine_types',b);
+  showMsg(j.ok?'已新增':(j.error||('失敗 HTTP '+status)), !!j.ok); if(j.ok) load();
+}
+async function saveM(id){
+  const b={seq:document.getElementById('seq-'+id).value, name_zh:document.getElementById('zh-'+id).value, name_vi:document.getElementById('vi-'+id).value};
+  const {status,j}=await call('PUT','/api/machine_types/'+id,b);
+  showMsg(j.ok?'已儲存':(j.error||('失敗 HTTP '+status)), !!j.ok); load();
+}
+async function toggleM(id,a){
+  const {status,j}=await call('PUT','/api/machine_types/'+id,{active:a});
+  showMsg(j.ok?(a?'已復原啟用':'已停用'):(j.error||('失敗 HTTP '+status)), !!j.ok); load();
+}
+async function delM(id){
+  const {status,j}=await call('DELETE','/api/machine_types/'+id);
+  showMsg(j.ok?'已刪除':(j.error||('失敗 HTTP '+status)), !!j.ok); load();
+}
+load();
+</script>

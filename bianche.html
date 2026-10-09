@@ -238,7 +238,7 @@ function errBlock(msg, colspan) {
 }
 function renderBzStatus(sumR, state) {
   const el = document.getElementById('bz-status'); if (!el) return;
-  if (state === 'loading') { el.style.background='#F5F5F7'; el.innerHTML = `<span style="color:#8E8E93">月份 <b>${esc(month())}</b> · 狀態載入中…</span>`; return; }
+  if (state === 'loading') { el.style.background='#F5F5F7'; el.innerHTML = `<span style="color:#8E8E93" data-c6="7" data-c7="5-10-5">月份 <b>${esc(month())}</b> · 狀態載入中…</span>`; return; }
   if (state === 'error') {
     el.style.background='#FDECEA';
     el.innerHTML = `<span style="color:#B71C1C;font-weight:700">⚠ 本月狀態載入失敗（${esc((sumR&&sumR.error)||'API 錯誤')}）</span>`
@@ -252,7 +252,7 @@ function renderBzStatus(sumR, state) {
     `<span style="font-weight:700;color:#1C1C1E">當前月份 <b>${esc(month())}</b></span>`
     + `<span style="color:#1D7340;font-weight:600" data-c6="3">✓ ${withN}/${total} 單位有資料</span>`
     + (missing.length
-        ? `<span style="color:#B26A00;font-weight:600">⚠ ${missing.length} 單位本月未匯入：${esc(missing.join('、'))}</span>`
+        ? `<span style="color:#B26A00;font-weight:600" data-c6="7" data-c7="5-10-4">⚠ ${missing.length} 單位本月未匯入：${esc(missing.join('、'))}</span>`
         : `<span style="color:#1D7340">全部單位已匯入</span>`);
 }
 
@@ -766,7 +766,8 @@ async function loadVersionBadge() {
   const cur = await fetch('/api/ds04/version/current').then(r=>r.json()).catch(()=>({ok:false}));
   if (!cur.ok) { el.textContent=''; return; }
   const v = cur.version, miss = cur.missing_params||[];
-  if (!v) { el.innerHTML = '<span style="color:#B71C1C">尚無 DS-04 版本</span>'; return; }
+  // ★C-975(規格 10_SPEC 5-9-13-10 #1):母體 0 列的狀態回話 ⇒ 白名單第 7 類,登記 data-c7="5-10-1"
+  if (!v) { el.innerHTML = '<span style="color:#B71C1C" data-c6="7" data-c7="5-10-1">尚無 DS-04 版本</span>'; return; }
   el.innerHTML = '版本：<b>' + v.name + '</b>'
     + (miss.length ? ' <span style="color:#B71C1C" title="月度參數隨版本存；沒填就不算，'
                      + '用預設值頂替出來的數字看起來完全正常，沒有人會發現">🔴 月參未填：'
@@ -865,5 +866,7 @@ loadAll();
 // ★C-903 / G-106:15-6a-2-a #31 #32:⬇匯出(帶出類)與 ⬆匯入(寫入類)⇒ _require_manager ⇒ 甲 藏。
 AtlasRoleUI.apply({manage:{drop:['#btn-export','#lbl-import']}});
 </script>
+<!-- 表格對齊基準 20261009:對齊只在 atlas_table.js 定義(class 套用),本頁不另寫 -->
+<script src="/atlas_table.js?v=20261009-1"></script>
 </body>
 </html>

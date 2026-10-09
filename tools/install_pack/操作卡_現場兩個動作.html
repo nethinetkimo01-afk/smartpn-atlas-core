@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>129 安裝操作卡</title>
+<style>
+@page { size: A4 portrait; margin: 12mm; }
+body{font-family:'Microsoft JhengHei','Noto Sans TC',Arial,sans-serif;color:#111;margin:0;font-size:12.5pt;line-height:1.5}
+h1{font-size:22pt;margin:0 0 3mm;border-bottom:2.5mm solid #111;padding-bottom:2mm}
+h2{font-size:14pt;margin:4mm 0 1.5mm}
+.three{border:2mm solid #111;border-radius:4mm;padding:3mm 5mm;margin:3mm 0;font-size:16pt;font-weight:bold}
+.three ol{margin:1mm 0 0 6mm;padding:0}
+.stop{border:3mm solid #b00020;background:#fff0f0;border-radius:4mm;padding:4mm 5mm;margin:4mm 0;font-size:21pt;font-weight:bold;color:#b00020;line-height:1.35}
+table{border-collapse:collapse;width:100%;font-size:11.5pt}
+td,th{border:1px solid #333;padding:1.6mm 2.5mm;vertical-align:top;text-align:left}
+th{background:#eee}
+code{font-family:Consolas,monospace;background:#f2f2f2;padding:0 1mm}
+.ok{color:#0a6b2a;font-weight:bold}.bad{color:#b00020;font-weight:bold}
+</style>
+</head>
+<body>
+<h1>129 安裝操作卡(一頁)</h1>
+
+<div class="three">現場只有兩個動作:
+<ol>
+<li>對 <code>INSTALL_129.bat</code> <u>按兩下</u>。</li>
+<li>Windows 跳出「是否允許…」→ 按 <u>「是」</u>。</li>
+</ol>
+<div style="font-size:12.5pt;font-weight:normal;margin-top:1mm">沒有要輸入的東西(不用打密碼)。</div></div>
+
+<div class="stop">任何一步失敗,畫面會自己還原。<br>
+你只要:把【整個視窗】拍照傳給 Jim。<br>
+不要自己處理。不要重跑。</div>
+
+<p>不需要網路、不需要登入任何帳號、不需要先裝 Python。整個資料夾 <b>SmartPN_Install_129</b> 要完整複製到 129 上,再做上面兩個動作。接著等 1 到 3 分鐘,畫面會一行一行跑 <b>[1/9] … [9/9]</b>,不用動它。畫面上全是英文,<b>這是故意的</b>(繁體中文版 Windows 會把 .bat 裡的中文當成命令去執行)。</p>
+
+<div class="three" style="font-size:13pt;border-width:1.2mm">⚠ <b>共享資料夾目前未開通</b>(129 的帳號共享認不得)。<b>備份暫時只有本機一份</b>,待網管給 <code>ME129$</code> 權限後<b>自動恢復成兩份</b>。安裝照常完成,<b>不受影響</b>;畫面上會印一行說明,這是正常的。</div>
+
+<h2>如果 129 上本來就有舊版(七月那版)</h2>
+<p>安裝會<b>自己認出舊版、自己接手</b>,你不用做任何事,<b>現場動作仍然只有上面兩個</b>。它會先把舊版的資料庫和整個程式資料夾<b>備份兩份</b>(129 本機一份、共享資料夾一份,畫面會印出放哪、多大),再停掉舊版(先停它的排程,再停看門狗與主程式),確認 5000 放開了,才安裝新版。<b>舊資料只是備份保險,新系統不沿用。</b>舊版的程式資料夾不會被刪掉(已備份),舊的排程會被刪除。<b>備份存在 129 本機 <code>C:\SmartPN\backup_old\</code></b>(共享沒開通時只有這一份)。若有舊排程指向不存在的路徑(例如 <code>D:\smartpn-atlas-core\…</code>),安裝會把它停用並刪除、畫面印出動了什麼;<code>C:\smartpn-atlas-core</code> 整個資料夾<b>不動、不刪</b>,只在安裝記錄寫明它還在。</p>
+<p>若 5000 被「<b>不是我們舊版</b>」的程式占住:安裝會停下來,畫面印出占用的是哪個程式(<b>不會</b>去動它),並說明機器沒被動。<b>整個視窗拍照傳 Jim。</b>安裝接手後若中途失敗,會自己把新裝的移除、並把舊版放回原狀(畫面會寫「old version is BACK」)。</p>
+
+<h2>最後一行是什麼,就代表什麼</h2>
+<table>
+<tr><th style="width:36%">最後出現</th><th>意思 / 你要做的</th></tr>
+<tr><td class="ok">[OK] SmartPN IE system is installed and running.</td><td>裝好了。畫面會印出預設帳號與密碼(見下面)。<b>馬上做下面「裝完要跑的這一支」</b>。</td></tr>
+<tr><td class="bad">[X] STOPPED at step …<br>[!] Roll-back is NOT complete</td><td><b>整個視窗拍照傳給 Jim。不要自己處理、不要重跑。</b></td></tr>
+<tr><td>[BLOCKED] SmartPN is already installed here</td><td>這台已經裝過,<b>資料沒動</b>。不用再裝;直接跑「現場回報」。</td></tr>
+</table>
+
+<h2>裝完要跑這一支:<code>現場回報.bat</code>(雙擊;一樣按「是」)</h2>
+<p>它會自動檢查六件事:排程有沒有註冊成功、防火牆規則有沒有建起來、系統帳號寫不寫得進共享資料夾、連線位址檔有沒有產生、健康頁回幾、資料庫裡幾個帳號。畫面最後會寫 <b>「N of 6 items PASS」</b>,並把結果存成一個檔放到共享資料夾(<code>…\IE系統備份\field_reports\</code>)。</p>
+<ul>
+<li>全部 PASS → 告訴 Jim「現場回報全過」。</li>
+<li>有 FAIL → <b>整個視窗拍照傳給 Jim。不要自己處理、不要重跑安裝。</b></li>
+<li>剛裝完 1 分鐘內「連線位址檔」那項可能還沒產生:等 2 分鐘再跑一次現場回報即可(這是唯一可以重跑的東西)。</li>
+</ul>
+
+<h2>第一次登入(帳號與密碼)</h2>
+<div class="three" style="font-size:15pt">預設帳號 <code>admin</code>　預設密碼 <code>abcd.1234</code></div>
+<p>網址 <code>http://電腦名稱:5000</code>(用電腦名稱,不寫死 IP)。<b>第一次登入,系統一定會要你先改密碼,這是正常的,不是出錯。</b>新密碼至少 8 個字,不能跟 abcd.1234 一樣;<b>改完,abcd.1234 就再也登不進去。改完請立刻告訴 Jim「已改」。</b>新密碼只有你知道、系統不存在任何檔案裡,忘記了要在 129 前面用「緊急程序」(見 <code>備份與還原.md</code>)。登入後第一件事:建立第一個 manager。後續步驟見「上線第一天操作順序」。</p>
+<p style="font-size:10.5pt;color:#444">安裝位置:<code>C:\SmartPN</code>。裝好後開機自動啟動(不需要有人登入);每天 02:00 自動備份兩份(129 本機 + 共享資料夾,留 30 天)。網頁打不開:先等 1 分鐘 → 找 Jim(見旁邊那張 A4 提示)。</p>
+</body>
+</html>

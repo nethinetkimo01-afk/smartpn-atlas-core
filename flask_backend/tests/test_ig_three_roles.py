@@ -463,8 +463,8 @@ def main():
                 got = epg.evaluate("""()=>{
                   const tr=document.querySelector('#grid tbody tr[data-zone][data-seq]');
                   if(!tr) return null;
-                  const y=tr.querySelector('input.ac');
-                  const g=tr.querySelector('input.th-out');
+                  const y=tr.querySelector(':is(input,select).ac');
+                  const g=tr.querySelector(':is(input,select).th-out');
                   if(y){ y.focus(); }
                   return {zone:tr.dataset.zone, seq:tr.dataset.seq,
                           hasYellow:!!y, greyDisabled: g? (g.disabled&&g.tabIndex===-1) : null};
@@ -588,7 +588,7 @@ def main():
             # ★Enter／Escape／Tab
             epg.goto(base + '/ie-edit?model_id=%d&eolr=%d&segment=cutting' % (MID[0], EOLR),
                      wait_until='networkidle'); epg.wait_for_timeout(1300)
-            lay = epg.locator('table.zt[data-zone="裁斷機"] tbody tr[data-seq="1"] input.lay')
+            lay = epg.locator('table.zt[data-zone="裁斷機"] tbody tr[data-seq="1"] :is(input,select).lay')
             lay.click(); lay.press('Control+a'); lay.press_sequentially('9', delay=15)
             epg.wait_for_timeout(200)
             typed = lay.input_value()
@@ -596,7 +596,7 @@ def main():
             ck('E-★1 ★Escape ＝ 取消（還原成進頁時的值，不是清空）',
                typed == '9' and lay.input_value() == '4',
                '打成 %r → Escape 後 %r' % (typed, lay.input_value()))
-            ac = epg.locator('table.zt[data-zone="裁斷機"] tbody tr[data-seq="1"] input.ac')
+            ac = epg.locator('table.zt[data-zone="裁斷機"] tbody tr[data-seq="1"] :is(input,select).ac')
             ac.click(); ac.press('Control+a'); ac.press_sequentially('6', delay=15)
             ac.press('Enter'); epg.wait_for_timeout(1800)
             zc2 = next((z for z in call(base, '/api/model/%d/ie?eolr=%d&segment=cutting'
@@ -607,8 +607,8 @@ def main():
                float(rr.get('actual_operators') or -1) == 6.0,
                '庫內實得 %r' % rr.get('actual_operators'))
             grey = epg.evaluate("""()=>{
-              const g=[...document.querySelectorAll('#grid input.st-out,#grid input.th-out,'
-                       +'#grid input.tg-out')];
+              const g=[...document.querySelectorAll('#grid :is(input,select).st-out,#grid :is(input,select).th-out,'
+                       +'#grid :is(input,select).tg-out')];
               return {n:g.length, bad:g.filter(e=>e.tabIndex!==-1||!e.disabled).length};}""")
             ck('E-★3 ★Tab 跳過灰底欄（%d 個灰底欄，不合格 %d 個）'
                % (grey['n'], grey['bad']), grey['n'] > 0 and grey['bad'] == 0, str(grey))

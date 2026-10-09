@@ -278,12 +278,12 @@ def main():
                 ck('F-026-4 無值顯示「—」不顯示 0',
                    '—' in pe.locator('tr.zone-h[data-zone-h="ATOM"]').inner_text(),
                    pe.locator('tr.zone-h[data-zone-h="ATOM"]').inner_text()[:60])
-                ac = pe.locator('table.zt[data-zone="裁斷機"] input.ac').first
+                ac = pe.locator('table.zt[data-zone="裁斷機"] :is(input,select).ac').first
                 ck('F-026-5 實際人數 placeholder＝「人工判斷」',
                    ac.get_attribute('placeholder') == '人工判斷', ac.get_attribute('placeholder'))
                 pe.goto(pe.url.replace('segment=cutting', 'segment=stitching'),
                         wait_until='networkidle'); pe.wait_for_timeout(1200)
-                ap = pe.locator('table.zt input.ap').first
+                ap = pe.locator('table.zt :is(input,select).ap').first
                 ck('F-026-6 寬放% 帶預設（既有列帶值或 placeholder 標預設）',
                    (ap.input_value() or '') != '' or '預設' in (ap.get_attribute('placeholder') or ''),
                    'value=%r ph=%r' % (ap.input_value(), ap.get_attribute('placeholder')))
@@ -309,34 +309,37 @@ def main():
                 # ★逐筆填源頭欄：裁斷機連刀 1 與 2、ATOM 手填標時、每筆寬放不同
                 cut = 'table.zt[data-zone="裁斷機"] tbody tr'
                 r0 = pe.locator(cut).nth(0)
-                r0.locator('input.part').fill('鞋面A')
-                r0.locator('input.lay').fill('1'); r0.locator('input.qty').fill('11')
-                r0.locator('input.cph').fill('1'); r0.locator('input.il').fill('1')
-                r0.locator('input.ac').fill('3')
+                r0.locator(':is(input,select).part').fill('鞋面A')
+                r0.locator(':is(input,select).lay').fill('1'); r0.locator(':is(input,select).qty').fill('11')
+                r0.locator(':is(input,select).cph').fill('1')
+                # ★★C-741:連刀 = 真的 `<select>` ⇒ ★用選的,★不是打的。
+                r0.locator(':is(input,select).il').select_option('1')
+                r0.locator(':is(input,select).ac').fill('3')
                 pe.wait_for_timeout(400)
-                v1 = r0.locator('input.st-out').input_value()
+                v1 = r0.locator(':is(input,select).st-out').input_value()
                 ck('E-5 裁斷機連刀=1 → 標時 39600（真填真算）', abs(float(v1) - 39600) < 1e-6, v1)
                 # ★D-F047-03 修復後：空分區**只有一行**空白新增列（先前憑空多畫一列假的既有列）。
                 #   要填第二道，就照真人流程：先存檔，系統才再長出下一行空白新增列。
                 pe.locator('#btn-save').click(); pe.wait_for_timeout(1400)
                 r1 = pe.locator(cut).nth(1)
-                r1.locator('input.part').fill('鞋面B')
-                r1.locator('input.lay').fill('1'); r1.locator('input.qty').fill('11')
-                r1.locator('input.cph').fill('1'); r1.locator('input.il').fill('2')
-                r1.locator('input.ac').fill('2')
+                r1.locator(':is(input,select).part').fill('鞋面B')
+                r1.locator(':is(input,select).lay').fill('1'); r1.locator(':is(input,select).qty').fill('11')
+                r1.locator(':is(input,select).cph').fill('1')
+                r1.locator(':is(input,select).il').select_option('2')
+                r1.locator(':is(input,select).ac').fill('2')
                 pe.wait_for_timeout(400)
-                v2 = r1.locator('input.st-out').input_value()
+                v2 = r1.locator(':is(input,select).st-out').input_value()
                 ck('E-5b 裁斷機連刀=2 → 標時 19800', abs(float(v2) - 19800) < 1e-6, v2)
                 ck('E-5c ★填第二列＝用常駐空白列新增道（沒有新增鈕也加得出來）',
                    pe.locator(cut).count() >= 2, '%d 列' % pe.locator(cut).count())
 
                 atom = 'table.zt[data-zone="ATOM"] tbody tr'
-                pe.locator(atom).first.locator('input.part').fill('鞋墊')
-                pe.locator(atom).first.locator('input.s-standard_time').fill('7.5')
-                pe.locator(atom).first.locator('input.ac').fill('1')
+                pe.locator(atom).first.locator(':is(input,select).part').fill('鞋墊')
+                pe.locator(atom).first.locator(':is(input,select).s-standard_time').fill('7.5')
+                pe.locator(atom).first.locator(':is(input,select).ac').fill('1')
                 pe.wait_for_timeout(400)
                 ck('E-6 ATOM 手填標時 7.5（不被公式覆寫）',
-                   abs(float(pe.locator(atom).first.locator('input.s-standard_time').input_value()) - 7.5) < 1e-9)
+                   abs(float(pe.locator(atom).first.locator(':is(input,select).s-standard_time').input_value()) - 7.5) < 1e-9)
 
                 zth = pe.locator('tr.zone-h[data-zone-h="裁斷機"] td[data-zone-th]').inner_text()
                 zac = pe.locator('tr.zone-h[data-zone-h="裁斷機"] td[data-zone-ac]').inner_text()
@@ -356,7 +359,7 @@ def main():
 
                 # 重開驗持久
                 pe.reload(wait_until='networkidle'); pe.wait_for_timeout(1600)
-                v1r = pe.locator(cut).nth(0).locator('input.st-out').input_value() \
+                v1r = pe.locator(cut).nth(0).locator(':is(input,select).st-out').input_value() \
                     if pe.locator(cut).count() else ''
                 ck('E-9 ★重開後值持久（不漂移）', v1r == v1, '存前 %s／重開 %s' % (v1, v1r))
 

@@ -122,6 +122,17 @@ def main():
                         REC.add('S9-3', '審查整段', '不過', '★腳本例外:%s' % str(ex)[:200],
                                 '待查', '')
 
+                # ── S1 · 機器名稱兩層下拉(Jim 2026-08-18《所用工具》原檔)────────
+                if '--skipmt' not in sys.argv:
+                    import sim9_mt as MT
+                    c, pg = page('editor')
+                    try:
+                        MT.run(pg, mid, REC)
+                    except Exception as ex:
+                        REC.add('S1-下拉', '整段', '不過', '★腳本例外:%s' % str(ex)[:200],
+                                '待查', '')
+                    c.close()
+
                 # ── S9-2 合併(第八幕 9 步 + 紅向)────────────────────────────
                 if '--skip8' not in sys.argv:
                     import sim7_act8 as A8

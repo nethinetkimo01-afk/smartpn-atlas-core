@@ -1,0 +1,5 @@
+{
+  "eff_divisor": 233,
+  "target_ratio": 0.8,
+  "note": "規格書修正單_20261008_總表頁簽與總結欄位 第四節:233、0.8 為固定值(Jim:233 是固定值、0.8 也是固定值),寫在這個設定檔,不寫死在程式。Eff = PPH x 編制人數 / eff_divisor;E-PPH = (target_ratio / 編制人數) x eff_divisor。"
+}

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日誌</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Microsoft JhengHei',Arial,sans-serif;background:#f5f7fa;color:#333;font-size:14px}
+.topbar{background:#1a2744;color:#fff;padding:12px 24px;display:flex;align-items:center;gap:16px}
+.topbar a{color:#aad4ff;text-decoration:none;font-size:13px}
+.topbar .title{font-size:16px;font-weight:bold;flex:1}
+.page{max-width:1100px;margin:24px auto;padding:0 16px}
+.card{background:#fff;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.1);padding:20px}
+h2{font-size:16px;color:#1a2744;margin-bottom:6px}
+.sub{font-size:12px;color:#888;margin-bottom:12px;line-height:1.6}
+table{width:100%;border-collapse:collapse}
+th{background:#1a2744;color:#fff;padding:8px 10px;text-align:left;font-weight:normal;font-size:13px}
+td{padding:7px 10px;border-bottom:1px solid #eee;vertical-align:top;font-size:13px}
+.bad{color:#c62828;font-weight:bold}
+.filter{margin-bottom:10px}
+select{padding:5px 8px;border:1px solid #ccc;border-radius:4px}
+</style>
+</head>
+<body>
+<div class="topbar"><a href="/ie-list">← 返回 IE 清單</a><span class="title">日誌</span></div>
+<div class="page"><div class="card">
+  <h2>日誌</h2>
+  <div class="sub" id="scope"></div>
+  <div class="filter">類別:<select id="cat"><option value="">全部</option></select>　結果:<select id="res"><option value="">全部</option><option>成功</option><option>失敗</option></select></div>
+  <table><thead><tr><th>時間</th><th>誰</th><th>做了什麼</th><th>對象</th><th>成功或失敗</th><th>說明</th></tr></thead><tbody id="body"></tbody></table>
+</div></div>
+<script>
+var CAT={login:'登入登出',account:'帳號',review:'審核流程',update:'更新鍵',backup:'備份',machine:'機器名稱',export:'匯出',error:'系統錯誤'};
+var DATA=[];
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function draw(){
+  var c=document.getElementById('cat').value, r=document.getElementById('res').value;
+  var rows=DATA.filter(function(x){return (!c||x.category===c)&&(!r||x.result===r);});
+  document.getElementById('body').innerHTML=rows.map(function(x){
+    return '<tr><td style="white-space:nowrap">'+esc((x.at||'').slice(0,19))+'</td><td>'+esc(x.actor)+'</td><td>'+esc(x.action)+'</td><td>'+esc(x.target)+'</td><td class="'+(x.result==='失敗'?'bad':'')+'">'+esc(x.result)+'</td><td style="font-size:12px;color:#666">'+esc(x.detail)+'</td></tr>';
+  }).join('')||'<tr><td colspan="6" style="color:#aaa">沒有記錄</td></tr>';
+}
+(async function(){
+  var d=await (await fetch('/api/activity_log')).json();
+  if(!d.ok){ document.getElementById('body').innerHTML='<tr><td colspan="6">'+esc(d.error||'讀不到')+'</td></tr>'; return; }
+  DATA=d.log||[];
+  var sel=document.getElementById('cat');
+  Object.keys(CAT).forEach(function(k){ var o=document.createElement('option'); o.value=k; o.textContent=CAT[k]; sel.appendChild(o); });
+  try{ var me=await (await fetch('/api/me')).json(); document.getElementById('scope').textContent = (me.user&&me.user.role==='admin') ? '你是管理員:看得到全部。保存 90 天,超過自動刪。' : '你是主管:看得到你權責內的(你自己做的、編輯員與唯讀帳號做的、系統事件)。保存 90 天,超過自動刪。'; }catch(e){}
+  document.getElementById('cat').onchange=draw; document.getElementById('res').onchange=draw; draw();
+})();
+</script>
+</body>
+</html>

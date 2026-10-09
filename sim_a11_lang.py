@@ -189,7 +189,7 @@ def run(pg, mid):
     pg.locator('#langsw button[data-lang="zh"]').click()
     pg.wait_for_timeout(600)
     tr = pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).nth(0)
-    inp = tr.locator('input.nt')
+    inp = tr.locator(':is(input,select).nt')
     inp.click()
     pg.keyboard.press('Control+A')
     pg.keyboard.type('44', delay=20)
@@ -198,7 +198,7 @@ def run(pg, mid):
     pg.locator('#langsw button[data-lang="en"]').click()
     pg.wait_for_timeout(800)
     kept = pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).nth(0) \
-             .locator('input.nt').input_value()
+             .locator(':is(input,select).nt').input_value()
     rec('A11-5 不吞未存值', '過' if kept == '44' else '不過',
         '打了 44 再切語言 → 格子裡是 %r' % kept,
         blame='' if kept == '44' else '系統錯',
@@ -210,7 +210,7 @@ def run(pg, mid):
     tr = pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).nth(0)
     cls = tr.locator('td.frz-2 input').first.get_attribute('class')
     ph = tr.locator('td.frz-2 input').first.get_attribute('placeholder')
-    vi_in = tr.locator('input.pnvi')
+    vi_in = tr.locator(':is(input,select).pnvi')
     n_vi = vi_in.count()
     if n_vi:
         vi_in.click()

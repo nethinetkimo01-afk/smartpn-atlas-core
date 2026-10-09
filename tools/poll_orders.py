@@ -202,7 +202,66 @@ def push_status(now, progress, last, red, nxt, pending, orders_sha, dry_run=Fals
     return rc
 
 
+# ★執行證明（Jim 2026-08-12 指定）：**每一次執行都往 `_poll.log` 寫一行**。
+#   為什麼 `Last Result: 0` 不夠 —— 實得就是被它騙過一次：
+#   排程 `SMARTPN_ORDERS_POLL` 的動作寫成裸 `python ...`，
+#   工作排程器**不繼承 PATH** ⇒ 每一次都 `0x80070002`（找不到檔案），
+#   而排程 UI 上「Status: Ready、Next Run Time 有值」看起來完全正常。
+#   ∴ 「排程說它跑了」不構成證據，**只有執行體自己留下的那一行**才算。
+#   日誌放 repo 外（secrets\runner\），不進版控、不進資料中心。
+#
+# ★2026-08-13（ORDERS_20260813_0800 A1-2／A1-6）預設落點改成**資料中心**。
+#   理由：這條日誌的讀者是**中樞**（工單原話：「中樞每次上線讀這兩個判斷『還活著嗎』，
+#   不需要 Jim 看」），而中樞看得到的只有經 Google Drive 同步的資料中心，
+#   看不到 `D:\smartpn-secrets\`。日誌放在讀者拿不到的地方，等於沒有心跳。
+#   ★公開風險：`.gitignore` 已加 `_*.log` ⇒ git 收不到它（同一輪 A1 前置修的，
+#     連帶治好 `_handoff_test.log` 讓 status_push 每輪靜默中止的病）。
+#     送達走 Drive 不走 git，∴ ignore 不影響中樞讀取。
+#   舊落點 `D:\smartpn-secrets\runner\_poll.log` 保留既有歷史，不再續寫。
+POLL_LOG = os.environ.get('POLL_LOG') or \
+    r'D:\smartpn-datacenter\_poll.log'
+
+
+def poll_log(line):
+    """一次執行寫一行。★格式由工單定死（ORDERS_20260813_0800 A1-2）：
+
+        <時間戳> | <本次判斷> | <最新工單檔名>
+
+    ★為什麼判斷要獨立成一欄而不是塞進自由文字：中樞要機械判「這一輪有沒有看到
+      新工單」。混在句子裡就得靠語意猜，而猜錯的方向是**把沒跑當成跑過**。
+    """
+    try:
+        d = os.path.dirname(POLL_LOG)
+        if d and not os.path.isdir(d):
+            os.makedirs(d, exist_ok=True)
+        stamp = datetime.now().astimezone().strftime('%Y-%m-%dT%H:%M:%S%z')
+        verdict = _LAST.get('verdict') or '判斷不明'
+        orders = _LAST.get('orders') or '(無工單)'
+        with open(POLL_LOG, 'a', encoding='utf-8', newline='\n') as f:
+            f.write('%s | %s | %s | %s\n' % (stamp, verdict, orders, line))
+    except OSError:
+        pass                       # 寫不了日誌不該讓輪詢整個掛掉
+
+
 def main(argv=None):
+    """外層：不論 _main 怎麼結束（正常／例外），都要留下一行執行證明。"""
+    try:
+        rc = _main(argv)
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else 1
+        poll_log('rc=%s（SystemExit）' % rc)
+        raise
+    except Exception as e:
+        poll_log('rc=例外 %s: %s' % (type(e).__name__, str(e)[:120]))
+        raise
+    poll_log('rc=%d｜%s' % (rc, _LAST.get('note') or '(無註記)'))
+    return rc
+
+
+_LAST = {}
+
+
+def _main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('--dry-run', action='store_true', help='不執行、不推，只印判定')
     ap.add_argument('--force', action='store_true', help='忽略 last_sha，重跑一次')
@@ -217,25 +276,28 @@ def main(argv=None):
         print('❌ 找不到資料中心：%s → fail-closed' % DC)
         return 2
 
-    # ★git pull 降為 **best-effort**（2026-08-12 實得，這是設計變更不是放寬）
-    #   原設計假設「工單走 git」⇒ pull 不成＝讀不到新工單 ⇒ 擋下是對的。
-    #   現況兩點都變了：
-    #     ① 工單經 **Google Drive** 落地 —— `ORDERS_20260812_2230.md` 在 git 裡是
-    #        **untracked**（`git ls-files` 查無），git 根本看不到它。
-    #     ② GitHub 帳號**已停權** —— `git pull` → `remote: Your account is suspended`／403，
-    #        rc 恆非 0。
-    #   兩者相乘：原本的 fail-closed 會讓「工單就躺在硬碟上、看得見、卻永遠不被執行」，
-    #   而且是**安靜的**（return 2，沒有人知道為什麼整晚沒動）。那不是保守，是失聯。
-    #   ∴ pull 失敗只記錄不擋；真正的來源是**檔案系統**。
-    #   ★安全性沒有變鬆：能執行什麼由**本機 allowlist**決定（見檔頭），
-    #     不由「檔案從哪來」決定 —— 這正是當初選 allowlist 而非 denylist 的理由。
-    if os.path.isdir(os.path.join(DC, '.git')):
-        rc, out = run(['git', 'pull', '--ff-only', 'origin', 'main'], cwd=DC, timeout=300)
-        print('git pull rc=%d%s' % (rc, '' if rc == 0 else '  ← 不擋，來源是檔案系統'))
-        if rc != 0:
-            print('   %s' % out.strip().replace('\n', ' ')[-200:])
-    else:
-        print('git pull 略過：資料中心不是 git repo')
+    # ★★A0-4／C-031（ORDERS_20260813_1000）：**輪詢器完全不呼叫 git。**
+    #
+    #   這裡原本有一段 `git pull --ff-only`，寫成「失敗只記錄不擋」。
+    #   上一輪我拿 `redproof_poll_nogit.py`（把 `.git` 改名，poll 仍 rc=0）
+    #   13 綠/0 紅 回報「不依賴 git」——**那個判準是錯的**：
+    #   它證的是「git 壞掉時不會擋住我」，不是「我不碰 git」。
+    #   證據就在 `_poll.log` 自己身上：每一輪都留著
+    #       `git pull rc=1` ＋ `remote: Your account is suspended`／403。
+    #   一個宣稱不依賴 git 的元件，每 5 分鐘對一個已停權的帳號發一次網路請求，
+    #   還把失敗寫進日誌 —— 讀日誌的人會一直看到一條治不好的紅，
+    #   而**看習慣的紅等於沒有紅**。
+    #
+    #   ∴ 判準改成工單寫的那個（全程紀律）：
+    #     「規格寫『不依賴 X』時，驗收判準是**輸出裡不得出現 X**，
+    #       不是『X 失敗時不擋』。」
+    #   整段移除，不留旗標、不留「可選擇啟用」——留著就是留一條路讓它回來。
+    #
+    #   ★移除它**不損失任何東西**：工單經 Google Drive 落地，在 git 裡是
+    #     untracked（`git ls-files` 查無），pull 從來就取不到工單。
+    #     真正的來源一直是**檔案系統**（`latest_orders()` 掃檔名最大的那份）。
+    #   ★安全性不變：能執行什麼由**本機 allowlist** 決定（見檔頭），
+    #     不由「檔案從哪來」決定。
 
     st = load_state()
 
@@ -245,6 +307,8 @@ def main(argv=None):
         # ★讀不到任何工單 **不是** 「沒事做」。安靜地 return 0 會讓
         #   「中樞沒下單」與「路徑錯／磁碟沒掛／同步壞了」長得一模一樣。
         #   ∴ 寫 STATUS 讓人看得見，並以非 0 收場。
+        _LAST['verdict'], _LAST['orders'] = '⛔無工單', '(無)'
+        _LAST['note'] = '⛔ 無工單（%s 內找不到 %s）' % (DC, ORDERS_GLOB)
         print('⛔ 資料中心找不到任何 %s → 寫 STATUS「⛔ 無工單」並停' % ORDERS_GLOB)
         push_status(
             now='⛔ 無工單', progress='0/0',
@@ -266,6 +330,9 @@ def main(argv=None):
     print('最新工單 = %s（%d B）' % (name, len(raw)))
     print('本輪鍵   = %s' % key)
     print('上次執行 = %s' % (st.get('last_key') or '(無)'))
+    _LAST['orders'] = name
+    _LAST['verdict'] = '無新工單' if (key == st.get('last_key') and not a.force) \
+        else '有新工單'
 
     if key == st.get('last_key') and not a.force:
         # ★工單沒變 ⇒ **不重複執行動作**，但**心跳照推**（R1-3）。
@@ -273,6 +340,7 @@ def main(argv=None):
         #   而「中樞沒下新單」與「這台機器已經死了」在外面看起來**一模一樣**。
         #   工單原話：「沒有心跳 = 死了，不是正常」。
         #   ∴ 沒事做也要留下「我還在、我看過了、工單就是這一份」。
+        _LAST['note'] = '待命｜工單無變化 %s｜只推心跳' % name
         print('→ 工單沒變，不重複執行動作；只推心跳。')
         push_status(
             now='待命（工單無變化）', progress='本輪 0 條（同一份工單已執行過）',
@@ -324,6 +392,8 @@ def main(argv=None):
 
     ok_n = sum(1 for _, _, ok, _ in done if ok)
     red = '無' if not rejected else '；'.join('%s:%s' % (c, w) for c, _, w in rejected)
+    _LAST['note'] = '執行 %s｜動作 %d 成功／%d 拒絕｜leak gate=%d' % (
+        name, ok_n, len(rejected), grc)
     prc = push_status(
         now='ORDERS 輪詢執行（%s）' % name,
         progress='執行 %d 條／拒絕 %d 條' % (ok_n, len(rejected)),

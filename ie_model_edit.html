@@ -46,8 +46,8 @@ table{border-collapse:collapse;width:100%;background:#fff;border:1px solid #E5E5
 th,td{border:1px solid #E5E5EA;padding:4px 8px;font-size:11px}
 th{background:#1C1C1E;color:#fff;font-weight:700;text-align:left;padding:5px 8px;font-size:10px;border:1px solid #3A3A3C}
 /* ★F-026-2 分區區段標題列：整列可點展開／收合，右側常駐分區小計 */
-tr.zone-h td{background:#f0f4ff;font-weight:700;color:#2b4a8b;cursor:pointer;user-select:none}
-tr.zone-h:hover td{background:#e4ecff}
+tr.zone-h td{background:#e3ebfb;font-weight:700;color:#2b4a8b;cursor:pointer;user-select:none}
+tr.zone-h:hover td{background:#d3e0fa}
 tr.zone-h .caret{display:inline-block;width:14px;color:#7183ad}
 /* ★F-026-3 常駐空白新增列的提示用淡色，讓人看得出那是「還沒填」不是「值是空的」 */
 input::placeholder{color:#b3bdd0;opacity:1}
@@ -91,11 +91,13 @@ td.mp-cell{background:#ececec;color:#555;text-align:right;font-family:Consolas,m
    subtree intercepts pointer events`）。改成容器內 sticky 之後，
    短分區根本不會捲動 → 結構上不可能壓到；長分區捲動時表頭照樣不動。 */
 .ztwrap{overflow:auto;max-width:100%;max-height:72vh;position:relative}
+/* 規格 47-2 條 2:一個分區一塊——外圈細框、分區之間空一行、分區標題列淺色底 */
+.ztwrap{border:1px solid #b8c6e6;border-radius:4px;margin-bottom:22px;box-sizing:border-box}
 table.zt{width:max-content;min-width:100%}
 /* 凍結區：序號 + 名稱欄，橫捲時貼左不動（§七之二）*/
 .zt th.frz,.zt td.frz{position:sticky;z-index:2;background:#fff}
 .zt thead th.frz{z-index:6;background:#1C1C1E;color:#fff}
-.zt tr.zone-h td.frz{background:#f0f4ff}
+.zt tr.zone-h td.frz{background:#e3ebfb}
 /* ★★03 部 A4「增刪道」：「插」「×」兩顆鈕住在**序號欄裡面**，不另開一欄。
    理由不是版面好看，是**欄數契約**：全庫的欄數判準是 `thead tr.hdr2 th` 的數目
    （`test_c007b`／`test_f047`／`test_f051` 都在數它）。多開一個操作欄會讓那個數
@@ -210,9 +212,29 @@ table.zt{width:max-content;min-width:100%}
 /* ★★C-1250（規格 47-13【一】條 2：頁籤列不得被任何一層蓋住）：離線條原本黏在 `--top-h`，
    ★而頁籤列現在也黏在 `--top-h` ⇒ 兩層會疊在同一條線上（離線時頁籤被蓋住一半）。
    ★∴ 離線條往下讓一格，黏在頁籤列下方。★只動 `top` 這一個值，其餘一個位元不動。 */
-.offbar{position:sticky;top:calc(var(--top-h) + var(--tabs-h));z-index:20;margin:0;padding:7px 12px;background:#7a3b12;
+.offbar{position:sticky;top:calc(var(--top-h) + var(--tabs-h));z-index:20;margin:0;padding:7px 12px;background:#c62828;
   color:#fff;font-size:12px;display:none;align-items:center;gap:12px}
 .offbar.on{display:flex}
+/* ★★C-1280(規格 `M1_IE\10_SPEC` **50-6**【六】:路【己】· JS 浮動欄頭)——
+   ★第九則【〇】逐字【各分區的欄頭只在【該分區的列還在畫面上】時黏在頁籤列下方;
+     該分區捲過去,欄頭跟著走,換成下一個分區的欄頭】。
+   ★**為什麼要多一層,不直接讓 `thead` 黏**(★五條路逐條現量,★`50-6`【一】【二】):
+     · 戊 `.ztwrap{overflow-y:clip}` ⇒ computed 實得 `hidden`(因為 `overflow-x:auto`)
+       ⇒ ★縱向★**必然**是 scroll container ⇒ `thead` 的 sticky ★永遠相對 `.ztwrap`;
+     · 丙′ `.ztwrap{overflow:visible}` ⇒ 黏住只 **1** 之 **4**、資料格被 `TH` 擋 **55→131**、
+       凍結欄名稱散度 **0.5 → 601.5** px(`47-12` 整條破)。
+   ★`z-index:19`:★要蓋過表格的 **6**,★而★**不得**蓋到 `.tabs` 的 **21** 與 `.top` 的 **22**
+     (`49-6`②-a / `50-1`)—— ★它住在固定帶**下方**,★本來就不該跟那兩層搶。
+     ★`.offbar` 是 **20** ⇒ 離線時橫幅★仍然蓋得過它(★離線比欄名要緊)。
+   ★★`pointer-events:none` ★**不得拿掉**:複本一旦收 pointer,★它就變成 `49-3` 條 1
+     那個【`thead` 攔截資料格】的★**新來源** —— ★而那正是乙/丙被排除的理由
+     (`50-6`【六】的【不准動的東西】逐字)。
+   ★`overflow:hidden` 不是為了藏東西,★是要它★**成為一顆 scrollport** ——
+     複本裡的 `th.frz`(`47-12`)與組頭徽章(`50-3`)靠 `sticky left` 吃它,
+     ★而橫向位置由 JS 把本尊那顆 `.ztwrap` 的 `scrollLeft` ★寫進來。 */
+#floathead{position:fixed;top:calc(var(--top-h) + var(--tabs-h));z-index:19;
+  overflow:hidden;display:none;pointer-events:none}
+#floathead table.zt{margin:0}
 /* 必填未填：**指名那一格**，紅框 + 訊息（§五）
    ★★C-741（2026-08-21，E8／G-32）：連刀與機種★真的換成 `<select>` 了 ——
      ★這裡（與上面那條 `scroll-margin-top`）★寫死 `input` 的話，
@@ -267,6 +289,7 @@ table.zt{width:max-content;min-width:100%}
          判斷散在前端的話，列表頁與編輯頁遲早會對同一版顯示不同狀態（D-42）。 -->
   <select id="stage-sel" style="display:none;margin-right:6px;padding:4px 6px;font-size:13px;
           border:1px solid #b7c4e0;border-radius:4px" onchange="switchStage(this.value)"></select>
+  <span id="stage-state" style="display:none;margin-right:8px;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:700"></span>
   <button class="btn" id="btn-save-as" style="display:none" onclick="saveAsStage()"></button>
   <!-- ★★C-653（S14 K8 E-15／裁定 5，Jim 2026-08-18）删除一個【未通過】的版。
        ★這一顆只在【目前選的那一版 `can_delete`】時才出現（`loadStages()` 決定）——
@@ -286,10 +309,16 @@ table.zt{width:max-content;min-width:100%}
        注意這與上面兩顆的角色集**剛好相反**：本頁的 `READONLY` 涵蓋 manager
        （J-11：manager 不改工序數字），但鎖定／解鎖正是 manager 的事。
        ∴ 這兩顆**不能跟著 READONLY 走**，要各判各的（`CAN_LOCK`）。 -->
+  <!-- ★★C-1293(規格 `M1_IE\10_SPEC` **51-1**):★【設為鎖定版】/【解鎖】兩顆★**拿掉** —— ★`51-1` 逐字【鎖定版只透過審核產生；不再有獨立的「設為鎖定版 / 解鎖」鈕(manager、admin 都拿掉)】。
+       ★依據 Jim 2026-10-05 逐字①【manager設定為鎖定版,不是透過審核?怎麼會出現在manager的帳號界面中?】。
+       ★鎖定版現在走哪一條:`approve_review()` → `lock_model()`(`C-647` 起就是這一條)。
+       ★★**原文不删**,★逐字留在下面(★而★**不得留成活碼**;★節點數 = 0):
+       <!--
   <button class="btn" id="btn-approve-stage" style="display:none"
           onclick="lockModel()"></button>
   <button class="btn" id="btn-unlock-stage" style="display:none"
           onclick="unlockModel()"></button>
+       -->
   <!-- ★語言切換器（§六：三語 zh/en/vi，持久化 localStorage('ie_lang')） -->
   <span id="langbox"></span>
   <!-- ★★C-1262(規格 `M1_IE\10_SPEC` **50-4**):頁首★**不再顯示使用者名稱**。
@@ -302,6 +331,12 @@ table.zt{width:max-content;min-width:100%}
 </div>
 
 <div class="tabs" id="tabs"></div>
+<!-- ★★C-1280(規格 `M1_IE\10_SPEC` **50-6**【六】):路【己】的那一條浮動欄頭。
+     ★整頁★**只有一條**(★不是每張表一條)—— ★內容由 `syncFloatHead()` 換成
+     【當前跨越固定帶那一張表】自己的 `thead` 複本 ⇒ ★【該分區捲過去,欄頭跟著走,
+     換成下一個分區的欄頭】★由【換複本】保證,★不靠 `z-index`。
+     ★`aria-hidden`:它是本尊的複本,★不得被讀螢幕器唸第二遍。 -->
+<div id="floathead" aria-hidden="true"></div>
 <div class="wrap">
   <div id="msg" class="msg"></div>
   <!-- ★I-UI §五「離線」：頂部橫幅 ＋ 重新連線鈕（不是靜靜地存不進去）。 -->
@@ -364,7 +399,14 @@ function msg(t,ok,c7){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'o
   if(c7){m.setAttribute('data-c6','7');m.setAttribute('data-c7',c7);}
   else{m.removeAttribute('data-c6');m.removeAttribute('data-c7');}}
 async function api(p,o){
-  const r=await fetch(p,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o||{}));
+  let r;
+  try{
+    r=await fetch(p,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o||{}));
+  }catch(netErr){
+    // ★規格 `錯誤處理.md` 條 2:連不上伺服器 ⇒ 頂端紅帶「連線中斷,請稍候」+ 自動重試;不跳視窗、畫面上的資料不動
+    setOffline(true); startAutoRetry();
+    const er0=new Error(AtlasI18n.t('st.offline')); er0.offline=true; throw er0;
+  }
   if(r.status===401){location.href='/login';throw new Error('未登入')}
   let j;try{j=await r.json()}catch(e){throw new Error('HTTP '+r.status)}
   if(!r.ok||j.ok===false){
@@ -553,6 +595,12 @@ async function load(){
   renderTabs();
   showSkeleton();                       // ★I-UI §五：載入中 ＝ 骨架列
   try{
+    // ★規格 `預設版本與資料清理` 條 1:預設開【最新的草稿版】。進頁時還不知道是哪一版,
+    //   ★必須【先問版本清單、定下 STAGE_ID,再取內容與鎖定狀態】——
+    //   否則內容與鎖定旗標走後端的舊預設(通過版優先),而下拉選的是草稿 ⇒ 畫面上寫著草稿、內容與鎖定卻是通過版(實得:演練時抓到)。
+    if(!STAGE_ID){
+      try{ const r0=await api('/api/model/'+MODEL_ID+'/ie_stages?eolr='+EOLR); STAGE_ID=r0.active_stage_id||null; }catch(e0){ STAGE_ID=null; }
+    }
     const [mods,sheet]=await Promise.all([
       api('/api/models'),
       // ★C-055：帶 stage_id —— 不帶會讓另存新版之後這張表把**兩版的道混在一起畫**
@@ -613,14 +661,30 @@ async function load(){
     // ★R11：鎖定版要**進來就看得出來**，不是按了存檔才報錯 ——
     //   員工填了半小時才被擋，那是把人的時間丟掉。旗標由後端給，前端不自己判。
     try{
-      const lk = await api('/api/model/'+MODEL_ID+'/lock');
+      const lk = await api('/api/model/'+MODEL_ID+'/lock'+(sheet.stage_id?('?stage_id='+encodeURIComponent(sheet.stage_id)+'&eolr='+encodeURIComponent(EOLR)):''));   // ★修正單 ⑥:鎖定看【這一版】
       LOCKED = !!lk.locked;
       const lb = $('lockbar');
       if(lb){
-        lb.style.display = LOCKED ? '' : 'none';
-        lb.textContent = LOCKED
-          ? AtlasI18n.t('st.locked',{v:((lk.stage_names||[]).join('／')
-                                        || AtlasI18n.t('st.locked_unnamed'))})
+        lb.style.display = lockView() ? '' : 'none';
+        // ★★C-1293(規格 `M1_IE\10_SPEC` **51-7**):★橫幅★**分角色**。
+        //   ★★上面那四行【已被 51-7 取代 · 原文不刪】—— ★逐字留在下面(前面加 //),
+        //     ★而**不得留成活碼**(★照本檔 `C-1033` 既有那一條紀律)。
+        //   ★`51-7` 逐字:【editor 看到「本版已核准鎖定,要修改請找主管反審核」;
+        //     manager、viewer 看到「本版已核准鎖定」。★不得對 manager 顯示「請找主管」。】
+        //   ★★`{v}`(鎖定的版本名)★跟著那一句一起退場 —— ★Jim 那兩句裡沒有它,
+        //     ★而【不加他沒說的東西】是第 0 層那一條。
+        //   ★★`admin` ★`51-7` **沒有指定** ⇒ ★★歸★短版那一邊(★不含【請找主管】),
+        //     ★理由:★`51-7` 禁的是【對 manager 顯示請找主管】,★而 `admin` 同樣不是
+        //     ★被指去找主管的那個人;★★已寫 `02_OUT` 標【要中樞裁】—— ★中樞另裁就改這一行。
+        //   ★★方向 **fail-closed**:★`ROLE_READY` 還沒成立(角色問不到)⇒ ★走短版,
+        //     ★不然【未知】那一刻會對 manager 顯示那一句,★正是 `51-7` 禁的那一件。
+        // lb.textContent = LOCKED
+        //   ? AtlasI18n.t('st.locked',{v:((lk.stage_names||[]).join('／')
+        //                                 || AtlasI18n.t('st.locked_unnamed'))})
+        //   : '';
+        lb.textContent = lockView()
+          ? AtlasI18n.t(IS_LOCKBANNER_EDITOR_C1293()? 'st.locked_editor'
+                                                    : 'st.locked_other')
           : '';
       }
     }catch(e){ LOCKED = false; }
@@ -690,7 +754,7 @@ function applyReviewUi(){
   const sb=$('btn-submit-review'), wb=$('btn-withdraw-review');
   // ★鎖定版不給送審／撤回：C-019「鎖定 ＝ 停止收新版」，∴ 連送審的入口都不給
   //   （後端也擋，兩層 —— 畫面藏起來是 F-013②，後端 409 是鐵律②）。
-  if(sb) sb.style.display = (canReview && !PENDING && !LOCKED)? '' : 'none';
+  if(sb) sb.style.display = (canReview && !PENDING && !LOCKED && !SCRATCH_ID)? '' : 'none';
   if(wb) wb.style.display = (canReview &&  PENDING && !LOCKED)? '' : 'none';
   // ★★C-1034（規格 10_SPEC 8-4-16【二】【三】②）：【❌ ＝ 入口節點數 0】蓋過 display:none
   //   （15-6a-2-c【二】裁定逐字：❌ ＝ 入口節點數 0，從 DOM 拿掉）。
@@ -801,7 +865,7 @@ async function submitReview(){
     //   ★實得（C-642）：editor 停在【初版】按送審，`ie_review` 記到的是【草稿版】
     //   ⇒ ★審核記錄指向的是**另一版**，而畫面上看不出來。
     const r=await api('/api/model/'+MODEL_ID+'/review/submit',{method:'POST',
-      body:JSON.stringify({stage_id:STAGE_ID})});
+      body:JSON.stringify({stage_id:STAGE_ID, eolr:EOLR})});   // ★M049:送的是這個 EOLR
     await load();
     // ★★C-450（Jim 2026-08-17 親答 Q1）：★送審【完全不擋】,★但★仍然要【講】。
     //   ★後端現在把還沒填的格隨【成功回應】一起帶回(`incomplete` + `notice`)——
@@ -939,7 +1003,7 @@ const COL_META = {
 const POST_SUB = ['std', 'ops', 'act'];          // 每組 post 的子欄：標時／理論人數／實際人數
 const POST_PREFIX = {std:'ps-', ops:'po-', act:'pa-'};
 const SEQ_COL_COUNT = 1;                          // 表頭最左的 `#` 欄（不是資料欄，見 F-158/紅向②）
-const ACT_COL_COUNT = 1;                          // ★C-1251:【該列最右邊】那一欄(插/× 兩顆鈕;10_SPEC 47-14)
+const ACT_COL_COUNT = 0;                          // ★C-1251:【該列最右邊】那一欄(插/× 兩顆鈕;10_SPEC 47-14)
 const ZONE_TAIL_MP = ['zone-th', 'zone-ac'];      // 區段標題列尾端的 MP 格（理論／實際）
 // ★★C-894（10_SPEC 第 33 部）：**欄位 class ＝ 第一個 class token**，不是整串 `className`。
 //   執行期會有**狀態 class** 被加在後面（現行只有 `bad` ＝ 必填未填／格式錯的紅框），
@@ -1073,6 +1137,57 @@ const ALLOWANCE_DEFAULT = 10;
 //   ★不這樣做的後果：越文名被存進 `equipment_type` → 同一台機器在庫裡有兩個名字，
 //     而編制表側是用 name_zh 去對的（安靜地對不起來）。
 let MACHINE_TYPES = [];
+// ══ 2026-10-07 兩個下拉(規格書修正單_20261007_機器名稱 第一節,Jim ④ 取代 41-2) ══════════════
+//   ① 第一層選段(Stitching / Assembly / Stockfitting),第二層選該段的機器 —— 兩個下拉,不是分組顯示;
+//   ② 第一層可以切到別段(針車頁選得到成型機台);③ 預設 = 本頁那一段;
+//   ④ 第二層 = machine_type WHERE segment=第一層 AND 啟用,現撈;切第一層時第二層換,原機器不屬於新段就清空;
+//   ⑤ 已存的資料,第一層顯示該機器【實際所屬的段】(存在 machine_segment;舊資料沒有就依名字查,同名跨段時以本頁那一段優先)。
+let MT_BY_SEG = {}, MT_INACT_BY_SEG = {}, MT_SEGS = ['Stitching','Assembly','Stockfitting'];
+async function loadMachineGroups(){
+  try{
+    const j=await api('/api/machine_types?grouped=1');
+    MT_BY_SEG=j.by_segment||{}; MT_INACT_BY_SEG=j.inactive_by_segment||{}; MT_SEGS=j.segments||MT_SEGS;
+  }catch(e){ MT_BY_SEG={}; MT_INACT_BY_SEG={}; }
+}
+function mtSegOfValue(v,rowSeg){
+  const k=(v==null?'':String(v)).trim();
+  const rs=(rowSeg==null?'':String(rowSeg)).trim();
+  if(k && rs && MT_SEGS.includes(rs)) return rs;
+  const page=MACHINE_SEG_LABEL||MT_SEGS[0];
+  if(!k) return page;
+  const hits=MT_SEGS.filter(sg=>(MT_BY_SEG[sg]||[]).concat(MT_INACT_BY_SEG[sg]||[]).some(m=>String(m.name_zh).trim()===k));
+  if(!hits.length) return page;
+  return hits.includes(page)?page:hits[0];
+}
+function mtOptionsFor(seg,cur){
+  const k=(cur==null?'':String(cur)).trim();
+  const mk=m=>({v:m.name_zh, l:(m.seq?m.seq+'. ':'')+mtLabel(m)});
+  let o=(MT_BY_SEG[seg]||[]).map(mk);
+  const ia=(MT_INACT_BY_SEG[seg]||[]).find(m=>String(m.name_zh).trim()===k);
+  if(ia) o=o.concat([mk(ia)]);              // 已停用但這一格還在用 ⇒ 照原名顯示、選得中
+  return o;
+}
+function mtPairHtml(z,s,v,rowSeg,ph,extra){
+  const seg=mtSegOfValue(v,rowSeg);
+  const def=MACHINE_SEG_LABEL||MT_SEGS[0];
+  const segSel='<select class="mt-seg" data-zone="'+esc(z)+'" data-seq="'+s+'" data-defseg="'+esc(def)+'"'+
+    ' onchange="mtSegChange(this)" style="display:block;width:94%;margin-bottom:2px;padding:3px 4px;'+
+    'border:1px solid #d9b441;border-radius:3px;background:#fff8dc;font-size:12px">'+
+    MT_SEGS.map(sg=>'<option value="'+esc(sg)+'"'+(sg===seg?' selected':'')+'>'+esc(sg)+'</option>').join('')+'</select>';
+  return segSel+srcSelect('s-machine_type',z,s,v,ph,extra,mtOptionsFor(seg,v));
+}
+function mtSegChange(sel){
+  const tr=sel.closest('tr'); if(!tr) return;
+  const m=tr.querySelector('select.s-machine_type'); if(!m) return;
+  const seg=sel.value, cur=m.value, ph=m.options.length?m.options[0].text:'';
+  const opts=mtOptionsFor(seg,cur);
+  const keep=opts.some(o=>String(o.v)===String(cur));      // 原本選的機器不屬於新段 ⇒ 清空,讓使用者重選
+  m.innerHTML='<option value=""'+(keep?'':' selected')+'>'+esc(ph)+'</option>'+
+    opts.map(o=>'<option value="'+esc(String(o.v))+'"'+(keep&&String(o.v)===String(cur)?' selected':'')+'>'+esc(o.l)+'</option>').join('');
+  m.value = keep?cur:'';
+  try{ recalc(); }catch(e){}
+}
+let MACHINE_INACTIVE = [];          // ★機器名稱維護:已停用的機器(新資料選不到,舊資料要認得名字)
 let MACHINE_TYPES_SEG = null;      // ★這份清單是【哪一段】的
 // ★★C-946:【第一層】的字(`machine_type.segment`)—— ★後端 `/api/machine_types` 給的
 //   `machine_segment`,★★不是前端自己從 `SEG` 推的。★裁斷段回 `null` ⇒ 這裡是 ''。
@@ -1091,6 +1206,8 @@ async function loadMachineTypes(){
     const j=await api('/api/machine_types?ie_segment='+encodeURIComponent(SEG||''));
     MACHINE_TYPES=(j.options||j.machine_types||[]).filter(m=>m && m.name_zh);
     MACHINE_TYPES_SEG=SEG;
+    MACHINE_INACTIVE=(j.inactive_options||[]).filter(m=>m && m.name_zh);
+    await loadMachineGroups();
     // ★★C-946:【第一層】那個字 ＝ 後端回的 `machine_segment`(Stitching/Assembly/Stockfitting)。
     //   ★★由**後端**給 —— ★前端不自己拿 `SEG` 去拼(★那會變成第二份 `ie_segment → machine segment`
     //   對照表,★而第二份必然先過期:後端加一段,畫面上的第一層還是舊的,★而且不報錯)。
@@ -1101,7 +1218,9 @@ async function loadMachineTypes(){
 function mtByZh(zh){
   const k=(zh==null?'':String(zh)).trim();
   if(!k) return null;
-  return MACHINE_TYPES.find(m=>String(m.name_zh).trim()===k)||null;
+  return MACHINE_TYPES.find(m=>String(m.name_zh).trim()===k)
+      || MACHINE_INACTIVE.find(m=>String(m.name_zh).trim()===k)
+      || [].concat(...Object.values(MT_BY_SEG),...Object.values(MT_INACT_BY_SEG)).find(m=>String(m.name_zh).trim()===k) || null;
 }
 // 機種名的語言值：只有 zh/vi 兩個欄（字典沒有 en）→ en 一律降級顯示 zh 並標示。
 function mtLabel(m){
@@ -1219,7 +1338,7 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
   //     **不改那兩顆鈕**（改它們＝動到已驗過的 C-048 入口，F-032/R-INC1）。
   const selK = z + '|' + s;
   const selOn = MERGE_SEL.has(selK);
-  const _drag = (!isNew && !mergeDisabled())
+  const _drag = (!isNew && !mergeDisabled() && !LOCKED && !SCRATCH_ID)
     ? ' draggable="true" ondragstart="rowDragStart(event)" ondragover="rowDragOver(event)"'+
       ' ondrop="rowDrop(event)" ondragend="rowDragEnd(event)"' : '';
   let h='<tr data-zone="'+esc(z)+'" data-seq="'+s+'"'+(isNew?' data-newrow="1"':'')+_drag+
@@ -1227,7 +1346,7 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
         ' data-mergesel="'+esc(selK)+'"'+
         ' onclick="if(!event.target.closest(\'button\'))toggleMergeSel(\''+esc(z)+'\','+s+')"'+
         ' style="cursor:pointer'+(selOn?';background:#fde68a;font-weight:700':'')+'"'+
-        ' title="'+esc(AtlasI18n.t('tip.mergesel'))+'">'+s+'</td>';
+        ' title="'+esc(AtlasI18n.t('tip.mergesel'))+'">'+s+act+'</td>';
   cols.forEach(c=>{
     let m=COL_META[c]; if(!m) return;
     // ★三套算法各走各的（Jim 令）：標時在「手填分區」是**源頭欄（黃底可填）**，
@@ -1282,7 +1401,7 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
       let cls=SRC_CLASS[c]||('s-'+c), extra='', below='', phEff=ph, degraded=false, opts=null;
       // ★★C-946:`grp` ＝ 這一格下拉的【第一層】群標題。★null ⇒ 這一格沒有第一層
       //   (★連刀那一欄就是 null —— ★Jim 只說機台是兩層,★不加他沒說的東西)。
-      let grp=null;
+      let grp=null, usePair=false, pairSeg='';
       // ★★§六「工序名 `process_name_vi`」：**切到越文時編輯的是越文那一欄**，
       //   不是把中文欄翻譯後存回去（那會讓越南籍員工存一次檔就蓋掉中文工序名）。
       //   ★英文沒有對應欄 → 依 §六降級：仍編輯中文欄，並在格子下標示語言。
@@ -1337,10 +1456,15 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
       //   ★★C-741:★換成真的 `<select>`(★兩個名字仍然都認 —— ★上面那條理由沒有變)。
       if(c==='equipment_type'||c==='machine_type'){
         opts=mtOptions();
+        // ★機器名稱維護(修正單第三節 5):這一格現在存的是【已停用】的機器 ⇒ 照原名顯示、選得中,
+        //   但它不在給別格選的清單裡(新資料選不到)。
+        { const _inact=MACHINE_INACTIVE.find(m=>String(m.name_zh).trim()===String(v==null?'':v).trim());
+          if(_inact) opts=opts.concat([{v:_inact.name_zh, l:(_inact.seq?_inact.seq+'. ':'')+mtLabel(_inact)}]); }
         // ★★C-946(規格 41-1):【第一層】＝ 本頁那一段的 machine segment。
         //   ★★第一層**不是換段的入口**(41-2 中樞自裁)—— ★成型的格子裡★仍然選不到
         //     針車的機器(★C-500 那一條一個字不動);★這裡只是把那一層**顯示出來**。
-        grp=MACHINE_SEG_LABEL||null;
+        grp=null;                      // 不再是「一個下拉分組顯示」,改成兩個下拉(見 mtPairHtml)
+        pairSeg=(r.machine_segment==null?'':r.machine_segment); usePair=true;
         const mt=mtByZh(v);
         if(mt){
           const lab=mtLabel(mt);
@@ -1394,7 +1518,8 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
       }
       // ★★C-741:★`opts` 非 null ⇒ ★這一格是真的 `<select>`(★連打字都不可能)。
       h+='<td class="'+colCls(c)+(NAME_COLS.includes(c)?' frz frz-2':'')+'">'
-         +(opts? srcSelect(cls, z, s, v, phEff, extra, opts, grp)
+         +(usePair? mtPairHtml(z, s, v, pairSeg, phEff, extra)
+         : opts? srcSelect(cls, z, s, v, phEff, extra, opts, grp)
                : srcInput(cls, z, s, v, phEff, txt, extra, degraded))+_mb+below+'</td>';
     }
   });
@@ -1434,7 +1559,8 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
   //   ★那兩顆鈕移到【該列最右邊】那一欄。★常駐空白新增列 act='' ⇒ ★那一格是**空殼**
   //   (A4-11 照舊:空白新增列不給這兩顆鈕),★而格數仍然一致 ——
   //   ★欄數契約(每一列 td 數 == thead tr.hdr2 th 數,C-007b ②)★兩邊同步。
-  h+='<td class="actcol">'+act+'</td>';
+  // ★2026-10-07 中樞更正:插入／刪除鈕回到【序號欄】(Jim 第 2 批驗過的位置;上一輪「搬到最右」是中樞寫錯)。
+  //   ⇒ 不再有最右邊那一欄(`ACT_COL_COUNT = 0`),欄數契約(每列 td 數 == thead tr.hdr2 th 數)兩邊同步少一欄。
   return h+'</tr>';
 }
 // ★F-026-2：分區＝**區段標題列**，該列右側直接顯示分區小計（理論人數／實際人數），
@@ -1487,7 +1613,7 @@ function zoneTable(z){
   //     【合併鈕漏掛同一組條件】★同一個形狀(`D-42`:同一條規則多份表述,只做了一部分)。
   //   ★★鎖定版上 `editor` 也不畫(★與 `_impDis` / `_postDis` 同口徑:鎖定版改不動,
   //     ★畫一顆加組的鈕等於騙人);★未鎖定且已分派的 Model 上 `editor` ★照舊看得到。
-  const _addPostDis = (READONLY||LOCKED||PENDING||UNASSIGNED);
+  const _addPostDis = toolsOff();   // 2026-10-07 修正單 7a:鎖定版上工具鈕照常顯示(只有唯讀/待審/未分派才藏)
   const addPostBtn = (posts.length && !_addPostDis)
     ? '<button type="button" class="btn-addpost" data-addpost="'+zi+'"'+
       ' title="'+esc(AtlasI18n.t('tip.addpost'))+'"'+
@@ -1508,7 +1634,7 @@ function zoneTable(z){
   //   ★下面那格「合計人數」早就有 `_hcDis` 擋(disabled),★而兩顆鈕★漏了 ——
   //     ⇒ ★同一組條件、★三個入口,★只做了一個(D-42「同一條規則多份表述」的同一種病)。
   //   ★後端那道閘同輪也補了(C-323 的 `_model_frozen_error`)⇒ ★兩層都關,★缺一不可。
-  const _mDis = (READONLY||LOCKED||PENDING||UNASSIGNED);
+  const _mDis = toolsOff();   // 2026-10-07 修正單 7a:鎖定版上工具鈕照常顯示(只有唯讀/待審/未分派才藏)
   // 合併／解除的入口已經移到【每一列的實際人數格旁】與【合計人數格旁】
   //   （Jim 2026-08-18：「按鈕在正確位置」）——分區標題列上不再重複一份。
   //   一個功能一個入口：兩個入口做同一件事，使用者第一次點的那個就是他以為的用法，
@@ -1522,7 +1648,7 @@ function zoneTable(z){
   //   ★權限:★editor 以上可用(★端點已是 `_require_ie_editor` = admin/data_entry),
   //     ★畫面側跟著同一組條件(READONLY/LOCKED/PENDING/UNASSIGNED)。
   //   ★停用不實刪(active=0):★已經填過的值★不能因為删一組就消失。
-  const _postDis = (READONLY||LOCKED||PENDING||UNASSIGNED);
+  const _postDis = toolsOff();   // 2026-10-07 修正單 7a:鎖定版上工具鈕照常顯示(只有唯讀/待審/未分派才藏)
   const postList = posts.map(p=>postLabelHtml(p)+(_postDis?'':
       '<span class="btn-delpost" data-delpost="'+esc(String(p.op_id||''))+'"'+
       ' data-delzone="'+esc(z.zone)+'" data-dellabel="'+esc(String(p.label||''))+'"'+
@@ -1535,7 +1661,7 @@ function zoneTable(z){
   //   ★★與 `addPostBtn` 的差別:★那一顆只有【有 post 組的分區】才畫;
   //     ★這一顆★每一個分區都要有 ⇒ ★不掛在 `posts.length` 底下。
   //   ★鎖定/待審/唯讀/未分派 → ★不畫(★C-323:❌ 的定義是【看不到】,不是點了被擋)。
-  const _impDis = (READONLY||LOCKED||PENDING||UNASSIGNED);
+  const _impDis = toolsOff();   // 2026-10-07 修正單 7a:鎖定版上工具鈕照常顯示(只有唯讀/待審/未分派才藏)
   const impBtn = _impDis ? '' :
     '<button type="button" class="btn-import" data-import="'+zi+'"'+
     ' title="'+esc(AtlasI18n.t('tip.import'))+'"'+
@@ -1547,12 +1673,22 @@ function zoneTable(z){
                           : AtlasI18n.t('zone.noposts'))+
     mergeBtn + groupsHtml + impBtn +
     AtlasI18n.t('zone.stdsrc')+AtlasI18n.t('std.'+(
-      ['formula_cut','manual','formula_allowance'].indexOf(z.std_source)>=0
+      // ★★C-1289：補上 `formula_machine`（ATOM/EMMA/Laser/YINGHUI）——
+      //   後端 `C-320` 早就回這個值，★而這張白名單沒有它 ⇒ 四區一律掉到 `std.unknown`
+      //   ⇒ 畫面上逐字印「標時來源：待定」（★真畫面實得，★不是推論）。
+      //   依據：`規格書修正單_20261004` 第 4 條 ＋ `01_IN` 第十則【二】逐字
+      //   「四區『標時來源:待定』照修正單第 4 條顯示」。
+      ['formula_cut','manual','formula_allowance','formula_machine'].indexOf(z.std_source)>=0
         ? z.std_source : 'unknown'));
   let h='<table class="zt" data-zone="'+zi+'"><thead>';
   // 區段標題列（可展開／收合 + 分區小計）
+  // ★2026-10-07 分區標題列被擠成直的:只有三欄的小表(其它直工 = 序號 / 流程 / 實際人數)——
+  //   標題 colspan = total − 2 = 1,標題字被塞進 76px 的序號欄,逐字換行(列高 184px)。
+  //   欄數少到放不下「標題 ≥ 2 欄 ＋ 右邊兩格小計」時,改成:標題一格撐滿整列(colspan = total),
+  //   兩個小計數字(理論人數／實際人數,data-zone-th／data-zone-ac 不變)收進標題那一格右側,不新增欄。
+  const narrowHdr = (total-ZONE_TAIL_MP.length) < 2;
   h+='<tr class="zone-h" data-zone-h="'+zi+'" onclick="toggleZone(this)">'+
-     '<td colspan="'+Math.max(1,total-ZONE_TAIL_MP.length)+'">'+
+     '<td colspan="'+(narrowHdr? total : Math.max(1,total-ZONE_TAIL_MP.length))+'" style="white-space:nowrap">'+
        '<span class="caret" data-caret="'+zi+'">▼</span> '+
        '<span data-zone-name="'+zi+'">'+zname+'</span>'+
        '<span style="font-weight:400;color:#889;font-size:12px;margin-left:8px">'+info+'</span>'+
@@ -1562,9 +1698,15 @@ function zoneTable(z){
        '<span style="float:right;font-weight:700">'+esc(AtlasI18n.t('zone.iesec'))+
          '<span data-zone-sec="'+zi+'" style="color:#0a58ca">—</span>'+
          esc(AtlasI18n.t('zone.subtotal'))+'</span>'+
+     (narrowHdr
+       ? ('<span style="float:right;margin-right:14px;font-weight:700;color:#0a58ca">'+
+          esc(AtlasI18n.t('col.theory_operators'))+' <span class="mp-cell" data-zone-th="'+zi+'" style="background:none;padding:0 8px 0 2px">'+fmt(z.zone_theory)+'</span>'+
+          esc(AtlasI18n.t('col.actual_operators'))+' <span class="mp-cell" data-zone-ac="'+zi+'" style="background:none;padding:0 2px">'+fmt(z.zone_actual)+'</span></span>')
+       : '')+
      '</td>'+
+     (narrowHdr ? '' :
      '<td class="mp-cell" data-zone-th="'+zi+'">'+fmt(z.zone_theory)+'</td>'+
-     '<td class="mp-cell" data-zone-ac="'+zi+'">'+fmt(z.zone_actual)+'</td>'+
+     '<td class="mp-cell" data-zone-ac="'+zi+'">'+fmt(z.zone_actual)+'</td>')+
      '</tr>';
   // ══ 兩層表頭（I-UI §三之二）══════════════════════════════════════════════
   //   第一層：三段的段名（凍結區／主計算區／post 各工序名，展開時跨三欄）
@@ -1608,7 +1750,7 @@ function zoneTable(z){
          ' onclick="togglePost(\''+esc(z.zone)+'\',\''+esc(p.key)+'\')">'+postLabelHtml(p)+
          '</span></th>';
     });
-    h+='<th class="actcol"></th>';   // ★C-1251:最右邊那一欄的第一層 —— ★留**空殼**(同檔標籤儲存格的形狀),★第一層攤平後的格數跟著 ＋1
+    //h+='<th class="actcol"></th>';   // 2026-10-07 作廢:鈕回序號欄 ★C-1251:最右邊那一欄的第一層 —— ★留**空殼**(同檔標籤儲存格的形狀),★第一層攤平後的格數跟著 ＋1
     h+='</tr>';
   }
   // ★寬度不再寫在這裡：`.zt .frz-1` 已經定死 76px（含 A4 的兩顆鈕）。
@@ -1633,7 +1775,7 @@ function zoneTable(z){
          '<th class="num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+
          '><span style="font-weight:400;color:#889">'+esc(AtlasI18n.t(k))+'</span></th>').join('');
   });
-  h+='<th class="actcol"></th>';   // ★C-1251:最右邊那一欄的第二層 —— ★留**空殼**(畫面不得有系統沒有的字)
+  //h+='<th class="actcol"></th>';   // 2026-10-07 作廢:鈕回序號欄 ★C-1251:最右邊那一欄的第二層 —— ★留**空殼**(畫面不得有系統沒有的字)
   h+='</tr></thead><tbody>';
   // ★D-F047-03：空分區**不得憑空補一列假的「既有列」**。
   //   舊碼 `z.rows.length? z.rows : [{seq:1}]` 會在沒有資料的分區畫出一列 isNew=false 的列，
@@ -1717,6 +1859,17 @@ let ROLE_READY=false;
 //   ★刻意**不**併進 CAN_LOCK：CAN_LOCK 是 {admin, manager}，而裁定講的是 manager 這一個角色
 //     —— 用一個旗標兼差兩件事，哪天其中一邊的角色集動了，另一邊會安靜地跟著錯
 //     （與上面 READONLY／CAN_LOCK 分開寫是同一個理由）。
+// ★★C-1293(規格 `M1_IE\10_SPEC` **51-7**):★鎖定版橫幅★哪一個角色看哪一句。
+//   ★★刻意**不**沿用 `READONLY` 取反、也不沿用 `CAN_SUBMIT`:
+//     ★`READONLY` 管的是【資料格能不能打字】、`CAN_SUBMIT` 管的是【送審鈕】,
+//     ★而這一支管的是【橫幅那一行字】—— ★一支旗標兼差兩件事,哪天其中一邊的角色集動了,
+//     ★另一邊會安靜地跟著錯(★本頁 `CAN_LOCK` 那一段已經把這條紀律寫過一次)。
+//   ★★**fail-closed**:★`ROLE_READY` 沒成立 ⇒ ★回 `false` ⇒ ★走短版
+//     (★`51-7` 禁的是【對 manager 顯示請找主管】)。
+function IS_LOCKBANNER_EDITOR_C1293(){
+  return !!(ROLE_READY && MY_ROLE_C1293==='data_entry');
+}
+let MY_ROLE_C1293=null;   // ★★只給上面那一支用(★`/api/me` 回來那一刻填)
 let IS_MANAGER=false;
 // ══ I-UI §四 互動層：Enter 提交／Escape 取消／Tab 依欄序且**跳過灰底** ═════════
 //   ★Tab 跳過灰底不是靠 JS 攔截，是靠 `derInput()` 已經帶了 `disabled tabindex="-1"`
@@ -1807,6 +1960,7 @@ function gridDirty(){
       //   ★兩支必須是**同一個口徑**：`saveAll()` 送不出去的格，`gridDirty()` 就不能算它髒 ——
       //   一邊說「有改」、一邊說「不送」，中間那一次存檔就是**必定失敗**的存檔。
       if(el.getAttribute('data-auto')==='1') return;
+      if(el.classList.contains('mt-seg')) return;       // 兩個下拉的第一層:預設就有值,不是「有填字」(機器那一格才算)
       if(!r){ if(v!=='') dirty=true; return; }          // 常駐空白新增列：有字就是有改
       const c0=cellCls(el);                      // ★C-894:口徑收進 `cellCls()`,此處不再自己切
       const key=colOfInput({className:c0}) ||
@@ -1829,7 +1983,95 @@ async function _flushBeforeStructural(){
   if(!gridDirty()) return true;
   return await saveAll()===true;
 }
+// ★★修正單 7a:鎖定版上的結構動作(插入／刪除列)只改畫面,記在 PEND_OPS;
+//   按【另存新版】時在新草稿上照順序重做一次(真的走插入／刪除端點),再把畫面上的值存進去。
+// ══ 2026-10-07 修正單 7a:鎖定版上【會改內容的工具鈕】一顆都不藏、都按得動 ═══════════
+//   插入／刪除列:只改畫面(PEND_OPS);合併／匯入／＋工序組(及其刪除、解除合併、改合計人數):
+//   這些工具本來就是【直接寫庫】的 ⇒ 鎖定版上第一次用的時候,先自動開一個【暫存版】
+//   (名稱前綴 `~scratch~`,不進版本清單、不當有效版本),把畫面上已有的改動搬過去,
+//   之後所有工具都照原本的路寫在暫存版上 —— 鎖定版一個字不動。
+//   儲存鈕在鎖定畫面一律灰掉;按【另存新版】= 把暫存版改名成正式草稿;不按、離開頁面 = 丟掉。
+let SCRATCH_ID = null, SCRATCH_SRC = null;
+const SCRATCH_PREFIX = '~scratch~';
+function toolsOff(){ return READONLY||PENDING||UNASSIGNED; }
+function lockView(){ return LOCKED || !!SCRATCH_ID; }
+async function ensureScratch(){
+  if(SCRATCH_ID || !lockedEditMode()) return true;
+  try{
+    const dirty = PEND_OPS.length>0 || gridDirty();
+    const r = await api('/api/model/'+MODEL_ID+'/ie_stages',{method:'POST',
+      body:JSON.stringify({stage_name:SCRATCH_PREFIX+Date.now(), stage_id:STAGE_ID})});
+    const nid = r.stage_id || r.id;
+    SCRATCH_SRC = STAGE_ID; SCRATCH_ID = nid; STAGE_ID = nid;
+    LOCKED = false;
+    { const b=$('btn-save'); if(b){ b.removeAttribute('data-locked'); b.disabled=false; } }
+    Object.keys(ROW_VER).forEach(k=>{ delete ROW_VER[k]; });
+    const ops = PEND_OPS.slice(); PEND_OPS = [];
+    for(const o of ops){
+      if(o.op==='ins') await api('/api/model/'+MODEL_ID+'/ie_row',{method:'POST',
+          body:JSON.stringify({eolr:EOLR,segment:SEG,zone:o.zone,after_seq:o.seq,stage_id:STAGE_ID})});
+      else await api('/api/model/'+MODEL_ID+'/ie_row',{method:'DELETE',
+          body:JSON.stringify({eolr:EOLR,segment:SEG,zone:o.zone,seq:o.seq,stage_id:STAGE_ID})});
+    }
+    if(dirty){ if((await saveAll())!==true){ await load(); } } else { await load(); }
+    return true;
+  }catch(e){
+    msgSaveFail(e);
+    SCRATCH_ID = null; SCRATCH_SRC = null;
+    return false;
+  }
+}
+async function dropScratch(){
+  if(!SCRATCH_ID) return;
+  const id = SCRATCH_ID; SCRATCH_ID = null; SCRATCH_SRC = null;
+  try{ await api('/api/model/'+MODEL_ID+'/ie_stages/'+id,{method:'DELETE'}); }catch(e){}
+}
+window.addEventListener('pagehide', ()=>{
+  if(SCRATCH_ID){ try{ fetch('/api/model/'+MODEL_ID+'/ie_stages/'+SCRATCH_ID,{method:'DELETE',keepalive:true,credentials:'same-origin'}); }catch(e){} }
+});
+let PEND_OPS=[];
+function lockedEditMode(){ return LOCKED && !READONLY && !PENDING && !UNASSIGNED; }
+function _zoneRows(z){ return [...document.querySelectorAll('#grid tr[data-zone][data-seq]')].filter(t=>t.dataset.zone===z); }
+function _setSeq(tr, n){
+  const old=tr.dataset.seq; tr.dataset.seq=String(n);
+  tr.querySelectorAll('[data-seq]').forEach(e=>e.setAttribute('data-seq', String(n)));
+  const td=tr.querySelector('td.frz-1');
+  if(td){
+    { const tn=[...td.childNodes].find(x=>x.nodeType===3); if(tn) tn.nodeValue=String(n); }
+    td.setAttribute('data-mergesel', tr.dataset.zone+'|'+n);
+    const oc=td.getAttribute('onclick'); if(oc) td.setAttribute('onclick', oc.replace(/,\s*\d+\)\s*$/, ','+n+')'));
+  }
+  tr.querySelectorAll('.btn-ins,.btn-del').forEach(b=>{
+    if(b.hasAttribute('data-ins')) b.setAttribute('data-ins', String(n));
+    if(b.hasAttribute('data-del')) b.setAttribute('data-del', String(n));
+    const oc=b.getAttribute('onclick'); if(oc) b.setAttribute('onclick', oc.replace(/,\s*\d+\)\s*$/, ','+n+')'));
+  });
+}
+function _renumberZone(z){ _zoneRows(z).forEach((t,i)=>_setSeq(t,i+1)); }
+function insertLocal(z, seq){
+  const tr=_zoneRows(z).find(t=>parseInt(t.dataset.seq,10)===seq); if(!tr) return;
+  const nt=tr.cloneNode(true);
+  nt.removeAttribute('data-newrow');
+  nt.querySelectorAll('input,select,textarea').forEach(i=>{
+    i.removeAttribute('data-auto');
+    i.value = i.disabled ? '\u2014' : (i.classList.contains('mt-seg') ? (i.getAttribute('data-defseg')||'') : '');
+  });
+  tr.parentNode.insertBefore(nt, tr.nextSibling);
+  _renumberZone(z);
+  PEND_OPS.push({op:'ins', zone:z, seq:seq});
+  try{ recalc(); }catch(e){}
+  msg(AtlasI18n.t('st.lockedsave'), true);
+}
+function deleteLocal(z, seq){
+  const tr=_zoneRows(z).find(t=>parseInt(t.dataset.seq,10)===seq); if(!tr) return;
+  tr.remove();
+  _renumberZone(z);
+  PEND_OPS.push({op:'del', zone:z, seq:seq});
+  try{ recalc(); }catch(e){}
+  msg(AtlasI18n.t('st.lockedsave'), true);
+}
 async function insertRowBelow(z, seq){
+  if(lockedEditMode()){ insertLocal(z, seq); return; }
   if(READONLY||LOCKED||PENDING) return;
   if(!(await _flushBeforeStructural())) return;
   try{
@@ -1838,9 +2080,10 @@ async function insertRowBelow(z, seq){
       body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,after_seq:seq,stage_id:STAGE_ID})});
     await load();
     msg(AtlasI18n.t('st.rowins',{n:seq,m:(r.renumbered||0)}),true);
-  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
+  }catch(e){ msgSaveFail(e); }
 }
 async function deleteRowAt(z, seq){
+  if(lockedEditMode()){ deleteLocal(z, seq); return; }
   if(READONLY||LOCKED||PENDING) return;
   // ★★C-616（Jim 2026-08-18，ORDERS_20260818_1600 S11 ＋ ORDERS_20260818_1700 幕 2-6 逐字）：
   //   「★每一列工序旁★兩顆：「★×」刪除、「★插入」；★按下去★直接作業，★不跳對話框」
@@ -1857,7 +2100,7 @@ async function deleteRowAt(z, seq){
       body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,seq:seq,stage_id:STAGE_ID})});
     await load();
     msg(AtlasI18n.t('st.rowdel',{n:seq,m:(r.renumbered||0)}),true);
-  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
+  }catch(e){ msgSaveFail(e); }
 }
 // ★★C-052（2026-08-15，G-29）：新增一組 post 工序。
 //   ★走 `AtlasDialog.prompt` 不用 `window.prompt` —— 規格第六部「對話框用頁面內元件
@@ -1867,7 +2110,8 @@ async function deleteRowAt(z, seq){
 //   ★成功後 `load()` 重繪整頁 —— 新增一組會改變**欄數**（thead th 數 +3），
 //     只補畫一格會讓表頭與資料列錯位（P-3 的欄數契約）。
 async function addPostOp(z){
-  if(READONLY||LOCKED||PENDING) return;
+  if(toolsOff()) return;
+  if(!(await ensureScratch())) return;
   const name = await AtlasDialog.prompt({
     title: AtlasI18n.t('btn.addpost'),
     label: AtlasI18n.t('ask.addpost',{z:z}),
@@ -1880,7 +2124,7 @@ async function addPostOp(z){
       body:JSON.stringify({segment:SEG,zone:z,name_zh:name})});
     await load();
     msg(AtlasI18n.t('st.postadd',{name:name,n:(r.seq||0)}),true);
-  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
+  }catch(e){ msgSaveFail(e); }
 }
 async function delPostOp(el){
   // ★參數改吃 element：★onclick 字串裡不再有巢狀引號（第一版就壞在那一層逃逸）。
@@ -1890,7 +2134,8 @@ async function delPostOp(el){
   // ★★C-451:★預設六組沒有 op_id ⇒ ★改用 `legacy_key`(= 畫面那一組的 key)讓後端找列。
   const lkey=el.getAttribute('data-delkey')||'';
   // ★★C-451(Q2):★停用一組 post 工序。★與 `addPostOp` 對稱,★同一組條件、同一條紀律。
-  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
+  if(toolsOff()) return;
+  if(!(await ensureScratch())) return;
   if(!opId && !lkey){ msg(AtlasI18n.t('st.delpost_noid'),false); return; }
   if(!await AtlasDialog.confirm({title:AtlasI18n.t('btn.delpost'),
       message:AtlasI18n.t('ask.delpost',{name:label,z:z}),
@@ -1902,7 +2147,7 @@ async function delPostOp(el){
       body:JSON.stringify({post_op_id:opId,segment:SEG,zone:z,legacy_key:lkey})});
     await load();
     msg(AtlasI18n.t('st.postdel',{name:label}),true);
-  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
+  }catch(e){ msgSaveFail(e); }
 }
 // ══ ★★C-110（2026-08-16，B1／G-37）實際人數合併 ═══════════════════════════════
 // 規格 3-4 / 8-2 / 14-2 / 14-3 / 15-2。★後端本輪之前就做完了（表、四支函式、三支端點、
@@ -1914,7 +2159,7 @@ async function delPostOp(el){
 const MERGE_SEL = new Set();     // 元素為 '<zone>|<seq>'
 
 function toggleMergeSel(z, s){
-  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;   // 與其他寫入入口同一組條件
+  if(toolsOff()) return;   // 與其他寫入入口同一組條件
   const k = z + '|' + s;
   MERGE_SEL.has(k) ? MERGE_SEL.delete(k) : MERGE_SEL.add(k);
   // ★就地改樣式 + 更新鈕上的計數，★不整頁重繪 —— 重繪會沖掉未存的輸入（同 A4-10）。
@@ -1950,7 +2195,7 @@ function orderRowsByGroup(rows, gmap){
   });
   return out;
 }
-function mergeDisabled(){ return READONLY||LOCKED||PENDING||UNASSIGNED; }
+function mergeDisabled(){ return toolsOff(); }   // 7a:鎖定版上合併照常可用(寫在暫存版上)
 // ══ 排序道：直接把那一列拖到想要的位置 ══════════════════════════════════════
 //   用拖拉而不是上下箭頭：箭頭要按 N 次才移得動 N 格，而且每按一次都要等一次回應。
 //   放開之後才送出一次，中途只是畫面在動。
@@ -1989,7 +2234,7 @@ async function rowDragEnd(){
     msg(AtlasI18n.t('st.reordered',{z:z}), true);
   }catch(e){
     await load();                      // 送不出去就把畫面拉回真實的順序
-    msg(AtlasI18n.t('st.savefail',{e:errText(e)}), false);
+    msgSaveFail(e);
   }
 }
 // 每一列那顆「合」：先選、選滿兩列以上再按一下就合併。
@@ -2128,11 +2373,14 @@ function closeImportPicker(){
 function _impRowsNow(z){
   // ★現有幾筆 —— ★由【畫面上這個分區的列數】讀,★不另外打一支 API:
   //   ★提示要說的是【使用者現在看到的那幾筆】,★兩個數字若不同,他信畫面。
-  return document.querySelectorAll('tr[data-zone="'+cssq(z)+'"][data-seq]').length;
+  // ★★`C-1272` · `10_SPEC` **14-2-b**:★那個 N 的口徑 = `14-2` 那個 **X**
+  //   ⇒ ★★常駐空白新增列(`data-newrow`)★**不算一筆** ——
+  //   ★實得:裁斷機真實的道 2 列而這裡印 3 筆,★而匯入後訊息印【2 → 5】,★兩句打架。
+  return document.querySelectorAll('tr[data-zone="'+cssq(z)+'"][data-seq]:not([data-newrow])').length;
 }
 
 function openImportPicker(z){
-  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
+  if(toolsOff()) return;
   closeImportPicker();
   IMP_PICK = null;
   const have = _impRowsNow(z);
@@ -2245,7 +2493,8 @@ function openImportPicker(z){
 }
 
 async function doImport(z, pick){
-  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
+  if(toolsOff()) return;
+  if(!(await ensureScratch())) return;
   if(!(await _flushBeforeStructural())) return;   // 先存再動結構（A4-10，與插道/合併同一條）
   msg(AtlasI18n.t('st.importing'), true);
   try{
@@ -2278,22 +2527,24 @@ async function mergeSelected(z){
 }
 
 async function doMerge(z, seqs, hc){
-  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
+  if(toolsOff()) return;
+  if(!(await ensureScratch())) return;
   if(!(await _flushBeforeStructural())) return;  // 先存再動結構（A4-10）
   try{
     // ★`eolr` 一定要帶：合計人數是**每一版一列**（UNIQUE(group_id, eolr)），
     //   不帶就不知道這個數字是哪一版的（規格 14-1 / 8-3）。
     const r=await api('/api/model/'+MODEL_ID+'/ie_group',{method:'POST',
-      body:JSON.stringify({eolr:EOLR, segment:SEG, zone:z, seqs:seqs,
+      body:JSON.stringify({eolr:EOLR, segment:SEG, zone:z, seqs:seqs, stage_id:STAGE_ID,   // ★補:原本沒帶 stage_id ⇒ 合併寫到「有效版本」而不是眼前這一版(同 G2-3 那個坑)
                            headcount:(hc===''?null:Number(hc))})});
     MERGE_SEL.clear();
     await load();
     msg(AtlasI18n.t('st.merged',{seqs:seqs.join('+'), n:(r.group_id||0)}), true);
-  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}), false); }
+  }catch(e){ msgSaveFail(e); }
 }
 
 async function unmergeGroup(gid){
-  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
+  if(toolsOff()) return;
+  if(!(await ensureScratch())) return;
   if(!(await AtlasDialog.confirm({title: AtlasI18n.t('btn.unmerge'),
                                   label: AtlasI18n.t('ask.unmerge',{id:gid})}))) return;
   if(!(await _flushBeforeStructural())) return;
@@ -2304,7 +2555,7 @@ async function unmergeGroup(gid){
     MERGE_SEL.clear();
     await load();
     msg(AtlasI18n.t('st.unmerged',{id:gid}), true);
-  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}), false); }
+  }catch(e){ msgSaveFail(e); }
 }
 
 // ★★C-123（2026-08-16，B1／G-5）改合計人數 —— 規格 8-5 / 第六部。
@@ -2314,7 +2565,8 @@ async function unmergeGroup(gid){
 //   ★`eolr` 必帶：合計人數是**每一版一列**（UNIQUE(group_id, eolr)，規格 14-1 / 8-3）。
 //     不帶 = 不知道這個數字是哪一版的，而畫面上兩版長得一樣 —— 那是靜默寫錯版。
 async function saveGroupHc(gid, el){
-  if(READONLY||LOCKED||PENDING||UNASSIGNED) return;
+  if(toolsOff()) return;
+  if(!(await ensureScratch())) return;
   const raw = (el.value||'').trim();
   // ★留空 = 清掉這一版的合計人數（回到「各道自己算」），★不是 0 —— 0 是一個真的人數。
   let hc = null;
@@ -2331,7 +2583,7 @@ async function saveGroupHc(gid, el){
     msg(AtlasI18n.t('st.hcsaved',{id:gid, n:(hc===null?'—':hc)}), true);
   }catch(e){
     el.value = el.defaultValue;         // ★失敗就把畫面退回去，不留一個「看起來存了」的數字
-    msg(AtlasI18n.t('st.savefail',{e:errText(e)}), false);
+    msgSaveFail(e);
   }
 }
 
@@ -2352,7 +2604,7 @@ async function loadStages(){
     const r=await api('/api/model/'+MODEL_ID+'/ie_stages?eolr='+EOLR);
     STAGES = r.stages||[];
     APPROVED_STAGE_ID = r.approved_stage_id||null;
-    STAGE_ID = (STAGE_ID && STAGES.some(s=>String(s.id)===String(STAGE_ID)))
+    STAGE_ID = (STAGE_ID && (String(STAGE_ID)===String(SCRATCH_ID) || STAGES.some(s=>String(s.id)===String(STAGE_ID))))
                ? STAGE_ID : (r.active_stage_id||null);
   }catch(e){ STAGES=[]; STAGE_ID=null; }
   // ★★C-987（規格 15-6a-2-c；G-164）：manager【不該看到版本下拉】(C-627 裁定 #1)——
@@ -2376,7 +2628,7 @@ async function loadStages(){
     sel.innerHTML = STAGES.map(s=>{
       const green = APPROVED_STAGE_ID && String(s.id)===String(APPROVED_STAGE_ID);
       return '<option value="'+s.id+'"'+
-        (String(s.id)===String(STAGE_ID)?' selected':'')+
+        (String(s.id)===String(SCRATCH_ID? SCRATCH_SRC : STAGE_ID)?' selected':'')+
         (green?' data-approved="1" style="color:#0a7d2b;font-weight:700"':'')+'>'+
         esc(stageLabel(s))+'</option>';
     }).join('');
@@ -2384,6 +2636,21 @@ async function loadStages(){
                        String(STAGE_ID)===String(APPROVED_STAGE_ID)) ? '#0a7d2b' : '';
     sel.style.fontWeight = (APPROVED_STAGE_ID &&
                        String(STAGE_ID)===String(APPROVED_STAGE_ID)) ? '700' : '';
+  }
+  // ★規格書修正單 20261007 第 3 條:標題旁一眼看出「目前這一版是已核准還是草稿」
+  //   (下拉裡每一版也各有 ✅ 已核准／曾通過／草稿 徽章;編輯頁預設開最新草稿,總表只認已核准版)
+  {
+    const st=$('stage-state');
+    if(st){
+      const cur = STAGES.find(s=>String(s.id)===String(SCRATCH_ID ? SCRATCH_SRC : STAGE_ID));
+      if(cur){
+        const ok = APPROVED_STAGE_ID && String(cur.id)===String(APPROVED_STAGE_ID);
+        st.textContent = ok ? '✅ 已核准版' : '草稿';
+        st.style.background = ok ? '#e3f6e8' : '#fff4d6';
+        st.style.color = ok ? '#0a7d2b' : '#8a6100';
+        st.style.display = '';
+      } else st.style.display = 'none';
+    }
   }
   // ★另存**不受鎖定阻擋**（H8-2：鎖定後按另存要能成功，新版是草稿）——
   //   鎖定擋的是「改鎖定版」，不是「以它為底另開一版」。這正是鎖定版的用途。
@@ -2431,6 +2698,14 @@ async function loadStages(){
   }
 }
 async function switchStage(id){
+  if(SCRATCH_ID){
+    // 鎖定版上有尚未另存的改動:切版 = 放棄它們,先問
+    if(String(id)===String(SCRATCH_SRC)){ const s0=$('stage-sel'); if(s0) s0.value=SCRATCH_SRC; return; }
+    const yes = await AtlasDialog.confirm({title:AtlasI18n.t('btn.saveas'), message:'這一版上有還沒另存的改動,切換版本會放棄它們。要放棄嗎?', okText:'放棄並切換', cancelText:'取消'});
+    if(!yes){ const s0=$('stage-sel'); if(s0) s0.value=SCRATCH_SRC; return; }
+    await dropScratch();
+    STAGE_ID = id; await load(); return;
+  }
   if(!id || String(id)===String(STAGE_ID)) return;
   if(!(await _flushBeforeStructural())) return;   // 切版會重繪 ⇒ 先存再切（同 A4-10）
   STAGE_ID = id;
@@ -2444,14 +2719,45 @@ async function saveAsStage(){
     placeholder: AtlasI18n.t('ph.saveas'),
     hint: AtlasI18n.t('hint.saveas')});
   if(name===null) return;                          // 取消：★不留痕
-  if(!(await _flushBeforeStructural())) return;
+  // ★★修正單 7a:已經有暫存版(鎖定版上用過工具)⇒ 另存新版 = 把畫面上的值寫進暫存版,再把它改名成正式草稿
+  if(SCRATCH_ID){
+    try{
+      { const b=$('btn-save'); if(b){ b.removeAttribute('data-locked'); b.disabled=false; } }
+      if(gridDirty()){ if((await saveAll())!==true) return; }
+      const rr = await api('/api/model/'+MODEL_ID+'/ie_stages/'+SCRATCH_ID,{method:'PUT',body:JSON.stringify({stage_name:name})});
+      SCRATCH_ID = null; SCRATCH_SRC = null;
+      STAGE_ID = rr.stage_id || STAGE_ID;
+      await load();
+      msg(AtlasI18n.t('st.saveas',{name:rr.stage_name||name}),true);
+    }catch(e){ msgSaveFail(e); }
+    return;
+  }
+  // ★★修正單 ⑥:鎖定版上改了格子 ⇒ 另存新版 = 用【改過的內容】建新草稿,鎖定版本身不動。
+  //   鎖定版不能先存(那就是被擋的事),所以不 flush;新版建好後把畫面上的值寫進新版。
+  const _wasLocked = LOCKED && (PEND_OPS.length>0 || gridDirty());
+  if(!LOCKED && !(await _flushBeforeStructural())) return;
   try{
     const r=await api('/api/model/'+MODEL_ID+'/ie_stages',{method:'POST',
       body:JSON.stringify({stage_name:name, stage_id:STAGE_ID})});
     STAGE_ID = r.stage_id || r.id || STAGE_ID;     // ★切到新版,不是留在舊版上
-    await load();
+    if(_wasLocked){
+      LOCKED=false; { const _b=$('btn-save'); if(_b){ _b.removeAttribute('data-locked'); _b.disabled=false; } }
+      Object.keys(ROW_VER).forEach(k=>{ delete ROW_VER[k]; });   // 新版的列版本戳與舊版不同
+      // ★7a:先在新草稿上把畫面上做過的插入／刪除照順序重做(真的走端點),再存值
+      const _ops=PEND_OPS.slice(); PEND_OPS=[];
+      for(const o of _ops){
+        if(o.op==='ins') await api('/api/model/'+MODEL_ID+'/ie_row',{method:'POST',
+            body:JSON.stringify({eolr:EOLR,segment:SEG,zone:o.zone,after_seq:o.seq,stage_id:STAGE_ID})});
+        else await api('/api/model/'+MODEL_ID+'/ie_row',{method:'DELETE',
+            body:JSON.stringify({eolr:EOLR,segment:SEG,zone:o.zone,seq:o.seq,stage_id:STAGE_ID})});
+      }
+      const _ok = await saveAll();
+      if(_ok!==true) await load();
+    }else{
+      await load();
+    }
     msg(AtlasI18n.t('st.saveas',{name:name}),true);
-  }catch(e){ msg(AtlasI18n.t('st.savefail',{e:errText(e)}),false); }
+  }catch(e){ msgSaveFail(e); }
 }
 // ★★C-653（S14 K8 E-15／裁定 5，Jim 2026-08-18：「未審核通過的可刪；已通過的、
 //   以及通過後又反審核的版本，都不能刪」）。
@@ -2492,7 +2798,10 @@ function applyReadonly(){
   //   ★併進**既有的**三種唯讀而不是另寫一套 —— 這正是這一支開頭那段註解的紀律。
   const b=$('btn-save');
   if(!READONLY && !LOCKED && !PENDING && !UNASSIGNED){
-    if(b){ b.style.display=''; b.removeAttribute('data-locked'); }
+    if(b){
+      if(SCRATCH_ID){ b.style.display=''; b.setAttribute('data-locked','1'); b.disabled=true; b.title=AtlasI18n.t('st.lockedsave'); }   // 暫存版:儲存照樣灰掉
+      else{ b.style.display=''; b.removeAttribute('data-locked'); b.disabled=false; b.title=''; }
+    }
     return;
   }
   // ★★C-1233（規格 10_SPEC 8-4-23 驗收 ⑤ ㈡ 逐字：【存檔】／【另存新檔】／【送審】
@@ -2520,14 +2829,19 @@ function applyReadonly(){
   //   真正的攔截仍在後端，繞過畫面直打 API 一樣被擋。
   if(b){
     if(LOCKED && !READONLY && !UNASSIGNED){
-      b.style.display=''; b.setAttribute('data-locked','1');
+      b.style.display=''; b.setAttribute('data-locked','1'); b.disabled=true; b.title=AtlasI18n.t('st.lockedsave');
     }else{
-      b.style.display='none'; b.removeAttribute('data-locked');
+      b.style.display='none'; b.removeAttribute('data-locked'); b.disabled=false;
     }
   }
   // ★F-015②／F-016：唯讀與鎖定版**不得出現任何可改入口** —— 增刪道是改得最兇的一種
   //   （刪一道，整段 MP 就變了）。留著鈕讓人按了才被後端 403／409，
   //   正是「畫面說可以、後端說不行」那個被裁掉的形狀。
+  // ★★修正單 7a(2026-10-07):editor 開鎖定版 ⇒ 欄位照常可改、畫面不鎖,
+  //   ★插入／刪除列的鈕【照常顯示、可以用】(先前這一行把它們一併藏掉是錯的);儲存鈕灰掉,改按【另存新版】。
+  //   ★在鎖定版上插入／刪除只動畫面(不寫庫),按【另存新版】時才一起建到新草稿裡。
+  //   其餘三種(唯讀／待審／未分派)照舊:鈕藏、格鎖。manager / admin / viewer 是 READONLY ⇒ 走下面,看不到鈕。
+  if(LOCKED && !READONLY && !PENDING && !UNASSIGNED) return;
   document.querySelectorAll('#grid .rowact').forEach(e=>{ e.style.display='none'; });
   document.querySelectorAll('#grid '+CELL_TAG).forEach(i=>{
     i.disabled=true; i.readOnly=true; i.tabIndex=-1;
@@ -2535,6 +2849,7 @@ function applyReadonly(){
   });
 }
 function renderGrid(sheet){
+  PEND_OPS=[];      // 7a:重畫 = 畫面回到庫裡的樣子,沒存的結構動作一併作廢
   // ★I-UI §五「無 Model」：不是畫一張空表，是**講清楚為什麼沒有東西**。
   if(!sheet || !(sheet.zones||[]).length){
     $('grid').outerHTML='<div id="grid"><div class="state" id="st-nomodel">'+
@@ -2559,6 +2874,8 @@ function renderGrid(sheet){
   // 收合狀態在重繪後要還原（否則切頁籤回來全部彈開）
   (sheet.zones||[]).forEach(z=>(z.post_fields||[]).forEach(p=>applyPostVis(z.zone,p.key)));
   syncTopH();
+  // ★★C-1280(`50-6`【六】):重繪之後【第 i 張】已經是另一張表 ⇒ 先清掉複本再量一次。
+  resetFloatHead(); syncFloatHead();
   recalc();
   applyReadonly();
 }
@@ -2591,6 +2908,102 @@ function syncTopH(){
   });
 }
 window.addEventListener('resize', syncTopH);
+// ★★C-1280(規格 `M1_IE\10_SPEC` **50-6**【六】:路【己】)——【各分區的欄頭只在【該分區的
+//   列還在畫面上】時黏在頁籤列下方;該分區捲過去,欄頭跟著走,換成下一個分區的欄頭】。
+// ★**不是**把 `thead` 改成視窗層 sticky(★那是乙,`49-3` 條 1 已排除),
+//   ★**也不是**動 `.ztwrap` 的 `overflow`(★那是丙/丙′,`50-6`【二】現量更差)——
+//   ★`.ztwrap` 與 `.zt thead th` 兩段★本刀★**0 位元**。
+// ★整頁★只有★**一條**複本:換分區 ＝ ★換它的內容,★不是多長一條。
+function resetFloatHead(){
+  const fh=document.getElementById('floathead');
+  if(!fh) return;
+  // ★切頁籤/重繪之後【第 i 張】指的已經是另一張表 ⇒ ★索引不能當成「沒變就不用重建」
+  //   的憑據(★那會讓欄名停在上一個頁籤的那一張 —— ★而錯位是安靜的)。
+  fh.dataset.srcI=''; fh.innerHTML=''; fh.style.display='none';
+}
+function syncFloatHead(){
+  const fh=document.getElementById('floathead');
+  const tabs=document.getElementById('tabs');
+  if(!fh||!tabs) return;
+  const band=tabs.getBoundingClientRect().bottom;
+  // ★★母體★**不得**寫成 `document.querySelectorAll('table.zt')` —— ★複本自己也是 `table.zt`,
+  //   ★而且它住在 `#floathead` 裡、在文件順序上★排在九張分區表★**前面**
+  //   ⇒ ★★真表的索引★整排 +1 ⇒ `data-src-i` 與【當前跨越的那一張】★永遠對不上
+  //   (★本刀第一趟實得:`wantI` 1 / `srcI` 0,★②③ 兩條逐步不合;★而它★不報錯)。
+  //   ★∴ 母體釘死成【住在 `.ztwrap` 裡的那幾張】—— ★複本★結構上★進不來。
+  const tables=document.querySelectorAll('.ztwrap > table.zt');
+  let src=null, srcI=-1, srcHH=0, srcBot=0;
+  for(let i=0;i<tables.length;i++){
+    const hd=tables[i].querySelector('thead');
+    if(!hd) continue;
+    const r=tables[i].getBoundingClientRect(), hh=hd.getBoundingClientRect().height;
+    // ★【該分區的列還在畫面上】＝ ★表頂已經捲過固定帶,★而★表底還在固定帶下方。
+    // ★★右邊那一項★**不得**寫成 `r.bottom > band + hh` —— ★本刀第一趟就是那樣寫,
+    //   ★實得:裁斷機 `thead` 高 **95** px ⇒ `scrollY` **120** 那一步 `bottom` **184** < **204**
+    //   ⇒ ★欄頭★提早 95 px 消失,★而那時★還有 **2** 列看得到(`_c1280_harm` 量過的正是這一步)
+    //   ⇒ ★★受害沒治到,★而畫面上看起來像【有時候有、有時候沒有】。
+    // ★表尾那一段怎麼辦:★不是不畫,★是★**跟著表尾往上滑出去**(見下面 `shift`)——
+    //   ★那就是第九則逐字【該分區捲過去,★欄頭跟著走】,★也是原生 `sticky` 的樣子。
+    if(r.top<band && r.bottom>band){ src=tables[i]; srcI=i; srcHH=hh; srcBot=r.bottom; break; }
+  }
+  if(!src){ fh.style.display='none'; fh.dataset.srcI=''; return; }
+  if(String(srcI)!==fh.dataset.srcI||!fh.firstElementChild){
+    const tb=document.createElement('table');
+    tb.className=src.className;
+    // ★`--frz-w` 是 `50-3` 那顆組頭徽章的 `sticky left` 吃的值 ⇒ ★複本也要帶,
+    //   ★否則徽章會黏在退路值 226px 上(★與本尊差一截,而那是安靜的)。
+    const fw=src.style.getPropertyValue('--frz-w');
+    if(fw) tb.style.setProperty('--frz-w', fw);
+    const hd=src.querySelector('thead');
+    if(!hd){ fh.style.display='none'; return; }
+    tb.appendChild(hd.cloneNode(true));
+    fh.innerHTML=''; fh.appendChild(tb);
+    fh.dataset.srcI=String(srcI);
+  }
+  // ★欄寬★逐欄從本尊★量出來寫進複本(★不寫死)—— ★走的是與 `syncTopH()` 的
+  //   `--top-h`／`--tabs-h`／`--frz-w` ★**逐字同一條路**。寫死會讓欄名與下面的格子錯開,
+  //   ★而錯位是安靜的(同檔 `colspan` 契約那一段註解逐字寫著這一句)。
+  // ★★走 `<colgroup>` ＋ `table-layout:fixed`,★**不是**逐顆 `th` 設 `width` ——
+  //   ★本刀第一趟就是逐顆設,實得★最差 **41.09** px:`hdr1` 的組頭 `th` 帶 `colspan`,
+  //   ★對它設死寬會與底下 `hdr2` 那幾欄★互相拉扯(`auto` layout 下誰贏是安靜的)。
+  //   ★`colgroup` 只描述【欄】,★`colspan` 自己會跨 ⇒ ★兩者不再搶。
+  const cols=src.querySelectorAll('thead tr:last-child th');
+  const t2=fh.querySelector('table.zt');
+  if(!t2){ fh.style.display='none'; return; }
+  let cg=t2.querySelector('colgroup');
+  if(!cg||cg.children.length!==cols.length){
+    if(cg) cg.remove();
+    cg=document.createElement('colgroup');
+    for(let i=0;i<cols.length;i++) cg.appendChild(document.createElement('col'));
+    t2.insertBefore(cg,t2.firstChild);
+  }
+  let sum=0;
+  for(let i=0;i<cols.length;i++){
+    const w=cols[i].getBoundingClientRect().width;
+    cg.children[i].style.width=w+'px';
+    sum+=w;
+  }
+  t2.style.tableLayout='fixed';
+  t2.style.width=sum+'px'; t2.style.minWidth=sum+'px'; t2.style.maxWidth=sum+'px';
+  const wrap=src.closest('.ztwrap');
+  if(!wrap){ fh.style.display='none'; return; }
+  const wr=wrap.getBoundingClientRect();
+  fh.style.left=wr.left+'px';
+  fh.style.width=wrap.clientWidth+'px';
+  // ★★表尾那一段:★該表在固定帶下方只剩 `avail` px 時,★浮動欄頭往上讓 `shift` px
+  //   ⇒ ★它★**跟著表尾一起滑進頁籤帶後面**(`z-index` 19 < `.tabs` 21 ⇒ 被蓋住 = 看起來就是滑走了)
+  //   ⇒ ★第九則逐字【該分區捲過去,欄頭跟著走】★由幾何保證,★不是用【提早藏起來】假裝的。
+  const avail=srcBot-band, shift=Math.max(0, srcHH-avail);
+  fh.style.top='calc(var(--top-h) + var(--tabs-h) - '+shift.toFixed(1)+'px)';
+  fh.style.display='block';
+  // ★先 `display:block` 才設 `scrollLeft` —— ★display:none 的元素 `scrollWidth` 是 0,
+  //   ★設進去會被夾成 0(★症狀:往右拉之後浮動欄頭停在最左邊,而且不報錯)。
+  fh.scrollLeft=wrap.scrollLeft;
+}
+// ★`scroll` 不冒泡 ⇒ ★用 capture 一次收齊【視窗】與【九顆 `.ztwrap`】兩種捲動;
+//   ★這樣重繪換掉 `#grid` 之後★不必重綁(★漏綁是安靜的)。
+document.addEventListener('scroll', syncFloatHead, true);
+window.addEventListener('resize', syncFloatHead);
 // ★★C-944(★規格 40-2 逐字):【畫面上所有數值一律顯示到小數第一位。
 //   儲存值仍是完整精度,只在顯示層取位。】—— ★取代 C-507【讀 Excel 的 number_format】。
 //   ★★這一支★只准被【顯示】那一層叫;★要拿去【算】的一律讀 `data-full`。
@@ -2643,6 +3056,23 @@ function cssq(s){ return String(s).replace(/"/g,'\\"'); }
 // ══ I-UI §五 狀態層：離線／必填指名 ══════════════════════════════════════════
 function setOffline(on){
   const b=$('offbar'); if(b) b.classList.toggle('on',!!on);
+  if(on) startAutoRetry();
+}
+// 自動重試:每 4 秒問一次 /api/health,連上了紅帶自己消失(不重載頁面,畫面上打的字不動)
+let _RETRY_T=null;
+function startAutoRetry(){
+  if(_RETRY_T) return;
+  _RETRY_T=setInterval(async ()=>{
+    try{
+      const r=await fetch('/api/health',{credentials:'same-origin',cache:'no-store'});
+      if(r.ok){ clearInterval(_RETRY_T); _RETRY_T=null; const b=$('offbar'); if(b) b.classList.remove('on'); }
+    }catch(e){ /* 還連不上:下一輪再試 */ }
+  },4000);
+}
+function msgSaveFail(e){
+  // 連不上伺服器 ≠ 存檔失敗(根本沒送到):只顯示紅帶,不顯示「存檔沒有成功」
+  if(e && e.offline){ setOffline(true); return; }
+  msg(AtlasI18n.t('st.savefail',{e:errText(e)}), false);
 }
 async function retryOnline(){
   try{ await api('/api/health'); setOffline(false); await load(); }
@@ -2873,10 +3303,18 @@ function recalc(){
       //     ★裁定 6 管的是【那條 IF】，★不是【本列缺值時怎麼辦】（C7：一份工單只跨一段）。
       //   ★★據實記：走 FALSE 會算出【負數】（−4）、分區最後一列算出【0】——
       //     ★那是規格書算出來的，★不夠 max(0,…)、★不補防呆（與後端逐字同口徑）。
-      const nxTr=NEXT_TR.get(tr)||null;
-      const nxNum=sel=>{ const v=num(nxTr?nxTr.querySelector(sel):null); return v===null?0:v; };
-      const ntFalse=nxNum('input.s-bobbin_change_time')+nxNum('input.s-manual_time')
-                   +nxNum('input.s-clamp_change_time')-nxNum('input.s-machine_time');
+      // ★★C-1289（2026-10-05）：★上面那一整段【FALSE 取【下一列】】★原文一個字不刪
+      //   （它是 C-662 那一刻的依據）。★取代它的是規格:
+      //   `DC\1_規格\M1_IE\10_SPEC.md` **2-4-1**（`C-1288` · 中樞 · 2026-10-04）逐字:
+      //     「否則」那一半:Excel 原文指到【下一列(第 33 列)】,而同一份檔其他公式都指同一列
+      //     ⇒ 中樞判定是複製位移,★照【同一列】寫（規格書修正單_20261004 第 5 條逐字）。
+      //   ⇒ ★FALSE ＝【同一列】的（換線芯 + 手工 + 換夾板）−【同一列】的機器時間。
+      // ★★後端 `database.py` `row_normal_time()` 同一刀同一式（D-42:同一個值不得兩份口徑）。
+      // ★★這一刀是【第二份實作】那一條坑的實證:★後端先改完,★畫面上★仍然是舊式 ——
+      //   ★真畫面實得:seq 91（4/60/8/10）畫面印 **−4.0**（= 下一列 4+60+8−76），
+      //   ★而後端 API 同一列回 **62.0**。★兩邊不同、★而畫面不報錯。
+      // ★`NEXT_TR` ★不刪:★別的地方還在用它（拔掉會動到不該動的東西）。
+      const ntFalse=(bob+man+clp)-mct;
       const ntCalc=(tot!==null&&man!==null)? ((tot>man)? (tot-man) : ntFalse) : null;
       const put=(sel,v,cc)=>putVal(q(sel), v, z, cc);
       // ★★C-320:★不再往 `d-bobbin_change_time` 寫值 —— ★那一格現在是【手填】(`s-`),
@@ -3099,6 +3537,10 @@ async function saveAll(){
       row[col]=val;
       if(val!=='') any=true;
     });
+    // ★2026-10-07 兩個下拉:這台機器實際所屬的段(第一層)跟著存;沒選機器 ⇒ 空字串(不留殘值)。
+    //   第一層那顆 `select.mt-seg` 不是 `s-` 開頭 ⇒ 不會被上面的通用收集誤當成一格資料(否則每個空白列都會因預設段而被當成「有填」)。
+    { const _ms=tr.querySelector('select.mt-seg');
+      if(_ms && !_ms.disabled && ('machine_type' in row)) row.machine_segment=(row.machine_type? _ms.value : ''); }
     // ★★PR-125：動態組（有 op_id）走 `post_values` 寫長表；舊六欄維持 `<key>_std/_act`。
     //   ★**同一組的 std 與 act 一定一起送**，否則長表會出現「只更新了一半」的格子。
     const opmap=POST_OP[z]||{};
@@ -3160,6 +3602,7 @@ async function saveAll(){
     // ★I-UI §五「存檔失敗」：**人看得懂的訊息，不顯示堆疊**。
     //   後端回的 `error` 已經是給人看的句子（含 7-2 指名到格／7-4 是誰改的／7-5 已回滾），
     //   這裡照原文顯示，不再包一層技術字眼。
+    if(e && e.offline){ setOffline(true); return false; }     // ★連不上伺服器 ≠ 存檔失敗:只顯示頂端紅帶,資料留在畫面上(`錯誤處理.md` 條 2)
     if(/Failed to fetch|NetworkError|Load failed/i.test(e.message||'')) setOffline(true);
     // ★I-B1：外框句走語言表；後端那一段由 `errText()` 依 `error_key` 翻譯（隊列 5b），
     //   **拿不到代碼才退回後端原句**。
@@ -3169,7 +3612,8 @@ async function saveAll(){
     //   **重繪當場把紅框沖掉**，∴ §五「必填未填要指名哪一格」在這條路上
     //   **從來沒有生效過**（只剩頁頂一行字，使用者知道有錯卻看不到是哪一格）。
     //   這是本輪被 I-B1 的斷言逼出來的**既有缺陷**，非翻譯造成。
-    await load();
+    // ★★規格 `錯誤處理.md` 條 1:存檔失敗時【資料留在畫面不消失、可重試】⇒ 這裡【不再重載】。
+    //   (原本是 `await load()` 把整張表重繪回庫裡的值,使用者剛打的字當場消失。上面那一大段「先重載再標紅框」是當時的做法,原文不刪。)
     msg(AtlasI18n.t('st.savefail',{e:shown}),false);
     // ★定位吃 `e`（結構化欄位優先，後端原句當退路）；`#badnote` 顯示**翻譯後**那一句。
     markBadFromError(e, shown);
@@ -3225,6 +3669,8 @@ async function saveAll(){
     // ★★C-1038（規格 8-4-20【三】①）：與後端 `_require_ie_editor()` 互為鏡像。
     CAN_SAVEAS = !!me.user && ['data_entry'].includes(me.user.role);
     IS_MANAGER = !!me.user && me.user.role==='manager';   // ★C-627 裁定 #1
+    // ★★C-1293(規格 `M1_IE\10_SPEC` **51-7**):★橫幅分角色要的角色原值。
+    MY_ROLE_C1293 = me.user? me.user.role : null;
     // ★★C-657:★到這一行才算【角色問到了】。★`/api/me` 拋的話**不設**(維持 false)
     //   ⇒ 問不到角色 ＝ 不給送審入口(fail-closed);★然後補跑一次那支唯一的顯示規則。
     ROLE_READY = true;
@@ -3237,6 +3683,18 @@ async function saveAll(){
   if(!MODEL_ID){ msg(AtlasI18n.t('st.nomodelid'),false,'16-4-a'); return; }   // ★C-975:登記 16-4-a
   await load();
 })();
+
+// ★Jim 2026-10-06 裁定:連刀欄只能從下拉選,不接受鍵盤輸入。
+//   <select> 本來就能用鍵盤打字跳選項(打「1」會在 1 與 16 之間跳),那是鍵盤輸入 ⇒ 擋掉可列印字元;
+//   Tab / 方向鍵 / Enter / Esc / 空白(開下拉)不擋,滑鼠點開下拉照常。
+document.addEventListener('keydown',function(e){
+  var t=e.target;
+  if(!t||t.tagName!=='SELECT'||!t.classList.contains('il')) return;
+  if(e.ctrlKey||e.metaKey||e.altKey) return;
+  if(e.key&&e.key.length===1&&e.key!==' ') e.preventDefault();
+},true);
 </script>
+<!-- 表格對齊基準 20261009:對齊只在 atlas_table.js 定義(class 套用),本頁不另寫 -->
+<script src="/atlas_table.js?v=20261009-1"></script>
 </body>
 </html>

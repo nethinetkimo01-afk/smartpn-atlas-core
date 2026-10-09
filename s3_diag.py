@@ -30,7 +30,7 @@ def main():
                 for zone, cls, val in (('裁斷機', 'part', 'A1'),
                                        ('裁斷手工', 'pn', 'B1'),
                                        ('ATOM', 'part', 'C1')):
-                    loc = pg.locator('table.zt[data-zone="%s"] tr[data-newrow="1"] input.%s'
+                    loc = pg.locator('table.zt[data-zone="%s"] tr[data-newrow="1"] :is(input,select).%s'
                                      % (zone, cls))
                     print('%-8s locator 命中 %d' % (zone, loc.count()))
                     if not loc.count():

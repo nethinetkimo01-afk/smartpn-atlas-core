@@ -304,15 +304,15 @@ def main():
             S = 'table.zt[data-zone="主流"] tbody tr[data-seq="%d"] '
             n1 = pg.evaluate("""()=>{
               const tr=document.querySelector('table.zt[data-zone="主流"] tbody tr[data-seq="1"]');
-              const i=tr.querySelector('input.pnvi');
+              const i=tr.querySelector(':is(input,select).pnvi');
               return i? {v:i.value, ph:i.placeholder, fb:i.getAttribute('data-i18n-fb')} : null;
             }""")
             n2 = pg.evaluate("""()=>{
               const tr=document.querySelector('table.zt[data-zone="主流"] tbody tr[data-seq="2"]');
-              const i=tr.querySelector('input.pnvi');
+              const i=tr.querySelector(':is(input,select).pnvi');
               return i? {v:i.value, ph:i.placeholder, fb:i.getAttribute('data-i18n-fb')} : null;
             }""")
-            ck('V-5a ★★vi 模式的工序名欄 ＝ `input.pnvi`（`process_name_vi` 自己那一欄，'
+            ck('V-5a ★★vi 模式的工序名欄 ＝ `:is(input,select).pnvi`（`process_name_vi` 自己那一欄，'
                '不是把中文欄翻譯後存回去）', bool(n1) and n1['v'] == 'May lưỡi gà',
                '實得 %r' % (n1,))
             ck('V-5b ★★★無 vi 值 → **降級顯示 zh 並標示，不空白**（placeholder ＝「壓線 (zh)」）',
@@ -328,10 +328,10 @@ def main():
             pg.wait_for_timeout(600)
             back = pg.evaluate("""()=>{
               const tr=document.querySelector('table.zt[data-zone="主流"] tbody tr[data-seq="2"]');
-              return {pn: (tr.querySelector('input.pn')||{}).value,
-                      pnvi: !!tr.querySelector('input.pnvi')};
+              return {pn: (tr.querySelector(':is(input,select).pn')||{}).value,
+                      pnvi: !!tr.querySelector(':is(input,select).pnvi')};
             }""")
-            ck('V-5d ★切回 zh：名稱欄換回 `input.pn` 且值 ＝ 壓線（兩欄不互相覆蓋）',
+            ck('V-5d ★切回 zh：名稱欄換回 `:is(input,select).pn` 且值 ＝ 壓線（兩欄不互相覆蓋）',
                back['pn'] == '壓線' and back['pnvi'] is False, '實得 %r' % (back,))
 
             # ══ V-6 post 工序名 label_vi ════════════════════════════════════
@@ -354,26 +354,39 @@ def main():
             print('\n-- V-7 ★機種名：字典 name_vi，無值降級；存值永遠是 name_zh --')
             pg.goto(STI, wait_until='networkidle'); pg.wait_for_timeout(1200)
             setlang(pg, 'vi')
+            # ★★C-741（2026-08-21，E8／G-32）：★機種那一格★已經是真的 `<select>` ——
+            #   ①`<datalist id="mtlist">` **不再輸出**（沒有人用的那一份清單必然先過期，D-42）
+            #     ⇒ ★顯示名改從 `<select>` 自己的 `<option>` 文字讀（★那才是使用者真的看到的字）；
+            #   ②`list=` 屬性跟著不見 ⇒ ★「有沒有下拉」的判準改成【tag 是不是 SELECT】。
+            #   ★兩個欄名都認（`eq` 舊路／`s-machine_type` 現行）—— ★只認一個會讓這一條
+            #     在另一條路上安靜地量不到東西（C-318 記過同型）。
             mt = pg.evaluate("""(a)=>{
-              const dl=document.getElementById('mtlist');
-              if(!dl) return {none:true};
-              const q=v=>{const o=dl.querySelector('option[value="'+CSS.escape(v)+'"]');
-                          return o? o.getAttribute('label') : null;};
-              const alt=[...document.querySelectorAll('.i18n-alt')].map(e=>e.textContent.trim());
               const inp=document.querySelector('table.zt[data-zone="主流"] tbody '
-                                               +'tr[data-seq="1"] input.eq');
-              return {n:dl.querySelectorAll('option').length, ok:q(a[0]), novi:q(a[1]),
+                       +'tr[data-seq="1"] :is(input,select).eq, '
+                       +'table.zt[data-zone="主流"] tbody '
+                       +'tr[data-seq="1"] :is(input,select).s-machine_type');
+              const src = (inp && inp.tagName==='SELECT') ? inp
+                        : document.getElementById('mtlist');
+              if(!src) return {none:true};
+              const q=v=>{const o=src.querySelector('option[value="'+CSS.escape(v)+'"]');
+                          return o? (o.getAttribute('label') || o.textContent) : null;};
+              const alt=[...document.querySelectorAll('.i18n-alt')].map(e=>e.textContent.trim());
+              return {n:src.querySelectorAll('option').length, ok:q(a[0]), novi:q(a[1]),
                       alt:alt, stored: inp? inp.value : null,
-                      hasList: inp? inp.getAttribute('list') : null};
+                      tag: inp? inp.tagName : null,
+                      hasList: inp? (inp.getAttribute('list')||'') : null};
             }""", [mt_ok[0], MT_NOVI])
             ck('V-7a ★★機種字典有 `name_vi` → datalist 的顯示名 ＝ 越文（%r → %r）'
                % (mt_ok[0], mt_ok[1]), mt['ok'] == mt_ok[1], '實得 %r' % mt['ok'])
             ck('V-7b ★★★機種**沒有** `name_vi` → 顯示中文 ＋（zh），不空白',
                mt['novi'] == (MT_NOVI + ' (zh)'), '實得 %r' % mt['novi'])
+            # ★★C-741:「有下拉」的判準從 `list=='mtlist'` 改成【tag 是 SELECT】——
+            #   ★這是**變嚴**不是放寬:`list=` 只是「旁邊掛了一張建議清單、仍然可以亂打」,
+            #   ★`<select>` 是「清單以外的值連打都打不進去」。
             ck('V-7c ★★★存值一個位元都沒變：格子裡仍是 `name_zh`（%r）—— 翻譯只做在顯示面，'
                '否則同一台機器在庫裡會有兩個名字，而編制表是用 name_zh 對的' % mt_ok[0],
-               mt['stored'] == mt_ok[0] and mt['hasList'] == 'mtlist',
-               '實得 值=%r list=%r' % (mt['stored'], mt['hasList']))
+               mt['stored'] == mt_ok[0] and mt['tag'] == 'SELECT',
+               '實得 值=%r tag=%r list=%r' % (mt['stored'], mt['tag'], mt['hasList']))
             ck('V-7d ★格子底下有唯讀的外語副名（看得到，不必展開下拉）',
                any(x == mt_ok[1] for x in (mt['alt'] or [])), '實得 %s' % (mt['alt'] or [])[:4])
             shot(pg, 'vi_編輯頁_針車_工序名與機種名')
@@ -397,12 +410,12 @@ def main():
 
             # ══ V-9 切語言不吃掉還沒存的輸入 ════════════════════════════════
             print('\n-- V-9 ★切語言 ＝ 重繪，重繪不得沖掉還沒存的輸入 --')
-            ac = pg.locator('table.zt[data-zone="主流"] tbody tr[data-seq="1"] input.ac')
+            ac = pg.locator('table.zt[data-zone="主流"] tbody tr[data-seq="1"] :is(input,select).ac')
             ac.click(); ac.press('Control+a'); ac.press_sequentially('33', delay=15)
             pg.wait_for_timeout(200)
             setlang(pg, 'en')
             keep = pg.locator('table.zt[data-zone="主流"] tbody tr[data-seq="1"] '
-                              'input.ac').input_value()
+                              ':is(input,select).ac').input_value()
             ck('V-9 ★★填到一半切語言，**還沒存的值仍在**（33）——'
                '重繪沖掉輸入是靜默資料遺失', keep == '33', '切語言後實得 %r' % keep)
 
@@ -413,7 +426,7 @@ def main():
             m_ok = txt(pg, '#msg')
             ck('V-10a ★存檔成功訊息走語言表（Đã lưu …）', m_ok.startswith('Đã lưu'),
                '實得 %r' % m_ok)
-            bad = pg.locator('table.zt[data-zone="主流"] tbody tr[data-seq="1"] input.nt')
+            bad = pg.locator('table.zt[data-zone="主流"] tbody tr[data-seq="1"] :is(input,select).nt')
             bad.click(); bad.press('Control+a'); bad.press_sequentially('abc', delay=15)
             pg.click('#btn-save'); pg.wait_for_timeout(1800)
             m_bad = txt(pg, '#msg')
@@ -429,7 +442,7 @@ def main():
                '實得 %r' % m_bad)
             bd_cell = pg.evaluate("""()=>{
               const tr=document.querySelector('table.zt[data-zone="主流"] tbody tr[data-seq="1"]');
-              return {bad:[...tr.querySelectorAll('input.bad')].map(e=>e.className),
+              return {bad:[...tr.querySelectorAll(':is(input,select).bad')].map(e=>e.className),
                       note:(document.getElementById('badnote')||{}).textContent||''};
             }""")
             ck('V-10e ★★★翻譯**沒有把「指名到格」打斷**：那一格仍是紅框'

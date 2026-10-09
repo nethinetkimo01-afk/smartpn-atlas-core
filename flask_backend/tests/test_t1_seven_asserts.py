@@ -215,7 +215,7 @@ def main():
             pg.goto(base + '/ie-edit?model_id=%d&eolr=%d&segment=cutting' % (MID, EOLR),
                     wait_until='networkidle'); pg.wait_for_timeout(1200)
             ed_open = pg.evaluate(
-                "()=>[...document.querySelectorAll('input')]"
+                "()=>[...document.querySelectorAll('input,select')]"   # ★★C-741:兩格換 select 了
                 ".filter(i=>!i.disabled&&!i.readOnly).length")
             ed_save = pg.locator('#btn-save').is_visible()
             ck('A-1d ★前提自證：**同一頁**用 editor 開有 %d 個可改格、存檔鈕看得到'
@@ -230,7 +230,7 @@ def main():
             pg.goto(base + '/ie-edit?model_id=%d&eolr=%d&segment=cutting' % (MID, EOLR),
                     wait_until='networkidle'); pg.wait_for_timeout(1200)
             ro_open = pg.evaluate(
-                "()=>[...document.querySelectorAll('input')]"
+                "()=>[...document.querySelectorAll('input,select')]"   # ★★C-741:兩格換 select 了
                 ".filter(i=>!i.disabled&&!i.readOnly)"
                 ".map(i=>i.className+'#'+(i.dataset.zone||'')+'/'+(i.dataset.seq||''))")
             ro_save = pg.locator('#btn-save').is_visible()
@@ -288,8 +288,11 @@ def main():
             shot(pg, '聯動_層數改2之後')
 
             # ★劇本 4-2：連刀 2→1 標時翻倍（本道連刀 1→2 反向驗，除數確實在算）
-            il = pg.locator(TR + 'input.il')
-            il.click(); il.press('Control+a'); il.press_sequentially('2', delay=20)
+            # ★★C-741（2026-08-21）：連刀 ＝ 真的 `<select>` ⇒ ★用選的，★不是敲鍵盤的。
+            #   ★`press_sequentially` 對 `<select>` 只會做「按字母跳到某個 option」，
+            #     ★看起來像有反應、實際上選到哪一個不受控 —— ★那是最像成功的失敗。
+            il = pg.locator(TR + ':is(input,select).il')
+            il.select_option('2')
             pg.wait_for_timeout(400)
             ck('A-2e ★劇本 4-2 同型：連刀 1→2 → 標時 72→36（÷連刀 真的在鏈上，不是裝飾）',
                cell('input.st-out') == 36.0, '實得 %r' % cell('input.st-out'))

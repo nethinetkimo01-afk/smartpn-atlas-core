@@ -81,8 +81,8 @@ def act25(br, rec):
         return p.evaluate(
             """z => {const out = [];
               document.querySelectorAll('table.zt[data-zone="'+z+'"] tbody tr[data-seq]')
-                .forEach(tr => {const a = tr.querySelector('input.pn'),
-                                      b = tr.querySelector('input.nt');
+                .forEach(tr => {const a = tr.querySelector(':is(input,select).pn'),
+                                      b = tr.querySelector(':is(input,select).nt');
                   if (a && a.value) out.push([a.value, b ? b.value : null]);});
               return out;}""", ZONE)
 

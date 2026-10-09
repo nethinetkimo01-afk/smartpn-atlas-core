@@ -303,15 +303,15 @@ def main():
             # ══ L-5 §七之七：Tab 跳過灰底／Enter 提交／Escape 取消 ═════════════
             print('\n-- L-5 互動層：Tab 跳過灰底／Enter 提交／Escape 取消 --')
             grey = pg.evaluate("""()=>{
-              const g=[...document.querySelectorAll('#grid input.st-out, #grid input.th-out,'
-                       +' #grid input.tg-out')];
+              const g=[...document.querySelectorAll('#grid :is(input,select).st-out, #grid :is(input,select).th-out,'
+                       +' #grid :is(input,select).tg-out')];
               return {n:g.length, bad:g.filter(e=>e.tabIndex!==-1||!e.disabled).length};
             }""")
             ck('L-5a ★★Tab **跳過灰底欄**：所有衍生欄 `tabindex=-1` 且 disabled '
                '（結構上跳過，不靠事件攔截 —— 攔截漏一個分支就破功且是安靜的）',
                grey['n'] > 0 and grey['bad'] == 0,
                '灰底欄 %d 個／不合格 %d 個' % (grey['n'], grey['bad']))
-            lay = pg.locator(Z + 'tbody tr[data-seq="1"] input.lay')
+            lay = pg.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).lay')
             lay.click(); lay.press('Control+a'); lay.press_sequentially('9', delay=15)
             pg.wait_for_timeout(250)
             v_after_type = lay.input_value()
@@ -320,7 +320,7 @@ def main():
             ck('L-5b ★★Escape ＝ 取消：把這一格**還原成進頁時的值**（不是清空）',
                v_after_type == '9' and v_after_esc == '4',
                '打成 %r → Escape 後 %r（進頁時是 4）' % (v_after_type, v_after_esc))
-            ac = pg.locator(Z + 'tbody tr[data-seq="1"] input.ac')
+            ac = pg.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).ac')
             ac.click(); ac.press('Control+a'); ac.press_sequentially('7', delay=15)
             pg.wait_for_timeout(200)
             ac.press('Enter'); pg.wait_for_timeout(1600)

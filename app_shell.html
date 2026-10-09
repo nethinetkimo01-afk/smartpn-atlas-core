@@ -17,6 +17,11 @@ body{font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;background
 .main-tab.active{background:#4a6cf7;color:#fff;box-shadow:0 1px 4px rgba(74,108,247,.4)}
 .shell-spacer{flex:1}
 .shell-hint{font-size:11px;color:#5f7bb0;white-space:nowrap}
+/* ★★C-1233（基礎關卡★第七項 · Jim 2026-09-28 逐字：「我用 admin 登入後，無法登出」）：
+   ★登入後四個角色一律落在 /app#ie ＝ 本檔，★而本檔先前★整份沒有登出入口。*/
+.shell-who{font-size:12px;color:#8aaedd;white-space:nowrap}
+.shell-logout{background:#243a63;color:#dce8ff;border:none;border-radius:6px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.shell-logout:hover{background:#35538c}
 
 /* ── iframe 容器 ─────────────────────────────────────────────────── */
 .frame-wrap{flex:1 1 auto;position:relative;background:#f0f2f5;min-height:0}
@@ -43,6 +48,8 @@ body{font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;background
   </div>
   <div class="shell-spacer"></div>
   <div class="shell-hint" id="shell-hint" data-c6="6"></div>
+  <span class="shell-who" id="shell-who" data-c6="3"></span>
+  <button type="button" class="shell-logout" id="btn-logout" onclick="doLogout()">登出</button>
 </div>
 
 <div class="frame-wrap" id="frame-wrap">
@@ -130,7 +137,12 @@ function updateReturnBar(){
   const deep = active ? frameDeepPath(active) : '';
   if (!deep) { bar.style.display = 'none'; wrap.classList.remove('has-return'); return; }
   document.getElementById('srb-btn').textContent = (active === 'ie') ? '← 返回 IE 表' : '← 返回 編制表';
-  document.getElementById('srb-path').textContent = '目前位置：' + deep;
+  // ★★C-1252(規格 `47-15` 條 3):★不再把程式網址寫上畫面。
+  //   ★Jim 2026-10-02 逐字【「目前位置：/ie-edit」→ 拿掉或改「IE 表 › 型體名稱」】;
+  //   ★★中樞裁【拿掉】(★呈現決定,★不問 Jim A 還是 B):★改成「IE 表 › 型體名稱」
+  //   ★會讓型體名稱在殼與 `<iframe>` 各寫一次 ⇒ ★踩到同一條的【最多一次】。
+  //   ★那一個 `span` ★保留(★markup 不動,★降低迴歸);★`deep` ★仍然是【要不要顯示那一列】的尺。
+  document.getElementById('srb-path').textContent = '';
   bar.style.display = 'flex'; wrap.classList.add('has-return');
 }
 async function returnHome(){
@@ -163,6 +175,38 @@ window.addEventListener('hashchange', () => {
 
 // 起始：預設進 IE表（除非 hash 指定 #bianche）
 goTab(currentTab(), true);
+
+// ── ★★C-1233 登出（基礎關卡★第七項）─────────────────────────────────────────
+//   ★判準逐字（00_制度_指揮中心 第 7 關）：
+//     ① 四個角色各登入 → 按登出 ⇒ 網址回到登入頁（/login）
+//     ② 重整 ⇒ 仍在登入頁（不得自動回到剛才的帳號）
+//     ③ 對照組：登出之前那一頁量得到【已登入】的憑據（帳號名／登出鈕 節點數 > 0）
+//   ★★③ 就是下面 `shell-who` 那一格存在的理由 —— ★沒有它，① 是恆綠的
+//     （根本沒登入也會在登入頁）。
+//   ★★`window.top.location`：本檔是**外框**，兩個頁簽在 iframe 裡；
+//     ★用 `location` 會只換掉外框自己，★而使用者看到的網址列★不會變。
+//   ★★`fetch` 帶預設的同源 cookie ⇒ `session.clear()` 在後端真的發生;
+//     ★★重整不會回到剛才的帳號★是**後端清 session** 做到的，不是前端藏畫面。
+async function initShellMe(){
+  const who = document.getElementById('shell-who');
+  const btn = document.getElementById('btn-logout');
+  try{
+    const d = await (await fetch('/api/me')).json();
+    if(d && d.ok && d.user){
+      who.textContent = (d.user.display_name || d.user.username) + '（' + d.user.role + '）';
+      return;
+    }
+  }catch(e){ /* 問不到就當沒登入：不擋住整頁 */ }
+  // ★沒登入：★帳號那一格空的，★登出鈕★從 DOM 拿掉（節點數 0）——
+  //   ★留著會讓對照組③恆真（★沒登入也量得到登出鈕）。
+  who.textContent = '';
+  if(btn) btn.remove();
+}
+async function doLogout(){
+  try{ await fetch('/api/logout', {method:'POST'}); }catch(e){ /* 站掛了也要離開這一頁 */ }
+  window.top.location.href = '/login';
+}
+initShellMe();
 </script>
 </body>
 </html>

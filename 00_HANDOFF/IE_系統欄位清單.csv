@@ -1,190 +1,197 @@
-﻿分頁,分區,欄位名(系統),性質(手工/公式/下拉/來源),型別,公式原文,來源參照
-assembly,成型,process_name,手工,TEXT,,model_ie_process.process_name
-assembly,成型,machine_type,下拉,TEXT,,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
-assembly,成型,normal_time,手工,REAL,,model_ie_process.normal_time
-assembly,成型,allowance_pct,手工,REAL,,model_ie_process.allowance_pct
-assembly,成型,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-assembly,成型,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-assembly,成型,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-assembly,成型,actual_operators,手工,REAL,,model_ie_process.actual_operators
-assembly,成型UV,process_name,手工,TEXT,,model_ie_process.process_name
-assembly,成型UV,machine_type,下拉,TEXT,,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
-assembly,成型UV,normal_time,手工,REAL,,model_ie_process.normal_time
-assembly,成型UV,allowance_pct,手工,REAL,,model_ie_process.allowance_pct
-assembly,成型UV,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-assembly,成型UV,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-assembly,成型UV,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-assembly,成型UV,actual_operators,手工,REAL,,model_ie_process.actual_operators
-assembly,成型UV,note,手工,TEXT,,model_ie_process.note
-assembly,成型UV,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-assembly,成型主區,process_name,手工,TEXT,,model_ie_process.process_name
-assembly,成型主區,machine_type,下拉,TEXT,,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
-assembly,成型主區,normal_time,手工,REAL,,model_ie_process.normal_time
-assembly,成型主區,allowance_pct,手工,REAL,,model_ie_process.allowance_pct
-assembly,成型主區,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-assembly,成型主區,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-assembly,成型主區,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-assembly,成型主區,actual_operators,手工,REAL,,model_ie_process.actual_operators
-assembly,成型主區,note,手工,TEXT,,model_ie_process.note
-assembly,成型主區,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-assembly,水蜘蛛,process_name,手工,TEXT,,model_ie_process.process_name
-assembly,水蜘蛛,actual_operators,手工,REAL,,model_ie_process.actual_operators
-cutting,ATOM,mat_cat,手工,TEXT,,model_ie_process.mat_cat
-cutting,ATOM,part_name,手工,TEXT,,model_ie_process.part_name
-cutting,ATOM,layers_per_cut,手工,REAL,,model_ie_process.layers_per_cut
-cutting,ATOM,qty_per_pair,手工,REAL,,model_ie_process.qty_per_pair
-cutting,ATOM,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,ATOM,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,ATOM,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,ATOM,actual_operators,手工,REAL,,model_ie_process.actual_operators
-cutting,ATOM,note,手工,TEXT,,model_ie_process.note
-cutting,ATOM,process_name,手工,TEXT,,model_ie_process.process_name
-cutting,ATOM,machine_speed,手工,REAL,,model_ie_process.machine_speed
-cutting,ATOM,machine_cut_time,手工,REAL,,model_ie_process.machine_cut_time
-cutting,ATOM,allowance_pct,手工,REAL,,model_ie_process.allowance_pct
-cutting,ATOM,machine_type,下拉,TEXT,,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
-cutting,ATOM,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-cutting,ATOM,machine_efficiency,公式,(schema 無·衍生),row_machine_efficiency 回傳: None ／ None ／ SECONDS_PER_HOUR / denom,"ZONE_DERIVED_COLS[(cutting,ATOM)]（schema 無此欄·D-25 衍生欄不落庫）"
-cutting,EMMA,mat_cat,手工,TEXT,,model_ie_process.mat_cat
-cutting,EMMA,part_name,手工,TEXT,,model_ie_process.part_name
-cutting,EMMA,layers_per_cut,手工,REAL,,model_ie_process.layers_per_cut
-cutting,EMMA,qty_per_pair,手工,REAL,,model_ie_process.qty_per_pair
-cutting,EMMA,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,EMMA,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,EMMA,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,EMMA,actual_operators,手工,REAL,,model_ie_process.actual_operators
-cutting,EMMA,note,手工,TEXT,,model_ie_process.note
-cutting,EMMA,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-cutting,Laser,mat_cat,手工,TEXT,,model_ie_process.mat_cat
-cutting,Laser,part_name,手工,TEXT,,model_ie_process.part_name
-cutting,Laser,layers_per_cut,手工,REAL,,model_ie_process.layers_per_cut
-cutting,Laser,qty_per_pair,手工,REAL,,model_ie_process.qty_per_pair
-cutting,Laser,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,Laser,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,Laser,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,Laser,actual_operators,手工,REAL,,model_ie_process.actual_operators
-cutting,Laser,note,手工,TEXT,,model_ie_process.note
-cutting,Laser,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-cutting,YINGHUI,mat_cat,手工,TEXT,,model_ie_process.mat_cat
-cutting,YINGHUI,part_name,手工,TEXT,,model_ie_process.part_name
-cutting,YINGHUI,layers_per_cut,手工,REAL,,model_ie_process.layers_per_cut
-cutting,YINGHUI,qty_per_pair,手工,REAL,,model_ie_process.qty_per_pair
-cutting,YINGHUI,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,YINGHUI,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,YINGHUI,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,YINGHUI,actual_operators,手工,REAL,,model_ie_process.actual_operators
-cutting,YINGHUI,note,手工,TEXT,,model_ie_process.note
-cutting,YINGHUI,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-cutting,水蜘蛛,process_name,手工,TEXT,,model_ie_process.process_name
-cutting,水蜘蛛,actual_operators,手工,REAL,,model_ie_process.actual_operators
-cutting,裁斷手工,process_name,手工,TEXT,,model_ie_process.process_name
-cutting,裁斷手工,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,裁斷手工,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,裁斷手工,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,裁斷手工,actual_operators,手工,REAL,,model_ie_process.actual_operators
-cutting,裁斷手工,note,手工,TEXT,,model_ie_process.note
-cutting,裁斷手工,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-cutting,裁斷機,mat_cat,手工,TEXT,,model_ie_process.mat_cat
-cutting,裁斷機,part_name,手工,TEXT,,model_ie_process.part_name
-cutting,裁斷機,interlock_cut,手工,INTEGER,,model_ie_process.interlock_cut
-cutting,裁斷機,layers_per_cut,手工,REAL,,model_ie_process.layers_per_cut
-cutting,裁斷機,qty_per_pair,手工,REAL,,model_ie_process.qty_per_pair
-cutting,裁斷機,cut_per_hour,手工,REAL,,model_ie_process.cut_per_hour
-cutting,裁斷機,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,裁斷機,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,裁斷機,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,裁斷機,actual_operators,手工,REAL,,model_ie_process.actual_operators
-cutting,裁斷機,note,手工,TEXT,,model_ie_process.note
-cutting,裁斷機,normal_time,手工,REAL,,model_ie_process.normal_time
-cutting,裁斷機,allowance_pct,手工,REAL,,model_ie_process.allowance_pct
-cutting,裁斷機,cut_machine_operators,手工,REAL,,model_ie_process.cut_machine_operators
-cutting,裁斷機,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-cutting,轉印,mat_cat,手工,TEXT,,model_ie_process.mat_cat
-cutting,轉印,part_name,手工,TEXT,,model_ie_process.part_name
-cutting,轉印,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,轉印,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,轉印,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-cutting,轉印,note,手工,TEXT,,model_ie_process.note
-cutting,轉印,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-stf,打粗,process_name,手工,TEXT,,model_ie_process.process_name
-stf,打粗,machine_type,下拉,TEXT,,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
-stf,打粗,normal_time,手工,REAL,,model_ie_process.normal_time
-stf,打粗,allowance_pct,手工,REAL,,model_ie_process.allowance_pct
-stf,打粗,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stf,打粗,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stf,打粗,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stf,打粗,actual_operators,手工,REAL,,model_ie_process.actual_operators
-stf,打粗,note,手工,TEXT,,model_ie_process.note
-stf,打粗,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-stf,水洗,process_name,手工,TEXT,,model_ie_process.process_name
-stf,水洗,machine_type,下拉,TEXT,,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
-stf,水洗,normal_time,手工,REAL,,model_ie_process.normal_time
-stf,水洗,allowance_pct,手工,REAL,,model_ie_process.allowance_pct
-stf,水洗,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stf,水洗,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stf,水洗,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stf,水洗,actual_operators,手工,REAL,,model_ie_process.actual_operators
-stf,水洗,note,手工,TEXT,,model_ie_process.note
-stf,水洗,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-stf,水蜘蛛,process_name,手工,TEXT,,model_ie_process.process_name
-stf,水蜘蛛,actual_operators,手工,REAL,,model_ie_process.actual_operators
-stf,照射,process_name,手工,TEXT,,model_ie_process.process_name
-stf,照射,machine_type,下拉,TEXT,,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
-stf,照射,normal_time,手工,REAL,,model_ie_process.normal_time
-stf,照射,allowance_pct,手工,REAL,,model_ie_process.allowance_pct
-stf,照射,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stf,照射,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stf,照射,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stf,照射,actual_operators,手工,REAL,,model_ie_process.actual_operators
-stf,照射,note,手工,TEXT,,model_ie_process.note
-stf,照射,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-stf,貼底,process_name,手工,TEXT,,model_ie_process.process_name
-stf,貼底,machine_type,下拉,TEXT,,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
-stf,貼底,normal_time,手工,REAL,,model_ie_process.normal_time
-stf,貼底,allowance_pct,手工,REAL,,model_ie_process.allowance_pct
-stf,貼底,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stf,貼底,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stf,貼底,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stf,貼底,actual_operators,手工,REAL,,model_ie_process.actual_operators
-stf,貼底,note,手工,TEXT,,model_ie_process.note
-stf,貼底,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-stitching,主流,process_name,手工,TEXT,,model_ie_process.process_name
-stitching,主流,machine_type,下拉,TEXT,,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
-stitching,主流,normal_time,手工,REAL,,model_ie_process.normal_time
-stitching,主流,allowance_pct,手工,REAL,,model_ie_process.allowance_pct
-stitching,主流,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stitching,主流,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stitching,主流,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stitching,主流,actual_operators,手工,REAL,,model_ie_process.actual_operators
-stitching,主流,note,手工,TEXT,,model_ie_process.note
-stitching,主流,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-stitching,支流,process_name,手工,TEXT,,model_ie_process.process_name
-stitching,支流,machine_type,下拉,TEXT,,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
-stitching,支流,normal_time,手工,REAL,,model_ie_process.normal_time
-stitching,支流,allowance_pct,手工,REAL,,model_ie_process.allowance_pct
-stitching,支流,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stitching,支流,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stitching,支流,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stitching,支流,actual_operators,手工,REAL,,model_ie_process.actual_operators
-stitching,支流,note,手工,TEXT,,model_ie_process.note
-stitching,支流,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-stitching,水蜘蛛,process_name,手工,TEXT,,model_ie_process.process_name
-stitching,水蜘蛛,actual_operators,手工,REAL,,model_ie_process.actual_operators
-stitching,電腦針車,process_name,手工,TEXT,,model_ie_process.process_name
-stitching,電腦針車,machine_type,下拉,TEXT,,machine_type.name_zh（字典表 63 列；前端 mtDatalistHtml() 的 value＝name_zh） ★實得：list= 接線寫的是舊名 equipment_type，get_zone_cols 回的是 machine_type
-stitching,電腦針車,normal_time,手工,REAL,,model_ie_process.normal_time
-stitching,電腦針車,allowance_pct,手工,REAL,,model_ie_process.allowance_pct
-stitching,電腦針車,standard_time,公式,REAL,"ie_row_derive: st = row_std(row, segment, zone) ｜ 無分區時: st = float(nt) * (1.0 + ap_eff / 100.0) ｜ row_std 回傳: float(v) if v is not None else None ／ None ／ 3600.0 / cph / lay * qty * 1.0 / il ／ None ／ f('standard_time') ／ nt * (1.0 + (10.0 if ap is None else ap) / 100.0) ／ f('standard_time') ／ f('standard_time')",DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stitching,電腦針車,production_target,公式,(schema 無·衍生),ie_row_derive: 3600.0 / float(st),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stitching,電腦針車,theory_operators,公式,REAL,ie_row_derive: st / (3600.0 / _coerce_eolr(eolr)),DER_CLASS（前端衍生欄，灰底鎖死不可手改）
-stitching,電腦針車,actual_operators,手工,REAL,,model_ie_process.actual_operators
-stitching,電腦針車,note,手工,TEXT,,model_ie_process.note
-stitching,電腦針車,pairs_per_bobbin,手工,REAL,,model_ie_process.pairs_per_bobbin
-stitching,電腦針車,manual_time,手工,REAL,,model_ie_process.manual_time
-stitching,電腦針車,clamp_change_time,手工,REAL,,model_ie_process.clamp_change_time
-stitching,電腦針車,machine_time,手工,REAL,,model_ie_process.machine_time
-stitching,電腦針車,machine_speed,手工,REAL,,model_ie_process.machine_speed
-stitching,電腦針車,eolr,來源,INTEGER,,model_ie_process.eolr（該列所屬 EOLR 版本的隨附值，非逐列手填）
-stitching,電腦針車,bobbin_change_time,公式,(schema 無·衍生),row_bobbin_change_time 回傳: None ／ None ／ BOBBIN_CHANGE_SECONDS / ppb,"ZONE_DERIVED_COLS[(stitching,電腦針車)]（schema 無此欄·D-25 衍生欄不落庫）"
-stitching,電腦針車,total_machine_time,公式,(schema 無·衍生),row_total_machine_time 回傳: None ／ None ／ sum(parts),"ZONE_DERIVED_COLS[(stitching,電腦針車)]（schema 無此欄·D-25 衍生欄不落庫）"
-stitching,電腦針車,machine_efficiency,公式,(schema 無·衍生),row_machine_efficiency 回傳: None ／ None ／ SECONDS_PER_HOUR / denom,"ZONE_DERIVED_COLS[(stitching,電腦針車)]（schema 無此欄·D-25 衍生欄不落庫）"
+﻿分頁,分區,欄位名(系統),性質,型別,公式原文,來源參照
+cutting,ATOM,mat_cat,手工,TEXT,"None, standard_time=None,","database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,part_name,手工,TEXT,"None, mat_cat=None, standard_time=None,","database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,layers_per_cut,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,qty_per_pair,手工,REAL,"None, layers_per_cut=None, actual_operators=None,","database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,standard_time,手工,REAL,"None,","database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,actual_operators,手工,REAL,"None,","database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,note,手工,(不在 ie_process),''):,"database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,machine_speed,手工,(不在 ie_process),,"database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,machine_cut_time,手工,(不在 ie_process),,"database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,allowance_pct,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,machine_type,手工,(不在 ie_process),,"database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(cutting,ATOM)"
+cutting,ATOM,machine_efficiency,衍生,(不在 ie_process),,"database.get_zone_cols(cutting,ATOM)"
+cutting,EMMA,mat_cat,手工,TEXT,"None, standard_time=None,","database.get_zone_cols(cutting,EMMA)"
+cutting,EMMA,part_name,手工,TEXT,"None, mat_cat=None, standard_time=None,","database.get_zone_cols(cutting,EMMA)"
+cutting,EMMA,layers_per_cut,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(cutting,EMMA)"
+cutting,EMMA,qty_per_pair,手工,REAL,"None, layers_per_cut=None, actual_operators=None,","database.get_zone_cols(cutting,EMMA)"
+cutting,EMMA,standard_time,手工,REAL,"None,","database.get_zone_cols(cutting,EMMA)"
+cutting,EMMA,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(cutting,EMMA)"
+cutting,EMMA,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(cutting,EMMA)"
+cutting,EMMA,actual_operators,手工,REAL,"None,","database.get_zone_cols(cutting,EMMA)"
+cutting,EMMA,note,手工,(不在 ie_process),''):,"database.get_zone_cols(cutting,EMMA)"
+cutting,EMMA,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(cutting,EMMA)"
+cutting,Laser,mat_cat,手工,TEXT,"None, standard_time=None,","database.get_zone_cols(cutting,Laser)"
+cutting,Laser,part_name,手工,TEXT,"None, mat_cat=None, standard_time=None,","database.get_zone_cols(cutting,Laser)"
+cutting,Laser,layers_per_cut,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(cutting,Laser)"
+cutting,Laser,qty_per_pair,手工,REAL,"None, layers_per_cut=None, actual_operators=None,","database.get_zone_cols(cutting,Laser)"
+cutting,Laser,standard_time,手工,REAL,"None,","database.get_zone_cols(cutting,Laser)"
+cutting,Laser,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(cutting,Laser)"
+cutting,Laser,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(cutting,Laser)"
+cutting,Laser,actual_operators,手工,REAL,"None,","database.get_zone_cols(cutting,Laser)"
+cutting,Laser,note,手工,(不在 ie_process),''):,"database.get_zone_cols(cutting,Laser)"
+cutting,Laser,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(cutting,Laser)"
+cutting,YINGHUI,mat_cat,手工,TEXT,"None, standard_time=None,","database.get_zone_cols(cutting,YINGHUI)"
+cutting,YINGHUI,part_name,手工,TEXT,"None, mat_cat=None, standard_time=None,","database.get_zone_cols(cutting,YINGHUI)"
+cutting,YINGHUI,layers_per_cut,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(cutting,YINGHUI)"
+cutting,YINGHUI,qty_per_pair,手工,REAL,"None, layers_per_cut=None, actual_operators=None,","database.get_zone_cols(cutting,YINGHUI)"
+cutting,YINGHUI,standard_time,手工,REAL,"None,","database.get_zone_cols(cutting,YINGHUI)"
+cutting,YINGHUI,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(cutting,YINGHUI)"
+cutting,YINGHUI,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(cutting,YINGHUI)"
+cutting,YINGHUI,actual_operators,手工,REAL,"None,","database.get_zone_cols(cutting,YINGHUI)"
+cutting,YINGHUI,note,手工,(不在 ie_process),''):,"database.get_zone_cols(cutting,YINGHUI)"
+cutting,YINGHUI,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(cutting,YINGHUI)"
+cutting,水蜘蛛,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(cutting,水蜘蛛)"
+cutting,水蜘蛛,actual_operators,手工,REAL,"None,","database.get_zone_cols(cutting,水蜘蛛)"
+cutting,移印,mat_cat,手工,TEXT,"None, standard_time=None,","database.get_zone_cols(cutting,移印)"
+cutting,移印,part_name,手工,TEXT,"None, mat_cat=None, standard_time=None,","database.get_zone_cols(cutting,移印)"
+cutting,移印,standard_time,手工,REAL,"None,","database.get_zone_cols(cutting,移印)"
+cutting,移印,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(cutting,移印)"
+cutting,移印,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(cutting,移印)"
+cutting,移印,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(cutting,移印)"
+cutting,裁斷手工,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(cutting,裁斷手工)"
+cutting,裁斷手工,standard_time,手工,REAL,"None,","database.get_zone_cols(cutting,裁斷手工)"
+cutting,裁斷手工,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(cutting,裁斷手工)"
+cutting,裁斷手工,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(cutting,裁斷手工)"
+cutting,裁斷手工,actual_operators,手工,REAL,"None,","database.get_zone_cols(cutting,裁斷手工)"
+cutting,裁斷手工,note,手工,(不在 ie_process),''):,"database.get_zone_cols(cutting,裁斷手工)"
+cutting,裁斷手工,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(cutting,裁斷手工)"
+cutting,裁斷機,mat_cat,手工,TEXT,"None, standard_time=None,","database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,part_name,手工,TEXT,"None, mat_cat=None, standard_time=None,","database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,interlock_cut,手工,(不在 ie_process),"1 WHERE interlock_cut IS NULL"")","database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,layers_per_cut,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,qty_per_pair,手工,REAL,"None, layers_per_cut=None, actual_operators=None,","database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,cut_per_hour,手工,REAL,"None, qty_per_pair=None, layers_per_cut=None, actual_operators=None,","database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,standard_time,手工,REAL,"None,","database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,actual_operators,手工,REAL,"None,","database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,note,手工,(不在 ie_process),''):,"database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,normal_time,手工,REAL,"None, allowance_pct=None, actual_operators=None,","database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,allowance_pct,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,cut_machine_operators,手工,(不在 ie_process),,"database.get_zone_cols(cutting,裁斷機)"
+cutting,裁斷機,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(cutting,裁斷機)"
+cutting,轉印,mat_cat,手工,TEXT,"None, standard_time=None,","database.get_zone_cols(cutting,轉印)"
+cutting,轉印,part_name,手工,TEXT,"None, mat_cat=None, standard_time=None,","database.get_zone_cols(cutting,轉印)"
+cutting,轉印,standard_time,手工,REAL,"None,","database.get_zone_cols(cutting,轉印)"
+cutting,轉印,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(cutting,轉印)"
+cutting,轉印,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(cutting,轉印)"
+cutting,轉印,note,手工,(不在 ie_process),''):,"database.get_zone_cols(cutting,轉印)"
+cutting,轉印,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(cutting,轉印)"
+stitching,主流,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(stitching,主流)"
+stitching,主流,machine_type,手工,(不在 ie_process),,"database.get_zone_cols(stitching,主流)"
+stitching,主流,normal_time,手工,REAL,"None, allowance_pct=None, actual_operators=None,","database.get_zone_cols(stitching,主流)"
+stitching,主流,allowance_pct,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(stitching,主流)"
+stitching,主流,standard_time,手工,REAL,"None,","database.get_zone_cols(stitching,主流)"
+stitching,主流,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(stitching,主流)"
+stitching,主流,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(stitching,主流)"
+stitching,主流,actual_operators,手工,REAL,"None,","database.get_zone_cols(stitching,主流)"
+stitching,主流,note,手工,(不在 ie_process),''):,"database.get_zone_cols(stitching,主流)"
+stitching,主流,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(stitching,主流)"
+stitching,折边,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(stitching,折边)"
+stitching,折边,machine_type,手工,(不在 ie_process),,"database.get_zone_cols(stitching,折边)"
+stitching,折边,normal_time,手工,REAL,"None, allowance_pct=None, actual_operators=None,","database.get_zone_cols(stitching,折边)"
+stitching,折边,allowance_pct,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(stitching,折边)"
+stitching,折边,standard_time,手工,REAL,"None,","database.get_zone_cols(stitching,折边)"
+stitching,折边,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(stitching,折边)"
+stitching,折边,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(stitching,折边)"
+stitching,折边,actual_operators,手工,REAL,"None,","database.get_zone_cols(stitching,折边)"
+stitching,折边,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(stitching,折边)"
+stitching,支流,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(stitching,支流)"
+stitching,支流,machine_type,手工,(不在 ie_process),,"database.get_zone_cols(stitching,支流)"
+stitching,支流,normal_time,手工,REAL,"None, allowance_pct=None, actual_operators=None,","database.get_zone_cols(stitching,支流)"
+stitching,支流,allowance_pct,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(stitching,支流)"
+stitching,支流,standard_time,手工,REAL,"None,","database.get_zone_cols(stitching,支流)"
+stitching,支流,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(stitching,支流)"
+stitching,支流,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(stitching,支流)"
+stitching,支流,actual_operators,手工,REAL,"None,","database.get_zone_cols(stitching,支流)"
+stitching,支流,note,手工,(不在 ie_process),''):,"database.get_zone_cols(stitching,支流)"
+stitching,支流,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(stitching,支流)"
+stitching,水蜘蛛,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(stitching,水蜘蛛)"
+stitching,水蜘蛛,actual_operators,手工,REAL,"None,","database.get_zone_cols(stitching,水蜘蛛)"
+stitching,電腦針車,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,machine_type,手工,(不在 ie_process),,"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,normal_time,手工,REAL,"None, allowance_pct=None, actual_operators=None,","database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,allowance_pct,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,standard_time,手工,REAL,"None,","database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,actual_operators,手工,REAL,"None,","database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,note,手工,(不在 ie_process),''):,"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,pairs_per_bobbin,手工,(不在 ie_process),,"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,manual_time,手工,(不在 ie_process),,"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,clamp_change_time,手工,(不在 ie_process),,"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,machine_time,手工,(不在 ie_process),,"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,machine_speed,手工,(不在 ie_process),,"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,bobbin_change_time,衍生,(不在 ie_process),,"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,total_machine_time,衍生,(不在 ie_process),,"database.get_zone_cols(stitching,電腦針車)"
+stitching,電腦針車,machine_efficiency,衍生,(不在 ie_process),,"database.get_zone_cols(stitching,電腦針車)"
+assembly,成型UV,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(assembly,成型UV)"
+assembly,成型UV,machine_type,手工,(不在 ie_process),,"database.get_zone_cols(assembly,成型UV)"
+assembly,成型UV,normal_time,手工,REAL,"None, allowance_pct=None, actual_operators=None,","database.get_zone_cols(assembly,成型UV)"
+assembly,成型UV,allowance_pct,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(assembly,成型UV)"
+assembly,成型UV,standard_time,手工,REAL,"None,","database.get_zone_cols(assembly,成型UV)"
+assembly,成型UV,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(assembly,成型UV)"
+assembly,成型UV,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(assembly,成型UV)"
+assembly,成型UV,actual_operators,手工,REAL,"None,","database.get_zone_cols(assembly,成型UV)"
+assembly,成型UV,note,手工,(不在 ie_process),''):,"database.get_zone_cols(assembly,成型UV)"
+assembly,成型UV,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(assembly,成型UV)"
+assembly,成型主區,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(assembly,成型主區)"
+assembly,成型主區,machine_type,手工,(不在 ie_process),,"database.get_zone_cols(assembly,成型主區)"
+assembly,成型主區,normal_time,手工,REAL,"None, allowance_pct=None, actual_operators=None,","database.get_zone_cols(assembly,成型主區)"
+assembly,成型主區,allowance_pct,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(assembly,成型主區)"
+assembly,成型主區,standard_time,手工,REAL,"None,","database.get_zone_cols(assembly,成型主區)"
+assembly,成型主區,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(assembly,成型主區)"
+assembly,成型主區,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(assembly,成型主區)"
+assembly,成型主區,actual_operators,手工,REAL,"None,","database.get_zone_cols(assembly,成型主區)"
+assembly,成型主區,note,手工,(不在 ie_process),''):,"database.get_zone_cols(assembly,成型主區)"
+assembly,成型主區,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(assembly,成型主區)"
+assembly,水蜘蛛,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(assembly,水蜘蛛)"
+assembly,水蜘蛛,actual_operators,手工,REAL,"None,","database.get_zone_cols(assembly,水蜘蛛)"
+stf,打粗,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(stf,打粗)"
+stf,打粗,machine_type,手工,(不在 ie_process),,"database.get_zone_cols(stf,打粗)"
+stf,打粗,normal_time,手工,REAL,"None, allowance_pct=None, actual_operators=None,","database.get_zone_cols(stf,打粗)"
+stf,打粗,allowance_pct,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(stf,打粗)"
+stf,打粗,standard_time,手工,REAL,"None,","database.get_zone_cols(stf,打粗)"
+stf,打粗,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(stf,打粗)"
+stf,打粗,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(stf,打粗)"
+stf,打粗,actual_operators,手工,REAL,"None,","database.get_zone_cols(stf,打粗)"
+stf,打粗,note,手工,(不在 ie_process),''):,"database.get_zone_cols(stf,打粗)"
+stf,打粗,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(stf,打粗)"
+stf,水洗,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(stf,水洗)"
+stf,水洗,machine_type,手工,(不在 ie_process),,"database.get_zone_cols(stf,水洗)"
+stf,水洗,normal_time,手工,REAL,"None, allowance_pct=None, actual_operators=None,","database.get_zone_cols(stf,水洗)"
+stf,水洗,allowance_pct,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(stf,水洗)"
+stf,水洗,standard_time,手工,REAL,"None,","database.get_zone_cols(stf,水洗)"
+stf,水洗,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(stf,水洗)"
+stf,水洗,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(stf,水洗)"
+stf,水洗,actual_operators,手工,REAL,"None,","database.get_zone_cols(stf,水洗)"
+stf,水洗,note,手工,(不在 ie_process),''):,"database.get_zone_cols(stf,水洗)"
+stf,水洗,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(stf,水洗)"
+stf,水蜘蛛,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(stf,水蜘蛛)"
+stf,水蜘蛛,actual_operators,手工,REAL,"None,","database.get_zone_cols(stf,水蜘蛛)"
+stf,照射,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(stf,照射)"
+stf,照射,machine_type,手工,(不在 ie_process),,"database.get_zone_cols(stf,照射)"
+stf,照射,normal_time,手工,REAL,"None, allowance_pct=None, actual_operators=None,","database.get_zone_cols(stf,照射)"
+stf,照射,allowance_pct,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(stf,照射)"
+stf,照射,standard_time,手工,REAL,"None,","database.get_zone_cols(stf,照射)"
+stf,照射,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(stf,照射)"
+stf,照射,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(stf,照射)"
+stf,照射,actual_operators,手工,REAL,"None,","database.get_zone_cols(stf,照射)"
+stf,照射,note,手工,(不在 ie_process),''):,"database.get_zone_cols(stf,照射)"
+stf,照射,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(stf,照射)"
+stf,貼底,process_name,手工,TEXT,ai.process_name ',"database.get_zone_cols(stf,貼底)"
+stf,貼底,machine_type,手工,(不在 ie_process),,"database.get_zone_cols(stf,貼底)"
+stf,貼底,normal_time,手工,REAL,"None, allowance_pct=None, actual_operators=None,","database.get_zone_cols(stf,貼底)"
+stf,貼底,allowance_pct,手工,REAL,"None, actual_operators=None,","database.get_zone_cols(stf,貼底)"
+stf,貼底,standard_time,手工,REAL,"None,","database.get_zone_cols(stf,貼底)"
+stf,貼底,production_target,衍生(算式實得),(不在 ie_process),3600.0 / float(st),"database.get_zone_cols(stf,貼底)"
+stf,貼底,theory_operators,衍生(算式實得),REAL,st / (3600.0 / _coerce_eolr(eolr)),"database.get_zone_cols(stf,貼底)"
+stf,貼底,actual_operators,手工,REAL,"None,","database.get_zone_cols(stf,貼底)"
+stf,貼底,note,手工,(不在 ie_process),''):,"database.get_zone_cols(stf,貼底)"
+stf,貼底,eolr,手工,(不在 ie_process),e,"database.get_zone_cols(stf,貼底)"

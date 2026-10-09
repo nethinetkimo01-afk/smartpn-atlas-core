@@ -1,0 +1,24 @@
+{
+ "_說明": "更新流程逾時設定(規格 20261009 更新流程驗收與逾時)。單位:秒。初值 = 預演實測 x5,實測表見 DC/5_產出/更新逾時實測_20261009.md。改這裡不必改程式。",
+ "total_s": 900,
+ "steps_s": {
+  "stage": 180,
+  "backup": 180,
+  "stop": 60,
+  "swap": 120,
+  "migrate": 300,
+  "start": 120,
+  "health": 120,
+  "verify": 60,
+  "rollback": 300
+ },
+ "rowcount_ignore": [
+  "activity_log",
+  "system_log",
+  "sessions",
+  "login_attempts"
+ ],
+ "countdown_s": 180,
+ "est_minutes": 1,
+ "field_lock": false
+}

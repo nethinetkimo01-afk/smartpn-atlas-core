@@ -70,7 +70,7 @@ async function initAuth() {
     const d = await fetch('/api/me').then(r => r.json());
     const role = d && d.user && d.user.role;
     // read_only 唯讀；其餘登入者維持可改（後端 403 防線保留不動）
-    CAN_EDIT = !!(role && role !== 'read_only');
+    CAN_EDIT = !!(role && role !== 'read_only' && role !== 'agent');
   } catch { CAN_EDIT = false; }
 }
 

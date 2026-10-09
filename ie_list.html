@@ -7,21 +7,93 @@
 <title>SmartPN IE</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;font-family:"Microsoft JhengHei",system-ui,sans-serif;background:#f4f6fb;color:#1a2744}
+/* ★★C-1299(規格 52-2):頁首(.top)與工具列(.bar)★擺在捲動容器之外 ⇒
+   它們★一直看得到、按得到;捲動只發生在 `.wrap` 裡面。 */
+html,body{height:100%}
+body{margin:0;font-family:"Microsoft JhengHei",system-ui,sans-serif;background:#f4f6fb;color:#1a2744;
+  display:flex;flex-direction:column;overflow:hidden}
 .top{background:#1a2744;color:#fff;padding:10px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .top h1{font-size:15px;margin:0;font-weight:700}
-.tabs{display:flex;gap:4px;padding:10px 16px 0}
-.tabs button{padding:6px 18px;border:1px solid #d6ddea;border-bottom:none;background:#e8edf7;
-  border-radius:5px 5px 0 0;cursor:pointer;font-size:13px}
-.tabs button.on{background:#fff;font-weight:700}
-.bar{padding:8px 16px;display:flex;gap:8px;align-items:center;background:#fff;border-bottom:1px solid #e2e8f3}
-.btn{padding:5px 12px;border:1px solid #cbd5e6;background:#fff;color:#1a2744;border-radius:4px;cursor:pointer;font-size:12px}
+/* ★★C-1299(規格 52-3):`.tabs` 那三條整塊拿掉 —— Jim 2026-10-05 逐字
+   「重複的可以拿掉,拿下面的,上面不要動」。最上面那排在 `app_shell.html`(0 位元)。 */
+.bar{padding:8px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#fff;border-bottom:1px solid #e2e8f3}
+/* ★2026-10-09 規格書修正單_20261009_工具列按鈕與更新鈕 條 1~4:按鈕字一律一行(nowrap)、寬度由字撐開;
+   同高同字級同上下內距;一列放不下 ⇒ 工具列換成兩列(flex-wrap),按鈕本身不折字。全站共用的那幾條在 atlas_table.js。 */
+.btn{padding:5px 12px;border:1px solid #cbd5e6;background:#fff;color:#1a2744;border-radius:4px;cursor:pointer;font-size:12px;line-height:18px;height:30px;box-sizing:border-box;white-space:nowrap}
+#updwrap{display:inline-block;position:relative}
+#btn-update{min-width:64px}
+#btn-update.go{background:#1f7a4d;color:#fff;border-color:#1f7a4d}
+#btn-update:disabled{background:#e6e9ef;color:#98a2b3;border-color:#d5dae3;cursor:not-allowed;pointer-events:none}
+#btn-update.busy:disabled{background:#7aa896;color:#fff;border-color:#7aa896}
+#btn-update .spin{display:inline-block;width:11px;height:11px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:updsp .8s linear infinite;margin-right:6px;vertical-align:-1px}
+@keyframes updsp{to{transform:rotate(360deg)}}
+#updtip{position:fixed;z-index:300;display:none;background:#1a2744;color:#fff;font-size:12px;line-height:1.6;padding:6px 10px;border-radius:4px;max-width:260px;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 .btn.g{background:#1f7a4d;color:#fff;border-color:#1f7a4d}
-input.search{padding:5px 9px;border:1px solid #cbd5e6;border-radius:4px;font-size:12px;width:230px}
-.wrap{padding:12px 16px 30px}
+input.search{padding:5px 9px;border:1px solid #cbd5e6;border-radius:4px;font-size:12px;width:230px;height:30px;box-sizing:border-box}
+/* ★★C-1299(規格 52-2):唯一的捲動容器。★左右/上方 padding 收掉 ——
+   sticky 的 left/top:0 黏的是 **padding box** 邊緣,留著 padding 會在凍住的欄左邊
+   露出一條還在捲動的縫。 */
+.wrap{padding:0 0 30px;flex:1 1 auto;overflow:auto;min-height:0}
 table{border-collapse:collapse;width:100%;background:#fff}
 th,td{border:1px solid #e2e8f3;padding:5px 8px;font-size:12px}
 th{background:#eef2fa;font-weight:700;text-align:left}
+/* ★★C-1299(規格 52-2):欄頭固定在上方。`border-collapse:collapse` 下 sticky 格的
+   邊框不畫 ⇒ 用 inset box-shadow 補回下邊線。 */
+#grid thead th{position:sticky;top:0;z-index:5;box-shadow:inset 0 -1px 0 #cbd5e6}
+/* ★2026-10-09 規格書修正單_20261009_頁簽位置:頁簽列在【變動欄區正上方】(表頭上面多一列),
+   左緣與第一個變動欄切齊;固定區上方留空。上下捲動時與表頭一起釘住(sticky top),左右捲動時頁簽不動(sticky left=固定區總寬)。 */
+#grid thead tr.tabrow th{position:sticky;top:0;z-index:7;height:34px;padding:0;border:none;background:#fff;box-shadow:none;vertical-align:bottom;white-space:nowrap}
+#grid thead tr.tabrow th.tabfix{left:0;z-index:8;background:#fff}
+#grid thead tr.tabrow th.tabcell{z-index:9;background:#fff}
+#grid thead tr.hdr th{top:34px}
+/* border-collapse 下,黏住的格子【邊框那 1px】不跟著黏、背景也不蓋到它 ⇒ 兩列之間會露出底下捲動中的字(實拍:表頭上緣一排小點)。
+   在每個表頭格的上緣補一條 2px 的同底色,把那條縫蓋掉。 */
+#grid thead tr.hdr th::before{content:'';position:absolute;left:-1px;right:-1px;top:-1px;height:2px;background:#eef2fa;pointer-events:none}
+/* ★★C-1299(規格 52-1):【我的 / 鞋名 / Model / ART】黏在捲動容器左緣。
+   ★left 由 applyFreeze() 現量填(不寫死欄寬);★背景必須不透明,否則底下那一列會透出來。
+   ★admin / manager 沒有「我的」那一欄 ⇒ 他們是三欄(母體隨角色定,規格 52 部開頭)。 */
+/* ★2026-10-08(規格書修正單_20261008_總表頁簽與總結欄位 1-4):左側固定區 9 欄 ——
+   我的 / 季度 / 鞋名 / Model / ART / Labor count / EOLR / Eff CSA / Eff C2B,永遠顯示、凍結在左。 */
+#grid thead th[data-col="mine"],#grid thead th[data-col="season"],#grid thead th[data-col="shoe"],
+#grid thead th[data-col="model"],#grid thead th[data-col="art"],#grid thead th[data-col="labor"],
+#grid thead th[data-col="eolr"],#grid thead th[data-col="effcsa"],#grid thead th[data-col="effc2b"]{z-index:6;position:sticky}
+#grid td.mineflag,#grid td.season-cell,#grid td.shoe,#grid td.mk,#grid td.arts-cell,#grid td.labor-cell,
+#grid td.eolr-cell,#grid td.effcsa-cell,#grid td.effc2b-cell{position:sticky;z-index:4;
+  background:#fff;box-shadow:inset -1px 0 0 #e2e8f3}
+#grid tr.mrow:hover td.mineflag,#grid tr.mrow:hover td.season-cell,#grid tr.mrow:hover td.shoe,#grid tr.mrow:hover td.mk,
+#grid tr.mrow:hover td.arts-cell,#grid tr.mrow:hover td.labor-cell,#grid tr.mrow:hover td.eolr-cell,
+#grid tr.mrow:hover td.effcsa-cell,#grid tr.mrow:hover td.effc2b-cell{background:#f0f4ff}
+td.effcsa-cell,td.effc2b-cell{text-align:right;font-family:Consolas,monospace;background:#ececec;color:#555}
+/* ★規格 1-4/7-c:固定 9 欄的欄寬寫死(欄寬不隨頁簽改變),表格不再 width:100% 把多餘寬度分給每一欄 ——
+   否則切頁簽、右側欄數一變,左側凍結欄的位置就會跟著飄(實得:自驗 (c) 第一次就抓到 6px 的飄移)。 */
+#grid{width:auto}
+#grid [data-col="mine"],#grid td.mineflag{width:76px;min-width:76px;max-width:76px}
+#grid [data-col="season"],#grid td.season-cell{width:64px;min-width:64px;max-width:64px}
+#grid [data-col="shoe"],#grid td.shoe{width:120px;min-width:120px;max-width:120px}
+#grid [data-col="model"],#grid td.mk{width:120px;min-width:120px;max-width:120px}
+#grid [data-col="art"],#grid td.arts-cell{width:110px;min-width:110px;max-width:110px}
+#grid [data-col="labor"],#grid td.labor-cell{width:84px;min-width:84px;max-width:84px}
+#grid [data-col="eolr"],#grid td.eolr-cell{width:56px;min-width:56px;max-width:56px}
+#grid [data-col="effcsa"],#grid td.effcsa-cell,#grid [data-col="effc2b"],#grid td.effc2b-cell{width:76px;min-width:76px;max-width:76px}
+#grid .g{width:92px;min-width:92px}
+/* ★規格 1-3:切頁簽時列完全不動 —— 五組欄位的格子全部同時存在,頁簽只切顯示哪一組;列高固定,不因內容折行而變。 */
+#grid tbody td{height:30px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+#grid .g{display:none;min-width:84px}
+#grid[data-tab="hc"] .g-hc,#grid[data-tab="pph"] .g-pph,#grid[data-tab="std"] .g-std,
+#grid[data-tab="eff"] .g-eff,#grid[data-tab="info"] .g-info{display:table-cell}
+tr.nolock td.mp,tr.nolock td.effcsa-cell,tr.nolock td.effc2b-cell{color:#a9b0c0}
+.gtabs{display:inline-flex;gap:2px;position:sticky;left:0;vertical-align:bottom}
+/* 選中的頁簽與正下方表頭同底色、中間不留縫(往下多蓋 1px 吃掉表頭上緣那條線);沒選中的底色較淡(規格 頁簽位置 條 5) */
+.gtab{padding:6px 16px;border:1px solid #cbd5e6;border-bottom:none;background:#f7f9fd;color:#6b7a99;border-radius:5px 5px 0 0;cursor:pointer;font-size:13px;white-space:nowrap;line-height:20px}
+.gtab.on{background:#eef2fa;color:#1a2744;font-weight:700;position:relative;z-index:9;margin-bottom:-1px;padding-bottom:7px}
+#imp-modal{position:fixed;inset:0;background:rgba(20,30,50,.45);z-index:200;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:30px 12px}
+.imp-box{background:#fff;border-radius:8px;max-width:980px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+.imp-hd{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-bottom:1px solid #e2e8f3}
+.imp-bd{padding:6px 16px 16px;font-size:13px;line-height:1.6;max-height:78vh;overflow:auto}
+.imp-cols{background:#f4f6fb;padding:6px 10px;border-radius:4px;font-family:Consolas,monospace;font-size:12px}
+.imp-t{border-collapse:collapse;margin:4px 0 10px}.imp-t th,.imp-t td{border:1px solid #d5dcea;padding:3px 8px;font-size:12px}
+.imp-err{color:#b3261e;font-weight:700}.imp-warn{color:#8a5a00}.imp-ok{color:#1f7a4d;font-weight:700}.imp-act{font-weight:700;margin-top:12px}
+.imp-lg{margin:6px 0;border:1px solid #e2e8f3;border-radius:4px;padding:4px 8px}
 tr.mrow{cursor:pointer}
 tr.mrow:hover td{background:#f0f4ff}
 td.mp{text-align:right;font-family:Consolas,monospace;background:#ececec;color:#555}
@@ -38,7 +110,7 @@ tr.mrow.mine td.mk{color:#1f7a4d}
 #ctx div:hover{background:#eef2fa}
 #ctx div.sep{border-top:1px solid #e2e8f3;padding:0;margin:3px 0;cursor:default}
 #ctx div.danger{color:#b3261e}
-.msg{margin:8px 0;padding:6px 10px;border-radius:4px;font-size:12px;display:none}
+.msg{margin:8px 16px;padding:6px 10px;border-radius:4px;font-size:12px;display:none}
 .msg.ok{display:block;background:#e8f6ec;color:#1f7a4d}
 .msg.err{display:block;background:#fdecea;color:#b3261e}
 /* ★I-B1 語言切換器：與編輯頁同一個外觀（`AtlasI18n.switcherHtml()` 產生的結構） */
@@ -53,10 +125,8 @@ tr.mrow.mine td.mk{color:#1f7a4d}
 <div class="top"><h1 id="pg-title"></h1><span id="who" style="color:#a9b6cf;font-size:12px" data-c6="3"></span>
   <span id="langbox" style="margin-left:auto;display:flex;align-items:center;gap:8px"></span></div>
 
-<div class="tabs">
-  <button id="tab-ie" class="on"></button>
-  <button id="tab-bz" onclick="location.href='/bianche'"></button>
-</div>
+<!-- ★★C-1299(規格 52-3):下面那排「IE 表 / 編製表」頁籤★整塊拿掉(節點數 0,
+     不是 display:none)。切換一律走最上面那排(`app_shell.html` 的 `.main-tabs`)。 -->
 
 <!-- 固定鈕只留這四個；其餘操作一律收進滑鼠右鍵選單 -->
 <div class="bar">
@@ -77,8 +147,19 @@ tr.mrow.mine td.mk{color:#1f7a4d}
        ★帶 #hist 進去 ⇒ 直接落在【審核記錄】那一頁籤。 -->
   <button class="btn" id="btn-review-hist" style="display:none"
           onclick="location.href='/ie/reviews#hist'"></button>
+  <!-- ★2026-10-07 規格書修正單_20261007_機器名稱 第二節:機器名稱維護入口。
+       manager / admin 進去可改;editor / viewer 進得去、只能看(頁內不建新增與儲存鈕)。 -->
+  <button class="btn" id="btn-machine-admin" onclick="location.href='/admin/machine-types'">機器名稱</button>
+  <!-- ★2026-10-08 中樞裁:IE 表頁簽也要有【帳號管理】入口(原本只掛在編制表頁簽)。位置與樣式比照上面【機器名稱】。
+       權限與原來完全相同:admin / manager 看得到、進得去;editor / viewer 入口節點數 0(從 DOM 拿掉,不是 display:none);
+       直打 /api/users 後端仍回 403(_require_manager,一個字沒動)。 -->
+  <button class="btn" id="btn-account-admin" style="display:none" onclick="location.href='/admin/users'">帳號管理</button>
+  <!-- ★2026-10-08 導入表(規格 6-15):manager / admin 才有入口;editor / viewer 從 DOM 拿掉(節點數 0),直打 API 一律 403 -->
+  <button class="btn" id="btn-summary-import" style="display:none" onclick="openImport()"></button>
+  <button class="btn" id="btn-summary-log" style="display:none" onclick="openImportLog()"></button>
 </div>
 
+<!-- ★2026-10-08 規格 1-1:IE 總表上方五個頁簽 人數 / PPH / 標時 / 效率對比 / 鞋型資訊;點哪個,右側就換成那一組欄位 -->
 <div class="wrap">
   <div id="msg" class="msg"></div>
   <table id="grid"><tbody><tr><td id="grid-loading"></td></tr></tbody></table>
@@ -155,11 +236,12 @@ const IS_SUBMITTER = ()=>ME.role==='data_entry';
 //   ★★【改不改得動】★這一行★管不到 —— ★那一半在 ie_model_edit.html 的 READONLY
 //     （逐字 `!['data_entry'].includes(me.user.role)`）★與後端 `_require_ie_editor()`，
 //     ★兩層★本刀★一個字都沒放寬（8-4-10／8-4-11／8-4-16 仍然有效）。
-const CAN_ENTER_EDIT = ()=> ['admin','manager','data_entry','read_only'].includes(ME.role);
+const CAN_ENTER_EDIT = ()=> ['admin','manager','data_entry','read_only','agent'].includes(ME.role);   // agent 權限等同 viewer(規格 20261006_agent角色 條 1)
 
 async function loadAll(){
   try{
-    const [me,d]=await Promise.all([api('/api/me').catch(()=>({})),api('/api/ie_model_list')]);
+    const [me,d,sm]=await Promise.all([api('/api/me').catch(()=>({})),api('/api/ie_model_list'),api('/api/ie_summary')]);
+    SUM=sm.rows||[];
     if(me.user){ ME={role:me.user.role,id:me.user.id}; }
     $('who').textContent = me.user? ('· '+me.user.display_name):'';
     BLOCKS=d.models||[];
@@ -174,6 +256,7 @@ async function loadAll(){
     }
     applyRoleUI();
     render();
+    initUpdateKey();
   }catch(e){ msg(AtlasI18n.t('st.loadfail2',{e:e.message}),false); }
 }
 // 固定鈕依角色顯示：F-030 只留四個，其中「新增鞋型」是 manager 的（F-028）。
@@ -185,7 +268,7 @@ function applyRoleUI(){
   //     先前只靠後端 `/api/ie/export/capacity` 的 403 擋，鈕照樣渲染 → UAT U22 實測判不過。
   //   ★用 `CAN_EDIT()`（admin/manager/data_entry）而不是 `CAN_MANAGE()`：
   //     B-2 格 26「產能導出」是 admin ✅ manager ✅ editor ✅ viewer ❌ —— editor 要留著。
-  const ex=$('btn-export'); if(ex) ex.style.display = CAN_EDIT()? '':'none';
+  const ex=$('btn-export'); if(ex) ex.style.display = '';   // ★2026-10-07(`權限總表.md` 35):四個角色(含 viewer、agent)都看得到匯出鈕;匯出一律留記錄
   // ★★C-928(規格 8-4-8):★審核 = 建鞋型／分派／審核那一組(L113 CAN_MANAGE 的註解
   //   自己就寫著【…／分派／審核】)⇒ ★用 CAN_MANAGE(),★與舊頁那一顆同一個口徑。
   const rq=$('btn-review-queue'); if(rq) rq.style.display = CAN_MANAGE()? '':'none';
@@ -195,6 +278,8 @@ function applyRoleUI(){
   //     ★而 8-4-12【四】驗收逐字要的就是【審核鈕入口節點數 = 0】。
   //   ★這一行跟著上面那一行跑(★/api/me 已經回來了)⇒ ★角色一定問到了才動手。
   if(rq){ if(IS_AUDITOR()) rq.style.display=''; else rq.remove(); }
+  const ac=$('btn-account-admin'); if(ac){ if(CAN_MANAGE()) ac.style.display=''; else ac.remove(); }
+  ['btn-summary-import','btn-summary-log'].forEach(id=>{ const b=$(id); if(b){ if(CAN_MANAGE()) b.style.display=''; else b.remove(); } });   // 2026-10-08 導入表入口:admin / manager;其餘節點數 0     // 2026-10-08:帳號管理入口,口徑 = admin / manager;其餘角色節點數 0
   // ★★C-1031(規格 8-4-13【一】那張表):★【審核記錄】= 資料那一面 ⇒ CAN_EDIT()
   //   (admin / manager / data_entry);★★viewer ⇒ ★從 DOM 拿掉(★節點數 0),★不是 display:none
   //   —— ★15-6a-2-c【二】裁定逐字:❌ = 入口節點數 0,★display:none 不算過。
@@ -215,68 +300,122 @@ function fmt(v){ return (v===null||v===undefined)?'—':Number(v).toFixed(1); }
 // 「—」是「這一格沒有值」,空白是「這一版沒有被審過」,兩件事不共用同一個符號。
 function fmtMP(v){ return (v===null||v===undefined)?'':Number(v).toFixed(1); }
 
+// ══ 2026-10-08 規格書修正單_20261008_總表頁簽與總結欄位 ═══════════════════════════════════════
+// 一列 = Model + ART + EOLR。左邊固定 9 欄(凍結、永遠在);右邊五組欄位用頁簽換,★不是左右拉:
+//   五組欄位的格子【全部同時存在】於每一列,頁簽只切「顯示哪一組」(CSS)⇒ 列、順序、列高、捲動位置
+//   一格都不會動(規格 1-3、7-b)。數字一律是【已核准鎖定版】的值;沒有鎖定版的列,Eff 兩欄與右側全部「—」。
+let SUM = [], GTAB = 'hc';
+const GROUPS = {
+  hc:  [['cutting','seg.cutting'],['stitching','seg.stitching'],['assembly','seg.assembly'],['stf','seg.stf'],['csa','sum.csa'],['c2b','sum.c2b']],
+  pph: [['cs','sum.cs_st'],['assembly','seg.assembly'],['stf','seg.stf'],['csa','sum.csa'],['c2b','sum.c2b']],
+  std: [['cutting','seg.cutting'],['stitching','seg.stitching'],['assembly','seg.assembly'],['stf','seg.stf'],['total','sum.stdtotal']],
+  eff: [['hc_cs','sum.hc_cs'],['hc_assembly','sum.hc_asm'],['hc_stf','sum.hc_stf'],['e_pph_csa','sum.epph_csa'],['e_pph_c2b','sum.epph_c2b'],['diff_csa','sum.diff_csa'],['diff_c2b','sum.diff_c2b']],
+  info:[['material','sum.material'],['category','sum.category'],['color','sum.color'],['mid_size','sum.midsize'],['outsole_size','sum.outsole']]
+};
+const GORDER = ['hc','pph','std','eff','info'];
+const GTAB_KEY = {hc:'list.gtab.hc', pph:'list.gtab.pph', std:'list.gtab.std', eff:'list.gtab.eff', info:'list.gtab.info'};
+// ★規格 3-1:只有人數頁簽的 CSA、C2B 兩欄是整數(後端已無條件進位);其餘所有數字欄一律畫到小數第一位,值那一層不動
+function fmtV(g,k,v){
+  if(v===null||v===undefined||v==='') return '—';
+  if(g==='info') return esc(v);
+  if(g==='hc' && (k==='csa'||k==='c2b')) return String(Math.round(Number(v)));
+  return Number(v).toFixed(1);
+}
+function buildTabs(){
+  const box=$('gtabs'); if(!box) return;
+  box.innerHTML = GORDER.map(g=>'<button type="button" class="gtab'+(g===GTAB?' on':'')+'" data-gtab="'+g+'" role="tab">'+esc(AtlasI18n.t(GTAB_KEY[g]))+'</button>').join('');
+  box.querySelectorAll('button.gtab').forEach(b=>b.addEventListener('click',()=>setTab(b.getAttribute('data-gtab'))));
+}
+function setTab(t){
+  if(!GROUPS[t]) return;
+  const wrap=document.querySelector('.wrap'); const st=wrap?wrap.scrollTop:0;
+  GTAB=t;
+  const g=$('grid'); if(g) g.setAttribute('data-tab',t);
+  const tc=document.querySelector('#grid thead th.tabcell'); if(tc) tc.colSpan=GROUPS[t].length;   // 頁簽格的寬度 = 目前顯示的變動欄數
+  document.querySelectorAll('#gtabs button.gtab').forEach(b=>b.classList.toggle('on',b.getAttribute('data-gtab')===t));
+  if(wrap) wrap.scrollTop=st;          // 列沒有動,捲動位置本來就不變;這行只是不依賴瀏覽器的預設行為
+  reFreeze();
+}
+function groupCells(fn){
+  let h='';
+  GORDER.forEach(g=>GROUPS[g].forEach(c=>{ h+='<td class="g g-'+g+' mp" data-g="'+g+'.'+c[0]+'">'+fn(g,c[0])+'</td>'; }));
+  return h;
+}
 function render(){
   const q=($('q').value||'').trim().toLowerCase();
-  // 欄序（母本）：鞋名 | model | ART | eolr | cutting | stitching | Assembly
-  // ★F-031：編輯者最重點的一欄＝「這個型體是不是分派給我維護的」。放在最左，第一眼就看到。
-  const showMine = !CAN_MANAGE();
   const T=(k,v)=>esc(AtlasI18n.t(k,v));
-  let h='<thead><tr>'+
+  // 左側固定 9 欄(規格 1-4):我的 / 季度 / 鞋名 / Model / ART / Labor count / EOLR / Eff CSA / Eff C2B
+  // ★2026-10-08 Jim:【editor 9 欄 / 其他角色 8 欄】—— 「我的」只給 editor(分派給我 / 非我維護是編輯者才用得到);
+  //   admin / manager / viewer / agent 沒有這一欄(節點數 0),左側固定區是 8 欄。
+  const showMine = ME.role==='data_entry';
+  const nFixed = showMine?9:8;
+  let h='<thead><tr class="tabrow"><th class="tabfix" colspan="'+nFixed+'"></th>'+
+        '<th class="tabcell" colspan="'+GROUPS[GTAB].length+'"><div class="gtabs" id="gtabs" role="tablist"></div></th></tr>'+
+        '<tr class="hdr">'+
         (showMine?'<th style="width:76px" data-col="mine">'+T('list.col.mine')+'</th>':'')+
-        '<th style="width:130px" data-col="shoe">'+T('list.col.shoe')+'</th>'+
-        '<th style="width:130px" data-col="model">'+T('list.col.model')+'</th>'+
-        '<th style="width:210px" data-col="art">'+T('list.col.art')+'</th>'+
-        '<th style="width:70px" data-col="eolr">'+T('list.col.eolr')+'</th>'+
-        '<th style="width:90px" data-col="cutting">'+T('seg.cutting')+'</th>'+
-        '<th style="width:90px" data-col="stitching">'+T('seg.stitching')+'</th>'+
-        '<th style="width:90px" data-col="assembly">'+T('seg.assembly')+'</th>'+
-        '</tr></thead><tbody>';
+        '<th style="width:64px" data-col="season">'+T('list.col.season')+'</th>'+
+        '<th style="width:120px" data-col="shoe">'+T('list.col.shoe')+'</th>'+
+        '<th style="width:120px" data-col="model">'+T('list.col.model')+'</th>'+
+        '<th style="width:110px" data-col="art">'+T('list.col.art')+'</th>'+
+        '<th style="width:84px" data-col="labor">'+T('list.col.labor')+'</th>'+
+        '<th style="width:56px" data-col="eolr">'+T('list.col.eolr')+'</th>'+
+        '<th style="width:76px" data-col="effcsa">'+T('list.col.effcsa')+'</th>'+
+        '<th style="width:76px" data-col="effc2b">'+T('list.col.effc2b')+'</th>';
+  GORDER.forEach(g=>GROUPS[g].forEach(c=>{ h+='<th class="g g-'+g+'" data-gcol="'+g+'.'+c[0]+'">'+T(c[1])+'</th>'; }));
+  h+='</tr></thead><tbody>';
   const shown=new Set();
   let n=0, nMine=0;
-  BLOCKS.forEach(b=>{
-    const hay=(b.shoe+' '+b.model_key+' '+b.arts.join(' ')).toLowerCase();
+  const byModel={}; BLOCKS.forEach(b=>{ byModel[b.model_id]=b; });
+  // 同一個 Model + ART 的各 EOLR 列要【上下合併】前六欄:先把連續的列分組(SUM 後端已依 Model → ART → EOLR 排好)
+  const groups=[]; let last=null;
+  SUM.forEach(r=>{
+    const key=r.model_id+'|'+r.art;
+    if(!last||last.key!==key){ last={key:key,rows:[]}; groups.push(last); }
+    last.rows.push(r);
+  });
+  groups.forEach(gp=>{
+    const r0=gp.rows[0]; const b=byModel[r0.model_id]||{rows:[],header_ids:[],arts:[]};
+    const hay=(r0.shoe+' '+r0.model_key+' '+(r0.arts||[]).join(' ')+' '+r0.art).toLowerCase();
     if(q && hay.indexOf(q)<0) return;
-    shown.add(b.shoe);
+    shown.add(r0.shoe);
     n++;
     const mine=isMine(b); if(mine) nMine++;
-    // ★一個 Model 收一塊、不重複、無折疊：鞋名/model/ART 用 rowspan 合併，EOLR 各一列
-    // ★哪幾個 EOLR 底下真的有資料 —— 雙擊要帶「有資料的那一個」進去。
-    //   病（Jim 2026-08-03 追加驗收實測）：td.mk 是 rowspan 掛在**第一列**上，
-    //   而第一列固定是 EOLR 60；129 既有 header 全是 **EOLR 120** →
-    //   雙擊必然進 `?eolr=60` → 編輯頁 0 列，員工以為兩個月的資料不見了。
-    const hasE = b.rows.filter(r=>['cutting','stitching','assembly','stf']
+    // ★哪幾個 EOLR 底下真的有資料 —— 雙擊要帶「有資料的那一個」進去(同 C-637/Jim 2026-08-03 追加驗收)。
+    const hasE = (b.rows||[]).filter(r=>['cutting','stitching','assembly','stf']
                     .some(s=>r[s]!==null&&r[s]!==undefined)).map(r=>r.eolr);
-    // ★★C-637（9-3）：一版都沒有的 Model 只畫一列且 `eolr === null` ——
-    //   ★雙擊仍要進得去（那正是 editor 建第一版的入口），∴ 這裡退回 60，
-    //   ★編輯頁上的 60/120 切換由【操作員自己選】（BT-16：版本由操作員存檔時選擇）。
-    const openE = hasE.length? hasE[0] : ((b.rows[0]&&b.rows[0].eolr)?b.rows[0].eolr:60);
-    b.rows.forEach((r,i)=>{
-      h+='<tr class="mrow'+(mine?' mine':'')+'" data-model="'+b.model_id+'"'+
-         ' data-key="'+esc(b.model_key)+'" data-eolr="'+(r.eolr==null?'':r.eolr)+'"'+
+    const openE = hasE.length? hasE[0] : ((b.rows&&b.rows[0]&&b.rows[0].eolr)?b.rows[0].eolr:60);
+    gp.rows.forEach((r,i)=>{
+      const nl = !r.locked;
+      h+='<tr class="mrow'+(mine?' mine':'')+(nl?' nolock':'')+'" data-model="'+r.model_id+'"'+
+         ' data-key="'+esc(r.model_key)+'" data-shoe="'+esc(r.shoe)+'" data-art="'+esc(r.art)+'" data-eolr="'+(r.eolr==null?'':r.eolr)+'"'+
+         ' data-locked="'+(r.locked?'1':'0')+'"'+
          ' data-open-eolr="'+openE+'" data-has-eolr="'+hasE.join(',')+'"'+
          ' data-mine="'+(mine?'1':'0')+'"'+
-         ' data-hids="'+esc((b.header_ids||[]).join(','))+'"'+
+         ' data-hids="'+esc((r.header_ids||[]).join(','))+'"'+
          (mine?'':' data-readonly="1" title="'+T('list.tip.readonly')+'"')+'>';
       if(i===0){
-        if(showMine) h+='<td class="mineflag" rowspan="'+b.rows.length+'">'+
+        const rs=' rowspan="'+gp.rows.length+'"';
+        h+=(showMine?'<td class="mineflag"'+rs+'>'+
            (mine?'<span class="tag-mine">'+T('list.tag.mine')+'</span>'
-                 :'<span class="tag-not">'+T('list.tag.not')+'</span>')+'</td>';
-        h+='<td class="shoe" rowspan="'+b.rows.length+'">'+esc(b.shoe)+'</td>'+
-           '<td class="mk" rowspan="'+b.rows.length+'">'+esc(b.model_key)+'</td>'+
-           '<td class="arts-cell" rowspan="'+b.rows.length+'">'+(b.arts.length?b.arts.map(esc).join('、'):'<span style="color:#aaa">'+T('list.noart')+'</span>')+'</td>';
+                 :'<span class="tag-not">'+T('list.tag.not')+'</span>')+'</td>':'')+
+           '<td class="season-cell"'+rs+'>'+fmtV('info','season',r.season)+'</td>'+
+           '<td class="shoe"'+rs+'>'+esc(r.shoe)+'</td>'+
+           '<td class="mk"'+rs+'>'+esc(r.model_key)+'</td>'+
+           '<td class="arts-cell"'+rs+'>'+(r.art?esc(r.art):'<span style="color:#aaa">'+T('list.noart')+'</span>')+'</td>'+
+           '<td class="labor-cell"'+rs+'>'+fmtV('info','labor_count',r.labor_count)+'</td>';
       }
-      // ★C-637：沒有任何版本時 EOLR 欄顯示「—」（★5-7：無值顯示「—」，絕不顯 0）
-      h+='<td>'+(r.eolr==null?'—':r.eolr)+'</td><td class="mp">'+fmtMP(r.cutting)+'</td>'+
-         '<td class="mp">'+fmtMP(r.stitching)+'</td><td class="mp">'+fmtMP(r.assembly)+'</td></tr>';
+      // ★C-637:沒有任何版本時 EOLR 欄顯示「—」(5-7:無值顯示「—」,絕不顯 0)
+      h+='<td class="eolr-cell">'+(r.eolr==null?'—':r.eolr)+'</td>'+
+         '<td class="effcsa-cell mp">'+fmtV('eff','csa',r.eff_csa)+'</td>'+
+         '<td class="effc2b-cell mp">'+fmtV('eff','c2b',r.eff_c2b)+'</td>'+
+         groupCells((g,k)=>{
+           if(g==='info') return fmtV('info',k,r[k]);
+           return fmtV(g,k,(r[g]||{})[k]);
+         })+'</tr>';
     });
   });
-  // 還沒有 Model 的鞋型（剛新增的）也要看得到，否則使用者不知道自己剛建了什麼
-  const NC = showMine? 8 : 7;
-  // ★④（Jim 2026-08-03 追加驗收）：**未指派 Model 的 ART 照原樣顯示，Model 欄空白**。
-  //   129 現場 588 個 ART 有 587 個未指派、199 個既有鞋型 —— 不畫出來的話它們在列表頁
-  //   整批消失（實測搜尋命中 0 列），員工會以為兩個月的資料沒了。
-  //   ★這一區**沒有 data-model**：F-007「只能按 Model 進編輯」，所以雙擊不進編輯頁，
-  //     也不出右鍵的 Model 動作 —— 要編輯得先由 manager 用「批次移轉 ART」歸到某個 Model。
+  // 還沒有 Model 的鞋型(剛新增的)也要看得到,否則使用者不知道自己剛建了什麼
+  const NC = showMine? 9 : 8;
   let nUn=0;
   UNASSIGNED.forEach(u=>{
     const hay=((u.shoe||'')+' '+(u.arts||[]).join(' ')).toLowerCase();
@@ -284,23 +423,75 @@ function render(){
     nUn++;
     h+='<tr class="mrow unassigned" data-header="'+u.header_id+'" data-eolr="'+u.eolr+'">'+
        (showMine?'<td class="mineflag"><span class="tag-not">'+T('list.tag.unassigned')+'</span></td>':'')+
+       '<td class="season-cell"></td>'+
        '<td class="shoe">'+esc(u.shoe)+'</td>'+
        '<td class="mk"></td>'+
        '<td class="arts-cell">'+(u.arts||[]).map(esc).join('、')+'</td>'+
-       '<td>'+u.eolr+'</td>'+
-       '<td class="mp"></td><td class="mp"></td><td class="mp"></td></tr>';
+       '<td class="labor-cell"></td>'+
+       '<td class="eolr-cell">'+u.eolr+'</td>'+
+       '<td class="effcsa-cell mp"></td><td class="effc2b-cell mp"></td>'+
+       groupCells(()=>'')+'</tr>';
   });
   PENDING_SHOES.forEach(s=>{
     if(shown.has(s)) return;
     if(q && s.toLowerCase().indexOf(q)<0) return;
     h+='<tr class="mrow" data-shoe="'+esc(s)+'">'+(showMine?'<td class="mineflag"></td>':'')+
-       '<td class="shoe">'+esc(s)+'</td>'+
-       '<td colspan="'+(NC-2)+'" style="color:#888">'+T('list.nomodel')+'</td></tr>';
+       '<td class="season-cell"></td><td class="shoe">'+esc(s)+'</td>'+
+       '<td colspan="'+(NC-(showMine?3:2))+'" style="color:#888">'+T('list.nomodel')+'</td></tr>';
   });
   if(!n && !nUn && !PENDING_SHOES.length) h+='<tr><td colspan="'+NC+'" style="color:#888" id="st-empty">'+
       T('list.empty')+(CAN_MANAGE()?T('list.empty.mgr'):T('list.empty.ed'))+'</td></tr>';
+  const wrap=document.querySelector('.wrap'); const st=wrap?wrap.scrollTop:0;
   $('grid').innerHTML=h+'</tbody>';
+  $('grid').setAttribute('data-tab',GTAB);
+  buildTabs();                         // 頁簽列在表頭裡(每次重畫表頭就重建)
+  if(wrap) wrap.scrollTop=st;          // 重畫(例如搜尋、重新載入)也不讓捲動位置跳回頂端
   bindRows();
+  applyFreeze();
+}
+
+// ★規格 1-4:左側固定區 9 欄凍結。left 一律現量(同 C-1299 的理由:欄寬由 table-layout 決定,寫死會錯位)。
+const FRZ=[['mine','td.mineflag'],['season','td.season-cell'],['shoe','td.shoe'],['model','td.mk'],['art','td.arts-cell'],
+           ['labor','td.labor-cell'],['eolr','td.eolr-cell'],['effcsa','td.effcsa-cell'],['effc2b','td.effc2b-cell']];
+function applyFreeze(){
+  const ths=Array.prototype.slice.call(document.querySelectorAll('#grid thead th'));
+  let acc=0, n=0;
+  FRZ.forEach(function(p){
+    const th=ths.filter(function(t){return t.getAttribute('data-col')===p[0];})[0];
+    if(!th) return;
+    const w=th.getBoundingClientRect().width;
+    th.style.left=acc+'px';
+    document.querySelectorAll('#grid '+p[1]).forEach(function(td){td.style.left=acc+'px';});
+    acc+=w; n++;
+  });
+  // 表頭那一列黏在【頁簽列的實際高度】下面(不寫死 34px:差 1px 就會在兩列之間露出底下捲動中的字)
+  const tr0=document.querySelector('#grid thead tr.tabrow');
+  if(tr0){ const th_=tr0.getBoundingClientRect().height; document.querySelectorAll('#grid thead tr.hdr th').forEach(function(t){ t.style.top=th_+'px'; }); }
+  // 頁簽左緣 = 第一個變動欄的左緣(固定區總寬);左右捲動時不動。
+  // ★視窗太窄、放不下整排頁簽時,往左讓到放得下為止(讓進【固定區上方那塊空白】,不蓋任何資料),不讓頁簽被切掉按不到。
+  const gt=document.getElementById('gtabs');
+  if(gt){ const wr=document.querySelector('.wrap'); const room=wr?wr.clientWidth:window.innerWidth;
+          const L=Math.max(0,Math.min(acc, room-gt.offsetWidth-8));
+          gt.style.left=L+'px';
+          gt.style.marginLeft=(L-acc)+'px'; }       // 讓出位置後,【自然位置】也在 L(不是捲了才跳過去)⇒ 捲動前後頁簽左緣不變
+  return n;   // ★量表要的:這一個角色實得凍住幾欄(4 或 3)
+}
+// ★★C-1299(規格 52-1):欄寬★會變(視窗縮放 / 資料重載 / 字體載入完)⇒
+//   ★`left` ★**要跟著重算**。★實得(`_c1299_probe_w.py`):只在 render 當下算一次,
+//   　視窗 1280 → 460 之後 `art` 的 left 還停在 485.016px(實得 x=374.8)
+//   　⇒ ★ART 那一欄★壓在 Model 那一欄上面。
+//   ★兩條路都接:`resize` 有些情況不叫(iframe 內層不變而欄寬重分配),
+//   　`ResizeObserver` 反過來也有;★`_frz` 旗標擋重入。
+let _frz = false;
+function reFreeze(){
+  if(_frz) return;
+  _frz = true;
+  try { applyFreeze(); } finally { _frz = false; }
+}
+window.addEventListener('resize', reFreeze);
+if(window.ResizeObserver){
+  const g = document.getElementById('grid');
+  if(g) new ResizeObserver(reFreeze).observe(g);
 }
 
 // ★母本鐵則：**只能按 model 進入編輯**，鞋名層與 ART 層都不行。
@@ -409,13 +600,19 @@ function openCtx(ev,tr){
     // if(mid) body+='<div class="sep"></div>'+
     //   item('ctx-lock',AtlasI18n.t('ctx.lock'),'ctxLock('+mid+')')+
     //   item('ctx-unlock',AtlasI18n.t('ctx.unlock'),'ctxUnlock('+mid+')');
-    if(mid && IS_LOCKER()) body+='<div class="sep"></div>'+
-      item('ctx-lock',AtlasI18n.t('ctx.lock'),'ctxLock('+mid+')')+
-      item('ctx-unlock',AtlasI18n.t('ctx.unlock'),'ctxUnlock('+mid+')');
+    // ★★C-1293(規格 `M1_IE\10_SPEC` **51-1**):★【設為鎖定版】/【解鎖】這兩顆★**拿掉**。
+    //   ★`51-1` 逐字【鎖定版只透過審核產生；不再有獨立的「設為鎖定版 / 解鎖」鈕(manager、admin 都拿掉)】。
+    //   ★依據 Jim 2026-10-05 逐字①【manager設定為鎖定版,不是透過審核?怎麼會出現在manager的帳號界面中?】。
+    //   ★★做法照本檔自己 `C-1033` 那一段的紀律:★原文不删,★逐字留著(前面加 //),★而**不得留成活碼**—— ★節點數 = 0。
+    // if(mid && IS_LOCKER()) body+='<div class="sep"></div>'+
+    // item('ctx-lock',AtlasI18n.t('ctx.lock'),'ctxLock('+mid+')')+
+    // item('ctx-unlock',AtlasI18n.t('ctx.unlock'),'ctxUnlock('+mid+')');
     if(mid) body+='<div class="sep"></div>'+
       item('ctx-delete',AtlasI18n.t('ctx.delete'),'ctxDelete('+mid+',\''+key.replace(/'/g,"\\'")+'\')','danger');
   }
-  if(!body) body=item('ctx-view',AtlasI18n.t('ctx.viewonly'),
+  if(!body) body=item('ctx-view',
+                      // ★10_SPEC 52-5 條 3:兩句分角色。editor(沒派給他)→「此型體未分派給你」;只有 viewer / agent 才顯示「唯讀帳號沒有可改的動作」
+                      AtlasI18n.t(ME.role==='data_entry' ? 'ctx.notassigned' : 'ctx.viewonly'),
                       'ctxView('+(mid||0)+','+(tr.dataset.eolr||60)+')');
   c.innerHTML=body;
   c.style.left=Math.min(ev.clientX,window.innerWidth-210)+'px';
@@ -572,7 +769,7 @@ async function newShoe(){
   msg(AtlasI18n.t(dup? 'msg.newshoe.dup' : 'msg.newshoe.ok', {s:s}), true);
   render();
 }
-function exportCap(){ window.open('/api/bianche/export','_blank'); }
+function exportCap(){ window.open('/api/ie/export/capacity','_blank'); }   // 2026-10-07:改走 IE 產能彙總表(四角色可匯、留記錄);編制表匯出仍在編制表頁(manager 以上)
 
 // ══ I-B1 §六 三語層 ═══════════════════════════════════════════════════════
 // ★與 `ie_model_edit.html` 走**同一份**語言表、同一顆切換器元件（D-42）。
@@ -581,13 +778,15 @@ function applyStaticText(){
   const set=(id,txt)=>{ const e=$(id); if(e) e.textContent=txt; };
   document.title = AtlasI18n.t('list.title');
   set('pg-title',    AtlasI18n.t('list.title'));
-  set('tab-ie',      AtlasI18n.t('list.tab.ie'));
-  set('tab-bz',      AtlasI18n.t('list.tab.bz'));
+  // ★★C-1299(規格 52-3):那兩顆已拿掉 ⇒ 這兩行 set() 一併拿掉。
+  //   語言表 `list.tab.ie` / `list.tab.bz` 兩個鍵★留著不刪(Jim 只說拿掉頁籤)。
   set('btn-new-shoe',AtlasI18n.t('list.newshoe'));
   set('btn-reload',  AtlasI18n.t('list.reload'));
   set('btn-export',  AtlasI18n.t('list.export'));
   set('btn-review-queue', AtlasI18n.t('list.reviewq'));   // ★★C-928(規格 8-4-8)
   set('btn-review-hist',  AtlasI18n.t('list.reviewhist'));  // ★★C-1031(規格 8-4-13)
+  set('btn-summary-import', AtlasI18n.t('imp.btn'));   // 2026-10-08 導入表入口字面走三語
+  set('btn-summary-log',    AtlasI18n.t('imp.btn.log'));
   set('grid-loading',AtlasI18n.t('st.loading'));
   const q=$('q'); if(q) q.placeholder=AtlasI18n.t('list.search');
   const lb=$('langbox');
@@ -598,10 +797,231 @@ function applyStaticText(){
 }
 // 切語言 → 靜態字重填 ＋ 表格重繪。**本頁沒有未存的輸入**（搜尋框由 render 自己讀），
 // ∴ 不需要編輯頁那套「先取樣後回填」。
-AtlasI18n.onChange(function(){ applyStaticText(); render(); });
+AtlasI18n.onChange(function(){ applyStaticText(); buildTabs(); render(); impRepaint(); });
+
+// ══ 更新鍵(規格 M1_IE\規格書修正單_20261005_更新鍵 + 20261009_工具列按鈕與更新鈕 條 7~13)══════════════
+//   只有 manager 看得到、按得到:別的角色【整塊節點都不建】(節點數 0,不是 display:none)。
+//   工具列上只留【一顆】按鈕,字固定「更新」,旁邊沒有任何說明文字;版本資訊走滑過提示(觸控長按)。
+//   三個狀態:綠色 · 可按(共享有新包)/ 灰色 · 真的 disabled(已是最新,或連不到更新路徑)/ 更新中 · 轉圈 · 按不動。
+//   結果(成功 / 失敗與錯誤編號)不寫在工具列,走既有的訊息區 #msg。
+let _upd = {busy:false, started:0, tip:''};
+function updTipEl(){
+  let t=document.getElementById('updtip');
+  if(!t){ t=document.createElement('div'); t.id='updtip'; t.style.whiteSpace='pre-line'; document.body.appendChild(t); }
+  return t;
+}
+function updTipShow(){
+  const w=document.getElementById('updwrap'); if(!w||!_upd.tip) return;
+  const t=updTipEl(); t.textContent=_upd.tip; t.style.display='block';
+  const r=w.getBoundingClientRect();
+  t.style.left=Math.max(8,Math.min(r.left, window.innerWidth-t.offsetWidth-8))+'px';
+  t.style.top=(r.bottom+6)+'px';
+}
+function updTipHide(){ const t=document.getElementById('updtip'); if(t) t.style.display='none'; }
+async function initUpdateKey(){
+  if(!ME || (ME.role!=='manager' && ME.role!=='admin')) return;
+  if(document.getElementById('updwrap')) { refreshUpdateKey(); return; }
+  const host = document.getElementById('btn-reload'); if(!host||!host.parentNode) return;
+  const w = document.createElement('span');
+  w.id='updwrap';
+  w.innerHTML = '<button class="btn" id="btn-update" disabled>更新</button>';
+  host.parentNode.appendChild(w);
+  document.getElementById('btn-update').onclick = applyUpdate;
+  // 滑過顯示;觸控沒有滑過 ⇒ 長按 0.5 秒顯示(disabled 的鈕收不到事件,所以掛在外層 span 上)
+  let lp=0;
+  w.addEventListener('mouseenter', updTipShow); w.addEventListener('mouseleave', updTipHide);
+  w.addEventListener('touchstart', ()=>{ lp=setTimeout(()=>{ updTipShow(); setTimeout(updTipHide,2500); },500); }, {passive:true});
+  w.addEventListener('touchend', ()=>clearTimeout(lp)); w.addEventListener('touchmove', ()=>clearTimeout(lp));
+  refreshUpdateKey();
+}
+function updPaint(state, label){
+  const b=document.getElementById('btn-update'); if(!b) return;
+  b.classList.toggle('go', state==='go');
+  b.classList.toggle('busy', state==='busy');
+  b.disabled = (state!=='go');
+  b.innerHTML = (state==='busy' ? '<span class="spin"></span>' : '') + (label || '更新');
+}
+async function refreshUpdateKey(){
+  try{
+    const s = await (await fetch('/api/update/status')).json();
+    if(!s.ok) return s;
+    const cur = (s.current==null ? '第 ? 批' : ('第 '+s.current+' 批'));
+    if(s.running || _upd.busy){
+      // 規格 20261009:畫面要看得到「現在做到哪一步」
+      const g=s.progress; const lab=(g&&g.step_label)?('更新:'+g.step_label):'更新中';
+      _upd.tip=(g&&g.step_label)?('更新中:'+g.step_label+'('+Math.round(g.elapsed_s)+' 秒)'):'更新中,請稍候';
+      if(s.poll_timeout_s) _upd.limit=s.poll_timeout_s;
+      updPaint('busy', lab);
+    }
+    else if(s.field_lock && ME.role!=='admin'){ _upd.tip='更新由 Jim 執行\n請聯絡 Jim'; updPaint('gray'); }
+    else if(!s.reachable){      // 規格 條 11:連不到(或認證被拒)⇒ 灰色按不動,提示「連不到更新路徑」,不得是綠色
+      _upd.tip='連不到更新路徑'+(s.reach_code==='E-UPD-02'?'\n(認證被拒 E-UPD-02)':'\n(E-UPD-01)');
+      updPaint('gray');
+    }
+    else if(s.available){ _upd.tip='目前版本:'+cur+'\n有新版:第 '+s.available.batch+' 批'; updPaint('go'); }
+    else { _upd.tip='目前版本:'+cur+'\n已是最新'; updPaint('gray'); }
+    return s;
+  }catch(e){ return null; }
+}
+function updFailText(L){
+  return '更新失敗('+(L.code||'E-UPD-99')+'):'+(L.reason||'更新沒有完成')+',仍是第 '+(L.from==null?'?':L.from)+' 批,資料未動';
+}
+async function applyUpdate(){
+  if(_upd.busy) return;
+  const s = await refreshUpdateKey(); if(!s||!s.available||!s.reachable) return;
+  const yes = await AtlasDialog.confirm({title:'更新',
+      message:'要更新到第 '+s.available.batch+' 批嗎?系統會先自動備份資料庫,更新失敗會自動退回,資料不會動。更新約 1~2 分鐘,期間畫面會暫時連不上。',
+      okText:'更新', cancelText:'取消'});
+  if(!yes) return;
+  _upd.busy = true; _upd.started = Date.now()/1000;
+  updPaint('busy'); _upd.tip='更新中,請稍候';
+  try{
+    const r = await (await fetch('/api/update/apply',{method:'POST'})).json();
+    if(!r.ok){ _upd.busy=false; msg('更新沒有開始'+(r.code?'('+r.code+')':'')+':'+(r.error||''), false); refreshUpdateKey(); return; }
+  }catch(e){ /* 站在重啟,連不上是正常的,往下輪詢 */ }
+  const t = setInterval(async ()=>{
+    // 輪詢總逾時(來自設定檔 total_s+30,預設 930 秒;不是無止境):時間到還沒結果 ⇒ 明確說失敗,不再轉圈
+    if(Date.now()/1000 - _upd.started > (_upd.limit||930)){
+      clearInterval(t); _upd.busy=false;
+      msg('更新沒有完成(E-UPD-30):超過時限仍沒有結果,請通知管理者', false);
+      refreshUpdateKey(); return;
+    }
+    const s2 = await refreshUpdateKey();
+    if(!s2 || s2.running) return;
+    const L = s2.latest;
+    if(!L || !(L.ts > _upd.started-5)) return;
+    clearInterval(t); _upd.busy=false;
+    if(L.ok){
+      // 成功:程式檔已換,本頁還是舊的 ⇒ 把結果存起來、重載一次,新頁一開就在訊息區顯示(Jim 10-07 裁:要帶「本批要驗:…」)
+      const txt='已更新到第 '+L.batch+' 批'+(L.scope?'。本批要驗:'+L.scope:'');
+      try{ sessionStorage.setItem('updmsg', JSON.stringify({t:txt, ok:true})); }catch(e){}
+      msg(txt, true);
+      setTimeout(()=>location.reload(), 1500);
+    }else{
+      msg(updFailText(L), false);
+      refreshUpdateKey();
+    }
+  }, 3000);
+}
+try{ const m=JSON.parse(sessionStorage.getItem('updmsg')||'null'); if(m){ sessionStorage.removeItem('updmsg'); window.addEventListener('load',()=>msg(m.t,m.ok)); } }catch(e){}
+// 系統自己去看有沒有新版(manager 不必按「檢查更新」):每 60 秒一次
+setInterval(()=>{ if(!_upd.busy && document.getElementById('updwrap')) refreshUpdateKey(); }, 60000);
+
+// ══ 導入表(規格第六節 + 10-08b 第四節 18、19):manager / admin 才有入口;editor / viewer 整塊節點都不建(節點數 0)══════
+//   流程:選檔(或先「下載空白範本」照填)→ 上傳預覽(★這一步不寫任何資料)→ 看對上幾列/未對上哪幾列/哪些格舊值→新值 →
+//   選「整批覆蓋」或「整批跳過」→ 才寫入;寫入前先自動備份整庫,任何一步失敗全部不寫。
+//   畫面字面全部走三語表(imp.* 那一批鍵);後端回的 why_key / error_key 也對到同一批鍵,切語言時畫面跟著重畫。
+const IMP_COLS='Model、ART、季度、材料類、Category、顏色、中碼數、大底碼、編制人數_CS、編制人數_Assembly、編制人數_Stockfitting、Labor count';   // 欄名是規格固定字面(各語言都不翻)
+let _imp=null, _impView={mode:'', data:null};
+const IT=(k,a)=>esc(AtlasI18n.t(k,a));
+const imsg=j=>j && j.error_key ? AtlasI18n.t(j.error_key, j.error_args||{}) : ((j&&j.error)||'');
+function impClose(){ const m=document.getElementById('imp-modal'); if(m) m.remove(); _imp=null; _impView={mode:'',data:null}; }
+function impShell(titleKey, bodyHtml){
+  const old=document.getElementById('imp-modal'); if(old) old.remove();
+  const m=document.createElement('div'); m.id='imp-modal';
+  m.innerHTML='<div class="imp-box"><div class="imp-hd"><b>'+IT(titleKey)+'</b><button type="button" class="btn" id="imp-x">'+IT('imp.close')+'</button></div><div class="imp-bd" id="imp-bd">'+bodyHtml+'</div></div>';
+  document.body.appendChild(m);
+  document.getElementById('imp-x').onclick=impClose;
+  return m;
+}
+function impRepaint(){      // 切語言:同一個畫面狀態重畫一次
+  if(!document.getElementById('imp-modal')) return;
+  const v=_impView;
+  if(v.mode==='intro') openImport(); else if(v.mode==='preview') impShowPreview(v.data); else if(v.mode==='done') impShowDone(v.data);
+  else if(v.mode==='log') impShowLog(v.data);
+}
+function openImport(){
+  _impView={mode:'intro',data:null};
+  impShell('imp.title',
+    '<p>'+IT('imp.intro1')+'</p><p class="imp-cols">'+esc(IMP_COLS)+'</p><p>'+IT('imp.intro2')+'</p>'+
+    '<p><button type="button" class="btn" id="imp-tpl">'+IT('imp.template')+'</button></p>'+
+    '<p><input type="file" id="imp-file" accept=".xlsx"> <button type="button" class="btn g" id="imp-go">'+IT('imp.go')+'</button></p><div id="imp-out"></div>');
+  document.getElementById('imp-go').onclick=impPreview;
+  document.getElementById('imp-tpl').onclick=()=>{ location.href='/api/summary/import/template'; };      // 下載只有第一列欄名的空白 .xlsx
+}
+async function impPreview(){
+  const f=document.getElementById('imp-file').files[0], out=document.getElementById('imp-out');
+  if(!f){ out.innerHTML='<p class="imp-err">'+IT('imp.choosefirst')+'</p>'; return; }
+  out.innerHTML='<p>'+IT('imp.reading')+'</p>';
+  const fd=new FormData(); fd.append('file',f);
+  let j;
+  try{
+    const r=await fetch('/api/summary/import/preview',{method:'POST',body:fd,credentials:'same-origin'});
+    j=await r.json().catch(()=>({ok:false,error:'HTTP '+r.status}));
+  }catch(e){ j={ok:false,error:e.message}; }
+  if(!j.ok){ out.innerHTML='<p class="imp-err">'+esc(imsg(j)||AtlasI18n.t('imp.err.generic'))+'</p>'; return; }
+  _imp=j;
+  impShowPreview(j);
+}
+function impShowPreview(j){
+  _impView={mode:'preview',data:j}; _imp=j;
+  const s=j.summary;
+  let h='<p class="imp-sum">'+IT('imp.sum',{f:j.filename,t:s.total_rows,m:s.matched_rows,u:s.unmatched_rows,c:s.changed_cells,o:s.overwrite_cells,n:s.new_cells})+'</p>';
+  if(j.missing_cols&&j.missing_cols.length) h+='<p class="imp-warn">'+IT('imp.missingcols',{c:j.missing_cols.join(', ')})+'</p>';
+  if(j.ignored_cols&&j.ignored_cols.length) h+='<p class="imp-warn">'+IT('imp.ignoredcols',{c:j.ignored_cols.join(', ')})+'</p>';
+  if(s.duplicate_rows) h+='<p class="imp-warn">'+IT('imp.dups',{n:s.duplicate_rows})+'</p>';
+  if(j.bad&&j.bad.length) h+='<p class="imp-warn">'+IT('imp.bad',{n:s.bad_cells,list:j.bad.slice(0,8).map(b=>AtlasI18n.t('imp.bad.item',{row:b.row,col:b.col,value:b.value})).join('; ')+(j.bad.length>8?' …':'')})+'</p>';
+  if(j.unmatched.length){
+    h+='<p><b>'+IT('imp.unm.title')+'</b></p><table class="imp-t"><tr><th>'+IT('imp.th.row')+'</th><th>Model</th><th>ART</th><th>'+IT('imp.th.why')+'</th></tr>'+
+       j.unmatched.map(u=>'<tr><td>'+u.row+'</td><td>'+esc(u.model)+'</td><td>'+esc(u.art)+'</td><td>'+esc(u.why_key?AtlasI18n.t(u.why_key):u.why)+'</td></tr>').join('')+'</table>';
+  }
+  if(j.changes.length){
+    h+='<p><b>'+IT('imp.chg.title')+'</b>'+(j.changes_total>j.changes.length?IT('imp.chg.partial',{a:j.changes.length,b:j.changes_total}):'')+'</p><table class="imp-t"><tr><th>Model</th><th>ART</th><th>'+IT('imp.th.field')+'</th><th>'+IT('imp.th.oldnew')+'</th></tr>'+
+       j.changes.map(c=>'<tr><td>'+esc(c.model)+'</td><td>'+esc(c.art)+'</td><td>'+esc(c.label)+'</td><td>'+(c.had_old?esc(c.old):'—')+' → <b>'+esc(c.new)+'</b></td></tr>').join('')+'</table>';
+  }
+  if(s.matched_rows&&s.changed_cells){
+    h+='<p class="imp-act">'+IT('imp.act.title')+'</p>'+
+       '<p><button type="button" class="btn g" id="imp-ow">'+IT('imp.ow')+'</button> <button type="button" class="btn" id="imp-sk">'+IT('imp.sk')+'</button> <button type="button" class="btn" id="imp-cancel">'+IT('imp.cancel')+'</button></p>';
+  }else{
+    h+='<p class="imp-warn">'+IT('imp.nochange')+'</p>';
+  }
+  const bd=document.getElementById('imp-bd');
+  bd.innerHTML='<p><button type="button" class="btn" id="imp-tpl">'+IT('imp.template')+'</button></p><div id="imp-out">'+h+'</div>';
+  document.getElementById('imp-tpl').onclick=()=>{ location.href='/api/summary/import/template'; };
+  const ow=document.getElementById('imp-ow'), sk=document.getElementById('imp-sk'), cn=document.getElementById('imp-cancel');
+  if(ow) ow.onclick=()=>impCommit('overwrite'); if(sk) sk.onclick=()=>impCommit('skip'); if(cn) cn.onclick=impClose;
+}
+async function impCommit(mode){
+  if(!_imp) return;
+  const out=document.getElementById('imp-out');
+  out.insertAdjacentHTML('afterbegin','<p>'+IT('imp.committing')+'</p>');
+  let j;
+  try{
+    const r=await fetch('/api/summary/import/commit',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:_imp.token,mode:mode})});
+    j=await r.json().catch(()=>({ok:false,error:'HTTP '+r.status}));
+  }catch(e){ j={ok:false,error:e.message}; }
+  if(!j.ok){ out.innerHTML='<p class="imp-err">'+esc(imsg(j)||AtlasI18n.t('imp.err.generic'))+'</p>'; return; }
+  _imp=null;
+  impShowDone(j);
+  loadAll();
+}
+function impShowDone(j){
+  _impView={mode:'done',data:j};
+  document.getElementById('imp-bd').innerHTML='<div id="imp-out"><p class="imp-ok">'+IT('imp.done',{m:j.matched_rows,u:j.unmatched_rows,c:j.changed_cells,b:j.backup||''})+(j.skipped_cells?IT('imp.done.skipped',{s:j.skipped_cells}):'')+' '+IT('imp.done.log')+'</p></div>';
+}
+async function openImportLog(){
+  _impView={mode:'log',data:null};
+  impShell('imp.log.title','<p>'+IT('imp.loading')+'</p>');
+  let j; try{ j=await api('/api/summary/import/log'); }catch(e){ document.getElementById('imp-bd').innerHTML='<p class="imp-err">'+esc(e.message)+'</p>'; return; }
+  impShowLog(j);
+}
+function impShowLog(j){
+  _impView={mode:'log',data:j};
+  const L=j.log||[];
+  let h=L.length?'':'<p>'+IT('imp.log.none')+'</p>';
+  L.forEach(r=>{
+    h+='<details class="imp-lg"><summary>'+IT('imp.log.sum',{at:r.at,who:r.actor,role:r.actor_role,file:r.filename,m:r.matched_rows,u:r.unmatched_rows,c:r.changed_cells,mode:AtlasI18n.t(r.mode==='overwrite'?'imp.log.mode.ow':'imp.log.mode.sk')})+'</summary>'+
+       (r.changes.length?'<table class="imp-t"><tr><th>Model</th><th>ART</th><th>'+IT('imp.th.field')+'</th><th>'+IT('imp.th.oldnew')+'</th></tr>'+r.changes.map(c=>'<tr><td>'+esc(c.model)+'</td><td>'+esc(c.art)+'</td><td>'+esc(c.label)+'</td><td>'+(c.had_old?esc(c.old):'—')+' → <b>'+esc(c.new)+'</b></td></tr>').join('')+'</table>':'<p>'+IT('imp.log.nochg')+'</p>')+
+       (r.unmatched.length?'<p>'+IT('imp.log.unm',{list:r.unmatched.map(u=>u.model+' / '+u.art).join(', ')})+'</p>':'')+'</details>';
+  });
+  impShell('imp.log.title',h);
+}
 
 applyStaticText();
+buildTabs();
 loadAll();
 </script>
+<!-- 表格對齊基準 20261009:對齊只在 atlas_table.js 定義(class 套用),本頁不另寫 -->
+<script src="/atlas_table.js?v=20261009-1"></script>
 </body>
 </html>

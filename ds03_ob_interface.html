@@ -391,7 +391,7 @@ td.grand-dept{color:#0d1a44;font-weight:800}
     </div>
     <div class="modal-body">
       <input class="modal-search" id="rec-search" type="text" placeholder="Filter by ART or Model name..." oninput="filterRecords()">
-      <div id="rec-browser-list"><div class="modal-empty">Loading...</div></div>
+      <div id="rec-browser-list"><div class="modal-empty" data-c6="7" data-c7="5-10-5">Loading...</div></div>
     </div>
   </div>
 </div>
@@ -1038,7 +1038,7 @@ let allRecords = [];
 async function showRecordBrowser() {
   document.getElementById('modal-records').style.display = 'flex';
   document.getElementById('rec-search').value = '';
-  document.getElementById('rec-browser-list').innerHTML = '<div class="modal-empty">Loading...</div>';
+  document.getElementById('rec-browser-list').innerHTML = '<div class="modal-empty" data-c6="7" data-c7="5-10-5">Loading...</div>';
   try {
     const res = await fetch('/api/ds03/list');
     const data = await res.json();
@@ -1167,12 +1167,22 @@ async function checkVersionStatus(){
     const d = await r.json();
     if(!d.ok) return;
     btn.style.display = 'inline-block';
-    if(d.up_to_date){
+    // ★2026-10-09:只有「共享路徑真的有比目前新的包」才顯示有新版本;連不到更新路徑 ⇒ 反灰(disabled)並說明;
+    //   無法判斷(欄位缺、後端沒給)⇒ 把鈕藏起來。★不得再有「無法判斷就顯示有新版本」。
+    if(d.reachable===false){
+      btn.textContent = '連不到更新路徑';
+      btn.style.background = '#aaa';
+      btn.disabled = true;
+    } else if(d.can_update===true){
+      btn.disabled = false;
+      btn.textContent = '有新版本，點擊更新';
+      btn.style.background = '#f97316';
+    } else if(d.up_to_date===true){
+      btn.disabled = true;
       btn.textContent = '已是最新';
       btn.style.background = '#aaa';
     } else {
-      btn.textContent = '有新版本，點擊更新';
-      btn.style.background = '#f97316';
+      btn.style.display = 'none';
     }
   }catch{}
 }
