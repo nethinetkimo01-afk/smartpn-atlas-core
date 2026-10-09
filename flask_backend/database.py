@@ -7735,6 +7735,10 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                         else 'formula_allowance' if (seg, z) in excel_zone_keys()
                         else 'manual' if seg == 'cutting'
                         else 'formula_allowance'),
+                    # ★2026-10-09 夜間工單 1-2:這一分區的【正常時間】在規格是手填還是公式(依據 10_SPEC_欄位.csv「性質」欄,
+                    #   = Excel 四頁籤;D-25:公式欄灰底鎖死)。給畫面判斷「該不該鎖」,不在版面硬編分區名(同 :173 原則)。
+                    #   不在 Excel 上的舊名分區回 None ⇒ 畫面維持原行為。
+                    'normal_time_nature': (_XLS.excel_col_nature(seg, z, 'normal_time') if ie_excel_ok() and (seg, z) in _XLS.EXCEL_ZONE_COLS else None),
                     'zone_theory': z_theory,       # ★C-951/42-2:輸出不取位
                     # ★F-047：分區 IE 秒／雙（各道標時＋post 欄群標時）——編製表倒推的輸入口徑。
                     #   zone_theory ＝ zone_ie_sec ÷ (3600÷EOLR)，兩者同源，畫面兩格都要對得上。

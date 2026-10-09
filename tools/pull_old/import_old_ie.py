@@ -98,6 +98,12 @@ def cell(h, sg, e):
     return [x for z in c['zones'] if z['zone'] != '_summary' for x in z['rows']]
 
 
+def is_yinghui_blank(sg, x):
+    nt = x.get('normal_time')
+    return (sg == 'cutting' and x.get('zone') == 'YINGHUI' and nt in (None, '')
+            and x.get('standard_time') not in (None, ''))
+
+
 def nrows(h):
     return sum(len(cell(h, sg, imp[h]['eolr'])) for sg in SEGS)
 
@@ -122,6 +128,8 @@ try:
     leg_cols = {r[1] for r in conn.execute('PRAGMA table_info(ie_process)')} & set(d.IE_IMPORT_COLS)
     model_id, n_art, n_hdr, n_leg = {}, 0, 0, 0
     leg_rows = {}                                   # h -> [(legacy_id, old_row_id, seg, row)]
+    yh_blank = {}                                   # h -> 被留空的 YINGHUI 標時格數
+    yh_post_rows = {}                               # h -> 被留空後段標時的 YINGHUI 列數(Model 本體)
     for nm, hs in by_name.items():
         key = nm
         if conn.execute('SELECT 1 FROM model WHERE model_key=?', (key,)).fetchone():
@@ -161,6 +169,11 @@ try:
                 sid = conn.execute('INSERT INTO ie_stage(header_id, stage_name, is_approved) VALUES (?,?,0)', (hn, IMPORT_STAGE)).lastrowid
             for x in rows:
                 dd = {k: val for k, val in x.items() if k in leg_cols and k != 'id'}
+                # ★規格 20261009_60_120取版與標時處置 三:裁斷段 YINGHUI 區的標時在舊系統是 Excel 用機台參數算好的,新系統沒有那些參數 ⇒
+                #   沒有正常時間的列,標時【算不出來 ⇒ 留空】:不補 0、不沿用舊值、不推算(有正常時間的列照常匯入)
+                if is_yinghui_blank(sg, x):
+                    dd['standard_time'] = None
+                    yh_blank[h] = yh_blank.get(h, 0) + 1
                 dd.update({'header_id': hn, 'art': art0, 'segment': sg, 'stage_id': sid})
                 for k in list(dd):
                     if isinstance(dd[k], (dict, list)):
@@ -176,7 +189,9 @@ try:
     plan, n_model_rows, n_grp, n_hc, n_act2, dropped = [], 0, 0, 0, 0, []
     for nm, hs in by_name.items():
         mid = model_id[nm]
-        cand = sorted(hs, key=lambda h: (-len(leg_rows[h]), -imp[h]['eolr'], h))
+        # ★規格 20261009_60_120取版與標時處置 二:一律取 120 那一版當本尊(Jim 16:14),不取列數最多的、不合併兩邊;
+        #   只有 60 沒有 120 ⇒ 用 60。同一個 EOLR 內有好幾個 header(舊系統重複建過)⇒ 取工序列數最多的、再取編號小的。
+        cand = sorted(hs, key=lambda h: (0 if imp[h]['eolr'] == 120 else 1, -len(leg_rows[h]), h))
         ch = cand[0]
         for o in cand[1:]:
             if leg_rows[o]:
@@ -188,6 +203,14 @@ try:
         mat = d.materialize_model_ie_from_art(conn, mid, OFF + ch, art0, user='migration')
         # 導入版(規格 四):版本來源標「舊系統導入」,草稿,不核准、不鎖定
         conn.execute("UPDATE model_ie_stage SET stage_name=?, created_by=?, is_approved=0 WHERE model_id=?", (IMPORT_STAGE, IMPORT_STAGE, mid))
+        # ★YINGHUI 區的後段標時(post_*_std):新系統這一區(雷射機型)的畫面沒有後段欄、也算不出來,但區合計會吃進這些值 ⇒
+        #   「各列相加 ≠ 區合計」(實測 37 個鞋型 152 格)。依 Jim 16:14「算不出來的留空」同一條:Model 工序本體這一區的後段標時留空,
+        #   舊結構表與原始檔原樣保留(日後機台參數補進來、這一區算得出來時再補匯)。
+        _yh = conn.execute("UPDATE model_ie_process SET post_marking_std=NULL, post_skiving_std=NULL, post_attach_std=NULL, post_edge_std=NULL, "
+                           "post_heat_std=NULL, post_polish_std=NULL WHERE model_id=? AND segment='cutting' AND zone='YINGHUI' AND "
+                           "(post_marking_std IS NOT NULL OR post_skiving_std IS NOT NULL OR post_attach_std IS NOT NULL OR post_edge_std IS NOT NULL "
+                           "OR post_heat_std IS NOT NULL OR post_polish_std IS NOT NULL)", (mid,)).rowcount
+        yh_post_rows[ch] = _yh
         if mat.get('imported', 0) != len(leg_rows[ch]):
             raise RuntimeError('橋導入列數不符:%s 舊 %d 新 %s' % (nm, len(leg_rows[ch]), mat))
         n_model_rows += mat['imported']
@@ -222,6 +245,7 @@ try:
                             g['seqs'].append(nid[1])
                         g['hc'][ev] = gi.get('headcount')
         sid_m = conn.execute('SELECT id FROM model_ie_stage WHERE model_id=? ORDER BY id LIMIT 1', (mid,)).fetchone()[0]
+        grp_ids = {}
         for (sg, zn, gid), g in groups.items():
             seqs = sorted(g['seqs'])
             if len(seqs) < 2:
@@ -229,12 +253,71 @@ try:
             conn.execute('INSERT INTO model_ie_process_group(model_id, stage_id, segment, zone, seqs, note, created_by) VALUES (?,?,?,?,?,?,?)',
                          (mid, sid_m, sg, zn, json.dumps(seqs), g['note'], 'migration'))
             ngid = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+            grp_ids[(sg, zn, tuple(seqs))] = ngid
             n_grp += 1
             for ev, hcv in g['hc'].items():
                 if hcv is not None:
                     conn.execute("INSERT INTO model_ie_group_headcount(group_id, eolr, headcount, updated_by, updated_at) VALUES (?,?,?,?,datetime('now'))",
                                  (ngid, ev, hcv, 'migration')); n_hc += 1
-        plan.append({'model': nm, 'chosen': ch, 'rows': mat['imported'], 'reseq': mat.get('reseq')})
+        # 本尊以外、EOLR 不同的 header(例如本尊 120、另有 60):它的【人數】照樣存(分 EOLR 各存一份,規則不變)。
+        #   工序列是兩套不同的,只有「分區+序號+工序名」一模一樣、且兩邊各只有一列的才對得上;對不上的人數不匯(逐一計數,不自行推算)。
+        ksrc = collections.defaultdict(list)
+        for (lid, oid, sg, x) in order:
+            ksrc[(sg, x.get('zone'), x.get('seq'), (x.get('process_name') or '').strip())].append(idmap[oid])
+        info_o = []
+        for o in cand[1:]:
+            e_o = imp[o]['eolr']
+            if e_o == e_own or not leg_rows[o]:
+                continue
+            ko = collections.defaultdict(list)
+            for (lid, oid, sg, x) in leg_rows[o]:
+                ko[(sg, x.get('zone'), x.get('seq'), (x.get('process_name') or '').strip())].append(x)
+            matched = unmatched = act_ok = act_lost = 0
+            go = {}
+            for k, xs in ko.items():
+                tgt = ksrc.get(k)
+                for x in xs:
+                    ok_ = bool(tgt) and len(tgt) == 1 and len(xs) == 1
+                    if ok_:
+                        matched += 1
+                    else:
+                        unmatched += 1
+                    if x.get('actual_operators') is not None:
+                        if ok_:
+                            d.row_actual_set(conn, tgt[0][0], e_o, x['actual_operators'], 'migration'); act_ok += 1; n_act2 += 1
+                        else:
+                            act_lost += 1
+                    gi = x.get('group_info')
+                    if isinstance(gi, str):
+                        try: gi = json.loads(gi)
+                        except Exception: gi = None
+                    if isinstance(gi, dict) and gi.get('group_id') is not None:
+                        gg = go.setdefault((k[0], k[1], gi['group_id']), {'seqs': [], 'hc': gi.get('headcount'), 'note': gi.get('note') or '', 'all': True})
+                        if ok_:
+                            gg['seqs'].append(tgt[0][1])
+                        else:
+                            gg['all'] = False
+            g_ok = g_lost = 0
+            for (sg, zn, gid), gg in go.items():
+                sq = tuple(sorted(set(gg['seqs'])))
+                if not gg['all'] or len(sq) < 2 or gg['hc'] is None:
+                    g_lost += 1; continue
+                ngid = grp_ids.get((sg, zn, sq))
+                if ngid is None:
+                    conn.execute('INSERT INTO model_ie_process_group(model_id, stage_id, segment, zone, seqs, note, created_by) VALUES (?,?,?,?,?,?,?)',
+                                 (mid, sid_m, sg, zn, json.dumps(list(sq)), gg['note'], 'migration'))
+                    ngid = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+                    grp_ids[(sg, zn, sq)] = ngid; n_grp += 1
+                conn.execute("INSERT OR REPLACE INTO model_ie_group_headcount(group_id, eolr, headcount, updated_by, updated_at) VALUES (?,?,?,?,datetime('now'))",
+                             (ngid, e_o, gg['hc'], 'migration')); n_hc += 1; g_ok += 1
+            info_o.append({'header': o, 'eolr': e_o, 'rows': len(leg_rows[o]), 'rows_matched': matched, 'rows_extra_not_imported': unmatched,
+                           'actual_mapped': act_ok, 'actual_not_mapped': act_lost, 'groups_mapped': g_ok, 'groups_not_mapped': g_lost})
+        plan.append({'model': nm, 'chosen': ch, 'chosen_eolr': e_own, 'rows': mat['imported'], 'reseq': mat.get('reseq'), 'other_eolr': info_o})
+    REPORT['yinghui_post_std_blanked_rows'] = sum(yh_post_rows.values())
+    REPORT['yinghui_post_std_blanked_by_header'] = yh_post_rows
+    REPORT['yinghui_blank_cells_by_header'] = yh_blank
+    REPORT['yinghui_blank_cells_total'] = sum(yh_blank.values())
+    REPORT['yinghui_blank_cells_in_model_body'] = sum(v for h, v in yh_blank.items() if h in {p_['chosen'] for p_ in plan})
     REPORT.update({'model_process_rows': n_model_rows, 'groups': n_grp, 'group_headcounts': n_hc, 'actual_other_eolr': n_act2,
                    'dropped_row_sets': dropped, 'plan': plan})
     # 2.6 結構自檢(任一不過 ⇒ 例外 ⇒ 整批回滾)

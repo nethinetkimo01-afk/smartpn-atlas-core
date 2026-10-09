@@ -33,6 +33,7 @@ res = {'a_rows': {}, 'mismatch_cells': [], 'mismatch_rows': []}
 src_total = leg_total = mod_total = 0
 miss_leg, miss_mod = [], []
 cells_checked = cells_bad = 0
+yh_cells = {'legacy': 0, 'model': 0, 'post_std_model': 0}
 chosen = {p['model']: p['chosen'] for p in plan['plan']}
 recs = {r['id']: r for r in L(RAW, 'ie_list.json')['records']}
 imported_hdrs = []
@@ -55,6 +56,12 @@ def norm(col, v):
         nv, chg, bad = d._import_num(v)
         return nv
     return None if v == '' else v
+
+
+def yh_blank(sg, x):
+    """規格 20261009_60_120取版與標時處置:裁斷段 YINGHUI 區沒有正常時間的列,標時算不出來 ⇒ 匯入時留空(預期值 = 空)。"""
+    return (sg == 'cutting' and x.get('zone') == 'YINGHUI' and x.get('normal_time') in (None, '')
+            and x.get('standard_time') not in (None, ''))
 
 
 def eq(x, y):
@@ -87,7 +94,10 @@ for h in imported_hdrs:
             if c not in leg_cols or c not in x:
                 continue
             cells_checked += 1
-            if not eq(norm(c, x.get(c)), norm(c, row[c])):
+            exp = None if (c == 'standard_time' and yh_blank(sg, x)) else x.get(c)
+            if c == 'standard_time' and yh_blank(sg, x):
+                yh_cells['legacy'] += 1
+            if not eq(norm(c, exp), norm(c, row[c])):
                 cells_bad += 1
                 if len(res['mismatch_cells']) < 20:
                     res['mismatch_cells'].append(('legacy', h, sg, zn, x.get('seq'), c, x.get(c), row[c]))
@@ -112,12 +122,22 @@ for h in imported_hdrs:
                     ra = conn.execute('SELECT actual_operators FROM model_ie_row_actual WHERE row_id=? AND eolr=?', (row['id'], e)).fetchone()
                     v = ra[0] if ra else None
                 cells_checked += 1
-                if not eq(norm(c, x.get(c)), norm(c, v)):
+                exp = None if (c == 'standard_time' and yh_blank(sg, x)) else x.get(c)
+                if sg == 'cutting' and zn == 'YINGHUI' and c.startswith('post_') and c.endswith('_std'):
+                    if x.get(c) not in (None, ''):
+                        yh_cells['post_std_model'] += 1
+                    exp = None                       # Model 本體這一區的後段標時留空(舊結構表與原始檔保留)
+                if c == 'standard_time' and yh_blank(sg, x):
+                    yh_cells['model'] += 1
+                    if v is not None:
+                        res.setdefault('yinghui_not_blank', []).append((h, x.get('seq')))
+                if not eq(norm(c, exp), norm(c, v)):
                     cells_bad += 1
                     if len(res['mismatch_cells']) < 20:
                         res['mismatch_cells'].append(('model', h, sg, zn, x.get('seq'), c, x.get(c), v))
             if x.get('seq') != row['seq']:
                 res.setdefault('seq_changed', []).append((h, sg, zn, x.get('seq'), row['seq']))
+res['yinghui_blank_cells'] = yh_cells
 res.update({'headers_checked': len(imported_hdrs), 'src_rows_total': src_total, 'legacy_rows_total': leg_total, 'model_rows_total': mod_total,
             'legacy_count_mismatch_headers': miss_leg, 'model_count_mismatch_headers': miss_mod,
             'cells_checked': cells_checked, 'cells_bad': cells_bad})

@@ -1316,6 +1316,7 @@ function colCls(c){
   if(NAME_COLS.includes(c)) return 'flex';
   return '';
 }
+const NT_FORMULA = new Set();      // 正常時間在規格是「公式」的分區名(由後端 zone.normal_time_nature 填)
 function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
   const s=r.seq;
   // ★★03 部 A4：「插」＝在**這一列下方**插入、「×」＝刪這一道，兩顆都住在序號欄裡
@@ -1372,7 +1373,8 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
     //   ★修法照本檔 :173 的原則「判準由後端給、不由版面硬編」：
     //     ★`stdSrc` ＝ 後端給的**分區級** `std_source`，★它在新列上一樣有值。
     const _ntDer = (r.normal_time_calc !== null && r.normal_time_calc !== undefined)
-                   || ['formula_cut','formula_machine'].includes(stdSrc);
+                   || ['formula_cut','formula_machine'].includes(stdSrc)
+                   || NT_FORMULA.has(z);      // ★夜間工單 1-2:規格上這一區的正常時間是公式(例:電腦針車)⇒ 一律灰底鎖死,不因缺輸入項就變黃底可打字
     if(c==='normal_time' && _ntDer)
       m={k:'der',w:m.w};
     // ★F-073：`k:'val'`（取值欄）分支整段移除 —— IE 表側已無取值欄。
@@ -1790,6 +1792,7 @@ function zoneTable(z){
     sq.forEach((q,i)=>{ gmap[q]={id:g.id, size:sq.length, pos:i, headcount:g.headcount}; });
   });
   const rows = orderRowsByGroup(z.rows, gmap);
+  if(z.normal_time_nature==='公式') NT_FORMULA.add(z.zone); else NT_FORMULA.delete(z.zone);
   rows.forEach(r=>{ h+=rowHtml(z.zone,r,cols,posts,z.std_source,false,gmap[r.seq]); });
   // ★seq 避開畫面上已畫出的列（撞號會讓後存的蓋掉前存的——實得母本 10 變 6）
   // ★F-026-3：常駐一行空白新增列，淡色 placeholder 提示；**不另設「新增」按鈕**
