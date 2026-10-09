@@ -623,7 +623,10 @@ def _static_gate():
     ext = os.path.splitext(name)[1].lower()
     if ext not in _STATIC_EXT_OK:
         return ('Not Found', 404)
-    if ext == '.html' and name not in _STATIC_PUBLIC and not session.get('user_id'):
+    # ★免登入白名單是【明確清單】(`_OPEN_PATHS` + `_STATIC_PUBLIC`,見 DC\5_產出\免登入白名單_20261009.md):
+    #   不在清單的靜態檔(含最上層 .js/.css/圖檔)一律要登入;不再「副檔名不是 .html 就免登入」。
+    #   (夜間工單 4b:實測發現最上層的測試腳本 fresh_click_test.js / real_click_test.js / spec_gate_bfs.js 未登入也拿得到。)
+    if name not in _STATIC_PUBLIC and not session.get('user_id'):
         return redirect('/login')
     return None
 
@@ -4311,6 +4314,9 @@ def api_update_apply():
 import time as _time_boot_mod
 _time_boot = _time_boot_mod
 _BOOT_AT = _time_boot.strftime('%Y-%m-%d %H:%M:%S')
+# ★規格 20261009驗收要在上線版上做 三:版本標示由程式自己算(程式檔指紋,服務啟動這一刻固定),不讀手寫的 update_state.json
+import version_info as _vi
+_vi.startup()
 
 
 @app.route('/api/health', methods=['GET'])
@@ -4334,8 +4340,7 @@ def health():
     #   fail-safe:讀不到就給空值,health 永不因此 500。
     batch = None
     try:
-        import update_key as _uk
-        batch = _uk.current_batch()
+        batch = _vi.current()['batch']       # 只有「BUILD.json 的指紋 = 程式自己算的指紋」時才有批次號,否則 None(批次未驗證)
     except Exception:
         pass
     try:
@@ -4348,6 +4353,8 @@ def health():
                      'release_version': release_version,
                      'env': env,
                      'batch': batch,
+                     'build': _vi.current()['build'],      # ★版本碼 = 實際跑著的程式檔指紋(畫面與健康頁同一個來源)
+                     'batch_verified': _vi.current()['batch_verified'],
                      'db_file': os.path.basename(db_path) if db_path else '',
                      'started_at': _BOOT_AT})
 

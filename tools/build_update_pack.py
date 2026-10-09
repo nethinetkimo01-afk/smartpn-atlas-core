@@ -65,6 +65,15 @@ def main():
         d = os.path.join(dest, 'program', *k.split('/'))
         os.makedirs(os.path.dirname(d), exist_ok=True)
         shutil.copy2(os.path.join(B.REPO, *k.split('/')), d)
+    sys.path.insert(0, os.path.join(B.REPO, 'flask_backend'))
+    import version_info as _vi
+    tree = {k[len('app/'):]: v for k, v in base['files'].items() if k.startswith('app/')}
+    for k in chg + new:
+        tree[k] = B.sha(os.path.join(dest, 'program', *k.split('/')))
+    fp = _vi.fingerprint_of(tree)
+    with open(os.path.join(dest, 'program', 'flask_backend', 'BUILD.json'), 'w', encoding='utf-8') as f:
+        json.dump({'batch': a.batch, 'fingerprint': fp, 'built_at': time.strftime('%Y-%m-%d %H:%M:%S')}, f, ensure_ascii=False)
+    print('BUILD.json:第 %d 批,換版之後的程式指紋 %s' % (a.batch, fp))
     with open(os.path.join(dest, '驗收範圍.md'), 'w', encoding='utf-8') as f:
         f.write('# 第 %d 批 · 驗收範圍\n\n## 範圍(只驗這些)\n\n%s\n\n## Jim 怎麼驗(5 分鐘內)\n\n'
                 '1. 用 manager 登入 IE 總表:工具列按鈕每顆字都在一行(視窗拉窄會變兩列,仍不折字);工具列最右邊只有一顆「更新」鈕,旁邊沒有字;滑過它顯示目前版本。\n'
@@ -74,7 +83,8 @@ def main():
                 '規格書修正單_20261009_表格對齊基準、20261009_工具列按鈕與更新鈕、20261009_頁簽位置、20261009_129台帳與可見性 第三節、20261009_更新取包的共享認證。\n'
                 % (a.batch, a.scope))
     json.dump({'batch': a.batch, 'built_at': time.strftime('%Y-%m-%d %H:%M:%S'), 'base_batch': base.get('batch'), 'changed': chg, 'added': new,
-               'files': {k: B.sha(os.path.join(dest, 'program', *k.split('/'))) for k in chg + new}},
+               'build_fingerprint': fp,
+               'files': {k: B.sha(os.path.join(dest, 'program', *k.split('/'))) for k in chg + new + ['flask_backend/BUILD.json']}},
               open(os.path.join(dest, '包內容.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     print('已打包:', dest, '(%d 個檔)' % (len(chg) + len(new)))
 

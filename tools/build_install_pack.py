@@ -159,6 +159,13 @@ def main():
     if bad_db:
         print('包裡不得有資料庫檔:', bad_db[:5])
         sys.exit(3)
+    print('4a) BUILD.json(版本標示:批次號 + 程式檔指紋,執行時由程式自己比對)…')
+    sys.path.insert(0, os.path.join(REPO, 'flask_backend'))
+    import version_info as _vi
+    _fp = _vi.compute(os.path.join(pay, 'app'))['fingerprint']
+    with open(os.path.join(pay, 'app', 'flask_backend', 'BUILD.json'), 'w', encoding='utf-8') as f:
+        json.dump({'batch': BASE_BATCH, 'fingerprint': _fp, 'built_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S')}, f, ensure_ascii=False)
+    print('   批次 %s 指紋 %s' % (BASE_BATCH, _fp))
     print('4) MANIFEST…')
     files = {}
     for sub in ('python', 'app'):

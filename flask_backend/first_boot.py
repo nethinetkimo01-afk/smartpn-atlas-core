@@ -301,6 +301,78 @@ def diff_counts(before, after, ignore):
     return [(t, n, after.get(t)) for t, n in before.items() if t not in ignore and after.get(t) != n]
 
 
+class NoSpace(Exception):
+    def __init__(self, need_mb, free_mb):
+        Exception.__init__(self, '空間不足,需要 %d MB,可用 %d MB' % (need_mb, free_mb))
+        self.need_mb, self.free_mb = need_mb, free_mb
+
+
+class HashMismatch(Exception):
+    def __init__(self, rel, why):
+        Exception.__init__(self, '%s:%s' % (rel, why))
+        self.rel = rel
+
+
+def _sha_file(p):
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for blk in iter(lambda: f.read(1 << 20), b''):
+            h.update(blk)
+    return h.hexdigest()
+
+
+def _free_mb(path):
+    p = os.path.abspath(path)
+    while p and not os.path.exists(p):
+        up = os.path.dirname(p)
+        if up == p:
+            break
+        p = up
+    return int(shutil.disk_usage(p).free // (1 << 20))
+
+
+def stage_pack(pack, stage, reserve_mb, cancel=None):
+    """規格 20261009取包與安裝一律先複製到本機:清舊暫存 → 先算空間(不夠複製前就停)→ 逐檔複製 →
+    逐檔雜湊(來源 / 本機副本 / 包內容.json 記載三者相同)。回檔數。失敗不刪暫存(留著供查)。"""
+    shutil.rmtree(stage, ignore_errors=True)                     # 下次取包前先清掉舊的(條 6)
+    files, total = [], 0
+    for dp, dn, fn in os.walk(pack):
+        for f in fn:
+            p = os.path.join(dp, f)
+            files.append(os.path.relpath(p, pack))
+            total += os.path.getsize(p)
+    need_mb = int(total // (1 << 20)) + 1 + int(reserve_mb)
+    free_mb = _free_mb(stage)
+    if free_mb < need_mb:
+        raise NoSpace(need_mb, free_mb)
+    declared = {}
+    mf = os.path.join(pack, '包內容.json')
+    if os.path.isfile(mf):
+        try:
+            declared = (json.load(io.open(mf, encoding='utf-8-sig')).get('files') or {})
+        except Exception:
+            declared = {}
+    os.makedirs(stage, exist_ok=True)
+    for rel in sorted(files):
+        if cancel is not None and cancel.is_set():
+            raise RuntimeError('下載更新檔被取消(逾時)')
+        src, dst = os.path.join(pack, rel), os.path.join(stage, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
+        hs, hd = _sha_file(src), _sha_file(dst)
+        if hs != hd:
+            raise HashMismatch(rel, '本機副本與來源不同')
+        key = rel.replace('\\', '/')
+        if key.startswith('program/'):
+            want = declared.get(key[len('program/'):])
+            if declared and want is not None and want != hs:
+                raise HashMismatch(rel, '與包內容.json 記載不同')
+    n_dst = sum(len(f) for _d, _s, f in os.walk(stage))
+    if n_dst != len(files):
+        raise IOError('取包後檔數不符 %d/%d' % (len(files), n_dst))
+    return n_dst
+
+
 class StepTimeout(Exception):
     def __init__(self, name, budget):
         Exception.__init__(self, '%s 超過 %d 秒' % (uc.STEP_LABEL.get(name, name), budget))
@@ -335,8 +407,14 @@ def progress(step, **kw):
             pass
 
 
+# 這幾步【不得從中間砍斷】:逾時只在步驟結束的邊界判(依據 00_現行有效條文總表 逾時列:「只在步驟邊界生效,不得砍斷進行中的資料庫遷移」)。
+# 升級庫是一連串資料庫交易,砍在半路會留下只做一半的結構/資料;所以讓它自己跑完(或自己失敗),跑完才看有沒有超過時限。
+BOUNDARY_ONLY = {'migrate'}
+
+
 def run_step(name, fn, *a, use_total=True):
-    """跑一步,有時限:每步逾時 + 總逾時都從 update_settings.json 來。逾時 ⇒ 丟 StepTimeout(呼叫者走失敗/回滾)。"""
+    """跑一步,有時限:每步逾時 + 總逾時都從 update_settings.json 來。逾時 ⇒ 丟 StepTimeout(呼叫者走失敗/回滾)。
+    BOUNDARY_ONLY 的步驟不在中途砍:fn 自己跑完,回來後若已超過時限才丟 StepTimeout。"""
     progress(name)
     _t_step = time.time()
     st = uc.settings()
@@ -355,6 +433,15 @@ def run_step(name, fn, *a, use_total=True):
             box['e'] = e
     t = threading.Thread(target=work, daemon=True)
     t.start()
+    if name in BOUNDARY_ONLY:
+        t.join()                                  # 不設時限地等它自己結束(它自己的失敗照常走 box['e'])
+        CTX.setdefault('dur', {})[name] = round(time.time() - _t_step, 1)
+        if 'e' not in box and time.time() - _t_step > budget:
+            say('「%s」跑完了但超過時限 %d 秒(沒有被中途砍斷),依規則在步驟邊界判逾時' % (uc.STEP_LABEL.get(name, name), int(budget)))
+            raise StepTimeout(name, int(budget))
+        if 'e' in box:
+            raise box['e']
+        return box.get('r')
     t.join(budget)
     if t.is_alive():
         CANCEL.set()
@@ -453,27 +540,28 @@ def _main():
     say('包:%s' % pack)
     # ⓪ 先把整包讀到本機暫存(規格 20261009_更新取包的共享認證 條 10):取包中途斷線/被拒 ⇒ 在這一步中止,
     #    此時還沒備份、沒停站、沒換任何檔 ⇒ 版本沒換、系統照原版繼續跑。之後換程式一律從本機這份讀,不再碰共享。
-    stage = os.path.join(a.tree, 'flask_backend', 'data', 'update_stage')
+    stage = uc.stage_dir(a.tree)
+    CTX['stage'] = stage
 
     def do_stage():
-        shutil.rmtree(stage, ignore_errors=True)
-        shutil.copytree(pack, stage)
-        n_src = sum(len(f) for _d, _s, f in os.walk(pack))
-        n_dst = sum(len(f) for _d, _s, f in os.walk(stage))
-        if n_src != n_dst:
-            raise IOError('取包後檔數不符 %d/%d' % (n_src, n_dst))
-        return n_dst
+        return stage_pack(pack, stage, uc.settings()['tmp_reserve_mb'], CANCEL)
     try:
         n_dst = run_step('stage', do_stage)
     except Exception as e:
-        shutil.rmtree(stage, ignore_errors=True)
+        # ★失敗保留暫存供查(規格 條 6);下次取包前才會清舊的。保留在哪,寫進日誌
         if isinstance(e, StepTimeout):
-            fail('E-UPD-30', '取包逾時(%s),版本沒換' % e)
+            fail('E-UPD-30', '下載更新檔逾時(%s),版本沒換' % e)
+        elif isinstance(e, NoSpace):
+            fail('E-UPD-04', '空間不足,需要 %d MB(本機暫存 %s 只剩 %d MB),版本沒換' % (e.need_mb, stage, e.free_mb))
+        elif isinstance(e, HashMismatch):
+            fail('E-UPD-05', '更新檔雜湊不符(%s),未執行,版本沒換' % e.rel)
         elif _denied(e):
             fail('E-UPD-02', '更新路徑認證被拒,版本沒換')
         else:
-            fail('E-UPD-03', '取包中途中斷,版本沒換')
-        say('取包失敗(%s):%s %s' % (FAIL['code'], type(e).__name__, e))
+            fail('E-UPD-03', '下載更新檔中途中斷,版本沒換')
+        say('下載更新檔失敗(%s):%s %s' % (FAIL['code'], type(e).__name__, e))
+        if os.path.isdir(stage):
+            say('暫存保留在 %s(供查;下次更新前會清掉)' % stage)
         say('失敗,版本沒換')
         return 1
     prog = os.path.join(stage, 'program')
@@ -483,7 +571,7 @@ def _main():
         say('失敗,版本沒換')
         return 1
     pack = stage
-    say('⓪取包到本機:%d 檔' % n_dst)
+    say('⓪下載更新檔到本機:%d 檔,逐檔雜湊與來源相同(暫存 %s)' % (n_dst, stage))
 
     # ⓪b 倒數(規格:更新前先倒數「系統將在 N 分鐘後更新,請先存檔」):在【備份之前】,備份才會是停站前最新的一份。
     #    倒數期間服務照常運作,/api/update/notice 讓每個開著的畫面頂端顯示倒數;倒數不計入總逾時。
@@ -550,7 +638,7 @@ def _main():
         def do_migrate():
             return subprocess.run([sys.executable, 'migrate.py'],
                                   cwd=os.path.join(a.tree, 'flask_backend'), env=env,
-                                  capture_output=True, timeout=uc.settings()['steps_s']['migrate'] + 10,
+                                  capture_output=True,          # ★不設 timeout:不砍斷進行中的升級庫(逾時只在步驟邊界判,見 BOUNDARY_ONLY)
                                   creationflags=0x08000000).returncode
         rc = run_step('migrate', do_migrate)
         say('③a升級庫:rc=%d' % rc)
@@ -572,8 +660,13 @@ def _main():
             h = health(a.port)
             if not h or not h.get('ok'):
                 return 'unhealthy'
-            if h.get('batch') != n:
-                return 'batch:%s' % h.get('batch')
+            # ★版本標示由程式自己算:健康頁的 build = 服務啟動時算的程式檔指紋;更新行程用同一規則在換完的樹上再算一次,兩者要相同(=跑著的就是換進去的程式)
+            import version_info as _vi
+            want_fp = _vi.compute(a.tree)['fingerprint']
+            if h.get('build') != want_fp:
+                return 'build:%s≠%s' % (h.get('build'), want_fp)
+            if not h.get('batch_verified') or h.get('batch') != n:
+                return 'batch:%s(驗證%s)' % (h.get('batch'), h.get('batch_verified'))
             if a.mode == 'service':
                 for _ in range(40):
                     if watchdog_alive(a.tree):
@@ -654,17 +747,27 @@ def main():
             batch = json.load(io.open(os.path.join(data, 'update_state.json'), encoding='utf-8')).get('batch')
         os.makedirs(data, exist_ok=True)
         scope = ''
+        stage_kept = None
         if rc == 0 and '--pack' in argv:
             # 成功才帶「本批要驗什麼」(取自包裡的 驗收範圍.md;沒有這個檔就空字串,不報錯)
             try:
-                _sp = os.path.join(data, 'update_stage', '驗收範圍.md')   # 先讀本機暫存那份(取包已落地),沒有才試原路徑
+                _sp = os.path.join(CTX.get('stage') or uc.stage_dir(tree), '驗收範圍.md')   # 先讀本機暫存那份(取包已落地),沒有才試原路徑
                 _t = io.open(_sp if os.path.exists(_sp) else os.path.join(argv[argv.index('--pack') + 1], '驗收範圍.md'), encoding='utf-8-sig').read()
                 _m = re.search(r'##\s*範圍[^\n]*\n+([^\n#]+)', _t)
                 scope = _m.group(1).strip() if _m else ''
             except Exception:
                 scope = ''
+        _stg = CTX.get('stage')
+        if _stg and os.path.isdir(_stg):
+            if rc == 0:
+                shutil.rmtree(_stg, ignore_errors=True)               # 成功 ⇒ 刪暫存(規格 條 6)
+                if os.path.isdir(_stg):
+                    stage_kept = _stg                                 # 刪不掉:照實記
+            else:
+                stage_kept = _stg                                     # 失敗 ⇒ 保留供查,位置寫進結果與日誌
+                say('暫存保留在 %s(供查;下次更新前會清掉)' % _stg)
         io.open(os.path.join(data, 'update_result.json'), 'w', encoding='utf-8').write(json.dumps(
-            {'running': False, 'ok': rc == 0, 'batch': batch, 'from': prev, 'ts': time.time(), 'scope': scope,
+            {'running': False, 'ok': rc == 0, 'stage_kept': stage_kept, 'batch': batch, 'from': prev, 'ts': time.time(), 'scope': scope,
              'at': time.strftime('%Y-%m-%d %H:%M:%S'), 'last_line': LOG[-1] if LOG else '', 'pid': os.getpid(),
              'elapsed_s': round(time.time() - T0, 1), 'durations': CTX.get('dur', {}),
              'code': (None if rc == 0 else FAIL.get('code', 'E-UPD-99')),

@@ -2,7 +2,7 @@
  *  ① 倒數:更新前頁頂出現「系統將在 N 分鐘後更新,請先存檔」(三語)。
  *  ② 更新中:服務停掉的那段時間,畫面蓋一層「系統更新中,約 N 分鐘」(三語),不是瀏覽器的連線錯誤頁。
  *  ③ 自動恢復:服務一回來,畫面自己重新載入(session 金鑰有落檔 ⇒ 不必重新登入、不必按重新整理)。
- *  ④ 服務起不來(三層復原都失敗):只顯示三句白話「系統暫時無法使用 / 不需要您做任何事 / 請聯絡 Jim」。
+ *  ④ 服務起不來(三層復原都失敗):只顯示三句白話「系統暫時無法使用 / 您不需要做任何處理 / 請聯繫相關人員」。
  *  ★畫面規矩:不出現例外堆疊、路徑、行程編號、英文錯誤;不叫使用者重開機、重按、清快取。
  *  只問 /api/update/notice 與 /api/health(兩個都免登入、不含任何資料)。 */
 (function () {
@@ -35,7 +35,7 @@
     if (minutes) hint = minutes;
     var m = minutes || hint || 3, html;
     if (mode === 'down') {
-      html = '<h1 style="font-size:22px;margin:0 0 14px">系統暫時無法使用</h1><p>已自動記錄,不需要您做任何事。</p><p>請聯絡 Jim。</p><hr><p>Hệ thống tạm thời không sử dụng được.</p><p>Đã tự động ghi nhận, bạn không cần làm gì cả.</p><p>Vui lòng liên hệ Jim.</p><hr><p>The system is temporarily unavailable.</p><p>It has been logged automatically. You do not need to do anything.</p><p>Please contact Jim.</p>';
+      html = '<h1 style="font-size:22px;margin:0 0 14px">系統暫時無法使用</h1><p>您不需要做任何處理。</p><p>請聯繫相關人員。</p><hr><p>Hệ thống tạm thời không sử dụng được.</p><p>Bạn không cần làm gì cả.</p><p>Vui lòng liên hệ người phụ trách.</p><hr><p>The system is temporarily unavailable.</p><p>No action is needed from you.</p><p>Please contact the responsible person.</p>';
     } else {
       html = '<h1 style="font-size:22px;margin:0 0 14px">系統更新中,約 ' + m + ' 分鐘</h1><p>請稍候,完成後畫面會自動恢復。</p><p style="color:#51607f">不需要重新整理,也不需要重新登入。</p><hr><p>Hệ thống đang cập nhật, khoảng ' + m + ' phút.</p><p style="color:#51607f">Vui lòng chờ, màn hình sẽ tự khôi phục.</p><hr><p>The system is being updated (about ' + m + ' minutes).</p><p style="color:#51607f">Please wait. This page will recover by itself.</p>';
     }

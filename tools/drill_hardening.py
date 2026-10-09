@@ -10,8 +10,12 @@
   H6  running 但 pid 已不在 → status 立刻判失敗 E-UPD-97
   H7  升級庫失敗 → 回滾(庫還原)、服務回來
   H8  更新後資料筆數與更新前不同 → E-UPD-19,回滾,資料列還在(紅向:證明筆數核對真的會紅)
+  H10 版本標示由程式自己算:手寫 update_state.json 寫 99 不影響健康頁;更新後 build = 程式檔指紋、batch_verified
+  H11 取包雜湊不符(包內容.json 記載與實際不同)→ E-UPD-05、不執行、版本沒換、暫存保留
+  H12 本機空間不足(tmp_reserve_mb 設到天價)→ 複製前就停 E-UPD-04「空間不足,需要 N MB」、版本沒換
+  H13 暫存:成功後刪乾淨;失敗(H11/H12/H5)保留,結果檔 stage_kept 寫明位置
   用法:python tools\\drill_hardening.py            (--keep 保留臨時樹)"""
-import os, sys, json, time, shutil, tempfile, sqlite3, subprocess, socket, urllib.request, http.cookiejar, glob
+import os, sys, json, time, shutil, tempfile, sqlite3, subprocess, socket, urllib.request, http.cookiejar, glob, hashlib
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -146,13 +150,32 @@ def main():
             pass
         return s
 
-    def make_pack(n, name, extra_files=None, migrate_src=None):
+    sys.path.insert(0, os.path.join(ROOT, 'flask_backend'))
+    import version_info as vi
+
+    def _sha(p):
+        return hashlib.sha256(open(p, 'rb').read()).hexdigest()
+
+    def make_pack(n, name, extra_files=None, migrate_src=None, bad_declared=False):
         d = os.path.join(upd, '第%d批_%s' % (n, name)); pg = os.path.join(d, 'program', 'flask_backend'); os.makedirs(pg, exist_ok=True)
         open(os.path.join(pg, '_drill_batch_%d.txt' % n), 'w').write('drill %d' % n)
         for k, v in (extra_files or {}).items():
             open(os.path.join(pg, k), 'w', encoding='utf-8').write(v)
         if migrate_src is not None:
             open(os.path.join(pg, 'migrate.py'), 'w', encoding='utf-8').write(migrate_src)
+        # BUILD.json = 批次號 + 換版之後那棵樹的程式檔指紋(臨時樹現況 ∪ 本包檔),與打包工具同一套規則
+        tree_pairs = {rel: _sha(p) for rel, p in vi._files(tree)}
+        for dp, dn, fn in os.walk(os.path.join(d, 'program')):
+            for f in fn:
+                p = os.path.join(dp, f); tree_pairs[os.path.relpath(p, os.path.join(d, 'program')).replace('\\', '/')] = _sha(p)
+        json.dump({'batch': n, 'fingerprint': vi.fingerprint_of(tree_pairs)}, open(os.path.join(pg, 'BUILD.json'), 'w'))
+        decl = {}
+        for dp, dn, fn in os.walk(os.path.join(d, 'program')):
+            for f in fn:
+                p = os.path.join(dp, f); decl[os.path.relpath(p, os.path.join(d, 'program')).replace('\\', '/')] = _sha(p)
+        if bad_declared:
+            decl['flask_backend/_drill_batch_%d.txt' % n] = '0' * 64
+        json.dump({'batch': n, 'files': decl}, open(os.path.join(d, '包內容.json'), 'w'))
         open(os.path.join(d, '驗收範圍.md'), 'w', encoding='utf-8').write('# 演練\n\n## 範圍\n\n演練第 %d 批\n' % n)
         return d
 
@@ -160,6 +183,8 @@ def main():
     json.dump(_c0, open(_sj0, 'w', encoding='utf-8'))
     orig_migrate = open(os.path.join(be, 'migrate.py'), encoding='utf-8').read()
     sleepy = orig_migrate + '\n\nif __name__ == "__main__":\n    import time as _t; _t.sleep(600)\n'
+    slow = orig_migrate + ('\n\nif __name__ == "__main__":\n    import time as _t, os as _o\n    _t.sleep(14)\n'
+                           '    open(_o.path.join(_o.path.dirname(_o.environ["ATLAS_DB"]), "_slow_done.txt"), "w").write("done")\n')
     broken = 'import sys\nsys.exit(7)\n'
     # 會刪資料的升級庫:讓「筆數核對」真的有東西可紅
     deleter = ("import sqlite3 as _s3, os as _os\n_c = _s3.connect(_os.environ['ATLAS_DB'])\n"
@@ -193,6 +218,9 @@ def main():
             return last
 
         before = counts(dbp)
+        h_pre = health(port)
+        ck('H10a', '還沒有 BUILD.json 時:健康頁有 12 碼版本碼 build、batch_verified=False、batch 不是手寫檔的值', h_pre and len(h_pre.get('build') or '') == 12
+           and h_pre.get('batch_verified') is False and h_pre.get('batch') is None, h_pre)
         # ── H1 + H2 ──
         make_pack(1, '成功')
         t_apply = time.time(); st, j = mg.call('/api/update/apply', {})
@@ -234,6 +262,13 @@ def main():
            and os.path.exists(os.path.join(be, '_drill_batch_1.txt')), (h1, ))
         _c = counts(dbp); _ig = ('activity_log', 'system_log', 'sessions', 'login_attempts')
         ck('H1d', '資料筆數與更新前相同(%d 張表,略過 log 類)' % len(before), {k: v for k, v in _c.items() if k not in _ig} == {k: v for k, v in before.items() if k not in _ig}, {k: (before.get(k), v) for k, v in _c.items() if before.get(k) != v})
+        stg = os.path.join(data, 'update_stage')
+        ck('H13a', '成功後本機暫存被刪乾淨(update_stage 不存在)、結果檔 stage_kept 為空', not os.path.exists(stg) and not (res or {}).get('stage_kept'), (os.path.exists(stg), (res or {}).get('stage_kept')))
+        ck('H10b', '更新後健康頁 build = 更新行程在樹上算的程式檔指紋,且 batch_verified', h1 and h1.get('build') == vi.compute(tree)['fingerprint'] and h1.get('batch_verified') is True, (h1, vi.compute(tree)))
+        json.dump({'batch': 99, 'at': 'x'}, open(os.path.join(data, 'update_state.json'), 'w'))
+        h99 = health(port)
+        ck('H10c', '手寫 update_state.json 寫成第 99 批 → 健康頁仍是第 1 批(版本不讀手寫檔)', h99 and h99.get('batch') == 1, h99)
+        json.dump({'batch': 1, 'at': 'x'}, open(os.path.join(data, 'update_state.json'), 'w'))
         mg = relogin()
         # ── H3:更新中途把服務整棵樹殺掉 ──
         make_pack(2, '殺服務樹')
@@ -253,7 +288,7 @@ def main():
         sj = os.path.join(be, 'update_settings.json'); old_set = open(sj, encoding='utf-8').read()
         cfg = json.loads(old_set); cfg['steps_s']['migrate'] = 6
         open(sj, 'w', encoding='utf-8').write(json.dumps(cfg))
-        make_pack(3, '逾時', migrate_src=sleepy)
+        make_pack(3, '逾時', migrate_src=slow)
         before = counts(dbp); batch_before = h.get('batch')
         t_apply = time.time(); st, j = mg.call('/api/update/apply', {})
         sb = None; t0 = time.time()
@@ -281,8 +316,8 @@ def main():
         res = wait_done(mg, t_apply - 5, 360)
         h = wait_health(port, 90)
         print('   H5 結果:', {k: (res or {}).get(k) for k in ('ok', 'batch', 'code', 'reason', 'elapsed_s', 'durations')})
-        ck('H5', '步驟逾時(升級庫 6 秒上限)→ E-UPD-30、訊息含「已回滾,系統維持原版本」、服務回來、批次不變、筆數不變、程式檔退回(新增檔已刪)',
-           res and res.get('ok') is False and res.get('code') == 'E-UPD-30' and '已回滾,系統維持原版本' in (res.get('reason') or '') and h and h.get('batch') == batch_before
+        ck('H5', '升級庫跑 14 秒、時限 6 秒 → ★不被中途砍斷(它自己跑完、留下完成標記),在步驟邊界判 E-UPD-30、訊息含「已回滾,系統維持原版本」、服務回來、批次不變、筆數不變、程式檔退回(新增檔已刪)',
+           res and res.get('ok') is False and res.get('code') == 'E-UPD-30' and os.path.exists(os.path.join(data, '_slow_done.txt')) and '已回滾,系統維持原版本' in (res.get('reason') or '') and h and h.get('batch') == batch_before
            and counts(dbp) == before and not os.path.exists(os.path.join(be, '_drill_batch_3.txt')), (res, h))
         open(sj, 'w', encoding='utf-8').write(old_set)
         shutil.rmtree(os.path.join(upd, '第3批_逾時'), ignore_errors=True)
@@ -317,6 +352,33 @@ def main():
         _cfg['field_lock'] = False
         open(sj, 'w', encoding='utf-8').write(json.dumps(_cfg))
         shutil.rmtree(os.path.join(upd, '第9批_鎖測試'), ignore_errors=True)
+        # ── H11:雜湊不符 ──
+        make_pack(3, '雜湊壞', bad_declared=True)
+        before = counts(dbp); batch_before = health(port).get('batch')
+        t_apply = time.time(); st, j = mg.call('/api/update/apply', {})
+        res = wait_done(mg, t_apply - 5, 240)
+        h = wait_health(port, 60)
+        print('   H11 結果:', {k: (res or {}).get(k) for k in ('ok', 'code', 'reason', 'stage_kept')})
+        ck('H11', '包內容.json 記載的雜湊與實際不同 → E-UPD-05、不執行(第3批的檔沒進樹)、版本沒換、服務照跑、暫存保留並寫明位置',
+           res and res.get('ok') is False and res.get('code') == 'E-UPD-05' and h and h.get('batch') == batch_before
+           and not os.path.exists(os.path.join(be, '_drill_batch_3.txt')) and (res.get('stage_kept') or '') == stg and os.path.isdir(stg) and counts(dbp) == before, (res, h))
+        shutil.rmtree(os.path.join(upd, '第3批_雜湊壞'), ignore_errors=True)
+        mg = relogin()
+        # ── H12:空間不足 ──
+        cfg2 = json.loads(open(sj, encoding='utf-8').read()); cfg2['tmp_reserve_mb'] = 99999999
+        open(sj, 'w', encoding='utf-8').write(json.dumps(cfg2))
+        make_pack(3, '空間不足')
+        t_apply = time.time(); st, j = mg.call('/api/update/apply', {})
+        res = wait_done(mg, t_apply - 5, 240)
+        h = wait_health(port, 60)
+        print('   H12 結果:', {k: (res or {}).get(k) for k in ('ok', 'code', 'reason', 'stage_kept')})
+        ck('H12', '本機空間不足 → 複製前就停 E-UPD-04,訊息「空間不足,需要 N MB」、版本沒換、沒有複製任何檔到暫存',
+           res and res.get('ok') is False and res.get('code') == 'E-UPD-04' and '空間不足,需要 ' in (res.get('reason') or '') and h and h.get('batch') == batch_before
+           and not os.path.exists(os.path.join(be, '_drill_batch_3.txt')) and not os.path.exists(os.path.join(stg, 'program')), (res, h))
+        cfg2['tmp_reserve_mb'] = 200
+        open(sj, 'w', encoding='utf-8').write(json.dumps(cfg2))
+        shutil.rmtree(os.path.join(upd, '第3批_空間不足'), ignore_errors=True)
+        mg = relogin()
         # ── H6:running 但 pid 已不在 ──
         dead = subprocess.Popen([sys.executable, '-c', 'pass']); dead.wait()
         json.dump({'running': True, 'target': 9, 'from': batch_before, 'ts': time.time(), 'pid': dead.pid, 'step': 'swap', 'step_label': '換程式'},

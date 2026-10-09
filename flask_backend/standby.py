@@ -4,7 +4,7 @@
   更新期間服務是停的:這支【佔著同一個埠】,別人連進來看到的是「系統更新中,約 N 分鐘」,不是連線被拒的錯誤頁。
   三層復原都失敗、服務起不來時:這支留在原地,顯示三句話的白話頁(服務起不來時也看得到)。
     --mode updating   系統更新中,約 N 分鐘
-    --mode down       系統暫時無法使用 / 不需要您做任何事 / 請聯絡 Jim
+    --mode down       系統暫時無法使用 / 您不需要做任何處理 / 請聯繫相關人員
   ★畫面規矩:不出現例外堆疊、路徑、行程編號、英文錯誤;不叫使用者重開機、重按、清快取。
   ★自動恢復:頁面每 3 秒問一次健康頁,服務一回來就自己重新載入(session 金鑰有落檔,不必重新登入)。
   ★誰負責停它:更新流程在起真服務前殺它;serve.py / station.py 啟動時也會先殺它(update_common.standby_stop)。
@@ -38,11 +38,11 @@ UPD = u'''<h1><span class="dot"></span>系統更新中,約 %(m)d 分鐘</h1><p>�
 <div class="sep"></div>
 <p>The system is being updated (about %(m)d minutes).</p><p class="sub">Please wait. This page will recover by itself.</p>'''
 
-DOWN = u'''<h1>系統暫時無法使用</h1><p>已自動記錄,不需要您做任何事。</p><p>請聯絡 Jim。</p>
+DOWN = u'''<h1>系統暫時無法使用</h1><p>您不需要做任何處理。</p><p>請聯繫相關人員。</p>
 <div class="sep"></div>
-<p>Hệ thống tạm thời không sử dụng được.</p><p>Đã tự động ghi nhận, bạn không cần làm gì cả.</p><p>Vui lòng liên hệ Jim.</p>
+<p>Hệ thống tạm thời không sử dụng được.</p><p>Bạn không cần làm gì cả.</p><p>Vui lòng liên hệ người phụ trách.</p>
 <div class="sep"></div>
-<p>The system is temporarily unavailable.</p><p>It has been logged automatically. You do not need to do anything.</p><p>Please contact Jim.</p>'''
+<p>The system is temporarily unavailable.</p><p>No action is needed from you.</p><p>Please contact the responsible person.</p>'''
 
 
 class H(BaseHTTPRequestHandler):

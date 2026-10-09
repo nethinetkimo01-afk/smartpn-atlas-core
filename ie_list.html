@@ -848,7 +848,7 @@ async function refreshUpdateKey(){
   try{
     const s = await (await fetch('/api/update/status')).json();
     if(!s.ok) return s;
-    const cur = (s.current==null ? '第 ? 批' : ('第 '+s.current+' 批'));
+    const cur = (s.batch_verified && s.current!=null ? ('第 '+s.current+' 批(版本碼 '+s.build+')') : ('版本碼 '+(s.build||'?')+'(批次未驗證)'));
     if(s.running || _upd.busy){
       // 規格 20261009:畫面要看得到「現在做到哪一步」
       const g=s.progress; const lab=(g&&g.step_label)?g.step_label:'';
@@ -856,9 +856,9 @@ async function refreshUpdateKey(){
       if(s.poll_timeout_s) _upd.limit=s.poll_timeout_s;
       updPaint('busy', lab);
     }
-    else if(s.field_lock && ME.role!=='admin'){ _upd.tip='更新由 Jim 執行\n請聯絡 Jim'; updPaint('gray'); }
+    else if(s.field_lock && ME.role!=='admin'){ _upd.tip='更新由 Jim 執行\n請聯絡 Jim\n目前版本:'+cur; updPaint('gray'); }
     else if(!s.reachable){      // 規格 條 11:連不到(或認證被拒)⇒ 灰色按不動,提示「連不到更新路徑」,不得是綠色
-      _upd.tip='連不到更新路徑'+(s.reach_code==='E-UPD-02'?'\n(認證被拒 E-UPD-02)':'\n(E-UPD-01)');
+      _upd.tip='連不到更新路徑'+(s.reach_code==='E-UPD-02'?'\n(認證被拒 E-UPD-02)':'\n(E-UPD-01)')+'\n目前版本:'+cur;
       updPaint('gray');
     }
     else if(s.available){ _upd.tip='目前版本:'+cur+'\n有新版:第 '+s.available.batch+' 批'; updPaint('go'); }

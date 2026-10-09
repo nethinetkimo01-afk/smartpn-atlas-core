@@ -78,7 +78,7 @@ try:
         ck('S3', '成型各分區(規格:正常時間=手填):%d 張表、正常時間格全部可輸入' % len(tabs), ok3, tabs[:1])
         # 實際打字:找成型第一張有新增列的表,在新增列(最後一列)正常時間輸入 12.5
         res = pg.evaluate("""() => {
-            const t = Array.from(document.querySelectorAll('table.zt')).find(t => Array.from(t.querySelectorAll('thead tr:last-child th')).some(th => th.innerText.indexOf('正常時間') === 0));
+            const t = Array.from(document.querySelectorAll('table.zt')).find(t => Array.from(t.querySelectorAll('thead tr:last-child th')).some(th => th.innerText.indexOf('正常時間') === 0) && Array.from(t.querySelectorAll('tbody tr')).some(r => r.children.length > 3));
             if (!t) return {err: 'no table'};
             const ths = Array.from(t.querySelectorAll('thead tr:last-child th')).map(th => th.innerText.replace(/\\s+/g,' ').trim());
             const iN = ths.findIndex(h => h.indexOf('正常時間') === 0), iS = ths.findIndex(h => h.indexOf('標準時間') === 0), iA = ths.findIndex(h => h.indexOf('寬放') === 0);
@@ -90,7 +90,7 @@ try:
         }""")
         pg.wait_for_timeout(700)
         st_after = pg.evaluate("""() => {
-            const t = Array.from(document.querySelectorAll('table.zt')).find(t => Array.from(t.querySelectorAll('thead tr:last-child th')).some(th => th.innerText.indexOf('正常時間') === 0));
+            const t = Array.from(document.querySelectorAll('table.zt')).find(t => Array.from(t.querySelectorAll('thead tr:last-child th')).some(th => th.innerText.indexOf('正常時間') === 0) && Array.from(t.querySelectorAll('tbody tr')).some(r => r.children.length > 3));
             const ths = Array.from(t.querySelectorAll('thead tr:last-child th')).map(th => th.innerText.replace(/\\s+/g,' ').trim());
             const iS = ths.findIndex(h => h.indexOf('標準時間') === 0);
             const rows = Array.from(t.querySelectorAll('tbody tr')).filter(r => r.children.length > 3);

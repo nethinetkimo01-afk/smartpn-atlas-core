@@ -30,7 +30,10 @@ sys.path.insert(0, BE)
 
 TEST_PORT = 5178
 BASE = f'http://127.0.0.1:{TEST_PORT}'
-BASELINE_OPEN = {'/login', '/api/login', '/api/allocation/login'}   # 本次之前的免登入集合
+# ★免登入白名單(明確清單;出處 DC_產出\免登入白名單_20261009.md)。測試改成「實測未登入打得進去的 (方法, 路徑) == 這份清單」:
+#   多一個 = 有東西意外免登入(洩漏);少一個 = 該開的被關了(登入頁/更新倒數/健康探針壞掉)。
+EXPECT_OPEN = {('GET', '/login'), ('GET', '/login.html'), ('POST', '/api/login'), ('GET', '/api/health'), ('GET', '/api/update/notice'),
+               ('GET', '/atlas_upd.js'), ('GET', '/version_banner.js'), ('GET', '/atlas_dialog.js'), ('GET', '/atlas_i18n.js')}
 results = []
 
 
@@ -59,10 +62,13 @@ def http(url, method='GET'):
 def main():
     # ② 集合差異（靜態，import app）——本次只多 /api/health
     import app as appmod
-    diff_extra = appmod._OPEN_PATHS - BASELINE_OPEN
-    diff_removed = BASELINE_OPEN - appmod._OPEN_PATHS
-    rec(f"② _OPEN_PATHS 本次只多 /api/health（多={sorted(diff_extra)}, 少={sorted(diff_removed)}）",
-        diff_extra == {'/api/health'} and not diff_removed)
+    sys.path.insert(0, os.path.join(REPO, 'tools'))
+    import open_whitelist_scan as ows
+    actual = set(ows.scan().keys())
+    rec(f"② 未登入實測打得進去的 (方法,路徑) == 明確白名單（多={sorted(actual - EXPECT_OPEN)}, 少={sorted(EXPECT_OPEN - actual)}）",
+        actual == EXPECT_OPEN)
+    rec(f"②b 程式裡的 _OPEN_PATHS 與 _STATIC_PUBLIC 沒有白名單以外的路徑（{sorted(appmod._OPEN_PATHS | appmod._STATIC_PUBLIC)}）",
+        {p for _m, p in EXPECT_OPEN} >= (appmod._OPEN_PATHS | {'/' + x for x in appmod._STATIC_PUBLIC}))
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         db = os.path.join(tmp, 'h.db')
@@ -93,7 +99,7 @@ def main():
                 keys = set(json.loads(body).keys())
             except Exception:
                 pass
-            EXPECT_KEYS = {'ok', 'version', 'release_version', 'env', 'batch', 'db_file', 'started_at'}   # 2026-10-09 中樞:拿掉 approved_branch,多印批次/資料庫檔名/啟動時間
+            EXPECT_KEYS = {'ok', 'version', 'release_version', 'env', 'batch', 'build', 'batch_verified', 'db_file', 'started_at'}   # 2026-10-09 中樞:拿掉 approved_branch,多印批次/資料庫檔名/啟動時間;版本標示由程式自己算(build=程式檔指紋)
             rec(f"① 未登入 /api/health → 200 且鍵集嚴格=={sorted(EXPECT_KEYS)}（st={st}, keys={sorted(keys) if keys else keys}）",
                 st == 200 and keys == EXPECT_KEYS)
 

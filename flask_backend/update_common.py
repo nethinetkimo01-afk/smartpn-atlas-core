@@ -36,16 +36,19 @@ DEFAULTS = {
     'rowcount_ignore': ['activity_log', 'system_log', 'sessions', 'login_attempts'],
     'countdown_s': 180,          # 按下更新後、真正停站前的倒數(讓大家先存檔)
     'est_minutes': 1,            # 備援頁顯示的「約 N 分鐘」
+    'tmp_reserve_mb': 200,       # 取包到本機暫存:除了包本身大小,還要多留的空間(MB);不足 ⇒ 複製前就停(E-UPD-04)
+    'tmp_dir': '',               # 本機暫存位置;空 = 自動(129 安裝樹 <C:\\SmartPN>\\app ⇒ <C:\\SmartPN>\\_tmp;其它 ⇒ <tree>\\flask_backend\\data\\update_stage)
     'field_lock': False,         # True = 現場(manager)不得按更新鍵,只有 admin 能按(規格條 16:129 的鈕在 5140 真機成功前不交給現場)
 }
-STEP_LABEL = {'countdown': '倒數中,請先存檔', 'stage': '取包到本機', 'backup': '備份資料庫', 'stop': '停止服務', 'swap': '換程式', 'migrate': '升級資料庫',
+STEP_LABEL = {'countdown': '倒數中,請先存檔', 'stage': '下載更新檔', 'backup': '備份資料庫', 'stop': '停止服務', 'swap': '換程式', 'migrate': '升級資料庫',
               'start': '啟動服務', 'health': '檢查服務', 'verify': '核對資料筆數', 'rollback': '回滾'}
 
 
 def settings():
     s = {'total_s': DEFAULTS['total_s'], 'steps_s': dict(DEFAULTS['steps_s']),
          'rowcount_ignore': list(DEFAULTS['rowcount_ignore']), 'countdown_s': DEFAULTS['countdown_s'],
-         'est_minutes': DEFAULTS['est_minutes'], 'field_lock': DEFAULTS['field_lock']}
+         'est_minutes': DEFAULTS['est_minutes'], 'field_lock': DEFAULTS['field_lock'],
+         'tmp_reserve_mb': DEFAULTS['tmp_reserve_mb'], 'tmp_dir': DEFAULTS['tmp_dir']}
     try:
         with io.open(SETTINGS, encoding='utf-8-sig') as f:
             d = json.load(f)
@@ -57,6 +60,10 @@ def settings():
         for k in ('countdown_s', 'est_minutes'):
             if isinstance(d.get(k), (int, float)) and d[k] >= 0:
                 s[k] = d[k]
+        if isinstance(d.get('tmp_reserve_mb'), (int, float)) and d['tmp_reserve_mb'] >= 0:
+            s['tmp_reserve_mb'] = d['tmp_reserve_mb']
+        if isinstance(d.get('tmp_dir'), str):
+            s['tmp_dir'] = d['tmp_dir']
         if isinstance(d.get('field_lock'), bool):
             s['field_lock'] = d['field_lock']
         if isinstance(d.get('rowcount_ignore'), list):
@@ -64,6 +71,18 @@ def settings():
     except Exception:
         pass
     return s
+
+
+def stage_dir(tree):
+    """本機暫存位置(規格 20261009取包與安裝一律先複製到本機 條 3:固定一處,不用桌面/%TEMP%)。
+    設定 tmp_dir 優先;否則安裝樹最後一層叫 app ⇒ 它旁邊的 _tmp(129 = C:\\SmartPN\\_tmp);其它站(開發/演練)⇒ 樹內 data\\update_stage。"""
+    d = (settings().get('tmp_dir') or '').strip()
+    if d:
+        return d
+    tree = os.path.abspath(tree)
+    if os.path.basename(tree).lower() == 'app':
+        return os.path.join(os.path.dirname(tree), '_tmp')
+    return os.path.join(tree, 'flask_backend', 'data', 'update_stage')
 
 
 def read_json(p):

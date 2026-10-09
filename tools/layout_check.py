@@ -123,7 +123,8 @@ def main():
         ]
         for nm, body, dis, green, tip in states:
             fake(body)
-            pg.goto(a.base + '/ie-list'); pg.wait_for_selector('#grid tbody tr'); pg.wait_for_timeout(1200)
+            pg.goto(a.base + '/ie-list'); pg.wait_for_selector('#grid tbody tr')
+            pg.wait_for_function("()=>typeof _upd!=='undefined' && !!_upd.tip", timeout=20000); pg.wait_for_timeout(300)      # 等狀態真的畫上去(資料多時慢,固定等 1.2 秒會在畫之前就量)
             st = pg.evaluate("""()=>{const b=document.getElementById('btn-update');return {dis:b.disabled,cls:b.className,bg:getComputedStyle(b).backgroundColor,txt:b.textContent.trim(),spin:!!b.querySelector('.spin'),pe:getComputedStyle(b).pointerEvents}}""")
             pg.mouse.move(5, 5); pg.wait_for_timeout(100)      # 先離開(重載後滑鼠還停在原處,不會再送 mouseenter)
             pg.hover('#updwrap'); pg.wait_for_timeout(300)

@@ -67,6 +67,14 @@ def _read(p):
 
 
 def current_batch():
+    """目前批次:★優先用「程式自己算的指紋 = BUILD.json 指紋」驗證過的批次號;驗證不了才退回舊的 update_state.json(只供排序下一包,不顯示)。"""
+    try:
+        import version_info
+        c = version_info.current()
+        if c.get('batch_verified') and c.get('batch') is not None:
+            return int(c['batch'])
+    except Exception:
+        pass
     d = _read(STATE) or {}
     try:
         return int(d.get('batch'))
@@ -170,7 +178,7 @@ def status():
             # ★規格:running 但更新行程已不在 ⇒ 立刻判失敗(不等逾時)。標記仍在 ⇒ 下次服務啟動會自動回滾,話要說清楚。
             has_marker = os.path.exists(uc.MARKER)
             res = _fail_result(res, 'E-UPD-97', '更新行程中途消失' + (';下次服務啟動時會自動回滾,系統維持原版本' if has_marker else ',版本沒換'))
-        elif time.time() - started > st['total_s'] + st['countdown_s'] + 30:
+        elif time.time() - started > st['total_s'] + st['countdown_s'] + 30 and res.get('step') != 'migrate':      # 升級庫不被砍斷:它還在跑就不改寫成失敗
             res = _fail_result(res, 'E-UPD-30', '更新超過 %d 秒仍沒完成,請通知管理者' % st['total_s'])
         else:
             running = True
@@ -178,7 +186,12 @@ def status():
                     'step_s': round(time.time() - float(res.get('step_at') or started), 1),
                     'step_budget_s': res.get('step_budget_s'), 'elapsed_s': round(time.time() - started, 1),
                     'total_s': st['total_s']}
-    return {'ok': True, 'current': cur, 'running': running, 'progress': prog,
+    try:
+        import version_info
+        _vc = version_info.current()
+    except Exception:
+        _vc = {'build': None, 'batch_verified': False}
+    return {'ok': True, 'current': cur, 'running': running, 'progress': prog, 'build': _vc.get('build'), 'batch_verified': bool(_vc.get('batch_verified')),
             'latest': (res if res and not res.get('running') else None),
             # ★畫面只拿得到批號;路徑、檔名、包資料夾名一概不回
             'available': ({'batch': nxt[0]} if nxt else None),

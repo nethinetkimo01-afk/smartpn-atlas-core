@@ -72,7 +72,7 @@ POSTKEY = d._POST_GROUP_KEY
 B_SPEC = '10_SPEC.md'
 KEYMAP = {
     'process_name':   ('process_name',   '10_SPEC_欄位.csv「流程」手填;10_SPEC 2-1 #2 流程名稱;舊欄同名(遷移範圍與帳號 三 條5「工序名稱」)'),
-    'part_name':      ('process_name',   '10_SPEC 2-2 #3/#4「部件名稱(中)/(越)」手工,(越)=process_name_vi ⇒ 部件名稱存在 process_name 系欄;Jim 2026-10-09 16:31「部件欄…要取舊系統的部件名稱欄」'),
+    'part_name':      ('process_name',   '舊系統匯入程式 flask_backend/ie_import_cutting.py L113~L140:process_name = Excel 第 4 欄(部件名稱)、part_name = 第 2 欄(材料類別)的承接值;10_SPEC 2-2 #3/#4;Jim 16:31「部件欄…要取舊系統的部件名稱欄」'),
     'mat_cat':        ('mat_cat',        '10_SPEC 2-2 #1 材料類別 手工;遷移範圍與帳號 三 條5「材料類別」;舊欄同名'),
     'layers_per_cut': ('layers_per_cut', '10_SPEC 2-2 #5 層數 手工;舊欄同名'),
     'qty_per_pair':   ('qty_per_pair',   '10_SPEC 2-2 #6 片數/雙 手工;舊欄同名'),
