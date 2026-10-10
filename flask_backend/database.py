@@ -3424,10 +3424,12 @@ POST_LABEL = {'post_marking': '印线/画线', 'post_skiving': '削皮', 'post_a
 POST_LABEL_D = {'post_marking': '烘鞋垫', 'post_skiving': '轉印鞋垫'}
 
 
-def post_fields_of(zone_type):
-    """各 zone type 實際渲染的後製分組（地基版 postFieldsOf 原邏輯）。
+def legacy_post_keys(zone_type):
+    """【舊寬欄對照】各 zone type 在 `model_ie_process` 上有哪幾組舊 `post_*` 寬欄(A＝6 組／B＝5 組／D＝2 組／其餘無)。
 
-    A＝6 組含磨皮／B＝5 組／D＝烘鞋垫+轉印鞋垫 2 組／其餘無。
+    ★2026-10-10(C-1382):這**不是**「畫面預設顯示哪幾組」。post 清單只由 `model_post_op` 決定(BT-28~BT-32:
+      掛 Model 層、動態、不得寫死);這張對照只用在【把舊寬欄的值對回哪個 key、叫什麼名字】——
+      遷移(`migrate_post_to_long`)與回填工具(`tools\\backfill_post_ops.py`)用它,畫面與小計不用。
     """
     if zone_type == 'A':
         return list(POST_ALL)
@@ -3435,6 +3437,16 @@ def post_fields_of(zone_type):
         return POST_ALL[:5]
     if zone_type == 'D':
         return ['post_marking', 'post_skiving']
+    return []
+
+
+def post_fields_of(zone_type):
+    """★已不再有寫死預設(C-1382,中樞 2026-10-10):一律回 `[]`。
+
+    原本這裡回「各 zone type 預設顯示哪幾組」(A＝6 組…),沒有 `model_post_op` 的 Model 就拿它當清單 ——
+    與 BT-28~BT-32「post 清單掛 Model 層、動態、不得寫死」直接衝突(Model 125 沒設任何 post 工序,畫面卻顯示 6 個工序名)。
+    現在畫面與小計**只讀 `model_post_op`**;函式保留(呼叫端契約不變),但永遠回空。舊寬欄對照見 `legacy_post_keys()`。
+    """
     return []
 
 
@@ -4589,7 +4601,7 @@ def post_seed_for(zone_type):
       只是多一列 `model_post_op`，**不動 schema、不改任何常數**。
     ★回的是 (legacy_key, name_zh) 配對，因為遷移要靠 `legacy_key` 對回舊欄。
     """
-    keys = post_fields_of(zone_type) or []
+    keys = legacy_post_keys(zone_type) or []          # 舊寬欄對照(不是預設顯示清單,見 legacy_post_keys)
     label = POST_LABEL_D if zone_type == 'D' else POST_LABEL
     # ★type D（YINGHUI）借用前兩欄存「烘鞋垫／轉印鞋垫」——**這是欄位借用，不是兩個獨立工序**
     #   （Jim 已明示）。∴ 種子的 name_zh 必須用 POST_LABEL_D，
@@ -4630,6 +4642,9 @@ def ensure_post_seeded(model_id, segment, zone):
     ★已經種過就不再種 —— 判準是 `model_post_ops()` 非空。
     ★回傳:有沒有真的種(True/False)。
     """
+    # ★★2026-10-10(C-1382,中樞處置順序二):【不再種預設】。post 清單只由 `model_post_op` 決定、不得寫死(BT-28~BT-32):
+    #   新增一組就只建那一組;沒有任何組的 Model 就沒有 post 欄。(舊行為:第一次按「＋工序組」先種整組預設六組。)
+    return False
     seg = (segment or '').strip()
     z = (zone or '').strip()
     if not seg or not z or model_post_ops(model_id, seg, z):
@@ -4703,7 +4718,7 @@ def add_model_post_op(model_id, segment, zone, name_zh, name_vi=None):
     # ★★C-451:★改呼叫具名的 `ensure_post_seeded()` —— ★原本這一整段內嵌在這裡,
     #   ★而【刪除】也要種同一批(預設六組在長表裡沒有列 ⇒ 沒有 op_id ⇒ 刪不掉)。
     #   ★兩份表述必有一份先腐爛(D-42)⇒ ★抽成一支,兩邊共用。
-    ensure_post_seeded(model_id, seg, z)
+    # ★C-1382:不再先種預設(沒有預設可種);新增一組就只建那一組。
     c = get_conn()
     try:
         dup = c.execute(
@@ -4745,9 +4760,7 @@ def delete_model_post_op(model_id, post_op_id, segment=None, zone=None, legacy_k
     #   ★第一版寫成 `add_model_post_op(..., _seed_only=True)` 再 `except TypeError: pass`
     #   —— ★那是【靜默失敗】:參數不存在時什麼都沒做,★而刪除照樣回 ok。
     #   ★∴ 改成呼叫具名種子函式,★失敗要看得見。
-    if legacy_key and segment and zone:
-        ensure_post_seeded(model_id, segment, zone)
-    if legacy_key and segment and zone:
+    if legacy_key and segment and zone:                 # ★C-1382:不再種預設;只在既有的 model_post_op 裡依 legacy_key 找
         _c = get_conn()
         try:
             r = _c.execute('SELECT id FROM model_post_op WHERE model_id=? AND segment=? '
@@ -4846,15 +4859,8 @@ def migrate_post_to_long(conn=None, dry_run=False):
                     continue                      # 這一組這一列全空 → 不建、不搬
                 if key not in op_cache:
                     op_cache[key] = {}
-                    if not dry_run:
-                        # ★整組種齊:只替有值的那幾組建列,會讓該分區的清單「變成唯一權威」而其餘組當場消失
-                        #   (實得 2026-10-07:替 GD-M30 按＋工序組 → 全庫遷移 → GD-M3 裁斷機 6 組只剩 2 組)
-                        for _i, (_lk, _nm) in enumerate(post_seed_for(ztype), 1):
-                            c.execute(
-                                'INSERT OR IGNORE INTO model_post_op'
-                                '(model_id,segment,zone,seq,name_zh,name_vi,legacy_key,active,created_by)'
-                                " VALUES(?,?,?,?,?,NULL,?,1,'migrate_post_to_long')",
-                                (r['model_id'], r['segment'], r['zone'], _i, _nm, _lk))
+                    # ★2026-10-10(C-1382):不再「整組種齊」—— 只替【有值的那幾組】建列(沒值的組不建;BT-28~BT-32)。
+                    #   (原本整組種齊是為了防「清單變唯一權威、其餘預設組消失」;預設組已不存在,這個理由不再成立。)
                 if legacy_key not in op_cache[key]:
                     exist = c.execute(
                         'SELECT id FROM model_post_op WHERE model_id=? AND segment=? '
@@ -7538,18 +7544,14 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
         dyn_ops = zone_ops.get(z) or []
         # ★★C-512:★Excel 說了這一區有哪幾組 post —— ★沒有就一組都不畫。
         _xp = excel_post_groups(seg, z)
-        if _xp is not None:
-            zposts = [k for k in zposts if k in _xp]
-            dyn_ops = [o for o in dyn_ops if (o['legacy_key'] or '') in _xp]
+        if _xp is not None and not _xp:
+            dyn_ops = []              # Excel 說這一區沒有 post 欄群(EMMA/YINGHUI…)⇒ 不畫(結構,不是預設)
         if dyn_ops:
             zpost_meta = [{'key': (o['legacy_key'] or ('op%d' % o['id'])),
                            'label': o['name_zh'], 'label_vi': o['name_vi'],
                            'op_id': o['id'], 'seq': o['seq']} for o in dyn_ops]
         else:
-            zpost_meta = [{'key': b,
-                           'label': (POST_LABEL_D.get(b) if ztype == 'D' else POST_LABEL[b]),
-                           'label_vi': None, 'op_id': None, 'seq': i + 1}
-                          for i, b in enumerate(zposts)]
+            zpost_meta = []           # ★C-1382:沒有 model_post_op ⇒ 沒有 post 欄(不再退回寫死預設)
         # ★F-047：分區 IE 秒 ＝ 各道標時 ＋ post 橫向工序欄群的標時；
         #   ★小計一律走 `zone_rollup()`（D-42 單一表述律）——本迴圈只負責「每一格畫什麼」，
         #     **不再自己累加**。先前這裡有一份累加、`list_ie_models()` 有另一份，
@@ -7710,7 +7712,10 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                     #   `op_id` 一併帶出來 —— 存檔口要靠它寫 `model_ie_post_value`，
                     #   前端才不必自己去猜「這一組對應庫裡哪一列」。
                     'post_fields': zpost_meta,
-                    'post_source': 'dynamic' if dyn_ops else 'legacy',
+                    'post_source': 'dynamic' if dyn_ops else 'none',
+                    # ★C-1382:這一區「結構上可以有 post 組」(Excel 資料頁籤有 post 欄群)—— 沒有任何組時畫面仍要給「＋工序組」入口,
+                    #   否則沒有清單的 Model 永遠加不出第一組。
+                    'post_capable': bool(_xp),
                     # ★★C-320（2026-08-17，BT-17／BT-18）：★`std_source` 重新定義。
                     #   ★★改前:裁斷機 `formula_cut`、★其餘裁斷區一律 `manual`、其他段 `formula_allowance`
                     #     ⇒ ★前端看到 `manual` 就把【標準時間】畫成★**黃底手填格**

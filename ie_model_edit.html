@@ -1644,7 +1644,7 @@ function zoneTable(z){
   //   ★★鎖定版上 `editor` 也不畫(★與 `_impDis` / `_postDis` 同口徑:鎖定版改不動,
   //     ★畫一顆加組的鈕等於騙人);★未鎖定且已分派的 Model 上 `editor` ★照舊看得到。
   const _addPostDis = toolsOff();   // 2026-10-07 修正單 7a:鎖定版上工具鈕照常顯示(只有唯讀/待審/未分派才藏)
-  const addPostBtn = (posts.length && !_addPostDis)
+  const addPostBtn = ((posts.length || z.post_capable) && !_addPostDis)       // ★C-1382:沒有任何組的 Model 也要有「＋工序組」入口(結構上可有 post 的分區)
     ? '<button type="button" class="btn-addpost" data-addpost="'+zi+'"'+
       ' title="'+esc(AtlasI18n.t('tip.addpost'))+'"'+
       ' onclick="event.stopPropagation();addPostOp(\''+esc(z.zone)+'\')"'+
@@ -1700,7 +1700,7 @@ function zoneTable(z){
     'border-radius:3px;background:#eef3fc;cursor:pointer">'+
     esc(AtlasI18n.t('btn.import'))+'</button>';
   const info=(posts.length? (AtlasI18n.t('zone.posts')+postList+addPostBtn)
-                          : AtlasI18n.t('zone.noposts'))+
+                          : (z.post_capable? (AtlasI18n.t('zone.nopostsyet')+addPostBtn) : AtlasI18n.t('zone.noposts')))+
     mergeBtn + groupsHtml + impBtn +
     AtlasI18n.t('zone.stdsrc')+AtlasI18n.t('std.'+(
       // ★★C-1289：補上 `formula_machine`（ATOM/EMMA/Laser/YINGHUI）——

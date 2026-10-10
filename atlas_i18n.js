@@ -420,6 +420,8 @@
     'hdr.frozen': { zh: '凍結區', en: 'Frozen', vi: 'Vùng cố định' },
     'hdr.main':   { zh: '主計算區', en: 'Main area', vi: 'Vùng tính chính' },
     'zone.posts':    { zh: '橫向工序：', en: 'Post processes: ', vi: 'Công đoạn sau: ' },
+    'zone.nopostsyet': { zh: '（這個 Model 還沒有後製工序組；按右邊加上）', en: '(This model has no post-process groups yet; add one on the right)',
+                         vi: '(Model này chưa có nhóm công đoạn sau; bấm bên phải để thêm)' },
     'zone.noposts':  { zh: '（此分區無後製工序欄）', en: '(no post-process columns in this zone)',
                        vi: '(khu vực này không có cột công đoạn sau)' },
     'zone.stdsrc':   { zh: '　｜標時來源：', en: '  |  Std time source: ',
