@@ -412,6 +412,19 @@ def run(a):
         for x, sc_ in post_pairs:
             pair[x['idx']] = sc_['idx']; used.add(sc_['idx'])
         post_x = {x['idx'] for x, _ in post_pairs}
+        # ★步 2a(中樞裁示甲,只限 post 群組):系統公式字串按【位置】取系統欄位表同位置的那一欄(畫面欄名是通用後綴,對不上系統表的「工序名_後綴」)。
+        #   不做成通用欄名別名,不影響其它分區/其它欄的比對。
+        zrec_post_rules = []
+        SUFFIX_OK = {'標準時間': ('標時', '標準時間'), '理論人數': ('理論人數',), '實際人數': ('實際人數',)}
+        for k_, (x, sc_) in enumerate(post_pairs):
+            d_ = sysdef[sc_['idx'] - 1] if sysdef and sc_['idx'] - 1 < len(sysdef) else None
+            suf = re.search(r'_(標準時間|理論人數|實際人數)$', x['name']).group(1)
+            ok_suf = nrm(sc_['name']) in SUFFIX_OK[suf]
+            dsuf = bool(d_ and nrm(d_[0]).endswith('_' + suf))
+            if d_ and ok_suf and dsuf:
+                sc_['formula'] = d_[3] or ''
+                sc_['key'] = d_[1]
+            zrec_post_rules.append((k_ + 1, x['idx'], x['name'], sc_['idx'], sc_['name'], d_[0] if d_ else '(系統表無此位置)', 'ok' if (d_ and ok_suf and dsuf) else '後綴不符,未接公式'))
         # 欄序:配對成功的欄,比「在配對欄裡排第幾」(缺/多欄不連帶算錯)
         px = [x for x in xc if x['idx'] in pair]
         rank_x = {x['idx']: n for n, x in enumerate(px)}
@@ -448,6 +461,7 @@ def run(a):
             zrec['rows'].append(dict(x=x, s=sc_, cats=cats, note=note, alias='', dbcol=dbcol, dbkey=dbk, post=(x['idx'] in post_x)))
             for c in cats:
                 zrec['cnt'][c] += 1
+        zrec['post_rules'] = zrec_post_rules
         if post_pairs and any(nrm(x['name']) != nrm(sc_['name']) for x, sc_ in post_pairs):
             zrec['cnt']['⑤欄名不同'] += 1                            # post 群組整組只算 1 項
             zrec['post_group'] = '%d 欄(%d 組 × 3):資料頁籤欄名帶工序名,畫面不帶' % (len(post_pairs), len(post_pairs) // 3)
@@ -586,6 +600,19 @@ def md(R, a):
         if t.get('post_group'):
             A('')
             A('- post 群組:' + t['post_group'])
+        if t.get('post_rules'):
+            A('')
+            A('**post 群組配對規則(★只用在 post 群組,不是通用欄名別名,不影響其它分區/其它欄):**')
+            A('')
+            A('1. 資料頁籤裡欄名形如「〈工序名〉_標準時間 / _理論人數 / _實際人數」的欄,依**由左到右的位置**,與畫面裡**尚未配對、且欄名為「標時 / 理論人數 / 實際人數」**的欄,依序一對一配對(第 N 個 ↔ 第 N 個)。')
+            A('2. 配對成立的條件:資料頁籤欄的後綴(標準時間/理論人數/實際人數)與畫面欄名相符(標準時間 ↔ 標時;理論人數 ↔ 理論人數;實際人數 ↔ 實際人數)。')
+            A('3. 系統公式 = 系統欄位表(`ie_excel_source`)中**畫面同一位置**的那一欄的公式;該欄名後綴也要與資料頁籤欄相符,否則不接公式。')
+            A('4. 這一整組欄名「不帶工序名」的差異,整組只算 1 項(⑤欄名不同)。')
+            A('')
+            A('| 組內位置 | 資料頁籤欄序 | 資料頁籤欄名 | 畫面欄序 | 畫面欄名 | 系統欄位表同位置欄名 | 結果 |')
+            A('|---:|---:|---|---:|---|---|---|')
+            for pr in t['post_rules']:
+                A('| %d | %d | %s | %d | %s | %s | %s |' % pr)
         A('')
         if not t['xc']:
             A('**資料頁籤讀不到這個分區。**')
