@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""工單 20261010 步 6 真機驗收:欄名中越對照(規格書修正單_20261010_欄名中越對照與語言切換範圍_v2 條 6 逐項)+ 裁斷機欄序。
+"""工單 20261010 步 6 真機驗收:欄名中越對照(規格書修正單_20261010_欄名中越對照與語言切換範圍_v3 條 6 逐項)+ 裁斷機欄序。
 在【真的站】(預設 5140)上用 Chromium 真登入、真點語言切換鈕,逐分區比對切換前後。唯讀:不輸入、不存檔。
   預期的越文表 = 直接解析 v2 修正單條 4 的表(不是程式裡的那張,免得拿程式驗程式)。
   條 6.1 23 區逐區切中↔越,22 個欄名全部有越文,無漏翻、無殘留中文
@@ -13,7 +13,7 @@ import argparse, collections, json, os, re, sys, time
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 from playwright.sync_api import sync_playwright
 
-V2 = r'D:\smartpn-datacenter\DC\1_規格\M1_IE\規格書修正單_20261010_欄名中越對照與語言切換範圍_v2.md'
+V2 = r'D:\smartpn-datacenter\DC\1_規格\M1_IE\規格書修正單_20261010_欄名中越對照與語言切換範圍_v3.md'
 ap = argparse.ArgumentParser()
 ap.add_argument('--base', default='http://127.0.0.1:5140')
 ap.add_argument('--models', default='3,125')
@@ -27,14 +27,14 @@ os.makedirs(a.out, exist_ok=True)
 EXP = collections.OrderedDict()
 POST_SUF = {}
 txt = open(V2, encoding='utf-8').read()
-sec = txt.split('## 條 4')[1].split('### post 群組欄名')[0]
+sec = txt.split('## 條 5')[1].split('### post 群組欄名')[0]
 for m in re.finditer(r'^\|\s*(\d+)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|', sec, re.M):
     EXP[m.group(2).strip()] = m.group(3).replace('**', '').strip()
 post_sec = txt.split('### post 群組欄名')[1].split('### 合計列')[0]
-for m in re.finditer(r'^\|\s*(_\S+)\s*\|\s*(_.+?)\s*\|', post_sec, re.M):
+for m in re.finditer(r'`(_[^`\s]+)`\s*→\s*`(_[^`]+)`', post_sec):
     POST_SUF[m.group(1)] = m.group(2)
 print('預期越文表(取自 v2 條 4):%d 個欄名;post 後綴 %d 個' % (len(EXP), len(POST_SUF)))
-assert len(EXP) == 22, len(EXP)
+assert len(EXP) == 22 and len(POST_SUF) == 3, (len(EXP), len(POST_SUF))
 CJK = re.compile(r'[\u3400-\u9fff\uf900-\ufaff]')
 
 JS = r"""() => {
@@ -146,8 +146,10 @@ with sync_playwright() as pw:
                 d_num = [d for d in diffs if d[2] in NUMERIC]
                 d_txt = [d for d in diffs if d[2] not in NUMERIC]
                 ck(zt + ' 6.4 數值欄(標時/理論人數/實際人數等)切換前後逐格相同,切回中文也相同', not d_num and n0 == n2, d_num[:3])
-                ck(zt + ' 6.3 手填文字欄(流程/部件/材料/機器名稱…)切換前後逐格相同', not d_txt, '差異欄=%s;例=%s' % (sorted({d[2] for d in d_txt}), [(d[0], d[3][:40], d[4][:40]) for d in d_txt[:2]]))
-                ck(zt + ' 6.3 post 組頭(工序名)原樣', a0['hdr1'] == a1['hdr1'] == a2['hdr1'], (a0['hdr1'], a1['hdr1']))
+                blank = [(r, c) for r, (ra, rb) in enumerate(zip(n0, n1)) for c, (x, y) in enumerate(zip(ra, rb)) if x.split(':', 1)[1] not in ('', '—') and y.split(':', 1)[1] in ('', '—')]
+                ck(zt + ' v3-8.3 越文模式手填值一格都不空白(中文模式有值的格,越文模式也有值)', not blank, blank[:3])
+                ck(zt + ' v3-8.3 手填文字欄(流程/部件/材料/機器名稱…)切換前後逐格相同(本庫無越文值,故應全同)', not d_txt, '差異欄=%s;例=%s' % (sorted({d[2] for d in d_txt}), [(d[0], d[3][:40], d[4][:40]) for d in d_txt[:2]]))
+                ck(zt + ' v3-8.4 post 工序名組頭原樣、沒有 (zh) 或任何標示', a0['hdr1'] == a1['hdr1'] == a2['hdr1'], (a0['hdr1'], a1['hdr1']))
                 # 6.5 欄序/對齊;欄寬
                 ck(zt + ' 6.5 欄數與欄序(以欄位位置對映)不變、對齊不變', len(a0['ths']) == len(a1['ths']) and a0['aligns'] == a1['aligns'] and a0['cellAlign'] == a1['cellAlign'], (a0['aligns'][:4], a1['aligns'][:4]))
                 dw = [(a0['ths'][i], a0['widths'][i], a1['widths'][i]) for i in range(min(len(a0['widths']), len(a1['widths']))) if abs(a0['widths'][i] - a1['widths'][i]) > 1.5]
@@ -184,7 +186,16 @@ ck('6.2 分區名「成型UV」切越文後 UV 仍在(混合名,英文段保留;
 ck('6.2 頁籤 STF 切越文後仍是 STF', all('STF' in d['tabs_vi'] for d in det), [d['tabs_vi'] for d in det][:1])
 tt_zh = [d['tt_zh'] for d in det if d['tt_zh']]
 tt_vi = [d['tt_vi'] for d in det if d['tt_vi']]
-ck('6.2 TT:畫面上找不到 TT 字樣(只在 Excel 參數列),本項在畫面上無從驗 —— 不算過也不算不過', True, 'N/A:tt_zh=%s tt_vi=%s' % (tt_zh[:1], tt_vi[:1]))
+# TT 不驗(v3 條 3:畫面沒有這個字串)
+# v3-8.8 健康頁三欄:commit = HEAD、啟動時間、DB 檔名(不得有完整路徑)
+import subprocess
+head = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=r'D:\smartpn-mp-model-wt', capture_output=True).stdout.decode().strip()
+h = res.get('health') or {}
+ck('v3-8.8 健康頁 commit = HEAD', h.get('commit') == head, (h.get('commit'), head))
+ck('v3-8.8 健康頁 啟動時間有值', bool(h.get('started_at')), h.get('started_at'))
+ck('v3-8.8 健康頁 DB 只印檔名(db_file 無路徑字元、沒有 db_path 鍵、任何欄位值都沒有完整路徑)',
+   bool(h.get('db_file')) and '\\' not in h.get('db_file') and '/' not in h.get('db_file') and 'db_path' not in h
+   and not any(isinstance(v, str) and (':\\' in v or v.startswith('/')) for v in h.values()), h)
 # 步 6.6 裁斷機欄序
 for mid, first3 in cutting_order.items():
     ck('步 6.6 Model %d 裁斷機欄序 = 序號 / 材料 / 部件' % mid, first3 == ['序號', '材料', '部件'], first3)
