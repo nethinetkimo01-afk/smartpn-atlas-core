@@ -2,7 +2,7 @@
 """spec_vs_system.py —— 規格對帳(唯讀):`IE_spec_Jim.xlsx` ⑪欄位明細 + ⑦分區清單 對 系統【實際】欄位。
 依據:DC\\5_產出\\更新包\\SmartPN_Install_129\\00_規格優先流程_20261009→20261010(關卡 3 條 8~12)、指令 2026-10-10 09:05。
 
-★基準只有一個:Excel 的 ⑪(欄序/欄名/性質/公式/精度/備註)與 ⑦(23 個分區與欄數)。程式【讀】xlsx,不人工抄。
+★基準 = Excel 資料頁籤(裁斷/針車/成型/STF 各分區的表頭 + 第一筆資料列)+ ⑦分區清單(依 C-505 / BT-18,Jim 2026-08-18 裁定以資料頁籤為準);⑪欄位明細 = 分析產物·非基準·未依 C-505 更新,只在「Excel 內部不一致」當被對照的一側。程式【讀】xlsx,不人工抄。
 ★下列只當「被比對的那一側」,不當基準:IE_SYS_DUMP.csv、10_SPEC_欄位.csv、IE_SPEC_V2.csv、IE_COLUMN_SPEC.md、程式碼、資料庫結構。
 ★系統那一側分開取兩份,不一致本身列為差異:
     a 畫面實際渲染的欄(臨時埠起工作樹現行程式,Chromium 真登入,逐分區抓表頭與第一筆資料列的可輸入/下拉/鎖死)
@@ -17,7 +17,7 @@ import argparse, collections, json, os, random, re, shutil, socket, sqlite3, sub
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 DEFAULT_XLSX = r'D:\smartpn-datacenter\DC\1_規格\IE規格書_Jim版.xlsx'      # 與 D:\smartpn-1008\app\spec\IE_spec_Jim.xlsx 同檔(sha256 相同,2026-10-10 查)
-DEFAULT_OUT = r'D:\smartpn-datacenter\DC\5_產出\欄位結構_Excel對系統_差異表_20261010.md'
+DEFAULT_OUT = r'D:\smartpn-datacenter\DC\5_產出\欄位結構對帳_腳本輸出_基準資料頁籤_20261010.md'
 SEGS = {'裁斷': 'cutting', '針車': 'stitching', '成型': 'assembly', 'STF': 'stf'}
 SEGZH = {v: k for k, v in SEGS.items()}
 # ⑪ 舊分區名 → 系統現行分區名(系統 ZONE_ALIAS;⑦ 與系統都用新名)
@@ -380,7 +380,11 @@ def run(a):
     tot = collections.Counter()
     for z7 in Z7:
         seg, zone = z7['seg'], z7['zone']
-        xc = [dict(idx=r['seq'], name=r['name'], nat=r['nat'], formula=r['formula'], prec=r['prec'], note=r['note']) for r in sorted(ref.get((seg, zone), []), key=lambda r: r['seq'])]
+        # ★基準 = 資料頁籤(裁斷/針車/成型/STF)該分區的表頭 + 第一筆資料列(有公式 = 公式,否則 = 手工;下拉在檔案上判不出來,見限制)
+        dcols = ex['data'].get((seg, zone)) or []
+        xc = [dict(idx=i + 1, name=d['name'], nat=('公式' if d['formula'] else '手工'), formula=d['formula'], prec='', note='', letter=d['letter']) for i, d in enumerate(dcols)]
+        if not dcols:
+            R['unable'].append('資料頁籤讀不到分區「%s/%s」' % (seg, zone))
         # 系統畫面
         scr = next((t for t in (screen or {}).get(SEGS[seg], []) if t['zone'] == zone), None)
         sysdef = SYS.get((SEGS[seg], zone))
@@ -396,72 +400,63 @@ def run(a):
             zrec['cnt']['⑪無此分區'] += 1
         if not scr:
             zrec['cnt']['畫面無此分區'] += 1
-        pair, alias_used = pair_cols(zone, xc, sc)
-        seq_pairs = [pair[x['idx']] for x in xc if x['idx'] in pair]
-        keep = lis_keep(seq_pairs)
-        posn = {x['idx']: n for n, x in enumerate([x for x in xc if x['idx'] in pair])}
-        sby = {s['idx']: s for s in sc}
-        # 公式表達式(⑪ / 系統)
-        xdefs, sdefs = {}, {}
+        pair, used = {}, set()
+        for x in xc:                                            # 欄名逐字相同(去空白/全半形括號)才配對;不做任何同義對照
+            for sc_ in sc:
+                if sc_['idx'] not in used and nrm(x['name']) == nrm(sc_['name']):
+                    pair[x['idx']] = sc_['idx']; used.add(sc_['idx']); break
+        # post 群組:資料頁籤的欄名帶工序名(例「印线/画线_標準時間」);畫面表頭只寫「標時/理論人數/實際人數」。依序配對,整組算 1 項
+        xpost = [x for x in xc if x['idx'] not in pair and re.search(r'_(標準時間|理論人數|實際人數)$', x['name'])]
+        spost = [sc_ for sc_ in sc if sc_['idx'] not in used and nrm(sc_['name']) in ('標時', '理論人數', '實際人數', '標準時間')]
+        post_pairs = list(zip(xpost, spost))
+        for x, sc_ in post_pairs:
+            pair[x['idx']] = sc_['idx']; used.add(sc_['idx'])
+        post_x = {x['idx'] for x, _ in post_pairs}
+        # 欄序:配對成功的欄,比「在配對欄裡排第幾」(缺/多欄不連帶算錯)
+        px = [x for x in xc if x['idx'] in pair]
+        rank_x = {x['idx']: n for n, x in enumerate(px)}
+        rank_s = {sid: n for n, sid in enumerate(sorted(pair.values()))}
+        sby = {sc_['idx']: sc_ for sc_ in sc}
         for x in xc:
-            v = canon_name(x['name'])
-            if x['nat'] == '公式' and x['formula'] and v:
-                xdefs[v] = xl_formula_to_py(x['formula'], None)[0]
-        data_cols = ex['data'].get((seg, zone)) or ex['data'].get((seg, ref_orig_name.get((seg, zone), zone))) or []
-        l2n = {d['letter']: d['name'] for d in data_cols}
-        for d in data_cols:
-            v = canon_name(d['name'])
-            if d['formula'] and v:
-                sdefs[v] = sys_formula_to_py(d['formula'], l2n, None)[0]
-        for x in xc:
-            s = sby.get(pair.get(x['idx']))
-            cats = []
-            note = ''
-            if s is None:
+            sc_ = sby.get(pair.get(x['idx']))
+            cats, note = [], ''
+            if sc_ is None:
                 cats.append('①系統缺')
             else:
-                if nrm(x['name']) != nrm(s['name']) and nrm(x['name']).replace('名稱', '') != nrm(s['name']):
-                    cats.append('⑤欄名不同')
-                if x['idx'] in alias_used and nrm(x['name']) == nrm(s['name']):
-                    pass
-                snat = s['nat'].split('(')[0]
-                xn = x['nat']
-                if xn != snat and not (x['name'] == '序號' and snat in ('自動編號', '手工')) and '無資料列' not in s['nat']:
+                if x['idx'] in post_x:
+                    if nrm(x['name']) != nrm(sc_['name']):
+                        note = '畫面欄名不帶工序名(post 群組,整組算 1 項)'
+                else:
+                    if nrm(x['name']) != nrm(sc_['name']):
+                        cats.append('⑤欄名不同')
+                    if rank_x[x['idx']] != rank_s[sc_['idx']]:
+                        cats.append('⑤欄序不同')
+                snat = sc_['nat'].split('(')[0]
+                if (x['nat'] == '公式') != (snat == '公式'):
                     cats.append('③性質不符')
-                elif '無資料列' in s['nat'] and xn != snat:
-                    cats.append('③性質不符')
-                if posn[x['idx']] not in keep:
-                    cats.append('⑤欄序不同')
-                if xn == '公式' and snat == '公式':
-                    vx, vs = canon_name(x['name']), canon_name(s['name'])
-                    xf = x['formula']
-                    sf = s['formula']
-                    if xf and sf:
-                        xe, xu = xl_formula_to_py(xf, None)
-                        vsx = canon_name(next((d['name'] for d in data_cols if d['formula'] == sf), s['name']))
-                        se, su = sys_formula_to_py(sf, l2n, None)
-                        res_, why = formulas_equal(xe, se, {k: v for k, v in xdefs.items() if k != vx}, {k: v for k, v in sdefs.items() if k != vs}, 6)
-                        if res_ is None:
-                            note = '④未判定:' + why
-                            zrec['cnt']['④未判定'] += 1
-                        elif not res_:
-                            cats.append('④公式不同')
-                            note = why
-                elif xn == '公式' and snat != '公式':
-                    note = '(公式 → 系統不是公式,見③)'
-            dbk = s['key'] if s else None
+                elif snat == '下拉':
+                    note = (note + ';' if note else '') + 'Excel 資料頁籤判不出下拉,畫面是下拉選單(不計差異)'
+                if x['nat'] == '公式' and snat == '公式':
+                    def nf(f):
+                        f = (f or '').replace('$B$4', '@TT@')
+                        return re.sub(r'([A-Z]{1,2})\d+', r'\1', f)
+                    if nf(x['formula']) != nf(sc_['formula']):
+                        cats.append('④公式不同')
+                        note = (note + ';' if note else '') + '忽略列號後公式字串不同'
+            dbk = sc_['key'] if sc_ else None
             dbcol = ('model_ie_process.' + dbk if dbk in dbcols['model_ie_process'] else ('model_ie_row_actual.' + dbk if dbk in dbcols['model_ie_row_actual'] else None)) if dbk else None
-            zrec['rows'].append(dict(x=x, s=s, cats=cats, note=note, alias=alias_used.get(x['idx'], ''), dbcol=dbcol, dbkey=dbk))
+            zrec['rows'].append(dict(x=x, s=sc_, cats=cats, note=note, alias='', dbcol=dbcol, dbkey=dbk, post=(x['idx'] in post_x)))
             for c in cats:
                 zrec['cnt'][c] += 1
-        used_s = {pair[i] for i in pair}
-        for s in sc:
-            if s['idx'] not in used_s:
-                dbk = s['key']
+        if post_pairs and any(nrm(x['name']) != nrm(sc_['name']) for x, sc_ in post_pairs):
+            zrec['cnt']['⑤欄名不同'] += 1                            # post 群組整組只算 1 項
+            zrec['post_group'] = '%d 欄(%d 組 × 3):資料頁籤欄名帶工序名,畫面不帶' % (len(post_pairs), len(post_pairs) // 3)
+        for sc_ in sc:
+            if sc_['idx'] not in used:
+                dbk = sc_['key']
                 dbcol = ('model_ie_process.' + dbk if dbk in dbcols['model_ie_process'] else None) if dbk else None
-                lab = '②系統多' if xc else '(⑪沒有此分區)'      # ⑪ 整區沒定義時,系統的欄不算「多」(基準沒說話),另列
-                zrec['rows'].append(dict(x=None, s=s, cats=[lab], note='', alias='', dbcol=dbcol, dbkey=dbk))
-                zrec['cnt'][lab] += 1
+                zrec['rows'].append(dict(x=None, s=sc_, cats=['②系統多'], note='', alias='', dbcol=dbcol, dbkey=dbk, post=False))
+                zrec['cnt']['②系統多'] += 1
         for k, v in zrec['cnt'].items():
             tot[k] += v
         zones.append(zrec)
@@ -547,11 +542,11 @@ def md(R, a):
     A = L.append
     z = R['zones']
     tot = R['tot']
-    A('# 欄位結構:Excel(IE_spec_Jim.xlsx)對系統實際 · 差異表 · 2026-10-10')
+    A('# 欄位結構對帳 · 腳本輸出 · 基準 = 資料頁籤 + ⑦ · 2026-10-10')
     A('')
-    A('> 指令:`2026-10-10 09:05 第 1 階:規格對帳(唯讀)`。**全程唯讀:不改程式、不改規格、不匯入、不碰 129、不打包、不推遠端。**只產差異表,**不判定誰對**,要補什麼怎麼補由中樞裁、Jim 核。')
-    A('> 產生:`python tools\\spec_vs_system.py`(可重複跑;%s)。基準檔:`%s`(分頁:%s)。' % (R['when'], R['xlsx'], '、'.join(R['sheets'])))
-    A('> **基準只有 Excel ⑪欄位明細 + ⑦分區清單**。系統那一側分開取兩份:**a 畫面實際渲染的欄**(臨時埠、Chromium 真登入、逐分區抓表頭與第一筆資料列的可輸入/下拉/鎖死)、**b 資料庫實際欄位**(同一份 DB 複本 PRAGMA)。`IE_SYS_DUMP.csv`、`10_SPEC_欄位.csv`、`IE_SPEC_V2.csv`、`IE_COLUMN_SPEC.md` **一律沒有當基準、也沒讀**;系統的欄位定義我讀了 `ie_excel_source`(它是系統**執行期**載入的欄位表,屬系統那一側),只用來取「欄的公式字串與資料庫欄對應」。')
+    A('> 產生:`python tools\\spec_vs_system.py`(可重複跑;%s)。基準檔:`%s`(分頁:%s)。**全程唯讀:不改程式、不改規格、不匯入、不碰 129、不打包、不推遠端。**' % (R['when'], R['xlsx'], '、'.join(R['sheets'])))
+    A('> **基準 = `IE_spec_Jim.xlsx` 資料頁籤(裁斷/針車/成型/STF 各分區的表頭 + 第一筆資料列)+ ⑦對照表的分區清單**(依 C-505 / BT-18:以 Jim 的 Excel 資料頁籤為準)。**⑪欄位明細不是基準**(分析產物·非基準·未依 C-505 更新),只在第三節當被對照的一側。')
+    A('> 系統側分開取兩份:**a 畫面實際渲染的欄**(臨時埠、Chromium 真登入、逐分區抓表頭與第一筆資料列的可輸入/下拉/鎖死)、**b 資料庫實際欄位**(同一份 DB 複本 PRAGMA)。系統的欄位定義讀了 `ie_excel_source`(系統執行期載入的欄位表,屬系統那一側),只取「欄的公式字串與資料庫欄對應」。`IE_SYS_DUMP.csv`、`10_SPEC_欄位.csv`、`IE_SPEC_V2.csv`、`IE_COLUMN_SPEC.md` 沒讀、沒當基準。')
     if R['unable']:
         A('')
         A('> **做不到的(當場寫):**')
@@ -560,82 +555,64 @@ def md(R, a):
     A('')
     A('## 第一節 · 一句話總結')
     A('')
-    n11 = sum(len(x['xc']) for x in z)
-    bad = sorted(z, key=lambda t: -(sum(t['cnt'].get(c, 0) for c in ('①系統缺', '②系統多', '③性質不符', '④公式不同', '⑤欄名不同'))))
-    s5 = tot.get('⑤欄名不同', 0) + tot.get('⑤欄序不同', 0)
-    A('**⑦ 列 %d 區;⑪ 只定義其中 %d 區(%d 欄),⑪ 的分區名有 %d 個與 ⑦ 不同。以 ⑪ 為基準,系統(畫面)差:①系統缺 %d 欄、②系統多 %d 欄、③性質不符 %d 欄、④公式不同 %d 欄、⑤欄名不同/欄序不同 %d 欄(合計 %d 項差異);最嚴重的三區:%s。**' % (
-        len(z), sum(1 for x in z if x['xc']), n11, len(R['zone_name_diff']), tot.get('①系統缺', 0), tot.get('②系統多', 0), tot.get('③性質不符', 0), tot.get('④公式不同', 0), s5,
-        sum(tot.get(c, 0) for c in CATS), '、'.join('**%s/%s**(%d 項)' % (t['seg'], t['zone'], sum(t['cnt'].get(c, 0) for c in CATS)) for t in bad[:3])))
+    ok_zones = [t for t in z if not any(t['cnt'].get(c, 0) for c in CATS)]
+    bad = [t for t in z if t not in ok_zones]
+    A('**⑦ 列 %d 區,%d 區完全一致;有差異的 %d 區:%s。①系統缺 %d、②系統多 %d、③性質不符 %d、④公式不同 %d、⑤欄名不同 %d、⑤欄序不同 %d(合計 %d 項;post 群組整組算 1 項)。**' % (
+        len(z), len(ok_zones), len(bad), '、'.join('%s/%s' % (t['seg'], t['zone']) for t in bad) or '無',
+        tot.get('①系統缺', 0), tot.get('②系統多', 0), tot.get('③性質不符', 0), tot.get('④公式不同', 0), tot.get('⑤欄名不同', 0), tot.get('⑤欄序不同', 0), sum(tot.get(c, 0) for c in CATS)))
     A('')
     A('| 類別 | 項數 |')
     A('|---|---:|')
     for c in CATS:
         A('| %s | %d |' % (c, tot.get(c, 0)))
-    if tot.get('(⑪沒有此分區)'):
-        A('| (⑪ 整區沒定義的分區,系統欄不算「多」,另列)%d 區 | %d 欄 |' % (sum(1 for t in z if not t['xc']), tot['(⑪沒有此分區)']))
-    if tot.get('④未判定'):
-        A('| (④ 兩邊都是公式但算式含無法解析的名稱,未判定) | %d |' % tot['④未判定'])
-    A('| Excel 內部不一致(第三節) | %d 區有差異 |' % sum(1 for i in R['inconsistent'] if i['diffs']))
+    A('| Excel 內部不一致(第三節,資料頁籤 vs ⑪ vs ⑦) | %d 區有差異 |' % sum(1 for i in R['inconsistent'] if i['diffs']))
     A('| 畫面欄 vs 資料庫欄不一致(第四節) | %d 項 |' % (len(R['screen_vs_db']) + len(R['db_only'])))
     A('')
     A('**差異 ≠ 0 → 紅燈**(`00_規格優先流程` 關卡 3 條 10);本腳本在差異 ≠ 0 時 exit code = 1。')
     A('')
-    A('★**分區清單**:⑦ 列 %d 區;%s。⑪ 另有、⑦ 沒有的分區名(舊名):%s。' % (
-        len(z), ('畫面有 ⑦ 沒有的分區:' + str(R['screen_only_zones'])) if R['screen_only_zones'] else '畫面 %d 區與 ⑦ 名稱完全相同(多 0、少 %d)' % (sum(1 for t in z if t['screen_found']), sum(1 for t in z if not t['screen_found'])),
-        '、'.join('%s/%s(⑦ 叫「%s」)' % (s, o, n) for s, o, n in R['zone_name_diff']) or '無'))
+    A('★**分區清單**:⑦ 列 %d 區;%s。' % (len(z), ('畫面有 ⑦ 沒有的分區:' + str(R['screen_only_zones'])) if R['screen_only_zones'] else '畫面 %d 區與 ⑦ 名稱完全相同(多 0、少 %d)' % (sum(1 for t in z if t['screen_found']), sum(1 for t in z if not t['screen_found']))))
     A('')
-    A('## 第二節 · 逐區差異表(⑦ 的 23 區,以 ⑪ 為基準)')
+    A('## 第二節 · 逐區差異表(⑦ 的 23 區,以資料頁籤為基準)')
     A('')
-    A('讀法:左半 = Excel ⑪;右半 = 系統畫面實際渲染的欄(性質取自畫面:鎖死=公式、下拉選單=下拉、可輸入=手工;無資料列的區取規格表欄性質並標明);「DB 欄」= 該畫面欄對應的資料庫欄(model_ie_process / model_ie_row_actual,無則空)。')
-    A('「系統公式」= 系統執行期載入的欄公式字串(儲存格寫法)。④ 公式是用**隨機代入數值比算結果**判斷(兩邊各自遞迴展開到手填欄,代入 6 組隨機值),不是比字串;算式含無法解析名稱的標「④未判定」。')
-    A('**配對假設**(執行端為了能比對而做的「同一欄」對照,**不是規格,請核**):')
-    A('')
-    A('| ⑪ 欄名 | 系統欄名 | 限定分區 | 說明 |')
-    A('|---|---|---|---|')
-    for xn, sn, zs, why in ALIAS:
-        if nrm(xn) != nrm(sn):
-            A('| %s | %s | %s | %s |' % (xn, sn, '/'.join(sorted(zs)) if zs else '全部', why))
-    A('| postN_標時/理論人數/實際人數 | 〈工序名〉_標準時間/理論人數/實際人數 | 裁斷機 | ⑪ 通用寫法 ↔ 系統後製組,依序對照 |')
+    A('讀法:左半 = Excel 資料頁籤該分區的欄(欄序 = 表頭由左到右第幾個有字的格;性質 = 第一筆資料列是公式 → 公式,否則 → 手工;公式 = 第一筆資料列的公式字串);右半 = 系統畫面實際渲染的欄(性質取自畫面:鎖死=公式、下拉選單=下拉、可輸入=手工;無資料列的區取規格表欄性質並標明);「DB 欄」= 該畫面欄對應的資料庫欄(model_ie_process / model_ie_row_actual,無則空)。')
+    A('**配對規則:欄名逐字相同(去空白、全半形括號)才算同一欄,不做任何同義對照。** post 群組是唯一例外(資料頁籤欄名帶工序名,畫面不帶,依序配對,整組算 1 項)。')
+    A('④ 公式 = 兩邊都是公式時,把列號拿掉(`I11` → `I`,`$B$4` 保留)後比字串。⑤欄序 = 配對成功的欄,比「在配對欄裡排第幾」,缺/多欄不連帶算錯。下拉:Excel 檔案判不出下拉,畫面是下拉選單的欄不計差異。')
     A('')
     for t in z:
         c = t['cnt']
         A('### %s / %s' % (t['seg'], t['zone']))
         A('')
-        A('⑦:欄數 %s、欄序範圍 %s、結構 %s · ⑪ %d 欄 · 畫面 %d 欄 · %s' % (t['n7'], t['seqrange7'] or '—', t['struct7'] or '—', len(t['xc']), len(t['sc']),
-                                                      ' · '.join('%s %d' % (k, v) for k, v in c.items()) or '無差異'))
+        A('⑦:欄數 %s、欄序範圍 %s、結構 %s · 資料頁籤 %d 欄 · 畫面 %d 欄 · %s' % (t['n7'], t['seqrange7'] or '—', t['struct7'] or '—', len(t['xc']), len(t['sc']), ' · '.join('%s %d' % (k, v) for k, v in c.items()) or '**無差異**'))
+        if t.get('post_group'):
+            A('')
+            A('- post 群組:' + t['post_group'])
         A('')
         if not t['xc']:
-            A('**⑪ 沒有這個分區的欄位定義。** 畫面有 %d 欄:%s。' % (len(t['sc']), ' / '.join(s['name'] for s in t['sc'])))
+            A('**資料頁籤讀不到這個分區。**')
             A('')
             continue
-        A('| ⑪欄序 | ⑪欄名 | ⑪性質 | ⑪公式 | ⑪精度 | 畫面欄序 | 畫面欄名 | 畫面性質 | 系統公式 | DB 欄 | 差異類別 | 備註 |')
-        A('|---:|---|---|---|---|---:|---|---|---|---|---|---|')
+        if not c:
+            A('(逐欄一致,表從略;欄:%s)' % ' / '.join(x['name'] for x in t['xc']))
+            A('')
+            continue
+        A('| 規格欄序 | 規格欄名 | 規格性質 | 規格公式 | 畫面欄序 | 畫面欄名 | 畫面性質 | 系統公式 | DB 欄 | 差異類別 | 備註 |')
+        A('|---:|---|---|---|---:|---|---|---|---|---|---|')
         for r in t['rows']:
             x, s = r['x'], r['s']
-            xs = '%d | %s | %s | %s | %s' % (x['idx'], x['name'], x['nat'], (x['formula'] or '—').replace('|', '/'), x['prec'] or '—') if x else ' |  |  |  | '
+            if x and r.get('post') and not r['cats']:
+                continue            # post 群組逐欄一致處從略,整組見上
+            xs = '%d | %s | %s | %s' % (x['idx'], x['name'], x['nat'], (x['formula'] or '—').replace('|', '/')) if x else ' |  |  | '
             ss = '%d | %s | %s | %s | %s' % (s['idx'], s['name'], s['nat'], (s['formula'] or '—').replace('|', '/'), r['dbcol'] or '—') if s else ' |  |  |  | '
-            nt = '; '.join(p for p in [r['note'], ('配對假設:' + r['alias']) if r['alias'] else '', ('⑪備註:' + x['note']) if x and x['note'] else ''] if p)
-            A('| %s | %s | %s | %s |' % (xs, ss, ('**' + '+'.join(r['cats']) + '**') if r['cats'] else '一致', nt.replace('|', '/')))
+            A('| %s | %s | %s | %s |' % (xs, ss, ('**' + '+'.join(r['cats']) + '**') if r['cats'] else '一致', r['note'].replace('|', '/')))
         A('')
     A('## 第三節 · Excel 內部不一致清單(給 Jim 裁;★我沒有挑任何一邊)')
     A('')
-    A('同一個 xlsx 裡有三處講「欄位長什麼樣」:**⑪欄位明細**、**⑦分區清單(欄數)**、**資料頁籤(裁斷/針車/成型/STF 四頁的各分區表頭與第一列公式)**。下表逐區列出三者不一致處。**指令裡寫的「分頁③」**:這個檔沒有叫 ③ 的分頁(分頁有:%s),我把「資料頁籤各分區的表頭」當作你指的那一側;若你指別處請告知。' % '、'.join(R['sheets']))
+    A('同一個 xlsx 裡有三處講「欄位長什麼樣」:**資料頁籤**(基準)、**⑦分區清單(欄數)**、**⑪欄位明細**(分析產物·非基準)。下表逐區列出三者不一致處(⑪ 只供對照)。這個檔沒有叫「③」的分頁(分頁有:%s)。' % '、'.join(R['sheets']))
     A('')
     A('| 頁籤 | 分區 | ⑦欄數 | ⑪欄數 | 資料頁籤欄數 | 不一致 |')
     A('|---|---|---:|---:|---:|---|')
     for i in R['inconsistent']:
         A('| %s | %s | %s | %s | %s | %s |' % (i['seg'], i['zone'], i['n7'], i['n11'] or '—', i['ndata'] or '—', ('<br>'.join(d.replace('|', '/') for d in i['diffs'])) if i['diffs'] else '三者一致'))
-    A('')
-    at = next((i for i in R['inconsistent'] if i['zone'] == 'ATOM'), None)
-    if at:
-        xa = sorted([r for r in R['zones'] if r['zone'] == 'ATOM'][0]['xc'], key=lambda c: c['idx'])
-        da = R.get('data_cols_atom') or []
-        A('')
-        A('**已知一例 · ATOM 區**(兩邊逐字,不裁):')
-        A('')
-        A('- 資料頁籤(裁斷)ATOM 表頭 %d 欄:%s' % (len(da), ' / '.join(da)))
-        A('- ⑪欄位明細 ATOM %d 欄:%s' % (len(xa), ' / '.join('%s(%s)' % (c['name'], c['nat']) for c in xa)))
-        A('- ⑦ 欄數:%s。三者互相對不上;**其他 ⑪ 有定義的區也都有同型差異**(見上表,⑪ 比資料頁籤與 ⑦ 多出的欄幾乎都是 流程名稱(越)、生產目標、機器名稱/數量、post1~7、水蜘蛛列)。' % at['n7'])
     A('')
     A('另:⑪ 的分區名與 ⑦ 不同:%s。' % ('、'.join('%s/%s ⇒ ⑦ 叫「%s」' % (s, o, n) for s, o, n in R['zone_name_diff']) or '無'))
     A('')
@@ -666,9 +643,10 @@ def md(R, a):
     A('## 第五節 · 限制(據實,不誇大)')
     A('')
     A('- 畫面性質只看每區**第一筆資料列**;沒有資料列的分區(其它直工)取規格表欄性質並標明。')
-    A('- 「配對假設」是我為了比對做的對照,全部列在第二節開頭;配錯會讓 ①② 多算或少算,請核。')
-    A('- ④ 只比「兩邊都是公式且有同一欄配對」的欄;⑪ 手工/系統公式(或反過來)歸 ③,不再算 ④。')
-    A('- DB 的「資料庫實際欄位」取自 5140 站 DB 的複本(欄位結構),不含 129;129 的庫是舊版,不在本次範圍。')
+    A('- 下拉:資料頁籤是檔案,判不出下拉(如連刀、機器名稱);本份不比下拉清單內容。')
+    A('- ④ 只比「兩邊都是公式且同一欄配對」的欄,比的是去列號後的公式字串。')
+    A('- DB 的「資料庫實際欄位」取自 5140 站 DB 的複本(欄位結構),不含 129。')
+    A('- 畫面抓的是**腳本當下起的臨時服務**(工作樹磁碟上現行程式),不是 5140 常駐站(常駐站的行程可能比磁碟舊)。')
     return '\n'.join(L) + '\n'
 
 
