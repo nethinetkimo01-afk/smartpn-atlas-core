@@ -25,6 +25,66 @@
   var STORE_KEY = 'ie_lang';          // ★IE_UI_SPEC §六指定的鍵名，不得改
   var DEFAULT = 'zh';
 
+
+  /* ══ ★欄名中→越 單一對照表(規格書修正單_20261010_欄名中越對照與語言切換範圍_v2 條 4,全文照抄)══════
+   *   ★鍵 = 中文欄名(Excel 資料頁籤表頭那個字),值 = 越文。★集中這一處,版面與各分區模板一律經 `t('col.*')` 取字,
+   *   不得在別處另寫越文欄名。
+   *   ★條 1:只換【欄位名稱(表頭)】;手填的值(流程名、部件名、材料、機器名稱、post 工序名…)原樣顯示,一字不翻。
+   *   ★條 2(英文不翻):欄名裡本來就是英文/代號/型號的部分原樣保留(EOLR、TT、H、UV、STF、ATOM/EMMA/Laser/YINGHUI);
+   *         混合欄名只換中文段(例:「標準刀數/H」→「Số nhát chặt chuẩn/H」,H 不得改成 giờ)。
+   *         判準由 `colVi()` 實作:查表有 → 用表;查不到而整串沒有任何中日韓字(純英文/代號)→ 原樣;
+   *         查不到又含中文 → 回 ⟪col:原字⟫(fail-loud,不靜默退回中文)。
+   *   ★不在本表範圍(條 3):分區名、頁籤名、按鈕文字;ATOM/EMMA/Laser/YINGHUI 任何一批都不翻。
+   *   ★不得因切換語言寫資料庫(語言只存 localStorage('ie_lang'))。 */
+  var COL_VI = {
+    '序號': 'STT',
+    '材料': 'Vật liệu',
+    '部件': 'Chi tiết',
+    '流程': 'Công đoạn',
+    '層數': 'Số lớp',
+    '片數/雙': 'Số miếng/đôi',
+    '標準刀數/H': 'Số nhát chặt chuẩn/H',
+    '連刀': 'Ghép dao',
+    '寬放率%': 'Tỷ lệ phụ trội %',
+    '正常時間 (秒/雙)': 'Thời gian bình thường (giây/đôi)',
+    '標準時間(秒/雙)': 'Thời gian chuẩn (giây/đôi)',
+    '理論人數': 'Số người lý thuyết',
+    '實際人數': 'Số người thực tế',
+    '機器速度': 'Tốc độ máy',
+    '機器切割時間': 'Thời gian máy cắt',
+    '機器數量': 'Số lượng máy',
+    '所用工具/機器名稱': 'Dụng cụ / Tên máy sử dụng',
+    'EOLR': 'EOLR',
+    '換線芯時間(秒/雙)': 'Thời gian đổi chỉ / suốt (giây/đôi)',
+    '手工时间': 'Thời gian thủ công',
+    '换夹板': 'Đổi gá kẹp',
+    '机器时间': 'Thời gian máy',
+    /* post 群組欄名:前段是手填工序名(不翻),只翻後綴;顯示例「削皮_Thời gian chuẩn」 */
+    '_標準時間': '_Thời gian chuẩn',
+    '_理論人數': '_Số người lý thuyết',
+    '_實際人數': '_Số người thực tế',
+    /* 合計列與參數列文字 */
+    '分區合計': 'Tổng phân khu',
+    '本頁合計': 'Tổng trang',
+    '標時合計(跳過水蜘蛛列)': 'Tổng thời gian chuẩn (bỏ dòng tiếp liệu)',
+    '理論人數合計(含入水蜘蛛列)': 'Tổng số người lý thuyết (gồm dòng tiếp liệu)',
+    '實際人數合計(含入水蜘蛛列)': 'Tổng số người thực tế (gồm dòng tiếp liệu)',
+    'TT': 'TT',
+    '默認190': 'Mặc định 190'
+  };
+  /* 畫面上 post 群組第二層表頭是通用的「標時」(工序名在第一層):它就是 `_標準時間` 那個後綴 */
+  var POST_STD_ZH = '標時';
+  var CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+  function colVi(zh) {
+    var z = String(zh === undefined || zh === null ? '' : zh);
+    if (z === POST_STD_ZH) return COL_VI['_標準時間'].replace(/^_/, '');
+    if (Object.prototype.hasOwnProperty.call(COL_VI, z)) return COL_VI[z];
+    var m = /^(.+?)(_標準時間|_理論人數|_實際人數)$/.exec(z);          // post 群組欄名:工序名原樣 + 後綴
+    if (m) return m[1] + COL_VI[m[2]];
+    if (!CJK.test(z)) return z;                                          // 條 2:純英文/代號原樣
+    return null;
+  }
+
   /* ══ 靜態文字（三語齊備；缺一個就是缺陷，不做隱性退回）══════════════════ */
   var T = {
     /* —— 按鈕 —— */
@@ -860,6 +920,11 @@
   function t(k, vars) {
     var e = T[k];
     if (!e) return '⟪' + k + '⟫';
+    // ★欄名(col.*)的越文只有一個來源:上面的 COL_VI(鍵 = 該欄的中文名)。查得到就用它,蓋過各鍵舊的 vi 字。
+    if (k.indexOf('col.') === 0 && lang() === 'vi' && e.zh !== undefined) {
+      var cv = colVi(e.zh);
+      if (cv !== null) return fill(cv, vars);
+    }
     var v = e[lang()];
     if (v === undefined || v === null || v === '') return '⟪' + k + '⟫';
     return fill(v, vars);

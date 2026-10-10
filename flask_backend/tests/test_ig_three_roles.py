@@ -537,7 +537,7 @@ def main():
               lang:AtlasI18n.lang()})""")
             ck('E-7 ★★切越文：欄位標題／按鈕／分區名都變（實得 %r／%r／%r）'
                % (vi['th'], vi['btn'], vi['zone']),
-               vi['lang'] == 'vi' and vi['th'] == 'Tên công đoạn' and vi['btn'] == 'Lưu',
+               vi['lang'] == 'vi' and vi['th'] == 'Công đoạn' and vi['btn'] == 'Lưu',
                'lang=%r' % vi['lang'])
             shot(epg, 'E7_editor_越文編輯頁')
             epg.click('#lang-zh'); epg.wait_for_timeout(600)

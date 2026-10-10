@@ -265,8 +265,8 @@ def main():
             ck('V-1z zh：部件名稱／理論人數', zh_t == ('部件名稱', '理論人數'), '實得 %s' % (zh_t,))
             setlang(pg, 'vi')
             vi_t = (txt(pg, H % 'part_name'), txt(pg, H % 'theory_operators'))
-            ck('V-1v ★★vi：欄位標題**真的變了**（Tên chi tiết／Nhân lực lý thuyết）',
-               vi_t == ('Tên chi tiết', 'Nhân lực lý thuyết'), '實得 %s' % (vi_t,))
+            ck('V-1v ★★vi：欄位標題**真的變了**（Chi tiết／Số người lý thuyết,依 20261010 v2 條 4）',
+               vi_t == ('Chi tiết', 'Số người lý thuyết'), '實得 %s' % (vi_t,))
             setlang(pg, 'en')
             en_t = (txt(pg, H % 'part_name'), txt(pg, H % 'theory_operators'))
             ck('V-1e en：Part Name／Theoretical MP',
@@ -404,7 +404,7 @@ def main():
                   ? document.querySelector('#langsw button.on').getAttribute('data-lang') : null
             })""")
             ck('V-8b ★★★**重整之後語言還在**（vi），欄位標題仍是越文，切換器仍停在 vi',
-               after['lang'] == 'vi' and (after['th'] or '').strip() == 'Tên công đoạn'
+               after['lang'] == 'vi' and (after['th'] or '').strip() == 'Công đoạn'
                and after['on'] == 'vi', '實得 %r' % (after,))
             shot(pg, 'vi_重整後語言仍在')
 
@@ -438,7 +438,7 @@ def main():
                and 'phải là số' in m_bad, '實得 %r' % m_bad)
             ck('V-10d ★★★連句子裡的**欄名**都翻了（`fk` → `col.normal_time`）——'
                '只翻句型不翻欄名 ＝ 翻一半（「正常時間 phải là số」）',
-               'Thời gian thường' in m_bad and '正常時間' not in m_bad,
+               'Thời gian bình thường' in m_bad and '正常時間' not in m_bad,
                '實得 %r' % m_bad)
             bd_cell = pg.evaluate("""()=>{
               const tr=document.querySelector('table.zt[data-zone="主流"] tbody tr[data-seq="1"]');
