@@ -129,6 +129,13 @@ def setup():
     c.close()
     m = db.create_model('P3-M1', 'P3-SHOE', 'mgr')['model_id']
     db.add_art_to_model(m, 'P3-ART-1', eolr=EOLR, user='mgr')
+    # ★夾具修正 2026-10-10(依 BT-28~BT-32 + C-1382,中樞 20261010_1620 條 5『照 iui 同一做法補夾具』):
+    #   原夾具靠『裁斷機預設六組』;post 切換後清單只讀 model_post_op ⇒ 先為裁斷機建組(五組有值 + 第六組無值)。只加組,不動任何斷言與期望值。
+    _lab = {'post_marking': '印线/画线', 'post_skiving': '削皮', 'post_attach': '贴补强', 'post_edge': '涂边', 'post_heat': '热压', 'post_polish': '打磨'}
+    c = sqlite3.connect(WORK)
+    for i, k in enumerate(list(POST_VALS) + [x for x in _lab if x not in POST_VALS][:1], start=1):
+        c.execute('INSERT INTO model_post_op(model_id,segment,zone,seq,name_zh,legacy_key,active) VALUES(?,?,?,?,?,?,1)', (m, 'cutting', '裁斷機', i, _lab[k], k))
+    c.commit(); c.close()
     return db, m, uid
 
 
@@ -219,7 +226,11 @@ def main():
                 'part_name': 'D1-部件名稱', 'mat_cat': '皮',
                 'layers_per_cut': 4, 'qty_per_pair': 12, 'cut_per_hour': 300,
                 'interlock_cut': 1, 'actual_operators': 2}
-        body.update({k + '_std': v for k, v in POST_VALS.items()})
+        # ★夾具修正(同上依據):動態組的值走長表 post_values(op_id),不再用舊寬欄往沒有長表值的組寫
+        _c = sqlite3.connect(WORK)
+        _ops = {r[0]: r[1] for r in _c.execute("SELECT legacy_key, id FROM model_post_op WHERE model_id=? AND segment='cutting' AND zone='裁斷機'", (MID,))}
+        _c.close()
+        body['post_values'] = [{'op_id': _ops[k], 'std': v} for k, v in POST_VALS.items()]
         st, w = call(base, '/api/model/%d/ie_row' % MID, ed, 'PUT', body)
         ck('P1 前提自證：裁斷機 D1 ＋ post 五組建得起來（標時 36）',
            st == 200 and w.get('ok') and abs((w.get('standard_time_calc') or 0) - 36) < 1e-9,
