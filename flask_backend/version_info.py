@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))          # <app>\flask_backend
 APP = os.path.dirname(HERE)                                 # <app>
@@ -75,6 +76,17 @@ def build_manifest(app_dir=None):
         return {}
 
 
+def _git_commit(app_dir):
+    """程式自己問 git:這棵樹現在的 commit 短雜湊(服務啟動那一刻算一次)。沒有 .git(例如 129 安裝包)或 git 不在 ⇒ None。
+    ★不讀 update_state.json 或任何手寫檔(規格 20261009驗收要在上線版上做 三)。"""
+    try:
+        r = subprocess.run(['git', '-C', app_dir, 'rev-parse', '--short', 'HEAD'], capture_output=True, timeout=5, creationflags=0x08000000)
+        out = (r.stdout or b'').decode('utf-8', 'replace').strip()
+        return out if r.returncode == 0 and 4 <= len(out) <= 40 else None
+    except Exception:
+        return None
+
+
 def startup():
     """服務啟動時呼叫一次(app 載入時)。之後 `current()` 一律回這一份。"""
     if not _FIXED:
@@ -82,7 +94,7 @@ def startup():
         m = build_manifest()
         ok = bool(m) and m.get('fingerprint') == c['fingerprint']
         _FIXED.update({'build': c['fingerprint'], 'files': c['files'], 'batch_verified': ok,
-                       'batch': (m.get('batch') if ok else None)})
+                       'batch': (m.get('batch') if ok else None), 'commit': _git_commit(APP)})
     return _FIXED
 
 
