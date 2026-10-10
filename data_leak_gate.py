@@ -211,10 +211,13 @@ def new_objects(rng):
     return [(p, s) for p, s in cand if types.get(s) == 'blob']
 
 
+_BASE_REF = 'origin/main'
+
+
 def origin_main_content(path):
     """回傳 origin/main 上這個路徑*目前*的內容（bytes）；該路徑在 origin/main 不存在回 None
     （＝全新檔，整檔內容都算本次新增）。"""
-    p = subprocess.run(['git', 'cat-file', '-p', f'origin/main:{path}'], cwd=ROOT,
+    p = subprocess.run(['git', 'cat-file', '-p', f'{_BASE_REF}:{path}'], cwd=ROOT,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if p.returncode != 0:
         return None
@@ -384,7 +387,34 @@ def scan_text(text, vocab):
     return hits
 
 
-def main():
+def _mask(v):
+    """遮罩:前2後2、中間星號;長度 <=4 全星號。★不得印完整命中字串(報告會進資料中心)。"""
+    return '*' * len(v) if len(v) <= 4 else v[:2] + '*' * (len(v) - 4) + v[-2:]
+
+
+def hit_details(path, blob_sha, vocab):
+    """只供輸出:列出『本次新增行』的命中位置 [(行號, 規則編號, 長度, 遮罩值)]。
+    ★不改任何判準:規則仍是 ART_RE 與詞庫子字串,與 classify_blob 同一組;本函式不影響 pass/fail。"""
+    raw = git('cat-file', '-p', blob_sha)
+    if not raw or b'\x00' in raw[:8000]:
+        return []
+    new_text = raw.decode('utf-8', 'replace')
+    o = origin_main_content(path)
+    old_lines = set((o.decode('utf-8', 'replace') if o is not None else '').splitlines())
+    out = []
+    for i, ln in enumerate(new_text.splitlines(), 1):
+        if ln in old_lines:
+            continue
+        for m in ART_RE.finditer(ln):
+            out.append((i, 'L1-ART', len(m.group(0)), _mask(m.group(0))))
+        up = ln.upper()
+        for sv in vocab:
+            if sv in up:
+                out.append((i, 'L2-鞋型', len(sv), _mask(sv)))
+    return out
+
+
+def _history_main():
     print('=' * 68)
     print('data_leak_gate — 真實生產資料外洩閘門（入規27；hub_ci 閘門15）')
     print('=' * 68)
@@ -477,11 +507,23 @@ def main():
     UNSCANNABLE = ('二進位·未具名為合成資料', 'OOXML拆不開', '檔案過大未掃')
     bin_bad = [b for b in bad_content
                if any(h[0].startswith(UNSCANNABLE) for h in b[2])]
+    bin_bad_list = bin_bad
     rec('L5 無「掃不動又沒具名」的檔進入本次 push（OOXML 拆開掃／其餘需具名切結）',
         not bin_bad,
         '' if not bin_bad else f'{len(bin_bad)} 個新 blob（見上；具名寫進 {ATTEST_PATH}）')
     for path, blob, hits in bad_content[:10]:
         print(f'       {path} (blob={blob[:12]}) — ' + '；'.join(f'{t}:{c}' for t, c in hits))
+    # 輸出補強(只改輸出,不改判準):L1/L2 命中全部列出,逐行印 檔名/行號/規則/長度/遮罩值(不印完整命中字串)
+    print('  ── L1/L2 命中明細(遮罩) ──')
+    for path, blob, hits in bad_content:
+        if not any(h[0] in ('ART料號', '鞋型') for h in hits):
+            continue
+        print(f'     {path} (blob={blob[:12]})')
+        for ln_no, rule, n_len, masked in hit_details(path, blob, vocab)[:60]:
+            print(f'         行{ln_no} 規則={rule} 長度={n_len} 遮罩值={masked}')
+    print('  ── L5 全部路徑(blob) ──')
+    for path, blob, hits in bin_bad_list:
+        print(f'     {path} (blob={blob[:12]})')
 
     # ── 雜訊清單：本次 push 的檔案裡，命中只出現在未變動（沿用 origin/main）的行 ──
     # 不擋 push，但不准悄悄過去——每條釘 blob hash + 檔路徑 + 類型 + 次數，不印真名內容。
@@ -511,13 +553,126 @@ def main():
     print(f'  掃過 {len(objs)} 個新 blob（push 範圍 {len(shas)} 顆 commit）'
           f'；雜訊清單（既有、待消毒）{len(noise_list)} 條')
     print(f'  data_leak_gate: {npass}/{len(R)} → '
-          f'{"✅ ALL GREEN" if allgreen else "❌ FAIL（本次新增/修改內容含真實生產資料，擋 push）"}')
+          f'{"✅ ALL GREEN" if allgreen else "❌ 歷史層有紅（照報不照擋；見 LEAK_HISTORY_NOTICE.md）"}')
     if not allgreen:
-        print('  處置：改寫該 commit 移除（新 commit 刪除＝歷史裡還在），報告留本機靠檔案傳遞。')
+        print('  處置：歷史不改寫、不推送(LEAK_HISTORY_NOTICE.md)；日後對外交付只能 git archive HEAD 另開新 repo。')
     elif noise_list:
         print('  放行，但雜訊清單非空 → 待消毒（清除既有樣式後下次執行自動歸零，不阻塞本次 push）。')
     print('=' * 68)
     return 0 if allgreen else 1
+
+
+THIS_R = []
+
+
+def _this_rec(name, ok, detail=''):
+    THIS_R.append((name, ok))
+    print(f'  {"✅" if ok else "❌"} {name}' + (f' — {detail}' if detail else ''), flush=True)
+
+
+def staged_entries():
+    """本次 commit 要新增/修改的 blob(index 內相對 HEAD 的 A/C/M/R,不含刪除)。回傳 [(path, blob_sha)]。"""
+    out = git('diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z')
+    paths = [x for x in out.decode('utf-8', 'replace').split('\x00') if x]
+    res = []
+    for pth in paths:
+        ls = git('ls-files', '-s', '--', pth).decode('utf-8', 'replace').split('\n')[0].split()
+        if len(ls) >= 2:
+            res.append((pth, ls[1]))
+    return res
+
+
+def this_layer(vocab):
+    """本次層:本次 commit 要新增/修改的 blob(staged)。一律擋。判準與歷史層同一組(classify_blob / L3 / L4),
+    只是『新增行』的比對基準改成 HEAD(本次變更相對上一個 commit)。"""
+    global _BASE_REF
+    _BASE_REF = 'HEAD'
+    try:
+        ents = staged_entries()
+        print(f'[本次層] 本次 commit 要新增/修改的 blob：{len(ents)} 個')
+        bad_path, db_files, bad = [], [], []
+        for pth, blob in ents:
+            ext = os.path.splitext(pth)[1].lower()
+            if 'real_db_for_recon' in pth.replace('\\', '/'):
+                bad_path.append(pth); continue
+            if ext in DB_FILE_EXT:
+                db_files.append(pth); continue
+            if ext in SKIP_EXT:
+                continue
+            nh, _ = classify_blob(pth, blob, vocab)
+            if nh:
+                bad.append((pth, blob, nh))
+        _this_rec('T-L3 本次無 real_db_for_recon/ 檔案', not bad_path, '' if not bad_path else f'{len(bad_path)} 個')
+        _this_rec('T-L4 本次無 .db/.sqlite 資料庫檔', not db_files, '' if not db_files else f'{len(db_files)} 個')
+        art = [b for b in bad if any(h[0] == 'ART料號' for h in b[2])]
+        shoe = [b for b in bad if any(h[0] == '鞋型' for h in b[2])]
+        unsc = [b for b in bad if any(h[0].startswith(('二進位·未具名為合成資料', 'OOXML拆不開', '檔案過大未掃')) for h in b[2])]
+        _this_rec('T-L1 本次無 ART 料號樣式', not art, '' if not art else f'{len(art)} 個 blob')
+        _this_rec('T-L2 本次無真庫鞋型名', not shoe, '' if not shoe else f'{len(shoe)} 個 blob')
+        _this_rec('T-L5 本次無掃不動又沒具名的二進位', not unsc, '' if not unsc else f'{len(unsc)} 個 blob')
+        for pth, blob, hits in bad:
+            print(f'       {pth} (blob={blob[:12]}) — ' + '；'.join(f'{t}:{c}' for t, c in hits))
+            for ln_no, rule, n_len, masked in hit_details(pth, blob, vocab)[:40]:
+                print(f'         行{ln_no} 規則={rule} 長度={n_len} 遮罩值={masked}')
+        for pth in bad_path + db_files:
+            print(f'       {pth}')
+    finally:
+        _BASE_REF = 'origin/main'
+    return all(ok for _, ok in THIS_R)
+
+
+def main():
+    print('=' * 68)
+    print('data_leak_gate — 三層：推送層(無條件擋) / 本次層(一律擋) / 歷史層(照報不照擋)')
+    print('=' * 68)
+    # ── 推送層:任何 push 動作無條件擋(本 repo 不得推送,與紅綠無關)──
+    if '--push' in sys.argv or (len(sys.argv) > 1 and '..' in sys.argv[1]):
+        print('❌ [推送層] 本 repo 永久不得推送任何遠端(LEAK_HISTORY_NOTICE.md)。無條件擋，exit 1。')
+        return 1
+    vocab, path = load_shoe_vocab()
+    if vocab == 'IN_WORKTREE':
+        print(f'❌ 詞庫檔落在 git 工作區內 → 拒用（{path}）')
+        return 2
+    if not vocab:
+        print(f'❌ 讀不到詞庫檔（{VOCAB_ENV}={path or "未設"}）→ fail-closed')
+        return 2
+    if '--selftest' in sys.argv:
+        return selftest()
+    ok_this = this_layer(vocab)
+    print(f'[本次層] {"✅ 0 命中，可 commit" if ok_this else "❌ 有命中 → 一律擋，不得 commit，exit 1"}')
+    if '--this-only' not in sys.argv:
+        print()
+        print('[歷史層] 本次變更之前已存在的 commit —— 照報不照擋（見 LEAK_HISTORY_NOTICE.md）')
+        global R
+        R = []
+        try:
+            _history_main()
+        except Exception as e:
+            print(f'[歷史層] 掃描例外 {type(e).__name__}: {e}（歷史層不影響 exit code）')
+    else:
+        print('[歷史層] 略過(--this-only)')
+    return 0 if ok_this else 1
+
+
+def selftest():
+    """自證:塞一個假料號(2 大寫+4 數字)進本次變更(staged),本次層必須 exit 1;移除後必須回 0。"""
+    fn = '_gate_selftest_tmp.txt'
+    fp = os.path.join(ROOT, fn)
+    rc_bad = rc_good = None
+    try:
+        with open(fp, 'w', encoding='utf-8') as f:
+            f.write('selftest 假料號 ' + 'AB' + '1234' + chr(10))
+        git('add', '-f', '--', fn)
+        rc_bad = subprocess.run([sys.executable, os.path.abspath(__file__), '--this-only'], cwd=ROOT,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT).returncode
+    finally:
+        subprocess.run(['git', 'rm', '--cached', '-q', '-f', '--', fn], cwd=ROOT)
+        if os.path.exists(fp):
+            os.remove(fp)
+    rc_good = subprocess.run([sys.executable, os.path.abspath(__file__), '--this-only'], cwd=ROOT,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT).returncode
+    print(f'自證:塞入假料號 → exit {rc_bad}(期望 1)；移除後 → exit {rc_good}(期望 0 或本批其他命中)')
+    return 0 if rc_bad == 1 else 1
 
 
 if __name__ == '__main__':

@@ -217,3 +217,66 @@ D:\smartpn-secrets\fill_shots\_real_shoe_names.json
 **★這一段是「反向」切結**：它不是在說「這些可以放進來」，
 而是在說「這些**確定有真資料、確定沒放進來、放在哪裡可查**」。
 下一棒要看畫面請自己開那個資料夾，不要問為什麼 repo 裡沒有。
+
+
+---
+
+## 三、已具名為【第三方 pip 套件】的二進位(C-1383,依規格書修正單 20261010 條 4)
+
+> 這 18 個是 pip 套件 wheel,不是本廠資料;以套件名+版本+sha256 具名。**不是**合成資料聲明,是「第三方套件」聲明。
+> ★`00_HANDOFF/screenshots/` 的 61 個未具名截圖**不得**簽成合成資料:已 `git rm --cached` + `.gitignore`,檔移出 repo。
+
+`deploy_129/wheels/blinker-1.9.0-py3-none-any.whl`
+套件:blinker　版本:1.9.0　sha256:ba0efaa9080b619ff2f3459d1d500c57bddea4a6b424b60a91141db6fd2f08bc
+
+`deploy_129/wheels/click-8.4.2-py3-none-any.whl`
+套件:click　版本:8.4.2　sha256:e6f9f66136c816745b9d65817da91d61d957fb16e02e4dcd0552553c5a197b76
+
+`deploy_129/wheels/colorama-0.4.6-py2.py3-none-any.whl`
+套件:colorama　版本:0.4.6　sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
+
+`deploy_129/wheels/et_xmlfile-2.0.0-py3-none-any.whl`
+套件:et_xmlfile　版本:2.0.0　sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa
+
+`deploy_129/wheels/flask-3.1.3-py3-none-any.whl`
+套件:flask　版本:3.1.3　sha256:f4bcbefc124291925f1a26446da31a5178f9483862233b23c0c96a20701f670c
+
+`deploy_129/wheels/flask_cors-6.0.5-py3-none-any.whl`
+套件:flask_cors　版本:6.0.5　sha256:68fcf75693e961f3af26683b23c4b9a8fb6b64de17d20d0c37b95e8de7ab2ed8
+
+`deploy_129/wheels/itsdangerous-2.2.0-py3-none-any.whl`
+套件:itsdangerous　版本:2.2.0　sha256:c6242fc49e35958c8b15141343aa660db5fc54d4f13a1db01a3f5891b98700ef
+
+`deploy_129/wheels/jinja2-3.1.6-py3-none-any.whl`
+套件:jinja2　版本:3.1.6　sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
+
+`deploy_129/wheels/markupsafe-3.0.3-cp310-cp310-win_amd64.whl`
+套件:markupsafe　版本:3.0.3　sha256:c4ffb7ebf07cfe8931028e3e4c85f0357459a3f9f9490886198848f4fa002ec8
+
+`deploy_129/wheels/markupsafe-3.0.3-cp311-cp311-win_amd64.whl`
+套件:markupsafe　版本:3.0.3　sha256:de8a88e63464af587c950061a5e6a67d3632e36df62b986892331d4620a35c01
+
+`deploy_129/wheels/markupsafe-3.0.3-cp312-cp312-win_amd64.whl`
+套件:markupsafe　版本:3.0.3　sha256:26a5784ded40c9e318cfc2bdb30fe164bdb8665ded9cd64d500a34fb42067b1c
+
+`deploy_129/wheels/markupsafe-3.0.3-cp313-cp313-win_amd64.whl`
+套件:markupsafe　版本:3.0.3　sha256:9a1abfdc021a164803f4d485104931fb8f8c1efd55bc6b748d2f5774e78b62c5
+
+`deploy_129/wheels/markupsafe-3.0.3-cp314-cp314-win_amd64.whl`
+套件:markupsafe　版本:3.0.3　sha256:bdc919ead48f234740ad807933cdf545180bfbe9342c2bb451556db2ed958581
+
+`deploy_129/wheels/markupsafe-3.0.3-cp39-cp39-win_amd64.whl`
+套件:markupsafe　版本:3.0.3　sha256:7c3fb7d25180895632e5d3148dbdc29ea38ccb7fd210aa27acbd1201a1902c6e
+
+`deploy_129/wheels/openpyxl-3.1.5-py2.py3-none-any.whl`
+套件:openpyxl　版本:3.1.5　sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2
+
+`deploy_129/wheels/waitress-3.0.2-py3-none-any.whl`
+套件:waitress　版本:3.0.2　sha256:c56d67fd6e87c2ee598b76abdd4e96cfad1f24cacdea5078d382b1f9d7b5ed2e
+
+`deploy_129/wheels/werkzeug-3.1.8-py3-none-any.whl`
+套件:werkzeug　版本:3.1.8　sha256:63a77fb8892bf28ebc3178683445222aa500e48ebad5ec77b0ad80f8726b1f50
+
+`deploy_129/wheels/xlrd-1.2.0-py2.py3-none-any.whl`
+套件:xlrd　版本:1.2.0　sha256:e551fb498759fa3a5384a94ccd4c3c02eb7c00ea424426e212ac0c57be9dfbde
+
