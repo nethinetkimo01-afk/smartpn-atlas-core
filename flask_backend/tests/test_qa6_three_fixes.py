@@ -119,6 +119,14 @@ def setup():
     db.add_art_to_model(mine, 'QA6-ART-MINE', eolr=EOLR, user='mgr')
     other = db.create_model('QA6-OTHER', 'QA6-SHOE-B', 'mgr')['model_id']
     db.add_art_to_model(other, 'QA6-ART-OTHER', eolr=EOLR, user='mgr')
+    # ★夾具修正 2026-10-10(依 BT-28~BT-32 + C-1390;夜間工單回歸):本測試的 D1 帶 post_marking_std/post_heat_std 寬欄值,
+    #   原本靠『裁斷機預設六組』。ie_row 現在對『沒有該組的 Model』寫 post 值回 422(⑨第5條),所以夾具要像 manager 的設定動作一樣先建這兩組。
+    #   只加組;不動任何斷言與期望值(P-5 仍是『分派後 ed1 存得進去 = 200』)。
+    _cx = sqlite3.connect(WORK)
+    for _m in (mine, other):
+        for _i, (_k, _nm) in enumerate((('post_marking', '印线/画线'), ('post_heat', '热压')), start=1):
+            _cx.execute('INSERT INTO model_post_op(model_id,segment,zone,seq,name_zh,legacy_key,active) VALUES(?,?,?,?,?,?,1)', (_m, 'cutting', '裁斷機', _i, _nm, _k))
+    _cx.commit(); _cx.close()
     empty = db.create_model('QA6-EMPTY', 'QA6-SHOE-C', 'mgr')['model_id']   # 完全沒填的段
     db.add_art_to_model(empty, 'QA6-ART-EMPTY', eolr=EOLR, user='mgr')
     # ★底下**一個 ART 都沒有**的 Model：專門走 `user_is_assigned_model()` 的 fail-closed 分支。
