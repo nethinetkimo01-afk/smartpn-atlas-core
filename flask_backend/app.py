@@ -4356,11 +4356,10 @@ def health():
                      'build': _vi.current()['build'],      # ★版本碼 = 實際跑著的程式檔指紋(畫面與健康頁同一個來源)
                      'batch_verified': _vi.current()['batch_verified'],
                      'db_file': os.path.basename(db_path) if db_path else '',
-                     # ★2026-10-10 工單 步 5b(中樞):上線驗收要看得出「這個埠上跑的是哪一版程式、什麼時候起、讀哪顆庫」:
-                     #   commit = 程式自己問 git 的短雜湊(服務啟動時算);started_at = 服務啟動時間;db_path = 實際讀的資料庫完整路徑。
-                     #   ⚠ 與 規格書修正單_20261009_129台帳與可見性 第三節「db_path 只印檔名」衝突,已回報中樞;要退回只需拿掉下一行。
+                     # ★2026-10-10 工單 步 5b → v3 條 6(C-1377):健康頁只印 commit 短雜湊 + 啟動時間 + DB【檔名】(db_file)。
+                     #   commit = 程式自己問 git(服務啟動時算);★不印完整路徑(依 規格書修正單_20261009_129台帳與可見性 第三節;
+                     #   中樞 09:50 要「DB 路徑」是下錯,已作廢);版本不讀 update_state.json。
                      'commit': _vi.current().get('commit'),
-                     'db_path': db_path,
                      'started_at': _BOOT_AT})
 
 # ── System update ─────────────────────────────────────────────────────────────
