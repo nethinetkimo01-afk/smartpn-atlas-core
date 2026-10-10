@@ -170,6 +170,13 @@ with sync_playwright() as pw:
     ck('步 4 補驗 橫捲 600px 前後 序號/材料/部件 三欄位置不變(貼左凍結)', fr['sl'] > 200 and all(abs(x[0] - y[0]) <= 1.5 and abs(x[1] - y[1]) <= 1.5 for x, y in zip(bef, aft)), (bef, aft))      # ±1.5px:容器邊框 1px
     ck('步 4 補驗 三欄互不重疊(序號.right ≤ 材料.left、材料.right ≤ 部件.left)', aft[0][1] <= aft[1][0] and aft[1][1] <= aft[2][0], aft)
     pg.screenshot(path=os.path.join(a.out, '橫捲後_凍結區_序號材料部件.png'))
+    for sg in ('cutting', 'stitching', 'assembly', 'stf'):
+        pg.goto('%s/ie-edit?model_id=125&eolr=120&segment=%s' % (a.base, sg)); pg.wait_for_timeout(5000)
+        pg.click('#lang-vi'); pg.wait_for_timeout(1200)
+        labs = pg.evaluate("() => ['lab-seg-ie-sec','lab-seg-mp','lab-seg-actual'].map(i => (document.getElementById(i)||{}).innerText.trim())")
+        ck('附表第一節 %s 段合計 sum.iesec = 定稿句(逐字)' % sg, labs[0] == SUM_IESEC, (labs[0], SUM_IESEC))
+        ck('附表第一節 %s 段合計 sum.mp / sum.actual 含附表指定的 v3 條 5 詞' % sg, SUM_TERMS['lab-seg-mp'] in labs[1] and SUM_TERMS['lab-seg-actual'] in labs[2], (labs[1:], SUM_TERMS))
+        ck('附表第一節 %s 段合計三個標籤無殘留中文、無 ⟪缺鍵⟫' % sg, not any(CJK.search(x) or '⟪' in x for x in labs), labs)
     b.close()
 
 # 6.1 22 個欄名都出現過?
@@ -187,6 +194,13 @@ ck('6.2 頁籤 STF 切越文後仍是 STF', all('STF' in d['tabs_vi'] for d in d
 tt_zh = [d['tt_zh'] for d in det if d['tt_zh']]
 tt_vi = [d['tt_vi'] for d in det if d['tt_vi']]
 # TT 不驗(v3 條 3:畫面沒有這個字串)
+# v3 附表第一節:段合計 sum.* 三鍵的越文(畫面上段合計那三個標籤);sum.iesec = 附表定稿句(解析附表,不是抄在程式裡)
+APX = r'D:\smartpn-datacenter\DC\1_規格\M1_IE\規格書修正單_20261010_v3附表_段合計鍵與C500副名.md'
+_ax = open(APX, encoding='utf-8').read().split('## 第一節')[1].split('## 第二節')[0]
+_m = re.search(r'`sum\.iesec`\s*\|\s*\*\*(.+?)\*\*', _ax)
+SUM_IESEC = _m.group(1).strip()
+SUM_TERMS = {'lab-seg-mp': re.search(r'`sum\.mp`\s*\|[^`]*`([^`]+)`', _ax).group(1), 'lab-seg-actual': re.search(r'`sum\.actual`\s*\|[^`]*`([^`]+)`', _ax).group(1)}
+print('附表定稿:sum.iesec =', SUM_IESEC, '; mp 詞 =', SUM_TERMS['lab-seg-mp'], '; actual 詞 =', SUM_TERMS['lab-seg-actual'])
 # v3-8.8 健康頁三欄:commit = HEAD、啟動時間、DB 檔名(不得有完整路徑)
 import subprocess
 head = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=r'D:\smartpn-mp-model-wt', capture_output=True).stdout.decode().strip()
