@@ -2342,6 +2342,82 @@ def _ensure_model_header(conn, model_id, eolr=60):
     return cur.lastrowid, True
 
 
+class PostImportMismatch(ValueError):
+    """導入後 post 值『導入前有值格數 ≠ 導入後畫面可見格數』:不得只報成功,整筆導入回滾。"""
+
+
+def _import_post_groups(conn, model_id, imported, user, art):
+    """C-1393(夜間工單 20261010 第五項;中樞 20261010_1620 條 8):導入時依該 Model【實際有值的】舊 post 組自動建 model_post_op。
+    界線:①只建有值的組(沒值一律不建) ②自動建的組 created_by='import' ③回傳逐組報告(組名、幾格、來源 ART),不得靜默
+          ④逐格對帳:導入前有值格數 == 導入後(長表 × 啟用組)可見格數,不符 → 拋 PostImportMismatch(呼叫端整筆回滾)。
+    `imported` = [(新列 id, segment, zone, {舊 key: 值})]。只有 cutting 的 A/B/D 型分區有舊寬欄對照(legacy_post_keys)。
+    ★值以長表為準(model_ie_post_value);舊寬欄照原樣留著(只加不改)。
+    ★單格寫入(ie_row)不走這裡、不得自動建組(條 9);import_model_ie_zone 另案(S8-3『不自己建組』與條 8 的分岔,見 00_未完事項 A13)。"""
+    keys_by_zone = {}
+    for z, ty in CUTTING_ZONE_TYPE.items():
+        ks = legacy_post_keys(ty)
+        if ks:
+            keys_by_zone[('cutting', z)] = (ks, POST_LABEL_D if ty == 'D' else POST_LABEL)
+    have = {}      # (seg, zone, key) -> op id
+    cells_src = 0
+    made = {}      # (seg, zone, key) -> {'name', 'cells'}
+    plan = []      # (row_id, op_key, value)
+    not_disp = {}  # zone -> 格數:Jim 的 Excel(C-512,2026-08-18)說這個分區沒有 post 欄群 ⇒ 畫面本來就不顯示這些舊值,不建組(建了也是看不見的空殼)
+    for rid, seg, z, d in imported:
+        spec = keys_by_zone.get((seg, z))
+        if not spec:
+            continue
+        _xp = excel_post_groups(seg, z)
+        if _xp is not None and not _xp:
+            for k in spec[0]:
+                v = d.get(k + '_std')
+                if v is not None and str(v).strip() != '':
+                    not_disp[z] = not_disp.get(z, 0) + 1
+            continue
+        for k in spec[0]:
+            v = d.get(k + '_std')
+            if v is None or str(v).strip() == '':
+                continue
+            cells_src += 1
+            plan.append((rid, seg, z, k, v))
+    for rid, seg, z, k, v in plan:
+        gk = (seg, z, k)
+        if gk not in have:
+            ex = conn.execute('SELECT id FROM model_post_op WHERE model_id=? AND segment=? AND zone=? AND legacy_key=?',
+                              (model_id, seg, z, k)).fetchone()
+            if ex:
+                have[gk] = ex[0]
+            else:
+                nm = keys_by_zone[(seg, z)][1][k]
+                seq = conn.execute('SELECT COALESCE(MAX(seq),0)+1 FROM model_post_op WHERE model_id=? AND segment=? AND zone=?',
+                                   (model_id, seg, z)).fetchone()[0]
+                cur = conn.execute("INSERT INTO model_post_op(model_id,segment,zone,seq,name_zh,name_vi,legacy_key,active,created_by) "
+                                   "VALUES(?,?,?,?,?,NULL,?,1,'import')", (model_id, seg, z, seq, nm, k))
+                have[gk] = cur.lastrowid
+                made[gk] = {'segment': seg, 'zone': z, 'name': nm, 'cells': 0}
+        conn.execute('INSERT INTO model_ie_post_value(row_id,post_op_id,std,act,updated_by,updated_at) VALUES(?,?,?,NULL,?,datetime(\'now\')) '
+                     'ON CONFLICT(row_id,post_op_id) DO UPDATE SET std=excluded.std',
+                     (rid, have[gk], v, user or 'system:import'))
+        if gk in made:
+            made[gk]['cells'] += 1
+    ids = [r[0] for r in imported]
+    visible = 0
+    if ids:
+        ph = ','.join('?' * len(ids))
+        visible = conn.execute(
+            'SELECT COUNT(*) FROM model_ie_post_value v JOIN model_ie_process p ON p.id=v.row_id '
+            'JOIN model_post_op o ON o.id=v.post_op_id '
+            'WHERE v.row_id IN (%s) AND v.std IS NOT NULL AND o.active=1 AND o.model_id=p.model_id '
+            'AND o.segment=p.segment AND o.zone=p.zone' % ph, ids).fetchone()[0]
+    if visible != cells_src:
+        raise PostImportMismatch('導入 post 值對帳不符:導入前有值 %d 格,導入後畫面可見 %d 格(來源 ART「%s」)——整筆導入回滾,不報成功'
+                                 % (cells_src, visible, art))
+    return {'art': art, 'cells_source': cells_src, 'cells_visible': visible,
+            'groups_created': sorted(made.values(), key=lambda g: (g['zone'], g['name'])),
+            # ★不得靜默:有值卻因 Excel(C-512)該分區無 post 欄群而不顯示的格,逐分區列出(舊值仍在 ie_process 來源列,未動)
+            'not_displayable_c512': [{'zone': z, 'cells': n} for z, n in sorted(not_disp.items())]}
+
+
 def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
     """F-064：把**第一個掛上的 ART** 的 `ie_process` 內容導入成 Model 的 IE 表本體。
 
@@ -2414,6 +2490,7 @@ def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
     ins_cols = ['model_id', 'eolr', 'stage_id'] + cols
     ph = ','.join('?' * (len(ins_cols) + 1))       # +1 ＝ updated_by
     n, reseq, coerced, unreadable = 0, 0, 0, []
+    _imp_rows = []                  # C-1393:(新列 id, segment, zone, 該列資料)——導入後依有值的 post 組自動建組
     numcols = [c for c in IE_IMPORT_NUM_COLS if c in cols]
     for r in src:
         d = dict(zip(cols, r))
@@ -2447,6 +2524,7 @@ def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
             [model_id, CANON_EOLR, sid] + [d[c] for c in cols]
             + [user or 'system:F-064-first-art'])
         _newid = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+        _imp_rows.append((_newid, d.get('segment'), d.get('zone'), d))
         if d.get('actual_operators') is not None:
             row_actual_set(conn, _newid, eolr, d.get('actual_operators'),
                            user or 'system:F-064-first-art')
@@ -2462,7 +2540,8 @@ def materialize_model_ie_from_art(conn, model_id, header_id, art, user=''):
     #     留著呼叫 ⇒ 迴圈照跑、`mirrored` 照數,讀碼的人會以為還在鏡射。
     #     ★「行為改了但呼叫還在」正是下一棒誤讀的來源(D-42 單一表述)。
     mirrored = 0
-    return {'imported': n, 'reseq': reseq, 'skipped_existing': False,
+    _pi = _import_post_groups(conn, model_id, _imp_rows, user, art)        # C-1393:有值才建組 + 逐格對帳(不符拋例外→整筆回滾)
+    return {'imported': n, 'reseq': reseq, 'skipped_existing': False, 'post_import': _pi,
             'source_header_id': src_hid,          # 留痕：這份本體是從哪個 header 搬來的
             'mirrored_eolr': mirrored,            # ★C-100 起恆為 0（J-10：不自動生成另一版）
             'coerced': coerced, 'unreadable': unreadable[:20],
@@ -2551,7 +2630,8 @@ def add_art_to_model(model_id, art, eolr=None, user=''):
                 'source_header_id': mat.get('source_header_id'),
                 'skipped_existing': mat['skipped_existing'],
                 'coerced': mat['coerced'], 'unreadable_n': mat['unreadable_n'],
-                'unreadable': mat['unreadable']}
+                'unreadable': mat['unreadable'],
+                'post_import': mat.get('post_import')}      # C-1393:導入報告(建了哪些組、幾格、來源 ART)
     except Exception as e:
         conn.rollback()
         return {'ok': False, 'error': str(e)}
@@ -8532,7 +8612,8 @@ def transfer_arts(items, to_model_id=None, new_model=None, user=''):
                 mat = materialize_model_ie_from_art(conn, target, hid, art, user=user)
             moved.append({'art': art, 'header_id': hid, 'from_model': frm, 'to_model': target,
                           'ie_imported': mat['imported'], 'ie_reseq': mat['reseq'],
-                          'ie_coerced': mat['coerced'], 'ie_unreadable': mat['unreadable_n']})
+                          'ie_coerced': mat['coerced'], 'ie_unreadable': mat['unreadable_n'],
+                          'post_import': mat.get('post_import')})
         conn.commit()
         return {'ok': True, 'moved': moved, 'to_model_id': target, 'created': created, 'count': len(moved)}
     except Exception as e:
