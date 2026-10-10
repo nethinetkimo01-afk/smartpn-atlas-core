@@ -129,10 +129,16 @@ def main():
 
     # ① 中樞閘（權威來源＝origin/main 上的 RELEASE_GATE.json）
     g = run(['git', 'show', 'origin/main:00_HANDOFF/RELEASE_GATE.json'])
-    if g.returncode != 0:
+    if g.returncode != 0 and os.environ.get('PACK_RELEASE_REF'):
+        # 夜間工單 20261010 第七項(C-1395):GitHub 已停用,本機沒有 origin。驗收/預建模式(PACK_RELEASE_REF 已指定)本來就不以閘門為準
+        #   (見下方 override 說明)——此時讀不到 origin 閘不該擋建包;正式出包(不帶 PACK_RELEASE_REF)仍然必須讀得到閘。
+        print('[注意] 讀不到 origin/main 的 RELEASE_GATE.json(本機沒有 origin;GitHub 已停用)——驗收/預建模式不以閘門為準,繼續。')
+        gate = {}
+    elif g.returncode != 0:
         print('[X] 讀不到 origin/main:00_HANDOFF/RELEASE_GATE.json')
         return 1
-    gate = json.loads(g.stdout)
+    else:
+        gate = json.loads(g.stdout)
     approved = (gate.get('approved_commit') or '').strip()
     branch = (gate.get('approved_branch') or 'release').strip()
     last_good = (gate.get('last_good_commit') or '').strip()
