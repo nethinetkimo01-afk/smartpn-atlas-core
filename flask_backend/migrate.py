@@ -150,6 +150,72 @@ _M042_POST_ACT = ('post_marking_actual', 'post_skiving_actual', 'post_attach_act
                   'post_edge_act', 'post_heat_act', 'post_polish_act')
 
 
+# ── M058(C-1381/C-1382,中樞 2026-10-10):依「實際有值的組」回填 model_post_op ──────────────────────────────
+# post 清單從此【只讀 model_post_op】(沒有寫死預設,BT-28~BT-32)。沒設 post_op、卻在舊寬欄 `post_*_std/_act` 填過值的 Model,
+# 若不先回填,切換後那些值會從畫面消失但留在庫裡(靜默資料遺失)。本遷移是 `tools\\backfill_post_ops.py` 的同一份邏輯,
+# 讓【每一顆庫】(含 129 升級時)過同一道:有值才建組、沒值不建;值搬進長表;舊寬欄一格不動(只加不改);冪等。
+_M058_LABEL = {'post_marking': '印线/画线', 'post_skiving': '削皮', 'post_attach': '贴补强',
+               'post_edge': '涂边', 'post_heat': '热压', 'post_polish': '打磨'}
+_M058_LABEL_D = {'post_marking': '烘鞋垫', 'post_skiving': '轉印鞋垫'}
+_M058_ORDER = ['post_marking', 'post_skiving', 'post_attach', 'post_edge', 'post_heat', 'post_polish']
+# 舊寬欄對照(= database.legacy_post_keys 的鏡像:A=6 組、B=前 5 組、D=前 2 組)
+_M058_ZONES = {('cutting', '裁斷機'): (_M058_ORDER, _M058_LABEL),
+               ('cutting', 'EMMA'): (_M058_ORDER[:5], _M058_LABEL),
+               ('cutting', 'YINGHUI'): (['post_marking', 'post_skiving'], _M058_LABEL_D)}
+
+
+def _m058_backfill_post_ops(conn, verbose=False):
+    _rf = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        _m058_run(conn, verbose)
+    finally:
+        conn.row_factory = _rf
+
+
+def _m058_run(conn, verbose):
+    tabs = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if not {'model_post_op', 'model_ie_post_value', 'model_ie_process'} <= tabs:
+        raise sqlite3.OperationalError('no such table: model_post_op / model_ie_post_value / model_ie_process')
+    cols = {r[1] for r in conn.execute('PRAGMA table_info(model_ie_process)')}
+    made_ops = made_vals = 0
+    for (seg, zone), (keys, labels) in _M058_ZONES.items():
+        use = [k for k in keys if (k + '_std') in cols or (k + '_act') in cols]
+        if not use:
+            continue
+        rows = conn.execute('SELECT * FROM model_ie_process WHERE segment=? AND zone=?', (seg, zone)).fetchall()
+        by_model = {}
+        for r in rows:
+            by_model.setdefault(r['model_id'], []).append(r)
+        for mid, rs in by_model.items():
+            val = lambda r, c: (r[c] if c in r.keys() else None)
+            has = [k for k in use if any((val(r, k + '_std') is not None or val(r, k + '_act') is not None) for r in rs)]
+            ids = {}
+            for k in has:
+                ex = conn.execute('SELECT id FROM model_post_op WHERE model_id=? AND segment=? AND zone=? AND name_zh=?',
+                                  (mid, seg, zone, labels[k])).fetchone()
+                if ex:
+                    ids[k] = ex[0]
+                    continue
+                seq = conn.execute('SELECT COALESCE(MAX(seq),0)+1 FROM model_post_op WHERE model_id=? AND segment=? AND zone=?', (mid, seg, zone)).fetchone()[0]
+                cur = conn.execute("INSERT INTO model_post_op(model_id,segment,zone,seq,name_zh,name_vi,legacy_key,active,created_by) VALUES(?,?,?,?,?,NULL,?,1,'M058_backfill')",
+                                   (mid, seg, zone, seq, labels[k], k))
+                ids[k] = cur.lastrowid
+                made_ops += 1
+            for r in rs:
+                for k in has:
+                    sv, av = val(r, k + '_std'), val(r, k + '_act')
+                    if sv is None and av is None:
+                        continue
+                    if conn.execute('SELECT 1 FROM model_ie_post_value WHERE row_id=? AND post_op_id=?', (r['id'], ids[k])).fetchone():
+                        continue
+                    conn.execute("INSERT INTO model_ie_post_value(row_id,post_op_id,std,act,updated_by) VALUES(?,?,?,?,'M058_backfill')", (r['id'], ids[k], sv, av))
+                    made_vals += 1
+    if verbose:
+        print('[migrate]   M058 回填 post_op:建 %d 組、搬 %d 格' % (made_ops, made_vals))
+
+
+
 def _m042_canonicalize(conn, verbose=False):
     conn.row_factory = sqlite3.Row
     cols = [r[1] for r in conn.execute('PRAGMA table_info(model_ie_process)')]
@@ -1977,6 +2043,17 @@ MIGRATIONS = [
             'DROP TABLE IF EXISTS summary_import_log',
             'DROP TABLE IF EXISTS model_art_info',
         ],
+    },
+    {
+        'id': 'M058',
+        'desc': (
+            '2026-10-10(C-1381/C-1382,中樞處置順序一、二):post 工序清單從此【只讀 model_post_op】,拿掉寫死預設(BT-28~BT-32:掛 Model 層、動態、不得寫死)。'
+            '★本支把「沒設 post_op、卻在舊寬欄 post_*_std/_act 已填過值」的 Model 先回填:只替【有值的組】建 model_post_op、值搬進 model_ie_post_value;'
+            '沒值的組不建。舊寬欄一格不動(只加不改);冪等(重跑不重複);沒有手寫 SQL(走 py)。無損驗證見 tools/backfill_post_ops.py --dump/--compare。'
+            '★不回退資料:down 為空(model_post_op 列與長表值留著,不刪;刪了才會丟東西)。'),
+        'sql': [],
+        'py': lambda conn, verbose=False: _m058_backfill_post_ops(conn, verbose),
+        'down': [],
     },
 ]
 
