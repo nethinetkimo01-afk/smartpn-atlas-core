@@ -29,14 +29,13 @@
 
 ---
 
+
+> **2026-10-10(C-1388,中樞 15:41 裁示)**:原已具名為合成資料的截圖條目全部移除——72 張已移到 `DC\5_產出\測試產物\screenshots_從repo移出_已具名合成_20261010\`,repo 內不保留任何測試截圖(依 14:50 裁示條 3)。本檔現在只具名 deploy_129/wheels 18 個第三方套件。
+
 ## 二、已具名為【合成資料】的二進位
 
 ### I-A 對話框（`shot_IA_dialog.py`，夾具鞋名 `BS-SHOE`，隔離庫非真形狀）
 
-`00_HANDOFF/screenshots/I-A/01_列表頁_按下之前.png`
-`00_HANDOFF/screenshots/I-A/02_點新增鞋型_對話框出現.png`
-`00_HANDOFF/screenshots/I-A/03_空白被擋在框內.png`
-`00_HANDOFF/screenshots/I-A/04_建立成功_對話框已關.png`
 
 ---
 
@@ -66,12 +65,6 @@
 部件名稱 `D1`〜`D5`／使用者 `mgr`／`ed`／`ed2`／`ro`。
 **未接任何真形狀複本**（`ATLAS_FIXTURE_DB` 未設，129 的夾具庫未被開啟）。
 
-`00_HANDOFF/screenshots/t1_seven_asserts/01_editor_可改入口_前提自證.png`
-`00_HANDOFF/screenshots/t1_seven_asserts/02_唯讀_零可改入口.png`
-`00_HANDOFF/screenshots/t1_seven_asserts/03_聯動_改之前.png`
-`00_HANDOFF/screenshots/t1_seven_asserts/04_聯動_層數改2之後.png`
-`00_HANDOFF/screenshots/t1_seven_asserts/05_聯動_刀數0_生産目標顯示破折號.png`
-`00_HANDOFF/screenshots/t1_seven_asserts/06_整批存檔_成功.png`
 
 ---
 
@@ -81,10 +74,6 @@
 Model `UI-M1`／鞋名 `UI-SHOE`／ART `UI-ART-1`／部件名稱 `D1-很長的部件名稱測試`／
 使用者 `mgr`／`ed`／`ro`。**未接任何真形狀複本**。
 
-`00_HANDOFF/screenshots/iui_layout/01_版面_預設收合_主計算區不橫捲.png`
-`00_HANDOFF/screenshots/iui_layout/02_版面_展開一組post.png`
-`00_HANDOFF/screenshots/iui_layout/03_版面_橫捲到底_凍結區貼左不動.png`
-`00_HANDOFF/screenshots/iui_layout/04_版面_互動與狀態.png`
 
 ---
 
@@ -94,8 +83,6 @@ Model `UI-M1`／鞋名 `UI-SHOE`／ART `UI-ART-1`／部件名稱 `D1-很長的�
 Model `P125-M1`／鞋名 `P125-SHOE`／ART `P125-ART-1`／部件名稱 `D1`／使用者 `mgr`／`ed`。
 **未接任何真形狀複本**。
 
-`00_HANDOFF/screenshots/pr125_dynamic_post/01_畫面畫出七組post.png`
-`00_HANDOFF/screenshots/pr125_dynamic_post/02_重開後七組值還在.png`
 
 ---
 
@@ -107,13 +94,6 @@ Model `IB1-M1`／鞋名 `IB1-SHOE`／ART `IB1-ART-1`／部件名稱 `D1`／使�
 機種名取自 `machine_type` 這張**源頭參考表**（M020 canonical 63 列，非真形狀資料），
 另加一列測試專用的 `測試機種無越文`（只存在於臨時庫）。**未接任何真形狀複本。**
 
-`00_HANDOFF/screenshots/ib1_multilang/01_zh_編輯頁_裁斷機.png`
-`00_HANDOFF/screenshots/ib1_multilang/02_vi_編輯頁_裁斷機.png`
-`00_HANDOFF/screenshots/ib1_multilang/03_vi_編輯頁_post徽章_含降級標示.png`
-`00_HANDOFF/screenshots/ib1_multilang/04_vi_編輯頁_針車_工序名與機種名.png`
-`00_HANDOFF/screenshots/ib1_multilang/05_vi_重整後語言仍在.png`
-`00_HANDOFF/screenshots/ib1_multilang/06_vi_存檔失敗_錯誤訊息外框.png`
-`00_HANDOFF/screenshots/ib1_multilang/07_zh_切回中文_編輯頁.png`
 
 ---
 
@@ -126,24 +106,6 @@ Model `IGS-M1`／`IGS-M2`、ART `IGS-ART-1`、工序名 `IGS 工序甲/乙/丙`�
 駁回原因 `IGS 駁回原因原文：…`。分區名（`裁斷機`／`主流`…）與欄位標題來自
 **系統自己的分區清單與語言表**，不是資料。**未接任何真形狀複本、未讀 `me129_atlas.db`。**
 
-`00_HANDOFF/screenshots/IG_20260806_states/01_狀態01_載入中_骨架列.png`
-`00_HANDOFF/screenshots/IG_20260806_states/02_狀態02_無Model_列表頁.png`
-`00_HANDOFF/screenshots/IG_20260806_states/03_狀態03_無分派_editor列表頁.png`
-`00_HANDOFF/screenshots/IG_20260806_states/04_狀態04_分區0列.png`
-`00_HANDOFF/screenshots/IG_20260806_states/05_狀態05_必填未填_指名到格.png`
-`00_HANDOFF/screenshots/IG_20260806_states/06_狀態06_存檔中.png`
-`00_HANDOFF/screenshots/IG_20260806_states/07_狀態07_存檔成功.png`
-`00_HANDOFF/screenshots/IG_20260806_states/08_狀態08_存檔失敗.png`
-`00_HANDOFF/screenshots/IG_20260806_states/09_狀態09_權限不足_唯讀帳號.png`
-`00_HANDOFF/screenshots/IG_20260806_states/10_狀態10_鎖定版.png`
-`00_HANDOFF/screenshots/IG_20260806_states/11_狀態11_已駁回_顯示原因原文.png`
-`00_HANDOFF/screenshots/IG_20260806_states/12_狀態12_離線.png`
-`00_HANDOFF/screenshots/IG_20260806_states/13_三語_列表頁_zh.png`
-`00_HANDOFF/screenshots/IG_20260806_states/14_三語_列表頁_en.png`
-`00_HANDOFF/screenshots/IG_20260806_states/15_三語_列表頁_vi.png`
-`00_HANDOFF/screenshots/IG_20260806_states/16_三語_編輯頁_zh.png`
-`00_HANDOFF/screenshots/IG_20260806_states/17_三語_編輯頁_en.png`
-`00_HANDOFF/screenshots/IG_20260806_states/18_三語_編輯頁_vi.png`
 
 ### I-G 前置 · 三角色全權限實測（`test_ig_three_roles.py`）
 
@@ -152,27 +114,6 @@ Model `IGS-M1`／`IGS-M2`、ART `IGS-ART-1`、工序名 `IGS 工序甲/乙/丙`�
 工序名 `IG 工序 A~C`、`IG 別的 A~E`／使用者同上四個角色。
 **未接任何真形狀複本。**
 
-`00_HANDOFF/screenshots/IG_20260806_three_roles/01_M1_manager_列表頁_看得到新增鞋型.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/02_M2_manager_新增鞋型後.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/03_M3_manager_建立Model後.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/04_M4_manager_掛第一個ART後.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/05_M5_manager_掛第二個ART後_IE不變.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/06_M6_manager_分派給editor後.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/07_M7_manager_待審佇列.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/08_M8_manager_通過後.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/09_M8c_manager_鎖定後.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/10_M10_manager_解鎖後.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/11_M99_manager_右鍵選單全項.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/12_E1_editor_列表頁_我的與別人的.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/13_E3_editor_雙擊model進編輯頁.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/14_E4_editor_四頁籤.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/15_E5_editor_post七組全填.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/16_E7_editor_越文編輯頁.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/17_E9_editor_右鍵選單.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/18_E10_editor_駁回原因.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/19_R1_viewer_列表頁.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/20_R4_viewer_右鍵選單.png`
-`00_HANDOFF/screenshots/IG_20260806_three_roles/21_R2_viewer_編輯頁_cutting.png`
 
 ---
 
@@ -185,8 +126,6 @@ Model `IGS-M1`／`IGS-M2`、ART `IGS-ART-1`、工序名 `IGS 工序甲/乙/丙`�
 **未接任何 129 真形狀複本，未碰正式庫**。
 畫面上出現的每一個名字都在上一段裡，**沒有第二個來源**。
 
-`00_HANDOFF/screenshots/301_p3_zh_裁斷機編輯頁_區段說明移出表頭.png`
-`00_HANDOFF/screenshots/302_p3_vi_裁斷機編輯頁_區段說明移出表頭.png`
 
 ---
 

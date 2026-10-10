@@ -34,8 +34,8 @@ except Exception:
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BUILDER = os.path.join(ROOT, 'build_129_pack.py')
 README = os.path.join(ROOT, 'deploy_129', 'README.md')
-SHOT_DIRS = (os.path.join(ROOT, '00_HANDOFF', 'screenshots', 'IG_20260806_states'),
-             os.path.join(ROOT, '00_HANDOFF', 'screenshots', 'IG_20260806_three_roles'))
+SHOT_DIRS = (os.path.join(os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物', 'screenshots_從repo移出_已具名合成_20261010', 'IG_20260806_states'),
+             os.path.join(os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物', 'screenshots_從repo移出_已具名合成_20261010', 'IG_20260806_three_roles'))
 # ★PR-114 原文用語。改字＝改的是「中樞授權的附帶條件」，不是文案 → 這裡寫死。
 MUST_SAY = '截圖未經中樞審查'
 
