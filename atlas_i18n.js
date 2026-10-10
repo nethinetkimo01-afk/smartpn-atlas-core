@@ -441,12 +441,12 @@
 
     /* —— 段合計列 —— */
     'sum.iesec':  { zh: '本段 IE 秒／雙 合計', en: 'Segment IE sec / pair total',
-                    vi: 'Tổng giây IE / đôi của công đoạn' },
+                    vi: 'Tổng thời gian chuẩn IE (giây/đôi) của công đoạn' },
     'sum.mp':     { zh: '本段 理論人數 合計', en: 'Segment theoretical MP total',
-                    vi: 'Tổng nhân lực lý thuyết của công đoạn' },
+                    vi: 'Tổng số người lý thuyết của công đoạn' },
     'sum.actual': { zh: '本段 實際人數 合計',
                     en: 'Segment actual MP total',
-                    vi: 'Tổng nhân lực thực tế của công đoạn' },
+                    vi: 'Tổng số người thực tế của công đoạn' },
     'sum.divnote': { zh: '（除數 3600÷{eolr} = {div}）', en: '(divisor 3600÷{eolr} = {div})',
                      vi: '(số chia 3600÷{eolr} = {div})' },
 
