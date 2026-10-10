@@ -4347,13 +4347,20 @@ def health():
         db_path = os.path.abspath(db.DB_PATH)
     except Exception:
         db_path = ''
+    try:
+        _vi_live = _vi.stale_report()
+    except Exception as _e:    # fail-safe:算不出來也要明說,不得回假的『一致』
+        _vi_live = {'build_live': _vi.current()['build'], 'stale': True, 'stale_note': '無法重算指紋(%s)' % type(_e).__name__}
     # 2026-10-09 規格 20261009_129台帳與可見性 第三節:approved_branch 拿掉(GitHub 已停用,永遠無意義);
     #   db_path 只印【檔名】,不印完整路徑(免登入看得到目錄結構不好)。ok / env 保留(服務存活判斷用)。
     return jsonify({'ok': True, 'version': '1.6',
                      'release_version': release_version,
                      'env': env,
                      'batch': batch,
-                     'build': _vi.current()['build'],      # ★版本碼 = 實際跑著的程式檔指紋(畫面與健康頁同一個來源)
+                     'build': _vi_live['build_live'],      # ★版本碼 = 【請求時】重算的指紋,涵蓋程式檔 + 靜態檔(html/js/css)(中樞 20261010_1450 條 5)
+                     'build_at_start': _vi.current()['build'],   # 行程啟動那一刻載入的那一份
+                     'stale': _vi_live['stale'],                 # 磁碟上的檔與行程啟動時載入的不符
+                     'stale_note': _vi_live['stale_note'],       # 不符時明示『靜態檔已變更,行程未重啟』,不得靜默(⑨ 第 6 條)
                      'batch_verified': _vi.current()['batch_verified'],
                      'db_file': os.path.basename(db_path) if db_path else '',
                      # ★2026-10-10 工單 步 5b → v3 條 6(C-1377):健康頁只印 commit 短雜湊 + 啟動時間 + DB【檔名】(db_file)。

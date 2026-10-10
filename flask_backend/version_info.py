@@ -4,7 +4,8 @@
   不讀任何人手寫的檔(`update_state.json` 不再是版本來源):版本碼 = 實際程式檔的指紋。
   · 指紋範圍:`flask_backend\\*.py|*.sql|summary_config.json`(只算直接那一層,不含 data/、tests/、__pycache__)與最上層 `*.html|*.js`;
     各站自己的設定檔(update_source.json / backup_target.json / update_settings.json)不算;`BUILD.json` 本身不算(它裡面放的就是指紋)。
-  · ★「等於實際跑著的程式」:指紋在【服務啟動那一刻】算一次並固定(`startup()`);改了檔還沒重啟,畫面與健康頁仍顯示啟動時載入的那一份。
+  · ★啟動快照:指紋在【服務啟動那一刻】算一次並固定(`startup()`,批次驗證用)。
+  · ★健康頁的 build 另外在【請求時】重算(`live()`/`stale_report()`),涵蓋程式檔 + 靜態檔(html/js/css);與啟動快照不符就明示『行程未重啟』(中樞 20261010_1450 條 5)。
   · 批次號只有一個來源:打包時寫進 `BUILD.json`({batch, fingerprint});執行時若 BUILD.json 的指紋 = 程式自己算的指紋 ⇒ 批次已驗證,畫面寫「第 N 批」;
     不相符(有人改過程式或 BUILD.json 壞了)⇒ 只顯示版本碼,批次寫「未驗證」。
   · 這支只用標準庫,不 import app / database(打包工具與更新流程也 import 它)。"""
@@ -18,6 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))          # <app>\flask_backend
 APP = os.path.dirname(HERE)                                 # <app>
 SITE_CONFIG = {'update_source.json', 'backup_target.json', 'update_settings.json', 'BUILD.json'}
 _FIXED = {}
+STATIC_EXT = ('.html', '.js', '.css')      # 靜態檔(最上層);中樞 20261010_1450 條 5:build 指紋必須涵蓋靜態檔
+_LIVE_CACHE = {}
 
 
 def _files(app_dir):
@@ -30,7 +33,7 @@ def _files(app_dir):
                 out.append(('flask_backend/' + f, p))
     for f in sorted(os.listdir(app_dir)):
         p = os.path.join(app_dir, f)
-        if os.path.isfile(p) and f.endswith(('.html', '.js')):
+        if os.path.isfile(p) and f.endswith(STATIC_EXT):
             out.append((f, p))
     return out
 
@@ -59,12 +62,61 @@ def fingerprint_of(rel_to_sha):
             f = parts[1]
             if f not in SITE_CONFIG and (f.endswith(('.py', '.sql')) or f == 'summary_config.json'):
                 be.append((rel, sha))
-        elif len(parts) == 1 and parts[0].endswith(('.html', '.js')):
+        elif len(parts) == 1 and parts[0].endswith(STATIC_EXT):
             top.append((rel, sha))
     h = hashlib.sha256()
     for rel, sha in sorted(be) + sorted(top):
         h.update(('%s\0%s\n' % (rel, sha)).encode('utf-8'))
     return h.hexdigest()[:12]
+
+
+def _parts(app_dir=None):
+    """算 {'all','code','static'} 三個指紋。code = flask_backend 的 py/sql/summary_config;static = 最上層 html/js/css。
+    all 的算法與 compute() 完全相同(BUILD.json 比對用)。"""
+    app_dir = app_dir or APP
+    allh, codeh, stath = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
+    for rel, p in _files(app_dir):
+        with open(p, 'rb') as f:
+            fh = hashlib.sha256(f.read()).hexdigest()
+        line = ('%s\0%s\n' % (rel, fh)).encode('utf-8')
+        allh.update(line)
+        (codeh if rel.startswith('flask_backend/') else stath).update(line)
+    return {'all': allh.hexdigest()[:12], 'code': codeh.hexdigest()[:12], 'static': stath.hexdigest()[:12]}
+
+
+def live(app_dir=None):
+    """【請求時】重算(中樞 20261010_1450 條 5):指紋涵蓋程式檔與靜態檔。
+    為了讓健康頁(探針常打)不每次都讀整棵樹:先用 (路徑, mtime_ns, size) 當簽名,簽名沒變就沿用上次結果;簽名變了才重新雜湊。"""
+    app_dir = app_dir or APP
+    sig = []
+    for rel, p in _files(app_dir):
+        try:
+            st = os.stat(p)
+            sig.append((rel, st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append((rel, -1, -1))
+    sig = tuple(sig)
+    if _LIVE_CACHE.get('sig') != sig:
+        _LIVE_CACHE['val'] = _parts(app_dir)
+        _LIVE_CACHE['sig'] = sig
+    return dict(_LIVE_CACHE['val'])
+
+
+def stale_report():
+    """啟動時載入的那一份 vs 現在磁碟上的:不符就明示(⑨ 第 6 條:不得靜默)。
+    回 {'build_live', 'stale': bool, 'stale_note': str}。
+      靜態檔變了:畫面(即時讀檔)已經是新的,但行程沒重啟 ⇒ 『靜態檔已變更,行程未重啟』
+      程式檔變了:行程跑的還是舊程式 ⇒ 『程式檔已變更,行程未重啟』"""
+    s = startup()
+    lv = live()
+    code_changed = lv['code'] != s['code_fp']
+    static_changed = lv['static'] != s['static_fp']
+    notes = []
+    if static_changed:
+        notes.append('靜態檔已變更,行程未重啟')
+    if code_changed:
+        notes.append('程式檔已變更,行程未重啟')
+    return {'build_live': lv['all'], 'stale': bool(notes), 'stale_note': ';'.join(notes)}
 
 
 def build_manifest(app_dir=None):
@@ -91,9 +143,10 @@ def startup():
     """服務啟動時呼叫一次(app 載入時)。之後 `current()` 一律回這一份。"""
     if not _FIXED:
         c = compute()
+        pp = _parts()
         m = build_manifest()
         ok = bool(m) and m.get('fingerprint') == c['fingerprint']
-        _FIXED.update({'build': c['fingerprint'], 'files': c['files'], 'batch_verified': ok,
+        _FIXED.update({'build': c['fingerprint'], 'files': c['files'], 'code_fp': pp['code'], 'static_fp': pp['static'], 'batch_verified': ok,
                        'batch': (m.get('batch') if ok else None), 'commit': _git_commit(APP)})
     return _FIXED
 
