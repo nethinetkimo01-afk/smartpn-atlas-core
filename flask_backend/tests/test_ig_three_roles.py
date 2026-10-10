@@ -34,7 +34,7 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
 BATCH = 'IG_20260806_three_roles'
-SHOTS = os.path.join(ROOT, '00_HANDOFF', 'screenshots', BATCH)
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots', BATCH)
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'ig3_%d.db' % os.getpid())
 R = []
 EOLR = 120

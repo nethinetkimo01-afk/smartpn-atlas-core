@@ -1,4 +1,9 @@
 # -*- coding: utf-8 -*-
+# ======================================================================
+# 【已作廢 2026-10-10,依 BT-28~BT-32(post 清單掛 Model 層、動態、不得寫死)+ C-1382(post 切換,只讀 model_post_op)+ 中樞裁示 20261010_1450 條 6,原測舊寫死六組行為】
+#   範圍:僅斷言 P2(前提自證:裁斷機畫面上有 post 欄群)。★L-1a、L-3b、L-3c 不在作廢範圍(乙類,待查)。
+#   本檔不刪(保留為歷史證據);斷言內容與判準一字未改,不得改成通過。清單見 flask_backend/tests/VOIDED_20261010.md
+# ======================================================================
 r"""I-UI 介面層驗收 —— `IE_UI_SPEC.md` §七的判準逐條真點。
 
 | # | §七判準 | 本檔 |
@@ -27,7 +32,7 @@ import urllib.request
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
-SHOTS = os.path.join(ROOT, '00_HANDOFF', 'screenshots', 'iui_layout')
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots', 'iui_layout')
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'iui_%d.db' % os.getpid())
 R = []
 EOLR = 120

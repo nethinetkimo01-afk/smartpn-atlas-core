@@ -105,7 +105,7 @@ def main():
     srv = E.start_server()
     rep = {'BAN詞': BAN, 'B1_網址': E.BASE}
     shots = []
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+    out = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'),
                        '_m4_selfcheck_out.json')
     try:
         if not E.wait_health():

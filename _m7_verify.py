@@ -53,7 +53,7 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 EOLR = 120
 SEG, ZONE = 'cutting', '裁斷機'
 M1 = 'GD-M1'
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_m7_verify_out.json')
+OUT = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), '_m7_verify_out.json')
 
 ROWS = [
     {'mat_cat': 'PU', 'part_name': 'M7甲', 'layers_per_cut': 4, 'qty_per_pair': 2,

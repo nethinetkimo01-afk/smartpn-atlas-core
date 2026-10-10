@@ -61,7 +61,7 @@ def main():
             br.close()
     rep['A3_命中總數'] = sum(len(v) for k, v in rep.items() if k.startswith('A3_') and isinstance(v, list))
     rep['C4_同輪sha256相同的張數'] = 4 - len(rep.get('C4_截圖', {}))
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_station_check_out.json')
+    out = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), '_station_check_out.json')
     with open(out, 'w', encoding='utf-8') as f:
         json.dump(rep, f, ensure_ascii=False, indent=1)
     print(json.dumps(rep, ensure_ascii=False, indent=1))

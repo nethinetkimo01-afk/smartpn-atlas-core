@@ -193,7 +193,7 @@ def main():
         d.setdefault(sha(s), []).append(os.path.basename(s))
     rep['C4_截圖'] = d
     rep['C4_同輪sha256相同的張數'] = sum(len(v) - 1 for v in d.values() if len(v) > 1)
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_m3_selfcheck_out.json')
+    out = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), '_m3_selfcheck_out.json')
     with open(out, 'w', encoding='utf-8') as f:
         json.dump(rep, f, ensure_ascii=False, indent=1)
     print('A3 命中總數 = %d' % rep['A3_命中總數'])

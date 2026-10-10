@@ -26,7 +26,7 @@ DB = os.path.join(WORK, 'atlas.db')
 PORT = int(os.environ.get('QC5_PORT') or '5798')
 assert PORT not in (5000, 5010, 5797, 5799), '禁用這些 port'
 BASE = 'http://127.0.0.1:%d' % PORT
-SHOTS = os.path.join(ROOT, '00_HANDOFF', 'screenshots', 'round2_model_setup')
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots', 'round2_model_setup')
 USER, PW = 'qc5_mgr', 'qc5pass123'
 
 R = []

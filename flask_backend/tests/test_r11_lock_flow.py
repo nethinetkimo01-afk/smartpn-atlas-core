@@ -33,7 +33,7 @@ import _atlas_dlg_helper as _dlg   # ★頁面內對話框的測試側回應器�
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
-SHOTS = os.path.join(ROOT, '00_HANDOFF', 'screenshots', 'r11_lock_flow')
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots', 'r11_lock_flow')
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'r11_%d.db' % os.getpid())
 R = []
 EOLR = 60

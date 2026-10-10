@@ -134,7 +134,7 @@ def main():
     print('隔離庫種子:%s' % kv)
     srv = E.start_server()
     rep = {}
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_m4_verify_out.json')
+    out = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), '_m4_verify_out.json')
 
     def dump():
         with open(out, 'w', encoding='utf-8') as f:

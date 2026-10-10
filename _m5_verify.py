@@ -32,7 +32,7 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 EOLR = 120
 SEG, ZONE = 'cutting', '裁斷機'
 M1 = 'GD-M1'
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_m5_verify_out.json')
+OUT = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), '_m5_verify_out.json')
 
 # ★三道:實際人數 3 / 4 / 5、標準刀數逐列不同 ⇒ ★三欄加總 = 12(★不為 0,★不是恆綠)
 ROWS = [

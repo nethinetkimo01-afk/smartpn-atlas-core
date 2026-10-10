@@ -1,4 +1,9 @@
 # -*- coding: utf-8 -*-
+# ======================================================================
+# 【已作廢 2026-10-10,依 BT-28~BT-32(post 清單掛 Model 層、動態、不得寫死)+ C-1382(post 切換,只讀 model_post_op)+ 中樞裁示 20261010_1450 條 6,原測舊寫死六組行為】
+#   範圍:僅斷言 M-1b(裁斷機 6 個 post 組各有一個「實際人數」表頭)。其餘斷言不在本次作廢範圍。
+#   本檔不刪(保留為歷史證據);斷言內容與判準一字未改,不得改成通過。清單見 flask_backend/tests/VOIDED_20261010.md
+# ======================================================================
 r"""★錯一（class-1，Jim 2026-08-03）：post 橫向工序欄群補【實際人數】欄。
 
 **病**：M031 給每個 post 工序開了 `_std`（標時，源頭）＋ `_ops`（理論人數，衍生），
@@ -28,7 +33,7 @@ import urllib.request
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
-SHOTS = os.path.join(ROOT, '00_HANDOFF', 'screenshots')
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots')
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'm032_%d.db' % os.getpid())
 R = []
 EOLR = 60

@@ -177,7 +177,7 @@ def main():
                 br.close()
     finally:
         E.stop_server(srv)
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_m2_verify_out.json')
+    out = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), '_m2_verify_out.json')
     with open(out, 'w', encoding='utf-8') as f:
         json.dump(rep, f, ensure_ascii=False, indent=1)
     print(json.dumps(rep, ensure_ascii=False, indent=1))

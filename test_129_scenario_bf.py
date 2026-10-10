@@ -26,7 +26,7 @@ import urllib.request
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
-SHOTS = os.path.join(ROOT, '00_HANDOFF', 'screenshots')
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots')
 sys.path.insert(0, ROOT)
 
 import test_deploy_129_pack_drill as drill      # noqa: E402  ★沿用既有劇本的現場建置

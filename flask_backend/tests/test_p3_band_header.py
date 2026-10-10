@@ -1,4 +1,9 @@
 # -*- coding: utf-8 -*-
+# ======================================================================
+# 【已作廢 2026-10-10,依 BT-28~BT-32(post 清單掛 Model 層、動態、不得寫死)+ C-1382(post 切換,只讀 model_post_op)+ 中樞裁示 20261010_1450 條 6,原測舊寫死六組行為】
+#   範圍:僅斷言 B-2-pre(前提自證:同頁同時有「無 post」與「有 post」的分區,預設組已不存在)。★B-9c 不在作廢範圍(未釐清)。
+#   本檔不刪(保留為歷史證據);斷言內容與判準一字未改,不得改成通過。清單見 flask_backend/tests/VOIDED_20261010.md
+# ======================================================================
 r"""P-3（中樞第三次退回，2026-08-07）—— 「凍結區／主計算區」不得以表頭形式重現。
 
 ## 中樞的判定（逐字）
@@ -41,7 +46,7 @@ import urllib.request
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
-SHOTS = os.path.join(ROOT, '00_HANDOFF', 'screenshots')
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots')
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'p3band_%d.db' % os.getpid())
 R = []
 EOLR = 120

@@ -37,7 +37,7 @@ SEG = 'stitching'
 ZONE = '針車主流'          # ★標的與來源都用它
 OTHER_ZONE = '針車支流'    # ★來源另外放兩道 ⇒ 驗「只取同一分區」
 M1, M2 = 'GD-M1', 'GD-M2'
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_m6_verify_out.json')
+OUT = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), '_m6_verify_out.json')
 
 # ★★Jim 逐字那個例子:★標的 2 筆 + 來源 8 筆 = 10 筆
 TARGET_ROWS = [(90, 'M6標的甲'), (91, 'M6標的乙')]
