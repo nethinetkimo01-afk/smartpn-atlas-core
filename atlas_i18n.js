@@ -441,7 +441,7 @@
 
     /* —— 段合計列 —— */
     'sum.iesec':  { zh: '本段 IE 秒／雙 合計', en: 'Segment IE sec / pair total',
-                    vi: 'Tổng thời gian chuẩn IE (giây/đôi) của công đoạn' },
+                    vi: 'Tổng thời gian chuẩn IE của công đoạn (giây/đôi)' },       // ★v3 附表第一節定稿(C-1380):單位括號置句尾
     'sum.mp':     { zh: '本段 理論人數 合計', en: 'Segment theoretical MP total',
                     vi: 'Tổng số người lý thuyết của công đoạn' },
     'sum.actual': { zh: '本段 實際人數 合計',
