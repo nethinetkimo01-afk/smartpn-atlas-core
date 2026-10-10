@@ -33,7 +33,7 @@ for m in re.finditer(r'^\|\s*(\d+)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|', sec, re.M):
 post_sec = txt.split('### post 群組欄名')[1].split('### 合計列')[0]
 for m in re.finditer(r'`(_[^`\s]+)`\s*→\s*`(_[^`]+)`', post_sec):
     POST_SUF[m.group(1)] = m.group(2)
-print('預期越文表(取自 v2 條 4):%d 個欄名;post 後綴 %d 個' % (len(EXP), len(POST_SUF)))
+print('預期越文表(取自 v3 條 5):%d 個欄名;post 後綴 %d 個' % (len(EXP), len(POST_SUF)))
 assert len(EXP) == 22 and len(POST_SUF) == 3, (len(EXP), len(POST_SUF))
 CJK = re.compile(r'[\u3400-\u9fff\uf900-\ufaff]')
 
