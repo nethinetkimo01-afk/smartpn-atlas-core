@@ -35,7 +35,7 @@
   var PH = { '': 1, '—': 1, '-': 1, '–': 1, '無IE資料': 1, '(尚未掛)': 1, 'N/A': 1 };
   var NUM = /^[-+]?[\d,]*\.?\d+%?$/;
   // 欄名關鍵字:只在整欄都是佔位字、看不出內容時才用(規格條 1~3 的名單)
-  var HEAD_NUM = /(人數|PPH|標時|Eff|E-PPH|Diff|編制|EOLR|訂單量|數量|CT|ST|寬放率|層數|片數|刀數|碼數|Labor|直工|間工|直間比|上月|本月|上期|本期|合計|小計|工作天|工時|FOB|時間|百分比|%)/i;
+  var HEAD_NUM = /(人數|PPH|標時|Eff|E-PPH|Diff|編制|EOLR|訂單量|數量|CT|ST|寬放率|層數|片數|刀數|碼數|Labor|直工|間工|直間比|上月|本月|上期|本期|合計|小計|工作天|工時|FOB|時間|百分比|%|Số người|Số lớp|Số miếng|Số nhát|Tỷ lệ phụ trội|Số lượng|Thời gian (bình thường|chuẩn|máy cắt|đổi))/i;   // ★2026-10-10 C-1373:後半是越文欄名(v2 條 4),對齊跟著欄走,切語言不得改變靠左/靠右(v2 條 6.5)
   var HEAD_ACT = /^(#|No\.?|序號|序|STT|狀態|Status|操作|選|勾選|外移|移出|鎖定|外包鞋面|是否)$/i;
 
   function vis(el) { return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length); }
