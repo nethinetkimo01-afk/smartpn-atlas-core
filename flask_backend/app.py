@@ -3314,6 +3314,9 @@ def _ie_write_result(res):
             return jsonify(res), 409
         if res.get('rolled_back'):
             return jsonify(res), 500
+        # ★C-1390(中樞 20261010_1620 條 9):寫入不存在的 post 組 → 422(語意上合法但無法處理),body 指名缺哪一組
+        if res.get('missing_post_group'):
+            return jsonify(res), 422
         # ★★兜底 400 —— 含 `incomplete`（7-2 必填未填）與所有輸入驗證錯誤。
         #   ★**不要**改成「未知失敗回 500」：500 的語意是「伺服器壞了」，
         #     而這些是「你送來的東西不合法」。標成 500 會讓重試器一直重試同一份壞資料。

@@ -6529,6 +6529,38 @@ def ie_row_version(row):
     return hashlib.sha256('\n'.join(parts).encode('utf-8')).hexdigest()[:16]
 
 
+def _post_group_check(conn, model_id, seg, z, vals, post_values):
+    """C-1390(中樞 20261010_1620 條 9,⑨ 第 5 條):寫入一個『這個 Model 在這個分區沒有的 post 組』的值 → 擋下,指名缺哪一組。
+    修之前:`PUT ie_row` 帶 `post_*_std` 到沒有該組的 Model 回 HTTP 200,值存進寬欄卻永遠不顯示(回應碼說謊,資料靜默消失)。
+    ★只擋『有值的寫入』(清空 None 不擋);★不自動建組(自動建組只在導入路徑,有報告有對帳;單格寫入不得悄悄改 Model 的工序結構)。
+    回 None=通過;回 dict=擋下(呼叫端 rollback 並當回應;app 層轉 422)。"""
+    have_keys, have_ids = set(), set()
+    for r in conn.execute("SELECT id, legacy_key FROM model_post_op WHERE model_id=? AND segment=? AND zone=? AND active=1",
+                          (model_id, seg, z)):
+        have_ids.add(r[0])
+        if r[1]:
+            have_keys.add(r[1])
+    missing = []
+    wide = set()
+    for c, v in vals.items():
+        m = re.match(r'^(post_[a-z]+)_(?:std|actual|act)$', c)
+        if m and v is not None:
+            wide.add(m.group(1))
+    for k in sorted(wide):
+        if k not in have_keys:
+            missing.append(POST_LABEL.get(k, k))
+    for pv in (post_values or []):
+        if (pv.get('std') is not None or pv.get('act') is not None) and pv.get('op_id') not in have_ids:
+            missing.append('工序組 #%s' % pv.get('op_id'))
+    if not missing:
+        return None
+    names = '、'.join(missing)
+    return {'ok': False, 'missing_post_group': missing,
+            'error': '寫入失敗:這個 Model 的「%s」分區沒有「%s」這幾個工序組,值不會顯示,所以不寫入。請先在該分區按「＋工序組」建立,再填值。' % (z, names),
+            'error_key': 'err.post.nogroup', 'error_args': {'z': z, 'names': names},
+            'segment': seg, 'zone': z}
+
+
 def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user,
                   base_row_version=None, post_values=None, stage_id=None):
     """在**呼叫端給的交易**裡寫一道。**不 commit、不 close、不 rollback**。
@@ -6550,6 +6582,9 @@ def _ie_row_write(conn, model_id, e, seg, z, seq, part_name, mat_cat, vals, user
       但擋在 SQLite 層的訊息人看不懂 —— 在這裡先擋，說得出是哪一道。
     """
     seq = int(seq)
+    _pg = _post_group_check(conn, model_id, seg, z, vals, post_values)     # C-1390:寫不存在的 post 組 → 422 指名缺組
+    if _pg:
+        return _pg
     if not stage_id:
         return {'ok': False,
                 'error': '這一道沒有指定版本（%s段／%s／第 %d 道）——'
