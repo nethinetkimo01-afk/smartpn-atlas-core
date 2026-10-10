@@ -74,6 +74,16 @@ def ck(*args):
     sys.stdout.flush()
 
 
+def name_match(vi, exp):
+    """欄名本身(22 個固定欄名、post 後綴組成的欄名):★區分大小寫,表頭要逐字等於對照表。"""
+    return vi == exp
+
+
+def term_in_sentence(term, sentence):
+    """句子裡的詞(段合計那種整句):不分大小寫 —— 越文句中的詞本來就小寫(Số → số)。★只用在句子,不用在欄名。"""
+    return term.lower() in sentence.lower()
+
+
 def expected_vi(zh):
     if zh == '標時':
         return POST_SUF['_標準時間'].lstrip('_')
@@ -130,7 +140,7 @@ with sync_playwright() as pw:
                     res['seen_names'].setdefault(zh, exp)
                     if exp is None:
                         bad_map.append((zh, '預期表沒有這個欄名', vi))
-                    elif vi != exp:
+                    elif not name_match(vi, exp):
                         bad_map.append((zh, exp, vi))
                     if CJK.search(vi):
                         bad_cjk.append(vi)
@@ -183,7 +193,7 @@ with sync_playwright() as pw:
         pg.click('#lang-vi'); pg.wait_for_timeout(1200)
         labs = pg.evaluate("() => ['lab-seg-ie-sec','lab-seg-mp','lab-seg-actual'].map(i => (document.getElementById(i)||{}).innerText.trim())")
         ck('附表第一節 %s 段合計 sum.iesec = 定稿句(逐字)' % sg, labs[0] == SUM_IESEC, (labs[0], SUM_IESEC))
-        ck('附表第一節 %s 段合計 sum.mp / sum.actual 含附表指定的 v3 條 5 詞' % sg, SUM_TERMS['lab-seg-mp'].lower() in labs[1].lower() and SUM_TERMS['lab-seg-actual'].lower() in labs[2].lower(), (labs[1:], SUM_TERMS))
+        ck('附表第一節 %s 段合計 sum.mp / sum.actual 含附表指定的 v3 條 5 詞' % sg, term_in_sentence(SUM_TERMS['lab-seg-mp'], labs[1]) and term_in_sentence(SUM_TERMS['lab-seg-actual'], labs[2]), (labs[1:], SUM_TERMS))
         ck('附表第一節 %s 段合計三個標籤無殘留中文、無 ⟪缺鍵⟫' % sg, not any(CJK.search(x) or '⟪' in x for x in labs), labs)
     b.close()
 
@@ -202,6 +212,9 @@ ck('6.2 頁籤 STF 切越文後仍是 STF', all('STF' in d['tabs_vi'] for d in d
 tt_zh = [d['tt_zh'] for d in det if d['tt_zh']]
 tt_vi = [d['tt_vi'] for d in det if d['tt_vi']]
 # TT 不驗(v3 條 3:畫面沒有這個字串)
+# 關卡自證:欄名比對區分大小寫(大小寫不同必須判不符),句中詞比對不分大小寫;兩種不能混用
+ck('關卡自證 欄名比對區分大小寫:chi tiết ≠ Chi tiết、stt ≠ STT', not name_match('chi tiết', 'Chi tiết') and not name_match('stt', 'STT') and name_match('Chi tiết', 'Chi tiết'), '')
+ck('關卡自證 句中詞比對不分大小寫:「Số người lý thuyết」在「Tổng số người lý thuyết của …」裡', term_in_sentence('Số người lý thuyết', 'Tổng số người lý thuyết của công đoạn') and not term_in_sentence('Số người lý thuyết', 'Tổng số người thực tế'), '')
 # v3-8.8 健康頁三欄:commit = HEAD、啟動時間、DB 檔名(不得有完整路徑)
 import subprocess
 head = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=r'D:\smartpn-mp-model-wt', capture_output=True).stdout.decode().strip()
