@@ -54,7 +54,9 @@ JS = """() => { const t = Array.from(document.querySelectorAll('.ztwrap > table.
   const ths = Array.from(t.querySelectorAll('thead tr.hdr2 th')).length;
   const add = !!t.querySelector('.btn-addpost');
   const info = (t.querySelector('tr.zone-h') || {}).innerText || '';
-  return {h1: h1, ncols: ths, add: add, info: info.slice(0, 120)}; }"""
+  const ab = document.getElementById('assignbar');
+  const unassigned = !!(ab && ab.style.display !== 'none' && (ab.innerText || '').trim());
+  return {h1: h1, ncols: ths, add: add, unassigned: unassigned, info: info.slice(0, 120)}; }"""
 
 
 def run_site(base, tmpdb=None):
@@ -69,7 +71,12 @@ def run_site(base, tmpdb=None):
         if not tmpdb:
             vE = view(EMPTY_M)
             ck('P1 Model %d(沒設 post_op、沒有 post 值):裁斷機沒有任何 post 組頭、沒有 post 欄' % EMPTY_M, vE and vE['h1'] == [], vE)
-            ck('P1 Model %d:有「＋工序組」入口(沒有組也加得出第一組)' % EMPTY_M, vE and vE['add'], vE)
+            # 被指派的 editor:要有「＋工序組」;未被指派的 editor:不得有這顆鈕、也不得叫人「按右邊加上」,且頁面要顯示未分派原因(fail-loud)
+            if vE and vE.get('unassigned'):
+                ck('P1b Model %d(此 editor 未被指派):沒有「＋工序組」、文字不叫人按右邊、頁首顯示未分派原因' % EMPTY_M,
+                   (not vE['add']) and ('按右邊' not in vE['info']) and vE['unassigned'], vE)
+            else:
+                ck('P1 Model %d(被指派):有「＋工序組」入口(沒有組也加得出第一組)' % EMPTY_M, vE and vE['add'], vE)
             vV = view(VALUED[0])
             ck('P2 Model %d(有值的組:%s):只顯示這幾組,沒有預設六組' % (VALUED[0], '/'.join(VALUED[1])), vV and sorted(vV['h1']) == sorted(VALUED[1]), vV)
             v3 = view(3)

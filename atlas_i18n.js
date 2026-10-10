@@ -422,6 +422,9 @@
     'zone.posts':    { zh: '橫向工序：', en: 'Post processes: ', vi: 'Công đoạn sau: ' },
     'zone.nopostsyet': { zh: '（這個 Model 還沒有後製工序組；按右邊加上）', en: '(This model has no post-process groups yet; add one on the right)',
                          vi: '(Model này chưa có nhóm công đoạn sau; bấm bên phải để thêm)' },
+    // 唯讀/未分派者看到的版本:不能說「按右邊加上」(那顆鈕對他不存在),只陳述事實;原因由頁面上方橫幅說明
+    'zone.nopostsyet_ro': { zh: '（這個 Model 還沒有後製工序組）', en: '(This model has no post-process groups yet)',
+                         vi: '(Model này chưa có nhóm công đoạn sau)' },
     'zone.noposts':  { zh: '（此分區無後製工序欄）', en: '(no post-process columns in this zone)',
                        vi: '(khu vực này không có cột công đoạn sau)' },
     'zone.stdsrc':   { zh: '　｜標時來源：', en: '  |  Std time source: ',

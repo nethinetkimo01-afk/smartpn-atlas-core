@@ -1700,7 +1700,7 @@ function zoneTable(z){
     'border-radius:3px;background:#eef3fc;cursor:pointer">'+
     esc(AtlasI18n.t('btn.import'))+'</button>';
   const info=(posts.length? (AtlasI18n.t('zone.posts')+postList+addPostBtn)
-                          : (z.post_capable? (AtlasI18n.t('zone.nopostsyet')+addPostBtn) : AtlasI18n.t('zone.noposts')))+
+                          : (z.post_capable? (AtlasI18n.t(_addPostDis? 'zone.nopostsyet_ro' : 'zone.nopostsyet')+addPostBtn) : AtlasI18n.t('zone.noposts')))+
     mergeBtn + groupsHtml + impBtn +
     AtlasI18n.t('zone.stdsrc')+AtlasI18n.t('std.'+(
       // ★★C-1289：補上 `formula_machine`（ATOM/EMMA/Laser/YINGHUI）——
