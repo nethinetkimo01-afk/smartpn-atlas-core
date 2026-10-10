@@ -1035,8 +1035,13 @@ function colTitle(c){ return AtlasI18n.t('col.'+c); }
 //   已帶 `label` ＝ name_zh 與 `label_vi` ＝ name_vi，PR-125 順手接出來的）。
 //   ★沒有 `label_vi` → 顯示中文並標示（§六末行），**不空白**。
 //   ★字典沒有英文欄 → en 一律走同一條降級路（顯示中文並標示），不假裝有英文。
-function postLabel(p){ return AtlasI18n.dynText({zh:p.label, vi:p.label_vi}); }
-function postLabelHtml(p){ return AtlasI18n.dynHtml({zh:p.label, vi:p.label_vi}, esc); }
+// ★2026-10-10 v3 條 2(C-1375):post 工序名是手填值 —— 越文模式有 label_vi 就顯示它,沒有就顯示原名(中文),
+//   **不加任何標示**(原本的（zh）降級標記拿掉;連 en 也不加,工序名一律「寫什麼就顯示什麼」)。
+function postLabel(p){
+  const vi=(p.label_vi==null?'':String(p.label_vi)).trim();
+  return (AtlasI18n.lang()==='vi' && vi) ? vi : (p.label==null?'':String(p.label));
+}
+function postLabelHtml(p){ return esc(postLabel(p)); }
 const SRC_CLASS = {normal_time:'nt', allowance_pct:'ap', actual_operators:'ac',
                    part_name:'part', mat_cat:'cat', process_name:'pn',
                    layers_per_cut:'lay', qty_per_pair:'qty', cut_per_hour:'cph',
@@ -1427,9 +1432,12 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
           v=r.process_name_vi;
           const zh=(r.process_name==null?'':String(r.process_name)).trim();
           const hasVi=(v!==null&&v!==undefined&&String(v).trim()!=='');
-          // ★降級＝**不空白**：越文名還沒有時，把中文原名放進 placeholder ＋（zh）標示，
-          //   使用者看得到這一道是什麼、也看得出「這是中文、越文還沒填」。
-          if(!hasVi && zh){ phEff=zh+' '+AtlasI18n.MARK; degraded=true; }
+          // ★★2026-10-10 v3 條 2(C-1375):vi 有值 → 顯示 vi 值(上面);vi 為空 → **顯示原值(中文)**,
+          //   不空白、**不加任何標示**(原本的 placeholder ＋（zh）與虛線框都拿掉)、**不回寫資料庫**:
+          //   這一格帶 `data-fb="1"` ＝ 「顯示的是中文原值、不是越文值」,`saveAll()` 不送、`gridDirty()` 不算改過
+          //   (同 `data-auto` 的處理方式);使用者在格子裡真的打字(`input` 事件)才拿掉旗標、之後照一般越文值存。
+          //   「越文各存各欄」(8 月的功能)原封不動:有越文值時顯示、編輯、存的仍是 process_name_vi。
+          if(!hasVi && zh){ v=zh; extra+=' data-fb="1"'; }
         }else if(L!=='zh'){
           // en：字典沒有這個語言的欄 → 顯示中文並標示（不假裝有英文）
           if((r.process_name==null?'':String(r.process_name)).trim()){
@@ -1909,6 +1917,10 @@ document.addEventListener('input', function(ev){
      && t.getAttribute('data-auto')==='1'){
     t.removeAttribute('data-auto');
   }
+  // ★v3 條 2(C-1375):越文模式「顯示中文原值」那一格(`data-fb`),使用者真的打字才算他填的越文值
+  if(t && isCell(t) && t.getAttribute && t.getAttribute('data-fb')==='1'){
+    t.removeAttribute('data-fb');
+  }
 }, true);
 document.addEventListener('keydown', function(ev){
   const t=ev.target;
@@ -1985,6 +1997,7 @@ function gridDirty(){
       //   ★兩支必須是**同一個口徑**：`saveAll()` 送不出去的格，`gridDirty()` 就不能算它髒 ——
       //   一邊說「有改」、一邊說「不送」，中間那一次存檔就是**必定失敗**的存檔。
       if(el.getAttribute('data-auto')==='1') return;
+      if(el.getAttribute('data-fb')==='1') return;      // v3 條 2:越文模式顯示中文原值的格子,沒人動過 ⇒ 不算改過(saveAll 也不送)
       if(el.classList.contains('mt-seg')) return;       // 兩個下拉的第一層:預設就有值,不是「有填字」(機器那一格才算)
       if(!r){ if(v!=='') dirty=true; return; }          // 常駐空白新增列：有字就是有改
       const c0=cellCls(el);                      // ★C-894:口徑收進 `cellCls()`,此處不再自己切
@@ -2078,7 +2091,7 @@ function insertLocal(z, seq){
   const nt=tr.cloneNode(true);
   nt.removeAttribute('data-newrow');
   nt.querySelectorAll('input,select,textarea').forEach(i=>{
-    i.removeAttribute('data-auto');
+    i.removeAttribute('data-auto'); i.removeAttribute('data-fb');
     i.value = i.disabled ? '\u2014' : (i.classList.contains('mt-seg') ? (i.getAttribute('data-defseg')||'') : '');
   });
   tr.parentNode.insertBefore(nt, tr.nextSibling);
@@ -3560,6 +3573,7 @@ async function saveAll(){
       //   ★送出去的話，★存一次檔就把它變成【已覆寫】—— ★而畫面看起來完全一樣
       //   （★之後理論人數再變，它就不跟了，★而沒有人會知道是哪一次存檔造成的）。
       if(el.getAttribute('data-auto')==='1') return;
+      if(el.getAttribute('data-fb')==='1') return;      // v3 條 2:顯示的是中文原值(不是越文值)⇒ 不送、不回寫 process_name_vi
       const val=(el.value||'').trim();
       row[col]=val;
       if(val!=='') any=true;
