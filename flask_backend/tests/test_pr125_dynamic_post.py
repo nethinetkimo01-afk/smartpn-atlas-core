@@ -257,10 +257,12 @@ def main():
             # ═══ 後端 Σ 與畫面一致 ═════════════════════════════════════════
             print('\n-- 後端 Σ 與畫面一致 --')
             zc2 = zone_of(base, MID, ed)
-            exp_sec = 36.0 + sum(v for _n, _k, v in POST7)      # D1 標時 36 ＋ 七組
+            # ★期望值更新 2026-10-10(中樞 20261010_1620 條 1;依據 C-310 + BT-18):裁斷機標時 = 正常時間 × (1+寬放10%)。
+            #   D1 正常時間 36 → 標時 39.6;原值 436.0(=36+400)2026-08-06 起過期。七組 400 不乘寬放(條 2:post 組手填的就是標準時間)。
+            exp_sec = 36.0 * 1.10 + sum(v for _n, _k, v in POST7)      # D1 標時 39.6(C-310)＋ 七組 Σ400 ＝ 439.6
             scr_sec = pg.locator('span[data-zone-sec="裁斷機"]').inner_text()
             scr_th = pg.locator('td[data-zone-th="裁斷機"]').inner_text()
-            ck('Σ-1 ★★後端分區 IE 秒 ＝ 36 ＋ 七組 Σ%d ＝ %.1f（第 7 組**有進**小計）'
+            ck('Σ-1 ★★後端分區 IE 秒 ＝ 39.6(D1,C-310 寬放) ＋ 七組 Σ%d ＝ %.1f（第 7 組**有進**小計）'
                % (sum(v for _n, _k, v in POST7), exp_sec),
                abs((zc2.get('zone_ie_sec') or 0) - exp_sec) < 1e-6,
                '後端實得 %r' % zc2.get('zone_ie_sec'))
