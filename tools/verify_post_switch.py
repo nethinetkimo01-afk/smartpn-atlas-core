@@ -71,12 +71,12 @@ def run_site(base, tmpdb=None):
         if not tmpdb:
             vE = view(EMPTY_M)
             ck('P1 Model %d(沒設 post_op、沒有 post 值):裁斷機沒有任何 post 組頭、沒有 post 欄' % EMPTY_M, vE and vE['h1'] == [], vE)
-            # 被指派的 editor:要有「＋工序組」;未被指派的 editor:不得有這顆鈕、也不得叫人「按右邊加上」,且頁面要顯示未分派原因(fail-loud)
+            # 被指派的 editor:要有「＋工序組」;未被指派的 editor:不得有這顆鈕、也不得叫人「可在此新增」,且頁面要顯示未分派原因(fail-loud)
             if vE and vE.get('unassigned'):
-                ck('P1b Model %d(此 editor 未被指派):沒有「＋工序組」、文字不叫人按右邊、頁首顯示未分派原因' % EMPTY_M,
-                   (not vE['add']) and ('按右邊' not in vE['info']) and vE['unassigned'], vE)
+                ck('P1b Model %d(此 editor 未被指派):沒有「＋工序組」、文字只陳述事實(不提動作)、頁首顯示未分派原因' % EMPTY_M,
+                   (not vE['add']) and ('尚未建立工序組' in vE['info']) and ('可在此新增' not in vE['info']) and vE['unassigned'], vE)
             else:
-                ck('P1 Model %d(被指派):有「＋工序組」入口(沒有組也加得出第一組)' % EMPTY_M, vE and vE['add'], vE)
+                ck('P1 Model %d(被指派):有「＋工序組」入口(沒有組也加得出第一組)' % EMPTY_M, vE and vE['add'] and ('可在此新增' in vE['info']), vE)
             vV = view(VALUED[0])
             ck('P2 Model %d(有值的組:%s):只顯示這幾組,沒有預設六組' % (VALUED[0], '/'.join(VALUED[1])), vV and sorted(vV['h1']) == sorted(VALUED[1]), vV)
             v3 = view(3)
@@ -84,7 +84,7 @@ def run_site(base, tmpdb=None):
         else:
             mid = EMPTY_M
             v = view(mid)
-            ck('T0 起點:Model %d 沒有任何 post 組' % mid, v and v['h1'] == [] and v['add'], v)
+            ck('T0 起點:Model %d(被指派 editor)沒有任何 post 組、有「＋工序組」、文字含『可在此新增』' % mid, v and v['h1'] == [] and v['add'] and ('可在此新增' in v['info']), v)
             # T1:按「＋工序組」
             pg.locator('table.zt[data-zone="裁斷機"] .btn-addpost').click(); pg.wait_for_timeout(800)
             # 對話框:輸入名稱
