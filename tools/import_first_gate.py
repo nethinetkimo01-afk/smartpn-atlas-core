@@ -10,8 +10,10 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 from playwright.sync_api import sync_playwright
 ap = argparse.ArgumentParser()
 ap.add_argument('--out', required=True)
-ap.add_argument('--base', default='http://127.0.0.1:5140')
+ap.add_argument('--base', default=None)
 a = ap.parse_args()
+from _live_guard import resolve_base      # 回歸不得跑在活的 5140 上
+a.base = resolve_base(a.base)
 os.makedirs(a.out, exist_ok=True)
 RES = []
 _cfg = json.load(open(r'D:\smartpn-datacenter\DC\5_產出\舊系統資料_20261009\_遷移設定.json', encoding='utf-8'))      # 帳號名放資料中心,不進程式庫

@@ -1,0 +1,17 @@
+#!/bin/sh
+# pre-commit:本次層 leak gate 非 0 → 拒絕 commit(工單 20261012_上線前修正與129安裝 第一項)。
+# 判定不經 pipe:輸出寫檔,取 gate 自己的 exit code,再讀檔印出。fail-closed:詞庫讀不到(exit 2)也拒絕。
+ROOT=$(git rev-parse --show-toplevel)
+: "${ATLAS_LEAK_VOCAB:=D:/smartpn-secrets/leak_vocab.txt}"
+export ATLAS_LEAK_VOCAB
+OUT=$(mktemp)
+python "$ROOT/data_leak_gate.py" --this-only > "$OUT" 2>&1
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  cat "$OUT"
+  echo "pre-commit: 本次層 leak gate exit=$rc → 拒絕 commit(不得 --no-verify 繞過)"
+  rm -f "$OUT"
+  exit 1
+fi
+rm -f "$OUT"
+exit 0

@@ -15,6 +15,8 @@ ap.add_argument('--user', default='manager')
 ap.add_argument('--db', default=r'D:\smartpn-station\station.db')
 ap.add_argument('--out', required=True)
 a = ap.parse_args()
+from _live_guard import guard      # 按「更新」鈕會寫入:活的 5140 一律拒跑(要在 5140 做真機驗收只能唯讀,見交付三關)
+guard(a.base, a.db, writes=True)
 os.makedirs(a.out, exist_ok=True)
 EV = {'timeline': []}
 

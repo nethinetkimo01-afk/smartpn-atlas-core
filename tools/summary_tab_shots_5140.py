@@ -5,6 +5,9 @@ import os, re, sys
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 from playwright.sync_api import sync_playwright
 BASE = 'http://127.0.0.1:5140'
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _live_guard import guard      # 純瀏覽的真機驗收:必須明確設 LIVE_READONLY_ACCEPTANCE=1 才放行
+guard(BASE, writes=False)
 OUT = r'D:\smartpn-datacenter\DC\5_產出\更新包\總表頁簽_自驗\5140真登入'
 os.makedirs(OUT, exist_ok=True)
 TABS = [('hc', '人數'), ('pph', 'PPH'), ('std', '標時'), ('eff', '效率對比'), ('info', '鞋型資訊')]

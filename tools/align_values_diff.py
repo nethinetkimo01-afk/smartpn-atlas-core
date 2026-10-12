@@ -49,7 +49,9 @@ def cmp(name, a, b, tot):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://127.0.0.1:5140'); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('--base', default=None); a = ap.parse_args()
+    from _live_guard import resolve_base
+    a.base = resolve_base(a.base)
     tot = {'bad': 0, 'cells': 0, 'padded': 0}
     with sync_playwright() as p:
         br = p.chromium.launch()

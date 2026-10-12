@@ -3,7 +3,8 @@
 import re, sys, json
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 from playwright.sync_api import sync_playwright
-BASE = 'http://127.0.0.1:5140'
+from _live_guard import resolve_base      # 回歸不得跑在活的 5140 上:自動起隔離複本
+BASE = resolve_base(None)
 
 JS_ELEMS = r"""
 () => {

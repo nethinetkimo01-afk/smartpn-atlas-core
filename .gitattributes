@@ -1,3 +1,4 @@
 # githooks 一律強制 LF：Windows checkout 若被 autocrlf 轉成 CRLF，shebang(#!/bin/sh)
 # 在部分環境下會被誤判為 bad interpreter，鉤子必須維持可執行。
 githooks/pre-push text eol=lf
+githooks/pre-commit text eol=lf

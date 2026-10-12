@@ -21,6 +21,9 @@ import urllib.request
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 BASE = os.environ.get('SIM_BASE', 'http://127.0.0.1:5140')          # 環境變數只給演練用(先在複本上預演一遍放與清);正式跑不設
 DB = os.environ.get('SIM_DB', r'D:\smartpn-station\station.db')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _live_guard import guard      # 放模擬資料 = 寫入:活的 5140 一律拒跑(要演練請設 SIM_BASE/SIM_DB 指向複本)
+guard(BASE, DB, writes=True)
 OUTDIR = os.environ.get('SIM_OUTDIR', r'D:\smartpn-datacenter\DC\5_產出\更新包\模擬資料_20261008')
 MANIFEST = os.path.join(OUTDIR, 'manifest.json')
 LIST_MD = os.path.join(OUTDIR, '模擬資料清單.md')

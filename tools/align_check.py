@@ -104,10 +104,12 @@ def report(name, rows, res):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--base', default='http://127.0.0.1:5140')
+    ap.add_argument('--base', default=None)
     ap.add_argument('--shots', default='')
     ap.add_argument('--json', default='')
     a = ap.parse_args()
+    from _live_guard import resolve_base      # 回歸不得跑在活的 5140 上:沒給 --base ⇒ 自動起隔離複本
+    a.base = resolve_base(a.base)
     res, allbad = [], {}
     with sync_playwright() as p:
         br = p.chromium.launch()

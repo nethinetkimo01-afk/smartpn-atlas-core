@@ -39,7 +39,9 @@ BTN_LINES = r"""
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--base', default='http://127.0.0.1:5140'); ap.add_argument('--shots', default=r'D:\smartpn-datacenter\DC\5_產出\更新包\對齊_20261009\截圖_版面'); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('--base', default=None); ap.add_argument('--shots', default=r'D:\smartpn-datacenter\DC\5_產出\更新包\對齊_20261009\截圖_版面'); a = ap.parse_args()
+    from _live_guard import resolve_base
+    a.base = resolve_base(a.base)
     os.makedirs(a.shots, exist_ok=True)
     with sync_playwright() as p:
         br = p.chromium.launch()

@@ -106,7 +106,7 @@ def run_site(base, tmpdb=None):
         b.close()
 
 
-if a.temp:
+if a.temp or not a.base:
     tmp = os.path.join(os.environ['TEMP'], '_post_sw'); shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
     db = os.path.join(tmp, 'x.db')
     s = sqlite3.connect('file:D:/smartpn-station/station.db?mode=ro', uri=True); t = sqlite3.connect(db); s.backup(t); t.commit()
@@ -129,7 +129,9 @@ if a.temp:
         subprocess.run(['taskkill', '/PID', str(p.pid), '/F'], capture_output=True, creationflags=0x08000000)
         shutil.rmtree(tmp, ignore_errors=True)
 else:
-    run_site(a.base or 'http://127.0.0.1:5140')
+    from _live_guard import guard      # 沒給 --base 一律走上面的隔離複本(--temp);給了活的 5140 ⇒ 拒跑
+    guard(a.base, writes=True)
+    run_site(a.base)
 print('=' * 50)
 print('post 切換驗收:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
 sys.exit(0 if all(RES) else 1)

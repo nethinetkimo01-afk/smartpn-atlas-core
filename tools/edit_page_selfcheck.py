@@ -17,6 +17,10 @@ from playwright.sync_api import sync_playwright
 BASE = 'http://127.0.0.1:5140'
 if '--base' in sys.argv:
     BASE = sys.argv[sys.argv.index('--base') + 1]
+from _live_guard import guard      # 會寫入:活的 5140 一律拒跑
+guard(BASE, writes=True)
+
+
 def find_unlocked():
     """「未鎖定、有資料」的那一顆(未鎖定版那幾條檢查的對象)。預設是 GD-M3(id 3、版 6);
     ★2026-10-08 起 5140 可能放了模擬資料(GD-M3 被核准鎖定)⇒ 改找庫裡【沒有任何通過版、而且有工序列】的第一顆(例如草稿的 SIM-M3),

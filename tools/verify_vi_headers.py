@@ -15,12 +15,14 @@ from playwright.sync_api import sync_playwright
 
 V2 = r'D:\smartpn-datacenter\DC\1_規格\M1_IE\規格書修正單_20261010_欄名中越對照與語言切換範圍_v3.md'
 ap = argparse.ArgumentParser()
-ap.add_argument('--base', default='http://127.0.0.1:5140')
+ap.add_argument('--base', default=None)
 ap.add_argument('--models', default='3,125')
 ap.add_argument('--user', default='editor')
 ap.add_argument('--pw', default='sim2026')
 ap.add_argument('--out', default=r'D:\smartpn-datacenter\DC\5_產出\更新事故\真畫面_欄名越文與裁斷機欄序_20261010')
 a = ap.parse_args()
+from _live_guard import resolve_base      # 回歸不得跑在活的 5140 上:沒給 --base ⇒ 自動起隔離複本
+a.base = resolve_base(a.base)
 os.makedirs(a.out, exist_ok=True)
 
 # ── 預期越文表:解析 v2 條 4 ──

@@ -14,6 +14,8 @@ if a.which == '1008':
     base, dbp, creds = 'http://127.0.0.1:5148', r'D:\smartpn-1008\app\flask_backend\data\atlas.db', [('admin', 'Rehearse-1008-Admin'), ('admin', 'abcd.1234')]
 else:
     base, dbp, creds = 'http://127.0.0.1:5140', r'D:\smartpn-station\station.db', [('manager', 'sim2026')]
+    from _live_guard import guard      # 純瀏覽的真機驗收:必須明確設 LIVE_READONLY_ACCEPTANCE=1 才放行
+    guard(base, writes=False)
 RES = []
 
 
