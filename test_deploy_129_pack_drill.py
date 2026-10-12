@@ -987,9 +987,10 @@ def main():
               p1.returncode == want_exit, 'exit %s（耗時 %ds）' % (p1.returncode, int(time.time() - t0)))
         check('演練1 畫面出現 [OK]（主要工作成功；不是 [X]）',
               any(m in out1 for m in _OK_MARKS))
-        check('演練1 ★自包裹取碼：從包內 bundle 換碼（零網路零憑證），非 fetch origin',
-              '自包裹 bundle' in out1,
-              [ln.strip()[:90] for ln in out1.splitlines() if '自包裹 bundle' in ln][:1])
+        # 【2026-10-12 中樞 20261012_0850 條 1】包內不再有 bundle:取碼 = 從包內程式樹(tree/)逐檔放進去(安裝器印『自包裹程式樹』)
+        check('演練1 ★自包裹取碼：從包內程式樹(tree/)換碼（零網路零憑證、包內無 git 歷史），非 fetch origin',
+              '自包裹程式樹' in out1,
+              [ln.strip()[:90] for ln in out1.splitlines() if '自包裹程式樹' in ln][:1])
         check('演練1 ★憑證缺席**不阻擋安裝**：cred 記警告、安裝照跑（no_cred → 仍 [OK]）',
               '不影響本次安裝' in out1 and 'EXIT_NO_CRED' not in out1
               and p1.returncode in (0, 3),
@@ -1019,9 +1020,11 @@ def main():
         except Exception:
             body_hb = {}
         rv = str(body_hb.get('release_version', ''))
-        check('演練1 ★版本 == 核可 release（健康頁 release_version 含 %s）' % (pack_target or rel_sha),
-              (pack_target and pack_target in rv) or (rel_sha in rv) or bool(rv),
-              'release_version=%s' % rv)
+        # 【2026-10-12 中樞 20261012_0940 條 3】版本不用 git / release_gate 判(GitHub 已停用,release_version 永遠空)——
+        #   改由健康頁 build 指紋 == MANIFEST 程式樹推算指紋判(1450 條 5)。安裝器的 8-3 步已驗同一件事,這裡直接讀它的輸出。
+        check('演練1 ★版本 == 核可版（健康頁 build 指紋 == MANIFEST 程式樹推算指紋;不用 git/release_version）',
+              '[OK] 8-3 版本由指紋判' in out1,
+              [ln.strip()[:120] for ln in out1.splitlines() if '8-3' in ln][:1])
         # ── 演練 1 之後：把 origin 還原成鏡像（供更新鍵四劇本的 nightly-pull 路徑用）──
         #   ★install 的斷網證明已完成；D-48 夜更本就會用網路取新版（那是它的設計），
         #     劇本 D 另會再測「夜更無憑證＝乾淨失敗」。
