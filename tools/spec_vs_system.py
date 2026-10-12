@@ -27,7 +27,8 @@ ZONE_ALIAS = {('針車', '主流'): '針車主流', ('針車', '支流'): '針�
 # ★★2026-10-12(規格書修正單_20261012_裁斷新增品包分區與MP加總定義 條 2-5,依據 Jim 09:45『我想在裁斷那個標籤,增加一個區塊,叫品包,欄位明細跟其他直工一樣』):
 #   基準多一個分區『品包』:⑦對照表 23 → 24 區。★Jim 的 xlsx 沒有授權修改,所以不改檔——本腳本在讀完 xlsx 之後、對照之前,
 #   把『品包』作為【修正單覆蓋層】補進基準(欄位 = 照抄『其它直工』;排在其它直工之前;只在裁斷頁籤),並在輸出報告註明。
-OVERLAY_ZONES = (('裁斷', '品包', '其它直工'),)      # (頁籤, 新分區, 照抄哪一區;排在該區之前)
+OVERLAY_ZONES = (('裁斷', '品包', '其它直工'),)
+OVERLAY_SET = set((a, b) for a, b, _ in OVERLAY_ZONES)      # (頁籤, 新分區, 照抄哪一區;排在該區之前)
 
 
 def apply_overlay(ex):
@@ -509,6 +510,8 @@ def run(a):
                 zrec['cnt']['②系統多'] += 1
         for k, v in zrec['cnt'].items():
             tot[k] += v
+        zrec['source'] = ('修正單覆蓋層(規格書修正單_20261012;xlsx 沒有此區)' if (seg, zone) in OVERLAY_SET
+                          else 'xlsx ⑦對照表 + 資料頁籤')
         zones.append(zrec)
     R['zones'] = zones
     R['tot'] = tot
@@ -620,9 +623,20 @@ def md(R, a):
     A('')
     A('**差異 ≠ 0 → 紅燈**(`00_規格優先流程` 關卡 3 條 10);本腳本在差異 ≠ 0 時 exit code = 1。')
     A('')
+    A('★**基準來源**:xlsx 本身 %d 區 + 已核准修正單覆蓋層 %d 區(%s)。修正單補的分區(含其欄位)屬基準,**不計入「②系統多」**。' % (
+        sum(1 for t in z if 'xlsx' in t.get('source', '')), sum(1 for t in z if '修正單' in t.get('source', '')),
+        '、'.join('%s/%s' % (t['seg'], t['zone']) for t in z if '修正單' in t.get('source', '')) or '無'))
+    A('')
     A('★**分區清單**:⑦ 列 %d 區;%s。' % (len(z), ('畫面有 ⑦ 沒有的分區:' + str(R['screen_only_zones'])) if R['screen_only_zones'] else '畫面 %d 區與 ⑦ 名稱完全相同(多 0、少 %d)' % (sum(1 for t in z if t['screen_found']), sum(1 for t in z if not t['screen_found']))))
     A('')
     A('## 第二節 · 逐區差異表(⑦ 的 %d 區 + 修正單 20261012 覆蓋層 %s = %d 區,以資料頁籤為基準;xlsx 未改)' % (len(R['zones']) - len(R.get('overlay') or []), '、'.join(R.get('overlay') or []) or '無', len(R['zones'])))
+    A('')
+    A('★**各分區基準來源**(中樞 1045 條 6:對帳基準 = 資料頁籤 + 已核准規格書修正單;修正單補的分區不得混報成「系統多欄」):')
+    A('')
+    A('| 頁籤 | 分區 | 基準來源 |')
+    A('|---|---|---|')
+    for t in z:
+        A('| %s | %s | %s |' % (t['seg'], t['zone'], t.get('source', '')))
     A('')
     A('讀法:左半 = Excel 資料頁籤該分區的欄(欄序 = 表頭由左到右第幾個有字的格;性質 = 第一筆資料列是公式 → 公式,否則 → 手工;公式 = 第一筆資料列的公式字串);右半 = 系統畫面實際渲染的欄(性質取自畫面:鎖死=公式、下拉選單=下拉、可輸入=手工;無資料列的區取規格表欄性質並標明);「DB 欄」= 該畫面欄對應的資料庫欄(model_ie_process / model_ie_row_actual,無則空)。')
     A('**配對規則:欄名逐字相同(去空白、全半形括號)才算同一欄,不做任何同義對照。** post 群組是唯一例外(資料頁籤欄名帶工序名,畫面不帶,依序配對,整組算 1 項)。')
