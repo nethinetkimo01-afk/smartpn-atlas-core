@@ -9,21 +9,27 @@
     每個檔案的 sha256、建包時間、建包機器。**包裡的每一句宣稱都可以被機械複核。**
 
 它做什麼（全唯讀，除了寫出輸出目錄）：
-  1. 讀**中樞閘**：`origin/main:00_HANDOFF/RELEASE_GATE.json` → `approved_commit` / `approved_branch`
-  2. **三 sha 對帳**：`origin/release` tip 必須 == `approved_commit`（不等就拒絕建包）
+  1. 讀**出包核可**(正式出包;2026-10-12 中樞裁示條 5):本機簽核檔 `DC\2_指令\出包核可_<批次>.md`,
+     四項齊備才准出包(批次號+commit 短雜湊+建包時間 / 中樞裁示依據 / Jim 核可逐字+日期 / 本次層 leak gate 0 命中證據),
+     缺任一項 exit 1。★不讀任何遠端(Jim 已停用 GitHub,沒有 origin;舊的 origin 核可閘永遠過不了=壞的)、★不無條件放行。
+     驗收/預建模式(PACK_RELEASE_REF 已指定)不走簽核檔,沿用原行為。
+  2. **目標版**:簽核檔的 commit 必須在本機解得出來,包就以它為核可目標
   3. 驗**目標版真的含這包依賴的東西**（nightly_update.py／me129_first_update.py／…）
   4. 把 `deploy_129/` 的驅動 + `wheels/` 複製到輸出目錄，寫 `MANIFEST.json`
   5. 印出摘要（可貼進 STATUS）
 
 跑法：
-  python build_129_pack.py                     :: 建到桌面 deploy_129（預設）
+  python build_129_pack.py --batch <批次>      :: 正式出包(須有 出包核可_<批次>.md,環境變數 PACK_APPROVAL_DIR 可改目錄)
+  PACK_RELEASE_REF=HEAD python build_129_pack.py :: 驗收/預建模式(不走簽核檔)
   python build_129_pack.py --out <目錄>         :: 建到指定位置
   python build_129_pack.py --allow-unaligned   :: 演練用：閘未對齊也建（正式建包禁用）
 """
 import argparse
 import hashlib
+import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -94,6 +100,49 @@ def desktop():
     return os.path.expanduser('~')
 
 
+APPROVAL_DIR_DEFAULT = r'D:\smartpn-datacenter\DC\2_指令'
+# 簽核檔四項(逐項必填;缺任一項 → 不准出包)。格式:每項一行「欄名:內容」(半形或全形冒號,欄名前可有 * 或 - 或空白)。
+APPROVAL_FIELDS = (('批次號', '批次號'), ('commit', 'commit 短雜湊'), ('建包時間', '建包時間'),
+                   ('中樞裁示依據', '中樞裁示依據(哪一份裁示單、哪一條)'),
+                   ('Jim核可', 'Jim 的核可記錄(逐字、日期)'),
+                   ('leak_gate', '本次層 leak gate 0 命中的證據'))
+_PLACEHOLDER = re.compile(r'^\s*$|待填|TODO|<[^>]*>|\.\.\.|…|範例|未填')
+
+
+def read_approval(batch, approval_dir=None):
+    """讀本機簽核檔(不碰任何遠端)。回 (ok, problems[list[str]], info{commit, path, batch})。
+    ★四項齊備才 ok:①批次號(須等於 --batch)+commit 短雜湊+建包時間 ②中樞裁示依據 ③Jim 核可(須含日期 YYYY-MM-DD)
+     ④本次層 leak gate『0 命中』證據。★內容只做存在/形式檢查,不替人判斷真假——真假靠人簽。"""
+    d = approval_dir or os.environ.get('PACK_APPROVAL_DIR') or APPROVAL_DIR_DEFAULT
+    path = os.path.join(d, '出包核可_%s.md' % batch)
+    if not batch:
+        return False, ['未給 --batch:正式出包必須指定批次(對應 出包核可_<批次>.md)'], {'path': path}
+    if not os.path.isfile(path):
+        return False, ['找不到簽核檔:%s' % path], {'path': path}
+    txt = io.open(path, encoding='utf-8-sig', errors='replace').read()
+    got = {}
+    for line in txt.splitlines():
+        line = line.replace('Jim 核可', 'Jim核可').replace('leak gate', 'leak_gate').replace('Leak gate', 'leak_gate')
+        m = re.match(r'^[\s>*\-]*\**\s*(批次號|commit|建包時間|中樞裁示依據|Jim核可|leak_gate)\s*\**\s*[:：]\s*(.*)$', line)
+        if m and m.group(1) not in got:
+            got[m.group(1)] = m.group(2).strip().strip('*').strip()
+    problems = []
+    for k, label in APPROVAL_FIELDS:
+        v = got.get(k, '')
+        if not v or _PLACEHOLDER.search(v):
+            problems.append('缺或未填:%s' % label)
+    if got.get('批次號') and got['批次號'] != batch:
+        problems.append('批次號不符:檔內 %r ≠ --batch %r' % (got['批次號'], batch))
+    if got.get('Jim核可') and not re.search(r'\d{4}-\d{2}-\d{2}', got['Jim核可']):
+        problems.append('Jim 核可記錄缺日期(須含 YYYY-MM-DD)')
+    lg = got.get('leak_gate', '')
+    if lg and not re.search(r'0\s*命中|0\s*hit', lg, re.I):
+        problems.append('leak gate 證據須寫明「0 命中」')
+    if got.get('commit') and not re.fullmatch(r'[0-9a-fA-F]{7,40}', got['commit']):
+        problems.append('commit 須為 7~40 位十六進位短雜湊(實得 %r)' % got['commit'])
+    return (not problems), problems, {'path': path, 'batch': batch, 'commit': got.get('commit', ''), 'fields': got}
+
+
 def main():
     ap = argparse.ArgumentParser(description='依現行核可 release 重建 ME129 雙擊包')
     # ★★ 命名規則（Jim 令 2026-07-28，即日生效）：**每個包唯一區別名，絕不同名覆蓋**
@@ -108,7 +157,8 @@ def main():
     ap.add_argument('--out', default=None,
                     help='輸出目錄。★命名規則：deploy_129_<YYYYMMDD>_<HHMM>_<短sha>，'
                          '每次重建都是新名、絕不同名覆蓋（deploy_129_FINAL 已停用）')
-    ap.add_argument('--no-fetch', action='store_true', help='不 fetch（離線複核用；預設會先 fetch）')
+    ap.add_argument('--no-fetch', action='store_true', help='(相容保留)不 fetch。2026-10-12 起不再有任何遠端讀取,此旗標無作用')
+    ap.add_argument('--batch', default=None, help='正式出包的批次號(對應本機簽核檔 出包核可_<批次>.md)')
     ap.add_argument('--allow-unaligned', action='store_true',
                     help='演練用：三 sha 未對帳也建包（正式建包禁用，會在 MANIFEST 上標記）')
     a = ap.parse_args()
@@ -120,37 +170,37 @@ def main():
     print('build_129_pack — 依現行核可 release 重建 ME129 雙擊包')
     print('=' * 74)
 
-    if not a.no_fetch:
-        f = run(['git', 'fetch', 'origin', '--prune'], timeout=600)
-        print('git fetch origin --prune → rc=%s' % f.returncode)
-        if f.returncode != 0:
-            print('[X] fetch 失敗 → 拒絕建包（本地 clone 落後是安靜的，不能拿舊的當現行）')
-            return 1
+    # 2026-10-12(中樞裁示條 5):不讀任何遠端(GitHub 已停用、沒有 origin)。舊的 fetch + origin 核可閘已移除。
 
-    # ① 中樞閘（權威來源＝origin/main 上的 RELEASE_GATE.json）
-    g = run(['git', 'show', 'origin/main:00_HANDOFF/RELEASE_GATE.json'])
-    if g.returncode != 0 and os.environ.get('PACK_RELEASE_REF'):
-        # 夜間工單 20261010 第七項(C-1395):GitHub 已停用,本機沒有 origin。驗收/預建模式(PACK_RELEASE_REF 已指定)本來就不以閘門為準
-        #   (見下方 override 說明)——此時讀不到 origin 閘不該擋建包;正式出包(不帶 PACK_RELEASE_REF)仍然必須讀得到閘。
-        print('[注意] 讀不到 origin/main 的 RELEASE_GATE.json(本機沒有 origin;GitHub 已停用)——驗收/預建模式不以閘門為準,繼續。')
-        gate = {}
-    elif g.returncode != 0:
-        print('[X] 讀不到 origin/main:00_HANDOFF/RELEASE_GATE.json')
-        return 1
+    # ① 核可來源:正式出包=本機簽核檔(四項齊備才准);驗收/預建模式(PACK_RELEASE_REF 已指定)=不走簽核檔
+    override = os.environ.get('PACK_RELEASE_REF')
+    approval = None
+    gate = {}
+    if override:
+        print('[注意] 驗收/預建模式(PACK_RELEASE_REF=%s):不走出包簽核檔、不以閘門為準。' % override)
     else:
-        gate = json.loads(g.stdout)
+        ok_a, probs, approval = read_approval(a.batch)
+        print('出包核可簽核檔:%s' % approval.get('path'))
+        if not ok_a:
+            for pr in probs:
+                print('[X] %s' % pr)
+            print('[X] 簽核不齊備 → 拒絕出包(exit 1)。核可閘不讀遠端、也不無條件放行;四項:批次號+commit+建包時間 / 中樞裁示依據 / Jim 核可(逐字+日期) / 本次層 leak gate 0 命中證據。')
+            return 1
+        full = (run(['git', 'rev-parse', '--verify', '%s^{commit}' % approval['commit']]).stdout or '').strip()
+        if not full:
+            print('[X] 簽核檔的 commit %s 在本機解不出來 → 拒絕出包' % approval['commit'])
+            return 1
+        gate = {'approved_commit': full, 'approved_branch': 'release'}
     approved = (gate.get('approved_commit') or '').strip()
     branch = (gate.get('approved_branch') or 'release').strip()
     last_good = (gate.get('last_good_commit') or '').strip()
-    print('中樞閘：approved_branch=%s　approved_commit=%s　last_good=%s' % (branch, approved, last_good))
+    print('核可目標：approved_branch=%s　approved_commit=%s' % (branch, approved))
 
     # ★PACK_RELEASE_REF（驗收/預建用）：改從指定 ref 打 bundle 並以它為核可目標。
     #   用途：本批（含自包裹 me129_first_update）**尚未進 release** → 正式包若從舊 release 打 bundle，
     #   裝進去的 me129_first_update 不認 `--bundle`（實得 exit 2）。驗收時用 PACK_RELEASE_REF=HEAD
     #   打「將被核可的那份」，證明它可離線安裝；正式出包一律在**中樞把本批推進 release 之後**重建。
-    override = os.environ.get('PACK_RELEASE_REF')
-
-    # ② 三 sha 對帳
+    # ② 目標對帳
     if override:
         approved = (run(['git', 'rev-parse', override]).stdout or '').strip()
         tip = (run(['git', 'rev-parse', '--short', override]).stdout or '').strip()
@@ -158,11 +208,12 @@ def main():
         print('★PACK_RELEASE_REF=%s → 目標核可＝%s（驗收/預建模式，正式出包仍以 release 為準）'
               % (override, tip))
     else:
-        tip = (run(['git', 'rev-parse', '--short', 'origin/%s' % branch]).stdout or '').strip()
-        full_tip = (run(['git', 'rev-parse', 'origin/%s' % branch]).stdout or '').strip()
+        # 正式出包:目標就是簽核檔指定、且本機解得出來的 commit(不經任何遠端)
+        full_tip = approved
+        tip = (run(['git', 'rev-parse', '--short', approved]).stdout or '').strip()
     # ★括號不可省：`and` 比 `or` 緊，寫成 A and B and C or D 會讓 D 單獨成立就判「對齊」。
     aligned = bool(tip) and bool(approved) and (full_tip.startswith(approved) or tip == approved)
-    print('origin/%s tip＝%s　→ 三 sha %s' % (branch, tip, '一致 ✔' if aligned else '★不一致'))
+    print('目標 %s tip＝%s　→ 目標對帳 %s' % (branch, tip, '一致 ✔' if aligned else '★不一致'))
 
     # ★★ 命名規則落地（Jim 令 2026-07-28）：deploy_129_<YYYYMMDD>_<HHMM>_<短sha>
     #   每個包唯一區別名，**絕不同名覆蓋**。舊包留在桌面不動（由 Jim 自行刪除）。
@@ -179,12 +230,12 @@ def main():
             out = os.path.abspath(os.path.join(desktop(), _name))
             print('  ↑ 同名已存在 → 改用含秒數的名稱：%s（絕不覆蓋既有包）' % _name)
     if not aligned and not a.allow_unaligned:
-        print('[X] 閘未對齊（approved=%s ≠ origin/%s=%s）→ 拒絕建包。' % (approved, branch, tip))
-        print('    理由：包會把機器橋到 origin/%s，而閘說核可的是別顆——建出來的包上機即說謊。' % branch)
+        print('[X] 核可目標未對齊（approved=%s ≠ 目標 %s=%s）→ 拒絕建包。' % (approved, branch, tip))
+        print('    理由：包會把機器橋到核可的那顆 commit，目標對不上就是建出來的包上機即說謊。')
         return 1
 
     # ③ 目標版內容驗身
-    bref = override or ('origin/%s' % branch)   # bundle 與內容驗身的來源 ref
+    bref = override or approved   # bundle 與內容驗身的來源 ref(正式出包=簽核檔指定的本機 commit)
     missing = [p for p in TARGET_MUST_HAVE
                if run(['git', 'cat-file', '-e', '%s:%s' % (bref, p)]).returncode != 0]
     if missing:
@@ -284,6 +335,8 @@ def main():
         'target_commit': approved,                  # ＝中樞核可版（包會把機器橋到這裡）
         'target_tip': tip,
         'gate_aligned': bool(aligned),
+        'approval_file': (approval or {}).get('path'),        # 正式出包:本機簽核檔(2026-10-12 條 5);驗收/預建模式為 None
+        'approval_batch': (approval or {}).get('batch'),
         'source_commit': head,
         'source_branch': hbranch,
         'wheels': n_wheels,
@@ -298,7 +351,7 @@ def main():
     print('  目標核可版：%s（%s）　來源：%s @ %s' % (approved, branch, hbranch, head))
     print('')
     print('複核方式（機械，不靠人記）：')
-    print('  python build_129_pack.py --no-fetch   → 重建後 MANIFEST.files 的 sha256 應逐項相同')
+    print('  python build_129_pack.py --batch <批次>   → 重建後 MANIFEST.files 的 sha256 應逐項相同')
     print('=' * 74)
     print('[OK] 建包完成。')
     return 0
