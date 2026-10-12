@@ -2352,7 +2352,8 @@ def _import_post_groups(conn, model_id, imported, user, art):
           ④逐格對帳:導入前有值格數 == 導入後(長表 × 啟用組)可見格數,不符 → 拋 PostImportMismatch(呼叫端整筆回滾)。
     `imported` = [(新列 id, segment, zone, {舊 key: 值})]。只有 cutting 的 A/B/D 型分區有舊寬欄對照(legacy_post_keys)。
     ★值以長表為準(model_ie_post_value);舊寬欄照原樣留著(只加不改)。
-    ★單格寫入(ie_row)不走這裡、不得自動建組(條 9);import_model_ie_zone 另案(S8-3『不自己建組』與條 8 的分岔,見 00_未完事項 A13)。"""
+    ★單格寫入(ie_row)不走這裡、不得自動建組(條 9);分區匯入 import_model_ie_zone 也不走這裡(中樞 20261012 條 1:條 8 自動建組只管舊系統導入,
+      分區匯入由 S8-3 管『對不到的不自己建組』,但要明示缺的組,見該函式的 post_missing_groups)。"""
     keys_by_zone = {}
     for z, ty in CUTTING_ZONE_TYPE.items():
         ks = legacy_post_keys(ty)
@@ -7265,6 +7266,8 @@ def import_model_ie_zone(model_id, eolr, segment, zone, source_model_id, user=''
       ★★對不到的★不自己建組 —— ★建組會改動目標分區的【欄結構】,
       ★而那會連帶動到「原本那幾筆」的畫面(★S8-3 說的是一格都不動)。
       ⇒ ★改成回一個 `post_unmatched` 計數,★畫面說得出來,★不是靜默丟掉。
+      ★2026-10-12(中樞 20261012 條 1,C-1397):另回 `post_missing_groups`(缺的組名逐一列出),畫面明列『有 N 格未匯入/缺的組/先建組再重匯』;
+        仍不自動建組(S8-3 不變;條 8 自動建組只管舊系統導入)。
 
     回 `{'ok':True,'inserted':n,'before':X,'after':X+n,'first_seq':…,'last_seq':…,
          'source_model_id':…,'post_unmatched':k}`
