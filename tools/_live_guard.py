@@ -88,6 +88,7 @@ def isolated_site(src_db=LIVE_DB):
     t.close()
     s.close()
     seed_test_accounts(db)
+    os.environ['ATLAS_ISOLATED_DB'] = db          # 給需要直接讀庫的腳本(例如挑要驗的 Model)用:讀的是複本,不是 5140
     port = _free_port()
     env = dict(os.environ, ATLAS_DB=db, ATLAS_PORT=str(port), SKIP_SCHEMA_GUARD='1', PYTHONIOENCODING='utf-8')
     p = subprocess.Popen([sys.executable, '-u', 'serve.py'], cwd=BACKEND, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

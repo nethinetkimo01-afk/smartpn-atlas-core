@@ -1,6 +1,13 @@
 # -*- coding: utf-8 -*-
 """sim_verify.py -- 5140 模擬資料的自驗(只讀):頁簽值 vs 編輯頁合計逐欄對照、60/120 關係、效率對比手算、截圖。
 用法:python tools\\sim_verify.py        輸出:D:\\smartpn-datacenter\\DC\\5_產出\\更新包\\模擬資料_20261008\\(驗證輸出.txt、截圖\\)"""
+# ★【作廢 2026-10-12】夜間工單 20261012 第三項:本檔依附 2026-10-08『5140 模擬資料』(GD-M3 / GD-M4 / SIM-* 與固定 model_id、版本號);
+#   該批模擬資料已依清單清掉、5140 已清空重匯(Model 欄全空、無 GD-/SIM- 鞋型)⇒ 前提不存在,不是缺陷。
+#   預設不跑(印 [作廢]、不計綠紅);不刪檔、斷言一字未改。要看舊行為:環境變數 ATLAS_LEGACY_SIMDATA=1(需先自行放回模擬資料)。
+import os as _os, sys as _sys
+if _os.environ.get('ATLAS_LEGACY_SIMDATA') != '1':
+    print('[作廢] %s:依附已清掉的 2026-10-08 模擬資料(GD-/SIM- 鞋型與固定 id),不跑、不計綠紅。' % _os.path.basename(__file__))
+    _sys.exit(0)
 import http.cookiejar
 import json
 import math

@@ -93,6 +93,8 @@ def main():
     # ───────── 演練站 ─────────
     with Rehearsal() as rh, sync_playwright() as p:
         base, dbp = rh.base, rh.db
+        # ★夜間工單 20261012 第三項:演練用的 Model / ART 從來源庫讀(rh.*),不寫死 GD-M3 / A-301 / model_id=3
+        GD, A1, A2, MID = rh.key, rh.art, rh.art + '-2', rh.model      # GD = 該 Model 的編號(複本裡若是空的,Rehearsal 先補一個)
         br = p.chromium.launch()
 
         def login(user, pw='sim2026'):
@@ -125,11 +127,13 @@ def main():
                 c.commit()
             finally:
                 c.close()
+        # 本檢查的起點是『導入表是空的』(導入前):來源庫現在帶著舊系統匯入時補的季度/材料類 522 列,只在演練複本裡先清掉,才量得到『導入前』與『導入後』的差別
+        exe('DELETE FROM model_art_info')
 
         pm = login('manager')
         # 夾具:GD-M3 再掛第二個 ART(同一個 Model 兩個 ART);一個沒有任何版本的新 Model;再補 120 個空 Model(要捲到第 100 列)
-        r = api(pm, 'POST', '/api/model/3/add_art', {'art': 'A-302'})
-        ck('S0a', '夾具:GD-M3 掛第二個 ART', r['s'] == 200, r)
+        r = api(pm, 'POST', '/api/model/%d/add_art' % MID, {'art': A2})
+        ck('S0a', '夾具:演練 Model(從來源庫讀)掛第二個 ART', r['s'] == 200, r)
         r = api(pm, 'POST', '/api/model/create', {'model_key': 'CK-NOLOCK', 'display_name': 'CK-SHOE'})
         mid_nolock = (r['j'] or {}).get('model_id') or (r['j'] or {}).get('id')
         r2 = api(pm, 'POST', '/api/model/%s/add_art' % mid_nolock, {'art': 'N-001'}) if mid_nolock else {'s': 0}
@@ -233,11 +237,11 @@ def main():
         # UI 上的文字也要對(人數頁簽 CSA 是整數、其他是 1 位小數)
         pm.click('button.gtab[data-gtab=hc]')
         pm.wait_for_timeout(200)
-        cells = pm.evaluate("[...document.querySelectorAll('#grid tbody tr.mrow[data-key=\"GD-M3\"]')].map(r=>({art:r.dataset.art,eolr:r.dataset.eolr,vals:[...r.querySelectorAll('td.g-hc')].map(c=>c.textContent.trim())}))")
-        gd = [r for r in rows if r['model_key'] == 'GD-M3' and r['locked']]
+        cells = pm.evaluate("[...document.querySelectorAll('#grid tbody tr.mrow[data-model=\"%d\"]')].map(r=>({art:r.dataset.art,eolr:r.dataset.eolr,vals:[...r.querySelectorAll('td.g-hc')].map(c=>c.textContent.trim())}))" % MID)
+        gd = [r for r in rows if r['model_key'] == GD and r['locked']]
         okui = True
         for c in cells:
-            rr = [x for x in gd if x['art'] == c['art'] and str(x['eolr']) == c['eolr']]
+            rr = [x for x in gd if x['art'] in c['art'].split(',') and str(x['eolr']) == c['eolr']]      # 一列 = 鞋名(Model)+ EOLR,ART 逗號分隔(Model 欄匯空值 條 4)
             if not rr:
                 okui = False
                 continue
@@ -247,26 +251,32 @@ def main():
         ck('f2', '(f) 畫面上人數頁簽的字:裁斷/針車/成型/STF 一位小數、CSA/C2B 整數,與 API 值一致', cells and okui, (cells[:2], gd[:1] and gd[0]['hc']))
 
         # ═══ (d) 同一 Model + ART 的 60 與 120 上下兩列、前六欄上下合併 ═══
-        info = pm.evaluate("""()=>{const out=[]; document.querySelectorAll('#grid tbody tr.mrow[data-key="GD-M3"]').forEach(r=>{
+        info = pm.evaluate("""(mid)=>{const out=[]; document.querySelectorAll('#grid tbody tr.mrow[data-model="'+mid+'"]').forEach(r=>{
             const m={}; for(const c of ['mineflag','season-cell','shoe','mk','arts-cell','labor-cell']){const e=r.querySelector('td.'+c); m[c]=e?e.rowSpan:0}
-            out.push({art:r.dataset.art, eolr:r.dataset.eolr, rs:m, own:[...r.cells].filter(c=>/eolr-cell|effcsa-cell|effc2b-cell/.test(c.className)).length})}); return out}""")
-        a301 = [x for x in info if x['art'] == 'A-301']
+            out.push({art:r.dataset.art, eolr:r.dataset.eolr, rs:m, own:[...r.cells].filter(c=>/eolr-cell|effcsa-cell|effc2b-cell/.test(c.className)).length, artsText:(r.querySelector('td.arts-cell')||{}).innerText||''})}); return out}""", str(MID))
+        a301 = info      # 一列 = 鞋名(Model)+ EOLR(Model欄匯空值 條 4):這個 Model 的 60 與 120 兩列
         okd = len(a301) == 2 and [x['eolr'] for x in a301] == ['60', '120'] and all(v == 2 for k, v in a301[0]['rs'].items() if k != 'mineflag') and a301[0]['rs']['mineflag'] == 0 and all(v == 0 for v in a301[1]['rs'].values()) and all(x['own'] == 3 for x in a301)
-        arts_seen = sorted({x['art'] for x in info})
-        ck('d', '(d) 同一 Model + ART 的 60 與 120 是上下兩列;前面的欄(季度/鞋名/Model/ART/Labor count;editor 還有「我的」)上下合併成一格(rowspan=2),EOLR 與 Eff 兩欄各列各自一格;第二個 ART(A-302)自成一組:%s' % arts_seen,
-           okd and arts_seen == ['A-301', 'A-302'], info)
+        arts_seen = sorted(x.strip() for x in a301[0]['artsText'].split(',')) if a301 else []
+        ck('d', '(d) 一列 = 鞋名(Model)+ EOLR:60 與 120 是上下兩列;前面的欄(季度/鞋名/Model/ART/Labor count;editor 還有「我的」)上下合併成一格(rowspan=2),EOLR 與 Eff 兩欄各列各自一格;兩個 ART 逗號分隔放在同一格:%s' % arts_seen,
+           okd and arts_seen == [A1, A2], info)
         pm.screenshot(path=os.path.join(OUT, 'd_60與120上下兩列_前六欄合併.png'))
 
         # ═══ (g) 60 與 120:實際人數沒被人工改過的資料 → PPH 完全相同、標時相同、人數成比例(★正確結果,不得判錯)═══
         # 目前的演練資料有人工覆寫過的實際人數(不成比例)——這是資料,本檔只驗公式。要驗 (g) 先把覆寫清掉(只在演練複本上)。
-        stg = appr[(3, 60)]
-        rowids = [r['id'] for r in q('SELECT id FROM model_ie_process WHERE model_id=3 AND stage_id=?', stg)]
+        stg = appr[(MID, 60)]
+        rowids = [r['id'] for r in q('SELECT id FROM model_ie_process WHERE model_id=? AND stage_id=?', MID, stg)]
         ph = ','.join('?' * len(rowids))
         exe('DELETE FROM model_ie_row_actual WHERE row_id IN (%s)' % ph, *rowids)
         exe('DELETE FROM model_ie_post_actual WHERE row_id IN (%s)' % ph, *rowids)
+        # ★2026-10-12(中樞 1045 條 1:實際人數不再預設等於理論人數,MP = Σ 實際人數、禁止頂替):『沒被人工改過 ⇒ 60 與 120 人數成比例』的前提不再自動成立。
+        #   本檢查驗的是公式『PPH = EOLR ÷ 人數』:所以在演練複本上【造出前提】——每一道(四段全部)60 版填 3 人、120 版填 6 人(成比例;四段都有人數,(h)(i) 要求『人數頁籤照常有數字』才量得到),
+        #   則裁斷+針車 PPH、四段標時、總標時 60 與 120 必須相同(判準一個字沒放寬;其餘欄位仍只驗公式)。
+        exe('DELETE FROM model_ie_group_headcount WHERE group_id IN (SELECT id FROM model_ie_process_group WHERE model_id=?)', MID)      # 匯入帶來的合併群人數(各 EOLR 各一份、不成比例)也清掉,人數只來自下面造的那兩份
+        exe("INSERT INTO model_ie_row_actual(row_id,eolr,actual_operators,updated_by,updated_at) SELECT id,60,3,'rehearsal',datetime('now') FROM model_ie_process WHERE model_id=? AND stage_id=?", MID, stg)
+        exe("INSERT INTO model_ie_row_actual(row_id,eolr,actual_operators,updated_by,updated_at) SELECT id,120,6,'rehearsal',datetime('now') FROM model_ie_process WHERE model_id=? AND stage_id=?", MID, stg)
         rows_g = api(pm, 'GET', '/api/ie_summary')['j']['rows']
-        r60 = [r for r in rows_g if r['model_key'] == 'GD-M3' and r['art'] == 'A-301' and r['eolr'] == 60][0]
-        r120 = [r for r in rows_g if r['model_key'] == 'GD-M3' and r['art'] == 'A-301' and r['eolr'] == 120][0]
+        r60 = [r for r in rows_g if r['model_key'] == GD and r['art'] == A1 and r['eolr'] == 60][0]
+        r120 = [r for r in rows_g if r['model_key'] == GD and r['art'] == A1 and r['eolr'] == 120][0]
         # ★依 規格書修正單_20261008c 的對照表(取代 10-08b 第一節那張):
         #   裁斷+針車 PPH、四段標時、四部門總標時 → 60 與 120【相同】(自檢只對這兩類要求相同);
         #   成型 PPH、STF PPH、CSA PPH、C2B PPH → 不同(成型UV 與 STF 每列 EOLR 固定 190,不隨 60/120);人數:裁斷/針車 2 倍、STF 相同、成型與 CSA/C2B 不成比例。
@@ -289,11 +299,11 @@ def main():
         ck('h', '(h) 沒有鎖定版的列(%d 列:無任何版本的 Model 與新建的 CK-NOLOCK):Eff 兩欄與五個頁簽的每一格都是「—」,沒有 0、沒有空白、沒有草稿值' % nl_rows,
            nl_rows >= 121 and unl and all(c == '—' for row in unl for c in row), [x for x in unl if any(c != '—' for c in x)][:2])
         # 半鎖定:只拿掉 120 的核准 → 60 仍有數字、120 全「—」(版本還在,只是沒有鎖定版)
-        saved = q('SELECT * FROM model_ie_stage_approved WHERE model_id=3 AND eolr=120')[0]
-        exe('DELETE FROM model_ie_stage_approved WHERE model_id=3 AND eolr=120')
+        saved = q('SELECT * FROM model_ie_stage_approved WHERE model_id=%d AND eolr=120' % MID)[0]
+        exe('DELETE FROM model_ie_stage_approved WHERE model_id=%d AND eolr=120' % MID)
         rows_h = api(pm, 'GET', '/api/ie_summary')['j']['rows']
-        h60 = [r for r in rows_h if r['model_key'] == 'GD-M3' and r['eolr'] == 60][0]
-        h120 = [r for r in rows_h if r['model_key'] == 'GD-M3' and r['eolr'] == 120][0]
+        h60 = [r for r in rows_h if r['model_key'] == GD and r['eolr'] == 60][0]
+        h120 = [r for r in rows_h if r['model_key'] == GD and r['eolr'] == 120][0]
         ck('h2', '(h) 只有 60 有鎖定版時:60 有數字、120 全部 None(不借 60 的數字、不取草稿)', h60['hc']['csa'] is not None and h120['locked'] is False
            and all(x is None for g in ('hc', 'pph', 'std', 'eff') for x in h120[g].values()) and h120['eff_csa'] is None, (h120['locked'], h120['hc']))
         cols = ','.join(saved.keys())
@@ -307,8 +317,8 @@ def main():
         for k, _n in TABS:
             pm.click('button.gtab[data-gtab=%s]' % k)
             pm.wait_for_timeout(150)
-            tabtxt[k] = pm.evaluate("""()=>[...document.querySelectorAll('#grid tbody tr.mrow[data-key="GD-M3"][data-art="A-301"]')].map(r=>({eolr:r.dataset.eolr, fixedImp:['season-cell','labor-cell','effcsa-cell','effc2b-cell'].map(c=>{const e=r.querySelector('td.'+c); return e?e.textContent.trim():null}),
-                grp:[...r.querySelectorAll('td.g-'+document.getElementById('grid').dataset.tab)].map(c=>c.textContent.trim())}))""")
+            tabtxt[k] = pm.evaluate("""(mid)=>[...document.querySelectorAll('#grid tbody tr.mrow[data-model="'+mid+'"]')].map(r=>({eolr:r.dataset.eolr, fixedImp:['season-cell','labor-cell','effcsa-cell','effc2b-cell'].map(c=>{const e=r.querySelector('td.'+c); return e?e.textContent.trim():null}),
+                grp:[...r.querySelectorAll('td.g-'+document.getElementById('grid').dataset.tab)].map(c=>c.textContent.trim())}))""", str(MID))
             pm.screenshot(path=os.path.join(OUT, 'i_導入前_%s頁簽.png' % dict(TABS)[k].replace('/', '_')))
         n_import = q('SELECT COUNT(*) AS n FROM model_art_info')[0]['n']
         okI = n_import == 0 and all(all(v == '—' for v in x['fixedImp'] if v is not None) for x in tabtxt['hc'] if x['fixedImp'][0] is not None or True)
@@ -321,11 +331,11 @@ def main():
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.append(['Model', 'ART', '季度', '材料類', 'Category', '顏色', '中碼數', '大底碼', '編制人數_CS', '編制人數_Assembly', '編制人數_Stockfitting', 'Labor count', '多出來的欄'])
-        ws.append(['GD-M3', 'A-301', '2026Q4', 'Leather', 'Casual', 'Black', '9', 'L', 30, 15, 14, 59, 'x'])
-        ws.append(['GD-M3', 'A-302', '2026Q4', 'Mesh', 'Sport', 'White', '9.5', 'M', 10, 5, 4, 20, 'x'])
+        ws.append([GD, A1, '2026Q4', 'Leather', 'Casual', 'Black', '9', 'L', 30, 15, 14, 59, 'x'])
+        ws.append([GD, A2, '2026Q4', 'Mesh', 'Sport', 'White', '9.5', 'M', 10, 5, 4, 20, 'x'])
         ws.append(['CK-NOLOCK', 'N-001', '2026Q4', 'Mesh', 'Sport', 'Red', '8', 'S', 9, 9, 9, 7, None])
         ws.append(['NO-SUCH-MODEL', 'A-999', '2026Q4', 'Leather', None, None, None, None, 1, 1, 1, 1, None])
-        ws.append(['GD-M3', 'NO-ART', '2026Q4', None, None, None, None, None, 1, 1, 1, 1, None])
+        ws.append([GD, 'NO-ART', '2026Q4', None, None, None, None, None, 1, 1, 1, 1, None])
         f1 = os.path.join(_TMP, '導入表_第一次.xlsx')
         wb.save(f1)
         models_before = q('SELECT COUNT(*) AS n FROM model')[0]['n']
@@ -343,7 +353,7 @@ def main():
         n_after_prev = q('SELECT COUNT(*) AS n FROM model_art_info')[0]['n']
         ck('j1', '(j) 上傳後只出預覽、不寫入:預覽寫著共 5 列、對上 3 列、未對上 2 列、會改動 30 格(都是新填);庫裡導入表仍是 0 列', '共 5 列' in prev_text and '對上 3 列' in prev_text and '未對上 2 列' in prev_text
            and '會改動 30 格' in prev_text and n_after_prev == 0, (n_after_prev, prev_text[:300]))
-        ck('k', '(k) 含不存在的 Model+ART:未對上清單列出 NO-SUCH-MODEL/A-999(系統裡沒有這個 Model)與 GD-M3/NO-ART(這個 Model 底下沒有掛這個 ART)', 'NO-SUCH-MODEL' in prev_text and '系統裡沒有這個 Model' in prev_text
+        ck('k', '(k) 含不存在的 Model+ART:未對上清單列出 NO-SUCH-MODEL/A-999(系統裡沒有這個 Model)與 演練 Model/NO-ART(這個 Model 底下沒有掛這個 ART)', 'NO-SUCH-MODEL' in prev_text and '系統裡沒有這個 Model' in prev_text
            and 'NO-ART' in prev_text and '底下沒有掛這個 ART' in prev_text and '多出來的欄' in prev_text, prev_text[300:700])
         pm.click('#imp-ow')
         pm.wait_for_selector('.imp-ok', timeout=30000)
@@ -355,9 +365,9 @@ def main():
            n_after == 3 and models_after == models_before and '改了 30 格' in done_text and any(f.endswith('.db') for f in os.listdir(os.environ['ATLAS_BACKUP_DIR'])), (n_after, done_text[:200], os.listdir(os.environ['ATLAS_BACKUP_DIR'])))
         # 欄位出現值
         rows_j = api(pm, 'GET', '/api/ie_summary')['j']['rows']
-        a60 = [r for r in rows_j if r['model_key'] == 'GD-M3' and r['art'] == 'A-301' and r['eolr'] == 60][0]
-        a120 = [r for r in rows_j if r['model_key'] == 'GD-M3' and r['art'] == 'A-301' and r['eolr'] == 120][0]
-        b60 = [r for r in rows_j if r['model_key'] == 'GD-M3' and r['art'] == 'A-302' and r['eolr'] == 60][0]
+        a60 = [r for r in rows_j if r['model_key'] == GD and r['art'] == A1 and r['eolr'] == 60][0]
+        a120 = [r for r in rows_j if r['model_key'] == GD and r['art'] == A1 and r['eolr'] == 120][0]
+        b60 = [r for r in rows_j if r['model_key'] == GD and r['art'] == A2 and r['eolr'] == 60][0]
         exp_csa_eff = a60['pph']['csa'] * 45 / 233.0
         exp_c2b_eff = a60['pph']['c2b'] * 59 / 233.0
         ok_j = (a60['season'] == '2026Q4' and a60['labor_count'] == '59' and a60['material'] == 'Leather' and a60['mid_size'] == '9' and a60['outsole_size'] == 'L'
@@ -382,7 +392,7 @@ def main():
         wb2 = openpyxl.Workbook()
         w2 = wb2.active
         w2.append(['Model', 'ART', '季度', '編制人數_CS'])
-        w2.append(['GD-M3', 'A-301', '2027Q1', 33])
+        w2.append([GD, A1, '2027Q1', 33])
         f2 = os.path.join(_TMP, '導入表_第二次.xlsx')
         wb2.save(f2)
 
@@ -395,12 +405,12 @@ def main():
            and {(c['label'], c['old'], c['new']) for c in pr['j']['changes']} == {('季度', '2026Q4', '2027Q1'), ('編制人數_CS', 30.0, 33.0)}, pr['j'].get('changes'))
         # 整批跳過:已有值的格不動
         cm = api(pm, 'POST', '/api/summary/import/commit', {'token': pr['j']['token'], 'mode': 'skip'})
-        row_after_skip = q("SELECT season, hc_cs FROM model_art_info WHERE art='A-301'")[0]
+        row_after_skip = q("SELECT season, hc_cs FROM model_art_info WHERE art=?", A1)[0]
         ck('l1', '(l) 「整批跳過」:已有值的格一格都不動(季度仍 2026Q4、CS 仍 30),跳過 2 格,實際改 0 格', cm['s'] == 200 and cm['j']['changed_cells'] == 0 and cm['j']['skipped_cells'] == 2
            and row_after_skip == {'season': '2026Q4', 'hc_cs': 30.0}, (cm, row_after_skip))
         pr = upload(pm, f2)
         cm = api(pm, 'POST', '/api/summary/import/commit', {'token': pr['j']['token'], 'mode': 'overwrite'})
-        row_after_ow = q("SELECT season, hc_cs FROM model_art_info WHERE art='A-301'")[0]
+        row_after_ow = q("SELECT season, hc_cs FROM model_art_info WHERE art=?", A1)[0]
         lg = api(pm, 'GET', '/api/summary/import/log')['j']['log']
         last = lg[0] if lg else {}
         okl = (len(lg) == 3 and last.get('actor') == 'manager' and last.get('filename') == 'second.xlsx' and last.get('matched_rows') == 1 and last.get('changed_cells') == 2
@@ -424,7 +434,7 @@ def main():
         wb3 = openpyxl.Workbook()
         w3 = wb3.active
         w3.append(['Model', 'ART', '季度', '編制人數_CS'])
-        w3.append(['GD-M3', 'A-301', '2028Q1', 40])
+        w3.append([GD, A1, '2028Q1', 40])
         f3 = os.path.join(_TMP, '導入表_第三次.xlsx')
         wb3.save(f3)
         pr = upload(pm, f3)

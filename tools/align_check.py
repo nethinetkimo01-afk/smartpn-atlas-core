@@ -137,8 +137,11 @@ def main():
             import openpyxl, tempfile
             wb = openpyxl.Workbook(); ws = wb.active
             ws.append(['Model', 'ART', '季度', '材料類', 'Category', '顏色', '中碼數', '大底碼', '編制人數_CS', '編制人數_Assembly', '編制人數_Stockfitting', 'Labor count'])
-            ws.append(['GD-M3', 'A-301', '2026Q4', 'Leather', 'Run', 'Black', '7', 'M1', 31.4, 14.25, 7, '59'])
-            ws.append(['SIM-M1', 'SIM-A101', '2026Q4', 'Mesh', 'Court', 'White', '7.5', 'M2', 12, 8.5, 3.25, '58'])
+            # ★夜間工單 20261012 第三項:預覽用的 Model / ART 從系統裡現有的列讀(不寫死舊測試鞋型);再加一列肯定對不上的
+            _pair = pg.evaluate("async()=>{const r=await fetch('/api/ie_summary');const j=await r.json();return (j.rows||[]).slice(0,2).map(x=>[x.model_key||'',x.art||''])}") or []
+            _pair = (_pair + [['PREVIEW-M', 'PREVIEW-A']] * 2)[:2]
+            ws.append([_pair[0][0], _pair[0][1], '2026Q4', 'Leather', 'Run', 'Black', '7', 'M1', 31.4, 14.25, 7, '59'])
+            ws.append([_pair[1][0], _pair[1][1], '2026Q4', 'Mesh', 'Court', 'White', '7.5', 'M2', 12, 8.5, 3.25, '58'])
             ws.append(['NOPE-M9', 'X-1', '2026Q4', 'x', 'x', 'x', '8', 'x', 1, 1, 1, '1'])
             fp = os.path.join(tempfile.gettempdir(), 'align_imp_preview.xlsx'); wb.save(fp)
             pg.goto(a.base + '/ie-list'); pg.wait_for_selector('#grid tbody tr', timeout=20000); pg.wait_for_timeout(500)
@@ -157,8 +160,9 @@ def main():
         print('models', mids[:12])
         ctx2 = br.new_context(viewport={'width': 1600, 'height': 1000})
         pe = ctx2.new_page(); login(pe, a.base, 'editor')
-        for mid, nm in mids:
-            if nm and (nm.startswith('GD-M3') or nm.startswith('SIM-M3') or nm.startswith('SIM-M1')):
+        for mid, nm in mids[:3]:                 # 取系統裡現有的前三個 Model(不寫死舊測試鞋型名)
+            nm = nm or ('M%s' % mid)             # Model 編號可能是空的(Model 欄匯空值)
+            if True:
                 for seg in ('cutting', 'stitching', 'assembly', 'stf'):
                     pe.goto(a.base + '/ie-edit?model_id=%s&eolr=60&segment=%s' % (mid, seg)); pe.wait_for_timeout(3000)
                     rows = pe.evaluate(MEASURE)

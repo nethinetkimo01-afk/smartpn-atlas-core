@@ -6,6 +6,7 @@
 ※只讀:會在畫面上打字量公式,但從不按【儲存】;不建任何版本。
 前提資料:GD-M3「C849新版」(版 6,未鎖定,各頁有資料)。庫裡有通過版時另外驗鎖定版;沒有就標「未執行」(2026-10-07 清理後庫裡只剩 GD-M3,且不得核准它)。帳號密碼都是 sim2026。
 """
+import os
 import re
 import sys
 import json
@@ -14,11 +15,12 @@ import urllib.request
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 from playwright.sync_api import sync_playwright
 
-BASE = 'http://127.0.0.1:5140'
+BASE = None                        # 沒給 --base ⇒ 自動起隔離複本(5140 庫的複本 + 臨時埠);給了活的 5140 ⇒ 拒跑
 if '--base' in sys.argv:
     BASE = sys.argv[sys.argv.index('--base') + 1]
-from _live_guard import guard      # 會寫入:活的 5140 一律拒跑
-guard(BASE, writes=True)
+from _live_guard import resolve_base      # 會寫入:活的 5140 一律拒跑
+BASE = resolve_base(BASE)
+DBP = os.environ.get('ATLAS_ISOLATED_DB') or os.environ.get('ATLAS_DB') or r'D:\smartpn-station\station.db'      # 挑 Model 時讀的庫(隔離複本)
 
 
 def find_unlocked():
@@ -27,14 +29,16 @@ def find_unlocked():
     找不到就退回 (3, 6)(行為與之前相同)。這不是為了讓檢查過關而放寬 —— 檢查要驗的是「未鎖定的 Model 長怎樣」,對象本來就該是庫裡未鎖定的那一顆。"""
     import sqlite3, os
     try:
-        c = sqlite3.connect('file:%s?mode=ro' % os.environ.get('ATLAS_DB', r'D:\smartpn-station\station.db').replace(chr(92), '/'), uri=True)
+        c = sqlite3.connect('file:%s?mode=ro' % DBP.replace(chr(92), '/'), uri=True)
         rows = c.execute("SELECT m.id, (SELECT MAX(s.id) FROM model_ie_stage s WHERE s.model_id=m.id AND s.stage_name NOT LIKE '~scratch~%') FROM model m "
                          "WHERE NOT EXISTS (SELECT 1 FROM model_ie_stage_approved a WHERE a.model_id=m.id) "
-                         "AND EXISTS (SELECT 1 FROM model_ie_process p WHERE p.model_id=m.id) ORDER BY (m.id=3) DESC, m.id").fetchall()
+                         "AND (SELECT COUNT(DISTINCT p.segment) FROM model_ie_process p WHERE p.model_id=m.id)=4 ORDER BY m.id").fetchall()      # 四個頁籤(裁斷/針車/成型/STF)都有工序列,頁面檢查才有東西可量
         c.close()
-        return (rows[0][0], rows[0][1]) if rows and rows[0][1] else (3, 6)
-    except Exception:
-        return (3, 6)
+        if rows and rows[0][1]:
+            return (rows[0][0], rows[0][1])
+        raise RuntimeError('庫裡找不到「沒有通過版、有工序列」的 Model')      # 不寫死退路 (3, 6)
+    except Exception as e:
+        raise RuntimeError('挑未鎖定 Model 失敗:%s' % e)
 
 
 M3, M3_STAGE = find_unlocked()          # 未鎖定、有資料
@@ -56,7 +60,7 @@ def find_locked():
     而 GD-M3 不准被核准成鎖定版(Jim 要用它驗)⇒ 鎖定版相關的畫面檢查沒有東西可打,如實標「未執行」。"""
     import sqlite3, os
     try:
-        c = sqlite3.connect('file:%s?mode=ro' % os.environ.get('ATLAS_DB', r'D:\smartpn-station\station.db').replace(chr(92), '/'), uri=True)
+        c = sqlite3.connect('file:%s?mode=ro' % DBP.replace(chr(92), '/'), uri=True)
         r = c.execute('SELECT model_id, stage_id FROM model_ie_stage_approved ORDER BY id LIMIT 1').fetchone()
         c.close()
         return (r[0], r[1]) if r else None
@@ -155,7 +159,18 @@ with sync_playwright() as p:
     ck('F11', '離線重新連線鈕存在且平常不可見', ev(ed, "(()=>{const b=document.getElementById('btn-retry');return !!b&&!b.offsetParent})()"))
 
     # ── B 分區 ──
-    EXPECT = {'cutting': [30, 7, 11, 11, 11, 11, 7, 7, 3], 'stitching': [9, 9, 9, 13, 3], 'assembly': [9, 9, 10, 3], 'stf': [10, 10, 10, 10, 3]}
+    # ★夜間工單 20261012 第三項:各區欄數不寫死——分區清單與基本欄數取自 Excel 規格(`expected_zones()` / `EXCEL_ZONE_COLS`,含品包覆蓋層),
+    #   post 組欄數 = 3 × 這個 Model 在庫裡 active 的 post 組數(`model_post_op`,動態)。(原本寫死 [30,7,11,11,11,11,7,7,3] = 舊測試鞋型 6 組、9 區,不含品包。)
+    import sqlite3 as _sq
+    os.environ['ATLAS_DB'] = DBP
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'flask_backend'))
+    import database as _d
+    _X = _d._XLS.EXCEL_ZONE_COLS
+    _cn = _sq.connect('file:%s?mode=ro' % DBP.replace(chr(92), '/'), uri=True)
+    EXPECT = {sg: [len([c for c in _X[(sg, z)] if not c[1].startswith('post::')])
+                   + 3 * _cn.execute('SELECT COUNT(*) FROM model_post_op WHERE model_id=? AND segment=? AND zone=? AND active=1', (M3, sg, z)).fetchone()[0]
+                   for (s_, z, _src) in _d._XLS.expected_zones() if s_ == sg] for sg in ('cutting', 'stitching', 'assembly', 'stf')}
+    _cn.close()
     seg_ok = {}
     per = {}
     for seg in EXPECT:
@@ -166,18 +181,18 @@ with sync_playwright() as p:
           外框:[...document.querySelectorAll('.ztwrap')].every(w=>getComputedStyle(w).borderTopWidth==='1px'&&getComputedStyle(w).marginBottom==='22px'),
           標題高:Math.max(...[...document.querySelectorAll('tr.zone-h')].map(t=>Math.round(t.getBoundingClientRect().height))),
           標題底色:[...document.querySelectorAll('tr.zone-h td')].every(t=>getComputedStyle(t).backgroundColor==='rgb(227, 235, 251)'),
-          欄數契約:[...document.querySelectorAll('.ztwrap table.zt')].every(t=>{const n=t.querySelector('thead tr:last-child').children.length;return [...t.querySelectorAll('tbody tr')].every(r=>r.children.length===n)}),
+          欄數契約:[...document.querySelectorAll('.ztwrap table.zt')].every(t=>{const n=t.querySelector('thead tr:last-child').children.length;return (()=>{const cov=[]; return [...t.querySelectorAll('tbody tr')].every(r=>{const act=cov.filter(x=>x>0).length; const ok=(r.children.length+act===n); for(let i=0;i<cov.length;i++){if(cov[i]>0)cov[i]--} [...r.children].forEach(c=>{if(c.rowSpan>1)cov.push(c.rowSpan-1)}); return ok})})()}),
           序號欄只有數字加鈕:[...document.querySelectorAll('tr[data-zone][data-seq]:not([data-newrow])')].every(t=>/^\\d+$/.test(t.children[0].childNodes[0].nodeValue.trim())&&t.children[0].querySelector('.btn-ins')&&t.children[0].querySelector('.btn-del')),
           最右欄節點:document.querySelectorAll('.actcol').length,
           空白列無鈕:[...document.querySelectorAll('tr[data-newrow]')].every(t=>!t.querySelector('.btn-ins,.btn-del,.btn-merge-row')),
           合併鈕:[...document.querySelectorAll('tr[data-zone][data-seq]:not([data-newrow])')].filter(t=>t.querySelector('input.ac')).every(t=>!!t.querySelector('input.ac').closest('td').querySelector('.btn-merge-row')),
           衍生欄鎖死:[...document.querySelectorAll('input.d-normal_time,input.st-out,input.th-out')].every(i=>i.disabled||i.readOnly),
           第一欄固定:[...document.querySelectorAll('td.frz-1')].slice(0,3).every(t=>getComputedStyle(t).position==='sticky')})""")
-    ck('F20', '四頁分區數與各區欄數(裁斷 9 區/針車 5/成型 4/STF 5)', all(seg_ok.values()), seg_ok)
+    ck('F20', '四頁分區數與各區欄數(依 Excel 規格 + 該 Model 的 post 組數算出,不寫死)', all(seg_ok.values()), seg_ok)
     ck('F21', '分區外框 1px、區間空隙 22px', all(v['外框'] for v in per.values()))
     ck('F22', '分區標題列橫的一行(列高 ≤ 40px)', all(v['標題高'] <= 40 for v in per.values()), {k: v['標題高'] for k, v in per.items()})
     ck('F22b', '分區標題列淺藍底', all(v['標題底色'] for v in per.values()))
-    ck('F47', '每列格數 = 表頭欄數(四頁)', all(v['欄數契約'] for v in per.values()))
+    ck('F47', '每列格數 = 表頭欄數(四頁;被合併群 rowspan 蓋住的格要算進去——匯入帶來的合併群讓人數格跨列,舊版沒有合併群資料所以沒量到)', all(v['欄數契約'] for v in per.values()))
     ck('F30', '序號欄 = 數字 + 插/×(不在最右欄)', all(v['序號欄只有數字加鈕'] and v['最右欄節點'] == 0 for v in per.values()))
     ck('F34', '常駐空白新增列沒有插/×/合', all(v['空白列無鈕'] for v in per.values()))
     ck('F32', '實際人數格內的「合」鈕(每個有資料列)', all(v['合併鈕'] for v in per.values()))

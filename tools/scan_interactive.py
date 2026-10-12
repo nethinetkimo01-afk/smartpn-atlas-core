@@ -1,5 +1,12 @@
 # -*- coding: utf-8 -*-
 """逐頁掃描畫面上所有可互動元素 → JSON(給 既有功能清單.md 用)。只讀,不按任何會寫資料的鈕。"""
+# ★【作廢 2026-10-12】夜間工單 20261012 第三項:本檔依附 2026-10-08『5140 模擬資料』(GD-M3 / GD-M4 / SIM-* 與固定 model_id、版本號);
+#   該批模擬資料已依清單清掉、5140 已清空重匯(Model 欄全空、無 GD-/SIM- 鞋型)⇒ 前提不存在,不是缺陷。
+#   預設不跑(印 [作廢]、不計綠紅);不刪檔、斷言一字未改。要看舊行為:環境變數 ATLAS_LEGACY_SIMDATA=1(需先自行放回模擬資料)。
+import os as _os, sys as _sys
+if _os.environ.get('ATLAS_LEGACY_SIMDATA') != '1':
+    print('[作廢] %s:依附已清掉的 2026-10-08 模擬資料(GD-/SIM- 鞋型與固定 id),不跑、不計綠紅。' % _os.path.basename(__file__))
+    _sys.exit(0)
 import re, sys, json
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 from playwright.sync_api import sync_playwright

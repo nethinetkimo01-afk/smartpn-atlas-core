@@ -64,7 +64,8 @@ def main():
         def shot(pg, n):
             pg.screenshot(path=os.path.join(OUT, n + '.png'), full_page=True)
 
-        def edit_open(pg, mid=3, stage=None):
+        def edit_open(pg, mid=None, stage=None):
+            mid = rh.model if mid is None else mid        # 不寫死 Model id:演練複本的 Model 從來源庫讀(rh.model)
             pg.goto(base + '/ie-edit?model_id=%d&eolr=60&segment=cutting' % mid)
             pg.wait_for_timeout(2500)
             if stage:
@@ -80,7 +81,7 @@ def main():
         api(t, 'POST', '/api/login', {'username': 's7ed2', 'password': 'Tmp-B2-8008'})
         api(t, 'POST', '/api/me/password', {'old_password': 'Tmp-B2-8008', 'new_password': 'B2-Own-Pass-18'})
         t.close()
-        api(pm, 'POST', '/api/model/3/assign', {'user_id': uid2})
+        api(pm, 'POST', '/api/model/%d/assign' % rh.model, {'user_id': uid2})
 
         # ═══════════ 一、權限總表 ═══════════
         pv = login('viewer')
@@ -108,35 +109,35 @@ def main():
         ck('P2', '四個角色都看得到成本/工時欄位(標準時間、理論人數有值、欄名在)', all(v['st'] > 0 and v['th'] > 0 and v['hdr'] for v in seen.values()), seen)
         # P3 editor 看得到別人的版本、不能改(拿掉他對 GD-M3 的指派 = 「別人的 Model」)
         pe = login('editor')
-        edit_open(pe, 3)
+        edit_open(pe)
         n_ver_before = pe.evaluate("document.querySelectorAll('#stage-sel option').length")
-        q("DELETE FROM ie_assignments WHERE user_id=(SELECT id FROM sys_users WHERE username='editor') AND header_id IN (SELECT header_id FROM ob_articles WHERE model_id=3)")
-        edit_open(pe, 3)
+        q("DELETE FROM ie_assignments WHERE user_id=(SELECT id FROM sys_users WHERE username='editor') AND header_id IN (SELECT header_id FROM ob_articles WHERE model_id=" + str(rh.model) + ")")
+        edit_open(pe)
         vers = pe.evaluate("document.querySelectorAll('#stage-sel option').length")
         inputs = pe.evaluate("[...document.querySelectorAll('#grid input,#grid select')].filter(i=>!i.disabled&&!i.readOnly).length")
-        w = api(pe, 'POST', '/api/model/3/ie_row', {'segment': 'cutting', 'zone': '裁斷手工', 'seq': 1, 'process_name': '偷改', 'normal_time': 9})
-        bad = q("SELECT COUNT(*) FROM model_ie_process WHERE model_id=3 AND process_name='偷改'")[0][0]
+        w = api(pe, 'POST', '/api/model/%d/ie_row' % rh.model, {'segment': 'cutting', 'zone': '裁斷手工', 'seq': 1, 'process_name': '偷改', 'normal_time': 9})
+        bad = q("SELECT COUNT(*) FROM model_ie_process WHERE model_id=" + str(rh.model) + " AND process_name='偷改'")[0][0]
         shot(pe, '權限3_editor看別人的Model_版本都在_改不動')
         ck('P3', 'editor 對沒派給他的 Model:版本下拉看得到全部(%d 版)、可改格 %d(必須 0)、直打存檔 → %s(必須 403)、庫裡沒被改(%d)' % (vers, inputs, w['s'], bad),
            vers >= 2 and vers == n_ver_before and inputs == 0 and w['s'] == 403 and bad == 0, (vers, n_ver_before, inputs, w['s'], bad))
-        q("INSERT OR IGNORE INTO ie_assignments(header_id,user_id,assigned_at) SELECT header_id,(SELECT id FROM sys_users WHERE username='editor'),datetime('now') FROM ob_articles WHERE model_id=3")
+        q("INSERT OR IGNORE INTO ie_assignments(header_id,user_id,assigned_at) SELECT header_id,(SELECT id FROM sys_users WHERE username='editor'),datetime('now') FROM ob_articles WHERE model_id=" + str(rh.model) + "")
         # P4 admin 看得到全部、不能改
         pa = login('admin')
-        edit_open(pa, 3)
+        edit_open(pa)
         vers_a = pa.evaluate("document.querySelectorAll('#stage-sel option').length")
         in_a = pa.evaluate("[...document.querySelectorAll('#grid input,#grid select')].filter(i=>!i.disabled&&!i.readOnly).length")
-        wa = api(pa, 'POST', '/api/model/3/ie_row', {'segment': 'cutting', 'zone': '裁斷手工', 'seq': 1, 'process_name': '偷改', 'normal_time': 9})
+        wa = api(pa, 'POST', '/api/model/%d/ie_row' % rh.model, {'segment': 'cutting', 'zone': '裁斷手工', 'seq': 1, 'process_name': '偷改', 'normal_time': 9})
         shot(pa, '權限4_admin看得到全部_改不動')
         ck('P4', 'admin:看得到全部版本(%d 版)、可改格 %d(必須 0)、直打存檔 → %s(必須 403)' % (vers_a, in_a, wa['s']), vers_a >= 2 and in_a == 0 and wa['s'] == 403, (vers_a, in_a, wa['s']))
         # 對照組:editor(有派給他)改得動
-        edit_open(pe, 3, 6)
+        edit_open(pe, rh.model, rh.src_stage)
         in_e = pe.evaluate("[...document.querySelectorAll('#grid input,#grid select')].filter(i=>!i.disabled&&!i.readOnly).length")
         ck('P5', '對照組:editor 對派給他的 Model 改得動(可改格 %d > 0)' % in_e, in_e > 0, in_e)
         ck('P6', '權限總表.md 存在,且每一列都有「出處」欄(逐條註明出處)', os.path.exists(os.path.join(SPEC_DOC, '權限總表.md')) and open(os.path.join(SPEC_DOC, '權限總表.md'), encoding='utf-8').read().count('| 出處 |') >= 2, '')
 
         # ═══════════ 二、錯誤處理 ═══════════
         # E1 存檔失敗
-        edit_open(pe, 3, 6)
+        edit_open(pe, rh.model, rh.src_stage)
         blank = pe.locator('tr[data-zone="裁斷手工"][data-newrow="1"]').first
         typed = '流程E1驗'
         blank.locator('input.pn').first.fill(typed)
@@ -156,11 +157,11 @@ def main():
         pe.unroute('**/api/model/**')
         pe.click('#btn-save')
         pe.wait_for_timeout(2500)
-        saved = q("SELECT COUNT(*) FROM model_ie_process WHERE model_id=3 AND process_name=?", typed)[0][0]
+        saved = q("SELECT COUNT(*) FROM model_ie_process WHERE model_id=" + str(rh.model) + " AND process_name=?", typed)[0][0]
         ck('E1', '存檔失敗:一句白話(含「存檔沒有成功」「還在畫面上」「再按一次」)、輸入的資料還在、再按一次就存進去(庫裡 %d 筆)' % saved,
            '存檔沒有成功' in msg1 and '還在畫面上' in msg1 and '再按一次' in msg1 and keep == typed and saved >= 1, (msg1, keep, saved))
         # E2 連不上伺服器
-        edit_open(pe, 3, 6)
+        edit_open(pe, rh.model, rh.src_stage)
         blank = pe.locator('tr[data-zone="裁斷手工"][data-newrow="1"]').first
         typed2 = '流程E2驗'
         blank.locator('input.pn').first.fill(typed2)
@@ -187,9 +188,9 @@ def main():
         ck('E2', '連不上伺服器:頂端紅帶「連線中斷,請稍候」、紅色、沒有跳視窗、沒有「存檔沒有成功」、資料還在;站回來後紅帶自動消失(%.0f 秒)' % (time.time() - t0),
            band['on'] and '連線中斷' in band['txt'] and band['bg'].startswith('rgb(198') and len(dialogs) == n_dlg0 and '存檔沒有成功' not in msg2 and keep2 == typed2 and gone, (band, msg2, len(dialogs) - n_dlg0, keep2, gone))
         # E3 兩人同改
-        edit_open(pe, 3, 6)
+        edit_open(pe, rh.model, rh.src_stage)
         pb = login('s7ed2', 'B2-Own-Pass-18')
-        edit_open(pb, 3, 6)
+        edit_open(pb, rh.model, rh.src_stage)
         row_a = pe.locator('tr[data-zone="裁斷手工"][data-seq="1"] input.nt').first
         row_b = pb.locator('tr[data-zone="裁斷手工"][data-seq="1"] input.nt').first
         row_b.fill('11')
@@ -201,9 +202,9 @@ def main():
         pe.click('#btn-save')
         pe.wait_for_timeout(2500)
         msg3 = pe.evaluate("document.getElementById('msg').innerText")
-        val = q("SELECT normal_time FROM model_ie_process WHERE model_id=3 AND stage_id=6 AND zone='裁斷手工' AND seq=1")[0][0]
+        val = q("SELECT normal_time FROM model_ie_process WHERE model_id=" + str(rh.model) + " AND stage_id=" + str(rh.src_stage) + " AND zone='裁斷手工' AND seq=1")[0][0]
         shot(pe, '錯誤3_兩人同改_後存的被擋')
-        ck('E3', '兩人同改:後存的被擋,訊息逐字「這一版已被 S7編輯乙 在 X 分前改過,請重整」,庫裡保留先存的(11)', re.search(r'這一版已被 S7編輯乙 在 \d+ 分前改過,請重整', msg3) is not None and float(val) == 11.0, (msg3, val))
+        ck('E3', '兩人同改:後存的被擋,訊息逐字「這一版已被 <另一位編輯者的顯示名稱,從庫讀> 在 X 分前改過,請重整」,庫裡保留先存的(11)', re.search(r'這一版已被 ' + re.escape(q("SELECT display_name FROM sys_users WHERE username='s7ed2'")[0][0]) + r' 在 \d+ 分前改過,請重整', msg3) is not None and float(val) == 11.0, (msg3, val))
         # E4 其他錯誤
         r = pe.evaluate("""async()=>{try{await api('/api/_fault');return null}catch(e){msg(e.message,false);return e.message}}""")
         shot(pe, '錯誤4_其他錯誤_白話一句加錯誤編號')
@@ -228,7 +229,7 @@ def main():
         if mt:
             api(pm, 'PUT', '/api/machine_types/%d' % mt[0][0], {'name_zh': '日誌驗收機2'})
             api(pm, 'DELETE', '/api/machine_types/%d' % mt[0][0])
-        api(pe, 'POST', '/api/model/3/review/submit', {})
+        api(pe, 'POST', '/api/model/%d/review/submit' % rh.model, {})
         api(pm, 'POST', '/api/update/apply', {})
         api(pa2, 'POST', '/api/logout', {})
         # 備份成敗(在演練複本的庫上跑真的備份流程)
@@ -256,7 +257,7 @@ def main():
         pa3 = login('admin')
         api(pa3, 'POST', '/api/users', {'username': 'ag_log', 'display_name': 'a', 'role': 'agent', 'password': 'Tmp-Ag-123456'})
         a_mid = q("SELECT COUNT(*) FROM activity_log")[0][0]
-        api(pa3, 'POST', '/api/agent/query', {'question': 'GD-M3'})
+        api(pa3, 'POST', '/api/agent/query', {'question': rh.shoe})
         a_after = q("SELECT COUNT(*) FROM activity_log")[0][0]
         ck('L4', 'agent 查詢不記在日誌(另有專屬記錄 agent_query_log):問一次 agent,日誌沒多、agent_query_log 多一筆', a_mid == a_after and q("SELECT COUNT(*) FROM agent_query_log")[0][0] >= 1, (a_mid, a_after))
         # 誰看得到
@@ -281,7 +282,7 @@ def main():
         q("INSERT INTO activity_log(at,category,actor,actor_role,action,target,result) VALUES(?,?,?,?,?,?,?)", old91, 'login', '保存期限測試', 'data_entry', '登入', '91天前', '成功')
         q("INSERT INTO activity_log(at,category,actor,actor_role,action,target,result) VALUES(?,?,?,?,?,?,?)", old89, 'login', '保存期限測試', 'data_entry', '登入', '89天前', '成功')
         q("INSERT INTO account_log(at,actor,actor_role,action,target,target_role,note) VALUES(?,?,?,?,?,?,?)", old91, 'admin', 'admin', 'create', '保存期限舊帳號', 'manager', '')
-        q("INSERT INTO ie_review(header_id,status,submitted_by,submitted_at,stage_name) VALUES((SELECT header_id FROM ob_articles WHERE model_id=3 LIMIT 1),'approved','editor',?,'保存期限舊審核')", (datetime.now() - timedelta(days=400)).strftime('%Y-%m-%d %H:%M:%S'))
+        q("INSERT INTO ie_review(header_id,status,submitted_by,submitted_at,stage_name) VALUES((SELECT header_id FROM ob_articles WHERE model_id=" + str(rh.model) + " LIMIT 1),'approved','editor',?,'保存期限舊審核')", (datetime.now() - timedelta(days=400)).strftime('%Y-%m-%d %H:%M:%S'))
         counts0 = (q("SELECT COUNT(*) FROM ie_review")[0][0], q("SELECT COUNT(*) FROM account_log")[0][0], q("SELECT COUNT(*) FROM sys_users")[0][0], q("SELECT COUNT(*) FROM model_ie_stage")[0][0])
         rh.stop_server()
         rh.start_server()                      # 新的行程 = 「今天第一次」

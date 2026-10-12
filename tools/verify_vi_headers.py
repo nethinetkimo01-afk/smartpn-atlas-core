@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 V2 = r'D:\smartpn-datacenter\DC\1_規格\M1_IE\規格書修正單_20261010_欄名中越對照與語言切換範圍_v3.md'
 ap = argparse.ArgumentParser()
 ap.add_argument('--base', default=None)
-ap.add_argument('--models', default='3,10,40,90')      # 不寫死某個鞋型:任何 96 個 Model 的匯入結果都有這幾個 id;頁面空白會明確紅(見下)
+ap.add_argument('--models', default='')      # 不給 = 從系統現有的 Model 清單挑(前、1/3、2/3、後各一個);給了就用給的。頁面空白會明確紅(見下)
 ap.add_argument('--user', default='editor')
 ap.add_argument('--pw', default='sim2026')
 ap.add_argument('--out', default=r'D:\smartpn-datacenter\DC\5_產出\更新事故\真畫面_欄名越文與裁斷機欄序_20261010')
@@ -114,7 +114,13 @@ with sync_playwright() as pw:
     print('站:', health.get('commit'), health.get('started_at'), health.get('db_path'))
     res['health'] = health
     cutting_order = {}
-    MODELS = [int(x) for x in a.models.split(',')]
+    if a.models.strip():
+        MODELS = [int(x) for x in a.models.split(',')]
+    else:
+        _ids = pg.evaluate("async () => ((await (await fetch('/api/ie_model_list')).json()).models || []).map(m => m.model_id)")
+        assert _ids, '系統裡沒有任何 Model,無從驗'
+        MODELS = sorted({_ids[0], _ids[len(_ids) // 3], _ids[2 * len(_ids) // 3], _ids[-1]})
+    print('驗的 Model:', MODELS)
     for mid in MODELS:
         for sg in ('cutting', 'stitching', 'assembly', 'stf'):
             url = '%s/ie-edit?model_id=%d&eolr=120&segment=%s' % (a.base, mid, sg)
@@ -188,10 +194,18 @@ with sync_playwright() as pw:
     # ★不寫死 Model id(原本寫死 125:清空重匯後沒有這個 Model,頁面是空的,橫捲不動,斷言誤紅):
     #   在 --models 給的 Model 裡,挑裁斷頁籤第一個『橫向真的捲得動(scrollWidth − clientWidth > 700)』的;全都捲不動就明講原因
     fr = None
-    for _m in [x.strip() for x in a.models.split(',') if x.strip()]:
+    _first = []
+    if os.environ.get('ATLAS_ISOLATED_DB'):          # 隔離複本:挑 post 組最多的 Model(裁斷機最寬,橫向才捲得動);沒有隔離庫就只在 --models 裡找
+        import sqlite3 as _sq3
+        _c3 = _sq3.connect('file:%s?mode=ro' % os.environ['ATLAS_ISOLATED_DB'].replace(chr(92), '/'), uri=True)
+        _r3 = _c3.execute('SELECT model_id FROM model_post_op WHERE active=1 GROUP BY model_id ORDER BY COUNT(*) DESC, model_id LIMIT 1').fetchone()
+        _c3.close()
+        _first = [_r3[0]] if _r3 else []
+    pg.set_viewport_size({'width': 1000, 'height': 1000})      # 窄視窗:post 組預設收合、表格不一定比 1900px 寬;視窗縮到 1000 才一定有橫向捲動可量(驗的是凍結欄,不是版面寬度)
+    for _m in _first + MODELS:
         pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=cutting' % (a.base, _m)); pg.wait_for_timeout(5500)
         _sw = pg.evaluate("() => { const w = document.querySelector('.ztwrap'); return w ? [w.scrollWidth, w.clientWidth] : [0, 0]; }")
-        if _sw[0] - _sw[1] > 700:
+        if _sw[0] - _sw[1] > 300:
             break
     fr = pg.evaluate("""() => { const w = document.querySelector('.ztwrap'); const t = w.querySelector('table.zt');
       const th = () => Array.from(t.querySelectorAll('thead tr.hdr2 th')).slice(0, 3).map(x => { const r = x.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), x.innerText.trim()]; });
@@ -202,7 +216,7 @@ with sync_playwright() as pw:
     ck('步 4 補驗 三欄互不重疊(序號.right ≤ 材料.left、材料.right ≤ 部件.left)', aft[0][1] <= aft[1][0] and aft[1][1] <= aft[2][0], aft)
     pg.screenshot(path=os.path.join(a.out, '橫捲後_凍結區_序號材料部件.png'))
     for sg in ('cutting', 'stitching', 'assembly', 'stf'):
-        pg.goto('%s/ie-edit?model_id=125&eolr=120&segment=%s' % (a.base, sg)); pg.wait_for_timeout(5000)
+        pg.goto('%s/ie-edit?model_id=%d&eolr=120&segment=%s' % (a.base, MODELS[0], sg)); pg.wait_for_timeout(5000)
         pg.click('#lang-vi'); pg.wait_for_timeout(1200)
         labs = pg.evaluate("() => ['lab-seg-ie-sec','lab-seg-mp','lab-seg-actual'].map(i => (document.getElementById(i)||{}).innerText.trim())")
         ck('附表第一節 %s 段合計 sum.iesec = 定稿句(逐字)' % sg, labs[0] == SUM_IESEC, (labs[0], SUM_IESEC))

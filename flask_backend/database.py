@@ -8261,6 +8261,7 @@ def list_ie_models(eolrs=(60, 120)):
         #   ★★版本口徑★與上面撈列那一段★同一條（通過版優先／退回有效版本）——
         #     ★群與列**不得走兩套版本判準**，★否則會把 A 版的群套到 B 版的列上。
         _gmap = {}
+        _post_ops_cache = {}
         for e_ in _agg_eolrs:
             # ★舊庫沒有這張表(migration 還沒跑)→ ★退回舊口徑,★不是整張總表變空白
             #   （與 `_model_pending_error` 對舊庫 fail-open 同一個方向：
@@ -8276,10 +8277,25 @@ def list_ie_models(eolrs=(60, 120)):
             _all_ids = [r['id'] for r in _base_rows if r.get('id') is not None]
             _am = row_actual_map(conn, _all_ids, e_)
             _pm = post_actual_map(conn, _all_ids, e_)
+            # ★2026-10-12 夜間工單(summary_tab_check 在真資料上抓到):總表與編輯頁的【標時】對不上——
+            #   編輯頁 `get_model_ie_sheet()` 會把動態 post 組的值(長表 model_ie_post_value)掛成 `_post_dyn` 再進 `zone_rollup()`,
+            #   本函式原本沒掛 ⇒ `zone_rollup()` 退回舊六欄(清空重匯後值都在長表、舊六欄是空的)⇒ 有 post 組的 Model 裁斷段標時少算
+            #   (實得 Model 的裁斷段:編輯頁 722.3、總表 289.8)。同一個 rollup、同一份輸入:這裡照編輯頁掛上 `_post_dyn`。
+            _vals_post = post_values_for_rows(_all_ids, conn)
             for r in _base_rows:
                 rr = dict(r)
                 rr['actual_operators'] = _am.get(rr.get('id'))
                 _pa = _pm.get(rr.get('id')) or {}
+                _kz = (rr['model_id'], rr['segment'], rr['zone'])
+                if _kz not in _post_ops_cache:
+                    _post_ops_cache[_kz] = model_post_ops(rr['model_id'], rr['segment'], rr['zone'], conn)
+                if _post_ops_cache[_kz]:
+                    _rv = _vals_post.get(rr.get('id')) or {}
+                    rr['_post_dyn'] = [
+                        {'post_op_id': o['id'], 'seq': o['seq'], 'name_zh': o['name_zh'], 'name_vi': o['name_vi'],
+                         'legacy_key': o['legacy_key'], 'std': (_rv.get(o['id']) or {}).get('std'),
+                         'act': (_pa.get(o['id']) if _pa.get(o['id']) is not None else _pa.get(o['legacy_key'] or ''))}
+                        for o in _post_ops_cache[_kz]]
                 for _b in ('post_marking', 'post_skiving', 'post_attach',
                            'post_edge', 'post_heat', 'post_polish'):
                     if _b in _pa:

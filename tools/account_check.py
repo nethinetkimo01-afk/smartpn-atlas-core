@@ -148,7 +148,7 @@ def main():
         pg.wait_for_timeout(1800)
         pag = login_ui(br, 'agent_a', NEW_PW['agent_a'])
         r_read = api(pag, 'GET', '/api/ie_model_list')
-        r_write = api(pag, 'POST', '/api/model/3/review/submit', {})
+        r_write = api(pag, 'POST', '/api/model/%d/review/submit' % rh.model, {})
         r_users = api(pag, 'GET', '/api/users')
         ck('d3', 'agent 登入後可讀(IE 總表 200)、不能寫(送審 403)、不能管帳號(403)', r_read['s'] == 200 and r_write['s'] == 403 and r_users['s'] == 403, (r_read['s'], r_write['s'], r_users['s']))
         qr = {n: api(pg_, 'POST', '/api/agent/query', {'q': 'x'})['s'] for n, pg_ in (('admin', pa), ('manager', pm), ('agent', pag))}
@@ -157,13 +157,17 @@ def main():
         pa.wait_for_timeout(800)
         shot(pa, 'd2_admin清單含agent')
         # ───────── (e) 停用 ─────────
+        # 前提夾具:『停用時 editor 已有編輯記錄』——清空重匯後來源庫裡沒有任何 editor 的編輯記錄,所以在演練複本上明確造一筆(複本專用)
+        _c = sqlite3.connect(S.db, timeout=30)
+        _c.execute("UPDATE model_ie_process SET updated_by='editor' WHERE id=(SELECT id FROM model_ie_process WHERE model_id=? ORDER BY id LIMIT 1)", (rh.model,))
+        _c.commit(); _c.close()
         n_before = q("SELECT COUNT(*) FROM model_ie_process WHERE updated_by='editor'")[0][0]
         ids_before = q("SELECT id FROM sys_users WHERE username='editor'")
         pe = login_ui(br, 'editor', 'sim2026')            # 已登入的 editor(之後被停用)
         ck('e0', '停用前:editor 有 %d 筆編輯記錄、能登入' % n_before, n_before > 0 and api(pe, 'GET', '/api/me')['j'].get('ok') is True, n_before)
         pm.goto(S.base + '/admin/users')
         pm.wait_for_selector('#tbody tr')
-        pm.locator('#tbody tr', has_text='editor').first.locator('button', has_text='停用').click()
+        pm.locator('#tbody tr').filter(has=pm.get_by_text('editor', exact=True)).first.locator('button', has_text='停用').click()      # 帳號名完全相同的那一列(清空重匯後還有 editor01 等遷移帳號,不能用「文字含 editor」)
         pm.wait_for_selector('#atlas-dlg-ok')
         shot(pm, 'e1_manager停用editor_確認框')
         pm.click('#atlas-dlg-ok')

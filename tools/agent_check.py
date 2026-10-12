@@ -165,18 +165,18 @@ def main():
         n0 = rw("SELECT COUNT(*) FROM agent_query_log")[0][0]
         pa.goto(base + '/agent-log')
         pa.wait_for_selector('#ask-card', state='visible', timeout=8000)
-        pa.fill('#q', 'GD-M3 的人力是多少?')
+        pa.fill('#q', rh.shoe + ' 的人力是多少?')      # 鞋名從演練複本讀(rh.shoe),不寫死
         pa.click('#ask')
         pa.wait_for_timeout(2000)
         shot(pa, '7_admin_問agent與查詢記錄')
         row = rw("SELECT triggered_by,question,data_read,answer_summary,at FROM agent_query_log ORDER BY id DESC LIMIT 1")[0]
         n1 = rw("SELECT COUNT(*) FROM agent_query_log")[0][0]
-        ck('s5a', 'admin 問一次 → 記一筆(誰觸發=admin、問什麼、讀了哪些資料、回答摘要、時間都有)', n1 == n0 + 1 and row[0] == 'admin' and 'GD-M3' in row[1] and row[2] and row[3] and row[4], row)
-        ck('s5b', '記錄頁 admin 看得到那一筆', pa.evaluate("document.getElementById('body').innerText.includes('GD-M3')"), '')
+        ck('s5a', 'admin 問一次 → 記一筆(誰觸發=admin、問什麼、讀了哪些資料、回答摘要、時間都有)', n1 == n0 + 1 and row[0] == 'admin' and rh.shoe in row[1] and row[2] and row[3] and row[4], row)
+        ck('s5b', '記錄頁 admin 看得到那一筆', pa.evaluate("document.getElementById('body').innerText.includes(" + json.dumps(rh.shoe, ensure_ascii=False) + ")"), '')
         pm.goto(base + '/agent-log')
         pm.wait_for_timeout(1500)
         shot(pm, '8_manager_看得到查詢記錄')
-        ck('s5c', 'manager 也看得到記錄頁與那一筆,但沒有「問 agent」的框', pm.evaluate("document.getElementById('body').innerText.includes('GD-M3')") and pm.evaluate("document.getElementById('ask-card').style.display")=='none', '')
+        ck('s5c', 'manager 也看得到記錄頁與那一筆,但沒有「問 agent」的框', pm.evaluate("document.getElementById('body').innerText.includes(" + json.dumps(rh.shoe, ensure_ascii=False) + ")") and pm.evaluate("document.getElementById('ask-card').style.display")=='none', '')
         pe = login('editor')
         codes = {n: (api(x, 'GET', '/api/agent/query_log')['s'], x.goto(base + '/agent-log').status) for n, x in (('editor', pe), ('viewer', pv), ('agent', pg))}
         ck('s5d', 'editor / viewer / agent 看記錄:API 與頁面都 403', all(v == (403, 403) for v in codes.values()), codes)

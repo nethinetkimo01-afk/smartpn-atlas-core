@@ -77,7 +77,10 @@ def main():
                 both('編制表', lambda pg: pg.goto(a.base + '/bianche'))
                 both('DS-04', lambda pg: (pg.goto(a.base + '/ds04'), pg.wait_for_timeout(1500), pg.evaluate("()=>{for(let k=0;k<4;k++)document.querySelectorAll('*').forEach(e=>{if(e.children.length<=3&&/^[▶►▸]/.test((e.textContent||'').trim())&&e.offsetParent)e.click()})}")))
             else:
-                for mid, nm in ((3, 'GD-M3'), (34, 'SIM-M1'), (36, 'SIM-M3')):
+                # ★夜間工單 20261012 第三項:Model id 從系統讀(取前三個),不寫死舊測試鞋型
+                _pgm = ctxs['after']
+                _ms = _pgm.evaluate("async()=>{const r=await fetch('/api/ie_model_list');const j=await r.json();return (j.models||[]).slice(0,3).map(m=>[m.model_id,m.shoe||('M'+m.model_id)])}")
+                for mid, nm in _ms:
                     for seg in ('cutting', 'stitching', 'assembly', 'stf'):
                         both('編輯頁_%s_%s' % (nm, seg), lambda pg, mid=mid, seg=seg: pg.goto(a.base + '/ie-edit?model_id=%s&eolr=60&segment=%s' % (mid, seg)))
         br.close()
