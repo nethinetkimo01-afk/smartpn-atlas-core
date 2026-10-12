@@ -75,6 +75,7 @@ conn = sqlite3.connect(a.db)
 conn.row_factory = sqlite3.Row
 models = {r['display_name']: r['id'] for r in conn.execute("SELECT id, display_name FROM model WHERE created_by='migration'")}
 tot_src = tot_vis = miss = extra = diff = 0
+p_src = p_vis = p_miss = p_extra = p_diff = p_notdisp = 0     # post 組格(中樞 1620 條 8:導入前有值格數 = 導入後畫面可見格數)
 per_model = {}
 samples = []
 for nm, ch in sorted(chosen.items()):
@@ -103,6 +104,24 @@ for nm, ch in sorted(chosen.items()):
             elif len(v_rows) > s_n:
                 extra += len(v_rows) - s_n
                 samples.append(('多出', nm, sg, z, len(v_rows) - s_n))
+            # ── post 組格:畫面該分區有幾個 post 組(post_fields),來源這些欄有值的格 = 畫面可見的格(逐 Model×分區×組,比個數與值的多重集)──
+            _pf = [f['key'] for f in (next((zz for zz in sh['zones'] if zz['zone'] == z), {}).get('post_fields') or [])]
+            for k in ('post_marking', 'post_skiving', 'post_attach', 'post_edge', 'post_heat', 'post_polish'):
+                sv = [norm(x.get(k + '_std')) for x in src.get(z, []) if x.get(k + '_std') not in (None, '')]
+                if k in _pf:
+                    vv = [norm(r_.get(k + '_std')) for r_ in v_rows if r_.get(k + '_std') is not None]
+                    p_src += len(sv)
+                    p_vis += len(vv)
+                    if sorted(map(repr, sv)) != sorted(map(repr, vv)):
+                        if len(vv) < len(sv):
+                            p_miss += len(sv) - len(vv)
+                        elif len(vv) > len(sv):
+                            p_extra += len(vv) - len(sv)
+                        else:
+                            p_diff += 1
+                        samples.append(('post 格不符', nm, sg, z, k, len(sv), len(vv)))
+                else:
+                    p_notdisp += len(sv)                    # 該 Model 該分區沒有這個 post 組(Excel C-512:該分區無 post 欄群 ⇒ 本來就不顯示)
             hand = [k for _n, k, nat, _f in X.get((sg, z), []) if nat == '手填']
             db_rows = conn.execute('SELECT * FROM model_ie_process WHERE model_id=? AND segment=? AND zone=? AND stage_id=? ORDER BY seq, id',
                                    (mid, sg, z, sh['stage_id'])).fetchall()
@@ -119,10 +138,12 @@ for nm, ch in sorted(chosen.items()):
     per_model[nm] = {'header': ch, 'eolr': e, 'source_rows': m_src, 'visible_rows': m_vis}
     tot_src += m_src
     tot_vis += m_vis
-res = {'models': len(per_model), 'source_rows': tot_src, 'visible_rows': tot_vis, 'expect': a.expect, '缺漏': miss, '多出': extra, '值不同': diff,
-       'ok': tot_vis == a.expect and tot_src == a.expect and miss == 0 and extra == 0 and diff == 0, 'samples': samples[:30], 'per_model': per_model}
+res = {'post_格': {'來源有值': p_src, '畫面可見': p_vis, '缺漏': p_miss, '多出': p_extra, '值不同': p_diff, '不顯示(該分區無此組,不計)': p_notdisp},
+       'models': len(per_model), 'source_rows': tot_src, 'visible_rows': tot_vis, 'expect': a.expect, '缺漏': miss, '多出': extra, '值不同': diff,
+       'ok': tot_vis == a.expect and tot_src == a.expect and miss == 0 and extra == 0 and diff == 0 and p_src == p_vis and p_miss == 0 and p_extra == 0 and p_diff == 0, 'samples': samples[:30], 'per_model': per_model}
 if a.out:
     json.dump(res, open(a.out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 print(json.dumps({k: v for k, v in res.items() if k != 'per_model'}, ensure_ascii=False, indent=1))
-print('畫面可見 %d / 來源 %d / 應搬 %d;缺漏 %d、多出 %d、值不同 %d → %s' % (tot_vis, tot_src, a.expect, miss, extra, diff, '通過' if res['ok'] else '不符'))
+print('畫面可見 %d / 來源 %d / 應搬 %d;缺漏 %d、多出 %d、值不同 %d;post 格 來源 %d / 畫面 %d(缺 %d 多 %d 異 %d;不顯示 %d)→ %s' % (
+    tot_vis, tot_src, a.expect, miss, extra, diff, p_src, p_vis, p_miss, p_extra, p_diff, p_notdisp, '通過' if res['ok'] else '不符'))
 sys.exit(0 if res['ok'] else 1)

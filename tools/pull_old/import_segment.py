@@ -179,6 +179,7 @@ try:
     blank_spec = collections.defaultdict(collections.Counter)  # (新分區, 新欄) -> 列數(規格有欄、舊系統沒有對應欄)
     n_rows = n_grp = n_hc = n_act2 = n_reseq = models_done = 0
     nonspec_zone = collections.Counter()
+    post_reports = []                          # 中樞 1620 條 8:逐 Model 的 post 組導入報告(不得靜默)
     for nm, ch in chosen.items():
         mid = models[nm]
         e_own = imp[ch]['eolr']
@@ -190,6 +191,7 @@ try:
         conn.execute("UPDATE model_ie_stage SET stage_name=?, created_by=?, is_approved=0 WHERE id=?", ('舊系統導入', '舊系統導入', sid))
         used = collections.defaultdict(set)
         idmap = {}
+        post_imp = []                              # (新列 id, 段, 分區, 舊列資料) ⇒ 條 8:依有值的 post 組自動建組 + 逐格對帳
         # 同分區依 seq 排,序號衝突順延(seq 是渲染層列序,10_SPEC 2-2 註:同分區 seq 在真庫已重複,存欄位等於把錯的鍵固化)
         ordered = sorted(rows, key=lambda t: (t[0], t[1].get('seq') or 0, t[1]['id']))
         for oz, x in ordered:
@@ -256,6 +258,7 @@ try:
             ins_count[nz] += 1
             n_rows += 1
             idmap[x['id']] = (rid, s, nz)
+            post_imp.append((rid, SEG, nz, x))
             cell_chk.append((rid, {c: vals[c] for c in vals if c in mip_cols}))
             if vals.get('actual_operators') is not None:
                 d.row_actual_set(conn, rid, e_own, vals['actual_operators'], '舊系統導入')
@@ -292,6 +295,12 @@ try:
             for ev, hcv in g['hc'].items():
                 if hcv is not None:
                     conn.execute("INSERT INTO model_ie_group_headcount(group_id, eolr, headcount, updated_by, updated_at) VALUES (?,?,?,?,datetime('now'))", (ngid, ev, hcv, 'migration')); n_hc += 1
+        # ★中樞 20261010_1620 條 8(C-1393):本段重匯會清掉該段舊的 post 長表值,所以必須在這裡把『有值的 post 組』重新建起來並逐格對帳——
+        #   不做的話 post 組在、值全沒了(畫面看起來空白,而來源有值)。只建有值的組、created_by='import';對帳不符 ⇒ PostImportMismatch ⇒ 整批回滾。
+        if SEG == 'cutting' and post_imp:
+            pr = d._import_post_groups(conn, mid, post_imp, '舊系統導入', imp[ch]['arts_kept'][0])
+            pr['model'] = nm
+            post_reports.append(pr)
     # ── 主檔補欄:季度/材料類(遷移範圍與帳號 二 類 A)──
     n_info = 0
     if a.masters and conn.execute("SELECT 1 FROM sqlite_master WHERE name='model_art_info'").fetchone():
@@ -335,6 +344,8 @@ REPORT.update({'rows_imported': n_rows, 'by_zone': dict(ins_count), 'expected_by
                'computed_cols_nonnull': computed, 'masters_info_rows': n_info,
                'unmapped_values_not_imported': {'%s|%s' % k: dict(v) for k, v in unmapped.items()},
                'spec_cols_no_old_field': {'%s|%s' % k: sum(v.values()) for k, v in blank_spec.items()},
+               'post_groups_by_model': post_reports,
+               'post_cells_source': sum(r['cells_source'] for r in post_reports), 'post_cells_visible': sum(r['cells_visible'] for r in post_reports),
                'models_with_rows': models_done, 'elapsed_s': round(time.time() - T0, 1)})
 fn = os.path.join(OUT, '匯入批次_%s_%s.json' % (SEG, a.tag or ('正式' if a.apply else '演練')))
 json.dump(REPORT, open(fn, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
