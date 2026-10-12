@@ -1045,9 +1045,58 @@ def get_ie_assignments(header_id=None, user_id=None):
     conn.close()
     return [dict(r) for r in rows]
 
+# ── 指派前置條件(規格書修正單_20261012_指派前置條件_無Model或ART不可指派;Jim 2026-10-12 15:10「manager 在指派時,若沒有 model+article,不可指派」)──
+#   Model 或 ART 任一為空 ⇒ 不可指派。★只擋「指派」這個動作;匯入不受影響(Model 匯空值 Jim 15:07 已允許)。
+#   ★不得為了「能指派」而自動補一個 Model 值(條 4 的後果不是缺陷)。
+#   三道門:① 畫面(列表頁/指派視窗/管理頁:不可選取、說明原因) ② 函式(本段,指名缺 Model 還是 ART) ③ API 回 422(app.py `_assign_json`)。
+ASSIGN_BLOCK_TEXT = {
+    'model': '不可指派:這一筆沒有 Model(Model 為空)。請先到 Model 管理補上 Model,再指派。',
+    'art': '不可指派:這個 Model 底下沒有 ART(ART 為空)。請先新增 ART,再指派。',
+}
+
+
+def _blank_model_key(k):
+    return (k or '').strip() in ('', '\u2014')
+
+
+def assign_block_for_header(conn, header_id):
+    """該 header 能不能指派。回 None(可以)或 'art' / 'model'(缺哪一項)。先看 ART、再看 Model。"""
+    rows = conn.execute('SELECT a.art, a.model_id, m.model_key FROM ob_articles a LEFT JOIN model m ON m.id=a.model_id WHERE a.header_id=?',
+                        (header_id,)).fetchall()
+    if not [r for r in rows if (r['art'] or '').strip()]:
+        return 'art'
+    if not [r for r in rows if r['model_id'] is not None and not _blank_model_key(r['model_key'])]:
+        return 'model'
+    return None
+
+
+def assign_block_for_model(conn, model_id):
+    m = conn.execute('SELECT id, model_key FROM model WHERE id=?', (model_id,)).fetchone()
+    if not m or _blank_model_key(m['model_key']):
+        return 'model'
+    n = conn.execute("SELECT COUNT(*) FROM ob_articles WHERE model_id=? AND TRIM(COALESCE(art,''))<>''", (model_id,)).fetchone()[0]
+    return None if n else 'art'
+
+
+def _assign_block_error(block, what=''):
+    return {'ok': False, 'code': 'ASSIGN_PRECONDITION', 'missing': block, 'error': ASSIGN_BLOCK_TEXT[block] + (('(%s)' % what) if what else '')}
+
+
+def assign_check_header(header_id):
+    conn = get_conn()
+    try:
+        b = assign_block_for_header(conn, header_id)
+        return {'ok': True, 'can_assign': b is None, 'missing': b, 'reason': ASSIGN_BLOCK_TEXT.get(b, '')}
+    finally:
+        conn.close()
+
+
 def set_ie_assignment(header_id, user_id):
     conn = get_conn()
     try:
+        _b = assign_block_for_header(conn, header_id)
+        if _b:
+            return _assign_block_error(_b, 'header #%s' % header_id)
         conn.execute(
             "INSERT OR IGNORE INTO ie_assignments (header_id, user_id, assigned_at) VALUES (?,?,datetime('now'))",
             (header_id, user_id)
@@ -2015,6 +2064,7 @@ def list_ie_records(header_ids=None):
             unmounted_arts = [x['art'] for x in art_rows if x['model_id'] is None]
             result.append({
                 'id':         r['id'],
+                'assign_block': assign_block_for_header(conn, r['id']),
                 'model_name': r['model_name'],
                 'eolr':       r['eolr'],
                 'season':     r['season'] or '',
@@ -2714,10 +2764,13 @@ def assign_model_to_user(model_id, user_id, user=''):
         if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():
             return {'ok': False, 'error': 'Model 不存在（model_id=%r）' % (model_id,)}
         hids = _model_header_ids(conn, model_id)
+        _b = assign_block_for_model(conn, model_id)
     finally:
         conn.close()
+    if _b:
+        return _assign_block_error(_b, 'model_id=%s' % model_id)
     if not hids:
-        return {'ok': False, 'error': '這個 Model 底下還沒有 ART —— 請先掛第一個 ART 再分派'}
+        return _assign_block_error('art', 'model_id=%s' % model_id)
     done, errs = [], []
     for hid in hids:
         r = set_ie_assignment(hid, user_id)
@@ -8292,7 +8345,9 @@ def list_ie_models(eolrs=(60, 120)):
     for m in models:
         blk = {'model_id': m['id'], 'model_key': m['model_key'],
                'shoe': m['display_name'] or '', 'arts': arts.get(m['id'], []),
-               'header_ids': hids.get(m['id'], []), 'rows': []}
+               'header_ids': hids.get(m['id'], []), 'rows': [],
+               # 指派前置條件:Model 為空 → 'model';Model 底下沒有 ART → 'art';可指派 → None(畫面據此顯示不可用與原因)
+               'assign_block': ('model' if _blank_model_key(m['model_key']) else (None if arts.get(m['id']) else 'art'))}
         # ★★C-637（9-3）：★60 與 120 都有 → 兩列；★只有一個 → ★一列；
         #   ★★一版都沒有（剛新建的 Model）→ ★仍然畫【一列】，★EOLR 欄 None（畫面「—」）、
         #     三欄空白 —— ★不畫 0 列，★否則 Model 從總表上整個消失（9-2 要它看得見）。
@@ -8333,7 +8388,7 @@ def list_ie_models(eolrs=(60, 120)):
                 ' WHERE a.model_id IS NULL '
                 ' ORDER BY h.model_name, h.id, a.art'):
             b = un.setdefault(r['hid'], {'header_id': r['hid'], 'shoe': r['shoe'] or '',
-                                         'eolr': r['eolr'], 'arts': []})
+                                         'eolr': r['eolr'], 'arts': [], 'assign_block': 'model'})
             b['arts'].append(r['art'])
     finally:
         conn.close()

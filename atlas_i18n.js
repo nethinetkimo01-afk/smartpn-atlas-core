@@ -734,6 +734,11 @@
     'ctx.newmodel': { zh: '在此鞋型新增 Model', en: 'Add a Model to this shoe type',
                       vi: 'Thêm Model cho kiểu giày này' },
     'ctx.assign':   { zh: '分派給編輯者', en: 'Assign to an editor', vi: 'Giao cho người nhập' },
+    // 指派前置條件(Jim 2026-10-12 15:10):Model 或 ART 為空 ⇒ 入口顯示不可用並說明原因,不得靜默不可點
+    'ctx.assign.no.model': { zh: '分派給編輯者(不可用:Model 為空)', en: 'Assign (unavailable: Model is empty)', vi: 'Giao (không dùng được: Model trống)' },
+    'ctx.assign.no.art':   { zh: '分派給編輯者(不可用:沒有 ART)', en: 'Assign (unavailable: no ART)', vi: 'Giao (không dùng được: chưa có ART)' },
+    'msg.assign.blocked.model': { zh: '不可指派:這一筆沒有 Model(Model 為空)。請先到 Model 管理補上 Model,再指派。', en: 'Cannot assign: this row has no Model (Model is empty). Add a Model in Model management first.', vi: 'Không thể giao: dòng này chưa có Model (Model trống). Hãy bổ sung Model trong phần Quản lý Model trước.' },
+    'msg.assign.blocked.art':   { zh: '不可指派:這個 Model 底下沒有 ART(ART 為空)。請先新增 ART,再指派。', en: 'Cannot assign: this Model has no ART (ART is empty). Add an ART first.', vi: 'Không thể giao: Model này chưa có ART (ART trống). Hãy thêm ART trước.' },
     'ctx.transfer': { zh: '批次移轉 ART', en: 'Bulk-transfer ARTs', vi: 'Chuyển hàng loạt ART' },
     'ctx.manage':   { zh: 'Model 管理', en: 'Manage Model', vi: 'Quản lý Model' },
     'ctx.lock':     { zh: '鎖定（設為 trusted source）', en: 'Lock (make it the trusted source)',

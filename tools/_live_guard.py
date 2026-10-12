@@ -62,6 +62,21 @@ def _free_port():
     return p
 
 
+def seed_test_accounts(db):
+    """複本裡補測試用帳號(只在複本;5140 本身不放任何測試帳號):admin/manager/editor/viewer,密碼 sim2026;editor 被指派全部 header。"""
+    seed = chr(10).join([
+        'import database as d',
+        'for u, n, r in (("admin", "管理員", "admin"), ("manager", "王經理", "manager"), ("editor", "陳員工", "data_entry"), ("viewer", "檢視", "read_only")):',
+        '    d.create_user(u, n, r, "sim2026")',
+        'c = d.get_conn()',
+        'uid = c.execute("select id from sys_users where username=?", ("editor",)).fetchone()[0]',
+        'for (h,) in c.execute("select id from ob_header").fetchall():',
+        '    c.execute("insert or ignore into ie_assignments(header_id,user_id) values(?,?)", (h, uid))',
+        'c.commit()',
+    ])
+    subprocess.run([sys.executable, '-c', seed], cwd=BACKEND, env=dict(os.environ, ATLAS_DB=db, SKIP_SCHEMA_GUARD='1', PYTHONIOENCODING='utf-8'), check=True, capture_output=True)
+
+
 def isolated_site(src_db=LIVE_DB):
     """複製 src_db(唯讀 backup)→ 臨時埠起服務 → 回網址;結束自動關服務、刪暫存。"""
     tmp = tempfile.mkdtemp(prefix='iso_site_')
@@ -72,6 +87,7 @@ def isolated_site(src_db=LIVE_DB):
     t.commit()
     t.close()
     s.close()
+    seed_test_accounts(db)
     port = _free_port()
     env = dict(os.environ, ATLAS_DB=db, ATLAS_PORT=str(port), SKIP_SCHEMA_GUARD='1', PYTHONIOENCODING='utf-8')
     p = subprocess.Popen([sys.executable, '-u', 'serve.py'], cwd=BACKEND, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -170,7 +170,11 @@ table.zt{width:max-content;min-width:100%}
 /* 欄寬（§三之三 F-026）：數值欄一律 72px、名稱欄彈性、機器名稱 140px */
 .zt th.num,.zt td.num{width:72px;min-width:72px;max-width:72px}
 .zt th.mcn,.zt td.mcn{width:140px;min-width:140px}
+/* ★★2026-10-12 欄寬不得隨表頭文字長度變動(表格對齊基準 + 欄名中越對照 v3 條 8 第 6 項「欄寬切換前後不變」;工單 20261012_上線前修正與129安裝 第三項):
+   原本 machine_type(所用工具/機器名稱)等欄只有行內 width(= COL_META.w),auto 版面讓表頭文字當下限 ⇒ 越文表頭較長,那欄變寬、
+   彈性欄(流程)被擠窄(實得:所用工具/機器名稱 100→148.4、流程 1257→1208.6)。未歸類的欄改成 width/min-width/max-width 三個都鎖(見表頭 th 的行內 style),表頭自己換行。 */
 .zt th.flex,.zt td.flex{min-width:150px}
+.zt thead tr.hdr2 th:not(.frz):not(.actcol){white-space:normal;overflow-wrap:anywhere}      /* 表頭文字可換行 ⇒ 欄寬由 width 定,不再由(中/越)表頭文字長度撐開 */
 .zt input.num-in{width:100%;text-align:right;font-family:Consolas,monospace;font-size:11px}
 /* ★★C-1114（規格 M1_IE\10_SPEC 47-9；條文 47-2 條 3 逐字第四句【0 顯示灰色 0】）：
    值為 0 的資料格★前景改灰。★灰值 `#555` **逐字照抄**同檔既有宣告
@@ -1328,6 +1332,12 @@ function frzCls(c, cols){
   }
   return '';
 }
+// ★2026-10-12 欄寬不得隨內容長度變動:未歸類的欄(機種/機台參數/材料…)表頭與資料格都鎖 width=min=max(= COL_META.w),
+//   資料格裡的 <select>(機種名中/越文長度不同)與輸入框不再把欄撐開。
+function colFixStyle(c, cols){
+  const m=COL_META[c]; if(!m || colCls(c) || frzCls(c,cols)) return '';
+  return ' style="width:'+m.w+'px;min-width:'+m.w+'px;max-width:'+m.w+'px;overflow:hidden"';
+}
 function colCls(c){
   if(NUM_COLS.includes(c)) return 'num';
   if(c==='machine') return 'mcn';
@@ -1536,7 +1546,7 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
       // ★2026-10-12(中樞 20261012_1045 條 1 最高優先;Jim 09:45『MP 加總只有一個公式,全部是加總所有的實際人數』+ ⑨第 6 條):禁止頂替——實際人數未填就是空格(placeholder『人工判斷』),不放理論人數、不標 data-auto。
       //   (取代 C-620『實際人數預設=理論人數』;未填的列不計入合計,改在合計旁標示『有 N 列未填實際人數』。)
       // ★★C-741:★`opts` 非 null ⇒ ★這一格是真的 `<select>`(★連打字都不可能)。
-      h+='<td class="'+colCls(c)+frzCls(c,cols)+'">'
+      h+='<td class="'+colCls(c)+frzCls(c,cols)+'"'+colFixStyle(c,cols)+'>'
          +(usePair? mtPairHtml(z, s, v, pairSeg, phEff, extra)
          : opts? srcSelect(cls, z, s, v, phEff, extra, opts, grp)
                : srcInput(cls, z, s, v, phEff, txt, extra, degraded))+_mb+below+'</td>';
@@ -1791,7 +1801,7 @@ function zoneTable(z){
      esc(AtlasI18n.t('col.seq'))+'</th>';
   cols.forEach(c=>{ const m=COL_META[c]; if(!m) return;
     const cc=colCls(c), frz=frzCls(c,cols);
-    h+='<th class="'+cc+frz+'"'+(cc?'':' style="width:'+m.w+'px"')+
+    h+='<th class="'+cc+frz+'"'+(cc?'':(frz?' style="width:'+m.w+'px"':' style="width:'+m.w+'px;min-width:'+m.w+'px;max-width:'+m.w+'px"'))+
        ' data-col="'+esc(c)+'">'+esc(colTitle(c))+'</th>'; });
   // ★M032：每組 post 三個表頭（標時／理論人數／實際人數）——欄數判準是 thead 的 th 數，
   //   欄數 ＝ `SEQ_COL_COUNT + cols.length + posts.length*POST_SUB.length`（就是 `total`）。

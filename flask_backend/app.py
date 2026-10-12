@@ -3101,6 +3101,13 @@ def models_page():
     """三層 CRUD（鞋名/Model/ART）維護畫面（SPEC_bianche_IE §1.4；中樞 2026-07-29 第一交付點）。"""
     return send_from_directory('..', 'models.html')
 
+def _assign_json(r):
+    """指派前置條件不成立(Model 或 ART 為空)→ 422,不得回 200(⑨系統基本功能 第 5 條;指派前置條件修正單 條 2)。"""
+    if isinstance(r, dict) and not r.get('ok') and r.get('code') == 'ASSIGN_PRECONDITION':
+        return jsonify(r), 422
+    return jsonify(r)
+
+
 def _dup_json(r):
     """唯一值重複(Model+ART+EOLR / model_key / ART 已在別的 Model)→ 409,不得回 200(⑨系統基本功能 第 5 條;唯一值重複修正單 v2 條 6)。"""
     if isinstance(r, dict) and not r.get('ok') and r.get('code') in db.UNIQUE_DUP_CODES:
@@ -3152,8 +3159,8 @@ def api_model_assign(model_id):
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
-    return jsonify(db.assign_model_to_user(model_id, d.get('user_id'),
-                                           user=u.get('username', '')))
+    return _assign_json(db.assign_model_to_user(model_id, d.get('user_id'),
+                                                user=u.get('username', '')))
 
 
 @app.route('/api/model/<int:model_id>/review/submit', methods=['POST'])
@@ -4074,7 +4081,14 @@ def ie_assign(header_id):
     err = _require_manager()
     if err: return err
     d = request.get_json(force=True) or {}
-    return jsonify(db.set_ie_assignment(header_id, d.get('user_id')))
+    return _assign_json(db.set_ie_assignment(header_id, d.get('user_id')))
+
+@app.route('/api/ie/<int:header_id>/assign_check', methods=['GET'])
+def ie_assign_check(header_id):
+    """畫面指派視窗用:這個 header 能不能指派;不能就回缺 Model 還是缺 ART 與原因(與指派 API 同一個判準)。"""
+    err = _require_manager()
+    if err: return err
+    return jsonify(db.assign_check_header(header_id))
 
 @app.route('/api/ie/<int:header_id>/unassign', methods=['POST'])
 def ie_unassign(header_id):

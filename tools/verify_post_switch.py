@@ -3,7 +3,7 @@
   S 模式(--base 真站,唯讀):抽樣檢查
      P1 沒設 post_op 也沒有 post 值的 Model(例 125):裁斷機沒有任何 post 組頭、沒有 post 欄;有「＋工序組」入口
      P2 有值的 Model(例 38):裁斷機只顯示回填的那幾組(有值才有組),工序名 = 內建名,值與回填前相同
-     P3 Model 3(原本就設了 6 組)不變
+     P3 組數最多的 Model(讀 model_post_op 實際組數,不寫死 Model id / 組數):畫面的組 = 庫裡 active 的組,順序一致
   T 模式(--temp,庫複本上的臨時服務,會寫複本):
      T1 在沒有任何組的 Model 按「＋工序組」加「測試組A」→ 只出現這一組(不會跟出預設六組)
      T2 在該組填標時、存檔、重載 → 值還在;分區小計含它
@@ -35,11 +35,17 @@ def pick(db):
         names = [r[0] for r in c.execute("select name_zh from model_post_op where model_id=? and segment='cutting' and zone='裁斷機' and active=1 order by seq", (m,))]
         if len(names) == 3 and m != 3:
             valued = (m, names); break
+    # P3 母體:model_post_op 實際組數最多的 Model(同數取 id 小者)——不寫死 Model id、不寫死組數
+    most = None
+    for m in cut:
+        names = [r[0] for r in c.execute("select name_zh from model_post_op where model_id=? and segment='cutting' and zone='裁斷機' and active=1 order by seq", (m,))]
+        if names and (most is None or len(names) > len(most[1])):
+            most = (m, names)
     c.close()
-    return empty, valued
+    return empty, valued, most
 
 
-EMPTY_M, VALUED = pick(SRC_DB)
+EMPTY_M, VALUED, MOST = pick(SRC_DB)
 
 
 def ck(name, ok, got=''):
@@ -79,8 +85,8 @@ def run_site(base, tmpdb=None):
                 ck('P1 Model %d(被指派):有「＋工序組」入口(沒有組也加得出第一組)' % EMPTY_M, vE and vE['add'] and ('可在此新增' in vE['info']), vE)
             vV = view(VALUED[0])
             ck('P2 Model %d(有值的組:%s):只顯示這幾組,沒有預設六組' % (VALUED[0], '/'.join(VALUED[1])), vV and sorted(vV['h1']) == sorted(VALUED[1]), vV)
-            v3 = view(3)
-            ck('P3 Model 3(原本設的 6 組)不變', v3 and v3['h1'] == ['印线/画线', '削皮', '贴补强', '涂边', '热压', '打磨'], v3)
+            v3 = view(MOST[0])
+            ck('P3 Model %d(庫裡 model_post_op 實際組數最多:%d 組)畫面的組 = 庫裡 active 的組,順序一致' % (MOST[0], len(MOST[1])), v3 and v3['h1'] == MOST[1], (v3, MOST))
         else:
             mid = EMPTY_M
             v = view(mid)
@@ -106,10 +112,14 @@ def run_site(base, tmpdb=None):
         b.close()
 
 
-if a.temp or not a.base:
+if a.temp:
     tmp = os.path.join(os.environ['TEMP'], '_post_sw'); shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
     db = os.path.join(tmp, 'x.db')
     s = sqlite3.connect('file:D:/smartpn-station/station.db?mode=ro', uri=True); t = sqlite3.connect(db); s.backup(t); t.commit()
+    t.commit(); t.close()
+    from _live_guard import seed_test_accounts      # 複本裡補測試帳號(5140 不放)
+    seed_test_accounts(db)
+    t = sqlite3.connect(db)
     uid = t.execute("select id from sys_users where username='editor'").fetchone()[0]
     for (h,) in t.execute("select distinct header_id from ob_articles where model_id=?", (EMPTY_M,)).fetchall():
         t.execute("insert or ignore into ie_assignments(header_id,user_id) values(?,?)", (h, uid))
@@ -129,9 +139,8 @@ if a.temp or not a.base:
         subprocess.run(['taskkill', '/PID', str(p.pid), '/F'], capture_output=True, creationflags=0x08000000)
         shutil.rmtree(tmp, ignore_errors=True)
 else:
-    from _live_guard import guard      # 沒給 --base 一律走上面的隔離複本(--temp);給了活的 5140 ⇒ 拒跑
-    guard(a.base, writes=True)
-    run_site(a.base)
+    from _live_guard import resolve_base      # 沒給 --base ⇒ 自動起隔離複本(P 模式);給了活的 5140 ⇒ 拒跑
+    run_site(resolve_base(a.base))
 print('=' * 50)
 print('post 切換驗收:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
 sys.exit(0 if all(RES) else 1)

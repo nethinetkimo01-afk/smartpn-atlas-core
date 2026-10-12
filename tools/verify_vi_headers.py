@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 V2 = r'D:\smartpn-datacenter\DC\1_規格\M1_IE\規格書修正單_20261010_欄名中越對照與語言切換範圍_v3.md'
 ap = argparse.ArgumentParser()
 ap.add_argument('--base', default=None)
-ap.add_argument('--models', default='3,125')
+ap.add_argument('--models', default='3,10,40,90')      # 不寫死某個鞋型:任何 96 個 Model 的匯入結果都有這幾個 id;頁面空白會明確紅(見下)
 ap.add_argument('--user', default='editor')
 ap.add_argument('--pw', default='sim2026')
 ap.add_argument('--out', default=r'D:\smartpn-datacenter\DC\5_產出\更新事故\真畫面_欄名越文與裁斷機欄序_20261010')
@@ -114,19 +114,23 @@ with sync_playwright() as pw:
     print('站:', health.get('commit'), health.get('started_at'), health.get('db_path'))
     res['health'] = health
     cutting_order = {}
-    for mid in [int(x) for x in a.models.split(',')]:
+    MODELS = [int(x) for x in a.models.split(',')]
+    for mid in MODELS:
         for sg in ('cutting', 'stitching', 'assembly', 'stf'):
             url = '%s/ie-edit?model_id=%d&eolr=120&segment=%s' % (a.base, mid, sg)
             pg.goto(url); pg.wait_for_timeout(5500)
             pg.evaluate("() => AtlasI18n.setLang('zh')"); pg.wait_for_timeout(800)
             z0 = pg.evaluate(JS)
+            if not z0['zones']:
+                ck('M%d/%s 頁面有分區表(Model 存在且載入成功)' % (mid, sg), False, '沒有任何分區:Model 不存在或頁面載入失敗')
+                continue
             pg.click('#lang-vi'); pg.wait_for_timeout(1500)
             z1 = pg.evaluate(JS)
-            if mid == 125 and sg == 'cutting':
+            if mid == MODELS[0] and sg == 'cutting':
                 pg.screenshot(path=os.path.join(a.out, 'vi_裁斷_model%d.png' % mid))
             pg.click('#lang-zh'); pg.wait_for_timeout(1500)
             z2 = pg.evaluate(JS)
-            if mid == 125 and sg == 'cutting':
+            if mid == MODELS[0] and sg == 'cutting':
                 pg.screenshot(path=os.path.join(a.out, 'zh_裁斷_model%d.png' % mid))
             tag = 'M%d/%s' % (mid, sg)
             ck(tag + ' 分區數', '切換前後分區數相同且 > 0', len(z0['zones']) == len(z1['zones']) == len(z2['zones']) and len(z0['zones']) > 0, (len(z0['zones']), len(z1['zones']), len(z2['zones'])))
@@ -181,13 +185,20 @@ with sync_playwright() as pw:
                 pass
             res['details'].append({'tag': tag, 'tabs_zh': z0['tabs'][:80], 'tabs_vi': z1['tabs'][:80], 'tt_zh': z0['tt'][:3], 'tt_vi': z1['tt'][:3], 'zones_zh': [z['zone'] for z in z0['zones']], 'zones_vi': [z['zone'] for z in z1['zones']]})
     # 步 4 補驗:裁斷機橫向捲動時,序號/材料/部件 三欄一起貼左不動、互不重疊(凍結區仍是連續的一段)
-    pg.goto('%s/ie-edit?model_id=125&eolr=120&segment=cutting' % a.base); pg.wait_for_timeout(5500)
+    # ★不寫死 Model id(原本寫死 125:清空重匯後沒有這個 Model,頁面是空的,橫捲不動,斷言誤紅):
+    #   在 --models 給的 Model 裡,挑裁斷頁籤第一個『橫向真的捲得動(scrollWidth − clientWidth > 700)』的;全都捲不動就明講原因
+    fr = None
+    for _m in [x.strip() for x in a.models.split(',') if x.strip()]:
+        pg.goto('%s/ie-edit?model_id=%s&eolr=120&segment=cutting' % (a.base, _m)); pg.wait_for_timeout(5500)
+        _sw = pg.evaluate("() => { const w = document.querySelector('.ztwrap'); return w ? [w.scrollWidth, w.clientWidth] : [0, 0]; }")
+        if _sw[0] - _sw[1] > 700:
+            break
     fr = pg.evaluate("""() => { const w = document.querySelector('.ztwrap'); const t = w.querySelector('table.zt');
       const th = () => Array.from(t.querySelectorAll('thead tr.hdr2 th')).slice(0, 3).map(x => { const r = x.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), x.innerText.trim()]; });
       const wl = Math.round(w.getBoundingClientRect().left); const a = th(); w.scrollLeft = 600; return {wl: wl, before: a, after: th(), sl: w.scrollLeft}; }""")
     pg.wait_for_timeout(300)
     bef, aft = fr['before'], fr['after']
-    ck('步 4 補驗 橫捲 600px 前後 序號/材料/部件 三欄位置不變(貼左凍結)', fr['sl'] > 200 and all(abs(x[0] - y[0]) <= 1.5 and abs(x[1] - y[1]) <= 1.5 for x, y in zip(bef, aft)), (bef, aft))      # ±1.5px:容器邊框 1px
+    ck('步 4 補驗 橫捲 600px 前後 序號/材料/部件 三欄位置不變(貼左凍結)', fr['sl'] > 200 and all(abs(x[0] - y[0]) <= 1.5 and abs(x[1] - y[1]) <= 1.5 for x, y in zip(bef, aft)), (bef, aft, 'scrollLeft=%s' % fr['sl'], 'Model=%s' % _m, 'scrollWidth/clientWidth=%s' % _sw))      # ±1.5px:容器邊框 1px
     ck('步 4 補驗 三欄互不重疊(序號.right ≤ 材料.left、材料.right ≤ 部件.left)', aft[0][1] <= aft[1][0] and aft[1][1] <= aft[2][0], aft)
     pg.screenshot(path=os.path.join(a.out, '橫捲後_凍結區_序號材料部件.png'))
     for sg in ('cutting', 'stitching', 'assembly', 'stf'):

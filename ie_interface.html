@@ -212,13 +212,14 @@ thead th:last-child{border-right:none}
     <h3 style="color:#1a2744;margin-bottom:6px;font-size:16px" id="assign-title">指派鞋型</h3>
     <div style="font-size:12px;color:#888;margin-bottom:14px" id="assign-model-name"></div>
     <div id="assign-list" style="max-height:200px;overflow-y:auto;border:1px solid #eee;border-radius:4px;padding:8px;margin-bottom:12px;font-size:13px"></div>
+    <div id="assign-blocked" style="display:none;background:#fdecea;color:#b3261e;border:1px solid #f1b0a8;border-radius:4px;padding:8px;margin-bottom:10px;font-size:13px"></div>
     <label style="font-size:12px;color:#666">新增指派（選擇帳號）</label>
     <select id="assign-user-sel" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;font-size:14px;margin-top:4px;margin-bottom:10px">
       <option value="">— 選擇資料建立帳號 —</option>
     </select>
     <div style="display:flex;justify-content:flex-end;gap:8px">
       <button onclick="closeAssignModal()" style="padding:7px 16px;border:1px solid #ccc;border-radius:4px;cursor:pointer;background:#fff">關閉</button>
-      <button onclick="submitAssign()" style="padding:7px 16px;background:#1a2744;color:#fff;border:none;border-radius:4px;cursor:pointer">指派</button>
+      <button id="assign-submit" onclick="submitAssign()" style="padding:7px 16px;background:#1a2744;color:#fff;border:none;border-radius:4px;cursor:pointer">指派</button>
     </div>
   </div>
 </div>
@@ -974,6 +975,14 @@ async function openAssignModal(headerId, modelName){
   const editors = (usersRes.users||[]).filter(u=>u.role==='data_entry'&&u.active&&!assignments.find(a=>a.user_id===u.id));
   sel.innerHTML = '<option value="">— 選擇資料建立帳號 —</option>' +
     editors.map(u=>`<option value="${u.id}">${esc(u.display_name)} (${esc(u.username)})</option>`).join('');
+  // 指派前置條件(Jim 2026-10-12 15:10):Model 或 ART 為空 ⇒ 不可選取/不可送出,並指名缺哪一項(後端同一條件回 422)
+  const chk = await fetch(`/api/ie/${headerId}/assign_check`).then(r=>r.json()).catch(()=>({}));
+  const blocked = chk && chk.ok && chk.can_assign === false;
+  document.getElementById('assign-user-sel').disabled = blocked;
+  document.getElementById('assign-submit').disabled = blocked;
+  const nb = document.getElementById('assign-blocked');
+  nb.style.display = blocked ? 'block' : 'none';
+  nb.textContent = blocked ? chk.reason : '';
   document.getElementById('modal-assign').style.display='flex';
 }
 function closeAssignModal(){ document.getElementById('modal-assign').style.display='none'; }

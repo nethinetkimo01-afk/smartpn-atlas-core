@@ -462,16 +462,22 @@ async function loadQaModels(q) {
   const list = document.getElementById('qa-list');
   list.innerHTML = models.slice(0,30).map(m=>`
     <label style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #f0f0f0;cursor:pointer">
-      <input type="checkbox" ${assignedIds.has(m.id)?'checked':''} onchange="toggleQaAssign(${m.id},this.checked)">
+      <input type="checkbox" ${assignedIds.has(m.id)?'checked':''} ${m.assign_block?'disabled':''} onchange="toggleQaAssign(${m.id},this.checked,this)">
       <span>${esc(m.model_name||m.art||'#'+m.id)}</span>
+      ${m.assign_block?`<span style="color:#b3261e;font-size:11px">不可指派:${m.assign_block==='model'?'Model 為空':'沒有 ART'}(請先到 Model 管理補上)</span>`:''}
       <span style="color:#999;font-size:11px">${esc(m.art||'')}</span>
     </label>`).join('');
   if (!models.length) list.innerHTML = '<div style="color:#bbb;text-align:center;padding:16px">無符合鞋型</div>';
 }
 
-async function toggleQaAssign(headerId, checked) {
+async function toggleQaAssign(headerId, checked, el) {
   const url = checked ? `/api/ie/${headerId}/assign` : `/api/ie/${headerId}/unassign`;
-  await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({user_id:_qaUserId})});
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({user_id:_qaUserId})});
+  const j = await r.json().catch(()=>({}));
+  if (!r.ok || j.ok === false) {          // 指派被擋(422:Model 或 ART 為空)等失敗:不靜默,還原勾選並顯示原因
+    if (el) el.checked = !checked;
+    showMsg('err', j.error || ('操作失敗 HTTP ' + r.status));
+  }
 }
 
 async function quickUnassign(uid, uname, headerId, modelName) {

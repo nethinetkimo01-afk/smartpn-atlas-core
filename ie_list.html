@@ -110,6 +110,7 @@ tr.mrow.mine td.mk{color:#1f7a4d}
 #ctx div:hover{background:#eef2fa}
 #ctx div.sep{border-top:1px solid #e2e8f3;padding:0;margin:3px 0;cursor:default}
 #ctx div.danger{color:#b3261e}
+#ctx div.disabled{color:#8a8f99;cursor:not-allowed;background:#f6f7f9}
 .msg{margin:8px 16px;padding:6px 10px;border-radius:4px;font-size:12px;display:none}
 .msg.ok{display:block;background:#e8f6ec;color:#1f7a4d}
 .msg.err{display:block;background:#fdecea;color:#b3261e}
@@ -391,6 +392,7 @@ function render(){
          ' data-locked="'+(r.locked?'1':'0')+'"'+
          ' data-open-eolr="'+openE+'" data-has-eolr="'+hasE.join(',')+'"'+
          ' data-mine="'+(mine?'1':'0')+'"'+
+         ' data-assign-block="'+esc(b.assign_block||'')+'"'+
          ' data-hids="'+esc((r.header_ids||[]).join(','))+'"'+
          (mine?'':' data-readonly="1" title="'+T('list.tip.readonly')+'"')+'>';
       if(i===0){
@@ -587,7 +589,11 @@ function openCtx(ev,tr){
   }
   if(CAN_MANAGE()){
     body+=item('ctx-newmodel',AtlasI18n.t('ctx.newmodel'),"ctxNewModel('"+shoeName.replace(/'/g,"\\'")+"')");
-    if(mid) body+=item('ctx-assign',AtlasI18n.t('ctx.assign'),'ctxAssign('+mid+')');
+    // 指派前置條件:Model 或 ART 為空 ⇒ 入口顯示不可用並說明原因(點了也只說原因,不靜默);後端同一條件回 422
+    const AB=tr.dataset.assignBlock||'';
+    if(mid) body+= AB
+      ? item('ctx-assign',AtlasI18n.t('ctx.assign.no.'+AB),"msg(AtlasI18n.t('msg.assign.blocked."+AB+"'),false)",'disabled')
+      : item('ctx-assign',AtlasI18n.t('ctx.assign'),'ctxAssign('+mid+')');
     if(mid) body+=item('ctx-transfer',AtlasI18n.t('ctx.transfer'),'ctxTransfer('+mid+')');
     if(mid) body+=item('ctx-manage',AtlasI18n.t('ctx.manage'),'ctxManage('+mid+')');
     // ★R11：鎖定／解鎖是 manager 專屬（editor 能自鎖自解＝審核形同虛設，後端 403 已擋，
@@ -686,6 +692,7 @@ async function ctxUnlock(mid){
 //   這裡只是把它接到畫面上 —— **不重造、不改寫入端點權限**。
 async function ctxAssign(mid){
   if(!mid){ msg(AtlasI18n.t('msg.nomodel',{act:AtlasI18n.t('act.assign')}),false); return; }
+  { const bk=(BLOCKS||[]).find(x=>String(x.model_id)===String(mid)); if(bk && bk.assign_block){ msg(AtlasI18n.t('msg.assign.blocked.'+bk.assign_block),false); return; } }
   try{
     const us=await api('/api/users');
     const eds=(us.users||[]).filter(u=>u.role==='data_entry'&&u.active!==0);
