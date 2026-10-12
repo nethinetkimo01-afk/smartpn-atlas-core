@@ -314,11 +314,9 @@
     'st.imported':   { zh: '已從「{src}」匯入 {n} 筆：{a} → {b} 筆（新的序號 {f}…{l}）',
                        en: 'Imported {n} rows from "{src}": {a} → {b} rows (new nos. {f}…{l})',
                        vi: 'Đã nhập {n} dòng từ "{src}": {a} → {b} dòng (STT mới {f}…{l})' },
-    'st.imppost':    { zh: '另有 {n} 格工序欄的值沒有對應的欄可放（來源有、這個鞋型沒有）——那幾格沒有匯入',
-                       en: '{n} post-process cells had no matching column here (source has it, this '
-                           + 'shoe does not) — those cells were not imported',
-                       vi: 'Có {n} ô công đoạn sau không có cột tương ứng ở đây — '
-                           + 'những ô đó không được nhập' },
+    'st.imppost':    { zh: '有 {n} 格未匯入:目標 Model 沒有對應的工序組\n缺的組:{g}\n要匯入請先在目標 Model 建立這些工序組,再重匯',
+                       en: '{n} cells were not imported: the target Model has no matching process group\nMissing groups: {g}\nTo import them, first create these process groups in the target Model, then import again',
+                       vi: 'Có {n} ô chưa được nhập: Model đích chưa có nhóm công đoạn tương ứng\nNhóm còn thiếu: {g}\nĐể nhập, hãy tạo các nhóm công đoạn này trong Model đích trước, rồi nhập lại' },
 
     /* —— ★C-123（2026-08-16，B1／G-5）改合計人數 —— */
     /*    規格第六部逐字：「★直接點合併列的『合計人數』格改（黃底手填）」＋「不另開對話框」。

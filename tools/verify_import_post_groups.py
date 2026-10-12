@@ -180,19 +180,34 @@ with open(os.path.join(OUT, '逐格對帳_%s.csv' % tag), 'w', encoding='utf-8-s
 if a.zone and not a.red:
     print('\n-- import_model_ie_zone 實測(不假設) --')
     # 來源 Model = 第一個有 裁斷機 post 值的 Model;目標 = 新的空 Model(先掛一個無 post 值的 ART 讓它有版本)
-    src_mid = c.execute("select distinct o.model_id from model_post_op o where o.zone='裁斷機' and o.created_by='import' order by 1 limit 1").fetchone()
-    src_mid = src_mid[0] if src_mid else None
+    # 來源 = 第一個『畫面上裁斷機真的有 post 值』的導入 Model(各 ART 的 EOLR 不一定是 60,逐個以它自己的 EOLR 量)
+    src_mid, EO, sh0, zs, src_cells = None, 60, None, {}, 0
+    for i_, A_ in enumerate(arts, 1):
+        m_ = c.execute("select id from model where model_key=?", ('IMP-%02d' % i_,)).fetchone()
+        if not m_:
+            continue
+        e_ = int(A_['eolr'] or 60)
+        sh_ = db.get_model_ie_sheet(m_[0], e_, 'cutting')
+        z_ = next((z for z in sh_['zones'] if z['zone'] == '裁斷機'), {})
+        n_ = sum(1 for r in z_.get('rows', []) for p in z_.get('post_fields', []) if r.get(p['key'] + '_std') not in (None, ''))
+        if n_ > 0:
+            src_mid, EO, sh0, zs, src_cells = m_[0], e_, sh_, z_, n_
+            break
     tgt = db.create_model('IMP-TGT', 'IMP', 'mgr')['model_id']
-    sh0 = db.get_model_ie_sheet(src_mid, 60, 'cutting')
-    zs = next((z for z in sh0['zones'] if z['zone'] == '裁斷機'), {})
-    src_cells = sum(1 for r in zs.get('rows', []) for p in zs.get('post_fields', []) if r.get(p['key'] + '_std') not in (None, ''))
-    res = db.import_model_ie_zone(tgt, 60, 'cutting', '裁斷機', src_mid, user='mgr')
+    res = db.import_model_ie_zone(tgt, EO, 'cutting', '裁斷機', src_mid, user='mgr')
     print('import_model_ie_zone 回傳:', {k: res.get(k) for k in ('ok', 'inserted', 'post_unmatched', 'error')})
-    sh1 = db.get_model_ie_sheet(tgt, 60, 'cutting')
+    sh1 = db.get_model_ie_sheet(tgt, EO, 'cutting')
     zt = next((z for z in sh1['zones'] if z['zone'] == '裁斷機'), {})
     tgt_cells = sum(1 for r in zt.get('rows', []) for p in zt.get('post_fields', []) if r.get(p['key'] + '_std') not in (None, ''))
     print('來源 Model 畫面可見 post 格 %d;匯入後目標 Model 畫面可見 post 格 %d;目標 post 組數 %d;post_unmatched=%s' % (src_cells, tgt_cells, len(zt.get('post_fields') or []), res.get('post_unmatched')))
-    json.dump({'src_cells': src_cells, 'tgt_cells': tgt_cells, 'post_unmatched': res.get('post_unmatched'), 'tgt_groups': len(zt.get('post_fields') or [])},
+    # 中樞 20261012 條 1:S8-3 不自動建組 + 不得靜默:回傳要指名缺的組、數量對得上
+    src_names = sorted({(p.get('name') or p.get('label') or '') for p in zs.get('post_fields', [])})
+    miss = res.get('post_missing_groups') or []
+    ck('分區匯入:目標沒有對應組時不自動建組(目標 post 組數仍 0)', len(zt.get('post_fields') or []) == 0, len(zt.get('post_fields') or []))
+    ck('分區匯入:post_unmatched 等於來源可見格數(%d),且回傳逐一列出缺的組(%d 個)' % (src_cells, len(miss)),
+       res.get('post_unmatched') == src_cells and src_cells > 0 and len(miss) > 0 and all(m for m in miss), (res.get('post_unmatched'), miss))
+    ck('分區匯入:缺的組名全是來源有的組名', all(m in src_names for m in miss), (miss, src_names))
+    json.dump({'src_cells': src_cells, 'tgt_cells': tgt_cells, 'post_missing_groups': miss, 'post_unmatched': res.get('post_unmatched'), 'tgt_groups': len(zt.get('post_fields') or [])},
               open(os.path.join(OUT, 'import_model_ie_zone_實測.json'), 'w', encoding='utf-8'), ensure_ascii=False)
 
 c.close()

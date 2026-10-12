@@ -7343,6 +7343,7 @@ def import_model_ie_zone(model_id, eolr, segment, zone, source_model_id, user=''
         pv_map = post_values_for_rows(src_ids, conn)
         pact_map = post_actual_map(conn, src_ids, e0)
         post_unmatched = 0
+        post_missing = []      # C-1397(中樞 20261012 條 1):缺的組名逐一列出(不得只報數字)
         ph = ','.join('?' * (len(cols) + 6))
         for i, r in enumerate(src_rows):
             new_seq = maxseq + i + 1
@@ -7360,6 +7361,9 @@ def import_model_ie_zone(model_id, eolr, segment, zone, source_model_id, user=''
                 tid = tgt_ops.get(src_ops.get(pid, '\x00'))
                 if not tid:
                     post_unmatched += 1
+                    _nm = src_ops.get(pid) or '(未命名)'
+                    if _nm not in post_missing:
+                        post_missing.append(_nm)
                     continue
                 conn.execute(
                     'INSERT INTO model_ie_post_value(row_id,post_op_id,std,act,'
@@ -7379,7 +7383,7 @@ def import_model_ie_zone(model_id, eolr, segment, zone, source_model_id, user=''
                 'first_seq': maxseq + 1, 'last_seq': maxseq + len(src_rows),
                 'source_model_id': src_mid, 'source_stage_id': src_sid,
                 'stage_id': sid, 'segment': seg, 'zone': z, 'eolr': e0,
-                'post_unmatched': post_unmatched}
+                'post_unmatched': post_unmatched, 'post_missing_groups': post_missing}
     except Exception as ex:
         # ★S8-5:★匯入是【一個交易】—— ★任一筆失敗全回滾(★不得只插一半)。
         try:

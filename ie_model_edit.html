@@ -399,7 +399,7 @@ function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;'
 // ★C-975(規格 10_SPEC 5-9-13-10 #4 / 5-9-13-11 二 ①):第 7 類是【登記制】——
 //   第三個參數 c7 只在【那一句本身有規格節次撐著】時才帶;★沒帶就把兩個屬性拿掉,
 //   ★不得讓 #msg 變成一整格的免死金牌(★那正是 5-9-13-3 逐字堵掉的洞)。
-function msg(t,ok,c7){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err');
+function msg(t,ok,c7){const m=$('msg');m.style.whiteSpace='pre-line';m.textContent=t;m.className='msg '+(ok?'ok':'err');
   if(c7){m.setAttribute('data-c6','7');m.setAttribute('data-c7',c7);}
   else{m.removeAttribute('data-c6');m.removeAttribute('data-c7');}}
 async function api(p,o){
@@ -2546,8 +2546,11 @@ async function doImport(z, pick){
     let t = AtlasI18n.t('st.imported',{src:pick.name, n:r.inserted, a:r.before,
                                        b:r.after, f:r.first_seq, l:r.last_seq});
     // ★對不到的 post 欄★說出來 —— ★靜默丟掉是最壞的形狀(值不見了而畫面正常)。
-    if(r.post_unmatched) t += '　' + AtlasI18n.t('st.imppost',{n:r.post_unmatched});
-    msg(t, true);
+    // 中樞 20261012 條 1:有 N 格未匯入 + 缺的組逐一列名 + 怎麼補;不自動建組、不靜默。
+    if(r.post_unmatched){
+      t += '\n' + AtlasI18n.t('st.imppost',{n:r.post_unmatched, g:(r.post_missing_groups||[]).join('、')});
+      msg(t, false);
+    } else msg(t, true);
   }catch(e){ msg(errText(e), false); }
 }
 
