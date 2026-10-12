@@ -7,7 +7,8 @@
   範圍:ie_list.json 的 121 筆 header(★102 筆清單外的不匯);排除設定檔指定名稱的 Model 全部(Jim 10:10 裁定跳過的那個鞋型)。
   轉換:鞋型名去掉「Target Output…」尾巴;去尾後同名 → 一個鞋型一個同名 Model;ART 全掛上去。
         同一個 ART 出現在 2 個以上【鞋型】⇒ 在每個 Model 底下都不建立(Jim 11:54 裁定);只在同一鞋型的 60/120 兩個 header 都有 ⇒ 正常。
-  工序:★共用一份(本尊列,CANON_EOLR)。同鞋型有多個 header 時取【工序列數最多】的那一個當本尊(同數取 EOLR 大者、再取編號小者),
+  工序:★共用一份(本尊列)。同鞋型有多個 header 時:先取 EOLR=120(只有 60 取 60),同 EOLR 內【先到先留 = header id 升冪第一個】當本尊
+        (規格書修正單_20261012_唯一值重複…_v2 條 1~3;Jim 2026-10-12 14:01/14:03 選甲;★不挑列數最多),
         走新系統自己的橋 materialize_model_ie_from_art;沒被選中的 header 的工序列只留在舊結構表 ie_process(原樣保存,不進 Model 本體,報告逐一列出)。
         合併組與人數、實際人數:分 EOLR 各存一份(本尊 header 的兩個 EOLR 視圖)。
   舊結構表(ob_header / ob_articles / ie_process):照 129 現場的形狀留一份(header 編號 = 100000 + 舊編號,可回溯);
@@ -88,6 +89,25 @@ for h, v in kept.items():
     else:
         imp[h] = v
 REPORT['skipped_headers_all_arts_excluded'] = sorted(skipped_headers)
+# ★唯一值(Model + ART + EOLR)重複 → 先到先留、後到不匯(v2 條 1;Jim 2026-10-12 13:56)。先到 = header id 升冪(條 2)。
+#   不合併、不覆蓋;ART 全被擋光的 header 整個不匯。逐筆記進報告(哪個 ART、保留哪個 header、不匯哪個)。
+_seen, uq_dup_arts = {}, []
+for h in sorted(imp):
+    v = imp[h]
+    _kept = []
+    for x in v['arts_kept']:
+        k_ = (v['name'], x.strip().upper(), v['eolr'])
+        if k_ in _seen:
+            uq_dup_arts.append({'model': v['name'], 'art': x, 'eolr': v['eolr'], 'kept_header': _seen[k_], 'skipped_header': h})
+        else:
+            _seen[k_] = h
+            _kept.append(x)
+    v['arts_kept'] = _kept
+dup_headers_skipped = [h for h in sorted(imp) if not imp[h]['arts_kept']]
+for h in dup_headers_skipped:
+    del imp[h]
+REPORT['unique_dup_arts'] = uq_dup_arts
+REPORT['unique_dup_headers_skipped_whole'] = dup_headers_skipped
 by_name = collections.defaultdict(list)
 for h, v in sorted(imp.items()):
     by_name[v['name']].append(h)
@@ -187,12 +207,17 @@ try:
     REPORT['legacy_process_rows'] = n_leg
     # 2.5 每個鞋型選本尊 header,走新系統的橋導成 Model 工序本體;再補實際人數(第二個 EOLR 視圖)與合併組
     plan, n_model_rows, n_grp, n_hc, n_act2, dropped = [], 0, 0, 0, 0, []
+    uq_groups = []
     for nm, hs in by_name.items():
         mid = model_id[nm]
         # ★規格 20261009_60_120取版與標時處置 二:一律取 120 那一版當本尊(Jim 16:14),不取列數最多的、不合併兩邊;
-        #   只有 60 沒有 120 ⇒ 用 60。同一個 EOLR 內有好幾個 header(舊系統重複建過)⇒ 取工序列數最多的、再取編號小的。
-        cand = sorted(hs, key=lambda h: (0 if imp[h]['eolr'] == 120 else 1, -len(leg_rows[h]), h))
+        #   只有 60 沒有 120 ⇒ 用 60。同一個 EOLR 內有好幾個 header(舊系統重複建過)⇒ 先到先留:header id 升冪第一個(v2 條 2;不挑列數最多)。
+        cand = sorted(hs, key=lambda h: (0 if imp[h]['eolr'] == 120 else 1, h))
         ch = cand[0]
+        for o in cand[1:]:
+            if imp[o]['eolr'] == imp[ch]['eolr']:
+                uq_groups.append({'model': nm, 'kept_header': ch, 'kept_rows': len(leg_rows[ch]), 'skipped_header': o, 'skipped_rows': len(leg_rows[o]),
+                                  'eolr': imp[ch]['eolr']})
         for o in cand[1:]:
             if leg_rows[o]:
                 dropped.append({'model': nm, 'header': o, 'eolr': imp[o]['eolr'], 'rows': len(leg_rows[o]), 'kept_header': ch,
@@ -319,7 +344,7 @@ try:
     REPORT['yinghui_blank_cells_total'] = sum(yh_blank.values())
     REPORT['yinghui_blank_cells_in_model_body'] = sum(v for h, v in yh_blank.items() if h in {p_['chosen'] for p_ in plan})
     REPORT.update({'model_process_rows': n_model_rows, 'groups': n_grp, 'group_headcounts': n_hc, 'actual_other_eolr': n_act2,
-                   'dropped_row_sets': dropped, 'plan': plan})
+                   'dropped_row_sets': dropped, 'plan': plan, 'unique_dup_groups': uq_groups})
     # 2.6 結構自檢(任一不過 ⇒ 例外 ⇒ 整批回滾)
     bad = conn.execute("SELECT art, COUNT(DISTINCT model_id) n FROM ob_articles WHERE model_id IS NOT NULL GROUP BY UPPER(TRIM(art)) HAVING n>1").fetchall()
     assert not bad, ('有 ART 掛兩個 Model', [tuple(b) for b in bad][:5])

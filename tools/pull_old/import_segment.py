@@ -62,7 +62,11 @@ csv_rows = list(csv.DictReader(io.open(SPEC_CSV, encoding='utf-8-sig')))
 by_csv = collections.defaultdict(list)
 for r in csv_rows:
     by_csv[(r['segment'], r['分區'])].append((''.join(r['欄位名'].split()), r['性質']))
+_OVERLAY = {(sg_, nz_) for sg_, nz_, _c in getattr(d._XLS, 'EXTRA_ZONES', ())}      # 修正單覆蓋層(品包):xlsx 本來就沒有(v2 條 2-4:不是規格缺),csv 也不該有
 for k, cols in X.items():
+    if k in _OVERLAY:
+        assert k not in by_csv, ('覆蓋層分區不該出現在 10_SPEC_欄位.csv', k)
+        continue
     got = [(''.join(n.split()), nat) for n, key, nat, f in cols]
     assert by_csv[k] == got, ('10_SPEC_欄位.csv 與程式讀到的 Excel 不一致,停', k)
 ALIAS = {tuple(k): v for k, v in getattr(d, 'ZONE_ALIAS', {}).items()}
@@ -135,7 +139,7 @@ for h in sorted(imp):
     by_name[imp[h]['name']].append(h)
 chosen = {}
 for nm, hs in by_name.items():
-    cand = sorted(hs, key=lambda h: (0 if imp[h]['eolr'] == 120 else 1, -total_rows(h), h))
+    cand = sorted(hs, key=lambda h: (0 if imp[h]['eolr'] == 120 else 1, h))      # v2 條 2:120 優先,同 EOLR 先到先留 = header id 升冪(不挑列數最多)
     chosen[nm] = cand[0]
 
 conn = d.get_conn()

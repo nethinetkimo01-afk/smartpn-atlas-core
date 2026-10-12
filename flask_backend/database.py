@@ -1722,9 +1722,18 @@ def update_ie_header_eolr(header_id, eolr):
     if int(eolr) not in (60, 120):
         return {'ok': False, 'error': 'eolr must be 60 or 120'}
     conn = get_conn()
-    conn.execute("UPDATE ob_header SET eolr=?, updated_at=datetime('now') WHERE id=?", (int(eolr), header_id))
-    conn.commit()
-    conn.close()
+    try:
+        for r in conn.execute('SELECT art, model_id FROM ob_articles WHERE header_id=? AND model_id IS NOT NULL', (header_id,)).fetchall():
+            ex = _unique_find(conn, r['model_id'], r['art'], int(eolr), exclude=[(r['art'], header_id)])
+            if ex:                                      # 防呆:改 EOLR 會讓同 Model 同 ART 出現兩筆同 EOLR → 擋,指名哪一筆
+                return _unique_dup_error(r['art'], ex)
+        conn.execute("UPDATE ob_header SET eolr=?, updated_at=datetime('now') WHERE id=?", (int(eolr), header_id))
+        conn.commit()
+    except sqlite3.IntegrityError as e:
+        conn.rollback()
+        return {'ok': False, 'code': 'UNIQUE_DUP', 'error': '此 Model + ART + EOLR 已存在(資料庫兜底擋下):%s' % e}
+    finally:
+        conn.close()
     return {'ok': True}
 
 def update_ie_header_material(header_id, material):
@@ -2591,6 +2600,54 @@ def _art_in_other_model_error(art, other):
             'error': 'ART「%s」已經掛在 Model「%s」底下;同一個 ART 不能掛在兩個 Model。要換請先從那個 Model 搬移,不要重複新增。' % (art, nm)}
 
 
+# ── ★防呆:Model + ART + EOLR 唯一值不得建出第二筆(規格書修正單_20261012_唯一值重複…_v2 條 6;Jim 2026-10-12 13:56「未來要做防呆」)──
+#   三道門:① 各寫入路徑先查,指名【已存在於哪一筆】(畫面顯示這句話) ② API 把這類擋下回 409(app.py `_dup_json`)
+#   ③ 資料庫觸發器 M059 兜底(任何繞過 ①② 的直接寫入也會被 ABORT)。
+UNIQUE_DUP_CODES = ('UNIQUE_DUP', 'ART_DUP_IN_MODEL', 'ART_IN_OTHER_MODEL', 'MODEL_KEY_DUP')
+
+
+def _unique_find(conn, model_id, art, eolr=None, exclude=()):
+    """找【已存在】的 Model+ART(+EOLR)那一筆;eolr=None → 不限 EOLR。exclude=[(art, header_id)] 不算。
+    回 {model_id, model_key, display_name, art, header_id, eolr} 或 None。"""
+    if model_id is None:
+        return None
+    q = ("SELECT a.art, a.header_id, h.eolr, m.id AS mid, m.model_key, m.display_name FROM ob_articles a "
+         "JOIN ob_header h ON h.id=a.header_id JOIN model m ON m.id=a.model_id "
+         "WHERE a.model_id=? AND UPPER(TRIM(a.art))=UPPER(TRIM(?))")
+    args = [model_id, art]
+    if eolr is not None:
+        q += ' AND h.eolr=?'
+        args.append(int(eolr))
+    q += ' ORDER BY a.header_id'
+    ex = {(str(x[0]).strip().upper(), x[1]) for x in exclude}
+    for r in conn.execute(q, args).fetchall():
+        if (str(r['art']).strip().upper(), r['header_id']) in ex:
+            continue
+        return {'model_id': r['mid'], 'model_key': r['model_key'], 'display_name': r['display_name'],
+                'art': r['art'], 'header_id': r['header_id'], 'eolr': r['eolr']}
+    return None
+
+
+def _unique_dup_error(art, ex, code='UNIQUE_DUP'):
+    """★指名已存在於哪一筆(Model / ART / EOLR / header),不得只說失敗。"""
+    nm = ex.get('display_name') or ''
+    where = 'Model「%s」%s' % (ex['model_key'], ('(鞋型 %s)' % nm) if nm else '')
+    head = ('此 Model + ART + EOLR 已存在(這個 Model 底下已經有 ART「%s」)' % art if code == 'UNIQUE_DUP' else '這個 Model 底下已經有 ART「%s」' % art)
+    return {'ok': False, 'code': code, 'existing': ex,
+            'error': '%s:%s、ART「%s」、EOLR %s(header #%s)。同一組唯一值不能建兩次。' % (
+                head, where, ex['art'], ex['eolr'], ex['header_id'])}
+
+
+def _model_key_dup_error(conn, key):
+    r = conn.execute('SELECT id, display_name FROM model WHERE model_key=?', (key,)).fetchone()
+    nm = (r['display_name'] if r else '') or ''
+    return {'ok': False, 'code': 'MODEL_KEY_DUP', 'existing_id': r['id'] if r else None,
+            'existing': {'model_id': r['id'] if r else None, 'model_key': key, 'display_name': nm},
+            'error': 'model_key 已存在:Model「%s」%s(model_id=%s)。同一個 Model 編號不能建兩次。' % (
+                key, ('(鞋型 %s)' % nm) if nm else '', r['id'] if r else '?')}
+
+
+
 def add_art_to_model(model_id, art, eolr=None, user=''):
     """把一個 ART 掛到某個 Model 底下（**不依賴既有 ob_header**）。
 
@@ -2610,12 +2667,14 @@ def add_art_to_model(model_id, art, eolr=None, user=''):
         #   呼叫端有指定就尊重指定（人的判斷優先），推不出來才退回 60。
         eolr_used = int(eolr) if eolr else (_infer_art_eolr(conn, a) or 60)
         hid, created = _ensure_model_header(conn, model_id, eolr_used)
-        dup = conn.execute(
-            'SELECT 1 FROM ob_articles WHERE UPPER(TRIM(art))=UPPER(TRIM(?)) AND model_id=?',
-            (a, model_id)).fetchone()
-        if dup:
+        ex = _unique_find(conn, model_id, a, eolr_used)              # 防呆:Model+ART+EOLR 已存在 → 擋,指名哪一筆
+        if ex:
             conn.rollback()
-            return {'ok': False, 'error': '這個 Model 底下已經有 ART「%s」' % a}
+            return _unique_dup_error(a, ex)
+        ex = _unique_find(conn, model_id, a)                          # 既有規則:同 Model 同 ART 不限 EOLR 也擋(同樣指名)
+        if ex:
+            conn.rollback()
+            return _unique_dup_error(a, ex, code='ART_DUP_IN_MODEL')
         other = _art_other_model(conn, a, model_id)
         if other:
             conn.rollback()
@@ -3142,8 +3201,8 @@ def create_model(model_key, display_name='', user='', cutting_mp=None, stitching
         return {'ok': True, 'model_id': cur.lastrowid, 'model_key': key,
                 'cutting_mp': c_mp, 'stitching_mp': s_mp, 'assembly_mp': a_mp, 'stock_mp': k_mp}
     except sqlite3.IntegrityError:
-        row = conn.execute("SELECT id FROM model WHERE model_key=?", (key,)).fetchone()
-        return {'ok': False, 'error': 'model_key 已存在', 'existing_id': row['id'] if row else None}
+        conn.rollback()
+        return _model_key_dup_error(conn, key)
     except Exception as e:
         conn.rollback(); return {'ok': False, 'error': str(e)}
     finally:
@@ -8570,8 +8629,8 @@ def transfer_arts(items, to_model_id=None, new_model=None, user=''):
                 ).lastrowid
                 created = {'model_id': target, 'model_key': key}
             except sqlite3.IntegrityError:
-                r = conn.execute("SELECT id FROM model WHERE model_key=?", (key,)).fetchone()
-                target = r['id'] if r else None
+                conn.rollback()
+                return _model_key_dup_error(conn, key)        # 防呆:建 Model 撞名 → 擋,不再默默改用既有的那個
         if target is not None:
             if not conn.execute("SELECT 1 FROM model WHERE id=?", (target,)).fetchone():
                 return {'ok': False, 'error': f'目標 model_id {target} 不存在'}
@@ -8593,6 +8652,12 @@ def transfer_arts(items, to_model_id=None, new_model=None, user=''):
             frm = cur_row['model_id']
             if frm == target:
                 continue  # 無變動
+            if target is not None:                       # 防呆:搬過去會讓目標 Model 出現第二筆 Model+ART+EOLR → 擋,指名已存在的那筆
+                _eo = conn.execute('SELECT eolr FROM ob_header WHERE id=?', (hid,)).fetchone()
+                _dx = _unique_find(conn, target, art, _eo['eolr'] if _eo else None)
+                if _dx:
+                    conn.rollback()
+                    return _unique_dup_error(art, _dx)
             conn.execute("UPDATE ob_articles SET model_id=? WHERE art=? AND header_id=?", (target, art, hid))
             action = 'assign' if frm is None and target is not None else ('unassign' if target is None else 'transfer')
             conn.execute(
@@ -8637,7 +8702,9 @@ def update_model(model_id, model_key=None, display_name=None, user=''):
         if new_key != row['model_key']:
             dup = conn.execute("SELECT id FROM model WHERE model_key=? AND id!=?", (new_key, model_id)).fetchone()
             if dup:
-                return {'ok': False, 'error': f'model_key「{new_key}」已存在（不可撞名）'}
+                _r = _model_key_dup_error(conn, new_key)
+                _r['error'] = f'model_key「{new_key}」已存在（不可撞名）:' + _r['error'].split(':', 1)[1]
+                return _r
         conn.execute("UPDATE model SET model_key=?, display_name=?, updated_at=datetime('now') WHERE id=?",
                      (new_key, new_disp, model_id))
         conn.execute("INSERT INTO model_transfer_log (art, header_id, from_model, to_model, action, changed_by) "
@@ -8860,6 +8927,7 @@ def derive_models_from_fob(user='system:ds02_fob', dry_run=False):
                 created.append(r['mno'])
 
         assigned, conflicts, no_source, already = [], [], [], 0
+        unique_dup = []
         for r in conn.execute('SELECT art, header_id, model_id FROM ob_articles'):
             key = art2key.get(r['art'])
             if r['model_id'] is not None:
@@ -8872,6 +8940,11 @@ def derive_models_from_fob(user='system:ds02_fob', dry_run=False):
                 no_source.append(r['art'])
                 continue
             target = existing[key]
+            _eo = conn.execute('SELECT eolr FROM ob_header WHERE id=?', (r['header_id'],)).fetchone()
+            _dx = _unique_find(conn, target, r['art'], _eo['eolr'] if _eo else None) if target and target > 0 else None
+            if _dx:                                      # 防呆:唯一值已存在 → 這一筆不掛(先到先留),列入回報
+                unique_dup.append({'art': r['art'], 'header_id': r['header_id'], 'existing': _dx})
+                continue
             if not dry_run:
                 conn.execute('UPDATE ob_articles SET model_id=? WHERE art=? AND header_id=?',
                              (target, r['art'], r['header_id']))
@@ -8884,7 +8957,8 @@ def derive_models_from_fob(user='system:ds02_fob', dry_run=False):
         return {'ok': True, 'dry_run': bool(dry_run),
                 'models_created': len(created), 'arts_assigned': len(assigned),
                 'arts_already_assigned': already, 'arts_without_fob_source': len(set(no_source)),
-                'conflicts': conflicts[:50], 'conflict_count': len(conflicts)}
+                'conflicts': conflicts[:50], 'conflict_count': len(conflicts),
+                'unique_dup_skipped': unique_dup[:50], 'unique_dup_count': len(unique_dup)}
     except Exception as e:
         conn.rollback()
         return {'ok': False, 'error': str(e)}

@@ -2055,6 +2055,40 @@ MIGRATIONS = [
         'py': lambda conn, verbose=False: _m058_backfill_post_ops(conn, verbose),
         'down': [],
     },
+    {
+        'id': 'M059',
+        'desc': (
+            '2026-10-12(唯一值重複修正單 v2 條 6;Jim 13:56「未來要做防呆」):資料庫層兜底——Model + ART + EOLR 唯一值不得出現第二筆。'
+            '三個觸發器:ob_articles 新增 / 改 art、header_id、model_id / ob_header 改 eolr,若會造成同 Model 同 ART 同 EOLR 兩筆,RAISE ABORT「UNIQUE_DUP」。'
+            '只擋此後的寫入,不回溯改既有列(既有重複資料原樣留著,不刪不改)。model_id 為空(未歸屬)的 ART 不在唯一值範圍。'
+            '可回退:down 拿掉三個觸發器。'),
+        'sql': [
+            """CREATE TRIGGER IF NOT EXISTS trg_ob_articles_unique_ins BEFORE INSERT ON ob_articles
+               WHEN NEW.model_id IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM ob_articles a JOIN ob_header h ON h.id=a.header_id
+                 WHERE a.model_id=NEW.model_id AND UPPER(TRIM(a.art))=UPPER(TRIM(NEW.art))
+                   AND h.eolr=(SELECT eolr FROM ob_header WHERE id=NEW.header_id))
+               BEGIN SELECT RAISE(ABORT,'UNIQUE_DUP: Model+ART+EOLR 已存在'); END""",
+            """CREATE TRIGGER IF NOT EXISTS trg_ob_articles_unique_upd BEFORE UPDATE OF art, header_id, model_id ON ob_articles
+               WHEN NEW.model_id IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM ob_articles a JOIN ob_header h ON h.id=a.header_id
+                 WHERE a.id<>NEW.id AND a.model_id=NEW.model_id AND UPPER(TRIM(a.art))=UPPER(TRIM(NEW.art))
+                   AND h.eolr=(SELECT eolr FROM ob_header WHERE id=NEW.header_id))
+               BEGIN SELECT RAISE(ABORT,'UNIQUE_DUP: Model+ART+EOLR 已存在'); END""",
+            """CREATE TRIGGER IF NOT EXISTS trg_ob_header_unique_eolr BEFORE UPDATE OF eolr ON ob_header
+               WHEN EXISTS (
+                 SELECT 1 FROM ob_articles s JOIN ob_articles o
+                   ON o.model_id=s.model_id AND UPPER(TRIM(o.art))=UPPER(TRIM(s.art)) AND o.header_id<>s.header_id
+                 JOIN ob_header oh ON oh.id=o.header_id
+                 WHERE s.header_id=NEW.id AND s.model_id IS NOT NULL AND oh.eolr=NEW.eolr)
+               BEGIN SELECT RAISE(ABORT,'UNIQUE_DUP: Model+ART+EOLR 已存在'); END""",
+        ],
+        'down': [
+            'DROP TRIGGER IF EXISTS trg_ob_header_unique_eolr',
+            'DROP TRIGGER IF EXISTS trg_ob_articles_unique_upd',
+            'DROP TRIGGER IF EXISTS trg_ob_articles_unique_ins',
+        ],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────

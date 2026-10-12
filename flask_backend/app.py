@@ -3056,7 +3056,7 @@ def ie_update_eolr(header_id):
     err = _require_manager()
     if err: return err
     d = request.get_json(force=True) or {}
-    return jsonify(db.update_ie_header_eolr(header_id, d.get('eolr', 120)))
+    return _dup_json(db.update_ie_header_eolr(header_id, d.get('eolr', 120)))
 
 @app.route('/api/ie/<int:header_id>/update_season', methods=['POST'])
 def ie_update_season(header_id):
@@ -3101,6 +3101,13 @@ def models_page():
     """三層 CRUD（鞋名/Model/ART）維護畫面（SPEC_bianche_IE §1.4；中樞 2026-07-29 第一交付點）。"""
     return send_from_directory('..', 'models.html')
 
+def _dup_json(r):
+    """唯一值重複(Model+ART+EOLR / model_key / ART 已在別的 Model)→ 409,不得回 200(⑨系統基本功能 第 5 條;唯一值重複修正單 v2 條 6)。"""
+    if isinstance(r, dict) and not r.get('ok') and r.get('code') in db.UNIQUE_DUP_CODES:
+        return jsonify(r), 409
+    return jsonify(r)
+
+
 @app.route('/api/model/create', methods=['POST'])
 def api_model_create():
     err = _require_manager()
@@ -3108,9 +3115,9 @@ def api_model_create():
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
     # MP 掛在 Model（SPEC_bianche_IE §1）：建 Model 時可帶**四段** MP（源頭欄，未帶＝None 未填）
-    return jsonify(db.create_model(d.get('model_key', ''), d.get('display_name', ''), u.get('username', ''),
-                                   cutting_mp=d.get('cutting_mp'), stitching_mp=d.get('stitching_mp'),
-                                   assembly_mp=d.get('assembly_mp'), stock_mp=d.get('stock_mp')))
+    return _dup_json(db.create_model(d.get('model_key', ''), d.get('display_name', ''), u.get('username', ''),
+                                     cutting_mp=d.get('cutting_mp'), stitching_mp=d.get('stitching_mp'),
+                                     assembly_mp=d.get('assembly_mp'), stock_mp=d.get('stock_mp')))
 
 @app.route('/api/model/<int:model_id>/add_art', methods=['POST'])
 def api_model_add_art(model_id):
@@ -3129,9 +3136,9 @@ def api_model_add_art(model_id):
     u = _auth_user() or {}
     # ★eolr 不再硬編 60：畫面沒傳就交給 database 依該 ART 自己那份 IE 的 eolr 推導
     #   （D-129-05：硬編 60 會讓 eolr=120 的既有 ART 依 F-059 搬不過來，導入 0 道）。
-    return jsonify(db.add_art_to_model(model_id, d.get('art', ''),
-                                       eolr=d.get('eolr'),
-                                       user=u.get('username', '')))
+    return _dup_json(db.add_art_to_model(model_id, d.get('art', ''),
+                                         eolr=d.get('eolr'),
+                                         user=u.get('username', '')))
 
 
 @app.route('/api/model/<int:model_id>/assign', methods=['POST'])
@@ -4035,8 +4042,8 @@ def api_transfer_art():
     # 單筆相容：{art, header_id} 直接當一筆
     if not items and d.get('art'):
         items = [{'art': d.get('art'), 'header_id': d.get('header_id')}]
-    return jsonify(db.transfer_arts(items, to_model_id=d.get('to_model_id'),
-                                    new_model=d.get('new_model'), user=u.get('username', '')))
+    return _dup_json(db.transfer_arts(items, to_model_id=d.get('to_model_id'),
+                                      new_model=d.get('new_model'), user=u.get('username', '')))
 
 @app.route('/api/model/<int:model_id>', methods=['PUT'])
 def api_model_update(model_id):
@@ -4045,8 +4052,8 @@ def api_model_update(model_id):
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
-    return jsonify(db.update_model(model_id, model_key=d.get('model_key'),
-                                   display_name=d.get('display_name'), user=u.get('username', '')))
+    return _dup_json(db.update_model(model_id, model_key=d.get('model_key'),
+                                     display_name=d.get('display_name'), user=u.get('username', '')))
 
 @app.route('/api/model/<int:model_id>', methods=['DELETE'])
 def api_model_delete(model_id):

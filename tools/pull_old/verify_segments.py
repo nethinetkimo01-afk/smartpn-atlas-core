@@ -68,7 +68,7 @@ def rows(h, sg, e):
 
 chosen = {}
 for nm, hs in byname.items():
-    chosen[nm] = sorted(hs, key=lambda h: (0 if imp[h]['eolr'] == 120 else 1, -sum(len(rows(h, s, imp[h]['eolr'])) for s in SEGS), h))[0]
+    chosen[nm] = sorted(hs, key=lambda h: (0 if imp[h]['eolr'] == 120 else 1, h))[0]      # v2 條 2:120 優先,同 EOLR 先到先留 = header id 升冪(不挑列數最多)
 conn = sqlite3.connect(a.db, timeout=30)
 conn.row_factory = sqlite3.Row
 models = {r['display_name']: r['id'] for r in conn.execute("SELECT id, display_name FROM model WHERE created_by='migration'")}
