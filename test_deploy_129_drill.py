@@ -1261,12 +1261,12 @@ def main():
     #   ★不建包就等於拿 repo 目錄當包 —— 那不是一顆包（沒有 MANIFEST.json）⇒ preflight 0-5 必然擋下。
     bp = build_pack()
     mf = os.path.join(PACK, 'MANIFEST.json')
-    bd = os.path.join(PACK, 'release.bundle')
-    ok_pack = bp.returncode == 0 and os.path.isfile(mf) and os.path.isfile(bd)
+    bd = os.path.join(PACK, 'tree')      # 2026-10-12(中樞 20261012_0850 條 1):碼本體是 tree/ 程式樹,包內不帶 bundle/git 歷史
+    ok_pack = bp.returncode == 0 and os.path.isfile(mf) and os.path.isdir(bd) and not os.path.exists(os.path.join(PACK, 'release.bundle'))
     emit('包      ：%s' % PACK)
-    emit('          build_129_pack.py exit=%s／MANIFEST.json %s／release.bundle %s'
+    emit('          build_129_pack.py exit=%s／MANIFEST.json %s／tree/ %s（無 release.bundle）'
          % (bp.returncode, '在' if os.path.isfile(mf) else '★不在',
-            '在' if os.path.isfile(bd) else '★不在'))
+            '在' if os.path.isdir(bd) else '★不在'))
     if not ok_pack:
         emit((bp.stdout or '')[-1500:])
         emit((bp.stderr or '')[-800:])
@@ -1274,11 +1274,11 @@ def main():
              '而那是**包沒建出來**、不是部署碼有問題 —— ★分不清楚的演練沒有舉證力。')
         return 2
     n_files = len((json.load(open(mf, encoding='utf-8')) or {}).get('files') or {})
-    check('前提：演練對著 build_129_pack.py 建出來的**真包**跑（MANIFEST.json ＋ release.bundle 都在），'
+    check('前提：演練對著 build_129_pack.py 建出來的**真包**跑（MANIFEST.json ＋ tree/ 程式樹都在，無 bundle），'
           '不是拿 repo 的 deploy_129 目錄當包（G-70）',
           ok_pack and n_files > 0,
-          'PACK=%s　MANIFEST files=%d　bundle=%.1f MB'
-          % (PACK, n_files, os.path.getsize(bd) / 1048576.0))
+          'PACK=%s　MANIFEST files=%d　tree/ 在=%s'
+          % (PACK, n_files, os.path.isdir(bd)))
     emit('')
 
     try:

@@ -15,8 +15,12 @@
      驗收/預建模式(PACK_RELEASE_REF 已指定)不走簽核檔,沿用原行為。
   2. **目標版**:簽核檔的 commit 必須在本機解得出來,包就以它為核可目標
   3. 驗**目標版真的含這包依賴的東西**（nightly_update.py／me129_first_update.py／…）
-  4. 把 `deploy_129/` 的驅動 + `wheels/` 複製到輸出目錄，寫 `MANIFEST.json`
+  4. 把 `deploy_129/` 的驅動 + `wheels/` 複製到輸出目錄，**把核可版的程式樹逐檔放進 `tree/`**，寫 `MANIFEST.json`
   5. 印出摘要（可貼進 STATUS）
+
+★安裝包不得帶 git 歷史(中樞 20261012_0850 條 1):包內**沒有** git bundle、沒有 `.git`、沒有任何 commit 物件。
+  包內自證 = 程式樹逐檔清單 + 每檔 sha256(`MANIFEST.files` 的 `tree/…`)＋總 manifest 的 sha256(`MANIFEST.sha256`)
+            ＋ commit 短雜湊(**字串標籤**,不附歷史物件)＋ 建包時間、批次號。
 
 跑法：
   python build_129_pack.py --batch <批次>      :: 正式出包(須有 出包核可_<批次>.md,環境變數 PACK_APPROVAL_DIR 可改目錄)
@@ -31,6 +35,7 @@ import json
 import os
 import re
 import shutil
+from datetime import datetime
 import subprocess
 import sys
 
@@ -81,6 +86,51 @@ TARGET_MUST_HAVE = ('flask_backend/nightly_update.py', 'flask_backend/nightly_up
 def run(cmd, timeout=300):
     return subprocess.run(cmd, cwd=ROOT, capture_output=True, encoding='utf-8',
                           errors='replace', timeout=timeout)
+
+
+def export_tree(commit, dest, files, git_ids):
+    """把 commit 的程式樹逐檔寫到 dest(只取 blob 內容,不取任何 git 物件/歷史)。
+    files[ 'tree/<路徑>' ] = sha256(原始 blob 位元組);git_ids[ '<路徑>' ] = git blob id。回檔數。"""
+    ls = subprocess.run(['git', 'ls-tree', '-r', '-z', '--full-tree', commit], cwd=ROOT, capture_output=True, timeout=300)
+    if ls.returncode != 0:
+        raise RuntimeError('git ls-tree 失敗:%s' % (ls.stderr or b'').decode('utf-8', 'replace')[-200:])
+    entries = []
+    for rec in ls.stdout.split(b'\0'):
+        if not rec:
+            continue
+        meta, path = rec.split(b'\t', 1)
+        mode, typ, oid = meta.split(b' ')
+        if typ != b'blob' or mode == b'120000':
+            raise RuntimeError('程式樹含非一般檔(%s %s):%s' % (mode.decode(), typ.decode(), path.decode('utf-8', 'replace')))
+        entries.append((path.decode('utf-8'), oid.decode()))
+    cat = subprocess.Popen(['git', 'cat-file', '--batch'], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        for path, oid in entries:
+            cat.stdin.write((oid + '\n').encode()); cat.stdin.flush()
+            hdr = cat.stdout.readline().decode().split()
+            if len(hdr) != 3 or hdr[1] != 'blob':
+                raise RuntimeError('git cat-file 回應異常:%r(%s)' % (hdr, path))
+            size = int(hdr[2])
+            data = b''
+            while len(data) < size:
+                chunk = cat.stdout.read(size - len(data))
+                if not chunk:
+                    raise RuntimeError('git cat-file 讀不完:%s' % path)
+                data += chunk
+            cat.stdout.read(1)                                  # 結尾換行
+            dst = os.path.join(dest, *path.split('/'))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, 'wb') as f:
+                f.write(data)
+            files['tree/' + path] = hashlib.sha256(data).hexdigest()
+            git_ids[path] = oid
+    finally:
+        try:
+            cat.stdin.close()
+        except Exception:
+            pass
+        cat.wait(timeout=30)
+    return len(entries)
 
 
 def sha256(path):
@@ -196,9 +246,9 @@ def main():
     last_good = (gate.get('last_good_commit') or '').strip()
     print('核可目標：approved_branch=%s　approved_commit=%s' % (branch, approved))
 
-    # ★PACK_RELEASE_REF（驗收/預建用）：改從指定 ref 打 bundle 並以它為核可目標。
-    #   用途：本批（含自包裹 me129_first_update）**尚未進 release** → 正式包若從舊 release 打 bundle，
-    #   裝進去的 me129_first_update 不認 `--bundle`（實得 exit 2）。驗收時用 PACK_RELEASE_REF=HEAD
+    # ★PACK_RELEASE_REF（驗收/預建用）：改從指定 ref 匯出程式樹並以它為核可目標。
+    #   用途：本批（含自包裹 me129_first_update）**尚未進 release** → 正式包若從舊 release 匯出程式樹，
+    #   裝進去的 me129_first_update 不認 `--tree-installed`（舊版會 exit 2）。驗收時用 PACK_RELEASE_REF=HEAD
     #   打「將被核可的那份」，證明它可離線安裝；正式出包一律在**中樞把本批推進 release 之後**重建。
     # ② 目標對帳
     if override:
@@ -235,7 +285,7 @@ def main():
         return 1
 
     # ③ 目標版內容驗身
-    bref = override or approved   # bundle 與內容驗身的來源 ref(正式出包=簽核檔指定的本機 commit)
+    bref = override or approved   # 程式樹與內容驗身的來源 ref(正式出包=簽核檔指定的本機 commit)
     missing = [p for p in TARGET_MUST_HAVE
                if run(['git', 'cat-file', '-e', '%s:%s' % (bref, p)]).returncode != 0]
     if missing:
@@ -284,37 +334,39 @@ def main():
                  '## 截圖\n\n包內／repo 內的截圖**未經中樞逐張審查**（見 README.md）。\n')
     files['docs/KNOWN_LIMITS.md'] = sha256(limits)
 
-    # ★自包裹碼本體（中樞紅字令 2026-07-24 根治）：把核可 release 打成 git bundle 放進包內。
-    #   安裝時零網路、零登入、零憑證即可換碼；憑證只影響**日後**自動更新。
-    bundle_path = os.path.join(out, 'release.bundle')
-    # ★bundle 用**固定 ref 名** `refs/heads/_pack_release` 指向核可 sha（安裝端以同名 fetch）。
-    #   git bundle 的 ref arg 要是已存在的 ref → 先建暫時 branch，打完就刪（不留在工作區）。
-    PACK_REF = 'refs/heads/_pack_release'
-    run(['git', 'update-ref', PACK_REF, approved])
+    # ★自包裹碼本體（中樞 20261012_0850 條 1,取代 2026-07-24 的 git bundle 做法）：
+    #   核可版的【程式樹逐檔】放進 tree/,**不帶任何 git 歷史/物件**。安裝時零網路、零登入、零憑證即可換碼。
+    tree_dir = os.path.join(out, 'tree')
+    tree_git = {}
     try:
-        b = run(['git', 'bundle', 'create', bundle_path, PACK_REF], timeout=1200)
-    finally:
-        run(['git', 'update-ref', '-d', PACK_REF])
-    if b.returncode != 0 or not os.path.isfile(bundle_path):
-        print('[X] git bundle 建置失敗：%s' % ((b.stderr or b.stdout or '').strip()[-200:]))
+        n_tree = export_tree(approved, tree_dir, files, tree_git)
+    except Exception as e:                                             # noqa: BLE001
+        print('[X] 程式樹匯出失敗：%s: %s' % (type(e).__name__, e))
         return 1
-    # 自證：從 bundle 取碼到暫存 repo，checkout 後 HEAD 必須 == approved_commit（不然這包是壞的）
-    import tempfile as _tf
-    vdir = _tf.mkdtemp(prefix='bundleverify_')
-    try:
-        run(['git', 'init', '-q', vdir], timeout=120)
-        run(['git', '-C', vdir, 'fetch', bundle_path,
-             '%s:refs/heads/%s' % (PACK_REF, branch)], timeout=600)
-        run(['git', '-C', vdir, 'checkout', '-q', '-B', branch, branch], timeout=300)
-        got = (run(['git', '-C', vdir, 'rev-parse', 'HEAD']).stdout or '').strip()
-    finally:
-        shutil.rmtree(vdir, ignore_errors=True)
-    if not (got and got.startswith(approved) or got == full_tip):
-        print('[X] bundle 自證失敗：取出 HEAD=%s ≠ 核可版 %s' % (got, approved))
+    if n_tree < len(TARGET_MUST_HAVE):
+        print('[X] 程式樹檔數異常（%d）' % n_tree)
         return 1
-    files['release.bundle'] = sha256(bundle_path)
-    print('自包裹 bundle：%.1f MB，取碼自證 HEAD=%s ✔（零網路）'
-          % (os.path.getsize(bundle_path) / 1048576, got[:12]))
+    miss_tree = [m for m in TARGET_MUST_HAVE if 'tree/' + m not in files]
+    if miss_tree:
+        print('[X] 程式樹缺必備檔：%s' % '、'.join(miss_tree))
+        return 1
+    # 自證:包裡沒有 git 歷史(不得有 .git、*.bundle、*.pack 物件)
+    bad_hist = []
+    for dp, dn, fn in os.walk(out):
+        for d_ in dn:
+            if d_.lower() == '.git':
+                bad_hist.append(os.path.join(dp, d_))
+        for f_ in fn:
+            if f_.lower().endswith(('.bundle', '.pack', '.idx')):
+                bad_hist.append(os.path.join(dp, f_))
+    if bad_hist:
+        print('[X] 包內出現 git 歷史物件(不得帶):%s' % '、'.join(bad_hist[:5]))
+        return 1
+    # 程式樹逐檔清單的總雜湊(路徑\tsha256 逐行,排序)——與 MANIFEST.files 的 tree/ 項一一對應
+    tree_lines = ''.join('%s\t%s\n' % (k[5:], files[k]) for k in sorted(files) if k.startswith('tree/'))
+    tree_manifest_sha256 = hashlib.sha256(tree_lines.encode('utf-8')).hexdigest()
+    print('程式樹：%d 檔,%.1f MB,逐檔 sha256 已記入 MANIFEST;包內無 git 歷史(無 bundle/.git/pack)✔'
+          % (n_tree, sum(os.path.getsize(os.path.join(out, k.replace('/', os.sep))) for k in files if k.startswith('tree/')) / 1048576))
     n_wheels = 0
     for w in sorted(os.listdir(wheels_src)):
         if w.lower().endswith('.whl'):
@@ -327,13 +379,21 @@ def main():
     built_at = (run(['git', 'log', '-1', '--format=%cI', 'HEAD']).stdout or '').strip()
     manifest = {
         'pack': 'deploy_129',
-        'self_contained': True,                     # ★碼本體在包內（release.bundle），安裝零網路
+        'self_contained': True,                     # ★碼本體在包內（tree/ 程式樹逐檔，無 git 歷史），安裝零網路
+        'code_carrier': 'tree',
+        'git_history_in_pack': False,               # 條 1:包內不含 bundle/.git/commit 歷史
+        'build_time': datetime.now().astimezone().isoformat(timespec='seconds'),   # 建包時間(牆鐘;非確定性,不入 files 比對)
+        'batch': (a.batch or (approval or {}).get('batch') or ''),
+        'tree_files': n_tree,
+        'tree_manifest_sha256': tree_manifest_sha256,
+        'tree_git_ids': tree_git,                   # 路徑 → git blob id(安裝端用 git 自己的雜湊驗『裝進去的樹』,不受 CRLF 轉換影響)
         'built_at': built_at,                       # ★用 git commit 時間，不用系統時鐘（可複核）
         'built_on_machine': os.environ.get('COMPUTERNAME', '?'),
         'built_by_user': os.environ.get('USERNAME', '?'),
         'target_branch': branch,
-        'target_commit': approved,                  # ＝中樞核可版（包會把機器橋到這裡）
+        'target_commit': approved,                  # ＝中樞核可版（★字串標籤，只當標籤；不附歷史物件）
         'target_tip': tip,
+        'target_tree': (run(['git', 'rev-parse', '%s^{tree}' % approved]).stdout or '').strip(),   # git tree oid(內容雜湊,不含歷史):安裝端驗 HEAD^{tree} == 這個
         'gate_aligned': bool(aligned),
         'approval_file': (approval or {}).get('path'),        # 正式出包:本機簽核檔(2026-10-12 條 5);驗收/預建模式為 None
         'approval_batch': (approval or {}).get('batch'),
@@ -344,6 +404,10 @@ def main():
     }
     with open(os.path.join(out, 'MANIFEST.json'), 'w', encoding='utf-8') as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
+    msha = sha256(os.path.join(out, 'MANIFEST.json'))
+    with open(os.path.join(out, 'MANIFEST.sha256'), 'w', encoding='ascii') as f:     # 總 manifest 的 sha256(條 1 第二項)
+        f.write('%s *MANIFEST.json\n' % msha)
+    print('總 manifest sha256：%s' % msha)
 
     print('')
     print('輸出目錄：%s' % out)

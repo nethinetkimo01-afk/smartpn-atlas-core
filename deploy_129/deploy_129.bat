@@ -10,7 +10,7 @@ REM    file has ZERO non-ASCII bytes and is codepage-independent. All human
 REM    text (Chinese) is printed by python (UTF-8) and lives in OPERATIONS_129.md.
 REM
 REM  SELF-CONTAINED: the approved release code ships inside the pack
-REM    (release.bundle). Install needs NO network, NO GitHub login, NO
+REM    (tree\ folder, no git history). Install needs NO network, NO GitHub login, NO
 REM    credential. Credentials only affect the *nightly auto-update* later.
 REM ============================================================================
 setlocal

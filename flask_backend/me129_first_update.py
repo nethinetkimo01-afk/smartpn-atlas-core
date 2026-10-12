@@ -261,8 +261,12 @@ def db_kind(db_path):
 
 def run_first_update(root, db_path, branch, health_url, port, stamp,
                      backup_dir=None, simulate_fail=None, dry_run=False,
-                     bundle=None, target_commit=None):
+                     bundle=None, target_commit=None, tree_installed=False):
     """首次更新全鏈。回傳結果 dict（供測試斷言，不只是印字）。
+
+    ★2026-10-12(中樞 20261012_0850 條 1):安裝包不再帶 git bundle/歷史。`tree_installed=True` = 碼已由安裝包把核可版程式樹
+      逐檔放進 repo 並提交(deploy_129 的 bridge_tree),第 3 步【不取碼】(不 fetch、不 merge),核可版 = 目前 HEAD。
+      其餘安全鏈(備份→驗份→migrate→守門→烙印→起服務→健康頁→失敗自動還原)一個字不動。
 
     ★碼來源（中樞紅字令 2026-07-24 根治：包不得依賴 GitHub 登入）：
       - `bundle` 給定時：第 3 步從**包內 git bundle** 取碼（`git fetch <bundle>` → ff-only 併到
@@ -408,8 +412,14 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
 
     # ── 3. 取碼（bundle 零網路 / 或 origin fetch+pull）──
     r['stage'] = 'pull'
-    use_bundle = bool(bundle)
-    if use_bundle:
+    use_bundle = bool(bundle) and not tree_installed
+    if tree_installed:
+        # ★程式樹已就位並提交:不取碼。目標 = 目前 HEAD(bridge_tree 已驗索引逐檔 blob id == MANIFEST)。
+        tgt = ur.head_commit(root, short=False)
+        moved = []
+        step('3. 取碼（程式樹已由安裝包放好並提交；本步不取碼、零網路）', True,
+             'HEAD=%s%s' % (tgt[:7], ('；核可版標籤 %s' % target_commit[:7]) if target_commit else ''))
+    elif use_bundle:
         # ★自包裹路徑（零網路零憑證）：把包內 bundle 的 release ref 抓進來（只寫本地 refs，不碰 remote）。
         if not os.path.isfile(bundle):
             step('3. 取碼（bundle）', False, '找不到包內 bundle：%s' % bundle)
@@ -443,6 +453,8 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
              ('、'.join(os.path.basename(m) for m in moved), os.path.basename(backup_dir)))
     if simulate_fail == 'pull':
         pull_rc, pull_msg = 1, '（演練）強制 pull 失敗'
+    elif tree_installed:
+        pull_rc, pull_msg = 0, '程式樹已就位(不取碼)'
     elif use_bundle:
         # ★ff-only 語義照舊守住：現場 HEAD 必須是 target 的祖先（129 是 release 鏡像，不該分岔）。
         #   分岔 → 不 merge、讓中樞看（同 origin 路徑的 --ff-only 精神）。用本地物件判，零網路。
@@ -685,7 +697,9 @@ def main():
                     help='演練：在指定階段強制失敗（禁用於已烙印 production 的庫）')
     ap.add_argument('--bundle', default=None,
                     help='自包裹碼來源（git bundle）：給定則零網路零憑證取碼（中樞紅字令根治）')
-    ap.add_argument('--target-commit', default=None, help='bundle 內要 ff 到的核可 commit')
+    ap.add_argument('--tree-installed', action='store_true',
+                    help='碼已由安裝包以程式樹放好並提交(包內不帶 git 歷史):第 3 步不取碼')
+    ap.add_argument('--target-commit', default=None, help='核可 commit(bundle 模式=要 ff 到的 commit;--tree-installed 模式=標籤字串)')
     a = ap.parse_args()
 
     db_path = a.db or os.environ.get('ATLAS_DB') or os.path.join(BASE, 'data', 'atlas.db')
@@ -702,7 +716,8 @@ def main():
 
     r = run_first_update(a.root, db_path, a.branch, health_url, a.port, stamp,
                          backup_dir=a.backup_dir, simulate_fail=a.simulate_fail,
-                         dry_run=a.dry_run, bundle=a.bundle, target_commit=a.target_commit)
+                         dry_run=a.dry_run, bundle=a.bundle, target_commit=a.target_commit,
+                         tree_installed=a.tree_installed)
 
     _emit('')
     _emit('=' * 68)

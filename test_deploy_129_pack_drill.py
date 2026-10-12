@@ -700,6 +700,15 @@ def sim_head():
     return (run(['git', '-C', SIM_REPO, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
 
 
+def sim_tree():
+    """現場 HEAD 的 git tree oid(內容雜湊)。★2026-10-12 起安裝包不帶 git 歷史 → 安裝後 HEAD 是一顆本機 commit,
+    不等於 release 的 commit sha;『碼換到核可版』改以程式樹內容雜湊相等為證(中樞 20261012_0850 條 1)。"""
+    return (run(['git', '-C', SIM_REPO, 'rev-parse', 'HEAD^{tree}']).stdout or '').strip()
+
+
+REL_TREE = ['']      # 核可 release 的 tree oid(build_sim_origin 之後填)
+
+
 def fixture_fp():
     c = sqlite3.connect('file:' + FIXTURE.replace('\\', '/') + '?mode=ro&immutable=1', uri=True)
     try:
@@ -770,13 +779,13 @@ def _assert_5000_clean(p):
 
 
 def _bundle_removed_fails():
-    """★紅向：把包內 release.bundle 移走 → 斷網下安裝**必須失敗**（證明碼真的來自 bundle）。
+    """★紅向：把包內程式樹(tree/)移走 → 斷網下安裝**必須失敗**（證明碼真的來自包內程式樹）。
 
-    做完把 bundle 放回。回 True 代表「移走後真的失敗了」（＝有牙）。
+    做完把 tree/ 放回。回 True 代表「移走後真的失敗了」（＝有牙）。(函式名沿用舊稱 _bundle_removed_fails)
     """
-    bpath = os.path.join(PACKDIR, 'release.bundle')
+    bpath = os.path.join(PACKDIR, 'tree')
     tmp = bpath + '.away'
-    if not os.path.isfile(bpath):
+    if not os.path.isdir(bpath):
         return False
     build_sim_repo()
     start_old_watchdog()
@@ -871,6 +880,7 @@ def main():
               p.returncode != 0 and 'No module named' in (p.stderr or ''),
               '%s → import flask exit %s' % (SIM_PY_EXE, p.returncode))
         rel_sha, wt = build_sim_origin()
+        REL_TREE[0] = (run(['git', '-C', wt, 'rev-parse', '%s^{tree}' % rel_sha]).stdout or '').strip()
         emit('鏡像 origin/release ＝ %s（真 release + 隔離 commit）' % rel_sha)
 
         bp = build_pack()
@@ -917,10 +927,13 @@ def main():
         #   若 install 仍成功、且橋到核可版 → 證明它**真的沒依賴 GitHub 登入**。
         pack_target = (json.load(open(os.path.join(PACKDIR, 'MANIFEST.json'), encoding='utf-8'))
                        .get('target_commit') or '')
-        check('前提⑧：包內含自包裹 bundle（release.bundle，碼本體在包內）',
-              os.path.isfile(os.path.join(PACKDIR, 'release.bundle')),
-              '%.1f MB' % (os.path.getsize(os.path.join(PACKDIR, 'release.bundle')) / 1048576
-                           if os.path.isfile(os.path.join(PACKDIR, 'release.bundle')) else 0))
+        _man8 = json.load(open(os.path.join(PACKDIR, 'MANIFEST.json'), encoding='utf-8'))
+        _hist8 = [os.path.join(dp, x) for dp, dn, fn in os.walk(PACKDIR) for x in (dn + fn)
+                  if x.lower() == '.git' or x.lower().endswith(('.bundle', '.pack', '.idx'))]
+        check('前提⑧：包內含程式樹(tree/ 逐檔 + MANIFEST 逐檔 sha256 + MANIFEST.sha256),且【不含任何 git 歷史】(無 bundle/.git/pack;中樞 20261012_0850 條 1)',
+              os.path.isdir(os.path.join(PACKDIR, 'tree')) and os.path.isfile(os.path.join(PACKDIR, 'MANIFEST.sha256'))
+              and _man8.get('git_history_in_pack') is False and not _hist8 and 'release.bundle' not in _man8.get('files', {}),
+              'tree_files=%s　歷史物件=%s' % (_man8.get('tree_files'), _hist8[:3]))
         run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])   # 斷網＋無憑證
 
         # ── 演練 1：真雙擊（完全斷網 + 無憑證 + cp950 主控台）───────────────────
@@ -978,9 +991,9 @@ def main():
         check('演練1 ★前後對照：同一支 python 進場前 import flask 失敗、部署後成功',
               pf.returncode == 0, 'flask=%s' % (pf.stdout or '').strip())
         head1 = sim_head()
-        check('演練1 程式碼已橋到核可版 %s（＝包內 bundle 的 commit，斷網下取得）'
-              % (pack_target or rel_sha), head1 == rel_sha or head1 == (pack_target or '')[:len(head1)],
-              'HEAD=%s　pack_target=%s' % (head1, pack_target))
+        check('演練1 程式碼已橋到核可版 %s（包內程式樹逐檔放進去;HEAD^{tree} == 核可版的 tree,斷網下取得、包內無 git 歷史）'
+              % (pack_target or rel_sha), sim_tree() == REL_TREE[0] and bool(REL_TREE[0]),
+              'HEAD=%s tree=%s　核可 tree=%s　pack_target=%s' % (head1, sim_tree()[:10], REL_TREE[0][:10], pack_target))
         st, hb = http_health()
         check('演練1 健康頁真 HTTP 200（隔離 port %d）' % SIM_PORT, st == 200, 'status=%s %s' % (st, hb[:80]))
         # ★版本 == 核可 release（中樞令驗收明列）：健康頁的 release_version 應含核可 sha
@@ -1218,13 +1231,13 @@ def main():
                  'result=failed' in out4, '8-4' in out4))
         check('劇本D 包層級：畫面明講「缺鑰匙不影響本次安裝」（不再叫人移除憑證重跑）',
               '不影響本次安裝' in out4 and '30 秒補法' not in out4)
-        check('劇本D 包層級：碼真的換到核可版（缺鑰匙也換得了——碼在包內）',
-              sim_head() == rel_sha, 'HEAD=%s' % sim_head())
+        check('劇本D 包層級：碼真的換到核可版（缺鑰匙也換得了——碼在包內;HEAD^{tree} == 核可版 tree）',
+              sim_tree() == REL_TREE[0] and bool(REL_TREE[0]), 'HEAD=%s tree=%s' % (sim_head(), sim_tree()[:10]))
         check('劇本D 包層級：健康頁 200、資料零損失',
               http_health()[0] == 200 and dep.same_fp(preD_fp, dep.fingerprint(SIM_DB)),
               dep.fp_str(dep.fingerprint(SIM_DB)))
-        check('★紅向D：把 release.bundle 從包裡移走 → 安裝必須紅（證明碼真的靠包內 bundle，非現場既有）',
-              _bundle_removed_fails(), '移走 bundle 後安裝結果見上一行')
+        check('★紅向D：把包內程式樹(tree/)從包裡移走 → 安裝必須紅（證明碼真的靠包內程式樹，非現場既有）',
+              _bundle_removed_fails(), '移走程式樹後安裝結果見上一行')
 
         # ── 演練 2：單型性（同一台再雙擊一次）────────────────────────────────
         vias = {'A 已最新': viaA, 'B 有新版': viaB, 'C 失敗退回': viaC, 'D 憑證缺席': viaD}
@@ -1242,8 +1255,8 @@ def main():
         start_old_watchdog()
         run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])
         double_click(ATLAS_SIM_CRED='no_cred')          # 基準：裝到 rel_sha
-        check('演練2 前提：已在核可版 %s（下一次雙擊應為單型 no-op）' % rel_sha,
-              sim_head() == rel_sha, 'HEAD=%s' % sim_head())
+        check('演練2 前提：已在核可版 %s（HEAD^{tree} == 核可版 tree;下一次雙擊應為單型 no-op）' % rel_sha,
+              sim_tree() == REL_TREE[0] and bool(REL_TREE[0]), 'HEAD=%s tree=%s' % (sim_head(), sim_tree()[:10]))
         pre2 = dep.fingerprint(SIM_DB)
         head2a = sim_head()
         p2 = double_click(ATLAS_SIM_CRED='no_cred')

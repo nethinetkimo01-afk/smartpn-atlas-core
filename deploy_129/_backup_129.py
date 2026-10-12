@@ -17,7 +17,8 @@
 
 ★**「四地」與「四項驗證」是兩件事，不要混**：第 4 地 GitHub 存的是碼不是 DB，
   所以四項驗證裡講的「三地」＝**前三個檔案地**。GitHub 那一地另由 `verify_code_site()`
-  以「包內 bundle 真的含 approved_commit」離線舉證（129 安裝時零網路，不能靠連得上 GitHub）。
+  以「包內程式樹逐檔 sha256 全對 MANIFEST、且 MANIFEST 的 target_commit 標籤 == approved_commit」離線舉證
+  （129 安裝時零網路，不能靠連得上 GitHub；2026-10-12 起包內不帶 git 歷史/bundle,中樞 20261012_0850 條 1）。
 """
 
 import argparse
@@ -285,26 +286,48 @@ def verify(placed, expect_counts, want_sites=3):
     return all(c[2] for c in checks), checks
 
 
-def verify_code_site(bundle, approved_commit):
-    """第 4 地（GitHub）的**離線**舉證：包內 bundle 真的含 approved_commit。
+def verify_code_site(pack_dir, approved_commit):
+    """第 4 地（程式碼）的**離線**舉證：包內程式樹(tree/)逐檔 sha256 全對 MANIFEST,且 MANIFEST.target_commit 標籤 == approved_commit。
 
-    ★不靠「連得上 GitHub」：129 安裝時零網路零憑證（自包裹 bundle），
+    ★不靠「連得上 GitHub」：129 安裝時零網路零憑證（自包裹程式樹），
       拿「git ls-remote 通了」當第 4 地的證據，在現場會**必然**失敗，
       而那個失敗與備份好不好完全無關 —— 那只證明 129 沒網路。
+    ★包內沒有 git 歷史(條 1),所以不用 `git bundle list-heads`;證據是 MANIFEST 逐檔雜湊 + commit 短雜湊標籤。
     """
-    import subprocess
-    if not bundle or not os.path.isfile(bundle):
-        return False, '包內找不到 bundle：%s' % bundle
+    import json
+    if not pack_dir or not os.path.isdir(pack_dir):
+        return False, '找不到包目錄：%s' % pack_dir
     if not approved_commit:
         return False, 'approved_commit 為空'
-    p = subprocess.run(['git', 'bundle', 'list-heads', bundle],
-                       capture_output=True, text=True, encoding='utf-8', errors='replace')
-    if p.returncode != 0:
-        return False, 'git bundle list-heads 失敗：%s' % (p.stderr or '').strip()[-160:]
-    heads = (p.stdout or '')
-    hit = approved_commit[:7] in heads
-    return hit, ('bundle heads=%s；找 %s → %s'
-                 % (heads.strip().replace('\n', ' / '), approved_commit[:7], '命中' if hit else '未命中'))
+    mf = os.path.join(pack_dir, 'MANIFEST.json')
+    if not os.path.isfile(mf):
+        return False, '包內找不到 MANIFEST.json：%s' % mf
+    try:
+        with io.open(mf, encoding='utf-8') as f:
+            man = json.load(f)
+    except Exception as e:                                              # noqa: BLE001
+        return False, 'MANIFEST.json 讀不出來：%s: %s' % (type(e).__name__, e)
+    label = (man.get('target_commit') or '').strip()
+    if not label or not label.startswith(approved_commit[:7]):
+        return False, 'MANIFEST.target_commit=%s ≠ approved_commit %s' % (label[:12] or '(空)', approved_commit[:7])
+    files = man.get('files') or {}
+    tree = [k for k in files if k.startswith('tree/')]
+    if not tree:
+        return False, 'MANIFEST 沒有程式樹(tree/…)項'
+    bad = []
+    for k in tree:
+        fp = os.path.join(pack_dir, *k.split('/'))
+        if not os.path.isfile(fp):
+            bad.append('%s：不存在' % k); continue
+        h = hashlib.sha256()
+        with open(fp, 'rb') as f:
+            for blk in iter(lambda: f.read(1 << 20), b''):
+                h.update(blk)
+        if h.hexdigest() != files[k]:
+            bad.append('%s：sha256 不符' % k)
+    if bad:
+        return False, '程式樹逐檔驗證 %d/%d 不合：%s' % (len(bad), len(tree), '；'.join(bad[:3]))
+    return True, '程式樹 %d 檔逐檔 sha256 全對 MANIFEST；target_commit 標籤 %s == approved %s（包內無 git 歷史）' % (len(tree), label[:7], approved_commit[:7])
 
 
 def prune(sites=None):
@@ -330,7 +353,7 @@ def prune(sites=None):
     return out
 
 
-def run_full(db, root, sha, health_text='', bundle=None, approved_commit=None,
+def run_full(db, root, sha, health_text='', pack_dir=None, approved_commit=None,
              stage_dir=None, stamp=None, want_sites=3):
     """建包 → 送三地 → 四項驗證 → 第 4 地離線舉證 → 砍舊。回傳 dict。"""
     res = {'ok': False, 'zip': None, 'placed': [], 'checks': [], 'code_site': None,
@@ -355,10 +378,10 @@ def run_full(db, root, sha, health_text='', bundle=None, approved_commit=None,
     for no, name, cok, detail in checks:
         _emit('    %s %s %s　— %s' % ('[OK]' if cok else '[X] ', no, name, detail))
 
-    if bundle is not None or approved_commit is not None:
-        cok, cdetail = verify_code_site(bundle, approved_commit)
+    if pack_dir is not None or approved_commit is not None:
+        cok, cdetail = verify_code_site(pack_dir, approved_commit)
         res['code_site'] = (cok, cdetail)
-        _emit('    %s 第4地 GitHub（碼）：包內 bundle 含 approved_commit　— %s'
+        _emit('    %s 第4地（碼）：包內程式樹逐檔對 MANIFEST、標籤 == approved_commit　— %s'
               % ('[OK]' if cok else '[X] ', cdetail))
         ok = ok and cok
 
@@ -380,7 +403,7 @@ def main():
     ap.add_argument('--db', required=True)
     ap.add_argument('--root', required=True)
     ap.add_argument('--sha', default='')
-    ap.add_argument('--bundle', default=None)
+    ap.add_argument('--pack-dir', default=None, help='包目錄(含 MANIFEST.json 與 tree/);第 4 地離線舉證用')
     ap.add_argument('--approved-commit', default=None)
     ap.add_argument('--health', default='')
     ap.add_argument('--log', default=None)
@@ -394,7 +417,7 @@ def main():
     _emit('129 多地備份 ＋ 四項驗證（129_CUTOVER_PLAN 第一部）')
     _emit('=' * 70)
     t0 = time.time()
-    r = run_full(a.db, a.root, a.sha, a.health, a.bundle, a.approved_commit)
+    r = run_full(a.db, a.root, a.sha, a.health, a.pack_dir, a.approved_commit)
     _emit('')
     _emit('%s 備份%s（%.1f 秒）' % ('[OK]' if r['ok'] else '[X] ',
                                    '成功' if r['ok'] else '失敗 —— 缺一不算成功，不得往下更新',

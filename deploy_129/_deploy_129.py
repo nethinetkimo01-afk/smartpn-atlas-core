@@ -48,11 +48,10 @@ import urllib.request
 
 PACK = os.path.dirname(os.path.abspath(__file__))
 WHEELS = os.path.join(PACK, 'wheels')
-# ★自包裹碼本體（中樞紅字令 2026-07-24 根治）：核可 release 的完整程式碼打成 git bundle 放包內，
-#   安裝時零網路、零登入、零憑證即可換碼。憑證只影響**日後**自動更新，不阻擋本次安裝。
-BUNDLE = os.path.join(PACK, 'release.bundle')
-# ★包內 bundle 的固定 ref 名（與 build_129_pack.PACK_REF 一致；安裝端以同名 fetch）。
-BUNDLE_REF = 'refs/heads/_pack_release'
+# ★自包裹碼本體（中樞 20261012_0850 條 1,取代 2026-07-24 的 git bundle 做法）：核可版的【程式樹逐檔】放在包內 tree/,
+#   **包內不帶任何 git 歷史**(沒有 bundle/.git/commit 物件)。安裝時零網路、零登入、零憑證即可換碼。
+#   自證 = MANIFEST 的逐檔 sha256 + 總 manifest sha256(MANIFEST.sha256)+ commit 短雜湊(只當標籤字串)。
+TREE_DIR = os.path.join(PACK, 'tree')
 
 # ★八步化用到的兩支同包模組（129_CUTOVER_PLAN 第一部／第二部⑦）。
 #   明示把 PACK 放進 sys.path：本檔可能被 `_pack_main.py` import，也可能被直接跑，
@@ -407,12 +406,9 @@ class Deploy:
         r"""0-5 包完整性：逐份對 MANIFEST.json 記的 sha256。
 
         ★規格：`1_規格\M1_IE\129上線與更新規劃` §4-1（C-816 立節）；★缺口 G-68。
-        ★★為什麼不能只靠 `git bundle verify`（C-810 紅向 R15 實測，不是推的）：
-          release.bundle 從 30,645,827 截到 1,048,576 bytes（3.4%）
-          ⇒ `git bundle verify` 仍 **rc=0**、逐字「is okay / The bundle records a complete history.」
-          ⇒ 它只讀檔頭與 prerequisites，**不驗 packfile 本體**。
-          ★那顆截斷包會一路走到【第 5 步 分支橋】才 `fatal: early EOF` 死掉
-            —— 機器已被動過、人已經在現場等 ⇒ 病不是「算錯數字」，是「壞在很後面才知道」。
+        ★★為什麼要在第 0 步就逐檔驗（C-810 紅向 R15 實測,不是推的;原例是 release.bundle 被截斷到 3.4% 仍過 `git bundle verify`）：
+          檔頭過不代表本體完整;★壞包若一路走到【第 5 步 分支橋】才死,機器已被動過、人已經在現場等
+          ⇒ 病不是「算錯數字」，是「壞在很後面才知道」。2026-10-12 起碼本體是 tree/ 逐檔,每檔 sha256 都在這一步驗。
         ★★fail-closed（§4-1-2 ④）：下面三種都不准往下走 ——
           找不到 MANIFEST／讀不出 files／列的檔不存在或 sha256 對不上。
         ★★母體（§4-1-3 ①）：files 是空的 → 判不合格，**不是**判通過。
@@ -433,10 +429,34 @@ class Deploy:
             return self.fail('preflight', '0-5 包完整性',
                              'MANIFEST.json 的 files 讀不出來或是空的（型別 %s，%d 項）'
                              % (type(files).__name__, len(files) if hasattr(files, '__len__') else -1))
-        if 'release.bundle' not in files:
+        # ★總 manifest 的 sha256(條 1 第二項):MANIFEST.sha256 必須存在且與 MANIFEST.json 實算相同(fail-closed)
+        ms = os.path.join(PACK, 'MANIFEST.sha256')
+        if not os.path.isfile(ms):
+            return self.fail('preflight', '0-5 包完整性', '找不到 MANIFEST.sha256(總 manifest 的 sha256)→ 不合格')
+        want_m = (io.open(ms, encoding='ascii', errors='replace').read().split() or [''])[0].lower()
+        got_m = hashlib.sha256(open(mf, 'rb').read()).hexdigest()
+        if want_m != got_m:
             return self.fail('preflight', '0-5 包完整性',
-                             'MANIFEST.files 裡沒有 release.bundle 這個鍵 → 不合格'
-                             '（★沒有那一項不等於那一項沒事）')
+                             '總 manifest sha256 不符:MANIFEST.sha256 記 %s／MANIFEST.json 實算 %s' % (want_m[:16], got_m[:16]))
+        # ★包內不得帶 git 歷史(條 1):不得有 release.bundle 鍵、不得有 .git/.bundle/.pack/.idx
+        hist = [k for k in files if k.lower().endswith(('.bundle', '.pack', '.idx')) or '/.git/' in k.lower() or k.lower().startswith('.git')]
+        for dp, dn, fn in os.walk(PACK):
+            if 'wheels' in dp.replace('\\', '/').split('/'):
+                continue
+            hist += [os.path.join(dp, d_) for d_ in dn if d_.lower() == '.git']
+            hist += [os.path.join(dp, f_) for f_ in fn if f_.lower().endswith(('.bundle', '.pack', '.idx'))]
+        if hist:
+            return self.fail('preflight', '0-5 包完整性', '包內出現 git 歷史物件(安裝包不得帶):%s' % '、'.join(hist[:5]))
+        # ★程式樹必須在 MANIFEST 裡(沒有 tree/ 項 = 沒有碼本體 = 不合格;★沒有那一項不等於那一項沒事)
+        tree_keys = [k for k in files if k.startswith('tree/')]
+        must = ('tree/flask_backend/me129_first_update.py', 'tree/flask_backend/serve.py',
+                'tree/00_HANDOFF/RELEASE_GATE.json')
+        lack = [m for m in must if m not in files]
+        if not tree_keys or lack:
+            return self.fail('preflight', '0-5 包完整性',
+                             'MANIFEST.files 裡沒有程式樹(tree/…)或缺必備檔 %s → 不合格' % '、'.join(lack))
+        if not isinstance(man.get('tree_git_ids'), dict) or len(man['tree_git_ids']) != len(tree_keys):
+            return self.fail('preflight', '0-5 包完整性', 'MANIFEST 的 tree_git_ids 與 tree/ 檔數不符 → 不合格')
 
         bad, checked, total_bytes = [], 0, 0
         for rel in sorted(files):
@@ -463,9 +483,8 @@ class Deploy:
                              % (len(bad), len(files), '；'.join(bad[:5])))
         return self.step('0-5 包完整性', True,
                          '逐份對 MANIFEST sha256：%d 份全同（共 %d bytes；'
-                         'release.bundle %d bytes）'
-                         % (checked, total_bytes,
-                            os.path.getsize(os.path.join(PACK, 'release.bundle'))))
+                         '程式樹 %d 檔、無 git 歷史、總 manifest sha256 相符）'
+                         % (checked, total_bytes, len(tree_keys)))
 
     def pre_health(self):
         """★**據實記錄，不當閘門** —— 這是對計畫文字的一處明示偏離，理由是機械的：
@@ -620,9 +639,9 @@ class Deploy:
         self.r['stage'] = 'remote'
         if self.sim == 'remote':
             return self.fail('remote', '4. 設定 origin', '（演練）強制 remote 失敗')
-        # ★自包裹（中樞紅字令根治）：本次安裝從包內 bundle 取碼，**不需要 origin**。
+        # ★自包裹（中樞紅字令根治）：本次安裝從包內程式樹取碼，**不需要 origin**。
         #   只把 origin URL 設對（供**日後**自動更新用），設不設得成都不阻擋安裝。
-        if os.path.isfile(BUNDLE):
+        if os.path.isdir(TREE_DIR):
             p = git(self.root, 'remote', 'get-url', 'origin')
             cur = (p.stdout or '').strip()
             if cur != self.remote:
@@ -646,41 +665,100 @@ class Deploy:
             return self.fail('remote', '4. 設定 origin', '設完仍是 %r' % now)
         return self.step('4. 設定 origin（單型）', True, '%s → %s' % (cur or '(無)', self.remote))
 
-    def bundle_target(self):
-        """bundle 內核可 commit 的 full sha（零網路；供 bridge / first_update 共用）。"""
-        p = run(['git', 'bundle', 'list-heads', BUNDLE, BUNDLE_REF], timeout=120)
-        sha = ((p.stdout or '').split() or [''])[0].strip()
-        if not re.fullmatch(r'[0-9a-f]{40}', sha or ''):
-            p2 = run(['git', 'bundle', 'list-heads', BUNDLE], timeout=120)
-            sha = ((p2.stdout or '').split() or [''])[0].strip()
+    def tree_target(self):
+        """包內程式樹對應的核可 commit full sha(★只是 MANIFEST 裡的字串標籤,包內沒有歷史物件可查)。"""
+        try:
+            with io.open(os.path.join(PACK, 'MANIFEST.json'), encoding='utf-8') as f:
+                sha = (json.load(f).get('target_commit') or '').strip()
+        except Exception:                                            # noqa: BLE001
+            return None
         return sha if re.fullmatch(r'[0-9a-f]{40}', sha or '') else None
+
+    # ── 5. 分支橋（程式樹版,條 1）──
+    def bridge_tree(self):
+        """把包內 tree/ 的核可版程式樹逐檔放進現場 repo,提交成【一顆本機 commit】,再讓本機 `release` 分支指向它。
+        ★包內沒有歷史 ⇒ 不是 fetch/ff;回滾錨點仍是進場前的 HEAD(restore() 的 checkout -B + reset --hard 照舊有效:
+          新 commit 只留在本機,reset 回錨點後程式碼與追蹤檔都回到進場前)。
+        ★安全:放檔前先查「清單內的路徑在現場是未追蹤檔」→ 會被蓋掉 ⇒ 拒絕(與舊 `checkout -B` 遇到未追蹤檔會失敗同一語義),
+          不靜默覆蓋現場檔案。"""
+        tgt = self.tree_target()
+        if not tgt:
+            return self.fail('bridge', '5. 分支橋（程式樹）', '讀不到 MANIFEST 的 target_commit(40 位 sha 字串標籤)')
+        self.r['tree_target'] = tgt
+        with io.open(os.path.join(PACK, 'MANIFEST.json'), encoding='utf-8') as f:
+            man = json.load(f)
+        ids = man['tree_git_ids']                    # 路徑 → git blob id(包內自證用)
+        tt = (man.get('target_tree') or '').strip()
+        if not re.fullmatch(r'[0-9a-f]{40}', tt or ''):
+            return self.fail('bridge', '5. 分支橋（程式樹）', 'MANIFEST 缺 target_tree(git tree oid)')
+        cur_tree = (git(self.root, 'rev-parse', 'HEAD^{tree}').stdout or '').strip()
+        if cur_tree == tt and current_branch(self.root) == self.branch:
+            return self.step('5. 分支橋（自包裹程式樹，單型）', True, '已在核可版的程式樹 → no-op（tree %s、標籤 %s）' % (tt[:7], tgt[:7]))
+        paths = sorted(ids)
+        tracked = [x for x in (git(self.root, 'ls-files', '-z').stdout or '').split('\0') if x]
+        tset = set(tracked)
+        # ① 未追蹤檔撞名 → 拒絕(不蓋)
+        coll = [pth for pth in paths if pth not in tset and os.path.exists(os.path.join(self.root, *pth.split('/')))]
+        if coll:
+            return self.fail('bridge', '5. 分支橋（程式樹）',
+                             '現場有 %d 個未追蹤檔與包內程式樹撞名,放進去會蓋掉它們,拒絕:%s' % (len(coll), '；'.join(coll[:5])))
+        # ② 現場追蹤、但包內程式樹沒有 ⇒ 該移除(同 checkout 目標版的語義)
+        gone = [x for x in tracked if x not in ids]
+        # ③ 逐檔放(sha256 先驗,再寫),再 git add / rm,再用 checkout-index 讓 git 依現場 autocrlf 寫出工作檔
+        for pth in paths:
+            src = os.path.join(TREE_DIR, *pth.split('/'))
+            want = man['files']['tree/' + pth]
+            if hashlib.sha256(open(src, 'rb').read()).hexdigest() != want:
+                return self.fail('bridge', '5. 分支橋（程式樹）', '包內程式樹檔 sha256 不符:%s' % pth)
+        for pth in paths:
+            dst = os.path.join(self.root, *pth.split('/'))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copyfile(os.path.join(TREE_DIR, *pth.split('/')), dst)
+        CH = 120
+        for k in range(0, len(paths), CH):
+            a = git(self.root, 'add', '-f', '--', *paths[k:k + CH], timeout=300)
+            if a.returncode != 0:
+                return self.fail('bridge', '5. 分支橋 git add', (a.stderr or '').strip()[-200:])
+        for k in range(0, len(gone), CH):
+            git(self.root, 'rm', '-q', '-f', '--ignore-unmatch', '--', *gone[k:k + CH], timeout=300)
+        for k in range(0, len(paths), CH):                       # 讓工作檔依現場的 core.autocrlf 重寫(與舊 checkout 同樣的行尾語義)
+            git(self.root, 'checkout-index', '-f', '-q', '--', *paths[k:k + CH], timeout=300)
+        dirty = git(self.root, 'diff', '--cached', '--quiet').returncode != 0
+        if dirty:
+            c = git(self.root, '-c', 'user.name=pack129', '-c', 'user.email=pack129@localhost', 'commit', '-q', '-m',
+                    '安裝包程式樹 %s(包內無 git 歷史;批次 %s)' % (tgt[:7], man.get('batch') or '-'), timeout=300)
+            if c.returncode != 0:
+                return self.fail('bridge', '5. 分支橋 commit', ((c.stderr or '') + (c.stdout or '')).strip()[-200:])
+        git(self.root, 'checkout', '-q', '-B', self.branch, 'HEAD', timeout=300)
+        # ④ 驗『裝進去的樹』:索引裡每個路徑的 blob id == MANIFEST 的 tree_git_ids,且無多餘追蹤檔,且工作樹乾淨
+        got = {}
+        for rec in (git(self.root, 'ls-files', '-s', '-z').stdout or '').split('\0'):
+            if not rec:
+                continue
+            meta, pth = rec.split('\t', 1)
+            got[pth] = meta.split()[1]
+        bad = [pth for pth in paths if got.get(pth) != ids[pth]]
+        extra = [x for x in got if x not in ids]
+        st = [ln for ln in (git(self.root, 'status', '--porcelain', '--untracked-files=no').stdout or '').splitlines() if ln.strip()]
+        now_tree = (git(self.root, 'rev-parse', 'HEAD^{tree}').stdout or '').strip()
+        if now_tree != tt:
+            return self.fail('bridge', '5. 分支橋（程式樹）自證', '裝完 HEAD^{tree}=%s ≠ MANIFEST.target_tree=%s' % (now_tree[:12], tt[:12]))
+        if bad or extra or st:
+            return self.fail('bridge', '5. 分支橋（程式樹）自證',
+                             '裝進去的樹與 MANIFEST 不符:不合 %d、多餘 %d、工作樹不乾淨 %d(例 %s)'
+                             % (len(bad), len(extra), len(st), (bad or extra or st)[:2]))
+        return self.step('5. 分支橋（自包裹程式樹：零網路零憑證、包內無 git 歷史）', True,
+                         '%s → 程式樹 %d 檔(標籤 %s;索引逐檔 blob id == MANIFEST;移除 %d 個舊檔)'
+                         % (self.r['anchor'][:7], len(paths), tgt[:7], len(gone)))
 
     # ── 5. 分支橋（單型）──
     def bridge(self):
         self.r['stage'] = 'bridge'
         if self.sim == 'bridge':
             return self.fail('bridge', '5. 分支橋', '（演練）強制分支橋失敗')
-        # ★自包裹路徑（零網路零憑證）：從包內 bundle 取碼，不碰 origin。
-        if os.path.isfile(BUNDLE):
-            tgt = self.bundle_target()
-            if not tgt:
-                return self.fail('bridge', '5. 分支橋（bundle）', '讀不到 bundle 內 %s 的 sha' % self.branch)
-            self.r['bundle_target'] = tgt
-            fb = git(self.root, 'fetch', BUNDLE,
-                     '%s:refs/heads/_pack_%s' % (BUNDLE_REF, self.branch), timeout=300)
-            if fb.returncode != 0:
-                return self.fail('bridge', '5. 分支橋（bundle fetch）', (fb.stderr or '').strip()[-200:])
-            if current_branch(self.root) == self.branch and head_commit(self.root) == tgt:
-                return self.step('5. 分支橋（自包裹 bundle，單型）', True,
-                                 '已在核可版 → no-op（%s）' % tgt[:7])
-            p = git(self.root, 'checkout', '-B', self.branch, tgt, timeout=300)
-            if p.returncode != 0:
-                return self.fail('bridge', '5. 分支橋 checkout（bundle）', (p.stderr or '').strip()[-200:])
-            if head_commit(self.root) != tgt:
-                return self.fail('bridge', '5. 分支橋（bundle）',
-                                 '橋完 HEAD=%s ≠ 核可版 %s' % (head_commit(self.root)[:7], tgt[:7]))
-            return self.step('5. 分支橋（自包裹 bundle：零網路零憑證）', True,
-                             '%s → %s' % (self.r['anchor'][:7], tgt[:7]))
+        # ★自包裹路徑（零網路零憑證）：從包內程式樹(tree/)逐檔取碼,不碰 origin、包內沒有任何 git 歷史。
+        if os.path.isdir(TREE_DIR):
+            return self.bridge_tree()
         f = git(self.root, 'fetch', 'origin', self.branch, timeout=300)
         if f.returncode != 0:
             return self.fail('bridge', '5. fetch origin %s' % self.branch, (f.stderr or '').strip()[-200:])
@@ -711,12 +789,11 @@ class Deploy:
             return self.fail('first_update', '6. 首次更新鏈', '橋完仍找不到 %s' % script)
         cmd = [self.r['python'], script, '--root', self.root, '--db', self.db,
                '--branch', self.branch, '--port', str(self.port)]
-        # ★自包裹：把 bundle 傳給安全鏈，它的取碼步（第 3 步）也走 bundle（零網路零憑證）。
-        #   bridge 已把碼換到核可版 → 這裡是 ff no-op；但仍走 bundle 路徑以免它去 fetch origin。
-        if os.path.isfile(BUNDLE):
-            cmd += ['--bundle', BUNDLE]
-            if self.r.get('bundle_target'):
-                cmd += ['--target-commit', self.r['bundle_target']]
+        # ★自包裹：碼已由 bridge_tree 放好並提交 → 安全鏈的取碼步（第 3 步）不取碼(零網路零憑證、不去 fetch origin)。
+        if os.path.isdir(TREE_DIR):
+            cmd += ['--tree-installed']
+            if self.r.get('tree_target'):
+                cmd += ['--target-commit', self.r['tree_target']]
         env = dict(os.environ)
         if self.sim == 'first_update':
             cmd += ['--simulate-fail', 'migrate']
@@ -954,11 +1031,11 @@ class Deploy:
             return self.fail('backup', '② 多地備份 ＋ 四項驗證', '（演練）強制備份驗證失敗')
         _emit('')
         _emit('  ── ② 多地備份 ＋ 四項驗證（缺一不算成功）' + '─' * 22)
-        approved = self.r.get('bundle_target') or self.bundle_target() or ''
+        approved = self.r.get('tree_target') or self.tree_target() or ''
         health_text = 'HTTP %s（進場前）' % self.r.get('pre_health')
         try:
             res = bk129.run_full(self.db, self.root, approved or head_commit(self.root),
-                                 health_text, BUNDLE if os.path.isfile(BUNDLE) else None,
+                                 health_text, PACK if os.path.isdir(TREE_DIR) else None,
                                  approved or None)
         except Exception as e:
             return self.fail('backup', '② 多地備份 ＋ 四項驗證', '備份過程例外：%r' % e)
