@@ -86,6 +86,11 @@ def main():
     ck('一-6c 匯入的就是這種資料(很多筆空 Model 並存),全部不可指派', n_assign(P) == n1, (n1, n_assign(P)))
     ck('一-7 不替人補 Model:Model 為空的那筆仍是空(沒被自動補值)', sqlite3.connect(P).execute('select model_key from model where id=?', (C,)).fetchone()[0] == '')
 
+    # ── 補 Model 後即可指派(Model 管理改鍵 = 補上 Model;條 4:manager 逐筆補)──
+    rk = db.update_model(C2, model_key='ASG-C2', user='mgr')
+    ck('一-8 manager 在 Model 管理補上 Model(改鍵)成功', rk.get('ok') is True, rk)
+    r = db.assign_model_to_user(C2, uid)
+    ck('一-9 補上 Model 之後同一筆可以指派(上線初期的正常路徑)', r.get('ok') is True, r)
     # ── 二 API 層 + 三 畫面層 ──
     from playwright.sync_api import sync_playwright
     s = socket.socket(); s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]; s.close()
