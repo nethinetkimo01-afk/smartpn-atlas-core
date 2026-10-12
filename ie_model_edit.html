@@ -1717,6 +1717,9 @@ function zoneTable(z){
   //   欄數少到放不下「標題 ≥ 2 欄 ＋ 右邊兩格小計」時,改成:標題一格撐滿整列(colspan = total),
   //   兩個小計數字(理論人數／實際人數,data-zone-th／data-zone-ac 不變)收進標題那一格右側,不新增欄。
   const narrowHdr = (total-ZONE_TAIL_MP.length) < 2;
+  // ★2026-10-12(品包修正單 條 1/條 4 + ⑨第 6 條『算不出來顯示待填/—,絕不顯示 0』):分區沒有『理論人數』欄(其它直工、品包只有實際人數)
+  //   ⇒ 分區標題列的理論人數小計顯示『—』,不是 0.0(理論人數合計不含這類分區)。
+  const HAS_TH = cols.indexOf('theory_operators')>=0;
   h+='<tr class="zone-h" data-zone-h="'+zi+'" onclick="toggleZone(this)">'+
      '<td colspan="'+(narrowHdr? total : Math.max(1,total-ZONE_TAIL_MP.length))+'" style="white-space:nowrap">'+
        '<span class="caret" data-caret="'+zi+'">▼</span> '+
@@ -1730,12 +1733,12 @@ function zoneTable(z){
          esc(AtlasI18n.t('zone.subtotal'))+'</span>'+
      (narrowHdr
        ? ('<span style="float:right;margin-right:14px;font-weight:700;color:#0a58ca">'+
-          esc(AtlasI18n.t('col.theory_operators'))+' <span class="mp-cell" data-zone-th="'+zi+'" style="background:none;padding:0 8px 0 2px">'+fmt(z.zone_theory)+'</span>'+
+          esc(AtlasI18n.t('col.theory_operators'))+' <span class="mp-cell" data-zone-th="'+zi+'" style="background:none;padding:0 8px 0 2px">'+(HAS_TH?fmt(z.zone_theory):'—')+'</span>'+
           esc(AtlasI18n.t('col.actual_operators'))+' <span class="mp-cell" data-zone-ac="'+zi+'" style="background:none;padding:0 2px">'+fmt(z.zone_actual)+'</span></span>')
        : '')+
      '</td>'+
      (narrowHdr ? '' :
-     '<td class="mp-cell" data-zone-th="'+zi+'">'+fmt(z.zone_theory)+'</td>'+
+     '<td class="mp-cell" data-zone-th="'+zi+'">'+(HAS_TH?fmt(z.zone_theory):'—')+'</td>'+
      '<td class="mp-cell" data-zone-ac="'+zi+'">'+fmt(z.zone_actual)+'</td>')+
      '</tr>';
   // ══ 兩層表頭（I-UI §三之二）══════════════════════════════════════════════

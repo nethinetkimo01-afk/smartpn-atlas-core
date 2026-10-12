@@ -24,6 +24,41 @@ SEGZH = {v: k for k, v in SEGS.items()}
 ZONE_ALIAS = {('針車', '主流'): '針車主流', ('針車', '支流'): '針車支流', ('成型', '成型主區'): '成型主流', ('成型', '成型'): '成型主流'}
 
 
+# ★★2026-10-12(規格書修正單_20261012_裁斷新增品包分區與MP加總定義 條 2-5,依據 Jim 09:45『我想在裁斷那個標籤,增加一個區塊,叫品包,欄位明細跟其他直工一樣』):
+#   基準多一個分區『品包』:⑦對照表 23 → 24 區。★Jim 的 xlsx 沒有授權修改,所以不改檔——本腳本在讀完 xlsx 之後、對照之前,
+#   把『品包』作為【修正單覆蓋層】補進基準(欄位 = 照抄『其它直工』;排在其它直工之前;只在裁斷頁籤),並在輸出報告註明。
+OVERLAY_ZONES = (('裁斷', '品包', '其它直工'),)      # (頁籤, 新分區, 照抄哪一區;排在該區之前)
+
+
+def apply_overlay(ex):
+    done = []
+    for sh, nz, clone in OVERLAY_ZONES:
+        if (sh, clone) not in ex['data']:
+            ex['errors'].append('覆蓋層:基準缺分區 %s/%s,無法補 %s' % (sh, clone, nz))
+            continue
+        # 資料頁籤欄
+        newdata = collections.OrderedDict()
+        for k, v in ex['data'].items():
+            if k == (sh, clone):
+                newdata[(sh, nz)] = [dict(c) for c in ex['data'][(sh, clone)]]
+            newdata[k] = v
+        ex['data'] = newdata
+        # ⑪ 欄位明細(照抄,分區名改新名)
+        ex['ref'] += [dict(r, zone=nz) for r in ex['ref'] if r['seg'] == sh and r['zone'] == clone]
+        # ⑦ 分區清單:插在 clone 之前,並重新編號 1..N
+        z7 = ex['zones7']
+        idx = next((i for i, z in enumerate(z7) if z['seg'] == sh and z['zone'] == clone), None)
+        if idx is None:
+            ex['errors'].append('覆蓋層:⑦ 沒有 %s/%s' % (sh, clone))
+            continue
+        z7.insert(idx, dict(z7[idx], zone=nz, struct=z7[idx]['struct'] + '(修正單覆蓋層:與其它直工同形)'))
+        for i, z in enumerate(z7, 1):
+            z['n'] = i
+        done.append('%s/%s(照抄 %s)' % (sh, nz, clone))
+    ex['overlay'] = done
+    return ex
+
+
 # ───────────────────────── 一、讀 Excel ─────────────────────────
 def nrm(s):
     return re.sub(r'\s+', '', str(s if s is not None else '')).replace('（', '(').replace('）', ')')
@@ -353,10 +388,11 @@ def screen_nat(code, name, sheet_nat):
 
 def run(a):
     R = {'when': time.strftime('%Y-%m-%d %H:%M:%S'), 'xlsx': a.xlsx, 'unable': []}
-    ex = read_excel(a.xlsx)
+    ex = apply_overlay(read_excel(a.xlsx))
+    R['overlay'] = ex.get('overlay')
     R['sheets'] = ex['sheets']
     R['unable'] += ex['errors']
-    # 分區主清單 = ⑦(23)
+    # 分區主清單 = ⑦(23)+ 修正單覆蓋層『品包』= 24
     Z7 = ex['zones7']
     R['zones7'] = Z7
     ref = collections.defaultdict(list)
@@ -586,7 +622,7 @@ def md(R, a):
     A('')
     A('★**分區清單**:⑦ 列 %d 區;%s。' % (len(z), ('畫面有 ⑦ 沒有的分區:' + str(R['screen_only_zones'])) if R['screen_only_zones'] else '畫面 %d 區與 ⑦ 名稱完全相同(多 0、少 %d)' % (sum(1 for t in z if t['screen_found']), sum(1 for t in z if not t['screen_found']))))
     A('')
-    A('## 第二節 · 逐區差異表(⑦ 的 23 區,以資料頁籤為基準)')
+    A('## 第二節 · 逐區差異表(⑦ 的 23 區 + 修正單 20261012 覆蓋層 %s = %d 區,以資料頁籤為基準;xlsx 未改)' % ('、'.join(R.get('overlay') or []) or '無', len(R['zones'])))
     A('')
     A('讀法:左半 = Excel 資料頁籤該分區的欄(欄序 = 表頭由左到右第幾個有字的格;性質 = 第一筆資料列是公式 → 公式,否則 → 手工;公式 = 第一筆資料列的公式字串);右半 = 系統畫面實際渲染的欄(性質取自畫面:鎖死=公式、下拉選單=下拉、可輸入=手工;無資料列的區取規格表欄性質並標明);「DB 欄」= 該畫面欄對應的資料庫欄(model_ie_process / model_ie_row_actual,無則空)。')
     A('**配對規則:欄名逐字相同(去空白、全半形括號)才算同一欄,不做任何同義對照。** post 群組是唯一例外(資料頁籤欄名帶工序名,畫面不帶,依序配對,整組算 1 項)。')

@@ -3954,7 +3954,8 @@ def _zone_cols_base(segment, zone):
         #     （D-25：兩個源頭會漂移，一個源頭不會）。
         #   ★仍**不含** eolr／備註／設備種類 —— 標準格式（F-147）給水蜘蛛就是沒有那三欄，
         #     硬加會讓 Q1 紅向①「該分區欄數 ＝ 標準格式欄數」轉紅。
-        return ['process_name', 'theory_operators', 'actual_operators']
+        # ★2026-10-12 品包修正單 條 1:舊名『水蜘蛛』分區與【其它直工】逐欄相同 ⇒ 只有 流程 + 實際人數(不再帶理論人數欄)
+        return ['process_name', 'actual_operators']
     if segment == 'cutting':
         # ★裁斷段一律走 _cutHead(type) 這條路徑（F-034）——地基版 renderCuttingZoneCard
         #   對每個裁斷分區都取 CUTTING_ZONE_TYPE[zone] 再交給 _cutHead，
@@ -4531,8 +4532,12 @@ def ie_row_derive(row, eolr, segment=None, zone=None):
     #   ★**不新增 schema 欄**：`model_ie_process` 沒有 `theory_operators`，
     #     而規格說兩者填同一數 ⇒ 鏡射即可，不必為此開一欄（D-25：衍生欄不落庫）。
     if (zone or '').strip() == WATER_SPIDER:
-        ao = _row_num(row, 'actual_operators')
-        out['theory_operators'] = ao          # None 就維持 None
+        # ★★2026-10-12(規格書修正單_20261012_裁斷新增品包分區與MP加總定義 條 1,依據 Jim 09:45『MP 加總只有一個公式,全部是加總所有的實際人數』+
+        #   『其他人員我不是只有設計一個實際人數嗎』):其它直工類分區(水蜘蛛列、品包)【只有實際人數】——結構上沒有理論人數 ⇒
+        #   理論人數合計【不含】它們。★原本這裡把理論人數鏡射成實際人數(C-051,依 ⑪/F-105『理論=實際』,非基準)⇒ 已移除:
+        #   留著會讓『Model 層 MP(編製表取數)』理論合計比『編輯頁 seg_theory』多出水蜘蛛那幾個人(實量 2.0 vs 0.0)。
+        #   實際人數合計【含入】(MP = 全部實際人數加總)不受影響。
+        out['theory_operators'] = None
     # ★★C-321（2026-08-17，BT-21）：★`bobbin_change_time` ★不再進衍生輸出。
     #   ★★這一行是「性質改變會連鎖」的★第三個環節,★而它★最難抓:
     #     ① schema(M040 建欄) ② 畫面欄清單(COL_META 改 src) ③ 寫入白名單(IE_ROW_NUM_SRC)

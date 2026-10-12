@@ -63,6 +63,13 @@ COLMAP = {
 }
 POST_SUFFIX = {'標準時間': 'std', '理論人數': 'theory', '實際人數': 'actual'}
 
+# ★★2026-10-12(規格書修正單_20261012_裁斷新增品包分區與MP加總定義 條 2,依據 Jim 2026-10-12 09:45「我想在裁斷那個標籤,增加一個區塊,叫品包,
+#   欄位明細跟其他直工一樣」):【品包】是系統的覆蓋層分區,★Jim 的 xlsx 裡沒有它,而 Jim 沒有授權改 IE_spec_Jim.xlsx ⇒ 不改檔,
+#   讀入 xlsx 之後在這裡補一個。欄位 ＝ 照抄【其它直工】(序號/流程/實際人數三欄,沒有標時/理論人數/任何計算欄),
+#   位置 ＝ 排在【其它直工】之前(轉印之後)。只加在裁斷頁籤(針車/成型/STF 不加)。分區名不翻譯。
+#   (段, 新分區名, 欄位照抄的分區;新分區排在該分區之前)
+EXTRA_ZONES = (('cutting', '品包', '其它直工'),)
+
 _LOCK = threading.Lock()
 _CACHE = {'key': None, 'data': None, 'error': '尚未載入'}
 
@@ -157,6 +164,13 @@ def _parse():
             r = hrow + 1
     if not zone_cols:
         return None, '規格檔裡找不到任何分區'
+    for seg_, nz_, clone_ in EXTRA_ZONES:
+        if (seg_, clone_) not in zone_cols:
+            return None, '規格檔缺少分區「%s」,無法照抄成系統分區「%s」' % (clone_, nz_)
+        zone_cols[(seg_, nz_)] = list(zone_cols[(seg_, clone_)])
+        col_fmt[(seg_, nz_)] = dict(col_fmt.get((seg_, clone_), {}))
+        zo_ = zone_order[seg_]
+        zo_.insert(zo_.index(clone_), nz_)
     return {'zone_cols': zone_cols, 'zone_order': zone_order,
             'col_fmt': col_fmt, 'page_head': page}, None
 
