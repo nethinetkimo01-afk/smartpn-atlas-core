@@ -1,0 +1,44 @@
+# -*- coding: utf-8 -*-
+"""_red_server.py —— 紅向用的『被弄壞的』服務(只給 tools/verify_model_fill.py 用,測試用,不進任何安裝包路徑):
+  mode=nosave   Model 管理改鍵回 ok 但不真的存(證明『改鍵後 Model 欄變值/指派變可用』那幾條會紅)
+  mode=noguard  拿掉 Model 編號撞名檢查 + 拿掉指派前置條件(證明『撞名要擋/沒有 ART 不可指派』那幾條會紅)
+用法: python _red_server.py <mode>   (環境變數 ATLAS_DB / ATLAS_PORT 由呼叫端給)"""
+import os
+import runpy
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FB = os.path.normpath(os.path.join(HERE, '..', 'flask_backend'))
+os.chdir(FB)
+sys.path.insert(0, FB)
+import database as db  # noqa: E402
+
+mode = sys.argv[1] if len(sys.argv) > 1 else ''
+if mode == 'nosave':
+    db.update_model = lambda model_id, model_key=None, display_name=None, user='': {'ok': True, 'model_id': model_id, 'model_key': model_key}
+elif mode == 'noguard':
+    db.assign_block_for_header = lambda *a, **k: None
+    db.assign_block_for_model = lambda *a, **k: None
+
+    def _um(model_id, model_key=None, display_name=None, user=''):
+        c = db.get_conn()
+        try:
+            c.execute('UPDATE model SET model_key=? WHERE id=?', (model_key, model_id))
+            c.commit()
+            return {'ok': True, 'model_id': model_id, 'model_key': model_key}
+        finally:
+            c.close()
+    db.update_model = _um
+    _orig_lm = db.list_ie_models
+
+    def _lm(*a, **k):                       # 畫面層的『不可用』也拿掉(列表資料不帶 assign_block)
+        r = _orig_lm(*a, **k)
+        for b in r.get('models', []):
+            b['assign_block'] = None
+        for u in r.get('unassigned', []):
+            u['assign_block'] = None
+        return r
+    db.list_ie_models = _lm
+else:
+    raise SystemExit('mode 必須是 nosave 或 noguard')
+runpy.run_path(os.path.join(FB, 'serve.py'), run_name='__main__')

@@ -8767,7 +8767,10 @@ def update_model(model_id, model_key=None, display_name=None, user=''):
         conn.commit()
         return {'ok': True, 'model_id': model_id, 'model_key': new_key, 'display_name': new_disp}
     except sqlite3.IntegrityError:
-        conn.rollback(); return {'ok': False, 'error': f'model_key「{new_key}」已存在（不可撞名）'}
+        conn.rollback()
+        _r = _model_key_dup_error(conn, new_key)         # 兜底(部分唯一索引)也要指名撞到哪一筆、帶 code 讓 API 回 409
+        _r['error'] = f'model_key「{new_key}」已存在（不可撞名）:' + _r['error'].split(':', 1)[1]
+        return _r
     except Exception as e:
         conn.rollback(); return {'ok': False, 'error': str(e)}
     finally:
