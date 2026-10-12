@@ -290,3 +290,47 @@ def excel_col_zero_dash(segment, zone, key):
     d = _data() or {}
     f = d.get('col_fmt', {}).get((segment, zone), {}).get(key)
     return bool(f) and f.count(';') >= 2 and '\u2014' in f.split(';')[2]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ★★2026-10-12(中樞 20261012_1045 條 3):【分區清單與區數的唯一來源】——不得在任何腳本、程式、測試裡寫死區數或分區名清單。
+#   來源 = Jim 的 xlsx『⑦對照表』分頁(逐區一列:# | 頁籤 | 分區 | 欄數 …)+ 已核准規格書修正單的覆蓋層(EXTRA_ZONES,例:品包)。
+#   每個分區都帶【來源】標籤('xlsx ⑦對照表' / '修正單覆蓋層 <修正單名>'),對帳時才分得清『系統多一區』與『修正單核准的一區』(1045 條 6)。
+#   加一個區塊 = 只改來源(⑦ 或 EXTRA_ZONES)一處;所有讀它的地方(對帳、驗收腳本、畫面檢查)自動跟著變。
+# ══════════════════════════════════════════════════════════════════════════════
+_SEG_ZH = {'裁斷': 'cutting', '針車': 'stitching', '成型': 'assembly', 'STF': 'stf'}
+EXTRA_ZONE_SOURCE = {('cutting', '品包'): '修正單覆蓋層:規格書修正單_20261012_裁斷新增品包分區與MP加總定義'}
+
+
+def seven_zones():
+    """⑦對照表 的分區清單 [(seg, zone)](照 ⑦ 的列序)。讀不到 ⑦ ⇒ 丟 RuntimeError(不回退成寫死清單)。"""
+    import openpyxl
+    wb = openpyxl.load_workbook(XLSX, data_only=True)
+    name7 = next((n for n in wb.sheetnames if '對照表' in n and '⑦' in n), None)
+    if not name7:
+        raise RuntimeError('規格檔沒有 ⑦對照表 分頁')
+    out, on = [], False
+    for r in wb[name7].iter_rows(min_row=1, values_only=True):
+        if r[0] == '#' and r[1] == '頁籤' and r[2] == '分區':
+            on = True
+            continue
+        if on and isinstance(r[0], (int, float)) and r[1] in _SEG_ZH:
+            out.append((_SEG_ZH[r[1]], _norm(str(r[2]))))
+        elif on and r[0] is not None and not isinstance(r[0], (int, float)):
+            break
+    if not out:
+        raise RuntimeError('⑦對照表 讀不到任何分區')
+    return out
+
+
+def expected_zones():
+    """系統【應有】的分區清單 [(seg, zone, 來源標籤)]:⑦對照表 + 已核准修正單覆蓋層(品包等,排在其『照抄』分區之前)。
+    ★區數 = len(expected_zones());沒有任何地方可以寫死『23』或『24』。"""
+    base = [(sg, z, 'xlsx ⑦對照表') for sg, z in seven_zones()]
+    # ⑦ 的分區名可能與資料頁籤同名;覆蓋層依 EXTRA_ZONES 的『排在誰之前』插入
+    for seg_, nz_, clone_ in EXTRA_ZONES:
+        i = next((k for k, x in enumerate(base) if x[0] == seg_ and x[1] == clone_), None)
+        if i is None:
+            raise RuntimeError('⑦ 沒有分區 %s/%s,無法插入覆蓋層分區 %s' % (seg_, clone_, nz_))
+        base.insert(i, (seg_, nz_, EXTRA_ZONE_SOURCE.get((seg_, nz_), '修正單覆蓋層')))
+    return base

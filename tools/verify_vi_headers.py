@@ -200,7 +200,8 @@ with sync_playwright() as pw:
 # 6.1 22 個欄名都出現過?
 seen = set(res['seen_names'])
 missing = [k for k in EXP if k not in seen]
-ck('6.1 22 個欄名在 23 區(兩個 Model × 四頁籤)裡都出現過並驗過', not missing, missing)
+# 2026-10-12(中樞 1045 條 3):區數不寫死——名稱只描述『全部分區(區數讀自 ie_excel_source.expected_zones())』
+ck('6.1 %d 個欄名在全部分區(兩個 Model × 四頁籤)裡都出現過並驗過' % len(EXP), not missing, missing)
 # 6.2 英文與代號
 det = res['details']
 eolr_vi = [n for n, e in res['seen_names'].items() if n == 'EOLR']

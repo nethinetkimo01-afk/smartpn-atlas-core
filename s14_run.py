@@ -27,14 +27,12 @@ import ie_excel_source as X            # noqa: E402
 RESULT = os.path.join(E.DC, '3_過程', '劇本結果_%s.md' % E.RUN_DATE.split('_')[0])
 SEGS = (('cutting', '裁斷'), ('stitching', '針車'), ('assembly', '成型'), ('stf', 'STF'))
 
-# ★★工單 S2 逐字的 23 個分區(★這一份是【工單】那一邊;
-#   ★另一邊是【Excel】那一邊 —— ★兩邊都要對得上,★不是只對一邊)。
-ORDER_ZONES = {
-    'cutting': ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YINGHUI', '移印', '轉印', '其它直工'],
-    'stitching': ['針車主流', '針車支流', '折边', '電腦針車', '其它直工'],
-    'assembly': ['成型主流', '成型支流', '成型UV', '其它直工'],
-    'stf': ['打粗', '水洗', '照射', '貼底', '其它直工'],
-}
+# ★2026-10-12(中樞 20261012_1045 條 3):分區清單與區數【不得寫死】——一律讀 ie_excel_source.expected_zones()(⑦對照表 + 已核准修正單覆蓋層,每區帶來源標籤)。
+# (原『工單 S2 逐字的 23 個分區』寫死清單已移除:那是第三份表述,加一區就會漏改。)
+ORDER_ZONES = {}
+for _sg, _z, _src in X.expected_zones():
+    ORDER_ZONES.setdefault(_sg, []).append(_z)
+N_ZONES = sum(len(v) for v in ORDER_ZONES.values())
 
 READ_ZONES = r"""() => {
   const out = [];
@@ -157,14 +155,14 @@ def act1(br, rec):
     extra = [x for x in seen if x not in want]
     n_goal = sum(1 for col in all_cols if '生產目標' in col)
     spider = [x for x in seen if '水蜘蛛' in x[1]]
-    ok13 = (len(seen) == 23 and not miss and not extra and n_goal == 0
+    ok13 = (len(seen) == N_ZONES and not miss and not extra and n_goal == 0
             and not spider and seen == want and seen == excel)
     rec.add('幕1', '1-3', '過' if ok13 else '不過',
-            '分區 %d(要 23);缺 %s;多 %s;生產目標欄 %d;水蜘蛛分區 %d;順序=工單 %s;順序=Excel %s'
-            % (len(seen), miss or 0, extra or 0, n_goal, len(spider), seen == want, seen == excel))
-    out.append('\n### 1-3 ★23 個分區都看得到 / ★沒有「生產目標」欄 / ★沒有獨立「水蜘蛛」分區')
+            '分區 %d(要 %d,讀自來源);缺 %s;多 %s;生產目標欄 %d;水蜘蛛分區 %d;順序=工單 %s;順序=Excel %s'
+            % (len(seen), N_ZONES, miss or 0, extra or 0, n_goal, len(spider), seen == want, seen == excel))
+    out.append('\n### 1-3 ★全部分區(%d 區,讀自來源)都看得到 / ★沒有「生產目標」欄 / ★沒有獨立「水蜘蛛」分區' % N_ZONES)
     out.append('```')
-    out.append('★分區數 = %d(★要 23)　★缺 = %s　★多 = %s' % (len(seen), miss or '(無)', extra or '(無)'))
+    out.append('★分區數 = %d(★要 %d,讀自來源)　★缺 = %s　★多 = %s' % (len(seen), N_ZONES, miss or '(無)', extra or '(無)'))
     out.append('★「生產目標」欄命中 = %d(★必須 0)' % n_goal)
     out.append('★叫「水蜘蛛」的分區 = %d(★必須 0)' % len(spider))
     out.append('★順序逐格 = 工單 S2 那一份 → %s' % (seen == want))
@@ -203,12 +201,12 @@ def act1(br, rec):
         E.shot(pg, 'S14_1-4_%s_折疊三次後' % segname)
     ok14 = not bad
     rec.add('幕1', '1-4', '過' if ok14 else '不過',
-            '23 區 × 3 次 = %d 次比對;不同 %d 次;基準欄數 %d、基準值數 %d'
-            % (len(rounds), len(bad), base_cols, base_vals))
+            '%d 區 × 3 次 = %d 次比對;不同 %d 次;基準欄數 %d、基準值數 %d'
+            % (N_ZONES, len(rounds), len(bad), base_cols, base_vals))
     out.append('\n### 1-4 ★每個分區的折疊鈕:★連點三次 → 欄與值逐格相同')
     out.append('```')
     out.append('★做法:★每一區【收疊 + 展開】★連做三次,★每一次都與基準逐格比(★不是只比最後一次)')
-    out.append('★比對次數 = %d(23 區 × 3)　★不相同 = %d' % (len(rounds), len(bad)))
+    out.append('★比對次數 = %d(%d 區 × 3)　★不相同 = %d' % (len(rounds), N_ZONES, len(bad)))
     out.append('★★基準值(D4:先確認基準不為 0):★欄 %d 個、★值 %d 個' % (base_cols, base_vals))
     if base_vals == 0:
         out.append('★★據實記:★幕 1 這個 Model ★還沒有任何工序列 ⇒ ★【值】那一半是 ★0 個 ⇒ ★恆綠')
@@ -2340,10 +2338,10 @@ def act8(br, rec):
         tot_zone += len(r['zones'])
 
     n_zone_hit = sum(sum(z['hit'] for z in r['zones']) for _sn, r in zall)
-    ok80 = (tot_zone == 23 and n_zone_hit == tot_zone)
+    ok80 = (tot_zone == N_ZONES and n_zone_hit == tot_zone)
     rec.add('幕8', '8-0', '過' if ok80 else '不過',
-            '四段分區數合計 %d(★工單 23);★分區內命中「匯入」= %d;'
-            '★逐段 %s' % (tot_zone, n_zone_hit,
+            '四段分區數合計 %d(★來源 %d);★分區內命中「匯入」= %d;'
+            '★逐段 %s' % (tot_zone, N_ZONES, n_zone_hit,
                           [(sn, r['page_vis'], r['page_hit']) for sn, r in zall]))
     out.append('### 8-0 ★23 個分區有沒有「匯入」鍵(★D2 ①:入口節點數)\n```')
     out.append('★★工單 S8 逐字:「★每一個分區(23 個)都有一顆【匯入】」')

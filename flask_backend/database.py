@@ -3321,8 +3321,10 @@ OTHER_DIRECT_COLS = ['process_name', 'actual_operators']
 #     ★S9-1 真畫面實得逐字：「★畫面上找不到這一分區的表格(table.zt[data-zone])」★共 8 個分區。
 #   ★★∴ 判準（★寫進 09_失敗紀錄）：★**「欄對得上」不等於「畫面上有那一區」** ——
 #     ★逐格比對要多一個維度：★**分區清單本身**。
-CUTTING_ZONES_SPEC = ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YINGHUI',
-                      '移印', '轉印', '其它直工']
+# ★★2026-10-12(中樞 20261012_1045 條 3):分區清單與區數【不得寫死】——原本這裡的 `CUTTING_ZONES_SPEC`(裁斷 9 區寫死清單)與 `ZONES_FALLBACK`(其餘三段寫死清單)已移除;
+#   分區清單的唯一來源是 `ie_excel_source.expected_zones()` / `ie_zones_for(seg)`(⑦對照表 + 已核准修正單覆蓋層,如品包)。
+#   外部讀者(測試/工具)仍可用 `db.CUTTING_ZONES_SPEC` / `db.ZONES_FALLBACK` 這兩個名字——現在由檔尾的模組 `__getattr__` 即時從來源導出,不是常數。
+
 # ★其餘段的 fallback：**不是憑空編的**，是 2026-08-01 從真庫機械讀出來的該段實際分區
 #   （`SELECT DISTINCT zone FROM ie_process WHERE segment=?` on
 #    D:\smartpn-secrets\real_db_for_recon\atlas.db）。
@@ -3338,44 +3340,7 @@ CUTTING_ZONES_SPEC = ['裁斷機', '裁斷手工', 'ATOM', 'EMMA', 'Laser', 'YIN
 #     **在畫面上根本不存在**；D-1 上線後更嚴重：`get_zone_cols` 直接回 None。
 #   ★`折边` 真庫 0 列但**刻意保留**——F-090：它「該有，只是還沒建資料」，
 #     不得因 0 列而移除。∴ 退路 ⊇ 真庫，而不是 ＝ 真庫。
-ZONES_FALLBACK = {
-    # ★★C-320:舊那一行 `'stitching': ['主流','支流','折边','電腦針車']` ★已刪 ——
-    #   ★它與下面新那一行是【同一個 dict key】⇒ ★兩行並存時後者覆蓋前者,
-    #   ★而「有兩行、其中一行永遠不生效」★是最難讀的一種狀態(0-0-4 第 3 條:一個真相一個位置)。
-    #   ★舊名 主流/支流 ★仍認得 —— 見 `ZONE_ALIAS` 與 `known_zone()` 的真庫路徑。
-    # ★★F-125 之一（中樞 2026-08-05，**更正 F-120 的判定**）：
-    #   成型頁籤定版 ＝ **`成型主區` / `成型UV`**（仍是兩區，改的是名稱不是數量）。
-    #   F-120 原說「以真庫寫法 `成型` 為準、`成型主區` 作廢」——但**兩個名稱都是真庫寫法**
-    #   （F-120 自己的實得段已據實記下這個矛盾），那句話指不出唯一答案。
-    #   ∴ 中樞改以**多數派**定奪：`成型主區` 425 列/10 header vs `成型` 120 列/3 header。
-    #   `成型` 那 120 列視為**同一分區的非標準寫法**，由 `known_zone()` 經真庫認得即可
-    #   （D-2：分區以真庫為準）——**資料層不動，兩邊都不改名、不合併**（R2 只加不改）。
-    #   ★代價（F-125 之一 已明記）：`成型` 改走真庫路徑後，**讀不到庫時它會 fail-loud**。
-    #     ∴ 無庫環境的探針一律用定版名 `成型主區`，用 `成型` 會拿到 None。
-    # ★★C-320（2026-08-17，BT-18）：★退路清單改成【Jim 的 Excel 上的分區名與順序】。
-    #   ★★為什麼要改（★不是為了好看）：★這份退路是【★庫裡還沒有 IE 資料時】用的
-    #     ⇒ ★**全新安裝、以及 129 上線第一天（Model 路一列都沒有）走的就是它**
-    #     ⇒ ★它就是【員工第一眼看到的分區清單】。
-    #   ★逐格對照（Excel ←→ 舊退路）：
-    #       針車主流 ←→ `主流`        針車支流 ←→ `支流`
-    #       成型主流 ←→ `成型主區`     成型支流 ←→ ★**舊退路根本沒有這一區**
-    #       其它直工 ←→ ★**四段全都沒有**（★水蜘蛛先前被當成「列不是分區」而移出清單，
-    #                     ★而 Jim 的 Excel 把它放進【其它直工】這個★分區★的第 1 列）
-    #   ★★舊名【不刪、仍認得】：`ZONE_ALIAS` 有對照，`known_zone()` 仍經真庫認得
-    #     ⇒ ★129 舊路那 10,295 列（用舊名）★一列都不會讀不出來（F-063 同一條紀律）。
-    #   ★順序 = Excel 上分區出現的順序（執行期讀 Excel）——
-    #     ★★順序也是規格：Jim 的表由上到下就是那個順序，★頁面照它排，人才對得起來。
-    'stitching': ['針車主流', '針車支流', '折边', '電腦針車', OTHER_DIRECT],
-    'assembly':  ['成型主流', '成型支流', '成型UV', OTHER_DIRECT],
-    'stf':       ['打粗', '水洗', '照射', '貼底', OTHER_DIRECT],
-    # ★★F-125 之二（中樞 2026-08-05）：**水蜘蛛是「列」不是「分區」**，
-    #   分區定版維持 **19 個**，它**不列為第 20 個** → ∴ 三段的退路清單都把它拿掉。
-    #   那 515 列（assembly 205／cutting 11／stf 149／stitching 150）**一列未動**：
-    #   `known_zone()` 對 WATER_SPIDER 仍短路回 True、`get_zone_cols()` 仍回
-    #   ['process_name','actual_operators']（F-105：只有人數、無標時），
-    #   且 `get_model_ie_sheet()` 有「真庫有、清單沒有的分區也要出現，不吞掉」那段補漏
-    #   —— **列的顯示由資料驅動，不由分區清單驅動**，故移出清單不會讓那 515 列消失。
-}
+# (ZONES_FALLBACK 寫死清單已移除,見上方說明)
 
 
 # ── ★C-007：地基版（cea4a81）的「每分區各自欄位」四支函式，原樣搬過來 ──────────
@@ -3558,9 +3523,7 @@ def known_zone(segment, zone):
     if ie_excel_ok() and (segment, z) in _XLS.EXCEL_ZONE_COLS:
         return True
     if segment == 'cutting':
-        return (z in CUTTING_ZONE_TYPE) or (z in CUTTING_ZONES_SPEC)
-    if z in (ZONES_FALLBACK.get(segment) or []):
-        return True
+        return z in CUTTING_ZONE_TYPE             # ★清單類寫死(SPEC/FALLBACK)已移除:Excel 定義過的分區上面那條已一律認得(1045 條 3)
     # ★★C-829（G-80 / SPEC 第二十一部 21-3 R-2・R-5）：★這裡原本是【讀舊表 `ie_process`】
     #   —— `return z in (ie_zones_for(segment) or [])`（★舊註記 D-2「分區一律以真庫為準」）。
     #   ★★為什麼要拿掉（★不是為了好看）：`ie_zones_for()` 最後讀的是
@@ -5048,10 +5011,14 @@ def _mip_sheet_cols_wanted():
     """編輯頁一列**想要**哪些欄（尚未與真實 schema 取交集）。純函式，不連庫。"""
     want = {'id', 'model_id', 'eolr', 'segment', 'zone', 'seq',
             'updated_by', 'updated_at'}
-    zones = [('cutting', z) for z in CUTTING_ZONES_SPEC]
+    # ★1045 條 3:分區清單從來源讀(Excel 掛不上就只剩型別表的名字;不再有第二份寫死清單)
+    zones = []
+    try:
+        for _seg, _zs in (getattr(_XLS, 'EXCEL_ZONE_ORDER', None) or {}).items():
+            zones += [(_seg, z) for z in _zs]
+    except Exception:
+        pass
     zones += [('cutting', z) for z in CUTTING_ZONE_TYPE]
-    for seg, zs in ZONES_FALLBACK.items():
-        zones += [(seg, z) for z in zs]
     for seg in ('cutting', 'stitching', 'assembly', 'stf'):
         zones.append((seg, WATER_SPIDER))
     for seg, z in zones:
@@ -14278,3 +14245,11 @@ def summary_import_log_list(limit=100):
         return {'ok': True, 'log': []}
     finally:
         conn.close()
+
+def __getattr__(name):
+    """模組層動態屬性(PEP 562):`CUTTING_ZONES_SPEC` / `ZONES_FALLBACK` 不再是常數,而是即時從分區清單來源導出(1045 條 3)。"""
+    if name == 'CUTTING_ZONES_SPEC':
+        return list(ie_zones_for('cutting'))
+    if name == 'ZONES_FALLBACK':
+        return {sg: list(ie_zones_for(sg)) for sg in ('stitching', 'assembly', 'stf')}
+    raise AttributeError('module %r has no attribute %r' % (__name__, name))

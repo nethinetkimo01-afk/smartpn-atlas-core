@@ -622,7 +622,7 @@ def md(R, a):
     A('')
     A('★**分區清單**:⑦ 列 %d 區;%s。' % (len(z), ('畫面有 ⑦ 沒有的分區:' + str(R['screen_only_zones'])) if R['screen_only_zones'] else '畫面 %d 區與 ⑦ 名稱完全相同(多 0、少 %d)' % (sum(1 for t in z if t['screen_found']), sum(1 for t in z if not t['screen_found']))))
     A('')
-    A('## 第二節 · 逐區差異表(⑦ 的 23 區 + 修正單 20261012 覆蓋層 %s = %d 區,以資料頁籤為基準;xlsx 未改)' % ('、'.join(R.get('overlay') or []) or '無', len(R['zones'])))
+    A('## 第二節 · 逐區差異表(⑦ 的 %d 區 + 修正單 20261012 覆蓋層 %s = %d 區,以資料頁籤為基準;xlsx 未改)' % (len(R['zones']) - len(R.get('overlay') or []), '、'.join(R.get('overlay') or []) or '無', len(R['zones'])))
     A('')
     A('讀法:左半 = Excel 資料頁籤該分區的欄(欄序 = 表頭由左到右第幾個有字的格;性質 = 第一筆資料列是公式 → 公式,否則 → 手工;公式 = 第一筆資料列的公式字串);右半 = 系統畫面實際渲染的欄(性質取自畫面:鎖死=公式、下拉選單=下拉、可輸入=手工;無資料列的區取規格表欄性質並標明);「DB 欄」= 該畫面欄對應的資料庫欄(model_ie_process / model_ie_row_actual,無則空)。')
     A('**配對規則:欄名逐字相同(去空白、全半形括號)才算同一欄,不做任何同義對照。** post 群組是唯一例外(資料頁籤欄名帶工序名,畫面不帶,依序配對,整組算 1 項)。')

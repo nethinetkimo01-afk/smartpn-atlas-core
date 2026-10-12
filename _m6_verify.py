@@ -220,8 +220,13 @@ def main():
                 rep['1_匯入鈕總數'] = tot
                 rep['1_沒有鈕的分區'] = zeros
                 rep['1_不只一顆的分區'] = multi
-                rep['★條1_23個分區各一顆匯入'] = bool(
-                    n_zone == 23 and tot == 23 and not zeros and not multi)
+                # ★2026-10-12(中樞 20261012_1045 條 3):分區清單與區數【不得寫死】——一律讀 ie_excel_source.expected_zones()(⑦對照表 + 已核准修正單覆蓋層,每區帶來源標籤)。
+                import sys as _sysz
+                _sysz.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_backend'))
+                import ie_excel_source as _XZ
+                N_ZONES = len(_XZ.expected_zones())
+                rep['★條1_每個分區各一顆匯入(區數=%d,讀自來源)' % N_ZONES] = bool(
+                    n_zone == N_ZONES and tot == N_ZONES and not zeros and not multi)
                 rep['★條1_基準不為0'] = bool(n_zone > 0)
                 dump()
 
