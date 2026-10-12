@@ -160,8 +160,9 @@ try:
     ck('C4 回滾(checkout -B + reset --hard 錨點)後 HEAD^{tree} == 進場前、舊檔回來', git(old, 'rev-parse', 'HEAD^{tree}').stdout.strip() == old_tree
        and os.path.exists(os.path.join(old, 'LEGACY_ONLY_FILE.txt')))
     # 紅向:未追蹤檔撞名 → 拒絕、不動
-    rel = [k[5:] for k in tree_keys if k.startswith('tree/') and k[5:].startswith('00_HANDOFF/') and not os.path.exists(os.path.join(old, *k[5:].split('/')))]
-    coll_path = rel[0] if rel else 'ZZ_NEW_TRACKED_FILE_IN_TREE.txt'
+    rel = [k[5:] for k in sorted(tree_keys) if k.startswith('tree/') and not os.path.exists(os.path.join(old, *k[5:].split('/')))]   # 2026-10-12:不再限 00_HANDOFF/(舊樹錨在 HEAD~25,HEAD 往前走後 00_HANDOFF 都已存在於舊樹,候選變空 → 假紅);任何『舊樹沒有、程式樹有』的檔都能當撞名點
+    assert rel, '舊樹與程式樹完全相同,找不到撞名點(這條紅向無從造出,不得當綠)'
+    coll_path = rel[0]
     os.makedirs(os.path.dirname(os.path.join(old, *coll_path.split('/'))), exist_ok=True)
     open(os.path.join(old, *coll_path.split('/')), 'w', encoding='utf-8').write('現場自己放的未追蹤檔,與包內程式樹撞名\n')
     before = git(old, 'rev-parse', 'HEAD').stdout.strip()
