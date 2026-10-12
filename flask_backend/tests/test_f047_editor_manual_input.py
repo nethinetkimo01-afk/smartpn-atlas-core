@@ -56,6 +56,12 @@ def near(a, b, tol=1e-5):
         return False
 
 
+# ★取樣來源修正 2026-10-12(中樞 20261012 條 2;依據 ⑨系統基本功能 第 7 條『全程完整精度,取整只在顯示層』+ C-944 畫面一律顯示到小數第一位):
+#   畫面值是顯示層取整,不能拿去和完整精度的期望值比 1e-5;這幾條改成『容許顯示精度內的取整誤差(≤ 0.05)』。期望值、程式、顯示一字未動。
+def near_disp(a, b):
+    return near(a, b, tol=0.05 + 1e-9)
+
+
 def freeport():
     s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
 
@@ -382,10 +388,10 @@ def main():
                 goto_seg(seg)
                 sec = pg.locator('span[data-zone-sec="%s"]' % zone).inner_text()
                 th = pg.locator('td[data-zone-th="%s"]' % zone).inner_text()
-                ck('ZS-%s 分區 IE 秒' % zone, near(sec, exp),
+                ck('ZS-%s 分區 IE 秒' % zone, near_disp(sec, exp),
                    '期望 %s／DOM 實得 %s%s' % (exp, sec,
                      '　★45.6 ＝ post 沒進小計' if zone == '裁斷機' else ''))
-                ck('ZT-%s 分區小計（理論人數）' % zone, near(th, exp / DIV),
+                ck('ZT-%s 分區小計（理論人數）' % zone, near_disp(th, exp / DIV),
                    '期望 %.6f／DOM 實得 %s' % (exp / DIV, th))
 
             print('\n  ▸ 段合計 3 段')
@@ -393,9 +399,9 @@ def main():
                 goto_seg(seg)
                 sec = pg.locator('#seg-ie-sec').inner_text()
                 mp = pg.locator('#seg-mp').inner_text()
-                ck('SEG-%s IE 秒合計' % seg, near(sec, exp),
+                ck('SEG-%s IE 秒合計' % seg, near_disp(sec, exp),
                    '期望 %s／DOM 實得 %s' % (exp, sec))
-                ck('SEG-%s 理論人數合計' % seg, near(mp, exp / DIV),
+                ck('SEG-%s 理論人數合計' % seg, near_disp(mp, exp / DIV),
                    '期望 %.6f／DOM 實得 %s' % (exp / DIV, mp))
                 shot(pg, '對帳_%s段' % seg)
 

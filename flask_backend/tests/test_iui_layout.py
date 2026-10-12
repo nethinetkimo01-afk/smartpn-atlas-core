@@ -313,7 +313,8 @@ def main():
                'IE秒 %r／理論人數 %r' % (zsec, zt))
             ck('L-4b ★★分區小計數字 ＝ 後端 `zone_ie_sec` %.4f／`zone_theory` %.4f'
                % (back_sec, back_th),
-               abs(float(zsec) - back_sec) < 1e-4 and abs(float(zt) - back_th) < 1e-4,
+               # ★取樣來源修正 2026-10-12(中樞 20261012 條 2;⑨第7條『取整只在顯示層』+ C-944 一位小數):畫面值只比到顯示精度(≤0.05),後端值才比完整精度。
+               abs(float(zsec) - back_sec) <= 0.05 + 1e-9 and abs(float(zt) - back_th) <= 0.05 + 1e-9,
                '畫面 IE秒 %s vs 後端 %.4f；畫面理論 %s vs 後端 %.4f'
                % (zsec, back_sec, zt, back_th))
 

@@ -269,10 +269,14 @@ def main():
             # ★理論人數 ＝ 分區 IE 秒 ÷ (3600÷EOLR)。**這裡沒有水蜘蛛列**
             #   （`actual_operators=2` 是 D1 的實際人數，不是理論人數）——
             #   第一版把水蜘蛛那 +2 也加進來，是我算錯，不是畫面錯。
+            # ★取樣來源修正 2026-10-12(中樞 20261012 條 2;依據 ⑨系統基本功能 第 7 條『全程完整精度,取整只在顯示層』):
+            #   完整精度只能在【後端值】比(zone_ie_sec / zone_theory,1e-6);畫面是顯示層取整(理論人數一位小數 14.7),
+            #   畫面值只比到【顯示精度內】(≤ 半個末位 0.05)。期望值(exp_sec、DIV)與程式、顯示一字未動。
             ck('Σ-2 ★★★畫面分區小計 ＝ 後端（**畫面填的與庫裡存的對得起來** ← 紅向①的正面）',
-               abs(float(scr_sec) - exp_sec) < 1e-4
-               and abs(float(scr_th) - exp_sec / DIV) < 1e-4
-               and abs((zc2.get('zone_theory') or 0) - exp_sec / DIV) < 1e-6,
+               abs((zc2.get('zone_ie_sec') or 0) - exp_sec) < 1e-6
+               and abs((zc2.get('zone_theory') or 0) - exp_sec / DIV) < 1e-6
+               and abs(float(scr_sec) - (zc2.get('zone_ie_sec') or 0)) <= 0.05 + 1e-9
+               and abs(float(scr_th) - (zc2.get('zone_theory') or 0)) <= 0.05 + 1e-9,
                '畫面 IE秒 %s／理論 %s vs 後端 %.4f／%.6f（側算 %.6f）'
                % (scr_sec, scr_th, zc2.get('zone_ie_sec'), zc2.get('zone_theory'),
                   exp_sec / DIV))
