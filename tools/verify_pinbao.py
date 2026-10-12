@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """品包分區驗收(規格書修正單_20261012_裁斷新增品包分區與MP加總定義 條 2、條 4、條 5;C-1409)。
 隔離庫 + 隔離 serve.py + 真瀏覽器、被指派的 editor 身分。輸出帶時間戳不覆寫。
-  1 裁斷頁籤出現「品包」,位置在轉印之後、其它直工之前(後端順序 + 畫面 DOM 順序都驗)
+  1 裁斷頁籤出現「品包」,位置在其它直工之後、為裁斷最後一區(v2,Jim 11:33;後端順序 + 畫面 DOM 順序都驗)
   2 三欄:序號 / 流程 / 實際人數,沒有第四欄
   3 流程與實際人數可輸入並存得進去;序號自動編號
   4 填值後:實際人數合計增加該值;標時合計、理論人數合計不變
@@ -98,7 +98,7 @@ def main():
         sh0 = sheet()
         order0 = [z['zone'] for z in sh0['zones']]
         i = order0.index('品包') if '品包' in order0 else -1
-        ck('1a 後端分區順序:…轉印 → 品包 → 其它直工', i > 0 and order0[i - 1] == '轉印' and order0[i + 1] == '其它直工', order0)
+        ck('1a 後端分區順序:…轉印 → 其它直工 → 品包(最後一區)', i > 0 and order0[i - 1] == '其它直工' and i == len(order0) - 1, order0)
         zp = next((z for z in sh0['zones'] if z['zone'] == '品包'), {})
         ck('2a 品包欄位(後端):序號/流程/實際人數 三欄,沒有標時/理論人數/寬放率/機器欄', list(zp.get('cols') or []) in (['seq', 'process_name', 'actual_operators'], ['process_name', 'actual_operators']), zp.get('cols'))
         tot = 0
@@ -123,7 +123,7 @@ def main():
             pg.goto(base + '/ie-edit?model_id=%d&eolr=%d&segment=cutting' % (mid, EOLR), wait_until='networkidle'); pg.wait_for_timeout(1400)
             dom_order = pg.eval_on_selector_all('table.zt', 'els=>els.map(e=>e.getAttribute("data-zone"))')
             j = dom_order.index('品包') if '品包' in dom_order else -1
-            ck('1b 畫面 DOM:品包在轉印之後、其它直工之前', j > 0 and dom_order[j - 1] == '轉印' and dom_order[j + 1] == '其它直工', dom_order)
+            ck('1b 畫面 DOM:品包在其它直工之後、為最後一區', j > 0 and dom_order[j - 1] == '其它直工' and j == len(dom_order) - 1, dom_order)
             T = 'table.zt[data-zone="品包"] '
             hdr = pg.eval_on_selector_all(T + 'thead tr:last-child th', "els=>els.map(e=>e.textContent.replace(/\\s+/g,' ').trim())")
             ck('2b 畫面欄名:序號 / 流程 / 實際人數,共三欄(沒有第四欄)', hdr == ['序號', '流程', '實際人數'], hdr)

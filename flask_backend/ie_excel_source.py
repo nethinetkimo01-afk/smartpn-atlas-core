@@ -66,8 +66,8 @@ POST_SUFFIX = {'標準時間': 'std', '理論人數': 'theory', '實際人數': 
 # ★★2026-10-12(規格書修正單_20261012_裁斷新增品包分區與MP加總定義 條 2,依據 Jim 2026-10-12 09:45「我想在裁斷那個標籤,增加一個區塊,叫品包,
 #   欄位明細跟其他直工一樣」):【品包】是系統的覆蓋層分區,★Jim 的 xlsx 裡沒有它,而 Jim 沒有授權改 IE_spec_Jim.xlsx ⇒ 不改檔,
 #   讀入 xlsx 之後在這裡補一個。欄位 ＝ 照抄【其它直工】(序號/流程/實際人數三欄,沒有標時/理論人數/任何計算欄),
-#   位置 ＝ 排在【其它直工】之前(轉印之後)。只加在裁斷頁籤(針車/成型/STF 不加)。分區名不翻譯。
-#   (段, 新分區名, 欄位照抄的分區;新分區排在該分區之前)
+#   位置 ＝ 排在【其它直工】之【後】= 裁斷頁籤最後一區(v2 修正單,Jim 2026-10-12 11:33『加在裁斷的其他直工下』;v1 排在之前,排錯,已作廢)。只加在裁斷頁籤(針車/成型/STF 不加)。分區名不翻譯。
+#   (段, 新分區名, 欄位照抄的分區;新分區排在該分區之後)
 EXTRA_ZONES = (('cutting', '品包', '其它直工'),)
 
 _LOCK = threading.Lock()
@@ -170,7 +170,7 @@ def _parse():
         zone_cols[(seg_, nz_)] = list(zone_cols[(seg_, clone_)])
         col_fmt[(seg_, nz_)] = dict(col_fmt.get((seg_, clone_), {}))
         zo_ = zone_order[seg_]
-        zo_.insert(zo_.index(clone_), nz_)
+        zo_.insert(zo_.index(clone_) + 1, nz_)
     return {'zone_cols': zone_cols, 'zone_order': zone_order,
             'col_fmt': col_fmt, 'page_head': page}, None
 
@@ -324,13 +324,13 @@ def seven_zones():
 
 
 def expected_zones():
-    """系統【應有】的分區清單 [(seg, zone, 來源標籤)]:⑦對照表 + 已核准修正單覆蓋層(品包等,排在其『照抄』分區之前)。
+    """系統【應有】的分區清單 [(seg, zone, 來源標籤)]:⑦對照表 + 已核准修正單覆蓋層(品包等,排在其『照抄』分區之後)。
     ★區數 = len(expected_zones());沒有任何地方可以寫死『23』或『24』。"""
     base = [(sg, z, 'xlsx ⑦對照表') for sg, z in seven_zones()]
-    # ⑦ 的分區名可能與資料頁籤同名;覆蓋層依 EXTRA_ZONES 的『排在誰之前』插入
+    # ⑦ 的分區名可能與資料頁籤同名;覆蓋層依 EXTRA_ZONES 的『排在誰之後』插入
     for seg_, nz_, clone_ in EXTRA_ZONES:
         i = next((k for k, x in enumerate(base) if x[0] == seg_ and x[1] == clone_), None)
         if i is None:
             raise RuntimeError('⑦ 沒有分區 %s/%s,無法插入覆蓋層分區 %s' % (seg_, clone_, nz_))
-        base.insert(i, (seg_, nz_, EXTRA_ZONE_SOURCE.get((seg_, nz_), '修正單覆蓋層')))
+        base.insert(i + 1, (seg_, nz_, EXTRA_ZONE_SOURCE.get((seg_, nz_), '修正單覆蓋層')))
     return base
