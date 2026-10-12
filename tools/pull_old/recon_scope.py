@@ -127,3 +127,25 @@ txt = '\n'.join(A) + '\n'
 if len(sys.argv) > 1:
     open(sys.argv[1], 'w', encoding='utf-8').write(txt)
 print(txt)
+
+# ── 20261012 唯一值重複修正單 條2:先到先留、header id 升冪(不挑列數最多、不挑編號最小)的重算 ──
+fc_ver, fc_dup, fc_rows = 0, 0, []
+for nm, hs in by_name.items():
+    e_keep = 120 if any(imp[h]['eolr'] == 120 for h in hs) else 60
+    same = sorted(h for h in hs if imp[h]['eolr'] == e_keep)
+    fc_ver += sum(imp[h]['rows'] for h in hs if imp[h]['eolr'] != e_keep)
+    for h in same[1:]:
+        fc_dup += imp[h]['rows']
+        fc_rows.append((nm, same[0], imp[same[0]]['rows'], h, imp[h]['rows']))
+fc_should = total - n1609 - nskip - fc_ver - fc_dup
+B = ['', '## 依修正單 條2「header id 升冪、先到先留」重算(與條3 表對照)', '',
+     '| 項 | 列數 |', '|---|---:|', '| 60/120 取版排除 | %d |' % fc_ver,
+     '| 同 EOLR 重複、後到不匯(id 升冪)| **%d**(修正單 條3 表寫 130)|' % fc_dup,
+     '| 應搬總列數 | **%d**(修正單 條5 要求 8707;差 %d)|' % (fc_should, fc_should - 8707), '',
+     '| 鞋型 | 先到(保留)header | 列數 | 後到(不匯)header | 列數 |', '|---|---:|---:|---:|---:|']
+for nm, k, kr, h, hr in sorted(fc_rows):
+    B.append('| %s | %d | %d | %d | %d |' % (nm, k, kr, h, hr))
+B += ['', '修正單 條3 表列的「不匯 header」是 231/3/53/8/184/174(= 舊程式『列數最多』留下的另一套),與條2 的 id 升冪先到先留互相矛盾;兩者無法同時成立。']
+print(chr(10).join(B))
+if len(sys.argv) > 1:
+    open(sys.argv[1], 'a', encoding='utf-8').write(chr(10).join(B) + chr(10))
