@@ -29,6 +29,7 @@
   2  演練參數誤用
   4  **憑證缺席／連不上 —— 零動作**（螢幕上已印出補法卡）
 """
+import io
 import json
 import os
 import sys
@@ -215,61 +216,39 @@ class Pack(dep.Deploy):
                 return self._verify_fail('臨時帳號登入失敗：status=%s body=%s' % (st, body))
             self.step('8-1 真 HTTP 登入（臨時 manager 帳號）', True, 'status=200')
 
-            # ── ① 發佈閘 + fetch + 憑證鏈（GET，唯讀）──
-            st, vs = self._get(opener, '/api/system/version_status')
-            reason = (vs or {}).get('reason', '')
-            gate_detail = ('HTTP %s　reason=%s　local=%s　approved=%s　remote=%s'
-                           % (st, reason, (vs or {}).get('local_commit'),
-                              (vs or {}).get('approved_commit'), (vs or {}).get('remote_commit')))
-            aligned = (st == 200 and reason == 'already_current')
-            self.r['gate_aligned'] = bool(aligned)
-            self.step('8-2 發佈閘/fetch/憑證鏈：GET version_status → %s'
-                      % ('已是最新（閘已對齊）' if aligned else reason or '(無)'), bool(aligned), gate_detail)
-            if not aligned:
-                self.warn('★發佈閘未判「已是最新」（reason=%s）——服務照跑、資料不動。'
-                          'approved≠release 屬中樞放行範圍，不是本包能修的。' % (reason or '(無)'))
-
-            # ── ② 真按更新鍵（POST）──
-            prev = self._selfcheck_latest(opener)
-            prev_time = (prev or {}).get('time', '')
-            st, body = self._http(opener, '/api/system/update', {})
-            trig_detail = ('HTTP %s　triggered=%s　task=%s　blocked_by=%s　msg=%s'
-                           % (st, body.get('triggered'), body.get('task'), body.get('blocked_by'),
-                              (body.get('message') or body.get('error') or '')[:90]))
-            triggered = (st == 200 and body.get('triggered') is True)
-            self.step('8-3 真按更新鍵：POST /api/system/update → 單一通道觸發排程', triggered, trig_detail)
-            if not triggered:
-                if body.get('blocked_by') == 'trigger':
-                    self.warn('★更新鍵按下去回「排程叫不動」（503 blocked_by=trigger）——'
-                              '多半是每晚更新排程沒註冊上（見上一步 N）。服務照跑、資料不動。')
-                return self._verify_fail(trig_detail)
-
-            # ── ③ 等排程真的跑完、看它寫下什麼 ──
-            entry, waited = self._wait_selfcheck(opener, prev_time, SELFCHECK_WAIT)
-            self.r['selfcheck'] = {'result': (entry or {}).get('result'),
-                                   'reason': (entry or {}).get('reason', ''),
-                                   'time': (entry or {}).get('time', ''), 'waited': waited}
-            if not entry:
-                self.r['verify_button'] = False
-                self.r['verify_detail'] = trig_detail + '；等 %ss 未見新的自檢結果' % waited
-                self.step('8-4 排程跑完並寫下結果（輪詢 /api/system/selfcheck）', False,
-                          '等了 %ss 仍無新結果（★未取得結果 ≠ 失敗，但也不算成功）' % waited)
-                self.warn('更新鍵已觸發，但 %ss 內沒等到排程結果。/it 排程需該使用者已登入才會跑——'
-                          '請開自檢頁（系統 → 資料自檢）看稍後的結果。' % waited)
-                return False
-            res = entry.get('result')
-            good = res in ('no-op', 'success')
-            self.r['verify_button'] = bool(good)
-            self.r['verify_detail'] = ('%s；自檢頁 result=%s reason=%s local=%s（等 %ss）'
-                                       % (trig_detail, res, entry.get('reason'),
-                                          entry.get('local_commit'), waited))
-            self.step('8-4 排程真的跑完並寫下結果：result=%s（%s）'
-                      % (res, '已最新／已更新' if good else '非成功態'), good,
-                      self.r['verify_detail'])
+            # ── ① 換版流程的更新鍵狀態(GET /api/update/status,唯讀;★不走 git、不觸發排程、不輪詢)──
+            #    【2026-10-12 中樞 20261012_0940 條 3】129 更新通道不走 git:舊的 8-2 發佈閘/fetch/憑證鏈、8-3 觸發 D-48 夜更、
+            #    8-4 輪詢 selfcheck 一律作廢(GitHub 已停用,那條鏈不可能成立)。改驗『換版流程的鈕可用』+『版本由指紋判』。
+            st, us = self._get(opener, '/api/update/status')
+            okst = (st == 200 and isinstance(us, dict) and us.get('running') is False)
+            self.step('8-2 換版流程更新鍵狀態：GET /api/update/status → %s'
+                      % ('可用(未在更新中)' if okst else 'HTTP %s' % st), bool(okst),
+                      'HTTP %s　running=%s　current=%s　available=%s' % (
+                          st, (us or {}).get('running') if isinstance(us, dict) else None,
+                          (us or {}).get('current') if isinstance(us, dict) else None,
+                          bool((us or {}).get('available')) if isinstance(us, dict) else None))
+            # ── ② 版本由 MANIFEST 的程式樹逐檔 sha256 推算的 build 指紋判(不用 git)──
+            exp, got = None, None
+            try:
+                with io.open(os.path.join(dep.PACK, 'MANIFEST.json'), encoding='utf-8') as f:
+                    man = json.load(f)
+                sys.path.insert(0, os.path.join(self.root, 'flask_backend'))
+                import version_info as _vi
+                exp = _vi.fingerprint_of({k[5:]: v for k, v in (man.get('files') or {}).items() if k.startswith('tree/')})
+                hst, hb = self._get(opener, '/api/health')
+                got = (hb or {}).get('build') if isinstance(hb, dict) else None
+            except Exception as e:                                   # noqa: BLE001
+                self.warn('版本指紋比對出錯:%r' % (e,))
+            vok = bool(exp) and exp == got
+            self.step('8-3 版本由指紋判(不用 git)：健康頁 build == MANIFEST 程式樹推算指紋', vok,
+                      '健康頁 build=%s　MANIFEST 推算=%s' % (got, exp))
+            good = bool(okst and vok)
+            self.r['verify_button'] = good
+            self.r['verify_detail'] = '更新鍵狀態可用=%s；build 指紋相符=%s(換版式,不走 git)' % (okst, vok)
+            self.r['gate_aligned'] = bool(vok)
             if not good:
-                self.warn('★更新鍵鏈跑完但結果非成功態（result=%s reason=%s）——'
-                          '系統仍在新版上跑；請拍照回報。' % (res, entry.get('reason')))
-            return bool(good)
+                self.warn('★換版式驗證未全過(%s)——部署已成功、服務照跑、資料不動;請拍照回報。' % self.r['verify_detail'])
+            return good
         except Exception as e:
             return self._verify_fail('驗證過程劇本外例外：%r' % e)
         finally:

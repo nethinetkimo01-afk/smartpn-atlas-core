@@ -1,6 +1,14 @@
 # -*- coding: utf-8 -*-
 """test_deploy_129_pack_drill.py — 129 雙擊包（重建版）的驗收閘門。
 
+【已作廢 2026-10-12,依「GitHub 已停用」+ 1012 條 1:129 更新不走 git】(中樞 20261012_0940 條 3)
+  凡依賴 git fetch / 快轉 / origin 的部分——劇本 A~D 的『按更新鍵(D-48 git 夜更)』半段、演練 1 的 D-48 夜更排程與 8-3/8-2/8-4 按鍵鏈檢查——一律作廢,
+  預設不跑(輸出 [作廢]、不計綠紅);不刪檔、斷言一字未改。要看舊行為:環境變數 ATLAS_PACK_DRILL_LEGACY_GIT=1。
+  換版式的劇本 A~D(已是最新/換版成功/失敗自動回滾/取包被拒;不走 git)見 test_swap_scenarios_abcd.py。
+  本檔仍有效的部分:無歷史安裝(演練 1、單型性演練 2、紅向 D 移走程式樹)、缺鑰匙不阻擋安裝(包層級)。
+  跑法一律走 tools/run_bounded.py(逾時 + drill_exit 結束標記,不得輪詢等待;本檔約 20 分鐘,逾時請給 1500 以上)。
+
+
 ★這支測的不是「程式碼長得對不對」，是「**這包到了 129 會不會成功**」（D-36：只帶演練到全綠的包）。
   所以鏡像 129 必須在四個會決定成敗的維度上與現場同形，缺一項這場演練就沒有舉證力：
 
@@ -696,6 +704,14 @@ def press_update(c, limit=90, allow_direct=True):
     return st, body, None, int(time.time() - t0), 'direct'
 
 
+LEGACY_GIT_CHAIN = os.environ.get('ATLAS_PACK_DRILL_LEGACY_GIT') == '1'
+
+
+def void_check(name, why=''):
+    """作廢的檢查:印出、不計綠紅(不是通過,也不是失敗)。"""
+    emit('  [作廢] %s%s' % (name, ('　— ' + why) if why else ''))
+
+
 def sim_head():
     return (run(['git', '-C', SIM_REPO, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
 
@@ -1024,168 +1040,174 @@ def main():
         qx = qn.stdout or ''
         m = re.search(r'<UserId>\s*(.*?)\s*</UserId>', qx, re.I | re.S)
         uid = (m.group(1).strip() if m else '')
-        check('演練1 D-48 每晚更新排程註冊上且指向 nightly_update.bat', qn.returncode == 0
+        (check if LEGACY_GIT_CHAIN else (lambda n, *a, **k: void_check(n, 'D-48 git 夜更/按鍵鏈,GitHub 已停用 → 作廢')))('演練1 D-48 每晚更新排程註冊上且指向 nightly_update.bat', qn.returncode == 0
               and 'nightly_update.bat' in qx, 'rc=%s' % qn.returncode)
-        check('演練1 D-48 排程執行身分**非 SYSTEM**（認證根治）',
+        (check if LEGACY_GIT_CHAIN else (lambda n, *a, **k: void_check(n, 'D-48 git 夜更/按鍵鏈,GitHub 已停用 → 作廢')))('演練1 D-48 排程執行身分**非 SYSTEM**（認證根治）',
               bool(uid) and 'S-1-5-18' not in uid.upper() and 'SYSTEM' not in uid.upper(),
               'UserId=%s' % (uid or '(空)'))
-        check('演練1 D-48 排程 LogonType=InteractiveToken（用現場使用者權杖取 GCM 憑證）',
+        (check if LEGACY_GIT_CHAIN else (lambda n, *a, **k: void_check(n, 'D-48 git 夜更/按鍵鏈,GitHub 已停用 → 作廢')))('演練1 D-48 排程 LogonType=InteractiveToken（用現場使用者權杖取 GCM 憑證）',
               'InteractiveToken' in qx)
-        check('演練1 包已**自己真的按過一次更新鍵**（8-3 單一通道觸發成功）',
+        (check if LEGACY_GIT_CHAIN else (lambda n, *a, **k: void_check(n, 'D-48 git 夜更/按鍵鏈,GitHub 已停用 → 作廢')))('演練1 包已**自己真的按過一次更新鍵**（8-3 單一通道觸發成功）',
               '[OK] 8-3 真按更新鍵' in out1,
               [ln.strip()[:110] for ln in out1.splitlines() if '8-3 真按更新鍵' in ln][:1])
         cmd_of_task, args_of_task = task_command(DRILL_NIGHTLY_TASK)
-        check('演練1 排程指向的命令列＝ nightly_update.bat（按鍵觸發的就是它；下面四劇本跑的也是它）',
+        (check if LEGACY_GIT_CHAIN else (lambda n, *a, **k: void_check(n, 'D-48 git 夜更/按鍵鏈,GitHub 已停用 → 作廢')))('演練1 排程指向的命令列＝ nightly_update.bat（按鍵觸發的就是它；下面四劇本跑的也是它）',
               'nightly_update.bat' in (cmd_of_task + ' ' + args_of_task),
               '%s %s' % (cmd_of_task, args_of_task))
 
         ok, det = seed_manager()
         check('演練1 後置：鏡像庫種出 manager 帳號（供真按鍵用）', ok, det)
 
-        # ── 劇本 A：已最新 ─────────────────────────────────────────────────
-        emit('')
-        emit('── 劇本 A：真按更新鍵（現場已是最新）→ 排程 no-op、什麼都不動' + '─' * 12)
-        c, st, body = login()
-        check('劇本A 真 HTTP 登入 manager 成功', st == 200 and body.get('ok'), 'status=%s' % st)
-        preA_head, preA_fp = sim_head(), dep.fingerprint(SIM_DB)
-        pst, pbody, entryA, waited, viaA = press_update(c)
-        check('劇本A 更新鍵回 200 triggered（單一通道：不在服務內跑 git，觸發 ie5 排程）',
-              pst == 200 and pbody.get('triggered') is True,
-              'status=%s task=%s' % (pst, pbody.get('task')))
-        check('劇本A 更新鏈真的跑完並寫下結果（等 %ds，途徑=%s）' % (waited, viaA), bool(entryA),
-              'result=%s reason=%s' % ((entryA or {}).get('result'), (entryA or {}).get('reason')))
-        # ★口徑（實得修正）：「已最新」的真正判準是 **reason=already_current 且沒有拉到新版**
-        #   （HEAD 未動），而**不是** result 字串本身——already_current 路徑在服務需要冪等自癒時
-        #   會回 success（仍是「沒有新版」，只是順手把服務確認/起回來）。用 reason+HEAD 判才不會假紅。
-        check('劇本A 已是最新：reason=already_current 且沒有拉到新版（HEAD 未動）',
-              (entryA or {}).get('reason') == 'already_current' and sim_head() == preA_head,
-              'reason=%s result=%s HEAD=%s' % ((entryA or {}).get('reason'),
-                                               (entryA or {}).get('result'), sim_head()))
-        check('劇本A HEAD 未動', sim_head() == preA_head, 'HEAD=%s' % sim_head())
-        check('劇本A 指紋未動 + 服務仍 200',
-              dep.same_fp(preA_fp, dep.fingerprint(SIM_DB)) and http_health()[0] == 200,
-              dep.fp_str(dep.fingerprint(SIM_DB)))
+        if LEGACY_GIT_CHAIN:      # 【已作廢 2026-10-12,依「GitHub 已停用」+ 1012 條 1:129 更新不走 git】預設不跑;換版式劇本見 test_swap_scenarios_abcd.py
+            # ── 劇本 A：已最新 ─────────────────────────────────────────────────
+            emit('')
+            emit('── 劇本 A：真按更新鍵（現場已是最新）→ 排程 no-op、什麼都不動' + '─' * 12)
+            c, st, body = login()
+            check('劇本A 真 HTTP 登入 manager 成功', st == 200 and body.get('ok'), 'status=%s' % st)
+            preA_head, preA_fp = sim_head(), dep.fingerprint(SIM_DB)
+            pst, pbody, entryA, waited, viaA = press_update(c)
+            check('劇本A 更新鍵回 200 triggered（單一通道：不在服務內跑 git，觸發 ie5 排程）',
+                  pst == 200 and pbody.get('triggered') is True,
+                  'status=%s task=%s' % (pst, pbody.get('task')))
+            check('劇本A 更新鏈真的跑完並寫下結果（等 %ds，途徑=%s）' % (waited, viaA), bool(entryA),
+                  'result=%s reason=%s' % ((entryA or {}).get('result'), (entryA or {}).get('reason')))
+            # ★口徑（實得修正）：「已最新」的真正判準是 **reason=already_current 且沒有拉到新版**
+            #   （HEAD 未動），而**不是** result 字串本身——already_current 路徑在服務需要冪等自癒時
+            #   會回 success（仍是「沒有新版」，只是順手把服務確認/起回來）。用 reason+HEAD 判才不會假紅。
+            check('劇本A 已是最新：reason=already_current 且沒有拉到新版（HEAD 未動）',
+                  (entryA or {}).get('reason') == 'already_current' and sim_head() == preA_head,
+                  'reason=%s result=%s HEAD=%s' % ((entryA or {}).get('reason'),
+                                                   (entryA or {}).get('result'), sim_head()))
+            check('劇本A HEAD 未動', sim_head() == preA_head, 'HEAD=%s' % sim_head())
+            check('劇本A 指紋未動 + 服務仍 200',
+                  dep.same_fp(preA_fp, dep.fingerprint(SIM_DB)) and http_health()[0] == 200,
+                  dep.fp_str(dep.fingerprint(SIM_DB)))
 
-        # 紅向 A：把排程刪掉 → 同一顆按鍵必須**明講叫不動**（503），不是靜默成功。
-        subprocess.run(['schtasks', '/delete', '/tn', DRILL_NIGHTLY_TASK, '/f'],
-                       capture_output=True, encoding='utf-8', errors='replace')
-        rst, rbody = c.post('/api/system/update', {})
-        check('★紅向A：排程刪掉後按更新鍵 → 503 blocked_by=trigger（明講叫不動，非靜默綠）',
-              rst == 503 and rbody.get('blocked_by') == 'trigger',
-              'status=%s blocked_by=%s' % (rst, rbody.get('blocked_by')))
-        reg = run([SIM_PY_EXE, os.path.join(SIM_FB, 'nightly_update.py'), '--register',
-                   '--root', SIM_REPO], timeout=300, env=sim_env())
-        check('★紅向A 還原：重新註冊排程成功（下一場才有東西可觸發）', reg.returncode == 0,
-              ((reg.stdout or '') + (reg.stderr or '')).strip().splitlines()[-1][:120])
+            # 紅向 A：把排程刪掉 → 同一顆按鍵必須**明講叫不動**（503），不是靜默成功。
+            subprocess.run(['schtasks', '/delete', '/tn', DRILL_NIGHTLY_TASK, '/f'],
+                           capture_output=True, encoding='utf-8', errors='replace')
+            rst, rbody = c.post('/api/system/update', {})
+            check('★紅向A：排程刪掉後按更新鍵 → 503 blocked_by=trigger（明講叫不動，非靜默綠）',
+                  rst == 503 and rbody.get('blocked_by') == 'trigger',
+                  'status=%s blocked_by=%s' % (rst, rbody.get('blocked_by')))
+            reg = run([SIM_PY_EXE, os.path.join(SIM_FB, 'nightly_update.py'), '--register',
+                       '--root', SIM_REPO], timeout=300, env=sim_env())
+            check('★紅向A 還原：重新註冊排程成功（下一場才有東西可觸發）', reg.returncode == 0,
+                  ((reg.stdout or '') + (reg.stderr or '')).strip().splitlines()[-1][:120])
 
-        # ── 劇本 B：有新版 → 成功 ──────────────────────────────────────────
-        emit('')
-        emit('── 劇本 B：真按更新鍵（遠端有已核可新版）→ 走安全鏈更新成功' + '─' * 14)
-        sha_b = author_version(wt, rel_sha, 'DRILL_B.txt')
-        emit('鏡像 origin/release → %s（已核可）' % sha_b)
-        preB_head, preB_fp = sim_head(), dep.fingerprint(SIM_DB)
-        check('劇本B 前提：現場仍在舊版（%s ≠ 新版 %s）' % (preB_head, sha_b), preB_head != sha_b)
-        pst, pbody, entryB, waited, viaB = press_update(c)
-        check('劇本B 更新鍵回 200 triggered', pst == 200 and pbody.get('triggered') is True,
-              'status=%s' % pst)
-        check('劇本B 更新鏈跑完並寫下結果（等 %ds，途徑=%s）' % (waited, viaB), bool(entryB),
-              'result=%s' % (entryB or {}).get('result'))
-        check('劇本B 結果＝success', (entryB or {}).get('result') == 'success',
-              'result=%s detail=%s' % ((entryB or {}).get('result'),
-                                       ((entryB or {}).get('detail') or '')[:120]))
-        headB = sim_head()
-        check('劇本B 程式碼真的到了新版 %s' % sha_b, headB == sha_b, 'HEAD=%s' % headB)
-        check('劇本B 更新後服務起得來（健康頁 200）', http_health()[0] == 200, http_health()[1][:80])
-        check('劇本B 資料零損失（更新前後指紋相同）',
-              dep.same_fp(preB_fp, dep.fingerprint(SIM_DB)), dep.fp_str(dep.fingerprint(SIM_DB)))
-        # ★紅向對比的真正變因是**有沒有拉到新版**（reason / HEAD 變動），不是 result 字串：
-        #   劇本A reason=already_current 且 HEAD 未動（沒新版）；劇本B reason 非 already_current
-        #   且 HEAD 前進到新版。兩者對比證明「這條鏈會分辨有沒有新版」，非恆等。
-        check('★紅向B：無新版時 reason=already_current 且 HEAD 不動、有新版時 HEAD 前進到新版 '
-              '→ 證鏈會分辨（非恆等）',
-              (entryA or {}).get('reason') == 'already_current'
-              and (entryB or {}).get('reason') != 'already_current'
-              and sim_head() == sha_b,
-              'A.reason=%s　B.reason=%s　B.HEAD=%s' % ((entryA or {}).get('reason'),
-                                                       (entryB or {}).get('reason'), sim_head()))
+            # ── 劇本 B：有新版 → 成功 ──────────────────────────────────────────
+            emit('')
+            emit('── 劇本 B：真按更新鍵（遠端有已核可新版）→ 走安全鏈更新成功' + '─' * 14)
+            sha_b = author_version(wt, rel_sha, 'DRILL_B.txt')
+            emit('鏡像 origin/release → %s（已核可）' % sha_b)
+            preB_head, preB_fp = sim_head(), dep.fingerprint(SIM_DB)
+            check('劇本B 前提：現場仍在舊版（%s ≠ 新版 %s）' % (preB_head, sha_b), preB_head != sha_b)
+            pst, pbody, entryB, waited, viaB = press_update(c)
+            check('劇本B 更新鍵回 200 triggered', pst == 200 and pbody.get('triggered') is True,
+                  'status=%s' % pst)
+            check('劇本B 更新鏈跑完並寫下結果（等 %ds，途徑=%s）' % (waited, viaB), bool(entryB),
+                  'result=%s' % (entryB or {}).get('result'))
+            check('劇本B 結果＝success', (entryB or {}).get('result') == 'success',
+                  'result=%s detail=%s' % ((entryB or {}).get('result'),
+                                           ((entryB or {}).get('detail') or '')[:120]))
+            headB = sim_head()
+            check('劇本B 程式碼真的到了新版 %s' % sha_b, headB == sha_b, 'HEAD=%s' % headB)
+            check('劇本B 更新後服務起得來（健康頁 200）', http_health()[0] == 200, http_health()[1][:80])
+            check('劇本B 資料零損失（更新前後指紋相同）',
+                  dep.same_fp(preB_fp, dep.fingerprint(SIM_DB)), dep.fp_str(dep.fingerprint(SIM_DB)))
+            # ★紅向對比的真正變因是**有沒有拉到新版**（reason / HEAD 變動），不是 result 字串：
+            #   劇本A reason=already_current 且 HEAD 未動（沒新版）；劇本B reason 非 already_current
+            #   且 HEAD 前進到新版。兩者對比證明「這條鏈會分辨有沒有新版」，非恆等。
+            check('★紅向B：無新版時 reason=already_current 且 HEAD 不動、有新版時 HEAD 前進到新版 '
+                  '→ 證鏈會分辨（非恆等）',
+                  (entryA or {}).get('reason') == 'already_current'
+                  and (entryB or {}).get('reason') != 'already_current'
+                  and sim_head() == sha_b,
+                  'A.reason=%s　B.reason=%s　B.HEAD=%s' % ((entryA or {}).get('reason'),
+                                                           (entryB or {}).get('reason'), sim_head()))
 
-        # ★★A-6（D-DRILL-01 同型第四次的守點，2026-08-04）：**劇本 B 是唯一會重啟服務的劇本**
-        #   —— 更新鏈由排程（InteractiveToken／全新環境）停服務再起服務，新進程的 ATLAS_*
-        #   只剩「使用者層登錄檔有的那些」。隔離身分若沒活過這一次重啟，**後面每一顆按鍵都會
-        #   叫錯排程名 → 503**（本輪 9 紅的全部）。故守點釘在這裡，不是等劇本 C 紅了才知道。
-        for _n in sorted(PINNED_ENV):
-            check('A-6 隔離身分活過「劇本B 重啟服務」：使用者層 %s 仍是演練值' % _n,
-                  user_env_get(_n) == PINNED_ENV[_n](),
-                  '期望=%r 實得=%r' % (PINNED_ENV[_n](), user_env_get(_n)))
-        check('A-6b 服務要叫的那個排程真的在（ABSENT＝叫不動，就是 503 blocked_by=trigger 的成因）',
-              task_state(DRILL_NIGHTLY_TASK) != 'ABSENT',
-              '%s=%s' % (DRILL_NIGHTLY_TASK, task_state(DRILL_NIGHTLY_TASK)))
+            # ★★A-6（D-DRILL-01 同型第四次的守點，2026-08-04）：**劇本 B 是唯一會重啟服務的劇本**
+            #   —— 更新鏈由排程（InteractiveToken／全新環境）停服務再起服務，新進程的 ATLAS_*
+            #   只剩「使用者層登錄檔有的那些」。隔離身分若沒活過這一次重啟，**後面每一顆按鍵都會
+            #   叫錯排程名 → 503**（本輪 9 紅的全部）。故守點釘在這裡，不是等劇本 C 紅了才知道。
+            for _n in sorted(PINNED_ENV):
+                check('A-6 隔離身分活過「劇本B 重啟服務」：使用者層 %s 仍是演練值' % _n,
+                      user_env_get(_n) == PINNED_ENV[_n](),
+                      '期望=%r 實得=%r' % (PINNED_ENV[_n](), user_env_get(_n)))
+            check('A-6b 服務要叫的那個排程真的在（ABSENT＝叫不動，就是 503 blocked_by=trigger 的成因）',
+                  task_state(DRILL_NIGHTLY_TASK) != 'ABSENT',
+                  '%s=%s' % (DRILL_NIGHTLY_TASK, task_state(DRILL_NIGHTLY_TASK)))
 
-        # ── 劇本 C：中途失敗 → 自動退回、指紋不變 ────────────────────────────
-        emit('')
-        emit('── 劇本 C：真按更新鍵（新版帶壞 migration）→ 安全鏈自動退回' + '─' * 14)
-        sha_c = author_version(wt, sha_b, 'DRILL_C.txt', break_migrate=True)
-        emit('鏡像 origin/release → %s（已核可，且 migrate 會真的爆）' % sha_c)
-        preC_head, preC_fp = sim_head(), dep.fingerprint(SIM_DB)
-        pst, pbody, entryC, waited, viaC = press_update(c)
-        check('劇本C 更新鍵回 200 triggered', pst == 200 and pbody.get('triggered') is True,
-              'status=%s' % pst)
-        check('劇本C 更新鏈跑完並寫下結果（等 %ds，途徑=%s）' % (waited, viaC), bool(entryC),
-              'result=%s' % (entryC or {}).get('result'))
-        check('劇本C 結果＝failed 且標記已回滾', (entryC or {}).get('result') == 'failed'
-              and bool((entryC or {}).get('rolled_back')),
-              'result=%s rolled_back=%s' % ((entryC or {}).get('result'),
-                                            (entryC or {}).get('rolled_back')))
-        headC = sim_head()
-        check('劇本C 程式碼**自動退回**到失敗前的版本 %s（沒有停在壞版 %s）' % (preC_head, sha_c),
-              headC == preC_head, 'HEAD=%s' % headC)
-        postC = dep.fingerprint(SIM_DB)
-        check('劇本C ★指紋不變（退回後三指紋 == 進場前）', dep.same_fp(preC_fp, postC),
-              '前 %s ／ 後 %s' % (dep.fp_str(preC_fp), dep.fp_str(postC)))
-        check('劇本C 服務仍活（退回後起回舊版，健康頁 200）', http_health()[0] == 200,
-              http_health()[1][:80])
-        # 紅向 C-1：指紋偵測器有牙（對拋棄式副本動一格 → 指紋必須翻）
-        tmpdb = os.path.join(SIM, 'fp_teeth.db')
-        shutil.copyfile(SIM_DB, tmpdb)
-        conn = sqlite3.connect(tmpdb)
-        conn.execute('UPDATE ie_process SET actual_operators = COALESCE(actual_operators,0) + 1 '
-                     'WHERE rowid = (SELECT MIN(rowid) FROM ie_process WHERE ' + dep.ACTUAL_COND + ')')
-        conn.commit()
-        conn.close()
-        teeth = dep.fingerprint(tmpdb)
-        check('★紅向C-1：零損失偵測器有牙 —— 拋棄式副本改一格 → 指紋立刻翻紅（不是恆等）',
-              not dep.same_fp(postC, teeth), '原 %s ／ 改後 %s' % (dep.fp_str(postC), dep.fp_str(teeth)))
-        os.remove(tmpdb)
-        check('★紅向C-2：同一條鏈在乾淨新版是 success（劇本B）、帶炸彈才 failed+回滾 '
-              '→ 證回滾不是「永遠回滾」',
-              (entryB or {}).get('result') == 'success' and (entryC or {}).get('result') == 'failed')
+            # ── 劇本 C：中途失敗 → 自動退回、指紋不變 ────────────────────────────
+            emit('')
+            emit('── 劇本 C：真按更新鍵（新版帶壞 migration）→ 安全鏈自動退回' + '─' * 14)
+            sha_c = author_version(wt, sha_b, 'DRILL_C.txt', break_migrate=True)
+            emit('鏡像 origin/release → %s（已核可，且 migrate 會真的爆）' % sha_c)
+            preC_head, preC_fp = sim_head(), dep.fingerprint(SIM_DB)
+            pst, pbody, entryC, waited, viaC = press_update(c)
+            check('劇本C 更新鍵回 200 triggered', pst == 200 and pbody.get('triggered') is True,
+                  'status=%s' % pst)
+            check('劇本C 更新鏈跑完並寫下結果（等 %ds，途徑=%s）' % (waited, viaC), bool(entryC),
+                  'result=%s' % (entryC or {}).get('result'))
+            check('劇本C 結果＝failed 且標記已回滾', (entryC or {}).get('result') == 'failed'
+                  and bool((entryC or {}).get('rolled_back')),
+                  'result=%s rolled_back=%s' % ((entryC or {}).get('result'),
+                                                (entryC or {}).get('rolled_back')))
+            headC = sim_head()
+            check('劇本C 程式碼**自動退回**到失敗前的版本 %s（沒有停在壞版 %s）' % (preC_head, sha_c),
+                  headC == preC_head, 'HEAD=%s' % headC)
+            postC = dep.fingerprint(SIM_DB)
+            check('劇本C ★指紋不變（退回後三指紋 == 進場前）', dep.same_fp(preC_fp, postC),
+                  '前 %s ／ 後 %s' % (dep.fp_str(preC_fp), dep.fp_str(postC)))
+            check('劇本C 服務仍活（退回後起回舊版，健康頁 200）', http_health()[0] == 200,
+                  http_health()[1][:80])
+            # 紅向 C-1：指紋偵測器有牙（對拋棄式副本動一格 → 指紋必須翻）
+            tmpdb = os.path.join(SIM, 'fp_teeth.db')
+            shutil.copyfile(SIM_DB, tmpdb)
+            conn = sqlite3.connect(tmpdb)
+            conn.execute('UPDATE ie_process SET actual_operators = COALESCE(actual_operators,0) + 1 '
+                         'WHERE rowid = (SELECT MIN(rowid) FROM ie_process WHERE ' + dep.ACTUAL_COND + ')')
+            conn.commit()
+            conn.close()
+            teeth = dep.fingerprint(tmpdb)
+            check('★紅向C-1：零損失偵測器有牙 —— 拋棄式副本改一格 → 指紋立刻翻紅（不是恆等）',
+                  not dep.same_fp(postC, teeth), '原 %s ／ 改後 %s' % (dep.fp_str(postC), dep.fp_str(teeth)))
+            os.remove(tmpdb)
+            check('★紅向C-2：同一條鏈在乾淨新版是 success（劇本B）、帶炸彈才 failed+回滾 '
+                  '→ 證回滾不是「永遠回滾」',
+                  (entryB or {}).get('result') == 'success' and (entryC or {}).get('result') == 'failed')
 
-        # ── 劇本 D：憑證缺席 ────────────────────────────────────────────────
-        emit('')
-        emit('── 劇本 D：憑證缺席 → 明講、不亂動（按鍵鏈 + 包層級自檢兩面）' + '─' * 10)
-        run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])
-        preD_head, preD_fp = sim_head(), dep.fingerprint(SIM_DB)
-        t0 = time.time()
-        pst, pbody, entryD, waited, viaD = press_update(c, limit=60)
-        secs = time.time() - t0
-        check('劇本D 更新鍵回 200 triggered（按得下去，不是當場壞掉）',
-              pst == 200 and pbody.get('triggered') is True, 'status=%s' % pst)
-        check('劇本D 更新鏈跑完並寫下結果（等 %ds，途徑=%s；沒掛在 GCM 彈窗上）' % (waited, viaD),
-              bool(entryD) and secs < 300, 'secs=%.0f' % secs)
-        reasonD = (entryD or {}).get('reason') or ''
-        check('劇本D 自檢頁**明講**：result=failed 且 reason 屬取不到/讀不到類（鑰匙類）',
-              (entryD or {}).get('result') == 'failed'
-              and any(k in reasonD for k in ('fetch', 'gate', 'branch')),
-              'result=%s reason=%s' % ((entryD or {}).get('result'), reasonD))
-        check('劇本D **不亂動**：HEAD 未變', sim_head() == preD_head, 'HEAD=%s' % sim_head())
-        check('劇本D **不亂動**：指紋未變 + 服務仍 200',
-              dep.same_fp(preD_fp, dep.fingerprint(SIM_DB)) and http_health()[0] == 200,
-              dep.fp_str(dep.fingerprint(SIM_DB)))
-        sc_html = os.path.join(SIM_REPO, 'selfcheck.html')
-        html = open(sc_html, encoding='utf-8', errors='replace').read() if os.path.isfile(sc_html) else ''
-        check('劇本D 自檢頁畫面把這種 reason 顯示成「鑰匙失效」（現場看得懂的話）',
-              'isKeyLost' in html and '鑰匙' in html,
-              'selfcheck.html 內含 isKeyLost + 鑰匙字樣')
+            # ── 劇本 D：憑證缺席 ────────────────────────────────────────────────
+            emit('')
+            emit('── 劇本 D：憑證缺席 → 明講、不亂動（按鍵鏈 + 包層級自檢兩面）' + '─' * 10)
+            run(['git', '-C', SIM_REPO, 'remote', 'set-url', 'origin', BADREMOTE])
+            preD_head, preD_fp = sim_head(), dep.fingerprint(SIM_DB)
+            t0 = time.time()
+            pst, pbody, entryD, waited, viaD = press_update(c, limit=60)
+            secs = time.time() - t0
+            check('劇本D 更新鍵回 200 triggered（按得下去，不是當場壞掉）',
+                  pst == 200 and pbody.get('triggered') is True, 'status=%s' % pst)
+            check('劇本D 更新鏈跑完並寫下結果（等 %ds，途徑=%s；沒掛在 GCM 彈窗上）' % (waited, viaD),
+                  bool(entryD) and secs < 300, 'secs=%.0f' % secs)
+            reasonD = (entryD or {}).get('reason') or ''
+            check('劇本D 自檢頁**明講**：result=failed 且 reason 屬取不到/讀不到類（鑰匙類）',
+                  (entryD or {}).get('result') == 'failed'
+                  and any(k in reasonD for k in ('fetch', 'gate', 'branch')),
+                  'result=%s reason=%s' % ((entryD or {}).get('result'), reasonD))
+            check('劇本D **不亂動**：HEAD 未變', sim_head() == preD_head, 'HEAD=%s' % sim_head())
+            check('劇本D **不亂動**：指紋未變 + 服務仍 200',
+                  dep.same_fp(preD_fp, dep.fingerprint(SIM_DB)) and http_health()[0] == 200,
+                  dep.fp_str(dep.fingerprint(SIM_DB)))
+            sc_html = os.path.join(SIM_REPO, 'selfcheck.html')
+            html = open(sc_html, encoding='utf-8', errors='replace').read() if os.path.isfile(sc_html) else ''
+            check('劇本D 自檢頁畫面把這種 reason 顯示成「鑰匙失效」（現場看得懂的話）',
+                  'isKeyLost' in html and '鑰匙' in html,
+                  'selfcheck.html 內含 isKeyLost + 鑰匙字樣')
+
+        else:
+            void_check('劇本 A~D 的按更新鍵/git 快轉/origin 部分(已最新、有新版成功、中途失敗退回、憑證缺席按鍵鏈)',
+                       '依賴 git fetch/快轉/origin,GitHub 已停用 → 作廢;改由 test_swap_scenarios_abcd.py 驗換版式 A~D')
+            preD_fp = dep.fingerprint(SIM_DB)      # 包層級那半段要用的進場指紋
 
         # ── 包層級（★中樞紅字令根治後的新合約）：缺鑰匙**不再阻擋安裝**──────────
         #   舊行為（退出碼 4／印 30 秒補法卡／零動作）已作廢——碼在包內，缺鑰匙裝得起來。
@@ -1211,10 +1233,10 @@ def main():
               p4.returncode == 0, 'exit %s' % p4.returncode)
         # ★把 8-2／8-4 從「安裝器自己印的字」升為**本演練的斷言**，
         #   否則它印 [X] 而演練照樣 73/73 綠 —— 那正是「說綠、Jim 一開就看出錯」的形狀。
-        check('劇本D 包層級：8-2 發佈閘判「已是最新」（approved 已重置為核可版）',
-              'reason=already_current' in out4,
-              'approved=%s／輸出含 reason=already_current=%s'
-              % (rel_sha, 'reason=already_current' in out4))
+        # 【2026-10-12 中樞 20261012_0940 條 3】8-2 由『發佈閘 reason=already_current(git)』改為『換版流程更新鍵狀態可用』(不走 git)
+        check('劇本D 包層級：8-2 換版流程更新鍵狀態可用(GET /api/update/status,未在更新中)',
+              '[OK] 8-2 換版流程更新鍵狀態' in out4,
+              '輸出含 [OK] 8-2 換版流程更新鍵狀態=%s' % ('[OK] 8-2 換版流程更新鍵狀態' in out4))
         # ★口徑修正（2026-08-04）：原斷言硬要 `result=success`，**與它上一行自相矛盾** ——
         #   上一行才剛斷言 8-2 判 `reason=already_current`，而 `nightly_update.py:188` 的
         #   already_current 路徑（開機守門過＋健康頁 200）必然 `finish(0, 'no-op', True, ...)`。
@@ -1224,8 +1246,9 @@ def main():
         # ★牙齒不放寬：`failed` 仍然不接受（那才是這條原本要抓的東西 —— D-129-03 曾經真的 failed），
         #   並且加驗「8-4 這一步真的跑過」，否則安裝器根本沒印它也會綠 ＝ 假綠。
         _r_ok = ('result=success' in out4) or ('result=no-op' in out4)
-        check('劇本D 包層級：★8-4 更新鍵鏈 result ∈ {success, no-op}，**就是不能 failed**',
-              _r_ok and 'result=failed' not in out4 and '8-4' in out4,
+        # 8-4(輪詢夜更 selfcheck,git 鏈)作廢;改為 8-3『版本由指紋判:健康頁 build == MANIFEST 程式樹推算指紋』(不走 git、不輪詢)
+        check('劇本D 包層級：★8-3 版本由指紋判(不用 git):健康頁 build == MANIFEST 程式樹推算指紋',
+              '[OK] 8-3 版本由指紋判' in out4 and 'result=failed' not in out4,
               'success=%s／no-op=%s／failed=%s／8-4 有跑=%s'
               % ('result=success' in out4, 'result=no-op' in out4,
                  'result=failed' in out4, '8-4' in out4))
@@ -1240,8 +1263,8 @@ def main():
               _bundle_removed_fails(), '移走程式樹後安裝結果見上一行')
 
         # ── 演練 2：單型性（同一台再雙擊一次）────────────────────────────────
-        vias = {'A 已最新': viaA, 'B 有新版': viaB, 'C 失敗退回': viaC, 'D 憑證缺席': viaD}
-        check('★口徑總結：四劇本各自的執行途徑（scheduler＝Windows 真派工／direct＝跑排程指向的同一支執行體）',
+        vias = ({'A 已最新': viaA, 'B 有新版': viaB, 'C 失敗退回': viaC, 'D 憑證缺席': viaD} if LEGACY_GIT_CHAIN else {})   # 作廢時沒有途徑可報
+        (check if LEGACY_GIT_CHAIN else (lambda n, *a, **k: void_check(n, '依附已作廢的 git 劇本 A~D → 作廢')))('★口徑總結：四劇本各自的執行途徑（scheduler＝Windows 真派工／direct＝跑排程指向的同一支執行體）',
               all(v in ('scheduler', 'direct') for v in vias.values()),
               '%s%s' % (vias, '　→ 「Windows 派工 /it」在本機結構上驗不到（前提⑦ 探針實證），'
                               '已據實列未驗項；其餘全鏈皆真跑'
