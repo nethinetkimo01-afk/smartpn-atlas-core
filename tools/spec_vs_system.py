@@ -26,9 +26,9 @@ ZONE_ALIAS = {('針車', '主流'): '針車主流', ('針車', '支流'): '針�
 
 # ★★2026-10-12(規格書修正單_20261012_裁斷新增品包分區與MP加總定義 條 2-5,依據 Jim 09:45『我想在裁斷那個標籤,增加一個區塊,叫品包,欄位明細跟其他直工一樣』):
 #   基準多一個分區『品包』:⑦對照表 23 → 24 區。★Jim 的 xlsx 沒有授權修改,所以不改檔——本腳本在讀完 xlsx 之後、對照之前,
-#   把『品包』作為【修正單覆蓋層】補進基準(欄位 = 照抄『其它直工』;排在其它直工之前;只在裁斷頁籤),並在輸出報告註明。
+#   把『品包』作為【修正單覆蓋層】補進基準(欄位 = 照抄『其它直工』;排在其它直工之後(v2:裁斷最後一區);只在裁斷頁籤),並在輸出報告註明。
 OVERLAY_ZONES = (('裁斷', '品包', '其它直工'),)
-OVERLAY_SET = set((a, b) for a, b, _ in OVERLAY_ZONES)      # (頁籤, 新分區, 照抄哪一區;排在該區之前)
+OVERLAY_SET = set((a, b) for a, b, _ in OVERLAY_ZONES)      # (頁籤, 新分區, 照抄哪一區;排在該區之後)
 
 
 def apply_overlay(ex):
@@ -40,19 +40,19 @@ def apply_overlay(ex):
         # 資料頁籤欄
         newdata = collections.OrderedDict()
         for k, v in ex['data'].items():
+            newdata[k] = v
             if k == (sh, clone):
                 newdata[(sh, nz)] = [dict(c) for c in ex['data'][(sh, clone)]]
-            newdata[k] = v
         ex['data'] = newdata
         # ⑪ 欄位明細(照抄,分區名改新名)
         ex['ref'] += [dict(r, zone=nz) for r in ex['ref'] if r['seg'] == sh and r['zone'] == clone]
-        # ⑦ 分區清單:插在 clone 之前,並重新編號 1..N
+        # ⑦ 分區清單:插在 clone 之後,並重新編號 1..N
         z7 = ex['zones7']
         idx = next((i for i, z in enumerate(z7) if z['seg'] == sh and z['zone'] == clone), None)
         if idx is None:
             ex['errors'].append('覆蓋層:⑦ 沒有 %s/%s' % (sh, clone))
             continue
-        z7.insert(idx, dict(z7[idx], zone=nz, struct=z7[idx]['struct'] + '(修正單覆蓋層:與其它直工同形)'))
+        z7.insert(idx + 1, dict(z7[idx], zone=nz, struct=z7[idx]['struct'] + '(修正單覆蓋層:與其它直工同形)'))
         for i, z in enumerate(z7, 1):
             z['n'] = i
         done.append('%s/%s(照抄 %s)' % (sh, nz, clone))
@@ -182,6 +182,31 @@ def read_screen(src_db, user='editor', pw='sim2026'):
 
 
 # ───────────────────────── 三、系統側 b:資料庫 ─────────────────────────
+def pick_model(db):
+    """畫面對帳用的 Model:與 read_screen 同一個挑法(四段都有工序列、列數最多者)。"""
+    c = sqlite3.connect('file:' + db.replace(chr(92), '/') + '?mode=ro', uri=True)
+    try:
+        r = c.execute("select model_id from model_ie_process group by model_id having count(distinct segment)=4 order by count(*) desc limit 1").fetchone()
+        return r[0] if r else None
+    finally:
+        c.close()
+
+
+def read_post_ops(db, mid):
+    """★post 群組對帳基準(中樞 20261012 工單 第二項;BT-28~BT-32):該 Model 的 model_post_op(active=1,依 seq)。
+    {(seg_en, zone): [name_zh, ...]}。資料頁籤那 6 組只是示意範例,不當組數基準。"""
+    out = collections.defaultdict(list)
+    if mid is None:
+        return out
+    c = sqlite3.connect('file:' + db.replace(chr(92), '/') + '?mode=ro', uri=True)
+    try:
+        for sg, z, nm in c.execute("select segment, zone, name_zh from model_post_op where model_id=? and active=1 order by segment, zone, seq", (mid,)):
+            out[(sg, z)].append(nm)
+    finally:
+        c.close()
+    return out
+
+
 def read_db_cols(db):
     c = sqlite3.connect('file:' + db.replace('\\', '/') + '?mode=ro', uri=True)
     out = {}
@@ -412,6 +437,10 @@ def run(a):
         R['unable'].append('畫面:' + serr)
     dbcols = read_db_cols(dbcopy if dbcopy and os.path.exists(dbcopy) else dbsrc)
     R['dbcols'] = dbcols
+    _dbp = dbcopy if dbcopy and os.path.exists(dbcopy) else dbsrc
+    POST_MID = pick_model(_dbp)
+    POSTOPS = read_post_ops(_dbp, POST_MID)
+    R['post_model'] = POST_MID
     mip = set(dbcols['model_ie_process']) | set(dbcols['model_ie_row_actual'])
     zones = []
     tot = collections.Counter()
@@ -422,6 +451,27 @@ def run(a):
         xc = [dict(idx=i + 1, name=d['name'], nat=('公式' if d['formula'] else '手工'), formula=d['formula'], prec='', note='', letter=d['letter']) for i, d in enumerate(dcols)]
         if not dcols:
             R['unable'].append('資料頁籤讀不到分區「%s/%s」' % (seg, zone))
+        # ★post 群組基準 = 該 Model 的 model_post_op(組數、順序、工序名);資料頁籤只用來核三個欄名後綴與欄位性質/公式
+        _SUF = re.compile(r'_(標準時間|理論人數|實際人數)$')
+        post_info = None
+        _pi = [i for i, x in enumerate(xc) if _SUF.search(x['name'])]
+        if _pi and len(_pi) >= 3:
+            dt_post = [xc[i] for i in _pi]
+            ops = POSTOPS.get((SEGS[seg], zone), [])
+            ngdt = len(dt_post) // 3
+            synth = []
+            for g, opn in enumerate(ops):
+                for k in range(3):
+                    srcx = dt_post[g * 3 + k] if g < ngdt else dt_post[k]
+                    synth.append(dict(srcx, name='%s_%s' % (opn, _SUF.search(dt_post[k]['name']).group(1)), nofm=(g >= ngdt)))
+            first = _pi[0]
+            keep = [x for i, x in enumerate(xc) if i not in set(_pi)]
+            pre = [x for x in keep if xc.index(x) < first]
+            post_rest = [x for x in keep if xc.index(x) > first]
+            xc = pre + synth + post_rest
+            for i, x in enumerate(xc):
+                x['idx'] = i + 1
+            post_info = dict(model=POST_MID, ops=ops, dt_names=[x['name'] for x in dt_post], ngdt=ngdt)
         # 系統畫面
         scr = next((t for t in (screen or {}).get(SEGS[seg], []) if t['zone'] == zone), None)
         sysdef = SYS.get((SEGS[seg], zone))
@@ -452,6 +502,7 @@ def run(a):
         # ★步 2a(中樞裁示甲,只限 post 群組):系統公式字串按【位置】取系統欄位表同位置的那一欄(畫面欄名是通用後綴,對不上系統表的「工序名_後綴」)。
         #   不做成通用欄名別名,不影響其它分區/其它欄的比對。
         zrec_post_rules = []
+        suffix_bad = []
         SUFFIX_OK = {'標準時間': ('標時', '標準時間'), '理論人數': ('理論人數',), '實際人數': ('實際人數',)}
         for k_, (x, sc_) in enumerate(post_pairs):
             d_ = sysdef[sc_['idx'] - 1] if sysdef and sc_['idx'] - 1 < len(sysdef) else None
@@ -462,6 +513,8 @@ def run(a):
                 sc_['formula'] = d_[3] or ''
                 sc_['key'] = d_[1]
             zrec_post_rules.append((k_ + 1, x['idx'], x['name'], sc_['idx'], sc_['name'], d_[0] if d_ else '(系統表無此位置)', 'ok' if (d_ and ok_suf and dsuf) else '後綴不符,未接公式'))
+            if not ok_suf:
+                suffix_bad.append((x['name'], sc_['name']))
         # 欄序:配對成功的欄,比「在配對欄裡排第幾」(缺/多欄不連帶算錯)
         px = [x for x in xc if x['idx'] in pair]
         rank_x = {x['idx']: n for n, x in enumerate(px)}
@@ -486,7 +539,7 @@ def run(a):
                     cats.append('③性質不符')
                 elif snat == '下拉':
                     note = (note + ';' if note else '') + 'Excel 資料頁籤判不出下拉,畫面是下拉選單(不計差異)'
-                if x['nat'] == '公式' and snat == '公式':
+                if x['nat'] == '公式' and snat == '公式' and not x.get('nofm'):
                     def nf(f):
                         f = (f or '').replace('$B$4', '@TT@')
                         return re.sub(r'([A-Z]{1,2})\d+', r'\1', f)
@@ -499,9 +552,14 @@ def run(a):
             for c in cats:
                 zrec['cnt'][c] += 1
         zrec['post_rules'] = zrec_post_rules
-        if post_pairs and any(nrm(x['name']) != nrm(sc_['name']) for x, sc_ in post_pairs):
-            zrec['cnt']['⑤欄名不同'] += 1                            # post 群組整組只算 1 項
-            zrec['post_group'] = '%d 欄(%d 組 × 3):資料頁籤欄名帶工序名,畫面不帶' % (len(post_pairs), len(post_pairs) // 3)
+        if suffix_bad:
+            zrec['cnt']['⑤欄名不同'] += len(suffix_bad)                # 後綴(標準時間/理論人數/實際人數)對不上 = 真差異,逐欄計
+        if post_info is not None:
+            scr_post = [sc_['name'] for sc_ in sc if nrm(sc_['name']) in ('標時', '理論人數', '實際人數', '標準時間')]
+            zrec['post_group'] = ('基準 = Model %s 的 model_post_op(active)%d 組 × 3 欄 = %d 欄;順序:%s。資料頁籤示意 %d 組(%s)只用來核三個欄名後綴與性質,不當組數基準。'
+                                  '畫面 post 欄 %d 欄(表頭不帶工序名:%s)。工序名是各 Model 手填值,不算欄名差異。' % (
+                                      post_info['model'], len(post_info['ops']), len(post_info['ops']) * 3, '、'.join(post_info['ops']) or '(無)',
+                                      post_info['ngdt'], '、'.join(post_info['dt_names'][::3]).replace('_標準時間', ''), len(scr_post), '/'.join(scr_post)))
         for sc_ in sc:
             if sc_['idx'] not in used:
                 dbk = sc_['key']
@@ -610,7 +668,7 @@ def md(R, a):
     A('')
     ok_zones = [t for t in z if not any(t['cnt'].get(c, 0) for c in CATS)]
     bad = [t for t in z if t not in ok_zones]
-    A('**⑦ 列 %d 區,%d 區完全一致;有差異的 %d 區:%s。①系統缺 %d、②系統多 %d、③性質不符 %d、④公式不同 %d、⑤欄名不同 %d、⑤欄序不同 %d(合計 %d 項;post 群組整組算 1 項)。**' % (
+    A('**⑦ 列 %d 區,%d 區完全一致;有差異的 %d 區:%s。①系統缺 %d、②系統多 %d、③性質不符 %d、④公式不同 %d、⑤欄名不同 %d、⑤欄序不同 %d(合計 %d 項;post 群組依該 Model 的 model_post_op 為基準)。**' % (
         len(z), len(ok_zones), len(bad), '、'.join('%s/%s' % (t['seg'], t['zone']) for t in bad) or '無',
         tot.get('①系統缺', 0), tot.get('②系統多', 0), tot.get('③性質不符', 0), tot.get('④公式不同', 0), tot.get('⑤欄名不同', 0), tot.get('⑤欄序不同', 0), sum(tot.get(c, 0) for c in CATS)))
     A('')
@@ -639,7 +697,7 @@ def md(R, a):
         A('| %s | %s | %s |' % (t['seg'], t['zone'], t.get('source', '')))
     A('')
     A('讀法:左半 = Excel 資料頁籤該分區的欄(欄序 = 表頭由左到右第幾個有字的格;性質 = 第一筆資料列是公式 → 公式,否則 → 手工;公式 = 第一筆資料列的公式字串);右半 = 系統畫面實際渲染的欄(性質取自畫面:鎖死=公式、下拉選單=下拉、可輸入=手工;無資料列的區取規格表欄性質並標明);「DB 欄」= 該畫面欄對應的資料庫欄(model_ie_process / model_ie_row_actual,無則空)。')
-    A('**配對規則:欄名逐字相同(去空白、全半形括號)才算同一欄,不做任何同義對照。** post 群組是唯一例外(資料頁籤欄名帶工序名,畫面不帶,依序配對,整組算 1 項)。')
+    A('**配對規則:欄名逐字相同(去空白、全半形括號)才算同一欄,不做任何同義對照。** post 群組是唯一例外:組數與工序名依該 Model 的 model_post_op(BT-28~32,動態),畫面表頭不帶工序名,依序配對;資料頁籤那 6 組只核三個後綴與欄位性質。')
     A('④ 公式 = 兩邊都是公式時,把列號拿掉(`I11` → `I`,`$B$4` 保留)後比字串。⑤欄序 = 配對成功的欄,比「在配對欄裡排第幾」,缺/多欄不連帶算錯。下拉:Excel 檔案判不出下拉,畫面是下拉選單的欄不計差異。')
     A('')
     for t in z:
@@ -657,7 +715,7 @@ def md(R, a):
             A('1. 資料頁籤裡欄名形如「〈工序名〉_標準時間 / _理論人數 / _實際人數」的欄,依**由左到右的位置**,與畫面裡**尚未配對、且欄名為「標時 / 理論人數 / 實際人數」**的欄,依序一對一配對(第 N 個 ↔ 第 N 個)。')
             A('2. 配對成立的條件:資料頁籤欄的後綴(標準時間/理論人數/實際人數)與畫面欄名相符(標準時間 ↔ 標時;理論人數 ↔ 理論人數;實際人數 ↔ 實際人數)。')
             A('3. 系統公式 = 系統欄位表(`ie_excel_source`)中**畫面同一位置**的那一欄的公式;該欄名後綴也要與資料頁籤欄相符,否則不接公式。')
-            A('4. 這一整組欄名「不帶工序名」的差異,整組只算 1 項(⑤欄名不同)。')
+            A('4. ★組數基準 = 該 Model 的 model_post_op(active 組數 × 3),不是資料頁籤的 6 組示意範例;工序名是手填值,畫面不帶工序名不算差異;只有三個後綴(標準時間/理論人數/實際人數)對不上才計 ⑤欄名不同。')
             A('')
             A('| 組內位置 | 資料頁籤欄序 | 資料頁籤欄名 | 畫面欄序 | 畫面欄名 | 系統欄位表同位置欄名 | 結果 |')
             A('|---:|---:|---|---:|---|---|---|')
