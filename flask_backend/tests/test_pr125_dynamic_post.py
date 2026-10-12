@@ -210,8 +210,12 @@ def main():
             ck('F-2 ★★第 7 組「%s」真的在畫面上（六欄制時它連格子都沒有）' % POST7[6][0],
                POST7[6][0] in labels, '實得 %s' % labels)
             n_cols = pg.locator(Z + 'thead tr.hdr2 th').count()
-            ck('F-3 ★欄數契約：1(序號) ＋ 10(裁斷機欄) ＋ 7×3 ＝ 32',
-               n_cols == 1 + 10 + 7 * 3, '實得 %d 欄' % n_cols)
+            # ★期望值更新 2026-10-12(中樞 20261012_0940 條 5;依據 C-310 + C-505):原『10(裁斷機欄)』是 C-310/C-505 之前的主欄數。
+            #   現行 = 1(序號) + 11(材料、部件、層數、片數、標準刀數、連刀、寬放率%、正常時間、標準時間、理論人數、實際人數;C-310 加 寬放率%/正常時間,C-505 拿掉 生產目標)
+            #   + 7×3 post 欄 = 33。實量 hdr2 = 序號｜材料｜部件｜層數｜片數/雙｜標準刀數/H｜連刀｜寬放率%｜正常時間｜標準時間｜理論人數｜實際人數 + 21(對帳材料見
+            #   DC_產出\對帳材料_pr125_F-3欄數與紅向1_TypeError_唯讀查證_20261012.md)。
+            ck('F-3 ★欄數契約：1(序號) ＋ 11(裁斷機欄) ＋ 7×3 ＝ 33',
+               n_cols == 1 + 11 + 7 * 3, '實得 %d 欄' % n_cols)
             pg.evaluate("()=>expandAllPosts('裁斷機',true)"); pg.wait_for_timeout(300)
             has7 = pg.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).ps-' + k7).count()
             ck('F-4 ★★第 7 組**填得進去**：`:is(input,select).ps-%s` 在該列上存在且可編輯' % k7,
@@ -293,9 +297,12 @@ def main():
             shown = pg.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).ps-post_edge').input_value()
             zc3 = zone_of(base, MID, ed)
             c = sqlite3.connect(WORK)
+            # ★查詢鍵更新 2026-10-12(中樞 20261012_0940 條 5;依據 C-310 + C-505 與 Jim 2026-10-06『同一 Model+ART 的 EOLR 60/120 工序內容完全相同,
+            #   資料只存一份』):Model 層的列一律存在 eolr=CANON_EOLR=0,不再存 60/120;原 `eolr=EOLR(120)` 查不到列 ⇒ fetchone() 回 None ⇒ TypeError。
+            #   `eolr=0` 不是 bug。只改查詢鍵;期望值(畫面 20、舊欄 999)一字未動。
             raw6 = c.execute("SELECT post_edge_std FROM model_ie_process WHERE model_id=? "
-                             "AND eolr=? AND zone='裁斷機' AND seq=1",
-                             (MID, EOLR)).fetchone()[0]
+                             "AND eolr=0 AND zone='裁斷機' AND seq=1",
+                             (MID,)).fetchone()[0]
             c.close()
             ck('R-1 ★★紅向①實證：走**舊六欄**寫進去的 999 **不會**出現在畫面上'
                '（畫面讀的是長表）—— 這就是「只改前端不改後端」會發生的事',
