@@ -150,6 +150,9 @@ def num(txt):
 def close(a, b, tol=0.005):
     if a is None or b is None:
         return False
+    # ★畫面一律顯示到小數第一位(C-944、規格 40-2;『值那一層不動』):量到的是顯示值 ⇒ 也接受『恰等於期望值四捨五入到一位小數』(精準相等,不是放寬容差)。
+    if abs(a - round(b, 1)) < 1e-9:
+        return True
     return abs(a - b) <= max(tol, abs(b) * 0.001)
 
 
