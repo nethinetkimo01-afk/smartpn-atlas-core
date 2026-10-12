@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
-"""正式出包核可閘(中樞裁示 20261012 條 5;C-1397):不依賴任何遠端,改讀本機簽核檔 出包核可_<批次>.md。
+"""正式出包三項技術驗證(2026-10-12 工單第零項;取代中樞 1620 條 5 的簽核檔閘,簽核檔已作廢):
+  一 本次層 leak gate 0 命中  二 MANIFEST 逐檔 sha256 與磁碟(含 tree/)相符  三 指定測試集全綠
+缺任一項 → exit 1。★不需要任何人簽名、不讀 出包核可_*.md、不讀任何遠端。
 
-四項齊備才准出包:①批次號+commit 短雜湊+建包時間 ②中樞裁示依據 ③Jim 核可記錄(逐字、日期) ④本次層 leak gate 0 命中證據。
-缺任一項 → exit 1。不得改回讀遠端、不得無條件放行。
-
-每一項都做『紅向』:拿掉那一項,閘必須擋;沒這個對照,綠只是碰巧。
+每一項都做『紅向』:弄壞那一項,閘必須擋;沒這個對照,綠只是碰巧。
   python test_pack_approval_gate.py
+(檔名沿用 test_pack_approval_gate,內容已改為三項技術驗證)
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,67 +30,108 @@ def ck(n, ok, d=''):
     print(('✓ ' if ok else '✗ ') + n + ('' if ok else '   ← ' + str(d)[:300]))
 
 
-HEAD = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT, capture_output=True, encoding='utf-8').stdout.strip()
-FULL = {
-    '批次號': 'T-20261012',
-    'commit': HEAD,
-    '建包時間': '2026-10-12 21:00',
-    '中樞裁示依據': '中樞裁示_20261012_夜間工單六處停手 條 5',
-    'Jim核可': '「可以出包」 2026-10-12',
-    'leak_gate': '本次層 0 命中(data_leak_gate.py 輸出 exit 0)',
-}
+PY = sys.executable
+tmp = tempfile.mkdtemp(prefix='gate3_')
 
-
-def write(d, fields, batch='T-20261012'):
-    p = os.path.join(d, '出包核可_%s.md' % batch)
-    with open(p, 'w', encoding='utf-8') as f:
-        f.write('# 出包核可\n\n')
-        for k, v in fields.items():
-            f.write('- %s:%s\n' % ({'Jim核可': 'Jim 核可', 'leak_gate': 'leak gate'}.get(k, k), v))
-    return p
-
-
-d = tempfile.mkdtemp(prefix='appr_')
-write(d, FULL)
-ok, probs, info = B.read_approval('T-20261012', d)
-ck('四項齊備 → 通過', ok and info['commit'] == HEAD, (probs, info))
-
-# 紅向:逐項拿掉
-for k in FULL:
-    f2 = {x: y for x, y in FULL.items() if x != k}
-    write(d, f2)
-    ok, probs, _ = B.read_approval('T-20261012', d)
-    ck('紅向:缺『%s』 → 擋(不通過)' % k, (not ok) and probs, (ok, probs))
-# 形式不合
-for k, bad, why in (('Jim核可', '「可以」', '缺日期'), ('leak_gate', '應該沒問題', '沒寫 0 命中'),
-                    ('中樞裁示依據', '<待填>', '佔位符'), ('commit', 'zzzz', '非十六進位'), ('批次號', 'OTHER', '批次號不符')):
-    f2 = dict(FULL); f2[k] = bad
-    write(d, f2)
-    ok, probs, _ = B.read_approval('T-20261012', d)
-    ck('紅向:%s(%s) → 擋' % (k, why), not ok, probs)
-os.remove(os.path.join(d, '出包核可_T-20261012.md'))
-ok, probs, _ = B.read_approval('T-20261012', d)
-ck('紅向:簽核檔不存在 → 擋', not ok, probs)
-ok, probs, _ = B.read_approval('', d)
-ck('紅向:沒給 --batch → 擋', not ok, probs)
-
-# 端到端(只走到擋下的那幾條,不會真的建包):exit 1,且不讀遠端
-env = dict(os.environ); env.pop('PACK_RELEASE_REF', None); env['PACK_APPROVAL_DIR'] = d
-r = subprocess.run([sys.executable, os.path.join(ROOT, 'build_129_pack.py'), '--out', os.path.join(d, 'out')],
-                   cwd=ROOT, capture_output=True, encoding='utf-8', errors='replace', env=env, timeout=120)
-ck('端到端:沒給 --batch → exit 1、未建包', r.returncode == 1 and not os.path.isdir(os.path.join(d, 'out')), (r.returncode, r.stdout[-200:]))
-write(d, {x: y for x, y in FULL.items() if x != 'Jim核可'})
-r = subprocess.run([sys.executable, os.path.join(ROOT, 'build_129_pack.py'), '--batch', 'T-20261012', '--out', os.path.join(d, 'out')],
-                   cwd=ROOT, capture_output=True, encoding='utf-8', errors='replace', env=env, timeout=120)
-ck('端到端:簽核缺 Jim 核可 → exit 1、未建包、訊息指名缺項',
-   r.returncode == 1 and 'Jim' in r.stdout and not os.path.isdir(os.path.join(d, 'out')), (r.returncode, r.stdout[-300:]))
-
-# 不依賴任何遠端:程式碼不再 fetch / 讀 origin(註解與說明字串除外)
+# ── 簽核檔機制已拆除 ──
 src = open(os.path.join(ROOT, 'build_129_pack.py'), encoding='utf-8').read()
-code_calls = re.findall(r"run\(\[([^\]]*)\]", src)
-bad = [c for c in code_calls if 'origin' in c or ("'fetch'" in c and 'bundle_path' not in c)]   # 對本機 bundle 檔 fetch(自證取碼)不是遠端
-ck('不依賴遠端:run([...]) 呼叫裡沒有 git fetch origin / origin/ 之類的遠端讀取', not bad, bad)
+ck('簽核檔機制已拆:沒有 read_approval / APPROVAL_DIR_DEFAULT / PACK_APPROVAL_DIR', not hasattr(B, 'read_approval')
+   and 'APPROVAL_DIR_DEFAULT' not in src and 'PACK_APPROVAL_DIR' not in src)
+code_lines = [l for l in src.splitlines() if not l.strip().startswith('#')]
+ck('程式碼不再讀 出包核可_<批次>.md 檔', not any("出包核可_" in l and ('open' in l or 'join' in l or 'isfile' in l) for l in code_lines))
 
+# ── 一 leak gate ──
+ok, d = B.gate_leak([PY, '-c', 'import sys; sys.exit(0)'])
+ck('一 leak gate exit 0 → 過', ok, d)
+for rc in (1, 2):
+    ok, d = B.gate_leak([PY, '-c', 'import sys; sys.exit(%d)' % rc])
+    ck('一 紅向:leak gate exit %d → 擋' % rc, not ok, d)
+ok, d = B.gate_leak([os.path.join(tmp, 'no_such_exe.exe')])
+ck('一 紅向:閘本身跑不起來 → 擋(不當綠)', not ok, d)
+ok, d = B.gate_leak()
+ck('一 真閘(本機工作樹,本次層)目前 0 命中', ok, d)
+fn = '_gate3_tmp_probe.txt'
+fp = os.path.join(ROOT, fn)
+try:
+    with open(fp, 'w', encoding='utf-8') as f:
+        f.write('probe ' + 'AB' + '1234' + '\n')
+    subprocess.run(['git', 'add', '-f', '--', fn], cwd=ROOT, capture_output=True)
+    ok, d = B.gate_leak()
+    ck('一 紅向(真閘):staged 一個 ART 料號形狀 → 擋', not ok, d)
+finally:
+    subprocess.run(['git', 'rm', '--cached', '-q', '-f', '--', fn], cwd=ROOT, capture_output=True)
+    if os.path.exists(fp):
+        os.remove(fp)
+ok, d = B.gate_leak()
+ck('一 移除後回到 0 命中(紅向有清乾淨)', ok, d)
+
+# ── 二 MANIFEST ──
+out = os.path.join(tmp, 'pack')
+env = dict(os.environ, PACK_RELEASE_REF='HEAD', PYTHONIOENCODING='utf-8')
+b = subprocess.run([PY, os.path.join(ROOT, 'build_129_pack.py'), '--out', out], cwd=ROOT, env=env, capture_output=True,
+                   encoding='utf-8', errors='replace', timeout=600)
+ck('二 前提:驗收模式建包成功且自驗 [OK] 二', b.returncode == 0 and '二 MANIFEST 逐檔 sha256' in b.stdout and '[OK] 二' in b.stdout, (b.returncode, b.stdout[-300:]))
+ok, pr = B.gate_manifest(out)
+ck('二 建好的包 → 過', ok, pr)
+tree_files = [os.path.join(dp, f) for dp, _d, fs in os.walk(os.path.join(out, 'tree')) for f in fs]
+victim = tree_files[0]
+data = open(victim, 'rb').read()
+with open(victim, 'wb') as f:
+    f.write(data + b'x')
+ok, pr = B.gate_manifest(out)
+ck('二 紅向:tree/ 內一檔多一個位元組 → 擋', not ok and any('雜湊不符' in x for x in pr), pr)
+with open(victim, 'wb') as f:
+    f.write(data)
+os.remove(victim)
+ok, pr = B.gate_manifest(out)
+ck('二 紅向:tree/ 內一檔被刪 → 擋', not ok and any('磁碟沒有' in x for x in pr), pr)
+with open(victim, 'wb') as f:
+    f.write(data)
+extra = os.path.join(out, 'tree', '_extra_unlisted.txt')
+open(extra, 'w').write('x')
+ok, pr = B.gate_manifest(out)
+ck('二 紅向:tree/ 多一個清單沒有的檔 → 擋', not ok and any('清單沒有' in x for x in pr), pr)
+os.remove(extra)
+sp = os.path.join(out, 'MANIFEST.sha256')
+good = open(sp, encoding='ascii').read()
+open(sp, 'w', encoding='ascii').write('0' * 64 + ' *MANIFEST.json\n')
+ok, pr = B.gate_manifest(out)
+ck('二 紅向:MANIFEST.sha256 被改 → 擋', not ok, pr)
+open(sp, 'w', encoding='ascii').write(good)
+ok, pr = B.gate_manifest(out)
+ck('二 還原後回到過(紅向有清乾淨)', ok, pr)
+ok, pr = B.gate_manifest(os.path.join(tmp, 'nope'))
+ck('二 紅向:沒有 MANIFEST.json → 擋', not ok, pr)
+
+# ── 三 測試集 ──
+mk = lambda n, body: (open(os.path.join(tmp, n), 'w').write(body), os.path.join(tmp, n))[1]
+t_ok = mk('t_ok.py', 'import sys; sys.exit(0)\n')
+t_bad = mk('t_bad.py', 'import sys; sys.exit(1)\n')
+t_slow = mk('t_slow.py', 'import time; time.sleep(30)\n')
+ok, r = B.gate_tests([t_ok, t_ok])
+ck('三 全綠 → 過', ok, r)
+ok, r = B.gate_tests([t_ok, t_bad, t_ok])
+ck('三 紅向:其中一支 exit 1 → 擋,且指名是哪一支', (not ok) and [x for x in r if x[1] == 1][0][0] == t_bad, r)
+ok, r = B.gate_tests([t_slow], timeout=2)
+ck('三 紅向:逾時 → 擋(逾時不是通過)', (not ok) and r[0][1] == 'TIMEOUT', r)
+ok, r = B.gate_tests([os.path.join(tmp, 'missing_test.py')])
+ck('三 紅向:測試檔不存在 → 擋(不當綠)', not ok, r)
+ck('三 指定測試集:全部真的存在、且不含會遞迴的 test_pack_approval_gate',
+   all(os.path.isfile(os.path.join(ROOT, t)) for t in B.PACK_TESTSET) and 'test_pack_approval_gate.py' not in B.PACK_TESTSET, B.PACK_TESTSET)
+
+# ── 端到端:不需任何簽核檔;目標 commit 解不出來 → exit 1 且未建包 ──
+env2 = dict(os.environ); env2.pop('PACK_RELEASE_REF', None)
+r = subprocess.run([PY, os.path.join(ROOT, 'build_129_pack.py'), '--commit', 'no_such_ref_zz', '--out', os.path.join(tmp, 'out2')],
+                   cwd=ROOT, capture_output=True, encoding='utf-8', errors='replace', env=env2, timeout=120)
+ck('端到端:目標 commit 不存在 → exit 1、未建包', r.returncode == 1 and not os.path.isdir(os.path.join(tmp, 'out2')), (r.returncode, r.stdout[-200:]))
+ck('端到端:輸出不再要求簽核檔/簽名', '簽核' not in r.stdout and '簽名' not in r.stdout, r.stdout[-300:])
+
+# 不依賴任何遠端
+code_calls = re.findall(r"run\(\[([^\]]*)\]", src)
+bad = [c for c in code_calls if 'origin' in c or ("'fetch'" in c and 'bundle_path' not in c)]
+ck('不依賴遠端:run([...]) 呼叫裡沒有 git fetch origin / origin/', not bad, bad)
+
+shutil.rmtree(tmp, ignore_errors=True)
 print('=' * 50)
-print('出包核可閘:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+print('出包三項技術驗證閘:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
 sys.exit(0 if all(RES) else 1)
