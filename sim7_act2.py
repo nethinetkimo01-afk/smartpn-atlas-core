@@ -37,79 +37,71 @@ def der_cls(col):
 #   輸入數值的選定見 10_SPEC §9-2『中樞 20261012_0850 條 2』一節(原有對應欄的數字保留;缺的欄補 層1 片1、寬放 12%/10%)。
 # (段, 分區, 道名, {源頭欄: 值}, {衍生欄: 期望值})
 PLAY = [
-    ('cutting', '裁斷機', 'D1',
-     {'part_name': 'D1', 'layers_per_cut': 4, 'qty_per_pair': 12, 'cut_per_hour': 300,
-      'interlock_cut': 1, 'allowance_pct': 10},
-     {'standard_time': 39.6, 'theory_operators': 1.32}),     # 【依 C-505 + BT-18 改以資料頁籤為基準;原 36/100/1.2 是 C-310 與 C-505 之前的值
-    ('cutting', '裁斷機', 'D2',
-     {'part_name': 'D2', 'layers_per_cut': 6, 'qty_per_pair': 8, 'cut_per_hour': 250,
-      'interlock_cut': 2, 'allowance_pct': 10},
-     {'standard_time': 10.56, 'theory_operators': 0.352}),
-    ('cutting', '裁斷手工', 'D3',
-     {'process_name': 'D3', 'normal_time': 36, 'allowance_pct': 10},      # 資料頁籤『裁斷手工』:流程/正常時間/寬放率%
-     {'standard_time': 39.6, 'theory_operators': 1.32}),
-    ('cutting', 'ATOM', 'D4',
-     {'part_name': 'D4', 'layers_per_cut': 1, 'qty_per_pair': 1, 'machine_cut_time': 14.6, 'allowance_pct': 12},   # 標時是公式,不可手填;無機器效率欄
-     {'standard_time': 16.352, 'theory_operators': 0.545}),
-    ('cutting', 'EMMA', 'D5',
-     {'part_name': 'D5', 'layers_per_cut': 1, 'qty_per_pair': 1, 'machine_cut_time': 20, 'allowance_pct': 12},
-     {'standard_time': 22.4, 'theory_operators': 0.747}),
-    ('cutting', 'Laser', 'D6',
-     {'part_name': 'D6', 'layers_per_cut': 1, 'qty_per_pair': 1, 'machine_cut_time': 25, 'allowance_pct': 12},
-     {'standard_time': 28, 'theory_operators': 0.933}),
-    ('cutting', 'YINGHUI', 'D7',
-     {'part_name': 'D7', 'layers_per_cut': 1, 'qty_per_pair': 1, 'machine_cut_time': 30, 'allowance_pct': 12},
-     {'standard_time': 33.6, 'theory_operators': 1.12}),
-    ('cutting', '移印', 'D8',
-     {'process_name': 'D8', 'normal_time': 20, 'allowance_pct': 10},       # 資料頁籤『移印』7 欄:沒有切割欄
-     {'standard_time': 22, 'theory_operators': 0.733}),
-    ('cutting', '轉印', 'D9',
-     {'process_name': 'D9', 'normal_time': 25, 'allowance_pct': 10},
-     {'standard_time': 27.5, 'theory_operators': 0.917}),
-    # ★★C-044（2026-08-15）：**同材共裁 D10 整項移除**。
-    #   同材共裁是【編制表】的單位（＝ATOM+Laser+EMMA+YINGHUI 合起來的一個），
-    #   **IE 表沒有這個東西**（Jim 2026-08-06 F-131；2026-08-15 第 11 次重申）。
-    #   ⇒ 建不出來是【正確行為】，不是缺口。見 13_業務定案 BT-1 / 07_GAP 六節。
-    ('cutting', '水蜘蛛', '水蜘蛛',
-     {'process_name': '水蜘蛛', 'actual_operators': 2},
-     {}),      # 資料頁籤『其它直工』只有實際人數;理論人數合計不含水蜘蛛(⑪/F-105『理論=實際』非基準)
-    ('stitching', '主流', 'S1',
-     {'process_name': 'S1', 'normal_time': 25, 'allowance_pct': 10},
-     {'standard_time': 27.5, 'theory_operators': 0.917}),      # 生產目標整欄移除(C-505)
-    ('stitching', '水蜘蛛', '水蜘蛛',
+    ('cutting', '裁斷機', 'D1',   # 取自資料頁籤 裁斷!r11
+     {'part_name': 'D1', 'layers_per_cut': 4, 'qty_per_pair': 2, 'cut_per_hour': 300, 'interlock_cut': 1, 'allowance_pct': 10},
+     {'standard_time': 6.6, 'theory_operators': 0.22}),
+    ('cutting', '裁斷機', 'D2',   # 取自資料頁籤 裁斷!r12
+     {'part_name': 'D2', 'layers_per_cut': 2, 'qty_per_pair': 1, 'cut_per_hour': 180, 'interlock_cut': 2, 'allowance_pct': 10},
+     {'standard_time': 5.5, 'theory_operators': 0.183}),
+    ('cutting', '裁斷手工', 'D3',   # 取自資料頁籤 裁斷!r20
+     {'process_name': 'D3', 'normal_time': 10, 'allowance_pct': 10},
+     {'standard_time': 11.0, 'theory_operators': 0.367}),
+    ('cutting', 'ATOM', 'D4',   # 取自資料頁籤 裁斷!r28
+     {'part_name': 'D4', 'layers_per_cut': 4, 'machine_speed': 2000, 'qty_per_pair': 2, 'machine_cut_time': 30, 'allowance_pct': 12},
+     {'standard_time': 16.8, 'theory_operators': 0.56}),
+    ('cutting', 'EMMA', 'D5',   # 取自資料頁籤 裁斷!r36
+     {'part_name': 'D5', 'layers_per_cut': 4, 'machine_speed': 2000, 'qty_per_pair': 2, 'machine_cut_time': 30, 'allowance_pct': 12},
+     {'standard_time': 16.8, 'theory_operators': 0.56}),
+    ('cutting', 'Laser', 'D6',   # 取自資料頁籤 裁斷!r44
+     {'part_name': 'D6', 'layers_per_cut': 4, 'machine_speed': 2000, 'qty_per_pair': 2, 'machine_cut_time': 30, 'allowance_pct': 12},
+     {'standard_time': 16.8, 'theory_operators': 0.56}),
+    ('cutting', 'YINGHUI', 'D7',   # 取自資料頁籤 裁斷!r52
+     {'part_name': 'D7', 'layers_per_cut': 4, 'machine_speed': 2000, 'qty_per_pair': 2, 'machine_cut_time': 30, 'allowance_pct': 12},
+     {'standard_time': 16.8, 'theory_operators': 0.56}),
+    ('cutting', '移印', 'D8',   # 取自資料頁籤 裁斷!r60
+     {'process_name': 'D8', 'normal_time': 10, 'allowance_pct': 10},
+     {'standard_time': 11.0, 'theory_operators': 0.367}),
+    ('cutting', '轉印', 'D9',   # 取自資料頁籤 裁斷!r68
+     {'process_name': 'D9', 'normal_time': 10, 'allowance_pct': 10},
+     {'standard_time': 11.0, 'theory_operators': 0.367}),
+    ('cutting', '其它直工', '水蜘蛛',   # 資料頁籤『其它直工』水蜘蛛 實際人數 2(裁斷!C76 / 針車!C39 / 成型!C32 / STF!C37);沒有標時、理論人數(1045:不進理論合計)
      {'process_name': '水蜘蛛', 'actual_operators': 2}, {}),
-    ('stitching', '支流', 'S2',
-     {'process_name': 'S2', 'normal_time': 18, 'allowance_pct': 10},
-     {'standard_time': 19.8, 'theory_operators': 0.66}),
-    ('stitching', '折边', 'S3',
-     {'process_name': 'S3', 'normal_time': 12, 'allowance_pct': 15},
-     {'standard_time': 13.8, 'theory_operators': 0.46}),
-    ('stitching', '電腦針車', 'S4',
-     {'process_name': 'S4', 'bobbin_change_time': 1.6, 'manual_time': 25,
-      'clamp_change_time': 8, 'machine_time': 38, 'allowance_pct': 10},     # 資料頁籤:換線芯時間直接輸入(無 雙/1次、總共時間、機器效率)
-     {'normal_time': 22.6, 'standard_time': 24.86, 'theory_operators': 0.829}),
-    ('assembly', '成型主區', 'A1',
-     {'process_name': 'A1', 'normal_time': 30, 'allowance_pct': 10},
-     {'standard_time': 33, 'theory_operators': 1.1}),
-    ('assembly', '水蜘蛛', '水蜘蛛',
+    ('stitching', '針車主流', 'S1',   # 取自資料頁籤 針車!r11
+     {'process_name': 'S1', 'normal_time': 10, 'allowance_pct': 10},
+     {'standard_time': 11.0, 'theory_operators': 0.367}),
+    ('stitching', '針車支流', 'S2',   # 取自資料頁籤 針車!r18
+     {'process_name': 'S2', 'normal_time': 10, 'allowance_pct': 10},
+     {'standard_time': 11.0, 'theory_operators': 0.367}),
+    ('stitching', '折边', 'S3',   # 取自資料頁籤 針車!r25
+     {'process_name': 'S3', 'normal_time': 10, 'allowance_pct': 10},
+     {'standard_time': 11.0, 'theory_operators': 0.367}),
+    ('stitching', '電腦針車', 'S4',   # 取自資料頁籤 針車!r32
+     {'process_name': 'S4', 'bobbin_change_time': 4, 'manual_time': 60, 'clamp_change_time': 8, 'machine_time': 76, 'allowance_pct': 10},
+     {'normal_time': 28.0, 'standard_time': 30.8, 'theory_operators': 1.027}),
+    ('stitching', '其它直工', '水蜘蛛',   # 資料頁籤『其它直工』水蜘蛛 實際人數 2(裁斷!C76 / 針車!C39 / 成型!C32 / STF!C37);沒有標時、理論人數(1045:不進理論合計)
      {'process_name': '水蜘蛛', 'actual_operators': 2}, {}),
-    ('assembly', '成型UV', 'A2',
-     {'process_name': 'A2', 'normal_time': 15, 'allowance_pct': 10},
-     {'standard_time': 16.5, 'theory_operators': 0.871}),      # 成型UV 逐列 EOLR 預設 190:16.5÷(3600÷190)
-    ('stf', '打粗', 'T1',
-     {'process_name': 'T1', 'normal_time': 40, 'allowance_pct': 10},
-     {'standard_time': 44, 'theory_operators': 2.322}),
-    ('stf', '水洗', 'T2',
-     {'process_name': 'T2', 'normal_time': 4, 'allowance_pct': 10},
-     {'standard_time': 4.4, 'theory_operators': 0.232}),
-    ('stf', '照射', 'T3',
-     {'process_name': 'T3', 'normal_time': 6, 'allowance_pct': 10},
-     {'standard_time': 6.6, 'theory_operators': 0.348}),
-    ('stf', '貼底', 'T4',
-     {'process_name': 'T4', 'normal_time': 50, 'allowance_pct': 10},
-     {'standard_time': 55, 'theory_operators': 2.903}),
-    ('stf', '水蜘蛛', '水蜘蛛',
-     {'process_name': '水蜘蛛', 'actual_operators': 3}, {}),
+    ('assembly', '成型主流', 'A1',   # 取自資料頁籤 成型!r11
+     {'process_name': 'A1', 'normal_time': 10, 'allowance_pct': 10},
+     {'standard_time': 11.0, 'theory_operators': 0.367}),
+    ('assembly', '成型UV', 'A2',   # 取自資料頁籤 成型!r25
+     {'process_name': 'A2', 'row_eolr': 190, 'normal_time': 10, 'allowance_pct': 10},
+     {'standard_time': 11.0, 'theory_operators': 0.581}),
+    ('assembly', '其它直工', '水蜘蛛',   # 資料頁籤『其它直工』水蜘蛛 實際人數 2(裁斷!C76 / 針車!C39 / 成型!C32 / STF!C37);沒有標時、理論人數(1045:不進理論合計)
+     {'process_name': '水蜘蛛', 'actual_operators': 2}, {}),
+    ('stf', '打粗', 'T1',   # 取自資料頁籤 STF!r10
+     {'process_name': 'T1', 'row_eolr': 190, 'normal_time': 10, 'allowance_pct': 10},
+     {'standard_time': 11.0, 'theory_operators': 0.581}),
+    ('stf', '水洗', 'T2',   # 取自資料頁籤 STF!r17
+     {'process_name': 'T2', 'row_eolr': 190, 'normal_time': 10, 'allowance_pct': 10},
+     {'standard_time': 11.0, 'theory_operators': 0.581}),
+    ('stf', '照射', 'T3',   # 取自資料頁籤 STF!r24
+     {'process_name': 'T3', 'row_eolr': 190, 'normal_time': 10, 'allowance_pct': 10},
+     {'standard_time': 11.0, 'theory_operators': 0.581}),
+    ('stf', '貼底', 'T4',   # 取自資料頁籤 STF!r30
+     {'process_name': 'T4', 'row_eolr': 190, 'normal_time': 10, 'allowance_pct': 10},
+     {'standard_time': 11.0, 'theory_operators': 0.581}),
+    ('stf', '其它直工', '水蜘蛛',   # 資料頁籤『其它直工』水蜘蛛 實際人數 2(裁斷!C76 / 針車!C39 / 成型!C32 / STF!C37);沒有標時、理論人數(1045:不進理論合計)
+     {'process_name': '水蜘蛛', 'actual_operators': 2}, {}),
 ]
 
 POSTS = [('印线/画线', 120, 4), ('磨皮', 80, 2.667), ('强式片皮', 60, 2),
@@ -124,11 +116,10 @@ POSTS = [('印线/画线', 120, 4), ('磨皮', 80, 2.667), ('强式片皮', 60, 
 #     stitching  99.16 / 5.305333
 #     assembly    49.5 / 3.65
 #     stf          110 / 8.805556   （除數 3600÷190 ＝ 18.947368）
-# ★2026-10-12 重算(【依 C-505 + BT-18 改以資料頁籤為基準;原依 ⑪欄位明細,⑪ 非基準】):理論人數合計不含水蜘蛛;成型UV/STF 用逐列 EOLR 190。
-#     cutting   639.612 / 21.3204   stitching 85.96 / 2.865333   assembly 49.5 / 1.970833   stf 110 / 5.805556
-#     (舊值 571.1/21.036667、99.16/5.305333、49.5/3.65、110/8.805556 已過期)
-SEG_EXPECT = {'cutting': (639.612, 21.3204), 'stitching': (85.96, 2.865333),
-              'assembly': (49.5, 1.970833), 'stf': (110, 5.805556)}
+# ★2026-10-12 重算(中樞 20261012_1045 條 4:輸入取資料頁籤範例值,不自創):理論人數合計不含水蜘蛛;成型UV/STF 用逐列 EOLR 190。
+#     cutting 512.3 / 17.076667   stitching 63.8 / 2.126667   assembly 22 / 0.947222   stf 44 / 2.322222(由 tools/verify_spec92.py 路 1 手算;系統實算 34/34 對上)
+SEG_EXPECT = {'cutting': (512.3, 17.076667), 'stitching': (63.8, 2.126667),
+              'assembly': (22, 0.947222), 'stf': (44, 2.322222)}
 
 # ★本輪【結構上建不出來】的部分，逐項列名 + 數值，用來把差額解釋乾淨。
 #   格式：段 → ((標時扣除, 說明), (理論人數扣除, 說明))
@@ -458,13 +449,13 @@ def golden_selfcheck(REC, ACT='二'):
     """★對帳前先驗【期望值自己自洽嗎】——8-8「拿實作驗實作永遠會過」的另一面：
     期望值若自相矛盾，系統怎麼算都會紅，而紅的其實是期望值。"""
     # ★★2026-08-15 重寫:D1~**D9**（★C-044:同材共裁 D10 已移出，不是 IE 表的分區）
-    zones = 39.6 + 10.56 + 39.6 + 16.352 + 22.4 + 28 + 33.6 + 22 + 27.5   # D1~D9 ＝ 239.612(2026-10-12 依資料頁籤重算)
+    zones = 112.3            # D1~D9 加總(2026-10-12 依 1045 條 4:輸入取資料頁籤範例值;= tools/verify_spec92.py 路 1)
     post_sum = sum(p[1] for p in POSTS)                              # 七組標時 ＝ 400
     # ★理論人數用**全精度**逐組算，不抄 POSTS 裡那三位小數的值（C-060／R8：
     #   「先取整再加總會掉數字，而且掉得很小、沒有人會發現」）。
     post_theory = sum(p[1] / 30.0 for p in POSTS)                    # ＝ 13.333333
-    cut_sec = zones + post_sum                                       # ＝ 639.612
-    cut_mp = zones / 30 + post_theory                                # ＝ 21.3204(水蜘蛛不進理論合計,資料頁籤 C6)
+    cut_sec = zones + post_sum                                       # ＝ 512.3
+    cut_mp = zones / 30 + post_theory                                # ＝ 17.076667(水蜘蛛不進理論合計,資料頁籤 C6)
     want_sec, want_mp = SEG_EXPECT['cutting']
     ok_sec = close(cut_sec, want_sec, 0.001)
     ok_mp = close(cut_mp, want_mp, 1e-6)

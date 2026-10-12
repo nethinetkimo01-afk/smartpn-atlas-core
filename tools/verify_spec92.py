@@ -44,33 +44,52 @@ def ck(n, ok, d=''):
 POST7 = [('印线', 'post_marking', 120.0), ('磨皮', 'post_polish', 80.0), ('强式片皮', None, 60.0),
          ('削皮', 'post_skiving', 50.0), ('擦膠', 'post_heat', 40.0), ('贴补强', 'post_attach', 30.0),
          ('涂边', 'post_edge', 20.0)]
+# ★2026-10-12(中樞 20261012_1045 條 4):測試輸入值【一律取資料頁籤的範例值,不自創】,逐案註明取自哪一頁籤哪一列(SRC)。
+#   裁斷機 層4 片2 寬放10(裁斷!r11);ATOM/EMMA/Laser/YINGHUI 層4 片2 寬放12(裁斷!r28/r36/r44/r52);其餘分區寬放 10;
+#   成型UV、STF 四區逐列 EOLR 190(資料頁籤『默認190』)。post 七組 120/80/60/50/40/30/20 沿用 C-041(資料頁籤沒有對應的七組範例)。
+def _cut_std(lay, qty, cph, il, ap):          # 裁斷機標時 = (3600÷刀數÷層數÷連刀)×片數 ×(1+寬放)(資料頁籤 裁斷!I11 / J11)
+    return (3600.0 / cph / lay / il) * qty * (1 + ap / 100.0)
+
+
+def _mach_std(cut_t, lay, qty, ap):           # ATOM 類標時 = 切割時間÷層數×片數 ×(1+寬放)(裁斷!G28 / I28)
+    return cut_t / lay * qty * (1 + ap / 100.0)
+
+
+SRC = {
+    'D1': '裁斷!r11', 'D2': '裁斷!r12', 'D3': '裁斷!r20', 'D4': '裁斷!r28', 'D5': '裁斷!r36', 'D6': '裁斷!r44', 'D7': '裁斷!r52',
+    'D8': '裁斷!r60', 'D9': '裁斷!r68', 'S1': '針車!r11', 'S2': '針車!r18', 'S3': '針車!r25', 'S4': '針車!r32',
+    'A1': '成型!r11', 'A2': '成型!r25', 'T1': 'STF!r10', 'T2': 'STF!r17', 'T3': 'STF!r24', 'T4': 'STF!r30',
+}
 ROWS = [
-    ('cutting', '裁斷機', 'D1', {'part_name': 'D1', 'layers_per_cut': 4, 'qty_per_pair': 12, 'cut_per_hour': 300, 'interlock_cut': 1, 'allowance_pct': 10}, 36.0 * 1.10, DIV),
-    ('cutting', '裁斷機', 'D2', {'part_name': 'D2', 'layers_per_cut': 6, 'qty_per_pair': 8, 'cut_per_hour': 250, 'interlock_cut': 2, 'allowance_pct': 10}, 9.6 * 1.10, DIV),
-    ('cutting', '裁斷手工', 'D3', {'process_name': 'D3', 'normal_time': 36, 'allowance_pct': 10}, 36 * 1.10, DIV),
-    ('cutting', 'ATOM', 'D4', {'part_name': 'D4', 'layers_per_cut': 1, 'qty_per_pair': 1, 'machine_cut_time': 14.6, 'allowance_pct': 12}, 14.6 * 1.12, DIV),
-    ('cutting', 'EMMA', 'D5', {'part_name': 'D5', 'layers_per_cut': 1, 'qty_per_pair': 1, 'machine_cut_time': 20, 'allowance_pct': 12}, 20 * 1.12, DIV),
-    ('cutting', 'Laser', 'D6', {'part_name': 'D6', 'layers_per_cut': 1, 'qty_per_pair': 1, 'machine_cut_time': 25, 'allowance_pct': 12}, 25 * 1.12, DIV),
-    ('cutting', 'YINGHUI', 'D7', {'part_name': 'D7', 'layers_per_cut': 1, 'qty_per_pair': 1, 'machine_cut_time': 30, 'allowance_pct': 12}, 30 * 1.12, DIV),
-    ('cutting', '移印', 'D8', {'process_name': 'D8', 'normal_time': 20, 'allowance_pct': 10}, 20 * 1.10, DIV),
-    ('cutting', '轉印', 'D9', {'process_name': 'D9', 'normal_time': 25, 'allowance_pct': 10}, 25 * 1.10, DIV),
-    ('stitching', '主流', 'S1', {'process_name': 'S1', 'normal_time': 25, 'allowance_pct': 10}, 27.5, DIV),
-    ('stitching', '支流', 'S2', {'process_name': 'S2', 'normal_time': 18, 'allowance_pct': 10}, 19.8, DIV),
-    ('stitching', '折边', 'S3', {'process_name': 'S3', 'normal_time': 12, 'allowance_pct': 15}, 13.8, DIV),
-    # 電腦針車:資料頁籤正常時間 =IF((換線芯+換夾板+機器)>手工,(換線芯+換夾板+機器)-手工,…):(1.6+8+38)>25 → 47.6-25 = 22.6,×1.10 = 24.86
-    ('stitching', '電腦針車', 'S4', {'process_name': 'S4', 'bobbin_change_time': 1.6, 'manual_time': 25, 'clamp_change_time': 8, 'machine_time': 38, 'allowance_pct': 10}, (1.6 + 8 + 38 - 25) * 1.10, DIV),
-    ('assembly', '成型主區', 'A1', {'process_name': 'A1', 'normal_time': 30, 'allowance_pct': 10}, 33.0, DIV),
-    # 成型UV:資料頁籤該區有逐列 EOLR 欄(預設 190)→ 理論人數 = 標時 ÷ (3600÷190)
-    ('assembly', '成型UV', 'A2', {'process_name': 'A2', 'normal_time': 15, 'allowance_pct': 10}, 16.5, DIV_ROW190),
-    ('stf', '打粗', 'T1', {'process_name': 'T1', 'normal_time': 40, 'allowance_pct': 10}, 44.0, DIV_ROW190),
-    ('stf', '水洗', 'T2', {'process_name': 'T2', 'normal_time': 4, 'allowance_pct': 10}, 4.4, DIV_ROW190),
-    ('stf', '照射', 'T3', {'process_name': 'T3', 'normal_time': 6, 'allowance_pct': 10}, 6.6, DIV_ROW190),
-    ('stf', '貼底', 'T4', {'process_name': 'T4', 'normal_time': 50, 'allowance_pct': 10}, 55.0, DIV_ROW190),
+    ('cutting', '裁斷機', 'D1', {'part_name': 'D1', 'layers_per_cut': 4, 'qty_per_pair': 2, 'cut_per_hour': 300, 'interlock_cut': 1, 'allowance_pct': 10}, _cut_std(4, 2, 300, 1, 10), DIV),
+    ('cutting', '裁斷機', 'D2', {'part_name': 'D2', 'layers_per_cut': 2, 'qty_per_pair': 1, 'cut_per_hour': 180, 'interlock_cut': 2, 'allowance_pct': 10}, _cut_std(2, 1, 180, 2, 10), DIV),
+    ('cutting', '裁斷手工', 'D3', {'process_name': 'D3', 'normal_time': 10, 'allowance_pct': 10}, 10 * 1.10, DIV),
+    ('cutting', 'ATOM', 'D4', {'part_name': 'D4', 'layers_per_cut': 4, 'machine_speed': 2000, 'qty_per_pair': 2, 'machine_cut_time': 30, 'allowance_pct': 12}, _mach_std(30, 4, 2, 12), DIV),
+    ('cutting', 'EMMA', 'D5', {'part_name': 'D5', 'layers_per_cut': 4, 'machine_speed': 2000, 'qty_per_pair': 2, 'machine_cut_time': 30, 'allowance_pct': 12}, _mach_std(30, 4, 2, 12), DIV),
+    ('cutting', 'Laser', 'D6', {'part_name': 'D6', 'layers_per_cut': 4, 'machine_speed': 2000, 'qty_per_pair': 2, 'machine_cut_time': 30, 'allowance_pct': 12}, _mach_std(30, 4, 2, 12), DIV),
+    ('cutting', 'YINGHUI', 'D7', {'part_name': 'D7', 'layers_per_cut': 4, 'machine_speed': 2000, 'qty_per_pair': 2, 'machine_cut_time': 30, 'allowance_pct': 12}, _mach_std(30, 4, 2, 12), DIV),
+    ('cutting', '移印', 'D8', {'process_name': 'D8', 'normal_time': 10, 'allowance_pct': 10}, 10 * 1.10, DIV),
+    ('cutting', '轉印', 'D9', {'process_name': 'D9', 'normal_time': 10, 'allowance_pct': 10}, 10 * 1.10, DIV),
+    ('stitching', '針車主流', 'S1', {'process_name': 'S1', 'normal_time': 10, 'allowance_pct': 10}, 11.0, DIV),
+    ('stitching', '針車支流', 'S2', {'process_name': 'S2', 'normal_time': 10, 'allowance_pct': 10}, 11.0, DIV),
+    ('stitching', '折边', 'S3', {'process_name': 'S3', 'normal_time': 10, 'allowance_pct': 10}, 11.0, DIV),
+    # 電腦針車(針車!r32):換線芯 4 手工 60 換夾板 8 機器 76 寬放 10;正常 =IF((C+E+F)>D,(C+E+F)-D,…) = (4+8+76)−60 = 28;標時 28×1.10
+    ('stitching', '電腦針車', 'S4', {'process_name': 'S4', 'bobbin_change_time': 4, 'manual_time': 60, 'clamp_change_time': 8, 'machine_time': 76, 'allowance_pct': 10}, (4 + 8 + 76 - 60) * 1.10, DIV),
+    ('assembly', '成型主流', 'A1', {'process_name': 'A1', 'normal_time': 10, 'allowance_pct': 10}, 11.0, DIV),
+    # 成型UV(成型!r25):逐列 EOLR 190(『默認190』)→ 理論人數 = 標時 ÷ (3600÷190)
+    ('assembly', '成型UV', 'A2', {'process_name': 'A2', 'row_eolr': 190, 'normal_time': 10, 'allowance_pct': 10}, 11.0, DIV_ROW190),
+    ('stf', '打粗', 'T1', {'process_name': 'T1', 'row_eolr': 190, 'normal_time': 10, 'allowance_pct': 10}, 11.0, DIV_ROW190),
+    ('stf', '水洗', 'T2', {'process_name': 'T2', 'row_eolr': 190, 'normal_time': 10, 'allowance_pct': 10}, 11.0, DIV_ROW190),
+    ('stf', '照射', 'T3', {'process_name': 'T3', 'row_eolr': 190, 'normal_time': 10, 'allowance_pct': 10}, 11.0, DIV_ROW190),
+    ('stf', '貼底', 'T4', {'process_name': 'T4', 'row_eolr': 190, 'normal_time': 10, 'allowance_pct': 10}, 11.0, DIV_ROW190),
 ]
 # 水蜘蛛(資料頁籤『其它直工』分區):只有【實際人數】欄,沒有標時、沒有理論人數 → 理論人數合計不含它(資料頁籤 C6 公式只加各分區理論小計,
 #   不含 C78);實際人數合計才含(D6 含 C78)。⑪/F-105 的『水蜘蛛理論=實際』非基準。
-SPIDER = {'cutting': 2, 'stitching': 2, 'assembly': 2, 'stf': 3}
+SPIDER = {'cutting': 2, 'stitching': 2, 'assembly': 2, 'stf': 2}      # 資料頁籤 其它直工 水蜘蛛 實際人數:裁斷!C76、針車!C39、成型!C32、STF!C37 皆為 2
 SEGDIV = {'cutting': DIV, 'stitching': DIV, 'assembly': DIV, 'stf': DIV_ROW190}
+
+
+RW_D1, RW_D2 = ROWS[0][4], ROWS[1][4]
 
 
 def side_calc():
@@ -172,8 +191,8 @@ def main():
             ck('%s %s 標時 = %.6g、理論 = %.6g' % (zone, d, sec, sec / dv),
                ok_st and th is not None and abs(float(th) - sec / dv) < 1e-6, (st, th))
         zc = next((z for z in sheets['cutting']['zones'] if z['zone'] == '裁斷機'), {})
-        exp_zc = 36.0 * 1.10 + 9.6 * 1.10 + sum(v for _n, _k, v in POST7)
-        ck('裁斷機 分區 IE 秒 = D1 39.6 + D2 10.56 + post 七組 Σ400 = %.2f' % exp_zc, abs(float(zc.get('zone_ie_sec')) - exp_zc) < 1e-6, zc.get('zone_ie_sec'))
+        exp_zc = RW_D1 + RW_D2 + sum(v for _n, _k, v in POST7)
+        ck('裁斷機 分區 IE 秒 = D1 %.3f + D2 %.3f + post 七組 Σ400 = %.3f' % (RW_D1, RW_D2, exp_zc), abs(float(zc.get('zone_ie_sec')) - exp_zc) < 1e-6, zc.get('zone_ie_sec'))
         for seg_, n_ in SPIDER.items():
             zs_ = next((z for z in sheets[seg_]['zones'] if z['zone'] == '其它直工'), {})
             act_ = [r.get('actual_operators') for r in zs_.get('rows', [])]
