@@ -128,10 +128,19 @@ class Smoke:
           ∴ 別人的分派一格都不會動 —— 不是「先清空再還原」那種會弄丟東西的做法。
         """
         backend = os.path.join(self.root, 'flask_backend')
+        # ★2026-10-12(夜間工單演練實得的真缺陷,不是演練環境特例):指派前置條件(Model 與 ART 都要有才可指派,Jim 15:10)上線後,
+        #   Model 欄匯空值的庫裡**沒有任何型體可經指派 API 派出去** ⇒ 原本走 `assign_model_to_user` 的這一步必然被擋 ⇒ 冒煙3-0 紅
+        #   ⇒ ⑦ 判紅 ⇒ 129 首裝被自己的冒煙擋掉並自動還原(演練 3 實跑:安裝 exit 1)。
+        #   做法:冒煙的臨時 editor 直接寫 `ie_assignments` 那幾列(只加 (header, 臨時帳號) 這一對,用完 `_revoke` 逐列刪)。
+        #   這【不是】manager 的指派決定,不經指派 API,不動指派前置條件那道閘(它一個字沒改);臨時帳號也在冒煙結束時刪除。
         code = ('import sys,json;sys.path.insert(0,r"%s");import database as d;'
                 'u=[x for x in d.list_users() if x["username"]==%r];'
-                'r=d.assign_model_to_user(%r,u[0]["id"]) if u else {"ok":False,"error":"no user"};'
-                'print("GRANT:"+json.dumps(r,ensure_ascii=False))' % (backend, ROLES[1][0], model_id))
+                'c=d.get_conn() if u else None;'
+                'hids=[x[0] for x in c.execute("SELECT DISTINCT header_id FROM ob_articles WHERE model_id=?",(%r,)).fetchall()] if u else [];'
+                '[c.execute("INSERT OR IGNORE INTO ie_assignments(header_id,user_id,assigned_at) VALUES(?,?,datetime(%sNOW%s))",(h,u[0]["id"])) for h in hids];'
+                '(c.commit(),c.close()) if u else None;'
+                'r=({"ok":bool(hids),"header_ids":hids} if u else {"ok":False,"error":"no user"});'
+                'print("GRANT:"+json.dumps(r,ensure_ascii=False))' % (backend, ROLES[1][0], model_id, chr(39), chr(39))).replace('NOW', 'now')
         env = dict(os.environ)
         env['ATLAS_DB'] = self.db
         p = subprocess.run([self.py, '-c', code], cwd=backend, capture_output=True, text=True,

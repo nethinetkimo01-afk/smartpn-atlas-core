@@ -155,7 +155,8 @@ def desktop():
 # 正式出包的指定測試集(第三項)。★不含會自己呼叫正式出包的測試(test_pack_approval_gate),避免遞迴;
 #   本清單內的測試都只用 PACK_RELEASE_REF 驗收模式建包。
 PACK_TESTSET = ('test_pack_no_history.py', 'test_pack_naming.py', 'tools/test_run_bounded.py',
-                'test_swap_scenarios_abcd.py', 'tools/test_zone_source.py')
+                'test_swap_scenarios_abcd.py', 'tools/test_zone_source.py',
+                'test_smoke_grant_blank_model.py')
 TESTSET_TIMEOUT = 900
 
 

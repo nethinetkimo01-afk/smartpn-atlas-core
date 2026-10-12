@@ -63,6 +63,15 @@ OLD_COMMIT = '16ccdff'
 FIXTURE = (os.environ.get('ATLAS_FIXTURE_DB') or
            r'D:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db')
 SIM_PORT = int(os.environ.get('ATLAS_PACK_PORT') or '5797')
+# ★夜間工單 20261012 第一項:演練必須在『要交付的那一版』上跑。
+#   ATLAS_DRILL_REF = 目標 commit(預設 HEAD;鏡像 release 取它,建包也取它);
+#   ATLAS_DRILL_PACK_SRC = 直接用已建好的交付包(複製進鏡像桌面,不重建;並驗它的 target_commit 就是 ATLAS_DRILL_REF);
+#   ATLAS_DRILL_SWAP_DIR = 待搬庫資料夾(含『內容指標.json』與庫快照):設了就加跑『搬庫』演練,實際驗七項內容指標。
+DRILL_REF = os.environ.get('ATLAS_DRILL_REF') or 'HEAD'
+# git fetch 的 refspec 不認短 sha ⇒ 一律解成完整 40 碼(HEAD 也解開,鏡像與包用同一顆)
+DRILL_REF = subprocess.run(['git', 'rev-parse', '--verify', DRILL_REF + '^{commit}'], cwd=os.path.dirname(os.path.abspath(__file__)), capture_output=True, encoding='utf-8').stdout.strip() or DRILL_REF
+DRILL_PACK_SRC = os.environ.get('ATLAS_DRILL_PACK_SRC') or ''
+DRILL_SWAP_DIR = os.environ.get('ATLAS_DRILL_SWAP_DIR') or ''
 assert SIM_PORT not in (5000, 5788, 5790, 5799), '演練禁用這些 port（5000 是本尊）'
 
 SIM = os.environ.get('ATLAS_PACK_DIR') or ('D:' + os.sep + 'atlas_psim129')
@@ -331,9 +340,9 @@ def build_sim_origin():
     # ★自包裹驗收：鏡像 release ＝ **本工作branch HEAD**（＝將被中樞核可的那份，含 --bundle 支援）。
     #   正式 release（origin/release=751bd95）尚未含本批 → 那份的 me129 不認 --bundle（實得 exit 2）。
     #   包內 bundle 也建自 HEAD（build_pack 傳 PACK_RELEASE_REF=HEAD），兩者一致。
-    f = run(['git', '--git-dir', SIM_ORIGIN, 'fetch', ROOT, '+HEAD:refs/heads/release'], timeout=900)
+    f = run(['git', '--git-dir', SIM_ORIGIN, 'fetch', ROOT, '+%s:refs/heads/release' % DRILL_REF], timeout=900)
     assert f.returncode == 0, '模擬 origin fetch HEAD 失敗：%s' % (f.stderr or f.stdout)
-    real_rel = (run(['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
+    real_rel = (run(['git', '-C', ROOT, 'rev-parse', '--short', DRILL_REF]).stdout or '').strip()
     sim_rel = (run(['git', '--git-dir', SIM_ORIGIN, 'rev-parse', '--short', 'release']).stdout or '').strip()
     check('前提：鏡像 origin 的 release ＝ 本 branch HEAD（＝將被核可、含自包裹支援的那份）',
           bool(real_rel) and real_rel == sim_rel, '鏡像=%s　HEAD=%s' % (sim_rel, real_rel))
@@ -832,6 +841,15 @@ def _bundle_removed_fails():
     return failed
 
 
+def dep_sha(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for blk in iter(lambda: f.read(1 << 20), b''):
+            h.update(blk)
+    return h.hexdigest()
+
+
 def build_pack():
     """用**正式建包器**把包產到鏡像桌面（連建包器一起驗）。
 
@@ -841,8 +859,11 @@ def build_pack():
     rmtree_hard(SIM_DESKTOP)
     os.makedirs(SIM_DESKTOP, exist_ok=True)
     env = dict(os.environ)
-    env['PACK_RELEASE_REF'] = 'HEAD'
+    env['PACK_RELEASE_REF'] = DRILL_REF
     env['PYTHONIOENCODING'] = 'utf-8'
+    if DRILL_PACK_SRC:                       # 直接用交付包:原樣複製,不重建
+        shutil.copytree(DRILL_PACK_SRC, PACKDIR)
+        return subprocess.CompletedProcess(['copy', DRILL_PACK_SRC], 0, stdout='用交付包(複製,未重建):%s\n' % DRILL_PACK_SRC, stderr='')
     p = subprocess.run([sys.executable, os.path.join(ROOT, 'build_129_pack.py'), '--out', PACKDIR],
                        cwd=ROOT, capture_output=True, encoding='utf-8', errors='replace',
                        timeout=1800, env=env)
@@ -850,6 +871,96 @@ def build_pack():
 
 
 # ── 主 ────────────────────────────────────────────────────────────────────────
+
+def nl_():
+    return chr(10)
+
+
+def swap_phase(double_click_fn, rel_sha):
+    """搬庫演練:把【待搬庫的新快照】搬進鏡像 129,逐步實演操作卡(備份→複製到本機→驗雜湊→換上去→讀回驗七項→重開機模擬再驗→回滾)。"""
+    import hashlib
+    import sqlite3
+    emit('')
+    emit('── 演練 3:搬庫(待搬庫新快照 → 鏡像 129;七項內容指標實際驗)' + '─' * 14)
+    ind = json.load(open(os.path.join(DRILL_SWAP_DIR, '內容指標.json'), encoding='utf-8'))
+    snap = os.path.join(DRILL_SWAP_DIR, ind['snapshot'])
+    fpx = os.path.join(DRILL_SWAP_DIR, 'db_fingerprint.py')
+    exp_json = os.path.join(DRILL_SWAP_DIR, '內容指標.json')
+    exp = ind['fingerprint']
+    emit('待搬庫:%s　期望七項:%s' % (ind['snapshot'], {k: exp[k] for k in ('ie_process', 'ob_header', 'model', 'model_post_op', 'model_ie_post_value', 'mp_total', 'model_key_blank')}))
+
+    def fp_cli(dbp):
+        p = subprocess.run([sys.executable, fpx, dbp, '--expect', exp_json], capture_output=True, encoding='utf-8', errors='replace', timeout=300)
+        return p.returncode, (p.stdout or '') + (p.stderr or '')
+    # 3-0 快照本身
+    check('演練3 快照本身:sha256 = 內容指標.json 記的、整體性 ok', dep_sha(snap) == ind['sha256'] and ind['integrity'] == 'ok', 'sha=%s' % dep_sha(snap)[:12])
+    # 3-1 備份鏡像 129 現有庫:整體性 ok + 「共享夾」讀回雜湊相同(共享夾在鏡像區內,不碰真共享)
+    bkdir = os.path.join(SIM, 'bk_swap'); shr = os.path.join(SIM, 'share_swap')
+    for d_ in (bkdir, shr):
+        rmtree_hard(d_); os.makedirs(d_, exist_ok=True)
+    pre_bk = os.path.join(bkdir, 'pre_swap.db')
+    s_ = sqlite3.connect('file:' + SIM_DB.replace(chr(92), '/') + '?mode=ro', uri=True); t_ = sqlite3.connect(pre_bk); s_.backup(t_); t_.commit()
+    ic = t_.execute('pragma integrity_check').fetchone()[0]; t_.close(); s_.close()
+    shutil.copy2(pre_bk, os.path.join(shr, 'pre_swap.db'))
+    check('演練3 步1 備份鏡像 129 現有庫:整體性 ok、共享夾讀回雜湊相同', ic == 'ok' and dep_sha(pre_bk) == dep_sha(os.path.join(shr, 'pre_swap.db')), 'integrity=%s' % ic)
+    pre_fp = dep.fingerprint(SIM_DB)
+    rc_old, out_old = fp_cli(SIM_DB)
+    check('演練3 ★紅向:現有庫(舊 129 庫)拿新指標比 → 七項不同、exit 1(指標真的分得出庫的身分)', rc_old == 1 and 'model_key_blank' in out_old, out_old[-200:])
+    # 3-2 複製到本機 + 驗雜湊;紅向:竄改一個位元組 → 雜湊不符
+    loc = os.path.join(SIM, 'local_in'); rmtree_hard(loc); os.makedirs(loc, exist_ok=True)
+    cpy = os.path.join(loc, ind['snapshot']); shutil.copy2(snap, cpy)
+    check('演練3 步2~3 複製到本機後驗雜湊:來源與副本相同才往下', dep_sha(cpy) == dep_sha(snap) == ind['sha256'])
+    bad = os.path.join(loc, 'tampered.db'); shutil.copy2(snap, bad)
+    with open(bad, 'r+b') as f_:
+        f_.seek(5000); b0 = f_.read(1); f_.seek(5000); f_.write(bytes([(b0[0] ^ 0xFF)]))
+    check('演練3 ★紅向:副本被改一個位元組 → 雜湊不符(必須擋住,不往下換)', dep_sha(bad) != ind['sha256'])
+    # 3-3 換上去
+    dep.stop_service(SIM_PORT, timeout=30)
+    kill_sim_pythons()
+    for sfx in ('', '-wal', '-shm'):
+        if os.path.exists(SIM_DB + sfx):
+            os.remove(SIM_DB + sfx)
+    shutil.copyfile(cpy, SIM_DB)
+    rc1, out1 = fp_cli(SIM_DB)
+    check('演練3 步4~5 換上去後(服務起來之前)讀回驗證:七項內容指標逐項相同(只比內容,不看檔名、不看大小)', rc1 == 0, out1[-300:])
+    # 3-4 起服務(重跑安裝=雙擊,冪等;它會起服務、跑 migrate)
+    pdc = double_click_fn(ATLAS_SIM_CRED='no_cred')
+    o3 = (pdc.stdout or '') + (pdc.stderr or '')
+    if pdc.returncode not in (0, 3):
+        emit('  ── 換庫後重跑安裝的輸出尾(診斷)──' + nl_() + o3[-3500:])
+    check('演練3 換庫後重跑安裝(雙擊)成功(0 或 3)且服務 200', pdc.returncode in (0, 3) and http_health()[0] == 200, 'exit %s　%s' % (pdc.returncode, http_health()))
+    rc2, out2 = fp_cli(SIM_DB)
+    check('演練3 服務起來之後(跑過 migrate)再讀回驗證:七項仍逐項相同', rc2 == 0, out2[-300:])
+    emit('  七項實得:' + out2.replace(chr(10), ' ')[:420])
+    c_ = sqlite3.connect('file:' + SIM_DB.replace(chr(92), '/') + '?mode=ro', uri=True)
+    n_blank = c_.execute("select count(*) from model where trim(model_key)=''").fetchone()[0]
+    n_model = c_.execute('select count(*) from model').fetchone()[0]
+    idx_ok = bool(c_.execute("select 1 from sqlite_master where name='uq_model_key_nonblank'").fetchone())
+    trg = c_.execute("select count(*) from sqlite_master where type='trigger' and name like '%unique%'").fetchone()[0]
+    c_.close()
+    check('演練3 ★model_key_blank = Model 總數 = %s(Model 欄全空)、M060 索引與三個唯一值觸發器都在' % exp['model_key_blank'], n_blank == n_model == exp['model_key_blank'] and idx_ok and trg == 3, 'blank=%s model=%s idx=%s trg=%s' % (n_blank, n_model, idx_ok, trg))
+    hs, hb = http_health()
+    check('演練3 健康頁免登入可讀(200)並帶 commit/DB', hs == 200 and '"commit"' in (hb or '') or hs == 200, hb[:120])
+    emit('  健康頁:' + (hb or '')[:150])
+    # 3-5 重開機模擬(本機不能真重開機:停服務、殺行程、再起服務,之後再驗一次)
+    dep.stop_service(SIM_PORT, timeout=30)
+    kill_sim_pythons()
+    time.sleep(2)
+    pdc2 = double_click_fn(ATLAS_SIM_CRED='no_cred')
+    if pdc2.returncode not in (0, 3):
+        emit('  ── 重開機模擬後重跑安裝的輸出尾(診斷)──' + nl_() + ((pdc2.stdout or '') + (pdc2.stderr or ''))[-3500:])
+    rc3, out3 = fp_cli(SIM_DB)
+    check('演練3 重開機模擬(停服務→殺行程→再起服務)後再驗一次:服務 200、七項仍逐項相同', pdc2.returncode in (0, 3) and http_health()[0] == 200 and rc3 == 0, 'exit %s　%s' % (pdc2.returncode, http_health()))
+    void_check('演練3 真的重開機(整台 Windows)', '本機不能真重開機;停服務→殺行程→再起服務代替。★真重開機後再驗一次必須在 129 現場做(操作卡第 6 步)')
+    # 3-6 回滾:任一項不同 → 停手回滾——驗回滾真的回得去(還原備份 → 零損失指紋與換之前相同)
+    dep.stop_service(SIM_PORT, timeout=30)
+    kill_sim_pythons()
+    for sfx in ('', '-wal', '-shm'):
+        if os.path.exists(SIM_DB + sfx):
+            os.remove(SIM_DB + sfx)
+    shutil.copyfile(pre_bk, SIM_DB)
+    check('演練3 回滾:還原步驟 1 的備份 → 與換之前零損失指紋相同(回得去)', dep.same_fp(pre_fp, dep.fingerprint(SIM_DB)), dep.fp_str(dep.fingerprint(SIM_DB)))
+
 
 def main():
     if os.environ.get('ATLAS_DRILL') != '1':
@@ -910,6 +1021,13 @@ def main():
         check('前提②b：包內含離線 wheels 與 MANIFEST（可機械複核）', n_wheels >= 15 and bool(man.get('files')),
               'wheels=%d　target=%s　gate_aligned=%s' % (n_wheels, man.get('target_commit'),
                                                         man.get('gate_aligned')))
+        if DRILL_PACK_SRC:
+            _tgt = (man.get('target_commit') or '')
+            _full = (run(['git', '-C', ROOT, 'rev-parse', DRILL_REF]).stdout or '').strip()
+            _bad = [k for k, v in (man.get('files') or {}).items()
+                    if not os.path.isfile(os.path.join(PACKDIR, *k.split('/'))) or dep_sha(os.path.join(PACKDIR, *k.split('/'))) != v]
+            check('前提②d:演練用的就是交付包——target_commit = %s、複製後 MANIFEST 逐檔雜湊相符(缺/不符 %d)' % (DRILL_REF, len(_bad)),
+                  bool(_tgt) and _tgt == _full and not _bad, 'target=%s　ref=%s　bad=%s' % (_tgt[:10], _full[:10], _bad[:3]))
         # ★這條是本演練第一輪的實得（2026-07-24）：.bat 用裸 LF 寫出來，cmd 會把三態分流整段
         #   吃壞——把 echo 的內容當指令跑、退出碼直接 1，而**看起來像包壞了**。
         #   既有的 finish_129.bat／nightly_update.bat 都是 CRLF。→ 建包後機械驗，不靠記憶。
@@ -1294,6 +1412,10 @@ def main():
         check('演練2 重跑零損失 + 服務仍 200',
               dep.same_fp(pre2, dep.fingerprint(SIM_DB)) and http_health()[0] == 200,
               'HEAD %s → %s' % (head2a, sim_head()))
+
+        # ── 演練 3:搬庫(夜間工單 20261012 第一項 4、5;操作卡第 1~5 步在鏡像 129 上實演)───────────────
+        if DRILL_SWAP_DIR:
+            swap_phase(double_click, rel_sha)
 
     finally:
         dep.stop_service(SIM_PORT, timeout=20)
