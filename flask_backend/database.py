@@ -981,9 +981,11 @@ def agent_answer(question):
         for b in hit:
             read.append('Model ' + b['model_key'])
             for r in b['rows']:
-                lines.append('%s(%s)ART %s EOLR %s:裁斷 %s／針車 %s／成型 %s(實際人數加總,只認通過版)' % (
+                _miss = [(zh, (r.get('actual_missing') or {}).get(sg, 0)) for sg, zh in (('cutting', '裁斷'), ('stitching', '針車'), ('assembly', '成型'))]
+                _note = ''.join('；%s有 %d 列未填實際人數' % (zh, n) for zh, n in _miss if n)
+                lines.append('%s(%s)ART %s EOLR %s:裁斷 %s／針車 %s／成型 %s(實際人數加總,只認通過版;未填的列不計入、不用理論人數頂替%s)' % (
                     b['model_key'], b['shoe'] or '', '、'.join(b['arts'] or []) or '—', r['eolr'] if r['eolr'] is not None else '—',
-                    fmt(r['cutting']), fmt(r['stitching']), fmt(r['assembly'])))
+                    fmt(r['cutting']), fmt(r['stitching']), fmt(r['assembly']), _note))
         return {'text': '\n'.join(lines), 'style': 'text', 'data_read': read}
     n = len(L)
     n_ver = sum(1 for b in L if b['eolrs'])
@@ -5115,6 +5117,7 @@ def zone_rollup(rows, eolr, segment, zone, groups=None):
     zposts = post_fields_of(zone_type_of(segment, zone))
     theory = actual = ie_sec = 0.0
     has_actual = has_theory = False
+    actual_missing = 0           # 未填實際人數的列數(★禁止頂替:不計入 actual,另外數出來給畫面標示)
     # ★★C-103（2026-08-15，B1／G-37）：**合併群的實際人數只計一次**。
     #
     #   規格 3-4 逐字：「同群組小計【只計一次】(讀群組的合計人數);未入群的照自己的」。
@@ -5139,20 +5142,18 @@ def zone_rollup(rows, eolr, segment, zone, groups=None):
         if d['standard_time_calc'] is not None:
             ie_sec += float(d['standard_time_calc'])
         ac = r.get('actual_operators')
-        # ★★C-620（Jim 2026-08-18，ORDERS_20260818_1600 S7 逐字）：
-        #   「★實際人數★預設 ＝ ★理論人數，★可修改；★要有【是否人工覆寫】旗標：
-        #     ★未覆寫的跟著理論人數變；★已覆寫的不被蓋回」
-        #   ★★旗標就是 `actual_operators IS NULL` —— ★**不新增欄位**：
-        #     ★NULL ＝ 沒有人動過 ⇒ 未覆寫 ⇒ 取理論人數；
-        #     ★非 NULL ＝ 有人打過字 ⇒ 已覆寫 ⇒ 就用他打的那個數字。
-        #   ★不修的後果（S14 幕 5-1 實得）：一個【一格都沒手動填】的分區，
-        #     ★實際人數小計會是 **None** —— 而 F-052 的「ART 段 MP ＝ 該段實際人數加總」
-        #     ★正是吃這個數字 ⇒ ★整段 MP 變成沒有值，★而畫面看起來只是空白。
-        ac_eff = ac if ac is not None else d['theory_operators']
+# ★★2026-10-12(中樞 20261012_1045 條 1,最高優先;依據 Jim 09:45『MP 加總只有一個公式,全部是加總所有的實際人數』+ ⑨第 6 條
+#   『算不出來顯示待填/—並指名缺什麼,絕不顯示 0、絕不用舊值頂替』):【禁止頂替】——實際人數未填的列,不得拿理論人數(或任何別的值)補;
+#   未填的列不計入、並計入 `actual_missing`(畫面標示『有 N 列未填實際人數』);一列都沒填 ⇒ `actual` = None(顯示『—』,不是 0)。
+#   取代 C-620(Jim 2026-08-18『實際人數預設=理論人數』):更晚的 Jim 裁示(2026-10-12 09:45)與中樞 1045 條 1 已取代。
+        row_missing = False
         # ★入群的道:它的 actual_operators **不進小計**（改由群組的合計人數代表）。
         #   ★但那一格的值**原地保留不動**（規格 8-9:解除合併後各道原值一字不動）。
-        if ac_eff is not None and r.get('seq') not in grouped_seqs:
-            actual += float(ac_eff); has_actual = True
+        if r.get('seq') not in grouped_seqs:
+            if ac is not None:
+                actual += float(ac); has_actual = True
+            else:
+                row_missing = True
         # ★★D-4（中樞 2026-08-05）：post 值優先讀**長表**（動態清單），沒有才退回舊六欄。
         #   `_post_dyn` 由 `get_model_ie_sheet()` 掛上（一次查完，非 N+1）。
         #   ★口徑一字不改（F-047／M032）：IE 秒 ＋= std、理論人數 ＋= std÷(3600÷EOLR)、
@@ -5173,6 +5174,10 @@ def zone_rollup(rows, eolr, segment, zone, groups=None):
                 pa = pv.get('act')
                 if pa is not None:
                     actual += float(pa); has_actual = True
+                elif sv is not None:
+                    row_missing = True          # post 組有標時卻沒填實際人數 ⇒ 這一列有未填
+            if row_missing:
+                actual_missing += 1
             continue
         for base in zposts:
             sv = r.get(base + '_std')
@@ -5183,12 +5188,17 @@ def zone_rollup(rows, eolr, segment, zone, groups=None):
             pa = r.get(base + '_act')
             if pa is not None:
                 actual += float(pa); has_actual = True
+            elif sv is not None:
+                row_missing = True
+        if row_missing:
+            actual_missing += 1
     # ★合併群的合計人數加在最後（只加一次,不隨群內道數變動）
     if has_group:
         actual += group_sum
         has_actual = True
     return {'theory': theory, 'actual': actual if has_actual else None,
-            'ie_sec': ie_sec, 'has_actual': has_actual, 'has_theory': has_theory}
+            'ie_sec': ie_sec, 'has_actual': has_actual, 'has_theory': has_theory,
+            'actual_missing': actual_missing}
 
 
 def model_lock_state(model_id, conn=None):
@@ -7634,6 +7644,7 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
             zones_order.append(z)          # 真庫有、清單沒有的分區也要出現，不吞掉
     out = []
     seg_theory = seg_actual = 0.0
+    seg_actual_missing = 0          # 禁止頂替(1045 條 1):未填實際人數的列數
     seg_ie_sec = 0.0
     seg_has_actual = False
     # ★★C-103（B1／G-37）：一次查好這一版的合併群,迴圈內只查表不查庫（避免 N+1）。
@@ -7805,6 +7816,7 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
         seg_ie_sec += z_ie_sec
         if z_has_actual:
             seg_actual += z_actual; seg_has_actual = True
+        seg_actual_missing += roll.get('actual_missing', 0)
         out.append({'zone': z, 'rows': rs,
                     # ★★C-507:★這一區每一欄在 Excel 上顯示幾位小數(★畫面照它顯示)。
                     'col_dec': zone_col_decimals(seg, z),
@@ -7877,6 +7889,7 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                     'zone_ie_sec': z_ie_sec,       # ★C-951/42-2:輸出不取位
                     # ★分區實際人數 ＝ 該分區各筆實際人數的**活加總**
                     'zone_actual': z_actual if z_has_actual else None,   # ★C-951/42-2
+                    'zone_actual_missing': roll.get('actual_missing', 0),   # 1045 條 1:這一區有幾列未填實際人數(不頂替、不計入)
                     # ★★C-110（2026-08-16，B1／G-37）：**把合併群一起回給畫面**。
                     #   實得：`_mgroups` 早就算出來了（本函式 L4692-4699），也已經餵給
                     #   `zone_rollup(groups=…)` 讓小計只計一次（C-103）——
@@ -7899,6 +7912,7 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
             'seg_ie_sec': seg_ie_sec,       # ★C-951/42-2:輸出不取位
             # ★段實際人數 ＝ 各筆實際人數的**活加總**（不落庫、不寫死、不取第一筆）
             'seg_actual': seg_actual if seg_has_actual else None,   # ★C-951/42-2
+            'seg_actual_missing': seg_actual_missing,              # 1045 條 1:段內未填實際人數的列數
             'seg_mp': seg_theory}                      # 舊欄名保留 ★C-951/42-2
 
 
@@ -7975,6 +7989,7 @@ def get_model_mp_derived(model_id, eolr, stage_id=None):
     tot = {'theory': 0.0, 'actual': 0.0}
     tot_n = {'theory': 0, 'actual': 0}
     tot_missing = []                 # ★量不到的那幾列(★指名,★不補 0)
+    ac_miss = {}                     # 1045 條 1:各段未填實際人數的列數
     for r in rows:
         seg = r['segment']
         d = ie_row_derive(dict(r), e, seg, r['zone'])     # ★C-053：帶段與分區
@@ -7984,6 +7999,8 @@ def get_model_mp_derived(model_id, eolr, stage_id=None):
         if r['actual_operators'] is not None:
             ac_sum[seg] = ac_sum.get(seg, 0.0) + r['actual_operators']
             ac_n[seg] = ac_n.get(seg, 0) + 1
+        else:
+            ac_miss[seg] = ac_miss.get(seg, 0) + 1       # 1045 條 1:未填的列不計入,另外數出來(指名缺什麼)
         # ── ★37-4:這一列要不要換算,由【它有沒有製程層 EOLR】決定(★母體見 `process_eolr_zones()`)
         pe = row_process_eolr(dict(r), seg, r['zone'])
         for kind, mp_row in (('theory', d['theory_operators']),
@@ -8002,14 +8019,16 @@ def get_model_mp_derived(model_id, eolr, stage_id=None):
                 tot[kind] += conv
                 tot_n[kind] += 1
     out = {'model_id': model_id, 'eolr': e, 'divisor': div, 'stage_id': sid,
-           'theory': {}, 'actual': {}}
+           'theory': {}, 'actual': {}, 'actual_missing': {}}
     for seg in IE_SEGMENTS:
         th = th_sum.get(seg) if th_n.get(seg) else None
         ac = ac_sum.get(seg) if ac_n.get(seg) else None
         out['theory'][seg] = th
         out['actual'][seg] = ac
-        # 舊欄名保留：段層級的「人數」對外仍以段名為 key（實際人數優先，沒填才給理論）
-        out[seg] = ac if ac is not None else th
+        out['actual_missing'][seg] = ac_miss.get(seg, 0)
+        # 舊欄名保留：段層級的「人數」對外仍以段名為 key。
+        # ★2026-10-12(1045 條 1):原本『實際人數優先,沒填才給理論』= 頂替,已移除;舊欄名一律就是實際人數(None = 沒填)。
+        out[seg] = ac
     # ★★C-909(37-4):★★Model 總 MP —— ★加的是【換算後 MP】。
     #   ★一列都加不進去(母體全空)⇒ ★回 `None`,★★不是 0(★「沒有資料」與「0 個人」是兩件事)。
     #   ★`round(...,6)` 只在★最後輸出那一刻做一次 —— ★★加總過程是完整精度(37-4 逐字)。
@@ -8226,6 +8245,7 @@ def list_ie_models(eolrs=(60, 120)):
                 #   （與 `get_model_ie_sheet()` 裡那一段同一條,★不寫 bare except）。
                 pass
         th_sum, ac_sum, th_n, ac_n = {}, {}, {}, {}
+        miss_sum = {}    # 1045 條 1:各 (model,eolr,seg) 未填實際人數的列數
         ie_sum = {}      # ★2026-10-08 總表頁簽「標時」:各段 IE 秒合計,與編輯頁 seg_ie_sec 同走 zone_rollup()(D-42 單一表述)
         for k, zmap in grp.items():
             for z, zrows in zmap.items():
@@ -8234,6 +8254,7 @@ def list_ie_models(eolrs=(60, 120)):
                 #   ⇒ 規格 3-4【只計一次】★在總表這一條路上★從來沒生效過。
                 roll = zone_rollup(zrows, k[1], k[2], z,
                                    groups=_gmap.get((k[0], k[1], k[2], z)))
+                miss_sum[k] = miss_sum.get(k, 0) + roll.get('actual_missing', 0)
                 if roll['has_theory']:
                     th_sum[k] = th_sum.get(k, 0.0) + roll['theory']
                     th_n[k] = th_n.get(k, 0) + 1
@@ -8254,7 +8275,7 @@ def list_ie_models(eolrs=(60, 120)):
         _es = _ver.get(m['id']) or []
         blk['eolrs'] = _es
         for e in (_es or [None]):
-            row = {'eolr': e, 'theory': {}, 'actual': {}, 'std': {},
+            row = {'eolr': e, 'theory': {}, 'actual': {}, 'std': {}, 'actual_missing': {},
                    'locked': (e is not None and (m['id'], int(e)) in _appr_set)}
             for seg in ('cutting', 'stitching', 'assembly', 'stf'):
                 k = (m['id'], e, seg)
@@ -8262,6 +8283,7 @@ def list_ie_models(eolrs=(60, 120)):
                 ac = ac_sum.get(k) if ac_n.get(k) else None
                 row['theory'][seg] = th
                 row['actual'][seg] = ac
+                row['actual_missing'][seg] = miss_sum.get(k, 0)
                 row['std'][seg] = ie_sum.get(k) if th_n.get(k) else None
                 # ★★Jim 2026-08-19 M-2 逐字：「★三欄 ＝ **實際人數加總**，★不得減移出」。
                 #   ★先前這裡是「實際人數優先，**沒填才退回理論人數**」——
@@ -9512,17 +9534,29 @@ def export_ie_capacity():
             # 裁断=理論(Σstd×EOLR/3600)、針車/成型=實際人數(Σactual_operators)、CSA=三者和。
             # 產能/CT/PPH/Layout 等欄公式出自已丟失的『數據源-IE标准』規格 → 仍留空（不臆造）。
             if h['id'] in locked_hdr:
-                eolr = h['eolr'] or 120
+                # ★★2026-10-12(中樞 20261012_1045 條 1:禁止頂替;Jim 09:45『MP 加總只有一個公式,全部是加總所有的實際人數』):
+                #   原本『裁斷 = 理論(Σstd×EOLR/3600)、針車/成型 = 實際人數且 NULL 當 0』:裁斷用理論頂替實際、未填當 0 = 兩個都違規。
+                #   改成:三段都是【實際人數】加總(按列的 segment 欄,不再靠寫死的分區名集合——品包、其它直工、移印、轉印都含入);
+                #   未填的列不計入、也不當 0;一列都沒填 ⇒ 留空(不是 0);部分未填 ⇒ 填已填列的加總,並在 `_missing` 指名有幾列未填
+                #   (匯出時寫成儲存格註解,不新增欄,36 欄不動)。
                 prc = conn.execute(
-                    'SELECT zone, standard_time, actual_operators FROM ie_process '
+                    'SELECT segment, zone, actual_operators FROM ie_process '
                     "WHERE header_id=? AND (flag IS NULL OR flag!='deleted')", (h['id'],)).fetchall()
-                cut = sum((p['standard_time'] or 0) for p in prc if p['zone'] in CUTTING_ZONES) * eolr / 3600.0
-                stch = sum((p['actual_operators'] or 0) for p in prc if p['zone'] in STITCH_ZONES)
-                asm = sum((p['actual_operators'] or 0) for p in prc if p['zone'] in ASSEMBLY_ZONES)
-                row['裁断标准人数'] = round(cut, 1)
-                row['针车标准人数'] = round(stch, 1)
-                row['成型标准人数'] = round(asm, 1)
-                row['CSA标准人数']  = round(cut + stch + asm, 1)
+                sums, filled, miss = {}, {}, {}
+                for p in prc:
+                    sg = p['segment']
+                    if p['actual_operators'] is None:
+                        miss[sg] = miss.get(sg, 0) + 1
+                    else:
+                        sums[sg] = sums.get(sg, 0.0) + float(p['actual_operators'])
+                        filled[sg] = filled.get(sg, 0) + 1
+                for col, sg in (('裁断标准人数', 'cutting'), ('针车标准人数', 'stitching'), ('成型标准人数', 'assembly')):
+                    row[col] = round(sums[sg], 1) if filled.get(sg) else ''
+                got = [sg for sg in ('cutting', 'stitching', 'assembly') if filled.get(sg)]
+                row['CSA标准人数'] = round(sum(sums[sg] for sg in got), 1) if got else ''
+                row['_missing'] = {col: miss.get(sg, 0) for col, sg in (('裁断标准人数', 'cutting'), ('针车标准人数', 'stitching'), ('成型标准人数', 'assembly')) if miss.get(sg)}
+                if len(got) < 3 and row['CSA标准人数'] != '':
+                    row['_missing']['CSA标准人数'] = 3 - len(got)         # 這裡的數字 = 還有幾段一列都沒填(CSA 只加了已有的段)
             rows.append(row)
         return {'ok': True, 'columns': IE_CAPACITY_COLS, 'rows': rows}
     except Exception as e:

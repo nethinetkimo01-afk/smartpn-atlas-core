@@ -1104,8 +1104,14 @@ def ie_export_capacity():
     ws.append(data['columns'])
     for c in ws[1]:
         c.font = Font(bold=True, color='FFFFFF'); c.fill = PatternFill('solid', fgColor='1E3A5F')
+    from openpyxl.comments import Comment
     for r in data['rows']:
         ws.append([r.get(col, '') for col in data['columns']])
+        # ★1045 條 1:部分未填實際人數的欄,在該儲存格寫註解『有 N 列未填實際人數』(不新增欄、36 欄不動;完全沒填的欄留空,不是 0)
+        for col, n in (r.get('_missing') or {}).items():
+            ci = data['columns'].index(col) + 1
+            ws.cell(row=ws.max_row, column=ci).comment = Comment(
+                ('有 %d 段完全沒填實際人數,CSA 只加了有填的段' % n) if col == 'CSA标准人数' else ('有 %d 列未填實際人數(未填的列不計入、不用理論人數頂替)' % n), 'IE系統')
     bio = io.BytesIO(); wb.save(bio); bio.seek(0)
     return send_file(bio, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                      as_attachment=True, download_name='IE_capacity_summary.xlsx')

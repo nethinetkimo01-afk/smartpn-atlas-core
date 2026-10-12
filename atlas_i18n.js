@@ -314,6 +314,7 @@
     'st.imported':   { zh: '已從「{src}」匯入 {n} 筆：{a} → {b} 筆（新的序號 {f}…{l}）',
                        en: 'Imported {n} rows from "{src}": {a} → {b} rows (new nos. {f}…{l})',
                        vi: 'Đã nhập {n} dòng từ "{src}": {a} → {b} dòng (STT mới {f}…{l})' },
+    'mp.missing':    { zh: '有 {n} 列未填實際人數', en: '{n} row(s) without actual headcount', vi: 'Có {n} dòng chưa nhập số người thực tế' },
     'st.imppost':    { zh: '有 {n} 格未匯入:目標 Model 沒有對應的工序組\n缺的組:{g}\n要匯入請先在目標 Model 建立這些工序組,再重匯',
                        en: '{n} cells were not imported: the target Model has no matching process group\nMissing groups: {g}\nTo import them, first create these process groups in the target Model, then import again',
                        vi: 'Có {n} ô chưa được nhập: Model đích chưa có nhóm công đoạn tương ứng\nNhóm còn thiếu: {g}\nĐể nhập, hãy tạo các nhóm công đoạn này trong Model đích trước, rồi nhập lại' },

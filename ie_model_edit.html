@@ -378,7 +378,7 @@ table.zt{width:max-content;min-width:100%}
     <span style="color:#ccc">｜</span>
     <span id="lab-seg-mp" data-c6="2"></span><b id="seg-mp">—</b>
     <span style="color:#ccc">｜</span>
-    <span id="lab-seg-actual" data-c6="2"></span><b id="seg-actual">—</b>
+    <span id="lab-seg-actual" data-c6="2"></span><b id="seg-actual">—</b><span id="seg-actual-miss" style="color:#b3261e;font-size:12px;margin-left:6px"></span>
     <span class="muted" id="divnote"></span>
   </div>
 </div>
@@ -1533,12 +1533,8 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
       //     ★員工一打字就把 `data-auto` 拿掉 ⇒ ★已覆寫 ⇒ ★之後不再被蓋回。
       //   ★不這樣做的後果（S14 幕 5-1 實得）：那一格是**空白**，
       //     ★而 `zone_rollup()` 只累加非 None ⇒ ★一格都沒填的分區小計 ＝ None。
-      if(c==='actual_operators' && !isNew
-         && (v===null || v===undefined || String(v).trim()==='')
-         && r.theory_operators!==null && r.theory_operators!==undefined){
-        v = r.theory_operators;
-        extra += ' data-auto="1"';
-      }
+      // ★2026-10-12(中樞 20261012_1045 條 1 最高優先;Jim 09:45『MP 加總只有一個公式,全部是加總所有的實際人數』+ ⑨第 6 條):禁止頂替——實際人數未填就是空格(placeholder『人工判斷』),不放理論人數、不標 data-auto。
+      //   (取代 C-620『實際人數預設=理論人數』;未填的列不計入合計,改在合計旁標示『有 N 列未填實際人數』。)
       // ★★C-741:★`opts` 非 null ⇒ ★這一格是真的 `<select>`(★連打字都不可能)。
       h+='<td class="'+colCls(c)+frzCls(c,cols)+'">'
          +(usePair? mtPairHtml(z, s, v, pairSeg, phEff, extra)
@@ -1724,6 +1720,7 @@ function zoneTable(z){
      '<td colspan="'+(narrowHdr? total : Math.max(1,total-ZONE_TAIL_MP.length))+'" style="white-space:nowrap">'+
        '<span class="caret" data-caret="'+zi+'">▼</span> '+
        '<span data-zone-name="'+zi+'">'+zname+'</span>'+
+       '<span data-zone-miss="'+zi+'" style="color:#b3261e;font-size:12px;margin-left:6px"></span>'+
        '<span style="font-weight:400;color:#889;font-size:12px;margin-left:8px">'+info+'</span>'+
        // ★F-047：分區 IE 秒／雙 直接畫在標題列上（含 post 欄群）。
        //   放在既有 colspan 儲存格內、**不新增欄**——分區欄數的判準是 thead 的 th 數（C-007b ②），
@@ -3216,8 +3213,8 @@ function recalc(){
   //     ∴「哪一段用哪個 EOLR」全系統只有一個地方說了算（D-42 單一表述律）。
   //   ★退路 `3600/EOLR` 只在 SHEET 還沒載入時用得到（骨架期），不是常態路徑。
   const div=(SHEET && SHEET.divisor) ? SHEET.divisor : 3600/EOLR;
-  const zTh={}, zAc={}, zSec={};
-  let segTh=0, segAc=0, segSec=0, hasAc=false;
+  const zTh={}, zAc={}, zSec={}, zMiss={};
+  let segTh=0, segAc=0, segSec=0, hasAc=false, segMiss=0;
   // ★★C-662（2026-08-19，裁定 6 的【畫面】那一半 / 任務清單 N1b）：
   //   ★【同一分區的下一列】只在這裡算一次（單一表述 D-42）——
   //   ★口徑逐字同後端 `database.py::_ie_attach_next()`：
@@ -3407,8 +3404,8 @@ function recalc(){
     //   ∴ 水蜘蛛走**鏡射**：理論人數 ← 實際人數，與後端 `ie_row_derive()` 逐字相同。
     const isWS = (z === '水蜘蛛');
     if(isWS){
-      const acv=num(srcNum(q('input.ac')));   // ★C-944:讀 data-full,不讀顯示值
-      putVal(thOut, acv, z, 'theory_operators');
+      // ★2026-10-12(中樞 20261012_1045 條 1 最高優先;Jim 09:45『MP 加總只有一個公式,全部是加總所有的實際人數』+ ⑨第 6 條):禁止頂替——水蜘蛛(舊名分區)沒有理論人數:不再把實際人數鏡射成理論人數(與後端 ie_row_derive 一致)。
+      putVal(thOut, null, z, 'theory_operators');
       if(stOut) stOut.value='—';
       if(tgOut) tgOut.value='—';
       // ★標時加總【跳過】水蜘蛛、人數加總【含入】（規格 2-6／3-1）——
@@ -3445,18 +3442,13 @@ function recalc(){
     //   ★已覆寫的（員工打過字，`data-auto` 已被拿掉）★一個位元都不碰 ——
     //   ★這正是 S7 那條「★已覆寫的不被蓋回」；★紅向 ＝ 拿掉這個 if 的條件，
     //   ★改過的值就會被理論人數蓋回去（★必紅）。
+    // ★2026-10-12(中樞 20261012_1045 條 1 最高優先;Jim 09:45『MP 加總只有一個公式,全部是加總所有的實際人數』+ ⑨第 6 條):禁止頂替——原本這裡讓 data-auto 的實際人數格『跟著理論人數變』= 頂替,已移除。
     const _acEl=q('input.ac');
-    if(_acEl && _acEl.getAttribute('data-auto')==='1'){
-      const _th=(thOut && thOut.getAttribute('data-full')!=='')
-        ? thOut.getAttribute('data-full') : null;
-      // ★★C-944:★兩層分開 —— `data-full` 留完整精度、`value` 顯示一位。
-      //   ★★安全在結構上:`data-auto="1"` 的格子 `saveAll()` ★連送都不送
-      //   ⇒ ★顯示取位★不可能把庫裡的值改掉(★40-3 那條紅線)。
-      _acEl.setAttribute('data-full',
-        (_th===null||_th===undefined) ? '' : String(_th));
-      _acEl.value = (_th===null||_th===undefined) ? '' : dec1(_th);
+    const acRaw=srcNum(_acEl);                // ★C-944:讀 data-full,不讀顯示值
+    if(acRaw===''){
+      // 未填:不計入;若是一列真的資料列(不是常駐空白新增列)就記一筆『未填』
+      if(_acEl && tr.getAttribute('data-newrow')!=='1'){ zMiss[z]=(zMiss[z]||0)+1; segMiss+=1; }
     }
-    const acRaw=srcNum(q('input.ac'));        // ★C-944:讀 data-full,不讀顯示值
     if(acRaw!==''){
       const ac=parseFloat(acRaw);
       // ★★C-721（2026-08-20，N6 真畫面實得）：★拿掉 `ac>=0` —— ★那一道閘讓
@@ -3529,6 +3521,14 @@ function recalc(){
   if(segSecEl) segSecEl.textContent = segSec? dec1(segSec) : '—';
   $('seg-mp').textContent   = segTh? dec1(segTh) : '—';
   $('seg-actual').textContent = hasAc? dec1(segAc) : '—';
+  { // 1045 條 1:段內有幾列未填實際人數(未填的列不計入、不用理論人數頂替)
+    const _m=$('seg-actual-miss');
+    if(_m){ _m.textContent = segMiss? ('('+AtlasI18n.t('mp.missing',{n:segMiss})+')') : ''; }
+    document.querySelectorAll('[data-zone-miss]').forEach(sp=>{
+      const n=zMiss[sp.getAttribute('data-zone-miss')]||0;
+      sp.textContent = n? ('('+AtlasI18n.t('mp.missing',{n:n})+')') : '';
+    });
+  }
   applyZero();
 }
 
