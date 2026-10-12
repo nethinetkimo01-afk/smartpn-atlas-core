@@ -122,6 +122,32 @@ for sg in SEGS[1:]:
     P('| 沒撈到 %s 的 header 數 | %d / %d |' % (sg, ex_seg_missing[sg], len(extra)))
 P('')
 P('結論(v2 條 4):102 個與清單內 header 同鞋名同 EOLR ⇒ 唯一值重複 ⇒ **不匯**;不補撈、不重啟舊系統;原始資料留著。')
+# ── 新 key(規格書修正單_Model欄匯空值 條 3):Model 欄全空 ⇒ key = (空, ART, EOLR) ⇒ 全域只看 (ART, EOLR);重算『不同鞋名卻共用同一個 (ART, EOLR)』的組數 ──
+_glob = collections.defaultdict(set)
+_seen_k = set()
+for _h in sorted(imp):
+    for _x in imp[_h]['arts']:
+        if _x in otm:
+            continue                       # 一對多 ART 已在每個 Model 刪掉
+        _k = (imp[_h]['name'], _x.strip().upper(), imp[_h]['eolr'])
+        if _k in _seen_k:
+            continue                       # 同鞋名同 ART 同 EOLR:先到先留(header id 升冪),後到不匯
+        _seen_k.add(_k)
+        _glob[(_x.strip().upper(), imp[_h]['eolr'])].add(imp[_h]['name'])
+_cross = sorted(k for k, v in _glob.items() if len(v) > 1)
+P('')
+P('## 新 key (空, ART, EOLR) 重算(Model 欄匯空值 條 3)')
+P('')
+P('| 項 | 數 |')
+P('|---|---:|')
+P('| 全域不同的 (ART, EOLR) 組合 | %d |' % len(_glob))
+P('| 其中被『不同鞋名』共用的組合(新 key 下會變成重複) | **%d** |' % len(_cross))
+P('| 重算後應搬總列數 | **%d**(舊 key = %d;%s)|' % (should, should, '相同' if not _cross else '不同,見下'))
+if _cross:
+    P('')
+    P('被不同鞋名共用的 (ART, EOLR):' + '、'.join('%s@%s' % k for k in _cross[:30]))
+P('')
+P('理由:一個 ART 掛在 2 個以上鞋名(Model)底下 = IE 資料錯誤,依 Jim 11:54 已在每個 Model 刪掉該 ART(`ART一對多Model的處置`);所以剩下的 ART 只屬於一個鞋名,新 key 與舊 key 的重複組相同。')
 txt = '\n'.join(A) + '\n'
 if len(sys.argv) > 1:
     open(sys.argv[1], 'w', encoding='utf-8').write(txt)

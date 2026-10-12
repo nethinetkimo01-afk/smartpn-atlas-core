@@ -116,7 +116,7 @@ function render(){
     groups[nm].forEach(m=>{
       const arts=artByModel[m.id]||[];
       h+='<div class="model" data-model="'+m.id+'" data-key="'+esc(m.model_key)+'">'+
-         '<div class="row"><span class="mk" data-c6="3">'+esc(m.model_key)+'</span>'+
+         '<div class="row"><span class="mk" data-c6="3">'+((m.model_key||'').trim()?esc(m.model_key):'—')+'</span>'+
          '<span class="muted" data-c6="3">('+arts.length+' ART)</span>'+
          (CAN_MANAGE? '<button class="btn s" onclick="renameModel('+m.id+',\''+esc(m.model_key).replace(/'/g,"\\'")+'\')">改鍵</button>' : '')+
          (CAN_MANAGE? '<button class="btn r" onclick="deleteModel('+m.id+','+arts.length+')">刪 Model</button>' : '')+

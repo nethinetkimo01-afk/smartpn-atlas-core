@@ -626,7 +626,7 @@ async function load(){
     //   ★Jim 2026-10-02 逐字【型體代號出現兩次 → 一次】。
     //   ★`document.title` ★**沒改** —— ★它不在畫面上(★走殼時是 `<iframe>` 的 title)。
     $('ttl').textContent = (m.display_name||'?');
-    document.title = 'IE 表編輯 · '+(m.model_key||'');
+    document.title = 'IE 表編輯 · '+(((m.model_key||'').trim())?m.model_key:(m.display_name||'—'));
     SHEET=sheet;
     // ★★C-057：分派狀態由後端說了算。缺鍵時（舊後端）維持 false ＝ 可編輯，
     //   不把「後端還沒升級」誤判成「沒有權限」——那會讓現場整批人突然改不了東西。

@@ -103,7 +103,7 @@ for h in imported_hdrs:
                     res['mismatch_cells'].append(('legacy', h, sg, zn, x.get('seq'), c, x.get(c), row[c]))
     res['a_rows'][h] = {'src': dict(per_seg_src), 'legacy': dict(per_seg_leg)}
     # Model 本體(只有本尊 header)
-    mid = conn.execute('SELECT id FROM model WHERE model_key=?', (nm,)).fetchone()
+    mid = conn.execute("SELECT id FROM model WHERE display_name=? AND created_by='migration'", (nm,)).fetchone()
     if chosen.get(nm) == h and sr:
         mid = mid['id']
         mr = conn.execute('SELECT * FROM model_ie_process WHERE model_id=? ORDER BY id', (mid,)).fetchall()

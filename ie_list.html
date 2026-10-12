@@ -72,6 +72,7 @@ td.effcsa-cell,td.effc2b-cell{text-align:right;font-family:Consolas,monospace;ba
 #grid [data-col="shoe"],#grid td.shoe{width:120px;min-width:120px;max-width:120px}
 #grid [data-col="model"],#grid td.mk{width:120px;min-width:120px;max-width:120px}
 #grid [data-col="art"],#grid td.arts-cell{width:110px;min-width:110px;max-width:110px}
+#grid td.arts-cell{white-space:normal;overflow-wrap:anywhere}      /* 一列的 ART 逗號分隔,放不下就換行(不撐寬欄) */
 #grid [data-col="labor"],#grid td.labor-cell{width:84px;min-width:84px;max-width:84px}
 #grid [data-col="eolr"],#grid td.eolr-cell{width:56px;min-width:56px;max-width:56px}
 #grid [data-col="effcsa"],#grid td.effcsa-cell,#grid [data-col="effc2b"],#grid td.effc2b-cell{width:76px;min-width:76px;max-width:76px}
@@ -367,16 +368,23 @@ function render(){
   const shown=new Set();
   let n=0, nMine=0;
   const byModel={}; BLOCKS.forEach(b=>{ byModel[b.model_id]=b; });
-  // 同一個 Model + ART 的各 EOLR 列要【上下合併】前六欄:先把連續的列分組(SUM 後端已依 Model → ART → EOLR 排好)
-  const groups=[]; let last=null;
+  // ★2026-10-12(規格書修正單_Model欄匯空值 條 4;⑫IE總表 r5、r6、r7):一列 = 鞋名(Model)+ EOLR,該列的 ART 逗號分隔;
+  //   同一個鞋名的各 EOLR 列前六欄上下合併(鞋名 rowspan)。不是一個 ART 一列。
+  //   SUM 後端是 Model+ART+EOLR 一筆,這裡依 model_id 收攏:每個 EOLR 取一筆代表列(有鎖定版的優先),ART 取聯集。
+  const groups=[]; const gidx={};
   SUM.forEach(r=>{
-    const key=r.model_id+'|'+r.art;
-    if(!last||last.key!==key){ last={key:key,rows:[]}; groups.push(last); }
-    last.rows.push(r);
+    const key=String(r.model_id);
+    let g=gidx[key];
+    if(!g){ g={key:key,rows:[],arts:[],byE:{}}; gidx[key]=g; groups.push(g); }
+    if(r.art && g.arts.indexOf(r.art)<0) g.arts.push(r.art);
+    const ek=String(r.eolr==null?'':r.eolr), cur=g.byE[ek];
+    if(!cur){ g.byE[ek]=r; g.rows.push(r); }
+    else if(!cur.locked && r.locked){ g.rows[g.rows.indexOf(cur)]=r; g.byE[ek]=r; }
   });
+  groups.forEach(g=>g.rows.sort((a,b)=>(a.eolr==null?1e9:a.eolr)-(b.eolr==null?1e9:b.eolr)));
   groups.forEach(gp=>{
     const r0=gp.rows[0]; const b=byModel[r0.model_id]||{rows:[],header_ids:[],arts:[]};
-    const hay=(r0.shoe+' '+r0.model_key+' '+(r0.arts||[]).join(' ')+' '+r0.art).toLowerCase();
+    const hay=(r0.shoe+' '+r0.model_key+' '+(r0.arts||[]).join(' ')+' '+gp.arts.join(' ')).toLowerCase();
     if(q && hay.indexOf(q)<0) return;
     shown.add(r0.shoe);
     n++;
@@ -388,7 +396,7 @@ function render(){
     gp.rows.forEach((r,i)=>{
       const nl = !r.locked;
       h+='<tr class="mrow'+(mine?' mine':'')+(nl?' nolock':'')+'" data-model="'+r.model_id+'"'+
-         ' data-key="'+esc(r.model_key)+'" data-shoe="'+esc(r.shoe)+'" data-art="'+esc(r.art)+'" data-eolr="'+(r.eolr==null?'':r.eolr)+'"'+
+         ' data-key="'+esc(r.model_key)+'" data-shoe="'+esc(r.shoe)+'" data-art="'+esc(gp.arts.join(','))+'" data-eolr="'+(r.eolr==null?'':r.eolr)+'"'+
          ' data-locked="'+(r.locked?'1':'0')+'"'+
          ' data-open-eolr="'+openE+'" data-has-eolr="'+hasE.join(',')+'"'+
          ' data-mine="'+(mine?'1':'0')+'"'+
@@ -402,8 +410,8 @@ function render(){
                  :'<span class="tag-not">'+T('list.tag.not')+'</span>')+'</td>':'')+
            '<td class="season-cell"'+rs+'>'+fmtV('info','season',r.season)+'</td>'+
            '<td class="shoe"'+rs+'>'+esc(r.shoe)+'</td>'+
-           '<td class="mk"'+rs+'>'+esc(r.model_key)+'</td>'+
-           '<td class="arts-cell"'+rs+'>'+(r.art?esc(r.art):'<span style="color:#aaa">'+T('list.noart')+'</span>')+'</td>'+
+           '<td class="mk"'+rs+'>'+((r.model_key||'').trim()?esc(r.model_key):'—')+'</td>'+       // Model 欄空 ⇒「—」(⑫ r19:—=這一格沒有值;不是留白、不拿鞋名頂替)
+           '<td class="arts-cell"'+rs+'>'+(gp.arts.length?gp.arts.map(esc).join(', '):'<span style="color:#aaa">'+T('list.noart')+'</span>')+'</td>'+
            '<td class="labor-cell"'+rs+'>'+fmtV('info','labor_count',r.labor_count)+'</td>';
       }
       // ★C-637:沒有任何版本時 EOLR 欄顯示「—」(5-7:無值顯示「—」,絕不顯 0)
@@ -427,8 +435,8 @@ function render(){
        (showMine?'<td class="mineflag"><span class="tag-not">'+T('list.tag.unassigned')+'</span></td>':'')+
        '<td class="season-cell"></td>'+
        '<td class="shoe">'+esc(u.shoe)+'</td>'+
-       '<td class="mk"></td>'+
-       '<td class="arts-cell">'+(u.arts||[]).map(esc).join('、')+'</td>'+
+       '<td class="mk">—</td>'+
+       '<td class="arts-cell">'+(u.arts||[]).map(esc).join(', ')+'</td>'+
        '<td class="labor-cell"></td>'+
        '<td class="eolr-cell">'+u.eolr+'</td>'+
        '<td class="effcsa-cell mp"></td><td class="effc2b-cell mp"></td>'+

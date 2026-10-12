@@ -2089,6 +2089,19 @@ MIGRATIONS = [
             'DROP TRIGGER IF EXISTS trg_ob_articles_unique_ins',
         ],
     },
+    {
+        'id': 'M060',
+        'desc': (
+            '2026-10-12(規格書修正單_20261012_Model欄匯空值_規格缺1結案;Jim 15:07「原始資料 Model 欄是空的,你該匯入空值」):'
+            '`model.model_key` 允許【空字串】(= Model 欄沒有值),且可以有很多筆空的;非空的仍然不得重複。'
+            '做法:把 `model_key TEXT NOT NULL UNIQUE` 換成 `model_key TEXT NOT NULL` + 部分唯一索引 `uq_model_key_nonblank`(只管 model_key<>\'\')。'
+            '走表重建(先驗零損失:列數相同 + 逐格指紋相同才 DROP;外鍵暫關,id 不變)。冪等。'
+            '唯一值(Model + ART + EOLR)的 Model 是 model.id,不是 model_key,所以防呆觸發器 M059 不受影響。'
+            '可回退:down 為空(放寬約束,回退會讓已有多筆空值的庫放不回去,不做)。'),
+        'sql': [],
+        'py': lambda conn, verbose=False: _m060_model_key_blank_ok(conn, verbose),
+        'down': [],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────
@@ -2232,6 +2245,49 @@ def rebuild_table(conn, table, add=(), remove=(), verbose=False):
         print('[migrate]   rebuild %s：%d 列，指紋 %s 不變；+%d 約束 -%d 約束'
               % (table, n_after, fp_after[:16], len(add_need), len(rm_need)))
     return True
+
+
+def _m060_model_key_blank_ok(conn, verbose=False):
+    """M060:model_key 拿掉【欄位層級 UNIQUE】,改成部分唯一索引(只管非空的);空字串 = 沒有值,可以很多筆。"""
+    ddl = _table_ddl(conn, 'model')
+    if ddl is None:
+        return False
+    new = re.sub(r'(model_key\s+TEXT\s+NOT\s+NULL)\s+UNIQUE', r'\1', ddl, flags=re.I)
+    rebuilt = False
+    if new != ddl:
+        tmp = _REBUILD_TMP + 'model'
+        idx = [r[0] for r in conn.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='model' AND sql IS NOT NULL")]
+        conn.commit()
+        prev_fk = conn.execute('PRAGMA foreign_keys').fetchone()[0]
+        conn.execute('PRAGMA foreign_keys=OFF')
+        conn.execute('PRAGMA legacy_alter_table=ON')
+        try:
+            conn.execute('DROP TABLE IF EXISTS "%s"' % tmp)
+            conn.execute(re.sub(r'CREATE\s+TABLE\s+"?model"?', 'CREATE TABLE "%s"' % tmp, new, count=1, flags=re.I))
+            conn.execute('INSERT INTO "%s" SELECT * FROM "model"' % tmp)
+            n_old, fp_old = _table_fingerprint(conn, 'model')
+            n_new, fp_new = _table_fingerprint(conn, tmp)
+            if n_old != n_new or fp_old != fp_new:
+                conn.execute('DROP TABLE IF EXISTS "%s"' % tmp)
+                conn.commit()
+                raise RuntimeError('[M060] 零損失斷言失敗:列數 %d→%d、指紋 %s→%s(舊表未動)' % (n_old, n_new, fp_old[:16], fp_new[:16]))
+            conn.execute('DROP TABLE "model"')
+            conn.execute('ALTER TABLE "%s" RENAME TO "model"' % tmp)
+            for x in idx:
+                conn.execute(x)
+            conn.commit()
+            n_after, fp_after = _table_fingerprint(conn, 'model')
+            if n_after != n_old or fp_after != fp_old:
+                raise RuntimeError('[M060] 換名後指紋對不上')
+            rebuilt = True
+        finally:
+            conn.execute('PRAGMA legacy_alter_table=OFF')
+            conn.execute('PRAGMA foreign_keys=%s' % ('ON' if prev_fk else 'OFF'))
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_model_key_nonblank ON model(model_key) WHERE model_key <> ''")
+    conn.commit()
+    if verbose:
+        print('[migrate]   M060 model_key:%s;部分唯一索引 uq_model_key_nonblank 已在' % ('已重建(拿掉欄位層級 UNIQUE)' if rebuilt else '本來就沒有欄位層級 UNIQUE'))
+    return rebuilt
 
 
 def _ensure_migration_table(conn):

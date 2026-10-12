@@ -77,6 +77,13 @@ def main():
     r = db.set_ie_assignment(hB, uid)
     ck('一-5 沒有任何 ART 的 header → 擋,指名缺 ART', r.get('ok') is False and r.get('missing') == 'art', r)
     ck('一-6 被擋的四次沒有留下任何指派', n_assign(P) == n1, (n1, n_assign(P)))
+    c = sqlite3.connect(P)
+    C2 = c.execute("insert into model(model_key, display_name, created_by) values('', '戊鞋型', 'imp')").lastrowid     # 第二個空 Model(M060 後可共存)
+    hC2 = c.execute("insert into ob_header(model_name,eolr,run,created_at,updated_at) values('戊鞋型',60,1,'t','t')").lastrowid
+    c.execute("insert into ob_articles(header_id, art, model_id) values(?,?,?)", (hC2, 'ASG-ART-5', C2)); c.commit(); c.close()
+    r = db.assign_model_to_user(C2, uid)
+    ck('一-6b 第二個 Model 欄為空的 Model(新 key)也擋,指名缺 Model', r.get('ok') is False and r.get('missing') == 'model', r)
+    ck('一-6c 匯入的就是這種資料(很多筆空 Model 並存),全部不可指派', n_assign(P) == n1, (n1, n_assign(P)))
     ck('一-7 不替人補 Model:Model 為空的那筆仍是空(沒被自動補值)', sqlite3.connect(P).execute('select model_key from model where id=?', (C,)).fetchone()[0] == '')
 
     # ── 二 API 層 + 三 畫面層 ──

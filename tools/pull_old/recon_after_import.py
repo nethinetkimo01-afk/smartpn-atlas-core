@@ -40,7 +40,7 @@ for r in recs:
     if h in plan['skipped_headers_all_arts_excluded']:
         info['why'] = '因 ART 一對多整個不匯入(這個 header 的 ART 全是被裁定刪除的那 10 個)'
         res[h] = info; continue
-    m = conn.execute('SELECT id FROM model WHERE model_key=?', (nm,)).fetchone()
+    m = conn.execute("SELECT id FROM model WHERE display_name=? AND created_by='migration'", (nm,)).fetchone()
     if not m:
         info['why'] = '新系統找不到同名 Model(不該發生)'; res[h] = info; continue
     mid = m['id']

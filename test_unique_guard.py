@@ -107,6 +107,28 @@ def main():
     r = db.update_ie_header_eolr(h120, 60) if False else db.add_art_to_model(B, 'UG-NEW', 60, 'mgr')
     ck('一-8 對照組:不重複的新 ART 照常成功', r.get('ok'), r)
     ck('一-9 全程庫內唯一值重複數 = 0', dup_count(P) == 0, dup_count(P))
+    # ── 新 key:Model 欄為空(規格書修正單_Model欄匯空值 條 3)—— key = (空, ART, EOLR);Model 是 model.id,空字串的 Model 可以有很多筆 ──
+    c = sqlite3.connect(P)
+    b1 = c.execute("insert into model(model_key, display_name, created_by) values('', '空甲鞋', 'imp')").lastrowid
+    b2 = c.execute("insert into model(model_key, display_name, created_by) values('', '空乙鞋', 'imp')").lastrowid
+    c.commit(); c.close()
+    ck('一-10 Model 欄為空的 Model 可以有很多筆(M060 部分唯一索引只管非空)', b1 and b2 and b1 != b2)
+    rb = db.add_art_to_model(b1, 'BL-1', 60, 'mgr')
+    ck('一-11 Model 欄為空的 Model 可掛 ART', rb.get('ok'), rb)
+    rb2 = db.add_art_to_model(b1, 'bl-1 ', 60, 'mgr')
+    ck('一-12 新 key (空,ART,EOLR):同一個空 Model 再掛同 ART+EOLR → 擋,指名『—』與鞋型名', rb2.get('code') == 'UNIQUE_DUP' and '—' in rb2.get('error', '') and '空甲鞋' in rb2.get('error', ''), rb2)
+    rb3 = db.add_art_to_model(b2, 'BL-1', 60, 'mgr')
+    ck('一-13 另一個空 Model 再掛同一個 ART → 擋(一個 ART 只能在一個 Model),指名現在掛在哪', rb3.get('code') == 'ART_IN_OTHER_MODEL' and '空甲鞋' in rb3.get('error', ''), rb3)
+    rc = db.create_model('UG-A', '別的', 'mgr')
+    ck('一-14 非空的 Model 編號仍不得重複(部分唯一索引)', rc.get('code') == 'MODEL_KEY_DUP', rc)
+    c = sqlite3.connect(P)
+    try:
+        c.execute("insert into ob_articles(header_id, art, model_id) values(?,?,?)", (rb['header_id'], 'bl-1', b1)); c.commit(); got = None
+    except sqlite3.IntegrityError as ex:
+        got = str(ex)
+    c.close()
+    ck('一-15 觸發器對新 key 同樣兜底(直接 SQL 在空 Model 重複掛同 ART+EOLR 也擋)', got and 'UNIQUE_DUP' in got, got)
+    ck('一-16 新 key 之後庫內唯一值重複數仍 = 0', dup_count(P) == 0, dup_count(P))
 
     # ── 二 資料庫兜底(直接 SQL,繞過函式檢查)──
     hX = raw_header(P, 60)

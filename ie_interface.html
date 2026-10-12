@@ -587,7 +587,7 @@ function modelMpRows(g, canEdit){
     return `<tr class="tr-eolr tr-model-mp" data-model-row="${m.model_id}">`+
       `<td colspan="6" style="padding:4px 7px 4px 22px;border-right:1px solid #e4e9f2">`+
         `<span style="color:#7a9bcc;font-size:11px">↳ Model </span>`+
-        `<span style="font-weight:700;color:#1a2744;font-size:12px">${esc(m.model_key||'(無鍵)')}</span>`+
+        `<span style="font-weight:700;color:#1a2744;font-size:12px">${(m.model_key||'').trim()?esc(m.model_key):'—'}</span>`+
         `<span style="color:#9aa7bd;font-size:10px;margin-left:6px">ART：${esc(arts||'（尚未掛）')}</span>`+
       `</td>`+
       `<td style="text-align:center;color:#9aa7bd;font-size:10px" title="MP 掛在 Model，不分 EOLR">—</td>`+
@@ -1054,7 +1054,7 @@ function renderModelManage(){
   document.getElementById('mm-list').innerHTML = ms.map(m=>{
     const empty = (m.art_count===0);
     return `<div class="mm-row" data-id="${m.id}" data-key="${esc(m.model_key)}" style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid #f0f0f0">
-      <b style="color:#4527a0;min-width:84px">${esc(m.model_key)}</b>
+      <b style="color:#4527a0;min-width:84px">${(m.model_key||'').trim()?esc(m.model_key):'—'}</b>
       <span style="flex:1;color:#333">${esc(m.display_name||'(無鞋名)')}</span>
       <span class="mm-artcount" style="font-size:11px;color:${empty?'#c62828':'#888'};min-width:60px;text-align:right">${m.art_count} ART</span>
       <button onclick="mmRename(${m.id})" style="padding:3px 10px;font-size:11px;background:#eef;border:1px solid #ccd;border-radius:4px;cursor:pointer">改名</button>
@@ -1184,7 +1184,7 @@ function renderTransferList(priorityName){
   h += models.map(m=>{
     const prio = (p && normKey(m.display_name)===p);
     return `<div class="tr-item${prio?' tr-item-prio':''}" data-tv="${m.id}" onclick="selTransfer(this,${m.id})">`+
-      `<b>${esc(m.model_key)}</b>｜${esc(m.display_name||'(無鞋名)')} <span class="tr-art-count">(${m.art_count} ART)</span></div>`;
+      `<b>${(m.model_key||'').trim()?esc(m.model_key):'—'}</b>｜${esc(m.display_name||'(無鞋名)')} <span class="tr-art-count">(${m.art_count} ART)</span></div>`;
   }).join('');
   document.getElementById('tr-list').innerHTML = h;
 }

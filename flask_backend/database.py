@@ -2681,7 +2681,7 @@ def _unique_find(conn, model_id, art, eolr=None, exclude=()):
 def _unique_dup_error(art, ex, code='UNIQUE_DUP'):
     """★指名已存在於哪一筆(Model / ART / EOLR / header),不得只說失敗。"""
     nm = ex.get('display_name') or ''
-    where = 'Model「%s」%s' % (ex['model_key'], ('(鞋型 %s)' % nm) if nm else '')
+    where = 'Model「%s」%s' % ((ex['model_key'] or '').strip() or '—', ('(鞋型 %s)' % nm) if nm else '')      # Model 欄空 ⇒ 顯示「—」,不拿鞋名頂替
     head = ('此 Model + ART + EOLR 已存在(這個 Model 底下已經有 ART「%s」)' % art if code == 'UNIQUE_DUP' else '這個 Model 底下已經有 ART「%s」' % art)
     return {'ok': False, 'code': code, 'existing': ex,
             'error': '%s:%s、ART「%s」、EOLR %s(header #%s)。同一組唯一值不能建兩次。' % (

@@ -151,9 +151,10 @@ try:
     yh_blank = {}                                   # h -> 被留空的 YINGHUI 標時格數
     yh_post_rows = {}                               # h -> 被留空後段標時的 YINGHUI 列數(Model 本體)
     for nm, hs in by_name.items():
-        key = nm
-        if conn.execute('SELECT 1 FROM model WHERE model_key=?', (key,)).fetchone():
-            raise RuntimeError('model_key 已存在,停:%r' % key)
+        # ★規格書修正單_20261012_Model欄匯空值_規格缺1結案(Jim 2026-10-12 15:07『原始資料 Model 列都是空的,你該匯入空值』):
+        #   Model 欄(model_key)匯【空值】,鞋名只放 display_name;★不得把鞋名或任何推導值塞進 Model 欄。manager 之後在 Model 管理逐筆補。
+        #   一個鞋名仍是一個 model 列(IE 本體的歸屬節點,以 id 為鍵);model_key 空字串可有多筆(M060 部分唯一索引只管非空)。
+        key = ''
         conn.execute("INSERT INTO model (model_key, display_name, created_by) VALUES (?,?,?)", (key, nm, 'migration'))
         mid = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
         model_id[nm] = mid
@@ -352,6 +353,7 @@ try:
         assert not conn.execute('SELECT 1 FROM ob_articles WHERE art=?', (ar,)).fetchone(), ('一對多 ART 不該存在', ar)
     assert not conn.execute("SELECT 1 FROM ob_header WHERE UPPER(model_name) LIKE ?", (CFG['exclude_name_prefix'].upper() + '%',)).fetchone()
     assert not conn.execute("SELECT 1 FROM model WHERE UPPER(model_key) LIKE '%TARGET OUTPUT%'").fetchone()
+    assert not conn.execute("SELECT 1 FROM model WHERE created_by='migration' AND TRIM(model_key)<>''").fetchone(), 'Model 欄必須全空(不得把鞋名塞進 Model 欄)'
     pw_bad = conn.execute("SELECT username FROM sys_users WHERE created_by='migration' AND must_change_password<>1").fetchall()
     assert not pw_bad
     if a.apply:
