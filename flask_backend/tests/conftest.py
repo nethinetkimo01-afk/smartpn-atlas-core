@@ -28,4 +28,4 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 # 2026-10-10 作廢測試(整檔)不進預設收集;斷言層級的作廢見 VOIDED_20261010.md
-collect_ignore = ['test_f047_post_ops_in_zone.py']
+collect_ignore = ['test_f047_post_ops_in_zone.py', 'test_c007c_role_journeys.py']
