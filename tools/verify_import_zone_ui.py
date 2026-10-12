@@ -18,6 +18,8 @@ import sys
 import time
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _outname import stamped      # 量測輸出不得覆寫(中樞 20261012_0850 條 3)
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 FB = os.path.join(ROOT, 'flask_backend')
@@ -138,7 +140,7 @@ def main():
                 pg.wait_for_timeout(1500)
                 m = pg.locator('#msg')
                 txt = m.inner_text(); cls = m.get_attribute('class') or ''
-                pg.screenshot(path=os.path.join(OUT, '%s.png' % tag), full_page=False)
+                pg.screenshot(path=stamped(os.path.join(OUT, '%s.png' % tag)), full_page=False)
                 c = sqlite3.connect(WORK)
                 n_grp = c.execute("SELECT COUNT(*) FROM model_post_op WHERE model_id=?", (tgt,)).fetchone()[0]
                 n_val = c.execute("SELECT COUNT(*) FROM model_ie_post_value v JOIN model_ie_process p ON p.id=v.row_id WHERE p.model_id=? AND v.std IS NOT NULL", (tgt,)).fetchone()[0]

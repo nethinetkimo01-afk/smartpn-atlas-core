@@ -6,10 +6,12 @@
   --red   紅向:把『導入時建組』拿掉 → 必須看到大量不符(證明對帳真的在測東西)
   --zone  另測 import_model_ie_zone 這條路徑(實測,不假設)
 """
-import os, sys, shutil, sqlite3, tempfile, argparse, json, csv
+import os, sys, shutil, sqlite3, tempfile, argparse, json, csv, hashlib
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 FB = os.path.join(ROOT, 'flask_backend')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _outname import stamped      # 量測輸出不得覆寫:一律帶時間戳檔名(中樞 20261012_0850 條 3)
 ap = argparse.ArgumentParser()
 ap.add_argument('--red', action='store_true')
 ap.add_argument('--zone', action='store_true')
@@ -161,7 +163,7 @@ if not a.red:
 
 # 輸出對帳表
 tag = 'RED' if a.red else 'OK'
-with open(os.path.join(OUT, '導入報告_%s.csv' % tag), 'w', encoding='utf-8-sig', newline='') as f:
+with open(stamped(os.path.join(OUT, '導入報告_%s.csv' % tag)), 'w', encoding='utf-8-sig', newline='') as f:
     w = csv.writer(f); w.writerow(['ART代號', '來源EOLR', '應可見有值格', '畫面可見格', '報告:來源格', '報告:可見格', '自動建的組', '結果', 'Excel(C-512)無post欄群而不顯示']); w.writerows(report)
 # 快照裡所有有值格(raw 232):逐格標記去向
 raw = []
@@ -171,29 +173,44 @@ for r in c.execute("select id, header_id, art, zone, seq, " + ','.join(k + '_std
         if v is not None and str(v).strip() != '':
             hit = all_cells.get((r['id'], k))
             raw.append((r['id'], r['zone'], k, v, hit[0] if hit else '', hit[5] if hit else 'X:未被導入(另一份EOLR的來源列,或該ART不在ob_articles)'))
-with open(os.path.join(OUT, '快照全部有值格_232_去向_%s.csv' % tag), 'w', encoding='utf-8-sig', newline='') as f:
+with open(stamped(os.path.join(OUT, '快照全部有值格_232_去向_%s.csv' % tag)), 'w', encoding='utf-8-sig', newline='') as f:
     w = csv.writer(f); w.writerow(['來源列id(快照內部編號)', '分區', '組(舊key)', '導入前值', 'ART代號', '去向']); w.writerows(raw)
 print('快照 cutting 有值格總數(raw):', len(raw), ' 去向:', {x: sum(1 for t in raw if t[5] == x) for x in sorted({t[5] for t in raw})})
-with open(os.path.join(OUT, '逐格對帳_%s.csv' % tag), 'w', encoding='utf-8-sig', newline='') as f:
+with open(stamped(os.path.join(OUT, '逐格對帳_%s.csv' % tag)), 'w', encoding='utf-8-sig', newline='') as f:
     w = csv.writer(f); w.writerow(['ART代號', '分區', '該分區第幾列', '組(舊key)', '導入前值', '導入後畫面可見(Y/N)']); w.writerows(detail)
 
 if a.zone and not a.red:
     print('\n-- import_model_ie_zone 實測(不假設) --')
-    # 來源 Model = 第一個有 裁斷機 post 值的 Model;目標 = 新的空 Model(先掛一個無 post 值的 ART 讓它有版本)
-    # 來源 = 第一個『畫面上裁斷機真的有 post 值』的導入 Model(各 ART 的 EOLR 不一定是 60,逐個以它自己的 EOLR 量)
-    src_mid, EO, sh0, zs, src_cells = None, 60, None, {}, 0
+    VIS_DEF = ('可見格 = 畫面讀的那支 db.get_model_ie_sheet(model_id, eolr, "cutting") 回傳的「裁斷機」分區,'
+               '每列 × 每個 post_fields 組,該格 <組key>_std 非空(None/空字串不算);以後端回傳(畫面來源)為準,不是 DOM')
+    # 候選:每個導入出來的 Model(IMP-xx),各以「它自己 ART 的 EOLR」與「EOLR=60」各量一次,全列出(不挑)
+    cands = []
     for i_, A_ in enumerate(arts, 1):
         m_ = c.execute("select id from model where model_key=?", ('IMP-%02d' % i_,)).fetchone()
         if not m_:
             continue
-        e_ = int(A_['eolr'] or 60)
-        sh_ = db.get_model_ie_sheet(m_[0], e_, 'cutting')
-        z_ = next((z for z in sh_['zones'] if z['zone'] == '裁斷機'), {})
-        n_ = sum(1 for r in z_.get('rows', []) for p in z_.get('post_fields', []) if r.get(p['key'] + '_std') not in (None, ''))
-        if n_ > 0:
-            src_mid, EO, sh0, zs, src_cells = m_[0], e_, sh_, z_, n_
-            break
+        row_ = {'model_key': 'IMP-%02d' % i_, 'model_id': m_[0], 'art_alias': 'A%02d' % i_, 'own_eolr': int(A_['eolr'] or 60)}
+        for lab_, e_ in (('cells_at_own_eolr', row_['own_eolr']), ('cells_at_eolr60', 60)):
+            sh_ = db.get_model_ie_sheet(m_[0], e_, 'cutting')
+            z_ = next((z for z in sh_['zones'] if z['zone'] == '裁斷機'), {})
+            row_[lab_] = sum(1 for r in z_.get('rows', []) for p in z_.get('post_fields', []) if r.get(p['key'] + '_std') not in (None, ''))
+        cands.append(row_)
+    print('候選來源 Model 逐一量測(每個都列,不挑):')
+    for r_ in cands:
+        print('  %(model_key)s id=%(model_id)s ART=%(art_alias)s 自身EOLR=%(own_eolr)s  可見格(自身EOLR)=%(cells_at_own_eolr)s  可見格(EOLR=60)=%(cells_at_eolr60)s' % r_)
+    # 選擇規則(寫死):候選依序第一個「自身 EOLR 下可見格 > 0」者
+    pick = next((r_ for r_ in cands if r_['cells_at_own_eolr'] > 0), None)
+    src_mid, EO, src_cells = (pick['model_id'], pick['own_eolr'], pick['cells_at_own_eolr']) if pick else (None, 60, 0)
+    sh0 = db.get_model_ie_sheet(src_mid, EO, 'cutting')
+    zs = next((z for z in sh0['zones'] if z['zone'] == '裁斷機'), {})
     tgt = db.create_model('IMP-TGT', 'IMP', 'mgr')['model_id']
+    COND = {'量測時間': __import__('time').strftime('%Y-%m-%d %H:%M:%S'),
+            '來源資料庫(唯讀複本的母本)': SRC, '母本sha256': hashlib.sha256(open(SRC, 'rb').read()).hexdigest(),
+            '來源Model id': src_mid, '目標Model id': tgt, '分區': '裁斷機', '段': 'cutting', 'EOLR': EO,
+            '來源選擇規則': '候選依序第一個「自身EOLR下可見格>0」者', '可見格數的定義': VIS_DEF}
+    print('\n【量測條件(寫死)】')
+    for k_, v_ in COND.items():
+        print('  %s:%s' % (k_, v_))
     res = db.import_model_ie_zone(tgt, EO, 'cutting', '裁斷機', src_mid, user='mgr')
     print('import_model_ie_zone 回傳:', {k: res.get(k) for k in ('ok', 'inserted', 'post_unmatched', 'error')})
     sh1 = db.get_model_ie_sheet(tgt, EO, 'cutting')
@@ -207,8 +224,12 @@ if a.zone and not a.red:
     ck('分區匯入:post_unmatched 等於來源可見格數(%d),且回傳逐一列出缺的組(%d 個)' % (src_cells, len(miss)),
        res.get('post_unmatched') == src_cells and src_cells > 0 and len(miss) > 0 and all(m for m in miss), (res.get('post_unmatched'), miss))
     ck('分區匯入:缺的組名全是來源有的組名', all(m in src_names for m in miss), (miss, src_names))
-    json.dump({'src_cells': src_cells, 'tgt_cells': tgt_cells, 'post_missing_groups': miss, 'post_unmatched': res.get('post_unmatched'), 'tgt_groups': len(zt.get('post_fields') or [])},
-              open(os.path.join(OUT, 'import_model_ie_zone_實測.json'), 'w', encoding='utf-8'), ensure_ascii=False)
+    outj = stamped(os.path.join(OUT, 'import_model_ie_zone_實測.json'))
+    json.dump({'量測條件': COND, '候選逐一量測': cands,
+               '結果': {'src_cells': src_cells, 'tgt_cells': tgt_cells, 'post_missing_groups': miss,
+                       'post_unmatched': res.get('post_unmatched'), 'tgt_groups': len(zt.get('post_fields') or [])}},
+              open(outj, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    print('輸出(帶時間戳,不覆寫):', outj)
 
 c.close()
 shutil.rmtree(tmp, ignore_errors=True)
