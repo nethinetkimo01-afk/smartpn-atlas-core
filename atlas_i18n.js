@@ -364,7 +364,6 @@
     'col.machine':           { zh: '機器名稱', en: 'Machine',         vi: 'Tên máy' },
     'col.machine_qty':       { zh: '機器數量', en: 'Machine Qty',     vi: 'Số lượng máy' },
     'col.standard_time':     { zh: '標準時間(秒/雙)', en: 'Standard Time',   vi: 'Thời gian tiêu chuẩn' },
-    'col.production_target': { zh: '生産目標', en: 'Production Target', vi: 'Mục tiêu sản lượng' },
     'col.theory_operators':  { zh: '理論人數', en: 'Theoretical MP',  vi: 'Nhân lực lý thuyết' },
     'col.actual_operators':  { zh: '實際人數', en: 'Actual MP',       vi: 'Nhân lực thực tế' },
     // ★Q1（Jim 2026-08-10）A 批補欄：標準格式的「目標產能(EOLR)」。

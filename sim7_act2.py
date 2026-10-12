@@ -18,7 +18,8 @@ SRC_CLASS = {'normal_time': 'nt', 'allowance_pct': 'ap', 'actual_operators': 'ac
              'layers_per_cut': 'lay', 'qty_per_pair': 'qty', 'cut_per_hour': 'cph',
              'interlock_cut': 'il', 'equipment_type': 'eq', 'machine': 'mc',
              'machine_qty': 'mq', 'remark': 'rm', 'process_name_vi': 'pnvi'}
-DER_CLASS = {'standard_time': 'st-out', 'production_target': 'tg-out',
+DER_CLASS = {'standard_time': 'st-out',      # 2026-10-12 依 C-505 + 1045 條 2:移除 production_target:'tg-out'
+                 
              'theory_operators': 'th-out'}
 
 

@@ -387,9 +387,11 @@ def main():
         # ═══ 幕七 · 邊界（資料層可測的 5 條）═══════════════════════════════════
         d0 = db.ie_row_derive({'standard_time': 0}, EOLR, 'stitching', '主流')
         dN = db.ie_row_derive({'standard_time': None}, EOLR, 'stitching', '主流')
-        ck('T7-2 ★除以 0：標時 0／None → 生產目標一律 None（不得除 0、不得填 0 頂替；F-105）',
-           d0['production_target'] is None and dN['production_target'] is None,
-           '標時0→%r／標時None→%r' % (d0['production_target'], dN['production_target']))
+        # ★期望值更新 2026-10-12(中樞 20261012_1045 條 2;依據 C-505):ie_row_derive 不再回傳 production_target(整欄移除);
+        #   原『標時 0/None → 生產目標 None(不得除 0、不得填 0 頂替)』的精神保留:標時 0/None 時理論人數仍是 None,且回傳裡根本沒有生產目標鍵。
+        ck('T7-2 ★標時 0／None → 理論人數 None(不得除 0、不得填 0 頂替；F-105),且回傳不帶 production_target(C-505)',
+           d0['theory_operators'] is None and dN['theory_operators'] is None and 'production_target' not in d0 and 'production_target' not in dN,
+           '標時0→%r／標時None→%r' % (d0.get('theory_operators'), dN.get('theory_operators')))
 
         ck('T7-5 ★未知分區 fail-loud（D-1）：一律 None，不得靜默回預設欄組',
            db.get_zone_cols('stitching', '折邊') is None

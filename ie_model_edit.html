@@ -945,7 +945,7 @@ const COL_META = {
   //   F-049 與 F-073 均作廢 —— 六份真檔逐字確認：Stitching／Assembly／STF 各分頁皆有此欄。
   //   ★`k:'der'`：它是**衍生欄**（＝3600÷標準時間，工序層、永不變）→ **灰底鎖死不可手改**（D-25）。
   //   ★**不是取值欄**：排程表的「小時排量」是訂單層、每月變，與本欄不同層、並存、不互相取代。
-  production_target: {k:'der',  w:92},
+  // ★2026-10-12(中樞 20261012_1045 條 2;依據 C-505:生產目標欄整欄移除,Jim 2026-08-18):COL_META 不再有 production_target
   theory_operators: {k:'der',  w:92},
   actual_operators: {k:'man',  w:92},   // 人工判斷欄
   // ★★Q1（Jim 2026-08-10）A 批補欄：目標產能(EOLR)。
@@ -1058,8 +1058,8 @@ const SRC_CLASS = {normal_time:'nt', allowance_pct:'ap', actual_operators:'ac',
 //   不要沿用這條已被裁掉的路。
 // ★F-104：生産目標回到衍生欄家族（灰底鎖死）。`tg-out` 這個 class 名沿用先前的，
 //   讓既有測試的選擇器（input.tg-out）直接對得上，不必兩邊各改一次。
-const DER_CLASS = {standard_time:'st-out', production_target:'tg-out',
-                   theory_operators:'th-out'};
+const DER_CLASS = {standard_time:'st-out',
+                   theory_operators:'th-out'};      // ★2026-10-12(中樞 20261012_1045 條 2;依據 C-505:生產目標欄整欄移除,Jim 2026-08-18):移除 production_target:'tg-out'
 // ★★class → 欄名的反查（理由與口徑見 `saveAll()` 內那一整段註解）。
 //   **提到模組層**是因為 A4 的 `gridDirty()` 也要用同一份：兩處各寫一份 ＝ D-42 的
 //   「第二份表述必然先過期」，而過期的形狀會是「畫面說沒改、其實改了」——
@@ -1316,7 +1316,7 @@ function applyPostVis(z,k){
 // ★I-UI §三之三：數值欄一律 72px（值域 0-100 的欄不拉寬），名稱欄彈性、機器名稱 140px。
 //   判準寫在這一份，**版面各處不重打**（D-42）。
 const NUM_COLS = ['layers_per_cut','qty_per_pair','cut_per_hour','interlock_cut','normal_time',
-                  'allowance_pct','standard_time','production_target','theory_operators',
+                  'allowance_pct','standard_time','theory_operators',
                   'actual_operators','machine_qty'];
 const NAME_COLS = ['part_name','process_name'];
 // ★凍結欄的 class(thead / tbody 共用一個判準):名稱欄 = frz-2;排在名稱欄前面的 材料 = frz-m(工單 步 4,C-1371)
@@ -3393,7 +3393,7 @@ function recalc(){
     const rowEolrEl=q('input.s-row_eolr');
     const rowEolr=rowEolrEl?num(rowEolrEl):null;
     const rdiv=(rowEolrEl)?(3600/((rowEolr&&rowEolr>0)?rowEolr:190)):div;
-    const stOut=q('input.st-out'), thOut=q('input.th-out'), tgOut=q('input.tg-out');
+    const stOut=q('input.st-out'), thOut=q('input.th-out');      // ★2026-10-12(中樞 20261012_1045 條 2;依據 C-505:生產目標欄整欄移除,Jim 2026-08-18):移除 tgOut
     // ★★C-051 之二（2026-08-15，S3 第二趟實得）：**水蜘蛛的理論人數不由標時算**。
     //   規格 2-6：水蜘蛛「正常時間／標準時間／生產目標 ★空，不得強制必填、不得填 0」，
     //   而「理論人數（欄序 999）手工／實際人數（欄序 1000）手工，★**與理論人數填同一數**」。
@@ -3407,11 +3407,12 @@ function recalc(){
       // ★2026-10-12(中樞 20261012_1045 條 1 最高優先;Jim 09:45『MP 加總只有一個公式,全部是加總所有的實際人數』+ ⑨第 6 條):禁止頂替——水蜘蛛(舊名分區)沒有理論人數:不再把實際人數鏡射成理論人數(與後端 ie_row_derive 一致)。
       putVal(thOut, null, z, 'theory_operators');
       if(stOut) stOut.value='—';
-      if(tgOut) tgOut.value='—';
       // ★標時加總【跳過】水蜘蛛、人數加總【含入】（規格 2-6／3-1）——
       //   ∴ 這一列只加人數，不加秒數，然後就跳過下面那一整段。
-      if(acv!==null){ zTh[z]=(zTh[z]||0)+acv; segTh+=acv;
-                      zAc[z]=(zAc[z]||0)+acv; segAc+=acv; hasAc=true; }
+      // ★2026-10-12(1045 條 1):水蜘蛛(舊名分區)只有實際人數:【不進理論人數合計】(原本這裡把實際人數加進 zTh/segTh = 頂替),實際人數有填才含入。
+      { const _acr=srcNum(q('input.ac')); const acv=(_acr==='')?null:parseFloat(_acr);
+        if(acv!==null && !isNaN(acv)){ zAc[z]=(zAc[z]||0)+acv; segAc+=acv; hasAc=true; }
+        else if(q('input.ac') && tr.getAttribute('data-newrow')!=='1'){ zMiss[z]=(zMiss[z]||0)+1; segMiss+=1; } }
       return;
     }
     putVal(stOut, st, z, 'standard_time');
@@ -3421,7 +3422,6 @@ function recalc(){
     //   而畫面**不會說它是舊的**（D-25 要防的「安靜地不同步」；劇本幕四 4-1 的鏈就斷在這一步）。
     //   ∴ 這裡補回即時算，口徑與後端 `database.py::ie_row_derive` **逐字相同**：
     //   ★F-105：標時 `null` 或 `0` 一律顯示「—」，**不得除以 0、不得填 0 頂替**（劇本 7-1）。
-    if(tgOut) putVal(tgOut, (st==null||st===0)?null:(3600/st), z, 'production_target');
     const th = st==null?null:(st/rdiv);
     putVal(thOut, th, z, 'theory_operators');
     if(th!=null){ zTh[z]=(zTh[z]||0)+th; segTh+=th; }

@@ -91,6 +91,7 @@ def main():
         c_('S1 後端 seg_actual = 已填列加總 5(其它直工 2 + 品包 3),不是 7.64(= 5 + 理論頂替 2.64)', sh['seg_actual'] is not None and abs(sh['seg_actual'] - 5.0) < 1e-9, sh['seg_actual'])
         c_('S2 裁斷機分區(實際人數全未填)zone_actual = None(顯示「—」),不是理論 1.32', zc.get('zone_actual') is None, zc.get('zone_actual'))
         c_('S3 後端標示未填列數:seg_actual_missing = 2(D1、D3)', sh.get('seg_actual_missing') == 2, sh.get('seg_actual_missing'))
+        c_('S4 後端回傳(編輯頁 sheet 全部 JSON + ie_row_derive)不帶 production_target(1045 條 2:生產目標欄整欄移除)', 'production_target' not in _j.dumps(sh, ensure_ascii=False, default=str) and 'production_target' not in db.ie_row_derive({'standard_time': 36}, EOLR, 'stitching', '主流'), 'sheet 或 derive 仍帶 production_target')
         L = next(b for b in db.list_ie_models()['models'] if b['model_id'] == mid)['rows']
         r0 = next(r for r in L if r['eolr'] == EOLR)
         c_('L1 總表 裁斷 = 5、未填 2 列;不是 7.64', r0['cutting'] is not None and abs(r0['cutting'] - 5.0) < 1e-9 and (r0.get('actual_missing') or {}).get('cutting') == 2, (r0['cutting'], r0.get('actual_missing')))

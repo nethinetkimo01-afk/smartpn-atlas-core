@@ -498,7 +498,7 @@ const COL_LABELS = {
   // ★★F-104（Jim 2026-08-05）：`production_target`（生産目標）**恢復**，＝3600÷標準時間。
   //   F-049／F-073 均作廢。★仍要注意：本頁 SUM_C2B 模式用的 `target_output` 是**另一件事**
   //   （＝EOLR×8，每班產出），與生産目標**同名不同義**，兩者不可混。
-  production_target:'生産目標',
+  // ★2026-10-12(中樞 20261012_1045 條 2;依據 C-505)移除 production_target(欄名表)
   theory_operators:'理論人數', actual_operators:'實際人數',
 };
 // Task J：STF 段「區塊共用表頭」欄名覆蓋層。只改「顯示名稱」（欄位 key/DB/公式/導出/合併鈕全不動）。
@@ -572,22 +572,22 @@ function getZoneCols(seg, zone) {
   if (zone === WS) return ['process_name','actual_operators'];
   if (seg === 'cutting') {
     if (zone === '裁斷機') {
-      return ['process_name','part_name','layers_per_cut','qty_per_pair','cut_per_hour','standard_time','production_target','theory_operators','actual_operators'];
+      return ['process_name','part_name','layers_per_cut','qty_per_pair','cut_per_hour','standard_time','theory_operators','actual_operators'];
     }
     // ★★F-131（Jim 2026-08-06）：D-3 的「同材共裁 ＝ 第 9 個裁斷分區、type G、14 欄」
     //   **整項回退，本分支已移除**。同材共裁是**外移單位**（歸編制表勾選表），
     //   不是 IE 表 cutting 段的分區。後端 `database.py` L2186-2196／L2503 早已移除；
     //   真庫實得 `zone='同材共裁'` ＝ **0 列**（全表 20434 列）→ 移除不丟任何資料。
     //   ★不要動編制表側：`ALLOCATION_UNITS` 的外移單位「同材共裁自動化」是對的。
-    return ['process_name','standard_time','production_target','actual_operators'];
+    return ['process_name','standard_time','actual_operators'];
   }
   // Task L：STF 段欄位組與 assembly 完全一致（不另立 STF 版本）
   if (seg === 'stitching' || seg === 'assembly' || seg === 'stf') {
     // ★★F-104（Jim 2026-08-05）：生産目標**恢復**（7→8 欄），與後端 get_zone_cols 同步。
     //   F-049／F-073 均作廢；公式 ＝ 3600÷標準時間（工序層衍生，灰底鎖死）。
-    return ['process_name','equipment_type','normal_time','allowance_pct','standard_time','production_target','theory_operators','actual_operators'];
+    return ['process_name','equipment_type','normal_time','allowance_pct','standard_time','theory_operators','actual_operators'];
   }
-  return ['process_name','standard_time','production_target','theory_operators','actual_operators'];
+  return ['process_name','standard_time','theory_operators','actual_operators'];
 }
 
 // ── Auth & Review ─────────────────────────────────────────────────────────────
@@ -1532,19 +1532,7 @@ function renderCell(row, col, zone, seg, eolr) {
   //   兩欄共用一個來源才不會出現「理論人數有值、生産目標空白」這種對不起來的畫面。
   //   ★F-105：沒有標時的列（水蜘蛛等）→ `st` 非數或 ≤0 → **顯示空白**，
   //     **不填 0**（填 0 會讓「這一列沒有標時這回事」看起來像「每小時產出 0 雙」）。
-  if (col === 'production_target') {
-    let st;
-    if (seg === 'stitching' || seg === 'assembly' || seg === 'stf') {
-      st = (row.normal_time != null)
-        ? row.normal_time * (1 + (row.allowance_pct != null ? row.allowance_pct : 10) / 100)
-        : parseFloat(row.standard_time);
-    } else {
-      st = parseFloat(row.standard_time);
-    }
-    const stNum = parseFloat(st);
-    const tg = (!isNaN(stNum) && stNum > 0) ? fmtNum(3600 / stNum) : '';
-    return `<td class="formula-cell tg-out" data-pid="${pid}" data-zone="${esc(zone)}">${tg}</td>`;
-  }
+  // ★2026-10-12(中樞 20261012_1045 條 2;依據 C-505)移除 production_target:渲染分支整段移除(生產目標欄不在 IE 表,見 C-505)。
 
   if (col === 'theory_operators') {
     let st;

@@ -3993,27 +3993,27 @@ def _zone_cols_base(segment, zone):
             # _cutHead type A（Task H-1：連刀在層數左邊）
             return ['mat_cat', 'part_name', 'interlock_cut', 'layers_per_cut',
                     'qty_per_pair', 'cut_per_hour', 'standard_time',
-                    'production_target', 'theory_operators', 'actual_operators']
+                    'theory_operators', 'actual_operators']      # ★2026-10-12(中樞 20261012_1045 條 2;依據 C-505:生產目標欄整欄移除,Jim 2026-08-18):移除 production_target
         if ty in ('B', 'C', 'D'):
             # _cutHead 的 CV/CE/CZ 欄組（無連刀、無刀數/H）
             return ['mat_cat', 'part_name', 'layers_per_cut', 'qty_per_pair',
                     'standard_time',
-                    'production_target', 'theory_operators', 'actual_operators']
+                    'theory_operators', 'actual_operators']
         if ty == 'M':
             # _cutHead type M 裁斷手工：流程名稱｜標時(手工)｜生産目標｜理論人數(公式)｜要求人數
             return ['process_name', 'standard_time',
-                    'production_target', 'theory_operators', 'actual_operators']
+                    'theory_operators', 'actual_operators']
         # _cutHead 的 else 分支＝type E（移印/轉印）：材料類別｜部件名稱｜標時｜生産目標｜理論人數
         return ['mat_cat', 'part_name', 'standard_time',
-                'production_target', 'theory_operators']
+                'theory_operators']
     # Task L：STF 段欄位組與 assembly 完全一致（不另立 STF 版本）——地基版原註
     if segment in ('stitching', 'assembly', 'stf'):
         # ★F-169（Jim 2026-08-10）：設備種類的欄名 ＝ `machine_type`（標準格式「欄位名(系統)」）。
         #   舊名 `equipment_type` 的欄與資料都還在（M036 只加不改），但**讀取一律走新名**。
         return ['process_name', 'machine_type', 'normal_time', 'allowance_pct',
-                'standard_time', 'production_target',
+                'standard_time',
                 'theory_operators', 'actual_operators']
-    return ['process_name', 'standard_time', 'production_target',
+    return ['process_name', 'standard_time',
             'theory_operators', 'actual_operators']
 
 
@@ -4502,8 +4502,9 @@ def ie_row_derive(row, eolr, segment=None, zone=None):
     #   ★**鍵本身保留**：它是「後端說了算、版面不硬編」那條判準鏈的一環
     #     （前端靠 `normal_time_calc` 非 null 才把該格翻成灰底衍生）。哪天真有衍生分區，
     #     只改 `row_normal_time()` 一處即可，不必兩邊各改一次。
+    # ★2026-10-12(中樞 20261012_1045 條 2;依據 C-505:生產目標欄整欄移除,Jim 2026-08-18):回傳不再帶 `production_target`(原 F-104 的 3600÷標時)——留著這個鍵,下游(編製表、匯出、agent、新頁面)讀到就會以為它還在規格裡,
+    #   生產目標欄會從 API 這個洞長回來。(排程表『小時排量』那條 `production_target_for_model()` 是編製表側、不同層,不在此列。)
     out = {'standard_time_calc': st, 'theory_operators': None,
-           'production_target': None,
            'normal_time_calc': row_normal_time(row, segment, zone)}
     if st is not None:
         # ★★C-053：除數一律走 `mp_divisor(eolr, segment)` —— **不再就地寫 3600÷EOLR**。
@@ -4522,8 +4523,6 @@ def ie_row_derive(row, eolr, segment=None, zone=None):
         div = _row_eolr_divisor(row, segment, zone)
         out['theory_operators'] = st / (div if div is not None
                                         else mp_divisor(eolr, segment))
-        if st:                       # 非 0 才算；0 或 None 一律留 None（F-105）
-            out['production_target'] = 3600.0 / float(st)
     # ★★C-051（2026-08-15，G-28）：水蜘蛛**沒有標時**（F-105），∴ 上面那條算不出理論人數。
     #   規格 2-6 逐字：實際人數「★**與理論人數填同一數**」；規格 3-1：段理論人數「★水蜘蛛**含入**」。
     #   ⇒ 由**實際人數鏡射**過來，而不是要人在兩格填同一個數字：
@@ -7724,7 +7723,6 @@ def get_model_ie_sheet(model_id, eolr, segment, stage_id=None):
                 #   ★`F-073`（整欄移出）在此正式失效；原文一字未動，以 F-104 ＋ PR-122 為準。
                 #   ★與排程表的「小時排量」**不同層**：後者訂單層、每月變，
                 #     仍由 `production_target_for_model()` 供編制表側，這裡不碰。
-                'production_target': d['production_target'],
                 'theory_operators': th,
             }
             # ★★C-050 之五（2026-08-15，S3 第二趟實得）：這裡原本是一份**手抄的鍵清單**，
