@@ -941,7 +941,7 @@ def ie_remove_art():
         return jsonify({'ok': False, 'error': 'art and header_id required'}), 400
     # confirm_delete：移除最後一個 ART 會連同該鞋型 IE 資料一起刪 → 需 manager 二次確認才放行。
     # 本路由上面已 _require_manager()，能帶 confirm 進來的必為 manager/admin。
-    return jsonify(db.remove_art_from_header(
+    return _assign_json(db.remove_art_from_header(
         art, int(header_id), confirm_delete=bool(data.get('confirm_delete'))))
 
 
@@ -3103,8 +3103,8 @@ def models_page():
 
 def _assign_json(r):
     """指派前置條件不成立(Model 或 ART 為空)→ 422,不得回 200(⑨系統基本功能 第 5 條;指派前置條件修正單 條 2)。"""
-    if isinstance(r, dict) and not r.get('ok') and r.get('code') == 'ASSIGN_PRECONDITION':
-        return jsonify(r), 422
+    if isinstance(r, dict) and not r.get('ok') and r.get('code') in ('ASSIGN_PRECONDITION', 'ASSIGNED_ART_REMOVE'):
+        return jsonify(r), 422      # 'ASSIGNED_ART_REMOVE' = 已指派的 header 被移走 ART/Model(Jim 2026-10-13),同為 422
     return jsonify(r)
 
 
@@ -4049,8 +4049,11 @@ def api_transfer_art():
     # 單筆相容：{art, header_id} 直接當一筆
     if not items and d.get('art'):
         items = [{'art': d.get('art'), 'header_id': d.get('header_id')}]
-    return _dup_json(db.transfer_arts(items, to_model_id=d.get('to_model_id'),
-                                      new_model=d.get('new_model'), user=u.get('username', '')))
+    r = db.transfer_arts(items, to_model_id=d.get('to_model_id'),
+                         new_model=d.get('new_model'), user=u.get('username', ''))
+    if isinstance(r, dict) and r.get('code') == 'ASSIGNED_ART_REMOVE':
+        return _assign_json(r)          # 已指派的 header 不得被抽離 Model → 422
+    return _dup_json(r)
 
 @app.route('/api/model/<int:model_id>', methods=['PUT'])
 def api_model_update(model_id):

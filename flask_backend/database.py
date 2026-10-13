@@ -1081,6 +1081,26 @@ def assign_block_for_model(conn, model_id):
 def _assign_block_error(block, what=''):
     return {'ok': False, 'code': 'ASSIGN_PRECONDITION', 'missing': block, 'error': ASSIGN_BLOCK_TEXT[block] + (('(%s)' % what) if what else '')}
 
+# ── 已指派的 header 不得因「移走 ART」而失去 ART / Model(Jim 2026-10-13;接指派前置條件)────────────────
+#   指派前置條件只擋「指派」這個動作;若指派之後再把 ART 移掉,header 會變成「已指派、卻沒有 ART/Model」,等於繞過前置條件。
+#   規則:移走 ART 之後,若 ① 這顆 header 沒有 ART 了(整顆會被清掉,連指派一起消失) 或 ② 原本滿足前置條件、移走後不再滿足
+#   (ART 被抽離 Model ⇒ 沒有 Model),而它已指派給人 ⇒ 擋(API 422),錯誤訊息指名【已指派給誰】,要先解除指派再移。
+#   ★只擋「由合格變不合格」:匯入來的既有指派(Model 本來就空)不在此限,不因此鎖死整批舊資料。
+ASSIGNED_ART_CODE = 'ASSIGNED_ART_REMOVE'
+
+
+def _assignees_of_header(conn, header_id):
+    rows = conn.execute("SELECT u.username, u.display_name FROM ie_assignments a JOIN sys_users u ON u.id=a.user_id "
+                        "WHERE a.header_id=? ORDER BY u.username", (header_id,)).fetchall()
+    return [{'username': r['username'], 'display_name': r['display_name'] or ''} for r in rows]
+
+
+def _assigned_art_error(art, header_id, users, why):
+    names = '、'.join('%s(%s)' % (u['display_name'] or u['username'], u['username']) for u in users)
+    return {'ok': False, 'code': ASSIGNED_ART_CODE, 'art': art, 'header_id': header_id, 'assigned_to': users,
+            'error': '不可移走 ART「%s」:這一筆已指派給 %s,移走後它會%s。請先解除指派,再移走。' % (art, names, why)}
+
+
 
 def assign_check_header(header_id):
     conn = get_conn()
@@ -3060,6 +3080,10 @@ def remove_art_from_header(art, header_id, confirm_delete=False):
             'WHERE header_id=? AND UPPER(TRIM(art))<>UPPER(TRIM(?))', (target, art)
         ).fetchone()[0]
         will_delete_header = (others == 0)
+        if will_delete_header:                       # 已指派的 header 不得被移到沒有 ART(連帶整顆清掉、指派一起消失)——先解除指派
+            _us = _assignees_of_header(conn, target)
+            if _us:
+                return _assigned_art_error(art, target, _us, '沒有任何 ART(整筆會被清掉)')
         if will_delete_header and not confirm_delete:
             ie_rows = conn.execute(
                 'SELECT COUNT(*) FROM ie_process WHERE header_id=?', (target,)).fetchone()[0]
@@ -8729,7 +8753,13 @@ def transfer_arts(items, to_model_id=None, new_model=None, user=''):
                 if _dx:
                     conn.rollback()
                     return _unique_dup_error(art, _dx)
+            _b0 = assign_block_for_header(conn, hid)
             conn.execute("UPDATE ob_articles SET model_id=? WHERE art=? AND header_id=?", (target, art, hid))
+            if _b0 is None and assign_block_for_header(conn, hid) is not None:      # 原本合格、移後不合格 + 已指派 ⇒ 整批擋下
+                _us = _assignees_of_header(conn, hid)
+                if _us:
+                    conn.rollback()
+                    return _assigned_art_error(art, hid, _us, '沒有 Model(ART 被抽離或移到沒有 Model 鍵的 Model)')
             action = 'assign' if frm is None and target is not None else ('unassign' if target is None else 'transfer')
             conn.execute(
                 "INSERT INTO model_transfer_log (art, header_id, from_model, to_model, action, changed_by) VALUES (?,?,?,?,?,?)",

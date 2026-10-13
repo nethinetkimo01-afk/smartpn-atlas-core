@@ -227,7 +227,9 @@ with sync_playwright() as p:
     got = [row.locator(c).input_value() for c in ('input.d-normal_time', 'input.st-out')]
     ck('F39', 'ATOM:切割30/層4/片2/寬放12 → 正常 15.0 / 標時 16.8', got == ['15.0', '16.8'], got)
     open_edit(ed, M3, M3_STAGE, 'cutting')            # 丟掉沒存的字
-    ck('F40', '裁斷機 post 徽章 + 展開全部(⊞)', ev(ed, "document.querySelectorAll('.pbadge').length>=1&&!!document.querySelector('[onclick*=expandAllPosts]')"))
+    # F40 原斷言「裁斷機 post 徽章 + 展開全部(⊞)」作廢——【依 BT-38 / C-861(10_SPEC 8-4-4,取代 8-4-3):post 固定每組三欄全展開、無折疊;§5-3「預設收合成徽章」已連帶失效;徽章節點已自 ie_model_edit.html 移除】
+    #   取代為規格 8-4-4 驗收③ 自己的判準:徽章節點 0、展開/收合鈕節點 0、post 三欄(標時/理論/實際)輸入格都在 DOM 且可見
+    ck('F40', '裁斷機 post:徽章 0、展開/收合鈕 0、三欄全展開(8-4-4 驗收③)', ev(ed, "document.querySelectorAll('.pbadge,.pnone').length===0&&document.querySelectorAll('[onclick*=togglePost],[onclick*=expandAllPosts],[data-expall]').length===0&&[...document.querySelectorAll('table.zt[data-zone=\"裁斷機\"] tbody tr [class^=ps-]')].filter(e=>e.offsetParent!==null).length>=1"))
     ck('F41', '＋工序組鈕(裁斷機)', ev(ed, "!!document.querySelector('.btn-addpost')"))
     ck('F42', '每個分區都有「匯入」鈕', ev(ed, "[...document.querySelectorAll('.ztwrap')].every(w=>!!w.querySelector('.btn-import'))"))
     ck('F43', '資料列可拖拉(draggable)', ev(ed, "[...document.querySelectorAll('tr[data-zone][data-seq]:not([data-newrow])')].every(t=>t.draggable)"))

@@ -12,7 +12,7 @@ r"""I-UI 介面層驗收 —— `IE_UI_SPEC.md` §七的判準逐條真點。
 | 6 | 三語切換 | ⬜ **隊列 5**（本檔不宣稱）|
 | 7 | Tab 跳過灰底；Enter 提交；Escape 取消 | ✅ `L-5` |
 
-★**欄寬（§三之三）**：數值欄一律 72px、名稱欄彈性、序號 40px —— `L-0` 逐欄量。
+★**欄寬（§三之三）**：數值欄一律 72px、名稱欄彈性、序號 76px(【依 03部 A4「增刪道」更新期望值:「插」「×」兩顆鈕住在序號欄裡面、不另開一欄(欄數契約),序號欄因此由 40px 加寬到 76px,`.frz-2` 的 left 同步 76(ie_model_edit.html CSS 註解、commit 366333b);舊期望 40 早於 A4,沒隨條文更新】) —— `L-0` 逐欄量。
 ★口徑：隔離庫＋隔離 `serve.py`（隨機 port），資料合成去識別化（`UI-M1`／`UI-SHOE`）。
 """
 import json as _j
@@ -183,7 +183,7 @@ def main():
             Z = 'table.zt[data-zone="裁斷機"] '
 
             # ══ L-0 欄寬（§三之三 F-026）══════════════════════════════════════
-            print('\n-- L-0 欄寬：數值欄 72px／名稱欄彈性／序號 40px --')
+            print('\n-- L-0 欄寬：數值欄 72px／名稱欄彈性／序號 76px --')
             w_seq = pg.locator(Z + 'tr.hdr2 th.frz-1').evaluate(
                 "e=>Math.round(e.getBoundingClientRect().width)")
             w_name = pg.locator(Z + 'tr.hdr2 th.frz-2').evaluate(
@@ -194,7 +194,8 @@ def main():
                 Z + 'tr.hdr2 th.num:not(.pbc)',
                 "els=>els.map(e=>Math.round(e.getBoundingClientRect().width))")
             vis_nums = [n for n in nums if n > 0]
-            ck('L-0a 序號欄 ＝ 40px', w_seq == 40, '實得 %dpx' % w_seq)
+            # 【依 03部 A4「增刪道」更新期望值:「插」「×」兩顆鈕住在序號欄裡面、不另開一欄(欄數契約),序號欄因此由 40px 加寬到 76px,`.frz-2` 的 left 同步 76(ie_model_edit.html CSS 註解、commit 366333b);舊期望 40 早於 A4,沒隨條文更新】
+            ck('L-0a 序號欄 ＝ 76px', w_seq == 76, '實得 %dpx' % w_seq)
             ck('L-0b ★數值欄**全部**統一 72px（值域 0-100 的欄不拉寬）',
                vis_nums and all(n == 72 for n in vis_nums),
                '實得 %d 個數值欄，寬度集合 %s' % (len(vis_nums), sorted(set(vis_nums))))
@@ -225,48 +226,35 @@ def main():
                '表寬 %dpx vs 容器 %dpx' % (m['scroll'], m['client']))
             shot(pg, '版面_預設收合_主計算區不橫捲')
 
-            # ══ L-3 §七之三：post 徽章 ════════════════════════════════════════
-            print('\n-- L-3 post 收合成徽章；有值才顯示；展開後三欄可編輯 --')
-            bd = pg.evaluate("""()=>{
+            # ══ L-3 §七之三：post 欄群 ════════════════════════════════════════
+            # ★L-3a~L-3d(預設收合成徽章／有值才顯示徽章／徽章文字／點徽章展開三欄)【作廢】【依 BT-38 / C-861(10_SPEC 8-4-4,取代 8-4-3):post 固定每組三欄、全展開、無折疊;§5-3「預設收合成徽章…點徽章展開三欄」已連帶失效;8-4-4 驗收③ 徽章節點數 = 0、展開/收合鈕節點數 = 0。徽章節點已自 ie_model_edit.html 移除】
+            #   取代:post 一律全展開,該列可見 标时/理论人数/实际人数 三欄輸入格;L-3e(可編輯／鎖死二分律)不受影響,照舊量。
+            print('\n-- L-3 post 欄群:恆全展開、無徽章(L-3a~d 依 BT-38 / C-861 作廢);三欄可編輯 --')
+            op = pg.evaluate("""()=>{
               const t=document.querySelector('table.zt[data-zone="裁斷機"]');
               const tr=t.querySelector('tbody tr[data-seq="1"]');
-              const badges=[...tr.querySelectorAll('.pbadge')].map(e=>e.textContent.trim());
-              const nones=tr.querySelectorAll('.pnone').length;
-              const inputs=[...tr.querySelectorAll('input[class^="ps-"]')]
-                             .filter(e=>e.offsetParent!==null).length;
-              return {badges, nones, visibleInputs:inputs};
-            }""")
-            ck('L-3a ★post 預設**收合成徽章**：該列看不到任何 post 標時輸入格',
-               bd['visibleInputs'] == 0, '可見的 post 輸入格 %d 個' % bd['visibleInputs'])
-            ck('L-3b ★★徽章 **有值才顯示**（填了 %d 組 → %d 個徽章；沒值的組畫成淡色佔位）'
-               % (len(POST_VALS), len(bd['badges'])),
-               len(bd['badges']) == len(POST_VALS) and bd['nones'] >= 1,
-               '徽章 %s／無值佔位 %d 個' % (bd['badges'], bd['nones']))
-            ck('L-3c ★徽章文字 ＝ 工序名 ＋ 標時（不是只有一個點）',
-               any('120' in b for b in bd['badges']),
-               '實得 %s' % bd['badges'])
-            pg.locator(Z + 'tbody tr[data-seq="1"] .pbadge').first.click()
-            pg.wait_for_timeout(300)
-            op = pg.evaluate("""()=>{
-              const tr=document.querySelector('table.zt[data-zone="裁斷機"] tbody tr[data-seq="1"]');
-              const ps=[...tr.querySelectorAll('input[class^="ps-"]')].filter(e=>e.offsetParent!==null);
-              const po=[...tr.querySelectorAll('input[class^="po-"]')].filter(e=>e.offsetParent!==null);
-              const pa=[...tr.querySelectorAll('input[class^="pa-"]')].filter(e=>e.offsetParent!==null);
+              const vis=e=>e.offsetParent!==null;
+              const ps=[...tr.querySelectorAll('input[class^="ps-"]')].filter(vis);
+              const po=[...tr.querySelectorAll('input[class^="po-"]')].filter(vis);
+              const pa=[...tr.querySelectorAll('input[class^="pa-"]')].filter(vis);
               return {ps:ps.length, po:po.length, pa:pa.length,
+                      badges:document.querySelectorAll('.pbadge,.pnone').length,
+                      toggles:document.querySelectorAll('[onclick*="togglePost"],[onclick*="expandAllPosts"],[data-expall]').length,
                       psEditable: ps.length? (!ps[0].disabled && !ps[0].readOnly) : false,
                       poLocked: po.length? (po[0].readOnly===true) : false};
             }""")
-            ck('L-3d ★★點徽章 → 該組展開成**三欄**（標時／理論人數／實際人數）',
-               op['ps'] == 1 and op['po'] == 1 and op['pa'] == 1,
-               '展開後可見 標時 %d／理論 %d／實際 %d 欄' % (op['ps'], op['po'], op['pa']))
-            ck('L-3e ★展開後標時／實際可編輯、理論人數灰底鎖死（D-25 二分律）',
+            # 8-4-4 驗收③:徽章節點數 = 0、展開/收合鈕節點數 = 0(規格自己的判準,不是新補的)
+            ck('L-3x ★8-4-4 驗收③:徽章節點數 = 0、展開/收合鈕節點數 = 0;該列 post 三欄全可見(標時／理論／實際各 ≥1)',
+               op['badges'] == 0 and op['toggles'] == 0 and op['ps'] >= 1 and op['po'] >= 1 and op['pa'] >= 1,
+               '徽章 %d／展開收合鈕 %d／可見 標時 %d 理論 %d 實際 %d' % (op['badges'], op['toggles'], op['ps'], op['po'], op['pa']))
+            ck('L-3e ★標時／實際可編輯、理論人數灰底鎖死（D-25 二分律）',
                op['psEditable'] and op['poLocked'],
                '標時可填=%s／理論唯讀=%s' % (op['psEditable'], op['poLocked']))
-            shot(pg, '版面_展開一組post')
+            shot(pg, '版面_post全展開')
 
             # ══ L-2 §七之二：橫捲時凍結區貼左不動 ═════════════════════════════
             print('\n-- L-2 ★§七之二：橫捲時序號與部件名稱貼左不動 --')
-            pg.evaluate("()=>expandAllPosts('裁斷機',true)"); pg.wait_for_timeout(300)
+            # (原先這裡先「⊞ 展開全部」:已隨徽章一併移除,post 恆全展開——【依 BT-38 / C-861(10_SPEC 8-4-4,取代 8-4-3)…)
             sc = pg.evaluate("""()=>{
               const t=document.querySelector('table.zt[data-zone="裁斷機"]');
               const wrap=t.closest('.ztwrap');
@@ -286,14 +274,15 @@ def main():
             ck('L-2a ★前提自證：真的捲得動（scrollLeft ＝ %d）' % sc['scrolled'],
                sc['scrolled'] > 100, 'scrollLeft=%d' % sc['scrolled'])
             # ★判準是「**捲到底之後還在畫面左緣、整格看得到**」，不是「x 座標一個像素都不變」——
-            #   sticky 的定義本來就是：捲到吸附點之前跟著走，之後停在吸附點（0／40）。
+            #   sticky 的定義本來就是：捲到吸附點之前跟著走，之後停在吸附點（0／76）。
             #   寫成「座標不變」會在**沒有捲動時也綠**（假綠），也會誤判正確的 sticky 為紅。
             ck('L-2b ★★橫捲到底後**序號欄**仍貼在左緣（x ＝ 0，整格在可視範圍內）',
                sc['after']['seq'] == 0 and 0 < sc['after']['seqR'] <= sc['client'],
                '捲前 x=%d → 捲後 x=%d（右緣 %d／可視寬 %d）'
                % (sc['before']['seq'], sc['after']['seq'], sc['after']['seqR'], sc['client']))
-            ck('L-2c ★★橫捲到底後**部件名稱欄**仍貼在序號欄右邊（x ＝ 40，整格看得到）',
-               sc['after']['name'] == 40 and 40 < sc['after']['nameR'] <= sc['client'],
+            # 【依 03部 A4「增刪道」更新期望值:「插」「×」兩顆鈕住在序號欄裡面、不另開一欄(欄數契約),序號欄因此由 40px 加寬到 76px,`.frz-2` 的 left 同步 76(ie_model_edit.html CSS 註解、commit 366333b);舊期望 40 早於 A4,沒隨條文更新】(連帶:部件名稱欄貼在序號欄右邊,x 也由 40 變 76)
+            ck('L-2c ★★橫捲到底後**部件名稱欄**仍貼在序號欄右邊（x ＝ 76，整格看得到）',
+               sc['after']['name'] == 76 and 76 < sc['after']['nameR'] <= sc['client'],
                '捲前 x=%d → 捲後 x=%d（右緣 %d）'
                % (sc['before']['name'], sc['after']['name'], sc['after']['nameR']))
             ck('L-2d ★★前提自證：**非凍結欄真的被捲出畫面左邊**（否則上面兩條是空測）',
@@ -302,7 +291,6 @@ def main():
                % (sc['before']['mat'], sc['after']['mat'], sc['after']['matR']))
             shot(pg, '版面_橫捲到底_凍結區貼左不動')
             pg.evaluate("()=>document.querySelectorAll('.ztwrap').forEach(w=>w.scrollLeft=0)")
-            pg.evaluate("()=>expandAllPosts('裁斷機',false)"); pg.wait_for_timeout(250)
 
             # ══ L-4 §七之四：分區小計在標題列右側且數字正確 ═══════════════════
             print('\n-- L-4 分區小計在標題列右側，數字對得上後端 --')
@@ -316,9 +304,9 @@ def main():
                'IE秒 %r／理論人數 %r' % (zsec, zt))
             ck('L-4b ★★分區小計數字 ＝ 後端 `zone_ie_sec` %.4f／`zone_theory` %.4f'
                % (back_sec, back_th),
-               # ★【已改未驗】(中樞 20261012_0850 條 4):這一條本輪沒有跑到——本檔在基準就先紅 P1(標時 36 vs 39.6,期望值是 C-310 之前的)、
-               #   L-3a(post 預設已展開,不是徽章),並在第 245 行 click `.pbadge` 逾時中止;補夾具補不起來(要改的是期望值/行為判準,不在夾具權限內)。
-               #   ★不得把這條算成過。見 00_未完事項 A14。
+               # ★【已驗 2026-10-13】原「已改未驗」(中樞 20261012_0850 條 4)已清:P1 依 C-310 更新期望值、L-0a 依 03部 A4 更新(76px)、
+               #   徽章斷言依 BT-38/C-861 作廢後,本檔不再於 L-3 中止,L-4b 實跑到且綠(畫面 299.6／10.0 對後端 299.6000／9.9867)。
+               #   ★整檔並非全綠:L-2b/L-2c 仍紅(原先被前面的中止蓋住,另案列在回報)。
                # ★取樣來源修正 2026-10-12(中樞 20261012 條 2;⑨第7條『取整只在顯示層』+ C-944 一位小數):畫面值只比到顯示精度(≤0.05),後端值才比完整精度。
                abs(float(zsec) - back_sec) <= 0.05 + 1e-9 and abs(float(zt) - back_th) <= 0.05 + 1e-9,
                '畫面 IE秒 %s vs 後端 %.4f；畫面理論 %s vs 後端 %.4f'

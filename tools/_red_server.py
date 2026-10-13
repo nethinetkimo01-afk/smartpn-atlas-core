@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """_red_server.py —— 紅向用的『被弄壞的』服務(只給 tools/verify_model_fill.py 用,測試用,不進任何安裝包路徑):
   mode=nosave   Model 管理改鍵回 ok 但不真的存(證明『改鍵後 Model 欄變值/指派變可用』那幾條會紅)
+  mode=noassignedguard  拿掉『已指派的 header 不得因移走 ART 而失去 ART/Model』檢查(證明 test_assigned_art_guard 的 422/畫面那幾條會紅)
   mode=noguard  拿掉 Model 編號撞名檢查 + 拿掉指派前置條件(證明『撞名要擋/沒有 ART 不可指派』那幾條會紅)
 用法: python _red_server.py <mode>   (環境變數 ATLAS_DB / ATLAS_PORT 由呼叫端給)"""
 import os
@@ -39,6 +40,8 @@ elif mode == 'noguard':
             u['assign_block'] = None
         return r
     db.list_ie_models = _lm
+elif mode == 'noassignedguard':
+    db._assignees_of_header = lambda *a, **k: []
 else:
-    raise SystemExit('mode 必須是 nosave 或 noguard')
+    raise SystemExit('mode 必須是 nosave、noguard 或 noassignedguard')
 runpy.run_path(os.path.join(FB, 'serve.py'), run_name='__main__')

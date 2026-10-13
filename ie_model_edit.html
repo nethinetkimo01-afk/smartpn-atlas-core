@@ -187,14 +187,12 @@ table.zt{width:max-content;min-width:100%}
      而重繪後的新 input 沒有它 ⇒ 對不上 ⇒ **切語言時填到一半的值會安靜地不見**
      （那正是那兩支函式自己的註解寫著要防的坑）。∴ 掛 td，input 的 class 一個位元都不動。 */
 .zt td.zero-v,.zt td.zero-v :is(input,select){color:#555}
-/* post 欄群徽章（§三之二）：收合成「工序名 + 標時」，**有值才顯示**，點徽章展開該組 */
+/* post 欄群（§三之二）【依 BT-38 / C-861 移除徽章;§5-3「post 欄群預設收合成徽章」已被 8-4-4 連帶失效。固定每組三欄全展開、無折疊、無徽章、無展開/收合鈕】:每組三欄一直全展開;組頭只剩工序名標籤(.plabel)。 */
 /* ★徽章欄的寬度規則要**同時**吃 th 與 td：只寫 td 會讓同一欄的表頭是 72px、
    資料格是 104px —— 欄寬由兩條規則搶，瀏覽器挑一個，而挑哪個是安靜的（本輪踩過）。 */
 .zt th.pbc,.zt td.pbc{width:104px;min-width:104px;max-width:104px;text-align:center}
-.pbadge{display:inline-block;padding:1px 7px;border-radius:9px;border:1px solid #cbd5e6;
-  background:#eef2fa;font-size:11px;cursor:pointer;white-space:nowrap;user-select:none;
+.plabel{display:inline-block;padding:1px 7px;font-size:11px;white-space:nowrap;
   font-family:Consolas,monospace}
-.pbadge:hover{background:#dbe4f7}
 /* ★★C-1262(規格 `M1_IE\10_SPEC` **50-3**):往右拉時★組頭★**不得被凍結欄蓋住**。
    ★刀前現量(`scrollLeft` **750**):`印线/画线` 組頭`rect.left` **243.5** < 凍結區右緘 **265.0**
      ⇒ 被蓋 **22** px(**10.2%**),`elementFromPoint` 打它左 8 px ★命中 `th.frz.frz-2`。
@@ -205,11 +203,7 @@ table.zt{width:max-content;min-width:100%}
      `--top-h` / `--tabs-h`(不自創);★`226px` 只是JS 還沒跑到那一刺的退路(76＋150)。
    ★`sticky` 的 containing block 就是它自己那一顆 `th`⇒ ★【該組捲出去時徽章跟著走】
      ★由結構保証,★不靠 JS 判。 */
-.zt thead tr.hdr1 th[data-ph1] .pbadge{position:sticky;left:var(--frz-w,226px)}
-.pbadge.on{background:#4a6cf7;color:#fff;border-color:#4a6cf7}
-/* ★「有值才顯示」：沒值時**不畫徽章**，只留一個極淡的佔位點，
-   讓人看得出這一組沒走過（不是「有值但為零」）。 */
-.pnone{color:#ccd3e2;font-size:11px;user-select:none;cursor:pointer}
+.zt thead tr.hdr1 th[data-ph1] .plabel{position:sticky;left:var(--frz-w,226px)}
 /* 十一種狀態畫面（§五）*/
 .state{margin:10px 0;padding:14px 16px;background:#fff;border:1px solid #e2e8f3;border-radius:6px;
   font-size:13px;color:#42506e}
@@ -1262,61 +1256,14 @@ const INTERLOCK_CHOICES = [1, 2, 4, 6, 8, 16];
 function ilOptions(){
   return INTERLOCK_CHOICES.map(v=>({v:v, l:String(v)}));
 }
-// ★I-UI §三之二：post 欄群的展開狀態 {分區: Set(工序 key)}。**預設全部收合**。
-//   ★收合／展開一律用 CSS `display` 切，**不重繪整張表** ——
-//     重繪會把使用者還沒存的輸入值一起沖掉（那是靜默資料遺失，比版面難看嚴重得多）。
-const POST_OPEN = {};
-// ══ 後製工序欄群：預設【展開】════════════════════════════════════════════════
-//   先前預設是收合：一組三欄只露出第一欄，另外兩欄 display:none。
-//   後果是使用者按了徽章之後欄位「不見了」，而 Excel 上這一區本來就有那幾欄
-//   —— 看不到就等於填不進去。∴ 預設展開，收合改由使用者自己按。
-//   收合／展開只切 display，三欄一直在 DOM 裡，值不會因為切換而消失。
-function postOpen(z,k){
-  const m=POST_OPEN[z];
-  if(m && Object.prototype.hasOwnProperty.call(m,k)) return !!m[k];
-  return true;
-}
-function togglePost(z,k){
-  const cur=postOpen(z,k);
-  POST_OPEN[z]=POST_OPEN[z]||{};
-  POST_OPEN[z][k]=!cur;
-  applyPostVis(z,k);
-}
-// ★一次展開／收合該分區**全部** post 欄群。
-//   有它的理由：裁斷機七組時，要逐顆點七次才填得完一列 —— 那不是「可收合」是「難用」。
-//   ★這**不違反**「預設收合」：預設仍是收合，這只是一個明確的開關。
-function expandAllPosts(z, on){
-  const tb=document.querySelector('table.zt[data-zone="'+cssq(z)+'"]');
-  if(!tb) return 0;
-  const keys=[...tb.querySelectorAll('th[data-ph1]')].map(e=>e.getAttribute('data-ph1'));
-  const want = (on===undefined)? !keys.every(k=>postOpen(z,k)) : !!on;
-  POST_OPEN[z]=POST_OPEN[z]||{};
-  keys.forEach(k=>{ POST_OPEN[z][k]=want; applyPostVis(z,k); });
-  const b=tb.querySelector('[data-expall="'+cssq(z)+'"]');
-  if(b){ b.textContent = want? '⊟' : '⊞'; b.classList.toggle('on',want); }
-  return keys.length;
-}
-function applyPostVis(z,k){
-  const on=postOpen(z,k);
-  const tb=document.querySelector('table.zt[data-zone="'+cssq(z)+'"]');
-  if(!tb) return;
-  // 徽章欄（收合時顯示）／三欄（展開時顯示）
-  // ★收合時：第一欄改顯示徽章、另外兩欄隱藏 —— **每組永遠恰好三欄**。
-  //   ★★不可以多出一個「佔位欄」：全庫的欄數判準是 `thead tr.hdr2 th` 的數目
-  //     （**不寫死是幾欄**：Q1 補欄後舊註解的 29／15 當場過期 —— 註解裡的欄數與
-//       紅向裡的欄數一樣不能硬編，F-158。要對數就去 `IE_標準格式.csv` 算）。
-//     多一欄會安靜地把那條契約打破（本輪踩過一次）。
-  tb.querySelectorAll('[data-pb="'+cssq(k)+'"]').forEach(e=>{ e.style.display = on?'none':''; });
-  tb.querySelectorAll('[data-pi="'+cssq(k)+'"]').forEach(e=>{ e.style.display = on?'':'none'; });
-  tb.querySelectorAll('[data-pv="'+cssq(k)+'"]').forEach(e=>{ e.style.display = on?'':'none'; });
-  tb.querySelectorAll('td[data-pc="'+cssq(k)+'"],th[data-pc="'+cssq(k)+'"]')
-    .forEach(e=>e.classList.toggle('pbc', !on));
-  const h1=tb.querySelector('th[data-ph1="'+cssq(k)+'"]');
-  // ★colspan **恆為 3**（含隱藏的兩欄）：隱藏欄寬度為 0，收合時視覺上仍只蓋住徽章那一格，
-  //   但「第一層攤平後與第二層逐欄對齊」這件事**結構上永遠成立**（攤平錯位是安靜的）。
-  if(h1) h1.setAttribute('colspan','3');
-  tb.querySelectorAll('.pbadge[data-bk="'+cssq(k)+'"]').forEach(e=>e.classList.toggle('on',on));
-}
+// ══ 後製工序欄群:恆【全展開】══════════════════════════════════════════════
+//   【依 BT-38 / C-861 移除徽章;§5-3「post 欄群預設收合成徽章」已被 8-4-4 連帶失效。固定每組三欄全展開、無折疊、無徽章、無展開/收合鈕】
+//   先前有「預設收合成徽章／點徽章展開／⊞ 展開全部」三件(I-UI §三之二),已全數移除:
+//   徽章節點 0、展開/收合鈕節點 0。每組仍【恰好三欄】(標時／理論人數／實際人數),欄數契約不變。
+function postOpen(z,k){ return true; }
+// 相容用空函式:十幾支既有測試在讀 post 欄前會呼叫 `expandAllPosts(zone,true)`(先展開再填)。post 現在恆全展開,
+// 沒有東西要展開 ⇒ 什麼都不做、回 0。它【不是】畫面上的鈕(展開/收合鈕節點數仍 = 0,見 8-4-4 驗收③)。
+function expandAllPosts(z, on){ return 0; }
 // ★I-UI §三之三：數值欄一律 72px（值域 0-100 的欄不拉寬），名稱欄彈性、機器名稱 140px。
 //   判準寫在這一份，**版面各處不重打**（D-42）。
 const NUM_COLS = ['layers_per_cut','qty_per_pair','cut_per_hour','interlock_cut','normal_time',
@@ -1563,25 +1510,15 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
   //     點徽章才展開該組的三欄。收合／展開只切 `display`，三欄一直在 DOM 裡 ——
   //     這樣使用者還沒存的輸入值**不會因為收合而消失**（重繪才會沖掉）。
   posts.forEach(p=>{
-    const on=postOpen(z,p.key);
     const sv=r[p.key+'_std'];
-    const has=(sv!==null&&sv!==undefined&&String(sv).trim()!=='');
-    const badge = has
-      ? '<span class="pbadge'+(on?' on':'')+'" data-bk="'+esc(p.key)+'" title="'+
-        esc(AtlasI18n.t('tip.badge'))+'"'+
-        ' onclick="togglePost(\''+esc(z)+'\',\''+esc(p.key)+'\')">'+postLabelHtml(p)+' '+
-        fmt(sv)+'</span>'
-      : '<span class="pnone" title="'+esc(AtlasI18n.t('tip.nopost'))+'"'+
-        ' onclick="togglePost(\''+esc(z)+'\',\''+esc(p.key)+'\')">·</span>';
-    // ★★每組**恰好三欄**（欄數契約不變）：第一欄在收合時放徽章、展開時放標時輸入格。
-    h+='<td class="num'+(on?'':' pbc')+'" data-pc="'+esc(p.key)+'">'
-         +'<span data-pb="'+esc(p.key)+'"'+(on?' style="display:none"':'')+'>'+badge+'</span>'
-         +'<span data-pi="'+esc(p.key)+'"'+(on?'':' style="display:none"')+'>'
+    // ★★每組**恰好三欄**（欄數契約不變）:標時輸入格／理論人數／實際人數,恆全展開(【依 BT-38 / C-861 移除徽章;§5-3「post 欄群預設收合成徽章」已被 8-4-4 連帶失效。固定每組三欄全展開、無折疊、無徽章、無展開/收合鈕】)。
+    h+='<td class="num" data-pc="'+esc(p.key)+'">'
+         +'<span data-pi="'+esc(p.key)+'">'
          +srcInput('ps-'+p.key, z, s, sv, postLabel(p))+'</span></td>'+
-       '<td class="mp-cell num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+'>'
+       '<td class="mp-cell num" data-pv="'+esc(p.key)+'">'
          +derInput('po-'+p.key, z, s, r[p.key+'_ops'],
           AtlasI18n.t('tip.post_theory',{p:postLabel(p)}))+'</td>'+
-       '<td class="num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+'>'
+       '<td class="num" data-pv="'+esc(p.key)+'">'
          +srcInput('pa-'+p.key, z, s, r[p.key+'_act'], AtlasI18n.t('ph.manual_judge'))+'</td>';
   });
   // ★★C-1251(Jim 2026-10-02【二】B / 10_SPEC 47-14):★序號格只放數字,
@@ -1777,20 +1714,13 @@ function zoneTable(z){
   //     ∴ 標籤儲存格不是「刪掉」而是**留空殼**，格數與 colspan 逐格照舊。
   if(posts.length){
     h+='<tr class="hdr1">'+
-       '<th class="frz frz-1">'+
-         '<span class="pbadge" data-expall="'+esc(z.zone)+'" style="padding:0 4px"'+
-         ' title="'+esc(AtlasI18n.t('btn.expandall'))+'"'+
-         ' onclick="expandAllPosts(\''+esc(z.zone)+'\')">⊞</span></th>'+
+       '<th class="frz frz-1"></th>'+          // 原放「⊞ 展開全部」鈕(【依 BT-38 / C-861 移除徽章;§5-3「post 欄群預設收合成徽章」已被 8-4-4 連帶失效。固定每組三欄全展開、無折疊、無徽章、無展開/收合鈕】)——留空殼,格數與 colspan 不變
        '<th class="frz frz-m"></th>'.repeat(leadN)+
        (nameCol? '<th class="frz frz-2"></th>' : '')+
        (mainN>0? '<th colspan="'+mainN+'"></th>':'');
     posts.forEach(p=>{
-      const on=postOpen(z.zone,p.key);
-      h+='<th data-ph1="'+esc(p.key)+'" colspan="'+POST_SUB.length+'"'+
-         ' title="'+esc(AtlasI18n.t('tip.badge'))+'">'+
-         '<span class="pbadge'+(on?' on':'')+'" data-bk="'+esc(p.key)+'"'+
-         ' onclick="togglePost(\''+esc(z.zone)+'\',\''+esc(p.key)+'\')">'+postLabelHtml(p)+
-         '</span></th>';
+      h+='<th data-ph1="'+esc(p.key)+'" colspan="'+POST_SUB.length+'">'+
+         '<span class="plabel" data-bk="'+esc(p.key)+'">'+postLabelHtml(p)+'</span></th>';
     });
     //h+='<th class="actcol"></th>';   // 2026-10-07 作廢:鈕回序號欄 ★C-1251:最右邊那一欄的第一層 —— ★留**空殼**(同檔標籤儲存格的形狀),★第一層攤平後的格數跟著 ＋1
     h+='</tr>';
@@ -1810,11 +1740,10 @@ function zoneTable(z){
   //   ★每組**恰好三欄**：第一欄的表頭永遠在（收合時它就是徽章欄的表頭），
   //     另外兩欄隨展開狀態顯示／隱藏。**欄數契約（thead tr.hdr2 th 的數目）因此不變。**
   posts.forEach(p=>{
-    const on=postOpen(z.zone,p.key);
-    h+='<th class="num'+(on?'':' pbc')+'" data-pc="'+esc(p.key)+'">'+
+    h+='<th class="num" data-pc="'+esc(p.key)+'">'+
        '<span style="font-weight:400;color:#889">'+esc(AtlasI18n.t('col.post_std'))+'</span></th>'+
        ['col.theory_operators','col.actual_operators'].map(k=>
-         '<th class="num" data-pv="'+esc(p.key)+'"'+(on?'':' style="display:none"')+
+         '<th class="num" data-pv="'+esc(p.key)+'"'+
          '><span style="font-weight:400;color:#889">'+esc(AtlasI18n.t(k))+'</span></th>').join('');
   });
   //h+='<th class="actcol"></th>';   // 2026-10-07 作廢:鈕回序號欄 ★C-1251:最右邊那一欄的第二層 —— ★留**空殼**(畫面不得有系統沒有的字)
@@ -2924,8 +2853,7 @@ function renderGrid(sheet){
   //   ★而過期的形狀是「S14 去問 datalist 有幾個選項、答案永遠對，畫面上卻不是它」。
   //   ★選項改由 `mtOptions()` / `ilOptions()` 直接進 `<select>`(★來源一個字沒換)。
   $('grid').outerHTML='<div id="grid">'+h+'</div>';
-  // 收合狀態在重繪後要還原（否則切頁籤回來全部彈開）
-  (sheet.zones||[]).forEach(z=>(z.post_fields||[]).forEach(p=>applyPostVis(z.zone,p.key)));
+  // (收合狀態還原已移除:post 欄群恆全展開,依 BT-38 / C-861)
   syncTopH();
   // ★★C-1280(`50-6`【六】):重繪之後【第 i 張】已經是另一張表 ⇒ 先清掉複本再量一次。
   resetFloatHead(); syncFloatHead();

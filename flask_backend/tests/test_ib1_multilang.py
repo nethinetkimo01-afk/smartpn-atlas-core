@@ -340,14 +340,16 @@ def main():
             setlang(pg, 'vi')
             bd = pg.evaluate("""()=>{
               const tr=document.querySelector('table.zt[data-zone="裁斷機"] tbody tr[data-seq="1"]');
-              return [...tr.querySelectorAll('.pbadge')].map(e=>e.textContent.trim());
+              // 【依 BT-38 / C-861(10_SPEC 8-4-4,取代 8-4-3):post 固定每組三欄全展開、無折疊;§5-3「預設收合成徽章」已連帶失效;徽章節點已自 ie_model_edit.html 移除】:徽章已移除,工序名改量組頭標籤 `.plabel`(同一個 postLabelHtml 產出,label_vi／降級規則不變)
+              return [...document.querySelectorAll('table.zt[data-zone="裁斷機"] th[data-ph1] .plabel')].map(e=>e.textContent.trim());
             }""")
             ck('V-6a ★★有 `label_vi` 的組 → 徽章顯示越文（In vạch）',
                any(b.startswith('In vạch') for b in bd), '實得 %s' % bd)
             ck('V-6b ★★★沒有 `label_vi` 的組 → 顯示中文 ＋（zh）標示，**不空白**',
                any(('强式片皮' in b and '(zh)' in b) for b in bd), '實得 %s' % bd)
-            ck('V-6c ★徽章仍帶標時數字（翻譯沒有把值弄掉）',
-               any('120' in b for b in bd) and any('60' in b for b in bd), '實得 %s' % bd)
+            # V-6c(徽章文字仍帶標時數字)【作廢】依 BT-38 / C-861(8-4-4):徽章節點已移除,組頭標籤只有工序名、不再帶標時;
+            #   標時數字在三欄的輸入格裡(值未因此改動,由 test_iui_layout L-3x/L-3e 與逐格對帳另行覆蓋)。
+            print('  [作廢] V-6c 徽章帶標時數字(依 BT-38 / C-861,徽章已移除)')
             shot(pg, 'vi_編輯頁_post徽章_含降級標示')
 
             # ══ V-7 機種名 machine_type.name_vi ═════════════════════════════

@@ -64,7 +64,9 @@ def near(a, b, tol=1e-5):
 # ★取樣來源修正 2026-10-12(中樞 20261012 條 2;依據 ⑨系統基本功能 第 7 條『全程完整精度,取整只在顯示層』+ C-944 畫面一律顯示到小數第一位):
 #   畫面值是顯示層取整,不能拿去和完整精度的期望值比 1e-5;這幾條改成『容許顯示精度內的取整誤差(≤ 0.05)』。期望值、程式、顯示一字未動。
 # ★【已改未驗】(中樞 20261012_0850 條 4):ZS/ZT/SEG 這幾條本輪沒有跑到。嘗試補夾具(為 裁斷機 建六個 post 組)後仍在
-#   `ps-post_marking` 逾時(post 預設收合,輸入格不在 DOM);且本檔 ROWS 的 D3/D4/D5 手填標時、YINGHUI post 都是 ⑪ 寫法,
+#   `ps-post_marking` 逾時。★2026-10-13 更新:徽章/收合已移除(BT-38/C-861),post 恆全展開,「輸入格不在 DOM」那個原因已不成立;
+#   現在逾時的真原因是本檔建出來的 GD-M1 沒有 裁斷機 的 post 組(model_post_op 空),所以 `ps-post_marking` 根本不存在;
+#   且本檔 ROWS 的 D3/D4/D5 手填標時、YINGHUI post 都是 ⑪ 寫法,
 #   資料頁籤已無對應輸入欄(見 規格缺_D3至D9…20261012)。補夾具補不起來,不得算成過。見 00_未完事項 A14。
 def near_disp(a, b):
     return near(a, b, tol=0.05 + 1e-9)
@@ -253,7 +255,11 @@ def main():
             pg.click('button[type=submit]'); pg.wait_for_timeout(1400)
             pg.goto(base + '/ie-list', wait_until='networkidle'); pg.wait_for_timeout(900)
             who = pg.locator('#who').inner_text()
-            ck('L-2 editor 登入成功且角色正確', 'data_entry' in who, who)
+            # 【依 C-1258 / 10_SPEC 第 49 部 49-2 更新期望值】頁首那一格只顯示顯示名,括號裡的角色程式字(data_entry)已拿掉(2026-10-03);
+            #   舊期望『data_entry in #who』早於 49-2,沒隨條文更新。登入成功改看顯示名在頁首;角色改由 /api/me 讀(角色本身沒變、只是不在頁首顯示)。
+            me = pg.evaluate("fetch('/api/me').then(r=>r.json())")
+            ck('L-2 editor 登入成功且角色正確(顯示名在頁首;角色由 /api/me 讀)',
+               '陳員工' in who and 'data_entry' not in who and (me.get('user') or {}).get('role') == 'data_entry', '%s／%s' % (who, (me.get('user') or {}).get('role')))
             ck('L-3 列表頁看得到被分派的 GD-M1', pg.locator('tr.mrow').count() > 0,
                '%d 列' % pg.locator('tr.mrow').count())
             shot(pg, 'editor_鞋型列表')

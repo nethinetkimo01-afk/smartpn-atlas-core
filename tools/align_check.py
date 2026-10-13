@@ -53,7 +53,9 @@ MEASURE = r"""
       let kind;
       const h0 = heads[0].textContent.trim();
       if (act && act >= body.length * 0.8) kind = 'act';
-      else if (/^(#|⊞|序號|序|STT|狀態|是否|操作|外包鞋面)$/.test(h0)) kind = 'act';   // 規格條 3:序號、狀態、是否類置中
+      // ★2026-10-13(BT-38/C-861 移除 post 徽章與「⊞ 展開全部」鈕):序號欄第一層表頭原本是 ⊞,現為空殼;
+      //   ⇒ 辨認「序號/狀態/是否類置中」不再只看第一格表頭,改看該欄任一層表頭(第二層本來就寫「序號」)。判準(這類欄必須置中)一字未動。
+      else if (heads.some(h => /^(#|⊞|序號|序|STT|狀態|是否|操作|外包鞋面)$/.test(h.textContent.trim()))) kind = 'act';   // 規格條 3:序號、狀態、是否類置中
       else if (nonph.length && nonph.every(v => NUM.test(v))) kind = 'num';
       else if (!nonph.length) kind = 'ph';
       else kind = 'txt';
@@ -68,14 +70,16 @@ MEASURE = r"""
       const decs = new Set();
       if (kind === 'num') body.forEach(td => { if (td.querySelector('input,select')) return;
         const t = td.textContent.trim(); if (NUM.test(t)) decs.add((t.split('.')[1] || '').replace('%', '').length); });
-      out.push({t: ti, col: +k, head: heads[0].textContent.trim().slice(0, 14), kind, hd: hset, bd: bset, same, wantOK,
+      out.push({t: ti, col: +k, head: heads[0].textContent.trim().slice(0, 14), hkey: heads.map(h => h.textContent.trim()).join('|'), kind, hd: hset, bd: bset, same, wantOK,
                 decs: Array.from(decs).sort(), n: body.length, vmid: heads.every(h => ['middle', 'center'].includes(getComputedStyle(h).verticalAlign) || h.rowSpan === 1)});
     });
   });
   // 空白欄跟同名表頭的有內容欄同向
+  // ★2026-10-13:『同名』改比整欄各層表頭(hkey)而非只比第一層——BT-38/C-861 移除「⊞」後,序號欄第一層成空白,
+  //   只比第一層會讓『材料』欄(第一層也空白)誤向序號欄借『置中』。比得更具體,判準本身(空白欄與同名表頭的有內容欄同向)未動。
   const byT = {};
   out.forEach(r => { (byT[r.t] = byT[r.t] || []).push(r); });
-  out.forEach(r => { if (r.kind === 'ph') { const peer = (byT[r.t] || []).find(q => q !== r && q.head === r.head && q.kind !== 'ph'); if (peer) { r.kind = peer.kind; r.wantOK = (r.bd.length === 1 && r.bd[0] === (peer.kind === 'num' ? 'right' : peer.kind === 'txt' ? 'left' : 'center')); } } });
+  out.forEach(r => { if (r.kind === 'ph') { const peer = (byT[r.t] || []).find(q => q !== r && q.hkey === r.hkey && q.kind !== 'ph'); if (peer) { r.kind = peer.kind; r.wantOK = (r.bd.length === 1 && r.bd[0] === (peer.kind === 'num' ? 'right' : peer.kind === 'txt' ? 'left' : 'center')); } } });
   return out;
 }
 """
