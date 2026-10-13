@@ -153,6 +153,33 @@ class ScheduleDrift(Exception):
 # ★讀法說明:本機(5140)的 PowerShell Get-ScheduledTask 實測會整個失敗(「參數錯誤」、回 0 筆),不能用;
 #   改讀 `schtasks /query /fo csv /nh /v`(欄位位置固定:1 名稱 2 下次執行 3 狀態 5 上次執行 11 排程狀態),以本機 ANSI 碼頁(mbcs)解碼。
 #   同一排程有多個觸發程序時會重複列出多行 ⇒ 以名稱去重取第一行。讀不到/欄位不對 ⇒ 回失敗(由呼叫端當場停),不當成沒有差異。
+_STATE_CANON = {'就緒': 'Ready', '已啟用': 'Enabled', '已停用': 'Disabled', '執行中': 'Running', '已排入佇列': 'Queued',
+                'ready': 'Ready', 'enabled': 'Enabled', 'disabled': 'Disabled', 'running': 'Running', 'queued': 'Queued'}
+
+
+def _canon_state(x):
+    """狀態字串正規化成英文(中英文介面讀出來是同一個意思)。
+    ★實測(第 1 輪,2026-10-13 f128ff5):演練第 16 步(cp950 主控台)之後 schtasks 輸出整個換成英文,
+      第一版逐字比對把 27 條排程全判成『狀態變了』(就緒/已啟用 → Ready/Enabled),其實沒人動。"""
+    return _STATE_CANON.get((x or '').strip().casefold(), _STATE_CANON.get((x or '').strip(), (x or '').strip()))
+
+
+def _canon_ts(x):
+    """時間字串正規化成 'YYYY-MM-DD HH:MM:SS'(認中文『下午 02:15:16』與英文『10/13/2026 2:15:16 PM』兩種);
+    認不得的(N/A、不適用、1999/11/30 之類)原樣保留,由 _parse_ts 回 None。"""
+    x = (x or '').strip()
+    e = _parse_ts(x)
+    if e is None:
+        m = re.match(r'(\d+)/(\d+)/(\d+),?\s+(\d+):(\d+):(\d+)\s*(AM|PM)', x, re.I)
+        if m:
+            mo, d, y, h, mi, se, ap = m.groups()
+            h = int(h) % 12 + (12 if ap.upper() == 'PM' else 0)
+            e = time.mktime((int(y), int(mo), int(d), h, int(mi), int(se), 0, 0, -1))
+    if e is None:
+        return '' if x.casefold() in ('n/a', '不適用', 'none', '') else x
+    return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(e))
+
+
 def sched_snapshot():
     """回 (ok, {key: {name,state,last,next}} 或 錯誤字串)。"""
     import csv
@@ -177,7 +204,7 @@ def sched_snapshot():
                     k = nm.casefold()
                     if k in out:
                         continue
-                    out[k] = {'name': nm.lstrip(chr(92)), 'path': '', 'state': '%s/%s' % (r[3], r[11]), 'last': r[5], 'next': r[2]}
+                    out[k] = {'name': nm.lstrip(chr(92)), 'path': '', 'state': '%s/%s' % (_canon_state(r[3]), _canon_state(r[11])), 'last': _canon_ts(r[5]), 'next': _canon_ts(r[2])}
                 if not out:
                     err = '讀到 0 筆(此機至少會有幾筆非 Microsoft 排程;0 筆視為讀取失敗)'
                 else:
@@ -190,6 +217,10 @@ def sched_snapshot():
 
 def _parse_ts(x):
     """'2026/10/13 下午 11:02:27' → epoch;不是時間(例如『N/A』『不適用』)→ None。"""
+    mi_ = re.match(r'\s*(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)$', x or '')
+    if mi_:
+        y_, mo_, d_, h_, n_, s_ = (int(v) for v in mi_.groups())
+        return time.mktime((y_, mo_, d_, h_, n_, s_, 0, 0, -1))
     m = re.match(r'\s*(\d+)/(\d+)/(\d+)\s+(\S+)\s+(\d+):(\d+):(\d+)', x or '')
     if not m:
         return None

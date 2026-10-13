@@ -123,6 +123,12 @@ def main():
     now_before = D._parse_ts('2026/10/13 下午 02:00:00')
     ck('六 到期後自然後移不算差異', D._sched_diff(pa, pb, now_after) == [], D._sched_diff(pa, pb, now_after))
     ck('六b 未到期卻被改到隔天 ⇒ 算差異', len(D._sched_diff(pa, pb, now_before)) == 1, D._sched_diff(pa, pb, now_before))
+    # 七 介面語言中英切換(第 1 輪實例:就緒/已啟用 → Ready/Enabled 被誤判 27 條)不算差異
+    zh = {'x': {'name': 'FOO', 'state': D._canon_state('就緒') + '/' + D._canon_state('已啟用'), 'last': D._canon_ts('2026/10/13 下午 02:15:16'), 'next': D._canon_ts('不適用')}}
+    en = {'x': {'name': 'FOO', 'state': D._canon_state('Ready') + '/' + D._canon_state('Enabled'), 'last': D._canon_ts('10/13/2026 2:15:16 PM'), 'next': D._canon_ts('N/A')}}
+    ck('七 中英文介面讀出同一排程 ⇒ 正規化後相同、無差異', zh == en and D._sched_diff(zh, en, time.time()) == [], (zh, en))
+    zh2 = {'x': dict(zh['x'], state=D._canon_state('已停用') + '/' + D._canon_state('已停用'))}
+    ck('七b 但真的停用(中文)對英文啟用 ⇒ 仍抓到', len(D._sched_diff(en, zh2, time.time())) == 1, D._sched_diff(en, zh2, time.time()))
     # 紅向
     rr = run(red=True)
     ck('紅向:_sched_diff 換成永遠回空 ⇒ 一翻紅(沒丟)', rr['dis'] is None, rr['dis'])
