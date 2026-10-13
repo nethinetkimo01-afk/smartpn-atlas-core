@@ -198,6 +198,14 @@ def _parse_ts(x):
     return time.mktime((int(y), int(mo), int(d), h, int(mi), int(se), 0, 0, -1))
 
 
+def _due_passed(prev_next, now):
+    """上次快照時它的『下次執行』已經到期(≤ 這次快照時刻)⇒ 它是照排程自己跑了、下次執行時間自然往後移,不是被人改。
+    ★實測(第 1 輪,2026-10-13 14:15):Windows 的 User_Feed_Synchronization 剛好在建包那一步到期,下次執行 14:15→隔天 14:15,
+      第一版規則把它誤判成差異而當場停——證據是那一步本程式沒建/刪/停任何排程。真被人改的情況(下次執行時間在未來卻被動)仍會抓。"""
+    ta = _parse_ts(prev_next)
+    return ta is not None and now is not None and ta <= now
+
+
 def _next_changed(a, b):
     """下次執行時間「真的被改了」才算:有→無、無→有、或位移 ≥ 10 分鐘。
     ★實測(2026-10-13,test_drill_snapshot 的真排程器那輪)有些排程(如 Google 的 RunPlatformExperienceHelper_Daily)
@@ -210,7 +218,7 @@ def _next_changed(a, b):
     return abs(tb - ta) >= 600
 
 
-def _sched_diff(prev, cur):
+def _sched_diff(prev, cur, now=None):
     """白名單外的差異清單 [(名稱, 說明)]。"""
     out = []
     for k in sorted(set(prev) | set(cur)):
@@ -225,7 +233,7 @@ def _sched_diff(prev, cur):
         else:
             if a['state'] != b['state']:
                 out.append((nm, '狀態 %s → %s' % (a['state'], b['state'])))
-            if a['next'] != b['next'] and a['last'] == b['last'] and _next_changed(a['next'], b['next']):
+            if a['next'] != b['next'] and a['last'] == b['last'] and _next_changed(a['next'], b['next']) and not _due_passed(a['next'], now):
                 out.append((nm, '下次執行時間 %s → %s(上次執行時間沒變 ⇒ 不是它自己跑過)' % (a['next'] or '(無)', b['next'] or '(無)')))
     return out
 
@@ -264,7 +272,7 @@ def step_snapshot(label):
         _SNAP['stopped'] = (n, label, '快照讀取失敗:%s' % cur)
         raise ScheduleDrift('第 %d 步「%s」之後:排程快照讀取失敗(%s)——快照讀不到不能當成沒有差異' % (n, label, cur))
     if _SNAP['prev'] is not None:
-        diff = _sched_diff(_SNAP['prev'], cur)
+        diff = _sched_diff(_SNAP['prev'], cur, now)
         if diff:
             _SNAP['stopped'] = (n, label, diff)
             raise ScheduleDrift('第 %d 步「%s」期間,白名單外的排程變了:%s;本程式在這一步期間的建/刪/停排程紀錄:%s'

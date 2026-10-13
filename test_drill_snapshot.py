@@ -56,7 +56,7 @@ def make_fake():
 def run(red=False):
     orig = D._sched_diff
     if red:
-        D._sched_diff = lambda a, b: []
+        D._sched_diff = lambda a, b, now=None: []
     try:
         res = {}
         make_fake()
@@ -116,6 +116,13 @@ def main():
     # 五 落檔
     files = sorted(os.listdir(os.path.join(OUT, '排程快照_20261013_T')))
     ck('五 每一步都有落檔,檔名帶輪次與步序', len(files) >= 6 and all(f.startswith('第T輪_步') for f in files), files[:5])
+    # 六 到期自己跑(下次執行時間在過去 ⇒ 自然後移)不算;下次執行在未來卻被動(≥10 分鐘)才算
+    pa = {'x': {'name': 'FOO', 'state': 'a', 'last': 'L', 'next': '2026/10/13 下午 02:15:16'}}
+    pb = {'x': {'name': 'FOO', 'state': 'a', 'last': 'L', 'next': '2026/10/14 下午 02:15:16'}}
+    now_after = D._parse_ts('2026/10/13 下午 02:16:00')
+    now_before = D._parse_ts('2026/10/13 下午 02:00:00')
+    ck('六 到期後自然後移不算差異', D._sched_diff(pa, pb, now_after) == [], D._sched_diff(pa, pb, now_after))
+    ck('六b 未到期卻被改到隔天 ⇒ 算差異', len(D._sched_diff(pa, pb, now_before)) == 1, D._sched_diff(pa, pb, now_before))
     # 紅向
     rr = run(red=True)
     ck('紅向:_sched_diff 換成永遠回空 ⇒ 一翻紅(沒丟)', rr['dis'] is None, rr['dis'])
