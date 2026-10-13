@@ -143,7 +143,7 @@ def emit(m=''):
 SNAP_ROUND = os.environ.get('ATLAS_DRILL_ROUND') or time.strftime('%Y%m%d_%H%M%S')
 SNAP_DIR = os.path.join(os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物',
                         '排程快照_20261013_%s' % SNAP_ROUND)
-_SNAP = {'n': 0, 'prev': None, 'prev_ts': None, 'stopped': None, 'final': False}
+_SNAP = {'n': 0, 'prev': None, 'prev_ts': None, 'stopped': None, 'final': False, 'base_n': None}
 
 
 class ScheduleDrift(Exception):
@@ -180,18 +180,25 @@ def _canon_ts(x):
     return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(e))
 
 
-def sched_snapshot():
-    """回 (ok, {key: {name,state,last,next}} 或 錯誤字串)。"""
+def sched_snapshot(base_n=None):
+    """回 (ok, {key: {name,state,last,next}} 或 失敗說明字串)。★C-1461 第二節:讀取可信度門檻,四條全過才算『有效快照』:
+       1 schtasks /query 離開碼 0   2 解析筆數 ≥ 進場前基準筆數 base_n(沒有基準=第一次=只要求 ≥1)
+       3 語系正規化(_canon_state/_canon_ts)   4 下次執行時間只在前次值未到期才比(在 _sched_diff)
+    任一不成立 ⇒ 重讀,最多 3 次、每次間隔 5 秒;三次都不成立 ⇒ 回失敗說明(rc、筆數、原始輸出前幾行)。
+    ★讀取失敗【不是】排程差異、【不是】排程被刪、也【不是】沒有差異——呼叫端必須當場停並照實報。"""
     import csv
     import io as _io
-    err = ''
-    for _try in (1, 2):
+    why = []
+    drops = []        # 每次『rc=0 但筆數低於基準』時,缺少的名稱集合
+    last_out = None
+    for attempt in (1, 2, 3):
+        rc, n, head, out, missing = None, 0, '', None, []
         try:
             p = subprocess.run(['schtasks', '/query', '/fo', 'csv', '/nh', '/v'], capture_output=True, timeout=120)
+            rc = p.returncode
             txt = (p.stdout or b'').decode('mbcs', 'replace')
-            if p.returncode != 0:
-                err = 'rc=%s %s' % (p.returncode, (p.stderr or b'').decode('mbcs', 'replace').strip()[:200])
-            else:
+            head = ' ⏎ '.join(((txt or (p.stderr or b'').decode('mbcs', 'replace')).strip().splitlines() or [''])[:3])[:300]
+            if rc == 0:
                 out = {}
                 for r in csv.reader(_io.StringIO(txt)):
                     if len(r) < 12:
@@ -202,17 +209,30 @@ def sched_snapshot():
                     if nm.casefold().startswith(chr(92) + 'microsoft' + chr(92)):
                         continue
                     k = nm.casefold()
-                    if k in out:
-                        continue
-                    out[k] = {'name': nm.lstrip(chr(92)), 'path': '', 'state': '%s/%s' % (_canon_state(r[3]), _canon_state(r[11])), 'last': _canon_ts(r[5]), 'next': _canon_ts(r[2])}
-                if not out:
-                    err = '讀到 0 筆(此機至少會有幾筆非 Microsoft 排程;0 筆視為讀取失敗)'
-                else:
-                    return True, out
+                    if k not in out:
+                        out[k] = {'name': nm.lstrip(chr(92)), 'path': '', 'state': '%s/%s' % (_canon_state(r[3]), _canon_state(r[11])),
+                                  'last': _canon_ts(r[5]), 'next': _canon_ts(r[2])}
+                n = len(out)
         except Exception as e:
-            err = '例外:%s' % e
-        time.sleep(1.5)
-    return False, err
+            why.append('第%d次 例外:%s' % (attempt, e))
+            out = None
+        if rc == 0 and out is not None and n >= max(1, base_n or 0):
+            return True, out
+        if rc == 0 and out is not None and n >= 1 and base_n:
+            missing = sorted(v['name'] for k, v in (_SNAP['prev'] or {}).items() if k not in out)
+            drops.append(tuple(missing))
+            last_out = out
+        why.append('第%d次 rc=%s 筆數=%s 基準=%s%s 原始前幾行=「%s」' % (
+            attempt, rc, n, base_n, ('；比上一步少了 %s(★這只是資料,不得據此說排程被刪——三次重讀仍低於基準,視為讀取不可信)' % missing) if missing else '', head))
+        if attempt < 3:
+            time.sleep(5)
+    # ★對 C-1461 第二節條 2 的實作判讀(照實寫進回報):筆數低於基準一律先重讀 3 次;3 次都是 rc=0、少的名稱【逐次完全相同】
+    #   且少的不超過基準的四分之一(至少容許 2 個)⇒ 這是『讀得穩的真實變動』,放行給 _sched_diff 去報『消失』;
+    #   否則(次次不同、或少很多、或 rc≠0)⇒ 讀取失敗。若條 2 逐字做『低於基準就不算有效』,
+    #   那任何一個白名單外排程被刪都會被當成讀取失敗,第四項的甲(確實被刪)就永遠判不出來。
+    if len(drops) == 3 and len(set(drops)) == 1 and drops[0] and len(drops[0]) <= max(2, (base_n or 0) // 4):
+        return True, last_out
+    return False, ' ／ '.join(why)
 
 
 def _parse_ts(x):
@@ -284,7 +304,9 @@ def step_snapshot(label):
         return
     _SNAP['n'] += 1
     n = _SNAP['n']
-    ok, cur = sched_snapshot()
+    ok, cur = sched_snapshot(_SNAP.get('base_n'))
+    if ok and _SNAP.get('base_n') is None:
+        _SNAP['base_n'] = len(cur)       # 進場前那一次的筆數 = 基準
     now = time.time()
     mutations = []
     if _SNAP['prev_ts'] is not None:
@@ -431,11 +453,15 @@ def user_env_set(name, value):
 
 
 def task_state(name):
-    """排程工作狀態（不存在回 'ABSENT'）。"""
-    p = run(['powershell', '-NoProfile', '-Command',
-             "$t=Get-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue; "
-             "if ($null -eq $t) { 'ABSENT' } else { $t.State.ToString() }" % name], timeout=60)
-    return (p.stdout or '').strip() or 'ABSENT'
+    """排程狀態:Ready/Disabled/Running…;確定不存在才回 'ABSENT'。
+    ★C-1461:舊版用 PowerShell Get-ScheduledTask + -ErrorAction SilentlyContinue,【查詢失敗也回 ABSENT】——
+      本機該 cmdlet 會間歇回「參數錯誤」、0 筆,於是 SMARTPN_* 進場前/收尾後在 Disabled↔ABSENT 兩個方向亂跳(A-4b 兩紅的根因)。
+      現改讀 schtasks(走 sched_snapshot 的可信度門檻);讀取不可信 ⇒ 回 'READ_FAIL(…)',絕不回 ABSENT。"""
+    ok, cur = sched_snapshot(_SNAP.get('base_n'))
+    if not ok:
+        return 'READ_FAIL(%s)' % str(cur)[:200]
+    v = cur.get(name.casefold()) or cur.get((chr(92) + name).casefold())
+    return v['state'].split('/')[0] if v else 'ABSENT'
 
 
 # ★演練用的「隔離身分」＝**必須活過服務重啟**的那組變數（見 pin_drill_env 的說明）。
@@ -1262,7 +1288,7 @@ def main():
         #   進場前 ABSENT、收尾 Disabled,是外部在演練中途動了它,與包無關)。進場前先記下這兩個排程的狀態並要求【讀得到】(不是讀不到就當沒有);
         #   收尾 A-4b 逐一比對。要重跑演練的人:演練開始到結束之間,不要開/關/建/刪 SMARTPN_* 排程,也不要讓自動接手機制在這段時間動它們。
         check('前提⑧：演練期間不得動機器排程——進場前 SMARTPN_QUEUE_RESUME / SMARTPN_AUTO_RUN 狀態已記錄且讀得到(收尾 A-4b 逐一比對)',
-              all(v not in (None, '', 'UNKNOWN') for v in _pre_jim_tasks.values()), str(_pre_jim_tasks))
+              all(v not in (None, '', 'UNKNOWN') and not str(v).startswith('READ_FAIL') for v in _pre_jim_tasks.values()), str(_pre_jim_tasks))
         sched_ok, sched_detail = scheduler_can_dispatch_it()
         check('前提⑦：機械探針——本機的工作排程器**派不派得動 /it 排程**（決定本場口徑）',
               True, ('派得動 → 四劇本走真排程' if sched_ok

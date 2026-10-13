@@ -106,7 +106,7 @@ def main():
     # 四 快照讀取失敗
     reset()
     good = D.sched_snapshot
-    D.sched_snapshot = lambda: (False, '模擬讀取失敗')
+    D.sched_snapshot = lambda *a, **k: (False, '模擬讀取失敗')
     try:
         d = drift('步四:快照壞掉')
     finally:
@@ -129,6 +129,63 @@ def main():
     ck('七 中英文介面讀出同一排程 ⇒ 正規化後相同、無差異', zh == en and D._sched_diff(zh, en, time.time()) == [], (zh, en))
     zh2 = {'x': dict(zh['x'], state=D._canon_state('已停用') + '/' + D._canon_state('已停用'))}
     ck('七b 但真的停用(中文)對英文啟用 ⇒ 仍抓到', len(D._sched_diff(en, zh2, time.time())) == 1, D._sched_diff(en, zh2, time.time()))
+    # 八~十 C-1461 第二節:讀取可信度門檻(離開碼/筆數下限/重讀三次才算失敗/讀不到不得回 ABSENT)
+    import types
+    real_run, real_sleep = D.subprocess.run, D.time.sleep
+    slept = []
+    D.time.sleep = lambda x: slept.append(x)
+    calls = {'n': 0}
+    good_ok, good_cur = D.sched_snapshot()
+    base = len(good_cur)
+    D._SNAP['prev'] = good_cur      # 缺少名稱是跟『上一步快照』比出來的
+
+    def fake(rc_seq, drop=False):
+        def _r(cmd, *a, **k):
+            if cmd and cmd[0] == 'schtasks':
+                i = calls['n']; calls['n'] += 1
+                rc = rc_seq[min(i, len(rc_seq) - 1)]
+                if rc != 0:
+                    return types.SimpleNamespace(returncode=rc, stdout=b'', stderr=b'ERROR boom')
+                p = real_run(cmd, *a, **k)
+                if drop is not False:
+                    lines = p.stdout.decode('mbcs', 'replace').splitlines()
+                    seen, keep = [], []
+                    for l in lines:
+                        nm = l.split('","')[1] if '","' in l else ''
+                        if nm not in seen:
+                            seen.append(nm)
+                        keep.append((nm, l))
+                    names = [x for x in seen if not x.casefold().startswith(chr(92) + 'microsoft')]
+                    if drop is None:      # 讀得不穩:每次少的不一樣
+                        k = calls['n'] % len(names)
+                        gone = {names[k]}
+                    else:
+                        gone = set(names[-drop:])
+                    return types.SimpleNamespace(returncode=0, stdout=chr(10).join(l for nm, l in keep if nm not in gone).encode('mbcs', 'replace'), stderr=b'')
+                return p
+            return real_run(cmd, *a, **k)
+        return _r
+    try:
+        calls['n'] = 0; D.subprocess.run = fake([3221225794])
+        ok8, info8 = D.sched_snapshot(base)
+        ck('八 離開碼非 0 ⇒ 重讀 3 次(間隔 5 秒)才算讀取失敗,訊息有 rc', (not ok8) and calls['n'] == 3 and slept == [5, 5] and '3221225794' in info8, (ok8, calls, slept, info8[:200]))
+        calls['n'] = 0; slept.clear(); D.subprocess.run = fake([3221225794, 0])
+        ok8b, _ = D.sched_snapshot(base)
+        ck('八b 第 1 次失敗第 2 次讀到 ⇒ 算有效(重讀救得回來)', ok8b and calls['n'] == 2, (ok8b, calls))
+        calls['n'] = 0; slept.clear(); D.subprocess.run = fake([0], drop=None)
+        ok9, info9 = D.sched_snapshot(base)
+        ck('九 筆數低於基準且三次少的不一樣(讀得不穩)⇒ 讀取失敗(不是排程被刪、不是沒差異)', (not ok9) and calls['n'] == 3 and '基準=%d' % base in info9 and '不得據此說排程被刪' in info9, (ok9, calls, info9[:300]))
+        calls['n'] = 0; slept.clear(); D.subprocess.run = fake([0], drop=1)
+        ok9b, _ = D.sched_snapshot(base)
+        ck('九b 少 1 個且三次完全一樣 ⇒ 讀得穩的真實變動,放行(不然白名單外被刪永遠判不出甲)', ok9b and calls['n'] == 3, (ok9b, calls))
+        calls['n'] = 0; slept.clear(); D.subprocess.run = fake([0], drop=12)
+        ok9c, _ = D.sched_snapshot(base)
+        ck('九c 少一大半(超過基準四分之一)三次一樣也 ⇒ 讀取失敗', not ok9c, ok9c)
+        calls['n'] = 0; slept.clear(); D.subprocess.run = fake([3221225794])
+        st = D.task_state('SMARTPN_AUTO_RUN')
+        ck('十 讀不到 ⇒ task_state 回 READ_FAIL,絕不回 ABSENT(A-4b 兩紅的根因:舊版查詢失敗也回 ABSENT)', st.startswith('READ_FAIL') and st != 'ABSENT', st)
+    finally:
+        D.subprocess.run, D.time.sleep = real_run, real_sleep
     # 紅向
     rr = run(red=True)
     ck('紅向:_sched_diff 換成永遠回空 ⇒ 一翻紅(沒丟)', rr['dis'] is None, rr['dis'])
