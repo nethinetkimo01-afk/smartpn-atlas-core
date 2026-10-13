@@ -193,7 +193,10 @@ def nightly_run(root, db_path, branch, port, health_url, stamp, selfcheck_path, 
             % (sguard_ok, healthy))
         pre = fu.fingerprint(db_path)
         had_wd = fu.stop_watchdog()
-        fu.stop_service(port, timeout=30)
+        if not fu.stop_service(port, timeout=30):            # 工單 20261013 第二項:停不乾淨就不往下(還沒動任何東西)
+            if had_wd:
+                fu.start_watchdog()
+            return finish(1, 'failed', False, '自癒前停服務沒有確認成功(port %d 仍有人聽):一根手指都沒動' % port)
         healed = []
         if not sguard_ok:
             try:
@@ -211,7 +214,8 @@ def nightly_run(root, db_path, branch, port, health_url, stamp, selfcheck_path, 
             mok, mdetail = ur.run_migrate(db_path)
             sguard2, problems2 = ur.check_schema_guard(db_path)
             if not (mok and sguard2):
-                fu.stop_service(port, timeout=30)
+                if not fu.stop_service(port, timeout=30):
+                    log('⚠ 還原前停服務沒有確認成功(port %d 仍有人聽)——仍繼續還原,請人工確認' % port)
                 ur.restore_db(bpath, db_path)
                 sok, sdetail = fu.start_service(port, db_path, health_url, timeout=60)
                 if had_wd:
@@ -248,7 +252,10 @@ def nightly_run(root, db_path, branch, port, health_url, stamp, selfcheck_path, 
     log('可更新至核可版 %s → 進安全鏈。更新前指紋：%s'
         % (entry['approved_commit'], _fp(pre)))
     had_wd = fu.stop_watchdog()
-    fu.stop_service(port, timeout=30)
+    if not fu.stop_service(port, timeout=30):               # 工單 20261013 第二項:停不乾淨就不換碼(還沒動程式碼/DB)
+        if had_wd:
+            fu.start_watchdog()
+        return finish(1, 'failed', False, '停服務沒有確認成功(port %d 仍有人聽):未動程式碼/DB,放棄這次更新' % port)
 
     hang_marker = selfcheck_path + '.hang'
     if drill and sim and sim.startswith('hang:'):
@@ -309,7 +316,8 @@ def nightly_run(root, db_path, branch, port, health_url, stamp, selfcheck_path, 
     sok, sdetail = fu.start_service(port, db_path, health_url, timeout=60)
     if not sok:
         log('新版起不來/健康頁不過 → 回滾程式碼+DB，起回舊版')
-        fu.stop_service(port, timeout=30)
+        if not fu.stop_service(port, timeout=30):
+            log('⚠ 回滾前停服務沒有確認成功(port %d 仍有人聽)——仍繼續回滾,請人工確認' % port)
         ur._rollback(root, db_path, r['prev_commit'], r['backup_path'])
         rok, rdetail = fu.start_service(port, db_path, health_url, timeout=60)
         if had_wd:

@@ -1050,6 +1050,11 @@ def main():
               pre['ie_process_rows'] == ffp['ie_process_rows']
               and pre['actual_headers'] == ffp['actual_headers'], dep.fp_str(pre))
         check('前提⑥：進場前 port %d 沒人聽' % SIM_PORT, not dep.port_alive(SIM_PORT))
+        # ★工單 20261013 第二項:演練期間【不得有人動機器上的排程】(實得:2026-10-13 輪 3 紅在 A-4b——SMARTPN_AUTO_RUN/QUEUE_RESUME
+        #   進場前 ABSENT、收尾 Disabled,是外部在演練中途動了它,與包無關)。進場前先記下這兩個排程的狀態並要求【讀得到】(不是讀不到就當沒有);
+        #   收尾 A-4b 逐一比對。要重跑演練的人:演練開始到結束之間,不要開/關/建/刪 SMARTPN_* 排程,也不要讓自動接手機制在這段時間動它們。
+        check('前提⑧：演練期間不得動機器排程——進場前 SMARTPN_QUEUE_RESUME / SMARTPN_AUTO_RUN 狀態已記錄且讀得到(收尾 A-4b 逐一比對)',
+              all(v not in (None, '', 'UNKNOWN') for v in _pre_jim_tasks.values()), str(_pre_jim_tasks))
         sched_ok, sched_detail = scheduler_can_dispatch_it()
         check('前提⑦：機械探針——本機的工作排程器**派不派得動 /it 排程**（決定本場口徑）',
               True, ('派得動 → 四劇本走真排程' if sched_ok

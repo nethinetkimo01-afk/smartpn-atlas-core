@@ -210,19 +210,54 @@ def pids_on_port(port):
     return sorted(pids)
 
 
-def stop_service(port, timeout=30):
-    pids = pids_on_port(port)
-    for pid in pids:
+def _kill_pid(pid):
+    """殺一個 pid(/T)。回傳看 taskkill 離開碼——存取被拒不算殺了。"""
+    try:
+        p = run(['taskkill', '/PID', str(pid), '/F', '/T'], timeout=30)
+        return p.returncode == 0
+    except Exception:
+        return False
+
+
+def stop_service(port, timeout=30, stable=3, find_pids=None, kill=None, alive=None, sleep=None, say=None):
+    """★確定性停服務(工單 20261013 第二項;不靠時間假設,不是「殺一次、睡一下就當停了」):
+    反覆做【重新查誰在聽 → 全部殺 → 查埠】,直到【連續 `stable` 次輪詢(每次約 1 秒)都沒人在聽、也連不上】才回 True;
+    `timeout` 內做不到 ⇒ 回 False 並把仍在聽的 PID 寫進紀錄——★呼叫端必須處理 False,不得假設已停。
+    為什麼每一輪都重新查、重新殺:實測(2026-10-13 演練輪 1)停服務複驗時 port 仍有人聽(新冒出來的 PID),
+    原本只在一開始查一次 PID、殺一次——輪詢期間才起來的行程(看門狗/前一個劇本還原時非同步起的服務)沒人再管。
+    `find_pids/kill/alive/sleep/say` 供單元測試注入;正式呼叫不傳。"""
+    find_pids = find_pids or pids_on_port
+    alive = alive or port_alive
+    sleep = sleep or time.sleep
+    say = say or (lambda m: None)
+
+    def _kill(pid):
         try:
-            run(['taskkill', '/PID', str(pid), '/F', '/T'], timeout=30)
-        except Exception:
-            pass
+            return (kill or _kill_pid)(pid)
+        except Exception as e:           # 殺不掉不是致命:下一輪重查重殺;逾時才算失敗
+            say('殺不掉 pid=%s:%s' % (pid, e))
+            return False
     deadline = time.time() + timeout
-    while time.time() < deadline:
-        if not port_alive(port):
+    clear = 0
+    last = []
+    while True:
+        pids = find_pids(port)
+        if pids:
+            clear = 0
+            last = pids
+            for pid in pids:
+                say('停服務(pid=%s,port %d)' % (pid, port))
+                _kill(pid)
+        elif alive(port):                # 埠連得上、卻查不到是誰(權限或剛好在變):不算停了
+            clear = 0
+        else:
+            clear += 1
+        if clear >= stable:
             return True
-        time.sleep(1)
-    return not port_alive(port)
+        if time.time() >= deadline:
+            say('port %d 在 %d 秒內沒有連續 %d 次確認無人在聽;最後看到的 PID=%s' % (port, timeout, stable, last or '(查不到)'))
+            return False
+        sleep(1)
 
 
 def fingerprint(db_path):
@@ -1063,10 +1098,10 @@ class Deploy:
         if self.sim == 'stop':
             return self.fail('stop', '③ 停服務', '（演練）強制停服務失敗')
         pids = pids_on_port(self.port)
-        stop_service(self.port, timeout=30)
+        stopped = stop_service(self.port, timeout=30)       # 確定性等待:連續確認無人聽才回 True;逾時回 False(不假設已停)
         alive = port_alive(self.port)
         still = pids_on_port(self.port)
-        if alive or still:
+        if (not stopped) or alive or still:
             return self.fail('stop', '③ 停服務（複驗 port 無監聽）',
                              'port %d 仍在監聽（PID %s）' % (self.port, still or '未知'))
         return self.step('③ 停服務（複驗 port 無監聽）', True,
@@ -1197,7 +1232,8 @@ class Deploy:
         _emit('  ' + '=' * 62)
         _emit('  自動回復安全態中（原因：%s）' % reason)
         _emit('  ' + '=' * 62)
-        stop_service(self.port, timeout=30)
+        _st = stop_service(self.port, timeout=30)
+        self.step('還原-0 停服務(複驗 port 連續無人聽)', _st, 'port %d %s' % (self.port, '已無人在聽' if _st else '仍有人在聽:%s' % (pids_on_port(self.port) or '未知')))
 
         a = self.r['anchor']
         if self.r['anchor_branch']:
