@@ -638,10 +638,90 @@ def run(a):
     db_only = [c for c in dbcols['model_ie_process'] + dbcols['model_ie_row_actual'] if c not in shown_keys and c not in META and not c.startswith('post_')]
     R['screen_vs_db'] = scr_db
     R['db_only'] = sorted(set(db_only))
+    R['stale'] = stale_text_notes(a.xlsx)          # 工單 20261013 第六項:xlsx 過期文字(以修正單為準),★不計入差異
     R['db_post_cols'] = [c for c in dbcols['model_ie_process'] if c.startswith('post_')]
     if dbcopy and os.path.exists(dbcopy):
         shutil.rmtree(os.path.dirname(dbcopy), ignore_errors=True)       # 清掉 DB 複本與臨時服務記錄
     return R
+
+
+# ───────────────────────── 五之二、xlsx 過期文字(以修正單為準)───────────────────────
+STALE_SRC = '規格書修正單_20261013_xlsx過期文字以修正單為準.md'
+
+
+def stale_text_notes(xlsx):
+    """★工單 20261013 第六項 6-1/6-2/6-3:`IE_spec_Jim.xlsx` 有兩處文字過期,★不改 xlsx、以修正單為準,★不得報成系統不符。
+    本函式把兩處的【xlsx 原樣證據】與【現行系統怎麼做】都現場量出來(不是抄文字),供第六節印出;不計入 ①~⑤ 差異、不影響 exit code。
+    量不到的標「量不到」,不假裝。"""
+    import openpyxl
+    out = []
+    # ── 6-1 水蜘蛛(其它直工/品包)只計入實際人數合計 ──
+    ev = []
+    try:
+        wb = openpyxl.load_workbook(xlsx, data_only=False)
+        for sh in ('裁斷', '針車', '成型', 'STF'):
+            ws = wb[sh]
+            hdr_row = next((r for r in range(1, 12) if str(ws.cell(r, 1).value or '').strip() == '本頁合計'), None)
+            if not hdr_row:
+                ev.append('%s:找不到「本頁合計」列' % sh)
+                continue
+            f = {k: str(ws.cell(hdr_row + 1, c).value or '') for k, c in (('標時合計', 2), ('理論人數合計', 3), ('實際人數合計', 4))}
+            tag = re.search(r'\+(C\d+)\s*$', f['實際人數合計'])
+            ev.append('%s!第 %d 列:標時合計%s含「其它直工合計」格;理論人數合計%s含;實際人數合計%s含(%s);表頭字:理論人數合計=「%s」' % (
+                sh, hdr_row + 1, '不' if not re.search(r'\+C\d+\s*$', f['標時合計']) else '', '不' if not re.search(r'\+C\d+\s*$', f['理論人數合計']) else '',
+                '' if tag else '不', tag.group(1) if tag else '—', str(ws.cell(hdr_row, 3).value or '')))
+    except Exception as e:
+        ev.append('讀 xlsx 失敗:%s' % e)
+    sysfact = '量不到'
+    try:
+        code = (
+            "import os,sys,tempfile,sqlite3\n"
+            "sys.path.insert(0,r'%s')\nP=os.path.join(tempfile.mkdtemp(),'a.db');os.environ['ATLAS_DB']=P;os.environ['SKIP_SCHEMA_GUARD']='1'\n"
+            "import database as db,migrate\ndb.DB_PATH=P;db.init_db();c=sqlite3.connect(P);migrate.apply_all(c);c.commit();c.close()\n"
+            "db.create_user('m','m','manager','pw12345678')\nM=db.create_model('Z','z','m')['model_id'];db.add_art_to_model(M,'ZA',60,'m')\n"
+            "r=db.upsert_model_ie_row(M,120,'stitching','針車主流',1,part_name='A',normal_time=30,allowance_pct=10,actual_operators=2,user='x');sid=r['stage_id']\n"
+            "a=db.get_model_ie_sheet(M,120,'stitching',stage_id=sid)\n"
+            "db.upsert_model_ie_row(M,120,'stitching','其它直工',1,part_name='水蜘蛛',actual_operators=3,user='x',stage_id=sid)\n"
+            "b=db.get_model_ie_sheet(M,120,'stitching',stage_id=sid)\n"
+            "print('%%s|%%s|%%s|%%s|%%s|%%s'%%(a['seg_ie_sec'],b['seg_ie_sec'],a['seg_theory'],b['seg_theory'],a['seg_actual'],b['seg_actual']))\n") % os.path.join(ROOT, 'flask_backend')
+        pr = subprocess.run([sys.executable, '-I', '-c', code], capture_output=True, encoding='utf-8', errors='replace', timeout=120)
+        ie0, ie1, th0, th1, ac0, ac1 = (pr.stdout.strip().splitlines()[-1]).split('|')
+        sysfact = '加一道水蜘蛛(其它直工,實際人數 3)前後:標時合計 %s→%s、理論人數合計 %s→%s、實際人數合計 %s→%s ⇒ %s' % (
+            ie0, ie1, th0, th1, ac0, ac1, '只動實際人數,與修正單一致' if (ie0 == ie1 and th0 == th1 and float(ac1) > float(ac0)) else '★與修正單不一致')
+    except Exception as e:
+        sysfact = '量不到(%s)' % str(e)[:80]
+    out.append({'id': '6-1', 'what': '水蜘蛛(其它直工、品包)是否計入【理論人數合計】',
+                'xlsx': ev, 'xlsx_stale': 'xlsx 各資料頁籤第 5 列表頭「理論人數合計(含入水蜘蛛列)」(字面說含入)與同頁第 6 列公式(沒有 +其它直工合計格)互相矛盾;以公式為準',
+                'rule': '水蜘蛛只計入實際人數合計;不計入理論人數合計、不計入標時合計(「其它直工」只有 序號/流程/實際人數 三欄,結構上也無理論人數可加)',
+                'system': sysfact})
+    # ── 6-2 刪版入口 ──
+    ev2 = []
+    try:
+        wb = openpyxl.load_workbook(xlsx, data_only=True)
+        for sh in wb.sheetnames:
+            if sh.startswith(('⑤', '⑥')):
+                for row in wb[sh].iter_rows():
+                    txt = ' | '.join(str(c.value).replace(chr(10), ' ') for c in row if c.value)
+                    if '刪版' in txt and ('admin' in txt or 'manager' in txt):
+                        ev2.append('%s!第 %d 列:%s' % (sh, row[0].row, txt[:150]))
+    except Exception as e:
+        ev2.append('讀 xlsx 失敗:%s' % e)
+    sysfact2 = '量不到'
+    try:
+        src = open(os.path.join(ROOT, 'flask_backend', 'app.py'), encoding='utf-8').read()
+        i = src.index('def _require_stage_deleter')
+        body = src[i:i + 2600]
+        ok = re.search(r"u\['role'\]\s*!=\s*'data_entry'", body) is not None
+        sysfact2 = 'app.py `_require_stage_deleter` 的角色閘:%s' % ('只放 data_entry(editor);admin/manager/viewer 一律 403' if ok else '★不是只放 editor')
+    except Exception as e:
+        sysfact2 = '量不到(%s)' % str(e)[:80]
+    out.append({'id': '6-2', 'what': '刪版入口誰看得到、誰能刪',
+                'xlsx': ev2 or ['(⑤⑥ 沒找到含「刪版 + admin/manager」的格)'], 'xlsx_stale': '⑤操作說明 第 18 列、⑥權限與狀態 2-3 寫「入口顯示:admin / manager 才顯示」,是 Jim 2026-09-11 之前的舊文字',
+                'rule': '維持現行:只有 editor 能刪版(10_SPEC 8-4-12 表、8-4-16、8-4-17;Jim 2026-09-11 逐字,比 ⑤⑥ 新)',
+                'system': sysfact2})
+    return out
+
+
 
 
 # ───────────────────────── 六、輸出 ─────────────────────────
@@ -775,7 +855,22 @@ def md(R, a):
     A('')
     A('另:DB 的後製欄 `post_*` 共 %d 個(畫面以「〈工序名〉_標準時間/理論人數/實際人數」動態呈現,見第二節裁斷機):%s' % (len(R['db_post_cols']), '、'.join(R['db_post_cols'])))
     A('')
-    A('## 第五節 · 限制(據實,不誇大)')
+    A('## 第五節 · xlsx 過期文字——以修正單為準(★不是系統不符,不計入 ①~⑤ 差異,不影響 exit code)')
+    A('')
+    A('依據:`DC\\1_規格\\M1_IE\\%s`(工單 20261013 第六項,Jim 2026-09-11 / 2026-10-13 裁定)。`IE_spec_Jim.xlsx` 不改;下列兩處 xlsx 的字是過期文字,本腳本現場量出 xlsx 原樣與系統現況並排。' % STALE_SRC)
+    A('')
+    for it in R.get('stale', []):
+        A('**%s · %s**' % (it['id'], it['what']))
+        A('')
+        A('- xlsx 原樣:')
+        for e_ in it['xlsx']:
+            A('  - %s' % e_)
+        A('- ★過期文字:%s' % it['xlsx_stale'])
+        A('- ★以修正單為準:%s' % it['rule'])
+        A('- 系統現況(現場量):%s' % it['system'])
+        A('- 判定:**以修正單為準,xlsx 該處為過期文字;不報成系統不符。**')
+        A('')
+    A('## 第六節 · 限制(據實,不誇大)')
     A('')
     A('- 畫面性質只看每區**第一筆資料列**;沒有資料列的分區(其它直工)取規格表欄性質並標明。')
     A('- 下拉:資料頁籤是檔案,判不出下拉(如連刀、機器名稱);本份不比下拉清單內容。')
