@@ -269,6 +269,13 @@ def _next_changed(a, b):
     return abs(tb - ta) >= 600
 
 
+def _state_class(st):
+    """比對用的狀態類別:Ready / Running / Queued 都是『排程啟用中』的執行期瞬時狀態,折成 Active;Disabled 另一類。
+    ★實測(e4546c9 第 1 輪第 12 步):Windows 的 ZoomUpdateTask 自己到期執行,Ready → Running,被誤判成狀態變。
+      啟用↔停用、存在↔消失 才是『被人動過』;原始狀態字串仍完整落檔。"""
+    return '/'.join('Active' if x in ('Ready', 'Running', 'Queued') else x for x in (st or '').split('/'))
+
+
 def _sched_diff(prev, cur, now=None):
     """白名單外的差異清單 [(名稱, 說明)]。"""
     out = []
@@ -282,7 +289,7 @@ def _sched_diff(prev, cur, now=None):
         elif b is None:
             out.append((nm, '消失(原狀態 %s)' % a['state']))
         else:
-            if a['state'] != b['state']:
+            if _state_class(a['state']) != _state_class(b['state']):
                 out.append((nm, '狀態 %s → %s' % (a['state'], b['state'])))
             if a['next'] != b['next'] and a['last'] == b['last'] and _next_changed(a['next'], b['next']) and not _due_passed(a['next'], now):
                 out.append((nm, '下次執行時間 %s → %s(上次執行時間沒變 ⇒ 不是它自己跑過)' % (a['next'] or '(無)', b['next'] or '(無)')))

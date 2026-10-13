@@ -186,6 +186,12 @@ def main():
         ck('十 讀不到 ⇒ task_state 回 READ_FAIL,絕不回 ABSENT(A-4b 兩紅的根因:舊版查詢失敗也回 ABSENT)', st.startswith('READ_FAIL') and st != 'ABSENT', st)
     finally:
         D.subprocess.run, D.time.sleep = real_run, real_sleep
+    # 十一 Ready→Running(排程自己到期執行)不算;Enabled→Disabled 才算
+    ra = {'x': {'name': 'FOO', 'state': 'Ready/Enabled', 'last': 'L', 'next': ''}}
+    rb = {'x': {'name': 'FOO', 'state': 'Running/Enabled', 'last': 'L', 'next': ''}}
+    rc_ = {'x': {'name': 'FOO', 'state': 'Disabled/Disabled', 'last': 'L', 'next': ''}}
+    ck('十一 Ready→Running 不算差異', D._sched_diff(ra, rb, time.time()) == [], D._sched_diff(ra, rb, time.time()))
+    ck('十一b Ready→Disabled 仍抓', len(D._sched_diff(ra, rc_, time.time())) == 1)
     # 紅向
     rr = run(red=True)
     ck('紅向:_sched_diff 換成永遠回空 ⇒ 一翻紅(沒丟)', rr['dis'] is None, rr['dis'])
