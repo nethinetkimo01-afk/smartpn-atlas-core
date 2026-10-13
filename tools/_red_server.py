@@ -42,10 +42,19 @@ elif mode == 'noguard':
     db.list_ie_models = _lm
 elif mode == 'noassignedguard':
     db._assignees_of_header = lambda *a, **k: []
+elif mode == 'baddissolve':        # 工單 20261013 紅向③:壞的拆群——解除合併時順手把成員各道的實際人數清掉(原值丟了)
+    _od = db._dissolve_group
+
+    def _bad(conn, gid):
+        g = conn.execute('SELECT model_id, stage_id, segment, zone, seqs FROM model_ie_process_group WHERE id=?', (gid,)).fetchone()
+        for sq in db._parse_group_seqs(g[4]):
+            conn.execute('DELETE FROM model_ie_row_actual WHERE row_id IN (SELECT id FROM model_ie_process WHERE model_id=? AND stage_id=? AND segment=? AND zone=? AND seq=?)', (g[0], g[1], g[2], g[3], sq))
+        return _od(conn, gid)
+    db._dissolve_group = _bad
 elif mode == 'nosubmitguard':        # A-1 紅向:拿掉『已指派』檢查(model 路與 header 路)
     import app as _app
     _app._require_model_assigned = lambda *a, **k: None
     _app._require_header_assigned = lambda *a, **k: None
 else:
-    raise SystemExit('mode 必須是 nosave、noguard、noassignedguard 或 nosubmitguard')
+    raise SystemExit('mode 必須是 nosave、noguard、noassignedguard、nosubmitguard 或 baddissolve')
 runpy.run_path(os.path.join(FB, 'serve.py'), run_name='__main__')

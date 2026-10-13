@@ -6989,7 +6989,7 @@ def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None, st
         conn.close()
 
 
-def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=None, group_confirm=False):
+def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=None):
     """刪掉某 Model／某 EOLR／某段／某分區的**一道**（F-028：編輯者可新增**/刪除**道）。
 
     ★C-007c Q5 實得：Model 層原本只有 `upsert_model_ie_row`，**沒有任何刪道的路**——
@@ -7022,30 +7022,20 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=No
         if serr:
             conn.rollback()
             return serr
-        # ★A-4(中樞 2026-10-13 10:15 裁示,取代原先「規格缺、暫擋」):刪的那一道若在合併群裡 ⇒ 要使用者【確認】才刪;
-        #   確認後:這一道從群組成員拿掉(群組留著、剩 N 道)、【合計人數一個字都不自動重算】(留給人重新確認)。
-        #   沒帶確認(group_confirm)⇒ 不執行、資料不動,回 409 並把「哪個群 Gn、剩 N 道、合計 X 人」帶回去讓畫面指名。
+        # ★★工單 20261013 第一項(Jim 2026-10-13 11:44/11:45;規格書修正單_20261013_刪道不跳框…_v2 條 3):
+        #   刪的那一道若在合併群裡 ⇒ 【不跳框、直接刪】,同一個交易內三件事:
+        #     一 該合併群解除合併(重用「解除合併」那條已驗過的路 `_dissolve_group`:兩張表 DELETE)
+        #     二 剩餘各道恢復顯示自己原本的實際人數(★不需推算:解除合併本來就一字不動 `actual_operators`,原值還在)
+        #     三 刪掉被按「×」的那一道(下面)
+        #   ★不得自動重算任何人數;★不得只刪成員而留著殘缺的群;★不得靜默(回傳 dissolved,畫面在訊息列說明,不是對話框)。
+        #   (C-1451 的 group_confirm / 409 做法作廢,拿掉。)
         _gin = _groups_containing_seq(conn, model_id, sid, segment, zone, seq)
+        dissolved = []
         if _gin:
             _lab = _group_labels_for_zone(conn, model_id, sid, segment, zone)
-            _info = []
             for gid in _gin:
-                _mem = _parse_group_seqs(conn.execute('SELECT seqs FROM model_ie_process_group WHERE id=?', (gid,)).fetchone()[0])
-                _hc = conn.execute('SELECT headcount FROM model_ie_group_headcount WHERE group_id=? ORDER BY (eolr=?) DESC, eolr DESC LIMIT 1',
-                                   (gid, int(eolr) if str(eolr).lstrip('-').isdigit() else -1)).fetchone()
-                _info.append({'id': gid, 'label': _lab.get(gid, '#%s' % gid), 'seqs': _mem, 'remaining': len(_mem) - 1,
-                              'headcount': (_hc[0] if _hc else None)})
-            if not group_confirm:
-                conn.rollback()
-                _g = _info[0]
-                return {'ok': False, 'conflict': True, 'code': 'GROUP_MEMBER_DELETE', 'needs_group_confirm': True,
-                        'group_ids': _gin, 'groups': _info,
-                        'error': '此道(第 %d 道)在合併群 %s 內,刪除後剩 %d 道,合計 %s 人需重新確認(系統不會自動重算人數)。請確認後再刪。'
-                                 % (seq, _g['label'], _g['remaining'], ('—' if _g['headcount'] is None else ('%g' % _g['headcount'])))}
-            import json as _json
-            for gid in _gin:                                  # 從群組成員拿掉這一道(其餘成員由下面的位移一起前移);人數不動
-                _mem = [x for x in _parse_group_seqs(conn.execute('SELECT seqs FROM model_ie_process_group WHERE id=?', (gid,)).fetchone()[0]) if x != int(seq)]
-                conn.execute('UPDATE model_ie_process_group SET seqs=? WHERE id=?', (_json.dumps(_mem), gid))
+                dissolved.append({'id': gid, 'label': _lab.get(gid, '#%s' % gid)})
+                _dissolve_group(conn, gid)
         cur = conn.execute(
             'DELETE FROM model_ie_process '
             ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND stage_id=? '
@@ -7059,7 +7049,7 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=No
         moved = _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, seq, -1,
                                     stage_id=sid)
         conn.commit()
-        return {'ok': True, 'deleted': cur.rowcount, 'renumbered': moved, 'stage_id': sid}
+        return {'ok': True, 'deleted': cur.rowcount, 'renumbered': moved, 'stage_id': sid, 'dissolved_groups': dissolved}
     except Exception as e:
         try:
             conn.rollback()
@@ -7139,6 +7129,16 @@ def _group_labels_for_zone(conn, model_id, stage_id, segment, zone):
         gs.append((min(s) if s else 10 ** 9, g['id']))
     gs.sort()
     return {gid: 'G%d' % (i + 1) for i, (_m, gid) in enumerate(gs)}
+
+
+def _dissolve_group(conn, group_id):
+    """解除合併的那條路(兩張表 DELETE;★各道原 `actual_operators` 一字不動,規格 8-9)。
+    不開連線、不 commit——呼叫端給交易。`model_delete_ie_group`(畫面「解除」鈕)與 `delete_model_ie_row`(刪合併群內的道)共用同一段,不另寫第二套拆群邏輯。
+    回被刪的人數列數。"""
+    n_hc = conn.execute('SELECT COUNT(*) FROM model_ie_group_headcount WHERE group_id=?', (group_id,)).fetchone()[0]
+    conn.execute('DELETE FROM model_ie_group_headcount WHERE group_id=?', (group_id,))
+    conn.execute('DELETE FROM model_ie_process_group WHERE id=?', (group_id,))
+    return n_hc
 
 
 def _eolr_both(eolr):
@@ -10592,13 +10592,7 @@ def model_delete_ie_group(model_id, group_id, user=''):
             return serr
         if _model_stage_locked(conn, st):
             return {'ok': False, 'error': LOCKED_MSG, 'locked': True}
-        n_hc = conn.execute(
-            'SELECT COUNT(*) FROM model_ie_group_headcount WHERE group_id=?',
-            (group_id,)).fetchone()[0]
-        # ★人數表有 ON DELETE CASCADE,但**不倚賴它**:SQLite 的外鍵預設是關的,
-        #   倚賴 CASCADE 會在「忘了開 PRAGMA foreign_keys」的環境安靜地留下孤兒列。
-        conn.execute('DELETE FROM model_ie_group_headcount WHERE group_id=?', (group_id,))
-        conn.execute('DELETE FROM model_ie_process_group WHERE id=?', (group_id,))
+        n_hc = _dissolve_group(conn, group_id)      # 與「刪合併群內的道」共用同一條路
         conn.commit()
         return {'ok': True, 'group_id': group_id, 'deleted_headcount_rows': n_hc}
     except Exception as e:

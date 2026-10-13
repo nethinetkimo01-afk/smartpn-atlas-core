@@ -3,10 +3,10 @@
   判準是【成員身分不變】:群組裡的每個成員,位移前後指向的是同一道(用道名認),不是「seqs 數字沒變」。
   一 插道:在群組之前 / 群組之中 / 群組之後插
   二 刪道:刪群組之前的 / 群組之後的 ⇒ 群組成員身分不變
-  三 刪的那一道在群組裡 ⇒ (A-4,中樞 2026-10-13 10:15)沒帶確認 ⇒ 不執行、資料不動、409 並指名「Gn、剩 N 道、合計 X 人需重新確認」;
-     帶確認 ⇒ 才刪:這一道從群組拿掉、其餘成員身分不變、★合計人數一個字不改
+  三 刪的那一道在合併群裡 ⇒ (工單 20261013 第一項,Jim 11:45)【不跳框、直接刪】,同一交易:該群解除合併、剩餘各道恢復顯示自己原本的實際人數、再刪這一道;
+     ★不自動重算任何人數;逐格比對剩餘各道的實際人數 = 合併前原值
   四 排序道(reorder):有群組時能排、群組跟著
-  五 紅向:拿掉同步(`_shift_group_seqs` 變空操作)→ 一、二的案例必須翻紅;拿掉「刪群組成員」的擋 → 三必須翻紅
+  五 紅向:拿掉同步(`_shift_group_seqs` 變空操作)→ 一、二的案例必須翻紅;解除合併後人數對不上原值(把成員的實際人數清掉)→ 三必須翻紅
 隔離:臨時庫 + 隔離 serve.py。  python test_group_shift.py"""
 import json as _j
 import os
@@ -59,7 +59,8 @@ def build(P, n=10, groups=((3, 4), (7, 8))):
     db.assign_model_to_user(M, uid)
     sid = None
     for i in range(1, n + 1):
-        r = db.upsert_model_ie_row(M, 120, SEG, ZONE, i, part_name='P%d' % i, normal_time=10 + i, allowance_pct=10, user='ed', stage_id=sid)
+        r = db.upsert_model_ie_row(M, 120, SEG, ZONE, i, part_name='P%d' % i, normal_time=10 + i, allowance_pct=10,
+                                   actual_operators=(i % 3) + 1, user='ed', stage_id=sid)      # 每道自己的實際人數(原值)
         assert r.get('ok'), r
         sid = r.get('stage_id') or sid
     sid = sid or q(P, 'select id from model_ie_stage where model_id=?', M)[0][0]
@@ -67,6 +68,12 @@ def build(P, n=10, groups=((3, 4), (7, 8))):
         r = db.model_save_ie_group(M, 120, SEG, ZONE, list(gs), 3, stage_id=sid, user='ed')
         assert r.get('ok'), r
     return db, M, sid
+
+
+def ac_map(P, M, sid, eolr=120):
+    """{道名: 該版實際人數}(讀 model_ie_row_actual,就是畫面各道自己那格的值)"""
+    return {n: a for n, a in q(P, 'select p.part_name, a.actual_operators from model_ie_process p left join model_ie_row_actual a '
+                               'on a.row_id=p.id and a.eolr=? where p.model_id=? and p.stage_id=? and p.segment=? and p.zone=?', eolr, M, sid, SEG, ZONE)}
 
 
 def names(P, M, sid):
@@ -116,30 +123,39 @@ def suite(tag, P, db, M, sid, expect_green=True):
     r = db.delete_model_ie_row(M, 120, SEG, ZONE, seq_p9, user='ed', stage_id=sid)
     now = [m for _g, m in snapshot(P, M, sid)]
     out.append(('二-2 刪群組之後的一道:成員身分不變', r.get('ok') and now == [['P3', 'P4'], ['P7', 'P8']]))
-    # 三 刪的那一道在群組裡 ⇒ 擋,資料不動
+    # 三 刪的那一道在合併群裡 ⇒ 直接刪;該群解除;剩餘各道恢復顯示原本的實際人數
     seq_p4 = [s for s, n in names(P, M, sid).items() if n == 'P4'][0]
-    before_rows = q(P, 'select seq, part_name from model_ie_process where model_id=? and stage_id=? order by seq', M, sid)
-    before_g = q(P, 'select id, seqs from model_ie_process_group where model_id=? order by id', M)
+    n_rows0 = q(P, 'select count(*) from model_ie_process where model_id=? and stage_id=?', M, sid)[0][0]
+    ac0 = ac_map(P, M, sid)
+    g_other = q(P, "select h.headcount from model_ie_group_headcount h join model_ie_process_group g on g.id=h.group_id where g.seqs like '%%%d%%' and g.model_id=?" % (
+        [s for s, n in names(P, M, sid).items() if n == 'P7'][0]), M)
     r = db.delete_model_ie_row(M, 120, SEG, ZONE, seq_p4, user='ed', stage_id=sid)
-    after_rows = q(P, 'select seq, part_name from model_ie_process where model_id=? and stage_id=? order by seq', M, sid)
-    after_g = q(P, 'select id, seqs from model_ie_process_group where model_id=? order by id', M)
-    out.append(('三-1 刪的那一道在群組裡、沒帶確認 → 不執行(ok=False、code=GROUP_MEMBER_DELETE、needs_group_confirm)',
-                r.get('ok') is False and r.get('code') == 'GROUP_MEMBER_DELETE' and r.get('needs_group_confirm') and r.get('group_ids')))
-    out.append(('三-1b 訊息指名「此道在合併群 G? 內,刪除後剩 1 道,合計 3 人需重新確認」', '合併群 G1' in r.get('error', '') and '剩 1 道' in r.get('error', '') and '合計 3 人' in r.get('error', '') and '需重新確認' in r.get('error', ''), ))
-    out.append(('三-2 沒確認就被擋之後道與群組一個位元都沒動', before_rows == after_rows and before_g == after_g))
-    hc_before = q(P, 'select headcount from model_ie_group_headcount order by group_id')
-    r2 = db.delete_model_ie_row(M, 120, SEG, ZONE, seq_p4, user='ed', stage_id=sid, group_confirm=True)
+    n_rows1 = q(P, 'select count(*) from model_ie_process where model_id=? and stage_id=?', M, sid)[0][0]
+    out.append(('三-1 刪群組內的道:不需要任何確認參數,直接 ok;列數真的減一(%d→%d)' % (n_rows0, n_rows0 - 1), r.get('ok') is True and n_rows1 == n_rows0 - 1, (r, n_rows0, n_rows1)))
+    out.append(('三-2 回傳 dissolved_groups 指名被解除的群(畫面要在訊息列說「已解除合併群 G1」)', [x['label'] for x in r.get('dissolved_groups', [])] == ['G1'], r))
     now = {gid: m for gid, m in group_members(P, M, sid)}
-    out.append(('三-3 帶確認 ⇒ 刪掉;群組剩下的成員身分不變(只少 P4:P3 / P7,P8)', r2.get('ok') and sorted(now.values()) == [['P3'], ['P7', 'P8']]))
-    out.append(('三-4 ★合計人數一個字不自動重算(刪前刪後相同)', hc_before == q(P, 'select headcount from model_ie_group_headcount order by group_id')))
-    out.append(('三-5 被刪的那一道真的沒了、其餘道名順序不變', 'P4' not in names(P, M, sid).values()))
+    out.append(('三-3 該群消失(兩張表都刪),另一個群 P7,P8 原樣', sorted(now.values()) == [['P7', 'P8']], now))
+    out.append(('三-3b 被解除的群在人數表裡也沒有殘列', q(P, 'select count(*) from model_ie_group_headcount h where not exists(select 1 from model_ie_process_group g where g.id=h.group_id)')[0][0] == 0))
+    ac1 = ac_map(P, M, sid)
+    exp = {k: v for k, v in ac0.items() if k != 'P4'}
+    out.append(('三-4 ★剩餘各道的實際人數逐格 = 合併前的原值(不推算、不重算)', ac1 == exp, (ac1, exp)))
+    out.append(('三-5 另一個群的合計人數一個字沒動', g_other == q(P, "select h.headcount from model_ie_group_headcount h join model_ie_process_group g on g.id=h.group_id where g.model_id=?", M)))
+    out.append(('三-6 被刪的那一道真的沒了', 'P4' not in names(P, M, sid).values()))
     return out
+
+
+def suite3_only(P, db, M, sid):
+    """只做『刪群組內的道 + 逐格比對原值』,回該比對是否成立(紅向用)。"""
+    seq_p4 = [s for s, n in names(P, M, sid).items() if n == 'P4'][0]
+    ac0 = ac_map(P, M, sid)
+    db.delete_model_ie_row(M, 120, SEG, ZONE, seq_p4, user='ed', stage_id=sid)
+    return ac_map(P, M, sid) == {k: v for k, v in ac0.items() if k != 'P4'}
 
 
 def main():
     P = os.path.join(tempfile.mkdtemp(prefix='gsh_'), 'a.db')
     db, M, sid = build(P)
-    for n, ok in suite('正常', P, db, M, sid):
+    for n, ok, *_ in suite('正常', P, db, M, sid):
         ck(n, ok)
     # 四 排序道(有群組):把 P1..P10 的順序換掉,群組跟著(身分不變)
     P2 = os.path.join(tempfile.mkdtemp(prefix='gsh2_'), 'b.db')
@@ -160,7 +176,7 @@ def main():
     db._shift_group_seqs = lambda *a, **k: 0
     red = suite('紅向', P3, db, M3, sid3)
     db._shift_group_seqs = o
-    names_red = {n: ok for n, ok in red}
+    names_red = {x[0]: x[1] for x in red}
     ck('五-a 紅向:拿掉位移同步 → 一-1 翻紅(群組滑到別的道)', names_red.get('一-1 在群組之前插一道:群組成員身分不變(仍是 P3,P4 / P7,P8)') is False)
     ck('五-b 紅向:拿掉位移同步 → 二-1 翻紅', names_red.get('二-1 刪群組之前的一道:成員身分不變') is False)
     # 對照:你實測的兩個案例(插一道、在 60 這邊刪第 1 道)
@@ -188,14 +204,18 @@ def main():
     del_ok = [m for _g, m in group_members(P7, M7, sid7)]
     ck('五-d 實測案例(刪第 1 道,群組 [5,6]):拿掉同步 → 成員變成 P6,P7(滑掉);有同步 → 仍是 P5,P6',
        del_red == [['P6', 'P7']] and del_ok == [['P5', 'P6']], (del_red, del_ok))
-    # 拿掉「刪群組成員」的擋 ⇒ 三必須翻紅(舊行為:刪得掉,群組留著指到別道)
+    # 紅向:解除合併後人數對不上原值(模擬壞的拆群:順手把成員的實際人數清掉)⇒ 三-4 必須翻紅
     P8 = os.path.join(tempfile.mkdtemp(prefix='gsh8_'), 'h.db')
     db, M8, sid8 = build(P8)
-    oo = db._groups_containing_seq
-    db._groups_containing_seq = lambda *a, **k: []
-    r = db.delete_model_ie_row(M8, 120, SEG, ZONE, 4, user='ed', stage_id=sid8)
-    db._groups_containing_seq = oo
-    ck('五-e 紅向:拿掉「刪群組成員要確認」的檢查 → 沒帶確認也刪得掉(證明三-1 的擋不是永遠綠)', r.get('ok') is True, r)
+    od = db._dissolve_group
+
+    def bad(conn, gid):
+        conn.execute('DELETE FROM model_ie_row_actual WHERE row_id IN (SELECT id FROM model_ie_process WHERE model_id=? AND part_name IN (?,?))', (M8, 'P3', 'P4'))
+        return od(conn, gid)
+    db._dissolve_group = bad
+    red3 = suite3_only(P8, db, M8, sid8)
+    db._dissolve_group = od
+    ck('五-e 紅向:解除合併後人數對不上原值 ⇒ 三-4 翻紅(證明逐格比對不是永遠綠)', red3 is False)
 
     # API:409
     s = socket.socket(); s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]; s.close()
@@ -222,11 +242,9 @@ def main():
             except urllib.error.HTTPError as ex:
                 return ex.code, _j.loads(ex.read().decode() or '{}')
         st, j = call('DELETE', '/api/model/%d/ie_row' % M9, {'eolr': 120, 'segment': SEG, 'zone': ZONE, 'seq': 4, 'stage_id': sid9})
-        ck('六-1 API:刪群組成員、沒帶確認 → 409(不是 200),code=GROUP_MEMBER_DELETE', st == 409 and j.get('code') == 'GROUP_MEMBER_DELETE' and j.get('needs_group_confirm'), (st, j))
-        st, j = call('DELETE', '/api/model/%d/ie_row' % M9, {'eolr': 120, 'segment': SEG, 'zone': ZONE, 'seq': 4, 'stage_id': sid9, 'group_confirm': True})
-        ck('六-1b API:帶 group_confirm → 200,刪掉', st == 200 and j.get('ok') is True, (st, j))
+        ck('六-1 API:刪群組內的道 → 200 直接刪(不是 409),帶 dissolved_groups', st == 200 and j.get('ok') is True and j.get('dissolved_groups'), (st, j))
         st, j = call('POST', '/api/model/%d/ie_row' % M9, {'eolr': 120, 'segment': SEG, 'zone': ZONE, 'after_seq': 1, 'stage_id': sid9})
-        ck('六-2 API 對照:插道 → 200,群組身分不變(六-1b 之後群組是 P3 / P7,P8)', st == 200 and [m for _g, m in group_members(P9, M9, sid9)] == [['P3'], ['P7', 'P8']], (st, j))
+        ck('六-2 API 對照:插道 → 200,群組身分不變(六-1 之後群組只剩 P7,P8)', st == 200 and [m for _g, m in group_members(P9, M9, sid9)] == [['P7', 'P8']], (st, j))
     finally:
         srv.terminate()
         try:

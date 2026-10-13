@@ -2082,33 +2082,19 @@ async function deleteRowAt(z, seq){
   //     同一列按「插入」→ ★不跳、★列數 1→2（★兩顆行為不一致，而只有一顆合規）。
   //   ★據實記後果（★不掩）：刪道無法復原，拿掉確認之後★誤觸就直接少一道。
   //     ★這是 Jim 的裁定，★不是中樞的判斷；★要改回來由 Jim 明示。
-  // ★★A-2/A-4(中樞 2026-10-13 10:15 裁示,【取代】上面 C-616「按下去直接作業、不跳對話框」):
-  //   刪道要先確認——內容指名「刪什麼、影響幾列、不可復原」;若這一道在合併群裡,另外指名「在 Gn 內、刪除後剩 N 道、
-  //   合計 X 人需重新確認」。確認後才送;人數【不自動重算】。(原文 C-616 不刪,留著讓下一棒看得見這一刀換掉的是什麼。)
-  const _zz = (SHEET && SHEET.zones || []).find(x=>x.zone===z) || {};
-  const _rows = _zz.rows || [];
-  const _tr = document.querySelector('table.zt[data-zone="'+cssq(z)+'"] tbody tr[data-seq="'+seq+'"]');
-  const _nm = ((_tr && _tr.querySelector('input.pn,input.part')) || {}).value || ((_rows.find(r=>r.seq===seq)||{}).part_name) || '';
-  const _filled = _tr ? [..._tr.querySelectorAll('input:not([disabled]):not([readonly]),select')].filter(e=>String(e.value||'').trim()!=='').length : 0;
-  const _later = _rows.filter(r=>r.seq>seq).length;
-  const _grps = (_zz.groups||[]).slice().sort((a,b)=>Math.min.apply(null,a.seqs)-Math.min.apply(null,b.seqs));
-  const _gi = _grps.findIndex(g=>(g.seqs||[]).includes(seq));
-  let _ask;
-  if(_gi >= 0){
-    const g=_grps[_gi];
-    _ask = AtlasI18n.t('ask.delrow.group',{n:seq,name:(_nm||'—'),g:'G'+(_gi+1),r:((g.seqs||[]).length-1),x:(g.headcount==null?'—':g.headcount),m:_later});
-  }else{
-    _ask = AtlasI18n.t('ask.delrow',{n:seq,name:(_nm||'—'),k:_filled,m:_later,t:(_later+1)});
-  }
-  if(!(await AtlasDialog.confirm({title:AtlasI18n.t('ask.delrow.t',{n:seq}), message:_ask,
-                                  okText:AtlasI18n.t('ask.delrow.ok'), danger:true}))) return;
+  // ★★工單 20261013 第一項(Jim 2026-10-13 11:44「616,若是流程內的,直接作業」;11:45「即使有合併實際人數,也可以直接刪,
+  //   就跳回原來未合併前的數據就好」)：C-616 維持有效 ⇒ 刪道【不跳對話框】,有沒有合併都一樣(10:15 那次加確認框越權,作廢)。
+  //   刪的是合併群內的道 ⇒ 後端同交易解除該群、剩餘各道恢復顯示自己原本的實際人數、再刪這一道;事後只在【訊息列】說明(不擋人)。
+  //   ★C-616 當時的缺陷是「跳框而且根本沒刪掉」⇒ 本函式的驗收是【按『×』列數真的減一】,不是只有不跳框。
   if(!(await _flushBeforeStructural())) return;
   try{
     const r=await api('/api/model/'+MODEL_ID+'/ie_row',{method:'DELETE',
       // ★C-642：同上 —— 不帶 `stage_id` 會刪到【別的版本】那一道（而畫面看起來像刪對了）
-      body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,seq:seq,stage_id:STAGE_ID,group_confirm:(_gi>=0)})});
+      body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,seq:seq,stage_id:STAGE_ID})});
     await load();
-    msg(AtlasI18n.t('st.rowdel',{n:seq,m:(r.renumbered||0)}),true);
+    const _dg = (r.dissolved_groups||[]);
+    if(_dg.length) msg(AtlasI18n.t('st.rowdel_ungrouped',{n:seq,m:(r.renumbered||0),g:_dg.map(x=>x.label).join('、')}),true);   // 依 ⑨ 第 6 條不得靜默(訊息列,不是對話框)
+    else msg(AtlasI18n.t('st.rowdel',{n:seq,m:(r.renumbered||0)}),true);
   }catch(e){ msgSaveFail(e); }
 }
 // ★★C-052（2026-08-15，G-29）：新增一組 post 工序。
