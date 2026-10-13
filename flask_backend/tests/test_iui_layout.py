@@ -34,7 +34,7 @@ R = []
 EOLR = 120
 PW = 'uitest2026'
 SHOT_N = [0]
-# 劇本 2-1 的 D1（層4 片12 刀300 連刀1 → 標時 36）＋ post 六組（畫面現行組數）
+# 劇本 2-1 的 D1（層4 片12 刀300 連刀1 → 基本標時 36,含 C-310 寬放 10% = 39.6）＋ post 六組（畫面現行組數）
 POST_VALS = {'post_marking': 120.0, 'post_skiving': 50.0, 'post_attach': 30.0,
              'post_edge': 20.0, 'post_heat': 40.0}          # ★磨皮刻意留空 → 驗「有值才顯示」
 
@@ -156,8 +156,11 @@ def main():
         _c.close()
         body['post_values'] = [{'op_id': _ops[k], 'std': v} for k, v in POST_VALS.items()]
         st, w = call(base, '/api/model/%d/ie_row' % MID, ed, 'PUT', body)
-        ck('P1 前提自證：D1 ＋ post 五組建得起來（標時 36）',
-           st == 200 and w.get('ok') and abs((w.get('standard_time_calc') or 0) - 36) < 1e-9,
+        # ★【依 C-310 更新期望值;與 pr125 同一件事,有明文取代條文,不是改測試配合程式】(中樞裁示 20261010_1620 條 1~2、夜間 20261013)
+        #   D1(層4 片12 刀300 連刀1)基本標時 36 秒;C-310(2026-08-17,Jim 的 Excel)寬放 10% ⇒ 現行系統算出 36×1.1 = 39.6。
+        #   舊期望 36 是 C-310 之前的值(早於 C-310,沒隨條文更新)。判準本身(標時 = 公式值)未放寬:仍是逐位相等 1e-9,只是公式值換成現行條文的。
+        ck('P1 前提自證：D1 ＋ post 五組建得起來（標時 39.6 = 36×1.1,C-310 寬放 10%）',
+           st == 200 and w.get('ok') and abs((w.get('standard_time_calc') or 0) - 36 * 1.1) < 1e-9,
            'HTTP %d／標時 %r' % (st, w.get('standard_time_calc')))
         st2, sheet = call(base, '/api/model/%d/ie?eolr=%d&segment=cutting' % (MID, EOLR), ed)
         zcut = next((z for z in sheet.get('zones', []) if z.get('zone') == '裁斷機'), {})
