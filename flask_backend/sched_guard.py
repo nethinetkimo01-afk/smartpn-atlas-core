@@ -171,6 +171,10 @@ def record_create(name, who='', ok=True, note=''):
 
 def _cli(argv):
     """給 .bat 用:python sched_guard.py delete <名> | record-create <名>"""
+    try:                                    # cp950 主控台印到無法編碼的字會炸(實得:schtasks 輸出被當 utf-8 解成 U+FFFD)
+        sys.stdout.reconfigure(errors='replace')
+    except Exception:
+        pass
     if len(argv) >= 2 and argv[0] == 'delete':
         r, refused, msg = delete_task(lambda a: subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace'), argv[1], who='cli')
         print(msg if refused else ((r.stdout or r.stderr or '').strip()))
