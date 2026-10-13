@@ -26,11 +26,15 @@ import urllib.request
 import zipfile
 from datetime import datetime
 
+import sys as _sys
+_sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sched_guard as sg        # ★排程只准逐名白名單(C-1458);build_install_pack 會把 flask_backend/sched_guard.py 複製進安裝包資料夾(同一份,不手寫第二份)
+
 NO_WINDOW = 0x08000000
 MARKER_FILES = ('serve.py', 'watchdog.py', 'app.py', 'database.py')          # an old flask_backend folder has all four
 LOGIN_MARKERS = ('IE Management', 'SmartPN', 'Atlas', 'tongcai', 'dianno', 'dacu')
 SCRIPT_RE = re.compile(r'(serve|watchdog)\.py', re.I)
-OUR_TASK_PREFIX = 'SmartPN IE '                                              # the NEW system's tasks: never treated as old
+OUR_TASK_PREFIX = 'SmartPN IE '                                              # the NEW system's tasks: never treated as old   (只用來【跳過】,不用來刪/停任何東西)
 
 
 class Takeover:
@@ -222,7 +226,23 @@ class Takeover:
                 if m:
                     enabled = m.group(1).lower() == 'true'
                 res.append({'name': t['name'], 'xml': t['xml'], 'enabled': enabled, 'is_server': is_server})
-        return res
+        return self._allow_only(res, 'old')
+
+    def _allow_only(self, res, kind):
+        """★C-1458 裁定二:要停/刪的舊排程只准【逐名白名單】(sg.OLD_SYSTEM_TASKS)。內容看起來像舊版、但名字不在白名單的 ⇒ 【不動】並報出來
+        (不得「列出全部再用字串/正則判斷」就去停去刪——那會連 Jim 自己的 SMARTPN_* 排程一起刪)。"""
+        allowed, refused = [], []
+        for t in res:
+            (allowed if sg.in_whitelist(t['name'], sg.OLD_SYSTEM_TASKS) else refused).append(t)
+        self.refused_tasks = getattr(self, 'refused_tasks', [])
+        for t in refused:
+            if t['name'] not in [x['name'] for x in self.refused_tasks]:
+                self.refused_tasks.append({'name': t['name'], 'kind': kind})
+            self.say('  NOTE: scheduled task "%s" looks related to the old version (%s) but its NAME is not in the old-version allow-list %s - it was NOT touched. Handle it by hand if it matters.'
+                     % (t['name'], kind, list(sg.OLD_SYSTEM_TASKS)))
+            if t.get('is_server'):
+                raise RuntimeError('an old scheduled task that starts the old server is not in the allow-list: "%s" (nothing was touched; stop it by hand, then run the installer again)' % t['name'])
+        return allowed
 
     # ---------------------------------------------------------------- 2. backup
     @staticmethod
@@ -407,7 +427,10 @@ class Takeover:
         if self.tasks:
             for t in self.tasks:
                 self.run([self.tool('schtasks'), '/End', '/TN', t['name']], timeout=60)
-                r = self.run([self.tool('schtasks'), '/Change', '/TN', t['name'], '/DISABLE'], timeout=60)
+                r, refused, msg = sg.disable_task(lambda a: self.run(a, timeout=60), t['name'], who='takeover.stop_old', say=self.say,
+                                                  schtasks=self.tool('schtasks'), names=sg.OLD_SYSTEM_TASKS, require_ledger=False)
+                if refused:
+                    raise RuntimeError(msg)
                 if r.returncode != 0:
                     raise RuntimeError('could not disable the old scheduled task "%s": %s' % (t['name'], (r.stdout + r.stderr).strip()[-120:]))
                 self.say('  old scheduled task stopped and disabled: "%s"  (was %s)' % (t['name'], 'enabled' if t['enabled'] else 'already disabled'))
@@ -509,13 +532,16 @@ class Takeover:
                 en = re.search(r'<Settings>.*?<Enabled>\s*(true|false)\s*</Enabled>', x, re.I | re.S)
                 res.append({'name': t['name'], 'xml': x, 'enabled': (en.group(1).lower() == 'true') if en else True, 'reason': reason,
                             'command': c})
-        return res
+        return self._allow_only(res, 'dead')
 
     def disable_stale(self, stale):
         self.stale = stale
         for t in stale:
             self.run([self.tool('schtasks'), '/End', '/TN', t['name']], timeout=60)
-            r = self.run([self.tool('schtasks'), '/Change', '/TN', t['name'], '/DISABLE'], timeout=60)
+            r, refused, msg = sg.disable_task(lambda a: self.run(a, timeout=60), t['name'], who='takeover.disable_stale', say=self.say,
+                                              schtasks=self.tool('schtasks'), names=sg.OLD_SYSTEM_TASKS, require_ledger=False)
+            if refused:
+                raise RuntimeError(msg)
             self.say('  dead old scheduled task found: "%s" -> %s' % (t['name'], t['reason'].encode('ascii', 'replace').decode()))
             self.say('    action taken: disabled now (rc=%s); it will be DELETED when the install finishes. Nothing else was touched.' % r.returncode)
         if stale:
@@ -537,7 +563,10 @@ class Takeover:
 
     def delete_stale(self, dest_root):
         for t in getattr(self, 'stale', []):
-            self.run([self.tool('schtasks'), '/Delete', '/TN', t['name'], '/F'], timeout=60)
+            _r, _refused, _msg = sg.delete_task(lambda a: self.run(a, timeout=60), t['name'], who='takeover.delete_stale', say=self.say,
+                                                schtasks=self.tool('schtasks'), names=sg.OLD_SYSTEM_TASKS, require_ledger=False)
+            if _refused:
+                continue
             self.say('  dead old scheduled task DELETED: "%s" (its definition is saved in the file below)' % t['name'])
         f = getattr(self, 'stale_file', None)
         if f and os.path.exists(f):
@@ -585,6 +614,9 @@ class Takeover:
     # ---------------------------------------------------------------- after a successful install
     def remove_old_tasks(self):
         for t in self.tasks:
-            self.run([self.tool('schtasks'), '/Delete', '/TN', t['name'], '/F'], timeout=60)
+            _r, _refused, _msg = sg.delete_task(lambda a: self.run(a, timeout=60), t['name'], who='takeover.remove_old_tasks', say=self.say,
+                                                schtasks=self.tool('schtasks'), names=sg.OLD_SYSTEM_TASKS, require_ledger=False)
+            if _refused:
+                continue
             self.say('  old scheduled task deleted: "%s" (its definition is saved in the backup)' % t['name'])
         self.tasks_deleted = True

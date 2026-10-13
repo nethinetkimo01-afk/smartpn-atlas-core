@@ -20,6 +20,9 @@ import os, subprocess, sys, time, io, json
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
 TN = 'atlas_qc4_probe'
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_backend'))
+import sched_guard as sg      # ★C-1458:建/刪排程只准逐名白名單 + 註冊紀錄
+os.environ.setdefault('ATLAS_SCHED_LEDGER', os.path.join(os.environ.get('TEMP') or '.', 'atlas_qc_probe_sched_ledger.jsonl'))
 VAR = 'ATLAS_NIGHTLY_TASK_NAME'
 DRILL_VALUE = 'atlas_pack_drill_nightly'
 DEFAULT_NAME = 'SmartPN 每晚自動更新'
@@ -75,8 +78,9 @@ def run_probe():
         os.remove(OUT)
     except OSError:
         pass
-    sh(['schtasks', '/create', '/tn', TN, '/tr', '"%s"' % BAT, '/sc', 'daily',
-        '/st', '23:57', '/ru', RUNAS, '/it', '/f'])
+    _rc, _o = sh(['schtasks', '/create', '/tn', TN, '/tr', '"%s"' % BAT, '/sc', 'daily',
+                  '/st', '23:57', '/ru', RUNAS, '/it', '/f'])
+    sg.record_create(TN, who='_qc4', ok=(_rc == 0))
     sh(['schtasks', '/run', '/tn', TN])
     deadline = time.time() + 40
     while time.time() < deadline:
@@ -139,7 +143,7 @@ finally:
     restored = user_env_get(VAR)
     ck('Z 還原：使用者層 %s 回到進場前的值' % VAR, restored == saved,
        '進場前=%r ／ 還原後=%r' % (saved, restored))
-    sh(['schtasks', '/delete', '/tn', TN, '/f'])
+    sg.delete_task(lambda a: subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace'), TN, who='_qc4')
     rcq, _ = sh(['schtasks', '/query', '/tn', TN])
     ck('Z 收尾：探針排程已刪除', rcq != 0)
     for p in (OUT, BAT, PY):

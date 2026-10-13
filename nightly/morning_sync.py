@@ -104,7 +104,12 @@ def install_scheduler():
         '/sc', 'daily', '/st', '08:00',
         '/ru', os.environ.get('USERNAME', ''), '/rl', 'highest', '/f',
     ]
-    r = subprocess.run(cmd, capture_output=True, encoding='utf-8', errors='replace')
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'flask_backend'))
+    import sched_guard as sg      # ★排程只准逐名白名單、建/刪都留紀錄(C-1458)
+    r, _refused, _msg = sg.create_task(lambda a: subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace'), cmd, who='morning_sync.install')
+    if _refused:
+        log(_msg)
+        return 3
     print(r.stdout or r.stderr)
     if r.returncode == 0:
         log(f'已註冊每天 08:00 任務 "{TASK_NAME}"。手動測試： schtasks /run /tn {TASK_NAME}')
@@ -127,8 +132,12 @@ def install_startup():
 
 
 def remove_scheduler():
-    r = subprocess.run(['schtasks', '/delete', '/tn', TASK_NAME, '/f'],
-                       capture_output=True, encoding='utf-8', errors='replace')
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'flask_backend'))
+    import sched_guard as sg
+    r, refused, msg = sg.delete_task(lambda a: subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace'), TASK_NAME, who='morning_sync.remove')
+    if refused:
+        log(msg)
+        return 3
     print(r.stdout or r.stderr)
     return r.returncode
 

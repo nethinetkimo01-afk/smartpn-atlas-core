@@ -25,6 +25,7 @@ import urllib.request
 from datetime import datetime
 
 import takeover
+import sched_guard as sg          # ★排程只准逐名白名單、建/刪都留註冊紀錄(C-1458)
 
 PACK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))          # folder that holds payload\ and installer\
 PAYLOAD = os.path.join(PACK, 'payload')
@@ -302,7 +303,9 @@ def s7_tasks():
         xml = os.path.join(ROOT, 'task_%s.xml' % kind)
         with open(xml, 'w', encoding='utf-16') as f:
             f.write(task_xml(kind))
-        r = run([tool('schtasks'), '/Create', '/TN', name, '/XML', xml, '/F'], timeout=60)
+        r, _refused, _msg = sg.create_task(lambda a: run(a, timeout=60), [tool('schtasks'), '/Create', '/TN', name, '/XML', xml, '/F'], who='install_129.s7', say=say)
+        if _refused:
+            raise Fail(_msg)
         if r.returncode != 0:
             raise Fail('could not register scheduled task "%s": %s' % (name, ascii_((r.stdout + r.stderr).strip())[-200:]))
         STATE['tasks'].append(name)
@@ -412,7 +415,7 @@ def rollback():
                 if not ok_old:
                     left.append('the OLD version did not come back on port %d (it was removed by the take-over and could not be restored)' % PORT)
             elif kind == 'task':
-                run([tool('schtasks'), '/Delete', '/TN', what, '/F'], timeout=60)
+                sg.delete_task(lambda a: run(a, timeout=60), what, who='install_129.rollback', say=say, schtasks=tool('schtasks'))
             elif kind == 'fw':
                 run([tool('netsh'), 'advfirewall', 'firewall', 'delete', 'rule', 'name=%s' % what], timeout=60)
             elif kind == 'rmtree':

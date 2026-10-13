@@ -43,6 +43,7 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+import tempfile
 import sys
 import time
 import urllib.error
@@ -98,6 +99,29 @@ SIM_SELFCHECK = os.path.join(SIM_FB, 'data', 'nightly_selfcheck.json')
 
 DRILL_BACKUP_TASK = 'atlas_pack_drill_backup'
 DRILL_NIGHTLY_TASK = 'atlas_pack_drill_nightly'
+
+# ★C-1458:演練建/刪排程一律走 sched_guard(逐名白名單 + 註冊紀錄);紀錄檔固定在 temp,跨輪次保留,收尾清理才認得出「這是我建的」。
+sys.path.insert(0, os.path.join(ROOT, 'flask_backend'))
+import sched_guard as sg                                  # noqa: E402
+SCHED_LEDGER = os.path.join(tempfile.gettempdir(), 'atlas_pack_drill_sched_ledger.jsonl')
+os.environ['ATLAS_SCHED_LEDGER'] = SCHED_LEDGER
+
+
+def _sg_run(a):
+    return subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace')
+
+
+def drill_task_create(argv):
+    r, refused, msg = sg.create_task(_sg_run, argv, who='drill')
+    if refused:
+        raise AssertionError(msg)
+    return r
+
+
+def drill_task_delete(name):
+    r, refused, msg = sg.delete_task(_sg_run, name, who='drill')
+    return r
+
 DRILL_RUNAS = os.environ.get('USERNAME') or 'drilluser'
 BADREMOTE = 'https://github.com/Jimforsmartpn/DOES_NOT_EXIST_pack129.git'
 POLL_LIMIT = int(os.environ.get('ATLAS_PACK_POLL') or '480')
@@ -109,9 +133,150 @@ def emit(m=''):
     dep._emit(m)
 
 
+# ── ★工單 20261013 第三項(C-1458 裁定四):每一步之後拍排程快照,白名單外有差異 ⇒ 當場停在那一步 ───────────────────────
+#   「一步」= 兩個相鄰 check() 之間做的事;步前快照 ＝ 上一步的步後快照(同一刻,中間沒有空檔),所以每一步都有前、有後。
+#   快照 = 非 \\Microsoft\\ 底下所有排程的 名稱／狀態／上次執行／下次執行 時間;落檔到測試產物,檔名帶輪次與步序。
+#   白名單內(sched_guard.OWN_TASKS:本系統自己建的,演練本來就會建/刪)的變動不算差異;白名單外的:新出現、消失、狀態變、
+#   下次執行時間變(而上次執行時間沒變 ⇒ 不是它自己跑過,是被人改了)⇒ 當場停(ScheduleDrift),指名哪一步、哪個排程、從什麼變成什麼,
+#   並附上【本程式在這一步期間的建/刪/停排程紀錄】(sched_guard 稽核),讓「是不是我們動的」有證據。
+#   ★快照讀取失敗也要報(不得當成沒有差異)⇒ 同樣當場停。
+SNAP_ROUND = os.environ.get('ATLAS_DRILL_ROUND') or time.strftime('%Y%m%d_%H%M%S')
+SNAP_DIR = os.path.join(os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物',
+                        '排程快照_20261013_%s' % SNAP_ROUND)
+_SNAP = {'n': 0, 'prev': None, 'prev_ts': None, 'stopped': None, 'final': False}
+
+
+class ScheduleDrift(Exception):
+    pass
+
+
+# ★讀法說明:本機(5140)的 PowerShell Get-ScheduledTask 實測會整個失敗(「參數錯誤」、回 0 筆),不能用;
+#   改讀 `schtasks /query /fo csv /nh /v`(欄位位置固定:1 名稱 2 下次執行 3 狀態 5 上次執行 11 排程狀態),以本機 ANSI 碼頁(mbcs)解碼。
+#   同一排程有多個觸發程序時會重複列出多行 ⇒ 以名稱去重取第一行。讀不到/欄位不對 ⇒ 回失敗(由呼叫端當場停),不當成沒有差異。
+def sched_snapshot():
+    """回 (ok, {key: {name,state,last,next}} 或 錯誤字串)。"""
+    import csv
+    import io as _io
+    err = ''
+    for _try in (1, 2):
+        try:
+            p = subprocess.run(['schtasks', '/query', '/fo', 'csv', '/nh', '/v'], capture_output=True, timeout=120)
+            txt = (p.stdout or b'').decode('mbcs', 'replace')
+            if p.returncode != 0:
+                err = 'rc=%s %s' % (p.returncode, (p.stderr or b'').decode('mbcs', 'replace').strip()[:200])
+            else:
+                out = {}
+                for r in csv.reader(_io.StringIO(txt)):
+                    if len(r) < 12:
+                        if r:
+                            raise ValueError('欄位數 %d < 12:%r' % (len(r), r[:3]))
+                        continue
+                    nm = r[1]
+                    if nm.casefold().startswith(chr(92) + 'microsoft' + chr(92)):
+                        continue
+                    k = nm.casefold()
+                    if k in out:
+                        continue
+                    out[k] = {'name': nm.lstrip(chr(92)), 'path': '', 'state': '%s/%s' % (r[3], r[11]), 'last': r[5], 'next': r[2]}
+                if not out:
+                    err = '讀到 0 筆(此機至少會有幾筆非 Microsoft 排程;0 筆視為讀取失敗)'
+                else:
+                    return True, out
+        except Exception as e:
+            err = '例外:%s' % e
+        time.sleep(1.5)
+    return False, err
+
+
+def _parse_ts(x):
+    """'2026/10/13 下午 11:02:27' → epoch;不是時間(例如『N/A』『不適用』)→ None。"""
+    m = re.match(r'\s*(\d+)/(\d+)/(\d+)\s+(\S+)\s+(\d+):(\d+):(\d+)', x or '')
+    if not m:
+        return None
+    y, mo, d, ap, h, mi, se = m.groups()
+    h = int(h) % 12 + (12 if ap in ('下午', 'PM', 'pm') else 0)
+    return time.mktime((int(y), int(mo), int(d), h, int(mi), int(se), 0, 0, -1))
+
+
+def _next_changed(a, b):
+    """下次執行時間「真的被改了」才算:有→無、無→有、或位移 ≥ 10 分鐘。
+    ★實測(2026-10-13,test_drill_snapshot 的真排程器那輪)有些排程(如 Google 的 RunPlatformExperienceHelper_Daily)
+    下次執行時間會自己每次查詢飄幾十秒(重複間隔型),若逐字比對會天天誤停;所以小位移不算,但原值/新值都完整落檔,事後可查。"""
+    ta, tb = _parse_ts(a), _parse_ts(b)
+    if (ta is None) != (tb is None):
+        return True
+    if ta is None:
+        return a != b
+    return abs(tb - ta) >= 600
+
+
+def _sched_diff(prev, cur):
+    """白名單外的差異清單 [(名稱, 說明)]。"""
+    out = []
+    for k in sorted(set(prev) | set(cur)):
+        a, b = prev.get(k), cur.get(k)
+        nm = (a or b)['name']
+        if sg.in_whitelist(nm):
+            continue
+        if a is None:
+            out.append((nm, '新出現(狀態 %s)' % b['state']))
+        elif b is None:
+            out.append((nm, '消失(原狀態 %s)' % a['state']))
+        else:
+            if a['state'] != b['state']:
+                out.append((nm, '狀態 %s → %s' % (a['state'], b['state'])))
+            if a['next'] != b['next'] and a['last'] == b['last'] and _next_changed(a['next'], b['next']):
+                out.append((nm, '下次執行時間 %s → %s(上次執行時間沒變 ⇒ 不是它自己跑過)' % (a['next'] or '(無)', b['next'] or '(無)')))
+    return out
+
+
+def step_snapshot(label):
+    if _SNAP['stopped'] is not None:
+        return
+    if _SNAP['final']:
+        # 收尾段(finally 內的清理與終局斷言):不能再往外丟例外擋住清理;差異照記、照標,但不再中斷
+        try:
+            _SNAP['final'] = False
+            step_snapshot(label)
+        except ScheduleDrift as _e:
+            emit('  [STOP 排程差異(收尾段)] %s' % _e)
+        finally:
+            _SNAP['final'] = True
+        return
+    _SNAP['n'] += 1
+    n = _SNAP['n']
+    ok, cur = sched_snapshot()
+    now = time.time()
+    mutations = []
+    if _SNAP['prev_ts'] is not None:
+        mutations = [x for x in sg.read_ledger() if _SNAP['prev_ts'] < x.get('ts', 0) <= now]
+    try:
+        import json as _j
+        os.makedirs(SNAP_DIR, exist_ok=True)
+        safe = re.sub(r'[\\/:*?"<>|\s]+', '_', label)[:60]
+        with open(os.path.join(SNAP_DIR, '第%s輪_步%03d_%s.json' % (SNAP_ROUND, n, safe)), 'w', encoding='utf-8') as f:
+            _j.dump({'round': SNAP_ROUND, 'step': n, 'after_step': label, 'taken_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+                     'read_ok': ok, 'error': (None if ok else cur), 'tasks': (sorted(cur.values(), key=lambda x: x['name']) if ok else []),
+                     'our_schedule_mutations_in_this_step': mutations}, f, ensure_ascii=False, indent=1)
+    except Exception as e:
+        raise ScheduleDrift('第 %d 步「%s」之後:快照寫不進檔(%s)——不得當成沒有差異' % (n, label, e))
+    if not ok:
+        _SNAP['stopped'] = (n, label, '快照讀取失敗:%s' % cur)
+        raise ScheduleDrift('第 %d 步「%s」之後:排程快照讀取失敗(%s)——快照讀不到不能當成沒有差異' % (n, label, cur))
+    if _SNAP['prev'] is not None:
+        diff = _sched_diff(_SNAP['prev'], cur)
+        if diff:
+            _SNAP['stopped'] = (n, label, diff)
+            raise ScheduleDrift('第 %d 步「%s」期間,白名單外的排程變了:%s;本程式在這一步期間的建/刪/停排程紀錄:%s'
+                                % (n, label, '；'.join('「%s」%s' % d for d in diff),
+                                   ('；'.join('%s %s(%s)' % (m.get('action'), m.get('name'), 'ok' if m.get('ok') else m.get('note')) for m in mutations) or '無(本程式這一步沒有建/刪/停任何排程)')))
+    _SNAP['prev'], _SNAP['prev_ts'] = cur, now
+
+
 def check(name, ok, detail=''):
     RESULTS.append((name, bool(ok), detail))
     emit('  %s %s%s' % ('[OK]' if ok else '[RED]', name, ('　— %s' % detail) if detail else ''))
+    step_snapshot(name)
     return bool(ok)
 
 
@@ -236,6 +401,7 @@ def task_state(name):
 
 # ★演練用的「隔離身分」＝**必須活過服務重啟**的那組變數（見 pin_drill_env 的說明）。
 PINNED_ENV = {
+    'ATLAS_SCHED_LEDGER': lambda: SCHED_LEDGER,       # 排程註冊紀錄:被排程叫起的程序(InteractiveToken 全新環境)也要寫進同一份
     'ATLAS_PORT': lambda: str(SIM_PORT),
     'ATLAS_NIGHTLY_TASK_NAME': lambda: DRILL_NIGHTLY_TASK,
     'ATLAS_BACKUP_TASK_NAME': lambda: DRILL_BACKUP_TASK,
@@ -297,8 +463,7 @@ def stop_sim_watchdog():
 
 def cleanup_tasks():
     for tn in (DRILL_BACKUP_TASK, DRILL_NIGHTLY_TASK):
-        subprocess.run(['schtasks', '/delete', '/tn', tn, '/f'],
-                       capture_output=True, encoding='utf-8', errors='replace')
+        drill_task_delete(tn)               # 逐名白名單 + 註冊紀錄;不在白名單/紀錄沒有 ⇒ 不動並印出原因
 
 
 # ── 建基底：乾淨 venv + 鏡像 origin（release ＝ 真 release ＋ 一顆隔離 commit）────────
@@ -628,9 +793,8 @@ def scheduler_can_dispatch_it():
     except OSError:
         pass
     tn = 'atlas_pack_drill_itprobe'
-    subprocess.run(['schtasks', '/create', '/tn', tn, '/tr', '"%s"' % probe_bat,
-                    '/sc', 'daily', '/st', '23:59', '/ru', DRILL_RUNAS, '/it', '/f'],
-                   capture_output=True, encoding='utf-8', errors='replace')
+    drill_task_create(['schtasks', '/create', '/tn', tn, '/tr', '"%s"' % probe_bat,
+                       '/sc', 'daily', '/st', '23:59', '/ru', DRILL_RUNAS, '/it', '/f'])
     subprocess.run(['schtasks', '/run', '/tn', tn], capture_output=True,
                    encoding='utf-8', errors='replace')
     deadline = time.time() + 20
@@ -647,8 +811,7 @@ def scheduler_can_dispatch_it():
         if ln.lower().startswith('status'):
             status = ln.split(':', 1)[-1].strip()
             break
-    subprocess.run(['schtasks', '/delete', '/tn', tn, '/f'], capture_output=True,
-                   encoding='utf-8', errors='replace')
+    drill_task_delete(tn)
     return ran, '探針任務%s執行（Status=%s）' % ('有' if ran else '**沒有**', status or '?')
 
 
@@ -998,6 +1161,12 @@ def main():
     emit('          **不等於**現場現值 → 零損失斷言比「前後相同」，不比某個定值。')
     emit('')
 
+    emit('排程逐步快照：落檔於 %s(第 %s 輪;每個 check 之後拍一次)' % (SNAP_DIR, SNAP_ROUND))
+    try:
+        step_snapshot('(進場前基線)')
+    except ScheduleDrift as _e0:
+        emit('[X] 進場前基線快照讀不到:%s' % _e0)
+        return 5
     try:
         # ── 基底 ────────────────────────────────────────────────────────────
         emit('── 基底：乾淨 venv（無 flask）+ 鏡像 origin ' + '─' * 30)
@@ -1210,8 +1379,7 @@ def main():
                   dep.fp_str(dep.fingerprint(SIM_DB)))
 
             # 紅向 A：把排程刪掉 → 同一顆按鍵必須**明講叫不動**（503），不是靜默成功。
-            subprocess.run(['schtasks', '/delete', '/tn', DRILL_NIGHTLY_TASK, '/f'],
-                           capture_output=True, encoding='utf-8', errors='replace')
+            drill_task_delete(DRILL_NIGHTLY_TASK)
             rst, rbody = c.post('/api/system/update', {})
             check('★紅向A：排程刪掉後按更新鍵 → 503 blocked_by=trigger（明講叫不動，非靜默綠）',
                   rst == 503 and rbody.get('blocked_by') == 'trigger',
@@ -1422,7 +1590,13 @@ def main():
         if DRILL_SWAP_DIR:
             swap_phase(double_click, rel_sha)
 
+    except ScheduleDrift as _sd:
+        emit('')
+        emit('=' * 78)
+        emit('[STOP 排程差異] %s' % _sd)
+        emit('=' * 78)
     finally:
+        _SNAP['final'] = True
         dep.stop_service(SIM_PORT, timeout=20)
         kill_sim_pythons()
         cleanup_tasks()
@@ -1450,8 +1624,11 @@ def main():
     for n, d in reds:
         emit('  [RED] %s　— %s' % (n, d))
     emit('結果：%d/%d 綠，%d 紅' % (len(RESULTS) - len(reds), len(RESULTS), len(reds)))
+    if _SNAP['stopped'] is not None:
+        emit('★本輪【當場停在排程差異/快照失敗】:第 %s 步「%s」——%s' % _SNAP['stopped'])
+    emit('逐步排程快照共 %d 份,落檔:%s' % (_SNAP['n'], SNAP_DIR))
     emit('=' * 78)
-    return 1 if reds else 0
+    return 5 if _SNAP['stopped'] is not None else (1 if reds else 0)
 
 
 if __name__ == '__main__':

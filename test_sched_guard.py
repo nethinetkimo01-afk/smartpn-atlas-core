@@ -1,0 +1,157 @@
+# -*- coding: utf-8 -*-
+"""工單 20261013 第二項(C-1458):排程只能逐名白名單。
+  一 白名單比對只認【逐字(不分大小寫)相等】:`SmartPN` 前綴、`SMARTPN_AUTO_RUN`、`SMARTPN_QUEUE_RESUME`、名字很像的假排程一律不在白名單
+  二 刪/停之前:白名單 + 註冊紀錄兩關;不在白名單 ⇒ 不動並報出來;在白名單但紀錄沒有 ⇒ 不動並報出來;兩關都過才真的下指令
+  三 真排程器上的假排程(名稱 `SMARTPN_AUTO_RUN_FAKE_C1458`,建在本機只為本測試,做完自己清掉):對它跑清理 ⇒ 它必須還在、且有報出來
+  四 takeover 的舊版排程篩選:內容看起來像舊版、名字不在 OLD_SYSTEM_TASKS ⇒ 不動並報出來(舊寫法:列出全部再用字串/正則判斷就停就刪)
+  五 全樹靜態掃描:除 sched_guard.py 自己外,沒有任何 .py/.bat/.cmd/.ps1 直接寫 `schtasks … /delete`、`/change … /disable`、`Unregister-/Disable-/Set-ScheduledTask`
+  紅向:① 把白名單換成前綴寫法 ⇒ 三/二翻紅 ② 白名單外的假排程在前綴寫法下被刪 ③ 往樹裡丟一支有 `schtasks /delete` 的檔 ⇒ 靜態掃描抓到
+  python test_sched_guard.py"""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'flask_backend'))
+import sched_guard as sg   # noqa: E402
+
+RES = []
+FAKE = 'SMARTPN_AUTO_RUN_FAKE_C1458'
+
+
+def ck(n, ok, d=''):
+    RES.append(bool(ok))
+    print(('✓ ' if ok else '✗ ') + n + ('' if ok else '   ← ' + str(d)[:300]))
+    sys.stdout.flush()
+
+
+def real(*a):
+    return subprocess.run(list(a), capture_output=True, encoding='utf-8', errors='replace')
+
+
+def task_exists(name):
+    return real('schtasks', '/query', '/tn', name).returncode == 0
+
+
+PAT = re.compile(r"schtasks[^\n]*(/delete)|schtasks[^\n]*/change[^\n]*disable|\bUnregister-ScheduledTask|Disable-ScheduledTask|Set-ScheduledTask", re.I)
+
+
+def scan(root):
+    hits = []
+    for dp, dn, fn in os.walk(root):
+        dn[:] = [d for d in dn if d not in ('.git', '__pycache__', 'node_modules', 'data', '_devstation') and not d.startswith('first_boot_rollback')]
+        for f in fn:
+            if not f.lower().endswith(('.py', '.bat', '.cmd', '.ps1', '.vbs')):
+                continue
+            p = os.path.join(dp, f)
+            rel = os.path.relpath(p, root).replace('\\', '/')
+            if rel in ('flask_backend/sched_guard.py', 'test_sched_guard.py', 'test_drill_snapshot.py', 'tools/drill/fake_tool.py'):
+                continue
+            try:
+                for i, l in enumerate(open(p, encoding='utf-8', errors='replace'), 1):
+                    s = l.strip()
+                    if PAT.search(l) and not s.startswith(('#', 'REM', 'rem', 'echo', '"""', "'''")):
+                        hits.append((rel, i, s[:100]))
+            except OSError:
+                pass
+    return hits
+
+
+def main():
+    led = os.path.join(tempfile.mkdtemp(prefix='sg_'), 'ledger.jsonl')
+    os.environ['ATLAS_SCHED_LEDGER'] = led
+    calls = []
+
+    def fake_run(argv):
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0, '', '')
+    # ── 一 白名單 ──
+    ck('一-1 白名單是逐名常數,且沒有重複', len(set(x.casefold() for x in sg.OWN_TASKS)) == len(sg.OWN_TASKS))
+    for nm in ('SMARTPN_AUTO_RUN', 'SMARTPN_QUEUE_RESUME', FAKE, 'SmartPN', 'SMARTPN', 'SmartPN Flask', 'SmartPN Flask Server X', 'atlas_pack_drill', 'Atlas'):
+        ck('一-2 「%s」不在白名單(前綴/包含/名字很像都不算)' % nm, not sg.in_whitelist(nm), nm)
+    ck('一-3 逐字相等(不分大小寫)才算:smartpn flask server = SmartPN Flask Server', sg.in_whitelist('smartpn flask server') and sg.in_whitelist('\\SmartPN Flask Server'))
+    ck('一-4 SMARTPN_AUTO_RUN 與 SmartPN Flask Server 的 SMARTPN 前綴相同,但前者不在白名單、後者在(證明比對不是前綴)',
+       sg.in_whitelist('SmartPN Flask Server') and not sg.in_whitelist('SMARTPN_AUTO_RUN'))
+    # ── 二 兩關 ──
+    r, refused, msg = sg.delete_task(fake_run, 'SMARTPN_AUTO_RUN', who='t')
+    ck('二-1 白名單外(SMARTPN_AUTO_RUN)⇒ 不下任何指令、回 refused、訊息指名', r is None and refused and 'SMARTPN_AUTO_RUN' in msg and not calls, (refused, msg, calls))
+    r, refused, msg = sg.delete_task(fake_run, 'atlas_pack_drill_nightly', who='t')
+    ck('二-2 在白名單、但註冊紀錄沒有 ⇒ 不下指令、回 refused、訊息說「紀錄沒有」', r is None and refused and '註冊紀錄' in msg and not calls, (refused, msg, calls))
+    sg.record_create('atlas_pack_drill_nightly', who='t')
+    r, refused, msg = sg.delete_task(fake_run, 'atlas_pack_drill_nightly', who='t')
+    ck('二-3 白名單 + 紀錄都過 ⇒ 真的下 /delete 指令(對照組)', (not refused) and calls and calls[-1][:3] == ['schtasks', '/delete', '/tn'] and calls[-1][3] == 'atlas_pack_drill_nightly', (refused, calls))
+    r, refused, msg = sg.delete_task(fake_run, 'atlas_pack_drill_nightly', who='t')
+    ck('二-4 刪過之後紀錄已註銷 ⇒ 再刪被拒(不重複動)', refused, (refused, msg))
+    try:
+        sg.record_create('SMARTPN_AUTO_RUN', who='t'); raised = False
+    except sg.SchedRefused:
+        raised = True
+    ck('二-5 想把白名單外的名字登進註冊紀錄 ⇒ 被拒(SchedRefused)', raised)
+    r, refused, msg = sg.create_task(fake_run, ['schtasks', '/create', '/tn', 'SMARTPN_AUTO_RUN', '/tr', 'x', '/f'], who='t')
+    ck('二-6 建立白名單外的名字 ⇒ 被拒、不下指令', refused and not any(c[:2] == ['schtasks', '/create'] and c[3] == 'SMARTPN_AUTO_RUN' for c in calls), calls)
+    r, refused, msg = sg.disable_task(fake_run, 'SMARTPN_QUEUE_RESUME', who='t')
+    ck('二-7 停用白名單外的名字 ⇒ 被拒', refused and r is None)
+    audit = [x for x in sg.read_ledger() if x.get('action') in ('delete', 'create', 'disable') and not x.get('ok')]
+    ck('二-8 每一次被拒都寫進稽核(照 ⑨ 第 6 條不靜默)', len(audit) >= 4 and all('refused' in x.get('note', '') for x in audit), audit)
+
+    # ── 三 真排程器上的假排程 ──
+    real('schtasks', '/delete', '/tn', FAKE, '/f')            # 本測試自己的前置清理(假排程是本測試建的、名稱含 FAKE_C1458,不是 Jim 的)
+    cr = real('schtasks', '/create', '/tn', FAKE, '/tr', 'cmd /c exit 0', '/sc', 'once', '/st', '23:59', '/f')
+    ck('三-0 前提:真排程器上建好假排程 %s' % FAKE, cr.returncode == 0 and task_exists(FAKE), (cr.returncode, cr.stdout, cr.stderr))
+    try:
+        cleaned = []
+        for nm in list(sg.OWN_TASKS) + [FAKE]:            # 「清理面對一個名字很像的排程」:對全部已知名 + 假排程各跑一次清理
+            rr, refused, msg = sg.delete_task(lambda a: subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace'), nm, who='cleanup')
+            if nm == FAKE:
+                cleaned.append((refused, msg))
+        ck('三-1 ★清理跑完之後假排程還在(白名單外的名字很像的排程一個字都沒動)', task_exists(FAKE))
+        ck('三-2 且清理有報出來(refused + 訊息指名)', cleaned and cleaned[0][0] and FAKE in cleaned[0][1], cleaned)
+        # 紅向①:白名單換成前綴寫法 ⇒ 這個假排程會被當成「自己的」去刪
+        sg.audit('create', FAKE, 'forged', True, 'red-proof forged ledger line')         # 偽造一筆紀錄(模擬紀錄被污染)
+        orig = sg.in_whitelist
+        sg.in_whitelist = lambda n, names=None: (n or '').strip().casefold().startswith('smartpn')       # 前綴寫法
+        rr, refused, msg = sg.delete_task(lambda a: subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace'), FAKE, who='red')
+        sg.in_whitelist = orig
+        ck('紅向① 白名單換成前綴寫法 ⇒ 假排程真的被刪掉(證明三-1 的「還在」不是永遠綠)', (not refused) and not task_exists(FAKE), (refused, msg))
+    finally:
+        real('schtasks', '/delete', '/tn', FAKE, '/f')        # 本測試自己建的假排程,做完自己清掉
+    ck('三-9 收尾:假排程已不在機器上', not task_exists(FAKE))
+
+    # ── 四 takeover ──
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'install_pack'))
+    import takeover as tk
+    said = []
+
+    class Stub:
+        pass
+    st = Stub(); st.say = said.append
+    res = [{'name': 'SMARTPN_AUTO_RUN', 'xml': '<x/>', 'enabled': True, 'is_server': False},
+           {'name': 'SmartPN Flask Server', 'xml': '<x/>', 'enabled': True, 'is_server': True}]
+    out = tk.Takeover._allow_only(st, res, 'old')
+    ck('四-1 舊版排程篩選:只留白名單內的(SmartPN Flask Server),SMARTPN_AUTO_RUN 不動並報出來', [t['name'] for t in out] == ['SmartPN Flask Server']
+       and any('SMARTPN_AUTO_RUN' in s and 'NOT touched' in s for s in said), (out, said))
+    st2 = Stub(); st2.say = said.append
+    try:
+        tk.Takeover._allow_only(st2, [{'name': 'Jim_Starts_Old_Server', 'xml': '<x/>', 'enabled': True, 'is_server': True}], 'old'); raised = False
+    except RuntimeError as e:
+        raised = 'not in the allow-list' in str(e)
+    ck('四-2 一個不在白名單、卻會啟動舊伺服器的排程 ⇒ 不動它,並停手(RuntimeError,請人工處理)', raised)
+
+    # ── 五 靜態掃描 ──
+    hits = scan(ROOT)
+    ck('五-1 全樹沒有任何一處(sched_guard 以外)直接 `schtasks … /delete`、`/change … /disable`、Unregister-/Disable-/Set-ScheduledTask', not hits, hits[:8])
+    d = tempfile.mkdtemp(prefix='sgscan_')
+    open(os.path.join(d, 'bad.py'), 'w', encoding='utf-8').write("import subprocess\nsubprocess.run(['schtasks', '/delete', '/tn', 'X', '/f'])\n")
+    open(os.path.join(d, 'bad2.ps1'), 'w', encoding='utf-8').write("Get-ScheduledTask | Where-Object { $_.TaskName -like 'SMARTPN*' } | Unregister-ScheduledTask -Confirm:$false\n")
+    ck('紅向③ 往樹裡丟一支有 `schtasks /delete` 的 py 與一支前綴 Unregister 的 ps1 ⇒ 靜態掃描兩支都抓到', sorted(h[0] for h in scan(d)) == ['bad.py', 'bad2.ps1'], scan(d))
+
+    print('=' * 50)
+    print('排程白名單:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+    return 0 if all(RES) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

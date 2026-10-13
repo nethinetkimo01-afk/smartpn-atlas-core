@@ -32,7 +32,14 @@ import nightly_update as nu
 from app import app
 
 SCPATH = os.path.join(HERE, 'flask_backend', 'data', 'nightly_selfcheck.json')
-TASK   = 'SmartPN-TEST-%d' % os.getpid()
+TASK   = 'atlas_update_single_channel_test'      # ★固定名(C-1458:排程白名單逐名,不得用 pid 之類動態名)
+sys.path.insert(0, os.path.join(HERE, 'flask_backend'))
+import sched_guard as sg                                  # noqa: E402
+os.environ['ATLAS_SCHED_LEDGER'] = os.path.join(tempfile.gettempdir(), 'atlas_update_single_channel_sched_ledger.jsonl')
+
+
+def _sg_run(a):
+    return subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace', timeout=60)
 
 RESULTS = []
 def record(t, ok, d=""):
@@ -86,9 +93,10 @@ def main():
         with open(bat, 'w', encoding='utf-8') as f:
             f.write('@echo off\r\n"%s" "%s"\r\n' % (sys.executable, pyf))
         # 建拋棄式排程（/sc ONCE 未來時間；不真等它，靠 /run 立即觸發）
-        cr = subprocess.run(['schtasks', '/create', '/tn', TASK, '/tr', '"%s"' % bat,
-                             '/sc', 'ONCE', '/st', '23:59', '/f'],
-                            capture_output=True, encoding='utf-8', errors='replace', timeout=60)
+        cr, _refused, _msg = sg.create_task(_sg_run, ['schtasks', '/create', '/tn', TASK, '/tr', '"%s"' % bat,
+                                                       '/sc', 'ONCE', '/st', '23:59', '/f'], who='test_update_single_channel')
+        if _refused:
+            raise AssertionError(_msg)
         registered = cr.returncode == 0
         # 清掉舊 selfcheck 以便偵測「新結果」
         if os.path.isfile(SCPATH): os.remove(SCPATH)
@@ -183,8 +191,7 @@ def main():
                t6_ok and t6_red, "\n".join(t6d) + f"\n紅向:舊就地POST被抓={t6_red}")
 
     finally:
-        subprocess.run(['schtasks', '/delete', '/tn', TASK, '/f'],
-                       capture_output=True, encoding='utf-8', errors='replace', timeout=60)
+        sg.delete_task(_sg_run, TASK, who='test_update_single_channel')
         for _f in ('bat', 'pyf'):
             try:
                 _p = locals().get(_f)

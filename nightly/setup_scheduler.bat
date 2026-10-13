@@ -13,8 +13,9 @@ SET TASKNAME_2=Atlas_Nightly_2300
 echo Setting up Atlas nightly tasks...
 
 REM Remove existing tasks if present
-schtasks /delete /tn "%TASKNAME_1%" /f 2>nul
-schtasks /delete /tn "%TASKNAME_2%" /f 2>nul
+REM (C-1458) Deleting tasks goes through the sched_guard allow-list + registration ledger only; an unlisted name is NOT touched.
+python "%~dp0..\flask_backend\sched_guard.py" delete "%TASKNAME_1%"
+python "%~dp0..\flask_backend\sched_guard.py" delete "%TASKNAME_2%"
 
 REM Primary run at 20:00
 schtasks /create ^
@@ -30,6 +31,7 @@ IF %ERRORLEVEL% NEQ 0 (
     pause
     exit /b 1
 )
+python "%~dp0..\flask_backend\sched_guard.py" record-create "%TASKNAME_1%"
 
 REM Backup run at 23:00
 schtasks /create ^
@@ -45,6 +47,7 @@ IF %ERRORLEVEL% NEQ 0 (
     pause
     exit /b 1
 )
+python "%~dp0..\flask_backend\sched_guard.py" record-create "%TASKNAME_2%"
 
 echo.
 echo Tasks registered:

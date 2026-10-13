@@ -382,8 +382,12 @@ def register_schtask(root, task_name=None, runas=None, run_time=None, print_only
     if print_only:
         return True, '（--print-only）未真的註冊；指令如上'
 
-    create = subprocess.run(cmd, capture_output=True, encoding='utf-8',
-                            errors='replace', timeout=120)
+    import sched_guard as _sg      # ★排程只准逐名白名單、建成功留註冊紀錄(C-1458)
+    create, _refused, _msg = _sg.create_task(
+        lambda a: subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace', timeout=120),
+        cmd, who='nightly_update.register', say=_emit)
+    if _refused:
+        return False, _msg
     if create.returncode != 0:
         return False, ('schtasks /create rc=%s：%s'
                        % (create.returncode, (create.stderr or create.stdout or '').strip()[-200:]))

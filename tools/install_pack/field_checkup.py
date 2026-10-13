@@ -37,6 +37,7 @@ ROOT = os.environ.get('SMARTPN_ROOT') or r'C:\SmartPN'
 DRILL = bool(os.environ.get('SMARTPN_DRILL'))
 NO_WINDOW = 0x08000000
 sys.path.insert(0, HERE)
+import sched_guard as sg          # ★排程只准逐名白名單(C-1458)
 
 LINES = []
 R = {}                      # id -> (status, title, lines)
@@ -330,13 +331,17 @@ def check_permissions():
     with open(xml, 'w', encoding='utf-16') as f:
         f.write(tmp_task_xml('cmd.exe', '/c exit 0'))
     name = 'SmartPN Checkup Test'
-    cr = run([tool('schtasks'), '/Create', '/TN', name, '/XML', xml, '/F'])
+    cr, _refused, _msg = sg.create_task(run, [tool('schtasks'), '/Create', '/TN', name, '/XML', xml, '/F'], who='field_checkup.tmp')
+    if _refused:
+        raise RuntimeError(_msg)
     lines.append('throw-away task CREATE (BootTrigger, run as SYSTEM, from XML): rc=%s  %s' % (cr.returncode, raw(cr, 250)))
     ok_create = cr.returncode == 0
     if ok_create:
         q = run([tool('schtasks'), '/Query', '/TN', name])
         lines.append('  query it back: rc=%s' % q.returncode)
-        dl = run([tool('schtasks'), '/Delete', '/TN', name, '/F'])
+        dl, _rf, _m = sg.delete_task(run, name, who='field_checkup.tmp', schtasks=tool('schtasks'))
+        if _rf:
+            raise RuntimeError(_m)
         lines.append('  delete it: rc=%s  %s' % (dl.returncode, raw(dl, 150)))
         if dl.returncode != 0:
             lines.append('  WARNING: the throw-away task "%s" could not be deleted - delete it by hand in Task Scheduler.' % name)
@@ -445,7 +450,9 @@ def check_share():
         with open(xml, 'w', encoding='utf-16') as f:
             f.write(tmp_task_xml(py, '"%s"' % script, boot=False))
         name = 'SmartPN Checkup Probe'
-        cr = run([tool('schtasks'), '/Create', '/TN', name, '/XML', xml, '/F'])
+        cr, _refused, _msg = sg.create_task(run, [tool('schtasks'), '/Create', '/TN', name, '/XML', xml, '/F'], who='field_checkup.probe')
+        if _refused:
+            raise RuntimeError(_msg)
         lines.append('one-shot SYSTEM task create: rc=%s  %s' % (cr.returncode, raw(cr, 200)))
         if cr.returncode == 0:
             rr = run([tool('schtasks'), '/Run', '/TN', name])
@@ -461,7 +468,7 @@ def check_share():
                 sysok = 'write_ok=True' in body
             else:
                 lines.append('  the SYSTEM probe did not report back within 60 seconds')
-            run([tool('schtasks'), '/Delete', '/TN', name, '/F'])
+            sg.delete_task(run, name, who='field_checkup.probe', schtasks=tool('schtasks'))
         shutil.rmtree(d, ignore_errors=True)
         ENV['share_system_ok'] = sysok
         lines.append('SYSTEM identity can write to the share: %s' % ({True: 'YES', False: 'NO', None: 'UNKNOWN'}[sysok]))

@@ -111,8 +111,17 @@ class Pack(dep.Deploy):
             self.step('S. 每日備份 schtask', False, self.r['schtask']['detail'])
             self.warn('備份 schtask 未註冊：找不到 %s → 請回報中樞。' % bat)
             return False
-        create = dep.run(['schtasks', '/create', '/tn', BACKUP_TASK_NAME, '/tr', '"%s"' % bat,
-                          '/sc', 'daily', '/st', '02:00', '/f'], timeout=120)
+        sys.path.insert(0, os.path.join(self.root, 'flask_backend'))      # 橋接之後樹已經在;排程白名單那唯一一份就在樹裡(C-1458)
+        import sched_guard as _sg
+        create, _refused, _msg = _sg.create_task(
+            lambda a: dep.run(a, timeout=120),
+            ['schtasks', '/create', '/tn', BACKUP_TASK_NAME, '/tr', '"%s"' % bat, '/sc', 'daily', '/st', '02:00', '/f'],
+            who='pack_main.backup_schtask', say=dep._emit)
+        if _refused:
+            self.r['schtask'] = {'ok': False, 'skipped': False, 'detail': _msg}
+            self.step('S-1 註冊 schtask(白名單)', False, _msg)
+            self.warn('備份 schtask 名稱不在白名單內,未註冊:%s' % _msg)
+            return False
         if create.returncode != 0:
             msg = (create.stderr or create.stdout or '').strip()[-200:]
             self.r['schtask'] = {'ok': False, 'skipped': False,

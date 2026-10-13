@@ -20,6 +20,9 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sched_guard as sg          # ★排程只准逐名白名單(C-1458)
+
 ROOT = os.environ.get('SMARTPN_ROOT') or r'C:\SmartPN'
 PORT = int(os.environ.get('SMARTPN_PORT') or 5000)
 DRILL = bool(os.environ.get('SMARTPN_DRILL'))
@@ -166,7 +169,9 @@ def check_system_share():
                 % (py, os.path.join(be, 'boot.py'), be))
     ok = False
     try:
-        r = run([tool('schtasks'), '/Create', '/TN', TASK_PROBE, '/XML', xml, '/F'])
+        r, _refused, _msg = sg.create_task(run, [tool('schtasks'), '/Create', '/TN', TASK_PROBE, '/XML', xml, '/F'], who='field_report.probe')
+        if _refused:
+            raise RuntimeError(_msg)
         if r.returncode != 0:
             det.append('could not create the one-shot probe task (needs administrator): %s' % a((r.stdout + r.stderr).strip())[-150:])
         else:
@@ -186,7 +191,7 @@ def check_system_share():
             else:
                 det.append('the probe task did not report back within 90 seconds')
     finally:
-        run([tool('schtasks'), '/Delete', '/TN', TASK_PROBE, '/F'])
+        sg.delete_task(run, TASK_PROBE, who='field_report.probe', schtasks=tool('schtasks'))
         for f in (xml,):
             try:
                 os.remove(f)

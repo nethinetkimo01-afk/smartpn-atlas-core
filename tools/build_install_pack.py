@@ -188,6 +188,7 @@ def main():
     if os.path.exists(a4):
         shutil.copy2(a4, out)                                                                              # 放 129 旁邊的 A4 三行提示
     shutil.copy2(os.path.join(HERE, 'install_pack', 'field_report.py'), os.path.join(out, 'installer'))
+    shutil.copy2(os.path.join(HERE, '..', 'flask_backend', 'sched_guard.py'), os.path.join(out, 'installer'))     # ★排程白名單那唯一一份(C-1458):安裝端用同一份,不手寫第二份
     shutil.copy2(os.path.join(HERE, 'install_pack', 'takeover.py'), os.path.join(out, 'installer'))           # 接手舊版(5000 被七月舊版佔住時)
     shutil.copy2(os.path.join(HERE, 'install_pack', 'field_checkup.py'), os.path.join(out, 'installer'))      # 裝之前先跑的體檢(只讀)
     shutil.copy2(os.path.join(HERE, 'install_pack', 'FIELD_CHECKUP.bat'), out)

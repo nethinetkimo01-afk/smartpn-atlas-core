@@ -10,6 +10,9 @@ import os, subprocess, sys, time, io
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
 TN = 'atlas_qc3_probe'
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_backend'))
+import sched_guard as sg      # ★C-1458:建/刪排程只准逐名白名單 + 註冊紀錄
+os.environ.setdefault('ATLAS_SCHED_LEDGER', os.path.join(os.environ.get('TEMP') or '.', 'atlas_qc_probe_sched_ledger.jsonl'))
 SCRATCH = os.environ.get('QC3_DIR') or os.path.dirname(os.path.abspath(__file__))
 BAT = os.path.join(SCRATCH, '_qc3_sleep.bat')
 LOG = os.path.join(SCRATCH, '_qc3_sleep.log')
@@ -47,6 +50,7 @@ print()
 rc, out = sh(['schtasks', '/create', '/tn', TN, '/tr', '"%s"' % BAT,
               '/sc', 'daily', '/st', '23:58', '/ru', RUNAS, '/it', '/f'])
 print('[建立] rc=%s  %s' % (rc, out[:160]))
+sg.record_create(TN, who='_qc3', ok=(rc == 0))
 
 rc1, out1 = sh(['schtasks', '/run', '/tn', TN])
 print('[第1次 /run] rc=%s  %s' % (rc1, out1[:200]))
@@ -64,7 +68,7 @@ print('★判定：第2次 rc %s 0 → %s'
 print()
 
 # 任務不存在時的 rc（另一個 503 來源，供對照）
-sh(['schtasks', '/delete', '/tn', TN, '/f'])
+sg.delete_task(lambda a: subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace'), TN, who='_qc3')
 rc3, out3 = sh(['schtasks', '/run', '/tn', TN])
 print('[對照：任務不存在時 /run] rc=%s  %s' % (rc3, out3[:200]))
 

@@ -83,6 +83,29 @@ PACK = os.path.join(SIM_DESKTOP, 'deploy_129')        # ★真包（每趟演練
 # ★drill 名的排程：跑完自刪，絕不碰真機的「Atlas 每日備份」「SmartPN 每晚自動更新」。
 DRILL_BACKUP_TASK = 'atlas_deploy_drill_backup'
 DRILL_NIGHTLY_TASK = 'atlas_deploy_drill_nightly'
+
+# ★C-1458:演練建/刪排程一律走 sched_guard(逐名白名單 + 註冊紀錄);紀錄檔固定在 temp,跨輪次保留,收尾清理才認得出「這是我建的」。
+sys.path.insert(0, os.path.join(ROOT, 'flask_backend'))
+import sched_guard as sg                                  # noqa: E402
+SCHED_LEDGER = os.path.join(tempfile.gettempdir(), 'atlas_deploy_drill_sched_ledger.jsonl')
+os.environ['ATLAS_SCHED_LEDGER'] = SCHED_LEDGER
+
+
+def _sg_run(a):
+    return subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace')
+
+
+def drill_task_create(argv):
+    r, refused, msg = sg.create_task(_sg_run, argv, who='drill')
+    if refused:
+        raise AssertionError(msg)
+    return r
+
+
+def drill_task_delete(name):
+    r, refused, msg = sg.delete_task(_sg_run, name, who='drill')
+    return r
+
 DRILL_RUNAS = os.environ.get('USERNAME') or 'drilluser'
 
 RESULTS = []
@@ -553,9 +576,8 @@ def _sched_can_dispatch_it():
     except OSError:
         pass
     tn = 'atlas_deploy_drill_itprobe'
-    subprocess.run(['schtasks', '/create', '/tn', tn, '/tr', '"%s"' % bat, '/sc', 'daily',
-                    '/st', '23:59', '/ru', DRILL_RUNAS, '/it', '/f'],
-                   capture_output=True, encoding='utf-8', errors='replace')
+    drill_task_create(['schtasks', '/create', '/tn', tn, '/tr', '"%s"' % bat, '/sc', 'daily',
+                       '/st', '23:59', '/ru', DRILL_RUNAS, '/it', '/f'])
     subprocess.run(['schtasks', '/run', '/tn', tn], capture_output=True,
                    encoding='utf-8', errors='replace')
     deadline = _t.time() + 20
@@ -565,8 +587,7 @@ def _sched_can_dispatch_it():
             ran = True
             break
         _t.sleep(1)
-    subprocess.run(['schtasks', '/delete', '/tn', tn, '/f'], capture_output=True,
-                   encoding='utf-8', errors='replace')
+    drill_task_delete(tn)
     return ran
 
 
@@ -660,8 +681,7 @@ def drill_update_button(rel_sha):
           'status=%s　role=%s' % (st, (body.get('user') or {}).get('role')))
 
     # ── 4a：排程沒註冊 → 必須明講叫不動（★這就是新合約的紅向）──
-    subprocess.run(['schtasks', '/delete', '/tn', DRILL_NIGHTLY_TASK, '/f'],
-                   capture_output=True, encoding='utf-8', errors='replace')
+    drill_task_delete(DRILL_NIGHTLY_TASK)
     pre = dep.fingerprint(SIM_DB)
     st, body = post('/api/system/update', {})
     check('演練4a 排程未註冊 → 更新鍵回 503 `blocked_by=trigger`（明講叫不動，不是靜默成功）',
@@ -712,10 +732,8 @@ def drill_update_button(rel_sha):
     if not dispatched:
         check('★未驗項（據實記，非綠非紅）：本機派不動 /it 排程 → 「Windows 派工」那一段驗不到',
               True, '探針：/it 任務 Queued 不執行；本場改跑排程指向的同一支執行體')
-    subprocess.run(['schtasks', '/delete', '/tn', DRILL_NIGHTLY_TASK, '/f'],
-                   capture_output=True, encoding='utf-8', errors='replace')
-    subprocess.run(['schtasks', '/delete', '/tn', DRILL_BACKUP_TASK, '/f'],
-                   capture_output=True, encoding='utf-8', errors='replace')
+    drill_task_delete(DRILL_NIGHTLY_TASK)
+    drill_task_delete(DRILL_BACKUP_TASK)
 
 
 def _set_sim_gate(**fields):
