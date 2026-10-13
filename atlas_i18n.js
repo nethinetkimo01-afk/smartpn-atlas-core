@@ -148,6 +148,12 @@
                        en: 'Inserted a row below row {n} ({m} later rows renumbered)',
                        vi: 'Đã chèn một dòng dưới công đoạn {n} ({m} dòng sau được đánh số lại)' },
     /* —— ★A-2/A-3/A-4(中樞 2026-10-13 10:15):刪道/刪版確認、合計人數驗證 —— */
+    'st.locked_typing': { zh: '這一版已鎖定:你在畫面上改的內容還沒存,要按「另存新版」才會存成新的草稿;不按直接離開,修改不會留下。',
+                       en: 'This version is locked: what you type here is not saved yet. Press "Save as new version" to keep it as a new draft; leaving without it discards the changes.',
+                       vi: 'Phiên bản này đã khoá: nội dung bạn nhập chưa được lưu. Nhấn "Lưu bản mới" để giữ thành bản nháp mới; rời trang mà không nhấn sẽ mất thay đổi.' },
+    'st.saveas_dup': { zh: '已另存新版「{name}」,現在編輯的是新版(你取的名字「{asked}」已有版本在用,系統自動加了編號)',
+                       en: 'Saved as new version "{name}"; you are now editing it (the name "{asked}" was already taken, so a number was added)',
+                       vi: 'Đã lưu bản mới "{name}"; bạn đang chỉnh sửa bản này (tên "{asked}" đã có nên hệ thống tự thêm số)' },
     'ask.delrow.t':  { zh: '刪除第 {n} 道', en: 'Delete row {n}', vi: 'Xoá công đoạn {n}' },
     'ask.delrow':    { zh: '要刪除第 {n} 道「{name}」嗎？\n這一道已填 {k} 格；刪除後同分區後面 {m} 道的序號會往前重排（共影響 {t} 列）。\n刪除後不可復原。',
                        en: 'Delete row {n} "{name}"?\n{k} cells are filled; the {m} later rows in this zone will be renumbered ({t} rows affected).\nThis cannot be undone.',
@@ -1034,6 +1040,17 @@
 
   // ★降級標示的樣式（淡色括號）跟著元件走，版面不必各自定義一次（D-42）
   try {
+    // ★B-1(中樞 2026-10-13 10:15):資料庫存的送審/審核時間是 UTC(`datetime('now')`),畫面直接顯示會與本地差幾小時
+    //   (實測差 7 小時)。顯示時一律轉成瀏覽器本地時間;解析不了的原樣回傳,不丟字。
+    window.atlasLocalTime = function (s) {
+      if (!s) return s;
+      var m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+      if (!m) return s;
+      var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+      if (isNaN(d.getTime())) return s;
+      var p = function (n) { return (n < 10 ? '0' : '') + n; };
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    };
     var st = document.createElement('style');
     st.textContent = '.i18n-fb{color:#a9b3c6;font-size:.85em;margin-left:2px;font-weight:400}';
     (document.head || document.documentElement).appendChild(st);

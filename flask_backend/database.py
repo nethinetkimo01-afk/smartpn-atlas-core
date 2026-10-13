@@ -1244,7 +1244,10 @@ def get_reviews(header_id=None, status=None):
                       --   ★取法與上面那一欄 art 完全對稱(同一張 ob_articles、同一個 ORDER BY id LIMIT 1),
                       --   ★不另發明第二種對應法。LEFT JOIN 的精神照舊:掛不到 model 就回 NULL,不濾掉那一列。
                       (SELECT m.model_key FROM ob_articles a JOIN model m ON a.model_id=m.id
-                        WHERE a.header_id=r.header_id ORDER BY a.id LIMIT 1) AS model_key
+                        WHERE a.header_id=r.header_id ORDER BY a.id LIMIT 1) AS model_key,
+                      -- ★B-6:多回 model_id,審核佇列的「查看」才開得到新的 Model 編輯頁
+                      (SELECT a.model_id FROM ob_articles a
+                        WHERE a.header_id=r.header_id AND a.model_id IS NOT NULL ORDER BY a.id LIMIT 1) AS model_id
                FROM ie_review r LEFT JOIN ob_header h ON r.header_id=h.id
                WHERE 1=1'''
         params = []

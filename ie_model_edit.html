@@ -590,8 +590,11 @@ function _syncUrl(){
     history.replaceState(null, '', u.toString());
   }catch(e){ /* 舊瀏覽器沒有 URL/History → 靜默略過，不影響既有行為 */ }
 }
-async function setSeg(s){ SEG=s; _syncUrl(); await load(); }
-async function setEolr(e){ EOLR=e; _syncUrl(); await load(); }
+// ★B-5(中樞 2026-10-13 10:15):切段/切 60↔120/切版本之前先清掉訊息列——否則畫面上還掛著上一個動作的訊息
+//   (實測:切到 60 還顯示「群組 #2135 的合計人數已改為 -3」),讀的人會以為是這一頁的事。
+function clearMsg(){ window.__lockedHinted=false; const m=$('msg'); if(m){ m.textContent=''; m.className='msg'; m.removeAttribute('data-c6'); m.removeAttribute('data-c7'); } }
+async function setSeg(s){ clearMsg(); SEG=s; _syncUrl(); await load(); }
+async function setEolr(e){ clearMsg(); EOLR=e; _syncUrl(); await load(); }
 
 async function load(){
   renderTabs();
@@ -742,7 +745,7 @@ function applyReviewUi(){
     pb.style.display = PENDING? '' : 'none';
     pb.textContent = PENDING
       ? AtlasI18n.t('st.pending',{who:st.submitted_by||'(未署名)',
-                                  when:st.submitted_at||'(無時間)'})
+                                  when:(window.atlasLocalTime?atlasLocalTime(st.submitted_at):st.submitted_at)||'(無時間)'})   // B-1:UTC → 本地
       : '';
   }
   // ★03 部 C1「pending 時兩鈕互換」＋ 04 部閘 3（manager ❌）。
@@ -1853,6 +1856,11 @@ let IS_MANAGER=false;
 //   ★**不會**觸發它,★所以「跟著理論人數變」不會被誤判成「人工覆寫」。
 document.addEventListener('input', function(ev){
   const t=ev.target;
+  // ★B-3(中樞 2026-10-13 10:15):鎖定版上可以先在畫面上改(2026-10-07 修正單 7a:改的是暫存版,要按「另存新版」才成為新草稿),
+  //   但原本打了字沒有任何說明,使用者以為已經存了。第一次在鎖定版上打字時說清楚:還沒存、要怎麼留下。
+  if(t && isCell(t) && t.closest && t.closest('#grid') && typeof lockedEditMode==='function' && lockedEditMode() && !window.__lockedHinted){
+    window.__lockedHinted=true; msg(AtlasI18n.t('st.locked_typing'), false);
+  }
   if(t && isCell(t) && t.classList && t.classList.contains('ac')
      && t.getAttribute('data-auto')==='1'){
     t.removeAttribute('data-auto');
@@ -2596,7 +2604,7 @@ async function saveGroupHc(gid, el){
 
 // ══ ★★C-055（2026-08-15，G-33）版本下拉 ＋ 另存新檔 ══════════════════════════
 // 規格 8-2。API 層早就通了（`GET/POST /api/model/<id>/ie_stages`），本輪補的是入口。
-let STAGES=[], STAGE_ID=null;
+let STAGES=[], STAGE_ID=(parseInt(new URLSearchParams(location.search).get('stage_id')||'',10)||null);   // B-6:審核佇列「查看」帶版本進來
 // ★徽章文字**由後端的 `badge`／`badge_date` 決定**，前端只負責翻譯 ——
 //   前端自己判 approved/was_approved/draft ＝ 第二份判準，必然與列表頁分岔（D-42）。
 function stageLabel(s){
@@ -2707,6 +2715,7 @@ async function loadStages(){
   }
 }
 async function switchStage(id){
+  clearMsg();                                       // B-5
   if(SCRATCH_ID){
     // 鎖定版上有尚未另存的改動:切版 = 放棄它們,先問
     if(String(id)===String(SCRATCH_SRC)){ const s0=$('stage-sel'); if(s0) s0.value=SCRATCH_SRC; return; }
@@ -2737,7 +2746,9 @@ async function saveAsStage(){
       SCRATCH_ID = null; SCRATCH_SRC = null;
       STAGE_ID = rr.stage_id || STAGE_ID;
       await load();
-      msg(AtlasI18n.t('st.saveas',{name:rr.stage_name||name}),true);
+      { const _real = rr.stage_name||name;       // B-4:說實際的名字;被自動加編號時說明原因
+        if(_real!==name) msg(AtlasI18n.t('st.saveas_dup',{name:_real,asked:name}),true);
+        else msg(AtlasI18n.t('st.saveas',{name:name}),true); }
     }catch(e){ msgSaveFail(e); }
     return;
   }
@@ -2765,7 +2776,10 @@ async function saveAsStage(){
     }else{
       await load();
     }
-    msg(AtlasI18n.t('st.saveas',{name:name}),true);
+    // ★B-4(中樞 2026-10-13 10:15):名字已有人用時後端會自動加編號(例「X (2)」);訊息要說【實際的名字】並說明為什麼不同。
+    { const _real = (typeof r!=='undefined' && r && r.stage_name) ? r.stage_name : name;
+      if(_real!==name) msg(AtlasI18n.t('st.saveas_dup',{name:_real,asked:name}),true);
+      else msg(AtlasI18n.t('st.saveas',{name:name}),true); }
   }catch(e){ msgSaveFail(e); }
 }
 // ★★C-653（S14 K8 E-15／裁定 5，Jim 2026-08-18：「未審核通過的可刪；已通過的、

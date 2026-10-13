@@ -220,10 +220,10 @@ async function loadQueue(useCache){
     <div class="qcard" data-id="${r.id}">
       <div class="meta">
         <div class="model" data-c6="3">${esc(r.model_name||'(已刪鞋型)')} <span class="sub" data-c6="3">ART ${esc(r.art||'—')}</span></div>
-        <div class="sub" data-c6="3">送審版本：<b data-c6="3">${esc(r.stage_name||('#'+(r.stage_id??'')))}</b>　送審人：${esc(r.submitted_by||'—')}　送審時間：${esc(r.submitted_at||'—')}</div>
+        <div class="sub" data-c6="3">送審版本：<b data-c6="3">${esc(r.stage_name||('#'+(r.stage_id??'')))}</b>　送審人：${esc(r.submitted_by||'—')}　送審時間：${esc((window.atlasLocalTime?atlasLocalTime(r.submitted_at):r.submitted_at)||'—')}</div>
       </div>
       <div class="qbtns">
-        <button class="b-view" onclick="viewIE(${r.header_id})">查看</button>
+        <button class="b-view" onclick="viewIE(${r.header_id},${r.model_id||0},${r.model_stage_id||0})">查看</button>
         <button class="b-ok" onclick="approve(${r.id})">確認通過</button>
         <button class="b-no" onclick="reject(${r.id})">駁回</button>
       </div>
@@ -272,12 +272,12 @@ async function loadHistory(useCache){          // ★★C-1233:同 loadQueue,★
       <td>${esc(r.model_name||'(已刪)')}<div class="sub" style="font-size:11px;color:#889">${esc(r.art||'')}${r.art_changed?' <b style="color:#b00020">ART 組成已變更</b>':''}</div></td>
       <td>${esc(r.stage_name||('#'+(r.stage_id??'')))}</td>
       <td>${esc(r.submitted_by||'—')}</td>
-      <td>${esc(r.submitted_at||'—')}</td>
+      <td>${esc((window.atlasLocalTime?atlasLocalTime(r.submitted_at):r.submitted_at)||'—')}</td>
       <td><span class="st st-${r.status}${r.approval_void?' st-approved-void':''}">${stName[r.status]||esc(r.status)}</span></td>
       <td class="rr">${/* ★★C-1032(規格 8-4-14【二】):【駁回原因】—— ★值 = 後端 get_reviews() 本來就回的 reject_reason(★後端 0 位元)。★非 rejected 的列 ⇒ 、—。★rejected 而原因是空字串(★直呼 API 帶 reason:'' 進來的那種)⇒ 、(未填)、—— ★不得印成、—、,那會跟【不是駁回】混成同一格。 */''}${r.status==='rejected' ? (String(r.reject_reason||'').trim() ? esc(r.reject_reason) : '（未填）') : '—'}</td>
       <td>${esc(r.reviewed_by||'—')}</td>
       <td>${esc(r.source||'—')}</td>
-      <td>${esc(r.reviewed_at||'—')}</td>
+      <td>${esc((window.atlasLocalTime?atlasLocalTime(r.reviewed_at):r.reviewed_at)||'—')}</td>
       <td>${/* ★★C-1298(規格 51-4 驗收③:★同一筆看得到【誰 / 何時 / 原版本 → 新版本】四項齊)
               ——★【誰】【何時】是左邊那兩格;★這一格 = 【原版本 → 新版本】。
               ★值讀後端 get_reviews() 回的 lock_prev_stage_name(★權威是 ie_review 那一列,
@@ -297,7 +297,12 @@ async function loadHistory(useCache){          // ★★C-1233:同 loadQueue,★
     </tr>`).join('') + '</tbody></table>';
 }
 
-function viewIE(hid){ window.open('/ie/'+hid+'/detail', '_blank'); }
+// ★B-6(中樞 2026-10-13 10:15):「查看」原本開舊的 header 路頁面 /ie/<header_id>/detail,與編輯頁長得不一樣;
+//   改開新的 Model 編輯頁並帶上送審的那一版(stage_id)。掛不到 Model 的孤兒記錄才退回舊頁(原行為)。
+function viewIE(hid, mid, sid){
+  if(mid){ window.open('/ie-edit?model_id='+mid+'&eolr=120&segment=cutting'+(sid?('&stage_id='+sid):''), '_blank'); return; }
+  window.open('/ie/'+hid+'/detail', '_blank');
+}
 
 // ★★C-626：★反審核（S12：manager 從【已審核的明細】找出來按反審核 → 回到可指派）。
 //   ★後端 `unapprove_review()` 靠的是既有的 `unlock_model()`（它會清掉通過版）——
