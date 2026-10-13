@@ -114,6 +114,7 @@ table.zt{width:max-content;min-width:100%}
      A4 條文逐字只約束【鈕住在序號欄內】【不另開一欄】，沒有約束這一欄的對齊方式。
    ★★寬 76px 與 `.frz-2` 的 left:76px 都沒動——那兩個數字仍是同一件事的兩面。 */
 .zt .frz-1{left:0;width:76px;min-width:76px;max-width:76px;text-align:right;font-family:Consolas,monospace;color:#8a97b3}
+.zt td.frz-1 .pulled{font-size:10px;line-height:1.2;color:#b45309;font-weight:700;white-space:nowrap;text-align:right;font-family:inherit}   /* 工單 20261013 第四項:被拉上來的列 */
 .zt .frz-2{left:76px;min-width:150px}
 /* ★2026-10-10 工單 步 4(C-1371):裁斷機 材料欄排在部件欄前面且一起凍結 —— 凍結區仍是連續的一段。
    frz-m 的寬度寫死,名稱欄的 left 同步 = 76 + 120(兩個數字同一件事的兩面,同上面 frz-1 / frz-2 的寫法) */
@@ -1326,7 +1327,9 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
         ' data-mergesel="'+esc(selK)+'"'+
         ' onclick="if(!event.target.closest(\'button\'))toggleMergeSel(\''+esc(z)+'\','+s+')"'+
         ' style="cursor:pointer'+(selOn?';background:#fde68a;font-weight:700':'')+'"'+
-        ' title="'+esc(AtlasI18n.t('tip.mergesel'))+'">'+s+act+'</td>';
+        ' title="'+esc(AtlasI18n.t('tip.mergesel'))+'">'+s+act+
+        ((gi && gi.pulled && !isNew)? '<div class="pulled" data-pulled="'+esc(gi.label)+'" title="'+esc(AtlasI18n.t('tip.pulled',{n:s,g:gi.label}))+'">'+esc(AtlasI18n.t('row.pulled',{g:gi.label}))+'</div>' : '')+
+        '</td>';
   cols.forEach(c=>{
     let m=COL_META[c]; if(!m) return;
     // ★三套算法各走各的（Jim 令）：標時在「手填分區」是**源頭欄（黃底可填）**，
@@ -1462,7 +1465,8 @@ function rowHtml(z, r, cols, posts, stdSrc, isNew, gi){
         if(gi.pos>0) return;
         // 群的第一列：整群共用一格，格子裡是合計人數（手填），右邊一顆「解除」。
         h+='<td class="'+colCls(c)+'" rowspan="'+gi.size+'"'+
-           ' data-group-cell="'+gi.id+'" style="background:#eff6ff">'+
+           ' data-group-cell="'+gi.id+'" data-group-label="'+esc(gi.label||'')+'" style="background:#eff6ff">'+
+           (gi.label?('<div class="glab" style="font-size:10px;color:#2563eb;font-weight:700;text-align:center">'+esc(gi.label)+'</div>'):'')+
            '<input type="text" class="ghc" data-ghc="'+gi.id+'"'+
            ' value="'+esc(gi.headcount==null?'':String(gi.headcount))+'"'+
            ' placeholder="—" onchange="saveGroupHc('+gi.id+',this)"'+
@@ -1759,10 +1763,18 @@ function zoneTable(z){
   //   空分區正確的樣子是「只有一行空白新增列」，seq 從 1 起。
   // 合併群的列排在一起 —— 只動【顯示順序】，序號一個不動。
   //   排在一起才畫得出「實際人數併成一格」（rowspan 要求那幾列相鄰）。
-  const gmap = {};                       // seq -> {id, size, pos, headcount}
-  (z.groups||[]).forEach(g=>{
+  const gmap = {};                       // seq -> {id, size, pos, headcount, label, pulled}
+  // ★工單 20261013 第四項(依 ⑨ 第 6 條:顯示與資料不一致時必須說明,不得靜默):不相鄰合併時,成員列被拉到群的第一道下面,
+  //   序號欄仍是原序號(例 1、3、2)⇒ 被拉上來的列要標明「↑ 併入 Gn」。Gn 的編法與刪道訊息同一個(依群內最小序號排序,每個 EOLR 各自從 G1 起)。
+  const _rsq=(z.rows||[]).map(r=>r.seq).sort((a,b)=>a-b);
+  const _gsorted=(z.groups||[]).slice().sort((a,b)=>Math.min.apply(null,a.seqs)-Math.min.apply(null,b.seqs));
+  _gsorted.forEach((g,gi_)=>{
     const sq=(g.seqs||[]).slice().sort((a,b)=>a-b);
-    sq.forEach((q,i)=>{ gmap[q]={id:g.id, size:sq.length, pos:i, headcount:g.headcount}; });
+    sq.forEach((q,i)=>{
+      // 被拉上來 = 這一道在原序列裡【不是】緊接在群內前一道的下面(中間隔著不在群裡的道)
+      const pulled = i>0 && (_rsq.indexOf(q) !== _rsq.indexOf(sq[i-1])+1);
+      gmap[q]={id:g.id, size:sq.length, pos:i, headcount:g.headcount, label:'G'+(gi_+1), pulled:pulled};
+    });
   });
   const rows = orderRowsByGroup(z.rows, gmap);
   if(z.normal_time_nature==='公式') NT_FORMULA.add(z.zone); else NT_FORMULA.delete(z.zone);
