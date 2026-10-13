@@ -7019,6 +7019,15 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=No
         if serr:
             conn.rollback()
             return serr
+        # ★規格缺(規格書修正單_20261013 條 1-4):刪掉的那一道若在合併群裡,群組要怎麼處理(成員減一?只剩一道自動解除?)
+        #   規格查不到 ⇒ 不自補規則。在規格裁定前,這一種刪除【不執行】、資料一個位元都不動,並指名是哪個群,請先解除合併再刪。
+        #   (拿掉這段 = 回到舊行為:刪了之後群組裡留著指到別道的舊序號。)
+        _gin = _groups_containing_seq(conn, model_id, sid, segment, zone, seq)
+        if _gin:
+            conn.rollback()
+            return {'ok': False, 'conflict': True, 'code': 'GROUP_MEMBER_DELETE', 'group_ids': _gin,
+                    'error': '第 %d 道在合併群組裡(群組 #%s),刪除後群組要怎麼處理規格還沒定。請先解除合併,再刪這一道。'
+                             % (seq, '、#'.join(str(x) for x in _gin))}
         cur = conn.execute(
             'DELETE FROM model_ie_process '
             ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND stage_id=? '
@@ -7041,6 +7050,51 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=No
         return {'ok': False, 'error': str(e)}
     finally:
         conn.close()
+
+
+# ── 合併群組跟著道序號位移(規格書修正單_20261013_合併群組位移缺陷與群組per_EOLR 條 1;Jim 2026-10-13)──────────
+#   `model_ie_process_group.seqs` 存的是【道序號 JSON】(例 "[5, 6]"),不是 row id。
+#   插道 / 刪道把 `model_ie_process.seq` 位移之後,群組的 seqs 若不一起位移,就會指到別的道:
+#   合計人數套到錯的工序,而畫面完全正常、不報錯(實測:在 120 第 2 道後插一道,群組 [5,6] 的成員由
+#   「Phối phom、Nhồi phom」變成「May đế giữa、Phối phom」)。
+#   ★位移【與道序號的位移在同一個交易、同一個函式裡做】(`_shift_model_ie_seq`):不事後補償、不靠重算。
+#   ★該分區(同 model / stage / segment / zone)的【所有】群組都位移,不分 EOLR(群組成員改 per EOLR 之後兩版都要動)。
+def _parse_group_seqs(raw):
+    """群組 seqs 的讀法:正式格式是 JSON 清單;舊的 reorder 曾寫過 '5,6' 逗號格式,兩種都收(只讀;寫一律 JSON)。"""
+    import json as _json
+    s = str(raw or '').strip()
+    if not s:
+        return []
+    try:
+        v = _json.loads(s)
+        if isinstance(v, list):
+            return [int(x) for x in v]
+    except (ValueError, TypeError):
+        pass
+    return [int(x) for x in s.strip('[]').split(',') if x.strip()]
+
+
+def _shift_group_seqs(conn, model_id, stage_id, segment, zone, from_seq, delta):
+    """把該分區所有合併群裡 `seq > from_seq` 的成員位移 `delta`;回被改到的群數。呼叫端給的交易,不 commit。"""
+    import json as _json
+    n = 0
+    for g in conn.execute('SELECT id, seqs FROM model_ie_process_group '
+                          'WHERE model_id=? AND stage_id=? AND segment=? AND zone=?',
+                          (model_id, stage_id, segment, zone)).fetchall():
+        old = _parse_group_seqs(g['seqs'])
+        new = sorted(q + delta if q > int(from_seq) else q for q in old)
+        if new != sorted(old):
+            conn.execute('UPDATE model_ie_process_group SET seqs=? WHERE id=?', (_json.dumps(new), g['id']))
+            n += 1
+    return n
+
+
+def _groups_containing_seq(conn, model_id, stage_id, segment, zone, seq):
+    """該分區裡含有第 `seq` 道的合併群 id 清單(不分 EOLR)。"""
+    return [g['id'] for g in conn.execute(
+        'SELECT id, seqs FROM model_ie_process_group WHERE model_id=? AND stage_id=? AND segment=? AND zone=?',
+        (model_id, stage_id, segment, zone)).fetchall() if int(seq) in _parse_group_seqs(g['seqs'])]
+
 
 
 def _eolr_both(eolr):
@@ -7075,6 +7129,8 @@ def _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, from_seq, delta,
         return 0
     if not stage_id:
         return 0
+    # ★條 1:合併群的 seqs 與列的 seq 在【同一個交易】一起位移(見 `_shift_group_seqs` 的說明)。
+    _shift_group_seqs(conn, model_id, stage_id, segment, zone, from_seq, delta)
     ph = ','.join('?' * len(eolrs))
     base = (' FROM model_ie_process WHERE model_id=? AND segment=? AND zone=?'
             ' AND seq>? AND stage_id=? AND eolr IN (%s)' % ph)
@@ -7149,12 +7205,16 @@ def reorder_model_ie_rows(model_id, eolr, segment, zone, order, user='',
                     'SELECT id, seqs FROM model_ie_process_group '
                     'WHERE model_id=? AND stage_id=? AND segment=? AND zone=?',
                     (model_id, sid, seg, z)).fetchall():
-                old_seqs = [int(x) for x in str(g['seqs'] or '').split(',') if x.strip()]
+                # ★條 1 同一類病(規格書修正單_20261013):群組 seqs 的正式格式是 JSON 清單('[5, 6]'),
+                #   這裡原本用逗號格式讀寫 ⇒ 讀 '[5, 6]' 會 ValueError(整個排序被回滾),寫出的 '5,6' 又讓其他讀者(json.loads)壞掉。
+                #   改成與其他讀寫同一支格式(讀:`_parse_group_seqs`;寫:JSON)。
+                old_seqs = _parse_group_seqs(g['seqs'])
                 if not old_seqs:
                     continue
                 new_seqs = sorted(newmap.get(q, q) for q in old_seqs)
+                import json as _json
                 conn.execute('UPDATE model_ie_process_group SET seqs=? WHERE id=?',
-                             (','.join(str(q) for q in new_seqs), g['id']))
+                             (_json.dumps(new_seqs), g['id']))
         except sqlite3.OperationalError:
             pass                      # 舊庫沒有合併群表 → 沒事可做
         conn.commit()
