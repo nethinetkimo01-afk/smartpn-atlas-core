@@ -42,6 +42,10 @@ elif mode == 'noguard':
     db.list_ie_models = _lm
 elif mode == 'noassignedguard':
     db._assignees_of_header = lambda *a, **k: []
+elif mode == 'nosubmitguard':        # A-1 紅向:拿掉『已指派』檢查(model 路與 header 路)
+    import app as _app
+    _app._require_model_assigned = lambda *a, **k: None
+    _app._require_header_assigned = lambda *a, **k: None
 else:
-    raise SystemExit('mode 必須是 nosave、noguard 或 noassignedguard')
+    raise SystemExit('mode 必須是 nosave、noguard、noassignedguard 或 nosubmitguard')
 runpy.run_path(os.path.join(FB, 'serve.py'), run_name='__main__')

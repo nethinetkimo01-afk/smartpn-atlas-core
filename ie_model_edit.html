@@ -752,7 +752,8 @@ function applyReviewUi(){
   //     哪天角色集分岔了，改的是這一行而不是去動 READONLY。
   //   ★★C-657:★再加一個 `ROLE_READY` —— ★「★角色還沒問到」與「★角色是唯讀」
   //     ★是兩件不同的事,★而它們要的結果一樣(不給入口),★理由不一樣(見宣告處)。
-  const canReview = ROLE_READY && !READONLY && !st.unknown;
+  // ★A-1(中樞 2026-10-13 10:15):沒被指派的人不給送審/撤回(畫面層;API 層是 403)。
+  const canReview = ROLE_READY && !READONLY && !st.unknown && !UNASSIGNED;
   const sb=$('btn-submit-review'), wb=$('btn-withdraw-review');
   // ★鎖定版不給送審／撤回：C-019「鎖定 ＝ 停止收新版」，∴ 連送審的入口都不給
   //   （後端也擋，兩層 —— 畫面藏起來是 F-013②，後端 409 是鐵律②）。
@@ -765,7 +766,7 @@ function applyReviewUi(){
   //   ★★ROLE_READY 未成立時**不動**：/api/me 回來前拿掉會誤刪 editor 的鈕（C-657 fail-open，
   //     與 C-987 的 CAN_LOCK 那一段同一條紀律）。
   //   ★拿掉之後 `$()` 回 null，上面兩行的 `if(sb)`／`if(wb)` 守得住，重跑不炸。
-  if(ROLE_READY && !CAN_SUBMIT){
+  if(ROLE_READY && (!CAN_SUBMIT || UNASSIGNED)){        // A-1:未指派 ⇒ 入口節點數 0(從 DOM 拿掉)
     if(sb) sb.remove();
     if(wb) wb.remove();
   }

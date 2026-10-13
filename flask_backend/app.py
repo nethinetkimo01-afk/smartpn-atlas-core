@@ -365,7 +365,7 @@ def _require_ie_editor():
         return jsonify({'ok': False, 'error': '需要編輯以上權限'}), 403
     return None
 
-def _require_model_assigned(model_id):
+def _require_model_assigned(model_id, what='編輯'):
     """★F-032 後端閘：編輯者**只能編輯派給自己的** Model。
 
     **病（本輪實測，非紙上）**：`_require_editplus()` 只看角色、不看分派 →
@@ -388,7 +388,24 @@ def _require_model_assigned(model_id):
     if db.user_is_assigned_model(model_id, u['id']):
         return None
     return jsonify({'ok': False,
-                    'error': '這個型體沒有分派給你，不能編輯（請主管先分派）'}), 403
+                    'error': '這個型體沒有分派給你，不能%s（請主管先分派）' % what}), 403
+
+def _require_header_assigned(header_id, what='送審'):
+    """★A-1(中樞 2026-10-13 10:15):header 路的【已指派】閘(與 `_require_model_assigned` 同一個判準、header 為鍵)。
+    只擋 data_entry;fail-closed:查不到就當沒指派。"""
+    u = _auth_user()
+    if not u:
+        return jsonify({'ok': False, 'error': '請先登入'}), 401
+    if u['role'] != 'data_entry':
+        return None
+    try:
+        hid = int(header_id)
+    except (TypeError, ValueError):
+        hid = None
+    if hid is not None and hid in (db.get_assigned_header_ids(u['id']) or []):
+        return None
+    return jsonify({'ok': False, 'error': '這個型體沒有分派給你，不能%s（請主管先分派）' % what}), 403
+
 
 # GATE-1：統一輸入/存在性校驗小工具（缺參數→400、查無→404、絕不 500）
 def _bad(msg='參數錯誤'):
@@ -3174,6 +3191,8 @@ def api_model_review_submit(model_id):
     #   ★已被 8-4-16 取代 · Jim · 2026-09-11 —— ★原文不刪。★★admin 一律 403。
     err = _require_submitter()
     if err: return err
+    err = _require_model_assigned(model_id, '送審')      # A-1:沒被指派的 editor 不得送審(API 層)
+    if err: return err
     u = _auth_user() or {}
     # ★★C-643(裁定 1 後半):★`stage_id` ＝【畫面上那一版】—— ★不帶就沿用舊行為(有效版本)。
     #   ★實得(C-642):不帶的時候 editor 停在初版送審,而記錄記到的是最新那一版。
@@ -3202,6 +3221,8 @@ def api_model_review_withdraw(model_id):
     #   ★已被 8-4-16 取代 · Jim · 2026-09-11 —— ★原文不刪。
     #   ★撤回與送審★仍然同一道閘:送得出去卻撤不回來,等於把人鎖在待審狀態裡。
     err = _require_submitter()
+    if err: return err
+    err = _require_model_assigned(model_id, '撤回送審')   # A-1:撤回也要是被指派的人(與送審對稱)
     if err: return err
     u = _auth_user() or {}
     return jsonify(db.withdraw_model_review(model_id, u.get('username', '')))
@@ -4113,6 +4134,8 @@ def ie_review_submit():
     #   ★★四個角色一格都沒變（★admin 動手之前本來就 403）⇒ ★★這不是改功能（G-207）。
     err = _require_submitter()
     if err: return err
+    err = _require_header_assigned((request.get_json(force=True, silent=True) or {}).get('header_id'), '送審')       # A-1(header 路)
+    if err: return err
     u = _auth_user()
     d = request.get_json(force=True) or {}
     return jsonify(db.submit_ie_review(
@@ -4129,6 +4152,8 @@ def ie_review_withdraw():
     #   ★依據 8-4-16【四】M9 逐字【呼叫點 = 0】＋C-1032 / C-1033 紀律【舊那一行不得留成活碼】。
     #   ★★四個角色一格都沒變（★admin 動手之前本來就 403）⇒ ★★這不是改功能（G-207）。
     err = _require_submitter()
+    if err: return err
+    err = _require_header_assigned((request.get_json(force=True, silent=True) or {}).get('header_id'), '撤回送審')    # A-1(header 路)
     if err: return err
     u = _auth_user()
     d = request.get_json(force=True) or {}
@@ -4259,6 +4284,8 @@ def ie_stage_delete(header_id, stage_id):
     #   ⇒ ★★admin **403** · manager **403** · ★★editor ★由 403 改成★過得了閘。
     #   ★★業務規則那一層(通過過的版本 ⇒ 409)★在 db.delete_ie_stage() 裡,★本刀 0 位元。
     err = _require_stage_deleter()
+    if err: return err
+    err = _require_header_assigned(header_id, '刪版')                 # A-1 同型:header 路刪版也要是被指派的人
     if err: return err
     u = _auth_user()
     # ★★C-1037(規格 10_SPEC 8-4-19【三】【四】):★下面那一行★已被 8-4-19 取代 ——
