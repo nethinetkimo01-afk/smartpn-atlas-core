@@ -2093,7 +2093,7 @@ async function deleteRowAt(z, seq){
       body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,seq:seq,stage_id:STAGE_ID})});
     await load();
     const _dg = (r.dissolved_groups||[]);
-    if(_dg.length) msg(AtlasI18n.t('st.rowdel_ungrouped',{n:seq,m:(r.renumbered||0),g:_dg.map(x=>x.label).join('、')}),true);   // 依 ⑨ 第 6 條不得靜默(訊息列,不是對話框)
+    if(_dg.length) msg(AtlasI18n.t('st.rowdel_ungrouped',{n:seq,m:(r.renumbered||0),g:_dg.map(x=>x.label+((x.eolr!=null&&x.eolr!==EOLR)?('(EOLR '+x.eolr+')'):'')).join('、')}),true);   // 依 ⑨ 第 6 條不得靜默(訊息列,不是對話框)
     else msg(AtlasI18n.t('st.rowdel',{n:seq,m:(r.renumbered||0)}),true);
   }catch(e){ msgSaveFail(e); }
 }

@@ -2102,6 +2102,20 @@ MIGRATIONS = [
         'py': lambda conn, verbose=False: _m060_model_key_blank_ok(conn, verbose),
         'down': [],
     },
+    {
+        'id': 'M061',
+        'desc': (
+            '2026-10-13(規格書修正單_20261013_合併群組位移缺陷與群組per_EOLR 條 2;Jim 08:12「EOLR=60 與 120,同一鞋型內容均相同,但實際人數合併方式不同…'
+            '切換時順序也變化…總流程數量不會變,但順序會變,這才是對的」):`model_ie_process_group` 加 `eolr` 欄——合併群的【成員】也改成每個 EOLR 各一份'
+            '(人數表 `model_ie_group_headcount` 本來就每版一列)。'
+            '做法:舊群(eolr=0,兩版共用)每一個拆成兩個:原 id 留給 120(它的 120 人數列原地不動),新建一個 60 的副本(同成員、同備註),'
+            '把這個群的 60 人數列改掛到副本上。★工序本體 `model_ie_process.seq` 仍只存一份(C-511、CANON_EOLR=0),本 M 不碰;不新增任何 per-EOLR 的 seq 欄或第二份工序列。'
+            '零損失斷言:群數 ×2、人數列總數不變、每個 EOLR 的(Model,版,段,分區,成員)集合與搬前逐筆相同、沒有人數列掛在 EOLR 不同的群上;不符 ⇒ 整個 M 回滾。冪等(只處理 eolr=0 的舊群)。'
+            '可回退:down 為空(回退會丟掉兩版各自的群,不做)。'),
+        'sql': [],
+        'py': lambda conn, verbose=False: _m061_group_per_eolr(conn, verbose),
+        'down': [],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────
@@ -2288,6 +2302,55 @@ def _m060_model_key_blank_ok(conn, verbose=False):
     if verbose:
         print('[migrate]   M060 model_key:%s;部分唯一索引 uq_model_key_nonblank 已在' % ('已重建(拿掉欄位層級 UNIQUE)' if rebuilt else '本來就沒有欄位層級 UNIQUE'))
     return rebuilt
+
+
+def _m061_group_per_eolr(conn, verbose=False):
+    """M061:合併群組成員 per EOLR(見上面 desc)。回搬了幾個舊群。"""
+    import collections
+    cols = [r[1] for r in conn.execute('PRAGMA table_info(model_ie_process_group)')]
+    if not cols:
+        return 0                                    # 舊庫沒有 M039 那兩張表:沒事可做
+    if 'eolr' not in cols:
+        conn.execute('ALTER TABLE model_ie_process_group ADD COLUMN eolr INTEGER NOT NULL DEFAULT 0')
+    legacy = [dict(zip(('id', 'model_id', 'stage_id', 'segment', 'zone', 'seqs', 'note', 'created_by', 'created_at'), r)) for r in conn.execute(
+        'SELECT id, model_id, stage_id, segment, zone, seqs, note, created_by, created_at FROM model_ie_process_group WHERE eolr=0 ORDER BY id')]
+    moved = 0
+    if legacy:
+        n_hc0 = conn.execute('SELECT COUNT(*) FROM model_ie_group_headcount').fetchone()[0]
+        odd = conn.execute('SELECT COUNT(*) FROM model_ie_group_headcount h JOIN model_ie_process_group g ON g.id=h.group_id '
+                           'WHERE g.eolr=0 AND h.eolr NOT IN (60,120)').fetchone()[0]
+        if odd:
+            raise RuntimeError('[M061] 人數表裡有 %d 列的 EOLR 不是 60/120,不敢自己決定掛到哪一版——停手' % odd)
+        sig0 = collections.Counter((g['model_id'], g['stage_id'], g['segment'], g['zone'], g['seqs']) for g in legacy)
+        hc0 = collections.Counter(r[0] for r in conn.execute(
+            'SELECT h.eolr FROM model_ie_group_headcount h JOIN model_ie_process_group g ON g.id=h.group_id WHERE g.eolr=0'))
+        for g in legacy:
+            conn.execute('UPDATE model_ie_process_group SET eolr=120 WHERE id=?', (g['id'],))
+            cur = conn.execute('INSERT INTO model_ie_process_group (model_id, stage_id, segment, zone, seqs, note, created_by, created_at, eolr) '
+                               'VALUES (?,?,?,?,?,?,?,?,60)',
+                               (g['model_id'], g['stage_id'], g['segment'], g['zone'], g['seqs'], g['note'], g['created_by'], g['created_at']))
+            conn.execute('UPDATE model_ie_group_headcount SET group_id=? WHERE group_id=? AND eolr=60', (cur.lastrowid, g['id']))
+            moved += 1
+        # ── 零損失斷言 ──
+        n_grp1 = conn.execute('SELECT COUNT(*) FROM model_ie_process_group WHERE eolr IN (60,120)').fetchone()[0]
+        n_hc1 = conn.execute('SELECT COUNT(*) FROM model_ie_group_headcount').fetchone()[0]
+        mism = conn.execute('SELECT COUNT(*) FROM model_ie_group_headcount h JOIN model_ie_process_group g ON g.id=h.group_id WHERE h.eolr<>g.eolr').fetchone()[0]
+        ok = (n_hc1 == n_hc0 and mism == 0)
+        for e in (60, 120):
+            sig1 = collections.Counter((r[0], r[1], r[2], r[3], r[4]) for r in conn.execute(
+                'SELECT model_id, stage_id, segment, zone, seqs FROM model_ie_process_group WHERE eolr=?', (e,)))
+            ok = ok and (sig1 - sig0 == collections.Counter() and sig0 - sig1 == collections.Counter())
+            hc1 = conn.execute('SELECT COUNT(*) FROM model_ie_group_headcount WHERE eolr=?', (e,)).fetchone()[0]
+            ok = ok and hc1 == hc0.get(e, 0)
+        ok = ok and n_grp1 >= 2 * len(legacy)
+        if not ok:
+            conn.rollback()
+            raise RuntimeError('[M061] 零損失斷言失敗:群 %d→%d(應 ×2)、人數列 %d→%d、EOLR 不符 %d——已回滾' % (len(legacy), n_grp1, n_hc0, n_hc1, mism))
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_mipg_scope_eolr ON model_ie_process_group(model_id, stage_id, segment, zone, eolr)')
+    conn.commit()
+    if verbose:
+        print('[migrate]   M061 合併群 per EOLR:舊群 %d 個 → 兩版各一(共 %d 個)' % (moved, moved * 2))
+    return moved
 
 
 def _ensure_migration_table(conn):

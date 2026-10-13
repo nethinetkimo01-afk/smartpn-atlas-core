@@ -7032,9 +7032,11 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=No
         _gin = _groups_containing_seq(conn, model_id, sid, segment, zone, seq)
         dissolved = []
         if _gin:
-            _lab = _group_labels_for_zone(conn, model_id, sid, segment, zone)
+            # 群組是 per EOLR:這一道若在 60 的群與 120 的群裡,兩個都解除(序號是兩版共用的那一份工序本體);標籤各用自己那一版的編號
             for gid in _gin:
-                dissolved.append({'id': gid, 'label': _lab.get(gid, '#%s' % gid)})
+                _ge = conn.execute('SELECT eolr FROM model_ie_process_group WHERE id=?', (gid,)).fetchone()[0]
+                _lab = _group_labels_for_zone(conn, model_id, sid, segment, zone, eolr=_ge)
+                dissolved.append({'id': gid, 'label': _lab.get(gid, '#%s' % gid), 'eolr': _ge})
                 _dissolve_group(conn, gid)
         cur = conn.execute(
             'DELETE FROM model_ie_process '
@@ -7120,11 +7122,15 @@ def _headcount_problem(headcount):
     return None
 
 
-def _group_labels_for_zone(conn, model_id, stage_id, segment, zone):
-    """該分區的合併群標籤:依群內最小序號排序,G1、G2…(畫面與訊息共用同一個編法)。回 {group_id: 'G2'}。"""
+def _group_labels_for_zone(conn, model_id, stage_id, segment, zone, eolr=None):
+    """該分區的合併群標籤:依群內最小序號排序,G1、G2…(畫面與訊息共用同一個編法;群組是 per EOLR,所以編號也是每個 EOLR 各自從 G1 起)。
+    `eolr` 不給 ⇒ 不分版全部一起編(舊行為,只給沒有 EOLR 概念的呼叫端)。回 {group_id: 'G2'}。"""
     gs = []
-    for g in conn.execute('SELECT id, seqs FROM model_ie_process_group WHERE model_id=? AND stage_id=? AND segment=? AND zone=?',
-                          (model_id, stage_id, segment, zone)).fetchall():
+    _w, _a = ('', [])
+    if eolr is not None:
+        _w, _a = (' AND eolr=?', [int(eolr)])
+    for g in conn.execute('SELECT id, seqs FROM model_ie_process_group WHERE model_id=? AND stage_id=? AND segment=? AND zone=?' + _w,
+                          [model_id, stage_id, segment, zone] + _a).fetchall():
         s = _parse_group_seqs(g['seqs'])
         gs.append((min(s) if s else 10 ** 9, g['id']))
     gs.sort()
@@ -8440,7 +8446,8 @@ def list_ie_models(eolrs=(60, 120)):
                    '  FROM model_ie_process_group g'
                    '  %s'
                    '  LEFT JOIN model_ie_group_headcount h'
-                   '    ON h.group_id = g.id AND h.eolr = ?')
+                   '    ON h.group_id = g.id AND h.eolr = g.eolr'
+                   '  WHERE g.eolr = ?')            # ★M061:群組 per EOLR——只取這一版自己的群
             if _has_appr:
                 _gq = _gq % ('  JOIN model_ie_stage_approved a'
                              '    ON a.model_id = g.model_id'
@@ -10411,12 +10418,16 @@ def model_ie_groups(conn, model_id, stage_id, segment=None, zone=None, eolr=None
       而畫面上看起來就像沒合併過（安靜地不見）。
     """
     import json as _json
-    q = ('SELECT g.id, g.segment, g.zone, g.seqs, g.note, h.headcount '
+    # ★M061(工單 20261013 第三項):群組是 per EOLR——`eolr` 給了就只回【這一版自己的群】(成員、人數都是這一版的);
+    #   不給 ⇒ 全部版的群(每個帶自己的 `eolr`,人數取該群自己那一版)。
+    q = ('SELECT g.id, g.segment, g.zone, g.seqs, g.note, g.eolr, h.headcount '
          'FROM model_ie_process_group g '
          'LEFT JOIN model_ie_group_headcount h '
-         '  ON h.group_id = g.id AND h.eolr = ? '
+         '  ON h.group_id = g.id AND h.eolr = g.eolr '
          'WHERE g.model_id = ? AND g.stage_id = ?')
-    args = [int(eolr) if eolr is not None else -1, model_id, stage_id]
+    args = [model_id, stage_id]
+    if eolr is not None:
+        q += ' AND g.eolr = ?'; args.append(int(eolr))
     if segment:
         q += ' AND g.segment = ?'; args.append(segment)
     if zone:
@@ -10425,7 +10436,7 @@ def model_ie_groups(conn, model_id, stage_id, segment=None, zone=None, eolr=None
     for r in conn.execute(q, args):
         out.append({'id': r['id'], 'segment': r['segment'], 'zone': r['zone'],
                     'seqs': [int(x) for x in _json.loads(r['seqs'])],
-                    'note': r['note'], 'headcount': r['headcount']})
+                    'note': r['note'], 'headcount': r['headcount'], 'eolr': r['eolr']})
     return out
 
 
@@ -10472,14 +10483,14 @@ def model_save_ie_group(model_id, eolr, segment, zone, seqs, headcount,
         if len(seqs) < 2:
             return {'ok': False, 'error': '合併至少要兩道'}
         # ★與既有群重疊 → 先移除舊群（同 header 路 save_ie_process_group 的作法）
-        for g in model_ie_groups(conn, model_id, st, segment, zone):
+        for g in model_ie_groups(conn, model_id, st, segment, zone, eolr=int(eolr)):      # ★per EOLR:只清掉【這一版】重疊的舊群,另一版的群不動
             if set(g['seqs']) & set(seqs):
-                conn.execute('DELETE FROM model_ie_process_group WHERE id=?', (g['id'],))
+                _dissolve_group(conn, g['id'])
         conn.execute(
             'INSERT INTO model_ie_process_group '
-            '(model_id, stage_id, segment, zone, seqs, note, created_by) '
-            'VALUES (?,?,?,?,?,?,?)',
-            (model_id, st, segment, zone, _json.dumps(seqs), note, user or ''))
+            '(model_id, stage_id, segment, zone, seqs, note, created_by, eolr) '
+            'VALUES (?,?,?,?,?,?,?,?)',
+            (model_id, st, segment, zone, _json.dumps(seqs), note, user or '', int(eolr)))
         gid = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
         # ★人數與群在同一個交易寫入（14-3）：分開寫會出現「群建了、人數沒寫」的半套,
         #   而畫面上看起來完全正常（規格 8-2 的紅向⑤就是釘這件事）。
@@ -10528,10 +10539,12 @@ def model_update_ie_group(model_id, group_id, eolr, headcount, user=''):
             return _fz
 
         row = conn.execute(
-            'SELECT stage_id FROM model_ie_process_group WHERE id=? AND model_id=?',
+            'SELECT stage_id, eolr FROM model_ie_process_group WHERE id=? AND model_id=?',
             (group_id, model_id)).fetchone()
         if row is None:
             return {'ok': False, 'error': '群組不存在'}
+        if int(eolr) != int(row['eolr']):            # ★群組是 per EOLR:這個群屬於另一版,不能用這一版的號碼去改它(靜默寫錯版比擋掉更糟)
+            return {'ok': False, 'error': '這個合併群屬於 EOLR %s,不是 EOLR %s;請切到那一版再改合計人數' % (row['eolr'], eolr)}
         st, serr = _model_stage_or_error(conn, model_id, row['stage_id'], user)
         if serr:
             return serr
@@ -10719,15 +10732,15 @@ def create_model_ie_stage(model_id, stage_name, source_stage_id=None, user=''):
         gid_map = {}
         if src_stage:
             for g in conn.execute(
-                    'SELECT id, segment, zone, seqs, note, created_by '
+                    'SELECT id, segment, zone, seqs, note, created_by, eolr '
                     'FROM model_ie_process_group WHERE model_id=? AND stage_id=?',
                     (model_id, src_stage)):
                 conn.execute(
                     'INSERT INTO model_ie_process_group '
-                    '(model_id, stage_id, segment, zone, seqs, note, created_by) '
-                    'VALUES (?,?,?,?,?,?,?)',
+                    '(model_id, stage_id, segment, zone, seqs, note, created_by, eolr) '
+                    'VALUES (?,?,?,?,?,?,?,?)',
                     (model_id, new_stage, g['segment'], g['zone'], g['seqs'],
-                     g['note'], g['created_by']))
+                     g['note'], g['created_by'], g['eolr']))
                 gid_map[g['id']] = conn.execute(
                     'SELECT last_insert_rowid()').fetchone()[0]
                 copied_groups += 1
