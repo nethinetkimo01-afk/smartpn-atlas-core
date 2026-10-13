@@ -153,7 +153,7 @@ class ScheduleDrift(Exception):
 # ★讀法說明:本機(5140)的 PowerShell Get-ScheduledTask 實測會整個失敗(「參數錯誤」、回 0 筆),不能用;
 #   改讀 `schtasks /query /fo csv /nh /v`(欄位位置固定:1 名稱 2 下次執行 3 狀態 5 上次執行 11 排程狀態),以本機 ANSI 碼頁(mbcs)解碼。
 #   同一排程有多個觸發程序時會重複列出多行 ⇒ 以名稱去重取第一行。讀不到/欄位不對 ⇒ 回失敗(由呼叫端當場停),不當成沒有差異。
-_STATE_CANON = {'就緒': 'Ready', '已啟用': 'Enabled', '已停用': 'Disabled', '執行中': 'Running', '已排入佇列': 'Queued',
+_STATE_CANON = {'不適用': 'N/A', 'n/a': 'N/A', '就緒': 'Ready', '已啟用': 'Enabled', '已停用': 'Disabled', '執行中': 'Running', '已排入佇列': 'Queued',
                 'ready': 'Ready', 'enabled': 'Enabled', 'disabled': 'Disabled', 'running': 'Running', 'queued': 'Queued'}
 
 
@@ -165,16 +165,10 @@ def _canon_state(x):
 
 
 def _canon_ts(x):
-    """時間字串正規化成 'YYYY-MM-DD HH:MM:SS'(認中文『下午 02:15:16』與英文『10/13/2026 2:15:16 PM』兩種);
-    認不得的(N/A、不適用、1999/11/30 之類)原樣保留,由 _parse_ts 回 None。"""
+    """時間字串正規化成 'YYYY-MM-DD HH:MM:SS'(中英文介面、年在前/後、標記在前/後都認);
+    認不得的(N/A、不適用)→ ''。"""
     x = (x or '').strip()
     e = _parse_ts(x)
-    if e is None:
-        m = re.match(r'(\d+)/(\d+)/(\d+),?\s+(\d+):(\d+):(\d+)\s*(AM|PM)', x, re.I)
-        if m:
-            mo, d, y, h, mi, se, ap = m.groups()
-            h = int(h) % 12 + (12 if ap.upper() == 'PM' else 0)
-            e = time.mktime((int(y), int(mo), int(d), h, int(mi), int(se), 0, 0, -1))
     if e is None:
         return '' if x.casefold() in ('n/a', '不適用', 'none', '') else x
     return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(e))
@@ -236,17 +230,32 @@ def sched_snapshot(base_n=None):
 
 
 def _parse_ts(x):
-    """'2026/10/13 下午 11:02:27' → epoch;不是時間(例如『N/A』『不適用』)→ None。"""
-    mi_ = re.match(r'\s*(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)$', x or '')
+    """各種介面語言/區域格式的時間字串 → epoch;不是時間(『N/A』『不適用』)→ None。
+    認:年在前(2026/10/14)或年在後(10/14/2026);時間 H:MM:SS;上/下午或 AM/PM 標記可在時間前或後;沒標記按 24 小時。
+    ★實測(b54e95e 第 1 輪第 16 步,介面轉英文後):同一排程 14:46 讀成 02:46 被誤判改了時間——舊解析只認『標記在時間前』。"""
+    x = (x or '').strip()
+    mi_ = re.match(r'(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)$', x)
     if mi_:
         y_, mo_, d_, h_, n_, s_ = (int(v) for v in mi_.groups())
         return time.mktime((y_, mo_, d_, h_, n_, s_, 0, 0, -1))
-    m = re.match(r'\s*(\d+)/(\d+)/(\d+)\s+(\S+)\s+(\d+):(\d+):(\d+)', x or '')
-    if not m:
+    tm = re.search(r'(\d{1,2}):(\d\d):(\d\d)', x)
+    if not tm:
         return None
-    y, mo, d, ap, h, mi, se = m.groups()
-    h = int(h) % 12 + (12 if ap in ('下午', 'PM', 'pm') else 0)
-    return time.mktime((int(y), int(mo), int(d), h, int(mi), int(se), 0, 0, -1))
+    d1 = re.search(r'(\d{4})[/-](\d{1,2})[/-](\d{1,2})', x)
+    if d1:
+        y, mo, d = (int(v) for v in d1.groups())
+    else:
+        d2 = re.search(r'(\d{1,2})[/-](\d{1,2})[/-](\d{4})', x)
+        if not d2:
+            return None
+        mo, d, y = (int(v) for v in d2.groups())
+    h, mi, se = (int(v) for v in tm.groups())
+    low = x.casefold()
+    if '下午' in x or 'pm' in low:
+        h = h % 12 + 12
+    elif '上午' in x or 'am' in low:
+        h = h % 12
+    return time.mktime((y, mo, d, h, mi, se, 0, 0, -1))
 
 
 def _due_passed(prev_next, now):

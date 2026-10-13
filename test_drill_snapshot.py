@@ -192,6 +192,12 @@ def main():
     rc_ = {'x': {'name': 'FOO', 'state': 'Disabled/Disabled', 'last': 'L', 'next': ''}}
     ck('十一 Ready→Running 不算差異', D._sched_diff(ra, rb, time.time()) == [], D._sched_diff(ra, rb, time.time()))
     ck('十一b Ready→Disabled 仍抓', len(D._sched_diff(ra, rc_, time.time())) == 1)
+    # 十二 各種格式同一時刻 ⇒ 正規化後相同(第 3 次誤停:14:46 讀成 02:46)
+    forms = ['2026/10/14 下午 02:46:00', '10/14/2026 2:46:00 PM', '2026/10/14 02:46:00 PM', '2026/10/14 PM 02:46:00', '2026/10/14 14:46:00', '10/14/2026 14:46:00']
+    cs = {D._canon_ts(f) for f in forms}
+    ck('十二 六種中英文/年前後/標記前後格式 ⇒ 同一時刻', cs == {'2026-10-14 14:46:00'}, cs)
+    ck('十二b 上午 12:05 = 00:05、下午 12:05 = 12:05', D._canon_ts('2026/10/14 上午 12:05:00').endswith('00:05:00') and D._canon_ts('12:05:00 PM 10/14/2026').endswith('12:05:00'), (D._canon_ts('2026/10/14 上午 12:05:00'), D._canon_ts('12:05:00 PM 10/14/2026')))
+    ck('十二c 不適用/N/A 狀態與時間一致', D._canon_state('不適用') == D._canon_state('N/A') and D._canon_ts('不適用') == D._canon_ts('N/A') == '')
     # 紅向
     rr = run(red=True)
     ck('紅向:_sched_diff 換成永遠回空 ⇒ 一翻紅(沒丟)', rr['dis'] is None, rr['dis'])
