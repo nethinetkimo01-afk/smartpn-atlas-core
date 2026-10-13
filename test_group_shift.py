@@ -3,7 +3,8 @@
   判準是【成員身分不變】:群組裡的每個成員,位移前後指向的是同一道(用道名認),不是「seqs 數字沒變」。
   一 插道:在群組之前 / 群組之中 / 群組之後插
   二 刪道:刪群組之前的 / 群組之後的 ⇒ 群組成員身分不變
-  三 刪的那一道在群組裡 ⇒ 規格缺:不執行、資料不動、訊息指名群組(API 409)
+  三 刪的那一道在群組裡 ⇒ (A-4,中樞 2026-10-13 10:15)沒帶確認 ⇒ 不執行、資料不動、409 並指名「Gn、剩 N 道、合計 X 人需重新確認」;
+     帶確認 ⇒ 才刪:這一道從群組拿掉、其餘成員身分不變、★合計人數一個字不改
   四 排序道(reorder):有群組時能排、群組跟著
   五 紅向:拿掉同步(`_shift_group_seqs` 變空操作)→ 一、二的案例必須翻紅;拿掉「刪群組成員」的擋 → 三必須翻紅
 隔離:臨時庫 + 隔離 serve.py。  python test_group_shift.py"""
@@ -122,9 +123,16 @@ def suite(tag, P, db, M, sid, expect_green=True):
     r = db.delete_model_ie_row(M, 120, SEG, ZONE, seq_p4, user='ed', stage_id=sid)
     after_rows = q(P, 'select seq, part_name from model_ie_process where model_id=? and stage_id=? order by seq', M, sid)
     after_g = q(P, 'select id, seqs from model_ie_process_group where model_id=? order by id', M)
-    out.append(('三-1 刪的那一道在群組裡 → 不執行(ok=False、code=GROUP_MEMBER_DELETE、指名群組)',
-                r.get('ok') is False and r.get('code') == 'GROUP_MEMBER_DELETE' and r.get('group_ids') and '合併' in r.get('error', '')))
-    out.append(('三-2 被擋之後道與群組一個位元都沒動', before_rows == after_rows and before_g == after_g))
+    out.append(('三-1 刪的那一道在群組裡、沒帶確認 → 不執行(ok=False、code=GROUP_MEMBER_DELETE、needs_group_confirm)',
+                r.get('ok') is False and r.get('code') == 'GROUP_MEMBER_DELETE' and r.get('needs_group_confirm') and r.get('group_ids')))
+    out.append(('三-1b 訊息指名「此道在合併群 G? 內,刪除後剩 1 道,合計 3 人需重新確認」', '合併群 G1' in r.get('error', '') and '剩 1 道' in r.get('error', '') and '合計 3 人' in r.get('error', '') and '需重新確認' in r.get('error', ''), ))
+    out.append(('三-2 沒確認就被擋之後道與群組一個位元都沒動', before_rows == after_rows and before_g == after_g))
+    hc_before = q(P, 'select headcount from model_ie_group_headcount order by group_id')
+    r2 = db.delete_model_ie_row(M, 120, SEG, ZONE, seq_p4, user='ed', stage_id=sid, group_confirm=True)
+    now = {gid: m for gid, m in group_members(P, M, sid)}
+    out.append(('三-3 帶確認 ⇒ 刪掉;群組剩下的成員身分不變(只少 P4:P3 / P7,P8)', r2.get('ok') and sorted(now.values()) == [['P3'], ['P7', 'P8']]))
+    out.append(('三-4 ★合計人數一個字不自動重算(刪前刪後相同)', hc_before == q(P, 'select headcount from model_ie_group_headcount order by group_id')))
+    out.append(('三-5 被刪的那一道真的沒了、其餘道名順序不變', 'P4' not in names(P, M, sid).values()))
     return out
 
 
@@ -187,7 +195,7 @@ def main():
     db._groups_containing_seq = lambda *a, **k: []
     r = db.delete_model_ie_row(M8, 120, SEG, ZONE, 4, user='ed', stage_id=sid8)
     db._groups_containing_seq = oo
-    ck('五-e 紅向:拿掉「刪群組成員」的擋 → 刪得掉(證明三-1 的擋不是永遠綠)', r.get('ok') is True, r)
+    ck('五-e 紅向:拿掉「刪群組成員要確認」的檢查 → 沒帶確認也刪得掉(證明三-1 的擋不是永遠綠)', r.get('ok') is True, r)
 
     # API:409
     s = socket.socket(); s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]; s.close()
@@ -214,9 +222,11 @@ def main():
             except urllib.error.HTTPError as ex:
                 return ex.code, _j.loads(ex.read().decode() or '{}')
         st, j = call('DELETE', '/api/model/%d/ie_row' % M9, {'eolr': 120, 'segment': SEG, 'zone': ZONE, 'seq': 4, 'stage_id': sid9})
-        ck('六-1 API:刪群組成員 → 409(不是 200),code=GROUP_MEMBER_DELETE', st == 409 and j.get('code') == 'GROUP_MEMBER_DELETE', (st, j))
+        ck('六-1 API:刪群組成員、沒帶確認 → 409(不是 200),code=GROUP_MEMBER_DELETE', st == 409 and j.get('code') == 'GROUP_MEMBER_DELETE' and j.get('needs_group_confirm'), (st, j))
+        st, j = call('DELETE', '/api/model/%d/ie_row' % M9, {'eolr': 120, 'segment': SEG, 'zone': ZONE, 'seq': 4, 'stage_id': sid9, 'group_confirm': True})
+        ck('六-1b API:帶 group_confirm → 200,刪掉', st == 200 and j.get('ok') is True, (st, j))
         st, j = call('POST', '/api/model/%d/ie_row' % M9, {'eolr': 120, 'segment': SEG, 'zone': ZONE, 'after_seq': 1, 'stage_id': sid9})
-        ck('六-2 API 對照:插道 → 200,群組身分不變', st == 200 and [m for _g, m in group_members(P9, M9, sid9)] == [['P3', 'P4'], ['P7', 'P8']], (st, j))
+        ck('六-2 API 對照:插道 → 200,群組身分不變(六-1b 之後群組是 P3 / P7,P8)', st == 200 and [m for _g, m in group_members(P9, M9, sid9)] == [['P3'], ['P7', 'P8']], (st, j))
     finally:
         srv.terminate()
         try:

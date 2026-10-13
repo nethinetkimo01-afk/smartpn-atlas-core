@@ -1865,6 +1865,9 @@ document.addEventListener('input', function(ev){
 document.addEventListener('keydown', function(ev){
   const t=ev.target;
   if(!t || !isCell(t) || !t.closest('#grid')) return;
+  // ★A-3(中樞 2026-10-13 10:15):群組合計人數那一格(.ghc)有自己的 Enter 處理(blur → saveGroupHc)。
+  //   原本這裡也會接到它的 Enter ⇒ 多跑一次整頁 saveAll() ⇒ 跳出與操作無關的「已儲存 N 道」,還蓋掉真正該說的話。
+  if(t.classList && t.classList.contains('ghc')) return;
   if(ev.key==='Enter'){
     // 提交（＝存檔）。★不做「Enter 跳下一格」——那會讓「提交」與「移動」搶同一顆鍵，
     //   而使用者分不出這次按下去會發生哪一件（IE_UI_SPEC §四把兩者分給 Enter 與 Tab）。
@@ -2071,11 +2074,31 @@ async function deleteRowAt(z, seq){
   //     同一列按「插入」→ ★不跳、★列數 1→2（★兩顆行為不一致，而只有一顆合規）。
   //   ★據實記後果（★不掩）：刪道無法復原，拿掉確認之後★誤觸就直接少一道。
   //     ★這是 Jim 的裁定，★不是中樞的判斷；★要改回來由 Jim 明示。
+  // ★★A-2/A-4(中樞 2026-10-13 10:15 裁示,【取代】上面 C-616「按下去直接作業、不跳對話框」):
+  //   刪道要先確認——內容指名「刪什麼、影響幾列、不可復原」;若這一道在合併群裡,另外指名「在 Gn 內、刪除後剩 N 道、
+  //   合計 X 人需重新確認」。確認後才送;人數【不自動重算】。(原文 C-616 不刪,留著讓下一棒看得見這一刀換掉的是什麼。)
+  const _zz = (SHEET && SHEET.zones || []).find(x=>x.zone===z) || {};
+  const _rows = _zz.rows || [];
+  const _tr = document.querySelector('table.zt[data-zone="'+cssq(z)+'"] tbody tr[data-seq="'+seq+'"]');
+  const _nm = ((_tr && _tr.querySelector('input.pn,input.part')) || {}).value || ((_rows.find(r=>r.seq===seq)||{}).part_name) || '';
+  const _filled = _tr ? [..._tr.querySelectorAll('input:not([disabled]):not([readonly]),select')].filter(e=>String(e.value||'').trim()!=='').length : 0;
+  const _later = _rows.filter(r=>r.seq>seq).length;
+  const _grps = (_zz.groups||[]).slice().sort((a,b)=>Math.min.apply(null,a.seqs)-Math.min.apply(null,b.seqs));
+  const _gi = _grps.findIndex(g=>(g.seqs||[]).includes(seq));
+  let _ask;
+  if(_gi >= 0){
+    const g=_grps[_gi];
+    _ask = AtlasI18n.t('ask.delrow.group',{n:seq,name:(_nm||'—'),g:'G'+(_gi+1),r:((g.seqs||[]).length-1),x:(g.headcount==null?'—':g.headcount),m:_later});
+  }else{
+    _ask = AtlasI18n.t('ask.delrow',{n:seq,name:(_nm||'—'),k:_filled,m:_later,t:(_later+1)});
+  }
+  if(!(await AtlasDialog.confirm({title:AtlasI18n.t('ask.delrow.t',{n:seq}), message:_ask,
+                                  okText:AtlasI18n.t('ask.delrow.ok'), danger:true}))) return;
   if(!(await _flushBeforeStructural())) return;
   try{
     const r=await api('/api/model/'+MODEL_ID+'/ie_row',{method:'DELETE',
       // ★C-642：同上 —— 不帶 `stage_id` 會刪到【別的版本】那一道（而畫面看起來像刪對了）
-      body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,seq:seq,stage_id:STAGE_ID})});
+      body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,seq:seq,stage_id:STAGE_ID,group_confirm:(_gi>=0)})});
     await load();
     msg(AtlasI18n.t('st.rowdel',{n:seq,m:(r.renumbered||0)}),true);
   }catch(e){ msgSaveFail(e); }
@@ -2553,7 +2576,10 @@ async function saveGroupHc(gid, el){
   let hc = null;
   if(raw !== ''){
     const n = Number(raw);
-    if(!isFinite(n)){ msg(AtlasI18n.t('st.hcbad'), false); el.value = el.defaultValue; return; }
+    const old = (el.defaultValue===''?'—':el.defaultValue);
+    // ★A-3:訊息要對應【當下這個操作】——非數字說「要填數字」、負數說「不能是負數」,並說已還原成什麼;不顯示別的動作的訊息。
+    if(!isFinite(n)){ el.value = el.defaultValue; msg(AtlasI18n.t('st.hcnan',{v:raw,old:old}), false); return; }
+    if(n < 0){ el.value = el.defaultValue; msg(AtlasI18n.t('st.hcneg',{v:raw,old:old}), false); return; }
     hc = n;
   }
   try{
@@ -2753,6 +2779,11 @@ async function delStage(){
   if(READONLY||UNASSIGNED||IS_MANAGER) return;
   const id = STAGE_ID;
   if(!id) return;
+  // ★A-2(中樞 2026-10-13 10:15):刪版要先確認——指名刪哪一版、狀態、幾道資料,不可復原。
+  const _st = (STAGES||[]).find(s=>String(s.id)===String(id)) || {};
+  if(!(await AtlasDialog.confirm({title:AtlasI18n.t('ask.delstage.t'),
+        message:AtlasI18n.t('ask.delstage',{name:(_st.stage_name||('#'+id)), state:AtlasI18n.t('stage.badge.'+(_st.badge||'draft')), k:(_st.row_count==null?'?':_st.row_count)}),
+        okText:AtlasI18n.t('ask.delrow.ok'), danger:true}))) return;
   try{
     await api('/api/model/'+MODEL_ID+'/ie_stages/'+id,{method:'DELETE'});
     STAGE_ID = null;

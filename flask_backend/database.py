@@ -6986,7 +6986,7 @@ def save_model_ie_rows(model_id, eolr, segment, rows, user='', fault_at=None, st
         conn.close()
 
 
-def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=None):
+def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=None, group_confirm=False):
     """刪掉某 Model／某 EOLR／某段／某分區的**一道**（F-028：編輯者可新增**/刪除**道）。
 
     ★C-007c Q5 實得：Model 層原本只有 `upsert_model_ie_row`，**沒有任何刪道的路**——
@@ -7019,15 +7019,30 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=No
         if serr:
             conn.rollback()
             return serr
-        # ★規格缺(規格書修正單_20261013 條 1-4):刪掉的那一道若在合併群裡,群組要怎麼處理(成員減一?只剩一道自動解除?)
-        #   規格查不到 ⇒ 不自補規則。在規格裁定前,這一種刪除【不執行】、資料一個位元都不動,並指名是哪個群,請先解除合併再刪。
-        #   (拿掉這段 = 回到舊行為:刪了之後群組裡留著指到別道的舊序號。)
+        # ★A-4(中樞 2026-10-13 10:15 裁示,取代原先「規格缺、暫擋」):刪的那一道若在合併群裡 ⇒ 要使用者【確認】才刪;
+        #   確認後:這一道從群組成員拿掉(群組留著、剩 N 道)、【合計人數一個字都不自動重算】(留給人重新確認)。
+        #   沒帶確認(group_confirm)⇒ 不執行、資料不動,回 409 並把「哪個群 Gn、剩 N 道、合計 X 人」帶回去讓畫面指名。
         _gin = _groups_containing_seq(conn, model_id, sid, segment, zone, seq)
         if _gin:
-            conn.rollback()
-            return {'ok': False, 'conflict': True, 'code': 'GROUP_MEMBER_DELETE', 'group_ids': _gin,
-                    'error': '第 %d 道在合併群組裡(群組 #%s),刪除後群組要怎麼處理規格還沒定。請先解除合併,再刪這一道。'
-                             % (seq, '、#'.join(str(x) for x in _gin))}
+            _lab = _group_labels_for_zone(conn, model_id, sid, segment, zone)
+            _info = []
+            for gid in _gin:
+                _mem = _parse_group_seqs(conn.execute('SELECT seqs FROM model_ie_process_group WHERE id=?', (gid,)).fetchone()[0])
+                _hc = conn.execute('SELECT headcount FROM model_ie_group_headcount WHERE group_id=? ORDER BY (eolr=?) DESC, eolr DESC LIMIT 1',
+                                   (gid, int(eolr) if str(eolr).lstrip('-').isdigit() else -1)).fetchone()
+                _info.append({'id': gid, 'label': _lab.get(gid, '#%s' % gid), 'seqs': _mem, 'remaining': len(_mem) - 1,
+                              'headcount': (_hc[0] if _hc else None)})
+            if not group_confirm:
+                conn.rollback()
+                _g = _info[0]
+                return {'ok': False, 'conflict': True, 'code': 'GROUP_MEMBER_DELETE', 'needs_group_confirm': True,
+                        'group_ids': _gin, 'groups': _info,
+                        'error': '此道(第 %d 道)在合併群 %s 內,刪除後剩 %d 道,合計 %s 人需重新確認(系統不會自動重算人數)。請確認後再刪。'
+                                 % (seq, _g['label'], _g['remaining'], ('—' if _g['headcount'] is None else ('%g' % _g['headcount'])))}
+            import json as _json
+            for gid in _gin:                                  # 從群組成員拿掉這一道(其餘成員由下面的位移一起前移);人數不動
+                _mem = [x for x in _parse_group_seqs(conn.execute('SELECT seqs FROM model_ie_process_group WHERE id=?', (gid,)).fetchone()[0]) if x != int(seq)]
+                conn.execute('UPDATE model_ie_process_group SET seqs=? WHERE id=?', (_json.dumps(_mem), gid))
         cur = conn.execute(
             'DELETE FROM model_ie_process '
             ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND stage_id=? '
@@ -7095,6 +7110,32 @@ def _groups_containing_seq(conn, model_id, stage_id, segment, zone, seq):
         'SELECT id, seqs FROM model_ie_process_group WHERE model_id=? AND stage_id=? AND segment=? AND zone=?',
         (model_id, stage_id, segment, zone)).fetchall() if int(seq) in _parse_group_seqs(g['seqs'])]
 
+
+
+def _headcount_problem(headcount):
+    """★A-3(中樞 2026-10-13 10:15):群組合計人數只收「空(清掉這一版)」或「非負的有限數字」。回一句對應當下操作的原因,合格回 None。"""
+    if headcount is None or (isinstance(headcount, str) and headcount.strip() == ''):
+        return None
+    try:
+        v = float(headcount)
+    except (TypeError, ValueError):
+        return '合計人數要填數字(你填的是「%s」),沒有存。留空 = 清掉這一版的合計人數。' % (headcount,)
+    if v != v or v in (float('inf'), float('-inf')):
+        return '合計人數要填一般的數字(你填的是「%s」),沒有存。' % (headcount,)
+    if v < 0:
+        return '合計人數不能是負數(你填的是 %s),沒有存。' % (headcount,)
+    return None
+
+
+def _group_labels_for_zone(conn, model_id, stage_id, segment, zone):
+    """該分區的合併群標籤:依群內最小序號排序,G1、G2…(畫面與訊息共用同一個編法)。回 {group_id: 'G2'}。"""
+    gs = []
+    for g in conn.execute('SELECT id, seqs FROM model_ie_process_group WHERE model_id=? AND stage_id=? AND segment=? AND zone=?',
+                          (model_id, stage_id, segment, zone)).fetchall():
+        s = _parse_group_seqs(g['seqs'])
+        gs.append((min(s) if s else 10 ** 9, g['id']))
+    gs.sort()
+    return {gid: 'G%d' % (i + 1) for i, (_m, gid) in enumerate(gs)}
 
 
 def _eolr_both(eolr):
@@ -10272,6 +10313,10 @@ def get_model_ie_stages(model_id):
             '       created_by, created_at '
             '  FROM model_ie_stage WHERE model_id=? ORDER BY id DESC',
             (model_id,))]
+        _cnt = {r[0]: r[1] for r in conn.execute(
+            'SELECT stage_id, COUNT(*) FROM model_ie_process WHERE model_id=? GROUP BY stage_id', (model_id,))}
+        for r in rows:
+            r['row_count'] = _cnt.get(r['id'], 0)         # A-2:刪版確認框要指名「這一版有幾道資料」
     finally:
         conn.close()
     # 暫存版不進清單;超過 12 小時沒人認領的(使用者關了頁沒按另存)順手清掉
@@ -10385,6 +10430,9 @@ def model_save_ie_group(model_id, eolr, segment, zone, seqs, headcount,
                         note='', stage_id=None, user=''):
     """建一個合併群 + 寫該 EOLR 的合計人數（★同一個交易,規格 14-3）。"""
     import json as _json
+    _hp = _headcount_problem(headcount)
+    if _hp:
+        return {'ok': False, 'error': _hp, 'code': 'HEADCOUNT_INVALID'}
     conn = get_conn()
     try:
         # ★★C-323（2026-08-18，S9-2 8-8 真畫面實得）：★這裡原本擋不到【畫面按下去的那個鎖】。
@@ -10449,6 +10497,9 @@ def model_save_ie_group(model_id, eolr, segment, zone, seqs, headcount,
 
 def model_update_ie_group(model_id, group_id, eolr, headcount, user=''):
     """改某一版的合計人數。★群內各道的 `actual_operators` 一字不動（規格 8-5）。"""
+    _hp = _headcount_problem(headcount)
+    if _hp:
+        return {'ok': False, 'error': _hp, 'code': 'HEADCOUNT_INVALID'}
     conn = get_conn()
     try:
         # ★★C-323（2026-08-18，S9-2 8-8 真畫面實得）：★這裡原本擋不到【畫面按下去的那個鎖】。

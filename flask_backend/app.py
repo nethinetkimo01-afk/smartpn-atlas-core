@@ -3745,7 +3745,8 @@ def api_model_ie_row_delete(model_id):
     u = _auth_user() or {}
     return _ie_write_result(db.delete_model_ie_row(
         model_id, d.get('eolr'), d.get('segment'), d.get('zone'), d.get('seq'),
-        user=u.get('username', ''), stage_id=_stage_arg(d)))
+        user=u.get('username', ''), stage_id=_stage_arg(d),
+        group_confirm=bool(d.get('group_confirm'))))      # A-4:刪的是合併群成員 ⇒ 要帶確認才刪
 
 
 @app.route('/api/model/<int:model_id>/ie_import_sources', methods=['GET'])
