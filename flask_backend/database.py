@@ -644,7 +644,7 @@ def get_user_by_id(uid):
 # ═══════════════════════════════════════════════════════════════════════════
 ACCOUNT_MANAGES = {'admin': ('manager', 'agent'), 'manager': ('data_entry', 'read_only')}
 ROLE_ZH = {'admin': '管理員', 'manager': '主管', 'data_entry': '編輯員', 'read_only': '唯讀', 'agent': 'agent'}
-PW_BLOCKLIST = {'sim2026', 'password', '12345678', '123456789', 'admin1234', 'abcd1234', 'abcd.1234'}      # abcd.1234 = 129 安裝時 admin 的初始密碼(Jim 2026-10-08 裁);改完就不能再設回去
+PW_BLOCKLIST = {'sim2026', 'password', '12345678', '123456789', 'admin1234', 'abcd1234'}
 
 
 def can_manage_role(actor_role, target_role):
@@ -7038,6 +7038,17 @@ def delete_model_ie_row(model_id, eolr, segment, zone, seq, user='', stage_id=No
                 _lab = _group_labels_for_zone(conn, model_id, sid, segment, zone, eolr=_ge)
                 dissolved.append({'id': gid, 'label': _lab.get(gid, '#%s' % gid), 'eolr': _ge})
                 _dissolve_group(conn, gid)
+        # ★D-9(2026-10-14 中樞裁):刪道要【同一個交易內】連動清掉掛在這幾列上的兩張「實際人數」表,
+        #   否則留孤兒(實測:刪第 3 道後 model_ie_row_actual / model_ie_post_actual 各留 1 筆),
+        #   而且 row_id 若被重用,孤兒會安靜地掛到別的道上變成別人的實際人數。與「刪版」(下方)同一做法。
+        _rids = [x[0] for x in conn.execute(
+            'SELECT id FROM model_ie_process '
+            ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND stage_id=? '
+            '   AND eolr IN (%s)' % ','.join('?' * len(eolrs)),
+            [model_id, segment, zone, seq, sid] + eolrs)]
+        for _rid in _rids:
+            conn.execute('DELETE FROM model_ie_row_actual WHERE row_id=?', (_rid,))
+            conn.execute('DELETE FROM model_ie_post_actual WHERE row_id=?', (_rid,))
         cur = conn.execute(
             'DELETE FROM model_ie_process '
             ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND stage_id=? '

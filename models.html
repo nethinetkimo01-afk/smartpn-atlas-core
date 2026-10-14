@@ -95,7 +95,7 @@ async function loadAll(){
 function render(){
   // group models by 鞋名(display_name)
   // ★C-903 / G-106:一次取好,底下逐顆用(★規格 15-6a-2-a 二:門檻 = 那一顆自己那支端點的閘)。
-  const CAN_MANAGE = AtlasRoleUI.canManage();
+  const CAN_MANAGE = AtlasRoleUI.role()==='manager';   // D-5:admin 看全部、不能改
   const groups={};
   MODELS.forEach(m=>{const k=m.display_name||'（未命名鞋名）';(groups[k]=groups[k]||[]).push(m)});
   const names=Object.keys(groups).sort();

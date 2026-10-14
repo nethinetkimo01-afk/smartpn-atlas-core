@@ -203,6 +203,21 @@ def _require_manager():
         return jsonify({'ok': False, 'error': '需要管理員或主管權限'}), 403
     return None
 
+def _require_manager_only():
+    """★D-5(2026-10-14 中樞裁,權限總表第 6 列 Jim 2026-10-07「admin 看全部資料,但不能改」):
+    建/改/刪 Model、移轉、指派、檔案匯入 = 只有 manager;admin 一律 403。"""
+    u = _auth_user()
+    if not u or u['role'] != 'manager':
+        return jsonify({'ok': False, 'error': '只有主管(manager)可以做這件事'}), 403
+    return None
+
+def _require_art_adder():
+    """★D-5/D-6:掛 ART = manager 或 editor(F-028 逐字「編輯者可以新增 ART」);admin 不可;viewer/agent 不可。"""
+    u = _auth_user()
+    if not u or u['role'] not in ('manager', 'data_entry'):
+        return jsonify({'ok': False, 'error': '只有主管或編輯者可以新增 ART'}), 403
+    return None
+
 def _require_review_reader():
     """★★C-1031(規格 10_SPEC 8-4-13):【審核記錄】= **資料**那一面。
 
@@ -1019,59 +1034,19 @@ def ie_export(header_id):
     thin      = Side(style='thin', color='C0C8D8')
     hdr_bord  = Border(left=thin, right=thin, bottom=thin)
 
-    model_name = result['model_name'] or 'model'
-    all_arts   = list({a for h in result['headers'] for a in h.get('arts', [])})
-    all_eolrs  = [h['eolr'] for h in result['headers']]
-
-    TABS = [
-        ('cutting',    'Cutting'),
-        ('atom',       'ATOM-自動化'),
-        ('stitch_a',   'Stitching 支流'),
-        ('stitch_b',   'Stitching 主流'),
-        ('assembly_1', 'Assembly 1'),
-        ('assembly_2', 'Assembly 2'),
-        ('sum_stock',  'SUM_Stock'),
-    ]
-    OB_COLS = ['零件(越)', '零件(中)', '材料類型', '層數', '數量/雙',
-               '刀模數', 'CT(秒)', '允差(%)', 'ST(秒)',
-               '工序', '畫線', '削邊', '貼合', '塗邊', '熱壓']
-    OB_KEYS = ['partViet','partZh','matCat','layers','qtyPr',
-               'knives','ct','allowance','st','ops','marking','skiving',
-               'attaching','edgePaint','heatPress']
-
-    for tab_key, tab_name in TABS:
-        ws = wb.create_sheet(tab_name)
-        # Gather rows for this tab from all headers
-        combined_rows = []
-        for h in result['headers']:
-            for row in h.get('sheets', {}).get(tab_key, []):
-                combined_rows.append(row)
-
-        # Header row
-        col_headers = ['EOLR'] + OB_COLS if len(result['headers']) > 1 else OB_COLS
-        row_keys    = OB_KEYS
-        for ci, ch in enumerate(col_headers, 1):
-            cell = ws.cell(row=1, column=ci, value=ch)
-            cell.font      = hdr_font
-            cell.fill      = hdr_fill
-            cell.alignment = hdr_align
-            cell.border    = hdr_bord
-
-        if combined_rows:
-            for ri, row in enumerate(combined_rows, 2):
-                ci = 1
-                if len(result['headers']) > 1:
-                    ws.cell(row=ri, column=ci, value='').border = Border(left=thin, right=thin)
-                    ci += 1
-                for k in OB_KEYS:
-                    ws.cell(row=ri, column=ci, value=row.get(k, ''))
-                    ci += 1
-        else:
-            ws.cell(row=2, column=1, value='（尚無明細數據）')
-
-        ws.column_dimensions[ws.cell(1,1).column_letter].width = 12
-        for ci in range(2, len(col_headers)+1):
-            ws.column_dimensions[ws.cell(1,ci).column_letter].width = 14
+    # ★D-1(2026-10-14 中樞裁):db.get_ie_model_detail 回的是單一 {'header': {...}},
+    #   舊碼讀 result['model_name'] / result['headers'] → 五個角色全 KeyError 500。改吃真形狀。
+    hd = result['header']
+    model_name = hd.get('model_name') or 'model'
+    for sheet_name in (hd.get('sheets') or []):
+        ws = wb.create_sheet(str(sheet_name)[:31] or 'sheet')
+        g = db.get_ie_sheet_grid(header_id, sheet_name).get('grid', {})
+        for rk in sorted(g):
+            for ck in sorted(g[rk]):
+                ws.cell(row=int(rk), column=int(ck), value=g[rk][ck].get('v'))
+    if not wb.sheetnames:
+        ws = wb.create_sheet('IE')
+        ws.cell(row=1, column=1, value='（尚無明細數據）')
 
     # Summary sheet
     ws_sum = wb.create_sheet('MP 彙總')
@@ -1079,15 +1054,14 @@ def ie_export(header_id):
     for ci, ch in enumerate(sum_headers, 1):
         cell = ws_sum.cell(row=1, column=ci, value=ch)
         cell.font = hdr_font; cell.fill = hdr_fill; cell.alignment = hdr_align; cell.border = hdr_bord
-    for ri, h in enumerate(result['headers'], 2):
-        ep = h.get('epph', {})
-        ws_sum.cell(row=ri, column=1, value=h['eolr'])
-        ws_sum.cell(row=ri, column=2, value=', '.join(h.get('arts', [])))
-        ws_sum.cell(row=ri, column=3, value=ep.get('cutting') or None)
-        ws_sum.cell(row=ri, column=4, value=ep.get('stitching') or None)
-        ws_sum.cell(row=ri, column=5, value=ep.get('assembly') or None)
-        ws_sum.cell(row=ri, column=6, value=ep.get('stock') or None)
-        ws_sum.cell(row=ri, column=7, value=ep.get('source', ''))
+    ep = hd.get('epph') or {}
+    ws_sum.cell(row=2, column=1, value=hd.get('eolr'))
+    ws_sum.cell(row=2, column=2, value=', '.join(hd.get('arts', [])))
+    ws_sum.cell(row=2, column=3, value=ep.get('cutting') or None)
+    ws_sum.cell(row=2, column=4, value=ep.get('stitching') or None)
+    ws_sum.cell(row=2, column=5, value=ep.get('assembly') or None)
+    ws_sum.cell(row=2, column=6, value=ep.get('stock') or None)
+    ws_sum.cell(row=2, column=7, value=ep.get('source', ''))
     for ci, w in enumerate([8, 30, 10, 10, 10, 10, 16], 1):
         ws_sum.column_dimensions[ws_sum.cell(1,ci).column_letter].width = w
 
@@ -1852,7 +1826,7 @@ def upload_ds02():
     #   都能覆寫 ds02_fob 主檔**（`db.import_ds02_records` 對既有 art 是 UPDATE，不是 append）。
     #   ★對照組（判定依據，不是感覺）：同性質的 Excel 匯入 `/api/ds04/import` 一直是
     #     `_require_manager`。同一件事（上傳 xlsx 覆寫主檔）不該兩條路兩種答案。
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     if 'file' not in request.files:
         return jsonify({'ok': False, 'error': 'No file uploaded'}), 400
@@ -1881,7 +1855,7 @@ def upload_ds02():
 def upload_ds01():
     # ★補閘（2026-08-12，中樞指示收回後重排）：理由與 `upload_ds02` 逐字相同
     #   —— 原無任何 `_require_*`，read_only 可覆寫主檔。
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     if 'file' not in request.files:
         return jsonify({'ok': False, 'error': 'No file uploaded'}), 400
@@ -1981,7 +1955,7 @@ def import_corrections():
     Reads rows where 狀態 == 'MISMATCH' or 'MISSING_IE' and 結果表Cut/Stitch/Asm
     columns have values — those are Jim's corrected values.
     """
-    err = _require_manager()          # GATE-1：回寫 ob_epph 更正 → manager+
+    err = _require_manager_only()          # GATE-1：回寫 ob_epph 更正 → manager+
     if err: return err
     if not HAS_XLSX:
         return jsonify({'ok': False, 'error': 'openpyxl not available'}), 500
@@ -2333,7 +2307,7 @@ def _ds04_map_header(header):
 @app.route('/api/ds04/import', methods=['POST'])
 def ds04_import_file():
     # Task BZ 流程①：DS-04 選檔上傳 → 覆蓋 + 變更記錄（決策①，database.ds04_import）
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     if not HAS_XLSX:
         return jsonify({'ok': False, 'error': 'openpyxl 未安裝'}), 400
@@ -2934,7 +2908,7 @@ def bianche_import_manual():
     #   而本端點下面正好就呼叫這同三支（見 CSA/OCS/RB/QC 迴圈）→ xlsx 這條路把 manager
     #   閘整個繞過去了。★不需繞過畫面：bianche.html 的匯入 <input type=file> 無條件渲染、
     #   不受該頁 _CAN_EDIT 管，唯讀帳號用滑鼠就做得到。
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     if not HAS_XLSX:
         return jsonify({'ok': False, 'error': 'openpyxl not installed'}), 500
@@ -3098,7 +3072,7 @@ def ie_add_art():
     # ★F-028（Jim 2026-08-01 更正 F-027）：**新增 ART 是編輯者做得到的事**。
     #   manager only 的是「建鞋型／刪鞋型／Model 管理／鎖定解鎖／審核」——新增 ART 不在其中。
     #   原本掛 _require_manager() → 編輯者 403（C-007c 動線實測 E-10 實得）。
-    err = _require_editplus()
+    err = _require_art_adder()
     if err: return err
     d = request.get_json(force=True) or {}
     return jsonify(db.add_art_to_header(d.get('art', ''), d.get('header_id')))
@@ -3134,7 +3108,7 @@ def _dup_json(r):
 
 @app.route('/api/model/create', methods=['POST'])
 def api_model_create():
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
@@ -3154,7 +3128,7 @@ def api_model_add_art(model_id):
     Model 的 IE 表本體（第二個以後只掛歸屬指標，內容不導入）。
     ★權限與 `/api/ie/add_art` 一致 ＝ `_require_editplus`（F-028：新增 ART 是編輯者做得到的事）。
     """
-    err = _require_editplus()
+    err = _require_art_adder()
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
@@ -3172,7 +3146,7 @@ def api_model_assign(model_id):
     原本畫面走 `/api/ie/<hid>/assign` 而 hid 取自 `hids[0]`——新 Model 沒有 header →
     URL 變 `/api/ie/NaN/assign` → **405 The method is not allowed**（實測畫面訊息）。
     """
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
@@ -3583,13 +3557,8 @@ def api_model_ie_sheet(model_id):
     #     ⇒ ★他通過的不是送審那一版,★而畫面上看不出來。
     #   ★★沒有送審記錄時★不擋(回 None ⇒ 這一段整個跳過):★那時候要看哪一版工單沒寫,
     #     ★沿用既有行為(有效版本)——★不加工單沒寫的規則。
-    elif _ie_submitted_only():
-        _sb = _model_submitted_stage(model_id)
-        if _sb is not None:
-            if _sid and int(_sid) != int(_sb):
-                return jsonify({'ok': False,
-                                'error': '主管只看得到送審的那一版'}), 403
-            _sid = _sb
+    # ★D-3(2026-10-14 中樞裁):原 C-644「manager 只看送審那一版」是 2026-08-18 第 1 條,
+    #   已被 8-4-12【一】取代(manager 版本「所有版本」);此處不再擋、不再釘版。
     out = db.get_model_ie_sheet(model_id, eolr, seg, stage_id=_sid)
     # ★★C-057（2026-08-15，G-27）：回應帶 `can_edit` —— **後端說了算，版面不自己判**。
     #
@@ -4062,7 +4031,7 @@ def api_model_derive_from_fob():
 
 @app.route('/api/ie/transfer_art', methods=['POST'])
 def api_transfer_art():
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
@@ -4079,7 +4048,7 @@ def api_transfer_art():
 @app.route('/api/model/<int:model_id>', methods=['PUT'])
 def api_model_update(model_id):
     """Model CRUD 的 Edit 腿：改名（model_key/display_name）。manager 守門＋留痕。"""
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
@@ -4089,10 +4058,15 @@ def api_model_update(model_id):
 @app.route('/api/model/<int:model_id>', methods=['DELETE'])
 def api_model_delete(model_id):
     """Model CRUD 的 Delete 腿：僅刪空 Model（有 ART 歸屬先擋）。manager 守門＋留痕。"""
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     u = _auth_user() or {}
-    return jsonify(db.delete_model(model_id, user=u.get('username', '')))
+    r = db.delete_model(model_id, user=u.get('username', ''))
+    if isinstance(r, dict) and not r.get('ok'):
+        # ★D-2(2026-10-14 中樞裁,⑨ 第 5 條):失敗不得回 200。有 ART 歸屬 = 409;不存在 = 404;其餘 400。
+        code = 409 if r.get('art_count') else (404 if '不存在' in str(r.get('error')) else 400)
+        return jsonify(r), code
+    return jsonify(r)
 
 # ── IE Assignments ────────────────────────────────────────────────────────────
 
@@ -4102,7 +4076,7 @@ def ie_get_assignments(header_id):
 
 @app.route('/api/ie/<int:header_id>/assign', methods=['POST'])
 def ie_assign(header_id):
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     return _assign_json(db.set_ie_assignment(header_id, d.get('user_id')))
@@ -4110,7 +4084,7 @@ def ie_assign(header_id):
 @app.route('/api/ie/<int:header_id>/assign_check', methods=['GET'])
 def ie_assign_check(header_id):
     """畫面指派視窗用:這個 header 能不能指派;不能就回缺 Model 還是缺 ART 與原因(與指派 API 同一個判準)。"""
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     return jsonify(db.assign_check_header(header_id))
 
@@ -4303,7 +4277,7 @@ def ie_stage_delete(header_id, stage_id):
 #   ★條 3:只有 manager 看得到、按得到 ⇒ viewer / editor / admin 一律 403(畫面那邊也不長出節點)。
 def _require_updater():
     u = _auth_user()
-    if not u or u['role'] not in ('manager', 'admin'):
+    if not u or u['role'] not in ('manager',):
         return jsonify({'ok': False, 'error': '只有主管(manager)可以使用更新鍵'}), 403
     return None
 

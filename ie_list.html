@@ -210,6 +210,7 @@ const CAN_MANAGE = ()=>['admin','manager'].includes(ME.role);                // 
 // ★★C-1032(規格 10_SPEC 8-4-14【一】那張表):★【審核】那一族 = 能做那一面 ⇒ ★★只有 manager。
 //   ★★上面 CAN_MANAGE 那一行★一個字都沒動 —— ★它還管著【建鞋型 / Model 管理 / 移轉 / 刪除 / 分派】那幾顆。
 const IS_AUDITOR = ()=>ME.role==='manager';
+const CAN_MODEL_WRITE = ()=>ME.role==='manager';   // D-5:建/移轉/刪 Model、指派 = 只有 manager(admin 看得到資料、不能改)
 // ★★C-1033(規格 10_SPEC 8-4-15【四】③):★【鎖定 / 解鎖】那一族 = 能做那一面 ⇒ ★★只有 manager。
 //   ★★上面 CAN_MANAGE 那一行★一個字都沒動 —— ★它還管著【建鞋型 / Model 管理 / 移轉 / 刪除 / 分派】。
 //   ★★刻意**不**沿用 IS_AUDITOR():【審核】與【鎖定】是兩件事,角色集現在剛好相同;
@@ -263,7 +264,7 @@ async function loadAll(){
 }
 // 固定鈕依角色顯示：F-030 只留四個，其中「新增鞋型」是 manager 的（F-028）。
 function applyRoleUI(){
-  $('btn-new-shoe').style.display = CAN_MANAGE()? '':'none';
+  $('btn-new-shoe').style.display = CAN_MODEL_WRITE()? '':'none';
   // ★U22 修（2026-08-12）：viewer 不得看到「產能導出」鈕。
   //   B-2 格 26／必紅 #6（Jim 2026-08-10 裁定，理由逐字：「viewer 只能在畫面上看，**帶不走**」）。
   //   ★F-013②：❌ 的意思是**畫面上看不到那個入口**，不是「點了被擋」——
@@ -595,7 +596,7 @@ function openCtx(ev,tr){
     // if(mid) body+=item('ctx-review',AtlasI18n.t('ctx.review'),'ctxReview('+mid+')');
     if(mid && IS_SUBMITTER()) body+=item('ctx-review',AtlasI18n.t('ctx.review'),'ctxReview('+mid+')');
   }
-  if(CAN_MANAGE()){
+  if(CAN_MODEL_WRITE()){
     body+=item('ctx-newmodel',AtlasI18n.t('ctx.newmodel'),"ctxNewModel('"+shoeName.replace(/'/g,"\\'")+"')");
     // 指派前置條件:Model 或 ART 為空 ⇒ 入口顯示不可用並說明原因(點了也只說原因,不靜默);後端同一條件回 422
     const AB=tr.dataset.assignBlock||'';
@@ -834,7 +835,7 @@ function updTipShow(){
 }
 function updTipHide(){ const t=document.getElementById('updtip'); if(t) t.style.display='none'; }
 async function initUpdateKey(){
-  if(!ME || (ME.role!=='manager' && ME.role!=='admin')) return;
+  if(!ME || ME.role!=='manager') return;   // D-4:更新鍵單條 3 — 只有 manager,admin 看不到
   if(document.getElementById('updwrap')) { refreshUpdateKey(); return; }
   const host = document.getElementById('btn-reload'); if(!host||!host.parentNode) return;
   const w = document.createElement('span');
