@@ -255,40 +255,58 @@ def main():
             # ══ L-2 §七之二：橫捲時凍結區貼左不動 ═════════════════════════════
             print('\n-- L-2 ★§七之二：橫捲時序號與部件名稱貼左不動 --')
             # (原先這裡先「⊞ 展開全部」:已隨徽章一併移除,post 恆全展開——【依 BT-38 / C-861(10_SPEC 8-4-4,取代 8-4-3)…)
+            # ★2026-10-14 中樞裁示(L-2b/L-2c 改測試不改程式):
+            #   ① 量【未取整】的 getBoundingClientRect().left(⑨第7條:取整只在顯示層,判準不得用取整值);
+            #   ② L-2b 照 47-12【二】②(C-1249 更正後)判:凍結欄 left 在各 scrollLeft 下【散度 < 1 px 且與 -scrollLeft 不線性】;
+            #   ③ L-2c 部件欄的實際位置 = 序號欄 76 + 材料欄 120 = 196(C-1371:材料排在部件前面、一起凍結;
+            #      見 10_SPEC 47-12a 與 ie_model_edit.html `.zt.zt-lead .frz-2{left:196px}`),不是舊的 76。
             sc = pg.evaluate("""()=>{
               const t=document.querySelector('table.zt[data-zone="裁斷機"]');
               const wrap=t.closest('.ztwrap');
               const seqTd=t.querySelector('tbody tr[data-seq="1"] td.frz-1');
+              const matLeadTd=t.querySelector('tbody tr[data-seq="1"] td.frz-m');
               const nameTd=t.querySelector('tbody tr[data-seq="1"] td.frz-2');
               const matTd=t.querySelector('tbody tr[data-seq="1"] td:not(.frz)');
-              const wl=()=>wrap.getBoundingClientRect().left;
-              const rel=e=>Math.round(e.getBoundingClientRect().left-wl());
-              const right=e=>Math.round(e.getBoundingClientRect().right-wl());
-              const before={seq:rel(seqTd),name:rel(nameTd),mat:rel(matTd)};
-              wrap.scrollLeft = wrap.scrollWidth;      // 捲到最右
-              const after={seq:rel(seqTd),name:rel(nameTd),mat:rel(matTd),
-                           seqR:right(seqTd),nameR:right(nameTd),matR:right(matTd)};
-              return {before, after, scrolled:Math.round(wrap.scrollLeft),
-                      client:wrap.clientWidth};
+              const base=()=>wrap.getBoundingClientRect().left+wrap.clientLeft;   // 容器內緣(扣掉邊框),未取整
+              const rel=e=>e.getBoundingClientRect().left-base();
+              const right=e=>e.getBoundingClientRect().right-base();
+              const maxSl=wrap.scrollWidth-wrap.clientWidth;
+              const steps=[0,100,Math.round(maxSl/2),maxSl];
+              const rows=[];
+              for(const sl of steps){
+                wrap.scrollLeft=sl;
+                rows.push({sl:wrap.scrollLeft,seq:rel(seqTd),name:rel(nameTd),mat:rel(matTd),
+                           lead:matLeadTd?rel(matLeadTd):null,
+                           seqR:right(seqTd),nameR:right(nameTd),matR:right(matTd)});
+              }
+              return {rows, scrolled:wrap.scrollLeft, client:wrap.clientWidth, hasLead:!!matLeadTd};
             }""")
+            _rows = sc['rows']
+            _first, _last = _rows[0], _rows[-1]
+            _span = _last['sl'] - _first['sl']
+            def _div(k):
+                v = [r[k] for r in _rows]
+                return max(v) - min(v)
+            def _linear(k):   # 與 -scrollLeft 線性 = 每一步位移 ≈ 捲動量(真的沒固定)
+                return all(abs((r[k] - _first[k]) + (r['sl'] - _first['sl'])) < 1.0 for r in _rows[1:])
+            sc['after'] = {'seq': _last['seq'], 'name': _last['name'], 'mat': _last['mat'],
+                           'seqR': _last['seqR'], 'nameR': _last['nameR'], 'matR': _last['matR']}
+            sc['before'] = {'seq': _first['seq'], 'name': _first['name'], 'mat': _first['mat']}
             ck('L-2a ★前提自證：真的捲得動（scrollLeft ＝ %d）' % sc['scrolled'],
                sc['scrolled'] > 100, 'scrollLeft=%d' % sc['scrolled'])
-            # ★判準是「**捲到底之後還在畫面左緣、整格看得到**」，不是「x 座標一個像素都不變」——
-            #   sticky 的定義本來就是：捲到吸附點之前跟著走，之後停在吸附點（0／76）。
-            #   寫成「座標不變」會在**沒有捲動時也綠**（假綠），也會誤判正確的 sticky 為紅。
-            ck('L-2b ★★橫捲到底後**序號欄**仍貼在左緣（x ＝ 0，整格在可視範圍內）',
-               sc['after']['seq'] == 0 and 0 < sc['after']['seqR'] <= sc['client'],
-               '捲前 x=%d → 捲後 x=%d（右緣 %d／可視寬 %d）'
-               % (sc['before']['seq'], sc['after']['seq'], sc['after']['seqR'], sc['client']))
-            # 【依 03部 A4「增刪道」更新期望值:「插」「×」兩顆鈕住在序號欄裡面、不另開一欄(欄數契約),序號欄因此由 40px 加寬到 76px,`.frz-2` 的 left 同步 76(ie_model_edit.html CSS 註解、commit 366333b);舊期望 40 早於 A4,沒隨條文更新】(連帶:部件名稱欄貼在序號欄右邊,x 也由 40 變 76)
-            ck('L-2c ★★橫捲到底後**部件名稱欄**仍貼在序號欄右邊（x ＝ 76，整格看得到）',
-               sc['after']['name'] == 76 and 76 < sc['after']['nameR'] <= sc['client'],
-               '捲前 x=%d → 捲後 x=%d（右緣 %d）'
-               % (sc['before']['name'], sc['after']['name'], sc['after']['nameR']))
-            ck('L-2d ★★前提自證：**非凍結欄真的被捲出畫面左邊**（否則上面兩條是空測）',
-               sc['after']['matR'] < 0,
-               '材料類別欄 捲前 x=%d → 捲後 x=%d（右緣 %d ＜ 0 ＝ 已捲出去）'
-               % (sc['before']['mat'], sc['after']['mat'], sc['after']['matR']))
+            ck('L-2b ★★橫捲過程中**序號欄**固定在左緣:未取整 left 散度 < 1 px、與 -scrollLeft 不線性、整格在可視範圍內',
+               _div('seq') < 1.0 and not _linear('seq') and 0 < _last['seqR'] <= sc['client'],
+               '序號欄 left 各步=%s（散度 %.4f px；scrollLeft 走 %d px；線性=%s；右緣 %.2f／可視寬 %d）'
+               % ([round(r['seq'], 4) for r in _rows], _div('seq'), _span, _linear('seq'), _last['seqR'], sc['client']))
+            ck('L-2c ★★橫捲過程中**部件名稱欄**固定在材料欄右邊(實際位置 = 序號 76 + 材料 120 = 196,C-1371):散度 < 1 px、不線性、相對序號欄 = 196±1',
+               sc['hasLead'] and _div('name') < 1.0 and not _linear('name')
+               and abs((_last['name'] - _last['seq']) - 196) < 1.0 and 196 < _last['nameR'] <= sc['client'],
+               '部件欄 left 各步=%s（散度 %.4f px；線性=%s；相對序號欄 %.4f（應 196）；右緣 %.2f；有材料前置欄=%s）'
+               % ([round(r['name'], 4) for r in _rows], _div('name'), _linear('name'), _last['name'] - _last['seq'], _last['nameR'], sc['hasLead']))
+            ck('L-2d ★★前提自證：**非凍結欄真的被捲出畫面左邊**（否則上面兩條是空測）；選別度:該欄散度 > 100 px 且與 -scrollLeft 線性',
+               sc['after']['matR'] < 0 and _div('mat') > 100 and _linear('mat'),
+               '材料類別欄 捲前 x=%.2f → 捲後 x=%.2f（右緣 %.2f ＜ 0 ＝ 已捲出去；散度 %.1f；線性=%s）'
+               % (sc['before']['mat'], sc['after']['mat'], sc['after']['matR'], _div('mat'), _linear('mat')))
             shot(pg, '版面_橫捲到底_凍結區貼左不動')
             pg.evaluate("()=>document.querySelectorAll('.ztwrap').forEach(w=>w.scrollLeft=0)")
 
@@ -306,7 +324,7 @@ def main():
                % (back_sec, back_th),
                # ★【已驗 2026-10-13】原「已改未驗」(中樞 20261012_0850 條 4)已清:P1 依 C-310 更新期望值、L-0a 依 03部 A4 更新(76px)、
                #   徽章斷言依 BT-38/C-861 作廢後,本檔不再於 L-3 中止,L-4b 實跑到且綠(畫面 299.6／10.0 對後端 299.6000／9.9867)。
-               #   ★整檔並非全綠:L-2b/L-2c 仍紅(原先被前面的中止蓋住,另案列在回報)。
+               #   ★(2026-10-14)L-2b/L-2c 已依中樞裁示改測試(未取整值、47-12【二】② 口徑、部件欄實際位置 196/C-1371)。
                # ★取樣來源修正 2026-10-12(中樞 20261012 條 2;⑨第7條『取整只在顯示層』+ C-944 一位小數):畫面值只比到顯示精度(≤0.05),後端值才比完整精度。
                abs(float(zsec) - back_sec) <= 0.05 + 1e-9 and abs(float(zt) - back_th) <= 0.05 + 1e-9,
                '畫面 IE秒 %s vs 後端 %.4f；畫面理論 %s vs 後端 %.4f'
