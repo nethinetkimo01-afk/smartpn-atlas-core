@@ -6,8 +6,8 @@ Runs with the BUNDLED python (payload\\python\\python.exe). No network, no login
 
 Steps (any failure -> automatic rollback, and the failing step is printed):
   1 check machine    2 copy runtime+program    3 verify files (sha256)    4 self-test python
-  5 create database (admin with the fixed first-login password, MUST change it at first login)
-  6 scheduled tasks (boot start + daily backup)    7 firewall rule    8 start server    9 health check + admin login check
+  5 create database (EMPTY: no account, no default password - Jim moves in the database that holds the jim account)
+  6 scheduled tasks (boot start + daily backup)    7 firewall rule    8 start server    9 health check
 Environment (for rehearsal only; unset on the real machine):
   SMARTPN_ROOT   install root (default C:\\SmartPN)      SMARTPN_PORT   port (default 5000)
 """
@@ -36,9 +36,8 @@ TASK_BACKUP = 'SmartPN IE Daily Backup'
 FW_RULE = 'SmartPN IE %d' % PORT
 BASE_BATCH = 11            # the install itself = batch 11; update packs must be numbered 12 and up
 NO_WINDOW = 0x08000000
-# Jim's ruling 2026-10-08: the administrator starts with this FIXED password; the system forces a change at the first login
-# (the database is created with must_change_password=1 and step 9 REFUSES to finish unless the server confirms it).
-DEFAULT_ADMIN_PW = 'abcd.1234'
+# 2026-10-14 ruling (contradiction C1 closed, account-management clause 6 wins): the installer creates NO administrator and carries NO default
+# password anywhere in the source. Jim sets his own password with the existing jim account when the database is moved in.
 STEPS = ['check machine (+ take over old version)', 'copy files', 'verify files', 'self-test python',
          'create database', 'scheduled tasks', 'firewall rule', 'start server', 'health check']
 
@@ -260,9 +259,10 @@ def s4_selftest():
 def s6_database():
     app = os.path.join(ROOT, 'app')
     be = os.path.join(app, 'flask_backend')
-    env = dict(os.environ, SMARTPN_ADMIN_PW=DEFAULT_ADMIN_PW, PYTHONIOENCODING='utf-8',
+    env = dict(os.environ, PYTHONIOENCODING='utf-8',
                ATLAS_IE_SPEC_XLSX=os.path.join(app, 'spec', 'IE_spec_Jim.xlsx'))
     env.pop('ATLAS_DB', None)
+    env.pop('SMARTPN_ADMIN_PW', None)
     r = run([pyexe(), os.path.join(be, 'make_db.py')], timeout=600, cwd=be, env=env)
     if r.returncode != 0:
         raise Fail('database creation failed: %s' % ascii_((r.stdout + r.stderr)[-300:]))
@@ -369,12 +369,7 @@ def s10_health():
     else:
         raise Fail('health page did not return 200')
     say('  OK: /api/health = 200 (3 times in a row)')
-    s, body = http('/api/login', json.dumps({'username': 'admin', 'password': DEFAULT_ADMIN_PW}).encode('utf-8'), 'POST')
-    if s != 200:
-        raise Fail('administrator login check failed')
-    if json.loads(body).get('must_change_password') is not True:
-        raise Fail('administrator is NOT forced to change the first-login password (this must never be skipped)')
-    say('  OK: administrator can log in with the first-login password, and the server forces a password change')
+    say('  OK: no account exists yet (by design): nobody can log in until the database with the jim account is moved in')
     s, _ = http('/login')
     if s != 200:
         raise Fail('login page is not served')
@@ -506,9 +501,9 @@ def main():
     say('=' * 60)
     say('[OK] SmartPN IE system is installed and running.')
     say('     Open in a browser:  http://%s:%d' % (name, PORT))
-    say('     Log in as:  admin    Password:  %s' % DEFAULT_ADMIN_PW)
-    say('     The system will ask you to change this password at the first login. That is NORMAL.')
-    say('     After changing it, tell Jim right away that it is done.')
+    say('     This installation has NO account and NO default password. Nobody can log in yet. That is NORMAL.')
+    say('     Next step belongs to Jim: move in the database that holds the jim account, then log in as jim and set the password.')
+    say('     Do NOT create any account yourself. Tell Jim the install is done.')
     if tk is not None and tk.stopped:
         say('     The OLD version was backed up, stopped and replaced (its data is NOT carried over).')
     if STATE.get('share_ok') is False:

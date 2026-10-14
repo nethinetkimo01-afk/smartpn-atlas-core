@@ -259,10 +259,12 @@ def check_accounts():
         c.close()
         det.append('accounts in the database: %d -> %s' % (len(rows), ', '.join('%s(%s)' % (a(r[0]), r[1]) for r in rows)))
         det.append('models in the database: %d' % n_models)
-        ok = len(rows) == 1 and rows[0][1] == 'admin'
+        # 2026-10-14 (C1 closed): a fresh install has NO account and no default password; after Jim moves the database in, the jim account exists.
+        names = [str(r[0]).lower() for r in rows]
+        ok = (len(rows) == 0 and n_models == 0) or ('jim' in names)
     except Exception as e:
         det.append('cannot read the database: %s' % type(e).__name__)
-    item(6, 'Database has exactly ONE account (admin) and no test data', ok, det)
+    item(6, 'Database has NO account yet (fresh install) or the jim account (after the database move); no default password', ok, det)
     return ok
 
 
