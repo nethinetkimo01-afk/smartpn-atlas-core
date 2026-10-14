@@ -446,15 +446,27 @@ def main():
                 full_restore(dep, pack, pre, root, db, port)
             restored = confirm_back(dep, pre, root, db, port)
         head(6, '結果')
-        if restored is True:
-            tail = '已還原到按下去之前。'
-        elif restored is False:
-            tail = '還原未確認(有斷言沒過)——請不要再按,立刻拍給中樞。'
-        elif n == 1:
-            tail = '尚未動任何東西,等同按下去之前。'
+        no_service = False
+        if restored is True and n in (3, 4):
+            # 還原完成後再查一次 5000 是否在聽;沒在聽就不能只印「已還原」
+            lis = dep.port_alive(port) if dep else False
+            if DRILL and os.environ.get('ONECLICK_SIM_PORT') in ('up', 'down'):      # 演練 seam:偽造還原後 5000 的狀態
+                lis = os.environ.get('ONECLICK_SIM_PORT') == 'up'
+            say('  還原後查 port %d 是否在聽:%s' % (port, '是' if lis else '否'))
+            no_service = not lis
+        if restored is True and no_service:
+            lines = ['停在第 %d 步:%s' % (n, s.reason[:120]), '已還原,但服務沒有自己回來。', '請雙擊 啟動.bat,再把這兩個畫面拍給中樞。']
         else:
-            tail = '還原狀態不明——請不要再按,立刻拍給中樞。'
-        banner(['停在第 %d 步:%s' % (n, s.reason[:120]), tail, '請把這個畫面拍給中樞。'], False)
+            if restored is True:
+                tail = '已還原到按下去之前。'
+            elif restored is False:
+                tail = '還原未確認(有斷言沒過)——請不要再按,立刻拍給中樞。'
+            elif n == 1:
+                tail = '尚未動任何東西,等同按下去之前。'
+            else:
+                tail = '還原狀態不明——請不要再按,立刻拍給中樞。'
+            lines = ['停在第 %d 步:%s' % (n, s.reason[:120]), tail, '請把這個畫面拍給中樞。']
+        banner(lines, False)
         say('細節:%s' % (s.detail or s.reason))
         say('紀錄檔在:%s' % HERE)
         pause()

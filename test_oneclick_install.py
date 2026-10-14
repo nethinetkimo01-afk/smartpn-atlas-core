@@ -60,6 +60,14 @@ def click(fold, **env):
     return p.returncode, txt, time.time() - t0
 
 
+def kill_venv_pythons():
+    """殺掉【鏡像乾淨 venv 的 python】(包含 start.bat 起的、命令列沒有隔離目錄字樣的看門狗);只認執行檔路徑在 SIM_PY 之下,別的一根不碰。"""
+    ps = ("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('%s', [System.StringComparison]::OrdinalIgnoreCase) } | "
+          "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }" % D.SIM_PY.replace("'", "''"))
+    p = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, encoding='utf-8', errors='replace', timeout=120)
+    return (p.stdout or '').split()
+
+
 def state():
     return {'db': D.dep.fingerprint(D.SIM_DB), 'head': D.dep.head_commit(D.SIM_REPO), 'alive': D.dep.port_alive(D.SIM_PORT),
             'dbsha': None}
@@ -80,6 +88,7 @@ def main():
     os.makedirs(D.SIM, exist_ok=True)
     D.dep.stop_service(D.SIM_PORT, timeout=10)
     D.kill_sim_pythons()
+    kill_venv_pythons()
     D.cleanup_tasks()
     n5000 = D.n_listen_5000()
     pre_jim = {t: D.task_state(t) for t in ('SMARTPN_QUEUE_RESUME', 'SMARTPN_AUTO_RUN')}
@@ -110,8 +119,8 @@ def main():
         ck('腳本裡沒有任何讀輸入的呼叫(input( / stdin.read / readline)', not re.search(r'\binput\s*\(|stdin\.read|stdin\.readline|raw_input', src), '')
         card = open(os.path.join(f_main, '129現場卡_Jim.html'), encoding='utf-8').read()
         n_li = len(re.findall(r'<li>', card))
-        ck('現場卡正好三行(<li> = 3),含 一鍵安裝.bat / http://ME129:5000 / jim / tongcai / dianno / dacu',
-           n_li == 3 and all(k in card for k in ('一鍵安裝.bat', 'http://ME129:5000', 'jim', 'tongcai', 'dianno', 'dacu')), n_li)
+        ck('現場卡正好五行(<li> = 5),含 一鍵安裝.bat / http://ME129:5000 / jim / tongcai / dianno / dacu / 啟動.bat,五行同字級',
+           n_li == 5 and all(k in card for k in ('一鍵安裝.bat', 'http://ME129:5000', 'jim', 'tongcai', 'dianno', 'dacu', '啟動.bat')) and card.count('font-size:25pt') == 1, n_li)
 
         # ── T2 故意弄壞一個雜湊 ──
         hl = os.path.join(f_main, '雜湊清單.txt')
@@ -124,7 +133,7 @@ def main():
         s1 = state()
         ck('T2 弄壞庫快照的雜湊 → exit 11、停在第 1 步', rc == 11 and '停在第 1 步' in out, (rc, out[-400:]))
         ck('T2 印出的不符檔名就是被弄壞的那一個(5140庫快照…db),並印出清單值與實際值', m.group(3) in out.split('停在第 1 步')[0] and '清單寫的' in out and '實際算出' in out, out[:900])
-        ck('T2 其餘雜湊印 [OK] 相符(只有那一個不符)', out.count('[OK] 相符') == 5 and out.count('[X] 不符') == 1, (out.count('[OK] 相符'), out.count('[X] 不符')))
+        ck('T2 其餘雜湊印 [OK] 相符(只有那一個不符)', out.count('[OK] 相符') == 7 and out.count('[X] 不符') == 1, (out.count('[OK] 相符'), out.count('[X] 不符')))
         ck('T2 機器沒被動:庫指紋、git HEAD、服務存活都與進場前相同', same_state(s0, s1), (s0, s1))
         ck('T2 沒有跑主鏈(輸出裡沒有第 2、3 步標題)', '[第 2/6 步]' not in out and '[第 3/6 步]' not in out, '')
 
@@ -148,12 +157,29 @@ def main():
         OUT_TXT['T3'] = out
         s3 = state()
         ck('T3 第 3 步主鏈故意失敗 → exit 13、印「停在第 3 步」與原因', rc == 13 and '停在第 3 步' in out and '原因' in out or (rc == 13 and '停在第 3 步' in out), (rc, out[-600:]))
-        ck('T3 印「已還原到按下去之前」', '已還原到按下去之前' in out, out[-500:])
+        ck('T3(鏡像真實觀察)還原後 5000 沒人聽(鏡像的舊樹沒有 flask,服務本來就起不來)→ 不得只印「已還原到按下去之前」,必須印「已還原,但服務沒有自己回來。請雙擊 啟動.bat,再把這兩個畫面拍給中樞。」',
+           '已還原,但服務沒有自己回來。' in out and '請雙擊 啟動.bat,再把這兩個畫面拍給中樞。' in out and '已還原到按下去之前' not in out, out[-600:])
         ck('T3 真的還原:庫指紋、git HEAD、服務存活都與進場前相同(不只是印字)', same_state(s0, s3), (s0, s3))
+        # T3b 偽造「還原後服務在聽」→ 照舊印「已還原」
+        rc, out, dt = click(build_folder('129上線_複製這個_T3b'), ONECLICK_SIM_FAIL='chain', ONECLICK_SIM_PORT='up')
+        ck('T3b 還原後 5000 有在聽(偽造 up)→ 照舊印「已還原到按下去之前」,不印服務沒回來', rc == 13 and '已還原到按下去之前' in out and '服務沒有自己回來' not in out, out[-500:])
+        # T3c 紅向:偽造「還原後服務沒回來」→ 必須印第二種訊息
+        rc, out, dt = click(build_folder('129上線_複製這個_T3c'), ONECLICK_SIM_FAIL='chain', ONECLICK_SIM_PORT='down')
+        ck('T3c 紅向:偽造還原後服務沒回來(down)→ 印第二種訊息「已還原,但服務沒有自己回來。請雙擊 啟動.bat,再把這兩個畫面拍給中樞。」且不印單純的「已還原到按下去之前」',
+           '已還原,但服務沒有自己回來。' in out and '請雙擊 啟動.bat,再把這兩個畫面拍給中樞。' in out and '已還原到按下去之前' not in out, out[-600:])
+        # RP3 紅向:把「還原後查 5000」拿掉的複本,同一個偽造 → 只印「已還原」(T3c 的斷言會翻紅)
+        rp3 = build_folder('129上線_複製這個_RP3')
+        sp3 = os.path.join(rp3, 'oneclick_install.py')
+        t3 = open(sp3, encoding='utf-8').read()
+        assert "            no_service = not lis\n" in t3
+        open(sp3, 'w', encoding='utf-8').write(t3.replace("            no_service = not lis\n", "            no_service = False\n"))
+        rc, out, dt = click(rp3, ONECLICK_SIM_FAIL='chain', ONECLICK_SIM_PORT='down')
+        ck('RP3 紅向:拿掉「還原後查 5000」的複本,偽造服務沒回來 → 只印「已還原到按下去之前」、沒有第二種訊息(= T3c 的斷言會翻紅,證明它真的在測)',
+           '已還原到按下去之前' in out and '服務沒有自己回來' not in out, out[-500:])
 
         # ── T4 第 4 步(驗七項)故意失敗:第 3 步已換碼,必須連碼一起還原 ──
         f4 = build_folder('129上線_複製這個_T4')
-        rc, out, dt = click(f4, ONECLICK_SIM_FAIL='swap')
+        rc, out, dt = click(f4, ONECLICK_SIM_FAIL='swap', ONECLICK_SIM_PORT='up')
         OUT_TXT['T4'] = out
         s4 = state()
         ck('T4 第 4 步驗七項故意失敗 → exit 14、印「停在第 4 步」', rc == 14 and '停在第 4 步' in out, (rc, out[-700:]))
@@ -168,7 +194,7 @@ def main():
         assert "restored = confirm_back(dep, pre, root, db, port)" in t and "                full_restore(dep, pack, pre, root, db, port)" in t
         t = t.replace("restored = confirm_back(dep, pre, root, db, port)", "restored = True   # RP2:假裝已還原").replace("                full_restore(dep, pack, pre, root, db, port)", "                pass")
         open(sp, 'w', encoding='utf-8').write(t)
-        rc, out, dt = click(rp2, ONECLICK_SIM_FAIL='swap')
+        rc, out, dt = click(rp2, ONECLICK_SIM_FAIL='swap', ONECLICK_SIM_PORT='up')
         s5 = state()
         ck('RP2 紅向:不還原卻印「已還原」的複本 → 實際狀態與進場前不同(T4 那組斷言會翻紅)', ('已還原到按下去之前' in out) and not same_state(s0, s5), (D.dep.fp_str(s5['db']), s5['head'][:8], s5['alive']))
         # RP2 把機器留在換庫後的狀態;用 T3 同一招把它還原到進場前(失敗種子 chain 會用主鏈的 restore 回錨點),再驗回到進場前,才跑 T1
@@ -201,10 +227,40 @@ def main():
         ck('T1 服務 200', hs == 200, hb[:100])
         ck('T1 輸出裡不含 is not recognized(中文沒被當命令)', 'is not recognized' not in out and 'not recognized' not in out, '')
         print('T1 七項實得:', re.findall(r'七項實得\([^\n]*', out)[-1:])
+
+        # ── 啟動.bat ──
+        def start_click(**env):
+            e = D.sim_env(ONECLICK_NO_PAUSE='1', START_WAIT='25', **env)
+            p = subprocess.run(['cmd', '/c', os.path.join(f1, '啟動.bat')], cwd=f1, capture_output=True, timeout=600, env=e, stdin=subprocess.DEVNULL)
+            return p.returncode, (p.stdout or b'').decode('utf-8', 'replace')
+        raw = open(os.path.join(f1, '啟動.bat'), 'rb').read()
+        ck('啟動.bat 全 ASCII、CRLF 行尾、chcp 65001', all(b < 128 for b in raw) and raw.count(b'\n') == raw.count(b'\r\n') and b'chcp 65001' in raw, '')
+        ck('S1 服務已在聽時雙擊 啟動.bat → exit 0、印「服務已啟動,請開 http://ME129:5000」(不重複啟動)', D.dep.port_alive(D.SIM_PORT) and start_click()[0] == 0, '')
+        D.dep.stop_service(D.SIM_PORT, timeout=40)
+        D.kill_sim_pythons()
+        time.sleep(3)
+        dead = not D.dep.port_alive(D.SIM_PORT)
+        rc, o = start_click()
+        ck('S2 服務死的時候雙擊 啟動.bat → 起得來:exit 0、印「服務已啟動,請開 http://ME129:5000」、5000 在聽、健康頁 200', dead and rc == 0 and '服務已啟動,請開 http://ME129:5000' in o and D.dep.port_alive(D.SIM_PORT) and D.http_health()[0] == 200, (dead, rc, o[-500:]))
+        D.dep.stop_service(D.SIM_PORT, timeout=40)
+        D.kill_sim_pythons()
+        time.sleep(3)
+        sv = os.path.join(D.SIM_FB, 'serve.py')
+        os.rename(sv, sv + '.bak')
+        try:
+            rc, o = start_click()
+            alive_now = D.dep.port_alive(D.SIM_PORT)
+        finally:
+            os.rename(sv + '.bak', sv)
+            D.dep.stop_service(D.SIM_PORT, timeout=40)
+            D.kill_sim_pythons()
+            kill_venv_pythons()
+        ck('S3 起不來(把 serve.py 暫時改名)時雙擊 啟動.bat → exit 1、印「服務起不來,請把這個畫面拍給中樞」、不印成功訊息', rc == 1 and '服務起不來,請把這個畫面拍給中樞' in o and '服務已啟動' not in o and not alive_now, (rc, alive_now, o[-500:]))
     finally:
         try:
             D.dep.stop_service(D.SIM_PORT, timeout=20)
             D.kill_sim_pythons()
+            kill_venv_pythons()
             D.cleanup_tasks()
         except Exception as e:
             print('收尾例外', e)

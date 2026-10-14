@@ -45,13 +45,14 @@ def main():
     for src, name in ((os.path.join(SWAP, snap_name), snap_name), (ind, '內容指標.json'), (os.path.join(SWAP, 'db_fingerprint.py'), 'db_fingerprint.py'),
                       (os.path.join(SWAP, '129上線操作卡.md'), '129上線操作卡.md'),
                       (os.path.join(HERE, '129現場卡_Jim.html'), '129現場卡_Jim.html'),
-                      (os.path.join(HERE, '一鍵安裝.bat'), '一鍵安裝.bat'), (os.path.join(HERE, 'oneclick_install.py'), 'oneclick_install.py')):
+                      (os.path.join(HERE, '一鍵安裝.bat'), '一鍵安裝.bat'), (os.path.join(HERE, 'oneclick_install.py'), 'oneclick_install.py'),
+                      (os.path.join(HERE, '啟動.bat'), '啟動.bat'), (os.path.join(HERE, 'start_service.py'), 'start_service.py')):
         shutil.copyfile(src, os.path.join(a.out, name))
     old = os.path.join(DC, '129現場清單_Jim_20261014.html')
     if os.path.isfile(old):
         t = open(old, encoding='utf-8').read().replace('<body>', '<body>' + NOTE, 1)
         open(os.path.join(a.out, '附件_詳細清單_供查閱.html'), 'w', encoding='utf-8').write(t)
-    ents = [('%s/MANIFEST.json' % pk), snap_name, '129現場卡_Jim.html', '129上線操作卡.md', 'db_fingerprint.py', '內容指標.json']
+    ents = [('%s/MANIFEST.json' % pk), snap_name, '129現場卡_Jim.html', '129上線操作卡.md', 'db_fingerprint.py', '內容指標.json', '啟動.bat', 'start_service.py']
     lines = ['129上線_複製這個 — 雜湊清單(sha256)。一鍵安裝.bat 第 1 步會逐行核對,不符就停。', '']
     for rel in ents:
         lines.append('%s  %s' % (sha(os.path.join(a.out, rel.replace('/', os.sep))), rel))
