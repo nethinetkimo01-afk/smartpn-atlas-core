@@ -463,12 +463,14 @@ def _ie_locked_only():
 
 def _can_edit_ie(header_id):
     """Returns (can_edit: bool, err_tuple_or_None).
-    admin: always yes. manager: read-only (唯讀). data_entry: only assigned. others: no."""
+    admin / manager: no (唯讀). data_entry: only assigned. others: no."""
     u = _auth_user()
     if not u:
         return False, (jsonify({'ok': False, 'error': '請先登入'}), 401)
+    # ★2026-10-14 中樞裁示(權限總表第 20 列「編輯 IE:admin 不可」+ 第 6 列「admin 看全部資料但不能改」):
+    #   admin 一律不得過編輯閘(原「admin: always yes」與 `_require_ie_editor`(C-983 已拿掉 admin)是同一類洞)。
     if u['role'] == 'admin':
-        return True, None
+        return False, (jsonify({'ok': False, 'error': 'admin 只能看,不能編輯 IE 工序資料'}), 403)
     if u['role'] == 'manager':
         return False, (jsonify({'ok': False, 'error': 'manager 無法編輯 IE 工序資料'}), 403)
     if u['role'] == 'data_entry':
@@ -493,6 +495,15 @@ def _unit_allowed(unit, existing_ok):
     if u.get('permissions') is not None:          # 明確矩陣 → 權威（可放行也可收緊）
         return unit in db.get_user_units(u)
     return existing_ok                            # 舊帳號 → 既有行為不變
+
+def _unit_allowed_edit(unit, existing_ok):
+    """★2026-10-14 中樞裁示:【編輯 IE / 匯入 IE】兩個單元,admin 不得靠 `_unit_allowed` 的「admin 一律 True」過閘
+    (權限總表第 20 列 admin 不可、第 6 列 admin 不能改)。admin 只看 `_can_edit_ie` 的結果(= 403);
+    其餘角色維持 `_unit_allowed` 原行為。"""
+    u = _auth_user()
+    if u and u.get('role') == 'admin':
+        return bool(existing_ok)
+    return _unit_allowed(unit, existing_ok)
 
 def _unit_403(unit):
     return jsonify({'ok': False, 'error': f'無「{db.UNIT_LABELS.get(unit, unit)}」功能權限'}), 403
@@ -1176,7 +1187,7 @@ def ie_cell_save():
     if hid is None:
         return _nf('工序格不存在')
     ok, err = _can_edit_ie(hid)
-    if not _unit_allowed('ie_edit', ok):        # Task T：IE編輯 單元雙層防線
+    if not _unit_allowed_edit('ie_edit', ok):        # Task T：IE編輯 單元雙層防線
         return err if err else _unit_403('ie_edit')
     return jsonify(db.save_ie_edit(
         d.get('cell_id'), d.get('stage_id'),
@@ -1490,7 +1501,7 @@ def ie_import_apply():
     target_hid = int(target_hid)
     source_hid = int(source_hid)
     ok, err = _can_edit_ie(target_hid)
-    if not _unit_allowed('import', ok):         # Task T：匯入 單元雙層防線
+    if not _unit_allowed_edit('import', ok):         # Task T：匯入 單元雙層防線
         return err if err else _unit_403('import')
     if source_hid == target_hid:
         return jsonify({'ok': False, 'error': '來源與目標為同一鞋型'}), 400
@@ -3573,9 +3584,8 @@ def api_model_ie_sheet(model_id):
     #   ★列表頁早就標對了（`data-mine=0`）；缺的是**編輯頁沒有拿到這個事實**。
     u = _auth_user() or {}
     out['can_edit'] = bool(
-        u.get('role') in ('admin', 'data_entry')
-        and (u.get('role') != 'data_entry'
-             or db.user_is_assigned_model(model_id, u.get('id'))))
+        u.get('role') == 'data_entry'      # 2026-10-14:admin 不可編輯(權限總表第 20 列)
+        and db.user_is_assigned_model(model_id, u.get('id')))
     out['assigned_to_me'] = bool(
         u.get('role') != 'data_entry' or db.user_is_assigned_model(model_id, u.get('id')))
     return jsonify(out)

@@ -693,11 +693,13 @@ async function initAuth(){
     badge.textContent = CURRENT_USER.display_name || CURRENT_USER.username;
     logoutBtn.style.display = 'inline';
     if(['admin','manager'].includes(CURRENT_USER.role)){
-      newBtn.style.display = 'inline-block';
-      // M022：新增 Model + 批次移轉（admin/manager 限定）
-      const nmk = document.getElementById('btn-new-modelkey');   if(nmk) nmk.style.display='inline-flex';
-      const mmg = document.getElementById('btn-model-manage');   if(mmg) mmg.style.display='inline-flex';
-      const bt  = document.getElementById('btn-batch-transfer'); if(bt)  bt.style.display='inline-flex';
+      // M022：新增 Model + 批次移轉。★2026-10-14 中樞裁示(D-5):只有 manager;admin 看得到資料但不能改 ⇒ 不長出這四顆
+      if(CURRENT_USER.role === 'manager'){
+        newBtn.style.display = 'inline-block';
+        const nmk = document.getElementById('btn-new-modelkey');   if(nmk) nmk.style.display='inline-flex';
+        const mmg = document.getElementById('btn-model-manage');   if(mmg) mmg.style.display='inline-flex';
+        const bt  = document.getElementById('btn-batch-transfer'); if(bt)  bt.style.display='inline-flex';
+      }
       const rq = document.getElementById('btn-review-queue');   // 送審審核：待審佇列/歷史
       if (rq) rq.style.display = 'inline-block';
       checkVersionStatus();

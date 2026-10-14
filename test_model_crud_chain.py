@@ -13,7 +13,7 @@
 用法：LAYOUT_BASE=http://127.0.0.1:5401 python test_model_crud_chain.py
 """
 import os, sys, io, json, tempfile, sqlite3, urllib.request, urllib.error, http.cookiejar
-try: sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+try: sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace', line_buffering=True)
 except Exception: pass
 
 BASE = os.environ.get('LAYOUT_BASE', 'http://127.0.0.1:5401')
@@ -37,6 +37,18 @@ def call(path, data=None, method=None):
         try: return e.code, json.loads(raw or '{}')
         except Exception: return e.code, {'_err': raw[:150]}
 
+# ★2026-10-14 中樞裁示:建/改/刪 Model 只有 manager(D-5,admin 不可)⇒ 本檔改用 manager 登入,不再用 admin(jim)。
+#   manager 帳號只建在【拋棄式複本】(layout_sandbox_<port>.db,每次啟動重抄)裡當夾具,不碰來源庫、不碰任何正式環境。
+MGR_USER, MGR_PW = 'crudmgr', 'Crud-Mgr-2026x'
+def ensure_manager():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_backend'))
+    os.environ['SKIP_SCHEMA_GUARD'] = '1'
+    import database as _db
+    _db.DB_PATH = DB
+    if not dbq('SELECT 1 FROM sys_users WHERE username=?', (MGR_USER,)):
+        assert _db.create_user(MGR_USER, 'CRUD manager', 'manager', MGR_PW).get('ok')
+    c = sqlite3.connect(DB); c.execute('UPDATE sys_users SET must_change_password=0 WHERE username=?', (MGR_USER,)); c.commit(); c.close()
+
 def dbq(sql, args=()):
     c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
     try: return c.execute(sql, args).fetchall()
@@ -51,7 +63,8 @@ def models_has(key):
 
 def api_part():
     print('='*74); print('A. Model CRUD 全鏈（API + 直讀 DB）'); print('='*74)
-    call('/login'); st, _ = call('/api/login', {'username': 'jim', 'password': 'admin123'})
+    ensure_manager()
+    call('/login'); st, _ = call('/api/login', {'username': MGR_USER, 'password': MGR_PW})
     # 基線快照（期望值＝操作前在**同一拋棄式複本**上實測；來源庫 me129_sandbox.db 在 repo 外 D:\smartpn-secrets\sandbox）
     def cnt(t): return dbq('SELECT COUNT(*) c FROM %s' % t)[0]['c']
     fp0 = fp(); oa0 = cnt('ob_articles'); md0 = cnt('model')
@@ -99,7 +112,11 @@ def api_part():
         pre_old and (not pre_new) and has_b and (not has_old),
         f'前(舊={pre_old},新={pre_new}) 後(舊={has_old},新={has_b})')
     # 紅向：改成別的已存在 key → 撞名拒收
-    other = dbq("SELECT model_key FROM model WHERE id!=? AND model_key!='' LIMIT 1", (mid,))[0]['model_key']
+    _o = dbq("SELECT model_key FROM model WHERE id!=? AND model_key!='' LIMIT 1", (mid,))
+    if not _o:   # 2026-10-14:沙盒複本裡沒有第二個有 key 的 Model(M061 後 key 多為空)⇒ 夾具自己建一個
+        call('/api/model/create', {'model_key': K1 + 'X', 'display_name': '撞名對象'})
+        _o = dbq("SELECT model_key FROM model WHERE id!=? AND model_key!='' LIMIT 1", (mid,))
+    other = _o[0]['model_key']
     st, rc = call(f'/api/model/{mid}', {'model_key': other}, method='PUT')
     rec('★紅向【編輯】撞名（改成已存在 key）被拒', not rc.get('ok') and '存在' in str(rc.get('error', '')), f'{rc.get("error")}')
 
@@ -150,11 +167,11 @@ def frontend_part():
         errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.on('dialog', lambda d: d.accept())
         pg.goto(f'{BASE}/login', wait_until='domcontentloaded')
-        pg.fill('#username','jim'); pg.fill('#password','admin123'); pg.click('#btnLogin'); pg.wait_for_timeout(900)
+        pg.fill('#username',MGR_USER); pg.fill('#password',MGR_PW); pg.click('#btnLogin'); pg.wait_for_timeout(900)
         pg.goto(f'{BASE}/ie', wait_until='domcontentloaded'); pg.wait_for_timeout(2500)
 
         mmBtn = pg.evaluate("() => { const b=document.getElementById('btn-model-manage'); return b?getComputedStyle(b).display:'NO'; }")
-        rec('前端：Model 管理鈕對 admin 可見', mmBtn != 'none' and mmBtn != 'NO', f'display={mmBtn}')
+        rec('前端：Model 管理鈕對 manager 可見', mmBtn != 'none' and mmBtn != 'NO', f'display={mmBtn}')
         K = 'FE%d' % (os.getpid() % 100000)
         pg.click('#btn-model-manage'); pg.wait_for_timeout(600)
 
@@ -186,7 +203,10 @@ def frontend_part():
             rec('前端【編輯】inline 改名後列表反映新 key', renamed, f'{K}X')
             # 刪除（空 Model）
             rid2 = pg.evaluate(f"() => {{ const r=[...document.querySelectorAll('#mm-list .mm-row')].find(x=>x.getAttribute('data-key')==='{K}X'); return r?r.getAttribute('data-id'):null; }}")
-            pg.evaluate(f"mmDelete({rid2})"); pg.wait_for_timeout(1000)
+            # ★2026-10-14:mmDelete 已改用 AtlasDialog.confirm(自製對話框,Promise 等人按鈕);原本 pg.evaluate 會等到永遠(整檔卡死)。
+            #   改成「不等回傳」呼叫、再點對話框的確認鈕。
+            pg.evaluate(f"()=>{{ mmDelete({rid2}); return 1; }}"); pg.wait_for_selector('#atlas-dlg-ok', timeout=5000)
+            pg.click('#atlas-dlg-ok'); pg.wait_for_timeout(1000)
             gone = pg.evaluate(f"() => ![...document.querySelectorAll('#mm-list .mm-row')].some(r=>r.getAttribute('data-key')==='{K}X')")
             rec('前端【刪除】刪後列表不再有此 Model（不留殘影）', gone)
         else:
