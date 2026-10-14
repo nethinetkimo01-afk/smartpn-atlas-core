@@ -180,3 +180,4 @@ _m5_verify_out.json
 00_HANDOFF/screenshots/r11_lock_flow/07_editor_鎖定後看到的畫面.png
 00_HANDOFF/screenshots/r11_lock_flow/07_manager_重送後待審.png
 00_HANDOFF/screenshots/r11_lock_flow/08_editor_看到駁回.png
+tools/_write_endpoints.json
