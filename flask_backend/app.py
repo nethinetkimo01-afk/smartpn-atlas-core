@@ -203,6 +203,11 @@ def _require_manager():
         return jsonify({'ok': False, 'error': '需要管理員或主管權限'}), 403
     return None
 
+def _closed_endpoint():
+    """★2026-10-14 中樞裁示(規格缺 6 支):上線期間封閉——無條文授權任何角色,五個角色一律 403。
+    解封需 Jim 指名哪個角色可用(解封時把各端點開頭的這一行換成指名的角色閘)。"""
+    return jsonify({'ok': False, 'error': '上線期間封閉:此功能未授權任何角色,需 Jim 指名後才解封'}), 403
+
 def _require_manager_only():
     """★D-5(2026-10-14 中樞裁,權限總表第 6 列 Jim 2026-10-07「admin 看全部資料,但不能改」):
     建/改/刪 Model、移轉、指派、檔案匯入 = 只有 manager;admin 一律 403。"""
@@ -1430,6 +1435,7 @@ def recalc_cutting_preview_api():
 
 @app.route('/api/recalc/cutting/apply', methods=['POST'])
 def recalc_cutting_apply_api():
+    return _closed_endpoint()   # 上線期間封閉(規格缺 6 支,見權限總表「上線期間封閉」列);原本的角色判斷在下面,留作解封時參考
     err = _require_admin()
     if err: return err
     r = db.recalc_cutting_apply(user=(_auth_user() or {}).get('username', 'admin'))
@@ -1445,6 +1451,7 @@ def recalc_cutting_backups_api():
 
 @app.route('/api/recalc/cutting/rollback', methods=['POST'])
 def recalc_cutting_rollback_api():
+    return _closed_endpoint()   # 上線期間封閉(規格缺 6 支,見權限總表「上線期間封閉」列);原本的角色判斷在下面,留作解封時參考
     err = _require_admin()
     if err: return err
     d = request.get_json(force=True)
@@ -1541,6 +1548,7 @@ def alloc_leans():
 
 @app.route('/api/allocation/prefill', methods=['POST'])
 def alloc_prefill():
+    return _closed_endpoint()   # 上線期間封閉(規格缺 6 支,見權限總表「上線期間封閉」列);原本的角色判斷在下面,留作解封時參考
     u = _current_user()
     if not u or u['role'] != 'admin':
         return jsonify({'ok': False, 'error': 'admin only'}), 403
@@ -1563,6 +1571,7 @@ def alloc_items():
 
 @app.route('/api/allocation/check', methods=['POST'])
 def alloc_check():
+    return _closed_endpoint()   # 上線期間封閉(規格缺 6 支,見權限總表「上線期間封閉」列);原本的角色判斷在下面,留作解封時參考
     mb = _matrix_block('select_parts')          # Task T：勾選部件 單元雙層防線（僅擋明確矩陣帳號）
     if mb: return mb
     u = _current_user()
@@ -2975,6 +2984,7 @@ def alloc_lock_get():
 
 @app.route('/api/allocation/lock', methods=['POST'])
 def alloc_lock_post():
+    return _closed_endpoint()   # 上線期間封閉(規格缺 6 支,見權限總表「上線期間封閉」列);原本的角色判斷在下面,留作解封時參考
     u = _current_user()
     if not u or u['role'] != 'admin':
         return jsonify({'ok': False, 'error': 'admin only'}), 403
@@ -2988,6 +2998,7 @@ def alloc_lock_post():
 @app.route('/api/allocation/fix_defaults', methods=['POST'])
 def alloc_fix_defaults():
     """Admin: set all non-裁斷機 items to is_checked=1 for a month."""
+    return _closed_endpoint()   # 上線期間封閉(規格缺 6 支,見權限總表「上線期間封閉」列);原本的角色判斷在下面,留作解封時參考
     u = _current_user()
     if not u or u['role'] != 'admin':
         return jsonify({'ok': False, 'error': 'admin only'}), 403

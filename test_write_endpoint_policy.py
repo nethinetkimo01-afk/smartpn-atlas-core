@@ -51,7 +51,9 @@ put('am', '''machine_types_add_api machine_types_update_api machine_types_delete
  backup_settings_post_api api_users_update api_users_permissions api_summary_import_preview api_summary_import_commit''')
 put('m', '_probe_update_status')   # 更新鍵閘(第 31 列)的探針:只有 manager
 # 只有 admin:表上有明文(第 30 列 agent 查詢)或【規格缺】(見 SPEC_GAP)
-put('a', 'api_agent_query recalc_cutting_apply_api recalc_cutting_rollback_api alloc_prefill alloc_lock_post alloc_fix_defaults alloc_check')
+put('a', 'api_agent_query')
+# ★2026-10-14 中樞裁示:規格缺 6 支「上線期間封閉」——無條文授權任何角色,五個角色全 403(解封需 Jim 指名角色)
+put('', 'recalc_cutting_apply_api recalc_cutting_rollback_api alloc_prefill alloc_lock_post alloc_fix_defaults alloc_check')
 SPEC_GAP = {'recalc_cutting_apply_api', 'recalc_cutting_rollback_api', 'alloc_prefill', 'alloc_lock_post', 'alloc_fix_defaults', 'alloc_check'}
 # 角色閘在【驗參數之後】才判、或空 body 打不到真目標 ⇒ 空 body 探測不可靠;由 test_admin_edit_gate / test_d_walk_fixes 以真目標逐一驗
 INBODY = {'ie_cell_save': 'e', 'ie_cell_add_row': 'e', 'ie_import_apply': 'e', 'ie_cell_delete_row': 'e', 'ie_cell_insert_row': 'e',
@@ -90,7 +92,7 @@ ck('3 admin 沒有在『表上沒給 admin』的端點過閘', not adm_extra, ad
 chg = [(x['func'], u) for x in rows for u, v in (x.get('db_changed_when_blocked') or {}).items() if v]
 nb = sum(len(x.get('db_changed_when_blocked') or {}) for x in rows)
 ck('三層②:被角色閘擋下的探測共 %d 次,每一次整庫逐表雜湊都不變' % nb, nb > 200 and not chg, (nb, chg[:5]))
-ck('2 規格缺的 6 支(admin 專屬的維運/勾選)現況如實列出,未擅改', all(POLICY[f] == 'a' for f in SPEC_GAP))
+ck('2 規格缺的 6 支:政策 = 封閉(五個角色全 403),實測也是', all(POLICY[f] == '' for f in SPEC_GAP) and all(isinstance(x['dynamic'], dict) and not any(any(c not in (401, 403) for c in v) for v in x['dynamic'].values()) for x in rows if x['func'] in SPEC_GAP), [x['func'] for x in rows if x['func'] in SPEC_GAP])
 
 # ── 4 畫面入口(靜態:頁面檔裡的角色判斷)────────────────────────────────────
 def src(p):

@@ -13,6 +13,8 @@ CASES = [
  ('save_ob 放回 editplus(admin/manager 可)', 'flask_backend/app.py', lambda s: fn_swap(s, 'save_ob', '_require_ie_editor()', '_require_editplus()'), 'save_ob'),
  ('ie_cell_approve 放回 admin', 'flask_backend/app.py', lambda s: fn_swap(s, 'ie_cell_approve', '_require_manager_only()', '_require_manager()'), 'ie_cell_approve'),
  ('add_art(ds03) 放回 editplus', 'flask_backend/app.py', lambda s: fn_swap(s, 'add_art', '_require_art_adder()', '_require_editplus()'), 'add_art'),
+ ('alloc_prefill 解封(放回 admin)', 'flask_backend/app.py', lambda s: fn_swap(s, 'alloc_prefill', 'return _closed_endpoint()', 'pass'), 'alloc_prefill'),
+ ('recalc_cutting_apply 解封(放回 admin)', 'flask_backend/app.py', lambda s: fn_swap(s, 'recalc_cutting_apply_api', 'return _closed_endpoint()', 'pass'), 'recalc_cutting_apply_api'),
  ('更新鍵放回 admin', 'flask_backend/app.py', lambda s: sub(s, "allowed = ('admin',) if _lock else ('manager',)", "allowed = ('admin',) if _lock else ('manager', 'admin')"), '_probe_update_status'),
  ('ds04.html 寫入鈕放回 manage 群組(admin 看得到)', 'ds04.html', lambda s: sub(s, "write:{drop:['#btn-ver-create'", "manage:{drop:['#btn-ver-create'"), None),
  ('ie_detail 新增 ART 放回 canEdit', 'ie_detail.html', lambda s: sub(s, "if(AtlasRoleUI.canArtAdd()){", "if(AtlasRoleUI.canEdit()){"), None),
