@@ -604,7 +604,7 @@ async function initCellAuth() {
     if (['data_entry','admin'].includes(CELL_USER.role)) {
       // 先不強制顯示；loadReviewStatus 依有無 pending 決定顯示「送審」或「取消審核」
     }
-    if (['admin','manager'].includes(CELL_USER.role)) {
+    if (CELL_USER.role === 'manager') {   // 2026-10-14:審核/鎖定只有 manager
       // 經理/管理員：可進審核佇列
       const rq = document.getElementById('btn-review-queue');
       if (rq) rq.style.display = 'inline-block';
@@ -839,7 +839,7 @@ async function switchStage(stageId) {
 
 // ── 版本控制 Step 2: 鎖定版 UI ────────────────────────────────────────────────
 function isManager() {
-  return CELL_USER && ['admin', 'manager'].includes(CELL_USER.role);
+  return CELL_USER && CELL_USER.role === 'manager';   // 2026-10-14:admin 不能改
 }
 // ★★C-1039（規格 10_SPEC 8-4-21【三】）：【鎖定 / 解鎖】那一族 = 8-4-12【二】
 //   那張表逐字【manager | 審核 / 駁回 / 通過 / 鎖定 / 反審核 | 可（只有他）】，

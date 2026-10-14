@@ -174,18 +174,23 @@ def _canon_ts(x):
     return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(e))
 
 
+# ★2026-10-14 中樞裁示(取代 C-1461 第二節『3 次重讀、間隔 5 秒』):讀取失敗改為重試 5 次,間隔 5、10、20、30、30 秒
+#   (= 第 1 次讀 + 5 次重試共 6 次);6 次都失敗才記『快照讀取失敗』並停在那一步。其餘 C-1461 讀取可信度門檻全部保留。
+SNAP_RETRY_WAITS = tuple(int(x) for x in (os.environ.get('ATLAS_SNAP_RETRY_WAITS') or '5,10,20,30,30').split(','))
+
+
 def sched_snapshot(base_n=None):
     """回 (ok, {key: {name,state,last,next}} 或 失敗說明字串)。★C-1461 第二節:讀取可信度門檻,四條全過才算『有效快照』:
        1 schtasks /query 離開碼 0   2 解析筆數 ≥ 進場前基準筆數 base_n(沒有基準=第一次=只要求 ≥1)
        3 語系正規化(_canon_state/_canon_ts)   4 下次執行時間只在前次值未到期才比(在 _sched_diff)
-    任一不成立 ⇒ 重讀,最多 3 次、每次間隔 5 秒;三次都不成立 ⇒ 回失敗說明(rc、筆數、原始輸出前幾行)。
+    任一不成立 ⇒ 重試 5 次(間隔 5、10、20、30、30 秒,2026-10-14 中樞裁示取代原 3 次×5 秒);全部都不成立 ⇒ 回失敗說明(rc、筆數、原始輸出前幾行)。
     ★讀取失敗【不是】排程差異、【不是】排程被刪、也【不是】沒有差異——呼叫端必須當場停並照實報。"""
     import csv
     import io as _io
     why = []
     drops = []        # 每次『rc=0 但筆數低於基準』時,缺少的名稱集合
     last_out = None
-    for attempt in (1, 2, 3):
+    for attempt in range(1, len(SNAP_RETRY_WAITS) + 2):     # 第 1 次讀 + 5 次重試
         rc, n, head, out, missing = None, 0, '', None, []
         try:
             p = subprocess.run(['schtasks', '/query', '/fo', 'csv', '/nh', '/v'], capture_output=True, timeout=120)
@@ -218,13 +223,13 @@ def sched_snapshot(base_n=None):
             last_out = out
         why.append('第%d次 rc=%s 筆數=%s 基準=%s%s 原始前幾行=「%s」' % (
             attempt, rc, n, base_n, ('；比上一步少了 %s(★這只是資料,不得據此說排程被刪——三次重讀仍低於基準,視為讀取不可信)' % missing) if missing else '', head))
-        if attempt < 3:
-            time.sleep(5)
+        if attempt <= len(SNAP_RETRY_WAITS):
+            time.sleep(SNAP_RETRY_WAITS[attempt - 1])
     # ★對 C-1461 第二節條 2 的實作判讀(照實寫進回報):筆數低於基準一律先重讀 3 次;3 次都是 rc=0、少的名稱【逐次完全相同】
     #   且少的不超過基準的四分之一(至少容許 2 個)⇒ 這是『讀得穩的真實變動』,放行給 _sched_diff 去報『消失』;
     #   否則(次次不同、或少很多、或 rc≠0)⇒ 讀取失敗。若條 2 逐字做『低於基準就不算有效』,
     #   那任何一個白名單外排程被刪都會被當成讀取失敗,第四項的甲(確實被刪)就永遠判不出來。
-    if len(drops) == 3 and len(set(drops)) == 1 and drops[0] and len(drops[0]) <= max(2, (base_n or 0) // 4):
+    if len(drops) == len(SNAP_RETRY_WAITS) + 1 and len(set(drops)) == 1 and drops[0] and len(drops[0]) <= max(2, (base_n or 0) // 4):
         return True, last_out
     return False, ' ／ '.join(why)
 

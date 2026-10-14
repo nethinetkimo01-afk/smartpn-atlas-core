@@ -975,7 +975,7 @@ def ie_sheet_grid(header_id):
 
 @app.route('/api/ie/remove_art', methods=['POST'])
 def ie_remove_art():
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     data = request.get_json(force=True)
     art = data.get('art', '').strip()
@@ -990,13 +990,13 @@ def ie_remove_art():
 
 @app.route('/api/ie/<int:header_id>/delete', methods=['POST'])
 def ie_delete_header(header_id):
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     return jsonify(db.delete_ie_header(header_id))
 
 @app.route('/api/ie/create_record', methods=['POST'])
 def ie_create_record():
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     data = request.get_json(force=True)
     art = (data.get('art') or '').strip()
@@ -1196,7 +1196,7 @@ def ie_cell_save():
 
 @app.route('/api/ie/cell/approve', methods=['POST'])
 def ie_cell_approve():
-    err = _require_manager()          # GATE-1：審核類 → manager+
+    err = _require_manager_only()          # GATE-1：審核類 → manager+
     if err: return err
     d = request.get_json(silent=True) or {}
     if d.get('log_id') is None:
@@ -1510,7 +1510,7 @@ def ie_import_apply():
 
 @app.route('/api/ie/update_mp', methods=['POST'])
 def ie_update_mp():
-    err = _require_manager()          # GATE-1：MP 覆寫 → manager+
+    err = _require_manager_only()          # GATE-1：MP 覆寫 → manager+
     if err: return err
     data = request.get_json(silent=True) or {}
     header_id = data.get('header_id')
@@ -1745,7 +1745,7 @@ def alloc_export():
 
 @app.route('/api/ds03/save', methods=['POST'])
 def save_ob():
-    err = _require_editplus()
+    err = _require_ie_editor()
     if err: return err
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
@@ -1767,7 +1767,7 @@ def list_ob():
 
 @app.route('/api/ds03/delete', methods=['DELETE'])
 def delete_ob():
-    err = _require_editplus()
+    err = _require_ie_editor()
     if err: return err
     art  = request.args.get('art', '')
     if not art:
@@ -1778,7 +1778,7 @@ def delete_ob():
 
 @app.route('/api/ds03/add_art', methods=['POST'])
 def add_art():
-    err = _require_editplus()
+    err = _require_art_adder()
     if err: return err
     data = request.get_json(silent=True) or {}
     art = str(data.get('art', '')).strip()
@@ -1795,7 +1795,7 @@ def get_lookup():
 
 @app.route('/api/lookup/add', methods=['POST'])
 def add_lookup():
-    err = _require_editplus()
+    err = _require_art_adder()
     if err: return err
     data = request.get_json(silent=True) or {}
     miss = _need(data, 'viet', 'zh')
@@ -2242,7 +2242,7 @@ def bianzhi_detail():
 
 @app.route('/api/bianzhi/lean_bianzhi', methods=['POST'])
 def bianzhi_lean_bianzhi():
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True)
     return jsonify(db.set_bianche_model_manual(
@@ -2251,7 +2251,7 @@ def bianzhi_lean_bianzhi():
 
 @app.route('/api/bianzhi/unit_manual', methods=['POST'])
 def bianzhi_unit_manual():
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(silent=True) or {}
     miss = _need(d, 'month', 'unit', 'field')
@@ -2260,7 +2260,7 @@ def bianzhi_unit_manual():
 
 @app.route('/api/bianzhi/monthly_manual', methods=['POST'])
 def bianzhi_monthly_manual_post():
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True)
     return jsonify(db.set_bianzhi_monthly_manual(d.get('month'), d.get('key'), d.get('value')))
@@ -2397,7 +2397,7 @@ def ds04_import_file():
 
 @app.route('/api/ds04/order', methods=['POST'])
 def ds04_add_order():
-    err = _require_manager()          # GATE-1：排程訂單寫入 → manager+
+    err = _require_manager_only()          # GATE-1：排程訂單寫入 → manager+
     if err: return err
     data = request.get_json(silent=True) or {}
     miss = _need(data, 'lean', 'model_name', 'art')
@@ -2406,7 +2406,7 @@ def ds04_add_order():
 
 @app.route('/api/ds04/order/<int:order_id>', methods=['PUT'])
 def ds04_update_order(order_id):
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     if not _ds04_order_exists(order_id):
         return _nf('訂單不存在')
@@ -2415,7 +2415,7 @@ def ds04_update_order(order_id):
 
 @app.route('/api/ds04/order/<int:order_id>', methods=['DELETE'])
 def ds04_delete_order(order_id):
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     if not _ds04_order_exists(order_id):
         return _nf('訂單不存在')
@@ -2429,7 +2429,7 @@ def get_ds04_lock():
 
 @app.route('/api/ds04/lock', methods=['POST'])
 def lock_ds04():
-    err = _require_manager()          # 鎖定/解鎖月份＝凍結生產資料 → manager+（與 eolr-settings 同級）
+    err = _require_manager_only()          # 鎖定/解鎖月份＝凍結生產資料 → manager+（與 eolr-settings 同級）
     if err: return err
     data = request.get_json(silent=True) or {}
     action = data.get('action', 'lock')
@@ -2447,7 +2447,7 @@ def get_eolr_settings():
 
 @app.route('/api/eolr-settings', methods=['POST'])
 def set_eolr_setting():
-    err = _require_manager()          # GATE-1：基礎資料 → manager+
+    err = _require_manager_only()          # GATE-1：基礎資料 → manager+
     if err: return err
     data = request.get_json(silent=True) or {}
     miss = _need(data, 'lean')
@@ -2466,7 +2466,7 @@ def get_bianche():
 
 @app.route('/api/bianche/manual', methods=['POST'])
 def set_bianche_manual():
-    err = _require_manager()          # GATE-1：編制表寫入 → manager+
+    err = _require_manager_only()          # GATE-1：編制表寫入 → manager+
     if err: return err
     data = request.get_json(silent=True) or {}
     return jsonify(db.set_bianche_manual(
@@ -2681,7 +2681,7 @@ def bianche_csa():
 
 @app.route('/api/bianche/model_manual', methods=['POST'])
 def bianche_model_manual():
-    err = _require_manager()          # GATE-1：編制表寫入 → manager+
+    err = _require_manager_only()          # GATE-1：編制表寫入 → manager+
     if err: return err
     d = request.get_json(silent=True) or {}
     return jsonify(db.set_bianche_model_manual(
@@ -2698,7 +2698,7 @@ def month_params_get():
 @app.route('/api/month_params', methods=['POST'])
 def month_params_set():
     """寫工作天／日工時（源頭欄，手填色底）。0／負／非數字拒收。"""
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(silent=True) or {}
     u = _auth_user() or {}
@@ -2723,7 +2723,7 @@ def ds04_version_current():
 
 @app.route('/api/ds04/version/create', methods=['POST'])
 def ds04_version_create():
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(silent=True) or {}
     u = _auth_user() or {}
@@ -2732,7 +2732,7 @@ def ds04_version_create():
 
 @app.route('/api/ds04/version/set_current', methods=['POST'])
 def ds04_version_set_current():
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(silent=True) or {}
     u = _auth_user() or {}
@@ -2741,7 +2741,7 @@ def ds04_version_set_current():
 @app.route('/api/ds04/version/params', methods=['POST'])
 def ds04_version_params():
     """月度參數**隨版本存**（工作天／每日工時；源頭欄，手填色底）。"""
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(silent=True) or {}
     u = _auth_user() or {}
@@ -2752,7 +2752,7 @@ def ds04_version_params():
 @app.route('/api/ds04/version/rename', methods=['POST'])
 def ds04_version_rename():
     """改版本名（manager+；名稱唯一；留痕）。"""
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(silent=True) or {}
     u = _auth_user() or {}
@@ -2762,7 +2762,7 @@ def ds04_version_rename():
 @app.route('/api/ds04/version/delete', methods=['POST'])
 def ds04_version_delete():
     """刪版本（manager+；★現用版／唯一版／非空版皆不得刪；留痕）。"""
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(silent=True) or {}
     u = _auth_user() or {}
@@ -2775,7 +2775,7 @@ def bianzhi_group_manual():
     ★舊端點 `/api/bianche/model_manual`（以鞋型名為鍵）保留不動：舊資料還要對帳。
       但前端自此改打本端點——鞋型名已不是鍵，繼續用它存會讓同名多列互相覆蓋。
     """
-    err = _require_manager()          # GATE-1：編制表寫入 → manager+
+    err = _require_manager_only()          # GATE-1：編制表寫入 → manager+
     if err: return err
     d = request.get_json(silent=True) or {}
     u = _auth_user() or {}
@@ -2791,7 +2791,7 @@ def bianche_dept(dept):
 
 @app.route('/api/bianche/dept_hc', methods=['POST'])
 def bianche_dept_hc():
-    err = _require_manager()          # GATE-1：編制表寫入 → manager+
+    err = _require_manager_only()          # GATE-1：編制表寫入 → manager+
     if err: return err
     d = request.get_json(silent=True) or {}
     return jsonify(db.set_bianche_dept_hc(
@@ -2805,7 +2805,7 @@ def bianche_lean_hc_get():
 
 @app.route('/api/bianche/lean_hc', methods=['POST'])
 def bianche_lean_hc_post():
-    err = _require_manager()          # GATE-1：編制表寫入 → manager+
+    err = _require_manager_only()          # GATE-1：編制表寫入 → manager+
     if err: return err
     d = request.get_json(silent=True) or {}
     return jsonify(db.set_bianche_lean_hc(
@@ -3055,21 +3055,21 @@ def api_me():
 
 @app.route('/api/ie/<int:header_id>/update_eolr', methods=['POST'])
 def ie_update_eolr(header_id):
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     return _dup_json(db.update_ie_header_eolr(header_id, d.get('eolr', 120)))
 
 @app.route('/api/ie/<int:header_id>/update_season', methods=['POST'])
 def ie_update_season(header_id):
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     return jsonify(db.update_ie_header_season(header_id, d.get('season', '')))
 
 @app.route('/api/ie/<int:header_id>/update_meta', methods=['POST'])
 def ie_update_meta(header_id):
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     return jsonify(db.update_ie_header_meta(
@@ -3267,7 +3267,7 @@ def api_model_set_mp(model_id):
     只更新有傳進來的段；負數/非數字 fail-loud 拒收。
     ★這是 IE 一覽「每個 Model 就地填 MP」的寫入端——寫的是該 **Model** 的欄，
       同鞋名的其他 Model **一格都不會被動到**（三個 Model 各填各的）。"""
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
@@ -3287,7 +3287,7 @@ def api_model_mp_eolr(model_id):
     """
     if request.method == 'GET':
         return jsonify(db.list_model_mp(model_id))   # 登入由全域守門
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
@@ -3992,7 +3992,7 @@ def api_split_legacy_mp():
     """把舊層「鞋名+EOLR」的 MP 依 Model 拆開搬進 model_mp。
     ★拆不開的（一組底下 ≥2 個 Model）**列出來，不硬分不硬猜**。
     預設 dry_run（只報告不寫）；要真的寫要明確傳 dry_run=false。"""
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(silent=True) or {}
     u = _auth_user() or {}
@@ -4006,7 +4006,7 @@ def api_shoe_names():
 
 @app.route('/api/shoe_name/rename', methods=['POST'])
 def api_shoe_name_rename():
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
@@ -4014,7 +4014,7 @@ def api_shoe_name_rename():
 
 @app.route('/api/shoe_name', methods=['DELETE'])
 def api_shoe_name_delete():
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
@@ -4032,7 +4032,7 @@ def api_model_derive_from_fob():
       自動流程覆蓋人的決定，會讓「Jim 搬過的」和「程式猜的」長得一模一樣（D-25 要防的形狀）。
     ★`dry_run=true` 只算不寫，供先看影響面再決定。
     """
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     u = _auth_user() or {}
@@ -4100,7 +4100,7 @@ def ie_assign_check(header_id):
 
 @app.route('/api/ie/<int:header_id>/unassign', methods=['POST'])
 def ie_unassign(header_id):
-    err = _require_manager()
+    err = _require_manager_only()
     if err: return err
     d = request.get_json(force=True) or {}
     return jsonify(db.remove_ie_assignment(header_id, d.get('user_id')))
@@ -4286,9 +4286,17 @@ def ie_stage_delete(header_id, stage_id):
 # ── 第 10 批:更新鍵(規格 M1_IE\規格書修正單_20261005_更新鍵 條 3~6)──────────────
 #   ★條 3:只有 manager 看得到、按得到 ⇒ viewer / editor / admin 一律 403(畫面那邊也不長出節點)。
 def _require_updater():
+    """更新鍵(權限總表第 31 列):平時只有 manager;admin 一律 403(2026-10-14 D-4)。
+    例外:規格條 16 的現場鎖(update_common 設定 field_lock=True)開啟時,倒過來——只有 admin(Jim 本人)能按、manager 不能。"""
     u = _auth_user()
-    if not u or u['role'] not in ('manager',):
-        return jsonify({'ok': False, 'error': '只有主管(manager)可以使用更新鍵'}), 403
+    try:
+        import update_common as _uc
+        _lock = bool(_uc.settings().get('field_lock'))
+    except Exception:
+        _lock = False
+    allowed = ('admin',) if _lock else ('manager',)
+    if not u or u['role'] not in allowed:
+        return jsonify({'ok': False, 'error': ('更新由 Jim 執行(現場鎖已開)' if _lock else '只有主管(manager)可以使用更新鍵')}), 403
     return None
 
 
@@ -4445,7 +4453,7 @@ def system_version_status():
 
 @app.route('/api/system/update', methods=['POST'])
 def system_update():
-    err = _require_manager()
+    err = _require_updater()
     if err: return err
     # ★單一通道（中樞 2026-07-20）：按更新鍵**不在服務進程內跑 git**。
     #   真 129 實戰證：本端點在**服務身分**（SYSTEM）內執行 git → 服務身分無 GCM 憑證

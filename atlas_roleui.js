@@ -25,6 +25,10 @@
   function role() { return (_me && _me.role) || 'read_only'; }
   function canAdmin() { return role() === 'admin'; }          /* ★C-971:_require_admin 那一層 */
   function canManage() { return ['admin', 'manager'].indexOf(role()) >= 0; }
+  /* ★2026-10-14 全寫入端點權限掃描:admin 看全部資料但不能改(權限總表第 6 列)。三個新門檻與後端同一份定義 */
+  function canWrite() { return role() === 'manager'; }                 /* _require_manager_only:建/改/刪 Model、指派、手填/匯入類 */
+  function canIeEdit() { return role() === 'data_entry'; }              /* _require_ie_editor:編輯 IE 數字(第 20 列) */
+  function canArtAdd() { return ['manager', 'data_entry'].indexOf(role()) >= 0; }   /* _require_art_adder:新增 ART(F-028) */
   function canEdit() { return ['admin', 'manager', 'data_entry'].indexOf(role()) >= 0; }
 
   function setMe(u) { _me = u || null; _loaded = true; return _me; }
@@ -79,6 +83,15 @@
       if (!canManage() && spec.manage) {
         n += drop(spec.manage.drop); n += freeze(spec.manage.freeze);
       }
+      if (!canWrite() && spec.write) {
+        n += drop(spec.write.drop); n += freeze(spec.write.freeze);
+      }
+      if (!canIeEdit() && spec.ieedit) {
+        n += drop(spec.ieedit.drop); n += freeze(spec.ieedit.freeze);
+      }
+      if (!canArtAdd() && spec.artadd) {
+        n += drop(spec.artadd.drop); n += freeze(spec.artadd.freeze);
+      }
       if (!canEdit() && spec.edit) {
         n += drop(spec.edit.drop); n += freeze(spec.edit.freeze);
       }
@@ -88,7 +101,7 @@
 
   window.AtlasRoleUI = {
     load: load, setMe: setMe, role: role,
-    canAdmin: canAdmin, canManage: canManage, canEdit: canEdit,
+    canAdmin: canAdmin, canManage: canManage, canEdit: canEdit, canWrite: canWrite, canIeEdit: canIeEdit, canArtAdd: canArtAdd,
     drop: drop, freeze: freeze, apply: apply
   };
 })();

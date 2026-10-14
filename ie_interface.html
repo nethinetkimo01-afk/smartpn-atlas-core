@@ -464,7 +464,7 @@ function renderGroup(g){
   const both   = has60 && has120;
   const linkId = g.id120 || g.id60 || 0;
 
-  const canEdit = CURRENT_USER && ['admin','manager'].includes(CURRENT_USER.role);
+  const canEdit = CURRENT_USER && CURRENT_USER.role === 'manager';   // 2026-10-14:移轉 ART = 只有 manager
 
   // M022：ART 晶片＝可左鍵移轉的互動元件（admin/manager）；已分配者於晶片下方掛 model_key 徽章，
   //   未分配者不掛徽章（可空，行為照舊）。批次模式下點擊＝勾選，非批次＝開單筆移轉對話框。

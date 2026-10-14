@@ -534,7 +534,7 @@ async function loadDetail(){
     document.getElementById('loading').style.display         = 'none';
     document.getElementById('info-bar').style.display        = 'flex';
     // ★C-903 / G-106 #35:新增 ART ⇒ _require_editplus ⇒ 甲 藏(★整區拿掉,節點數 0)
-    if(AtlasRoleUI.canEdit()){ document.getElementById('art-add-area').style.display = 'flex'; }
+    if(AtlasRoleUI.canArtAdd()){ document.getElementById('art-add-area').style.display = 'flex'; }
     else { AtlasRoleUI.drop(['#art-add-area']); }
     document.getElementById('view-toggle-bar').style.display = 'flex';
     // ★C-903 / G-106 #33:⬇Excel(帶出類)⇒ _require_manager ⇒ 甲 藏
@@ -555,7 +555,7 @@ async function loadDetail(){
 function renderArts(data){
   const allArts = data.header.arts || [];
   const chips = allArts.map(a=>`
-    <span class="art-chip">${esc(a)}${AtlasRoleUI.canManage()?`<button class="art-remove" title="移除 ${esc(a)}" onclick="removeArt('${esc(a)}')">×</button>`:''}</span>`).join('');
+    <span class="art-chip">${esc(a)}${AtlasRoleUI.canWrite()?`<button class="art-remove" title="移除 ${esc(a)}" onclick="removeArt('${esc(a)}')">×</button>`:''}</span>`).join('');
   document.getElementById('info-arts').innerHTML = chips||'<span style="color:#aaa;font-size:11px">—</span>';
 }
 

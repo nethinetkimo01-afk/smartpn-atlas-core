@@ -87,7 +87,7 @@ async function loadAll(){
     // ★C-903 / G-106:同一趟 /api/me 直接餵給 AtlasRoleUI ——
     //   render() 要【同步】讀得到角色,不然會先渲染一排寫入鈕再拿掉(閃一下)。
     AtlasRoleUI.setMe(me.user);
-    if(!AtlasRoleUI.canManage()) AtlasRoleUI.drop(['#card-new']);
+    if(!AtlasRoleUI.canWrite()) AtlasRoleUI.drop(['#card-new']);
     MODELS=mods.models||[]; ARTS=arts.arts||[];
     render();
   }catch(e){ msg('載入失敗：'+e.message,false); }
@@ -166,7 +166,7 @@ function mpEolrTable(m){
          ' data-seg="'+seg+'" value="'+esc(mpNum(d[seg]))+'" placeholder="未填" disabled'+
          ' style="width:64px;text-align:right;font-family:Consolas,monospace;padding:2px 4px;'+
          'border:1px solid #cbd5e6;border-radius:3px"></td>').join('')+
-       (AtlasRoleUI.canManage()? '<td style="padding:2px 8px"><button class="btn btn-save-mp" data-model="'+m.id+'"'+
+       (AtlasRoleUI.canWrite()? '<td style="padding:2px 8px"><button class="btn btn-save-mp" data-model="'+m.id+'"'+
        ' data-eolr="'+e+'" onclick="saveMpEolr('+m.id+','+e+')" disabled>存</button></td>' : '<td></td>')+'</tr>';
   });
   return t+'</table>';
@@ -225,7 +225,7 @@ function mpCell(m,field,lab){
   const unfilled = (v===null||v===undefined) ? '<span class="unfilled">未填</span>' : '';
   // ★C-903 / G-106 #14「乙 唯讀化」:8-4 逐字【連黃底也不能填】——
   //   【不能填】是填不進去,★不是看不到;藏起來 = viewer 連查都查不了。
-  const ro = AtlasRoleUI.canManage()? '' : ' readonly';
+  const ro = AtlasRoleUI.canWrite()? '' : ' readonly';
   return '<span>'+lab+':<input class="mp" id="mp_'+field+'_'+m.id+'" type="number" step="any"'+ro+' value="'+(v==null?'':v)+'">'+unfilled+'</span>';
 }
 async function createModel(){
