@@ -136,8 +136,7 @@ def emit(m=''):
 # ── ★工單 20261013 第三項(C-1458 裁定四):每一步之後拍排程快照,白名單外有差異 ⇒ 當場停在那一步 ───────────────────────
 #   「一步」= 兩個相鄰 check() 之間做的事;步前快照 ＝ 上一步的步後快照(同一刻,中間沒有空檔),所以每一步都有前、有後。
 #   快照 = 非 \\Microsoft\\ 底下所有排程的 名稱／狀態／上次執行／下次執行 時間;落檔到測試產物,檔名帶輪次與步序。
-#   白名單內(sched_guard.OWN_TASKS:本系統自己建的,演練本來就會建/刪)的變動不算差異;白名單外的:新出現、消失、狀態變、
-#   下次執行時間變(而上次執行時間沒變 ⇒ 不是它自己跑過,是被人改了)⇒ 當場停(ScheduleDrift),指名哪一步、哪個排程、從什麼變成什麼,
+#   白名單內(sched_guard.OWN_TASKS:本系統自己建的,演練本來就會建/刪)的變動不算差異;白名單外的:新出現、消失、啟用/停用變 ⇒ 當場停(C-1474 起下次/上次執行時間變動不算)(ScheduleDrift),指名哪一步、哪個排程、從什麼變成什麼,
 #   並附上【本程式在這一步期間的建/刪/停排程紀錄】(sched_guard 稽核),讓「是不是我們動的」有證據。
 #   ★快照讀取失敗也要報(不得當成沒有差異)⇒ 同樣當場停。
 SNAP_ROUND = os.environ.get('ATLAS_DRILL_ROUND') or time.strftime('%Y%m%d_%H%M%S')
@@ -210,7 +209,8 @@ def sched_snapshot(base_n=None):
                     k = nm.casefold()
                     if k not in out:
                         out[k] = {'name': nm.lstrip(chr(92)), 'path': '', 'state': '%s/%s' % (_canon_state(r[3]), _canon_state(r[11])),
-                                  'last': _canon_ts(r[5]), 'next': _canon_ts(r[2])}
+                                  'last': _canon_ts(r[5]), 'next': _canon_ts(r[2]),
+                                  'last_raw': r[5], 'next_raw': r[2]}
                 n = len(out)
         except Exception as e:
             why.append('第%d次 例外:%s' % (attempt, e))
@@ -255,11 +255,15 @@ def _parse_ts(x):
             return None
         mo, d, y = (int(v) for v in d2.groups())
     h, mi, se = (int(v) for v in tm.groups())
-    low = x.casefold()
-    if '下午' in x or 'pm' in low:
+    low = re.sub(r'[\s.]+', '', x.casefold())          # 'p. m.' / 'P.M.' / 'PM' 一律變 'pm'
+    pm = ('下午' in x) or ('午後' in x) or ('pm' in low) or ('afternoon' in low)
+    am = ('上午' in x) or ('午前' in x) or ('am' in low) or ('morning' in low)
+    if pm:
         h = h % 12 + 12
-    elif '上午' in x or 'am' in low:
+    elif am:
         h = h % 12
+    elif h <= 12 and any(ord(c) > 127 for c in re.sub(r'[0-9/:\-\s]', '', x)):
+        return None      # 有認不得的非 ASCII 標記(例如碼頁解錯的上/下午)又沒有 24 小時制證據:無法判 12/24 ⇒ 不猜,回 None(保留原字串)
     return time.mktime((y, mo, d, h, mi, se, 0, 0, -1))
 
 
@@ -305,8 +309,7 @@ def _sched_diff(prev, cur, now=None):
         else:
             if _state_class(a['state']) != _state_class(b['state']):
                 out.append((nm, '狀態 %s → %s' % (a['state'], b['state'])))
-            if a['next'] != b['next'] and a['last'] == b['last'] and _next_changed(a['next'], b['next']) and not _due_passed(a['next'], now):
-                out.append((nm, '下次執行時間 %s → %s(上次執行時間沒變 ⇒ 不是它自己跑過)' % (a['next'] or '(無)', b['next'] or '(無)')))
+            # ★2026-10-14 中樞裁示(C-1474,取代 C-1458 裁定四):白名單外只比『存在與否』與『啟用/停用』;下次/上次執行時間變動不算差異(原始字串仍落檔)。
     return out
 
 

@@ -35,6 +35,20 @@ def sc(*a):
     return subprocess.run(['schtasks'] + list(a), capture_output=True, encoding='utf-8', errors='replace')
 
 
+def _old_parse(x):
+    """C-1474 前的標記判斷(只認『下午』與子字串 pm),用來證明新測試對舊行為是紅的。"""
+    import re
+    tm = re.search(r'(\d{1,2}):(\d\d):(\d\d)', x)
+    y, mo, d = (int(v) for v in re.search(r'(\d{4})[/-](\d{1,2})[/-](\d{1,2})', x).groups())
+    h, mi, se = (int(v) for v in tm.groups())
+    low = x.casefold()
+    if '下午' in x or 'pm' in low:
+        h = h % 12 + 12
+    elif '上午' in x or 'am' in low:
+        h = h % 12
+    return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.mktime((y, mo, d, h, mi, se, 0, 0, -1))))
+
+
 def reset():
     D._SNAP.update({'prev': None, 'prev_ts': None, 'stopped': None, 'final': False})
 
@@ -122,7 +136,24 @@ def main():
     now_after = D._parse_ts('2026/10/13 下午 02:16:00')
     now_before = D._parse_ts('2026/10/13 下午 02:00:00')
     ck('六 到期後自然後移不算差異', D._sched_diff(pa, pb, now_after) == [], D._sched_diff(pa, pb, now_after))
-    ck('六b 未到期卻被改到隔天 ⇒ 算差異', len(D._sched_diff(pa, pb, now_before)) == 1, D._sched_diff(pa, pb, now_before))
+    ck('六b(C-1474 改)白名單外:下次執行時間未到期被改到隔天 ⇒ 不算差異', D._sched_diff(pa, pb, now_before) == [], D._sched_diff(pa, pb, now_before))
+    pc = {'x': dict(pb['x'], last='L2')}
+    ck('六c(C-1474)白名單外:上次執行時間變 ⇒ 不算差異', D._sched_diff(pa, pc, now_before) == [], D._sched_diff(pa, pc, now_before))
+    pd = {'x': dict(pb['x'], state='Disabled/Disabled')}
+    pa2 = {'x': dict(pa['x'], state='Ready/Enabled')}
+    ck('六d(C-1474 紅向)時間也變但同時被停用 ⇒ 仍抓(停用)', len(D._sched_diff(pa2, pd, now_before)) == 1, D._sched_diff(pa2, pd, now_before))
+    ck('六e(C-1474 紅向)偽造白名單外被刪 ⇒ 抓', len(D._sched_diff(pa, {}, now_before)) == 1)
+    ck('六f(C-1474)白名單外新出現 ⇒ 抓', len(D._sched_diff({}, pa, now_before)) == 1)
+    # C-1474 12/24 小時制:下午形式必解成 16:34:40
+    aft = ['2026/10/14 下午 04:34:40', '10/14/2026 4:34:40 PM', '2026/10/14 04:34:40 PM', '2026/10/14 PM 04:34:40', '2026/10/14 4:34:40 p. m.',
+           '2026/10/14 04:34:40 P.M.', '2026/10/14 午後 04:34:40', '2026/10/14 16:34:40', '10/14/2026 16:34:40']
+    got = {D._canon_ts(f) for f in aft}
+    ck('十三(C-1474)各種下午形式 04:34:40 ⇒ 16:34:40', got == {'2026-10-14 16:34:40'}, got)
+    ck('十三b 上午 04:34:40 仍是 04:34:40', D._canon_ts('2026/10/14 上午 04:34:40') == '2026-10-14 04:34:40' and D._canon_ts('10/14/2026 4:34:40 AM') == '2026-10-14 04:34:40')
+    ck('十三c 認不得的非 ASCII 標記 + 12 小時內 ⇒ 不猜(保留原字串,不當成 24 小時制)', D._canon_ts('2026/10/14 ¤U¤È 04:34:40') != '2026-10-14 04:34:40', D._canon_ts('2026/10/14 ¤U¤È 04:34:40'))
+    ck('十三d 紅向:舊解析(只認下午/pm)吃 p. m. 會判成 04:34:40(證明新測試真的在測)', _old_parse('2026/10/14 4:34:40 p. m.') == '2026-10-14 04:34:40')
+    ok_s, cur_s = D.sched_snapshot()
+    ck('十四(C-1474)快照每條都存原始字串 last_raw/next_raw', ok_s and all('last_raw' in v and 'next_raw' in v for v in cur_s.values()), list(cur_s.values())[:1])
     # 七 介面語言中英切換(第 1 輪實例:就緒/已啟用 → Ready/Enabled 被誤判 27 條)不算差異
     zh = {'x': {'name': 'FOO', 'state': D._canon_state('就緒') + '/' + D._canon_state('已啟用'), 'last': D._canon_ts('2026/10/13 下午 02:15:16'), 'next': D._canon_ts('不適用')}}
     en = {'x': {'name': 'FOO', 'state': D._canon_state('Ready') + '/' + D._canon_state('Enabled'), 'last': D._canon_ts('10/13/2026 2:15:16 PM'), 'next': D._canon_ts('N/A')}}
