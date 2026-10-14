@@ -1,0 +1,469 @@
+# -*- coding: utf-8 -*-
+"""oneclick_install.py -- 129 一鍵安裝(中樞裁示 2026-10-14:現場動作數固定為 1 = 雙擊 一鍵安裝.bat)。
+
+放在【129上線_複製這個_*】資料夾裡,與 安裝包_*(內含 _pack_main.py / _deploy_129.py)、庫快照、內容指標.json、db_fingerprint.py、雜湊清單.txt 同層。
+不問任何問題、不需要任何輸入。依序六步,任何一步失敗就自動還原並停:
+
+  1 核 雜湊清單.txt 的每一個雜湊(不符 → 停,印出哪一個;此時什麼都沒動)
+  2 進場前現況記錄(電腦名稱、5000 是否在聽與 PID、DB 指紋、git 錨點)→ 存檔
+  3 安裝:跑安裝包原本的主鏈 _pack_main.py(它自己做備份、停服務、換碼、migrate、冒煙、完整性、失敗自動還原)
+  4 換庫:停服務 → 備份現有庫 → 換上庫快照 → 驗七項內容指標 → 再跑一次主鏈(起服務、migrate)→ 再驗七項
+  5 排程:印出主鏈註冊的每日備份/每晚更新排程的真 /query 結果
+  6 印大字結果
+
+★失敗還原:第 3 步失敗 = 主鏈自己還原;第 4 步失敗 = 本程式用主鏈同一個 restore(程式碼回錨點、DB 三指紋 == 進場前、服務存活狀態 == 進場前)
+  還原回【按下去之前】;只有「還原斷言全綠」才印「已還原到按下去之前」,否則照實印「還原未確認」。
+★本程式【不碰】:舊版開機自啟點(主鏈是就地橋接 C:\\smartpn-atlas-core,沿用同一個目錄,不搬家),也不新增伺服器開機任務
+  → 重開機後服務會不會自己起來,本機從未證明過(129部署基準 四-A 風險 A);成功畫面不得把它說成已驗。
+
+演練 seam(僅 ATLAS_DRILL=1 才生效):ONECLICK_SIM_FAIL = chain(第 3 步主鏈失敗)| swap(第 4 步驗七項失敗);ONECLICK_NO_PAUSE=1 不等按鍵。
+"""
+import glob
+import hashlib
+import json
+import os
+import re
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DRILL = os.environ.get('ATLAS_DRILL') == '1'
+SIM_FAIL = os.environ.get('ONECLICK_SIM_FAIL') if DRILL else None
+TS = time.strftime('%Y%m%d_%H%M%S')
+LOGF = None
+IND_NAME = '內容指標.json'
+HASHLIST = '雜湊清單.txt'
+SEVEN = ('ie_process', 'ob_header', 'model', 'model_post_op', 'model_ie_post_value', 'model_key_blank', 'mp_total')
+
+
+def say(m=''):
+    try:
+        print(m)
+    except Exception:
+        print(str(m).encode('utf-8', 'replace').decode('utf-8', 'replace'))
+    sys.stdout.flush()
+    if LOGF:
+        try:
+            LOGF.write(str(m) + '\n')
+            LOGF.flush()
+        except Exception:
+            pass
+
+
+class Stop(Exception):
+    def __init__(self, n, reason, restored=None, detail=''):
+        Exception.__init__(self, reason)
+        self.n, self.reason, self.restored, self.detail = n, reason, restored, detail
+
+
+def sha256(p):
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for blk in iter(lambda: f.read(1 << 20), b''):
+            h.update(blk)
+    return h.hexdigest()
+
+
+def head(n, title):
+    say('')
+    say('=' * 70)
+    say('[第 %d/6 步] %s' % (n, title))
+    say('=' * 70)
+
+
+# ── 1 核雜湊 ─────────────────────────────────────────────────────────────────
+def step1_hashes():
+    head(1, '核對雜湊清單(不符就停,此時什麼都還沒動)')
+    lp = os.path.join(HERE, HASHLIST)
+    if not os.path.isfile(lp):
+        raise Stop(1, '找不到 %s' % HASHLIST)
+    ents = []
+    for ln in open(lp, encoding='utf-8-sig').read().splitlines():
+        m = re.match(r'^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$', ln)
+        if m:
+            ents.append((m.group(1).lower(), m.group(2)))
+    if len(ents) < 4:
+        raise Stop(1, '%s 裡只讀到 %d 個雜湊(應至少 4 個)' % (HASHLIST, len(ents)))
+    bad = []
+    for want, rel in ents:
+        p = os.path.join(HERE, rel.replace('/', os.sep))
+        if not os.path.isfile(p):
+            say('  [X] 找不到  %s' % rel)
+            bad.append('%s(找不到檔)' % rel)
+            continue
+        got = sha256(p)
+        if got != want:
+            say('  [X] 不符    %s' % rel)
+            say('        清單寫的:%s' % want)
+            say('        實際算出:%s' % got)
+            bad.append('%s(雜湊不符)' % rel)
+        else:
+            say('  [OK] 相符   %s' % rel)
+    if bad:
+        raise Stop(1, '雜湊核對不過:%s' % ';'.join(bad), restored=None, detail='(尚未動任何東西)')
+    say('  → %d 個雜湊全部相符' % len(ents))
+    return ents
+
+
+# ── 找包 / 載入主鏈 ───────────────────────────────────────────────────────────
+def find_pack():
+    c = [d for d in glob.glob(os.path.join(HERE, '安裝包_*')) if os.path.isfile(os.path.join(d, '_pack_main.py'))]
+    if len(c) != 1:
+        raise Stop(1, '資料夾裡應有剛好 1 個 安裝包_*(含 _pack_main.py),實得 %d 個' % len(c))
+    return c[0]
+
+
+def load_dep(pack):
+    sys.path.insert(0, pack)
+    import _deploy_129 as dep
+    return dep
+
+
+# ── 2 進場前現況 ──────────────────────────────────────────────────────────────
+def sysrun(cmd, timeout=60):
+    p = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    return p.returncode, (p.stdout or b'').decode('mbcs', 'replace')
+
+
+def listen_info(port):
+    rc, out = sysrun(['netstat', '-ano', '-p', 'tcp'])
+    rows = []
+    for ln in out.splitlines():
+        t = ln.split()
+        if len(t) >= 5 and t[0].upper() == 'TCP' and t[1].endswith(':%d' % port) and t[3].upper() == 'LISTENING':
+            rows.append((t[1], t[4]))
+    res = []
+    for addr, pid in rows:
+        rc2, o2 = sysrun(['tasklist', '/fi', 'PID eq %s' % pid, '/fo', 'csv', '/nh'])
+        res.append({'addr': addr, 'pid': pid, 'task': o2.strip().splitlines()[0] if o2.strip() else '(查不到)'})
+    return res
+
+
+def step2_prestate(dep, root, db, port):
+    head(2, '進場前現況記錄(只讀)')
+    st = {'time': time.strftime('%Y-%m-%d %H:%M:%S'), 'hostname': socket.gethostname(), 'root': root, 'db': db, 'port': port}
+    st['listen'] = listen_info(port)
+    st['port_alive'] = dep.port_alive(port)
+    try:
+        st['anchor'] = dep.head_commit(root)
+        st['anchor_branch'] = dep.current_branch(root)
+    except Exception as e:
+        st['anchor'], st['anchor_branch'] = None, None
+        st['anchor_error'] = repr(e)
+    try:
+        st['db_fingerprint'] = dep.fingerprint(db)
+    except Exception as e:
+        st['db_fingerprint'] = None
+        st['db_error'] = repr(e)
+    say('  電腦名稱      :%s' % st['hostname'])
+    say('  port %-5d 在聽:%s' % (port, '是' if st['port_alive'] else '否'))
+    for r in st['listen']:
+        say('    %s  PID %s  %s' % (r['addr'], r['pid'], r['task']))
+    say('  git 錨點      :%s  分支 %s' % ((st['anchor'] or '(讀不到)')[:12], st['anchor_branch']))
+    say('  DB 指紋       :%s' % (dep.fp_str(st['db_fingerprint']) if st['db_fingerprint'] else '(讀不到:%s)' % st.get('db_error')))
+    out = os.path.join(HERE, '進場前現況_%s.txt' % TS)
+    with open(out, 'w', encoding='utf-8') as f:
+        json.dump(st, f, ensure_ascii=False, indent=1)
+    say('  已存檔        :%s' % out)
+    return st
+
+
+# ── 3 安裝(主鏈)──────────────────────────────────────────────────────────────
+def run_chain(pack, tag, extra=None):
+    """跑主鏈,逐行轉印並留存;回 (rc, 全部輸出)。"""
+    env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1')
+    cmd = [sys.executable, os.path.join(pack, '_pack_main.py'), '--log', os.path.join(HERE, '主鏈紀錄_%s_%s.log' % (tag, TS))] + (extra or [])
+    p = subprocess.Popen(cmd, cwd=pack, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, encoding='utf-8', errors='replace')
+    buf = []
+    for ln in p.stdout:
+        ln = ln.rstrip('\r\n')
+        buf.append(ln)
+        say(ln)
+    return p.wait(), '\n'.join(buf)
+
+
+def chain_reason(out):
+    m = re.findall(r'原因：(.*)', out)
+    if m:
+        return m[-1].strip()
+    tail = [x.strip() for x in out.splitlines() if x.strip()]
+    return tail[-1] if tail else '(主鏈沒有輸出)'
+
+
+def step3_install(pack):
+    head(3, '安裝(跑安裝包的主鏈;失敗它會自己還原)')
+    extra = None
+    if SIM_FAIL == 'chain':
+        extra = ['--simulate-fail', 'first_update']
+        say('  (演練 seam:第 3 步強制失敗 first_update)')
+    rc, out = run_chain(pack, 'install', extra)
+    if rc in (0, 3):
+        return rc, out
+    if '還原斷言有紅' in out:
+        restored = False
+    elif '已自動回復到進場前' in out or '還沒動到' in out:
+        restored = True
+    else:
+        restored = None
+    raise Stop(3, chain_reason(out), restored=restored, detail='主鏈 exit %s' % rc)
+
+
+# ── 4 換庫 ───────────────────────────────────────────────────────────────────
+def fp_cli(fpx, dbp, expect_json):
+    p = subprocess.run([sys.executable, fpx, dbp, '--expect', expect_json], capture_output=True, encoding='utf-8', errors='replace', timeout=300)
+    return p.returncode, (p.stdout or '') + (p.stderr or '')
+
+
+def verify_seven(fpx, dbp, ind_path, label):
+    exp = ind_path
+    if SIM_FAIL == 'swap' and label == '換上去後':
+        d = json.load(open(ind_path, encoding='utf-8'))
+        d['fingerprint']['ie_process'] = d['fingerprint']['ie_process'] + 999     # 演練 seam:期望值故意錯
+        exp = os.path.join(HERE, '_sim_bad_indicators.json')
+        json.dump(d, open(exp, 'w', encoding='utf-8'), ensure_ascii=False)
+        say('  (演練 seam:第 4 步驗七項的期望值故意改錯)')
+    rc, out = fp_cli(fpx, dbp, exp)
+    try:
+        got = json.loads(out[out.index('{'):out.rindex('}') + 1])
+        say('  七項實得(%s):%s' % (label, '  '.join('%s=%s' % (k, got.get(k)) for k in SEVEN)))
+    except Exception:
+        say('  (%s)驗七項輸出:%s' % (label, out.strip()[-400:]))
+    return rc == 0, out
+
+
+def step4_swap(dep, pack, root, db, port, pre):
+    head(4, '換庫並驗七項內容指標')
+    ind_path = os.path.join(HERE, IND_NAME)
+    fpx = os.path.join(HERE, 'db_fingerprint.py')
+    ind = json.load(open(ind_path, encoding='utf-8'))
+    snap = os.path.join(HERE, ind['snapshot'])
+    # 4-1 備份現有庫(sqlite 線上備份,整體性 ok)
+    bk = os.path.join(HERE, '換庫前備份_%s.db' % TS)
+    s = sqlite3.connect('file:' + db.replace(chr(92), '/') + '?mode=ro', uri=True)
+    t = sqlite3.connect(bk)
+    s.backup(t)
+    t.commit()
+    ic = t.execute('pragma integrity_check').fetchone()[0]
+    t.close()
+    s.close()
+    if ic != 'ok':
+        raise Stop(4, '換庫前備份的整體性檢查不是 ok(%s)' % ic, restored=None, detail='尚未換庫')
+    say('  [OK] 4-1 現有庫已備份(整體性 ok):%s' % bk)
+    # 4-2 停服務
+    if not dep.stop_service(port, timeout=60):
+        raise Stop(4, 'port %d 停不下來(仍有人在聽)' % port, restored=None, detail='尚未換庫')
+    say('  [OK] 4-2 服務已停(port %d 連續確認無人在聽)' % port)
+    # 4-3 換上去
+    try:
+        for sfx in ('', '-wal', '-shm'):
+            if os.path.exists(db + sfx):
+                os.remove(db + sfx)
+        import shutil
+        shutil.copyfile(snap, db)
+    except Exception as e:
+        raise Stop(4, '換庫失敗(%r)' % e)
+    say('  [OK] 4-3 已把 %s 換上去' % ind['snapshot'])
+    ok, out = verify_seven(fpx, db, ind_path, '換上去後')
+    if not ok:
+        raise Stop(4, '換庫後七項內容指標不相符:%s' % ' / '.join(x.strip() for x in out.splitlines() if x.strip())[-300:])
+    say('  [OK] 4-4 換上去後(服務起來之前)七項逐項相同')
+    # 4-5 起服務(再跑一次主鏈:冪等,起服務、跑 migrate、冒煙)
+    rc, cout = run_chain(pack, 'swap')
+    if rc not in (0, 3):
+        raise Stop(4, '換庫後重跑主鏈失敗:%s' % chain_reason(cout))
+    ok2, out2 = verify_seven(fpx, db, ind_path, '服務起來之後')
+    if not ok2:
+        raise Stop(4, '服務起來之後七項內容指標不相符:%s' % out2.strip()[-300:])
+    say('  [OK] 4-5 服務已起來(跑過 migrate),七項仍逐項相同')
+    return rc
+
+
+def full_restore(dep, pack, pre, root, db, port, bk_note=''):
+    """第 4 步失敗:用主鏈同一個 restore 回【按下去之前】(程式碼回錨點、DB 三指紋 == 進場前、服務存活 == 進場前)。回 True/False。"""
+    say('')
+    say('  --- 自動還原到按下去之前 ---')
+    try:
+        class A:
+            pass
+        a = A()
+        a.root, a.branch, a.remote, a.port, a.db, a.simulate_fail, a.dry_run = root, 'release', '', port, db, None, False
+        d = dep.Deploy(a)
+        d.r['anchor'], d.r['anchor_branch'] = pre['anchor'], pre['anchor_branch']
+        d.r['pre'], d.r['pre_alive'] = pre['db_fingerprint'], pre['port_alive']
+        # DB 先換回按下去之前的內容(進場前備份在第 2 步之後、第 3 步之前不存在,所以用進場前備份檔)
+        bk = pre.get('_prebackup')
+        if bk and os.path.isfile(bk):
+            for sfx in ('', '-wal', '-shm'):
+                if os.path.exists(db + sfx):
+                    os.remove(db + sfx)
+            import shutil
+            shutil.copyfile(bk, db)
+        d.restore('一鍵安裝第 4 步失敗')
+        return True
+    except Exception as e:
+        say('  [X] 還原過程例外:%r' % e)
+        return False
+
+
+def confirm_back(dep, pre, root, db, port):
+    """獨立確認「回到按下去之前」(不信主鏈/還原函式自己的說法):程式碼 HEAD == 錨點、DB 三指紋 == 進場前、服務存活狀態 == 進場前。
+    進場前服務是活的、現在是死的 → 先等看門狗拉起來(最多 40 秒),還是死 → 用現場自己的 start.bat 帶起來(最多 60 秒)。"""
+    say('')
+    say('  --- 獨立確認是否回到按下去之前 ---')
+    try:
+        h = dep.head_commit(root)
+        c1 = (h == pre['anchor'])
+        say('  [%s] 程式碼 HEAD == 進場前錨點(%s / %s)' % ('OK' if c1 else 'X ', h[:10], pre['anchor'][:10]))
+        post = dep.fingerprint(db)
+        c2 = dep.same_fp(post, pre['db_fingerprint'])
+        say('  [%s] DB 三指紋 == 進場前(%s)' % ('OK' if c2 else 'X ', dep.fp_str(post)))
+        alive = dep.port_alive(port)
+        if pre['port_alive'] and not alive:
+            t0 = time.time()
+            while time.time() - t0 < 40 and not dep.port_alive(port):
+                time.sleep(2)
+            alive = dep.port_alive(port)
+        if pre['port_alive'] and not alive:
+            sb = os.path.join(root, 'flask_backend', 'start.bat')
+            if os.path.isfile(sb):
+                say('  進場前服務是活著的,現在是死的 → 用 %s 帶起來' % sb)
+                subprocess.Popen(['cmd', '/c', sb], cwd=os.path.join(root, 'flask_backend'), creationflags=0x00000008 | 0x00000200,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, ATLAS_PORT=str(port)))
+                t0 = time.time()
+                while time.time() - t0 < 60 and not dep.port_alive(port):
+                    time.sleep(2)
+                alive = dep.port_alive(port)
+        c3 = (alive == pre['port_alive']) if pre['port_alive'] else True
+        say('  [%s] 服務存活狀態 == 進場前(進場前=%s,現在=%s)' % ('OK' if c3 else 'X ', pre['port_alive'], alive))
+        return bool(c1 and c2 and c3)
+    except Exception as e:
+        say('  [X] 確認過程例外:%r' % e)
+        return False
+
+
+def step5_schedules(dep):
+    head(5, '排程註冊結果(真 /query)')
+    names = [os.environ.get('ATLAS_BACKUP_TASK_NAME') or 'Atlas 每日備份',
+             os.environ.get('ATLAS_NIGHTLY_TASK_NAME') or None]
+    shown = 0
+    for nm in [n for n in names if n]:
+        rc, out = sysrun(['schtasks', '/query', '/tn', nm, '/fo', 'list', '/v'], timeout=120)
+        say('  >>> schtasks /query /tn "%s"  → rc=%s' % (nm, rc))
+        keep = [x for x in out.splitlines() if x.strip() and any(k in x for k in ('TaskName', '工作名稱', '工作名稱:', 'Next Run', '下次執行', 'Status', '狀態', 'Task To Run', '要執行的工作', 'Run As', '執行身分', 'Schedule Type', '排程類型'))]
+        for x in keep[:10] or out.splitlines()[:6]:
+            say('      ' + x.strip())
+        shown += 1 if rc == 0 else 0
+    rc, out = sysrun(['schtasks', '/query', '/fo', 'csv', '/nh', '/v'], timeout=180)
+    n_other = 0
+    for ln in out.splitlines():
+        if re.search(r'smartpn|atlas', ln, re.I) and 'Microsoft' not in ln:
+            n_other += 1
+    say('  (本機名稱含 smartpn/atlas 的排程共 %d 條;主鏈就地橋接原目錄,不搬家,所以沒有舊版開機自啟點要清;也沒有新增伺服器開機任務——開機自啟本機從未證明過)' % n_other)
+    return shown
+
+
+# ── 6 大字結果 ────────────────────────────────────────────────────────────────
+def banner(lines, ok):
+    if not DRILL and os.name == 'nt':
+        os.system('color 2F' if ok else 'color 4F')
+    w = 62
+    say('')
+    say('█' * w)
+    say('█' * w)
+    for ln in [''] + lines + ['']:
+        say('██  ' + ln)
+    say('█' * w)
+    say('█' * w)
+    say('')
+
+
+def pause():
+    """不在這裡等按鍵:一鍵安裝.bat 結尾自己 pause(等 Jim 按鍵才關視窗)。"""
+    return
+
+
+def main():
+    global LOGF
+    try:
+        LOGF = open(os.path.join(HERE, '一鍵安裝紀錄_%s.log' % TS), 'w', encoding='utf-8')
+    except Exception:
+        LOGF = None
+    say('129 一鍵安裝 %s  (不問問題、不需要輸入;失敗會自動還原)' % time.strftime('%Y-%m-%d %H:%M:%S'))
+    step = 1
+    pre = None
+    pack = dep = None
+    try:
+        ents = step1_hashes()
+        step = 2
+        pack = find_pack()
+        dep = load_dep(pack)
+        root = os.path.abspath(os.environ.get('ATLAS_REPO') or dep.DEFAULT_REPO)
+        port = int(os.environ.get('ATLAS_PORT') or dep.DEFAULT_PORT)
+        db = os.environ.get('ATLAS_DB') or os.path.join(root, 'flask_backend', 'data', 'atlas.db')
+        pre = step2_prestate(dep, root, db, port)
+        # 進場前再拍一份庫備份,第 4 步失敗要靠它還原到按下去之前
+        try:
+            pb = os.path.join(HERE, '進場前庫備份_%s.db' % TS)
+            s = sqlite3.connect('file:' + db.replace(chr(92), '/') + '?mode=ro', uri=True)
+            t = sqlite3.connect(pb)
+            s.backup(t)
+            t.commit()
+            t.close()
+            s.close()
+            pre['_prebackup'] = pb
+            say('  進場前庫備份  :%s' % pb)
+        except Exception as e:
+            say('  [!] 進場前庫備份失敗(%r):第 3 步主鏈本身仍有多地備份與還原' % e)
+        step = 3
+        rc3, out3 = step3_install(pack)
+        step = 4
+        step4_swap(dep, pack, root, db, port, pre)
+        step = 5
+        step5_schedules(dep)
+        step = 6
+        head(6, '結果')
+        warn = ''
+        if rc3 == 3:
+            warn = '(主鏈收尾項有未全過:排程或更新鍵驗證,不影響使用;請連同畫面一併拍給中樞)'
+        banner(['安裝成功。', '', '請重新開機,開機後用瀏覽器開', 'http://ME129:5000'], True)
+        say('小字:重開機後服務會不會自己起來,本機從未證明過(風險 A);打不開不算裝壞,請拍給中樞。' + warn)
+        say('紀錄檔在:%s' % HERE)
+        pause()
+        return 0
+    except Stop as s:
+        n = s.n
+        restored = s.restored
+        if n in (3, 4) and pre and pre.get('anchor') and pre.get('db_fingerprint'):
+            if n == 4:
+                full_restore(dep, pack, pre, root, db, port)
+            restored = confirm_back(dep, pre, root, db, port)
+        head(6, '結果')
+        if restored is True:
+            tail = '已還原到按下去之前。'
+        elif restored is False:
+            tail = '還原未確認(有斷言沒過)——請不要再按,立刻拍給中樞。'
+        elif n == 1:
+            tail = '尚未動任何東西,等同按下去之前。'
+        else:
+            tail = '還原狀態不明——請不要再按,立刻拍給中樞。'
+        banner(['停在第 %d 步:%s' % (n, s.reason[:120]), tail, '請把這個畫面拍給中樞。'], False)
+        say('細節:%s' % (s.detail or s.reason))
+        say('紀錄檔在:%s' % HERE)
+        pause()
+        return 10 + n
+    except Exception as e:
+        banner(['停在第 %d 步:劇本外的例外 %r' % (step, e)[:130], '還原狀態不明——請不要再按,立刻拍給中樞。', '請把這個畫面拍給中樞。'], False)
+        pause()
+        return 20 + step
+
+
+if __name__ == '__main__':
+    sys.exit(main())

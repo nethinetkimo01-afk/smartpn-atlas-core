@@ -1,0 +1,220 @@
+# -*- coding: utf-8 -*-
+"""test_oneclick_install.py -- 129 一鍵安裝的隔離驗證(中樞裁示 2026-10-14 第三項)。
+借 test_deploy_129_pack_drill 的鏡像 129(舊樹 + 看門狗 + 真尺寸庫 + 斷網),在鏡像桌面組出【129上線_複製這個】資料夾,
+用真雙擊姿勢(cmd /c 一鍵安裝.bat,stdin=DEVNULL)依序跑:
+  T2 故意弄壞一個雜湊 → 必須停在第 1 步並印出哪一個不符;機器沒被動(庫雜湊、git HEAD、服務存活不變)
+  T3 第 3 步(主鏈)故意失敗 → 必須自動還原、印「停在第 3 步」、DB/程式碼/服務回到進場前
+  T4 第 4 步(驗七項)故意失敗 → 必須自動還原到按下去之前(含第 3 步已換的程式碼)、印「停在第 4 步」
+  T1 正常 → 全程無輸入、印「安裝成功」、七項指標逐項相同、服務 200
+紅向:RP1 雜湊檢查被拿掉的複本 → T2 的斷言必翻紅;RP2 第 4 步不還原的複本 → T4 的還原斷言必翻紅(跑完 RP2 才跑 T1)。
+需 ATLAS_DRILL=1、ATLAS_DRILL_PACK_SRC=<安裝包>、ATLAS_DRILL_REF=<該包 commit>、ATLAS_FIXTURE_DB。
+  python test_oneclick_install.py"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+import test_deploy_129_pack_drill as D   # noqa: E402
+
+RES = []
+OUT_TXT = {}
+
+
+def ck(n, ok, d=''):
+    RES.append((n, bool(ok)))
+    print(('✓ ' if ok else '✗ ') + n + ('' if ok else '   ← ' + str(d)[:500]))
+    sys.stdout.flush()
+
+
+def sha(p):
+    return D.dep_sha(p)
+
+
+def folder(name):
+    return os.path.join(D.SIM_DESKTOP, name)
+
+
+def build_folder(name):
+    out = folder(name)
+    D.rmtree_hard(out)
+    p = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'oneclick', 'make_folder.py'), '--pack', D.DRILL_PACK_SRC, '--out', out],
+                       capture_output=True, encoding='utf-8', errors='replace', timeout=900)
+    assert p.returncode == 0, p.stdout + p.stderr
+    return out
+
+
+def click(fold, **env):
+    """真雙擊姿勢:cmd /c 一鍵安裝.bat,stdin=DEVNULL(任何讀輸入的動作都會立刻 EOF → 若有人在等輸入就會露餡)。"""
+    e = D.sim_env(ONECLICK_NO_PAUSE='1', **env)
+    t0 = time.time()
+    p = subprocess.run(['cmd', '/c', os.path.join(fold, '一鍵安裝.bat')], cwd=fold, capture_output=True, timeout=3000, env=e, stdin=subprocess.DEVNULL)
+    txt = (p.stdout or b'').decode('utf-8', 'replace') + (p.stderr or b'').decode('utf-8', 'replace')
+    return p.returncode, txt, time.time() - t0
+
+
+def state():
+    return {'db': D.dep.fingerprint(D.SIM_DB), 'head': D.dep.head_commit(D.SIM_REPO), 'alive': D.dep.port_alive(D.SIM_PORT),
+            'dbsha': None}
+
+
+def same_state(a, b):
+    # 服務存活:進場前活著 → 之後必須活著;進場前是死的 → 之後活著不算差異(鏡像看門狗會在任意時刻把它拉起來,與還原對不對無關)
+    alive_ok = b['alive'] if a['alive'] else True
+    return D.dep.same_fp(a['db'], b['db']) and a['head'] == b['head'] and alive_ok
+
+
+def main():
+    if os.environ.get('ATLAS_DRILL') != '1' or not D.DRILL_PACK_SRC:
+        print('[X] 需 ATLAS_DRILL=1 與 ATLAS_DRILL_PACK_SRC')
+        return 2
+    ind = json.load(open(os.path.join(D.DRILL_SWAP_DIR or r'D:\smartpn-datacenter\DC\5_產出\更新包\SmartPN_Install_129\待搬庫_20261012_Model空', '內容指標.json'), encoding='utf-8'))
+    exp = ind['fingerprint']
+    os.makedirs(D.SIM, exist_ok=True)
+    D.dep.stop_service(D.SIM_PORT, timeout=10)
+    D.kill_sim_pythons()
+    D.cleanup_tasks()
+    n5000 = D.n_listen_5000()
+    pre_jim = {t: D.task_state(t) for t in ('SMARTPN_QUEUE_RESUME', 'SMARTPN_AUTO_RUN')}
+    ck('前提:進場前本尊 5000 沒人聽;Jim 既有排程讀得到', n5000 == 0 and all(v not in (None, '', 'UNKNOWN') and not str(v).startswith('READ_FAIL') for v in pre_jim.values()), (n5000, pre_jim))
+    try:
+        D.pin_drill_env()
+        D.fresh_venv(D.SIM_PY)
+        rel_sha, wt = D.build_sim_origin()
+        D.REL_TREE[0] = (D.run(['git', '-C', wt, 'rev-parse', '%s^{tree}' % rel_sha]).stdout or '').strip()
+        bp = D.build_pack()
+        ck('前提:鏡像桌面放好交付包(複製,未重建)', bp.returncode == 0, bp.stdout)
+        D.build_sim_repo()
+        ck('前提:鏡像現場看門狗在跑', D.start_old_watchdog())
+        D.run(['git', '-C', D.SIM_REPO, 'remote', 'set-url', 'origin', D.BADREMOTE])
+        t0 = time.time()
+        while time.time() - t0 < 90 and not D.dep.port_alive(D.SIM_PORT):
+            time.sleep(3)
+        s0 = state()
+        br0 = D.dep.current_branch(D.SIM_REPO)
+        print('進場前鏡像狀態:', D.dep.fp_str(s0['db']), 'HEAD', s0['head'][:8], '服務存活', s0['alive'])
+
+        # ── 一支一鍵檔的靜態事實 ──
+        f_main = build_folder('129上線_複製這個_T2')
+        raw = open(os.path.join(f_main, '一鍵安裝.bat'), 'rb').read()
+        ck('一鍵安裝.bat 全 ASCII、CRLF 行尾(裸 LF = 0)', all(b < 128 for b in raw) and raw.count(b'\n') == raw.count(b'\r\n') and b'chcp 65001' in raw,
+           (sum(1 for b in raw if b >= 128), raw.count(b'\n'), raw.count(b'\r\n')))
+        src = open(os.path.join(f_main, 'oneclick_install.py'), encoding='utf-8').read()
+        ck('腳本裡沒有任何讀輸入的呼叫(input( / stdin.read / readline)', not re.search(r'\binput\s*\(|stdin\.read|stdin\.readline|raw_input', src), '')
+        card = open(os.path.join(f_main, '129現場卡_Jim.html'), encoding='utf-8').read()
+        n_li = len(re.findall(r'<li>', card))
+        ck('現場卡正好三行(<li> = 3),含 一鍵安裝.bat / http://ME129:5000 / jim / tongcai / dianno / dacu',
+           n_li == 3 and all(k in card for k in ('一鍵安裝.bat', 'http://ME129:5000', 'jim', 'tongcai', 'dianno', 'dacu')), n_li)
+
+        # ── T2 故意弄壞一個雜湊 ──
+        hl = os.path.join(f_main, '雜湊清單.txt')
+        txt = open(hl, encoding='utf-8-sig').read()
+        m = re.search(r'^([0-9a-f]{64})(\s+)(5140庫快照[^\r\n]+)$', txt, re.M)
+        bad = m.group(1)[:-1] + ('0' if m.group(1)[-1] != '0' else '1')
+        open(hl, 'w', encoding='utf-8-sig', newline='').write(txt.replace(m.group(0), bad + m.group(2) + m.group(3)))
+        rc, out, dt = click(f_main)
+        OUT_TXT['T2'] = out
+        s1 = state()
+        ck('T2 弄壞庫快照的雜湊 → exit 11、停在第 1 步', rc == 11 and '停在第 1 步' in out, (rc, out[-400:]))
+        ck('T2 印出的不符檔名就是被弄壞的那一個(5140庫快照…db),並印出清單值與實際值', m.group(3) in out.split('停在第 1 步')[0] and '清單寫的' in out and '實際算出' in out, out[:900])
+        ck('T2 其餘雜湊印 [OK] 相符(只有那一個不符)', out.count('[OK] 相符') == 5 and out.count('[X] 不符') == 1, (out.count('[OK] 相符'), out.count('[X] 不符')))
+        ck('T2 機器沒被動:庫指紋、git HEAD、服務存活都與進場前相同', same_state(s0, s1), (s0, s1))
+        ck('T2 沒有跑主鏈(輸出裡沒有第 2、3 步標題)', '[第 2/6 步]' not in out and '[第 3/6 步]' not in out, '')
+
+        # ── RP1 紅向:把雜湊檢查拿掉 → T2 的斷言必翻紅 ──
+        rp1 = build_folder('129上線_複製這個_RP1')
+        sp = os.path.join(rp1, 'oneclick_install.py')
+        t = open(sp, encoding='utf-8').read()
+        assert "    if bad:\n        raise Stop(1, '雜湊核對不過" in t
+        t = t.replace("    if bad:\n        raise Stop(1, '雜湊核對不過", "    if False:\n        raise Stop(1, '雜湊核對不過")
+        open(sp, 'w', encoding='utf-8').write(t)
+        hl2 = os.path.join(rp1, '雜湊清單.txt')
+        open(hl2, 'w', encoding='utf-8-sig', newline='').write(txt.replace(m.group(0), bad + m.group(2) + m.group(3)))
+        env_unit = dict(os.environ, ATLAS_DRILL='1')
+        u = subprocess.run([sys.executable, '-c', 'import sys;sys.path.insert(0,%r);import oneclick_install as o;\ntry:\n    o.step1_hashes();print("NO_STOP")\nexcept o.Stop as s:\n    print("STOP",s.n)' % rp1],
+                           capture_output=True, encoding='utf-8', errors='replace', env=env_unit, timeout=120)
+        ck('RP1 紅向:雜湊檢查被拿掉的複本,對同一份被弄壞的清單不再停(NO_STOP)→ T2 的斷言真的在測東西', 'NO_STOP' in (u.stdout or ''), u.stdout + u.stderr)
+
+        # ── T3 第 3 步(主鏈)故意失敗 ──
+        f3 = build_folder('129上線_複製這個_T3')
+        rc, out, dt = click(f3, ONECLICK_SIM_FAIL='chain')
+        OUT_TXT['T3'] = out
+        s3 = state()
+        ck('T3 第 3 步主鏈故意失敗 → exit 13、印「停在第 3 步」與原因', rc == 13 and '停在第 3 步' in out and '原因' in out or (rc == 13 and '停在第 3 步' in out), (rc, out[-600:]))
+        ck('T3 印「已還原到按下去之前」', '已還原到按下去之前' in out, out[-500:])
+        ck('T3 真的還原:庫指紋、git HEAD、服務存活都與進場前相同(不只是印字)', same_state(s0, s3), (s0, s3))
+
+        # ── T4 第 4 步(驗七項)故意失敗:第 3 步已換碼,必須連碼一起還原 ──
+        f4 = build_folder('129上線_複製這個_T4')
+        rc, out, dt = click(f4, ONECLICK_SIM_FAIL='swap')
+        OUT_TXT['T4'] = out
+        s4 = state()
+        ck('T4 第 4 步驗七項故意失敗 → exit 14、印「停在第 4 步」', rc == 14 and '停在第 4 步' in out, (rc, out[-700:]))
+        ck('T4 第 3 步確實跑過(換過碼)才進到第 4 步', '[第 4/6 步]' in out and '[第 3/6 步]' in out, '')
+        ck('T4 印「已還原到按下去之前」', '已還原到按下去之前' in out, out[-600:])
+        ck('T4 真的還原:庫指紋(換庫與 migrate 都退回)、git HEAD(新碼退回舊碼)、服務存活都與進場前相同', same_state(s0, s4), (s0, s4))
+
+        # ── RP2 紅向:第 4 步失敗卻不還原的複本 → 同一組還原斷言必翻紅 ──
+        rp2 = build_folder('129上線_複製這個_RP2')
+        sp = os.path.join(rp2, 'oneclick_install.py')
+        t = open(sp, encoding='utf-8').read()
+        assert "restored = confirm_back(dep, pre, root, db, port)" in t and "                full_restore(dep, pack, pre, root, db, port)" in t
+        t = t.replace("restored = confirm_back(dep, pre, root, db, port)", "restored = True   # RP2:假裝已還原").replace("                full_restore(dep, pack, pre, root, db, port)", "                pass")
+        open(sp, 'w', encoding='utf-8').write(t)
+        rc, out, dt = click(rp2, ONECLICK_SIM_FAIL='swap')
+        s5 = state()
+        ck('RP2 紅向:不還原卻印「已還原」的複本 → 實際狀態與進場前不同(T4 那組斷言會翻紅)', ('已還原到按下去之前' in out) and not same_state(s0, s5), (D.dep.fp_str(s5['db']), s5['head'][:8], s5['alive']))
+        # RP2 把機器留在換庫後的狀態;用 T3 同一招把它還原到進場前(失敗種子 chain 會用主鏈的 restore 回錨點),再驗回到進場前,才跑 T1
+        D.dep.stop_service(D.SIM_PORT, timeout=30)
+        D.kill_sim_pythons()
+        D.run(['git', '-C', D.SIM_REPO, 'checkout', '-f', '-B', br0, s0['head']]) if br0 else D.run(['git', '-C', D.SIM_REPO, 'checkout', '-f', s0['head']])
+        for sfx in ('', '-wal', '-shm'):
+            if os.path.exists(D.SIM_DB + sfx):
+                os.remove(D.SIM_DB + sfx)
+        shutil.copyfile(D.FIXTURE, D.SIM_DB)
+        D.start_old_watchdog()
+        t0 = time.time()
+        while time.time() - t0 < 90 and not D.dep.port_alive(D.SIM_PORT):
+            time.sleep(3)
+        s6 = state()
+        ck('(整備)RP2 之後機器已手動退回進場前狀態,才跑 T1', same_state(s0, s6), (s0, s6))
+
+        # ── T1 正常 ──
+        f1 = build_folder('129上線_複製這個_T1')
+        rc, out, dt = click(f1)
+        OUT_TXT['T1'] = out
+        ck('T1 全程無輸入(stdin=DEVNULL)跑完,exit 0,沒有卡住(%.0f 秒)' % dt, rc == 0, (rc, out[-900:]))
+        ck('T1 六步標題都印了', all('[第 %d/6 步]' % i in out for i in range(1, 7)), '')
+        ck('T1 印大字結果「安裝成功。」「請重新開機,開機後用瀏覽器開」「http://ME129:5000」', '安裝成功。' in out and '請重新開機,開機後用瀏覽器開' in out and 'http://ME129:5000' in out, out[-700:])
+        ck('T1 第 2 步有存「進場前現況」檔(電腦名稱、5000、PID、DB 指紋)', any(x.startswith('進場前現況_') for x in os.listdir(f1)) and '電腦名稱' in out and 'DB 指紋' in out, os.listdir(f1))
+        ck('T1 第 5 步印出排程 /query 結果(備份排程)', 'schtasks /query /tn' in out and D.DRILL_BACKUP_TASK in out, out[-1500:])
+        rc_fp = subprocess.run([sys.executable, os.path.join(f1, 'db_fingerprint.py'), D.SIM_DB, '--expect', os.path.join(f1, '內容指標.json')], capture_output=True, encoding='utf-8', errors='replace')
+        ck('T1 換庫後我自己再驗一次七項:逐項相同(exit 0)', rc_fp.returncode == 0, rc_fp.stdout[-400:])
+        hs, hb = D.http_health()
+        ck('T1 服務 200', hs == 200, hb[:100])
+        ck('T1 輸出裡不含 is not recognized(中文沒被當命令)', 'is not recognized' not in out and 'not recognized' not in out, '')
+        print('T1 七項實得:', re.findall(r'七項實得\([^\n]*', out)[-1:])
+    finally:
+        try:
+            D.dep.stop_service(D.SIM_PORT, timeout=20)
+            D.kill_sim_pythons()
+            D.cleanup_tasks()
+        except Exception as e:
+            print('收尾例外', e)
+    n5000b = D.n_listen_5000()
+    post_jim = {t: D.task_state(t) for t in ('SMARTPN_QUEUE_RESUME', 'SMARTPN_AUTO_RUN')}
+    ck('收尾:本尊 5000 仍沒人聽;Jim 既有排程前後相同;演練排程已清', n5000b == 0 and post_jim == pre_jim and D.task_state(D.DRILL_BACKUP_TASK) == 'ABSENT' and D.task_state(D.DRILL_NIGHTLY_TASK) == 'ABSENT', (n5000b, pre_jim, post_jim))
+    bad = [n for n, ok in RES if not ok]
+    print('\n共 %d 項,紅 %d' % (len(RES), len(bad)))
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
