@@ -1,0 +1,265 @@
+# -*- coding: utf-8 -*-
+"""C-1495:安裝完成後清除舊安裝(工單 20261015 第九項;Jim 2026-10-15 13:21 裁定)。
+
+  W  白名單常數:三個備份目錄、四個備份檔樣式、新套直譯器 C:\\Python314 都在常數裡;
+     把任一個備份目錄(或它的上層 / 下層)放進刪除清單 → 規劃結果一定是「只報不刪」
+  G  安裝未全綠(主鏈 exit 3 / 七項不同 / 健康頁不是 200)→ 拒絕清除,一個都不刪
+  H  正常:舊目錄(含自帶 python)+ 舊排程 + 舊安裝包資料夾 + 舊環境變數 → 先存三地並四項驗證、印清單、刪、複查;
+     舊的全不見、備份目錄一個不少、白名單雜湊不變;清單外、長得很像的目錄不動
+  B  舊目錄裡有備份檔 → 整項只報不刪;不確定是不是本系統(沒有 flask_backend\\serve.py)→ 只報不刪
+  K  三地有一地放不進去 → 備份四項不過 → 停手不刪
+  R  複查偽造一項不符(演練 seam)→ 報「清除失敗:哪一項」並從備份包還原(目錄雜湊、排程、環境變數都回來)
+  python test_cleanup_old.py              驗現行
+  python test_cleanup_old.py --redproof   9-5 三條紅向:① 白名單清空 → W 翻紅 ② 拿掉閘 → G 翻紅 ③ 拿掉還原 → R 翻紅
+"""
+import http.server
+import json
+import os
+import shutil
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+ROOT = os.path.dirname(os.path.abspath(__file__))
+BASE = tempfile.mkdtemp(prefix='cleanup_t_')
+SITES = {k: os.path.join(BASE, 'bk', k) for k in ('local', 'hub', 'acer')}
+os.environ.update(ATLAS_BK_LOCAL=SITES['local'], ATLAS_BK_HUB=SITES['hub'], ATLAS_BK_ACER=SITES['acer'], ATLAS_DRILL='1')
+sys.path.insert(0, os.path.join(ROOT, 'deploy_129'))
+import _cleanup_old as C   # noqa: E402
+
+RES = []
+TASK = 'atlas_clean_test_old_server'
+ENVN = 'ATLAS_CLEAN_TEST_OLDVAR'
+
+
+def ck(n, ok, d=''):
+    RES.append((n, bool(ok)))
+    print('  [%s] %s%s' % ('OK' if ok else 'NG', n, '' if ok else '   ← ' + str(d)[:500]))
+
+
+def health_server():
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"ok":true}')
+
+        def log_message(self, *a):
+            pass
+    s = socketserver.TCPServer(('127.0.0.1', 0), H)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s, s.server_address[1]
+
+
+def mk_old(base, name='SmartPN'):
+    old = os.path.join(base, name)
+    os.makedirs(os.path.join(old, 'app', 'flask_backend'))
+    open(os.path.join(old, 'app', 'flask_backend', 'serve.py'), 'w').write('# old\n')
+    os.makedirs(os.path.join(old, 'python'))
+    open(os.path.join(old, 'python', 'python.exe'), 'wb').write(b'MZ fake')
+    return old
+
+
+def mk_target(base):
+    t = os.path.join(base, 'atlas-core')
+    os.makedirs(os.path.join(t, 'flask_backend', 'data'))
+    open(os.path.join(t, 'flask_backend', 'serve.py'), 'w').write('# new\n')
+    return t
+
+
+def cleanup_real():
+    subprocess.run(['schtasks', '/Delete', '/TN', TASK, '/F'], capture_output=True)
+    try:
+        C.write_env('使用者層', ENVN, None, 1)
+    except Exception:                                                # noqa: BLE001
+        pass
+
+
+def scen_w(mod):
+    print('\n── W 白名單常數與刪除清單擋下 ──')
+    ck('W1 常數含三個備份目錄', all(x in mod.WL_BACKUP_DIRS for x in (r'D:\atlas_backup', r'D:\smartpn-secrets\backup\129', r'D:\atlas_backup_129')), mod.WL_BACKUP_DIRS)
+    ck('W2 常數含備份檔樣式 換庫前備份_*.db / 進場前庫備份_*.db / atlas_129_*.zip',
+       all(x in mod.WL_BACKUP_FILE_PATTERNS for x in ('換庫前備份_*.db', '進場前庫備份_*.db', 'atlas_129_*.zip')), mod.WL_BACKUP_FILE_PATTERNS)
+    ck('W3 常數含新套直譯器 C:\\Python314', r'C:\Python314' in mod.WL_INTERPRETERS, mod.WL_INTERPRETERS)
+    base = os.path.join(BASE, 'w')
+    tgt = mk_target(base)
+    here = os.path.join(base, 'oneclick')
+    os.makedirs(here)
+    # 把三地備份目錄(演練位置)做成「長得像舊安裝」並放進刪除清單:必須只報不刪
+    victims = []
+    for k, d in SITES.items():
+        os.makedirs(os.path.join(d, 'app', 'flask_backend'), exist_ok=True)
+        open(os.path.join(d, 'app', 'flask_backend', 'serve.py'), 'w').write('#')
+        victims.append({'path': d, 'install_root': os.path.join(d, 'app')})
+    victims.append({'path': os.path.join(BASE, 'bk'), 'install_root': os.path.join(SITES['local'], 'app')})      # 上層也不行
+    cfg = {'cleanup': {'old_dirs': victims + [{'path': here, 'install_root': here}, {'path': tgt, 'install_root': tgt}]}}
+    p = mod.plan(cfg, tgt, here, tasks_xml=lambda n: None, env={}, procs=[])
+    dels = [it['path'] for it in p['delete']]
+    ck('W4 備份目錄(含上層)、一鍵安裝資料夾、本次安裝目標放進刪除清單 → 全部只報不刪', not dels, dels)
+    ck('W5 網路路徑一律擋', bool(mod.forbidden(r'\\172.16.1.222\ME_Storage\x', mod.whitelist(tgt, here))))
+    for d in SITES.values():
+        shutil.rmtree(os.path.join(d, 'app'), ignore_errors=True)
+    return [RES[-5][1], RES[-4][1], RES[-3][1], RES[-2][1], RES[-1][1]]
+
+
+def scen_g(mod, port):
+    print('\n── G 安裝未全綠就不清 ──')
+    base = os.path.join(BASE, 'g')
+    tgt = mk_target(base)
+    old = mk_old(base)
+    cfg = {'cleanup': {'old_dirs': [{'path': old, 'install_root': os.path.join(old, 'app')}]}}
+    out = []
+    for name, gate, prt in (('主鏈 exit 3', {'chain_rc': 3, 'seven_ok': True}, port), ('七項不同', {'chain_rc': 0, 'seven_ok': False}, port),
+                            ('健康頁不是 200(沒人聽)', {'chain_rc': 0, 'seven_ok': True}, 1)):
+        r = mod.run(gate, cfg, tgt, None, prt, log=lambda m: None)
+        ok = r['status'] == 'refused' and os.path.isdir(old)
+        ck('G %s → 拒絕清除、舊目錄仍在' % name, ok, (r['status'], r['reason']))
+        out.append(ok)
+    return out
+
+
+def scen_h(port):
+    print('\n── H 正常清除 ──')
+    base = os.path.join(BASE, 'h')
+    tgt = mk_target(base)
+    here = os.path.join(base, 'oneclick')
+    os.makedirs(here)
+    open(os.path.join(here, '進場前庫備份_20261015_1300.db'), 'wb').write(b'bk')
+    old = mk_old(base)
+    look = mk_old(base, 'SmartPN_like')                              # 清單外、長得很像:不動
+    pk = os.path.join(base, 'Desktop', 'SmartPN_Install_129')
+    os.makedirs(os.path.join(pk, '安裝包_old'))
+    open(os.path.join(pk, '安裝包_old', 'MANIFEST.json'), 'w').write('{}')
+    for d in SITES.values():
+        os.makedirs(d, exist_ok=True)
+    open(os.path.join(SITES['local'], 'atlas_129_old.zip'), 'wb').write(b'old backup')
+    subprocess.run(['schtasks', '/Create', '/TN', TASK, '/TR', '"%s" "%s"' % (os.path.join(old, 'python', 'python.exe'), os.path.join(old, 'app', 'flask_backend', 'boot.py')),
+                    '/SC', 'ONCE', '/ST', '23:59', '/F'], capture_output=True)
+    C.write_env('使用者層', ENVN, os.path.join(old, 'app', 'spec.xlsx'), 1)
+    ck('H0 前提:舊排程與舊環境變數真的建出來', C.task_xml(TASK) is not None and ('使用者層', ENVN) in C.read_env())
+    cfg = {'cleanup': {'old_dirs': [{'path': old, 'install_root': os.path.join(old, 'app')}], 'old_tasks': [TASK, 'atlas_no_such_task'],
+                       'old_pack_dirs': [pk], 'old_env_names': [ENVN]}}
+    wl_fp = {d: C.fingerprint(d) for d in list(SITES.values()) + [here, look]}
+    lines = []
+    r = C.run({'chain_rc': 0, 'seven_ok': True}, cfg, tgt, here, port, log=lines.append, ts='T_H')
+    txt = '\n'.join(lines)
+    ck('H1 完成(status=done)、刪 4 項(目錄 2、排程 1、環境變數 1)', r['status'] == 'done' and len(r['deleted']) == 4, (r['status'], r['reason'], txt[-800:]))
+    ck('H2 第 2 步四項都過且有印', all(('備份驗證%s' % n) in txt and '[OK]' in [l for l in lines if ('備份驗證%s' % n) in l][0] for n in '①②③④'), txt[:600])
+    ck('H3 第 3 步印出將要刪除的清單(路徑 / 排程名、大小、為什麼)', '將要刪除的清單(4 項)' in txt and old in txt and TASK in txt and 'bytes' in txt and '舊安裝' in txt)
+    ck('H4 舊的全不見:舊目錄、舊安裝包資料夾、舊排程、舊環境變數', not os.path.exists(old) and not os.path.exists(pk) and C.task_xml(TASK) is None
+       and ('使用者層', ENVN) not in C.read_env())
+    zips = [os.path.join(d, C.BACKUP_NAME % 'T_H') for d in SITES.values()]
+    ck('H5 備份一個不少:三地各一份清除前備份、舊備份檔還在、白名單(備份目錄 / 一鍵安裝資料夾 / 清單外的像目錄)雜湊不變',
+       all(os.path.isfile(z) for z in zips) and os.path.isfile(os.path.join(SITES['local'], 'atlas_129_old.zip'))
+       and all(C.fingerprint(d) == h for d, h in wl_fp.items() if d not in SITES.values()) and os.path.isdir(look),
+       [d for d, h in wl_fp.items() if C.fingerprint(d) != h])
+    ck('H6 第 5 步複查有逐項印(刪的已不存在、白名單仍在且雜湊不變)', txt.count('已不存在:[OK]') == 4 and '仍在且雜湊不變:[OK]' in txt)
+    ck('H7 清單上不存在的排程只報不刪(不報錯)', 'atlas_no_such_task —— 不存在' in txt)
+    return zips
+
+
+def scen_b(port):
+    print('\n── B 有備份檔 / 不確定 → 只報不刪 ──')
+    base = os.path.join(BASE, 'b')
+    tgt = mk_target(base)
+    old = mk_old(base)
+    open(os.path.join(old, 'app', '換庫前備份_20261015.db'), 'wb').write(b'x')
+    unk = os.path.join(base, 'NotOurs')
+    os.makedirs(unk)
+    cfg = {'cleanup': {'old_dirs': [{'path': old, 'install_root': os.path.join(old, 'app')}, {'path': unk, 'install_root': unk}]}}
+    p = C.plan(cfg, tgt, None, tasks_xml=lambda n: None, env={}, procs=[])
+    ck('B1 舊目錄裡有備份檔 → 只報不刪(理由寫明不得刪除任何備份)', not p['delete'] and any('備份檔' in it['why'] for it in p['report']), p)
+    ck('B2 不確定是不是本系統 → 只報不刪', any('不確定' in it['why'] and it['path'] == unk for it in p['report']), p['report'])
+    busy = mk_old(os.path.join(base, 'busy'))
+    p2 = C.plan({'cleanup': {'old_dirs': [{'path': busy, 'install_root': os.path.join(busy, 'app')}]}}, tgt, None, tasks_xml=lambda n: None, env={},
+                procs=[(4321, os.path.join(busy, 'python', 'python.exe'), 'x')])
+    ck('B3 有行程正在用舊目錄 → 只報不刪', not p2['delete'] and '4321' in p2['report'][0]['why'], p2)
+    r = C.run({'chain_rc': 0, 'seven_ok': True}, cfg, tgt, None, port, log=lambda m: None)
+    ck('B4 run:沒有可刪的 → status=nothing,兩個目錄都還在', r['status'] == 'nothing' and os.path.isdir(old) and os.path.isdir(unk), r)
+
+
+def scen_k(port):
+    print('\n── K 備份四項不過 → 停手不刪 ──')
+    base = os.path.join(BASE, 'k')
+    tgt = mk_target(base)
+    old = mk_old(base)
+    saved = os.environ['ATLAS_BK_ACER']
+    bad = os.path.join(BASE, 'k_acer_is_a_file')
+    open(bad, 'w').write('x')
+    C.bk.SITE_ACER = os.path.join(bad, 'sub')                        # 第三地放不進去
+    try:
+        r = C.run({'chain_rc': 0, 'seven_ok': True}, {'cleanup': {'old_dirs': [{'path': old, 'install_root': os.path.join(old, 'app')}]}},
+                  tgt, None, port, log=lambda m: None, ts='T_K')
+    finally:
+        C.bk.SITE_ACER = saved
+    ck('K1 一地放不進去 → status=backup_failed、舊目錄仍在', r['status'] == 'backup_failed' and os.path.isdir(old), r)
+
+
+def scen_r(mod, port):
+    print('\n── R 複查偽造一項不符 → 清除失敗並還原 ──')
+    base = os.path.join(BASE, 'r')
+    tgt = mk_target(base)
+    old = mk_old(base)
+    subprocess.run(['schtasks', '/Create', '/TN', TASK, '/TR', '"%s" x' % os.path.join(old, 'python', 'python.exe'), '/SC', 'ONCE', '/ST', '23:59', '/F'], capture_output=True)
+    mod.write_env('使用者層', ENVN, os.path.join(old, 'python'), 1)
+    fp0 = mod.fingerprint(old)
+    os.environ['ATLAS_CLEAN_SIM_RECHECK'] = old
+    lines = []
+    try:
+        r = mod.run({'chain_rc': 0, 'seven_ok': True}, {'cleanup': {'old_dirs': [{'path': old, 'install_root': os.path.join(old, 'app')}],
+                                                                    'old_tasks': [TASK], 'old_env_names': [ENVN]}},
+                    tgt, None, port, log=lines.append, ts='T_R')
+    finally:
+        os.environ.pop('ATLAS_CLEAN_SIM_RECHECK', None)
+    ok1 = r['status'] == 'failed_restored' and ('清除失敗:%s 仍在' % old) in r['reason']
+    ck('R1 報「清除失敗:<哪一項>」(status=failed_restored)', ok1, (r['status'], r['reason'], '\n'.join(lines)[-600:]))
+    ok2 = mod.fingerprint(old) == fp0 and mod.task_xml(TASK) is not None and ('使用者層', ENVN) in mod.read_env()
+    ck('R2 從備份包還原:舊目錄逐檔雜湊與刪前相同、排程回來、環境變數回來', ok2, (mod.fingerprint(old) == fp0, mod.task_xml(TASK) is not None))
+    cleanup_real()
+    return [ok1, ok2]
+
+
+def main():
+    srv, port = health_server()
+    try:
+        cleanup_real()
+        if '--redproof' in sys.argv:
+            import importlib
+            red = []
+            m1 = importlib.reload(C)
+            m1.WL_BACKUP_DIRS = ()
+            m1.whitelist = lambda target, here: []                    # ① 白名單清空
+            r1 = scen_w(m1)
+            red.append(('① 白名單清空 → W4 翻紅', not r1[3]))
+            m2 = importlib.reload(C)
+            m2.gate_check = lambda gate, port: (True, [])            # ② 拿掉閘
+            r2 = scen_g(m2, port)
+            red.append(('② 拿掉閘 → G 全翻紅', not any(r2)))
+            m3 = importlib.reload(C)
+            m3.restore = lambda zp, items, log: (True, [])           # ③ 拿掉還原(假裝還原成功)
+            r3 = scen_r(m3, port)
+            red.append(('③ 拿掉還原 → R2 翻紅', not r3[1]))
+            print()
+            for n, ok in red:
+                print('  紅向 %s:%s' % (n, '紅(正確)' if ok else '綠(不合:測試沒咬到)'))
+            return 0 if all(ok for _, ok in red) else 1
+        scen_w(C)
+        scen_g(C, port)
+        scen_h(port)
+        scen_b(port)
+        scen_k(port)
+        scen_r(C, port)
+    finally:
+        cleanup_real()
+        srv.shutdown()
+        shutil.rmtree(BASE, ignore_errors=True)
+    n = sum(1 for _, ok in RES if ok)
+    print('\n%d/%d' % (n, len(RES)))
+    return 0 if n == len(RES) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

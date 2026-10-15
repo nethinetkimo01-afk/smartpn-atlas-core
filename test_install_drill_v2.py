@@ -13,11 +13,15 @@
   S  第二套安裝:另一個目錄 + 一條指向它的排程 + 一支聽同一個埠的假服務(它是正在服務的那一套)→
      必須停在第 2 步、兩套路徑都印出;現場程式碼 / DB / 假服務都沒被動
   P  現場沒有規格檔:包內不帶規格檔、環境沒有 ATLAS_IE_SPEC_XLSX → 必須停在安裝鏈的規格來源那一步並指名缺什麼,自動還原
+  S2 清除舊安裝(第九項):第二套安裝(含自帶 python)+ 指向它的舊排程 + 舊安裝包資料夾 + 舊環境變數 + 三地舊備份,資料夾帶確認檔 →
+     安裝成功後舊的全不見、備份一個不少、白名單雜湊不變、新套仍在服務
   F  第 4 步失敗(驗七項期望值故意錯)→ 印「已還原」,三項(程式碼雜湊 / DB 指紋 / 服務存活)都回到進場前(不得出現「不明」)
 紅向(舊版放回去,在該劇本下必須翻紅;放回去仍綠 = 劇本沒咬到):
   RN 舊包(5ce1ffb,git 版主鏈)在 129 形態(有 .git、沒有 git)→ 必須失敗(不得成功)
   RS 把偵測換成「永遠用預設路徑」(= 寫死)的包變體 → 劇本 S 的「停在第 2 步」必須不成立
   RP 把規格來源那一步拿掉的包變體 → 劇本 P 的「停在規格來源」必須不成立
+分段(2026-10-15 中樞裁示二):ATLAS_DRILL_ONLY=前提|N|F|S|S2|P|RN|RS|RP 只跑該劇本(一支一行程);
+  依序背景跑、紅就停、收尾彙總表:python tools/run_drill_segments.py --pack <新包目錄> --tag <輪名>
 需 ATLAS_DRILL=1、ATLAS_DRILL_PACK=<新包目錄>;舊包預設取 DC 的 安裝包_20261014_5ce1ffb_現場文件同步。
 """
 import hashlib
@@ -43,7 +47,8 @@ NEW_PACK = os.environ.get('ATLAS_DRILL_PACK') or ''
 PORT = int(os.environ.get('ATLAS_DRILL_PORT') or '5799')
 BASE = tempfile.mkdtemp(prefix='drill_v2_')
 RES = []
-TASKS = ('atlas_pack_drill_backup', 'atlas_pack_drill_autostart', 'atlas_pack_drill_second_install')
+TASKS = ('atlas_pack_drill_backup', 'atlas_pack_drill_autostart', 'atlas_pack_drill_second_install', 'atlas_pack_drill_old_server')
+OLD_ENV = 'ATLAS_DRILL_OLDVAR'            # 劇本 S2 的舊環境變數(使用者層;reset 會清)
 
 
 def ck(n, ok, d=''):
@@ -106,6 +111,12 @@ def kill_site_watchdogs():
 def del_tasks():
     for t in TASKS:
         subprocess.run(['schtasks', '/delete', '/tn', t, '/f'], capture_output=True)
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment', 0, winreg.KEY_SET_VALUE) as k:
+            winreg.DeleteValue(k, OLD_ENV)
+    except OSError:
+        pass
 
 
 def wait_alive(port=PORT, budget=90):
@@ -150,12 +161,13 @@ def start_site(site, env):
     return wait_alive()
 
 
-def make_folder(pack, name):
-    """組一鍵安裝資料夾(用 tools/oneclick/make_folder.py;包放成 安裝包_drill)。"""
+def make_folder(pack, name, confirm_root=None):
+    """組一鍵安裝資料夾(用 tools/oneclick/make_folder.py;包放成 安裝包_drill;confirm_root → 一併放 安裝目標確認.json)。"""
     stage = os.path.join(BASE, name + '_src', '安裝包_drill')
     shutil.copytree(pack, stage)
     out = os.path.join(BASE, name)
-    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'oneclick', 'make_folder.py'), '--pack', stage, '--out', out],
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'oneclick', 'make_folder.py'), '--pack', stage, '--out', out]
+                       + (['--confirm-root', confirm_root] if confirm_root else []),
                        capture_output=True, encoding='utf-8', errors='replace')
     assert r.returncode == 0, r.stdout + r.stderr
     return out
@@ -253,153 +265,256 @@ def reset():
     del_tasks()
 
 
-def main():
-    if os.environ.get('ATLAS_DRILL') != '1' or not NEW_PACK or not os.path.isdir(NEW_PACK):
-        print('[X] 需 ATLAS_DRILL=1 與 ATLAS_DRILL_PACK=<新包目錄>')
-        return 2
-    print('演練目錄:%s' % BASE)
-    print('新包:%s\n舊包:%s' % (NEW_PACK, OLD_PACK))
-    assert not alive(), '演練埠 %d 已有人在聽,環境不獨佔就別開始' % PORT
+def no_spec(dst, man):
+    os.remove(os.path.join(dst, 'spec', 'IE_spec_Jim.xlsx'))
+    man['files'].pop('spec/IE_spec_Jim.xlsx', None)
+
+
+def scenario_s(pack, tag):
+    site, cfg = make_site('%s_site' % tag)
+    env = site_env(cfg)
+    sec, proc = fake_second(os.path.join(BASE, tag + '_sec'))
+    up = wait_alive(budget=20)
+    dep, s0 = code_state(site, NEW_PACK)
+    db0 = fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db'))
+    rc, out, dt = click(make_folder(pack, '%s_folder' % tag), env)
+    open(os.path.join(BASE, '%s_out.txt' % tag), 'w', encoding='utf-8').write(out)
+    dep, s1 = code_state(site, NEW_PACK)
+    stopped2 = '停在第 2 步' in out and site in out and sec in out
+    untouched = dep.snapshot_diff(s0, s1) == [] and fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db')) == db0 and proc.poll() is None
+    try:
+        proc.kill()
+    except Exception:                                        # noqa: BLE001
+        pass
+    reset()
+    return up, stopped2, untouched, out
+
+
+def scenario_p(pack, tag):
+    site, cfg = make_site('%s_site' % tag)
+    env = site_env(cfg)
+    start_site(site, env)
+    dep, s0 = code_state(site, NEW_PACK)
+    db0, a0 = fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db')), alive()
+    rc, out, dt = click(make_folder(pack, '%s_folder' % tag), env)
+    open(os.path.join(BASE, '%s_out.txt' % tag), 'w', encoding='utf-8').write(out)
+    dep, s1 = code_state(site, NEW_PACK)
+    stop_spec = '停在第 3 步' in out and '5b. 規格來源' in out and 'spec/IE_spec_Jim.xlsx' in out
+    restored = '已還原到按下去之前' in out and dep.snapshot_diff(s0, s1) == [] and fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db'))[:3] == db0[:3] and alive() == a0
+    reset()
+    return stop_spec, restored, out
+
+
+def seg_pre():
+    print('\n── 前提 ──')
     ck('前提 P1 無 git:去掉 git 的 PATH 上找不到 git', shutil.which('git', path=nogit_path()) is None, shutil.which('git', path=nogit_path()))
     ck('前提 P2 新包帶規格檔 spec/IE_spec_Jim.xlsx 且 MANIFEST 有記', os.path.isfile(os.path.join(NEW_PACK, 'spec', 'IE_spec_Jim.xlsx'))
        and 'spec/IE_spec_Jim.xlsx' in json.load(open(os.path.join(NEW_PACK, 'MANIFEST.json'), encoding='utf-8'))['files'])
     ck('前提 P3 舊包與舊樹存在(鏡像 129 現場的舊碼)', os.path.isdir(OLD_TREE), OLD_TREE)
+
+
+def seg_n():
+    print('\n── 劇本 N:正常(無 git 機器;資料夾帶中樞確認檔 = 現場正在服務的那一套,同 129 形態)──')
+    site, cfg = make_site('N_site')
+    env = site_env(cfg)
+    ck('N0 前提:現場沒有 .git、舊服務在演練埠起得來', not os.path.exists(os.path.join(site, '.git')) and start_site(site, env))
+    fold = make_folder(NEW_PACK, 'N_folder', confirm_root=site)
+    ck('N0b 前提:一鍵安裝資料夾帶 安裝目標確認.json 且列在雜湊清單', os.path.isfile(os.path.join(fold, '安裝目標確認.json'))
+       and '安裝目標確認.json' in open(os.path.join(fold, '雜湊清單.txt'), encoding='utf-8-sig').read())
+    rc, out, dt = click(fold, env)
+    open(os.path.join(BASE, 'N_out.txt'), 'w', encoding='utf-8').write(out)
+    ck('N1 一鍵安裝 exit 0、印「安裝成功」(%.0f 秒)' % dt, rc == 0 and '安裝成功' in out, (rc, out[-800:]))
+    ck('N1b 第 2 步採用了中樞確認檔(印「中樞確認檔」與「中樞確認檔指定」)', '中樞確認檔:' in out and '中樞確認檔指定' in out, re.findall(r'.*確認檔.*', out)[:3])
+    ck('N2 全程沒有 git:輸出無 FileNotFoundError / git 呼叫字樣', 'FileNotFoundError' not in out and 'git rev-parse' not in out and 'git status' not in out, re.findall(r'.*FileNotFound.*', out)[:2])
+    dep, snap = code_state(site, NEW_PACK)
+    man = json.load(open(os.path.join(NEW_PACK, 'MANIFEST.json'), encoding='utf-8'))
+    bad = [p for p in dep.tree_paths(man) if not dep.installed_ok(os.path.join(site, *p.split('/')), man['files']['tree/' + p])]
+    ck('N3 現場程式樹逐檔 == 本包 MANIFEST(%d 檔)' % len(dep.tree_paths(man)), not bad, bad[:3])
+    ck('N4 規格檔就位(<根>\\spec\\IE_spec_Jim.xlsx == 包內)且主鏈 5b-3/5b-4 兩次驗證都過',
+       os.path.isfile(os.path.join(site, 'spec', 'IE_spec_Jim.xlsx')) and sha(os.path.join(site, 'spec', 'IE_spec_Jim.xlsx')) == man['files']['spec/IE_spec_Jim.xlsx']
+       and '[OK] 5b-3' in out and '[OK] 5b-4' in out, re.findall(r'.*5b-[34].*', out)[:2])
+    ck('N5 開機自啟已註冊並 /query 逐欄驗過(演練 seam)、本機自啟點清單有印', '[OK] B-2' in out and 'A. 本機自啟點清單' in out, re.findall(r'.*B-[12].*', out)[:3])
+    ck('N6 七項內容指標(換庫後、服務起來後)逐項相同、服務 200', '七項仍逐項相同' in out and alive(), re.findall(r'.*七項.*', out)[-2:])
+    # 換一個啟動器:停掉 → 用 start.bat 起(不帶規格變數)→ 編輯頁仍讀得到規格
+    reset()
+    env2 = {k: v for k, v in env.items() if k != 'ATLAS_IE_SPEC_XLSX'}
+    ok_up = start_site(site, env2)
+    okr, det = api_reads_spec(site) if ok_up else (False, '起不來')
+    ck('N7 換用 start.bat 起服務(不帶 ATLAS_IE_SPEC_XLSX)→ 編輯頁讀得到規格(不是「規格來源讀不到」)', ok_up and okr, det)
+
+
+def seg_f():
+    print('\n── 劇本 F:第 4 步失敗必須還原(不得出現「不明」)──')
+    site, cfg = make_site('F_site')
+    env = site_env(cfg, {'ONECLICK_SIM_FAIL': 'swap'})
+    start_site(site, env)
+    dep, snap0 = code_state(site, NEW_PACK)
+    db0, alive0 = fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db')), alive()
+    rc, out, dt = click(make_folder(NEW_PACK, 'F_folder'), env)
+    open(os.path.join(BASE, 'F_out.txt'), 'w', encoding='utf-8').write(out)
+    dep, snap1 = code_state(site, NEW_PACK)
+    ck('F1 停在第 4 步、印「已還原到按下去之前」、沒有「不明」', '停在第 4 步' in out and '已還原到按下去之前' in out and '不明' not in out, out[-600:])
+    ck('F2 三項真的回到進場前:程式碼逐檔雜湊、DB 指紋、服務存活', dep.snapshot_diff(snap0, snap1) == []
+       and fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db'))[:3] == db0[:3] and alive() == alive0,
+       (len(dep.snapshot_diff(snap0, snap1)), fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db')), db0, alive(), alive0))
+
+
+def seg_s():
+    print('\n── 劇本 S:機器上有第二套安裝(正在服務的是它)──')
+    up, stopped2, untouched, out = scenario_s(NEW_PACK, 'S')
+    ck('S0 前提:假第二套在演練埠服務中(命令列帶絕對路徑)、指向它的排程已建', up)
+    ck('S1 停在第 2 步、兩套路徑都印出(偵測結果與包內預設不一致 / 多套)', stopped2, out[-700:])
+    ck('S2 什麼都沒動:現場程式碼逐檔雜湊、DB 指紋不變,第二套的服務仍在跑', untouched)
+
+
+def seg_p():
+    print('\n── 劇本 P:現場沒有規格檔(包不帶、環境沒有 ATLAS_IE_SPEC_XLSX)──')
+    stop_spec, restored, out = scenario_p(pack_variant(NEW_PACK, 'pack_nospec', no_spec), 'P')
+    ck('P1 停在安裝鏈的規格來源那一步(第 3 步)並指名缺 spec/IE_spec_Jim.xlsx', stop_spec, re.findall(r'.*5b.*', out)[:3] or out[-500:])
+    ck('P2 自動還原:印「已還原」,程式碼 / DB / 服務回到進場前', restored, out[-500:])
+
+
+def tree_files(d):
+    out = {}
+    for dp, dn, fn in os.walk(d):
+        for f in fn:
+            out[os.path.relpath(os.path.join(dp, f), d)] = sha(os.path.join(dp, f))
+    return out
+
+
+def seg_s2():
+    print('\n── 劇本 S2:清除舊安裝(第九項;第二套安裝 + 舊排程 + 舊安裝包 + 舊環境變數 + 備份目錄)──')
+    import winreg
+    site, cfg = make_site('S2_site')
+    old = os.path.join(BASE, 'S2_old')                               # 鏡像 C:\SmartPN:app(舊安裝)+ python(自帶直譯器)
+    shutil.copytree(os.path.join(OLD_TREE, 'flask_backend'), os.path.join(old, 'app', 'flask_backend'),
+                    ignore=shutil.ignore_patterns('data', '__pycache__'))
+    os.makedirs(os.path.join(old, 'python'))
+    shutil.copyfile(sys.executable, os.path.join(old, 'python', 'python.exe'))
+    pk = os.path.join(BASE, 'S2_desktop', 'SmartPN_Install_129')
+    os.makedirs(os.path.join(pk, '安裝包_old'))
+    open(os.path.join(pk, '安裝包_old', 'MANIFEST.json'), 'w').write('{}')
+    subprocess.run(['schtasks', '/create', '/tn', 'atlas_pack_drill_old_server', '/tr',
+                    '"%s" "%s" run' % (os.path.join(old, 'python', 'python.exe'), os.path.join(old, 'app', 'flask_backend', 'boot.py')),
+                    '/sc', 'once', '/st', '23:59', '/f'], capture_output=True)
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment', 0, winreg.KEY_SET_VALUE) as k:
+        winreg.SetValueEx(k, OLD_ENV, 0, winreg.REG_SZ, os.path.join(old, 'app', 'spec', 'IE_spec_Jim.xlsx'))
+    c = json.load(open(cfg, encoding='utf-8'))
+    c['cleanup'] = {'old_dirs': [{'path': old, 'install_root': os.path.join(old, 'app')}],
+                    'old_tasks': ['atlas_pack_drill_old_server', 'atlas_pack_drill_no_such_task'],
+                    'old_pack_dirs': [pk], 'old_env_names': [OLD_ENV]}
+    json.dump(c, open(cfg, 'w', encoding='utf-8'), ensure_ascii=False)
+    env = site_env(cfg)
+    bkd = [env['ATLAS_BK_LOCAL'], env['ATLAS_BK_HUB'], env['ATLAS_BK_ACER']]
+    for i, d in enumerate(bkd):                                       # 備份目錄先放舊備份(要一個不少)
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, 'atlas_129_20261001_000000_old%d.zip' % i), 'wb').write(os.urandom(2048))
+    up = start_site(site, env)
+    task_ok = subprocess.run(['schtasks', '/query', '/tn', 'atlas_pack_drill_old_server'], capture_output=True).returncode == 0
+    ck('S2-0 前提:新套在服務、舊安裝(含自帶 python)/ 舊排程 / 舊安裝包 / 舊環境變數 / 三地舊備份都建出來',
+       up and os.path.isfile(os.path.join(old, 'app', 'flask_backend', 'serve.py')) and task_ok and os.path.isdir(pk) and all(os.listdir(d) for d in bkd))
+    bk0 = {d: tree_files(d) for d in bkd}
+    fold = make_folder(NEW_PACK, 'S2_folder', confirm_root=site)
+    rc, out, dt = click(fold, env)
+    open(os.path.join(BASE, 'S2_out.txt'), 'w', encoding='utf-8').write(out)
+    ck('S2-1 一鍵安裝 exit 0、印「安裝成功」與「舊安裝已清除」(%.0f 秒)' % dt, rc == 0 and '安裝成功' in out and '舊安裝已清除' in out,
+       (rc, re.findall(r'.*第 5b 步結果.*', out), out[-600:]))
+    ck('S2-2 第 5b 步:備份四項都過、印出將要刪除的清單(4 項)、逐項刪、逐項複查',
+       all(re.search(r'備份驗證%s .*:\[OK\]' % n, out) for n in '①②③④') and '將要刪除的清單(4 項)' in out
+       and out.count('已不存在:[OK]') == 4, re.findall(r'.*(?:備份驗證|將要刪除|已不存在).*', out)[:10])
     try:
-        # ════ N 正常 ════
-        print('\n── 劇本 N:正常(無 git 機器)──')
-        site, cfg = make_site('N_site')
-        env = site_env(cfg)
-        ck('N0 前提:現場沒有 .git、舊服務在演練埠起得來', not os.path.exists(os.path.join(site, '.git')) and start_site(site, env))
-        fold = make_folder(NEW_PACK, 'N_folder')
-        rc, out, dt = click(fold, env)
-        open(os.path.join(BASE, 'N_out.txt'), 'w', encoding='utf-8').write(out)
-        ck('N1 一鍵安裝 exit 0、印「安裝成功」(%.0f 秒)' % dt, rc == 0 and '安裝成功' in out, (rc, out[-800:]))
-        ck('N2 全程沒有 git:輸出無 FileNotFoundError / git 呼叫字樣', 'FileNotFoundError' not in out and 'git rev-parse' not in out and 'git status' not in out, re.findall(r'.*FileNotFound.*', out)[:2])
-        dep, snap = code_state(site, NEW_PACK)
-        man = json.load(open(os.path.join(NEW_PACK, 'MANIFEST.json'), encoding='utf-8'))
-        bad = [p for p in dep.tree_paths(man) if not dep.installed_ok(os.path.join(site, *p.split('/')), man['files']['tree/' + p])]
-        ck('N3 現場程式樹逐檔 == 本包 MANIFEST(%d 檔)' % len(dep.tree_paths(man)), not bad, bad[:3])
-        ck('N4 規格檔就位(<根>\\spec\\IE_spec_Jim.xlsx == 包內)且主鏈 5b-3/5b-4 兩次驗證都過',
-           os.path.isfile(os.path.join(site, 'spec', 'IE_spec_Jim.xlsx')) and sha(os.path.join(site, 'spec', 'IE_spec_Jim.xlsx')) == man['files']['spec/IE_spec_Jim.xlsx']
-           and '[OK] 5b-3' in out and '[OK] 5b-4' in out, re.findall(r'.*5b-[34].*', out)[:2])
-        ck('N5 開機自啟已註冊並 /query 逐欄驗過(演練 seam)、本機自啟點清單有印', '[OK] B-2' in out and 'A. 本機自啟點清單' in out, re.findall(r'.*B-[12].*', out)[:3])
-        ck('N6 七項內容指標(換庫後、服務起來後)逐項相同、服務 200', '七項仍逐項相同' in out and alive(), re.findall(r'.*七項.*', out)[-2:])
-        # 換一個啟動器:停掉 → 用 start.bat 起(不帶規格變數)→ 編輯頁仍讀得到規格
-        reset()
-        env2 = {k: v for k, v in env.items() if k != 'ATLAS_IE_SPEC_XLSX'}
-        ok_up = start_site(site, env2)
-        okr, det = api_reads_spec(site) if ok_up else (False, '起不來')
-        ck('N7 換用 start.bat 起服務(不帶 ATLAS_IE_SPEC_XLSX)→ 編輯頁讀得到規格(不是「規格來源讀不到」)', ok_up and okr, det)
-        reset()
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment') as k:
+            winreg.QueryValueEx(k, OLD_ENV)
+            env_gone = False
+    except OSError:
+        env_gone = True
+    task_gone = subprocess.run(['schtasks', '/query', '/tn', 'atlas_pack_drill_old_server'], capture_output=True).returncode != 0
+    ck('S2-3 舊的全不見:舊目錄(含自帶 python)、舊安裝包資料夾、舊排程、舊環境變數', not os.path.exists(old) and not os.path.exists(pk) and task_gone and env_gone,
+       (os.path.exists(old), os.path.exists(pk), task_gone, env_gone))
+    lost = [os.path.join(d, f) for d in bkd for f, h in bk0[d].items() if tree_files(d).get(f) != h]
+    zips = [d for d in bkd if any(f.startswith('舊安裝清除前備份_') and f.endswith('.zip') for f in os.listdir(d))]
+    ck('S2-4 備份一個不少:三地原有每個備份檔仍在且 sha256 不變,三地各多一份清除前備份', not lost and len(zips) == 3, (lost[:3], zips))
+    wl = re.findall(r'.*白名單 .*仍在且雜湊不變:.*', out)
+    ck('S2-5 白名單雜湊不變:第 5 步每一條白名單都是 [OK](且至少驗了備份目錄、本次安裝目標、一鍵安裝資料夾)',
+       wl and all('[OK]' in x for x in wl) and any('本次安裝目標' in x for x in wl) and any('一鍵安裝資料夾' in x for x in wl)
+       and sum('備份目錄' in x for x in wl) >= 3, wl[:8])
+    ck('S2-6 清完之後新套仍在服務', alive())
 
-        # ════ F 第 4 步失敗 → 已還原、三項回到進場前 ════
-        print('\n── 劇本 F:第 4 步失敗必須還原(不得出現「不明」)──')
-        site, cfg = make_site('F_site')
-        env = site_env(cfg, {'ONECLICK_SIM_FAIL': 'swap'})
-        start_site(site, env)
-        dep, snap0 = code_state(site, NEW_PACK)
-        db0, alive0 = fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db')), alive()
-        rc, out, dt = click(make_folder(NEW_PACK, 'F_folder'), env)
-        open(os.path.join(BASE, 'F_out.txt'), 'w', encoding='utf-8').write(out)
-        dep, snap1 = code_state(site, NEW_PACK)
-        ck('F1 停在第 4 步、印「已還原到按下去之前」、沒有「不明」', '停在第 4 步' in out and '已還原到按下去之前' in out and '不明' not in out, out[-600:])
-        ck('F2 三項真的回到進場前:程式碼逐檔雜湊、DB 指紋、服務存活', dep.snapshot_diff(snap0, snap1) == []
-           and fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db'))[:3] == db0[:3] and alive() == alive0,
-           (len(dep.snapshot_diff(snap0, snap1)), fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db')), db0, alive(), alive0))
-        reset()
 
-        # ════ S 第二套安裝 ════
-        def scenario_s(pack, tag):
-            site, cfg = make_site('%s_site' % tag)
-            env = site_env(cfg)
-            sec, proc = fake_second(os.path.join(BASE, tag + '_sec'))
-            up = wait_alive(budget=20)
-            dep, s0 = code_state(site, NEW_PACK)
-            db0 = fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db'))
-            rc, out, dt = click(make_folder(pack, '%s_folder' % tag), env)
-            open(os.path.join(BASE, '%s_out.txt' % tag), 'w', encoding='utf-8').write(out)
-            dep, s1 = code_state(site, NEW_PACK)
-            stopped2 = '停在第 2 步' in out and site in out and sec in out
-            untouched = dep.snapshot_diff(s0, s1) == [] and fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db')) == db0 and proc.poll() is None
-            try:
-                proc.kill()
-            except Exception:                                        # noqa: BLE001
-                pass
-            reset()
-            return up, stopped2, untouched, out
+def seg_rn():
+    print('\n── 紅向 RN:舊包(git 版主鏈)在 129 形態(有 .git、沒有 git)──')
+    site, cfg = make_site('RN_site', with_git_dir=True)
+    env = site_env(cfg)
+    start_site(site, env)
+    r = subprocess.run([sys.executable, os.path.join(OLD_PACK, '_pack_main.py'), '--root', site, '--port', str(PORT),
+                        '--log', os.path.join(BASE, 'RN_chain.log')], cwd=OLD_PACK, env=env, capture_output=True, encoding='utf-8', errors='replace', timeout=900)
+    ck('RN 舊主鏈在無 git 機器上必須失敗(exit ≠ 0,且是找不到 git 那一類)', r.returncode != 0 and ('FileNotFoundError' in (r.stdout + r.stderr) or 'git' in (r.stdout + r.stderr)),
+       (r.returncode, (r.stdout + r.stderr)[-400:]))
 
-        print('\n── 劇本 S:機器上有第二套安裝(正在服務的是它)──')
-        up, stopped2, untouched, out = scenario_s(NEW_PACK, 'S')
-        ck('S0 前提:假第二套在演練埠服務中(命令列帶絕對路徑)、指向它的排程已建', up)
-        ck('S1 停在第 2 步、兩套路徑都印出(偵測結果與包內預設不一致 / 多套)', stopped2, out[-700:])
-        ck('S2 什麼都沒動:現場程式碼逐檔雜湊、DB 指紋不變,第二套的服務仍在跑', untouched)
 
-        # ════ P 現場沒有規格檔 ════
-        def no_spec(dst, man):
-            os.remove(os.path.join(dst, 'spec', 'IE_spec_Jim.xlsx'))
-            man['files'].pop('spec/IE_spec_Jim.xlsx', None)
+def seg_rs():
+    print('\n── 紅向 RS:偵測換成「永遠用預設路徑」(寫死)──')
 
-        def scenario_p(pack, tag):
-            site, cfg = make_site('%s_site' % tag)
-            env = site_env(cfg)
-            start_site(site, env)
-            dep, s0 = code_state(site, NEW_PACK)
-            db0, a0 = fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db')), alive()
-            rc, out, dt = click(make_folder(pack, '%s_folder' % tag), env)
-            open(os.path.join(BASE, '%s_out.txt' % tag), 'w', encoding='utf-8').write(out)
-            dep, s1 = code_state(site, NEW_PACK)
-            stop_spec = '停在第 3 步' in out and '5b. 規格來源' in out and 'spec/IE_spec_Jim.xlsx' in out
-            restored = '已還原到按下去之前' in out and dep.snapshot_diff(s0, s1) == [] and fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db'))[:3] == db0[:3] and alive() == a0
-            reset()
-            return stop_spec, restored, out
+    def hardcode(dst, man):
+        p = os.path.join(dst, '_site_detect.py')
+        open(p, 'a', encoding='utf-8').write(
+            '\n\ndef decide(port, cfg=None, explicit_root=None, confirm_paths=(), tasks=None, lst=None):\n'
+            '    cfg = cfg or load_config()\n'
+            '    return {"ok": True, "root": os.path.normpath(cfg["default_root"]), "lines": ["(寫死)"], "candidates": [], "serving": None,\n'
+            '            "listeners": [], "default": cfg["default_root"], "confirm": None, "tasks": []}\n')
+        man['files']['_site_detect.py'] = sha(p)
+    up, stopped2, untouched, out = scenario_s(pack_variant(NEW_PACK, 'pack_hardcode', hardcode), 'RS')
+    ck('RS 寫死版在劇本 S 下「停在第 2 步、兩套都印出」必須不成立(= 劇本咬得到)', up and not stopped2, out[-300:])
 
-        print('\n── 劇本 P:現場沒有規格檔(包不帶、環境沒有 ATLAS_IE_SPEC_XLSX)──')
-        pk_nospec = pack_variant(NEW_PACK, 'pack_nospec', no_spec)
-        stop_spec, restored, out = scenario_p(pk_nospec, 'P')
-        ck('P1 停在安裝鏈的規格來源那一步(第 3 步)並指名缺 spec/IE_spec_Jim.xlsx', stop_spec, re.findall(r'.*5b.*', out)[:3] or out[-500:])
-        ck('P2 自動還原:印「已還原」,程式碼 / DB / 服務回到進場前', restored, out[-500:])
 
-        # ════ 紅向 ════
-        print('\n── 紅向 RN:舊包(git 版主鏈)在 129 形態(有 .git、沒有 git)──')
-        site, cfg = make_site('RN_site', with_git_dir=True)
-        env = site_env(cfg)
-        start_site(site, env)
-        r = subprocess.run([sys.executable, os.path.join(OLD_PACK, '_pack_main.py'), '--root', site, '--port', str(PORT),
-                            '--log', os.path.join(BASE, 'RN_chain.log')], cwd=OLD_PACK, env=env, capture_output=True, encoding='utf-8', errors='replace', timeout=900)
-        ck('RN 舊主鏈在無 git 機器上必須失敗(exit ≠ 0,且是找不到 git 那一類)', r.returncode != 0 and ('FileNotFoundError' in (r.stdout + r.stderr) or 'git' in (r.stdout + r.stderr)),
-           (r.returncode, (r.stdout + r.stderr)[-400:]))
-        reset()
+def seg_rp():
+    print('\n── 紅向 RP:規格來源那一步拿掉 ──')
 
-        print('\n── 紅向 RS:偵測換成「永遠用預設路徑」(寫死)──')
+    def drop_spec_step(dst, man):
+        no_spec(dst, man)
+        p = os.path.join(dst, '_deploy_129.py')
+        s = open(p, encoding='utf-8').read()
+        s2 = s.replace('self.stop_before_swap, self.bridge, self.install_spec, self.first_update,', 'self.stop_before_swap, self.bridge, self.first_update,')
+        assert s2 != s
+        open(p, 'w', encoding='utf-8').write(s2)
+        man['files']['_deploy_129.py'] = sha(p)
+    stop_spec, restored, out = scenario_p(pack_variant(NEW_PACK, 'pack_nospecstep', drop_spec_step), 'RP')
+    ck('RP 拿掉規格來源那一步的包在劇本 P 下「停在規格來源」必須不成立(= 劇本咬得到)', not stop_spec, out[-300:])
 
-        def hardcode(dst, man):
-            p = os.path.join(dst, '_site_detect.py')
-            open(p, 'a', encoding='utf-8').write(
-                '\n\ndef decide(port, cfg=None, explicit_root=None, confirm_paths=(), tasks=None, lst=None):\n'
-                '    cfg = cfg or load_config()\n'
-                '    return {"ok": True, "root": os.path.normpath(cfg["default_root"]), "lines": ["(寫死)"], "candidates": [], "serving": None,\n'
-                '            "listeners": [], "default": cfg["default_root"], "confirm": None, "tasks": []}\n')
-            man['files']['_site_detect.py'] = sha(p)
-        up, stopped2, untouched, out = scenario_s(pack_variant(NEW_PACK, 'pack_hardcode', hardcode), 'RS')
-        ck('RS 寫死版在劇本 S 下「停在第 2 步、兩套都印出」必須不成立(= 劇本咬得到)', up and not stopped2, out[-300:])
 
-        print('\n── 紅向 RP:規格來源那一步拿掉 ──')
+# 分段跑(2026-10-15 中樞裁示二):每個劇本一支獨立行程,ATLAS_DRILL_ONLY=<劇本>;由 tools/run_drill_segments.py 依序背景啟動
+SEGMENTS = [('前提', seg_pre), ('N', seg_n), ('F', seg_f), ('S', seg_s), ('S2', seg_s2), ('P', seg_p), ('RN', seg_rn), ('RS', seg_rs), ('RP', seg_rp)]
 
-        def drop_spec_step(dst, man):
-            no_spec(dst, man)
-            p = os.path.join(dst, '_deploy_129.py')
-            s = open(p, encoding='utf-8').read()
-            s2 = s.replace('self.stop_before_swap, self.bridge, self.install_spec, self.first_update,', 'self.stop_before_swap, self.bridge, self.first_update,')
-            assert s2 != s
-            open(p, 'w', encoding='utf-8').write(s2)
-            man['files']['_deploy_129.py'] = sha(p)
-        stop_spec, restored, out = scenario_p(pack_variant(NEW_PACK, 'pack_nospecstep', drop_spec_step), 'RP')
-        ck('RP 拿掉規格來源那一步的包在劇本 P 下「停在規格來源」必須不成立(= 劇本咬得到)', not stop_spec, out[-300:])
+
+def main():
+    if os.environ.get('ATLAS_DRILL') != '1' or not NEW_PACK or not os.path.isdir(NEW_PACK):
+        print('[X] 需 ATLAS_DRILL=1 與 ATLAS_DRILL_PACK=<新包目錄>')
+        return 2
+    only = os.environ.get('ATLAS_DRILL_ONLY') or ''
+    names = [n for n, _ in SEGMENTS]
+    if only and only not in names:
+        print('[X] ATLAS_DRILL_ONLY=%s 不是劇本名(可用:%s)' % (only, '、'.join(names)))
+        return 2
+    print('演練目錄:%s' % BASE)
+    print('新包:%s\n舊包:%s\n劇本:%s' % (NEW_PACK, OLD_PACK, only or '全部'))
+    reset()
+    assert not alive(), '演練埠 %d 已有人在聽,環境不獨佔就別開始' % PORT
+    if only != '前提' and shutil.which('git', path=nogit_path()) is not None:   # 每個劇本都先守住「無 git」前提(不計入本劇本項數)
+        print('[X] 前提不成立:去掉 git 的 PATH 上仍找得到 git → 本劇本不跑')
+        return 2
+    try:
+        for n, fn in SEGMENTS:
+            if not only or n == only:
+                fn()
+                reset()
     finally:
         reset()
     n_ok = sum(1 for _, ok in RES if ok)
+    if not RES:
+        print('[X] 本劇本一項都沒驗到')
+        return 1
     print('\n' + '=' * 60)
-    print('安裝演練 v2:共 %d 項,通過 %d,不合 %d;drill_exit=%d' % (len(RES), n_ok, len(RES) - n_ok, 0 if n_ok == len(RES) else 1))
+    print('安裝演練 v2【%s】:共 %d 項,通過 %d,不合 %d;drill_exit=%d' % (only or '全部', len(RES), n_ok, len(RES) - n_ok, 0 if n_ok == len(RES) else 1))
     print('演練目錄(含各劇本完整輸出 *_out.txt):%s' % BASE)
     return 0 if n_ok == len(RES) else 1
 

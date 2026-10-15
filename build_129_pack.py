@@ -57,6 +57,8 @@ PACK_FILES = ('deploy_129.bat', '_pack_main.py', '_deploy_129.py',          # _c
               '_backup_129.py', '_smoke_129.py', '_rollback_129.py', 'atlas_129_rollback.bat',
               # ★2026-10-15 工單第一項:安裝目標「偵測 + 確認」;路徑設定檔(程式不寫死安裝路徑)。
               '_site_detect.py', 'install_target.json',
+              # ★2026-10-15 第九項(Jim 13:21 裁定):安裝全綠後清除舊安裝(先存三地 + 四項驗證才刪,複查不符就還原)。
+              '_cleanup_old.py',
               # ★演練輸出隨包出貨（129_CUTOVER_PLAN 第三部「演練紀錄附在包裡」＋第六部第 1／2 項）。
               #   ★副檔名是 `.md` 不是 `.log`：`.gitignore:38` 的 `*.log` 是給**跑出來的執行記錄**用的，
               #   而這兩份是**要出貨的證物**——沒版控的話乾淨 clone 建包會在這裡直接失敗。

@@ -9,6 +9,9 @@
   3 安裝:跑安裝包原本的主鏈 _pack_main.py(它自己做備份、停服務、換碼、migrate、冒煙、完整性、失敗自動還原)
   4 換庫:停服務 → 備份現有庫 → 換上庫快照 → 驗七項內容指標 → 再跑一次主鏈(起服務、migrate)→ 再驗七項
   5 排程:印出主鏈註冊的每日備份/每晚更新排程的真 /query 結果
+  5b 清除舊安裝(工單 20261015 第九項;Jim 2026-10-15 13:21「新包安裝時,把所有舊的全部刪除,不要再留錯誤的東西」):
+     只在第 3、4 步全綠(主鏈兩次 exit 0、七項逐項相同)且健康頁當場 200 才做;包內 _cleanup_old.py:
+     整包壓縮存三地 + 四項驗證 → 印將要刪除的清單 → 刪 → 複查(刪的不在、白名單仍在且雜湊不變)→ 不符就從那一包還原並報「清除失敗:哪一項」
   6 印大字結果
 
 ★失敗還原:第 3 步失敗 = 主鏈自己還原;第 4 步失敗 = 本程式用主鏈同一個 restore(程式碼回錨點、DB 三指紋 == 進場前、服務存活狀態 == 進場前)
@@ -76,7 +79,7 @@ def sha256(p):
 def head(n, title):
     say('')
     say('=' * 70)
-    say('[第 %d/6 步] %s' % (n, title))
+    say('[第 %s/6 步] %s' % (n, title))
     say('=' * 70)
 
 
@@ -390,8 +393,19 @@ def step5_schedules(dep):
     for ln in out.splitlines():
         if re.search(r'smartpn|atlas', ln, re.I) and 'Microsoft' not in ln:
             n_other += 1
-    say('  (本機名稱含 smartpn/atlas 的排程共 %d 條;主鏈就地橋接原目錄,不搬家,所以沒有舊版開機自啟點要清;也沒有新增伺服器開機任務——開機自啟本機從未證明過)' % n_other)
+    say('  (本機名稱含 smartpn/atlas 的排程共 %d 條;指向舊安裝的排程由第 5b 步逐名清除。開機自啟「已註冊」不等於「開機會自己跑」,要在 129 重開機驗)' % n_other)
     return shown
+
+
+# ── 5b 清除舊安裝(第九項)────────────────────────────────────────────────────
+def step5b_cleanup(dep, pack, root, port, chain_rc):
+    head('5b', '清除舊安裝(Jim 2026-10-15 裁定:新包安裝時把舊的全部刪除;安裝全綠才做,備份三地驗過才刪)')
+    sys.path.insert(0, pack)
+    import _cleanup_old as cl
+    cfg = dep.site.load_config()
+    r = cl.run({'chain_rc': chain_rc, 'seven_ok': True}, cfg, root, HERE, port, log=say, ts=TS)
+    say('  第 5b 步結果:%s%s' % (r['status'], (' —— ' + r['reason']) if r['reason'] else ''))
+    return r
 
 
 # ── 6 大字結果 ────────────────────────────────────────────────────────────────
@@ -459,19 +473,37 @@ def main():
         step = 3
         rc3, out3 = step3_install(pack)
         step = 4
-        step4_swap(dep, pack, root, db, port, pre)
+        rc4 = step4_swap(dep, pack, root, db, port, pre)
         step = 5
         step5_schedules(dep)
+        step = 5
+        try:
+            cr = step5b_cleanup(dep, pack, root, port, rc3 if rc3 != 0 else rc4)
+        except Exception as e:                                       # 清除這一步自己的例外:安裝本身已成功,不回頭還原安裝
+            cr = {'status': 'error', 'reason': '清除舊安裝這一步例外 %r(刪除前就停:請看紀錄第 5b 步印到哪)' % (e,)}
+            say('  [X] ' + cr['reason'])
         step = 6
         head(6, '結果')
         warn = ''
         if rc3 == 3:
             warn = '(主鏈收尾項有未全過:排程或更新鍵驗證,不影響使用;請連同畫面一併拍給中樞)'
-        banner(['安裝成功。', '', '請重新開機,開機後用瀏覽器開', 'http://ME129:5000'], True)
-        say('小字:重開機後服務會不會自己起來,本機從未證明過(風險 A);打不開不算裝壞,請拍給中樞。' + warn)
+        st = cr.get('status')
+        if st in ('done', 'nothing'):
+            clean_line = '舊安裝已清除(備份在三地)。' if st == 'done' else '沒有要清的舊安裝。'
+            kept = [x for x in cr.get('report') or [] if not x.get('why', '').startswith('不存在')]
+            if kept:
+                clean_line += '另有 %d 項只報不刪(見紀錄第 5b 步),請拍給中樞。' % len(kept)
+            banner(['安裝成功。', clean_line, '', '請重新開機,開機後用瀏覽器開', 'http://ME129:5000'], True)
+        elif st == 'failed_restored':
+            banner(['安裝成功,但清除舊安裝失敗,舊的已從備份還原。', cr['reason'][:110], '請把這個畫面拍給中樞(新系統可以用)。'], False)
+        elif st == 'refused':
+            banner(['安裝完成,但沒有全綠,所以舊安裝一個都沒刪。', cr['reason'][:110], '請把這個畫面拍給中樞。'], False)
+        else:
+            banner(['安裝成功,但清除舊安裝沒有完成:', (cr.get('reason') or st or '')[:110], '請不要再按,立刻拍給中樞。'], False)
+        say('小字:重開機後服務會不會自己起來,本機從未證明過(風險 A,現場驗);打不開不算裝壞,請拍給中樞。' + warn)
         say('紀錄檔在:%s' % HERE)
         pause()
-        return 0
+        return 0 if st in ('done', 'nothing') else {'failed_restored': 31, 'refused': 32}.get(st, 33)
     except Stop as s:
         n = s.n
         restored = s.restored

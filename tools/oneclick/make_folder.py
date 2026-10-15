@@ -2,6 +2,8 @@
 """make_folder.py -- 組出【129上線_複製這個_*】資料夾(一鍵安裝 + 現場卡 + 附件 + 雜湊清單)。
   python tools/oneclick/make_folder.py --pack <安裝包_*資料夾> --out <目的資料夾> [--keep-pack]
 --keep-pack:目的地已有同名安裝包資料夾時不重複複製(只補其他檔);雜湊清單照現況重算。
+--confirm-root <根目錄>:放 安裝目標確認.json({"root": ...},一鍵安裝第 2 步讀它)並列入雜湊清單
+  (2026-10-15 中樞裁:129 裝 C:\\smartpn-atlas-core,確認檔隨包進共享資料夾)。
 來源:待搬庫(庫快照、內容指標.json、db_fingerprint.py)、操作卡、舊現場清單(改名成附件)都從 DC 的 SmartPN_Install_129 取。"""
 import argparse
 import hashlib
@@ -31,6 +33,7 @@ def main():
     ap.add_argument('--pack', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--keep-pack', action='store_true')
+    ap.add_argument('--confirm-root')
     a = ap.parse_args()
     pk = os.path.basename(a.pack.rstrip('\\/'))
     os.makedirs(a.out, exist_ok=True)
@@ -53,6 +56,10 @@ def main():
         t = open(old, encoding='utf-8').read().replace('<body>', '<body>' + NOTE, 1)
         open(os.path.join(a.out, '附件_詳細清單_供查閱.html'), 'w', encoding='utf-8').write(t)
     ents = [('%s/MANIFEST.json' % pk), snap_name, '129現場卡_Jim.html', '129上線操作卡.md', 'db_fingerprint.py', '內容指標.json', '啟動.bat', 'start_service.py']
+    if a.confirm_root:
+        with open(os.path.join(a.out, '安裝目標確認.json'), 'w', encoding='utf-8') as f:
+            json.dump({'root': a.confirm_root}, f, ensure_ascii=False)
+        ents.append('安裝目標確認.json')
     lines = ['129上線_複製這個 — 雜湊清單(sha256)。一鍵安裝.bat 第 1 步會逐行核對,不符就停。', '']
     for rel in ents:
         lines.append('%s  %s' % (sha(os.path.join(a.out, rel.replace('/', os.sep))), rel))
