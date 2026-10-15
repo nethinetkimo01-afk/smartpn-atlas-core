@@ -174,6 +174,29 @@ def code_snapshot(root, paths):
     return out
 
 
+CRLF_EXT = ('.bat', '.cmd')                  # cmd.exe 解析的檔:現場一律寫成 CRLF(與舊 git checkout 的行尾語義相同;裸 LF 的 .bat 遇到標籤 / goto 會被 cmd 吃壞)
+
+
+def installed_ok(path, want):
+    """現場那一份是否等於包內那一份:一般檔逐位元(sha256 == MANIFEST);.bat/.cmd 比「換回 LF 後」的 sha256。"""
+    if not os.path.isfile(path):
+        return False
+    b = open(path, 'rb').read()
+    if hashlib.sha256(b).hexdigest() == want:
+        return True
+    return path.lower().endswith(CRLF_EXT) and hashlib.sha256(b.replace(b'\r\n', b'\n')).hexdigest() == want
+
+
+def put_file(src, dst):
+    """放檔:.bat/.cmd 轉 CRLF 寫出,其餘原樣複製。"""
+    if dst.lower().endswith(CRLF_EXT):
+        b = open(src, 'rb').read().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+        with open(dst, 'wb') as f:
+            f.write(b)
+    else:
+        shutil.copyfile(src, dst)
+
+
 def snapshot_id(snap):
     return hashlib.sha256(json.dumps(sorted(snap.items()), ensure_ascii=False).encode('utf-8')).hexdigest()
 
@@ -747,8 +770,7 @@ class Deploy:
         for pth in paths:
             if _sha256_file(os.path.join(TREE_DIR, *pth.split('/'))) != files['tree/' + pth]:
                 return self.fail('bridge', '5. 換碼（程式樹）', '包內程式樹檔 sha256 不符:%s' % pth)
-        before = self.r.get('anchor_files') or code_snapshot(self.root, paths)
-        todo = [pth for pth in paths if before.get(pth) != files['tree/' + pth]]
+        todo = [pth for pth in paths if not installed_ok(os.path.join(self.root, *pth.split('/')), files['tree/' + pth])]
         if not todo:
             return self.step('5. 換碼（程式樹，單型）', True, '現場已逐檔等於本包 → no-op(%s)' % pack_label(man))
         bdir = os.path.join(self.root, '_code_backup', time.strftime('%Y%m%d_%H%M%S'))
@@ -776,13 +798,12 @@ class Deploy:
         for pth in todo:
             dst = os.path.join(self.root, *pth.split('/'))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copyfile(os.path.join(TREE_DIR, *pth.split('/')), dst)
-        after = code_snapshot(self.root, paths)
-        bad = [pth for pth in paths if after.get(pth) != files['tree/' + pth]]
+            put_file(os.path.join(TREE_DIR, *pth.split('/')), dst)
+        bad = [pth for pth in paths if not installed_ok(os.path.join(self.root, *pth.split('/')), files['tree/' + pth])]
         if bad:
             return self.fail('bridge', '5. 換碼（程式樹）自證', '放完逐檔比對 MANIFEST 不符 %d 檔(例 %s)' % (len(bad), bad[:3]))
         return self.step('5. 換碼（包內程式樹逐檔：零網路零憑證、不呼叫 git）', True,
-                         '換 %d 檔(其中新增 %d);程式樹 %d 檔逐檔 sha256 == MANIFEST;%s'
+                         '換 %d 檔(其中新增 %d);程式樹 %d 檔逐檔 == MANIFEST(.bat/.cmd 以 CRLF 寫出、換回 LF 後比);%s'
                          % (len(todo), len(added), len(paths), pack_label(man)))
 
     # ── 5b. 規格來源(工單 三之一:包內帶規格檔 → 裝到安裝目標底下 → 設機器層變數 → 真的讀得到才往下)──

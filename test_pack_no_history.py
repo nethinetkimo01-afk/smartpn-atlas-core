@@ -7,8 +7,9 @@
 本檔驗(每一項都有紅向,沒有紅向的綠只是碰巧):
   A 建包:無 bundle/.git/pack、MANIFEST 有 tree/ 逐檔 sha256 且與 repo 的 blob 逐位元相同、MANIFEST.sha256 相符、tree_git_ids/target_tree 與 git 一致
   B 安裝前置 0-5(包完整性):正常過;改壞一個 tree 檔 / 刪 MANIFEST.sha256 / 塞 .git / 塞 release.bundle / 刪 tree → 各自必須擋
-  C 安裝橋 bridge_tree(合成『舊 129』repo,autocrlf=true):裝完 HEAD^{tree} == 核可版 tree、舊檔被移除、工作樹乾淨;再裝一次 no-op;
-    未追蹤檔撞名 → 拒絕且不動;回滾(reset --hard 錨點)後回到進場前
+  C 換碼 bridge_tree(★2026-10-15 主鏈去 git 化:合成『舊 129』現場目錄,【沒有 .git】):裝完逐檔 == MANIFEST、包外現場檔不動、
+    被換掉的檔有備份與紀錄;再裝一次 no-op;還原後程式碼逐檔快照 == 進場前;撞名的現場檔先備份、還原後內容回來;
+    紅向:程式碼備份被移走 → 還原必須報「還原失敗:程式碼雜湊…」
   python test_pack_no_history.py
 """
 import argparse
@@ -84,7 +85,7 @@ try:
     # ── B:載入「包裡的」_deploy_129,對包跑 0-5 ──
     def load_dep(pdir):
         sys.path.insert(0, pdir)
-        for m in ('_backup_129', '_smoke_129', '_deploy_129'):
+        for m in ('_backup_129', '_smoke_129', '_deploy_129', '_site_detect'):
             sys.modules.pop(m, None)
         spec = importlib.util.spec_from_file_location('_deploy_129', os.path.join(pdir, '_deploy_129.py'))
         mod = importlib.util.module_from_spec(spec)
@@ -127,50 +128,65 @@ try:
     ok, det = variant('v_notree', lambda pd: shutil.rmtree(os.path.join(pd, 'tree')))
     ck('B7 紅向:移走 tree/ → 0-5 擋', ok is False, det)
 
-    # ── C:bridge_tree ──
+    # ── C:bridge_tree(無 git;現場目錄沒有 .git)──
     old = os.path.join(tmp, 'old129')
     os.makedirs(old)
     tarp = os.path.join(tmp, 'old.tar')
-    subprocess.run(['git', 'archive', '--format=tar', '-o', tarp, 'HEAD~25'], cwd=ROOT, check=True)
+    subprocess.run(['git', 'archive', '--format=tar', '-o', tarp, 'HEAD~25'], cwd=ROOT, check=True)   # 測試工具在開發機取舊樹;現場目錄本身不帶 .git
     with tarfile.open(tarp) as t:
         t.extractall(old)
-    open(os.path.join(old, 'LEGACY_ONLY_FILE.txt'), 'w', encoding='utf-8').write('舊 129 才有的追蹤檔,核可版沒有 → 應被移除\n')
-    git(old, 'init', '-q'); git(old, 'config', 'core.autocrlf', 'true')
-    git(old, 'add', '-A'); git(old, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'old 129')
-    anchor = git(old, 'rev-parse', 'HEAD').stdout.strip()
-    old_tree = git(old, 'rev-parse', 'HEAD^{tree}').stdout.strip()
-    open(os.path.join(old, 'LOCAL_UNTRACKED.log'), 'w', encoding='utf-8').write('現場未追蹤檔不得被動\n')
-    d = mkdeploy(dep, old)
-    d.r['anchor'] = anchor
-    ok = d.bridge_tree()
-    now_tree = git(old, 'rev-parse', 'HEAD^{tree}').stdout.strip()
-    ck('C1 bridge_tree:裝完 HEAD^{tree} == 核可版的 tree(包內無歷史、一顆本機 commit)', ok is True and now_tree == tgt_tree, (ok, now_tree[:10], tgt_tree[:10], d.r.get('detail')))
-    ck('C2 舊 129 才有的追蹤檔被移除、現場未追蹤檔沒被動、本機分支 release 指向新 commit、工作樹乾淨',
-       not os.path.exists(os.path.join(old, 'LEGACY_ONLY_FILE.txt')) and os.path.exists(os.path.join(old, 'LOCAL_UNTRACKED.log'))
-       and git(old, 'rev-parse', 'release').stdout.strip() == git(old, 'rev-parse', 'HEAD').stdout.strip()
-       and not [x for x in git(old, 'status', '--porcelain', '--untracked-files=no').stdout.splitlines() if x.strip()])
-    head_after = git(old, 'rev-parse', 'HEAD').stdout.strip()
-    d2 = mkdeploy(dep, old); d2.r['anchor'] = head_after
-    ok2 = d2.bridge_tree()
-    ck('C3 再裝一次 → no-op(不產生新 commit)', ok2 is True and git(old, 'rev-parse', 'HEAD').stdout.strip() == head_after
-       and any('no-op' in s_['detail'] or 'no-op' in s_['name'] for s_ in d2.r['steps']), d2.r['steps'][-1:])
-    # 回滾:reset --hard 錨點 → 程式樹回到進場前(restore() 用的就是這兩條 git 指令)
-    git(old, 'checkout', '-B', git(old, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.strip() or 'master', anchor)
-    git(old, 'reset', '--hard', anchor)
-    ck('C4 回滾(checkout -B + reset --hard 錨點)後 HEAD^{tree} == 進場前、舊檔回來', git(old, 'rev-parse', 'HEAD^{tree}').stdout.strip() == old_tree
-       and os.path.exists(os.path.join(old, 'LEGACY_ONLY_FILE.txt')))
-    # 紅向:未追蹤檔撞名 → 拒絕、不動
-    rel = [k[5:] for k in sorted(tree_keys) if k.startswith('tree/') and not os.path.exists(os.path.join(old, *k[5:].split('/')))]   # 2026-10-12:不再限 00_HANDOFF/(舊樹錨在 HEAD~25,HEAD 往前走後 00_HANDOFF 都已存在於舊樹,候選變空 → 假紅);任何『舊樹沒有、程式樹有』的檔都能當撞名點
-    assert rel, '舊樹與程式樹完全相同,找不到撞名點(這條紅向無從造出,不得當綠)'
+    open(os.path.join(old, 'LEGACY_ONLY_FILE.txt'), 'w', encoding='utf-8').write('舊 129 才有的檔,包內沒有 → 不動(沒有 git 分不出程式或資料,寧可留著)\n')
+    open(os.path.join(old, 'LOCAL_UNTRACKED.log'), 'w', encoding='utf-8').write('現場檔不得被動\n')
+    rel = [k[5:] for k in sorted(tree_keys) if os.path.exists(os.path.join(old, *k[5:].split('/')))
+           and dep._sha256_file(os.path.join(old, *k[5:].split('/'))) != files[k]]
+    assert rel, '舊樹與程式樹完全相同,找不到會被換掉的檔(這條驗不出東西,不得當綠)'
     coll_path = rel[0]
-    os.makedirs(os.path.dirname(os.path.join(old, *coll_path.split('/'))), exist_ok=True)
-    open(os.path.join(old, *coll_path.split('/')), 'w', encoding='utf-8').write('現場自己放的未追蹤檔,與包內程式樹撞名\n')
-    before = git(old, 'rev-parse', 'HEAD').stdout.strip()
-    d3 = mkdeploy(dep, old); d3.r['anchor'] = before
-    ok3 = d3.bridge_tree()
-    ck('C5 紅向:現場未追蹤檔與程式樹撞名 → bridge 拒絕(不靜默蓋掉)、HEAD 沒動、該檔內容仍是現場的',
-       ok3 is False and git(old, 'rev-parse', 'HEAD').stdout.strip() == before
-       and '現場自己放' in open(os.path.join(old, *coll_path.split('/')), encoding='utf-8').read(), (ok3, d3.r.get('detail')))
+    open(os.path.join(old, *coll_path.split('/')), 'w', encoding='utf-8').write('現場自己改過的版本,與包內程式樹撞名\n')
+    paths = dep.tree_paths(man)
+    snap0 = dep.code_snapshot(old, paths)
+    ck('C0 前提:舊現場目錄沒有 .git、拍得到程式碼快照、確實有會被換掉的檔(%d 個)' % sum(1 for p_ in paths if snap0[p_] != files['tree/' + p_]),
+       not os.path.exists(os.path.join(old, '.git')) and len(snap0) == len(paths) and any(snap0[p_] != files['tree/' + p_] for p_ in paths))
+    d = mkdeploy(dep, old)
+    d.r['anchor_files'] = snap0
+    d.r['anchor'] = dep.snapshot_id(snap0)
+    ok = d.bridge_tree()
+    snap1 = dep.code_snapshot(old, paths)
+    ck('C1 bridge_tree:裝完程式樹 %d 檔逐檔 sha256 == MANIFEST(不呼叫 git)' % len(paths),
+       ok is True and all(dep.installed_ok(os.path.join(old, *p_.split('/')), files['tree/' + p_]) for p_ in paths), (ok, d.r.get('detail')))
+    bats = [p_ for p_ in paths if p_.lower().endswith(('.bat', '.cmd'))]
+    lf_only = [p_ for p_ in bats if b'\n' in open(os.path.join(old, *p_.split('/')), 'rb').read().replace(b'\r\n', b'')]
+    ck('C7 .bat/.cmd(%d 支)在現場一律是 CRLF(沒有裸 LF;cmd 遇裸 LF 的標籤 / goto 會吃壞)' % len(bats), bats and not lf_only, lf_only[:3])
+    cb = d.r.get('code_backup') or {}
+    ck('C2 包外現場檔不動;被換掉的檔備份在 _code_backup 且有紀錄檔;撞名檔原內容在備份裡',
+       os.path.exists(os.path.join(old, 'LEGACY_ONLY_FILE.txt')) and os.path.exists(os.path.join(old, 'LOCAL_UNTRACKED.log'))
+       and cb.get('dir') and os.path.isfile(os.path.join(cb['dir'], dep.BACKUP_RECORD)) and coll_path in cb.get('replaced', [])
+       and '現場自己改過' in open(os.path.join(cb['dir'], *coll_path.split('/')), encoding='utf-8').read()
+       and dep.load_code_backup(old, 0)['dir'] == cb['dir'], cb.get('dir'))
+    d2 = mkdeploy(dep, old)
+    d2.r['anchor_files'] = snap1
+    nb = len(os.listdir(os.path.join(old, '_code_backup')))
+    ok2 = d2.bridge_tree()
+    ck('C3 再裝一次 → no-op(不換檔、不多一份備份)', ok2 is True and any('no-op' in s_['detail'] for s_ in d2.r['steps'])
+       and len(os.listdir(os.path.join(old, '_code_backup'))) == nb, d2.r['steps'][-1:])
+    d.db = os.path.join(tmp, 'no_db.sqlite')
+    d.r['pre'] = dep.fingerprint(d.db)
+    d.r['pre_alive'] = dep.port_alive(d.port)
+    rok = d.restore('測試還原')
+    snap2 = dep.code_snapshot(old, paths)
+    ck('C4 還原:程式碼逐檔快照 == 進場前(放回換掉的、移走新加的)、三項還原斷言全過',
+       rok is True and dep.snapshot_diff(snap0, snap2) == [] and not d.r.get('restore_fail'), d.r.get('restore_fail'))
+    ck('C5 撞名的現場檔:還原後內容回到現場自己的版本',
+       '現場自己改過' in open(os.path.join(old, *coll_path.split('/')), encoding='utf-8').read())
+    # 紅向:裝一次 → 把程式碼備份移走 → 還原 → 必須報還原失敗並指名程式碼雜湊
+    d4 = mkdeploy(dep, old)
+    d4.r['anchor_files'] = snap2
+    d4.bridge_tree()
+    shutil.rmtree(d4.r['code_backup']['dir'])
+    d4.db = d.db
+    d4.r['pre'], d4.r['pre_alive'] = d.r['pre'], d.r['pre_alive']
+    rok4 = d4.restore('紅向:備份被移走')
+    ck('C6 紅向:程式碼備份被移走 → 還原失敗,且寫明「程式碼雜湊」那一項(不得只說不明)',
+       rok4 is False and any('程式碼' in x for x in d4.r.get('restore_fail') or []), d4.r.get('restore_fail'))
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
