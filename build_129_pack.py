@@ -422,6 +422,18 @@ def main():
             files['wheels/' + w] = sha256(os.path.join(out, 'wheels', w))
             n_wheels += 1
 
+    # ★規格檔隨包(2026-10-15 工單 三之一):安裝鏈把它放到 <安裝目標>\spec\IE_spec_Jim.xlsx 並驗讀得到;沒有就拒絕建包。
+    spec_src = os.environ.get('ATLAS_SPEC_XLSX_SRC') or os.path.join(os.path.dirname(ROOT), 'smartpn-datacenter', 'DC', '1_規格', 'IE規格書_Jim版.xlsx')
+    if not os.path.isfile(spec_src):
+        spec_src = r'D:\smartpn-datacenter\DC\1_規格\IE規格書_Jim版.xlsx'      # 開發機 DC(建包工具在開發機跑)
+    if not os.path.isfile(spec_src):
+        print('[X] 找不到規格檔 %s → 拒絕建包(包必須帶規格檔)' % spec_src)
+        return 1
+    os.makedirs(os.path.join(out, 'spec'), exist_ok=True)
+    shutil.copyfile(spec_src, os.path.join(out, 'spec', 'IE_spec_Jim.xlsx'))
+    files['spec/IE_spec_Jim.xlsx'] = sha256(os.path.join(out, 'spec', 'IE_spec_Jim.xlsx'))
+    print('規格檔:%s → spec/IE_spec_Jim.xlsx(sha256 %s)' % (spec_src, files['spec/IE_spec_Jim.xlsx'][:16]))
+
     head = (run(['git', 'rev-parse', '--short', 'HEAD']).stdout or '').strip()
     hbranch = (run(['git', 'rev-parse', '--abbrev-ref', 'HEAD']).stdout or '').strip()
     built_at = (run(['git', 'log', '-1', '--format=%cI', 'HEAD']).stdout or '').strip()

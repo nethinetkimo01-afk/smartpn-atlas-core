@@ -25,9 +25,14 @@ import os
 import re
 import threading
 
-# ★來源檔:預設走 DC(資訊中心)那一份;★允許用環境變數換路徑(129 現場的路徑不同)。
-XLSX = os.environ.get('ATLAS_IE_SPEC_XLSX',
-                      r'D:\smartpn-datacenter\DC\1_規格\IE規格書_Jim版.xlsx')
+# ★來源檔解析順序(2026-10-15 工單〈安裝目標路徑與開機自啟_129實戰缺陷〉缺陷五 / 三之一):
+#   ① 環境變數 ATLAS_IE_SPEC_XLSX(安裝鏈設機器層);② 本程式所在安裝目標底下的 spec\IE_spec_Jim.xlsx
+#   (安裝鏈放在這裡;boot.py 也認這個位置)—— 讓 start.bat → serve.py、boot.py、看門狗重起…【任何啟動器】都讀得到;
+#   ③ 開發機的 DC 那一份(只在開發機存在;129 上沒有)。
+#   ★129 實戰:舊套 boot.py 會自動設①、新套 start.bat → serve.py 不經 boot.py 沒人設 → 落到③ → 員工一開編輯頁就「載入失敗」。
+_INSTALLED_SPEC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'spec', 'IE_spec_Jim.xlsx')
+XLSX = (os.environ.get('ATLAS_IE_SPEC_XLSX')
+        or (_INSTALLED_SPEC if os.path.isfile(_INSTALLED_SPEC) else r'D:\smartpn-datacenter\DC\1_規格\IE規格書_Jim版.xlsx'))
 SHEETS = ('裁斷', '針車', '成型', 'STF')
 SEG = {'裁斷': 'cutting', '針車': 'stitching', '成型': 'assembly', 'STF': 'stf'}
 

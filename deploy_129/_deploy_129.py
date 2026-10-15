@@ -80,7 +80,7 @@ import _site_detect as site          # noqa: E402
 DEFAULT_PORT = int(os.environ.get('ATLAS_PORT') or site.load_config().get('port') or 5000)
 
 ACTUAL_COND = 'actual_operators IS NOT NULL AND actual_operators <> 0'
-FAIL_STAGES = ('detect', 'deps', 'verify_import', 'bridge', 'first_update',
+FAIL_STAGES = ('detect', 'deps', 'verify_import', 'bridge', 'spec', 'first_update',
                # ★八步化（129_CUTOVER_PLAN 第二部）新增的可演練失敗點。
                #   每一個都對應計畫裡明訂的一條紅向，**沒有演練鉤子的紅向等於沒驗過**。
                'backup', 'stop', 'smoke', 'integrity')
@@ -271,6 +271,65 @@ def stop_service(port, timeout=30, stable=3, find_pids=None, kill=None, alive=No
         sleep(1)
 
 
+SPEC_REL = 'spec/IE_spec_Jim.xlsx'           # 包內與安裝目標底下的同一個相對位置(boot.py setup_env 也讀 <根>\\spec\\IE_spec_Jim.xlsx)
+SPEC_ENV = 'ATLAS_IE_SPEC_XLSX'
+_ENV_KEY = r'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+
+
+def is_admin():
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:                                                # noqa: BLE001
+        return False
+
+
+def machine_env_get(name):
+    """讀機器層環境變數(登錄檔);沒有 → None。"""
+    p = run(['reg', 'query', _ENV_KEY, '/v', name], timeout=30)
+    if p.returncode != 0:
+        return None
+    for ln in (p.stdout or '').splitlines():
+        t = ln.split(None, 2)
+        if len(t) == 3 and t[0].lower() == name.lower():
+            return t[2].strip()
+    return None
+
+
+def machine_env_set(name, value):
+    """設 / 刪機器層環境變數(需系統管理員)。演練 seam:ATLAS_DRILL=1 且 ATLAS_ENV_SCOPE=process 時只動本行程。回 (ok, detail)。"""
+    if os.environ.get('ATLAS_DRILL') == '1' and os.environ.get('ATLAS_ENV_SCOPE') == 'process':
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+        return True, '(演練)只設本行程,不動機器層'
+    if value is None:
+        p = run(['reg', 'delete', _ENV_KEY, '/v', name, '/f'], timeout=30)
+        return p.returncode == 0, (p.stderr or p.stdout or '').strip()[-160:]
+    p = run(['setx', name, value, '/M'], timeout=60)
+    return p.returncode == 0, (p.stderr or p.stdout or '').strip()[-160:]
+
+
+def verify_spec(python, root, path, use_env=True):
+    """用安裝目標自己的 python 與自己的 ie_excel_source 真的讀一次規格檔:讀得到、解析得出欄位表。回 (ok, detail)。
+    use_env=False:把 ATLAS_IE_SPEC_XLSX 拿掉再讀(證明換另一個啟動器、沒人設變數時也讀得到 → 不只在某一條啟動路徑成立)。"""
+    fb = os.path.join(root, 'flask_backend')
+    code = ('import os,sys;sys.path.insert(0,os.getcwd());import ie_excel_source as s;'
+            'd=s._data();z=(d or {}).get("zone_cols") or {};'
+            'print("PATH=%s"%s.XLSX);print("OK=%s"%(d is not None));print("ZONES=%d"%len(z));print("ERR=%s"%s.load_error())')
+    env = dict(os.environ)
+    env.pop(SPEC_ENV, None)
+    if use_env:
+        env[SPEC_ENV] = path
+    p = run([python, '-c', code], cwd=fb, timeout=180, env=env)
+    out = dict(ln.split('=', 1) for ln in (p.stdout or '').splitlines() if '=' in ln)
+    zones = int(out.get('ZONES', '0') or 0) if (out.get('ZONES') or '0').isdigit() else 0
+    ok = p.returncode == 0 and out.get('OK') == 'True' and zones > 0 and os.path.normcase(os.path.normpath(out.get('PATH', ''))) == os.path.normcase(os.path.normpath(path))
+    return ok, '讀的檔=%s;解析=%s;分區欄位表 %d 區;錯誤=%s%s' % (
+        out.get('PATH'), out.get('OK'), zones, out.get('ERR'), ('' if p.returncode == 0 else ';exit %s %s' % (p.returncode, (p.stderr or '')[-160:])))
+
+
 def start_site_service(root, port, timeout=90):
     """用【現場自己的】flask_backend\\start.bat 起服務(還原時起回舊版用),等 port 有人聽。回 (ok, detail)。
     ★不另造啟動方式:start.bat 是現場啟動的單一真相來源(與 detect_interpreter 同一個依據)。"""
@@ -421,6 +480,15 @@ class Deploy:
         if not os.path.isfile(os.path.join(self.root, 'flask_backend', 'start.bat')):
             return self.fail('preflight', '0-1 安裝目標存在', '%s 底下找不到 flask_backend\\start.bat(這不像是 Atlas 的安裝)' % self.root)
         self.step('0-1 安裝目標存在', True, self.root)
+
+        # ★0-2 提權(工單第三項 4):開機自啟以 SYSTEM 註冊、規格來源設機器層變數、停 SYSTEM 起的服務 —— 三件都要系統管理員。
+        #   未提權就停手(什麼都沒動),不讓它跑到一半才因權限失敗(今天 129:SYSTEM 起的服務、ie5 身分停不掉)。
+        if is_admin():
+            self.step('0-2 以系統管理員身分執行', True, '已提權')
+        elif os.environ.get('ATLAS_DRILL') == '1' and os.environ.get('ATLAS_ALLOW_NONADMIN') == '1':
+            self.warn('(演練)未提權,照演練 seam 繼續;開機自啟改以目前使用者、一次性觸發註冊(只驗註冊與 /query,不驗 SYSTEM/開機)')
+        else:
+            return self.fail('preflight', '0-2 以系統管理員身分執行', '未提權 → 請在「一鍵安裝.bat」上按右鍵 →「以系統管理員身分執行」(什麼都還沒動)')
 
         # ★回滾錨點 = 程式碼逐檔快照(範圍 = 包內程式樹的每一個路徑在現場的那一份)。拍不到就不准開始。
         try:
@@ -716,6 +784,68 @@ class Deploy:
         return self.step('5. 換碼（包內程式樹逐檔：零網路零憑證、不呼叫 git）', True,
                          '換 %d 檔(其中新增 %d);程式樹 %d 檔逐檔 sha256 == MANIFEST;%s'
                          % (len(todo), len(added), len(paths), pack_label(man)))
+
+    # ── 5b. 規格來源(工單 三之一:包內帶規格檔 → 裝到安裝目標底下 → 設機器層變數 → 真的讀得到才往下)──
+    def install_spec(self):
+        self.r['stage'] = 'spec'
+        if self.sim == 'spec':
+            return self.fail('spec', '5b. 規格來源', '（演練）強制規格來源失敗')
+        man = manifest()
+        want = (man.get('files') or {}).get(SPEC_REL)
+        src = os.path.join(PACK, *SPEC_REL.split('/'))
+        if not want or not os.path.isfile(src):
+            return self.fail('spec', '5b. 規格來源', '包內沒有規格檔 %s(MANIFEST %s)→ 不往下裝(不得裝完才讓員工撞到「規格來源讀不到」)'
+                             % (SPEC_REL, '有記' if want else '沒記'))
+        if _sha256_file(src) != want:
+            return self.fail('spec', '5b. 規格來源', '包內規格檔 sha256 與 MANIFEST 不符')
+        dst = os.path.join(self.root, *SPEC_REL.split('/'))
+        prev_file = _sha256_file(dst) if os.path.isfile(dst) else None
+        bk = None
+        if prev_file and prev_file != want:
+            bk = dst + '.before_%s' % time.strftime('%Y%m%d_%H%M%S')
+            shutil.copy2(dst, bk)
+        self.r['spec_backup'] = {'dst': dst, 'had': prev_file is not None, 'bk': bk,
+                                 'env_prev': machine_env_get(SPEC_ENV), 'env_set': False}
+        if prev_file != want:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copyfile(src, dst)
+        self.step('5b-1 規格檔放到安裝目標底下', _sha256_file(dst) == want, '%s(sha256 %s;原本%s)' % (
+            dst, want[:12], '沒有' if prev_file is None else ('相同' if prev_file == want else '不同,已備份 %s' % os.path.basename(bk))))
+        ok, det = machine_env_set(SPEC_ENV, dst)
+        self.r['spec_backup']['env_set'] = ok
+        os.environ[SPEC_ENV] = dst                                   # 本鏈後面起的服務(me129_first_update)直接繼承
+        if not ok:
+            return self.fail('spec', '5b-2 設機器層 %s' % SPEC_ENV, '設不進去:%s' % det)
+        self.step('5b-2 設機器層 %s = %s' % (SPEC_ENV, dst), True, det or '(setx /M)')
+        ok1, d1 = verify_spec(self.r['python'], self.root, dst, use_env=True)
+        if not self.step('5b-3 驗規格來源(帶變數):讀得到、解析得出欄位表', ok1, d1):
+            return self.fail('spec', '5b-3 驗規格來源', '讀不到或解析不出欄位表:%s' % d1)
+        ok2, d2 = verify_spec(self.r['python'], self.root, dst, use_env=False)
+        if not self.step('5b-4 驗規格來源(不帶變數 = 換另一個啟動器):仍讀同一份', ok2, d2):
+            return self.fail('spec', '5b-4 驗規格來源(不帶變數)', '只在帶變數的啟動路徑上成立:%s' % d2)
+        return True
+
+    def restore_spec(self):
+        sb = self.r.get('spec_backup')
+        if not sb:
+            return True
+        ok = True
+        try:
+            if sb['bk'] and os.path.isfile(sb['bk']):
+                shutil.copy2(sb['bk'], sb['dst'])
+            elif not sb['had'] and os.path.isfile(sb['dst']):
+                os.remove(sb['dst'])
+        except Exception as e:                                       # noqa: BLE001
+            ok = False
+            _emit('  [X] 規格檔還原例外:%r' % (e,))
+        if sb.get('env_set'):
+            e_ok, det = machine_env_set(SPEC_ENV, sb['env_prev'])
+            ok = ok and e_ok
+        if sb['env_prev'] is None:
+            os.environ.pop(SPEC_ENV, None)
+        else:
+            os.environ[SPEC_ENV] = sb['env_prev']
+        return self.step('還原-4 規格檔與 %s 回到進場前' % SPEC_ENV, ok, '變數回到 %r' % sb['env_prev'])
 
     def bridge(self):
         self.r['stage'] = 'bridge'
@@ -1036,7 +1166,7 @@ class Deploy:
         不是八步之一，故排在 ③ 之前。
         """
         return (self.detect, self.deps, self.verify_import,
-                self.stop_before_swap, self.bridge, self.first_update,
+                self.stop_before_swap, self.bridge, self.install_spec, self.first_update,
                 self.smoke, self.integrity)
 
     # ── 回復安全態（D-37）──
@@ -1068,6 +1198,7 @@ class Deploy:
                         os.remove(fp)
                 except Exception as e:                               # noqa: BLE001
                     err.append('%s:%r' % (pth, e))
+        self.restore_spec()
         anchor = self.r.get('anchor_files') or {}
         now = code_snapshot(self.root, sorted(anchor))
         diff = snapshot_diff(anchor, now)

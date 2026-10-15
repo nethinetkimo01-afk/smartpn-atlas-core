@@ -25,6 +25,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OWN_TASKS = (
     'SmartPN 每晚自動更新',          # flask_backend/nightly_update.py  NIGHTLY_TASK_NAME 預設(D-48 每晚更新,ie5 互動權杖)
     'Atlas 每日備份',                # deploy_129/_pack_main.py          BACKUP_TASK_NAME 預設
+    'Atlas 開機自啟',                # deploy_129/_pack_main.py          AUTOSTART_TASK_NAME 預設(2026-10-15 第三項:SYSTEM/開機時 → boot.py run)
+    'atlas_pack_drill_autostart',    # 演練用(非管理員 seam,一次性觸發)
+    'atlas_pack_drill_second_install',   # 演練用(第二套安裝劇本:指向假第二套的開機排程)
     'SmartPN Flask Server',          # flask_backend/setup_task.bat      開機自啟(ONSTART)
     'Atlas_Morning_Sync',            # nightly/morning_sync.py           每天 08:00 同步
     'Atlas_Nightly_2000',            # nightly/setup_scheduler.bat

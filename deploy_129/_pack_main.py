@@ -49,6 +49,8 @@ import _deploy_129 as dep         # noqa: E402
 # 正式名固定（B1 規格）。★seam：僅供鏡像演練隔離用，Jim 的操作卡上沒有這些變數。
 BACKUP_TASK_NAME = os.environ.get('ATLAS_BACKUP_TASK_NAME') or 'Atlas 每日備份'
 BACKUP_BAT_REL = os.path.join('flask_backend', 'atlas_backup_task.bat')
+# 開機自啟(第三項):本系統自己的名(在 sched_guard.OWN_TASKS 白名單內)。演練 seam 可換名。
+AUTOSTART_TASK_NAME = os.environ.get('ATLAS_AUTOSTART_TASK_NAME') or 'Atlas 開機自啟'
 EXIT_NO_CRED = 4
 # 更新鍵觸發後，等排程把結果寫進自檢頁的上限（秒）。排程是非同步的，等不到 ≠ 失敗，
 # 但也**不准當成成功**——等不到就據實記「未取得結果」並用退出碼 3 讓它浮上來。
@@ -60,6 +62,8 @@ class Pack(dep.Deploy):
     def __init__(self, a):
         super().__init__(a)
         self.r['schtask'] = {'ok': None, 'detail': '', 'skipped': False}
+        self.r['autostart_scan'] = None
+        self.r['autostart'] = {'ok': None, 'detail': ''}
         self.r['selfcheck'] = {'result': None, 'reason': '', 'time': '', 'waited': None}
 
     # ── S. 每日備份 schtask（單型、免提權；非回滾步）────────────────────────────
@@ -112,6 +116,105 @@ class Pack(dep.Deploy):
                   self.r['schtask']['detail'])
         if not ok:
             self.warn('備份 schtask 驗證未過（%s）→ 服務照跑；請回報中樞。' % self.r['schtask']['detail'])
+        return ok
+
+    # ── A. 本機自啟點清單 + 處置(工單第二項;不用推論,真的列舉)──────────────────
+    def scan_autostart(self):
+        """列出所有【開機 / 登入】觸發的排程,逐條看動作指向哪一個安裝根:
+        指向本次安裝目標 → 保留;指向別處且名字在 C-1458 白名單內(本系統自己註冊的)→ 停用並印出;
+        不在白名單 → 只報不動。輸出「本機自啟點清單」:排程名 / 指向路徑 / 身分 / 狀態 / 處置。"""
+        self.r['stage'] = 'autostart_scan'
+        dep._emit('')
+        dep._emit('  ── A. 本機自啟點清單(開機 / 登入觸發的排程,逐條列舉;不靠推論)' + '─' * 6)
+        sys.path.insert(0, os.path.join(self.root, 'flask_backend'))
+        import sched_guard as _sg
+        try:
+            tasks = dep.site.list_tasks()
+        except Exception as e:                                       # noqa: BLE001
+            self.warn('列舉排程失敗:%r → 自啟點清單未產出,請回報。' % (e,))
+            return False
+        rows = []
+        tgt = dep.site.norm(self.root)
+        for t in tasks:
+            if not set(t['triggers']) & {'boot', 'logon'}:
+                continue
+            if t['name'].lstrip('\\') == AUTOSTART_TASK_NAME:
+                continue
+            to = dep.site.task_target(t)
+            act = (t.get('command') or '') + ' ' + (t.get('arguments') or '')
+            state = '啟用' if t['enabled'] else '停用'
+            if to and dep.site.norm(to) == tgt:
+                how = '保留(指向本次安裝目標)'
+            elif not t['enabled']:
+                how = '不動(本來就停用)'
+            elif to and _sg.in_whitelist(t['name'].lstrip('\\')):
+                q = _sg.disable_task(lambda a: dep.run(a, timeout=120), t['name'].lstrip('\\'), who='pack_main.scan_autostart',
+                                     say=dep._emit, require_ledger=False)
+                okd = q is not None and getattr(q, 'returncode', 1) == 0
+                how = '已停用(白名單內、指向別套 %s)' % to if okd else '停用失敗(白名單內、指向別套)'
+                state = '停用' if okd else state
+            else:
+                how = '只報不動(%s)' % ('不在白名單' if to else '指向不是 Atlas 安裝')
+            rows.append((t['name'].lstrip('\\'), to or act.strip()[:80], t.get('user') or '-', state, how))
+        self.r['autostart_scan'] = rows
+        dep._emit('    | 排程名 | 指向 | 身分 | 狀態 | 處置 |')
+        for r_ in rows:
+            dep._emit('    | %s | %s | %s | %s | %s |' % r_)
+        if not rows:
+            dep._emit('    (本機沒有其他開機 / 登入觸發的排程)')
+        return self.step('A. 本機自啟點清單 %d 條(逐條列舉 + 依白名單處置)' % len(rows), True,
+                         '停用 %d、保留 %d、只報 %d' % (sum('已停用' in x[4] for x in rows), sum('保留' in x[4] for x in rows),
+                                                   sum('只報' in x[4] for x in rows)))
+
+    # ── B. 新套註冊開機自啟並驗證(工單第三項)───────────────────────────────
+    def register_autostart(self):
+        """為【本次安裝目標】註冊開機自啟:動作 = 服務那支 python 跑 <根>\\flask_backend\\boot.py run
+        (boot.py 是現行開機進入點:設環境含規格來源 → 前景跑看門狗 → 看門狗起 serve.py)。
+        身分 = SYSTEM。依據:服務要在沒人登入時起來;129 舊套「SmartPN IE Server」已實證 SYSTEM + 開機觸發可行;
+        註冊需系統管理員 → 安裝開頭 0-2 已檢查提權(停 SYSTEM 起的服務同樣靠這個提權,不互相打架)。
+        註冊後立刻 /query /XML 逐欄驗。★依 129部署基準 四-A:不得把「已註冊」寫成「開機會自己跑」。"""
+        self.r['stage'] = 'autostart'
+        dep._emit('')
+        dep._emit('  ── B. 新套註冊開機自啟(SYSTEM / 開機時)+ /query 驗證' + '─' * 14)
+        boot = os.path.join(self.root, 'flask_backend', 'boot.py')
+        py = self.r.get('python')
+        if not os.path.isfile(boot) or not py:
+            self.r['autostart'] = {'ok': False, 'detail': '找不到 %s 或服務直譯器' % boot}
+            return self.step('B. 開機自啟', False, self.r['autostart']['detail'])
+        sys.path.insert(0, os.path.join(self.root, 'flask_backend'))
+        import sched_guard as _sg
+        drill = os.environ.get('ATLAS_DRILL') == '1' and os.environ.get('ATLAS_ALLOW_NONADMIN') == '1' and not dep.is_admin()
+        tr = '"%s" "%s" run' % (py, boot)
+        if drill:     # 演練 seam:非管理員無法建 SYSTEM / ONSTART;改目前使用者、一次性觸發,只驗註冊與欄位
+            argv = ['schtasks', '/create', '/tn', AUTOSTART_TASK_NAME, '/tr', tr, '/sc', 'once', '/st', '23:59', '/sd', '12/31/2099', '/f']
+            why = '(演練)目前使用者、一次性觸發:只驗註冊與 /query 欄位;SYSTEM + 開機觸發只能在 129 驗'
+        else:
+            argv = ['schtasks', '/create', '/tn', AUTOSTART_TASK_NAME, '/tr', tr, '/sc', 'onstart', '/ru', 'SYSTEM', '/rl', 'HIGHEST', '/f']
+            why = 'SYSTEM:服務要在沒人登入時起來;129 舊套 SmartPN IE Server 已實證 SYSTEM + 開機觸發可行;需提權(0-2 已查)'
+        dep._emit('    身分選擇:%s' % why)
+        create, refused, msg = _sg.create_task(lambda a: dep.run(a, timeout=120), argv, who='pack_main.autostart', say=dep._emit)
+        if refused or create is None or create.returncode != 0:
+            d_ = msg if refused else ('rc=%s %s' % (getattr(create, 'returncode', '?'), ((getattr(create, 'stderr', '') or getattr(create, 'stdout', '') or '').strip())[-160:]))
+            self.r['autostart'] = {'ok': False, 'detail': d_}
+            return self.step('B-1 註冊開機自啟「%s」' % AUTOSTART_TASK_NAME, False, d_)
+        self.step('B-1 註冊開機自啟「%s」' % AUTOSTART_TASK_NAME, True, tr)
+        t = [x for x in dep.site.list_tasks() if x['name'].lstrip('\\') == AUTOSTART_TASK_NAME]
+        if not t:
+            self.r['autostart'] = {'ok': False, 'detail': '註冊後 /query 查不到'}
+            return self.step('B-2 /query 驗證', False, '註冊後 /query 查不到「%s」' % AUTOSTART_TASK_NAME)
+        t = t[0]
+        c_cmd = dep.site.norm(t['command'].strip('"')) == dep.site.norm(py)
+        c_arg = dep.site.norm(boot) in dep.site.norm(t['arguments'].replace('"', '')) and 'run' in t['arguments']
+        c_en = t['enabled']
+        c_trig = ('time' in t['triggers'] or 'calendar' in t['triggers']) if drill else ('boot' in t['triggers'])
+        c_user = True if drill else (t.get('user') or '').upper() in ('S-1-5-18', 'SYSTEM', 'NT AUTHORITY\\SYSTEM')
+        ok = c_cmd and c_arg and c_en and c_trig and c_user
+        det = '程式=%s(%s)　參數=%s(%s)　觸發=%s(%s)　身分=%s(%s)　狀態=%s' % (
+            t['command'], 'OK' if c_cmd else 'X', t['arguments'], 'OK' if c_arg else 'X', '/'.join(t['triggers']), 'OK' if c_trig else 'X',
+            t.get('user') or '-', 'OK' if c_user else 'X', '啟用' if c_en else '停用')
+        self.r['autostart'] = {'ok': ok, 'detail': det}
+        self.step('B-2 /query /XML 逐欄驗:存在、指向本次目標的 boot.py、身分、觸發、啟用', ok, det)
+        dep._emit('    ★已註冊 ≠ 開機會自己跑:需要有人在 129 重開機驗一次服務自己起來(129部署基準 四-A)。')
         return ok
 
     # ── 8. 更新鍵路徑自動驗證（★單一通道版）──────────────────────────────────
@@ -255,6 +358,8 @@ class Pack(dep.Deploy):
 
         # 以下皆**非回滾步**（收尾設定 + 驗證）。
         self.register_backup_schtask()
+        self.scan_autostart()
+        self.register_autostart()
         self.verify_update_button()
         return self.r
 
@@ -342,9 +447,14 @@ def main():
         else:
             _emit('[!] 每日備份排程未全過：%s —— 服務照跑，請回報。' % sch.get('detail'))
         _emit('[i] 每晚自動更新(走 git)已自安裝鏈移除;之後更新請用畫面上的更新鍵(共享資料夾取包)。')
+        ast_ = r.get('autostart') or {}
+        if ast_.get('ok'):
+            _emit('[OK] 開機自啟已註冊並以 /query 驗過(%s)。★需要有人重開機驗一次服務自己起來。' % AUTOSTART_TASK_NAME)
+        else:
+            _emit('[!] 開機自啟未全過:%s —— 服務照跑,請回報。' % ast_.get('detail'))
         if r.get('verify_button'):
             _emit('[OK] 更新鍵與版本:%s' % r.get('verify_detail'))
-            if sch.get('ok') and r.get('gate_aligned'):
+            if sch.get('ok') and r.get('gate_aligned') and (r.get('autostart') or {}).get('ok'):
                 _emit('=' * 74)
                 return 0
         else:

@@ -32,6 +32,10 @@ REM  ATLAS_PORT before calling this file (the `if not defined` keeps that workin
 REM  watchdog.py additionally passes its own ATLAS_PORT down to the serve.py it
 REM  restarts, so "watchdog guards A while the service listens on B" cannot happen.
 if not defined ATLAS_PORT set "ATLAS_PORT=5000"
+REM  IE spec source (2026-10-15 defect 5): if nobody set ATLAS_IE_SPEC_XLSX, use <root>\spec\IE_spec_Jim.xlsx
+REM  so that this launcher reads the same file as boot.py does. Never fall back to a dev-machine path.
+if not defined ATLAS_IE_SPEC_XLSX if exist "%CD%\spec\IE_spec_Jim.xlsx" set "ATLAS_IE_SPEC_XLSX=%CD%\spec\IE_spec_Jim.xlsx"
+echo [start.bat] ATLAS_IE_SPEC_XLSX=%ATLAS_IE_SPEC_XLSX%
 echo [start.bat] ATLAS_PORT=%ATLAS_PORT%
 start "" /min cmd /c "set ATLAS_PORT=%ATLAS_PORT%& python flask_backend\serve.py >> flask_backend\flask_boot.log 2>&1"
 timeout /t 5 /nobreak >nul
