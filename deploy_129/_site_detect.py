@@ -203,8 +203,10 @@ def read_confirm(paths):
     return None, None
 
 
-def decide(port, cfg=None, explicit_root=None, confirm_paths=(), tasks=None, lst=None):
-    """回 dict:ok(可裝?)、root、lines(要印的每一行)、candidates、serving、listeners、tasks。"""
+def decide(port, cfg=None, explicit_root=None, confirm_paths=(), tasks=None, lst=None, resume=False):
+    """回 dict:ok(可裝?)、root、lines(要印的每一行)、candidates、serving、listeners、tasks。
+    resume=True:一鍵安裝第 4 步續裝(服務是第 4 步自己停的;目標已在第 2 步、服務在聽時定案)。只放寬「沒有服務在聽」這一支,
+    且必須 有中樞確認檔 + 確認檔 == explicit_root;否則照舊停手(2026-10-15 演練 v2r4 劇本 S2 實得:不放寬就在 129 形態停在第 4 步)。"""
     cfg = cfg or load_config()
     default = os.path.normpath(cfg['default_root'])
     tasks = tasks if tasks is not None else list_tasks()
@@ -242,6 +244,11 @@ def decide(port, cfg=None, explicit_root=None, confirm_paths=(), tasks=None, lst
         return r
     pick = conf or target or default
     others = [c['root'] for c in cands if norm(c['root']) != norm(pick)]
+    if others and resume and conf and target and norm(conf) == norm(target) and is_install(target):
+        r.update(ok=True, root=target)
+        lines.append('  [OK] 第 4 步續裝:沿用第 2 步(服務在聽時)由中樞確認檔定案的 %s;服務是本次安裝自己停的。'
+                     '另有 %s(不是本次目標,不動;安裝全綠後由第 5b 步處理)' % (target, '、'.join(others)))
+        return r
     if others:
         lines.append('  [X] 沒有服務在聽;要裝 %s,但機器上另有 %s → 不一致,停手回報。' % (pick, '、'.join(others)))
         return r

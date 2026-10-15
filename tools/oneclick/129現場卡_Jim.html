@@ -25,6 +25,7 @@ code{font-family:Consolas,monospace;background:#eee;padding:0 2mm}
 <p>• 原本的詳細清單留著當附件,但 Jim 不必照它做。</p>
 <p>• 129 有兩套安裝:舊 <code>C:\SmartPN\app</code>(10-15 已停它的開機排程)、新 <code>C:\smartpn-atlas-core</code>(服務中)。中樞 10-15 已裁定裝新套,本資料夾已帶 <code>安裝目標確認.json</code>(<code>{"root": "C:\\smartpn-atlas-core"}</code>),一起複製過去即可,不要改、不要刪。一鍵安裝第 2 步只在「確認檔指的 = 現場正在服務的那一套」時才採用;按下去前若 <code>http://ME129:5000</code> 打不開(新套沒在服務),它會停在第 2 步、什麼都不動 —— 拍給中樞。</p>
 <p>• 安裝全部成功後,一鍵安裝會自己清掉舊的(Jim 10-15 裁定):<code>C:\SmartPN</code>(含它的 python)、指向它的舊排程、桌面 <code>SmartPN_Install_129</code>、指向舊路徑的環境變數。刪之前先整包備份到三地並驗過;備份一個都不刪。結果畫面若寫「清除舊安裝失敗」或「只報不刪」,新系統照樣可以用,拍給中樞。</p>
+<p>• <b>核可(Jim 10-15 裁定)</b>:安裝包裡的 <code>approval.json</code> 要是「已核准」才會裝。還沒經 Jim 驗收的包,一鍵安裝會停在第 0 步並印「這一版尚未經 Jim 驗收,不得裝到正式機。請先完成驗收。」—— 什麼都沒動,不算故障,拍給中樞即可。不要自己改 <code>approval.json</code>。</p>
 <p>• <b>【現場驗】以下兩件本機只驗到「註冊得進去、查得到、各欄正確」;開機後真的會起來,要在 129 驗(不算已驗):</b><br>
 ① 用 SYSTEM 身分註冊的「Atlas 開機自啟」排程(開機時跑 <code>boot.py run</code>)—— 第 2 行的重新開機後,第 3 行打得開 <code>http://ME129:5000</code> 才算驗過;打不開照第 4、5 行做。<br>
 ② <code>setx /M</code> 設的機器層變數 <code>ATLAS_IE_SPEC_XLSX</code> —— 重新開機後 IE 編輯頁打得開、沒有「規格來源讀不到」才算驗過;有就拍給中樞。</p>

@@ -175,6 +175,19 @@ def gate_leak(cmd=None):
     return r.returncode == 0, 'exit=%s;%s' % (r.returncode, tail[0][:120])
 
 
+APPROVAL_NAME = 'approval.json'          # ★工單 20261015 第十項 10-1(Jim 2026-10-15 15:06):核可記錄,出包預設「未核准」
+
+
+def write_approval(out, msha):
+    """10-1:寫核可記錄。欄位 包名 / MANIFEST sha256 / 驗收者 / 驗收日期 / 驗收範圍 / 狀態;出包一律「未核准」。
+    Jim 驗過之後才由中樞用 tools/oneclick/approve_pack.py 改成「已核准」並重算雜湊清單(本工具不會寫已核准)。"""
+    rec = {'包名': os.path.basename(os.path.normpath(out)), 'MANIFEST sha256': msha, '驗收者': '', '驗收日期': '', '驗收範圍': '',
+           '狀態': '未核准'}
+    with open(os.path.join(out, APPROVAL_NAME), 'w', encoding='utf-8') as f:
+        json.dump(rec, f, ensure_ascii=False, indent=1)
+    return rec
+
+
 def gate_manifest(out):
     """二 MANIFEST 逐檔 sha256 與磁碟相符(含 tree/);從磁碟重算,不信 build 過程記憶體裡的值。回 (ok, problems)。"""
     probs = []
@@ -199,7 +212,7 @@ def gate_manifest(out):
     for dp, _dn, fn in os.walk(out):
         for f_ in fn:
             rel = os.path.relpath(os.path.join(dp, f_), out).replace(os.sep, '/')
-            if rel not in ('MANIFEST.json', 'MANIFEST.sha256'):
+            if rel not in ('MANIFEST.json', 'MANIFEST.sha256', APPROVAL_NAME):   # approval.json 記的是 MANIFEST 的 sha256,不能反過來被 MANIFEST 記雜湊
                 on_disk.add(rel)
     extra = sorted(on_disk - set(files))
     if extra:
@@ -462,6 +475,10 @@ def main():
         'source_commit': head,
         'source_branch': hbranch,
         'wheels': n_wheels,
+        # ★第十項 10-1:核可記錄 approval.json 與 MANIFEST 同層;它記 MANIFEST 的 sha256,所以不列進 files(否則互記雜湊、解不開);
+        #   它的雜湊列在一鍵安裝資料夾的 雜湊清單.txt(核准後由中樞重算)。一鍵安裝第 0 步:狀態 ≠ 已核准 → 停手。
+        'approval_file': APPROVAL_NAME,
+        'approval_binding': 'approval.json 的「MANIFEST sha256」必須 == 本 MANIFEST.json 的 sha256、「包名」必須 == 安裝包資料夾名',
         'files': files,
     }
     with open(os.path.join(out, 'MANIFEST.json'), 'w', encoding='utf-8') as f:
@@ -470,6 +487,8 @@ def main():
     with open(os.path.join(out, 'MANIFEST.sha256'), 'w', encoding='ascii') as f:     # 總 manifest 的 sha256(條 1 第二項)
         f.write('%s *MANIFEST.json\n' % msha)
     print('總 manifest sha256：%s' % msha)
+    rec = write_approval(out, msha)
+    print('核可記錄:%s 狀態=%s(第十項:出包預設未核准;Jim 驗收後由中樞改已核准)' % (APPROVAL_NAME, rec['狀態']))
     ok2, p2 = gate_manifest(out)
     print('[%s] 二 MANIFEST 逐檔 sha256 與磁碟(含 tree/)相符:%s' % ('OK' if ok2 else 'X', '全數相符' if ok2 else '；'.join(p2[:5])))
     if not ok2:

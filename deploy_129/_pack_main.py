@@ -369,6 +369,7 @@ def main():
     ap = argparse.ArgumentParser(description='ME129 雙擊包主鏈（現場請改用 deploy_129.bat）')
     ap.add_argument('--root', default=None, help='不給 = 依 _site_detect 偵測現場正在服務的那一套(演練/一鍵安裝會給)')
     ap.add_argument('--confirm', default=None, help='中樞的安裝目標確認檔(安裝目標確認.json)')
+    ap.add_argument('--resume', action='store_true', help='一鍵安裝第 4 步續裝(服務是它自己停的;目標已在第 2 步定案,需 --root 與確認檔一致)')
     ap.add_argument('--db', default=os.environ.get('ATLAS_DB'))
     ap.add_argument('--port', type=int, default=dep.DEFAULT_PORT)
     ap.add_argument('--dry-run', action='store_true')
@@ -408,7 +409,8 @@ def main():
     _emit('  ── 0-0 安裝目標偵測(現場正在服務的是哪一套)' + '─' * 20)
     try:
         det = dep.site.decide(a.port, explicit_root=a.root,
-                              confirm_paths=[a.confirm, os.path.join(os.path.dirname(PACK), dep.site.CONFIRM_NAME)])
+                              confirm_paths=[a.confirm, os.path.join(os.path.dirname(PACK), dep.site.CONFIRM_NAME)],
+                              resume=bool(a.resume and a.root))
     except Exception as e:                                           # noqa: BLE001
         _emit('  [X] 偵測過程例外:%r → 停手(什麼都沒動)' % (e,))
         return 5

@@ -15,12 +15,15 @@
   P  現場沒有規格檔:包內不帶規格檔、環境沒有 ATLAS_IE_SPEC_XLSX → 必須停在安裝鏈的規格來源那一步並指名缺什麼,自動還原
   S2 清除舊安裝(第九項):第二套安裝(含自帶 python)+ 指向它的舊排程 + 舊安裝包資料夾 + 舊環境變數 + 三地舊備份,資料夾帶確認檔 →
      安裝成功後舊的全不見、備份一個不少、白名單雜湊不變、新套仍在服務
+  A  核可狀態(第十項,Jim 2026-10-15 15:06):未核准的包 → 停在第 0 步、什麼都不動;同一包經 approve_pack 核准後 → 照常裝成功
+     (其餘劇本的資料夾一律先用 approve_pack --drill 核准,否則全部會停在第 0 步)
   F  第 4 步失敗(驗七項期望值故意錯)→ 印「已還原」,三項(程式碼雜湊 / DB 指紋 / 服務存活)都回到進場前(不得出現「不明」)
 紅向(舊版放回去,在該劇本下必須翻紅;放回去仍綠 = 劇本沒咬到):
   RN 舊包(5ce1ffb,git 版主鏈)在 129 形態(有 .git、沒有 git)→ 必須失敗(不得成功)
   RS 把偵測換成「永遠用預設路徑」(= 寫死)的包變體 → 劇本 S 的「停在第 2 步」必須不成立
   RP 把規格來源那一步拿掉的包變體 → 劇本 P 的「停在規格來源」必須不成立
-分段(2026-10-15 中樞裁示二):ATLAS_DRILL_ONLY=前提|N|F|S|S2|P|RN|RS|RP 只跑該劇本(一支一行程);
+  RA 把一鍵安裝第 0 步核可檢查拿掉 → 未核准的包必須裝得進去(= 劇本 A 咬得到)
+分段(2026-10-15 中樞裁示二):ATLAS_DRILL_ONLY=前提|N|F|S|S2|A|P|RN|RS|RP|RA 只跑該劇本(一支一行程);
   依序背景跑、紅就停、收尾彙總表:python tools/run_drill_segments.py --pack <新包目錄> --tag <輪名>
 需 ATLAS_DRILL=1、ATLAS_DRILL_PACK=<新包目錄>;舊包預設取 DC 的 安裝包_20261014_5ce1ffb_現場文件同步。
 """
@@ -40,6 +43,8 @@ import urllib.request
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import drill_ports                        # noqa: E402  演練埠快照 / 跨段清理(2026-10-15 中樞裁示:F 紅不得用推測結案)
 DC_INST = r'D:\smartpn-datacenter\DC\5_產出\更新包\SmartPN_Install_129'
 OLD_PACK = os.environ.get('ATLAS_DRILL_OLD_PACK') or os.path.join(DC_INST, '安裝包_20261014_5ce1ffb_現場文件同步')
 OLD_TREE = os.path.join(OLD_PACK, 'tree')
@@ -49,6 +54,14 @@ BASE = tempfile.mkdtemp(prefix='drill_v2_')
 RES = []
 TASKS = ('atlas_pack_drill_backup', 'atlas_pack_drill_autostart', 'atlas_pack_drill_second_install', 'atlas_pack_drill_old_server')
 OLD_ENV = 'ATLAS_DRILL_OLDVAR'            # 劇本 S2 的舊環境變數(使用者層;reset 會清)
+SELF_PIDS = os.environ.get('ATLAS_DRILL_SELF_PIDS') or os.path.join(BASE, 'self_pids.jsonl')
+CLEAN = {'ok': None, 'snap': None}
+
+
+def mine(pid, what):
+    """自記:本段自己起的行程 PID(當場寫檔,不靠事後推)。段後歸屬就沿父 PID 追到這份清單。"""
+    with open(SELF_PIDS, 'a', encoding='utf-8') as f:
+        f.write(json.dumps({'pid': pid, 'what': what, 't': time.strftime('%Y-%m-%d %H:%M:%S')}, ensure_ascii=False) + '\n')
 
 
 def ck(n, ok, d=''):
@@ -155,14 +168,23 @@ def make_site(name, with_git_dir=False):
 
 
 def start_site(site, env):
-    subprocess.Popen(['cmd', '/c', os.path.join(site, 'flask_backend', 'start.bat')], cwd=os.path.join(site, 'flask_backend'),
-                     env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     creationflags=0x00000008 | 0x00000200 | 0x08000000)
+    p = subprocess.Popen(['cmd', '/c', os.path.join(site, 'flask_backend', 'start.bat')], cwd=os.path.join(site, 'flask_backend'),
+                         env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=0x00000008 | 0x00000200 | 0x08000000)
+    mine(p.pid, 'start.bat 起服務 %s' % site)
     return wait_alive()
 
 
-def make_folder(pack, name, confirm_root=None):
-    """組一鍵安裝資料夾(用 tools/oneclick/make_folder.py;包放成 安裝包_drill;confirm_root → 一併放 安裝目標確認.json)。"""
+def approve(folder):
+    """第十項:演練資料夾用 approve_pack --drill 核准(只准暫存區)。"""
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'oneclick', 'approve_pack.py'), '--folder', folder, '--by', 'Jim(演練)',
+                        '--date', time.strftime('%Y-%m-%d'), '--scope', '安裝演練 v2', '--drill'], capture_output=True, encoding='utf-8', errors='replace')
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def make_folder(pack, name, confirm_root=None, approved=True, mutate_oneclick=None):
+    """組一鍵安裝資料夾(用 tools/oneclick/make_folder.py;包放成 安裝包_drill;confirm_root → 一併放 安裝目標確認.json)。
+    approved:預設用 approve_pack 核准(第十項);mutate_oneclick:改資料夾裡的 oneclick_install.py(紅向用)。"""
     stage = os.path.join(BASE, name + '_src', '安裝包_drill')
     shutil.copytree(pack, stage)
     out = os.path.join(BASE, name)
@@ -170,14 +192,20 @@ def make_folder(pack, name, confirm_root=None):
                        + (['--confirm-root', confirm_root] if confirm_root else []),
                        capture_output=True, encoding='utf-8', errors='replace')
     assert r.returncode == 0, r.stdout + r.stderr
+    if mutate_oneclick:
+        mutate_oneclick(os.path.join(out, 'oneclick_install.py'))
+    if approved:
+        approve(out)
     return out
 
 
 def click(folder, env, timeout=1800):
     t0 = time.time()
-    p = subprocess.run(['cmd', '/c', os.path.join(folder, '一鍵安裝.bat')], cwd=folder, env=env, stdin=subprocess.DEVNULL,
-                       capture_output=True, timeout=timeout)
-    out = (p.stdout or b'').decode('utf-8', 'replace')
+    p = subprocess.Popen(['cmd', '/c', os.path.join(folder, '一鍵安裝.bat')], cwd=folder, env=env, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    mine(p.pid, '一鍵安裝.bat %s' % folder)
+    so, _se = p.communicate(timeout=timeout)
+    out = (so or b'').decode('utf-8', 'replace')
     logs = sorted(f for f in os.listdir(folder) if f.startswith('一鍵安裝紀錄_'))
     if logs:
         out = open(os.path.join(folder, logs[-1]), encoding='utf-8', errors='replace').read()
@@ -231,6 +259,7 @@ def fake_second(base):
         'socketserver.TCPServer(("127.0.0.1",port),H).serve_forever()\n')
     p = subprocess.Popen([sys.executable, os.path.join(sec, 'flask_backend', 'serve.py'), str(PORT)], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+    mine(p.pid, '假第二套服務 %s' % sec)
     subprocess.run(['schtasks', '/create', '/tn', 'atlas_pack_drill_second_install', '/tr',
                     '"%s" "%s" run' % (sys.executable, os.path.join(sec, 'flask_backend', 'boot.py')),
                     '/sc', 'once', '/st', '23:59', '/f'], capture_output=True)
@@ -263,6 +292,8 @@ def reset():
     kill_site_watchdogs()
     kill_port()
     del_tasks()
+    # ★跨段:清演練埠上的任何監聽者 + 任何演練目錄的看門狗/服務(不限本段目錄),連續 3 次確認乾淨(v2r3 劇本 F 紅的教訓)
+    CLEAN['ok'], CLEAN['snap'], _k = drill_ports.clean(PORT, say=lambda m: print('  ' + m))
 
 
 def no_spec(dst, man):
@@ -441,13 +472,69 @@ def seg_s2():
     ck('S2-6 清完之後新套仍在服務', alive())
 
 
+NOT_APPROVED_MSG = '這一版尚未經 Jim 驗收,不得裝到正式機。請先完成驗收。'
+
+
+def bk_files(env):
+    return sorted(os.path.join(dp, f) for k in ('ATLAS_BK_LOCAL', 'ATLAS_BK_HUB', 'ATLAS_BK_ACER', 'ATLAS_BACKUP_SHARE')
+                  for dp, dn, fn in os.walk(env[k]) for f in fn)
+
+
+def scenario_a(tag, mutate=None):
+    """未核准的資料夾按下去:回 (rc, out, 什麼都沒動?, 起始狀態, site, env, fold)。"""
+    site, cfg = make_site('%s_site' % tag)
+    env = site_env(cfg)
+    up = start_site(site, env)
+    dep, s0 = code_state(site, NEW_PACK)
+    db0, bk0 = fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db')), bk_files(env)
+    fold = make_folder(NEW_PACK, '%s_folder' % tag, confirm_root=site, approved=False, mutate_oneclick=mutate)
+    rc, out, dt = click(fold, env)
+    open(os.path.join(BASE, '%s_out.txt' % tag), 'w', encoding='utf-8').write(out)
+    dep, s1 = code_state(site, NEW_PACK)
+    untouched = (dep.snapshot_diff(s0, s1) == [] and fp(os.path.join(site, 'flask_backend', 'data', 'atlas.db')) == db0 and alive()
+                 and bk_files(env) == bk0 and not [f for f in os.listdir(fold) if f.startswith(('主鏈紀錄_', '進場前庫備份_'))])
+    stopped0 = rc == 10 and NOT_APPROVED_MSG in out and '停在第 0 步' in out and '[第 1/6 步]' not in out
+    return up, rc, out, stopped0, untouched, site, env, fold
+
+
+def seg_a():
+    print('\n── 劇本 A:核可狀態(第十項:未核准的版本不得上正式機)──')
+    up, rc, out, stopped0, untouched, site, env, fold = scenario_a('A')
+    rec = json.load(open(os.path.join(fold, '安裝包_drill', 'approval.json'), encoding='utf-8'))
+    ck('A0 前提:舊服務在演練埠服務中、資料夾裡的包 approval.json 狀態 = 未核准、沒有 首裝例外.txt',
+       up and rec.get('狀態') == '未核准' and not os.path.exists(os.path.join(fold, '首裝例外.txt')), rec)
+    ck('A1 未核准 → exit 10、停在第 0 步、印「%s」、沒進第 1 步' % NOT_APPROVED_MSG, stopped0, (rc, out[-600:]))
+    ck('A2 什麼都沒動:程式碼逐檔雜湊、DB 指紋、服務存活、三地備份目錄、沒有主鏈紀錄/進場前庫備份', untouched)
+    approve(fold)
+    rc2, out2, dt = click(fold, env)
+    open(os.path.join(BASE, 'A_approved_out.txt'), 'w', encoding='utf-8').write(out2)
+    ck('A3 同一包經 approve_pack 核准(雜湊清單重算)後 → 第 0 步放行、exit 0、安裝成功(%.0f 秒)' % dt,
+       rc2 == 0 and '[OK] 已核准' in out2 and '安裝成功' in out2 and alive(), (rc2, re.findall(r'.*(?:已核准|未核准|停在).*', out2)[:4], out2[-500:]))
+
+
+def seg_ra():
+    print('\n── 紅向 RA:一鍵安裝第 0 步核可檢查拿掉 ──')
+
+    def drop_gate(p):
+        t = open(p, encoding='utf-8').read()
+        t2 = t.replace('        step0_approval(pack)\n', '        pass                                   # 紅向 RA:核可檢查拿掉\n')
+        assert t2 != t
+        open(p, 'w', encoding='utf-8').write(t2)
+    up, rc, out, stopped0, untouched, site, env, fold = scenario_a('RA', mutate=drop_gate)
+    ck('RA 拿掉核可檢查 → 未核准的包裝得進去(「停在第 0 步」必須不成立,且 exit 0 安裝成功)', up and not stopped0 and rc == 0 and '安裝成功' in out,
+       (rc, out[-300:]))
+
+
 def seg_rn():
     print('\n── 紅向 RN:舊包(git 版主鏈)在 129 形態(有 .git、沒有 git)──')
     site, cfg = make_site('RN_site', with_git_dir=True)
     env = site_env(cfg)
     start_site(site, env)
-    r = subprocess.run([sys.executable, os.path.join(OLD_PACK, '_pack_main.py'), '--root', site, '--port', str(PORT),
-                        '--log', os.path.join(BASE, 'RN_chain.log')], cwd=OLD_PACK, env=env, capture_output=True, encoding='utf-8', errors='replace', timeout=900)
+    r = subprocess.Popen([sys.executable, os.path.join(OLD_PACK, '_pack_main.py'), '--root', site, '--port', str(PORT),
+                          '--log', os.path.join(BASE, 'RN_chain.log')], cwd=OLD_PACK, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         encoding='utf-8', errors='replace')
+    mine(r.pid, '舊包主鏈 _pack_main.py(RN)')
+    r.stdout, r.stderr = r.communicate(timeout=900)
     ck('RN 舊主鏈在無 git 機器上必須失敗(exit ≠ 0,且是找不到 git 那一類)', r.returncode != 0 and ('FileNotFoundError' in (r.stdout + r.stderr) or 'git' in (r.stdout + r.stderr)),
        (r.returncode, (r.stdout + r.stderr)[-400:]))
 
@@ -483,7 +570,8 @@ def seg_rp():
 
 
 # 分段跑(2026-10-15 中樞裁示二):每個劇本一支獨立行程,ATLAS_DRILL_ONLY=<劇本>;由 tools/run_drill_segments.py 依序背景啟動
-SEGMENTS = [('前提', seg_pre), ('N', seg_n), ('F', seg_f), ('S', seg_s), ('S2', seg_s2), ('P', seg_p), ('RN', seg_rn), ('RS', seg_rs), ('RP', seg_rp)]
+SEGMENTS = [('前提', seg_pre), ('N', seg_n), ('F', seg_f), ('S', seg_s), ('S2', seg_s2), ('A', seg_a), ('P', seg_p), ('RN', seg_rn), ('RS', seg_rs),
+            ('RP', seg_rp), ('RA', seg_ra)]
 
 
 def main():
@@ -497,8 +585,14 @@ def main():
         return 2
     print('演練目錄:%s' % BASE)
     print('新包:%s\n舊包:%s\n劇本:%s' % (NEW_PACK, OLD_PACK, only or '全部'))
-    reset()
-    assert not alive(), '演練埠 %d 已有人在聽,環境不獨佔就別開始' % PORT
+    mine(os.getpid(), '演練本體(%s)' % (only or '全部'))
+    # ★啟動前:演練埠必須已經乾淨(無人聽、沒有任何演練埠看門狗/服務);不乾淨就停手、印出是誰,不得自己殺掉硬跑
+    s0 = drill_ports.snapshot(PORT)
+    if not s0['clean']:
+        print('[X] 演練埠 %d 啟動前不乾淨 → 本劇本不跑(不殺、不硬跑):' % PORT)
+        print('\n'.join(drill_ports.describe(s0)))
+        return 2
+    del_tasks()
     if only != '前提' and shutil.which('git', path=nogit_path()) is not None:   # 每個劇本都先守住「無 git」前提(不計入本劇本項數)
         print('[X] 前提不成立:去掉 git 的 PATH 上仍找得到 git → 本劇本不跑')
         return 2
@@ -509,6 +603,8 @@ def main():
                 reset()
     finally:
         reset()
+    ck('收尾 演練埠清乾淨:無人聽、沒有任何演練埠看門狗/服務(連續 3 次確認)', CLEAN['ok'] and CLEAN['snap']['clean'],
+       '\n'.join(drill_ports.describe(CLEAN['snap'])) if CLEAN['snap'] else '沒有清除結果')
     n_ok = sum(1 for _, ok in RES if ok)
     if not RES:
         print('[X] 本劇本一項都沒驗到')

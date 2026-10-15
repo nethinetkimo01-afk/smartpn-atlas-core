@@ -48,6 +48,10 @@ def build_folder(name):
     p = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'oneclick', 'make_folder.py'), '--pack', D.DRILL_PACK_SRC, '--out', out],
                        capture_output=True, encoding='utf-8', errors='replace', timeout=900)
     assert p.returncode == 0, p.stdout + p.stderr
+    # 第十項(Jim 2026-10-15 15:06):未核准的包停在第 0 步;本測試驗的是第 1~6 步,先核准演練資料夾
+    p = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'oneclick', 'approve_pack.py'), '--folder', out, '--by', 'Jim(演練)',
+                        '--date', time.strftime('%Y-%m-%d'), '--scope', 'test_oneclick_install'], capture_output=True, encoding='utf-8', errors='replace')
+    assert p.returncode == 0, p.stdout + p.stderr
     return out
 
 

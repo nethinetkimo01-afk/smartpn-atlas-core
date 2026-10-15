@@ -4,6 +4,9 @@
 放在【129上線_複製這個_*】資料夾裡,與 安裝包_*(內含 _pack_main.py / _deploy_129.py)、庫快照、內容指標.json、db_fingerprint.py、雜湊清單.txt 同層。
 不問任何問題、不需要任何輸入。依序六步,任何一步失敗就自動還原並停:
 
+  0 核可狀態(工單 20261015 第十項;Jim 2026-10-15 15:06「正式系統跟我的測試系統,務必分開,你今天把未核准的版本更新到 129,
+    就是錯誤的行為」):安裝包的 approval.json 狀態 ≠ 已核准 → 停手,什麼都不動,印「這一版尚未經 Jim 驗收,不得裝到正式機。請先完成驗收。」
+    唯一例外:同資料夾有 Jim 明示的 首裝例外.txt(寫明這個包的 MANIFEST sha256、Jim 的一句話、日期)。
   1 核 雜湊清單.txt 的每一個雜湊(不符 → 停,印出哪一個;此時什麼都沒動)
   2 進場前現況記錄(電腦名稱、5000 是否在聽與 PID、DB 指紋、程式碼逐檔快照;不用 git)→ 存檔
   3 安裝:跑安裝包原本的主鏈 _pack_main.py(它自己做備份、停服務、換碼、migrate、冒煙、完整性、失敗自動還原)
@@ -45,6 +48,9 @@ LOGF = None
 IND_NAME = '內容指標.json'
 CHAIN_ARGS = []                     # 第 2 步偵測到的安裝目標(--root ...),傳給主鏈
 HASHLIST = '雜湊清單.txt'
+APPROVAL_NAME = 'approval.json'      # 第十項 10-1:安裝包裡的核可記錄
+EXCEPTION_NAME = '首裝例外.txt'       # 第十項 10-2:唯一例外(Jim 明示)
+NOT_APPROVED_MSG = '這一版尚未經 Jim 驗收,不得裝到正式機。請先完成驗收。'
 SEVEN = ('ie_process', 'ob_header', 'model', 'model_post_op', 'model_ie_post_value', 'model_key_blank', 'mp_total')
 
 
@@ -81,6 +87,80 @@ def head(n, title):
     say('=' * 70)
     say('[第 %s/6 步] %s' % (n, title))
     say('=' * 70)
+
+
+# ── 0 核可狀態(第十項)────────────────────────────────────────────────────────
+def check_exception(path, msha):
+    """首裝例外.txt 要同時寫明:這個包的 MANIFEST sha256(完整 64 字)、Jim 的一句話(「Jim:」開頭那一行)、日期(YYYY-MM-DD)。
+    回 (ok, 說明)。缺一不算例外。"""
+    try:
+        t = open(path, encoding='utf-8-sig').read()
+    except UnicodeDecodeError:
+        t = open(path, encoding='mbcs', errors='replace').read()
+    shas = [x.lower() for x in re.findall(r'\b[0-9a-fA-F]{64}\b', t)]
+    jim = re.search(r'^\s*Jim\s*[::]\s*(\S.*)$', t, re.M)
+    dates = re.findall(r'\b(20\d\d)-(\d\d)-(\d\d)\b', t)
+    okd = False
+    for y, m, d in dates:
+        try:
+            time.strptime('%s-%s-%s' % (y, m, d), '%Y-%m-%d')
+            okd = True
+        except ValueError:
+            pass
+    miss = []
+    if msha not in shas:
+        miss.append('沒寫這個包的 MANIFEST sha256(%s…)' % msha[:16] if not shas else '寫的 sha256 不是這個包的(這個包是 %s…)' % msha[:16])
+    if not jim:
+        miss.append('沒有「Jim:」開頭的那一句話')
+    if not okd:
+        miss.append('沒有日期(YYYY-MM-DD)')
+    if miss:
+        return False, ';'.join(miss)
+    return True, 'Jim:%s' % jim.group(1).strip()[:80]
+
+
+def step0_approval(pack):
+    """第十項 10-2:未核准 → 停手(Stop 0,什麼都不動);已核准或有效的首裝例外 → 往下。"""
+    head(0, '核可狀態(未經 Jim 驗收的版本不得裝到正式機;只讀)')
+    mf = os.path.join(pack, 'MANIFEST.json')
+    ap = os.path.join(pack, APPROVAL_NAME)
+    if not os.path.isfile(mf):
+        raise Stop(0, NOT_APPROVED_MSG, restored=None, detail='安裝包裡沒有 MANIFEST.json(尚未動任何東西)')
+    msha = sha256(mf)
+    say('  安裝包      :%s' % os.path.basename(pack))
+    say('  MANIFEST sha256:%s' % msha)
+    rec, why = None, ''
+    if not os.path.isfile(ap):
+        why = '安裝包裡沒有 %s' % APPROVAL_NAME
+    else:
+        try:
+            rec = json.load(open(ap, encoding='utf-8-sig'))
+        except Exception as e:                                       # noqa: BLE001
+            why = '%s 讀不出來:%r' % (APPROVAL_NAME, e)
+    if rec is not None:
+        for k in ('包名', 'MANIFEST sha256', '驗收者', '驗收日期', '驗收範圍', '狀態'):
+            say('  核可記錄 %-14s:%s' % (k, rec.get(k, '(沒有這一欄)')))
+        if rec.get('狀態') != '已核准':
+            why = '核可記錄的狀態是「%s」' % rec.get('狀態')
+        elif str(rec.get('MANIFEST sha256') or '').lower() != msha:
+            why = '核可記錄核准的是另一個包(記 %s…,這個包是 %s…)' % (str(rec.get('MANIFEST sha256'))[:16], msha[:16])
+        elif rec.get('包名') != os.path.basename(pack):
+            why = '核可記錄的包名「%s」≠ 安裝包資料夾名「%s」' % (rec.get('包名'), os.path.basename(pack))
+        elif not (rec.get('驗收者') and rec.get('驗收日期') and rec.get('驗收範圍')):
+            why = '核可記錄標已核准,但驗收者 / 驗收日期 / 驗收範圍有空的'
+    if not why:
+        say('  [OK] 已核准(驗收者 %s,%s)→ 往下' % (rec.get('驗收者'), rec.get('驗收日期')))
+        return 'approved'
+    say('  [X] 未核准:%s' % why)
+    exc = os.path.join(HERE, EXCEPTION_NAME)
+    if os.path.isfile(exc):
+        ok, d = check_exception(exc, msha)
+        if ok:
+            say('  [!] 有 Jim 明示的 %s(%s)→ 依例外往下;這不等於已核准' % (EXCEPTION_NAME, d))
+            return 'exception'
+        say('  [X] %s 不成立:%s' % (EXCEPTION_NAME, d))
+        why += ';%s 不成立(%s)' % (EXCEPTION_NAME, d)
+    raise Stop(0, NOT_APPROVED_MSG, restored=None, detail='%s(尚未動任何東西)' % why)
 
 
 # ── 1 核雜湊 ─────────────────────────────────────────────────────────────────
@@ -282,7 +362,7 @@ def step4_swap(dep, pack, root, db, port, pre):
         raise Stop(4, '換庫後七項內容指標不相符:%s' % ' / '.join(x.strip() for x in out.splitlines() if x.strip())[-300:])
     say('  [OK] 4-4 換上去後(服務起來之前)七項逐項相同')
     # 4-5 起服務(再跑一次主鏈:冪等,起服務、跑 migrate、冒煙)
-    rc, cout = run_chain(pack, 'swap')
+    rc, cout = run_chain(pack, 'swap', ['--resume'])     # 服務是本步自己停的;目標沿用第 2 步定案(v2r4 劇本 S2 實得)
     if rc not in (0, 3):
         raise Stop(4, '換庫後重跑主鏈失敗:%s' % chain_reason(cout))
     ok2, out2 = verify_seven(fpx, db, ind_path, '服務起來之後')
@@ -439,9 +519,12 @@ def main():
     pre = None
     pack = dep = None
     try:
+        step = 0
+        pack = find_pack()
+        step0_approval(pack)
+        step = 1
         ents = step1_hashes()
         step = 2
-        pack = find_pack()
         dep = load_dep(pack)
         port = int(os.environ.get('ATLAS_PORT') or dep.DEFAULT_PORT)
         head(2, '安裝目標偵測(現場正在服務的是哪一套;只讀)')
@@ -531,8 +614,10 @@ def main():
             elif restored is False:
                 tail = ('還原失敗:%s——請不要再按,立刻拍給中樞。' % '；'.join(fails or ['(主鏈回報還原有紅)']))[:200]
             else:
-                tail = '尚未動任何東西,等同按下去之前。'          # 第 1、2 步只讀不寫
+                tail = '尚未動任何東西,等同按下去之前。'          # 第 0、1、2 步只讀不寫
             lines = ['停在第 %d 步:%s' % (n, s.reason[:120]), tail, '請把這個畫面拍給中樞。']
+            if n == 0:
+                lines = ['停在第 0 步:', NOT_APPROVED_MSG, '什麼都沒動。請把這個畫面拍給中樞。']
         banner(lines, False)
         say('細節:%s' % (s.detail or s.reason))
         say('紀錄檔在:%s' % HERE)

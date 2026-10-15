@@ -98,6 +98,19 @@ def scenarios(decide):
                 'arguments': '"%s\\flask_backend\\boot.py" run' % C, 'workdir': '', 'user': 'S-1-5-18', 'runlevel': ''}
         d = decide(5000, cfg=cfg1, tasks=[task], lst=[])
         check('S8 ONSTART 排程指到的第二套出現在候選(印排程名)且停手', (not d['ok']) and C in txt(d) and 'SmartPN IE Server' in txt(d), txt(d)[-160:])
+        # ── 第 4 步續裝(v2r4 劇本 S2 實得:服務是一鍵安裝第 4 步自己停的 → 重跑主鏈時沒人聽 + 另一套 → 原本停手)
+        json.dump({'root': B}, open(cf, 'w', encoding='utf-8'))
+        d = decide(5000, cfg=cfg2, tasks=[], lst=[], confirm_paths=[cf], explicit_root=B, resume=True)
+        check('R1 續裝:沒人聽 + 另一套 A + 確認檔 = 指定 = B → 沿用 B,並印出另一套不動', d['ok'] and d['root'] == os.path.normpath(B)
+              and '第 4 步續裝' in txt(d) and A in txt(d), txt(d)[-200:])
+        d = decide(5000, cfg=cfg2, tasks=[], lst=[], confirm_paths=[cf], explicit_root=B, resume=False)
+        check('R2 同樣情況但不是續裝(第 2 步語意)→ 照舊停手', not d['ok'], txt(d)[-100:])
+        d = decide(5000, cfg=cfg2, tasks=[], lst=[], confirm_paths=[], explicit_root=B, resume=True)
+        check('R3 續裝但沒有確認檔 → 照舊停手', not d['ok'], txt(d)[-100:])
+        d = decide(5000, cfg=cfg2, tasks=[], lst=[], confirm_paths=[cf], explicit_root=A, resume=True)
+        check('R4 續裝但確認檔(B)≠ 指定(A)→ 照舊停手', not d['ok'], txt(d)[-100:])
+        d = decide(5000, cfg=cfg2, tasks=[], lst=lisA, confirm_paths=[cf], explicit_root=B, resume=True)
+        check('R5 續裝但現場其實有人在服務 A(≠ B)→ 照舊停手(續裝不放寬「有人在聽」那一支)', not d['ok'], txt(d)[-100:])
     finally:
         shutil.rmtree(base, ignore_errors=True)
     return res
@@ -126,14 +139,17 @@ def main():
         print('紅向①:改前版本 %s 的安裝鏈(路徑寫死)' % OLD_REV)
         r1 = static(read_old)
 
-        def hardcoded(port, cfg=None, explicit_root=None, confirm_paths=(), tasks=None, lst=None):
+        def hardcoded(port, cfg=None, explicit_root=None, confirm_paths=(), tasks=None, lst=None, resume=False):
             return {'ok': True, 'root': os.path.normpath(cfg['default_root']), 'lines': ['(寫死:一律用預設路徑 %s)' % cfg['default_root']]}
         print('紅向②:decide 換成「永遠用預設路徑」')
         r2 = scenarios(hardcoded)
-        need = {1: 'S2', 2: 'S3', 4: 'S5', 6: 'S7', 7: 'S8'}
+        need = {1: 'S2', 3: 'S3', 5: 'S5', 7: 'S7', 8: 'S8'}         # scenarios 結果順序:前提、S2、S9、S3、S4、S5、S6、S7、S8、R1…(C-1493 插入 S9 後索引未跟著挪,10-15 修)
         red = [need[i] for i in need if not r2[i]]
-        print('紅向結果:① S1 %s;② 翻紅 %s' % ('紅' if not r1[0] else '綠(不合)', '、'.join(red)))
-        return 0 if (not r1[0] and len(red) == len(need)) else 1
+        print('紅向③:decide 的續裝放寬拿掉(resume 一律當 False)')
+        r3 = scenarios(lambda *a, **k: site.decide(*a, **dict(k, resume=False)))
+        red3 = not r3[9]                                             # R1 在 scenarios 結果的第 10 項
+        print('紅向結果:① S1 %s;② 翻紅 %s;③ R1 %s' % ('紅' if not r1[0] else '綠(不合)', '、'.join(red), '紅' if red3 else '綠(不合)'))
+        return 0 if (not r1[0] and len(red) == len(need) and red3) else 1
 
     def read(f):
         p = os.path.join(ROOT, *f.split('/'))

@@ -55,7 +55,9 @@ def main():
     if os.path.isfile(old):
         t = open(old, encoding='utf-8').read().replace('<body>', '<body>' + NOTE, 1)
         open(os.path.join(a.out, '附件_詳細清單_供查閱.html'), 'w', encoding='utf-8').write(t)
-    ents = [('%s/MANIFEST.json' % pk), snap_name, '129現場卡_Jim.html', '129上線操作卡.md', 'db_fingerprint.py', '內容指標.json', '啟動.bat', 'start_service.py']
+    if not os.path.isfile(os.path.join(dst_pk, 'approval.json')):    # 第十項 10-1:包必須帶核可記錄(出包預設未核准)
+        raise SystemExit('安裝包 %s 沒有 approval.json(第十項:出包必須寫核可記錄)' % pk)
+    ents = [('%s/MANIFEST.json' % pk), ('%s/approval.json' % pk), snap_name, '129現場卡_Jim.html', '129上線操作卡.md', 'db_fingerprint.py', '內容指標.json', '啟動.bat', 'start_service.py']
     if a.confirm_root:
         with open(os.path.join(a.out, '安裝目標確認.json'), 'w', encoding='utf-8') as f:
             json.dump({'root': a.confirm_root}, f, ensure_ascii=False)
