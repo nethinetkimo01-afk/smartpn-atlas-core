@@ -49,7 +49,7 @@ except Exception:
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, 'deploy_129')
 # 包的內容物（白名單；不是「整個資料夾抓下去」——那會把 last_run.log／__pycache__ 一起帶上機）
-PACK_FILES = ('deploy_129.bat', '_pack_main.py', '_deploy_129.py', '_credcheck.py',
+PACK_FILES = ('deploy_129.bat', '_pack_main.py', '_deploy_129.py',          # _credcheck.py 自 2026-10-15 起不入包(主鏈去 git 化,沒人呼叫它)
               'OPERATIONS_129.md', 'README.md',
               # ★八步化（129_CUTOVER_PLAN 第二部）新增的三支驅動 ＋ 還原入口。
               #   `atlas_129_rollback.bat` 一定要在包裡：它是現場**出事那一刻**唯一要打的那一行，

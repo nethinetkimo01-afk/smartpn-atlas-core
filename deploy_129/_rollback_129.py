@@ -254,14 +254,18 @@ def main():
             _emit('  ★服務沒起來，但**資料已經還原好了**。請拍照回報，不要再跑第二次。')
             return 1
 
-    # ── 4. 印出還原後的 sha 與 ie_process 筆數 ──
-    p = subprocess.run(['git', '-C', root, 'rev-parse', 'HEAD'], capture_output=True,
-                       text=True, encoding='utf-8', errors='replace')
-    sha = (p.stdout or '').strip()
+    # ── 4. 印出還原後的版本與 ie_process 筆數 ──
+    # ★2026-10-15 主鏈去 git 化:129 沒有 git,版本改由 /api/health 的 build 指紋判(不呼叫 git)。
+    build = None
+    try:
+        import json as _json
+        build = (_json.loads(body or '{}') or {}).get('build') if not a.no_start else None
+    except Exception:                                                # noqa: BLE001
+        build = None
     _emit('')
     _emit('=' * 70)
     _emit('[OK] 還原完成')
-    _emit('     現場 sha        ：%s' % (sha or '(取不到)'))
+    _emit('     現場版本(build) ：%s' % (build or '(未起服務或取不到)'))
     _emit('     ie_process 筆數 ：%s（還原前 %s ／ 備份內 %s）'
           % (after['ie_process_rows'], before['ie_process_rows'], cnt['ie_process_rows']))
     _emit('     actual-header   ：%s　Σ=%r' % (after['actual_headers'], after['actual_sum']))

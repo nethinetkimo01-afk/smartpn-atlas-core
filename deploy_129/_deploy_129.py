@@ -8,7 +8,7 @@
   D-37 第一偏差即中止 —— 任一步偏離劇本 → **自動回復安全態 + 非 0 退出**，絕不臨場補救。
 
 ★「安全態」的定義（回滾的驗收標準，不是感覺）：
-    程式碼 HEAD == 進場前的 HEAD
+    程式碼逐檔 sha256 == 進場前的快照(範圍 = 包內程式樹的每一個路徑;★2026-10-15 起不用 git HEAD,129 沒有 git)
   ∧ DB 三指紋 == 進場前的三指紋（ie_process 列數・actual-header 數・Σ actual_operators）
   ∧ 服務存活狀態 == 進場前的存活狀態
   第三項刻意寫成「== 進場前」而不是「== 活著」：ME129 的 port 5000 **進場前就已經是死的**
@@ -76,12 +76,10 @@ except Exception:
 # 現場預設值。全部可用環境變數覆寫——**唯一的目的是讓演練能在隔離區跑**，
 # Jim 的操作卡上一個變數都沒有（D-35：現場不做決策，就不該有旋鈕）。
 DEFAULT_REPO = os.environ.get('ATLAS_REPO') or r'C:\smartpn-atlas-core'
-DEFAULT_REMOTE = os.environ.get('ATLAS_REMOTE_URL') or 'https://github.com/Jimforsmartpn/smartpn-core.git'
-DEFAULT_BRANCH = os.environ.get('ATLAS_BRANCH') or 'release'
 DEFAULT_PORT = int(os.environ.get('ATLAS_PORT') or '5000')
 
 ACTUAL_COND = 'actual_operators IS NOT NULL AND actual_operators <> 0'
-FAIL_STAGES = ('detect', 'deps', 'verify_import', 'remote', 'bridge', 'first_update',
+FAIL_STAGES = ('detect', 'deps', 'verify_import', 'bridge', 'first_update',
                # ★八步化（129_CUTOVER_PLAN 第二部）新增的可演練失敗點。
                #   每一個都對應計畫裡明訂的一條紅向，**沒有演練鉤子的紅向等於沒驗過**。
                'backup', 'stop', 'smoke', 'integrity')
@@ -119,70 +117,82 @@ def run(cmd, cwd=None, timeout=600, env=None):
                           errors='replace', timeout=timeout, env=env)
 
 
-def git(root, *args, **kw):
-    """所有 git 呼叫的唯一入口——**強制非互動**（D-48：「git 操作絕不互動…絕不彈窗」）。
+# ── 程式碼快照(無 git 的回滾錨點)──────────────────────────────────────────
+#   ★2026-10-15 工單〈安裝目標路徑與開機自啟_129實戰缺陷〉第五項:主鏈去 git 化。
+#     129 沒有 git(現場實得:第 3 步 FileNotFoundError = subprocess 找不到 git 執行檔,堆疊見逐步記錄)。
+#     回滾錨點改成【程式碼逐檔 sha256 快照】:範圍 = 包內程式樹的每一個路徑在現場的那一份(不存在記 None)。
+#     還原 = 被換掉的檔從程式碼備份放回、新加的檔移走 → 再拍一次快照,必須與錨點逐檔相同。
 
-    ★為什麼在這裡注入而不是在呼叫端逐處加（結構性，同 watchdog 的 PORT 修法）：
-      漏一處的後果不是「多一個提示框」，是**整條安裝鏈無限期掛住**——實得 2026-08-06：
-      pack drill 的紅向 D（移走 bundle → 只剩網路這條路）跑到 `fetch origin` 時起了
-      `git credential-manager get`，CPU 歸零**卡了 20 分鐘**，log 停在「4. 設定 origin」不動。
-      在 129 現場，這等於雙擊後畫面停住、永遠等不到 `[OK]` 也等不到 `[X]`，
-      而 OPERATIONS_129.md 對現場的承諾是「1～3 分鐘看到結果」。**掛住比失敗更糟**：
-      失敗會回滾並留下證據，掛住只留下一個沒人敢關的黑視窗。
-
-    ★契約與 `flask_backend/release_gate.py::_git` **同一份**（D-42 單一表述，不另發明）：
-      有已存憑證 → 靜默取用；無憑證 → **乾淨非 0 失敗、零彈窗**。
-      **保留 credential.helper（不清空）** —— 129 上 GCM 已存的憑證仍要能用，
-      那是日後夜更取得新版的唯一憑藉；清掉會把「防彈窗」做成「永遠更新不了」。
-    """
-    env = dict(kw.pop('env', None) or os.environ)
-    env.setdefault('GIT_TERMINAL_PROMPT', '0')
-    env.setdefault('GCM_INTERACTIVE', 'Never')
-    cred = ['-c', 'credential.interactive=false', '-c', 'credential.guiPrompt=false']
-    return run(['git'] + cred + list(args), cwd=root, env=env, **kw)
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for blk in iter(lambda: f.read(1 << 16), b''):
+            h.update(blk)
+    return h.hexdigest()
 
 
-def head_commit(root):
-    p = git(root, 'rev-parse', 'HEAD')
-    return (p.stdout or '').strip() if p.returncode == 0 else ''
+BACKUP_RECORD = '_code_backup_record.json'
 
 
-def current_branch(root):
-    """回傳分支名；detached HEAD 回 None。"""
-    p = git(root, 'symbolic-ref', '--quiet', '--short', 'HEAD')
-    return (p.stdout or '').strip() or None if p.returncode == 0 else None
+def load_code_backup(root, since=0.0):
+    """讀 <安裝根>/_code_backup/ 底下【時間 ≥ since】最早的那一份換碼紀錄(= 這次按下去之後第一次真的換碼)。
+    回 {'dir','replaced','added'} 或 None。給一鍵安裝第 4 步失敗時還原程式碼用。"""
+    base = os.path.join(root, '_code_backup')
+    best = None
+    if not os.path.isdir(base):
+        return None
+    for d in os.listdir(base):
+        rec = os.path.join(base, d, BACKUP_RECORD)
+        try:
+            with io.open(rec, encoding='utf-8') as f:
+                j = json.load(f)
+        except Exception:                                            # noqa: BLE001
+            continue
+        if j.get('time', 0) >= since and (best is None or j['time'] < best[0]):
+            best = (j['time'], {'dir': os.path.join(base, d), 'replaced': j.get('replaced') or [], 'added': j.get('added') or []})
+    return best[1] if best else None
 
 
-def read_last_good(root):
-    """讀現場 RELEASE_GATE.json 的 last_good_commit。回傳 (值 or None, 說明)。
+def manifest():
+    with io.open(os.path.join(PACK, 'MANIFEST.json'), encoding='utf-8') as f:
+        return json.load(f)
 
-    ★本包**不改**這個檔（D-32／R17：閘門異動屬 PENDING_RELEASE）——只讀它。
-    """
-    gf = os.path.join(root, '00_HANDOFF', 'RELEASE_GATE.json')
-    if not os.path.isfile(gf):
-        return None, '找不到 %s' % gf
+
+def tree_paths(man=None):
+    """包內程式樹的相對路徑(以 / 分隔),來自 MANIFEST 的 files 鍵(tree/ 開頭者)。"""
+    man = man or manifest()
+    return sorted(k[5:] for k in (man.get('files') or {}) if k.startswith('tree/'))
+
+
+def code_snapshot(root, paths):
+    """{相對路徑: sha256 或 None(不存在)}。"""
+    out = {}
+    for pth in paths:
+        fp = os.path.join(root, *pth.split('/'))
+        out[pth] = _sha256_file(fp) if os.path.isfile(fp) else None
+    return out
+
+
+def snapshot_id(snap):
+    return hashlib.sha256(json.dumps(sorted(snap.items()), ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+def snapshot_diff(a, b):
+    """兩份快照逐檔不同的路徑清單。"""
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+
+
+def pack_label(man=None):
+    """版本識別 = 包名 + MANIFEST sha256(不用 commit / 分支)。"""
     try:
-        with open(gf, 'r', encoding='utf-8') as f:
-            g = json.load(f)
-    except Exception as e:
-        return None, '讀不到/解不開 %s：%s' % (gf, e)
-    v = (g.get('last_good_commit') or '').strip()
-    return (v or None), (('last_good_commit=%s' % v) if v else '本檔沒有 last_good_commit 欄')
-
-
-def resolve_commit(root, rev):
-    """這個 rev 在**這台機器的 repo** 裡解得出 commit 嗎？回傳 (sha or None, 說明)。
-
-    ★用 `rev-parse --verify <rev>^{commit}` 而不是 `cat-file -t`：後者對 tag/tree 也回東西，
-      而我們要問的是「它是不是一顆**能 checkout 的 commit**」。
-    """
-    if not rev:
-        return None, '(空值)'
-    p = git(root, 'rev-parse', '--verify', '--quiet', '%s^{commit}' % rev)
-    sha = (p.stdout or '').strip()
-    if p.returncode != 0 or not re.fullmatch(r'[0-9a-f]{40}', sha or ''):
-        return None, '本機解不出 %s（git rev-parse --verify 回 %s）' % (rev, p.returncode)
-    return sha, sha[:7]
+        with io.open(os.path.join(PACK, 'MANIFEST.sha256'), encoding='utf-8') as f:
+            msha = f.read().split()[0].strip()
+    except Exception:                                                # noqa: BLE001
+        try:
+            msha = _sha256_file(os.path.join(PACK, 'MANIFEST.json'))
+        except Exception:                                            # noqa: BLE001
+            msha = '?'
+    return '%s(MANIFEST %s)' % (os.path.basename(PACK), msha[:16])
 
 
 def port_alive(port, host='127.0.0.1'):
@@ -258,6 +268,26 @@ def stop_service(port, timeout=30, stable=3, find_pids=None, kill=None, alive=No
             say('port %d 在 %d 秒內沒有連續 %d 次確認無人在聽;最後看到的 PID=%s' % (port, timeout, stable, last or '(查不到)'))
             return False
         sleep(1)
+
+
+def start_site_service(root, port, timeout=90):
+    """用【現場自己的】flask_backend\\start.bat 起服務(還原時起回舊版用),等 port 有人聽。回 (ok, detail)。
+    ★不另造啟動方式:start.bat 是現場啟動的單一真相來源(與 detect_interpreter 同一個依據)。"""
+    bat = os.path.join(root, 'flask_backend', 'start.bat')
+    if not os.path.isfile(bat):
+        return False, '找不到 %s' % bat
+    try:
+        subprocess.Popen(['cmd', '/c', bat], cwd=os.path.dirname(bat), stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=0x00000008 | 0x00000200 | 0x08000000)
+    except Exception as e:                                           # noqa: BLE001
+        return False, '起不來:%r' % (e,)
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if port_alive(port):
+            return True, 'port %d 已有人聽(%.0f 秒)' % (port, time.time() - t0)
+        time.sleep(1)
+    return False, '等了 %d 秒 port %d 仍無人聽' % (timeout, port)
 
 
 def fingerprint(db_path):
@@ -355,14 +385,12 @@ def detect_interpreter(root):
 class Deploy:
     def __init__(self, a):
         self.root = os.path.abspath(a.root)
-        self.branch = a.branch
-        self.remote = a.remote
         self.port = a.port
         self.db = a.db or os.path.join(self.root, 'flask_backend', 'data', 'atlas.db')
         self.sim = a.simulate_fail
         self.dry = a.dry_run
         self.r = {'ok': False, 'stage': 'init', 'restored': False, 'restore_ok': None,
-                  'steps': [], 'anchor': None, 'anchor_branch': None, 'python': None,
+                  'steps': [], 'anchor': None, 'anchor_files': None, 'code_backup': None, 'python': None,
                   'pre': None, 'post': None, 'pre_alive': None, 'detail': '',
                   'warnings': [], 'rollback_anchor_source': None,
                   'verify_button': None, 'gate_aligned': None, 'verify_detail': ''}
@@ -388,29 +416,24 @@ class Deploy:
     # ── 0. 前置 + 錨點 ──
     def preflight(self):
         self.r['stage'] = 'preflight'
-        if not os.path.isdir(os.path.join(self.root, '.git')):
-            return self.fail('preflight', '0-1 現場 repo 存在', '%s 不是 git repo' % self.root)
-        self.step('0-1 現場 repo 存在', True, self.root)
+        # ★無 git(第五項):現場「是不是 Atlas 安裝」看 flask_backend\start.bat 在不在,不看 .git;讀不到 git 不是異常。
+        if not os.path.isfile(os.path.join(self.root, 'flask_backend', 'start.bat')):
+            return self.fail('preflight', '0-1 安裝目標存在', '%s 底下找不到 flask_backend\\start.bat(這不像是 Atlas 的安裝)' % self.root)
+        self.step('0-1 安裝目標存在', True, self.root)
 
-        tracked_dirty = [ln for ln in (git(self.root, 'status', '--porcelain').stdout or '').splitlines()
-                         if ln.strip() and not ln.startswith('??')]
-        if tracked_dirty:
-            # 回滾靠 reset --hard；工作樹髒 → 回滾會吃掉現場檔案 → 寧可一步都不做。
-            return self.fail('preflight', '0-2 工作樹乾淨（已追蹤檔）',
-                             '有未提交改動 %d 筆（回滾會丟掉它們）：%s'
-                             % (len(tracked_dirty), '；'.join(x.strip() for x in tracked_dirty[:5])))
-        self.step('0-2 工作樹乾淨（已追蹤檔）', True, '未追蹤檔不擋（reset --hard 不會動到）')
-
-        anchor = head_commit(self.root)
-        # ★fail-closed：拿不到有效錨點就不准開始。空字串一路帶到回滾 = `git reset --hard ''`，
-        #   回滾自己壞掉，卻要等到出事那一刻才發現（R7 的實際後果就是這個形狀）。
-        if not re.fullmatch(r'[0-9a-f]{40}', anchor or ''):
-            return self.fail('preflight', '0-3 回滾錨點有效',
-                             'git rev-parse HEAD 回傳 %r → 不敢開始' % anchor)
-        self.r['anchor'] = anchor
-        self.r['anchor_branch'] = current_branch(self.root)
-        self.step('0-3 回滾錨點有效', True, 'HEAD=%s　branch=%s'
-                  % (anchor[:7], self.r['anchor_branch'] or '(detached)'))
+        # ★回滾錨點 = 程式碼逐檔快照(範圍 = 包內程式樹的每一個路徑在現場的那一份)。拍不到就不准開始。
+        try:
+            paths = tree_paths()
+            snap = code_snapshot(self.root, paths)
+        except Exception as e:                                       # noqa: BLE001
+            return self.fail('preflight', '0-3 回滾錨點(程式碼逐檔快照)', '拍不到快照:%r → 不敢開始' % (e,))
+        if not paths:
+            return self.fail('preflight', '0-3 回滾錨點(程式碼逐檔快照)', 'MANIFEST 裡沒有程式樹路徑 → 不敢開始')
+        self.r['anchor_files'] = snap
+        self.r['anchor'] = snapshot_id(snap)
+        have = sum(1 for v in snap.values() if v)
+        self.step('0-3 回滾錨點(程式碼逐檔快照,不用 git)', True,
+                  '快照 %s;包內程式樹 %d 個路徑,現場已有 %d 個、沒有 %d 個' % (self.r['anchor'][:12], len(paths), have, len(paths) - have))
 
         if not os.path.isfile(self.db):
             return self.fail('preflight', '0-4 現場 DB 存在', '找不到 %s' % self.db)
@@ -433,8 +456,6 @@ class Deploy:
         self.pre_health()
         if not self.pre_diskspace():
             return False
-
-        self.check_last_good()
         return True
 
     def pack_integrity(self):
@@ -588,41 +609,6 @@ class Deploy:
                          '需要 %.2f GB；實得 %s' % (want / 1e9, '；'.join(rows)))
 
     # ── 0-5. last_good_commit 解不出來也不准崩（中樞裁 2026-07-17）──
-    def check_last_good(self):
-        """★中樞裁定：`last_good_commit` 現在不改（129 尚未首按，填任何值都是假語義），
-          **但部署鏈遇到不可解析的 last_good 時必須「降級用 prev 錨點 + 記警告繼續」**。
-
-        現況（實測，2026-07-17）：`RELEASE_GATE.json` 的 last_good_commit = `dbbf2cd`，
-        而**新 repo 的血脈已切斷**（最早 commit ＝ `e84044b`「Clean baseline (history severed)」）
-        → `dbbf2cd` 只存在於**舊 repo**，在 129 clone 的新 repo 上**必然**解不出來。
-        也就是說：**這不是假想情境，這是 129 首按當天的真實狀態。**
-
-        ★為什麼要明示地測它、而不是靠「反正沒人讀它」：
-          本包的回滾錨點一直是 **prev 錨點**（進場前 HEAD，見 0-3），從不讀 last_good。
-          所以「last_good 壞掉也不崩」目前是**真的**——但它是**碰巧為真**，不是一條被守住的性質。
-          碰巧為真的東西沒有斷言看著它：下一個「順手」拿 last_good 當錨點的人會把它變成崩潰，
-          而那一刻是**129 開機守門擋下、現場最需要回滾的那一刻**。
-          → 這一步把「碰巧」變成「明示的降級 + 警告 + 斷言」。**這才是它不崩的理由。**
-
-        判準：**永遠回 True**（這一步不擋部署）。它的產出是「警告」與「錨點來源」，不是綠紅。
-        """
-        raw, why = read_last_good(self.root)
-        sha, detail = resolve_commit(self.root, raw)
-        if sha:
-            self.r['rollback_anchor_source'] = 'prev_anchor'
-            return self.step('0-5 last_good_commit 可解析（僅供參考，本包不用它當錨點）', True,
-                             '%s → %s；★回滾錨點仍用 prev（進場前 HEAD=%s）'
-                             % (why, detail, (self.r['anchor'] or '')[:7]))
-        # ★降級路徑：記警告 + 明示改用 prev 錨點 + 繼續（**不中止部署**）。
-        self.r['rollback_anchor_source'] = 'prev_anchor_degraded'
-        self.warn('last_good_commit 不可解析（%s；%s）→ **降級改用 prev 錨點**（進場前 HEAD=%s）'
-                  '，部署繼續。' % (why, detail, (self.r['anchor'] or '')[:7]))
-        self.warn('  ↳ 這是預期中的：129 尚未首按，last_good 仍指向舊 repo 的 sha；'
-                  '新 repo 血脈已切斷（最早 commit ＝ Clean baseline）→ 解不出來是**正常的**，'
-                  '不是故障。本包的回滾從來就用 prev 錨點，不用 last_good。')
-        return self.step('0-5 last_good_commit 不可解析 → 降級用 prev 錨點 + 記警告繼續（不崩）', True,
-                         '錨點來源=%s' % self.r['rollback_anchor_source'])
-
     # ── 1. 偵測服務直譯器 ──
     def detect(self):
         self.r['stage'] = 'detect'
@@ -669,150 +655,74 @@ class Deploy:
         return self.step('3. 服務直譯器 import 驗證（用它自己跑）', True,
                          '%s → flask %s' % (os.path.basename(self.r['python']), (p.stdout or '').strip()))
 
-    # ── 4. remote（單型）──
-    def set_remote(self):
-        self.r['stage'] = 'remote'
-        if self.sim == 'remote':
-            return self.fail('remote', '4. 設定 origin', '（演練）強制 remote 失敗')
-        # ★自包裹（中樞紅字令根治）：本次安裝從包內程式樹取碼，**不需要 origin**。
-        #   只把 origin URL 設對（供**日後**自動更新用），設不設得成都不阻擋安裝。
-        if os.path.isdir(TREE_DIR):
-            p = git(self.root, 'remote', 'get-url', 'origin')
-            cur = (p.stdout or '').strip()
-            if cur != self.remote:
-                if cur:
-                    git(self.root, 'remote', 'set-url', 'origin', self.remote)
-                else:
-                    git(self.root, 'remote', 'add', 'origin', self.remote)
-            return self.step('4. 設定 origin（自包裹：僅供日後自動更新，不影響本次安裝）', True,
-                             self.remote)
-        cur = (git(self.root, 'remote', 'get-url', 'origin').stdout or '').strip()
-        if cur == self.remote:
-            return self.step('4. 設定 origin（單型）', True, '已是目標值 → no-op：%s' % self.remote)
-        if not cur:
-            p = git(self.root, 'remote', 'add', 'origin', self.remote)
-        else:
-            p = git(self.root, 'remote', 'set-url', 'origin', self.remote)
-        if p.returncode != 0:
-            return self.fail('remote', '4. 設定 origin', (p.stderr or '').strip()[:200])
-        now = (git(self.root, 'remote', 'get-url', 'origin').stdout or '').strip()
-        if now != self.remote:
-            return self.fail('remote', '4. 設定 origin', '設完仍是 %r' % now)
-        return self.step('4. 設定 origin（單型）', True, '%s → %s' % (cur or '(無)', self.remote))
-
     def tree_target(self):
-        """包內程式樹對應的核可 commit full sha(★只是 MANIFEST 裡的字串標籤,包內沒有歷史物件可查)。"""
+        """包內程式樹對應的 commit full sha(★只是 MANIFEST 裡的字串標籤,包內沒有歷史物件可查)。"""
         try:
-            with io.open(os.path.join(PACK, 'MANIFEST.json'), encoding='utf-8') as f:
-                sha = (json.load(f).get('target_commit') or '').strip()
+            sha = (manifest().get('target_commit') or '').strip()
         except Exception:                                            # noqa: BLE001
             return None
         return sha if re.fullmatch(r'[0-9a-f]{40}', sha or '') else None
 
-    # ── 5. 分支橋（程式樹版,條 1）──
+    # ── 5. 換碼（程式樹逐檔,無 git）──
     def bridge_tree(self):
-        """把包內 tree/ 的核可版程式樹逐檔放進現場 repo,提交成【一顆本機 commit】,再讓本機 `release` 分支指向它。
-        ★包內沒有歷史 ⇒ 不是 fetch/ff;回滾錨點仍是進場前的 HEAD(restore() 的 checkout -B + reset --hard 照舊有效:
-          新 commit 只留在本機,reset 回錨點後程式碼與追蹤檔都回到進場前)。
-        ★安全:放檔前先查「清單內的路徑在現場是未追蹤檔」→ 會被蓋掉 ⇒ 拒絕(與舊 `checkout -B` 遇到未追蹤檔會失敗同一語義),
-          不靜默覆蓋現場檔案。"""
-        tgt = self.tree_target()
-        if not tgt:
-            return self.fail('bridge', '5. 分支橋（程式樹）', '讀不到 MANIFEST 的 target_commit(40 位 sha 字串標籤)')
-        self.r['tree_target'] = tgt
-        with io.open(os.path.join(PACK, 'MANIFEST.json'), encoding='utf-8') as f:
-            man = json.load(f)
-        ids = man['tree_git_ids']                    # 路徑 → git blob id(包內自證用)
-        tt = (man.get('target_tree') or '').strip()
-        if not re.fullmatch(r'[0-9a-f]{40}', tt or ''):
-            return self.fail('bridge', '5. 分支橋（程式樹）', 'MANIFEST 缺 target_tree(git tree oid)')
-        cur_tree = (git(self.root, 'rev-parse', 'HEAD^{tree}').stdout or '').strip()
-        if cur_tree == tt and current_branch(self.root) == self.branch:
-            return self.step('5. 分支橋（自包裹程式樹，單型）', True, '已在核可版的程式樹 → no-op（tree %s、標籤 %s）' % (tt[:7], tgt[:7]))
-        paths = sorted(ids)
-        tracked = [x for x in (git(self.root, 'ls-files', '-z').stdout or '').split('\0') if x]
-        tset = set(tracked)
-        # ① 未追蹤檔撞名 → 拒絕(不蓋)
-        coll = [pth for pth in paths if pth not in tset and os.path.exists(os.path.join(self.root, *pth.split('/')))]
-        if coll:
-            return self.fail('bridge', '5. 分支橋（程式樹）',
-                             '現場有 %d 個未追蹤檔與包內程式樹撞名,放進去會蓋掉它們,拒絕:%s' % (len(coll), '；'.join(coll[:5])))
-        # ② 現場追蹤、但包內程式樹沒有 ⇒ 該移除(同 checkout 目標版的語義)
-        gone = [x for x in tracked if x not in ids]
-        # ③ 逐檔放(sha256 先驗,再寫),再 git add / rm,再用 checkout-index 讓 git 依現場 autocrlf 寫出工作檔
+        """把包內 tree/ 逐檔放進安裝目標。★一次 git 呼叫都沒有(第五項)。
+        ① 包內每一檔先驗 sha256 == MANIFEST;② 會被蓋掉的現場檔先備份到 <安裝根>/_code_backup/<時間>/;
+        ③ 逐檔放;④ 放完逐檔驗現場 sha256 == MANIFEST。
+        包外的現場檔一律不動(沒有 git 就分不出哪些是程式、哪些是現場資料 → 寧可留著)。"""
+        self.r['tree_target'] = self.tree_target()
+        man = manifest()
+        files = man.get('files') or {}
+        paths = tree_paths(man)
+        if not paths:
+            return self.fail('bridge', '5. 換碼（程式樹）', 'MANIFEST 沒有程式樹路徑')
         for pth in paths:
-            src = os.path.join(TREE_DIR, *pth.split('/'))
-            want = man['files']['tree/' + pth]
-            if hashlib.sha256(open(src, 'rb').read()).hexdigest() != want:
-                return self.fail('bridge', '5. 分支橋（程式樹）', '包內程式樹檔 sha256 不符:%s' % pth)
-        for pth in paths:
+            if _sha256_file(os.path.join(TREE_DIR, *pth.split('/'))) != files['tree/' + pth]:
+                return self.fail('bridge', '5. 換碼（程式樹）', '包內程式樹檔 sha256 不符:%s' % pth)
+        before = self.r.get('anchor_files') or code_snapshot(self.root, paths)
+        todo = [pth for pth in paths if before.get(pth) != files['tree/' + pth]]
+        if not todo:
+            return self.step('5. 換碼（程式樹，單型）', True, '現場已逐檔等於本包 → no-op(%s)' % pack_label(man))
+        bdir = os.path.join(self.root, '_code_backup', time.strftime('%Y%m%d_%H%M%S'))
+        replaced, added = [], []
+        try:
+            for pth in todo:
+                dst = os.path.join(self.root, *pth.split('/'))
+                if os.path.isfile(dst):
+                    bk = os.path.join(bdir, *pth.split('/'))
+                    os.makedirs(os.path.dirname(bk), exist_ok=True)
+                    shutil.copy2(dst, bk)
+                    replaced.append(pth)
+                else:
+                    added.append(pth)
+        except Exception as e:                                       # noqa: BLE001
+            return self.fail('bridge', '5. 換碼:備份被換掉的現場檔', '備份失敗(一檔都還沒換):%r' % (e,))
+        self.r['code_backup'] = {'dir': bdir, 'replaced': replaced, 'added': added}
+        try:                                                         # 留一份紀錄:外層(一鍵安裝)第 4 步失敗時靠它把程式碼還原到按下去之前
+            os.makedirs(bdir, exist_ok=True)
+            with io.open(os.path.join(bdir, BACKUP_RECORD), 'w', encoding='utf-8') as f:
+                json.dump({'time': time.time(), 'pack': pack_label(man), 'replaced': replaced, 'added': added}, f, ensure_ascii=False)
+        except Exception as e:                                       # noqa: BLE001
+            return self.fail('bridge', '5. 換碼:寫程式碼備份紀錄', '寫不進紀錄(一檔都還沒換):%r' % (e,))
+        self.step('5-a 備份會被換掉的現場檔', True, '%d 檔 → %s;新增 %d 檔(還原時移走)' % (len(replaced), bdir, len(added)))
+        for pth in todo:
             dst = os.path.join(self.root, *pth.split('/'))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(os.path.join(TREE_DIR, *pth.split('/')), dst)
-        CH = 120
-        for k in range(0, len(paths), CH):
-            a = git(self.root, 'add', '-f', '--', *paths[k:k + CH], timeout=300)
-            if a.returncode != 0:
-                return self.fail('bridge', '5. 分支橋 git add', (a.stderr or '').strip()[-200:])
-        for k in range(0, len(gone), CH):
-            git(self.root, 'rm', '-q', '-f', '--ignore-unmatch', '--', *gone[k:k + CH], timeout=300)
-        for k in range(0, len(paths), CH):                       # 讓工作檔依現場的 core.autocrlf 重寫(與舊 checkout 同樣的行尾語義)
-            git(self.root, 'checkout-index', '-f', '-q', '--', *paths[k:k + CH], timeout=300)
-        dirty = git(self.root, 'diff', '--cached', '--quiet').returncode != 0
-        if dirty:
-            c = git(self.root, '-c', 'user.name=pack129', '-c', 'user.email=pack129@localhost', 'commit', '-q', '-m',
-                    '安裝包程式樹 %s(包內無 git 歷史;批次 %s)' % (tgt[:7], man.get('batch') or '-'), timeout=300)
-            if c.returncode != 0:
-                return self.fail('bridge', '5. 分支橋 commit', ((c.stderr or '') + (c.stdout or '')).strip()[-200:])
-        git(self.root, 'checkout', '-q', '-B', self.branch, 'HEAD', timeout=300)
-        # ④ 驗『裝進去的樹』:索引裡每個路徑的 blob id == MANIFEST 的 tree_git_ids,且無多餘追蹤檔,且工作樹乾淨
-        got = {}
-        for rec in (git(self.root, 'ls-files', '-s', '-z').stdout or '').split('\0'):
-            if not rec:
-                continue
-            meta, pth = rec.split('\t', 1)
-            got[pth] = meta.split()[1]
-        bad = [pth for pth in paths if got.get(pth) != ids[pth]]
-        extra = [x for x in got if x not in ids]
-        st = [ln for ln in (git(self.root, 'status', '--porcelain', '--untracked-files=no').stdout or '').splitlines() if ln.strip()]
-        now_tree = (git(self.root, 'rev-parse', 'HEAD^{tree}').stdout or '').strip()
-        if now_tree != tt:
-            return self.fail('bridge', '5. 分支橋（程式樹）自證', '裝完 HEAD^{tree}=%s ≠ MANIFEST.target_tree=%s' % (now_tree[:12], tt[:12]))
-        if bad or extra or st:
-            return self.fail('bridge', '5. 分支橋（程式樹）自證',
-                             '裝進去的樹與 MANIFEST 不符:不合 %d、多餘 %d、工作樹不乾淨 %d(例 %s)'
-                             % (len(bad), len(extra), len(st), (bad or extra or st)[:2]))
-        return self.step('5. 分支橋（自包裹程式樹：零網路零憑證、包內無 git 歷史）', True,
-                         '%s → 程式樹 %d 檔(標籤 %s;索引逐檔 blob id == MANIFEST;移除 %d 個舊檔)'
-                         % (self.r['anchor'][:7], len(paths), tgt[:7], len(gone)))
+        after = code_snapshot(self.root, paths)
+        bad = [pth for pth in paths if after.get(pth) != files['tree/' + pth]]
+        if bad:
+            return self.fail('bridge', '5. 換碼（程式樹）自證', '放完逐檔比對 MANIFEST 不符 %d 檔(例 %s)' % (len(bad), bad[:3]))
+        return self.step('5. 換碼（包內程式樹逐檔：零網路零憑證、不呼叫 git）', True,
+                         '換 %d 檔(其中新增 %d);程式樹 %d 檔逐檔 sha256 == MANIFEST;%s'
+                         % (len(todo), len(added), len(paths), pack_label(man)))
 
-    # ── 5. 分支橋（單型）──
     def bridge(self):
         self.r['stage'] = 'bridge'
         if self.sim == 'bridge':
-            return self.fail('bridge', '5. 分支橋', '（演練）強制分支橋失敗')
-        # ★自包裹路徑（零網路零憑證）：從包內程式樹(tree/)逐檔取碼,不碰 origin、包內沒有任何 git 歷史。
-        if os.path.isdir(TREE_DIR):
-            return self.bridge_tree()
-        f = git(self.root, 'fetch', 'origin', self.branch, timeout=300)
-        if f.returncode != 0:
-            return self.fail('bridge', '5. fetch origin %s' % self.branch, (f.stderr or '').strip()[-200:])
-        target = (git(self.root, 'rev-parse', 'origin/%s' % self.branch).stdout or '').strip()
-        if not re.fullmatch(r'[0-9a-f]{40}', target or ''):
-            return self.fail('bridge', '5. 分支橋', '拿不到 origin/%s 的 sha（%r）' % (self.branch, target))
-        if current_branch(self.root) == self.branch and head_commit(self.root) == target:
-            return self.step('5. 分支橋 checkout -B %s origin/%s（單型）' % (self.branch, self.branch), True,
-                             '已在目標狀態 → no-op（%s）' % target[:7])
-        p = git(self.root, 'checkout', '-B', self.branch, 'origin/%s' % self.branch, timeout=300)
-        if p.returncode != 0:
-            return self.fail('bridge', '5. 分支橋 checkout -B %s' % self.branch,
-                             (p.stderr or '').strip()[-200:])
-        if head_commit(self.root) != target or current_branch(self.root) != self.branch:
-            return self.fail('bridge', '5. 分支橋', '橋完 HEAD=%s branch=%s，與 origin/%s=%s 不符'
-                             % (head_commit(self.root)[:7], current_branch(self.root),
-                                self.branch, target[:7]))
-        return self.step('5. 分支橋 checkout -B %s origin/%s（單型）' % (self.branch, self.branch), True,
-                         '%s → %s' % (self.r['anchor'][:7], target[:7]))
+            return self.fail('bridge', '5. 換碼', '（演練）強制換碼失敗')
+        if not os.path.isdir(TREE_DIR):
+            return self.fail('bridge', '5. 換碼', '包內沒有程式樹 tree\\(本鏈只從包內取碼,不連網、不用 git)')
+        return self.bridge_tree()
 
     # ── 6. 接既有 first_update 鏈（D-06）──
     def first_update(self):
@@ -823,8 +733,8 @@ class Deploy:
         if not os.path.isfile(script):
             return self.fail('first_update', '6. 首次更新鏈', '橋完仍找不到 %s' % script)
         cmd = [self.r['python'], script, '--root', self.root, '--db', self.db,
-               '--branch', self.branch, '--port', str(self.port)]
-        # ★自包裹：碼已由 bridge_tree 放好並提交 → 安全鏈的取碼步（第 3 步）不取碼(零網路零憑證、不去 fetch origin)。
+               '--branch', 'pack', '--port', str(self.port), '--no-git']
+        # ★自包裹：碼已由 bridge_tree 逐檔放好 → 安全鏈的取碼步（第 3 步）不取碼；--no-git:該鏈一次 git 都不呼叫。
         if os.path.isdir(TREE_DIR):
             cmd += ['--tree-installed']
             if self.r.get('tree_target'):
@@ -853,15 +763,15 @@ class Deploy:
     def clean_junk(self):
         """清掉誤打指令生出來的 0 byte 空檔（`cd` / `start` / `timeout` …）。
 
-        ★為什麼限定「檔名在表內 **且** size==0 **且** 未被 git 追蹤」三個條件同時成立：
+        ★為什麼限定「檔名在表內 **且** size==0 **且** 不是本包程式樹的檔」三個條件同時成立：
           少任何一個都可能刪到真東西。這步是收尾的清潔，不是清理工具——
           刪錯檔的代價遠大於留著一個 0 byte 檔。
         """
         removed, skipped = [], []
-        tracked = set()
-        p = git(self.root, 'ls-files')
-        if p.returncode == 0:
-            tracked = {x.strip().lower() for x in (p.stdout or '').splitlines()}
+        try:
+            tracked = {x.lower() for x in tree_paths()}          # 本包程式樹裡有的路徑一律不刪(不靠 git)
+        except Exception:                                        # noqa: BLE001
+            tracked = set()
         for d in (self.root, os.path.join(self.root, 'flask_backend')):
             if not os.path.isdir(d):
                 continue
@@ -871,7 +781,7 @@ class Deploy:
                     continue
                 rel = os.path.relpath(fp, self.root).replace('\\', '/').lower()
                 if rel in tracked:
-                    skipped.append(rel + '(git 追蹤中)')
+                    skipped.append(rel + '(本包程式樹的檔)')
                     continue
                 try:
                     if os.path.getsize(fp) != 0:
@@ -951,103 +861,6 @@ class Deploy:
                   '直接跑本檔只會做到部署，末段更新鍵驗證不會執行。')
         return False
 
-    def _verify_update_button_legacy_removed(self):
-        """（保留原註解供追溯，**不再被呼叫**）舉證「更新鍵可用」——不是再更新一次。
-
-        中樞裁定（2026-07-17）：操作卡的**動作數必須 ＝ 1**。原本「請 Jim 按一次更新鍵確認它能用」
-        是**第二個動作** → 依 D-35 那是設計錯誤。解法不是把它寫進操作卡了事，是**讓腳本自己按**。
-
-        做什麼：部署成功後，對 **`/api/system/update` 同一個端點**打**真 HTTP**，走**同一條鏈**
-        （`_require_manager` → `release_gate.check_release` → fetch → 比對 approved/local）。
-        **預期路徑＝「已是最新」**：部署剛把 129 橋到 `origin/release` ＝ `approved_commit`
-        → `check_release` 回 `reason='already_current'` → 端點回 **HTTP 200**（app.py 明文：
-        `code = 200 if reason == 'already_current' else 403`）。
-
-        ★這條斷言證得了什麼（口徑，R10）：服務活著、路由接得上、登入鏈通、發佈閘讀得到
-        `RELEASE_GATE.json`、`git fetch` 在現場網路下走得通、且**閘門判定 129 已在核可版上**。
-        ＝「Jim 現在去按那顆鍵，會得到『已是最新』」——**這正是要舉證的東西**。
-        ★它證**不了**「有新版時按下去會更新成功」——那條路徑要有新版才測得到，
-          已在**模擬 129 的演練 4**（4b/4c）真跑過。**不在這裡假裝測得到**（R6：測不出來就別裝）。
-
-        ★失敗不讓已成功的部署變成 [X]（中樞明示）：本步**回傳 True/False 但不觸發 restore**。
-          部署已經成功了——程式碼在新版、DB 已 migrate、健康頁 200。因為「驗證沒過」就把一台
-          **好好的機器**回滾掉，是拿一個**確定的好狀態**去換一個**未知的原因**，那才是真的危險。
-        """
-        self.r['stage'] = 'verify_button'
-        _emit('')
-        _emit('  ── 按鍵路徑自動驗證（真 HTTP 打更新鍵同一端點）' + '─' * 20)
-
-        import http.cookiejar
-        user = 'deploy129_verify'
-        # 隨機密碼：只活在這個行程的記憶體裡，不落地、不印出、用完帳號整個刪掉。
-        import secrets
-        pw = secrets.token_urlsafe(24)
-
-        try:
-            c = self._sys_user('create', user, pw)
-            if 'RESULT:' not in (c.stdout or '') or "'ok': True" not in (c.stdout or ''):
-                return self._verify_fail('建不出臨時驗證帳號：%s'
-                                         % ((c.stdout or '') + (c.stderr or '')).strip()[-200:])
-
-            opener = urllib.request.build_opener(
-                urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-            st, body = self._http(opener, '/api/login', {'username': user, 'password': pw})
-            if st != 200 or not body.get('ok'):
-                return self._verify_fail('臨時帳號登入失敗：status=%s body=%s' % (st, body))
-            self.step('8-1 真 HTTP 登入（臨時 manager 帳號）', True, 'status=200')
-
-            # ★同一個端點、同一條鏈。中樞的預期路徑 ＝ 200 + already_current。
-            st, body = self._http(opener, '/api/system/update', {})
-            reason = body.get('reason', '')
-            approved, remote = body.get('approved_commit'), body.get('remote_commit')
-            detail = ('HTTP %s　reason=%s　approved=%s　remote=%s　message=%s'
-                      % (st, reason, approved, remote,
-                         (body.get('error') or body.get('message') or '')[:80]))
-
-            # ★這裡刻意把**兩個不同的事實**分開判，不合成一個綠紅（R10：口徑要標明）：
-            #   ① 更新鍵**路徑**可不可用（鏈有沒有真的從頭走到尾）
-            #   ② **閘有沒有對齊**（approved_commit == release ⇒ Jim 會看到「已是最新」）
-            #   合成一個的話，②的問題會被誤讀成「更新鍵壞了」，而那是**錯的診斷**——
-            #   路徑好好的，是閘上的資料還沒對齊。**錯的診斷比沒有診斷更貴。**
-            if st == 200 and reason == 'already_current':
-                self.r['verify_button'] = True
-                self.r['gate_aligned'] = True
-                self.r['verify_detail'] = detail
-                return self.step('8-2 更新鍵路徑：真 HTTP /api/system/update → 已是最新（200）',
-                                 True, detail)
-            if st == 403 and reason == 'not_approved':
-                # 鏈**確實走完了**（登入→發佈閘→fetch→比對→依規則拒絕→服務照跑）＝ 路徑可用。
-                # 但閘上的 approved_commit ≠ 遠端 release → 現場按更新鍵會看到「等待中樞核可」。
-                # 依 RELEASE_GATE.json 規則 3，這是**規定好的 fail-closed 正確行為**，不是故障；
-                # 但它**不是**中樞預期的 200 路徑 → 據實記為「未對齊」並用退出碼 3 讓它浮上來。
-                self.r['verify_button'] = True
-                self.r['gate_aligned'] = False
-                self.r['verify_detail'] = detail
-                self.step('8-2 更新鍵路徑可用（鏈真的從頭走到尾），但**閘尚未對齊**', True, detail)
-                self.warn('★發佈閘未對齊：閘上 approved_commit=%s ≠ 遠端 release=%s'
-                          % (approved, remote))
-                self.warn('  ↳ 後果：這台按更新鍵會看到「等待中樞核可」（fail-closed，服務照跑、'
-                          '資料不動）——**這是規定好的正確行為，不是故障**，但也不是「已是最新」。')
-                self.warn('  ↳ 這**不是本包能修的**：RELEASE_GATE.json 異動屬中樞放行範圍。請回報中樞。')
-                return False
-            return self._verify_fail(detail)
-        except Exception as e:
-            return self._verify_fail('驗證過程劇本外例外：%r' % e)
-        finally:
-            # ★一定要刪，而且要**斷言真的刪掉了**（不是「呼叫過 delete 就算」）。
-            #   留一個 manager 帳號在正式機上，比驗證沒過嚴重得多。
-            try:
-                d = self._sys_user('delete', user)
-                out = (d.stdout or '')
-                gone = 'REMAIN:0' in out
-                self.step('8-3 臨時驗證帳號已刪除（斷言殘留數 == 0）', gone,
-                          out.strip()[-120:] or (d.stderr or '').strip()[-120:])
-                if not gone:
-                    self.warn('★臨時帳號 %s 可能仍在 DB 裡 → 請回報中樞手動移除。' % user)
-            except Exception as e:
-                self.step('8-3 臨時驗證帳號已刪除', False, '刪除時例外：%r' % e)
-                self.warn('★臨時帳號 %s 可能仍在 DB 裡 → 請回報中樞手動移除。' % user)
-
     def _verify_fail(self, detail):
         self.r['verify_button'] = False
         self.r['verify_detail'] = detail
@@ -1069,7 +882,7 @@ class Deploy:
         approved = self.r.get('tree_target') or self.tree_target() or ''
         health_text = 'HTTP %s（進場前）' % self.r.get('pre_health')
         try:
-            res = bk129.run_full(self.db, self.root, approved or head_commit(self.root),
+            res = bk129.run_full(self.db, self.root, approved or 'unknown',
                                  health_text, PACK if os.path.isdir(TREE_DIR) else None,
                                  approved or None)
         except Exception as e:
@@ -1221,12 +1034,14 @@ class Deploy:
         `detect`／`deps`／`verify_import`／`set_remote` 是**跑得起來的前提**，
         不是八步之一，故排在 ③ 之前。
         """
-        return (self.detect, self.deps, self.verify_import, self.set_remote,
+        return (self.detect, self.deps, self.verify_import,
                 self.stop_before_swap, self.bridge, self.first_update,
                 self.smoke, self.integrity)
 
     # ── 回復安全態（D-37）──
     def restore(self, reason):
+        """★無 git 版(第五項 + 第六項):程式碼從 _code_backup 放回、新加的檔移走;服務進場前活著就用現場自己的
+        start.bat 起回舊版。三項逐項斷言,任一項不符 → r['restore_fail'] 寫明哪一項、實際值 vs 進場前值(不得「不明」)。"""
         self.r['restored'] = True
         _emit('')
         _emit('  ' + '=' * 62)
@@ -1235,38 +1050,68 @@ class Deploy:
         _st = stop_service(self.port, timeout=30)
         self.step('還原-0 停服務(複驗 port 連續無人聽)', _st, 'port %d %s' % (self.port, '已無人在聽' if _st else '仍有人在聽:%s' % (pids_on_port(self.port) or '未知')))
 
-        a = self.r['anchor']
-        if self.r['anchor_branch']:
-            git(self.root, 'checkout', '-B', self.r['anchor_branch'], a, timeout=300)
-        else:
-            git(self.root, 'checkout', '--detach', a, timeout=300)
-        git(self.root, 'reset', '--hard', a, timeout=300)
-        back = head_commit(self.root)
-        c1 = self.step('還原-1 程式碼回到進場前', back == a, 'HEAD=%s（錨點 %s）' % (back[:7], a[:7]))
+        cb = self.r.get('code_backup')
+        err = []
+        if cb:
+            for pth in cb['replaced']:
+                try:
+                    dst = os.path.join(self.root, *pth.split('/'))
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    shutil.copy2(os.path.join(cb['dir'], *pth.split('/')), dst)
+                except Exception as e:                               # noqa: BLE001
+                    err.append('%s:%r' % (pth, e))
+            for pth in cb['added']:
+                try:
+                    fp = os.path.join(self.root, *pth.split('/'))
+                    if os.path.isfile(fp):
+                        os.remove(fp)
+                except Exception as e:                               # noqa: BLE001
+                    err.append('%s:%r' % (pth, e))
+        anchor = self.r.get('anchor_files') or {}
+        now = code_snapshot(self.root, sorted(anchor))
+        diff = snapshot_diff(anchor, now)
+        c1 = self.step('還原-1 程式碼逐檔 sha256 == 進場前快照', not diff and not err,
+                       ('放回 %d 檔、移走 %d 檔;快照 %s' % (len(cb['replaced']), len(cb['added']), snapshot_id(now)[:12]) if cb
+                        else '本次還沒換碼(程式碼未動);快照 %s' % snapshot_id(now)[:12])
+                       if not diff and not err else
+                       '不符 %d 檔(例 %s;實際 %s vs 進場前 %s);放回錯誤 %d' % (
+                           len(diff), diff[:1], (now.get(diff[0]) or '無')[:12] if diff else '-',
+                           (anchor.get(diff[0]) or '無')[:12] if diff else '-', len(err)))
 
         post = fingerprint(self.db)
         self.r['post'] = post
         c2 = self.step('還原-2 DB 三指紋 == 進場前（零損失）', same_fp(post, self.r['pre']),
                        '進場前 %s ／ 還原後 %s' % (fp_str(self.r['pre']), fp_str(post)))
 
+        if self.r['pre_alive'] and not port_alive(self.port):
+            sok, sdetail = start_site_service(self.root, self.port)
+            self.step('還原-3a 進場前服務是活的 → 用現場的 start.bat 起回(舊版)', sok, sdetail)
         # ★口徑（R10）：斷言的是「服務存活狀態 == 進場前」，不是「服務活著」。
-        #   129 的 port 5000 進場前就是死的（既有故障）；寫成「必須活著」會讓回滾在 129 上自判失敗。
         alive = port_alive(self.port)
         c3 = self.step('還原-3 服務存活狀態 == 進場前', alive == self.r['pre_alive'],
                        '進場前=%s ／ 還原後=%s' % (self.r['pre_alive'], alive))
 
-        self.r['restore_ok'] = bool(c1 and c2 and c3)
+        bad = []
+        if not c1:
+            bad.append('程式碼雜湊:不符 %d 檔(例 %s,實際 %s vs 進場前 %s)' % (
+                len(diff), diff[:1], (now.get(diff[0]) or '無')[:12] if diff else '-', (anchor.get(diff[0]) or '無')[:12] if diff else '-')
+                if diff else '程式碼放回時出錯 %d 檔(例 %s)' % (len(err), err[:1]))
+        if not c2:
+            bad.append('DB 指紋:實際 %s vs 進場前 %s' % (fp_str(post), fp_str(self.r['pre'])))
+        if not c3:
+            bad.append('服務是否在聽:實際 %s vs 進場前 %s' % (alive, self.r['pre_alive']))
+        self.r['restore_fail'] = bad
+        self.r['restore_ok'] = not bad
         return self.r['restore_ok']
 
     def run_all(self):
         if self.dry:
             _emit('[dry-run] 會做：偵測 start.bat 的 python → 離線裝 wheels → 用它自己驗 import →')
-            _emit('          設 origin=%s → checkout -B %s origin/%s →' % (self.remote, self.branch, self.branch))
+            _emit('          從包內程式樹逐檔換碼(先備份被換掉的檔;不呼叫 git、不連網) →')
             _emit('          me129_first_update（備份→migrate→brand→起服務→健康頁 %d）→ 清 0 byte 垃圾檔' % self.port)
             _emit('          → 按鍵路徑自動驗證：真 HTTP 打 /api/system/update 同一端點，預期「已是最新」200')
-            _emit('          任一步失敗 → 自動回復安全態（HEAD/指紋/服務存活狀態 == 進場前）+ 非 0 退出')
+            _emit('          任一步失敗 → 自動回復安全態（程式碼逐檔雜湊/DB 指紋/服務存活狀態 == 進場前）+ 非 0 退出')
             _emit('          （按鍵路徑驗證未過 → 退出碼 3：部署仍成功，只是這次沒驗出來）')
-            _emit('          last_good_commit 解不出來 → 降級用 prev 錨點 + 記警告繼續（不中止）')
             _emit('[dry-run] 零動作，什麼都沒改。')
             self.r['ok'] = True
             self.r['stage'] = 'dry_run'
@@ -1300,7 +1145,7 @@ class Deploy:
         self.r['post'] = post
         self.r['ok'] = True
         self.r['stage'] = 'done'
-        self.r['detail'] = ('%s → %s，%s' % (self.r['anchor'][:7], head_commit(self.root)[:7], fp_str(post)))
+        self.r['detail'] = ('換上 %s，%s' % (pack_label(), fp_str(post)))
 
         self.verify_update_button()
         return self.r
@@ -1310,8 +1155,6 @@ def main():
     ap = argparse.ArgumentParser(description='ME129 一次性部署包驅動（現場請改用 deploy_129.bat）')
     ap.add_argument('--root', default=DEFAULT_REPO)
     ap.add_argument('--db', default=os.environ.get('ATLAS_DB'))
-    ap.add_argument('--remote', default=DEFAULT_REMOTE)
-    ap.add_argument('--branch', default=DEFAULT_BRANCH)
     ap.add_argument('--port', type=int, default=DEFAULT_PORT)
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--simulate-fail', default=None, choices=FAIL_STAGES)
@@ -1333,10 +1176,9 @@ def main():
     _emit('=' * 70)
     _emit('deploy_129 — ME129 一次性部署包（全自動；失敗會自動還原，不用你動手）')
     _emit('=' * 70)
-    _emit('現場 repo ：%s' % a.root)
+    _emit('安裝目標  ：%s' % a.root)
     _emit('DB        ：%s' % (a.db or os.path.join(a.root, 'flask_backend', 'data', 'atlas.db')))
-    _emit('origin    ：%s' % a.remote)
-    _emit('branch    ：%s　服務 port：%d' % (a.branch, a.port))
+    _emit('本包      ：%s　服務 port：%d(不用 git、不連網)' % (pack_label(), a.port))
     _emit('離線依賴  ：%s' % WHEELS)
     _emit('')
 

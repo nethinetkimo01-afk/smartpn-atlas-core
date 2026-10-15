@@ -17,11 +17,11 @@
   這樣來的。所以：先停看門狗 → 做完 → 再把看門狗放回去。
 
 安全鏈（任一步失敗 → 自動回到更新前，含服務起回舊版並斷言）：
-  0. 前置：工作樹必須乾淨（回滾會 git reset --hard，不乾淨＝會吃掉現場檔案 → 直接拒跑）
-     拍「更新前快照」：HEAD / 表數 / 指紋（ie_process 列數・actual-header 數・Σ）
+  0. 前置：拍「更新前快照」：表數 / 指紋（ie_process 列數・actual-header 數・Σ）
+     （★2026-10-15 起本鏈一次 git 都不呼叫:碼由外層安裝鏈從包內程式樹放好、程式碼還原也在外層）
   1. 備份 DB → 立刻驗備份可開可讀（開不了 → 中止，什麼都還沒動）
   2. 停看門狗 + 停服務
-  3. git pull origin <branch>（失敗 → 中止，程式碼未變）
+  3. 不取碼（程式樹已由安裝包放好；沒有 --tree-installed → 中止，程式碼未變）
   4. migrate：schema.sql 補表 + MIGRATIONS 補欄（失敗 → 回滾）
   5. 開機守門 check_schema（配不上 → 回滾）
   6. 未烙印 → 一次性 brand production；已烙印但身分不符 → 回滾（不擅自改身分）
@@ -288,18 +288,12 @@ def db_kind(db_path):
 
 def run_first_update(root, db_path, branch, health_url, port, stamp,
                      backup_dir=None, simulate_fail=None, dry_run=False,
-                     bundle=None, target_commit=None, tree_installed=False):
+                     bundle=None, target_commit=None, tree_installed=False, no_git=False):
     """首次更新全鏈。回傳結果 dict（供測試斷言，不只是印字）。
 
-    ★2026-10-12(中樞 20261012_0850 條 1):安裝包不再帶 git bundle/歷史。`tree_installed=True` = 碼已由安裝包把核可版程式樹
-      逐檔放進 repo 並提交(deploy_129 的 bridge_tree),第 3 步【不取碼】(不 fetch、不 merge),核可版 = 目前 HEAD。
-      其餘安全鏈(備份→驗份→migrate→守門→烙印→起服務→健康頁→失敗自動還原)一個字不動。
-
-    ★碼來源（中樞紅字令 2026-07-24 根治：包不得依賴 GitHub 登入）：
-      - `bundle` 給定時：第 3 步從**包內 git bundle** 取碼（`git fetch <bundle>` → ff-only 併到
-        `target_commit`），**零網路、零登入、零憑證**。安全鏈其餘部分（備份→驗份→migrate→
-        守門→烙印→起服務→健康頁→失敗自動還原）一個字不動。
-      - `bundle` 未給時：走原本的 `git fetch/pull origin`（相容既有 D-48 夜更；那條才需要憑證）。
+    ★2026-10-15(主鏈去 git 化):`tree_installed=True` = 碼已由外層安裝鏈從包內程式樹逐檔放好,第 3 步【不取碼】;
+      本鏈一次 git 都不呼叫,失敗只還原 DB(程式碼與服務由外層 _deploy_129 還原並做三項斷言)。
+      `bundle` / `no_git` 參數只為相容舊呼叫端保留,已無作用(git bundle 與 git pull origin 兩條路已整段拿掉)。
     """
     r = {'ok': False, 'stage': 'init', 'rolled_back': False, 'steps': [],
          'prev_commit': None, 'new_commit': None, 'backup_path': None,
@@ -316,30 +310,12 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
         step('前置：DB 存在', False, r['detail'])
         return r
 
-    # ★只擋「已追蹤的改動」，不擋未追蹤檔（?? 開頭）——理由是 reset --hard 的實際語義：
-    #   它只還原已追蹤檔，未追蹤檔一根寒毛都不會動。擋未追蹤檔＝擋到我們自己：
-    #   129 首按時跑的正是這兩支腳本，而它們在**新版 release 裡**、129 還在舊版 →
-    #   Jim 手上這份必然是先複製過去的未追蹤檔。連自己都跑不起來的前置檢查沒有意義。
-    tracked_dirty = [ln for ln in ur.git(root, 'status', '--porcelain').stdout.splitlines()
-                     if ln.strip() and not ln.startswith('??')]
-    if tracked_dirty:
-        r['detail'] = ('工作樹有已追蹤檔的未提交改動，拒跑（回滾用 git reset --hard 會丟掉它們）：\n' +
-                       '\n'.join('      ' + ln for ln in tracked_dirty[:10]))
-        step('前置：工作樹乾淨（已追蹤檔）', False, '有未提交改動 → 先請中樞處理，不自動丟棄')
-        return r
-    step('前置：工作樹乾淨（已追蹤檔）', True, '未追蹤檔不擋：reset --hard 不會動到它們')
-
-    r['prev_commit'] = ur.head_commit(root)
-    # ★錨點必須先驗過才准往下走：prev_commit 是「出事時退回哪裡」的唯一依據。
-    #   git 讀不到／輸出被吃掉時它會是空字串，而空字串一路帶到回滾就變成
-    #   `git reset --hard ''`——回滾自己壞掉，卻要等到出事那一刻才發現。
-    #   fail-closed：拿不出有效錨點就不要開始更新。
-    if not re.fullmatch(r'[0-9a-f]{7,40}', r['prev_commit'] or ''):
-        r['detail'] = ('拿不到有效的回滾錨點（git rev-parse HEAD 回傳 %r）→ 不敢開始更新。'
-                       % r['prev_commit'])
-        step('前置：回滾錨點有效', False, r['detail'])
-        return r
-    step('前置：回滾錨點有效', True, 'prev_commit=%s' % r['prev_commit'])
+    # ★★2026-10-15(工單〈安裝目標路徑與開機自啟_129實戰缺陷〉第五項:主鏈去 git 化):本鏈【一次 git 呼叫都沒有】。
+    #   129 沒有 git(現場實得:第 3 步 FileNotFoundError = 找不到 git 執行檔)。碼已由外層 _deploy_129 從包內程式樹
+    #   逐檔放好(並自己備份了被換掉的檔);本鏈只管 DB 的安全鏈,失敗時【只還原 DB】,程式碼與服務的還原由外層做。
+    #   舊的 git bundle / git pull origin / git reset 三條路已整段拿掉(GitHub 已停用;取包只走共享資料夾)。
+    r['prev_commit'] = 'pack:%s' % ((target_commit or '')[:7] or '?')
+    step('前置:碼由外層安裝鏈從包內程式樹放好(本鏈不呼叫 git)', True, '版本標籤=%s' % r['prev_commit'])
 
     pre = fingerprint(db_path)
     r['pre'] = pre
@@ -371,10 +347,10 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
     if dry_run:
         r['ok'] = True
         r['stage'] = 'dry_run'
-        r['detail'] = ('[dry-run] 會做：備份+驗份 → 停看門狗/服務 → git pull origin %s → '
+        r['detail'] = ('[dry-run] 會做：備份+驗份 → 停看門狗/服務 → 不取碼(程式樹已由安裝包放好) → '
                        'migrate 補表補欄 → check_schema → %s → 重啟 → 斷言(表數=%s/identity/health) '
-                       '；任一步失敗自動回滾到 %s' %
-                       (branch, '一次性 brand production' if not kind_before else '身分已是 %s（不重烙）' % kind_before,
+                       '；任一步失敗自動還原 DB(程式碼由外層還原;版本 %s)' %
+                       ('一次性 brand production' if not kind_before else '身分已是 %s（不重烙）' % kind_before,
                         len(expected_tables()), r['prev_commit']))
         _emit('')
         _emit(r['detail'])
@@ -422,106 +398,40 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
         if not stop_service(port, timeout=30):
             _emit('  [X] 還原前停服務沒有確認成功(port %d 仍有人聽)——仍繼續還原,但請人工確認舊服務沒有握著新庫' % port)
             r['rollback_stop_failed'] = True
-        ur._rollback(root, db_path, r['prev_commit'], bpath)
-        # ★reset --hard 回到舊版後，release 帶進來的那份腳本也跟著沒了；Jim 原本自己放的
-        #   那份又還在 backup/ 裡（步驟 3a 挪走的）→ 不放回去的話兩份都不見，他連重跑都沒得跑。
-        unpark(moved, root)
-        back_commit = ur.head_commit(root)
-        step('還原：程式碼退回 %s' % r['prev_commit'], back_commit == r['prev_commit'],
-             'HEAD=%s' % back_commit)
+        try:
+            ur.restore_db(bpath, db_path)
+            dok = True
+        except Exception as e:                       # noqa: BLE001
+            dok = False
+            _emit('  [X] DB 還原例外:%r' % (e,))
         post = fingerprint(db_path)
         same = (post['ie_process_rows'] == pre['ie_process_rows'] and
                 post['actual_headers'] == pre['actual_headers'] and
                 post['actual_sum'] == pre['actual_sum'])
-        step('還原：DB 指紋回到更新前', same,
+        step('還原:DB 用備份覆蓋回、指紋回到更新前(程式碼與服務交外層安裝鏈還原)', dok and same,
              'ie_process=%s　actual-header=%s　Σ=%r' %
              (post['ie_process_rows'], post['actual_headers'], post['actual_sum']))
-        sok, sdetail = start_service(port, db_path, health_url, timeout=60)
-        step('還原：舊版服務起得來 + /api/health 200', sok, sdetail)
         if had_watchdog:
             start_watchdog()
         r['post'] = post
-        # 零損失斷言：三件都回到更新前才算「安全還原」。
-        r['restore_ok'] = bool(back_commit == r['prev_commit'] and same and sok)
-        r['detail'] = '%s → 已自動還原到更新前（%s）' % (
-            reason, '還原斷言全過' if r['restore_ok'] else '★還原斷言有紅，需人工介入')
+        r['restore_ok'] = bool(dok and same)
+        r['detail'] = '%s → DB 已還原(%s);程式碼與服務由外層安裝鏈還原' % (
+            reason, '指紋回到更新前' if r['restore_ok'] else '★DB 還原斷言有紅')
         return r
 
-    # ── 3. 取碼（bundle 零網路 / 或 origin fetch+pull）──
+    # ── 3. 取碼:本鏈不取碼 —— 程式樹已由外層安裝鏈從包內放好 ──
     r['stage'] = 'pull'
-    use_bundle = bool(bundle) and not tree_installed
-    if tree_installed:
-        # ★程式樹已就位並提交:不取碼。目標 = 目前 HEAD(bridge_tree 已驗索引逐檔 blob id == MANIFEST)。
-        tgt = ur.head_commit(root, short=False)
-        moved = []
-        step('3. 取碼（程式樹已由安裝包放好並提交；本步不取碼、零網路）', True,
-             'HEAD=%s%s' % (tgt[:7], ('；核可版標籤 %s' % target_commit[:7]) if target_commit else ''))
-    elif use_bundle:
-        # ★自包裹路徑（零網路零憑證）：把包內 bundle 的 release ref 抓進來（只寫本地 refs，不碰 remote）。
-        if not os.path.isfile(bundle):
-            step('3. 取碼（bundle）', False, '找不到包內 bundle：%s' % bundle)
-            sok, sdetail = start_service(port, db_path, health_url, timeout=60)
-            step('中止：服務起回原狀', sok, sdetail)
-            if had_watchdog:
-                start_watchdog()
-            r['detail'] = '包內 bundle 不存在：%s' % bundle
-            return r
-        # ★包內 bundle 的固定 ref 名（與 build_129_pack.PACK_REF / _deploy_129.BUNDLE_REF 一致）。
-        fb = ur.git(root, 'fetch', bundle,
-                    'refs/heads/_pack_release:refs/heads/_pack_%s' % branch, timeout=300)
-        if fb.returncode != 0:
-            step('3. 取碼（bundle fetch）', False, (fb.stderr or fb.stdout).strip()[:200])
-            sok, sdetail = start_service(port, db_path, health_url, timeout=60)
-            step('中止：服務起回原狀', sok, sdetail)
-            if had_watchdog:
-                start_watchdog()
-            r['detail'] = 'bundle fetch 失敗（程式碼未變、DB 未動）'
-            return r
-        tgt = target_commit or ur.git(root, 'rev-parse', '_pack_%s' % branch).stdout.strip()
-        # 撞名判斷用 bundle 內的 tree（拿 target_commit 的檔案清單，不需 origin）
-        moved = park_colliding_untracked(root, '_pack_%s' % branch, backup_dir)
-    else:
-        # 先 fetch：撞名判斷要拿**最新**的 release 檔案清單去比，拿舊的 ref 比會漏掉新檔。
-        ur.git(root, 'fetch', 'origin', branch, timeout=120)
-        moved = park_colliding_untracked(root, branch, backup_dir)
-    if moved:
-        step('3a. 讓開撞名的未追蹤檔', True,
-             '%s → 已移到 %s（release 會把正式版帶進來）' %
-             ('、'.join(os.path.basename(m) for m in moved), os.path.basename(backup_dir)))
-    if simulate_fail == 'pull':
-        pull_rc, pull_msg = 1, '（演練）強制 pull 失敗'
-    elif tree_installed:
-        pull_rc, pull_msg = 0, '程式樹已就位(不取碼)'
-    elif use_bundle:
-        # ★ff-only 語義照舊守住：現場 HEAD 必須是 target 的祖先（129 是 release 鏡像，不該分岔）。
-        #   分岔 → 不 merge、讓中樞看（同 origin 路徑的 --ff-only 精神）。用本地物件判，零網路。
-        anc = ur.git(root, 'merge-base', '--is-ancestor', r['prev_commit'], tgt)
-        if anc.returncode != 0:
-            pull_rc, pull_msg = 1, '現場 HEAD 非核可版祖先（129 與 release 分岔）→ 不自動 merge，請中樞看'
-        else:
-            p = ur.git(root, 'merge', '--ff-only', tgt, timeout=120)
-            pull_rc, pull_msg = p.returncode, (p.stderr or p.stdout).strip()[:200]
-    else:
-        # ★--ff-only：129 是 release 的鏡像，不該有自己的歷史。允許 merge 的話，
-        #   一旦 129 上有人 commit 過，pull 就會生一個 merge commit（還可能因為
-        #   這台沒設 git user.name/email 直接死在「Committer identity unknown」——實測踩過）。
-        #   快轉不了＝這台跟 release 分岔了＝該讓中樞看，不是自動 merge 蓋過去。
-        p = ur.git(root, 'pull', '--ff-only', 'origin', branch, timeout=120)
-        pull_rc, pull_msg = p.returncode, (p.stderr or p.stdout).strip()[:200]
-    if pull_rc != 0:
-        # 程式碼還沒變、DB 還沒動 → 不必回滾，起回服務就好。
-        unpark(moved, root)
-        step('3. git pull --ff-only origin %s' % branch, False, pull_msg)
-        if moved:
-            step('3b. 撞名檔已放回原位', True, '（更新前狀態＝連你放進去的檔案都回來）')
+    if not tree_installed or simulate_fail == 'pull':
+        why = '（演練）強制取碼失敗' if simulate_fail == 'pull' else '本鏈只接受「程式樹已由安裝包放好」(--tree-installed);不取碼、不連網、不用 git'
+        step('3. 取碼', False, why)
         sok, sdetail = start_service(port, db_path, health_url, timeout=60)
         step('中止：服務起回原狀', sok, sdetail)
         if had_watchdog:
             start_watchdog()
-        r['detail'] = 'git pull 失敗（程式碼未變、DB 未動，已起回原服務）：%s' % pull_msg
+        r['detail'] = '%s(程式碼未變、DB 未動,已起回原服務)' % why
         return r
-    r['new_commit'] = ur.head_commit(root)
-    step('3. git pull --ff-only origin %s' % branch, True, '%s → %s' % (r['prev_commit'], r['new_commit']))
+    r['new_commit'] = 'pack:%s' % ((target_commit or '')[:7] or '?')
+    step('3. 取碼(程式樹已由安裝包放好;本步不取碼、零網路、不用 git)', True, '%s → %s' % (r['prev_commit'], r['new_commit']))
 
     # ── 4. migrate（自動補缺表 + 補欄）──
     r['stage'] = 'migrate'
@@ -627,59 +537,6 @@ def run_first_update(root, db_path, branch, health_url, port, stamp,
     return r
 
 
-def park_colliding_untracked(root, branch, backup_dir):
-    """把「未追蹤、但 release 裡有同名追蹤檔」的檔案挪到備份區，讓 pull 走得過去。
-
-    ★為什麼需要這步（實測會炸）：
-      129 首按時，這兩支腳本是先複製過去的**未追蹤檔**（它們還在新版 release 裡，129 拉不到）。
-      而 release 裡有同路徑的追蹤檔 → git pull 直接 abort：
-        「error: The following untracked working tree files would be overwritten by merge」
-      更新鏈第一步就死在自己身上，而且畫面是 Jim 看不懂的 git 英文。
-      挪走而不是刪掉：萬一 pull 失敗，檔案還在備份區，找得回來。
-      挪走是安全的——release 帶進來的是同一份的正式版（本來就是從那裡複製出去的）。
-    """
-    ls = ur.git(root, 'ls-tree', '-r', '--name-only', 'origin/%s' % branch)
-    if ls.returncode != 0:
-        return []
-    incoming = set(ls.stdout.split())
-    st = ur.git(root, 'status', '--porcelain')
-    moved = []
-    os.makedirs(backup_dir, exist_ok=True)
-    for ln in st.stdout.splitlines():
-        if not ln.startswith('??'):
-            continue
-        rel = ln[3:].strip().strip('"')
-        if rel not in incoming:
-            continue
-        src = os.path.join(root, rel.replace('/', os.sep))
-        if not os.path.isfile(src):
-            continue
-        dst = os.path.join(backup_dir, 'parked_' + os.path.basename(rel))
-        try:
-            shutil.move(src, dst)
-            moved.append(dst)
-        except Exception as e:
-            log('⚠ 挪不動撞名的未追蹤檔 %s：%s' % (rel, e))
-    return moved
-
-
-def unpark(moved, root):
-    """pull 沒成功時把挪走的未追蹤檔放回原位。
-
-    ★為什麼一定要有這支（實測踩到）：pull 失敗後我們讓系統回到「更新前」，但**檔案沒放回去**——
-      Jim 的畫面會是「腳本跑完就不見了」，第二次想重跑時檔案已經不在，只能打電話。
-      「回到更新前」要連他放進去的檔案都算數。
-      （pull 成功時不必放回：release 已經把同路徑的正式版帶進來了，放回去反而是拿舊的蓋新的。）
-    """
-    for dst in moved:
-        src = os.path.join(root, 'flask_backend', os.path.basename(dst).replace('parked_', '', 1))
-        try:
-            if not os.path.exists(src):
-                shutil.move(dst, src)
-        except Exception as e:
-            log('⚠ 放不回 %s：%s（檔案仍在 %s，可手動搬回）' % (src, e, dst))
-
-
 def ensure_schema(db_path, force_fail=False):
     """把這份 DB 補到現行程式的期望：schema.sql 的缺表 + MIGRATIONS 的缺欄。
 
@@ -732,11 +589,11 @@ def main():
     ap.add_argument('--dry-run', action='store_true', help='只印會做什麼，零動作')
     ap.add_argument('--simulate-fail', default=None, choices=FAIL_STAGES,
                     help='演練：在指定階段強制失敗（禁用於已烙印 production 的庫）')
-    ap.add_argument('--bundle', default=None,
-                    help='自包裹碼來源（git bundle）：給定則零網路零憑證取碼（中樞紅字令根治）')
     ap.add_argument('--tree-installed', action='store_true',
                     help='碼已由安裝包以程式樹放好並提交(包內不帶 git 歷史):第 3 步不取碼')
     ap.add_argument('--target-commit', default=None, help='核可 commit(bundle 模式=要 ff 到的 commit;--tree-installed 模式=標籤字串)')
+    ap.add_argument('--no-git', action='store_true',
+                    help='(相容旗標;本鏈一律不呼叫 git)')
     a = ap.parse_args()
 
     db_path = a.db or os.environ.get('ATLAS_DB') or os.path.join(BASE, 'data', 'atlas.db')
@@ -753,8 +610,8 @@ def main():
 
     r = run_first_update(a.root, db_path, a.branch, health_url, a.port, stamp,
                          backup_dir=a.backup_dir, simulate_fail=a.simulate_fail,
-                         dry_run=a.dry_run, bundle=a.bundle, target_commit=a.target_commit,
-                         tree_installed=a.tree_installed)
+                         dry_run=a.dry_run, target_commit=a.target_commit,
+                         tree_installed=a.tree_installed, no_git=a.no_git)
 
     _emit('')
     _emit('=' * 68)

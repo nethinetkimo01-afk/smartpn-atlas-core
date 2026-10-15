@@ -5,7 +5,7 @@
 不問任何問題、不需要任何輸入。依序六步,任何一步失敗就自動還原並停:
 
   1 核 雜湊清單.txt 的每一個雜湊(不符 → 停,印出哪一個;此時什麼都沒動)
-  2 進場前現況記錄(電腦名稱、5000 是否在聽與 PID、DB 指紋、git 錨點)→ 存檔
+  2 進場前現況記錄(電腦名稱、5000 是否在聽與 PID、DB 指紋、程式碼逐檔快照;不用 git)→ 存檔
   3 安裝:跑安裝包原本的主鏈 _pack_main.py(它自己做備份、停服務、換碼、migrate、冒煙、完整性、失敗自動還原)
   4 換庫:停服務 → 備份現有庫 → 換上庫快照 → 驗七項內容指標 → 再跑一次主鏈(起服務、migrate)→ 再驗七項
   5 排程:印出主鏈註冊的每日備份/每晚更新排程的真 /query 結果
@@ -152,11 +152,11 @@ def step2_prestate(dep, root, db, port):
     st = {'time': time.strftime('%Y-%m-%d %H:%M:%S'), 'hostname': socket.gethostname(), 'root': root, 'db': db, 'port': port}
     st['listen'] = listen_info(port)
     st['port_alive'] = dep.port_alive(port)
-    try:
-        st['anchor'] = dep.head_commit(root)
-        st['anchor_branch'] = dep.current_branch(root)
+    try:                                                  # ★回滾錨點 = 程式碼逐檔快照(129 沒有 git;2026-10-15 主鏈去 git 化)
+        st['anchor_files'] = dep.code_snapshot(root, dep.tree_paths())
+        st['anchor'] = dep.snapshot_id(st['anchor_files'])
     except Exception as e:
-        st['anchor'], st['anchor_branch'] = None, None
+        st['anchor'], st['anchor_files'] = None, None
         st['anchor_error'] = repr(e)
     try:
         st['db_fingerprint'] = dep.fingerprint(db)
@@ -167,8 +167,10 @@ def step2_prestate(dep, root, db, port):
     say('  port %-5d 在聽:%s' % (port, '是' if st['port_alive'] else '否'))
     for r in st['listen']:
         say('    %s  PID %s  %s' % (r['addr'], r['pid'], r['task']))
-    say('  git 錨點      :%s  分支 %s' % ((st['anchor'] or '(讀不到)')[:12], st['anchor_branch']))
+    say('  程式碼快照    :%s(包內程式樹 %s 個路徑)' % ((st['anchor'] or '(拍不到:%s)' % st.get('anchor_error'))[:40],
+                                                  len(st['anchor_files']) if st.get('anchor_files') else '-'))
     say('  DB 指紋       :%s' % (dep.fp_str(st['db_fingerprint']) if st['db_fingerprint'] else '(讀不到:%s)' % st.get('db_error')))
+    st['t0'] = time.time()
     out = os.path.join(HERE, '進場前現況_%s.txt' % TS)
     with open(out, 'w', encoding='utf-8') as f:
         json.dump(st, f, ensure_ascii=False, indent=1)
@@ -207,7 +209,7 @@ def step3_install(pack):
     rc, out = run_chain(pack, 'install', extra)
     if rc in (0, 3):
         return rc, out
-    if '還原斷言有紅' in out:
+    if '還原失敗' in out or '還原斷言有紅' in out:
         restored = False
     elif '已自動回復到進場前' in out or '還沒動到' in out:
         restored = True
@@ -287,20 +289,22 @@ def step4_swap(dep, pack, root, db, port, pre):
 
 
 def full_restore(dep, pack, pre, root, db, port, bk_note=''):
-    """第 4 步失敗:用主鏈同一個 restore 回【按下去之前】(程式碼回錨點、DB 三指紋 == 進場前、服務存活 == 進場前)。回 True/False。"""
+    """第 4 步失敗:回【按下去之前】—— DB 換回進場前備份、程式碼依主鏈第 3 步留下的換碼紀錄放回(不用 git)。回 True/False。"""
     say('')
     say('  --- 自動還原到按下去之前 ---')
     try:
         class A:
             pass
         a = A()
-        a.root, a.branch, a.remote, a.port, a.db, a.simulate_fail, a.dry_run = root, 'release', '', port, db, None, False
+        a.root, a.port, a.db, a.simulate_fail, a.dry_run = root, port, db, None, False
         d = dep.Deploy(a)
-        d.r['anchor'], d.r['anchor_branch'] = pre['anchor'], pre['anchor_branch']
+        d.r['anchor'], d.r['anchor_files'] = pre['anchor'], pre['anchor_files']
+        d.r['code_backup'] = dep.load_code_backup(root, since=pre.get('t0', 0.0))
         d.r['pre'], d.r['pre_alive'] = pre['db_fingerprint'], pre['port_alive']
-        # DB 先換回按下去之前的內容(進場前備份在第 2 步之後、第 3 步之前不存在,所以用進場前備份檔)
         bk = pre.get('_prebackup')
         if bk and os.path.isfile(bk):
+            if not dep.stop_service(port, timeout=60):
+                say('  [X] 還原前停服務沒有確認成功(port %d 仍有人聽)——仍繼續' % port)
             for sfx in ('', '-wal', '-shm'):
                 if os.path.exists(db + sfx):
                     os.remove(db + sfx)
@@ -314,17 +318,34 @@ def full_restore(dep, pack, pre, root, db, port, bk_note=''):
 
 
 def confirm_back(dep, pre, root, db, port):
-    """獨立確認「回到按下去之前」(不信主鏈/還原函式自己的說法):程式碼 HEAD == 錨點、DB 三指紋 == 進場前、服務存活狀態 == 進場前。
-    進場前服務是活的、現在是死的 → 先等看門狗拉起來(最多 40 秒),還是死 → 用現場自己的 start.bat 帶起來(最多 60 秒)。"""
+    """獨立確認「回到按下去之前」(不信主鏈/還原函式自己的說法),三項逐項驗:
+    ① 程式碼逐檔 sha256 == 進場前快照 ② DB 三指紋 == 進場前 ③ 服務存活狀態 == 進場前。
+    進場前服務是活的、現在是死的 → 先等看門狗拉起來(最多 40 秒),還是死 → 用現場自己的 start.bat 帶起來(最多 60 秒)。
+    回 (全過?, 不符清單[「哪一項:實際值 vs 進場前值」])。★不得有「不明」:讀不到也算不符,並寫出讀不到什麼。"""
     say('')
     say('  --- 獨立確認是否回到按下去之前 ---')
+    bad = []
     try:
-        h = dep.head_commit(root)
-        c1 = (h == pre['anchor'])
-        say('  [%s] 程式碼 HEAD == 進場前錨點(%s / %s)' % ('OK' if c1 else 'X ', h[:10], pre['anchor'][:10]))
+        anchor = pre.get('anchor_files') or {}
+        now = dep.code_snapshot(root, sorted(anchor))
+        diff = dep.snapshot_diff(anchor, now)
+        c1 = bool(anchor) and not diff
+        say('  [%s] 程式碼逐檔雜湊 == 進場前(不符 %d 檔)' % ('OK' if c1 else 'X ', len(diff)))
+        if not c1:
+            bad.append('程式碼雜湊:不符 %d 檔(例 %s:實際 %s vs 進場前 %s)' % (
+                len(diff), diff[0] if diff else '-', (now.get(diff[0]) or '無')[:12] if diff else '-',
+                (anchor.get(diff[0]) or '無')[:12] if diff else '-') if anchor else '程式碼雜湊:進場前快照沒拍到,無從比對')
+    except Exception as e:
+        bad.append('程式碼雜湊:比對時例外 %r' % (e,))
+    try:
         post = dep.fingerprint(db)
         c2 = dep.same_fp(post, pre['db_fingerprint'])
         say('  [%s] DB 三指紋 == 進場前(%s)' % ('OK' if c2 else 'X ', dep.fp_str(post)))
+        if not c2:
+            bad.append('DB 指紋:實際 %s vs 進場前 %s' % (dep.fp_str(post), dep.fp_str(pre['db_fingerprint'])))
+    except Exception as e:
+        bad.append('DB 指紋:讀取時例外 %r' % (e,))
+    try:
         alive = dep.port_alive(port)
         if pre['port_alive'] and not alive:
             t0 = time.time()
@@ -341,12 +362,13 @@ def confirm_back(dep, pre, root, db, port):
                 while time.time() - t0 < 60 and not dep.port_alive(port):
                     time.sleep(2)
                 alive = dep.port_alive(port)
-        c3 = (alive == pre['port_alive']) if pre['port_alive'] else True
+        c3 = (alive == pre['port_alive'])
         say('  [%s] 服務存活狀態 == 進場前(進場前=%s,現在=%s)' % ('OK' if c3 else 'X ', pre['port_alive'], alive))
-        return bool(c1 and c2 and c3)
+        if not c3:
+            bad.append('服務是否在聽:實際 %s vs 進場前 %s' % (alive, pre['port_alive']))
     except Exception as e:
-        say('  [X] 確認過程例外:%r' % e)
-        return False
+        bad.append('服務是否在聽:查詢時例外 %r' % (e,))
+    return (not bad), bad
 
 
 def step5_schedules(dep):
@@ -441,10 +463,13 @@ def main():
     except Stop as s:
         n = s.n
         restored = s.restored
-        if n in (3, 4) and pre and pre.get('anchor') and pre.get('db_fingerprint'):
+        fails = []
+        if n >= 3 and pre and pre.get('db_fingerprint') is not None:
             if n == 4:
                 full_restore(dep, pack, pre, root, db, port)
-            restored = confirm_back(dep, pre, root, db, port)
+            restored, fails = confirm_back(dep, pre, root, db, port)
+        elif n >= 3:
+            restored, fails = False, ['進場前現況沒有拍到(無從比對),視同還原失敗']
         head(6, '結果')
         no_service = False
         if restored is True and n in (3, 4):
@@ -460,11 +485,9 @@ def main():
             if restored is True:
                 tail = '已還原到按下去之前。'
             elif restored is False:
-                tail = '還原未確認(有斷言沒過)——請不要再按,立刻拍給中樞。'
-            elif n == 1:
-                tail = '尚未動任何東西,等同按下去之前。'
+                tail = ('還原失敗:%s——請不要再按,立刻拍給中樞。' % '；'.join(fails or ['(主鏈回報還原有紅)']))[:200]
             else:
-                tail = '還原狀態不明——請不要再按,立刻拍給中樞。'
+                tail = '尚未動任何東西,等同按下去之前。'          # 第 1、2 步只讀不寫
             lines = ['停在第 %d 步:%s' % (n, s.reason[:120]), tail, '請把這個畫面拍給中樞。']
         banner(lines, False)
         say('細節:%s' % (s.detail or s.reason))
@@ -472,7 +495,12 @@ def main():
         pause()
         return 10 + n
     except Exception as e:
-        banner(['停在第 %d 步:劇本外的例外 %r' % (step, e)[:130], '還原狀態不明——請不要再按,立刻拍給中樞。', '請把這個畫面拍給中樞。'], False)
+        if step >= 3 and pre and dep:
+            ok, fails = confirm_back(dep, pre, root, db, port)
+            tail = '已還原到按下去之前。' if ok else ('還原失敗:%s——請不要再按,立刻拍給中樞。' % '；'.join(fails))[:200]
+        else:
+            tail = '尚未動任何東西,等同按下去之前。'
+        banner(['停在第 %d 步:劇本外的例外 %r' % (step, e)[:130], tail, '請把這個畫面拍給中樞。'], False)
         pause()
         return 20 + step
 

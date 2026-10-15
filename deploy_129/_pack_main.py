@@ -1,6 +1,11 @@
 # -*- coding: utf-8 -*-
 """_pack_main.py — ME129 雙擊包主鏈（`deploy_129.bat` 唯一會呼叫的東西）。
 
+★★2026-10-15(工單〈安裝目標路徑與開機自啟_129實戰缺陷〉第五項,主鏈去 git 化):
+  129 沒有 git —— 本鏈【一次 git 呼叫都沒有】。下文 ①憑證自檢 與 ③D-48 每晚自動更新 schtask 已自主鏈移除
+  (前者問 GitHub 鑰匙、後者每晚跑 git pull,在 129 必然失敗;Jim 已於 10-15 10:53 停用該排程)。
+  版本識別 = 包名 + MANIFEST sha256。更新改走換版式更新鍵(共享資料夾取包,不走 git)。
+
 ＝ `_deploy_129.py` 的部署/回滾鏈（沿用，未改一個位元）＋ 本檔加的四件事：
 
   ① **憑證自檢**（`_credcheck`）—— 動任何東西之前先問「這台有沒有鑰匙」；沒有就整頁印
@@ -40,7 +45,6 @@ import urllib.request
 PACK = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PACK)          # 用**本包內**自帶的驅動（自包裹，D-36）
 import _deploy_129 as dep         # noqa: E402
-import _credcheck as cc           # noqa: E402
 
 # 正式名固定（B1 規格）。★seam：僅供鏡像演練隔離用，Jim 的操作卡上沒有這些變數。
 BACKUP_TASK_NAME = os.environ.get('ATLAS_BACKUP_TASK_NAME') or 'Atlas 每日備份'
@@ -55,40 +59,8 @@ class Pack(dep.Deploy):
 
     def __init__(self, a):
         super().__init__(a)
-        self.r['cred'] = {'state': None, 'detail': '', 'secs': None}
         self.r['schtask'] = {'ok': None, 'detail': '', 'skipped': False}
-        self.r['nightly_schtask'] = {'ok': None, 'detail': '', 'skipped': False}
         self.r['selfcheck'] = {'result': None, 'reason': '', 'time': '', 'waited': None}
-
-    # ── 0-6. 憑證自檢（★不再阻擋安裝；只查「日後自動更新」能力）──────────────────
-    def cred_selfcheck(self):
-        """**永遠回 True**（中樞紅字令 2026-07-24 根治）：本次安裝從包內程式樹(tree/)取碼，
-        **零網路、零登入、零憑證**——憑證有沒有，**不影響安裝**。
-
-        ★這一步只做一件事：查「**日後**自動更新（D-48 夜更）需要的鑰匙在不在」，並據實記錄。
-          有 → 記綠；沒有 → 記一條**警告**（安裝照跑；日後夜更取不到新版時會乾淨失敗、寫自檢頁）。
-        ★**舊行為（缺鑰匙就印卡、零動作退出 4）已作廢**：129 現場實戰證實那張卡叫人「移除憑證
-          重跑」在非互動情境下**永遠不會彈登入視窗**，指引無效、白費 Jim 力氣（中樞令第 3 點）。
-        ★seam（僅 ATLAS_DRILL=1）：`ATLAS_SIM_CRED=no_cred|unreachable|no_git` 強制狀態，供演練
-          證「缺鑰匙時安裝照樣完成、只記警告」。
-        """
-        self.r['stage'] = 'cred'
-        dep._emit('')
-        dep._emit('  ── 憑證自檢（唯讀；只查日後自動更新的鑰匙，不影響本次安裝）' + '─' * 6)
-        sim = os.environ.get('ATLAS_SIM_CRED') if os.environ.get('ATLAS_DRILL') == '1' else None
-        if sim:
-            state, detail, secs = sim, '（演練）強制狀態 %s' % sim, 0.0
-        else:
-            state, detail, secs = cc.probe(self.remote, branch=self.branch, cwd=self.root)
-        self.r['cred'] = {'state': state, 'detail': detail, 'secs': secs}
-        if state == 'ok':
-            return self.step('0-6 憑證自檢：日後自動更新的鑰匙在（本次安裝本就不需要它）', True, detail)
-        # 缺鑰匙／連不上 → **不阻擋安裝**，只記警告
-        self.step('0-6 憑證自檢：%s（不影響本次安裝——碼在包內）' % state, True, detail)
-        self.warn('日後自動更新需要 GitHub 鑰匙，這台目前取不到（%s）。**本次安裝照常完成**；'
-                  '日後夜更取不到新版時會乾淨失敗並寫進「資料自檢」頁，不會亂動、不會彈窗。' % state)
-        self.r['cred_for_update'] = state
-        return True
 
     # ── S. 每日備份 schtask（單型、免提權；非回滾步）────────────────────────────
     def register_backup_schtask(self):
@@ -140,36 +112,6 @@ class Pack(dep.Deploy):
                   self.r['schtask']['detail'])
         if not ok:
             self.warn('備份 schtask 驗證未過（%s）→ 服務照跑；請回報中樞。' % self.r['schtask']['detail'])
-        return ok
-
-    # ── N. D-48 每晚自動更新 schtask（非回滾步）────────────────────────────────
-    def register_nightly_schtask(self):
-        """以**現場使用者**身分（`/ru <user> /it`，非 SYSTEM）註冊每晚自動更新。
-
-        ★這一步是**單一通道的前提**：更新鍵改成觸發這個排程，排程沒註冊 → 按鍵回 503
-          `blocked_by=trigger`。所以它排在「更新鍵驗證」之前，順序不可對調。
-        ★不 import nightly_update（本驅動只用標準庫、不 import flask）—— shell out 給
-          服務那支 python 跑 `nightly_update.py --register`（它自己會 /query 驗且斷言非 SYSTEM）。
-        """
-        self.r['stage'] = 'nightly_schtask'
-        dep._emit('')
-        dep._emit('  ── 註冊 D-48 每晚自動更新 schtask（/ru <現場使用者> /it，非 SYSTEM）' + '─' * 6)
-        py = os.path.join(self.root, 'flask_backend', 'nightly_update.py')
-        if not os.path.isfile(py):
-            self.r['nightly_schtask'] = {'ok': False, 'skipped': False,
-                                         'detail': '橋後仍找不到 %s（不像已在含 D-48 的版本）' % py}
-            self.step('N. 每晚更新 schtask', False, self.r['nightly_schtask']['detail'])
-            self.warn('每晚更新 schtask 未註冊：找不到 %s → 請回報中樞。' % py)
-            return False
-        p = dep.run([self.r['python'], py, '--register', '--root', self.root], timeout=180)
-        out = ((p.stdout or '') + (p.stderr or '')).strip()
-        ok = p.returncode == 0
-        self.r['nightly_schtask'] = {'ok': ok, 'skipped': False,
-                                     'detail': out.splitlines()[-1][:200] if out else 'rc=%s' % p.returncode}
-        self.step('N. 註冊+驗證每晚更新 schtask（rc=%s）' % p.returncode, ok,
-                  self.r['nightly_schtask']['detail'])
-        if not ok:
-            self.warn('每晚更新 schtask 註冊/驗證未過 → 服務照跑；請回報中樞。')
         return ok
 
     # ── 8. 更新鍵路徑自動驗證（★單一通道版）──────────────────────────────────
@@ -272,32 +214,14 @@ class Pack(dep.Deploy):
             except Exception as e:
                 self.step('8-5 臨時驗證帳號已刪除', False, '刪除時例外：%r' % e)
 
-    def _selfcheck_latest(self, opener):
-        st, body = self._get(opener, '/api/system/selfcheck')
-        if st != 200 or not isinstance(body, dict):
-            return None
-        return body.get('latest')
-
-    def _wait_selfcheck(self, opener, prev_time, limit):
-        """輪詢到出現「時間不同於觸發前」的新結果為止。回 (entry or None, 等了幾秒)。"""
-        t0 = time.time()
-        while time.time() - t0 < limit:
-            latest = self._selfcheck_latest(opener)
-            if latest and latest.get('time') and latest.get('time') != prev_time:
-                return latest, int(time.time() - t0)
-            time.sleep(3)
-        return None, int(time.time() - t0)
-
     # ── 主鏈 ────────────────────────────────────────────────────────────────
     def run_all(self):
         if self.dry:
-            dep._emit('[dry-run] deploy_129 會做：憑證自檢（缺鑰匙 → 印補法卡、零動作退出 4）→')
-            dep._emit('          偵測 python → 離線裝 wheels（--no-index）→ 用服務那支 python 驗 import →')
-            dep._emit('          設 origin → checkout -B %s origin/%s（單型 no-op 亦可）→' % (self.branch, self.branch))
-            dep._emit('          me129_first_update（備份→migrate→烙印→起服務→健康頁 %d）→ 清 0 byte 垃圾 →' % self.port)
-            dep._emit('          註冊每日備份 schtask → 註冊 D-48 每晚更新 schtask（/ru 現場使用者 /it）→')
-            dep._emit('          真按更新鍵（POST /api/system/update）→ 等排程跑完 → 讀自檢頁結果')
-            dep._emit('          任一核心步失敗 → 自動回復安全態（HEAD/指紋/服務存活 == 進場前）+ 非 0')
+            dep._emit('[dry-run] deploy_129 會做(不用 git、不連網):偵測 python → 離線裝 wheels（--no-index）→ 用服務那支 python 驗 import →')
+            dep._emit('          停服務 → 從包內程式樹逐檔換碼(先備份被換掉的檔)→')
+            dep._emit('          me129_first_update --no-git（備份→migrate→烙印→起服務→健康頁 %d）→ 冒煙 → 完整性 → 清 0 byte 垃圾 →' % self.port)
+            dep._emit('          註冊每日備份 schtask → 驗換版式更新鍵狀態與 build 指紋')
+            dep._emit('          任一核心步失敗 → 自動回復安全態（程式碼逐檔雜湊/DB 指紋/服務存活 == 進場前）+ 非 0')
             self.r['ok'] = True
             self.r['stage'] = 'dry_run'
             return self.r
@@ -305,9 +229,6 @@ class Pack(dep.Deploy):
         if not self.preflight():
             self.r['detail'] = '前置檢查不過（未動任何東西）：%s' % self.r['detail']
             return self.r
-
-        # ★憑證自檢（永遠回 True；只記日後更新能力，不阻擋安裝——碼在包內）
-        self.cred_selfcheck()
 
         # ── ② 多地備份 ＋ 四項驗證（129_CUTOVER_PLAN 第一部）──
         # ★失敗**不還原**：它跑在停服務與換碼之前，現場一根手指都還沒動。
@@ -330,12 +251,10 @@ class Pack(dep.Deploy):
         self.r['post'] = post
         self.r['ok'] = True
         self.r['stage'] = 'done'
-        self.r['detail'] = ('%s → %s，%s' % (self.r['anchor'][:7], dep.head_commit(self.root)[:7],
-                                             dep.fp_str(post)))
+        self.r['detail'] = '換上 %s，%s' % (dep.pack_label(), dep.fp_str(post))
 
-        # 以下皆**非回滾步**（收尾設定 + 驗證）。順序不可對調：排程先註冊，更新鍵才觸發得動。
+        # 以下皆**非回滾步**（收尾設定 + 驗證）。
         self.register_backup_schtask()
-        self.register_nightly_schtask()
         self.verify_update_button()
         return self.r
 
@@ -345,8 +264,6 @@ def main():
     ap = argparse.ArgumentParser(description='ME129 雙擊包主鏈（現場請改用 deploy_129.bat）')
     ap.add_argument('--root', default=dep.DEFAULT_REPO)
     ap.add_argument('--db', default=os.environ.get('ATLAS_DB'))
-    ap.add_argument('--remote', default=dep.DEFAULT_REMOTE)
-    ap.add_argument('--branch', default=dep.DEFAULT_BRANCH)
     ap.add_argument('--port', type=int, default=dep.DEFAULT_PORT)
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--simulate-fail', default=None, choices=dep.FAIL_STAGES)
@@ -366,19 +283,17 @@ def main():
 
     _emit = dep._emit
     _emit('=' * 74)
-    _emit('deploy_129 — ME129 雙擊包（橋到核可版 + 備份/夜更排程 + 真按更新鍵驗證；失敗自動還原）')
+    _emit('deploy_129 — ME129 雙擊包（包內程式樹換碼 + 備份排程 + 更新鍵狀態驗證；不用 git、不連網；失敗自動還原）')
     _emit('=' * 74)
-    _emit('現場 repo ：%s' % a.root)
+    _emit('安裝目標  ：%s' % a.root)
     _emit('DB        ：%s' % (a.db or os.path.join(a.root, 'flask_backend', 'data', 'atlas.db')))
-    _emit('origin    ：%s' % a.remote)
-    _emit('branch    ：%s　服務 port：%d' % (a.branch, a.port))
+    _emit('本包      ：%s　服務 port：%d' % (dep.pack_label(), a.port))
     mf = os.path.join(PACK, 'MANIFEST.json')
     if os.path.isfile(mf):
         try:
             with open(mf, encoding='utf-8') as f:
                 m = json.load(f)
-            _emit('本包      ：建於 %s，目標核可版 %s（來源 %s）'
-                  % (m.get('built_at'), m.get('target_commit'), m.get('source_commit')))
+            _emit('          建於 %s，批次 %s' % (m.get('built_at'), m.get('batch') or '-'))
         except Exception:
             pass
     _emit('')
@@ -389,7 +304,7 @@ def main():
     except Exception as e:
         _emit('')
         _emit('[X] 劇本外的例外：%r' % e)
-        if d.r.get('anchor') and d.r.get('stage') not in ('cred', 'cred_missing', 'preflight'):
+        if d.r.get('anchor') and d.r.get('stage') not in ('preflight',):
             d.restore('劇本外的例外：%r' % e)
         _emit('=' * 74)
         _emit('[X] 中止。請拍照整個視窗回報，不要再按第二次。')
@@ -399,31 +314,23 @@ def main():
     _emit('=' * 74)
     if r['ok'] and r['stage'] == 'dry_run':
         return 0
-    # ★退出碼 4（憑證缺席＝零動作）已作廢（中樞紅字令根治）：碼在包內，缺鑰匙不再阻擋安裝。
     if r['ok']:
-        _emit('[OK] 已橋到核可版 —— %s' % r['detail'])
+        _emit('[OK] 已換上本包 —— %s' % r['detail'])
         _emit('[OK] 系統已在新版上跑，可以照常使用。')
         sch = r.get('schtask') or {}
-        nsch = r.get('nightly_schtask') or {}
-        scc = r.get('selfcheck') or {}
         if sch.get('ok'):
             _emit('[OK] 每日備份排程已註冊並驗過（Atlas 每日備份，每天 02:00）。')
         else:
             _emit('[!] 每日備份排程未全過：%s —— 服務照跑，請回報。' % sch.get('detail'))
-        if nsch.get('ok'):
-            _emit('[OK] 每晚自動更新排程已註冊並驗過（以現場使用者身分執行，非 SYSTEM）。')
-        else:
-            _emit('[!] 每晚自動更新排程未全過：%s —— 服務照跑，請回報。' % nsch.get('detail'))
+        _emit('[i] 每晚自動更新(走 git)已自安裝鏈移除;之後更新請用畫面上的更新鍵(共享資料夾取包)。')
         if r.get('verify_button'):
-            _emit('[OK] 更新鍵：腳本已**真的按過一次**，排程跑完回「%s」。'
-                  % ('已是最新' if scc.get('result') == 'no-op' else '已更新'))
-            _emit('     實得：%s' % r.get('verify_detail'))
-            if sch.get('ok') and nsch.get('ok') and r.get('gate_aligned'):
+            _emit('[OK] 更新鍵與版本:%s' % r.get('verify_detail'))
+            if sch.get('ok') and r.get('gate_aligned'):
                 _emit('=' * 74)
                 return 0
         else:
-            _emit('[!] 更新鍵驗證未全過：%s' % (r.get('verify_detail') or '(無詳情)'))
-            _emit('    ★這不代表橋接失敗：程式碼/資料庫/服務都已在新版上，系統可照常使用。')
+            _emit('[!] 更新鍵/版本驗證未全過：%s' % (r.get('verify_detail') or '(無詳情)'))
+            _emit('    ★這不代表安裝失敗：程式碼/資料庫/服務都已在新版上，系統可照常使用。')
         _emit('    請拍照整個視窗回報，照常使用系統，不要再按第二次。')
         _emit('=' * 74)
         return 3
@@ -432,7 +339,7 @@ def main():
         _emit('    原因：%s' % r['detail'])
         _emit('    請拍照整個視窗回報，不要再按第二次、不要自行修補。')
     elif r['restored']:
-        _emit('[X] 失敗，且**還原斷言有紅** —— 請立刻回報，不要再按第二次。')
+        _emit('[X] 失敗，且還原失敗:%s —— 請立刻回報，不要再按第二次。' % '；'.join(r.get('restore_fail') or ['(未列出)']))
         _emit('    原因：%s' % r['detail'])
     else:
         _emit('[X] 中止（還沒動到程式碼/DB，系統維持原狀）：%s' % r['detail'])
