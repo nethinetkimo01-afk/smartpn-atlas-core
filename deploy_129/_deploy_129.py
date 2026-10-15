@@ -150,7 +150,8 @@ def load_code_backup(root, since=0.0):
         except Exception:                                            # noqa: BLE001
             continue
         if j.get('time', 0) >= since and (best is None or j['time'] < best[0]):
-            best = (j['time'], {'dir': os.path.join(base, d), 'replaced': j.get('replaced') or [], 'added': j.get('added') or []})
+            best = (j['time'], {'dir': os.path.join(base, d), 'replaced': j.get('replaced') or [], 'added': j.get('added') or [],
+                                'spec': j.get('spec')})
     return best[1] if best else None
 
 
@@ -838,6 +839,17 @@ class Deploy:
         if not ok:
             return self.fail('spec', '5b-2 設機器層 %s' % SPEC_ENV, '設不進去:%s' % det)
         self.step('5b-2 設機器層 %s = %s' % (SPEC_ENV, dst), True, det or '(setx /M)')
+        cb = self.r.get('code_backup')
+        if cb:                                                       # 規格的進場前狀態也寫進換碼紀錄:外層(一鍵安裝第 4 步失敗)還原時一起回復
+            try:
+                rec = os.path.join(cb['dir'], BACKUP_RECORD)
+                with io.open(rec, encoding='utf-8') as f:
+                    j = json.load(f)
+                j['spec'] = self.r['spec_backup']
+                with io.open(rec, 'w', encoding='utf-8') as f:
+                    json.dump(j, f, ensure_ascii=False)
+            except Exception as e:                                   # noqa: BLE001
+                self.warn('規格的進場前狀態寫不進換碼紀錄(%r):外層還原時規格檔需人工確認' % (e,))
         ok1, d1 = verify_spec(self.r['python'], self.root, dst, use_env=True)
         if not self.step('5b-3 驗規格來源(帶變數):讀得到、解析得出欄位表', ok1, d1):
             return self.fail('spec', '5b-3 驗規格來源', '讀不到或解析不出欄位表:%s' % d1)

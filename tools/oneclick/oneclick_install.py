@@ -301,6 +301,7 @@ def full_restore(dep, pack, pre, root, db, port, bk_note=''):
         d = dep.Deploy(a)
         d.r['anchor'], d.r['anchor_files'] = pre['anchor'], pre['anchor_files']
         d.r['code_backup'] = dep.load_code_backup(root, since=pre.get('t0', 0.0))
+        d.r['spec_backup'] = (d.r['code_backup'] or {}).get('spec')      # 規格檔與機器層變數的進場前狀態(主鏈第 3 步寫進換碼紀錄)
         d.r['pre'], d.r['pre_alive'] = pre['db_fingerprint'], pre['port_alive']
         bk = pre.get('_prebackup')
         if bk and os.path.isfile(bk):
