@@ -78,6 +78,9 @@ def scenarios(decide):
 
         d = decide(5000, cfg=cfg2, tasks=[], lst=lisA)
         check('S2 兩套安裝 + 有人聽 A → 停手且兩套路徑都印出', not d['ok'] and A in txt(d) and B in txt(d), txt(d)[-160:])
+        wd = r'C:\Users\u\AppData\Local\Programs\Python\Python314\python.exe %s\flask_backend\serve.py' % B
+        check('S9 看門狗形狀的命令列(不加引號:直譯器路徑 + 空白 + 絕對 serve.py)→ 根目錄判成 B,不是「python.exe C:\…」',
+              os.path.normcase(site.root_from_text(wd) or '') == os.path.normcase(B), site.root_from_text(wd))
         d = decide(5000, cfg=cfg1, tasks=[], lst=lisA)
         check('S3 服務 A ≠ 預設 B → 停手並印 A 與 B', not d['ok'] and ('現場在服務的是 %s' % A) in txt(d) and ('包預設是 %s' % B) in txt(d), txt(d)[-160:])
         d = decide(5000, cfg=cfg1, tasks=[], lst=[])

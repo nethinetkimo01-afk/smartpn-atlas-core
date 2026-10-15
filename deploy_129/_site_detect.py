@@ -66,7 +66,9 @@ def is_install(root):
 
 def root_from_text(txt):
     """從命令列 / 排程動作字串裡找 `<X>\\flask_backend\\(start.bat|serve.py|boot.py|watchdog.py)` 的絕對路徑 → X。"""
-    for m in re.finditer(r'([A-Za-z]:[\\/][^"\r\n]*?)[\\/]flask_backend[\\/](?:start\.bat|serve\.py|boot\.py|watchdog\.py)', txt or '', re.I):
+    # ★路徑不得跨過另一個「X:\」:看門狗重起服務的命令列是【不加引號】的「C:\…\python.exe C:\…\flask_backend\serve.py」,
+    #   舊寫法從第一個磁碟機代號懶惰比對,會把「python.exe C:\…」整段當成根目錄(2026-10-15 演練 v2 實得)。
+    for m in re.finditer(r'([A-Za-z]:[\\/](?:(?![A-Za-z]:[\\/])[^"\r\n])*?)[\\/]flask_backend[\\/](?:start\.bat|serve\.py|boot\.py|watchdog\.py)', txt or '', re.I):
         return os.path.normpath(m.group(1).strip().strip('"'))
     return None
 

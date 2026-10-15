@@ -186,7 +186,7 @@ class Pack(dep.Deploy):
         drill = os.environ.get('ATLAS_DRILL') == '1' and os.environ.get('ATLAS_ALLOW_NONADMIN') == '1' and not dep.is_admin()
         tr = '"%s" "%s" run' % (py, boot)
         if drill:     # 演練 seam:非管理員無法建 SYSTEM / ONSTART;改目前使用者、一次性觸發,只驗註冊與欄位
-            argv = ['schtasks', '/create', '/tn', AUTOSTART_TASK_NAME, '/tr', tr, '/sc', 'once', '/st', '23:59', '/sd', '12/31/2099', '/f']
+            argv = ['schtasks', '/create', '/tn', AUTOSTART_TASK_NAME, '/tr', tr, '/sc', 'once', '/st', '23:59', '/f']   # 不帶 /sd:日期格式隨系統語系而變(實得 yyyy/mm/dd),帶了反而建不起來
             why = '(演練)目前使用者、一次性觸發:只驗註冊與 /query 欄位;SYSTEM + 開機觸發只能在 129 驗'
         else:
             argv = ['schtasks', '/create', '/tn', AUTOSTART_TASK_NAME, '/tr', tr, '/sc', 'onstart', '/ru', 'SYSTEM', '/rl', 'HIGHEST', '/f']
