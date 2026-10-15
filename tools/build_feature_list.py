@@ -10,7 +10,7 @@ INV = json.load(open(r'C:\Users\jim\AppData\Local\Temp\claude\D--smartpn-mp-mode
 SPEC_DIR = r'D:\smartpn-datacenter\DC\1_規格'
 SRC = {}
 SRC['10_SPEC.md'] = io.open(SPEC_DIR + r'\M1_IE\10_SPEC.md', encoding='utf-8', errors='replace').read().split('\n')
-for f in sorted(glob.glob(SPEC_DIR + r'\M1_IE\規格書修正單_*.md')):
+for f in sorted(glob.glob(SPEC_DIR + r'\M1_IE\歷史修正單\規格書修正單_*.md')):   # 2026-10-14 夜間工單第六項:修正單已搬到 歷史修正單\
     SRC[os.path.basename(f).replace('規格書修正單_', '修正單_')] = io.open(f, encoding='utf-8', errors='replace').read().split('\n')
 for _n in ('權限總表', '錯誤處理', '資料保存期限', '日誌', '故障應變'):
     SRC['修正單_' + _n + '.md'] = io.open(os.path.join(SPEC_DIR, 'M1_IE', _n + '.md'), encoding='utf-8', errors='replace').read().split('\n')
