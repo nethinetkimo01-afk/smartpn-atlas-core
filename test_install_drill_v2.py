@@ -23,7 +23,7 @@
   RS 把偵測換成「永遠用預設路徑」(= 寫死)的包變體 → 劇本 S 的「停在第 2 步」必須不成立
   RP 把規格來源那一步拿掉的包變體 → 劇本 P 的「停在規格來源」必須不成立
   RA 把一鍵安裝第 0 步核可檢查拿掉 → 未核准的包必須裝得進去(= 劇本 A 咬得到)
-分段(2026-10-15 中樞裁示二):ATLAS_DRILL_ONLY=前提|N|F|S|S2|A|P|RN|RS|RP|RA 只跑該劇本(一支一行程);
+分段(2026-10-15 中樞裁示二):ATLAS_DRILL_ONLY=前提|N|F|S|S2|P|A|RN|RS|RP|RA 只跑該劇本(一支一行程);
   依序背景跑、紅就停、收尾彙總表:python tools/run_drill_segments.py --pack <新包目錄> --tag <輪名>
 需 ATLAS_DRILL=1、ATLAS_DRILL_PACK=<新包目錄>;舊包預設取 DC 的 安裝包_20261014_5ce1ffb_現場文件同步。
 """
@@ -42,6 +42,7 @@ import time
 import urllib.request
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+sys.dont_write_bytecode = True           # code_state 會載入包裡的模組:不得在受驗的包裡留 __pycache__
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import drill_ports                        # noqa: E402  演練埠快照 / 跨段清理(2026-10-15 中樞裁示:F 紅不得用推測結案)
@@ -570,8 +571,8 @@ def seg_rp():
 
 
 # 分段跑(2026-10-15 中樞裁示二):每個劇本一支獨立行程,ATLAS_DRILL_ONLY=<劇本>;由 tools/run_drill_segments.py 依序背景啟動
-SEGMENTS = [('前提', seg_pre), ('N', seg_n), ('F', seg_f), ('S', seg_s), ('S2', seg_s2), ('A', seg_a), ('P', seg_p), ('RN', seg_rn), ('RS', seg_rs),
-            ('RP', seg_rp), ('RA', seg_ra)]
+SEGMENTS = [('前提', seg_pre), ('N', seg_n), ('F', seg_f), ('S', seg_s), ('S2', seg_s2), ('P', seg_p), ('A', seg_a), ('RN', seg_rn), ('RS', seg_rs),
+            ('RP', seg_rp), ('RA', seg_ra)]     # 順序照夜間工單第五項:前提/N/F/S/S2/P/核可檢查(A)/RN/RS/RP,紅向 RA 殿後
 
 
 def main():

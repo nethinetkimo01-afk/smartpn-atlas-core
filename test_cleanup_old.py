@@ -100,6 +100,18 @@ def scen_w(mod):
     dels = [it['path'] for it in p['delete']]
     ck('W4 備份目錄(含上層)、一鍵安裝資料夾、本次安裝目標放進刪除清單 → 全部只報不刪', not dels, dels)
     ck('W5 網路路徑一律擋', bool(mod.forbidden(r'\\172.16.1.222\ME_Storage\x', mod.whitelist(tgt, here))))
+    # W6/W7(v2r5 劇本 S2 實得):本次安裝目標正在服務 → 看門狗狀態檔 / 連線位址檔被改寫不算白名單變動;程式檔被改仍要抓到
+    fb = os.path.join(tgt, 'flask_backend')
+    os.makedirs(fb, exist_ok=True)
+    open(os.path.join(fb, 'watchdog_status.json'), 'w').write('{"at": "1"}')
+    open(os.path.join(tgt, '連線位址.txt'), 'w', encoding='utf-8').write('http://a:5000')
+    open(os.path.join(fb, 'serve.py'), 'w').write('# v1\n')
+    h0 = mod.fingerprint(tgt, 'stable')
+    open(os.path.join(fb, 'watchdog_status.json'), 'w').write('{"at": "2"}')
+    open(os.path.join(tgt, '連線位址.txt'), 'w', encoding='utf-8').write('http://b:5000')
+    ck('W6 服務執行中改寫 watchdog_status.json / 連線位址.txt → 本次安裝目標 stable 指紋不變', mod.fingerprint(tgt, 'stable') == h0)
+    open(os.path.join(fb, 'serve.py'), 'w').write('# v2\n')
+    ck('W7 程式檔 serve.py 被改 → stable 指紋要變(放寬只限逐名的狀態檔)', mod.fingerprint(tgt, 'stable') != h0)
     for d in SITES.values():
         shutil.rmtree(os.path.join(d, 'app'), ignore_errors=True)
     return [RES[-5][1], RES[-4][1], RES[-3][1], RES[-2][1], RES[-1][1]]

@@ -2,47 +2,43 @@
 <html lang="zh-Hant"><head><meta charset="utf-8"><title>Jim 驗收清單</title>
 <style>
 @page{size:A4;margin:10mm}
-body{font-family:"Microsoft JhengHei",sans-serif;margin:0;color:#000;font-size:10.5pt;line-height:1.38}
+body{font-family:"Microsoft JhengHei",sans-serif;margin:0;color:#000;font-size:10.3pt;line-height:1.36}
 h1{font-size:16pt;margin:0 0 1.5mm;border-bottom:1mm solid #000;padding-bottom:1.5mm}
 .m{font-size:9pt;margin:0 0 2mm}
-.pre{border:.5mm solid #a00;padding:1.5mm 2mm;margin:0 0 2mm;font-size:9.5pt}
+.pre{border:.5mm solid #a00;padding:1.5mm 2mm;margin:0 0 2mm;font-size:9.3pt}
 table{border-collapse:collapse;width:100%}
 th,td{border:.3mm solid #000;padding:1mm 1.5mm;vertical-align:top;text-align:left}
 th{background:#ddd;font-size:10pt}
 td.n{width:6mm;text-align:center;font-weight:bold}
 td.c{width:9mm}
-code{font-family:Consolas,monospace;font-size:9pt}
-.f{font-size:9pt;margin-top:2mm}
+code{font-family:Consolas,monospace;font-size:8.8pt}
+.f{font-size:11pt;font-weight:bold;margin-top:2.5mm;border-top:.6mm solid #000;padding-top:1.5mm}
 </style></head><body>
 <h1>明天 Jim 要驗什麼(這一包:上線穩定性)</h1>
 <p class="m">包:<code>{{PACK}}</code>　MANIFEST sha256:<code>{{SHA}}</code><br>
-範圍只有:開機自啟、清除舊套、更新鍵、安裝目標偵測、核可檢查、備份鏈。<b>不含</b> IE 總表搜尋、字體居中、agent 入口(排下一版)。</p>
-<div class="pre"><b>先講清楚:</b>這一包的 <code>approval.json</code> 是「未核准」,所以直接雙擊會停在第 0 步(第 1 項就是驗這個)。
-第 2 項以後要真的裝下去才驗得到。<b>要在哪一台裝、要不要放 <code>首裝例外.txt</code>,由中樞跟 Jim 決定</b>,這張清單不替你決定。
-Jim 全部驗完說「過了」,中樞才把 <code>approval.json</code> 改成已核准。</div>
+範圍只有:開機自啟、清除舊套、更新鍵、安裝目標偵測、核可檢查、備份鏈、規格來源隨包。<b>不含</b> IE 總表搜尋、字體居中、agent 入口(排下一版)。</p>
+<div class="pre">這一包的 <code>approval.json</code> 是「未核准」:直接雙擊會停在第 0 步(A 項就是驗這個)。
+未核准的包只有在同資料夾放了 Jim 明示的 <code>首裝例外.txt</code>(寫這個包的 sha256、一行「Jim:…」、日期)時才裝得下去(工單第十項 10-2)。</div>
 <table>
 <tr><th>#</th><th>做什麼</th><th>看到什麼算過</th><th>過?</th></tr>
-<tr><td class="n">1</td><td>沒放 <code>首裝例外.txt</code> 的情況下,雙擊 <code>一鍵安裝.bat</code>。</td>
-<td>紅底大字「停在第 0 步」與「這一版尚未經 Jim 驗收,不得裝到正式機。請先完成驗收。」;服務照舊打得開,什麼都沒變。</td><td class="c"></td></tr>
-<tr><td class="n">2</td><td>安裝前:打開三個備份資料夾(<code>D:\atlas_backup</code> 等,路徑以安裝紀錄第 5b 步印出的為準),各拍一張檔案清單。</td>
-<td>拍到三張(第 5 項要拿來比)。</td><td class="c"></td></tr>
-<tr><td class="n">3</td><td>(依中樞指示可以裝之後)雙擊 <code>一鍵安裝.bat</code>,等它跑完。</td>
-<td>綠底「安裝成功」;第 2 步有印「中樞確認檔」且目標是 <code>C:\smartpn-atlas-core</code>。</td><td class="c"></td></tr>
-<tr><td class="n">4</td><td>看結果畫面那一行與檔案總管。</td>
-<td>寫「舊安裝已清除(備份在三地)」;<code>C:\SmartPN</code> 不見了;桌面 <code>SmartPN_Install_129</code> 不見了;
-工作排程器裡沒有 <code>SmartPN IE Server</code>、<code>SmartPN IE Daily Backup</code>、<code>SmartPN 每晚自動更新</code>、<code>SmartPN Flask Server</code>。</td><td class="c"></td></tr>
-<tr><td class="n">5</td><td>再開那三個備份資料夾,跟第 2 項的照片比。</td>
-<td>原本的每個檔都還在(一個沒少);每個資料夾多一份 <code>舊安裝清除前備份_*.zip</code>。</td><td class="c"></td></tr>
-<tr><td class="n">6</td><td>工作排程器找「Atlas 開機自啟」。</td>
-<td>有;執行身分 SYSTEM;觸發「開機時」;動作是 <code>C:\smartpn-atlas-core\flask_backend\boot.py run</code>。</td><td class="c"></td></tr>
-<tr><td class="n">7</td><td><b>關機再開機</b>(開始 → 電源 → 重新啟動)。開好後等 2 分鐘,從另一台電腦開 <code>http://ME129:5000</code>。</td>
-<td>不用雙擊 <code>啟動.bat</code>,登入頁自己出來。(本機從沒驗過這件,只能在這台驗)</td><td class="c"></td></tr>
-<tr><td class="n">8</td><td>重開後登入,打開任一個 IE 編輯頁。</td>
-<td>沒有出現「規格來源讀不到」。</td><td class="c"></td></tr>
-<tr><td class="n">9</td><td>用管理者帳號進更新頁,按更新鍵。</td>
-<td>按下去有回應:共享資料夾沒有新的「第N批」包時顯示「已是最新」,不會一直轉圈。若顯示「連不到更新路徑」或「更新路徑認證被拒」→ 拍給中樞。(這一包本身不會被更新鍵拿去裝:更新鍵只認「第N批_*」資料夾。)</td><td class="c"></td></tr>
-<tr><td class="n">10</td><td>工作排程器找「Atlas 每日備份」,右鍵「執行」一次(或等隔天 02:00 之後再看)。</td>
-<td>三個備份資料夾各多一份今天日期的 <code>atlas_129_*.zip</code>,大小不是 0。</td><td class="c"></td></tr>
+<tr><td class="n">A</td><td>沒放 <code>首裝例外.txt</code>,雙擊 <code>一鍵安裝.bat</code>。</td>
+<td>「停在第 0 步」與「這一版尚未經 Jim 驗收,不得裝到正式機。請先完成驗收。」;服務照舊打得開,什麼都沒變。</td><td class="c"></td></tr>
+<tr><td class="n">B</td><td>裝之前:打開三個備份資料夾(路徑見安裝紀錄第 ② 步與第 5b 步),各拍一張檔案清單。</td>
+<td>拍到三張(第 3、4 項要比)。</td><td class="c"></td></tr>
+<tr><td class="n">C</td><td>雙擊 <code>一鍵安裝.bat</code> 裝下去,等它跑完。</td>
+<td>「安裝成功」;第 2 步印「中樞確認檔」,目標 <code>C:\smartpn-atlas-core</code>。</td><td class="c"></td></tr>
+<tr><td class="n">1</td><td><b>關機重開後服務自己起來</b>:開始 → 電源 → 重新啟動。開好後等 2 分鐘,從另一台電腦開 <code>http://ME129:5000</code>。</td>
+<td>沒有雙擊 <code>啟動.bat</code>,登入頁自己出來。工作排程器有「Atlas 開機自啟」(身分 SYSTEM、觸發「開機時」、動作 <code>…\flask_backend\boot.py run</code>)。</td><td class="c"></td></tr>
+<tr><td class="n">2</td><td><b>更新鍵按得動</b>:用管理者帳號進 IE 總表頁,按更新鍵。</td>
+<td>有回應、不會一直轉圈:共享資料夾沒有新的「第N批」包時顯示「已是最新」。顯示「連不到更新路徑」或「更新路徑認證被拒」→ 拍給中樞。</td><td class="c"></td></tr>
+<tr><td class="n">3</td><td><b>備份有產生</b>:看安裝紀錄第 ② 步;再到工作排程器把「Atlas 每日備份」右鍵「執行」一次。</td>
+<td>紀錄寫「多地備份 ＋ 四項驗證(四項全過)」且「三地 sha256 一致」;三個備份資料夾各多一份今天的 <code>atlas_129_*.zip</code>,大小不是 0。</td><td class="c"></td></tr>
+<tr><td class="n">4</td><td><b>舊套被清掉,而備份一個沒少</b>:看結果畫面、檔案總管、工作排程器;再跟 B 的照片比。</td>
+<td>寫「舊安裝已清除(備份在三地)」;<code>C:\SmartPN</code>、桌面 <code>SmartPN_Install_129</code> 不見了;排程裡沒有 <code>SmartPN IE Server</code> / <code>SmartPN IE Daily Backup</code> / <code>SmartPN 每晚自動更新</code> / <code>SmartPN Flask Server</code>;
+三個備份資料夾原本的每個檔都還在,各多一份 <code>舊安裝清除前備份_*.zip</code>。</td><td class="c"></td></tr>
+<tr><td class="n">5</td><td><b>IE 編輯頁欄位表讀得到</b>(規格來源隨包):重開機後登入,打開任一個 IE 編輯頁。</td>
+<td>欄位表正常顯示,沒有「規格來源讀不到」;<code>C:\smartpn-atlas-core\spec\IE_spec_Jim.xlsx</code> 存在。</td><td class="c"></td></tr>
 </table>
-<p class="f">任何一項不過:拍照給中樞,不要自己修。全部打勾 → 跟中樞說「過了」→ 中樞改 <code>approval.json</code> 為已核准並重算雜湊清單。</p>
+<p class="m">任何一項不過:拍照給中樞,不要自己修。</p>
+<p class="f">Jim 說過了,中樞才把 approval.json 改成已核准,然後才裝。</p>
 </body></html>

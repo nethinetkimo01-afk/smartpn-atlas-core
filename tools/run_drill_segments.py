@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 r"""run_drill_segments.py —— 安裝演練 v2 分段跑(2026-10-15 中樞裁示二)。
-  · 每個劇本(前提、N、F、S、S2、A、P、RN、RS、RP、RA)各自一支獨立行程:用 tools/run_drill_bg.py 背景啟動(C-1472 跑法),
+  · 每個劇本(前提、N、F、S、S2、P、A、RN、RS、RP、RA)各自一支獨立行程:用 tools/run_drill_bg.py 背景啟動(C-1472 跑法),
     各自寫 drill_<tag>_<劇本>.out 與 .exit。
   · 一支跑完(.exit 出現)才起下一支,不並行;任一支 exit ≠ 0 就停,不往下跑。
   · 收尾彙總一張表(劇本 / 綠紅 / exit / 項數),印出並寫 drill_<tag>_彙總.md;全部劇本都綠才算「一輪全綠」。
@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import drill_ports                                                   # noqa: E402
 PORT = int(os.environ.get('ATLAS_DRILL_PORT') or '5799')
-SEGS = ['前提', 'N', 'F', 'S', 'S2', 'A', 'P', 'RN', 'RS', 'RP', 'RA']     # A / RA:第十項核可(Jim 2026-10-15 15:06)
+SEGS = ['前提', 'N', 'F', 'S', 'S2', 'P', 'A', 'RN', 'RS', 'RP', 'RA']     # A / RA:第十項核可(Jim 2026-10-15 15:06)
 SEG_TAG = {'前提': 'PRE'}
 
 

@@ -44,6 +44,10 @@ ENV_KEYS = {'機器層': (r'SYSTEM\CurrentControlSet\Control\Session Manager\Env
             '使用者層': (r'Environment', 'HKCU')}
 VOLATILE_DIRS = {'data', 'logs', 'log', '__pycache__'}          # 白名單雜湊不比執行中會變的東西(庫、紀錄、位元組碼)
 VOLATILE_SUFFIX = ('.log', '-wal', '-shm', '.lock', '.pid', '.pyc')
+# ★服務執行中自己會改寫的狀態檔(逐名,不用通配):watchdog.py write_status 每 30 秒一輪改寫 watchdog_status.json;
+#   boot.py write_address 開機 60 秒後、之後每 6 小時改寫 連線位址.txt。
+#   演練 v2r5 劇本 S2 實得:第 5b 步拍白名單指紋後,看門狗在 16:04:42 改寫 watchdog_status.json → 「本次安裝目標雜湊變了」→ 誤判清除失敗並還原。
+VOLATILE_NAMES = ('watchdog_status.json', '連線位址.txt')
 DRILL = os.environ.get('ATLAS_DRILL') == '1'
 
 
@@ -136,7 +140,7 @@ def fingerprint(path, mode='full'):
             dn[:] = [d for d in dn if d.lower() not in VOLATILE_DIRS]
         dn.sort()
         for f in sorted(fn):
-            if mode == 'stable' and f.lower().endswith(VOLATILE_SUFFIX):
+            if mode == 'stable' and (f.lower().endswith(VOLATILE_SUFFIX) or f.lower() in VOLATILE_NAMES):
                 continue
             p = os.path.join(dp, f)
             try:

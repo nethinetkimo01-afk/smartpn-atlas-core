@@ -6,7 +6,9 @@
   D3 看門狗還沒聽埠(只是活著)→ 快照照樣不乾淨(這種才是會把服務又拉起來的)
   D4 段中監看 + 歸屬:自記 PID 起的監聽者 → 歸「本段自己起的」;沒自記的 → 歸「不是本段自己起的」(外來 1 個)
   D5 清除 → 連續 3 次乾淨;別的埠的服務(本機 5140)不受影響
-紅向(--redproof):①guards() 永遠回空 ⇒ D3 必須紅;②analyze 不讀自記清單 ⇒ D4 必須紅。"""
+  D6 快照同時存原始字串(netstat 該埠原始行含該 PID、PowerShell 原始 JSON)與正規化值
+  D7 讀取失敗(netstat 壞掉)→ read_ok=False、clean=False、畫面第一行「快照讀取失敗」(不得當成乾淨 / 沒有差異)
+紅向(--redproof):①guards() 永遠回空 ⇒ D3 必須紅;②analyze 不讀自記清單 ⇒ D4 必須紅;③讀取失敗當成乾淨 ⇒ D7 必須紅。"""
 import json
 import os
 import subprocess
@@ -70,6 +72,10 @@ def main(red=None):
         s = dp.snapshot(PORT)
         L = s['listeners'][0] if s['listeners'] else {}
         txt = '\n'.join(dp.describe(s))
+        rawl = s['raw']['netstat_lines']
+        ck('D6 快照同時存原始字串(netstat 原始行含 PID %s、PowerShell 原始 JSON 含該行程)與正規化值' % L.get('pid'),
+           any(str(L.get('pid')) in x and (':%d' % PORT) in x for x in rawl) and ('"pid":%s' % L.get('pid')) in (s['raw']['proc_json'] or '').replace(' ', '')
+           and L.get('cmd'), (rawl, (s['raw']['proc_json'] or '')[:200]))
         ck('D2 有人聽 → 不乾淨,印得出 PID / 執行檔 / 完整命令列 / 起始時間 / 父行程(帶 ATLAS_PORT)',
            not s['clean'] and L.get('exe') and 'serve.py' in (L.get('cmd') or '') and L.get('created') and ('ATLAS_PORT=%d' % PORT) in ((L.get('parent') or {}).get('cmd') or '')
            and str(L.get('pid')) in txt, txt)
@@ -102,6 +108,17 @@ def main(red=None):
         txt = '\n'.join(lines)
         ck('D4 段中監看 + 歸屬:自記的歸「本段自己起的」(PID %d)、沒自記的歸外來(外來恰 1 個)' % p3.pid,
            ('PID %d(自測自記)' % p3.pid) in txt and foreign == 1 and txt.count('監聽者 PID') == 2, txt)
+        orig_l = dp.listeners
+
+        def broken(port, raw_out=None):
+            raise RuntimeError('netstat 失敗:rc=1 (自測注入)')
+        dp.listeners = broken
+        try:
+            s = dp.snapshot(PORT) if red != 3 else (lambda x: dict(x, read_ok=True, clean=True))(dp.snapshot(PORT))
+        finally:
+            dp.listeners = orig_l
+        ck('D7 讀取失敗 → read_ok=False、clean=False、第一行「快照讀取失敗」', s['read_ok'] is False and s['clean'] is False
+           and dp.describe(s)[0].strip().startswith('★快照讀取失敗'), (s.get('read_ok'), s.get('clean'), dp.describe(s)[:1]))
         ok, s, killed = dp.clean(PORT)
         ck('D5 清除 → 連續 3 次乾淨;5140 的服務不受影響', ok and s['clean'] and dp.listeners(5140) == other, (ok, dp.describe(s), other, dp.listeners(5140)))
     finally:
@@ -115,15 +132,15 @@ if __name__ == '__main__':
     if '--redproof' in sys.argv:
         import importlib
         bad = []
-        for k, need in ((1, 'D3'), (2, 'D4')):
+        for k, need in ((1, 'D3'), (2, 'D4'), (3, 'D7')):
             importlib.reload(dp)
-            print('\n── 紅向 %s ──' % ('①guards 永遠回空' if k == 1 else '②analyze 不讀自記清單'))
+            print('\n── 紅向 %s ──' % {1: '①guards 永遠回空', 2: '②analyze 不讀自記清單', 3: '③讀取失敗當成乾淨'}[k])
             main(red=k)
             hit = [ok for n, ok in RES if n.startswith(need)]
             if not hit or hit[0] is not False:
                 bad.append(need)
             importlib.reload(dp)
             dp.clean(PORT)                                         # 紅向下 guards 被拿掉時清不到看門狗;用原版清乾淨再進下一輪
-        print('\n紅向:%s' % ('全翻紅(2/2)' if not bad else '沒翻紅:%s' % bad))
+        print('\n紅向:%s' % ('全翻紅(3/3)' if not bad else '沒翻紅:%s' % bad))
         sys.exit(0 if not bad else 1)
     sys.exit(main())

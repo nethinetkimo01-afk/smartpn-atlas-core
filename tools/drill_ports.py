@@ -8,6 +8,8 @@ r"""drill_ports.py —— 演練埠的快照、段中監看、跨段清理與歸
   · watch   :段中監看(每秒一次)—— 每個新出現的 python/cmd 行程(含完整命令列、父 PID、起始時間)與演練埠監聽者的增減,
               逐筆寫 jsonl。16008 那種「段中冒出來、收尾前又消失」的行程,只有這個抓得到(前後快照抓不到)。
   · analyze :段後歸屬 —— 段中出現過的每個監聽者,沿父 PID 往上追,看是不是這一段自己起的行程(自記 PID 清單)的後代。
+  · 每張快照同時存【原始字串】(netstat 該埠的原始行、PowerShell 回的原始 JSON)與【正規化值】(listeners / guards);
+    讀取失敗(netstat / PowerShell 出錯)→ read_ok=False、clean=False,describe 第一行印「快照讀取失敗」——★不得當成乾淨或「沒有差異」(C-1474 教訓)。
   · clean   :清掉演練埠上的任何監聽者 + 演練埠的看門狗/服務(不限哪一個演練目錄),並連續 3 次確認無人聽。
 「演練埠的看門狗/服務」= python 行程,命令列含 watchdog.py / boot.py / serve.py,且符合其一:
   命令列含暫存區的 drill_v2_ 目錄;父行程(cmd)命令列含 ATLAS_PORT=<演練埠>(start.bat 起的那種,命令列是相對路徑);
@@ -61,6 +63,10 @@ class ProcTable:
                                   encoding='utf-8', errors='replace', creationflags=0x08000000)
 
     def query(self, flt):
+        return self.query_raw(flt)[0]
+
+    def query_raw(self, flt):
+        """回 (解析後的清單, PowerShell 原始回應字串)。"""
         self.p.stdin.write(flt + '\n')
         self.p.stdin.flush()
         buf = []
@@ -72,7 +78,7 @@ class ProcTable:
                 break
             buf.append(ln)
         txt = ''.join(buf).strip()
-        return json.loads(txt) if txt else []
+        return (json.loads(txt) if txt else []), txt
 
     def by_pid(self, pid):
         r = self.query('ProcessId=%d' % int(pid))
@@ -91,12 +97,18 @@ class ProcTable:
             pass
 
 
-def listeners(port):
-    """演練埠上 LISTENING 的 PID(netstat;繁中系統狀態字是「接聽」)。"""
-    out = subprocess.run(['netstat', '-ano', '-p', 'TCP'], capture_output=True, encoding='mbcs', errors='replace').stdout
+def listeners(port, raw_out=None):
+    """演練埠上 LISTENING 的 PID(netstat;繁中系統狀態字是「接聽」)。raw_out(list)給了就把該埠的 netstat 原始行附進去。
+    netstat 本身失敗(離開碼 ≠ 0 或沒有任何輸出)→ 丟 RuntimeError(呼叫端記「快照讀取失敗」,不得當成無人聽)。"""
+    r = subprocess.run(['netstat', '-ano', '-p', 'TCP'], capture_output=True, encoding='mbcs', errors='replace')
+    out = r.stdout or ''
+    if r.returncode != 0 or not out.strip():
+        raise RuntimeError('netstat 失敗:rc=%s %s' % (r.returncode, (r.stderr or '')[:200]))
     pids = set()
     for ln in out.splitlines():
         t = ln.split()
+        if len(t) >= 2 and t[1].endswith(':%d' % port) and raw_out is not None:
+            raw_out.append(ln.rstrip())
         if len(t) >= 5 and t[1].endswith(':%d' % port) and t[3] in ('LISTENING', '接聽') and t[4].isdigit() and int(t[4]) > 0:
             pids.add(int(t[4]))
     return sorted(pids)
@@ -150,27 +162,39 @@ def guards(port, procs, locks=None):
 
 
 def snapshot(port, pt=None):
-    """一張埠快照:監聽者(含父行程)+ 演練埠的看門狗/服務。clean = 兩者皆空。"""
+    """一張埠快照:監聽者(含父行程)+ 演練埠的看門狗/服務。clean = 讀取成功 且 兩者皆空。
+    raw = 原始字串(netstat 該埠原始行、PowerShell 原始 JSON);listeners/guards = 正規化值。讀取失敗 → read_ok=False、clean=False。"""
     own = pt is None
-    pt = pt or ProcTable()
+    snap = {'at': now(), 'port': port, 'read_ok': True, 'read_error': None, 'listeners': [], 'guards': [], 'clean': False,
+            'raw': {'netstat_lines': [], 'proc_json': None, 'listener_proc_json': {}}}
     try:
-        procs = pt.query(PROC_FILTER)
+        pt = pt or ProcTable()
+        procs, raw_json = pt.query_raw(PROC_FILTER)
+        snap['raw']['proc_json'] = raw_json
         by = {p['pid']: p for p in procs}
-        ls = []
-        for pid in listeners(port):
-            p = by.get(pid) or pt.by_pid(pid) or {'pid': pid, 'ppid': None, 'name': '(查不到:已結束或無權限)', 'exe': None, 'cmd': None, 'created': None}
-            par = (by.get(p.get('ppid')) or (pt.by_pid(p['ppid']) if p.get('ppid') else None)) if p.get('ppid') else None
-            ls.append(dict(p, parent=par))
-        gs = [dict(p, why=w, parent=by.get(p.get('ppid'))) for p, w in guards(port, procs)]
-        return {'at': now(), 'port': port, 'listeners': ls, 'guards': gs, 'clean': not ls and not gs}
+        for pid in listeners(port, snap['raw']['netstat_lines']):
+            p = by.get(pid)
+            if p is None:
+                lp, lraw = pt.query_raw('ProcessId=%d' % pid)
+                snap['raw']['listener_proc_json'][str(pid)] = lraw
+                p = lp[0] if lp else {'pid': pid, 'ppid': None, 'name': '(查不到:已結束或無權限)', 'exe': None, 'cmd': None, 'created': None}
+            par = (by.get(p.get('ppid')) or pt.by_pid(p['ppid'])) if p.get('ppid') else None
+            snap['listeners'].append(dict(p, parent=par))
+        snap['guards'] = [dict(p, why=w, parent=by.get(p.get('ppid'))) for p, w in guards(port, procs)]
+        snap['clean'] = not snap['listeners'] and not snap['guards']
+    except Exception as e:                                           # noqa: BLE001
+        snap.update(read_ok=False, read_error='%s: %s' % (type(e).__name__, e), clean=False)
     finally:
-        if own:
+        if own and pt is not None:
             pt.close()
+    return snap
 
 
 def describe(snap):
-    """把快照寫成人讀的幾行(紅了就印這個)。"""
+    """把快照寫成人讀的幾行(紅了就印這個)。讀取失敗一定排第一行,不得被當成乾淨。"""
     lines = []
+    if not snap.get('read_ok', True):
+        lines.append('  ★快照讀取失敗:%s(不是乾淨,也不是「沒有差異」;本張快照不可用)' % snap.get('read_error'))
     for p in snap['listeners']:
         lines.append('  監聽者 PID %s(%s)起於 %s;執行檔 %s' % (p['pid'], p.get('name'), p.get('created'), p.get('exe')))
         lines.append('    命令列:%s' % p.get('cmd'))
@@ -184,7 +208,7 @@ def describe(snap):
         par = g.get('parent')
         if par:
             lines.append('    父行程 PID %s:%s' % (par['pid'], par.get('cmd')))
-    return lines or ['  (乾淨:演練埠無人聽、沒有演練埠的看門狗/服務)']
+    return lines or ['  (乾淨:演練埠無人聽、沒有演練埠的看門狗/服務;netstat 該埠原始行 %d 行)' % len(snap.get('raw', {}).get('netstat_lines') or [])]
 
 
 def _kill(pid):
