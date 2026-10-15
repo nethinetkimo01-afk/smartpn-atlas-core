@@ -42,8 +42,7 @@ except Exception:
     except Exception:
         pass
 
-DEFAULT_REPO = os.environ.get('ATLAS_REPO') or r'C:\smartpn-atlas-core'
-DEFAULT_PORT = int(os.environ.get('ATLAS_PORT') or '5000')
+DEFAULT_PORT = int(os.environ.get('ATLAS_PORT') or '5000')       # 安裝目標不寫死:由安裝時寫進還原入口的 --root,或 _site_detect 偵測
 
 _STEPS = []
 
@@ -148,12 +147,22 @@ def health(port, timeout=90):
 def main():
     ap = argparse.ArgumentParser(description='129 還原（129_CUTOVER_PLAN 第三部）')
     ap.add_argument('backup', help='備份檔名（只給檔名，三地自己找）')
-    ap.add_argument('--root', default=DEFAULT_REPO)
+    ap.add_argument('--root', default=None, help='安裝目標;不給 = 依 _site_detect 偵測')
     ap.add_argument('--port', type=int, default=DEFAULT_PORT)
     ap.add_argument('--db', default=None)
     ap.add_argument('--no-start', action='store_true', help='演練用：不起服務')
     a = ap.parse_args()
 
+    if not a.root:                                                   # 安裝目標不寫死:沒給就偵測(多套 / 判不出 → 停,不臆測)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import _site_detect as site
+        det = site.decide(a.port)
+        for ln in det['lines']:
+            _emit(ln)
+        if not det['ok']:
+            _emit('[X] 判不出要還原哪一套安裝 → 停,什麼都沒動。請加 --root <安裝目標> 或拍給中樞。')
+            return 2
+        a.root = det['root']
     root = os.path.abspath(a.root)
     db = a.db or db_path_of(root)
 

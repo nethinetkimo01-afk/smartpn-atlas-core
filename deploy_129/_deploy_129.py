@@ -75,8 +75,9 @@ except Exception:
 
 # 現場預設值。全部可用環境變數覆寫——**唯一的目的是讓演練能在隔離區跑**，
 # Jim 的操作卡上一個變數都沒有（D-35：現場不做決策，就不該有旋鈕）。
-DEFAULT_REPO = os.environ.get('ATLAS_REPO') or r'C:\smartpn-atlas-core'
-DEFAULT_PORT = int(os.environ.get('ATLAS_PORT') or '5000')
+# ★安裝路徑不寫死(工單第一項):安裝目標由 _site_detect 偵測(+ 中樞確認檔),預設值在包內 install_target.json。
+import _site_detect as site          # noqa: E402
+DEFAULT_PORT = int(os.environ.get('ATLAS_PORT') or site.load_config().get('port') or 5000)
 
 ACTUAL_COND = 'actual_operators IS NOT NULL AND actual_operators <> 0'
 FAIL_STAGES = ('detect', 'deps', 'verify_import', 'bridge', 'first_update',
@@ -1002,7 +1003,7 @@ class Deploy:
     # ── 安裝 rollback 入口到 D:\（讓現場一行指令，不用臨場想路徑）──
     def install_rollback(self):
         src = os.path.join(PACK, 'atlas_129_rollback.bat')
-        tgt = os.environ.get('ATLAS_ROLLBACK_BAT') or r'D:\atlas_129_rollback.bat'
+        tgt = os.environ.get('ATLAS_ROLLBACK_BAT') or os.path.join(self.root, 'atlas_129_rollback.bat')   # 不寫死磁碟機:放安裝目標底下
         try:
             if not os.path.isfile(src):
                 return self.warn('包內沒有 atlas_129_rollback.bat → 未安裝還原入口')
@@ -1010,7 +1011,7 @@ class Deploy:
             # ★.bat 用 `%~dp0` 找同目錄的 `_rollback_129.py`，所以放 D:\ 的那份要指回包內。
             with open(src, 'r', encoding='ascii', errors='replace') as f:
                 body = f.read()
-            body = body.replace('"%~dp0_rollback_129.py"', '"%s"' % os.path.join(PACK, '_rollback_129.py'))
+            body = body.replace('"%~dp0_rollback_129.py"', '"%s" --root "%s" --port %d' % (os.path.join(PACK, '_rollback_129.py'), self.root, self.port))
             with open(tgt, 'w', encoding='ascii', errors='replace') as f:
                 f.write(body)
             return self.step('還原入口已安裝', True, '%s <備份檔名>' % tgt)
@@ -1153,7 +1154,7 @@ class Deploy:
 
 def main():
     ap = argparse.ArgumentParser(description='ME129 一次性部署包驅動（現場請改用 deploy_129.bat）')
-    ap.add_argument('--root', default=DEFAULT_REPO)
+    ap.add_argument('--root', default=None, help='不給 = 依 _site_detect 偵測(演練才給)')
     ap.add_argument('--db', default=os.environ.get('ATLAS_DB'))
     ap.add_argument('--port', type=int, default=DEFAULT_PORT)
     ap.add_argument('--dry-run', action='store_true')
@@ -1182,6 +1183,14 @@ def main():
     _emit('離線依賴  ：%s' % WHEELS)
     _emit('')
 
+    if not a.root:                                                   # 安裝目標不寫死:沒給就偵測(工單第一項)
+        det = site.decide(a.port)
+        for ln in det['lines']:
+            _emit(ln)
+        if not det['ok']:
+            _emit('[X] 停在安裝目標偵測(什麼都沒動):請把這個畫面拍給中樞。')
+            return 5
+        a.root = det['root']
     d = Deploy(a)
     try:
         r = d.run_all()

@@ -13,7 +13,7 @@
 
 ★失敗還原:第 3 步失敗 = 主鏈自己還原;第 4 步失敗 = 本程式用主鏈同一個 restore(程式碼回錨點、DB 三指紋 == 進場前、服務存活狀態 == 進場前)
   還原回【按下去之前】;只有「還原斷言全綠」才印「已還原到按下去之前」,否則照實印「還原未確認」。
-★本程式【不碰】:舊版開機自啟點(主鏈是就地橋接 C:\\smartpn-atlas-core,沿用同一個目錄,不搬家),也不新增伺服器開機任務
+★安裝目標不寫死:第 2 步用包內 _site_detect 偵測現場正在服務的那一套(多套 / 不一致 → 停手,請中樞裁定)
   → 重開機後服務會不會自己起來,本機從未證明過(129部署基準 四-A 風險 A);成功畫面不得把它說成已驗。
 
 演練 seam(僅 ATLAS_DRILL=1 才生效):ONECLICK_SIM_FAIL = chain(第 3 步主鏈失敗)| swap(第 4 步驗七項失敗);ONECLICK_NO_PAUSE=1 不等按鍵。
@@ -40,6 +40,7 @@ SIM_FAIL = os.environ.get('ONECLICK_SIM_FAIL') if DRILL else None
 TS = time.strftime('%Y%m%d_%H%M%S')
 LOGF = None
 IND_NAME = '內容指標.json'
+CHAIN_ARGS = []                     # 第 2 步偵測到的安裝目標(--root ...),傳給主鏈
 HASHLIST = '雜湊清單.txt'
 SEVEN = ('ie_process', 'ob_header', 'model', 'model_post_op', 'model_ie_post_value', 'model_key_blank', 'mp_total')
 
@@ -182,7 +183,7 @@ def step2_prestate(dep, root, db, port):
 def run_chain(pack, tag, extra=None):
     """跑主鏈,逐行轉印並留存;回 (rc, 全部輸出)。"""
     env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1')
-    cmd = [sys.executable, os.path.join(pack, '_pack_main.py'), '--log', os.path.join(HERE, '主鏈紀錄_%s_%s.log' % (tag, TS))] + (extra or [])
+    cmd = [sys.executable, os.path.join(pack, '_pack_main.py'), '--log', os.path.join(HERE, '主鏈紀錄_%s_%s.log' % (tag, TS))] + CHAIN_ARGS + (extra or [])
     p = subprocess.Popen(cmd, cwd=pack, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, encoding='utf-8', errors='replace')
     buf = []
     for ln in p.stdout:
@@ -427,8 +428,18 @@ def main():
         step = 2
         pack = find_pack()
         dep = load_dep(pack)
-        root = os.path.abspath(os.environ.get('ATLAS_REPO') or dep.DEFAULT_REPO)
         port = int(os.environ.get('ATLAS_PORT') or dep.DEFAULT_PORT)
+        head(2, '安裝目標偵測(現場正在服務的是哪一套;只讀)')
+        det = dep.site.decide(port, explicit_root=os.environ.get('ATLAS_REPO') if DRILL else None,
+                              confirm_paths=[os.path.join(HERE, dep.site.CONFIRM_NAME)])
+        for ln in det['lines']:
+            say(ln)
+        if not det['ok']:
+            raise Stop(2, '安裝目標偵測不一致或有多套安裝,請中樞裁定要裝哪一套(什麼都沒動)', restored=None,
+                       detail=' / '.join(x.strip() for x in det['lines'][-2:]))
+        root = det['root']
+        CHAIN_ARGS[:] = ['--root', root] + (['--confirm', os.path.join(HERE, dep.site.CONFIRM_NAME)]
+                                            if os.path.isfile(os.path.join(HERE, dep.site.CONFIRM_NAME)) else [])
         db = os.environ.get('ATLAS_DB') or os.path.join(root, 'flask_backend', 'data', 'atlas.db')
         pre = step2_prestate(dep, root, db, port)
         # 進場前再拍一份庫備份,第 4 步失敗要靠它還原到按下去之前

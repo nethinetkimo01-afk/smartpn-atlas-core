@@ -262,7 +262,8 @@ class Pack(dep.Deploy):
 def main():
     import argparse
     ap = argparse.ArgumentParser(description='ME129 雙擊包主鏈（現場請改用 deploy_129.bat）')
-    ap.add_argument('--root', default=dep.DEFAULT_REPO)
+    ap.add_argument('--root', default=None, help='不給 = 依 _site_detect 偵測現場正在服務的那一套(演練/一鍵安裝會給)')
+    ap.add_argument('--confirm', default=None, help='中樞的安裝目標確認檔(安裝目標確認.json)')
     ap.add_argument('--db', default=os.environ.get('ATLAS_DB'))
     ap.add_argument('--port', type=int, default=dep.DEFAULT_PORT)
     ap.add_argument('--dry-run', action='store_true')
@@ -296,6 +297,24 @@ def main():
             _emit('          建於 %s，批次 %s' % (m.get('built_at'), m.get('batch') or '-'))
         except Exception:
             pass
+    _emit('')
+
+    # ── 0-0 安裝目標偵測(工單第一項):偵測結果與包內預設 / 指定路徑不一致、或機器上有多套 → 停手,什麼都不動 ──
+    _emit('  ── 0-0 安裝目標偵測(現場正在服務的是哪一套)' + '─' * 20)
+    try:
+        det = dep.site.decide(a.port, explicit_root=a.root,
+                              confirm_paths=[a.confirm, os.path.join(os.path.dirname(PACK), dep.site.CONFIRM_NAME)])
+    except Exception as e:                                           # noqa: BLE001
+        _emit('  [X] 偵測過程例外:%r → 停手(什麼都沒動)' % (e,))
+        return 5
+    for ln in det['lines']:
+        _emit(ln)
+    if not det['ok']:
+        _emit('=' * 74)
+        _emit('[X] 停在安裝目標偵測(什麼都沒動):請把這個畫面拍給中樞裁定要裝哪一套。')
+        _emit('=' * 74)
+        return 5
+    a.root = det['root']
     _emit('')
 
     d = Pack(a)

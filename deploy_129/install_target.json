@@ -1,0 +1,6 @@
+{
+  "說明": "安裝目標設定(包內)。程式不寫死安裝路徑;偵測規則見 _site_detect.py。default_root 只在【沒有任何服務在聽、也沒有其他安裝】時使用。known_roots 是要一併檢查的已知安裝位置(129 實得兩套,2026-10-15)。",
+  "default_root": "C:\\smartpn-atlas-core",
+  "port": 5000,
+  "known_roots": ["C:\\smartpn-atlas-core", "C:\\SmartPN\\app"]
+}
