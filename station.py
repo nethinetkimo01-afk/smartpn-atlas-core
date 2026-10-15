@@ -38,9 +38,11 @@ HOME = r'D:\smartpn-station'
 DB = os.path.join(HOME, 'station.db')
 PIDF = os.path.join(HOME, 'station.pid')
 LOG = os.path.join(HOME, 'station.log')
-PW = 'sim2026'
 TIMEOUT = 20          # ★Jim:任何外部呼叫一律設逾時,最多 20 秒
 
+# C-1481(中樞裁 2026-10-15):seed 只建結構、套 migration,★不得補任何帳號。
+#   原本每次 start 都補回 admin/manager/editor/s7ed2/viewer(密碼寫死),會推翻 10-14 刪帳號裁定(C-1468)。
+#   紅向:test_station_seed_no_accounts.py(把補帳號放回去必須翻紅)。
 SEED = r'''
 import os, sys, sqlite3
 sys.path.insert(0, %(fb)r)
@@ -48,11 +50,6 @@ os.environ['ATLAS_DB'] = %(db)r
 import database as db, migrate
 db.init_db()
 c = sqlite3.connect(%(db)r); migrate.apply_all(c, verbose=False); c.commit(); c.close()
-for u, n, r in (('admin','S7管理','admin'), ('manager','S7經理','manager'),
-                ('editor','S7編輯','data_entry'), ('s7ed2','S7編輯二','data_entry'),
-                ('viewer','S7檢視','viewer')):
-    try: db.create_user(u, n, r, %(pw)r)
-    except Exception: pass
 print('SEED_OK')
 '''
 
@@ -109,13 +106,13 @@ def _listen_pid():
 
 def seed():
     os.makedirs(HOME, exist_ok=True)
-    src = SEED % {'fb': FB, 'db': DB, 'pw': PW}
+    src = SEED % {'fb': FB, 'db': DB}
     p = subprocess.run([sys.executable, '-c', src], cwd=FB, capture_output=True,
                        timeout=180, env=dict(os.environ, PYTHONIOENCODING='utf-8'),
                        creationflags=0x08000000)   # CREATE_NO_WINDOW
     out = (p.stdout or b'').decode('utf-8', 'replace') + (p.stderr or b'').decode('utf-8', 'replace')
     if 'SEED_OK' not in out:
-        raise SystemExit('★種帳號失敗:%s' % out[-600:])
+        raise SystemExit('★建結構 / 套 migration 失敗:%s' % out[-600:])
     return out.strip().splitlines()[-1:]
 
 
