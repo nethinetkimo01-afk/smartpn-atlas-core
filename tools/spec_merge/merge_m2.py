@@ -2,7 +2,7 @@
 """M2_編制表 合併規格草稿產生器(文件工具,不是產品程式;只讀來源,只寫一份草稿)。
 來源四處(中樞 2026-10-15 續令三):
   a. 00_HANDOFF/28_BIANCHE_SPEC.md 與 SPEC_bianche_IE.md(repo 內,逐字)
-  b. DC\\0_原始檔_Jim\\編制表規格書_Jim版.xlsx(唯讀,逐頁逐格逐字;公式照公式字串)
+  b. DC\\1_規格\\M2_編制表\\編制表規格書_Jim版.xlsx(與 D:\\smartpn-secrets\\0_原始檔_Jim 副本 sha256 相同;唯讀,逐頁逐格逐字;公式照公式字串)
   c. 00_HANDOFF/廠務編制表設計規格_20260620.md(逐字)
   d. DC\\1_規格\\M2_編制表\\10_SPEC.md
 條的定義 / 類型(規則・紀錄)/ 狀態四選一 / 驗收 照 merge_v2.py(M1 v2)同一套函式。
@@ -23,13 +23,19 @@ read, HEAD, Tiao, classify, blocks, sp = G['read'], G['HEAD'], G['Tiao'], G['cla
 code_check, removed_token, emit_block, num_id0, has_body = G['code_check'], G['removed_token'], G['emit_block'], G['num_id'], G['has_body']
 REPO = G['REPO']
 D2 = 'D:/smartpn-datacenter/DC/1_規格/M2_編制表/'
-OUT = os.environ.get('M2OUT') or (D2 + '10_SPEC_合併版_草稿.md')
+OUT = os.environ.get('M2OUT') or (D2 + '10_SPEC_合併版_草稿_v2.md')
+if os.path.exists(OUT):
+    raise SystemExit('★%s 已存在 —— 產出檔不得原地覆寫(00_中樞必讀 四 · 第 9 條),停手。' % OUT)
+WO = 'D:/smartpn-datacenter/DC/5_產出/更新包/SmartPN_Install_129/工單_20261015_真檔移出repo與規格回寫.md'
 SRC = collections.OrderedDict([
     ('a1', ('a', REPO + '00_HANDOFF/28_BIANCHE_SPEC.md')),
     ('a2', ('a', REPO + 'SPEC_bianche_IE.md')),
-    ('b', ('b', 'D:/smartpn-datacenter/DC/0_原始檔_Jim/編制表規格書_Jim版.xlsx')),
+    ('b', ('b', D2 + '編制表規格書_Jim版.xlsx')),
     ('c', ('c', REPO + '00_HANDOFF/廠務編制表設計規格_20260620.md')),
     ('d', ('d', D2 + '10_SPEC.md')),
+    ('e1', ('e', D2 + '定案_20261015_編制表IE_EOLR欄位_取MP依據 (1).md')),
+    ('e2', ('e', D2 + '定案_20261015_勾選員角色與勾選表兩張_外移MP回填_v2.md')),   # v1 已由中樞改名 _v1_作廢(10:03),v2 補上裁斷 MP 裁示、移除待裁
+    ('e3', ('e', WO)),
 ])
 
 
@@ -84,8 +90,20 @@ def split_md(key, path):
 
 
 LINES = {}
-for key in ('a1', 'a2', 'c', 'd'):
+for key in ('a1', 'a2', 'c', 'd', 'e1', 'e2'):
     LINES[key] = split_md(key, SRC[key][1])
+# e3:工單第四項(滿載率裁定)那一節逐字
+_W = read(WO)
+_a = next(i for i, l in enumerate(_W) if l.startswith('## 第四項'))
+_b = next(i for i in range(_a + 1, len(_W)) if _W[i].strip() == '---')
+_t = Tiao('e3 §滿載率裁定', 'e3', _a, _b, _W[_a:_b], _W[_a].lstrip('# ').strip())
+_t.cid = '滿載率裁定'
+T.append(_t)
+# e1 / e2 的檔級驗收與紅向(整節照抄進該檔每一條)
+E_BLK = {}
+for key in ('e1', 'e2'):
+    _u = {'lines': LINES[key], 'l0': 1, 'nofence': False}
+    E_BLK[key] = (sp.find_label_blocks(_u, sp.LABEL_ACC, maxlines=10 ** 6), sp.find_label_blocks(_u, sp.LABEL_RED, maxlines=10 ** 6))
 
 # b:xlsx 逐頁逐格(唯讀)。一頁 = 一條(整張表是一條);⑯待Jim處理 一列一條(中樞裁:每題單獨裁)
 import openpyxl  # noqa: E402
@@ -138,6 +156,18 @@ for t in [x for x in T if x.file == 'a1']:
         t.contra.append('a(28_BIANCHE_SPEC.md)與 c(廠務編制表設計規格_20260620.md)同號「%s」文字不同,兩份都留(c 那份為 `c §%s`),取代關係查不清楚' % (t.cid, t.cid))
         o.contra.append('與 a(28_BIANCHE_SPEC.md)同號「%s」文字不同,兩份都留,取代關係查不清楚' % t.cid)
 LIVE = [t for t in T if not t.absorbed]
+_SUP2 = '`定案_20261015_勾選員角色與勾選表兩張_外移MP回填_v2.md`「取代關係」表逐字:「28_BIANCHE_SPEC 區塊 B | 外移 P / Q / R 在範本裡是**手工填算式**(`=1+2.5`、`=22/190*120`)| 範本 2026-06-20」;「- 「不得現在擋」與「外移 P/Q 手填」自本條起作廢。外移 R 不是改為勾選表帶出,而是**維持空白**。」'
+for t in LIVE:
+    if t.id == 'a1 §區塊B':
+        t.notes.append('本條第 45–47 行(外移 P / Q / R 為手工填算式)已被定案取代(部分取代,原文不刪)。' + _SUP2)
+    if t.id == 'a1 §二':
+        t.notes.append('本條第 77 行(外移 P/Q/R 的算法是固定規則還是每月手工)已由定案作答並取代(部分取代,原文不刪)。' + _SUP2)
+    if t.id == 'a1 §四':
+        t.notes.append('本條第 126 行決策②的裁斷算式「裁斷=理論人數 ΣST×eolr/3600」已被 Jim 2026-10-15 10:00 取代(部分取代,原文不刪):'
+                       '`定案_20261015_勾選員角色與勾選表兩張_外移MP回填_v2.md` 逐字「**決策②的裁斷算式作廢。** 裁斷不由編制表自己算,照第四節取 IE 算好的值再減外移。'
+                       '決策②的另外半句「針車/成型/STF = 實際人數 − 勾走」與第四節一致,**保留**。」')
+    if t.id == 'd §P-3':
+        t.notes.append('本條第 52 行滿載率人數版已標【已被 Jim 2026-07-28 取代】,現行 = `e3 §滿載率裁定`(機台數版)。')
 
 # 類型 / 狀態 / 驗收
 for t in LIVE:
@@ -145,6 +175,20 @@ for t in LIVE:
         t.type, t.type_basis = '待Jim題目', '⑯待Jim處理 的一列(中樞裁:每題單獨裁;業務真相,不是規則也不是紀錄)'
         t.status = None
         t.acc_cls = t.red_cls = None
+        continue
+    if t.file in ('e1', 'e2', 'e3'):
+        t.type, t.type_basis = '規則', '今日定案 / 中樞裁定;工單第七項指定 類型=規則'
+        t.status = '未實作'
+        t.status_basis = '工單第七項指定 狀態=未實作' + (';定案檔自載「狀態:未實作」' if t.file != 'e3' else '')
+        acc, red = E_BLK.get(t.file, ([], []))
+        t.acc, t.red = acc, red
+        t.acc_cls = '照抄' if acc else '驗收缺'
+        t.red_cls = '照抄' if red else '紅向缺'
+        pi = next((i for i, l in enumerate(t.lines) if l.startswith('## 待裁')), None)
+        if pi is not None:
+            pj = next((j for j in range(pi + 1, len(t.lines)) if t.lines[j].startswith('## ')), len(t.lines))
+            t.pending = t.lines[pi:pj]
+            t.status_basis += ';★本條含待裁(裁斷 MP 的算式),裁示前裁斷 MP 不得實作'
         continue
     t.kind, t.kind_basis = classify(t)
     t.type = '規則' if t.kind == 'rule' else '紀錄'
@@ -176,7 +220,9 @@ QS = [t for t in LIVE if t.type == '待Jim題目']
 C = collections.Counter(t.status for t in RULES)
 NC = sum(1 for t in RULES if t.contra)
 NACC = sum(1 for t in RULES if t.acc_cls == '驗收缺')
-SRCNAME = {'a1': 'a · 28_BIANCHE_SPEC.md', 'a2': 'a · SPEC_bianche_IE.md', 'b': 'b · 編制表規格書_Jim版.xlsx', 'c': 'c · 廠務編制表設計規格_20260620.md', 'd': 'd · M2 10_SPEC.md'}
+SRCNAME = {'a1': 'a · 28_BIANCHE_SPEC.md', 'a2': 'a · SPEC_bianche_IE.md', 'b': 'b · 編制表規格書_Jim版.xlsx', 'c': 'c · 廠務編制表設計規格_20260620.md', 'd': 'd · M2 10_SPEC.md',
+           'e1': 'e · 定案_20261015_編制表IE_EOLR欄位_取MP依據 (1).md(Jim 2026-10-15)', 'e2': 'e · 定案_20261015_勾選員角色與勾選表兩張_外移MP回填_v2.md(Jim 2026-10-15)',
+           'e3': 'e · 工單_20261015_真檔移出repo與規格回寫.md 第四項(滿載率,中樞裁;依據 Jim 2026-07-28)'}
 
 
 def where(t):
@@ -186,7 +232,8 @@ def where(t):
     return s + (';另見 ' + t.also if getattr(t, 'also', None) else '')
 
 
-o = ['# M2_編制表 合併規格(草稿)', '',
+o = ['# M2_編制表 合併規格 v2(草稿)', '',
+     '> v2:加今日三份定案(來源 e),舊版改名 `10_SPEC_合併版_草稿_作廢.md`。', '',
      '> **草稿,不取代 `M2_編制表\\10_SPEC.md`。** 依中樞 2026-10-15 續令第三項:來源四處 a~d,逐條標出自哪一處;條的定義、類型、狀態、驗收照 M1 v2(`tools/spec_merge/merge_v2.py`)。產生器 `tools/spec_merge/merge_m2.py`,%s。' % time.strftime('%Y-%m-%d %H:%M'), '',
      '## 數字', '',
      '| 總條數(規則) | 已實作 | 未實作 | 已移除 | 狀態待查 | 矛盾待裁 | 驗收缺 | 紀錄(附錄,不計入) | ⑯待Jim題目(另計) |',
@@ -206,6 +253,10 @@ o += ['', '---', '', '# 條文(規則類)', '']
 def body(t):
     o.append('- **條文逐字**:')
     emit_block(o, t.lines)
+    if t.notes:
+        o.append('- **修改紀錄**:')
+        for n in t.notes:
+            o.append('  - ' + n)
 
 
 for t in RULES:
@@ -231,6 +282,9 @@ for t in RULES:
             emit_block(o, seg)
     else:
         o.append('- **紅向**:紅向缺')
+    if getattr(t, 'pending', None):
+        o.append('- **待裁**(照定案原文標「待裁」,不填任何預設值):')
+        emit_block(o, t.pending)
     body(t)
     o.append('')
 o += ['---', '', '# 附錄 A · ⑯待Jim處理(%d 題,一列一條)' % len(QS), '']
@@ -257,11 +311,13 @@ for (kind, key, a, b, seg) in NON:
     o.append('')
 o += ['# 附錄 D · 狀態待查 / 驗收缺 清單', '', '## 狀態待查', '']
 o += ['- %s(%s)' % (t.id, t.title[:60]) for t in RULES if t.status == '狀態待查']
+o += ['', '## 待裁', '']
+o += ['- %s:%s' % (t.id, next((l for l in t.pending if l.startswith('**')), t.pending[0])[:120]) for t in RULES if getattr(t, 'pending', None)]
 o += ['', '## 驗收缺', '']
 o += ['- %s(%s)' % (t.id, t.title[:60]) for t in RULES if t.acc_cls == '驗收缺']
 o += ['', '# 附錄 E · 無損核對', '']
 allok = True
-for key in ('a1', 'a2', 'c', 'd'):
+for key in ('a1', 'a2', 'c', 'd', 'e1', 'e2'):
     n = len(LINES[key])
     pos, ok = 0, True
     for a, b in sorted(COVER[key]):
