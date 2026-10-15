@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-"""產生 DC\\1_規格\\M1_IE\\既有功能清單.md:
+"""★本工具只產程式面盤點,不得覆寫 既有功能清單.md。(2026-10-15 工單〈真檔移出repo與規格回寫〉第二項;見 build_feature_list_README.md)
+   輸出改為 DC\\1_規格\\M1_IE\\程式面盤點_<日期>.md(新檔名;同名已存在就停手,不覆寫)。
+   原說明(舊用途,留作紀錄):產生 DC\\1_規格\\M1_IE\\既有功能清單.md:
    ① 元素來自 tools\\scan_interactive.py 的畫面掃描(inventory.json),「誰看得到」逐角色實測;
    ② 出處:用關鍵字去 10_SPEC.md / 各修正單 / IE分批驗收表.md 找,命中就記【檔 行號 最近的標題】,找不到標【出處待查】;
    ③ 自檢欄:對到 tools\\edit_page_selfcheck.py 的條號(沒有 = 尚無自動自檢)。
@@ -171,5 +173,11 @@ out.append('')
 out.append('**共 %d 條;其中【出處待查】%d 條;有自動自檢對應的 %d 條。**' % (len(ROWS), len(todo), sum(1 for r in ROWS if r[7])))
 if todo: out.append('\n【出處待查】:' + '、'.join(todo))
 out.append('\n## 怎麼用\n1. 改完 `ie_model_edit.html` / `ie_list.html` / 相關後端 → 跑 `python tools\\edit_page_selfcheck.py`,全綠才能交。\n2. 新增或改掉一個功能 → 先改這份清單(加一列或改一列,寫出處),再動程式。\n3. 清單裡「(無,人工)」的條:改到相關區塊時要人工截圖看。\n4. 跑自檢要有紅向實證:`python tools\\edit_page_selfcheck.py --red` 會故意把合併鈕、＋工序組、匯入鈕從畫面上拿掉,F32 / F41 / F42 必須變紅(2026-10-07 實測 3 條皆紅)。\n')
-io.open(SPEC_DIR + r'\M1_IE\既有功能清單.md', 'w', encoding='utf-8').write('\n'.join(out) + '\n')
+# ★本工具只產程式面盤點,不得覆寫 既有功能清單.md(那份是人工維護的功能清單;2026-10-15 重產一次把 10-08 後人工補的 8 列蓋掉)。
+import time as _time
+_OUTP = SPEC_DIR + r'\M1_IE\程式面盤點_%s.md' % _time.strftime('%Y%m%d')
+if os.path.exists(_OUTP):
+    raise SystemExit('★%s 已存在 —— 產出檔不得原地覆寫(00_中樞必讀 四 · 規格書規矩),停手。' % _OUTP)
+io.open(_OUTP, 'x', encoding='utf-8').write('\n'.join(out) + '\n')
+print('輸出', _OUTP)
 print('條數', len(ROWS), '出處待查', len(todo), todo[:40], '有自動自檢', sum(1 for r in ROWS if r[7]))
