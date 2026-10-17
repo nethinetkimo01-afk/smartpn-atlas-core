@@ -176,20 +176,28 @@ def probe_front(base, tag):
                     body:JSON.stringify({username:'%s',password:'%s'})}); }""" % (who, PW_))
                 pg.goto(base + '/ie-edit?model_id=%s&eolr=60&segment=cutting' % MID, wait_until='networkidle')
                 pg.wait_for_timeout(900)
+                # ★AF 修(2026-10-17):合約已改 —— 10_SPEC.md(M1_IE)8-4-23 ⑤㈡ L8545-8546 逐字:
+                #   「【存檔】/【另存新檔】/【送審】三顆★節點數 0(15-6a-2-c【二】:❌ = 入口節點數 0,**不是** display:none)」;
+                #   產品 ie_model_edit.html C-1233 在 READONLY 時 `.remove()` 那顆鈕。舊探測只認 display:none,
+                #   節點被拿掉時回 None → 正向就紅。改量【可見的 #btn-save 節點數】;前提改成「頁首畫得出來」(#btn-back 在)。
                 out[key] = pg.evaluate(
-                    "() => { const b=document.getElementById('btn-save');"
-                    " return b ? (getComputedStyle(b).display !== 'none') : null; }")
+                    "() => { if(!document.getElementById('btn-back')) return null;"
+                    " return [...document.querySelectorAll('#btn-save')]"
+                    ".filter(b => getComputedStyle(b).display !== 'none').length; }")
                 ctx.close()
         finally:
             br.close()
-    d = '[%s] 儲存鈕可見？ manager=%s ／ data_entry=%s（前者應 False、後者應 True）' % (tag, out.get('mgr'), out.get('ed'))
-    return (out.get('mgr') is not None and out.get('ed') is not None), (out.get('mgr') is False), (out.get('ed') is True), d
+    d = '[%s] 儲存鈕可見節點數 manager=%s ／ data_entry=%s（前者應 0、後者應 1）' % (tag, out.get('mgr'), out.get('ed'))
+    return (out.get('mgr') is not None and out.get('ed') is not None), (out.get('mgr') == 0), (out.get('ed') == 1), d
 
 
 # ══ 突變（紅向）══════════════════════════════════════════════════════════════
 MUT = {
+    # ★AF 修(2026-10-17):三處錨點 0 次 —— 閘還在,只是長相變了:
+    #   G1 `/admin` 擋下改回 `_deny_page()`(C-972 / 43-6);G2/G3 收緊成 `_require_manager_only()`
+    #   (權限總表第 36a 列:檔案匯入只有 manager)。錨點改指向現行那道閘。
     'G1': (APP,
-           "def admin_page():\n    err = _require_manager()\n    if err: return err\n",
+           "def admin_page():\n    err = _require_manager()\n    if err: return _deny_page()   # C-972 / 43-6\n",
            "def admin_page():\n"),
     # ★G2／G3 的錨點必須含**該端點獨有**的那行註解。
     #   `err = _require_manager()\n    if err: return err` 這兩行在 app.py 裡出現數十次，
@@ -197,15 +205,16 @@ MUT = {
     #   把突變套到 /api/ds04/import 上，跑出一條紅得莫名其妙的紅）。
     'G2': (APP,
            '    #     `_require_manager`。同一件事（上傳 xlsx 覆寫主檔）不該兩條路兩種答案。\n'
-           '    err = _require_manager()\n    if err: return err\n',
+           '    err = _require_manager_only()\n    if err: return err\n',
            '    #     `_require_manager`。同一件事（上傳 xlsx 覆寫主檔）不該兩條路兩種答案。\n'),
     'G3': (APP,
            '    #   —— 原無任何 `_require_*`，read_only 可覆寫主檔。\n'
-           '    err = _require_manager()\n    if err: return err\n',
+           '    err = _require_manager_only()\n    if err: return err\n',
            '    #   —— 原無任何 `_require_*`，read_only 可覆寫主檔。\n'),
     # ★J11 不走這張表 —— 見下方 mutate_j11()（函式域限定，不靠全檔命中數）。
+    # ★AF 修(2026-10-17):C-938(10_SPEC 8-4-10)把 admin 移出可編輯集合,判準現為 `['data_entry']`;舊錨點 0 次。
     'FRONT': (MODEL_EDIT,
-              "READONLY = !me.user || !['admin','data_entry'].includes(me.user.role);",
+              "READONLY = !me.user || !['data_entry'].includes(me.user.role);",
               "READONLY = !me.user || me.user.role==='read_only';"),
 }
 
@@ -318,7 +327,7 @@ def main():
         pre, a, b, d = probe_front(srv.base, '綠')
         BASE += [('J11-c', a, tagless(d)), ('J11-d', b, tagless(d))]
         base_obs = RF.observations(BASE)
-        ck('J11 畫面 前提：兩個角色都渲染得出 #btn-save 節點', pre, d)
+        ck('J11 畫面 前提：兩個角色的編輯頁頁首都畫得出來（#btn-back 在）', pre, d)
         ck('J11-c  manager 開 /ie-edit → 儲存鈕**看不到**（F-013②）', a)
         ck('J11-d  對照組 data_entry → 儲存鈕**看得到**', b)
         srv.stop()

@@ -145,7 +145,12 @@ def main():
                 return [('V1-a', a2, tagless(d2))]
             finally:
                 sv.stop()
-        rf_red('R-V1 抽掉鈕的角色收斂', 'V1-a', base_obs, lambda: mutate('V1'), run_v1, ck, VERDICTS)
+        # ★AF 修(2026-10-17):R-V1【作廢待裁】,不跑、不計入 —— 它要拿掉的「產能導出鈕依 CAN_EDIT() 收斂」
+        #   在產品碼已不存在:commit ae923c1(C-1339,2026-10-09)把 ie_list.html 那行改成 `ex.style.display = ''`
+        #   (四個角色都看得到);規格明文取代:DC\1_規格\M1_IE\權限總表.md L46(第 35 列 IE 匯出 viewer 可、留記錄)
+        #   與 L66(放寬的兩支含「IE 總表產能表」)。正向 V1-a「viewer 看不到」同樣落後於合約(待裁)。
+        print('  [作廢待裁] R-V1 抽掉鈕的角色收斂:保護已不在(ae923c1;權限總表.md L46、L66),不計入')
+        del run_v1
         for k, label, key, fid in (('V2', 'cell/save 的前置角色閘', 'V2_missing', 'V2-a'),
                                    ('V3', 'bianche/export 的閘', 'V3_ro', 'V3-a')):
             def run_api(k=k):

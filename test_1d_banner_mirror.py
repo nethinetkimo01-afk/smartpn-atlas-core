@@ -45,8 +45,58 @@ sys.path.insert(0, os.path.join(REPO, 'tools'))
 import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
 OBS = None   # 紅向框架:收集 (fid, ok, got);got = 被測產品行為的實際值
 
-SIM_PORT = 5799
+# ★AF 修(2026-10-17):埠改 5800(紅向修理隊 AF 的埠段 5800-5819;5799 不在可用段)。
+SIM_PORT = int(os.environ.get('ATLAS_1D_PORT') or 5800)
 assert SIM_PORT != 5000, '鏡像驗證絕不可用 5000（那是 Jim 本機 serve.py，watchdog 護航）'
+
+
+# ★AF 修(2026-10-17):沙箱 —— 正向那一輪 health_release 本來就紅,根因是【測試環境】不是產品:
+#   health() 走 release_gate.check_release(fetch=False) → gov_gate() 讀 `git show origin/main:00_HANDOFF/RELEASE_GATE.json`;
+#   本 repo 沒有任何 remote ref(GitHub 已停用,`git rev-parse --verify origin/main` → fatal)→ gate_unreadable → release_version=''。
+#   原測試又是【就地改工作樹的 app.py】再寫回(紅線:不得改產品碼)。
+#   ∴ 在暫存區自己造一個 git 沙箱:複製 flask_backend + 頂層靜態檔 + 00_HANDOFF/RELEASE_GATE.json,
+#     commit A 當 origin/release;RELEASE_GATE.json 的 approved_commit 填 A 的短 sha 再 commit B 當 origin/main
+#     (照 release_gate 的語義:治理值住在 main、部署 tip 在 release)。服務從沙箱起、破壞也下在沙箱的 app.py。
+#   判準一格沒動:release_version 仍必須非空且 == 治理 gate 的 approved_commit 前 7 碼。
+def _git_sb(root, *args):
+    r = subprocess.run(['git', '-c', 'user.name=af-sandbox', '-c', 'user.email=af@sandbox.invalid',
+                        '-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false'] + list(args),
+                       cwd=root, capture_output=True, encoding='utf-8', errors='replace')
+    assert r.returncode == 0, 'git %s 失敗:%s' % (args, (r.stderr or '')[-300:])
+    return (r.stdout or '').strip()
+
+
+def make_sandbox(tmp):
+    import shutil
+    root = os.path.join(tmp, 'sb')
+    shutil.copytree(BE, os.path.join(root, 'flask_backend'),
+                    ignore=shutil.ignore_patterns('data', '__pycache__', '*.db', '*.db-*', 'backups', '*.log'))
+    for fn in os.listdir(REPO):
+        if os.path.splitext(fn)[1].lower() in ('.html', '.js', '.css') and os.path.isfile(os.path.join(REPO, fn)):
+            shutil.copy2(os.path.join(REPO, fn), root)
+    os.makedirs(os.path.join(root, '00_HANDOFF'))
+    shutil.copy2(GATE_FILE, os.path.join(root, '00_HANDOFF', 'RELEASE_GATE.json'))
+    _git_sb(root, 'init', '-q')
+    _git_sb(root, 'add', '-A')
+    _git_sb(root, 'commit', '-q', '-m', 'release tip')
+    a = _git_sb(root, 'rev-parse', 'HEAD')
+    _git_sb(root, 'update-ref', 'refs/remotes/origin/release', a)
+    gp = os.path.join(root, '00_HANDOFF', 'RELEASE_GATE.json')
+    with open(gp, encoding='utf-8') as f:
+        g = json.load(f)
+    g['approved_commit'] = a[:7]
+    with open(gp, 'w', encoding='utf-8') as f:
+        json.dump(g, f, ensure_ascii=False, indent=2)
+    _git_sb(root, 'commit', '-q', '-am', 'approve release tip')
+    _git_sb(root, 'update-ref', 'refs/remotes/origin/main', _git_sb(root, 'rev-parse', 'HEAD'))
+    return root
+
+
+_SB_TMP = tempfile.mkdtemp(prefix='af1d_')
+SB = make_sandbox(_SB_TMP)
+BE = os.path.join(SB, 'flask_backend')          # 服務從沙箱起
+APP_PY = os.path.join(BE, 'app.py')             # 破壞下在沙箱的 app.py(不碰工作樹)
+GATE_FILE = os.path.join(SB, '00_HANDOFF', 'RELEASE_GATE.json')
 BASE = f'http://127.0.0.1:{SIM_PORT}'
 
 TEST_USER = 'car1d_mirror_test'
@@ -284,7 +334,7 @@ def main():
         build_db_with_user(db_path)
 
         p, logf, up = start_server(db_path, tmp)
-        rec('服務起得來（/login 200，port 5799）', up)
+        rec('服務起得來（/login 200，port %d）' % SIM_PORT, up)
         try:
             if up:
                 # 斷言 1：/api/health 含 release_version，且與 RELEASE_GATE.json 相符
@@ -318,4 +368,9 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        _rc = main()
+    finally:
+        import shutil
+        shutil.rmtree(_SB_TMP, ignore_errors=True)
+    sys.exit(_rc)

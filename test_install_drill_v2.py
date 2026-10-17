@@ -65,6 +65,12 @@ RF_CATALOG = [
 RS_ANCHOR = '\ndef decide('                     # RS:原本的 decide 改名,再接上寫死版(機制層要求原 decide 恰好一個)
 RP_ANCHOR = 'self.stop_before_swap, self.bridge, self.install_spec, self.first_update,'
 RA_ANCHOR = '        step0_approval(pack)\n'
+# ★AF 修(2026-10-17):寫死版 decide 補上 resume 參數 —— 現行 decide 有 resume,_pack_main 第 0-0 步以 resume= 呼叫;
+#   原寫死版少這個參數會 TypeError(被 except 接住),翻紅就可能是「炸出來的」不是「偵測被寫死」。整套與沙箱共用這一份。
+RS_HARDCODE = ('\n\ndef decide(port, cfg=None, explicit_root=None, confirm_paths=(), tasks=None, lst=None, resume=False):\n'
+               '    cfg = cfg or load_config()\n'
+               '    return {"ok": True, "root": os.path.normpath(cfg["default_root"]), "lines": ["(寫死)"], "candidates": [], "serving": None,\n'
+               '            "listeners": [], "default": cfg["default_root"], "confirm": None, "tasks": []}\n')
 VERDICTS = []
 
 
@@ -659,11 +665,7 @@ def seg_rs():
             t = RF.replace_once(t, RS_ANCHOR, '\ndef _decide_before_rs(')
         except RF.RedInvalid as ex:
             mech['err'] = str(ex)
-        open(p, 'w', encoding='utf-8').write(t +
-            '\n\ndef decide(port, cfg=None, explicit_root=None, confirm_paths=(), tasks=None, lst=None):\n'
-            '    cfg = cfg or load_config()\n'
-            '    return {"ok": True, "root": os.path.normpath(cfg["default_root"]), "lines": ["(寫死)"], "candidates": [], "serving": None,\n'
-            '            "listeners": [], "default": cfg["default_root"], "confirm": None, "tasks": []}\n')
+        open(p, 'w', encoding='utf-8').write(t + RS_HARDCODE)
         man['files']['_site_detect.py'] = sha(p)
 
     def s_row(stopped2_, out_):
@@ -705,6 +707,86 @@ SEGMENTS = [('前提', seg_pre), ('N', seg_n), ('F', seg_f), ('S', seg_s), ('S2'
             ('RP', seg_rp), ('RA', seg_ra)]     # 順序照夜間工單第五項:前提/N/F/S/S2/P/核可檢查(A)/RN/RS/RP,紅向 RA 殿後
 
 
+# ══ AF 修(2026-10-17):沙箱紅向 RS / RA ═══════════════════════════════════════════════════════
+# 整套劇本要建真排程、寫使用者層登錄檔、要新包舊包 → 本機跑不了。但:
+#   RS 的被測是 _site_detect.decide() 的判定(兩套安裝、沒人在聽 → 必須停手),decide 有 tasks / lst / cfg 注入點;
+#   RA 的被測是一鍵安裝 main() 第 0 步(未核准 → exit 10 停在第 0 步),第 0、1 步只讀不寫。
+# 沙箱:暫存區自造兩套假安裝 / 最小一鍵安裝資料夾;RA 的雜湊清單故意只放 1 筆 → 就算核可閘被拿掉也一定停在第 1 步,
+#   主鏈(_pack_main.py,內容是「被呼叫就 SystemExit」)永遠不會被叫到。不起服務、不建排程、不寫登錄檔、不寫 worktree 外。
+_RS_CODE = r'''
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import _site_detect as s
+a, b = sys.argv[2], sys.argv[3]
+d = s.decide(5819, cfg={'default_root': a, 'known_roots': [a, b], '_path': 'AF-sandbox'}, tasks=[], lst=[])
+print('RSJSON' + json.dumps({'ok': d['ok'], 'hard': any('(寫死)' in x for x in d['lines']), 'n': len(d['candidates'])}, ensure_ascii=False))
+'''
+
+
+def sb_rs(tmp):
+    sites = []
+    for nm in ('siteA', 'siteB'):
+        p = os.path.join(tmp, nm)
+        os.makedirs(os.path.join(p, 'flask_backend'))
+        open(os.path.join(p, 'flask_backend', 'serve.py'), 'w', encoding='utf-8').write('# AF sandbox fake install\n')
+        sites.append(p)
+
+    def one(tag, mutate):
+        d = os.path.join(tmp, 'sd_' + tag)
+        os.makedirs(d)
+        t = open(os.path.join(ROOT, 'deploy_129', '_site_detect.py'), encoding='utf-8').read()
+        mech = None
+        if mutate:
+            try:
+                t = RF.replace_once(t, RS_ANCHOR, '\ndef _decide_before_rs(') + RS_HARDCODE
+            except RF.RedInvalid as ex:
+                return [], str(ex)
+        open(os.path.join(d, '_site_detect.py'), 'w', encoding='utf-8').write(t)
+        r = subprocess.run([sys.executable, '-c', _RS_CODE, d] + sites, capture_output=True, encoding='utf-8', errors='replace', timeout=120)
+        js = [ln[6:] for ln in (r.stdout or '').splitlines() if ln.startswith('RSJSON')]
+        if not js:
+            print('    (RS %s 中斷:%s)' % (tag, (r.stderr or '')[-300:]))
+            return [], mech
+        j = json.loads(js[-1])
+        return [('S1-stop2', (not j['ok']) and j['n'] == 2, [j['ok'], j['hard'], j['n']])], mech
+    base, _ = one('pos', False)
+    red, mech = one('red', True)
+    ck('沙箱 RS 正向:兩套安裝、沒人在聽 → decide 停手(ok=False、兩套都列出)', bool(base) and base[0][1], base)
+    rf_verdict('RS 偵測寫死成預設路徑', 'S1-stop2', base, red, mech)
+
+
+def sb_ra(tmp):
+    def one(tag, mutate):
+        f = os.path.join(tmp, 'ra_' + tag)
+        pk = os.path.join(f, '安裝包_sb')
+        os.makedirs(pk)
+        src = open(os.path.join(ROOT, 'tools', 'oneclick', 'oneclick_install.py'), encoding='utf-8').read()
+        mech = None
+        if mutate:
+            try:
+                src = RF.replace_once(src, RA_ANCHOR, '        pass                                   # 紅向 RA:核可檢查拿掉\n')
+            except RF.RedInvalid as ex:
+                return [], str(ex)
+        open(os.path.join(f, 'oneclick_install.py'), 'w', encoding='utf-8').write(src)
+        open(os.path.join(pk, '_pack_main.py'), 'w', encoding='utf-8').write('raise SystemExit("AF sandbox: 主鏈不得被呼叫")\n')
+        open(os.path.join(pk, 'MANIFEST.json'), 'w', encoding='utf-8').write('{"files": {}}')
+        json.dump({'包名': '安裝包_sb', '狀態': '未核准'}, open(os.path.join(pk, 'approval.json'), 'w', encoding='utf-8'), ensure_ascii=False)
+        h = hashlib.sha256(open(os.path.join(pk, 'MANIFEST.json'), 'rb').read()).hexdigest()
+        open(os.path.join(f, '雜湊清單.txt'), 'w', encoding='utf-8-sig').write('%s  安裝包_sb/MANIFEST.json\n' % h)   # 只 1 筆 → 第 1 步必停
+        env = {k: v for k, v in os.environ.items() if not k.startswith(('ATLAS_', 'ONECLICK_'))}
+        env.update(ONECLICK_NO_PAUSE='1', PYTHONIOENCODING='utf-8')
+        p = subprocess.run([sys.executable, os.path.join(f, 'oneclick_install.py')], cwd=f, capture_output=True, encoding='utf-8',
+                           errors='replace', timeout=180, env=env, stdin=subprocess.DEVNULL)
+        out = (p.stdout or '') + (p.stderr or '')
+        stopped0 = p.returncode == 10 and NOT_APPROVED_MSG in out and '停在第 0 步' in out and '[第 1/6 步]' not in out
+        return [('A1-stop0', stopped0, [p.returncode, NOT_APPROVED_MSG in out, '停在第 0 步' in out, '[第 1/6 步]' in out])], mech
+    base, _ = one('pos', False)
+    red, mech = one('red', True)
+    ck('沙箱 RA 正向:未核准 → exit 10、停在第 0 步、沒進第 1 步', bool(base) and base[0][1], base)
+    ck('沙箱 RA 安全:紅向那一輪停在第 1 步(主鏈沒被叫到)', bool(red) and red[0][2][0] == 11, red)
+    rf_verdict('RA 第 0 步核可檢查拿掉', 'A1-stop0', base, red, mech)
+
+
 def _rf_static_notes():
     """--redframe-static 用:不起服務、不建排程、不寫登錄檔;只讀事實寫進「未跑」原因,並對 repo 的原始碼預檢錨點(只供參考)。"""
     common = ('沒有沙箱:劇本會建真的 Windows 工作排程(%s;劇本 S/S2 直接 schtasks /create,不經 sched_guard),'
@@ -724,6 +806,26 @@ def _rf_static_notes():
 
 
 def main():
+    if '--redframe-sandbox' in sys.argv:
+        tmp = tempfile.mkdtemp(prefix='af_v2_')
+        try:
+            sb_rs(tmp)
+            sb_ra(tmp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+            try:
+                os.rmdir(BASE)
+            except OSError:
+                pass
+        print('紅向框架:' + RF.summary(VERDICTS))
+        notes = _rf_static_notes()
+        notes['RN 舊包(git 版主鏈)放回去'] += (';(AF 判)被測是「整條主鏈 _pack_main.py 在 129 形態跑完 exit 0」,要真起服務、換碼、註冊排程,'
+                                           '沒有只叫單一函式的 seam → 維持未跑')
+        notes['RP 規格來源那一步拿掉'] += (';(AF 判)破壞是把 install_spec 從主鏈步驟清單拿掉,只有真跑主鏈才看得到「沒停在規格來源」,'
+                                       '單叫 install_spec() 不受這個破壞影響(會變恆等式)→ 維持未跑')
+        rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '未跑', notes)
+        bad = [n for n, ok in RES if not ok]
+        return 0 if VERDICTS and all(v.counted for v in VERDICTS) and not bad else 1
     if '--redframe-static' in sys.argv:
         print('紅向框架:' + RF.summary(VERDICTS))
         rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '未跑', _rf_static_notes())

@@ -42,7 +42,9 @@ RF_CATALOG = [
 ]
 RP1_PAIRS = [("    if bad:\n        raise Stop(1, '雜湊核對不過", "    if False:\n        raise Stop(1, '雜湊核對不過")]
 RP3_PAIRS = [("            no_service = not lis\n", "            no_service = False\n")]
-RP2_PAIRS = [("restored = confirm_back(dep, pre, root, db, port)", "restored = True   # RP2:假裝已還原"),
+# ★AF 修(2026-10-17):舊錨點 `restored = confirm_back(...)` 0 次 —— a36595a(C-1487)起 confirm_back 回 (ok, fails),
+#   呼叫處改成 `restored, fails = confirm_back(...)`;保護(第 4 步失敗 → 真的還原、還原斷言全綠才印「已還原」)仍在,錨點改指向它。
+RP2_PAIRS = [("            restored, fails = confirm_back(dep, pre, root, db, port)", "            restored, fails = True, []   # RP2:假裝已還原"),
              ("                full_restore(dep, pack, pre, root, db, port)", "                pass")]
 RF_PAIRS = {RF_CATALOG[0][0]: RP1_PAIRS, RF_CATALOG[1][0]: RP3_PAIRS, RF_CATALOG[2][0]: RP2_PAIRS}
 
@@ -121,7 +123,57 @@ def same_state(a, b):
     return D.dep.same_fp(a['db'], b['db']) and a['head'] == b['head'] and alive_ok
 
 
+def rp1_sandbox():
+    """AF 修(2026-10-17):RP1 沙箱 —— 被測 T2-stop 是【第 1 步雜湊閘 step1_hashes() 的單元呼叫結果】,不需要鏡像 129:
+    暫存區組最小資料夾(產品 oneclick_install.py 原樣 / 複本拿掉 `if bad:` 那道閘)+ 同一份被弄壞的清單(庫快照那一行改一碼)。
+    不起服務、不建排程、不寫使用者層變數、不寫 worktree 外。"""
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix='af_oc_')
+    try:
+        def corrupt(folder, txt, snap):
+            m = re.search(r'^([0-9a-f]{64})(\s+)(%s)$' % re.escape(snap), txt, re.M)
+            bad = m.group(1)[:-1] + ('0' if m.group(1)[-1] != '0' else '1')
+            open(os.path.join(folder, '雜湊清單.txt'), 'w', encoding='utf-8-sig', newline='').write(txt.replace(m.group(0), bad + m.group(2) + m.group(3)))
+        f_pos, txt, snap, _ = D.sb_hash_folder(tmp, 'rp1_pos')
+        ok_clean = D.step1_unit(f_pos)
+        ck('沙箱 RP1 前提:清單沒弄壞時第 1 步放行(證明正向的 STOP 是因為清單被弄壞)', ok_clean == 'NO_STOP', ok_clean)
+        corrupt(f_pos, txt, snap)
+        g = D.step1_unit(f_pos)
+        base = [('T2-stop', g == 'STOP 1', g)] if g else []
+        ck('沙箱 RP1 正向:同一份被弄壞的清單 → 產品第 1 步停(STOP 1)', g == 'STOP 1', g)
+
+        def mut(src):
+            for a, b in RP1_PAIRS:
+                src = RF.replace_once(src.replace('\r\n', '\n'), a, b)
+            return src
+        f_red, txt2, snap2, mech = D.sb_hash_folder(tmp, 'rp1_red', mutate_src=mut)
+        corrupt(f_red, txt2, snap2)
+        g2 = None if mech else D.step1_unit(f_red)
+        rf_verdict(RF_CATALOG[0][0], 'T2-stop', base, [('T2-stop', g2 == 'STOP 1', g2)] if g2 else [], mech)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
+    if '--redframe-sandbox' in sys.argv:
+        rp1_sandbox()
+        src_p = os.path.join(ROOT, 'tools', 'oneclick', 'oneclick_install.py')
+        notes = {}
+        for name, target in RF_CATALOG[1:]:
+            t = open(src_p, encoding='utf-8').read()
+            try:
+                for a, b in RF_PAIRS[name]:
+                    t = RF.replace_once(t, a, b)
+                pre = '機制層預檢:錨點恰好一處(可下)'
+            except RF.RedInvalid as ex:
+                pre = '機制層預檢:%s' % ex
+            notes[name] = ('未跑:被測(%s)是整支「一鍵安裝.bat」雙擊後第 3/4 步失敗的還原與畫面訊息,要跑完整條主鏈'
+                           '(停服務 / 換碼 / 換庫 / 註冊備份排程 / pin_drill_env 寫使用者層變數 / 鏡像埠 5797)且要真安裝包與 fixture;'
+                           '沒有只叫單一函式的 seam → 維持未跑。%s' % (target, pre))
+        print('紅向框架:' + RF.summary(VERDICTS))
+        D.rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '未跑', notes)
+        bad = [n for n, ok in RES if not ok]
+        return 0 if VERDICTS and all(v.counted for v in VERDICTS) and not bad else 1
     if '--redframe-static' in sys.argv:
         # 不起服務、不建排程、不寫使用者層變數。三個複本破壞的對象 = make_folder 從 tools/oneclick/ 原樣複製的
         # oneclick_install.py(跟哪一顆包無關)→ 機制層在 repo 原始碼上就判得出來;錨點不是恰好一處 → 無效。

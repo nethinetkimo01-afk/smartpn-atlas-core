@@ -77,16 +77,16 @@ RF_CATALOG = [
     ('RED-7 migrate.py 放真炸彈', 'boom-scan'),
 ]
 # 依構造就無效的(不必跑也判得出;跑的時候同樣走這條)
-RF_STRUCTURAL = {
-    '紅向6 舊合約字樣': '沒有下任何破壞:它只是一條負向斷言(舊字樣不得出現),被測觀測值必然與正向相同 —— 觀測值不變',
-    'RED-5 清垃圾檔': '沒有拿掉任何保護、也沒有破壞 clean_junk;是一般功能斷言(0 byte 刪、有內容不刪),被測觀測值必然與正向相同 —— 觀測值不變',
-    'RED-7 migrate.py 放真炸彈': '恆等式(測複本):破壞下在資料(migrate.py 加炸彈),但「掃描」是本紅向自己再寫一次的 git grep,'
-                                 '不是 build_base() 裡那條;build_base 的掃描被改壞時本紅向照樣綠 —— 沒有咬到被保護的程式',
-}
+# ★AF 修(2026-10-17):原本三條(紅向6 / RED-5 / RED-7)依構造判無效 —— 紅向6 改判作廢待裁(見 RF_VOID),
+#   RED-5 / RED-7 改成真破壞(見 sb_red5 / sb_red7),這張表清空。
+RF_STRUCTURAL = {}
 VERDICTS = []
 
 
 def rf_verdict(name, target, base_rows, red_rows, mech=None):
+    if name in RF_VOID:                       # AF 修:保護已不在產品碼 → 作廢待裁,不判、不計入
+        emit('  [作廢待裁] %s:%s' % (name, RF_VOID[name][:160]))
+        return None
     v = RF.judge(name, target, RF.observations(base_rows), red_rows, mech)
     VERDICTS.append(v)
     check('%s:%s' % (name, v.line()), v.counted)
@@ -103,14 +103,16 @@ def rf_write_out(fname, verdicts, catalog, unrun_why, notes=None, group='F'):
     reds = []
     for name, target in catalog:
         v = got.pop(name, None)
-        if v is not None:
+        if name in RF_VOID:                   # AF 修:作廢待裁(保護已不在),不計入
+            reds.append({'name': name, 'target': str(target), 'state': '作廢待裁', 'why': RF_VOID[name]})
+        elif v is not None:
             reds.append({'name': name, 'target': str(target), 'state': v.state, 'why': v.why})
         else:
             reds.append({'name': name, 'target': str(target), 'state': '未跑', 'why': (notes or {}).get(name) or unrun_why})
     for v in got.values():
         reds.append({'name': v.name, 'target': str(v.target), 'state': v.state, 'why': v.why})
-    n = {k: sum(1 for r in reds if r['state'] == k) for k in ('有效', '無效', '沒紅', '未跑')}
-    head = '%s 紅向 %d 個:有效 %d / 無效 %d / 沒紅 %d / 未跑 %d' % (fname, len(reds), n['有效'], n['無效'], n['沒紅'], n['未跑'])
+    n = {k: sum(1 for r in reds if r['state'] == k) for k in ('有效', '無效', '沒紅', '未跑', '作廢待裁')}
+    head = '%s 紅向 %d 個:有效 %d / 無效 %d / 沒紅 %d / 未跑 %d / 作廢待裁 %d' % (fname, len(reds), n['有效'], n['無效'], n['沒紅'], n['未跑'], n['作廢待裁'])
     with open(os.path.join(out_dir, fname.replace('.py', '') + '.txt'), 'w', encoding='utf-8') as f:
         f.write(head + '\n')
         for r in reds:
@@ -361,14 +363,13 @@ def build_base():
     #   ★這不是弱化斷言（R17）：範圍縮小**之後它才第一次真的在測東西**——
     #     原版掃到的是「有人提到過炸彈的名字」，本版掃的是「**MIGRATIONS 裡真的有那顆炸彈**」。
     #     紅向實證見 redteam() 的 RED-7。
-    boom = run(['git', '--git-dir', SIM_ORIGIN, 'grep', '-l', '_drill_boom', 'release',
-                '--', 'flask_backend/migrate.py'])
+    boom_hit = scan_boom(SIM_ORIGIN, 'release')          # AF 修:單一實作,RED-7 打的就是這一支
     marks = run(['git', '--git-dir', SIM_ORIGIN, 'ls-tree', '--name-only', 'release'])
     dirty = [x for x in (marks.stdout or '').splitlines() if 'drill_' in x]
-    assert boom.returncode != 0 and not dirty, (
+    assert not boom_hit and not dirty, (
         '模擬 origin 的 release 帶著演練殘骸（migrate.py 內 _drill_boom hit=%s／marker=%s）→ '
         '這是上一輪演練 4 崩在 push 之後留下的，不是包的問題。'
-        '請先 rmtree 模擬區再跑。' % (boom.returncode == 0, dirty))
+        '請先 rmtree 模擬區再跑。' % (boom_hit, dirty))
     check('前提：模擬 origin 乾淨（無上一輪演練 4 push 進來的 drill 殘骸／炸彈）', True,
           'release=%s，migrate.py 內無 M999_drill_boom、無 drill_* marker' % rel)
     # ★同一個形狀再補一刀：本包第 6 步是**驅動** me129_first_update.py，不是重寫它。
@@ -1078,7 +1079,7 @@ def drill_verify_button(rel_sha):
           '舊合約若復活，這條會紅')
     # 紅向框架:這條沒有下任何破壞 → 依構造判無效(機制層記原因)
     _r6 = [('6-oldcontract', '更新鍵路徑：真 HTTP /api/system/update → 已是最新（200）' not in out, None)]
-    rf_verdict('紅向6 舊合約字樣', '6-oldcontract', _r6, _r6, RF_STRUCTURAL['紅向6 舊合約字樣'])
+    rf_verdict('紅向6 舊合約字樣', '6-oldcontract', _r6, _r6)   # AF 修:RF_VOID → 作廢待裁
 
     def _r82(o):
         ln = [l.strip()[:110] for l in o.splitlines() if '8-2 發佈閘' in l][:1]
@@ -1299,9 +1300,12 @@ def redteam():
           '仍在，%d bytes' % (os.path.getsize(junk_real) if os.path.isfile(junk_real) else -1))
     if os.path.isfile(junk_real):
         os.remove(junk_real)
-    # 紅向框架:RED-5 沒有下任何破壞 → 依構造判無效(機制層記原因)
-    _r5 = [('clean_junk', not os.path.exists(junk0), not os.path.exists(junk0))]
-    rf_verdict('RED-5 清垃圾檔', 'clean_junk', _r5, _r5, RF_STRUCTURAL['RED-5 清垃圾檔'])
+    # 紅向框架(AF 修):原本 RED-5 沒下任何破壞(依構造無效)→ 改成 sb_red5:deploy_129 複本拿掉「非 0 byte 不刪」那道保護
+    _tmp5 = tempfile.mkdtemp(prefix='af_red5_')
+    try:
+        sb_red5(_tmp5)
+    finally:
+        shutil.rmtree(_tmp5, ignore_errors=True)
 
     # RED-6：wheels 真的是離線可用嗎？把 --find-links 指到空目錄（＝包裡沒帶對 wheel 的情境）。
     # ★前提必須先成立（實測踩過，2026-07-17 第 5 棒）：這條原本是**假紅**——
@@ -1353,15 +1357,16 @@ def redteam():
     run(['git', '-C', boom_probe, 'add', '-A'], timeout=300)
     run(['git', '-C', boom_probe, 'commit', '-m', 'red-7: real bomb in migrate.py',
          '--no-verify'], timeout=300)
-    hit = run(['git', '--git-dir', os.path.join(boom_probe, '.git'), 'grep', '-l',
-               '_drill_boom', 'HEAD', '--', 'flask_backend/migrate.py'])
+    hit = scan_boom(os.path.join(boom_probe, '.git'), 'HEAD')    # AF 修:與 build_base 同一支 scan_boom
     check('RED-7 ★把演練 4 的真炸彈 append 進 migrate.py → 掃描必須紅（證明縮小範圍後仍在測東西，'
-          '不是調成永遠綠）', hit.returncode == 0,
-          'git grep 在 migrate.py 命中 M999_drill_boom → returncode=%s' % hit.returncode)
+          '不是調成永遠綠）', hit, 'scan_boom 在 migrate.py 命中 M999_drill_boom → %s' % hit)
     rmtree_hard(boom_probe)
-    # 紅向框架:RED-7 測的是自己複寫的 git grep(不是 build_base 那條)→ 依構造判無效(機制層記原因)
-    _r7 = [('boom-scan', hit.returncode != 0, hit.returncode)]
-    rf_verdict('RED-7 migrate.py 放真炸彈', 'boom-scan', _r7, _r7, RF_STRUCTURAL['RED-7 migrate.py 放真炸彈'])
+    # 紅向框架(AF 修):原本 RED-7 自己另寫一條 git grep(恆等式)→ 改成 sb_red7:正向 / 紅向都走 build_base 用的 scan_boom()
+    _tmp7 = tempfile.mkdtemp(prefix='af_red7_')
+    try:
+        sb_red7(_tmp7)
+    finally:
+        shutil.rmtree(_tmp7, ignore_errors=True)
 
 
 def offline_proof():
@@ -1481,6 +1486,183 @@ def _main_body():
     return 1 if reds else 0
 
 
+# ══ AF 修(2026-10-17):沙箱紅向 ════════════════════════════════════════════════════════════════
+# 整套演練要建真排程、寫使用者層變數、要 origin/release 與舊樹 fixture → 本機跑不了。
+# 但 RED-1/2/3/5/6/7 被測的是【單一產品函式 / 單一掃描函式】,不需要鏡像 129:
+#   RED-1 verify_import、RED-6 deps(--no-index wheels)→ 暫存區自建 venv(同一支直譯器,沒裝 vs 從包內 wheels 裝)
+#   RED-2/3 detect_interpreter → 暫存區自造 flask_backend\start.bat
+#   RED-5 clean_junk → deploy_129 複本上 RF.replace_once 拿掉「非 0 byte 不刪」那道保護
+#   RED-7 炸彈掃描 → build_base 與 RED-7 共用 scan_boom()(原本 RED-7 自己另寫一條 git grep = 恆等式)
+# 不起服務、不建排程、不寫使用者層變數、不寫 worktree 外(只有 %TEMP% 底下的暫存區,跑完刪)。
+RF_VOID = {
+    '紅向6 舊合約字樣': '作廢待裁:演練 6 的 8-2 發佈閘/8-3 觸發 D-48/8-4 輪詢合約已整段作廢 —— commit af166a8(C-1407/C-1408,2026-10-12)'
+                    '把 deploy_129/_pack_main.py 的 8-2/8-3 改成「換版流程更新鍵狀態 / 版本由指紋判」;'
+                    '規格:DC\\1_規格\\M1_IE\\中樞裁示_20261012_0940_孤兒行程與129更新通道不走git.md L50「129 的更新通道完全不走 git」、L59 劇本凡依賴 git 一律作廢',
+    '紅向6b 治理閘核可別顆': '作廢待裁:被測「8-2 reason=already_current」(origin/main 治理閘)已不存在 —— commit af166a8 改寫 8-2(不再印 reason=);'
+                      '規格:中樞裁示_20261012_0940_孤兒行程與129更新通道不走git.md L50、L59',
+    '紅向6c 端點退回舊行為': '作廢待裁:被測「[OK] 8-3 真按更新鍵」已不存在 —— commit af166a8 把 8-3 改成「版本由指紋判(不用 git)」;'
+                      '規格:中樞裁示_20261012_0940_孤兒行程與129更新通道不走git.md L50、L59;129部署基準.md L58(每晚 git 更新排程自安裝鏈移除)',
+    '演練5-RED last_good 可解析': '作廢待裁:被測的「last_good_commit 不可解析 → 降級改用 prev 錨點」在產品碼已不存在 —— commit a36595a(C-1487,2026-10-15)'
+                             '回滾錨點改程式碼逐檔快照、主鏈一次 git 都不呼叫;規格:DC\\1_規格\\M1_IE\\129部署基準.md L55',
+    'RED-4 工作樹有未提交改動': '作廢待裁:被測的「git status --porcelain 髒 → 中止」守門在產品碼已不存在 —— commit a36595a(C-1487)刪掉 preflight 的 tracked_dirty;'
+                           '規格:129部署基準.md L55(主鏈一次 git 都不呼叫);工單_20261015_安裝主鏈去git化與無git演練條件.md 第二項 5「進場前檢查若讀不到 git,不得當成異常」',
+}
+SB_VERDICTS = {}
+
+
+def scan_boom(git_dir, ref):
+    """build_base() 的潔淨室炸彈掃描(單一實作;RED-7 打的就是這一支)。回 True = migrate.py 裡有 _drill_boom。"""
+    return run(['git', '--git-dir', git_dir, 'grep', '-l', '_drill_boom', ref, '--', 'flask_backend/migrate.py']).returncode == 0
+
+
+def _sb_venv(tmp, name):
+    path = os.path.join(tmp, name)
+    p = run([sys.executable, '-m', 'venv', path], timeout=600)
+    exe = os.path.join(path, 'Scripts', 'python.exe')
+    assert p.returncode == 0 and os.path.isfile(exe), 'venv 建不起來:%s' % ((p.stderr or p.stdout or '')[-300:])
+    return exe
+
+
+class _SbA:
+    def __init__(self, root, sim=None):
+        self.root, self.db, self.remote, self.branch = root, os.path.join(root, 'flask_backend', 'data', 'atlas.db'), '', 'release'
+        self.port, self.dry_run, self.simulate_fail = 5819, False, sim
+
+
+def sb_red1_6(tmp):
+    """RED-1(沒裝依賴 → verify_import 必紅)與 RED-6(wheels 缺席 → deps 必紅);正向 = 同一支 venv 從包內 wheels 裝好之後。"""
+    root = os.path.join(tmp, 'site16')
+    os.makedirs(os.path.join(root, 'flask_backend'))
+    shutil.copy2(os.path.join(ROOT, 'flask_backend', 'requirements.txt'), os.path.join(root, 'flask_backend', 'requirements.txt'))
+    py = _sb_venv(tmp, 'venv16')
+    pre = run([py, '-c', 'import flask'], timeout=60)
+    mech1 = None if pre.returncode != 0 else '破壞沒下成功:新 venv 竟 import 得到 flask'
+    d = dep.Deploy(_SbA(root)); d.r['python'] = py
+    vi_red = bool(d.verify_import())
+    d6 = dep.Deploy(_SbA(root, sim='deps')); d6.r['python'] = py
+    dp_red = bool(d6.deps())
+    still = run([py, '-c', 'import flask'], timeout=60).returncode != 0
+    mech6 = None if still else '破壞沒下成功:wheels 缺席那一輪之後 flask 仍裝上了'
+    d2 = dep.Deploy(_SbA(root)); d2.r['python'] = py
+    dp_base = bool(d2.deps())
+    vi_base = bool(dp_base and d2.verify_import())
+    check('沙箱 RED-1 前提:新 venv 沒有 flask', pre.returncode != 0, 'import flask exit %s' % pre.returncode)
+    check('沙箱 RED-1b/6b 正向:同一支 venv 從包內 wheels(--no-index)裝好 → deps 與 verify_import 都綠', dp_base and vi_base, str((dp_base, vi_base)))
+    SB_VERDICTS['RED-1 沒裝依賴'] = rf_verdict('RED-1 沒裝依賴', 'verify_import', [('verify_import', vi_base, vi_base)],
+                                           [('verify_import', vi_red, vi_red)], mech1)
+    SB_VERDICTS['RED-6 wheels 缺席'] = rf_verdict('RED-6 wheels 缺席', 'deploy-ok', [('deploy-ok', dp_base, ('deps', dp_base))],
+                                              [('deploy-ok', dp_red, ('deps', dp_red))], mech6)
+    return py
+
+
+def sb_red2_3(tmp, other_py):
+    """RED-2(start.bat 改指名絕對路徑 → 偵測要跟著變)、RED-3(start.bat 沒有 serve.py → 偵測要紅);正向 = 裸 python → PATH 首位。"""
+    root = os.path.join(tmp, 'site23')
+    os.makedirs(os.path.join(root, 'flask_backend'))
+    bat = os.path.join(root, 'flask_backend', 'start.bat')
+    orig = '@echo off\r\ncd /d %~dp0..\r\npython flask_backend\\serve.py\r\n'
+    with open(bat, 'w', encoding='utf-8', newline='') as f:
+        f.write(orig)
+    w = [ln.strip() for ln in (run(['where', 'python'], cwd=root).stdout or '').splitlines() if ln.strip()]
+    want = os.path.normcase(os.path.normpath(w[0])) if w else None
+
+    def row(x):
+        nx = os.path.normcase(os.path.normpath(x)) if x else None
+        return [('detect', bool(x) and bool(want) and nx == want, nx)]
+    base = row(dep.detect_interpreter(root)[0])
+    mech2 = None
+    try:
+        b2 = RF.replace_once(orig, r'python flask_backend\serve.py', r'"%s" flask_backend\serve.py' % other_py)
+        if os.path.normcase(os.path.normpath(other_py)) == want:
+            raise RF.RedInvalid('破壞值與 PATH 首位是同一支 python(分不出來)')
+    except RF.RedInvalid as ex:
+        mech2, b2 = str(ex), orig
+    with open(bat, 'w', encoding='utf-8', newline='') as f:
+        f.write(b2)
+    red2 = row(dep.detect_interpreter(root)[0])
+    with open(bat, 'w', encoding='utf-8', newline='') as f:
+        f.write('@echo off\r\nREM 這份 start.bat 沒有起 serve.py\r\n')
+    red3 = row(dep.detect_interpreter(root)[0])
+    check('沙箱 RED-2/3 正向:start.bat 裸 python → 偵測得 PATH 首位', base[0][1], str((base, want)))
+    SB_VERDICTS['RED-2 start.bat 指名絕對路徑'] = rf_verdict('RED-2 start.bat 指名絕對路徑', 'detect', base, red2, mech2)
+    SB_VERDICTS['RED-3 start.bat 沒有 serve.py'] = rf_verdict('RED-3 start.bat 沒有 serve.py', 'detect', base, red3)
+
+
+_RED5_CODE = r'''
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import _deploy_129 as d
+class A: pass
+a = A(); a.root = sys.argv[2]; a.db = None; a.port = 5819; a.dry_run = False; a.simulate_fail = None
+d.Deploy(a).clean_junk()
+print('RED5JSON' + json.dumps([os.path.exists(os.path.join(sys.argv[2], 'cd')), os.path.exists(os.path.join(sys.argv[2], 'start'))]))
+'''
+
+
+def sb_red5(tmp):
+    """RED-5:clean_junk 拿掉「非 0 byte 不刪」那道保護(在 deploy_129 複本上 RF.replace_once)→ 有內容的 `start` 被刪,斷言必紅。"""
+    def one(tag, mutate):
+        pk = os.path.join(tmp, 'pack5_' + tag)
+        shutil.copytree(PACKSRC, pk, ignore=shutil.ignore_patterns('wheels', '__pycache__'))
+        mech = None
+        if mutate:
+            p = os.path.join(pk, '_deploy_129.py')
+            t = open(p, encoding='utf-8', newline='').read()
+            try:
+                t = RF.replace_once(t, 'if os.path.getsize(fp) != 0:', 'if False:   # RED-5:拿掉非 0 byte 保護')
+            except RF.RedInvalid as ex:
+                return [], str(ex)
+            open(p, 'w', encoding='utf-8', newline='').write(t)
+        root = os.path.join(tmp, 'site5_' + tag)
+        os.makedirs(os.path.join(root, 'flask_backend'))
+        open(os.path.join(root, 'cd'), 'w').close()                          # 0 byte → 該刪
+        with open(os.path.join(root, 'start'), 'w', encoding='utf-8') as f:
+            f.write('我不是垃圾,我有內容\n')                                   # 非 0 byte → 不准刪
+        r = run([sys.executable, '-c', _RED5_CODE, pk, root], timeout=120)
+        js = [ln[8:] for ln in (r.stdout or '').splitlines() if ln.startswith('RED5JSON')]
+        if not js:
+            return [], None
+        cd_left, start_left = json.loads(js[-1])
+        return [('clean_junk', (not cd_left) and start_left, {'cd 還在': cd_left, 'start 還在': start_left})], mech
+    base, _ = one('pos', False)
+    red, mech = one('red', True)
+    check('沙箱 RED-5 正向:0 byte 的 cd 刪、有內容的 start 留', bool(base) and base[0][1], str(base))
+    SB_VERDICTS['RED-5 清垃圾檔'] = rf_verdict('RED-5 清垃圾檔', 'clean_junk', base, red, mech)
+
+
+def sb_red7(tmp):
+    """RED-7:migrate.py 真的 append 炸彈並 commit → scan_boom()(build_base 用的同一支)必須翻紅。"""
+    repo = os.path.join(tmp, 'boom7')
+    os.makedirs(os.path.join(repo, 'flask_backend'))
+    shutil.copy2(os.path.join(ROOT, 'flask_backend', 'migrate.py'), os.path.join(repo, 'flask_backend', 'migrate.py'))
+    g = ['git', '-C', repo, '-c', 'user.name=af-sb', '-c', 'user.email=af@sandbox.invalid', '-c', 'commit.gpgsign=false']
+    run(['git', 'init', '-q', '-b', 'release', repo])
+    run(g + ['add', '-A']); run(g + ['commit', '-q', '-m', 'clean', '--no-verify'])
+    gd = os.path.join(repo, '.git')
+    clean_hit = scan_boom(gd, 'release')
+    base = [('boom-scan', not clean_hit, clean_hit)]
+    with open(os.path.join(repo, 'flask_backend', 'migrate.py'), 'a', encoding='utf-8') as f:
+        f.write("\n\nMIGRATIONS.append({'id': 'M999" + "_drill_boom', 'desc': 'red-7', 'sql': ['NOT VALID SQL']})\n")
+    run(g + ['add', '-A']); run(g + ['commit', '-q', '-m', 'red-7 bomb', '--no-verify'])
+    st = (run(['git', '-C', repo, 'log', '--oneline']).stdout or '').strip().splitlines()
+    mech = None if len(st) == 2 else '破壞沒下成功:炸彈那一顆沒有 commit 進去(log %d 顆)' % len(st)
+    hit = scan_boom(gd, 'release')
+    check('沙箱 RED-7 正向:乾淨的 migrate.py → scan_boom 不命中', not clean_hit, str(clean_hit))
+    SB_VERDICTS['RED-7 migrate.py 放真炸彈'] = rf_verdict('RED-7 migrate.py 放真炸彈', 'boom-scan', base,
+                                                       [('boom-scan', not hit, hit)], mech)
+
+
+def redframe_sandbox():
+    tmp = tempfile.mkdtemp(prefix='af_d129_')
+    try:
+        py = sb_red1_6(tmp)
+        sb_red2_3(tmp, py)
+        sb_red5(tmp)
+        sb_red7(tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def _rf_static_notes():
     """--redframe-static 用:不起服務、不建排程、不碰鏡像區,只讀本 repo 的事實,寫進「未跑」的原因裡。"""
     has_rel = run(['git', '-C', ROOT, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/release']).returncode == 0
@@ -1506,6 +1688,20 @@ def _rf_static_notes():
 
 def main():
     static = '--redframe-static' in sys.argv
+    if '--redframe-sandbox' in sys.argv:
+        # AF 修:只跑沙箱紅向(RED-1/2/3/5/6/7);作廢的記作廢待裁;其餘(要真排程 / 使用者層變數 / origin/release)記未跑
+        try:
+            redframe_sandbox()
+        finally:
+            emit('紅向框架:' + RF.summary(VERDICTS))
+            notes = _rf_static_notes()
+            notes['紅向4a 排程沒註冊'] = ('未跑:正向那一輪要一個【真的註冊好】的 Windows 排程讓 schtasks /run 觸發(本隊不得建排程;'
+                                     '且 schtasks /run 打到真機排程名會真的觸發更新);保護本身(/api/system/update 觸發失敗回 503 blocked_by=trigger)'
+                                     '仍在 flask_backend/app.py system_update(),但它依賴的 D-48 每晚 git 更新排程已自安裝鏈移除'
+                                     '(129部署基準.md L58)→ 該端點是否仍算現行合約,列待裁')
+            rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '未跑', notes)
+        bad = [r[0] for r in RESULTS if not r[1]]
+        return 0 if VERDICTS and all(v.counted for v in VERDICTS) and not bad else 1
     if static:
         # 只判「依構造就無效」的(不必跑);其餘照實記未跑。不起服務、不建排程、不寫鏡像區。
         for name, target in RF_CATALOG:

@@ -51,10 +51,8 @@ R = []
 RF = drill.RF
 RF_FILE = 'test_129_scenario_bf.py'
 RF_CATALOG = [('f-6 指紋偵測器有牙', ('f-3', 'f-4'))]
-RF_STRUCTURAL = {
-    'f-6 指紋偵測器有牙': '恆等式:破壞下在拋棄式探針(把實得 Σ 加 1.0 的 dict),斷言只比 probe != fp_after —— 依構造恆真;'
-                         '沒有破壞 fp() 也沒有破壞重裝流程,f-3/f-4 的偵測根本沒被重跑',
-}
+# ★AF 修(2026-10-17):f-6 原本依構造恆真(拋棄式 dict 探針)→ 改成 f6_teeth(庫複本真的少一列、同一支 fp() 重量),這張表清空。
+RF_STRUCTURAL = {}
 VERDICTS = []
 SHOT_N = [200]          # 本檔截圖從 2xx 起
 BASE = 'http://127.0.0.1:%d' % drill.SIM_PORT
@@ -90,9 +88,9 @@ def shot(pg, name):
     print('     [截圖] %s' % os.path.relpath(p, ROOT).replace('\\', '/'))
 
 
-def fp():
-    """資料指紋：ie_process 筆數 + 標時 Σ（f 的判準，逐項比不是比字串）。"""
-    c = sqlite3.connect('file:%s?mode=ro' % drill.SIM_DB.replace('\\', '/'), uri=True)
+def fp(path=None):
+    """資料指紋：ie_process 筆數 + 標時 Σ（f 的判準，逐項比不是比字串）。path 預設 = 鏡像 129 的庫(AF 修:可指定,f-6 紅向用)。"""
+    c = sqlite3.connect('file:%s?mode=ro' % (path or drill.SIM_DB).replace('\\', '/'), uri=True)
     try:
         n = c.execute('SELECT COUNT(*) FROM ie_process').fetchone()[0]
         s = c.execute('SELECT ROUND(COALESCE(SUM(standard_time),0),2) FROM ie_process').fetchone()[0]
@@ -100,6 +98,56 @@ def fp():
         return {'ie_process': n, 'sum_std': s, 'tables': t}
     finally:
         c.close()
+
+
+def f6_teeth(db_src, fp_before):
+    """f-6 指紋偵測器有牙(AF 修 2026-10-17)。原本破壞下在拋棄式 dict(Σ+1.0)、只比 probe != fp_after,依構造恆真。
+    改成:把「裝完的庫」複製兩份到暫存區 —— 正向那份不動;紅向那份真的刪掉一列 ie_process(模擬重裝弄丟資料),
+    兩份都用【同一支 fp()】(f-3 / f-4 用的那支)重新量,再跟 fp_before 比。fp() 的 SQL 被改壞或比對被拿掉 → 本紅向抓得到。"""
+    import shutil
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix='af_bf6_')
+    try:
+        pos, red = os.path.join(tmp, 'pos.db'), os.path.join(tmp, 'red.db')
+        shutil.copy2(db_src, pos)
+        shutil.copy2(db_src, red)
+        c = sqlite3.connect(red)
+        try:
+            n0 = c.execute('SELECT COUNT(*) FROM ie_process').fetchone()[0]
+            c.execute('DELETE FROM ie_process WHERE rowid = (SELECT MIN(rowid) FROM ie_process WHERE standard_time > 0)')
+            c.commit()
+            n1 = c.execute('SELECT COUNT(*) FROM ie_process').fetchone()[0]
+        finally:
+            c.close()
+        mech = None if n1 == n0 - 1 else '破壞沒下成功:ie_process 沒有少一列(%s → %s)' % (n0, n1)
+
+        def rows(x):
+            return [('f-3', fp_before['ie_process'] == x['ie_process'], x['ie_process']),
+                    ('f-4', fp_before['sum_std'] == x['sum_std'], x['sum_std'])]
+        base = rows(fp(pos))
+        red_rows = [] if mech else rows(fp(red))
+        v = RF.judge('f-6 指紋偵測器有牙', ('f-3', 'f-4'), RF.observations(base), red_rows, mech)
+        VERDICTS.append(v)
+        ck('f-6 紅向框架:%s' % v.line(), v.counted)
+        return v
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def f6_sandbox():
+    """AF 修:沙箱跑 f-6 —— 合成庫(drill.sb_make_db,名字全是 SB-FAKE-*)當「裝完的庫」;fp_before 用同一支 fp() 量。
+    不起服務、不建排程、不寫使用者層變數、不開瀏覽器。整套 b–f 演練(真雙擊重裝)本機跑不了,這裡只證「偵測器有牙」。"""
+    import shutil
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix='af_bf_')
+    try:
+        db = os.path.join(tmp, 'after.db')
+        drill.sb_make_db(db)
+        before = fp(db)
+        ck('沙箱 f-6 前提:合成庫 ie_process > 0 且 Σ > 0', before['ie_process'] > 0 and before['sum_std'] > 0, before)
+        f6_teeth(db, before)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def seed_roles():
@@ -501,15 +549,10 @@ def _main_body():
             ck('f-5 表數相同', fp_before['tables'] == fp_after['tables'],
                '前 %s／後 %s' % (fp_before['tables'], fp_after['tables']))
             # ★紅向：偵測器要有牙 —— 動一格就必須翻紅（否則「相同」是恆等式，不是證據）
-            probe = dict(fp_after); probe['sum_std'] = round(probe['sum_std'] + 1.0, 2)
-            ck('f-6 ★紅向：指紋偵測器有牙（Σ 動 1.0 → 立刻不等）',
-               probe != fp_after and probe['sum_std'] != fp_after['sum_std'],
-               '拋棄式探針 Σ=%s vs 實得 Σ=%s' % (probe['sum_std'], fp_after['sum_std']))
-            # 紅向框架:依構造恆真 → 判無效(機制層記原因)
-            _f6 = [('f-4', fp_before['sum_std'] == fp_after['sum_std'], fp_after['sum_std'])]
-            _v6 = RF.judge('f-6 指紋偵測器有牙', ('f-3', 'f-4'), RF.observations(_f6), _f6, RF_STRUCTURAL['f-6 指紋偵測器有牙'])
-            VERDICTS.append(_v6)
-            ck('f-6 紅向框架:%s' % _v6.line(), _v6.counted)
+            # ★AF 修(2026-10-17):原本這裡是拋棄式 dict 探針(Σ+1.0)比 probe != fp_after —— 依構造恆真、沒有重跑 fp(),
+            #   已拿掉;改由下一行 f6_teeth 在庫複本上真的刪一列、用同一支 fp() 重量。
+            # 紅向框架(AF 修):原本依構造恆真 → 改成 f6_teeth:裝完的庫複本真的少一列,同一支 fp() 重量必須翻紅
+            f6_teeth(drill.SIM_DB, fp_before)
             shot(pg, 'f_重裝後_資料守恆')
 
             ck('J-1 全程無 JS 例外', not errs, '／'.join(errs[:3]) or '0 個')
@@ -579,6 +622,12 @@ def _main_body():
 
 
 def main():
+    if '--redframe-sandbox' in sys.argv:
+        # AF 修:只跑 f-6(合成庫;不起服務、不建排程、不寫使用者層變數、不開瀏覽器)
+        f6_sandbox()
+        print('紅向框架:' + RF.summary(VERDICTS))
+        drill.rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '未跑')
+        return 0 if VERDICTS and all(v.counted for v in VERDICTS) and all(ok for _, ok in R) else 1
     if '--redframe-static' in sys.argv:
         # 只判「依構造就無效」的(不必跑);不起服務、不建排程、不寫使用者層變數、不開瀏覽器
         for name, target in RF_CATALOG:

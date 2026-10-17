@@ -27,7 +27,9 @@ def m_d2(a, d, ie, mo):
 def m_d3(a, d, ie, mo):
     return sub(a, "    # ★D-3(2026-10-14 中樞裁):原 C-644", "    elif _ie_submitted_only():\n        _sb = _model_submitted_stage(model_id)\n        if _sb is not None:\n            if _sid and int(_sid) != int(_sb):\n                return jsonify({'ok': False, 'error': '主管只看得到送審的那一版'}), 403\n            _sid = _sb\n    # ★D-3(2026-10-14 中樞裁):原 C-644"), d, ie, mo
 def m_d4(a, d, ie, mo):
-    a = sub(a, "u['role'] not in ('manager',):\n        return jsonify({'ok': False, 'error': '只有主管(manager)可以使用更新鍵'})", "u['role'] not in ('manager', 'admin'):\n        return jsonify({'ok': False, 'error': '只有主管(manager)可以使用更新鍵'})")
+    # ★AF 修(2026-10-17):閘已從 inline `u['role'] not in ('manager',)` 收進 `_require_updater()`
+    #   (權限總表第 31 列;規格條 16 現場鎖),舊錨點 0 次;改回舊行為 = 平時白名單放回 admin。
+    a = sub(a, "allowed = ('admin',) if _lock else ('manager',)", "allowed = ('admin',) if _lock else ('manager', 'admin')")
     ie = sub(ie, "if(!ME || ME.role!=='manager') return;   // D-4", "if(!ME || (ME.role!=='manager' && ME.role!=='admin')) return;   // D-4")
     return a, d, ie, mo
 def m_d5(a, d, ie, mo):

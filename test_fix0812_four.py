@@ -94,8 +94,25 @@ def wr(p, s):
 
 
 def freeport():
-    s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close()
-    return p
+    """★AF 修(2026-10-17):原本 bind 0 拿隨機埠;多隊並行時埠段要分開 —— 改在 ATLAS_RF_PORTS(預設 5801-5819)
+    裡挑一個沒人在聽的。整段都被佔 → 擲例外(不靜默退回隨機埠)。"""
+    lo, hi = (int(x) for x in (os.environ.get('ATLAS_RF_PORTS') or '5801-5819').split('-'))
+    for p in range(lo, hi + 1):
+        s = socket.socket()
+        try:
+            s.bind(('127.0.0.1', p))
+        except OSError:
+            continue
+        finally:
+            s.close()
+        c = socket.socket(); c.settimeout(0.2)
+        try:
+            if c.connect_ex(('127.0.0.1', p)) == 0:
+                continue
+        finally:
+            c.close()
+        return p
+    raise RuntimeError('埠段 %d-%d 全被佔' % (lo, hi))
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -397,9 +414,11 @@ MUT = {
     #   ★那一次的紅是**真的紅，但紅錯地方**：它抓到的是我的突變器打錯位置，不是修正失效。
     #     這正是「假紅同樣有害」的形狀 —— 若當時把它當成修正沒生效去改 app.py，就會改壞。
     #   ∴ 錨點改成唯一，並在 mutate() 加**唯一性斷言**（見該函式）。
+    # ★AF 修(2026-10-17):閘已由 `_require_manager()` 收緊成 `_require_manager_only()`(權限總表第 36a 列:
+    #   各匯入端點只有 manager),舊錨點 0 次;錨點改指向現行那道閘(仍含本端點獨有註解,唯一)。
     'F1': (APP,
            '    #   不受該頁 _CAN_EDIT 管，唯讀帳號用滑鼠就做得到。\n'
-           '    err = _require_manager()\n    if err: return err\n',
+           '    err = _require_manager_only()\n    if err: return err\n',
            '    #   不受該頁 _CAN_EDIT 管，唯讀帳號用滑鼠就做得到。\n'),
     'F2': (DS04,
            '<th colspan="4" class="grp-src">源頭欄（人填／匯入）</th>',

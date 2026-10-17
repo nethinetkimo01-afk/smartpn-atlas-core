@@ -193,15 +193,22 @@ def main():
             return report()
 
         print('\n── 紅向 ──────────────────────────────────────────────────────')
-        for key, label, idx in (('E1', '/api/ie/export/<id>', 'E1'), ('E2', '/api/ds04/export', 'E2')):
+        # ★AF 修(2026-10-17):R-E1【作廢待裁】,不跑、不計入 ——
+        #   它要拿掉的那道閘(`/api/ie/export/<id>` 的 `_require_manager()`)在產品碼已不存在:
+        #   commit ae923c1(C-1339,2026-10-09)把它換成 `_auth_user()` + `_unit_allowed('export', True)`;
+        #   規格明文取代:DC\1_規格\M1_IE\權限總表.md L46(第 35 列「匯出 Excel(IE 匯出)」viewer 可、留記錄,
+        #   Jim 2026-10-07 裁)與 L66(放寬只做 IE 匯出兩支)。正向的 E1「read_only → 403」同樣落後於合約(待裁)。
+        print('  [作廢待裁] R-E1 抽掉 /api/ie/export/<id> 的閘:保護已不在(ae923c1;權限總表.md L46、L66),不計入')
+        for key, label, idx in (('E2', '/api/ds04/export', 'E2'),):
             def run_e(key=key, idx=idx):
                 s2 = Server(dbp)
                 try:
                     ck('R-%s 前提：server 起得來' % key, s2.start())
                     _pre, out2, d2 = probe_E(s2.base, hid, '紅' + key)
                     print('        └─ %s' % d2)
-                    other = 'E2' if idx == 'E1' else 'E1'
-                    ck('R-%s  對照：另一支仍 403（證是這一支，不是整台壞）' % key, out2[other + '_ro'] == 403)
+                    # ★AF 修:原對照「E1 仍 403」已不成立(E1 依權限總表 L46 對 viewer 放行),改用 manager 那一格當對照
+                    ck('R-%s  對照：manager 打同一支仍不是 403、伺服器活著（證是閘鬆了，不是整台壞）' % key,
+                       isinstance(out2[idx + '_mg'], int) and out2[idx + '_mg'] != 403 and out2[idx + '_mg'] < 500)
                     return [(k + '_ro', out2[k + '_ro'] == 403, out2[k + '_ro']) for k in ('E1', 'E2')]
                 finally:
                     s2.stop()

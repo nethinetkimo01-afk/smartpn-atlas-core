@@ -79,14 +79,20 @@ RF_CATALOG = [
     ('紅向C-1 指紋偵測器有牙', '劇本C 指紋不變'),
     ('紅向C-2 乾淨新版 success／帶炸彈 failed', '劇本B/C result'),
 ]
-RF_STRUCTURAL = {
-    '演練3 紅向 副本竄改一個位元組': '恆等式:破壞(翻一個位元組)下在拋棄式副本,斷言只比 sha256(副本) != 清單值 —— 測的是 hashlib,'
-                                 '不是產品「雜湊不符就擋住、不往下換」那一步(那一步本紅向根本沒呼叫);依構造恆真',
-}
+# ★AF 修(2026-10-17):swap-sha 原本依構造恆真(只比 hashlib)→ 改成呼叫產品的雜湊閘 oneclick_install.step1_hashes()
+#   (見 sb_swap_sha),這張表清空。
+RF_STRUCTURAL = {}
 _RF_VOID = ('作廢段(2026-10-12 起 129 更新不走 git;劇本 A~D 的按更新鍵/git 快轉半段預設不跑,'
             'ATLAS_PACK_DRILL_LEGACY_GIT=1 才以舊式 check 跑,未接框架)')
 RF_VOID_NOTES = {n: _RF_VOID for n in ('紅向A 刪排程後按更新鍵', '紅向B 無新版／有新版對比', '紅向C-1 指紋偵測器有牙',
                                        '紅向C-2 乾淨新版 success／帶炸彈 failed')}
+# ★AF 修:劇本 A~D(按更新鍵 → D-48 git 夜更 / git 快轉)要保護的那條通道在產品碼已不存在 → 作廢待裁(不計入)
+_RF_VOID_EV = ('作廢待裁:被測的 git 更新通道(按更新鍵觸發 D-48 夜更 → git fetch/快轉 → 自檢結果)已不存在 —— '
+               'commit af166a8(C-1407/C-1408,2026-10-12「129 更新通道改換版式(不走 git),git 依賴的劇本 A~D 作廢」)'
+               '與 a36595a(C-1487,主鏈去 git 化);規格:DC\\1_規格\\M1_IE\\中樞裁示_20261012_0940_孤兒行程與129更新通道不走git.md '
+               'L50「129 的更新通道完全不走 git」、L59「劇本 A~D 凡依賴 git fetch / 快轉 / origin 的,一律作廢」;'
+               '129部署基準.md L58(每晚 git 更新排程自安裝鏈移除)')
+RF_VOID = {n: _RF_VOID_EV for n in RF_VOID_NOTES}
 VERDICTS = []
 
 
@@ -108,14 +114,16 @@ def rf_write_out(fname, verdicts, catalog, unrun_why, notes=None, group='F'):
     reds = []
     for name, target in catalog:
         v = got.pop(name, None)
-        if v is not None:
+        if name in RF_VOID:                   # AF 修:作廢待裁(保護已不在),不計入
+            reds.append({'name': name, 'target': str(target), 'state': '作廢待裁', 'why': RF_VOID[name]})
+        elif v is not None:
             reds.append({'name': name, 'target': str(target), 'state': v.state, 'why': v.why})
         else:
             reds.append({'name': name, 'target': str(target), 'state': '未跑', 'why': (notes or {}).get(name) or unrun_why})
     for v in got.values():
         reds.append({'name': v.name, 'target': str(v.target), 'state': v.state, 'why': v.why})
-    n = {k: sum(1 for r in reds if r['state'] == k) for k in ('有效', '無效', '沒紅', '未跑')}
-    head = '%s 紅向 %d 個:有效 %d / 無效 %d / 沒紅 %d / 未跑 %d' % (fname, len(reds), n['有效'], n['無效'], n['沒紅'], n['未跑'])
+    n = {k: sum(1 for r in reds if r['state'] == k) for k in ('有效', '無效', '沒紅', '未跑', '作廢待裁')}
+    head = '%s 紅向 %d 個:有效 %d / 無效 %d / 沒紅 %d / 未跑 %d / 作廢待裁 %d' % (fname, len(reds), n['有效'], n['無效'], n['沒紅'], n['未跑'], n['作廢待裁'])
     with open(os.path.join(out_dir, fname.replace('.py', '') + '.txt'), 'w', encoding='utf-8') as f:
         f.write(head + '\n')
         for r in reds:
@@ -1207,6 +1215,122 @@ def nl_():
     return chr(10)
 
 
+# ══ AF 修(2026-10-17):沙箱紅向(swap-fp / swap-sha;oneclick RP1 也用這一份)═══════════════════════
+# 不起服務、不建排程、不寫使用者層變數、不寫 worktree 外(只用 %TEMP% 底下的暫存區,跑完刪)。
+ONECLICK_SRC = os.path.join(ROOT, 'tools', 'oneclick', 'oneclick_install.py')
+FP_TOOL = os.path.join(ROOT, 'tools', 'db_fingerprint.py')
+_STEP1_CODE = ('import sys;sys.path.insert(0,%r);import oneclick_install as o;\ntry:\n    o.step1_hashes();print("NO_STOP")\n'
+               'except o.Stop as s:\n    print("STOP",s.n)')
+
+
+def step1_unit(folder):
+    """在 folder 裡呼叫產品的 oneclick_install.step1_hashes()(第 1 步雜湊閘)。回 'NO_STOP' / 'STOP 1' / None(中斷)。"""
+    u = subprocess.run([sys.executable, '-c', _STEP1_CODE % folder], capture_output=True, encoding='utf-8', errors='replace',
+                       env=dict(os.environ, ATLAS_DRILL='1'), timeout=120)
+    o = u.stdout or ''
+    return 'NO_STOP' if 'NO_STOP' in o else ('STOP 1' if 'STOP 1' in o else None)
+
+
+def sb_make_db(path, blank_key=True, n_model=3):
+    """合成庫(只含 db_fingerprint 讀的表;名字一律明顯假的 SB-FAKE-*,不含任何真資料)。"""
+    import sqlite3
+    c = sqlite3.connect(path)
+    c.executescript('''
+        create table ie_process(id integer primary key, standard_time real);
+        create table ob_header(id integer primary key, title text);
+        create table model(id integer primary key, model_key text);
+        create table model_post_op(id integer primary key, model_id integer);
+        create table model_ie_post_value(id integer primary key, v real);
+        create table model_ie_process(id integer primary key, actual_operators real);
+        create table model_ie_row_actual(id integer primary key, actual_operators real);
+        create table sys_users(id integer primary key, username text);
+        create table schema_migrations(id text primary key);''')
+    for i in range(n_model):
+        c.execute('insert into model(model_key) values (?)', ('' if blank_key else 'SB-FAKE-%03d' % i,))
+        c.execute('insert into model_post_op(model_id) values (?)', (i + 1,))
+    for i in range(20):
+        c.execute('insert into ie_process(standard_time) values (?)', (1.5 + i,))
+        c.execute('insert into model_ie_process(actual_operators) values (?)', (1 + i % 3,))
+    c.execute("insert into ob_header(title) values ('SB-FAKE-HEADER')")
+    c.execute("insert into sys_users(username) values ('sb_fake_user')")
+    c.execute("insert into schema_migrations(id) values ('M000_sb')")
+    c.commit()
+    c.close()
+
+
+def sb_hash_folder(tmp, name, snapshot_src=None, mutate_src=None):
+    """暫存區組最小的一鍵安裝資料夾:oneclick_install.py(產品原樣;mutate_src 給了就在複本上下破壞)+ 庫快照 + 內容指標.json
+    + db_fingerprint.py + 一鍵安裝.bat;雜湊清單.txt 照實算。回 (資料夾, 清單文字, 快照檔名, 機制層錯誤)。"""
+    import hashlib
+    f = os.path.join(tmp, name)
+    os.makedirs(f)
+    src = open(ONECLICK_SRC, encoding='utf-8', newline='').read()
+    mech = None
+    if mutate_src:
+        try:
+            src = mutate_src(src)
+        except RF.RedInvalid as ex:
+            mech = str(ex)
+    open(os.path.join(f, 'oneclick_install.py'), 'w', encoding='utf-8', newline='').write(src)
+    snap = '5140庫快照_sb.db'
+    if snapshot_src:
+        shutil.copy2(snapshot_src, os.path.join(f, snap))
+    else:
+        sb_make_db(os.path.join(f, snap))
+    shutil.copy2(FP_TOOL, os.path.join(f, 'db_fingerprint.py'))
+    with open(os.path.join(f, '內容指標.json'), 'w', encoding='utf-8') as w:
+        json.dump({'snapshot': snap, 'note': 'AF sandbox'}, w, ensure_ascii=False)
+    with open(os.path.join(f, '一鍵安裝.bat'), 'w', encoding='ascii', newline='') as w:
+        w.write('@echo off\r\nREM AF sandbox\r\n')
+    lines = []
+    for rel in (snap, '內容指標.json', 'db_fingerprint.py', '一鍵安裝.bat'):
+        h = hashlib.sha256(open(os.path.join(f, rel), 'rb').read()).hexdigest()
+        lines.append('%s  %s' % (h, rel))
+    txt = '\n'.join(lines) + '\n'
+    open(os.path.join(f, '雜湊清單.txt'), 'w', encoding='utf-8-sig', newline='').write(txt)
+    return f, txt, snap, mech
+
+
+def sb_swap_sha(tmp, snapshot_src=None):
+    """演練3 swap-sha(AF 修):副本竄改一個位元組 → 產品的雜湊閘 step1_hashes() 必須擋住(STOP 1);
+    正向 = 同一份清單、沒竄改的副本 → 放行(NO_STOP)。原本只比 hashlib,依構造恆真。"""
+    f_pos, _, _, _ = sb_hash_folder(tmp, 'sha_pos', snapshot_src)
+    g_pos = step1_unit(f_pos)
+    base = [('swap-sha', g_pos == 'NO_STOP', g_pos)] if g_pos else []
+    f_red, _, snap, _ = sb_hash_folder(tmp, 'sha_red', snapshot_src)
+    sp = os.path.join(f_red, snap)
+    before = dep_sha(sp)
+    with open(sp, 'r+b') as f_:
+        off = min(5000, os.path.getsize(sp) - 1)
+        f_.seek(off); b0 = f_.read(1); f_.seek(off); f_.write(bytes([(b0[0] ^ 0xFF)]))
+    mech = None if dep_sha(sp) != before else '破壞沒下成功:翻位元組後雜湊沒變'
+    g_red = step1_unit(f_red)
+    check('沙箱 演練3 swap-sha 正向:沒竄改的副本 → 產品雜湊閘放行', g_pos == 'NO_STOP', str(g_pos))
+    return rf_verdict('演練3 紅向 副本竄改一個位元組', 'swap-sha', base, [('swap-sha', g_red == 'NO_STOP', g_red)] if g_red else [], mech)
+
+
+def sb_swap_fp(tmp):
+    """演練3 swap-fp(AF 修,沙箱):七項內容指標比對(tools/db_fingerprint.py --expect);正向 = 待搬庫(合成,Model 欄全空)的副本,
+    紅向 = 另一份庫(合成,Model 欄塞名字 → model_key_blank 不同)。"""
+    new, old = os.path.join(tmp, 'fp_new.db'), os.path.join(tmp, 'fp_old.db')
+    sb_make_db(new, blank_key=True)
+    sb_make_db(old, blank_key=False)
+    p = subprocess.run([sys.executable, FP_TOOL, new], capture_output=True, encoding='utf-8', errors='replace', timeout=120)
+    exp_json = os.path.join(tmp, 'fp_expect.json')
+    with open(exp_json, 'w', encoding='utf-8') as w:
+        json.dump({'fingerprint': json.loads(p.stdout)}, w, ensure_ascii=False)
+    cpy = os.path.join(tmp, 'fp_new_copy.db')
+    shutil.copy2(new, cpy)
+
+    def fp_cli(dbp):
+        r = subprocess.run([sys.executable, FP_TOOL, dbp, '--expect', exp_json], capture_output=True, encoding='utf-8', errors='replace', timeout=120)
+        return r.returncode
+    rc_new, rc_old = fp_cli(cpy), fp_cli(old)
+    mech = None if dep_sha(old) != dep_sha(new) else '破壞沒下成功:兩份庫雜湊相同(不是另一個庫)'
+    check('沙箱 演練3 swap-fp 正向:待搬庫副本與期望七項逐項相同(exit 0)', rc_new == 0, str(rc_new))
+    return rf_verdict('演練3 紅向 舊庫拿新指標比', 'swap-fp', [('swap-fp', rc_new == 0, rc_new)], [('swap-fp', rc_old == 0, rc_old)], mech)
+
+
 def swap_phase(double_click_fn, rel_sha):
     """搬庫演練:把【待搬庫的新快照】搬進鏡像 129,逐步實演操作卡(備份→複製到本機→驗雜湊→換上去→讀回驗七項→重開機模擬再驗→回滾)。"""
     import hashlib
@@ -1250,9 +1374,12 @@ def swap_phase(double_click_fn, rel_sha):
     with open(bad, 'r+b') as f_:
         f_.seek(5000); b0 = f_.read(1); f_.seek(5000); f_.write(bytes([(b0[0] ^ 0xFF)]))
     check('演練3 ★紅向:副本被改一個位元組 → 雜湊不符(必須擋住,不往下換)', dep_sha(bad) != ind['sha256'])
-    # 紅向框架:只比 sha256、沒呼叫產品的「擋住」那一步 → 依構造判無效(機制層記原因)
-    _rs = [('swap-sha', dep_sha(cpy) == ind['sha256'], 'sha')]
-    rf_verdict('演練3 紅向 副本竄改一個位元組', 'swap-sha', _rs, _rs, RF_STRUCTURAL['演練3 紅向 副本竄改一個位元組'])
+    # 紅向框架(AF 修):原本只比 sha256(依構造恆真)→ 改成真的叫產品雜湊閘 step1_hashes() 判(用這一顆真快照)
+    _tmp_sha = tempfile.mkdtemp(prefix='af_swapsha_')
+    try:
+        sb_swap_sha(_tmp_sha, snapshot_src=snap)
+    finally:
+        rmtree_hard(_tmp_sha)
     # 3-3 換上去
     dep.stop_service(SIM_PORT, timeout=30)
     kill_sim_pythons()
@@ -1824,6 +1951,23 @@ def _rf_static_notes():
 
 
 def main():
+    if '--redframe-sandbox' in sys.argv:
+        # AF 修:只跑沙箱紅向(swap-fp / swap-sha);劇本 A~D 作廢待裁;紅向D 記未跑
+        # 沙箱不碰排程 → 不拍排程快照(step_snapshot 會寫 SNAP_DIR = 資料中心,本隊不得寫)
+        _SNAP['stopped'] = (0, 'AF 沙箱', '沙箱模式不拍排程快照')
+        tmp = tempfile.mkdtemp(prefix='af_pack_')
+        try:
+            sb_swap_fp(tmp)
+            sb_swap_sha(tmp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+            emit('紅向框架:' + RF.summary(VERDICTS))
+            notes = _rf_static_notes()
+            notes['紅向D 移走包內程式樹'] += (';(AF 判)被測是「整包雙擊安裝 exit 0」,一定要跑完整條主鏈(停服務 / 換碼 / 註冊備份排程 / 寫使用者層變數),'
+                                        '沒有可以只叫單一函式的 seam → 維持未跑')
+            rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '未跑', notes)
+        bad = [r for r in RESULTS if not r[1]]
+        return 0 if VERDICTS and all(v.counted for v in VERDICTS) and not bad else 1
     if '--redframe-static' in sys.argv:
         # 只判「依構造就無效」的(不必跑);其餘照實記未跑。不起服務、不建排程、不寫使用者層變數。
         for name, target in RF_CATALOG:
