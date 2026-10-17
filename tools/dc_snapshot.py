@@ -72,13 +72,18 @@ def main():
     prev = sorted(f for f in os.listdir(sd) if f.endswith('.json.gz') and f[:8] < a.today)
     with gzip.open(os.path.join(sd, a.today + '.json.gz'), 'wt', encoding='utf-8') as f:
         json.dump(cur, f, ensure_ascii=False)
+    res_p = os.path.join(sd, a.today + '_result.json')     # preflight 第 9 項讀這一份(今天有沒有跑、紅了什麼)
     if not prev:
-        print('dc_snapshot:第一份快照(%d 檔),沒有前一日可比' % len(cur))
+        line = 'dc_snapshot:第一份快照(%d 檔),沒有前一日可比' % len(cur)
+        json.dump({'day': a.today, 'line': line, 'red': []}, open(res_p, 'w', encoding='utf-8'), ensure_ascii=False)
+        print(line)
         return
     with gzip.open(os.path.join(sd, prev[-1]), 'rt', encoding='utf-8') as f:
         old = json.load(f)
     new, ren, grown, red = compare(old, cur)
-    print('dc_snapshot(對 %s):新增 %d / 改名 %d / 變大 %d;紅:%s' % (prev[-1][:8], len(new), len(ren), len(grown), ';'.join(red) or '無'))
+    line = 'dc_snapshot(對 %s):新增 %d / 改名 %d / 變大 %d;紅:%s' % (prev[-1][:8], len(new), len(ren), len(grown), ';'.join(red) or '無')
+    json.dump({'day': a.today, 'line': line, 'red': red}, open(res_p, 'w', encoding='utf-8'), ensure_ascii=False)
+    print(line)
     for x in new[:20]:
         print('  新增', x)
     for x in ren[:20]:

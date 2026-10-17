@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""preflight —— 每次開工第一件事、任何工單開跑前先跑(工單_20261017_制度合併與資料中心整理 第五項 + 第六項 B/C + 第七項 1/2 + 第九項)。
+"""preflight —— 每次開工第一件事、任何工單開跑前先跑(工單_20261017_制度合併與資料中心整理 第五項 + 第六項 B/C + 第七項 1~3 + 第九項 + 第十五項 8)。
 任一項不過 → exit 1,工單退回中樞,執行端不准動手。結果第一行印在每份回報第一行:
-    preflight 1~9:過/過/不過(原因)/…
+    preflight 1~11:過/過/不過(原因)/…
 
   1 工單每一項(## 第N項)至少引用一個規格檔,且該檔名在 1_規格\\00_索引.md 或 00_索引_逐節.md 查得到
     (只驗到檔名層;節次號碼本身不驗 —— 索引只到檔名與章節標題,逐節號碼對不齊)
@@ -12,7 +12,9 @@
   6 1_規格\\Mx\\ 頂層不得有「定案_」「修正單_」「規格書修正單_」開頭的檔(不含作廢)
   7 1_規格\\00_索引_一頁.md 與「用 00_索引.md 重產」逐字相同(索引更新就要重產:tools\\index_onepage.py)
   8 3_過程\\中樞判定帳.md 每一筆有 模組 / 節次 / 依據 三欄,且節次指的檔在索引查得到;查不到的筆數點名
-  9 工單裡不得拿「較新/較舊」「有紅向/沒紅向」當取代理由(「」內的引述、帶「不構成/不得/不算/刪掉」的否定句不算)
+  9 今天的 DC 快照(tools\\dc_snapshot.py)跑過,且紅 = 無(讀 3_過程\\dc_snapshot\\<今天>_result.json;第七項 3)
+ 10 工單裡不得拿「較新/較舊」「有紅向/沒紅向」當取代理由(「」內的引述、帶「不構成/不得/不算/刪掉」的否定句不算;第九項第 11 條)
+ 11 3_過程\\錯誤帳.md「中樞錯誤」一節每一筆的「擋它的閘」欄非空(第十五項 8)
 
 用法:python tools/preflight.py [--dc D:\\smartpn-datacenter\\DC] [--order 工單.md ...]
   不給 --order:檢查 2_指令\\ 頂層全部 工單_*.md / 夜間工單_*.md。
@@ -204,8 +206,35 @@ def c9(dc, given):
     return (not bad), ('%d 處 %s' % (len(bad), bad[:4]) if bad else '')
 
 
-def run(dc, given=None):
-    res = [c1(dc, given), c2(dc), c3(dc), c4(dc), c5(dc), c6(dc), c7(dc), c8(dc), c9(dc, given)]
+def c_snapshot(dc, today=None):
+    import json
+    today = today or datetime.date.today().strftime('%Y%m%d')
+    p = os.path.join(dc, '3_過程', 'dc_snapshot', today + '_result.json')
+    if not os.path.exists(p):
+        return False, '今天(%s)還沒跑 tools\\dc_snapshot.py' % today
+    r = json.load(open(p, encoding='utf-8'))
+    return (not r.get('red')), ('紅:' + ';'.join(r['red']) if r.get('red') else '')
+
+
+def c_errbook(dc):
+    p = os.path.join(dc, '3_過程', '錯誤帳.md')
+    if not os.path.exists(p):
+        return False, '沒有 3_過程\\錯誤帳.md'
+    t = read(p)
+    if '## 中樞錯誤' not in t:
+        return False, '錯誤帳沒有「中樞錯誤」一節'
+    sec = t.split('## 中樞錯誤', 1)[1].split('\n## ', 1)[0]
+    rows = [l for l in sec.split('\n') if l.startswith('|') and not re.match(r'\|\s*(#|日期|---)', l)]
+    bad = []
+    for l in rows:
+        c = [x.strip() for x in l.strip().strip('|').split('|')]
+        if len(c) < 5 or not c[4]:
+            bad.append(c[0] if c else l[:20])
+    return (not bad), ('%d 筆中 %d 筆「擋它的閘」空白:%s' % (len(rows), len(bad), bad[:5]) if bad else ('' if rows else '0 筆(母體空)'))
+
+
+def run(dc, given=None, today=None):
+    res = [c1(dc, given), c2(dc), c3(dc), c4(dc), c5(dc), c6(dc), c7(dc), c8(dc), c_snapshot(dc, today), c9(dc, given), c_errbook(dc)]
     return res
 
 

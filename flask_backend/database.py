@@ -7426,6 +7426,17 @@ def _mip_import_copy_cols(conn):
     return [c for c in have if c not in MIP_IMPORT_SKIP_COLS]
 
 
+def _search_norm(s):
+    """搜尋比對用:NFKC + 小寫(大小寫、全半形都不分;工單第十五項第 2 件,與 IE 總表 ie_list.html 的 norm() 同一套)。"""
+    import unicodedata
+    return unicodedata.normalize('NFKC', s or '').lower()
+
+
+def _reg_search_norm(conn):
+    """在這條連線上註冊 nfkc_lower():SQLite 的 LIKE 只對 ASCII 不分大小寫(越文 Đ/đ 等照分),所以改用正規化後 instr 比對。"""
+    conn.create_function('nfkc_lower', 1, lambda s: _search_norm(s) if s is not None else '', deterministic=True)
+
+
 def search_ie_model_sources(q, segment=None, zone=None, exclude_model_id=None):
     """★匯入來源的【三種找法】(S8-2 逐字:★鞋名 或 ART 或 Model)。
 
@@ -7442,27 +7453,29 @@ def search_ie_model_sources(q, segment=None, zone=None, exclude_model_id=None):
         return []
     conn = get_conn()
     try:
-        like = '%%%s%%' % q
+        # 工單第十五項第 2 件:原 `LIKE '%q%'` 對非 ASCII 字母分大小寫、全形對不上 → 兩邊都 NFKC + 小寫後 instr 比對
+        _reg_search_norm(conn)
+        qn = _search_norm(q)
         rows = conn.execute(
             'SELECT m.id AS model_id, m.model_key, m.display_name FROM model m '
-            ' WHERE (m.display_name LIKE ? OR m.model_key LIKE ? '
+            ' WHERE (instr(nfkc_lower(m.display_name), ?) > 0 OR instr(nfkc_lower(m.model_key), ?) > 0 '
             '        OR EXISTS(SELECT 1 FROM ob_articles a '
-            '                  WHERE a.model_id = m.id AND a.art LIKE ?)) '
+            '                  WHERE a.model_id = m.id AND instr(nfkc_lower(a.art), ?) > 0)) '
             '   AND (? IS NULL OR m.id != ?) '
             ' ORDER BY m.display_name, m.model_key LIMIT 50',
-            (like, like, like, exclude_model_id, exclude_model_id)).fetchall()
+            (qn, qn, qn, exclude_model_id, exclude_model_id)).fetchall()
         out = []
-        ql = q.lower()
+        ql = qn
         for r in rows:
             arts = [a[0] for a in conn.execute(
                 'SELECT art FROM ob_articles WHERE model_id=? ORDER BY art LIMIT 20',
                 (r['model_id'],))]
             match = []
-            if ql in (r['display_name'] or '').lower():
+            if ql in _search_norm(r['display_name']):
                 match.append('鞋名')
-            if ql in (r['model_key'] or '').lower():
+            if ql in _search_norm(r['model_key']):
                 match.append('Model')
-            if any(ql in (a or '').lower() for a in arts):
+            if any(ql in _search_norm(a) for a in arts):
                 match.append('ART')
             n_rows = None
             if segment and zone:
@@ -10798,17 +10811,19 @@ def search_ie_headers(q, exclude_header_id=None):
     Returns [{header_id, model_name, art}] deduplicated by header_id."""
     conn = get_conn()
     try:
-        like = f'%{q}%'
+        # 工單第十五項第 2 件:原 LIKE 對非 ASCII 字母分大小寫、全形對不上 → NFKC + 小寫後 instr 比對
+        _reg_search_norm(conn)
+        qn = _search_norm(q)
         rows = conn.execute('''
             SELECT DISTINCT h.id AS header_id, h.model_name,
                    (SELECT art FROM ob_articles WHERE header_id=h.id ORDER BY id LIMIT 1) AS art
             FROM ob_header h
             LEFT JOIN ob_articles a ON a.header_id = h.id
-            WHERE (h.model_name LIKE ? OR a.art LIKE ?)
+            WHERE (instr(nfkc_lower(h.model_name), ?) > 0 OR instr(nfkc_lower(a.art), ?) > 0)
               AND (? IS NULL OR h.id != ?)
             ORDER BY h.model_name
             LIMIT 50
-        ''', (like, like, exclude_header_id, exclude_header_id)).fetchall()
+        ''', (qn, qn, exclude_header_id, exclude_header_id)).fetchall()
         return [{'header_id': r['header_id'], 'model_name': r['model_name'] or '', 'art': r['art'] or ''} for r in rows]
     finally:
         conn.close()
@@ -13530,7 +13545,8 @@ def set_bianche_model_manual(lean, model_name, month, manager_mp=None, headcount
         conn.close()
 
 
-def set_bianzhi_group_manual(lean, group_key, month, manager_mp=None, headcount=None, updated_by=''):
+def set_bianzhi_group_manual(lean, group_key, month, manager_mp=None, headcount=None, updated_by='',
+                             clear_manager_mp=False, clear_headcount=False):
     """寫編製表手填值——**以合併群鍵為鍵**（M023；中樞令 2026-07-24 取數鍵＝Model）。
 
     ★為什麼不再用鞋型名當鍵：一個鞋名會依 Model 分成多列，用名字存會讓兩列互相覆蓋，
@@ -13544,8 +13560,10 @@ def set_bianzhi_group_manual(lean, group_key, month, manager_mp=None, headcount=
         ex = conn.execute('SELECT manager_mp, headcount FROM bianzhi_group_manual '
                           'WHERE lean=? AND group_key=? AND month=?',
                           (lean, group_key, month)).fetchone()
-        mgr = float(manager_mp) if manager_mp is not None else (float(ex['manager_mp']) if ex else 0)
-        hc = float(headcount) if headcount is not None else (float(ex['headcount']) if ex else 0)
+        # 編制表第二批第 0 條:空白 = 未填 → 存 NULL,不得存成 0(clear_* 是「這一格被清空」,None 仍是「這次沒送這一格」)
+        _keep = lambda col: (None if (not ex or ex[col] is None) else float(ex[col]))
+        mgr = None if clear_manager_mp else (float(manager_mp) if manager_mp is not None else _keep('manager_mp'))
+        hc = None if clear_headcount else (float(headcount) if headcount is not None else _keep('headcount'))
         ts = now_iso()
         conn.execute(
             '''INSERT INTO bianzhi_group_manual (lean,group_key,month,manager_mp,headcount,updated_by,updated_at)
@@ -13598,7 +13616,9 @@ def get_bianche_dept(dept, month):
                 cm = curr_map.get(k) if k in curr_map else curr_map.get(g, {})
                 prev_hc = prev_map.get(k) if k in prev_map else prev_map.get(g)
                 curr_hc = (cm or {}).get('hc')
-                this_hc = curr_hc if curr_hc is not None else (prev_hc if prev_hc is not None else 0)
+                # 編制表第二批第 0 條(v3 各分頁 A4「手填格空著的就是空著」):本月沒填就是未填(None),
+                #   不再拿上月的值或 0 頂替 —— 原寫法 `curr if not None else (prev if not None else 0)` 保留在此註記供對照
+                this_hc = curr_hc
                 gl.append({'group': g, 'key': k, 'shoe_detail': (cm or {}).get('shoe', ''),
                            'last_month_hc': prev_hc, 'this_month_hc': this_hc})
             sections.append({'section': section_name, 'groups': gl})
@@ -13636,13 +13656,21 @@ def set_bianche_dept_hc(dept, group_name, month, headcount, shoe_detail='', upda
         _ensure_bianche_ext(conn)
         old_hc = conn.execute('SELECT headcount FROM bianche_dept_hc WHERE dept=? AND group_name=? AND month=?', (dept, group_name, month)).fetchone()
         ts_now = now_iso()
+        if headcount is None or (isinstance(headcount, str) and not headcount.strip()):
+            # 編制表第二批第 0 條:空白 = 未填 → 清掉那一格(不存 0);變更紀錄照記
+            conn.execute('DELETE FROM bianche_dept_hc WHERE dept=? AND group_name=? AND month=?', (dept, group_name, month))
+            conn.execute(
+                'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at) VALUES (?,?,?,?,?,?)',
+                ('dept_hc', f'{dept}:{group_name}:{month}', str(old_hc['headcount'] if old_hc else ''), '', updated_by, ts_now))
+            conn.commit()
+            return {'ok': True, 'cleared': True}
         conn.execute(
             '''INSERT INTO bianche_dept_hc (dept,group_name,shoe_detail,month,headcount,updated_by,updated_at)
                VALUES(?,?,?,?,?,?,?)
                ON CONFLICT(dept,group_name,month) DO UPDATE SET
                shoe_detail=excluded.shoe_detail,headcount=excluded.headcount,
                updated_by=excluded.updated_by,updated_at=excluded.updated_at''',
-            (dept, group_name, shoe_detail or '', month, float(headcount or 0), updated_by, ts_now))
+            (dept, group_name, shoe_detail or '', month, float(headcount), updated_by, ts_now))
         conn.execute(
             'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at) VALUES (?,?,?,?,?,?)',
             ('dept_hc', f'{dept}:{group_name}:{month}', str(old_hc['headcount'] if old_hc else ''), str(headcount), updated_by, ts_now))
@@ -14149,12 +14177,14 @@ def get_bianzhi_summary(month):
         actual_eff = (round((avg_lc / 233 * tq) / act_eff_denom, 4)
                       if (avg_lc and tq and act_eff_denom) else None)
 
+        # 編制表第二批第 0 條:手填的月度格回傳「原值」—— 沒填就是 None(畫面顯示未填),不回 0。
+        #   上面計算用的 avg_lc / ext_hrs / ded_hrs / actual_direct 預設 0 只給公式用,不顯示。
         monthly = {
-            'total_qty': tq, 'avg_lc': avg_lc,
+            'total_qty': tq, 'avg_lc': _mm('avg_lc', None),
             'direct_planned': direct_planned, 'working_hours': working_hrs,
-            'total_manhours': total_mh, 'external_hours': ext_hrs,
-            'deduct_hours': ded_hrs, 'planned_eff': plan_eff,
-            'target80_direct': target80, 'actual_direct': actual_direct,
+            'total_manhours': total_mh, 'external_hours': _mm('external_hours', None),
+            'deduct_hours': _mm('deduct_hours', None), 'planned_eff': plan_eff,
+            'target80_direct': target80, 'actual_direct': _mm('actual_direct', None),
             'actual_eff': actual_eff,
             # ★fail-loud 的三個欄位：來源、缺什麼、以及「這些數字為什麼是空的」
             'param_source': param_source,
@@ -14242,10 +14272,15 @@ def set_bianzhi_unit_manual(month, unit, field, value):
     conn = get_conn()
     try:
         _ensure_bianzhi_ext(conn)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            # 編制表第二批第 0 條:空白 = 未填 → 清掉那一格(不存 0)
+            conn.execute('DELETE FROM bianzhi_unit_manual WHERE month=? AND unit=? AND field=?', (month, unit, field))
+            conn.commit()
+            return {'ok': True, 'cleared': True}
         conn.execute(
             'INSERT INTO bianzhi_unit_manual (month,unit,field,value,updated_at) VALUES(?,?,?,?,?) '
             'ON CONFLICT(month,unit,field) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at',
-            (month, unit, field, float(value or 0), now_iso()))
+            (month, unit, field, float(value), now_iso()))
         conn.commit()
         return {'ok': True}
     except Exception as e:
@@ -14258,10 +14293,15 @@ def set_bianzhi_monthly_manual(month, key, value):
     conn = get_conn()
     try:
         _ensure_bianzhi_ext(conn)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            # 編制表第二批第 0 條:空白 = 未填 → 清掉那一格(不存 0)
+            conn.execute('DELETE FROM bianzhi_monthly_manual WHERE month=? AND key=?', (month, key))
+            conn.commit()
+            return {'ok': True, 'cleared': True}
         conn.execute(
             'INSERT INTO bianzhi_monthly_manual (month,key,value,updated_at) VALUES(?,?,?,?) '
             'ON CONFLICT(month,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at',
-            (month, key, float(value or 0), now_iso()))
+            (month, key, float(value), now_iso()))
         conn.commit()
         return {'ok': True}
     except Exception as e:

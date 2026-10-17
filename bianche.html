@@ -395,17 +395,17 @@ function renderSummary(data) {
       ? `<td class="formula-cell">${fmtN(u.direct_this)}</td>`
       : (isSubtotal||isTotal)
         ? `<td class="formula-cell">${fmtN(u.direct_this)}</td>`
-        : `<td class="actual-cell"><input class="bz-inp" type="number" step="1" value="${u.direct_this??''}" placeholder=""
+        : `<td class="actual-cell"><input class="bz-inp" type="number" step="1" value="${u.direct_this??''}" placeholder="未填"
              onblur="saveUnitField('${esc(u.unit)}','direct_this',this)" ${_CAN_EDIT?'':'disabled'}></td>`;
 
     tbody += `<tr class="${cls}">
       <td class="left">${esc(u.unit)}</td>
-      <td class="actual-cell"><input class="bz-inp" type="number" step="1" value="${u.direct_last??''}" placeholder=""
+      <td class="actual-cell"><input class="bz-inp" type="number" step="1" value="${u.direct_last??''}" placeholder="未填"
         onblur="saveUnitField('${esc(u.unit)}','direct_last',this)" ${_CAN_EDIT&&!isSubtotal&&!isTotal?'':'disabled'}></td>
       ${dtCell}
-      <td class="actual-cell"><input class="bz-inp" type="number" step="1" value="${u.indirect_last??''}" placeholder=""
+      <td class="actual-cell"><input class="bz-inp" type="number" step="1" value="${u.indirect_last??''}" placeholder="未填"
         onblur="saveUnitField('${esc(u.unit)}','indirect_last',this)" ${_CAN_EDIT&&!isSubtotal&&!isTotal?'':'disabled'}></td>
-      <td class="actual-cell"><input class="bz-inp" type="number" step="1" value="${u.indirect_this??''}" placeholder=""
+      <td class="actual-cell"><input class="bz-inp" type="number" step="1" value="${u.indirect_this??''}" placeholder="未填"
         onblur="saveUnitField('${esc(u.unit)}','indirect_this',this)" ${_CAN_EDIT&&!isSubtotal&&!isTotal?'':'disabled'}></td>
       <td class="formula-cell">${fmtRatio(u.ratio_last)}</td>
       <td class="formula-cell">${fmtRatio(u.ratio_this)}</td>
@@ -422,7 +422,7 @@ function renderSummary(data) {
     let cell;
     if (isManual) {
       cell = `<td><input class="bz-inp" type="number" step="0.01" style="width:90px;border:1px solid #C7C7CC;border-radius:3px;text-align:right"
-        value="${val??''}" onblur="saveMonthlyKey('${k}',this)" ${_CAN_EDIT?'':'disabled'}></td>`;
+        value="${val??''}" placeholder="未填" onblur="saveMonthlyKey('${k}',this)" ${_CAN_EDIT?'':'disabled'}></td>`;
     } else {
       cell = `<td class="mval-formula">${fmtM(k,val)}</td>`;
     }
@@ -479,9 +479,9 @@ function renderDeptDetail(unit, data){
       const tm = Number(g.this_month_hc)||0; sum += tm;
       h += `<tr>
         <td class="left">${esc(g.group)}</td>
-        <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" step="1" value="${g.last_month_hc??''}" placeholder="" oninput="blockNonNumeric(this)"
+        <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" step="1" value="${g.last_month_hc??''}" placeholder="未填" oninput="blockNonNumeric(this)"
           onblur="saveDeptHc('${esc(unit)}','${esc(sec.section)}','${esc(g.group)}','last',this)" ${_CAN_EDIT?'':'disabled'}></td>
-        <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" step="1" value="${g.this_month_hc??''}" placeholder="" oninput="blockNonNumeric(this)"
+        <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" step="1" value="${g.this_month_hc??''}" placeholder="未填" oninput="blockNonNumeric(this)"
           onblur="saveDeptHc('${esc(unit)}','${esc(sec.section)}','${esc(g.group)}','this',this)" ${_CAN_EDIT?'':'disabled'}></td>
         <td class="left" style="font-size:10px;color:#8E8E93">${esc(g.shoe_detail||'')}</td></tr>`;
     }
@@ -501,7 +501,7 @@ async function saveDeptHc(dept, section, group, which, inp){
   const val = parseFloat(inp.value);
   // 讀當前另一欄以保留（本 API 一次寫一個 headcount，這裡以「本月」為主要 headcount）
   // 編制表第一批第 1 條:帶 section,同名組(保全技術組/倉庫/配套組)各單位分開存
-  const body = {dept, section, group:group, group_name:group, month:month(), headcount: isNaN(val)?0:val};
+  const body = {dept, section, group:group, group_name:group, month:month(), headcount: isNaN(val)?null:val};   // 第二批第 0 條:空白送 null
   const r = await fetch('/api/bianche/dept_hc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json()).catch(()=>({ok:false}));
   if(r.ok){ inp.style.boxShadow=''; showToast('已儲存'); loadAll(); } else { inp.style.boxShadow='inset 0 0 0 2px #FF3B30'; showToast('儲存失敗'); }
 }
@@ -657,11 +657,11 @@ function renderLeanTable(lg) {
       ${mpm(r.stitching)}
       ${mpm(r.assembly)}
       <td class="actual-cell manual-cell"${ambCls}><input class="bz-inp" type="number" step="0.5"
-        value="${r.xieligei??''}" placeholder="" oninput="blockNonNumeric(this)" ${r.manual_ambiguous?`title="${AMB_TIP}"`:''}
+        value="${r.xieligei??''}" placeholder="未填" oninput="blockNonNumeric(this)" ${r.manual_ambiguous?`title="${AMB_TIP}"`:''}
         onblur="saveXieligei('${esc(lg.lean)}','${gk}',this)" ${_CAN_EDIT?'':'disabled'}></td>
       ${mpm(r.total_k)}
       <td class="actual-cell manual-cell"${ambCls}><input class="bz-inp" type="number" step="0.5"
-        value="${r.bianzhi??''}" placeholder="" oninput="blockNonNumeric(this)" ${r.manual_ambiguous?`title="${AMB_TIP}"`:''}
+        value="${r.bianzhi??''}" placeholder="未填" oninput="blockNonNumeric(this)" ${r.manual_ambiguous?`title="${AMB_TIP}"`:''}
         onblur="saveBianzhi('${esc(lg.lean)}','${gk}',this)"
         ${_CAN_EDIT?'':'disabled'}></td>
       ${mp(r.p_ext, '0')}
@@ -716,7 +716,7 @@ async function saveMonthlyKey(key, inp) {
   const val = parseFloat(inp.value);
   const r = await fetch('/api/bianzhi/monthly_manual', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({month:month(), key, value: isNaN(val)?0:val})
+    body: JSON.stringify({month:month(), key, value: isNaN(val)?null:val})   // 第二批第 0 條:空白送 null(= 未填),不送 0
   }).then(r=>r.json()).catch(()=>({ok:false}));
   if (r.ok) { inp.style.boxShadow=''; showToast('已儲存'); loadSummaryOnly(); }
   else { inp.style.boxShadow='inset 0 0 0 2px #FF3B30'; showToast('儲存失敗'); }
@@ -728,7 +728,7 @@ async function saveBianzhi(lean, groupKey, inp) {
   const val = parseFloat(inp.value);
   const r = await fetch('/api/bianzhi/group_manual', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({lean, group_key:groupKey, month:month(), headcount: isNaN(val)?0:val})
+    body: JSON.stringify({lean, group_key:groupKey, month:month(), headcount: isNaN(val)?null:val})   // 第二批第 0 條
   }).then(r=>r.json()).catch(()=>({ok:false}));
   if (r.ok) { inp.style.boxShadow=''; showToast('已儲存'); loadAll(); }
   else { inp.style.boxShadow='inset 0 0 0 2px #FF3B30'; showToast('儲存失敗：'+(r.error||'')); }
@@ -791,7 +791,7 @@ async function saveXieligei(lean, groupKey, inp) {
   const val = parseFloat(inp.value);
   const r = await fetch('/api/bianzhi/group_manual', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({lean, group_key:groupKey, month:month(), manager_mp: isNaN(val)?0:val})
+    body: JSON.stringify({lean, group_key:groupKey, month:month(), manager_mp: isNaN(val)?null:val})   // 第二批第 0 條
   }).then(r=>r.json()).catch(()=>({ok:false}));
   if (r.ok) { inp.style.boxShadow=''; showToast('已儲存'); loadAll(); }
   else { inp.style.boxShadow='inset 0 0 0 2px #FF3B30'; showToast('儲存失敗'); }

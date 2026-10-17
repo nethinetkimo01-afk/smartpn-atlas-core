@@ -2800,10 +2800,12 @@ def bianzhi_group_manual():
     if err: return err
     d = request.get_json(silent=True) or {}
     u = _auth_user() or {}
+    _blank = lambda k: k in d and (d[k] is None or (isinstance(d[k], str) and not d[k].strip()))
     return jsonify(db.set_bianzhi_group_manual(
         d.get('lean'), d.get('group_key', ''), d.get('month', '2026-06'),
-        d.get('manager_mp'), d.get('headcount'),
-        d.get('updated_by') or u.get('username', '')
+        None if _blank('manager_mp') else d.get('manager_mp'), None if _blank('headcount') else d.get('headcount'),
+        d.get('updated_by') or u.get('username', ''),
+        clear_manager_mp=_blank('manager_mp'), clear_headcount=_blank('headcount')   # 第二批第 0 條:送空白 = 清成未填
     ))
 
 @app.route('/api/bianche/dept/<dept>', methods=['GET'])

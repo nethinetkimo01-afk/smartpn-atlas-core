@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""preflight 九項 + dc_snapshot + 已讀行 的紅向(工單_20261017_制度合併與資料中心整理 第五、六、七、九項)。
+"""preflight 十一項 + dc_snapshot + 已讀行 的紅向(工單_20261017_制度合併與資料中心整理 第五、六、七、九項、第十五項 8)。
 全在暫存區造一份假 DC 跑,真 DC 一個檔都不碰。每項:基線全過 → 下破壞 → 必須是「那一項」翻紅 → 還原 → 轉綠。
 用法:python tools/test_preflight.py
 """
@@ -45,6 +45,9 @@ def build(base):
     w(os.path.join(dc, '1_規格', '00_索引_逐節.md'), '# 逐節\n')
     subprocess.run([sys.executable, os.path.join(HERE, 'index_onepage.py'), '--dc', dc], capture_output=True)
     w(os.path.join(dc, '2_指令', '工單_測試.md'), '# 工單\n\n## 第一項 · 測試\n\n依 `10_SPEC.md` §5-7 做。\n')
+    today = datetime.date.today().strftime('%Y%m%d')
+    w(os.path.join(dc, '3_過程', 'dc_snapshot', today + '_result.json'), json.dumps({'day': today, 'line': 'x', 'red': []}))
+    w(os.path.join(dc, '3_過程', '錯誤帳.md'), '# 錯誤帳\n\n## 中樞錯誤\n\n| # | 日期 | 錯了什麼 | 哪一類 | 擋它的閘 |\n|---|---|---|---|---|\n| 1 | d | x | 憑印象 | 先查後答 |\n')
     w(os.path.join(dc, '3_過程', '中樞判定帳.md'),
       '# 帳\n\n| # | 時間 | 模組 | 節次 | 依據 Jim 哪一句 | 判定 |\n|---|---|---|---|---|---|\n| 1 | t | M1_IE | `10_SPEC.md` §5-7 | 「照規格做」 | 顯示規則照 5-7 |\n')
     # 1_規格 所有檔的修改時間壓到索引之前一天,索引最新
@@ -68,7 +71,7 @@ def main():
     try:
         dc = build(base)
         bad, res = flips(dc, None)
-        ck('基線:假 DC 九項全過(母體:五主檔、兩模組、一張工單、一筆判定)', bad == [], P.line(res))
+        ck('基線:假 DC 十一項全過(母體:五主檔、兩模組、一張工單、一筆判定、今天快照、一筆中樞錯誤)', bad == [], P.line(res))
         cases = []
 
         # 1 工單有一項沒有規格節次
@@ -126,7 +129,15 @@ def main():
         cases.append((8, '判定帳多一筆「節次」寫一個索引裡沒有的檔',
                       lambda: w(jd, j0 + '| 2 | t | M1_IE | `不存在的規格.md` §1 | 「x」 | y |\n'), lambda: w(jd, j0)))
         # 9 工單拿「較新」當取代理由
-        cases.append((9, '工單多一行「兩份條文以日期較新的為準,取代舊的」',
+        snapf = os.path.join(dc, '3_過程', 'dc_snapshot', datetime.date.today().strftime('%Y%m%d') + '_result.json')
+        snap0 = open(snapf, encoding='utf-8').read()
+        cases.append((9, '今天的快照結果是紅(根目錄多檔)',
+                      lambda: w(snapf, json.dumps({'day': 'x', 'line': 'x', 'red': ['根目錄多檔 [x]']})), lambda: w(snapf, snap0)))
+        eb = os.path.join(dc, '3_過程', '錯誤帳.md')
+        e0 = open(eb, encoding='utf-8').read()
+        cases.append((11, '錯誤帳「中樞錯誤」多一筆「擋它的閘」空白',
+                      lambda: w(eb, e0 + '| 2 | d | y | 過度結案 |  |\n'), lambda: w(eb, e0)))
+        cases.append((10, '工單多一行「兩份條文以日期較新的為準,取代舊的」',
                       lambda: w(o, t0 + '\n兩份條文以日期較新的為準,取代舊的。\n'), lambda: w(o, t0)))
 
         for k, name, br, fx in cases:
@@ -134,14 +145,14 @@ def main():
             bad1, res1 = flips(dc, k)
             fx()
             bad2, res2 = flips(dc, k)
-            ck('第 %d 項紅向:%s → 只有第 %d 項翻紅;還原後九項全過' % (k, name, k), bad1 == [k] and bad2 == [],
+            ck('第 %d 項紅向:%s → 只有第 %d 項翻紅;還原後十一項全過' % (k, name, k), bad1 == [k] and bad2 == [],
                '破壞後不過 %s / 還原後不過 %s / %s' % (bad1, bad2, P.line(res1)))
 
-        # 第 9 項對照組:否定句與引號內引述不得誤紅
+        # 第 10 項對照組:否定句與引號內引述不得誤紅
         w(o, t0 + '\n「較新蓋較舊」不構成取代依據。日期較新、有無紅向,都不構成取代依據。\n')
-        bad3, res3 = flips(dc, 9)
+        bad3, res3 = flips(dc, 10)
         w(o, t0)
-        ck('第 9 項對照組:「「較新蓋較舊」不構成取代依據」這類否定 / 引述句不誤紅', 9 not in bad3, P.line(res3))
+        ck('第 10 項對照組:「「較新蓋較舊」不構成取代依據」這類否定 / 引述句不誤紅', 10 not in bad3, P.line(res3))
         # 第 8 項母體:判定帳 0 筆時照實印「0 筆(母體空)」
         w(jd, j0.split('| 1 |')[0])
         ok8, why8 = P.c8(dc)
