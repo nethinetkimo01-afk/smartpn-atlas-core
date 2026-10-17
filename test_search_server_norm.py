@@ -12,6 +12,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from playwright.sync_api import sync_playwright   # noqa: E402
 from rehearsal import Rehearsal                    # noqa: E402
+import redframe as RF                              # noqa: E402  紅向框架(第十六項第 1 件)
 
 NAME = 'Đôi Xanh B15'
 VARIANTS = {'小寫': 'đôi xanh b15', '大寫': 'ĐÔI XANH B15', '全形': 'ĐÔI XANH Ｂ１５'}
@@ -21,7 +22,7 @@ def run(mode, extra=''):
     res = []
 
     def ck(fid, name, ok, got=''):
-        res.append((fid, bool(ok)))
+        res.append((fid, bool(ok), got))
         print(('  ✓ ' if ok else '  ✗ ') + fid + ' ' + name + ('' if ok else '   ← ' + str(got)[:300]))
 
     with Rehearsal(extra_code=extra) as rh, sync_playwright() as p:
@@ -52,18 +53,26 @@ def run(mode, extra=''):
 def main():
     modes = [('正向', '', None), ('紅向R1_不正規化', "import database as _d\n_d._search_norm = lambda s: (s or '')\n", 'S1')]
     verdict = {}
+    VERDICTS, base_obs = [], {}
     for name, extra, red in modes:
         print('=' * 60); print('【%s】' % name)
         try:
             res = run(name, extra)
         except Exception as ex:
-            print('  ✗ 中斷:%s' % str(ex)[:300]); res = [('中斷', False)]
-        fails = [f for f, ok in res if not ok]
-        verdict[name] = (not fails) if red is None else (red in fails and 'S2' in fails and '中斷' not in fails)
+            print('  ✗ 中斷:%s' % str(ex)[:300]); res = [('中斷', False, str(ex)[:300])]
+        fails = [r[0] for r in res if not r[1]]
+        if red is None:
+            verdict[name] = not fails; base_obs = RF.observations(res)
+        else:   # 紅向框架:兩支搜尋都要觀測值變了且翻紅
+            vs = [RF.judge(name + '/' + t, t, base_obs, res) for t in ('S1', 'S2')]
+            for v in vs:
+                VERDICTS.append(v); print('  ' + v.line())
+            verdict[name] = all(v.counted for v in vs)
         print('  → 沒過:', fails or '無')
     print('=' * 60)
     for k, v in verdict.items():
         print(('[OK] ' if v else '[X]  ') + k)
+    print('紅向框架:' + RF.summary(VERDICTS))
     sys.exit(0 if all(verdict.values()) else 1)
 
 

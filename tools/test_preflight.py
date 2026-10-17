@@ -7,6 +7,7 @@ import datetime
 import gzip
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,9 +19,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import preflight as P            # noqa: E402
 import check_readline as CR      # noqa: E402
+import redframe as RF            # noqa: E402
 
 REAL = r'D:\smartpn-datacenter\DC'
 RES = []
+VERDICTS = []   # 紅向框架(第十六項第 1 件):每個紅向的有效 / 無效 / 沒紅
 
 
 def ck(name, ok, got=''):
@@ -117,12 +120,11 @@ def main():
         # 7 索引改了、一頁版沒重產
         ix = os.path.join(dc, '1_規格', '00_索引.md')
         i0 = open(ix, encoding='utf-8').read()
-        def br7():
-            sep = '|---|---|---|---|---|\n'
-            assert sep in i0, '第 7 項破壞沒下成功:索引裡找不到表格分隔線'
-            w(ix, i0.replace(sep, sep + '| 新規格.md | 新 | x | 無 | 有效 |\n', 1))
-            assert open(ix, encoding='utf-8').read() != i0, '第 7 項破壞沒下成功:索引沒有被改到'
-        cases.append((7, '00_索引.md 多一列而一頁版沒重產', br7, lambda: w(ix, i0)))
+        # 錨點 = 第一節標題那一行起到第一張表的分隔線(只用分隔線的話全檔有 5 處,框架判無效)
+        m7 = re.search(r'^## 一、[^\n]*\n\n\|[^\n]*\n\|---\|---\|---\|---\|---\|\n', i0, re.M)
+        sep = m7.group(0) if m7 else '(找不到第一節的表頭)'
+        cases.append((7, '00_索引.md 第一節表頭下多一列而一頁版沒重產',
+                      lambda: w(ix, RF.replace_once(i0, sep, sep + '| 新規格.md | 新 | x | 無 | 有效 |\n')), lambda: w(ix, i0)))
         # 8 判定帳一筆節次查不到
         jd = os.path.join(dc, '3_過程', '中樞判定帳.md')
         j0 = open(jd, encoding='utf-8').read()
@@ -140,13 +142,20 @@ def main():
         cases.append((10, '工單多一行「兩份條文以日期較新的為準,取代舊的」',
                       lambda: w(o, t0 + '\n兩份條文以日期較新的為準,取代舊的。\n'), lambda: w(o, t0)))
 
+        base_obs = RF.observations([(i + 1, ok, why) for i, (ok, why) in enumerate(res)])
         for k, name, br, fx in cases:
-            br()
+            mech = None
+            try:
+                br()
+            except RF.RedInvalid as ex:
+                mech = str(ex)
             bad1, res1 = flips(dc, k)
             fx()
             bad2, res2 = flips(dc, k)
-            ck('第 %d 項紅向:%s → 只有第 %d 項翻紅;還原後十一項全過' % (k, name, k), bad1 == [k] and bad2 == [],
-               '破壞後不過 %s / 還原後不過 %s / %s' % (bad1, bad2, P.line(res1)))
+            v = RF.judge('preflight 第 %d 項:%s' % (k, name), k, base_obs, [(i + 1, ok, why) for i, (ok, why) in enumerate(res1)], mech)
+            VERDICTS.append(v); print('  ' + v.line())
+            ck('第 %d 項紅向:%s → 框架判有效、只有第 %d 項翻紅;還原後十一項全過' % (k, name, k), v.counted and bad1 == [k] and bad2 == [],
+               '%s / 破壞後不過 %s / 還原後不過 %s / %s' % (v.state, bad1, bad2, P.line(res1)))
 
         # 第 10 項對照組:否定句與引號內引述不得誤紅
         w(o, t0 + '\n「較新蓋較舊」不構成取代依據。日期較新、有無紅向,都不構成取代依據。\n')
@@ -175,7 +184,10 @@ def main():
         w(os.path.join(dc, '1_規格', 'M1_IE', '新規格檔.md'), 'x\n')
         os.rename(os.path.join(dc, '2_指令', '工單_測試.md'), os.path.join(dc, '2_指令', '工單_改名後.md'))
         rc1, out1 = snap('21000101')
-        ck('dc_snapshot 紅向:根目錄多檔 / 主檔變大 / 1_規格 多檔 三種都標紅、exit 1;改名的工單判「改名」不判「新增」',
+        v = RF.judge('dc_snapshot 紅向', 'snap', RF.observations([('snap', rc0 == 0, (rc0, out0.split('\n')[0]))]),
+                     [('snap', rc1 == 0, (rc1, out1.split('\n')[0]))])
+        VERDICTS.append(v); print('  ' + v.line())
+        ck('dc_snapshot 紅向:框架判有效;根目錄多檔 / 主檔變大 / 1_規格 多檔 三種都標紅、exit 1;改名的工單判「改名」不判「新增」',
            rc1 == 1 and '根目錄多檔' in out1 and '主檔變大' in out1 and '1_規格 多檔' in out1 and '改名 2_指令' in out1 and '改名 1' in out1, out1[:400])
         os.remove(extra)
         w(st, s0)
@@ -188,6 +200,12 @@ def main():
         ok_b, why_b = CR.check('好的,我來處理這張工單', dc)
         ok_c, why_c = CR.check('已讀:中樞必讀 2000-01-01 / 索引 %s' % d_idx, dc)
         ck('已讀行:格式與兩個日期都對 → 過', ok_a)
+        _, why_a = CR.check('已讀:中樞必讀 %s / 索引 %s' % (d_must, d_idx), dc)
+        rb = RF.observations([('readline', ok_a, (ok_a, why_a))])
+        for nm, okx, whyx in (('已讀行紅向:沒有已讀行', ok_b, why_b), ('已讀行紅向:舊日期', ok_c, why_c)):
+            v = RF.judge(nm, 'readline', rb, [('readline', okx, (okx, whyx))])
+            VERDICTS.append(v); print('  ' + v.line())
+            ck(nm + ' → 框架判有效', v.counted, v.why)
         ck('已讀行紅向:第一行沒有已讀行 → 不過(未查即答)', not ok_b and '未查即答' in why_b, why_b)
         ck('已讀行紅向:印了舊日期(沒讀到最新版)→ 不過', not ok_c and '對不上' in why_c, why_c)
     finally:
@@ -196,6 +214,7 @@ def main():
     bad = [r for r in RES if not r[1]]
     print('=' * 60)
     print('preflight 紅向:共 %d 條,通過 %d,沒過 %d' % (len(RES), len(RES) - len(bad), len(bad)))
+    print('紅向框架:' + RF.summary(VERDICTS))
     sys.exit(1 if bad else 0)
 
 

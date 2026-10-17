@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 BACKEND = os.path.join(ROOT, 'flask_backend')
 from playwright.sync_api import sync_playwright   # noqa: E402
 from rehearsal import Rehearsal                    # noqa: E402
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
 
 SHOTS = os.environ.get('B2_SHOTS') or os.path.join(tempfile.gettempdir(), 'b2_shots')
 R4_HIT = []
@@ -123,7 +124,7 @@ def run(mode, extra=''):
                     old = "<td colspan=\"5\" style=\"color:#aaa\">尚無記錄</td>"
                     if old in t:                     # 403 拒絕頁沒有這一格 → 原樣放行(不在攔截器裡丟例外,否則請求會卡住)
                         R4_HIT.append(1)
-                        t = t.replace(old, '<td colspan="5"></td>')
+                        t = RF.replace_once(t, old, '<td colspan="5"></td>')   # 紅向框架機制層
                     route.fulfill(response=r, body=t)
                 pg.route(re.compile(r'/agent-log$'), fix)
             return pg
@@ -247,6 +248,7 @@ def main():
     if a.only:
         modes = [m for m in modes if m[0] == a.only]
     verdict = {}
+    VERDICTS, base_obs = [], {}
     for name, extra, expect_red in modes:
         print('=' * 70)
         print('【%s】' % name)
@@ -258,11 +260,14 @@ def main():
         fails = [r[0] for r in res if not r[2]]
         if expect_red is None:
             verdict[name] = (not fails, '共 %d 條,通過 %d,沒過 %s' % (len(res), len(res) - len(fails), fails or '0'))
-        else:
-            verdict[name] = (expect_red in fails, '應翻紅 %s;實際沒過 %s' % (expect_red, fails or '無'))
+            base_obs = RF.observations(res)
+        else:   # 紅向框架:被測觀測值要跟正向不同才算數
+            v = RF.judge(name, expect_red, base_obs, res); VERDICTS.append(v); print('  ' + v.line())
+            verdict[name] = (v.counted, v.line())
     print('=' * 70)
     for k, (ok, msg) in verdict.items():
         print(('[OK] ' if ok else '[X]  ') + k + ':' + msg)
+    print('紅向框架:' + RF.summary(VERDICTS))
     allok = all(v[0] for v in verdict.values())
     print('結論:', 'B 線第二批驗收全過(正向全綠、紅向各自翻紅)' if allok else '不成立')
     sys.exit(0 if allok else 1)

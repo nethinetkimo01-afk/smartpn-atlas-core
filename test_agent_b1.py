@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 BACKEND = os.path.join(ROOT, 'flask_backend')
 from playwright.sync_api import sync_playwright   # noqa: E402
 from rehearsal import Rehearsal                    # noqa: E402
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
 
 SHOTS = os.environ.get('B1_SHOTS') or os.path.join(tempfile.gettempdir(), 'b1_shots')
 AG_PW, AG_NEW = 'Tmp-Agt-B1-01', 'Agt-Own-B1-Pass-99'
@@ -99,8 +100,7 @@ def run(mode, extra=''):
                     r = route.fetch()
                     old = "function role() { return (_me && _me.role) || 'read_only'; }"
                     t = r.text()
-                    assert old in t, 'R4 破壞沒下成功:atlas_roleui.js 找不到 role() 那一行'
-                    body = t.replace(old, "function role() { var r = (_me && _me.role) || 'read_only'; return r === 'agent' ? 'manager' : r; }")
+                    body = RF.replace_once(t, old, "function role() { var r = (_me && _me.role) || 'read_only'; return r === 'agent' ? 'manager' : r; }")   # 紅向框架機制層
                     route.fulfill(response=r, body=body)
                 pg.route(re.compile(r'atlas_roleui\.js'), fix)
             return pg
@@ -320,6 +320,7 @@ def main():
     if a.only:
         modes = [m for m in modes if m[0] == a.only]
     verdict = {}
+    VERDICTS, base_obs = [], {}
     for name, extra, expect_red in modes:
         print('=' * 70)
         print('【%s】' % name)
@@ -331,11 +332,14 @@ def main():
         fails = [r[0] for r in res if not r[2]]
         if expect_red is None:
             verdict[name] = (not fails, '共 %d 條,通過 %d,沒過 %s' % (len(res), len(res) - len(fails), fails or '0'))
-        else:
-            verdict[name] = (expect_red in fails, '應翻紅 %s;實際沒過 %s' % (expect_red, fails or '無'))
+            base_obs = RF.observations(res)
+        else:   # 紅向框架:被測觀測值要跟正向不同才算數
+            v = RF.judge(name, expect_red, base_obs, res); VERDICTS.append(v); print('  ' + v.line())
+            verdict[name] = (v.counted, v.line())
     print('=' * 70)
     for k, (ok, msg) in verdict.items():
         print(('[OK] ' if ok else '[X]  ') + k + ':' + msg)
+    print('紅向框架:' + RF.summary(VERDICTS))
     allok = all(v[0] for v in verdict.values())
     print('結論:', 'B 線第一批驗收全過(正向全綠、紅向各自翻紅)' if allok else '不成立')
     sys.exit(0 if allok else 1)

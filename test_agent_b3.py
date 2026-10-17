@@ -12,6 +12,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from playwright.sync_api import sync_playwright   # noqa: E402
 from rehearsal import Rehearsal                    # noqa: E402
+import redframe as RF                              # noqa: E402  紅向框架(第十六項第 1 件)
 
 SHOTS = os.environ.get('B3_SHOTS') or os.path.join(tempfile.gettempdir(), 'b3_shots')
 
@@ -36,7 +37,7 @@ def run(mode):
     res = []
 
     def ck(fid, name, ok, got=''):
-        res.append((fid, bool(ok)))
+        res.append((fid, bool(ok), got))
         print(('  ✓ ' if ok else '  ✗ ') + fid + ' ' + name + ('' if ok else '   ← ' + str(got)[:300]))
 
     shots = os.path.join(SHOTS, mode)
@@ -50,9 +51,9 @@ def run(mode):
             r = route.fetch()
             t = r.text()
             if mode == '紅向R1_拿掉NFKC':
-                t = t.replace(".normalize('NFKC')", '')
+                t = RF.replace_n(t, ".normalize('NFKC')", '', t.count(".normalize('NFKC')") or 1)
             elif mode == '紅向R2_待建那處改回':
-                t = t.replace("if(q && norm(s).indexOf(q)<0) return;", "if(q && s.toLowerCase().indexOf(q)<0) return;")
+                t = RF.replace_once(t, "if(q && norm(s).indexOf(q)<0) return;", "if(q && s.toLowerCase().indexOf(q)<0) return;")
             served['html'] = t
             route.fulfill(response=r, body=t)
         pg.route(re.compile(r'/ie-list(\?.*)?$'), fix)
@@ -92,18 +93,24 @@ def run(mode):
 def main():
     modes = [('正向', None), ('紅向R1_拿掉NFKC', 'K2'), ('紅向R2_待建那處改回', 'K3')]
     verdict = {}
+    VERDICTS, base_obs = [], {}
     for name, red in modes:
         print('=' * 60); print('【%s】' % name)
         try:
             res = run(name)
         except Exception as ex:
-            print('  ✗ 中斷:%s' % str(ex)[:300]); res = [('中斷', False)]
-        fails = [f for f, ok in res if not ok]
-        verdict[name] = (not fails) if red is None else (red in fails and '中斷' not in fails)
+            print('  ✗ 中斷:%s' % str(ex)[:300]); res = [('中斷', False, str(ex)[:300])]
+        fails = [r[0] for r in res if not r[1]]
+        if red is None:
+            verdict[name] = not fails; base_obs = RF.observations(res)
+        else:   # 紅向框架:被測觀測值要跟正向不同才算數(破壞確實改變了被測行為)
+            v = RF.judge(name, red, base_obs, res); VERDICTS.append(v); print('  ' + v.line())
+            verdict[name] = v.counted
         print('  → 沒過:', fails or '無')
     print('=' * 60)
     for k, v in verdict.items():
         print(('[OK] ' if v else '[X]  ') + k)
+    print('紅向框架:' + RF.summary(VERDICTS))
     sys.exit(0 if all(verdict.values()) else 1)
 
 
