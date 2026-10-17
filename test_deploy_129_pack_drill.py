@@ -35,6 +35,13 @@
     **執行體仍是 release 上那支 nightly_update.py，一個位元未改。**
 
 跑法：set ATLAS_DRILL=1 & python test_deploy_129_pack_drill.py　（前景獨佔）
+
+紅向框架(工單 20261017 第十六項第 1 件;F 組改造):有效段的紅向(紅向 D、演練 3 兩條)走 tools/redframe.py ——
+  機制層:破壞必須真的下成功(tree/ 真的在才移得走、現有庫真的不是待搬庫);
+  行為層 RF.judge:被測斷言在正向那一輪(p4 / 待搬庫副本)必須綠、紅向那一輪觀測值必須變且翻紅。
+  作廢段(劇本 A~D 的 git 半段)的紅向 A/B/C-1/C-2 不改造,照實記「未跑(作廢)」。
+  結束印「紅向框架:」並寫 _redframe_out/test_deploy_129_pack_drill.txt 與 _report.json。
+  只看清單、不起演練:python test_deploy_129_pack_drill.py --redframe-static
 """
 import json
 import os
@@ -58,6 +65,72 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 PACKSRC = os.path.join(ROOT, 'deploy_129')
 sys.path.insert(0, PACKSRC)
 import _deploy_129 as dep  # noqa: E402  借用 fingerprint/port/stop_service 等助手
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件;F 組改造)
+
+# ── 紅向框架(F 組):本檔全部紅向的清單(名稱, 被測斷言 id)。跑到的走 RF.judge,沒跑到的照實記「未跑」 ──
+RF_FILE = 'test_deploy_129_pack_drill.py'
+RF_CATALOG = [
+    ('紅向D 移走包內程式樹', 'D-pkg-exit0'),
+    ('演練3 紅向 舊庫拿新指標比', 'swap-fp'),
+    ('演練3 紅向 副本竄改一個位元組', 'swap-sha'),
+    ('紅向A 刪排程後按更新鍵', '劇本A 更新鍵 triggered'),
+    ('紅向B 無新版／有新版對比', '劇本A/B reason'),
+    ('紅向C-1 指紋偵測器有牙', '劇本C 指紋不變'),
+    ('紅向C-2 乾淨新版 success／帶炸彈 failed', '劇本B/C result'),
+]
+RF_STRUCTURAL = {
+    '演練3 紅向 副本竄改一個位元組': '恆等式:破壞(翻一個位元組)下在拋棄式副本,斷言只比 sha256(副本) != 清單值 —— 測的是 hashlib,'
+                                 '不是產品「雜湊不符就擋住、不往下換」那一步(那一步本紅向根本沒呼叫);依構造恆真',
+}
+_RF_VOID = ('作廢段(2026-10-12 起 129 更新不走 git;劇本 A~D 的按更新鍵/git 快轉半段預設不跑,'
+            'ATLAS_PACK_DRILL_LEGACY_GIT=1 才以舊式 check 跑,未接框架)')
+RF_VOID_NOTES = {n: _RF_VOID for n in ('紅向A 刪排程後按更新鍵', '紅向B 無新版／有新版對比', '紅向C-1 指紋偵測器有牙',
+                                       '紅向C-2 乾淨新版 success／帶炸彈 failed')}
+VERDICTS = []
+
+
+def rf_verdict(name, target, base_rows, red_rows, mech=None):
+    v = RF.judge(name, target, RF.observations(base_rows), red_rows, mech)
+    VERDICTS.append(v)
+    check('%s:%s' % (name, v.line()), v.counted)
+    return v
+
+
+def rf_write_out(fname, verdicts, catalog, unrun_why, notes=None, group='F'):
+    """逐紅向結果寫進 _redframe_out/<檔名>.txt 與 _redframe_out/_report.json;catalog 裡沒有判決的記「未跑」。
+    (test_129_scenario_bf / test_oneclick_install 也用這一份,同一個做法只留一份)"""
+    out_dir = os.path.join(ROOT, '_redframe_out')
+    os.makedirs(out_dir, exist_ok=True)
+    got = {}
+    for v in verdicts:
+        got.setdefault(v.name, v)
+    reds = []
+    for name, target in catalog:
+        v = got.pop(name, None)
+        if v is not None:
+            reds.append({'name': name, 'target': str(target), 'state': v.state, 'why': v.why})
+        else:
+            reds.append({'name': name, 'target': str(target), 'state': '未跑', 'why': (notes or {}).get(name) or unrun_why})
+    for v in got.values():
+        reds.append({'name': v.name, 'target': str(v.target), 'state': v.state, 'why': v.why})
+    n = {k: sum(1 for r in reds if r['state'] == k) for k in ('有效', '無效', '沒紅', '未跑')}
+    head = '%s 紅向 %d 個:有效 %d / 無效 %d / 沒紅 %d / 未跑 %d' % (fname, len(reds), n['有效'], n['無效'], n['沒紅'], n['未跑'])
+    with open(os.path.join(out_dir, fname.replace('.py', '') + '.txt'), 'w', encoding='utf-8') as f:
+        f.write(head + '\n')
+        for r in reds:
+            f.write('[%s] %s(被測 %s):%s\n' % (r['state'], r['name'], r['target'], r['why']))
+    rp = os.path.join(out_dir, '_report.json')
+    try:
+        rep = json.load(open(rp, encoding='utf-8'))
+    except Exception:
+        rep = {'group': group, 'files': []}
+    rep['group'] = group
+    rep['files'] = [x for x in rep.get('files', []) if x.get('file') != fname] + [{'file': fname, 'reds': reds}]
+    with open(rp, 'w', encoding='utf-8') as f:
+        json.dump(rep, f, ensure_ascii=False, indent=1)
+    print(head)
+    return reds
 
 OLD_TREE_REPO = os.environ.get('ATLAS_OLD_TREE_REPO') or r'C:\smartpn-atlas-core'
 OLD_COMMIT = '16ccdff'
@@ -1055,6 +1128,9 @@ def _assert_5000_clean(p):
     return p
 
 
+_RF_D = {'mech': None, 'rows': []}
+
+
 def _bundle_removed_fails():
     """★紅向：把包內程式樹(tree/)移走 → 斷網下安裝**必須失敗**（證明碼真的來自包內程式樹）。
 
@@ -1063,6 +1139,8 @@ def _bundle_removed_fails():
     bpath = os.path.join(PACKDIR, 'tree')
     tmp = bpath + '.away'
     if not os.path.isdir(bpath):
+        # 紅向框架機制層:包裡根本沒有 tree/ → 破壞(移走)下不成功
+        _RF_D['mech'] = '破壞沒下成功:包裡沒有 tree/(%s)' % bpath
         return False
     build_sim_repo()
     start_old_watchdog()
@@ -1081,6 +1159,7 @@ def _bundle_removed_fails():
         p = double_click(ATLAS_SIM_CRED='no_cred', ATLAS_REMOTE_URL=BADREMOTE)
         # bundle 不在 + 斷網 → bridge 走原 origin 路徑 fetch BADREMOTE → 失敗還原 → 非 0
         failed = p.returncode not in (0, 3)
+        _RF_D['rows'] = [('D-pkg-exit0', p.returncode == 0, p.returncode)]   # 紅向框架:同一條「包層級安裝 exit 0」的觀測值
         # ★本函式原本**不印自己那次安裝的輸出**，判紅時報告只寫「見上一行」，
         #   而上一行其實是**前一次**安裝的輸出 → 看報告的人根本看不到證據。補印。
         out = (p.stdout or '') + (p.stderr or '')
@@ -1156,16 +1235,24 @@ def swap_phase(double_click_fn, rel_sha):
     shutil.copy2(pre_bk, os.path.join(shr, 'pre_swap.db'))
     check('演練3 步1 備份鏡像 129 現有庫:整體性 ok、共享夾讀回雜湊相同', ic == 'ok' and dep_sha(pre_bk) == dep_sha(os.path.join(shr, 'pre_swap.db')), 'integrity=%s' % ic)
     pre_fp = dep.fingerprint(SIM_DB)
+    pre_old_sha = dep_sha(SIM_DB)
     rc_old, out_old = fp_cli(SIM_DB)
     check('演練3 ★紅向:現有庫(舊 129 庫)拿新指標比 → 七項不同、exit 1(指標真的分得出庫的身分)', rc_old == 1 and 'model_key_blank' in out_old, out_old[-200:])
     # 3-2 複製到本機 + 驗雜湊;紅向:竄改一個位元組 → 雜湊不符
     loc = os.path.join(SIM, 'local_in'); rmtree_hard(loc); os.makedirs(loc, exist_ok=True)
     cpy = os.path.join(loc, ind['snapshot']); shutil.copy2(snap, cpy)
     check('演練3 步2~3 複製到本機後驗雜湊:來源與副本相同才往下', dep_sha(cpy) == dep_sha(snap) == ind['sha256'])
+    # 紅向框架:被測 =「七項內容指標比對過(exit 0)」;正向那一輪 = 待搬庫副本,紅向那一輪 = 現有(舊 129)庫
+    rc_new, out_new = fp_cli(cpy)
+    rf_verdict('演練3 紅向 舊庫拿新指標比', 'swap-fp', [('swap-fp', rc_new == 0, rc_new)], [('swap-fp', rc_old == 0, rc_old)],
+               None if pre_old_sha != ind['sha256'] else '破壞沒下成功:現有庫與待搬庫快照雜湊相同(不是另一個庫)')
     bad = os.path.join(loc, 'tampered.db'); shutil.copy2(snap, bad)
     with open(bad, 'r+b') as f_:
         f_.seek(5000); b0 = f_.read(1); f_.seek(5000); f_.write(bytes([(b0[0] ^ 0xFF)]))
     check('演練3 ★紅向:副本被改一個位元組 → 雜湊不符(必須擋住,不往下換)', dep_sha(bad) != ind['sha256'])
+    # 紅向框架:只比 sha256、沒呼叫產品的「擋住」那一步 → 依構造判無效(機制層記原因)
+    _rs = [('swap-sha', dep_sha(cpy) == ind['sha256'], 'sha')]
+    rf_verdict('演練3 紅向 副本竄改一個位元組', 'swap-sha', _rs, _rs, RF_STRUCTURAL['演練3 紅向 副本竄改一個位元組'])
     # 3-3 換上去
     dep.stop_service(SIM_PORT, timeout=30)
     kill_sim_pythons()
@@ -1214,7 +1301,7 @@ def swap_phase(double_click_fn, rel_sha):
     check('演練3 回滾:還原步驟 1 的備份 → 與換之前零損失指紋相同(回得去)', dep.same_fp(pre_fp, dep.fingerprint(SIM_DB)), dep.fp_str(dep.fingerprint(SIM_DB)))
 
 
-def main():
+def _main_body():
     if os.environ.get('ATLAS_DRILL') != '1':
         emit('[X] 請先 set ATLAS_DRILL=1（本演練會起服務、動隔離區的庫、註冊 drill 排程）')
         return 2
@@ -1644,6 +1731,9 @@ def main():
               dep.fp_str(dep.fingerprint(SIM_DB)))
         check('★紅向D：把包內程式樹(tree/)從包裡移走 → 安裝必須紅（證明碼真的靠包內程式樹，非現場既有）',
               _bundle_removed_fails(), '移走程式樹後安裝結果見上一行')
+        # 紅向框架:p4(同一套斷網＋無憑證、tree/ 在)= 正向那一輪;被測 =「包層級安裝 exit 0」
+        rf_verdict('紅向D 移走包內程式樹', 'D-pkg-exit0', [('D-pkg-exit0', p4.returncode == 0, p4.returncode)],
+                   _RF_D['rows'], _RF_D['mech'])
 
         # ── 演練 2：單型性（同一台再雙擊一次）────────────────────────────────
         vias = ({'A 已最新': viaA, 'B 有新版': viaB, 'C 失敗退回': viaC, 'D 憑證缺席': viaD} if LEGACY_GIT_CHAIN else {})   # 作廢時沒有途徑可報
@@ -1718,6 +1808,42 @@ def main():
     emit('逐步排程快照共 %d 份,落檔:%s' % (_SNAP['n'], SNAP_DIR))
     emit('=' * 78)
     return 5 if _SNAP['stopped'] is not None else (1 if reds else 0)
+
+
+def _rf_static_notes():
+    """--redframe-static 用:不起服務、不建排程、不寫使用者層環境變數、不碰鏡像區;只讀本機事實寫進「未跑」原因。"""
+    common = ('沒有沙箱:pin_drill_env() 會把 %s 寫進使用者層環境變數(HKCU\\Environment),且會建真的 Windows 工作排程'
+              '(itprobe /it 探針、%s、%s);前提 fixture %s(%s)、舊樹 %s、ATLAS_DRILL_PACK_SRC=%s'
+              % ('/'.join(sorted(PINNED_ENV)), DRILL_BACKUP_TASK, DRILL_NIGHTLY_TASK, FIXTURE,
+                 '在' if os.path.exists(FIXTURE) else '不在', OLD_TREE_REPO, DRILL_PACK_SRC or '(未設)'))
+    notes = {name: common for name, _ in RF_CATALOG}
+    for n in ('演練3 紅向 舊庫拿新指標比',):
+        notes[n] = common + (';另需 ATLAS_DRILL_SWAP_DIR 才會跑演練 3(%s)' % (DRILL_SWAP_DIR or '未設'))
+    notes.update(RF_VOID_NOTES)
+    return notes
+
+
+def main():
+    if '--redframe-static' in sys.argv:
+        # 只判「依構造就無效」的(不必跑);其餘照實記未跑。不起服務、不建排程、不寫使用者層變數。
+        for name, target in RF_CATALOG:
+            if name in RF_STRUCTURAL:
+                VERDICTS.append(RF.judge(name, target, {}, [], RF_STRUCTURAL[name]))
+        for v in VERDICTS:
+            emit(v.line())
+        emit('紅向框架:' + RF.summary(VERDICTS))
+        rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '未跑', _rf_static_notes())
+        return 0
+    rc = 2
+    try:
+        rc = _main_body()
+    finally:
+        emit('紅向框架:' + RF.summary(VERDICTS))
+        rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '本輪沒跑到(前提不成立提早結束、排程差異當場停或中途中斷)',
+                     RF_VOID_NOTES if not LEGACY_GIT_CHAIN else None)
+    if VERDICTS and not all(v.counted for v in VERDICTS):
+        rc = rc or 1
+    return rc
 
 
 if __name__ == '__main__':

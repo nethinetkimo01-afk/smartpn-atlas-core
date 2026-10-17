@@ -15,6 +15,9 @@ r"""129 模擬環境劇本 **b–f** —— 補既有 pack drill 沒驗到的五
   不另寫一套鏡像現場。
 ★跑法：`set ATLAS_DRILL=1 & set ATLAS_FIXTURE_DB=... & python test_129_scenario_bf.py`
 ★**不可與 pack drill 同時跑**（共用同一個鏡像現場與 port）。
+★紅向框架(工單 20261017 第十六項第 1 件;F 組改造):本檔唯一的紅向 f-6 依構造恆真(破壞下在拋棄式探針),
+  走 RF.judge 判無效;結束印「紅向框架:」並寫 _redframe_out/test_129_scenario_bf.txt 與 _report.json。
+  只看清單、不起演練:python test_129_scenario_bf.py --redframe-static
 """
 import atexit
 import os
@@ -44,6 +47,15 @@ sys.path.insert(0, os.path.join(ROOT, 'flask_backend', 'tests'))
 import _atlas_dlg_helper as dlg                 # noqa: E402
 
 R = []
+# ── 紅向框架(工單 20261017 第十六項第 1 件;F 組改造):RF 與寫檔沿用 pack drill 那一份(同一個做法只留一份) ──
+RF = drill.RF
+RF_FILE = 'test_129_scenario_bf.py'
+RF_CATALOG = [('f-6 指紋偵測器有牙', ('f-3', 'f-4'))]
+RF_STRUCTURAL = {
+    'f-6 指紋偵測器有牙': '恆等式:破壞下在拋棄式探針(把實得 Σ 加 1.0 的 dict),斷言只比 probe != fp_after —— 依構造恆真;'
+                         '沒有破壞 fp() 也沒有破壞重裝流程,f-3/f-4 的偵測根本沒被重跑',
+}
+VERDICTS = []
 SHOT_N = [200]          # 本檔截圖從 2xx 起
 BASE = 'http://127.0.0.1:%d' % drill.SIM_PORT
 USERS = (('bf_mgr', '王經理', 'manager'),
@@ -156,7 +168,7 @@ def login_ui(pg, user):
     pg.click('button[type=submit]'); pg.wait_for_timeout(1400)
 
 
-def main():
+def _main_body():
     try:
         from playwright.sync_api import sync_playwright
     except Exception as e:
@@ -493,6 +505,11 @@ def main():
             ck('f-6 ★紅向：指紋偵測器有牙（Σ 動 1.0 → 立刻不等）',
                probe != fp_after and probe['sum_std'] != fp_after['sum_std'],
                '拋棄式探針 Σ=%s vs 實得 Σ=%s' % (probe['sum_std'], fp_after['sum_std']))
+            # 紅向框架:依構造恆真 → 判無效(機制層記原因)
+            _f6 = [('f-4', fp_before['sum_std'] == fp_after['sum_std'], fp_after['sum_std'])]
+            _v6 = RF.judge('f-6 指紋偵測器有牙', ('f-3', 'f-4'), RF.observations(_f6), _f6, RF_STRUCTURAL['f-6 指紋偵測器有牙'])
+            VERDICTS.append(_v6)
+            ck('f-6 紅向框架:%s' % _v6.line(), _v6.counted)
             shot(pg, 'f_重裝後_資料守恆')
 
             ck('J-1 全程無 JS 例外', not errs, '／'.join(errs[:3]) or '0 個')
@@ -559,6 +576,28 @@ def main():
             print('  [紅] %s' % nm)
     print('=' * 96)
     return 0 if g == n else 1
+
+
+def main():
+    if '--redframe-static' in sys.argv:
+        # 只判「依構造就無效」的(不必跑);不起服務、不建排程、不寫使用者層變數、不開瀏覽器
+        for name, target in RF_CATALOG:
+            if name in RF_STRUCTURAL:
+                VERDICTS.append(RF.judge(name, target, {}, [], RF_STRUCTURAL[name]))
+        for v in VERDICTS:
+            print(v.line())
+        print('紅向框架:' + RF.summary(VERDICTS))
+        drill.rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '未跑')
+        return 0
+    rc = 2
+    try:
+        rc = _main_body()
+    finally:
+        print('紅向框架:' + RF.summary(VERDICTS))
+        drill.rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '本輪沒跑到(前提不成立提早結束或中途中斷)')
+    if VERDICTS and not all(v.counted for v in VERDICTS):
+        rc = rc or 1
+    return rc
 
 
 if __name__ == '__main__':

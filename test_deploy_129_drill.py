@@ -25,6 +25,13 @@
 跑法：
     set ATLAS_DRILL=1
     python test_deploy_129_drill.py
+
+紅向框架(工單 20261017 第十六項第 1 件;F 組改造):12 個紅向一律走 tools/redframe.py ——
+  機制層 RF.replace_once(錨點恰好一處)／破壞是否真的下成功(排程真的刪掉、工作樹真的髒、flask 真的不在);
+  行為層 RF.judge(被測斷言在正向那一輪必須綠、紅向那一輪觀測值必須變且翻紅)。
+  原本「前提不成立 → 本場不跑」的(演練 4、5、6b)改成照跑、由框架逐條判。
+  結束印「紅向框架:」並寫 _redframe_out/test_deploy_129_drill.txt 與 _report.json。
+  只看清單、不起演練:python test_deploy_129_drill.py --redframe-static(依構造就無效的照判,其餘記未跑與原因)
 """
 
 import json
@@ -50,6 +57,75 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 PACKSRC = os.path.join(ROOT, 'deploy_129')
 sys.path.insert(0, PACKSRC)
 import _deploy_129 as dep  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件;F 組改造)
+
+# ── 紅向框架(F 組):本檔全部紅向的清單(名稱, 被測斷言 id)。跑到的走 RF.judge,沒跑到的照實記「未跑」 ──
+RF_FILE = 'test_deploy_129_drill.py'
+RF_CATALOG = [
+    ('紅向4a 排程沒註冊', '4-trigger'),
+    ('演練5-RED last_good 可解析', '5-degrade'),
+    ('紅向6 舊合約字樣', '6-oldcontract'),
+    ('紅向6b 治理閘核可別顆', '6-82'),
+    ('紅向6c 端點退回舊行為', '6-83'),
+    ('RED-1 沒裝依賴', 'verify_import'),
+    ('RED-2 start.bat 指名絕對路徑', 'detect'),
+    ('RED-3 start.bat 沒有 serve.py', 'detect'),
+    ('RED-4 工作樹有未提交改動', 'deploy-ok'),
+    ('RED-5 清垃圾檔', 'clean_junk'),
+    ('RED-6 wheels 缺席', 'deploy-ok'),
+    ('RED-7 migrate.py 放真炸彈', 'boom-scan'),
+]
+# 依構造就無效的(不必跑也判得出;跑的時候同樣走這條)
+RF_STRUCTURAL = {
+    '紅向6 舊合約字樣': '沒有下任何破壞:它只是一條負向斷言(舊字樣不得出現),被測觀測值必然與正向相同 —— 觀測值不變',
+    'RED-5 清垃圾檔': '沒有拿掉任何保護、也沒有破壞 clean_junk;是一般功能斷言(0 byte 刪、有內容不刪),被測觀測值必然與正向相同 —— 觀測值不變',
+    'RED-7 migrate.py 放真炸彈': '恆等式(測複本):破壞下在資料(migrate.py 加炸彈),但「掃描」是本紅向自己再寫一次的 git grep,'
+                                 '不是 build_base() 裡那條;build_base 的掃描被改壞時本紅向照樣綠 —— 沒有咬到被保護的程式',
+}
+VERDICTS = []
+
+
+def rf_verdict(name, target, base_rows, red_rows, mech=None):
+    v = RF.judge(name, target, RF.observations(base_rows), red_rows, mech)
+    VERDICTS.append(v)
+    check('%s:%s' % (name, v.line()), v.counted)
+    return v
+
+
+def rf_write_out(fname, verdicts, catalog, unrun_why, notes=None, group='F'):
+    """逐紅向結果寫進 _redframe_out/<檔名>.txt 與 _redframe_out/_report.json;catalog 裡沒有判決的記「未跑」。"""
+    out_dir = os.path.join(ROOT, '_redframe_out')
+    os.makedirs(out_dir, exist_ok=True)
+    got = {}
+    for v in verdicts:
+        got.setdefault(v.name, v)
+    reds = []
+    for name, target in catalog:
+        v = got.pop(name, None)
+        if v is not None:
+            reds.append({'name': name, 'target': str(target), 'state': v.state, 'why': v.why})
+        else:
+            reds.append({'name': name, 'target': str(target), 'state': '未跑', 'why': (notes or {}).get(name) or unrun_why})
+    for v in got.values():
+        reds.append({'name': v.name, 'target': str(v.target), 'state': v.state, 'why': v.why})
+    n = {k: sum(1 for r in reds if r['state'] == k) for k in ('有效', '無效', '沒紅', '未跑')}
+    head = '%s 紅向 %d 個:有效 %d / 無效 %d / 沒紅 %d / 未跑 %d' % (fname, len(reds), n['有效'], n['無效'], n['沒紅'], n['未跑'])
+    with open(os.path.join(out_dir, fname.replace('.py', '') + '.txt'), 'w', encoding='utf-8') as f:
+        f.write(head + '\n')
+        for r in reds:
+            f.write('[%s] %s(被測 %s):%s\n' % (r['state'], r['name'], r['target'], r['why']))
+    rp = os.path.join(out_dir, '_report.json')
+    try:
+        rep = json.load(open(rp, encoding='utf-8'))
+    except Exception:
+        rep = {'group': group, 'files': []}
+    rep['group'] = group
+    rep['files'] = [x for x in rep.get('files', []) if x.get('file') != fname] + [{'file': fname, 'reds': reds}]
+    with open(rp, 'w', encoding='utf-8') as f:
+        json.dump(rep, f, ensure_ascii=False, indent=1)
+    print(head)
+    return reds
 
 OLD_TREE_REPO = os.environ.get('ATLAS_OLD_TREE_REPO') or r'C:\smartpn-atlas-core'
 OLD_COMMIT = '16ccdff'
@@ -644,8 +720,8 @@ def drill_update_button(rel_sha):
     if not check('演練4 前提：機器已在包交付的狀態（部署成功 + 健康頁 200）',
                  deployed(p0) and http_health()[0] == 200,
                  'deploy exit=%s　health=%s' % (p0.returncode, http_health()[0])):
-        emit('  ※ 演練4 前提不成立 → 本場不跑（不製造衍生紅）')
-        return
+        # 紅向框架改造:原本前提不成立就整場不跑;改成照跑,由框架逐條判(前提紅 → 被測斷言正向也會紅 → 判無效)
+        emit('  ※ 演練4 前提不成立 → 照跑,紅向交框架判')
 
     seed = run([SIM_PY_EXE, '-c',
                 'import sys;sys.path.insert(0,r"%s");import database as db;'
@@ -682,8 +758,13 @@ def drill_update_button(rel_sha):
 
     # ── 4a：排程沒註冊 → 必須明講叫不動（★這就是新合約的紅向）──
     drill_task_delete(DRILL_NIGHTLY_TASK)
+    # 紅向框架機制層:破壞(刪排程)必須真的下成功 —— 排程還查得到 = 破壞沒下成功
+    _q4 = subprocess.run(['schtasks', '/query', '/tn', DRILL_NIGHTLY_TASK], capture_output=True,
+                         encoding='utf-8', errors='replace')
+    mech_4a = None if _q4.returncode != 0 else '破壞沒下成功:刪排程後 %s 仍查得到' % DRILL_NIGHTLY_TASK
     pre = dep.fingerprint(SIM_DB)
     st, body = post('/api/system/update', {})
+    red_4a = [('4-trigger', st == 200 and body.get('triggered') is True, (st, body.get('triggered'), body.get('blocked_by')))]
     check('演練4a 排程未註冊 → 更新鍵回 503 `blocked_by=trigger`（明講叫不動，不是靜默成功）',
           st == 503 and body.get('blocked_by') == 'trigger',
           'status=%s　blocked_by=%s　error=%s' % (st, body.get('blocked_by'),
@@ -705,6 +786,9 @@ def drill_update_button(rel_sha):
     check('演練4b 排程已註冊 → 更新鍵回 200 `triggered`（單一通道：不在服務內跑 git）',
           st == 200 and body.get('triggered') is True,
           'status=%s　task=%s' % (st, body.get('task')))
+    # 紅向框架:4b(排程在)= 正向那一輪;4a(排程刪掉)= 紅向那一輪;被測 = 同一條「更新鍵回 200 triggered」
+    base_4b = [('4-trigger', st == 200 and body.get('triggered') is True, (st, body.get('triggered'), body.get('blocked_by')))]
+    rf_verdict('紅向4a 排程沒註冊', '4-trigger', base_4b, red_4a, mech_4a)
     dispatched = _sched_can_dispatch_it()
     entry, via = None, ''
     if dispatched:
@@ -846,8 +930,8 @@ def drill_last_good():
     p0 = deploy()
     if not check('演練5 前提：機器已在 deploy_129 交付的狀態（部署成功 → 才有 RELEASE_GATE.json）',
                  deployed(p0), 'deploy exit=%s' % p0.returncode):
-        emit('  ※ 前提不成立 → 本場不跑（不製造衍生紅）')
-        return
+        # 紅向框架改造:原本前提不成立就整場不跑;改成照跑,由框架逐條判
+        emit('  ※ 前提不成立 → 照跑,紅向交框架判')
 
     # ★前提斷言（R6）：測「X 情況下 Y」之前，先斷言 X 真的發生了。
     #   若 deadbee 其實解得出來（例如它剛好是某顆 commit 的前綴），這場就測了個空。
@@ -884,6 +968,11 @@ def drill_last_good():
           'prev_anchor_degraded' in out and anchor[:7] in out,
           '進場前 HEAD=%s' % anchor[:7])
 
+    def _degrade_row(o):
+        got = ['降級改用 prev 錨點' in o, 'prev_anchor_degraded' in o, anchor[:7] in o]
+        return [('5-degrade', all(got), got)]
+    base_5 = _degrade_row(out)
+
     # ── 目標行為 3：記警告繼續 ──
     warn_lines = [ln for ln in out.splitlines() if ln.strip().startswith('[!]')]
     check('演練5 記警告繼續：警告真的在場（[!] 行），且警告之後鏈**繼續**走完（非中止）',
@@ -914,6 +1003,9 @@ def drill_last_good():
           deployed(p2) and '降級改用 prev 錨點' not in out2
           and 'last_good_commit 可解析' in out2,
           'exit=%s；0-5 走的是「可解析」分支' % p2.returncode)
+    # 紅向框架:被測 =「降級用 prev 錨點」那條;紅向那一輪(last_good 可解析)它必須翻紅
+    rf_verdict('演練5-RED last_good 可解析', '5-degrade', base_5, _degrade_row(out2),
+               None if _resolvable(head_now) else '破壞沒下成功:改填的 %s 解不出 commit' % head_now)
 
 
 VERIFY_USER = 'deploy129_verify'
@@ -984,6 +1076,18 @@ def drill_verify_button(rel_sha):
     check('★紅向6（合約回歸防線）：輸出裡不得再出現舊合約字樣「已是最新／200」那條斷言',
           '更新鍵路徑：真 HTTP /api/system/update → 已是最新（200）' not in out,
           '舊合約若復活，這條會紅')
+    # 紅向框架:這條沒有下任何破壞 → 依構造判無效(機制層記原因)
+    _r6 = [('6-oldcontract', '更新鍵路徑：真 HTTP /api/system/update → 已是最新（200）' not in out, None)]
+    rf_verdict('紅向6 舊合約字樣', '6-oldcontract', _r6, _r6, RF_STRUCTURAL['紅向6 舊合約字樣'])
+
+    def _r82(o):
+        ln = [l.strip()[:110] for l in o.splitlines() if '8-2 發佈閘' in l][:1]
+        return [('6-82', 'reason=already_current' in o, ln)]
+
+    def _r83(o):
+        ln = [l.strip()[:110] for l in o.splitlines() if '8-3 真按更新鍵' in l][:1]
+        return [('6-83', '[OK] 8-3 真按更新鍵' in o, ln)]
+    base_82, base_83 = _r82(out), _r83(out)
     check('演練6 憑證自檢有跑（缺鑰匙那條路存在且判得出 ok）',
           '0-6 憑證自檢' in out,
           [l.strip()[:100] for l in out.splitlines() if '0-6 憑證自檢' in l][:1])
@@ -999,44 +1103,49 @@ def drill_verify_button(rel_sha):
     c = run(['git', 'clone', SIM_ORIGIN, wt, '-b', 'main'], timeout=900)
     if c.returncode != 0:
         check('演練6b 前提：取得模擬治理分支 main', False, (c.stderr or c.stdout or '')[-120:])
-        return
-    import json as _j6
-    gf = os.path.join(wt, '00_HANDOFF', 'RELEASE_GATE.json')
-    with open(gf, encoding='utf-8') as f:
-        g = _j6.load(f)
-    orig_approved = g.get('approved_commit')
-    g['approved_commit'] = bogus
-    with open(gf, 'w', encoding='utf-8') as f:
-        _j6.dump(g, f, ensure_ascii=False, indent=2)
-    run(['git', '-C', wt, 'config', 'user.email', 'drill@local'])
-    run(['git', '-C', wt, 'config', 'user.name', 'drill'])
-    run(['git', '-C', wt, 'add', '00_HANDOFF/RELEASE_GATE.json'])
-    run(['git', '-C', wt, 'commit', '-m', 'drill: gov approve %s' % bogus, '--no-verify'])
-    pu = run(['git', '-C', wt, 'push', '--force', 'origin', 'main'], timeout=600)
-    check('演練6b 前提：模擬治理分支已改成核可別顆（%s）' % bogus, pu.returncode == 0,
-          (pu.stderr or pu.stdout or '')[-100:])
-    try:
-        p2 = deploy()
-        out2 = (p2.stdout or '') + (p2.stderr or '')
-        check('演練6b 部署本身仍然成功（閘未對齊**不是**部署失敗）', deployed(p2), 'exit %s' % p2.returncode)
-        check('演練6b 8-2 判 not_approved（發佈閘語意守得住，fail-closed）',
-              'reason=not_approved' in out2,
-              [l.strip()[:110] for l in out2.splitlines() if '8-2 發佈閘' in l][:1])
-        check('演練6b 服務照跑（現場不中斷）', http_health()[0] == 200, http_health()[1][:80])
-        check('★紅向6b：同一條 8-2 在閘對齊時判 already_current、核可別顆才判 not_approved '
-              '→ 證這條斷言不是恆綠',
-              ('reason=already_current' in out) and ('reason=not_approved' in out2))
-    finally:
-        # 用完就還原治理分支，不留給後面的演練（潔淨室）
+        # 紅向框架改造:原本這裡 return(6c 也不跑);改成記 6b 無效、照跑 6c
+        rf_verdict('紅向6b 治理閘核可別顆', '6-82', base_82, [], '破壞沒下成功:模擬治理分支 main 取不到(clone 失敗)')
+    else:
+        import json as _j6
+        gf = os.path.join(wt, '00_HANDOFF', 'RELEASE_GATE.json')
         with open(gf, encoding='utf-8') as f:
             g = _j6.load(f)
-        g['approved_commit'] = orig_approved
+        orig_approved = g.get('approved_commit')
+        g['approved_commit'] = bogus
         with open(gf, 'w', encoding='utf-8') as f:
             _j6.dump(g, f, ensure_ascii=False, indent=2)
+        run(['git', '-C', wt, 'config', 'user.email', 'drill@local'])
+        run(['git', '-C', wt, 'config', 'user.name', 'drill'])
         run(['git', '-C', wt, 'add', '00_HANDOFF/RELEASE_GATE.json'])
-        run(['git', '-C', wt, 'commit', '-m', 'drill: restore gov approve', '--no-verify'])
-        run(['git', '-C', wt, 'push', '--force', 'origin', 'main'], timeout=600)
-        rmtree_hard(wt)
+        run(['git', '-C', wt, 'commit', '-m', 'drill: gov approve %s' % bogus, '--no-verify'])
+        pu = run(['git', '-C', wt, 'push', '--force', 'origin', 'main'], timeout=600)
+        check('演練6b 前提：模擬治理分支已改成核可別顆（%s）' % bogus, pu.returncode == 0,
+              (pu.stderr or pu.stdout or '')[-100:])
+        try:
+            p2 = deploy()
+            out2 = (p2.stdout or '') + (p2.stderr or '')
+            check('演練6b 部署本身仍然成功（閘未對齊**不是**部署失敗）', deployed(p2), 'exit %s' % p2.returncode)
+            check('演練6b 8-2 判 not_approved（發佈閘語意守得住，fail-closed）',
+                  'reason=not_approved' in out2,
+                  [l.strip()[:110] for l in out2.splitlines() if '8-2 發佈閘' in l][:1])
+            check('演練6b 服務照跑（現場不中斷）', http_health()[0] == 200, http_health()[1][:80])
+            check('★紅向6b：同一條 8-2 在閘對齊時判 already_current、核可別顆才判 not_approved '
+                  '→ 證這條斷言不是恆綠',
+                  ('reason=already_current' in out) and ('reason=not_approved' in out2))
+            # 紅向框架:被測 =「8-2 判 already_current」;閘核可別顆那一輪它必須翻紅
+            rf_verdict('紅向6b 治理閘核可別顆', '6-82', base_82, _r82(out2),
+                       None if pu.returncode == 0 else '破壞沒下成功:模擬治理分支 push 失敗(rc=%s)' % pu.returncode)
+        finally:
+            # 用完就還原治理分支，不留給後面的演練（潔淨室）
+            with open(gf, encoding='utf-8') as f:
+                g = _j6.load(f)
+            g['approved_commit'] = orig_approved
+            with open(gf, 'w', encoding='utf-8') as f:
+                _j6.dump(g, f, ensure_ascii=False, indent=2)
+            run(['git', '-C', wt, 'add', '00_HANDOFF/RELEASE_GATE.json'])
+            run(['git', '-C', wt, 'commit', '-m', 'drill: restore gov approve', '--no-verify'])
+            run(['git', '-C', wt, 'push', '--force', 'origin', 'main'], timeout=600)
+            rmtree_hard(wt)
 
     # ── 6c：★**新合約抓不抓得到真錯**（中樞裁定 2026-07-24#1 明列的紅向實證）──
     #   把端點**改回單一通道之前的行為**（回 200 但**不觸發排程**，長得像「已是最新」），
@@ -1048,19 +1157,24 @@ def drill_verify_button(rel_sha):
     def _revert_endpoint(w):
         f = os.path.join(w, 'flask_backend', 'app.py')
         src = open(f, encoding='utf-8', errors='replace').read()
-        marker = "@app.route('/api/system/update', methods=['POST'])\ndef system_update():"
-        assert marker in src, '找不到更新端點（結構變了 → 本紅向失效，據實紅）'
-        fake = (marker + "\n    # drill 6c：模擬「單一通道之前」的行為——回 200 但**不觸發排程**\n"
+        marker = RF6C_MARKER
+        fake = (marker +"\n    # drill 6c：模擬「單一通道之前」的行為——回 200 但**不觸發排程**\n"
                 "    err = _require_manager()\n    if err: return err\n"
                 "    return jsonify({'ok': True, 'reason': 'already_current',\n"
                 "                    'message': '（drill 6c）舊合約行為：沒有觸發任何排程'}), 200\n")
-        open(f, 'w', encoding='utf-8').write(src.replace(marker, fake, 1))
+        # 紅向框架機制層:錨點恰好一處(原本 assert marker in src + replace(...,1) 擋不住「多處」)
+        open(f, 'w', encoding='utf-8').write(RF.replace_once(src, marker, fake))
 
     old_sha = None
     try:
-        old_sha = _push_release_variant(rel_sha, _revert_endpoint, 'drill 6c: revert update endpoint')
+        try:
+            old_sha = _push_release_variant(rel_sha, _revert_endpoint, 'drill 6c: revert update endpoint')
+        except RF.RedInvalid as ex:
+            rf_verdict('紅向6c 端點退回舊行為', '6-83', base_83, [], str(ex))
+            return
         p3 = deploy()
         out3 = (p3.stdout or '') + (p3.stderr or '')
+        rf_verdict('紅向6c 端點退回舊行為', '6-83', base_83, _r83(out3))
         check('演練6c 前提：包確實部署到了「行為被改回舊版」的那顆', deployed(p3),
               'exit %s　變體=%s' % (p3.returncode, old_sha))
         check('★紅向6c：端點退回舊行為（200 但不觸發）→ **8-3 必須紅**（新合約抓得到真錯）',
@@ -1070,6 +1184,9 @@ def drill_verify_button(rel_sha):
               deployed(p3) and http_health()[0] == 200, 'exit %s' % p3.returncode)
     finally:
         _restore_release(rel_sha)
+
+
+RF6C_MARKER = "@app.route('/api/system/update', methods=['POST'])\ndef system_update():"
 
 
 def redteam():
@@ -1093,23 +1210,33 @@ def redteam():
     p = run([red_py, '-c', 'import flask'], timeout=60)
     check('RED-1 前提：此刻該 python 確實沒有 flask', p.returncode != 0,
           'import flask exit %s' % p.returncode)
-    check('RED-1 抽掉「離線裝依賴」→ import 驗證必須紅', not d.verify_import(),
+    _vi_red = bool(d.verify_import())
+    mech_r1 = None if p.returncode != 0 else '破壞沒下成功:該 python 其實 import 得到 flask'
+    check('RED-1 抽掉「離線裝依賴」→ import 驗證必須紅', not _vi_red,
           '未裝依賴時 verify_import() = False（＝它真的在測東西）')
 
     # 裝上去之後同一條斷言必須轉綠 → 證明它不是「永遠紅」（假紅同樣有害，CLAUDE.md 坑 3）。
     d2 = dep.Deploy(A())
     d2.r['python'] = red_py
-    check('RED-1b 同一支 python 裝上依賴後，同一條斷言轉綠（證明不是調成永遠紅）',
-          d2.deps() and d2.verify_import())
+    _vi_base = bool(d2.deps() and d2.verify_import())
+    check('RED-1b 同一支 python 裝上依賴後，同一條斷言轉綠（證明不是調成永遠紅）', _vi_base)
+    # 紅向框架:RED-1b(裝上依賴)= 正向那一輪;RED-1(沒裝)= 紅向那一輪;被測 = verify_import() 為真
+    rf_verdict('RED-1 沒裝依賴', 'verify_import', [('verify_import', _vi_base, _vi_base)],
+               [('verify_import', _vi_red, _vi_red)], mech_r1)
 
     # RED-2：偵測器有沒有在讀 start.bat？還是只是回 PATH 上那支？
     bat = os.path.join(SIM_REPO, 'flask_backend', 'start.bat')
     with open(bat, 'r', encoding='utf-8', errors='replace') as f:
         orig = f.read()
+    exe, exe2, mech_r2 = None, None, None
     try:
+        try:
+            _bat2 = RF.replace_once(orig, r'python flask_backend\serve.py',
+                                    r'"%s" flask_backend\serve.py' % sys.executable)
+        except RF.RedInvalid as ex:
+            mech_r2, _bat2 = str(ex), orig
         with open(bat, 'w', encoding='utf-8') as f:
-            f.write(orig.replace(r'python flask_backend\serve.py',
-                                 r'"%s" flask_backend\serve.py' % sys.executable))
+            f.write(_bat2)
         exe, detail = dep.detect_interpreter(SIM_REPO)
         check('RED-2 start.bat 改指名絕對路徑 → 偵測必須跟著改（不是回 PATH 那支）',
               exe and os.path.normcase(exe) == os.path.normcase(sys.executable)
@@ -1136,11 +1263,24 @@ def redteam():
           bool(exe3) and bool(want) and os.path.normcase(exe3) == os.path.normcase(want),
           '偵測得 %s／本行程 where python 首位 %s' % (exe3, want))
 
+    # 紅向框架:RED-3b(原 start.bat)= 正向那一輪;被測 =「偵測結果 == 本行程 PATH 首位 python」
+    def _det_row(x):
+        nx = os.path.normcase(x) if x else None
+        return [('detect', bool(x) and bool(want) and nx == os.path.normcase(want), nx)]
+    base_det = _det_row(exe3)
+    # ★RED-2 的破壞值是 sys.executable;若它剛好就是本行程 PATH 首位,偵測結果與正向相同 → 框架會判無效(分不出來)
+    rf_verdict('RED-2 start.bat 指名絕對路徑', 'detect', base_det, _det_row(exe), mech_r2)
+    rf_verdict('RED-3 start.bat 沒有 serve.py', 'detect', base_det, _det_row(exe2))
+
     # RED-4：前置的「工作樹乾淨」守門會不會紅？（回滾靠 reset --hard，髒工作樹＝會吃掉現場檔案）
     victim = os.path.join(SIM_REPO, 'flask_backend', 'app.py')
     with open(victim, 'a', encoding='utf-8') as f:
         f.write('\n# drill: 假裝現場有人改過而沒 commit\n')
+    # 紅向框架機制層:破壞(髒工作樹)必須真的下成功 —— git status 看不到改動 = 沒下成功
+    _st4 = (run(['git', '-C', SIM_REPO, 'status', '--porcelain', '--', 'flask_backend/app.py']).stdout or '').strip()
+    mech_r4 = None if _st4 else '破壞沒下成功:append 之後 git status 看不到 flask_backend/app.py 的改動'
     p = deploy()
+    red_r4 = [('deploy-ok', deployed(p), (p.returncode, '還沒動到程式碼/DB' in (p.stdout or '')))]
     check('RED-4 工作樹有未提交改動 → 部署必須中止且非 0', p.returncode != 0, 'exit %s' % p.returncode)
     check('RED-4 中止時明說「還沒動到程式碼/DB」', '還沒動到程式碼/DB' in (p.stdout or ''))
     run(['git', '-C', SIM_REPO, 'checkout', '--', 'flask_backend/app.py'])
@@ -1159,6 +1299,9 @@ def redteam():
           '仍在，%d bytes' % (os.path.getsize(junk_real) if os.path.isfile(junk_real) else -1))
     if os.path.isfile(junk_real):
         os.remove(junk_real)
+    # 紅向框架:RED-5 沒有下任何破壞 → 依構造判無效(機制層記原因)
+    _r5 = [('clean_junk', not os.path.exists(junk0), not os.path.exists(junk0))]
+    rf_verdict('RED-5 清垃圾檔', 'clean_junk', _r5, _r5, RF_STRUCTURAL['RED-5 清垃圾檔'])
 
     # RED-6：wheels 真的是離線可用嗎？把 --find-links 指到空目錄（＝包裡沒帶對 wheel 的情境）。
     # ★前提必須先成立（實測踩過，2026-07-17 第 5 棒）：這條原本是**假紅**——
@@ -1173,6 +1316,8 @@ def redteam():
     check('RED-6 前提：此刻模擬機的 python 確實沒有 flask（否則 pip 會正當地 no-op → 測了個空）',
           pf.returncode != 0, 'import flask exit %s' % pf.returncode)
     p = deploy('--simulate-fail', 'deps')
+    mech_r6 = None if pf.returncode != 0 else '破壞沒下成功:模擬機 python 已有 flask,pip 會正當 no-op(測了個空)'
+    red_r6 = [('deploy-ok', deployed(p), (p.returncode, '還沒動到程式碼/DB' in (p.stdout or '')))]
     check('RED-6 wheels 缺席（--no-index + 空 find-links）→ 必須紅並中止', p.returncode != 0,
           'exit %s' % p.returncode)
     check('RED-6 且有自動回復安全態', '自動回復安全態' in (p.stdout or ''))
@@ -1183,6 +1328,10 @@ def redteam():
     p2 = deploy()
     check('RED-6b 同一支乾淨 python + wheels 在場 → 轉綠（證明 RED-6 不是永遠紅）',
           deployed(p2), 'exit %s' % p2.returncode)
+    # 紅向框架:RED-6b(乾淨 python + wheels 在場、乾淨工作樹)= 正向那一輪;被測 =「部署成功」
+    base_dep = [('deploy-ok', deployed(p2), (p2.returncode, '還沒動到程式碼/DB' in (p2.stdout or '')))]
+    rf_verdict('RED-4 工作樹有未提交改動', 'deploy-ok', base_dep, red_r4, mech_r4)
+    rf_verdict('RED-6 wheels 缺席', 'deploy-ok', base_dep, red_r6, mech_r6)
 
     # RED-7：潔淨室斷言（build_base 的炸彈掃描）縮小範圍後，**還在測東西嗎**？
     #   ★這條是本批修「永遠紅」的假紅之後**必須**補的紅向實證（R6／CLAUDE.md 坑3）：
@@ -1210,6 +1359,9 @@ def redteam():
           '不是調成永遠綠）', hit.returncode == 0,
           'git grep 在 migrate.py 命中 M999_drill_boom → returncode=%s' % hit.returncode)
     rmtree_hard(boom_probe)
+    # 紅向框架:RED-7 測的是自己複寫的 git grep(不是 build_base 那條)→ 依構造判無效(機制層記原因)
+    _r7 = [('boom-scan', hit.returncode != 0, hit.returncode)]
+    rf_verdict('RED-7 migrate.py 放真炸彈', 'boom-scan', _r7, _r7, RF_STRUCTURAL['RED-7 migrate.py 放真炸彈'])
 
 
 def offline_proof():
@@ -1253,7 +1405,7 @@ def build_pack():
                           timeout=1800, env=env)
 
 
-def main():
+def _main_body():
     if os.environ.get('ATLAS_DRILL') != '1':
         emit('[X] 請先 set ATLAS_DRILL=1（本演練會起服務、動隔離區的庫）')
         return 2
@@ -1327,6 +1479,52 @@ def main():
     emit('結果：%d/%d 綠，%d 紅' % (len(RESULTS) - len(reds), len(RESULTS), len(reds)))
     emit('=' * 72)
     return 1 if reds else 0
+
+
+def _rf_static_notes():
+    """--redframe-static 用:不起服務、不建排程、不碰鏡像區,只讀本 repo 的事實,寫進「未跑」的原因裡。"""
+    has_rel = run(['git', '-C', ROOT, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/release']).returncode == 0
+    src = ''
+    for fn in sorted(os.listdir(PACKSRC)):
+        if fn.endswith('.py'):
+            src += open(os.path.join(PACKSRC, fn), encoding='utf-8', errors='replace').read()
+    app = open(os.path.join(ROOT, 'flask_backend', 'app.py'), encoding='utf-8', errors='replace').read()
+    common = ('沒有沙箱:本演練會建真的 Windows 工作排程(itprobe /it、每晚更新、包第 5 步的備份排程;★sim_env 沒注入 ATLAS_BACKUP_TASK_NAME,'
+              '不靠外部殘留值的話包會用正式名「Atlas 每日備份」)'
+              '且要 fixture %s(%s)與舊樹 %s;%s' % (FIXTURE, '在' if os.path.exists(FIXTURE) else '不在', OLD_TREE_REPO,
+                                                 '本 repo 有 origin/release' if has_rel else
+                                                 '★本 repo 沒有 refs/remotes/origin/release → build_base() 的 force fetch 必斷言失敗,'
+                                                 '就算有沙箱,所有紅向也跑不到(中斷 → 框架會判無效)'))
+    notes = {name: common for name, _ in RF_CATALOG}
+    notes['演練5-RED last_good 可解析'] = common + (';靜態:部署包原始碼裡%s「降級改用 prev 錨點」字樣' % ('有' if '降級改用 prev 錨點' in src else '★已沒有'))
+    notes['紅向6b 治理閘核可別顆'] = common + (';靜態:部署包原始碼裡%s「8-2 發佈閘」字樣(1012 起 8-2 改成換版流程更新鍵狀態,不再印 reason=)' % ('有' if '8-2 發佈閘/fetch' in src else '★已沒有'))
+    notes['紅向6c 端點退回舊行為'] = common + (';靜態:部署包原始碼裡%s「8-3 真按更新鍵」字樣;HEAD 的 app.py 端點錨點出現 %d 次'
+                                          % ('有' if '8-3 真按更新鍵' in src else '★已沒有', app.count(RF6C_MARKER)))
+    notes['紅向4a 排程沒註冊'] = common + ';GitHub 已停用,單一通道觸發 D-48 夜更那條合約已作廢(1012 條 3)'
+    return notes
+
+
+def main():
+    static = '--redframe-static' in sys.argv
+    if static:
+        # 只判「依構造就無效」的(不必跑);其餘照實記未跑。不起服務、不建排程、不寫鏡像區。
+        for name, target in RF_CATALOG:
+            if name in RF_STRUCTURAL:
+                VERDICTS.append(RF.judge(name, target, {}, [], RF_STRUCTURAL[name]))
+        for v in VERDICTS:
+            emit(v.line())
+        emit('紅向框架:' + RF.summary(VERDICTS))
+        rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '未跑', _rf_static_notes())
+        return 0
+    rc = 2
+    try:
+        rc = _main_body()
+    finally:
+        emit('紅向框架:' + RF.summary(VERDICTS))
+        rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '本輪沒跑到(前提不成立提早結束、建包失敗或中途中斷)')
+    if VERDICTS and not all(v.counted for v in VERDICTS):
+        rc = rc or 1
+    return rc
 
 
 if __name__ == '__main__':

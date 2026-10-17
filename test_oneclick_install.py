@@ -10,7 +10,9 @@
 紅向框架(工單 20261017 第十六項第 1 件):三個複本破壞(RP1/RP2/RP3)都走 RF.replace_once;
 RF.judge 比對被測斷言的實得值(第 1 步單元呼叫結果 / 畫面訊息 / 機器狀態)跟沒破壞的同一情境不同、且被測斷言翻紅。
 需 ATLAS_DRILL=1、ATLAS_DRILL_PACK_SRC=<安裝包>、ATLAS_DRILL_REF=<該包 commit>、ATLAS_FIXTURE_DB。
-  python test_oneclick_install.py"""
+  python test_oneclick_install.py
+F 組補:結束印「紅向框架:」並寫 _redframe_out/test_oneclick_install.txt 與 _report.json;
+  只看清單、不起演練(機制層在 tools/oneclick/oneclick_install.py 上預檢):python test_oneclick_install.py --redframe-static"""
 import hashlib
 import json
 import os
@@ -31,6 +33,18 @@ import redframe as RF  # noqa: E402
 RES = []
 OUT_TXT = {}
 VERDICTS = []
+# ── 紅向框架(F 組補):清單 + 三個複本破壞的錨點(單一來源:跑的時候用它、--redframe-static 預檢也用它) ──
+RF_FILE = 'test_oneclick_install.py'
+RF_CATALOG = [
+    ('RP1 紅向:雜湊檢查被拿掉的複本(同一份被弄壞的清單)', 'T2-stop'),
+    ('RP3 紅向:拿掉「還原後查 5000」的複本,偽造服務沒回來', 'T3c'),
+    ('RP2 紅向:不還原卻印「已還原」的複本', 'T4-restore'),
+]
+RP1_PAIRS = [("    if bad:\n        raise Stop(1, '雜湊核對不過", "    if False:\n        raise Stop(1, '雜湊核對不過")]
+RP3_PAIRS = [("            no_service = not lis\n", "            no_service = False\n")]
+RP2_PAIRS = [("restored = confirm_back(dep, pre, root, db, port)", "restored = True   # RP2:假裝已還原"),
+             ("                full_restore(dep, pack, pre, root, db, port)", "                pass")]
+RF_PAIRS = {RF_CATALOG[0][0]: RP1_PAIRS, RF_CATALOG[1][0]: RP3_PAIRS, RF_CATALOG[2][0]: RP2_PAIRS}
 
 
 def rf_rep(path, pairs):
@@ -108,6 +122,36 @@ def same_state(a, b):
 
 
 def main():
+    if '--redframe-static' in sys.argv:
+        # 不起服務、不建排程、不寫使用者層變數。三個複本破壞的對象 = make_folder 從 tools/oneclick/ 原樣複製的
+        # oneclick_install.py(跟哪一顆包無關)→ 機制層在 repo 原始碼上就判得出來;錨點不是恰好一處 → 無效。
+        src_p = os.path.join(ROOT, 'tools', 'oneclick', 'oneclick_install.py')
+        notes = {}
+        for name, target in RF_CATALOG:
+            t = open(src_p, encoding='utf-8').read()
+            try:
+                for a, b in RF_PAIRS[name]:
+                    t = RF.replace_once(t, a, b)
+                notes[name] = ('沒有沙箱:pin_drill_env() 會寫使用者層環境變數(%s),且一鍵安裝第 5 步會建真的 Windows 工作排程(%s);'
+                               '另需 ATLAS_DRILL_PACK_SRC/ATLAS_DRILL_REF/ATLAS_FIXTURE_DB(%s)。機制層預檢:錨點恰好一處(可下)'
+                               % ('/'.join(sorted(D.PINNED_ENV)), D.DRILL_BACKUP_TASK, D.FIXTURE if os.path.exists(D.FIXTURE) else '★fixture 不在 ' + D.FIXTURE))
+            except RF.RedInvalid as ex:
+                VERDICTS.append(RF.judge(name, target, {}, [], '%s(對象 tools/oneclick/oneclick_install.py,make_folder 原樣複製進資料夾)' % ex))
+        for v in VERDICTS:
+            print(v.line())
+        print('紅向框架:' + RF.summary(VERDICTS))
+        D.rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '未跑', notes)
+        return 0
+    rc = 2
+    try:
+        rc = _main_body()
+    finally:
+        print('紅向框架:' + RF.summary(VERDICTS))
+        D.rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '本輪沒跑到(前提不成立提早結束或中途中斷)')
+    return rc
+
+
+def _main_body():
     if os.environ.get('ATLAS_DRILL') != '1' or not D.DRILL_PACK_SRC:
         print('[X] 需 ATLAS_DRILL=1 與 ATLAS_DRILL_PACK_SRC')
         return 2
@@ -176,7 +220,7 @@ def main():
         base_rp1 = unit_step1(f_main)   # 正向:沒破壞的同一包、同一份被弄壞的清單 → 第 1 步停
         rp1 = build_folder('129上線_複製這個_RP1')
         sp = os.path.join(rp1, 'oneclick_install.py')
-        mech = rf_rep(sp, [("    if bad:\n        raise Stop(1, '雜湊核對不過", "    if False:\n        raise Stop(1, '雜湊核對不過")])
+        mech = rf_rep(sp, RP1_PAIRS)
         hl2 = os.path.join(rp1, '雜湊清單.txt')
         open(hl2, 'w', encoding='utf-8-sig', newline='').write(txt.replace(m.group(0), bad + m.group(2) + m.group(3)))
         rf_verdict('RP1 紅向:雜湊檢查被拿掉的複本(同一份被弄壞的清單)', 'T2-stop', base_rp1, [] if mech else unit_step1(rp1), mech)
@@ -205,7 +249,7 @@ def main():
         # RP3 紅向:把「還原後查 5000」拿掉的複本,同一個偽造 → 只印「已還原」(T3c 的斷言會翻紅)
         rp3 = build_folder('129上線_複製這個_RP3')
         sp3 = os.path.join(rp3, 'oneclick_install.py')
-        mech = rf_rep(sp3, [("            no_service = not lis\n", "            no_service = False\n")])
+        mech = rf_rep(sp3, RP3_PAIRS)
         red_t3c = []
         if not mech:
             rc, out, dt = click(rp3, ONECLICK_SIM_FAIL='chain', ONECLICK_SIM_PORT='down')
@@ -229,8 +273,7 @@ def main():
         # ── RP2 紅向:第 4 步失敗卻不還原的複本 → 同一組還原斷言必翻紅 ──
         rp2 = build_folder('129上線_複製這個_RP2')
         sp = os.path.join(rp2, 'oneclick_install.py')
-        mech = rf_rep(sp, [("restored = confirm_back(dep, pre, root, db, port)", "restored = True   # RP2:假裝已還原"),
-                           ("                full_restore(dep, pack, pre, root, db, port)", "                pass")])
+        mech = rf_rep(sp, RP2_PAIRS)
         red_t4 = []
         if not mech:
             rc, out, dt = click(rp2, ONECLICK_SIM_FAIL='swap', ONECLICK_SIM_PORT='up')

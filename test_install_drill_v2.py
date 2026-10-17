@@ -26,6 +26,12 @@
 分段(2026-10-15 中樞裁示二):ATLAS_DRILL_ONLY=前提|N|F|S|S2|P|A|RN|RS|RP|RA 只跑該劇本(一支一行程);
   依序背景跑、紅就停、收尾彙總表:python tools/run_drill_segments.py --pack <新包目錄> --tag <輪名>
 需 ATLAS_DRILL=1、ATLAS_DRILL_PACK=<新包目錄>;舊包預設取 DC 的 安裝包_20261014_5ce1ffb_現場文件同步。
+紅向框架(工單 20261017 第十六項第 1 件;F 組改造):RN/RS/RP/RA 一律走 tools/redframe.py ——
+  每個紅向段先在同一劇本、沒破壞的情況下跑一輪正向(RN_base/RS_base/RP_base/RA_base),再跑紅向;
+  機制層 RF.replace_once(錨點恰好一處;RS 要求原 decide 恰好一個;RN 要求舊包主鏈與新包不同);
+  行為層 RF.judge(被測斷言在正向那一輪必須綠、紅向那一輪觀測值必須變且翻紅)。「無 git」前提不成立改成記紅照跑。
+  結束印「紅向框架:」並寫 _redframe_out/test_install_drill_v2.txt 與 _report.json(分段跑時沿用他段結果)。
+  只看清單、不起演練:python test_install_drill_v2.py --redframe-static
 """
 import hashlib
 import io
@@ -46,6 +52,70 @@ sys.dont_write_bytecode = True           # code_state 會載入包裡的模組:�
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import drill_ports                        # noqa: E402  演練埠快照 / 跨段清理(2026-10-15 中樞裁示:F 紅不得用推測結案)
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件;F 組改造)
+
+# ── 紅向框架(F 組):本檔全部紅向的清單(名稱, 被測斷言 id)。每個紅向段自己先跑一輪正向(同一劇本、沒破壞),再跑紅向 ──
+RF_FILE = 'test_install_drill_v2.py'
+RF_CATALOG = [
+    ('RN 舊包(git 版主鏈)放回去', 'RN-chain-ok'),
+    ('RS 偵測寫死成預設路徑', 'S1-stop2'),
+    ('RP 規格來源那一步拿掉', 'P1-stopspec'),
+    ('RA 第 0 步核可檢查拿掉', 'A1-stop0'),
+]
+RS_ANCHOR = '\ndef decide('                     # RS:原本的 decide 改名,再接上寫死版(機制層要求原 decide 恰好一個)
+RP_ANCHOR = 'self.stop_before_swap, self.bridge, self.install_spec, self.first_update,'
+RA_ANCHOR = '        step0_approval(pack)\n'
+VERDICTS = []
+
+
+def rf_verdict(name, target, base_rows, red_rows, mech=None):
+    v = RF.judge(name, target, RF.observations(base_rows), red_rows, mech)
+    VERDICTS.append(v)
+    ck('%s:%s' % (name, v.line()), v.counted, v.why)
+    return v
+
+
+def rf_write_out(fname, verdicts, catalog, unrun_why, notes=None, group='F', keep_prev=False):
+    """逐紅向結果寫進 _redframe_out/<檔名>.txt 與 _redframe_out/_report.json;catalog 裡沒有判決的記「未跑」。
+    keep_prev:分段跑(一段一行程)時,本段沒跑到的紅向沿用上一段寫下的結果,不蓋成未跑。"""
+    out_dir = os.path.join(ROOT, '_redframe_out')
+    os.makedirs(out_dir, exist_ok=True)
+    rp = os.path.join(out_dir, '_report.json')
+    try:
+        rep = json.load(open(rp, encoding='utf-8'))
+    except Exception:
+        rep = {'group': group, 'files': []}
+    prev = {}
+    if keep_prev:
+        for x in rep.get('files', []):
+            if x.get('file') == fname:
+                prev = {r['name']: r for r in x.get('reds', []) if r.get('state') != '未跑'}
+    got = {}
+    for v in verdicts:
+        got.setdefault(v.name, v)
+    reds = []
+    for name, target in catalog:
+        v = got.pop(name, None)
+        if v is not None:
+            reds.append({'name': name, 'target': str(target), 'state': v.state, 'why': v.why})
+        elif name in prev:
+            reds.append(prev[name])
+        else:
+            reds.append({'name': name, 'target': str(target), 'state': '未跑', 'why': (notes or {}).get(name) or unrun_why})
+    for v in got.values():
+        reds.append({'name': v.name, 'target': str(v.target), 'state': v.state, 'why': v.why})
+    n = {k: sum(1 for r in reds if r['state'] == k) for k in ('有效', '無效', '沒紅', '未跑')}
+    head = '%s 紅向 %d 個:有效 %d / 無效 %d / 沒紅 %d / 未跑 %d' % (fname, len(reds), n['有效'], n['無效'], n['沒紅'], n['未跑'])
+    with open(os.path.join(out_dir, fname.replace('.py', '') + '.txt'), 'w', encoding='utf-8') as f:
+        f.write(head + '\n')
+        for r in reds:
+            f.write('[%s] %s(被測 %s):%s\n' % (r['state'], r['name'], r['target'], r['why']))
+    rep['group'] = group
+    rep['files'] = [x for x in rep.get('files', []) if x.get('file') != fname] + [{'file': fname, 'reds': reds}]
+    with open(rp, 'w', encoding='utf-8') as f:
+        json.dump(rep, f, ensure_ascii=False, indent=1)
+    print(head)
+    return reds
 DC_INST = r'D:\smartpn-datacenter\DC\5_產出\更新包\SmartPN_Install_129'
 OLD_PACK = os.environ.get('ATLAS_DRILL_OLD_PACK') or os.path.join(DC_INST, '安裝包_20261014_5ce1ffb_現場文件同步')
 OLD_TREE = os.path.join(OLD_PACK, 'tree')
@@ -523,58 +593,111 @@ def seg_a():
 def seg_ra():
     print('\n── 紅向 RA:一鍵安裝第 0 步核可檢查拿掉 ──')
 
+    mech = {'err': None}
+
     def drop_gate(p):
         t = open(p, encoding='utf-8').read()
-        t2 = t.replace('        step0_approval(pack)\n', '        pass                                   # 紅向 RA:核可檢查拿掉\n')
-        assert t2 != t
+        try:   # 紅向框架機制層:錨點恰好一處(原本 replace + assert t2 != t 擋不住「多處」)
+            t2 = RF.replace_once(t, RA_ANCHOR, '        pass                                   # 紅向 RA:核可檢查拿掉\n')
+        except RF.RedInvalid as ex:
+            mech['err'], t2 = str(ex), t
         open(p, 'w', encoding='utf-8').write(t2)
+
+    def a_row(stopped0_, rc_, out_):
+        return [('A1-stop0', stopped0_, [rc_, NOT_APPROVED_MSG in out_, '停在第 0 步' in out_, '[第 1/6 步]' in out_])]
+    # 正向那一輪(紅向框架補):同一劇本 A、沒動一鍵安裝 → 未核准必須停在第 0 步
+    _u, rc0, out0, stopped00, _un, _s, _e, _f = scenario_a('RA_base')
+    reset()
     up, rc, out, stopped0, untouched, site, env, fold = scenario_a('RA', mutate=drop_gate)
     ck('RA 拿掉核可檢查 → 未核准的包裝得進去(「停在第 0 步」必須不成立,且 exit 0 安裝成功)', up and not stopped0 and rc == 0 and '安裝成功' in out,
        (rc, out[-300:]))
+    rf_verdict('RA 第 0 步核可檢查拿掉', 'A1-stop0', a_row(stopped00, rc0, out0), a_row(stopped0, rc, out), mech['err'])
 
 
 def seg_rn():
     print('\n── 紅向 RN:舊包(git 版主鏈)在 129 形態(有 .git、沒有 git)──')
-    site, cfg = make_site('RN_site', with_git_dir=True)
-    env = site_env(cfg)
-    start_site(site, env)
-    r = subprocess.Popen([sys.executable, os.path.join(OLD_PACK, '_pack_main.py'), '--root', site, '--port', str(PORT),
-                          '--log', os.path.join(BASE, 'RN_chain.log')], cwd=OLD_PACK, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         encoding='utf-8', errors='replace')
-    mine(r.pid, '舊包主鏈 _pack_main.py(RN)')
-    r.stdout, r.stderr = r.communicate(timeout=900)
+    def chain(pack, tag):
+        site, cfg = make_site('%s_site' % tag, with_git_dir=True)
+        env = site_env(cfg)
+        start_site(site, env)
+        r = subprocess.Popen([sys.executable, os.path.join(pack, '_pack_main.py'), '--root', site, '--port', str(PORT),
+                              '--log', os.path.join(BASE, '%s_chain.log' % tag)], cwd=pack, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             encoding='utf-8', errors='replace')
+        mine(r.pid, '主鏈 _pack_main.py(%s)' % tag)
+        r.stdout, r.stderr = r.communicate(timeout=900)
+        return r
+
+    def rn_row(r_):
+        o = r_.stdout + r_.stderr
+        return [('RN-chain-ok', r_.returncode == 0, [r_.returncode, 'FileNotFoundError' in o])]
+    # 紅向框架機制層:「把舊版放回去」必須真的放回不同的東西 —— 舊包主鏈不在、或與新包逐位元相同 = 破壞沒下成功
+    mech = None
+    try:
+        if open(os.path.join(OLD_PACK, '_pack_main.py'), 'rb').read() == open(os.path.join(NEW_PACK, '_pack_main.py'), 'rb').read() and \
+                open(os.path.join(OLD_PACK, '_deploy_129.py'), 'rb').read() == open(os.path.join(NEW_PACK, '_deploy_129.py'), 'rb').read():
+            mech = '破壞沒下成功:舊包與新包的 _pack_main.py / _deploy_129.py 逐位元相同'
+    except OSError as ex:
+        mech = '破壞沒下成功:舊包或新包的主鏈檔讀不到(%s)' % ex
+    # 正向那一輪(紅向框架補):同一個 129 形態(有 .git、沒 git),新包主鏈必須跑得完(exit 0)
+    r0 = chain(NEW_PACK, 'RN_base')
+    reset()
+    r = chain(OLD_PACK, 'RN') if not mech else r0
     ck('RN 舊主鏈在無 git 機器上必須失敗(exit ≠ 0,且是找不到 git 那一類)', r.returncode != 0 and ('FileNotFoundError' in (r.stdout + r.stderr) or 'git' in (r.stdout + r.stderr)),
        (r.returncode, (r.stdout + r.stderr)[-400:]))
+    rf_verdict('RN 舊包(git 版主鏈)放回去', 'RN-chain-ok', rn_row(r0), [] if mech else rn_row(r), mech)
 
 
 def seg_rs():
     print('\n── 紅向 RS:偵測換成「永遠用預設路徑」(寫死)──')
 
+    mech = {'err': None}
+
     def hardcode(dst, man):
         p = os.path.join(dst, '_site_detect.py')
-        open(p, 'a', encoding='utf-8').write(
+        t = open(p, encoding='utf-8').read()
+        try:   # 紅向框架機制層:原本的 decide 必須恰好一個(改名讓開),寫死版才是唯一的 decide
+            t = RF.replace_once(t, RS_ANCHOR, '\ndef _decide_before_rs(')
+        except RF.RedInvalid as ex:
+            mech['err'] = str(ex)
+        open(p, 'w', encoding='utf-8').write(t +
             '\n\ndef decide(port, cfg=None, explicit_root=None, confirm_paths=(), tasks=None, lst=None):\n'
             '    cfg = cfg or load_config()\n'
             '    return {"ok": True, "root": os.path.normpath(cfg["default_root"]), "lines": ["(寫死)"], "candidates": [], "serving": None,\n'
             '            "listeners": [], "default": cfg["default_root"], "confirm": None, "tasks": []}\n')
         man['files']['_site_detect.py'] = sha(p)
+
+    def s_row(stopped2_, out_):
+        return [('S1-stop2', stopped2_, ['停在第 2 步' in out_, '(寫死)' in out_])]
+    # 正向那一輪(紅向框架補):同一劇本 S、沒動偵測 → 必須停在第 2 步、兩套都印出
+    _u0, stopped20, _un0, out0 = scenario_s(NEW_PACK, 'RS_base')
     up, stopped2, untouched, out = scenario_s(pack_variant(NEW_PACK, 'pack_hardcode', hardcode), 'RS')
     ck('RS 寫死版在劇本 S 下「停在第 2 步、兩套都印出」必須不成立(= 劇本咬得到)', up and not stopped2, out[-300:])
+    rf_verdict('RS 偵測寫死成預設路徑', 'S1-stop2', s_row(stopped20, out0), s_row(stopped2, out), mech['err'])
 
 
 def seg_rp():
     print('\n── 紅向 RP:規格來源那一步拿掉 ──')
 
+    mech = {'err': None}
+
     def drop_spec_step(dst, man):
         no_spec(dst, man)
         p = os.path.join(dst, '_deploy_129.py')
         s = open(p, encoding='utf-8').read()
-        s2 = s.replace('self.stop_before_swap, self.bridge, self.install_spec, self.first_update,', 'self.stop_before_swap, self.bridge, self.first_update,')
-        assert s2 != s
+        try:   # 紅向框架機制層:錨點恰好一處(原本 replace + assert s2 != s 擋不住「多處」)
+            s2 = RF.replace_once(s, RP_ANCHOR, 'self.stop_before_swap, self.bridge, self.first_update,')
+        except RF.RedInvalid as ex:
+            mech['err'], s2 = str(ex), s
         open(p, 'w', encoding='utf-8').write(s2)
         man['files']['_deploy_129.py'] = sha(p)
+
+    def p_row(stop_spec_, out_):
+        return [('P1-stopspec', stop_spec_, ['停在第 3 步' in out_, '5b. 規格來源' in out_, 'spec/IE_spec_Jim.xlsx' in out_])]
+    # 正向那一輪(紅向框架補):同一劇本 P(包不帶規格檔)、規格來源那一步還在 → 必須停在規格來源
+    stop_spec0, _r0, out0 = scenario_p(pack_variant(NEW_PACK, 'pack_nospec_rpbase', no_spec), 'RP_base')
     stop_spec, restored, out = scenario_p(pack_variant(NEW_PACK, 'pack_nospecstep', drop_spec_step), 'RP')
     ck('RP 拿掉規格來源那一步的包在劇本 P 下「停在規格來源」必須不成立(= 劇本咬得到)', not stop_spec, out[-300:])
+    rf_verdict('RP 規格來源那一步拿掉', 'P1-stopspec', p_row(stop_spec0, out0), p_row(stop_spec, out), mech['err'])
 
 
 # 分段跑(2026-10-15 中樞裁示二):每個劇本一支獨立行程,ATLAS_DRILL_ONLY=<劇本>;由 tools/run_drill_segments.py 依序背景啟動
@@ -582,7 +705,45 @@ SEGMENTS = [('前提', seg_pre), ('N', seg_n), ('F', seg_f), ('S', seg_s), ('S2'
             ('RP', seg_rp), ('RA', seg_ra)]     # 順序照夜間工單第五項:前提/N/F/S/S2/P/核可檢查(A)/RN/RS/RP,紅向 RA 殿後
 
 
+def _rf_static_notes():
+    """--redframe-static 用:不起服務、不建排程、不寫登錄檔;只讀事實寫進「未跑」原因,並對 repo 的原始碼預檢錨點(只供參考)。"""
+    common = ('沒有沙箱:劇本會建真的 Windows 工作排程(%s;劇本 S/S2 直接 schtasks /create,不經 sched_guard),'
+              '劇本 S2 會寫使用者層登錄檔 HKCU\\Environment\\%s;另需 ATLAS_DRILL_PACK=<新包>(%s)與舊包 %s(%s)'
+              % ('、'.join(TASKS), OLD_ENV, NEW_PACK or '未設', OLD_PACK, '在' if os.path.isdir(OLD_PACK) else '不在'))
+    pre = {}
+    for nm, fn, anc in (('RS 偵測寫死成預設路徑', os.path.join(ROOT, 'deploy_129', '_site_detect.py'), RS_ANCHOR),
+                        ('RP 規格來源那一步拿掉', os.path.join(ROOT, 'deploy_129', '_deploy_129.py'), RP_ANCHOR),
+                        ('RA 第 0 步核可檢查拿掉', os.path.join(ROOT, 'tools', 'oneclick', 'oneclick_install.py'), RA_ANCHOR)):
+        k = open(fn, encoding='utf-8').read().count(anc)
+        pre[nm] = ';機制層預檢(本 repo 的 %s):錨點出現 %d 次%s' % (os.path.relpath(fn, ROOT), k,
+                                                                ('' if k == 1 else ' ★不是恰好 1 次'))
+    notes = {name: common + pre.get(name, '') for name, _ in RF_CATALOG}
+    notes['RS 偵測寫死成預設路徑'] += (';★寫死版 decide 的參數沒有 resume(現行 decide 有),'
+                                     '_pack_main 第 0-0 步以 resume= 呼叫會 TypeError(被它的 except 接住)—— 跑的時候要看翻紅是不是因為這個')
+    return notes
+
+
 def main():
+    if '--redframe-static' in sys.argv:
+        print('紅向框架:' + RF.summary(VERDICTS))
+        rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '未跑', _rf_static_notes())
+        try:
+            os.rmdir(BASE)               # 匯入時 mkdtemp 建的空目錄,靜態模式用不到,收掉
+        except OSError:
+            pass
+        return 0
+    rc = 2
+    try:
+        rc = _main_body()
+    finally:
+        print('紅向框架:' + RF.summary(VERDICTS))
+        rf_write_out(RF_FILE, VERDICTS, RF_CATALOG, '本段沒跑到(分段跑時不是這一段,或前提不成立提早結束、中途中斷)', keep_prev=True)
+    if VERDICTS and not all(v.counted for v in VERDICTS):
+        rc = rc or 1
+    return rc
+
+
+def _main_body():
     if os.environ.get('ATLAS_DRILL') != '1' or not NEW_PACK or not os.path.isdir(NEW_PACK):
         print('[X] 需 ATLAS_DRILL=1 與 ATLAS_DRILL_PACK=<新包目錄>')
         return 2
@@ -601,9 +762,9 @@ def main():
         print('\n'.join(drill_ports.describe(s0)))
         return 2
     del_tasks()
-    if only != '前提' and shutil.which('git', path=nogit_path()) is not None:   # 每個劇本都先守住「無 git」前提(不計入本劇本項數)
-        print('[X] 前提不成立:去掉 git 的 PATH 上仍找得到 git → 本劇本不跑')
-        return 2
+    if only != '前提' and shutil.which('git', path=nogit_path()) is not None:   # 每個劇本都先守住「無 git」前提
+        # 紅向框架改造:原本前提不成立就整段不跑;改成記一條紅、照跑,紅向由框架逐條判
+        ck('前提 無 git:去掉 git 的 PATH 上找不到 git', False, shutil.which('git', path=nogit_path()))
     try:
         for n, fn in SEGMENTS:
             if not only or n == only:
