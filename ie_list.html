@@ -344,8 +344,10 @@ function groupCells(fn){
   GORDER.forEach(g=>GROUPS[g].forEach(c=>{ h+='<td class="g g-'+g+' mp" data-g="'+g+'.'+c[0]+'">'+fn(g,c[0])+'</td>'; }));
   return h;
 }
+// B 線工單 v2 第五項(Jim 2026-10-15「大小寫都要符合才能找到,這不合理」):比對前兩邊都正規化 —— 大小寫不分、全半形不分(NFKC)
+function norm(s){ return String(s==null?'':s).normalize('NFKC').toLowerCase(); }
 function render(){
-  const q=($('q').value||'').trim().toLowerCase();
+  const q=norm(($('q').value||'').trim());
   const T=(k,v)=>esc(AtlasI18n.t(k,v));
   // 左側固定 9 欄(規格 1-4):我的 / 季度 / 鞋名 / Model / ART / Labor count / EOLR / Eff CSA / Eff C2B
   // ★2026-10-08 Jim:【editor 9 欄 / 其他角色 8 欄】—— 「我的」只給 editor(分派給我 / 非我維護是編輯者才用得到);
@@ -385,7 +387,7 @@ function render(){
   groups.forEach(g=>g.rows.sort((a,b)=>(a.eolr==null?1e9:a.eolr)-(b.eolr==null?1e9:b.eolr)));
   groups.forEach(gp=>{
     const r0=gp.rows[0]; const b=byModel[r0.model_id]||{rows:[],header_ids:[],arts:[]};
-    const hay=(r0.shoe+' '+r0.model_key+' '+(r0.arts||[]).join(' ')+' '+gp.arts.join(' ')).toLowerCase();
+    const hay=norm(r0.shoe+' '+r0.model_key+' '+(r0.arts||[]).join(' ')+' '+gp.arts.join(' '));
     if(q && hay.indexOf(q)<0) return;
     shown.add(r0.shoe);
     n++;
@@ -429,7 +431,7 @@ function render(){
   const NC = showMine? 9 : 8;
   let nUn=0;
   UNASSIGNED.forEach(u=>{
-    const hay=((u.shoe||'')+' '+(u.arts||[]).join(' ')).toLowerCase();
+    const hay=norm((u.shoe||'')+' '+(u.arts||[]).join(' '));
     if(q && hay.indexOf(q)<0) return;
     nUn++;
     h+='<tr class="mrow unassigned" data-header="'+u.header_id+'" data-eolr="'+u.eolr+'">'+
@@ -445,7 +447,7 @@ function render(){
   });
   PENDING_SHOES.forEach(s=>{
     if(shown.has(s)) return;
-    if(q && s.toLowerCase().indexOf(q)<0) return;
+    if(q && norm(s).indexOf(q)<0) return;
     h+='<tr class="mrow" data-shoe="'+esc(s)+'">'+(showMine?'<td class="mineflag"></td>':'')+
        '<td class="season-cell"></td><td class="shoe">'+esc(s)+'</td>'+
        '<td colspan="'+(NC-(showMine?3:2))+'" style="color:#888">'+T('list.nomodel')+'</td></tr>';
