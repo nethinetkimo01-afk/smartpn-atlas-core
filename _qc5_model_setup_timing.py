@@ -11,6 +11,7 @@
   DB 是 fixture 的**副本**，原檔唯讀不動。跑完自己收乾淨。
 """
 import os, shutil, sqlite3, subprocess, sys, time, io, json
+import tempfile  # noqa: E402  E2:測試產物預設改暫存區
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
@@ -26,7 +27,8 @@ DB = os.path.join(WORK, 'atlas.db')
 PORT = int(os.environ.get('QC5_PORT') or '5798')
 assert PORT not in (5000, 5010, 5797, 5799), '禁用這些 port'
 BASE = 'http://127.0.0.1:%d' % PORT
-SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots', 'round2_model_setup')
+# E2(2026-10-17 統籌紅線):測試產物預設不得寫進資料中心 ⇒ 沒設 SMARTPN_TEST_OUT 時落在暫存區
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or os.path.join(tempfile.gettempdir(), 'smartpn_test_out')), 'screenshots', 'round2_model_setup')
 USER, PW = 'qc5_mgr', 'qc5pass123'
 
 R = []

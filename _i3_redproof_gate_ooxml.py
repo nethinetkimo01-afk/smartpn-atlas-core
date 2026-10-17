@@ -176,5 +176,105 @@ def main():
     return 0 if (b == 0 and all(v.counted for v in V)) else 1
 
 
+def main_v2():
+    """★E2 修理(2026-10-17):原 main() 是「把樣本 commit 進工作樹 → 跑整支閘門 → reset --hard」。兩個問題:
+      ① 閘門已改成三層(本次層只掃【staged】、歷史層照報不照擋,data_leak_gate.main),commit 之後樣本不在 staged
+         ⇒ 本次層 0 命中、exit 0,T-1/T-4 的觀測值與乾淨樣本 T-3 一模一樣(框架判無效)、T-2 判沒紅 —— 是本檔落後於閘門合約;
+      ② 真鞋名樣本被寫成 commit、還要求工作區乾淨才能 reset --hard(髒工作區直接中止)。
+    ⇒ 改成在行程內呼叫【產品的本次層】data_leak_gate.this_layer(vocab):只把「取 staged 清單」與「git cat-file 取 blob」
+      這兩個 git I/O 換成本檔造的樣本(不碰 git、不寫 commit、不落檔),判斷邏輯(classify_blob 的 OOXML 拆解 / ART / 鞋型 /
+      未具名二進位 與 T-L1~T-L5)全是產品原碼。觀測值 = 本次層各條判準的結果;被測斷言 gate_clean = 本次層全過。"""
+    import importlib.util
+    import tempfile
+    print('=' * 96)
+    print('紅向實證(v2):data_leak_gate 本次層對 OOXML/二進位不靜默放行(行程內呼叫產品 this_layer)')
+    print('=' * 96)
+    vpath = os.environ.get('ATLAS_LEAK_VOCAB')
+    if not vpath or not os.path.exists(vpath):
+        print('[X] 需要 ATLAS_LEAK_VOCAB(詞庫)才能造「含真鞋名」的樣本')
+        print('紅向框架:' + RF.summary([]))
+        return 2
+    sha_before = sha256(GATE)
+    spec = importlib.util.spec_from_file_location('dlg_i3', GATE)
+    dlg = importlib.util.module_from_spec(spec)
+    bak_o, bak_e = sys.stdout, sys.stderr
+    try:
+        spec.loader.exec_module(dlg)
+    finally:
+        g_o = sys.stdout
+        sys.stdout, sys.stderr = bak_o, bak_e
+        if g_o is not bak_o:
+            try:
+                g_o.detach()
+            except Exception:
+                pass
+    vocab, _vp = dlg.load_shoe_vocab()
+    if not vocab or vocab == 'IN_WORKTREE':
+        print('[X] 閘門讀不到詞庫')
+        print('紅向框架:' + RF.summary([]))
+        return 2
+    long_keys = [s for s in vocab if len(s) >= 6]
+    real_shoe = long_keys[0] if long_keys else sorted(vocab)[0]       # ★真值不印,只用
+    print('  用詞庫一個 key 當樣本(長度 %d,內容不印)' % len(real_shoe))
+    tmpd = tempfile.mkdtemp(prefix='i3v2_')
+
+    def blob_of(maker):
+        fp_ = os.path.join(tmpd, 'b.bin')
+        maker(fp_)
+        raw_ = open(fp_, 'rb').read()
+        os.remove(fp_)
+        return raw_
+
+    fake_art = 'Z' * 2 + '9' * 4
+    SAMPLES = [
+        ('T-3 **純合成**的 xlsx(無鞋名無 ART)', '_rp_clean.xlsx', blob_of(lambda q: make_xlsx(q, 'SYNTHETIC-SAMPLE-ONLY'))),
+        ('T-1 含**真鞋名**的 xlsx', '_rp_shoe.xlsx', blob_of(lambda q: make_xlsx(q, real_shoe))),
+        ('T-2 含 **ART 料號樣式**的 xlsx', '_rp_art.xlsx', blob_of(lambda q: make_xlsx(q, fake_art))),
+        ('T-4 **未具名**的 PNG(BINARY_ATTESTATION 沒寫)', '_rp_unnamed.png',
+         b'\x89PNG\r\n\x1a\n' + b'\x00' * 200),
+    ]
+    orig_git, orig_staged = dlg.git, dlg.staged_entries
+    rows = {}
+    try:
+        for name, rel, raw in SAMPLES:
+            sha_ = 'e2' + hashlib.sha1(raw).hexdigest()[2:]
+
+            def _git(*a, _raw=raw, _sha=sha_):
+                if a[:2] == ('cat-file', '-p') and a[2] == _sha:
+                    return _raw
+                return orig_git(*a)
+            dlg.git = _git
+            dlg.staged_entries = (lambda _rel=rel, _sha=sha_: [(_rel, _sha)])
+            if dlg.git is orig_git or dlg.staged_entries is orig_staged:
+                raise RF.RedInvalid('git / staged_entries 沒換成功')
+            dlg.THIS_R = []
+            buf = io.StringIO()
+            import contextlib
+            with contextlib.redirect_stdout(buf):
+                ok_ = dlg.this_layer(vocab)
+            fails = sorted(n.split(' ')[0] for n, o in dlg.THIS_R if not o)
+            rows[name] = ('gate_clean', bool(ok_), fails)
+            ck('%s:本次層 %s' % (name, '全過' if ok_ else '擋下'), (name.startswith('T-3')) == bool(ok_),
+               '未過的判準 %s' % fails)
+    finally:
+        dlg.git, dlg.staged_entries = orig_git, orig_staged
+        try:
+            os.rmdir(tmpd)
+        except OSError:
+            pass
+    ck('T-5 全程未改被測物:data_leak_gate.py sha256 逐位元相同', sha256(GATE) == sha_before)
+    base = RF.observations([rows[SAMPLES[0][0]]])
+    V = [RF.judge(n, 'gate_clean', base, [rows[n]]) for n, _r, _b in SAMPLES[1:]]
+    g = sum(1 for _, o in R if o); b = len(R) - g
+    print('\n' + '=' * 96)
+    print('紅向實證 PR-113②(v2): %d 綠 / %d 紅' % (g, b))
+    print('=' * 96)
+    for v in V:
+        print(v.line())
+    print('紅向框架:' + RF.summary(V))
+    return 0 if (b == 0 and all(v.counted for v in V)) else 1
+
+
 if __name__ == '__main__':
-    sys.exit(main())
+    # ★E2:舊 main()(commit + reset --hard)保留原文不刪,但不再是預設;要跑舊版帶 --legacy-commit。
+    sys.exit(main() if '--legacy-commit' in sys.argv else main_v2())

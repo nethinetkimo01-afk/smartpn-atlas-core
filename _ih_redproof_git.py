@@ -29,6 +29,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import redframe as RF            # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
 VERDICTS = []
+VOID = []
 BASE_OUT = ['']
 GUARD = os.path.join(ROOT, 'test_ih_git_noninteractive.py')
 DEP = os.path.join(ROOT, 'deploy_129', '_deploy_129.py')
@@ -84,6 +85,16 @@ def reds(got):
     return sorted(k for k, v in got.items() if not v)
 
 
+# E2 修理(2026-10-17):deploy_129/_deploy_129.py::git 整支已在 a36595a(C-1487「安裝主鏈去 git 化」)拿掉,
+#   規格 `DC\1_規格\M1_IE\129部署基準.md` 第 55 行明文:「已改:主鏈一次 git 都不呼叫(C-1487)」。
+#   ⇒ 守衛對這支的 N-1/N-2 列必紅(函式不存在),那是【保護已不在】不是回歸;R-0/R-9 的「全綠」前提只看還在的入口。
+VOID_PATH = 'deploy_129/_deploy_129.py'
+
+
+def live_reds(got):
+    return [k for k in reds(got) if VOID_PATH not in k]
+
+
 def mutate(path, old, new, label, expect_red_contains):
     """抽掉 → 驗指名條目轉紅 → 還原 → sha256 複驗。"""
     before = sha(path)
@@ -125,29 +136,28 @@ def main():
     print('=' * 74)
 
     got0, rc0, BASE_OUT[0] = run_guard()
-    ck('R-0 前提：未突變時守衛全綠（有紅就無法歸因）', rc0 == 0 and not reds(got0),
-       '%d 條斷言，紅 %d' % (len(got0), len(reds(got0))))
+    # 守衛 rc 會因作廢入口(見 VOID_PATH)而非 0,前提改成「還在的入口全綠」
+    ck('R-0 前提：未突變時守衛(還在的入口)全綠（有紅就無法歸因）', not live_reds(got0),
+       '%d 條斷言，紅 %d(其中作廢入口 %d)' % (len(got0), len(reds(got0)), len(reds(got0)) - len(live_reds(got0))))
 
     print('  ── R-1：抽掉 deploy_129/_deploy_129.py 的非互動契約 ──')
-    mutate(DEP,
-           "    env = dict(kw.pop('env', None) or os.environ)\n"
-           "    env.setdefault('GIT_TERMINAL_PROMPT', '0')\n"
-           "    env.setdefault('GCM_INTERACTIVE', 'Never')\n"
-           "    cred = ['-c', 'credential.interactive=false', '-c', 'credential.guiPrompt=false']\n"
-           "    return run(['git'] + cred + list(args), cwd=root, env=env, **kw)",
-           "    return run(['git'] + list(args), cwd=root, **kw)",
-           'R-1', ['_deploy_129.py::git'])
+    # E2 修理:R-1【作廢待裁】,不計入 —— 被抽的那道保護(_deploy_129.py::git 的非互動契約)連同 git() 函式
+    #   已在 a36595a 拿掉(git log -S"GIT_TERMINAL_PROMPT" -- deploy_129/_deploy_129.py),
+    #   規格 129部署基準.md 第 55 行明文取代(主鏈零 git)。不再對產品檔下破壞。
+    print('  [作廢待裁] R-1 _deploy_129.py::git 已不存在(a36595a / C-1487;129部署基準.md:55),不計入')
+    VOID.append(('R-1', "_deploy_129.py::git 已在 a36595a(C-1487)拿掉;DC\\1_規格\\M1_IE\\129部署基準.md:55 明文「主鏈一次 git 都不呼叫」"))
 
     print('  ── R-2：抽掉 flask_backend/update_release.py 的非互動契約（各入口各自紅向）──')
+    # E2 修理:錨點跟著產品碼走 —— 現行碼多了 creationflags 那一行(不得閃黑窗),舊錨點 0 次
     mutate(UR,
            "    env = dict(os.environ)\n"
            "    env.setdefault('GIT_TERMINAL_PROMPT', '0')\n"
            "    env.setdefault('GCM_INTERACTIVE', 'Never')\n"
            "    cred = ['-c', 'credential.interactive=false', '-c', 'credential.guiPrompt=false']\n"
            "    return subprocess.run(['git', *cred, *args], cwd=root, capture_output=True,\n"
-           "                          encoding='utf-8', errors='replace', timeout=timeout, env=env)",
+           "                          encoding='utf-8', errors='replace', timeout=timeout, env=env,\n",
            "    return subprocess.run(['git', *args], cwd=root, capture_output=True,\n"
-           "                          encoding='utf-8', errors='replace', timeout=timeout)",
+           "                          encoding='utf-8', errors='replace', timeout=timeout,\n",
            'R-2', ['update_release.py::git'])
 
     print('  ── R-3 ★：契約字串一個不少，只把 -c 搬到子命令之後（靜默失效）──')
@@ -166,8 +176,8 @@ def main():
            'R-4', ['N-3|flask_backend/update_release.py'])
 
     got9, rc9, _ = run_guard()
-    ck('R-9 收尾：全部還原後守衛回到全綠 exit 0', rc9 == 0 and not reds(got9),
-       '紅 %d' % len(reds(got9)))
+    ck('R-9 收尾：全部還原後守衛(還在的入口)回到全綠', not live_reds(got9) and reds(got9) == reds(got0),
+       '紅 %d(作廢入口 %d)' % (len(reds(got9)), len(reds(got9)) - len(live_reds(got9))))
 
     g = sum(1 for _, o in R if o)
     b = len(R) - g
@@ -175,6 +185,8 @@ def main():
     print('%d 綠 / %d 紅' % (g, b))
     for v in VERDICTS:
         print(v.line())
+    for n, why in VOID:
+        print('[作廢待裁] %s:%s(不計入)' % (n, why))
     print('紅向框架:' + RF.summary(VERDICTS))
     return 1 if (b or not all(v.counted for v in VERDICTS)) else 0
 

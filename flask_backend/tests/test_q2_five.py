@@ -21,6 +21,7 @@ r"""Q2 補測試五項：R4 EOLR 兩版一致／R5 合併實際人數／R8 精�
 """
 import json as _j
 import os
+import tempfile  # noqa: E402  E2:測試產物預設改暫存區
 import socket
 import subprocess
 import sys

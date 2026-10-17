@@ -161,6 +161,27 @@ def act17(br, rec):
             pass
     n_appr = E.qdb('SELECT COUNT(*) FROM model_ie_stage_approved WHERE model_id=?',
                    (MID,))[0][0]
+    # ★E2 修理(2026-10-17):上面那兩顆(#btn-approve-stage / #btn-lock)已被規格拿掉 ——
+    #   `DC\1_規格\M1_IE\10_SPEC.md` 51-1 逐字【鎖定版只透過審核產生；不再有獨立的「設為鎖定版 / 解鎖」鈕】
+    #   (ie_model_edit.html 第 315 行 C-1293)⇒ 例外被吞、鎖定版 0 列,viewer 那一段整個起不來(V-4 基準取不到)。
+    #   ⇒ 照現行唯一的畫面路:manager 開審核佇列(/ie/reviews)真按【確認通過】,對話框照實按「通過」
+    #   (51-3:已有鎖定版時第二個對話框按「是」)。仍是真點擊,不直打 API(本劇本規則)。
+    if not n_appr:
+        try:
+            pm.goto('%s/ie/reviews' % E.BASE, wait_until='networkidle')
+            pm.wait_for_selector('button.b-ok', timeout=10000)
+            pm.locator('button.b-ok').first.click()
+            for _i in range(3):
+                try:
+                    pm.wait_for_selector('#atlas-dlg-ok', timeout=4000)
+                    pm.locator('#atlas-dlg-ok').first.click()
+                    pm.wait_for_timeout(1200)
+                except Exception:
+                    break
+        except Exception:
+            pass
+        n_appr = E.qdb('SELECT COUNT(*) FROM model_ie_stage_approved WHERE model_id=?',
+                       (MID,))[0][0]
     # ★對照組②:manager 在【列表頁】看得到導出鈕嗎(★不是在編輯頁量 —— 那一頁本來就沒有)
     pm.goto('%s/ie-list' % E.BASE, wait_until='networkidle')
     pm.wait_for_selector('tr.mrow', timeout=15000)
@@ -208,7 +229,13 @@ def act17(br, rec):
     n_export = pv.evaluate("() => Array.from(document.querySelectorAll('#btn-export'))"
                            " .filter(x => x.offsetParent !== null).length")
     fp_pre = _fp_ie(MID)
-    st_exp, _b = E.api_as('viewer', 'GET', '/api/ie/export/capacity')
+    # ★E2 修理(2026-10-17):導出端點回 200 時本體是 xlsx(二進位),`E.api_as` 成功那一支硬做 json.loads
+    #   ⇒ UnicodeDecodeError 整幕中斷,V-4 起全部沒跑到(紅向那一輪「基準取不到」)。
+    #   解碼例外只會發生在 2xx 那一支(HTTPError 那一支已自己吞掉)⇒ 照實記成 200,V-3 照原判準判,不放寬。
+    try:
+        st_exp, _b = E.api_as('viewer', 'GET', '/api/ie/export/capacity')
+    except (UnicodeDecodeError, ValueError):
+        st_exp, _b = 200, {'_non_json_body': True}
     fp_post = _fp_ie(MID)
     _shot_el(pv, '#grid', 'S14_V-3_viewer列表沒有導出鈕')
     ok_v3 = (n_export == 0 and st_exp in (403, 405, 409) and fp_pre == fp_post

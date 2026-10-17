@@ -256,7 +256,11 @@ def main():
             for route, sel, label in (
                     ('/ie/%d/detail' % HID, 'table td', 'ie_cell_detail'),
                     ('/ie-edit?model_id=%d&eolr=60&segment=cutting' % MID,
-                     'table td', 'ie_model_edit')):
+                     'table td', 'ie_model_edit'),
+                    # ★E2 修理(2026-10-17):機種二階下拉(C-741 mt-seg / s-machine_type)只出現在針車段,
+                    #   只量裁斷段 ⇒ 現行編輯頁的機種下拉從沒被量過幾何(D-4a/D-4c 注入進去,三條照樣綠)。補量針車段。
+                    ('/ie-edit?model_id=%d&eolr=60&segment=stitching' % MID,
+                     'table td', 'ie_model_edit_stitching')):
                 pg.goto(base + route, wait_until='domcontentloaded')
                 pg.wait_for_timeout(1500)
                 g = pg.evaluate(GEOM_JS, sel)

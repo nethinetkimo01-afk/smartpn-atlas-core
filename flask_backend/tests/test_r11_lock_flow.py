@@ -21,6 +21,7 @@ r"""R11 鎖定動線完整實測（★從未測過）—— Playwright 真點真
 import hashlib
 import json as _j
 import os
+import tempfile  # noqa: E402  E2:測試產物預設改暫存區
 import socket
 import subprocess
 import sys
@@ -33,7 +34,8 @@ import _atlas_dlg_helper as _dlg   # ★頁面內對話框的測試側回應器�
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
-SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots', 'r11_lock_flow')
+# E2(2026-10-17 統籌紅線):測試產物預設不得寫進資料中心 ⇒ 沒設 SMARTPN_TEST_OUT 時落在暫存區
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or os.path.join(tempfile.gettempdir(), 'smartpn_test_out')), 'screenshots', 'r11_lock_flow')
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'r11_%d.db' % os.getpid())
 R = []
 EOLR = 60
@@ -175,7 +177,9 @@ def main():
                     wait_until='networkidle'); pg.wait_for_timeout(1500)
             for cls, v in (('part', 'R11-D1'), ('cat', '皮'), ('il', '1'),
                            ('lay', '4'), ('qty', '12'), ('cph', '300'), ('ac', '2')):
-                loc = pg.locator('tr[data-zone="裁斷機"][data-seq="1"] input.%s' % cls)
+                # E2 修理(2026-10-17):C-741 起「連刀」是 <select class="il">(ie_model_edit.html selHtml),
+                #   只找 input.il 會 30 秒逾時、整支中斷(紅向那一輪基準取不到)。下一行原本就有 SELECT 分支,選擇器要涵蓋它。
+                loc = pg.locator('tr[data-zone="裁斷機"][data-seq="1"] :is(input,select).%s' % cls)
                 # ★★C-741:★連刀 = `<select>` ⇒ 用選的(★其餘格子照舊敲)。
                 if (loc.first.evaluate('e => e.tagName') or '').upper() == 'SELECT':
                     loc.first.select_option(str(v))
@@ -255,20 +259,24 @@ def main():
             ck('④-a ★editor **不能**自己鎖定（否則審核形同虛設）',
                st4y in (401, 403) or (isinstance(lky, dict) and lky.get('ok') is False),
                'HTTP %d／回應 %r' % (st4y, lky))
-            # ★從**畫面**鎖（Jim 會走的是這條路，不是 curl）：manager 列表頁右鍵 → 鎖定
+            # ★E2 修理(2026-10-17):原本從【列表頁右鍵 → 鎖定】(#ctx-lock)鎖,那個入口已被規格拿掉 ——
+            #   `DC\1_規格\M1_IE\10_SPEC.md` 51-1 逐字【鎖定版只透過審核產生；不再有獨立的「設為鎖定版 / 解鎖」鈕
+            #   (manager、admin 都拿掉)】(C-1293;ie_list.html 該段已改成註解、節點數 0)。
+            #   ⇒ 鎖定動線改走現行唯一的路:manager 對 ② 那一筆送審【審核通過】(51-3:已有鎖定版時第一趟回
+            #   need_lock_confirm,帶 confirm 再送一次)。⑤ 起的凍結斷言一個字未改。
             pg2.goto(base + '/ie-list', wait_until='networkidle'); pg2.wait_for_timeout(1400)
             mrow = pg2.locator('tr.mrow[data-model="%d"]' % MID)
             ck('④-a2 manager 列表頁看得到該 Model（前提自證）', mrow.count() >= 1,
                '實得 %d 列' % mrow.count())
-            mrow.first.click(button='right'); pg2.wait_for_timeout(400)
-            ck('④-a3 ★右鍵選單有「鎖定」項（沒有入口＝這條動線 Jim 走不通）',
-               pg2.locator('#ctx-lock').count() == 1,
-               '實得 %d 個' % pg2.locator('#ctx-lock').count())
-            shot(pg2, 'manager_右鍵鎖定選單')
-            pg2.locator('#ctx-lock').click(); pg2.wait_for_timeout(1600)
-            m4 = pg2.locator('#msg').inner_text()
-            ck('④-b ★從畫面鎖定成功（manager 專屬）', '已鎖定' in m4, '#msg %r' % m4)
-            shot(pg2, 'manager_鎖定後')
+            st4a, ap = call(base, '/api/ie/review/%s/approve' % REVIEW_ID, mgr, 'POST', {})
+            if isinstance(ap, dict) and (ap.get('need_lock_confirm') or ap.get('need_confirm')):
+                st4a, ap = call(base, '/api/ie/review/%s/approve' % REVIEW_ID, mgr, 'POST', {'confirm': True})
+            ck('④-a3 ★manager 審核通過 ② 那一筆送審（51-1:鎖定版只透過審核產生）',
+               st4a == 200 and isinstance(ap, dict) and ap.get('ok') is not False,
+               'HTTP %d／回應 %r' % (st4a, ap))
+            ck('④-b ★審核通過 ⇒ 該版成為鎖定版（manager 專屬）',
+               call(base, '/api/model/%d/lock' % MID, ed)[1].get('locked') is True,
+               '鎖定狀態 %r' % (call(base, '/api/model/%d/lock' % MID, ed)[1],))
             st4b, lk = 200, {'ok': True}
             st4c, lk2 = call(base, '/api/model/%d/lock' % MID, ed)
             ck('④-c ★鎖定狀態讀得到（畫面要據此變唯讀並說得出為什麼）',

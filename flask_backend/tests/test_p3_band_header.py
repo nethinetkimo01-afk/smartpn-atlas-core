@@ -31,6 +31,7 @@ r"""P-3（中樞第三次退回，2026-08-07）—— 「凍結區／主計算�
 """
 import json as _j
 import os
+import tempfile  # noqa: E402  E2:測試產物預設改暫存區
 import socket
 import sqlite3
 import subprocess
@@ -42,7 +43,8 @@ import urllib.request
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
-SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots')
+# E2(2026-10-17 統籌紅線):測試產物預設不得寫進資料中心 ⇒ 沒設 SMARTPN_TEST_OUT 時落在暫存區
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or os.path.join(tempfile.gettempdir(), 'smartpn_test_out')), 'screenshots')
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'p3band_%d.db' % os.getpid())
 R = []
 EOLR = 120

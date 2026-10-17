@@ -62,8 +62,8 @@ MUTS = [
      "        _bad = conn.execute('SELECT SUM(machine_qty) FROM model_ie_process').fetchone()",
      'F-074-b'),
     ('MUT-75a zone_rollup 減掉移出',
-     "def zone_rollup(rows, eolr, segment, zone):",
-     "def zone_rollup(rows, eolr, segment, zone):\n"
+     "def zone_rollup(rows, eolr, segment, zone, groups=None):",   # E2:錨點跟著產品碼走(C-103 起多 groups=)
+     "def zone_rollup(rows, eolr, segment, zone, groups=None):\n"
      "    moved = 0.0   # ← F-075 禁止：IE 側不得有移出扣減",
      'F-075-b[zone_rollup]'),
     ('MUT-75b list_ie_models 直接查 allocation_item',

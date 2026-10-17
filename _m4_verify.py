@@ -10,6 +10,7 @@ Jim 逐字(M-4):
 """
 import json
 import os
+import tempfile  # noqa: E402  E2:測試產物預設改暫存區
 import sys
 
 import sim7_env as E
@@ -134,7 +135,8 @@ def main():
     print('隔離庫種子:%s' % kv)
     srv = E.start_server()
     rep = {}
-    out = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), '_m4_verify_out.json')
+# E2(2026-10-17 統籌紅線):測試產物預設不得寫進資料中心 ⇒ 沒設 SMARTPN_TEST_OUT 時落在暫存區
+    out = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or os.path.join(tempfile.gettempdir(), 'smartpn_test_out')), '_m4_verify_out.json')
 
     def dump():
         with open(out, 'w', encoding='utf-8') as f:

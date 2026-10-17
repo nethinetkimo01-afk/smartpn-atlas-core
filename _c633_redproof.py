@@ -66,8 +66,36 @@ def sha(p):
     return hashlib.sha256(io.open(p, 'rb').read()).hexdigest()
 
 
+# ★E2 修理(2026-10-17):兩個環境問題讓本支「未跑」/ 量錯對象:
+#   ① _c633_verify 吃 %TEMP%\\sim7_5140.db(上一輪真畫面留下的隔離庫),檔不在就起不來;
+#      ⇒ 本支自己用沙箱真跑 s14 第 8 幕(C-633 那一幕)造庫(tools/_sim7_sandbox.py,不寫資料中心),
+#        再放進一個私有暫存目錄、檔名照 verify 要的 sim7_5140.db,子行程 TMP/TEMP 指過去(不碰共用 %TEMP%)。
+#   ② _c633_verify 第 27 行 sys.path.insert 寫死主控工作樹 D:\\smartpn-mp-model-wt\\flask_backend ⇒
+#      在別的工作樹跑時,被弄壞的是本工作樹的 database.py、被量的卻是主控那份(觀測值當然不變)。
+#      ⇒ 不改 verify 檔:執行時把那個字串換成本工作樹的 flask_backend 再 exec(只換這一處,換不到就中斷)。
+import _sim7_sandbox as SB                # noqa: E402
+SB_TAG = 'c633_src'
+_rc8, _rows8, _db8, _tail8 = SB.run_s14('8', SB_TAG, os.environ.get('SIM7_PORT', '5153'))
+print('★沙箱第 8 幕 rc=%s;隔離庫存在=%s' % (_rc8, os.path.exists(_db8)))
+PRIV_TMP = os.path.join(SB.sbx_dir(SB_TAG), 'verify_tmp')
+os.makedirs(PRIV_TMP, exist_ok=True)
+if os.path.exists(_db8):
+    shutil.copyfile(_db8, os.path.join(PRIV_TMP, 'sim7_5140.db'))
+else:
+    print(_tail8[-800:])
+_VSRC = io.open(VERIFY, encoding='utf-8').read()
+_MAIN_FB = 'D:\\smartpn-mp-model-wt\\flask_backend'
+assert _VSRC.count(_MAIN_FB) == 1, '_c633_verify 寫死路徑不再是恰好 1 處,換不了'
+_VSRC = _VSRC.replace(_MAIN_FB, os.path.join(ROOT, 'flask_backend'))
+_WRAP = ('import sys\nsrc = open(sys.argv[1], encoding="utf-8").read()\n'
+         'exec(compile(src, %r, "exec"), {"__name__": "__main__", "__file__": %r})\n' % (VERIFY, VERIFY))
+_VFILE = os.path.join(PRIV_TMP, '_c633_verify_thiswt.py')
+io.open(_VFILE, 'w', encoding='utf-8').write(_VSRC)
+
+
 def run():
-    p = subprocess.run([sys.executable, VERIFY], capture_output=True)
+    p = subprocess.run([sys.executable, '-c', _WRAP, _VFILE], capture_output=True, cwd=ROOT,
+                       env=dict(os.environ, TMP=PRIV_TMP, TEMP=PRIV_TMP, PYTHONIOENCODING='utf-8'))
     return p.returncode, (p.stdout or b'').decode('utf-8', 'replace')
 
 
@@ -106,6 +134,8 @@ for tag, body in MUTANTS:
 
 sha1 = sha(DBPY)
 same = (sha1 == sha0)
+if same:
+    os.remove(BAK)          # E2:還原確認後刪掉本支自己產的備份檔(原本留在 flask_backend/ 底下)
 if not same:
     RC = 1
 print('%s ★還原後 sha256 逐位元相同:%s(%s)'
@@ -118,6 +148,7 @@ if rc2 != 0:
 for v in VERDICTS:
     print(v.line())
 print('紅向框架:' + RF.summary(VERDICTS))
+SB.cleanup(SB_TAG)
 if not all(v.counted for v in VERDICTS):
     RC = 1
 print('\n★RC=%d' % RC)

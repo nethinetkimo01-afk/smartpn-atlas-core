@@ -18,22 +18,21 @@ RF_PORT = os.environ.get('SIM7_PORT', '5153')
 
 
 def s14_rows(act, steps, tag):
-    """跑 `s14_run.py --act <act>`,回 (rc, [(step, ok, actual)]);actual = 該步驟的畫面/庫實得(產品行為)。"""
-    date = 'rfE_%s' % tag
-    out = os.path.join(ORD, 'S14_act%s_%s.json' % (act, date))
-    if os.path.exists(out):
-        os.remove(out)
-    env = dict(os.environ, SIM7_PORT=RF_PORT, SIM7_DATE=date, PYTHONIOENCODING='utf-8')
-    r = subprocess.run([sys.executable, 's14_run.py', '--act', act, '--headless'], cwd=ROOT,
-                       capture_output=True, encoding='utf-8', errors='replace', env=env, timeout=3600)
+    """跑 `s14_run.py --act <act>`,回 (rc, [(step, ok, actual)]);actual = 該步驟的畫面/庫實得(產品行為)。
+    ★E2 修理(2026-10-17):改走 tools/_sim7_sandbox.py —— 原本直接跑 s14_run.py,證據 JSON / 劇本結果 / 截圖
+      全寫進資料中心(sim7_env.E.DC 寫死),隔離庫落在共用 %TEMP%。沙箱把三者都導到本次暫存目錄,跑完刪掉。"""
+    import _sim7_sandbox as SB
+    sb_tag = 'rf_%s' % tag
+    rc, data, _db, tail = SB.run_s14(act, sb_tag, RF_PORT)
     rows = []
-    if not os.path.exists(out):
-        print('   (s14_run 沒寫出證據檔 rc=%s;輸出末段)%s' % (r.returncode, ((r.stdout or '') + (r.stderr or ''))[-600:]))
-    if os.path.exists(out):
-        for row in json.load(io.open(out, encoding='utf-8')):
+    if data is None:
+        print('   (s14_run 沒寫出證據檔 rc=%s;輸出末段)%s' % (rc, tail[-600:]))
+    else:
+        for row in data:
             if row['step'] in steps and row.get('act') != '一':
                 rows.append((row['step'], row['verdict'] == '過', str(row['actual'])))
-    return r.returncode, rows
+    SB.cleanup(sb_tag)
+    return rc, rows
 
 
 def verdict_of(rows, step):

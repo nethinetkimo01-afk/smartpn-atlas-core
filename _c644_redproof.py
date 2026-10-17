@@ -20,22 +20,21 @@ RF_PORT = os.environ.get('SIM7_PORT', '5153')
 
 
 def s14_rows(act, steps, tag):
-    """跑 `s14_run.py --act <act>`,回 (rc, [(step, ok, actual)]);actual = 該步驟的畫面/庫實得(產品行為)。"""
-    date = 'rfE_%s' % tag
-    out = os.path.join(ORD, 'S14_act%s_%s.json' % (act, date))
-    if os.path.exists(out):
-        os.remove(out)
-    env = dict(os.environ, SIM7_PORT=RF_PORT, SIM7_DATE=date, PYTHONIOENCODING='utf-8')
-    r = subprocess.run([sys.executable, 's14_run.py', '--act', act, '--headless'], cwd=ROOT,
-                       capture_output=True, encoding='utf-8', errors='replace', env=env, timeout=3600)
+    """跑 `s14_run.py --act <act>`,回 (rc, [(step, ok, actual)]);actual = 該步驟的畫面/庫實得(產品行為)。
+    ★E2 修理(2026-10-17):改走 tools/_sim7_sandbox.py —— 原本直接跑 s14_run.py,證據 JSON / 劇本結果 / 截圖
+      全寫進資料中心(sim7_env.E.DC 寫死),隔離庫落在共用 %TEMP%。沙箱把三者都導到本次暫存目錄,跑完刪掉。"""
+    import _sim7_sandbox as SB
+    sb_tag = 'rf_%s' % tag
+    rc, data, _db, tail = SB.run_s14(act, sb_tag, RF_PORT)
     rows = []
-    if not os.path.exists(out):
-        print('   (s14_run 沒寫出證據檔 rc=%s;輸出末段)%s' % (r.returncode, ((r.stdout or '') + (r.stderr or ''))[-600:]))
-    if os.path.exists(out):
-        for row in json.load(io.open(out, encoding='utf-8')):
+    if data is None:
+        print('   (s14_run 沒寫出證據檔 rc=%s;輸出末段)%s' % (rc, tail[-600:]))
+    else:
+        for row in data:
             if row['step'] in steps and row.get('act') != '一':
                 rows.append((row['step'], row['verdict'] == '過', str(row['actual'])))
-    return r.returncode, rows
+    SB.cleanup(sb_tag)
+    return rc, rows
 
 
 def verdict_of(rows, step):
@@ -61,6 +60,18 @@ def got_of(rows):
     return {k: verdict_of(rows, k) for k in STEPS}
 
 
+# ★E2 修理(2026-10-17):本紅向判【作廢待裁】,不計入、不下破壞、不跑 s14。
+#   正向那一輪 K-1/K-2/K-3 全「不過」(manager 看到最新那一版、版本下拉看得見、指名別版 200)——不是回歸:
+#   bc1b989(C-1466 D-3)把 `_ie_submitted_only()` 的唯一呼叫點拿掉,註解逐字「原 C-644『manager 只看送審那一版』
+#   已被 8-4-12【一】取代(manager 版本『所有版本』)」;規格 `DC\1_規格\M1_IE\10_SPEC.md` 第 5909 行
+#   (「除了 viewer,只能看到確認版本,其它角色都可以看到所有版本」)、第 5921 行(manager | 所有版本)。
+#   函式本體還在但沒人呼叫 ⇒ 把它改成恆 False 改變不了任何行為。
+#   (K-1/K-2/K-3 本身也已落後於 8-4-12,屬 s14_roles.act18 的判準,不在本隊清單。)
+if os.environ.get('E2_RUN_VOID') != '1':
+    print('[作廢待裁] C-644 _ie_submitted_only() 恆回 False(被測 K-1/K-3):保護已不在 —— bc1b989(C-1466 D-3)、'
+          '10_SPEC.md:5909、5921(8-4-12 manager 看所有版本)(不計入)')
+    print('紅向框架:' + RF.summary([]))
+    sys.exit(0)
 raw0 = io.open(P, 'rb').read()
 h0 = hashlib.sha256(raw0).hexdigest()
 s0 = raw0.decode('utf-8')

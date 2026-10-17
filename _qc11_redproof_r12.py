@@ -122,8 +122,14 @@ def main():
     print('\n-- 突變 1：M033 的 rebuild 清單清空（＝這批的 FK 全部沒加）--')
     # 需求：needle 內不得含換行——本檔以 CRLF 存檔，'\n' 比對會落空（實得踩過）
     w, mech = None, None
+    # E2 修理(2026-10-17):migrate.py 現在有 4 個 migration 帶 'rebuild': [ ⇒ 單行錨點 4 次(機制層判無效)。
+    #   M033 那一個是唯一以 ('ob_articles', [ 開頭的 ⇒ 錨點帶上下一行才唯一;換行依 migrate.py 實際行尾(CRLF/LF)補上。
+    _mraw = open(MIG, 'rb').read().decode('utf-8')
+    _eol = '\r\n' if '\r\n' in _mraw else '\n'
+    M033_OLD = "        'rebuild': [" + _eol + "            ('ob_articles', ["
+    M033_NEW = "        'rebuild_DISABLED_BY_QC11': [" + _eol + "            ('ob_articles', ["
     try:
-        with Mutate(MIG, "        'rebuild': [", "        'rebuild_DISABLED_BY_QC11': ["):
+        with Mutate(MIG, M033_OLD, M033_NEW):
             d, p, env, rc = fresh_db('m1')
             w = orphan_writable(p) if os.path.exists(p) else None
             shutil.rmtree(d, ignore_errors=True)

@@ -52,20 +52,28 @@ def main():
     tmp = tempfile.mkdtemp(prefix='a0_')
     flag = os.path.join(tmp, 'ALL_DONE.flag')
     alert = os.path.join(tmp, '_ALERT.txt')
+    # ★E2 修理(2026-10-17):decide() 第三個維度是心跳(STATUS.md 的「心跳:」行,門檻 20 分)。
+    #   本檔原本沒傳 status ⇒ 讀的是資料中心那份真 STATUS.md:心跳 20 分沒更新就判「閒置 → 該開」,
+    #   ①③⑤⑥ 與兩個紅向的被測斷言 skip 在正向就紅(框架判無效)—— 結果取決於別人多久沒寫 STATUS,不是被測行為。
+    #   ⇒ 在暫存區自己造一份帶【現在】心跳的 STATUS,所有 decide() 與 ⑥ 的 --status 都指它(不讀不寫資料中心)。
+    from datetime import datetime as _dt
+    status = os.path.join(tmp, 'STATUS.md')
+    with open(status, 'w', encoding='utf-8') as _f:
+        _f.write('心跳: %s\n' % _dt.now().astimezone().strftime('%Y-%m-%d %H:%M:%S%z'))
 
     # ── 前提：現在**真的**有 claude 活著（不然情境①是空的）────────────
     alive, how = L.claude_alive()
     ck('P-0 前提：現在真的有 claude 活著（不然情境①測不到東西）', alive, how)
 
     # ① claude 活著 → 不開
-    what, why = L.decide(flag, alert)
+    what, why = L.decide(flag, alert, status)
     D1 = (what, why)
     ck('① claude 活著 → 不開（skip），理由指名 claude 還活著',
        what == 'skip' and 'claude 還活著' in why, '%s｜%s' % (what, why))
 
     # ② ALL_DONE.flag → 收工（優先於一切）
     open(flag, 'w').close()
-    what, why = L.decide(flag, alert)
+    what, why = L.decide(flag, alert, status)
     ck('② ALL_DONE.flag 在 → stop（收工）', what == 'stop', '%s｜%s' % (what, why))
     # 紅向②:被測斷言 = 「① claude 活著 → skip」;壞輸入 = ALL_DONE.flag 在
     _rf('② ALL_DONE.flag 在', 'skip', ('skip', D1[0] == 'skip', D1), ('skip', what == 'skip', (what, why)))
@@ -80,7 +88,7 @@ def main():
     #   ∴ 分成兩條驗：**沒有 claude 時**警報才是不開的理由（⑥c 已驗），
     #     **有 claude 且在動時**警報不該改變任何事。
     open(alert, 'w', encoding='utf-8').write('⛔ 登入過期')
-    what, why = L.decide(flag, alert)
+    what, why = L.decide(flag, alert, status)
     ck('③ 警報在 ＋ claude 活著且在動 → skip（警報不改變「不打擾」這件事）',
        what == 'skip', '%s｜%s' % (what, why))
     os.remove(alert)
@@ -95,7 +103,7 @@ def main():
         L.PROC = 'no_such_process_zzz.exe'
         alive2, how2 = L.claude_alive()
         ck('④ 前提：已成功造出「沒有 claude」的狀態', not alive2, how2)
-        what, why = L.decide(flag, alert)
+        what, why = L.decide(flag, alert, status)
         if L.PROC is real:
             VERDICTS.append(RF.judge('④ 沒有 claude', 'skip', {}, [], 'L.PROC 沒換成功'))
         else:
@@ -106,7 +114,7 @@ def main():
         L.PROC = real
 
     # ⑤ 還原後必須回到「不開」——證明上一條不是把判斷改成永遠 launch
-    what, why = L.decide(flag, alert)
+    what, why = L.decide(flag, alert, status)
     ck('⑤ 還原進程名 → 又回到不開（證④不是把它調成恆 launch）',
        what == 'skip', '%s｜%s' % (what, why))
 
@@ -114,7 +122,8 @@ def main():
     p = subprocess.run([sys.executable, os.path.join(HERE, 'resume_loop.py'),
                         '--max-ticks', '1', '--interval', '1', '--dry-run',
                         '--log', os.path.join(tmp, 'r.log'),
-                        '--flag', flag, '--alert', alert],
+                        '--flag', flag, '--alert', alert, '--status', status,
+                        '--out', os.path.join(tmp, 'out.txt')],
                        cwd=WORK, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, timeout=300)
     out = p.stdout.decode('utf-8', 'replace')
@@ -125,7 +134,7 @@ def main():
     ck('⑥ ★本輪沒有真的開 session（claude 活著 ⇒ 應為不開）',
        'claude 還活著' in out, [l for l in out.split('\n') if 'TICK' in l][:1])
 
-    for f in (flag, alert, os.path.join(tmp, 'r.log')):
+    for f in (flag, alert, os.path.join(tmp, 'r.log'), status, os.path.join(tmp, 'out.txt')):
         try:
             os.remove(f)
         except OSError:

@@ -15,10 +15,24 @@ def sha(p):
     return hashlib.sha256(io.open(p, 'rb').read()).hexdigest()
 
 
+# ★E2 修理(2026-10-17):原本吃「上一輪真畫面留在 %TEMP%\\sim7_5140.db 的隔離庫」—— 那個檔不在就整支起不來(未跑),
+#   而且 %TEMP% 與別隊共用、5140 是常駐站。改成本支自己用沙箱真跑 s14 第 9 幕(C-637 那一幕)造出隔離庫
+#   (tools/_sim7_sandbox.py:證據/截圖/庫全在暫存沙箱,不寫資料中心),再把它當 _c637_verify 的來源(它本來就收 argv[1])。
+#   verify 的工作檔也跟著導進沙箱(子行程 TMP/TEMP)。
+import _sim7_sandbox as SB                # noqa: E402
+SB_TAG = 'c637_src'
+_rc9, _rows9, SRC_DB, _tail9 = SB.run_s14('9', SB_TAG, os.environ.get('SIM7_PORT', '5153'))
+print('★沙箱第 9 幕 rc=%s;隔離庫 %s 存在=%s' % (_rc9, SRC_DB, os.path.exists(SRC_DB)))
+if not os.path.exists(SRC_DB):
+    print(_tail9[-800:])
+SB_TMP = os.path.dirname(SRC_DB)
+
+
 def run():
     """回 (rc, 被測判準列);觀測值 = _c637_verify 印出的 list_ie_models() 實得(實得 … 應為 …)。"""
-    r = subprocess.run([sys.executable, '_c637_verify.py'], capture_output=True,
-                       encoding='utf-8', errors='replace', env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+    r = subprocess.run([sys.executable, '_c637_verify.py', SRC_DB], capture_output=True,
+                       encoding='utf-8', errors='replace',
+                       env=dict(os.environ, PYTHONIOENCODING='utf-8', TMP=SB_TMP, TEMP=SB_TMP))
     rows = []
     for ln in (r.stdout or '').splitlines():
         m = re.match(r'(★過  |★★不過) (.*?)\s+實得 (.*?)  應為', ln)
@@ -58,6 +72,7 @@ print('★還原後 RC=%d(應為 0)' % rc_back)
 V = RF.judge('C-637 寫死 60/120 兩列', TARGET, RF.observations(rows_good), rows_bad, mech)
 print(V.line())
 print('紅向框架:' + RF.summary([V]))
+SB.cleanup(SB_TAG)
 ok = (rc_good == 0 and V.counted and h1 == h0 and rc_back == 0)
 print('\n★★紅向 %s' % ('PASS' if ok else 'FAIL'))
 sys.exit(0 if ok else 1)

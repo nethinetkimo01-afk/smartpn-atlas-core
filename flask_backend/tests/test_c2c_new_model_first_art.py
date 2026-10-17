@@ -14,6 +14,7 @@ r"""★c-2c（129 上線直接阻斷）：manager 從畫面新建 Model 後掛�
 import hashlib
 import json as _j
 import os
+import tempfile  # noqa: E402  E2:測試產物預設改暫存區
 import socket
 import sqlite3
 import subprocess
@@ -26,7 +27,8 @@ import _atlas_dlg_helper as _dlg   # ★頁面內對話框的測試側回應器�
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
-SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots')
+# E2(2026-10-17 統籌紅線):測試產物預設不得寫進資料中心 ⇒ 沒設 SMARTPN_TEST_OUT 時落在暫存區
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or os.path.join(tempfile.gettempdir(), 'smartpn_test_out')), 'screenshots')
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'c2c_%d.db' % os.getpid())
 R = []
 EOLR = 60

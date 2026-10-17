@@ -19,19 +19,25 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
 VERDICTS = []
 
-ORIG = open(DB_PY, encoding='utf-8').read()
-SHA0 = hashlib.sha256(ORIG.encode('utf-8')).hexdigest()
+# E2 修理(2026-10-17):原本 text mode 讀(CRLF → LF)、newline='' 寫回 ⇒ 還原會把工作樹 database.py 的 CRLF
+#   安靜地換成 LF,而 sha 也用 text mode 算所以比不出來。改成位元組讀、位元組還原、位元組 sha。
+ORIG_RAW = open(DB_PY, 'rb').read()
+ORIG = ORIG_RAW.decode('utf-8')
+EOL = '\r\n' if '\r\n' in ORIG else '\n'
+SHA0 = hashlib.sha256(ORIG_RAW).hexdigest()
 print('修復版 database.py sha256 = %s' % SHA0)
 print()
 
 MUTANTS = [
+    # E2 修理:錨點跟著產品碼走。D-129-06(database.py 同段註解)把「AND p.header_id <> ?」拿掉,
+    #   改成「它自己有資料就優先用它」(ORDER BY (p.header_id = ?) DESC);舊錨點 0 次。
+    #   原病 = 來源只認呼叫端給的 header_id(add_art_to_model 給的是當場建的空 header)⇒ 導入 0 道。
+    #   破壞照原病下:來源限定 p.header_id = ?(參數順序不變:art, eolr, header_id)。
     ('M1 來源 header 改回「新建的空 header」（原病）',
-     "'WHERE UPPER(TRIM(p.art)) = UPPER(TRIM(?)) AND COALESCE(h.eolr, 60) = ? '\n"
-     "        'AND p.header_id <> ? GROUP BY p.header_id ORDER BY n DESC, p.header_id LIMIT 1',\n"
-     "        (art, eolr, header_id)).fetchone()",
-     "'WHERE UPPER(TRIM(p.art)) = UPPER(TRIM(?)) AND COALESCE(h.eolr, 60) = ? '\n"
-     "        'AND p.header_id = ? GROUP BY p.header_id ORDER BY n DESC, p.header_id LIMIT 1',\n"
-     "        (art, eolr, header_id)).fetchone()"),
+     "        'GROUP BY p.header_id '\n"
+     "        'ORDER BY (p.header_id = ?) DESC, n DESC, p.header_id LIMIT 1',",
+     "        'AND p.header_id = ? GROUP BY p.header_id '\n"
+     "        'ORDER BY n DESC, p.header_id LIMIT 1',"),
     ('M2 eolr 改回硬編 60（不再跟隨來源 ART）',
      'eolr_used = int(eolr) if eolr else (_infer_art_eolr(conn, a) or 60)',
      'eolr_used = int(eolr) if eolr else 60'),
@@ -39,9 +45,13 @@ MUTANTS = [
 
 
 def run_qc5():
+    # E2 修理:_qc5 預設把現場放 D:\atlas_model_timing、截圖寫資料中心 → 沒指定時一律改到暫存區(沙箱 seam)。
+    import tempfile
+    env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    env.setdefault('QC5_DIR', os.path.join(tempfile.gettempdir(), 'qc6_redproof_qc5'))
+    env.setdefault('SMARTPN_TEST_OUT', os.path.join(tempfile.gettempdir(), 'qc6_redproof_out'))
     p = subprocess.run([sys.executable, QC5], cwd=ROOT, capture_output=True,
-                       encoding='utf-8', errors='replace', timeout=1800,
-                       env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+                       encoding='utf-8', errors='replace', timeout=1800, env=env)
     out = (p.stdout or '') + (p.stderr or '')
     m = re.search(r'\[(綠|紅)\] T-3b', out)
     imported = re.search(r'model_ie_process 導入後=(\d+)', out)
@@ -64,7 +74,9 @@ try:
        'T-3b=%s　導入=%s 道' % (st, imp))
 
     for label, old, new in MUTANTS:
-        src = open(DB_PY, encoding='utf-8').read()
+        src_raw = open(DB_PY, 'rb').read()
+        src = src_raw.decode('utf-8')
+        old, new = old.replace('\n', EOL), new.replace('\n', EOL)
         try:
             broken = RF.replace_once(src, old, new)      # 機制層:錨點恰好一處、換了要變
         except RF.RedInvalid as ex:
@@ -78,11 +90,11 @@ try:
             ck('★%s → T-3b **必須翻紅**（紅在該紅的斷言上）' % label,
                st2 == '紅' and imp2 == '0', 'T-3b=%s　導入=%s 道' % (st2, imp2))
         finally:
-            open(DB_PY, 'w', encoding='utf-8', newline='').write(src)
+            open(DB_PY, 'wb').write(src_raw)
 
 finally:
-    open(DB_PY, 'w', encoding='utf-8', newline='').write(ORIG)
-    sha1 = hashlib.sha256(open(DB_PY, encoding='utf-8').read().encode('utf-8')).hexdigest()
+    open(DB_PY, 'wb').write(ORIG_RAW)
+    sha1 = hashlib.sha256(open(DB_PY, 'rb').read()).hexdigest()
     ck('Z 還原：database.py sha256 與突變前**逐位元相同**', sha1 == SHA0,
        '前 %s ／ 後 %s' % (SHA0[:16], sha1[:16]))
 

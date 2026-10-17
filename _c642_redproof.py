@@ -22,22 +22,21 @@ RF_PORT = os.environ.get('SIM7_PORT', '5153')
 
 
 def s14_rows(act, steps, tag):
-    """跑 `s14_run.py --act <act>`,回 (rc, [(step, ok, actual)]);actual = 該步驟的畫面/庫實得(產品行為)。"""
-    date = 'rfE_%s' % tag
-    out = os.path.join(ORD, 'S14_act%s_%s.json' % (act, date))
-    if os.path.exists(out):
-        os.remove(out)
-    env = dict(os.environ, SIM7_PORT=RF_PORT, SIM7_DATE=date, PYTHONIOENCODING='utf-8')
-    r = subprocess.run([sys.executable, 's14_run.py', '--act', act, '--headless'], cwd=ROOT,
-                       capture_output=True, encoding='utf-8', errors='replace', env=env, timeout=3600)
+    """跑 `s14_run.py --act <act>`,回 (rc, [(step, ok, actual)]);actual = 該步驟的畫面/庫實得(產品行為)。
+    ★E2 修理(2026-10-17):改走 tools/_sim7_sandbox.py —— 原本直接跑 s14_run.py,證據 JSON / 劇本結果 / 截圖
+      全寫進資料中心(sim7_env.E.DC 寫死),隔離庫落在共用 %TEMP%。沙箱把三者都導到本次暫存目錄,跑完刪掉。"""
+    import _sim7_sandbox as SB
+    sb_tag = 'rf_%s' % tag
+    rc, data, _db, tail = SB.run_s14(act, sb_tag, RF_PORT)
     rows = []
-    if not os.path.exists(out):
-        print('   (s14_run 沒寫出證據檔 rc=%s;輸出末段)%s' % (r.returncode, ((r.stdout or '') + (r.stderr or ''))[-600:]))
-    if os.path.exists(out):
-        for row in json.load(io.open(out, encoding='utf-8')):
+    if data is None:
+        print('   (s14_run 沒寫出證據檔 rc=%s;輸出末段)%s' % (rc, tail[-600:]))
+    else:
+        for row in data:
             if row['step'] in steps and row.get('act') != '一':
                 rows.append((row['step'], row['verdict'] == '過', str(row['actual'])))
-    return r.returncode, rows
+    SB.cleanup(sb_tag)
+    return rc, rows
 
 
 def verdict_of(rows, step):
@@ -51,9 +50,14 @@ P = 'ie_model_edit.html'
 STEP = 'M-1'
 # (好的, 壞的)
 PAIRS = [
-    ("      if(el.getAttribute('data-auto')==='1') return;\n"
-     "      if(!r){ if(v!=='') dirty=true; return; }",
-     "      if(!r){ if(v!=='') dirty=true; return; }"),
+    # E2 修理(2026-10-17):錨點跟著產品碼走 —— data-auto 那一行之後現在接 data-fb(v3 條 2)與 mt-seg 兩行,
+    #   舊錨點(下一行是 if(!r))0 次。破壞照舊:只拿掉 data-auto 那一行。
+    #   saveAll() 那一段(~3563)也有同樣兩行 ⇒ 帶上 gridDirty() 那段 C-642 註解最後一行才唯一。
+    ("中間那一次存檔就是**必定失敗**的存檔。\n"
+     "      if(el.getAttribute('data-auto')==='1') return;\n"
+     "      if(el.getAttribute('data-fb')==='1') return;",
+     "中間那一次存檔就是**必定失敗**的存檔。\n"
+     "      if(el.getAttribute('data-fb')==='1') return;"),
     ("body:JSON.stringify({eolr:EOLR,segment:SEG,rows:rows,stage_id:STAGE_ID})});",
      "body:JSON.stringify({eolr:EOLR,segment:SEG,rows:rows})});"),
     ("body:JSON.stringify({eolr:EOLR,segment:SEG,zone:z,after_seq:seq,stage_id:STAGE_ID})});",
@@ -105,7 +109,15 @@ print('★★還原之後重跑:RC=%d、M-1=%s' % (rc2, v2))
 print('   ★實得原文:%s' % actual2)
 V = RF.judge('C-642 拿掉 data-auto 跳過與 stage_id', STEP, RF.observations(rows0), rows, mech)
 print(V.line())
-print('紅向框架:' + RF.summary([V]))
-ok = (V.counted and v2 == '過' and h1 == h0)
+# E2 修理(2026-10-17):本紅向判【作廢待裁】,不計入。錨點修好、破壞真的下進去後,框架判「觀測值與正向完全相同」——
+#   根因:C-642 守的病是「data-auto 格(實際人數自動帶理論人數)讓 gridDirty() 恆真 → 結構動作前白存一次、沒帶 stage_id → 409
+#   → 送審沒發出」。63c0e32(C-1413)依 `DC\1_規格\M1_IE\中樞裁示_20261012_1045_禁止頂替與區數不得寫死.md` 第 7~11 行
+#   (條 1:實際人數未填不得用理論人數頂替)把自動帶值整段拿掉,ie_model_edit.html 已無任何地方設 data-auto="1"
+#   ⇒ 那個髒格結構上不會出現,拿掉 data-auto 跳過改變不了行為;同一個破壞裡的 stage_id 那一半,act 19 的流程
+#   (存檔都在切版之前、切版後不白存)也走不到。要再證 stage_id 那一半需另立被測斷言,不在本紅向範圍。
+print('[作廢待裁] C-642 拿掉 data-auto 跳過與 stage_id(被測 M-1):保護已不在 —— 63c0e32(C-1413 禁止頂替)、'
+      '中樞裁示_20261012_1045_禁止頂替與區數不得寫死.md:7-11(不計入)')
+print('紅向框架:' + RF.summary([]))
+ok = (v2 == '過' and h1 == h0)
 print('★★紅向 = %s(★要 弄壞→觀測值變且不過、還原→過、sha256 相同)' % ('PASS' if ok else 'FAIL'))
 sys.exit(0 if ok else 1)

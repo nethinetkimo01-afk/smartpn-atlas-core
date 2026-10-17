@@ -366,11 +366,107 @@ if __name__ == '__main__':
         import traceback
         traceback.print_exc()
         _rc = 1
-    _why = '恆等式紅向:對照組是本檔自寫的 SQL,產品函式沒有被換回舊寫法跑過,被測程式沒跑'
-    V = [RF.Verdict('對照組:明細無版本條件', '①', RF.INVALID, _why),
-         RF.Verdict('對照組:加總不限版', '③/④', RF.INVALID, _why),
-         RF.Verdict('對照組:DELETE 不帶版本', '⑥b', RF.INVALID, _why)]
+    # ★E2 修理(2026-10-17):三個「對照組」原本是本檔自寫的 SQL(恆等式紅向,產品沒跑)。改成真的弄壞產品:
+    #   讀 flask_backend/database.py 原始碼,RF.replace_once 把被測那一句的「限定版本」拿掉(stage_id=? → (stage_id=? OR 1=1)),
+    #   在記憶體 exec 成一份壞模組(磁碟不動),在【C-511 現行形狀】的隔離庫上跑產品函式,觀測值 = 產品回傳。
+    #   ★上面 main()/main2() 的夾具還是 C-511 之前「一道工序兩個 EOLR 各一列」的形狀(4ae4068 之後源頭欄只存一列 eolr=0),
+    #     所以那幾條 ①②③④⑤⑥⑦ 在現行碼上正向就紅 —— 那是舊夾具落後,不拿來判;紅向框架改用下面的 C-511 夾具。
+    #   ③/④ 只判 ③(get_model_mp_derived):④ list_ie_models 只認【已核准鎖定版】(model_ie_stage_approved),
+    #     本夾具不走核准,④ 正向必為空,放進被測會讓框架照規則判無效。
+    import io
+    import types
+    import shutil as _sh
+    DBSRC_PATH = os.path.join(HERE, 'flask_backend', 'database.py')
+    _SRC0 = io.open(DBSRC_PATH, encoding='utf-8', newline='').read()
+    _EOL = '\r\n' if '\r\n' in _SRC0 else '\n'
+    ZONE11 = '針車主流'
+
+    def _db_module(old=None, new=None, tag='good'):
+        src = _SRC0
+        if old is not None:
+            src = RF.replace_once(src, old.replace('\n', _EOL), new.replace('\n', _EOL))
+        m = types.ModuleType('database_rf_%s' % tag)
+        m.__file__ = DBSRC_PATH
+        exec(compile(src, DBSRC_PATH, 'exec'), m.__dict__)
+        return m
+
+    def _fixture11(D):
+        path = os.path.join(tempfile.mkdtemp(prefix='g2b11_'), 'db.sqlite')
+        os.environ['ATLAS_DB'] = path
+        for n_ in ('DB_PATH', 'DB', 'DBFILE', 'DB_FILE'):
+            if hasattr(D, n_):
+                setattr(D, n_, path)
+        D.init_db()
+        cx = sqlite3.connect(path)
+        cx.execute("INSERT INTO model (id, model_key, display_name) VALUES (1, 'SIM-M-KEY', 'SIM-M')")
+        cx.execute("INSERT INTO model_ie_stage (model_id, stage_name) VALUES (1, 'v1')")
+        v1_ = cx.execute('SELECT last_insert_rowid()').fetchone()[0]
+        for s in range(1, 5):
+            cx.execute('INSERT INTO model_ie_process (model_id, eolr, segment, zone, seq, part_name, normal_time, '
+                       'allowance_pct, stage_id) VALUES (1, ?, ?, ?, ?, ?, ?, 10, ?)',
+                       (D.CANON_EOLR, 'stitching', ZONE11, s, 'P-%d' % s, s * 10.0, v1_))
+            rid = cx.execute('SELECT last_insert_rowid()').fetchone()[0]
+            cx.execute('INSERT INTO model_ie_row_actual (row_id, eolr, actual_operators) VALUES (?, 60, 1.0)', (rid,))
+            cx.execute('INSERT INTO model_ie_row_actual (row_id, eolr, actual_operators) VALUES (?, 120, 2.0)', (rid,))
+        cx.commit(); cx.close()
+        r_ = D.create_model_ie_stage(1, 'v2', source_stage_id=v1_, user='ed1')
+        assert r_.get('ok'), r_
+        return path, v1_, r_['stage_id']
+
+    def _obs(D, which):
+        path, v1_, v2_ = _fixture11(D)
+        cx = sqlite3.connect(path)
+        if which == '①':
+            sh_ = D.get_model_ie_sheet(1, 60, 'stitching', stage_id=v2_)
+            n_ = sum(len(z['rows']) for z in sh_.get('zones', []))
+            return [('①', bool(sh_.get('ok')) and n_ == 4, n_)]
+        if which == '③':
+            mp_ = D.get_model_mp_derived(1, 60, stage_id=v2_)
+            v_ = (mp_.get('actual') or {}).get('stitching')
+            return [('③', v_ == 4.0, v_)]
+        if which == '⑥b':
+            b_ = fp(cx, v1_); cx.close()
+            dres_ = D.delete_model_ie_row(1, 60, 'stitching', ZONE11, 2, user='ed1', stage_id=v2_)
+            cx = sqlite3.connect(path)
+            left_ = cx.execute('SELECT COUNT(*) FROM model_ie_process WHERE stage_id=?', (v1_,)).fetchone()[0]
+            a_ = fp(cx, v1_); cx.close()
+            return [('⑥b', bool(dres_.get('ok')) and left_ == 4 and a_ == b_, (left_, a_ == b_))]
+
+    MUTS = [
+        ('對照組:明細無版本條件', '①',
+         "AND segment=? AND stage_id=? ORDER BY zone,seq'",
+         "AND segment=? AND (stage_id=? OR 1=1) ORDER BY zone,seq'"),
+        ('對照組:加總不限版', '③',
+         "'machine_time,bobbin_change_time,row_eolr '\n"
+         "            'FROM model_ie_process WHERE model_id=? AND eolr=? AND stage_id=?',",
+         "'machine_time,bobbin_change_time,row_eolr '\n"
+         "            'FROM model_ie_process WHERE model_id=? AND eolr=? AND (stage_id=? OR 1=1)',"),
+        ('對照組:DELETE 不帶版本', '⑥b',
+         "            'DELETE FROM model_ie_process '\n"
+         "            ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND stage_id=? '",
+         "            'DELETE FROM model_ie_process '\n"
+         "            ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND (stage_id=? OR 1=1) '"),
+    ]
+    print('\n' + '=' * 92)
+    print('紅向框架(C-511 夾具 × 產品碼真破壞)')
+    print('=' * 92)
+    GOOD = _db_module()
+    V = []
+    for nm, tg, old, new in MUTS:
+        base_ = _obs(GOOD, tg)
+        print('  正向 %s → %s' % (tg, base_))
+        mech_, red_ = None, []
+        try:
+            BAD = _db_module(old, new, tag=tg)
+            red_ = _obs(BAD, tg)
+            print('  紅向 %s → %s' % (tg, red_))
+        except RF.RedInvalid as ex:
+            mech_ = str(ex)
+        V.append(RF.judge(nm, tg, RF.observations(base_), red_, mech_))
+    _SRC1 = io.open(DBSRC_PATH, encoding='utf-8', newline='').read()
+    print('  database.py 磁碟上逐位元未動 = %s' % (_SRC1 == _SRC0))
     for v in V:
         print(v.line())
     print('紅向框架:' + RF.summary(V))
+    _rc = 0 if all(v.counted for v in V) else 1
     sys.exit(1 if (_rc not in (0, None) or not all(v.counted for v in V)) else 0)

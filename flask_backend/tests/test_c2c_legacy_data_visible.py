@@ -16,6 +16,7 @@ r"""★追加驗收：129【既有資料】的可見性（Jim 2026-08-03 加進 
 """
 import json as _j
 import os
+import tempfile  # noqa: E402  E2:測試產物預設改暫存區
 import shutil
 import socket
 import sqlite3
@@ -27,7 +28,8 @@ import urllib.request
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
-SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots')
+# E2(2026-10-17 統籌紅線):測試產物預設不得寫進資料中心 ⇒ 沒設 SMARTPN_TEST_OUT 時落在暫存區
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or os.path.join(tempfile.gettempdir(), 'smartpn_test_out')), 'screenshots')
 SRC = os.environ.get('ATLAS_FIXTURE_DB',
                      r'C:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db')
 WORK = os.path.join(r'D:\wk_f065', 'legacy_vis_%d.db' % os.getpid())
@@ -211,8 +213,12 @@ def main():
         #   ∴ 正確的期望是「**來源 EOLR 那一份** == 來源列數」，而不是整表列數。
         #   ★實得（2026-08-05 真形狀複本）：整表 1156 ＝ 578(eolr=120，來源) + 578(eolr=60，鏡射)。
         #   ★這是把一條斷言拆成**兩條更嚴的**（多驗了鏡射與 F-076），不是放寬判準。
+        # ★E2 修理(2026-10-17):C-511(4ae4068「EOLR 兩版同源」)之後源頭欄只存【一列】,eolr = CANON_EOLR = 0
+        #   (`DC\1_規格\M1_IE\10_SPEC_合併版_草稿_v2.md` 第 30611 行:工序本體一份不變,C-511、CANON_EOLR = 0)。
+        #   ⇒ 導入的本體列落在 eolr=0,不在來源 EOLR;只查 eolr=來源 會恆為 0(正向就紅)。
+        #   改成「來源 EOLR 或本尊列」:兩邊都有(重複導入)時加總會 ≠ 來源列數,照樣紅 —— 不是放寬。
         n_mip_src_eolr = cc.execute(
-            'SELECT COUNT(*) FROM model_ie_process WHERE model_id=? AND eolr=?',
+            'SELECT COUNT(*) FROM model_ie_process WHERE model_id=? AND eolr IN (?, 0)',
             (MID, S['eolr'])).fetchone()[0]
         n_mip_other = cc.execute(
             'SELECT COUNT(*) FROM model_ie_process WHERE model_id=? AND eolr<>?',

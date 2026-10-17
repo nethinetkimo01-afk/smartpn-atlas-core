@@ -49,9 +49,11 @@ def rows_of(txt, ids):
             res.append((k, ' False' not in line, (line.strip(), rep.get(EVID.get(k, ''), '(證據檔沒有)'))))
     return res
 
+# E2 修理(2026-10-17):錨點跟著產品碼走 —— 選擇器 `:is(input,select).ghc` 已收斂成共用常數 CELL_TAG
+#   (`'td[data-group-cell] '+CELL_TAG+'.ghc'`),舊錨點 0 次;其餘逐字相同,破壞不變。
 MUT_A_FROM = """  document.querySelectorAll('table.zt[data-zone]').forEach(t=>{
     const z=t.getAttribute('data-zone');
-    t.querySelectorAll('td[data-group-cell] :is(input,select).ghc').forEach(inp=>{
+    t.querySelectorAll('td[data-group-cell] '+CELL_TAG+'.ghc').forEach(inp=>{
       const raw=((inp.value||'')+'').trim();
       if(raw==='') return;
       const v=parseFloat(raw);

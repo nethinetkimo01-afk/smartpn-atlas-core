@@ -105,7 +105,9 @@ say('② 前 2 筆逐格 bit 相同', len(before) == 2 and diff == [],
 seqs = [x['seq'] for x in after]
 say('③ 接在後面', seqs == list(range(1, 11)) and
     [x['process_name'] for x in after[2:]] == ['來源第%d道' % i for i in range(1, 9)],
-    'seq=%s;後 8 筆的名稱 = 來源那 8 筆' % seqs)
+    # E2(2026-10-17):實得要印出依 seq 排的名稱 —— 只印 seq 時「插在前面」與「接在後面」seq 都是 1..10,
+    #   判準會翻紅、印出來的實得卻一模一樣(紅向框架判觀測值不變)。判準本身一個字未改。
+    'seq=%s;依 seq 的名稱=%s;後 8 筆的名稱 = 來源那 8 筆' % (seqs, [x['process_name'] for x in after]))
 srcstd = [x['standard_time'] for x in snap(1, 11)]
 newstd = [x['standard_time'] for x in after[2:]]
 say('④ 公式欄不複製', all(v is not None for v in srcstd) and all(v is None for v in newstd),

@@ -70,6 +70,11 @@ def run_test():
                 b = int(seg.split('/')[1].split('紅')[0].strip())
             except Exception:
                 pass
+    if g == 0 and b == 0:   # E2:被測腳本中斷(實得過一次 0 綠 / 0 紅)→ 印末段查原因,不重跑湊綠
+        print('  [診斷] 被測腳本 exit=%d,輸出末 15 行(已遮 ART):' % p.returncode)
+        import re as _re
+        for ln in p.stdout.split('\n')[-15:]:
+            print('    | ' + _re.sub(r'\b[A-Z]{2}\d{3,}\b', '<ART>', ln))
     return p.returncode, g, b, rows
 
 
@@ -84,6 +89,10 @@ def main():
     print('  動手前 database.py sha256 = %s' % sha_before)
 
     text = orig.decode('utf-8')
+    # E2 修理(2026-10-17):錨點以 \n 寫,工作樹 database.py 是 CRLF ⇒ 換成檔案實際行尾再比(不是放寬)
+    global FIXED, BROKEN
+    _eol = '\r\n' if '\r\n' in text else '\n'
+    FIXED, BROKEN = FIXED.replace('\n', _eol), BROKEN.replace('\n', _eol)
     ck('M-0 前提：修復後的寫法真的在檔案裡（否則本檔在測一個不存在的東西）',
        FIXED in text, '找到 %d 次' % text.count(FIXED))
     if FIXED not in text:
@@ -114,7 +123,7 @@ def main():
         with open(DB_PY, 'wb') as f:
             f.write(broken.encode('utf-8'))
         ck('M-2 已把修復實體抽掉（換回 `AND p.header_id <> ?`）',
-           BROKEN in open(DB_PY, encoding='utf-8').read())
+           BROKEN in open(DB_PY, encoding='utf-8', newline='').read())   # E2:不轉行尾
 
         code2, g2, b2, rows2 = run_test()
         ck('M-3 ★★抽掉修復後該測試**真的轉紅**（否則它根本沒在測這件事）',

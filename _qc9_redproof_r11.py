@@ -37,14 +37,18 @@ def guard_rows(out, wants):
                 res.append((w, t.startswith('[綠]'), t))
     return res
 
-GATE_UPSERT = """        _lk = _model_locked_error(model_id, conn)
+# E2 修理(2026-10-17):錨點跟著產品碼走 —— 鎖閘在 C-1xx 合成 `_model_frozen_error()`(鎖定 ＋ 待審同一個入口,
+#   database.py 該函式 docstring:「R11 那次就是只擋改不擋刪」),upsert / delete 兩條路各一處;
+#   同一行在檔內共 5 處(改一格 / 整批存 / 刪道 / 插道 / 搬移),所以錨點帶上下一行的註解才唯一。
+#   錨點用 \n 寫,施加前換成 database.py 實際行尾(工作樹 CRLF / 主控 LF)。
+GATE_UPSERT = """        _lk = _model_frozen_error(model_id, conn, stage_id, eolr)
         if _lk:
             return _lk
-        row = conn.execute('SELECT id FROM model_ie_process WHERE model_id=? AND eolr=? '"""
-GATE_DELETE = """        _lk = _model_locked_error(model_id, conn)
+        # ★G2-3：先把「寫到哪一版」定下來。"""
+GATE_DELETE = """        _lk = _model_frozen_error(model_id, conn, stage_id, eolr)
         if _lk:
             return _lk
-        cur = conn.execute("""
+        # ★F-059：刪道要**兩個 EOLR 一起刪**。"""
 
 
 def ck(n, ok, d=''):
@@ -65,10 +69,10 @@ def run_guard():
 
 MUTS = [
     ('MUT-R11a 抽掉「改」的鎖閘', GATE_UPSERT,
-     """        row = conn.execute('SELECT id FROM model_ie_process WHERE model_id=? AND eolr=? '""",
+     """        # ★G2-3：先把「寫到哪一版」定下來。""",
      ('⑤-b', '⑤-c')),
     ('MUT-R11b 抽掉「刪」的鎖閘', GATE_DELETE,
-     """        cur = conn.execute(""",
+     """        # ★F-059：刪道要**兩個 EOLR 一起刪**。""",
      ('⑤-d', '⑤-e')),
 ]
 
@@ -85,7 +89,9 @@ def main():
     ck('P0 前提自證：未突變時 R11 全綠（否則紅向沒有意義）', rc0 == 0,
        'rc=%d／紅條數 %d' % (rc0, out0.count('[紅]')))
 
+    eol = '\r\n' if '\r\n' in src0 else '\n'
     for name, old, new, want in MUTS:
+        old, new = old.replace('\n', eol), new.replace('\n', eol)
         print('\n-- %s --' % name)
         cnt = src0.count(old)
         if cnt != 1:

@@ -24,6 +24,7 @@ R = []
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
 VERDICTS = []
+VOID = []
 BASE_OUT = ['']
 
 
@@ -118,19 +119,16 @@ def main():
     ck('B-0 未突變時 test_q2_five 全綠（沒有基線就沒有「轉紅」可言）',
        b == 0 and g > 0, '%d 綠 / %d 紅' % (g, b))
 
-    phase('M1 抽掉 EOLR 連動：upsert 不再同步另一版',
-          DBPY,
-          '        _sync_sibling_eolr(conn, model_id, e, seg, z, int(seq), user)',
-          '        pass  # QC12 mutation：抽掉 F-059 連動',
-          ['R4-2', 'R4-3', 'R4-6'])
-
-    phase('M2 刪道只刪一版：把兩版一起刪改回單版',
-          DBPY,
-          "            ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND eolr IN (%s)'",
-          "            ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND eolr IN (%s)'"
-          " if False else"
-          " ' WHERE model_id=? AND segment=? AND zone=? AND seq=? AND eolr=?'",
-          ['R4-7'])
+    # E2 修理(2026-10-17):M1 / M2 判【作廢待裁】,不計入、不再對產品碼下破壞。
+    #   兩者要抽的保護(upsert 時把源頭欄同步到另一版 / 刪道兩版一起刪)在 4ae4068(C-505~C-516,C-511「EOLR 兩版同源」)
+    #   之後已不存在:一道工序只存【一列】(eolr = CANON_EOLR = 0),_sync_sibling_eolr() 是回 0 的空殼、
+    #   _eolr_both() 只回 [CANON_EOLR]。兩版不可能分岔是【結構】保證,抽掉同步/單版刪都改變不了行為。
+    #   規格明文:`DC\1_規格\01_JIM做事邏輯.md` 第 7465~7467 行(不得用「兩邊都寫、再加一支 sync」;
+    #   S0 EOLR 同源 = 源頭欄只存一份)、`DC\1_規格\M1_IE\10_SPEC_合併版_草稿_v2.md` 第 30611 行(工序本體一份不變,C-511)。
+    for _n, _t in (('M1 抽掉 EOLR 連動：upsert 不再同步另一版', ['R4-2', 'R4-3', 'R4-6']),
+                   ('M2 刪道只刪一版：把兩版一起刪改回單版', ['R4-7'])):
+        print('\n-- %s --\n  [作廢待裁] 保護已不在(4ae4068 / C-511),不下破壞、不計入' % _n)
+        VOID.append((_n, _t))
 
     phase('M4 精度：zone_rollup 改成先四捨五入再加總',
           DBPY,
@@ -148,6 +146,9 @@ def main():
     print('=' * 96)
     for v in VERDICTS:
         print(v.line())
+    for n, tg in VOID:
+        print('[作廢待裁] %s(被測 %s):保護已不在 —— 4ae4068(C-511 EOLR 兩版同源,CANON_EOLR=0);'
+              '01_JIM做事邏輯.md:7465-7467、10_SPEC_合併版_草稿_v2.md:30611(不計入)' % (n, tg))
     print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
 

@@ -21,11 +21,21 @@ DBPY = os.path.join(HERE, 'flask_backend', 'database.py')
 XLSX = r'D:\smartpn-datacenter\DC\1_規格\IE規格書_Jim版.xlsx'
 SRC0 = io.open(DBPY, encoding='utf-8', newline='').read()
 SHA0 = hashlib.sha256(SRC0.encode('utf-8')).hexdigest()
+NL = '\r\n' if '\r\n' in SRC0 else '\n'   # E2:工作樹 CRLF / 主控 LF 都要能命中多行錨點
 print('★被測物 sha256(跑之前) =', SHA0)
 
 sys.path.insert(0, os.path.join(HERE, 'flask_backend'))
 import openpyxl
-F_G32 = openpyxl.load_workbook(XLSX)['針車']['G32'].value
+F_G32_XLSX = openpyxl.load_workbook(XLSX)['針車']['G32'].value
+# E2 修理(2026-10-17):判準落後於現行規格 —— `DC\1_規格\M1_IE\10_SPEC.md` 2-4-1(第 677、695~696 行,C-1288):
+#   「否則」那一半 Excel 原文指到下一列(第 33 列),中樞判定是複製位移,照【同一列】寫。
+#   產品 C-1289 已照改(database.py row_normal_time 末行)。∴ 規格書期望值 = Excel 原字串把第 33 列換成第 32 列;
+#   原字串若不再含 C33/D33/E33/F33(Excel 被改過)→ 直接中斷,不安靜地照舊式算。
+assert all(c in F_G32_XLSX for c in ('C33', 'D33', 'E33', 'F33')), F_G32_XLSX
+F_G32 = F_G32_XLSX
+for _c in ('C', 'D', 'E', 'F'):
+    F_G32 = F_G32.replace(_c + '33', _c + '32')
+print('★規格書 2-4-1 判準(同一列) =', F_G32)
 
 
 def excel_eval(formula, cells):
@@ -81,16 +91,14 @@ V = []
 print('   ⇒ RC = %d' % (1 if green else 0))
 
 # ── RED-1 ────────────────────────────────────────────────────────────────
-RED1_OLD = """    nxt = row.get('_next_row') or {}
-    def _blank0(k):
-        v = _row_num(nxt, k)
-        return 0.0 if v is None else v          # ★Excel 空白格 ＝ 0
-    return (_blank0('bobbin_change_time') + _blank0('manual_time')
-            + _blank0('clamp_change_time') - _blank0('machine_time'))"""
-RED1_NEW = """    return None"""
+# E2 修理:FALSE 分支現在是 C-1289 的同一列式(ae923c1 起),錨點改指向它
+RED1_OLD = """    return (bob + manual + clamp) - mach
+"""
+RED1_NEW = """    return None
+"""
 print('\n★RED-1 · FALSE 分支改回 None(C-310 舊做法)')
 try:
-    red1 = run(load(RF.replace_once(SRC0, RED1_OLD, RED1_NEW), 'db_red1'), 'red1')   # 機制層
+    red1 = run(load(RF.replace_once(SRC0, RED1_OLD.replace('\n', NL), RED1_NEW.replace('\n', NL)), 'db_red1'), 'red1')   # 機制層
     V.append(RF.judge('RED-1 FALSE 分支改回 None', 'G32', BASE, RES['red1']))
 except RF.RedInvalid as ex:
     red1 = 0
@@ -98,6 +106,10 @@ except RF.RedInvalid as ex:
 print('   ⇒ RC = %d %s' % (1 if red1 else 0, '★翻紅' if red1 else '★★沒翻紅 = 判準是恆綠的'))
 
 # ── RED-2 ────────────────────────────────────────────────────────────────
+# E2 修理:RED-2 判【作廢待裁】,不計入。保護已不在:row_normal_time() 自 ae923c1(C-1339 帶入 C-1289)起
+#   FALSE 分支改用同一列,不再讀 row['_next_row'];規格 `DC\1_規格\M1_IE\10_SPEC.md` 2-4-1 第 695~696 行明文取代。
+#   _ie_attach_next() 變 no-op 已不可能改變 row_normal_time 的回傳 → 紅向無從成立。仍跑一次留觀測值當證據。
+VOID = []
 RED2_OLD = """    buckets = {}
     for r in rows:
         buckets.setdefault((r.get('segment'), r.get('zone')), []).append(r)"""
@@ -107,17 +119,19 @@ RED2_NEW = """    return rows
         buckets.setdefault((r.get('segment'), r.get('zone')), []).append(r)"""
 print('\n★RED-2 · `_ie_attach_next()` 變 no-op(不掛下一列)')
 try:
-    red2 = run(load(RF.replace_once(SRC0, RED2_OLD, RED2_NEW), 'db_red2'), 'red2')   # 機制層
-    V.append(RF.judge('RED-2 _ie_attach_next() 變 no-op', 'G32', BASE, RES['red2']))
+    red2 = run(load(RF.replace_once(SRC0, RED2_OLD.replace('\n', NL), RED2_NEW.replace('\n', NL)), 'db_red2'), 'red2')   # 機制層
+    VOID.append(RF.judge('RED-2 _ie_attach_next() 變 no-op', 'G32', BASE, RES['red2']))
 except RF.RedInvalid as ex:
     red2 = 0
-    V.append(RF.judge('RED-2 _ie_attach_next() 變 no-op', 'G32', BASE, [], str(ex)))
-print('   ⇒ RC = %d %s' % (1 if red2 else 0, '★翻紅' if red2 else '★★沒翻紅'))
+    VOID.append(RF.judge('RED-2 _ie_attach_next() 變 no-op', 'G32', BASE, [], str(ex)))
+print('   ⇒ RC = %d(作廢待裁,不計入)' % (1 if red2 else 0))
 
 SHA1 = hashlib.sha256(io.open(DBPY, encoding='utf-8', newline='').read().encode('utf-8')).hexdigest()
 print('\n★還原 sha256(跑之後) =', SHA1, '⇒', '★★逐位元相同' if SHA1 == SHA0 else '★★★被測物被動過')
 for v in V:
     print(v.line())
+for v in VOID:
+    print('[作廢待裁] %s(框架判 %s:%s)—— 保護已不在(ae923c1;10_SPEC.md 2-4-1 第 695~696 行),不計入' % (v.name, v.state, v.why))
 print('紅向框架:' + RF.summary(V))
 ok = (green == 0) and all(v.counted for v in V) and (SHA1 == SHA0)
 print('\n★★D3 紅向 = %s' % ('PASS' if ok else 'FAIL'))

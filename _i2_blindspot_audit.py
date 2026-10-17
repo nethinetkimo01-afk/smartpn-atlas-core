@@ -36,6 +36,9 @@ OUTS = {}                                 # (tag, 測試名) → 該支測試的
 # 紅向框架:每個注入綁定新守衛 test_i2_blindspot_guards 裡「專門照它」的那條斷言(原本是「任何一支紅就算有防護」)
 GUARD = 'i2_blindspot_guards'
 TARGET = {'D-1': None, 'D-2': 'G-WIRE', 'D-3': 'G-ONE2ONE', 'D-4a': 'G-CELL', 'D-4b': 'G-TYPE-1', 'D-4c': 'G-OCC'}
+# ★E2 修理(2026-10-17):D-1 原本「無綁定」→ 恆判無效。死按鈕「＋ 新增鞋型」由既有測試 c2c_new_model 的 A-1(真點 #btn-new-shoe
+#   後列表看得到鞋型)守著 ⇒ 綁 (測試, 斷言前綴) = ('c2c_new_model', 'A-1')。其餘照舊綁新守衛。
+TARGET_TEST = {'D-1': ('c2c_new_model', 'A-1')}
 
 
 def guard_rows(out, prefix):
@@ -70,47 +73,47 @@ FAST = {'i2_blindspot_guards', 'c2c_new_model'}
 # ── 六個注入（Jim 點名的四類；D-4 拆三個子形狀）─────────────────────────────
 #   (代號, 說明, 檔案, 找, 換)
 INJECTIONS = [
+    # ★E2 修理:錨點跟著產品碼走 —— 鈕上的字改由 i18n 填(set('btn-new-shoe', …)),HTML 裡按鈕是空的,舊錨點 0 次。
     ('D-1', '死按鈕：「＋ 新增鞋型」的 onclick 換成靜默 return',
      'ie_list.html',
-     '<button class="btn g" id="btn-new-shoe" onclick="newShoe()">＋ 新增鞋型</button>',
-     '<button class="btn g" id="btn-new-shoe" onclick="return;">＋ 新增鞋型</button>'),
+     '<button class="btn g" id="btn-new-shoe" onclick="newShoe()"></button>',
+     '<button class="btn g" id="btn-new-shoe" onclick="return;"></button>'),
 
     ('D-2', '接錯線：ie_detail 的 Excel 匯出改接編制表的資料',
      'ie_detail.html',
      "function exportExcel(){ if(headerId) window.location.href='/api/ie/export/'+headerId; }",
      "function exportExcel(){ if(headerId) window.location.href='/api/bianche/export?month=2026-08'; }"),
 
+    # ★E2 修理:錨點跟著產品碼走 —— 列表改成依群組(gp)畫,鞋名格現在是 '<td class="shoe"'+rs+'>'+esc(r.shoe),舊錨點 0 次。
     ('D-3', '顯示內容錯：鞋名欄改成顯示「鞋名+EOLR」串接字串',
      'ie_list.html',
-     "h+='<td class=\"shoe\" rowspan=\"'+b.rows.length+'\">'+esc(b.shoe)+'</td>'+",
-     "h+='<td class=\"shoe\" rowspan=\"'+b.rows.length+'\">'+esc(b.shoe+'-'+((b.rows[0]||{}).eolr||''))+'</td>'+"),
+     "'<td class=\"shoe\"'+rs+'>'+esc(r.shoe)+'</td>'+",
+     "'<td class=\"shoe\"'+rs+'>'+esc(r.shoe+'-'+(r.eolr||''))+'</td>'+"),
 
+    # ★E2 修理(2026-10-17):D-4a/b/c 原本注入在舊頁 ie_cell_detail.html(header 路)。守衛夾具下那一頁的機種格
+    #   與針車列根本渲染不出來(守衛自己的註解:「舊頁的針車列在本夾具下渲染不出來」)⇒ 注入下去、量到的格子一模一樣
+    #   (框架判「觀測值不變」)。同一個缺陷形狀(機種下拉脫離儲存格／標準時間格彈下拉／下拉撐寬蓋住別欄)
+    #   現在住在現行編輯頁 ie_model_edit.html(C-741 機種二階 mtPairHtml、衍生欄 der 分支)⇒ 注入改打在那裡。
     ('D-4a', '版面：機種下拉脫離儲存格，改 fixed 定位在畫面右上角',
-     'ie_cell_detail.html',
-     '`<select class="cell-inp mt-mac" onchange="saveSingleField(this,${pid},\'equipment_type\')">'
-     '${mtMachineOptionsHtml(defSeg, cur)}</select>`',
-     '`<select class="cell-inp mt-mac" style="position:fixed;top:4px;right:4px;z-index:99999;width:260px" '
-     'onchange="saveSingleField(this,${pid},\'equipment_type\')">'
-     '${mtMachineOptionsHtml(defSeg, cur)}</select>`'),
+     'ie_model_edit.html',
+     "' onchange=\"mtSegChange(this)\" style=\"display:block;width:94%;margin-bottom:2px;padding:3px 4px;'+",
+     "' onchange=\"mtSegChange(this)\" style=\"position:fixed;top:4px;right:4px;z-index:99999;width:260px;display:block;margin-bottom:2px;padding:3px 4px;'+"),
 
     ('D-4b', '命中區：標準時間格點下去彈出設備清單',
-     'ie_cell_detail.html',
-     "  if (col === 'standard_time') {\n    let computed = val;",
-     "  if (col === 'standard_time') {\n"
-     "    if (Array.isArray(MACHINE_TYPES) && MACHINE_TYPES.length && !locked) {\n"
-     "      return `<td class=\"num\" style=\"padding:0\">`\n"
-     "           + `<select class=\"cell-inp mt-mac\">${mtMachineOptionsHtml('ALL','')}</select>`\n"
-     "           + `</td>`;\n"
-     "    }\n"
-     "    let computed = val;"),
+     'ie_model_edit.html',
+     "    if(m.k==='der'){\n"
+     "      // ★衍生欄一律取",
+     "    if(m.k==='der' && c==='standard_time'){\n"
+     "      h+='<td class=\"mp-cell\"><select class=\"cell-inp mt-mac\">'+mtOptionsFor('',r[c])+'</select></td>';\n"
+     "    }else if(m.k==='der'){\n"
+     "      // ★衍生欄一律取"),
 
+    #   ★D-4c 用 position:absolute:現行機種格的 td 帶 overflow:hidden(2026-10-12 欄寬鎖定 colFixStyle),relative 的超寬下拉
+    #     會被 td 裁掉、蓋不到隔壁(實跑:G-OCC 觀測值不變);absolute 的包含塊在 td 外裁不到 —— 才是「蓋住右邊其它欄位」的形狀。
     ('D-4c', '遮擋：機種下拉撐成超寬並拉高 z-index，蓋住右邊其它欄位',
-     'ie_cell_detail.html',
-     '`<select class="cell-inp mt-seg" style="font-size:10px;margin-bottom:1px" '
-     'onchange="mtRebuild(this,${pid})">${mtSegOptionsHtml(defSeg)}</select>`',
-     '`<select class="cell-inp mt-seg" style="font-size:10px;margin-bottom:1px;'
-     'position:relative;z-index:9999;width:640px" '
-     'onchange="mtRebuild(this,${pid})">${mtSegOptionsHtml(defSeg)}</select>`'),
+     'ie_model_edit.html',
+     "' onchange=\"mtSegChange(this)\" style=\"display:block;width:94%;margin-bottom:2px;padding:3px 4px;'+",
+     "' onchange=\"mtSegChange(this)\" style=\"position:absolute;z-index:9999;width:640px;display:block;margin-bottom:2px;padding:3px 4px;'+"),
 ]
 
 
@@ -158,6 +161,8 @@ def apply_injection(fname, find, repl):
     with open(p, 'rb') as f:
         orig = f.read()
     text = orig.decode('utf-8')
+    if '\r\n' in text:                      # E2:多行錨點以 \n 寫,對齊檔案實際行尾
+        find, repl = find.replace('\n', '\r\n'), repl.replace('\n', '\r\n')
     n = text.count(find)
     try:
         broken = RF.replace_once(text, find, repl)   # 機制層:錨點恰好一處、換了要變
@@ -238,7 +243,15 @@ def main():
               % (ok_restore, sha_before[:12]))
 
         tgt = TARGET.get(code)
-        if tgt is None:
+        if code in TARGET_TEST:
+            _tn, _tp = TARGET_TEST[code]
+            if _tn not in after:
+                VERDICTS.append(RF.judge(code + ' ' + desc[:20], _tp, {}, [], '本輪清單沒有跑 %s' % _tn))
+            else:
+                VERDICTS.append(RF.judge(code + ' ' + desc[:20], _tp,
+                                         RF.observations(guard_rows(OUTS.get(('BASE', _tn)), _tp)),
+                                         guard_rows(OUTS.get((code, _tn)), _tp)))
+        elif tgt is None:
             VERDICTS.append(RF.Verdict(code + ' ' + desc[:20], '(無綁定)', RF.INVALID,
                                        '新守衛沒有專門照這一類的斷言,原本只能用「任何一支紅」判 —— 綁不到被測斷言'))
         elif GUARD not in after:

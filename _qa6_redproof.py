@@ -153,8 +153,11 @@ def main():
 
     # ③ 讓 list_ie_models 退回「不帶 segment/zone」的舊算法（本輪抓到的那個病）
     round_('③ list_ie_models 退回不帶 segment/zone 的舊算法', DBF,
-           """                roll = zone_rollup(zrows, k[1], k[2], z)""",
-           """                roll = zone_rollup(zrows, k[1], k[2], '__NO_SUCH_ZONE__')""",
+           # E2 修理(2026-10-17):錨點跟著產品碼走 —— C-918 之後這一行多帶 groups=(換行接續),舊錨點 0 次
+           """                roll = zone_rollup(zrows, k[1], k[2], z,
+                                   groups=_gmap.get((k[0], k[1], k[2], z)))""",
+           """                roll = zone_rollup(zrows, k[1], k[2], '__NO_SUCH_ZONE__',
+                                   groups=_gmap.get((k[0], k[1], k[2], z)))""",
            {'T-2', 'T-3'})
 
     # ④ 故意種一條反斜線路由 → U-3 機械守衛必須抓到

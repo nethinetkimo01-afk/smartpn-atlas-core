@@ -311,7 +311,9 @@ def main():
         E.stop_server(srv)
 
     want = sum(len(v) for v in X.EXCEL_ZONE_COLS.values())
-    path = r'D:\smartpn-datacenter\DC\3_過程\畫面逐欄_20260818.csv'
+    # E2(2026-10-17 統籌紅線):不得寫進資料中心 ⇒ 改落暫存區(原值 DC 3_過程 畫面逐欄_20260818.csv)
+    import tempfile
+    path = os.path.join(tempfile.gettempdir(), '畫面逐欄_20260818.csv')
     with open(path, 'w', encoding='utf-8-sig', newline='') as f:
         w = csv.writer(f)
         w.writerow(['頁籤', '分區', '欄序', '欄位名', '看得到', '填得進去', '算得對',

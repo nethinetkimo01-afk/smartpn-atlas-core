@@ -61,13 +61,19 @@ def user_env_set(name, value):
 
 
 # 探針執行體：印出「排程進程實際看到的」變數值 —— 這正是 nightly_update.py:59 讀的那一個
+# ★E2 修理(2026-10-17):原探針是本檔自寫的 `os.environ.get(VAR) or 預設名` 複本(恆等式紅向,產品沒跑)。
+#   改成在排程進程裡【真的 import 產品 flask_backend/nightly_update.py】,任務名取它算出來的 NIGHTLY_TASK_NAME。
+FB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_backend')
 with open(PY, 'w', encoding='utf-8') as f:
     f.write(
         'import os, json, sys\n'
         'v = os.environ.get(%r)\n'
-        'name = v or %r\n'
+        'sys.path.insert(0, %r)\n'
+        'os.chdir(%r)\n'
+        'import nightly_update as nu\n'
+        'name = nu.NIGHTLY_TASK_NAME\n'
         'json.dump({"seen": v, "resolved_task_name": name}, open(%r, "w", encoding="utf-8"))\n'
-        % (VAR, DEFAULT_NAME, OUT))
+        % (VAR, FB_DIR, FB_DIR, OUT))
 with open(BAT, 'w', encoding='ascii', newline='\r\n') as f:
     f.write('@echo off\r\n"%s" "%s"\r\n' % (sys.executable, PY))
 
@@ -164,10 +170,12 @@ print('=' * 90)
 #   ⇒ 依規則屬「恆等式紅向」(被測程式根本沒跑),照實判【無效】;A/B 的實得照樣印在上面供查。
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
 import redframe as RF                                                # noqa: E402
-_V = [RF.Verdict('情況 A:使用者層未設 ATLAS_NIGHTLY_TASK_NAME', 'B-3', RF.INVALID,
-                 '恆等式紅向:探針是本檔自寫的 os.environ.get 複本,nightly_update.py 從未執行(A=%r / B=%r)'
-                 % ((a or {}).get('resolved_task_name') if 'a' in dir() else None,
-                    (b or {}).get('resolved_task_name') if 'b' in dir() else None))]
+# ★E2 修理:探針改成真的 import 產品 nightly_update ⇒ 改用框架判:正向 = 情況 B(釘上演練值)、紅向 = 情況 A(未設)。
+_a = (a or {}) if 'a' in dir() else {}
+_b = (b or {}) if 'b' in dir() else {}
+_base = [('B-3', _b.get('resolved_task_name') == DRILL_VALUE, _b.get('resolved_task_name'))] if _b else []
+_red = [('B-3', _a.get('resolved_task_name') == DRILL_VALUE, _a.get('resolved_task_name'))] if _a else []
+_V = [RF.judge('情況 A:使用者層未設 ATLAS_NIGHTLY_TASK_NAME', 'B-3', RF.observations(_base), _red)]
 for _v in _V:
     print(_v.line())
 print('紅向框架:' + RF.summary(_V))

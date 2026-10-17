@@ -151,19 +151,83 @@ class TestArtReRedproof(unittest.TestCase):
 
 if __name__ == '__main__':
     # ── 紅向框架(工單 20261017 第十六項第 1 件)──────────────────────────────
-    #   本檔的「紅向」= test_02/test_06 的「舊口徑確實 0 命中」:比的是本檔自己抄的 OLD_RE,
-    #   產品 data_leak_gate.ART_RE 從頭到尾沒有被換回舊口徑跑過 test_01 ⇒ 屬「恆等式紅向」
-    #   (只改測試自己的比較輸入、被測程式根本沒跑),依規則照實判【無效】,不替它修成有效。
+    # ★E2 修理(2026-10-17):原本兩個紅向是「恆等式」—— 只拿本檔自抄的 OLD_RE 比,產品 ART_RE 從沒被換回舊口徑跑過。
+    #   改成真的弄壞產品:讀 data_leak_gate.py 原始碼,用 RF.replace_once 把第 96 行 ART_RE 換回修正前口徑
+    #   (`\b[A-Z]{2}\d{4}\b`),在記憶體裡 exec 成一份壞的閘門模組(磁碟一個位元不動),
+    #   再用【產品函式 scan_text()】跑同一批案例。觀測值 = scan_text 回報的 ART 命中處數(遮蔽後只取數字,不印真值)。
+    #     紅向一:底線前綴虛構 token(test_01 那批)→ 壞閘門必須 0 命中 ⇒ 被測 test_01 翻紅
+    #     紅向二:repo 外真值案例(test_06 那批)→ 同上;真值檔不在 ⇒ 該紅向判「未跑」(不是有效,也不假裝)
+    import io
+    import types
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import redframe as RF
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     res = unittest.main(verbosity=2, exit=False).result
     ok = res.wasSuccessful()
-    V = [RF.Verdict('舊口徑(修正前)在底線前綴案例必為 0 命中', 'test_02_old_re_really_was_blind', RF.INVALID,
-                    '恆等式紅向:只拿本檔自抄的 OLD_RE 比對,產品 ART_RE 沒有被換回舊口徑跑過 test_01,被測程式沒跑'),
-         RF.Verdict('真值案例在舊口徑下 0 命中', 'test_06_real_cases_from_secrets', RF.INVALID,
-                    '恆等式紅向:同上(OLD_RE 為本檔自抄);另真值檔不在時本條 skip')]
+
+    GOOD_LINE = "ART_RE = re.compile(r'(?<![A-Za-z0-9])[A-Z]{2}\\d{4}(?![A-Za-z0-9])')"
+    BAD_LINE = "ART_RE = re.compile(r'\\b[A-Z]{2}\\d{4}\\b')"
+    GATE = os.path.join(ROOT, 'data_leak_gate.py')
+
+    def gate_module(mutate):
+        src = io.open(GATE, encoding='utf-8', newline='').read()
+        if mutate:
+            src = RF.replace_once(src, GOOD_LINE, BAD_LINE)      # 機制層:錨點恰好一處、換了要變
+        m = types.ModuleType('dlg_rf_%s' % ('bad' if mutate else 'good'))
+        m.__file__ = GATE
+        bak_o, bak_e = sys.stdout, sys.stderr
+        try:
+            exec(compile(src, GATE, 'exec'), m.__dict__)
+        finally:
+            gate_o = sys.stdout
+            sys.stdout, sys.stderr = bak_o, bak_e
+            if gate_o is not bak_o:
+                try:
+                    gate_o.detach()
+                except Exception:
+                    pass
+        return m
+
+    def art_count(m, text):
+        n = 0
+        for kind, sample in m.scan_text(text, []):
+            if kind == 'ART料號':
+                mm = re.match(r'(\d+)', sample)
+                n = int(mm.group(1)) if mm else -1
+        return n
+
+    _tc = TestArtReRedproof('test_01_new_re_catches_underscore_prefixed')
+    _tc.setUp()
+    cases01 = [c[0] for c in _tc.UNDERSCORE_CASES]           # 與 test_01 同一批案例(單一表述)
+    real = None
+    if os.path.isfile(SECRETS_CASES):
+        with open(SECRETS_CASES, 'rb') as f:
+            real = [l.strip() for l in f.read().decode('utf-8', 'replace').split('\n')
+                    if l.strip() and not l.startswith('#')]
+
+    def rows(m):
+        c01 = [art_count(m, x) for x in cases01]
+        out = [('test_01_new_re_catches_underscore_prefixed', all(n >= 1 for n in c01), c01)]
+        if real:
+            c06 = [art_count(m, x) for x in real]
+            out.append(('test_06_real_cases_from_secrets', all(n >= 1 for n in c06), c06))
+        return out
+
+    base = RF.observations(rows(gate_module(False)))
+    mech, red = None, []
+    try:
+        red = rows(gate_module(True))
+    except RF.RedInvalid as ex:
+        mech = str(ex)
+    V = [RF.judge('舊口徑(修正前)在底線前綴案例必為 0 命中', 'test_01_new_re_catches_underscore_prefixed', base, red, mech)]
+    NOT_RUN = []
+    if real:
+        V.append(RF.judge('真值案例在舊口徑下 0 命中', 'test_06_real_cases_from_secrets', base, red, mech))
+    else:
+        NOT_RUN.append('真值案例在舊口徑下 0 命中:真值檔 %s 不在 ⇒ 未跑' % SECRETS_CASES)
     for v in V:
         print(v.line())
+    for s in NOT_RUN:
+        print('[未跑] ' + s)
     print('紅向框架:' + RF.summary(V))
     sys.exit(0 if (ok and all(v.counted for v in V)) else 1)

@@ -131,7 +131,20 @@ if db.get_ie_sum is _orig:                # 機制層:屬性換掉後必須不�
     raise RF.RedInvalid('get_ie_sum 沒換成功')
 
 T.R = []
-T.api_oracle_part()
+# ★E2 修理(2026-10-17):乙 是【測試自己的偵測器】的後設紅向 —— mutant 放寬的是 detect_mismatch,不是產品,
+#   所以乙 的觀測值若用 get_ie_sum 的回傳(產品值),結構上一定與正向相同(框架判「觀測值不變」)。
+#   被測行為 = 偵測器對「真資料 / 灌錯一格」的實際判決 ⇒ 擷取 api_oracle_part() 印出的那一行實得
+#   (「真資料不符=… 注入後不符=… 其中命中 …」,由 detect_mismatch 的回傳算出),當作 乙 的觀測值。原樣轉印,不吞輸出。
+import contextlib                         # noqa: E402
+_buf = io.StringIO()
+with contextlib.redirect_stdout(_buf):
+    T.api_oracle_part()
+_oracle_out = _buf.getvalue()
+sys.stdout.write(_oracle_out)
+_DET = None
+for _ln in _oracle_out.splitlines():
+    if ('A ★紅向：**同一支**' in _ln or 'A ★紅向：逐格比對器' in _ln) and '— ' in _ln:
+        _DET = _ln.split('— ', 1)[1].strip()
 
 print('')
 print('=' * 74)
@@ -161,4 +174,5 @@ print('  判讀：poisoned「甲=紅、乙=綠」＝乙沒在測東西；'
 
 import json as _json                      # noqa: E402
 _obs = sorted(set((str(h), v) for h, v in _SEEN))
-print('RFROW ' + _json.dumps([[tag, bool(res[tag]), _obs] for tag in res], ensure_ascii=False))
+print('RFROW ' + _json.dumps([[tag, bool(res[tag]), (_DET if tag == '乙(受檢的紅向)' else _obs)] for tag in res],
+                             ensure_ascii=False))

@@ -25,6 +25,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import redframe as RF            # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
 VERDICTS = []
+NL_T = '\n'
 TARGET = os.path.join(ROOT, 'ie_model_edit.html')
 TEST = os.path.join(ROOT, 'flask_backend', 'tests', 'test_p3_band_header.py')
 R = []
@@ -62,19 +63,24 @@ MUT = [
       ("(mainN>0? '<th colspan=\"'+mainN+'\"></th>':'')",
        "(mainN>0? '<th colspan=\"'+mainN+'\">'+esc(AtlasI18n.t('hdr.main'))+'</th>':'')")],
      'B-1'),
-    ('M2 ②把凍結區表頭底色改回與主計算區相同（＝沒有底色分隔）',
-     [('.zt thead tr.hdr2 th.frz{background:#d7e1f7}',
-       '.zt thead tr.hdr2 th.frz{background:#eef2fa}')],
-     'B-5'),
-    ('M4 ②的前提：把名稱欄的重排抽掉（凍結區又變成不連續的第 0、2 欄）',
-     [("  const cols=[...cols0.filter(c=>NAME_COLS.includes(c)),\r\n"
-       "              ...cols0.filter(c=>!NAME_COLS.includes(c))];",
-       "  const cols=cols0;")],
+    # E2 修理(2026-10-17):錨點跟著產品碼走。原錨點(名稱欄重排)在 C-1371(2026-10-10)改寫後 0 次;
+    #   改寫後實跑「抽掉重排(cols=cols0)」→ B-5b 觀測值與正向完全相同(框架判無效):現行 cols0 本來就是
+    #   材料|部件 相鄰,重排已是 no-op。守住「凍結區連續」的那道保護現在是 frzCls() 的 frz-m ——
+    #   ie_model_edit.html 逐字「材料一起凍結(frz-m),不是只搬位置——只搬不凍會讓材料在橫捲時鑽到部件底下
+    #   (P-3 原本要防的那個缺陷)」。∴ 破壞改下在 frz-m:材料不凍 → 凍結欄變成第 0、2 欄(不連續)。
+    ('M4 ②的前提：把「材料一起凍結」(frz-m,C-1371 接手名稱欄重排)抽掉（凍結區又變成不連續的第 0、2 欄）',
+     [("    if(n>=0 && i>=0 && i<n) return ' frz frz-m';",
+       "    if(false) return ' frz frz-m';")],
      'B-5b'),
-    ('M3 ③把說明列的兩段說明拿掉（＝說明文字整個消失）',
-     [("    bandsHtml();", "    '';"),
-      ("AtlasI18n.t('legend.readonly')+bandsHtml()", "AtlasI18n.t('legend.readonly')")],
-     'B-6'),
+]
+# E2 修理:以下兩個紅向【作廢待裁】,不計入、不再下破壞 —— 它們要拿掉的那道保護已被規格明文取代、產品碼已拿掉:
+VOID = [
+    ('M2 ②把凍結區表頭底色改回與主計算區相同（＝沒有底色分隔）', 'B-5',
+     '底色分隔已不在:662bce9(C-1110)把 .zt thead tr.hdr2 th.frz 改成 #1C1C1E(與其餘表頭同色);'
+     '規格 DC\\1_規格\\M1_IE\\10_SPEC.md:19294(47-2 條 1「表頭:黑底白字」)、:19368(47-6 C-1110 做了條 1 前半)'),
+    ('M3 ③把說明列的兩段說明拿掉（＝說明文字整個消失）', 'B-6',
+     '說明列已不在:c0e8608(C-947)bandsHtml()/renderLegend() 改回空;'
+     '規格 DC\\1_規格\\M1_IE\\10_SPEC.md:1304(5-9-4 說明文字判準改白名單)、:19422(47-2 條 8「不得有說明文字」C-947 已做掉)'),
 ]
 
 
@@ -120,6 +126,8 @@ def main():
     print('=' * 96)
     base_sha = sha(TARGET)
     orig = read()
+    global NL_T
+    NL_T = '\r\n' if '\r\n' in orig else '\n'
     print('  基準 sha256 = %s（%d 位元組）' % (base_sha, len(orig.encode('utf-8'))))
 
     # 前提自證：沒動之前必須是全綠，否則後面的「轉紅」證明不了是變異造成的
@@ -128,6 +136,10 @@ def main():
     g0 = out0.count('[綠]')
     ck('R-0 前提自證：未變異時 exit 0（實得 %d 個綠）' % g0, rc0 == 0,
        '若這裡就不是 0，後面的紅證明不了任何事')
+    if g0 < 10:   # E2:正向那一輪中斷(實得過一次只有 1 個綠)→ 把被測腳本的輸出印出來查原因,不重跑湊綠
+        print('  [診斷] 正向那一輪被測腳本輸出(末 40 行):')
+        for ln in out0.splitlines()[-40:]:
+            print('    | ' + ln)
 
     for name, pairs, prefix in MUT:
         print('\n-- %s --' % name)
@@ -135,6 +147,7 @@ def main():
         hit = 0
         mech = None
         for old, new in pairs:
+            old, new = old.replace('\n', NL_T), new.replace('\n', NL_T)   # E2:對齊檔案實際行尾
             try:
                 s = RF.replace_once(s, old, new); hit += 1     # 機制層:錨點恰好一處、換了要變
             except RF.RedInvalid as ex:
@@ -174,6 +187,8 @@ def main():
     print('=' * 96)
     for v in VERDICTS:
         print(v.line())
+    for n, tgt, why in VOID:
+        print('[作廢待裁] %s(被測 %s):%s(不計入)' % (n, tgt, why))
     print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
 
