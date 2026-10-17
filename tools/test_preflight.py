@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""preflight 十一項 + dc_snapshot + 已讀行 的紅向(工單_20261017_制度合併與資料中心整理 第五、六、七、九項、第十五項 8)。
+"""preflight 十六項 + dc_snapshot + 已讀行 的紅向(工單_20261017_制度合併與資料中心整理 第五、六、七、九項、第十五項 8;
+工單_20261017_48小時無人看管_預防優先 預防一~五:第 12~16 項)。
 全在暫存區造一份假 DC 跑,真 DC 一個檔都不碰。每項:基線全過 → 下破壞 → 必須是「那一項」翻紅 → 還原 → 轉綠。
 用法:python tools/test_preflight.py
 """
@@ -22,6 +23,18 @@ import check_readline as CR      # noqa: E402
 import redframe as RF            # noqa: E402
 
 REAL = r'D:\smartpn-datacenter\DC'
+CITE_OK = '- 依 `假引用來源.md` 第 4 行的「未填顯示紅字未填,零顯示灰色零」做。'
+ORDER0 = '# 工單\n\n## 第一項 · 測試\n\n依 `10_SPEC.md` §5-7 做,照判定帳 #1。\n' + CITE_OK + '\n'
+M2_SPEC = ('# 假合併規格\n\n## 條號:a1 §一\n\n- **類型**:規則 — 測試\n- **狀態**:狀態待查\n'
+           '- **驗收方式**:驗收缺 — 原文沒有驗收標示段,本條屬規則\n- **紅向**:紅向缺\n- **條文逐字**:x\n\n'
+           '## 條號:a1 §二\n\n- **類型**:紀錄 — 測試\n- **條文逐字**:y\n\n'
+           '## 條號:a1 §三\n\n- **驗收方式**:沒標類型那條的驗收\n- **紅向**:紅向缺(沒標類型那條)\n- **條文逐字**:w\n\n'
+           '## 六欄表\n\n| 條號 | 類型 | 條文逐字 | 出處 | 驗收方式 | 紅向 | 狀態 |\n|---|---|---|---|---|---|---|\n'
+           '| T-1 | 規則 | z | Jim | 照抄 | 紅向缺 | 未實作 |\n| T-2 | 紀錄 | r | Jim |  |  |  |\n')
+
+
+def today_s():
+    return datetime.date.today().strftime('%Y%m%d')
 RES = []
 VERDICTS = []   # 紅向框架(第十六項第 1 件):每個紅向的有效 / 無效 / 沒紅
 
@@ -43,11 +56,22 @@ def build(base):
         shutil.copyfile(os.path.join(REAL, f), os.path.join(dc, f) if os.path.isdir(dc) else (os.makedirs(dc) or os.path.join(dc, f)))
     w(os.path.join(dc, '1_規格', 'M1_IE', '10_SPEC.md'), '# 假規格\n')
     w(os.path.join(dc, '1_規格', 'M1_IE', '10_SPEC_合併版_草稿_v2.md'), '# 假合併規格\n')
-    w(os.path.join(dc, '1_規格', 'M2_編制表', '10_SPEC_合併版_草稿_v3.md'), '# 假合併規格\n')
+    w(os.path.join(dc, '1_規格', 'M2_編制表', '10_SPEC_合併版_草稿_v3.md'), M2_SPEC)
+    w(os.path.join(dc, '1_規格', 'M1_IE', '假引用來源.md'), '# 假引用來源\n\n第三行沒有東西\n第四行:未填顯示紅字未填,零顯示灰色零。\n')
     shutil.copyfile(os.path.join(REAL, '1_規格', '00_索引.md'), os.path.join(dc, '1_規格', '00_索引.md'))
     w(os.path.join(dc, '1_規格', '00_索引_逐節.md'), '# 逐節\n')
     subprocess.run([sys.executable, os.path.join(HERE, 'index_onepage.py'), '--dc', dc], capture_output=True)
-    w(os.path.join(dc, '2_指令', '工單_測試.md'), '# 工單\n\n## 第一項 · 測試\n\n依 `10_SPEC.md` §5-7 做。\n')
+    w(os.path.join(dc, '2_指令', '工單_測試.md'), ORDER0)
+    w(os.path.join(dc, '3_過程', '引用補註.md'), '# 引用補註\n\n| 工單 | 行 | 該行開頭 | 引用檔 | 行號 | 說明 |\n|---|---|---|---|---|---|\n')
+    w(os.path.join(dc, '3_過程', '閘自檢', today_s() + '.json'), json.dumps({'day': today_s(), 'gates': 3, 'runs': [], 'red': []}))
+    # 檢查點:結果檔先寫、狀態檔後寫(狀態檔寫到子項名稱)
+    w(os.path.join(dc, '5_產出', '測試子項結果.md'), '# 結果\n')
+    w(os.path.join(dc, '3_過程', '檢查點帳.md'), '# 檢查點帳\n\n| # | 完成時間 | 子項 | 結果檔 | Drive 檔 id |\n|---|---|---|---|---|\n'
+      '| 1 | t | 測試子項甲 | `5_產出/測試子項結果.md` | 1AbCdEfGhIjKlMnOp |\n')
+    tm = time.time() - 3600
+    os.utime(os.path.join(dc, '5_產出', '測試子項結果.md'), (tm, tm))
+    with open(os.path.join(dc, '00_現在狀態.md'), 'a', encoding='utf-8', newline='\n') as f:
+        f.write('\n做完測試子項甲,下一項是測試子項乙,不等誰。\n')
     today = datetime.date.today().strftime('%Y%m%d')
     w(os.path.join(dc, '3_過程', 'dc_snapshot', today + '_result.json'), json.dumps({'day': today, 'line': 'x', 'red': []}))
     w(os.path.join(dc, '3_過程', '錯誤帳.md'), '# 錯誤帳\n\n## 中樞錯誤\n\n| # | 日期 | 錯了什麼 | 哪一類 | 擋它的閘 |\n|---|---|---|---|---|\n| 1 | d | x | 憑印象 | 先查後答 |\n')
@@ -74,7 +98,10 @@ def main():
     try:
         dc = build(base)
         bad, res = flips(dc, None)
-        ck('基線:假 DC 十一項全過(母體:五主檔、兩模組、一張工單、一筆判定、今天快照、一筆中樞錯誤)', bad == [], P.line(res))
+        ck('基線:假 DC 十六項全過(母體:五主檔、兩模組、一張工單、一筆判定、今天快照、一筆中樞錯誤、一筆檢查點、'
+           '一筆引用、兩條規則條文〔區塊式 + 表格式〕、一處判定引用、今天閘自檢)', bad == [], P.line(res))
+        ck('基線母體非空:第 12~15 項都不是「母體空」',
+           all('母體空' not in res[k - 1][1] for k in (12, 13, 14, 15)), [res[k - 1][1] for k in (12, 13, 14, 15)])
         cases = []
 
         # 1 工單有一項沒有規格節次
@@ -141,9 +168,57 @@ def main():
                       lambda: w(eb, e0 + '| 2 | d | y | 過度結案 |  |\n'), lambda: w(eb, e0)))
         cases.append((10, '工單多一行「兩份條文以日期較新的為準,取代舊的」',
                       lambda: w(o, t0 + '\n兩份條文以日期較新的為準,取代舊的。\n'), lambda: w(o, t0)))
+        # 12 檢查點
+        rf = os.path.join(dc, '5_產出', '測試子項結果.md')
+        rf0 = open(rf, encoding='utf-8').read()
+
+        def old_rf():
+            tm = time.time() - 3600
+            os.utime(rf, (tm, tm))
+        cases.append((12, '檢查點最後一筆的結果檔不見了', lambda: os.remove(rf), lambda: (w(rf, rf0), old_rf())))
+
+        def br12b():
+            tm = time.time() + 3600
+            os.utime(rf, (tm, tm))
+        cases.append((12, '結果檔比 00_現在狀態.md 新(做完沒寫狀態)', br12b, old_rf))
+        # 13 引用驗證
+        cases.append((13, '引用的行號改成第 40 行(檔只有 4 行)',
+                      lambda: w(o, RF.replace_once(t0, '第 4 行的', '第 40 行的')), lambda: w(o, t0)))
+        cases.append((13, '引用的片段改成原檔沒有的字',
+                      lambda: w(o, RF.replace_once(t0, '零顯示灰色零', '零顯示藍色零')), lambda: w(o, t0)))
+        cases.append((13, '工單多一行宣稱「原文寫…」卻沒附行號',
+                      lambda: w(o, t0 + '- `假引用來源.md` 原文寫「未填顯示紅字未填」。\n'), lambda: w(o, t0)))
+        # 14 條文源頭擋
+        ms = os.path.join(dc, '1_規格', 'M2_編制表', '10_SPEC_合併版_草稿_v3.md')
+
+        def keep_old(f):
+            tm = time.time() - 86400 * 2
+            os.utime(f, (tm, tm))
+        cases.append((14, '區塊式規則條文的「紅向」欄留空白',
+                      lambda: (w(ms, RF.replace_once(M2_SPEC, '- **紅向**:紅向缺\n- **條文逐字**:x', '- **紅向**:\n- **條文逐字**:x')), keep_old(ms)),
+                      lambda: (w(ms, M2_SPEC), keep_old(ms))))
+        cases.append((14, '沒標類型的條文「驗收方式」欄留空白(沒標類型當規則查)',
+                      lambda: (w(ms, RF.replace_once(M2_SPEC, '- **驗收方式**:沒標類型那條的驗收', '- **驗收方式**:')), keep_old(ms)),
+                      lambda: (w(ms, M2_SPEC), keep_old(ms))))
+        cases.append((14, '表格式規則條文的「驗收方式」格留空白',
+                      lambda: (w(ms, RF.replace_once(M2_SPEC, '| Jim | 照抄 |', '| Jim |  |')), keep_old(ms)),
+                      lambda: (w(ms, M2_SPEC), keep_old(ms))))
+        # 15 判定三欄擋
+        cases.append((15, '工單引用判定帳沒有的 #9',
+                      lambda: w(o, RF.replace_once(t0, '照判定帳 #1', '照判定帳 #9')), lambda: w(o, t0)))
+        cases.append((15, '判定帳多一筆「依據」空白的 #2,工單引用它(第 8 項也同時紅)',
+                      lambda: (w(jd, j0 + '| 2 | t | M1_IE | `10_SPEC.md` §5-7 |  | z |\n'), w(o, RF.replace_once(t0, '照判定帳 #1', '照判定帳 #2'))),
+                      lambda: (w(jd, j0), w(o, t0)), [8, 15]))
+        # 16 閘自檢
+        gs = os.path.join(dc, '3_過程', '閘自檢', today_s() + '.json')
+        gs0 = open(gs, encoding='utf-8').read()
+        cases.append((16, '今天的閘自檢有一道閘沒翻紅',
+                      lambda: w(gs, json.dumps({'day': 'x', 'gates': 3, 'runs': [], 'red': ['閘 X:沒翻紅']})), lambda: w(gs, gs0)))
 
         base_obs = RF.observations([(i + 1, ok, why) for i, (ok, why) in enumerate(res)])
-        for k, name, br, fx in cases:
+        for case in cases:
+            k, name, br, fx = case[:4]
+            exp = case[4] if len(case) > 4 else [k]
             mech = None
             try:
                 br()
@@ -154,7 +229,7 @@ def main():
             bad2, res2 = flips(dc, k)
             v = RF.judge('preflight 第 %d 項:%s' % (k, name), k, base_obs, [(i + 1, ok, why) for i, (ok, why) in enumerate(res1)], mech)
             VERDICTS.append(v); print('  ' + v.line())
-            ck('第 %d 項紅向:%s → 框架判有效、只有第 %d 項翻紅;還原後十一項全過' % (k, name, k), v.counted and bad1 == [k] and bad2 == [],
+            ck('第 %d 項紅向:%s → 框架判有效、翻紅的恰好是 %s;還原後十六項全過' % (k, name, exp), v.counted and bad1 == exp and bad2 == [],
                '%s / 破壞後不過 %s / 還原後不過 %s / %s' % (v.state, bad1, bad2, P.line(res1)))
 
         # 第 10 項對照組:否定句與引號內引述不得誤紅

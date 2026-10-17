@@ -102,6 +102,7 @@ def main():
     print(('[OK] ' if pos_ok else '[X]  ') + '正向')
     print(('[OK] ' if v.counted else '[X]  ') + '紅向R1_拿掉觀測值比對')
     print(('[OK] ' if v2.counted else '[X]  ') + '紅向R2_拿掉正向必綠')
+    print('紅向框架:' + RF.summary([v, v2]))           # 給 tools/gate_selfcheck.py 讀(每日閘自檢)
     sys.exit(0 if pos_ok and v.counted and v2.counted else 1)
 
 

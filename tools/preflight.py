@@ -15,6 +15,17 @@
   9 今天的 DC 快照(tools\\dc_snapshot.py)跑過,且紅 = 無(讀 3_過程\\dc_snapshot\\<今天>_result.json;第七項 3)
  10 工單裡不得拿「較新/較舊」「有紅向/沒紅向」當取代理由(「」內的引述、帶「不構成/不得/不算/刪掉」的否定句不算;第九項第 11 條)
  11 3_過程\\錯誤帳.md「中樞錯誤」一節每一筆的「擋它的閘」欄非空(第十五項 8)
+ —— 以下依 工單_20261017_48小時無人看管_預防優先 ——
+ 12 檢查點(全程紀律一、預防五):3_過程\\檢查點帳.md 最後一筆的結果檔存在,00_現在狀態.md 的修改時間在它之後、
+    且寫到該子項名稱,Drive 檔 id 欄非空
+ 13 引用驗證(預防二):工單 / 判定帳引用檔案內容(檔名 + 「逐字片段」+ 寫/原文/逐字…)必須附行號或 sha256;
+    逐筆回原檔驗:檔不存在、檔名不唯一、行號超出、片段不在那幾行、sha256 不符 → 不過。
+    工單本文沒附的,可在 3_過程\\引用補註.md 補(工單 / 行 / 該行開頭 / 引用檔 / 行號),一樣回原檔驗
+ 14 條文源頭擋(預防三):每個模組的合併規格,類型 = 規則 的每一條「驗收方式」「紅向」兩欄都要有字
+    (原文沒寫就標「驗收缺」「紅向缺」,標了也算填;沒標類型的當規則查);認得「## 條號」區塊式與六欄表格式(要有「條號」欄)兩種
+ 15 判定三欄擋(預防四):中樞判定帳每一筆 模組 / 節次 / 依據 Jim 哪一句 三欄缺一 → 該筆無效;
+    工單引用(判定帳 #N、判定 #N)無效或不存在的判定 → 不過
+ 16 閘自檢(預防一第 3 點):今天的 tools\\gate_selfcheck.py 跑過,且每道閘都翻紅(讀 3_過程\\閘自檢\\<今天>.json)
 
 用法:python tools/preflight.py [--dc D:\\smartpn-datacenter\\DC] [--order 工單.md ...]
   不給 --order:檢查 2_指令\\ 頂層全部 工單_*.md / 夜間工單_*.md。
@@ -233,8 +244,317 @@ def c_errbook(dc):
     return (not bad), ('%d 筆中 %d 筆「擋它的閘」空白:%s' % (len(rows), len(bad), bad[:5]) if bad else ('' if rows else '0 筆(母體空)'))
 
 
+def table_rows(text):
+    """markdown 表格的資料列(跳過表頭與分隔線),每列切成去空白的格。"""
+    out = []
+    lines = text.split('\n')
+    for i, l in enumerate(lines):
+        if not l.startswith('|') or re.match(r'\|\s*:?-{3}', l):
+            continue
+        if i + 1 < len(lines) and re.match(r'\|\s*:?-{3}', lines[i + 1]):
+            continue                                            # 表頭
+        out.append([x.strip() for x in l.strip().strip('|').split('|')])
+    return out
+
+
+def newest_mtime(p):
+    if os.path.isfile(p):
+        return os.path.getmtime(p)
+    ts = [os.path.getmtime(os.path.join(r, f)) for r, _, fs in os.walk(p) for f in fs]
+    return max(ts) if ts else os.path.getmtime(p)
+
+
+def c_checkpoint(dc):
+    p = os.path.join(dc, '3_過程', '檢查點帳.md')
+    if not os.path.exists(p):
+        return False, '沒有 3_過程\\檢查點帳.md'
+    rows = [c for c in table_rows(read(p)) if len(c) >= 5 and c[0] not in ('#',)]
+    if not rows:
+        return True, '0 筆(母體空)'
+    no, when, item, res, drive = rows[-1][:5]
+    res_p = os.path.join(dc, res.strip('`').replace('/', os.sep))
+    st = os.path.join(dc, '00_現在狀態.md')
+    why = []
+    if not res or not os.path.exists(res_p):
+        why.append('第 %s 筆「%s」的結果檔不存在:%s' % (no, item, res))
+    elif not os.path.exists(st) or os.path.getmtime(st) < newest_mtime(res_p):
+        why.append('00_現在狀態.md 的修改時間在第 %s 筆「%s」的結果檔之前(檢查點沒寫狀態)' % (no, item))
+    if os.path.exists(st) and item and item not in read(st):
+        why.append('00_現在狀態.md 沒寫到第 %s 筆的子項「%s」' % (no, item))
+    if not re.fullmatch(r'[A-Za-z0-9_-]{10,}', drive.strip('`')):
+        why.append('第 %s 筆「%s」Drive 檔 id 空白或不像 id' % (no, item))
+    return (not why), ';'.join(why)
+
+
+# ── 13 引用驗證 ──────────────────────────────────────────────────────────────
+CITE_FILE = re.compile(r'([^\s`\\/「」()(),、:;*|]+?\.(?:md|csv|txt|xlsx))')
+CITE_LINE = re.compile(r'(?<![A-Za-z0-9])L(\d+)(?:\s*[~～–-]\s*L?(\d+))?(?!\d)|第\s*(\d+)\s*(?:[~～–-]\s*(\d+)\s*)?行')
+CITE_SHA = re.compile(r'sha256\s*[=:：]?\s*`?([0-9a-fA-F]{12,64})')
+CITE_QUOTE = re.compile(r'「([^「」]{6,})」')
+CITE_CLAIM = re.compile(r'寫著?|原文|逐字|載明|記載|那句|這句|一句|那一?段|這一?段|有一段|沒有那段|段落|條文')
+SKIP_DIRS = ('_ARCHIVE', '9_待刪', 'node_modules', '.git', '__pycache__')
+_FILE_INDEX = {}
+
+
+def _norm(s):
+    import unicodedata
+    return re.sub(r'[\s★*`>]+', '', unicodedata.normalize('NFKC', s))
+
+
+def file_index(dc):
+    key = os.path.abspath(dc)
+    if key not in _FILE_INDEX:
+        idx = {}
+        for base in (dc, os.path.dirname(HERE)):
+            for r, ds, fs in os.walk(base):
+                ds[:] = [d for d in ds if d not in SKIP_DIRS and not d.startswith('worktrees')]
+                for f in fs:
+                    if f.endswith(('.md', '.csv', '.txt', '.xlsx')):
+                        idx.setdefault(f, []).append(os.path.join(r, f))
+        _FILE_INDEX[key] = idx
+    return _FILE_INDEX[key]
+
+
+def file_lines(p):
+    with open(p, encoding='utf-8', errors='replace') as f:
+        return f.read().split('\n')
+
+
+def sha256_of(p):
+    import hashlib
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for b in iter(lambda: f.read(1 << 20), b''):
+            h.update(b)
+    return h.hexdigest()
+
+
+def verify_cite(dc, fname, rng, sha, quote):
+    """回傳 None = 對得上;否則回傳原因。rng = (起, 迄) 或 None。"""
+    if '\\' in fname or '/' in fname:                       # 補註寫的是 DC 相對路徑
+        p = os.path.join(dc, fname.replace('/', os.sep))
+        cands = [p] if os.path.isfile(p) else []
+        fname = os.path.basename(fname)
+    else:
+        cands = file_index(dc).get(fname, [])
+    pref = [c for c in cands if '9_歸檔' not in c and '歷史' not in c] or cands
+    if not pref:
+        return '引用的檔不存在:%s' % fname
+    ok = []
+    for c in pref:
+        if sha:
+            if sha256_of(c).startswith(sha.lower()):
+                ok.append(c)
+            continue
+        if fname.endswith('.xlsx'):
+            continue                                            # 試算表只認 sha256
+        ls = file_lines(c)
+        a, b = rng
+        if b > len(ls):
+            continue
+        if quote and _norm(quote) not in _norm(''.join(ls[a - 1:b])):
+            continue
+        ok.append(c)
+    if not ok:
+        if sha:
+            return '%s sha256 對不上(引 %s…)' % (fname, sha[:12])
+        if fname.endswith('.xlsx'):
+            return '%s 是試算表,只認 sha256,不認行號' % fname
+        return '%s 第 %d~%d 行對不上(%s)' % (fname, rng[0], rng[1], '片段「%s」不在那幾行' % quote[:20] if quote else '行號超出')
+    if len(ok) > 1 and len(set(sha256_of(c) for c in ok)) > 1:
+        return '%s 檔名不唯一(%d 份內容不同),請寫路徑' % (fname, len(ok))
+    return None
+
+
+def cite_sources(dc, given):
+    srcs = list(orders(dc, given))
+    jd = os.path.join(dc, '3_過程', '中樞判定帳.md')
+    if os.path.exists(jd):
+        srcs.append(jd)
+    return srcs
+
+
+def cite_notes(dc):
+    p = os.path.join(dc, '3_過程', '引用補註.md')
+    notes = {}
+    if os.path.exists(p):
+        for c in table_rows(read(p)):
+            if len(c) >= 5 and c[1].isdigit():
+                notes[(c[0], int(c[1]))] = (c[2], c[3].strip('`'), c[4])
+    return notes
+
+
+def parse_rng(s):
+    m = re.fullmatch(r'L?(\d+)(?:\s*[~～–-]\s*L?(\d+))?', s.strip())
+    if not m:
+        return None
+    a = int(m.group(1))
+    return a, int(m.group(2) or a)
+
+
+def c_cite(dc, given=None):
+    notes = cite_notes(dc)
+    bad, n = [], 0
+    for src in cite_sources(dc, given):
+        sn = os.path.basename(src)
+        for i, ln in enumerate(read(src).split('\n'), 1):
+            fms = [m for m in CITE_FILE.finditer(ln) if not m.group(1).startswith(('工單_', '夜間工單_'))]
+            if not fms:
+                continue
+            q = CITE_QUOTE.search(ln)
+            quote = q.group(1) if q else ''
+            note = notes.get((sn, i))
+            if note:                                            # 補註優先(含更正工單本文寫錯的錨點)
+                n += 1
+                head, nf, nr = note
+                if head[:10] not in ln:
+                    bad.append('%s L%d:引用補註那一列的「該行開頭」對不上(工單改過,補註要重對)' % (sn, i))
+                    continue
+                rng = parse_rng(nr)
+                why = verify_cite(dc, nf, rng, None if rng else nr.replace('sha256', '').strip(' =:'), quote)
+                if why:
+                    bad.append('%s L%d(補註):%s' % (sn, i, why))
+                continue
+            anchored = False
+            for j, fm in enumerate(fms):                        # 每個檔名配它後面、下一個檔名之前那一段的行號 / sha256
+                seg = ln[fm.end():fms[j + 1].start() if j + 1 < len(fms) else len(ln)]
+                lm = CITE_LINE.search(seg)
+                sm = CITE_SHA.search(seg)
+                if not (lm or sm):
+                    continue
+                anchored = True
+                n += 1
+                rng = None
+                if lm:
+                    a = int(lm.group(1) or lm.group(3))
+                    rng = (a, int(lm.group(2) or lm.group(4) or a))
+                sq = CITE_QUOTE.search(seg)
+                why = verify_cite(dc, fm.group(1), rng, sm.group(1) if sm else None, sq.group(1) if sq else '')
+                if why:
+                    bad.append('%s L%d:%s' % (sn, i, why))
+            if anchored:
+                continue
+            outside = re.sub(r'「[^「」]*」', '', ln)            # 宣稱用語只看引號外(引號裡的「寫死」「一句話」不算)
+            if quote and (CITE_CLAIM.search(outside) or re.search(r'[—─-]{2}\s*「', ln)):
+                n += 1
+                bad.append('%s L%d:引用「%s」沒附行號或 sha256' % (sn, i, quote[:16]))
+    return (not bad), ('%d 筆引用中 %d 筆對不上:%s' % (n, len(bad), bad[:4]) if bad else ('%d 筆' % n if n else '0 筆(母體空)'))
+
+
+# ── 14 條文源頭擋 ────────────────────────────────────────────────────────────
+def merged_specs(dc):
+    out = []
+    for m in modules(dc):
+        for f in sorted(os.listdir(m)):
+            if f.startswith('10_SPEC_合併版') and '作廢' not in f and f.endswith('.md'):
+                out.append(os.path.join(m, f))
+    return out
+
+
+def clause_gaps(text):
+    """回傳 (規則條數, [(條號, 缺哪欄)])。"""
+    gaps, n = [], 0
+    blocks = re.split(r'(?m)^## 條號[:：]?', text)[1:]
+    for b in blocks:
+        no = b.split('\n', 1)[0].strip()
+        typ = re.search(r'(?m)^- \*\*類型\*\*[:：]\s*(\S+)', b)
+        if typ and not typ.group(1).startswith('規則'):        # 沒標類型的當規則查(保守;不讓缺類型的條文漏網)
+            continue
+        n += 1
+        for col in ('驗收方式', '紅向'):
+            m = re.search(r'(?m)^- \*\*%s\*\*[:：]?(.*)$' % col, b)
+            if not m or not m.group(1).strip():
+                gaps.append((no, col))
+    # 六欄表格式(第三段 M1 合併規格):表頭有「驗收」與「紅向」
+    lines = text.split('\n')
+    for i, l in enumerate(lines[:-1]):
+        if not (l.startswith('|') and re.match(r'\|\s*:?-{3}', lines[i + 1])):
+            continue
+        head = [x.strip() for x in l.strip().strip('|').split('|')]
+        ia = next((k for k, h in enumerate(head) if h.startswith('驗收')), None)
+        ir = next((k for k, h in enumerate(head) if h.startswith('紅向')), None)
+        it = next((k for k, h in enumerate(head) if h == '類型'), None)
+        ino = next((k for k, h in enumerate(head) if h.startswith('條號')), None)
+        if ia is None or ir is None or ino is None:             # 沒有「條號」欄的是統計表,不是條文表
+            continue
+        for l2 in lines[i + 2:]:
+            if not l2.startswith('|'):
+                break
+            c = [x.strip() for x in l2.strip().strip('|').split('|')]
+            c += [''] * (len(head) - len(c))
+            if it is not None and not c[it].startswith('規則'):
+                continue
+            n += 1
+            for k, col in ((ia, '驗收方式'), (ir, '紅向')):
+                if not c[k]:
+                    gaps.append((c[ino], col))
+    return n, gaps
+
+
+def c_clause(dc):
+    why, total = [], 0
+    specs = merged_specs(dc)
+    for p in specs:
+        n, gaps = clause_gaps(read(p))
+        total += n
+        if gaps:
+            why.append('%s %d 處空白(例 %s)' % (os.path.relpath(p, os.path.join(dc, '1_規格')), len(gaps), gaps[:3]))
+    if why:
+        return False, ';'.join(why)
+    return True, ('%d 份 %d 條' % (len(specs), total) if total else '0 條(母體空)')
+
+
+# ── 15 判定三欄擋 ────────────────────────────────────────────────────────────
+JUDGE_REF = re.compile(r'(?:中樞)?判定帳?\s*#\s*(\d+)|中樞判定帳[^\n|]{0,8}第\s*(\d+)\s*筆')
+EMPTY_CELL = re.compile(r'^(|-|—|無|原文未載|未載|待補|\?|？)$')
+
+
+def judge_rows(dc):
+    p = os.path.join(dc, '3_過程', '中樞判定帳.md')
+    rows = {}
+    if os.path.exists(p):
+        for c in table_rows(read(p)):
+            if c and c[0].isdigit():
+                c += [''] * (5 - len(c))
+                bad = [nm for nm, v in (('模組', c[2]), ('節次', c[3]), ('依據 Jim 哪一句', c[4])) if EMPTY_CELL.match(v)]
+                rows[int(c[0])] = bad
+    return rows
+
+
+def c_judge(dc, given=None):
+    rows = judge_rows(dc)
+    invalid = {k: v for k, v in rows.items() if v}
+    bad = []
+    for o in orders(dc, given):
+        for i, ln in enumerate(read(o).split('\n'), 1):
+            for m in JUDGE_REF.finditer(ln):
+                k = int(m.group(1) or m.group(2))
+                if k not in rows:
+                    bad.append('%s L%d 引用判定 #%d,判定帳沒有這一筆' % (os.path.basename(o), i, k))
+                elif rows[k]:
+                    bad.append('%s L%d 引用判定 #%d,它缺 %s(無效)' % (os.path.basename(o), i, k, '/'.join(rows[k])))
+    head = '判定帳 %d 筆、三欄齊 %d、無效 %d%s' % (len(rows), len(rows) - len(invalid), len(invalid),
+                                         (' %s' % sorted(invalid)) if invalid else '')
+    if bad:
+        return False, head + ';工單引用無效判定 %d 處:%s' % (len(bad), bad[:3])
+    return True, head if rows else '0 筆(母體空)'
+
+
+def c_selfcheck(dc, today=None):
+    import json
+    today = today or datetime.date.today().strftime('%Y%m%d')
+    p = os.path.join(dc, '3_過程', '閘自檢', today + '.json')
+    if not os.path.exists(p):
+        return False, '今天(%s)還沒跑 tools\\gate_selfcheck.py' % today
+    r = json.load(open(p, encoding='utf-8'))
+    if r.get('red'):
+        return False, '閘沒翻紅:' + ';'.join(r['red'])[:300]
+    return True, '%d 道閘' % r.get('gates', 0)
+
+
 def run(dc, given=None, today=None):
-    res = [c1(dc, given), c2(dc), c3(dc), c4(dc), c5(dc), c6(dc), c7(dc), c8(dc), c_snapshot(dc, today), c9(dc, given), c_errbook(dc)]
+    res = [c1(dc, given), c2(dc), c3(dc), c4(dc), c5(dc), c6(dc), c7(dc), c8(dc), c_snapshot(dc, today), c9(dc, given), c_errbook(dc),
+           c_checkpoint(dc), c_cite(dc, given), c_clause(dc), c_judge(dc, given), c_selfcheck(dc, today)]
     return res
 
 
