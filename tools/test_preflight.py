@@ -114,8 +114,12 @@ def main():
         # 7 索引改了、一頁版沒重產
         ix = os.path.join(dc, '1_規格', '00_索引.md')
         i0 = open(ix, encoding='utf-8').read()
-        cases.append((7, '00_索引.md 多一列而一頁版沒重產',
-                      lambda: w(ix, i0.replace('| 10_SPEC.md |', '| 新規格.md | 新 | x | 無 | 有效 |\n| 10_SPEC.md |', 1)), lambda: w(ix, i0)))
+        def br7():
+            sep = '|---|---|---|---|---|\n'
+            assert sep in i0, '第 7 項破壞沒下成功:索引裡找不到表格分隔線'
+            w(ix, i0.replace(sep, sep + '| 新規格.md | 新 | x | 無 | 有效 |\n', 1))
+            assert open(ix, encoding='utf-8').read() != i0, '第 7 項破壞沒下成功:索引沒有被改到'
+        cases.append((7, '00_索引.md 多一列而一頁版沒重產', br7, lambda: w(ix, i0)))
         # 8 判定帳一筆節次查不到
         jd = os.path.join(dc, '3_過程', '中樞判定帳.md')
         j0 = open(jd, encoding='utf-8').read()

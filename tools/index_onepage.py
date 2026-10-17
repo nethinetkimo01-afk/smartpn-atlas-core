@@ -28,7 +28,7 @@ def build(text):
         if not ln.startswith('|') or re.match(r'^\|\s*(-|檔名|#|編號)', ln):
             continue
         c = [x.strip() for x in ln.strip().strip('|').split('|')]
-        if len(c) < 2:
+        if len(c) < 2 or re.match(r'^C\d+$', c[0]):     # 矛盾清單的列不是檔,一頁版只列檔
             continue
         n += 1
         num = '%s-%s-%02d' % (sec, sub, n) if sub else '%s-%02d' % (sec, n)
