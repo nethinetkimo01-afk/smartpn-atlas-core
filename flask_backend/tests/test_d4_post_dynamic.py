@@ -64,9 +64,9 @@ def ck(n, ok, d=''):
     return bool(ok)
 
 
-def build_db():
+def build_db(path=None):
     """建一個**只含本測試需要的表**的隔離庫，再套 M035 的 SQL。"""
-    c = sqlite3.connect(WORK)
+    c = sqlite3.connect(path or WORK)
     # ★必須與 database.py::get_conn() 同樣掛 Row factory —— 產品碼一律用 r['欄名'] 取值，
     #   測試給一個沒有 row_factory 的連線＝拿一個**與產品不同形狀的替身**去測（D-51）。
     c.row_factory = sqlite3.Row
@@ -98,6 +98,73 @@ def build_db():
     return c, m035
 
 
+def seed(conn):
+    """造資料：type A（6 組種子）在 cutting/裁斷機；type D 在 cutting/YINGHUI(兩個庫共用同一份種子)。"""
+    conn.execute("INSERT INTO model(id,name) VALUES(1,'MODEL-D')")
+    # A 區兩列，六組都有值（＝真庫「6 個 header 用滿」的形狀）
+    # ★刀數/層數/片數/連刀給滿 —— 裁斷機標時 ＝ 3600÷cph÷lay×qty÷il（F-022），
+    #   101：3600÷300÷4×2÷2 ＝ 3.0 秒／102：3600÷180÷2×1÷1 ＝ 10.0 秒（＝正常時間;C-310 後標時再乘 1.1）
+    conn.execute(
+        "INSERT INTO model_ie_process(id,model_id,eolr,segment,zone,seq,process_name,"
+        "layers_per_cut,qty_per_pair,cut_per_hour,interlock_cut,"
+        "standard_time,actual_operators,post_marking_std,post_skiving_std,post_attach_std,"
+        "post_edge_std,post_heat_std,post_polish_std,post_marking_act) "
+        "VALUES(101,1,120,'cutting','裁斷機',1,'A-1',4,2,300,2,12.0,2,1.1,2.2,3.3,4.4,5.5,6.6,0.5)")
+    conn.execute(
+        "INSERT INTO model_ie_process(id,model_id,eolr,segment,zone,seq,process_name,"
+        "layers_per_cut,qty_per_pair,cut_per_hour,interlock_cut,"
+        "standard_time,actual_operators,post_skiving_std) "
+        "VALUES(102,1,120,'cutting','裁斷機',2,'A-2',2,1,180,1,8.0,1,7.7)")
+    # D 區一列，借用前兩欄存「烘鞋垫／轉印鞋垫」
+    conn.execute(
+        "INSERT INTO model_ie_process(id,model_id,eolr,segment,zone,seq,process_name,"
+        "standard_time,actual_operators,post_marking_std,post_skiving_std) "
+        "VALUES(201,1,120,'cutting','YINGHUI',1,'D-1',5.0,1,9.9,8.8)")
+    conn.commit()
+
+
+def _bitcheck(conn, db):
+    """③ 遷移無損：逐格 bit 比對(舊六欄 vs 長表)。"""
+    bad, total = [], 0
+    for r in conn.execute('SELECT * FROM model_ie_process'):
+        ztype = db.zone_type_of(r['segment'], r['zone']) if False else None
+        # 用 keys() 取欄，避免 sqlite3.Row 的 get
+        keys = r.keys()
+        for lk, _nm in db.post_seed_for(
+                db.CUTTING_ZONE_TYPE.get(r['zone'], 'A')):
+            for suf in ('std', 'act'):
+                col = lk + '_' + suf
+                if col not in keys:
+                    continue
+                old = r[col]
+                if old is None:
+                    continue
+                total += 1
+                got = conn.execute(
+                    'SELECT v.%s FROM model_ie_post_value v '
+                    'JOIN model_post_op o ON o.id=v.post_op_id '
+                    'WHERE v.row_id=? AND o.legacy_key=?' % suf,
+                    (r['id'], lk)).fetchone()
+                if got is None or got[0] != old:
+                    bad.append((r['id'], col, old, got and got[0]))
+    return bad, total
+
+
+def _patched(db, fn, old, new):
+    """行程內換函式:取產品函式原始碼,RF.replace_once 下破壞(錨點恰好一次),在 database 模組命名空間的副本裡編譯。
+    不動 database 模組本身(別的斷言照用原函式)。"""
+    import inspect
+    import textwrap
+    src = textwrap.dedent(inspect.getsource(fn))
+    src2 = RF.replace_once(src, old, new)
+    g = dict(db.__dict__)
+    exec(compile(src2, '<red:%s>' % fn.__name__, 'exec'), g)
+    out = g[fn.__name__]
+    if out is fn:
+        raise RF.RedInvalid('破壞沒下成功:函式沒被換掉 %s' % fn.__name__)
+    return out
+
+
 def main():
     print('=' * 92)
     print('D-4 post 工序欄群動態化（M035 長表）')
@@ -120,64 +187,40 @@ def main():
            {'model_post_op', 'model_ie_post_value'} <= tabs,
            '實得表：%s' % sorted(tabs))
 
-        # ── 造資料：type A（6 組種子）在 cutting/裁斷機；type D 在 cutting/YINGHUI ──
-        conn.execute("INSERT INTO model(id,name) VALUES(1,'MODEL-D')")
-        # A 區兩列，六組都有值（＝真庫「6 個 header 用滿」的形狀）
-        # ★刀數/層數/片數/連刀給滿 —— 裁斷機標時 ＝ 3600÷cph÷lay×qty÷il（F-022），
-        #   101：3600÷300÷4×2÷2 ＝ 3.0 秒／102：3600÷180÷2×1÷1 ＝ 10.0 秒
-        conn.execute(
-            "INSERT INTO model_ie_process(id,model_id,eolr,segment,zone,seq,process_name,"
-            "layers_per_cut,qty_per_pair,cut_per_hour,interlock_cut,"
-            "standard_time,actual_operators,post_marking_std,post_skiving_std,post_attach_std,"
-            "post_edge_std,post_heat_std,post_polish_std,post_marking_act) "
-            "VALUES(101,1,120,'cutting','裁斷機',1,'A-1',4,2,300,2,12.0,2,1.1,2.2,3.3,4.4,5.5,6.6,0.5)")
-        conn.execute(
-            "INSERT INTO model_ie_process(id,model_id,eolr,segment,zone,seq,process_name,"
-            "layers_per_cut,qty_per_pair,cut_per_hour,interlock_cut,"
-            "standard_time,actual_operators,post_skiving_std) "
-            "VALUES(102,1,120,'cutting','裁斷機',2,'A-2',2,1,180,1,8.0,1,7.7)")
-        # D 區一列，借用前兩欄存「烘鞋垫／轉印鞋垫」
-        conn.execute(
-            "INSERT INTO model_ie_process(id,model_id,eolr,segment,zone,seq,process_name,"
-            "standard_time,actual_operators,post_marking_std,post_skiving_std) "
-            "VALUES(201,1,120,'cutting','YINGHUI',1,'D-1',5.0,1,9.9,8.8)")
-        conn.commit()
+        seed(conn)
 
         # ── 遷移（無損）────────────────────────────────────────────────────────
         st = db.migrate_post_to_long(conn)
         ck('M-1 遷移有實際動作（建了清單列、搬了值格；0 表示根本沒跑）',
            st['ops'] > 0 and st['values'] > 0, '實得 %s' % st)
 
-        # ── ③ 遷移無損：逐格 bit 比對 ──────────────────────────────────────────
-        def bitcheck():
-            bad, total = [], 0
-            for r in conn.execute('SELECT * FROM model_ie_process'):
-                ztype = db.zone_type_of(r['segment'], r['zone']) if False else None
-                # 用 keys() 取欄，避免 sqlite3.Row 的 get
-                keys = r.keys()
-                for lk, _nm in db.post_seed_for(
-                        db.CUTTING_ZONE_TYPE.get(r['zone'], 'A')):
-                    for suf in ('std', 'act'):
-                        col = lk + '_' + suf
-                        if col not in keys:
-                            continue
-                        old = r[col]
-                        if old is None:
-                            continue
-                        total += 1
-                        got = conn.execute(
-                            'SELECT v.%s FROM model_ie_post_value v '
-                            'JOIN model_post_op o ON o.id=v.post_op_id '
-                            'WHERE v.row_id=? AND o.legacy_key=?' % suf,
-                            (r['id'], lk)).fetchone()
-                        if got is None or got[0] != old:
-                            bad.append((r['id'], col, old, got and got[0]))
-            return bad, total
+        def bitcheck(cx=None):
+            return _bitcheck(cx or conn, db)
 
         bad, total = bitcheck()
         ck('D-3 ★★遷移無損：逐格 bit 比對（紅向③ 的守衛）',
            not bad and total > 0,
            '比對 %d 格／不符 %d 格%s' % (total, len(bad), ('：%s' % bad[:3]) if bad else ''))
+
+        # ── ③ 紅向(產品層):把 migrate_post_to_long 寫值那一行的 std/act 對調(行程內換函式),
+        #    在另一個同樣種子的隔離庫上真的跑「被弄壞的遷移」,再用同一支 bitcheck 判。
+        #    被測 = 產品遷移的結果(D-3 觀測值 = (不符格數, 比對格數))。
+        red3_mech, red3_res = None, []
+        try:
+            fn = _patched(db, db.migrate_post_to_long,
+                          "(r['id'], op_id, sv, av))", "(r['id'], op_id, av, sv))")
+            c3, _ = build_db(os.path.join(TMP, 'red3.db'))
+            try:
+                seed(c3)
+                fn(c3)
+                b3, t3 = _bitcheck(c3, db)
+                red3_res = [('D-3', not b3 and t3 > 0, (len(b3), t3))]
+            finally:
+                c3.close()
+        except RF.RedInvalid as ex:
+            red3_mech = str(ex)
+        _v(RF.judge('R-③ 遷移寫值時 std/act 對調(產品 migrate_post_to_long 行程內換函式)', 'D-3',
+                    RF.observations([('D-3', not bad and total > 0, (len(bad), total))]), red3_res, red3_mech))
 
         # ── ④ YINGHUI 的組別名必須是「烘鞋垫／轉印鞋垫」，不是「印线/画线」──────
         dnames = [r[0] for r in conn.execute(
@@ -187,14 +230,31 @@ def main():
            '實得 %s（若是 印线/画线 ＝ 第 4 題裁定沒生效）' % dnames)
 
         # ── ⑤ 同一 Model 不同分區各有各的清單（不共用）────────────────────────
-        a_ops = db.model_post_ops(1, 'cutting', '裁斷機', conn)
-        d_ops = db.model_post_ops(1, 'cutting', 'YINGHUI', conn)
-        a_names = [o['name_zh'] for o in a_ops]
-        d_names = [o['name_zh'] for o in d_ops]
-        ck('D-5 ★★同一 Model 不同分區**各有各的 post 清單**（紅向⑤：共用必紅）',
-           a_names and d_names and set(a_names) != set(d_names)
-           and '烘鞋垫' not in a_names,
+        def d5(mpo):
+            ao = mpo(1, 'cutting', '裁斷機', conn)
+            do = mpo(1, 'cutting', 'YINGHUI', conn)
+            an = [o['name_zh'] for o in ao]
+            dn = [o['name_zh'] for o in do]
+            return ao, do, an, dn, bool(an and dn and set(an) != set(dn) and '烘鞋垫' not in an)
+
+        a_ops, d_ops, a_names, d_names, d5_ok = d5(db.model_post_ops)
+        ck('D-5 ★★同一 Model 不同分區**各有各的 post 清單**（紅向⑤：共用必紅）', d5_ok,
            '裁斷機 %s／YINGHUI %s' % (a_names, d_names))
+
+        # ── ④⑤ 紅向(產品層):model_post_ops 的查詢鍵退回 model_id(拿掉 segment/zone),行程內換函式後同一庫重查 → D-5 必紅
+        red5_mech, red5_res = None, []
+        try:
+            mpo_bad = _patched(db, db.model_post_ops,
+                               "'WHERE model_id=? AND segment=? AND zone=? AND active=1 ORDER BY seq',\n"
+                               "            (model_id, segment, zone))",
+                               "'WHERE model_id=? AND active=1 ORDER BY seq',\n"
+                               "            (model_id,))")
+            _, _, an5, dn5, ok5 = d5(mpo_bad)
+            red5_res = [('D-5', ok5, (an5, dn5))]
+        except RF.RedInvalid as ex:
+            red5_mech = str(ex)
+        _v(RF.judge('R-④⑤ 清單掛 Model 層(產品 model_post_ops 查詢鍵拿掉 segment/zone)', 'D-5',
+                    RF.observations([('D-5', d5_ok, (a_names, d_names))]), red5_res, red5_mech))
 
         # ── ① 加第 7 組（動態化的核心）：只是多一列，不動 schema ─────────────────
         conn.execute(
@@ -226,11 +286,16 @@ def main():
                                'act': (rv.get(o['id']) or {}).get('act')} for o in ops7]
         roll = db.zone_rollup(rows, 120, 'cutting', '裁斷機')
         # 側算（獨立實作，逐項寫開，**不呼叫被測物**）：
-        #   標時：裁斷機走 F-022 刀數公式，**不是 standard_time 欄**
+        #   標時：裁斷機**正常時間**走刀數公式（不是 standard_time 欄）
         #         101 → 3600/300/4*2/2 ＝ 3.0    102 → 3600/180/2*1/1 ＝ 10.0
-        #   post：101 六組 1.1+2.2+3.3+4.4+5.5+6.6 ＝ 23.1／102 一組 7.7／第 7 組 3.75
-        std101 = 3600.0 / 300 / 4 * 2 / 2
-        std102 = 3600.0 / 180 / 2 * 1 / 1
+        #   ★2026-10-17 依 C-310 更新(原側算早於 C-310,少乘寬放):標準時間 ＝ 正常時間 × (1 + 寬放%/100),
+        #     裁斷機也套寬放(Jim 的 Excel 裁斷機 J11);寬放 NULL → 預設 10%(database.DEFAULT_ALLOWANCE_PCT)。
+        #     依據:DC 1_規格/M1_IE/中樞裁示_20261010_1620_pr125期望值與導入自動建組.md 條 1(第 7–33 行:系統乘 1.1 是對的,
+        #     期望值過期,「D2、D3 等列同樣檢查是否少乘寬放,一併照 C-310 更新」)、條 2(post 欄群不乘寬放)。
+        #     → 101 ＝ 3.3、102 ＝ 11.0
+        #   post：101 六組 1.1+2.2+3.3+4.4+5.5+6.6 ＝ 23.1／102 一組 7.7／第 7 組 3.75(不乘寬放)
+        std101 = 3600.0 / 300 / 4 * 2 / 2 * 1.10
+        std102 = 3600.0 / 180 / 2 * 1 / 1 * 1.10
         want_sec = std101 + std102 + (1.1 + 2.2 + 3.3 + 4.4 + 5.5 + 6.6) + 7.7 + 3.75
         ck('D-6 ★★IE 秒口徑一字不改（F-047）：長表算出的 ＝ 側算，且**含第 7 組**',
            abs(roll['ie_sec'] - want_sec) < 1e-9,
@@ -264,8 +329,6 @@ def main():
         bad2, total2 = bitcheck()
         ck('R-③ ★★紅向：故意改動一格新值 → 逐格 bit 比對**當場判紅**',
            len(bad2) == 1, '不符 %d 格（期望恰好 1）：%s' % (len(bad2), bad2[:2]))
-        identity_red('R-③ 故意改動一格新值', 'D-3', [('D-3', not bad and total > 0, (len(bad), total))],
-                     '測試自己改庫裡一格、再跑測試自己的 bitcheck;被測的遷移(migrate_post_to_long)在紅向那一輪沒重跑,觀測值是測試的比對結果不是產品行為')
         conn.execute("UPDATE model_ie_post_value SET std=std-0.001 "
                      "WHERE row_id=101 AND post_op_id=("
                      "SELECT id FROM model_post_op WHERE model_id=1 AND zone='裁斷機' "
@@ -282,8 +345,6 @@ def main():
            'YINGHUI 的「烘鞋垫」會落到裁斷機頭上',
            '烘鞋垫' in mixed and '烘鞋垫' not in a_names,
            'YINGHUI 清單 %s／裁斷機清單 %s —— 兩者不得互換' % (mixed, a_names))
-        identity_red('R-④⑤ 清單掛 Model 層(不分 segment/zone)', 'D-5', [('D-5', bool(a_names and d_names), (a_names, d_names))],
-                     '沒有下任何破壞,只拿已取得的兩份清單再比一次;產品沒有在「掛 Model 層」下跑')
 
         # ── D-7 舊欄一列未動（R2 只加不改／F-103①）──────────────────────────────
         old_still = conn.execute(

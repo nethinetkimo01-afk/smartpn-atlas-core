@@ -148,8 +148,6 @@ def main():
         mut_changed = diff_vs_before(snap())
         ck('2d-1 ★動一格舊列的 qty → 逐格比對抓到（不符 1 列）', len(mut_changed) == 1,
            '抓到 %d 列（id=%s，qty %s → %s）' % (len(mut_changed), vid, old_qty, old_qty + 1))
-        identity_red('2d-1 動一格舊列 qty', '2c-2', [('2c-2', not changed, len(changed))],
-                     '測試自己改庫、再跑測試自己的逐格比對;被測的新增路徑(ds04_add_order)在紅向那一輪沒有跑')
     finally:
         c2 = db.get_conn()
         c2.execute('UPDATE ds04_orders SET qty=? WHERE id=?', (old_qty, vid))
@@ -166,8 +164,6 @@ def main():
         gone = [i for i in before_rows if i not in snap()]
         ck('2d-3 ★刪掉一列舊資料 → 消失偵測抓到（不是只看得到值變動）', len(gone) == 1,
            '抓到消失 %d 列' % len(gone))
-        identity_red('2d-3 刪掉一列舊資料', '2c-1', [('2c-1', not lost, len(lost))],
-                     '測試自己刪庫裡一列、再跑測試自己的消失偵測;被測的新增路徑在紅向那一輪沒有跑')
     finally:
         c2 = db.get_conn()
         c2.execute('INSERT INTO ds04_orders (%s) VALUES (%s)'
@@ -179,6 +175,64 @@ def main():
        not [i for i in before_rows if i not in now] and not diff_vs_before(now),
        '消失 %d／變動 %d' % (len([i for i in before_rows if i not in now]),
                              len(diff_vs_before(now))))
+
+    # ── 2d-1 / 2d-3 紅向(紅向修理隊 C 改):被測 = 產品新增路徑 ds04_add_order「只加不改」──
+    #   原寫法:測試自己改庫 / 刪庫再跑自己的比對,ds04_add_order 沒跑(恆等式)。
+    #   改成:把 database.ds04_add_order 的原始碼在 commit 前插一句「順手動到舊列」(RF.replace_once,錨點唯一),
+    #   行程內換上這個壞版,真的呼叫一次新增,再用 2c 同一套判準(舊列逐格 / 消失)比新增前後。
+    import inspect
+    _orig_add = db.ds04_add_order
+    _add_src = inspect.getsource(_orig_add).replace('\r\n', '\n')
+    _ADD_ANCHOR = "        conn.commit()\n        return {'ok': True, 'id': cur.lastrowid}"
+
+    def _red_add(rname, target, bad_stmt, base_rows):
+        mech, red = None, []
+        bad_src = None
+        try:
+            bad_src = RF.replace_once(_add_src, _ADD_ANCHOR, '        conn.execute(%r)\n' % bad_stmt + _ADD_ANCHOR)
+        except RF.RedInvalid as ex:
+            mech = str(ex)
+        c3 = db.get_conn()
+        vrow = c3.execute('SELECT * FROM ds04_orders WHERE id=?', (vid,)).fetchone()
+        vcols = list(vrow.keys())
+        c3.close()
+        pre = snap()
+        try:
+            if mech is None:
+                exec(compile(bad_src, db.__file__, 'exec'), db.__dict__)
+                if db.ds04_add_order is _orig_add:
+                    mech = '破壞沒下成功:ds04_add_order 沒被換掉'
+            if mech is None:
+                res = db.ds04_add_order({'dept': 'A81', 'lean': 'A81', 'order_no': 'RF-2D-PROBE',
+                                         'qty': 1, 'per_hour_output': RATE, 'user': 'a8_1_test'})
+                post = snap()
+                if target == '2c-2':
+                    ch2 = [i for i in pre if i in post and pre[i] != post[i]]
+                    red = [('2c-2', not ch2, len(ch2))]
+                else:
+                    lo2 = [i for i in pre if i not in post]
+                    red = [('2c-1', not lo2, len(lo2))]
+                print('  紅向 %s:壞版 ds04_add_order 回 %s' % (rname, res))
+        finally:
+            db.ds04_add_order = _orig_add
+            c3 = db.get_conn()
+            for nid in [i for i in snap() if i not in pre]:
+                c3.execute('DELETE FROM ds04_edit_log WHERE order_id=?', (nid,))
+                c3.execute('DELETE FROM ds04_orders WHERE id=?', (nid,))
+            c3.execute('INSERT OR REPLACE INTO ds04_orders (%s) VALUES (%s)'
+                       % (','.join(vcols), ','.join('?' * len(vcols))), tuple(vrow[c] for c in vcols))
+            c3.commit(); c3.close()
+        return _v(RF.judge(rname, target, RF.observations(base_rows), red, mech))
+
+    _red_add('2d-1 新增路徑順手改舊列 qty(壞版 ds04_add_order)', '2c-2',
+             'UPDATE ds04_orders SET qty = qty + 1 WHERE id = %d' % vid, [('2c-2', not changed, len(changed))])
+    _red_add('2d-3 新增路徑順手刪舊列(壞版 ds04_add_order)', '2c-1',
+             'DELETE FROM ds04_orders WHERE id = %d' % vid, [('2c-1', not lost, len(lost))])
+    now = snap()
+    ck('2d-5 兩個新增路徑紅向還原後:無消失、無變動、無殘留探針列',
+       not [i for i in before_rows if i not in now] and not diff_vs_before(now) and len(now) == len(after_rows),
+       '消失 %d／變動 %d／列數 %d vs %d' % (len([i for i in before_rows if i not in now]),
+                                       len(diff_vs_before(now)), len(now), len(after_rows)))
 
     print('\n【2b】紅向：小時排量 0／負／非數字必須被系統拒收（源頭欄守門）')
     # 紅向框架(壞輸入式):正向 = 同一顆 ds04_add_order 吃合法小時排量的回應
@@ -232,8 +286,38 @@ def main():
                 pert.append(i)
         ck('3-3 ★紅向：期望 +1 → 同一判準判不符 %d/%d 筆（證 3-2 非恆綠）' % (len(pert), len(orders)),
            len(pert) == len(orders), '判不符 %d 筆' % len(pert))
-        identity_red('3-3 期望值 +1', '3-2', [('3-2', not mism, len(mism))],
-                     '只改測試自己的期望值(oracle +1),系統 ds04_get_orders 沒被破壞也沒重跑')
+        # 3-3 紅向(紅向修理隊 C 改):原本只改測試自己的期望值(恆等式)。改成在產品碼上下破壞:
+        #   把 ds04_get_orders 的完成時數退回 RULING-0728D 之前的「先取整」(RF.replace_once 錨點唯一),
+        #   行程內換上,真的重跑 ds04_get_orders,用 3-2 同一判準對 oracle。
+        import inspect
+        _orig_get = db.ds04_get_orders
+        _mech3, _red3, _bad_get = None, [], None
+        try:
+            _bad_get = RF.replace_once(inspect.getsource(_orig_get).replace('\r\n', '\n'),
+                                       'ch = qty / php ', 'ch = round(qty / php, 2) ')
+        except RF.RedInvalid as ex:
+            _mech3 = str(ex)
+        try:
+            if _mech3 is None:
+                exec(compile(_bad_get, db.__file__, 'exec'), db.__dict__)
+                if db.ds04_get_orders is _orig_get:
+                    _mech3 = '破壞沒下成功:ds04_get_orders 沒被換掉'
+            if _mech3 is None:
+                _rs = db.ds04_get_orders() or []
+                if isinstance(_rs, dict):
+                    _rs = _rs.get('orders') or _rs.get('rows') or []
+                _mine = {r.get('order_no'): r for r in _rs if str(r.get('order_no') or '').startswith(TAG + '-')}
+                _mm = []
+                for i, r in enumerate(orders):
+                    sr = _mine.get('%s-%03d' % (TAG, i))
+                    got = sr.get(key) if sr else None
+                    if got is None or abs(float(got) - r['done_hours']) > 1e-9:
+                        _mm.append(i)
+                _red3 = [('3-2', not _mm, len(_mm))]
+        finally:
+            db.ds04_get_orders = _orig_get
+        _v(RF.judge('3-3 完成時數退回先取整(壞版 ds04_get_orders)', '3-2',
+                    RF.observations([('3-2', not mism, len(mism))]), _red3, _mech3))
         ck('3-4 ★完整精度未被取整（qty÷135 多為無限小數，取整就會對不上）',
            any(abs(r['done_hours'] - round(r['done_hours'], 2)) > 1e-9 for r in orders),
            '例 %s' % (orders[0]['done_hours'],))

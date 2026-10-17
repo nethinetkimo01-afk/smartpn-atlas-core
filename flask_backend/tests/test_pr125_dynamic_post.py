@@ -72,8 +72,47 @@ def ck(n, ok, d=''):
     return bool(ok)
 
 
-def freeport():
-    s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
+# 埠:紅向修理隊 C 這支只准用 5848-5851(本機 5000/5040/5140/5797 不得用);環境變數 PR125_PORTS 可覆寫(逗號分隔)
+PORTS = [int(x) for x in (os.environ.get('PR125_PORTS') or '5848,5849,5850,5851').split(',')]
+
+
+def freeport(exclude=()):
+    for p in PORTS:
+        if p in exclude:
+            continue
+        s = socket.socket()
+        try:
+            s.bind(('127.0.0.1', p))
+        except OSError:
+            continue
+        finally:
+            s.close()
+        return p
+    raise SystemExit('[X] 埠 %s 全被占用' % PORTS)
+
+
+# 紅向①(產品層)用的「被弄壞的後端」:_ie_row_write 的「寫動態 post 值」那一段被關掉(＝前端已改送 post_values、後端沒改)。
+#   行程內換函式 + RF.replace_once(錨點恰好一次);換不成 → exit 97 不起服務 → 呼叫端紅向判無效。
+RED_LAUNCH = r"""
+import inspect, os, runpy, sys, textwrap
+FB, TOOLS = sys.argv[1], sys.argv[2]
+os.chdir(FB); sys.path.insert(0, FB); sys.path.insert(0, TOOLS)
+import database as db
+import redframe as RF
+orig = db._ie_row_write
+try:
+    src = RF.replace_once(textwrap.dedent(inspect.getsource(orig)),
+                          "    if post_values:\n        rid = conn.execute(",
+                          "    if False and post_values:\n        rid = conn.execute(")
+except RF.RedInvalid as ex:
+    sys.stderr.write('RedInvalid:%s\n' % ex); raise SystemExit(97)
+g = dict(db.__dict__)
+exec(compile(src, '<red:_ie_row_write>', 'exec'), g)
+db._ie_row_write = g['_ie_row_write']
+if db._ie_row_write is orig:
+    sys.stderr.write('RedInvalid:_ie_row_write 沒被換掉\n'); raise SystemExit(97)
+runpy.run_path(os.path.join(FB, 'serve.py'), run_name='__main__')
+"""
 
 
 def wait_health(base, t=30):
@@ -91,7 +130,11 @@ def shot(pg, name):
     SHOT_N[0] += 1
     p = os.path.join(SHOTS, '%02d_%s.png' % (SHOT_N[0], name))
     pg.screenshot(path=p, full_page=True)
-    print('     [截圖] %s' % os.path.relpath(p, ROOT).replace('\\', '/'))
+    try:
+        rel = os.path.relpath(p, ROOT)
+    except ValueError:           # 產出目錄與 repo 不同磁碟(SMARTPN_TEST_OUT 指到 C:)→ 印絕對路徑
+        rel = p
+    print('     [截圖] %s' % rel.replace('\\', '/'))
 
 
 def login_cookie(base, user):
@@ -315,12 +358,9 @@ def main():
                              "AND eolr=0 AND zone='裁斷機' AND seq=1",
                              (MID,)).fetchone()[0]
             c.close()
-            # 紅向框架:被測觀測值 = 畫面上第 6 組(涂边)那一格 + 後端分區 IE 秒;正向 = 重開頁後的值(S-3/Σ-1)
-            _v(RF.judge('紅向① 走舊六欄寫 999(只改前端不改後端)', '畫面涂边與小計',
-                        RF.observations([('畫面涂边與小計', True, (back.get('涂边'), zc2.get('zone_ie_sec')))]),
-                        [('畫面涂边與小計', abs(float(shown or -1) - 20.0) < 1e-9 and abs((zc3.get('zone_ie_sec') or 0) - exp_sec) < 1e-6,
-                          (shown, zc3.get('zone_ie_sec')))],
-                        None if (st_l == 200 and float(raw6 or 0) == 999.0) else '破壞沒下成功:舊六欄沒寫進 999(status=%s raw=%r)' % (st_l, raw6)))
+            # ★2026-10-17(紅向修理隊 C):上一輪把這段當紅向判 → 無效(觀測值與正向相同)。它其實是「正確行為」的正面實證
+            #   (999 寫舊欄不該出現在畫面),不是破壞。保留為 R-1/R-2 斷言;真正的紅向①改在本檔最後:
+            #   起一個「後端不寫 post_values」的服務(只改前端不改後端),同一畫面填值→存→重開 → S-3 必紅。
             ck('R-1 ★★紅向①實證：走**舊六欄**寫進去的 999 **不會**出現在畫面上'
                '（畫面讀的是長表）—— 這就是「只改前端不改後端」會發生的事',
                abs(float(shown or -1) - 20.0) < 1e-9 and float(raw6 or 0) == 999.0,
@@ -352,6 +392,69 @@ def main():
             ck('R-4 ★還原後回到 7 組（證明上一條不是永遠紅）',
                pg.locator(Z + 'thead tr.hdr1 th[data-ph1]').count() == 7,
                '實得 %d 組' % pg.locator(Z + 'thead tr.hdr1 th[data-ph1]').count())
+
+            # ═══ 紅向①(產品層) 只改前端不改後端 → 填的存不進去 → S-3 必紅 ═══════════
+            print('\n-- 紅向①(產品層)：後端 _ie_row_write 不寫 post_values(前端照送) --')
+            red_res, red_mech = [], None
+            # 先把該列長表值清掉(否則重開看到的是先前存好的值,觀測不到破壞)
+            c = sqlite3.connect(WORK)
+            _rid = c.execute("SELECT id FROM model_ie_process WHERE model_id=? AND eolr=0 AND zone='裁斷機' AND seq=1",
+                             (MID,)).fetchone()[0]
+            _ndel = c.execute('DELETE FROM model_ie_post_value WHERE row_id=?', (_rid,)).rowcount
+            c.commit(); c.close()
+            rport = freeport(exclude=(port,)); rbase = 'http://127.0.0.1:%d' % rport
+            lf = WORK + '_redlaunch.py'
+            io_ = open(lf, 'w', encoding='utf-8'); io_.write(RED_LAUNCH); io_.close()
+            rsrv = subprocess.Popen([sys.executable, '-u', lf, FB, os.path.join(ROOT, 'tools')], cwd=FB,
+                                    env=dict(env, ATLAS_PORT=str(rport)),
+                                    stdout=subprocess.DEVNULL, stderr=open(lf + '.err', 'w', encoding='utf-8'))
+            try:
+                if not wait_health(rbase, 30):
+                    rsrv.poll()
+                    _er = open(lf + '.err', encoding='utf-8', errors='replace').read()
+                    red_mech = '壞後端沒起來(exit=%r):%s' % (rsrv.returncode, _er[-300:])
+                elif _ndel < 7:
+                    red_mech = '前提不成立:清長表只清掉 %d 格(要 7)' % _ndel
+                else:
+                    ctx2 = br.new_context(viewport={'width': 1600, 'height': 1000})
+                    p2 = ctx2.new_page()
+                    p2.goto(rbase + '/login', wait_until='domcontentloaded')
+                    p2.locator('#username').fill('ed'); p2.locator('#password').fill(PW)
+                    p2.click('button[type=submit]'); p2.wait_for_timeout(1200)
+                    RURL = rbase + '/ie-edit?model_id=%d&eolr=%d&segment=cutting' % (MID, EOLR)
+                    p2.goto(RURL, wait_until='networkidle'); p2.wait_for_timeout(1400)
+                    p2.evaluate("()=>expandAllPosts('裁斷機',true)"); p2.wait_for_timeout(300)
+                    for (nm, lk, v) in POST7:
+                        el = p2.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).ps-' + (lk or k7))
+                        el.click(); el.press('Control+a'); el.press_sequentially(str(v), delay=8)
+                    p2.wait_for_timeout(250)
+                    p2.click('#btn-save'); p2.wait_for_timeout(1800)
+                    rmsg = p2.locator('#msg').inner_text()
+                    p2.goto(RURL, wait_until='networkidle'); p2.wait_for_timeout(1400)
+                    p2.evaluate("()=>expandAllPosts('裁斷機',true)"); p2.wait_for_timeout(300)
+                    back_r = {}
+                    for (nm, lk, v) in POST7:
+                        back_r[nm] = p2.locator(Z + 'tbody tr[data-seq="1"] :is(input,select).ps-' + (lk or k7)).input_value()
+                    bad_r = [(nm, back_r[nm], v) for (nm, lk, v) in POST7
+                             if abs(float(back_r[nm] or -1) - v) > 1e-9]
+                    red_res = [('S-3', not bad_r, back_r)]
+                    print('     壞後端存檔訊息 %r;重開後 %s' % (rmsg, back_r))
+                    ctx2.close()
+            finally:
+                try:
+                    rsrv.terminate(); rsrv.wait(timeout=10)
+                except Exception:
+                    try:
+                        rsrv.kill()
+                    except Exception:
+                        pass
+                for _f in (lf, lf + '.err'):
+                    try:
+                        os.remove(_f)
+                    except OSError:
+                        pass
+            _v(RF.judge('紅向① 只改前端不改後端(產品 _ie_row_write 不寫 post_values)', 'S-3',
+                        RF.observations([('S-3', not bad, back)]), red_res, red_mech))
             br.close()
 
     finally:

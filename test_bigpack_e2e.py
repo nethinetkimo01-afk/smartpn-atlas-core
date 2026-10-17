@@ -53,6 +53,67 @@ def identity_red(name, target, base_rows, why):
     v = RF.judge(name, target, RF.observations(base_rows), [])
     v.why = '恆等式紅向:%s(框架:%s)' % (why, v.why)
     return _v(v)
+
+# ── 紅向修理(工單 20261017 預防一):D-2c / D-4 改成真的跑產品碼 ─────────────────────
+#   上一輪這兩個紅向是恆等式(測試裡換公式重算、改一列副本),編製表產品沒跑 → 框架判無效。
+#   現在:把隔離沙盒庫用 SQLite backup API 複製成本行程專用暫存複本,在本行程 import 產品
+#   database 模組(不起服務、不佔埠),正向與紅向都呼叫 /api/bianche 背後的 database.get_bianche_data();
+#   破壞下在產品碼上(取函式原始碼 → RF.replace_once 換掉那道規則 → 在模組命名空間重新定義,跑完換回)。
+#   ★fixture:真形狀沙盒的 Model 表 C/S/A MP 全空 → 九段整片 0(D-3 紅的原因),D-2 在整片 0 上
+#     什麼都驗不到。暫存複本上把每個 Model 的 MP 填成明顯是合成的 1.5/2.5/3.5(只寫本行程暫存複本,
+#     不寫服務端庫、不寫 secrets),讓 D-2 的「自製 mp == ie_mp − moved／外包裁斷針車 == 0」真的有東西可驗。
+_INPROC = {}
+SYN_MP = (1.5, 2.5, 3.5)
+
+
+def inproc_db():
+    if 'db' in _INPROC:
+        return _INPROC['db']
+    d = tempfile.mkdtemp(prefix='redC_bigpack_')
+    p = os.path.join(d, 'inproc.db')
+    s = sqlite3.connect('file:%s?mode=ro' % DB, uri=True)
+    t = sqlite3.connect(p)
+    s.backup(t)
+    s.close()
+    t.execute('UPDATE model SET cutting_mp=?, stitching_mp=?, assembly_mp=?', SYN_MP)
+    t.commit()
+    t.close()
+    os.environ['ATLAS_DB'] = p          # 只在本行程(不是使用者層環境變數)
+    os.environ.setdefault('ATLAS_DB_KIND', 'test')
+    os.environ.setdefault('ATLAS_ENV', 'test')
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_backend'))
+    import database as _db              # noqa: E402
+    if os.path.normcase(os.path.abspath(_db.DB_PATH)) != os.path.normcase(os.path.abspath(p)):
+        raise RuntimeError('行程內產品模組沒有指到暫存複本:%s' % _db.DB_PATH)
+    _INPROC.update(db=_db, dir=d, path=p)
+    return _db
+
+
+def inproc_cleanup():
+    import shutil
+    d = _INPROC.get('dir')
+    if d:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def run_patched(fname, old, new, fn):
+    """把產品函式 fname 的原始碼換掉一段(錨點必須恰好一次)後跑 fn(db),跑完換回。回 (結果, 機制層錯誤)。"""
+    import inspect
+    db = inproc_db()
+    orig = getattr(db, fname)
+    try:
+        src = RF.replace_once(inspect.getsource(orig), old, new)
+    except RF.RedInvalid as ex:
+        return None, str(ex)
+    exec(compile(src, db.__file__, 'exec'), db.__dict__)
+    try:
+        if getattr(db, fname) is orig:
+            return None, '破壞沒下成功:%s 沒被換掉' % fname
+        return fn(db), None
+    finally:
+        db.__dict__[fname] = orig
+
+
 _cj = http.cookiejar.CookieJar()
 _op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cj))
 
@@ -290,43 +351,58 @@ def expect_mp(row, sg):
     return float(row.get('%s_ie_mp' % sg) or 0) - float(row.get('%s_moved' % sg) or 0)
 
 
-bad_rows, out_rows = [], 0
-for r in brows:
-    if r.get('is_outsource'):
-        out_rows += 1
-    for sg in SEGS:
-        mp = r.get('%s_mp' % sg)
-        if mp is None:
-            continue
-        if abs(expect_mp(r, sg) - float(mp)) > 0.01:
-            bad_rows.append((r.get('art'), r.get('lean'), sg,
-                             r.get('%s_ie_mp' % sg), r.get('%s_moved' % sg), mp,
-                             'outsource=%s' % r.get('is_outsource')))
+def eval_D2(rows):
+    """D-2 判準(服務端正向、行程內正向、紅向共用):逐段逐列對算。"""
+    bad = []
+    n = 0
+    for r in rows:
+        for sg in SEGS:
+            mp = r.get('%s_mp' % sg)
+            if mp is None:
+                continue
+            n += 1
+            if abs(expect_mp(r, sg) - float(mp)) > 0.01:
+                bad.append((r.get('art'), r.get('lean'), sg,
+                            r.get('%s_ie_mp' % sg), r.get('%s_moved' % sg), mp,
+                            'outsource=%s' % r.get('is_outsource')))
+    obs = {'checked': n, 'bad': len(bad),
+           'sample': sorted(str([b[2], b[3], b[4], b[5], b[6]]) for b in bad)[:5]}
+    return ('D-2', len(bad) == 0, obs), bad
+
+
+_d2, bad_rows = eval_D2(brows)
+out_rows = sum(1 for r in brows if r.get('is_outsource'))
 ok('D-2 逐段逐列對算：自製 mp == ie_mp − moved；外包裁斷/針車 mp == 0'
    '（%d 列 × 3 段 ＝ %d 格逐格驗）' % (len(brows), len(brows) * 3),
    len(bad_rows) == 0, '不符=%d %s' % (len(bad_rows), bad_rows[:2]))
 ok('D-2b 前提：外包列**真的存在**（否則外包那條分支根本沒被走到＝白寫）',
    out_rows > 0, '外包列=%d / %d' % (out_rows, len(brows)))
-ok('D-2c ★紅向：把外包列當自製算 → 同一批資料**必須判紅**（證明外包分支不是隨手放行）',
-   any(abs((float(r.get('cutting_ie_mp') or 0) - float(r.get('cutting_moved') or 0))
-           - float(r.get('cutting_mp') or 0)) > 0.01
-       for r in brows if r.get('is_outsource')),
-   '若改用自製公式套外包列，會有列判紅＝外包規則確實在改變結果')
-identity_red('D-2c 把外包列當自製算', 'D-2', [('D-2', len(bad_rows) == 0, len(bad_rows))],
-             '只在測試裡換一條公式重算同一批端點資料,編製表端點沒被破壞也沒重跑')
-
 nz = sum(1 for r in brows for k in NINE if (r.get(k) or 0) != 0)
 ok('D-3 前提斷言：九段不是整片 0（整片 0 會讓 D-2 恆綠＝假綠）',
    nz > 0, '九段非零格數=%d / %d' % (nz, len(brows) * 9))
 
-fake = dict(brows[0]) if brows else {}
-fake['cutting_mp'] = float(fake.get('cutting_mp') or 0) + 5
-bad_fake = abs((float(fake.get('cutting_ie_mp') or 0) - float(fake.get('cutting_moved') or 0))
-               - float(fake['cutting_mp'])) > 0.01
-ok('D-4 ★紅向：把一段的 mp 灌 +5 → 同一條檢查式**必須判紅**（證明 D-2 不是恆綠）',
-   bad_fake, '注入後 cutting_mp=%s 檢查判紅=%s' % (fake.get('cutting_mp'), bad_fake))
-identity_red('D-4 把一段 mp 灌 +5', 'D-2', [('D-2', len(bad_rows) == 0, len(bad_rows))],
-             '只改測試手上的一列副本(fake)再套測試自己的式子,編製表端點沒被破壞也沒重跑')
+# ★紅向(真的在產品碼上下破壞),行程內跑產品 get_bianche_data():
+#   D-2c 拿掉產品「外包 → 裁斷/針車實際 MP 為 0」那道規則(if is_out: → if False:),外包列被當自製算;
+#   D-4  產品算裁斷實際 MP 時多灌 +5。兩者觀測值都是 D-2(逐段逐列對算)。
+_db = inproc_db()
+d2p, _ = eval_D2(_db.get_bianche_data(MONTH).get('rows', []))
+_prow = _db.get_bianche_data(MONTH).get('rows', [])
+_out_nz = sum(1 for r in _prow if r.get('is_outsource') and float(r.get('cutting_ie_mp') or 0) != 0)
+_nz = sum(1 for r in _prow for k in NINE if (r.get(k) or 0) != 0)
+ok('D-2p 前提(行程內正向,合成 MP fixture):D-2 綠、九段非零格 > 0、外包且 ie_mp≠0 的列 > 0(否則外包分支走不到)',
+   d2p[1] and _nz > 0 and _out_nz > 0,
+   'D-2 對算 %d 格不符 %d／九段非零格=%d／外包且 ie_mp≠0 列=%d' % (d2p[2]['checked'], d2p[2]['bad'], _nz, _out_nz))
+_base_d2 = RF.observations([d2p])
+for _nm, _old, _new in (
+        ('D-2c 把外包列當自製算', '            if is_out:\n', '            if False:\n'),
+        ('D-4 把一段 mp 灌 +5', '                cut_act  = _act(cut_ie, cut_mv)\n',
+         '                cut_act  = (_act(cut_ie, cut_mv) or 0) + 5\n')):
+    _res, _mech = run_patched('get_bianche_data', _old, _new,
+                              lambda db: [eval_D2(db.get_bianche_data(MONTH).get('rows', []))[0]])
+    _vv = _v(RF.judge(_nm, 'D-2', _base_d2, _res or [], _mech))
+    if _res:
+        print('      紅向那一輪 D-2 觀測值:對算 %d 格、不符 %d 格' % (_res[0][2]['checked'], _res[0][2]['bad']))
+    ok('%s ★紅向：產品被弄壞 → D-2 必須翻紅（紅向框架判有效）' % _nm.split()[0], _vv.counted, _vv.why)
 
 tot_bad = []
 for r in brows:
@@ -411,6 +487,7 @@ ok('E-8 勾選表 Read 可達（回 %d）' % s, s == 200,
    'keys=%s' % list(items.keys())[:6])
 
 print('\n' + '=' * 74)
+inproc_cleanup()
 print('結果：%d 綠 / %d 紅' % (PASS, FAIL))
 print('紅向框架:' + RF.summary(VERDICTS))
 print('=' * 74)

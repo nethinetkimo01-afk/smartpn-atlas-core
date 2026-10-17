@@ -376,61 +376,103 @@ def main():
 
     # ══ D2：回退 ═════════════════════════════════════════════════════════
     h('D2 migration 回退（先前完全沒有這個機制）')
-    conn = sqlite3.connect(DB)
-    ids1 = migrate.applied_ids(conn)
-    ck('D2-0 前提：M033 目前是已套用的最後一支', ids1[-1] == 'M033', '尾三支 %s' % ids1[-3:])
-    ok, msg = migrate.rollback_one(conn, 'M001')
-    ck('D2-1 ★拒絕跳號回退（只准退最後一支）', (not ok) and 'M001' in msg, msg[:80])
-    ok, msg = migrate.rollback_one(conn)
-    rb_ok, rb_msg = ok, msg
-    ck('D2-2 ★實際演練回退一次：M033 回退成功', ok, msg)
-    conn.close()
+    # 紅向修理(工單 20261017 第一段 預防一;fix_C 第 10、11 筆):
+    #   本段寫成時 M033 是最後一支,D2 直接對「套完全部 migration」的庫回退一支。
+    #   之後 MIGRATIONS 一路長到 M064(migrate.py M034 起,commit 7ce82d8 起陸續加入),而:
+    #     · M060/M061/M062 的 down 明文為空(migrate.py desc「可回退:down 為空」)→ rollback_one 照合約拒絕;
+    #     · M063/M064 的 down 是 DROP COLUMN / DROP TABLE,被 _check_safe 擋 → rollback_one 直接丟 ValueError
+    #       (上一輪就是在這裡中斷,D2-6 / D2-10 兩個紅向沒跑到)。
+    #   ⇒ 「在全套庫上回退到 M033」在現行碼下結構上不可能,舊前提「M033 是最後一支」是測試落後於 MIGRATIONS。
+    #   修法:D2 改在【同一份 fixture 的另一個拋棄式副本】上只套到 M033 為止(測試端暫時截短 migrate.MIGRATIONS,
+    #   產品碼一字不動),讓 M033 真的是最後一支;正向觀測值也在同一份副本、回退前取,破壞 = 產品 rollback_one 本身。
+    #   D1 / D3 / D4 照舊在全套庫 DB 上跑,不受影響。
+    DB2 = os.path.join(WORKDIR, 'r12_d2_upto_M033.db')
+    shutil.copy2(FIXTURE, DB2)
+    for s in ('-wal', '-shm'):
+        if os.path.exists(DB2 + s):
+            os.remove(DB2 + s)
+    _ALL_MIG = migrate.MIGRATIONS
+    _cut = next(i for i, m in enumerate(_ALL_MIG) if m['id'] == 'M033')
+    _later = [m['id'] for m in _ALL_MIG[_cut + 1:]]
+    ck('D2-pre 前提：MIGRATIONS 裡 M033 之後還有 %d 支(＝為什麼不能在全套庫上回退 M033)' % len(_later),
+       True, '之後:%s…%s' % (_later[:2], _later[-2:]))
+    migrate.MIGRATIONS = _ALL_MIG[:_cut + 1]
+    try:
+        conn = sqlite3.connect(DB2)
+        migrate.apply_all(conn, verbose=False)
+        conn.commit()
+        conn.close()
+        c = sqlite3.connect(DB2)
+        c.execute('PRAGMA foreign_keys=ON')
+        tabs2 = tables_of(c)
+        present2 = [t for t in REBUILT if t in tabs2]
+        S1_ddl = ddl_sha(c, present2)
+        C1 = cols_of(c, present2)
+        w_pos, m_pos = try_orphan(c, 'ie_stage', 'header_id')
+        OBS_D2 = [_orow('ie_stage.header_id', w_pos, m_pos)]       # 正向:同一副本、回退前
+        ck('D2-pre2 前提：只套到 M033 的副本上,孤兒 ie_stage.header_id 被 FK 擋(正向)',
+           (not w_pos) and 'FOREIGN KEY' in m_pos.upper(), m_pos)
+        c.close()
 
-    c = sqlite3.connect(DB)
-    c.execute('PRAGMA foreign_keys=ON')
-    S2_ddl = ddl_sha(c, present1)
-    S2 = snap(c, present1, C1)
-    still = ['%s.%s' % (ct, cc) for ct, cc, pt, pc in RELATIONS
-             if ct in tabs1 and has_fk(c, ct, cc, pt)]
-    ck('D2-3 回退後：本批加的 FK 全部消失（不是「說退了」而已）',
-       not still, ('殘留：%s' % still) if still else '%d 條全數移除' % len(RELATIONS))
-    ck('D2-4 回退零損失：資料**逐格對舊欄**與回退前相同',
-       all(S2[t] == snap(c, [t], C1)[t] for t in present1)
-       and all(fp(c, t, COLS0.get(t))[1] == S0[t][1] for t in present0),
-       '與 S0 逐格相同')
-    ck('D2-5 schema_migrations 內 M033 已移除',
-       'M033' not in set(migrate.applied_ids(c)))
-    wrote, m = try_orphan(c, 'ie_stage', 'header_id')
-    _v(RF.judge('D2-6 回退一支 migration 後真塞孤兒 ie_stage.header_id', 'D1-4:ie_stage.header_id',
-                RF.observations(OBS_POS), [_orow('ie_stage.header_id', wrote, m)],
-                None if rb_ok else '破壞沒下成功:rollback_one 沒回退成功(%s)' % str(rb_msg)[:80]))
-    ck('D2-6 ★紅向：回退**真的**把保護拿掉了（孤兒又寫得進去 → 前面那些綠不是永遠綠）',
-       wrote, m)
-    c.close()
+        conn = sqlite3.connect(DB2)
+        ids1 = migrate.applied_ids(conn)
+        ck('D2-0 前提：M033 目前是已套用的最後一支', ids1[-1] == 'M033', '尾三支 %s' % ids1[-3:])
+        ok, msg = migrate.rollback_one(conn, 'M001')
+        ck('D2-1 ★拒絕跳號回退（只准退最後一支）', (not ok) and 'M001' in msg, msg[:80])
+        ok, msg = migrate.rollback_one(conn)
+        rb_ok, rb_msg = ok, msg
+        ck('D2-2 ★實際演練回退一次：M033 回退成功', ok, msg)
+        conn.close()
 
-    conn = sqlite3.connect(DB)
-    ok, msg = migrate.rollback_one(conn)
-    ck('D2-7 ★沒有宣告 down 的 migration → 明講拒絕（不是靜默當成功）',
-       (not ok) and ('down' in msg), msg[:90])
-    conn.close()
+        c = sqlite3.connect(DB2)
+        c.execute('PRAGMA foreign_keys=ON')
+        S2_ddl = ddl_sha(c, present2)
+        S2 = snap(c, present2, C1)
+        still = ['%s.%s' % (ct, cc) for ct, cc, pt, pc in RELATIONS
+                 if ct in tabs2 and has_fk(c, ct, cc, pt)]
+        ck('D2-3 回退後：本批加的 FK 全部消失（不是「說退了」而已）',
+           not still, ('殘留：%s' % still) if still else '%d 條全數移除' % len(RELATIONS))
+        ck('D2-4 回退零損失：資料**逐格對舊欄**與回退前相同',
+           all(S2[t] == snap(c, [t], C1)[t] for t in present2)
+           and all(fp(c, t, COLS0.get(t))[1] == S0[t][1] for t in present0),
+           '與 S0 逐格相同')
+        ck('D2-5 schema_migrations 內 M033 已移除',
+           'M033' not in set(migrate.applied_ids(c)))
+        wrote, m = try_orphan(c, 'ie_stage', 'header_id')
+        _v(RF.judge('D2-6 回退一支 migration 後真塞孤兒 ie_stage.header_id', 'D1-4:ie_stage.header_id',
+                    RF.observations(OBS_D2), [_orow('ie_stage.header_id', wrote, m)],
+                    None if rb_ok else '破壞沒下成功:rollback_one 沒回退成功(%s)' % str(rb_msg)[:80]))
+        ck('D2-6 ★紅向：回退**真的**把保護拿掉了（孤兒又寫得進去 → 前面那些綠不是永遠綠）',
+           wrote, m)
+        c.close()
 
-    conn = sqlite3.connect(DB)
-    migrate.apply_all(conn, verbose=False)
-    conn.commit()
-    conn.close()
-    c = sqlite3.connect(DB)
-    c.execute('PRAGMA foreign_keys=ON')
-    S3_ddl = ddl_sha(c, present1)
-    ck('D2-8 ★再前進：DDL 與第一次套用後**逐位元相同**（可前進→可回退→可再前進）',
-       S3_ddl == S1_ddl, '%d 張表 DDL sha256 全等' % len(present1))
-    ck('D2-9 ★三趟之後資料仍逐格對得上舊欄（零損失不是只在第一趟成立）',
-       all(fp(c, t, COLS0.get(t))[1] == S0[t][1] for t in present0))
-    _v(RF.judge('D2-10 回退後 DDL', 'DDL==S1', RF.observations([('DDL==S1', True, S1_ddl)]),
-                [('DDL==S1', S2_ddl == S1_ddl, S2_ddl)],
-                None if rb_ok else '破壞沒下成功:rollback_one 沒回退成功(%s)' % str(rb_msg)[:80]))
-    ck('D2-10 ★S1 與 S2 的 DDL 必須不同（相同就代表回退根本沒作用 ＝ 前面全是空測）',
-       S1_ddl != S2_ddl,
-       '不同的表 %d 張' % sum(1 for t in present1 if S1_ddl[t] != S2_ddl[t]))
+        conn = sqlite3.connect(DB2)
+        ok, msg = migrate.rollback_one(conn)
+        ck('D2-7 ★沒有宣告 down 的 migration → 明講拒絕（不是靜默當成功）',
+           (not ok) and ('down' in msg), msg[:90])
+        conn.close()
+
+        conn = sqlite3.connect(DB2)
+        migrate.apply_all(conn, verbose=False)
+        conn.commit()
+        conn.close()
+        c = sqlite3.connect(DB2)
+        c.execute('PRAGMA foreign_keys=ON')
+        S3_ddl = ddl_sha(c, present2)
+        ck('D2-8 ★再前進：DDL 與第一次套用後**逐位元相同**（可前進→可回退→可再前進）',
+           S3_ddl == S1_ddl, '%d 張表 DDL sha256 全等' % len(present2))
+        ck('D2-9 ★三趟之後資料仍逐格對得上舊欄（零損失不是只在第一趟成立）',
+           all(fp(c, t, COLS0.get(t))[1] == S0[t][1] for t in present0))
+        _v(RF.judge('D2-10 回退後 DDL', 'DDL==S1', RF.observations([('DDL==S1', True, S1_ddl)]),
+                    [('DDL==S1', S2_ddl == S1_ddl, S2_ddl)],
+                    None if rb_ok else '破壞沒下成功:rollback_one 沒回退成功(%s)' % str(rb_msg)[:80]))
+        ck('D2-10 ★S1 與 S2 的 DDL 必須不同（相同就代表回退根本沒作用 ＝ 前面全是空測）',
+           S1_ddl != S2_ddl,
+           '不同的表 %d 張' % sum(1 for t in present2 if S1_ddl[t] != S2_ddl[t]))
+        c.close()
+    finally:
+        migrate.MIGRATIONS = _ALL_MIG        # 截短只限 D2;之後 D3/D4 用回完整清單
+    c = sqlite3.connect(DB)                  # D4 段開頭會 c.close() 這個連線(沿用原結構)
 
     # ══ D4：交易一致性 ═══════════════════════════════════════════════════
     h('D4 交易一致性（先定義「整筆 rollback」的邊界，再驗）')

@@ -53,6 +53,63 @@ def identity_red(name, target, base_rows, why):
     VERDICTS.append(v)
     print('  ' + v.line())
     return v
+
+
+# ── 紅向修理(工單 20261017 預防一):紅向改成真的跑產品碼 ──────────────────────────
+#   上一輪兩個紅向是恆等式(測試自己把兩組加起來、自己改資料副本),產品沒跑 → 框架判無效。
+#   現在:把隔離沙盒庫用 SQLite backup API 複製成本行程專用暫存複本,在本行程 import 產品
+#   database 模組(不起服務、不佔埠),正向與紅向都呼叫 /api/bianche 背後同一支產品函式
+#   database.get_bianche_data();破壞下在產品碼上(取出函式原始碼 → RF.replace_once 換掉
+#   那道保護 → 在 database 模組命名空間重新定義),跑完換回原函式。
+_INPROC = {}
+
+
+def inproc_db():
+    if 'db' in _INPROC:
+        return _INPROC['db']
+    d = tempfile.mkdtemp(prefix='redC_bianche_')
+    p = os.path.join(d, 'inproc.db')
+    s = sqlite3.connect('file:%s?mode=ro' % DB, uri=True)
+    t = sqlite3.connect(p)
+    s.backup(t)
+    s.close()
+    t.close()
+    os.environ['ATLAS_DB'] = p          # 只在本行程(不是使用者層環境變數)
+    os.environ.setdefault('ATLAS_DB_KIND', 'test')
+    os.environ.setdefault('ATLAS_ENV', 'test')
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_backend'))
+    import database as _db              # noqa: E402
+    if os.path.normcase(os.path.abspath(_db.DB_PATH)) != os.path.normcase(os.path.abspath(p)):
+        raise RuntimeError('行程內產品模組沒有指到暫存複本:%s' % _db.DB_PATH)
+    _INPROC.update(db=_db, dir=d, path=p)
+    return _db
+
+
+def inproc_cleanup():
+    import shutil
+    d = _INPROC.get('dir')
+    if d:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def run_patched(fname, old, new, fn):
+    """把產品函式 fname 的原始碼換掉一段(錨點必須恰好一次)後跑 fn(db),跑完換回。回 (結果, 機制層錯誤)。"""
+    import inspect
+    db = inproc_db()
+    orig = getattr(db, fname)
+    try:
+        src = RF.replace_once(inspect.getsource(orig), old, new)
+    except RF.RedInvalid as ex:
+        return None, str(ex)
+    exec(compile(src, db.__file__, 'exec'), db.__dict__)
+    try:
+        if getattr(db, fname) is orig:
+            return None, '破壞沒下成功:%s 沒被換掉' % fname
+        return fn(db), None
+    finally:
+        db.__dict__[fname] = orig
+
+
 _cj = http.cookiejar.CookieJar()
 _op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cj))
 
@@ -186,10 +243,27 @@ if case:
     # 取數鍵是 Model：兩組 ART 各自成列，不會被鞋名相同就併掉
     seenA = set(r['art'] for r in rowsA)
     seenB = set(r['art'] for r in rowsB)
-    ok('①-4 ★取數鍵＝Model：同鞋名的兩個 Model **各自保留自己的 ART 列，一列都沒被併掉**',
-       seenA == set(artsA) & set(x[0] for x in by_art) and not (seenA & seenB),
-       'A 列 %d 個 ART／B 列 %d 個 ART／交集=%d（期望 0）'
-       % (len(seenA), len(seenB), len(seenA & seenB)))
+
+    def eval_14(rows_all):
+        """①-4 的判準(正向與紅向共用):兩組 ART 各自成列、零交集,而且產品每列回的 model_id
+        就是該 ART 自己的 Model(A 組全是 midA、B 組全是 midB)。
+        ★紅向修理加嚴:原判準只看 ART 有沒有列,沒看產品回的取數 Model;鞋名當鍵時列還在、
+          但取到的是別的 Model 的數 —— 原判準看不到,要把 model_id 一起納入觀測值。"""
+        bya = {(r.get('art'), r.get('lean')): r for r in rows_all}
+        ra = [bya[(a, lean)] for a in artsA if (a, lean) in bya]
+        rb = [bya[(a, lean)] for a in artsB if (a, lean) in bya]
+        sa, sb = set(r['art'] for r in ra), set(r['art'] for r in rb)
+        ma = sorted(set(str(r.get('model_id')) for r in ra))
+        mb = sorted(set(str(r.get('model_id')) for r in rb))
+        good = (sa == set(artsA) and sb == set(artsB) and not (sa & sb)
+                and ma == [str(midA)] and mb == [str(midB)])
+        return ('①-4', good, {'nA': len(sa), 'nB': len(sb), 'inter': len(sa & sb), 'midsA': ma, 'midsB': mb})
+
+    r14 = eval_14(brows)
+    ok('①-4 ★取數鍵＝Model：同鞋名的兩個 Model **各自保留自己的 ART 列，一列都沒被併掉，且每列取數的 Model 就是自己的**',
+       r14[1] and seenA == set(artsA) & set(x[0] for x in by_art) and not (seenA & seenB),
+       'A 列 %d 個 ART／B 列 %d 個 ART／交集=%d（期望 0）／取數 Model A=%s B=%s（期望 %s／%s）'
+       % (len(seenA), len(seenB), len(seenA & seenB), r14[2]['midsA'], r14[2]['midsB'], midA, midB))
 
     mpA = sum(float(r.get('total_mp') or 0) for r in rowsA)
     mpB = sum(float(r.get('total_mp') or 0) for r in rowsB)
@@ -208,8 +282,26 @@ if case:
        % (mpA + mpB, mpA, mpB),
        abs((mpA + mpB) - mpA) > 1e-9 and abs((mpA + mpB) - mpB) > 1e-9,
        '差額 = %.4f' % min(abs(mpA + mpB - mpA), abs(mpA + mpB - mpB)))
-    identity_red('①-6/①-7 取數鍵退回鞋名(錯合)', '①-4', [('①-4', not (seenA & seenB), (sorted(seenA), sorted(seenB)))],
-                 '錯合後的 ART 集合與 MP 合計是測試自己把兩組加起來算的,產品沒有在「鞋名當鍵」下跑')
+    # ★紅向(真的在產品碼上下破壞):取數 map 的 SQL 從「ART → 自己的 Model」改成
+    #   「ART → 同(鞋名, lean)那一群裡 id 最小的 Model」= 取數鍵退回鞋名。
+    #   觀測值:①-4(兩組 ART 列數/交集/產品回的取數 model_id)。
+    _db = inproc_db()
+    pos14 = eval_14(_db.get_bianche_data(MONTH).get('rows', []))
+    ok('①-4p 前提:行程內呼叫產品函式的正向結果與服務端 /api/bianche 一致(紅向與正向在同一條路上比)',
+       pos14 == r14, '行程內=%s 服務端=%s' % (pos14[2], r14[2]))
+    red14, mech = run_patched(
+        '_model_mp_map',
+        "FROM ob_articles oa JOIN model m ON m.id = oa.model_id''').fetchall()",
+        "FROM ob_articles oa JOIN ob_header h ON h.id = oa.header_id JOIN model m ON m.id = ("
+        "SELECT MIN(oa2.model_id) FROM ob_articles oa2 JOIN ob_header h2 ON h2.id = oa2.header_id "
+        "WHERE h2.model_name = h.model_name AND h2.lean = h.lean)''').fetchall()",
+        lambda db: [eval_14(db.get_bianche_data(MONTH).get('rows', []))])
+    v14 = RF.judge('①-6/①-7 取數鍵退回鞋名(錯合)', '①-4', RF.observations([pos14]), red14 or [], mech)
+    VERDICTS.append(v14)
+    print('  ' + v14.line())
+    if red14:
+        print('      紅向那一輪 ①-4 觀測值=%s' % (red14[0][2],))
+    ok('①-8 ★紅向：產品取數鍵退回鞋名 → ①-4 必須翻紅（紅向框架判有效）', v14.counted, v14.why)
 
 # ══════════════════════════════════════════════════════════════
 print('\n【② 未指派 Model 的 ART → 標「未分類」獨立列，不與任何列合併】')
@@ -284,9 +376,49 @@ if case:
                     hits.append((row.get('art'), c, va, tot))
         return hits
 
-    polluted = detect_pollution(rowsA, rowsB, CELLS)
-    ok('③-1 A 組每一格都**不等於 A+B 的合計**（等於合計＝吃到了另一個 Model 的數）',
-       len(polluted) == 0, '污染格=%d %s' % (len(polluted), polluted[:2]))
+    # ★紅向修理:③-1 判準抽成 eval_31(rows),正向與紅向共用。
+    #   加嚴(不放寬):①兩個方向都查(A 吃 B、B 吃 A);②「另一組」= 同(鞋名, lean)群裡
+    #   **其他所有列**(含其他 Model、未掛 Model 的 ART),不只 B —— 否則群裡多一個 Model
+    #   就會讓「吃到整群合計」的污染安靜漏掉。群的定義從 ob_articles × ob_header 取,與資料同源。
+    grp_keys = set((r['art'], r['lean']) for r in ro(
+        'SELECT oa.art AS art, h.lean AS lean FROM ob_articles oa JOIN ob_header h ON h.id = oa.header_id '
+        'WHERE h.model_name = ? AND h.lean = ?', (shoe, lean)))
+
+    MODEL_MP = {r['id']: r for r in ro('SELECT id, cutting_mp, stitching_mp, assembly_mp FROM model WHERE id IN (?, ?)', (midA, midB))}
+
+    def eval_31(rows_all):
+        bya = {(r.get('art'), r.get('lean')): r for r in rows_all}
+        grp = [r for k, r in bya.items() if k in grp_keys]
+        hits = []
+        for arts in (artsA, artsB):
+            mine = [bya[(a, lean)] for a in arts if (a, lean) in bya]
+            ids = set(id(x) for x in mine)
+            hits += detect_pollution(mine, [x for x in grp if id(x) not in ids], CELLS)
+        # ★紅向修理實得(2026-10-17):上面 detect_pollution 是死判準 —— 合計 tot 把 A 這格自己也加進去,
+        #   「va == tot」只在其他列合計為 0 時成立,而那種情況又被「B 側是 0」排除 → 永遠抓不到(原 ③-4 第一版
+        #   也因此「抓到 0 格」)。保留它(不刪斷言),另加一道**獨立第二來源**逐格對:
+        #   ①每列的 C/S/A ie_mp 必須等於「該 ART 自己那個 Model」在 model 表的 MP(唯讀直接讀庫,不經產品);
+        #   ②每列 total_mp 必須等於自己這一列的 C/S/A 實際 MP ＋ STF(吃到別列的數就對不上)。
+        for mid, arts in ((midA, artsA), (midB, artsB)):
+            m = MODEL_MP.get(mid) or {}
+            for a in arts:
+                x = bya.get((a, lean))
+                if not x:
+                    continue
+                for sg in SEGS:
+                    want, got = m.get('%s_mp' % sg), x.get('%s_ie_mp' % sg)
+                    if (want is None) != (got is None) or (want is not None and abs(float(want) - float(got)) > 1e-6):
+                        hits.append(('ie', '%s_ie_mp' % sg, got if got is not None else -1, want if want is not None else -1))
+                own = sum(float(x.get(k) or 0) for k in ('cutting_mp', 'stitching_mp', 'assembly_mp', 'stf_mp'))
+                if abs(own - float(x.get('total_mp') or 0)) > 1e-6:
+                    hits.append(('tot', 'total_mp', float(x.get('total_mp') or 0), own))
+        return ('③-1', len(hits) == 0, sorted([h[1], round(float(h[2]), 4), round(float(h[3]), 4)] for h in hits))
+
+    r31 = eval_31(brows)
+    polluted = r31[2]
+    ok('③-1 A／B 組每一格都**不等於「自己＋同鞋名群其他列」的合計**（等於合計＝吃到了另一個 Model 的數）',
+       r31[1] and len(detect_pollution(rowsA, rowsB, CELLS)) == 0,
+       '污染格=%d %s；同鞋名群 %d 列' % (len(polluted), polluted[:2], len([k for k in by_art if k in grp_keys])))
 
     zero_cells = sum(1 for r in rowsA + rowsB for c in CELLS if (r.get(c) or 0) != 0)
     ok('③-2 前提：對照組的格子不是整片 0（整片 0 會讓 ③-1 恆綠＝假綠）',
@@ -296,20 +428,34 @@ if case:
     ok('③-3 側算可達：從 ie_process 直接算得到工序數與 MP 合計（有獨立第二來源可對）',
        nA['n'] >= 0, 'ART %s：工序 %s 筆、MP 合計 %s' % (artsA[0], nA['n'], nA['s']))
 
-    # ★ 紅向（真的注入，跑同一支偵測器）：把 A 第一列的 total_mp 灌成 A+B 合計
-    fake_cell = 'total_mp'
-    sumB = sum(float(x.get(fake_cell) or 0) for x in rowsB)
-    fake_tot = sum(float(x.get(fake_cell) or 0) for x in rowsA + rowsB)
-    injectedA = [dict(x) for x in rowsA]
-    injectedA[0][fake_cell] = fake_tot
-    caught = detect_pollution(injectedA, rowsB, [fake_cell])
-    ok('③-4 ★紅向：把 A 的 %s 灌成 A+B 合計 %.4f → **同一支偵測器**必須抓到'
-       '（證明 ③-1 不是恆綠）' % (fake_cell, fake_tot),
-       len(caught) >= 1 and sumB != 0,
-       '抓到 %d 格 %s；B 側合計=%.4f（非 0 才算真的走到判準）'
-       % (len(caught), caught[:1], sumB))
-    identity_red('③-4 把 A 的 total_mp 灌成 A+B 合計', '③-1', [('③-1', len(polluted) == 0, polluted)],
-                 '只改測試自己手上的資料副本(injectedA)再跑測試自己的偵測器,編製表端點沒被破壞也沒重跑')
+    # ★紅向(真的在產品碼上下破壞):在 get_bianche_data 算完各列、加總之前,插入「鞋名當鍵合計」——
+    #   同(鞋名, lean)群的每一列 total_mp 都被灌成整群合計(= A 吃到 B 的數)。觀測值:③-1 污染格。
+    _db = inproc_db()
+    pos31 = eval_31(_db.get_bianche_data(MONTH).get('rows', []))
+    ok('③-1p 前提:行程內呼叫產品函式的正向結果與服務端 /api/bianche 一致', pos31 == r31,
+       '行程內污染格=%d 服務端=%d' % (len(pos31[2]), len(r31[2])))
+    _anchor = "        def _s(r, k): return r[k] if r[k] is not None else 0\n"
+    _inject = (
+        "        _shoe = {}\n"
+        "        for _x in conn.execute('SELECT oa.art, h.lean, h.model_name FROM ob_articles oa JOIN ob_header h ON h.id = oa.header_id'):\n"
+        "            _shoe[(_x[0], _x[1])] = _x[2]\n"
+        "        _grp = {}\n"
+        "        for _x in results:\n"
+        "            _grp.setdefault((_shoe.get((_x['art'], _x['lean'])), _x['lean']), []).append(_x)\n"
+        "        for _k, _rs in _grp.items():\n"
+        "            if _k[0] is not None and len(_rs) > 1:\n"
+        "                _t = round(sum(_y['total_mp'] for _y in _rs), 4)\n"
+        "                for _y in _rs:\n"
+        "                    _y['total_mp'] = _t\n")
+    red31, mech = run_patched('get_bianche_data', _anchor, _inject + _anchor,
+                              lambda db: [eval_31(db.get_bianche_data(MONTH).get('rows', []))])
+    v31 = RF.judge('③-4 把 A 的 total_mp 灌成 A+B 合計', '③-1', RF.observations([pos31]), red31 or [], mech)
+    VERDICTS.append(v31)
+    print('  ' + v31.line())
+    if red31:
+        print('      紅向那一輪 ③-1 污染格=%d %s' % (len(red31[0][2]), red31[0][2][:2]))
+    ok('③-4 ★紅向：產品「鞋名當鍵合計」→ ③-1 必須翻紅（紅向框架判有效＝破壞真的改變了產品輸出且被抓到）',
+       v31.counted, v31.why)
 
 print('\n' + '=' * 76)
 if not case:     # 前提不成立 → 兩個紅向都沒跑到;框架照實判無效(不得當成沒有紅向)
@@ -318,6 +464,7 @@ if not case:     # 前提不成立 → 兩個紅向都沒跑到;框架照實判�
         _vv.why = '前提不成立(找不到對照組),紅向沒跑到(框架:%s)' % _vv.why
         VERDICTS.append(_vv)
         print('  ' + _vv.line())
+inproc_cleanup()
 print('結果：%d 綠 / %d 紅' % (PASS, FAIL))
 print('紅向框架:' + RF.summary(VERDICTS))
 print('=' * 76)

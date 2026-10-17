@@ -3,6 +3,17 @@ r"""T-1 一組數據建滿實測 —— **資料層三幕**（幕一建滿／幕
 
 劇本 ＝ `00_HANDOFF/IE_TEST_SCENARIO.md`（★重建版，非原檔，見該檔檔頭與 PR-115）。
 
+## ★★2026-10-17 幕二輸入與期望值改依規格 §9-2 新值（紅向修理隊 C;測試落後規格,不是放寬）
+
+原本幕二的逐道輸入／期望（D1 36、D3~D9 手填標時、裁斷 571.1、水蜘蛛含入理論人數、STF 除數段層 190）
+**早於 C-310／C-505／BT-18**，現行規格已明文取代：
+  · `DC 1_規格/M1_IE/10_SPEC.md:8141-8166` §9-2 表:輸入一律取資料頁籤範例值(中樞 20261012_1045 條 4,同檔 :8175)
+  · 同檔 :8168-8172 依 C-310 更新(標準時間 ＝ 正常時間 × (1+寬放%),裁斷機也套寬放;ATOM 標時是公式不可手填)
+  · 同檔 :8180-8188 新側算:裁斷 512.3／17.076667、針車 63.8／2.126667、成型 22／0.947222、STF 44／2.322222、
+    CSA 20.150556、C2B 22.472778;★水蜘蛛不進理論人數合計(:8188;§9-2 表水蜘蛛列 :8146)
+  · 成型UV、STF 逐列 EOLR 190(:8180;BT-23,database._row_eolr_divisor)
+∴ 本檔幕二改用 §9-2 新輸入,期望值逐項由該節表格手算(不從系統反推)。下方「571.1」一段是**舊帳**,只留作對照。
+
 ## ★本輪（F-131／F-135／F-136 之後）改了什麼
 
 | 項 | 改前 | 改後 |
@@ -95,11 +106,34 @@ DIV_STF = 3600.0 / EOLR_STF            # ＝ 18.947368…
 # 裁斷 post 七組（劇本 :34）：工序名 → 標時
 POST7 = [('印线', 120.0), ('磨皮', 80.0), ('强式片皮', 60.0), ('削皮', 50.0),
          ('擦膠', 40.0), ('贴补强', 30.0), ('涂边', 20.0)]
-# 各段水蜘蛛人數（劇本 :35 / :53 / :65 / :78）
-WS = {'cutting': 2.0, 'stitching': 2.0, 'assembly': 2.0, 'stf': 3.0}
+# 各段水蜘蛛人數 —— ★2026-10-17 依 10_SPEC.md:8146(§9-2 水蜘蛛列:資料頁籤 裁斷!C76、針車!C39、成型!C32、STF!C37 皆為 2)
+WS = {'cutting': 2.0, 'stitching': 2.0, 'assembly': 2.0, 'stf': 2.0}
+DIV_ROW190 = 3600.0 / 190              # 成型UV、STF 逐列 EOLR 190(10_SPEC.md:8180;BT-23)
 
-# ── 幕二段合計期望（★由上面的逐道輸入推出，不是另外抄一份；推導見檔頭）──────────
-EXP_SEC = {'cutting': 571.1, 'stitching': 99.16, 'assembly': 49.5, 'stf': 110.0}
+# ── 幕二逐道期望標時(10_SPEC.md:8143-8165 §9-2 表『標時』欄新值,逐列手算)──────────
+EXP_ROW = {'D1': 3600.0 / 300 / 4 / 1 * 2 * 1.10,     # 6.6
+           'D2': 3600.0 / 180 / 2 / 2 * 1 * 1.10,     # 5.5
+           'D3': 10 * 1.10,
+           'D4': 30.0 / 4 * 2 * 1.12, 'D5': 30.0 / 4 * 2 * 1.12,
+           'D6': 30.0 / 4 * 2 * 1.12, 'D7': 30.0 / 4 * 2 * 1.12,   # 16.8
+           'D8': 10 * 1.10, 'D9': 10 * 1.10,
+           'S1': 11.0, 'S2': 11.0, 'S3': 11.0, 'S4': (4 + 8 + 76 - 60) * 1.10,   # 30.8
+           'A1': 11.0, 'A2': 11.0,
+           'T1': 11.0, 'T2': 11.0, 'T3': 11.0, 'T4': 11.0}
+# 該道理論人數的除數:成型UV、STF 逐列 190,其餘 CSA 30
+ROW_DIV = {k: (DIV_ROW190 if k in ('A2', 'T1', 'T2', 'T3', 'T4') else DIV) for k in EXP_ROW}
+_SEGOF = {'D': 'cutting', 'S': 'stitching', 'A': 'assembly', 'T': 'stf'}
+POST_SUM = sum(v for _n, v in POST7)   # 400(★不乘寬放,中樞 20261010_1620 條 2)
+
+# ── 幕二段合計期望（★由上面的逐道輸入推出，不是另外抄一份）──────────
+EXP_SEC = {sg: sum(v for k, v in EXP_ROW.items() if _SEGOF[k[0]] == sg) for sg in _SEGOF.values()}
+EXP_SEC['cutting'] += POST_SUM
+EXP_TH = {sg: sum(v / ROW_DIV[k] for k, v in EXP_ROW.items() if _SEGOF[k[0]] == sg) for sg in _SEGOF.values()}
+EXP_TH['cutting'] += POST_SUM / DIV
+# 規格 10_SPEC.md:8181-8186 印出來的(六位)值 —— 只用來自檢上面的手算沒抄錯
+SPEC_PRINTED = {'sec': {'cutting': 512.3, 'stitching': 63.8, 'assembly': 22.0, 'stf': 44.0},
+                'th': {'cutting': 17.076667, 'stitching': 2.126667, 'assembly': 0.947222, 'stf': 2.322222},
+                'csa': 20.150556, 'c2b': 22.472778}
 # 帳上舊快照（只作對帳輸出，不作判準）
 LEGACY = {'563.2 劇本:45（post 加成六組＋含同材共裁）': 563.2,
           '583.2 F-124 定版（post400＋含同材共裁）': 583.2}
@@ -143,6 +177,9 @@ def build_db():
             process_name TEXT, part_name TEXT, mat_cat TEXT, machine TEXT,
             layers_per_cut REAL, qty_per_pair REAL, cut_per_hour REAL, interlock_cut INTEGER,
             normal_time REAL, allowance_pct REAL, standard_time REAL, actual_operators REAL,
+            machine_speed REAL, machine_cut_time REAL,
+            bobbin_change_time REAL, manual_time REAL, clamp_change_time REAL, machine_time REAL,
+            row_eolr REAL, machine_type TEXT, machine_qty REAL,
             post_marking_std REAL, post_marking_act REAL,
             post_skiving_std REAL, post_skiving_act REAL,
             post_attach_std  REAL, post_attach_act  REAL,
@@ -181,19 +218,20 @@ def main():
             return nid[0]
 
         # ═══ 幕一 · 逐道照劇本建滿 18 分區 ═════════════════════════════════════
-        # ── 裁斷（劇本 2-1）：裁斷機走刀數公式，其餘裁斷區標時手填 ──────────────
+        # ── 裁斷(★10_SPEC.md:8143-8153 §9-2 新輸入,取自資料頁籤 裁斷!r11/r12/r20/r28/r36/r44/r52/r60/r68)──
+        #    裁斷機:刀數公式 = 正常時間,再乘寬放(C-310);ATOM 類:切割÷層×片 再乘寬放 12(標時是公式,不可手填)
         d1 = add('cutting', '裁斷機', seq=1, process_name='D1',
-                 layers_per_cut=4, qty_per_pair=12, cut_per_hour=300,
+                 layers_per_cut=4, qty_per_pair=2, cut_per_hour=300,
                  interlock_cut=1, allowance_pct=10, actual_operators=1)
         add('cutting', '裁斷機', seq=2, process_name='D2',
-            layers_per_cut=6, qty_per_pair=8, cut_per_hour=250,
+            layers_per_cut=2, qty_per_pair=1, cut_per_hour=180,
             interlock_cut=2, allowance_pct=10, actual_operators=1)
-        # 其餘裁斷區：劇本給的「標時手填」值（★ATOM 標時不套寬放，F-022）
-        for z, pn, st in (('裁斷手工', 'D3', 36.0), ('ATOM', 'D4', 7.5),
-                          ('EMMA', 'D5', 10.0), ('Laser', 'D6', 12.0),
-                          ('YINGHUI', 'D7', 15.0), ('移印', 'D8', 20.0),
-                          ('轉印', 'D9', 25.0)):
-            add('cutting', z, process_name=pn, standard_time=st, actual_operators=1)
+        add('cutting', '裁斷手工', process_name='D3', normal_time=10.0, allowance_pct=10.0, actual_operators=1)
+        for z, pn in (('ATOM', 'D4'), ('EMMA', 'D5'), ('Laser', 'D6'), ('YINGHUI', 'D7')):
+            add('cutting', z, process_name=pn, part_name=pn, layers_per_cut=4, machine_speed=2000,
+                qty_per_pair=2, machine_cut_time=30.0, allowance_pct=12.0, actual_operators=1)
+        for z, pn in (('移印', 'D8'), ('轉印', 'D9')):
+            add('cutting', z, process_name=pn, normal_time=10.0, allowance_pct=10.0, actual_operators=1)
 
         # ── 裁斷機 post 七組（D-4 長表，F-127）：掛在 D1 那一道 ──────────────────
         for i, (nm, std) in enumerate(POST7, start=1):
@@ -205,24 +243,23 @@ def main():
             conn.execute('INSERT INTO model_ie_post_value(row_id,post_op_id,std) VALUES(?,?,?)',
                          (d1, op_id, std))
 
-        # ── 針車（劇本 2-2）：正常時間 × (1 + 寬放/100) ─────────────────────────
-        for z, pn, nt, ap in (('主流', 'S1', 25.0, 10.0), ('支流', 'S2', 18.0, 10.0),
-                              ('折边', 'S3', 12.0, 15.0),
-                              # ★電腦針車：正常時間 34.6 是該分區複合鏈的產物
-                              #   （雙每次20 手工25 換夾板8 機器38），資料層是手填源頭欄
-                              ('電腦針車', 'S4', 34.6, 10.0)):
-            add('stitching', z, process_name=pn, normal_time=nt, allowance_pct=ap,
+        # ── 針車(10_SPEC.md:8156-8159;資料頁籤 針車!r11/r18/r25/r32)：正常時間 × (1 + 寬放/100) ──
+        for z, pn in (('主流', 'S1'), ('支流', 'S2'), ('折边', 'S3')):
+            add('stitching', z, process_name=pn, normal_time=10.0, allowance_pct=10.0,
                 actual_operators=1)
+        # ★電腦針車:正常時間 = (換線芯+換夾板+機器)−手工 = 28(衍生,database.row_normal_time)
+        add('stitching', '電腦針車', process_name='S4', bobbin_change_time=4, manual_time=60,
+            clamp_change_time=8, machine_time=76, allowance_pct=10.0, actual_operators=1)
 
-        # ── 成型（劇本 2-3）────────────────────────────────────────────────────
-        for z, pn, nt in (('成型主區', 'A1', 30.0), ('成型UV', 'A2', 15.0)):
-            add('assembly', z, process_name=pn, normal_time=nt, allowance_pct=10.0,
-                actual_operators=1)
+        # ── 成型(10_SPEC.md:8160-8161;成型!r11/r25)── 成型UV 逐列 EOLR 190
+        add('assembly', '成型主區', process_name='A1', normal_time=10.0, allowance_pct=10.0,
+            actual_operators=1)
+        add('assembly', '成型UV', process_name='A2', row_eolr=190, normal_time=10.0,
+            allowance_pct=10.0, actual_operators=1)
 
-        # ── STF（劇本 2-4，★EOLR 190 除數 18.947）──────────────────────────────
-        for z, pn, nt in (('打粗', 'T1', 40.0), ('水洗', 'T2', 4.0),
-                          ('照射', 'T3', 6.0), ('貼底', 'T4', 50.0)):
-            add('stf', z, process_name=pn, normal_time=nt, allowance_pct=10.0,
+        # ── STF(10_SPEC.md:8162-8165;STF!r10/r17/r24/r30)── 逐列 EOLR 190(除數 18.947)
+        for z, pn in (('打粗', 'T1'), ('水洗', 'T2'), ('照射', 'T3'), ('貼底', 'T4')):
+            add('stf', z, process_name=pn, row_eolr=190, normal_time=10.0, allowance_pct=10.0,
                 actual_operators=1)
 
         # ── 水蜘蛛：★只有人數、無標時（F-105／IE_SPEC §二 r33）—— 四段各一列 ────
@@ -305,8 +342,7 @@ def main():
                 r = db.zone_rollup(rows, eolr, seg, z)
                 th += r['theory']
                 sec += r['ie_sec']
-                if z == '水蜘蛛':                     # ★只有人數：人數計入理論人數
-                    th += WS[seg]
+                # ★2026-10-17:水蜘蛛【不】進理論人數合計(10_SPEC.md:8188、:8146)—— 原本測試自己在這裡 += 水蜘蛛人數(F-105 舊口徑)
             return th, sec
 
         roll = {s: seg_roll(s) for s in ZONES}
@@ -318,27 +354,38 @@ def main():
         # ── T2-0 前提：四段 Σ 標時逐段對劇本原值 ─────────────────────────────────
         for seg, got in (('cutting', cut_sec), ('stitching', sew_sec),
                          ('assembly', asm_sec), ('stf', stf_sec)):
-            ck('T2-0 ★前提斷言：%s 段 Σ 標時 ＝ %.2f（逐道由劇本原輸入算出，非湊數）'
+            ck('T2-0 ★前提斷言：%s 段 Σ 標時 ＝ %.2f（逐道由 §9-2 新輸入算出，非湊數）'
                % (seg, EXP_SEC[seg]),
                abs(got - EXP_SEC[seg]) < 1e-9,
                '實得 %.6f（差 %.2e）' % (got, got - EXP_SEC[seg]))
 
         # ── T2-R ★裁斷合計三個候選的對帳（不是判準，是把算術攤開給下一棒看）───────
-        ck('T2-R ★對帳：裁斷 571.1 ＝ F-124 的 583.2 − 同材共裁 12.1；'
+        ck('T2-S ★自檢：本檔逐道手算的段合計 ＝ 規格 10_SPEC.md:8181-8186 印出的新值(標時零誤差、理論 |差| ≤ 5e-7)',
+           all(abs(EXP_SEC[k] - v) < 1e-9 for k, v in SPEC_PRINTED['sec'].items())
+           and all(abs(EXP_TH[k] - v) < 5e-7 for k, v in SPEC_PRINTED['th'].items())
+           and abs(EXP_TH['cutting'] + EXP_TH['stitching'] + EXP_TH['assembly'] - SPEC_PRINTED['csa']) < 5e-7
+           and abs(sum(EXP_TH.values()) - SPEC_PRINTED['c2b']) < 5e-7,
+           '手算 標時 %s／理論 %s' % ({k: round(v, 6) for k, v in EXP_SEC.items()},
+                                    {k: round(v, 6) for k, v in EXP_TH.items()}))
+        ck('T2-R ★(舊帳對照,已被 §9-2 新值 512.3 取代)對帳：裁斷 571.1 ＝ F-124 的 583.2 − 同材共裁 12.1；'
            '563.2 之所以少 20 是劇本 :45 把 post 七組加成六組（漏 涂边 20）',
            abs(571.1 - (583.2 - 12.1)) < 1e-9 and abs((583.2 - 563.2) - 20.0) < 1e-9,
            '583.2−12.1=%.1f／583.2−563.2=%.1f（＝涂边 20）／舊快照 %s'
            % (583.2 - 12.1, 583.2 - 563.2, LEGACY))
 
-        # ── ③ 段關係：IE秒 ÷ 除數 ＋ 水蜘蛛人數 ＝ 段理論人數 ─────────────────────
+        # ── ③ 段關係：段理論人數 ＝ Σ(逐道標時 ÷ 該道除數) ＋ post÷30;★水蜘蛛不含(10_SPEC.md:8188)──
+        #    (原『IE秒÷除數 ＋ 水蜘蛛』是 F-105 舊口徑;成型段因 A2 逐列 190 已不是單一除數)
         SEGKEY = {'裁斷': 'cutting', '針車': 'stitching', '成型': 'assembly', 'STF': 'stf'}
-        for seg, th, sec, dv in (('裁斷', cut_th, cut_sec, DIV), ('針車', sew_th, sew_sec, DIV),
-                                 ('成型', asm_th, asm_sec, DIV),
-                                 ('STF', stf_th, stf_sec, DIV_STF)):
-            want = sec / dv + WS[SEGKEY[seg]]
-            ck('T2-3 ★★%s `IE秒÷%.6f ＋ 水蜘蛛人數` ＝ 理論人數（F-105／IE_SPEC §二 r33）'
-               % (seg, dv),
-               abs(th - want) < 1e-9,
+        T23 = {}
+
+        def t23(seg, th):
+            want = EXP_TH[SEGKEY[seg]]
+            return abs(th - want) < 1e-9, round(th, 9), want
+
+        for seg, th in (('裁斷', cut_th), ('針車', sew_th), ('成型', asm_th), ('STF', stf_th)):
+            ok, got, want = t23(seg, th)
+            T23[seg] = (ok, got)
+            ck('T2-3 ★★%s 理論人數 ＝ §9-2 側算(逐道標時÷該道除數,水蜘蛛不含)' % seg, ok,
                '實得 %.9f／側算 %.9f（差 %.2e）' % (th, want, th - want))
 
         # ── ★STF 除數必須是 18.947 不是 30（F-130 五；本輪修的真缺陷）──────────────
@@ -350,9 +397,8 @@ def main():
         # ── ① 守恆三式 ────────────────────────────────────────────────────────
         csa = cut_th + sew_th + asm_th
         c2b = csa + stf_th
-        exp_csa = (EXP_SEC['cutting'] + EXP_SEC['stitching'] + EXP_SEC['assembly']) / DIV \
-            + WS['cutting'] + WS['stitching'] + WS['assembly']
-        exp_stf = EXP_SEC['stf'] / DIV_STF + WS['stf']
+        exp_csa = EXP_TH['cutting'] + EXP_TH['stitching'] + EXP_TH['assembly']   # 10_SPEC.md:8186
+        exp_stf = EXP_TH['stf']
         exp_c2b = exp_csa + exp_stf
         ck('T2-1a ★★守恆①：裁斷＋針車＋成型 ＝ CSA MP',
            abs(csa - exp_csa) < 1e-9,
@@ -369,12 +415,7 @@ def main():
            abs(EOLR / c2b - EOLR / exp_c2b) < 1e-12,
            '120/%.9f ＝ %.6f → 四位 %.4f' % (c2b, EOLR / c2b, round(EOLR / c2b, 4)))
 
-        # ── ④ 逐道：對劇本每一道的標時原值 ───────────────────────────────────────
-        EXP_ROW = {'D1': 36.0, 'D2': 9.6, 'D3': 36.0, 'D4': 7.5, 'D5': 10.0, 'D6': 12.0,
-                   'D7': 15.0, 'D8': 20.0, 'D9': 25.0,
-                   'S1': 27.5, 'S2': 19.8, 'S3': 13.8, 'S4': 38.06,
-                   'A1': 33.0, 'A2': 16.5,
-                   'T1': 44.0, 'T2': 4.4, 'T3': 6.6, 'T4': 55.0}
+        # ── ④ 逐道：對 §9-2 每一道的標時新值(EXP_ROW,模組頂端) ─────────────────────
         bad = []
         for r in conn.execute('SELECT * FROM model_ie_process ORDER BY id'):
             r = dict(r)
@@ -384,7 +425,7 @@ def main():
             got = db.row_std(r, r['segment'], r['zone'])
             if got is None or abs(got - want) > 1e-9:
                 bad.append('%s 實得 %r 期望 %s' % (r['process_name'], got, want))
-        ck('T2-4 ★逐道標時對劇本原值（19 道，走 `row_std` 真實作，非重打公式）',
+        ck('T2-4 ★逐道標時對 §9-2 新值（19 道，走 `row_std` 真實作，非重打公式）',
            not bad, '對上 %d 道／對不上 %d 道%s'
            % (len(EXP_ROW) - len(bad), len(bad), ('：%s' % bad) if bad else ''))
 
@@ -392,7 +433,7 @@ def main():
         ck('T2-X ★C2B 總標時**不列為驗收項**（F-130 裁定 3：貼底總標時手填，與人數鏈無可推關係）',
            True,
            '本組四段 Σ 標時 ＝ %.2f（裁斷 %.1f ＋ 針車 %.2f ＋ 成型 %.1f ＋ STF %.1f）；'
-           '帳上舊值 841.86／821.86 皆已作廢，只驗人數鏈'
+           '帳上舊值 841.86／821.86 皆已作廢(規格新值 642.1),只驗人數鏈'
            % (cut_sec + sew_sec + asm_sec + stf_sec, cut_sec, sew_sec, asm_sec, stf_sec))
 
         # ═══ 幕七 · 邊界（資料層可測的 5 條）═══════════════════════════════════
@@ -425,7 +466,9 @@ def main():
                                       'stitching', '主流')['actual'])
 
         # ── 紅向①：改一格 → 守恆必破 ───────────────────────────────────────────
-        _nA = conn.execute("UPDATE model_ie_process SET standard_time=standard_time+1.0 "
+        #    ★2026-10-17:ATOM 標時依 C-310 是公式(切割÷層×片×1.12),改 standard_time 存值不會進計算(上一輪觀測值不變);
+        #      改它的源頭欄「機器切割時間」+1.0 秒 → 標時 +0.56 → CSA +0.56÷30
+        _nA = conn.execute("UPDATE model_ie_process SET machine_cut_time=machine_cut_time+1.0 "
                            "WHERE zone='ATOM'").rowcount
         conn.commit()
         csa2 = seg_roll('cutting')[0] + sew_th + asm_th
@@ -436,8 +479,8 @@ def main():
                     None if _nA > 0 else '破壞沒下成功:UPDATE ATOM 命中 0 列'))
         ck('R-守恆 ★★紅向：ATOM 改一格 +1.0 秒 → 守恆①**當場破掉**（證明在比對不是印數字）',
            abs(csa2 - exp_csa) > 1e-9,
-           '改後 CSA ＝ %.9f（原 %.9f，差 %.9f ＝ 1.0÷30）' % (csa2, csa, csa2 - csa))
-        conn.execute("UPDATE model_ie_process SET standard_time=standard_time-1.0 "
+           '改後 CSA ＝ %.9f（原 %.9f，差 %.9f ＝ 1.0÷4×2×1.12÷30）' % (csa2, csa, csa2 - csa))
+        conn.execute("UPDATE model_ie_process SET machine_cut_time=machine_cut_time-1.0 "
                      "WHERE zone='ATOM'")
         conn.commit()
         ck('R-守恆b 還原後守恆①回綠（證明上一條不是永遠紅）',
@@ -464,14 +507,37 @@ def main():
            '還原後 %d 組' % len(db.model_post_ops(1, 'cutting', '裁斷機', conn)))
 
         # ── 紅向③：★STF 誤用除數 30 → 理論人數必偏（劇本 2-5 紅向③）──────────────
-        wrong = stf_sec / DIV + WS['stf']
-        ck('R-stf30 ★★紅向：STF 若誤用除數 30 → 理論人數由 %.6f 掉到 %.6f，**必紅**（劇本 2-5 紅向③）'
-           % (stf_th, wrong),
-           abs(wrong - stf_th) > 1e-6,
-           '差 %.6f ＝ 110×(1/30 − 190/3600)' % (stf_th - wrong))
-        _x = RF.judge('R-stf30 STF 誤用除數 30', 'T2-3:STF', RF.observations([('T2-3:STF', True, round(stf_th, 9))]), [])
-        _x.why = '恆等式紅向:「誤用 30」的理論人數是測試自己用 stf_sec/30 算的,產品(zone_rollup / 除數設定)沒被破壞也沒重跑(框架:%s)' % _x.why
-        _v(_x)
+        #    破壞下在產品上(行程內換函式):database._row_eolr_divisor 的「該列 EOLR」那兩行換成回 None(逐列 EOLR 被忽略),
+        #    且 database.STF_EOLR 退回 120 → STF 走 mp_divisor = 3600÷120 = 30。再用同一支 seg_roll(zone_rollup)重算 STF。
+        import inspect
+        import textwrap
+        _orig_div, _orig_stf = db._row_eolr_divisor, db.STF_EOLR
+        mech, red_res, wrong = None, [], None
+        try:
+            src = textwrap.dedent(inspect.getsource(_orig_div))
+            src2 = RF.replace_once(src, "    e = _row_num(row, 'row_eolr') or ROW_EOLR_DEFAULT\n    return 3600.0 / e\n",
+                                   "    return None\n")
+            g = dict(db.__dict__)
+            exec(compile(src2, '<red:_row_eolr_divisor>', 'exec'), g)
+            db._row_eolr_divisor = g['_row_eolr_divisor']
+            db.STF_EOLR = 120.0
+            if db._row_eolr_divisor is _orig_div or db.STF_EOLR == _orig_stf:
+                raise RF.RedInvalid('破壞沒下成功:_row_eolr_divisor / STF_EOLR 沒被換掉')
+            wrong = seg_roll('stf')[0]
+            ok, got, _w = t23('STF', wrong)
+            red_res = [('T2-3:STF', ok, got)]
+        except RF.RedInvalid as ex:
+            mech = str(ex)
+        finally:
+            db._row_eolr_divisor, db.STF_EOLR = _orig_div, _orig_stf
+        _v(RF.judge('R-stf30 STF 誤用除數 30(產品 _row_eolr_divisor 忽略逐列 EOLR + STF_EOLR 退回 120)', 'T2-3:STF',
+                    RF.observations([('T2-3:STF', T23['STF'][0], T23['STF'][1])]), red_res, mech))
+        ck('R-stf30 ★★紅向：STF 若誤用除數 30 → 理論人數由 %.6f 變 %s（劇本 2-5 紅向③）'
+           % (stf_th, ('%.6f' % wrong) if wrong is not None else '—'),
+           wrong is not None and abs(wrong - stf_th) > 1e-6,
+           '應 ＝ 44÷30 ＝ %.6f' % (44.0 / 30))
+        back = seg_roll('stf')[0]
+        ck('R-stf30b 換回產品函式後 STF 理論人數回到原值', abs(back - stf_th) < 1e-12, '還原後 %.9f' % back)
 
     finally:
         try:

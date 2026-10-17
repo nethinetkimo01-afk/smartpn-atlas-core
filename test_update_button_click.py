@@ -26,7 +26,34 @@ def record(t, ok, d=""):
     for ln in str(d).splitlines():
         if ln.strip(): print("     " + ln)
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE_FILES = ['ie_interface.html', 'ds03_ob_interface.html', 'ie_cell_detail.html']
+
+
+def guard_still_exists():
+    """被測保護(三頁的 #btn-update 元素綁 doUpdate)在產品碼裡還在不在。回 {頁: 有沒有 id="btn-update" 元素}。"""
+    import re
+    out = {}
+    for f in PAGE_FILES:
+        src = open(os.path.join(HERE, f), encoding='utf-8').read()
+        out[f] = bool(re.search(r"""id\s*=\s*["']btn-update["']""", src))
+    return out
+
+
 def main():
+    # ── 前提:被測保護還在嗎?(2026-10-17 修理隊 C)───────────────────────────────
+    # 上一輪三頁都 wait_for_selector("#btn-update") 逾時 → 正向基準取不到 → 紅向無效。
+    # 查根因:不是環境問題,是更新鈕元素已從三頁【整個刪除】(commit 5ea51ab「C-007 … 真移除更新鈕」),
+    # 規格明文要求移除:00_HANDOFF/A包_驗收檢查表.md:57「6.3 更新鈕真移除|元素刪除 + git grep 0 + 四頁 0 可點」;
+    # 00_HANDOFF/00_FOUNDATION_LOCK.md:942 登錄 5ea51ab 真移除更新鈕(D-55 追認)。三頁 JS 也寫明
+    # 「A包已移除更新鈕（Jim 令）——元素不在就什麼都不做」。⇒ 本紅向要拿掉的保護(按鈕綁 doUpdate)已不在產品碼 → 作廢待裁。
+    exists = guard_still_exists()
+    if not any(exists.values()):
+        print('[前提] 三頁 #btn-update 元素:%s' % exists)
+        print('[作廢待裁] doUpdate 解綁為 noop(被測 click:ie_interface):被測保護(更新鈕元素)已從三頁刪除 —— '
+              'commit 5ea51ab;規格 00_HANDOFF/A包_驗收檢查表.md:57(6.3 更新鈕真移除)、00_HANDOFF/00_FOUNDATION_LOCK.md:942')
+        print('紅向框架:紅向 1 個:有效 0 / 無效 0 / 沒紅 0 / 作廢待裁 1(保護已不在,不計入)')
+        return 3
     with sync_playwright() as pw:
         br = pw.chromium.launch(headless=True)
         ctx = br.new_context(viewport={'width': 1400, 'height': 900})

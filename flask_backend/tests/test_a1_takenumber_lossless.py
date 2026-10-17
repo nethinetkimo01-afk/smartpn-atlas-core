@@ -189,6 +189,47 @@ def main():
     ck('3-0 找得到「有六月訂單」的 IE 工序可動（前提成立）', victim is not None,
        victim and (victim['id'], victim['st']))
     DELTA = 100.0
+
+    # ── 3-基準(紅向修理隊 C 改):被測 1-2「改接只動讀取端,Σstandard_time 不變」──
+    #   原寫法是測試自己 UPDATE 原始表、再用自己的 measure() 讀回 → 產品碼沒參與(恆等式)。
+    #   改成:產品取數路徑(get_bianche_csa_data / get_bianche_data / get_bianzhi_detail)真的跑,
+    #   正向 = 原產品函式;紅向 = 行程內把 database.get_bianche_csa_data 換成「會回寫原始表」的壞版
+    #   (= 1-2 要防的回歸:讀取端偷改 IE 原始資料),跑完同一組產品取數後再量 Σstandard_time。
+    def _run_reads_then_measure():
+        for _t, _fn, _k, _o, _n in SPECS:
+            _fn()
+        _c = db.get_conn(); _m = measure(_c); _c.close()
+        return _m['ie_std_time_sum']
+
+    _pos12 = _run_reads_then_measure()
+    BASE_OBS.append(('1-2', _pos12 == exp.get('ie_std_time_sum'), _pos12))
+    ck('3-基準-正向 產品取數三路跑完後 Σstandard_time 仍等於期望(讀取端不寫原始表)',
+       _pos12 == exp.get('ie_std_time_sum'), '實得 %s／期望 %s' % (_pos12, exp.get('ie_std_time_sum')))
+    _orig_csa = db.get_bianche_csa_data
+
+    def _bad_csa(*a, **k):        # 壞版:取數時順手把一格 IE 原始標時改掉
+        _c = db.get_conn()
+        _c.execute('UPDATE ie_process SET standard_time = standard_time + ? WHERE id=?', (DELTA, victim['id']))
+        _c.commit(); _c.close()
+        return _orig_csa(*a, **k)
+    db.get_bianche_csa_data = _bad_csa
+    _mech12 = None if db.get_bianche_csa_data is not _orig_csa else '破壞沒下成功:get_bianche_csa_data 沒被換掉'
+    _red12 = []
+    try:
+        _rv = _run_reads_then_measure()
+        _red12 = [('1-2', _rv == exp.get('ie_std_time_sum'), _rv)]
+    except Exception as _e:
+        print('  紅向 3-基準 中斷:', repr(_e)[:120])
+    finally:
+        db.get_bianche_csa_data = _orig_csa
+        _c = db.get_conn()
+        _c.execute('UPDATE ie_process SET standard_time = ? WHERE id=?', (victim['st'], victim['id']))
+        _c.commit(); _c.close()
+    _v(RF.judge('3-基準 讀取端回寫原始表(行程內換 get_bianche_csa_data)', '1-2',
+                RF.observations([r for r in BASE_OBS if r[0] == '1-2']), _red12, _mech12))
+    ck('3-基準 ★讀取端壞掉回寫原始表時,零損失基準 Σstandard_time 與期望不符',
+       bool(_red12) and not _red12[0][1], '紅向下 %s／期望 %s' % (_red12 and _red12[0][2], exp.get('ie_std_time_sum')))
+
     conn = db.get_conn()
     _nmut = conn.execute('UPDATE ie_process SET standard_time = standard_time + ? WHERE id=?',
                          (DELTA, victim['id'])).rowcount
@@ -196,10 +237,6 @@ def main():
     conn.close()
     mut_ex = {}
     try:
-        conn = db.get_conn(); mut_base = measure(conn); conn.close()
-        ck('3-基準 ★動一格後 Σstandard_time 與期望不符（零損失基準抓得到）',
-           mut_base['ie_std_time_sum'] != exp['ie_std_time_sum'],
-           '突變下 %s／期望 %s' % (mut_base['ie_std_time_sum'], exp['ie_std_time_sum']))
         mut = {}
         for tag, fn, keyf, oldk, newk in SPECS:
             b_rows = before.get(tag, {}).get('rows', [])
@@ -218,10 +255,6 @@ def main():
         conn.commit()
         conn.close()
 
-    # 紅向框架:3-基準 只是測試自己的 measure() 讀剛被測試改掉的那張原始表,產品碼沒參與 → 恆等式
-    _x = RF.judge('3-基準 動一格 Σstandard_time', '1-2', RF.observations([('1-2', True, exp.get('ie_std_time_sum'))]), [])
-    _x.why = '恆等式紅向:measure() 是測試自己的 SQL,直接讀被測試改掉的那一格,被測程式沒參與(框架:%s)' % _x.why
-    _v(_x)
     _bo = RF.observations(BASE_OBS)
     for tag in [s[0] for s in SPECS]:
         _rr = [] if tag in mut_ex else [('2-%s-3' % tag, mut[tag][2] == 0 and mut[tag][0] > 0,

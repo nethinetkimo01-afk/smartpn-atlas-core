@@ -40,6 +40,41 @@ DB = (os.environ.get('MIP_PROBE_DB')
       or r'C:\Users\jim\AppData\Local\Temp\layout_sandbox_5010.db')
 CHAIN = ('ie_row_derive', 'row_std', 'zone_rollup')
 
+
+def ensure_probe_db():
+    """探測庫不在 → 在暫存目錄用 database.init_db() 自己造一份空庫(只要 PRAGMA 欄名,不需要資料)。
+    紅向修理隊 C(2026-10-17):上一輪的探測庫在 scratchpad 被清掉後本測試就跑不起來;fixture 改自己造。"""
+    global DB
+    if os.path.isfile(DB):
+        return DB
+    import tempfile
+    d = tempfile.mkdtemp(prefix='mip_probe_')
+    path = os.path.join(d, 'probe.db')
+    old = db.DB_PATH
+    try:
+        db.DB_PATH = path
+        db.init_db()
+    finally:
+        db.DB_PATH = old
+    DB = path
+    print('      (探測庫不在,已在暫存區自造:%s)' % path)
+    return DB
+
+
+def rollup_cols_from_source(src):
+    """從 database.py 原始碼取出 MIP_ROLLUP_COLS 的值(ast.literal_eval;讀產品碼本身,不是測試自抄)。"""
+    for n in ast.parse(src).body:
+        if (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+                and n.targets[0].id == 'MIP_ROLLUP_COLS'):
+            return tuple(ast.literal_eval(n.value))
+    return None
+
+
+def check_b1(need, cols):
+    """B-1 判準(正向 / 紅向共用同一支):回 (ok, 漏掉清單)。"""
+    missing = sorted(need - set(cols or ()))
+    return (not missing and cols is not None), missing
+
 OK = [0]
 NG = [0]
 
@@ -93,6 +128,7 @@ def main():
     for fn in CHAIN:
         print('      %-16s 讀到 %d 個鍵' % (fn, len(read.get(fn, ()))))
 
+    ensure_probe_db()
     if not os.path.isfile(DB):
         ck('A-2 探測庫存在', False, DB)
         return 2
@@ -110,10 +146,14 @@ def main():
 
     named = set(db.MIP_ROLLUP_COLS)
     print('\n── MIP_ROLLUP_COLS：%d 欄 ──' % len(named))
+    src_cols = rollup_cols_from_source(src)
+    ck('B-0 ★前提：從 database.py 原始碼解析出的 MIP_ROLLUP_COLS 與 import 進來的相同（紅向下在原始碼上才有意義）',
+       src_cols is not None and set(src_cols) == named, '原始碼解析 %s 欄' % (len(src_cols) if src_cols else None))
 
-    missing = sorted(need - named)
-    ck('B-1 ★★具名清單**涵蓋**小計鏈會讀到的每一個欄', not missing,
+    b1_ok, missing = check_b1(need, src_cols)
+    ck('B-1 ★★具名清單**涵蓋**小計鏈會讀到的每一個欄', b1_ok,
        '漏掉：%s' % (', '.join(missing) if missing else '無'))
+    res_pos = [('B-1', b1_ok, missing)]
 
     ghost = sorted(named - real)
     ck('B-2 ★具名清單裡沒有表上不存在的欄（否則 SQL 直接炸）', not ghost,
@@ -125,20 +165,26 @@ def main():
     ck('B-4 ★確實有瘦身（%d → %d 欄）' % (len(real), len(named)), len(named) < len(real),
        '省下 %d 欄 × 10,295 列' % (len(real) - len(named)))
 
-    print('\n══ C. ★紅向：從清單裡拿掉一個真的會被讀到的欄 → B-1 必紅 ══')
+    print('\n══ C. ★紅向：在 database.py 原始碼上把 cut_per_hour 從 MIP_ROLLUP_COLS 拿掉 → 重解析 → B-1 必紅 ══')
     victim = 'cut_per_hour'
     ck('C-0 ★前提：%s 真的被小計鏈讀到' % victim, victim in need)
-    shrunk = named - {victim}
-    ck('C-1 ★★拿掉它之後 B-1 那條斷言會紅（＝它真的在守東西）',
-       bool(sorted(need - shrunk)), '此時會漏：%s' % ', '.join(sorted(need - shrunk)))
-    # 紅向框架(第十六項第 1 件):C-1 只在測試裡把集合減一項重算,B-1 沒有對「少一欄的 MIP_ROLLUP_COLS」重跑,
-    # 被測程式(database.MIP_ROLLUP_COLS / B-1 斷言)沒有被破壞 —— 屬「恆等式」紅向。照實:紅向那一輪沒有 B-1 的觀測值 → 無效。
-    v = RF.judge('C-1 從清單拿掉 %s' % victim, 'B-1', RF.observations([('B-1', not missing, missing)]), [])
-    v.why = '恆等式紅向:只在測試裡重算 need - shrunk,B-1 沒對破壞後的清單重跑、被測程式沒被破壞(框架:%s)' % v.why
+    # 紅向修理隊 C(2026-10-17):舊版只在測試裡重算 need - shrunk(恆等式)。改為:破壞下在產品原始碼
+    # (RF.replace_once 錨點恰好一次)→ 從破壞後的原始碼重新解析 MIP_ROLLUP_COLS → 用同一支 check_b1 重跑 B-1。
+    anchor = "'layers_per_cut', 'qty_per_pair', 'cut_per_hour', 'interlock_cut',"
+    mech, res_red = None, []
+    try:
+        bad_src = RF.replace_once(src, anchor, "'layers_per_cut', 'qty_per_pair', 'interlock_cut',")
+        bad_cols = rollup_cols_from_source(bad_src)
+        r_ok, r_missing = check_b1(need, bad_cols)
+        res_red = [('B-1', r_ok, r_missing)]
+        print('      紅向那一輪 B-1:%s 漏掉 %s' % ('綠' if r_ok else '紅', r_missing))
+    except RF.RedInvalid as ex:
+        mech = str(ex)
+    v = RF.judge('C-1 原始碼拿掉 %s' % victim, 'B-1', RF.observations(res_pos), res_red, mech)
     VERDICTS.append(v)
     print('  ' + v.line())
     ck('C-1 紅向框架判有效（破壞真的改變被測行為且 B-1 翻紅）', v.counted, v.why)
-    ck('C-2 ★放回去又回綠', not sorted(need - named))
+    ck('C-2 ★放回去（原始碼原樣）又回綠', check_b1(need, rollup_cols_from_source(src))[0])
 
     print('\n' + '=' * 70)
     print('%s  %d 綠 / %d 紅' % ('[OK]' if NG[0] == 0 else '[X] ', OK[0], NG[0]))

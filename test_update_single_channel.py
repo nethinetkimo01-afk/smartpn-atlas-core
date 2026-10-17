@@ -15,8 +15,21 @@ ie5 排程（有憑證）跑同一條鏈；前端輪詢 /api/system/selfcheck �
   T4 前後端詞彙契約：前端 isKeyLost 的 reason 與 LABEL 的 result 鍵，皆在 nightly_run 真能吐的值域內
   ★未驗項（鏡像模不到，收案）：SYSTEM→ie5 的 /it 跨身分觸發、/it 需 ie5 已登入才跑、補鑰匙 UI 在真 129。
 
+  T2-端點 端點觸發路徑（不建排程）：只把 nightly_update 模組裡的 subprocess 換成假 schtasks（/run 回 rc=0、
+     其餘指令一律拒絕），端點 system_update 與 trigger_scheduled_update 本體照真跑。
+  T6 三頁 doUpdate 導向 /selfcheck、不就地 POST。
+
+紅向(紅向框架 tools/redframe.py;2026-10-17 修理隊 C 改造):破壞一律下在產品碼上,同一支判準重跑,交框架判 ——
+  5a app.py system_update 換回 reversible_update(RF.replace_once 改 app.py 原文)→ T3
+  5b selfcheck.html LABEL 多一個後端吐不出的鍵(改 selfcheck.html 原文)→ T4-子集
+  5c selfcheck.html isKeyLost 漏 gate_unreadable(改 selfcheck.html 原文)→ T4-相等
+  5d app.py system_update 退回舊回應形狀(改 app.py 原文中的函式 → 編譯 → 換掉 view function 真打端點)→ T2-端點
+     (另跑一輪「未改原文照樣編譯換上」當對照組,觀測值必須與正向完全相同,證明換函式機制本身不改行為)
+  T6r ie_interface.html doUpdate 換回就地 POST(改 ie_interface.html 原文)→ T6
+
 隔離：當前使用者拋棄式排程(finally 刪)、隔離 temp DB、未碰 port 5000/正式庫/真 129。
-用法： python test_update_single_channel.py
+用法： python test_update_single_channel.py                 （含 T2 真 schtasks 鏡像:會建拋棄式排程）
+       python test_update_single_channel.py --no-real-sched （沙箱:不建/不刪任何排程;T2 列未驗,其餘照跑）
 """
 import os, sys, json, time, tempfile, subprocess, sqlite3, re
 try: sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -44,6 +57,8 @@ def _sg_run(a):
 sys.path.insert(0, os.path.join(HERE, 'tools'))
 import redframe as RF                                     # noqa: E402  紅向框架(第十六項第 1 件)
 VERDICTS = []
+
+REAL_SCHED = '--no-real-sched' not in sys.argv   # 沙箱:不建/不刪任何排程
 
 RESULTS = []
 def record(t, ok, d=""):
@@ -79,143 +94,224 @@ def main():
         record("T1 未註冊排程→端點 503 blocked_by=trigger 明講(不靜默當成功)、服務照跑", ok1,
                f"status={r.status_code} ok={j.get('ok')} blocked_by={j.get('blocked_by')} err={str(j.get('error'))[:90]}")
 
-        # ── T2：真 schtasks 機制鏡像（註冊→端點觸發→排程真跑寫結果→輪詢見得到）─────
-        # 拋棄式排程的動作＝寫一筆 success selfcheck（模擬 nightly_run 完成）。當前使用者、免提權。
-        # ★用全路徑 python + 腳本檔（避開排程環境無 shim PATH）；bat 內單引號路徑，免 /tr 雙引號地獄。
-        pyf = os.path.join(tempfile.gettempdir(), 'upd_task_%d.py' % os.getpid())
-        with open(pyf, 'w', encoding='utf-8') as f:
-            f.write(
-                "import json,datetime,os\n"
-                "p=r'''%s'''\n"
-                "os.makedirs(os.path.dirname(p),exist_ok=True)\n"
-                "json.dump({'latest':{'result':'success','ok':True,'reason':'',\n"
-                " 'time':datetime.datetime.now().strftime('%%Y-%%m-%%d %%H:%%M:%%S.%%f'),\n"
-                " 'new_commit':'mirror_sha','local_commit':'mirror_sha','detail':'mirror throwaway task'},\n"
-                " 'history':[]}, open(p,'w',encoding='utf-8'))\n" % SCPATH
-            )
-        bat = os.path.join(tempfile.gettempdir(), 'upd_task_%d.bat' % os.getpid())
-        with open(bat, 'w', encoding='utf-8') as f:
-            f.write('@echo off\r\n"%s" "%s"\r\n' % (sys.executable, pyf))
-        # 建拋棄式排程（/sc ONCE 未來時間；不真等它，靠 /run 立即觸發）
-        cr, _refused, _msg = sg.create_task(_sg_run, ['schtasks', '/create', '/tn', TASK, '/tr', '"%s"' % bat,
-                                                       '/sc', 'ONCE', '/st', '23:59', '/f'], who='test_update_single_channel')
-        if _refused:
-            raise AssertionError(_msg)
-        registered = cr.returncode == 0
-        # 清掉舊 selfcheck 以便偵測「新結果」
-        if os.path.isfile(SCPATH): os.remove(SCPATH)
-        prev_snapshot = nu.read_selfcheck_latest(SCPATH)   # None
-        nu.NIGHTLY_TASK_NAME = TASK
-        r2 = cl.post('/api/system/update')
-        j2 = r2.get_json() or {}
-        triggered_ok = (r2.status_code == 200 and j2.get('ok') is True and j2.get('triggered') is True
-                        and j2.get('task') == TASK and 'prev_time' in j2)
-        # 輪詢：排程 /run 非同步 → 等 selfcheck 出現新 latest（模擬前端輪詢）
-        seen = None
-        for _ in range(30):  # ~15s
-            time.sleep(0.5)
-            lt = nu.read_selfcheck_latest(SCPATH)
-            if lt and lt.get('time'):
-                seen = lt; break
-        polled_ok = bool(seen and seen.get('result') == 'success' and seen.get('new_commit') == 'mirror_sha')
-        record("T2 真 schtasks 鏡像：註冊→端點 schtasks /run 觸發→排程真跑寫結果→輪詢見新 success",
-               registered and triggered_ok and polled_ok,
-               f"registered={registered} 端點triggered={triggered_ok}(ok={j2.get('ok')} task={j2.get('task')}) "
-               f"輪詢見結果={polled_ok}(result={ (seen or {}).get('result') })")
+        if REAL_SCHED:
+            # ── T2：真 schtasks 機制鏡像（註冊→端點觸發→排程真跑寫結果→輪詢見得到）─────
+            # 拋棄式排程的動作＝寫一筆 success selfcheck（模擬 nightly_run 完成）。當前使用者、免提權。
+            # ★用全路徑 python + 腳本檔（避開排程環境無 shim PATH）；bat 內單引號路徑，免 /tr 雙引號地獄。
+            pyf = os.path.join(tempfile.gettempdir(), 'upd_task_%d.py' % os.getpid())
+            with open(pyf, 'w', encoding='utf-8') as f:
+                f.write(
+                    "import json,datetime,os\n"
+                    "p=r'''%s'''\n"
+                    "os.makedirs(os.path.dirname(p),exist_ok=True)\n"
+                    "json.dump({'latest':{'result':'success','ok':True,'reason':'',\n"
+                    " 'time':datetime.datetime.now().strftime('%%Y-%%m-%%d %%H:%%M:%%S.%%f'),\n"
+                    " 'new_commit':'mirror_sha','local_commit':'mirror_sha','detail':'mirror throwaway task'},\n"
+                    " 'history':[]}, open(p,'w',encoding='utf-8'))\n" % SCPATH
+                )
+            bat = os.path.join(tempfile.gettempdir(), 'upd_task_%d.bat' % os.getpid())
+            with open(bat, 'w', encoding='utf-8') as f:
+                f.write('@echo off\r\n"%s" "%s"\r\n' % (sys.executable, pyf))
+            # 建拋棄式排程（/sc ONCE 未來時間；不真等它，靠 /run 立即觸發）
+            cr, _refused, _msg = sg.create_task(_sg_run, ['schtasks', '/create', '/tn', TASK, '/tr', '"%s"' % bat,
+                                                           '/sc', 'ONCE', '/st', '23:59', '/f'], who='test_update_single_channel')
+            if _refused:
+                raise AssertionError(_msg)
+            registered = cr.returncode == 0
+            # 清掉舊 selfcheck 以便偵測「新結果」
+            if os.path.isfile(SCPATH): os.remove(SCPATH)
+            prev_snapshot = nu.read_selfcheck_latest(SCPATH)   # None
+            nu.NIGHTLY_TASK_NAME = TASK
+            r2 = cl.post('/api/system/update')
+            j2 = r2.get_json() or {}
+            triggered_ok = (r2.status_code == 200 and j2.get('ok') is True and j2.get('triggered') is True
+                            and j2.get('task') == TASK and 'prev_time' in j2)
+            # 輪詢：排程 /run 非同步 → 等 selfcheck 出現新 latest（模擬前端輪詢）
+            seen = None
+            for _ in range(30):  # ~15s
+                time.sleep(0.5)
+                lt = nu.read_selfcheck_latest(SCPATH)
+                if lt and lt.get('time'):
+                    seen = lt; break
+            polled_ok = bool(seen and seen.get('result') == 'success' and seen.get('new_commit') == 'mirror_sha')
+            record("T2 真 schtasks 鏡像：註冊→端點 schtasks /run 觸發→排程真跑寫結果→輪詢見新 success",
+                   registered and triggered_ok and polled_ok,
+                   f"registered={registered} 端點triggered={triggered_ok}(ok={j2.get('ok')} task={j2.get('task')}) "
+                   f"輪詢見結果={polled_ok}(result={ (seen or {}).get('result') })")
+        else:
+            print("\n[未驗] — T2 真 schtasks 鏡像:--no-real-sched 沙箱模式不建排程,本輪未跑(端點觸發路徑由 T2-端點 真跑)")
 
-        # ── T3：單一通道（端點原始碼不再含服務內 git 更新）──────────────────────
-        src = open(os.path.join(HERE, 'flask_backend', 'app.py'), encoding='utf-8').read()
-        m = re.search(r"def system_update\(\):.*?(?=\n@app\.route|\ndef _selfcheck_path)", src, re.S)
-        body = m.group(0) if m else ''
-        ok3 = bool(body) and ('reversible_update' not in body) and ('trigger_scheduled_update' in body) \
-              and ("'/api/system/update'" not in body or True)  # git pull 不在 body
-        ok3 = ok3 and ('reversible_update' not in body) and ('git' not in re.sub(r'#.*', '', body).lower().replace('trigger',''))
-        # 更穩：去註解後 body 不得含 reversible_update / update_release / 'pull'
-        code_only = re.sub(r'#.*', '', body)
-        ok3 = bool(body) and ('trigger_scheduled_update' in body) and \
-              ('reversible_update' not in code_only) and ('update_release' not in code_only) and \
-              ("pull" not in code_only)
-        record("T3 單一通道：system_update 端點碼含 trigger、不含 reversible_update/update_release/pull", ok3,
-               f"有 trigger={'trigger_scheduled_update' in body} 去註解後含 reversible_update="
-               f"{'reversible_update' in code_only}")
-
-        # ── T4：前後端詞彙契約（前端 keys ⊆ 後端能吐的值）──────────────────────
+        # ── 讀產品原文(T3/T4/T6 的判準與紅向都吃這幾份原文;紅向在原文上 RF.replace_once 下破壞,同一支判準重跑)──
+        app_src = open(os.path.join(HERE, 'flask_backend', 'app.py'), encoding='utf-8').read()
         html = open(os.path.join(HERE, 'selfcheck.html'), encoding='utf-8').read()
         nu_src = open(os.path.join(HERE, 'flask_backend', 'nightly_update.py'), encoding='utf-8').read()
-        # 後端 result 值域（nightly_run finish(...) 的第二參數字面）＋ release_gate 憑證缺席 reason
-        backend_results = set(re.findall(r"finish\(\s*\d+\s*,\s*'([^']+)'", nu_src))
-        frontend_labels = set(re.findall(r"(\w[\w-]*)\s*:\s*'[^']*'", re.search(r"const LABEL\s*=\s*\{([^}]*)\}", html).group(1)))
-        frontend_labels = {k.strip("'\"") for k in re.findall(r"[{,]\s*'?([\w-]+)'?\s*:", re.search(r"const LABEL\s*=\s*\{([^}]*)\}", html).group(0))}
-        key_reasons = set(re.findall(r"reason===?'([^']+)'", html))  # isKeyLost 的 reason
-        # 斷言：前端 label 的非 null 鍵 ⊆ 後端 result；鑰匙 reason ⊆ release_gate 憑證缺席 reason
-        label_keys = {k for k in frontend_labels if k not in ('null',)}
-        results_ok = label_keys <= (backend_results | {'success','failed','no-op','skipped'})
-        creds_ok = key_reasons <= {'fetch_failed', 'gate_unreadable'} and key_reasons == {'fetch_failed', 'gate_unreadable'}
-        record("T4 前後端契約：前端 LABEL 鍵⊆後端 result 值域；鑰匙失效 reason=={fetch_failed,gate_unreadable}",
-               results_ok and creds_ok,
-               f"後端 result={sorted(backend_results)} 前端 label={sorted(label_keys)} 鑰匙 reason={sorted(key_reasons)}")
-
-        # ── T5：紅向自證（抽掉/毒化修復 → 對應斷言真的轉紅，非永遠綠燈；回應 R6）──────
-        # 5a 單一通道斷言：對「毒化」端點碼（把 reversible_update 放回去）跑 T3 同一判準 → 應判紅
-        poisoned = ("def system_update():\n    import update_release as _u\n"
-                    "    r = _u.reversible_update(root, db, 'release', s)\n    return jsonify({'ok': True})\n")
-        pc = re.sub(r'#.*', '', poisoned)
-        t3_flags = not (('trigger_scheduled_update' in poisoned) and ('reversible_update' not in pc)
-                        and ('update_release' not in pc) and ('pull' not in pc))
-        # 5b 契約斷言：前端多一個後端吐不出的 LABEL 鍵 → subset 檢查應判紅
-        bogus = label_keys | {'zz_bogus_state'}
-        t4_flags = not (bogus <= (backend_results | {'success', 'failed', 'no-op', 'skipped'}))
-        # 5c 契約斷言：鑰匙 reason 漏一個 → 相等檢查應判紅
-        t4b_flags = not ({'fetch_failed'} == {'fetch_failed', 'gate_unreadable'})
-        # 5d 觸發斷言：舊行為（端點不呼 trigger、不回 triggered）→ T2 的 triggered_ok 應判紅
-        old_resp = {'ok': True, 'new_commit': 'x', 'migrated': True}  # 舊端點回的形狀（無 triggered/task）
-        t2_flags = not (old_resp.get('triggered') is True and old_resp.get('task') and 'prev_time' in old_resp)
-        record("T5 紅向自證：毒化端點碼/竄改前端鍵/漏鑰匙reason/舊回應形狀 → 對應斷言皆轉紅",
-               t3_flags and t4_flags and t4b_flags and t2_flags,
-               f"5a單一通道斷言抓毒化={t3_flags} 5b契約抓多鍵={t4_flags} "
-               f"5c抓漏reason={t4b_flags} 5d抓舊回應={t2_flags}")
-        # 紅向框架(第十六項第 1 件):5a~5d 比的都是測試自己寫的字面值 / 重寫的式子,被測程式(app.py 端點、
-        # selfcheck.html、nightly_update)在紅向那一輪沒有重跑 —— 屬「恆等式」紅向。照實:紅向那一輪沒有被測觀測值 → 無效。
-        _b5 = RF.observations([('T2', triggered_ok, {k: j2.get(k) for k in ('ok', 'triggered', 'task')}),
-                               ('T3', ok3, {'trigger': 'trigger_scheduled_update' in body, 'reversible': 'reversible_update' in code_only}),
-                               ('T4-子集', results_ok, sorted(label_keys)),
-                               ('T4-相等', creds_ok, sorted(key_reasons))])
-        for _nm, _t in (('5a 毒化端點碼(把 reversible_update 放回去的字面樣本)', 'T3'),
-                        ('5b 前端多一個後端吐不出的 LABEL 鍵(測試自己加的集合)', 'T4-子集'),
-                        ('5c 鑰匙 reason 漏一個(兩個字面集合比相等)', 'T4-相等'),
-                        ('5d 舊回應形狀(測試自己寫的 dict)', 'T2')):
-            _v = RF.judge(_nm, _t, _b5, [])
-            _v.why = '恆等式紅向:比的是測試自己寫的字面值 / 重寫的式子,被測程式沒跑(框架:%s)' % _v.why
-            VERDICTS.append(_v); print('  ' + _v.line())
-        record("T5 紅向框架:5a~5d 判有效(破壞真的改變被測行為且被測斷言翻紅)",
-               all(_v.counted for _v in VERDICTS[-4:]), '; '.join('%s=%s' % (_v.name[:2], _v.state) for _v in VERDICTS[-4:]))
-
-        # ── T6：3 頁更新鍵導向 /selfcheck 契約（+紅向）───────────────────────────
-        # 變更本質＝1 行導向（doUpdate 由「就地 POST /api/system/update」改「導向 /selfcheck 主控台」）。
-        # 對純導向變更，可驗核心＝doUpdate 真的導向 /selfcheck 且不再就地打更新端點；逐頁靜態契約。
         pages = ['ie_interface.html', 'ds03_ob_interface.html', 'ie_cell_detail.html']
-        t6_ok = True; t6d = []
-        for pg in pages:
-            h = open(os.path.join(HERE, pg), encoding='utf-8').read()
-            m = re.search(r"function doUpdate\(\)\s*\{(.*?)\n\}", h, re.S)
-            body = m.group(1) if m else ''
-            routes = ('/selfcheck' in body) and ('location' in body)
-            no_inline = ("fetch('/api/system/update'" not in body) and ('fetch("/api/system/update"' not in body)
-            t6d.append(f"{pg}: 導向/selfcheck={routes} 無就地POST={no_inline} (body抓到={bool(body)})")
-            t6_ok = t6_ok and bool(body) and routes and no_inline
-        # 紅向：舊 doUpdate（就地 POST）樣本 → no_inline 判準應轉紅（證斷言真抓 inline POST）
-        old_body = "const r=await fetch('/api/system/update',{method:'POST'});"
-        t6_red = ("fetch('/api/system/update'" in old_body)  # 舊碼會被 no_inline 判準抓到
-        record("T6 三頁(ie_interface/ds03_ob/ie_cell_detail)更新鍵導向 /selfcheck 契約（+紅向抓舊就地POST）",
-               t6_ok and t6_red, "\n".join(t6d) + f"\n紅向:舊就地POST被抓={t6_red}")
-        # 紅向框架:T6 紅向同樣只拿測試自己寫的 old_body 字面去 in,三頁 doUpdate 沒被破壞也沒重掃 → 恆等式 → 無效
-        _v = RF.judge('T6 紅向:舊就地 POST 字面樣本', 'T6', RF.observations([('T6', t6_ok, t6d)]), [])
-        _v.why = '恆等式紅向:old_body 是測試自己寫的字面值,三頁 doUpdate 沒被破壞也沒重掃(框架:%s)' % _v.why
-        VERDICTS.append(_v); print('  ' + _v.line())
-        record("T6 紅向框架判有效", _v.counted, _v.why)
+        page_src = {pg: open(os.path.join(HERE, pg), encoding='utf-8').read() for pg in pages}
+
+        def check_t3(src):
+            m = re.search(r"def system_update\(\):.*?(?=\n@app\.route|\ndef _selfcheck_path)", src, re.S)
+            body = m.group(0) if m else ''
+            code_only = re.sub(r'#.*', '', body)
+            flags = {'body': bool(body), 'trigger': 'trigger_scheduled_update' in body,
+                     'reversible': 'reversible_update' in code_only, 'update_release': 'update_release' in code_only,
+                     'pull': 'pull' in code_only}
+            ok = flags['body'] and flags['trigger'] and not (flags['reversible'] or flags['update_release'] or flags['pull'])
+            return ok, flags
+
+        def check_t4(html_s, nu_s):
+            backend_results = set(re.findall(r"finish\(\s*\d+\s*,\s*'([^']+)'", nu_s))
+            mlab = re.search(r"const LABEL\s*=\s*\{([^}]*)\}", html_s)
+            frontend_labels = {k.strip("'\"") for k in re.findall(r"[{,]\s*'?([\w-]+)'?\s*:", mlab.group(0))} if mlab else set()
+            key_reasons = set(re.findall(r"reason===?'([^']+)'", html_s))  # isKeyLost 的 reason
+            label_keys = {k for k in frontend_labels if k not in ('null',)}
+            results_ok = bool(label_keys) and label_keys <= (backend_results | {'success', 'failed', 'no-op', 'skipped'})
+            creds_ok = key_reasons == {'fetch_failed', 'gate_unreadable'}
+            return results_ok, creds_ok, sorted(backend_results), sorted(label_keys), sorted(key_reasons)
+
+        def check_t6(srcs):
+            ok_all, det = True, []
+            for pg in pages:
+                m = re.search(r"function doUpdate\(\)\s*\{(.*?)\n\}", srcs[pg], re.S)
+                body = m.group(1) if m else ''
+                routes = ('/selfcheck' in body) and ('location' in body)
+                no_inline = ("fetch('/api/system/update'" not in body) and ('fetch("/api/system/update"' not in body)
+                det.append(f"{pg}: 導向/selfcheck={routes} 無就地POST={no_inline} (body抓到={bool(body)})")
+                ok_all = ok_all and bool(body) and routes and no_inline
+            return ok_all, det
+
+        # ── T2-端點：端點觸發路徑真跑(不建排程)──────────────────────────────────
+        # 只換 nightly_update 模組裡的 subprocess:schtasks /run 回 rc=0,其他指令一律拒絕(防誤建/誤刪排程)。
+        # 端點 system_update、nu.trigger_scheduled_update、nu.read_selfcheck_latest 全是產品本體。
+        FAKE_TASK = 'atlas_fake_trigger_never_registered'
+        calls = []
+
+        def _fake_run(argv, **kw):
+            calls.append(list(argv))
+            if list(argv[:2]) != ['schtasks', '/run']:
+                raise AssertionError('假 schtasks 只接受 /run,拒絕:%r' % (argv,))
+            return subprocess.CompletedProcess(argv, 0, 'SUCCESS: fake run', '')
+
+        import types
+        ep = next((r.endpoint for r in app.url_map.iter_rules() if r.rule == '/api/system/update'), None)
+        orig_view = app.view_functions.get(ep)
+
+        def hit_endpoint():
+            del calls[:]
+            real_sp = nu.subprocess
+            nu.subprocess = types.SimpleNamespace(run=_fake_run, CompletedProcess=subprocess.CompletedProcess)
+            nu.NIGHTLY_TASK_NAME = FAKE_TASK
+            try:
+                rr = cl.post('/api/system/update')
+            finally:
+                nu.subprocess = real_sp
+            jj = rr.get_json() or {}
+            obs = {'status': rr.status_code, 'ok': jj.get('ok'), 'triggered': jj.get('triggered'),
+                   'task': jj.get('task'), 'has_prev_time': 'prev_time' in jj, 'poll': jj.get('poll'),
+                   'schtasks_calls': [c[:2] for c in calls]}
+            ok = (rr.status_code == 200 and jj.get('ok') is True and jj.get('triggered') is True
+                  and jj.get('task') == FAKE_TASK and 'prev_time' in jj and len(calls) == 1)
+            return ok, obs
+
+        def compile_view(src_fn):
+            """把 app.py 原文中的 system_update 函式(可能已被破壞)編譯在 app 模組的 globals 副本裡,換上 view function。"""
+            import app as app_mod
+            ns = dict(app_mod.__dict__)
+            exec(compile(src_fn, 'app.py:system_update(紅向編譯)', 'exec'), ns)
+            fn = ns['system_update']
+            if fn is orig_view:
+                raise RF.RedInvalid('破壞沒下成功:view function 仍是原物件')
+            app.view_functions[ep] = fn
+
+        m_fn = re.search(r"def system_update\(\):.*?(?=\n# ── D-48|\ndef _selfcheck_path)", app_src, re.S)
+        fn_src = m_fn.group(0) if m_fn else ''
+        t2e_ok, t2e_obs = hit_endpoint()
+        record("T2-端點 端點觸發路徑真跑(假 schtasks /run rc=0、不建排程):回 triggered/task/prev_time、只呼一次 /run",
+               t2e_ok, json.dumps(t2e_obs, ensure_ascii=False))
+
+        # ── T3：單一通道（端點原始碼不再含服務內 git 更新）──────────────────────
+        ok3, f3 = check_t3(app_src)
+        record("T3 單一通道：system_update 端點碼含 trigger、不含 reversible_update/update_release/pull", ok3, f"{f3}")
+
+        # ── T4：前後端詞彙契約（前端 keys ⊆ 後端能吐的值）──────────────────────
+        results_ok, creds_ok, br_, lk_, kr_ = check_t4(html, nu_src)
+        record("T4 前後端契約：前端 LABEL 鍵⊆後端 result 值域；鑰匙失效 reason=={fetch_failed,gate_unreadable}",
+               results_ok and creds_ok, f"後端 result={br_} 前端 label={lk_} 鑰匙 reason={kr_}")
+
+        # ── T6：3 頁更新鍵導向 /selfcheck 契約 ───────────────────────────────────
+        t6_ok, t6d = check_t6(page_src)
+        record("T6 三頁(ie_interface/ds03_ob/ie_cell_detail)更新鍵導向 /selfcheck 契約", t6_ok, "\n".join(t6d))
+
+        def obs_all(app_s, html_s, nu_s, pg_s, t2e):
+            o3, fl3 = check_t3(app_s)
+            r4, c4, _b, lk, kr = check_t4(html_s, nu_s)
+            o6, d6 = check_t6(pg_s)
+            return [('T2-端點', t2e[0], t2e[1]), ('T3', o3, fl3), ('T4-子集', r4, lk), ('T4-相等', c4, kr), ('T6', o6, d6)]
+
+        base = RF.observations(obs_all(app_src, html, nu_src, page_src, (t2e_ok, t2e_obs)))
+
+        # ── T5：紅向(破壞下在產品原文上,同一支判準重跑,交框架判)──────────────────
+        def red_text(name, target, which, old, new):
+            mech, res = None, []
+            try:
+                a_s, h_s, p_s = app_src, html, dict(page_src)
+                if which == 'app':
+                    a_s = RF.replace_once(app_src, old, new)
+                elif which == 'html':
+                    h_s = RF.replace_once(html, old, new)
+                else:
+                    p_s[which] = RF.replace_once(page_src[which], old, new)
+                res = obs_all(a_s, h_s, nu_src, p_s, (t2e_ok, t2e_obs))
+            except RF.RedInvalid as ex:
+                mech = str(ex)
+            v = RF.judge(name, target, base, res, mech)
+            VERDICTS.append(v); print('  ' + v.line())
+            return v
+
+        red_text('5a 毒化端點碼(app.py system_update 換回 reversible_update)', 'T3', 'app',
+                 "        ok, detail = _nu.trigger_scheduled_update()\n",
+                 "        import update_release as _u\n        ok, detail = _u.reversible_update(os.path.dirname(__file__), db, 'release', scpath)\n")
+        red_text('5b 前端多一個後端吐不出的 LABEL 鍵(selfcheck.html 原文)', 'T4-子集', 'html',
+                 "skipped:'等待中樞核可', null:'尚無紀錄'};",
+                 "skipped:'等待中樞核可', zz_bogus_state:'假狀態', null:'尚無紀錄'};")
+        red_text('5c 鑰匙 reason 漏一個(selfcheck.html isKeyLost 拿掉 gate_unreadable)', 'T4-相等', 'html',
+                 "|| L.reason==='gate_unreadable')", ")")
+        red_text('T6 紅向:ie_interface.html doUpdate 換回就地 POST', 'T6', 'ie_interface.html',
+                 "window.location.href = '/selfcheck';",
+                 "const r=await fetch('/api/system/update',{method:'POST'});")
+
+        # 5d:改 app.py 原文中的 system_update → 編譯 → 換上 view function → 真打端點
+        #     先跑對照組(原文不改照樣編譯換上):觀測值必須與正向完全相同,否則換函式機制本身就會改行為 → 5d 不可信
+        ctl_ok, ctl_obs = None, None
+        try:
+            compile_view(fn_src)
+            ctl_ok, ctl_obs = hit_endpoint()
+        finally:
+            app.view_functions[ep] = orig_view
+        ctl_same = RF.observations([('T2-端點', ctl_ok, ctl_obs)]).get('T2-端點') == base.get('T2-端點')
+        record("T5 對照組:未改原文照樣編譯換上 → T2-端點觀測值與正向完全相同(換函式機制不改行為)",
+               bool(fn_src) and ctl_same, json.dumps(ctl_obs, ensure_ascii=False))
+        mech5d, res5d = None, []
+        try:
+            if not ctl_same:
+                raise RF.RedInvalid('對照組觀測值與正向不同,換函式機制本身會改行為')
+            bad_fn = RF.replace_once(fn_src, "        return jsonify({'ok': True, 'triggered': True,\n",
+                                     "        return jsonify({'ok': True, 'new_commit': 'x', 'migrated': True,\n")
+            compile_view(bad_fn)
+            o, ob = hit_endpoint()
+            res5d = [('T2-端點', o, ob)]
+            print('     5d 破壞後端點回:%s' % json.dumps(ob, ensure_ascii=False))
+        except RF.RedInvalid as ex:
+            mech5d = str(ex)
+        finally:
+            app.view_functions[ep] = orig_view
+        v = RF.judge('5d 端點退回舊回應形狀(app.py system_update 不回 triggered)', 'T2-端點', base, res5d, mech5d)
+        VERDICTS.append(v); print('  ' + v.line())
+        record("T5 紅向框架:5a/5b/5c/5d/T6 紅向皆判有效(破壞真的改變被測行為且被測斷言翻紅)",
+               all(_v.counted for _v in VERDICTS), '; '.join('%s=%s' % (_v.name[:3], _v.state) for _v in VERDICTS))
 
     finally:
-        sg.delete_task(_sg_run, TASK, who='test_update_single_channel')
+        if REAL_SCHED:
+            sg.delete_task(_sg_run, TASK, who='test_update_single_channel')
         for _f in ('bat', 'pyf'):
             try:
                 _p = locals().get(_f)

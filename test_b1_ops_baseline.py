@@ -35,7 +35,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 BE = os.path.join(ROOT, 'flask_backend')
 sys.path.insert(0, BE)
 
-PORT = 5098
+PORT = 5844                      # 紅向修理隊 C 埠段 5840-5859(原 5098 不在本隊範圍)
 R = []
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
@@ -295,7 +295,12 @@ def main():
         None if os.path.getsize(victim) == size // 2 and size // 2 < size else '破壞沒下成功:截斷後大小沒變')
     # 再驗一種：資料頁被寫髒
     victim2 = victim + '.g'
-    shutil.copy2(os.path.join(bdir, [f for f in os.listdir(bdir) if f.endswith('.db')][0]), victim2)
+    # 紅向修理(第一段 預防一):原本取 listdir 第一個 .db,而那一個正好是上面剛截斷的 victim
+    #   → 寫髒前的「正向」就已經打不開(⑤-verify-dirty 正向就紅,測試自己的取檔錯誤,不是產品問題)。
+    #   改成排除 victim,取一份完好的備份當寫髒對象;並斷言前提:寫髒前驗份是綠的。
+    _good_src = [f for f in sorted(os.listdir(bdir)) if f.endswith('.db') and os.path.join(bdir, f) != victim]
+    rec('⑤ 前提：寫髒對象取自一份未被截斷的備份', bool(_good_src), f'{_good_src}')
+    shutil.copy2(os.path.join(bdir, _good_src[0]), victim2)
     good2_ok, good2_detail = B.verify(victim2, victim2)      # 紅向框架:寫髒前先取正向觀測值
     _b0 = open(victim2, 'rb').read()
     with open(victim2, 'r+b') as f:
@@ -303,15 +308,23 @@ def main():
         f.write(b'\xde\xad\xbe\xef' * 256)
     _b1 = open(victim2, 'rb').read()
     bad2_ok, bad2_detail = B.verify(victim2, victim2)
+    rec('⑤ 寫髒前驗份是綠的（對照組）', good2_ok, good2_detail[:50])
     rec('⑤ 毀損後（資料頁寫髒）驗份也變紅', not bad2_ok, bad2_detail[:50])
     red('⑤ 資料頁寫髒', '⑤-verify-dirty', ('⑤-verify-dirty', good2_ok, (good2_ok, good2_detail)),
         ('⑤-verify-dirty', bad2_ok, (bad2_ok, bad2_detail)),
         None if (len(_b0) >= 8192 + 1024 and len(_b1) == len(_b0) and _b1 != _b0) else '破壞沒下成功:資料頁沒被寫髒(檔太小或內容沒變)')
     os.remove(victim2)
     st = B.status(dst_dir=bdir, offsite='')
-    rec('⑤ status 冒出告警（manager 頁看得到紅字）', len(st['alerts']) > 0, f'{st["alerts"][:2]}')
-    red('⑤ 備份截斷 → status 告警', '⑤-status', ('⑤-status', len(st0['alerts']) == 0, st0['alerts']),
-        ('⑤-status', len(st['alerts']) == 0, st['alerts']))
+    # 紅向修理(第一段 預防一):offsite='' 時 status 本來就固定吐「異地備份未設定」(db_backup.py status() 第 367-368 行),
+    #   那條與「備份壞了」無關;原本拿 len(alerts)==0 當被測斷言 → 正向就紅,而 rec 只看 len>0 → 不毀也會綠(不敏感)。
+    #   被測行為是「最近一份備份壞了 → 冒告警」,觀測值改成扣掉那條固定的異地設定告警後的清單(判準更嚴,不是放寬)。
+    _OFFSITE_UNSET = '異地備份未設定，資料有全損風險'
+    _a0 = [a for a in st0['alerts'] if a != _OFFSITE_UNSET]
+    _a1 = [a for a in st['alerts'] if a != _OFFSITE_UNSET]
+    rec('⑤ 毀損前 status 沒有備份相關告警（對照組）', not _a0, f'{_a0[:2]}')
+    rec('⑤ status 冒出告警（manager 頁看得到紅字）', len(_a1) > 0, f'{_a1[:2]}')
+    red('⑤ 備份截斷 → status 告警', '⑤-status', ('⑤-status', len(_a0) == 0, _a0),
+        ('⑤-status', len(_a1) == 0, _a1))
     os.remove(victim)
 
     # ── ⑧ 磁碟門檻 → 告警且備份未中斷 ────────────────────────────────────
@@ -407,7 +420,7 @@ def main():
     # ── ⑥b 重啟失敗不無限重試 ────────────────────────────────────────────
     head('⑥b 重啟失敗 → 不無限重試 + 寫狀態檔')
     import watchdog as W
-    W.PORT = 5097                       # 沒有人會起來的 port
+    W.PORT = 5845                       # 沒有人會起來的 port(本隊埠段)
     W.INTERVAL = 0
     W.MAX_FAILS = 3
     W.SERVE_PY = os.path.join(tmp, 'never_starts.py')

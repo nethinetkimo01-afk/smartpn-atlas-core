@@ -53,6 +53,23 @@ def _v(v):
     return v
 
 
+def _swap_src(db, fn_name, pairs):
+    """紅向修理隊 C:把產品函式原始碼依 pairs 逐一 RF.replace_once(錨點必須恰好 1 次),
+    exec 回 database 模組命名空間(行程內換函式)。回 (機制層錯誤或 None, 還原函式)。"""
+    import inspect
+    orig = getattr(db, fn_name)
+    try:
+        src = inspect.getsource(orig).replace('\r\n', '\n')
+        for old, new in pairs:
+            src = RF.replace_once(src, old, new)
+        exec(compile(src, db.__file__, 'exec'), db.__dict__)
+    except RF.RedInvalid as ex:
+        return str(ex), (lambda: setattr(db, fn_name, orig))
+    if getattr(db, fn_name) is orig:
+        return '破壞沒下成功:%s 沒被換掉' % fn_name, (lambda: None)
+    return None, (lambda: setattr(db, fn_name, orig))
+
+
 def check(name, ok, detail=''):
     RESULTS.append((name, bool(ok), detail))
     print('  %s %s%s' % ('[OK]' if ok else '[RED]', name, ('　— %s' % detail) if detail else ''))
@@ -211,30 +228,47 @@ def main():
           % (len(same_name_multi), same_name_multi[0]['nm'] if same_name_multi else 0))
     # ★依 **ART 歸屬** 判，不依顯示名判：同一群裡的 ART 可能帶不同的 ds04 鞋名寫法，
     #   用顯示名去對會少算（第一版就是這樣誤判 2 群＝假紅）。
-    def rows_covering(lean, arts):
+    def rows_covering(dd, lean, arts):
         want = set(arts)
-        return [m for lg in d1['leans'] if lg['lean'] == lean for m in lg['models']
+        return [m for lg in dd['leans'] if lg['lean'] == lean for m in lg['models']
                 if want & {a for a in (m['arts'] or '').split(',') if a}]
 
-    bad, old_rows_for_those, new_rows_for_those = [], len(same_name_multi), 0
-    for row in same_name_multi:
-        arts = [r['art'] for r in conn.execute(
-            'SELECT DISTINCT art FROM ds04_orders WHERE COALESCE(is_deleted,0)=0 '
-            'AND lean=? AND model_name=?', (row['lean'], row['model_name']))]
-        got = rows_covering(row['lean'], arts)
-        new_rows_for_those += len(got)
-        if len(got) < row['nm']:
-            bad.append((row['lean'], row['nm'], len(got)))
+    def split_check(dd):
+        bad_, n_ = [], 0
+        for row in same_name_multi:
+            arts = [r['art'] for r in conn.execute(
+                'SELECT DISTINCT art FROM ds04_orders WHERE COALESCE(is_deleted,0)=0 '
+                'AND lean=? AND model_name=?', (row['lean'], row['model_name']))]
+            got = rows_covering(dd, row['lean'], arts)
+            n_ += len(got)
+            if len(got) < row['nm']:
+                bad_.append((row['lean'], row['nm'], len(got)))
+        return bad_, n_
+
+    old_rows_for_those = len(same_name_multi)
+    bad, new_rows_for_those = split_check(d1)
     check('★紅向②：這些群改造後**至少被拆成 Model 數那麼多列**（舊鍵只會有 1 列）',
           not bad, '違規群數=%d' % len(bad))
     check('★紅向②-對照數字：同一批群，舊鍵 %d 列 → 新鍵 %d 列（證明鍵真的換了）'
           % (old_rows_for_those, new_rows_for_those), new_rows_for_those > old_rows_for_those,
           '舊 %d → 新 %d' % (old_rows_for_those, new_rows_for_those))
-    # 紅向框架:「舊鍵 N 列」= len(same_name_multi),是測試自己假設的常數(舊鍵每群 1 列),產品沒有在舊鍵下跑 → 恆等式 → 無效
-    _x = RF.judge('紅向② 同名異 Model 群:舊鍵列數 vs 新鍵列數', '紅向②拆列',
-                  RF.observations([('紅向②拆列', not bad, new_rows_for_those)]), [])
-    _x.why = '恆等式紅向:舊鍵列數是測試自己算的常數(每群當 1 列),產品沒在舊鍵下跑(框架:%s)' % _x.why
-    _v(_x)
+    # 紅向②(紅向修理隊 C 改):原本「舊鍵 N 列」是測試自己假設的常數(恆等式)。改成真的讓產品在舊鍵下跑:
+    #   把 database.model_merge_groups 的合併鍵由 ('M', model_id, is_out) 改回以 ds04 鞋型名為鍵
+    #   (RF.replace_once 錨點唯一,行程內換函式),重跑 get_bianzhi_detail,用同一個 split_check 判。
+    _mech2, _undo2 = _swap_src(db, 'model_merge_groups', [(
+        "gkey, note = ('M', mi['model_id'], is_out), ''",
+        "gkey, note = ('N', (row['model_name'] or '').strip(), is_out), ''")])
+    _red2 = []
+    try:
+        if _mech2 is None:
+            _dr = db.get_bianzhi_detail(month)
+            _bad_r, _n_r = split_check(_dr)
+            _red2 = [('紅向②拆列', not _bad_r, _n_r)]
+            print('  紅向② 舊鍵(鞋型名)下:同一批群 %d 列、未拆開 %d 群' % (_n_r, len(_bad_r)))
+    finally:
+        _undo2()
+    _v(RF.judge('紅向② 合併鍵退回鞋型名(壞版 model_merge_groups)', '紅向②拆列',
+                RF.observations([('紅向②拆列', not bad, new_rows_for_those)]), _red2, _mech2))
     check('★紅向③-對照數字：改造前全未分類 %d 列 → 挖對照後未分類降到 %d 列（證明未分類不是恆真）'
           % (len(r0), len(unc1)), len(unc1) < len(r0), '%d → %d' % (len(r0), len(unc1)))
     # 紅向框架:正向 = 階段 1(無 Model 歸屬,「每列都未分類」成立);紅向 = 階段 3(挖了 Model 歸屬)同一斷言重跑
@@ -299,13 +333,27 @@ def main():
         d3 = db.get_bianzhi_detail(month)
         got3 = {m['group_key']: m for lg in d3['leans'] if lg['lean'] == lean for m in lg['models']}
         a3, b3 = got3.get(rowA['group_key']), got3.get(rowB['group_key'])
-        # 紅向框架:被測觀測值 = 端點回的 A/B 兩列手填值;舊鍵寫 99 之前 vs 之後
-        _v(RF.judge('紅向4 以舊鍵(鞋型名)寫 99', '階段4各存各的',
-                    RF.observations([('階段4各存各的', bool(gA and gB and gA['bianzhi'] == 11 and gB['bianzhi'] == 22),
-                                      (gA and gA['bianzhi'], gB and gB['bianzhi']))]),
-                    [('階段4各存各的', bool(a3 and b3 and a3['bianzhi'] == 11 and b3['bianzhi'] == 22),
-                      (a3 and a3['bianzhi'], b3 and b3['bianzhi']))],
-                    None if (_w99 or {}).get('ok', True) else '破壞沒下成功:舊鍵寫入失敗 %s' % _w99))
+        # 紅向4(紅向修理隊 C 改):原本只是「舊鍵寫 99 後產品照設計不變」(觀測值不變,證不出會紅)。
+        #   改成在產品碼上下破壞:get_bianzhi_detail 取手填值時不看群鍵(新表)、且拿掉「同名多列不猜」守衛,
+        #   一律以 (lean, 鞋型名) 取舊表值(= 取數鍵退回鞋名的回歸)。正向 = 同一份資料(已寫 99)、原產品函式。
+        _bo4 = RF.observations([('階段4各存各的', bool(a3 and b3 and a3['bianzhi'] == 11 and b3['bianzhi'] == 22),
+                                 (a3 and a3['bianzhi'], b3 and b3['bianzhi']))])
+        _mech4, _undo4 = _swap_src(db, 'get_bianzhi_detail', [
+            ("gm = gmanual.get((lean, g['group_key']))", "gm = None"),
+            ("legacy_key = (lean, solo[0]) if solo else None", "legacy_key = (lean, model)")])
+        if _mech4 is None and not (_w99 or {}).get('ok', True):
+            _mech4 = '破壞前提不成立:舊鍵寫入失敗 %s' % _w99
+        _red4 = []
+        try:
+            if _mech4 is None:
+                d4 = db.get_bianzhi_detail(month)
+                got4 = {m['group_key']: m for lg in d4['leans'] if lg['lean'] == lean for m in lg['models']}
+                a4, b4 = got4.get(rowA['group_key']), got4.get(rowB['group_key'])
+                _red4 = [('階段4各存各的', bool(a4 and b4 and a4['bianzhi'] == 11 and b4['bianzhi'] == 22),
+                          (a4 and a4['bianzhi'], b4 and b4['bianzhi']))]
+        finally:
+            _undo4()
+        _v(RF.judge('紅向4 手填值鍵退回鞋型名(壞版 get_bianzhi_detail)', '階段4各存各的', _bo4, _red4, _mech4))
         check('★紅向4：以舊鍵（鞋型名）寫 99 → 分列後兩列都不受影響（仍 11／22）',
               a3 and b3 and a3['bianzhi'] == 11 and b3['bianzhi'] == 22,
               'A=%s B=%s（舊鍵值 99 沒有滲進來）' % (a3 and a3['bianzhi'], b3 and b3['bianzhi']))
