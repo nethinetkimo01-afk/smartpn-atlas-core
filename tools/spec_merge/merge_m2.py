@@ -26,7 +26,7 @@ D2 = 'D:/smartpn-datacenter/DC/1_規格/M2_編制表/'
 OUT = os.environ.get('M2OUT') or (D2 + '10_SPEC_合併版_草稿_v2.md')
 if os.path.exists(OUT):
     raise SystemExit('★%s 已存在 —— 產出檔不得原地覆寫(00_中樞必讀 四 · 第 9 條),停手。' % OUT)
-WO = 'D:/smartpn-datacenter/DC/5_產出/更新包/SmartPN_Install_129/工單_20261015_真檔移出repo與規格回寫.md'
+WO = 'D:/smartpn-datacenter/DC/2_指令/工單_20261015_真檔移出repo與規格回寫.md'   # 10-15 晚由中樞搬回 2_指令(原在 5_產出/更新包/SmartPN_Install_129/)
 SRC = collections.OrderedDict([
     ('a1', ('a', REPO + '00_HANDOFF/28_BIANCHE_SPEC.md')),
     ('a2', ('a', REPO + 'SPEC_bianche_IE.md')),
