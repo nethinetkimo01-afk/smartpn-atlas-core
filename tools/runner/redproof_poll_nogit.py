@@ -27,6 +27,14 @@ BAK = os.path.join(DC, '.git_REDPROOF_BAK')
 POLL = os.path.join(WORK, 'tools', 'poll_orders.py')
 
 R = []
+sys.path.insert(0, os.path.join(WORK, 'tools'))
+import redframe as RF                  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+
+
+def _obs(rc, out):
+    """觀測值 = 輪詢器(poll_orders.py)實際的 rc 與「最新工單」那一行。"""
+    return ('poll', rc == 0 and '最新工單 =' in out, (rc, [l for l in out.split('\n') if '最新工單' in l][:1]))
 
 
 def ck(name, ok, detail=''):
@@ -56,6 +64,7 @@ def main():
 
     # ── 綠向：有 git 時本來就要能跑 ──────────────────────────────────
     rc, out = run_poll()
+    BASE = RF.observations([_obs(rc, out)])
     ck('綠向  有 git → poll rc=0', rc == 0, 'rc=%d' % rc)
     ck('綠向  有 git → 讀到最新工單', '最新工單 =' in out,
        [l for l in out.split('\n') if '最新工單' in l][:1])
@@ -74,6 +83,8 @@ def main():
            'git rev-parse rc=%d' % grc)
 
         rc2, out2 = run_poll()
+        # 註:本紅向是「拿掉 git 後應該仍綠」的反向紅向 —— 觀測值不變時框架判無效、變了仍綠判沒紅,照實記
+        VERDICTS.append(RF.judge('改名資料中心 .git', 'poll', BASE, [_obs(rc2, out2)]))
         ck('紅向  ★無 git → poll 仍 rc=0（不依賴 git）', rc2 == 0, 'rc=%d' % rc2)
         ck('紅向  ★無 git → 仍讀到檔名最大的 ORDERS_*.md',
            '最新工單 =' in out2,
@@ -126,7 +137,10 @@ def main():
         if not ok:
             print('  紅 - %s' % n)
     print('=' * 92)
-    return 0 if r == 0 else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (r == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

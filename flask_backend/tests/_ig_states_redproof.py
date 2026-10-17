@@ -31,6 +31,21 @@ TEST = os.path.join(HERE, 'test_ig_states.py')
 EDIT = os.path.join(ROOT, 'ie_model_edit.html')
 I18N = os.path.join(ROOT, 'atlas_i18n.js')
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+BASE_OUT = ['']
+LAST_OUT = ['']
+
+
+def rows_of(out, ids):
+    """紅向框架行為層:驗收檔被測斷言(id 恰好相符)的 [(id, ok, 該斷言印出的實得)]。"""
+    res = []
+    for line in (out or '').splitlines():
+        m = re.match(r'\s*\[(綠|紅)\]\s*([SPLEZ]-[\w★-]+)\s*(.*)$', line)
+        if m and m.group(2) in ids:
+            res.append((m.group(2), m.group(1) == '綠', m.group(3).split('<-', 1)[-1].strip()))
+    return res
 
 
 def ck(n, ok, d=''):
@@ -53,6 +68,7 @@ def run_test():
         m = re.match(r'\s*\[紅\]\s*([SPLEZ]-[\w★-]+)', line)
         if m:
             reds.add(m.group(1))
+    LAST_OUT[0] = p.stdout or ''
     return p.returncode, reds
 
 
@@ -63,16 +79,24 @@ def phase(tag, path, old, new, expect, why):
     orig = open(path, 'rb').read()
     h0 = hashlib.sha256(orig).hexdigest()
     body = orig.decode('utf-8')
+    base = RF.observations(rows_of(BASE_OUT[0], expect))
     if body.count(old) != 1:
         ck('%s 找得到要抽掉的那一段（命中 %d 次，必須恰好 1）' % (tag, body.count(old)),
            False, old[:60])
+        try:
+            RF.replace_once(body, old, new)
+            _mech = '錨點檢查不一致'
+        except RF.RedInvalid as ex:
+            _mech = str(ex)
+        VERDICTS.append(RF.judge(tag, expect, base, [], _mech))
         return
-    open(path, 'wb').write(body.replace(old, new, 1).encode('utf-8'))
+    open(path, 'wb').write(RF.replace_once(body, old, new).encode('utf-8'))   # 機制層
     print('   [動手] %s ← 抽掉' % os.path.basename(path))
     try:
         rc, reds = run_test()
     finally:
         open(path, 'wb').write(orig)          # ★還原用記憶體裡的原始位元
+    VERDICTS.append(RF.judge(tag, expect, base, rows_of(LAST_OUT[0], expect)))
     ck('%s 抽掉後 exit code 非 0（實得 %d）' % (tag, rc), rc != 0, 'exit=%d' % rc)
     miss = [k for k in expect if k not in reds]
     ck('%s ★★指名的斷言**真的轉紅**：%s' % (tag, '／'.join(expect)), not miss,
@@ -86,6 +110,7 @@ def main():
     print('=' * 92)
     print('\n-- B-0 前提自證：什麼都不動時十一種狀態是綠的 --')
     rc0, reds0 = run_test()
+    BASE_OUT[0] = LAST_OUT[0]
     ck('B-0 未動任何東西 → exit 0 且零紅', rc0 == 0 and not reds0,
        'exit=%d 紅=%s' % (rc0, sorted(reds0)))
 
@@ -129,7 +154,10 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 92)
-    return 0 if b == 0 else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

@@ -28,6 +28,16 @@ sys.path.insert(0, HERE)
 import resume_loop as L                # noqa: E402
 
 R = []
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import redframe as RF                  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+
+
+def _rf(name, target, base_row, red_row):
+    """壞輸入式紅向:觀測值 = 被測函式對好輸入(base)與壞輸入(red)的實際輸出。"""
+    VERDICTS.append(RF.judge(name, target, RF.observations([base_row]), [red_row]))
+
+
 
 
 def ck(name, ok, detail=''):
@@ -65,20 +75,31 @@ def main():
     # ── ★中樞指定紅向①：心跳 30 分鐘前 → 應觸發 ──────────────────────
     write_status(st, now - timedelta(minutes=30))
     what, why = L.decide(flag, alert, st, L.IDLE_SEC, now)
+    D_stale = (what, why)
     ck('★① 心跳 30 分鐘前 ＋ claude 活著 → launch，**且理由是閒置**',
        what == 'launch' and '閒置' in why, '%s｜%s' % (what, why))
 
     # ── ★中樞指定紅向②：心跳改回現在 → 不觸發 ───────────────────────
     write_status(st, now)
     what, why = L.decide(flag, alert, st, L.IDLE_SEC, now)
+    D_fresh = (what, why)
     ck('★② 心跳改回現在 → skip（不觸發）', what == 'skip', '%s｜%s' % (what, why))
+    # 紅向①:被測斷言 = 「心跳新鮮 → skip」;壞輸入 = 心跳 30 分鐘前
+    _rf('★① 心跳改成 30 分鐘前', 'skip', ('skip', D_fresh[0] == 'skip', D_fresh), ('skip', D_stale[0] == 'skip', D_stale))
 
     # ── ③ 心跳舊，但 claude 已死 → 理由必須是「沒有 claude」不是「閒置」──
     write_status(st, now - timedelta(minutes=30))
     real = L.PROC
     try:
         L.PROC = 'no_such_process_zzz.exe'
+        mech3 = None if L.PROC is not real else 'L.PROC 沒換成功'
         what, why = L.decide(flag, alert, st, L.IDLE_SEC, now)
+        # 紅向③:被測斷言 = 「心跳舊 + claude 活著 → 理由是閒置」;壞輸入 = claude 已死
+        if mech3:
+            VERDICTS.append(RF.judge('③ claude 已死', 'reason_idle', {}, [], mech3))
+        else:
+            _rf('③ 心跳舊但 claude 已死', 'reason_idle', ('reason_idle', '閒置' in D_stale[1], D_stale),
+                ('reason_idle', '閒置' in why, (what, why)))
         ck('③ 心跳舊但 claude 已死 → launch，理由是「沒有 claude」而非「閒置」',
            what == 'launch' and '閒置' not in why, '%s｜%s' % (what, why))
     finally:
@@ -93,12 +114,14 @@ def main():
     #     ∴ 這裡改成照決策表驗。舊斷言不是被「調成綠」，是**它守的規格被推翻了**。
     os.remove(st)
     what, why = L.decide(flag, alert, st, L.IDLE_SEC, now)
+    _rf('④ STATUS 讀不到', 'skip', ('skip', D_fresh[0] == 'skip', D_fresh), ('skip', what == 'skip', (what, why)))
     ck('④ ★STATUS 讀不到（全新環境）→ launch（自檢⑤：不得誤判成「在動」）',
        what == 'launch' and '閒置' in why, '%s｜%s' % (what, why))
 
     with open(st, 'w', encoding='utf-8') as f:
         f.write('更新時間: x\n現在在跑: x\n')          # 沒有心跳行
     what, why = L.decide(flag, alert, st, L.IDLE_SEC, now)
+    _rf('④b STATUS 沒有心跳行', 'skip', ('skip', D_fresh[0] == 'skip', D_fresh), ('skip', what == 'skip', (what, why)))
     ck('④ ★STATUS 沒有心跳行 → 同樣算閒置 → launch',
        what == 'launch' and '閒置' in why, '%s｜%s' % (what, why))
 
@@ -107,6 +130,7 @@ def main():
     what_eq, why_eq = L.decide(flag, alert, st, L.IDLE_SEC, now)
     write_status(st, now - timedelta(seconds=L.IDLE_SEC + 1))
     what_gt, why_gt = L.decide(flag, alert, st, L.IDLE_SEC, now)
+    _rf('⑤ 邊界:門檻 +1 秒', 'skip', ('skip', what_eq == 'skip', (what_eq, why_eq)), ('skip', what_gt == 'skip', (what_gt, why_gt)))
     ck('⑤ 邊界：== 門檻不觸發、門檻+1 秒才觸發（比的是真的時間差）',
        what_eq == 'skip' and what_gt == 'launch',
        '==門檻→%s ｜ +1秒→%s' % (what_eq, what_gt))
@@ -157,7 +181,10 @@ def main():
         if not ok:
             print('  紅 - %s' % n)
     print('=' * 92)
-    return 0 if r == 0 else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (r == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

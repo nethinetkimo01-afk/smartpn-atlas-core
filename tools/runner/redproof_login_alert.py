@@ -27,6 +27,16 @@ sys.path.insert(0, HERE)
 import auto_resume_guard as G          # noqa: E402  （紅向要直接呼叫 decide）
 
 R = []
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import redframe as RF                  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+
+
+def _rf(name, target, base_row, red_row):
+    """壞輸入式紅向:觀測值 = 被測函式對好輸入(base)與壞輸入(red)的實際輸出。"""
+    VERDICTS.append(RF.judge(name, target, RF.observations([base_row]), [red_row]))
+
+
 
 
 def ck(name, ok, detail=''):
@@ -70,6 +80,7 @@ def main():
     rc, out = guard('--check-login', out_ok, '--alert', alert)
     ck('綠向  正常輸出 → rc=0', rc == 0, 'rc=%d' % rc)
     ck('綠向  正常輸出 → **不**寫警報檔', not os.path.exists(alert))
+    G_ok = (rc, os.path.exists(alert))
 
     # ── ★對照組：關鍵字在第 10 行（工單本文）───────────────────────
     rc, out = guard('--check-login', out_late, '--alert', alert)
@@ -79,6 +90,9 @@ def main():
 
     # ── 紅向：第 1 行就過期 ─────────────────────────────────────────
     rc, out = guard('--check-login', out_bad, '--alert', alert)
+    # 紅向:被測斷言 = 「正常輸出 → rc=0 且不寫警報」;壞輸入 = 第 1 行過期
+    _rf('紅向 第 1 行 Login expired', 'no_alert', ('no_alert', G_ok == (0, False), G_ok),
+        ('no_alert', (rc, os.path.exists(alert)) == (0, False), (rc, os.path.exists(alert))))
     ck('紅向  ★第 1 行過期 → rc=4（呼叫端據此停止重試）', rc == 4, 'rc=%d' % rc)
     ck('紅向  ★寫出警報檔', os.path.isfile(alert), alert)
     body = open(alert, encoding='utf-8').read() if os.path.isfile(alert) else ''
@@ -100,6 +114,9 @@ def main():
                            os.path.join(tmp, 'no_quota.marker'), alert=alert)
     ck('還原  刪掉警報 → 不再因登入過期而擋（理由換成別的）',
        '登入過期' not in why2, why2)
+    # 紅向:被測斷言 = 「沒有警報 → 不因登入過期而擋」;壞輸入 = 警報檔在
+    _rf('紅向 警報在 → decide 擋', 'not_blocked', ('not_blocked', '登入過期' not in why2, (rc_d2, why2)),
+        ('not_blocked', '登入過期' not in why, (rc_d, why)))
 
     # ── 真警報檔沒有被本紅向造出來 ─────────────────────────────────
     ck('收尾  ★資料中心那顆真 `_ALERT.txt` 未被本紅向造出',
@@ -123,7 +140,10 @@ def main():
         if not ok:
             print('  紅 - %s' % n)
     print('=' * 92)
-    return 0 if r == 0 else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (r == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

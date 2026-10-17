@@ -22,6 +22,9 @@ import sys
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF            # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
 TARGET = os.path.join(ROOT, 'ie_model_edit.html')
 TEST = os.path.join(ROOT, 'flask_backend', 'tests', 'test_p3_band_header.py')
 R = []
@@ -95,6 +98,22 @@ def reds(out, prefix):
     return got
 
 
+def rows_of(out, fid):
+    """紅向框架行為層:取被測斷言(id 以 fid 開頭,但不吃另一個更長的被測前綴,例 B-5 不吃 B-5b)
+    的 [(fid, ok, (斷言 id, 該斷言印出的實得))]。"""
+    longer = [m[2] for m in MUT if m[2] != fid and m[2].startswith(fid)]
+    res = []
+    for ln in out.splitlines():
+        t = ln.strip()
+        if t.startswith('[綠]') or t.startswith('[紅]'):
+            body = t[3:].strip()
+            sid = body.split(' ', 1)[0]
+            if sid.startswith(fid) and not any(sid.startswith(o) for o in longer)                     and not sid.endswith(('-pre', '-diff', '-exit')):
+                res.append((fid, t.startswith('[綠]'),
+                            (sid, body.split('<-', 1)[1].strip() if '<-' in body else body)))
+    return res
+
+
 def main():
     print('=' * 96)
     print('P-3 紅向實證：實體抽掉三項修復，各驗它真的轉紅')
@@ -114,13 +133,17 @@ def main():
         print('\n-- %s --' % name)
         s = orig
         hit = 0
+        mech = None
         for old, new in pairs:
-            if old in s:
-                s = s.replace(old, new, 1); hit += 1
+            try:
+                s = RF.replace_once(s, old, new); hit += 1     # 機制層:錨點恰好一處、換了要變
+            except RF.RedInvalid as ex:
+                mech = mech or str(ex)
         ck('%s-pre 前提自證：%d/%d 處變異點在檔案裡真的找到並換掉'
            % (prefix, hit, len(pairs)), hit == len(pairs),
            '找不到就代表產品碼跟本紅向腳本已經脫節（比紅向失敗更嚴重）')
         if hit != len(pairs):
+            VERDICTS.append(RF.judge(name, prefix, RF.observations(rows_of(out0, prefix)), [], mech))
             continue
         write(s)
         try:
@@ -128,6 +151,7 @@ def main():
                sha(TARGET) != base_sha, '同 sha ＝ 根本沒改到')
             rc, out = run_test()
             got = reds(out, prefix)
+            VERDICTS.append(RF.judge(name, prefix, RF.observations(rows_of(out0, prefix)), rows_of(out, prefix)))
             ck('%s ★★抽掉修復 → `%s*` 斷言**真的轉紅**（%d 條）' % (prefix, prefix, len(got)),
                len(got) > 0, ('轉紅：' + '／'.join(got[:6])) if got
                              else '★一條都沒紅 ＝ 該斷言沒在測它該測的東西')
@@ -148,7 +172,10 @@ def main():
         if not ok:
             print('   [紅] %s' % n)
     print('=' * 96)
-    return 0 if b == 0 else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

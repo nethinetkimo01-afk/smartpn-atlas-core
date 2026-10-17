@@ -29,6 +29,23 @@ import time
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 TDIR = os.path.join(ROOT, 'flask_backend', 'tests')
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+import re                                 # noqa: E402
+OUTS = {}                                 # (tag, 測試名) → 該支測試的完整輸出
+# 紅向框架:每個注入綁定新守衛 test_i2_blindspot_guards 裡「專門照它」的那條斷言(原本是「任何一支紅就算有防護」)
+GUARD = 'i2_blindspot_guards'
+TARGET = {'D-1': None, 'D-2': 'G-WIRE', 'D-3': 'G-ONE2ONE', 'D-4a': 'G-CELL', 'D-4b': 'G-TYPE-1', 'D-4c': 'G-OCC'}
+
+
+def guard_rows(out, prefix):
+    """守衛輸出中 id 以 prefix 開頭、且不是「前提」那幾條的斷言行 → [(prefix, ok, 整行)]。"""
+    res = []
+    for ln in (out or '').splitlines():
+        m = re.match(r'\s*\[(綠|紅)\]\s*(\S+)\s+(.*)$', ln)
+        if m and m.group(2).startswith(prefix) and '前提' not in m.group(3)[:6]:
+            res.append((prefix, m.group(1) == '綠', ln.strip()))
+    return res
 
 # ── 跑哪些測試（★明列，不做無聲截斷）─────────────────────────────────────────
 SUITE = [
@@ -106,17 +123,19 @@ def sha256(p):
 
 
 def run_one(path):
-    """跑一支測試，回 (exit_code, 秒數)。"""
+    """跑一支測試，回 (exit_code, 秒數, 輸出)。"""
     t0 = time.time()
+    out = ''
     env = dict(os.environ, PYTHONIOENCODING='utf-8')
     try:
         p = subprocess.run([sys.executable, path], cwd=ROOT, env=env,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            encoding='utf-8', errors='replace', timeout=1200)
         code = p.returncode
+        out = p.stdout or ''
     except subprocess.TimeoutExpired:
         code = 124                                  # 逾時也算紅（而且要看得出是逾時）
-    return code, round(time.time() - t0, 1)
+    return code, round(time.time() - t0, 1), out
 
 
 def run_suite(tag, suite=None):
@@ -126,7 +145,8 @@ def run_suite(tag, suite=None):
             out[name] = None
             print('    %-24s (檔案不存在，略過並記名)' % name)
             continue
-        code, secs = run_one(path)
+        code, secs, text = run_one(path)
+        OUTS[(tag, name)] = text
         out[name] = code
         print('    %-24s exit=%-4s %5.1fs   %s'
               % (name, code, secs, '綠' if code == 0 else '紅'))
@@ -139,11 +159,17 @@ def apply_injection(fname, find, repl):
         orig = f.read()
     text = orig.decode('utf-8')
     n = text.count(find)
-    if n != 1:
+    try:
+        broken = RF.replace_once(text, find, repl)   # 機制層:錨點恰好一處、換了要變
+    except RF.RedInvalid as ex:
+        MECH[fname + find[:40]] = str(ex)
         return None, orig, n            # 找不到或多處 → 不注入（避免半改狀態）
     with open(p, 'wb') as f:
-        f.write(text.replace(find, repl).encode('utf-8'))
+        f.write(broken.encode('utf-8'))
     return p, orig, 1
+
+
+MECH = {}
 
 
 def check_points():
@@ -185,6 +211,7 @@ def main():
     base = run_suite('BASE', suite)
 
     results = []
+    VERDICTS = []
     for code, desc, fname, find, repl in INJECTIONS:
         if only and code not in only:
             continue
@@ -197,6 +224,8 @@ def main():
             print('   [X] 找不到唯一的注入點（命中 %d 次）→ **本類未執行**，據實記錄' % n)
             results.append({'code': code, 'desc': desc, 'status': 'NOT_RUN',
                             'reason': '注入點命中 %d 次（需唯一）' % n})
+            VERDICTS.append(RF.judge(code + ' ' + desc[:20], TARGET.get(code) or '(無綁定)', {}, [],
+                                     MECH.get(fname + find[:40], '注入點命中 %d 次' % n)))
             continue
         sha_before = sha256(p)
         try:
@@ -208,6 +237,16 @@ def main():
         print('   還原：sha256 與注入前原檔逐位元相同 = %s（注入前 %s）'
               % (ok_restore, sha_before[:12]))
 
+        tgt = TARGET.get(code)
+        if tgt is None:
+            VERDICTS.append(RF.Verdict(code + ' ' + desc[:20], '(無綁定)', RF.INVALID,
+                                       '新守衛沒有專門照這一類的斷言,原本只能用「任何一支紅」判 —— 綁不到被測斷言'))
+        elif GUARD not in after:
+            VERDICTS.append(RF.judge(code + ' ' + desc[:20], tgt, {}, [], '本輪清單沒有跑 %s' % GUARD))
+        else:
+            VERDICTS.append(RF.judge(code + ' ' + desc[:20], tgt,
+                                     RF.observations(guard_rows(OUTS.get(('BASE', GUARD)), tgt)),
+                                     guard_rows(OUTS.get((code, GUARD)), tgt)))
         caught = [k for k in after
                   if base.get(k) == 0 and after.get(k) not in (0, None)]
         missed = [k for k in after
@@ -235,7 +274,10 @@ def main():
     with open(os.path.join(ROOT, '_i2_blindspot_result.json'), 'w', encoding='utf-8') as f:
         json.dump({'base': base, 'results': results}, f, ensure_ascii=False, indent=2)
     print('（機器可讀結果：_i2_blindspot_result.json）')
-    return 0
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if all(v.counted for v in VERDICTS) else 1
 
 
 if __name__ == '__main__':

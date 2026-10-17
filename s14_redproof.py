@@ -21,6 +21,12 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 HTML = os.path.join(ROOT, 'ie_model_edit.html')
 DBPY = os.path.join(ROOT, 'flask_backend', 'database.py')
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+import json                               # noqa: E402
+ORD = r'D:\smartpn-datacenter\DC\3_過程\劇本證據'
+VERDICTS = []
+_BASE = {}
 
 # ★弄壞法:把「分區級 std_source 也算衍生」那一段拿掉 ⇒ 回到只看該列的 normal_time_calc
 BREAK_A = (
@@ -93,7 +99,12 @@ BREAK_F = (
 
 
 def run_act(tag, act):
-    env = dict(os.environ, SIM7_DATE='20260818_RED_%s' % tag)
+    # ★紅向框架:埠預設 5153(不撞別人的 5141)、證據日期帶 rfE_ 前綴並先刪舊檔 ⇒ 沒跑出來就是取不到
+    date = 'rfE_RED_%s' % tag
+    jf = os.path.join(ORD, 'S14_act%s_%s.json' % (act, date))
+    if os.path.exists(jf):
+        os.remove(jf)
+    env = dict(os.environ, SIM7_DATE=date, SIM7_PORT=os.environ.get('SIM7_PORT', '5153'))
     r = subprocess.run([sys.executable, 's14_run.py', '--act', act, '--headless'],
                        cwd=ROOT, capture_output=True, encoding='utf-8',
                        errors='replace', env=env, timeout=1800)
@@ -101,40 +112,63 @@ def run_act(tag, act):
     v = {}
     for m in re.finditer(r'\[(過|不過|未取得證據)\]\s+(\d-\d)\s', out):
         v[m.group(2)] = m.group(1)
-    return v, out
+    rows = []                              # 觀測值:證據檔裡該步驟的畫面/庫實得(產品行為)
+    if os.path.exists(jf):
+        for row in json.load(io.open(jf, encoding='utf-8')):
+            if row.get('act') != '一':
+                rows.append((row['step'], row['verdict'] == '過', str(row['actual'])))
+    return v, out, rows
+
+
+def base_rows(act):
+    """紅向框架:同一幕沒破壞的正向一輪(每幕只跑一次)。"""
+    if act not in _BASE:
+        _v, _o, rows = run_act('BASE_act%s' % act, act)
+        _BASE[act] = rows
+        print('── 正向 act %s:%s' % (act, {k: x for k, x in sorted(_v.items())}))
+    return _BASE[act]
 
 
 def one(name, mark, want_red_step, target=None, act='2'):
     target = target or HTML
     src = io.open(target, encoding='utf-8').read()
     marks = mark if isinstance(mark, list) else [mark]
-    for old, _new in marks:
-        if old not in src:
-            print('★★%s:★找不到要弄壞的那一段 —— ★紅向不成立(★工具先驗不過)' % name)
-            print('     缺的是:%r' % old[:80])
-            return False
+    base = RF.observations(base_rows(act))
+    broken = src
+    try:
+        for old, new in marks:
+            broken = RF.replace_once(broken, old, new)   # 機制層:錨點恰好一處、換了要變
+    except RF.RedInvalid as ex:
+        print('★★%s:★找不到要弄壞的那一段 —— ★紅向不成立(★工具先驗不過)' % name)
+        print('     %s' % ex)
+        VERDICTS.append(RF.judge(name, want_red_step, base, [], str(ex)))
+        return False
     before = sha(target)
     shutil.copy2(target, target + '.redbak')
-    broken = src
-    for old, new in marks:
-        broken = broken.replace(old, new, 1)
     io.open(target, 'w', encoding='utf-8', newline='').write(broken)
     try:
-        v, out = run_act(name, act)
+        v, out, rows = run_act(name, act)
     finally:
         shutil.copy2(target + '.redbak', target)
         os.remove(target + '.redbak')
     after = sha(target)
     got = v.get(want_red_step, '(沒跑到)')
-    red = (got == '不過')
+    vd = RF.judge(name, want_red_step, base, rows)
+    VERDICTS.append(vd)
     print('── %s ──' % name)
     print('   ★弄壞之後 %s = %s(★應為【不過】)' % (want_red_step, got))
     print('   ★同一輪其餘步驟:%s'
           % {k: x for k, x in sorted(v.items()) if k != want_red_step})
     print('   ★還原後 sha256 逐位元相同 = %s' % (before == after))
-    if not red:
+    if not vd.counted:
         print(out[-1200:])
-    return red and (before == after)
+    return vd.counted and (before == after)
+
+
+def _rf_tail():
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
 
 
 def main():
@@ -148,12 +182,14 @@ def main():
         print('★C-622「該分區所有工序 / 不得跨分區」紅向成立 = %s' % e)
         print('★C-623「群的合計人數要進分區小計」紅向成立   = %s' % f)
         print('★★兩條都成立 = %s' % (e and f))
+        _rf_tail()
         return 0 if (e and f) else 1
     if only == 'D':
         d = one('S7_FLAG', BREAK_D, '5-2', act='5')
         print()
         print('=' * 78)
         print('★S7「拿掉旗標 → 改過的被蓋回 → 必紅」紅向成立 = %s' % d)
+        _rf_tail()
         return 0 if d else 1
     a = one('C615', BREAK_A, '2-2')
     b = one('C616', BREAK_B, '2-6')
@@ -164,6 +200,7 @@ def main():
     print('★C-616 紅向成立      = %s' % b)
     print('★S0 兩版同源 紅向成立 = %s(★工單 S0 逐字要求的那一條)' % c)
     print('★★三條都成立 = %s' % (a and b and c))
+    _rf_tail()
     return 0 if (a and b and c) else 1
 
 

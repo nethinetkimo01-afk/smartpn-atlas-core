@@ -53,6 +53,27 @@ MUTANTS = [
 ]
 
 
+
+# ── 紅向框架(工單 20261017 第十六項第 1 件)──────────────────────────────────
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402
+LAST = [{}]
+VERDICTS = []
+
+
+def parse_rows(path):
+    """{項: (判定, 報表整列)} —— 報表整列含模擬量到的畫面/DB 實得(觀測值)。"""
+    got = {}
+    for ln in io.open(path, encoding='utf-8').read().splitlines():
+        if ln.startswith('| ') and ln.count('|') >= 6 and '**' in ln:
+            c = [x.strip() for x in ln.strip('|').split('|')]
+            got[c[0]] = (c[1].strip('*'), ' | '.join(c[2:]))
+    return got
+
+
+def rf_rows(rows, want):
+    return [(k, rows[k][0] == '過', rows[k][1]) for k in sorted(want) if k in rows]
+
 def parse(path):
     """讀回報表的判定：{項: 判定}。"""
     got = {}
@@ -75,7 +96,9 @@ def run_sim(tag):
     subprocess.run([sys.executable, SIM, '--headless'], cwd=ROOT, env=env,
                    capture_output=True, encoding='utf-8', errors='replace', timeout=900)
     if not os.path.exists(OUT):
+        LAST[0] = {}
         return {}          # 連報表都沒寫出來 ＝ 全部沒跑到（一律當翻紅）
+    LAST[0] = parse_rows(OUT)
     return parse(OUT)
 
 
@@ -84,12 +107,13 @@ def main():
     print('紅向實證 · A4 增刪道 · %s' % time.strftime('%Y-%m-%d %H:%M:%S'))
     print('=' * 96)
     base = run_sim('BASE')
+    BASE_ROWS = LAST[0]
     green = {k for k, v in base.items() if v == '過'}
     print('基準：過 %d 項 → %s' % (len(green), sorted(green)))
     bad = [k for k, v in base.items() if v != '過']
     if bad:
         print('★基準就不是全綠（%r）—— 紅向沒有意義，先修正向。' % bad)
-        return 2
+        print('  (紅向框架:照跑,由觀測值逐條判;正向就紅的被測斷言判無效)')
 
     fails = 0
     for tag, path, old, new, want in MUTANTS:
@@ -98,10 +122,18 @@ def main():
             print('  [壞] %-16s 突變錨點不唯一（命中 %d 次）—— 錨點必須唯一'
                   % (tag, src.count(old)))
             fails += 1
+            try:
+                RF.replace_once(src, old, new)
+                _mech = '錨點檢查不一致'
+            except RF.RedInvalid as ex:
+                _mech = str(ex)
+            VERDICTS.append(RF.judge(tag, sorted(want), RF.observations(rf_rows(BASE_ROWS, want)), [], _mech))
             continue
-        io.open(path, 'w', encoding='utf-8').write(src.replace(old, new))
+        io.open(path, 'w', encoding='utf-8').write(RF.replace_once(src, old, new))   # 機制層
         try:
             got = run_sim(tag)
+            VERDICTS.append(RF.judge(tag, sorted(want), RF.observations(rf_rows(BASE_ROWS, want)),
+                                     rf_rows(LAST[0], want)))
             flipped = {k for k in green if got.get(k) != '過'}
             # ★判準兩條，缺一不可：
             #   ① 被點名的那條**必須**翻紅（否則它根本沒在測這件事）
@@ -117,7 +149,10 @@ def main():
         finally:
             io.open(path, 'w', encoding='utf-8').write(src)   # ★無論如何還原
     print('\n突變 %d 個，未達標 %d 個' % (len(MUTANTS), fails))
-    return 1 if fails else 0
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 1 if (fails or bad or not all(v.counted for v in VERDICTS)) else 0
 
 
 if __name__ == '__main__':

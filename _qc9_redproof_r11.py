@@ -21,6 +21,21 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 DB_PY = os.path.join(ROOT, 'flask_backend', 'database.py')
 GUARD = os.path.join(ROOT, 'flask_backend', 'tests', 'test_r11_lock_flow.py')
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+
+
+def guard_rows(out, wants):
+    """紅向框架行為層:守衛輸出中含被測條目 id 的整行 → [(id, ok, 整行)](綠紅以該行標記為準)。"""
+    wants = [wants] if isinstance(wants, str) else list(wants)
+    res = []
+    for w in wants:
+        for ln in (out or '').splitlines():
+            t = ln.strip()
+            if w in t and (t.startswith('[綠]') or t.startswith('[紅]')):
+                res.append((w, t.startswith('[綠]'), t))
+    return res
 
 GATE_UPSERT = """        _lk = _model_locked_error(model_id, conn)
         if _lk:
@@ -75,11 +90,14 @@ def main():
         cnt = src0.count(old)
         if cnt != 1:
             ck('%s 錨點唯一（找到 %d 處）' % (name, cnt), False, '無法精準施加')
+            VERDICTS.append(RF.judge(name, want, RF.observations(guard_rows(out0, want)), [],
+                                     '破壞沒下成功:錨點出現 %d 次(要恰好 1 次)' % src0.count(old)))
             continue
         ck('%s 錨點唯一' % name, True, '1 處')
-        io.open(DB_PY, 'w', encoding='utf-8', newline='').write(src0.replace(old, new))
+        io.open(DB_PY, 'w', encoding='utf-8', newline='').write(RF.replace_once(src0, old, new))  # 機制層
         try:
             rc, out = run_guard()
+            VERDICTS.append(RF.judge(name, want, RF.observations(guard_rows(out0, want)), guard_rows(out, want)))
             reds = [ln.strip() for ln in out.splitlines() if '[紅]' in ln]
             ck('%s ★R11 轉紅' % name, rc != 0, 'rc=%d／紅 %d 條' % (rc, len(reds)))
             hit = [w for w in want if any(w in ln for ln in reds)]
@@ -101,7 +119,10 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 96)
-    return 0 if b == 0 else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

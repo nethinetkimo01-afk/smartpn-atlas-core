@@ -150,4 +150,20 @@ class TestArtReRedproof(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main(verbosity=2)
+    # ── 紅向框架(工單 20261017 第十六項第 1 件)──────────────────────────────
+    #   本檔的「紅向」= test_02/test_06 的「舊口徑確實 0 命中」:比的是本檔自己抄的 OLD_RE,
+    #   產品 data_leak_gate.ART_RE 從頭到尾沒有被換回舊口徑跑過 test_01 ⇒ 屬「恆等式紅向」
+    #   (只改測試自己的比較輸入、被測程式根本沒跑),依規則照實判【無效】,不替它修成有效。
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import redframe as RF
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    res = unittest.main(verbosity=2, exit=False).result
+    ok = res.wasSuccessful()
+    V = [RF.Verdict('舊口徑(修正前)在底線前綴案例必為 0 命中', 'test_02_old_re_really_was_blind', RF.INVALID,
+                    '恆等式紅向:只拿本檔自抄的 OLD_RE 比對,產品 ART_RE 沒有被換回舊口徑跑過 test_01,被測程式沒跑'),
+         RF.Verdict('真值案例在舊口徑下 0 命中', 'test_06_real_cases_from_secrets', RF.INVALID,
+                    '恆等式紅向:同上(OLD_RE 為本檔自抄);另真值檔不在時本條 skip')]
+    for v in V:
+        print(v.line())
+    print('紅向框架:' + RF.summary(V))
+    sys.exit(0 if (ok and all(v.counted for v in V)) else 1)

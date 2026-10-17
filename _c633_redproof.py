@@ -17,9 +17,25 @@ import sys
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
-DBPY = r'D:\smartpn-mp-model-wt\flask_backend\database.py'
+# ★紅向框架改造:原本寫死 D:\smartpn-mp-model-wt(主控工作樹)⇒ 改成本檔所在工作樹,只動自己的檔
+import os                                 # noqa: E402
+import re                                 # noqa: E402
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+DBPY = os.path.join(ROOT, 'flask_backend', 'database.py')
 BAK = DBPY + '.c633_redproof_bak'
-VERIFY = r'D:\smartpn-mp-model-wt\_c633_verify.py'
+VERIFY = os.path.join(ROOT, '_c633_verify.py')
+
+
+def rows_of(out):
+    """觀測值:_c633_verify 每條判準印的那一行(★過/★不過 + tag + 實得訊息);被測 = ①②③ 三條。"""
+    res = []
+    for ln in (out or '').splitlines():
+        m = re.match(r'(★過|★不過) (\S+)\s+(.*)$', ln)
+        if m:
+            res.append((m.group(2), m.group(1) == '★過', m.group(3)))
+    return res
 
 # ★被弄壞的那一句 ＝ 匯入迴圈裡「新序號怎麼算」與「插入前做了什麼」。
 ANCHOR = """        for i, r in enumerate(src_rows):
@@ -56,18 +72,29 @@ def run():
 
 
 orig = io.open(DBPY, encoding='utf-8').read()
-assert orig.count(ANCHOR) == 1, '★錨點不唯一(%d)' % orig.count(ANCHOR)
 shutil.copyfile(DBPY, BAK)
 sha0 = sha(DBPY)
 print('★原檔 sha256 = %s' % sha0)
 
 rc0, out0 = run()
+BASE = RF.observations(rows_of(out0))
+VERDICTS = []
 print('★★先驗:★沒弄壞的時候 RC = %d(★必須是 0,否則紅向本身沒有基準)' % rc0)
 RC = 0 if rc0 == 0 else 1
 
 for tag, body in MUTANTS:
-    io.open(DBPY, 'w', encoding='utf-8', newline='').write(orig.replace(ANCHOR, body, 1))
+    try:
+        broken = RF.replace_once(orig, ANCHOR, body)    # 機制層:錨點恰好一處、換了要變
+    except RF.RedInvalid as ex:
+        print('★不過 紅向 %s:機制層無效 %s' % (tag, ex))
+        VERDICTS.append(RF.judge(tag, ['②', '③'], BASE, [], str(ex)))
+        RC = 1
+        continue
+    io.open(DBPY, 'w', encoding='utf-8', newline='').write(broken)
     rc, out = run()
+    # 被測判準照本檔說明逐字:①覆蓋→前 2 筆變了(②);②插在前面→順序不對(③);③重編→前 2 筆序號變了(②)
+    _tg = {'①': ['②'], '②': ['③'], '③': ['②']}[tag[0]]
+    VERDICTS.append(RF.judge(tag, _tg, BASE, rows_of(out)))
     bad = [l for l in out.splitlines() if l.startswith('★不過')]
     ok = (rc != 0)
     if not ok:
@@ -87,6 +114,11 @@ rc2, _ = run()
 print('%s ★還原之後再跑一次:RC = %d(★必須回到 0)'
       % ('★過' if rc2 == 0 else '★不過', rc2))
 if rc2 != 0:
+    RC = 1
+for v in VERDICTS:
+    print(v.line())
+print('紅向框架:' + RF.summary(VERDICTS))
+if not all(v.counted for v in VERDICTS):
     RC = 1
 print('\n★RC=%d' % RC)
 sys.exit(RC)

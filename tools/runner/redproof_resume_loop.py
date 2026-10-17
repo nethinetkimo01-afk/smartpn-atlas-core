@@ -26,6 +26,16 @@ sys.path.insert(0, HERE)
 import resume_loop as L                # noqa: E402
 
 R = []
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import redframe as RF                  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+
+
+def _rf(name, target, base_row, red_row):
+    """壞輸入式紅向:觀測值 = 被測函式對好輸入(base)與壞輸入(red)的實際輸出。"""
+    VERDICTS.append(RF.judge(name, target, RF.observations([base_row]), [red_row]))
+
+
 
 
 def ck(name, ok, detail=''):
@@ -49,6 +59,7 @@ def main():
 
     # ① claude 活著 → 不開
     what, why = L.decide(flag, alert)
+    D1 = (what, why)
     ck('① claude 活著 → 不開（skip），理由指名 claude 還活著',
        what == 'skip' and 'claude 還活著' in why, '%s｜%s' % (what, why))
 
@@ -56,6 +67,8 @@ def main():
     open(flag, 'w').close()
     what, why = L.decide(flag, alert)
     ck('② ALL_DONE.flag 在 → stop（收工）', what == 'stop', '%s｜%s' % (what, why))
+    # 紅向②:被測斷言 = 「① claude 活著 → skip」;壞輸入 = ALL_DONE.flag 在
+    _rf('② ALL_DONE.flag 在', 'skip', ('skip', D1[0] == 'skip', D1), ('skip', what == 'skip', (what, why)))
     os.remove(flag)
 
     # ③ _ALERT.txt（登入過期）
@@ -83,6 +96,10 @@ def main():
         alive2, how2 = L.claude_alive()
         ck('④ 前提：已成功造出「沒有 claude」的狀態', not alive2, how2)
         what, why = L.decide(flag, alert)
+        if L.PROC is real:
+            VERDICTS.append(RF.judge('④ 沒有 claude', 'skip', {}, [], 'L.PROC 沒換成功'))
+        else:
+            _rf('④ 沒 flag/沒 alert/沒 claude', 'skip', ('skip', D1[0] == 'skip', D1), ('skip', what == 'skip', (what, why)))
         ck('④ ★沒 flag／沒 alert／沒 claude → launch（該開）',
            what == 'launch', '%s｜%s' % (what, why))
     finally:
@@ -126,7 +143,10 @@ def main():
         if not ok:
             print('  紅 - %s' % n)
     print('=' * 92)
-    return 0 if r == 0 else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (r == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

@@ -15,6 +15,9 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='repla
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DB_PY = os.path.join(ROOT, 'flask_backend', 'database.py')
 QC5 = os.path.join(ROOT, '_qc5_model_setup_timing.py')
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
 
 ORIG = open(DB_PY, encoding='utf-8').read()
 SHA0 = hashlib.sha256(ORIG.encode('utf-8')).hexdigest()
@@ -55,17 +58,23 @@ def ck(name, ok, detail=''):
 
 try:
     st, imp, _ = run_qc5()
+    # 觀測值 = 真畫面跑完 model_ie_process 實際導入的道數(產品行為);被測斷言 = T-3b
+    BASE = RF.observations([('T-3b', st == '綠', imp)]) if st != '?' else {}
     ck('R-0 基線：修復版 T-3b 是綠且導入 >0 道', st == '綠' and imp not in ('0', '?'),
        'T-3b=%s　導入=%s 道' % (st, imp))
 
     for label, old, new in MUTANTS:
         src = open(DB_PY, encoding='utf-8').read()
-        if old not in src:
+        try:
+            broken = RF.replace_once(src, old, new)      # 機制層:錨點恰好一處、換了要變
+        except RF.RedInvalid as ex:
             ck('%s：找得到要抽掉的那段碼' % label, False, '對不到字串 → 突變沒生效，這條不算數')
+            VERDICTS.append(RF.judge(label, 'T-3b', BASE, [], str(ex)))
             continue
-        open(DB_PY, 'w', encoding='utf-8', newline='').write(src.replace(old, new, 1))
+        open(DB_PY, 'w', encoding='utf-8', newline='').write(broken)
         try:
             st2, imp2, _ = run_qc5()
+            VERDICTS.append(RF.judge(label, 'T-3b', BASE, [('T-3b', st2 == '綠', imp2)] if st2 != '?' else []))
             ck('★%s → T-3b **必須翻紅**（紅在該紅的斷言上）' % label,
                st2 == '紅' and imp2 == '0', 'T-3b=%s　導入=%s 道' % (st2, imp2))
         finally:
@@ -84,4 +93,7 @@ ck('Z-2 還原後重跑：T-3b 回綠且導入 >0 道（證明還原是完整的
 g = sum(1 for _, o in R if o)
 print()
 print('紅向結果：%d 綠 / %d 紅（共 %d 條）' % (g, len(R) - g, len(R)))
-sys.exit(0 if g == len(R) else 1)
+for v in VERDICTS:
+    print(v.line())
+print('紅向框架:' + RF.summary(VERDICTS))
+sys.exit(0 if (g == len(R) and all(v.counted for v in VERDICTS)) else 1)

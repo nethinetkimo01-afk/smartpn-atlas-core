@@ -32,6 +32,32 @@ except Exception:
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CMP = os.path.join(ROOT, 'tools', 'compare_129_packs.py')
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+
+
+def rows_of(out, prefix):
+    """紅向框架行為層(壞輸入式):比對器對被測項(id 以 prefix 開頭)印出的整行 = 觀測值。"""
+    res = []
+    for ln in (out or '').splitlines():
+        m = re.match(r'\s*\[(OK|RED)\] (\S+)', ln)
+        if m and m.group(2).startswith(prefix):
+            res.append((prefix, m.group(1) == 'OK', ln.strip()))
+    return res
+
+
+def judge(name, prefix, base_out, red_out, mech=None):
+    VERDICTS.append(RF.judge(name, prefix, RF.observations(rows_of(base_out, prefix)),
+                             rows_of(red_out, prefix) if mech is None else [], mech))
+
+
+def bswap(raw, old, new):
+    """位元組版 replace_once(機制層):錨點恰好一處、換了要變;否則丟 RedInvalid。"""
+    n = raw.count(old)
+    if n != 1:
+        raise RF.RedInvalid('破壞沒下成功:錨點出現 %d 次(要恰好 1 次)「%r」' % (n, old[:60]))
+    return raw.replace(old, new)
 
 
 def check(name, ok, detail=''):
@@ -101,16 +127,22 @@ def main():
         shutil.copytree(os.path.join(ROOT, 'deploy_129'), new,
                         ignore=shutil.ignore_patterns('__pycache__', '*.log', 'MANIFEST.json'))
         rc, reds, out = run_cmp(old, new)
+        BASE_OUT = out
         check('基準：未破壞時比對器全綠（否則後面的紅分不出是誰造成的）', rc == 0 and not reds,
               'rc=%s reds=%s' % (rc, reds))
 
         # ── D1 主鏈少一步 → F2 必紅 ──────────────────────────────────────
         pm = os.path.join(new, '_pack_main.py')
         src = open(pm, encoding='utf-8').read()
-        broke = src.replace('    def register_nightly_schtask(self):',
-                            '    def _removed_register_nightly_schtask(self):', 1)
+        try:
+            broke = RF.replace_once(src, '    def register_nightly_schtask(self):',
+                                    '    def _removed_register_nightly_schtask(self):')
+            mech = None
+        except RF.RedInvalid as ex:
+            broke, mech = src, str(ex)
         open(pm, 'w', encoding='utf-8').write(broke)
         rc, reds, out = run_cmp(old, new)
+        judge('D1 主鏈拿掉 register_nightly_schtask', 'F2', BASE_OUT, out, mech)
         check('★紅向 D1：把 `register_nightly_schtask` 從主鏈拿掉 → **F2 必紅**',
               rc != 0 and any(x.startswith('F2') for x in reds), 'reds=%s' % reds)
         open(pm, 'w', encoding='utf-8').write(src)
@@ -118,8 +150,13 @@ def main():
         # ── D2 少一個退出碼 → F3-1 必紅 ─────────────────────────────────
         bat = os.path.join(new, 'deploy_129.bat')
         braw = open(bat, 'rb').read()
-        open(bat, 'wb').write(braw.replace(b'exit /b 4', b'exit /b 3'))
+        try:
+            open(bat, 'wb').write(bswap(braw, b'exit /b 4', b'exit /b 3'))
+            mech = None
+        except RF.RedInvalid as ex:
+            mech = str(ex)
         rc, reds, out = run_cmp(old, new)
+        judge('D2 拿掉退出碼 4', 'F3-4', BASE_OUT, out, mech)
         # ★這一條的第一版期望寫成「F3-1 必紅」——**跑出來是綠的**，而那不是紅向失敗，
         #   是它**抓到了比對器真正的缺口**：F3-1 只驗「舊包有的新包都有」，
         #   而退出碼 4 是**新包自己新增的**，拿掉它舊包不會少任何東西 → 一聲不吭。
@@ -134,13 +171,17 @@ def main():
         vbytes = open(os.path.join(wdir, victim), 'rb').read()
         os.remove(os.path.join(wdir, victim))
         rc, reds, out = run_cmp(old, new)
+        judge('D3 刪掉一個 wheel', 'F4', BASE_OUT, out,
+              None if not os.path.exists(os.path.join(wdir, victim)) else 'wheel 沒刪掉')
         check('★紅向 D3：刪掉一個離線 wheel → **F4 必紅**（現場離線裝得起來靠的就是這些位元）',
               rc != 0 and any(x.startswith('F4') for x in reds), 'reds=%s' % reds)
         open(os.path.join(wdir, victim), 'wb').write(vbytes)
 
         # ── D4 .bat 變成裸 LF → F3-3 必紅 ───────────────────────────────
-        open(bat, 'wb').write(braw.replace(b'\r\n', b'\n'))
+        lf = braw.replace(b'\r\n', b'\n')
+        open(bat, 'wb').write(lf)
         rc, reds, out = run_cmp(old, new)
+        judge('D4 .bat 換成裸 LF', 'F3-3', BASE_OUT, out, None if lf != braw else '換完位元組沒變(本來就沒有 CRLF)')
         check('★紅向 D4：把 .bat 換成裸 LF（cmd 會把 goto 吃壞）→ **F3-3 必紅**',
               rc != 0 and any(x.startswith('F3-3') for x in reds), 'reds=%s' % reds)
         open(bat, 'wb').write(braw)
@@ -160,14 +201,20 @@ def main():
         open(od, 'wb').write(p.stdout)
         shutil.copyfile(old_drill_src, nd)
         rc, reds, out = run_cmp(old, new, od, nd)
+        F6_BASE = out
         check('★F6 基準：拋棄式副本上，F6 應為綠（22 條逐條涵蓋）', rc == 0 and not reds,
               'rc=%s reds=%s' % (rc, reds))
         nsrc = open(nd, encoding='utf-8').read()
         victim = '每日備份排程真的註冊上'
         check('★D5 前提：新閘門副本裡確實有那條被涵蓋的斷言（否則這條紅向測了個空）',
               victim in nsrc, '目標字樣=%s' % victim)
-        open(nd, 'w', encoding='utf-8').write(nsrc.replace(victim, '（本條已被移除，模擬涵蓋消失）'))
+        try:
+            open(nd, 'w', encoding='utf-8').write(RF.replace_once(nsrc, victim, '（本條已被移除，模擬涵蓋消失）'))
+            mech = None
+        except RF.RedInvalid as ex:
+            mech = str(ex)
         rc, reds, out = run_cmp(old, new, od, nd)
+        judge('D5 新閘門拿掉一條涵蓋斷言', 'F6', F6_BASE, out, mech)
         named = ('備份 schtask' in out) or ('未涵蓋' in out)
         check('★紅向 D5：把新閘門的一條涵蓋斷言拿掉 → **F6 必紅且指名未涵蓋條目**',
               rc != 0 and any(x.startswith('F6') for x in reds) and named,
@@ -191,7 +238,10 @@ def main():
         print('  [RED] ' + n)
     print('%d 綠 / %d 紅' % (len(R) - len(reds), len(reds)))
     print('=' * 74)
-    return 0 if not reds else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (not reds and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

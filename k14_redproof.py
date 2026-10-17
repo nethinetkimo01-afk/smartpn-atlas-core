@@ -20,6 +20,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 FB = os.path.join(ROOT, 'flask_backend')
 DBF = os.path.join(tempfile.gettempdir(), 'k14_red.db')
 TARGET = os.path.join(FB, 'database.py')
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
 
 # ★要被拿掉的那一段(★就是 C-609 的入口歸一)
 MARK = "    for _k in list(extra):\n        if not (_k.startswith('post_') and _k.endswith('_act')):"
@@ -61,20 +63,25 @@ def run(tag):
             os.remove(DBF + s)
         except OSError:
             pass
-    r = subprocess.run([sys.executable, '-c', PROBE], cwd=FB, capture_output=True,
+    r = subprocess.run([sys.executable, '-c', PROBE], cwd=FB, capture_output=True,  # 子行程輸出一律 utf-8(cp950 坑)
+                       env=dict(os.environ, PYTHONIOENCODING='utf-8'),
                        encoding='utf-8', errors='replace', timeout=900)
     out = (r.stdout or '') + (r.stderr or '')
     v = 'RED'
+    rb = None
     for line in out.splitlines():
         if line.startswith('VERDICT'):
             v = line.split()[1]
+        if line.startswith('READBACK'):
+            rb = line                      # 觀測值:資料層 get_model_ie_sheet 讀回的 post_marking_act
     print('── %s ──' % tag)
     for line in out.splitlines():
         if line.startswith(('SAVE', 'READBACK', 'VERDICT')):
             print('   ' + line)
     if v == 'RED' and 'READBACK' not in out:
         print(out[-1500:])
-    return v
+    rows = [('READBACK', v == 'GREEN', rb)] if rb is not None else []
+    return v, rows
 
 
 def sha(p):
@@ -84,23 +91,27 @@ def sha(p):
 def main():
     before = sha(TARGET)
     print('★database.py sha256(改前) = %s' % before)
-    g1 = run('① 有修法 → 應為 GREEN')
+    g1, rows1 = run('① 有修法 → 應為 GREEN')
 
     src = io.open(TARGET, encoding='utf-8').read()
-    if MARK not in src:
+    try:
+        # ★弄壞:把入口歸一的迴圈條件反過來 ⇒ ★一次也不會命中(機制層:錨點恰好一處、換了要變)
+        broken = RF.replace_once(src, MARK, RF.replace_once(MARK, "_k.endswith('_act')", "False"))
+    except RF.RedInvalid as ex:
         print('★★找不到要弄壞的那一段 —— ★紅向不成立(★工具先驗不過)')
+        v = RF.judge('C-609 入口歸一失效', 'READBACK', RF.observations(rows1), [], str(ex))
+        print(v.line())
+        print('紅向框架:' + RF.summary([v]))
         return 2
     shutil.copy2(TARGET, TARGET + '.k14bak')
-    # ★弄壞:把入口歸一的迴圈條件反過來 ⇒ ★一次也不會命中
-    broken = src.replace(MARK, MARK.replace("_k.endswith('_act')", "False"), 1)
     io.open(TARGET, 'w', encoding='utf-8', newline='').write(broken)
     try:
-        g2 = run('② ★弄壞(入口歸一失效) → ★應為 RED')
+        g2, rows2 = run('② ★弄壞(入口歸一失效) → ★應為 RED')
     finally:
         shutil.copy2(TARGET + '.k14bak', TARGET)
         os.remove(TARGET + '.k14bak')
     after = sha(TARGET)
-    g3 = run('③ 還原後 → 應為 GREEN')
+    g3, _ = run('③ 還原後 → 應為 GREEN')
     print()
     print('=' * 78)
     print('★① 有修法        = %s(應 GREEN)' % g1)
@@ -109,7 +120,10 @@ def main():
     print('★④ 還原後 sha256 逐位元相同 = %s' % (before == after))
     print('   改前 %s' % before)
     print('   還原 %s' % after)
-    ok = (g1 == 'GREEN' and g2 == 'RED' and g3 == 'GREEN' and before == after)
+    v = RF.judge('C-609 入口歸一失效', 'READBACK', RF.observations(rows1), rows2)
+    print(v.line())
+    print('紅向框架:' + RF.summary([v]))
+    ok = (g1 == 'GREEN' and v.counted and g3 == 'GREEN' and before == after)
     print('★★紅向成立 = %s' % ok)
     return 0 if ok else 1
 

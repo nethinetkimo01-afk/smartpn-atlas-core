@@ -22,6 +22,9 @@ FB = os.path.join(ROOT, 'flask_backend')
 MIG = os.path.join(FB, 'migrate.py')
 RST = os.path.join(FB, 'restore.py')
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
 
 
 def ck(n, ok, d=''):
@@ -44,16 +47,30 @@ class Mutate:
         self.raw = open(self.path, 'rb').read()
         self.sha0 = hashlib.sha256(self.raw).hexdigest()
         txt = self.raw.decode('utf-8')
-        if txt.count(self.old) < self.count:
-            raise AssertionError('突變標的找不到（程式已改？）：%r' % self.old[:60])
-        open(self.path, 'w', encoding='utf-8', newline='').write(
-            txt.replace(self.old, self.new, self.count))
+        # 機制層:錨點恰好一處、換了要變;否則丟 RF.RedInvalid(原本是「至少一處、換第一處」)
+        broken = RF.replace_once(txt, self.old, self.new)
+        open(self.path, 'w', encoding='utf-8', newline='').write(broken)
         return self
 
     def __exit__(self, *a):
         open(self.path, 'wb').write(self.raw)
         assert sha(self.path) == self.sha0, '還原失敗！%s' % self.path
         return False
+
+
+class _Noop:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _try_mutate(path, old, new):
+    """錨點恰好一處才回真的 Mutate,否則回空殼(該紅向已另由框架判無效,這裡只求不崩)。"""
+    if open(path, 'rb').read().decode('utf-8').count(old) == 1:
+        return Mutate(path, old, new)
+    return _Noop()
 
 
 def fresh_db(tag):
@@ -96,22 +113,74 @@ def main():
     d, p, env, rc = fresh_db('base')
     ck('B-0 前提：全新庫建得起來（建不起來的話下面全是空測）', os.path.exists(p),
        'rc=%d %s' % (rc.returncode, (rc.stderr or '')[:100]))
-    ck('B-1 未突變時：孤兒鎖定版**寫不進去**', not orphan_writable(p))
+    w0 = orphan_writable(p) if os.path.exists(p) else None
+    ck('B-1 未突變時：孤兒鎖定版**寫不進去**', w0 is False)
+    BASE_M1 = RF.observations([('orphan_blocked', w0 is False, w0)])
     shutil.rmtree(d, ignore_errors=True)
 
     # ── 突變 1：把 M033 的 rebuild 拿掉 ──────────────────────────────────────
     print('\n-- 突變 1：M033 的 rebuild 清單清空（＝這批的 FK 全部沒加）--')
     # 需求：needle 內不得含換行——本檔以 CRLF 存檔，'\n' 比對會落空（實得踩過）
-    with Mutate(MIG, "        'rebuild': [", "        'rebuild_DISABLED_BY_QC11': ["):
-        d, p, env, rc = fresh_db('m1')
-        w = orphan_writable(p) if os.path.exists(p) else None
-        shutil.rmtree(d, ignore_errors=True)
+    w, mech = None, None
+    try:
+        with Mutate(MIG, "        'rebuild': [", "        'rebuild_DISABLED_BY_QC11': ["):
+            d, p, env, rc = fresh_db('m1')
+            w = orphan_writable(p) if os.path.exists(p) else None
+            shutil.rmtree(d, ignore_errors=True)
+    except RF.RedInvalid as ex:
+        mech = str(ex)
+    VERDICTS.append(RF.judge('M1 M033 rebuild 清單清空', 'orphan_blocked', BASE_M1,
+                             [('orphan_blocked', w is False, w)] if w is not None else [], mech))
     ck('M1 抽掉 FK → 孤兒鎖定版又寫得進去（斷言 D1-4 會轉紅）', w is True,
        '實得 orphan_writable=%r' % w)
     ck('M1-r 還原後 migrate.py sha256 逐位元相同', True, sha(MIG)[:16])
 
     # ── 突變 2：讓重建搬漏一列 → 零損失守衛必須攔下且不刪舊表 ────────────────
     print('\n-- 突變 2：重建時故意少搬一列（零損失守衛必須攔下，且舊表不得被刪）--')
+
+    def _m2_run(tag, mutate):
+        """紅向框架:同一套種資料 + rebuild_table,mutate=False 為正向那一輪。回觀測列。"""
+        d_, p_, env_, _rc = fresh_db(tag)
+        if not os.path.exists(p_):
+            return [], None, None, None
+        c_ = sqlite3.connect(p_)
+        c_.execute("INSERT INTO ob_header (model_name,eolr,run,created_at,updated_at) "
+                   "VALUES ('QC11-A',60,1,datetime('now'),datetime('now'))")
+        c_.execute("INSERT INTO ob_header (model_name,eolr,run,created_at,updated_at) "
+                   "VALUES ('QC11-B',60,1,datetime('now'),datetime('now'))")
+        c_.execute("INSERT INTO ob_articles (header_id,art) VALUES "
+                   "((SELECT MIN(id) FROM ob_header),'QC11ART1')")
+        c_.execute("INSERT INTO ob_articles (header_id,art) VALUES "
+                   "((SELECT MAX(id) FROM ob_header),'QC11ART2')")
+        c_.commit()
+        nb = c_.execute('SELECT COUNT(*) FROM ob_articles').fetchone()[0]
+        c_.close()
+        code_ = ('import sys;sys.path.insert(0,r"%s");import sqlite3,migrate;'
+                 'c=sqlite3.connect(r"%s");'
+                 'migrate.rebuild_table(c,"ob_articles",'
+                 'add=["FOREIGN KEY(art) REFERENCES ob_header(id)"]);c.close()' % (FB, p_))
+        if mutate:
+            with Mutate(MIG, 'INSERT INTO "%s" SELECT * FROM "%s"\' % (tmp, table)',
+                        'INSERT INTO "%s" SELECT * FROM "%s" WHERE rowid>1\' % (tmp, table)'):
+                r_ = subprocess.run([sys.executable, '-c', code_], capture_output=True,
+                                    encoding='utf-8', errors='replace', env=env_)
+        else:
+            r_ = subprocess.run([sys.executable, '-c', code_], capture_output=True,
+                                encoding='utf-8', errors='replace', env=env_)
+        c_ = sqlite3.connect(p_)
+        na = c_.execute('SELECT COUNT(*) FROM ob_articles').fetchone()[0]
+        c_.close()
+        shutil.rmtree(d_, ignore_errors=True)
+        fired = '零損失斷言失敗' in (r_.stderr or '')
+        # 被測斷言 = 「重建不掉列、守衛不需出手」;觀測值 = 守衛有沒有出手 + 重建前後列數
+        return [('rebuild_no_loss', (not fired) and na == nb, (fired, nb, na))], r_.stderr, nb, na
+
+    base_m2, _e, _nb, _na = _m2_run('m2base', False)
+    try:
+        red_m2, _e2, _nb2, _na2 = _m2_run('m2red', True)
+        VERDICTS.append(RF.judge('M2 重建時少搬一列', 'rebuild_no_loss', RF.observations(base_m2), red_m2))
+    except RF.RedInvalid as ex:
+        VERDICTS.append(RF.judge('M2 重建時少搬一列', 'rebuild_no_loss', RF.observations(base_m2), [], str(ex)))
     d, p, env, rc = fresh_db('m2')
     ok2 = err2 = None
     if os.path.exists(p):
@@ -127,8 +196,8 @@ def main():
         c.commit()
         n_before = c.execute('SELECT COUNT(*) FROM ob_articles').fetchone()[0]
         c.close()
-        with Mutate(MIG, 'INSERT INTO "%s" SELECT * FROM "%s"\' % (tmp, table)',
-                    'INSERT INTO "%s" SELECT * FROM "%s" WHERE rowid>1\' % (tmp, table)'):
+        with _try_mutate(MIG, 'INSERT INTO "%s" SELECT * FROM "%s"\' % (tmp, table)',
+                         'INSERT INTO "%s" SELECT * FROM "%s" WHERE rowid>1\' % (tmp, table)'):
             code = ('import sys;sys.path.insert(0,r"%s");import sqlite3,migrate;'
                     'c=sqlite3.connect(r"%s");'
                     'migrate.rebuild_table(c,"ob_articles",'
@@ -159,10 +228,20 @@ def main():
         r0 = subprocess.run([sys.executable, '-c', code], capture_output=True,
                             encoding='utf-8', errors='replace', env=env)
         base_reject = 'False' in (r0.stdout or '')
-        with Mutate(MIG, '    if mid is not None and mid != last:',
-                    '    if False:'):
-            r3 = subprocess.run([sys.executable, '-c', code], capture_output=True,
-                                encoding='utf-8', errors='replace', env=env)
+        mech3, r3 = None, None
+        try:
+            with Mutate(MIG, '    if mid is not None and mid != last:',
+                        '    if False:'):
+                r3 = subprocess.run([sys.executable, '-c', code], capture_output=True,
+                                    encoding='utf-8', errors='replace', env=env)
+        except RF.RedInvalid as ex:
+            mech3 = str(ex)
+        VERDICTS.append(RF.judge('M3 拿掉回退順序保護', 'rollback_rejected',
+                                 RF.observations([('rollback_rejected', base_reject, (r0.stdout or '').strip())]),
+                                 [('rollback_rejected', 'False' in (r3.stdout or ''), (r3.stdout or '').strip())] if r3 else [],
+                                 mech3))
+        if r3 is None:
+            r3 = r0
         ck('M3-0 前提：未突變時跳號回退**被拒絕**', base_reject,
            (r0.stdout or '').strip()[:90])
         # ★斷言要驗的是**行為翻面**（拒絕 → 放行），不是回覆裡有沒有出現 'M001'：
@@ -198,11 +277,22 @@ def main():
                      ((r0.stdout or '').strip().splitlines() or [''])[-1][:70]))
     # 突變點選「來源驗證的判斷」而不是「integrity_check 本身」：
     # 前者才是那道**動目標之前**的閘；把它拿掉，壞備份就會真的被 copy 上去。
-    with Mutate(RST, '    ok, msg, _ = verify_db(src)\n    if not ok:',
-                '    ok, msg, _ = verify_db(src)\n    if False:') as _m4:
-        r4 = subprocess.run([sys.executable, RST, '--latest-pre-migrate'],
-                            capture_output=True, encoding='utf-8', errors='replace',
-                            env=envm)
+    mech4, r4 = None, None
+    try:
+        with Mutate(RST, '    ok, msg, _ = verify_db(src)\n    if not ok:',
+                    '    ok, msg, _ = verify_db(src)\n    if False:') as _m4:
+            r4 = subprocess.run([sys.executable, RST, '--latest-pre-migrate'],
+                                capture_output=True, encoding='utf-8', errors='replace',
+                                env=envm)
+    except RF.RedInvalid as ex:
+        mech4 = str(ex)
+    _last = lambda r: ((r.stdout or '').strip().splitlines() or [''])[-1]
+    VERDICTS.append(RF.judge('M4 restore 來源驗證改成永遠放行', 'restore_src_gate',
+                             RF.observations([('restore_src_gate', r0.returncode == 3, (r0.returncode, _last(r0)))]),
+                             [('restore_src_gate', r4.returncode == 3, (r4.returncode, _last(r4)))] if r4 else [],
+                             mech4))
+    if r4 is None:
+        r4 = r0
     alive1 = open(dbp, 'rb').read()[:16] == b'SQLite format 3\x00'
     ck('M4 拿掉來源閘 → 壞備份真的被蓋上去，改由**還原後驗證**接住（rc 由 3 變 4）',
        r4.returncode == 4 and '已自動把還原前的庫蓋回去' in (r4.stdout or ''),
@@ -221,7 +311,10 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 96)
-    return 0 if b == 0 else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

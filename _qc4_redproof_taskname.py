@@ -157,4 +157,18 @@ print()
 print('=' * 90)
 print('紅向結果：%d 綠 / %d 紅（共 %d 條）' % (g, len(R) - g, len(R)))
 print('=' * 90)
-sys.exit(0 if g == len(R) else 1)
+
+# ── 紅向框架(工單 20261017 第十六項第 1 件)──────────────────────────────────
+#   本檔的紅向 = 情況 A(使用者層未設)vs 情況 B(釘上演練值)。兩種情況跑的都是本檔自己寫的探針
+#   (`os.environ.get(VAR) or 預設名` 的複本),產品 nightly_update.py / 更新端點從頭到尾沒有執行
+#   ⇒ 依規則屬「恆等式紅向」(被測程式根本沒跑),照實判【無效】;A/B 的實得照樣印在上面供查。
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
+import redframe as RF                                                # noqa: E402
+_V = [RF.Verdict('情況 A:使用者層未設 ATLAS_NIGHTLY_TASK_NAME', 'B-3', RF.INVALID,
+                 '恆等式紅向:探針是本檔自寫的 os.environ.get 複本,nightly_update.py 從未執行(A=%r / B=%r)'
+                 % ((a or {}).get('resolved_task_name') if 'a' in dir() else None,
+                    (b or {}).get('resolved_task_name') if 'b' in dir() else None))]
+for _v in _V:
+    print(_v.line())
+print('紅向框架:' + RF.summary(_V))
+sys.exit(0 if (g == len(R) and all(_v.counted for _v in _V)) else 1)

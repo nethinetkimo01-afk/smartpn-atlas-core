@@ -36,6 +36,20 @@ I18N = os.path.join(ROOT, 'atlas_i18n.js')
 TEST = os.path.join(HERE, 'test_ib1_multilang.py')
 MOVED = I18N + '.redproof_moved'
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+BASE_OUT = ['']
+
+
+def rows_of(out, ids):
+    """紅向框架行為層:驗收檔被測斷言(id 恰好相符)的 [(id, ok, 該斷言印出的實得)]。"""
+    res = []
+    for line in (out or '').splitlines():
+        m = re.match(r'\s*\[(綠|紅)\]\s*(P-?\d\w*|V-\w+)\s*(.*)$', line)
+        if m and m.group(2) in ids:
+            res.append((m.group(2), m.group(1) == '綠', m.group(3).split('<-', 1)[-1].strip()))
+    return res
 
 
 def ck(n, ok, d=''):
@@ -66,9 +80,18 @@ def phase(title, mutate, restore, expect):
     print('\n' + '-' * 92)
     print(title)
     print('-' * 92)
-    mutate()
-    rc, reds, out = run_test()
-    restore()
+    base = RF.observations(rows_of(BASE_OUT[0], expect['reds']))
+    try:
+        mutate()                                  # 機制層:錨點恰好一處、換了要變(否則丟 RedInvalid)
+    except RF.RedInvalid as ex:
+        VERDICTS.append(RF.judge(title, expect['reds'], base, [], str(ex)))
+        ck('%s ★★指名的斷言**真的轉紅**' % expect['tag'], False, '機制層:%s' % ex)
+        return set()
+    try:
+        rc, reds, out = run_test()
+    finally:
+        restore()
+    VERDICTS.append(RF.judge(title, expect['reds'], base, rows_of(out, expect['reds'])))
     ck('%s 抽掉後 exit code 非 0（實得 %d）' % (expect['tag'], rc), rc != 0, 'exit=%d' % rc)
     miss = [k for k in expect['reds'] if k not in reds]
     ck('%s ★★指名的斷言**真的轉紅**：%s' % (expect['tag'], '／'.join(expect['reds'])),
@@ -88,13 +111,15 @@ def main():
     print('\n' + '-' * 92)
     print('B-0 前提自證：什麼都不動時 I-B1 驗收是綠的')
     print('-' * 92)
-    rc0, reds0, _ = run_test()
+    rc0, reds0, BASE_OUT[0] = run_test()
     ck('B-0 未動任何東西 → exit 0 且零紅', rc0 == 0 and not reds0,
        'exit=%d 紅=%s' % (rc0, sorted(reds0)))
 
     # ── ① 移除語言表 ─────────────────────────────────────────────────────
     def m1():
         os.replace(I18N, MOVED)
+        if os.path.exists(I18N) or not os.path.exists(MOVED):
+            raise RF.RedInvalid('atlas_i18n.js 沒真的移走')
         print('   [動手] atlas_i18n.js → 移走（app.py 的 fail-safe 空殼接手）')
 
     def r1():
@@ -110,8 +135,7 @@ def main():
 
     def m2():
         b = open(I18N, 'rb').read().decode('utf-8')
-        assert OLD2 in b, '紅向②：找不到要抽掉的那一行（%r）' % OLD2
-        open(I18N, 'wb').write(b.replace(OLD2, NEW2, 1).encode('utf-8'))
+        open(I18N, 'wb').write(RF.replace_once(b, OLD2, NEW2).encode('utf-8'))
         print('   [動手] t() 的語言分派拿掉 → 永遠回中文')
 
     def r2():
@@ -127,8 +151,7 @@ def main():
 
     def m2b():
         b = open(I18N, 'rb').read().decode('utf-8')
-        assert OLD2B in b, '紅向②b：找不到要抽掉的那一行'
-        open(I18N, 'wb').write(b.replace(OLD2B, NEW2B, 1).encode('utf-8'))
+        open(I18N, 'wb').write(RF.replace_once(b, OLD2B, NEW2B).encode('utf-8'))
         print('   [動手] dyn() 的語言分派拿掉 → 分區名／工序名／機種名一律退回中文')
 
     phase('紅向②b 資料來的名稱切 vi 仍顯示中文 —— `dyn()` 永遠降級', m2b, r2,
@@ -141,8 +164,7 @@ def main():
 
     def m3():
         b = open(I18N, 'rb').read().decode('utf-8')
-        assert OLD3 in b, '紅向③：找不到要抽掉的那一行'
-        open(I18N, 'wb').write(b.replace(OLD3, NEW3, 1).encode('utf-8'))
+        open(I18N, 'wb').write(RF.replace_once(b, OLD3, NEW3).encode('utf-8'))
         print('   [動手] setLang() 的 localStorage 寫入拿掉 → 重整就跳回中文')
 
     phase('紅向③ 重整後語言未持久 —— 拿掉 `localStorage.setItem`', m3, r2,
@@ -158,8 +180,7 @@ def main():
 
     def m4():
         b = open(DB, 'rb').read().decode('utf-8')
-        assert OLD4 in b, '紅向④：找不到要抽掉的那一行'
-        open(DB, 'wb').write(b.replace(OLD4, NEW4, 1).encode('utf-8'))
+        open(DB, 'wb').write(RF.replace_once(b, OLD4, NEW4).encode('utf-8'))
         print('   [動手] err_payload() 不再帶出 error_key → 錯誤句退回後端中文原文')
 
     def r4():
@@ -178,7 +199,10 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 92)
-    return 0 if b == 0 else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

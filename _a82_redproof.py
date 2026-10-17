@@ -23,6 +23,56 @@ import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SCEN = sys.argv[1] if len(sys.argv) > 1 else 'baseline'
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+
+
+def _rf_driver():
+    """紅向框架驅動(scenario = all):正向 baseline、紅向 poisoned(灌錯產品回傳)、紅向 mutant(放寬測試自己的偵測器)
+    各跑一次子行程,用各情境印出的 RFROW(被測斷言 ok + get_ie_sum 實際回傳的 stitching.operators)判。"""
+    import json
+    import shutil
+    import subprocess
+    import tempfile
+
+    def run(scen, module=None):
+        env = dict(os.environ, PYTHONIOENCODING='utf-8')
+        if module:
+            env['A82_MODULE'] = module
+        else:
+            env.pop('A82_MODULE', None)
+        p = subprocess.run([sys.executable, os.path.abspath(__file__), scen], cwd=ROOT, env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8', errors='replace')
+        out = p.stdout or ''
+        rows = []
+        for l in out.splitlines():
+            if l.startswith('RFROW '):
+                rows = [tuple(r) for r in json.loads(l[6:])]
+        print('  [%s%s] rc=%d 被測列 %s' % (scen, ('/' + module) if module else '', p.returncode,
+                                       [(r[0], r[1]) for r in rows]))
+        return rows
+
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    base = RF.observations(run('baseline'))
+    V = []
+    V.append(RF.judge('poisoned:灌錯 get_ie_sum stitching.operators(×3+1)', '甲(真比對器)', base, run('poisoned')))
+    # 突變副本:由 _a82_mutant.py 造,跑完把副本改名移到 temp(不留在工作樹、不刪檔)
+    gen = os.path.join(ROOT, '_a82_mutant_gen.py')
+    pm = subprocess.run([sys.executable, os.path.join(ROOT, '_a82_mutant.py')], cwd=ROOT,
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8', errors='replace')
+    mech = None if (pm.returncode == 0 and os.path.isfile(gen)) else ('突變副本造不出來:%s' % (pm.stdout or '')[-300:])
+    red = run('baseline', '_a82_mutant_gen') if mech is None else []
+    if os.path.isfile(gen):
+        shutil.move(gen, os.path.join(tempfile.gettempdir(), '_a82_mutant_gen_%d.py' % os.getpid()))
+    V.append(RF.judge('mutant:偵測器 detect_mismatch 放寬成永不判不符', '乙(受檢的紅向)', base, red, mech))
+    for v in V:
+        print(v.line())
+    print('紅向框架:' + RF.summary(V))
+    sys.exit(0 if all(v.counted for v in V) else 1)
+
+
+if SCEN == 'all':
+    _rf_driver()
 
 SRC = os.environ.get('SUMSTRICT_SRC')
 if not SRC or not os.path.isfile(SRC):
@@ -38,20 +88,20 @@ print('[SETUP] 受檢模組 =', MOD)
 
 T.SRC = SRC                              # 只換來源庫（本機無 me129_sandbox.db），斷言邏輯零觸碰
 
+# 紅向框架行為層:兩種情境都先讓 database 就位,並在 get_ie_sum 外包一層「記錄實際回傳」,
+# 觀測值 = 產品 get_ie_sum 實際交給比對器的 stitching.operators(不是本檔算的常數)。
+import shutil                             # noqa: E402
+import tempfile                           # noqa: E402
+work = os.path.join(tempfile.gettempdir(), 'sumstrict_%d.db' % os.getpid())
+shutil.copyfile(SRC, work)
+os.environ['ATLAS_DB'] = work
+os.environ['SKIP_SCHEMA_GUARD'] = '1'
+sys.path.insert(0, T.FB)
+import database as db                     # noqa: E402
+_orig = db.get_ie_sum
+_SEEN = []
+
 if SCEN == 'poisoned':
-    # 先讓 database 以受檢檔的方式就位（api_oracle_part 會設 ATLAS_DB 後才 import），
-    # 故改用 hook：在 api_oracle_part 內 import 完成之後才包裝。
-    import shutil
-    import tempfile
-    work = os.path.join(tempfile.gettempdir(), 'sumstrict_%d.db' % os.getpid())
-    shutil.copyfile(SRC, work)
-    os.environ['ATLAS_DB'] = work
-    os.environ['SKIP_SCHEMA_GUARD'] = '1'
-    sys.path.insert(0, T.FB)
-    import database as db
-
-    _orig = db.get_ie_sum
-
     def poisoned_get_ie_sum(hid, eolr, *a, **kw):
         d = _orig(hid, eolr, *a, **kw)
         try:
@@ -61,9 +111,24 @@ if SCEN == 'poisoned':
         except Exception:
             pass
         return d
-
-    db.get_ie_sum = poisoned_get_ie_sum
+    _inner = poisoned_get_ie_sum
     print('[SETUP] 已把 database.get_ie_sum 的 stitching.operators 灌錯（×3+1）')
+else:
+    _inner = _orig
+
+
+def _recorded(hid, eolr, *a, **kw):
+    d = _inner(hid, eolr, *a, **kw)
+    try:
+        _SEEN.append((hid, d.get('stitching', {}).get('operators')))
+    except Exception:
+        _SEEN.append((hid, None))
+    return d
+
+
+db.get_ie_sum = _recorded
+if db.get_ie_sum is _orig:                # 機制層:屬性換掉後必須不是原物件
+    raise RF.RedInvalid('get_ie_sum 沒換成功')
 
 T.R = []
 T.api_oracle_part()
@@ -93,3 +158,7 @@ for tag in ('甲(真比對器)', '丙(前提：非空比對)', '乙(受檢的紅
         print('  %-16s = （本版無此條）' % tag)
 print('  判讀：poisoned「甲=紅、乙=綠」＝乙沒在測東西；'
       '突變副本「甲=綠(假綠)、乙=紅」＝乙咬得到偵測器被放寬。')
+
+import json as _json                      # noqa: E402
+_obs = sorted(set((str(h), v) for h, v in _SEEN))
+print('RFROW ' + _json.dumps([[tag, bool(res[tag]), _obs] for tag in res], ensure_ascii=False))

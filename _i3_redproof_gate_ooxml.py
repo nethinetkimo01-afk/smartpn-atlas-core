@@ -29,6 +29,15 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 GATE = os.path.join(ROOT, 'data_leak_gate.py')
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+TRIALS = {}
+REASONS = ('鞋型', 'ART料號', '未具名為合成資料')
+
+
+def gate_row(code, out):
+    """壞輸入式觀測值 = 閘門對該樣本的實際 (exit, 命中的理由類別);被測斷言 = 「乾淨樣本 → exit 0」。"""
+    return ('gate_clean', code == 0, (code, sorted(r for r in REASONS if r in (out or ''))))
 
 
 def ck(n, ok, d=''):
@@ -88,6 +97,7 @@ def trial(name, rel, maker, expect_red, why):
     git('add', '-f', rel)
     git('commit', '-q', '-m', 'redproof tmp: %s' % name)
     code, out = run_gate()
+    TRIALS[name] = gate_row(code, out)
     red = (code != 0)
     hit = why in out
     ck('%s（%s）' % (name, '期望紅' if expect_red else '期望綠'),
@@ -123,6 +133,8 @@ def main():
        not st.stdout.strip(), '實得 %d 行' % len(st.stdout.strip().split('\n')) if st.stdout.strip() else '0 行')
     if st.stdout.strip():
         print('   [X] 中止，不在髒工作區上做 reset --hard')
+        print('紅向框架:' + RF.summary([RF.Verdict(t, 'gate_clean', RF.INVALID, '前提不成立(工作區不乾淨),紅向沒跑')
+                                      for t in ('T-1', 'T-2', 'T-4')]))
         return 2
 
     trial('T-1 含**真鞋名**的 xlsx',
@@ -143,6 +155,14 @@ def main():
     ck('T-5 本檔全程未改被測物：data_leak_gate.py sha256 逐位元相同',
        sha256(GATE) == sha_before, '前 %s／後 %s' % (sha_before[:12], sha256(GATE)[:12]))
 
+    names = list(TRIALS)
+    base_name = [n for n in names if n.startswith('T-3')]
+    V = []
+    for n in names:
+        if n.startswith('T-3'):
+            continue
+        base = RF.observations([TRIALS[base_name[0]]]) if base_name else {}
+        V.append(RF.judge(n, 'gate_clean', base, [TRIALS[n]]))
     g = sum(1 for _, o in R if o); b = len(R) - g
     print('\n' + '=' * 96)
     print('紅向實證 PR-113②： %d 綠 / %d 紅' % (g, b))
@@ -150,7 +170,10 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 96)
-    return 0 if b == 0 else 1
+    for v in V:
+        print(v.line())
+    print('紅向框架:' + RF.summary(V))
+    return 0 if (b == 0 and all(v.counted for v in V)) else 1
 
 
 if __name__ == '__main__':

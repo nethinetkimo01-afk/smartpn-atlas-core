@@ -24,6 +24,9 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 'flask_backend'))
 import migrate as MG                    # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
+import redframe as RF                   # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
 
 R = []
 
@@ -180,6 +183,11 @@ def main():
         ok4, why4 = False, str(e)[:80]
     ck('④ ★同位置的第二版**插得進去了**（M038 之前這一步是失敗的，見上方對照組）',
        ok4, why4 or '已寫入')
+    # 紅向框架:本檔唯一的紅向 = 上方「對照組」—— 拿掉 M038(只套到 M037)再做同一個插入。
+    #   觀測值 = 資料庫對同一個 INSERT 的實際回應(寫入 / IntegrityError 原文);被測斷言 = ④
+    VERDICTS.append(RF.judge('對照:拿掉 M038(停在 M037 舊 schema)', '④',
+                             RF.observations([('④', ok4, why4 or '已寫入')]),
+                             [('④', not blocked, '已寫入' if not blocked else why)]))
 
     # ── ④b 兩版互不影響（改新版，舊版一字不動）─────────────────────
     before = conn.execute(
@@ -327,5 +335,14 @@ def main2():
 if __name__ == '__main__':
     # 兩段各自獨立：G2-1 驗 schema，G2-2 驗另存。任一段紅就非 0。
     rc1 = main()
-    rc2 = main2()
-    sys.exit(0 if (rc1 == 0 and rc2 == 0) else 1)
+    try:
+        rc2 = main2()
+    except Exception:                     # 紅向框架:G2-2 崩了也要把 G2-1 的紅向判定印出來(崩潰照記紅)
+        import traceback
+        traceback.print_exc()
+        rc2 = 1
+    # G2-2 只有正向斷言、沒有任何破壞 ⇒ 不產生紅向判定(照實記,不替它補)
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    sys.exit(0 if (rc1 == 0 and rc2 == 0 and all(v.counted for v in VERDICTS)) else 1)

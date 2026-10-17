@@ -20,6 +20,10 @@ import sys
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF            # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+BASE = {}
 FB = os.path.join(ROOT, 'flask_backend')
 APP = os.path.join(FB, 'app.py')
 DBF = os.path.join(FB, 'database.py')
@@ -47,13 +51,29 @@ def run_test():
     return p.returncode, reds, out
 
 
+def rows_of(out, ids):
+    """紅向框架行為層:被測斷言 id 的 [(id, ok, 該斷言印出的實得)](got = 驗收檔印出的產品實得值)。"""
+    res = []
+    for ln in (out or '').splitlines():
+        m = re.match(r'\s*\[(綠|紅)\]\s+([A-Z]+-\d+[a-z]?)\s+(.*)$', ln)
+        if m and m.group(2) in ids:
+            res.append((m.group(2), m.group(1) == '綠', m.group(3).split('<-', 1)[-1].strip()))
+    return res
+
+
+MECH = {}
+
+
 def mutate(path, old, new, label):
     src = io.open(path, encoding='utf-8').read()
-    if src.count(old) != 1:
+    try:
+        broken = RF.replace_once(src, old, new)          # 機制層:錨點恰好一處、換了要變
+    except RF.RedInvalid as ex:
         print('  [X] 抽不掉：`%s` 在 %s 命中 %d 次（期望剛好 1 次）'
               % (label, os.path.basename(path), src.count(old)))
+        MECH[label] = str(ex)
         return False
-    io.open(path, 'w', encoding='utf-8', newline='').write(src.replace(old, new))
+    io.open(path, 'w', encoding='utf-8', newline='').write(broken)
     return True
 
 
@@ -68,9 +88,11 @@ def round_(name, path, old, new, want_red):
     try:
         if not mutate(path, old, new, name):
             ck('%s 抽得掉（前提）' % name, False)
+            VERDICTS.append(RF.judge(name, sorted(want_red), BASE, [], MECH.get(name)))
             return
         ck('%s 抽得掉（前提：命中剛好 1 處）' % name, True)
         code, reds, out = run_test()
+        VERDICTS.append(RF.judge(name, sorted(want_red), BASE, rows_of(out, want_red)))
         ck('%s ★抽掉後整檔轉紅（exit != 0）' % name, code != 0, 'exit=%d' % code)
         hit = want_red & reds
         ck('%s ★紅在該紅的地方：%s' % (name, '／'.join(sorted(want_red))),
@@ -94,10 +116,10 @@ def main():
     code, reds, out = run_test()
     ck('前提 未抽任何東西時 test_qa6_three_fixes 全綠',
        code == 0 and not reds, 'exit=%d 紅=%s' % (code, sorted(reds) or '無'))
+    BASE.update(RF.observations(rows_of(out, {'P-2', 'P-2b', 'P-3', 'P-7', 'P-7b', 'T-1', 'T-2', 'T-3', 'U-3'})))
     if code != 0:
-        print('\n★前提不成立，紅向不跑（先修到全綠再來）。')
-        print(out[-2500:])
-        return 1
+        # 紅向框架:原本前提不全綠就整批不跑;改成照跑,由 judge 逐條比對觀測值判(前提紅照樣記紅、exit 照樣非 0)
+        print('\n★前提不成立(照記紅);紅向框架照跑,逐條由觀測值判。')
 
     # ① 抽掉 PUT 的分派閘 → editor 又存得進別人的 Model
     round_('①-a 抽掉 ie_row PUT 的分派閘', APP,
@@ -151,7 +173,10 @@ def _qa6_redproof_bad():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 92)
-    return 0 if b == 0 else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

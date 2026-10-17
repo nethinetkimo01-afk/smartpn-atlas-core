@@ -348,7 +348,29 @@ def report():
 
 
 if __name__ == '__main__':
-    rc = main()
-    print()
-    rc2 = main2()
-    sys.exit(rc | rc2)
+    # ── 紅向框架(工單 20261017 第十六項第 1 件)──────────────────────────────
+    #   本檔的三個「對照組」(明細無版本條件、加總不限版、DELETE 不帶版本)都是本檔自己寫的 SQL,
+    #   產品函式(get_model_ie_sheet / get_model_mp_derived / delete_model_ie_row)從頭到尾沒有被換回舊寫法跑過
+    #   ⇒ 屬「恆等式紅向」(只改測試自己的比較輸入、被測程式根本沒跑),依規則照實判【無效】,不替它修。
+    sys.path.insert(0, os.path.join(HERE, 'tools'))
+    import redframe as RF
+    _rc = None
+    try:
+        rc = main()
+        print()
+        rc2 = main2()
+        sys.exit(rc | rc2)
+    except SystemExit as _ex:
+        _rc = _ex.code
+    except Exception:                     # 紅向框架:崩潰照記紅,但判定照樣印出
+        import traceback
+        traceback.print_exc()
+        _rc = 1
+    _why = '恆等式紅向:對照組是本檔自寫的 SQL,產品函式沒有被換回舊寫法跑過,被測程式沒跑'
+    V = [RF.Verdict('對照組:明細無版本條件', '①', RF.INVALID, _why),
+         RF.Verdict('對照組:加總不限版', '③/④', RF.INVALID, _why),
+         RF.Verdict('對照組:DELETE 不帶版本', '⑥b', RF.INVALID, _why)]
+    for v in V:
+        print(v.line())
+    print('紅向框架:' + RF.summary(V))
+    sys.exit(1 if (_rc not in (0, None) or not all(v.counted for v in V)) else 0)

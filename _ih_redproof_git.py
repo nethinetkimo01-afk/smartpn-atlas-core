@@ -26,6 +26,10 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF            # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+BASE_OUT = ['']
 GUARD = os.path.join(ROOT, 'test_ih_git_noninteractive.py')
 DEP = os.path.join(ROOT, 'deploy_129', '_deploy_129.py')
 UR = os.path.join(ROOT, 'flask_backend', 'update_release.py')
@@ -61,6 +65,21 @@ def run_guard():
     return got, p.returncode, out
 
 
+def rows_for(out, keys):
+    """紅向框架行為層:守衛輸出依被測斷言關鍵字切成 [(key, ok, 守衛對該條印出的整行)]。
+    守衛是靜態檢查器 → 觀測值 = 檢查器對好/壞產品碼的輸出(壞輸入式)。"""
+    res = []
+    for k in keys:
+        hit = []
+        for ln in (out or '').splitlines():
+            m = re.match(r'\s*\[(綠|紅)\]\s*(\S+)\s+(.*)', ln)
+            if m and k in (m.group(2) + '|' + m.group(3)[:40]):
+                hit.append(ln.strip())
+        if hit:
+            res.append((k, all(h.startswith('[綠]') for h in hit), hit))
+    return res
+
+
 def reds(got):
     return sorted(k for k, v in got.items() if not v)
 
@@ -78,12 +97,17 @@ def mutate(path, old, new, label, expect_red_contains):
     #   ∴ 把突變字串正規化成該檔實際用的行尾再比對。**不是放寬判準，是讓比對對齊現實。**
     eol = '\r\n' if '\r\n' in src else '\n'
     old, new = old.replace('\n', eol), new.replace('\n', eol)
-    if src.count(old) != 1:
+    base = RF.observations(rows_for(BASE_OUT[0], expect_red_contains))
+    try:
+        broken = RF.replace_once(src, old, new)     # 機制層:錨點恰好一處、換了要變
+    except RF.RedInvalid as ex:
         ck('%s 前提：突變點在檔中唯一（%d 次命中）' % (label, src.count(old)), False)
+        VERDICTS.append(RF.judge(label, expect_red_contains, base, [], str(ex)))
         return
-    open(path, 'w', encoding='utf-8', newline='').write(src.replace(old, new))
+    open(path, 'w', encoding='utf-8', newline='').write(broken)
     try:
         got, rc, out = run_guard()
+        VERDICTS.append(RF.judge(label, expect_red_contains, base, rows_for(out, expect_red_contains)))
         red = reds(got)
         hit = [r for r in red if any(e in r for e in expect_red_contains)]
         ck('%s ★抽掉後**指名的**斷言真的轉紅（不是隨便哪一條紅）' % label,
@@ -100,7 +124,7 @@ def main():
     print('_ih_redproof_git — D-48 非互動守衛的紅向實證')
     print('=' * 74)
 
-    got0, rc0, _ = run_guard()
+    got0, rc0, BASE_OUT[0] = run_guard()
     ck('R-0 前提：未突變時守衛全綠（有紅就無法歸因）', rc0 == 0 and not reds(got0),
        '%d 條斷言，紅 %d' % (len(got0), len(reds(got0))))
 
@@ -130,7 +154,7 @@ def main():
     mutate(UR,
            "    return subprocess.run(['git', *cred, *args], cwd=root, capture_output=True,",
            "    return subprocess.run(['git', *args, *cred], cwd=root, capture_output=True,",
-           'R-3', ['N-2'])
+           'R-3', ['N-2|flask_backend/update_release.py'])
 
     print('  ── R-4：把 credential.helper 清空（防彈窗做成「永遠更新不了」）──')
     mutate(UR,
@@ -139,7 +163,7 @@ def main():
            "    cred = ['-c', 'credential.helper=', '-c', 'credential.interactive=false',\n"
            "            '-c', 'credential.guiPrompt=false']\n"
            "    return subprocess.run(['git', *cred, *args]",
-           'R-4', ['N-3'])
+           'R-4', ['N-3|flask_backend/update_release.py'])
 
     got9, rc9, _ = run_guard()
     ck('R-9 收尾：全部還原後守衛回到全綠 exit 0', rc9 == 0 and not reds(got9),
@@ -149,7 +173,10 @@ def main():
     b = len(R) - g
     print('-' * 74)
     print('%d 綠 / %d 紅' % (g, b))
-    return 1 if b else 0
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 1 if (b or not all(v.counted for v in VERDICTS)) else 0
 
 
 if __name__ == '__main__':

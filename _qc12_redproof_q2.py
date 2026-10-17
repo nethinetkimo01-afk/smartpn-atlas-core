@@ -21,6 +21,21 @@ FB = os.path.join(ROOT, 'flask_backend')
 DBPY = os.path.join(FB, 'database.py')
 TEST = os.path.join(FB, 'tests', 'test_q2_five.py')
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+BASE_OUT = ['']
+
+
+def rows_of(out, ids):
+    """紅向框架行為層:test_q2_five 中 id 以被測編號開頭的斷言行 → [(編號, ok, 整行)]。"""
+    res = []
+    for x in ids:
+        for ln in (out or '').splitlines():
+            m = re.match(r'\s*\[(綠|紅)\]\s+(R\d+-\S+?)\s', ln)
+            if m and m.group(2).startswith(x):
+                res.append((x, m.group(1) == '綠', ln.strip()))
+    return res
 
 
 def ck(n, ok, d=''):
@@ -41,10 +56,8 @@ class Mutate:
         self.raw = open(self.path, 'rb').read()
         self.sha0 = hashlib.sha256(self.raw).hexdigest()
         txt = self.raw.decode('utf-8')
-        if txt.count(self.old) < self.count:
-            raise AssertionError('突變標的找不到（程式已改？）：%r' % self.old[:70])
-        open(self.path, 'w', encoding='utf-8', newline='').write(
-            txt.replace(self.old, self.new, self.count))
+        broken = RF.replace_once(txt, self.old, self.new)   # 機制層:錨點恰好一處、換了要變
+        open(self.path, 'w', encoding='utf-8', newline='').write(broken)
         return self
 
     def __exit__(self, *a):
@@ -67,13 +80,24 @@ def run_test():
     reds = set(re.findall(r'\[紅\]\s+(R\d+-\S+?)\s', out))
     m = re.search(r'Q2 補測試五項：\s*(\d+) 綠 / (\d+) 紅', out)
     g, b = (int(m.group(1)), int(m.group(2))) if m else (-1, -1)
+    LAST_OUT[0] = out
     return reds, g, b
+
+
+LAST_OUT = ['']
 
 
 def phase(title, path, old, new, must_red):
     print('\n-- %s --' % title)
-    with Mutate(path, old, new):
-        reds, g, b = run_test()
+    base = RF.observations(rows_of(BASE_OUT[0], must_red))
+    try:
+        with Mutate(path, old, new):
+            reds, g, b = run_test()
+    except RF.RedInvalid as ex:
+        VERDICTS.append(RF.judge(title, must_red, base, [], str(ex)))
+        ck('%s：指名的斷言全部轉紅' % title.split('：')[0], False, '機制層:%s' % ex)
+        return
+    VERDICTS.append(RF.judge(title, must_red, base, rows_of(LAST_OUT[0], must_red)))
     missed = [x for x in must_red if not any(r.startswith(x) for r in reds)]
     ck('%s：指名的斷言全部轉紅' % title.split('：')[0], not missed,
        '應紅 %s／實得紅 %s（%d 綠/%d 紅）%s'
@@ -90,6 +114,7 @@ def main():
 
     print('\n-- 基線（未突變）--')
     reds, g, b = run_test()
+    BASE_OUT[0] = LAST_OUT[0]
     ck('B-0 未突變時 test_q2_five 全綠（沒有基線就沒有「轉紅」可言）',
        b == 0 and g > 0, '%d 綠 / %d 紅' % (g, b))
 
@@ -121,7 +146,10 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 96)
-    return 0 if b == 0 else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

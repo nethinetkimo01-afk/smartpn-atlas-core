@@ -41,6 +41,8 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF            # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
 SRC_FB = os.path.join(ROOT, 'flask_backend')
 REAL_DB_PY = os.path.join(SRC_FB, 'database.py')
 BASE = sys.argv[1]
@@ -146,11 +148,27 @@ def mutant(name, old, new):
     tgt = os.path.join(fb, 'database.py')
     with io.open(tgt, encoding='utf-8') as f:
         src = f.read()
-    assert old in src, '★突變錨點對不上正本 → 產品碼已變，本檔要先更新（不准默默跳過）'
-    assert src.count(old) == 1, '錨點不唯一'
+    try:
+        out = RF.replace_once(src, old, new)      # 機制層:錨點恰好一處、換了要變
+    except RF.RedInvalid as ex:
+        return None, d, str(ex)
     with io.open(tgt, 'w', encoding='utf-8') as f:
-        f.write(src.replace(old, new))
-    return fb, d
+        f.write(out)
+    return fb, d, None
+
+
+def rows_by_keys(out, keys):
+    """紅向框架行為層:把子測試輸出依被測斷言關鍵字切成 [(key, ok, 該斷言的輸出行)]。
+    got = 被測斷言印出的實際行(含產品回傳的實得值),不是本檔算的常數。"""
+    lines = [l.strip() for l in (out or '').splitlines()
+             if l.strip().startswith('[OK]') or l.strip().startswith('[RED]')]
+    lines = [l for l in lines if '/' not in l.split(']')[0]]
+    res = []
+    for k in keys:
+        hit = [l for l in lines if k in l]
+        if hit:
+            res.append((k, all(l.startswith('[OK]') for l in hit), hit))
+    return res
 
 
 def main():
@@ -161,19 +179,28 @@ def main():
     print('正本 flask_backend/database.py sha256（突變前）= %s' % before)
     print('')
 
-    rc0, reds0, _ = run(None, '對照組（正本，未突變）')
-    fb1, d1 = mutant('fob', ANCHOR, MUT1)
-    rc1, reds1, _ = run(fb1, '突變①：FOB 重新進鍵')
-    fb2, d2 = mutant('noout', ANCHOR, MUT2)
-    rc2, reds2, _ = run(fb2, '突變②：外包從鍵拿掉')
-    fb3, d3 = mutant('csafirst', CSA_ANCHOR, CSA_MUT_FIRST)
-    rc3, reds3, _ = run(fb3, '突變③：fob_csa 拿第一顆冒充')
-    fb4, d4 = mutant('csanone', CSA_ANCHOR, CSA_MUT_NONE)
-    rc4, reds4, _ = run(fb4, '突變④：fob_csa 恆為 None')
-    fb5, d5 = mutant('legoff', LEG_ANCHOR, LEG_MUT_OFF)
-    rc5, reds5, _ = run(fb5, '突變⑤：舊群鍵回退整段抽掉')
-    fb6, d6 = mutant('leggreedy', LEG_ANCHOR, LEG_MUT_GREEDY)
-    rc6, reds6, _ = run(fb6, '突變⑥：回退不設防（抓到就沿用）')
+    rc0, reds0, out0 = run(None, '對照組（正本，未突變）')
+    MUTS = [('fob', ANCHOR, MUT1, '突變①：FOB 重新進鍵', ['產品分列 == ', '!= 舊鍵', '§2①', '§2②', '§2③', '破壞C']),
+            ('noout', ANCHOR, MUT2, '突變②：外包從鍵拿掉', ['破壞B']),
+            ('csafirst', CSA_ANCHOR, CSA_MUT_FIRST, '突變③：fob_csa 拿第一顆冒充', ['§2⑥']),
+            ('csanone', CSA_ANCHOR, CSA_MUT_NONE, '突變④：fob_csa 恆為 None', ['§2⑦']),
+            ('legoff', LEG_ANCHOR, LEG_MUT_OFF, '突變⑤：舊群鍵回退整段抽掉', ['沿用']),
+            ('leggreedy', LEG_ANCHOR, LEG_MUT_GREEDY, '突變⑥：回退不設防（抓到就沿用）', ['不猜'])]
+    ALLKEYS = sorted({k for m in MUTS for k in m[4]})
+    base_obs = RF.observations(rows_by_keys(out0, ALLKEYS))
+    VERDICTS, RR, DIRS = [], [], []
+    for key, old, new, label, targets in MUTS:
+        fb, d, mech = mutant(key, old, new)
+        DIRS.append(d)
+        if mech:
+            rc, reds, outm = -1, [], ''
+            print('  %-28s ★機制層無效:%s' % (label, mech))
+        else:
+            rc, reds, outm = run(fb, label)
+        RR.append((rc, reds))
+        VERDICTS.append(RF.judge(label, targets, base_obs, rows_by_keys(outm, targets), mech))
+    (rc1, reds1), (rc2, reds2), (rc3, reds3), (rc4, reds4), (rc5, reds5), (rc6, reds6) = RR
+    d1, d2, d3, d4, d5, d6 = DIRS
 
     after = sha(REAL_DB_PY)
     print('')
@@ -254,7 +281,10 @@ def main():
     print('=' * 78)
     print('%d 綠 / %d 紅' % (len(checks) - len(bad), len(bad)))
     print('=' * 78)
-    return 0 if not bad else 1
+    for v in VERDICTS:
+        print(v.line())
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (not bad and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':
