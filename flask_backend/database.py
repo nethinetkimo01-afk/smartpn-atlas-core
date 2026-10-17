@@ -13286,6 +13286,37 @@ DEPT_GROUPS = {
 }
 
 
+# ── 編制表 72 格第一批(工單_20261017_編制表72格分批修正;M2 v3 `b §④~§⑦`、`§⑪`、`b §①`)──
+# 單位 = v3 的單位明細分頁。④大底課那一頁同時含「大底課」與「組底配套」兩段(N10 =SUM 16 格,含 M62 組底倉庫、M67 配套組)。
+OCS_UNIT_SECTIONS = [
+    ('大底課', ['大底課', '組底配套']),      # v3 b §④大底課
+    ('自動化', ['自動化']),                  # v3 b §⑤自動化
+    ('電腦針車', ['電腦針車']),              # v3 b §⑥電腦針車
+    ('印刷高周波', ['印刷']),                # v3 b §⑦印刷高周波
+    ('設備工程', ['設備工程']),              # v3 b §⑪設備工程
+]
+# v3 b §①區塊A D12~D14:直工-本月 = 該單位小計 N10 − 點名的組(逐格照 xlsx 公式)
+UNIT_DIRECT_FORMULA = {
+    '大底課': [('組底配套', '組底倉庫'), ('組底配套', '配套組')],    # D12 ='④大底課'!N10-M62-M67
+    '自動化': [('自動化', '保全技術組'), ('自動化', '倉庫')],        # D13 ='⑤自動化'!N10-M13-M14
+    '電腦針車': [('電腦針車', '倉庫'), ('電腦針車', '保全技術組')],  # D14 ='⑥電腦針車'!N10-M12-M13
+}
+
+
+def _dept_group_keys(dept):
+    """儲存鍵:組名在本分頁只出現一次 → 照舊用組名;同名出現在多個單位 → 用「單位／組名」各自存
+    (第一批第 1 條:保全技術組 / 倉庫 / 配套組 原本跨單位共用同一個值,總數重複計算)。重名清單由 DEPT_GROUPS 自動算,不寫死。"""
+    from collections import Counter
+    cnt = Counter(g for _, gs in DEPT_GROUPS.get(dept, []) for g in gs)
+    to_key, from_key = {}, {}
+    for sec, gs in DEPT_GROUPS.get(dept, []):
+        for g in gs:
+            k = g if cnt[g] == 1 else '%s／%s' % (sec, g)
+            to_key[(sec, g)] = k
+            from_key[k] = (sec, g)
+    return to_key, from_key
+
+
 class BiancheSchemaError(RuntimeError):
     """編制表所需的表不存在。刻意獨立成一類，讓呼叫端能明確回報「缺表」而不是含糊的 Exception。"""
 
@@ -13557,26 +13588,49 @@ def get_bianche_dept(dept, month):
         prev_map = {r['group_name']: r['headcount'] for r in conn.execute(
             'SELECT group_name, headcount FROM bianche_dept_hc WHERE dept=? AND month=?', (dept, prev))}
 
+        to_key, _ = _dept_group_keys(dept)
         sections = []
         for section_name, groups in DEPT_GROUPS[dept]:
             gl = []
             for g in groups:
-                prev_hc = prev_map.get(g)
-                curr_hc = curr_map.get(g, {}).get('hc')
+                k = to_key[(section_name, g)]
+                # 重名組改用「單位／組名」存;新鍵還沒有值時才讀舊的共用那一筆(舊資料不刪、畫面現值不變)
+                cm = curr_map.get(k) if k in curr_map else curr_map.get(g, {})
+                prev_hc = prev_map.get(k) if k in prev_map else prev_map.get(g)
+                curr_hc = (cm or {}).get('hc')
                 this_hc = curr_hc if curr_hc is not None else (prev_hc if prev_hc is not None else 0)
-                gl.append({'group': g, 'shoe_detail': curr_map.get(g, {}).get('shoe', ''),
+                gl.append({'group': g, 'key': k, 'shoe_detail': (cm or {}).get('shoe', ''),
                            'last_month_hc': prev_hc, 'this_month_hc': this_hc})
             sections.append({'section': section_name, 'groups': gl})
-        return {'ok': True, 'dept': dept, 'month': month, 'sections': sections}
+        # 第一批第 4 條:各單位小計 —— N10 直工小計 = 該單位各列本月加總、P10 上月小計 = 各列上月加總(v3 b §④~§⑦、§⑪;RB/QC 各段)
+        sec_map = {s['section']: s for s in sections}
+        unit_defs = OCS_UNIT_SECTIONS if dept == 'OCS' else [(s, [s]) for s, _ in DEPT_GROUPS[dept]]
+        unit_subtotals = []
+        for unit, secs in unit_defs:
+            rows = [g for s in secs if s in sec_map for g in sec_map[s]['groups']]
+            unit_subtotals.append({'unit': unit, 'sections': secs, 'last_section': secs[-1],
+                                   'direct_subtotal': round(sum(float(g['this_month_hc'] or 0) for g in rows), 1),
+                                   'last_month_subtotal': round(sum(float(g['last_month_hc'] or 0) for g in rows), 1),
+                                   'n_rows': len(rows)})
+        return {'ok': True, 'dept': dept, 'month': month, 'sections': sections, 'unit_subtotals': unit_subtotals}
     except Exception as e:
         return {'ok': False, 'error': str(e)}
     finally:
         conn.close()
 
 
-def set_bianche_dept_hc(dept, group_name, month, headcount, shoe_detail='', updated_by=''):
+def set_bianche_dept_hc(dept, group_name, month, headcount, shoe_detail='', updated_by='', section=None):
     if dept not in DEPT_GROUPS:
         return {'ok': False, 'error': f'unknown dept: {dept}'}
+    # 第一批第 1 條:存檔鍵帶單位。畫面送 section + 組名;匯入送儲存鍵(get_bianche_dept 回的 key)。
+    #   同名出現在多個單位、又沒指明單位 → 回錯(不得默默寫進共用的那一格)
+    to_key, from_key = _dept_group_keys(dept)
+    if section:
+        if (section, group_name) not in to_key:
+            return {'ok': False, 'error': '本部門沒有「%s」單位下的「%s」組' % (section, group_name)}
+        group_name = to_key[(section, group_name)]
+    elif group_name not in from_key:
+        return {'ok': False, 'error': '「%s」不是本部門的組名,或同名出現在多個單位:請指明是哪個單位' % group_name}
     conn = get_conn()
     try:
         _ensure_bianche_ext(conn)
@@ -13971,6 +14025,19 @@ def get_bianzhi_summary(month):
         # CSA direct this month = sum of all lean bianzhi
         csa_lean_hc = conn.execute(
             'SELECT SUM(headcount) FROM bianche_lean_hc WHERE month=?', (month,)).fetchone()[0] or 0
+        # ★第一批第 2 條(v3 b §①區塊A D11 ='②區塊B_鞋型明細'!N9):CSA 直工-本月 = 區塊B 明細的編制 M 加總(各 LEAN 直工小計 N 相加),
+        #   不再讀 bianche_lean_hc(明細畫面從不寫那張表 → 明細 46、總表 0)。上一行保留不刪,只是不再拿來當 D11。
+        _det = get_bianzhi_detail(month)
+        csa_direct = (round(sum((lg.get('total_bianzhi') or 0) for lg in _det.get('leans', [])), 1)
+                      if _det.get('ok') else None)
+        # D12~D14:大底課 / 自動化 / 電腦針車 = 該單位小計 N10 − 點名的組(UNIT_DIRECT_FORMULA,逐格照 v3 xlsx 公式)
+        _ocs = get_bianche_dept('OCS', month)
+        unit_formula_direct = {}
+        if _ocs.get('ok'):
+            _sub = {u['unit']: u['direct_subtotal'] for u in _ocs.get('unit_subtotals', [])}
+            _cell = {(s['section'], g['group']): float(g['this_month_hc'] or 0) for s in _ocs['sections'] for g in s['groups']}
+            for _u, _minus in UNIT_DIRECT_FORMULA.items():
+                unit_formula_direct[_u] = round(_sub[_u] - sum(_cell[x] for x in _minus), 1)
 
         # Total qty from DS04
         total_qty = conn.execute(
@@ -13985,7 +14052,12 @@ def get_bianzhi_summary(month):
         # Build unit rows
         def _unit(name, direct_last=None, direct_this=None, ind_last=None, ind_this=None, formula_direct=False):
             dl = _um(name, 'direct_last', direct_last)
-            dt = csa_lean_hc if formula_direct else _um(name, 'direct_this', direct_this)
+            if name == 'CSA' and formula_direct:
+                dt = csa_direct
+            elif formula_direct:
+                dt = unit_formula_direct.get(name)
+            else:
+                dt = _um(name, 'direct_this', direct_this)
             il = _um(name, 'indirect_last', ind_last)
             it = _um(name, 'indirect_this', ind_this)
             rl = round(dl / il, 3) if (dl and il and isinstance(dl,(int,float)) and isinstance(il,(int,float)) and il != 0) else None
@@ -13997,10 +14069,10 @@ def get_bianzhi_summary(month):
 
         units = [
             _unit('CSA', formula_direct=True),
-            _unit('大底課'),
-            _unit('自動化'),
-            _unit('電腦針車'),
-            _unit('品包'),
+            _unit('大底課', formula_direct=True),      # v3 ① D12 是公式(不是手填)
+            _unit('自動化', formula_direct=True),      # v3 ① D13
+            _unit('電腦針車', formula_direct=True),    # v3 ① D14
+            _unit('品包'),                             # v3 ① D15 手填 125(A12:硬打的值)
         ]
         # C2B 合計 = SUM of above 5
         c2b_dl = sum((u['direct_last'] or 0) for u in units if isinstance(u['direct_last'], (int, float)))
@@ -14061,10 +14133,11 @@ def get_bianzhi_summary(month):
         avg_lc         = _mm('avg_lc', 0)
         tq             = total_qty
 
-        # 預計效率 = ((avg_lc/233 * tq) / (total_mh + ext_hrs - ded_hrs - 60*240))
+        # 預計效率 = ((avg_lc/233 * tq) / (total_mh + ext_hrs - ded_hrs))   ← v3 b §③區塊C N16 `=((N10/233*N9)/(N13+N14-N15))`
+        #   ★第一批第 3 條:原本分母多減一個寫死的 60*240(= 14,400),規格公式沒有這一項 → 拿掉
         # 達80%直工 = (((avg_lc/233*tq)/0.8) - ext_hrs + ded_hrs) / working_hrs
         # ★缺月參 → 這三個衍生值一律 None（不猜、不用預設值頂替）
-        eff_denom = ((total_mh + (ext_hrs or 0) - (ded_hrs or 0) - 60 * 240)
+        eff_denom = ((total_mh + (ext_hrs or 0) - (ded_hrs or 0))
                      if total_mh is not None else None)
         plan_eff = (round(((avg_lc / 233 * tq) / eff_denom), 4)
                     if (avg_lc and tq and eff_denom) else None)

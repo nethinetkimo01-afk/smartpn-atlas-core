@@ -467,6 +467,9 @@ function renderDeptDetail(unit, data){
     return;
   }
   let sum=0, h='';
+  // 編制表第一批第 4 條:各單位小計(後端照 v3 各頁範圍算好;一個單位可跨兩段,例 大底課 = 大底課 + 組底配套)
+  const subAfter = {};
+  for(const u of (data.unit_subtotals||[])) subAfter[u.last_section] = (subAfter[u.last_section]||[]).concat([u]);
   for(const sec of sections){
     h += `<div class="dept-section-hdr">${esc(sec.section)}</div>
       <table class="proc-table" style="width:100%"><thead><tr>
@@ -477,10 +480,16 @@ function renderDeptDetail(unit, data){
       h += `<tr>
         <td class="left">${esc(g.group)}</td>
         <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" step="1" value="${g.last_month_hc??''}" placeholder="" oninput="blockNonNumeric(this)"
-          onblur="saveDeptHc('${esc(unit)}','${esc(g.group)}','last',this)" ${_CAN_EDIT?'':'disabled'}></td>
+          onblur="saveDeptHc('${esc(unit)}','${esc(sec.section)}','${esc(g.group)}','last',this)" ${_CAN_EDIT?'':'disabled'}></td>
         <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" step="1" value="${g.this_month_hc??''}" placeholder="" oninput="blockNonNumeric(this)"
-          onblur="saveDeptHc('${esc(unit)}','${esc(g.group)}','this',this)" ${_CAN_EDIT?'':'disabled'}></td>
+          onblur="saveDeptHc('${esc(unit)}','${esc(sec.section)}','${esc(g.group)}','this',this)" ${_CAN_EDIT?'':'disabled'}></td>
         <td class="left" style="font-size:10px;color:#8E8E93">${esc(g.shoe_detail||'')}</td></tr>`;
+    }
+    for(const u of (subAfter[sec.section]||[])){
+      h += `<tr class="subtotal-row unit-subtotal" data-unit="${esc(u.unit)}">
+        <td class="left">${esc(u.unit)} 小計</td>
+        <td class="formula-cell" data-col="last">${fmtN(u.last_month_subtotal)}</td>
+        <td class="formula-cell" data-col="this">${fmtN(u.direct_subtotal)}</td><td></td></tr>`;
     }
     h += '</tbody></table>';
   }
@@ -488,10 +497,11 @@ function renderDeptDetail(unit, data){
   if(totEl) totEl.textContent = `${unit} 直工本月（本月人數加總）＝ ${fmtN(round1(sum))}`;
 }
 function round1(x){ return Math.round((Number(x)||0)*10)/10; }
-async function saveDeptHc(dept, group, which, inp){
+async function saveDeptHc(dept, section, group, which, inp){
   const val = parseFloat(inp.value);
   // 讀當前另一欄以保留（本 API 一次寫一個 headcount，這裡以「本月」為主要 headcount）
-  const body = {dept, group:group, group_name:group, month:month(), headcount: isNaN(val)?0:val};
+  // 編制表第一批第 1 條:帶 section,同名組(保全技術組/倉庫/配套組)各單位分開存
+  const body = {dept, section, group:group, group_name:group, month:month(), headcount: isNaN(val)?0:val};
   const r = await fetch('/api/bianche/dept_hc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json()).catch(()=>({ok:false}));
   if(r.ok){ inp.style.boxShadow=''; showToast('已儲存'); loadAll(); } else { inp.style.boxShadow='inset 0 0 0 2px #FF3B30'; showToast('儲存失敗'); }
 }

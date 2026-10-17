@@ -2817,7 +2817,8 @@ def bianche_dept_hc():
     d = request.get_json(silent=True) or {}
     return jsonify(db.set_bianche_dept_hc(
         d.get('dept'), d.get('group'), d.get('month', '2026-06'),
-        d.get('headcount'), d.get('shoe_detail', ''), d.get('updated_by', '')
+        d.get('headcount'), d.get('shoe_detail', ''), d.get('updated_by', ''),
+        section=d.get('section')          # 編制表第一批第 1 條:同名組要帶單位才分得開
     ))
 
 @app.route('/api/bianche/lean_hc', methods=['GET'])
@@ -2911,7 +2912,7 @@ def bianche_export_xlsx():
         for sec in dept_data.get('sections', []):
             for g in sec.get('groups', []):
                 _val(ws2, ri, 1, dept_key, False)
-                _val(ws2, ri, 2, g['group'], False)
+                _val(ws2, ri, 2, g.get('key', g['group']), False)   # 儲存鍵(同名組為「單位／組名」),匯入照鍵寫回
                 _val(ws2, ri, 3, g.get('shoe_detail',''), True)
                 _val(ws2, ri, 4, g.get('last_month_hc'), False)
                 _val(ws2, ri, 5, g.get('this_month_hc', 0), True)
