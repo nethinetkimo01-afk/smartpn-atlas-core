@@ -39,8 +39,11 @@ OK = [0]
 NG = [0]
 
 # 八步裡**跑在回滾範圍內**的那幾步（＝ core_sequence 應該有的東西）。
-WANT_CORE = ['detect', 'deps', 'verify_import', 'set_remote',
-             'stop_before_swap', 'bridge', 'first_update', 'smoke', 'integrity']
+# ★2026-10-17 紅向修理:合約改了 —— set_remote 隨「安裝主鏈去 git 化」拿掉(C-1487 a36595a;規格
+#   DC\2_指令\工單_20261015_安裝目標路徑與開機自啟_129實戰缺陷.md:179「不得呼叫 git、不得讀 GitHub 網址」),
+#   install_spec 隨「安裝鏈必須處理規格來源」加入(C-1489 28140bd;同檔 :145-147 三之一)。
+WANT_CORE = ['detect', 'deps', 'verify_import',
+             'stop_before_swap', 'bridge', 'install_spec', 'first_update', 'smoke', 'integrity']
 # 現場雙擊那條路必須完整走到的（②在 core 之前、還原入口在之後）。
 WANT_PACK = ['multisite_backup'] + WANT_CORE + ['install_rollback']
 
@@ -60,8 +63,10 @@ def build(cls, tmproot, fail_on=None):
     d.r['pre'] = {'ie_process_rows': 1, 'actual_headers': 1, 'actual_sum': 1.0, 'table_count': 1}
     d.r['anchor'] = 'a' * 40
     called = []
+    # ★收尾的 scan_autostart / register_autostart 會碰真 Windows 排程器、install_spec 會 setx /M —— 一律換成記帳樁
     names = set(WANT_PACK) | {'clean_junk', 'cred_selfcheck', 'register_backup_schtask',
-                              'register_nightly_schtask', 'verify_update_button'}
+                              'register_nightly_schtask', 'verify_update_button',
+                              'scan_autostart', 'register_autostart', 'install_spec'}
     for nm in names:
         if not hasattr(d, nm):
             continue
@@ -72,6 +77,9 @@ def build(cls, tmproot, fail_on=None):
             setattr(d, nm, (lambda n: (lambda *_a, **_k: (called.append(n), True)[1]))(nm))
     d.preflight = lambda: True
     d.restore = lambda reason: (called.append('restore'), True)[1]
+    for nm in ('scan_autostart', 'register_autostart', 'register_backup_schtask', 'install_spec'):
+        if hasattr(type(d), nm) and getattr(d, nm) is getattr(type(d), nm, None):
+            raise RF.RedInvalid('會碰真系統的步驟 %s 沒被換成記帳樁' % nm)
     return called, d.run_all()
 
 
@@ -113,34 +121,34 @@ def main():
     # ★真的把產品碼那條保護拿掉（＝退回事故當天的寫法），看斷言會不會紅。
     #   不是寫一個一定會紅的 assert —— 那只證明 assert 能用。
     orig = pm.Pack.run_all
-
-    def legacy_run_all(self):
-        """事故當天的寫法：子類自己抄一份步驟表，沒有②③⑦⑧。"""
-        if not self.preflight():
-            return self.r
-        self.cred_selfcheck()
-        for fn in (self.detect, self.deps, self.verify_import, self.set_remote,
-                   self.bridge, self.first_update):
-            if not fn():
-                self.restore(self.r['detail'])
-                return self.r
-        self.clean_junk()
-        self.r['ok'] = True
-        self.r['stage'] = 'done'
-        return self.r
-
-    pm.Pack.run_all = legacy_run_all
-    mech = None if pm.Pack.run_all is not orig else 'Pack.run_all 沒被換掉'
+    # ★2026-10-17 紅向修理:原本整個換成測試自寫的 legacy_run_all(被測 Pack.run_all 一行都沒跑 = 恆等式)。
+    #   改成破壞產品碼 Pack.run_all 本體(錨點恰好一次):②多地備份那一行拿掉、步驟表從 core_sequence()
+    #   改回「子類自己抄一份、沒有③⑦⑧」(= 事故當天寫法),其餘照真的跑。
+    import inspect
+    import textwrap
+    mech = None
+    try:
+        _src = textwrap.dedent(inspect.getsource(orig))
+        _src = RF.replace_once(_src, '    if not self.multisite_backup():',
+                               '    if not True:   # 紅向:②多地備份拿掉')
+        _src = RF.replace_once(_src, '    for fn in self.core_sequence():',
+                               '    for fn in (self.detect, self.deps, self.verify_import, self.bridge, self.first_update):   # 紅向:自己抄一份舊步驟表')
+        _ns = dict(pm.__dict__)
+        exec(compile(_src, pm.__file__, 'exec'), _ns)
+        pm.Pack.run_all = _ns['run_all']
+        if pm.Pack.run_all is orig:
+            mech = 'Pack.run_all 沒被換掉'
+    except RF.RedInvalid as ex:
+        mech = str(ex)
     try:
         try:
             called_bad, r_bad = build(pm.Pack, tmp)
         except Exception as ex:      # 紅向框架:中斷 = 該輪沒有觀測值(記紅,不讓整支崩掉)
             ck('C-0 紅向那一輪跑完沒中斷', False, repr(ex)[:200])
-            called_bad, r_bad = [], {'ok': 'INTERRUPTED', 'stage': '中斷'}
-        # 紅向框架:被測程式 = Pack.run_all。紅向把它整個換成測試自寫的「事故當天寫法」並直接呼叫,
-        # 原 run_all 一行都沒跑 → 該輪沒有被測程式的觀測值(在測試裡重寫舊演算法 = 恆等式)
-        print('  (紅向那一輪被測程式 Pack.run_all 被呼叫 0 次 —— 整個換成測試自寫的 legacy_run_all)')
-        v = RF.judge('C 把 Pack 改回自己抄一份舊步驟表(測試自寫 legacy_run_all)', 'B-5', base_obs, [], mech)
+            called_bad, r_bad = [], {'ok': 'INTERRUPTED', 'stage': '中斷', '_int': True}
+        seq_bad0 = [c for c in called_bad if c in WANT_PACK]
+        red_rows = [] if (r_bad.get('_int') or mech) else [('B-5', seq_bad0 == WANT_PACK, (seq_bad0, r_bad['ok']))]
+        v = RF.judge('C 把 Pack.run_all 改回自己抄一份舊步驟表(改產品碼本體)', 'B-5', base_obs, red_rows, mech)
         VERDICTS.append(v)
         print('  ' + v.line())
         ck('紅向框架判有效:C 把 Pack 改回自己抄一份舊步驟表', v.counted, v.why)

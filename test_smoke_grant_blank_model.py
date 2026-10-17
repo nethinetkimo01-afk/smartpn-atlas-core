@@ -59,23 +59,29 @@ r = d.assign_model_to_user(m, uid)
 ck('二 對照:同一個 Model 走指派 API 函式 → 仍被擋(指派前置條件那道閘沒被放寬)', r.get('code') == 'ASSIGN_PRECONDITION' and n_asg() == 0, r)
 
 
-def old_grant(self, model_id):                 # 舊作法:走指派 API 函式
-    r_ = d.assign_model_to_user(model_id, uid)
-    return (r_.get('header_ids') or []) if r_.get('ok') else []
-
-
+# 紅向(2026-10-17 改):破壞下在產品碼 Smoke._grant 本體 —— 把它產生的子行程程式裡「直接查 ob_articles 拿 header_id」
+#   那一段換回舊作法「走指派 API 函式 assign_model_to_user,成功才拿 header_ids」,其餘(子行程、寫入、回傳解析)照真的跑。
+#   原寫法是整個換成測試自寫的 old_grant(),被測 _grant 一行都沒跑(恆等式)。
+import inspect  # noqa: E402
+import textwrap  # noqa: E402
 orig = S.Smoke._grant
-S.Smoke._grant = old_grant
-mech = None if S.Smoke._grant is not orig else 'Smoke._grant 沒被換掉'
-o2 = object.__new__(S.Smoke); o2.granted_hids = []
-g2 = o2._grant(m)
-red_rows = [('grant', g2 == [h] and n_asg() == 1, (g2, n_asg()))]
+mech = None
+try:
+    _src = RF.replace_once(textwrap.dedent(inspect.getsource(orig)),
+                           """'hids=[x[0] for x in c.execute("SELECT DISTINCT header_id FROM ob_articles WHERE model_id=?",(%r,)).fetchall()] if u else [];'""",
+                           """'_r0=d.assign_model_to_user(%r,u[0]["id"]) if u else {};hids=(_r0.get("header_ids") or []) if _r0.get("ok") else [];'""")
+    _ns = dict(S.__dict__)
+    exec(compile(_src, S.__file__, 'exec'), _ns)
+    S.Smoke._grant = _ns['_grant']
+    if S.Smoke._grant is orig:
+        mech = 'Smoke._grant 沒被換掉'
+except RF.RedInvalid as ex:
+    mech = str(ex)
+o2 = object.__new__(S.Smoke)
+o2.root, o2.db, o2.py, o2.granted_hids = ROOT, db, sys.executable, []
+g2 = o2._grant(m) if not mech else None
+red_rows = [('grant', g2 == [h] and n_asg() == 1, (g2, n_asg()))] if not mech else []
 S.Smoke._grant = orig
-# 紅向框架:被測程式 = 冒煙的 Smoke._grant。紅向把它整個換成測試自寫的舊作法並直接呼叫,原 _grant 一行都沒跑
-# (舊作法裡只呼叫了 database.assign_model_to_user)→ 該輪沒有被測程式的觀測值
-if old_grant is not orig:
-    print('  (紅向那一輪被測程式 Smoke._grant 被呼叫 0 次 —— 整個換成測試自寫的舊作法)')
-    red_rows = []
 v = RF.judge('三 _grant 換回舊作法(走指派 API 函式)', 'grant', base_obs, red_rows, mech)
 print('  ' + v.line())
 ck('紅向框架判有效:三 _grant 換回舊作法', v.counted, v.why)

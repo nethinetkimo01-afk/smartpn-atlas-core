@@ -31,7 +31,8 @@ sys.path.insert(0, os.path.join(ROOT, 'deploy_129'))
 import _cleanup_old as C   # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import redframe as RF      # noqa: E402  紅向框架(第十六項第 1 件)
-# 紅向框架:REDFRAME_SKIP_REAL=1 → 跳過會碰真 Windows 排程器 / 使用者層環境變數的情境(H、K 之外的 R、cleanup_real)
+# 紅向框架:REDFRAME_SKIP_REAL=1 → 跳過會碰真 Windows 排程器 / 使用者層環境變數的 cleanup_real
+#   (R 情境 2026-10-17 起走 OsSandbox,不碰真系統;H 情境只在非 --redproof 模式跑,仍是真排程)
 SKIP_REAL = os.environ.get('REDFRAME_SKIP_REAL') == '1'
 
 RES = []
@@ -217,13 +218,77 @@ def scen_k(port):
     ck('K1 一地放不進去 → status=backup_failed、舊目錄仍在', r['status'] == 'backup_failed' and os.path.isdir(old), r)
 
 
+class OsSandbox:
+    """R 情境的作業系統層沙箱(紅向修理 2026-10-17):把 _cleanup_old 的 schtasks(_run)、登錄檔環境變數
+    (read_env / write_env)、行程表(list_processes)換成行程內的假貨 —— 產品的 run / plan / build_backup /
+    delete_item / gone / restore 全部照真的跑,只是它們碰到的「排程器」與「使用者層環境變數」是記憶體裡的 dict。
+    ★不建真排程、不寫 HKCU;不認得的外部指令一律丟例外(fail-loud,不得安靜放行到真系統)。"""
+    NAMES = ('_run', 'read_env', 'write_env', 'list_processes')
+
+    def __init__(self, mod):
+        self.mod, self.tasks, self.env, self.calls = mod, {}, {}, []
+        self.orig = {n: getattr(mod, n) for n in self.NAMES}
+
+    def _run(self, cmd, timeout=120):
+        self.calls.append(list(cmd))
+        if not cmd or str(cmd[0]).lower() != 'schtasks':
+            raise RuntimeError('沙箱:不認得的外部指令(不放行到真系統):%r' % (cmd,))
+        op = str(cmd[1]).lower()
+        name = cmd[cmd.index('/TN') + 1]
+        if op == '/query':
+            return (0, self.tasks[name]) if name in self.tasks else (1, 'ERROR: 沙箱裡沒有排程 %s' % name)
+        if op == '/delete':
+            return (0, 'SUCCESS') if self.tasks.pop(name, None) is not None else (1, 'ERROR: 沙箱裡沒有排程 %s' % name)
+        if op == '/create':
+            if '/XML' in cmd:
+                raw = open(cmd[cmd.index('/XML') + 1], 'rb').read()
+                xml = raw.decode('utf-16') if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else raw.decode('utf-8')
+            else:
+                tr = cmd[cmd.index('/TR') + 1]
+                xml = '<?xml version="1.0" encoding="UTF-16"?><Task><Actions><Exec><Command>%s</Command></Exec></Actions></Task>' % tr
+            self.tasks[name] = xml
+            return 0, 'SUCCESS'
+        raise RuntimeError('沙箱:不認得的 schtasks 動作 %r' % (cmd,))
+
+    def read_env(self):
+        return dict(self.env)
+
+    def write_env(self, scope, name, value, typ):
+        if value is None:
+            if (scope, name) not in self.env:
+                return False, '沙箱:%s %s 本來就不存在' % (scope, name)
+            del self.env[(scope, name)]
+        else:
+            self.env[(scope, name)] = (value, typ)
+        return True, ''
+
+    def __enter__(self):
+        for n in self.NAMES:
+            setattr(self.mod, n, (lambda: []) if n == 'list_processes' else getattr(self, n))
+        bad = [n for n in self.NAMES if getattr(self.mod, n) is self.orig[n]]
+        if bad:
+            raise RF.RedInvalid('沙箱沒裝上:%s 仍是真的' % bad)
+        return self
+
+    def __exit__(self, *a):
+        for n, f in self.orig.items():
+            setattr(self.mod, n, f)
+
+
 def scen_r(mod, port):
-    print('\n── R 複查偽造一項不符 → 清除失敗並還原 ──')
-    base = os.path.join(BASE, 'r')
+    with OsSandbox(mod) as sb:
+        return _scen_r(mod, port, sb)
+
+
+def _scen_r(mod, port, sb):
+    print('\n── R 複查偽造一項不符 → 清除失敗並還原(作業系統層沙箱:不建真排程、不寫 HKCU)──')
+    base = os.path.join(BASE, 'r' + str(len(RES)))
     tgt = mk_target(base)
     old = mk_old(base)
-    subprocess.run(['schtasks', '/Create', '/TN', TASK, '/TR', '"%s" x' % os.path.join(old, 'python', 'python.exe'), '/SC', 'ONCE', '/ST', '23:59', '/F'], capture_output=True)
+    mod._run(['schtasks', '/Create', '/TN', TASK, '/TR', '"%s" x' % os.path.join(old, 'python', 'python.exe'), '/SC', 'ONCE', '/ST', '23:59', '/F'])
     mod.write_env('使用者層', ENVN, os.path.join(old, 'python'), 1)
+    ck('R0 前提:沙箱裡排程與環境變數真的建起來了(否則 R2 的「回來」是空測)',
+       mod.task_xml(TASK) is not None and ('使用者層', ENVN) in mod.read_env(), (sorted(sb.tasks), sorted(sb.env)))
     fp0 = mod.fingerprint(old)
     os.environ['ATLAS_CLEAN_SIM_RECHECK'] = old
     lines = []
@@ -234,10 +299,13 @@ def scen_r(mod, port):
     finally:
         os.environ.pop('ATLAS_CLEAN_SIM_RECHECK', None)
     ok1 = r['status'] == 'failed_restored' and ('清除失敗:%s 仍在' % old) in r['reason']
-    ck('R1 報「清除失敗:<哪一項>」(status=failed_restored)', ok1, (r['status'], r['reason'], '\n'.join(lines)[-600:]))
-    ok2 = mod.fingerprint(old) == fp0 and mod.task_xml(TASK) is not None and ('使用者層', ENVN) in mod.read_env()
-    ck('R2 從備份包還原:舊目錄逐檔雜湊與刪前相同、排程回來、環境變數回來', ok2, (mod.fingerprint(old) == fp0, mod.task_xml(TASK) is not None))
-    cleanup_real()
+    ck('R1 報「清除失敗:<哪一項>」(status=failed_restored)', ok1, (r['status'], r['reason'], '\n'.join(lines)[-600:]),
+       got=r['status'])
+    deleted = any(len(c) > 1 and str(c[1]).lower() == '/delete' for c in sb.calls)   # 沙箱收到的指令第 2 個字是刪除
+    got2 = (mod.fingerprint(old) == fp0, mod.task_xml(TASK) is not None, ('使用者層', ENVN) in mod.read_env(), deleted)
+    ok2 = got2[0] and got2[1] and got2[2]
+    ck('R2 從備份包還原:舊目錄逐檔雜湊與刪前相同、排程回來、環境變數回來', ok2, got2, got=got2[:3])
+    ck('R3 前提:清除那一步真的刪過排程(否則「排程回來」是沒刪過)', deleted, sb.calls)
     return [ok1, ok2]
 
 
@@ -277,20 +345,24 @@ def main():
             j = len(RES)
             r1 = scen_w(m1)
             v1 = judge('① 白名單清空', W4[0], base_obs, rows(j), mech1)
-            red.append(('① 白名單清空 → W4 翻紅', not r1[3] and v1.counted))
+            red.append(('① 白名單清空 → W4 翻紅', not [o for n_, o, _g in RES[j:] if n_.startswith('W4')][0] and v1.counted))   # 原寫 r1[3] 指到 W6(索引錯),改按名字取 W4
             m2 = importlib.reload(C)
             mech2 = swap(m2, 'gate_check', lambda gate, port: (True, []))   # ② 拿掉閘
             j = len(RES)
             r2 = scen_g(m2, port)
             v2 = judge('② 拿掉閘', tuple(G), base_obs, rows(j), mech2)
             red.append(('② 拿掉閘 → G 全翻紅', not any(r2) and v2.counted))
-            if SKIP_REAL:
-                print('  紅向 ③ 拿掉還原:未跑(會用 schtasks 建真排程、寫使用者層環境變數)')
-            else:
-                m3 = importlib.reload(C)
-                m3.restore = lambda zp, items, log: (True, [])           # ③ 拿掉還原(假裝還原成功)
-                r3 = scen_r(m3, port)
-                red.append(('③ 拿掉還原 → R2 翻紅', not r3[1]))
+            # ③ 拿掉還原:R 情境改走作業系統層沙箱(OsSandbox),不再碰真排程 / HKCU → 不必再跳過
+            i2 = len(RES)
+            scen_r(importlib.reload(C), port)                           # 正向基準(沒破壞)
+            base_r = RF.observations(rows(i2))
+            R2 = [n for n, _o, _g in RES[i2:] if n.startswith('R2')]
+            m3 = importlib.reload(C)
+            mech3 = swap(m3, 'restore', lambda zp, items, log: (True, []))   # ③ 拿掉還原(假裝還原成功)
+            j = len(RES)
+            r3 = scen_r(m3, port)
+            v3 = judge('③ 拿掉還原', R2[0], base_r, rows(j), mech3)
+            red.append(('③ 拿掉還原 → R2 翻紅', not r3[1] and v3.counted))
             print()
             for n, ok in red:
                 print('  紅向 %s:%s' % (n, '紅(正確)' if ok else '綠(不合:測試沒咬到或框架判非有效)'))

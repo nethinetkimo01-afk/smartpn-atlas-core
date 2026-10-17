@@ -8,7 +8,7 @@
   D5 清除 → 連續 3 次乾淨;別的埠的服務(本機 5140)不受影響
   D6 快照同時存原始字串(netstat 該埠原始行含該 PID、PowerShell 原始 JSON)與正規化值
   D7 讀取失敗(netstat 壞掉)→ read_ok=False、clean=False、畫面第一行「快照讀取失敗」(不得當成乾淨 / 沒有差異)
-紅向(--redproof):①guards() 永遠回空 ⇒ D3 必須紅;②analyze 不讀自記清單 ⇒ D4 必須紅;③讀取失敗當成乾淨 ⇒ D7 必須紅。"""
+紅向(--redproof):①guards() 永遠回空 ⇒ D3 必須紅;②analyze 不讀自記清單 ⇒ D4 必須紅;③讀取失敗當成乾淨(改產品 snapshot 的 except 分支)⇒ D7 必須紅。"""
 import json
 import os
 import subprocess
@@ -122,13 +122,27 @@ def main(red=None):
 
         def broken(port, raw_out=None):
             raise RuntimeError('netstat 失敗:rc=1 (自測注入)')
+        orig_snap = dp.snapshot
+        if red == 3:
+            # 紅向③:破壞下在產品碼上 —— 把 drill_ports.snapshot 的「讀取失敗 → read_ok=False、clean=False」
+            # 換成「讀取失敗當成乾淨」,重新編譯進 dp 模組(機制層:錨點必須恰好命中一次)
+            import inspect
+            src = inspect.getsource(orig_snap)
+            try:
+                src = RF.replace_once(src, "snap.update(read_ok=False, read_error='%s: %s' % (type(e).__name__, e), clean=False)",
+                                      "snap.update(clean=True)")
+                exec(compile(src, dp.__file__, 'exec'), dp.__dict__)
+                if dp.snapshot is orig_snap:
+                    MECH[3] = 'dp.snapshot 沒被換掉'
+            except RF.RedInvalid as ex:
+                MECH[3] = str(ex)
         dp.listeners = broken
         try:
             s_raw = dp.snapshot(PORT)          # 被測產品的實際輸出
-            # 紅向③原寫法:在測試裡把產品輸出改成 read_ok/clean=True —— 只改測試自己的比較輸入,產品沒被破壞(恆等式)
-            s = s_raw if red != 3 else (lambda x: dict(x, read_ok=True, clean=True))(s_raw)
+            s = s_raw
         finally:
             dp.listeners = orig_l
+            dp.snapshot = orig_snap
         ck('D7 讀取失敗 → read_ok=False、clean=False、第一行「快照讀取失敗」', s['read_ok'] is False and s['clean'] is False
            and dp.describe(s)[0].strip().startswith('★快照讀取失敗'), (s.get('read_ok'), s.get('clean'), dp.describe(s)[:1]),
            got=(s_raw.get('read_ok'), s_raw.get('clean'), dp.describe(s_raw)[:1]))

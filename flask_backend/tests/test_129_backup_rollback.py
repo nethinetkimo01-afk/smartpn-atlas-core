@@ -189,7 +189,7 @@ def main():
         d.r['anchor'] = 'a' * 40
         called = []
         for nm in ('detect', 'deps', 'verify_import', 'set_remote', 'stop_before_swap',
-                   'bridge', 'first_update', 'smoke', 'integrity', 'clean_junk',
+                   'bridge', 'install_spec', 'first_update', 'smoke', 'integrity', 'clean_junk',
                    'install_rollback'):
             setattr(d, nm, (lambda n: (lambda *_a, **_k: (called.append(n), True)[1]))(nm))
         d.preflight = lambda: True
@@ -208,7 +208,7 @@ def main():
         d2.r['anchor'] = 'a' * 40
         called2 = []
         for nm in ('detect', 'deps', 'verify_import', 'set_remote', 'stop_before_swap',
-                   'bridge', 'smoke', 'integrity', 'clean_junk', 'install_rollback',
+                   'bridge', 'install_spec', 'smoke', 'integrity', 'clean_junk', 'install_rollback',
                    'multisite_backup'):
             setattr(d2, nm, (lambda n: (lambda *_a, **_k: (called2.append(n), True)[1]))(nm))
         d2.preflight = lambda: True
@@ -234,7 +234,7 @@ def main():
         d3.r['anchor'] = 'a' * 40
         called3 = []
         for nm in ('detect', 'deps', 'verify_import', 'set_remote', 'stop_before_swap',
-                   'bridge', 'first_update', 'integrity', 'clean_junk', 'install_rollback',
+                   'bridge', 'install_spec', 'first_update', 'integrity', 'clean_junk', 'install_rollback',
                    'multisite_backup'):
             setattr(d3, nm, (lambda n: (lambda *_a, **_k: (called3.append(n), True)[1]))(nm))
         d3.preflight = lambda: True
@@ -261,7 +261,7 @@ def main():
         d4.r['anchor'] = 'a' * 40
         called4 = []
         for nm in ('detect', 'deps', 'verify_import', 'set_remote', 'stop_before_swap',
-                   'bridge', 'first_update', 'smoke', 'integrity', 'clean_junk',
+                   'bridge', 'install_spec', 'first_update', 'smoke', 'integrity', 'clean_junk',
                    'install_rollback', 'multisite_backup'):
             setattr(d4, nm, (lambda n: (lambda *_a, **_k: (called4.append(n), True)[1]))(nm))
         d4.preflight = lambda: True
@@ -270,8 +270,8 @@ def main():
         r4 = safe_run(d4, 'G')
         ck('G-1 ★全綠時 run_all 回 ok=True', r4['ok'] is True, 'stage=%s' % r4['stage'])
         ck('G-2 ★全綠時 restore **不**被叫到', 'restore' not in called4)
-        want = ['multisite_backup', 'detect', 'deps', 'verify_import', 'set_remote',
-                'stop_before_swap', 'bridge', 'first_update', 'smoke', 'integrity']
+        want = ['multisite_backup', 'detect', 'deps', 'verify_import',
+                'stop_before_swap', 'bridge', 'install_spec', 'first_update', 'smoke', 'integrity']
         ck('G-3 ★★八步順序正確（②備份→③停服務→④換碼→⑤⑥→⑦冒煙→⑧完整性）',
            [c for c in called4 if c in want] == want, '實得：%s' % called4)
 

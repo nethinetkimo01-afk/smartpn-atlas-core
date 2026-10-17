@@ -182,13 +182,33 @@ def main():
         r1 = static(read_old)
         v1 = judge('① 改前版本 %s 的安裝鏈' % OLD_REV, 'S1')
 
-        def hardcoded(port, cfg=None, explicit_root=None, confirm_paths=(), tasks=None, lst=None, resume=False):
-            return {'ok': True, 'root': os.path.normpath(cfg['default_root']), 'lines': ['(寫死:一律用預設路徑 %s)' % cfg['default_root']]}
-        print('紅向②:decide 換成「永遠用預設路徑」')
+        # 紅向②(2026-10-17 改):破壞下在產品碼 _site_detect.decide 上 —— 在「算完候選、還沒做任何停手判斷」那一行
+        #   之後直接 r.update(ok=True, root=default) 回傳(= 安裝目標寫死成包內預設),其餘偵測照真的跑。
+        #   原寫法是整個換成測試自寫的 hardcoded(),被測 decide 被呼叫 0 次(恆等式)。
+        import inspect
+        mech2 = None
+        broken = None
+        try:
+            src2 = RF.replace_once(inspect.getsource(_real_decide),
+                                   '    target = explicit_root and os.path.normpath(explicit_root)',
+                                   '    target = explicit_root and os.path.normpath(explicit_root)\n'
+                                   "    r.update(ok=True, root=default); lines.append('  (紅向②破壞:寫死一律用預設路徑 %s)' % default); return r")
+            ns = dict(site.__dict__)
+            exec(compile(src2, site.__file__, 'exec'), ns)
+            broken = ns['decide']
+            if broken is _real_decide:
+                mech2 = 'decide 沒被換掉'
+        except RF.RedInvalid as ex:
+            mech2 = str(ex)
+
+        def hardcoded(*a, **k):
+            CALLS[0] += 1                      # 被測產品(改壞的 decide)真的被呼叫
+            return broken(*a, **k)
+        print('紅向②:decide 換成「永遠用預設路徑」(改產品 decide 本體)')
         ROWS.clear()
         CALLS[0] = 0
-        r2 = scenarios(hardcoded)
-        v2 = judge('② decide 換成永遠用預設路徑', ('S2', 'S3', 'S5', 'S7', 'S8'), None if hardcoded is not site.decide else 'decide 沒被換掉')
+        r2 = scenarios(hardcoded) if broken else [True] * 16
+        v2 = judge('② decide 換成永遠用預設路徑', ('S2', 'S3', 'S5', 'S7', 'S8'), mech2)
         need = {1: 'S2', 3: 'S3', 5: 'S5', 7: 'S7', 8: 'S8'}         # scenarios 結果順序:前提、S2、S9、S3、S4、S5、S6、S7、S8、R1…(C-1493 插入 S9 後索引未跟著挪,10-15 修)
         red = [need[i] for i in need if not r2[i]]
         print('紅向③:decide 的續裝放寬拿掉(resume 一律當 False)')

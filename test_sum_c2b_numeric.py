@@ -80,11 +80,13 @@ def main():
     try:
         _r = db.get_ie_sum(19, 120)
         red_rows = [('h19', _r.get('ok') is True, _h19(_r))]
-    except TypeError:
+    except TypeError as ex:
         crashed = True
+        # 紅向框架(2026-10-17 改):get_ie_sum(19) 丟 TypeError 本身就是被測產品這一輪的行為 → 記成觀測值
+        #   (ok=False、觀測=例外型別與訊息),不再當成「沒跑到」。正向那一輪的觀測是 (True, 人數, 人數)。
+        red_rows = [('h19', False, ('例外', type(ex).__name__, str(ex)[:120]))]
     finally:
         db._ie_num = orig
-    # 紅向框架:「崩潰也算紅」→ 中斷 = 該輪沒有觀測值 = 無效
     v = RF.judge('③ 抽掉 _ie_num(換 identity)→ header 19', 'h19', base_obs, red_rows, mech)
     print('  ' + v.line())
     rec('紅向框架判有效:③ 抽掉 _ie_num', v.counted, v.why)

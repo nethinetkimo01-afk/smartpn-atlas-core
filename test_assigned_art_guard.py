@@ -96,7 +96,20 @@ def n_assign(P, h=None):
 
 
 def start(P, red=''):
-    s = socket.socket(); s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]; s.close()
+    port = None
+    for cand in range(int(os.environ.get('GRD_PORT_LO', '5823')), int(os.environ.get('GRD_PORT_HI', '5839')) + 1):
+        s = socket.socket()
+        try:
+            if s.connect_ex(('127.0.0.1', cand)) == 0:
+                continue                      # 有人在聽 → 不用
+            s.close(); s = socket.socket(); s.bind(('127.0.0.1', cand)); port = cand
+            break
+        except OSError:
+            continue
+        finally:
+            s.close()
+    if port is None:
+        raise RuntimeError('埠範圍內沒有空埠')
     env = dict(os.environ, ATLAS_DB=P, ATLAS_PORT=str(port), SKIP_SCHEMA_GUARD='1', PYTHONIOENCODING='utf-8')
     cmd = [sys.executable, '-u', os.path.join(ROOT, 'tools', '_red_server.py'), red] if red else [sys.executable, '-u', 'serve.py']
     srv = subprocess.Popen(cmd, cwd=FB, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -223,18 +236,22 @@ def main():
     # 紅向框架:正向基準 —— 另一份新庫、同兩個動作、不破壞
     P3b = os.path.join(tempfile.mkdtemp(prefix='grd3b_'), 'cb.db')
     db, idsb = build(P3b)
+    # ★2026-10-17 紅向修理:fn.transfer 原本用「只抽 W2」——hW 另有 W1 掛 G1,抽 W2 不會讓 hW 失去 Model,
+    #   產品本來就不擋(正確行為),所以正向那一輪 fn.transfer 就「紅」、談不上翻紅。改成 hX 兩個 ART 整批抽離
+    #   (= 一-8 同形狀:已指派 header 會因此失去 Model → 必擋)。
+    XB = lambda i: [{'art': 'GRD-X1', 'header_id': i['hX']}, {'art': 'GRD-X2', 'header_id': i['hX']}]  # noqa: E731
     base_fn = fn_rows(P3b, idsb, db.remove_art_from_header('GRD-Y', idsb['hY'], confirm_delete=True),
-                      db.transfer_arts([{'art': 'GRD-W2', 'header_id': idsb['hW']}], to_model_id=None, user='mgr'))
+                      db.transfer_arts(XB(idsb), to_model_id=None, user='mgr'))
     P3 = os.path.join(tempfile.mkdtemp(prefix='grd3_'), 'c.db')
     db, ids = build(P3)
     o = db._assignees_of_header
     db._assignees_of_header = lambda *a, **k: []
     mech_a = None if db._assignees_of_header is not o else '_assignees_of_header 沒被換掉'
     r = db.remove_art_from_header('GRD-Y', ids['hY'], confirm_delete=True)
-    r2 = db.transfer_arts([{'art': 'GRD-W2', 'header_id': ids['hW']}], to_model_id=None, user='mgr')
+    r2 = db.transfer_arts(XB(ids), to_model_id=None, user='mgr')
     db._assignees_of_header = o
     judge('四-a 函式層拿掉檢查 → remove_art_from_header', 'fn.remove', base_fn, fn_rows(P3, ids, r, r2), mech_a)
-    judge('四-a 函式層拿掉檢查 → transfer_arts(W2 抽離 Model)', 'fn.transfer', base_fn, fn_rows(P3, ids, r, r2), mech_a)
+    judge('四-a 函式層拿掉檢查 → transfer_arts(hX 兩個 ART 整批抽離 Model)', 'fn.transfer', base_fn, fn_rows(P3, ids, r, r2), mech_a)
     ck('四-a 紅向(函式層):拿掉檢查 → 已指派的真的被移到沒有 ART(指派一起消失)、Model 真的被抽掉', r.get('ok') is True and r.get('deleted_header') is True
        and n_assign(P3, ids['hY']) == 0 and r2.get('ok') is True, (r, r2))
     # (b) 整台服務拿掉檢查
@@ -251,10 +268,15 @@ def main():
             rows.append(('api.remove', st == 422, (st, j.get('code'), n_assign(P4, ids['hY']))))
             if red:
                 ck('四-b 紅向(API):拿掉檢查 → 回 200、已指派的真的被清掉(證明二-1 的 422 不是永遠綠)', st == 200 and n_assign(P4, ids['hY']) == 0, (st, j))
-            st, j = api(base, ck_, '/api/ie/transfer_art', {'items': [{'art': 'GRD-W2', 'header_id': ids['hW']}], 'to_model_id': None})
-            rows.append(('api.transfer', st == 422, (st, j.get('code'))))
+            # ★2026-10-17 紅向修理:被測改成 hX 兩個 ART 整批抽離 Model(必擋);原本「只抽 W2」產品本來就不擋(正確),
+            #   正向就紅。抽 W2 那一步保留成下面畫面那一步的前置(之後 W1 是 hW 最後一個有 Model 的 ART)。
+            st, j = api(base, ck_, '/api/ie/transfer_art', {'items': [{'art': 'GRD-X1', 'header_id': ids['hX']},
+                                                                     {'art': 'GRD-X2', 'header_id': ids['hX']}], 'to_model_id': None})
+            rows.append(('api.transfer', st == 422, (st, j.get('code'), q(P4, "select count(*) from ob_articles where header_id=? and model_id is null", ids['hX'])[0][0])))
             if red:
                 ck('四-c 紅向(API):拿掉檢查 → transfer_art 回 200', st == 200 and j.get('ok') is True, (st, j))
+            st0, j0 = api(base, ck_, '/api/ie/transfer_art', {'items': [{'art': 'GRD-W2', 'header_id': ids['hW']}], 'to_model_id': None})
+            ck('四-b~d %s 前置:抽 W2(hW 仍有 W1 掛 Model,不該被擋)→ 200' % lab, st0 == 200, (st0, j0))
             from playwright.sync_api import sync_playwright
             with sync_playwright() as pw:
                 br = pw.chromium.launch()

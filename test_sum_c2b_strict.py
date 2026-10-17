@@ -53,14 +53,26 @@ def api_oracle_part():
     import database as db
     c = sqlite3.connect(work); c.row_factory = sqlite3.Row
 
+    # ★2026-10-17 紅向修理:oracle 補「只讀當前有效版本」—— 合約見 00_HANDOFF/39_VERSION_CONTROL_DESIGN.md:18
+    #   (另存新檔＝複製一份含該版所有工序資料 → 各版工序分開存,視圖只看一版)與 database.py _eff_stage_clause 註解
+    #   (「限制在其 effective stage……防止聚合重複計算」)。原 oracle 把同 header 所有版本(含 stage_id 為 NULL 的
+    #   舊列)全加總,沙箱庫 header 58 有兩版 → oracle 多算(stitching 48 vs 34、assembly 33 vs 0)、正向就紅。
+    #   有效版本的選法照規格「鎖定版優先,否則最新版」,用獨立 SQL 自算(不呼叫產品的 _effective_stage_id)。
+    def _eff_filter(hid):
+        r = c.execute("SELECT id FROM ie_stage WHERE header_id=? ORDER BY COALESCE(is_approved,0) DESC, id DESC LIMIT 1",
+                      (hid,)).fetchone()
+        return (" AND stage_id=?", [r[0]]) if r else ("", [])
+
     def oracle_actual_ops(hid, seg):   # stitching/assembly/stf：獨立原始 actual 側算
+        sf, sp = _eff_filter(hid)
         rows = c.execute("SELECT zone, actual_operators FROM ie_process WHERE header_id=? AND segment=? "
-                         "AND (flag IS NULL OR flag!='deleted')", (hid, seg)).fetchall()
+                         "AND (flag IS NULL OR flag!='deleted')" + sf, [hid, seg] + sp).fetchall()
         off = OFF.get(seg, [])
         return round(sum((_n(r['actual_operators']) or 0.0) for r in rows if r['zone'] not in off), 4)
     def oracle_tct(hid, seg):          # 各段 tct＝原始 standard_time 之和（排 offline）
+        sf, sp = _eff_filter(hid)
         rows = c.execute("SELECT zone, standard_time FROM ie_process WHERE header_id=? AND segment=? "
-                         "AND (flag IS NULL OR flag!='deleted')", (hid, seg)).fetchall()
+                         "AND (flag IS NULL OR flag!='deleted')" + sf, [hid, seg] + sp).fetchall()
         off = OFF.get(seg, [])
         return round(sum((_n(r['standard_time']) or 0.0) for r in rows if r['zone'] not in off), 2)
     def oracle_cutting_ops(hid):       # cutting theory 是 cell_data 衍生欄 → 用 cell_data 聚合（非原始欄）
@@ -89,9 +101,10 @@ def api_oracle_part():
     #  每格帶自己的容差與 null 政策，語意與修前逐字相同：
     #    'api_req'  ── api 為 None 即判不符（ops/tct/群組 mp 七格）
     #    'both_nul' ── 兩邊 null 狀態需一致，皆非 null 才比值（pph 三格）
-    def collect_cells(h):
-        """只取數不判斷：回傳 {格名: (api值, oracle期望值, 容差, null政策)}；取不到回 None。"""
-        d = db.get_ie_sum(h, 120)
+    def collect_cells(h, sum_fn=None):
+        """只取數不判斷：回傳 {格名: (api值, oracle期望值, 容差, null政策)}；取不到回 None。
+        sum_fn:紅向用(改壞的產品 get_ie_sum);預設 = 產品原版。"""
+        d = (sum_fn or db.get_ie_sum)(h, 120)
         if not d.get('ok'): return None
         eol = d['eolr']
         cm = {
@@ -131,6 +144,20 @@ def api_oracle_part():
                     bad.append((h, k, api, ora))
         return bad
 
+    import inspect
+
+    def broken_sum(old, new):
+        """把產品 database.get_ie_sum 的原始碼改一處(RF.replace_once:錨點恰好一次)後編譯成一支壞掉的 get_ie_sum。
+        回 (壞函式, 機制層錯誤)。編譯進 database 模組字典的副本 → 不動到原模組。"""
+        try:
+            src = RF.replace_once(inspect.getsource(db.get_ie_sum), old, new)
+            ns = dict(db.__dict__)
+            exec(compile(src, db.__file__, 'exec'), ns)
+            f = ns['get_ie_sum']
+            return (f, None) if f is not db.get_ie_sum else (None, 'get_ie_sum 沒被換掉')
+        except RF.RedInvalid as ex:
+            return None, str(ex)
+
     mism = []; cells = 0; cellmaps = {}
     for h in hids:
         cm = collect_cells(h)
@@ -149,10 +176,15 @@ def api_oracle_part():
         (row['ops'] or 0) > 0 and d['stf']['operators'] is None and d['stf'].get('frozen') is True
         and d['groups']['csa']['mp'] is not None,
         f"側算 stf 人數={round(row['ops'],2)} 端點 stf ops={d['stf']['operators']} csa.mp={d['groups']['csa']['mp']}")
-    # 紅向框架:這條沒有下任何破壞(正向斷言命名成紅向),正向與「紅向」是同一次觀測
-    _stf = [('stf', d['stf']['operators'] is None and d['stf'].get('frozen') is True,
-             (d['stf']['operators'], d['stf'].get('frozen'), d['groups']['csa']['mp']))]
-    judge('A 大底課有資料卻留白(沒有破壞)', 'stf', _stf, list(_stf))
+    # 紅向框架(2026-10-17 改):原本沒有下任何破壞(正向與「紅向」是同一次觀測)。
+    #   改成破壞產品:get_ie_sum 裡「大底課一律回 None + frozen」那一行改寫到別的鍵 → 大底課改吃前面迴圈算出的人數。
+    def _stf_rows(dd):
+        return [('stf', dd['stf']['operators'] is None and dd['stf'].get('frozen') is True,
+                 (dd['stf']['operators'], dd['stf'].get('frozen'), dd['groups']['csa']['mp']))]
+    f_stf, mech_stf = broken_sum("    seg_results['stf'] = {'operators': None, 'pph': None, 'tct_sum': None,",
+                                 "    seg_results['_stf_frozen_removed_by_redproof'] = {'operators': None, 'pph': None, 'tct_sum': None,")
+    judge('A 大底課有資料卻留白(拿掉產品的大底課凍結)', 'stf', _stf_rows(d),
+          _stf_rows(f_stf(hid_stf, 120)) if f_stf else [], mech_stf)
 
     # ★紅向（A8-2 修後版）：**跑同一支 detect_mismatch**——真資料回「乾淨」、注入資料回「抓到」。
     #   修前是 `abs(api_v - api_v) <= 0.02`：同一個數跟自己比、恆真、沒碰到比對器（真紅舉證見上方註解）。
@@ -165,9 +197,18 @@ def api_oracle_part():
         clean = detect_mismatch(tgt, cellmaps[tgt])                      # 同一支：真資料
         caught = detect_mismatch(tgt, cellmaps[tgt], perturb_key=PK)     # 同一支：注入 +1
         hit = [x for x in caught if x[1] == PK]
-        # 紅向框架:注入只動測試自己的期望值(oracle +1),被測產品值 get_ie_sum 沒被破壞 → 觀測值 = 產品回傳的該格值
-        judge('A 同一支 detect_mismatch 灌錯一格(+1,只動期望值)', PK,
-              [(PK, not clean, cellmaps[tgt][PK][0])], [(PK, not hit, cellmaps[tgt][PK][0])])
+        # 紅向框架(2026-10-17 改):原本注入只動測試自己的期望值(oracle +1),產品沒被破壞。
+        #   改成破壞產品:get_ie_sum 算完每段人數後,stitching 那段 +1(= 產品灌錯一格),取數照真的走 collect_cells。
+        f_bad, mech_bad = broken_sum("        pph = round(target_output / ops_sum / 8, 3) if ops_sum else None",
+                                     "        ops_sum = ops_sum + (1.0 if seg == 'stitching' else 0.0)   # 紅向:產品灌錯一格\n"
+                                     "        pph = round(target_output / ops_sum / 8, 3) if ops_sum else None")
+        red_rows = []
+        if f_bad:
+            cm_bad = collect_cells(tgt, f_bad)
+            bad_names = [x[1] for x in detect_mismatch(tgt, cm_bad)] if cm_bad else None
+            red_rows = [(PK, bad_names is not None and PK not in bad_names, cm_bad[PK][0] if cm_bad else None)]
+        judge('A 同一支 detect_mismatch:產品 get_ie_sum 的 stitching 人數灌錯 +1', PK,
+              [(PK, PK not in [x[1] for x in clean], cellmaps[tgt][PK][0])], red_rows, mech_bad)
         rec("A ★紅向：**同一支** detect_mismatch 對真資料判乾淨、對「灌錯一格(+1)」判不符且指名該格"
             "（偵測器被放寬成永不判不符 → 本條立刻紅）",
             not clean and len(hit) >= 1,
@@ -182,9 +223,12 @@ def api_oracle_part():
     try:
         _r19 = db.get_ie_sum(19, 120)
         red19 = [('h19', bool(_r19.get('ok')), (_r19.get('ok'), (_r19.get('stitching') or {}).get('operators')))]
-    except TypeError: crashed = True
+    except TypeError as ex:
+        crashed = True
+        # 紅向框架(2026-10-17 改):get_ie_sum(19) 丟 TypeError 本身就是被測產品這一輪的行為 → 記成觀測值
+        #   (ok=False、觀測=例外型別與訊息),不再當成「沒跑到」。正向那一輪的觀測是 (True, 人數)。
+        red19 = [('h19', False, ('例外', type(ex).__name__, str(ex)[:120]))]
     finally: db._ie_num = orig
-    # 紅向框架:「崩潰也算紅」→ 中斷 = 該輪沒有觀測值 = 無效
     judge('A 抽掉 _ie_num(換 identity)→ header 19', 'h19', base19, red19, mech19)
     rec("A ★紅向：抽掉 _ie_num(換 identity) → header 19 必崩 TypeError(本批自含實得，非轉引)", crashed,
         f"抽掉後崩潰={crashed}；還原後 header19 ok={db.get_ie_sum(19,120).get('ok')}")
@@ -269,8 +313,23 @@ def frontend_part():
           b.remove(); return {dead, prod};
         }""")
         inj, _prod_dead = inj['dead'], inj['prod']
-        # 紅向框架:注入的是測試自己加的假按鈕,產品頁面沒被破壞(恆等式)→ 觀測值 = 產品頁面自己的死鈕清單
-        judge('B 注入假死鈕(測試自己加的按鈕)', 'dead', [('dead', clicked['dead'] == 0, _base_dead)], [('dead', inj == 0, _prod_dead)])
+        # 紅向框架(2026-10-17 改):原本注入的是測試自己加的假按鈕,產品頁面沒被破壞(恆等式)。
+        #   改成破壞產品頁面:挑一顆產品自己的可見按鈕,把它 onclick 呼叫的全域函式拿掉(= 產品 JS 少了那支 handler),
+        #   再用同一支偵測器掃產品按鈕;掃完放回。機制層:找不到可拿的函式 / 拿完仍是函式 → 紅向無效。
+        brk = pg.evaluate("""()=>{
+          const SKIP=new Set(['window','location','alert','confirm','console','event','document','if','for','while','return','switch','var','let','const','function','this','true','false']);
+          const scan=()=>{const out=[];for(const x of [...document.querySelectorAll('button,[onclick]')].filter(e=>e.offsetParent!==null)){const oc=x.getAttribute('onclick')||'';const m=oc.match(/^\\s*([a-zA-Z_$][\\w$]*)\\s*\\(/);if(!m)continue;if(SKIP.has(m[1]))continue;if(typeof window[m[1]]!=='function')out.push(m[1]);}return out;};
+          let fn=null;
+          for(const x of [...document.querySelectorAll('button,[onclick]')].filter(e=>e.offsetParent!==null)){const oc=x.getAttribute('onclick')||'';const m=oc.match(/^\\s*([a-zA-Z_$][\\w$]*)\\s*\\(/);if(m && !SKIP.has(m[1]) && typeof window[m[1]]==='function'){fn=m[1];break;}}
+          if(!fn) return {mech:'找不到產品按鈕呼叫的全域函式可拿掉'};
+          const keep=window[fn]; window[fn]=undefined;
+          const still=(typeof window[fn]==='function');
+          const prod=scan();
+          window[fn]=keep;
+          return {fn, prod, mech: still ? ('拿掉 '+fn+' 後仍是函式') : null};
+        }""")
+        judge('B 拿掉產品按鈕的 handler(%s)' % brk.get('fn'), 'dead', [('dead', clicked['dead'] == 0, _base_dead)],
+              [('dead', len(brk.get('prod') or []) == 0, brk.get('prod'))] if not brk.get('mech') else [], brk.get('mech'))
         rec('B ★紅向：注入假死鈕(onclick=不存在函式) → 偵測器抓到 dead≥1（證偵測器非恆綠）', inj >= 1, f"注入後 dead={inj}")
         rec('B 全程 0 pageerror 0 HTTP 500', len(errs) == 0 and len(net500) == 0, f'pageerr={errs[:2]} 500={net500[:2]}')
         ctx.close(); b.close()

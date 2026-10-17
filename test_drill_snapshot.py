@@ -123,32 +123,8 @@ def run(red=False):
                 pass
 
 
-def main():
-    before_own = D.sg.OWN_TASKS and 'atlas_pack_drill_nightly'
-    own_pre = sc('/query', '/tn', before_own).returncode == 0
-    if own_pre:
-        print('[中止] 白名單名字「%s」現在本機就存在,測試不動它(怕動到真排程)' % before_own)
-        return 2
-    r = run()
-    print('快照步驟結果:', {k: (v[:90] if isinstance(v, str) else v) for k, v in r.items()})
-    ck('基線不丟', r['base'] is None, r['base'])
-    ck('一 停用白名單外假排程 ⇒ 當場停,指名 步一/假排程/狀態變化', r['dis'] and '步一' in r['dis'] and FAKE.lower() in r['dis'].lower() and '狀態' in r['dis'] and '→' in r['dis'], r['dis'])
-    ck('二 刪掉白名單外假排程 ⇒ 當場停,指名 步二/假排程/消失', r['del'] and '步二' in r['del'] and FAKE.lower() in r['del'].lower() and '消失' in r['del'], r['del'])
-    ck('三 白名單內出現不算差異', r['own'] is None, r['own'])
-    ck('三b 白名單內消失不算差異', r['own2'] is None, r['own2'])
-    # 四 快照讀取失敗
-    reset()
-    good = D.sched_snapshot
-    D.sched_snapshot = lambda *a, **k: (False, '模擬讀取失敗')
-    try:
-        d = drift('步四:快照壞掉')
-    finally:
-        D.sched_snapshot = good
-    ck('四 快照讀取失敗 ⇒ 丟錯並標明讀取失敗(不當成沒差異)', d and '讀取失敗' in d, d)
-    ck('四b 失敗後 stopped 有記', D._SNAP['stopped'] is not None and '讀取失敗' in str(D._SNAP['stopped']), D._SNAP['stopped'])
-    # 五 落檔
-    files = sorted(os.listdir(os.path.join(OUT, '排程快照_20261013_T')))
-    ck('五 每一步都有落檔,檔名帶輪次與步序', len(files) >= 6 and all(f.startswith('第T輪_步') for f in files), files[:5])
+def pure_part():
+    """不碰排程器的純函式段(六/十三):_sched_diff 壞輸入、_canon_ts 時間解析。--pure 只跑這段。"""
     # 六 到期自己跑(下次執行時間在過去 ⇒ 自然後移)不算;下次執行在未來卻被動(≥10 分鐘)才算
     pa = {'x': {'name': 'FOO', 'state': 'a', 'last': 'L', 'next': '2026/10/13 下午 02:15:16'}}
     pb = {'x': {'name': 'FOO', 'state': 'a', 'last': 'L', 'next': '2026/10/14 下午 02:15:16'}}
@@ -176,10 +152,54 @@ def main():
     ck('十三b 上午 04:34:40 仍是 04:34:40', D._canon_ts('2026/10/14 上午 04:34:40') == '2026-10-14 04:34:40' and D._canon_ts('10/14/2026 4:34:40 AM') == '2026-10-14 04:34:40')
     ck('十三c 認不得的非 ASCII 標記 + 12 小時內 ⇒ 不猜(保留原字串,不當成 24 小時制)', D._canon_ts('2026/10/14 ¤U¤È 04:34:40') != '2026-10-14 04:34:40', D._canon_ts('2026/10/14 ¤U¤È 04:34:40'))
     ck('十三d 紅向:舊解析(只認下午/pm)吃 p. m. 會判成 04:34:40(證明新測試真的在測)', _old_parse('2026/10/14 4:34:40 p. m.') == '2026-10-14 04:34:40')
-    # 紅向框架:十三d 只跑測試自寫的 _old_parse,被測的 D._canon_ts 一行都沒跑(在測試裡重寫舊演算法)→ 紅向那一輪沒有被測觀測值
+    # 紅向框架(2026-10-17 改):原本十三d 只跑測試自寫的 _old_parse,被測的 D._canon_ts 一行都沒跑(恆等式)。
+    #   改成破壞產品:把 D._parse_ts 的「'p. m.' / 'P.M.' / 'PM' 一律正規化成 'pm'」那一行換回舊寫法(只做 casefold),
+    #   重新編譯進 D 模組(錨點恰好一次),同一支 D._canon_ts 吃 p. m. → 應翻紅;跑完放回原函式。
+    import inspect
     _bt = D._canon_ts('2026/10/14 4:34:40 p. m.')
-    print('  (紅向「十三d」那一輪被測程式 _canon_ts 被呼叫 0 次 —— 只跑測試自寫的 _old_parse)')
-    judge('十三d 舊解析吃 p. m.(測試自寫 _old_parse)', 'canon', [('canon', _bt == '2026-10-14 16:34:40', _bt)], [])
+    _orig_pt, _m13, _rt = D._parse_ts, None, None
+    try:
+        _src13 = RF.replace_once(inspect.getsource(_orig_pt), r"low = re.sub(r'[\s.]+', '', x.casefold())",
+                                 "low = x.casefold()   # 紅向:舊解析,不把 p. m. 正規化成 pm")
+        exec(compile(_src13, D.__file__, 'exec'), D.__dict__)
+        if D._parse_ts is _orig_pt:
+            _m13 = '_parse_ts 沒被換掉'
+        _rt = D._canon_ts('2026/10/14 4:34:40 p. m.')
+    except RF.RedInvalid as ex:
+        _m13 = str(ex)
+    finally:
+        D._parse_ts = _orig_pt
+    judge('十三d 產品 _parse_ts 退回舊解析(不正規化 p. m.)', 'canon', [('canon', _bt == '2026-10-14 16:34:40', _bt)],
+          [('canon', _rt == '2026-10-14 16:34:40', _rt)] if not _m13 else [], _m13)
+
+
+def main():
+    before_own = D.sg.OWN_TASKS and 'atlas_pack_drill_nightly'
+    own_pre = sc('/query', '/tn', before_own).returncode == 0
+    if own_pre:
+        print('[中止] 白名單名字「%s」現在本機就存在,測試不動它(怕動到真排程)' % before_own)
+        return 2
+    r = run()
+    print('快照步驟結果:', {k: (v[:90] if isinstance(v, str) else v) for k, v in r.items()})
+    ck('基線不丟', r['base'] is None, r['base'])
+    ck('一 停用白名單外假排程 ⇒ 當場停,指名 步一/假排程/狀態變化', r['dis'] and '步一' in r['dis'] and FAKE.lower() in r['dis'].lower() and '狀態' in r['dis'] and '→' in r['dis'], r['dis'])
+    ck('二 刪掉白名單外假排程 ⇒ 當場停,指名 步二/假排程/消失', r['del'] and '步二' in r['del'] and FAKE.lower() in r['del'].lower() and '消失' in r['del'], r['del'])
+    ck('三 白名單內出現不算差異', r['own'] is None, r['own'])
+    ck('三b 白名單內消失不算差異', r['own2'] is None, r['own2'])
+    # 四 快照讀取失敗
+    reset()
+    good = D.sched_snapshot
+    D.sched_snapshot = lambda *a, **k: (False, '模擬讀取失敗')
+    try:
+        d = drift('步四:快照壞掉')
+    finally:
+        D.sched_snapshot = good
+    ck('四 快照讀取失敗 ⇒ 丟錯並標明讀取失敗(不當成沒差異)', d and '讀取失敗' in d, d)
+    ck('四b 失敗後 stopped 有記', D._SNAP['stopped'] is not None and '讀取失敗' in str(D._SNAP['stopped']), D._SNAP['stopped'])
+    # 五 落檔
+    files = sorted(os.listdir(os.path.join(OUT, '排程快照_20261013_T')))
+    ck('五 每一步都有落檔,檔名帶輪次與步序', len(files) >= 6 and all(f.startswith('第T輪_步') for f in files), files[:5])
+    pure_part()
     ok_s, cur_s = D.sched_snapshot()
     ck('十四(C-1474)快照每條都存原始字串 last_raw/next_raw', ok_s and all('last_raw' in v and 'next_raw' in v for v in cur_s.values()), list(cur_s.values())[:1])
     # 七 介面語言中英切換(第 1 輪實例:就緒/已啟用 → Ready/Enabled 被誤判 27 條)不算差異
@@ -271,4 +291,12 @@ def main():
 
 
 if __name__ == '__main__':
+    if '--pure' in sys.argv:
+        # ★紅向修理 2026-10-17:不碰真排程器的模式 —— 只跑純函式段(六d/六e 壞輸入、十三d 改產品 _parse_ts)。
+        #   一/二(真建/停用/刪除假排程)需要真 Windows 排程器、沒有沙箱 → 這個模式不跑,維持「未跑」。
+        print('[--pure] 只跑不碰排程器的純函式段;一/二 需要真排程器,本模式不跑(未跑)')
+        pure_part()
+        print('結果:%d/%d 綠' % (sum(RES), len(RES)))
+        print('紅向框架:' + RF.summary(VERDICTS))
+        sys.exit(0 if all(RES) else 1)
     sys.exit(main())

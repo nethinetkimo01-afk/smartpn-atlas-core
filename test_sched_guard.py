@@ -7,6 +7,7 @@
   五 全樹靜態掃描:除 sched_guard.py 自己外,沒有任何 .py/.bat/.cmd/.ps1 直接寫 `schtasks … /delete`、`/change … /disable`、`Unregister-/Disable-/Set-ScheduledTask`
   紅向:① 把白名單換成前綴寫法 ⇒ 三/二翻紅 ② 白名單外的假排程在前綴寫法下被刪 ③ 往樹裡丟一支有 `schtasks /delete` 的檔 ⇒ 靜態掃描抓到
   python test_sched_guard.py"""
+import io
 import os
 import re
 import subprocess
@@ -38,7 +39,38 @@ def ck(n, ok, d=''):
     sys.stdout.flush()
 
 
+# ★紅向修理 2026-10-17:--sandbox → 第三段改走「行程內假排程器」(SANDBOX_TASKS),不建 / 不刪真排程。
+#   sched_guard 的 delete_task / disable_task 本來就吃呼叫端給的 run 函式(產品既有注入點),所以白名單 + 註冊紀錄
+#   那兩關照真的跑,只是最後下的 schtasks 指令打在記憶體裡的假排程器上。不帶 --sandbox = 原本真排程器的行為。
+SANDBOX = '--sandbox' in sys.argv
+SANDBOX_TASKS = {}
+
+
+def _sandbox_run(argv):
+    a = [str(x) for x in argv]
+    if not a or a[0].lower() != 'schtasks':
+        raise RuntimeError('沙箱:不認得的外部指令(不放行到真系統):%r' % (a,))
+    op = a[1].lower()
+    name = a[a.index('/tn') + 1] if '/tn' in a else a[a.index('/TN') + 1]
+    key = name.strip().lstrip('\\').casefold()
+    if op == '/query':
+        return subprocess.CompletedProcess(a, 0 if key in SANDBOX_TASKS else 1, '', '')
+    if op == '/delete':
+        return subprocess.CompletedProcess(a, 0 if SANDBOX_TASKS.pop(key, None) is not None else 1, '', '')
+    if op == '/create':
+        SANDBOX_TASKS[key] = 'enabled'
+        return subprocess.CompletedProcess(a, 0, 'SUCCESS', '')
+    if op == '/change':
+        if key not in SANDBOX_TASKS:
+            return subprocess.CompletedProcess(a, 1, '', 'ERROR')
+        SANDBOX_TASKS[key] = 'disabled' if '/disable' in [x.lower() for x in a] else 'enabled'
+        return subprocess.CompletedProcess(a, 0, 'SUCCESS', '')
+    raise RuntimeError('沙箱:不認得的 schtasks 動作 %r' % (a,))
+
+
 def real(*a):
+    if SANDBOX:
+        return _sandbox_run(list(a))
     return subprocess.run(list(a), capture_output=True, encoding='utf-8', errors='replace')
 
 
@@ -114,7 +146,7 @@ def main():
     try:
         cleaned = []
         for nm in list(sg.OWN_TASKS) + [FAKE]:            # 「清理面對一個名字很像的排程」:對全部已知名 + 假排程各跑一次清理
-            rr, refused, msg = sg.delete_task(lambda a: subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace'), nm, who='cleanup')
+            rr, refused, msg = sg.delete_task(lambda a: real(*a), nm, who='cleanup')
             if nm == FAKE:
                 cleaned.append((refused, msg))
         ck('三-1 ★清理跑完之後假排程還在(白名單外的名字很像的排程一個字都沒動)', task_exists(FAKE))
@@ -126,7 +158,7 @@ def main():
         orig = sg.in_whitelist
         sg.in_whitelist = lambda n, names=None: (n or '').strip().casefold().startswith('smartpn')       # 前綴寫法
         mech1 = None if sg.in_whitelist is not orig else 'in_whitelist 沒被換掉'
-        rr, refused, msg = sg.delete_task(lambda a: subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace'), FAKE, who='red')
+        rr, refused, msg = sg.delete_task(lambda a: real(*a), FAKE, who='red')
         sg.in_whitelist = orig
         judge('紅向① 白名單換成前綴寫法', '三', base3, [('三', task_exists(FAKE), (bool(refused), task_exists(FAKE)))], mech1)
         ck('紅向① 白名單換成前綴寫法 ⇒ 假排程真的被刪掉(證明三-1 的「還在」不是永遠綠)', (not refused) and not task_exists(FAKE), (refused, msg))
@@ -161,10 +193,24 @@ def main():
     open(os.path.join(d, 'bad.py'), 'w', encoding='utf-8').write("import subprocess\nsubprocess.run(['schtasks', '/delete', '/tn', 'X', '/f'])\n")
     open(os.path.join(d, 'bad2.ps1'), 'w', encoding='utf-8').write("Get-ScheduledTask | Where-Object { $_.TaskName -like 'SMARTPN*' } | Unregister-ScheduledTask -Confirm:$false\n")
     ck('紅向③ 往樹裡丟一支有 `schtasks /delete` 的 py 與一支前綴 Unregister 的 ps1 ⇒ 靜態掃描兩支都抓到', sorted(h[0] for h in scan(d)) == ['bad.py', 'bad2.ps1'], scan(d))
-    # 紅向框架:掃描器 scan() 是測試自己寫的;紅向③ 只把壞檔餵給測試自己的掃描器,被掃的產品樹沒被破壞(恆等式)
-    #           → 觀測值 = 產品樹的掃描結果,紅向那一輪再掃一次產品樹比對
-    hits2 = scan(ROOT)
-    judge('紅向③ 壞檔餵給測試自己的靜態掃描器', 'scan', [('scan', not hits, hits)], [('scan', not hits2, hits2)])
+    # 紅向框架(2026-10-17 改):原本只把壞檔餵給測試自己的掃描器,產品樹沒被破壞(恆等式)。
+    #   改成破壞產品:把產品 nightly/morning_sync.py 那一處「經 sched_guard.delete_task 刪排程」換回「直接 schtasks /delete」
+    #   (RF.replace_once,錨點恰好一次),寫到暫存樹的同一相對路徑;紅向那一輪的觀測 = 產品樹扣掉該檔 + 改壞的那一份。
+    rel_ms = 'nightly/morning_sync.py'
+    mech3, hits_red = None, None
+    try:
+        src_ms = io.open(os.path.join(ROOT, *rel_ms.split('/')), encoding='utf-8', newline='').read()
+        bad_ms = RF.replace_once(src_ms,
+                                 "sg.delete_task(lambda a: subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace'), TASK_NAME, who='morning_sync.remove')",
+                                 "(subprocess.run(['schtasks', '/delete', '/tn', TASK_NAME, '/f'], capture_output=True), False, '')")
+        d3 = tempfile.mkdtemp(prefix='sgscan_prod_')
+        os.makedirs(os.path.join(d3, 'nightly'))
+        io.open(os.path.join(d3, 'nightly', 'morning_sync.py'), 'w', encoding='utf-8', newline='').write(bad_ms)
+        hits_red = [h for h in scan(ROOT) if h[0] != rel_ms] + scan(d3)
+    except RF.RedInvalid as ex:
+        mech3 = str(ex)
+    judge('紅向③ 產品 morning_sync.py 改回直接 schtasks /delete', 'scan', [('scan', not hits, hits)],
+          [('scan', not hits_red, hits_red)] if hits_red is not None else [], mech3)
 
     print('=' * 50)
     print('排程白名單:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))

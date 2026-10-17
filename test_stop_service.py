@@ -37,8 +37,32 @@ def load(path, name):
     return m
 
 
+_PORT_NEXT = [0]
+
+
 def free_port():
-    s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
+    """★紅向修理 2026-10-17:埠限定在本隊範圍(預設 5823-5839,可用 STOPSVC_PORT_LO/HI 改),輪流挑、用前確認沒人在聽;
+    不再用作業系統隨機埠。"""
+    lo, hi = int(os.environ.get('STOPSVC_PORT_LO', '5823')), int(os.environ.get('STOPSVC_PORT_HI', '5839'))
+    n = hi - lo + 1
+    for k in range(n):
+        p = lo + (_PORT_NEXT[0] + k) % n
+        c = socket.socket()
+        try:
+            if c.connect_ex(('127.0.0.1', p)) == 0:
+                continue
+        finally:
+            c.close()
+        b = socket.socket()
+        try:
+            b.bind(('127.0.0.1', p))
+        except OSError:
+            continue
+        finally:
+            b.close()
+        _PORT_NEXT[0] = (p - lo + 1) % n
+        return p
+    raise RuntimeError('埠範圍 %d-%d 內沒有空埠' % (lo, hi))
 
 
 LISTENER = "import socket,sys,time\ns=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(('127.0.0.1',int(sys.argv[1])));s.listen(5)\nwhile True: time.sleep(1)\n"
@@ -145,11 +169,53 @@ def main():
     st2, find2, kill2 = world()
     r_new = m.stop_service(1, timeout=20, stable=3, find_pids=find2, kill=kill2, alive=lambda port: bool(st2['pids']), sleep=lambda s_: None, say=lambda x: None)
     ck('六b 新寫法在同一個世界 ⇒ 兩個聽者都被殺、最後 True、沒有殘留', r_new is True and st2['killed'] == [111, 222] and st2['pids'] == [], st2)
-    # 紅向框架:被測程式 = stop_service。紅向「六」只跑測試自寫的 old_stop(舊演算法),而且「之後還佔著埠」是測試自己
-    # 手動把 st['pids'] 設回 [222] 造出來的 —— 被測的 stop_service 在紅向那一輪被呼叫 0 次 → 沒有被測觀測值(恆等式)
-    base6 = [('六', r_new is True and st2['pids'] == [], (r_new, st2['killed'], st2['pids']))]
-    print('  (紅向「六」那一輪被測程式 stop_service 被呼叫 0 次 —— 只跑測試自寫的 old_stop,殘留狀態也是測試手動設的)')
-    v = RF.judge('六 舊寫法只殺一次(測試自寫 old_stop)', '六', RF.observations(base6), [])
+    # 紅向框架(2026-10-17 改):原本紅向「六」只跑測試自寫的 old_stop,殘留狀態也是測試手動設的(被測 stop_service 呼叫 0 次)。
+    #   改成破壞產品:me129_first_update.stop_service 的「每一輪重新查誰在聽」那一行改成「只在第一輪查一次」(= 舊寫法),
+    #   同一個注入世界下跑產品原版(基準)與改壞版(紅向)。世界:第 2 次探測(不論是查 PID 還是看埠)時晚啟動的聽者 222
+    #   才冒出來 —— 晚到的聽者不會等人來查才出現,所以「看埠」也算探測(原 world() 只在第 2 次查 PID 時冒出)。
+    def world2():
+        st = {'pids': [111], 'probes': 0, 'killed': [], 'spawned': False}
+
+        def probe():
+            st['probes'] += 1
+            if st['probes'] == 2 and not st['spawned']:
+                st['spawned'] = True
+                st['pids'] = st['pids'] + [222]
+
+        def find(port):
+            probe()
+            return list(st['pids'])
+
+        def alive(port):
+            probe()
+            return bool(st['pids'])
+
+        def kill(pid):
+            st['killed'].append(pid)
+            st['pids'] = [x for x in st['pids'] if x != pid]
+            return True
+        return st, find, kill, alive
+
+    def run6(fn):
+        st_, f_, k_, a_ = world2()
+        r_ = fn(1, timeout=5, stable=3, find_pids=f_, kill=k_, alive=a_, sleep=lambda s_: None, say=lambda x: None)
+        return [('六', r_ is True and st_['pids'] == [] and st_['killed'] == [111, 222], (r_, st_['killed'], st_['pids']))]
+    base6 = run6(m.stop_service)
+    import inspect
+    mech6, red6 = None, []
+    try:
+        _src6 = RF.replace_once(inspect.getsource(m.stop_service), 'pids = find_pids(port)',
+                                'pids = find_pids(port) if not last else []   # 紅向:舊寫法,只在第一輪查一次、殺一次')
+        _ns6 = dict(m.__dict__)
+        exec(compile(_src6, m.__file__, 'exec'), _ns6)
+        if _ns6['stop_service'] is m.stop_service:
+            mech6 = 'stop_service 沒被換掉'
+        else:
+            red6 = run6(_ns6['stop_service'])
+    except RF.RedInvalid as ex:
+        mech6 = str(ex)
+    ck('六c 前提:產品原版在注入世界下兩個聽者都殺掉、回 True(否則紅向沒有基準)', base6[0][1], base6)
+    v = RF.judge('六 產品 stop_service 改回只查一次殺一次', '六', RF.observations(base6), red6, mech6)
     print('  ' + v.line())
     ck('紅向框架判有效:六 舊寫法只殺一次', v.counted, v.why)
     print('=' * 50)
