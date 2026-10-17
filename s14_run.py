@@ -2859,11 +2859,33 @@ def act16(br, rec):
     #   ★道數是穩定的可觀察值，★而 24 道 ≈ 可捲範圍 500 px 以上，★夠量 sticky。
     N_TARGET = 24
     clicks, grew = 0, []
+
+    def rows_settled():
+        # ★2026-10-17 紅向修理第二輪:按「插入」後整區重畫,★重畫中途 read_zone 會讀到 0 列
+        #   ⇒ 舊碼 `if not rs: break` 把【時點沒等】當成【沒有列】提早收手
+        #   (★實得:同一支連跑三次,一次停在 11 道、E2 隊那一次停在 4 道,★沒有任何「按插入失敗」)。
+        #   ★等表回來、讀到非空才算數;★連讀 6 次(約 2 秒)仍是 0 才當真沒有。
+        rs = []
+        for _t in range(6):
+            try:
+                pg.wait_for_selector('table.zt[data-zone="%s"] tr[data-seq]' % ZONE, timeout=5000)
+            except Exception:
+                pass
+            try:
+                rs = rows()
+            except Exception:
+                rs = []
+            if rs:
+                return rs
+            pg.wait_for_timeout(350)
+        return rs
+
     while clicks < 80:
-        rs = rows()
+        rs = rows_settled()
         if len(rs) >= N_TARGET:
             break
         if not rs:
+            grew.append('★第 %d 次之前讀不到任何道(重畫等了 6 次仍為 0)' % (clicks + 1))
             break
         seq = rs[-1]['seq']
         try:
@@ -3003,7 +3025,12 @@ def act16(br, rec):
             % (ZONE, n0, n1, clicks, w_before['sh'], w_before['ch'],
                w_after['sh'], w_after['ch'], w_before['vscroll'], w_after['vscroll'],
                b0['y'], bw['y'], b0['head'], bw['head'],
-               b1['wy'], b2['wy'], b1['th'], b2['th']))
+               b1['wy'], b2['wy'], b1['th'], b2['th'])
+            # ★2026-10-17 紅向修理第二輪:判準 `_rows_still` 吃的是【真表逐列位移】,★實得卻從未寫進 actual ——
+            #   上面的「表頭位置」取自 BOX_JS 的 `document.querySelector('table.zt thead tr.hdr2 th')`,
+            #   ★而 `#floathead` 複本(position:fixed)在文件順序上排在分區表前面 ⇒ 量到的常是複本,★永遠不動。
+            #   ⇒ 紅向放回缺陷那一輪判「不過」,actual 卻與正向逐字相同(框架判無效)。補上判準真正吃的那個量。
+            + ';★表頭逐列位移 %s(判準:每列 ≤1 px)' % _rowmove)
     out.append('')
     out.append('### 1-6 ★頁首與表頭凍結:★往下捲 → 它們不動(★C-638 補驗)')
     out.append('```')

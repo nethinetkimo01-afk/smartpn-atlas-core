@@ -142,6 +142,10 @@ for nm, fid, base_v in (('④a-1 舊污染判準對已污染資料(本檔自寫 
                         ('④a-3 新判準對已污染資料(本檔自寫 new_detect 副本)', 'detect', new_detect(A, B, [CELL])),
                         ('④a-4 獨立 oracle 對已污染資料(本檔自寫 oracle_detect)', 'oracle', oracle_detect(A, ORACLE, CELL))):
     v = RF.judge(nm, fid, RF.observations([(fid, True, base_v)]), [])
+    # 紅向修理第二輪(2026-10-17):本條仍只是本檔自抄的判準副本(產品碼沒跑)→ 照實標無效、保留不刪;
+    #   其目的(證明污染偵測抓得到「A 吃到 B 的數」、舊判準抓不到)已由 test_redproof_0728_bianche_e2e.py
+    #   的紅向 V1 取代:隔離服務 + 合成沙箱庫真打 /api/bianche,破壞下在產品 database._model_mp_map。
+    v.why = '仍是恆等式(本檔自抄判準,產品碼沒跑);已由新紅向 test_redproof_0728_bianche_e2e.py「V1」取代其目的(框架:%s)' % v.why
     VERDICTS.append(v)
     print('  ' + v.line())
     ok('紅向框架判有效:' + nm, v.counted, v.why)

@@ -30,7 +30,11 @@ def s14_rows(act, steps, tag):
     else:
         for row in data:
             if row['step'] in steps and row.get('act') != '一':
-                rows.append((row['step'], row['verdict'] == '過', str(row['actual'])))
+                a = str(row['actual'])
+                # ★觀測值 = 判準真正吃的量(真表逐列位移);道數 / 點擊次數這類每輪會飄的前置量不進觀測值,
+                #   否則「插入 24 次 vs 25 次」的雜訊會被框架當成「破壞改變了行為」(第二輪實得:三跑兩跑因此假有效)。
+                k = a.find('★表頭逐列位移')
+                rows.append((row['step'], row['verdict'] == '過', a[k:] if k >= 0 else a))
     SB.cleanup(sb_tag)
     return rc, rows
 
@@ -48,7 +52,12 @@ GOOD = '.zt thead th{position:sticky;top:0;z-index:5}'
 #   `.zt th.frz{position:sticky}`(凍結欄那一條)⇒ ★它還是黏著,★判準不會紅
 #   (★實得:第一版紅向【沒紅】,★那是【缺陷沒放進去】,不是判準壞)。
 #   ⇒ ★連 `top` 一起拿掉:★`top:auto` = ★不做垂直吸附。
-BAD = '.zt thead th{position:static;top:auto;z-index:5}'
+# ★★2026-10-17 紅向修理第二輪:上面那個 BAD(static + top:auto)★已經不夠 ——
+#   ★實得:放回缺陷那一輪 1-6 仍「過」,表頭逐列 0 px 不動。根因:量的是 hdr2 第一顆 th = `th.frz`,
+#   ★它同時吃 `.zt th.frz{position:sticky}`(ie_model_edit.html:98)與更具體的
+#   `.zt thead tr.hdr2 th{top:0}` / `tr.hdr1 + tr.hdr2 th{top:26px}`(:149、:153)⇒ top:auto 被蓋掉、照樣垂直黏住。
+#   ⇒ ★用 !important 把整個 thead 的 sticky 拿掉(含 frz 那幾顆),★這才是「C-638 表頭凍結不見了」。
+BAD = '.zt thead th{position:static!important;top:auto!important;z-index:5}'
 STEP = '1-6'
 
 
