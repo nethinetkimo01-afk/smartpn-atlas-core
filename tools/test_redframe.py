@@ -61,6 +61,9 @@ def run():
     v4c = RF.judge('多目標', ('K9', 'L2'), RF.observations([('K9', True, 1), ('L2', True, 1)]), [('K9', True, 1), ('L2', False, 9)])
     ck('F4', '被測斷言沒跑到 → %s;變了但仍過 → %s;多目標任一變且紅 → %s' % (v4a.state, v4b.state, v4c.state),
        v4a.state == RF.INVALID and v4b.state == RF.NOT_RED and v4c.state == RF.VALID, (v4a.line(), v4b.line(), v4c.line()))
+    # F5:正向那一輪被測斷言本來就紅 → 判無效(紅向在借正向的紅;C 組代理抓到的框架缺口)
+    v5 = RF.judge('借正向的紅', 'D6', RF.observations([('D6', False, 48.85)]), [('D6', False, 47.0)])
+    ck('F5', '正向就紅的斷言,紅向那一輪再紅 → %s' % v5.state, v5.state == RF.INVALID and '本來就紅' in v5.why, v5.line())
     return res
 
 
@@ -85,10 +88,21 @@ def main():
         RF.judge = orig
     v = RF.judge('框架 R1', 'F2', RF.observations(pos), red)
     print('  ' + v.line())
+    # 紅向 R2:拿掉「正向必須是綠的」那一道(observations 不記正向綠紅)→ F5 翻紅
+    print('【紅向R2_拿掉正向必綠】')
+    orig_obs = RF.observations
+    RF.observations = lambda res: {k: x for k, x in orig_obs(res).items() if not (isinstance(k, tuple) and k and k[0] == '__ok__')}
+    try:
+        red2 = run()
+    finally:
+        RF.observations = orig_obs
+    v2 = RF.judge('框架 R2', 'F5', RF.observations(pos), red2)
+    print('  ' + v2.line())
     print('=' * 60)
     print(('[OK] ' if pos_ok else '[X]  ') + '正向')
     print(('[OK] ' if v.counted else '[X]  ') + '紅向R1_拿掉觀測值比對')
-    sys.exit(0 if pos_ok and v.counted else 1)
+    print(('[OK] ' if v2.counted else '[X]  ') + '紅向R2_拿掉正向必綠')
+    sys.exit(0 if pos_ok and v.counted and v2.counted else 1)
 
 
 if __name__ == '__main__':

@@ -6,7 +6,8 @@
 
   ① 機制層 replace_once():字串替換式的破壞,錨點必須恰好出現一次、替換後文字必須真的變了;
      不符 → 丟 RedInvalid(紅向無效),不准安靜地「替換了零處」。
-  ② 行為層 judge():紅向執行時,先比對「被測斷言的觀測值」—— 破壞後 ≠ 正向(沒破壞)。
+  ② 行為層 judge():被測斷言在正向那一輪必須是綠的(正向就紅 = 無效,談不上翻紅);
+     紅向執行時,先比對「被測斷言的觀測值」—— 破壞後 ≠ 正向(沒破壞)。
      相同 = 破壞沒有改變被測行為 → 該紅向【無效】,不計入通過(即使它碰巧因別的原因紅了)。
      觀測值取不到(中斷、斷言沒跑到)→ 也是無效。
      有變、而且被測斷言不過 → 有效翻紅;有變、但被測斷言仍過 → 沒紅(測試不夠敏感,照實紅)。
@@ -65,8 +66,9 @@ def observations(res):
     """[(fid, ok, got), ...] → {fid: 觀測值(正規化字串)};同一 fid 多筆時串起來。"""
     out = {}
     for row in res:
-        fid, _, got = _row(row)
+        fid, ok, got = _row(row)
         out[fid] = out.get(fid, '') + _norm(got)
+        out[('__ok__', fid)] = out.get(('__ok__', fid), True) and ok   # 正向那一輪這條是不是綠的(judge 要用)
     return out
 
 
@@ -93,6 +95,9 @@ def judge(name, target, base_obs, red_res, mech_error=None):
     for t in targets:
         if t not in base_obs:
             return Verdict(name, target, INVALID, '正向那一輪沒有 %s 的觀測值(基準取不到)' % t)
+        if base_obs.get(('__ok__', t)) is False:
+            # C 組代理抓到的缺口:正向就已經紅,紅向那一輪再紅也談不上「翻紅」(紅向在借正向的紅)
+            return Verdict(name, target, INVALID, '正向那一輪 %s 本來就紅,談不上翻紅' % t)
         if t not in red_obs:
             return Verdict(name, target, INVALID, '紅向那一輪 %s 沒跑到(中斷或沒觀測到),無法證明破壞改變了被測行為' % t)
         if red_obs[t] != base_obs[t]:
