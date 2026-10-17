@@ -12556,13 +12556,40 @@ def list_ds04_versions():
     try:
         if not _has_version_table(conn):
             return {'ok': True, 'versions': [], 'note': '這份 DB 尚未套 M021（版本制未上線）'}
+        has_status = 'status' in [r[1] for r in conn.execute('PRAGMA table_info(ds04_version)')]
         rows = conn.execute('''
             SELECT v.id, v.name, v.working_days, v.daily_hours, v.is_current,
-                   v.created_at, v.created_by,
+                   v.created_at, v.created_by, %s AS status,
                    (SELECT COUNT(*) FROM ds04_orders o
                      WHERE o.version_id = v.id AND COALESCE(o.is_deleted,0)=0) AS orders
-            FROM ds04_version v ORDER BY v.id DESC''').fetchall()
+            FROM ds04_version v ORDER BY v.id DESC''' % ('v.status' if has_status else 'NULL')).fetchall()
         return {'ok': True, 'versions': [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+DS04_VERSION_STATUSES = ('未確認', '已確認', '已鎖定')   # M2 v3 b §⑮ C167「★下拉:未確認 / 已確認 / 已鎖定」
+
+
+def set_ds04_version_status(version_id, status, user=''):
+    """編制表第二批第 9 條:DS-04 版本狀態三態(只存狀態;不改既有月份鎖定行為 —— 規格沒寫三態各自觸發什麼)。"""
+    if status not in DS04_VERSION_STATUSES:
+        return {'ok': False, 'error': '狀態只能是:%s' % ' / '.join(DS04_VERSION_STATUSES)}
+    conn = get_conn()
+    try:
+        if 'status' not in [r[1] for r in conn.execute('PRAGMA table_info(ds04_version)')]:
+            return {'ok': False, 'error': '這份 DB 尚未套 M063(版本狀態欄)'}
+        old = conn.execute('SELECT status FROM ds04_version WHERE id=?', (version_id,)).fetchone()
+        if not old:
+            return {'ok': False, 'error': '版本不存在'}
+        conn.execute('UPDATE ds04_version SET status=? WHERE id=?', (status, version_id))
+        conn.execute('INSERT INTO ds04_edit_log (order_id, action, field_name, old_value, new_value, user_name, created_at) VALUES (NULL,?,?,?,?,?,?)',
+                     ('version_status', 'status', old['status'] or '', status, user, now_iso()))
+        conn.commit()
+        return {'ok': True, 'version_id': version_id, 'status': status}
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e)}
     finally:
         conn.close()
 
@@ -14090,6 +14117,8 @@ def get_bianzhi_summary(month):
             it = _um(name, 'indirect_this', ind_this)
             rl = round(dl / il, 3) if (dl and il and isinstance(dl,(int,float)) and isinstance(il,(int,float)) and il != 0) else None
             rt = round(dt / it, 3) if (dt and it and isinstance(dt,(int,float)) and isinstance(it,(int,float)) and it != 0) else None
+            if name in ('品包', '副總室'):
+                rl = rt = '-'      # 編制表第二批第 8 條:v3 b §① G15/H15、G21/H21 = 「-」(不算直間比)
             return {'unit': name, 'direct_last': dl, 'direct_this': dt,
                     'indirect_last': il, 'indirect_this': it,
                     'ratio_last': rl, 'ratio_this': rt,
@@ -14159,7 +14188,9 @@ def get_bianzhi_summary(month):
         ext_hrs        = _mm('external_hours', 0)
         ded_hrs        = _mm('deduct_hours', 0)
         avg_lc         = _mm('avg_lc', 0)
-        tq             = total_qty
+        # 編制表第二批第 7 條(a1 §區塊C「本月進度表總量(N2) 手工(從進度表帶入)」;⑯ #16「系統版不能假設進度表總量 = Σ訂單數量」):
+        #   N2 改吃手填;沒填就是未填(None)→ 效率鏈不算(fail-loud),不再拿 DS-04 訂單數量加總頂替(上面 total_qty 保留不刪,不再當 N2)
+        tq             = _mm('total_qty', None)
 
         # 預計效率 = ((avg_lc/233 * tq) / (total_mh + ext_hrs - ded_hrs))   ← v3 b §③區塊C N16 `=((N10/233*N9)/(N13+N14-N15))`
         #   ★第一批第 3 條:原本分母多減一個寫死的 60*240(= 14,400),規格公式沒有這一項 → 拿掉
@@ -14293,6 +14324,10 @@ def set_bianzhi_monthly_manual(month, key, value):
     conn = get_conn()
     try:
         _ensure_bianzhi_ext(conn)
+        if key == 'working_hours' and _has_version_table(conn):
+            # 編制表第二批第 5 條(⑨系統基本功能 第 5 條 回應碼不得說謊):版本制下本月平均上班時數 = DS-04 現用版 工作天 × 每日工時,
+            #   這裡存了也不會生效 → 照實回失敗,不得回「已儲存」。要不要讓它在編制表可填,撞 S2(月參唯一入口,待 Jim 裁),本批不動。
+            return {'ok': False, 'error': '本月平均上班時數由 DS-04 現用版的「工作天 × 每日工時」決定,請到 DS-04 頁改;這裡存不進'}
         if value is None or (isinstance(value, str) and not value.strip()):
             # 編制表第二批第 0 條:空白 = 未填 → 清掉那一格(不存 0)
             conn.execute('DELETE FROM bianzhi_monthly_manual WHERE month=? AND key=?', (month, key))

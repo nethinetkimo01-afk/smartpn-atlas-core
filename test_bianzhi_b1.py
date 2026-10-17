@@ -114,6 +114,8 @@ def run(mode, extra=''):
 
         pm = login('manager'); open_bz(pm)
         # ── F3 本月預計效率(A5 那組輸入)──
+        # 第二批第 7 條起:本月進度表總量改手填(a1 §區塊C N2「手工(從進度表帶入)」),畫面填 728,043
+        fill_blur(pm, monthly_input(pm, '本月進度表總量'), '728043')
         fill_blur(pm, monthly_input(pm, '本月平均LC'), '160.46')
         fill_blur(pm, monthly_input(pm, '本月預計發外工時'), '108234.38451')
         fill_blur(pm, monthly_input(pm, '本月預計扣減工時'), '20000')

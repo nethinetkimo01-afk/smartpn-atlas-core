@@ -123,6 +123,10 @@ td.cell-drv::after{content:'🔒';font-size:8px;opacity:.35;margin-left:3px;vert
   <button id="btn-ver-rename" class="btn" style="background:#3b5a80;color:#fff;padding:3px 8px;font-size:11px" onclick="renameVersion()" title="改現用版名稱（manager+，留痕）">改名</button>
   <button id="btn-ver-delete" class="btn" style="background:#5a3b3b;color:#fff;padding:3px 8px;font-size:11px" onclick="deleteVersion()" title="刪除一個空版（現用版／唯一版／非空版皆不可刪，留痕）">刪版</button>
   <span id="verParams" style="font-size:11px;color:#ffd48a;cursor:pointer" onclick="editVersionParams()" title="月度參數隨版本存；沒填的話效率/滿載率一律不顯示（不會用預設值頂替）。點這裡填。"></span>
+  <!-- 編制表第二批第 9 條:版本狀態三態下拉(M2 v3 b §⑮ C167「★下拉:未確認 / 已確認 / 已鎖定」) -->
+  <select id="selVerStatus" onchange="saveVersionStatus(this)" title="本版狀態" style="margin-left:6px;padding:2px 6px;font-size:12px;border-radius:3px;border:none">
+    <option value="未確認">未確認</option><option value="已確認">已確認</option><option value="已鎖定">已鎖定</option>
+  </select>
   <a href="/eolr-settings">EOLR設定 →</a>
   <a href="/allocation">勾選表 →</a>
   <a href="/bianche">廠務編制表 →</a>
@@ -299,6 +303,13 @@ async function loadVersions() {
     sel.innerHTML = vs.map(v =>
       `<option value="${v.id}" ${v.is_current?'selected':''}>${v.name}（${v.orders} 筆）</option>`).join('');
   }
+  // 編制表第二批第 9 條:版本狀態三態 —— 顯示現用版的狀態;非 manager(#verParams 已被移除)不給改
+  const st = document.getElementById('selVerStatus');
+  if (st) {
+    const curV = vs.find(v => v.is_current);
+    if (!curV || !document.getElementById('verParams')) { st.style.display = 'none'; }
+    else { st.style.display = ''; st.value = curV.status || '未確認'; st.dataset.vid = curV.id; }
+  }
   // 月度參數：**沒填就講清楚缺什麼**，不顯示假數字（fail-loud）
   const box = document.getElementById('verParams');
   if(!box) return;   // ★C-903 / G-106:非 manager 已移除 #21
@@ -312,6 +323,15 @@ async function loadVersions() {
     box.textContent = '工作天 ' + v.working_days + ' × 每日 ' + v.daily_hours + ' 小時';
     box.title = '本版的月度參數（源頭欄，手填）';
   }
+}
+
+async function saveVersionStatus(sel) {
+  const r = await fetch('/api/ds04/version/status', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({version_id: parseInt(sel.dataset.vid, 10), status: sel.value})
+  }).then(r=>r.json()).catch(()=>({ok:false,error:'網路錯誤'}));
+  if (r.ok) showToast('版本狀態已存:' + r.status);
+  else { showToast('儲存失敗:' + (r.error||'')); await loadVersions(); }   // 存不進就照實說,並把下拉還原成庫裡的值
 }
 
 async function onVersionChange() {

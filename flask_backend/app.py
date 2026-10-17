@@ -2770,6 +2770,15 @@ def ds04_version_params():
                                               d.get('working_days'), d.get('daily_hours'),
                                               user=u.get('username', '')))
 
+@app.route('/api/ds04/version/status', methods=['POST'])
+def ds04_version_status():
+    """編制表第二批第 9 條:版本狀態三態(未確認 / 已確認 / 已鎖定;M2 v3 b §⑮ C167)。只存狀態,不改月份鎖定行為。"""
+    err = _require_manager_only()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.set_ds04_version_status(d.get('version_id'), d.get('status'), user=u.get('username', '')))
+
 @app.route('/api/ds04/version/rename', methods=['POST'])
 def ds04_version_rename():
     """改版本名（manager+；名稱唯一；留痕）。"""

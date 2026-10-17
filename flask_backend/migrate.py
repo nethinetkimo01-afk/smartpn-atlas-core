@@ -2130,6 +2130,19 @@ MIGRATIONS = [
         ],
         'down': [],
     },
+    {
+        'id': 'M063',
+        'desc': (
+            '2026-10-17(工單_20261017_編制表72格分批修正 第二批第 9 條;M2 v3 `b §⑮DS-04明細與確認視窗` A167 狀態 / C167「★下拉:未確認 / 已確認 / 已鎖定」):'
+            'DS-04 每個版本加一欄 `status`(三態,預設「未確認」)。加欄不刪欄;只存狀態,★不改既有的月份鎖定(ds04_lock)行為 —— 規格沒寫三態各自觸發什麼。'
+            '可回退:down 拿掉該欄。'),
+        'sql': [
+            "ALTER TABLE ds04_version ADD COLUMN status TEXT NOT NULL DEFAULT '未確認'",
+        ],
+        'down': [
+            'ALTER TABLE ds04_version DROP COLUMN status',
+        ],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────
