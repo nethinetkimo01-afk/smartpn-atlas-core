@@ -37,7 +37,7 @@ DIRTY = [
                        r'|(?<![\d/])\d{1,2}[/-]\d{1,2}(?![\d/])(?=\s*(晚|早|上午|下午|中午|夜|在|被|起|那|的|之|前|後|Jim|\)|）|,|、|:|:))|(?<!\d)\d{1,2}:\d{2}(?!\d)')),
 ]
 BACKTICK = re.compile(r'`[^`]*`')
-SPECFILE = re.compile(r'([^\s`\\/「」()(),、:]+?\.(?:md|xlsx|csv))')
+SPECFILE = re.compile(r'([^\s`\\/「」()(),、:]+?(?: \(\d+\))?\.(?:md|xlsx|csv))')   # 認得 Drive 副本的「 (1)」檔名
 SUPERSEDE_BAD = re.compile(r'(較新|較舊|有紅向|沒紅向|無紅向)')
 SUPERSEDE_CTX = re.compile(r'取代|蓋過|蓋掉|為準|勝過|優先')
 NEGATION = re.compile(r'不構成|不得|不算|不是|刪掉|不准|禁止|不可')
