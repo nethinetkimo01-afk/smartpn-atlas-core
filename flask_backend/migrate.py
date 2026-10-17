@@ -2116,6 +2116,20 @@ MIGRATIONS = [
         'py': lambda conn, verbose=False: _m061_group_per_eolr(conn, verbose),
         'down': [],
     },
+    {
+        'id': 'M062',
+        'desc': (
+            '2026-10-17(工單_20261017_B線 第三項「現有歷史資料的來源欄要有明確處置(填入原帳號或標明不可考),不得留空白讓人誤判」;'
+            '規格書修正單_20261006_agent角色 條 4):M055 回填來源欄時,找不到任何經手帳號的列會留空字串。'
+            '本 M 只把【來源欄是空白】的舊列標成「不可考」,有值的一格不碰(人做的仍是帳號名、agent 做的仍是 agent)。'
+            '冪等(只動空白列)。5140 庫實得:model_ie_process 8530 列全有值(系統導入)、ie_review 0 列 ⇒ 本 M 在該庫影響 0 列。'
+            '可回退:down 為空(「不可考」與原本的空白對人而言同義,回退沒有意義)。'),
+        'sql': [
+            "UPDATE ie_review SET source='不可考' WHERE TRIM(COALESCE(source,''))=''",
+            "UPDATE model_ie_process SET source='不可考' WHERE TRIM(COALESCE(source,''))=''",
+        ],
+        'down': [],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────

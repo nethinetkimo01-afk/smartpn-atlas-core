@@ -49,7 +49,7 @@ async function load(){
   if(!d.ok){ b.innerHTML='<tr><td colspan="5">'+esc(d.error||'讀不到')+'</td></tr>'; return; }
   b.innerHTML=(d.log||[]).map(function(x){
     return '<tr><td style="white-space:nowrap">'+esc((x.at||'').slice(0,19))+'</td><td>'+esc(x.triggered_by)+'</td><td>'+esc(x.question)+'</td><td>'+esc(x.data_read)+'</td><td style="white-space:pre-wrap">'+esc(x.answer_summary)+'</td></tr>';
-  }).join('')||'<tr><td colspan="5" style="color:#aaa">還沒有查詢記錄</td></tr>';
+  }).join('')||'<tr><td colspan="5" style="color:#aaa">尚無記錄</td></tr>';   /* 工單_20261017_B線 第四項:空表顯示「尚無記錄」 */
 }
 (async function(){
   try{ var me=await (await fetch('/api/me')).json(); if(me.ok&&me.user&&me.user.role==='admin') document.getElementById('ask-card').style.display=''; }catch(e){}
