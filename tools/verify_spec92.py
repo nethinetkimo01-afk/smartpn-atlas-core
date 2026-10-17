@@ -23,7 +23,7 @@ from _outname import stamped  # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 FB = os.path.join(ROOT, 'flask_backend')
-OUT = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'spec92_對帳_20261012')
+OUT = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or os.path.join(__import__('tempfile').gettempdir(), 'smartpn_test_out')), 'spec92_對帳_20261012')
 WORK = os.path.join(tempfile.gettempdir(), 'spec92_%d.db' % os.getpid())
 PW = 'uitest2026'
 EOLR = 120

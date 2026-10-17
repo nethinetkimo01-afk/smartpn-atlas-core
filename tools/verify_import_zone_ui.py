@@ -23,7 +23,7 @@ from _outname import stamped      # 量測輸出不得覆寫(中樞 20261012_085
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 FB = os.path.join(ROOT, 'flask_backend')
-OUT = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), '分區匯入畫面_20261012')
+OUT = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or os.path.join(__import__('tempfile').gettempdir(), 'smartpn_test_out')), '分區匯入畫面_20261012')
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'impzone_%d.db' % os.getpid())
 PW = 'uitest2026'
 EOLR = 120

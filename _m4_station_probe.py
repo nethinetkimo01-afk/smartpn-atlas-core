@@ -35,7 +35,7 @@ ENTRY = r"""() => {
 
 def main():
     rep = {'網址': E.BASE}
-    out = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'),
+    out = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or os.path.join(__import__('tempfile').gettempdir(), 'smartpn_test_out')),
                        '_m4_station_probe_out.json')
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:

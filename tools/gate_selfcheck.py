@@ -6,6 +6,7 @@
   閘 1 preflight 十六項 + dc_snapshot + 已讀行   → tools/test_preflight.py(全在暫存假 DC,真 DC 不碰)
   閘 2 紅向框架本身                               → tools/test_redframe.py
   閘 3 data_leak_gate 本次層                      → data_leak_gate.py --selftest(暫存一個假料號 → 本次層 exit 1;移除 → exit 0)
+  閘 5 測試產物不得預設寫進資料中心               → tools/test_no_dc_output.py(錯誤帳第 8 筆)
   閘 4 本工具自己的判定                          → tools/test_gate_selfcheck.py(造好的輸出餵進來,拿掉判定條件必須被抓到)
 
 結果:<DC>\\3_過程\\閘自檢\\<今天>.json。同一天跑多次 → 每一輪都留著;當日 red = 所有輪的聯集(不得重跑湊綠)。
@@ -76,7 +77,8 @@ def main():
     gates = [gate_test('preflight 十六項 + dc_snapshot + 已讀行', 'test_preflight.py'),
              gate_test('紅向框架本身', 'test_redframe.py'),
              gate_leak(),
-             gate_test('閘自檢工具自己的判定', 'test_gate_selfcheck.py')]
+             gate_test('閘自檢工具自己的判定', 'test_gate_selfcheck.py'),
+             gate_test('測試產物不得預設寫進資料中心', 'test_no_dc_output.py')]
     red = []
     for name, ok, why in gates:
         print(('✓ ' if ok else '✗ ') + name + ' — ' + why)

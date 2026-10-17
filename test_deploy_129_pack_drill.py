@@ -221,7 +221,7 @@ def emit(m=''):
 #   並附上【本程式在這一步期間的建/刪/停排程紀錄】(sched_guard 稽核),讓「是不是我們動的」有證據。
 #   ★快照讀取失敗也要報(不得當成沒有差異)⇒ 同樣當場停。
 SNAP_ROUND = os.environ.get('ATLAS_DRILL_ROUND') or time.strftime('%Y%m%d_%H%M%S')
-SNAP_DIR = os.path.join(os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物',
+SNAP_DIR = os.path.join(os.environ.get('SMARTPN_TEST_OUT') or os.path.join(__import__('tempfile').gettempdir(), 'smartpn_test_out'),
                         '排程快照_20261013_%s' % SNAP_ROUND)
 _SNAP = {'n': 0, 'prev': None, 'prev_ts': None, 'stopped': None, 'final': False, 'base_n': None}
 

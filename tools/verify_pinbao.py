@@ -28,7 +28,7 @@ from _outname import stamped  # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 FB = os.path.join(ROOT, 'flask_backend')
-OUT = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), '品包分區_20261012')
+OUT = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or os.path.join(__import__('tempfile').gettempdir(), 'smartpn_test_out')), '品包分區_20261012')
 XLSX = os.environ.get('ATLAS_IE_SPEC_XLSX', r'D:\smartpn-datacenter\DC\1_規格\IE規格書_Jim版.xlsx')
 WORK = os.path.join(tempfile.gettempdir(), 'pinbao_%d.db' % os.getpid())
 PW = 'uitest2026'
