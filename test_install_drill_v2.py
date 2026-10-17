@@ -246,6 +246,13 @@ def pack_variant(src, name, mutate):
     mutate(dst, man)
     json.dump(man, open(man_p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     open(os.path.join(dst, 'MANIFEST.sha256'), 'w', encoding='utf-8').write('%s  MANIFEST.json\n' % sha(man_p))
+    # 第十項:approval.json 記的是建包當下 MANIFEST.json 的 sha256;變體改了 MANIFEST 就照建包的寫法同步這一格
+    # (狀態照舊「未核准」;核准仍由 approve_pack 比對,不同步會在組資料夾時被它拒絕 —— 演練 v2r6 劇本 P 實得)
+    ap_p = os.path.join(dst, 'approval.json')
+    if os.path.isfile(ap_p):
+        rec = json.load(open(ap_p, encoding='utf-8'))
+        rec['MANIFEST sha256'] = sha(man_p)
+        json.dump(rec, open(ap_p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     return dst
 
 
