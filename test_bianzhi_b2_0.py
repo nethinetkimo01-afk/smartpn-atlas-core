@@ -2,11 +2,11 @@
 """編制表 72 格 · 第二批第 0 條(中樞新增,最優先):輸入格空白存成 0 → 空白要存成空值、畫面顯示「未填」、失焦自動存檔保留未填。
 依據:v3 各分頁 A4「【無底色】= 真檔是手填值(★手填格空著的就是空著)」、⑨QC A3「0 與空白意義不同」;Jim 2026-10-12「第一優先是資料正確性,就是防呆」。
 演練複本上跑(不動 5140),manager 在畫面上逐格操作:
-  Z1 總計:CSA 編制填 46 → D11 = 46;清空 → 庫裡 headcount = NULL,D11 回到「從沒填過」的值(不是 0)
+  Z1 總計:CSA 編制填 46 → D11 = 46;清空 → 庫裡 headcount = NULL、那一格顯示「未填」、D11 回到「從沒填過」的值
   Z2 OCS:自動化 倉庫 填 12 → 清空 → 庫裡那一列不見、畫面那格空白顯示「未填」、自動化小計不含它
   Z3 失焦:游標經過一個空白格就離開(沒打字)→ 庫裡不多出任何一筆
   Z4 月度:本月平均LC 填 160.46 → 清空 → 庫裡那格不見、輸入格顯示「未填」、本月預計效率顯示「—」
-紅向 R0:攔截頁面把「空白送 null」改回「空白送 0」→ Z1 總計斷言翻紅(D11 變 0)
+紅向 R0:攔截頁面把「空白送 null」改回「空白送 0」→ Z1 翻紅(庫裡變 0、那一格顯示 0)
 用法:python test_bianzhi_b2_0.py
 """
 import os, re, sqlite3, sys, tempfile
@@ -39,7 +39,7 @@ def run(mode):
         rw("UPDATE ds04_version SET is_current=0")
         vid = rw("INSERT INTO ds04_version(name,working_days,daily_hours,created_at,created_by,is_current) VALUES('B2驗收版',22,8,datetime('now'),'b2',1) RETURNING id")[0][0]
         rw("INSERT INTO ds04_orders(dept,lean,model_name,art,order_no,qty,is_deleted,version_id,created_at) VALUES('CSA','1A',?,?,'B2-ORD-1',700000,0,?,datetime('now'))", rh.shoe, rh.art, vid)
-        # 前提:Model MP 9/15/21 → 編制「沒填」時明細退回系統算的 45(這樣「存 NULL」與「存 0」的總計才分得開)
+        # (第三批第 11 條起編制沒填不再預設成合計;下面這行 Model MP 保留,只影響舊 Model 欄)
         rw("UPDATE model SET cutting_mp=9, stitching_mp=15, assembly_mp=21 WHERE id=?", rh.model)
         br = p.chromium.launch()
         pg = br.new_page(viewport={'width': 1600, 'height': 1000})
@@ -76,11 +76,13 @@ def run(mode):
         base_d11 = d_this('CSA')
         csa = lambda: pg.locator('#csaDetailContainer input[onblur^="saveBianzhi"]').first
         fill_blur(csa(), 46); open_bz(); d46 = d_this('CSA')
-        fill_blur(csa(), ''); open_bz(); d_clear = d_this('CSA')
+        fill_blur(csa(), ''); open_bz(); d_clear = d_this('CSA'); v_clear = csa().evaluate("i=>({v:i.value, ph:i.placeholder})")
         db_hc = rw("SELECT headcount FROM bianzhi_group_manual WHERE month=?", MONTH)
         pg.screenshot(path=os.path.join(shots, 'Z1.png'), full_page=False)
-        ck('Z1', '總計:CSA 編制 46 → D11 = 46;清空 → 庫裡 NULL、D11 回到從沒填過的值(%s)而不是 0' % base_d11,
-           d46 == '46' and d_clear == base_d11 and base_d11 not in ('0', '', None) and db_hc and db_hc[0][0] is None, (base_d11, d46, d_clear, db_hc))
+        # ★第三批第 11 條起:編制沒填不再拿合計(45)當預設 → 「從沒填過」的 D11 就是 0;
+        #   「存 NULL」與「存 0」改用庫裡的值與那一格的顯示分開(NULL → 空白顯示「未填」;存 0 → 顯示 0)
+        ck('Z1', '總計:CSA 編制 46 → D11 = 46;清空 → 庫裡 NULL、那一格空白顯示「未填」(%s)、D11 回到從沒填過的值(%s)' % (v_clear, base_d11),
+           d46 == '46' and d_clear == base_d11 and db_hc and db_hc[0][0] is None and v_clear == {'v': '', 'ph': '未填'}, (base_d11, d46, d_clear, db_hc, v_clear))
         # Z2 OCS
         pg.click('button.unit-tab[data-tab="OCS"]'); pg.wait_for_timeout(600)
         inp = lambda: pg.locator('#deptDetail-OCS input[onblur*="\'自動化\',\'倉庫\',\'this\'"]').first

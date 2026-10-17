@@ -9120,12 +9120,121 @@ def model_merge_groups(conn):
     for g in groups.values():
         s = g.pop('_csa_set')
         g['csa'] = s.pop() if len(s) == 1 else None
+    # ★編制表第三批第 11 條(v3 e1 條 3):IE EOLR 預設由「該列 ART 在進度表上的 EOLR(每小時產出)」決定
+    #   → 每個群帶上群內 ART 在現用版訂單的每小時產出(逐筆,不先聚合;跨 120 兩側要能被看出來)。
+    for g in groups.values():
+        g['prog_eolr'] = []
+    if 'per_hour_output' in {c[1] for c in conn.execute('PRAGMA table_info(ds04_orders)')}:
+        _gk_of = {}
+        for gk in order_seq:
+            for a in groups[gk]['arts']:
+                _gk_of[(groups[gk]['lean'], a)] = gk
+        for r in conn.execute('SELECT lean, art, per_hour_output FROM ds04_orders WHERE COALESCE(is_deleted,0)=0'
+                              + vclause, vparams):
+            gk = _gk_of.get((r['lean'], r['art']))
+            if gk is not None:
+                groups[gk]['prog_eolr'].append(r['per_hour_output'])
     name_groups = {}
     for gk in order_seq:
         g = groups[gk]
         for nm in (g['ds04_names'] or {g['model_display']}):
             name_groups.setdefault((g['lean'], nm), []).append(gk)
     return order_seq, groups, name_groups
+
+
+# ── 編制表第三批第 10、11 條:每列 IE EOLR(v3 e1 §全檔 = 定案_20261015_編制表IE_EOLR欄位_取MP依據)──
+IE_EOLR_CHOICES = (60, 120)
+LEAN_ROW_KEY = '#LEAN'     # 線別層手填格(上月實際)在 bianzhi_group_manual 的列鍵;Model 列的鍵一律是 M:/U: 開頭,不會撞
+
+
+def ie_eolr_default(per_hour_values):
+    """e1 條 3:進度表 EOLR ≥ 120 → 120、< 120 → 60(邊界 120 取 120,Jim 2026-10-15 09:18)。
+    回 (預設值 | None, 為什麼沒有預設)。
+    ★保守預設(已記錄):同一列(一個合併群)裡的 ART 若落在 120 兩側 → 不替人挑一邊,回 None 要人切換;
+      沒有每小時產出 → 也回 None(不拿 120 頂替)。"""
+    vals = []
+    for v in per_hour_values or []:
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            continue
+        if f > 0:
+            vals.append(f)
+    if not vals:
+        return None, '進度表沒有這一列 ART 的每小時產出'
+    ds = sorted({120 if f >= 120 else 60 for f in vals})
+    if len(ds) > 1:
+        return None, '同一列的 ART 進度表 EOLR 落在 120 兩側(%s),預設無法決定,請手動切換' % '、'.join('%g' % f for f in sorted(set(vals)))
+    return ds[0], ''
+
+
+def _row_ie_eolr_map(conn, month):
+    """(lean, group_key) → 手動切換的 IE EOLR(沒有列 = 用預設)。舊庫沒有 M064 → 空。"""
+    try:
+        return {(r['lean'], r['group_key']): r['eolr'] for r in conn.execute(
+            'SELECT lean, group_key, eolr FROM bianzhi_row_eolr WHERE month=?', (month,))}
+    except sqlite3.Error:
+        return {}
+
+
+def row_ie_mp(g, row_eolr, cache):
+    """一列的 IE EOLR 與 IE MP(e1 條 2/4、e2 §四「IE MP = 從 IE 該 Model、該 EOLR 版本取到的值,編制表不自己算」)。
+    回 dict:ie_eolr(實際用的;IE 沒資料時 None)、ie_eolr_default、ie_eolr_manual、ie_eolr_why、ie_eolr_missing、mp{cutting,stitching,assembly}。
+    ★e1 中樞裁定:預設算出的那一版在 IE 沒有資料 → 該列紅底、IE EOLR 欄留空、不擋單、**不自動改成有資料的那一版**。"""
+    dflt, why = ie_eolr_default(g.get('prog_eolr'))
+    manual = row_eolr.get((g['lean'], g['group_key']))
+    chosen = manual or dflt
+    mp = {'cutting': None, 'stitching': None, 'assembly': None}
+    missing = ''
+    if chosen is None:
+        missing = why
+    elif not g.get('model_id'):
+        missing = 'ART 未掛 Model,取不到 IE MP'
+    else:
+        key = (g['model_id'], chosen)
+        if key not in cache:
+            cache[key] = get_model_mp_derived(g['model_id'], chosen)
+        d = cache[key] or {}
+        mp = {seg: d.get(seg) for seg in mp}
+        if all(v is None for v in mp.values()):
+            missing = 'IE 該 Model 沒有 EOLR %d 版的資料(不自動改取另一版,請確認或手動切換)' % chosen
+    return {'ie_eolr': (chosen if not missing else None), 'ie_eolr_chosen': chosen, 'ie_eolr_default': dflt,
+            'ie_eolr_manual': manual, 'ie_eolr_why': why, 'ie_eolr_missing': missing, 'mp': mp}
+
+
+def set_bianzhi_row_eolr(month, lean, group_key, eolr, user=''):
+    """e1 條 4:手動切換某一列的 IE EOLR(只收 60 / 120;None/空 = 回到預設)。只影響這一列(e1 驗收 7)。"""
+    if not (month and lean and group_key):
+        return {'ok': False, 'error': '缺月份 / 線別 / 列鍵'}
+    conn = get_conn()
+    try:
+        old = conn.execute('SELECT eolr FROM bianzhi_row_eolr WHERE month=? AND lean=? AND group_key=?',
+                           (month, lean, group_key)).fetchone()
+        if eolr in (None, ''):
+            conn.execute('DELETE FROM bianzhi_row_eolr WHERE month=? AND lean=? AND group_key=?', (month, lean, group_key))
+            new = None
+        else:
+            try:
+                new = int(eolr)
+            except (TypeError, ValueError):
+                return {'ok': False, 'error': 'IE EOLR 只能是 60 或 120'}
+            if new not in IE_EOLR_CHOICES:
+                return {'ok': False, 'error': 'IE EOLR 只能是 60 或 120'}
+            conn.execute('''INSERT INTO bianzhi_row_eolr (month, lean, group_key, eolr, updated_by, updated_at)
+                            VALUES (?,?,?,?,?,?)
+                            ON CONFLICT(month, lean, group_key) DO UPDATE SET eolr=excluded.eolr,
+                            updated_by=excluded.updated_by, updated_at=excluded.updated_at''',
+                         (month, lean, group_key, new, user, now_iso()))
+        conn.execute('INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at) VALUES (?,?,?,?,?,?)',
+                     ('bianzhi_row_eolr', '%s:%s:%s' % (lean, group_key, month),
+                      '' if not old else str(old['eolr']), '' if new is None else str(new), user, now_iso()))
+        conn.commit()
+        return {'ok': True, 'eolr': new}
+    except sqlite3.Error as ex:
+        conn.rollback()
+        return {'ok': False, 'error': str(ex)}
+    finally:
+        conn.close()
 
 
 def derive_models_from_fob(user='system:ds02_fob', dry_run=False):
@@ -13463,6 +13572,8 @@ def get_bianche_csa_data(month='2026-06'):
 
         # ★取數改接（中樞總單 A1）：C/S/A MP 來源改成 ART→所屬 Model→Model.MP。
         mp_map = _model_mp_map(conn)
+        row_eolr = _row_ie_eolr_map(conn, month)      # 第三批第 10 條:與畫面同一份每列 IE EOLR
+        _ie_cache = {}
 
         # Manual per-model
         manual_map = {}
@@ -13509,7 +13620,12 @@ def get_bianche_csa_data(month='2026-06'):
             if mp_conflict:
                 mp_missing = list(mp_missing) + [
                     '同群 %d 個 ART 的 Model MP 不一致（合併鍵與 Model 歸屬不一致）' % len(seen_mp)]
-            cut_ie, stch_ie, asm_ie = mvals['cutting'], mvals['stitching'], mvals['assembly']
+            # ★第三批第 10 條:匯出與畫面同一套取數(D-42)—— IE 該列 IE EOLR 版的 MP;Model 原值續放 *_model_legacy
+            cut_ml, stch_ml, asm_ml = mvals['cutting'], mvals['stitching'], mvals['assembly']
+            rim = row_ie_mp(g, row_eolr, _ie_cache)
+            cut_ie, stch_ie, asm_ie = rim['mp']['cutting'], rim['mp']['stitching'], rim['mp']['assembly']
+            if rim['ie_eolr_missing']:
+                mp_source, mp_missing = 'ie_eolr_missing', [rim['ie_eolr_missing']]
 
             def _act2(v, mv):
                 return None if v is None else round(v - (mv or 0), 4)
@@ -13526,7 +13642,8 @@ def get_bianche_csa_data(month='2026-06'):
                 'model_key': g['model_key'], 'model_id': g['model_id'],
                 'unclassified': g['unclassified'], 'merge_note': g['note'],
                 'manual_ambiguous': bool(g['ds04_names']) and not solo,
-                'qty': qty, 'is_outsource': is_out, 'has_ie': has_ie, 'eolr': eolr,
+                'qty': qty, 'is_outsource': is_out, 'has_ie': has_ie, 'eolr': eolr, 'ie_eolr': rim['ie_eolr'],
+                'cutting_model_legacy': cut_ml, 'stitching_model_legacy': stch_ml, 'assembly_model_legacy': asm_ml,
                 'cutting_ie_mp': cut_ie, 'cutting_moved': cut_mv, 'cutting_mp': cut_act,
                 'stitching_ie_mp': stch_ie, 'stitching_moved': stch_mv, 'stitching_mp': stch_act,
                 'assembly_ie_mp': asm_ie, 'assembly_moved': asm_mv, 'assembly_mp': asm_act,
@@ -13573,7 +13690,7 @@ def set_bianche_model_manual(lean, model_name, month, manager_mp=None, headcount
 
 
 def set_bianzhi_group_manual(lean, group_key, month, manager_mp=None, headcount=None, updated_by='',
-                             clear_manager_mp=False, clear_headcount=False):
+                             clear_manager_mp=False, clear_headcount=False, last_actual=None, clear_last_actual=False):
     """寫編製表手填值——**以合併群鍵為鍵**（M023；中樞令 2026-07-24 取數鍵＝Model）。
 
     ★為什麼不再用鞋型名當鍵：一個鞋名會依 Model 分成多列，用名字存會讓兩列互相覆蓋，
@@ -13584,13 +13701,21 @@ def set_bianzhi_group_manual(lean, group_key, month, manager_mp=None, headcount=
         return {'ok': False, 'error': 'group_key 必填（它是這一列的身分）'}
     conn = get_conn()
     try:
-        ex = conn.execute('SELECT manager_mp, headcount FROM bianzhi_group_manual '
-                          'WHERE lean=? AND group_key=? AND month=?',
+        _has_la = 'last_actual' in {c[1] for c in conn.execute('PRAGMA table_info(bianzhi_group_manual)')}
+        ex = conn.execute('SELECT manager_mp, headcount%s FROM bianzhi_group_manual '
+                          'WHERE lean=? AND group_key=? AND month=?' % (', last_actual' if _has_la else ''),
                           (lean, group_key, month)).fetchone()
         # 編制表第二批第 0 條:空白 = 未填 → 存 NULL,不得存成 0(clear_* 是「這一格被清空」,None 仍是「這次沒送這一格」)
         _keep = lambda col: (None if (not ex or ex[col] is None) else float(ex[col]))
         mgr = None if clear_manager_mp else (float(manager_mp) if manager_mp is not None else _keep('manager_mp'))
         hc = None if clear_headcount else (float(headcount) if headcount is not None else _keep('headcount'))
+        # 第三批第 11 條(v3 b §② O 欄「上月實際人數」,手填):沒套 M064 的庫送了這格 → 照實回失敗,不安靜吞掉
+        if (last_actual is not None or clear_last_actual) and not _has_la:
+            return {'ok': False, 'error': '這份 DB 尚未套 M064(上月實際欄)'}
+        la = (None if clear_last_actual else (float(last_actual) if last_actual is not None else _keep('last_actual'))) if _has_la else None
+        if ex is None and mgr is None and hc is None and la is None:
+            # 第二批第 0 條(Z3):游標經過空白格就離開(沒打字)→ 庫裡不得多出任何一筆(第一批 L3 回歸抓到上月實際格會多寫一筆全空列)
+            return {'ok': True, 'noop': True, 'lean': lean, 'group_key': group_key}
         ts = now_iso()
         conn.execute(
             '''INSERT INTO bianzhi_group_manual (lean,group_key,month,manager_mp,headcount,updated_by,updated_at)
@@ -13599,13 +13724,16 @@ def set_bianzhi_group_manual(lean, group_key, month, manager_mp=None, headcount=
                manager_mp=excluded.manager_mp, headcount=excluded.headcount,
                updated_by=excluded.updated_by, updated_at=excluded.updated_at''',
             (lean, group_key, month, mgr, hc, updated_by, ts))
+        if _has_la:
+            conn.execute('UPDATE bianzhi_group_manual SET last_actual=? WHERE lean=? AND group_key=? AND month=?',
+                         (la, lean, group_key, month))
         conn.execute(
             'INSERT INTO bianche_edit_log (target_type,target_key,old_value,new_value,user_name,created_at)'
             ' VALUES (?,?,?,?,?,?)',
             ('bianzhi_group_manual', f'{lean}:{group_key}:{month}',
-             str(dict(ex)) if ex else '', f'mgr={mgr},hc={hc}', updated_by, ts))
+             str(dict(ex)) if ex else '', f'mgr={mgr},hc={hc},last_actual={la}', updated_by, ts))
         conn.commit()
-        return {'ok': True, 'lean': lean, 'group_key': group_key, 'manager_mp': mgr, 'headcount': hc}
+        return {'ok': True, 'lean': lean, 'group_key': group_key, 'manager_mp': mgr, 'headcount': hc, 'last_actual': la}
     except sqlite3.Error as e:
         conn.rollback()
         return {'ok': False, 'error': '寫入失敗（這份 DB 可能尚未套 M023）：%s' % e}
@@ -13889,7 +14017,11 @@ def get_bianzhi_detail(month):
         #      沿用既有那套精神（同名多列時不猜）：只有「該 (lean, Model) 舊值唯一、
         #      且新鍵下也只剩一列」時才沿用，否則留空並標 `manual_ambiguous` 要求重填。
         gmanual, gmanual_legacy = {}, {}
+        last_actual_map = {}    # 第三批第 11 條:上月實際(v3 b §② O 欄),手填
         try:
+            if 'last_actual' in {c[1] for c in conn.execute('PRAGMA table_info(bianzhi_group_manual)')}:
+                last_actual_map = {(r['lean'], r['group_key']): r['last_actual'] for r in conn.execute(
+                    'SELECT lean, group_key, last_actual FROM bianzhi_group_manual WHERE month=?', (month,))}
             for r in conn.execute('SELECT lean, group_key, headcount, manager_mp '
                                   'FROM bianzhi_group_manual WHERE month=?', (month,)):
                 gmanual[(r['lean'], r['group_key'])] = (r['headcount'], r['manager_mp'])
@@ -13918,6 +14050,10 @@ def get_bianzhi_detail(month):
         # ★取數改接（中樞總單 A1）：C/S/A 三欄的來源改成 ART→所屬 Model→Model.MP。
         #   舊的「從 ie_process 推」不刪、原樣續算進 *_legacy（只加不改／才對得了帳）。
         mp_map = _model_mp_map(conn)
+        # ★第三批第 10、11 條:每列 IE EOLR(手動切換值;沒有 = 預設)與 IE 該 EOLR 版 MP 的快取
+        row_eolr = _row_ie_eolr_map(conn, month)
+        _ie_cache = {}
+        moved_av_arts = set(moved_av)      # 本月有被勾走(is_checked=1)的 ART
 
         # Build lean → model rows
         lean_map = {}
@@ -13958,7 +14094,14 @@ def get_bianzhi_detail(month):
             if mp_conflict:
                 mp_missing = list(mp_missing) + [
                     '同群 %d 個 ART 的 Model MP 不一致（合併鍵與 Model 歸屬不一致）' % len(seen_mp)]
-            cut, stch, asm = mvals['cutting'], mvals['stitching'], mvals['assembly']
+            # ★第三批第 10 條(v3 e1 條 2、e2 §四):C/S/A 改取 IE 該 Model「該列 IE EOLR 版」算好的 MP;
+            #   原本讀的是 /models 上不分 EOLR 的 Model MP —— 只加不改,原值續放在 *_model_legacy 對帳。
+            cut_ml, stch_ml, asm_ml = mvals['cutting'], mvals['stitching'], mvals['assembly']
+            rim = row_ie_mp(g, row_eolr, _ie_cache)
+            cut, stch, asm = rim['mp']['cutting'], rim['mp']['stitching'], rim['mp']['assembly']
+            mp_source = 'ie_eolr' if not rim['ie_eolr_missing'] else 'ie_eolr_missing'
+            mp_missing = ([rim['ie_eolr_missing']] if rim['ie_eolr_missing'] else
+                          ['IE %d 版 %s 段沒有資料' % (rim['ie_eolr'], zh) for zh, v in (('裁斷', cut), ('針車', stch), ('成型', asm)) if v is None])
             # 外包 upper：裁斷/針車不在本廠算（沿用既有口徑），但沒有源頭值就還是沒有值。
             if is_out:
                 cut = 0.0 if cut is not None else None
@@ -13993,8 +14136,8 @@ def get_bianzhi_detail(month):
             #   把未填當 0 加進去，會算出一個看起來正常、其實少了一整段人力的合計。
             k = (round(cut + stch + asm + (xie or 0), 1)
                  if None not in (cut, stch, asm) else None)
-            if bz is None and k is not None:
-                bz = k  # default bianzhi = calculated
+            # ★第三批第 11 條(v3 b §② A4「手填格空著的就是空著」):編制沒填就是沒填,不再拿合計 L 預設顯示(原本顯示 45)
+            #   原寫法 `if bz is None and k is not None: bz = k` 保留在此註記供對照
 
             p_ext = round(sum(moved_p.get(a, 0) for a in arts), 1)
             q_ext = round(sum(moved_q.get(a, 0) for a in arts), 1)
@@ -14004,16 +14147,23 @@ def get_bianzhi_detail(month):
             # 版本控制 Step 4a: 該 model 的 art 是否有鎖定版 IE
             has_locked = any(a in locked_arts for a in arts)
             if not has_locked:
-                # 沒鎖定版 → **舊算法欄與外移量**全空（前端顯示紅底+tooltip）。
-                # ★C/S/A 本身**不再受此影響**：MP 已是 Model 上人填的源頭欄，
-                #   跟 IE 有沒有鎖定版是兩件事（鎖定版只決定外移量算不算得出來）。
-                cut_lg = stch_lg = asm_lg = p_ext = q_ext = r_ext = None
-                c2b = None
+                # 沒鎖定版 → **舊算法欄**全空;外移量:本月這一列的 ART 有被勾走的道 → 量不出來(None、C2B 空);
+                #   ★第三批第 11 條:一道都沒被勾走 → 外移 = 0(e2 §四「該製程沒有被勾走的道 → 外移 = 0」),
+                #   C2B = 合計 L + 0(原本整格空白;對帳實得 L=50、外移 0 → 依規格應為 50)。
+                cut_lg = stch_lg = asm_lg = None
+                if any(a in moved_av_arts for a in arts):
+                    p_ext = q_ext = r_ext = None
+                    c2b = None
+                else:
+                    p_ext = q_ext = r_ext = 0.0
+                    c2b = round(k, 1) if k is not None else None
 
             if lean not in lean_map:
                 lean_map[lean] = {
                     'lean': lean, 'lean_major': _lean_major(lean),
-                    'eolr': eolr, 'models': []
+                    'eolr': eolr, 'models': [],
+                    # ★第三批第 11 條:上月實際人數(v3 b §② O 欄,一個線別一格,與 M 編制同列)——存在該線別的 #LEAN 鍵
+                    'last_actual': last_actual_map.get((lean, LEAN_ROW_KEY)),
                 }
             # Step 4b: 該 model 主線(針車/成型)有沒有填實際人數（沒填→前端可淡色提示）
             has_actual = has_locked and any(art_has_actual.get(a) for a in arts)
@@ -14033,6 +14183,11 @@ def get_bianzhi_detail(month):
                 # ★取數來源／fail-loud 指名（前端據此顯示「未填」而不是空白）
                 'mp_source': mp_source, 'mp_missing': mp_missing, 'mp_conflict': mp_conflict,
                 'cutting_legacy': cut_lg, 'stitching_legacy': stch_lg, 'assembly_legacy': asm_lg,
+                'cutting_model_legacy': cut_ml, 'stitching_model_legacy': stch_ml, 'assembly_model_legacy': asm_ml,
+                # ★第三批第 10、11 條:IE EOLR(實際用的 / 預設 / 手動 / 沒資料的理由)與上月實際
+                'ie_eolr': rim['ie_eolr'], 'ie_eolr_chosen': rim['ie_eolr_chosen'], 'ie_eolr_default': rim['ie_eolr_default'],
+                'ie_eolr_manual': rim['ie_eolr_manual'], 'ie_eolr_why': rim['ie_eolr_why'], 'ie_eolr_missing': rim['ie_eolr_missing'],
+                'prog_eolr': [v for v in g.get('prog_eolr', []) if v is not None],
                 'xieligei': xie,                          # Task BZ：协理给 K 欄
                 'total_k': k, 'bianzhi': bz,
                 'p_ext': p_ext, 'q_ext': q_ext, 'r_ext': r_ext, 'c2b': c2b,

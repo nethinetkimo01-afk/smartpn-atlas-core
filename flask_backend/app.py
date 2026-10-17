@@ -2108,7 +2108,14 @@ def ds04_page():
 
 @app.route('/eolr-settings')
 def eolr_settings_page():
-    return send_from_directory('..', 'eolr_settings.html')
+    # ★編制表第三批第 12 條(M2 v3 e1 條 5「不維護組別(LEAN)↔EOLR 的對應關係」、驗收 8):
+    #   線別×月份的 EOLR 維護介面移除 —— 不再送出 eolr_settings.html(檔案原地保留不刪),改顯示一頁說明。
+    #   EOLR 改在編制表明細每一列的「IE EOLR」欄切換。
+    html = ('<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8"><title>EOLR 設定(已移除)</title></head>'
+            '<body style="font-family:sans-serif;padding:24px"><h1>EOLR 設定已移除</h1>'
+            '<p id="eolr-removed">線別 × 月份的 EOLR 不再維護(Jim 2026-10-15 定案:EOLR 是每一列的屬性,不是線的屬性)。</p>'
+            '<p>要切換取哪一版 IE MP,請到 <a href="/bianche">廠務編制表</a> 明細每一列最前面的「IE EOLR」欄。</p></body></html>')
+    return app.response_class(html, mimetype='text/html')
 
 # ── 備份 / 還原 / 監控（Task FOUNDATION 1b·1e·1f·1g）──────────────────────────
 # 全程畫面操作，不碰命令列。所有端點限 admin。
@@ -2462,6 +2469,8 @@ def get_eolr_settings():
 def set_eolr_setting():
     err = _require_manager_only()          # GATE-1：基礎資料 → manager+
     if err: return err
+    # ★編制表第三批第 12 條:線別×月份 EOLR 不再維護 → 一律回失敗、不寫庫(角色閘留在前面,政策表不變)
+    return jsonify({'ok': False, 'error': '線別 × 月份的 EOLR 已不再維護(M2 v3 e1 條 5);請在編制表明細每一列切換 IE EOLR'}), 410
     data = request.get_json(silent=True) or {}
     miss = _need(data, 'lean')
     if miss: return _bad(f'缺少必填欄位：{miss}')
@@ -2814,8 +2823,20 @@ def bianzhi_group_manual():
         d.get('lean'), d.get('group_key', ''), d.get('month', '2026-06'),
         None if _blank('manager_mp') else d.get('manager_mp'), None if _blank('headcount') else d.get('headcount'),
         d.get('updated_by') or u.get('username', ''),
-        clear_manager_mp=_blank('manager_mp'), clear_headcount=_blank('headcount')   # 第二批第 0 條:送空白 = 清成未填
+        clear_manager_mp=_blank('manager_mp'), clear_headcount=_blank('headcount'),   # 第二批第 0 條:送空白 = 清成未填
+        last_actual=None if _blank('last_actual') else d.get('last_actual'),          # 第三批第 11 條:上月實際(手填)
+        clear_last_actual=_blank('last_actual')
     ))
+
+@app.route('/api/bianzhi/row_eolr', methods=['POST'])
+def bianzhi_row_eolr():
+    """編制表第三批第 11 條(M2 v3 e1 條 4):手動切換某一列的 IE EOLR(60 / 120;送空 = 回到預設)。只有 manager。"""
+    err = _require_manager_only()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    u = _auth_user() or {}
+    return jsonify(db.set_bianzhi_row_eolr(d.get('month'), d.get('lean'), d.get('group_key'), d.get('eolr'),
+                                           user=u.get('username', '')))
 
 @app.route('/api/bianche/dept/<dept>', methods=['GET'])
 def bianche_dept(dept):

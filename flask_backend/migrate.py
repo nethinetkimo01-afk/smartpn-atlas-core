@@ -2143,6 +2143,31 @@ MIGRATIONS = [
             'ALTER TABLE ds04_version DROP COLUMN status',
         ],
     },
+    {
+        'id': 'M064',
+        'desc': (
+            '2026-10-17(工單_20261017_編制表72格分批修正 第三批第 10、11 條;M2 v3 `e1 §全檔`(定案_20261015 IE EOLR 欄)與 `b §②區塊B_鞋型明細` O 欄「上月實際人數」):'
+            '① 新表 `bianzhi_row_eolr`:編制表明細每一列的 IE EOLR **手動切換值**(只收 60 / 120;沒有列 = 用預設,預設由該列 ART 在進度表的每小時產出算,≥120→120、<120→60)。'
+            '鍵 = (month, lean, group_key),與編制格 bianzhi_group_manual 同一把鍵 —— EOLR 是列的屬性,不是線的屬性(e1 條 5),★不維護線別↔EOLR 對應。'
+            '② `bianzhi_group_manual` 加欄 `last_actual`(上月實際人數,手填;NULL = 未填)。'
+            '只加不改:舊表 lean_eolr_settings 原地保留不刪(只是編制表明細不再讀它)。可回退:down 拿掉新表與新欄。'),
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS bianzhi_row_eolr (
+                   month      TEXT NOT NULL,
+                   lean       TEXT NOT NULL,
+                   group_key  TEXT NOT NULL,
+                   eolr       INTEGER NOT NULL CHECK (eolr IN (60, 120)),
+                   updated_by TEXT,
+                   updated_at TEXT,
+                   PRIMARY KEY (month, lean, group_key)
+               )''',
+            'ALTER TABLE bianzhi_group_manual ADD COLUMN last_actual REAL',
+        ],
+        'down': [
+            'DROP TABLE IF EXISTS bianzhi_row_eolr',
+            'ALTER TABLE bianzhi_group_manual DROP COLUMN last_actual',
+        ],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────
