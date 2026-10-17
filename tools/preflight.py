@@ -8,7 +8,7 @@
   2 00_索引.md 的修改日 ≥ 1_規格\\ 底下任一檔的修改日(索引自己與 _一頁、作廢檔、歷史資料夾不算)
   3 DC 根目錄只有五個主檔;無同名重複(「 (1)」這種 Drive 副本)、無未歸檔的 _作廢
   4 每個模組 1_規格\\Mx\\ 頂層只有一份合併規格(10_SPEC_合併版*,不含作廢)
-  5 五個主檔內無 sha256 / commit 號(git 短碼、C-編號)/ exit code / 日期戳(反引號內的路徑是指標,不算)
+  5 五個主檔內無 sha256 / commit 號(git 短碼、C-編號)/ exit code / 日期戳(反引號內的路徑是指標,不算)/ 控制字元(反引號內也算)
   6 1_規格\\Mx\\ 頂層不得有「定案_」「修正單_」「規格書修正單_」開頭的檔(不含作廢)
   7 1_規格\\00_索引_一頁.md 與「用 00_索引.md 重產」逐字相同(索引更新就要重產:tools\\index_onepage.py)
   8 3_過程\\中樞判定帳.md 每一筆有 模組 / 節次 / 依據 三欄,且節次指的檔在索引查得到;查不到的筆數點名
@@ -45,6 +45,7 @@ DIRTY = [
     ('sha256', re.compile(r'(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])')),
     ('commit 號', re.compile(r'(?<![0-9A-Za-z])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![0-9A-Za-z])')),
     ('commit 號', re.compile(r'(?<![A-Za-z])C-\d{3,4}(?!\d)')),
+    ('控制字元', re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]')),   # heredoc 吃反斜線把 \2026 變成八進位跳脫(實得三次)
     ('exit code', re.compile(r'(?i)exit\s*(code)?\s*[=:]?\s*\d+|drill_exit\s*=\s*\d|rc\s*=\s*\d+|離開碼\s*[=:]?\s*\d+')),
     ('日期戳', re.compile(r'(?<!\d)20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}(?!\d)|(?<!\d)20\d{2}(0[1-9]|1[0-2])([0-2]\d|3[01])(?!\d)'
                        r'|(?<![\d/])\d{1,2}[/-]\d{1,2}(?![\d/])(?=\s*(晚|早|上午|下午|中午|夜|在|被|起|那|的|之|前|後|Jim|\)|）|,|、|:|:))|(?<!\d)\d{1,2}:\d{2}(?!\d)')),
@@ -151,7 +152,7 @@ def dirty_hits(text):
     for n, ln in enumerate(text.split('\n'), 1):
         bare = BACKTICK.sub('', ln)
         for name, p in DIRTY:
-            for m in p.finditer(bare):
+            for m in p.finditer(ln if name == '控制字元' else bare):
                 hits.append((n, name, m.group(0)))
     return hits
 
