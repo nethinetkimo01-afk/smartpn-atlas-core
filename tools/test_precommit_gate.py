@@ -6,12 +6,17 @@
   4 紅向:詞庫讀不到(fail-closed)→ 鉤子 exit 1
   5 鉤子本體不含任何 pipe(判定不得經 pipe)
   6 收尾:探針已清除,index 回到乾淨
+  ★紅向框架修理(D 隊):3b~3d 與 4 改在【暫存目錄 git init 的拋棄式 repo】裡跑真 commit(該 repo 自己設 core.hooksPath=githooks,
+    鉤子與 data_leak_gate.py 是 repo 現行檔的副本;本 worktree 的 git 設定一概不動、不真 commit 進本 worktree)。
+    正向 = 現行鉤子;紅向 = 鉤子副本用 RF.replace_once 拿掉保護(3:擋下改成放行;4:非 0 才擋改成只擋 1 → 詞庫讀不到的 exit 2 漏放)。
 前提:index 必須是乾淨的(否則拒跑,不替人 reset)。全程不用 pipe 判 exit code。
   python tools\\test_precommit_gate.py"""
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -64,31 +69,88 @@ try:
     # 壞輸入式:被測 = 鉤子的 exit code;好輸入 = 控制組 2(index 乾淨)、壞輸入 = staged 探針
     hook_base = RF.observations([('hook', r.returncode == 0, r.returncode)])
     verdict(RF.judge('3a 紅向:staged 料號形狀字串', 'hook', hook_base, [('hook', rh.returncode == 0, rh.returncode)]))
-    # ★安全閥(紅向框架改造時加,不放寬任何斷言):鉤子路徑沒接上、或鉤子本身沒擋時,真的 git commit 會「真的 commit 進去」
-    #   → 不跑 commit,3b/3c/3d 照樣判不過(不是放行)。
-    COMMIT_RAN = hp.stdout.strip() == 'githooks' and rh.returncode == 1
-    if COMMIT_RAN:
-        rc = git('commit', '-m', 'probe(應被拒)')
-    else:
-        rc = subprocess.CompletedProcess(['git', 'commit'], 0, '未跑:core.hooksPath=%r、鉤子 exit=%s,真 commit 會真的進去 → 不跑' % (hp.stdout.strip(), rh.returncode), '')
     head1 = git('rev-parse', 'HEAD').stdout.strip()
-    ck('3b 紅向:真的 git commit 被拒(exit≠0)', rc.returncode != 0, (rc.returncode, rc.stdout[-200:], rc.stderr[-200:]))
-    ck('3c HEAD 沒動(沒有 commit 發生)', head0 == head1, (head0, head1))
-    ck('3d 輸出寫明「拒絕 commit」與命中檔', '拒絕 commit' in (rc.stdout + rc.stderr) and PROBE in (rc.stdout + rc.stderr), (rc.stdout + rc.stderr)[-300:])
-    rv = hook({'ATLAS_LEAK_VOCAB': os.path.join(ROOT, 'no_such_vocab_file.txt')})
-    ck('4 紅向:詞庫讀不到(fail-closed)→ 鉤子 exit 1', rv.returncode == 1, (rv.returncode, rv.stdout[-200:]))
-    if COMMIT_RAN:
-        # 真 commit 的正向(index 有東西、鉤子放行 → commit 成功)不可能在不真的 commit 的前提下取得 → 基準取不到
-        verdict(RF.judge('3b~3d 紅向:真的 git commit 被拒', 'commit', {}, [('commit', rc.returncode == 0, rc.returncode)]))
-    else:
-        verdict(RF.Verdict('3b~3d 紅向:真的 git commit 被拒', 'commit', RF.INVALID, rc.stdout))
-    # 破壞 = 詞庫讀不到;唯一差別要只有詞庫 → 正向基準 = 同一個 index(探針仍 staged)、詞庫正常的那一輪(3a)
-    verdict(RF.judge('4 紅向:詞庫讀不到(fail-closed)', 'hook4', RF.observations([('hook4', rh.returncode == 0, rh.returncode)]),
-                     [('hook4', rv.returncode == 0, rv.returncode)]))
+    ck('3c0 本 worktree 的 HEAD 沒動(本檔從不在本 worktree 真 commit)', head0 == head1, (head0, head1))
 finally:
     git('rm', '--cached', '-q', '-f', '--', PROBE)
     if os.path.exists(fp):
         os.remove(fp)
+
+# ── 3b~3d / 4:拋棄式 repo 裡的真 commit ─────────────────────────────
+HOOK_TEXT = open(HOOK, encoding='utf-8', newline='').read()
+NO_VOCAB = os.path.join(tempfile.gettempdir(), 'no_such_vocab_file_precommit_test.txt')
+
+
+def sandbox_round(hook_text):
+    """在新的暫存 repo 跑三個真 commit:乾淨檔(控制組)、料號形狀探針(3b~3d)、詞庫讀不到(4)。回傳 [(fid, ok, got)]。"""
+    t = tempfile.mkdtemp(prefix='precommit_sb_')
+
+    def g(*a, env=None):
+        return subprocess.run(['git'] + list(a), cwd=t, capture_output=True, encoding='utf-8', errors='replace', env=env)
+    g('init', '-q')
+    g('config', 'user.name', 'sandbox')
+    g('config', 'user.email', 'sandbox@example.invalid')
+    g('config', 'core.autocrlf', 'false')
+    shutil.copy(os.path.join(ROOT, 'data_leak_gate.py'), os.path.join(t, 'data_leak_gate.py'))
+    os.makedirs(os.path.join(t, 'githooks'))
+    with open(os.path.join(t, 'githooks', 'pre-commit'), 'w', encoding='utf-8', newline='') as f:
+        f.write(hook_text)
+    with open(os.path.join(t, 'README.txt'), 'w', encoding='utf-8') as f:
+        f.write('sandbox\n')
+    g('add', '-A')
+    r0 = g('commit', '-q', '-m', 'init')            # 鉤子還沒接上前的起始 commit
+    g('config', 'core.hooksPath', 'githooks')
+    res = [('前提:拋棄式 repo 起始 commit 成功、鉤子已接上', r0.returncode == 0 and g('config', 'core.hooksPath').stdout.strip() == 'githooks',
+            (r0.returncode, r0.stderr[-200:]))]
+
+    def commit_file(name, text, env=None):
+        with open(os.path.join(t, name), 'w', encoding='utf-8') as f:
+            f.write(text)
+        g('add', '-f', '--', name)
+        h0 = g('rev-parse', 'HEAD').stdout.strip()
+        rc = g('commit', '-m', 'probe ' + name, env=env)
+        h1 = g('rev-parse', 'HEAD').stdout.strip()
+        if h0 == h1:
+            g('rm', '--cached', '-q', '-f', '--', name)
+        os.remove(os.path.join(t, name))
+        return rc, h0 != h1
+    rc, moved = commit_file('clean.txt', 'just a plain sentence\n')
+    res.append(('控制組', rc.returncode == 0 and moved, (rc.returncode, moved)))
+    rc, moved = commit_file(PROBE, 'probe ' + 'AB' + '1234' + '\n')
+    out = rc.stdout + rc.stderr
+    res.append(('commit', rc.returncode != 0 and not moved and '拒絕 commit' in out and PROBE in out,
+                {'exit_nonzero': rc.returncode != 0, 'head_moved': moved, '拒絕commit': '拒絕 commit' in out, '命中檔': PROBE in out}))
+    rc, moved = commit_file('clean2.txt', 'another plain sentence\n', env=dict(os.environ, ATLAS_LEAK_VOCAB=NO_VOCAB))
+    res.append(('hook4', rc.returncode != 0 and not moved, {'exit_nonzero': rc.returncode != 0, 'head_moved': moved}))
+    return res
+
+
+LAB = {'前提:拋棄式 repo 起始 commit 成功、鉤子已接上': '前提 拋棄式 repo 起始 commit 成功、core.hooksPath=githooks(X 沒發生就別測 Y)',
+       '控制組': '3-控制組 乾淨檔 → 真 git commit 成功、HEAD 前進(證明擋下不是因為 commit 本來就壞)',
+       'commit': '3b~3d 紅向:staged 料號形狀字串 → 真 git commit 被拒(exit≠0)、HEAD 沒動、輸出寫明「拒絕 commit」與命中檔',
+       'hook4': '4 紅向:詞庫讀不到(fail-closed)→ 真 git commit 被拒、HEAD 沒動'}
+SB_POS = sandbox_round(HOOK_TEXT)
+for fid, ok_, got in SB_POS:
+    ck(LAB[fid], ok_, got)
+SB_BASE = RF.observations(SB_POS)
+
+
+def red(name, target, old, new):
+    try:
+        broken = RF.replace_once(HOOK_TEXT, old, new)
+    except RF.RedInvalid as ex:
+        verdict(RF.judge(name, target, SB_BASE, [], str(ex)))
+        return
+    rr = sandbox_round(broken)
+    for fid, ok_, got in rr:
+        print('    (紅向那一輪)%s %s → %s' % ('✓' if ok_ else '✗', LAB[fid], got))
+    verdict(RF.judge(name, target, SB_BASE, rr))
+
+
+red('3b~3d 紅向:鉤子副本把「拒絕」改成放行(exit 1 → exit 0)', 'commit',
+    '  exit 1\nfi', '  exit 0\nfi')
+red('4 紅向:鉤子副本只在 gate exit=1 時擋(詞庫讀不到的 exit 2 漏放)', 'hook4',
+    'if [ "$rc" -ne 0 ]; then', 'if [ "$rc" -eq 1 ]; then')
 body = [l for l in open(HOOK, encoding='utf-8').read().splitlines() if l.strip() and not l.strip().startswith('#')]
 ck('5 鉤子本體沒有 pipe(判定不經 pipe)', not any(re.search(r'(?<!\|)\|(?!\|)', l) for l in body), [l for l in body if '|' in l])
 ck('6 收尾:探針已清除、index 回到乾淨', git('diff', '--cached', '--quiet').returncode == 0 and not os.path.exists(fp))

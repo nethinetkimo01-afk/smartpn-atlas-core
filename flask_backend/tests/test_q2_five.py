@@ -36,7 +36,8 @@ import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
 VERDICTS = []
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
-SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots', 'q2_five')
+import tempfile  # noqa: E402  紅向修理隊 D:產物預設不得寫進資料中心
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or os.path.join(tempfile.gettempdir(), 'smartpn_test_out')), 'screenshots', 'q2_five')
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'q2_%d.db' % os.getpid())
 PW = 'uitest2026'
 R = []
@@ -56,6 +57,8 @@ def h(t):
 
 
 def freeport():
+    if os.environ.get('ATLAS_TEST_PORT'):        # 紅向修理隊:可指定埠(隊別埠範圍)
+        return int(os.environ['ATLAS_TEST_PORT'])
     s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close()
     return p
 
@@ -108,7 +111,11 @@ def shot(pg, name):
     SHOT_N[0] += 1
     p = os.path.join(SHOTS, '%02d_%s.png' % (SHOT_N[0], name))
     pg.screenshot(path=p, full_page=True)
-    print('     [截圖] %s' % os.path.relpath(p, ROOT).replace('\\', '/'))
+    try:
+        _rp = os.path.relpath(p, ROOT)
+    except ValueError:           # 紅向修理隊:產物目錄(SMARTPN_TEST_OUT 指到暫存區)與 repo 不同磁碟
+        _rp = p
+    print('     [截圖] %s' % _rp.replace('\\', '/'))
 
 
 def src_cells(sheet, keys):
@@ -276,11 +283,31 @@ def main():
            abs(wrong - exp_act) > 1e-6,
            '先取整再加總 ＝ %.17g，正確 ＝ %.17g，差 %.2e'
            % (wrong, exp_act, abs(wrong - exp_act)))
-        # 紅向框架:R8-3 的「故意改壞」只在測試裡算 round 後加總、與 Fraction 側算比,zone_rollup 沒被破壞也沒重跑
-        #   → 恆等式,照實判無效(檔外突變 _qc12_redproof_q2.py 不在本檔)。
-        VERDICTS.append(RF.Verdict('R8-3 先取整再加總對照', 'R8-2', RF.INVALID,
-            '恆等式:只比測試自算的 %.17g 與 Fraction 側算 %.17g,被測 zone_rollup 沒被破壞、R8-2 沒有紅向那一輪' % (wrong, exp_act)))
-        print('  ' + VERDICTS[-1].line())
+        # 紅向框架(D 隊修):破壞打在產品碼 —— 取 database.zone_rollup 的原始碼,
+        #   用 RF.replace_once 把「實際人數逐道累加」那一行改成「先取整到 2 位再加」,
+        #   在 database 模組命名空間內 exec 出壞版(不動產品檔),同一份 rows 重跑,R8-2 同一判準再判一次。
+        def _r82(fn):
+            try:
+                gg = fn(rows, 60, 'stitching', '針車')
+                return [('R8-2', abs(gg['actual'] - exp_act) < 1e-12, gg['actual'])]
+            except Exception as ex:
+                return [('中斷', False, repr(ex))]
+        _pos82 = _r82(dbm.zone_rollup)
+        _mech, _bad_fn = None, None
+        try:
+            import inspect as _insp
+            _src = _insp.getsource(dbm.zone_rollup)
+            _src = RF.replace_once(_src, 'actual += float(ac); has_actual = True',
+                                   'actual += round(float(ac), 2); has_actual = True')
+            _ns = dict(dbm.__dict__)
+            exec(compile(_src, '<zone_rollup 壞版:先取整再加總>', 'exec'), _ns)
+            _bad_fn = _ns['zone_rollup']
+        except RF.RedInvalid as ex:
+            _mech = str(ex)
+        _red82 = _r82(_bad_fn) if _bad_fn else []
+        VERDICTS.append(RF.judge('R8-3 zone_rollup 改成先取整再加總', 'R8-2',
+                                 RF.observations(_pos82), _red82, _mech))
+        print('  ' + VERDICTS[-1].line() + '　(正向 %s／壞版 %s)' % (_pos82, _red82))
         st, sh = call(base, '/api/model/%d/ie?eolr=60&segment=stitching' % MID, ed)
         ck('R8-4 取數 API 不預先取整（回的是完整精度，取整留給顯示層）',
            isinstance(sh.get('divisor'), float), 'divisor 實得 %r' % sh.get('divisor'))

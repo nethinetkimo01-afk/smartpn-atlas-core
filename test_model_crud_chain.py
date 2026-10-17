@@ -106,16 +106,16 @@ def api_part():
     src = rows2[0]; ctrl = rows2[1]; hid = src['header_id']
     ctrl_before = dbq('SELECT model_id FROM ob_articles WHERE art=? AND header_id=?', (ctrl['art'], ctrl['header_id']))[0]['model_id']
     st, rt = call('/api/ie/transfer_art', {'items': [{'art': src['art'], 'header_id': hid}], 'to_model_id': mid})
-    rec('【被使用】現有 ART 可搬入新 Model（transfer ok）', rt.get('ok') and rt.get('count') == 1, f'{rt.get("moved")}')
+    rec('【被使用】現有 ART 可搬入新 Model（transfer ok）', rt.get('ok') and rt.get('count') == 1, f'{[dict(m, art="[ART遮罩]") for m in (rt.get("moved") or [])]}')   # 真 ART 不印出
     after = dbq('SELECT model_id FROM ob_articles WHERE art=? AND header_id=?', (src['art'], hid))[0]['model_id']
     rec('【被使用-DB】ob_articles.model_id 已指向新 Model', after == mid, f'{after} vs {mid}')
     # ★紅向（差分）：只有被搬的那顆變了，控制組 ART 的歸屬**未被波及**（證搬運是針對性的、非全表亂改）
     ctrl_after = dbq('SELECT model_id FROM ob_articles WHERE art=? AND header_id=?', (ctrl['art'], ctrl['header_id']))[0]['model_id']
-    # 只有正向一輪:沒有任何破壞 / 壞輸入讓這條有機會翻紅 → 照實判無效(第一輪只判不修)
-    v = RF.Verdict('紅向【被使用】控制組 ART 未受影響', 'ctrl', RF.INVALID,
-                   '只有正向一輪(搬運後控制組不變),沒有任何破壞或壞輸入讓這條斷言翻紅過;觀測值本來就與基準相同')
-    VERDICTS.append(v); print('  ' + v.line())
-    rec('★紅向【被使用】控制組 ART 歸屬未受影響（搬運針對性，非全表改），框架判有效', ctrl_after == ctrl_before and v.counted, f'control {ctrl_before}→{ctrl_after} {v.state}')
+    # 紅向(D 隊修)在 api_part 檔尾:用壞版 transfer_arts(UPDATE 少了 art/header 限定 = 全表改)重演搬運,
+    #   同一條「控制組歸屬不變」判準再判一次。這裡先記正向觀測值。
+    CTRL_POS[:] = [('ctrl', ctrl_after == ctrl_before, ctrl_after)]
+    CTRL_CTX.update(src=src, ctrl=ctrl, ctrl_before=ctrl_before)
+    rec('【被使用】控制組 ART 歸屬未受影響（搬運針對性，非全表改）', ctrl_after == ctrl_before, f'control {ctrl_before}→{ctrl_after}')
 
     # 4) EDIT（改名）
     # 前態（改名前）：列表有舊 key K1、無新 key K1b
@@ -183,6 +183,44 @@ def api_part():
     # 且被搬過的 ART 已回到未歸屬（我們解除了）＝無殘影
     back = dbq('SELECT model_id FROM ob_articles WHERE art=? AND header_id=?', (src['art'], hid))[0]['model_id']
     rec('【收尾】測試用 ART 已還原為未歸屬（不污染沙盒歸屬）', back is None, f'model_id={back}')
+    red_ctrl_leg(sib['id'])
+
+
+CTRL_POS, CTRL_CTX = [], {}
+
+
+def red_ctrl_leg(target_id):
+    """紅向【被使用】控制組(D 隊修):破壞打在產品碼 —— 取 database.transfer_arts 原始碼,RF.replace_once 把
+    「UPDATE ob_articles SET model_id=? WHERE art=? AND header_id=?」改成不帶 WHERE(全表改),在 database 命名空間
+    exec 出壞版,行程內對同一拋棄式複本搬同一顆 src ART,讀控制組歸屬;跑完把 ob_articles.model_id 逐列還原(先快照)。"""
+    import inspect
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_backend'))
+    import database as _db
+    _db.DB_PATH = DB
+    src, ctrl, cb = CTRL_CTX['src'], CTRL_CTX['ctrl'], CTRL_CTX['ctrl_before']
+    snap = [(r['rid'], r['model_id']) for r in dbq('SELECT rowid AS rid, model_id FROM ob_articles ORDER BY rowid')]
+    mech, red_rows = None, []
+    try:
+        s = RF.replace_once(inspect.getsource(_db.transfer_arts),
+                            '"UPDATE ob_articles SET model_id=? WHERE art=? AND header_id=?", (target, art, hid))',
+                            '"UPDATE ob_articles SET model_id=?", (target,))')
+        ns = dict(_db.__dict__)
+        exec(compile(s, '<transfer_arts 壞版:全表改>', 'exec'), ns)
+        ns['transfer_arts']([{'art': src['art'], 'header_id': src['header_id']}], to_model_id=target_id, user='redtest')
+        got = dbq('SELECT model_id FROM ob_articles WHERE art=? AND header_id=?', (ctrl['art'], ctrl['header_id']))[0]['model_id']
+        red_rows = [('ctrl', got == cb, got)]
+    except RF.RedInvalid as ex:
+        mech = str(ex)
+    except Exception as ex:
+        red_rows = [('中斷', False, repr(ex))]
+    finally:
+        c = sqlite3.connect(DB)
+        c.executemany('UPDATE ob_articles SET model_id=? WHERE rowid=?', [(m, r) for r, m in snap]); c.commit(); c.close()
+    restored = [(r['rid'], r['model_id']) for r in dbq('SELECT rowid AS rid, model_id FROM ob_articles ORDER BY rowid')] == snap
+    v = red('紅向【被使用】控制組 ART 未受影響(壞版 transfer_arts 全表改)', 'ctrl', CTRL_POS, red_rows, mech)
+    print(f'     (正向 {CTRL_POS}／壞版 {red_rows})')
+    rec('★紅向【被使用】控制組歸屬：搬運改成全表改時必翻紅，框架判有效', v.counted, v.state)
+    rec('【收尾】紅向後 ob_articles.model_id 逐列還原到紅向前快照', restored, f'{len(snap)} 列')
 
 
 def frontend_part():

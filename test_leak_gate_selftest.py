@@ -6,10 +6,15 @@ data_leak_gate 改造自測（真跑真斷言，不搜字串）。
 在一個**臨時 git repo**（非本工作區）裡真的 commit、真的呼叫 data_leak_gate.py，
 以 exit code 斷言。合成詞庫用假客戶名，全程不碰真庫、不碰本工作區歷史。
 
+★合約更新（C-1383 / 85a72b4，LEAK_HISTORY_NOTICE.md:10）：閘門分三層 —— 歷史層（已存在的 commit）
+  照報不照擋、本次層（staged）一律擋、推送層無條件擋。舊版 A/C 在 commit 之後才跑閘門，壞輸入落在
+  歷史層 → exit 0 與乾淨相同 → 紅向框架判無效。2026-10-17 紅向修理隊 D 改為「git add 後不 commit」，
+  讓壞輸入進到會擋的本次層；判準與期望 exit code 一字未改。
+
 情境：
-  A. 詞庫含合成假客戶名 + 測試檔塞入該字串 + git add/commit → 閘門紅（L2 命中）
-  B. 把該字串移除 → 閘門綠
-  C. 假 .db 檔 git add/commit → 閘門紅（L4）
+  A. 詞庫含合成假客戶名 + 測試檔塞入該字串 + git add（staged）→ 閘門紅（本次層 T-L2 命中）
+  B. 乾淨檔 git add（staged）→ 閘門綠
+  C. 假 .db 檔 git add（staged）→ 閘門紅（本次層 T-L4）
   D. 未設 ATLAS_LEAK_VOCAB → 閘門 exit 2（fail-closed）
   E. 詞庫檔放在工作區內 → 閘門 exit 2（拒用洩漏源）
 
@@ -102,10 +107,12 @@ def main():
         with open(leaky, 'w', encoding='utf-8') as f:
             f.write(f'this file mentions {FAKE_BRAND} on purpose\n')
         git(repo, 'add', 'leak_me.txt', env=genv)
-        git(repo, 'commit', '-qm', 'add leaky', env=genv)
         r = run(repo, env=env_ok)
+        outa = r.stdout.decode('utf-8', 'replace')
         OBS['A'] = r.returncode
-        rec(f'A 塞入合成客戶名 + commit → 閘門紅 exit 1（實得 {r.returncode}）', r.returncode == 1)
+        rec(f'A 塞入合成客戶名 + staged → 閘門紅 exit 1（實得 {r.returncode}）', r.returncode == 1)
+        rec('A 紅因命中本次層 T-L2（客戶名詞庫）',
+            any('❌' in ln and 'T-L2' in ln for ln in outa.splitlines()) and 'leak_me.txt' in outa)
 
         # ── B. 綠路徑（exit 0）：回到乾淨 baseline 再 commit 乾淨檔。
         # 不能只是「在 A 上面覆蓋」——A 那顆 leaky blob 仍在歷史裡、仍是 remote 沒有的新物件，
@@ -114,10 +121,10 @@ def main():
         with open(os.path.join(repo, 'clean.txt'), 'w', encoding='utf-8') as f:
             f.write('this file is clean\n')
         git(repo, 'add', 'clean.txt', env=genv)
-        git(repo, 'commit', '-qm', 'clean commit', env=genv)
         r = run(repo, env=env_ok)
         OBS['B'] = r.returncode
-        rec(f'B 乾淨 commit（無合成客戶名）→ 閘門綠 exit 0（實得 {r.returncode}）', r.returncode == 0)
+        rec(f'B 乾淨檔 staged（無合成客戶名）→ 閘門綠 exit 0（實得 {r.returncode}）', r.returncode == 0)
+        git(repo, 'commit', '-qm', 'clean commit', env=genv)
 
         # ── C. 假 .db 檔 → 紅（L4，exit 1）──
         # 用 -f 硬加，繞過任何 .gitignore（模擬有人硬把 db 加進來）
@@ -125,12 +132,12 @@ def main():
         with open(dbf, 'wb') as f:
             f.write(b'SQLite format 3\x00fake')
         git(repo, 'add', '-f', 'sneaky.db', env=genv)
-        git(repo, 'commit', '-qm', 'add db', env=genv)
         r = run(repo, env=env_ok)
         out = r.stdout.decode('utf-8', 'replace')
         OBS['C'] = r.returncode
-        rec(f'C 假 .db 檔 commit → 閘門紅 exit 1（實得 {r.returncode}）', r.returncode == 1)
-        rec('C 紅因命中 L4（.db 檔）', 'L4' in out and 'sneaky.db' in out)
+        rec(f'C 假 .db 檔 staged → 閘門紅 exit 1（實得 {r.returncode}）', r.returncode == 1)
+        rec('C 紅因命中本次層 T-L4（.db 檔）',
+            any('❌' in ln and 'T-L4' in ln for ln in out.splitlines()) and 'sneaky.db' in out)
 
     # ── 紅向框架(壞輸入式):被測 = 「閘門放行(exit 0)」;正向基準 = B 乾淨 commit 那一輪的閘門 exit code ──
     if 'B' in OBS:

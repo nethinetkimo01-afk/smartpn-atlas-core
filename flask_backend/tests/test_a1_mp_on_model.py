@@ -133,7 +133,7 @@ def main():
                           'AND art!="" LIMIT 1').fetchone()
     if orphan:
         check('R1 未掛 Model 的 ART 取數回 None（不無中生有 MP）',
-              db.get_model_mp_for_art(orphan['art']) is None, 'art=%s' % orphan['art'])
+              db.get_model_mp_for_art(orphan['art']) is None, 'art=[ART遮罩]')   # 真 ART 不印出(輸出會留檔)
         _o = db.get_model_mp_for_art(orphan['art'])
         red('紅向 R1:未掛 Model 的 ART 取數', 'mp_a1',
             [('mp_a1', _mp3(mp_a1) == (10, 20, 30), _mp3(mp_a1))], [('mp_a1', _mp3(_o) == (10, 20, 30), _mp3(_o))])
@@ -165,10 +165,8 @@ def main():
           mp_after_rename and (mp_after_rename['cutting_mp'], mp_after_rename['stitching_mp'],
                                mp_after_rename['assembly_mp']) == (10, 20, 30),
           str(mp_after_rename and mp_after_rename['cutting_mp']))
-    # R4 是「不變」斷言:擾動(改鞋名)後觀測值本來就該相同 → 框架照判(必為無效:沒有任何一輪讓它翻紅過)
-    red('紅向 R4:改鞋名後 ART1 的 MP', 'mp_a1',
-        [('mp_a1', _mp3(mp_a1) == (10, 20, 30), _mp3(mp_a1))],
-        [('mp_a1', _mp3(mp_after_rename) == (10, 20, 30), _mp3(mp_after_rename))])
+    # R4 是「不變」斷言:紅向在檔尾(D 隊修)——用壞版 update_model(改鞋名順手把 MP 清掉)重演一次,證明 R4 判準會翻紅
+    pos_r4 = [('mp_a1', _mp3(mp_after_rename) == (10, 20, 30), _mp3(mp_after_rename))]
     # set_model_mp 改 M1 → 該 Model 下 ART1（仍在 M1）跟著變、ART2（已搬走 M2）不變
     _a2_before = _mp3(db.get_model_mp_for_art(A2['art']))
     db.set_model_mp(mid1, cutting_mp=99)
@@ -180,8 +178,8 @@ def main():
     _a2_after = _mp3(db.get_model_mp_for_art(A2['art']))
     red('紅向 R4b:改 M1 的 MP → ART1', 'mp_a1',
         [('mp_a1', _mp3(mp_a1) == (10, 20, 30), _mp3(mp_a1))], [('mp_a1', _a1_99 == (10, 20, 30), _a1_99)])
-    red('紅向 R4c:改 M1 的 MP → 已搬走的 ART2', 'mp_a2',
-        [('mp_a2', _a2_before == (15, 25, 35), _a2_before)], [('mp_a2', _a2_after == (15, 25, 35), _a2_after)])
+    # R4c 是「不變」斷言:紅向在檔尾(D 隊修)——用壞版 set_model_mp(UPDATE 少了 id 限定,改到所有 Model)重演
+    pos_r4c = [('mp_a2', _a2_after == (15, 25, 35), _a2_after)]
 
     # ── (4) 鞋名層 CRUD（三層 CRUD 之鞋名層：list/rename/delete）────────────────
     print('\n-- (4) 鞋名層 CRUD ' + '-' * 38)
@@ -214,6 +212,62 @@ def main():
     check('⑤刪後無殘影：list_models 不再有該 Model', not still, 'mid2 still in list=%s' % still)
     check('⑤刪後無殘影：原掛該 Model 的 ART 取數回 None（歸屬已解除、不留懸空）',
           db.get_model_mp_for_art(A3['art']) is None)
+
+    # ── 紅向 R4／R4c(D 隊修):破壞打在產品碼 ─────────────────────────────────
+    #   取 database 函式原始碼 → RF.replace_once 改壞(錨點恰好 1 處)→ 在 database 命名空間 exec 出壞版,
+    #   只在紅向這一輪呼叫(不掛回模組、不動產品檔);用全新 Model + 同兩個 ART 重演同一個情境、同一條判準。
+    print('\n-- 紅向 R4／R4c(壞版產品函式重演) ' + '-' * 24)
+    import inspect
+
+    def _broken(fn, old, new):
+        src = RF.replace_once(inspect.getsource(fn), old, new)
+        ns = dict(db.__dict__)
+        exec(compile(src, '<%s 壞版>' % fn.__name__, 'exec'), ns)
+        return ns[fn.__name__]
+
+    # R4c 壞版:set_model_mp 的 UPDATE 少了 id 限定 → 改 X 的 MP 也改到 Y
+    mech, red_rows = None, []
+    try:
+        bad_set = _broken(db.set_model_mp, "updated_at=datetime('now') WHERE id=?\" % ','.join(sets), vals)",
+                          "updated_at=datetime('now') WHERE id=? OR 1=1\" % ','.join(sets), vals)")
+        mx = db.create_model('A1TST-RX', display_name='紅向X', user='t', cutting_mp=10, stitching_mp=20, assembly_mp=30)['model_id']
+        my = db.create_model('A1TST-RY', display_name='紅向Y', user='t', cutting_mp=15, stitching_mp=25, assembly_mp=35)['model_id']
+        db.transfer_arts([{'art': A1['art'], 'header_id': A1['header_id']}], to_model_id=mx, user='t')
+        db.transfer_arts([{'art': A2['art'], 'header_id': A2['header_id']}], to_model_id=my, user='t')
+        bad_set(mx, cutting_mp=99)
+        _r = _mp3(db.get_model_mp_for_art(A2['art']))
+        red_rows = [('mp_a2', _r == (15, 25, 35), _r)]
+    except RF.RedInvalid as ex:
+        mech = str(ex)
+    except Exception as ex:
+        red_rows = [('中斷', False, repr(ex))]
+    v = RF.judge('紅向 R4c:改 M1 的 MP → 已搬走的 ART2(壞版 set_model_mp 無 id 限定)', 'mp_a2',
+                 RF.observations(pos_r4c), red_rows, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line() + '　(正向 %s／壞版 %s)' % (pos_r4c, red_rows))
+    check('紅向 R4c → 框架判有效', v.counted, v.state)
+
+    # R4 壞版:update_model 改鞋名時順手把三段 MP 清成 NULL(MP 跟著鞋名走)
+    mech, red_rows = None, []
+    try:
+        bad_upd = _broken(db.update_model,
+                          "\"UPDATE model SET model_key=?, display_name=?, updated_at=datetime('now') WHERE id=?\"",
+                          "\"UPDATE model SET model_key=?, display_name=?, cutting_mp=NULL, stitching_mp=NULL, "
+                          "assembly_mp=NULL, updated_at=datetime('now') WHERE id=?\"")
+        mz = db.create_model('A1TST-RZ', display_name='紅向Z', user='t', cutting_mp=10, stitching_mp=20, assembly_mp=30)['model_id']
+        db.transfer_arts([{'art': A1['art'], 'header_id': A1['header_id']}], to_model_id=mz, user='t')
+        bad_upd(mz, display_name='紅向Z改名')
+        _r = _mp3(db.get_model_mp_for_art(A1['art']))
+        red_rows = [('mp_a1', _r == (10, 20, 30), _r)]
+    except RF.RedInvalid as ex:
+        mech = str(ex)
+    except Exception as ex:
+        red_rows = [('中斷', False, repr(ex))]
+    v = RF.judge('紅向 R4:改鞋名後 ART1 的 MP(壞版 update_model 改名清 MP)', 'mp_a1',
+                 RF.observations(pos_r4), red_rows, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line() + '　(正向 %s／壞版 %s)' % (pos_r4, red_rows))
+    check('紅向 R4 → 框架判有效', v.counted, v.state)
 
     return _summary()
 

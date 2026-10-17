@@ -94,6 +94,10 @@ def write_gate(repo, approved_commit):
 
 # ══════════════════ 1. 辨機（D-38／R21 第零步）══════════════════
 
+_SYN_LEDGER = ('## 機器 X：`zzalpha` 機\n| `whoami` | `hostx\\zzalpha` |\n| 帳號名 | `zzalpha` |\n| `%USERPROFILE%` | `C:\\Users\\zzalpha` |\n\n'
+               '## 機器 Y：`zzbeta` 機\n| `whoami` | `hosty\\zzbeta` |\n| 帳號名 | `zzbeta` |\n| `%USERPROFILE%` | `C:\\Users\\zzbeta` |\n')
+
+
 def t_machine():
     with open(H.MACHINES_PATH, encoding='utf-8') as f:
         mm = f.read()
@@ -114,17 +118,60 @@ def t_machine():
     check('1c 🔴紅向：未入台帳的機器 → 辨機失敗（不猜）', ghost is None, repr(ghost))
 
     # 🔴 紅向：帳號對、家目錄卻是別台的 → 半吻合**不算辨出**（辨錯機＝同名路徑錯套）。
-    half = H.detect_machine(mm, r'X\user', r'C:\Users\jim')
+    #    (紅向修理隊 D:改用合成台帳——真台帳機器 B 段 MACHINES.md:116 也提到 `user`,舊輸入
+    #     X\user + C:\Users\jim 在機器 B 上照 handoff.py:145-146 的判準恰好命中 B 段 → 本條在 B 機正向就紅。)
+    half = H.detect_machine(_SYN_LEDGER, r'hostq\zzalpha', r'C:\Users\zzbeta')
     check('1d 🔴紅向：帳號對但 %USERPROFILE% 是別台 → 不算辨出', half is None, repr(half))
 
     # 前提斷言 + 紅向：台帳被抽掉（空檔）→ 一定辨不出。
     empty = H.detect_machine('', ident['whoami'], ident['userprofile'])
     check('1e 🔴紅向：台帳空 → 辨機失敗', empty is None,
           'None')
-    base = ('detect', m is not None, m[0] if m else None)
-    vd('1c 紅向:未入台帳的機器', 'detect', base, ('detect', ghost is not None, ghost[0] if ghost else None))
-    vd('1d 紅向:帳號對但家目錄是別台', 'detect', base, ('detect', half is not None, half[0] if half else None))
-    vd('1e 紅向:台帳空', 'detect', base, ('detect', empty is not None, empty[0] if empty else None))
+    # ── 紅向(紅向修理隊 D 重做):破壞下在【產品的 detect_machine】上,輸入不變 ──
+    #   舊版只換輸入(ghost/空台帳),主控判:那只證明「不同輸入回不同答案」,沒證明是判定邏輯在擋。
+    #   新版:同一份輸入,正向跑真 handoff.detect_machine,紅向跑「拿掉那道保護」的 detect_machine
+    #   (handoff.py 原始碼 RF.replace_once 後在行程內載成獨立模組,不寫檔),被測 = 1c/1d/1e 各自那條。
+    #   台帳用合成的兩段(明顯假的機器名),不依賴本機是哪台(舊 1d 的壞輸入在機器 B 上不成立:
+    #   真台帳機器 B 段 MACHINES.md:116 提到「機器 A（`user`）」→ X\user + C:\Users\jim 照規則恰好命中 B 段,
+    #   這是 handoff.py:145-146 寫明的判準本身的結果,不是產品回歸;見 _fix_report)。
+    syn = _SYN_LEDGER
+    src_h = open(H.__file__, encoding='utf-8').read()
+    pos_x = H.detect_machine(syn, r'hostx\zzalpha', r'C:\Users\zzalpha')
+    check('1f 前提:合成台帳兩段都切得出、且真 detect_machine 對機器 X 的真身分辨得出 X(證明合成台帳可辨,下面的 None 不是台帳壞)',
+          len(H.split_machines(syn)) == 2 and pos_x is not None and pos_x[0].startswith('機器 X'),
+          pos_x[0] if pos_x else None)
+    cases = (
+        # (名稱, 被測 id, 輸入, 破壞錨點, 破壞後, 拿掉的保護)
+        ('1c 紅向:未入台帳的機器', '1c', (syn, r'GHOSTBOX\ghost', r'C:\Users\ghost'),
+         "    return matched[0] if len(matched) == 1 else None",
+         "    return matched[0] if len(matched) == 1 else (split_machines(machines_md) + [('猜的', '')])[0]",
+         '0 段 / 多段 → None(不猜)'),
+        ('1d 紅向:帳號對但家目錄是別台', '1d', (syn, r'hostq\zzalpha', r'C:\Users\zzbeta'),
+         "if up in body.lower() and ('`%s`' % acct) in body.lower()]",
+         "if ('`%s`' % acct) in body.lower()]",
+         '家目錄也必須命中(AND)'),
+        ('1e 紅向:台帳空', '1e', ('', r'hostx\zzalpha', r'C:\Users\zzalpha'),
+         "    return matched[0] if len(matched) == 1 else None",
+         "    return matched[0] if len(matched) == 1 else (split_machines(machines_md) + [('猜的', '')])[0]",
+         '0 段 / 多段 → None(不猜)'),
+    )
+    import types as _types
+    for nm_, fid_, args_, old_, new_, guard_ in cases:
+        got0 = H.detect_machine(*args_)
+        base_row = (fid_, got0 is None, got0[0] if got0 else None)
+        try:
+            bad_src = RF.replace_once(src_h, old_, new_)
+        except RF.RedInvalid as ex:
+            v = RF.judge(nm_, fid_, RF.observations([base_row]), [], str(ex))
+            VERDICTS.append(v); print('  ' + v.line()); continue
+        mod = _types.ModuleType('handoff_red_' + fid_)
+        mod.__file__ = H.__file__
+        exec(compile(bad_src, H.__file__, 'exec'), mod.__dict__)
+        assert mod.detect_machine is not H.detect_machine
+        got1 = mod.detect_machine(*args_)
+        check('%s-red 🔴 拿掉「%s」後同一輸入 → 被猜出機器(證明 %s 擋的是這道保護)' % (fid_, guard_, fid_),
+              got1 is not None, got1[0] if got1 else None)
+        vd(nm_, fid_, base_row, (fid_, got1 is None, got1[0] if got1 else None))
 
 
 # ══════════════════ 2. 本地落後 origin（★本批最貴的教訓）══════════════════
@@ -389,9 +436,48 @@ def t_cp950():
     check('8f 🔴紅向：不 flush 就 import gate → 那一行真的被吞掉（證明 8e 有在測東西）',
           rc2 == 0 and 'BEFORE_GATE_IMPORT' not in out2 and 'AFTER' in out2,
           'out=%r' % out2[:80])
-    vinv('8f 紅向:不 flush 就 import gate', '8e',
-         '被測程式沒跑:被測的是 handoff 的 _emit/import_gate(先 flush 再 import);紅向那一輪跑的是測試自己寫的'
-         '「不 flush 的替身碼」,handoff 一行都沒執行,只證明 data_leak_gate 會吞輸出這個風險存在,不能證明 handoff 拿掉 flush 時 8e 會翻紅')
+    # 8f-框架(紅向修理隊 D 重做):破壞下在【真 handoff.py】上 —— 原始碼 RF.replace_once 拿掉 _emit 與
+    #   import_gate 的兩處 flush,寫到暫存目錄的 handoff.py,子行程跑和 8e【同一段】呼叫碼(只差 import 的是哪份)。
+    #   對照組:同暫存目錄放【未破壞】的原樣複本,8e 必須照綠(證明差異來自拿掉 flush,不是來自複本/路徑)。
+    src8 = open(H.__file__, encoding='utf-8').read()
+    obs8 = lambda rc_, out_: ('8e', rc_ == 0 and 'BEFORE_GATE_IMPORT' in out_ and 'AFTER' in out_,
+                              (rc_, 'BEFORE_GATE_IMPORT' in out_, 'AFTER' in out_))
+    base8 = obs8(rc, out)
+    mech8 = None
+    try:
+        bad8 = RF.replace_once(src8, "decode('utf-8', 'replace') + '\\n')\n    try:\n        sys.stdout.flush()\n",
+                               "decode('utf-8', 'replace') + '\\n')\n    try:\n        pass  # 紅向:拿掉 flush\n")
+        bad8 = RF.replace_once(bad8, "見 _emit）。\"\"\"\n    try:\n        sys.stdout.flush()\n",
+                               "見 _emit）。\"\"\"\n    try:\n        pass  # 紅向:拿掉 flush\n")
+    except RF.RedInvalid as ex:
+        mech8 = str(ex)
+    if mech8:
+        v = RF.judge('8f 紅向:真 handoff 拿掉 flush 再 import gate', '8e', RF.observations([base8]), [], mech8)
+        VERDICTS.append(v); print('  ' + v.line())
+    else:
+        tmp8 = tempfile.mkdtemp(prefix='ho_flush_')
+        try:
+            rows = {}
+            for tag, txt in (('ctl', src8), ('bad', bad8)):
+                d = os.path.join(tmp8, tag)
+                os.makedirs(d)
+                with open(os.path.join(d, 'handoff.py'), 'w', encoding='utf-8') as f:
+                    f.write(txt)
+                code8 = ('import sys;sys.path.insert(0,%r);sys.path.append(%r);import handoff as H;'
+                         'assert H.__file__.startswith(%r), H.__file__;'
+                         'H._emit("BEFORE_GATE_IMPORT");H.import_gate();'
+                         'sys.stdout.write("AFTER\\n")' % (d, H.ROOT, d))
+                rows[tag] = H.run([sys.executable, '-c', code8])
+            rc_c, out_c, err_c = rows['ctl']
+            rc_b, out_b, err_b = rows['bad']
+            check('8f-ctl 對照:未破壞的暫存複本跑 8e 同段呼叫 → 照綠(複本機制本身不吞輸出)',
+                  obs8(rc_c, out_c)[1], 'rc=%d out=%r err=%r' % (rc_c, out_c[:80], err_c[-120:]))
+            check('8f-red 🔴 真 handoff 拿掉兩處 flush → BEFORE 那一行真的被吞(8e 在擋這道保護)',
+                  rc_b == 0 and 'BEFORE_GATE_IMPORT' not in out_b and 'AFTER' in out_b,
+                  'rc=%d out=%r err=%r' % (rc_b, out_b[:80], err_b[-120:]))
+            vd('8f 紅向:真 handoff 拿掉 flush 再 import gate', '8e', base8, obs8(rc_b, out_b))
+        finally:
+            shutil.rmtree(tmp8, ignore_errors=True)
 
 
 # ══════════════════ 9. 端到端：真的產生一段、且零手寫 ══════════════════
@@ -548,9 +634,6 @@ def t_zero_loss():
                       n_bad, len(head0) + len(tail0), out_before - out_bad))
         finally:
             os.remove(bad_path)
-        vinv('10f 紅向:還原成修紅前的寫法', '10c',
-             '被測程式沒跑:舊寫法(universal 讀 + newline=\'\\n\' 寫)是測試自己在 .redtest 上重演,handoff.py --write 沒有被改壞也沒有被執行;'
-             '觀測的是測試自己的 _diff_cells,只證明比對器抓得到 CR 被吃,不能證明產品退回舊寫法時 10c 會翻紅')
 
         # ── 10g/10h 🔴紅向：故意多刪一行／少留一行 → 斷言必須變紅（證明它抓得到增刪）──
         check('10g 🔴紅向：故意**刪掉**標記段外一行 → 逐格比對真的抓到（不是永遠綠）',
@@ -566,8 +649,74 @@ def t_zero_loss():
               sum(map(len, swapped)) == sum(map(len, head0)) and len(_diff_cells(head0, swapped)) > 0,
               '總長度相等 = %s，逐格抓到 %d 格' % (
                   sum(map(len, swapped)) == sum(map(len, head0)), len(_diff_cells(head0, swapped))))
-        for nm_, ds_ in (('10g 紅向:刪掉標記段外一行', '刪一行'), ('10h 紅向:多留一行', '多一行'), ('10i 紅向:兩行互換', '兩行互換')):
-            vinv(nm_, '10c', '恆等式:只把測試自己手上的 head0 串列%s後丟給測試自己的 _diff_cells,handoff 沒跑、STATUS.md 也沒被產品動過' % ds_)
+        # ↑ 10f~10i 只驗「比對器 _diff_cells 抓得到」(比對器自測,不計紅向)。
+        # ── 10f~10i 紅向框架(紅向修理隊 D 重做):破壞下在【真 handoff.py】上,在暫存沙箱真跑 `--write` ──
+        #   沙箱 = 暫存目錄放 handoff.py(原樣或 RF.replace_once 破壞後)+ 00_HANDOFF/MACHINES.md + STATUS.md 的 byte 複本;
+        #   產品的 STATUS_PATH = 自己目錄的 STATUS.md → 寫的是沙箱,worktree 的 STATUS.md 不被紅向碰到。
+        #   被測 = 10c(標記段外逐格全等);基準 = 上面真跑的 10c;對照組 = 未破壞複本在沙箱也必須 0 格差。
+        base10 = ('10c', not dh and not dt, (len(dh), len(dt)))
+        src10 = open(H.__file__, encoding='utf-8').read()
+        RET = "    return status_text[:b] + body + status_text[e + len(END_MARK):]"
+        reds10 = (
+            ('ctl', None, []),
+            ('10f 紅向:產品退回修紅前寫法(universal 讀＋newline=\'\\n\' 寫)', '舊寫法',
+             [("with open(STATUS_PATH, encoding='utf-8', newline='') as f:", "with open(STATUS_PATH, encoding='utf-8') as f:"),
+              ("with open(tmp, 'w', encoding='utf-8', newline='') as f:", "with open(tmp, 'w', encoding='utf-8', newline='\\n') as f:")]),
+            ('10g 紅向:產品 write_back 刪掉標記段外一行', '刪一行',
+             [(RET, "    return status_text[:b].split(eol, 1)[1] + body + status_text[e + len(END_MARK):]")]),
+            ('10h 紅向:產品 write_back 多留一行', '多一行',
+             [(RET, "    return status_text[:b] + 'EXTRA' + eol + body + status_text[e + len(END_MARK):]")]),
+            ('10i 紅向:產品 write_back 兩行互換(總長不變)', '兩行互換',
+             [(RET, "    _h = status_text[:b].split(eol, 2)\n    return eol.join([_h[1], _h[0], _h[2]]) + body + status_text[e + len(END_MARK):]")]),
+        )
+        env10 = dict(os.environ)
+        env10['PYTHONPATH'] = H.ROOT          # 子行程(本測自己起的)找得到 data_leak_gate;不動使用者層環境變數
+        env10.pop('ATLAS_RECON_DIR', None)    # 沙箱不跑 A0(與零損失無關,省時)
+        sb_root = tempfile.mkdtemp(prefix='ho_sb10_')
+        try:
+            for nm_, tag_, edits_ in reds10:
+                txt = src10
+                mech = None
+                try:
+                    for o_, n_ in edits_:
+                        txt = RF.replace_once(txt, o_, n_)
+                except RF.RedInvalid as ex:
+                    mech = str(ex)
+                if mech:
+                    v = RF.judge(nm_, '10c', RF.observations([base10]), [], mech)
+                    VERDICTS.append(v); print('  ' + v.line()); continue
+                d = os.path.join(sb_root, 'ctl' if tag_ is None else 'r%d' % reds10.index((nm_, tag_, edits_)))
+                os.makedirs(os.path.join(d, '00_HANDOFF'))
+                with open(os.path.join(d, 'handoff.py'), 'w', encoding='utf-8') as f:
+                    f.write(txt)
+                shutil.copyfile(H.MACHINES_PATH, os.path.join(d, '00_HANDOFF', 'MACHINES.md'))
+                sp = os.path.join(d, 'STATUS.md')
+                with open(sp, 'wb') as f:
+                    f.write(before_raw)
+                hs0, ts0 = _fingerprint_outside(sp)
+                p = subprocess.run([sys.executable, os.path.join(d, 'handoff.py'), '--write', '--no-fetch'],
+                                   cwd=d, env=env10, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   encoding='utf-8', errors='replace', timeout=600)
+                wrote = p.returncode == 0 and 'HANDOFF 段已整段重生' in (p.stdout or '') and sp in (p.stdout or '')
+                hs1, ts1 = _fingerprint_outside(sp)
+                dh_, dt_ = _diff_cells(hs0, hs1), _diff_cells(ts0, ts1)
+                row = ('10c', not dh_ and not dt_, (len(dh_), len(dt_)))
+                if tag_ is None:
+                    check('10c-ctl 對照:未破壞的 handoff 複本在沙箱真跑 --write → 寫的是沙箱 STATUS 且標記段外 0 格差',
+                          wrote and row[1], 'rc=%d 寫了=%s 差 頭%d/尾%d｜%s' % (
+                              p.returncode, wrote, len(dh_), len(dt_), ((p.stdout or '') + (p.stderr or '')).strip()[-120:]))
+                    continue
+                extra = ''
+                ok_red = wrote and not row[1]
+                if tag_ == '兩行互換':
+                    same_len = sum(map(len, hs1)) == sum(map(len, hs0)) and len(hs1) == len(hs0)
+                    ok_red = ok_red and same_len and len(dh_) == 2
+                    extra = '｜總長相等=%s' % same_len
+                check('%s-red 🔴 真 handoff %s 後在沙箱 --write → 10c 逐格比對真的抓到' % (nm_[:3], tag_),
+                      ok_red, 'rc=%d 寫了=%s 差 頭%d/尾%d%s' % (p.returncode, wrote, len(dh_), len(dt_), extra))
+                vd(nm_, '10c', base10, row)
+        finally:
+            shutil.rmtree(sb_root, ignore_errors=True)
 
     finally:
         # 真 STATUS.md 一律還原成動手前那一份（本測不留痕）。

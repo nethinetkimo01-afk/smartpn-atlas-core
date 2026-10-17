@@ -54,6 +54,20 @@ def ck(n, ok, d=''):
     return bool(ok)
 
 
+def _g1(guide, html, s):
+    """G-1 的判準(正向與紅向共用同一支):手冊有且畫面有。"""
+    a, b = s in guide, s in html
+    return ('G-1[%s]' % s, a and b, [a, b])
+
+
+def _g5(guide, t_text):
+    """G-5 的判準(正向與紅向共用同一支):讀實測原始檔側算總秒數,要 ≈2578.99 且手冊寫 2,579 秒。"""
+    tt = json.loads(t_text)
+    sec = (Fraction(str(tt['build_one_model_sec'])) * N_SHOES
+           + Fraction(str(tt['move_one_art_sec'])) * N_ARTS)
+    return ('G-5', abs(float(sec) - 2578.99) < 0.01 and '2,579 秒' in guide, round(float(sec), 6))
+
+
 def main():
     print('=' * 96)
     print('MODEL_SETUP_GUIDE 守衛（手冊 vs 真實來源）')
@@ -69,14 +83,20 @@ def main():
         in_guide, in_html = s in guide, s in html
         ck('G-1[%s]' % s, in_guide and in_html,
            '手冊有＝%s／ie_list.html 有＝%s' % (in_guide, in_html))
-    # 紅向框架:G-RED-1 只換了測試自己的查詢字串,手冊與 ie_list.html 都沒動、G-1 的比對(手冊且畫面)沒在紅向輪跑
-    #   → 恆等式,照實判無效(第一輪只判不修)
-    v = RF.Verdict('G-RED-1 故意查不存在的畫面文字', 'G-1', RF.INVALID,
-                   '恆等式:只換測試自己的查詢字串,手冊與 ie_list.html 都沒動,G-1「手冊有且畫面有」的比對沒在紅向那一輪跑;只證明 Python 的 in 會回 False')
+    # 紅向框架(D 隊修):破壞打在被測來源 —— 把 ie_list.html 原文裡「在此鞋型新增 Model」那句改掉
+    #   (RF.replace_once 錨點恰好 1 處;只改記憶體副本,不動檔),同一條 G-1 判準對壞畫面再跑一次。
+    q1 = UI_QUOTES[0]
+    t1 = 'G-1[%s]' % q1
+    pos1 = [_g1(guide, html, q1)]
+    mech, red1 = None, []
+    try:
+        red1 = [_g1(guide, RF.replace_once(html, q1, '在此鞋型加入 Model'), q1)]
+    except RF.RedInvalid as ex:
+        mech = str(ex)
+    v = RF.judge('G-RED-1 畫面那句被改掉(手冊沒跟著改)', t1, RF.observations(pos1), red1, mech)
     VERDICTS.append(v)
-    print('  ' + v.line())
-    ck('G-RED-1 紅向：故意查一句不存在的畫面文字，必須查不到，框架判有效',
-       '在此鞋型新增 Modelll' not in html and v.counted, '（查得到就代表這條比對根本沒在比）%s' % v.state)
+    print('  ' + v.line() + '　(正向 %s／壞畫面 %s)' % (pos1, red1))
+    ck('G-RED-1 紅向：畫面文字改掉後 G-1 必須翻紅，框架判有效', v.counted, v.state)
 
     print('\n-- 算術逐項側算（Fraction，不從手冊抄答案）--')
     ops = N_SHOES * CLICKS_MODEL + N_ARTS * CLICKS_ART
@@ -86,7 +106,8 @@ def main():
     if not ck('G-3 前提：實測時間原始檔在（沒有的話下面是空測）', os.path.exists(TIMING),
               TIMING):
         return 1
-    t = json.load(open(TIMING, encoding='utf-8'))
+    t_text = open(TIMING, encoding='utf-8').read()
+    t = json.loads(t_text)
     ck('G-4 手冊的單位操作數 ＝ 實測原始檔',
        t['build_one_model_clicks'] == CLICKS_MODEL
        and t['move_one_art_clicks'] == CLICKS_ART,
@@ -104,14 +125,18 @@ def main():
        and '保守假設，不是實測值' in guide,
        '側算 %.2f 小時；手冊有標明假設 ＝ %s'
        % (float(hours * 3), '保守假設，不是實測值' in guide))
-    # 紅向框架:G-RED-2 用寫死的錯常數自己算一次、跟寫死的 2578.99 比,_qc5_timing.json 與手冊都沒讀 → 恆等式,判無效
-    v = RF.Verdict('G-RED-2 故意用錯的單位秒數側算', 'G-5', RF.INVALID,
-                   '恆等式:兩邊都是測試自己寫死的常數(4.45/2.00 與 2578.99),被測的實測原始檔與手冊都沒參與,G-5 沒在紅向那一輪跑')
+    # 紅向框架(D 隊修):破壞打在被測來源 —— 實測原始檔 _qc5_timing.json 的「建一個 Model 秒數」4.45 改成 2.00
+    #   (RF.replace_once 錨點恰好 1 處;只改記憶體副本),同一條 G-5 判準對壞原始檔再跑一次。
+    pos5 = [_g5(guide, t_text)]
+    mech, red5 = None, []
+    try:
+        red5 = [_g5(guide, RF.replace_once(t_text, '"build_one_model_sec": 4.45', '"build_one_model_sec": 2.00'))]
+    except RF.RedInvalid as ex:
+        mech = str(ex)
+    v = RF.judge('G-RED-2 實測原始檔單位秒數被改', 'G-5', RF.observations(pos5), red5, mech)
     VERDICTS.append(v)
-    print('  ' + v.line())
-    ck('G-RED-2 紅向：故意用錯的單位秒數側算，必須算不出 2,579，框架判有效',
-       abs(float(Fraction('4.45') * N_SHOES + Fraction('2.00') * N_ARTS)
-           - 2578.99) > 1 and v.counted, '（算得出來就代表這條比對沒有鑑別力）%s' % v.state)
+    print('  ' + v.line() + '　(正向 %s／壞原始檔 %s)' % (pos5, red5))
+    ck('G-RED-2 紅向：實測秒數被改後 G-5 必須翻紅，框架判有效', v.counted, v.state)
 
     print('\n-- Jim 裁定必須寫在手冊裡 --')
     ck('G-7 ★「Model 編號不做自動建議、manager 全部自己命名」明文在手冊內',

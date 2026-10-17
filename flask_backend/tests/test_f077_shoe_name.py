@@ -135,24 +135,42 @@ def main():
        all(c.execute('SELECT eolr FROM ob_header WHERE id=?', (h,)).fetchone()[0] == col
            for h, _, col in mism), '逐筆比對 eolr 欄')
 
-    # ★紅向：把拆解關掉，併名數必須變回原樣
-    n_raw_like = len({(r[1] or '') for r in c.execute('SELECT id, model_name FROM ob_header')})
-    # 紅向框架:A-10 沒有把拆解關掉重跑 backfill,只是對原始 ob_header 再數一次相異名(= rawn 的重算)
-    #   → 被測的拆解(backfill_ie_version)在紅向那一輪沒跑,恆等式,照實判無效(第一輪只判不修)。
-    #   檔頭說的另兩條紅向(①拿掉 needs_review、②EOLR 改從鞋名取)不在本檔內(在 _qc14_redproof_f077.py),本檔不計。
-    v = RF.Verdict('A-10 紅向對照:不拆的話相異名字', 'A-7', RF.INVALID,
-                   '恆等式:沒關掉拆解、沒重跑 backfill,只是對原始 ob_header 再數一次相異名(與 rawn 同一個查詢),被測的拆解在紅向那一輪沒跑')
-    VERDICTS.append(v)
-    print('  ' + v.line())
-    ck('A-10 ★紅向對照：不拆的話相異名字是 %d（＝拆解確實有作用，不是永遠綠），框架判有效'
-       % n_raw_like, n_raw_like == rawn and rawn != dspn and v.counted,
-       '不拆 %d vs 拆後 %d %s' % (n_raw_like, dspn, v.state))
-
     # 顯示層 API 必須把旗標帶出去
     i_bad = db.shoe_name_info(c, got_nr[0]) if got_nr else {}
     ck('A-11 顯示層 `shoe_name_info` 帶得出 needs_review（畫面才有東西可以標徽章）',
        i_bad.get('needs_review') == 1 and bool(i_bad.get('review_reason')),
-       str({k: (v[:24] if isinstance(v, str) else v) for k, v in i_bad.items()}))
+       str({k: ('[鞋名遮罩]' if k == 'display_name' else (v[:24] if isinstance(v, str) else v))
+            for k, v in i_bad.items()}))   # 真鞋名不印出(輸出會留檔)
+
+    # ★紅向：把拆解關掉，併名數必須變回原樣
+    # 紅向框架(D 隊修):破壞打在產品碼 —— 取 database.split_shoe_name 原始碼,RF.replace_once 把
+    #   「切在 Target Output 前」那一行改成「不切(head=整串)」,在 database 命名空間 exec 出壞版、暫時掛上
+    #   db.split_shoe_name,對同一副本 backfill_ie_version(overwrite=True) 重跑,A-7 同一判準再判一次;跑完換回原函式。
+    #   (放在 A-11 之後:A-11 讀的是正向 backfill 的結果,不受紅向重寫影響。)
+    pos7 = [('A-7', dspn < rawn, dspn)]
+    mech, red7 = None, []
+    _orig_split = db.split_shoe_name
+    try:
+        import inspect
+        _src = RF.replace_once(inspect.getsource(_orig_split),
+                               'head, tail = s[:m.start()], s[m.start():]', "head, tail = s, ''")
+        _ns = dict(db.__dict__)
+        exec(compile(_src, '<split_shoe_name 壞版:拆解關掉>', 'exec'), _ns)
+        db.split_shoe_name = _ns['split_shoe_name']
+        db.backfill_ie_version(c, overwrite=True)
+        d_red = c.execute('SELECT COUNT(DISTINCT display_name) FROM ie_version').fetchone()[0]
+        red7 = [('A-7', d_red < rawn, d_red)]
+    except RF.RedInvalid as ex:
+        mech = str(ex)
+    except Exception as ex:
+        red7 = [('中斷', False, repr(ex))]
+    finally:
+        db.split_shoe_name = _orig_split
+    v = RF.judge('A-10 拆解關掉後重跑 backfill', 'A-7', RF.observations(pos7), red7, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line() + '　(正向 %s／壞版 %s;原始相異 %d)' % (pos7, red7, rawn))
+    ck('A-10 ★紅向：拆解關掉後相異名字必須回到原始 %d、A-7 翻紅，框架判有效' % rawn,
+       v.counted, v.state)
 
     c.close()
     ck('X-1 來源零寫入：fixture 的 mtime／size 全程未變',

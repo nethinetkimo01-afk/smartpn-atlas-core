@@ -7,7 +7,8 @@ test_pack_naming.py — 出包命名規則驗收（Jim 令 2026-07-28：每個�
 問一「側算基準從哪來？是不是系統自己算的翻版？」
   → **側算基準 ＝ Jim 訂的命名格式本身**（{日期}_{時間}_{短sha}），
     這是**系統之外的規格**，不是拿 build_129_pack 自己的輸出來比對自己。
-    本檔用**獨立寫的 regex** 檢查格式，不呼叫被測程式的任何命名函式。
+    本檔用**獨立寫的 regex** 檢查格式；被檢查的名字是**真的執行** build_129_pack.py
+    命名區塊產出的（紅向框架修理 D 隊：舊版名字與撞名邏輯都是測試自己寫的＝恆等式）。
 問二「若把功能改壞，它會不會變紅？」
   → 有兩條**真紅向**：①餵一個不符格式的名字，同一條 regex 必須判不符；
     ②模擬「目錄已存在」，必須產出**不同**的名字（若改成覆蓋行為，該斷言會紅）。
@@ -110,58 +111,123 @@ ok('規格-4 有「目錄已存在就改名」的分支（不覆蓋既有包）'
    'if os.path.exists(out):' in src and '%Y%m%d_%H%M%S' in src,
    '撞名時改用含秒數的名稱')
 
-# ── 用獨立 regex 驗名字格式（模擬產名，不呼叫被測程式）──────────
+# ── 用獨立 regex 驗「被測程式真的產出的名字」──────────────────────
+# 紅向框架修理(D 隊):舊版名字是測試自己 strftime 拼的、撞名邏輯是測試自己重寫的 next_name(恆等式)。
+#   改成:從 build_129_pack.py 原始碼切出 main() 裡真正的命名區塊(if out is None: … 到對齊檢查前),
+#   在假桌面(暫存目錄)與固定時鐘下真的執行它;破壞一律用 RF.replace_once 下在「切出來的產品碼」上,
+#   產品檔本身不動。判準 FMT 仍是獨立寫的(規格之外的側算),被測的是產品產出的名字。
+import builtins
+import textwrap
 from datetime import datetime
 
+_BLK_START = "    if out is None:\n        from datetime import datetime as _dt\n"
+_BLK_END = "    if not aligned and not a.allow_unaligned:"
+
+
+def _naming_block(source):
+    i = source.find(_BLK_START)
+    j = source.find(_BLK_END, i + 1)
+    if i < 0 or j < 0 or source.count(_BLK_START) != 1:
+        return None
+    return textwrap.dedent(source[i:j])
+
+
+NAMING_SRC = _naming_block(src)
+ok('前提-2 從 build_129_pack.py 切得出唯一的命名區塊(被測程式碼就是它)',
+   bool(NAMING_SRC) and 'deploy_129_' in NAMING_SRC and 'os.path.exists(out)' in NAMING_SRC,
+   '區塊 %d 字' % len(NAMING_SRC or ''))
+
+
+def product_name(block, desk, tip_, now):
+    """真的執行產品命名區塊:out=None、desktop()=desk、tip=tip_、datetime.now()=now;回傳 basename(out)。"""
+    class _FakeDT:
+        @staticmethod
+        def now():
+            return now
+
+    class _FakeMod:
+        datetime = _FakeDT
+
+    real_import = builtins.__import__
+
+    def _imp(name, *a, **k):
+        if name == 'datetime':
+            return _FakeMod
+        return real_import(name, *a, **k)
+
+    bi = dict(vars(builtins))
+    bi['__import__'] = _imp
+    bi['print'] = lambda *a, **k: None
+    ns = {'__builtins__': bi, 'os': os, 'out': None, 'tip': tip_, 'desktop': lambda: desk}
+    exec(compile(block, 'build_129_pack.py<命名區塊>', 'exec'), ns)
+    return os.path.basename(ns['out']) if ns.get('out') else None
+
+
 tip = 'cea4a81'
-n1 = 'deploy_129_%s_%s' % (datetime(2026, 7, 28, 14, 30).strftime('%Y%m%d_%H%M'), tip)
-ok('格式-1 一般情況產出的名字符合規格：%s' % n1, bool(FMT.match(n1)), 'regex 判符')
+T1 = datetime(2026, 7, 28, 14, 30)
+T2 = datetime(2026, 7, 28, 14, 30, 59)
 
-n2 = 'deploy_129_%s_%s' % (datetime(2026, 7, 28, 14, 30, 59).strftime('%Y%m%d_%H%M%S'), tip)
-ok('格式-2 撞名時的含秒數名字也符合規格：%s' % n2, bool(FMT.match(n2)), 'regex 判符')
 
-ok('格式-3 ★兩個名字**不相同**（撞名時真的換了名，不是覆蓋）',
-   n1 != n2, '%s ≠ %s' % (n1, n2))
+def run_naming(block):
+    """跑一輪:回傳 [(fid, ok, got)];同一輪內含撞名/不撞名兩情境,目錄都在自己的暫存假桌面。"""
+    res = []
+    desk = tempfile.mkdtemp(prefix='packname_')
+    try:
+        n1 = product_name(block, desk, tip, T1)
+    except Exception as ex:
+        return [('中斷', False, repr(ex))]
+    res.append(('格式-1', bool(n1 and FMT.match(n1)), n1))
+    first = os.path.join(desk, n1)
+    os.makedirs(first)
+    res.append(('紅向②-1', os.path.isdir(first), first.endswith(n1)))
+    again = product_name(block, desk, tip, T2)
+    res.append(('格式-2', bool(again and FMT.match(again)), again))
+    res.append(('規格-4撞名', again != n1 and os.path.isdir(first), (again, n1, os.path.isdir(first))))
+    fresh = product_name(block, desk, 'abc1234', T1)
+    res.append(('規格-4不撞', fresh == 'deploy_129_20260728_1430_abc1234', fresh))
+    return res
 
-# ── 紅向①：不符格式的名字，同一條 regex 必須判不符 ──────────────
+
+POS = run_naming(NAMING_SRC) if NAMING_SRC else [('中斷', False, '切不出命名區塊')]
+_lab = {'格式-1': '格式-1 被測程式一般情況產出的名字符合規格',
+        '紅向②-1': '紅向②-1 前提:第一個包目錄**真的建出來了**(X 沒發生就別測 Y)',
+        '格式-2': '格式-2 被測程式撞名時產出的含秒數名字也符合規格',
+        '規格-4撞名': '紅向②-2 ★同一分鐘同 sha 再建一次 → 被測程式產出**不同**名字,既有包不被動到',
+        '規格-4不撞': '紅向②-3 沒撞名時被測程式**不會**無謂加秒數(證明②-2 不是恆綠)'}
+for fid, g, got in POS:
+    ok(_lab.get(fid, fid), g, '%s' % (got,))
+_by = {fid: got for fid, _g, got in POS}
+ok('格式-3 ★兩個名字**不相同**(撞名時真的換了名,不是覆蓋)',
+   _by.get('格式-1') is not None and _by.get('格式-1') != _by.get('格式-2'),
+   '%s ≠ %s' % (_by.get('格式-1'), _by.get('格式-2')))
+
+# ── 判準自身不是恆真:不符格式的名字,同一條 regex 必須判不符(輔助,不計紅向)────
 BAD = ['deploy_129_FINAL', 'deploy_129', 'deploy_129_20260728_cea4a81',
        'deploy129_20260728_1430_cea4a81', 'deploy_129_2026_1430_cea4a81']
 caught = [b for b in BAD if not FMT.match(b)]
-ok('紅向①-1 ★五個不符格式的名字**全部判不符**（證明 regex 不是恆真）',
-   len(caught) == len(BAD), '判不符 %d/%d：%s' % (len(caught), len(BAD), caught))
-_verdict(RF.Verdict('紅向①-1 五個不符格式的名字', '格式-1', RF.INVALID,
-                    '恆等式:FMT 是本測試自己寫的 regex,名字也是測試自己給的;被測程式 build_129_pack 一行都沒跑,'
-                    '只證明測試自己的 regex 不是恆真,不能證明產品命名改壞時會翻紅'))
+ok('判準自檢 五個不符格式的名字**全部判不符**(證明 regex 不是恆真)',
+   len(caught) == len(BAD), '判不符 %d/%d:%s' % (len(caught), len(BAD), caught))
 
-# ── 紅向②：模擬「目錄已存在」，必須產生不同名字 ────────────────
-tmp = tempfile.mkdtemp()
-first = os.path.join(tmp, n1)
-os.makedirs(first)
-ok('紅向②-1 前提：第一個包目錄**真的建出來了**（X 沒發生就別測 Y）',
-   os.path.isdir(first), first)
+# ── 紅向(框架判):破壞下在切出來的產品命名區塊上 ─────────────────
+_base = RF.observations(POS)
 
 
-def next_name(desk, tip_, now):
-    """獨立重寫一次被測邏輯（不 import 被測程式），用來檢查「撞名換名」這條規格。"""
-    nm = 'deploy_129_%s_%s' % (now.strftime('%Y%m%d_%H%M'), tip_)
-    if os.path.exists(os.path.join(desk, nm)):
-        nm = 'deploy_129_%s_%s' % (now.strftime('%Y%m%d_%H%M%S'), tip_)
-    return nm
+def _red(name, target, old, new):
+    try:
+        broken = RF.replace_once(NAMING_SRC or '', old, new)
+    except RF.RedInvalid as ex:
+        _verdict(RF.judge(name, target, _base, [], str(ex)))
+        return
+    _verdict(RF.judge(name, target, _base, run_naming(broken)))
 
 
-again = next_name(tmp, tip, datetime(2026, 7, 28, 14, 30, 59))
-ok('紅向②-2 ★同一分鐘同 sha 再建一次 → 產出**不同**名字，既有包不被動到',
-   again != n1 and os.path.isdir(first),
-   '第二次=%s（≠第一次）；第一個包仍在=%s' % (again, os.path.isdir(first)))
-
-fresh = next_name(tmp, 'abc1234', datetime(2026, 7, 28, 14, 30))
-ok('紅向②-3 沒撞名時**不會**無謂加秒數（證明②-2 不是恆綠）',
-   fresh == 'deploy_129_20260728_1430_abc1234', fresh)
-_verdict(RF.Verdict('紅向②-2 同一分鐘同 sha 撞名再建一次', '規格-4', RF.INVALID,
-                    '恆等式:next_name 是測試自己重寫的命名邏輯(不 import 被測程式),撞名換名是測試自己的函式在換;'
-                    'build_129_pack 的撞名分支沒跑,產品把分支拿掉這條照樣綠'))
-_verdict(RF.Verdict('紅向②-3 沒撞名不加秒數', '規格-4', RF.INVALID,
-                    '恆等式:同上,觀測的是測試自己 next_name 的回傳,被測程式沒跑'))
+# ①-1 產品把日期格式改壞(加了連字號)→ 產出的名字不符規格 → 格式-1 必須翻紅
+_red('紅向①-1 產品命名格式改壞(日期加連字號)', '格式-1',
+     "_stamp = _dt.now().strftime('%Y%m%d_%H%M')", "_stamp = _dt.now().strftime('%Y-%m-%d_%H%M')")
+# ②-2 產品拿掉「目錄已存在就改名」分支 → 撞名時同名覆蓋 → 規格-4撞名 必須翻紅
+_red('紅向②-2 產品拿掉撞名改名分支', '規格-4撞名', 'if os.path.exists(out):', 'if False:')
+# ②-3 產品改成不論撞不撞名都加秒數 → 沒撞名也加秒數 → 規格-4不撞 必須翻紅
+_red('紅向②-3 產品改成一律加秒數', '規格-4不撞', 'if os.path.exists(out):', 'if True:')
 
 print('\n' + '=' * 72)
 print('結果：%d 綠 / %d 紅' % (PASS, FAIL))

@@ -46,37 +46,56 @@ MOTHER = {
 ARTS = {'100-1': ['100-1-1', '100-1-2', '100-1-3'],
         '100-2': ['100-2-1', '100-2-2', '100-2-3']}
 R = []
-# ── 紅向框架(工單 20261017 第十六項第 1 件;D 組:壞輸入／擾動式)──────────────
-#   ① / ①-b:擾動(改 100-1 一格)後看「不該動的格」—— 觀測值 = 庫裡被測格擾動前 vs 擾動後;
-#     這類「隔離」檢查的被測觀測值本來就不該變,框架會照實判無效(破壞沒改變被測行為)。
-#   ②:壞輸入式 —— 好輸入 = Model 層 mp_eolr 端點,壞輸入 = 鞋名層／ART 層端點;觀測值 = HTTP 碼,
-#     被測斷言 = 「這條路可寫 MP」(200/400 視為通)。
-#   ③:沒有任何擾動或壞輸入,只比兩個庫值 → 恆等式,照實判無效。
-#   中斷 → 框架判無效。
+# ── 紅向框架(工單 20261017 第十六項第 1 件;D 組。2026-10-17 紅向修理:每一條都改成「破壞打在產品上」)──────
+#   正向那一輪 = 原樣 serve.py;紅向那一輪 = 同一份庫、同一個埠,改起「被弄壞的服務」(見下方 Srv / _RED_WRAPPER),
+#   做跟正向一模一樣的畫面動作,再讀同一個觀測值。被測斷言就是本檔原本那條 ck 的判準(一字未放寬)。
+#   ①   破壞 model_leak:database.set_model_mp_eolr 的 UPDATE 拿掉 model_id 條件(改 100-1 會寫到所有 Model 同 EOLR)
+#        → 觀測 100-2 六格;被測 = 「改 100-1 → 100-2 六格 0 變動」。
+#   ①-b 破壞 eolr_leak:同一句 UPDATE 拿掉 eolr 條件(改 EOLR60 會寫到同 Model 的 EOLR120)→ 觀測 100-1 EOLR120。
+#   ③   同 eolr_leak:畫面重存 100-2 EOLR60(值不變)→ 觀測 (100-2@60, 100-2@120);被測 = 「60 與 120 是兩組不同數字」。
+#        正向那一輪做同一個重存動作(原本只比兩個庫值、沒有任何動作 = 恆等式)。
+#   ②   破壞 shoe_route / art_route:補上產品明文說「不存在」的那條路(app.py:3341「鞋名層與 ART 層沒有對應端點」)
+#        → 觀測 HTTP 碼;被測 = 本檔原本那條「端點不存在(404/405)」。原本的設計是拿「Model 層 200」對「鞋名層 405」
+#        比(壞輸入只換了網址,沒證明判準在產品長出那條路時會紅),這次改成真的讓產品長出那條路。
+#   破壞沒下成功(錨點不中、函式沒換掉)→ 服務 exit 97 → 機制層判無效;中斷 → 框架判無效。
 sys.path.insert(0, os.path.join(os.path.dirname(FB), 'tools'))
 import redframe as RF   # noqa: E402
 OBS = {}   # 名稱 → {'target', 'good': [...], 'bad': [...]}
+MECH = {}  # 名稱 → 機制層錯誤(紅向服務起不來的原因)
 
 
 def obs(name, kind, target, ok, got):
     OBS.setdefault(name, {'target': target, 'good': [], 'bad': []})[kind].append((target, bool(ok), got))
 
 
+N1 = '紅向① 改 100-1 → 100-2 六格'
+N1B = '紅向①-b 改 100-1 EOLR60 → 100-1 EOLR120'
+N2S = '紅向② 鞋名層 MP 端點(壞輸入)vs Model 層(好輸入)'
+N2A = '紅向② ART 層 MP 端點(壞輸入)vs Model 層(好輸入)'
+N3 = '紅向③ 同 Model 的 60 與 120 是兩組不同數字'
 EXPECTED = [
-    ('紅向① 改 100-1 → 100-2 六格', '100-2 六格'),
-    ('紅向①-b 改 100-1 EOLR60 → 100-1 EOLR120', '100-1 EOLR120'),
-    ('紅向② 鞋名層 MP 端點(壞輸入)vs Model 層(好輸入)', 'MP 寫入路徑可用'),
-    ('紅向② ART 層 MP 端點(壞輸入)vs Model 層(好輸入)', 'MP 寫入路徑可用'),
+    (N1, '100-2 六格'),
+    (N1B, '100-1 EOLR120'),
+    (N2S, '鞋名層 MP 端點不存在'),
+    (N2A, 'ART 層 MP 端點不存在'),
+    (N3, '100-2 60 vs 120'),
 ]
+_UPD = '"WHERE model_id=? AND eolr=?" % sets,'
+RED_SPEC = {
+    'model_leak': [{'kind': 'func', 'mod': 'database', 'name': 'set_model_mp_eolr', 'old': _UPD,
+                    'new': '"WHERE (model_id=? OR 1=1) AND eolr=?" % sets,'}],
+    'eolr_leak': [{'kind': 'func', 'mod': 'database', 'name': 'set_model_mp_eolr', 'old': _UPD,
+                   'new': '"WHERE model_id=? AND (eolr=? OR 1=1)" % sets,'}],
+    'shoe_route': [{'kind': 'route', 'path': '/api/shoe_name/<path:shoe>/mp', 'ep': 'red_shoe_mp', 'methods': ['PUT']}],
+    'art_route': [{'kind': 'route', 'path': '/api/art/<path:art>/mp', 'ep': 'red_art_mp', 'methods': ['PUT']}],
+}
 
 
 def red_verdicts():
     out = []
     for name, target in EXPECTED:
         p = OBS.get(name) or {'good': [], 'bad': []}
-        out.append(RF.judge(name, target, RF.observations(p['good']), p['bad']))
-    out.append(RF.Verdict('紅向③ 同 Model 的 60 與 120 是兩組不同數字', '100-2 60 vs 120', RF.INVALID,
-                          '恆等式:沒有下任何破壞或壞輸入,只比兩個已存的庫值,無法證明斷言會翻紅'))
+        out.append(RF.judge(name, target, RF.observations(p['good']), p['bad'], MECH.get(name)))
     return out
 
 
@@ -86,12 +105,131 @@ def ck(n, ok, d=''):
     return bool(ok)
 
 
+# ── 紅向修理(D 隊 2026-10-17):埠、帳號、行程內破壞的服務 ─────────────────────────────
+#   ★埠:固定在 5872-5875(D 隊分支 F 的範圍),用前確認沒人在聽;不碰 5000/5040/5140/5797。
+#   ★帳號:2026-10-14 中樞裁示 D-5 之後 admin「看全部資料但不能改」——建鞋型/Model/掛 ART/改 MP 只有 manager、
+#     編輯 IE 只有 editor(data_entry,且要派給他)。出處:DC 1_規格/M1_IE/權限總表.md:19(第 6 列)、:31(第 20 列)、
+#     :35(第 24 列)、:36(第 25 列);產品實作 ie_interface.html:695-701、ie_list.html:213/267(commit 1f99874 C-1469、
+#     bc1b989 C-1466)。本檔原本用 admin 帳號 jim 建資料 → 「＋ 新增鞋型」不長出來、點擊逾時 = 測試落後於合約,不是產品回歸。
+#   ★破壞:紅向那一輪改起「被弄壞的服務」——行程內把產品函式的原始碼用 RF.replace_once 改一處後 exec 回模組、
+#     或把送出去的頁面用 RF.replace_once 改一處、或補一條產品明文說不該有的路由;錨點不中 → exit 97 → 機制層判無效。
+#     產品檔本身一個字都不動(改的是記憶體裡的函式與回應內容)。
+PORTS = range(5872, 5876)
+TOOLS = os.path.join(os.path.dirname(FB), 'tools')
+MGR, MGR_PW = 'red_mgr_t', 'uitest2026'
+EDT, EDT_PW = 'red_edt_t', 'uitest2026'
+
+
 def freeport():
-    s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
+    for p in PORTS:
+        c = socket.socket(); c.settimeout(0.3)
+        busy = c.connect_ex(('127.0.0.1', p)) == 0
+        c.close()
+        if busy:
+            continue
+        s = socket.socket()
+        try:
+            s.bind(('127.0.0.1', p)); s.close(); return p
+        except OSError:
+            s.close()
+    raise RuntimeError('D 隊分支 F 的埠 5872-5875 全被佔用,不借別人的埠')
 
 
-def wait_health(base, t=30):
+_RED_WRAPPER = r'''
+import json, os, runpy, sys, inspect, textwrap
+FB, TOOLS, SPEC = sys.argv[1], sys.argv[2], json.loads(open(sys.argv[3], encoding='utf-8').read())
+os.chdir(FB); sys.path.insert(0, FB); sys.path.insert(0, TOOLS)
+import redframe as RF
+import database as db
+import app as appmod
+from flask import Response, jsonify
+try:
+    html = {}
+    for it in SPEC:
+        k = it['kind']
+        if k == 'func':
+            mod = db if it['mod'] == 'database' else appmod
+            fn0 = getattr(mod, it['name'])
+            src = textwrap.dedent(inspect.getsource(fn0))
+            new = RF.replace_once(src, it['old'], it['new'])
+            exec(compile(new, '<red:%s>' % it['name'], 'exec'), mod.__dict__)
+            if getattr(mod, it['name']) is fn0:
+                raise RF.RedInvalid('函式沒換掉:%s' % it['name'])
+        elif k == 'html':
+            if it['file'] not in html:
+                html[it['file']] = open(os.path.join(os.path.dirname(FB), it['file']), encoding='utf-8').read()
+            html[it['file']] = RF.replace_once(html[it['file']], it['old'], it['new'])
+        elif k == 'route':
+            def _mk(ep):
+                def f(**kw):
+                    return jsonify({'ok': True, 'red_injected': ep})
+                f.__name__ = ep
+                return f
+            appmod.app.add_url_rule(it['path'], it['ep'], _mk(it['ep']), methods=it['methods'])
+            if it['ep'] not in appmod.app.view_functions:
+                raise RF.RedInvalid('路由沒補上:%s' % it['path'])
+        else:
+            raise RF.RedInvalid('不認得的破壞種類 %s' % k)
+    if html:
+        _orig = appmod.send_from_directory
+
+        def _sfd(directory, path, *a, **kw):
+            if path in html:
+                return Response(html[path], mimetype='text/html')
+            return _orig(directory, path, *a, **kw)
+        appmod.send_from_directory = _sfd
+        if appmod.send_from_directory is _orig:
+            raise RF.RedInvalid('頁面沒換掉')
+except RF.RedInvalid as ex:
+    sys.stderr.write('RedInvalid:%s\n' % ex)
+    sys.exit(97)
+runpy.run_path(os.path.join(FB, 'serve.py'), run_name='__main__')
+'''
+
+
+class Srv:
+    """起/停隔離服務。spec=None → 原樣 serve.py;spec=[...] → 行程內破壞後的 serve.py。"""
+
+    def __init__(self, port, spec=None, tag='good'):
+        self.port, self.spec, self.tag = port, spec, tag
+        self.base = 'http://127.0.0.1:%d' % port
+        self.err = os.path.join(tempfile.gettempdir(), 'redF_%d_%s.err' % (os.getpid(), tag))
+        env = dict(os.environ, ATLAS_DB=WORK, ATLAS_PORT=str(port),
+                   SKIP_SCHEMA_GUARD='1', PYTHONIOENCODING='utf-8')
+        self.files = [self.err]
+        if spec is None:
+            cmd = [sys.executable, '-u', 'serve.py']
+        else:
+            wp = os.path.join(tempfile.gettempdir(), 'redF_%d_%s_wrap.py' % (os.getpid(), tag))
+            sp = os.path.join(tempfile.gettempdir(), 'redF_%d_%s_spec.json' % (os.getpid(), tag))
+            open(wp, 'w', encoding='utf-8').write(_RED_WRAPPER)
+            open(sp, 'w', encoding='utf-8').write(json.dumps(spec, ensure_ascii=False))
+            self.files += [wp, sp]
+            cmd = [sys.executable, '-u', wp, FB, TOOLS, sp]
+        self.fe = open(self.err, 'w', encoding='utf-8')
+        self.p = subprocess.Popen(cmd, cwd=FB, env=env, stdout=subprocess.DEVNULL, stderr=self.fe)
+        self.up = wait_health(self.base, proc=self.p)
+        self.mech = None
+        if not self.up and self.p.poll() == 97:
+            self.fe.flush()
+            self.mech = open(self.err, encoding='utf-8', errors='replace').read().strip()[-400:]
+
+    def stop(self):
+        try:
+            self.p.terminate()
+            try: self.p.wait(timeout=10)
+            except Exception: self.p.kill(); self.p.wait(timeout=10)
+        finally:
+            self.fe.close()
+            for f in self.files:
+                try: os.remove(f)
+                except OSError: pass
+
+
+def wait_health(base, t=40, proc=None):
     for _ in range(t * 2):
+        if proc is not None and proc.poll() is not None:
+            return False
         try:
             with urllib.request.urlopen(base + '/api/health', timeout=2) as r:
                 if r.status == 200:
@@ -99,6 +237,21 @@ def wait_health(base, t=30):
         except Exception:
             time.sleep(0.5)
     return False
+
+
+def make_users(db):
+    """manager 建資料、editor 編 IE(D-5 之後的合約;見檔頭)。帳號名明顯是假的。"""
+    for u, pw, role in ((MGR, MGR_PW, 'manager'), (EDT, EDT_PW, 'data_entry')):
+        if not db.verify_login(u, pw):
+            r = db.create_user(u, u, role, pw)
+            assert r.get('ok'), r
+
+
+def login(pg, base, user, pw):
+    pg.context.clear_cookies()
+    pg.goto(base + '/login', wait_until='domcontentloaded')
+    pg.fill('#username', user); pg.fill('#password', pw)
+    pg.click('button[type=submit]'); pg.wait_for_timeout(1200)
 
 
 def raw(mid, eolr):
@@ -124,23 +277,16 @@ def main():
     db.init_db()                       # 空庫：只有 schema，沒有任何業務資料
     c = sqlite3.connect(WORK)
     import migrate; migrate.apply_all(c, verbose=False); c.commit(); c.close()
-    if not db.verify_login('jim', 'uitest2026'):
-        cc = sqlite3.connect(WORK)
-        r0 = cc.execute("SELECT id FROM sys_users WHERE username='jim'").fetchone(); cc.close()
-        if r0: db.update_user(r0[0], password='uitest2026')
-        else:  db.create_user('jim', 'Jim', 'admin', 'uitest2026')
+    make_users(db)                     # D-5 之後:manager 建資料、editor 編 IE(見檔頭『紅向修理』段)
 
-    port = freeport(); base = 'http://127.0.0.1:%d' % port
-    env = dict(os.environ, ATLAS_DB=WORK, ATLAS_PORT=str(port),
-               SKIP_SCHEMA_GUARD='1', PYTHONIOENCODING='utf-8')
-    srv = subprocess.Popen([sys.executable, '-u', 'serve.py'], cwd=FB, env=env,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    port = freeport()
+    srv = Srv(port); SERVERS = [srv]; base = srv.base
     errs, bad = [], []
     try:
         print('=' * 78)
         print('★母本驗收：從完全空白手動建（真滑鼠真鍵盤）　port %d' % port)
         print('=' * 78)
-        ck('P0 隔離 serve.py 起得來', wait_health(base), base)
+        ck('P0 隔離 serve.py 起得來', srv.up, base)
         n0 = sqlite3.connect(WORK).execute('SELECT COUNT(*) FROM model').fetchone()[0]
         ck('P0-前提 ★起點真的是空白（model 表 0 列）', n0 == 0, 'model=%d 列' % n0)
 
@@ -152,9 +298,7 @@ def main():
                   if r.status >= 500 else None)
             pg.on('dialog', lambda d: d.accept())
 
-            pg.goto(base + '/login', wait_until='domcontentloaded')
-            pg.fill('#username', 'jim'); pg.fill('#password', 'uitest2026')
-            pg.click('button[type=submit]'); pg.wait_for_timeout(1200)
+            login(pg, base, MGR, MGR_PW)          # manager:建鞋型/Model/掛 ART/改 MP(權限總表 第 24 列)
 
             # ── 前置：在 IE 畫面用真表單把 6 顆 ART 建出來（母本 e 要掛的東西）──────
             pg.goto(base + '/ie', wait_until='networkidle'); pg.wait_for_timeout(1200)
@@ -220,7 +364,11 @@ def main():
                         sel.first.select_option(label=a) if a in sel.first.inner_text() else \
                             sel.first.select_option(value=a)
                     pg.locator('#asg%d >> text=掛上' % mid).first.click()
-                    pg.wait_for_timeout(700)
+                    # ★等待條件寫對(2026-10-17 紅向修理):原本固定等 700ms,機器忙時 loadAll() 晚於下一次
+                    #   「＋掛 ART」才重畫 → 剛長出來的下拉被洗掉 → 找不到「掛上」逾時(實得:同一支兩輪一過一中斷)。
+                    #   改成等「掛上之後整頁重畫完」(下拉 #pick<mid> 消失)才進下一顆。
+                    pg.wait_for_function('(m) => !document.getElementById("pick" + m)', arg=mid, timeout=20000)
+                    pg.wait_for_timeout(200)
             cnt = {mk: sqlite3.connect(WORK).execute(
                 'SELECT COUNT(*) FROM ob_articles WHERE model_id=?', (ids[mk],)).fetchone()[0]
                 for mk in MOTHER}
@@ -256,65 +404,125 @@ def main():
             ck('f-2 ★第二道獨立基準：直查 model_mp 也逐格相同（畫面與 DB 兩邊都對得上）',
                not db_bad, db_bad or '12 格全同')
 
-            # ── 紅向① 改 100-1 一格 → 100-2 六格 0 變動 ─────────────────────
-            before2 = {e: raw(ids['100-2'], e) for e in (60, 120)}
-            before1_120 = raw(ids['100-1'], 120)
-            obs('紅向① 改 100-1 → 100-2 六格', 'good', '100-2 六格', True, before2)
-            obs('紅向①-b 改 100-1 EOLR60 → 100-1 EOLR120', 'good', '100-1 EOLR120',
-                before1_120 == (15.0, 16.0, 17.0), before1_120)
-            pg.locator('.btn-edit-mp[data-model="%d"]' % ids['100-1']).click(); pg.wait_for_timeout(300)
-            pg.locator('input.mp-e[data-model="%d"][data-eolr="60"][data-seg="cutting_mp"]'
-                       % ids['100-1']).fill('88')
-            pg.locator('.btn-save-mp[data-model="%d"][data-eolr="60"]' % ids['100-1']).click()
-            pg.wait_for_timeout(900)
-            ck('紅向①-前提 100-1 的 EOLR60 cutting 真的變成 88',
-               raw(ids['100-1'], 60)[0] == 88.0, raw(ids['100-1'], 60))
-            after2 = {e: raw(ids['100-2'], e) for e in (60, 120)}
-            obs('紅向① 改 100-1 → 100-2 六格', 'bad', '100-2 六格', before2 == after2, after2)
-            _a1_120 = raw(ids['100-1'], 120)
-            obs('紅向①-b 改 100-1 EOLR60 → 100-1 EOLR120', 'bad', '100-1 EOLR120',
-                _a1_120 == (15.0, 16.0, 17.0), _a1_120)
-            ck('紅向① ★★改 100-1 → 100-2 的 6 格逐格 0 變動（Model 軸獨立）',
-               before2 == after2, '%s → %s' % (before2, after2))
-            ck('紅向①-b ★同 Model 的另一個 EOLR 沒被動到（EOLR 軸獨立）',
-               raw(ids['100-1'], 120) == (15.0, 16.0, 17.0), raw(ids['100-1'], 120))
+            def ui_save_mp(mid, eolr, seg_vals):
+                """畫面上按「✎ 編輯 MP」→ 改格 → 按存(跟本檔 c/d 步同一套真點)。"""
+                pg.goto(base + '/models', wait_until='networkidle'); pg.wait_for_timeout(900)
+                pg.locator('.btn-edit-mp[data-model="%d"]' % mid).click(); pg.wait_for_timeout(300)
+                for seg, v in seg_vals.items():
+                    pg.locator('input.mp-e[data-model="%d"][data-eolr="%d"][data-seg="%s"]'
+                               % (mid, eolr, seg)).fill(str(v))
+                pg.locator('.btn-save-mp[data-model="%d"][data-eolr="%d"]' % (mid, eolr)).click()
+                pg.wait_for_timeout(900)
 
-            ck('紅向③ ★同 Model 的 60 與 120 是兩組不同數字',
-               raw(ids['100-2'], 60) != raw(ids['100-2'], 120),
-               '60=%s／120=%s' % (raw(ids['100-2'], 60), raw(ids['100-2'], 120)))
+            # ★被測觀測(正向/紅向兩輪共用,判準一字未改)
+            def look_1():          # 紅向①:100-2 六格逐格 0 變動
+                b2 = {e: raw(ids['100-2'], e) for e in (60, 120)}
+                ui_save_mp(ids['100-1'], 60, {'cutting_mp': PERTURB[0]})
+                a2 = {e: raw(ids['100-2'], e) for e in (60, 120)}
+                return b2 == a2, a2, b2
 
-            # ── 紅向② 鞋名層／ART 層改 MP：後端根本沒有那條路 ──────────────────
-            #   ★一定要**在瀏覽器裡**打（帶著 session）：用 urllib 從外面打會拿到 401，
-            #     而 401 分不出「端點不存在」與「沒登入」——那樣的斷言等於沒在測（坑#2）。
+            def look_1b():         # 紅向①-b:同 Model 另一個 EOLR(120)沒被動到(看 look_1 那一次擾動的結果)
+                v = raw(ids['100-1'], 120)
+                return v == (15.0, 16.0, 17.0), v
+
+            def look_3():          # 紅向③:畫面重存 100-2 EOLR60(值不變)後,60 與 120 仍是兩組不同數字
+                ui_save_mp(ids['100-2'], 60, dict(zip(SEGS, MOTHER['100-2'][60])))
+                v60, v120 = raw(ids['100-2'], 60), raw(ids['100-2'], 120)
+                return v60 != v120, (v60, v120)
+
+            # ★一定要**在瀏覽器裡**打（帶著 session）：用 urllib 從外面打會拿到 401，
+            #   而 401 分不出「端點不存在」與「沒登入」——那樣的斷言等於沒在測（坑#2）。
             def probe(url):
                 return pg.evaluate(
                     """async (u) => { const r = await fetch(u, {method:'PUT',
                          headers:{'Content-Type':'application/json'},
                          body: JSON.stringify({cutting_mp: 1})}); return r.status; }""", url)
+
+            # ── 紅向① 改 100-1 一格 → 100-2 六格 0 變動(正向那一輪)─────────────
+            PERTURB = [88]
+            ok1, after2, before2 = look_1()
+            ck('紅向①-前提 100-1 的 EOLR60 cutting 真的變成 88',
+               raw(ids['100-1'], 60)[0] == 88.0, raw(ids['100-1'], 60))
+            obs(N1, 'good', '100-2 六格', ok1, after2)
+            ck('紅向① ★★改 100-1 → 100-2 的 6 格逐格 0 變動（Model 軸獨立）',
+               ok1, '%s → %s' % (before2, after2))
+            ok1b, v1b = look_1b()
+            obs(N1B, 'good', '100-1 EOLR120', ok1b, v1b)
+            ck('紅向①-b ★同 Model 的另一個 EOLR 沒被動到（EOLR 軸獨立）', ok1b, v1b)
+
+            ok3, v3 = look_3()
+            obs(N3, 'good', '100-2 60 vs 120', ok3, v3)
+            ck('紅向③ ★同 Model 的 60 與 120 是兩組不同數字（畫面重存 100-2 EOLR60 之後）',
+               ok3, '60=%s／120=%s' % v3)
+
+            # ── 紅向② 鞋名層／ART 層改 MP：後端根本沒有那條路 ──────────────────
             ok_ep = probe('/api/model/%d/mp_eolr' % ids['100-1'])
             ck('紅向②-前提 ★對照組：Model 層那條路是**通的**（否則下面 404 可能只是伺服器壞了）',
                ok_ep in (200, 400), 'HTTP %s' % ok_ep)
             s1 = probe('/api/shoe_name/%s/mp' % SHOE)
             s2 = probe('/api/art/100-1-1/mp')
-            for _nm, _s in (('紅向② 鞋名層 MP 端點(壞輸入)vs Model 層(好輸入)', s1),
-                            ('紅向② ART 層 MP 端點(壞輸入)vs Model 層(好輸入)', s2)):
-                obs(_nm, 'good', 'MP 寫入路徑可用', ok_ep in (200, 400), ok_ep)
-                obs(_nm, 'bad', 'MP 寫入路徑可用', _s in (200, 400), _s)
+            obs(N2S, 'good', '鞋名層 MP 端點不存在', s1 in (404, 405), s1)
+            obs(N2A, 'good', 'ART 層 MP 端點不存在', s2 in (404, 405), s2)
             ck('紅向② ★鞋名層改 MP 的端點**不存在**（不是把按鈕藏起來）',
                s1 in (404, 405), 'HTTP %s' % s1)
             ck('紅向② ★ART 層改 MP 的端點**不存在**', s2 in (404, 405), 'HTTP %s' % s2)
 
             ck('零錯誤 全程零 pageerror', not errs, errs[:2])
             ck('零錯誤 全程零 5xx', not bad, bad[:2])
+
+            # ══ 紅向那幾輪:同一份庫、同一個埠,換起被弄壞的服務,做同樣的動作讀同樣的觀測值 ══════
+            def red_round(mode, names, body):
+                SERVERS[-1].stop()
+                rs = Srv(port, RED_SPEC[mode], tag=mode); SERVERS.append(rs)
+                if rs.mech or not rs.up:
+                    for nm in names:
+                        MECH[nm] = rs.mech or ('紅向服務 %s 起不來' % mode)
+                    print('  [紅向 %s] 服務沒起來:%s' % (mode, rs.mech))
+                    return
+                login(pg, base, MGR, MGR_PW)
+                body()
+                print('  [紅向 %s] 跑完' % mode)
+
+            def _r1():
+                PERTURB[0] = 77
+                ok, a2, b2 = look_1()
+                obs(N1, 'bad', '100-2 六格', ok, a2)
+                print('    ① 100-2 六格 %s → %s' % (b2, a2))
+
+            def _r1b3():
+                PERTURB[0] = 66
+                look_1()                                  # 同一個擾動動作(改 100-1 EOLR60)
+                ok, v = look_1b()
+                obs(N1B, 'bad', '100-1 EOLR120', ok, v)
+                ok, v = look_3()
+                obs(N3, 'bad', '100-2 60 vs 120', ok, v)
+                print('    ①-b 100-1@120=%s;③ 100-2 60/120=%s' % (look_1b()[1], v))
+
+            def _r2s():
+                s = probe('/api/shoe_name/%s/mp' % SHOE)
+                obs(N2S, 'bad', '鞋名層 MP 端點不存在', s in (404, 405), s)
+                print('    ② 鞋名層 HTTP %s' % s)
+
+            def _r2a():
+                s = probe('/api/art/100-1-1/mp')
+                obs(N2A, 'bad', 'ART 層 MP 端點不存在', s in (404, 405), s)
+                print('    ② ART 層 HTTP %s' % s)
+
+            print('\n  ── 紅向那幾輪(被弄壞的服務)──')
+            for mode, names, body in (('model_leak', [N1], _r1), ('eolr_leak', [N1B, N3], _r1b3),
+                                      ('shoe_route', [N2S], _r2s), ('art_route', [N2A], _r2a)):
+                try:
+                    red_round(mode, names, body)
+                except Exception as ex:                   # 紅向那一輪中斷 → 觀測值缺 → 框架判無效(不算紅)
+                    print('  [紅向 %s] 中斷:%s: %s' % (mode, type(ex).__name__, str(ex)[:200]))
             br.close()
     except Exception:
         import traceback
         traceback.print_exc()
         R.append(('中斷:測試在中途丟例外(見上方 traceback)', False))
     finally:
-        srv.terminate()
-        try: srv.wait(timeout=10)
-        except Exception: srv.kill()
+        for _s in SERVERS:
+            _s.stop()
         for s in ('', '-shm', '-wal'):
             try: os.remove(WORK + s)
             except OSError: pass

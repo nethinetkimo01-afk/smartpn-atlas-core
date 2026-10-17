@@ -38,7 +38,8 @@ import urllib.request
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
-SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots', 't1_seven_asserts')
+import tempfile  # noqa: E402  紅向修理隊 D:產物預設不得寫進資料中心
+SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or os.path.join(tempfile.gettempdir(), 'smartpn_test_out')), 'screenshots', 't1_seven_asserts')
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 't1seven_%d.db' % os.getpid())
 R = []
 # ── 紅向框架(工單 20261017 第十六項第 1 件;D 組:壞輸入式)───────────────────
@@ -75,9 +76,23 @@ EXPECTED_PAIRS = [
 ]
 
 
+# ★作廢待裁(2026-10-17 紅向修理隊 D):這兩組紅向要證的保護「必填未填 → 擋送審」已被 C-450 刻意拿掉
+#   (DC 1_規格/M1_IE/10_SPEC.md:4605-4610;產品碼 commit a81c83b)。壞輸入在現行合約下本來就該被接受,
+#   ⇒ 不再有「翻紅」可言,不計入框架數字;觀測照記、照印,等中樞裁要不要改證「不擋≠不講」(10_SPEC.md:4609)。
+VOID_PAIRS = {
+    'A-4a/A-4d 缺正常時間送審 vs 填上後送審': 'C-450 送審完全不擋(10_SPEC.md:4605-4610;commit a81c83b)',
+    'A-4g/A-4h 裁斷機抽掉連刀送審 vs 填回後送審': 'C-450 送審完全不擋(10_SPEC.md:4605-4610;commit a81c83b)',
+}
+
+
 def red_verdicts():
     out = []
     for name, target in EXPECTED_PAIRS:
+        if name in VOID_PAIRS:
+            p = PAIRS.get(name) or {'good': [], 'bad': []}
+            print('  [作廢待裁] %s(被測 %s):%s;觀測 正向 %r / 壞輸入 %r'
+                  % (name, target, VOID_PAIRS[name], [g[2] for g in p['good']], [b[2] for b in p['bad']]))
+            continue
         p = PAIRS.get(name) or {'good': [], 'bad': []}
         out.append(RF.judge(name, target, RF.observations(p['good']), p['bad']))
     return out
@@ -94,8 +109,30 @@ def ck(n, ok, d=''):
     return bool(ok)
 
 
+VOID = []
+# ★2026-10-17 紅向修理隊 D:生産目標那幾段依 C-505 已作廢(VOIDED_20261010.md:25;
+#   DC 1_規格/M1_IE/中樞裁示_20261012_1045_禁止頂替與區數不得寫死.md:33-37;10_SPEC.md:8168-8169)。
+#   判準原文保留、照印,但不計入綠紅(作廢 ≠ 通過),也不再讓已不存在的 input.tg-out 把後面全部卡死。
+VOID_WHY = '依 C-505 生産目標欄整欄移除(VOIDED_20261010.md:25;中樞裁示_20261012_1045 條 2)'
+
+
+def void(n, d='', why=None):
+    VOID.append(n)
+    print('  [作廢] %s%s  <- %s' % (n, ('  (%s)' % d) if d else '', why or VOID_WHY))
+
+
 def freeport():
-    s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
+    # 紅向修理隊 D 分支 E:埠固定在本隊範圍 5869-5871(工單紅線:不得用隨機埠撞到別隊或 5000/5040/5140/5797)
+    for p in (5869, 5870, 5871):
+        s = socket.socket()
+        try:
+            s.bind(('127.0.0.1', p))
+        except OSError:
+            continue
+        finally:
+            s.close()
+        return p
+    raise SystemExit('5869-5871 都被佔用,不起服務')
 
 
 def wait_health(base, t=30):
@@ -113,7 +150,11 @@ def shot(pg, name):
     SHOT_N[0] += 1
     p = os.path.join(SHOTS, '%02d_%s.png' % (SHOT_N[0], name))
     pg.screenshot(path=p, full_page=True)
-    print('     [截圖] %s' % os.path.relpath(p, ROOT).replace('\\', '/'))
+    try:                                   # 輸出目錄與 repo 不同碟時 relpath 會丟 ValueError(環境問題,不是被測行為)
+        shown = os.path.relpath(p, ROOT)
+    except ValueError:
+        shown = p
+    print('     [截圖] %s' % shown.replace('\\', '/'))
 
 
 def login_cookie(base, user):
@@ -226,8 +267,10 @@ def main():
                       'part_name': 'D1', 'mat_cat': '皮', 'layers_per_cut': 4,
                       'qty_per_pair': 12, 'cut_per_hour': 300, 'interlock_cut': 1,
                       'actual_operators': 2})
-        ck('P1 前提自證：D1 建得起來且標時 ＝ 36（劇本 2-1 逐字）',
-           st == 200 and w.get('ok') and abs((w.get('standard_time_calc') or 0) - 36.0) < 1e-9,
+        # ★期望值依 C-310 更新(標時 = 正常 ×(1+寬放 10%)):DC 1_規格/M1_IE/10_SPEC.md:8168-8169
+        #   「已更新:裁斷機 D1(標時 36→39.6、理論 1.2→1.32)」。原 36 是 2026-08-06 起過期的值。
+        ck('P1 前提自證：D1 建得起來且標時 ＝ 39.6（劇本 2-1 的 36 依 C-310 寬放 10% 更新,10_SPEC.md:8169）',
+           st == 200 and w.get('ok') and abs((w.get('standard_time_calc') or 0) - 39.6) < 1e-9,
            'HTTP %d／標時 %r／理論人數 %r'
            % (st, w.get('standard_time_calc'), w.get('theory_operators')))
 
@@ -304,14 +347,19 @@ def main():
                 except ValueError:
                     return v
 
+            # ★生産目標欄已依 C-505 移除(畫面沒有 input.tg-out):先自證它真的不在,再只讀現存兩格
+            n_tg = pg.locator(TR + 'input.tg-out').count()
+            ck('A-2-0 ★前提自證:生産目標格依 C-505 已不在畫面(input.tg-out 0 個;它若復活 → 這條紅,要回頭重審作廢範圍)',
+               n_tg == 0, 'input.tg-out %d 個' % n_tg)
             before = {k: cell('input.' + c) for k, c in
-                      (('標時', 'st-out'), ('生産目標', 'tg-out'), ('理論人數', 'th-out'))}
+                      (('標時', 'st-out'), ('理論人數', 'th-out'))}
             zsec0 = pg.locator('span[data-zone-sec="裁斷機"]').inner_text()
             zth0 = pg.locator('td[data-zone-th="裁斷機"]').inner_text()
-            ck('A-2a ★前提自證：改之前畫面上就是劇本的 36／100／1.2（否則下面的「變了」沒有基準）',
-               before['標時'] == 36.0 and before['生産目標'] == 100.0
-               and before['理論人數'] == 1.2,
+            # 期望值依 C-310 更新:10_SPEC.md:8169「D1 標時 36→39.6、理論 1.2→1.32」
+            ck('A-2a ★前提自證：改之前畫面上就是劇本的 39.6／1.32（36／1.2 依 C-310 更新,10_SPEC.md:8169;否則下面的「變了」沒有基準）',
+               before['標時'] == 39.6 and before['理論人數'] == 1.32,
                '實得 %r／分區小計 IE秒 %s 理論 %s' % (before, zsec0, zth0))
+            void('A-2a 子句:改之前生産目標 ＝ 100')
             shot(pg, '聯動_改之前')
 
             # ★真點：把「層數」4 改成 2（劇本 4-1），**不存檔**，看畫面當下有沒有跟著算
@@ -319,13 +367,14 @@ def main():
             lay.click(); lay.press('Control+a'); lay.press_sequentially('2', delay=20)
             pg.wait_for_timeout(400)
             after_c = {k: cell('input.' + c) for k, c in
-                       (('標時', 'st-out'), ('生産目標', 'tg-out'), ('理論人數', 'th-out'))}
-            ck('A-2b ★★兩步鏈第一步：層數 4→2 → **標時 36→72**（源頭欄 → 標時）',
-               after_c['標時'] == 72.0, '實得 %r（原 36.0）' % after_c['標時'])
-            ck('A-2c ★★兩步鏈第二步：標時 72 → **生産目標 100→50** ＋ **理論人數 1.2→2.4**'
-               '（標時 → 兩個衍生欄，同一次輸入內完成，不必存檔）',
-               after_c['生産目標'] == 50.0 and after_c['理論人數'] == 2.4,
-               '實得 生産目標 %r／理論人數 %r' % (after_c['生産目標'], after_c['理論人數']))
+                       (('標時', 'st-out'), ('理論人數', 'th-out'))}
+            ck('A-2b ★★兩步鏈第一步：層數 4→2 → **標時 39.6→79.2**（源頭欄 → 標時;原 36→72 依 C-310 ×1.1）',
+               after_c['標時'] == 79.2, '實得 %r（原 39.6）' % after_c['標時'])
+            ck('A-2c ★★兩步鏈第二步：標時 79.2 → **理論人數 1.32→2.64**'
+               '（標時 → 衍生欄，同一次輸入內完成，不必存檔;原 1.2→2.4 依 C-310 ×1.1）',
+               after_c['理論人數'] == 2.64,
+               '實得 理論人數 %r' % after_c['理論人數'])
+            void('A-2c 子句:標時翻倍 → 生産目標 100→50')
             zsec1 = pg.locator('span[data-zone-sec="裁斷機"]').inner_text()
             zth1 = pg.locator('td[data-zone-th="裁斷機"]').inner_text()
             ck('A-2d ★第三步：分區小計跟著動（IE秒 %s→%s／理論 %s→%s，劇本 4-1 的「小計 +1.2」）'
@@ -341,8 +390,8 @@ def main():
             il = pg.locator(TR + ':is(input,select).il')
             il.select_option('2')
             pg.wait_for_timeout(400)
-            ck('A-2e ★劇本 4-2 同型：連刀 1→2 → 標時 72→36（÷連刀 真的在鏈上，不是裝飾）',
-               cell('input.st-out') == 36.0, '實得 %r' % cell('input.st-out'))
+            ck('A-2e ★劇本 4-2 同型：連刀 1→2 → 標時 79.2→39.6（÷連刀 真的在鏈上，不是裝飾;原 72→36 依 C-310 ×1.1）',
+               cell('input.st-out') == 39.6, '實得 %r' % cell('input.st-out'))
             _st_good = pg.locator(TR + 'input.st-out').input_value()
             obs('A-2f 刀數填 0(壞輸入)vs 連刀改 2 後(好輸入):標時格', 'good', 'A-2:標時算得出',
                 _st_good not in ('', '—'), _st_good)
@@ -353,13 +402,10 @@ def main():
             _st_bad = pg.locator(TR + 'input.st-out').input_value()
             obs('A-2f 刀數填 0(壞輸入)vs 連刀改 2 後(好輸入):標時格', 'bad', 'A-2:標時算得出',
                 _st_bad not in ('', '—'), _st_bad)
-            ck('A-2f★★紅向（劇本 7-1）：刀數填 0 → 標時算不出來 → 生産目標顯示「—」'
+            ck('A-2f★★紅向（劇本 7-1）：刀數填 0 → 標時算不出來 → 標時顯示「—」'
                '，**不得除以 0、不得顯示 0 或 Infinity**',
-               pg.locator(TR + 'input.tg-out').input_value() == '—'
-               and pg.locator(TR + 'input.st-out').input_value() == '—',
-               '標時 %r／生産目標 %r'
-               % (pg.locator(TR + 'input.st-out').input_value(),
-                  pg.locator(TR + 'input.tg-out').input_value()))
+               _st_bad == '—', '標時 %r' % _st_bad)
+            void('A-2f 子句:刀數 0 → 生産目標顯示「—」')
             shot(pg, '聯動_刀數0_生産目標顯示破折號')
             ck('A-2z 全程 0 個 JS 例外', not errs, '實得 %d 個：%s' % (len(errs), errs[:2]))
             br.close()
@@ -374,9 +420,14 @@ def main():
         miss = w72.get('missing') or []
         obs('A-4a/A-4d 缺正常時間送審 vs 填上後送審', 'bad', 'A-4:送審被接受', st72 == 200 and w72.get('ok') is True,
             (st72, w72.get('ok'), w72.get('incomplete')))
-        ck('A-4a ★★必填未填 → 送審**被擋**且 HTTP 4xx（不是 200 配一句提示）',
-           st72 == 400 and w72.get('ok') is False and w72.get('incomplete') is True,
-           'HTTP %d／ok=%r／incomplete=%r' % (st72, w72.get('ok'), w72.get('incomplete')))
+        # ★2026-10-17 紅向修理隊 D:「必填未填 → 擋送審」這道保護已由 C-450 刻意拿掉
+        #   (DC 1_規格/M1_IE/10_SPEC.md:4605-4610「送審按下去一定送得出去…覆蓋 PR-123/PR-124…作廢的四道擋門」;
+        #    產品碼 commit a81c83b「C-450 … 送審完全不擋」)。判準原文照印、不計入綠紅。
+        void('A-4a ★★必填未填 → 送審**被擋**且 HTTP 4xx（不是 200 配一句提示）',
+             '實得 HTTP %d／ok=%r／incomplete=%r;C-450 送審完全不擋 10_SPEC.md:4605-4610'
+             % (st72, w72.get('ok'), w72.get('incomplete')), why='C-450 送審完全不擋(10_SPEC.md:4605-4610;commit a81c83b)')
+        # 探針善後:C-450 下這一次送審會成功 ⇒ 表進待審;不撤回,下面「填上後送審」測到的是「已有待審」
+        call(base, '/api/model/%d/review/withdraw' % MID, ed, 'POST', {})
         named = [m for m in miss
                  if m.get('segment') == 'stitching' and m.get('zone') == '主流'
                  and m.get('seq') == 1 and m.get('field') == 'normal_time']
@@ -437,12 +488,17 @@ def main():
         st75, w75 = call(base, '/api/model/%d/review/submit' % MID, ed, 'POST', {})
         obs('A-4g/A-4h 裁斷機抽掉連刀送審 vs 填回後送審', 'bad', 'A-4g:必填不擋', st75 != 400 and w75.get('incomplete') is not True,
             (st75, w75.get('incomplete')))
-        ck('A-4g ★★PR-123 逐欄守：裁斷機抽掉**連刀** → 擋下且**指名「連刀」**'
-           '（不是統一喊「標時」）',
-           st75 == 400 and '連刀' in (w75.get('error') or '')
+        void('A-4g 子句:裁斷機抽掉連刀 → 擋下 HTTP 400',
+             '實得 HTTP %d;C-450 送審完全不擋 10_SPEC.md:4605-4610' % st75, why='C-450 送審完全不擋(10_SPEC.md:4605-4610;commit a81c83b)')
+        # 「指名連刀」那半句在 C-450 下仍然有效(10_SPEC.md:4609「不擋≠不講:缺格照算、照回給畫面」);
+        #   訊息欄由 error 改叫 notice(不擋就沒有 error),兩欄都認。
+        ck('A-4g ★★PR-123 逐欄守：裁斷機抽掉**連刀** → **指名「連刀」**'
+           '（不是統一喊「標時」;C-450 後只提示不擋,10_SPEC.md:4609）',
+           '連刀' in ((w75.get('error') or '') + (w75.get('notice') or ''))
            and any('interlock_cut' in (m.get('fields') or [])
                    for m in (w75.get('missing') or [])),
-           'HTTP %d／訊息 %r' % (st75, w75.get('error')))
+           'HTTP %d／訊息 %r' % (st75, w75.get('error') or w75.get('notice')))
+        call(base, '/api/model/%d/review/withdraw' % MID, ed, 'POST', {})   # 探針善後(同 A-4a)
         call(base, '/api/model/%d/ie_row' % MID, ed, 'PUT',
              {'eolr': EOLR, 'segment': 'cutting', 'zone': '裁斷機', 'seq': 1,
               'interlock_cut': 1})
@@ -610,7 +666,11 @@ def main():
 
         # ═══ A-3 幕五 5-5：直打 API 改鎖定版 → HTTP 4xx ═══════════════════════
         print('\n-- A-3 幕五 5-5：繞過前端直打 API 改鎖定版 --')
-        stl, wl = call(base, '/api/model/%d/lock' % MID, mgr, 'POST', {'note': '鎖定版'})
+        # ★鎖定帶 EOLR:合約是「鎖定 = 整個 Model × EOLR」(DC 1_規格/M1_IE/10_SPEC.md:4548;C-513 app.py:3312),
+        #   編輯頁那顆鈕也是帶 {eolr, stage_id} 送(ie_model_edit.html:842-843)。不帶 EOLR 時 lock_model 回 ok:true
+        #   但 model_ie_stage_approved 一列都沒寫(修正單 ⑥ 後寫入閘只看那張表)⇒ 實得 PUT 200、逐格漂 16 格。
+        #   不帶 EOLR 那條路(ie_list.html:685 右鍵鎖定也是送 '{}')另列產品問題回報,不在本檔修。
+        stl, wl = call(base, '/api/model/%d/lock' % MID, mgr, 'POST', {'note': '鎖定版', 'eolr': EOLR})
         ck('A-3a ★前提自證：manager 鎖得起來（否則下面是空測）',
            stl == 200 and wl.get('ok'), 'HTTP %d／%r' % (stl, {k: wl.get(k) for k in ('ok',)}))
         fp_lock, cells_lock = grid_fingerprint(base, MID, mgr)
@@ -641,7 +701,7 @@ def main():
            fp_l2 == fp_lock and not drift2,
            '指紋 %s → %s／漂移 %d 格' % (fp_lock[:16], fp_l2[:16], len(drift2)))
         # ★紅向自證：解鎖後同一個呼叫必須過（證明擋的是鎖不是別的東西）
-        call(base, '/api/model/%d/lock' % MID, mgr, 'DELETE', {})
+        call(base, '/api/model/%d/lock' % MID, mgr, 'DELETE', {'eolr': EOLR})
         s11, w11 = call(base, '/api/model/%d/ie_row' % MID, ed, 'PUT',
                         {'eolr': EOLR, 'segment': 'cutting', 'zone': '裁斷機', 'seq': 1,
                          'actual_operators': 6})
@@ -712,7 +772,7 @@ def main():
     g = sum(1 for _, o in R if o)
     b = len(R) - g
     print('\n' + '=' * 96)
-    print('T-1 補七條斷言： %d 綠 / %d 紅' % (g, b))
+    print('T-1 補七條斷言： %d 綠 / %d 紅 / %d 作廢(不計;C-505 生産目標 3 條 + C-450 送審不擋 2 條)' % (g, b, len(VOID)))
     for n, o in R:
         if not o:
             print('   [紅] %s' % n)
@@ -720,7 +780,7 @@ def main():
     vs = red_verdicts()
     for v in vs:
         print('  ' + v.line())
-    print('紅向框架:' + RF.summary(vs))
+    print('紅向框架:' + RF.summary(vs) + ' / 作廢待裁 %d(不計)' % len(VOID_PAIRS))
     return 0 if b == 0 else 1
 
 

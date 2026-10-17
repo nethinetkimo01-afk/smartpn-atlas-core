@@ -53,6 +53,8 @@ def near(a, b, tol=1e-6):
 
 
 def freeport():
+    if os.environ.get('ATLAS_TEST_PORT'):        # 紅向修理隊:可指定埠(隊別埠範圍)
+        return int(os.environ['ATLAS_TEST_PORT'])
     s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
 
 
@@ -243,7 +245,9 @@ def main():
         for _xn, _tg, _a, _b in (('X-1 225.6≠45.6', 'Z-1', EXP_SEC['裁斷機'], BROKEN_SEC['裁斷機']),
                                  ('X-2 56≠11', 'Z-4', EXP_SEC['YINGHUI'], BROKEN_SEC['YINGHUI'])):
             VERDICTS.append(RF.Verdict(_xn, _tg, RF.INVALID,
-                '恆等式:只比測試常數 %s 與 %s,沒有破壞產品、被測 %s 的觀測值沒有紅向那一輪' % (_a, _b, _tg)))
+                '作廢待裁(不計入):整檔已作廢(tests/VOIDED_20261010.md:8;檔頭第 2~4 行),被測 %s 在正向就紅'
+                '(P2 寫入全 403;本檔以「預設六組 post」為前提,依 BT-28~32 + C-1382 已被規格禁止);'
+                '原恆等式只比測試常數 %s 與 %s。不得把作廢檔改成通過,故不另造紅向' % (_tg, _a, _b)))
             print('  ' + VERDICTS[-1].line())
     finally:
         srv.terminate()

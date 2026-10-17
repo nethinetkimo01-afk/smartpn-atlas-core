@@ -4,7 +4,7 @@
   二 make_db.py 建出的庫:sys_users = 0、model = 0,而且不需要任何密碼環境變數
   三 install_129.py 沒有任何 admin 登入檢查 / 預設密碼常數
   四 field_report 帳號項:0 帳號(剛裝完)過、jim 帳號(搬庫後)過、只有舊 admin 的庫不過
-  五 紅向:把字面值放回任一追蹤檔的複本 → 一翻紅;make_db 建出一個 admin → 二翻紅
+  五 紅向:把字面值放回任一追蹤檔的複本 → 一翻紅;make_db 建出一個 admin(行程內換 init_db,真的跑 make_db)→ 二翻紅
   python test_no_default_password.py"""
 import os, subprocess, sys, tempfile, sqlite3
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -36,12 +36,36 @@ hit = scan(ROOT, files)
 BASE_OBS = RF.observations([('一', not hit, hit)])   # 正向基準:掃描器對真實追蹤檔的實際輸出
 ck('一 追蹤檔(%d 個)沒有舊初始密碼字面值' % len(files), not hit, hit)
 
-def run_make_db(extra_env=None):
+# 紅向 2 用的「被弄壞的 make_db」:行程內把 database.init_db 換成「原 init_db + 種一個 admin」(= 產品退回種預設帳號),
+#   再照常執行真的 flask_backend/make_db.py;沒換掉 → exit 97,紅向判無效(機制層)。產品檔不動。
+RED_RUNNER = '''import os, runpy, sys
+FB = %r
+os.chdir(FB); sys.path.insert(0, FB)
+import database as db
+_orig = db.init_db
+def _bad(*a, **k):
+    r = _orig(*a, **k)
+    c = db.get_conn()
+    c.execute("INSERT INTO sys_users (username, display_name, role, password_hash, active) VALUES ('admin', 'admin', 'admin', 'x', 1)")
+    c.commit(); c.close()
+    return r
+db.init_db = _bad
+if db.init_db is _orig:
+    sys.stderr.write('RedInvalid: init_db not replaced'); raise SystemExit(97)
+runpy.run_path(os.path.join(FB, 'make_db.py'), run_name='__main__')
+''' % os.path.join(ROOT, 'flask_backend')
+
+
+def run_make_db(extra_env=None, broken=False):
     d = tempfile.mkdtemp(prefix='nodefpw_'); P = os.path.join(d, 'x.db')
     env = dict(os.environ, ATLAS_DB=P, PYTHONIOENCODING='utf-8', SKIP_SCHEMA_GUARD='1')
     env.pop('SMARTPN_ADMIN_PW', None)
     env.update(extra_env or {})
-    r = subprocess.run([sys.executable, os.path.join(ROOT, 'flask_backend', 'make_db.py')], cwd=os.path.join(ROOT, 'flask_backend'), env=env, capture_output=True, encoding='utf-8', errors='replace')
+    script = os.path.join(ROOT, 'flask_backend', 'make_db.py')
+    if broken:
+        script = os.path.join(d, 'red_make_db.py')
+        open(script, 'w', encoding='utf-8').write(RED_RUNNER)
+    r = subprocess.run([sys.executable, script], cwd=os.path.join(ROOT, 'flask_backend'), env=env, capture_output=True, encoding='utf-8', errors='replace')
     n = None
     if os.path.exists(P):
         c = sqlite3.connect(P); n = (c.execute('select count(*) from sys_users').fetchone()[0], c.execute('select count(*) from model').fetchone()[0]); c.close()
@@ -66,13 +90,15 @@ hit_red = scan(tmp, ['x.py'])
 v = RF.judge('五 紅向 1:字面值放回檔案', '一', BASE_OBS, [('一', not hit_red, hit_red)])
 VERDICTS.append(v); print('  ' + v.line())
 ck('五 紅向:字面值放回檔案 → 掃描翻紅(偵測得到),框架判有效', hit_red == ['x.py'] and v.counted, (hit_red, v.state))
-bad = os.path.join(tmp, 'bad.db'); c = sqlite3.connect(bad); c.execute('create table sys_users(u)'); c.execute("insert into sys_users values('admin')"); c.commit(); c.close()
-c = sqlite3.connect(bad); nn = c.execute('select count(*) from sys_users').fetchone()[0]; c.close()
-# 紅向 2:測試自己手造一個有 admin 的庫、自己數 —— 被測的 make_db 沒跑 → 恆等式,照實判無效(第一輪只判不修)
-v = RF.Verdict('五 紅向 2:庫裡有 admin', '二', RF.INVALID,
-               '恆等式:庫是測試自己手造的、make_db 沒跑,只證明 count(*) 會數,不證明「二」那條判準對 make_db 的輸出有鑑別力')
+# 紅向 2(紅向框架修理 D 隊:舊版是測試自己手造庫自己數 = 恆等式):真的跑 make_db,但行程內換掉 init_db 讓它種一個 admin
+#   → 觀測值 = make_db 建出的庫的 (sys_users, model) 筆數,被測 = 二「建出的庫 sys_users = 0 且 model = 0」
+r_red, n_red = run_make_db(broken=True)
+mech = 'init_db 沒被換掉(exit 97)' if r_red.returncode == 97 else None
+print('    (紅向那一輪)make_db exit=%s、庫筆數=%s、輸出=%s' % (r_red.returncode, n_red, (r_red.stdout + r_red.stderr).strip()[-160:]))
+v = RF.judge('五 紅向 2:make_db 被換成會種 admin', '二', RF.observations([('二', n == (0, 0), n)]),
+             [('二', n_red == (0, 0), n_red)], mech)
 VERDICTS.append(v); print('  ' + v.line())
-ck('五 紅向:庫裡有 admin → 「sys_users=0」判準翻紅,框架判有效', (nn, 0) != (0, 0) and (nn,) != (0,) and v.counted, v.state)
+ck('五 紅向:make_db 種出 admin → 「sys_users=0」判準翻紅,框架判有效', v.counted, (n_red, v.state))
 bad_n = [x for x in RES if not x]
 print('\n共 %d 項,紅 %d' % (len(RES), len(bad_n)))
 print('紅向框架:' + RF.summary(VERDICTS))

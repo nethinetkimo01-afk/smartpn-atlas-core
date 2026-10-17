@@ -9,7 +9,9 @@ test_a1_oracle_reconcile.py — A1 收尾：把獨立 oracle **真的拿去對�
     且期望完成時數是 **oracle 自己用 qty÷小時排量重算的**，不是抄真檔那一欄、
     更不是拿 ds04_get_orders 回的欄位互比。**完全獨立於被測系統。**
 問二「若把功能改壞，它會不會變紅？」
-  → 紅向：把 oracle 的期望值**故意擾動 +1**，同一支對帳器必須判不符。
+  → 紅向（2026-10-17 改機制層）：①-2 把 oracle 取數碼的期望公式改壞(+1)後重跑；
+    ③-4 把產品 ds04_get_orders 的完成時數改回 RULING-0728D 之前的先取整後重跑；同一支對帳器必須判不符。
+    跑法：設 ATLAS_DB=<隔離複本> 對真形狀資料；或不設 ATLAS_DB 加 --synth 用暫存區合成夾具（產品寫入）。
     另有前提斷言：先證明「真的有對到資料」，沒對到就不准宣稱對帳通過（空集合不算綠）。
 問三「在驗規格對不對，還是系統自洽？」
   → 驗**規格**：系統算出來的完成時數，是否等於 Jim 的表所定義的 qty ÷ 小時排量。
@@ -32,8 +34,8 @@ VERDICTS = []
 
 
 def red(name, tid, base_row, red_row):
-    """紅向框架:base_row / red_row = (tid, ok, 被測值)。本檔兩個紅向都是「擾動期望值」——
-    被測值(真檔欄 / 系統完成時數)兩輪完全相同,框架照實判【無效】(恆等式:被測程式沒有因破壞而改變)。"""
+    """紅向框架:base_row / red_row = (tid, ok, 被測值)。2026-10-17 起兩個紅向都是機制層破壞
+    (RF.replace_once 改壞 oracle 取數碼 / 產品 ds04_get_orders 後真的重跑),不再只擾動測試自己的期望值。"""
     v = RF.judge(name, tid, RF.observations([base_row]), [red_row] if red_row else [])
     VERDICTS.append(v)
     print('  ' + v.line())
@@ -81,12 +83,39 @@ bad1 = [(round(o['qty']), round(o['done_hours'], 6), round(e, 6))
 ok('①-1 我重算的 qty÷小時排量 == 真檔「完成時數」欄（逐筆 %d 筆）' % len(pairs),
    len(bad1) == 0, '不符=%d %s' % (len(bad1), bad1[:2]))
 
-# ★紅向：把期望擾動 +1，同一條判準必須判不符
-bad1_probe = [1 for o, e in pairs if abs(o['done_hours'] - (e + 1.0)) > 1e-6]
-_obs1 = [round(o['done_hours'], 6) for o, e in pairs]   # 被測值 = 真檔「完成時數」欄(擾動不會改它)
-v12 = red('①-2 ★紅向：期望值擾動 +1', '①-1', ('①-1', len(bad1) == 0, _obs1),
-          ('①-1', len(bad1_probe) == 0, _obs1))
-ok('①-2 ★紅向：期望值擾動 +1 → 同一條判準判不符 %d/%d 筆（證非恆綠；框架判有效才算）'
+# ★紅向(2026-10-17 紅向修理隊 D 改寫):舊版只把「測試自己的期望值」+1,被測值兩輪相同 → 框架判無效(恆等式)。
+#   改為機制層:在 oracle_real_file 的原始碼上用 RF.replace_once 把「qty÷小時排量」改成「qty÷小時排量 + 1」,
+#   重新執行 load_schedule_oracle(真的跑被破壞的取數碼),觀測值 = 逐筆 (真檔完成時數, 期望完成時數) 配對。
+def _pairs_obs(o_):
+    pp = [(o, e) for o, e in zip(o_['orders'], o_['done_expect'])
+          if o.get('done_hours') is not None and e is not None]
+    return pp, [(round(o['done_hours'], 6), round(e, 6)) for o, e in pp]
+
+
+_ORF = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'oracle_real_file.py')
+_mech1, orc_red = None, None
+try:
+    with open(_ORF, encoding='utf-8') as _f:
+        _src1 = _f.read()
+    _src1 = RF.replace_once(_src1, "done_expect.append(o['qty'] / rate if rate else None)",
+                            "done_expect.append(o['qty'] / rate + 1.0 if rate else None)")
+    _ns1 = {'__name__': 'oracle_real_file_red', '__file__': _ORF}
+    exec(compile(_src1, _ORF, 'exec'), _ns1)
+    orc_red = _ns1['load_schedule_oracle']()
+except RF.RedInvalid as _ex:
+    _mech1 = str(_ex)
+_, _obs1 = _pairs_obs(orc)
+if orc_red is not None:
+    pairs_r, _obs1r = _pairs_obs(orc_red)
+    bad1_probe = [1 for o, e in pairs_r if abs(o['done_hours'] - e) > 1e-6]   # 同一條判準(同 ①-1)
+    red_row1 = ('①-1', len(bad1_probe) == 0, _obs1r)
+else:
+    bad1_probe, red_row1 = [], None
+v12 = RF.judge('①-2 ★紅向：期望公式被改壞(+1)', '①-1', RF.observations([('①-1', len(bad1) == 0, _obs1)]),
+               [red_row1] if red_row1 else [], _mech1)
+VERDICTS.append(v12)
+print('  ' + v12.line())
+ok('①-2 ★紅向：oracle 取數碼的期望公式被改壞(+1) → 同一條判準判不符 %d/%d 筆（證非恆綠；框架判有效才算）'
    % (len(bad1_probe), len(pairs)),
    v12.counted and len(bad1_probe) == len(pairs) and len(pairs) > 0, '框架 %s' % v12.state)
 
@@ -100,6 +129,19 @@ ok('②-1 我逐列累加的工作時數 == 真檔「排程累積工作時數」
 # ── ③ 真對帳：拿獨立期望去對**系統**算出來的完成時數 ─────────────
 print('\n── ③ 對系統：ds04_get_orders 的完成時數（這一步才是 A1 的重點）──')
 db_path = os.environ.get('ATLAS_DB')
+_SYNTH = '--synth' in sys.argv and not db_path
+if _SYNTH:
+    # 合成夾具(2026-10-17 紅向修理隊 D):明確給 --synth 且未設 ATLAS_DB 時,在暫存目錄自己造隔離庫,
+    # 用產品 init_db + ds04_add_order 寫入 120 筆有小時排量 + 5 筆沒填的合成製令(假鞋名/假單號,不含 ART 樣式)。
+    # 只驗「系統公式 == oracle 公式」與紅向;不宣稱對到真資料(真資料覆蓋率仍以 ATLAS_DB 跑為準)。
+    import tempfile
+    import atexit
+    import shutil
+    _tmpd = tempfile.mkdtemp(prefix='a1_oracle_synth_')
+    atexit.register(shutil.rmtree, _tmpd, True)
+    db_path = os.path.join(_tmpd, 'a1_oracle_synth.db')
+    os.environ['ATLAS_DB'] = db_path
+    print('[合成夾具] ATLAS_DB=%s' % db_path)
 if not db_path:
     ok('③-0 前提：需設 ATLAS_DB 指向**隔離複本**（絕不指本尊）', False,
        '未設 ATLAS_DB → 本節無法執行。**據實判紅，不跳過、不宣稱通過**')
@@ -108,6 +150,16 @@ else:
        db_path)
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flask_backend'))
     import database as db  # noqa: E402
+    if _SYNTH:
+        db.init_db()
+        _rate = orc['hourly_rate'] or 135.0
+        _addok = 0
+        for _i in range(125):
+            _r = db.ds04_add_order({'dept': '合成部', 'lean': 'L%d' % (_i % 3 + 1), 'model_name': 'ZZ假鞋型%d' % (_i % 7),
+                                    'order_no': 'FAKE-%04d' % _i, 'qty': 37 + 13 * _i,
+                                    'per_hour_output': (_rate if _i < 120 else None)})
+            _addok += 1 if _r.get('ok') else 0
+        ok('③-S 合成夾具：產品 ds04_add_order 寫入 125 筆（120 有小時排量／5 筆未填）', _addok == 125, '成功 %d' % _addok)
 
     rows = db.ds04_get_orders().get('rows', [])
     ok('③-1 前提：系統回得出製令列（%d 筆）' % len(rows), len(rows) > 0)
@@ -138,17 +190,48 @@ else:
        % len(have_rate),
        len(mismatch) == 0, '不符=%d %s' % (len(mismatch), mismatch[:2]))
 
-    # ★紅向：把期望擾動 +1 → 同一條判準必須整批判不符（證 ③-3 非恆綠）
-    probe_bad = sum(1 for r in have_rate
-                    if r.get('qty') is not None and r.get('complete_hours') is not None
-                    and abs(float(r['complete_hours'])
-                            - (r['qty'] / float(r['per_hour_output']) + 1.0)) > 1e-6)
-    _obs3 = [r.get('complete_hours') for r in have_rate]   # 被測值 = 系統完成時數(擾動期望值不會改它)
-    v34 = red('③-4 ★紅向：期望擾動 +1', '③-3', ('③-3', len(mismatch) == 0, _obs3),
-              ('③-3', probe_bad == 0, _obs3))
-    ok('③-4 ★紅向：期望擾動 +1 → 同一判準判不符 %d/%d 筆（證 ③-3 非恆綠；框架判有效才算）'
+    # ★紅向(2026-10-17 紅向修理隊 D 改寫):舊版只擾動測試自己的期望值,系統完成時數兩輪相同 → 框架判無效(恆等式)。
+    #   改為機制層打在產品碼上:取 database.ds04_get_orders 原始碼,RF.replace_once 把完整精度
+    #   「ch = qty / php」改回 RULING-0728D 之前的「先取整」寫法 round(qty / php, 2),行程內換函式後重跑
+    #   ds04_get_orders,觀測值 = 系統完成時數;跑完換回原函式。
+    import inspect
+    _mech3, rows_r = None, None
+    _orig_fn = db.ds04_get_orders
+    try:
+        _src3 = inspect.getsource(_orig_fn)
+        _src3 = RF.replace_once(_src3, 'ch = qty / php ', 'ch = round(qty / php, 2) ')
+        _ns3 = dict(db.__dict__)
+        exec(compile(_src3, db.__file__, 'exec'), _ns3)
+        rows_r = _ns3['ds04_get_orders']().get('rows', [])
+    except RF.RedInvalid as _ex:
+        _mech3 = str(_ex)
+    finally:
+        db.ds04_get_orders = _orig_fn
+
+    def _mism(rs):
+        out = []
+        for r in rs:
+            if not r.get('per_hour_output') or r.get('qty') is None:
+                continue
+            sd, ex = r.get('complete_hours'), r['qty'] / float(r['per_hour_output'])
+            if sd is None or abs(float(sd) - ex) > 1e-6:
+                out.append(r.get('id'))
+        return out
+    _obs3 = [r.get('complete_hours') for r in have_rate]   # 被測值 = 系統完成時數
+    if rows_r is not None:
+        have_rate_r = [r for r in rows_r if r.get('per_hour_output')]
+        probe_bad = len(_mism(have_rate_r))                 # 同一條判準(同 ③-3)
+        red_row3 = ('③-3', probe_bad == 0, [r.get('complete_hours') for r in have_rate_r])
+    else:
+        probe_bad, red_row3 = 0, None
+    v34 = red('③-4 ★紅向：產品完成時數改回先取整', '③-3', ('③-3', len(mismatch) == 0, _obs3), red_row3) \
+        if _mech3 is None else RF.judge('③-4 ★紅向：產品完成時數改回先取整', '③-3',
+                                        RF.observations([('③-3', len(mismatch) == 0, _obs3)]), [], _mech3)
+    if _mech3 is not None:
+        VERDICTS.append(v34); print('  ' + v34.line())
+    ok('③-4 ★紅向：產品 ds04_get_orders 完成時數改回先取整 → 同一判準判不符 %d/%d 筆（證 ③-3 非恆綠；框架判有效才算）'
        % (probe_bad, len(have_rate)),
-       v34.counted and probe_bad == len(have_rate) and len(have_rate) > 0, '框架 %s' % v34.state)
+       v34.counted and probe_bad > 0 and len(have_rate) > 0, '框架 %s' % v34.state)
 
     # ★fail-loud 對照：沒有小時排量的列，完成時數必須是 None＋指名，不可靜默填 0
     no_rate = [r for r in rows if not r.get('per_hour_output')]
