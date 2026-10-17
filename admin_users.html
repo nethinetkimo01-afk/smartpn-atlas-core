@@ -173,6 +173,7 @@ const UNIT_LABELS = {ie_edit:'IE編輯', select_parts:'勾選部件', allocate:'
 
 function permCell(u) {
   if (u.role === 'admin') return '<span style="color:#c00;font-weight:bold">全部（不受限）</span>';
+  if (u.role === 'agent') return '<span style="color:#888">固定唯讀（不設矩陣）</span>';   /* agent 修正單條 1、3:權限等同 viewer,不開寫入 */
   const units = new Set(u.units || []);
   const chips = UNIT_ORDER.filter(k=>units.has(k))
     .map(k=>`<span style="display:inline-block;background:#e8f0fe;color:#1a2744;border-radius:8px;padding:1px 7px;margin:1px;font-size:11px">${UNIT_LABELS[k]}</span>`).join('');

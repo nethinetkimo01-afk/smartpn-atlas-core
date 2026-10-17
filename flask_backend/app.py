@@ -497,6 +497,10 @@ def _unit_allowed(unit, existing_ok):
         return False
     if u.get('role') == 'admin':
         return True
+    if u.get('role') == 'agent':
+        # ★規格書修正單_20261006_agent角色 條 3「不得為 agent 開任何寫入接口」:agent 的矩陣只能收緊、不能放寬。
+        #   (B 線第一批實得:admin 替 agent 勾「基礎資料」→ agent 新增設備類型 200、真的寫進庫;勾「匯入」→ IE 匯入那一道也放行)
+        return bool(existing_ok) and (u.get('permissions') is None or unit in db.get_user_units(u))
     if u.get('permissions') is not None:          # 明確矩陣 → 權威（可放行也可收緊）
         return unit in db.get_user_units(u)
     return existing_ok                            # 舊帳號 → 既有行為不變
@@ -2633,6 +2637,12 @@ def agent_log_page():
     if err: return _deny_page()
     return send_from_directory('..', 'agent_log.html')
 
+def _agent_matrix_refusal(target):
+    """agent 不設功能矩陣(規格書修正單_20261006_agent角色 條 1、3:權限等同 viewer,不得開任何寫入接口)。"""
+    if target.get('role') == 'agent':
+        return jsonify({'ok': False, 'error': 'agent 權限固定等同唯讀,不設功能矩陣'}), 400
+    return None
+
 @app.route('/api/users/<int:uid>/permissions', methods=['PUT'])
 def api_users_permissions(uid):
     # Task T：設定帳號功能權限矩陣（只有「權責範圍內」的上層能動；admin 目標不可設）
@@ -2644,6 +2654,8 @@ def api_users_permissions(uid):
         return jsonify({'ok': False, 'error': '帳號不存在'}), 404
     if target.get('role') == 'admin':
         return jsonify({'ok': False, 'error': 'admin 帳號不受矩陣限制（永遠全部）'}), 400
+    refusal = _agent_matrix_refusal(target)
+    if refusal: return refusal
     if not db.can_manage_role(me['role'], target.get('role')):
         return jsonify({'ok': False, 'error': '你沒有權限管理這個帳號'}), 403
     d = request.get_json(force=True) or {}
