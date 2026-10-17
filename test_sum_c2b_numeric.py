@@ -23,6 +23,8 @@ FB = os.path.join(ROOT, 'flask_backend')
 SRC = os.environ.get('ATLAS_SUM_TEST_DB') or r'D:\smartpn-secrets\sandbox\me129_sandbox.db'
 WORK = os.path.join(tempfile.gettempdir(), 'sum_numeric_%d.db' % os.getpid())
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
 def rec(n, ok, d=''):
     R.append((n, bool(ok))); print(f"  {'[OK]' if ok else '[RED]'} {n}" + (f"　— {d}" if d else '')); return bool(ok)
 
@@ -68,15 +70,24 @@ def main():
         stf.get('operators') is None and stf.get('pph') is None and stf.get('frozen') is True)
 
     # ── ③ ★紅向：抽掉 _ie_num（換 identity）→ header 19 必崩潰 ──
+    _h19 = lambda d: (d.get('ok'), (d.get('stitching') or {}).get('operators'), (d.get('assembly') or {}).get('operators'))  # noqa: E731
+    base_obs = RF.observations([('h19', d19.get('ok') is True, _h19(d19))])
     orig = db._ie_num
     db._ie_num = lambda v: v   # 模擬「沒有數值強健化」＝修復前
+    mech = None if db._ie_num is not orig else '_ie_num 沒被換掉'
     crashed = False
+    red_rows = []
     try:
-        db.get_ie_sum(19, 120)
+        _r = db.get_ie_sum(19, 120)
+        red_rows = [('h19', _r.get('ok') is True, _h19(_r))]
     except TypeError:
         crashed = True
     finally:
         db._ie_num = orig
+    # 紅向框架:「崩潰也算紅」→ 中斷 = 該輪沒有觀測值 = 無效
+    v = RF.judge('③ 抽掉 _ie_num(換 identity)→ header 19', 'h19', base_obs, red_rows, mech)
+    print('  ' + v.line())
+    rec('紅向框架判有效:③ 抽掉 _ie_num', v.counted, v.why)
     rec("③ ★紅向：把 _ie_num 換成 identity（抽掉修復）→ header 19 必崩潰（證修復非恆綠）",
         crashed, "抽掉後 TypeError=%s" % crashed)
     # 還原後再確認 header 19 又好了（雙向）
@@ -151,7 +162,7 @@ def main():
     reds = [n for n, ok in R if not ok]
     print(''); print('=' * 74)
     for n in reds: print('  [RED] ' + n)
-    print(f'{len(R)-len(reds)} 綠 / {len(reds)} 紅'); print('=' * 74)
+    print(f'{len(R)-len(reds)} 綠 / {len(reds)} 紅'); print('紅向框架:' + RF.summary([v])); print('=' * 74)
     return 0 if not reds else 1
 
 if __name__ == '__main__':

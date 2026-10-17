@@ -27,6 +27,9 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
 FB = os.path.join(ROOT, 'flask_backend')
 SRC_DB = os.environ.get('ATLAS_SUM_TEST_DB') or r'D:\smartpn-secrets\sandbox\me129_sandbox.db'
 WORK = os.path.join(tempfile.gettempdir(), 'sumc2b_test_%d.db' % os.getpid())
@@ -37,6 +40,20 @@ def check(name, ok, detail=''):
     R.append((name, bool(ok)))
     print('  %s %s%s' % ('[OK]' if ok else '[RED]', name, ('　— %s' % detail) if detail else ''))
     return bool(ok)
+
+
+def red(name, tid, base_row, red_fn):
+    """紅向框架:base_row = 正向 (tid, ok, 產品實際值);red_fn() 回紅向同形狀列(None = 沒跑到)。中斷 = 無效。"""
+    mech, red_res = None, []
+    try:
+        r = red_fn()
+        red_res = [r] if r is not None else []
+    except Exception as ex:
+        mech = '中斷 %s: %s' % (ex.__class__.__name__, ex)
+    v = RF.judge(name, tid, RF.observations([base_row]), red_res, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
 
 
 def main():
@@ -116,6 +133,14 @@ def main():
     print('')
     print('── ④ ★紅向：「待定義」不是全表恆定 ' + '─' * 28)
     nums = {k: d[k]['operators'] for k in ('cutting', 'stitching', 'assembly')}
+    # 紅向框架:被測斷言「該段留白(值為 None)」;觀測值 = get_ie_sum 同一次回傳裡的實際值。
+    #   正向 = 大底課(stf.operators,裁定留白);紅向 = 切/針/成三段 operators + CSA mp/pph(不該留白)。
+    _stf = d['stf']['operators']
+    _csa = d['groups']['csa']
+    _vals4 = [nums['cutting'], nums['stitching'], nums['assembly'], _csa['mp'], _csa['pph']]
+    v4 = red('④★紅向：切/針/成 + CSA', '④留白', ('④留白', _stf is None, _stf),
+             lambda: ('④留白', all(x is None for x in _vals4), _vals4))
+    check('④紅向框架判有效（留白只在大底課，切/針/成/CSA 有數字）', v4.counted, '框架 %s' % v4.state)
     check('④cutting／stitching／assembly **都有數字**（非 None）',
           all(v is not None for v in nums.values()), str({k: round(v, 2) if v else v
                                                           for k, v in nums.items()}))
@@ -131,6 +156,17 @@ def main():
         "SELECT header_id FROM ie_process WHERE (flag IS NULL OR flag!='deleted') "
         "GROUP BY header_id HAVING SUM(CASE WHEN zone IN (%s) THEN 1 ELSE 0 END)=0 "
         "AND COUNT(*) > 20 LIMIT 1" % ','.join('?' * len(OFF)), OFF).fetchone()
+    # 紅向框架(壞輸入式):被測斷言「block3 有內容」;觀測值 = get_ie_sum 對該 header 實際回的 block3 筆數。
+    #   正向 = 樣本 header(有外移工序);紅向 = 沒有外移工序的 header(找不到 = 沒跑到 = 無效)。
+    _n3 = len(d.get('block3_offline') or [])
+
+    def _red5():
+        if not cand:
+            return None
+        _m = len(db.get_ie_sum(cand['header_id'], 120).get('block3_offline') or [])
+        return ('⑤block3有內容', _m > 0, _m)
+    v5 = red('⑤★紅向：無外移工序的 header', '⑤block3有內容', ('⑤block3有內容', _n3 > 0, _n3), _red5)
+    check('⑤紅向框架判有效（block3 照資料走，不是恆有）', v5.counted, '框架 %s' % v5.state)
     if cand:
         d2 = db.get_ie_sum(cand['header_id'], 120)
         check('⑤對一個**沒有外移工序**的 header：block3 是空的（證明它照資料走）',
@@ -170,4 +206,6 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    _rc = main()
+    print('紅向框架:' + RF.summary(VERDICTS))
+    sys.exit(_rc)

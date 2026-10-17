@@ -8,7 +8,10 @@
   G11 整支 main():未核准 → exit 10、畫面印 Jim 那句話、什麼都沒動(沒有主鏈紀錄/進場前庫備份/後續步驟)
   G12 approve_pack.py:核准後第 0 步放行、雜湊清單 approval.json 那行 == 實算;資料夾有別的檔被改 → 拒絕核准
   G13 出包(build_129_pack.write_approval)寫的記錄預設「未核准」、綁 MANIFEST sha256、gate_manifest 不把它算成多出來的檔
-紅向(--redproof):①第 0 步換成什麼都不做 ⇒ G2 / G11 必須紅;②approve_pack 不核其餘雜湊 ⇒ G12 必須紅。"""
+紅向(--redproof):①第 0 步換成什麼都不做 ⇒ G2 / G11 必須紅;②approve_pack 不核其餘雜湊 ⇒ G12 必須紅。
+紅向框架(工單 20261017 第十六項第 1 件):先跑正向取觀測值;① 換掉後斷言 step0_approval 真的不是原物件,
+② 對 approve_pack.py 的【暫存複本】走 RF.replace_once(錨點恰好一處;approve_pack.py 本身一個字不動);
+RF.judge 比對被測斷言(G2/G11、G12)的實得值(第 0 步回傳/畫面、main 退出碼、核准子行程結果)。"""
 import hashlib
 import importlib
 import io
@@ -23,12 +26,17 @@ from contextlib import redirect_stdout
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'oneclick'))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402
 RES = []
+OBS = []      # 紅向框架:(fid, ok, got);got = 被測行為實得值(各斷言的 d)
+MECH = []     # 紅向框架:破壞沒下成功的原因
 MSG = '這一版尚未經 Jim 驗收,不得裝到正式機。請先完成驗收。'
 
 
 def ck(n, ok, d=''):
     RES.append((n, bool(ok)))
+    OBS.append((n.split(' ')[0], bool(ok), d))
     print('  [%s] %s%s' % ('OK' if ok else 'NG', n, '' if ok else '   ← ' + str(d)[:400]))
 
 
@@ -58,7 +66,10 @@ def load(red=None):
         sys.modules.pop(m, None)
     oc = importlib.import_module('oneclick_install')
     if red == 1:
+        orig = oc.step0_approval
         oc.step0_approval = lambda pack: 'approved'
+        if getattr(oc, 'step0_approval') is orig:   # 紅向框架:屬性換掉式要斷言真的換掉了
+            MECH.append('破壞沒下成功:oneclick_install.step0_approval 仍是原物件')
     return oc
 
 
@@ -74,7 +85,7 @@ def gate(oc, d, pk):
 
 
 def main(red=None):
-    RES.clear()
+    RES.clear(); OBS.clear(); MECH.clear()
     base = tempfile.mkdtemp(prefix='apgate_')
     oc = load(red)
     try:
@@ -127,7 +138,10 @@ def main(red=None):
               '--scope', '演練自測', '--drill']
         if red == 2:
             src = open(os.path.join(ROOT, 'tools', 'oneclick', 'approve_pack.py'), encoding='utf-8').read()
-            src = src.replace("raise SystemExit('[X] 雜湊清單 %s 不符 → 不核准' % m.group(2))", 'pass')
+            try:   # 紅向框架機制層:只改暫存複本,錨點恰好一處、換了要變
+                src = RF.replace_once(src, "raise SystemExit('[X] 雜湊清單 %s 不符 → 不核准' % m.group(2))", 'pass')
+            except RF.RedInvalid as ex:
+                MECH.append(str(ex))
             tmpap = os.path.join(base, 'approve_pack_red.py')
             open(tmpap, 'w', encoding='utf-8').write(src)
             ap[1] = tmpap
@@ -166,14 +180,27 @@ def main(red=None):
 
 if __name__ == '__main__':
     if '--redproof' in sys.argv:
-        bad = []
-        for k, need in ((1, ('G2', 'G11')), (2, ('G12',))):
-            print('\n── 紅向 %s ──' % ('①第 0 步什麼都不做' if k == 1 else '②approve_pack 不核其餘雜湊'))
-            main(red=k)
-            for nd in need:
-                hit = [ok for n, ok in RES if n.startswith(nd + ' ')]
-                if not hit or hit[0] is not False:
-                    bad.append(nd)
-        print('\n紅向:%s' % ('全翻紅(3/3)' if not bad else '沒翻紅:%s' % bad))
-        sys.exit(0 if not bad else 1)
+        print('── 正向(沒破壞)──')
+        rc0 = main()
+        base_obs = RF.observations(list(OBS))
+        VERDICTS = []
+        for k, need, name in ((1, ['G2', 'G11'], '①第 0 步什麼都不做'), (2, ['G12'], '②approve_pack 不核其餘雜湊')):
+            print('\n── 紅向 %s ──' % name)
+            rows = []
+            try:
+                main(red=k)
+                rows = list(OBS)
+            except Exception as ex:   # noqa: BLE001  中斷 = 觀測值取不到 = 無效
+                print('  (紅向中斷:%s: %s)' % (ex.__class__.__name__, str(ex)[:200]))
+            mech = '; '.join(MECH) if MECH else None
+            if mech:
+                rows = []
+            v = RF.judge(name, need, base_obs, rows, mech)
+            VERDICTS.append(v)
+            print('  ' + v.line())
+        print('\n紅向框架:' + RF.summary(VERDICTS))
+        if os.environ.get('RF_REPORT'):
+            json.dump({'reds': [{'name': v.name, 'target': v.target, 'state': v.state, 'why': v.why} for v in VERDICTS], 'pos_rc': rc0},
+                      open(os.environ['RF_REPORT'], 'w', encoding='utf-8'), ensure_ascii=False)
+        sys.exit(0 if rc0 == 0 and all(v.counted for v in VERDICTS) else 1)
     sys.exit(main())

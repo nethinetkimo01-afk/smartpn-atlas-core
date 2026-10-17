@@ -31,6 +31,9 @@ import urllib.error
 import urllib.request
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(tempfile.gettempdir(), 'f047_%d.db' % os.getpid())
 R = []
@@ -235,6 +238,13 @@ def main():
            '差 %.1f 秒 ＝ 印线 120 ＋ 热压 60' % (EXP_SEC['裁斷機'] - BROKEN_SEC['裁斷機']))
         ck('X-2 56 ≠ 11', abs(EXP_SEC['YINGHUI'] - BROKEN_SEC['YINGHUI']) > 1e-6,
            '差 45 秒 ＝ 烘鞋垫')
+        # 紅向框架:X-1/X-2 只比測試自己寫死的兩個常數(EXP_SEC vs BROKEN_SEC),被測程式沒跑 → 恆等式,照實判無效。
+        #   docstring 說的「刪 database.py 兩行」檔內沒有實作,不自行發明。
+        for _xn, _tg, _a, _b in (('X-1 225.6≠45.6', 'Z-1', EXP_SEC['裁斷機'], BROKEN_SEC['裁斷機']),
+                                 ('X-2 56≠11', 'Z-4', EXP_SEC['YINGHUI'], BROKEN_SEC['YINGHUI'])):
+            VERDICTS.append(RF.Verdict(_xn, _tg, RF.INVALID,
+                '恆等式:只比測試常數 %s 與 %s,沒有破壞產品、被測 %s 的觀測值沒有紅向那一輪' % (_a, _b, _tg)))
+            print('  ' + VERDICTS[-1].line())
     finally:
         srv.terminate()
         try:
@@ -253,6 +263,7 @@ def main():
         if not o:
             print('  [紅] %s' % nm)
     print('=' * 92)
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if g == n else 1
 
 

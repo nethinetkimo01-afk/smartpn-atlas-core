@@ -41,6 +41,9 @@ BE = os.path.join(REPO, 'flask_backend')
 APP_PY = os.path.join(BE, 'app.py')
 GATE_FILE = os.path.join(REPO, '00_HANDOFF', 'RELEASE_GATE.json')
 sys.path.insert(0, BE)
+sys.path.insert(0, os.path.join(REPO, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+OBS = None   # 紅向框架:收集 (fid, ok, got);got = 被測產品行為的實際值
 
 SIM_PORT = 5799
 assert SIM_PORT != 5000, '鏡像驗證絕不可用 5000（那是 Jim 本機 serve.py，watchdog 護航）'
@@ -52,11 +55,13 @@ TEST_PW = 'Car1d!Mirror2026'
 results = []
 
 
-def rec(msg, ok, track=True):
+def rec(msg, ok, track=True, fid=None, got=None):
     """track=False：只印證據（例如紅向實證刻意製造的紅），不計入最終 PASS/FAIL 總表——
     否則刻意的紅會讓整支測試的 exit code 誤報失敗，反而模糊了『紅向實證本身是綠色證據』。"""
     if track:
         results.append(ok)
+    if fid is not None and OBS is not None:
+        OBS.append((fid, bool(ok), got))
     try:
         print(f"  {'PASS' if ok else 'FAIL'}{'' if track else '(證據，不計總表)'} — {msg}", flush=True)
     except UnicodeEncodeError:
@@ -171,7 +176,8 @@ def assertion_health_release(label_prefix, track=True):
     rv = d.get('release_version', None)
     match_ok = precond_ok and bool(rv) and rv == expected
     rec(f"{label_prefix} GET /api/health st={st}, keys含release_version={has_key}, "
-        f"release_version={rv!r} == approved_commit前7碼={expected!r}", st == 200 and has_key and match_ok, track=track)
+        f"release_version={rv!r} == approved_commit前7碼={expected!r}", st == 200 and has_key and match_ok, track=track,
+        fid='health_release', got=[st, has_key, rv])
     return (st == 200 and has_key and match_ok), d
 
 
@@ -194,48 +200,56 @@ def login(opener):
     return st == 200 and ok
 
 
-def red_demo():
-    """紅向實證：暫時把 health() 改寫死版本號，證明斷言 1 會紅；復原後再證明轉綠。"""
+def red_demo(base_obs):
+    """紅向實證(紅向框架):暫時把 health() 改寫死版本號,RF.judge 比對 /api/health 的 release_version
+    觀測值與正向不同、且斷言 1 翻紅;復原後再證明轉綠。破壞走 RF.replace_once(原本 `assert … in` 是恆等式)。"""
+    global OBS
     with open(APP_PY, 'r', encoding='utf-8') as f:
         original = f.read()
 
     START = "@app.route('/api/health', methods=['GET'])\ndef health():"
     END = "\n\n# ── System update"
-    si = original.index(START)
-    ei = original.index(END, si)
-    original_block = original[si:ei]
+    mech, broken_content = None, None
+    try:
+        if original.count(START) != 1:
+            raise RF.RedInvalid('破壞沒下成功:START 錨點出現 %d 次' % original.count(START))
+        si = original.index(START)
+        ei = original.index(END, si)
+        original_block = original[si:ei]
+        broken_block = (
+            "@app.route('/api/health', methods=['GET'])\n"
+            "def health():\n"
+            "    # ★紅向實證用：暫時寫死版本號，模擬「沒讀 release」（測試腳本會自動復原）\n"
+            "    return jsonify({'ok': True, 'version': '1.6', "
+            "'release_version': 'DEADC0DE', 'approved_branch': ''})"
+        )
+        broken_content = RF.replace_once(original, original_block, broken_block)
+    except (RF.RedInvalid, ValueError) as ex:
+        mech = str(ex)
 
-    broken_block = (
-        "@app.route('/api/health', methods=['GET'])\n"
-        "def health():\n"
-        "    # ★紅向實證用：暫時寫死版本號，模擬「沒讀 release」（測試腳本會自動復原）\n"
-        "    return jsonify({'ok': True, 'version': '1.6', "
-        "'release_version': 'DEADC0DE', 'approved_branch': ''})"
-    )
-
-    assert original_block in original, 'health() 區塊定位失敗，無法做紅向實證（原始檔可能已變動）'
-
-    red_ok = None
+    red_rows = []
     green_ok = None
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         db_path = os.path.join(tmp, 'red.db')
         build_db_with_user(db_path)
 
-        # ── 紅：把 health() 換成寫死版本 ──
-        broken_content = original.replace(original_block, broken_block)
-        with open(APP_PY, 'w', encoding='utf-8') as f:
-            f.write(broken_content)
-        try:
-            p, logf, up = start_server(db_path, tmp)
-            assert up, '紅向實證：服務起不來（改壞後）'
-            try:
-                red_ok, _ = assertion_health_release('[紅向-改壞後]', track=False)
-            finally:
-                stop_server(p, logf)
-        finally:
-            # ── 復原：無論如何都要把 app.py 寫回原始內容 ──
+        if broken_content is not None:
+            # ── 紅：把 health() 換成寫死版本 ──
             with open(APP_PY, 'w', encoding='utf-8') as f:
-                f.write(original)
+                f.write(broken_content)
+            try:
+                p, logf, up = start_server(db_path, tmp)
+                try:
+                    if up:
+                        OBS = red_rows
+                        assertion_health_release('[紅向-改壞後]', track=False)
+                finally:
+                    OBS = None
+                    stop_server(p, logf)
+            finally:
+                # ── 復原：無論如何都要把 app.py 寫回原始內容 ──
+                with open(APP_PY, 'w', encoding='utf-8') as f:
+                    f.write(original)
 
         # 確認復原內容與原始完全一致
         with open(APP_PY, 'r', encoding='utf-8') as f:
@@ -250,13 +264,17 @@ def red_demo():
         finally:
             stop_server(p, logf)
 
-    rec("紅向實證：改壞後斷言 1 為紅（red_ok 應為 False）", red_ok is False)
+    v = RF.judge('health() 改寫死版本號', 'health_release', base_obs, red_rows, mech)
+    _emit('  ' + v.line())
+    rec("紅向框架判定:%s" % v.state, v.counted)
     rec("紅向實證：復原後斷言 1 轉綠（green_ok 應為 True）", green_ok is True)
-    _emit(f"  >>> 紅向實證數字：改壞後 health_release_ok={red_ok} ／ 復原後 health_release_ok={green_ok}")
-    return (red_ok is False) and (green_ok is True)
+    _emit('紅向框架:' + RF.summary([v]))
+    return v
 
 
 def main():
+    global OBS
+    base_obs = {}
     _emit('=' * 78)
     _emit('車 1d 版本橫幅 —— 鏡像驗證（port %d，非 5000）' % SIM_PORT)
     _emit('=' * 78)
@@ -270,7 +288,10 @@ def main():
         try:
             if up:
                 # 斷言 1：/api/health 含 release_version，且與 RELEASE_GATE.json 相符
+                OBS = []
                 assertion_health_release('斷言1')
+                base_obs = RF.observations(OBS)   # 紅向框架:正向觀測值
+                OBS = None
 
                 # 斷言 2：/（已登入）含橫幅 script + cache-bust query
                 cj = http.cookiejar.CookieJar()
@@ -286,7 +307,7 @@ def main():
     _emit('-' * 78)
     _emit('紅向實證（改壞 health() → 應紅 → 復原 → 應綠）')
     _emit('-' * 78)
-    red_demo()
+    red_demo(base_obs)
 
     npass = sum(results)
     nfail = len(results) - npass

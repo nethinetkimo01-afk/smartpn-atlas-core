@@ -23,6 +23,9 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
 FB = os.path.join(ROOT, 'flask_backend')
 SRC = os.environ.get('ATLAS_MP_TEST_DB') or r'D:\smartpn-secrets\sandbox\me129_sandbox.db'
 WORK = os.path.join(tempfile.gettempdir(), 'mp_test_%d.db' % os.getpid())
@@ -105,12 +108,26 @@ def main():
     # ③ ★紅向：清空 → 又回 None + 指名
     print('')
     print('── ③ ★紅向：清空參數 → 又 fail-loud（證 None 非恆值）' + '─' * 12)
-    db.set_month_params(month, working_days='', updated_by='t')
-    mp3 = db.get_month_params(month)
-    dem3 = db.get_allocation_demand(month)
-    check('③清空工作天 → 又回缺項 + 需求人數 None',
-          mp3['working_days'] is None and any('工作天' in x for x in mp3['missing'])
-          and all(l['demand'] is None for l in dem3['leans']))
+    # 紅向框架(壞輸入式):被測斷言「工作天有值、不缺工作天、至少一 LEAN 需求算得出」;
+    #   觀測值 = 產品實際 (working_days, 缺項清單, 有需求人數的 LEAN 數)。正向 = ② 填入後;紅向 = 清空工作天後。
+    def _row3(m, d):
+        g = (m['working_days'], list(m['missing']), sum(1 for l in d['leans'] if l['demand'] is not None))
+        return ('③參數齊且需求算得出', g[0] is not None and not any('工作天' in x for x in g[1]) and g[2] > 0, g)
+    base3 = RF.observations([_row3(mp2, dem2)])
+    mech3, red3, mp3, dem3 = None, [], None, None
+    try:
+        db.set_month_params(month, working_days='', updated_by='t')
+        mp3 = db.get_month_params(month)
+        dem3 = db.get_allocation_demand(month)
+        red3 = [_row3(mp3, dem3)]
+    except Exception as ex:   # 中斷 = 無效
+        mech3 = '中斷 %s: %s' % (ex.__class__.__name__, ex)
+    v3 = RF.judge('③★紅向：清空工作天', '③參數齊且需求算得出', base3, red3, mech3)
+    VERDICTS.append(v3)
+    print('  ' + v3.line())
+    check('③清空工作天 → 又回缺項 + 需求人數 None（框架判有效）',
+          v3.counted and mp3 is not None and mp3['working_days'] is None and any('工作天' in x for x in mp3['missing'])
+          and all(l['demand'] is None for l in dem3['leans']), '框架 %s' % v3.state)
     # 復原
     db.set_month_params(month, working_days=26, daily_hours=9.5, updated_by='t')
 
@@ -150,4 +167,6 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    _rc = main()
+    print('紅向框架:' + RF.summary(VERDICTS))
+    sys.exit(_rc)

@@ -26,6 +26,18 @@ import sys
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
 PASS = FAIL = 0
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+
+
+def red(name, tid, base_row, red_row):
+    """紅向框架:base_row / red_row = (tid, ok, 被測值)。本檔兩個紅向都是「擾動期望值」——
+    被測值(真檔欄 / 系統完成時數)兩輪完全相同,框架照實判【無效】(恆等式:被測程式沒有因破壞而改變)。"""
+    v = RF.judge(name, tid, RF.observations([base_row]), [red_row] if red_row else [])
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
 
 
 def ok(name, cond, detail=''):
@@ -71,9 +83,12 @@ ok('①-1 我重算的 qty÷小時排量 == 真檔「完成時數」欄（逐筆
 
 # ★紅向：把期望擾動 +1，同一條判準必須判不符
 bad1_probe = [1 for o, e in pairs if abs(o['done_hours'] - (e + 1.0)) > 1e-6]
-ok('①-2 ★紅向：期望值擾動 +1 → 同一條判準判不符 %d/%d 筆（證非恆綠）'
+_obs1 = [round(o['done_hours'], 6) for o, e in pairs]   # 被測值 = 真檔「完成時數」欄(擾動不會改它)
+v12 = red('①-2 ★紅向：期望值擾動 +1', '①-1', ('①-1', len(bad1) == 0, _obs1),
+          ('①-1', len(bad1_probe) == 0, _obs1))
+ok('①-2 ★紅向：期望值擾動 +1 → 同一條判準判不符 %d/%d 筆（證非恆綠；框架判有效才算）'
    % (len(bad1_probe), len(pairs)),
-   len(bad1_probe) == len(pairs) and len(pairs) > 0)
+   v12.counted and len(bad1_probe) == len(pairs) and len(pairs) > 0, '框架 %s' % v12.state)
 
 # ── ② 累積：我逐列累加 vs 真檔「排程累積工作時數」欄 ────────────
 cum_pairs = list(zip(orc['sched_cum'], orc['sched_cum_calc']))
@@ -128,9 +143,12 @@ else:
                     if r.get('qty') is not None and r.get('complete_hours') is not None
                     and abs(float(r['complete_hours'])
                             - (r['qty'] / float(r['per_hour_output']) + 1.0)) > 1e-6)
-    ok('③-4 ★紅向：期望擾動 +1 → 同一判準判不符 %d/%d 筆（證 ③-3 非恆綠）'
+    _obs3 = [r.get('complete_hours') for r in have_rate]   # 被測值 = 系統完成時數(擾動期望值不會改它)
+    v34 = red('③-4 ★紅向：期望擾動 +1', '③-3', ('③-3', len(mismatch) == 0, _obs3),
+              ('③-3', probe_bad == 0, _obs3))
+    ok('③-4 ★紅向：期望擾動 +1 → 同一判準判不符 %d/%d 筆（證 ③-3 非恆綠；框架判有效才算）'
        % (probe_bad, len(have_rate)),
-       probe_bad == len(have_rate) and len(have_rate) > 0)
+       v34.counted and probe_bad == len(have_rate) and len(have_rate) > 0, '框架 %s' % v34.state)
 
     # ★fail-loud 對照：沒有小時排量的列，完成時數必須是 None＋指名，不可靜默填 0
     no_rate = [r for r in rows if not r.get('per_hour_output')]
@@ -142,4 +160,5 @@ else:
 print('\n' + '=' * 74)
 print('結果：%d 綠 / %d 紅' % (PASS, FAIL))
 print('=' * 74)
+print('紅向框架:' + RF.summary(VERDICTS))
 sys.exit(FAIL)

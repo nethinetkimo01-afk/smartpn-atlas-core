@@ -25,6 +25,9 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
 FB = os.path.join(ROOT, 'flask_backend')
 SRC = os.environ.get('ATLAS_VER_TEST_DB') or r'D:\smartpn-secrets\sandbox\me129_sandbox.db'
 WORK = os.path.join(tempfile.gettempdir(), 'ver_test_%d.db' % os.getpid())
@@ -35,6 +38,22 @@ def check(n, ok, d=''):
     R.append((n, bool(ok)))
     print('  %s %s%s' % ('[OK]' if ok else '[RED]', n, ('　— %s' % d) if d else ''))
     return bool(ok)
+
+
+def red(name, tid, base_res, red_call, extra_ok=lambda r: True):
+    """紅向框架(壞輸入式):被測斷言 tid =「產品函式放行」;觀測值 = 產品函式回傳的 ok。
+    base_res = 好輸入那一次的實際回傳(正向);red_call() = 餵壞輸入,回傳實際回傳。中斷 = 無效。"""
+    base = RF.observations([(tid, bool(base_res.get('ok')), bool(base_res.get('ok')))])
+    mech, red_res, rr = None, [], {}
+    try:
+        rr = red_call() or {}
+        red_res = [(tid, bool(rr.get('ok')), bool(rr.get('ok')))]
+    except Exception as ex:
+        mech = '中斷 %s: %s' % (ex.__class__.__name__, ex)
+    v = RF.judge(name, tid, base, red_res, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return check(name + '（框架判有效）', v.counted and extra_ok(rr), '框架 %s／產品回 %s' % (v.state, str(rr)[:120]))
 
 
 def main():
@@ -83,11 +102,14 @@ def main():
     print('── ② rename：成功＋留痕；★撞名/空名拒收 ' + '─' * 20)
     b = log_count('ds04_version_rename')
     r = db.rename_ds04_version(vidA, 'VW-A2', user='t')
+    r_rename_ok = dict(r)
     check('②改名成功', r.get('ok') and r.get('name') == 'VW-A2', str(r))
     check('②改名留痕 +1', log_count('ds04_version_rename') == b + 1)
     db.create_ds04_version('VW-B', user='t', make_current=False)
-    check('②★紅向：改成已存在名「VW-B」→ 拒收', not db.rename_ds04_version(vidA, 'VW-B').get('ok'))
-    check('②★紅向：改成空名 → 拒收', not db.rename_ds04_version(vidA, '   ').get('ok'))
+    red('②★紅向：改成已存在名「VW-B」→ 拒收', '②rename放行', r_rename_ok,
+        lambda: db.rename_ds04_version(vidA, 'VW-B'))
+    red('②★紅向：改成空名 → 拒收', '②rename放行', r_rename_ok,
+        lambda: db.rename_ds04_version(vidA, '   '))
     check('②撞名/空名拒收後名稱仍是 VW-A2（沒被改壞）',
           conn.execute('SELECT name FROM ds04_version WHERE id=?', (vidA,)).fetchone()['name'] == 'VW-A2')
 
@@ -95,8 +117,10 @@ def main():
     print('')
     print('── ③ delete：★現用版/唯一版/非空版不得刪；空非現用版可刪 ' + '─' * 4)
     # VW-A2 目前是現用版
-    check('③★紅向：現用版不得直刪', not db.delete_ds04_version(vidA).get('ok'),
-          db.delete_ds04_version(vidA).get('error'))
+    # 正向基準(空的非現用版刪得掉)要等下面 VW-B 那一刪才有;紅向先跑、存起來,最後一起判。
+    pending_reds = []
+    rr_cur = db.delete_ds04_version(vidA)
+    pending_reds.append(('③★紅向：現用版不得直刪', rr_cur, lambda r: True))
     # 找一個真實有製令的既有版當「非空版」樣本
     nonempty = conn.execute(
         'SELECT version_id, COUNT(*) c FROM ds04_orders WHERE version_id IS NOT NULL '
@@ -104,9 +128,9 @@ def main():
         'AND version_id NOT IN (SELECT id FROM ds04_version WHERE is_current=1) LIMIT 1').fetchone()
     if nonempty:
         rr = db.delete_ds04_version(nonempty['version_id'])
-        check('③★紅向：非空版不得刪（指名筆數）',
-              (not rr.get('ok')) and str(nonempty['c']) in str(rr.get('error', '')),
-              rr.get('error'))
+        _c = str(nonempty['c'])
+        pending_reds.append(('③★紅向：非空版不得刪（指名筆數）', rr,
+                             lambda r, _c=_c: _c in str(r.get('error', ''))))
     else:
         check('③★紅向：非空版不得刪 —— 找不到非現用非空版可測，據實記無法對照', False,
               '真形狀庫無非現用非空版')
@@ -115,6 +139,8 @@ def main():
     vidB = conn.execute("SELECT id FROM ds04_version WHERE name='VW-B'").fetchone()['id']
     rr = db.delete_ds04_version(vidB, user='t')
     check('③空的非現用版 VW-B → 刪得掉', rr.get('ok'), str(rr))
+    for _n, _rr, _x in pending_reds:
+        red(_n, '③delete放行', rr, lambda _rr=_rr: _rr, _x)
     check('③delete 留痕 +1', log_count('ds04_version_delete') == b + 1)
     check('③刪後 VW-B 真的不在了', conn.execute("SELECT 1 FROM ds04_version WHERE name='VW-B'").fetchone() is None)
 
@@ -125,10 +151,11 @@ def main():
     # 建 VW-C 供切換
     rC = db.create_ds04_version('VW-C', user='t', make_current=False)
     vidC = rC.get('version_id')
-    db.set_current_ds04_version(vidC, user='t')
+    r_set_ok = dict(db.set_current_ds04_version(vidC, user='t') or {})
     check('④切到 VW-C → 現用版==VW-C', db.current_version_id(conn) == vidC)
     check('④set_current 留痕 +1', log_count('ds04_current_version') == b + 1)
-    check('④★紅向：切到不存在版 999999 → 拒收', not db.set_current_ds04_version(999999).get('ok'))
+    red('④★紅向：切到不存在版 999999 → 拒收', '④set_current放行', r_set_ok,
+        lambda: db.set_current_ds04_version(999999))
 
     # ── ⑤ 現用版驅動：切版換掉可見集合 ────────────────────────────────
     print('')
@@ -183,4 +210,6 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    _rc = main()
+    print('紅向框架:' + RF.summary(VERDICTS))
+    sys.exit(_rc)

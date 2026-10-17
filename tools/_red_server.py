@@ -15,6 +15,9 @@ sys.path.insert(0, FB)
 import database as db  # noqa: E402
 
 mode = sys.argv[1] if len(sys.argv) > 1 else ''
+# 紅向框架(第十六項第 1 件)機制層:先記下原物件,換完逐一斷言真的換掉了;沒換掉 → 不起服務(exit 97),呼叫端紅向判無效
+_ORIG = {n: getattr(db, n, None) for n in ('update_model', 'assign_block_for_header', 'assign_block_for_model', 'list_ie_models',
+                                            '_assignees_of_header', '_dissolve_group')}
 if mode == 'nosave':
     db.update_model = lambda model_id, model_key=None, display_name=None, user='': {'ok': True, 'model_id': model_id, 'model_key': model_key}
 elif mode == 'noguard':
@@ -57,4 +60,12 @@ elif mode == 'nosubmitguard':        # A-1 紅向:拿掉『已指派』檢查(mo
     _app._require_header_assigned = lambda *a, **k: None
 else:
     raise SystemExit('mode 必須是 nosave、noguard、noassignedguard、nosubmitguard 或 baddissolve')
+_NEED = {'nosave': ['update_model'], 'noguard': ['assign_block_for_header', 'assign_block_for_model', 'update_model', 'list_ie_models'],
+         'noassignedguard': ['_assignees_of_header'], 'baddissolve': ['_dissolve_group']}.get(mode, [])
+_bad = [n for n in _NEED if getattr(db, n, None) is _ORIG[n]]
+if mode == 'nosubmitguard':
+    _bad += [n for n in ('_require_model_assigned', '_require_header_assigned') if getattr(_app, n).__name__ != '<lambda>']
+if _bad:
+    sys.stderr.write('RedInvalid:破壞沒下成功,沒被換掉:%s\n' % _bad)
+    raise SystemExit(97)
 runpy.run_path(os.path.join(FB, 'serve.py'), run_name='__main__')

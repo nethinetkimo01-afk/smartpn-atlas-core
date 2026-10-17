@@ -32,6 +32,9 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
 SUBPROCESS_FUNCS = {'run', 'Popen', 'call', 'check_call', 'check_output'}
 # 掃描範圍外的目錄：.git（非源碼）、.claude（其他 agent 的拋棄式 worktree）、快取、離線 wheel、venv。
 SKIP_DIRS = {'.git', '.claude', '__pycache__', 'wheels', 'node_modules', '.venv', 'venv', 'cleanpy'}
@@ -111,14 +114,26 @@ def main():
                     "               encoding='utf-8', errors='replace')\n")
     cp950_snippet = ("import subprocess\n"
                      "subprocess.run(['x'], capture_output=True, encoding='cp950')\n")
-    check('紅向-1 偵測器對「裸 text=True」回報違規（證明非永遠綠）',
-          any(k == 'bare_text' for _, k, _ in scan_source(bad_snippet)),
-          '合成壞例被抓到')
-    check('紅向-2 偵測器對「text=True + encoding=utf-8」放行（證明非永遠紅）',
-          scan_source(good_snippet) == [], '合成好例零違規')
-    check('紅向-3 偵測器對「encoding=cp950」回報違規（B 條：只允許 utf-8）',
-          any(k == 'bad_encoding' for _, k, _ in scan_source(cp950_snippet)),
-          'cp950 顯式編碼被抓到')
+    # 紅向框架(壞輸入式):被測斷言 'scan:clean' = 「偵測器判這段原始碼零違規」;
+    #   觀測值 = 偵測器對該段原始碼實際回的違規種類(排序)。正向 = good_snippet;紅向 = 壞片段。
+    def kinds(src):
+        return sorted(k for _, k, _ in scan_source(src))
+    g_kinds = kinds(good_snippet)
+    base = RF.observations([('scan:clean', g_kinds == [], g_kinds)])
+    check('紅向-2 偵測器對「text=True + encoding=utf-8」放行（證明非永遠紅；本條是紅向框架的正向基準）',
+          g_kinds == [], '合成好例違規=%s' % g_kinds)
+    for tag, src, want in (('紅向-1 偵測器對「裸 text=True」回報違規（證明非永遠綠）', bad_snippet, 'bare_text'),
+                           ('紅向-3 偵測器對「encoding=cp950」回報違規（B 條：只允許 utf-8）', cp950_snippet, 'bad_encoding')):
+        mech, red_res, r_kinds = None, [], []
+        try:
+            r_kinds = kinds(src)
+            red_res = [('scan:clean', r_kinds == [], r_kinds)]
+        except Exception as ex:   # 中斷 = 無效
+            mech = '中斷 %s: %s' % (ex.__class__.__name__, ex)
+        v = RF.judge(tag.split(' ')[0], 'scan:clean', base, red_res, mech)
+        VERDICTS.append(v)
+        print('  ' + v.line())
+        check(tag, v.counted and want in r_kinds, '框架 %s／偵測器回 %s' % (v.state, r_kinds))
 
     # ── 全庫掃 ──
     total_files = 0
@@ -150,4 +165,6 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    _rc = main()
+    print('紅向框架:' + RF.summary(VERDICTS))
+    sys.exit(_rc)

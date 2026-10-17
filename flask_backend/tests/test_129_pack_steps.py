@@ -31,6 +31,9 @@ except Exception:
 
 import _deploy_129 as dep          # noqa: E402
 import _pack_main as pm            # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF              # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 
 OK = [0]
 NG = [0]
@@ -89,9 +92,14 @@ def main():
     ck('A-3 ★core_sequence 的內容與順序 == 八步規格', got == WANT_CORE, '實得：%s' % got)
 
     print('\n══ B. ★★現場雙擊那條路（Pack.run_all）真的走過八步 ' + '═' * 14)
-    called, r = build(pm.Pack, tmp)
-    ck('B-1 全綠時 Pack.run_all 回 ok=True', r['ok'], 'stage=%s' % r['stage'])
+    try:
+        called, r = build(pm.Pack, tmp)
+    except Exception as ex:          # 紅向框架:中斷 = 沒有基準(記紅,不讓整支崩掉)
+        ck('B-0 Pack.run_all 跑完沒中斷', False, repr(ex)[:200])
+        called, r = [], {'ok': None, 'stage': '中斷', '_int': True}
+    ck('B-1 全綠時 Pack.run_all 回 ok=True', r['ok'] is True, 'stage=%s' % r['stage'])
     seq = [c for c in called if c in WANT_PACK]
+    base_obs = RF.observations([] if r.get('_int') else [('B-5', seq == WANT_PACK, (seq, r['ok']))])
     ck('B-2 ★★②多地備份**真的被叫到**（原事故：它在這條路上是死碼）',
        'multisite_backup' in called, '呼叫序列：%s' % called)
     for nm, label in (('stop_before_swap', '③停服務'), ('bridge', '④換碼'),
@@ -122,8 +130,20 @@ def main():
         return self.r
 
     pm.Pack.run_all = legacy_run_all
+    mech = None if pm.Pack.run_all is not orig else 'Pack.run_all 沒被換掉'
     try:
-        called_bad, r_bad = build(pm.Pack, tmp)
+        try:
+            called_bad, r_bad = build(pm.Pack, tmp)
+        except Exception as ex:      # 紅向框架:中斷 = 該輪沒有觀測值(記紅,不讓整支崩掉)
+            ck('C-0 紅向那一輪跑完沒中斷', False, repr(ex)[:200])
+            called_bad, r_bad = [], {'ok': 'INTERRUPTED', 'stage': '中斷'}
+        # 紅向框架:被測程式 = Pack.run_all。紅向把它整個換成測試自寫的「事故當天寫法」並直接呼叫,
+        # 原 run_all 一行都沒跑 → 該輪沒有被測程式的觀測值(在測試裡重寫舊演算法 = 恆等式)
+        print('  (紅向那一輪被測程式 Pack.run_all 被呼叫 0 次 —— 整個換成測試自寫的 legacy_run_all)')
+        v = RF.judge('C 把 Pack 改回自己抄一份舊步驟表(測試自寫 legacy_run_all)', 'B-5', base_obs, [], mech)
+        VERDICTS.append(v)
+        print('  ' + v.line())
+        ck('紅向框架判有效:C 把 Pack 改回自己抄一份舊步驟表', v.counted, v.why)
         ck('C-1 ★退回舊寫法後：②多地備份**真的不見了**（前提自證：紅得有原因）',
            'multisite_backup' not in called_bad, '呼叫序列：%s' % called_bad)
         seq_bad = [c for c in called_bad if c in WANT_PACK]
@@ -158,4 +178,8 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        rc = main()
+    finally:
+        print('紅向框架:' + RF.summary(VERDICTS))   # 中途崩掉也印(紅向判定已在崩之前做完)
+    sys.exit(rc)

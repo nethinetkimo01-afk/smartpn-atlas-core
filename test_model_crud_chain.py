@@ -17,7 +17,17 @@ try: sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='
 except Exception: pass
 
 BASE = os.environ.get('LAYOUT_BASE', 'http://127.0.0.1:5401')
-DB = os.path.join(tempfile.gettempdir(), 'layout_sandbox_5401.db')
+# 2026-10-17 紅向框架改造:複本檔名跟著埠走(serve_sandbox_layout 的複本就是 layout_sandbox_<port>.db),
+#   原本寫死 5401,換埠隔離跑時會讀錯庫;可用 LAYOUT_DB 覆寫。
+DB = os.environ.get('LAYOUT_DB') or os.path.join(tempfile.gettempdir(), 'layout_sandbox_%s.db' % BASE.rstrip('/').rsplit(':', 1)[-1])
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+def red(nm, tgt, base_rows, red_rows, mech=None):
+    """base_rows / red_rows:[(fid, ok, got)],got = 產品行為的實際值(API 回應 / 庫裡的值 / 畫面 DOM)。"""
+    v = RF.judge(nm, tgt, RF.observations(base_rows), red_rows, mech)
+    VERDICTS.append(v); print('  ' + v.line())
+    return v
 R = []
 def rec(n, ok, d=''):
     R.append((n, bool(ok))); print(f"  {'[OK]' if ok else '[RED]'} {n}" + (f"　— {d}" if d else '')); return bool(ok)
@@ -77,11 +87,15 @@ def api_part():
     mid = r.get('model_id')
     rec('【新增】create → ok 且回 model_id', r.get('ok') and mid, f'model_id={mid}')
     after_create = bool(dbq('SELECT 1 FROM model WHERE id=?', (mid,)))
-    rec('★紅向【新增】前後轉換：建立前庫查無此 key、建立後在庫（create 是翻轉本體，非恆有）',
-        (not before_create) and after_create, f'前={before_create} 後={after_create}')
+    # 紅向框架(壞輸入式):檢查器「key 在庫」對建立後(正向)vs 建立前(= create 沒做事的狀態)的實際查詢結果
+    v = red('紅向【新增】前後轉換', 'in_db', [('in_db', after_create, after_create)], [('in_db', before_create, before_create)])
+    rec('★紅向【新增】前後轉換：建立前庫查無此 key、建立後在庫（create 是翻轉本體，非恆有），框架判有效',
+        (not before_create) and after_create and v.counted, f'前={before_create} 後={after_create} {v.state}')
     # 紅向：重複 key 被拒
     st, rd = call('/api/model/create', {'model_key': K1})
-    rec('★紅向【新增】重複 key 被拒（非靜默成功）', not rd.get('ok') and '存在' in str(rd.get('error', '')), f'{rd.get("error")}')
+    v = red('紅向【新增】重複 key', 'create_ok', [('create_ok', bool(r.get('ok')), (r.get('ok'), r.get('error')))],
+            [('create_ok', bool(rd.get('ok')), (rd.get('ok'), rd.get('error')))])
+    rec('★紅向【新增】重複 key 被拒（非靜默成功），框架判有效', not rd.get('ok') and '存在' in str(rd.get('error', '')) and v.counted, f'{rd.get("error")} {v.state}')
 
     # 2) READ / 新增即現
     has, models = models_has(K1)
@@ -97,7 +111,11 @@ def api_part():
     rec('【被使用-DB】ob_articles.model_id 已指向新 Model', after == mid, f'{after} vs {mid}')
     # ★紅向（差分）：只有被搬的那顆變了，控制組 ART 的歸屬**未被波及**（證搬運是針對性的、非全表亂改）
     ctrl_after = dbq('SELECT model_id FROM ob_articles WHERE art=? AND header_id=?', (ctrl['art'], ctrl['header_id']))[0]['model_id']
-    rec('★紅向【被使用】控制組 ART 歸屬未受影響（搬運針對性，非全表改）', ctrl_after == ctrl_before, f'control {ctrl_before}→{ctrl_after}')
+    # 只有正向一輪:沒有任何破壞 / 壞輸入讓這條有機會翻紅 → 照實判無效(第一輪只判不修)
+    v = RF.Verdict('紅向【被使用】控制組 ART 未受影響', 'ctrl', RF.INVALID,
+                   '只有正向一輪(搬運後控制組不變),沒有任何破壞或壞輸入讓這條斷言翻紅過;觀測值本來就與基準相同')
+    VERDICTS.append(v); print('  ' + v.line())
+    rec('★紅向【被使用】控制組 ART 歸屬未受影響（搬運針對性，非全表改），框架判有效', ctrl_after == ctrl_before and v.counted, f'control {ctrl_before}→{ctrl_after} {v.state}')
 
     # 4) EDIT（改名）
     # 前態（改名前）：列表有舊 key K1、無新 key K1b
@@ -108,9 +126,11 @@ def api_part():
     has_old, _ = models_has(K1)
     rec('【編輯-列表】列表反映改名後的 key', has_b, f'K1b={K1b}')
     # ★紅向【編輯】實跑前後轉換：改名前(舊在/新無)→改名後(舊消失/新出現)。若 rename 是 no-op，舊 key 會殘留、新 key 不出現 → 紅。
-    rec('★紅向【編輯】前後轉換：改名前舊key在·新key無 → 改名後舊key消失·新key出現',
-        pre_old and (not pre_new) and has_b and (not has_old),
-        f'前(舊={pre_old},新={pre_new}) 後(舊={has_old},新={has_b})')
+    v = red('紅向【編輯】前後轉換', 'renamed', [('renamed', has_b and not has_old, (has_old, has_b))],
+            [('renamed', pre_new and not pre_old, (pre_old, pre_new))])
+    rec('★紅向【編輯】前後轉換：改名前舊key在·新key無 → 改名後舊key消失·新key出現，框架判有效',
+        pre_old and (not pre_new) and has_b and (not has_old) and v.counted,
+        f'前(舊={pre_old},新={pre_new}) 後(舊={has_old},新={has_b}) {v.state}')
     # 紅向：改成別的已存在 key → 撞名拒收
     _o = dbq("SELECT model_key FROM model WHERE id!=? AND model_key!='' LIMIT 1", (mid,))
     if not _o:   # 2026-10-14:沙盒複本裡沒有第二個有 key 的 Model(M061 後 key 多為空)⇒ 夾具自己建一個
@@ -118,12 +138,14 @@ def api_part():
         _o = dbq("SELECT model_key FROM model WHERE id!=? AND model_key!='' LIMIT 1", (mid,))
     other = _o[0]['model_key']
     st, rc = call(f'/api/model/{mid}', {'model_key': other}, method='PUT')
-    rec('★紅向【編輯】撞名（改成已存在 key）被拒', not rc.get('ok') and '存在' in str(rc.get('error', '')), f'{rc.get("error")}')
+    v = red('紅向【編輯】撞名', 'rename_ok', [('rename_ok', bool(re_.get('ok')), (re_.get('ok'), re_.get('error')))],
+            [('rename_ok', bool(rc.get('ok')), (rc.get('ok'), rc.get('error')))])
+    rec('★紅向【編輯】撞名（改成已存在 key）被拒，框架判有效', not rc.get('ok') and '存在' in str(rc.get('error', '')) and v.counted, f'{rc.get("error")} {v.state}')
 
     # 5) DELETE — 紅向：有 ART 歸屬時不可刪
     st, rdel1 = call(f'/api/model/{mid}', method='DELETE')
     rec('★紅向【刪除】有 ART 歸屬時被擋（指名筆數，避免懸空歸屬）',
-        not rdel1.get('ok') and rdel1.get('art_count') == 1, f'{rdel1.get("error")}')
+        not rdel1.get('ok') and rdel1.get('art_count') == 1, f'{rdel1.get("error")}')   # 框架判定在空 Model 刪除(正向基準)之後
     # 先把 ART 搬走（解除歸屬），再刪
     call('/api/ie/transfer_art', {'items': [{'art': src['art'], 'header_id': hid}], 'to_model_id': None})
     # 刪前記一個「手足」Model（不該被這次刪除波及）＋前態（目標仍在庫、手足仍在庫）
@@ -132,6 +154,9 @@ def api_part():
     pre_del_sib = bool(dbq('SELECT 1 FROM model WHERE id=?', (sib['id'],)))
     st, rdel2 = call(f'/api/model/{mid}', method='DELETE')
     rec('【刪除】空 Model 刪得掉 → ok', rdel2.get('ok') and rdel2.get('deleted_id') == mid, f'{rdel2}')
+    v = red('紅向【刪除】有 ART 歸屬', 'delete_ok', [('delete_ok', bool(rdel2.get('ok')), (rdel2.get('ok'), rdel2.get('art_count')))],
+            [('delete_ok', bool(rdel1.get('ok')), (rdel1.get('ok'), rdel1.get('art_count')))])
+    rec('★紅向【刪除】有 ART 歸屬時被擋 → 框架判有效', v.counted, v.state)
     # 刪後不留殘影：列表 + DB 皆無
     has_after, _ = models_has(K1b)
     in_db_after = bool(dbq('SELECT 1 FROM model WHERE id=?', (mid,)))
@@ -139,8 +164,9 @@ def api_part():
         f'列表含={has_after} DB含={in_db_after}')
     # ★紅向【刪除】實跑前後轉換：刪前目標在庫→刪後目標消失；且手足全程在庫（若 DELETE 少 WHERE 會全清→手足消失→紅）
     sib_alive = bool(dbq('SELECT 1 FROM model WHERE id=?', (sib['id'],)))
-    rec('★紅向【刪除】前後轉換：刪前目標在·刪後目標消失，手足全程存活（證針對性非全清）',
-        pre_del_target and (not in_db_after) and pre_del_sib and sib_alive,
+    v = red('紅向【刪除】前後轉換', 'gone', [('gone', not in_db_after, in_db_after)], [('gone', not pre_del_target, pre_del_target)])
+    rec('★紅向【刪除】前後轉換：刪前目標在·刪後目標消失，手足全程存活（證針對性非全清），框架判有效',
+        pre_del_target and (not in_db_after) and pre_del_sib and sib_alive and v.counted,
         f'目標(前={pre_del_target},後={in_db_after}) 手足(前={pre_del_sib},後={sib_alive})')
 
     # 6) 資料零損失 —— 驗**本批真正變動的表**（不是碰不到的替身）：
@@ -184,8 +210,9 @@ def frontend_part():
         before_refresh = pg.evaluate(f"() => [...document.querySelectorAll('#mm-list .mm-row')].some(r=>r.getAttribute('data-key')==='{KR}')")
         pg.evaluate("(async()=>{ await loadModels(); renderModelManage(); })()"); pg.wait_for_timeout(500)
         after_refresh = pg.evaluate(f"() => [...document.querySelectorAll('#mm-list .mm-row')].some(r=>r.getAttribute('data-key')==='{KR}')")
-        rec('★紅向【新增即現】未刷新前列表查無、刷新後出現（證刷新＝修復本體，非恆綠）',
-            (not before_refresh) and after_refresh, f'刷新前={before_refresh} 刷新後={after_refresh}')
+        v = red('紅向【新增即現】(前端)', 'dom_has', [('dom_has', after_refresh, after_refresh)], [('dom_has', before_refresh, before_refresh)])
+        rec('★紅向【新增即現】未刷新前列表查無、刷新後出現（證刷新＝修復本體，非恆綠），框架判有效',
+            (not before_refresh) and after_refresh and v.counted, f'刷新前={before_refresh} 刷新後={after_refresh} {v.state}')
 
         # 新增（走新增 Model modal）→ 回管理列表應即現
         pg.evaluate("openCreateModelModal()"); pg.wait_for_timeout(300)
@@ -224,6 +251,7 @@ def main():
     print(''); print('='*74)
     for n in reds: print('  [RED] ' + n)
     print(f'{len(R)-len(reds)} 綠 / {len(reds)} 紅'); print('='*74)
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if not reds else 1
 
 if __name__ == '__main__':

@@ -19,6 +19,8 @@ import time
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 RES = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
 
 
 def ck(n, ok, d=''):
@@ -143,8 +145,16 @@ def main():
     st2, find2, kill2 = world()
     r_new = m.stop_service(1, timeout=20, stable=3, find_pids=find2, kill=kill2, alive=lambda port: bool(st2['pids']), sleep=lambda s_: None, say=lambda x: None)
     ck('六b 新寫法在同一個世界 ⇒ 兩個聽者都被殺、最後 True、沒有殘留', r_new is True and st2['killed'] == [111, 222] and st2['pids'] == [], st2)
+    # 紅向框架:被測程式 = stop_service。紅向「六」只跑測試自寫的 old_stop(舊演算法),而且「之後還佔著埠」是測試自己
+    # 手動把 st['pids'] 設回 [222] 造出來的 —— 被測的 stop_service 在紅向那一輪被呼叫 0 次 → 沒有被測觀測值(恆等式)
+    base6 = [('六', r_new is True and st2['pids'] == [], (r_new, st2['killed'], st2['pids']))]
+    print('  (紅向「六」那一輪被測程式 stop_service 被呼叫 0 次 —— 只跑測試自寫的 old_stop,殘留狀態也是測試手動設的)')
+    v = RF.judge('六 舊寫法只殺一次(測試自寫 old_stop)', '六', RF.observations(base6), [])
+    print('  ' + v.line())
+    ck('紅向框架判有效:六 舊寫法只殺一次', v.counted, v.why)
     print('=' * 50)
     print('停服務確定性等待:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+    print('紅向框架:' + RF.summary([v]))
     return 0 if all(RES) else 1
 
 

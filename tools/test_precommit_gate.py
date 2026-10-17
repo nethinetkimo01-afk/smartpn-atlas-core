@@ -18,6 +18,15 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 HOOK = os.path.join(ROOT, 'githooks', 'pre-commit')
 PROBE = '_precommit_probe.txt'
 RES = []
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import redframe as RF  # noqa: E402
+VERDICTS = []   # 紅向框架(工單 20261017 第十六項第 1 件)
+
+
+def verdict(v):
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    sys.stdout.flush()
 
 
 def ck(n, ok, d=''):
@@ -52,13 +61,30 @@ try:
     git('add', '-f', '--', PROBE)
     rh = hook()
     ck('3a 紅向:staged 料號形狀字串 → 鉤子 exit 1', rh.returncode == 1, (rh.returncode, rh.stdout[-200:]))
-    rc = git('commit', '-m', 'probe(應被拒)')
+    # 壞輸入式:被測 = 鉤子的 exit code;好輸入 = 控制組 2(index 乾淨)、壞輸入 = staged 探針
+    hook_base = RF.observations([('hook', r.returncode == 0, r.returncode)])
+    verdict(RF.judge('3a 紅向:staged 料號形狀字串', 'hook', hook_base, [('hook', rh.returncode == 0, rh.returncode)]))
+    # ★安全閥(紅向框架改造時加,不放寬任何斷言):鉤子路徑沒接上、或鉤子本身沒擋時,真的 git commit 會「真的 commit 進去」
+    #   → 不跑 commit,3b/3c/3d 照樣判不過(不是放行)。
+    COMMIT_RAN = hp.stdout.strip() == 'githooks' and rh.returncode == 1
+    if COMMIT_RAN:
+        rc = git('commit', '-m', 'probe(應被拒)')
+    else:
+        rc = subprocess.CompletedProcess(['git', 'commit'], 0, '未跑:core.hooksPath=%r、鉤子 exit=%s,真 commit 會真的進去 → 不跑' % (hp.stdout.strip(), rh.returncode), '')
     head1 = git('rev-parse', 'HEAD').stdout.strip()
     ck('3b 紅向:真的 git commit 被拒(exit≠0)', rc.returncode != 0, (rc.returncode, rc.stdout[-200:], rc.stderr[-200:]))
     ck('3c HEAD 沒動(沒有 commit 發生)', head0 == head1, (head0, head1))
     ck('3d 輸出寫明「拒絕 commit」與命中檔', '拒絕 commit' in (rc.stdout + rc.stderr) and PROBE in (rc.stdout + rc.stderr), (rc.stdout + rc.stderr)[-300:])
     rv = hook({'ATLAS_LEAK_VOCAB': os.path.join(ROOT, 'no_such_vocab_file.txt')})
     ck('4 紅向:詞庫讀不到(fail-closed)→ 鉤子 exit 1', rv.returncode == 1, (rv.returncode, rv.stdout[-200:]))
+    if COMMIT_RAN:
+        # 真 commit 的正向(index 有東西、鉤子放行 → commit 成功)不可能在不真的 commit 的前提下取得 → 基準取不到
+        verdict(RF.judge('3b~3d 紅向:真的 git commit 被拒', 'commit', {}, [('commit', rc.returncode == 0, rc.returncode)]))
+    else:
+        verdict(RF.Verdict('3b~3d 紅向:真的 git commit 被拒', 'commit', RF.INVALID, rc.stdout))
+    # 破壞 = 詞庫讀不到;唯一差別要只有詞庫 → 正向基準 = 同一個 index(探針仍 staged)、詞庫正常的那一輪(3a)
+    verdict(RF.judge('4 紅向:詞庫讀不到(fail-closed)', 'hook4', RF.observations([('hook4', rh.returncode == 0, rh.returncode)]),
+                     [('hook4', rv.returncode == 0, rv.returncode)]))
 finally:
     git('rm', '--cached', '-q', '-f', '--', PROBE)
     if os.path.exists(fp):
@@ -68,4 +94,5 @@ ck('5 鉤子本體沒有 pipe(判定不經 pipe)', not any(re.search(r'(?<!\|)\|
 ck('6 收尾:探針已清除、index 回到乾淨', git('diff', '--cached', '--quiet').returncode == 0 and not os.path.exists(fp))
 print('=' * 50)
 print('pre-commit 自動擋:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+print('紅向框架:' + RF.summary(VERDICTS))
 sys.exit(0 if all(RES) else 1)

@@ -31,8 +31,17 @@ sys.path.insert(0, FB)
 import first_boot as fb      # noqa: E402
 import update_common as uc   # noqa: E402
 import version_info as vi    # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF        # noqa: E402
 
 RES = []
+VERDICTS = []   # 紅向框架(工單 20261017 第十六項第 1 件)
+
+
+def verdict(v):
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    sys.stdout.flush()
 
 
 def ck(n, ok, d=''):
@@ -101,7 +110,11 @@ try:
     ck('A2 換同樣內容的包:零檔變動、指紋不變', snapshot(tree) == base_snap and fp_of(tree) == base_fp)
     # 紅向:若包內容不同,判斷必須看得到差異(證明 A1 不是永遠為真)
     merged_bad = dict(merged); merged_bad[f1] = hashlib.sha256(orig1 + b'\n#x').hexdigest()
-    ck('A3 紅向:包內檔不同 → 預測指紋 ≠ 現場指紋(不會誤判已是最新)', vi.fingerprint_of(merged_bad) != base_fp)
+    fp_bad = vi.fingerprint_of(merged_bad)
+    ck('A3 紅向:包內檔不同 → 預測指紋 ≠ 現場指紋(不會誤判已是最新)', fp_bad != base_fp)
+    # 壞輸入式:被測 = vi.fingerprint_of 的「已是最新」判斷;好輸入 merged(A1)vs 壞輸入 merged_bad
+    verdict(RF.judge('A3 紅向:包內檔不同', 'A1', RF.observations([('A1', pred_fp == base_fp, pred_fp)]),
+                     [('A1', fp_bad == base_fp, fp_bad)]))
 
     # ── B 換版成功 ──
     newfiles = {f1: orig1 + b'\n# drill-B change 1\n', f2: orig2 + b'\n# drill-B change 2\n', new_rel: b'# drill added\nVALUE = 1\n'}
@@ -111,6 +124,7 @@ try:
     predB = vi.fingerprint_of(mergedB)
     stageB = os.path.join(tmp, 'stage_B')
     nB = fb.stage_pack(pb, stageB, 1)
+    stage_base = RF.observations([('stage', True, ('通過', nB))])   # 好輸入的取包結果(D1/D2 的正向基準)
     ck('B1 取包:逐檔雜湊(來源/本機副本/包內容.json 三者相同)通過,檔數 %d' % nB, nB >= 4, nB)
     rbB = os.path.join(tmp, 'rb_B')
     files, added = fb.swap(stageB, tree, rbB)
@@ -121,9 +135,14 @@ try:
        sha(os.path.join(rbB, *f1.split('/'))) == hashlib.sha256(orig1).hexdigest() and sha(os.path.join(rbB, *f2.split('/'))) == hashlib.sha256(orig2).hexdigest())
 
     # ── C 失敗自動回滾 ──
-    ck('C0 紅向:回滾之前現場樹確實跟換版前不同(否則回滾什麼都證明不了)', snapshot(tree) != base_snap and fp_of(tree) != base_fp)
+    snap_pre, fp_pre = snapshot(tree), fp_of(tree)
+    ck('C0 紅向:回滾之前現場樹確實跟換版前不同(否則回滾什麼都證明不了)', snap_pre != base_snap and fp_pre != base_fp)
     uc.unswap(tree, rbB)
-    ck('C1 回滾後:逐檔 sha256 回到換版前(含新增檔被移除)', snapshot(tree) == base_snap, set(snapshot(tree).items()) ^ set(base_snap.items()))
+    snap_post, fp_post = snapshot(tree), fp_of(tree)
+    ck('C1 回滾後:逐檔 sha256 回到換版前(含新增檔被移除)', snap_post == base_snap, set(snap_post.items()) ^ set(base_snap.items()))
+    # C0 = 「故意不回滾」那一輪:被測 = C1 的現場樹狀態(以產品指紋 vi._parts 觀測);正向 = 有呼叫 unswap,紅向 = 沒呼叫
+    verdict(RF.judge('C0 紅向:故意不回滾(不呼叫 unswap)', 'C1', RF.observations([('C1', snap_post == base_snap, fp_post)]),
+                     [('C1', snap_pre == base_snap, fp_pre)]))
     ck('C2 回滾後指紋回到原值', fp_of(tree) == base_fp)
 
     # ── D 取包被拒 ──
@@ -136,6 +155,8 @@ try:
     except Exception as e:          # noqa: BLE001
         rej = e
     ck('D1 包內容.json 記的雜湊與實檔不符 → HashMismatch,且現場樹一個檔都沒動', isinstance(rej, fb.HashMismatch) and snapshot(tree) == base_snap, repr(rej))
+    verdict(RF.judge('D1 壞輸入:包內容.json 雜湊不符', 'stage', stage_base,
+                     [('stage', rej is None, ('通過', None) if rej is None else type(rej).__name__)]))
     try:
         fb.stage_pack(pb, os.path.join(tmp, 'stage_D2'), 10 ** 9)
         rej2 = None
@@ -144,10 +165,13 @@ try:
     except Exception as e:          # noqa: BLE001
         rej2 = e
     ck('D2 空間不足 → NoSpace(複製前就停),現場樹一個檔都沒動', isinstance(rej2, fb.NoSpace) and snapshot(tree) == base_snap, repr(rej2))
+    verdict(RF.judge('D2 壞輸入:要求空間超過磁碟', 'stage', stage_base,
+                     [('stage', rej2 is None, ('通過', None) if rej2 is None else type(rej2).__name__)]))
     ck('D3 全程不需要 git:現場樹沒有 .git、沒有呼叫任何 git 指令(換版零件是純檔案操作)', not os.path.exists(os.path.join(tree, '.git')))
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
 print('=' * 50)
 print('換版式劇本 A~D:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+print('紅向框架:' + RF.summary(VERDICTS))
 sys.exit(0 if all(RES) else 1)

@@ -18,6 +18,13 @@ try:
 except Exception:
     pass
 
+# 紅向框架(工單 20261017 第十六項第 1 件):本檔無紅向。
+#   docstring/斷言名裡的「紅向」(負數被擋、未填不當 0 等)是正向那一輪裡的反例斷言(驗產品對壞輸入的正確反應),
+#   不是「破壞產品後要翻紅」的紅向;本檔沒有任何破壞輪,故 verdicts 為空,不自行發明紅向。
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'tools'))
+import redframe as RF   # noqa: E402
+VERDICTS = []
+
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.environ.get('ATLAS_D24_TEST_DB') or r'D:\smartpn-secrets\real_db_for_recon\atlas.db'
 WORK = os.path.join(tempfile.gettempdir(), 'a1bz_%d.db' % os.getpid())
@@ -69,6 +76,7 @@ def _summary(srv):
             if not ok:
                 print('  -', n)
     print('=' * 74)
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 1 if b else 0
 
 

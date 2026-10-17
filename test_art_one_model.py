@@ -18,6 +18,8 @@ for k, n in (('M-A', '甲鞋型'), ('M-B', '乙鞋型')):
     ids[k] = c.execute("INSERT INTO model (model_key, display_name, created_by) VALUES (?,?,?)", (k, n, 't')).lastrowid
 c.commit(); c.close()
 R = []
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
 
 
 def ck(name, ok, got=''):
@@ -28,6 +30,8 @@ r1 = db.add_art_to_model(ids['M-A'], 'TA-1', 60, 't')
 ck('第一次把 TA-1 掛到甲鞋型:成功', r1.get('ok'), r1)
 r2 = db.add_art_to_model(ids['M-B'], 'TA-1', 60, 't')
 ck('再掛到乙鞋型:被擋(ok=False、code=ART_IN_OTHER_MODEL)', r2.get('ok') is False and r2.get('code') == 'ART_IN_OTHER_MODEL', r2)
+# 紅向框架基準:「新 ART 先掛甲、再掛乙」那一步的產品回傳(紅向用同形狀的 TA-3 重做一次)
+base_obs = RF.observations([('second', r2.get('code') == 'ART_IN_OTHER_MODEL', (r2.get('ok'), r2.get('code')))])
 ck('訊息指名現在掛在「甲鞋型」', '甲鞋型' in (r2.get('error') or ''), r2)
 ck('大小寫/空白不同也擋(ta-1 )', db.add_art_to_model(ids['M-B'], ' ta-1 ', 60, 't').get('code') == 'ART_IN_OTHER_MODEL')
 c = sqlite3.connect(os.environ['ATLAS_DB'])
@@ -52,10 +56,16 @@ c.close()
 # 紅向:把守門換成空函式 ⇒ 第二次掛上去必須成功(= 斷言會紅,證明上面那條「被擋」不是永遠綠)
 orig = db._art_other_model
 db._art_other_model = lambda *a, **k: None
+mech = None if db._art_other_model is not orig else '_art_other_model 沒被換掉'
 r6 = db.add_art_to_model(ids['M-A'], 'TA-3', 60, 't')
 r7 = db.add_art_to_model(ids['M-B'], 'TA-3', 60, 't')
 db._art_other_model = orig
 ck('紅向:守門失效時,第二個 Model 會掛成功(斷言會紅)', r6.get('ok') and r7.get('ok'), (r6, r7))
+v = RF.judge('紅向 守門換成空函式', 'second', base_obs,
+             [('second', r7.get('code') == 'ART_IN_OTHER_MODEL', (r7.get('ok'), r7.get('code')))], mech)
+print('  ' + v.line())
+ck('紅向框架判有效:紅向 守門換成空函式', v.counted, v.why)
+print('紅向框架:' + RF.summary([v]))
 print('=' * 50)
 print('通過 %d / %d' % (sum(R), len(R)))
 sys.exit(0 if all(R) else 1)

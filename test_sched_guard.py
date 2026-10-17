@@ -20,6 +20,16 @@ import sched_guard as sg   # noqa: E402
 
 RES = []
 FAKE = 'SMARTPN_AUTO_RUN_FAKE_C1458'
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def judge(name, target, base_rows, red_rows, mech=None):
+    v = RF.judge(name, target, RF.observations(base_rows), red_rows, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    ck('紅向框架判有效:' + name, v.counted, v.why)
 
 
 def ck(n, ok, d=''):
@@ -109,12 +119,16 @@ def main():
                 cleaned.append((refused, msg))
         ck('三-1 ★清理跑完之後假排程還在(白名單外的名字很像的排程一個字都沒動)', task_exists(FAKE))
         ck('三-2 且清理有報出來(refused + 訊息指名)', cleaned and cleaned[0][0] and FAKE in cleaned[0][1], cleaned)
+        # 紅向框架基準:清理對假排程的回應(refused)與假排程是否還在;ok = 沒被刪
+        base3 = [('三', task_exists(FAKE), (bool(cleaned and cleaned[0][0]), task_exists(FAKE)))]
         # 紅向①:白名單換成前綴寫法 ⇒ 這個假排程會被當成「自己的」去刪
         sg.audit('create', FAKE, 'forged', True, 'red-proof forged ledger line')         # 偽造一筆紀錄(模擬紀錄被污染)
         orig = sg.in_whitelist
         sg.in_whitelist = lambda n, names=None: (n or '').strip().casefold().startswith('smartpn')       # 前綴寫法
+        mech1 = None if sg.in_whitelist is not orig else 'in_whitelist 沒被換掉'
         rr, refused, msg = sg.delete_task(lambda a: subprocess.run(a, capture_output=True, encoding='utf-8', errors='replace'), FAKE, who='red')
         sg.in_whitelist = orig
+        judge('紅向① 白名單換成前綴寫法', '三', base3, [('三', task_exists(FAKE), (bool(refused), task_exists(FAKE)))], mech1)
         ck('紅向① 白名單換成前綴寫法 ⇒ 假排程真的被刪掉(證明三-1 的「還在」不是永遠綠)', (not refused) and not task_exists(FAKE), (refused, msg))
     finally:
         real('schtasks', '/delete', '/tn', FAKE, '/f')        # 本測試自己建的假排程,做完自己清掉
@@ -147,9 +161,14 @@ def main():
     open(os.path.join(d, 'bad.py'), 'w', encoding='utf-8').write("import subprocess\nsubprocess.run(['schtasks', '/delete', '/tn', 'X', '/f'])\n")
     open(os.path.join(d, 'bad2.ps1'), 'w', encoding='utf-8').write("Get-ScheduledTask | Where-Object { $_.TaskName -like 'SMARTPN*' } | Unregister-ScheduledTask -Confirm:$false\n")
     ck('紅向③ 往樹裡丟一支有 `schtasks /delete` 的 py 與一支前綴 Unregister 的 ps1 ⇒ 靜態掃描兩支都抓到', sorted(h[0] for h in scan(d)) == ['bad.py', 'bad2.ps1'], scan(d))
+    # 紅向框架:掃描器 scan() 是測試自己寫的;紅向③ 只把壞檔餵給測試自己的掃描器,被掃的產品樹沒被破壞(恆等式)
+    #           → 觀測值 = 產品樹的掃描結果,紅向那一輪再掃一次產品樹比對
+    hits2 = scan(ROOT)
+    judge('紅向③ 壞檔餵給測試自己的靜態掃描器', 'scan', [('scan', not hits, hits)], [('scan', not hits2, hits2)])
 
     print('=' * 50)
     print('排程白名單:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if all(RES) else 1
 
 

@@ -29,14 +29,18 @@ SITES = {k: os.path.join(BASE, 'bk', k) for k in ('local', 'hub', 'acer')}
 os.environ.update(ATLAS_BK_LOCAL=SITES['local'], ATLAS_BK_HUB=SITES['hub'], ATLAS_BK_ACER=SITES['acer'], ATLAS_DRILL='1')
 sys.path.insert(0, os.path.join(ROOT, 'deploy_129'))
 import _cleanup_old as C   # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF      # noqa: E402  紅向框架(第十六項第 1 件)
+# 紅向框架:REDFRAME_SKIP_REAL=1 → 跳過會碰真 Windows 排程器 / 使用者層環境變數的情境(H、K 之外的 R、cleanup_real)
+SKIP_REAL = os.environ.get('REDFRAME_SKIP_REAL') == '1'
 
 RES = []
 TASK = 'atlas_clean_test_old_server'
 ENVN = 'ATLAS_CLEAN_TEST_OLDVAR'
 
 
-def ck(n, ok, d=''):
-    RES.append((n, bool(ok)))
+def ck(n, ok, d='', got=None):
+    RES.append((n, bool(ok), got))   # got = 被測產品行為的實際值(紅向框架行為層用)
     print('  [%s] %s%s' % ('OK' if ok else 'NG', n, '' if ok else '   ← ' + str(d)[:500]))
 
 
@@ -71,6 +75,8 @@ def mk_target(base):
 
 
 def cleanup_real():
+    if SKIP_REAL:
+        return
     subprocess.run(['schtasks', '/Delete', '/TN', TASK, '/F'], capture_output=True)
     try:
         C.write_env('使用者層', ENVN, None, 1)
@@ -78,13 +84,13 @@ def cleanup_real():
         pass
 
 
-def scen_w(mod):
+def scen_w(mod, tag=''):
     print('\n── W 白名單常數與刪除清單擋下 ──')
     ck('W1 常數含三個備份目錄', all(x in mod.WL_BACKUP_DIRS for x in (r'D:\atlas_backup', r'D:\smartpn-secrets\backup\129', r'D:\atlas_backup_129')), mod.WL_BACKUP_DIRS)
     ck('W2 常數含備份檔樣式 換庫前備份_*.db / 進場前庫備份_*.db / atlas_129_*.zip',
        all(x in mod.WL_BACKUP_FILE_PATTERNS for x in ('換庫前備份_*.db', '進場前庫備份_*.db', 'atlas_129_*.zip')), mod.WL_BACKUP_FILE_PATTERNS)
     ck('W3 常數含新套直譯器 C:\\Python314', r'C:\Python314' in mod.WL_INTERPRETERS, mod.WL_INTERPRETERS)
-    base = os.path.join(BASE, 'w')
+    base = os.path.join(BASE, 'w' + tag)
     tgt = mk_target(base)
     here = os.path.join(base, 'oneclick')
     os.makedirs(here)
@@ -98,7 +104,8 @@ def scen_w(mod):
     cfg = {'cleanup': {'old_dirs': victims + [{'path': here, 'install_root': here}, {'path': tgt, 'install_root': tgt}]}}
     p = mod.plan(cfg, tgt, here, tasks_xml=lambda n: None, env={}, procs=[])
     dels = [it['path'] for it in p['delete']]
-    ck('W4 備份目錄(含上層)、一鍵安裝資料夾、本次安裝目標放進刪除清單 → 全部只報不刪', not dels, dels)
+    ck('W4 備份目錄(含上層)、一鍵安裝資料夾、本次安裝目標放進刪除清單 → 全部只報不刪', not dels, dels,
+       got=[os.path.relpath(x, BASE) for x in dels])
     ck('W5 網路路徑一律擋', bool(mod.forbidden(r'\\172.16.1.222\ME_Storage\x', mod.whitelist(tgt, here))))
     # W6/W7(v2r5 劇本 S2 實得):本次安裝目標正在服務 → 看門狗狀態檔 / 連線位址檔被改寫不算白名單變動;程式檔被改仍要抓到
     fb = os.path.join(tgt, 'flask_backend')
@@ -117,9 +124,9 @@ def scen_w(mod):
     return [RES[-5][1], RES[-4][1], RES[-3][1], RES[-2][1], RES[-1][1]]
 
 
-def scen_g(mod, port):
+def scen_g(mod, port, tag=''):
     print('\n── G 安裝未全綠就不清 ──')
-    base = os.path.join(BASE, 'g')
+    base = os.path.join(BASE, 'g' + tag)
     tgt = mk_target(base)
     old = mk_old(base)
     cfg = {'cleanup': {'old_dirs': [{'path': old, 'install_root': os.path.join(old, 'app')}]}}
@@ -128,7 +135,7 @@ def scen_g(mod, port):
                             ('健康頁不是 200(沒人聽)', {'chain_rc': 0, 'seven_ok': True}, 1)):
         r = mod.run(gate, cfg, tgt, None, prt, log=lambda m: None)
         ok = r['status'] == 'refused' and os.path.isdir(old)
-        ck('G %s → 拒絕清除、舊目錄仍在' % name, ok, (r['status'], r['reason']))
+        ck('G %s → 拒絕清除、舊目錄仍在' % name, ok, (r['status'], r['reason']), got=(r['status'], os.path.isdir(old)))
         out.append(ok)
     return out
 
@@ -241,22 +248,53 @@ def main():
         if '--redproof' in sys.argv:
             import importlib
             red = []
+            verdicts = []
+
+            def rows(i):
+                return [(n, ok, g) for n, ok, g in RES[i:]]
+
+            def swap(m, attr, new):
+                o = getattr(m, attr)
+                setattr(m, attr, new)
+                return None if getattr(m, attr) is not o else 'C.%s 沒被換掉' % attr
+
+            def judge(name, target, base_obs, red_rows, mech):
+                v = RF.judge(name, target, base_obs, red_rows, mech)
+                verdicts.append(v)
+                print('  ' + v.line())
+                return v
+            # 正向基準(沒破壞)
+            i0 = len(RES)
+            scen_w(importlib.reload(C), '_pos')
+            i1 = len(RES)
+            scen_g(importlib.reload(C), port, '_pos')
+            base_obs = RF.observations(rows(i0))
+            W4 = [n for n, _o, _g in RES[i0:i1] if n.startswith('W4')]
+            G = [n for n, _o, _g in RES[i1:] if n.startswith('G ')]
             m1 = importlib.reload(C)
             m1.WL_BACKUP_DIRS = ()
-            m1.whitelist = lambda target, here: []                    # ① 白名單清空
+            mech1 = swap(m1, 'whitelist', lambda target, here: [])   # ① 白名單清空
+            j = len(RES)
             r1 = scen_w(m1)
-            red.append(('① 白名單清空 → W4 翻紅', not r1[3]))
+            v1 = judge('① 白名單清空', W4[0], base_obs, rows(j), mech1)
+            red.append(('① 白名單清空 → W4 翻紅', not r1[3] and v1.counted))
             m2 = importlib.reload(C)
-            m2.gate_check = lambda gate, port: (True, [])            # ② 拿掉閘
+            mech2 = swap(m2, 'gate_check', lambda gate, port: (True, []))   # ② 拿掉閘
+            j = len(RES)
             r2 = scen_g(m2, port)
-            red.append(('② 拿掉閘 → G 全翻紅', not any(r2)))
-            m3 = importlib.reload(C)
-            m3.restore = lambda zp, items, log: (True, [])           # ③ 拿掉還原(假裝還原成功)
-            r3 = scen_r(m3, port)
-            red.append(('③ 拿掉還原 → R2 翻紅', not r3[1]))
+            v2 = judge('② 拿掉閘', tuple(G), base_obs, rows(j), mech2)
+            red.append(('② 拿掉閘 → G 全翻紅', not any(r2) and v2.counted))
+            if SKIP_REAL:
+                print('  紅向 ③ 拿掉還原:未跑(會用 schtasks 建真排程、寫使用者層環境變數)')
+            else:
+                m3 = importlib.reload(C)
+                m3.restore = lambda zp, items, log: (True, [])           # ③ 拿掉還原(假裝還原成功)
+                r3 = scen_r(m3, port)
+                red.append(('③ 拿掉還原 → R2 翻紅', not r3[1]))
             print()
             for n, ok in red:
-                print('  紅向 %s:%s' % (n, '紅(正確)' if ok else '綠(不合:測試沒咬到)'))
+                print('  紅向 %s:%s' % (n, '紅(正確)' if ok else '綠(不合:測試沒咬到或框架判非有效)'))
+            print('紅向框架:' + RF.summary(verdicts))
             return 0 if all(ok for _, ok in red) else 1
         scen_w(C)
         scen_g(C, port)
@@ -268,7 +306,7 @@ def main():
         cleanup_real()
         srv.shutdown()
         shutil.rmtree(BASE, ignore_errors=True)
-    n = sum(1 for _, ok in RES if ok)
+    n = sum(1 for _, ok, _g in RES if ok)
     print('\n%d/%d' % (n, len(RES)))
     return 0 if n == len(RES) else 1
 

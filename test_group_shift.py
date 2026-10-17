@@ -25,6 +25,23 @@ FB = os.path.join(ROOT, 'flask_backend')
 PW = 'gsh2026xyz'
 SEG, ZONE = 'stitching', '電腦針車'
 RES = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def judge(name, target, base_obs, red_rows, mech=None):
+    v = RF.judge(name, target, base_obs, red_rows, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    ck('紅向框架判有效:' + name, v.counted, v.why)
+
+
+def swap(mod, attr, new):
+    """monkeypatch 式破壞 + 機制層:換完必須真的不是原物件。回 (原物件, 機制錯誤或 None)。"""
+    orig = getattr(mod, attr)
+    setattr(mod, attr, new)
+    return orig, (None if getattr(mod, attr) is not orig else '%s 沒被換掉' % attr)
 
 
 def ck(n, ok, d=''):
@@ -102,7 +119,7 @@ def suite(tag, P, db, M, sid, expect_green=True):
     # 一-1 在群組之前插(after_seq=1)
     r = db.insert_model_ie_row_after(M, 120, SEG, ZONE, 1, user='ed', stage_id=sid)
     now = [m for _g, m in snapshot(P, M, sid)]
-    out.append(('一-1 在群組之前插一道:群組成員身分不變(仍是 P3,P4 / P7,P8)', r.get('ok') and now == [['P3', 'P4'], ['P7', 'P8']]))
+    out.append(('一-1 在群組之前插一道:群組成員身分不變(仍是 P3,P4 / P7,P8)', r.get('ok') and now == [['P3', 'P4'], ['P7', 'P8']], now))
     # 一-2 在群組之中插(P3 與 P4 之間)
     seq_p3 = [s for s, n in names(P, M, sid).items() if n == 'P3'][0]
     r = db.insert_model_ie_row_after(M, 120, SEG, ZONE, seq_p3, user='ed', stage_id=sid)
@@ -117,7 +134,7 @@ def suite(tag, P, db, M, sid, expect_green=True):
     seq_p1 = [s for s, n in names(P, M, sid).items() if n == 'P1'][0]
     r = db.delete_model_ie_row(M, 120, SEG, ZONE, seq_p1, user='ed', stage_id=sid)
     now = [m for _g, m in snapshot(P, M, sid)]
-    out.append(('二-1 刪群組之前的一道:成員身分不變', r.get('ok') and now == [['P3', 'P4'], ['P7', 'P8']]))
+    out.append(('二-1 刪群組之前的一道:成員身分不變', r.get('ok') and now == [['P3', 'P4'], ['P7', 'P8']], now))
     # 二-2 刪群組之後的一道(P9)
     seq_p9 = [s for s, n in names(P, M, sid).items() if n == 'P9'][0]
     r = db.delete_model_ie_row(M, 120, SEG, ZONE, seq_p9, user='ed', stage_id=sid)
@@ -149,14 +166,18 @@ def suite3_only(P, db, M, sid):
     seq_p4 = [s for s, n in names(P, M, sid).items() if n == 'P4'][0]
     ac0 = ac_map(P, M, sid)
     db.delete_model_ie_row(M, 120, SEG, ZONE, seq_p4, user='ed', stage_id=sid)
-    return ac_map(P, M, sid) == {k: v for k, v in ac0.items() if k != 'P4'}
+    ac1 = ac_map(P, M, sid)
+    exp = {k: v for k, v in ac0.items() if k != 'P4'}
+    return ac1 == exp, (ac1, exp)
 
 
 def main():
     P = os.path.join(tempfile.mkdtemp(prefix='gsh_'), 'a.db')
     db, M, sid = build(P)
-    for n, ok, *_ in suite('正常', P, db, M, sid):
+    pos = suite('正常', P, db, M, sid)
+    for n, ok, *_ in pos:
         ck(n, ok)
+    base_obs = RF.observations([(x[0], x[1], x[2] if len(x) > 2 else None) for x in pos])
     # 四 排序道(有群組):把 P1..P10 的順序換掉,群組跟著(身分不變)
     P2 = os.path.join(tempfile.mkdtemp(prefix='gsh2_'), 'b.db')
     db, M2, sid2 = build(P2)
@@ -172,17 +193,23 @@ def main():
     # 五 紅向
     P3 = os.path.join(tempfile.mkdtemp(prefix='gsh3_'), 'c.db')
     db, M3, sid3 = build(P3)
-    o = db._shift_group_seqs
-    db._shift_group_seqs = lambda *a, **k: 0
-    red = suite('紅向', P3, db, M3, sid3)
+    o, mech_ab = swap(db, '_shift_group_seqs', lambda *a, **k: 0)
+    try:
+        red = suite('紅向', P3, db, M3, sid3)
+    except Exception as ex:
+        red = []
+        print('  紅向 suite 中斷:%r' % ex)
     db._shift_group_seqs = o
     names_red = {x[0]: x[1] for x in red}
+    red_rows = [(x[0], x[1], x[2] if len(x) > 2 else None) for x in red]
+    judge('五-a 拿掉位移同步(_shift_group_seqs 空操作)', '一-1 在群組之前插一道:群組成員身分不變(仍是 P3,P4 / P7,P8)', base_obs, red_rows, mech_ab)
+    judge('五-b 拿掉位移同步(_shift_group_seqs 空操作)', '二-1 刪群組之前的一道:成員身分不變', base_obs, red_rows, mech_ab)
     ck('五-a 紅向:拿掉位移同步 → 一-1 翻紅(群組滑到別的道)', names_red.get('一-1 在群組之前插一道:群組成員身分不變(仍是 P3,P4 / P7,P8)') is False)
     ck('五-b 紅向:拿掉位移同步 → 二-1 翻紅', names_red.get('二-1 刪群組之前的一道:成員身分不變') is False)
     # 對照:你實測的兩個案例(插一道、在 60 這邊刪第 1 道)
     P4 = os.path.join(tempfile.mkdtemp(prefix='gsh4_'), 'd.db')
     db, M4, sid4 = build(P4, groups=((5, 6),))
-    db._shift_group_seqs = lambda *a, **k: 0
+    _o, mech_c = swap(db, '_shift_group_seqs', lambda *a, **k: 0)
     db.insert_model_ie_row_after(M4, 120, SEG, ZONE, 2, user='ed', stage_id=sid4)
     ins_red = [m for _g, m in group_members(P4, M4, sid4)]
     db._shift_group_seqs = o
@@ -192,9 +219,11 @@ def main():
     ins_ok = [m for _g, m in group_members(P5, M5, sid5)]
     ck('五-c 實測案例(在第 2 道後插一道,群組 [5,6]):拿掉同步 → 成員變成 P4,P5(滑掉);有同步 → 仍是 P5,P6',
        ins_red == [['P4', 'P5']] and ins_ok == [['P5', 'P6']], (ins_red, ins_ok))
+    judge('五-c 實測案例插道、拿掉同步', 'members', RF.observations([('members', ins_ok == [['P5', 'P6']], ins_ok)]),
+          [('members', ins_red == [['P5', 'P6']], ins_red)], mech_c)
     P6 = os.path.join(tempfile.mkdtemp(prefix='gsh6_'), 'f.db')
     db, M6, sid6 = build(P6, groups=((5, 6),))
-    db._shift_group_seqs = lambda *a, **k: 0
+    _o, mech_d = swap(db, '_shift_group_seqs', lambda *a, **k: 0)
     db.delete_model_ie_row(M6, 120, SEG, ZONE, 1, user='ed', stage_id=sid6)
     del_red = [m for _g, m in group_members(P6, M6, sid6)]
     db._shift_group_seqs = o
@@ -204,6 +233,8 @@ def main():
     del_ok = [m for _g, m in group_members(P7, M7, sid7)]
     ck('五-d 實測案例(刪第 1 道,群組 [5,6]):拿掉同步 → 成員變成 P6,P7(滑掉);有同步 → 仍是 P5,P6',
        del_red == [['P6', 'P7']] and del_ok == [['P5', 'P6']], (del_red, del_ok))
+    judge('五-d 實測案例刪第 1 道、拿掉同步', 'members', RF.observations([('members', del_ok == [['P5', 'P6']], del_ok)]),
+          [('members', del_red == [['P5', 'P6']], del_red)], mech_d)
     # 紅向:解除合併後人數對不上原值(模擬壞的拆群:順手把成員的實際人數清掉)⇒ 三-4 必須翻紅
     P8 = os.path.join(tempfile.mkdtemp(prefix='gsh8_'), 'h.db')
     db, M8, sid8 = build(P8)
@@ -212,9 +243,11 @@ def main():
     def bad(conn, gid):
         conn.execute('DELETE FROM model_ie_row_actual WHERE row_id IN (SELECT id FROM model_ie_process WHERE model_id=? AND part_name IN (?,?))', (M8, 'P3', 'P4'))
         return od(conn, gid)
-    db._dissolve_group = bad
-    red3 = suite3_only(P8, db, M8, sid8)
+    _od, mech_e = swap(db, '_dissolve_group', bad)
+    red3, ac_red3 = suite3_only(P8, db, M8, sid8)
     db._dissolve_group = od
+    judge('五-e 解除合併時把成員實際人數清掉', '三-4 ★剩餘各道的實際人數逐格 = 合併前的原值(不推算、不重算)', base_obs,
+          [('三-4 ★剩餘各道的實際人數逐格 = 合併前的原值(不推算、不重算)', red3, ac_red3)], mech_e)
     ck('五-e 紅向:解除合併後人數對不上原值 ⇒ 三-4 翻紅(證明逐格比對不是永遠綠)', red3 is False)
 
     # API:409
@@ -253,6 +286,7 @@ def main():
             srv.kill()
     print('=' * 50)
     print('合併群組位移:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if all(RES) else 1
 
 

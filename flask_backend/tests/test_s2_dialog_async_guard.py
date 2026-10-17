@@ -25,6 +25,9 @@ import sys
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 R = []
 
 # 函式起始的所有寫法（本庫實際用到的）：
@@ -95,11 +98,19 @@ def selftest():
         '}',
     ])
     m1, _ = scan_text(bad)
-    m2, _ = scan_text(good)
+    m2, b2 = scan_text(good)
     _, b3 = scan_text(bare)
-    ck('紅向-1 「有 await 但外層沒 async」被抓到', len(m1) == 1, '實得 %d 筆' % len(m1))
+    # 紅向框架(壞輸入式):觀測值 = 被測檢查器 scan_text 對好碼(正向基準)vs 壞碼的實際輸出;
+    #   被測 T-2 = 「沒有 await 但外層非 async」、T-3 = 「沒有裸呼叫」。紅向-2 是正向基準,不是紅向。
+    base = RF.observations([('T-2', not m2, m2), ('T-3', not b2, b2)])
+    v1 = RF.judge('紅向-1 有 await 但外層沒 async', 'T-2', base, [('T-2', not m1, m1)])
+    v3 = RF.judge('紅向-3 漏 await 的裸呼叫', 'T-3', base, [('T-3', not b3, b3)])
+    for v in (v1, v3):
+        VERDICTS.append(v)
+        print('  ' + v.line())
+    ck('紅向-1 「有 await 但外層沒 async」被抓到，框架判有效', len(m1) == 1 and v1.counted, '實得 %d 筆 %s' % (len(m1), v1.state))
     ck('紅向-2 正確寫法不被誤判（假紅同樣有害）', len(m2) == 0, '實得 %d 筆' % len(m2))
-    ck('紅向-3 「漏 await 的裸呼叫」被抓到', len(b3) == 1, '實得 %d 筆' % len(b3))
+    ck('紅向-3 「漏 await 的裸呼叫」被抓到，框架判有效', len(b3) == 1 and v3.counted, '實得 %d 筆 %s' % (len(b3), v3.state))
 
 
 def main():
@@ -159,6 +170,7 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 96)
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if b == 0 else 1
 
 

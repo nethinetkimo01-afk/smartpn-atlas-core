@@ -23,6 +23,10 @@ def ck(n, ok, d=''):
     RES.append((n, bool(ok)))
     print(('✓ ' if ok else '✗ ') + n + ('' if ok else '   ← ' + str(d)[:400]))
     sys.stdout.flush()
+    if os.environ.get('RF_OBS'):   # 紅向框架:印出被測行為的觀測值(d;沒給 d 時記檢查結果本身)
+        import json as _j
+        print('RFOBS	' + _j.dumps([n, bool(ok), d if not (isinstance(d, str) and d == '') else bool(ok)], ensure_ascii=False, default=str))
+        sys.stdout.flush()
 
 
 # ── 政策表(函式名 → 允許過角色閘的角色)──────────────────────────────────────

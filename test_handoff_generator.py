@@ -27,9 +27,26 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
 import handoff as H
+sys.path.insert(0, os.path.join(os.path.abspath(os.path.dirname(__file__)), 'tools'))
+import redframe as RF  # noqa: E402
 
 PASS = []
 FAIL = []
+VERDICTS = []   # 紅向框架(工單 20261017 第十六項第 1 件)
+
+
+def vd(name, target, base_row, red_row):
+    """壞輸入式紅向:base_row = 被測函式對好輸入的 (id, 過, 實際回傳);red_row = 對壞輸入的。base_row 為 None = 正向取不到。"""
+    v = RF.judge(name, target, RF.observations([base_row]) if base_row else {}, [red_row])
+    VERDICTS.append(v)
+    print('  ' + v.line())
+
+
+def vinv(name, target, why):
+    """恆等式紅向:被測程式根本沒跑 → 照實判無效。"""
+    v = RF.Verdict(name, target, RF.INVALID, why)
+    VERDICTS.append(v)
+    print('  ' + v.line())
 
 
 def check(name, cond, got):
@@ -101,8 +118,13 @@ def t_machine():
     check('1d 🔴紅向：帳號對但 %USERPROFILE% 是別台 → 不算辨出', half is None, repr(half))
 
     # 前提斷言 + 紅向：台帳被抽掉（空檔）→ 一定辨不出。
-    check('1e 🔴紅向：台帳空 → 辨機失敗', H.detect_machine('', ident['whoami'], ident['userprofile']) is None,
+    empty = H.detect_machine('', ident['whoami'], ident['userprofile'])
+    check('1e 🔴紅向：台帳空 → 辨機失敗', empty is None,
           'None')
+    base = ('detect', m is not None, m[0] if m else None)
+    vd('1c 紅向:未入台帳的機器', 'detect', base, ('detect', ghost is not None, ghost[0] if ghost else None))
+    vd('1d 紅向:帳號對但家目錄是別台', 'detect', base, ('detect', half is not None, half[0] if half else None))
+    vd('1e 紅向:台帳空', 'detect', base, ('detect', empty is not None, empty[0] if empty else None))
 
 
 # ══════════════════ 2. 本地落後 origin（★本批最貴的教訓）══════════════════
@@ -133,6 +155,8 @@ def t_behind():
         seen = H.git_facts(work, fetch=True)
         check('2c fetch 之後真的抓到「本地落後 origin」', seen['main'] == (0, 3),
               'main ahead/behind = %s（期望 (0,3)）' % (seen['main'],))
+        vd('2b 紅向:抽掉 git fetch', '2c', ('2c', seen['main'] == (0, 3), seen['main']),
+           ('2c', blind['main'] == (0, 3), blind['main']))
         check('2d 渲染出來的字真的標紅了落後', '落後 3 個 commit' in H.render(
             ('m', ''), seen, {'env': None, 'exists': False, 'words': None, 'note': 'x'},
             {'db_exists': False, 'env': None, 'note': 'x', 'candidates': []},
@@ -175,6 +199,9 @@ def t_sha_reconcile():
         write_gate(work, 'deadbee')
         junk = H.sha_reconcile(work, H.read_gate(os.path.join(work, '00_HANDOFF', 'RELEASE_GATE.json')))
         check('3d 🔴 approved_commit 解析不到 → 判紅（不靜默放行）', junk['ok'] is False, junk['why'])
+        sb = ('sha', good['ok'] is True, (good['ok'], good['why']))
+        vd('3b 紅向:approved_commit 停在舊顆', 'sha', sb, ('sha', bad['ok'] is True, (bad['ok'], bad['why'])))
+        vd('3d 紅向:approved_commit 是垃圾 sha', 'sha', sb, ('sha', junk['ok'] is True, (junk['ok'], junk['why'])))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -183,6 +210,7 @@ def t_sha_reconcile():
 
 def t_vocab():
     old = os.environ.get('ATLAS_LEAK_VOCAB')
+    vb = ib = None
 
     # 前提斷言：正常情況下它真的讀得到、且**詞數是實得的**（不寫死 279）。
     if old and os.path.isfile(old):
@@ -191,6 +219,9 @@ def t_vocab():
             manual = len({ln.strip().upper() for ln in f if len(ln.strip()) >= 2})
         check('4a 前提：詞庫在場，詞數＝實算（非寫死）', v['words'] == manual and v['words'] > 0,
               'vocab_facts=%s ｜ 獨立重算=%s' % (v['words'], manual))
+        vb = ('vocab', v['words'] is not None, (v['exists'], v['words']))
+        t0_, _ = H.leak_scan_worktree([H.STATUS_PATH])   # 4d 的正向基準:詞庫在場時 I2 的實際回傳
+        ib = ('i2', t0_ is not None, t0_)
     else:
         check('4a 前提：詞庫在場', False, 'ATLAS_LEAK_VOCAB 未設 → 本機無法做正向前提')
 
@@ -203,8 +234,10 @@ def t_vocab():
               v['exists'] is False and v['words'] is None and 'fail-closed' in v['note'],
               '%s' % v)
         # 缺席時 I2 必須擋寫入（不能舉證乾淨 ≠ 乾淨）。
+        vd('4c 紅向:拿掉 ATLAS_LEAK_VOCAB', 'vocab', vb, ('vocab', v['words'] is not None, (v['exists'], v['words'])))
         total, per = H.leak_scan_worktree([H.STATUS_PATH])
         check('4d 🔴紅向：詞庫缺席 → I2 回 None ＝ 擋下寫入（fail-closed）', total is None, repr(total))
+        vd('4d 紅向:詞庫缺席時 I2', 'i2', ib, ('i2', total is not None, total))
     finally:
         if old is not None:
             os.environ['ATLAS_LEAK_VOCAB'] = old
@@ -219,6 +252,7 @@ def t_vocab():
 
 def t_recon():
     old = os.environ.get('ATLAS_RECON_DIR')
+    red5 = None
     try:
         os.environ['ATLAS_RECON_DIR'] = os.path.join(tempfile.gettempdir(), 'no_such_recon_dir_xyz')
         check('5a 前提：指到的目錄真的不存在', not os.path.isdir(os.environ['ATLAS_RECON_DIR']),
@@ -227,6 +261,7 @@ def t_recon():
         check('5b 🔴紅向：基準庫缺席 → 據實報「fail-closed」且 A0 不謊報綠',
               r['db_exists'] is False and r['a0_rc'] is None and 'fail-closed' in r['note'],
               'db_exists=%s a0_rc=%s' % (r['db_exists'], r['a0_rc']))
+        red5 = ('recon', bool(r['db_exists'] and r['a0_rc'] is not None), (r['db_exists'], r['a0_rc'] is None))
         # 「資產在別的位置」≠「資產不存在」→ 缺席時必須給候選探測結果。
         real_candidates = [c for c in H.CANDIDATE_RECON_DIRS if os.path.isdir(c)]
         check('5c 缺席時真的印出候選探測結果（＝本 repo 實得的那個形狀）',
@@ -243,6 +278,11 @@ def t_recon():
         r = H.recon_facts()
         check('5d 基準庫在場 → 真跑 A0 並取得 exit code（證明不是永遠報缺席）',
               r['db_exists'] and r['a0_rc'] is not None, 'a0_rc=%s ｜ %s' % (r['a0_rc'], r['a0_tail'][:60]))
+        b5 = ('recon', bool(r['db_exists'] and r['a0_rc'] is not None), (r['db_exists'], r['a0_rc'] is None))
+    else:
+        b5 = None   # 基準庫不在場 → 正向取不到 → 紅向判無效
+    if red5 is not None:
+        vd('5b 紅向:基準庫指到不存在的目錄', 'recon', b5, red5)
 
 
 # ══════════════════ 6. STATUS 解析（未結事項）══════════════════
@@ -266,6 +306,9 @@ def t_parse():
     check('6d JIM_QUESTIONS：未結的 J-07／J-08／J-09 真的還在未結清單',
           all(x in jopen for x in ('J-07', 'J-08', 'J-09')), str(jopen))
 
+    def _sec(x):
+        return ('sec', isinstance(x, list), ('list', len(x)) if isinstance(x, list) else x)
+    sec_base = _sec(p)
     # 🔴 紅向：**同名兩段** → 必須判歧義，不准替讀者猜（D-42／R25）。
     dup = st + '\n\n# PENDING_RELEASE（假的第二份）\n\n| # | x |\n|---|---|\n| P-99 | 假 |\n'
     d = H.open_items(dup)['PENDING_RELEASE']
@@ -276,6 +319,8 @@ def t_parse():
     gone = H.open_items('# 什麼都沒有\n')
     check('6f 🔴紅向：段落不存在 → 回 None（不靜默回空＝「沒有待放行」）',
           gone['PENDING_RELEASE'] is None and gone['JIM_QUESTIONS'] is None, repr(gone))
+    vd('6e 紅向:兩份同名 PENDING_RELEASE', 'sec', sec_base, _sec(d))
+    vd('6f 紅向:段落不存在', 'sec', sec_base, _sec(gone['PENDING_RELEASE']))
 
 
 # ══════════════════ 7. 整段重生（產生式，不是往上疊）══════════════════
@@ -289,8 +334,10 @@ def t_write_back():
     check('7b 冪等：重生兩次仍只有一對標記（不會愈疊愈多）',
           H.write_back(new, H.BEGIN_MARK + '\nNEW2\n' + H.END_MARK).count(H.BEGIN_MARK) == 1,
           '標記對數 = %d' % H.write_back(new, H.BEGIN_MARK + '\nNEW2\n' + H.END_MARK).count(H.BEGIN_MARK))
+    nm = H.write_back('沒有標記的檔\n', 'X')
     check('7c 🔴紅向：STATUS 沒有標記 → 回 None（fail-closed，不猜位置亂插）',
-          H.write_back('沒有標記的檔\n', 'X') is None, 'None')
+          nm is None, 'None')
+    vd('7c 紅向:STATUS 沒有標記', 'wb', ('wb', new is not None, new), ('wb', nm is not None, nm))
 
 
 # ══════════════════ 8. R7 cp950：subprocess 真的擷取得到輸出 ══════════════════
@@ -305,6 +352,7 @@ def t_cp950():
           rc == 0 and '換場器中文測試' in out, 'rc=%d out=%r' % (rc, out))
     rc2, out2, _ = H.run(['definitely_no_such_exe_xyz'])
     check('8b 🔴紅向：指令不存在 → rc=127（不假裝成功）', rc2 == 127, 'rc=%d' % rc2)
+    vd('8b 紅向:指令不存在', 'run', ('run', rc == 0, rc), ('run', rc2 == 0, rc2))
     # 8c ★按類別掃，不是按點名掃（R25）：全檔找**所有** subprocess 呼叫點，
     #    斷言沒有任何一個用 text=True 的系統預設。
     #    （文字敘述裡提到 `text=True` 是**規則原文**，不是呼叫點 → 掃呼叫點才是掃這個缺陷的形狀。）
@@ -341,6 +389,9 @@ def t_cp950():
     check('8f 🔴紅向：不 flush 就 import gate → 那一行真的被吞掉（證明 8e 有在測東西）',
           rc2 == 0 and 'BEFORE_GATE_IMPORT' not in out2 and 'AFTER' in out2,
           'out=%r' % out2[:80])
+    vinv('8f 紅向:不 flush 就 import gate', '8e',
+         '被測程式沒跑:被測的是 handoff 的 _emit/import_gate(先 flush 再 import);紅向那一輪跑的是測試自己寫的'
+         '「不 flush 的替身碼」,handoff 一行都沒執行,只證明 data_leak_gate 會吞輸出這個風險存在,不能證明 handoff 拿掉 flush 時 8e 會翻紅')
 
 
 # ══════════════════ 9. 端到端：真的產生一段、且零手寫 ══════════════════
@@ -497,6 +548,9 @@ def t_zero_loss():
                       n_bad, len(head0) + len(tail0), out_before - out_bad))
         finally:
             os.remove(bad_path)
+        vinv('10f 紅向:還原成修紅前的寫法', '10c',
+             '被測程式沒跑:舊寫法(universal 讀 + newline=\'\\n\' 寫)是測試自己在 .redtest 上重演,handoff.py --write 沒有被改壞也沒有被執行;'
+             '觀測的是測試自己的 _diff_cells,只證明比對器抓得到 CR 被吃,不能證明產品退回舊寫法時 10c 會翻紅')
 
         # ── 10g/10h 🔴紅向：故意多刪一行／少留一行 → 斷言必須變紅（證明它抓得到增刪）──
         check('10g 🔴紅向：故意**刪掉**標記段外一行 → 逐格比對真的抓到（不是永遠綠）',
@@ -512,6 +566,8 @@ def t_zero_loss():
               sum(map(len, swapped)) == sum(map(len, head0)) and len(_diff_cells(head0, swapped)) > 0,
               '總長度相等 = %s，逐格抓到 %d 格' % (
                   sum(map(len, swapped)) == sum(map(len, head0)), len(_diff_cells(head0, swapped))))
+        for nm_, ds_ in (('10g 紅向:刪掉標記段外一行', '刪一行'), ('10h 紅向:多留一行', '多一行'), ('10i 紅向:兩行互換', '兩行互換')):
+            vinv(nm_, '10c', '恆等式:只把測試自己手上的 head0 串列%s後丟給測試自己的 _diff_cells,handoff 沒跑、STATUS.md 也沒被產品動過' % ds_)
 
     finally:
         # 真 STATUS.md 一律還原成動手前那一份（本測不留痕）。
@@ -526,6 +582,8 @@ def t_zero_loss():
 def t_boundaries():
     body = 'AAA\nBBB\n%s\nOLD\n%s\nCCC\nDDD\n'
 
+    good11 = H.write_back(body % (H.BEGIN_MARK, H.END_MARK), 'NEW')   # 11b/11c 的正向基準:單一對、順序正確
+    base11 = ('wb11', good11 is not None, good11)
     # 11a 無標記 → fail-closed（不猜位置亂插；亂插會生出第二份 HANDOFF）
     check('11a 無標記 → 回 None（fail-closed，不猜位置）',
           H.write_back('完全沒有標記的帳本\nAAA\n', 'NEW') is None, 'None')
@@ -535,6 +593,8 @@ def t_boundaries():
     check('11b 🔴標記**重複**（兩對）→ 回 None（歧義不猜；舊寫法會只換第一對、留下第二份 HANDOFF）',
           H.write_back(dup, 'NEW') is None,
           'BEGIN 出現 %d 次 → %r' % (dup.count(H.BEGIN_MARK), H.write_back(dup, 'NEW')))
+    gd = H.write_back(dup, 'NEW')
+    vd('11b 紅向:標記重複兩對', 'wb11', base11, ('wb11', gd is not None, gd))
 
     # 11c 標記**順序顛倒**（END 在 BEGIN 之前）→ 回 None，且**不得丟未捕捉的例外**
     rev = 'AAA\n%s\n中間\n%s\nBBB\n' % (H.END_MARK, H.BEGIN_MARK)
@@ -544,6 +604,7 @@ def t_boundaries():
     except Exception as ex:                     # 舊寫法在這裡丟 ValueError（未捕捉）
         ok, why = False, '丟例外 %s: %s' % (type(ex).__name__, ex)
     check('11c 🔴標記**順序顛倒** → 回 None 且不丟未捕捉例外', ok, why)
+    vd('11c 紅向:標記順序顛倒', 'wb11', base11, ('wb11', (not ok) and not why.startswith('丟例外') and got is not None, got if not why.startswith('丟例外') else why))
 
     # 11d 檔尾無換行 → 標記段外的「無換行」原樣保留（不得偷加一個 \n）
     tail_no_nl = 'AAA\n%s\nOLD\n%s\n檔尾沒有換行' % (H.BEGIN_MARK, H.END_MARK)
@@ -652,6 +713,7 @@ for fn in (t_machine, t_behind, t_sha_reconcile, t_vocab, t_recon, t_parse, t_wr
     fn()
 
 print('\n══════ 總計：%d PASS / %d FAIL ══════' % (len(PASS), len(FAIL)))
+print('紅向框架:' + RF.summary(VERDICTS))
 if FAIL:
     print('FAIL 清單：%s' % FAIL)
 sys.exit(0 if not FAIL else 1)

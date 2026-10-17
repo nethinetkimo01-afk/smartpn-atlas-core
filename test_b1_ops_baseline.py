@@ -37,6 +37,17 @@ sys.path.insert(0, BE)
 
 PORT = 5098
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def red(name, target, base_row, red_row, mech=None):
+    """壞輸入式紅向:觀測值 = 檢查器對好輸入 vs 壞輸入的實際輸出。row = (id, 檢查器 ok, 實際輸出)。"""
+    v = RF.judge(name, target, RF.observations([base_row]), [red_row] if red_row else [], mech)
+    VERDICTS.append(v)
+    print('  ' + v.line(), flush=True)
+    return v
 
 
 def rec(name, ok, detail=''):
@@ -220,7 +231,8 @@ def main():
     bad_snap = os.path.join(snap_dir, 'atlas_out_of_range.db')
     shutil.copy2(snap, bad_snap)
     bs = sqlite3.connect(bad_snap)
-    bs.execute('DELETE FROM ie_process WHERE id IN (SELECT id FROM ie_process LIMIT 60)')
+    _cur = bs.execute('DELETE FROM ie_process WHERE id IN (SELECT id FROM ie_process LIMIT 60)')
+    _deleted = _cur.rowcount
     bs.commit()
     integ_bad = bs.execute('PRAGMA integrity_check(1)').fetchone()[0]
     bs.close()
@@ -231,6 +243,10 @@ def main():
     rec('②b 紅向：快照落在區間外 → 必須紅（證明夾擠不是裝飾）', not ok_out,
         '快照=%s 區間=[%s, %s] → %s' % (out_n, pre_counts['ie_process'],
                                         post_counts['ie_process'], det_out[:44]))
+    red('②b 快照刪 60 列落到區間外', '②b-verify_snapshot',
+        ('②b-verify_snapshot', ok_in, (ok_in, B._counts(snap)[0]['ie_process'], det_in)),
+        ('②b-verify_snapshot', ok_out, (ok_out, out_n, det_out)),
+        None if _deleted == 60 else '破壞沒下成功:DELETE 只刪了 %s 列(要 60)' % _deleted)
 
     # ── ③ 輪替舊份真刪（日14/週8）──────────────────────────────────────────
     head('③ 輪替舊份真刪（日14/週8）')
@@ -264,6 +280,7 @@ def main():
     #   比出來的差異是「時間過去了」，不是「備份壞了」。這正是 verify_snapshot 那個 bug 的同一面。
     good_ok, good_detail = B.verify(victim, victim)
     rec('⑤ 毀損前驗份是綠的（對照組）', good_ok, f'自我一致 {good_detail[:40]}')
+    st0 = B.status(dst_dir=bdir, offsite='')      # 紅向框架:毀損前的 status 告警(正向觀測值)
     # ★用「截斷」當毀損法，因為那才是現場真的會發生的壞法：磁碟寫滿/拔電導致寫到一半。
     #   第一版寫 garbage 到 offset 1024 → 驗份沒變紅，查了才知道那裡是 page1 的**未使用空隙**，
     #   SQLite 根本不讀它，integrity_check 當然不會抱怨。實測各種壞法的結果：
@@ -274,17 +291,27 @@ def main():
     os.truncate(victim, size // 2)
     bad_ok, bad_detail = B.verify(victim, victim)
     rec('⑤ 毀損後（截斷一半）驗份變紅', not bad_ok, bad_detail[:60])
+    red('⑤ 備份截斷一半', '⑤-verify', ('⑤-verify', good_ok, (good_ok, good_detail)), ('⑤-verify', bad_ok, (bad_ok, bad_detail)),
+        None if os.path.getsize(victim) == size // 2 and size // 2 < size else '破壞沒下成功:截斷後大小沒變')
     # 再驗一種：資料頁被寫髒
     victim2 = victim + '.g'
     shutil.copy2(os.path.join(bdir, [f for f in os.listdir(bdir) if f.endswith('.db')][0]), victim2)
+    good2_ok, good2_detail = B.verify(victim2, victim2)      # 紅向框架:寫髒前先取正向觀測值
+    _b0 = open(victim2, 'rb').read()
     with open(victim2, 'r+b') as f:
         f.seek(8192)
         f.write(b'\xde\xad\xbe\xef' * 256)
+    _b1 = open(victim2, 'rb').read()
     bad2_ok, bad2_detail = B.verify(victim2, victim2)
     rec('⑤ 毀損後（資料頁寫髒）驗份也變紅', not bad2_ok, bad2_detail[:50])
+    red('⑤ 資料頁寫髒', '⑤-verify-dirty', ('⑤-verify-dirty', good2_ok, (good2_ok, good2_detail)),
+        ('⑤-verify-dirty', bad2_ok, (bad2_ok, bad2_detail)),
+        None if (len(_b0) >= 8192 + 1024 and len(_b1) == len(_b0) and _b1 != _b0) else '破壞沒下成功:資料頁沒被寫髒(檔太小或內容沒變)')
     os.remove(victim2)
     st = B.status(dst_dir=bdir, offsite='')
     rec('⑤ status 冒出告警（manager 頁看得到紅字）', len(st['alerts']) > 0, f'{st["alerts"][:2]}')
+    red('⑤ 備份截斷 → status 告警', '⑤-status', ('⑤-status', len(st0['alerts']) == 0, st0['alerts']),
+        ('⑤-status', len(st['alerts']) == 0, st['alerts']))
     os.remove(victim)
 
     # ── ⑧ 磁碟門檻 → 告警且備份未中斷 ────────────────────────────────────
@@ -294,6 +321,9 @@ def main():
     huge = free_gb + 1000
     d8 = B.disk_check(bdir, min_free_gb=huge, src=db)
     rec('⑧ 磁碟門檻偵測到不足', d8['low'], d8['msg'])
+    d8_0 = B.disk_check(bdir, min_free_gb=0.0, src=db)     # 紅向框架:門檻 0(好輸入)的正向觀測值
+    red('⑧ 門檻設成比可用空間大', '⑧-disk_check', ('⑧-disk_check', not d8_0['low'], (d8_0['low'], d8_0['msg'])),
+        ('⑧-disk_check', not d8['low'], (d8['low'], d8['msg'])))
     n_before = len([f for f in os.listdir(bdir) if f.endswith('.db')])
     r8 = B.backup(src=db, dst_dir=bdir, offsite='', keep_days=30, )
     n_after = len([f for f in os.listdir(bdir) if f.endswith('.db')])
@@ -430,8 +460,9 @@ def main():
     npass = sum(1 for _, ok in R if ok)
     print('\n' + '=' * 70)
     print(f'  B1 自測：{npass} PASS / {len(R) - npass} FAIL / {len(R)} 項')
+    print('紅向框架:' + RF.summary(VERDICTS))
     print('=' * 70)
-    return 0 if npass == len(R) else 1
+    return 0 if (npass == len(R) and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

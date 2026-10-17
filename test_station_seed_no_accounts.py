@@ -18,6 +18,8 @@ if getattr(sys.stdout, 'reconfigure', None):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FB = os.path.join(ROOT, 'flask_backend')
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF       # noqa: E402  紅向框架(第十六項第 1 件)
 OLD_REV = 'cb1ce9a'
 
 
@@ -47,11 +49,15 @@ def add_user(dbp, name):
         raise SystemExit('前提失敗:建既有帳號不成:' + (p.stderr or '')[-400:])
 
 
-def run(station_path):
+def run(station_path, obs=None):
     res = []
+    obs = [] if obs is None else obs
 
     def check(name, ok, got):
         res.append(ok)
+        if not name.startswith('前提'):
+            obs.append((name.split(' ')[0], ok, got))   # 觀測值 = SEED 字面計數 / seed 後庫裡實際帳號清單
+
         print('  [%s] %s — %s' % ('OK' if ok else 'NG', name, got))
 
     home = tempfile.mkdtemp(prefix='seedtest_')
@@ -89,13 +95,24 @@ def main():
                 return 2
             old = os.path.join(tmp, 'station.py')
             open(old, 'wb').write(p.stdout)
+            # 紅向框架:先跑正向(現行)取觀測值基準;機制層:改前版本必須與現行不同
+            print('正向(現行,取觀測值基準)')
+            obs0 = []
+            run(os.path.join(ROOT, 'station.py'), obs0)
+            base_obs = RF.observations(obs0)
+            mech = None if p.stdout != open(os.path.join(ROOT, 'station.py'), 'rb').read() else '改前版本與現行 station.py 完全相同'
             print('紅向:改前版本 %s:station.py(含補帳號)' % OLD_REV)
-            res = run(old)
+            obs1 = []
+            res = run(old, obs1)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         red = res.count(False)
+        vs = [RF.judge('改前版本 %s → %s' % (OLD_REV, t), t, base_obs, obs1, mech) for t in ('S1', 'S2', 'S3')]
+        for v in vs:
+            print('  ' + v.line())
         print('紅向結果:%d 項翻紅(S1、S2、S3 都要紅,前提要綠)' % red)
-        return 0 if (not res[0] and not res[2] and not res[4] and res[3]) else 1
+        print('紅向框架:' + RF.summary(vs))
+        return 0 if (not res[0] and not res[2] and not res[4] and res[3] and all(v.counted for v in vs)) else 1
     res = run(os.path.join(ROOT, 'station.py'))
     print('%d/%d' % (res.count(True), len(res)))
     return 0 if all(res) else 1

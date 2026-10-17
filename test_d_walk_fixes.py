@@ -28,6 +28,10 @@ def ck(n, ok, d=''):
     RES.append((n, bool(ok)))
     print(('✓ ' if ok else '✗ ') + n + ('' if ok else '   ← ' + str(d)[:300]))
     sys.stdout.flush()
+    if os.environ.get('RF_OBS'):   # 紅向框架:印出被測行為的觀測值(d;沒給 d 時記檢查結果本身)
+        import json as _j
+        print('RFOBS	' + _j.dumps([n, bool(ok), d if not (isinstance(d, str) and d == '') else bool(ok)], ensure_ascii=False, default=str))
+        sys.stdout.flush()
 
 
 P = os.path.join(tempfile.mkdtemp(prefix='dwalk_'), 'x.db')
@@ -138,7 +142,8 @@ r2 = mg.get('/api/model/%d/ie?eolr=60&segment=%s&stage_id=%s' % (M, SEG, SID))
 ck('D-3 manager 讀送審版也是 200', r2.status_code == 200, r2.status_code)
 
 # ── D-4 admin 更新鍵 ────────────────────────────────────────────────────────
-ck('D-4 admin 打 /api/update/status → 403', S['adm'].get('/api/update/status').status_code == 403)
+_sc = S['adm'].get('/api/update/status').status_code
+ck('D-4 admin 打 /api/update/status → 403', _sc == 403, _sc)
 ck('D-4 manager 打 /api/update/status 不是 403', S['mgr'].get('/api/update/status').status_code != 403)
 for u in ('ed', 'vw', 'ag'):
     ck('D-4 %s 打 /api/update/status → 403' % u, S[u].get('/api/update/status').status_code == 403)

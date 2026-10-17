@@ -22,6 +22,14 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 FB = os.path.join(ROOT, 'flask_backend')
 PW = 'asg2026x'
 RES = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
+BASE_ROWS = []
+
+
+def arow(fid, r):
+    """被測行為:指派函式回傳;ok = 有擋住(產品正確)。"""
+    return (fid, r.get('ok') is False and r.get('missing') == 'model', (r.get('ok'), r.get('code'), r.get('missing')))
 
 
 def ck(n, ok, d=''):
@@ -71,8 +79,10 @@ def main():
     r = db.assign_model_to_user(B, uid)
     ck('一-2 Model 底下沒有 ART → 擋,code=ASSIGN_PRECONDITION,指名缺 ART', r.get('ok') is False and r.get('code') == 'ASSIGN_PRECONDITION' and r.get('missing') == 'art' and 'ART' in r.get('error', ''), r)
     r = db.assign_model_to_user(C, uid)
+    BASE_ROWS.append(arow('model.C', r))
     ck('一-3 Model 為空(鍵空白)但有 ART → 擋,指名缺 Model', r.get('ok') is False and r.get('missing') == 'model' and 'Model' in r.get('error', ''), r)
     r = db.set_ie_assignment(hU, uid)
+    BASE_ROWS.append(arow('header.hU', r))
     ck('一-4 ART 沒掛任何 Model 的 header → 擋,指名缺 Model', r.get('ok') is False and r.get('missing') == 'model', r)
     r = db.set_ie_assignment(hB, uid)
     ck('一-5 沒有任何 ART 的 header → 擋,指名缺 ART', r.get('ok') is False and r.get('missing') == 'art', r)
@@ -163,14 +173,22 @@ def main():
     o1, o2 = db.assign_block_for_header, db.assign_block_for_model
     db.assign_block_for_header = lambda *a, **k: None
     db.assign_block_for_model = lambda *a, **k: None
+    mech = None if (db.assign_block_for_header is not o1 and db.assign_block_for_model is not o2) else 'assign_block_* 沒被換掉'
     n3 = n_assign(P)
     rr = db.set_ie_assignment(hU, uid)
     rr2 = db.assign_model_to_user(C, uid)
     db.assign_block_for_header, db.assign_block_for_model = o1, o2
+    VS = []
+    for nm, t in (('四 拿掉檢查 → header 路 set_ie_assignment(hU)', 'header.hU'), ('四 拿掉檢查 → model 路 assign_model_to_user(C)', 'model.C')):
+        v = RF.judge(nm, t, RF.observations(BASE_ROWS), [arow('header.hU', rr), arow('model.C', rr2)], mech)
+        VS.append(v)
+        print('  ' + v.line())
+        ck('紅向框架判有效:' + nm, v.counted, v.why)
     ck('四 紅向:拿掉檢查 → 沒有 Model 的型體真的派得出去(證明上面的擋不是永遠綠)', rr.get('ok') and rr2.get('ok') and n_assign(P) > n3, (rr, rr2, n3, n_assign(P)))
 
     print('=' * 50)
     print('指派前置條件:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+    print('紅向框架:' + RF.summary(VS))
     return 0 if all(RES) else 1
 
 

@@ -60,6 +60,21 @@ DB = os.path.join(WORKDIR, 'r12_work.db')
 BK = os.path.join(WORKDIR, 'backup')
 
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+OBS_PRE = []    # 遷移前真塞孤兒的實際結果(紅向 D1-前d 的觀測值)
+OBS_POS = []    # 遷移後 D1-4 的實際結果(正向觀測值)
+
+
+def _orow(lab, wrote, m):
+    return ('D1-4:' + lab, (not wrote) and 'FOREIGN KEY' in m.upper(), (bool(wrote), 'FOREIGN KEY' in m.upper()))
+
+
+def _v(v):
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
 
 
 def ck(name, ok, detail=''):
@@ -262,8 +277,12 @@ def main():
                if ct in tabs0 and pt in tabs0 and not has_fk(c, ct, cc, pt)]
     ck('D1-前c ★遷移前沒有 FK 定義的關聯數（＝孤兒寫得進去的那些）', True,
        '%d 條' % len(noblock))
-    wrote0 = [lab for lab in ('ie_stage.header_id', 'ie_process.header_id')
-              if try_orphan(c, *lab.split('.'))[0]]
+    wrote0 = []
+    for lab in ('ie_stage.header_id', 'ie_process.header_id'):
+        _w, _m = try_orphan(c, *lab.split('.'))
+        OBS_PRE.append(_orow(lab, _w, _m))
+        if _w:
+            wrote0.append(lab)
     ck('D1-前d ★遷移前真塞孤兒列：確實寫得進去（＝這批不是在修一個不存在的病）',
        len(wrote0) == 2, '寫得進去的：%s' % wrote0)
     c.close()
@@ -303,8 +322,13 @@ def main():
             ck('D1-4[%s.%s → %s.%s]' % (ct, cc, pt, pc), False, '表不存在，無法舉證')
             continue
         wrote, m = try_orphan(c, ct, cc)
+        OBS_POS.append(_orow('%s.%s' % (ct, cc), wrote, m))
         ck('D1-4[%s.%s → %s.%s] 孤兒被擋' % (ct, cc, pt, pc),
            (not wrote) and 'FOREIGN KEY' in m.upper(), m)
+    # 紅向框架:D1-前d = 「沒有本批 FK(遷移前)」那個狀態下同一支 try_orphan 的實際結果
+    _base = RF.observations(OBS_POS)
+    for lab in ('ie_stage.header_id', 'ie_process.header_id'):
+        _v(RF.judge('D1-前d 遷移前(無 FK)真塞孤兒 %s' % lab, 'D1-4:' + lab, _base, OBS_PRE))
 
     h('D1-5 唯一鍵 ／ D1-6 CASCADE ／ D1-7 例外清單自證')
     hid, nm = c.execute('SELECT header_id, stage_name FROM ie_stage LIMIT 1').fetchone()
@@ -358,6 +382,7 @@ def main():
     ok, msg = migrate.rollback_one(conn, 'M001')
     ck('D2-1 ★拒絕跳號回退（只准退最後一支）', (not ok) and 'M001' in msg, msg[:80])
     ok, msg = migrate.rollback_one(conn)
+    rb_ok, rb_msg = ok, msg
     ck('D2-2 ★實際演練回退一次：M033 回退成功', ok, msg)
     conn.close()
 
@@ -376,6 +401,9 @@ def main():
     ck('D2-5 schema_migrations 內 M033 已移除',
        'M033' not in set(migrate.applied_ids(c)))
     wrote, m = try_orphan(c, 'ie_stage', 'header_id')
+    _v(RF.judge('D2-6 回退一支 migration 後真塞孤兒 ie_stage.header_id', 'D1-4:ie_stage.header_id',
+                RF.observations(OBS_POS), [_orow('ie_stage.header_id', wrote, m)],
+                None if rb_ok else '破壞沒下成功:rollback_one 沒回退成功(%s)' % str(rb_msg)[:80]))
     ck('D2-6 ★紅向：回退**真的**把保護拿掉了（孤兒又寫得進去 → 前面那些綠不是永遠綠）',
        wrote, m)
     c.close()
@@ -397,6 +425,9 @@ def main():
        S3_ddl == S1_ddl, '%d 張表 DDL sha256 全等' % len(present1))
     ck('D2-9 ★三趟之後資料仍逐格對得上舊欄（零損失不是只在第一趟成立）',
        all(fp(c, t, COLS0.get(t))[1] == S0[t][1] for t in present0))
+    _v(RF.judge('D2-10 回退後 DDL', 'DDL==S1', RF.observations([('DDL==S1', True, S1_ddl)]),
+                [('DDL==S1', S2_ddl == S1_ddl, S2_ddl)],
+                None if rb_ok else '破壞沒下成功:rollback_one 沒回退成功(%s)' % str(rb_msg)[:80]))
     ck('D2-10 ★S1 與 S2 的 DDL 必須不同（相同就代表回退根本沒作用 ＝ 前面全是空測）',
        S1_ddl != S2_ddl,
        '不同的表 %d 張' % sum(1 for t in present1 if S1_ddl[t] != S2_ddl[t]))
@@ -546,13 +577,34 @@ def main():
     b = len(R) - g
     print('\n' + '=' * 96)
     print('R12 資料層 D1–D4： %d 綠 / %d 紅' % (g, b))
+    print('紅向框架:' + RF.summary(VERDICTS))
     for n, o in R:
         if not o:
             print('   [紅] %s' % n)
     print('=' * 96)
     shutil.rmtree(WORKDIR, ignore_errors=True)
-    return 0 if b == 0 else 1
+    return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
+
+
+EXPECTED_REDS = [('D1-前d 遷移前(無 FK)真塞孤兒 ie_stage.header_id', 'D1-4:ie_stage.header_id'),
+                 ('D1-前d 遷移前(無 FK)真塞孤兒 ie_process.header_id', 'D1-4:ie_process.header_id'),
+                 ('D2-6 回退一支 migration 後真塞孤兒 ie_stage.header_id', 'D1-4:ie_stage.header_id'),
+                 ('D2-10 回退後 DDL', 'DDL==S1')]
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as _e:
+        # 紅向框架:中斷 = 沒跑到的紅向一律判無效(不得當成沒有這個紅向)
+        import traceback
+        traceback.print_exc()
+        _done = {v.name for v in VERDICTS}
+        for _nm, _t in EXPECTED_REDS:
+            if _nm not in _done:
+                _vv = RF.Verdict(_nm, _t, RF.INVALID, '測試在此紅向之前中斷(%s: %s),紅向沒跑到' % (type(_e).__name__, str(_e)[:80]))
+                VERDICTS.append(_vv)
+                print('  ' + _vv.line())
+        print('紅向框架:' + RF.summary(VERDICTS))
+        shutil.rmtree(WORKDIR, ignore_errors=True)
+        sys.exit(1)

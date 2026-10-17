@@ -25,6 +25,22 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 FB = os.path.join(ROOT, 'flask_backend')
 PW = 'grd2026xyz'
 RES = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def judge(name, target, base_rows, red_rows, mech=None):
+    v = RF.judge(name, target, RF.observations(base_rows), red_rows, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    ck('紅向框架判有效:' + name, v.counted, v.why)
+
+
+def fn_rows(P, ids, r, r2):
+    """函式層兩個動作的結果列;ok = 檢查有擋住(產品正確)。"""
+    return [('fn.remove', r.get('code') == 'ASSIGNED_ART_REMOVE', (r.get('ok'), r.get('code'), r.get('deleted_header'), n_assign(P, ids['hY']))),
+            ('fn.transfer', r2.get('code') == 'ASSIGNED_ART_REMOVE', (r2.get('ok'), r2.get('code')))]
 
 
 def ck(n, ok, d=''):
@@ -160,9 +176,12 @@ def main():
     try:
         ck_ = login(base)
         n0 = n_assign(P2)
+        BASE_API = []
         st, j = api(base, ck_, '/api/ie/remove_art', {'header_id': hY, 'art': 'GRD-Y', 'confirm_delete': True})
+        BASE_API.append(('api.remove', st == 422, (st, j.get('code'))))
         ck('二-1 API remove_art:已指派、最後一個 ART → 422(不是 200),code 與 assigned_to', st == 422 and j.get('code') == 'ASSIGNED_ART_REMOVE' and j.get('assigned_to'), (st, j))
         st, j = api(base, ck_, '/api/ie/transfer_art', {'items': [{'art': 'GRD-Y', 'header_id': hY}], 'to_model_id': None})
+        BASE_API.append(('api.transfer', st == 422, (st, j.get('code'))))
         ck('二-2 API transfer_art:已指派、抽離 Model → 422,錯誤訊息指名陳員工', st == 422 and j.get('code') == 'ASSIGNED_ART_REMOVE' and '陳員工' in j.get('error', ''), (st, j))
         ck('二-3 被擋的兩次沒有改任何東西(指派數、ART 歸屬)', n_assign(P2) == n0 and q(P2, "select model_id from ob_articles where art='GRD-Y'") == [(ids['G2'],)], n_assign(P2))
         st, j = api(base, ck_, '/api/ie/remove_art', {'header_id': hX, 'art': 'GRD-X1'})
@@ -182,6 +201,7 @@ def main():
             pg.click('#atlas-dlg-ok'); pg.wait_for_timeout(900)
             tx = pg.locator('#msg').inner_text()
             ck('三-1 畫面(Model 管理 ✕ 抽掉):顯示原因並指名已指派給陳員工', '陳員工' in tx and '解除指派' in tx, tx)
+            BASE_API.append(('ui.unassign', '解除指派' in tx, ('解除指派' in tx, '已抽掉' in tx)))
             ck('三-1b 資料沒變(ART 仍掛在 GRD-2)', q(P2, "select model_id from ob_articles where art='GRD-Y'") == [(ids['G2'],)])
             # IE 介面:移除 ART
             pg.goto(base + '/ie', wait_until='domcontentloaded'); pg.wait_for_timeout(1200)
@@ -200,48 +220,76 @@ def main():
 
     # ── 四 紅向 ──
     # (a) 函式層:拿掉檢查
+    # 紅向框架:正向基準 —— 另一份新庫、同兩個動作、不破壞
+    P3b = os.path.join(tempfile.mkdtemp(prefix='grd3b_'), 'cb.db')
+    db, idsb = build(P3b)
+    base_fn = fn_rows(P3b, idsb, db.remove_art_from_header('GRD-Y', idsb['hY'], confirm_delete=True),
+                      db.transfer_arts([{'art': 'GRD-W2', 'header_id': idsb['hW']}], to_model_id=None, user='mgr'))
     P3 = os.path.join(tempfile.mkdtemp(prefix='grd3_'), 'c.db')
     db, ids = build(P3)
     o = db._assignees_of_header
     db._assignees_of_header = lambda *a, **k: []
+    mech_a = None if db._assignees_of_header is not o else '_assignees_of_header 沒被換掉'
     r = db.remove_art_from_header('GRD-Y', ids['hY'], confirm_delete=True)
     r2 = db.transfer_arts([{'art': 'GRD-W2', 'header_id': ids['hW']}], to_model_id=None, user='mgr')
     db._assignees_of_header = o
+    judge('四-a 函式層拿掉檢查 → remove_art_from_header', 'fn.remove', base_fn, fn_rows(P3, ids, r, r2), mech_a)
+    judge('四-a 函式層拿掉檢查 → transfer_arts(W2 抽離 Model)', 'fn.transfer', base_fn, fn_rows(P3, ids, r, r2), mech_a)
     ck('四-a 紅向(函式層):拿掉檢查 → 已指派的真的被移到沒有 ART(指派一起消失)、Model 真的被抽掉', r.get('ok') is True and r.get('deleted_header') is True
        and n_assign(P3, ids['hY']) == 0 and r2.get('ok') is True, (r, r2))
     # (b) 整台服務拿掉檢查
-    P4 = os.path.join(tempfile.mkdtemp(prefix='grd4_'), 'd.db')
-    db, ids = build(P4)
-    srv, base = start(P4, red='noassignedguard')
-    try:
-        ck_ = login(base)
-        st, j = api(base, ck_, '/api/ie/remove_art', {'header_id': ids['hY'], 'art': 'GRD-Y', 'confirm_delete': True})
-        ck('四-b 紅向(API):拿掉檢查 → 回 200、已指派的真的被清掉(證明二-1 的 422 不是永遠綠)', st == 200 and n_assign(P4, ids['hY']) == 0, (st, j))
-        st, j = api(base, ck_, '/api/ie/transfer_art', {'items': [{'art': 'GRD-W2', 'header_id': ids['hW']}], 'to_model_id': None})
-        ck('四-c 紅向(API):拿掉檢查 → transfer_art 回 200', st == 200 and j.get('ok') is True, (st, j))
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
-            br = pw.chromium.launch()
-            pg = br.new_context(viewport={'width': 1500, 'height': 1000}).new_page()
-            pg.set_default_timeout(15000)          # 掛住就讓它紅,不要拖到整輪逾時
-            pg.goto(base + '/login', wait_until='domcontentloaded')
-            pg.locator('#username').fill('mgr'); pg.locator('#password').fill(PW)
-            pg.click('button[type=submit]'); pg.wait_for_timeout(1200)
-            pg.goto(base + '/models', wait_until='domcontentloaded'); pg.wait_for_timeout(1000)
-            pg.evaluate("(h)=>{unassign('GRD-W1',h); return 1}", ids['hW']); pg.wait_for_timeout(500)
-            pg.click('#atlas-dlg-ok'); pg.wait_for_timeout(900)
-            tx = pg.locator('#msg').inner_text()
-            ck('四-d 紅向(畫面):拿掉檢查 → 畫面不再出現「解除指派」的擋(顯示已抽掉)', '解除指派' not in tx and '已抽掉' in tx, tx)
-            br.close()
-    finally:
-        srv.terminate()
+    # 紅向框架:正向基準 = 同一份新庫、同一串動作、正常服務(red='');紅向 = noassignedguard。兩輪動作逐字相同。
+    def seq(red):
+        P4 = os.path.join(tempfile.mkdtemp(prefix='grd4_'), 'd.db')
+        db, ids = build(P4)
+        srv, base = start(P4, red=red)
+        rows = []
+        lab = '紅向' if red else '正向基準'
         try:
-            srv.wait(timeout=10)
-        except Exception:
-            srv.kill()
+            ck_ = login(base)
+            st, j = api(base, ck_, '/api/ie/remove_art', {'header_id': ids['hY'], 'art': 'GRD-Y', 'confirm_delete': True})
+            rows.append(('api.remove', st == 422, (st, j.get('code'), n_assign(P4, ids['hY']))))
+            if red:
+                ck('四-b 紅向(API):拿掉檢查 → 回 200、已指派的真的被清掉(證明二-1 的 422 不是永遠綠)', st == 200 and n_assign(P4, ids['hY']) == 0, (st, j))
+            st, j = api(base, ck_, '/api/ie/transfer_art', {'items': [{'art': 'GRD-W2', 'header_id': ids['hW']}], 'to_model_id': None})
+            rows.append(('api.transfer', st == 422, (st, j.get('code'))))
+            if red:
+                ck('四-c 紅向(API):拿掉檢查 → transfer_art 回 200', st == 200 and j.get('ok') is True, (st, j))
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as pw:
+                br = pw.chromium.launch()
+                pg = br.new_context(viewport={'width': 1500, 'height': 1000}).new_page()
+                pg.set_default_timeout(15000)          # 掛住就讓它紅,不要拖到整輪逾時
+                pg.goto(base + '/login', wait_until='domcontentloaded')
+                pg.locator('#username').fill('mgr'); pg.locator('#password').fill(PW)
+                pg.click('button[type=submit]'); pg.wait_for_timeout(1200)
+                pg.goto(base + '/models', wait_until='domcontentloaded'); pg.wait_for_timeout(1000)
+                pg.evaluate("(h)=>{unassign('GRD-W1',h); return 1}", ids['hW']); pg.wait_for_timeout(500)
+                pg.click('#atlas-dlg-ok'); pg.wait_for_timeout(900)
+                tx = pg.locator('#msg').inner_text()
+                if red:
+                    ck('四-d 紅向(畫面):拿掉檢查 → 畫面不再出現「解除指派」的擋(顯示已抽掉)', '解除指派' not in tx and '已抽掉' in tx, tx)
+                rows.append(('ui.unassign', '解除指派' in tx, ('解除指派' in tx, '已抽掉' in tx)))
+                br.close()
+        except Exception as ex:
+            ck('四-b~d %s那一輪跑完沒中斷' % lab, False, repr(ex)[:200])
+        finally:
+            srv.terminate()
+            try:
+                srv.wait(timeout=10)
+            except Exception:
+                srv.kill()
+        return rows
+    BASE_SEQ = seq('')
+    RED_API = seq('noassignedguard')
+    # 機制層:_red_server 換不掉就 exit 97、根本起不來 → 該輪沒有觀測值(judge 自然判無效)
+    judge('四-b 整台服務拿掉檢查(noassignedguard)→ API remove_art', 'api.remove', BASE_SEQ, RED_API)
+    judge('四-c 整台服務拿掉檢查(noassignedguard)→ API transfer_art', 'api.transfer', BASE_SEQ, RED_API)
+    judge('四-d 整台服務拿掉檢查(noassignedguard)→ 畫面 ✕ 抽掉', 'ui.unassign', BASE_SEQ, RED_API)
 
     print('=' * 50)
     print('已指派 header 移走 ART 防呆:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if all(RES) else 1
 
 

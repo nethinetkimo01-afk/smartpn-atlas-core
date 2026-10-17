@@ -38,6 +38,21 @@ DB = os.environ.get('SANDBOX_DST',
 MONTH = os.environ.get('E2E_MONTH', '2026-06')
 
 PASS = FAIL = 0
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def _v(v):
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
+
+
+def identity_red(name, target, base_rows, why):
+    v = RF.judge(name, target, RF.observations(base_rows), [])
+    v.why = '恆等式紅向:%s(框架:%s)' % (why, v.why)
+    return _v(v)
 _cj = http.cookiejar.CookieJar()
 _op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cj))
 
@@ -135,6 +150,11 @@ if target:
        'status=%d resp=%s' % (s, json.dumps(r, ensure_ascii=False)[:80]))
 
     b1 = bianche_row(art, lean)
+    # 紅向框架:改製令(資料面破壞)→ 編製表端點回的 qty;斷言「編製表 qty == 改前值」在改後必須翻紅
+    _v(RF.judge('A 改製令 qty +777(活來源)', '編製表qty=原值',
+                RF.observations([('編製表qty=原值', True, bqty0)]),
+                [('編製表qty=原值', bool(b1) and b1.get('qty') == bqty0, b1.get('qty') if b1 else None)],
+                None if (s == 200 and r.get('ok')) else '破壞沒下成功:改製令 API 回 %s %s' % (s, r)))
     ok('A-3 ★活來源：編製表該列 qty **跟著變了**（不是靜態快照）',
        b1 and b1.get('qty') != bqty0 and int(b1.get('qty') or 0) - int(bqty0 or 0) == 777,
        '編製表 qty %s → %s（差 %s）' % (bqty0, b1.get('qty') if b1 else None,
@@ -162,6 +182,7 @@ if target:
     s, r = call('/api/ds04/order/%d' % oid, dict(target, qty=qty0, month=MONTH), method='PUT')
     ok('B-1 前提（解鎖態）：改製令**成功**——證明「擋下」不是因為別的原因',
        s == 200 and r.get('ok'), 'resp=%s' % json.dumps(r, ensure_ascii=False)[:80])
+    base_b = RF.observations([('改製令放行', bool(s == 200 and r.get('ok')), (s, bool(r.get('ok'))))])
 
     s, r = call('/api/ds04/lock', {'action': 'lock', 'month': MONTH})
     s2, lk = call('/api/ds04/lock?month=%s' % MONTH)
@@ -172,6 +193,9 @@ if target:
     s, r = call('/api/ds04/order/%d' % oid,
                 dict(target, qty=qty0 + 999, month=MONTH), method='PUT')
     q_after = ro('SELECT qty FROM ds04_orders WHERE id=?', (oid,))[0]['qty']
+    _v(RF.judge('B-3 鎖定後改製令', '改製令放行', base_b,
+                [('改製令放行', bool(s == 200 and r.get('ok')), (s, bool(r.get('ok'))))],
+                None if lk.get('locked') else '破壞沒下成功:鎖定後查到 locked=%s' % lk.get('locked')))
     ok('B-3 ★紅向（鎖上必須真的擋）：鎖定後改製令被拒**且 DB 真的沒被改**',
        (not r.get('ok')) and q_before == q_after,
        'resp.ok=%s DB qty %s → %s' % (r.get('ok'), q_before, q_after))
@@ -288,6 +312,8 @@ ok('D-2c ★紅向：把外包列當自製算 → 同一批資料**必須判紅*
            - float(r.get('cutting_mp') or 0)) > 0.01
        for r in brows if r.get('is_outsource')),
    '若改用自製公式套外包列，會有列判紅＝外包規則確實在改變結果')
+identity_red('D-2c 把外包列當自製算', 'D-2', [('D-2', len(bad_rows) == 0, len(bad_rows))],
+             '只在測試裡換一條公式重算同一批端點資料,編製表端點沒被破壞也沒重跑')
 
 nz = sum(1 for r in brows for k in NINE if (r.get(k) or 0) != 0)
 ok('D-3 前提斷言：九段不是整片 0（整片 0 會讓 D-2 恆綠＝假綠）',
@@ -299,6 +325,8 @@ bad_fake = abs((float(fake.get('cutting_ie_mp') or 0) - float(fake.get('cutting_
                - float(fake['cutting_mp'])) > 0.01
 ok('D-4 ★紅向：把一段的 mp 灌 +5 → 同一條檢查式**必須判紅**（證明 D-2 不是恆綠）',
    bad_fake, '注入後 cutting_mp=%s 檢查判紅=%s' % (fake.get('cutting_mp'), bad_fake))
+identity_red('D-4 把一段 mp 灌 +5', 'D-2', [('D-2', len(bad_rows) == 0, len(bad_rows))],
+             '只改測試手上的一列副本(fake)再套測試自己的式子,編製表端點沒被破壞也沒重跑')
 
 tot_bad = []
 for r in brows:
@@ -384,5 +412,6 @@ ok('E-8 勾選表 Read 可達（回 %d）' % s, s == 200,
 
 print('\n' + '=' * 74)
 print('結果：%d 綠 / %d 紅' % (PASS, FAIL))
+print('紅向框架:' + RF.summary(VERDICTS))
 print('=' * 74)
-sys.exit(FAIL)
+sys.exit(FAIL or (0 if all(v.counted for v in VERDICTS) else 1))

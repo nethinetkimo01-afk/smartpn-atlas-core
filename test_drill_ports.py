@@ -20,13 +20,15 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import drill_ports as dp  # noqa: E402
+import redframe as RF     # noqa: E402  紅向框架(第十六項第 1 件)
+MECH = {}
 
 PORT = int(os.environ.get('ATLAS_DRILL_PORT') or '5799')
 RES = []
 
 
-def ck(n, ok, d=''):
-    RES.append((n, bool(ok)))
+def ck(n, ok, d='', got=None):
+    RES.append((n, bool(ok), got))   # got = 被測產品行為的實際值(紅向框架行為層用)
     print('  [%s] %s%s' % ('OK' if ok else 'NG', n, '' if ok else '   ← ' + str(d)[:500]))
 
 
@@ -57,8 +59,12 @@ def wait(cond, budget=20):
 
 def main(red=None):
     RES.clear()
+    MECH.clear()
     if red == 1:
+        _og = dp.guards
         dp.guards = lambda port, procs, locks=None: []
+        if dp.guards is _og:
+            MECH[1] = 'dp.guards 沒被換掉'
     s = dp.snapshot(PORT)
     if not s['clean']:
         print('[X] 演練埠 %d 一開始就不乾淨,不測:\n%s' % (PORT, '\n'.join(dp.describe(s))))
@@ -85,7 +91,8 @@ def main(red=None):
         time.sleep(1)
         s = dp.snapshot(PORT)
         ck('D3 演練埠看門狗活著但沒聽埠 → 快照照樣不乾淨', not s['clean'] and not s['listeners'] and any('watchdog.py' in (g.get('cmd') or '') for g in s['guards']),
-           '\n'.join(dp.describe(s)))
+           '\n'.join(dp.describe(s)),
+           got=(s['clean'], len(s['listeners']), sum('watchdog.py' in (g.get('cmd') or '') for g in s['guards'])))
         dp.clean(PORT)
         live, stop, selfp = (os.path.join(d, x) for x in ('live.jsonl', 'stop', 'self.jsonl'))
         w = subprocess.Popen([sys.executable, os.path.join(ROOT, 'tools', 'drill_ports.py'), 'watch', '--port', str(PORT), '--out', live, '--stop', stop],
@@ -104,26 +111,32 @@ def main(red=None):
         w.wait(timeout=30)
         if red == 2:
             selfp = None
+            if os.path.exists(os.path.join(d, 'self.jsonl')) is False:
+                MECH[2] = '自記清單本來就不存在,拿掉它不算破壞'
         lines, foreign = dp.analyze(live, selfp)
         txt = '\n'.join(lines)
         ck('D4 段中監看 + 歸屬:自記的歸「本段自己起的」(PID %d)、沒自記的歸外來(外來恰 1 個)' % p3.pid,
-           ('PID %d(自測自記)' % p3.pid) in txt and foreign == 1 and txt.count('監聽者 PID') == 2, txt)
+           ('PID %d(自測自記)' % p3.pid) in txt and foreign == 1 and txt.count('監聽者 PID') == 2, txt,
+           got=(foreign, txt.count('監聽者 PID'), ('PID %d(自測自記)' % p3.pid) in txt))
         orig_l = dp.listeners
 
         def broken(port, raw_out=None):
             raise RuntimeError('netstat 失敗:rc=1 (自測注入)')
         dp.listeners = broken
         try:
-            s = dp.snapshot(PORT) if red != 3 else (lambda x: dict(x, read_ok=True, clean=True))(dp.snapshot(PORT))
+            s_raw = dp.snapshot(PORT)          # 被測產品的實際輸出
+            # 紅向③原寫法:在測試裡把產品輸出改成 read_ok/clean=True —— 只改測試自己的比較輸入,產品沒被破壞(恆等式)
+            s = s_raw if red != 3 else (lambda x: dict(x, read_ok=True, clean=True))(s_raw)
         finally:
             dp.listeners = orig_l
         ck('D7 讀取失敗 → read_ok=False、clean=False、第一行「快照讀取失敗」', s['read_ok'] is False and s['clean'] is False
-           and dp.describe(s)[0].strip().startswith('★快照讀取失敗'), (s.get('read_ok'), s.get('clean'), dp.describe(s)[:1]))
+           and dp.describe(s)[0].strip().startswith('★快照讀取失敗'), (s.get('read_ok'), s.get('clean'), dp.describe(s)[:1]),
+           got=(s_raw.get('read_ok'), s_raw.get('clean'), dp.describe(s_raw)[:1]))
         ok, s, killed = dp.clean(PORT)
         ck('D5 清除 → 連續 3 次乾淨;5140 的服務不受影響', ok and s['clean'] and dp.listeners(5140) == other, (ok, dp.describe(s), other, dp.listeners(5140)))
     finally:
         dp.clean(PORT)
-    n = sum(ok for _, ok in RES)
+    n = sum(ok for _, ok, _g in RES)
     print('drill_ports 自測:共 %d 項,通過 %d,不合 %d' % (len(RES), n, len(RES) - n))
     return 0 if n == len(RES) else 1
 
@@ -132,15 +145,31 @@ if __name__ == '__main__':
     if '--redproof' in sys.argv:
         import importlib
         bad = []
+        verdicts = []
+        print('\n── 正向(沒破壞)基準 ──')
+        main()
+
+        def fid_rows():
+            out = []
+            for n, ok, g in RES:
+                out.append((n.split(' ')[0], ok, g))
+            return out
+        base_obs = RF.observations(fid_rows())
         for k, need in ((1, 'D3'), (2, 'D4'), (3, 'D7')):
             importlib.reload(dp)
-            print('\n── 紅向 %s ──' % {1: '①guards 永遠回空', 2: '②analyze 不讀自記清單', 3: '③讀取失敗當成乾淨'}[k])
-            main(red=k)
-            hit = [ok for n, ok in RES if n.startswith(need)]
-            if not hit or hit[0] is not False:
+            nm = {1: '①guards 永遠回空', 2: '②analyze 不讀自記清單', 3: '③讀取失敗當成乾淨'}[k]
+            print('\n── 紅向 %s ──' % nm)
+            rc = main(red=k)
+            rows = fid_rows() if rc != 2 else []
+            v = RF.judge('紅向' + nm, need, base_obs, rows, MECH.get(k))
+            verdicts.append(v)
+            print('  ' + v.line())
+            hit = [ok for n, ok, _g in RES if n.startswith(need)]
+            if not hit or hit[0] is not False or not v.counted:
                 bad.append(need)
             importlib.reload(dp)
             dp.clean(PORT)                                         # 紅向下 guards 被拿掉時清不到看門狗;用原版清乾淨再進下一輪
-        print('\n紅向:%s' % ('全翻紅(3/3)' if not bad else '沒翻紅:%s' % bad))
+        print('\n紅向:%s' % ('全翻紅(3/3)' if not bad else '沒翻紅或框架判非有效:%s' % bad))
+        print('紅向框架:' + RF.summary(verdicts))
         sys.exit(0 if not bad else 1)
     sys.exit(main())

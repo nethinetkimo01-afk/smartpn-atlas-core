@@ -30,6 +30,9 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
 FB = os.path.join(ROOT, 'flask_backend')
 SRC = os.environ.get('ATLAS_D24_TEST_DB') or r'D:\smartpn-secrets\sandbox\me129_sandbox.db'
 WORK = os.path.join(tempfile.gettempdir(), 'd24_test_%d.db' % os.getpid())
@@ -40,6 +43,20 @@ def check(n, ok, d=''):
     R.append((n, bool(ok)))
     print('  %s %s%s' % ('[OK]' if ok else '[RED]', n, ('　— %s' % d) if d else ''))
     return bool(ok)
+
+
+def red(name, tid, base_row, red_fn):
+    """紅向框架(壞輸入式):base_row = 好輸入那次的 (tid, ok, 產品實際值);red_fn() 餵壞輸入回同形狀列。
+    中斷 = 無效。回傳 Verdict。"""
+    mech, red_res = None, []
+    try:
+        red_res = [red_fn()]
+    except Exception as ex:
+        mech = '中斷 %s: %s' % (ex.__class__.__name__, ex)
+    v = RF.judge(name, tid, RF.observations([base_row]), red_res, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
 
 
 def main():
@@ -147,9 +164,13 @@ def main():
     got2 = db.ds04_get_orders(dept='1部', lean='1A')
     o1 = next((x for x in got2['rows'] if x['order_no'] == 'D24T-001'), None)
     o2 = next((x for x in got2['rows'] if x['order_no'] == 'D24T-002'), None)
-    check('②同排量、數量兩倍 → 完成時數兩倍（20 vs 40，非同一常數）',
-          o1 and o2 and o1['complete_hours'] == 20.0 and o2['complete_hours'] == 40.0,
-          '單1=%s 單2=%s' % (o1 and o1['complete_hours'], o2 and o2['complete_hours']))
+    # 紅向框架:被測斷言「完成時數 == 20(單 1:1000÷50)」;正向 = 單 1 的產品值,紅向 = 數量兩倍的單 2 的產品值
+    ch1 = o1 and o1['complete_hours']
+    v2 = red('②★紅向：同排量數量兩倍', '②完成時數==20', ('②完成時數==20', ch1 == 20.0, ch1),
+             lambda: ('②完成時數==20', (o2 and o2['complete_hours']) == 20.0, o2 and o2['complete_hours']))
+    check('②同排量、數量兩倍 → 完成時數兩倍（20 vs 40，非同一常數；框架判有效）',
+          v2.counted and o1 and o2 and o1['complete_hours'] == 20.0 and o2['complete_hours'] == 40.0,
+          '框架 %s／單1=%s 單2=%s' % (v2.state, o1 and o1['complete_hours'], o2 and o2['complete_hours']))
 
     # ── ③ ★fail-loud：不填排量 → 完成時數 None＋指名 ────────────────────
     print('')
@@ -193,9 +214,18 @@ def main():
                             'order_no': 'D24T-901', 'qty': 100, 'per_hour_output': -5, 'user': 't'})
     ra = db.ds04_add_order({'month': month, 'dept': '1部', 'lean': '1A', 'art': 'D24-ART9',
                             'order_no': 'D24T-902', 'qty': 100, 'per_hour_output': 'abc', 'user': 't'})
-    check('⑥排量 0 → 拒收', not r0.get('ok'), str(r0.get('error')))
-    check('⑥排量 -5 → 拒收', not rn.get('ok'), str(rn.get('error')))
-    check('⑥排量 abc → 拒收', not ra.get('ok'), str(ra.get('error')))
+    # 紅向框架(壞輸入式):被測斷言「新增放行且該單進庫 1 列」;觀測值 = (產品回的 ok, 該訂單號在庫裡的列數)。
+    #   正向 = ① 的 D24T-001(排量 50);紅向 = 排量 0／-5／abc。
+    def _n(no):
+        return conn.execute("SELECT COUNT(*) c FROM ds04_orders WHERE version_id=? AND order_no=?", (vid, no)).fetchone()['c']
+    def _row6(r, no):
+        got6 = (bool(r.get('ok')), _n(no))
+        return ('⑥新增放行且進庫', got6 == (True, 1), got6)
+    base6 = _row6(r1, 'D24T-001')
+    for lab, rr_, no in (('0', r0, 'D24T-900'), ('-5', rn, 'D24T-901'), ('abc', ra, 'D24T-902')):
+        v6 = red('⑥★紅向：排量 %s' % lab, '⑥新增放行且進庫', base6, lambda rr_=rr_, no=no: _row6(rr_, no))
+        check('⑥排量 %s → 拒收（框架判有效）' % lab, v6.counted and not rr_.get('ok'),
+              '框架 %s／%s' % (v6.state, rr_.get('error')))
     after = conn.execute("SELECT COUNT(*) c FROM ds04_orders WHERE version_id=? AND order_no LIKE 'D24T-9%'", (vid,)).fetchone()['c']
     check('⑥拒收後**一列都沒進庫**（before==after）', before == after, 'before=%d after=%d' % (before, after))
 
@@ -205,8 +235,16 @@ def main():
     got7 = db.ds04_get_orders(dept='1部', lean='1A')
     has_real = any(x['complete_hours'] is not None for x in got7['rows'])
     has_pending = any(x['complete_hours_pending'] for x in got7['rows'])
-    check('⑦同一頁：有單真算得出完成時數、也有單待定（證 pending 非恆真）',
-          has_real and has_pending, '有真值=%s 有待定=%s' % (has_real, has_pending))
+    # 紅向框架:被測斷言「pending 全為 False」;觀測值 = 產品回的 pending 旗標集合。
+    #   正向 = 同頁「有排量」的列;紅向 = 同頁「沒排量」的列(壞輸入:缺源頭欄)。
+    def _pend(rows):
+        s = sorted({bool(x['complete_hours_pending']) for x in rows})
+        return ('⑦pending全False', s == [False], s)
+    v7 = red('⑦★紅向：同頁沒排量的列', '⑦pending全False',
+             _pend([x for x in got7['rows'] if x.get('per_hour_output')]),
+             lambda: _pend([x for x in got7['rows'] if not x.get('per_hour_output')]))
+    check('⑦同一頁：有單真算得出完成時數、也有單待定（證 pending 非恆真；框架判有效）',
+          v7.counted and has_real and has_pending, '框架 %s／有真值=%s 有待定=%s' % (v7.state, has_real, has_pending))
 
     conn.close()
     for p in (WORK, WORK + '-shm', WORK + '-wal'):
@@ -225,4 +263,6 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    _rc = main()
+    print('紅向框架:' + RF.summary(VERDICTS))
+    sys.exit(_rc)

@@ -23,6 +23,9 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
 FB = os.path.join(ROOT, 'flask_backend')
 WORK = os.path.join(tempfile.gettempdir(), 'ds04_ver_test_%d.db' % os.getpid())
 RESULTS = []
@@ -32,6 +35,19 @@ def check(name, ok, detail=''):
     RESULTS.append((name, bool(ok)))
     print('  %s %s%s' % ('[OK]' if ok else '[RED]', name, ('　— %s' % detail) if detail else ''))
     return bool(ok)
+
+
+def red(name, tid, base_row, red_fn):
+    """紅向框架(壞輸入式):base_row = 正向那次的 (tid, ok, 產品實際值);red_fn() 回紅向同形狀列。中斷 = 無效。"""
+    mech, red_res = None, []
+    try:
+        red_res = [red_fn()]
+    except Exception as ex:
+        mech = '中斷 %s: %s' % (ex.__class__.__name__, ex)
+    v = RF.judge(name, tid, RF.observations([base_row]), red_res, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
 
 
 def rec(dept, lean, model, art, order_no, qty):
@@ -115,8 +131,12 @@ def main():
     check('③切回第1版：編製表 Σqty 變成第1版的量（100+200=300）', qty1 == 300, 'Σqty=%s' % qty1)
     check('③明細列表同步切回第1版（2 列且不含第2版的 ART）',
           len(o1.get('rows', [])) == 2 and all(r['art'] != 'TESTART-9' for r in o1['rows']))
-    check('★紅向③：同一個端點在兩版之間給出**不同**的數字（證明切版真的驅動了鏈，不是擺設）',
-          qty1 != qty2, '第1版 %s ／ 第2版 %s' % (qty1, qty2))
+    # 紅向框架:被測斷言「編製表 Σqty == 1049(第2版)」;觀測值 = get_bianzhi_detail 實際 Σqty。
+    #   正向 = 現用第2版那次;紅向 = 切到第1版那次(壞輸入:換版)。
+    v3 = red('★紅向③：切到第1版', '③Σqty==1049', ('③Σqty==1049', qty2 == 1049, qty2),
+             lambda: ('③Σqty==1049', qty1 == 1049, qty1))
+    check('★紅向③：同一個端點在兩版之間給出**不同**的數字（證明切版真的驅動了鏈，不是擺設；框架判有效）',
+          v3.counted and qty1 != qty2, '框架 %s／第1版 %s ／ 第2版 %s' % (v3.state, qty1, qty2))
 
     # ── ④⑤⑥ 月度參數隨版本 + fail-loud ────────────────────────────────
     print('')
@@ -143,11 +163,22 @@ def main():
     check('⑥填了之後同一條鏈算得出來：working_hours ＝ 26 × 9.5 ＝ 247',
           m1.get('working_hours') == 247.0, 'working_hours=%s' % m1.get('working_hours'))
     check('⑥缺項清單清空', not m1.get('missing_params'), str(m1.get('missing_params')))
-    check('★紅向⑤：把工作天清空 → 又回到 None + 指名缺項（證明 None 不是恆值、也不是壞掉）',
-          (db.set_ds04_version_params(v1, working_days='', user='t').get('ok') and
-           db.get_bianzhi_summary('2026-06')['monthly'].get('working_hours') is None and
-           any('工作天' in x for x in
-               db.get_bianzhi_summary('2026-06')['monthly'].get('missing_params', []))))
+    # 紅向框架:被測斷言「working_hours == 247 且無缺項」;觀測值 = get_bianzhi_summary 實際 (working_hours, missing_params)。
+    #   正向 = 填了月參那次(m1);紅向 = 把工作天清空後(壞輸入:源頭欄空白)。
+    def _row5(m):
+        g = (m.get('working_hours'), list(m.get('missing_params') or []))
+        return ('⑥working_hours==247', g[0] == 247.0 and not g[1], g)
+    _clr = {}
+
+    def _red5():
+        _clr['ok'] = db.set_ds04_version_params(v1, working_days='', user='t').get('ok')
+        return _row5(db.get_bianzhi_summary('2026-06')['monthly'])
+    v5 = red('★紅向⑤：把工作天清空', '⑥working_hours==247', _row5(m1), _red5)
+    m5 = db.get_bianzhi_summary('2026-06')['monthly']
+    check('★紅向⑤：把工作天清空 → 又回到 None + 指名缺項（證明 None 不是恆值、也不是壞掉；框架判有效）',
+          v5.counted and _clr.get('ok') and m5.get('working_hours') is None
+          and any('工作天' in x for x in m5.get('missing_params', [])),
+          '框架 %s／working_hours=%s 缺項=%s' % (v5.state, m5.get('working_hours'), m5.get('missing_params')))
     check('④月參跟著版本走：切到第2版 → 看到的是第2版自己的（未填）',
           (db.set_current_ds04_version(v2, user='t').get('ok') and
            db.get_current_version_info().get('missing_params')),
@@ -173,4 +204,6 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    _rc = main()
+    print('紅向框架:' + RF.summary(VERDICTS))
+    sys.exit(_rc)

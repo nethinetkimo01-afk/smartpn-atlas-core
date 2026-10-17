@@ -29,6 +29,8 @@ import os, re, sys
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
 
 # 掃描範圍＝repo 根的所有 App 頁面（docs/preview 是靜態簡報，非 App，排除）。
 def app_html_files():
@@ -169,20 +171,35 @@ def check_regression_locks():
 
 
 # ── 紅向自證：故意壞掉的片段，本閘門必須全部抓到 ────────────────────────────────
+# 紅向框架(壞輸入式):每個紅向配一個「好輸入」對照片段(只差在違規那一段)。
+#   被測斷言 'gate:<label>' = 「閘門判這段片段乾淨」;觀測值 = 閘門對該片段實際回的規則集合。
+#   正向 = 好輸入(閘門應回空集合、斷言過);紅向 = 壞輸入(閘門應回期望規則、斷言翻紅)。
 RED_FIXTURES = {
     'row.remove on Enter': (
-        'onkeydown="if(event.key===\'Enter\')this.closest(\'tr\').remove()"', scan_key_branches, 'E1'),
+        'onkeydown="if(event.key===\'Enter\')this.closest(\'tr\').remove()"',
+        'onkeydown="if(event.key===\'Enter\')saveRow(this.closest(\'tr\'))"', scan_key_branches, 'E1'),
     'clear value on Enter': (
-        'onkeydown="if(event.key===\'Enter\')this.value=\'\'"', scan_key_branches, 'E1'),
+        'onkeydown="if(event.key===\'Enter\')this.value=\'\'"',
+        'onkeydown="if(event.key===\'Enter\')saveCell(this.value)"', scan_key_branches, 'E1'),
     'Enter is a no-op (no save)': (
-        'onkeydown="if(event.key===\'Enter\')doNothing()"', scan_key_branches, 'E2'),
+        'onkeydown="if(event.key===\'Enter\')doNothing()"',
+        'onkeydown="if(event.key===\'Enter\')submitAddRow()"', scan_key_branches, 'E2'),
     'deleteRow on Esc': (
-        "el.addEventListener('keydown', e => { if(e.key==='Escape') deleteRow(pid); });", scan_key_branches, 'X1'),
+        "el.addEventListener('keydown', e => { if(e.key==='Escape') deleteRow(pid); });",
+        "el.addEventListener('keydown', e => { if(e.key==='Escape') cancelAddRow(pid); });", scan_key_branches, 'X1'),
     'page reload on Enter': (
-        "inp.addEventListener('keydown', e => { if(e.key==='Enter') location.reload(); });", scan_key_branches, 'E1'),
+        "inp.addEventListener('keydown', e => { if(e.key==='Enter') location.reload(); });",
+        "inp.addEventListener('keydown', e => { if(e.key==='Enter') saveRow(); });", scan_key_branches, 'E1'),
     'bare form default-submit': (
-        '<form action="/x" method="post"><input id="q"></form>', scan_forms, 'F1'),
+        '<form action="/x" method="post"><input id="q"></form>',
+        '<form action="/x" method="post" onsubmit="return false"><input id="q"></form>', scan_forms, 'F1'),
 }
+
+
+def _gate_rules(fn, fixture):
+    """閘門對一段片段的實際輸出 → 規則集合(被測行為的觀測值)。"""
+    res = fn(fixture)
+    return sorted({(r[2] if fn is scan_key_branches else 'F1') for r in res}) if res else []
 
 
 def main():
@@ -216,16 +233,27 @@ def main():
         print(f'[FAIL] {name}: 迴歸鎖遺失（修復被還原？）→ {desc}')
 
     # 紅向自證：閘門若抓不到植入的違規＝閘門是 no-op，同樣算 FAIL
-    print('--- 紅向自證（每個植入違規都必須被抓到）---')
+    print('--- 紅向自證（每個植入違規都必須被抓到；紅向框架判有效才算）---')
     red_fail = 0
-    for label, (fixture, fn, want_rule) in RED_FIXTURES.items():
-        res = fn(fixture)
-        rules = {(r[2] if fn is scan_key_branches else 'F1') for r in res} if res else set()
-        caught = bool(res) and (want_rule in rules)
+    verdicts = VERDICTS
+    for label, (fixture, good, fn, want_rule) in RED_FIXTURES.items():
+        tid = 'gate:' + label
+        mech, base, red_res, r_rules = None, {}, [], []
+        try:
+            g_rules = _gate_rules(fn, good)
+            base = RF.observations([(tid, g_rules == [], g_rules)])
+            r_rules = _gate_rules(fn, fixture)
+            red_res = [(tid, r_rules == [], r_rules)]
+        except Exception as ex:   # 中斷 = 無效(不是紅)
+            mech = '中斷 %s: %s' % (ex.__class__.__name__, ex)
+        v = RF.judge('紅向「%s」' % label, tid, base, red_res, mech)
+        verdicts.append(v)
+        print('  ' + v.line())
+        caught = v.counted and (want_rule in r_rules)
         mark = 'PASS' if caught else 'FAIL'
         if not caught:
             red_fail += 1
-        print(f'  [{mark}] red-向「{label}」→ 期望 {want_rule}，抓到 {sorted(rules) or "無"}')
+        print(f'  [{mark}] red-向「{label}」→ 期望 {want_rule}，抓到 {r_rules or "無"}（框架 {v.state}）')
 
     print('=' * 56)
     if total == 0 and red_fail == 0:
@@ -235,5 +263,10 @@ def main():
     return 1
 
 
+VERDICTS = []
+
+
 if __name__ == '__main__':
-    sys.exit(main())
+    _rc = main()
+    print('紅向框架:' + RF.summary(VERDICTS))
+    sys.exit(_rc)

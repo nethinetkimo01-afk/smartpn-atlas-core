@@ -14,6 +14,22 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, 'flask_backend'))
 RES = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def judge(name, target, base_obs, red_rows, mech=None):
+    v = RF.judge(name, target, base_obs, red_rows, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    ck('紅向框架判有效:' + name, v.counted, v.why)
+
+
+def rows_of(r, path):
+    """被測行為:derive_models_from_fob 回傳的 ok、跳過筆數,與庫裡唯一值重複數。"""
+    n = dup_count(path)
+    return [('一-1', r.get('ok') is True, (r.get('ok'), r.get('unique_dup_count'))), ('一-5', n == 0, n)]
 
 
 def ck(n, ok, d=''):
@@ -69,6 +85,7 @@ ck('一-3 一般 ART(DV-2)照常掛上 Model MD', mid_of == md and r.get('arts_a
 ck('一-4 被跳過的那筆仍未歸屬(沒被合併、沒被覆蓋)', c.execute("select model_id from ob_articles where header_id=? and art='DV-1'", (hB,)).fetchone()[0] is None)
 ck('一-5 庫內唯一值重複 = 0', dup_count(P) == 0, dup_count(P))
 c.close()
+base_obs = RF.observations(rows_of(r, P))
 
 # 二 紅向 A:拿掉跳過邏輯,觸發器還在
 P2 = os.path.join(tempfile.mkdtemp(prefix='fobd2_'), 'b.db')
@@ -76,8 +93,10 @@ os.environ['ATLAS_DB'] = P2
 md2, hA2, hB2 = fresh(P2)
 orig = db._unique_find
 db._unique_find = lambda *a, **k: None
+mechA = None if db._unique_find is not orig else '_unique_find 沒被換掉'
 rr = db.derive_models_from_fob(user='t')
 db._unique_find = orig
+judge('二 紅向 A:拿掉函式層跳過邏輯(觸發器還在)', ('一-1', '一-5'), base_obs, rows_of(rr, P2), mechA)
 ck('二 紅向 A:拿掉函式層跳過邏輯 → 資料庫觸發器兜底擋下(ok=False),庫內仍無重複', rr.get('ok') is False and dup_count(P2) == 0, (rr, dup_count(P2)))
 
 # 三 紅向 B:拿掉跳過邏輯 + 觸發器
@@ -85,9 +104,16 @@ P3 = os.path.join(tempfile.mkdtemp(prefix='fobd3_'), 'c.db')
 os.environ['ATLAS_DB'] = P3
 md3, hA3, hB3 = fresh(P3, drop_triggers=True)
 db._unique_find = lambda *a, **k: None
+mechB = None if db._unique_find is not orig else '_unique_find 沒被換掉'
+c = sqlite3.connect(P3)
+if c.execute("select count(*) from sqlite_master where type='trigger' and name in ('trg_ob_articles_unique_ins','trg_ob_articles_unique_upd','trg_ob_header_unique_eolr')").fetchone()[0]:
+    mechB = '觸發器沒拿掉'
+c.close()
 r3 = db.derive_models_from_fob(user='t')
 db._unique_find = orig
+judge('三 紅向 B:拿掉跳過邏輯 + 觸發器', '一-5', base_obs, rows_of(r3, P3), mechB)
 ck('三 紅向 B:拿掉跳過邏輯與觸發器 → 真的建出重複(證明一的「不重複」不是永遠綠)', r3.get('ok') is True and dup_count(P3) == 1, (r3.get('ok'), dup_count(P3)))
 print('=' * 50)
 print('derive_models_from_fob 唯一值:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+print('紅向框架:' + RF.summary(VERDICTS))
 sys.exit(0 if all(RES) else 1)

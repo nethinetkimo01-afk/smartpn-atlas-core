@@ -49,6 +49,9 @@ REPO = os.path.dirname(os.path.abspath(__file__))
 BE = os.path.join(REPO, 'flask_backend')
 APP_PY = os.path.join(BE, 'app.py')
 sys.path.insert(0, BE)
+sys.path.insert(0, os.path.join(REPO, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+OBS = None   # 紅向框架:收集 (fid, ok, got);got = 被測產品行為的實際值
 
 SIM_PORT = 5799
 assert SIM_PORT != 5000, '自測絕不可用 5000（那是 Jim 本機 serve.py，watchdog 護航）'
@@ -71,10 +74,13 @@ except Exception as e:
     _PLAYWRIGHT_IMPORT_ERR = str(e)
 
 
-def rec(msg, ok, track=True):
-    """track=False：只印證據（紅向實證刻意製造的紅），不計入最終總表。"""
+def rec(msg, ok, track=True, fid=None, got=None):
+    """track=False：只印證據（紅向實證刻意製造的紅），不計入最終總表。
+    fid/got:紅向框架觀測值(OBS 開著時收集)。"""
     if track:
         results.append(ok)
+    if fid is not None and OBS is not None:
+        OBS.append((fid, bool(ok), got))
     label = f"  {'PASS' if ok else 'FAIL'}{'' if track else '(證據，不計總表)'} — {msg}"
     try:
         print(label, flush=True)
@@ -187,7 +193,8 @@ def assertion_health_env(label_prefix, expect_env, track=True):
         d = {}
     env = d.get('env')
     ok = (st == 200) and (env == expect_env)
-    rec(f"{label_prefix} GET /api/health st={st}, env={env!r}（期望={expect_env!r}）", ok, track=track)
+    rec(f"{label_prefix} GET /api/health st={st}, env={env!r}（期望={expect_env!r}）", ok, track=track,
+        fid='health_env', got=[st, env])
     return ok
 
 
@@ -198,7 +205,7 @@ def assertion_banner_js_content(label_prefix, opener, expect_noop, track=True):
     if expect_noop:
         ok = (st == 200) and is_noop and not has_real
         rec(f"{label_prefix} GET /version_banner.js st={st}, 為 no-op（不含真橫幅邏輯）={is_noop and not has_real}",
-            ok, track=track)
+            ok, track=track, fid='banner_js', got=[st, is_noop, has_real])
     else:
         ok = (st == 200) and has_real and not is_noop
         rec(f"{label_prefix} GET /version_banner.js st={st}, 為真橫幅 JS（含 renderBanner/横幅 id）={has_real and not is_noop}",
@@ -253,7 +260,8 @@ def playwright_dom_assertions(label_prefix, expect_banner, track=True):
                         f"（count={cnt}, text={text!r}）", ok, track=track)
                 else:
                     ok = (cnt == 0)
-                    rec(f"{label_prefix} {path} DOM 無 #smartpn-version-banner（count={cnt}）", ok, track=track)
+                    rec(f"{label_prefix} {path} DOM 無 #smartpn-version-banner（count={cnt}）", ok, track=track,
+                        fid='dom:' + path, got=cnt)
                 out[path] = ok
                 page.close()
         finally:
@@ -289,62 +297,68 @@ def run_setting(kind, expect_banner, use_playwright, track=True):
         return page_results
 
 
-def red_demo(use_playwright):
-    """紅向實證：把 version_banner_js() 的環境判斷拿掉（改回中樞裁1前的無條件行為），
-    在 production 設定下橫幅竟會出現 → 斷言應轉紅；復原後同一斷言應轉綠。"""
+def red_demo(use_playwright, base_obs):
+    """紅向實證(紅向框架):把 version_banner_js() 的環境判斷拿掉(改回中樞裁1前的無條件行為),
+    在 production 設定下跑【與正向同一組斷言】(expect_banner=False / expect_noop=True),
+    用 RF.judge 比對被測觀測值(/version_banner.js 內容、四頁 DOM 橫幅數)與正向不同、且被測斷言翻紅;
+    復原後同一斷言應轉綠。破壞走 RF.replace_once(原本 `assert original_block in original` 是恆等式)。"""
+    global OBS
     with open(APP_PY, 'r', encoding='utf-8') as f:
         original = f.read()
 
     START = "@app.route('/version_banner.js')\ndef version_banner_js():"
     END = "\n\n# ── Frontend"
-    si = original.index(START)
-    ei = original.index(END, si)
-    original_block = original[si:ei]
+    mech, broken_content = None, None
+    try:
+        if original.count(START) != 1:
+            raise RF.RedInvalid('破壞沒下成功:START 錨點出現 %d 次' % original.count(START))
+        si = original.index(START)
+        ei = original.index(END, si)
+        original_block = original[si:ei]
+        broken_block = (
+            "@app.route('/version_banner.js')\n"
+            "def version_banner_js():\n"
+            "    # ★紅向實證用：拿掉環境判斷，模擬裁1前的無條件行為（測試腳本會自動復原）\n"
+            "    with open(os.path.join(_repo_root(), 'version_banner.js'), 'r', encoding='utf-8') as f:\n"
+            "        body = f.read()\n"
+            "    resp = app.response_class(body, mimetype='application/javascript')\n"
+            "    resp.headers['Cache-Control'] = 'no-cache'\n"
+            "    return resp"
+        )
+        broken_content = RF.replace_once(original, original_block, broken_block)
+    except (RF.RedInvalid, ValueError) as ex:
+        mech = str(ex)
 
-    broken_block = (
-        "@app.route('/version_banner.js')\n"
-        "def version_banner_js():\n"
-        "    # ★紅向實證用：拿掉環境判斷，模擬裁1前的無條件行為（測試腳本會自動復原）\n"
-        "    with open(os.path.join(_repo_root(), 'version_banner.js'), 'r', encoding='utf-8') as f:\n"
-        "        body = f.read()\n"
-        "    resp = app.response_class(body, mimetype='application/javascript')\n"
-        "    resp.headers['Cache-Control'] = 'no-cache'\n"
-        "    return resp"
-    )
-
-    assert original_block in original, 'version_banner_js() 區塊定位失敗，無法做紅向實證（原始檔可能已變動）'
-
-    red_ok = None
+    targets = ['banner_js'] + (['dom:' + pth for pth in PAGES] if use_playwright else [])
+    red_rows = []
     green_ok = None
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         db_path = os.path.join(tmp, 'red.db')
         build_db_with_user(db_path, 'production')
 
-        # ── 紅：拿掉環境判斷 ──
-        broken_content = original.replace(original_block, broken_block)
-        with open(APP_PY, 'w', encoding='utf-8') as f:
-            f.write(broken_content)
-        try:
-            p, logf, up = start_server(db_path, tmp, 'production')
-            assert up, '紅向實證：服務起不來（改壞後）'
-            try:
-                if use_playwright:
-                    pr = playwright_dom_assertions('[紅向-改壞後-production]', expect_banner=True, track=False)
-                    # 「production 設定下橫幅竟出現」＝ pr['/'] 為 True（因為斷言函式本身
-                    # 是用 expect_banner=True 去問「有橫幅嗎」，True 代表真的偵測到橫幅出現）
-                    red_ok = bool(pr.get('/'))
-                else:
-                    cj = http.cookiejar.CookieJar()
-                    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-                    login(opener)
-                    red_ok = assertion_banner_js_content('[紅向-改壞後-production]', opener,
-                                                          expect_noop=False, track=False)
-            finally:
-                stop_server(p, logf)
-        finally:
-            # ── 復原：無論如何都要把 app.py 寫回原始內容 ──
+        if broken_content is not None:
+            # ── 紅：拿掉環境判斷 ──
             with open(APP_PY, 'w', encoding='utf-8') as f:
-                f.write(original)
+                f.write(broken_content)
+            try:
+                p, logf, up = start_server(db_path, tmp, 'production')
+                try:
+                    if up:
+                        OBS = red_rows
+                        cj = http.cookiejar.CookieJar()
+                        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+                        login(opener)
+                        assertion_banner_js_content('[紅向-改壞後-production]', opener, expect_noop=True, track=False)
+                        if use_playwright:
+                            playwright_dom_assertions('[紅向-改壞後-production]', expect_banner=False, track=False)
+                        OBS = None
+                finally:
+                    stop_server(p, logf)
+            finally:
+                OBS = None
+                # ── 復原：無論如何都要把 app.py 寫回原始內容 ──
+                with open(APP_PY, 'w', encoding='utf-8') as f:
+                    f.write(original)
 
         with open(APP_PY, 'r', encoding='utf-8') as f:
             restored = f.read()
@@ -366,11 +380,12 @@ def red_demo(use_playwright):
         finally:
             stop_server(p, logf)
 
-    rec("紅向實證：改壞後（拿掉環境判斷）production 設定下橫幅『竟出現』＝紅（red_ok 應為 True，"
-        "代表「不該出現卻出現」被偵測到）", red_ok is True)
+    v = RF.judge('拿掉 version_banner_js() 環境判斷', targets, base_obs, red_rows, mech)
+    _emit('  ' + v.line())
+    rec("紅向框架判定:%s" % v.state, v.counted)
     rec("紅向實證：復原後 production 設定下橫幅『不出現』＝綠（green_ok 應為 True）", green_ok is True)
-    _emit(f"  >>> 紅向實證數字：改壞後(橫幅竟出現)={red_ok} ／ 復原後(橫幅不出現)={green_ok}")
-    return (red_ok is True) and (green_ok is True)
+    _emit('紅向框架:' + RF.summary([v]))
+    return v
 
 
 def main():
@@ -387,7 +402,11 @@ def main():
     _emit('-' * 78)
     _emit('設定一：production（正式）—— 期望：四頁皆無橫幅')
     _emit('-' * 78)
+    global OBS
+    OBS = []
     run_setting('production', expect_banner=False, use_playwright=_PLAYWRIGHT_OK)
+    base_obs = RF.observations(OBS)   # 紅向框架:正向觀測值
+    OBS = None
 
     _emit('-' * 78)
     _emit('設定二：test（sandbox）—— 期望：四頁皆有橫幅')
@@ -397,7 +416,7 @@ def main():
     _emit('-' * 78)
     _emit('紅向實證（拿掉環境判斷 → production 設定應轉紅 → 復原 → 應轉綠）')
     _emit('-' * 78)
-    red_demo(_PLAYWRIGHT_OK)
+    red_demo(_PLAYWRIGHT_OK, base_obs)
 
     npass = sum(results)
     nfail = len(results) - npass

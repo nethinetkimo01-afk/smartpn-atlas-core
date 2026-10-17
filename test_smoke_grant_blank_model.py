@@ -16,6 +16,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, 'deploy_129'))
 sys.path.insert(0, os.path.join(ROOT, 'flask_backend'))
 RES = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
 
 
 def ck(n, ok, d=''):
@@ -48,6 +50,7 @@ def n_asg():
 
 
 g = o._grant(m)
+base_obs = RF.observations([('grant', g == [h] and n_asg() == 1, (g, n_asg()))])
 ck('一-1 Model 欄為空的庫:冒煙 _grant 成功分派(回 header_id 清單)', g == [h] and n_asg() == 1, (g, n_asg()))
 ok_r, det = o._revoke()
 ck('一-2 _revoke 逐列刪乾淨(分派列回到 0)', ok_r and n_asg() == 0, (ok_r, det, n_asg()))
@@ -63,10 +66,21 @@ def old_grant(self, model_id):                 # 舊作法:走指派 API 函式
 
 orig = S.Smoke._grant
 S.Smoke._grant = old_grant
+mech = None if S.Smoke._grant is not orig else 'Smoke._grant 沒被換掉'
 o2 = object.__new__(S.Smoke); o2.granted_hids = []
 g2 = o2._grant(m)
+red_rows = [('grant', g2 == [h] and n_asg() == 1, (g2, n_asg()))]
 S.Smoke._grant = orig
+# 紅向框架:被測程式 = 冒煙的 Smoke._grant。紅向把它整個換成測試自寫的舊作法並直接呼叫,原 _grant 一行都沒跑
+# (舊作法裡只呼叫了 database.assign_model_to_user)→ 該輪沒有被測程式的觀測值
+if old_grant is not orig:
+    print('  (紅向那一輪被測程式 Smoke._grant 被呼叫 0 次 —— 整個換成測試自寫的舊作法)')
+    red_rows = []
+v = RF.judge('三 _grant 換回舊作法(走指派 API 函式)', 'grant', base_obs, red_rows, mech)
+print('  ' + v.line())
+ck('紅向框架判有效:三 _grant 換回舊作法', v.counted, v.why)
 ck('三 紅向:換回舊作法 → 在 Model 欄全空的庫上分派失敗(證明一的成功是新作法帶來的)', g2 == [] and n_asg() == 0, (g2, n_asg()))
 print('=' * 50)
 print('冒煙分派(Model 欄全空):共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+print('紅向框架:' + RF.summary([v]))
 sys.exit(0 if all(RES) else 1)

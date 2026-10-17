@@ -27,8 +27,16 @@ import sys
 import tempfile
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
+import redframe as RF  # noqa: E402
 
 PASS = FAIL = 0
+VERDICTS = []   # 紅向框架(工單 20261017 第十六項第 1 件)
+
+
+def _verdict(v):
+    VERDICTS.append(v)
+    print('  ' + v.line())
 
 
 def ok(name, cond, detail=''):
@@ -89,6 +97,10 @@ ok('規格-2紅向 ★同一支掃描器：真的當目錄名用 → 抓到；�
    final_used_as_path(_probe_bad) == [2] and final_used_as_path(_probe_doc) == [],
    '當路徑用抓到=%s（期望[2]）；只提及抓到=%s（期望[]）'
    % (final_used_as_path(_probe_bad), final_used_as_path(_probe_doc)))
+# 紅向框架(壞輸入式):被測 = 規格-2 用的同一支掃描器;好輸入 = 真的 build_129_pack.py 原始碼、壞輸入 = 當目錄名用的探針
+_base_scan = RF.observations([('規格-2', _final_hits == [], _final_hits)])
+_bad_hits = final_used_as_path(_probe_bad)
+_verdict(RF.judge('規格-2紅向:餵「真的當目錄名用」的程式碼', '規格-2', _base_scan, [('規格-2', _bad_hits == [], _bad_hits)]))
 ok('規格-3 命名字串含日期_時間_短sha 三段',
    "'deploy_129_%s_%s'" in src and '%Y%m%d_%H%M' in src,
    '找到 strftime 格式與組名字串')
@@ -117,6 +129,9 @@ BAD = ['deploy_129_FINAL', 'deploy_129', 'deploy_129_20260728_cea4a81',
 caught = [b for b in BAD if not FMT.match(b)]
 ok('紅向①-1 ★五個不符格式的名字**全部判不符**（證明 regex 不是恆真）',
    len(caught) == len(BAD), '判不符 %d/%d：%s' % (len(caught), len(BAD), caught))
+_verdict(RF.Verdict('紅向①-1 五個不符格式的名字', '格式-1', RF.INVALID,
+                    '恆等式:FMT 是本測試自己寫的 regex,名字也是測試自己給的;被測程式 build_129_pack 一行都沒跑,'
+                    '只證明測試自己的 regex 不是恆真,不能證明產品命名改壞時會翻紅'))
 
 # ── 紅向②：模擬「目錄已存在」，必須產生不同名字 ────────────────
 tmp = tempfile.mkdtemp()
@@ -142,9 +157,15 @@ ok('紅向②-2 ★同一分鐘同 sha 再建一次 → 產出**不同**名字�
 fresh = next_name(tmp, 'abc1234', datetime(2026, 7, 28, 14, 30))
 ok('紅向②-3 沒撞名時**不會**無謂加秒數（證明②-2 不是恆綠）',
    fresh == 'deploy_129_20260728_1430_abc1234', fresh)
+_verdict(RF.Verdict('紅向②-2 同一分鐘同 sha 撞名再建一次', '規格-4', RF.INVALID,
+                    '恆等式:next_name 是測試自己重寫的命名邏輯(不 import 被測程式),撞名換名是測試自己的函式在換;'
+                    'build_129_pack 的撞名分支沒跑,產品把分支拿掉這條照樣綠'))
+_verdict(RF.Verdict('紅向②-3 沒撞名不加秒數', '規格-4', RF.INVALID,
+                    '恆等式:同上,觀測的是測試自己 next_name 的回傳,被測程式沒跑'))
 
 print('\n' + '=' * 72)
 print('結果：%d 綠 / %d 紅' % (PASS, FAIL))
 print('★ 未驗（據實）：本檔不實際出包 → 「出包流程仍可跑完」不在本檔涵蓋範圍。')
 print('=' * 72)
+print('紅向框架:' + RF.summary(VERDICTS))
 sys.exit(FAIL)

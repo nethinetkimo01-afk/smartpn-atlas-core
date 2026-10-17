@@ -35,6 +35,29 @@ import release_gate  # noqa: E402
 
 GATE_REL = release_gate.GATE_PATH_IN_TREE   # '00_HANDOFF/RELEASE_GATE.json'
 RESULTS = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+GOV0 = release_gate.GOV_BRANCH   # 原值(修復後 = 'main')
+
+
+def grow(fid, want, info):
+    """被測行為:check_release 的回傳(reason、approved、local);ok = 走到該路徑。"""
+    return (fid, info.get('reason') == want, (info.get('reason'), info.get('approved_commit'), info.get('local_commit')))
+
+
+def gov_mech():
+    """機制層:GOV_BRANCH 真的換成 release、且原值不是 release。"""
+    if release_gate.GOV_BRANCH != 'release' or GOV0 == 'release':
+        return 'GOV_BRANCH 沒換成 release(原 %r、現 %r)' % (GOV0, release_gate.GOV_BRANCH)
+    return None
+
+
+def judge(name, target, base_rows, red_rows, mech):
+    v = RF.judge(name, target, RF.observations(base_rows), red_rows, mech)
+    VERDICTS.append(v)
+    emit('  ' + v.line())
+    check('紅向框架判有效:' + name, v.counted, v.why)
 
 
 def emit(m=''):
@@ -194,6 +217,7 @@ def main():
         check('鏡像機 HEAD == release tip M(%s)（ME129 部署到核可版的形態）' % w['M'],
               head_cur == w['M'], 'HEAD=%s' % head_cur)
         release_gate.GOV_BRANCH = 'release'   # ← 舊病灶：approved 讀自被部署的樹
+        mech1 = gov_mech()
         ok_bug, info_bug = run_gate(mir_cur)
         check('FINDING-B 複現：耦合到被部署樹時，已部署核可版的鏡像機仍回 not_approved（結構性 bug）',
               (not ok_bug) and sc(info_bug, 'reason') == 'not_approved',
@@ -220,6 +244,8 @@ def main():
         check('鏡像機 HEAD == 舊版 W(%s)（落後於核可版 M）' % w['W'],
               head_behind == w['W'], 'HEAD=%s' % head_behind)
         ok_ok, info_ok = run_gate(mir_behind)
+        BASE = [grow('ac', 'already_current', info_ac), grow('ok', 'ok', info_ok)]
+        judge('步驟1 舊耦合複現(GOV_BRANCH→release)', 'ac', BASE, [grow('ac', 'already_current', info_bug)], mech1)
         check('修復後：鏡像落後 + 目標已核可 → ok（INV2 路徑2，實跑到、准更新）',
               ok_ok and sc(info_ok, 'reason') == 'ok',
               'ok=%s  reason=%s  approved=%s  remote=%s  local=%s'
@@ -230,9 +256,12 @@ def main():
         emit('')
         emit('── 步驟5：紅向實證（抽掉修復 → already_current/ok 立刻變紅）' + '─' * 8)
         release_gate.GOV_BRANCH = 'release'
+        mech5 = gov_mech()
         _, r_ac = run_gate(mir_cur)
         _, r_ok = run_gate(mir_behind)
         release_gate.GOV_BRANCH = 'main'
+        judge('步驟5 抽掉修復 → already_current 情境', 'ac', BASE, [grow('ac', 'already_current', r_ac)], mech5)
+        judge('步驟5 抽掉修復 → ok 情境', 'ok', BASE, [grow('ok', 'ok', r_ok)], mech5)
         check('紅向：抽掉修復後 already_current 情境 → not_approved（證測試真在測這個洞）',
               sc(r_ac, 'reason') == 'not_approved', 'reason=%s' % sc(r_ac, 'reason'))
         check('紅向：抽掉修復後 ok 情境 → not_approved（非永遠綠燈）',
@@ -285,6 +314,7 @@ def main():
     allgreen = npass == len(RESULTS)
     emit('  test_release_gate_mirror: %d/%d → %s'
          % (npass, len(RESULTS), 'ALL GREEN' if allgreen else 'FAIL'))
+    emit('紅向框架:' + RF.summary(VERDICTS))
     emit('=' * 74)
     return 0 if allgreen else 1
 

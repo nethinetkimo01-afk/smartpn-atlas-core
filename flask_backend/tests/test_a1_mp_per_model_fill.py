@@ -27,8 +27,11 @@ import tempfile
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
 
 PASS, FAIL = [], []
+VERDICTS = []
 SEGS = ('cutting_mp', 'stitching_mp', 'assembly_mp', 'stock_mp')
 
 # Jim 現場的形狀：一個鞋名、三個 Model、各自一組不同的四段 MP。
@@ -54,6 +57,15 @@ def raw_mp(dbpath, model_id):
     r = c.execute('SELECT %s FROM model WHERE id=?' % ','.join(SEGS), (model_id,)).fetchone()
     c.close()
     return dict(r) if r else None
+
+
+def red(nm, tgt, base_rows, red_rows):
+    """壞輸入式紅向:base_rows = 正向那一輪、red_rows = 壞輸入那一輪,皆 [(fid, ok, got)],got = 產品實際行為(庫裡的值 / 回傳)。"""
+    v = RF.judge(nm, tgt, RF.observations(base_rows), red_rows)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    ck('%s → 框架判有效' % nm, v.counted, v.state)
+    return v
 
 
 def main():
@@ -105,6 +117,7 @@ def main():
                 mismatch.append((key, seg, mp[seg], got.get(seg)))
     ck('2-1 ★逐格：三個 Model × 四段 ＝ 12 格全部與填入值相同',
        not mismatch, '不符 %d 格%s' % (len(mismatch), ('　例：%s' % mismatch[:3]) if mismatch else ''))
+    _groups0 = sorted({tuple(raw_mp(work, ids[k])[s] for s in SEGS) for k in PLAN}, key=repr)
     ck('2-2 ★三組數字真的互不相同（否則「各自獨立」是在比三份一樣的東西）',
        len({tuple(raw_mp(work, ids[k])[s] for s in SEGS) for k in PLAN}) == 3,
        {k: tuple(raw_mp(work, ids[k])[s] for s in SEGS) for k in PLAN})
@@ -186,9 +199,13 @@ def main():
     same = len({tuple(raw_mp(work, ids[k])[s] for s in SEGS) for k in PLAN}) == 1
     ck('6-R1 ★三個設成同一組後，「互不相同」的判準確實判得出來（抓到＝1 組）', same,
        '相異組數 %d（期望 1）' % len({tuple(raw_mp(work, ids[k])[s] for s in SEGS) for k in PLAN}))
+    _groups1 = sorted({tuple(raw_mp(work, ids[k])[s] for s in SEGS) for k in PLAN}, key=repr)
+    red('紅向 R1:三個 Model 設成同一組', '2-2', [('2-2', len(_groups0) == 3, _groups0)], [('2-2', len(_groups1) == 3, _groups1)])
     # R2：負數拒收
     bad = db.set_model_mp(ids['MDL-A-T'], stock_mp=-3)
     ck('6-R2 ★貼底 MP 負數被拒收（fail-loud，不靜默存）', not bad.get('ok'), bad.get('error'))
+    red('紅向 R2:貼底 MP 負數', 'set_ok', [('set_ok', bool(r.get('ok')), (bool(r.get('ok')), r.get('error')))],
+        [('set_ok', bool(bad.get('ok')), (bool(bad.get('ok')), bad.get('error')))])
     ck('6-R2b 拒收之後值沒有被改掉（拒收不是半套）',
        raw_mp(work, ids['MDL-A-T'])['stock_mp'] == 7.0,
        '實得 %r' % raw_mp(work, ids['MDL-A-T'])['stock_mp'])
@@ -199,6 +216,11 @@ def main():
     if orphan:
         ck('6-R3 ★未掛 Model 的 ART 取數回 None（不無中生有、不回 0 頂替）',
            db.get_model_mp_for_art(orphan['art']) is None, orphan['art'])
+        _o = db.get_model_mp_for_art(orphan['art'])
+        _g = locals().get('g1')
+        red('紅向 R3:未掛 Model 的 ART 取數', 'mp_of_art',
+            [('mp_of_art', _g is not None, {s: _g[s] for s in SEGS} if _g else None)] if _g is not None else [],
+            [('mp_of_art', _o is not None, {s: _o[s] for s in SEGS} if _o else None)])
     else:
         ck('6-R3 ★未掛 Model 的 ART 取數回 None', False, '找不到未掛 Model 的 ART → 本條無法舉證')
 
@@ -211,6 +233,7 @@ def main():
     for n in FAIL:
         print('  紅 - %s' % n)
     print('=' * 74)
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if not FAIL else 1
 
 

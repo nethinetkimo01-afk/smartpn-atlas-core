@@ -43,6 +43,17 @@ ROOT = os.path.dirname(FB)
 SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots', 'pr125_dynamic_post')
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 'pr125_%d.db' % os.getpid())
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def _v(v):
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
+
+
 EOLR = 120
 DIV = 3600.0 / EOLR
 PW = 'uitest2026'
@@ -304,6 +315,12 @@ def main():
                              "AND eolr=0 AND zone='裁斷機' AND seq=1",
                              (MID,)).fetchone()[0]
             c.close()
+            # 紅向框架:被測觀測值 = 畫面上第 6 組(涂边)那一格 + 後端分區 IE 秒;正向 = 重開頁後的值(S-3/Σ-1)
+            _v(RF.judge('紅向① 走舊六欄寫 999(只改前端不改後端)', '畫面涂边與小計',
+                        RF.observations([('畫面涂边與小計', True, (back.get('涂边'), zc2.get('zone_ie_sec')))]),
+                        [('畫面涂边與小計', abs(float(shown or -1) - 20.0) < 1e-9 and abs((zc3.get('zone_ie_sec') or 0) - exp_sec) < 1e-6,
+                          (shown, zc3.get('zone_ie_sec')))],
+                        None if (st_l == 200 and float(raw6 or 0) == 999.0) else '破壞沒下成功:舊六欄沒寫進 999(status=%s raw=%r)' % (st_l, raw6)))
             ck('R-1 ★★紅向①實證：走**舊六欄**寫進去的 999 **不會**出現在畫面上'
                '（畫面讀的是長表）—— 這就是「只改前端不改後端」會發生的事',
                abs(float(shown or -1) - 20.0) < 1e-9 and float(raw6 or 0) == 999.0,
@@ -318,6 +335,14 @@ def main():
                 "AND seq=7", (MID,))
             pg.goto(URL, wait_until='networkidle'); pg.wait_for_timeout(1300)
             n6 = pg.locator(Z + 'thead tr.hdr1 th[data-ph1]').count()
+            _c = sqlite3.connect(WORK)
+            _act7 = _c.execute("SELECT active FROM model_post_op WHERE model_id=? AND zone='裁斷機' AND seq=7", (MID,)).fetchone()
+            _c.close()
+            _v(RF.judge('紅向② 停用第 7 組', 'F-1',
+                        RF.observations([('F-1', n_grp == 7, labels)]),
+                        [('F-1', n6 == 7, pg.eval_on_selector_all(Z + 'thead tr.hdr1 th[data-ph1]',
+                                                                  "els=>els.map(e=>e.textContent.replace(/\\s+/g,' ').trim())"))],
+                        None if (_act7 and _act7[0] == 0) else '破壞沒下成功:第 7 組 active=%r' % (_act7,)))
             ck('R-3 ★★紅向②實證：停用第 7 組 → 畫面**當場掉到 6 組**'
                '（F-1 那一條在這個狀態下必紅 ＝ 它真的在測第 7 組）',
                n6 == 6, '實得 %d 組' % n6)
@@ -347,11 +372,12 @@ def main():
     b = len(R) - g
     print('\n' + '=' * 96)
     print('PR-125 動態 post 畫面層： %d 綠 / %d 紅' % (g, b))
+    print('紅向框架:' + RF.summary(VERDICTS))
     for n, o in R:
         if not o:
             print('   [紅] %s' % n)
     print('=' * 96)
-    return 0 if b == 0 else 1
+    return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

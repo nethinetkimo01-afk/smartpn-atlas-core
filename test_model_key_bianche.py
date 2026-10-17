@@ -41,6 +41,18 @@ DB = os.environ.get('SANDBOX_DST',
 MONTH = os.environ.get('E2E_MONTH', '2026-06')
 
 PASS = FAIL = 0
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def identity_red(name, target, base_rows, why):
+    """恆等式紅向:紅向那一輪被測程式(編製表端點)沒有重跑 → 框架判無效,照實記原因。"""
+    v = RF.judge(name, target, RF.observations(base_rows), [])
+    v.why = '恆等式紅向:%s(框架:%s)' % (why, v.why)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
 _cj = http.cookiejar.CookieJar()
 _op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cj))
 
@@ -196,6 +208,8 @@ if case:
        % (mpA + mpB, mpA, mpB),
        abs((mpA + mpB) - mpA) > 1e-9 and abs((mpA + mpB) - mpB) > 1e-9,
        '差額 = %.4f' % min(abs(mpA + mpB - mpA), abs(mpA + mpB - mpB)))
+    identity_red('①-6/①-7 取數鍵退回鞋名(錯合)', '①-4', [('①-4', not (seenA & seenB), (sorted(seenA), sorted(seenB)))],
+                 '錯合後的 ART 集合與 MP 合計是測試自己把兩組加起來算的,產品沒有在「鞋名當鍵」下跑')
 
 # ══════════════════════════════════════════════════════════════
 print('\n【② 未指派 Model 的 ART → 標「未分類」獨立列，不與任何列合併】')
@@ -294,8 +308,17 @@ if case:
        len(caught) >= 1 and sumB != 0,
        '抓到 %d 格 %s；B 側合計=%.4f（非 0 才算真的走到判準）'
        % (len(caught), caught[:1], sumB))
+    identity_red('③-4 把 A 的 total_mp 灌成 A+B 合計', '③-1', [('③-1', len(polluted) == 0, polluted)],
+                 '只改測試自己手上的資料副本(injectedA)再跑測試自己的偵測器,編製表端點沒被破壞也沒重跑')
 
 print('\n' + '=' * 76)
+if not case:     # 前提不成立 → 兩個紅向都沒跑到;框架照實判無效(不得當成沒有紅向)
+    for _nm, _t in (('①-6/①-7 取數鍵退回鞋名(錯合)', '①-4'), ('③-4 把 A 的 total_mp 灌成 A+B 合計', '③-1')):
+        _vv = RF.judge(_nm, _t, {}, [])
+        _vv.why = '前提不成立(找不到對照組),紅向沒跑到(框架:%s)' % _vv.why
+        VERDICTS.append(_vv)
+        print('  ' + _vv.line())
 print('結果：%d 綠 / %d 紅' % (PASS, FAIL))
+print('紅向框架:' + RF.summary(VERDICTS))
 print('=' * 76)
-sys.exit(FAIL)
+sys.exit(FAIL or (0 if all(v.counted for v in VERDICTS) else 1))

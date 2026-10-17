@@ -17,8 +17,9 @@ r"""S2 全頁動態驗收：**14 頁**逐頁證明頁面內對話框真的活著
     **不是** `page.on('dialog')` 有沒有被呼叫 —— 那正是這個缺陷測不出來的原因。
   · 「取消不留痕」＝ 取消後 `#atlas-dlg` 數量回到 0，且全程 `native == []`。
 
-**紅向怎麼做**：`--redproof` 會**實體**把 `/atlas_dialog.js` 的供應改成回傳一頁 HTML
-  （模擬①那個轉址情境），此時每一頁的 A 段斷言都必須轉紅；跑完自動還原並複驗 sha256。
+**紅向怎麼做**：`--redproof` 先跑一輪沒破壞的正向取觀測值，再**實體**把 `/atlas_dialog.js` 的供應
+  改成回傳一頁 HTML（模擬①那個轉址情境）再跑一輪；紅向框架（RF.judge）逐頁判 A 段的實得
+  `typeof window.AtlasDialog` 是否改變且翻紅（程式判，不靠人判讀）；跑完自動還原並複驗 sha256。
 
 ★**未被本檔動態覆蓋的呼叫點**（不做無聲截斷，據實列出，見檔尾 `UNCOVERED`）：
   凡是「對話框藏在某個**網路回應之後**」或「需要先有版本/工序資料」的，本檔到不了，
@@ -97,9 +98,16 @@ UNCOVERED = [
 ]
 
 
-def ck(n, ok, d=''):
-    R.append((n, bool(ok)))
-    print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  <- %s' % d) if d else ''))
+CUR = None      # 紅向框架:收集 (fid, ok, got);got = 被測產品行為實得值
+TRACK = True    # 紅向那一輪 = 證據,不計總表
+
+
+def ck(n, ok, d='', fid=None, got=None):
+    if TRACK:
+        R.append((n, bool(ok)))
+    if CUR is not None and fid is not None:
+        CUR.append((fid, bool(ok), got))
+    print('  %s %s%s' % ('[綠]' if ok else ('[紅]' if TRACK else '[紅](證據,不計總表)'), n, ('  <- %s' % d) if d else ''))
     return bool(ok)
 
 
@@ -149,33 +157,8 @@ window.addEventListener('unhandledrejection', function (e) {
 """
 
 
-def main():
-    redproof = '--redproof' in sys.argv[1:]
-    try:
-        from playwright.sync_api import sync_playwright
-    except Exception as e:
-        print('[X] playwright 不可用：%s' % e)
-        return 2
-    for s in ('', '-shm', '-wal'):
-        try:
-            os.remove(WORK + s)
-        except OSError:
-            pass
-    setup()
-
-    dlg_path = os.path.join(ROOT, 'atlas_dialog.js')
-    sha_before = sha256(dlg_path)
-    backup = None
-    if redproof:
-        # ★紅向：把元件內容換成一頁 HTML —— 正是「相對路徑被轉址到 /login」時瀏覽器拿到的東西。
-        # ★一律用**二進位**讀寫：文字模式在 Windows 會把 \n 寫成 \r\n，
-        #   還原出來的檔「內容一樣、位元不一樣」——而 `core.autocrlf=true` 會讓 git diff
-        #   完全看不到這件事。本檔第一版就是這樣寫的，被下面那條 sha256 斷言當場抓到。
-        with open(dlg_path, 'rb') as f:
-            backup = f.read()
-        with open(dlg_path, 'wb') as f:
-            f.write(b'<!doctype html><html><body>login page</body></html>\n')
-
+def run_pass(label, sync_playwright):
+    """一輪完整動態驗收(起隔離 serve.py → 14 頁)。"""
     port = freeport()
     base = 'http://127.0.0.1:%d' % port
     env = dict(os.environ, ATLAS_DB=WORK, ATLAS_PORT=str(port),
@@ -183,7 +166,7 @@ def main():
     srv = subprocess.Popen([sys.executable, '-u', 'serve.py'], cwd=FB, env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print('=' * 96)
-    print('S2 全頁動態驗收%s　port %d' % ('（★紅向模式）' if redproof else '', port))
+    print('S2 全頁動態驗收%s　port %d' % (label, port))
     print('=' * 96)
     try:
         ck('P-0 隔離 serve.py 起得來', wait_health(base), base)
@@ -214,7 +197,7 @@ def main():
                 # ── A 段：元件在**真路由**上載得到（①那個坑唯一看得見的地方）──
                 typ = pg.evaluate('typeof window.AtlasDialog')
                 ck('A[%s] ★元件在真路由 %s 上載得到（typeof===object）' % (fname, route),
-                   typ == 'object', '實得 typeof=%r' % typ)
+                   typ == 'object', '實得 typeof=%r' % typ, fid='A[%s]' % fname, got=typ)
 
                 # ── B 段：逐個真入口觸發，斷言頁面內對話框出現 ──
                 for call, kind in triggers:
@@ -292,12 +275,69 @@ def main():
             srv.terminate(); srv.wait(timeout=10)
         except Exception:
             pass
-        if redproof and backup is not None:
-            with open(dlg_path, 'wb') as f:
-                f.write(backup)
-            ck('紅向-還原 元件檔還原後 sha256 與動手前逐字元相同',
-               sha256(dlg_path) == sha_before,
-               '前 %s／後 %s' % (sha_before[:12], sha256(dlg_path)[:12]))
+        pass
+
+
+def main():
+    global CUR, TRACK
+    redproof = '--redproof' in sys.argv[1:]
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        print('[X] playwright 不可用：%s' % e)
+        return 2
+    for s in ('', '-shm', '-wal'):
+        try:
+            os.remove(WORK + s)
+        except OSError:
+            pass
+    setup()
+
+    dlg_path = os.path.join(ROOT, 'atlas_dialog.js')
+    sha_before = sha256(dlg_path)
+    VERDICTS = []
+    try:
+        CUR = [] if redproof else None
+        run_pass('（正向）' if redproof else '', sync_playwright)
+        base_rows, CUR = CUR, None
+        if redproof:
+            sys.path.insert(0, os.path.join(ROOT, 'tools'))
+            import redframe as RF
+            # ★紅向：把元件內容換成一頁 HTML —— 正是「相對路徑被轉址到 /login」時瀏覽器拿到的東西。
+            # ★一律用**二進位**讀寫（文字模式在 Windows 會把 \n 寫成 \r\n，還原後位元不一樣）。
+            with open(dlg_path, 'rb') as f:
+                backup = f.read()
+            broken = b'<!doctype html><html><body>login page</body></html>\n'
+            mech = None if broken != backup else '破壞沒下成功:換上的內容與原檔相同'
+            red_rows = []
+            try:
+                if mech is None:
+                    with open(dlg_path, 'wb') as f:
+                        f.write(broken)
+                    with open(dlg_path, 'rb') as f:
+                        if f.read() != broken:
+                            mech = '破壞沒下成功:寫入後讀回不是 HTML'
+                if mech is None:
+                    CUR, TRACK = red_rows, False
+                    try:
+                        run_pass('（★紅向模式:atlas_dialog.js 換成 HTML）', sync_playwright)
+                    except Exception as ex:   # noqa: BLE001
+                        print('  (紅向中斷:%s: %s)' % (ex.__class__.__name__, str(ex)[:200]))
+                    finally:
+                        CUR, TRACK = None, True
+            finally:
+                with open(dlg_path, 'wb') as f:
+                    f.write(backup)
+                ck('紅向-還原 元件檔還原後 sha256 與動手前逐字元相同',
+                   sha256(dlg_path) == sha_before,
+                   '前 %s／後 %s' % (sha_before[:12], sha256(dlg_path)[:12]))
+            base_obs = RF.observations(base_rows)
+            for fname, _r, _t in PAGES:      # 每一頁的 A 段都必須轉紅 → 逐頁一個判定
+                v = RF.judge('atlas_dialog.js 換成 HTML → %s' % fname, 'A[%s]' % fname, base_obs, red_rows, mech)
+                VERDICTS.append(v)
+                print('  ' + v.line())
+                ck('紅向框架判定 A[%s]:%s' % (fname, v.state), v.counted)
+    finally:
         for s in ('', '-shm', '-wal'):
             try:
                 os.remove(WORK + s)
@@ -318,8 +358,11 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 96)
-    if redproof:
-        print('★紅向模式：上面**應該要有大量紅**（元件被換成 HTML）。全綠反而是這支測試沒在測東西。')
+    if VERDICTS:
+        print('紅向框架:' + RF.summary(VERDICTS))
+        if os.environ.get('RF_REPORT'):
+            _j.dump({'reds': [{'name': v.name, 'target': v.target, 'state': v.state, 'why': v.why} for v in VERDICTS]},
+                    open(os.environ['RF_REPORT'], 'w', encoding='utf-8'), ensure_ascii=False)
     return 0 if b == 0 else 1
 
 

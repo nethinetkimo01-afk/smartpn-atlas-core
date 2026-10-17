@@ -8,6 +8,9 @@
 import os, subprocess, sys, tempfile, time
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__)); RES = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402
+VERDICTS = []   # 紅向框架(工單 20261017 第十六項第 1 件)
 def ck(n, ok, d=''):
     RES.append(bool(ok)); print(('✓ ' if ok else '✗ ') + n + ('' if ok else '   ← ' + str(d)[:300]))
 d = tempfile.mkdtemp(prefix='bgdrill_')
@@ -42,6 +45,12 @@ time.sleep(2)
 subprocess.run(['taskkill', '/F', '/T', '/PID', str(o2.pid)], capture_output=True)
 time.sleep(9)
 ck('四 紅向:不脫離的做法,外層被殺(taskkill /T)後演練本體跟著死、完成標記不出現(證明上面二不是空測)', not os.path.exists(mark))
+VERDICTS.append(RF.Verdict('四 紅向:不脫離的做法,外層被 taskkill /T', '二', RF.INVALID,
+                           '被測程式沒跑:紅向那一輪跑的是測試自己寫的 direct.py,不是 tools/run_drill_bg.py;'
+                           '而且正向「二」的外層是自己正常結束、從沒被殺(沒有 taskkill),兩輪的破壞條件與觀測通道'
+                           '(.exit vs direct.mark)都不同,無法證明 run_drill_bg 失去脫離時「二」會翻紅'))
+print('  ' + VERDICTS[-1].line())
 # 二 的『被殺』再嚴一點:對背景那一次的 wrapper 的『啟動者』不存在(已結束),但上面 .exit 與 done 標記都在 ⇒ 已證明
 bad = [x for x in RES if not x]
-print('\n共 %d 項,紅 %d' % (len(RES), len(bad))); sys.exit(1 if bad else 0)
+print('\n共 %d 項,紅 %d' % (len(RES), len(bad)))
+print('紅向框架:' + RF.summary(VERDICTS)); sys.exit(1 if bad else 0)

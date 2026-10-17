@@ -10,11 +10,14 @@ test_redproof_0728.py — RULING-0728 待修④(a)：兩條壞斷言「先真紅
 本檔不連任何服務、不碰任何 DB：純粹把兩條判準函式並排餵同一份注入資料。
 """
 import io
+import os
 import sys
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
 PASS = FAIL = 0
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
 
 
 def ok(name, cond, detail=''):
@@ -129,8 +132,23 @@ ok('④a-5 同一支獨立 oracle 對**乾淨**資料放行（不是改成永遠
    len(oracle_detect(A, ORACLE, CELL)) == 0,
    '乾淨資料抓到 %d 格' % len(oracle_detect(A, ORACLE, CELL)))
 
+# ── 紅向框架:本檔四條判準(old_detect / old_redproof / new_detect / oracle_detect)全是本檔自己寫的副本,
+#    沒有 import 任何產品碼,也沒有呼叫 test_model_key_bianche.py 裡真正的判準 → 每個紅向那一輪,被測程式都被呼叫 0 次,
+#    觀測值只是測試自己的函式回傳(在測試裡重寫舊演算法 = 恆等式)。照實判無效。
+print('\n──【紅向框架】本檔沒有 import 任何產品碼、也沒呼叫 test_model_key_bianche.py 的真判準 —— 被測程式被呼叫 0 次──')
+VERDICTS = []
+for nm, fid, base_v in (('④a-1 舊污染判準對已污染資料(本檔自寫 old_detect)', 'detect', old_detect(A, B, [CELL])),
+                        ('④a-2 舊紅向判準 abs(x-x)(本檔自寫 old_redproof)', 'redproof', None),
+                        ('④a-3 新判準對已污染資料(本檔自寫 new_detect 副本)', 'detect', new_detect(A, B, [CELL])),
+                        ('④a-4 獨立 oracle 對已污染資料(本檔自寫 oracle_detect)', 'oracle', oracle_detect(A, ORACLE, CELL))):
+    v = RF.judge(nm, fid, RF.observations([(fid, True, base_v)]), [])
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    ok('紅向框架判有效:' + nm, v.counted, v.why)
+
 print('\n' + '=' * 74)
 print('結果：%d 綠 / %d 紅' % (PASS, FAIL))
+print('紅向框架:' + RF.summary(VERDICTS))
 print('★ 結論：舊判準對已污染資料回 0（恆綠），新判準抓到 1 格且對乾淨資料放行。')
 print('=' * 74)
 sys.exit(FAIL)

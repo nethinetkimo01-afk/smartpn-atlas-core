@@ -57,6 +57,23 @@ WORK = os.path.join(tempfile.gettempdir(), 'a2_merge_key_%d.db' % os.getpid())
 
 RESULTS = []
 ALIAS = {}
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def pair_obs(detail, a, b):
+    """紅向框架觀測值:產品端點(get_bianzhi_detail)給 A1、A2 的實際群鍵與是否同列。"""
+    la, ma = row_of(detail, a)
+    lb, mb = row_of(detail, b)
+    return ('§2①同列', same_row(detail, a, b), [(ma or {}).get('group_key'), (mb or {}).get('group_key'), la == lb])
+
+
+def verdict(name, target, base_rows, red_rows, mech=None):
+    v = RF.judge(name, target, RF.observations(base_rows), red_rows, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
 
 
 def ck(name, ok, detail=''):
@@ -294,12 +311,15 @@ def main():
     print('── §3 紅向實證（對照組 ＋ 兩破壞該紅 ＋ 一破壞該綠）' + '─' * 22)
     ck('§3 對照組：未破壞時 A1/A2 同列（不成立的話下面證不出因果）',
        same_row(d1, arts[0], arts[1]), '')
+    base_pair = [pair_obs(d1, arts[0], arts[1])]
 
     # 破壞 A：把 A2 搬到別的 Model → 必須分開
     m2 = db.create_model('A2T_Y', display_name='A2測試用2', user='test:a2')
-    db.transfer_arts([{'art': picks[1]['art'], 'header_id': picks[1]['hid']}],
-                     to_model_id=m2['model_id'], user='test:a2')
+    tA = db.transfer_arts([{'art': picks[1]['art'], 'header_id': picks[1]['hid']}],
+                          to_model_id=m2['model_id'], user='test:a2')
     dA = db.get_bianzhi_detail(MONTH)
+    verdict('§3 破壞A:A2 換到別的 Model', '§2①同列', base_pair, [pair_obs(dA, arts[0], arts[1])],
+            None if (m2.get('ok') and tA.get('ok') and tA.get('count') == 1) else '破壞沒下成功:transfer_arts 沒搬成 %s' % tA)
     ck('★§3 破壞A：A2 換到別的 Model → **分開**（證明「同列」真的在檢查 Model）',
        not same_row(dA, arts[0], arts[1]), '')
     db.transfer_arts([{'art': picks[1]['art'], 'header_id': picks[1]['hid']}],
@@ -308,10 +328,12 @@ def main():
 
     # 破壞 B：翻 A2 的外包旗標 → 必須分開（證明「是否外包」真的在鍵裡）
     c3 = sqlite3.connect(WORK)
-    c3.execute('UPDATE ds04_orders SET is_outsource_upper=1 WHERE lean=? AND art=? '
-               'AND COALESCE(is_deleted,0)=0', (lean, arts[1]))
+    _nB = c3.execute('UPDATE ds04_orders SET is_outsource_upper=1 WHERE lean=? AND art=? '
+                     'AND COALESCE(is_deleted,0)=0', (lean, arts[1])).rowcount
     c3.commit()
     dB = db.get_bianzhi_detail(MONTH)
+    verdict('§3 破壞B:只翻 A2 的外包旗標', '§2①同列', base_pair, [pair_obs(dB, arts[0], arts[1])],
+            None if _nB > 0 else '破壞沒下成功:UPDATE 外包旗標命中 0 列')
     ck('★§3 破壞B：只翻 A2 的外包旗標 → **分開**（證明「是否外包」真的在新鍵裡）',
        not same_row(dB, arts[0], arts[1]), '')
     qB = sum(m['qty'] or 0 for m in rows_of(dB))
@@ -351,6 +373,8 @@ def main():
     c4.commit()
     d4 = db.get_bianzhi_detail(MONTH)
     _, mrow = row_of(d4, arts[0])
+    base4 = [('§4沿用', all(m.get('bianzhi') == 33 for m in rows_of(d4) if m.get('model_key') == 'A2T_X'),
+              [(m.get('bianzhi'), bool(m.get('manual_ambiguous'))) for m in rows_of(d4) if m.get('model_key') == 'A2T_X'])]
     n_rows_x = len([m for m in rows_of(d4) if m.get('model_key') == 'A2T_X'])
     ck('§4 前提：A2T_X 在新鍵下只有一列（唯一 → 才敢沿用舊值）', n_rows_x == 1,
        'A2T_X 列數=%d' % n_rows_x)
@@ -360,11 +384,14 @@ def main():
        'xieligei=%s' % (mrow or {}).get('xieligei'))
 
     # ★紅向：讓 A2T_X 在新鍵下變成兩列（翻 A2 外包）→ **不得**沿用，且要標 ambiguous
-    c4.execute('UPDATE ds04_orders SET is_outsource_upper=1 WHERE lean=? AND art=? '
-               'AND COALESCE(is_deleted,0)=0', (lean, arts[1]))
+    _n4 = c4.execute('UPDATE ds04_orders SET is_outsource_upper=1 WHERE lean=? AND art=? '
+                     'AND COALESCE(is_deleted,0)=0', (lean, arts[1])).rowcount
     c4.commit()
     d5 = db.get_bianzhi_detail(MONTH)
     xrows = [m for m in rows_of(d5) if m.get('model_key') == 'A2T_X']
+    verdict('§4 翻外包讓 A2T_X 變兩列', '§4沿用', base4,
+            [('§4沿用', all(m.get('bianzhi') == 33 for m in xrows), [(m.get('bianzhi'), bool(m.get('manual_ambiguous'))) for m in xrows])],
+            None if _n4 > 0 else '破壞沒下成功:UPDATE 外包旗標命中 0 列')
     ck('★§4 紅向前提：翻外包後 A2T_X 變成 2 列', len(xrows) == 2, '列數=%d' % len(xrows))
     ck('★§4 紅向：對到多列時**不猜、不沿用、不平均分**（兩列都沒拿到 33）',
        all(m.get('bianzhi') != 33 for m in xrows),
@@ -400,8 +427,9 @@ def _finish():
     for n in reds:
         print('  [RED] ' + n)
     print('%d 綠 / %d 紅' % (len(RESULTS) - len(reds), len(reds)))
+    print('紅向框架:' + RF.summary(VERDICTS))
     print('=' * 78)
-    return 0 if not reds else 1
+    return 0 if (not reds and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

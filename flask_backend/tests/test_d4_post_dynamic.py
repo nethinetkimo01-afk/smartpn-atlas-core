@@ -35,6 +35,23 @@ FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, FB)
 
 R = []
+sys.path.insert(0, os.path.join(os.path.dirname(FB), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def _v(v):
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
+
+
+def identity_red(name, target, base_rows, why):
+    v = RF.judge(name, target, RF.observations(base_rows), [])
+    v.why = '恆等式紅向:%s(框架:%s)' % (why, v.why)
+    return _v(v)
+
+
 TMP = tempfile.mkdtemp(prefix='d4_post_')
 WORK = os.path.join(TMP, 'atlas.db')
 os.environ['ATLAS_DB'] = WORK
@@ -227,6 +244,12 @@ def main():
                                'act': (rv.get(o['id']) or {}).get('act')}
                               for o in ops7 if o['legacy_key'] in db.POST_ALL]
         roll_hard = db.zone_rollup(rows, 120, 'cutting', '裁斷機')
+        # 紅向框架:被測 = zone_rollup 的 ie_sec(產品函式在兩輪都真的跑了);破壞 = 餵給它的 post 清單少了第 7 組
+        _n7 = len([o for o in ops7 if o['legacy_key'] in db.POST_ALL])
+        _v(RF.judge('R-① 清單寫死回六組(餵 zone_rollup 的清單去掉非六組)', 'D-6',
+                    RF.observations([('D-6', abs(roll['ie_sec'] - want_sec) < 1e-9, round(roll['ie_sec'], 9))]),
+                    [('D-6', abs(roll_hard['ie_sec'] - want_sec) < 1e-9, round(roll_hard['ie_sec'], 9))],
+                    None if _n7 < len(ops7) else '破壞沒下成功:過濾後清單仍是 %d 組' % _n7))
         ck('R-① ★★紅向：清單寫死回六組 → 第 7 組的 3.75 秒**消失** → 與側算對不上',
            abs(roll_hard['ie_sec'] - want_sec) > 1e-9
            and abs(roll_hard['ie_sec'] - (want_sec - 3.75)) < 1e-9,
@@ -241,6 +264,8 @@ def main():
         bad2, total2 = bitcheck()
         ck('R-③ ★★紅向：故意改動一格新值 → 逐格 bit 比對**當場判紅**',
            len(bad2) == 1, '不符 %d 格（期望恰好 1）：%s' % (len(bad2), bad2[:2]))
+        identity_red('R-③ 故意改動一格新值', 'D-3', [('D-3', not bad and total > 0, (len(bad), total))],
+                     '測試自己改庫裡一格、再跑測試自己的 bitcheck;被測的遷移(migrate_post_to_long)在紅向那一輪沒重跑,觀測值是測試的比對結果不是產品行為')
         conn.execute("UPDATE model_ie_post_value SET std=std-0.001 "
                      "WHERE row_id=101 AND post_op_id=("
                      "SELECT id FROM model_post_op WHERE model_id=1 AND zone='裁斷機' "
@@ -257,6 +282,8 @@ def main():
            'YINGHUI 的「烘鞋垫」會落到裁斷機頭上',
            '烘鞋垫' in mixed and '烘鞋垫' not in a_names,
            'YINGHUI 清單 %s／裁斷機清單 %s —— 兩者不得互換' % (mixed, a_names))
+        identity_red('R-④⑤ 清單掛 Model 層(不分 segment/zone)', 'D-5', [('D-5', bool(a_names and d_names), (a_names, d_names))],
+                     '沒有下任何破壞,只拿已取得的兩份清單再比一次;產品沒有在「掛 Model 層」下跑')
 
         # ── D-7 舊欄一列未動（R2 只加不改／F-103①）──────────────────────────────
         old_still = conn.execute(
@@ -290,11 +317,12 @@ def main():
     b = len(R) - g
     print('\n' + '=' * 92)
     print('D-4 post 動態化： %d 綠 / %d 紅' % (g, b))
+    print('紅向框架:' + RF.summary(VERDICTS))
     for n, o in R:
         if not o:
             print('   [紅] %s' % n)
     print('=' * 92)
-    return 0 if b == 0 else 1
+    return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

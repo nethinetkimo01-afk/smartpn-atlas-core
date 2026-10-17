@@ -21,6 +21,14 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+VERDICTS = []
+OBS = {}    # 情境 → 閘門實際輸出(exit code, 是否點名 L4)
 GATE_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data_leak_gate.py')
 FAKE_BRAND = 'ZZFAKEBRANDX'   # 合成假客戶名（絕不可能是真資料）
 results = []
@@ -77,6 +85,7 @@ def main():
         env_noenv = dict(genv)
         env_noenv.pop('ATLAS_LEAK_VOCAB', None)
         r = run(repo, env=env_noenv)
+        OBS['D'] = r.returncode
         rec(f'D 未設 ATLAS_LEAK_VOCAB → fail-closed exit 2（實得 {r.returncode}）', r.returncode == 2)
 
         # ── E. 詞庫落在工作區內 → exit 2 ──
@@ -84,6 +93,7 @@ def main():
         with open(vocab_in, 'w', encoding='utf-8') as f:
             f.write(FAKE_BRAND + '\n')
         r = run(repo, env=dict(genv, ATLAS_LEAK_VOCAB=vocab_in))
+        OBS['E'] = r.returncode
         rec(f'E 詞庫檔在工作區內 → 拒用 exit 2（實得 {r.returncode}）', r.returncode == 2)
         os.remove(vocab_in)
 
@@ -94,6 +104,7 @@ def main():
         git(repo, 'add', 'leak_me.txt', env=genv)
         git(repo, 'commit', '-qm', 'add leaky', env=genv)
         r = run(repo, env=env_ok)
+        OBS['A'] = r.returncode
         rec(f'A 塞入合成客戶名 + commit → 閘門紅 exit 1（實得 {r.returncode}）', r.returncode == 1)
 
         # ── B. 綠路徑（exit 0）：回到乾淨 baseline 再 commit 乾淨檔。
@@ -105,6 +116,7 @@ def main():
         git(repo, 'add', 'clean.txt', env=genv)
         git(repo, 'commit', '-qm', 'clean commit', env=genv)
         r = run(repo, env=env_ok)
+        OBS['B'] = r.returncode
         rec(f'B 乾淨 commit（無合成客戶名）→ 閘門綠 exit 0（實得 {r.returncode}）', r.returncode == 0)
 
         # ── C. 假 .db 檔 → 紅（L4，exit 1）──
@@ -116,11 +128,21 @@ def main():
         git(repo, 'commit', '-qm', 'add db', env=genv)
         r = run(repo, env=env_ok)
         out = r.stdout.decode('utf-8', 'replace')
+        OBS['C'] = r.returncode
         rec(f'C 假 .db 檔 commit → 閘門紅 exit 1（實得 {r.returncode}）', r.returncode == 1)
         rec('C 紅因命中 L4（.db 檔）', 'L4' in out and 'sneaky.db' in out)
 
+    # ── 紅向框架(壞輸入式):被測 = 「閘門放行(exit 0)」;正向基準 = B 乾淨 commit 那一輪的閘門 exit code ──
+    if 'B' in OBS:
+        base = RF.observations([('gate_pass', OBS['B'] == 0, OBS['B'])])
+        for k, nm in (('D', 'D 未設詞庫'), ('E', 'E 詞庫在工作區內'), ('A', 'A 塞入合成客戶名'), ('C', 'C 假 .db 檔')):
+            red = [('gate_pass', OBS[k] == 0, OBS[k])] if k in OBS else []
+            v = RF.judge('紅向 ' + nm, 'gate_pass', base, red)
+            VERDICTS.append(v); print('  ' + v.line(), flush=True)
+            rec(f'{nm} 紅向框架判有效（{v.state}）', v.counted)
     npass = sum(results)
     print(f"\n  合計 {npass} PASS / {len(results) - npass} FAIL / {len(results)} 項")
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if all(results) else 1
 
 

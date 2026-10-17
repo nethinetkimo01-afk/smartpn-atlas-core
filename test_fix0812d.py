@@ -16,11 +16,12 @@ import tempfile
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
-from test_fix0812_four import Server, Cli, APP, nl, rd, wr  # noqa: E402
+from test_fix0812_four import RF, tagless, rf_red, rf_dump, Server, Cli, APP, nl, rd, wr  # noqa: E402
 from test_fix0812_guards import seed, PW_  # noqa: E402
 
 LIST_HTML = os.path.join(ROOT, 'ie_list.html')
 R = []
+VERDICTS = []   # 紅向框架
 
 
 def ck(n, ok, d=''):
@@ -97,13 +98,11 @@ MUT = {
 
 
 def mutate(k):
+    """紅向框架機制層:錨點恰好一處、換了要變,否則 RF.RedInvalid。"""
     p, new, old = MUT[k]
     o = rd(p)
     new, old = nl(new, o), nl(old, o)
-    n = o.count(new)
-    if n != 1:
-        raise RuntimeError('突變錨點命中 %d 次（%s），必須唯一' % (n, k))
-    wr(p, o.replace(new, old, 1))
+    wr(p, RF.replace_once(o, new, old))
     return o, p
 
 
@@ -121,6 +120,7 @@ def main():
         print('\n── 綠向 ──')
         ck('P-1 server 起得來', srv.start(), srv.base)
         pre, o, d = probe_api(srv.base, '綠')
+        BASE = [('V2-a', o['V2_missing'] == 403, o['V2_missing']), ('V3-a', o['V3_ro'] == 403, o['V3_ro'])]
         ck('API 前提：兩角色都登得進去', pre, d)
         ck('V2-a  read_only 打**不存在**的 cell_id → 403（不是 404）', o['V2_missing'] == 403)
         ck('V2-b  對照：read_only 打**存在**的 cell_id → 也是 403（兩者不可分辨）',
@@ -128,29 +128,36 @@ def main():
         ck('V3-a  read_only 打 /api/bianche/export → 403', o['V3_ro'] == 403)
         ck('V3-b  對照組 manager → 不是 403', o['V3_mg'] != 403)
         a, b, d = probe_ui(srv.base, '綠')
+        BASE += [('V1-a', a, tagless(d))]
+        base_obs = RF.observations(BASE)   # 紅向框架:正向觀測值
         ck('V1-a  viewer 看不到「產能導出」鈕（節點可見數 = 0）', a, d)
         ck('V1-b  對照組 manager 看得到（= 1）', b)
         srv.stop()
 
         print('\n── 紅向 ──')
-        o1, p1 = mutate('V1')
-        try:
-            a2, b2, d2 = probe_ui(srv.base if False else _restart(dbp), '紅V1')
-            ck('R-V1  抽掉鈕的角色收斂 → 「viewer 看不到」必須轉紅', not a2, d2)
-            ck('R-V1  對照 manager 仍看得到', b2)
-        finally:
-            wr(p1, o1)
-        for k, label, key in (('V2', 'cell/save 的前置角色閘', 'V2_missing'),
-                              ('V3', 'bianche/export 的閘', 'V3_ro')):
-            o1, p1 = mutate(k)
+        def run_v1():
+            sv = Server(dbp)
             try:
-                s2 = Server(dbp)
-                ck('R-%s 前提：server 起得來' % k, s2.start())
-                _pre, o2, d2 = probe_api(s2.base, '紅' + k)
-                ck('R-%s  抽掉 %s → 該條必須轉紅' % (k, label), o2[key] != 403, d2)
-                s2.stop()
+                sv.start()
+                a2, b2, d2 = probe_ui(sv.base, '紅V1')
+                print('        └─ %s' % d2)
+                ck('R-V1  對照 manager 仍看得到', b2)
+                return [('V1-a', a2, tagless(d2))]
             finally:
-                wr(p1, o1)
+                sv.stop()
+        rf_red('R-V1 抽掉鈕的角色收斂', 'V1-a', base_obs, lambda: mutate('V1'), run_v1, ck, VERDICTS)
+        for k, label, key, fid in (('V2', 'cell/save 的前置角色閘', 'V2_missing', 'V2-a'),
+                                   ('V3', 'bianche/export 的閘', 'V3_ro', 'V3-a')):
+            def run_api(k=k):
+                s2 = Server(dbp)
+                try:
+                    ck('R-%s 前提：server 起得來' % k, s2.start())
+                    _pre, o2, d2 = probe_api(s2.base, '紅' + k)
+                    print('        └─ %s' % d2)
+                    return [('V2-a', o2['V2_missing'] == 403, o2['V2_missing']), ('V3-a', o2['V3_ro'] == 403, o2['V3_ro'])]
+                finally:
+                    s2.stop()
+            rf_red('R-%s 抽掉 %s' % (k, label), fid, base_obs, lambda k=k: mutate(k), run_api, ck, VERDICTS)
 
         print('\n── 還原後複驗 ──')
         s3 = Server(dbp)
@@ -171,6 +178,8 @@ def main():
     g = sum(1 for _, ok in R if ok)
     r = len(R) - g
     print('\n' + '=' * 96)
+    if VERDICTS:
+        print('紅向框架:' + RF.summary(VERDICTS))
     print('%d 綠 / %d 紅  （共 %d 條）' % (g, r, len(R)))
     for n, ok in R:
         if not ok:
@@ -190,4 +199,6 @@ def _restart(dbp):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    _rc = main()
+    rf_dump(os.environ.get('RF_REPORT'), VERDICTS)
+    sys.exit(_rc)

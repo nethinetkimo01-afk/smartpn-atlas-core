@@ -42,6 +42,15 @@ SRC_DB = os.environ.get('ATLAS_MODEL_TEST_DB') or r'D:\smartpn-secrets\sandbox\m
 WORK = os.path.join(tempfile.gettempdir(), 'model_key_test_%d.db' % os.getpid())
 
 RESULTS = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def _v(v):
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
 
 
 def check(name, ok, detail=''):
@@ -221,8 +230,18 @@ def main():
     check('★紅向②-對照數字：同一批群，舊鍵 %d 列 → 新鍵 %d 列（證明鍵真的換了）'
           % (old_rows_for_those, new_rows_for_those), new_rows_for_those > old_rows_for_those,
           '舊 %d → 新 %d' % (old_rows_for_those, new_rows_for_those))
+    # 紅向框架:「舊鍵 N 列」= len(same_name_multi),是測試自己假設的常數(舊鍵每群 1 列),產品沒有在舊鍵下跑 → 恆等式 → 無效
+    _x = RF.judge('紅向② 同名異 Model 群:舊鍵列數 vs 新鍵列數', '紅向②拆列',
+                  RF.observations([('紅向②拆列', not bad, new_rows_for_those)]), [])
+    _x.why = '恆等式紅向:舊鍵列數是測試自己算的常數(每群當 1 列),產品沒在舊鍵下跑(框架:%s)' % _x.why
+    _v(_x)
     check('★紅向③-對照數字：改造前全未分類 %d 列 → 挖對照後未分類降到 %d 列（證明未分類不是恆真）'
           % (len(r0), len(unc1)), len(unc1) < len(r0), '%d → %d' % (len(r0), len(unc1)))
+    # 紅向框架:正向 = 階段 1(無 Model 歸屬,「每列都未分類」成立);紅向 = 階段 3(挖了 Model 歸屬)同一斷言重跑
+    _v(RF.judge('紅向③ 挖 Model 歸屬後「每列都未分類」', '③全未分類',
+                RF.observations([('③全未分類', len(unc0) == len(r0), (len(unc0), len(r0)))]),
+                [('③全未分類', len(unc1) == len(r1), (len(unc1), len(r1)))],
+                None if n_assigned > 0 else '破壞沒下成功:derive_models_from_fob 指派 0 筆'))
     print('')
     print('列數變化：階段1（無 Model）%d 列 → 階段3（Model 為鍵）%d 列；舊鍵 (lean,鞋名) 為 %d 列'
           % (len(r0), len(r1), n_lean_name))
@@ -276,10 +295,17 @@ def main():
                   % (stored.get(rowA['group_key']), stored.get(rowB['group_key'])))
         # ★紅向：用**舊的、以鞋型名為鍵**的寫法寫一個值 → 分列後的兩列都**不得**沿用它
         #   （沿用就代表又回到「一個名字餵多列」的錯合併形狀）。
-        db.set_bianche_model_manual(lean, nm, month, manager_mp=99, headcount=99)
+        _w99 = db.set_bianche_model_manual(lean, nm, month, manager_mp=99, headcount=99)
         d3 = db.get_bianzhi_detail(month)
         got3 = {m['group_key']: m for lg in d3['leans'] if lg['lean'] == lean for m in lg['models']}
         a3, b3 = got3.get(rowA['group_key']), got3.get(rowB['group_key'])
+        # 紅向框架:被測觀測值 = 端點回的 A/B 兩列手填值;舊鍵寫 99 之前 vs 之後
+        _v(RF.judge('紅向4 以舊鍵(鞋型名)寫 99', '階段4各存各的',
+                    RF.observations([('階段4各存各的', bool(gA and gB and gA['bianzhi'] == 11 and gB['bianzhi'] == 22),
+                                      (gA and gA['bianzhi'], gB and gB['bianzhi']))]),
+                    [('階段4各存各的', bool(a3 and b3 and a3['bianzhi'] == 11 and b3['bianzhi'] == 22),
+                      (a3 and a3['bianzhi'], b3 and b3['bianzhi']))],
+                    None if (_w99 or {}).get('ok', True) else '破壞沒下成功:舊鍵寫入失敗 %s' % _w99))
         check('★紅向4：以舊鍵（鞋型名）寫 99 → 分列後兩列都不受影響（仍 11／22）',
               a3 and b3 and a3['bianzhi'] == 11 and b3['bianzhi'] == 22,
               'A=%s B=%s（舊鍵值 99 沒有滲進來）' % (a3 and a3['bianzhi'], b3 and b3['bianzhi']))
@@ -297,8 +323,9 @@ def main():
     for n in reds:
         print('  [RED] ' + n)
     print('%d 綠 / %d 紅' % (len(RESULTS) - len(reds), len(reds)))
+    print('紅向框架:' + RF.summary(VERDICTS))
     print('=' * 78)
-    return 0 if not reds else 1
+    return 0 if (not reds and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

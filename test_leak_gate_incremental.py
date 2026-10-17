@@ -32,6 +32,10 @@ import tempfile
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+OBS = {}   # 各輪閘門 / 鉤子的實際 exit code(被測產品行為)
 GATE_SRC = os.path.join(HERE, 'data_leak_gate.py')
 HOOK_SRC = os.path.join(HERE, 'githooks', 'pre-push')
 FAKE_ART = 'AB' + '1234'   # 合成假料號：2碼大寫英文＋4碼數字（真庫樣式，本身是假料）。
@@ -114,6 +118,7 @@ def main():
         git(repo, 'commit', '-qm', 'scenario1: brand new file with ART pattern', env=genv)
         r1 = run_gate(repo, env=env_ok)
         out1 = r1.stdout.decode('utf-8', 'replace')
+        OBS['g1'] = r1.returncode
         rec(f'情境1：新增行含 ART 樣式 → 閘門非 0 擋（實得 exit={r1.returncode}）', r1.returncode != 0)
         rec('情境1：輸出點名 L1 判紅', 'L1' in out1 and '❌' in out1)
 
@@ -128,6 +133,7 @@ def main():
         git(repo, 'commit', '-qm', 'scenario2: edit unrelated line only, ART line untouched', env=genv)
         r2 = run_gate(repo, env=env_ok)
         out2 = r2.stdout.decode('utf-8', 'replace')
+        OBS['g2'] = r2.returncode
         rec(f'情境2：既有 ART 行未變動、只改別處 → exit 0 放行（實得 exit={r2.returncode}）',
             r2.returncode == 0)
         rec('情境2：雜訊清單列出 governance.txt（blob hash + 類型）',
@@ -143,6 +149,7 @@ def main():
         # 這證明情境2會綠不是巧合/斷言沒測到東西，而是「增量」邏輯真的把判紅範圍收斂了。
         env_disable_inc = dict(env_ok, DISABLE_INCREMENTAL='1')
         r2b = run_gate(repo, env=env_disable_inc)
+        OBS['g2b'] = r2b.returncode
         rec(f'紅向實證：關掉增量邏輯（DISABLE_INCREMENTAL=1）→ 同一顆 commit 又被擋（實得 exit={r2b.returncode}）',
             r2b.returncode != 0)
 
@@ -162,6 +169,7 @@ def main():
         git(repo, 'commit', '-qm', 'scenario3: sanitize — remove the ART pattern entirely', env=genv)
         r3 = run_gate(repo, env=env_ok)
         out3 = r3.stdout.decode('utf-8', 'replace')
+        OBS['g3'] = r3.returncode
         rec(f'情境3：消毒後 → 閘門綠 exit 0（實得 exit={r3.returncode}）', r3.returncode == 0)
         rec('情境3：雜訊清單不再提及 governance.txt（該條歸零）',
             not any('governance.txt' in line and 'blob=' in line for line in out3.splitlines()))
@@ -177,10 +185,12 @@ def main():
         git(repo, 'commit', '-qm', 'scenario4: sneak in a db file', env=genv)
         r4 = run_gate(repo, env=env_ok)
         out4 = r4.stdout.decode('utf-8', 'replace')
+        OBS['g4'] = r4.returncode
         rec(f'情境4：.db 檔進 push → 閘門非 0 擋（實得 exit={r4.returncode}）', r4.returncode != 0)
         rec('情境4：輸出點名 L4 且指出檔名', 'L4' in out4 and 'sneaky.db' in out4)
         # 就算加 DISABLE_INCREMENTAL 逃生門也不該放行 L4（L4 與增量邏輯無關，維持絕對擋）
         r4b = run_gate(repo, env=dict(env_ok, DISABLE_INCREMENTAL='1'))
+        OBS['g4b'] = r4b.returncode
         rec(f'情境4b：即使關掉增量邏輯，L4 仍絕對擋（實得 exit={r4b.returncode}）', r4b.returncode != 0)
         git(repo, 'reset', '-q', '--hard', 'HEAD~1', env=genv)  # 移除 db commit，避免影響情境5
 
@@ -193,6 +203,7 @@ def main():
         git(repo, 'commit', '-qm', 'hook-test: dirty commit', env=genv)
         h_bad = run_hook(repo, env=env_ok)
         out_hbad = h_bad.stdout.decode('utf-8', 'replace')
+        OBS['h_bad'] = h_bad.returncode
         rec(f'情境5a：gate 判紅 → pre-push 鉤拒 push（實得 exit={h_bad.returncode}）',
             h_bad.returncode != 0)
         rec('情境5a：鉤子輸出說明拒絕原因', '擋 push' in out_hbad or 'data_leak_gate' in out_hbad)
@@ -201,6 +212,7 @@ def main():
 
         # 5b：gate 綠 → hook 放行（exit 0）
         h_ok = run_hook(repo, env=env_ok)
+        OBS['h_ok'] = h_ok.returncode
         rec(f'情境5b：gate 綠 → pre-push 鉤放行（實得 exit={h_ok.returncode}）', h_ok.returncode == 0)
 
         # 5c：LEAK_GATE_BYPASS=1，即使是髒 commit 也放行，但要印警告
@@ -220,9 +232,29 @@ def main():
         env_novocab.pop('ATLAS_LEAK_VOCAB', None)
         env_novocab['ATLAS_LEAK_VOCAB'] = os.path.join(tmp, 'not_exist_vocab.txt')
         h_novocab = run_hook(repo, env=env_novocab)
+        OBS['h_novocab'] = h_novocab.returncode
         rec(f'情境5d：詞庫檔不存在 → 鉤子 fail-closed 拒 push（實得 exit={h_novocab.returncode}）',
             h_novocab.returncode != 0)
 
+    # ── 紅向框架 ──
+    # 被測 gate_pass = 「閘門放行(exit 0)」;被測 hook_pass = 「pre-push 鉤放行(exit 0)」。
+    # 紅向實證(DISABLE_INCREMENTAL)= 擾動產品開關,基準 = 同一顆 commit 的情境 2;
+    # 情境 1 / 4 / 4b 為壞輸入式,基準取乾淨的情境 3;5a / 5d 的基準 = 5b(乾淨,鉤子放行)。
+    def jg(nm, tgt, bkey, rkey):
+        if bkey not in OBS:
+            v = RF.Verdict(nm, tgt, RF.INVALID, '正向那一輪(%s)沒跑到,基準取不到' % bkey)
+        else:
+            base = RF.observations([(tgt, OBS[bkey] == 0, OBS[bkey])])
+            red = [(tgt, OBS[rkey] == 0, OBS[rkey])] if rkey in OBS else []
+            v = RF.judge(nm, tgt, base, red)
+        VERDICTS.append(v); print('  ' + v.line(), flush=True)
+        rec(f'{nm}:紅向框架判有效（{v.state}）', v.counted)
+    jg('紅向實證:關掉增量 → 情境 2 同一顆 commit', 'gate_pass', 'g2', 'g2b')
+    jg('紅向 情境 1:新增行含 ART 樣式', 'gate_pass', 'g3', 'g1')
+    jg('紅向 情境 4:.db 檔進 push', 'gate_pass', 'g3', 'g4')
+    jg('紅向 情境 4b:關增量下 .db 檔', 'gate_pass', 'g3', 'g4b')
+    jg('紅向 情境 5a:gate 判紅 → 鉤子拒 push', 'hook_pass', 'h_ok', 'h_bad')
+    jg('紅向 情境 5d:詞庫檔不存在 → 鉤子拒 push', 'hook_pass', 'h_ok', 'h_novocab')
     npass = sum(1 for _, ok in results if ok)
     nfail = len(results) - npass
     print(f"\n  合計 {npass} PASS / {nfail} FAIL / {len(results)} 項")
@@ -231,6 +263,7 @@ def main():
         for msg, ok in results:
             if not ok:
                 print(f'    ❌ {msg}')
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if nfail == 0 else 1
 
 

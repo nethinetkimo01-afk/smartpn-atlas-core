@@ -24,6 +24,16 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 PASS, FAIL = [], []
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+BASE_OBS = []   # 正向:(被測 id, ok, 產品取數輸出對改前快照的比對結果)
+
+
+def _v(v):
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
 
 
 def ck(name, cond, extra=''):
@@ -151,6 +161,7 @@ def main():
            len(b_rows) == len(a_rows), '改前 %d／改後 %d' % (len(b_rows), len(a_rows)))
         cells, real, mism, missing, samples = compare(b_rows, a_rows, keyf, oldk, newk)
         ck('2-%s-2 每一列都對得上（無孤兒列）' % tag, missing == 0, '對不上 %d 列' % missing)
+        BASE_OBS.append(('2-%s-3' % tag, mism == 0 and cells > 0, (mism, real, len(a_rows))))
         ck('2-%s-3 ★逐格：改前主欄值全數原封不動保存在 legacy 欄' % tag,
            mism == 0 and cells > 0,
            '比對 %d 格（其中實質 %d 格）／不符 %d 格%s'
@@ -179,10 +190,11 @@ def main():
        victim and (victim['id'], victim['st']))
     DELTA = 100.0
     conn = db.get_conn()
-    conn.execute('UPDATE ie_process SET standard_time = standard_time + ? WHERE id=?',
-                 (DELTA, victim['id']))
+    _nmut = conn.execute('UPDATE ie_process SET standard_time = standard_time + ? WHERE id=?',
+                         (DELTA, victim['id'])).rowcount
     conn.commit()
     conn.close()
+    mut_ex = {}
     try:
         conn = db.get_conn(); mut_base = measure(conn); conn.close()
         ck('3-基準 ★動一格後 Σstandard_time 與期望不符（零損失基準抓得到）',
@@ -196,6 +208,9 @@ def main():
                 mut[tag] = compare(b_rows, a_rows, keyf, oldk, newk)
             except Exception as e:
                 mut[tag] = (0, 0, -1, 0, [str(e)[:60]])
+                mut_ex[tag] = repr(e)[:120]     # 紅向框架:中斷 = 無效(原寫法 mism=-1 會被當成「抓到」)
+                continue
+            mut[tag + '__n'] = len(a_rows)
     finally:
         conn = db.get_conn()
         conn.execute('UPDATE ie_process SET standard_time = ? WHERE id=?',
@@ -203,6 +218,19 @@ def main():
         conn.commit()
         conn.close()
 
+    # 紅向框架:3-基準 只是測試自己的 measure() 讀剛被測試改掉的那張原始表,產品碼沒參與 → 恆等式
+    _x = RF.judge('3-基準 動一格 Σstandard_time', '1-2', RF.observations([('1-2', True, exp.get('ie_std_time_sum'))]), [])
+    _x.why = '恆等式紅向:measure() 是測試自己的 SQL,直接讀被測試改掉的那一格,被測程式沒參與(框架:%s)' % _x.why
+    _v(_x)
+    _bo = RF.observations(BASE_OBS)
+    for tag in [s[0] for s in SPECS]:
+        _rr = [] if tag in mut_ex else [('2-%s-3' % tag, mut[tag][2] == 0 and mut[tag][0] > 0,
+                                         (mut[tag][2], mut[tag][1], mut.get(tag + '__n')))]
+        _vv = RF.judge('3-%s 動一格 IE 原始資料(standard_time +100)' % tag, '2-%s-3' % tag, _bo, _rr,
+                       None if (victim is not None and _nmut == 1) else '破壞沒下成功:UPDATE 命中 %s 列' % _nmut)
+        if tag in mut_ex:
+            _vv.why = '紅向那一輪取數中斷(%s),照框架判無效(原寫法把中斷記成 mism=-1 算「抓到」)' % mut_ex[tag]
+        _v(_vv)
     any_caught = False
     for tag in [s[0] for s in SPECS]:
         cells, real, mism, missing, samples = mut[tag]
@@ -229,10 +257,11 @@ def main():
 def _summary():
     print('\n' + '=' * 66)
     print('綠 %d／紅 %d' % (len(PASS), len(FAIL)))
+    print('紅向框架:' + RF.summary(VERDICTS))
     for f in FAIL:
         print('  紅 -', f)
     print('=' * 66)
-    return 1 if FAIL else 0
+    return 1 if (FAIL or not all(v.counted for v in VERDICTS)) else 0
 
 
 if __name__ == '__main__':

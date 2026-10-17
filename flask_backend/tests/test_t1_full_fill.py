@@ -115,6 +115,17 @@ FROZEN = {'裁斷手工', 'YINGHUI', '移印', '轉印'}          # F-135／F-13
 GHOST = '同材共裁'                                        # F-131 已整項移除
 
 
+sys.path.insert(0, os.path.join(os.path.dirname(FB), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def _v(v):
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
+
+
 def ck(n, ok, d=''):
     R.append((n, bool(ok)))
     print('  %s %s%s' % ('[綠]' if ok else '[紅]', n, ('  <- %s' % d) if d else ''))
@@ -414,10 +425,15 @@ def main():
                                       'stitching', '主流')['actual'])
 
         # ── 紅向①：改一格 → 守恆必破 ───────────────────────────────────────────
-        conn.execute("UPDATE model_ie_process SET standard_time=standard_time+1.0 "
-                     "WHERE zone='ATOM'")
+        _nA = conn.execute("UPDATE model_ie_process SET standard_time=standard_time+1.0 "
+                           "WHERE zone='ATOM'").rowcount
         conn.commit()
         csa2 = seg_roll('cutting')[0] + sew_th + asm_th
+        # 紅向框架:被測 = zone_rollup 從庫裡算出的 CSA(兩輪都真的重算)
+        _v(RF.judge('R-守恆 ATOM 改一格 +1.0 秒', 'T2-1a',
+                    RF.observations([('T2-1a', abs(csa - exp_csa) < 1e-9, round(csa, 9))]),
+                    [('T2-1a', abs(csa2 - exp_csa) < 1e-9, round(csa2, 9))],
+                    None if _nA > 0 else '破壞沒下成功:UPDATE ATOM 命中 0 列'))
         ck('R-守恆 ★★紅向：ATOM 改一格 +1.0 秒 → 守恆①**當場破掉**（證明在比對不是印數字）',
            abs(csa2 - exp_csa) > 1e-9,
            '改後 CSA ＝ %.9f（原 %.9f，差 %.9f ＝ 1.0÷30）' % (csa2, csa, csa2 - csa))
@@ -429,10 +445,14 @@ def main():
            '還原後 CSA ＝ %.9f' % (seg_roll('cutting')[0] + sew_th + asm_th))
 
         # ── 紅向②：★post 七組少一組 → 清單必掉（劇本 2-5 紅向①）───────────────
-        conn.execute("UPDATE model_post_op SET active=0 WHERE seq=7 AND zone='裁斷機'")
+        _nP = conn.execute("UPDATE model_post_op SET active=0 WHERE seq=7 AND zone='裁斷機'").rowcount
         conn.commit()
         pm2 = db.post_values_for_rows([d1], conn)
         ops2 = db.model_post_ops(1, 'cutting', '裁斷機', conn)
+        _v(RF.judge('R-post7 停用第 7 組', 'T1-5組數',
+                    RF.observations([('T1-5組數', len(ops) == 7, [o['name_zh'] for o in ops])]),
+                    [('T1-5組數', len(ops2) == 7, [o['name_zh'] for o in ops2])],
+                    None if _nP > 0 else '破壞沒下成功:UPDATE 第 7 組命中 0 列'))
         ck('R-post7 ★★紅向：post 停用第 7 組 → 清單掉到 6 組（劇本 2-5 紅向①「少一組必紅」）',
            len(ops2) == 6,
            '停用後清單 %d 組 %s；★值表仍有 %d 格（停用不刪值，F-103①）'
@@ -449,6 +469,9 @@ def main():
            % (stf_th, wrong),
            abs(wrong - stf_th) > 1e-6,
            '差 %.6f ＝ 110×(1/30 − 190/3600)' % (stf_th - wrong))
+        _x = RF.judge('R-stf30 STF 誤用除數 30', 'T2-3:STF', RF.observations([('T2-3:STF', True, round(stf_th, 9))]), [])
+        _x.why = '恆等式紅向:「誤用 30」的理論人數是測試自己用 stf_sec/30 算的,產品(zone_rollup / 除數設定)沒被破壞也沒重跑(框架:%s)' % _x.why
+        _v(_x)
 
     finally:
         try:
@@ -461,13 +484,14 @@ def main():
     b = len(R) - g
     print('\n' + '=' * 92)
     print('T-1 資料層三幕： %d 綠 / %d 紅' % (g, b))
+    print('紅向框架:' + RF.summary(VERDICTS))
     for n, o in R:
         if not o:
             print('   [紅] %s' % n)
     print('★未涵蓋：幕三 三角色／幕四 聯動／幕五 審核變更／幕六 編制表取數（需瀏覽器或編制表線）')
     print('★F-135 凍結（真庫 0 列、不列入驗收）：裁斷手工／YINGHUI／移印／轉印')
     print('=' * 92)
-    return 0 if b == 0 else 1
+    return 0 if (b == 0 and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

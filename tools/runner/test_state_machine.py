@@ -18,6 +18,9 @@ import os
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import state_machine as M              # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import redframe as RF                  # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 
 R = []
 
@@ -177,25 +180,38 @@ def main():
 
     print('\n── 自檢七項（18 部 11-4）──')
     base = []
-    for name, fn in CHECKS:
+    pos_rows = []
+    for i, (name, fn) in enumerate(CHECKS):
         good, detail = fn()
         base.append(good)
+        pos_rows.append((i, good, detail))
         ck('自檢%s' % name, good, detail)
+    base_obs = RF.observations(pos_rows)
 
     print('\n── 七項紅向（證明那些綠不是恆綠）──')
     for key, val, idx, desc in MUTANTS:
         name, fn = CHECKS[idx]
         old = M.POLICY[key]
+        mech, red_rows = None, []
         M.POLICY[key] = val
         try:
-            turned_red = not fn()[0]
+            # 機制層:旗標真的換成注入值、且與原值不同,否則破壞沒下成功
+            if M.POLICY.get(key) != val or val == old:
+                raise RF.RedInvalid('POLICY[%r] 注入沒生效(原 %r、注入 %r、現 %r)' % (key, old, val, M.POLICY.get(key)))
+            g_, d_ = fn()
+            red_rows.append((idx, g_, d_))
+            turned_red = not g_
             n_ok, n_bad = run_84()
+        except RF.RedInvalid as ex:
+            mech, turned_red, n_ok = str(ex), False, -1
         finally:
             M.POLICY[key] = old
         restored = fn()[0]
+        v = RF.judge('紅向 ' + desc, idx, base_obs, red_rows, mech)
+        VERDICTS.append(v); print('  ' + v.line())
         ck('紅向 %s → 自檢%s **必須轉紅**' % (desc, name[:3]),
-           turned_red, '注入後該檢查=%s；84 組合同時掉到 %d 通過'
-           % ('紅' if turned_red else '★仍綠', n_ok))
+           turned_red and v.counted, '注入後該檢查=%s；84 組合同時掉到 %d 通過；框架判 %s'
+           % ('紅' if turned_red else '★仍綠', n_ok, v.state))
         ck('紅向 還原後自檢%s 回綠（證明不是被我改壞了）' % name[:3], restored)
 
     M.assert_policy_default()
@@ -213,6 +229,7 @@ def main():
     for n, ok_ in R:
         if not ok_:
             print('  紅 - %s' % n)
+    print('紅向框架:' + RF.summary(VERDICTS))
     print('=' * 92)
     return 0 if r == 0 else 1
 

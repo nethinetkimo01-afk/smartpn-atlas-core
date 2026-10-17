@@ -23,6 +23,14 @@ FB = os.path.join(ROOT, 'flask_backend')
 #   在該機永遠跑不了，證據也就沒人能複核。缺件時 main() 會**指名缺哪個變數／哪個路徑**。
 SRC = os.environ.get('SUMSTRICT_SRC', r'D:\smartpn-secrets\sandbox\me129_sandbox.db')
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+def judge(name, target, base_rows, red_rows, mech=None):
+    v = RF.judge(name, target, RF.observations(base_rows), red_rows, mech)
+    VERDICTS.append(v); print('  ' + v.line())
+    rec('紅向框架判有效:' + name, v.counted, v.why)
+    return v
 def rec(n, ok, d=''):
     R.append((n, bool(ok))); print(f"  {'[OK]' if ok else '[RED]'} {n}" + (f"　— {d}" if d else '')); return bool(ok)
 
@@ -141,6 +149,10 @@ def api_oracle_part():
         (row['ops'] or 0) > 0 and d['stf']['operators'] is None and d['stf'].get('frozen') is True
         and d['groups']['csa']['mp'] is not None,
         f"側算 stf 人數={round(row['ops'],2)} 端點 stf ops={d['stf']['operators']} csa.mp={d['groups']['csa']['mp']}")
+    # 紅向框架:這條沒有下任何破壞(正向斷言命名成紅向),正向與「紅向」是同一次觀測
+    _stf = [('stf', d['stf']['operators'] is None and d['stf'].get('frozen') is True,
+             (d['stf']['operators'], d['stf'].get('frozen'), d['groups']['csa']['mp']))]
+    judge('A 大底課有資料卻留白(沒有破壞)', 'stf', _stf, list(_stf))
 
     # ★紅向（A8-2 修後版）：**跑同一支 detect_mismatch**——真資料回「乾淨」、注入資料回「抓到」。
     #   修前是 `abs(api_v - api_v) <= 0.02`：同一個數跟自己比、恆真、沒碰到比對器（真紅舉證見上方註解）。
@@ -153,16 +165,27 @@ def api_oracle_part():
         clean = detect_mismatch(tgt, cellmaps[tgt])                      # 同一支：真資料
         caught = detect_mismatch(tgt, cellmaps[tgt], perturb_key=PK)     # 同一支：注入 +1
         hit = [x for x in caught if x[1] == PK]
+        # 紅向框架:注入只動測試自己的期望值(oracle +1),被測產品值 get_ie_sum 沒被破壞 → 觀測值 = 產品回傳的該格值
+        judge('A 同一支 detect_mismatch 灌錯一格(+1,只動期望值)', PK,
+              [(PK, not clean, cellmaps[tgt][PK][0])], [(PK, not hit, cellmaps[tgt][PK][0])])
         rec("A ★紅向：**同一支** detect_mismatch 對真資料判乾淨、對「灌錯一格(+1)」判不符且指名該格"
             "（偵測器被放寬成永不判不符 → 本條立刻紅）",
             not clean and len(hit) >= 1,
             f"真資料不符={len(clean)}　注入後不符={len(caught)}　其中命中 {PK}={len(hit)} {hit[:1]}")
 
     # ★紅向（本批自含，不轉引他批）：抽掉 _ie_num（換 identity）→ 曾含空字串的 header 19 必崩（證邊界修復是本體）
+    _b19 = db.get_ie_sum(19, 120)
+    base19 = [('h19', bool(_b19.get('ok')), (_b19.get('ok'), (_b19.get('stitching') or {}).get('operators')))]
     orig = db._ie_num; db._ie_num = lambda v: v; crashed = False
-    try: db.get_ie_sum(19, 120)
+    mech19 = None if db._ie_num is not orig else '_ie_num 沒被換掉'
+    red19 = []
+    try:
+        _r19 = db.get_ie_sum(19, 120)
+        red19 = [('h19', bool(_r19.get('ok')), (_r19.get('ok'), (_r19.get('stitching') or {}).get('operators')))]
     except TypeError: crashed = True
     finally: db._ie_num = orig
+    # 紅向框架:「崩潰也算紅」→ 中斷 = 該輪沒有觀測值 = 無效
+    judge('A 抽掉 _ie_num(換 identity)→ header 19', 'h19', base19, red19, mech19)
     rec("A ★紅向：抽掉 _ie_num(換 identity) → header 19 必崩 TypeError(本批自含實得，非轉引)", crashed,
         f"抽掉後崩潰={crashed}；還原後 header19 ok={db.get_ie_sum(19,120).get('ok')}")
     c.close()
@@ -233,6 +256,7 @@ def frontend_part():
           return {n, dead, deadList};
         }""")
         # ★口徑（誠實，同編製表考卷 D-46①）：此為 handler-liveness 靜態掃描（每 onclick 的函式名解析到真函式），**非逐顆真 click**。
+        _base_dead = clicked.get('deadList')
         rec('B SUM 視圖按鈕 handler-liveness 掃描 0 死鈕（非逐顆真click；口徑同考卷）',
             clicked['dead'] == 0, f"可見按鈕={clicked['n']} 死鈕={clicked['dead']} {clicked.get('deadList')}")
         # ★紅向：注入一顆 onclick=不存在函式 的假死鈕 → 偵測器必抓到（證放寬假陽性後仍抓得到真死鈕）
@@ -240,8 +264,13 @@ def frontend_part():
           const b=document.createElement('button'); b.setAttribute('onclick','__no_such_fn_zzz()'); b.textContent='X'; document.body.appendChild(b);
           const SKIP=new Set(['window','location','alert','confirm','console','event','document','if','for','while','return','switch','var','let','const','function','this','true','false']);
           let dead=0; for(const x of [...document.querySelectorAll('button,[onclick]')].filter(e=>e.offsetParent!==null)){const oc=x.getAttribute('onclick')||'';const m=oc.match(/^\\s*([a-zA-Z_$][\\w$]*)\\s*\\(/);if(!m)continue;if(SKIP.has(m[1]))continue;if(typeof window[m[1]]!=='function')dead++;}
-          b.remove(); return dead;
+          // 紅向框架:另算「產品頁面自己的」死鈕清單(排除測試注入的那一顆)當被測觀測值
+          const prod=[]; for(const x of [...document.querySelectorAll('button,[onclick]')].filter(e=>e.offsetParent!==null && e!==b)){const oc=x.getAttribute('onclick')||'';const m=oc.match(/^\\s*([a-zA-Z_$][\\w$]*)\\s*\\(/);if(!m)continue;if(SKIP.has(m[1]))continue;if(typeof window[m[1]]!=='function')prod.push(m[1]);}
+          b.remove(); return {dead, prod};
         }""")
+        inj, _prod_dead = inj['dead'], inj['prod']
+        # 紅向框架:注入的是測試自己加的假按鈕,產品頁面沒被破壞(恆等式)→ 觀測值 = 產品頁面自己的死鈕清單
+        judge('B 注入假死鈕(測試自己加的按鈕)', 'dead', [('dead', clicked['dead'] == 0, _base_dead)], [('dead', inj == 0, _prod_dead)])
         rec('B ★紅向：注入假死鈕(onclick=不存在函式) → 偵測器抓到 dead≥1（證偵測器非恆綠）', inj >= 1, f"注入後 dead={inj}")
         rec('B 全程 0 pageerror 0 HTTP 500', len(errs) == 0 and len(net500) == 0, f'pageerr={errs[:2]} 500={net500[:2]}')
         ctx.close(); b.close()
@@ -263,7 +292,7 @@ def main():
     reds = [n for n, ok in R if not ok]
     print(''); print('=' * 74)
     for n in reds: print('  [RED] ' + n)
-    print(f'{len(R)-len(reds)} 綠 / {len(reds)} 紅'); print('=' * 74)
+    print(f'{len(R)-len(reds)} 綠 / {len(reds)} 紅'); print('紅向框架:' + RF.summary(VERDICTS)); print('=' * 74)
     return 0 if not reds else 1
 
 if __name__ == '__main__':

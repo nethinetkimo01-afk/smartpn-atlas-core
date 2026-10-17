@@ -36,7 +36,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 
 # ★共用基礎設施從既有那支 import，不複製一份（D-42：同一件事不留兩份實作）
-from test_fix0812_four import Server, Cli, FB, APP, nl, rd, wr  # noqa: E402
+from test_fix0812_four import RF, tagless, rf_red, rf_dump, Server, Cli, FB, APP, nl, rd, wr  # noqa: E402
 
 PW_ = 'guard0812pass'
 R = []
@@ -211,16 +211,11 @@ MUT = {
 
 
 def mutate(key, expect_n=1):
+    """紅向框架機制層:錨點要恰好命中 expect_n 處(寫死的期望值)、換了要變,否則 RF.RedInvalid。"""
     p, new, old = MUT[key]
     orig = rd(p)
     new, old = nl(new, orig), nl(old, orig)
-    n = orig.count(new)
-    if n == 0:
-        raise RuntimeError('突變錨點不存在（%s）：修正可能沒套上' % key)
-    if n != expect_n:
-        raise RuntimeError('突變錨點命中 %d 次（%s），預期 %d —— 錨點必須確定，不得靠 replace 猜'
-                           % (n, key, expect_n))
-    wr(p, orig.replace(new, old))
+    wr(p, RF.replace_n(orig, new, old, expect_n))
     return orig, p
 
 
@@ -247,7 +242,9 @@ def _func_span(text, name):
     key = '\ndef %s(' % name
     i = text.find(key)
     if i < 0:
-        raise RuntimeError('找不到函式 %s —— 端點被改名或刪了，本條失效' % name)
+        raise RF.RedInvalid('找不到函式 %s —— 端點被改名或刪了，本條失效' % name)
+    if text.count(key) != 1:
+        raise RF.RedInvalid('函式 %s 定義出現 %d 次(要恰好 1 次)' % (name, text.count(key)))
     s = i + 1
     e = len(text)
     for nxt in ('\n@app.route', '\ndef '):
@@ -270,16 +267,15 @@ def mutate_j11():
     for fn in J11_FUNCS:
         s, e = _func_span(out, fn)
         seg = out[s:e]
-        n = seg.count(call)
-        if n != 1:
-            raise RuntimeError('函式 %s 域內 `%s` 命中 %d 次，預期恰好 1'
-                               % (fn, J11_CALL, n))
-        out = out[:s] + seg.replace(call, old) + out[e:]
+        out = out[:s] + RF.replace_once(seg, call, old) + out[e:]   # 函式域內恰好 1 處(紅向框架機制層)
     wr(APP, out)
     return orig, APP
 
 
 MID = None
+
+
+VERDICTS = []
 
 
 def main():
@@ -303,6 +299,8 @@ def main():
         ck('P-1 前提：隔離 serve.py 起得來', srv.start(), srv.base)
 
         pre, out, d = probe_G(srv.base, '綠')
+        BASE = [('G1_ro', out['G1_ro'] == 403, out['G1_ro']), ('G2_ro', out['G2_ro'] == 403, out['G2_ro']),
+                ('G3_ro', out['G3_ro'] == 403, out['G3_ro'])]   # 紅向框架:正向觀測值 = read_only 實得 HTTP 碼
         ck('G 前提：兩個角色都登得進去', pre, d)
         ck('G1  read_only 開 /admin → 403', out['G1_ro'] == 403)
         ck('G1  對照組 manager 開 /admin → 不是 403', out['G1_mg'] != 403)
@@ -312,11 +310,14 @@ def main():
         ck('G3  對照組 manager → 不是 403', out['G3_mg'] != 403)
 
         pre, a, b, d = probe_J11(srv.base, MID, '綠')
+        BASE += [('J11-a', a, tagless(d)), ('J11-b', b, tagless(d))]
         ck('J11 前提：manager 與 data_entry 都登得進去', pre, d)
         ck('J11-a  manager 打 ie_row PUT／ie_rows POST／ie_row DELETE → **三支全 403**', a)
         ck('J11-b  對照組 data_entry(已分派) → 三支**全都不是 403**（證不是擋所有人）', b)
 
         pre, a, b, d = probe_front(srv.base, '綠')
+        BASE += [('J11-c', a, tagless(d)), ('J11-d', b, tagless(d))]
+        base_obs = RF.observations(BASE)
         ck('J11 畫面 前提：兩個角色都渲染得出 #btn-save 節點', pre, d)
         ck('J11-c  manager 開 /ie-edit → 儲存鈕**看不到**（F-013②）', a)
         ck('J11-d  對照組 data_entry → 儲存鈕**看得到**', b)
@@ -326,57 +327,49 @@ def main():
             return report()
 
         print('\n── 紅向：逐項抽掉修正，該條必須轉紅 ────────────────────────────')
-        # G1
-        orig, p = mutate('G1')
-        try:
-            s2 = Server(dbp); ck('R-G1 前提：server 起得來', s2.start())
-            _pre, out2, d2 = probe_G(s2.base, '紅G1')
-            ck('R-G1  抽掉 /admin 的閘 → 「read_only 得 403」必須轉紅', out2['G1_ro'] != 403, d2)
-            s2.stop()
-        finally:
-            wr(p, orig)
-        # G2
-        orig, p = mutate('G2')
-        try:
-            s3 = Server(dbp); ck('R-G2 前提：server 起得來', s3.start())
-            _pre, out3, d3 = probe_G(s3.base, '紅G2')
-            ck('R-G2  抽掉 ds02/upload 的閘 → 「read_only 得 403」必須轉紅', out3['G2_ro'] != 403, d3)
-            ck('R-G2  對照：G1／G3 仍 403（證這條紅是 ds02 那一處，不是整台壞了）',
-               out3['G1_ro'] == 403 and out3['G3_ro'] == 403)
-            s3.stop()
-        finally:
-            wr(p, orig)
-        # G3
-        orig, p = mutate('G3')
-        try:
-            s3b = Server(dbp); ck('R-G3 前提：server 起得來', s3b.start())
-            _pre, out3b, d3b = probe_G(s3b.base, '紅G3')
-            ck('R-G3  抽掉 ds01/upload 的閘 → 「read_only 得 403」必須轉紅', out3b['G3_ro'] != 403, d3b)
-            ck('R-G3  對照：G1／G2 仍 403（證這條紅是 ds01 那一處）',
-               out3b['G1_ro'] == 403 and out3b['G2_ro'] == 403)
-            s3b.stop()
-        finally:
-            wr(p, orig)
+        def run_g(k, ctrl):
+            def run():
+                sv = Server(dbp)
+                try:
+                    ck('R-%s 前提：server 起得來' % k, sv.start())
+                    _pre, o2, d2 = probe_G(sv.base, '紅' + k)
+                    print('        └─ %s' % d2)
+                    if ctrl:
+                        ck('R-%s  對照：%s 仍 403（證這條紅是這一處，不是整台壞了）' % (k, '／'.join(ctrl)),
+                           all(o2[c + '_ro'] == 403 for c in ctrl))
+                    return [(g + '_ro', o2[g + '_ro'] == 403, o2[g + '_ro']) for g in ('G1', 'G2', 'G3')]
+                finally:
+                    sv.stop()
+            return run
+        rf_red('R-G1 抽掉 /admin 的閘', 'G1_ro', base_obs, lambda: mutate('G1'), run_g('G1', []), ck, VERDICTS)
+        rf_red('R-G2 抽掉 ds02/upload 的閘', 'G2_ro', base_obs, lambda: mutate('G2'), run_g('G2', ['G1', 'G3']), ck, VERDICTS)
+        rf_red('R-G3 抽掉 ds01/upload 的閘', 'G3_ro', base_obs, lambda: mutate('G3'), run_g('G3', ['G1', 'G2']), ck, VERDICTS)
+
         # J11（三支一起換回 _require_editplus；函式域限定，見 mutate_j11）
-        orig, p = mutate_j11()
-        try:
-            s4 = Server(dbp); ck('R-J11 前提：server 起得來', s4.start())
-            _pre, a2, b2, d2 = probe_J11(s4.base, MID, '紅J11')
-            ck('R-J11  換回 _require_editplus → 「manager 三支全 403」必須轉紅', not a2, d2)
-            ck('R-J11  對照組 data_entry 仍不是 403（證這條紅是 manager 那一格）', b2)
-            s4.stop()
-        finally:
-            wr(p, orig)
+        def run_j11():
+            sv = Server(dbp)
+            try:
+                ck('R-J11 前提：server 起得來', sv.start())
+                _pre, a2, b2, d2 = probe_J11(sv.base, MID, '紅J11')
+                print('        └─ %s' % d2)
+                ck('R-J11  對照組 data_entry 仍不是 403（證這條紅是 manager 那一格）', b2)
+                return [('J11-a', a2, tagless(d2)), ('J11-b', b2, tagless(d2))]
+            finally:
+                sv.stop()
+        rf_red('R-J11 換回 _require_editplus', 'J11-a', base_obs, mutate_j11, run_j11, ck, VERDICTS)
+
         # 畫面層
-        orig, p = mutate('FRONT')
-        try:
-            s5 = Server(dbp); ck('R-FRONT 前提：server 起得來', s5.start())
-            _pre, a2, b2, d2 = probe_front(s5.base, '紅FRONT')
-            ck('R-FRONT  READONLY 改回只擋 read_only → 「manager 看不到儲存鈕」必須轉紅', not a2, d2)
-            ck('R-FRONT  對照組 data_entry 仍看得到', b2)
-            s5.stop()
-        finally:
-            wr(p, orig)
+        def run_front():
+            sv = Server(dbp)
+            try:
+                ck('R-FRONT 前提：server 起得來', sv.start())
+                _pre, a2, b2, d2 = probe_front(sv.base, '紅FRONT')
+                print('        └─ %s' % d2)
+                ck('R-FRONT  對照組 data_entry 仍看得到', b2)
+                return [('J11-c', a2, tagless(d2)), ('J11-d', b2, tagless(d2))]
+            finally:
+                sv.stop()
+        rf_red('R-FRONT READONLY 改回只擋 read_only', 'J11-c', base_obs, lambda: mutate('FRONT'), run_front, ck, VERDICTS)
 
         print('\n── 還原後複驗 ──────────────────────────────────────────────────')
         s6 = Server(dbp); ck('P-2 前提：還原後 server 起得來', s6.start())
@@ -403,6 +396,8 @@ def report():
     g = sum(1 for _, ok in R if ok)
     r = len(R) - g
     print('\n' + '=' * 100)
+    if VERDICTS:
+        print('紅向框架:' + RF.summary(VERDICTS))
     print('%d 綠 / %d 紅   （共 %d 條）' % (g, r, len(R)))
     for n, ok in R:
         if not ok:
@@ -412,4 +407,6 @@ def report():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    _rc = main()
+    rf_dump(os.environ.get('RF_REPORT'), VERDICTS)
+    sys.exit(_rc)

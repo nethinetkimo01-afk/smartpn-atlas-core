@@ -29,6 +29,16 @@ except Exception:
     pass
 ROOT = os.path.dirname(os.path.abspath(__file__))
 RES = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402
+VERDICTS = []   # 紅向框架(工單 20261017 第十六項第 1 件);壞輸入式:觀測值 = 被測檢查對好 / 壞輸入的實際回傳
+
+
+def verdict(name, target, base_row, red_row):
+    v = RF.judge(name, target, RF.observations([base_row]), [red_row])
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    sys.stdout.flush()
 
 
 def ck(n, ok, d=''):
@@ -99,7 +109,10 @@ try:
 
     fake_root = os.path.join(tmp, 'r0'); os.makedirs(fake_root)
     dep = load_dep(packdir)
-    ck('B1 包完整性 0-5:完整的包 → 過', mkdeploy(dep, fake_root).pack_integrity() is True)
+    _d1 = mkdeploy(dep, fake_root)
+    _ok1 = _d1.pack_integrity()
+    ck('B1 包完整性 0-5:完整的包 → 過', _ok1 is True)
+    integ_base = ('integrity', _ok1 is True, (_ok1, _d1.r.get('detail', '')))
 
     def variant(name, mutate):
         pd = os.path.join(tmp, name)
@@ -117,16 +130,22 @@ try:
         open(fp, 'ab').write(b'\n#tampered')
     ok, det = variant('v_tamper', tamper)
     ck('B2 紅向:改壞一個程式樹檔 → 0-5 擋(且指名該檔)', ok is False and first in det, det)
+    verdict('B2 紅向:改壞一個程式樹檔', 'integrity', integ_base, ('integrity', ok is True, (ok, det)))
     ok, det = variant('v_nomsha', lambda pd: os.remove(os.path.join(pd, 'MANIFEST.sha256')))
     ck('B3 紅向:缺 MANIFEST.sha256 → 0-5 擋', ok is False and 'MANIFEST.sha256' in det, det)
+    verdict('B3 紅向:缺 MANIFEST.sha256', 'integrity', integ_base, ('integrity', ok is True, (ok, det)))
     ok, det = variant('v_manedit', lambda pd: open(os.path.join(pd, 'MANIFEST.json'), 'ab').write(b' '))
     ck('B4 紅向:MANIFEST.json 被改(總 manifest sha256 不符)→ 0-5 擋', ok is False and '總 manifest sha256 不符' in det, det)
+    verdict('B4 紅向:MANIFEST.json 被改(總 manifest sha256 不符)', 'integrity', integ_base, ('integrity', ok is True, (ok, det)))
     ok, det = variant('v_git', lambda pd: os.makedirs(os.path.join(pd, '.git')))
     ck('B5 紅向:包內塞 .git → 0-5 擋(包內不得帶 git 歷史)', ok is False and '歷史' in det, det)
+    verdict('B5 紅向:包內塞 .git', 'integrity', integ_base, ('integrity', ok is True, (ok, det)))
     ok, det = variant('v_bundle', lambda pd: open(os.path.join(pd, 'release.bundle'), 'wb').write(b'x'))
     ck('B6 紅向:包內塞 release.bundle → 0-5 擋', ok is False and '歷史' in det, det)
+    verdict('B6 紅向:包內塞 release.bundle', 'integrity', integ_base, ('integrity', ok is True, (ok, det)))
     ok, det = variant('v_notree', lambda pd: shutil.rmtree(os.path.join(pd, 'tree')))
     ck('B7 紅向:移走 tree/ → 0-5 擋', ok is False, det)
+    verdict('B7 紅向:移走 tree/', 'integrity', integ_base, ('integrity', ok is True, (ok, det)))
 
     # ── C:bridge_tree(無 git;現場目錄沒有 .git)──
     old = os.path.join(tmp, 'old129')
@@ -175,6 +194,7 @@ try:
     snap2 = dep.code_snapshot(old, paths)
     ck('C4 還原:程式碼逐檔快照 == 進場前(放回換掉的、移走新加的)、三項還原斷言全過',
        rok is True and dep.snapshot_diff(snap0, snap2) == [] and not d.r.get('restore_fail'), d.r.get('restore_fail'))
+    restore_base = ('restore', rok is True, (rok, d.r.get('restore_fail')))
     ck('C5 撞名的現場檔:還原後內容回到現場自己的版本',
        '現場自己改過' in open(os.path.join(old, *coll_path.split('/')), encoding='utf-8').read())
     # 紅向:裝一次 → 把程式碼備份移走 → 還原 → 必須報還原失敗並指名程式碼雜湊
@@ -187,9 +207,11 @@ try:
     rok4 = d4.restore('紅向:備份被移走')
     ck('C6 紅向:程式碼備份被移走 → 還原失敗,且寫明「程式碼雜湊」那一項(不得只說不明)',
        rok4 is False and any('程式碼' in x for x in d4.r.get('restore_fail') or []), d4.r.get('restore_fail'))
+    verdict('C6 紅向:程式碼備份被移走', 'restore', restore_base, ('restore', rok4 is True, (rok4, d4.r.get('restore_fail'))))
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
 print('=' * 50)
 print('安裝包無歷史:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+print('紅向框架:' + RF.summary(VERDICTS))
 sys.exit(0 if all(RES) else 1)

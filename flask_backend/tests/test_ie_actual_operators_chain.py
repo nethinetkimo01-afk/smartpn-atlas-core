@@ -52,6 +52,38 @@ PLAN = {
     'stf':       [(12.5, 10, 1.5), (7.25, 12, 0.5), (30.4, 8, 2.0), (5.75, 15, 0.25)],
 }
 R = []
+# ── 紅向框架(工單 20261017 第十六項第 1 件;D 組:擾動式)───────────────────────
+#   紅向① / ①-b / ②:擾動輸入(改一筆正常時間、調一筆實際人數),觀測值 = 畫面上產品算出的值,擾動前 vs 擾動後;
+#     被測斷言 = 原本那條 ck(要求「會變」/「正好 +3.5」),紅向那一輪的 ok 就是該 ck 的實際結果。
+#     這類斷言設計上擾動後就該綠,沒有任何「破壞後翻紅」的那一輪 → 框架照實判(預期是沒紅),不替它改成有效。
+#   docstring 另列「統計格不可鍵入」「理論人數格不可鍵入」:各只有一次觀測、沒有破壞輪 → 照實判無效。
+#   中斷 → 框架判無效。
+sys.path.insert(0, os.path.join(os.path.dirname(FB), 'tools'))
+import redframe as RF   # noqa: E402
+OBS = {}
+
+
+def obs(name, kind, target, ok, got):
+    OBS.setdefault(name, {'target': target, 'good': [], 'bad': []})[kind].append((target, bool(ok), got))
+
+
+EXPECTED = [
+    ('紅向① 改一筆正常時間 → 該筆理論人數', '該筆 th-out'),
+    ('紅向①-b 改一筆正常時間 → 段理論人數', '#seg-mp'),
+    ('紅向② 實際人數 +3.5 → 段實際人數', '#seg-actual'),
+]
+
+
+def red_verdicts():
+    out = []
+    for name, target in EXPECTED:
+        p = OBS.get(name) or {'good': [], 'bad': []}
+        out.append(RF.judge(name, target, RF.observations(p['good']), p['bad']))
+    out.append(RF.Verdict('docstring 紅向:統計格不可鍵入(白名單掃描)', '可鍵入欄位白名單', RF.INVALID,
+                          '只有一次觀測(掃描結果),沒有破壞輪也沒有好/壞輸入對照,無法證明斷言會翻紅'))
+    out.append(RF.Verdict('docstring 紅向:理論人數格不可鍵入', 'th-out disabled', RF.INVALID,
+                          '只有一次觀測(disabled),沒有破壞輪也沒有好/壞輸入對照,無法證明斷言會翻紅'))
+    return out
 
 
 def ck(n, ok, d=''):
@@ -301,8 +333,13 @@ def main():
                     wait_until='networkidle'); pg.wait_for_timeout(1100)
             th0 = float(pg.locator('input.th-out').first.input_value())
             seg0 = float(pg.locator('#seg-mp').inner_text())
+            obs('紅向① 改一筆正常時間 → 該筆理論人數', 'good', '該筆 th-out', True, th0)
+            obs('紅向①-b 改一筆正常時間 → 段理論人數', 'good', '#seg-mp', True, seg0)
             pg.locator('input.nt').first.fill('99.9'); pg.wait_for_timeout(400)
             th1 = float(pg.locator('input.th-out').first.input_value())
+            _seg1 = float(pg.locator('#seg-mp').inner_text())
+            obs('紅向① 改一筆正常時間 → 該筆理論人數', 'bad', '該筆 th-out', abs(th1 - th0) > 1e-6, th1)
+            obs('紅向①-b 改一筆正常時間 → 段理論人數', 'bad', '#seg-mp', abs(_seg1 - seg0) > 1e-6, _seg1)
             ck('紅向① ★改一筆正常時間 → 該筆理論人數當場變', abs(th1 - th0) > 1e-6,
                '%s → %s' % (th0, th1))
             ck('紅向①-b 段理論人數也跟著變（不是只有那一格動）',
@@ -313,6 +350,8 @@ def main():
             cur = float(pg.locator('input.ac').first.input_value())
             pg.locator('input.ac').first.fill(str(cur + 3.5)); pg.wait_for_timeout(400)
             a1 = float(pg.locator('#seg-actual').inner_text())
+            obs('紅向② 實際人數 +3.5 → 段實際人數', 'good', '#seg-actual', True, a0)
+            obs('紅向② 實際人數 +3.5 → 段實際人數', 'bad', '#seg-actual', abs((a1 - a0) - 3.5) < 1e-9, a1)
             ck('紅向② ★★人工調一筆實際人數 +3.5 → 段實際人數加總正好 +3.5（活加總，非寫死）',
                abs((a1 - a0) - 3.5) < 1e-9, '%s → %s（差 %s）' % (a0, a1, round(a1 - a0, 6)))
 
@@ -327,6 +366,10 @@ def main():
             ck('零錯誤 全程零 pageerror', not errs, errs[:2])
             ck('零錯誤 全程零 5xx', not bad, bad[:2])
             br.close()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        R.append(('中斷:測試在中途丟例外(見上方 traceback)', False))
     finally:
         srv.terminate()
         try: srv.wait(timeout=10)
@@ -356,6 +399,10 @@ def main():
     for n, ok in R:
         if not ok: print('  紅 - %s' % n)
     print('=' * 92)
+    vs = red_verdicts()
+    for v in vs:
+        print('  ' + v.line())
+    print('紅向框架:' + RF.summary(vs))
     return 0 if r == 0 else 1
 
 

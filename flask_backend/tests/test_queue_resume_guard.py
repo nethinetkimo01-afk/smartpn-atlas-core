@@ -29,6 +29,8 @@ except Exception:
     pass
 
 import queue_resume as qr          # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF              # noqa: E402  紅向框架(第十六項第 1 件)
 
 OK = [0]
 NG = [0]
@@ -62,6 +64,7 @@ def main():
                 f.write('x')
             os.utime(p, (old, old))          # 刻意做成「很久沒動」
         busy, why = qr.worktree_busy(idle)
+        base_obs = RF.observations([('B-1', not busy, (busy, why))])
         ck('B-1 ★★閒置 worktree 判為**不忙** → relay 可以啟動', not busy, why)
         ck('B-2 ★說明字串要講得出「全機有 claude 但都不在動這棵」',
            ('不在動這棵' in why) or ('閒置' in why), why)
@@ -100,8 +103,15 @@ def main():
             return (k > 0), '（舊判準）全機 %d 顆 claude.exe' % k
 
         qr.worktree_busy = legacy_busy
+        mech = None if qr.worktree_busy is not orig else 'worktree_busy 沒被換掉'
         try:
             busy_bad, why_bad = qr.worktree_busy(idle)
+            # 紅向框架:被測程式 = queue_resume.worktree_busy。紅向把它整個換成測試自寫的舊判準並直接呼叫,
+            # 原 worktree_busy 一行都沒跑 → 該輪沒有被測程式的觀測值(恆等式)
+            print('  (紅向那一輪被測程式 queue_resume.worktree_busy 被呼叫 0 次 —— 整個換成測試自寫的舊判準)')
+            v = RF.judge('E 判準換回舊的全機版(測試自寫 legacy_busy)', 'B-1', base_obs, [], mech)
+            print('  ' + v.line())
+            ck('紅向框架判有效:E 判準換回舊的全機版', v.counted, v.why)
             ck('E-1 ★舊判準下，同一棵閒置 worktree 被判**忙**（＝28/31 被跳過的成因）',
                busy_bad, why_bad)
             ck('E-2 ★★∴ B-1 那條斷言在舊判準下會紅（它真的在守東西）', busy_bad)
@@ -144,6 +154,7 @@ def main():
 
         print('\n' + '=' * 70)
         print('%s  %d 綠 / %d 紅' % ('[OK]' if NG[0] == 0 else '[X] ', OK[0], NG[0]))
+        print('紅向框架:' + RF.summary([v]))
         print('環境：機器 B NB-JIM／python %s／純結構層（未啟動 relay、未碰 DB／埠）'
               % '.'.join(str(x) for x in sys.version_info[:3]))
         return 0 if NG[0] == 0 else 1

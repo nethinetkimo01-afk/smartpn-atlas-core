@@ -32,6 +32,9 @@ except Exception:
     pass
 
 import database as db          # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF          # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 
 DB = (os.environ.get('MIP_PROBE_DB')
       or r'C:\Users\jim\AppData\Local\Temp\layout_sandbox_5010.db')
@@ -128,10 +131,18 @@ def main():
     shrunk = named - {victim}
     ck('C-1 ★★拿掉它之後 B-1 那條斷言會紅（＝它真的在守東西）',
        bool(sorted(need - shrunk)), '此時會漏：%s' % ', '.join(sorted(need - shrunk)))
+    # 紅向框架(第十六項第 1 件):C-1 只在測試裡把集合減一項重算,B-1 沒有對「少一欄的 MIP_ROLLUP_COLS」重跑,
+    # 被測程式(database.MIP_ROLLUP_COLS / B-1 斷言)沒有被破壞 —— 屬「恆等式」紅向。照實:紅向那一輪沒有 B-1 的觀測值 → 無效。
+    v = RF.judge('C-1 從清單拿掉 %s' % victim, 'B-1', RF.observations([('B-1', not missing, missing)]), [])
+    v.why = '恆等式紅向:只在測試裡重算 need - shrunk,B-1 沒對破壞後的清單重跑、被測程式沒被破壞(框架:%s)' % v.why
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    ck('C-1 紅向框架判有效（破壞真的改變被測行為且 B-1 翻紅）', v.counted, v.why)
     ck('C-2 ★放回去又回綠', not sorted(need - named))
 
     print('\n' + '=' * 70)
     print('%s  %d 綠 / %d 紅' % ('[OK]' if NG[0] == 0 else '[X] ', OK[0], NG[0]))
+    print('紅向框架:' + RF.summary(VERDICTS))
     print('環境：機器 B NB-JIM／python %s／DB 唯讀 %s'
           % ('.'.join(str(x) for x in sys.version_info[:3]), os.path.basename(DB)))
     return 0 if NG[0] == 0 else 1

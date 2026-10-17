@@ -25,6 +25,9 @@ ROOT = os.path.dirname(FB)
 GUIDE = os.path.join(ROOT, '00_HANDOFF', 'MODEL_SETUP_GUIDE.md')
 LIST_HTML = os.path.join(ROOT, 'ie_list.html')
 TIMING = os.path.join(ROOT, '_qc5_timing.json')
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 R = []
 
 # 手冊裡引用的畫面文字 → 必須在 ie_list.html 找得到
@@ -66,8 +69,14 @@ def main():
         in_guide, in_html = s in guide, s in html
         ck('G-1[%s]' % s, in_guide and in_html,
            '手冊有＝%s／ie_list.html 有＝%s' % (in_guide, in_html))
-    ck('G-RED-1 紅向：故意查一句不存在的畫面文字，必須查不到',
-       '在此鞋型新增 Modelll' not in html, '（查得到就代表這條比對根本沒在比）')
+    # 紅向框架:G-RED-1 只換了測試自己的查詢字串,手冊與 ie_list.html 都沒動、G-1 的比對(手冊且畫面)沒在紅向輪跑
+    #   → 恆等式,照實判無效(第一輪只判不修)
+    v = RF.Verdict('G-RED-1 故意查不存在的畫面文字', 'G-1', RF.INVALID,
+                   '恆等式:只換測試自己的查詢字串,手冊與 ie_list.html 都沒動,G-1「手冊有且畫面有」的比對沒在紅向那一輪跑;只證明 Python 的 in 會回 False')
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    ck('G-RED-1 紅向：故意查一句不存在的畫面文字，必須查不到，框架判有效',
+       '在此鞋型新增 Modelll' not in html and v.counted, '（查得到就代表這條比對根本沒在比）%s' % v.state)
 
     print('\n-- 算術逐項側算（Fraction，不從手冊抄答案）--')
     ops = N_SHOES * CLICKS_MODEL + N_ARTS * CLICKS_ART
@@ -95,9 +104,14 @@ def main():
        and '保守假設，不是實測值' in guide,
        '側算 %.2f 小時；手冊有標明假設 ＝ %s'
        % (float(hours * 3), '保守假設，不是實測值' in guide))
-    ck('G-RED-2 紅向：故意用錯的單位秒數側算，必須算不出 2,579',
+    # 紅向框架:G-RED-2 用寫死的錯常數自己算一次、跟寫死的 2578.99 比,_qc5_timing.json 與手冊都沒讀 → 恆等式,判無效
+    v = RF.Verdict('G-RED-2 故意用錯的單位秒數側算', 'G-5', RF.INVALID,
+                   '恆等式:兩邊都是測試自己寫死的常數(4.45/2.00 與 2578.99),被測的實測原始檔與手冊都沒參與,G-5 沒在紅向那一輪跑')
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    ck('G-RED-2 紅向：故意用錯的單位秒數側算，必須算不出 2,579，框架判有效',
        abs(float(Fraction('4.45') * N_SHOES + Fraction('2.00') * N_ARTS)
-           - 2578.99) > 1, '（算得出來就代表這條比對沒有鑑別力）')
+           - 2578.99) > 1 and v.counted, '（算得出來就代表這條比對沒有鑑別力）%s' % v.state)
 
     print('\n-- Jim 裁定必須寫在手冊裡 --')
     ck('G-7 ★「Model 編號不做自動建議、manager 全部自己命名」明文在手冊內',
@@ -113,6 +127,7 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 96)
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if b == 0 else 1
 
 

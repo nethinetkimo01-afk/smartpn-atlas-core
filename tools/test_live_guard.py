@@ -19,8 +19,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '..'))
 sys.path.insert(0, HERE)
 import _live_guard as G  # noqa: E402
+import redframe as RF     # noqa: E402  紅向框架(第十六項第 1 件)
 
 RES = []
+VERDICTS = []
+# 第一輪紅向框架:REDFRAME_SKIP_LIVE=1 時,凡會把腳本指向活的 5140 的紅向(2/2b/2c/3)不跑、記「未跑」(規則:看得出可能寫 5140 → 不跑)
+SKIP_LIVE = os.environ.get('REDFRAME_SKIP_LIVE') == '1'
+NOT_RUN = []
+
+
+def red_noref(name, ok, got):
+    # 第 2 段的紅向沒有「好輸入」的正向那一輪(同一支腳本指向非活的目標)可比 → 框架判無效(基準取不到)
+    v = RF.judge(name, name, {}, [(name, ok, got)])
+    VERDICTS.append(v); print('  ' + v.line())
 
 
 def ck(n, ok, d=''):
@@ -61,20 +72,38 @@ CASES = [
     ('sim_data', ['tools/sim_data.py']),
 ]
 for name, args in CASES:
+    nm = '2 紅向:%s 指向活的 5140 → 拒跑(exit 3)' % name
+    if SKIP_LIVE:
+        NOT_RUN.append(nm); print('  [未跑] ' + nm + '(可能寫 5140)'); continue
     r = run(args)
-    ck('2 紅向:%s 指向活的 5140 → 拒跑(exit 3)' % name, r.returncode == 3 and '拒跑' in r.stdout, (r.returncode, r.stdout[-200:], r.stderr[-200:]))
+    ok = r.returncode == 3 and '拒跑' in r.stdout
+    red_noref(nm, ok, (r.returncode, r.stdout[-120:]))
+    ck(nm, ok, (r.returncode, r.stdout[-200:], r.stderr[-200:]))
 # 純瀏覽的真機驗收腳本:沒設環境變數 → 拒跑
-r = run(['tools/summary_tab_shots_5140.py'])
-ck('2b 紅向:summary_tab_shots_5140(純瀏覽)沒設 LIVE_READONLY_ACCEPTANCE → 拒跑', r.returncode == 3, (r.returncode, r.stdout[-200:]))
-r = run(['tools/screen_columns_check.py', '--which', 'worktree', '--out', os.path.join(os.environ['TEMP'], '_lg_out4')])
-ck('2c 紅向:screen_columns_check --which worktree(純瀏覽)沒設環境變數 → 拒跑', r.returncode == 3, (r.returncode, r.stdout[-200:]))
+for nm, args in (('2b 紅向:summary_tab_shots_5140(純瀏覽)沒設 LIVE_READONLY_ACCEPTANCE → 拒跑', ['tools/summary_tab_shots_5140.py']),
+                 ('2c 紅向:screen_columns_check --which worktree(純瀏覽)沒設環境變數 → 拒跑', ['tools/screen_columns_check.py', '--which', 'worktree', '--out', os.path.join(os.environ['TEMP'], '_lg_out4')])):
+    if SKIP_LIVE:
+        NOT_RUN.append(nm); print('  [未跑] ' + nm + '(可能碰 5140)'); continue
+    r = run(args)
+    red_noref(nm, r.returncode == 3, (r.returncode, r.stdout[-120:]))
+    ck(nm, r.returncode == 3, (r.returncode, r.stdout[-200:]))
 # 3 環境變數不放行寫入型
-r = run(['tools/real_5140_update.py', '--out', os.path.join(os.environ['TEMP'], '_lg_out3'), '--base', LIVE], {'LIVE_READONLY_ACCEPTANCE': '1'})
-ck('3 設了 LIVE_READONLY_ACCEPTANCE=1,寫入型(real_5140_update)仍拒跑', r.returncode == 3, (r.returncode, r.stdout[-200:]))
+nm = '3 設了 LIVE_READONLY_ACCEPTANCE=1,寫入型(real_5140_update)仍拒跑'
+if SKIP_LIVE:
+    NOT_RUN.append(nm); print('  [未跑] ' + nm + '(可能寫 5140)')
+else:
+    r = run(['tools/real_5140_update.py', '--out', os.path.join(os.environ['TEMP'], '_lg_out3'), '--base', LIVE], {'LIVE_READONLY_ACCEPTANCE': '1'})
+    red_noref(nm, r.returncode == 3, (r.returncode, r.stdout[-120:]))
+    ck(nm, r.returncode == 3, (r.returncode, r.stdout[-200:]))
 code = ('import sys; sys.path.insert(0, r"%s"); import _live_guard as G; G.guard("http://127.0.0.1:5140", writes=False); print("PASSED")' % HERE)
 r = run(['-c', code], {'LIVE_READONLY_ACCEPTANCE': '1'})
 ck('3b 設了環境變數,純瀏覽(writes=False)才放行', r.returncode == 0 and 'PASSED' in r.stdout, (r.returncode, r.stdout[-200:]))
+base3 = RF.observations([('3c', r.returncode == 0, (r.returncode, r.stdout.strip().splitlines()[-1:] if r.stdout.strip() else []))])
 r = run(['-c', code])
+# 壞輸入式:同一支 guard(writes=False),好輸入 = 有設環境變數(3b,放行)、壞輸入 = 沒設(3c);觀測值 = guard 子行程的 exit code + 最後一行
+v = RF.judge('3c 紅向:沒設 LIVE_READONLY_ACCEPTANCE 的純瀏覽', '3c', base3,
+             [('3c', r.returncode == 0, (r.returncode, r.stdout.strip().splitlines()[-1:] if r.stdout.strip() else []))])
+VERDICTS.append(v); print('  ' + v.line())
 ck('3c 沒設環境變數,純瀏覽也拒跑', r.returncode == 3, (r.returncode, r.stdout[-200:]))
 after = counts()
 ck('2d 全程 5140 庫逐表列數前後相同(沒碰活的庫)', before == after, {k: (before[k], after.get(k)) for k in before if before[k] != after.get(k)})
@@ -99,4 +128,5 @@ for fn in sorted(os.listdir(HERE)):
 ck('5 沒有任何腳本的 --base 預設是裸的 5140(有預設 5140 的都已接守門)', not bare, bare)
 print('=' * 50)
 print('拒跑活的 5140:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+print('紅向框架:' + RF.summary(VERDICTS) + (';未跑 %d(可能碰 5140)' % len(NOT_RUN) if NOT_RUN else ''))
 sys.exit(0 if all(RES) else 1)

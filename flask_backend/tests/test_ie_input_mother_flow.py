@@ -40,6 +40,41 @@ ARTS = {'100-1': ['100-1-1', '100-1-2', '100-1-3'],
         '100-2': ['100-2-1', '100-2-2', '100-2-3']}
 W = [1, 2, 3, 4]
 R = []
+# ── 紅向框架(工單 20261017 第十六項第 1 件;D 組:壞輸入／擾動式)──────────────
+#   紅向① / ①-b:擾動(改 100-1 的 IE 秒)後看「不該動的格」—— 觀測值 = 庫裡逐筆重算的 MP,擾動前 vs 後;
+#     隔離檢查的被測觀測值本來就不該變,框架照實判無效。
+#   紅向②(三條):壞輸入式 —— 好輸入 = IE 秒那條路(PUT ie_row),壞輸入 = 鞋名層／ART 層／mp_derived PUT;
+#     觀測值 = HTTP 碼,被測斷言 = 「這條路可寫」(200/400 視為通)。
+#   docstring 也把「MP 欄不可手改」「改 IE 秒 → MP 當場重算」列為紅向:前者只有一次觀測、後者沒有擾動前基準,
+#     都沒有破壞輪 → 照實判無效(不替它發明破壞)。中斷 → 框架判無效。
+sys.path.insert(0, os.path.join(os.path.dirname(FB), 'tools'))
+import redframe as RF   # noqa: E402
+OBS = {}
+
+
+def obs(name, kind, target, ok, got):
+    OBS.setdefault(name, {'target': target, 'good': [], 'bad': []})[kind].append((target, bool(ok), got))
+
+
+EXPECTED = [
+    ('紅向① 改 100-1 → 100-2 六格', '100-2 六格 MP'),
+    ('紅向①-b 改 100-1 EOLR60 → 100-1 EOLR120 裁斷 MP', '100-1 EOLR120 裁斷 MP'),
+    ('紅向② 鞋名層 MP 端點(壞輸入)vs IE 秒端點(好輸入)', '寫入路徑可用'),
+    ('紅向② ART 層 MP 端點(壞輸入)vs IE 秒端點(好輸入)', '寫入路徑可用'),
+    ('紅向② mp_derived PUT(壞輸入)vs IE 秒端點(好輸入)', '寫入路徑可用'),
+]
+
+
+def red_verdicts():
+    out = []
+    for name, target in EXPECTED:
+        p = OBS.get(name) or {'good': [], 'bad': []}
+        out.append(RF.judge(name, target, RF.observations(p['good']), p['bad']))
+    out.append(RF.Verdict('docstring 紅向:MP 欄不可手改(c-鎖)', 'MP 欄 disabled', RF.INVALID,
+                          '只有一次觀測(disabled),沒有破壞輪也沒有好/壞輸入對照,無法證明斷言會翻紅'))
+    out.append(RF.Verdict('docstring 紅向:改 IE 秒 → MP 當場重算(h)', '#seg-mp 即時值', RF.INVALID,
+                          '只比畫面即時值與母本常數,沒有擾動前基準也沒有破壞輪,無法證明斷言會翻紅'))
+    return out
 
 
 def ck(n, ok, d=''):
@@ -312,11 +347,19 @@ def main():
 
             # ── 紅向：改 100-1 → 100-2 不動 ───────────────────────────────
             b2 = {e: tuple(db_seg_mp(mids['100-2'], e, s) for s, _ in SEGS) for e in (60, 120)}
+            _b1_120 = db_seg_mp(mids['100-1'], 120, 'cutting')
+            obs('紅向① 改 100-1 → 100-2 六格', 'good', '100-2 六格 MP', True, b2)
+            obs('紅向①-b 改 100-1 EOLR60 → 100-1 EOLR120 裁斷 MP', 'good', '100-1 EOLR120 裁斷 MP',
+                _b1_120 is not None and abs(_b1_120 - 15) < 1e-6, _b1_120)
             pg.locator('tr.mrow[data-model="%d"][data-eolr="60"] td.mk' % mids['100-1']).first.dblclick()
             pg.wait_for_url('**/ie-edit*', timeout=15000); pg.wait_for_timeout(1200)
             pg.locator('input.s-standard_time').first.fill('1200')
             pg.locator('#btn-save').click(); pg.wait_for_timeout(1400)
             a2 = {e: tuple(db_seg_mp(mids['100-2'], e, s) for s, _ in SEGS) for e in (60, 120)}
+            obs('紅向① 改 100-1 → 100-2 六格', 'bad', '100-2 六格 MP', b2 == a2, a2)
+            _a1_120 = db_seg_mp(mids['100-1'], 120, 'cutting')
+            obs('紅向①-b 改 100-1 EOLR60 → 100-1 EOLR120 裁斷 MP', 'bad', '100-1 EOLR120 裁斷 MP',
+                _a1_120 is not None and abs(_a1_120 - 15) < 1e-6, _a1_120)
             ck('紅向-前提 100-1 的 EOLR60 裁斷 MP 真的變了',
                abs(db_seg_mp(mids['100-1'], 60, 'cutting') - 10) > 1e-6,
                db_seg_mp(mids['100-1'], 60, 'cutting'))
@@ -339,6 +382,11 @@ def main():
             s1 = probe('/api/shoe_name/%s/mp' % SHOE)
             s2 = probe('/api/art/100-1-1/mp')
             s3 = probe('/api/model/%d/mp_derived' % mids['100-1'])
+            for _nm, _s in (('紅向② 鞋名層 MP 端點(壞輸入)vs IE 秒端點(好輸入)', s1),
+                            ('紅向② ART 層 MP 端點(壞輸入)vs IE 秒端點(好輸入)', s2),
+                            ('紅向② mp_derived PUT(壞輸入)vs IE 秒端點(好輸入)', s3)):
+                obs(_nm, 'good', '寫入路徑可用', okp in (200, 400), okp)
+                obs(_nm, 'bad', '寫入路徑可用', _s in (200, 400), _s)
             ck('紅向② ★鞋名層改 MP 端點不存在', s1 in (404, 405), 'HTTP %s' % s1)
             ck('紅向② ★ART 層改 MP 端點不存在', s2 in (404, 405), 'HTTP %s' % s2)
             ck('紅向② ★MP（衍生）只有 GET，沒有 PUT', s3 in (404, 405), 'HTTP %s' % s3)
@@ -346,6 +394,10 @@ def main():
             ck('零錯誤 全程零 pageerror', not errs, errs[:2])
             ck('零錯誤 全程零 5xx', not bad, bad[:2])
             br.close()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        R.append(('中斷:測試在中途丟例外(見上方 traceback)', False))
     finally:
         srv.terminate()
         try: srv.wait(timeout=10)
@@ -360,6 +412,10 @@ def main():
     for n, ok in R:
         if not ok: print('  紅 - %s' % n)
     print('=' * 80)
+    vs = red_verdicts()
+    for v in vs:
+        print('  ' + v.line())
+    print('紅向框架:' + RF.summary(vs))
     return 0 if r == 0 else 1
 
 

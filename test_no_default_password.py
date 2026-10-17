@@ -9,6 +9,9 @@
 import os, subprocess, sys, tempfile, sqlite3
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 LIT = 'abcd' + '.1234'          # 拆開寫,本檔自己才不會命中
 RES = []
 def ck(n, ok, d=''):
@@ -30,6 +33,7 @@ files = subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, capture_output=True)
 files = [f.decode('utf-8', 'replace') for f in files if f]
 # git ls-files 對非 ASCII 檔名會跳脫;用 -z 已不跳脫
 hit = scan(ROOT, files)
+BASE_OBS = RF.observations([('一', not hit, hit)])   # 正向基準:掃描器對真實追蹤檔的實際輸出
 ck('一 追蹤檔(%d 個)沒有舊初始密碼字面值' % len(files), not hit, hit)
 
 def run_make_db(extra_env=None):
@@ -57,10 +61,19 @@ ck('四 field_report 判準 = 0 帳號且 0 Model,或有 jim 帳號(不再要求
 # 五 紅向
 tmp = tempfile.mkdtemp(prefix='nodefpw_red_')
 open(os.path.join(tmp, 'x.py'), 'w', encoding='utf-8').write("PW = '%s'\n" % LIT)
-ck('五 紅向:字面值放回檔案 → 掃描翻紅(偵測得到)', scan(tmp, ['x.py']) == ['x.py'])
+# 紅向 1(壞輸入式):同一支 scan() 對「含字面值的檔」→ 觀測值 = scan 的實際輸出,被測 = 一
+hit_red = scan(tmp, ['x.py'])
+v = RF.judge('五 紅向 1:字面值放回檔案', '一', BASE_OBS, [('一', not hit_red, hit_red)])
+VERDICTS.append(v); print('  ' + v.line())
+ck('五 紅向:字面值放回檔案 → 掃描翻紅(偵測得到),框架判有效', hit_red == ['x.py'] and v.counted, (hit_red, v.state))
 bad = os.path.join(tmp, 'bad.db'); c = sqlite3.connect(bad); c.execute('create table sys_users(u)'); c.execute("insert into sys_users values('admin')"); c.commit(); c.close()
 c = sqlite3.connect(bad); nn = c.execute('select count(*) from sys_users').fetchone()[0]; c.close()
-ck('五 紅向:庫裡有 admin → 「sys_users=0」判準翻紅', (nn, 0) != (0, 0) and (nn,) != (0,))
+# 紅向 2:測試自己手造一個有 admin 的庫、自己數 —— 被測的 make_db 沒跑 → 恆等式,照實判無效(第一輪只判不修)
+v = RF.Verdict('五 紅向 2:庫裡有 admin', '二', RF.INVALID,
+               '恆等式:庫是測試自己手造的、make_db 沒跑,只證明 count(*) 會數,不證明「二」那條判準對 make_db 的輸出有鑑別力')
+VERDICTS.append(v); print('  ' + v.line())
+ck('五 紅向:庫裡有 admin → 「sys_users=0」判準翻紅,框架判有效', (nn, 0) != (0, 0) and (nn,) != (0,) and v.counted, v.state)
 bad_n = [x for x in RES if not x]
 print('\n共 %d 項,紅 %d' % (len(RES), len(bad_n)))
+print('紅向框架:' + RF.summary(VERDICTS))
 sys.exit(1 if bad_n else 0)

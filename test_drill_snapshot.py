@@ -23,6 +23,22 @@ import test_deploy_129_pack_drill as D   # noqa: E402
 
 RES = []
 FAKE = 'SMARTPN_AUTO_RUN_FAKE_C1458'
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+MECH = {}
+
+
+def judge(name, target, base_rows, red_rows, mech=None):
+    v = RF.judge(name, target, RF.observations(base_rows), red_rows, mech)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    ck('紅向框架判有效:' + name, v.counted, v.why)
+
+
+def snap_rows(r):
+    """被測行為:step_snapshot 丟出的 ScheduleDrift 訊息(None = 沒丟);ok = 有當場停。"""
+    return [('一', r.get('dis') is not None, r.get('dis')), ('二', r.get('del') is not None, r.get('del'))]
 
 
 def ck(n, ok, d=''):
@@ -69,8 +85,11 @@ def make_fake():
 
 def run(red=False):
     orig = D._sched_diff
+    MECH.pop('diff', None)
     if red:
         D._sched_diff = lambda a, b, now=None: []
+        if D._sched_diff is orig:
+            MECH['diff'] = '_sched_diff 沒被換掉'
     try:
         res = {}
         make_fake()
@@ -143,6 +162,11 @@ def main():
     pa2 = {'x': dict(pa['x'], state='Ready/Enabled')}
     ck('六d(C-1474 紅向)時間也變但同時被停用 ⇒ 仍抓(停用)', len(D._sched_diff(pa2, pd, now_before)) == 1, D._sched_diff(pa2, pd, now_before))
     ck('六e(C-1474 紅向)偽造白名單外被刪 ⇒ 抓', len(D._sched_diff(pa, {}, now_before)) == 1)
+    # 紅向框架(壞輸入式):檢查器 _sched_diff 對「好輸入」(只有時間後移,六b)vs「壞輸入」的輸出;ok = 沒抓到差異
+    _b6 = D._sched_diff(pa, pb, now_before)
+    for nm, red_out in (('六d 時間也變但同時被停用(壞輸入)', D._sched_diff(pa2, pd, now_before)),
+                        ('六e 偽造白名單外被刪(壞輸入)', D._sched_diff(pa, {}, now_before))):
+        judge(nm, 'diff', [('diff', _b6 == [], _b6)], [('diff', red_out == [], red_out)])
     ck('六f(C-1474)白名單外新出現 ⇒ 抓', len(D._sched_diff({}, pa, now_before)) == 1)
     # C-1474 12/24 小時制:下午形式必解成 16:34:40
     aft = ['2026/10/14 下午 04:34:40', '10/14/2026 4:34:40 PM', '2026/10/14 04:34:40 PM', '2026/10/14 PM 04:34:40', '2026/10/14 4:34:40 p. m.',
@@ -152,6 +176,10 @@ def main():
     ck('十三b 上午 04:34:40 仍是 04:34:40', D._canon_ts('2026/10/14 上午 04:34:40') == '2026-10-14 04:34:40' and D._canon_ts('10/14/2026 4:34:40 AM') == '2026-10-14 04:34:40')
     ck('十三c 認不得的非 ASCII 標記 + 12 小時內 ⇒ 不猜(保留原字串,不當成 24 小時制)', D._canon_ts('2026/10/14 ¤U¤È 04:34:40') != '2026-10-14 04:34:40', D._canon_ts('2026/10/14 ¤U¤È 04:34:40'))
     ck('十三d 紅向:舊解析(只認下午/pm)吃 p. m. 會判成 04:34:40(證明新測試真的在測)', _old_parse('2026/10/14 4:34:40 p. m.') == '2026-10-14 04:34:40')
+    # 紅向框架:十三d 只跑測試自寫的 _old_parse,被測的 D._canon_ts 一行都沒跑(在測試裡重寫舊演算法)→ 紅向那一輪沒有被測觀測值
+    _bt = D._canon_ts('2026/10/14 4:34:40 p. m.')
+    print('  (紅向「十三d」那一輪被測程式 _canon_ts 被呼叫 0 次 —— 只跑測試自寫的 _old_parse)')
+    judge('十三d 舊解析吃 p. m.(測試自寫 _old_parse)', 'canon', [('canon', _bt == '2026-10-14 16:34:40', _bt)], [])
     ok_s, cur_s = D.sched_snapshot()
     ck('十四(C-1474)快照每條都存原始字串 last_raw/next_raw', ok_s and all('last_raw' in v and 'next_raw' in v for v in cur_s.values()), list(cur_s.values())[:1])
     # 七 介面語言中英切換(第 1 輪實例:就緒/已啟用 → Ready/Enabled 被誤判 27 條)不算差異
@@ -233,9 +261,12 @@ def main():
     rr = run(red=True)
     ck('紅向:_sched_diff 換成永遠回空 ⇒ 一翻紅(沒丟)', rr['dis'] is None, rr['dis'])
     ck('紅向:_sched_diff 換成永遠回空 ⇒ 二翻紅(沒丟)', rr['del'] is None, rr['del'])
+    judge('_sched_diff 換成永遠回空 → 一 停用', '一', snap_rows(r), snap_rows(rr), MECH.get('diff'))
+    judge('_sched_diff 換成永遠回空 → 二 刪除', '二', snap_rows(r), snap_rows(rr), MECH.get('diff'))
     ck('收尾:假排程已清', sc('/query', '/tn', FAKE).returncode != 0)
     ok = all(RES)
     print('結果:%d/%d 綠' % (sum(RES), len(RES)))
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if ok else 1
 
 

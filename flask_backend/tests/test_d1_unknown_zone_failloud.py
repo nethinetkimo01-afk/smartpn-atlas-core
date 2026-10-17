@@ -22,8 +22,9 @@ r"""D-1 守衛：`get_zone_cols()` 對**未知分區** fail-loud（中樞 2026-0
 
 ## 紅向
 
-`--redproof`：把 `known_zone()` 改成永遠回 True（＝退回舊行為）→ T-1 必紅；
-還原後 sha256 逐位元複驗，並重跑確認回綠。
+`--redproof`：先跑正向取觀測值，再把 `known_zone()` 改成永遠回 True（＝退回舊行為），
+用紅向框架 RF.judge 判 T-1/T-2 的實際回傳是否改變且翻紅（程式判，不靠人判讀）；
+還原後 sha256 逐位元複驗。
 """
 import hashlib
 import io
@@ -104,7 +105,50 @@ def probe():
     return (json.loads(body[1]) if len(body) > 2 else None), p.stderr
 
 
+def evaluate(got, err, ckf):
+    """跑 T-1~T-4b;回 [(fid, ok, got)],got = get_zone_cols() 的實際回傳 / stderr 實得(紅向框架觀測值)。"""
+    rows = []
+
+    def k(fid, n, ok, d, obs):
+        ckf(n, ok, d)
+        rows.append((fid, bool(ok), obs))
+
+    k('P-0', 'P-0 探針跑得起來', got is not None, (err or '')[:160], got is not None)
+    if got is None:
+        return rows
+    bad_ghost = [(s, z) for s, z, c in got['ghost'] if c is not None]
+    k('T-1', 'T-1 ★★中樞規格表有、系統沒有的三個分區 → 一律回 None（不得回預設欄組）',
+      not bad_ghost, '實得回了欄組的：%s' % bad_ghost, got['ghost'])
+    bad_fake = [(s, z) for s, z, c in got['fake'] if c is not None]
+    k('T-2', 'T-2 ★捏造的分區名（曾被當通用探針用）也一律回 None',
+      not bad_fake, '實得回了欄組的：%s' % bad_fake, got['fake'])
+    # ★★R25（2026-08-10 Q1）：判準由 `n != want` 改成 `n < want`(下限;恰好幾欄歸 test_q1_abatch_cols 管)。
+    bad_real = [(s, z, want, n) for s, z, want, n in got['real'] if n < want]
+    k('T-3', 'T-3 ★★真實分區照常回欄，一欄都不能少（下限判準；恰好幾欄歸 Q1 守衛管）',
+      not bad_real, '欄數少於下限：%s' % bad_real, got['real'])
+    # ★★R25：探針從 GHOST 清單機械取得(不寫死)。原因見舊版註解(cp950 讀不出分區名 → database.py 改用 ascii() 逸出)。
+    probe_zone = GHOST[0][1]
+    esc = ascii(probe_zone)[1:-1]
+    k('T-4a', 'T-4a ★未知分區有**指名**的 stderr 告警（逸出碼可逆回原名，fail-loud 不是靜默）',
+      'UNKNOWN ZONE' in (err or '') and esc in (err or ''), 'stderr 片段：%r' % (err or '')[:120], err)
+    try:
+        (err or '').encode('ascii')
+        ascii_ok, why = True, ''
+    except UnicodeEncodeError as e:
+        ascii_ok, why = False, '非 ASCII 位元組在 offset %d' % e.start
+    k('T-4b', 'T-4b ★★告警整串必須是純 ASCII（R7：cp950 下非 ASCII 會讓輸出擷取不到）', ascii_ok, why, err)
+    return rows
+
+
+def _ck_evidence(n, ok, d=''):
+    print('  %s %s%s' % ('[綠]' if ok else '[紅](證據,不計總表)', n, ('  <- %s' % d) if d else ''))
+
+
 def main():
+    """紅向框架(工單 20261017 第十六項第 1 件):
+    `--redproof` 不再「非 0 退出、靠人判讀」—— 先跑一輪沒破壞的正向取觀測值,
+    破壞走 RF.replace_once(錨點恰好一處),再跑一輪,RF.judge 比對 T-1/T-2 的實際回傳;
+    redproof 模式 exit 0 = 正向全綠 + 紅向有效 + 還原逐位元相同。"""
     redproof = '--redproof' in sys.argv[1:]
     print('=' * 92)
     print('D-1 未知分區 fail-loud%s' % ('（★紅向模式）' if redproof else ''))
@@ -113,81 +157,44 @@ def main():
     with open(DB_PY, 'rb') as f:
         orig = f.read()
     sha_before = sha256(DB_PY)
+    verdict, RF = None, None
     try:
+        got, err = probe()
         if redproof:
+            print('── 正向（沒破壞）──')
+        base_rows = evaluate(got, err, ck)
+        if got is None:
+            return 2
+        if redproof:
+            sys.path.insert(0, os.path.join(os.path.dirname(FB), 'tools'))
+            import redframe as RF
             # ★實體抽掉修復：讓 known_zone 永遠回 True ＝ 退回「未知分區也回欄」的舊行為
+            # ★工作區的檔可能是 CRLF —— marker 換行對齊目標檔（本檔第一版就因此注入點找不到）。
             t = orig.decode('utf-8')
-            # ★工作區的檔是 CRLF（core.autocrlf=true）—— marker 用 \n 會對不上。
-            #   本輪第一版就是這樣失敗的：注入點找不到 → **紅向根本沒跑**，
-            #   而它看起來只是「assert 失敗」。若當時沒追下去，就會留下一支
-            #   從未真正紅過的紅向（R6：斷言若從未紅過，它可能根本沒在測東西）。
             nl = '\r\n' if '\r\n' in t else '\n'
             marker = nl.join(["    z = (zone or '').strip()", '    if not z:',
                               '        return False'])
-            assert marker in t, '找不到 known_zone 的注入點'
-            t = t.replace(marker, '    return True    # REDPROOF' + nl + marker, 1)
-            with open(DB_PY, 'wb') as f:
-                f.write(t.encode('utf-8'))
-
-        got, err = probe()
-        ck('P-0 探針跑得起來', got is not None, (err or '')[:160])
-        if got is None:
-            return 2
-
-        bad_ghost = [(s, z) for s, z, c in got['ghost'] if c is not None]
-        ck('T-1 ★★中樞規格表有、系統沒有的三個分區 → 一律回 None（不得回預設欄組）',
-           not bad_ghost, '實得回了欄組的：%s' % bad_ghost)
-
-        bad_fake = [(s, z) for s, z, c in got['fake'] if c is not None]
-        ck('T-2 ★捏造的分區名（曾被當通用探針用）也一律回 None',
-           not bad_fake, '實得回了欄組的：%s' % bad_fake)
-
-        # ★★R25（2026-08-10 Q1）：判準由 `n != want` 改成 `n < want`。
-        #   本條要守的是「**一欄都不能少**」——D-1 那次改動不可以把真實分區順手變成
-        #   None 或弄掉欄。`!=` 除了守住這件事，還額外釘死了「欄數**恰好**是幾」，
-        #   而那是一份**手寫快照**：Q1 依標準格式（F-147）合法補欄之後，它在
-        #   「補得完全正確」的情況下轉紅（裁斷機 10→12、主流 8→10 …）＝ 假紅。
-        #   這正是本檔 :159 自己記過的腐爛形狀，只是上次腐的是 T-4、這次輪到 T-3。
-        #   ★不是把斷言調鬆去遷就實作（D-32／R17）：`want` 仍是**下限**，少一欄照樣紅；
-        #     「欄數恰好是多少」本來就不歸本檔管 —— 那是
-        #     `test_q1_abatch_cols.py` 的①-a（逐欄逐序比對）與①-b（剩餘缺口釘死）在管，
-        #     且那兩條是**從標準格式機械算出**的，不是手寫數字，不會再腐爛。
-        bad_real = [(s, z, want, n) for s, z, want, n in got['real'] if n < want]
-        ck('T-3 ★★真實分區照常回欄，一欄都不能少（下限判準；恰好幾欄歸 Q1 守衛管）',
-           not bad_real, '欄數少於下限：%s' % bad_real)
-
-        # ★★本輪（2026-08-05）把原本的 T-4 一條**拆成兩條更嚴的**。
-        #   原判準是「`'同材共裁' in err`」——它在本機**一直是紅的**，而根因不是告警沒發出，
-        #   是 `database.py` 用 `%r` 寫中文到 stderr：子進程以 cp950 編出、父進程照 R7 用
-        #   utf-8 讀 → 糊成 `zone='�P���@��'`，**分區名整個讀不出來**。
-        #   ∴ 告警「有發」但「指不出名」＝ fail-loud 的指名性質實際上是壞的（R7 的經典形狀：
-        #   後果不是字醜，是擷取不到輸出），且在 129 繁中現場同樣成立 → **真缺陷，非測試環境問題**。
-        #   修法：`database.py` 改用 `ascii()` 逸出（見該處註解），**任何語系逐位元不變**。
-        #   ★這不是把斷言改成遷就實作（D-32／R17）——判準從「指名」變成
-        #   「**指名 ＋ 整串純 ASCII**」，**多一條約束、少零條**，且新增的 T-4b
-        #   正是原本沒守住的那個性質。舊寫法連「名字讀不出來」都判不出來。
-        # ★★R25：先前這裡寫死 `ascii('同材共裁')` —— **手寫快照，而它當場就腐爛了**：
-        #   D-3 把同材共裁建出來之後它不再是 GHOST，不會再出現在告警裡，
-        #   於是這條斷言在「修復完全正常」的情況下轉紅（假紅）。
-        #   改成**從 GHOST 清單機械取得**：清單怎麼變，探針就怎麼變，不會再腐爛。
-        probe_zone = GHOST[0][1]
-        esc = ascii(probe_zone)[1:-1]
-        ck('T-4a ★未知分區有**指名**的 stderr 告警（逸出碼可逆回原名，fail-loud 不是靜默）',
-           'UNKNOWN ZONE' in (err or '') and esc in (err or ''),
-           'stderr 片段：%r' % (err or '')[:120])
-        try:
-            (err or '').encode('ascii')
-            ascii_ok, why = True, ''
-        except UnicodeEncodeError as e:
-            ascii_ok, why = False, '非 ASCII 位元組在 offset %d' % e.start
-        ck('T-4b ★★告警整串必須是純 ASCII（R7：cp950 下非 ASCII 會讓輸出擷取不到）',
-           ascii_ok, why)
+            red_rows, mech = [], None
+            try:
+                t2 = RF.replace_once(t, marker, '    return True    # REDPROOF' + nl + marker)
+            except RF.RedInvalid as ex:
+                mech = str(ex)
+            if mech is None:
+                with open(DB_PY, 'wb') as f:
+                    f.write(t2.encode('utf-8'))
+                print('── 紅向（known_zone 永遠回 True）──')
+                got2, err2 = probe()
+                red_rows = evaluate(got2, err2, _ck_evidence)
+            verdict = RF.judge('known_zone 永遠回 True', ['T-1', 'T-2'], RF.observations(base_rows), red_rows, mech)
+            print('  ' + verdict.line())
     finally:
         with open(DB_PY, 'wb') as f:
             f.write(orig)
 
     ck('T-5 還原後 database.py sha256 與動手前逐位元相同',
        sha256(DB_PY) == sha_before, '前 %s／後 %s' % (sha_before[:12], sha256(DB_PY)[:12]))
+    if verdict is not None:
+        ck('紅向框架判定:%s' % verdict.state, verdict.counted, verdict.why)
 
     g = sum(1 for _, o in R if o); b = len(R) - g
     print('\n' + '=' * 92)
@@ -196,8 +203,12 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 92)
-    if redproof:
-        print('★紅向模式：T-1／T-2 **應該要紅**（已退回舊行為）。全綠反而是這支測試沒在測東西。')
+    if verdict is not None:
+        print('紅向框架:' + RF.summary([verdict]))
+        if os.environ.get('RF_REPORT'):
+            import json
+            json.dump({'reds': [{'name': verdict.name, 'target': verdict.target, 'state': verdict.state, 'why': verdict.why}]},
+                      open(os.environ['RF_REPORT'], 'w', encoding='utf-8'), ensure_ascii=False)
     return 0 if b == 0 else 1
 
 

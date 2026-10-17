@@ -23,6 +23,8 @@ FB = os.path.join(ROOT, 'flask_backend')
 PW = 'pge2026xyz'
 SEG, ZONE = 'stitching', '電腦針車'
 RES = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
 
 
 def ck(n, ok, d=''):
@@ -139,6 +141,8 @@ def main():
     s120 = db.get_model_ie_sheet(M, 120, SEG, stage_id=sid); s60 = db.get_model_ie_sheet(M, 60, SEG, stage_id=sid)
     z120 = next(z for z in s120['zones'] if z['zone'] == ZONE); z60 = next(z for z in s60['zones'] if z['zone'] == ZONE)
     ck('二-2 sheet 回給畫面的群:120 只有 [1,3]、60 只有 [2,4]', [g['seqs'] for g in z120.get('groups', [])] == [[1, 3]] and [g['seqs'] for g in z60.get('groups', [])] == [[2, 4]], (z120.get('groups'), z60.get('groups')))
+    _g60 = sorted(g['seqs'] for g in z60.get('groups', []))
+    base_obs = RF.observations([('二-2.60', _g60 == [[2, 4]], _g60)])   # 紅向框架基準:60 版 sheet 回給畫面的群
     ck('二-3 總道數兩版相同(8)、工序本體 seq 兩版是同一份', len(z120['rows']) == len(z60['rows']) == 8 and [r['seq'] for r in z120['rows']] == [r['seq'] for r in z60['rows']])
     bad = db.model_update_ie_group(M, r1['group_id'], 60, 9, user='ed')
     ck('二-4 拿 60 去改 120 的群的人數 ⇒ 被擋並說明(靜默寫錯版比擋掉更糟)', bad.get('ok') is False and 'EOLR 120' in bad.get('error', ''), bad)
@@ -209,12 +213,18 @@ def main():
     def shared(conn, model_id, stage_id, segment=None, zone=None, eolr=None):
         return orig(conn, model_id, stage_id, segment, zone, eolr=None)       # 不分版:兩版的群全部回給畫面
     db.model_ie_groups = shared
+    mech = None if db.model_ie_groups is not orig else 'model_ie_groups 沒被換掉'
     s60b = db.get_model_ie_sheet(M, 60, SEG, stage_id=sid)
     zr = next(z for z in s60b['zones'] if z['zone'] == ZONE)
     db.model_ie_groups = orig
+    _gr = sorted(g['seqs'] for g in zr.get('groups', []))
+    v = RF.judge('五 群組讀取不分版', '二-2.60', base_obs, [('二-2.60', _gr == [[2, 4]], _gr)], mech)
+    print('  ' + v.line())
+    ck('紅向框架判有效:五 群組讀取不分版', v.counted, v.why)
     ck('五 紅向:群組讀取不分版 ⇒ 60 的畫面會看到 120 的群(二-2 會翻紅)', sorted(g['seqs'] for g in zr.get('groups', [])) == [[1, 3], [2, 4]], zr.get('groups'))
     print('=' * 50)
     print('合併群組 per EOLR:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+    print('紅向框架:' + RF.summary([v]))
     return 0 if all(RES) else 1
 
 

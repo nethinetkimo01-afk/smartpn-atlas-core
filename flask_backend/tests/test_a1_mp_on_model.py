@@ -23,7 +23,23 @@ except Exception:
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.environ.get('ATLAS_D24_TEST_DB') or r'D:\smartpn-secrets\real_db_for_recon\atlas.db'
 WORK = os.path.join(tempfile.gettempdir(), 'a1mp_test_%d.db' % os.getpid())
+sys.path.insert(0, os.path.join(os.path.dirname(ROOT), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 R = []
+
+
+def _mp3(m):
+    return (m['cutting_mp'], m['stitching_mp'], m['assembly_mp']) if m else None
+
+
+def red(nm, tgt, base_rows, red_rows):
+    """壞輸入 / 擾動式紅向:base_rows = 正向那一輪、red_rows = 擾動後那一輪,皆 [(fid, ok, got)],got = 產品實際回傳。"""
+    v = RF.judge(nm, tgt, RF.observations(base_rows), red_rows)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    check('%s → 框架判有效' % nm, v.counted, v.state)
+    return v
 
 
 def check(n, ok, d=''):
@@ -118,11 +134,19 @@ def main():
     if orphan:
         check('R1 未掛 Model 的 ART 取數回 None（不無中生有 MP）',
               db.get_model_mp_for_art(orphan['art']) is None, 'art=%s' % orphan['art'])
+        _o = db.get_model_mp_for_art(orphan['art'])
+        red('紅向 R1:未掛 Model 的 ART 取數', 'mp_a1',
+            [('mp_a1', _mp3(mp_a1) == (10, 20, 30), _mp3(mp_a1))], [('mp_a1', _mp3(_o) == (10, 20, 30), _mp3(_o))])
     else:
         check('R1 前提：找不到未掛 Model 的 ART（略）', True, '真形狀庫全已掛？')
+        v = RF.Verdict('紅向 R1:未掛 Model 的 ART 取數', 'mp_a1', RF.INVALID, '找不到未掛 Model 的 ART,紅向那一輪沒跑到')
+        VERDICTS.append(v)
+        print('  ' + v.line())
     # R2：負數 MP 拒收
     rneg = db.create_model('A1TST-NEG', display_name='x', user='t', cutting_mp=-5)
     check('R2 負數 MP 拒收（fail-loud，不靜默存）', not rneg.get('ok'), str(rneg.get('error')))
+    red('紅向 R2:負數 MP', 'create_ok', [('create_ok', bool(m1.get('ok')), (bool(m1.get('ok')), m1.get('error')))],
+        [('create_ok', bool(rneg.get('ok')), (bool(rneg.get('ok')), rneg.get('error')))])
     # R3：未填 MP 段 → None（不靜默填 0）
     m3 = db.create_model('A1TST-M3', display_name='部分填', user='t', cutting_mp=12)  # 只填 cutting
     mid3 = m3.get('model_id')
@@ -130,6 +154,10 @@ def main():
     check('R3 只填 cutting → stitching/assembly 為 NULL（未填≠0，下游 fail-loud）',
           row3 and row3['cutting_mp'] == 12 and row3['stitching_mp'] is None and row3['assembly_mp'] is None,
           str(dict(row3) if row3 else None))
+    _row1 = conn.execute('SELECT cutting_mp, stitching_mp, assembly_mp FROM model WHERE id=?', (mid1,)).fetchone()
+    red('紅向 R3:只填 cutting(未填段)', 'stitching',
+        [('stitching', _row1 is not None and _row1['stitching_mp'] is not None, _row1 and _row1['stitching_mp'])],
+        [('stitching', row3 is not None and row3['stitching_mp'] is not None, row3 and row3['stitching_mp'])])
     # R4：MP 不掛鞋名——改 Model 的 display_name(鞋名) 不影響 MP；set_model_mp 改的是 Model 不是 ART
     db.update_model(mid1, display_name='改了鞋名')
     mp_after_rename = db.get_model_mp_for_art(A1['art'])
@@ -137,12 +165,23 @@ def main():
           mp_after_rename and (mp_after_rename['cutting_mp'], mp_after_rename['stitching_mp'],
                                mp_after_rename['assembly_mp']) == (10, 20, 30),
           str(mp_after_rename and mp_after_rename['cutting_mp']))
+    # R4 是「不變」斷言:擾動(改鞋名)後觀測值本來就該相同 → 框架照判(必為無效:沒有任何一輪讓它翻紅過)
+    red('紅向 R4:改鞋名後 ART1 的 MP', 'mp_a1',
+        [('mp_a1', _mp3(mp_a1) == (10, 20, 30), _mp3(mp_a1))],
+        [('mp_a1', _mp3(mp_after_rename) == (10, 20, 30), _mp3(mp_after_rename))])
     # set_model_mp 改 M1 → 該 Model 下 ART1（仍在 M1）跟著變、ART2（已搬走 M2）不變
+    _a2_before = _mp3(db.get_model_mp_for_art(A2['art']))
     db.set_model_mp(mid1, cutting_mp=99)
     check('R4b set_model_mp 改 M1 → 仍掛 M1 的 ART1 cutting 變 99',
           db.get_model_mp_for_art(A1['art'])['cutting_mp'] == 99)
     check('R4c 已搬到 M2 的 ART2 不受 M1 改動影響（仍 15/25/35）',
           db.get_model_mp_for_art(A2['art'])['cutting_mp'] == 15)
+    _a1_99 = _mp3(db.get_model_mp_for_art(A1['art']))
+    _a2_after = _mp3(db.get_model_mp_for_art(A2['art']))
+    red('紅向 R4b:改 M1 的 MP → ART1', 'mp_a1',
+        [('mp_a1', _mp3(mp_a1) == (10, 20, 30), _mp3(mp_a1))], [('mp_a1', _a1_99 == (10, 20, 30), _a1_99)])
+    red('紅向 R4c:改 M1 的 MP → 已搬走的 ART2', 'mp_a2',
+        [('mp_a2', _a2_before == (15, 25, 35), _a2_before)], [('mp_a2', _a2_after == (15, 25, 35), _a2_after)])
 
     # ── (4) 鞋名層 CRUD（三層 CRUD 之鞋名層：list/rename/delete）────────────────
     print('\n-- (4) 鞋名層 CRUD ' + '-' * 38)
@@ -186,6 +225,7 @@ def _summary():
         print('  [RED] ' + n)
     print('%d 綠 / %d 紅' % (len(R) - len(reds), len(reds)))
     print('=' * 74)
+    print('紅向框架:' + RF.summary(VERDICTS))
     try:
         os.remove(WORK)
     except OSError:

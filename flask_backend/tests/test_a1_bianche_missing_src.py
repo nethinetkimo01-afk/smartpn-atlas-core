@@ -20,7 +20,17 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, FB)
 
+sys.path.insert(0, os.path.join(os.path.dirname(FB), 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
+
 PASS, FAIL = [], []
+VERDICTS = []
+
+
+def run_rows(exc_type, msg):
+    """被測行為:run() 丟出的例外型別與訊息(這支測的就是「報錯的樣子」,例外本身即觀測值)。"""
+    return [('2-2', exc_type == 'MissingSourceXlsx', exc_type),
+            ('2-4', ('SMARTPN_SCHEDULE' in msg or 'SMARTPN_BIANCHE' in msg), msg[:120])]
 
 
 def ck(name, cond, extra=''):
@@ -58,6 +68,7 @@ def main():
         raised, msg, exc_type = True, str(e), type(e).__name__
     except Exception as e:
         raised, msg, exc_type = False, str(e), type(e).__name__
+    base_obs = RF.observations(run_rows(exc_type, msg))
     ck('2-1 run() 有擋下來（不是安靜跑完）', raised or exc_type,
        '%s: %s' % (exc_type, msg[:80]))
     ck('2-2 ★丟的是 MissingSourceXlsx（專用型別，可被上層辨識）',
@@ -86,6 +97,7 @@ def main():
     print('\n【5】紅向：把守門拿掉，上面的斷言就該紅（否則它沒在守東西）')
     orig = gb._require_xlsx
     gb._require_xlsx = lambda path, envname, what: path      # 突變：守門失效
+    mech = None if gb._require_xlsx is not orig else '_require_xlsx 沒被換掉'
     try:
         gb.run()
         mut_type, mut_msg = '', ''
@@ -93,6 +105,11 @@ def main():
         mut_type, mut_msg = type(e).__name__, str(e)
     finally:
         gb._require_xlsx = orig
+    for nm, t in (('5 守門拿掉 → 例外型別', '2-2'), ('5 守門拿掉 → 訊息指名環境變數', '2-4')):
+        v = RF.judge(nm, t, base_obs, run_rows(mut_type, mut_msg), mech)
+        VERDICTS.append(v)
+        print('  ' + v.line())
+        ck('紅向框架判有效:' + nm, v.counted, v.why)
     ck('5-1 ★守門拿掉後就不再是 MissingSourceXlsx（斷言 2-2 會紅）',
        mut_type != 'MissingSourceXlsx', '%s: %s' % (mut_type, mut_msg[:70]))
     ck('5-2 ★守門拿掉後訊息也不再指名（斷言 2-3／2-4 會紅）',
@@ -115,6 +132,7 @@ def _probe_type(gb):
 def _summary():
     print('\n' + '=' * 66)
     print('綠 %d／紅 %d' % (len(PASS), len(FAIL)))
+    print('紅向框架:' + RF.summary(VERDICTS))
     for f in FAIL:
         print('  紅 -', f)
     print('=' * 66)

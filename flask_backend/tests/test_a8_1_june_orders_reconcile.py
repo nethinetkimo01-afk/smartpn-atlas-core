@@ -25,6 +25,21 @@ sys.path.insert(0, FB)
 sys.path.insert(0, ROOT)
 
 PASS, FAIL = [], []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
+
+
+def _v(v):
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
+
+
+def identity_red(name, target, base_rows, why):
+    v = RF.judge(name, target, RF.observations(base_rows), [])
+    v.why = '恆等式紅向:%s(框架:%s)' % (why, v.why)
+    return _v(v)
 TAG = 'A81JUN'          # 匯入列的識別（order_no 前綴），方便逐筆撈回來對
 
 
@@ -133,6 +148,8 @@ def main():
         mut_changed = diff_vs_before(snap())
         ck('2d-1 ★動一格舊列的 qty → 逐格比對抓到（不符 1 列）', len(mut_changed) == 1,
            '抓到 %d 列（id=%s，qty %s → %s）' % (len(mut_changed), vid, old_qty, old_qty + 1))
+        identity_red('2d-1 動一格舊列 qty', '2c-2', [('2c-2', not changed, len(changed))],
+                     '測試自己改庫、再跑測試自己的逐格比對;被測的新增路徑(ds04_add_order)在紅向那一輪沒有跑')
     finally:
         c2 = db.get_conn()
         c2.execute('UPDATE ds04_orders SET qty=? WHERE id=?', (old_qty, vid))
@@ -149,6 +166,8 @@ def main():
         gone = [i for i in before_rows if i not in snap()]
         ck('2d-3 ★刪掉一列舊資料 → 消失偵測抓到（不是只看得到值變動）', len(gone) == 1,
            '抓到消失 %d 列' % len(gone))
+        identity_red('2d-3 刪掉一列舊資料', '2c-1', [('2c-1', not lost, len(lost))],
+                     '測試自己刪庫裡一列、再跑測試自己的消失偵測;被測的新增路徑在紅向那一輪沒有跑')
     finally:
         c2 = db.get_conn()
         c2.execute('INSERT INTO ds04_orders (%s) VALUES (%s)'
@@ -162,9 +181,17 @@ def main():
                              len(diff_vs_before(now))))
 
     print('\n【2b】紅向：小時排量 0／負／非數字必須被系統拒收（源頭欄守門）')
+    # 紅向框架(壞輸入式):正向 = 同一顆 ds04_add_order 吃合法小時排量的回應
+    _good = db.ds04_add_order({'dept': 'A81', 'lean': 'A81', 'order_no': 'RF-GOOD-2b',
+                               'qty': 100, 'per_hour_output': RATE, 'user': 'a8_1_test'})
+    _b2 = RF.observations([('2b-add', bool(_good.get('ok')), (bool(_good.get('ok')), _good.get('error')))])
+    if _good.get('ok') and _good.get('id'):
+        db.ds04_delete_order(_good['id']) if hasattr(db, 'ds04_delete_order') else None
     for bad, label in ((0, '0'), (-5, '負數'), ('abc', '非數字')):
         res = db.ds04_add_order({'dept': 'A81', 'lean': 'A81', 'order_no': TAG + '-BAD',
                                  'qty': 100, 'per_hour_output': bad, 'user': 'a8_1_test'})
+        _v(RF.judge('2b 小時排量 %s' % label, '2b-add', _b2,
+                    [('2b-add', bool(res.get('ok')), (bool(res.get('ok')), res.get('error')))]))
         ck('2b-%s 小時排量 %s 被拒' % (label, label), not res.get('ok'), res.get('error'))
 
     # ── ③ 對帳：系統算的完成時數 ＝ oracle 的 done_hours（逐筆） ─────────────
@@ -205,6 +232,8 @@ def main():
                 pert.append(i)
         ck('3-3 ★紅向：期望 +1 → 同一判準判不符 %d/%d 筆（證 3-2 非恆綠）' % (len(pert), len(orders)),
            len(pert) == len(orders), '判不符 %d 筆' % len(pert))
+        identity_red('3-3 期望值 +1', '3-2', [('3-2', not mism, len(mism))],
+                     '只改測試自己的期望值(oracle +1),系統 ds04_get_orders 沒被破壞也沒重跑')
         ck('3-4 ★完整精度未被取整（qty÷135 多為無限小數，取整就會對不上）',
            any(abs(r['done_hours'] - round(r['done_hours'], 2)) > 1e-9 for r in orders),
            '例 %s' % (orders[0]['done_hours'],))
@@ -242,10 +271,11 @@ def main():
 
     print('\n' + '=' * 66)
     print('綠 %d／紅 %d' % (len(PASS), len(FAIL)))
+    print('紅向框架:' + RF.summary(VERDICTS))
     for f in FAIL:
         print('  紅 -', f)
     print('=' * 66)
-    return 1 if FAIL else 0
+    return 1 if (FAIL or not all(v.counted for v in VERDICTS)) else 0
 
 
 if __name__ == '__main__':

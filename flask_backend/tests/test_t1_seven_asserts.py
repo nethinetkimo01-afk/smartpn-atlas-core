@@ -41,6 +41,48 @@ ROOT = os.path.dirname(FB)
 SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots', 't1_seven_asserts')
 WORK = os.path.join(os.environ.get('TEMP', '/tmp'), 't1seven_%d.db' % os.getpid())
 R = []
+# ── 紅向框架(工單 20261017 第十六項第 1 件;D 組:壞輸入式)───────────────────
+#   本檔的「紅向／紅向自證」都是同一支產品程式吃「好輸入」與「壞輸入」的對照:
+#   好輸入那一輪 = 正向基準,壞輸入那一輪 = 紅向。觀測值 = 產品實際回應(HTTP 碼、ok、旗標、畫面字),
+#   被測斷言 = 「產品接受／算得出」那一條(壞輸入必須讓它不成立)。
+#   中斷(沒跑到)→ 框架判無效;不再用「任何一條紅」當紅向證據。
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402
+PAIRS = {}      # 名稱 → {'target': id, 'good': [(fid, ok, got)], 'bad': [(fid, ok, got)]}
+PAIR_ORDER = []
+
+
+def obs(name, kind, target, ok, got):
+    """記一輪觀測:kind = 'good'(正向基準)或 'bad'(壞輸入紅向)。got 必須是產品回來的實際值。"""
+    if name not in PAIRS:
+        PAIRS[name] = {'target': target, 'good': [], 'bad': []}
+        PAIR_ORDER.append(name)
+    PAIRS[name][kind].append((target, bool(ok), got))
+
+
+EXPECTED_PAIRS = [
+    ('A-2f 刀數填 0(壞輸入)vs 連刀改 2 後(好輸入):標時格', 'A-2:標時算得出'),
+    ('A-4a/A-4d 缺正常時間送審 vs 填上後送審', 'A-4:送審被接受'),
+    ('A-4g/A-4h 裁斷機抽掉連刀送審 vs 填回後送審', 'A-4g:必填不擋'),
+    ('A-5 負數 -3 vs 半形 3', 'A-5:實際人數被接受'),
+    ('A-5 文字 abc vs 半形 3', 'A-5:實際人數被接受'),
+    ('A-5 全形數字 １２３ vs 半形 3', 'A-5:實際人數被接受'),
+    ('A-5 全形小數 １２．５ vs 半形 3', 'A-5:實際人數被接受'),
+    ('A-6c/A-6f 舊版本戳 vs 新版本戳', 'A-6:存檔被接受'),
+    ('A-7a/A-7d 整批存檔注入斷線 vs 不注入', 'A-7:整批存檔被接受'),
+    ('A-7e/A-7d 整批含全形值 vs 全合法', 'A-7:整批存檔被接受'),
+    ('A-3b/A-3g 鎖定中改一格 vs 解鎖後同一呼叫', 'A-3:改格被接受'),
+]
+
+
+def red_verdicts():
+    out = []
+    for name, target in EXPECTED_PAIRS:
+        p = PAIRS.get(name) or {'good': [], 'bad': []}
+        out.append(RF.judge(name, target, RF.observations(p['good']), p['bad']))
+    return out
+
+
 EOLR = 120
 PW = 'uitest2026'
 SHOT_N = [0]
@@ -301,11 +343,17 @@ def main():
             pg.wait_for_timeout(400)
             ck('A-2e ★劇本 4-2 同型：連刀 1→2 → 標時 72→36（÷連刀 真的在鏈上，不是裝飾）',
                cell('input.st-out') == 36.0, '實得 %r' % cell('input.st-out'))
+            _st_good = pg.locator(TR + 'input.st-out').input_value()
+            obs('A-2f 刀數填 0(壞輸入)vs 連刀改 2 後(好輸入):標時格', 'good', 'A-2:標時算得出',
+                _st_good not in ('', '—'), _st_good)
             # ★紅向：標時 0 → 生産目標必須顯示「—」，不得除以 0（劇本 7-1）
             cph = pg.locator(TR + 'input.cph')
             cph.click(); cph.press('Control+a'); cph.press_sequentially('0', delay=20)
             pg.wait_for_timeout(400)
-            ck('A-2f ★★紅向（劇本 7-1）：刀數填 0 → 標時算不出來 → 生産目標顯示「—」'
+            _st_bad = pg.locator(TR + 'input.st-out').input_value()
+            obs('A-2f 刀數填 0(壞輸入)vs 連刀改 2 後(好輸入):標時格', 'bad', 'A-2:標時算得出',
+                _st_bad not in ('', '—'), _st_bad)
+            ck('A-2f★★紅向（劇本 7-1）：刀數填 0 → 標時算不出來 → 生産目標顯示「—」'
                '，**不得除以 0、不得顯示 0 或 Infinity**',
                pg.locator(TR + 'input.tg-out').input_value() == '—'
                and pg.locator(TR + 'input.st-out').input_value() == '—',
@@ -324,6 +372,8 @@ def main():
               'process_name': 'S1', 'allowance_pct': 10})
         st72, w72 = call(base, '/api/model/%d/review/submit' % MID, ed, 'POST', {})
         miss = w72.get('missing') or []
+        obs('A-4a/A-4d 缺正常時間送審 vs 填上後送審', 'bad', 'A-4:送審被接受', st72 == 200 and w72.get('ok') is True,
+            (st72, w72.get('ok'), w72.get('incomplete')))
         ck('A-4a ★★必填未填 → 送審**被擋**且 HTTP 4xx（不是 200 配一句提示）',
            st72 == 400 and w72.get('ok') is False and w72.get('incomplete') is True,
            'HTTP %d／ok=%r／incomplete=%r' % (st72, w72.get('ok'), w72.get('incomplete')))
@@ -342,6 +392,8 @@ def main():
              {'eolr': EOLR, 'segment': 'stitching', 'zone': '主流', 'seq': 1,
               'normal_time': 25})
         st72b, w72b = call(base, '/api/model/%d/review/submit' % MID, ed, 'POST', {})
+        obs('A-4a/A-4d 缺正常時間送審 vs 填上後送審', 'good', 'A-4:送審被接受', st72b == 200 and w72b.get('ok') is True,
+            (st72b, w72b.get('ok'), w72b.get('incomplete')))
         ck('A-4d ★★紅向自證：把指名的那一格填上 → 送審**當場過**（證明擋的是缺格不是全擋）',
            st72b == 200 and w72b.get('ok') is True,
            'HTTP %d／回應 %r' % (st72b, {k: w72b.get(k) for k in ('ok', 'count')}))
@@ -383,6 +435,8 @@ def main():
                    "WHERE zone='裁斷機' AND seq=1")
         _c.commit(); _c.close()
         st75, w75 = call(base, '/api/model/%d/review/submit' % MID, ed, 'POST', {})
+        obs('A-4g/A-4h 裁斷機抽掉連刀送審 vs 填回後送審', 'bad', 'A-4g:必填不擋', st75 != 400 and w75.get('incomplete') is not True,
+            (st75, w75.get('incomplete')))
         ck('A-4g ★★PR-123 逐欄守：裁斷機抽掉**連刀** → 擋下且**指名「連刀」**'
            '（不是統一喊「標時」）',
            st75 == 400 and '連刀' in (w75.get('error') or '')
@@ -393,6 +447,8 @@ def main():
              {'eolr': EOLR, 'segment': 'cutting', 'zone': '裁斷機', 'seq': 1,
               'interlock_cut': 1})
         st76, w76 = call(base, '/api/model/%d/review/submit' % MID, ed, 'POST', {})
+        obs('A-4g/A-4h 裁斷機抽掉連刀送審 vs 填回後送審', 'good', 'A-4g:必填不擋', st76 != 400 and w76.get('incomplete') is not True,
+            (st76, w76.get('incomplete')))
         ck('A-4h ★紅向自證：連刀填回去 → **必填不再擋**（證明 A-4g 不是永遠紅）',
            st76 != 400 and w76.get('incomplete') is not True,
            'HTTP %d／incomplete=%r' % (st76, w76.get('incomplete')))
@@ -419,6 +475,8 @@ def main():
             okblock = (j.get('ok') is False)
             human = msg and not any(t in msg for t in ('Traceback', 'Exception', 'File "'))
             bad.append((lab, v, s, okblock, human, msg))
+            obs('A-5 %s %s vs 半形 3' % (lab, v), 'bad', 'A-5:實際人數被接受', j.get('ok') is True,
+                (s, j.get('ok'), msg))
         ck('A-5a ★★負數／文字／全形數字**四種全部擋下**（全形是本輪實得的靜默缺口：'
            "`float('１２３')` ＝ 123.0)",
            all(b[3] for b in bad),
@@ -434,6 +492,9 @@ def main():
         s_ok, j_ok = call(base, '/api/model/%d/ie_row' % MID, ed, 'PUT',
                           {'eolr': EOLR, 'segment': 'cutting', 'zone': '裁斷機', 'seq': 1,
                            'actual_operators': '3'})
+        for lab, v in cases:
+            obs('A-5 %s %s vs 半形 3' % (lab, v), 'good', 'A-5:實際人數被接受', j_ok.get('ok') is True,
+                (s_ok, j_ok.get('ok'), j_ok.get('error') or ''))
         ck('A-5d ★紅向自證：**半形**合法值照樣存得進去（證明不是把這一欄鎖死）',
            j_ok.get('ok') is True and float(j_ok.get('actual_operators')) == 3.0,
            '實得 %r' % j_ok.get('actual_operators'))
@@ -457,6 +518,8 @@ def main():
         s2, r2 = call(base, '/api/model/%d/ie_row' % MID, ed2, 'PUT',
                       {'eolr': EOLR, 'segment': 'cutting', 'zone': '裁斷機', 'seq': 1,
                        'actual_operators': 9, 'base_row_version': base_ver})
+        obs('A-6c/A-6f 舊版本戳 vs 新版本戳', 'bad', 'A-6:存檔被接受', s2 == 200 and r2.get('ok') is True,
+            (s2, r2.get('ok'), r2.get('conflict')))
         ck('A-6c ★★第二個人拿**進頁時的舊版本**存 → **必須被擋（HTTP 409）**，'
            '不得無聲覆蓋掉同事剛存的 5',
            s2 == 409 and r2.get('conflict') is True,
@@ -474,6 +537,8 @@ def main():
         s3, r3 = call(base, '/api/model/%d/ie_row' % MID, ed2, 'PUT',
                       {'eolr': EOLR, 'segment': 'cutting', 'zone': '裁斷機', 'seq': 1,
                        'actual_operators': 9, 'base_row_version': fresh.get('row_version')})
+        obs('A-6c/A-6f 舊版本戳 vs 新版本戳', 'good', 'A-6:存檔被接受', s3 == 200 and r3.get('ok') is True,
+            (s3, r3.get('ok'), r3.get('conflict')))
         ck('A-6f ★★紅向自證：重新載入後拿**新版本戳**再存 → 過（證明擋的是舊版本不是全擋）',
            s3 == 200 and r3.get('ok') and float(r3.get('actual_operators')) == 9.0,
            'HTTP %d／實得 %r' % (s3, r3.get('actual_operators')))
@@ -498,6 +563,8 @@ def main():
                  'part_name': 'D5', 'standard_time': 10, 'actual_operators': 1}]
         s5, r5 = call(base, '/api/model/%d/ie_rows' % MID, ed, 'POST',
                       {'eolr': EOLR, 'segment': 'cutting', 'rows': ROWS, 'fault_at': 2})
+        obs('A-7a/A-7d 整批存檔注入斷線 vs 不注入', 'bad', 'A-7:整批存檔被接受', s5 == 200 and r5.get('ok') is True,
+            (s5, r5.get('ok'), r5.get('rolled_back'), r5.get('saved')))
         ck('A-7a ★★存到第 3 道時斷線 → 回**失敗**且 HTTP 5xx（不得回 200 假裝存好了）',
            s5 == 500 and r5.get('ok') is False and r5.get('rolled_back') is True,
            'HTTP %d／rolled_back=%r／訊息 %r' % (s5, r5.get('rolled_back'), r5.get('error')))
@@ -515,6 +582,10 @@ def main():
         # ★紅向自證：不注入斷線 → 整批四道全部落庫
         s6, r6 = call(base, '/api/model/%d/ie_rows' % MID, ed, 'POST',
                       {'eolr': EOLR, 'segment': 'cutting', 'rows': ROWS})
+        obs('A-7a/A-7d 整批存檔注入斷線 vs 不注入', 'good', 'A-7:整批存檔被接受', s6 == 200 and r6.get('ok') is True,
+            (s6, r6.get('ok'), r6.get('rolled_back'), r6.get('saved')))
+        obs('A-7e/A-7d 整批含全形值 vs 全合法', 'good', 'A-7:整批存檔被接受', s6 == 200 and r6.get('ok') is True,
+            (s6, r6.get('ok'), r6.get('rolled_back'), r6.get('saved')))
         got2 = row_of(base, MID, mgr, 'cutting', '裁斷機', 2)
         got5 = row_of(base, MID, mgr, 'cutting', 'EMMA', 1)
         ck('A-7d ★★紅向自證：不注入斷線 → **四道全部落庫**（證明 rollback 不是「永遠存不進去」）',
@@ -527,6 +598,8 @@ def main():
                    dict(ROWS[1], actual_operators='１２')]     # 第 2 道全形
         s7, r7 = call(base, '/api/model/%d/ie_rows' % MID, ed, 'POST',
                       {'eolr': EOLR, 'segment': 'cutting', 'rows': badrows})
+        obs('A-7e/A-7d 整批含全形值 vs 全合法', 'bad', 'A-7:整批存檔被接受', s7 == 200 and r7.get('ok') is True,
+            (s7, r7.get('ok'), r7.get('rolled_back'), r7.get('saved')))
         fp_v2, _ = grid_fingerprint(base, MID, mgr)
         ck('A-7e ★★整批**先全部驗完再寫**：第 2 道值非法 → 第 1 道也不准落庫，'
            '且訊息指名「第 2 道」',
@@ -544,6 +617,8 @@ def main():
         s8, w8 = call(base, '/api/model/%d/ie_row' % MID, ed, 'PUT',
                       {'eolr': EOLR, 'segment': 'cutting', 'zone': '裁斷機', 'seq': 1,
                        'actual_operators': 999})
+        obs('A-3b/A-3g 鎖定中改一格 vs 解鎖後同一呼叫', 'bad', 'A-3:改格被接受', s8 == 200 and w8.get('ok') is True,
+            (s8, w8.get('ok'), w8.get('locked')))
         ck('A-3b ★★★劇本 5-5 逐字：繞過前端直打 API 改鎖定版 → **HTTP 4xx，不得 200**'
            '（既有 ⑤-b 是「4xx **或** ok:false」的弱斷言，實得先前回的正是 200）',
            400 <= s8 < 500, 'HTTP %d（期望 4xx）／回應 %r' % (s8, w8.get('error')))
@@ -570,6 +645,8 @@ def main():
         s11, w11 = call(base, '/api/model/%d/ie_row' % MID, ed, 'PUT',
                         {'eolr': EOLR, 'segment': 'cutting', 'zone': '裁斷機', 'seq': 1,
                          'actual_operators': 6})
+        obs('A-3b/A-3g 鎖定中改一格 vs 解鎖後同一呼叫', 'good', 'A-3:改格被接受', s11 == 200 and w11.get('ok') is True,
+            (s11, w11.get('ok'), w11.get('locked')))
         ck('A-3g ★★紅向自證：解鎖後**同一個呼叫**回 200 且真的寫進去 ＝ 6',
            s11 == 200 and w11.get('ok') and float(w11.get('actual_operators')) == 6.0,
            'HTTP %d／實得 %r' % (s11, w11.get('actual_operators')))
@@ -613,6 +690,11 @@ def main():
             shot(pg, '整批存檔_成功')
             br.close()
 
+    except Exception:
+        # 紅向框架:中斷不再當紅向證據;照實印出、記一條紅,後面沒跑到的紅向由框架判無效
+        import traceback
+        traceback.print_exc()
+        R.append(('中斷:測試在中途丟例外(見上方 traceback)', False))
     finally:
         try:
             srv.terminate(); srv.wait(timeout=10)
@@ -635,6 +717,10 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 96)
+    vs = red_verdicts()
+    for v in vs:
+        print('  ' + v.line())
+    print('紅向框架:' + RF.summary(vs))
     return 0 if b == 0 else 1
 
 

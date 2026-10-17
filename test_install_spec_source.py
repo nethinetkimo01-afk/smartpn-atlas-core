@@ -20,6 +20,8 @@ import tempfile
 if getattr(sys.stdout, 'reconfigure', None):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF       # noqa: E402  紅向框架(第十六項第 1 件)
 sys.path.insert(0, os.path.join(ROOT, 'deploy_129'))
 import _deploy_129 as dep   # noqa: E402
 
@@ -34,14 +36,18 @@ def src_of(rel, old):
     return open(os.path.join(ROOT, *rel.split('/')), 'rb').read()
 
 
-def run(old=False):
+def run(old=False, obs=None):
     res = []
+    obs = [] if obs is None else obs
+    base = tempfile.mkdtemp(prefix='specsrc_')
 
     def check(name, ok, got):
         res.append(ok)
+        # 觀測值 = 被測程式(verify_spec / start.bat)的實際輸出;暫存路徑換成 <TMP>,免得每輪亂數路徑假裝「變了」
+        g = str(got).replace(base.replace('\\', '\\\\'), '<TMP>').replace(base, '<TMP>')
+        obs.append((name.split(' ')[0], ok, g))
         print('  [%s] %s — %s' % ('OK' if ok else 'NG', name, got))
 
-    base = tempfile.mkdtemp(prefix='specsrc_')
     try:
         root = os.path.join(base, 'site')
         os.makedirs(os.path.join(root, 'flask_backend'))
@@ -79,11 +85,31 @@ def run(old=False):
 
 def main():
     if '--redproof' in sys.argv:
-        print('紅向:改前版本 %s 的 ie_excel_source.py / start.bat' % OLD_REV)
-        r = run(old=True)
+        # 紅向框架:先跑正向(現行)取觀測值基準
+        print('正向(現行,取觀測值基準)')
+        obs0 = []
+        run(old=False, obs=obs0)
+        base_obs = RF.observations(obs0)
+        # 機制層:改前版本兩支檔都要取得到,且至少一支與現行不同
+        mech, diffs = None, []
+        for rel in ('flask_backend/ie_excel_source.py', 'flask_backend/start.bat'):
+            o = src_of(rel, True)
+            if not o:
+                mech = '改前版本 %s 取不到 %s' % (OLD_REV, rel)
+            elif o != src_of(rel, False):
+                diffs.append(rel)
+        if mech is None and not diffs:
+            mech = '改前版本 %s 的兩支檔與現行完全相同' % OLD_REV
+        print('紅向:改前版本 %s 的 ie_excel_source.py / start.bat(與現行不同:%s)' % (OLD_REV, diffs))
+        obs1 = []
+        r = run(old=True, obs=obs1)
         red = [n for n, i in (('T2', 2), ('T5', 5)) if not r[i]]
+        vs = [RF.judge('改前版本 %s → %s' % (OLD_REV, t), t, base_obs, obs1, mech) for t in ('T2', 'T5')]
+        for v in vs:
+            print('  ' + v.line())
         print('紅向結果:翻紅 %s(T2、T5 必須紅)' % '、'.join(red))
-        return 0 if len(red) == 2 else 1
+        print('紅向框架:' + RF.summary(vs))
+        return 0 if (len(red) == 2 and all(v.counted for v in vs)) else 1
     r = run()
     print('%d/%d' % (r.count(True), len(r)))
     return 0 if all(r) else 1

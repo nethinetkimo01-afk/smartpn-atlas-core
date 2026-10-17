@@ -14,6 +14,13 @@ try:
 except Exception:
     pass
 
+# 紅向框架(工單 20261017 第十六項第 1 件):本檔無紅向。
+#   docstring/斷言名裡的「紅向」(負數被擋、未填不當 0 等)是正向那一輪裡的反例斷言(驗產品對壞輸入的正確反應),
+#   不是「破壞產品後要翻紅」的紅向;本檔沒有任何破壞輪,故 verdicts 為空,不自行發明紅向。
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'tools'))
+import redframe as RF   # noqa: E402
+VERDICTS = []
+
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # = flask_backend
 ROOT = os.path.dirname(FB)                                          # = repo root
 SRC = os.environ.get('ATLAS_D24_TEST_DB') or r'D:\smartpn-secrets\real_db_for_recon\atlas.db'
@@ -230,10 +237,16 @@ def _summary(srv=None):
         print('  [RED] ' + n)
     print('%d 綠 / %d 紅' % (len(R) - len(reds), len(reds)))
     print('=' * 74)
+    print('紅向框架:' + RF.summary(VERDICTS))
     try: os.remove(WORK)
     except OSError: pass
     return 0 if not reds else 1
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        _rc = main()
+    except Exception:   # 中斷時也印框架摘要(本檔無紅向);例外照原樣丟出
+        print('紅向框架(正向中斷):' + RF.summary(VERDICTS))
+        raise
+    sys.exit(_rc)

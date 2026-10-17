@@ -25,6 +25,9 @@ FB = os.path.join(ROOT, 'flask_backend')
 PW = 'cdu2026xyz'
 SEG, ZONE = 'stitching', '電腦針車'
 RES = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 
 
 def ck(n, ok, d=''):
@@ -99,9 +102,12 @@ def run(mode=''):
     """mode: '' 正常;'delrow_confirm' 刪道加回確認(紅向②);'delstage_noconfirm' 刪版拿掉確認(紅向①);'baddissolve' 解除合併清掉人數(紅向③)。
     回 {檢查名: ok} 供紅向比對;正常模式同時印出 ✓/✗。"""
     out = {}
+    obs = out.setdefault('__obs__', [])   # 紅向框架:(檢查名, ok, 被測行為的實際值)
+    mech = out.setdefault('__mech__', [])
 
     def c(n, ok, d=''):
         out[n] = bool(ok)
+        obs.append((n, bool(ok), d))
         if mode == '':
             ck(n, ok, d)
     P = os.path.join(tempfile.mkdtemp(prefix='cdu_'), 'a.db')
@@ -119,9 +125,15 @@ def run(mode=''):
             pg.goto(base + '/ie-edit?model_id=%d&eolr=120&segment=%s' % (M, SEG), wait_until='domcontentloaded'); pg.wait_for_timeout(3500)
             def inject():       # 紅向的人為破壞;頁面 reload 之後要重打一次
                 if mode == 'delrow_confirm':      # 紅向②:把確認框加回刪道
+                    b0 = pg.evaluate("()=>String(window.deleteRowAt)")
                     pg.evaluate("""()=>{const o=window.deleteRowAt; window.deleteRowAt=async function(z,s){ if(!(await AtlasDialog.confirm({title:'刪除',message:'確定?'}))) return; return o(z,s); };}""")
+                    if pg.evaluate("()=>String(window.deleteRowAt)") == b0:   # 機制層:換完必須不是原物件
+                        mech.append('破壞沒下成功:window.deleteRowAt 換完仍是原函式')
                 if mode == 'delstage_noconfirm':  # 紅向①:把刪版的確認拿掉(確認框一律自動答「是」且不顯示)
+                    b0 = pg.evaluate("()=>String(AtlasDialog.confirm)")
                     pg.evaluate("()=>{AtlasDialog.confirm=()=>Promise.resolve(true);}")
+                    if pg.evaluate("()=>String(AtlasDialog.confirm)") == b0:
+                        mech.append('破壞沒下成功:AtlasDialog.confirm 換完仍是原函式')
             inject()
             pg.evaluate("""()=>{window.__msgs=[]; const m=document.getElementById('msg'); new MutationObserver(()=>{const t=m.textContent.trim(); if(t) window.__msgs.push(t)}).observe(m,{childList:true,characterData:true,subtree:true});}""")
             T = 'table.zt[data-zone="%s"]' % ZONE
@@ -136,7 +148,8 @@ def run(mode=''):
             # ── 刪道(普通道):不跳框,列數真的減一 ──
             n0 = nrows()
             pg.locator(T + ' tbody tr[data-seq="1"] button.btn-del').click(); pg.wait_for_timeout(1200)
-            c('C616-1 按「×」:不跳對話框', not red_ok())
+            _seen = red_ok()
+            c('C616-1 按「×」:不跳對話框', not _seen, {'跳框': _seen})
             c('C616-2 ★列數真的減一(%d→%d;C-616 當時的缺陷是「跳框而且根本沒刪掉」)' % (n0, n0 - 1), nrows() == n0 - 1, (nrows(), n0))
             c('C616-3 訊息列說「已刪除第 1 道(後面 7 道序號已重排)」', '已刪除第 1 道' in pg.locator('#msg').inner_text(), pg.locator('#msg').inner_text())
             c('C616-3b 那一道真的沒了(P1 不在庫裡)', 'P1' not in [r[0] for r in q(P, 'select part_name from model_ie_process where model_id=? and stage_id=?', M, sid)])
@@ -146,7 +159,8 @@ def run(mode=''):
             ac0 = ac_map(P, M, sid)
             n1 = nrows()
             pg.locator(T + ' tbody tr[data-seq="3"] button.btn-del').click(); pg.wait_for_timeout(1200)
-            c('G-1 刪合併群內的道:不跳對話框', not red_ok())
+            _seen = red_ok()
+            c('G-1 刪合併群內的道:不跳對話框', not _seen, {'跳框': _seen})
             c('G-2 列數真的減一', nrows() == n1 - 1, (nrows(), n1))
             c('G-3 該群消失(兩張表都刪)', q(P, 'select count(*) from model_ie_process_group where id=?', gid)[0][0] == 0
               and q(P, 'select count(*) from model_ie_group_headcount where group_id=?', gid)[0][0] == 0)
@@ -181,7 +195,8 @@ def run(mode=''):
             pg.click('#btn-del-stage'); pg.wait_for_timeout(800)
             d = pg.locator('#atlas-dlg').inner_text() if dlg_open() else ''
             c('V-1 按「刪除這一版」⇒ 跳確認框,指名版本名、狀態、幾道資料、不可復原', '待刪的草稿' in d and '草稿' in d and '道資料' in d and '不可復原' in d, d)
-            c('V-2 確認框開著時版本還在', q(P, 'select count(*) from model_ie_stage where model_id=?', M)[0][0] == nst)
+            _nv = q(P, 'select count(*) from model_ie_stage where model_id=?', M)[0][0]
+            c('V-2 確認框開著時版本還在', _nv == nst, {'版本數': _nv, '原': nst})
             if dlg_open():
                 pg.click('#atlas-dlg-cancel'); pg.wait_for_timeout(500)
                 c('V-3 取消 ⇒ 版本數不變', q(P, 'select count(*) from model_ie_stage where model_id=?', M)[0][0] == nst)
@@ -213,21 +228,43 @@ def run(mode=''):
     return out
 
 
+def _verdict(name, target, base, r):
+    v = RF.judge(name, target, RF.observations(base['__obs__']), r['__obs__'], '; '.join(r['__mech__']) or None)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    return v
+
+
 def main():
-    run('')
+    base = run('')
     # 紅向三條(工單 1-4)
+    V1 = 'V-1 按「刪除這一版」⇒ 跳確認框,指名版本名、狀態、幾道資料、不可復原'
+    C1 = 'C616-1 按「×」:不跳對話框'
+    G4 = 'G-4 ★剩餘各道的實際人數逐格 = 合併前的原值(DB)'
     r = run('delstage_noconfirm')
-    ck('紅向① 刪版本拿掉確認 ⇒ 「跳確認框」那幾條翻紅(V-1)', r.get('V-1 按「刪除這一版」⇒ 跳確認框,指名版本名、狀態、幾道資料、不可復原') is False, r)
+    v = _verdict('紅向① 刪版本拿掉確認', V1, base, r)
+    ck('紅向① 刪版本拿掉確認 ⇒ 「跳確認框」那幾條翻紅(V-1)', r.get(V1) is False and v.counted, (v.state, v.why))
     r = run('delrow_confirm')
-    ck('紅向② 刪道加回確認 ⇒ 「不跳框」翻紅(C616-1)', r.get('C616-1 按「×」:不跳對話框') is False, r)
-    r = run('baddissolve')
-    ck('紅向③ 解除合併後人數對不上原值 ⇒ 逐格比對翻紅(G-4)', r.get('G-4 ★剩餘各道的實際人數逐格 = 合併前的原值(DB)') is False, r)
+    v = _verdict('紅向② 刪道加回確認', C1, base, r)
+    ck('紅向② 刪道加回確認 ⇒ 「不跳框」翻紅(C616-1)', r.get(C1) is False and v.counted, (v.state, v.why))
+    r = run('baddissolve')     # 破壞在另一個行程(tools/_red_server.py baddissolve),機制層只能靠行為層觀測值判
+    v = _verdict('紅向③ 解除合併時清掉人數', G4, base, r)
+    ck('紅向③ 解除合併後人數對不上原值 ⇒ 逐格比對翻紅(G-4)', r.get(G4) is False and v.counted, (v.state, v.why))
     P2 = os.path.join(tempfile.mkdtemp(prefix='cdu2_'), 'b.db')
     db, M2, sid2, gid_ = build(P2)
+    hc = lambda: q(P2, 'select headcount from model_ie_group_headcount where group_id=?', gid_)[0][0]
+    # 紅向框架:正向(驗證還在)先取一次觀測值 —— 同一顆函式、同一筆 -3
+    r0 = db.model_update_ie_group(M2, gid_, 120, -3, user='ed')
+    b4 = [('A3-db', not r0.get('ok') and hc() != -3.0, (r0.get('ok'), hc()))]
+    _orig_hp = db._headcount_problem
     db._headcount_problem = lambda h: None
+    mech4 = None if db._headcount_problem is not _orig_hp else '破壞沒下成功:db._headcount_problem 換完仍是原物件'
     r = db.model_update_ie_group(M2, gid_, 120, -3, user='ed')
-    ck('紅向④ 拿掉合計人數驗證 ⇒ -3 又存得進去(證明 A-3 的 400 不是永遠綠)', r.get('ok') is True and q(P2, 'select headcount from model_ie_group_headcount where group_id=?', gid_)[0][0] == -3.0, r)
+    v = RF.judge('紅向④ 拿掉合計人數驗證', 'A3-db', RF.observations(b4), [('A3-db', not r.get('ok') and hc() != -3.0, (r.get('ok'), hc()))], mech4)
+    VERDICTS.append(v); print('  ' + v.line())
+    ck('紅向④ 拿掉合計人數驗證 ⇒ -3 又存得進去(證明 A-3 的 400 不是永遠綠)', r.get('ok') is True and hc() == -3.0 and v.counted, (r, v.state))
     print('=' * 50)
+    print('紅向框架:' + RF.summary(VERDICTS))
     print('C-616 更正(刪道/群組內刪道/刪版)與合計人數驗證:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
     return 0 if all(RES) else 1
 

@@ -24,6 +24,8 @@ import tempfile
 if getattr(sys.stdout, 'reconfigure', None):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
 OLD_REV = 'cb1ce9a'
 CHAIN_PY = ['deploy_129/_pack_main.py', 'deploy_129/_deploy_129.py', 'deploy_129/_backup_129.py',
             'deploy_129/_smoke_129.py', 'deploy_129/_rollback_129.py', 'flask_backend/me129_first_update.py',
@@ -90,11 +92,13 @@ def scan_bat(src):
     return bad
 
 
-def run(read):
+def run(read, obs=None):
     res = []
+    obs = [] if obs is None else obs
 
     def check(name, ok, got):
         res.append(ok)
+        obs.append((name.split(' ')[0], ok, got))   # 觀測值 = 掃描器對該版本的實際輸出(違規處數 / 白名單項數)
         print('  [%s] %s — %s' % ('OK' if ok else 'NG', name, got))
 
     missing = [f for f in CHAIN_PY + CHAIN_BAT if read(f) is None]
@@ -134,19 +138,34 @@ def run(read):
 
 
 def main():
-    if '--redproof' in sys.argv:
-        def read(f):
-            p = subprocess.run(['git', '-C', ROOT, 'show', '%s:%s' % (OLD_REV, f)], capture_output=True)
-            return p.stdout.decode('utf-8', 'replace') if p.returncode == 0 else None
-        print('紅向:改前版本 %s' % OLD_REV)
-        res = run(read)
-        red = [i for i, ok in enumerate(res) if not ok]
-        print('紅向結果:翻紅 %d 項(G1、G2 必須紅)' % len(red))
-        return 0 if (1 in red and 2 in red) else 1
-
     def read(f):
         p = os.path.join(ROOT, *f.split('/'))
         return io.open(p, encoding='utf-8', errors='replace').read() if os.path.isfile(p) else None
+    if '--redproof' in sys.argv:
+        def read_old(f):
+            p = subprocess.run(['git', '-C', ROOT, 'show', '%s:%s' % (OLD_REV, f)], capture_output=True)
+            return p.stdout.decode('utf-8', 'replace') if p.returncode == 0 else None
+        # 紅向框架:先跑正向(現行)取觀測值基準,再跑改前版本
+        print('正向(現行,取觀測值基準)')
+        obs0 = []
+        run(read, obs0)
+        base_obs = RF.observations(obs0)
+        # 機制層:改前版本必須真的取得到、且安裝鏈至少一支檔與現行不同(否則「改前版本」沒下成功)
+        mech = None
+        diff = [f for f in CHAIN_PY + CHAIN_BAT if read_old(f) is not None and read_old(f) != read(f)]
+        if not diff:
+            mech = '改前版本 %s 取不到或安裝鏈檔與現行完全相同' % OLD_REV
+        print('紅向:改前版本 %s(與現行不同的安裝鏈檔 %d 支)' % (OLD_REV, len(diff)))
+        obs1 = []
+        res = run(read_old, obs1)
+        red = [i for i, ok in enumerate(res) if not ok]
+        vs = [RF.judge('改前版本 %s → %s' % (OLD_REV, t), t, base_obs, obs1, mech) for t in ('G1', 'G2')]
+        for v in vs:
+            print('  ' + v.line())
+        print('紅向結果:翻紅 %d 項(G1、G2 必須紅)' % len(red))
+        print('紅向框架:' + RF.summary(vs))
+        return 0 if (1 in red and 2 in red and all(v.counted for v in vs)) else 1
+
     res = run(read)
     print('%d/%d' % (res.count(True), len(res)))
     return 0 if all(res) else 1

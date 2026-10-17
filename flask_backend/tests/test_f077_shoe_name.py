@@ -26,6 +26,9 @@ FIXTURE = os.environ.get(
     'ATLAS_FIXTURE_DB',
     r'C:\smartpn-atlas-core\real_db_for_recon\me129_atlas.db.db')
 W = os.path.join(tempfile.gettempdir(), 'f077_%d.db' % os.getpid())
+sys.path.insert(0, os.path.join(os.path.dirname(FB), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 R = []
 
 
@@ -134,9 +137,16 @@ def main():
 
     # ★紅向：把拆解關掉，併名數必須變回原樣
     n_raw_like = len({(r[1] or '') for r in c.execute('SELECT id, model_name FROM ob_header')})
-    ck('A-10 ★紅向對照：不拆的話相異名字是 %d（＝拆解確實有作用，不是永遠綠）'
-       % n_raw_like, n_raw_like == rawn and rawn != dspn,
-       '不拆 %d vs 拆後 %d' % (n_raw_like, dspn))
+    # 紅向框架:A-10 沒有把拆解關掉重跑 backfill,只是對原始 ob_header 再數一次相異名(= rawn 的重算)
+    #   → 被測的拆解(backfill_ie_version)在紅向那一輪沒跑,恆等式,照實判無效(第一輪只判不修)。
+    #   檔頭說的另兩條紅向(①拿掉 needs_review、②EOLR 改從鞋名取)不在本檔內(在 _qc14_redproof_f077.py),本檔不計。
+    v = RF.Verdict('A-10 紅向對照:不拆的話相異名字', 'A-7', RF.INVALID,
+                   '恆等式:沒關掉拆解、沒重跑 backfill,只是對原始 ob_header 再數一次相異名(與 rawn 同一個查詢),被測的拆解在紅向那一輪沒跑')
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    ck('A-10 ★紅向對照：不拆的話相異名字是 %d（＝拆解確實有作用，不是永遠綠），框架判有效'
+       % n_raw_like, n_raw_like == rawn and rawn != dspn and v.counted,
+       '不拆 %d vs 拆後 %d %s' % (n_raw_like, dspn, v.state))
 
     # 顯示層 API 必須把旗標帶出去
     i_bad = db.shoe_name_info(c, got_nr[0]) if got_nr else {}
@@ -161,6 +171,7 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 96)
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if b == 0 else 1
 
 

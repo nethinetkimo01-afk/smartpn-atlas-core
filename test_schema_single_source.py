@@ -34,6 +34,9 @@ sys.path.insert(0, BE)
 NEW_TABLES = ['ie_stage', 'ie_edit_log', 'ie_process_group',
               'bianzhi_unit_manual', 'bianzhi_monthly_manual', 'sys_users', 'recalc_lock']
 results = []
+sys.path.insert(0, os.path.join(REPO, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 
 
 def rec(msg, ok):
@@ -157,6 +160,10 @@ def t3(tmp):
     import release_gate as rg
 
     all_red = True
+    # 紅向框架:正向觀測值 = check_schema 對完整 fresh DB 的實際輸出(逐表:ok、指名該表的 problems)
+    ok0, problems0, _ = rg.check_schema(path)
+    base = RF.observations([('check_schema:' + t, ok0 and not any(t in p for p in problems0),
+                             (ok0, [p for p in problems0 if t in p])) for t in NEW_TABLES])
     for t in NEW_TABLES:
         # 複製一份完整 fresh DB，DROP 掉其中一張新表 → check_schema 必須紅且指名該表
         dpath = os.path.join(tmp, f't3_drop_{t}.db')
@@ -165,9 +172,15 @@ def t3(tmp):
         c = sqlite3.connect(dpath)
         c.execute(f'DROP TABLE {t}')
         c.commit()
+        still = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (t,)).fetchone()
         c.close()
         ok, problems, _ = rg.check_schema(dpath)
         named = any(t in p for p in problems)
+        v = RF.judge('T3 DROP %s' % t, 'check_schema:' + t, base,
+                     [('check_schema:' + t, ok and not named, (ok, [p for p in problems if t in p]))],
+                     '破壞沒下成功:DROP 之後 %s 仍在' % t if still else None)
+        VERDICTS.append(v)
+        print('  ' + v.line())
         red_ok = (not ok) and named
         all_red &= red_ok
         if not red_ok:
@@ -219,7 +232,8 @@ def main():
         t4()
     npass = sum(results)
     print(f"\n  合計 {npass} PASS / {len(results) - npass} FAIL / {len(results)} 項")
-    return 0 if all(results) else 1
+    print('紅向框架:' + RF.summary(VERDICTS))
+    return 0 if (all(results) and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':

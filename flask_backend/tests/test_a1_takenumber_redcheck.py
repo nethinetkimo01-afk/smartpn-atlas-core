@@ -15,7 +15,11 @@ import os, sys, shutil, tempfile
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
+
 PASS, FAIL = [], []
+VERDICTS = []
 
 
 def ck(name, cond, extra=''):
@@ -83,6 +87,21 @@ def main():
         db.set_model_mp(m1['model_id'], stitching_mp='', user='t')
         r1b = row_of(I1['art']); d1b = det_of(I1['art'])
         db.set_model_mp(m1['model_id'], stitching_mp=22.0, user='t')
+        gx1 = gb.get_ob_mp(I1['art'])
+        gxu = gb.get_ob_mp(UA) if UA else None
+        _k = lambda r, *ks: None if r is None else tuple(r.get(k) for k in ks)  # noqa: E731
+        # 紅向框架:每條性質的「被測產品行為實際值」(取數回傳),給行為層比對
+        OBS.clear()
+        OBS.update({
+            'A 取到 Model 的值(11/22/33)': _k(r1, 'cutting_ie_mp', 'assembly_ie_mp'),
+            'B 異 Model 值不同(77)': _k(r2, 'cutting_ie_mp'),
+            'C 未掛 Model → None 不是 0': _k(ru, 'cutting_ie_mp', 'mp_source'),
+            'D 未填的段 → None 不是 0': _k(r1b, 'stitching_ie_mp'),
+            'E 未填 → 合計也 None（不假算）': _k(d1b, 'total_k'),
+            'F 畫面主取數同樣吃 Model': _k(d1, 'cutting'),
+            'G xlsx 匯出與畫面同源(11/22/33)': gx1,
+            'H 未掛 Model 的 ART 匯出回 None（留白不填 0）': gxu,
+        })
         return {
             'A 取到 Model 的值(11/22/33)': bool(r1) and r1['cutting_ie_mp'] == 11.0
                                             and r1['assembly_ie_mp'] == 33.0,
@@ -99,8 +118,14 @@ def main():
                 UA is None or gb.get_ob_mp(UA) is None),
         }
 
+    OBS = {}
+
+    def rows_of(got):
+        return [(k, v, OBS.get(k)) for k, v in got.items()]
+
     print('\n【0】未突變：全部性質應成立（前提，否則後面在比爛）')
     base = assertions()
+    base_obs = RF.observations(rows_of(base))
     for k, v in base.items():
         ck('0-%s' % k, v)
 
@@ -109,49 +134,63 @@ def main():
 
     MUTS = [
         ('MUT-1 未掛 Model 時靜默填 0（最像「看起來正常」的壞法）',
-         lambda: setattr(db, '_model_mp_for', lambda mp_map, art: (
+         '_model_mp_for', lambda: setattr(db, '_model_mp_for', lambda mp_map, art: (
              ({'cutting': 0.0, 'stitching': 0.0, 'assembly': 0.0}, 'model', [])
              if art not in mp_map else orig_for(mp_map, art))),
          ['C 未掛 Model → None 不是 0']),
         # 只對「已掛 Model 但某段未填」注入 —— 突變越局部，證明力越精確：
         # 若連未掛的情境一起改 0，那 C 也會紅，就分不清是哪一條斷言在守哪件事。
         ('MUT-2 已掛 Model 但某段未填時當 0（把「還沒維護」讀成「這段不用人」）',
-         lambda: setattr(db, '_model_mp_for', lambda mp_map, art: (
+         '_model_mp_for', lambda: setattr(db, '_model_mp_for', lambda mp_map, art: (
              lambda t: (({k: (0.0 if v is None else v) for k, v in t[0].items()}, t[1], t[2])
                         if t[1] != 'unmounted' else t))(orig_for(mp_map, art))),
          ['D 未填的段 → None 不是 0', 'E 未填 → 合計也 None（不假算）']),
         ('MUT-3 取數整條失效（_model_mp_map 回空＝改接等於沒接）',
-         lambda: setattr(db, '_model_mp_map', lambda conn: {}),
+         '_model_mp_map', lambda: setattr(db, '_model_mp_map', lambda conn: {}),
          ['A 取到 Model 的值(11/22/33)', 'B 異 Model 值不同(77)',
           'F 畫面主取數同樣吃 Model']),
         ('MUT-4 不分 Model：所有 ART 都拿同一組 MP（歸屬被忽略）',
-         lambda: setattr(db, '_model_mp_map', lambda conn: (
+         '_model_mp_map', lambda: setattr(db, '_model_mp_map', lambda conn: (
              lambda m: {a: list(m.values())[0] for a in m} if m else m)(orig_map(conn))),
          ['B 異 Model 值不同(77)']),
         # ★第四個改接點的專屬紅向：xlsx 匯出走 get_model_mp_for_art，
         #   前四個突變都打不到它 —— 沒有這一條，匯出這條路等於沒被守。
         ('MUT-5 xlsx 匯出退回「不管掛沒掛都給一組值」（舊 ob_epph 那種行為）',
-         lambda: setattr(db, 'get_model_mp_for_art', lambda art: {
+         'get_model_mp_for_art', lambda: setattr(db, 'get_model_mp_for_art', lambda art: {
              'model_id': 0, 'model_key': 'FAKE', 'display_name': '',
              'cutting_mp': 1.0, 'stitching_mp': 1.0, 'assembly_mp': 1.0}),
          ['G xlsx 匯出與畫面同源(11/22/33)',
           'H 未掛 Model 的 ART 匯出回 None（留白不填 0）']),
     ]
 
-    for title, apply_mut, should_red in MUTS:
+    ORIG = {'_model_mp_for': orig_for, '_model_mp_map': orig_map, 'get_model_mp_for_art': orig_gm}
+    for title, attr, apply_mut, should_red in MUTS:
         print('\n【突變】%s' % title)
         db._model_mp_for, db._model_mp_map = orig_for, orig_map
         db.get_model_mp_for_art = orig_gm
+        mech, red_rows = None, []
         apply_mut()
         try:
+            # 機制層:屬性真的換掉了
+            if getattr(db, attr) is ORIG[attr]:
+                raise RF.RedInvalid('db.%s 沒被換掉' % attr)
             got = assertions()
+            red_rows = rows_of(got)
+        except RF.RedInvalid as e:
+            mech = str(e)
+            got = {k: True for k in base}
         except Exception as e:
-            got = {k: False for k in base}
-            print('  （突變下取數拋例外：%s → 視為全紅）' % e)
+            # 紅向框架:中斷 = 無效(原本當「全紅」,改掉)
+            got = {k: True for k in base}
+            print('  （突變下取數拋例外：%s → 中斷,框架判無效）' % e)
         finally:
             db._model_mp_for, db._model_mp_map = orig_for, orig_map
         db.get_model_mp_for_art = orig_gm
         reds = [k for k, v in got.items() if not v]
+        v = RF.judge(title, tuple(should_red), base_obs, red_rows, mech)
+        VERDICTS.append(v)
+        print('  ' + v.line())
+        ck('  ↳ 紅向框架判有效', v.counted, v.why)
         for want in should_red:
             ck('  ↳ 「%s」在此突變下真的紅了' % want, want in reds,
                '本次實際變紅的：%s' % (reds or '（一條都沒紅 ← 斷言沒在守這件事）'))
@@ -169,6 +208,7 @@ def main():
     print('綠 %d／紅 %d' % (len(PASS), len(FAIL)))
     for f in FAIL:
         print('  紅 -', f)
+    print('紅向框架:' + RF.summary(VERDICTS))
     print('=' * 66)
     return 1 if FAIL else 0
 

@@ -31,6 +31,9 @@ import urllib.request
 from fractions import Fraction
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FB)
 SHOTS = os.path.join((os.environ.get('SMARTPN_TEST_OUT') or r'D:\smartpn-datacenter\DC\5_產出\測試產物'), 'screenshots', 'q2_five')
@@ -273,6 +276,11 @@ def main():
            abs(wrong - exp_act) > 1e-6,
            '先取整再加總 ＝ %.17g，正確 ＝ %.17g，差 %.2e'
            % (wrong, exp_act, abs(wrong - exp_act)))
+        # 紅向框架:R8-3 的「故意改壞」只在測試裡算 round 後加總、與 Fraction 側算比,zone_rollup 沒被破壞也沒重跑
+        #   → 恆等式,照實判無效(檔外突變 _qc12_redproof_q2.py 不在本檔)。
+        VERDICTS.append(RF.Verdict('R8-3 先取整再加總對照', 'R8-2', RF.INVALID,
+            '恆等式:只比測試自算的 %.17g 與 Fraction 側算 %.17g,被測 zone_rollup 沒被破壞、R8-2 沒有紅向那一輪' % (wrong, exp_act)))
+        print('  ' + VERDICTS[-1].line())
         st, sh = call(base, '/api/model/%d/ie?eolr=60&segment=stitching' % MID, ed)
         ck('R8-4 取數 API 不預先取整（回的是完整精度，取整留給顯示層）',
            isinstance(sh.get('divisor'), float), 'divisor 實得 %r' % sh.get('divisor'))
@@ -495,6 +503,7 @@ def main():
         if not o:
             print('   [紅] %s' % n)
     print('=' * 96)
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 0 if b == 0 else 1
 
 

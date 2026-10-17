@@ -23,12 +23,13 @@ import tempfile
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
-from test_fix0812_four import Server, Cli, APP, nl, rd, wr  # noqa: E402
+from test_fix0812_four import RF, tagless, rf_red, rf_dump, Server, Cli, APP, nl, rd, wr  # noqa: E402
 from test_fix0812_guards import seed, PW_  # noqa: E402
 
 CELL = os.path.join(ROOT, 'ie_cell_detail.html')
 DB = os.path.join(ROOT, 'flask_backend', 'database.py')
 R = []
+VERDICTS = []   # 紅向框架
 
 
 def ck(name, ok, detail=''):
@@ -147,15 +148,11 @@ MUT = {
 
 
 def mutate(key):
+    """紅向框架機制層:錨點恰好一處、換了要變,否則 RF.RedInvalid。"""
     p, new, old = MUT[key]
     orig = rd(p)
     new, old = nl(new, orig), nl(old, orig)
-    n = orig.count(new)
-    if n == 0:
-        raise RuntimeError('突變錨點不存在（%s）' % key)
-    if n != 1:
-        raise RuntimeError('突變錨點不唯一（%s）：命中 %d 次' % (key, n))
-    wr(p, orig.replace(new, old, 1))
+    wr(p, RF.replace_once(orig, new, old))
     return orig, p
 
 
@@ -177,6 +174,7 @@ def main():
         print('\n── 綠向 ──────────────────────────────────────────────────────')
         ck('P-1 前提：隔離 serve.py 起得來', srv.start(), srv.base)
         pre, out, d = probe_E(srv.base, hid, '綠')
+        BASE = [('E1_ro', out['E1_ro'] == 403, out['E1_ro']), ('E2_ro', out['E2_ro'] == 403, out['E2_ro'])]
         ck('E 前提：兩角色都登得進去', pre, d)
         ck('E1  read_only 打 /api/ie/export/<id> → 403', out['E1_ro'] == 403)
         ck('E1  對照組 manager → 不是 403', out['E1_mg'] != 403)
@@ -184,6 +182,8 @@ def main():
         ck('E2  對照組 manager → 不是 403', out['E2_mg'] != 403)
 
         pre, same, post_ok, no_res, d = probe_G('綠')
+        BASE += [('G1', same, tagless(d)), ('G2', post_ok, tagless(d)), ('G3', no_res, tagless(d))]
+        base_obs = RF.observations(BASE)   # 紅向框架:正向觀測值
         ck('G 前提：前後端兩份 CUTTING_ZONE_TYPE 都解析得到', pre, d)
         ck('G1  前後端 CUTTING_ZONE_TYPE **逐鍵相同**', same)
         ck('G2  EMMA post ＝ 5 組；對照 ATOM／Laser 仍 0 組', post_ok)
@@ -194,34 +194,25 @@ def main():
 
         print('\n── 紅向 ──────────────────────────────────────────────────────')
         for key, label, idx in (('E1', '/api/ie/export/<id>', 'E1'), ('E2', '/api/ds04/export', 'E2')):
-            orig, p = mutate(key)
-            try:
+            def run_e(key=key, idx=idx):
                 s2 = Server(dbp)
-                ck('R-%s 前提：server 起得來' % key, s2.start())
-                _pre, out2, d2 = probe_E(s2.base, hid, '紅' + key)
-                other = 'E2' if idx == 'E1' else 'E1'
-                ck('R-%s  抽掉 %s 的閘 → 「read_only 得 403」必須轉紅' % (key, label),
-                   out2[idx + '_ro'] != 403, d2)
-                ck('R-%s  對照：另一支仍 403（證是這一支，不是整台壞）' % key, out2[other + '_ro'] == 403)
-                s2.stop()
-            finally:
-                wr(p, orig)
+                try:
+                    ck('R-%s 前提：server 起得來' % key, s2.start())
+                    _pre, out2, d2 = probe_E(s2.base, hid, '紅' + key)
+                    print('        └─ %s' % d2)
+                    other = 'E2' if idx == 'E1' else 'E1'
+                    ck('R-%s  對照：另一支仍 403（證是這一支，不是整台壞）' % key, out2[other + '_ro'] == 403)
+                    return [(k + '_ro', out2[k + '_ro'] == 403, out2[k + '_ro']) for k in ('E1', 'E2')]
+                finally:
+                    s2.stop()
+            rf_red('R-%s 抽掉 %s 的閘' % (key, label), idx + '_ro', base_obs, lambda key=key: mutate(key), run_e, ck, VERDICTS)
 
-        orig, p = mutate('G_EMMA')
-        try:
-            _pre, same2, post2, _r, d2 = probe_G('紅EMMA')
-            ck('R-G_EMMA  EMMA 改回 C → 「逐鍵相同」必須轉紅', not same2, d2)
-            ck('R-G_EMMA  同時「EMMA post=5 組」也必須轉紅（回到 0 組＝那 20 列 post 資料看不見）', not post2)
-        finally:
-            wr(p, orig)
-
-        orig, p = mutate('G_TYPEG')
-        try:
-            _pre, same3, _p3, no_res3, d3 = probe_G('紅TYPEG')
-            ck('R-G_TYPEG  把 同材共裁:G 加回去 → 「逐鍵相同」必須轉紅', not same3, d3)
-            ck('R-G_TYPEG  「type G 殘留 0」也必須轉紅', not no_res3)
-        finally:
-            wr(p, orig)
+        def run_g():
+            _pre, same2, post2, nores2, d2 = probe_G('紅')
+            print('        └─ %s' % d2)
+            return [('G1', same2, tagless(d2)), ('G2', post2, tagless(d2)), ('G3', nores2, tagless(d2))]
+        rf_red('R-G_EMMA EMMA 改回 C', ['G1', 'G2'], base_obs, lambda: mutate('G_EMMA'), run_g, ck, VERDICTS)
+        rf_red('R-G_TYPEG 把 同材共裁:G 加回去', ['G1', 'G3'], base_obs, lambda: mutate('G_TYPEG'), run_g, ck, VERDICTS)
 
         print('\n── 還原後複驗 ────────────────────────────────────────────────')
         s3 = Server(dbp)
@@ -246,6 +237,8 @@ def report():
     g = sum(1 for _, ok in R if ok)
     r = len(R) - g
     print('\n' + '=' * 100)
+    if VERDICTS:
+        print('紅向框架:' + RF.summary(VERDICTS))
     print('%d 綠 / %d 紅   （共 %d 條）' % (g, r, len(R)))
     for n, ok in R:
         if not ok:
@@ -255,4 +248,6 @@ def report():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    _rc = main()
+    rf_dump(os.environ.get('RF_REPORT'), VERDICTS)
+    sys.exit(_rc)

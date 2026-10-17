@@ -22,6 +22,10 @@ def ck(n, ok, d=''):
     RES.append((n, bool(ok)))
     print(('✓ ' if ok else '✗ ') + n + ('' if ok else '   ← ' + str(d)[:300]))
     sys.stdout.flush()
+    if os.environ.get('RF_OBS'):   # 紅向框架:印出被測行為的觀測值(d;沒給 d 時記檢查結果本身)
+        import json as _j
+        print('RFOBS	' + _j.dumps([n, bool(ok), d if not (isinstance(d, str) and d == '') else bool(ok)], ensure_ascii=False, default=str))
+        sys.stdout.flush()
 
 
 P = os.path.join(tempfile.mkdtemp(prefix='admgate_'), 'x.db')

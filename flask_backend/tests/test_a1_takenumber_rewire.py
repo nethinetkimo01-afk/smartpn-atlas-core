@@ -10,8 +10,20 @@
 import os, sys, shutil, tempfile
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
 
 PASS, FAIL = [], []
+VERDICTS = []
+
+
+def red(nm, tgt, base_rows, red_rows):
+    """壞輸入式紅向:base_rows = 好輸入那一輪、red_rows = 壞輸入那一輪,皆 [(fid, ok, got)],got = 產品實際回傳。"""
+    v = RF.judge(nm, tgt, RF.observations(base_rows), red_rows)
+    VERDICTS.append(v)
+    print('  ' + v.line())
+    ck('%s → 框架判有效' % nm, v.counted, v.state)
+    return v
 
 
 def ck(name, cond, extra=''):
@@ -128,7 +140,7 @@ def main():
     ck('3b-2 同 Model 的 A2 一起變 99.5', row_of(A2)['cutting_ie_mp'] == 99.5)
     ck('3b-3 ★異 Model 的 A3 不受影響（仍 7.0）', row_of(A3)['cutting_ie_mp'] == 7.0,
        row_of(A3)['cutting_ie_mp'])
-    db.set_model_mp(m1_id, cutting_mp=11.5, user='test')
+    good_set = db.set_model_mp(m1_id, cutting_mp=11.5, user='test')   # 紅向 R2 的正向基準(合法值)
 
     # ── ④ 衍生欄：實際 MP ＝ Model MP − 已勾選移出 ──────────────────────────
     print('\n【4】衍生欄：實際 MP ＝ Model MP − 移出（源頭改→衍生跟著算）')
@@ -191,6 +203,9 @@ def main():
     ck('5-4 未填的段衍生欄也 None（不假裝算得出來）', r5['stitching_mp'] is None, r5['stitching_mp'])
     ck('5-5 ★同列 cutting 照給 11.5（一段缺不拖垮其他段）', r5['cutting_ie_mp'] == 11.5,
        r5['cutting_ie_mp'])
+    red('紅向 R1:Model 針車段未填', '1-2',
+        [('1-2', r1 and r1['stitching_ie_mp'] == 22.25, r1 and r1['stitching_ie_mp'])],
+        [('1-2', r5['stitching_ie_mp'] == 22.25, r5['stitching_ie_mp'])])
     db.set_model_mp(m1_id, stitching_mp=22.25, user='test')
 
     # ── ⑥ 紅向 R2：負數/非數 拒收（源頭欄守門） ──────────────────────────────
@@ -201,6 +216,9 @@ def main():
     ck('6-2 非數字被拒', not bad2.get('ok'), bad2.get('error'))
     ck('6-3 ★拒收後編製表值沒被污染（仍 11.5）', row_of(A1)['cutting_ie_mp'] == 11.5,
        row_of(A1)['cutting_ie_mp'])
+    _b = [('set_ok', bool(good_set.get('ok')), (good_set.get('ok'), good_set.get('error')))]
+    red('紅向 R2a:MP 負數', 'set_ok', _b, [('set_ok', bool(bad1.get('ok')), (bad1.get('ok'), bad1.get('error')))])
+    red('紅向 R2b:MP 非數字', 'set_ok', _b, [('set_ok', bool(bad2.get('ok')), (bad2.get('ok'), bad2.get('error')))])
 
     # ── ⑦ 只加不改：舊算法欄保留、且證明主欄真的換了來源 ─────────────────────
     print('\n【7】只加不改：舊算法值保留在 *_legacy_ie_mp，且主欄確實已非舊值')
@@ -243,6 +261,10 @@ def main():
     if orphan:
         ck('8b-2 get_ob_mp(未掛) is None', gb.get_ob_mp(orphan['art']) is None,
            gb.get_ob_mp(orphan['art']))
+        _o = gb.get_ob_mp(orphan['art'])
+        red('紅向 8b:未掛 Model 的 ART 匯出', '8-1',
+            [('8-1', ob is not None, list(ob) if ob is not None else None)],
+            [('8-1', _o is not None, list(_o) if _o is not None else None)])
 
     # ── ⑨ 紅向 R3：Model 被刪 → 取數立刻失去來源（無殘影） ───────────────────
     print('\n【9】紅向 R3：Model 刪掉後取數無殘影（不留最後一筆值）')
@@ -253,6 +275,9 @@ def main():
     ck('9-2 ★被抽走的 A3 MP 立刻回 None（不留 7.0 殘影）',
        r9['cutting_ie_mp'] is None and r9['mp_source'] == 'unmounted',
        (r9['cutting_ie_mp'], r9['mp_source']))
+    red('紅向 R3:Model 刪掉後取數', '2-2',
+        [('2-2', r3 and r3['cutting_ie_mp'] == 7.0, r3 and (r3['cutting_ie_mp'], r3['mp_source']))],
+        [('2-2', r9['cutting_ie_mp'] == 7.0, (r9['cutting_ie_mp'], r9['mp_source']))])
 
     # ── ⑩ 畫面主取數 get_bianzhi_detail（Jim 真正看到的那張表）─────────────────
     print('\n【10】畫面主取數 get_bianzhi_detail：C/S/A 也吃 Model MP（不是只有 API 改了）')
@@ -297,6 +322,13 @@ def main():
     ck('10b-4 指名缺 assembly_mp',
        bool(d2) and any('assembly_mp' in s for s in (d2.get('mp_missing') or [])),
        d2 and d2.get('mp_missing'))
+
+    def _tot(d):
+        return bool(d) and d['total_k'] is not None and d['total_k'] == round(
+            (d['cutting'] or 0) + (d['stitching'] or 0) + (d['assembly'] or 0) + (d['xieligei'] or 0), 1)
+    red('紅向 10b:成型段未填 → 合計', '10-3',
+        [('10-3', _tot(d1), d1 and (d1['assembly'], d1['total_k']))],
+        [('10-3', _tot(d2), d2 and (d2['assembly'], d2['total_k']))])
     db.set_model_mp(m1_id, assembly_mp=33.0, user='test')
     det3 = db.get_bianzhi_detail(MONTH)
     d3 = next((m for lg in det3['leans'] for m in lg['models']
@@ -312,6 +344,7 @@ def main():
         for f in FAIL:
             print('  -', f)
     print('=' * 66)
+    print('紅向框架:' + RF.summary(VERDICTS))
     return 1 if FAIL else 0
 
 

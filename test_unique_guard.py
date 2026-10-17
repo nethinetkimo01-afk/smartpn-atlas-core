@@ -26,6 +26,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 FB = os.path.join(ROOT, 'flask_backend')
 PW = 'uguard2026'
 RES = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
 
 
 def ck(n, ok, d=''):
@@ -235,6 +237,23 @@ def main():
             srv.kill()
 
     # ── 六 紅向:拿掉全部檢查 → 重複能被建出來 ──
+    # 紅向框架:正向基準 = 同一串動作在「檢查都在」的新庫跑一次(直接 SQL 那筆會被觸發器擋)
+    PB = fresh_db('redbase')
+    os.environ['ATLAS_DB'] = PB
+    db.DB_PATH = PB
+    migrate.DB = PB
+    db.init_db()
+    c = sqlite3.connect(PB); migrate.apply_all(c, verbose=False); c.commit(); c.close()
+    mb = db.create_model('RD-A', 'r', 'mgr')['model_id']
+    rb1 = db.add_art_to_model(mb, 'RD-1', 60, 'mgr')
+    c = sqlite3.connect(PB)
+    hb = c.execute("insert into ob_header(model_name,eolr,run,created_at,updated_at) values('x',60,1,'t','t')").lastrowid
+    try:
+        c.execute("insert into ob_articles(header_id,art,model_id) values(?,?,?)", (hb, 'RD-1', mb)); c.commit(); blk = None
+    except sqlite3.IntegrityError as ex:
+        blk = 'UNIQUE_DUP' in str(ex)
+    c.close()
+    base_obs = RF.observations([('六-1', dup_count(PB) == 0, (bool(rb1.get('ok')), blk, dup_count(PB)))])
     P2 = fresh_db('red')
     c = sqlite3.connect(P2); c.close()
     os.environ['ATLAS_DB'] = P2
@@ -247,12 +266,22 @@ def main():
     c.commit(); c.close()
     orig = db._unique_find
     db._unique_find = lambda *a, **k: None
+    mech = None if db._unique_find is not orig else '_unique_find 沒被換掉'
+    if sqlite3.connect(P2).execute("select count(*) from sqlite_master where type='trigger' and name like '%unique%'").fetchone()[0]:
+        mech = '唯一值觸發器沒拿掉'
     ma = db.create_model('RD-A', 'r', 'mgr')['model_id']
     r1 = db.add_art_to_model(ma, 'RD-1', 60, 'mgr')
     c = sqlite3.connect(P2)
     hh = c.execute("insert into ob_header(model_name,eolr,run,created_at,updated_at) values('x',60,1,'t','t')").lastrowid
-    c.execute("insert into ob_articles(header_id,art,model_id) values(?,?,?)", (hh, 'RD-1', ma)); c.commit(); c.close()
+    try:
+        c.execute("insert into ob_articles(header_id,art,model_id) values(?,?,?)", (hh, 'RD-1', ma)); c.commit(); rblk = None
+    except sqlite3.IntegrityError as ex:
+        rblk = 'UNIQUE_DUP' in str(ex)
+    c.close()
     db._unique_find = orig
+    v = RF.judge('六-1 拿掉觸發器與函式檢查', '六-1', base_obs, [('六-1', dup_count(P2) == 0, (bool(r1.get('ok')), rblk, dup_count(P2)))], mech)
+    print('  ' + v.line())
+    ck('紅向框架判有效:六-1 拿掉觸發器與函式檢查', v.counted, v.why)
     ck('六-1 紅向:拿掉觸發器與函式檢查 → 同 Model+ART+EOLR 真的能建出第二筆(證明上面的擋不是永遠綠)', r1.get('ok') and dup_count(P2) == 1, dup_count(P2))
     c = sqlite3.connect(P2); migrate.apply_all(c, verbose=False)
     c.executescript(''.join(s_ + ';' for m in migrate.MIGRATIONS if m['id'] == 'M059' for s_ in m['sql']))
@@ -266,6 +295,7 @@ def main():
 
     print('=' * 50)
     print('唯一值防呆:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+    print('紅向框架:' + RF.summary([v]))
     return 0 if all(RES) else 1
 
 

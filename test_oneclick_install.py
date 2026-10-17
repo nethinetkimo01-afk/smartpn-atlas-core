@@ -7,6 +7,8 @@
   T4 第 4 步(驗七項)故意失敗 → 必須自動還原到按下去之前(含第 3 步已換的程式碼)、印「停在第 4 步」
   T1 正常 → 全程無輸入、印「安裝成功」、七項指標逐項相同、服務 200
 紅向:RP1 雜湊檢查被拿掉的複本 → T2 的斷言必翻紅;RP2 第 4 步不還原的複本 → T4 的還原斷言必翻紅(跑完 RP2 才跑 T1)。
+紅向框架(工單 20261017 第十六項第 1 件):三個複本破壞(RP1/RP2/RP3)都走 RF.replace_once;
+RF.judge 比對被測斷言的實得值(第 1 步單元呼叫結果 / 畫面訊息 / 機器狀態)跟沒破壞的同一情境不同、且被測斷言翻紅。
 需 ATLAS_DRILL=1、ATLAS_DRILL_PACK_SRC=<安裝包>、ATLAS_DRILL_REF=<該包 commit>、ATLAS_FIXTURE_DB。
   python test_oneclick_install.py"""
 import hashlib
@@ -23,9 +25,31 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 import test_deploy_129_pack_drill as D   # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402
 
 RES = []
 OUT_TXT = {}
+VERDICTS = []
+
+
+def rf_rep(path, pairs):
+    """紅向框架機制層:對複本檔做 RF.replace_once(可多組);失敗回錯誤字串(該紅向無效)。"""
+    try:
+        t = open(path, encoding='utf-8').read()
+        for a, b in pairs:
+            t = RF.replace_once(t, a, b)
+        open(path, 'w', encoding='utf-8').write(t)
+        return None
+    except RF.RedInvalid as ex:
+        return str(ex)
+
+
+def rf_verdict(name, target, base_rows, red_rows, mech):
+    v = RF.judge(name, target, RF.observations(base_rows), red_rows, mech)
+    VERDICTS.append(v)
+    ck('%s:%s' % (name, v.line()), v.counted)
+    return v
 
 
 def ck(n, ok, d=''):
@@ -142,18 +166,20 @@ def main():
         ck('T2 沒有跑主鏈(輸出裡沒有第 2、3 步標題)', '[第 2/6 步]' not in out and '[第 3/6 步]' not in out, '')
 
         # ── RP1 紅向:把雜湊檢查拿掉 → T2 的斷言必翻紅 ──
+        env_unit = dict(os.environ, ATLAS_DRILL='1')
+
+        def unit_step1(folder_):
+            u = subprocess.run([sys.executable, '-c', 'import sys;sys.path.insert(0,%r);import oneclick_install as o;\ntry:\n    o.step1_hashes();print("NO_STOP")\nexcept o.Stop as s:\n    print("STOP",s.n)' % folder_],
+                               capture_output=True, encoding='utf-8', errors='replace', env=env_unit, timeout=120)
+            got = 'NO_STOP' if 'NO_STOP' in (u.stdout or '') else ('STOP 1' if 'STOP 1' in (u.stdout or '') else None)
+            return [('T2-stop', got == 'STOP 1', got)] if got else []
+        base_rp1 = unit_step1(f_main)   # 正向:沒破壞的同一包、同一份被弄壞的清單 → 第 1 步停
         rp1 = build_folder('129上線_複製這個_RP1')
         sp = os.path.join(rp1, 'oneclick_install.py')
-        t = open(sp, encoding='utf-8').read()
-        assert "    if bad:\n        raise Stop(1, '雜湊核對不過" in t
-        t = t.replace("    if bad:\n        raise Stop(1, '雜湊核對不過", "    if False:\n        raise Stop(1, '雜湊核對不過")
-        open(sp, 'w', encoding='utf-8').write(t)
+        mech = rf_rep(sp, [("    if bad:\n        raise Stop(1, '雜湊核對不過", "    if False:\n        raise Stop(1, '雜湊核對不過")])
         hl2 = os.path.join(rp1, '雜湊清單.txt')
         open(hl2, 'w', encoding='utf-8-sig', newline='').write(txt.replace(m.group(0), bad + m.group(2) + m.group(3)))
-        env_unit = dict(os.environ, ATLAS_DRILL='1')
-        u = subprocess.run([sys.executable, '-c', 'import sys;sys.path.insert(0,%r);import oneclick_install as o;\ntry:\n    o.step1_hashes();print("NO_STOP")\nexcept o.Stop as s:\n    print("STOP",s.n)' % rp1],
-                           capture_output=True, encoding='utf-8', errors='replace', env=env_unit, timeout=120)
-        ck('RP1 紅向:雜湊檢查被拿掉的複本,對同一份被弄壞的清單不再停(NO_STOP)→ T2 的斷言真的在測東西', 'NO_STOP' in (u.stdout or ''), u.stdout + u.stderr)
+        rf_verdict('RP1 紅向:雜湊檢查被拿掉的複本(同一份被弄壞的清單)', 'T2-stop', base_rp1, [] if mech else unit_step1(rp1), mech)
 
         # ── T3 第 3 步(主鏈)故意失敗 ──
         f3 = build_folder('129上線_複製這個_T3')
@@ -169,23 +195,32 @@ def main():
         ck('T3b 還原後 5000 有在聽(偽造 up)→ 照舊印「已還原到按下去之前」,不印服務沒回來', rc == 13 and '已還原到按下去之前' in out and '服務沒有自己回來' not in out, out[-500:])
         # T3c 紅向:偽造「還原後服務沒回來」→ 必須印第二種訊息
         rc, out, dt = click(build_folder('129上線_複製這個_T3c'), ONECLICK_SIM_FAIL='chain', ONECLICK_SIM_PORT='down')
+
+        def t3c_row(o):
+            got = ['已還原,但服務沒有自己回來。' in o, '請雙擊 啟動.bat,再把這兩個畫面拍給中樞。' in o, '已還原到按下去之前' in o]
+            return [('T3c', got[0] and got[1] and not got[2], got)]
+        base_t3c = t3c_row(out)
         ck('T3c 紅向:偽造還原後服務沒回來(down)→ 印第二種訊息「已還原,但服務沒有自己回來。請雙擊 啟動.bat,再把這兩個畫面拍給中樞。」且不印單純的「已還原到按下去之前」',
            '已還原,但服務沒有自己回來。' in out and '請雙擊 啟動.bat,再把這兩個畫面拍給中樞。' in out and '已還原到按下去之前' not in out, out[-600:])
         # RP3 紅向:把「還原後查 5000」拿掉的複本,同一個偽造 → 只印「已還原」(T3c 的斷言會翻紅)
         rp3 = build_folder('129上線_複製這個_RP3')
         sp3 = os.path.join(rp3, 'oneclick_install.py')
-        t3 = open(sp3, encoding='utf-8').read()
-        assert "            no_service = not lis\n" in t3
-        open(sp3, 'w', encoding='utf-8').write(t3.replace("            no_service = not lis\n", "            no_service = False\n"))
-        rc, out, dt = click(rp3, ONECLICK_SIM_FAIL='chain', ONECLICK_SIM_PORT='down')
-        ck('RP3 紅向:拿掉「還原後查 5000」的複本,偽造服務沒回來 → 只印「已還原到按下去之前」、沒有第二種訊息(= T3c 的斷言會翻紅,證明它真的在測)',
-           '已還原到按下去之前' in out and '服務沒有自己回來' not in out, out[-500:])
+        mech = rf_rep(sp3, [("            no_service = not lis\n", "            no_service = False\n")])
+        red_t3c = []
+        if not mech:
+            rc, out, dt = click(rp3, ONECLICK_SIM_FAIL='chain', ONECLICK_SIM_PORT='down')
+            red_t3c = t3c_row(out)
+        rf_verdict('RP3 紅向:拿掉「還原後查 5000」的複本,偽造服務沒回來', 'T3c', base_t3c, red_t3c, mech)
 
         # ── T4 第 4 步(驗七項)故意失敗:第 3 步已換碼,必須連碼一起還原 ──
         f4 = build_folder('129上線_複製這個_T4')
         rc, out, dt = click(f4, ONECLICK_SIM_FAIL='swap', ONECLICK_SIM_PORT='up')
         OUT_TXT['T4'] = out
         s4 = state()
+
+        def t4_row(o, st):
+            return [('T4-restore', ('已還原到按下去之前' in o) and same_state(s0, st), [D.dep.fp_str(st['db']), st['head'], st['alive'], '已還原到按下去之前' in o])]
+        base_t4 = t4_row(out, s4)
         ck('T4 第 4 步驗七項故意失敗 → exit 14、印「停在第 4 步」', rc == 14 and '停在第 4 步' in out, (rc, out[-700:]))
         ck('T4 第 3 步確實跑過(換過碼)才進到第 4 步', '[第 4/6 步]' in out and '[第 3/6 步]' in out, '')
         ck('T4 印「已還原到按下去之前」', '已還原到按下去之前' in out, out[-600:])
@@ -194,13 +229,14 @@ def main():
         # ── RP2 紅向:第 4 步失敗卻不還原的複本 → 同一組還原斷言必翻紅 ──
         rp2 = build_folder('129上線_複製這個_RP2')
         sp = os.path.join(rp2, 'oneclick_install.py')
-        t = open(sp, encoding='utf-8').read()
-        assert "restored = confirm_back(dep, pre, root, db, port)" in t and "                full_restore(dep, pack, pre, root, db, port)" in t
-        t = t.replace("restored = confirm_back(dep, pre, root, db, port)", "restored = True   # RP2:假裝已還原").replace("                full_restore(dep, pack, pre, root, db, port)", "                pass")
-        open(sp, 'w', encoding='utf-8').write(t)
-        rc, out, dt = click(rp2, ONECLICK_SIM_FAIL='swap', ONECLICK_SIM_PORT='up')
-        s5 = state()
-        ck('RP2 紅向:不還原卻印「已還原」的複本 → 實際狀態與進場前不同(T4 那組斷言會翻紅)', ('已還原到按下去之前' in out) and not same_state(s0, s5), (D.dep.fp_str(s5['db']), s5['head'][:8], s5['alive']))
+        mech = rf_rep(sp, [("restored = confirm_back(dep, pre, root, db, port)", "restored = True   # RP2:假裝已還原"),
+                           ("                full_restore(dep, pack, pre, root, db, port)", "                pass")])
+        red_t4 = []
+        if not mech:
+            rc, out, dt = click(rp2, ONECLICK_SIM_FAIL='swap', ONECLICK_SIM_PORT='up')
+            s5 = state()
+            red_t4 = t4_row(out, s5)
+        rf_verdict('RP2 紅向:不還原卻印「已還原」的複本', 'T4-restore', base_t4, red_t4, mech)
         # RP2 把機器留在換庫後的狀態;用 T3 同一招把它還原到進場前(失敗種子 chain 會用主鏈的 restore 回錨點),再驗回到進場前,才跑 T1
         D.dep.stop_service(D.SIM_PORT, timeout=30)
         D.kill_sim_pythons()
@@ -272,6 +308,7 @@ def main():
     post_jim = {t: D.task_state(t) for t in ('SMARTPN_QUEUE_RESUME', 'SMARTPN_AUTO_RUN')}
     ck('收尾:本尊 5000 仍沒人聽;Jim 既有排程前後相同;演練排程已清', n5000b == 0 and post_jim == pre_jim and D.task_state(D.DRILL_BACKUP_TASK) == 'ABSENT' and D.task_state(D.DRILL_NIGHTLY_TASK) == 'ABSENT', (n5000b, pre_jim, post_jim))
     bad = [n for n, ok in RES if not ok]
+    print('紅向框架:' + RF.summary(VERDICTS))
     print('\n共 %d 項,紅 %d' % (len(RES), len(bad)))
     return 1 if bad else 0
 

@@ -21,6 +21,9 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 FB = os.path.join(ROOT, 'flask_backend')
 PW = 'usb2026xyz'
 RES = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(第十六項第 1 件)
+BASE_ROWS, RED_ROWS = [], []   # 紅向框架:未指派者送審那兩通的產品回應(正向 = 一-1/一-2 新庫第一、二通;紅向 = 四-1/四-2 同樣兩通)
 
 
 def ck(n, ok, d=''):
@@ -108,8 +111,10 @@ def main():
         ed, ed2 = login(base, 'ed'), login(base, 'ed2')
         # 一 API
         st, j = call(base, ed2, 'POST', '/api/model/%d/review/submit' % M, {})
+        BASE_ROWS.append(('submit.model', st == 403, (st, j.get('ok'))))
         ck('一-1 未指派 editor 送審(model 路)→ 403,訊息指名「沒有分派給你…送審」', st == 403 and '沒有分派給你' in j.get('error', '') and '送審' in j.get('error', ''), (st, j))
         st, j = call(base, ed2, 'POST', '/api/ie/review/submit', {'header_id': h, 'stage_id': sid})
+        BASE_ROWS.append(('submit.header', st == 403, (st, j.get('ok'))))
         ck('一-2 未指派 editor 送審(header 路)→ 403', st == 403 and '沒有分派給你' in j.get('error', ''), (st, j))
         st, j = call(base, ed2, 'POST', '/api/model/%d/review/withdraw' % M, {})
         ck('一-3 未指派 editor 撤回送審 → 403', st == 403 and '撤回送審' in j.get('error', ''), (st, j))
@@ -158,13 +163,26 @@ def main():
     try:
         ed2 = login(base, 'ed2')
         st, j = call(base, ed2, 'POST', '/api/model/%d/review/submit' % M2, {})
+        RED_ROWS.append(('submit.model', st == 403, (st, j.get('ok'))))
         ck('四-1 紅向:拿掉已指派檢查 → 未指派 editor 直打又能送審(200)', st == 200 and j.get('ok') is not False, (st, j))
         st, j = call(base, ed2, 'POST', '/api/ie/review/submit', {'header_id': h2, 'stage_id': sid2})
+        RED_ROWS.append(('submit.header', st == 403, (st, j.get('ok'))))
         ck('四-2 紅向:header 路也又能送(不是 403)', st != 403, (st, j))
+    except Exception as ex:
+        ck('四 紅向服務那一輪跑完沒中斷', False, repr(ex)[:200])
     finally:
         stop(srv)
+    # 機制層在 _red_server.py:換不掉就 exit 97、服務起不來 → 該輪沒有觀測值 → 無效
+    VS = []
+    for nm, t in (('四-1 整台服務拿掉已指派檢查(nosubmitguard)→ model 路送審', 'submit.model'),
+                  ('四-2 整台服務拿掉已指派檢查(nosubmitguard)→ header 路送審', 'submit.header')):
+        v = RF.judge(nm, t, RF.observations(BASE_ROWS), RED_ROWS)
+        VS.append(v)
+        print('  ' + v.line())
+        ck('紅向框架判有效:' + nm, v.counted, v.why)
     print('=' * 50)
     print('未指派不得送審:共 %d 條,通過 %d,沒過 %d' % (len(RES), sum(RES), len(RES) - sum(RES)))
+    print('紅向框架:' + RF.summary(VS))
     return 0 if all(RES) else 1
 
 

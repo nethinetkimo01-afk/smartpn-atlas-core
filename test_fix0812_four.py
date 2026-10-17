@@ -48,6 +48,35 @@ SELFCHK = os.path.join(ROOT, 'selfcheck.html')
 DS03 = os.path.join(ROOT, 'ds03_ob_interface.html')
 PW_ = 'fix0812pass'
 R = []
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF  # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
+VERDICTS = []
+
+
+def tagless(d):
+    """觀測值 = 探測函式回的實測說明(HTTP 碼/回應/解析結果),去掉開頭的「[綠]/[紅…]」標籤。"""
+    return re.sub(r'^\[[^\]]*\]\s*', '', d or '')
+
+
+def rf_red(name, target, base_obs, mutate_fn, run_fn, ckf, verdicts):
+    """紅向框架共用:mutate_fn() → (原檔, 路徑) 或丟 RF.RedInvalid;run_fn() → [(fid, ok, got)];
+    跑完一定還原;用 RF.judge 判,ckf(判定行, 是否有效)。中斷 = 觀測值取不到 = 無效。"""
+    rows, mech, orig, path = [], None, None, None
+    try:
+        orig, path = mutate_fn()
+    except RF.RedInvalid as ex:
+        mech = str(ex)
+    if orig is not None:
+        try:
+            rows = run_fn()
+        except Exception as ex:   # noqa: BLE001
+            print('  (紅向中斷:%s: %s)' % (ex.__class__.__name__, str(ex)[:200]))
+        finally:
+            wr(path, orig)
+    v = RF.judge(name, target, base_obs, rows, mech)
+    verdicts.append(v)
+    ckf(v.line(), v.counted)
+    return v
 
 
 def ck(name, ok, detail=''):
@@ -425,34 +454,40 @@ def nl(s, ref):
 
 
 def mutate(key):
-    """套上突變，回傳 (原檔內容, 檔案路徑)。找不到錨點 → 擲例外。"""
+    """套上突變,回傳 (原檔內容, 檔案路徑)。錨點不唯一/找不到/換了沒變 → RF.RedInvalid(紅向框架機制層)。"""
+    def one(text, mark):
+        n = text.count(mark)
+        if n != 1:
+            raise RF.RedInvalid('破壞沒下成功:%s 定位錨點出現 %d 次(要恰好 1 次)「%s」' % (key, n, mark[:60]))
+        return text.index(mark)
     if key == 'F3':
         p = ADMINU
         orig = rd(p)
-        i = orig.index('// ★fail-closed（2026-08-12）')
-        j = orig.index('// 權限判定失敗 → 明講')
-        j = orig.index(nl('}\n', orig), orig.index('console.error', j)) + len(nl('}\n', orig))
-        wr(p, orig[:i] + nl(OLD_F3, orig) + orig[j:])
+        try:
+            i = one(orig, '// ★fail-closed（2026-08-12）')
+            j = one(orig, '// 權限判定失敗 → 明講')
+            j = orig.index(nl('}\n', orig), orig.index('console.error', j)) + len(nl('}\n', orig))
+        except ValueError as ex:
+            raise RF.RedInvalid('破壞沒下成功:%s 定位失敗 %s' % (key, ex))
+        out = orig[:i] + nl(OLD_F3, orig) + orig[j:]
+        if out == orig:
+            raise RF.RedInvalid('破壞沒下成功:%s 替換後文字沒變' % key)
+        wr(p, out)
         return orig, p
     if key == 'F4a':
         p = SELFCHK
         orig = rd(p)
-        i = orig.index('// ★死碼移除（2026-08-12）')
-        j = orig.index('async function load(){')
-        wr(p, orig[:i] + nl(OLD_F4A, orig) + orig[j + len('async function load(){'):])
+        i = one(orig, '// ★死碼移除（2026-08-12）')
+        j = one(orig, 'async function load(){')
+        out = orig[:i] + nl(OLD_F4A, orig) + orig[j + len('async function load(){'):]
+        if out == orig:
+            raise RF.RedInvalid('破壞沒下成功:%s 替換後文字沒變' % key)
+        wr(p, out)
         return orig, p
     p, new, old = MUT[key]
     orig = rd(p)
     new, old = nl(new, orig), nl(old, orig)
-    n = orig.count(new)
-    if n == 0:
-        raise RuntimeError('突變錨點不存在（%s）：修正可能沒套上，或錨點與檔案換行/內容不符' % key)
-    if n != 1:
-        # ★唯一性斷言：錨點命中 2 次以上時，`replace(...,1)` 是在**替我猜要換哪一個**，
-        #   而猜錯是安靜的 —— 它會把突變套到別的端點上，然後報一條「紅得莫名其妙」的紅。
-        raise RuntimeError('突變錨點不唯一（%s）：命中 %d 次。錨點必須唯一，不得靠 replace 的第 1 次命中。'
-                           % (key, n))
-    wr(p, orig.replace(new, old, 1))
+    wr(p, RF.replace_once(orig, new, old))
     return orig, p
 
 
@@ -475,22 +510,28 @@ def main():
         print('\n── 綠向（修正已套上） ──────────────────────────────────────────')
         ck('P-1 前提：隔離 serve.py 起得來', srv.start(), srv.base)
 
+        BASE = []   # 紅向框架:正向觀測值 (fid, ok, got)
         pre, a, b, d = assert_F1(srv.base, '綠')
+        BASE += [('F1-a', a, tagless(d)), ('F1-b', b, tagless(d))]
         ck('F1 前提：兩個角色都登得進去（否則 403 可能只是沒登入）', pre, d)
         ck('F1-a  read_only 打 /api/bianche/import_manual → 403', a)
         ck('F1-b  對照組：manager 打同一支 → 不是 403（證閘不是「擋所有人」）', b)
 
         pre, a, b, d = assert_F2(rd(DS04), '綠')
+        BASE += [('F2-a', a, tagless(d)), ('F2-b', b, tagless(d))]
         ck('F2 前提：ds04.html 解析得到 10 欄表頭 + 10 格 tbody 樣板', pre, d)
         ck('F2-a  群組表頭 colspan 總和 == 欄數（覆蓋完整、無漏欄）', a)
         ck('F2-b  逐欄語意：cell-src 落在 grp-src、cell-drv 落在 grp-drv', b)
 
         pre, a, b, d = assert_F3(srv.base, '綠')
+        BASE += [('F3-a', a, tagless(d)), ('F3-b', b, tagless(d))]
         ck('F3 前提：#f-role 選單抓得到（否則「0 個 admin 選項」沒有意義）', pre, d)
         ck('F3-a  /api/me 掛掉 → 無 admin 選項 且 #msg 明講失敗（fail-closed 且不靜默）', a)
         ck('F3-b  admin 正常登入 → admin 選項在，且仍在第一位（沒被 append 到最後）', b)
 
         pre, a, b, d = assert_F4(rd(SELFCHK), rd(DS03), '綠')
+        BASE += [('F4-a', a, tagless(d)), ('F4-b', b, tagless(d))]
+        base_obs = RF.observations(BASE)
         ck('F4 前提：兩支的活函式都還在（不是整支被刪光才「沒有死碼」）', pre, d)
         ck('F4-a  selfcheck.html 死碼子樹已清空（含 #updStatus/#updHint）', a)
         ck('F4-b  ds03_ob_interface.html 重複 return 只剩 1 次', b)
@@ -503,51 +544,40 @@ def main():
         print('\n── 紅向：逐項抽掉修正，該條必須轉紅 ────────────────────────────')
 
         # F1（要重啟 server）
-        orig, p = mutate('F1')
-        try:
+        def run_f1():
             srv2 = Server(dbp)
-            ck('R-F1 前提：抽掉閘之後 server 仍起得來', srv2.start(), srv2.base)
-            _pre, a2, b2, d2 = assert_F1(srv2.base, '紅')
-            ck('R-F1  抽掉 _require_manager → 「read_only 得 403」必須轉紅', not a2, d2)
-            ck('R-F1 對照 manager 仍不是 403（證這條紅是因為閘沒了，不是 server 壞了）', b2)
-            srv2.stop()
-        finally:
-            wr(p, orig)
+            try:
+                ck('R-F1 前提：抽掉閘之後 server 仍起得來', srv2.start(), srv2.base)
+                _pre, a2, b2, d2 = assert_F1(srv2.base, '紅')
+                ck('R-F1 對照 manager 仍不是 403（證這條紅是因為閘沒了，不是 server 壞了）', b2)
+                return [('F1-a', a2, tagless(d2)), ('F1-b', b2, tagless(d2))]
+            finally:
+                srv2.stop()
+        rf_red('R-F1 抽掉 _require_manager', 'F1-a', base_obs, lambda: mutate('F1'), run_f1, ck, VERDICTS)
 
         # F2
-        orig, p = mutate('F2')
-        try:
+        def run_f2():
             _pre, a2, b2, d2 = assert_F2(rd(DS04), '紅')
-            ck('R-F2  colspan 改回 3 → 「覆蓋完整」必須轉紅', not a2, d2)
-            ck('R-F2  colspan 改回 3 → 「逐欄語意」必須轉紅（小時排量被標成衍生欄）', not b2)
-        finally:
-            wr(p, orig)
+            return [('F2-a', a2, tagless(d2)), ('F2-b', b2, tagless(d2))]
+        rf_red('R-F2 colspan 改回 3', ['F2-a', 'F2-b'], base_obs, lambda: mutate('F2'), run_f2, ck, VERDICTS)
 
         # F3（不用重啟：HTML 是靜態直送）
-        orig, p = mutate('F3')
-        try:
+        def run_f3():
             srv3 = Server(dbp)
-            ck('R-F3 前提：server 起得來', srv3.start())
-            _pre, a2, b2, d2 = assert_F3(srv3.base, '紅')
-            ck('R-F3  改回 fail-open（預設 admin + catch{}）→ 「/api/me 掛掉無 admin 選項」必須轉紅', not a2, d2)
-            srv3.stop()
-        finally:
-            wr(p, orig)
+            try:
+                ck('R-F3 前提：server 起得來', srv3.start())
+                _pre, a2, b2, d2 = assert_F3(srv3.base, '紅')
+                return [('F3-a', a2, tagless(d2)), ('F3-b', b2, tagless(d2))]
+            finally:
+                srv3.stop()
+        rf_red('R-F3 改回 fail-open（預設 admin + catch{}）', 'F3-a', base_obs, lambda: mutate('F3'), run_f3, ck, VERDICTS)
 
         # F4a / F4b
-        orig, p = mutate('F4a')
-        try:
+        def run_f4():
             _pre, a2, b2, d2 = assert_F4(rd(SELFCHK), rd(DS03), '紅')
-            ck('R-F4a  把 doUpdate 貼回去 → 「死碼已清空」必須轉紅', not a2, d2)
-        finally:
-            wr(p, orig)
-
-        orig, p = mutate('F4b')
-        try:
-            _pre, a2, b2, d2 = assert_F4(rd(SELFCHK), rd(DS03), '紅')
-            ck('R-F4b  把重複 return 貼回去 → 「只剩 1 次」必須轉紅', not b2, d2)
-        finally:
-            wr(p, orig)
+            return [('F4-a', a2, tagless(d2)), ('F4-b', b2, tagless(d2))]
+        rf_red('R-F4a 把 doUpdate 貼回去', 'F4-a', base_obs, lambda: mutate('F4a'), run_f4, ck, VERDICTS)
+        rf_red('R-F4b 把重複 return 貼回去', 'F4-b', base_obs, lambda: mutate('F4b'), run_f4, ck, VERDICTS)
 
         # 還原後必須全綠（證明紅向沒有把檔案改壞）
         print('\n── 還原後複驗 ──────────────────────────────────────────────────')
@@ -572,10 +602,19 @@ def main():
     return report()
 
 
+def rf_dump(path, verdicts):
+    import json as _j
+    if path:
+        _j.dump({'reds': [{'name': v.name, 'target': v.target, 'state': v.state, 'why': v.why} for v in verdicts]},
+                open(path, 'w', encoding='utf-8'), ensure_ascii=False)
+
+
 def report():
     g = sum(1 for _, ok in R if ok)
     r = len(R) - g
     print('\n' + '=' * 100)
+    if VERDICTS:
+        print('紅向框架:' + RF.summary(VERDICTS))
     print('%d 綠 / %d 紅   （共 %d 條）' % (g, r, len(R)))
     for n, ok in R:
         if not ok:
@@ -585,4 +624,6 @@ def report():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    _rc = main()
+    rf_dump(os.environ.get('RF_REPORT'), VERDICTS)
+    sys.exit(_rc)

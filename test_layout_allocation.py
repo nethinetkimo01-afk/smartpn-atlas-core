@@ -29,6 +29,9 @@ from playwright.sync_api import sync_playwright
 BASE = os.environ.get('LAYOUT_BASE', 'http://127.0.0.1:5401')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 HTML = os.path.join(ROOT, 'allocation.html')
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
+VERDICTS = []
 R = []
 def rec(n, ok, d=''):
     R.append((n, bool(ok)))
@@ -104,6 +107,8 @@ def main():
         sp = spread(m['widths']); uniq = sorted(set(m['widths']))
         rec("① 全頁 .col-num 寬度 ±0 全等（跨多表同欄）", sp is not None and sp < 0.5,
             f"最大-最小={sp}px　寬度集合={uniq[:6]}")
+        OBS0 = [('①', sp is not None and sp < 0.5, sp),     # 紅向框架:被測觀測值 = 頁面實量的寬度差 / 溢出量
+                ('②', m['tableOverflowCount'] == 0 and m['bodyOverflow'] <= 1, (m['tableOverflowCount'], m['bodyOverflow']))]
         rec("① 全等於設計值 64px（LAYOUT_RULES §二 窄數值）",
             bool(m['widths']) and abs(m['widths'][0] - 64) < 0.5, f"實得={m['widths'][0] if m['widths'] else None}px")
 
@@ -119,6 +124,8 @@ def main():
             mz = pg.evaluate(MEASURE_JS); spz = spread(mz['widths'])
             zoom_ok = zoom_ok and (spz is not None and spz < 0.6)
             zd.append(f"{int(z*100)}%→{mz['widths'][0] if mz['widths'] else None}px(spread {spz})")
+            if z == 1.5:
+                OBS0.append(('③@150%', spz is not None and spz < 0.6, spz))
         pg.evaluate("document.body.style.zoom = '1'")
         rec("③ 80/100/150% 縮放下同類欄仍全等（等比、同級 ±0）", zoom_ok, "　".join(zd))
 
@@ -127,13 +134,18 @@ def main():
             s.textContent='.col-num{width:auto !important;min-width:0 !important;max-width:none !important}';
             document.head.appendChild(s); return true; }""")
         pg.wait_for_timeout(300)
+        mech1 = None if pg.evaluate("() => !!document.getElementById('rp1')") else '破壞沒下成功:#rp1 樣式沒掛上'
         spr1 = spread(pg.evaluate(MEASURE_JS)['widths'])
+        v = RF.judge('紅向① 移除 .col-num 定寬', '①', RF.observations(OBS0), [('①', spr1 is not None and spr1 < 0.5, spr1)], mech1)
+        VERDICTS.append(v); print('  ' + v.line())
         rec("★紅向①：移除 .col-num 定寬 → 不再全等（證①非恆綠）",
             spr1 is not None and spr1 >= 0.5, f"移除定寬後 spread={spr1}px（>0 即不等寬）")
 
         # ── ★紅向③：150% 縮放下移除定寬 → 同級也不等寬（證③非恆綠）──
         pg.evaluate("document.body.style.zoom = '1.5'"); pg.wait_for_timeout(300)
         spr3 = spread(pg.evaluate(MEASURE_JS)['widths'])
+        v = RF.judge('紅向③ 150% 縮放＋移除定寬', '③@150%', RF.observations(OBS0), [('③@150%', spr3 is not None and spr3 < 0.6, spr3)], mech1)
+        VERDICTS.append(v); print('  ' + v.line())
         rec("★紅向③：150% 縮放＋移除定寬 → 同級不再全等（證③非恆綠）",
             spr3 is not None and spr3 >= 0.5, f"150%下移除定寬 spread={spr3}px")
         pg.evaluate("document.body.style.zoom = '1'")
@@ -149,7 +161,11 @@ def main():
                         + '.col-num{width:800px !important;min-width:800px !important;max-width:800px !important}';
             document.head.appendChild(s); }""")
         pg.wait_for_timeout(300)
+        mech2 = None if pg.evaluate("() => !!document.getElementById('rp2')") else '破壞沒下成功:#rp2 樣式沒掛上'
         mo = pg.evaluate(MEASURE_JS)
+        v = RF.judge('紅向② 解裁切＋col-num 撐 800px', '②', RF.observations(OBS0),
+                     [('②', mo['tableOverflowCount'] == 0 and mo['bodyOverflow'] <= 1, (mo['tableOverflowCount'], mo['bodyOverflow']))], mech2)
+        VERDICTS.append(v); print('  ' + v.line())
         rec("★紅向②：解裁切＋col-num 撐 800px → body 真的橫向溢出（證免橫捲偵測器抓得到真溢出）",
             mo['tableOverflowCount'] > 0 or mo['bodyOverflow'] > 1,
             f"撐寬後 表溢出數={mo['tableOverflowCount']} body溢出={mo['bodyOverflow']}px")
@@ -196,8 +212,9 @@ def main():
     for n in reds:
         print("  [RED] " + n)
     print(f"{len(R) - len(reds)} 綠 / {len(reds)} 紅")
+    print('紅向框架:' + RF.summary(VERDICTS))
     print("=" * 74)
-    return 0 if not reds else 1
+    return 0 if (not reds and all(v.counted for v in VERDICTS)) else 1
 
 
 if __name__ == '__main__':
