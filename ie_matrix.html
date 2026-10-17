@@ -199,8 +199,8 @@ function renderTable(d) {
   d.rows.forEach((row, ri) => {
     const tr = tbody.insertRow();
     tr.dataset.ri = ri;
-    tr.dataset.art = row.art.toLowerCase();
-    tr.dataset.model = (row.model || '').toLowerCase();
+    tr.dataset.art = atlasNorm(row.art);
+    tr.dataset.model = atlasNorm(row.model);
 
     const td1 = tr.insertCell(); td1.textContent = row.art;
     const td2 = tr.insertCell(); td2.textContent = row.eolr;
@@ -240,9 +240,10 @@ function addTh(row, text) {
   row.appendChild(th);
 }
 
+function atlasNorm(s){ return String(s==null?'':s).normalize('NFKC').toLowerCase(); }   // 全系統搜尋統一比對(工單 20261017 第十六項第 4 件):NFKC + 小寫,兩邊都過
 function applyFilter() {
   if (!matrixData) return;
-  const q = document.getElementById('filter-art').value.toLowerCase();
+  const q = atlasNorm(document.getElementById('filter-art').value);
   const missOnly = document.getElementById('show-missing-only').checked;
   const table = document.getElementById('matrix-table');
   if (!table) return;

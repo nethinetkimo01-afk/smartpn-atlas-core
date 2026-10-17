@@ -458,12 +458,18 @@ const DEFAULT_LOOKUP = {
 // ════════════════════════════════════════════════════════
 // LOOKUP
 // ════════════════════════════════════════════════════════
+function atlasNorm(s){ return String(s==null?'':s).normalize('NFKC').toLowerCase(); }   // 全系統搜尋統一比對(工單 20261017 第十六項第 4 件):NFKC + 小寫,兩邊都過
 function lookupZh(viet) {
   if (!viet) return '';
-  const v = viet.toLowerCase().trim();
+  const v = atlasNorm(viet).trim();
   if (lookup[v]) return lookup[v];
   for (const [k, zh] of Object.entries(lookup)) {
-    if (v.includes(k) || k.includes(v)) return zh;
+    const kn = atlasNorm(k);
+    if (kn === v) return zh;
+  }
+  for (const [k, zh] of Object.entries(lookup)) {
+    const kn = atlasNorm(k);
+    if (v.includes(kn) || kn.includes(v)) return zh;
   }
   return '';
 }
@@ -1055,11 +1061,11 @@ function closeRecordBrowser() {
 }
 
 function filterRecords() {
-  const q = document.getElementById('rec-search').value.toLowerCase();
+  const q = atlasNorm(document.getElementById('rec-search').value);
   renderRecordList(q
     ? allRecords.filter(r =>
-        (r.art   || '').toLowerCase().includes(q) ||
-        (r.model || '').toLowerCase().includes(q))
+        atlasNorm(r.art).includes(q) ||
+        atlasNorm(r.model).includes(q))
     : allRecords);
 }
 

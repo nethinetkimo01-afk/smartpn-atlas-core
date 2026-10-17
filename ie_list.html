@@ -345,7 +345,8 @@ function groupCells(fn){
   return h;
 }
 // B 線工單 v2 第五項(Jim 2026-10-15「大小寫都要符合才能找到,這不合理」):比對前兩邊都正規化 —— 大小寫不分、全半形不分(NFKC)
-function norm(s){ return String(s==null?'':s).normalize('NFKC').toLowerCase(); }
+function norm(s){ return atlasNorm(s); }
+function atlasNorm(s){ return String(s==null?'':s).normalize('NFKC').toLowerCase(); }   // 全系統搜尋統一比對(工單 20261017 第十六項第 4 件):NFKC + 小寫,兩邊都過
 function render(){
   const q=norm(($('q').value||'').trim());
   const T=(k,v)=>esc(AtlasI18n.t(k,v));

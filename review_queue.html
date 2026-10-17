@@ -99,6 +99,7 @@ let ME = null;
 //   ★★清空要【全部回來】（驗收 ⑤），★留著母體就不必再打一次 API，
 //   ★★也就不會出現【清空之後列數與查之前不同】那種安靜的不一致。
 let ROWS_Q = [], ROWS_H = [];
+function atlasNorm(s){ return String(s==null?'':s).normalize('NFKC').toLowerCase(); }   // 全系統搜尋統一比對(工單 20261017 第十六項第 4 件):NFKC + 小寫,兩邊都過
 function qWord(id){ const e = document.getElementById(id); return e ? String(e.value||'').trim() : ''; }
 function qFilter(rows, id){
   // ★三種找法吃**同一個**輸入框（與分區匯入 `ie_import_sources` 同一個口徑：
@@ -107,10 +108,10 @@ function qFilter(rows, id){
   //   ★`model_name` ＝ 鞋名（現撈 ob_header.model_name ＝ model.display_name）
   //   ★`model_key`  ＝ Model（C-1233 同一刀在 get_reviews() 多回的那一欄）
   //   ★`art`        ＝ ART
-  const q = qWord(id).toLowerCase();
+  const q = atlasNorm(qWord(id));
   if(!q) return rows;
   return rows.filter(r => [r.model_name, r.model_key, r.art]
-    .some(v => String(v==null?'':v).toLowerCase().includes(q)));
+    .some(v => atlasNorm(v).includes(q)));
 }
 function bindFind(){
   // ★即時過濾（打一個字就少一批）——★呈現決定，★不問 Jim（第 0 層逐字）。

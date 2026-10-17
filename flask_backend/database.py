@@ -970,10 +970,10 @@ def account_log_list(actor_role, limit=300):
 #   · 呈現只有「文字」一種樣式(規格 條 10)
 # ═══════════════════════════════════════════════════════════════════════════
 def agent_answer(question):
-    q = (question or '').strip().lower()
+    q = _search_norm((question or '').strip())   # 第十六項第 4 件:全系統搜尋統一 NFKC + 小寫(兩邊都過)
     L = list_ie_models()['models']
-    hit = [b for b in L if q and (b['model_key'].lower() in q or (b['shoe'] or '').lower() in q
-                                  or any(a.lower() in q for a in (b['arts'] or [])))]
+    hit = [b for b in L if q and (_search_norm(b['model_key']) in q or _search_norm(b['shoe'] or '') in q
+                                  or any(_search_norm(a) in q for a in (b['arts'] or [])))]
     def fmt(v):
         return '—' if v is None else ('%.2f' % v)
     if hit:

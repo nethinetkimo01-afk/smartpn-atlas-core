@@ -160,8 +160,9 @@ function setFilter(f, btn){
   applyFilters();
 }
 
+function atlasNorm(s){ return String(s==null?'':s).normalize('NFKC').toLowerCase(); }   // 全系統搜尋統一比對(工單 20261017 第十六項第 4 件):NFKC + 小寫,兩邊都過
 function applyFilters(){
-  const q    = document.getElementById('search').value.toLowerCase().trim();
+  const q    = atlasNorm(document.getElementById('search').value).trim();
   const art  = document.getElementById('art-sel').value;
   let rows = allRecords;
 
@@ -170,9 +171,9 @@ function applyFilters(){
   if(activeFilter==='formula') rows = rows.filter(r=>r.value_type==='formula');
   if(activeFilter==='manual')  rows = rows.filter(r=>r.value_type==='manual');
   if(q) rows = rows.filter(r=>
-    (r.process_name||'').toLowerCase().includes(q)||
-    (r.art||'').toLowerCase().includes(q)||
-    (r.part_name||'').toLowerCase().includes(q)
+    atlasNorm(r.process_name).includes(q)||
+    atlasNorm(r.art).includes(q)||
+    atlasNorm(r.part_name).includes(q)
   );
 
   renderTable(rows);

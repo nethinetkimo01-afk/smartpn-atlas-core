@@ -450,12 +450,13 @@ function openQuickAssign(uid, uname) {
 }
 function closeQa() { document.getElementById('qa-modal').classList.remove('open'); }
 
+function atlasNorm(s){ return String(s==null?'':s).normalize('NFKC').toLowerCase(); }   // 全系統搜尋統一比對(工單 20261017 第十六項第 4 件):NFKC + 小寫,兩邊都過
 async function loadQaModels(q) {
   const r = await fetch('/api/ie/list_all');
   const d = await r.json();
   const models = (d.records||[]).filter(m=>{
-    const txt = (m.model_name||m.art||'').toLowerCase();
-    return !q || txt.includes(q.toLowerCase());
+    const txt = atlasNorm(m.model_name||m.art||'');
+    return !q || txt.includes(atlasNorm(q));
   });
   // Load current assignments for this user
   const ar = await fetch(`/api/ie/assignments_by_user?user_id=${_qaUserId}`).then(r=>r.json());

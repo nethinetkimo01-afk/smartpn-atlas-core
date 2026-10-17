@@ -659,12 +659,13 @@ function renderGroupedTable(groups){
   tbody.innerHTML = visible.map(renderGroup).join('');
 }
 
+function atlasNorm(s){ return String(s==null?'':s).normalize('NFKC').toLowerCase(); }   // 全系統搜尋統一比對(工單 20261017 第十六項第 4 件):NFKC + 小寫,兩邊都過
 function filterTable(){
-  const q = document.getElementById('search').value.toLowerCase();
+  const q = atlasNorm(document.getElementById('search').value);
   if(!q){ renderGroupedTable(allGroups); return; }
   const filtered = allRecords.filter(r=>
-    (r.model_name||'').toLowerCase().includes(q)||
-    (r.arts||[]).some(a=>a.toLowerCase().includes(q))
+    atlasNorm(r.model_name).includes(q)||
+    (r.arts||[]).some(a=>atlasNorm(a).includes(q))
   );
   renderGroupedTable(groupByModel(filtered));
 }
@@ -1048,9 +1049,9 @@ async function openModelManage(){
 }
 function closeModelManage(){ document.getElementById('modal-model-manage').style.display='none'; }
 function renderModelManage(){
-  const q = (document.getElementById('mm-search').value||'').trim().toLowerCase();
+  const q = atlasNorm(document.getElementById('mm-search').value).trim();
   let ms = [...MODELS_CACHE];
-  if(q) ms = ms.filter(m=>(m.model_key||'').toLowerCase().includes(q)||(m.display_name||'').toLowerCase().includes(q));
+  if(q) ms = ms.filter(m=>atlasNorm(m.model_key).includes(q)||atlasNorm(m.display_name).includes(q));
   ms.sort((a,b)=>(a.display_name||'').localeCompare(b.display_name||'')||(a.model_key||'').localeCompare(b.model_key||''));
   document.getElementById('mm-count').textContent = `共 ${MODELS_CACHE.length} 個 Model（顯示 ${ms.length}）`;
   document.getElementById('mm-list').innerHTML = ms.map(m=>{
