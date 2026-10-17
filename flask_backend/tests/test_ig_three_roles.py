@@ -56,6 +56,8 @@ def ck(n, ok, d=''):
 
 
 def freeport():
+    if os.environ.get('RF_TEST_PORT'):   # 紅向修理隊:指定埠(隊別埠段),未設照舊隨機
+        return int(os.environ['RF_TEST_PORT'])
     s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
 
 
@@ -294,23 +296,20 @@ def main():
             #   第一版直接送審拿到 HTTP 400 `err.incomplete`
             #   「針車段／主流／第 1 道 的『正常時間』」，那是**系統行為正確**（PR-123 必填），
             #   是我的劇本順序寫錯。★順手當成 7-2「必填未填要指名到格」的實證：
+            # ★★紅向修理隊 E1(2026-10-17):合約已改 —— 送審【完全不擋】、只提示不阻止
+            #   (DC `1_規格/02_確認結果.md:10189` BT-28;產品碼 database.py C-450)。
+            #   ∴ M-7-0 改驗「HTTP 200 送得出去,且提示【指名到格】」;M-7a 驗這一次真的送進待審。
+            #   補填必填改到駁回之後、重送(M-8a)之前 —— 待審版本來就凍結。
             st_inc, w_inc = call(base, '/api/model/%d/review/submit' % MID[0], ed_ck, 'POST', {})
-            ck('M-7-0 ★★必填沒填就送審 → HTTP 400 且**指名到格**（不是只說「有欄位未填」）',
-               st_inc == 400 and w_inc.get('incomplete')
+            ck('M-7-0 ★★必填沒填就送審 → 照送(HTTP 200)但提示**指名到格**（不是只說「有欄位未填」）',
+               st_inc == 200 and w_inc.get('incomplete')
                and len(w_inc.get('missing') or []) > 0
-               and '第 1 道' in (w_inc.get('error') or ''),
-               '實得 %r' % (w_inc.get('error') or '')[:70])
-            for r in (call(base, '/api/model/%d/ie?eolr=%d&segment=stitching'
-                           % (MID[0], EOLR), ed_ck)[1].get('zones') or []):
-                for row in (r.get('rows') or []):
-                    call(base, '/api/model/%d/ie_row' % MID[0], ed_ck, 'PUT',
-                         {'eolr': EOLR, 'segment': 'stitching', 'zone': r['zone'],
-                          'seq': row['seq'], 'normal_time': 10.0, 'allowance_pct': 10,
-                          'actual_operators': 1})
-            st, sub = call(base, '/api/model/%d/review/submit' % MID[0], ed_ck, 'POST', {})
-            ck('M-7a 前提自證：必填補完後 editor 送審成功（manager 才有東西可審）',
-               st == 200 and sub.get('ok') is not False,
-               'HTTP %d／%r' % (st, (sub or {}).get('error', '')[:60]))
+               and '第 1 道' in (w_inc.get('notice') or ''),
+               '實得 HTTP %d／%r' % (st_inc, (w_inc.get('notice') or w_inc.get('error') or '')[:70]))
+            st, sub = st_inc, w_inc
+            ck('M-7a 前提自證：editor 送審成功（manager 才有東西可審）',
+               st == 200 and sub.get('ok') is not False and sub.get('count', 0) > 0,
+               'HTTP %d／count=%r／%r' % (st, (sub or {}).get('count'), (sub or {}).get('error', '')[:60]))
             mpg.goto(base + '/ie/reviews', wait_until='networkidle'); mpg.wait_for_timeout(1100)
             has_rej = mpg.locator('button[onclick^="reject("]').count()
             ck('M-7b ★manager 的待審佇列**看得到這一筆**（有駁回鈕 %d 顆）' % has_rej,
@@ -342,6 +341,13 @@ def main():
                bool(rej) and bool(rej.get('reject_reason')),
                'header_ids=%s／實得原因 %r' % (hids, (rej or {}).get('reject_reason')))
 
+            for r in (call(base, '/api/model/%d/ie?eolr=%d&segment=stitching'
+                           % (MID[0], EOLR), ed_ck)[1].get('zones') or []):
+                for row in (r.get('rows') or []):
+                    call(base, '/api/model/%d/ie_row' % MID[0], ed_ck, 'PUT',
+                         {'eolr': EOLR, 'segment': 'stitching', 'zone': r['zone'],
+                          'seq': row['seq'], 'normal_time': 10.0, 'allowance_pct': 10,
+                          'actual_operators': 1})
             st, sub2 = call(base, '/api/model/%d/review/submit' % MID[0], ed_ck, 'POST', {})
             mpg.reload(wait_until='networkidle'); mpg.wait_for_timeout(1100)
             n_app = mpg.locator('button[onclick^="approve("]').count()
@@ -357,13 +363,16 @@ def main():
 
             mpg.goto(base + '/ie-list', wait_until='networkidle'); mpg.wait_for_timeout(900)
             ctx_open(mpg, 'tr.mrow[data-model="%d"]' % MID[0])
-            ck('M-8b ★右鍵有「鎖定」項（manager 才有）',
-               mpg.locator('#ctx-lock').count() > 0, '#ctx-lock 存在')
-            mpg.click('#ctx-lock')
-            dlg_confirm(mpg)
-            mpg.wait_for_timeout(1000)
+            # ★★紅向修理隊 E1(2026-10-17):合約已改 —— 鎖定版只透過審核產生,
+            #   不再有獨立的「設為鎖定版 / 解鎖」鈕(DC `1_規格/M1_IE/10_SPEC.md:21943` 51-1;
+            #   產品碼 ie_list.html C-1293)。∴ M-8b 改驗右鍵【沒有】鎖定/解鎖項(節點數 0),
+            #   M-8c 驗 M-8a 那一次核准就讓它成為鎖定版。
+            n_lockitem = mpg.locator('#ctx-lock').count() + mpg.locator('#ctx-unlock').count()
+            ck('M-8b ★右鍵**沒有**獨立的「鎖定／解鎖」項（51-1：鎖定版只透過審核產生）',
+               n_lockitem == 0, '#ctx-lock/#ctx-unlock 節點數 %d' % n_lockitem)
+            mpg.keyboard.press('Escape'); mpg.mouse.click(5, 5); mpg.wait_for_timeout(300)
             st, lk = call(base, '/api/model/%d/lock' % MID[0], mgr_ck)
-            ck('M-8c ★★鎖定**真的生效**（後端狀態 locked=True）', bool(lk.get('locked')),
+            ck('M-8c ★★核准後**真的成為鎖定版**（後端狀態 locked=True）', bool(lk.get('locked')),
                '實得 %r' % lk)
             shot(mpg, 'M8c_manager_鎖定後')
 
@@ -378,10 +387,9 @@ def main():
                fp_before_lock == fp_after_lock,
                '%s… → %s…' % (fp_before_lock[:16], fp_after_lock[:16]))
 
-            ctx_open(mpg, 'tr.mrow[data-model="%d"]' % MID[0])
-            mpg.click('#ctx-unlock')
-            dlg_confirm(mpg)
-            mpg.wait_for_timeout(1000)
+            # ★51-1:解鎖鈕已拿掉;manager 的解鎖仍是後端 DELETE /lock(閘 = _require_locker),
+            #   這裡當佈景用 API 解鎖,驗的是「解鎖後 editor 可以再改」。
+            call(base, '/api/model/%d/lock' % MID[0], mgr_ck, 'DELETE', {})
             st10, w10 = call(base, '/api/model/%d/ie_row' % MID[0], ed_ck, 'PUT',
                              {'eolr': EOLR, 'segment': 'stitching', 'zone': '主流', 'seq': 1,
                               'process_name': 'IG 工序 A', 'normal_time': 13})
@@ -393,13 +401,16 @@ def main():
             ctx_open(mpg, 'tr.mrow[data-model="%d"]' % MID[0])
             items = mpg.eval_on_selector_all(
                 '#ctx div[id^="ctx-"]', "els=>els.map(e=>e.id)")
-            clicked = {'ctx-newmodel', 'ctx-addart', 'ctx-assign', 'ctx-lock', 'ctx-unlock'}
+            # ★51-1(10_SPEC.md:21943)拿掉 ctx-lock / ctx-unlock 兩項 ⇒ 原 8 項變 6 項;
+            #   門檻 ≥7 → ≥6(不留餘裕,比原本嚴),且鎖定/解鎖必須不在。
+            clicked = {'ctx-newmodel', 'ctx-addart', 'ctx-assign'}
             navi = {'ctx-transfer', 'ctx-manage', 'ctx-view'}
             for it in items:
                 if it in clicked or it in navi or it in ('ctx-delete', 'ctx-review'):
                     continue
             ck('M-★ 右鍵選單枚舉（manager 實得 %d 項）：%s' % (len(items), items),
-               len(items) >= 7, '已真點：%s' % sorted(clicked))
+               len(items) >= 6 and not ({'ctx-lock', 'ctx-unlock'} & set(items)),
+               '已真點：%s' % sorted(clicked))
             # 導覽類三顆各真點一次，驗「點了有反應」（F-015：點了沒反應＝缺陷）
             deadclick = []
             for it, expect in (('ctx-manage', '/models'), ('ctx-transfer', '/models')):
@@ -635,6 +646,13 @@ def main():
                '#ctx-view 在場')
             shot(rpg, 'R4_viewer_右鍵選單')
 
+            # ★★紅向修理隊 E1(2026-10-17):合約已改 —— 唯讀帳號【只看得到鎖定版】
+            #   (C-640;DC `1_規格/M1_IE/10_SPEC.md:10573`;產品碼 app.py:3610)。M-10 已解鎖 ⇒
+            #   viewer 開編輯頁只拿到「還沒有鎖定版」,四個頁籤 0 個輸入格 ⇒ R-1b 原寫法是【空測】
+            #   (實得:抽掉 applyReadonly() 的唯讀早退,R-1b 照綠,觀測值一字不差)。
+            #   ∴ 先由 manager 鎖回這一版(佈景;51-1 後鎖定鈕已拿掉,後端 locker 閘仍在),
+            #   R-1b 加前提「至少一個頁籤真的有輸入格」,量完再解鎖(R-3 要驗的是角色閘,不能被鎖擋掉)。
+            call(base, '/api/model/%d/lock' % MID[0], mgr_ck, 'POST', {'eolr': EOLR})
             typed_ok = []
             for seg in ('cutting', 'stitching', 'assembly', 'stf'):
                 rpg.goto(base + '/ie-edit?model_id=%d&eolr=%d&segment=%s' % (MID[0], EOLR, seg),
@@ -653,7 +671,9 @@ def main():
             ck('R-1b ★★★編輯頁**連黃底格也打不進字**：四個頁籤全部 0 個可輸入格、'
                '存檔鈕隱藏（實得 %s）'
                % [(s, r['total'], r['open']) for s, r in typed_ok],
-               not bad_pages, '不合格頁籤：%s' % (bad_pages or '無'))
+               not bad_pages and any(r['total'] > 0 for _s, r in typed_ok),
+               '不合格頁籤：%s；★前提:至少一個頁籤有輸入格(0 格 = 空測)' % (bad_pages or '無'))
+            call(base, '/api/model/%d/lock' % MID[0], mgr_ck, 'DELETE', {'eolr': EOLR})
 
             fp_r_before, _ = sheet_fp(base, MID[0], mgr_ck)
             st_r, w_r = call(base, '/api/model/%d/ie_row' % MID[0], ro_ck, 'PUT',

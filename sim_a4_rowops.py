@@ -36,7 +36,9 @@ PORT = int(os.environ.get('SIM_A4_PORT', '5102'))
 BASE = 'http://127.0.0.1:%d' % PORT
 DB = os.path.join(tempfile.gettempdir(), 'sim_a4_%d.db' % PORT)
 PW = 'sim2026'
-ZONE = '主流'                 # 針車段的手填分區（欄少、好逐格對）
+# ★分區名依 BT-18 改成 Excel 的名字(C-310;database.py ZONE_ALIAS 舊名「主流」→「針車主流」)。
+ZONE = '針車主流'             # 針車段的手填分區（欄少、好逐格對）
+CANON = 0                     # ★C-511:工序本體只存一列,eolr = CANON_EOLR(0)
 SEG = 'stitching'
 OUT = os.environ.get('SIM_A4_OUT') or os.path.join(
     r'D:\smartpn-datacenter', 'SIM_A4_%s.md' % time.strftime('%Y%m%d'))
@@ -115,7 +117,10 @@ def login(pg, user):
     pg.locator('#password').click()
     pg.keyboard.type(PW, delay=12)
     pg.locator('#btnLogin').click()
-    pg.wait_for_timeout(1000)
+    # ★E1 修:等登入後的轉頁真的發生(離開 /login)再往下走 —— 只睡 1 秒時,轉頁會在
+    #   下一個 goto 途中才到,goto 被中止(net::ERR_ABORTED,本輪實得一次)。
+    pg.wait_for_url(lambda u: '/login' not in u, timeout=15000)
+    pg.wait_for_load_state('networkidle')
 
 
 def open_edit(pg, mid, eolr=60):
@@ -165,8 +170,9 @@ def hdr2_count(pg):
     return pg.locator('table.zt[data-zone="%s"] thead tr.hdr2 th' % ZONE).count()
 
 
-def db_rows(eolr):
-    """直接查隔離庫：(seq, process_name) 逐列。★只讀，不寫。"""
+def db_rows(eolr=CANON):
+    """直接查隔離庫：(seq, process_name) 逐列。★只讀，不寫。
+    ★C-511 之後源頭列只在 eolr=CANON(0);查 60/120 會是空的 —— A4-6/A4-8 拿它證「沒有第二份」。"""
     import sqlite3
     c = sqlite3.connect(DB)
     try:
@@ -194,7 +200,7 @@ def run(pg, mid):
     # ── 佈景：主流分區打三道 A/B/C ────────────────────────────────────────────
     for t in ('SIM-A', 'SIM-B', 'SIM-C'):
         add_row(pg, t)
-    got = db_rows(60)
+    got = db_rows()
     rec('②前提三道', '過' if [g[1] for g in got] == ['SIM-A', 'SIM-B', 'SIM-C'] else '不過',
         'DB(EOLR60) = %r' % (got,), blame='' if len(got) == 3 else '系統錯',
         evidence='斷言前先證 X 真的發生了（CLAUDE.md 坑②）')
@@ -229,7 +235,7 @@ def run(pg, mid):
     # ── A4-4 「插」在**下方**插入 ────────────────────────────────────────────
     pg.locator('table.zt[data-zone="%s"] tbody button.btn-ins' % ZONE).first.click()
     pg.wait_for_timeout(1600)
-    got = db_rows(60)
+    got = db_rows()
     ok = [g[1] for g in got] == ['SIM-A', '', 'SIM-B', 'SIM-C']
     rec('A4-4 插在下方', '過' if ok else '不過',
         '在第 1 道按「插」→ DB = %r' % (got,),
@@ -244,20 +250,22 @@ def run(pg, mid):
         blame='' if ok else '系統錯', evidence='03 部 A4「序號重排」')
 
     # ── A4-6 F-059：兩個 EOLR 一起位移 ───────────────────────────────────────
-    a, b = db_rows(60), db_rows(120)
-    ok = [x[0] for x in a] == [x[0] for x in b] == [1, 2, 3, 4]
+    #   ★C-511(EOLR 兩版同源,commit 4ae4068):工序本體一列、eolr=CANON_EOLR ⇒
+    #     判準改成「本尊連號 1..4,且 60/120 底下沒有第二份工序列」。
+    a, b, c = db_rows(), db_rows(60), db_rows(120)
+    ok = [x[0] for x in a] == [1, 2, 3, 4] and b == [] and c == []
     rec('A4-6 兩版同步', '過' if ok else '不過',
-        'EOLR60 seq=%r ／ EOLR120 seq=%r' % ([x[0] for x in a], [x[0] for x in b]),
+        '本尊 seq=%r ／ EOLR60 另存=%r ／ EOLR120 另存=%r' % ([x[0] for x in a], b, c),
         blame='' if ok else '系統錯',
         evidence='F-059：只位移一版 ⇒ 切 EOLR 才看得出來的安靜分岔')
 
     # ── A4-7 「×」刪該道 + 序號重排（刪中間那道，後面遞補）────────────────────
+    #   ★C-616 / C-1453(工單 20261013 第一項,Jim 2026-10-13):刪道【不跳對話框】、按「×」直接作業
+    #     (ie_model_edit.html deleteRowAt 註解)⇒ 不再等 #atlas-dlg。
     pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).nth(2) \
       .locator('button.btn-del').click()
-    pg.wait_for_selector('#atlas-dlg', state='visible', timeout=6000)
-    pg.locator('#atlas-dlg-ok').click()
     pg.wait_for_timeout(1600)
-    got = db_rows(60)
+    got = db_rows()
     ok = got == [(1, 'SIM-A'), (2, ''), (3, 'SIM-C')]
     rec('A4-7 刪+重排', '過' if ok else '不過',
         '刪第 3 道(SIM-B) → DB = %r（要 1,2,3 連號，不得留 1,2,4）' % (got,),
@@ -266,31 +274,24 @@ def run(pg, mid):
     #   ★比的是**兩版逐格相同**，不是「120 剛好等於 [1,2,3]」——
     #     紅向 M2（只位移本版）實得：120 因為沒被插入過而恰好也是 [1,2,3]，
     #     寫死的那個字面值於是**綠得毫無理由**。斷言要吃兩邊的關係，不是一邊的快照。
-    a2, b2 = db_rows(60), db_rows(120)
-    ok2 = ([x[0] for x in a2] == [x[0] for x in b2] == [1, 2, 3]
-           and [x[1] for x in a2] == [x[1] for x in b2])
+    a2, b2, c2 = db_rows(), db_rows(60), db_rows(120)
+    ok2 = [x[0] for x in a2] == [1, 2, 3] and b2 == [] and c2 == []
     rec('A4-8 刪兩版同步', '過' if ok2 else '不過',
-        'EOLR60=%r ／ EOLR120=%r' % (a2, b2),
+        '本尊=%r ／ EOLR60 另存=%r ／ EOLR120 另存=%r' % (a2, b2, c2),
         blame='' if ok2 else '系統錯', evidence='F-059：源頭欄兩版逐格相同')
 
     # ── A4-9 取消刪除 ＝ 一格都不動 ──────────────────────────────────────────
-    before = db_rows(60)
-    pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).nth(0) \
-      .locator('button.btn-del').click()
-    pg.wait_for_selector('#atlas-dlg', state='visible', timeout=6000)
-    pg.locator('#atlas-dlg-cancel').click()
-    pg.wait_for_timeout(900)
-    after = db_rows(60)
-    rec('A4-9 取消不留痕', '過' if before == after else '不過',
-        '按取消前 %r → 後 %r' % (before, after),
-        blame='' if before == after else '系統錯',
-        evidence='C4 同款判準：「按取消不留痕」')
+    #   ★作廢(合約改了,不是測試放寬):C-616 / C-1453 刪道不跳對話框 ⇒ 沒有「取消」可按。
+    #     記為「作廢」(既不是過也不是不過),不刪這一條,讓報表看得到它為什麼不再測。
+    rec('A4-9 取消不留痕', '作廢',
+        '刪道已無確認框(C-616/C-1453),無「取消」可按',
+        evidence='ie_model_edit.html deleteRowAt 註解:工單 20261013 第一項「直接作業」')
 
     # ── A4-10 未存的輸入不得被插入沖掉 ───────────────────────────────────────
     type_cell(pg, name_input(pg, 2), 'SIM-C2')
     pg.locator('table.zt[data-zone="%s"] tbody button.btn-ins' % ZONE).first.click()
     pg.wait_for_timeout(2200)
-    got = db_rows(60)
+    got = db_rows()
     kept = any(g[1] == 'SIM-C2' for g in got)
     rec('A4-10 不吞未存值', '過' if kept else '不過',
         '改了第 3 道再按「插」→ DB = %r' % (got,),
@@ -308,14 +309,30 @@ def run(pg, mid):
 
 
 def run_readonly(pg, mid):
-    """F-015②／F-016：唯讀帳號**不得出現任何可改入口**。"""
+    """F-015②／F-016：唯讀帳號**不得出現任何可改入口**。
+
+    ★C-640(commit 849b54c,app.py api_model_ie_sheet):唯讀帳號【只看得到鎖定版】,
+      沒有鎖定版時整頁 403「這個型體還沒有鎖定版」⇒ 表格根本不出來,本項就量不到。
+      ∴ 佈景:先由 manager 把這個 Model 鎖起來(直接呼叫 db.lock_model,同 SEED 的佈景,
+      不是被測功能),唯讀帳號再進來看鎖定版上有沒有插/×入口。
+    """
+    _lk = subprocess.run([sys.executable, '-c',
+        'import os,sys;sys.path.insert(0,%r);os.environ["ATLAS_DB"]=%r;import database as db;'
+        'print("LOCK",db.lock_model(%d,user="smgr",eolr=60))' % (FB, DB, mid)],
+        cwd=FB, capture_output=True, encoding='utf-8', errors='replace', timeout=120)
+    if "'ok': True" not in (_lk.stdout or ''):
+        raise RuntimeError('佈景鎖定失敗:%s' % ((_lk.stdout or '') + (_lk.stderr or ''))[-300:])
     login(pg, 'sview')
     open_edit(pg, mid)
     vis = pg.locator('table.zt[data-zone="%s"] tbody button.btn-ins:visible' % ZONE).count() \
         + pg.locator('table.zt[data-zone="%s"] tbody button.btn-del:visible' % ZONE).count()
-    rec('A4-12 唯讀無入口', '過' if vis == 0 else '不過',
-        '唯讀帳號看得到的插/×鈕 = %d 顆' % vis,
-        blame='' if vis == 0 else '系統錯', evidence='F-015②／F-016')
+    # ★先證 X 真的發生(坑②):唯讀帳號真的看到了那幾道(表格在、列在),「0 顆」才有意義;
+    #   表格沒出來時也是 0 顆,那種 0 是空的。
+    n_tr = pg.locator('table.zt[data-zone="%s"] tbody tr' % ZONE).count()
+    ok = vis == 0 and n_tr >= 3
+    rec('A4-12 唯讀無入口', '過' if ok else '不過',
+        '唯讀帳號看得到的插/×鈕 = %d 顆(該分區列數 %d)' % (vis, n_tr),
+        blame='' if ok else '系統錯', evidence='F-015②／F-016')
 
 
 def api_probe(mid):

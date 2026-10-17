@@ -37,6 +37,13 @@ db.create_user('k14', 'K14', 'data_entry', 'x')
 _m = db.create_model('K14M', 'K14M', 'k14')
 mid = _m['model_id'] if isinstance(_m, dict) else _m
 print('MODEL', mid, _m if isinstance(_m, dict) else '')
+# ★C-1390/C-1382 之後:單格寫入只收「這個 Model 在這個分區有的 post 組」的值,且不再預種六組。
+#   ⇒ 佈景先建一組帶 legacy_key='post_marking' 的「印线/画线」(與導入路徑 _import_post_groups 同一句 INSERT 形狀),
+#   被測的仍是 C-609 入口歸一(`_act` → `_actual`),不是建組。
+_c = sqlite3.connect(%(db)r)
+_c.execute("INSERT INTO model_post_op(model_id,segment,zone,seq,name_zh,name_vi,legacy_key,active,created_by) "
+           "VALUES(?,?,?,?,?,NULL,?,1,'import')", (mid, 'cutting', '裁斷機', 1, '印线/画线', 'post_marking'))
+_c.commit(); _c.close()
 r = db.save_model_ie_rows(mid, 120, 'cutting',
       [{'zone': '裁斷機', 'seq': 1, 'part_name': 'P', 'mat_cat': 'PU',
         'layers_per_cut': 4, 'qty_per_pair': 2, 'cut_per_hour': 300, 'interlock_cut': 2,

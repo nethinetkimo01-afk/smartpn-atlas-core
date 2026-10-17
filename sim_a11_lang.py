@@ -88,7 +88,9 @@ def login(pg, user):
     pg.locator('#password').click()
     pg.keyboard.type(PW, delay=12)
     pg.locator('#btnLogin').click()
-    pg.wait_for_timeout(1000)
+    # ★E1 修:等轉頁真的離開 /login 再往下;只睡 1 秒時下一個 goto 會被中止(ERR_ABORTED 實得)
+    pg.wait_for_url(lambda u: '/login' not in u, timeout=15000)
+    pg.wait_for_load_state('networkidle')
 
 
 def open_edit(pg, mid):
@@ -224,7 +226,7 @@ def run(pg, mid):
     c = sqlite3.connect(DB)
     try:
         row = c.execute('SELECT process_name, process_name_vi FROM model_ie_process '
-                        'WHERE eolr=60 AND segment=? AND zone=? AND seq=1',
+                        'WHERE eolr=0 AND segment=? AND zone=? AND seq=1',   # ★C-511:源頭列只在 CANON_EOLR=0
                         (SEG, ZONE)).fetchone()
     finally:
         c.close()

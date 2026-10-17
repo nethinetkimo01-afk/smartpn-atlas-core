@@ -19,11 +19,17 @@ HTM = os.path.join(ROOT, 'ie_model_edit.html')
 SIM = os.path.join(ROOT, 'sim_a5_review.py')
 OUT = os.path.join(os.environ.get('TEMP', '.'), '_sim_a5_redproof_out.md')
 
+# ★E1 修(2026-10-17):上一輪 N1/N3/N4/N5/N6/N7 錨點命中 0 次 —— 產品碼形狀變了,保護本身都還在,
+#   錨點逐一改指向它現在的樣子(唯一錨點,框架 replace_once 驗):
+#   N1 `_model_frozen_error` 合成一支(鎖定 or 待審,多了 stage/eolr 參數);
+#   N3 送審鈕多一個 `!SCRATCH_ID` 條件;N4/N5 閘從 `_require_editor` 換成 `_require_submitter`(C-1034);
+#   N6 儲存鈕還原改成 if(b){…} 區塊(C-057 加 UNASSIGNED、暫存版分支);
+#   N7 必填由「擋」改「提示不阻止」(10_SPEC 8-4-2),指名到格的文字在 notice。
 MUTANTS = [
     # 待審版凍結整條拿掉 → 畫面與 API 兩層都必須紅
     ('N1 凍結無效力', DBP,
-     "        return _model_locked_error(model_id, conn) or _model_pending_error(model_id, conn)",
-     "        return _model_locked_error(model_id, conn)  # REDPROOF N1",
+     "eolr=eolr)\n                or _model_pending_error(model_id, conn))",
+     "eolr=eolr))  # REDPROOF N1",
      {'A5-5 待審凍結API', 'A5-6 值沒被改'}),
     # 前端凍結旗標拿掉 → 畫面那一層必須紅（後端仍擋，∴ 這條專測「畫面說可以」）
     ('N2 畫面不凍結', HTM,
@@ -32,32 +38,28 @@ MUTANTS = [
      {'A5-4 待審凍結畫面'}),
     # 兩鈕不互換（送審鈕在 pending 時照樣出現）
     ('N3 兩鈕不互換', HTM,
-     "  if(sb) sb.style.display = (canReview && !PENDING && !LOCKED)? '' : 'none';",
+     "  if(sb) sb.style.display = (canReview && !PENDING && !LOCKED && !SCRATCH_ID)? '' : 'none';",
      "  if(sb) sb.style.display = canReview? '' : 'none';  // REDPROOF N3",
      {'A5-3 待審兩鈕'}),
-    # 送審閘放寬成 editplus（含 manager）→ 04 部閘 3 那條必須紅
+    # 送審閘放寬成 editplus（含 manager）→ 閘 3 那條必須紅
     ('N4 送審放行manager', APP,
-     "def api_model_review_submit(model_id):\n    \"\"\"把 **Model** 送審（F-029）。同上：原本綁 hids[0]，新 Model 一律送不出去。\"\"\"\n"
-     "    err = _require_editor()",
-     "def api_model_review_submit(model_id):\n    \"\"\"REDPROOF N4\"\"\"\n"
-     "    err = _require_editplus()",
+     "    err = _require_submitter()\n    if err: return err\n    err = _require_model_assigned(model_id, '送審')",
+     "    err = _require_editplus()  # REDPROOF N4\n    if err: return err\n    err = _require_model_assigned(model_id, '送審')",
      {'A5-11 閘3 送審'}),
     # 撤回閘放寬 → 撤回那條必須紅（證明兩支閘各自都有人守）
     ('N5 撤回放行manager', APP,
-     "    err = _require_editor()\n    if err: return err\n    u = _auth_user() or {}\n"
-     "    return jsonify(db.withdraw_model_review(model_id, u.get('username', '')))",
-     "    err = _require_editplus()\n    if err: return err\n    u = _auth_user() or {}\n"
-     "    return jsonify(db.withdraw_model_review(model_id, u.get('username', '')))",
+     "    err = _require_submitter()\n    if err: return err\n    err = _require_model_assigned(model_id, '撤回送審')",
+     "    err = _require_editplus()  # REDPROOF N5\n    if err: return err\n    err = _require_model_assigned(model_id, '撤回送審')",
      {'A5-12 閘3 撤回'}),
     # 唯讀還原那一行拿掉 → 撤回後存不了（本輪抓到的真缺陷，要有斷言守著）
     ('N6 撤回後存不了', HTM,
-     "  if(!READONLY && !LOCKED && !PENDING){ if(b) b.style.display=''; return; }",
-     "  if(!READONLY && !LOCKED && !PENDING){ return; }  // REDPROOF N6",
+     "      else{ b.style.display=''; b.removeAttribute('data-locked'); b.disabled=false; b.title=''; }",
+     "      else{ }  // REDPROOF N6",
      {'A5-10 撤回後可改'}),
-    # 送審前不先存 → 主管審的與員工看的不是同一張表（A5-10 的前置值會對不上）
+    # 必填提示不指名到格
     ('N7 必填不指名', DBP,
-     "                    'error': '這些格子還沒填，先填完再送審：%s%s。' % (head, more),",
-     "                    'error': '有欄位未填。',  # REDPROOF N7",
+     "'notice': '這些格子還沒填（★仍然送得出審，請自行判斷）：%s%s。'\n                                 % (head, more),",
+     "'notice': '有欄位未填。',  # REDPROOF N7",
      {'A5-13 必填指名'}),
 ]
 
@@ -93,7 +95,7 @@ def parse(path):
 
 
 def run_sim(tag):
-    env = dict(os.environ, SIM_A5_OUT=OUT, SIM_A5_PORT='5105', PYTHONIOENCODING='utf-8')
+    env = dict(os.environ, SIM_A5_OUT=OUT, SIM_A5_PORT=os.environ.get('SIM_A5_PORT', '5881'), PYTHONIOENCODING='utf-8')
     # ★★先刪報表再跑：不刪的話,劇情中途炸掉時檔案會**停在上一輪的內容**,
     #   而紅向是拿報表比對的 ⇒ 它會安靜地比到別人的結果（本輪踩過,N2/N6 各誤判一次）。
     try:

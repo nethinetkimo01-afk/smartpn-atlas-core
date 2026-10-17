@@ -65,6 +65,8 @@ def sha(b):
 def run_test():
     """跑 I-B1 驗收，回 (exit_code, 紅掉的斷言代號集合)。"""
     env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    # ★紅向修理隊 E1:截圖預設落暫存區(驗收檔沒設 SMARTPN_TEST_OUT 時會寫資料中心)
+    env.setdefault('SMARTPN_TEST_OUT', os.path.join(os.environ.get('TEMP', '.'), 'ib1_redproof_out'))
     p = subprocess.run([sys.executable, TEST], cwd=ROOT, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        encoding='utf-8', errors='replace', timeout=900)

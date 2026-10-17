@@ -58,6 +58,8 @@ def sha(p):
 
 def run_test():
     env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    # ★紅向修理隊 E1:截圖預設落暫存區(驗收檔沒設 SMARTPN_TEST_OUT 時會寫資料中心)
+    env.setdefault('SMARTPN_TEST_OUT', os.path.join(os.environ.get('TEMP', '.'), 'ig_redproof_out'))
     p = subprocess.run([sys.executable, TEST], cwd=ROOT, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        encoding='utf-8', errors='replace', timeout=1800)
@@ -77,6 +79,8 @@ def phase(tag, path, old, new, expect, why):
     orig = open(path, 'rb').read()
     h0 = hashlib.sha256(orig).hexdigest()
     body = orig.decode('utf-8')
+    if '\r\n' in body and '\r\n' not in old:   # ★E1:worktree 可能是 CRLF,多行錨點的行尾跟著檔案走
+        old, new = old.replace('\n', '\r\n'), new.replace('\n', '\r\n')
     base = RF.observations(rows_of(BASE_OUT[0], expect))
     if body.count(old) != 1:
         ck('%s 找得到要抽掉的那一段（命中 %d 次）' % (tag, body.count(old)), False, old[:60])
@@ -112,25 +116,32 @@ def main():
        'exit=%d 紅=%s' % (rc0, sorted(reds0)))
 
     phase('紅向①', EDIT,
-          "  if(!READONLY && !LOCKED) return;",
-          "  if(true) return;   /* REDPROOF-1 */",
+          # ★E1 修:applyReadonly() 的早退已擴成四種唯讀(A5 加 PENDING、C-057 加 UNASSIGNED),
+          #   拿掉的是同一道保護:唯讀帳號也走「可編輯」那條早退,格子不再 disabled。
+          "  if(!READONLY && !LOCKED && !PENDING && !UNASSIGNED){",
+          "  if(true){   /* REDPROOF-1 */",
           ['R-1b'], '唯讀能填 —— 抽掉 `applyReadonly()` 的鎖定')
 
     # ★抽在**函式本體**（單一入口），不抽在呼叫端：呼叫端有兩處，
     #   只抽一處就會變成「另一條路還擋著」——那是紅向沒抽乾淨，不是修復在撐（R25）。
     phase('紅向②', APP,
-          "def _require_model_assigned(model_id):",
-          "def _require_model_assigned(model_id):\n    return None   # REDPROOF-2 分派守衛抽掉\n\n\ndef _require_model_assigned_orig(model_id):",
+          # ★E1 修:簽章已加 what 參數(A-1:送審/撤回也走這道閘),錨點跟著改。
+          "def _require_model_assigned(model_id, what='編輯'):",
+          "def _require_model_assigned(model_id, what='編輯'):\n    return None   # REDPROOF-2 分派守衛抽掉\n\n\ndef _require_model_assigned_orig(model_id, what='編輯'):",
           ['E-2a', 'E-2b'], 'editor 能改未分派的 Model —— 抽掉 `_require_model_assigned`')
 
     phase('紅向③', APP,
-          "def _require_editplus():",
-          "def _require_editplus():\n    return None   # REDPROOF-3 唯讀守衛抽掉\n\n\ndef _require_editplus_orig():",
-          ['R-3a', 'R-3b'], '繞過前端直打 API 能改 —— 抽掉 `_require_editplus`')
+          # ★E1 修:J-11(Jim 2026-08-12)後三個 Model 寫入口(ie_row PUT/POST、ie_rows POST)
+          #   改掛 `_require_ie_editor`,`_require_editplus` 已不在這條路上 ⇒ 抽它才是抽到被測守衛。
+          "def _require_ie_editor():",
+          "def _require_ie_editor():\n    return None   # REDPROOF-3 唯讀守衛抽掉\n\n\ndef _require_ie_editor_orig():",
+          ['R-3a', 'R-3b'], '繞過前端直打 API 能改 —— 抽掉 `_require_ie_editor`')
 
     phase('紅向④', DB,
-          "    st = model_lock_state(model_id, conn)\n    if not st['locked']:\n        return None",
-          "    st = model_lock_state(model_id, conn)\n    if True:   # REDPROOF-4 鎖抽掉\n        return None",
+          # ★E1 修:寫入口一律走 _staged=True 那一支(修正單 ⑥:鎖看【這一版】),
+          #   非 staged 那段寫入口已不經過 ⇒ 鎖要抽在 staged 那一道。
+          "            if not _sid or not _stage_lock_row(_c, model_id, _sid, eolr):",
+          "            if True:   # REDPROOF-4 鎖抽掉",
           ['M-9a', 'M-9b'], '鎖定版可改 —— 抽掉 `_model_locked_error` 的鎖')
 
     phase('紅向⑤', DB,

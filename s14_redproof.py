@@ -24,14 +24,25 @@ DBPY = os.path.join(ROOT, 'flask_backend', 'database.py')
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import redframe as RF                     # noqa: E402  紅向框架(工單 20261017 第十六項第 1 件)
 import json                               # noqa: E402
-ORD = r'D:\smartpn-datacenter\DC\3_過程\劇本證據'
+# ★紅向修理(E1):證據檔不再寫資料中心 —— 改寫暫存區,由下方 _WRAP 把 sim7_env 的 DC/ORD/SHOT 換成暫存路徑
+#   (sim7_env.ORD 寫死在資料中心;紅向只需要讀回本輪證據 json,不需要同步回 DC)。
+import tempfile                           # noqa: E402
+_TMPDC = os.path.join(tempfile.gettempdir(), 's14_redproof_rfE_DC')
+ORD = os.path.join(_TMPDC, '3_過程', '劇本證據')
+_WRAP = ("import os, sys, runpy; sys.path.insert(0, %r); import sim7_env as E; "
+         "E.DC = %r; E.ORD = os.path.join(E.DC, '3_過程', '劇本證據'); "
+         "E.SHOT = os.path.join(E.ORD, 'shots_%%s' %% E.RUN_DATE); "
+         "os.makedirs(E.ORD, exist_ok=True); sys.argv = ['s14_run.py'] + sys.argv[1:]; "
+         "runpy.run_path(os.path.join(%r, 's14_run.py'), run_name='__main__')") % (ROOT, _TMPDC, ROOT)
 VERDICTS = []
 _BASE = {}
 
 # ★弄壞法:把「分區級 std_source 也算衍生」那一段拿掉 ⇒ 回到只看該列的 normal_time_calc
+#   ★紅向修理(E1):產品碼後來在這一句後面又接了 `|| NT_FORMULA.has(z);`(公式型分區名單),
+#   ⇒ 舊錨點(以 `;` 結尾)0 命中;錨點改成 C-615 那一句本身(含換行,唯一),只拿掉它。
 BREAK_A = (
-    "                   || ['formula_cut','formula_machine'].includes(stdSrc);",
-    "                   || false;   /* ★紅向:弄壞 C-615 */")
+    "                   || ['formula_cut','formula_machine'].includes(stdSrc)" + chr(10),
+    "                   || false   /* ★紅向:弄壞 C-615 */" + chr(10))
 # ★弄壞法:把 Jim 明文不要的確認對話框加回去 ⇒ 「×」又會跳框
 BREAK_B = (
     "  if(!(await _flushBeforeStructural())) return;\n  try{\n    const r=await api('/api/model/'+MODEL_ID+'/ie_row',{method:'DELETE',",
@@ -105,7 +116,7 @@ def run_act(tag, act):
     if os.path.exists(jf):
         os.remove(jf)
     env = dict(os.environ, SIM7_DATE=date, SIM7_PORT=os.environ.get('SIM7_PORT', '5153'))
-    r = subprocess.run([sys.executable, 's14_run.py', '--act', act, '--headless'],
+    r = subprocess.run([sys.executable, '-c', _WRAP, '--act', act, '--headless'],
                        cwd=ROOT, capture_output=True, encoding='utf-8',
                        errors='replace', env=env, timeout=1800)
     out = (r.stdout or '') + (r.stderr or '')

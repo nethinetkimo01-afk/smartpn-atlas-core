@@ -35,7 +35,7 @@ PORT = int(os.environ.get('SIM_A5_PORT', '5104'))
 BASE = 'http://127.0.0.1:%d' % PORT
 DB = os.path.join(tempfile.gettempdir(), 'sim_a5_%d.db' % PORT)
 PW = 'sim2026'
-ZONE = '主流'
+ZONE = '針車主流'   # ★BT-18 / C-310 分區名照 Excel(database.py ZONE_ALIAS 舊名「主流」)
 SEG = 'stitching'
 OUT = os.environ.get('SIM_A5_OUT') or os.path.join(
     r'D:\smartpn-datacenter', 'SIM_A5_%s.md' % time.strftime('%Y%m%d'))
@@ -109,7 +109,9 @@ def login(pg, user):
     pg.locator('#password').click()
     pg.keyboard.type(PW, delay=12)
     pg.locator('#btnLogin').click()
-    pg.wait_for_timeout(1000)
+    # ★E1 修:等轉頁真的離開 /login 再往下;只睡 1 秒時下一個 goto 會被中止(ERR_ABORTED 實得)
+    pg.wait_for_url(lambda u: '/login' not in u, timeout=15000)
+    pg.wait_for_load_state('networkidle')
 
 
 def open_edit(pg, mid, eolr=60):
@@ -258,7 +260,7 @@ def run(pg, mid):
     try:
         vals = [r[0] for r in c.execute(
             'SELECT normal_time FROM model_ie_process WHERE segment=? AND zone=? '
-            'AND eolr=60 ORDER BY seq', (SEG, ZONE))]
+            'AND eolr=0 ORDER BY seq', (SEG, ZONE))]
     finally:
         c.close()
     ok = 999.0 not in vals
@@ -304,25 +306,31 @@ def run_withdraw(pg, mid):
       return {n:a.length, enabled:a.filter(i=>!i.disabled).length};
     }""")
     type_cell(pg, name_input(pg, 0), 'SIM-A2')
-    pg.locator('#btn-save').click()
-    pg.wait_for_timeout(1500)
+    # ★E1 修:儲存鈕看不到時不硬點(硬點會等 30 秒逾時、整條劇情中斷,A5-10 就沒有觀測值)——
+    #   「撤回後儲存鈕不見」本身就是本項要抓的缺陷,記進觀測值、照常判。
+    save_vis = btn_visible(pg, 'btn-save')
+    if save_vis:
+        pg.locator('#btn-save').click()
+        pg.wait_for_timeout(1500)
     import sqlite3
     c = sqlite3.connect(DB)
     try:
         got = [r[0] for r in c.execute(
             'SELECT process_name FROM model_ie_process WHERE segment=? AND zone=? '
-            'AND eolr=60 ORDER BY seq', (SEG, ZONE))]
+            'AND eolr=0 ORDER BY seq', (SEG, ZONE))]
     finally:
         c.close()
-    ok = dis['enabled'] > 0 and 'SIM-A2' in got
+    ok = dis['enabled'] > 0 and save_vis and 'SIM-A2' in got
     rec('A5-10 撤回後可改', '過' if ok else '不過',
-        '可鍵入格 %d/%d；改第 1 道存檔後 DB = %r' % (dis['enabled'], dis['n'], got),
+        '可鍵入格 %d/%d；儲存鈕可見=%s；改第 1 道存檔後 DB = %r' % (dis['enabled'], dis['n'], save_vis, got),
         blame='' if ok else '系統錯', evidence='05 部 #7 撤回後回草稿')
 
 
 def api_gates(mid):
     """04 部閘 3 的第二層：直呼送審／撤回端點，逐角色驗。"""
-    want = {'sadm': 200, 'smgr': 403, 'sed': 200, 'sview': 403}
+    # ★合約改了(不是放寬):C-1034 / 規格 10_SPEC 8-4-16、8-4-12【二】(DC 1_規格/M1_IE/10_SPEC.md:5939-5943)
+    #   「存檔 / 另存 / 送審」那一欄 admin = 不可 ⇒ admin 直呼送審要 403(原判準 admin 200 已過期)。
+    want = {'sadm': 403, 'smgr': 403, 'sed': 200, 'sview': 403}
     got = {}
     for u in ('smgr', 'sview'):            # 這兩個要被擋（先打，免得改到狀態）
         got[u] = api_as(u, 'POST', '/api/model/%d/review/submit' % mid)[0]
@@ -334,7 +342,7 @@ def api_gates(mid):
     rec('A5-11 閘3 送審', '過' if ok else '不過',
         '直呼送審端點 %r（要 %r）' % (got, want),
         blame='' if ok else '系統錯',
-        evidence='04 部閘 3：admin ✅／**manager ❌**／data_entry ✅／read_only ❌')
+        evidence='10_SPEC 8-4-12【二】/8-4-16(C-1034)：admin ❌／**manager ❌**／data_entry ✅／read_only ❌')
 
     # 撤回同一道閘（送得出去卻撤不回來 ＝ 把人鎖在待審裡）
     api_as('sed', 'POST', '/api/model/%d/review/submit' % mid)
@@ -346,16 +354,20 @@ def api_gates(mid):
         '直呼撤回端點 %r（要 manager/viewer 403、editor 200）' % (g2,),
         blame='' if ok2 else '系統錯', evidence='05 部 #7 `_require_editor`')
 
-    # 7-2：必填未填時送審要被擋且**指名到格**
+    # 7-2：必填未填時送審要**指名到格**。
+    #   ★合約改了(不是放寬):規格 10_SPEC 8-4-2(BT-28 · C-450,Jim Q1;DC 1_規格/M1_IE/10_SPEC.md:4605-4608)
+    #     「送審按下去一定送得出去。系統只提示不阻止」⇒ 不再 400;但提示仍要【指名到格】
+    #     (database.py submit_model_review 的 notice / missing)。判準:200 且 missing 非空且 notice 指名(含「」)。
     c, j = api_as('sed', 'POST', '/api/model/%d/ie_rows' % mid,
                   {'eolr': 60, 'segment': SEG,
                    'rows': [{'zone': ZONE, 'seq': 3, 'process_name': 'SIM-空'}]})
     c2, j2 = api_as('sed', 'POST', '/api/model/%d/review/submit' % mid)
-    named = bool(j2.get('missing')) and '「' in (j2.get('error') or '')
-    rec('A5-13 必填指名', '過' if (c2 == 400 and named) else '待判',
-        '缺格送審 → HTTP %s，訊息=%s' % (c2, (j2.get('error') or '')[:90]),
-        blame='' if c2 == 400 else '',
-        evidence='劇本 7-2：擋下時**指名到格**，不是只說「有欄位未填」')
+    _nt = j2.get('notice') or j2.get('error') or ''
+    named = bool(j2.get('missing')) and '「' in _nt
+    rec('A5-13 必填指名', '過' if (c2 == 200 and named) else '不過',
+        '缺格送審 → HTTP %s，缺格數=%s，提示=%s' % (c2, len(j2.get('missing') or []), _nt[:90]),
+        blame='' if (c2 == 200 and named) else '系統錯',
+        evidence='劇本 7-2 + 10_SPEC 8-4-2：提示不阻止，但**指名到格**，不是只說「有欄位未填」')
 
 
 def write_report(mid):

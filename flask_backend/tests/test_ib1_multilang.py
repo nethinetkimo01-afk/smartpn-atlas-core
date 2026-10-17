@@ -66,6 +66,8 @@ def ck(n, ok, d=''):
 
 
 def freeport():
+    if os.environ.get('RF_TEST_PORT'):   # 紅向修理隊:指定埠(隊別埠段),未設照舊隨機
+        return int(os.environ['RF_TEST_PORT'])
     s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
 
 
@@ -84,7 +86,12 @@ def shot(pg, name):
     SHOT_N[0] += 1
     p = os.path.join(SHOTS, '%02d_%s.png' % (SHOT_N[0], name))
     pg.screenshot(path=p, full_page=True)
-    print('     [截圖] %s' % os.path.relpath(p, ROOT).replace('\\', '/'))
+    # 紅向修理隊 E1:截圖落在別的磁碟(TEMP 在 C:、worktree 在 D:)時 relpath 會丟 ValueError,整支驗收中斷;改印絕對路徑
+    try:
+        _rp = os.path.relpath(p, ROOT)
+    except ValueError:
+        _rp = p
+    print('     [截圖] %s' % _rp.replace('\\', '/'))
 
 
 def login_cookie(base, user):
@@ -262,7 +269,10 @@ def main():
             print('\n-- V-1 欄位標題三語 --')
             H = 'table.zt[data-zone="裁斷機"] tr.hdr2 th[data-col="%s"]'
             zh_t = (txt(pg, H % 'part_name'), txt(pg, H % 'theory_operators'))
-            ck('V-1z zh：部件名稱／理論人數', zh_t == ('部件名稱', '理論人數'), '實得 %s' % (zh_t,))
+            # ★紅向修理隊 E1(2026-10-17):欄名一律照 Jim 的 Excel(BT-18,DC `1_規格/02_確認結果.md:10010`;
+            #   C-310/C-505 起執行期讀 Excel,flask_backend/ie_excel_source.py:46 Excel 欄名「部件」→ part_name)。
+            #   ∴ zh 表頭是「部件」,不是舊系統自取的「部件名稱」。
+            ck('V-1z zh：部件／理論人數', zh_t == ('部件', '理論人數'), '實得 %s' % (zh_t,))
             setlang(pg, 'vi')
             vi_t = (txt(pg, H % 'part_name'), txt(pg, H % 'theory_operators'))
             ck('V-1v ★★vi：欄位標題**真的變了**（Chi tiết／Số người lý thuyết,依 20261010 v2 條 4）',
@@ -378,8 +388,16 @@ def main():
                       tag: inp? inp.tagName : null,
                       hasList: inp? (inp.getAttribute('list')||'') : null};
             }""", [mt_ok[0], MT_NOVI])
-            ck('V-7a ★★機種字典有 `name_vi` → datalist 的顯示名 ＝ 越文（%r → %r）'
-               % (mt_ok[0], mt_ok[1]), mt['ok'] == mt_ok[1], '實得 %r' % mt['ok'])
+            # ★紅向修理隊 E1(2026-10-17):合約已改 —— 機器顯示名 ＝【序號. 越文 中文】
+            #   (C-500,Jim 2026-08-18 原檔《所用工具》逐格格式;唯一表述 flask_backend/database.py:11274
+            #   `machine_label()`,前端 ie_model_edit.html `mtOptionsFor()` 加序號)。
+            #   ∴ V-7a 改驗:顯示名 ＝ 「<數字>. 」＋ 越文 ＋ 空格 ＋ 中文(越文必在、中文必在、順序固定)。
+            _lab = (mt['ok'] or '')
+            _pre, _sep, _rest = _lab.partition('. ')
+            ck('V-7a ★★機種字典有 `name_vi` → 下拉顯示名 ＝ 序號. 越文 中文（%r → %r）'
+               % (mt_ok[0], mt_ok[1]),
+               _sep == '. ' and _pre.isdigit() and _rest == '%s %s' % (mt_ok[1], mt_ok[0]),
+               '實得 %r' % mt['ok'])
             ck('V-7b ★★★機種**沒有** `name_vi` → 顯示中文 ＋（zh），不空白',
                mt['novi'] == (MT_NOVI + ' (zh)'), '實得 %r' % mt['novi'])
             # ★★C-741:「有下拉」的判準從 `list=='mtlist'` 改成【tag 是 SELECT】——

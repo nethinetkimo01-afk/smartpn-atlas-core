@@ -24,19 +24,24 @@ OUT = os.path.join(os.environ.get('TEMP', '.'), '_sim_a4_redproof_out.md')
 
 # (標籤, 檔, 原字串, 突變字串, 必須翻紅的項)
 MUTANTS = [
+    # ★E1 修(2026-10-17):產品碼呼叫改成兩行(加 stage_id=sid,G2-3),原單行錨點命中 0 次;
+    #   錨點改指向現行那一行,破壞 = 短路掉位移(`0 and …` 不呼叫,續行語法不變)。
     ('M1 刪後不重排', DBP,
-     "        moved = _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, seq, -1)",
-     "        moved = 0  # REDPROOF M1",
+     "        moved = _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, seq, -1,\n",
+     "        moved = 0 and _shift_model_ie_seq(conn, model_id, eolrs, segment, zone, seq, -1,  # REDPROOF M1\n",
      {'A4-7 刪+重排'}),
-    ('M2 只位移本版', DBP,
-     "def _eolr_both(eolr):\n    \"\"\"該 EOLR ＋ 它的孿生版（F-059：結構性動作一律兩版一起做）。\"\"\"",
-     "def _eolr_both(eolr):\n    \"\"\"REDPROOF M2\"\"\"\n    return [int(eolr)]  # REDPROOF M2",
-     {'A4-6 兩版同步', 'A4-8 刪兩版同步'}),
+    # ★M2(只位移本版)作廢待裁:它要拿掉的「兩版各一列、位移時兩版一起動」那道保護,
+    #   已由 C-511(commit 4ae4068,EOLR 兩版同源:一道工序一列、eolr=CANON_EOLR)
+    #   結構性取代 —— `_eolr_both()` 現在只回 [CANON_EOLR],沒有「孿生版」可漏。
+    #   見 flask_backend/database.py `CANON_EOLR` 上方 C-511 註解、
+    #   DC 1_規格/M1_IE/10_SPEC_合併版_草稿_v2.md:30611。不計入,見 VOIDED。
     ('M3 插到上方', DBP,
-     "        moved = _shift_model_ie_seq(conn, model_id, eolrs, seg, zone, after, +1)\n"
-     "        new_seq = after + 1",
-     "        moved = _shift_model_ie_seq(conn, model_id, eolrs, seg, zone, after - 1, +1)\n"
-     "        new_seq = after  # REDPROOF M3",
+     "        moved = _shift_model_ie_seq(conn, model_id, eolrs, seg, zone, after, +1,\n"
+     "                                    stage_id=sid)\n"
+     "        new_seq = after + 1\n",
+     "        moved = _shift_model_ie_seq(conn, model_id, eolrs, seg, zone, after - 1, +1,\n"
+     "                                    stage_id=sid)\n"
+     "        new_seq = after  # REDPROOF M3\n",
      {'A4-4 插在下方'}),
     ('M4 不先存就動結構', HTM,
      "  if(!(await _flushBeforeStructural())) return;\n  try{\n    const r=await api('/api/model/'+MODEL_ID+'/ie_row',{method:'POST',",
@@ -58,6 +63,8 @@ MUTANTS = [
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import redframe as RF                     # noqa: E402
 LAST = [{}]
+VOIDED = [('M2 只位移本版', '保護已不在:C-511(commit 4ae4068)工序本體一列、_eolr_both 只回 [CANON_EOLR];'
+           '規格 DC 1_規格/M1_IE/10_SPEC_合併版_草稿_v2.md:30611「工序本體一份不變(C-511、CANON_EOLR = 0)」')]
 VERDICTS = []
 
 
@@ -86,7 +93,7 @@ def parse(path):
 
 def run_sim(tag):
     env = dict(os.environ, SIM_A4_OUT=OUT, SIM_A4_REDPROOF=tag,
-               SIM_A4_PORT=str(5103), PYTHONIOENCODING='utf-8')
+               SIM_A4_PORT=os.environ.get('SIM_A4_PORT', '5880'), PYTHONIOENCODING='utf-8')
     # ★★先刪報表再跑：不刪的話,劇情中途炸掉時檔案會**停在上一輪的內容**,
     #   而紅向是拿報表比對的 ⇒ 它會安靜地比到別人的結果（本輪踩過,N2/N6 各誤判一次）。
     try:
@@ -110,7 +117,7 @@ def main():
     BASE_ROWS = LAST[0]
     green = {k for k, v in base.items() if v == '過'}
     print('基準：過 %d 項 → %s' % (len(green), sorted(green)))
-    bad = [k for k, v in base.items() if v != '過']
+    bad = [k for k, v in base.items() if v not in ('過', '作廢')]   # 作廢 = 合約改了(見模擬內註),不算正向紅
     if bad:
         print('★基準就不是全綠（%r）—— 紅向沒有意義，先修正向。' % bad)
         print('  (紅向框架:照跑,由觀測值逐條判;正向就紅的被測斷言判無效)')
@@ -151,6 +158,8 @@ def main():
     print('\n突變 %d 個，未達標 %d 個' % (len(MUTANTS), fails))
     for v in VERDICTS:
         print(v.line())
+    for tag, why in VOIDED:
+        print('[作廢待裁] %s:%s' % (tag, why))
     print('紅向框架:' + RF.summary(VERDICTS))
     return 1 if (fails or bad or not all(v.counted for v in VERDICTS)) else 0
 

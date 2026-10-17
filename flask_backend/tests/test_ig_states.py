@@ -60,6 +60,8 @@ def ck(n, ok, d=''):
 
 
 def freeport():
+    if os.environ.get('RF_TEST_PORT'):   # 紅向修理隊:指定埠(隊別埠段),未設照舊隨機
+        return int(os.environ['RF_TEST_PORT'])
     s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
 
 
@@ -295,11 +297,14 @@ def main():
             e2pg = ui_login(e2ctx, base, 'ed2')       # ★ed2 什麼都沒被分派
             e2pg.on('pageerror', lambda e: errs.append('ed2:' + str(e)))
             e2pg.goto(base + '/ie-list', wait_until='networkidle'); e2pg.wait_for_timeout(900)
-            hint = e2pg.locator('#hint-mine').inner_text()
+            # ★★紅向修理隊 E1(2026-10-17):合約已改 —— IE 總表上方那條藍底說明列(含 #hint-mine)
+            #   整條移除(DC `1_規格/M1_IE/10_SPEC.md:1379` 5-9-4-2 第 1 件;C-910)。
+            #   ∴ S-03 改驗:說明列節點數 0,且「我的」標記 0 個(ed2 確實 0 筆分派)。
+            n_hint = e2pg.locator('#hint-mine').count() + e2pg.locator('div.hint').count()
             mine_n = e2pg.locator('td.mineflag .tag-mine').count()
-            ck('S-03 ★★無分派：**看得出是「還沒派給我」而不是「系統壞了」**。'
-               '實得提示 %r／畫面上「我的」標記 %d 個' % (hint[:40], mine_n),
-               mine_n == 0 and len(hint.strip()) > 4 and '⟪' not in hint,
+            ck('S-03 ★★無分派：畫面上「我的」標記 0 個,且說明列已移除(5-9-4-2)。'
+               '實得說明列節點 %d／「我的」標記 %d 個' % (n_hint, mine_n),
+               mine_n == 0 and n_hint == 0,
                '前提自證：ed2 確實 0 筆分派')
             shot(e2pg, '狀態03_無分派_editor列表頁')
             e2ctx.close()
@@ -346,14 +351,22 @@ def main():
             #   ∴ §五「必填未填 → 指名哪一格」在系統裡由**兩條路**共同承擔，兩條都驗：
             #     ①送審關卡：擋下並在訊息裡**指名到格**（不是只說「有欄位未填」）
             #     ②存檔關卡：值不合法時**紅框指名到那一格**（隊列 5 修好的那條路）
+            # ★★紅向修理隊 E1(2026-10-17):合約已改 —— 送審【完全不擋】、只提示不阻止
+            #   (DC `1_規格/02_確認結果.md:10189` BT-28;產品碼 database.py C-450)。
+            #   ∴ S-05-1 改驗「HTTP 200 照送,提示仍指名到格」;送出後立刻真的撤回送審
+            #   (使用者本來就做得到的動作),否則後面的存檔狀態全撞「待審版不可改」。
             st_sb, w_sb = call(base, '/api/model/%d/review/submit' % MID1, ed_ck, 'POST', {})
-            cells = (w_sb.get('error_args') or {}).get('cells', '')
-            ck('S-05-1 ★★送審關卡：必填沒填就送審 → HTTP %d ＋ 訊息**指名到格**'
-               '（實得 %r）' % (st_sb, (w_sb.get('error') or '')[:70]),
-               st_sb == 400 and w_sb.get('incomplete')
+            cells = (w_sb.get('notice_args') or {}).get('cells', '')
+            ck('S-05-1 ★★送審關卡：必填沒填就送審 → HTTP %d 照送 ＋ 提示**指名到格**'
+               '（實得 %r）' % (st_sb, (w_sb.get('notice') or w_sb.get('error') or '')[:70]),
+               st_sb == 200 and w_sb.get('incomplete')
                and len(w_sb.get('missing') or []) > 0
                and ('道' in cells or '第' in cells),
                'missing %d 格／cells=%r' % (len(w_sb.get('missing') or []), cells[:60]))
+            st_wd, w_wd = call(base, '/api/model/%d/review/withdraw' % MID1, ed_ck, 'POST', {})
+            ck('S-05-1w 前提自證：撤回送審成功(回到草稿,後面的存檔狀態才驗得到)',
+               st_wd == 200 and w_wd.get('ok') is not False,
+               'HTTP %d／%r' % (st_wd, str(w_wd)[:60]))
             open_edit(epg, base, MID1, 'stitching')
             # 只填一格（部件名稱），必填的正常時間留空 → 存檔必被擋
             # ★欄位識別走 class（`SRC_CLASS`：normal_time→'nt'、process_name→'pn'），
@@ -479,6 +492,11 @@ def main():
 
             # ══ 狀態 9／12：權限不足 —— 入口【不顯示】不是顯示後禁用 ══════════
             print('\n【狀態 9/12】權限不足')
+            # ★★紅向修理隊 E1(2026-10-17):唯讀帳號【只看得到鎖定版】(C-640;DC `1_規格/M1_IE/10_SPEC.md:10573`;
+            #   產品碼 app.py:3610)。MID1 此刻沒鎖 ⇒ viewer 拿到「還沒有鎖定版」、0 個輸入格 ⇒ S-09 原寫法是空測
+            #   (實得:抽掉 applyReadonly() 的唯讀早退,S-09 照綠)。∴ 先鎖這一版(佈景),S-09 加前提
+            #   「輸入格 > 0」,量完解鎖(狀態 10 自己會再鎖)。
+            call(base, '/api/model/%d/lock' % MID1, mgr_ck, 'POST', {'eolr': EOLR})
             rctx = newctx()
             rpg = ui_login(rctx, base, 'ro')
             rpg.on('pageerror', lambda e: errs.append('ro:' + str(e)))
@@ -494,14 +512,18 @@ def main():
             ck('S-09 ★★權限不足：該入口**不顯示**（不是顯示後禁用）＋ 0 個可輸入格。'
                '實得 存檔鈕隱藏=%s／顯示但禁用=%s／輸入格 %d 個中 %d 個可改'
                % (s9['saveHidden'], s9['saveDisabledButVisible'], s9['total'], s9['open']),
-               s9['saveHidden'] and not s9['saveDisabledButVisible'] and s9['open'] == 0,
-               '★「顯示後禁用」也算不合格 —— §五指定的是不顯示')
+               s9['saveHidden'] and not s9['saveDisabledButVisible'] and s9['open'] == 0
+               and s9['total'] > 0,
+               '★「顯示後禁用」也算不合格 —— §五指定的是不顯示；★前提:輸入格 > 0(0 格 = 空測)')
             shot(rpg, '狀態09_權限不足_唯讀帳號')
             rctx.close()
+            call(base, '/api/model/%d/lock' % MID1, mgr_ck, 'DELETE', {'eolr': EOLR})
 
             # ══ 狀態 10／12：鎖定版 ═══════════════════════════════════════════
             print('\n【狀態 10/12】鎖定版')
-            st, lk = call(base, '/api/model/%d/lock' % MID1, mgr_ck, 'POST', {})
+            # ★E1:C-513 起通過版是【每個 EOLR 各一個】,鎖要說是哪個 EOLR(不帶 = 不鎖任何一版的這一個 EOLR,
+            #   編輯頁看【這一版】就不是鎖定版)。本檔 EOLR=120。
+            st, lk = call(base, '/api/model/%d/lock' % MID1, mgr_ck, 'POST', {'eolr': EOLR})
             # ★POST 的回應鍵不見得叫 `locked`（第一版就是拿它當判準 → locked=None 假紅）。
             #   鎖有沒有真的上，**用 GET 回讀**才是實得，不是看寫入端回了什麼。
             st_g, lg = call(base, '/api/model/%d/lock' % MID1, mgr_ck)
@@ -515,16 +537,21 @@ def main():
               const sv=document.getElementById('btn-save');
               return {vis: b? (b.style.display!=='none') : false, txt: b? b.textContent : '',
                       total: ins.length, open: ins.filter(i=>!i.disabled && !i.readOnly).length,
-                      saveHidden: sv? (sv.style.display==='none') : true};
+                      saveHidden: sv? (sv.style.display==='none') : true,
+                      saveVisDisabled: sv? (sv.style.display!=='none' && sv.disabled === true) : false};
             }""")
-            ck('S-10b ★★鎖定版：頁頂**常駐**紅底提示 ＋ 所有輸入格灰底不可改。'
-               '實得 橫幅可見=%s／%d 個輸入格中 %d 個可改／存檔鈕隱藏=%s'
-               % (s10['vis'], s10['total'], s10['open'], s10['saveHidden']),
-               s10['vis'] and s10['open'] == 0 and s10['saveHidden']
+            # ★★紅向修理隊 E1(2026-10-17):合約已改 —— editor 開鎖定版 ⇒ 欄位照常可改、
+            #   儲存【看得到但按不下去】、改按另存新版(DC `1_規格/M1_IE/既有功能清單.md:91` E60;
+            #   依據 修正單_20261005_鎖定.md、10_SPEC 8-2-a;產品碼 ie_model_edit.html 修正單 7a)。
+            #   ∴ S-10b 改驗:常駐橫幅可見且有字、存檔鈕可見但 disabled(不是藏起來、也不是可按)。
+            ck('S-10b ★★鎖定版：頁頂**常駐**提示 ＋ 存檔鈕看得到但按不下去（E60）。'
+               '實得 橫幅可見=%s／%d 個輸入格中 %d 個可改／存檔鈕可見且禁用=%s'
+               % (s10['vis'], s10['total'], s10['open'], s10['saveVisDisabled']),
+               s10['vis'] and len(s10['txt'].strip()) > 2 and s10['saveVisDisabled']
                and '⟪' not in s10['txt'],
                '橫幅文字 %r' % s10['txt'][:50])
             shot(epg, '狀態10_鎖定版')
-            call(base, '/api/model/%d/lock' % MID1, mgr_ck, 'DELETE')
+            call(base, '/api/model/%d/lock' % MID1, mgr_ck, 'DELETE', {'eolr': EOLR})
 
             # ══ 狀態 11／12：已駁回 —— 顯示原因原文、輸入格恢復可編輯 ═════════
             print('\n【狀態 11/12】已駁回')

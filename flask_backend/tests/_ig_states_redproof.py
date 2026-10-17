@@ -60,6 +60,8 @@ def sha(p):
 
 def run_test():
     env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    # ★紅向修理隊 E1:截圖預設落暫存區(驗收檔沒設 SMARTPN_TEST_OUT 時會寫資料中心)
+    env.setdefault('SMARTPN_TEST_OUT', os.path.join(os.environ.get('TEMP', '.'), 'ig_states_redproof_out'))
     p = subprocess.run([sys.executable, TEST], cwd=ROOT, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        encoding='utf-8', errors='replace', timeout=2400)
@@ -79,6 +81,8 @@ def phase(tag, path, old, new, expect, why):
     orig = open(path, 'rb').read()
     h0 = hashlib.sha256(orig).hexdigest()
     body = orig.decode('utf-8')
+    if '\r\n' in body and '\r\n' not in old:   # ★E1:worktree 可能是 CRLF,多行錨點的行尾跟著檔案走
+        old, new = old.replace('\n', '\r\n'), new.replace('\n', '\r\n')
     base = RF.observations(rows_of(BASE_OUT[0], expect))
     if body.count(old) != 1:
         ck('%s 找得到要抽掉的那一段（命中 %d 次，必須恰好 1）' % (tag, body.count(old)),
@@ -120,8 +124,10 @@ def main():
           ['S-01a'], '載入中變空白 —— 抽掉 `showSkeleton()` 的骨架列')
 
     phase('紅向②', EDIT,
-          "  if(!READONLY && !LOCKED) return;",
-          "  if(true) return;   /* REDPROOF-S2 唯讀渲染抽掉 */",
+          # ★E1 修:applyReadonly() 的早退已擴成四種唯讀(A5 加 PENDING、C-057 加 UNASSIGNED),
+          #   拿掉的是同一道保護:唯讀/鎖定也走「可編輯」那條早退,格子不再 disabled。
+          "  if(!READONLY && !LOCKED && !PENDING && !UNASSIGNED){",
+          "  if(true){   /* REDPROOF-S2 唯讀渲染抽掉 */",
           ['S-09', 'S-10b'], '唯讀帳號能填、鎖定版也能填 —— 抽掉 `applyReadonly()` 的鎖定')
 
     phase('紅向③', EDIT,

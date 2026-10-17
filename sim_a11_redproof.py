@@ -22,8 +22,10 @@ OUT = os.path.join(os.environ.get('TEMP', '.'), '_sim_a11_redproof_out.md')
 
 MUTANTS = [
     # 拿掉一個語言鍵 → 表頭變 `⟪col.normal_time⟫`（fail-loud）→ A11-3 必須紅
+    # ★E1 修(2026-10-17):zh 欄名依 BT-18 / C-310 改成 Excel 的「正常時間 (秒/雙)」,原錨點命中 0 次;
+    #   錨點改指向現行那一行(同一個鍵、同一道 fail-loud 保護)。
     ('Q1 缺一個語言鍵', I18N,
-     "    'col.normal_time':       { zh: '正常時間', en: 'Normal Time',     vi: 'Thời gian thường' },",
+     "    'col.normal_time':       { zh: '正常時間 (秒/雙)', en: 'Normal Time',     vi: 'Thời gian thường' },",
      "    // REDPROOF Q1",
      {'A11-3 無缺鍵', 'A11-2 三語相異'}),
     # 不建切換器 → 鈕不見（C-017 缺鈕＝漏做）
@@ -75,7 +77,7 @@ def parse(path):
 
 
 def run_sim():
-    env = dict(os.environ, SIM_A11_OUT=OUT, SIM_A11_PORT='5111', PYTHONIOENCODING='utf-8')
+    env = dict(os.environ, SIM_A11_OUT=OUT, SIM_A11_PORT=os.environ.get('SIM_A11_PORT', '5884'), PYTHONIOENCODING='utf-8')
     try:
         os.remove(OUT)
     except OSError:

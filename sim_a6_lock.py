@@ -32,7 +32,7 @@ PORT = int(os.environ.get('SIM_A6_PORT', '5106'))
 BASE = 'http://127.0.0.1:%d' % PORT
 DB = os.path.join(tempfile.gettempdir(), 'sim_a6_%d.db' % PORT)
 PW = 'sim2026'
-ZONE = '主流'
+ZONE = '針車主流'   # ★BT-18 / C-310 分區名照 Excel(database.py ZONE_ALIAS 舊名「主流」)
 SEG = 'stitching'
 OUT = os.environ.get('SIM_A6_OUT') or os.path.join(
     r'D:\smartpn-datacenter', 'SIM_A6_%s.md' % time.strftime('%Y%m%d'))
@@ -106,7 +106,9 @@ def login(pg, user):
     pg.locator('#password').click()
     pg.keyboard.type(PW, delay=12)
     pg.locator('#btnLogin').click()
-    pg.wait_for_timeout(1000)
+    # ★E1 修:等轉頁真的離開 /login 再往下;只睡 1 秒時下一個 goto 會被中止(ERR_ABORTED 實得)
+    pg.wait_for_url(lambda u: '/login' not in u, timeout=15000)
+    pg.wait_for_load_state('networkidle')
 
 
 def open_edit(pg, mid, eolr=60):
@@ -207,28 +209,40 @@ def run_editor_setup(pg, mid):
         evidence='04 部閘 2 data_entry ❌ ＋ 三節鐵律①')
 
 
+VOID_51_1 = 'C-1293 / 規格 10_SPEC 51-1(DC 1_規格/M1_IE/10_SPEC.md:21943)「鎖定版只透過審核產生…不再有獨立的「設為鎖定版 / 解鎖」鈕(manager、admin 都拿掉)」'
+
+
+def _db_call(expr):
+    """佈景:直接呼叫 database 函式(同 SEED;不是被測功能)。回 stdout。"""
+    r = subprocess.run([sys.executable, '-c',
+        'import os,sys;sys.path.insert(0,%r);os.environ["ATLAS_DB"]=%r;import database as db;'
+        'print("RES",%s)' % (FB, DB, expr)],
+        cwd=FB, capture_output=True, encoding='utf-8', errors='replace', timeout=120)
+    return (r.stdout or '') + (r.stderr or '')
+
+
 def run_manager(pg, mid):
-    # ★A6-2 manager 看得到「設為鎖定版」，看不到「解鎖」（兩顆互換）
-    s, u = lock_btns(pg)
-    rec('A6-2 manager兩鈕', '過' if (s and not u) else '不過',
-        'manager 未鎖時 鎖定=%s／解鎖=%s（要 True/False）' % (s, u),
-        blame='' if (s and not u) else '系統錯', evidence='05 部五節；兩顆互換')
+    # ★★E1 修(2026-10-17):C-1293 / 規格 51-1 把【設為鎖定版 / 解鎖】兩顆鈕拿掉了(鎖定版只透過審核產生)。
+    #   ∴ A6-2(manager 兩鈕)/ A6-12(解鎖後兩鈕)無鈕可量 → 記「作廢」(不刪條目);
+    #   鎖定/解鎖本身改由佈景直接呼叫 db.lock_model / db.unlock_model(審核核准走的同一支,C-647),
+    #   A6-3 / A6-11 變成「佈景真的發生了」的前提斷言,後面那些鎖定期間的擋法照原判準量。
+    rec('A6-2 manager兩鈕', '作廢', '設為鎖定版/解鎖鈕已拿掉', evidence=VOID_51_1)
 
     fp0 = cell_fingerprint()
-    # ★A6-3 按鎖定 → 真的鎖上
-    pg.locator('#btn-approve-stage').click()
-    dlg_ok(pg)
+    out = _db_call('db.lock_model(%d, user="smgr", eolr=60)' % mid)
     n = is_locked()
     rec('A6-3 鎖定', '過' if n >= 1 else '不過',
-        '按「設為鎖定版」→ `ie_stage.is_approved=1` 共 %d 筆' % n,
-        blame='' if n >= 1 else '系統錯', evidence='05 部 #9')
+        '佈景 db.lock_model → `ie_stage.is_approved=1` 共 %d 筆(%s)' % (n, out.strip()[-80:]),
+        blame='' if n >= 1 else '系統錯', evidence='05 部 #9;51-1 鎖定走 approve_review → lock_model')
 
-    s, u = lock_btns(pg)
+    pg.reload(wait_until='networkidle')
+    pg.wait_for_timeout(800)
+    nb = pg.locator('#btn-approve-stage, #btn-unlock-stage').count()
     lb = pg.locator('#lockbar').is_visible()
-    rec('A6-4 鎖後兩鈕', '過' if (not s and u and lb) else '不過',
-        '鎖定=%s／解鎖=%s／鎖定橫幅=%s（要 False/True/True）' % (s, u, lb),
-        blame='' if (not s and u and lb) else '系統錯',
-        evidence='兩顆互換；橫幅要**進頁就看得到**')
+    rec('A6-4 鎖後兩鈕', '過' if (nb == 0 and lb) else '不過',
+        '鎖定/解鎖鈕節點數=%d／鎖定橫幅=%s（要 0/True）' % (nb, lb),
+        blame='' if (nb == 0 and lb) else '系統錯',
+        evidence='51-1 兩顆鈕節點數 0;橫幅要**進頁就看得到**')
     return fp0
 
 
@@ -241,13 +255,19 @@ def run_locked_checks(br, mid, fp0):
     d = pg.evaluate("""() => {const a=[...document.querySelectorAll('#grid input')];
       return {n:a.length, enabled:a.filter(i=>!i.disabled).length};}""")
     sv = pg.locator('#btn-save').is_visible()
+    sv_dis = pg.evaluate("() => { const b=document.getElementById('btn-save'); return !!b && b.disabled; }")
     lb = pg.locator('#lockbar').is_visible()
     ins = pg.locator('#grid .rowact:visible').count()
-    ok = d['enabled'] == 0 and not sv and lb and ins == 0
+    # ★★合約改了(不是放寬):規格書修正單_20261005_鎖定 第 7a 條
+    #   (DC 1_規格/M1_IE/歷史修正單/規格書修正單_20261005_鎖定.md:37)「editor 開鎖定版:所有欄位照常可以改,
+    #   畫面不鎖;插入/刪除列…一顆都不藏…唯一的限制是「儲存」鈕失效(灰掉,按不下去)」+ 第 8 條橫幅。
+    #   ⇒ 原判準(格全鎖、儲存鈕消失、插/×鈕 0 顆)已過期;改成量 7a 的形狀:
+    #     鎖定橫幅在、儲存鈕在但 disabled、格可鍵入、插/×鈕照常顯示。真正擋寫入的在 A6-7(API 409)。
+    ok = lb and sv and sv_dis and d['enabled'] > 0 and ins > 0
     rec('A6-5 鎖定畫面', '過' if ok else '不過',
-        'editor：可鍵入格 %d/%d、儲存鈕=%s、鎖定橫幅=%s、插/×鈕 %d 顆'
-        % (d['enabled'], d['n'], sv, lb, ins),
-        blame='' if ok else '系統錯', evidence='05 部五節「畫面上改」')
+        'editor：可鍵入格 %d/%d、儲存鈕可見=%s 灰掉=%s、鎖定橫幅=%s、插/×鈕 %d 顆'
+        % (d['enabled'], d['n'], sv, sv_dis, lb, ins),
+        blame='' if ok else '系統錯', evidence='修正單 20261005_鎖定 7a / 8')
     # ★A6-6 鎖定期間**送審入口也不給**（C-019 鎖定＝停止收新版）
     sb = pg.locator('#btn-submit-review').is_visible()
     rec('A6-6 鎖時無送審', '過' if not sb else '不過',
@@ -295,18 +315,12 @@ def run_locked_checks(br, mid, fp0):
 
 
 def run_unlock(pg, mid):
-    pg.reload(wait_until='networkidle')
-    pg.wait_for_timeout(800)
-    pg.locator('#btn-unlock-stage').click()
-    dlg_ok(pg)
+    out = _db_call('db.unlock_model(%d, user="smgr", eolr=60)' % mid)
     n = is_locked()
     rec('A6-11 解鎖', '過' if n == 0 else '不過',
-        '按「解鎖」→ 鎖定版數 = %d（要 0）' % n,
+        '佈景 db.unlock_model → 鎖定版數 = %d（要 0）(%s)' % (n, out.strip()[-80:]),
         blame='' if n == 0 else '系統錯', evidence='05 部 #11 已通過 →解鎖→ 草稿')
-    s, u = lock_btns(pg)
-    rec('A6-12 解鎖後兩鈕', '過' if (s and not u) else '不過',
-        '鎖定=%s／解鎖=%s（要 True/False）' % (s, u),
-        blame='' if (s and not u) else '系統錯', evidence='兩顆互換')
+    rec('A6-12 解鎖後兩鈕', '作廢', '設為鎖定版/解鎖鈕已拿掉', evidence=VOID_51_1)
 
 
 def run_after_unlock(br, mid):
@@ -326,7 +340,7 @@ def run_after_unlock(br, mid):
     try:
         got = [r[0] for r in c.execute(
             'SELECT normal_time FROM model_ie_process WHERE segment=? AND zone=? '
-            'AND eolr=60 ORDER BY seq', (SEG, ZONE))]
+            'AND eolr=0 ORDER BY seq', (SEG, ZONE))]
     finally:
         c.close()
     ok = d['enabled'] > 0 and 33.0 in got

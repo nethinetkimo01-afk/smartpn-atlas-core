@@ -19,29 +19,24 @@ SIM = os.path.join(ROOT, 'sim_a6_lock.py')
 OUT = os.path.join(os.environ.get('TEMP', '.'), '_sim_a6_redproof_out.md')
 
 MUTANTS = [
+    # ★E1 修(2026-10-17):P1/P2 錨點命中 0 次 —— 保護還在、形狀變了,錨點改指向現行那一句:
+    #   P1 送審前的鎖定檢查多了 stage_id/_staged/eolr(修正單 20261006 ⑥:鎖定版本身不能再送);
+    #   P2 鎖定端點的閘由 `_require_manager` 換成 `_require_locker`(C-1033;舊行改註解保留)。
     # C-019 那道閘拿掉 → 鎖定期間送審又送得出去
     ('P1 鎖時送審放行', DBP,
-     "        _lk = _model_locked_error(model_id, conn)\n        if _lk:\n"
-     "            return _lk\n        miss, warn = model_review_precheck(model_id, conn)",
-     "        miss, warn = model_review_precheck(model_id, conn)  # REDPROOF P1",
+     "        _lk = _model_locked_error(model_id, conn, stage_id, _staged=True, eolr=eolr)\n        if _lk:\n"
+     "            return _lk\n",
+     "        _lk = None  # REDPROOF P1\n        if _lk:\n"
+     "            return _lk\n",
      {'A6-8 鎖時送審擋'}),
     # 鎖定/解鎖閘放寬 → editor 自己鎖得起來（能自鎖自解等於沒有鎖）
     ('P2 閘2放行editor', APP,
-     "    if request.method == 'GET':\n        return jsonify(dict(db.model_lock_state(model_id), ok=True))\n"
-     "    err = _require_manager()",
-     "    if request.method == 'GET':\n        return jsonify(dict(db.model_lock_state(model_id), ok=True))\n"
-     "    err = _require_editplus()  # REDPROOF P2",
+     "GET 在上面就 return 了,★不受影響。\n    err = _require_locker()",
+     "GET 在上面就 return 了,★不受影響。\n    err = _require_editplus()  # REDPROOF P2",
      {'A6-10 閘2'}),
-    # 前端把鎖定入口給所有人 → editor 畫面上看得到（鐵律①）
-    ('P3 入口給所有人', HTM,
-     "    CAN_LOCK = !!me.user && ['admin','manager'].includes(me.user.role);",
-     "    CAN_LOCK = !!me.user;  // REDPROOF P3",
-     {'A6-1 editor無入口', 'A6-15 read_only無入口'}),
-    # 兩顆不互換 → 鎖上之後「設為鎖定版」還在
-    ('P4 兩鈕不互換', HTM,
-     "  if(lb2) lb2.style.display = (CAN_LOCK && !LOCKED)? '' : 'none';",
-     "  if(lb2) lb2.style.display = CAN_LOCK? '' : 'none';  // REDPROOF P4",
-     {'A6-4 鎖後兩鈕'}),
+    # ★P3(入口給所有人)/ P4(兩鈕不互換)作廢待裁:它們要拿掉的保護是【設為鎖定版 / 解鎖】兩顆鈕的
+    #   角色判斷與互換;C-1293 依規格 51-1 / 修正單 20261005_鎖定 第 1 條把兩顆鈕整個拿掉(節點數 0),
+    #   CAN_LOCK 已不控制任何畫面入口 ⇒ 沒有東西可破壞。證據見 VOIDED。
     # 鎖定版的寫入閘只擋「改」不擋「刪／插」（R11 踩過的原形）
     ('P5 只擋改不擋刪', DBP,
      "        eolrs = _eolr_both(eolr)\n        seq = int(seq)\n        conn.execute('BEGIN')",
@@ -65,6 +60,9 @@ MUTANTS = [m for m in MUTANTS if m[4]]
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import redframe as RF                     # noqa: E402
 LAST = [{}]
+_V51 = ('保護已不在:C-1293(ie_model_edit.html 兩顆鈕改成註解、節點數 0);規格 DC 1_規格/M1_IE/10_SPEC.md:21943(51-1)'
+        '、DC 1_規格/M1_IE/歷史修正單/規格書修正單_20261005_鎖定.md:26「不再有獨立的「設為鎖定版 / 解鎖」鈕(manager、admin 都拿掉)」')
+VOIDED = [('P3 入口給所有人', _V51), ('P4 兩鈕不互換', _V51)]
 VERDICTS = []
 
 
@@ -91,7 +89,7 @@ def parse(path):
 
 
 def run_sim(tag):
-    env = dict(os.environ, SIM_A6_OUT=OUT, SIM_A6_PORT='5107', PYTHONIOENCODING='utf-8')
+    env = dict(os.environ, SIM_A6_OUT=OUT, SIM_A6_PORT=os.environ.get('SIM_A6_PORT', '5882'), PYTHONIOENCODING='utf-8')
     try:
         os.remove(OUT)
     except OSError:
@@ -112,7 +110,7 @@ def main():
     base = run_sim('BASE')
     BASE_ROWS = LAST[0]
     green = {k for k, v in base.items() if v == '過'}
-    bad = [k for k, v in base.items() if v != '過']
+    bad = [k for k, v in base.items() if v not in ('過', '作廢')]   # 作廢 = 合約改了(見模擬內註)
     print('基準：過 %d 項' % len(green))
     if bad:
         print('★基準不是全綠（%r）—— 先修正向。' % bad)
@@ -146,6 +144,8 @@ def main():
     print('\n突變 %d 個，未達標 %d 個' % (len(MUTANTS), fails))
     for v in VERDICTS:
         print(v.line())
+    for tag, why in VOIDED:
+        print('[作廢待裁] %s:%s' % (tag, why))
     print('紅向框架:' + RF.summary(VERDICTS))
     return 1 if (fails or bad or not all(v.counted for v in VERDICTS)) else 0
 
