@@ -97,6 +97,12 @@ def build(base):
     os.environ['PREFLIGHT_TRANSCRIPTS'] = tdir
     TR[:] = [os.path.join(tdir, 's.jsonl'), _tr_line('python tools/x.py')]
     w(TR[0], TR[1] + '\n')
+    # 3 全位置:假共享資料夾;歷史層 _歷史包 裡放一個作廢_(對照組:歷史層不看,基準要綠)
+    share = os.path.join(base, 'share')
+    os.environ['ATLAS_SHARE_UPDATE_DIR'] = share
+    w(os.path.join(share, '129現場驗收單.md'), '# x\n')
+    w(os.path.join(share, '_歷史包', '作廢_舊包', 'a.txt'), 'x\n')
+    w(os.path.join(dc, '5_產出', '_歷史', '作廢_舊結果.md'), '# x\n')
     # 檢查點:結果檔先寫、狀態檔後寫(狀態檔寫到子項名稱)
     w(os.path.join(dc, '5_產出', '測試子項結果.md'), '# 結果\n')
     w(os.path.join(dc, '3_過程', '檢查點帳.md'), '# 檢查點帳\n\n| # | 完成時間 | 子項 | 結果檔 | Drive 檔 id |\n|---|---|---|---|---|\n'
@@ -157,6 +163,19 @@ def main():
         dup = os.path.join(dc, '00_中樞必讀 (1).md')
         cases.append((3, '根目錄放一份同名檔「00_中樞必讀 (1).md」(工單指定)',
                       lambda: shutil.copyfile(os.path.join(dc, '00_中樞必讀.md'), dup), lambda: os.remove(dup)))
+        # 3 全位置(往來 005 第三項指定的紅向:任一位置現行層放 作廢_ → 翻紅,移走轉綠)
+        v5 = os.path.join(dc, '5_產出', '作廢_測試結果.md')
+        cases.append((3, '②5_產出 現行層放一個「作廢_測試結果.md」(005 第三項指定)', lambda: w(v5, '# x\n'), lambda: os.remove(v5)))
+        sv = os.path.join(os.environ['ATLAS_SHARE_UPDATE_DIR'], '_暫停_第99批')
+        cases.append((3, '①共享資料夾現行層多一個「_暫停_第99批」資料夾', lambda: os.makedirs(sv), lambda: os.rmdir(sv)))
+        sh0 = os.environ['ATLAS_SHARE_UPDATE_DIR']
+
+        def br3s():
+            os.environ['ATLAS_SHARE_UPDATE_DIR'] = sh0 + '_連不上'
+
+        def fx3s():
+            os.environ['ATLAS_SHARE_UPDATE_DIR'] = sh0
+        cases.append((3, '①共享資料夾連不上 → 記「未檢查」,不得當過', br3s, fx3s))
         # 4 模組兩份合併規格
         m2 = os.path.join(dc, '1_規格', 'M1_IE', '10_SPEC_合併版_草稿_v9.md')
 
@@ -272,7 +291,7 @@ def main():
                       lambda: (w(ms, RF.replace_once(M2_SPEC, '- **驗收方式**:沒標類型那條的驗收', '- **驗收方式**:')), keep_old(ms)),
                       lambda: (w(ms, M2_SPEC), keep_old(ms))))
         msn = os.path.join(dc, '1_規格', 'M2_編制表', 'M2_編制表_合併規格.md')
-        msv = os.path.join(dc, '1_規格', 'M2_編制表', '10_SPEC_合併版_草稿_v3_作廢_已收成合併規格.md')
+        msv = os.path.join(dc, '1_規格', 'M2_編制表', '10_SPEC_合併版_草稿_v3_已收成合併規格_作廢.md')
 
         def br14n():
             os.rename(ms, msv)

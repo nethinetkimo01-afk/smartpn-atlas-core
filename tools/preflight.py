@@ -7,7 +7,9 @@
     或引用索引一頁的條號(反引號內,例 `2-27`;往來協定四),且該條號在 00_索引_一頁.md 查得到
     (只驗到檔名層;節次號碼本身不驗 —— 索引只到檔名與章節標題,逐節號碼對不齊)
   2 00_索引.md 的修改日 ≥ 1_規格\\ 底下任一檔的修改日(索引自己與 _一頁、作廢檔、歷史資料夾不算)
-  3 DC 根目錄只有五個主檔;無同名重複(「 (1)」這種 Drive 副本)、無未歸檔的 _作廢
+  3 DC 根目錄只有五個主檔;無同名重複(「 (1)」這種 Drive 副本)、無未歸檔的 _作廢;
+    且全位置(往來 005 第三項)現行層頂層無 作廢_ / _暫停_ / _舊 / _重產前 / _初稿:①共享資料夾(_歷史包 除外;
+    連不上 → 未檢查、不得當過;ATLAS_SHARE_UPDATE_DIR 可改路徑)②5_產出 ③2_指令 ④1_規格\\Mx ⑤_ARCHIVE ⑦工作樹;⑥9_待刪、⑧129 不適用
   4 每個模組 1_規格\\Mx\\ 頂層只有一份合併規格(10_SPEC_合併版* 或 *_合併規格.md,不含作廢)
   5 五個主檔內無 sha256 / commit 號(git 短碼、C-編號)/ exit code / 日期戳(反引號內的路徑是指標,不算)/ 控制字元(反引號內也算);
     3_過程 頂層各帳(.md)無控制字元
@@ -154,7 +156,52 @@ def c3(dc):
         why.append('同名副本 %s' % dup)
     if void:
         why.append('未歸檔作廢 %s' % void)
+    hits, unchecked = layer_dirty(dc)
+    if hits:
+        why.append('現行層有髒標記 %d 個 %s' % (len(hits), ['%s %s' % h for h in hits[:6]]))
+    if unchecked:
+        why.append('未檢查 %s' % unchecked)
     return (not why), ';'.join(why)
+
+
+# 第 3 項擴到全位置(往來 005 第三項;階段 9 第 5 條):現行層不得有這些前綴 / 後綴
+LAYER_MARK = re.compile(r'作廢_|_暫停_|_舊|_重產前|_初稿')
+SHARE_UPDATE = r'\\172.16.1.222\ME_Storage\ME Library\IE系統更新'
+
+
+def layer_dirty(dc):
+    """回傳 ([(位置, 檔名)], [未檢查的位置])。只看各位置現行層頂層(檔與資料夾),歷史層不看。
+    ⑥ 9_待刪 本身是待刪層、⑧ 129 不碰 → 不適用,不列。共享資料夾連不上 → 未檢查(不得當過)。"""
+    def scan(label, path, skip=()):
+        out = []
+        for f in sorted(os.listdir(path)):
+            if f in skip:
+                continue
+            if LAYER_MARK.search(f):
+                out.append((label, f))
+        return out
+    hits, unchecked = [], []
+    share = os.environ.get('ATLAS_SHARE_UPDATE_DIR', SHARE_UPDATE)
+    try:
+        hits += scan('①共享資料夾', share, ('_歷史包',))
+    except OSError:
+        unchecked.append('①共享資料夾(連不上)')
+    hits += scan('②5_產出', os.path.join(dc, '5_產出'), ('_歷史',))
+    hits += scan('③2_指令', os.path.join(dc, '2_指令'), ('歷史', '00_中樞與執行端往來'))
+    for m in modules(dc):
+        hits += scan('④' + os.path.basename(m), m, ('9_歸檔',))
+    arc = os.path.join(dc, '_ARCHIVE')
+    if os.path.isdir(arc):
+        hits += scan('⑤_ARCHIVE', arc)
+    try:
+        r = subprocess.run(['git', '-C', os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'worktree', 'list', '--porcelain'],
+                           capture_output=True, encoding='utf-8', errors='replace', timeout=60)
+        for ln in r.stdout.split('\n'):
+            if ln.startswith('worktree ') and LAYER_MARK.search(os.path.basename(ln[9:].strip())):
+                hits.append(('⑦工作樹', ln[9:].strip()))
+    except (OSError, subprocess.SubprocessError):
+        unchecked.append('⑦工作樹(git 叫不起來)')
+    return hits, unchecked
 
 
 def modules(dc):
