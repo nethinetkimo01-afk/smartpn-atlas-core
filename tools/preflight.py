@@ -721,6 +721,13 @@ HEREDOC_SINCE = '2026-10-19T03:10:00Z'
 TRANSCRIPTS = os.path.join(os.path.expanduser('~'), '.claude', 'projects', 'D--smartpn-mp-model-wt')
 
 
+def heredoc_in(cmd):
+    """Bash 指令裡有沒有 heredoc。第 18 項(事後掃)與 tools\\hooks\\block_heredoc.py(事前擋)共用這一個判法。
+    雙引號字串裡的「<<'EOF'」是被引用的字,不是 shell 的 heredoc(例:python -c "...<<'EOF'...")。"""
+    bare = re.sub(r'"(?:' + chr(92) + chr(92) + r'.|[^"' + chr(92) + chr(92) + r'])*"', '""', cmd or '')
+    return bool(HEREDOC.search(bare))
+
+
 def c_heredoc(dc, root=None, since=None):
     import json
     root = root or os.environ.get('PREFLIGHT_TRANSCRIPTS') or TRANSCRIPTS
@@ -748,9 +755,7 @@ def c_heredoc(dc, root=None, since=None):
                     if c.get('type') == 'tool_use' and c.get('name') == 'Bash':
                         n += 1
                         cmd = (c.get('input') or {}).get('command', '')
-                        # 雙引號字串裡的「<<'EOF'」是被引用的字,不是 shell 的 heredoc(例:python -c "...<<'EOF'...")
-                        bare = re.sub(r'"(?:' + chr(92) + chr(92) + r'.|[^"' + chr(92) + chr(92) + r'])*"', '""', cmd)
-                        if HEREDOC.search(bare):
+                        if heredoc_in(cmd):
                             hits.append('%s %s「%s」' % (os.path.basename(f)[:12], ts[:19], cmd[:60].replace('\n', ' ')))
     if hits:
         return False, '生效後用了 heredoc %d 次:%s' % (len(hits), hits[:3])
