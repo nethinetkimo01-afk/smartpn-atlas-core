@@ -30,6 +30,8 @@
     工單引用(判定帳 #N、判定 #N)無效或不存在的判定 → 不過;
     往來資料夾(2_指令\\00_中樞與執行端往來\\NNN_中樞_*.md)每個「## 第N項」三欄缺一 → 該項無效 → 不過(往來協定四)
   第 1、10、13、15 項的工單範圍都含往來資料夾的中樞指令檔
+ 17 封閉清單(00_中樞必讀 第 13 條;往來 003 第一項 4):5_產出\\更新包\\包清單\\*.json 每一份,
+    git rev-list base_commit..MANIFEST 的 target_commit 裡每個 commit 都要在清單某一項的 commits 裡;多一個 → 不過
  16 閘自檢(預防一第 3 點):今天的 tools\\gate_selfcheck.py 跑過,且每道閘都翻紅(讀 3_過程\\閘自檢\\<今天>.json)
 
 用法:python tools/preflight.py [--dc D:\\smartpn-datacenter\\DC] [--order 工單.md ...]
@@ -632,9 +634,37 @@ def c_selfcheck(dc, today=None):
     return True, '%d 道閘' % r.get('gates', 0)
 
 
+def c_packlist(dc, repo=None):
+    import json
+    repo = repo or os.path.dirname(HERE)
+    files = sorted(glob.glob(os.path.join(dc, '5_產出', '更新包', '包清單', '*.json')))
+    if not files:
+        return True, '0 份清單(母體空)'
+    why, n = [], 0
+    for f in files:
+        L = json.load(open(f, encoding='utf-8'))
+        mp = os.path.join(dc, L['manifest'].replace('/', os.sep))
+        if not os.path.exists(mp):
+            why.append('%s:找不到包的 MANIFEST %s' % (os.path.basename(f), L['manifest']))
+            continue
+        tgt = json.load(open(mp, encoding='utf-8')).get('target_commit')
+        r = subprocess.run(['git', '-C', L.get('repo') or repo, 'rev-list', '%s..%s' % (L['base_commit'], tgt)],
+                           capture_output=True, encoding='utf-8', errors='replace')
+        if r.returncode != 0:
+            why.append('%s:git rev-list 失敗 %s' % (os.path.basename(f), r.stderr.strip()[:120]))
+            continue
+        allowed = set(c[:7] for it in L['items'] for c in it.get('commits', []))
+        rng = [c[:7] for c in r.stdout.split()]
+        n += len(rng)
+        extra = [c for c in rng if c not in allowed]
+        if extra:
+            why.append('%s:包裡多了清單外的 %d 個 commit %s' % (os.path.basename(f), len(extra), extra[:5]))
+    return (not why), (';'.join(why) if why else '%d 份清單、%d 個 commit 全在清單內' % (len(files), n))
+
+
 def run(dc, given=None, today=None):
     res = [c1(dc, given), c2(dc), c3(dc), c4(dc), c5(dc), c6(dc), c7(dc), c8(dc), c_snapshot(dc, today), c9(dc, given), c_errbook(dc),
-           c_checkpoint(dc), c_cite(dc, given), c_clause(dc), c_judge(dc, given), c_selfcheck(dc, today)]
+           c_checkpoint(dc), c_cite(dc, given), c_clause(dc), c_judge(dc, given), c_selfcheck(dc, today), c_packlist(dc)]
     return res
 
 

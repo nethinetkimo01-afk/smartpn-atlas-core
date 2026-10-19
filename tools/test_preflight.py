@@ -23,6 +23,7 @@ import check_readline as CR      # noqa: E402
 import redframe as RF            # noqa: E402
 
 REAL = r'D:\smartpn-datacenter\DC'
+PK_SHAS = []
 CITE_OK = '- 依 `假引用來源.md` 第 4 行的「未填顯示紅字未填,零顯示灰色零」做。'
 ORDER0 = ('# 工單\n\n## 第一項 · 測試\n\n依 `10_SPEC.md` §5-7 做,照判定帳 #1。\n' + CITE_OK + '\n\n'
           '## 第二項 · 只引索引條號\n\n依索引 `1-01` 做。\n')
@@ -68,6 +69,23 @@ def build(base):
     w(os.path.join(dc, '2_指令', '00_中樞與執行端往來', '001_中樞_測試_20991231.md'), CHAN0)
     w(os.path.join(dc, '3_過程', '引用補註.md'), '# 引用補註\n\n| 工單 | 行 | 該行開頭 | 引用檔 | 行號 | 說明 |\n|---|---|---|---|---|---|\n')
     w(os.path.join(dc, '3_過程', '閘自檢', today_s() + '.json'), json.dumps({'day': today_s(), 'gates': 3, 'runs': [], 'red': []}))
+    # 17 封閉清單:暫存 git repo 兩個 commit(基底 + 清單內那一個),包的 MANIFEST 指清單內那一個
+    repo = os.path.join(base, 'pkrepo')
+    os.makedirs(repo)
+    g = lambda *a: subprocess.run(['git', '-C', repo] + list(a), capture_output=True, encoding='utf-8').stdout.strip()
+    g('init', '-q')
+    g('config', 'user.email', 't@t')
+    g('config', 'user.name', 't')
+    for nm in ('base', 'item1', 'extra'):
+        w(os.path.join(repo, nm + '.txt'), nm)
+        g('add', '.')
+        g('commit', '-q', '-m', nm)
+    shas = g('log', '--format=%h', '--abbrev=7').split()[::-1]          # base, item1, extra
+    w(os.path.join(dc, '5_產出', '更新包', '包清單', '包T.json'),
+      json.dumps({'包': 'T', 'repo': repo, 'base_commit': shas[0], 'manifest': '5_產出/更新包/T/MANIFEST.json',
+                  'items': [{'#': 1, '項目': '清單內那一項', 'commits': [shas[1]]}]}, ensure_ascii=False))
+    w(os.path.join(dc, '5_產出', '更新包', 'T', 'MANIFEST.json'), json.dumps({'target_commit': g('rev-parse', shas[1])}))
+    PK_SHAS[:] = shas
     # 檢查點:結果檔先寫、狀態檔後寫(狀態檔寫到子項名稱)
     w(os.path.join(dc, '5_產出', '測試子項結果.md'), '# 結果\n')
     w(os.path.join(dc, '3_過程', '檢查點帳.md'), '# 檢查點帳\n\n| # | 完成時間 | 子項 | 結果檔 | Drive 檔 id |\n|---|---|---|---|---|\n'
@@ -248,6 +266,11 @@ def main():
         chf = os.path.join(dc, '2_指令', '00_中樞與執行端往來', '001_中樞_測試_20991231.md')
         cases.append((15, '往來指令檔第一項拿掉「依據 Jim 哪一句」那一行(往來協定四:三欄缺一該項無效)',
                       lambda: w(chf, RF.replace_once(CHAN0, '| **依據 Jim 哪一句** | 2099-12-31「照規格做」 |\n', '')), lambda: w(chf, CHAN0)))
+        # 17 封閉清單:包的目標改指清單外的 commit
+        mf = os.path.join(dc, '5_產出', '更新包', 'T', 'MANIFEST.json')
+        mf0 = open(mf, encoding='utf-8').read()
+        cases.append((17, '包的目標 commit 改成清單外多一個 commit 的那一版(封閉清單多一項)',
+                      lambda: w(mf, json.dumps({'target_commit': PK_SHAS[2]})), lambda: w(mf, mf0)))
         # 16 閘自檢
         gs = os.path.join(dc, '3_過程', '閘自檢', today_s() + '.json')
         gs0 = open(gs, encoding='utf-8').read()
@@ -323,7 +346,13 @@ def main():
         ck('已讀行紅向:第一行沒有已讀行 → 不過(未查即答)', not ok_b and '未查即答' in why_b, why_b)
         ck('已讀行紅向:印了舊日期(沒讀到最新版)→ 不過', not ok_c and '對不上' in why_c, why_c)
     finally:
-        shutil.rmtree(base, ignore_errors=True)
+        def _ro(func, path, exc):                       # git 物件檔唯讀:拿掉唯讀再刪
+            os.chmod(path, 0o666)
+            func(path)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(base, onexc=_ro)
+        else:
+            shutil.rmtree(base, onerror=_ro)
     ck('暫存假 DC 用完已刪', not os.path.exists(base), base)
     bad = [r for r in RES if not r[1]]
     print('=' * 60)
