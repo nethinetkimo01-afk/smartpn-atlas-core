@@ -165,6 +165,13 @@ def main():
             tm = time.time() - 86400 * 2
             os.utime(m2, (tm, tm))
         cases.append((4, 'M1 底下多一份「10_SPEC_合併版_草稿_v9.md」', br4, lambda: os.remove(m2)))
+        m2b = os.path.join(dc, '1_規格', 'M2_編制表', 'M2_編制表_合併規格.md')
+
+        def br4b():
+            w(m2b, '# 收成後的合併規格\n')
+            tm = time.time() - 86400 * 2
+            os.utime(m2b, (tm, tm))
+        cases.append((4, 'M2 收成出「M2_編制表_合併規格.md」卻沒把草稿 v3 改名作廢(兩份)', br4b, lambda: os.remove(m2b)))
         # 5 主檔混進 build 指紋
         st = os.path.join(dc, '00_現在狀態.md')
         s0 = open(st, encoding='utf-8').read()
@@ -264,6 +271,20 @@ def main():
         cases.append((14, '沒標類型的條文「驗收方式」欄留空白(沒標類型當規則查)',
                       lambda: (w(ms, RF.replace_once(M2_SPEC, '- **驗收方式**:沒標類型那條的驗收', '- **驗收方式**:')), keep_old(ms)),
                       lambda: (w(ms, M2_SPEC), keep_old(ms))))
+        msn = os.path.join(dc, '1_規格', 'M2_編制表', 'M2_編制表_合併規格.md')
+        msv = os.path.join(dc, '1_規格', 'M2_編制表', '10_SPEC_合併版_草稿_v3_作廢_已收成合併規格.md')
+
+        def br14n():
+            os.rename(ms, msv)
+            w(msn, RF.replace_once(M2_SPEC, '- **紅向**:紅向缺\n- **條文逐字**:x', '- **紅向**:\n- **條文逐字**:x'))
+            keep_old(msn)
+            keep_old(msv)
+
+        def fx14n():
+            os.remove(msn)
+            os.rename(msv, ms)
+            keep_old(ms)
+        cases.append((14, '收成改名成「M2_編制表_合併規格.md」(草稿改名作廢)後,紅向欄留空白也要抓到', br14n, fx14n))
         cases.append((14, '表格式規則條文的「驗收方式」格留空白',
                       lambda: (w(ms, RF.replace_once(M2_SPEC, '| Jim | 照抄 |', '| Jim |  |')), keep_old(ms)),
                       lambda: (w(ms, M2_SPEC), keep_old(ms))))

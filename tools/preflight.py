@@ -8,7 +8,7 @@
     (只驗到檔名層;節次號碼本身不驗 —— 索引只到檔名與章節標題,逐節號碼對不齊)
   2 00_索引.md 的修改日 ≥ 1_規格\\ 底下任一檔的修改日(索引自己與 _一頁、作廢檔、歷史資料夾不算)
   3 DC 根目錄只有五個主檔;無同名重複(「 (1)」這種 Drive 副本)、無未歸檔的 _作廢
-  4 每個模組 1_規格\\Mx\\ 頂層只有一份合併規格(10_SPEC_合併版*,不含作廢)
+  4 每個模組 1_規格\\Mx\\ 頂層只有一份合併規格(10_SPEC_合併版* 或 *_合併規格.md,不含作廢)
   5 五個主檔內無 sha256 / commit 號(git 短碼、C-編號)/ exit code / 日期戳(反引號內的路徑是指標,不算)/ 控制字元(反引號內也算);
     3_過程 頂層各帳(.md)無控制字元
   6 1_規格\\Mx\\ 頂層不得有「定案_」「修正單_」「規格書修正單_」開頭的檔(不含作廢)
@@ -162,10 +162,15 @@ def modules(dc):
     return [os.path.join(base, d) for d in sorted(os.listdir(base)) if re.match(r'M\d', d) and os.path.isdir(os.path.join(base, d))]
 
 
+def is_merged_spec(f):
+    """合併規格的檔名:草稿期 10_SPEC_合併版*;收成後 <模組>_合併規格.md(往來 007 第四項 4)。作廢不算。"""
+    return (f.startswith('10_SPEC_合併版') or f.endswith('_合併規格.md')) and '作廢' not in f and f.endswith('.md')
+
+
 def c4(dc):
     why = []
     for m in modules(dc):
-        merged = [f for f in os.listdir(m) if f.startswith('10_SPEC_合併版') and '作廢' not in f and os.path.isfile(os.path.join(m, f))]
+        merged = [f for f in os.listdir(m) if is_merged_spec(f) and os.path.isfile(os.path.join(m, f))]
         if len(merged) > 1:
             why.append('%s 有 %d 份 %s' % (os.path.basename(m), len(merged), merged))
     return (not why), ';'.join(why)
@@ -507,7 +512,7 @@ def merged_specs(dc):
     out = []
     for m in modules(dc):
         for f in sorted(os.listdir(m)):
-            if f.startswith('10_SPEC_合併版') and '作廢' not in f and f.endswith('.md'):
+            if is_merged_spec(f):
                 out.append(os.path.join(m, f))
     return out
 
