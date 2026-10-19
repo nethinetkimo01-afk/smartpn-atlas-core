@@ -8,6 +8,7 @@
 import argparse
 import hashlib
 import os
+import time
 import shutil
 import sys
 
@@ -57,6 +58,15 @@ def main():
         open(os.path.join(a.out, '附件_詳細清單_供查閱.html'), 'w', encoding='utf-8').write(t)
     if not os.path.isfile(os.path.join(dst_pk, 'approval.json')):    # 第十項 10-1:包必須帶核可記錄(出包預設未核准)
         raise SystemExit('安裝包 %s 沒有 approval.json(第十項:出包必須寫核可記錄)' % pk)
+    # 往來 004(2026-10-19):首次安裝的通道。核可檢查擋未核准的包,而首裝時不可能先有驗收記錄 → 出包同時產生
+    # 首裝例外.txt.範本(三行:本包 MANIFEST sha256 / Jim:同意首裝 / 出包日期,都由本程式填)。Jim 的動作只有把 .範本 去掉。
+    # 一鍵安裝第 0 步只認 首裝例外.txt(核可程式一字不改);範本內的 sha256 第 0 步會對本包 MANIFEST 實算 → 改一個字就擋。
+    # 不列入雜湊清單:列了,Jim 改名後第 1 步會因「找不到 首裝例外.txt.範本」停手(進 MANIFEST 則是循環:範本內容就是 MANIFEST 的 sha256)。
+    import hashlib
+    msha = hashlib.sha256(open(os.path.join(dst_pk, 'MANIFEST.json'), 'rb').read()).hexdigest()
+    tpl = os.path.join(a.out, '首裝例外.txt.範本')
+    with open(tpl, 'w', encoding='utf-8', newline='\r\n') as f:
+        f.write('%s\nJim:同意首裝\n%s\n' % (msha, time.strftime('%Y-%m-%d')))   # 半形冒號:核可程式只認「Jim:」(regex [::],一字不改)
     ents = [('%s/MANIFEST.json' % pk), ('%s/approval.json' % pk), snap_name, '129現場卡_Jim.html', '129上線操作卡.md', 'db_fingerprint.py', '內容指標.json', '啟動.bat', 'start_service.py']
     if a.confirm_root:
         with open(os.path.join(a.out, '安裝目標確認.json'), 'w', encoding='utf-8') as f:
