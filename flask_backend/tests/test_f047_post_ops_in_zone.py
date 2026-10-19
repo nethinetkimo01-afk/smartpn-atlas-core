@@ -3,6 +3,17 @@
 # 【已作廢 2026-10-10,依 BT-28~BT-32(post 清單掛 Model 層、動態、不得寫死)+ C-1382(post 切換,只讀 model_post_op)+ 中樞裁示 20261010_1450 條 6,原測舊寫死六組行為】
 #   範圍:★整檔(N-1 裁斷機 6 組、N-2 YINGHUI 2 組、N-5 D1 post ops、P2/S-*/T-* 皆以預設六組為前提)。
 #   本檔不刪(保留為歷史證據);斷言內容與判準一字未改,不得改成通過。清單見 flask_backend/tests/VOIDED_20261010.md
+# ----------------------------------------------------------------------
+# 【2026-10-19 改正 X-1/X-2(往來 003_中樞_五項裁定與包B範圍_20261019.md 第三項末段)】
+#   中樞裁:「方向反了 …… f047 現行就是固定六組 …… 不是作廢,是紅向本身寫反了 → 改正紅向,使其咬住規格現行要求」。
+#   查證:BT-29(8-4-3 動態增刪)已被 BT-38 取代 —— DC\1_規格\M1_IE\10_SPEC.md:4622「本節原文一個字都沒刪,現行以下面的 8-4-4 為準」;
+#   現行 10_SPEC.md:4641「六組固定:印线/画线｜削皮｜贴补强｜涂边｜热压｜打磨(這一行的順序 = 欄的左到右順序)」、
+#   :4642「每組三欄(標時 / 理論人數 / 實際人數)⇒ 18 欄」、:4643「沒有增、沒有刪、沒有折疊、不做動態」;
+#   理論人數公式 10_SPEC.md:494「`postN_理論人數` | 公式 | `post標時 ÷ (3600 ÷ EOLR)` | 灰底鎖死;標時空則空」(本節其餘仍有效,:487)。
+#   ⇒ X-1 = 裁斷機 post 組【恰好是那六組、照那個順序】;X-2 = D1 六組理論人數逐組 = 標時 ÷ (3600÷EOLR)、標時空則空。
+#   紅向改成破壞打在產品碼(database.py,RF.replace_once 錨點恰好一次,行程內 exec 改過的原始碼,不動磁碟上的檔)。
+#   寫入帳號改 editor(data_entry,已分派):manager 不能編 IE(10_SPEC.md 8-4-1 B2),admin 也被擋(app.py _require_ie_editor,C-983),原 mgr 帳號 P2 全 403。
+#   其餘斷言(N-*/Z-*/T-*/S-*)一字未改。
 # ======================================================================
 r"""F-047：分區 IE 秒**必須含 post 橫向工序欄群** —— 逐格對 GOLDEN_DATASET_v2 §2。
 
@@ -35,8 +46,39 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 import redframe as RF   # noqa: E402  紅向框架(第十六項第 1 件)
 VERDICTS = []
 FB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORK = os.path.join(tempfile.gettempdir(), 'f047_%d.db' % os.getpid())
+_OUT = os.environ.get('SMARTPN_TEST_OUT') or tempfile.gettempdir()
+WORK = os.path.join(_OUT, 'f047_%d.db' % os.getpid())
 R = []
+OBS = []            # 紅向框架用:(fid, ok, 觀測值) —— 只收 X-1/X-2
+CTRL = []           # 對照組結果(不計入)
+FIXED6 = ['印线/画线', '削皮', '贴补强', '涂边', '热压', '打磨']     # 10_SPEC.md:4641 逐字(順序 = 欄的左到右)
+# ── 紅向:破壞打在產品碼 database.py(行程內 exec 改過的原始碼;磁碟上的檔一字不動)──────────
+#   X-1 紅:裁斷機 post 組清單少掉最後一組(不是六組)
+#   X-2 紅:post 理論人數改成 標時 ÷ 3600(偏離 10_SPEC.md:494 的 ÷(3600÷EOLR))
+RED = {
+    'red_x1': ("'op_id': o['id'], 'seq': o['seq']} for o in dyn_ops]",
+               "'op_id': o['id'], 'seq': o['seq']} for o in dyn_ops][:-1]"),
+    'red_x2': ("p_ops = (sv / div) if sv is not None else None",
+               "p_ops = (sv / 3600.0) if sv is not None else None"),
+}
+
+
+def serve_red(mode):
+    """子行程入口:把 database.py 原始碼套上 RED[mode](RF.replace_once:錨點恰好一次、文字真的變了),
+    exec 成 `database` 模組放進 sys.modules,再照常跑 serve.py。錨點不中 → exit 97(呼叫端判機制層無效)。"""
+    import types, runpy
+    os.chdir(FB); sys.path.insert(0, FB)
+    p = os.path.join(FB, 'database.py')
+    src = open(p, encoding='utf-8').read()
+    try:
+        src2 = RF.replace_once(src, *RED[mode])
+    except RF.RedInvalid as e:
+        sys.stderr.write('RedInvalid:%s\n' % e)
+        raise SystemExit(97)
+    mod = types.ModuleType('database'); mod.__file__ = p
+    sys.modules['database'] = mod
+    exec(compile(src2, p, 'exec'), mod.__dict__)
+    runpy.run_path(os.path.join(FB, 'serve.py'), run_name='__main__')
 COOKIE = {}
 EOLR = 60
 DIV = 3600.0 / EOLR          # ＝60
@@ -52,9 +94,9 @@ def near(a, b, tol=1e-6):
     return a is not None and b is not None and abs(float(a) - float(b)) <= tol
 
 
-def freeport():
-    if os.environ.get('ATLAS_TEST_PORT'):        # 紅向修理隊:可指定埠(隊別埠範圍)
-        return int(os.environ['ATLAS_TEST_PORT'])
+def freeport(off=0):
+    if os.environ.get('ATLAS_TEST_PORT'):        # 紅向修理隊:可指定埠(隊別埠範圍);正向用此埠、紅向依序 +1、+2
+        return int(os.environ['ATLAS_TEST_PORT']) + off
     s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
 
 
@@ -75,7 +117,10 @@ def req(base, path, method='GET', body=None):
             except Exception:
                 return f.status, raw
     except urllib.error.HTTPError as e:
-        return e.code, None
+        try:                                     # 失敗時把後端那句原因帶回來(fail-loud;判準不變)
+            return e.code, {'_http_error': json.loads(e.read().decode('utf-8', 'replace')).get('error')}
+        except Exception:
+            return e.code, None
 
 
 def wait_health(base, t=30):
@@ -143,7 +188,8 @@ EXP_SEC = {
 BROKEN_SEC = {'裁斷機': 45.6, 'YINGHUI': 11.0}
 
 
-def main():
+def build_db():
+    """建一顆乾淨的測試庫(只建一次;每一輪複製一份用,正向/紅向起點相同)。"""
     sys.path.insert(0, FB)
     os.environ['ATLAS_DB'] = WORK
     import database as db
@@ -151,35 +197,86 @@ def main():
     c = sqlite3.connect(WORK); import migrate
     migrate.apply_all(c, verbose=False); c.commit(); c.close()
     db.create_user('mgr', '王經理', 'manager', 'uitest2026')
+    # ★寫入帳號:manager 不能編 IE(10_SPEC.md 8-4-1 B2);admin 也不行(app.py _require_ie_editor,C-983)⇒ 用 editor(data_entry)
+    db.create_user('ed', '測試編輯', 'data_entry', 'uitest2026')
 
-    port = freeport(); base = 'http://127.0.0.1:%d' % port
-    env = dict(os.environ, ATLAS_DB=WORK, ATLAS_PORT=str(port),
+
+def run(mode, seed6=False):
+    """mode = 'pos'(正向,產品原樣)或 RED 的鍵(破壞打在產品碼)。回 OBS(X-1/X-2 的 (fid, ok, 觀測值))。
+    seed6=True ＝【對照組】:夾具直接在 model_post_op 種下規格那六組(模擬「產品照 8-4-4 給六組」),
+    只用來證明 X-1/X-2 與兩個紅向在產品合規時分得開;★不計入正式判定(那是產品現狀,不是夾具)。"""
+    global R, COOKIE
+    R, COOKIE = [], {}
+    del OBS[:]
+    import shutil
+    work = WORK + '.' + mode + ('.ctrl' if seed6 else '')
+    shutil.copyfile(WORK, work)
+    off = (0 if mode == 'pos' else (1 + sorted(RED).index(mode))) + (3 if seed6 else 0)
+    port = freeport(off); base = 'http://127.0.0.1:%d' % port
+    env = dict(os.environ, ATLAS_DB=work, ATLAS_PORT=str(port),
                SKIP_SCHEMA_GUARD='1', PYTHONIOENCODING='utf-8')
-    srv = subprocess.Popen([sys.executable, '-u', 'serve.py'], cwd=FB, env=env,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if mode == 'pos':
+        cmd = [sys.executable, '-u', 'serve.py']
+    else:
+        cmd = [sys.executable, '-u', os.path.abspath(__file__), '--serve-red', mode]
+    errf = open(work + '.err', 'w+b')      # 不用 PIPE:服務 stderr 寫滿管道會卡住
+    srv = subprocess.Popen(cmd, cwd=FB, env=env,
+                           stdout=subprocess.DEVNULL, stderr=errf)
     print('=' * 92)
-    print('F-047：分區 IE 秒含 post 欄群　逐格對 GOLDEN_DATASET_v2 §2　port %d　EOLR=%d'
-          % (port, EOLR))
+    print('F-047［%s］：分區 IE 秒含 post 欄群　逐格對 GOLDEN_DATASET_v2 §2　port %d　EOLR=%d'
+          % (mode, port, EOLR))
     print('=' * 92)
     try:
-        ck('P0 隔離 serve.py 起得來', wait_health(base), base)
+        up = wait_health(base)
+        if not up and srv.poll() == 97:
+            errf.seek(0)
+            raise RF.RedInvalid((errf.read() or b'').decode('utf-8', 'replace').strip()[-300:])
+        ck('P0 隔離 serve.py 起得來', up, base)
         req(base, '/api/login', 'POST', {'username': 'mgr', 'password': 'uitest2026'})
         _, j = req(base, '/api/model/create', 'POST',
                    {'model_key': 'GD-M1', 'display_name': 'GOLDEN'})
         mid = (j or {}).get('model_id')
         ck('P1 建 Model GD-M1', bool(mid), 'model_id=%s' % mid)
+        # 建 Model = manager(app.py api_model_create → _require_manager_only);
+        # 寫 IE = 只有 data_entry 且已分派(app.py _require_ie_editor「if u['role'] not in ('data_entry',)」、_require_model_assigned)。
+        # 夾具:掛一顆 header + 一個 ART 到這個 Model,派給 ed(同 tests/seed_golden.py 的作法;只寫本輪暫存庫)
+        _ctrl_ops = {}
+        if mid:
+            _c = sqlite3.connect(work)
+            _h = _c.execute("INSERT INTO ob_header (model_name, eolr, run, created_at, updated_at)"
+                            " VALUES (?,?,?,datetime('now'),datetime('now'))", ('GOLDEN', EOLR, 6100)).lastrowid
+            _c.execute('INSERT INTO ob_articles (header_id, art, model_id) VALUES (?,?,?)', (_h, 'GD-ART-1', mid))
+            _u = _c.execute("SELECT id FROM sys_users WHERE username='ed'").fetchone()[0]
+            _c.execute("INSERT OR IGNORE INTO ie_assignments (header_id, user_id, assigned_at) VALUES (?,?,datetime('now'))", (_h, _u))
+            if seed6:       # 對照組:規格六組(10_SPEC.md:4641 逐字、逐序),legacy_key 取產品 database.py _POST_GROUP_KEY
+                for _i, (_nm, _k) in enumerate(zip(FIXED6, ['post_marking', 'post_skiving', 'post_attach',
+                                                            'post_edge', 'post_heat', 'post_polish']), 1):
+                    _ctrl_ops[_k] = _c.execute(
+                        'INSERT INTO model_post_op(model_id,segment,zone,seq,name_zh,name_vi,legacy_key,active,created_by)'
+                        ' VALUES (?,?,?,?,?,?,?,1,?)', (mid, 'cutting', '裁斷機', _i, _nm, None, _k, 'f047_ctrl')).lastrowid
+            _c.commit(); _c.close()
+        COOKIE.clear()
+        req(base, '/api/login', 'POST', {'username': 'ed', 'password': 'uitest2026'})
 
         print('\n── 一、輸入九道源頭欄（中樞裁定②）──')
         okn, bad = 0, []
         for seg, zone, seq, kw in SRC:
-            sc, _ = put(base, mid, seg, zone, seq, **kw)
+            sc, _pj = put(base, mid, seg, zone, seq, **kw)
             if sc == 200:
                 okn += 1
             else:
-                bad.append('%s/%s seq%d→HTTP %s' % (seg, zone, seq, sc))
+                bad.append('%s/%s seq%d→HTTP %s %s' % (seg, zone, seq, sc, (_pj or {}).get('_http_error') or ''))
         # ★不得無條件判綠：寫入筆數要真的數出來，失敗的逐筆點名（fail-loud）
         ck('P2 九道源頭欄全部寫入', okn == len(SRC),
            '成功 %d/%d%s' % (okn, len(SRC), ('；失敗：' + '／'.join(bad)) if bad else ''))
+        if seed6 and _ctrl_ops:
+            # 對照組夾具:有 model_post_op 時,post 標時存在長表(model_ie_post_value),由 post_values 寫入(database.py _ie_row_prepare)
+            _d1 = dict(SRC[0][3]); _d1.pop('post_marking_std', None); _d1.pop('post_heat_std', None)
+            _d1['post_values'] = [{'op_id': _ctrl_ops['post_marking'], 'std': 120},
+                                  {'op_id': _ctrl_ops['post_heat'], 'std': 60}]
+            _sc, _pj = put(base, mid, 'cutting', '裁斷機', 1, **_d1)
+            print('  (對照組夾具)D1 以 post_values 寫入 印线 120、热压 60 → HTTP %s %s'
+                  % (_sc, (_pj or {}).get('_http_error') or ''))
 
         print('\n── 二、分區 IE 秒逐格對（v2 §2）──')
         sheets = {s: sheet(base, mid, s) for s in ('cutting', 'stitching', 'assembly')}
@@ -234,31 +331,84 @@ def main():
            '印线 ops 期望 2.0／實得 %s；热压 ops 期望 1.0／實得 %s'
            % (r1.get('post_marking_ops'), r1.get('post_heat_ops')))
 
-        print('\n── 六、紅向自證：缺陷版的值必須與正確值分得開 ──')
-        ck('X-1 225.6 ≠ 45.6（若兩者相等，本測驗不出缺陷）',
-           abs(EXP_SEC['裁斷機'] - BROKEN_SEC['裁斷機']) > 1e-6,
-           '差 %.1f 秒 ＝ 印线 120 ＋ 热压 60' % (EXP_SEC['裁斷機'] - BROKEN_SEC['裁斷機']))
-        ck('X-2 56 ≠ 11', abs(EXP_SEC['YINGHUI'] - BROKEN_SEC['YINGHUI']) > 1e-6,
-           '差 45 秒 ＝ 烘鞋垫')
-        # 紅向框架:X-1/X-2 只比測試自己寫死的兩個常數(EXP_SEC vs BROKEN_SEC),被測程式沒跑 → 恆等式,照實判無效。
-        #   docstring 說的「刪 database.py 兩行」檔內沒有實作,不自行發明。
-        for _xn, _tg, _a, _b in (('X-1 225.6≠45.6', 'Z-1', EXP_SEC['裁斷機'], BROKEN_SEC['裁斷機']),
-                                 ('X-2 56≠11', 'Z-4', EXP_SEC['YINGHUI'], BROKEN_SEC['YINGHUI'])):
-            VERDICTS.append(RF.Verdict(_xn, _tg, RF.INVALID,
-                '作廢待裁(不計入):整檔已作廢(tests/VOIDED_20261010.md:8;檔頭第 2~4 行),被測 %s 在正向就紅'
-                '(P2 寫入全 403;本檔以「預設六組 post」為前提,依 BT-28~32 + C-1382 已被規格禁止);'
-                '原恆等式只比測試常數 %s 與 %s。不得把作廢檔改成通過,故不另造紅向' % (_tg, _a, _b)))
-            print('  ' + VERDICTS[-1].line())
+        print('\n── 六、現行規格 8-4-4:post 工序組固定六組(往來 003 第三項:改正紅向咬住現行要求)──')
+        # X-1:10_SPEC.md:4641「六組固定:印线/画线｜削皮｜贴补强｜涂边｜热压｜打磨(這一行的順序 = 欄的左到右順序)」
+        #      :4643「沒有增、沒有刪 …… 不做動態」⇒ 一個剛建、沒動過任何 post 清單的 Model,裁斷機就是這六組、這個順序。
+        labels = [p.get('label') for p in (zc.get('post_fields') or [])]
+        ok1 = labels == FIXED6
+        OBS.append(('X-1', ok1, labels))
+        ck('X-1 裁斷機 post 組 ＝ 固定六組且順序相同(10_SPEC.md:4641)', ok1,
+           '期望 %s／實得 %d 組 %s' % ('｜'.join(FIXED6), len(labels), '｜'.join(map(str, labels))))
+        # X-2:10_SPEC.md:494「postN_理論人數 = post標時 ÷ (3600 ÷ EOLR);標時空則空」,六組逐組量(D1 只填 印线 120、热压 60)。
+        #   key 對照取自產品 database.py `_POST_GROUP_KEY`(組名 → 欄名前綴),組名是規格逐字。
+        keymap = [('印线/画线', 'post_marking', 120), ('削皮', 'post_skiving', None), ('贴补强', 'post_attach', None),
+                  ('涂边', 'post_edge', None), ('热压', 'post_heat', 60), ('打磨', 'post_polish', None)]
+        got2, bad2 = {}, []
+        for lab, k, std in keymap:
+            v = r1.get(k + '_ops')
+            got2[lab] = v
+            exp = (std / DIV) if std is not None else None
+            if not ((exp is None and v is None) or (exp is not None and near(v, exp))):
+                bad2.append('%s 期望 %s 實得 %s' % (lab, exp, v))
+        ok2 = not bad2
+        OBS.append(('X-2', ok2, got2))
+        ck('X-2 D1 六組理論人數逐組 ＝ 標時÷(3600÷EOLR)、標時空則空(10_SPEC.md:494)', ok2,
+           '實得 %s%s' % (got2, ('；不符:' + '／'.join(bad2)) if bad2 else ''))
+    except RF.RedInvalid:
+        raise
     finally:
         srv.terminate()
         try:
             srv.wait(timeout=8)
         except Exception:
             srv.kill()
+        errf.close()
+        for _f in (work, work + '.err'):
+            try:
+                os.remove(_f)
+            except Exception:
+                pass
+    return list(OBS)
+
+
+def main():
+    build_db()
+    try:
+        pos = run('pos')
+        R_pos = list(R)
+        base = RF.observations(pos)
+        print('\n' + '=' * 92)
+        print('紅向:破壞打在產品碼 database.py(行程內;磁碟上的檔不動)')
+        for mode, tg, nm in (('red_x1', 'X-1', 'X-1 裁斷機 post 組少一組(清單切掉最後一組)'),
+                             ('red_x2', 'X-2', 'X-2 post 理論人數改成 標時÷3600')):
+            mech, res = None, []
+            try:
+                res = run(mode)
+            except RF.RedInvalid as e:
+                mech = str(e)
+            v = RF.judge(nm, tg, base, res, mech)
+            VERDICTS.append(v)
+            print('  ' + v.line())
+        # ── 對照組(不計入):夾具種下規格六組 → 證明 X-1/X-2 在產品合規時會綠、兩個紅向在那時會有效翻紅 ──
+        print('\n' + '=' * 92)
+        print('對照組(不計入正式判定):夾具在 model_post_op 種下規格六組,模擬「產品照 8-4-4 給六組」')
+        cpos = run('pos', seed6=True)
+        cbase = RF.observations(cpos)
+        for fid, ok, got in cpos:
+            CTRL.append('[對照正向] %s %s 實得 %s' % (fid, '綠' if ok else '紅', got))
+        for mode, tg, nm in (('red_x1', 'X-1', '對照 X-1 少一組'), ('red_x2', 'X-2', '對照 X-2 ÷3600')):
+            mech, res = None, []
+            try:
+                res = run(mode, seed6=True)
+            except RF.RedInvalid as e:
+                mech = str(e)
+            CTRL.append('[對照紅向] ' + RF.judge(nm, tg, cbase, res, mech).line())
+    finally:
         try:
             os.remove(WORK)
         except Exception:
             pass
+    R[:] = R_pos
 
     g = sum(1 for _, o in R if o); n = len(R)
     print('\n' + '=' * 92)
@@ -268,8 +418,13 @@ def main():
             print('  [紅] %s' % nm)
     print('=' * 92)
     print('紅向框架:' + RF.summary(VERDICTS))
+    for ln in CTRL:
+        print('  ' + ln)
     return 0 if g == n else 1
 
 
 if __name__ == '__main__':
+    if len(sys.argv) >= 3 and sys.argv[1] == '--serve-red':
+        serve_red(sys.argv[2])
+        sys.exit(0)
     sys.exit(main())
