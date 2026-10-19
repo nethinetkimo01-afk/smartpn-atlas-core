@@ -3,7 +3,8 @@
 任一項不過 → exit 1,工單退回中樞,執行端不准動手。結果第一行印在每份回報第一行:
     preflight 1~11:過/過/不過(原因)/…
 
-  1 工單每一項(## 第N項)至少引用一個規格檔,且該檔名在 1_規格\\00_索引.md 或 00_索引_逐節.md 查得到
+  1 工單每一項(## 第N項)至少引用一個規格檔,且該檔名在 1_規格\\00_索引.md 或 00_索引_逐節.md 查得到;
+    或引用索引一頁的條號(反引號內,例 `2-27`;往來協定四),且該條號在 00_索引_一頁.md 查得到
     (只驗到檔名層;節次號碼本身不驗 —— 索引只到檔名與章節標題,逐節號碼對不齊)
   2 00_索引.md 的修改日 ≥ 1_規格\\ 底下任一檔的修改日(索引自己與 _一頁、作廢檔、歷史資料夾不算)
   3 DC 根目錄只有五個主檔;無同名重複(「 (1)」這種 Drive 副本)、無未歸檔的 _作廢
@@ -11,7 +12,8 @@
   5 五個主檔內無 sha256 / commit 號(git 短碼、C-編號)/ exit code / 日期戳(反引號內的路徑是指標,不算)/ 控制字元(反引號內也算);
     3_過程 頂層各帳(.md)無控制字元
   6 1_規格\\Mx\\ 頂層不得有「定案_」「修正單_」「規格書修正單_」開頭的檔(不含作廢)
-  7 1_規格\\00_索引_一頁.md 與「用 00_索引.md 重產」逐字相同(索引更新就要重產:tools\\index_onepage.py)
+  7 1_規格\\00_索引_一頁.md 與「用 00_索引.md 重產」逐字相同(索引更新就要重產:tools\\index_onepage.py);
+    且條號不得位移(既有條號改指別的檔、原檔仍在索引 → 不過;基準 3_過程\\00_索引_條號基準.json)
   8 3_過程\\中樞判定帳.md 每一筆有 模組 / 節次 / 依據 三欄,且節次指的檔在索引查得到;查不到的筆數點名
   9 今天的 DC 快照(tools\\dc_snapshot.py)跑過,且紅 = 無(讀 3_過程\\dc_snapshot\\<今天>_result.json;第七項 3)
  10 工單裡不得拿「較新/較舊」「有紅向/沒紅向」當取代理由(「」內的引述、帶「不構成/不得/不算/刪掉」的否定句不算;第九項第 11 條)
@@ -87,8 +89,19 @@ def orders(dc, given):
                   + glob.glob(os.path.join(d, CHANNEL, '[0-9][0-9][0-9]_中樞_*.md')))
 
 
+INDEX_NO = re.compile(r'(?<![\d-])(\d-(?:[A-Z]-)?\d{2})(?![\d-])')
+
+
+def onepage_numbers(dc):
+    p = os.path.join(dc, '1_規格', '00_索引_一頁.md')
+    if not os.path.exists(p):
+        return set()
+    return set(re.findall(r'(?m)^\|\s*(\d+-(?:[A-Z]-)?\d{2})\s*\|', read(p)))
+
+
 def c1(dc, given):
     idx = index_text(dc)
+    nums = onepage_numbers(dc)
     bad = []
     for o in orders(dc, given):
         secs = re.split(r'(?m)^##\s+', read(o))[1:]
@@ -97,7 +110,9 @@ def c1(dc, given):
             if not re.match(r'第\s*\S+\s*項', head):
                 continue
             files = set(m.group(1) for m in SPECFILE.finditer(s))
-            ok = any(f in idx for f in files)
+            # 往來協定四:規格節次可寫「索引一頁的條號」(例 `2-27`);只認反引號裡、且一頁索引查得到的條號
+            refs = set(m.group(1) for b in re.findall(r'`([^`]+)`', s) for m in INDEX_NO.finditer(b))
+            ok = any(f in idx for f in files) or bool(refs & nums)
             if not ok:
                 bad.append('%s〈%s〉' % (os.path.basename(o), head[:20]))
     return (not bad), ('%d 項沒有查得到的規格節次,例 %s' % (len(bad), bad[:3]) if bad else '')
@@ -217,7 +232,17 @@ def c7(dc):
                        capture_output=True, encoding='utf-8', errors='replace')
     if r.returncode != 0:
         return False, '產生器失敗:' + r.stderr[-200:]
-    return (r.stdout == read(one)), ('' if r.stdout == read(one) else '00_索引.md 改過而一頁版沒重產')
+    if r.stdout != read(one):
+        return False, '00_索引.md 改過而一頁版沒重產'
+    bp = os.path.join(dc, '3_過程', '00_索引_條號基準.json')
+    if os.path.exists(bp):
+        import json
+        sys.path.insert(0, HERE)
+        import index_onepage as IO
+        bad = IO.shifts(json.load(open(bp, encoding='utf-8')), IO.mapping(read(one)))
+        if bad:
+            return False, '索引條號位移 %d 個(例 %s 原指 %s,現指 %s)' % (len(bad), bad[0][0], bad[0][1], bad[0][2])
+    return True, ''
 
 
 def c8(dc):

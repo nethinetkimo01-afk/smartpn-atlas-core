@@ -24,7 +24,8 @@ import redframe as RF            # noqa: E402
 
 REAL = r'D:\smartpn-datacenter\DC'
 CITE_OK = '- 依 `假引用來源.md` 第 4 行的「未填顯示紅字未填,零顯示灰色零」做。'
-ORDER0 = '# 工單\n\n## 第一項 · 測試\n\n依 `10_SPEC.md` §5-7 做,照判定帳 #1。\n' + CITE_OK + '\n'
+ORDER0 = ('# 工單\n\n## 第一項 · 測試\n\n依 `10_SPEC.md` §5-7 做,照判定帳 #1。\n' + CITE_OK + '\n\n'
+          '## 第二項 · 只引索引條號\n\n依索引 `1-01` 做。\n')
 CHAN0 = ('# 往來測試\n\n## 第一項 · 測試\n\n| 欄 | 內容 |\n|---|---|\n| **模組** | B 線 |\n'
          '| **規格節次** | `10_SPEC.md` §5-7 |\n| **依據 Jim 哪一句** | 2099-12-31「照規格做」 |\n\n做一件事。\n')
 M2_SPEC = ('# 假合併規格\n\n## 條號:a1 §一\n\n- **類型**:規則 — 測試\n- **狀態**:狀態待查\n'
@@ -177,6 +178,31 @@ def main():
                       lambda: w(eb, e0 + '| 2 | d | y | 過度結案 |  |\n'), lambda: w(eb, e0)))
         cases.append((10, '工單多一行「兩份條文以日期較新的為準,取代舊的」',
                       lambda: w(o, t0 + '\n兩份條文以日期較新的為準,取代舊的。\n'), lambda: w(o, t0)))
+        cases.append((1, '工單第二項只引一個一頁索引裡沒有的條號 `9-99`',
+                      lambda: w(o, RF.replace_once(t0, '依索引 `1-01` 做。', '依索引 `9-99` 做。')), lambda: w(o, t0)))
+        # 7b 索引條號位移:第 1 節中間插一列,繞過工具直接把一頁版重產成新內容(條號基準沒跟著動)
+        ixf = os.path.join(dc, '1_規格', '00_索引.md')
+        onef = os.path.join(dc, '1_規格', '00_索引_一頁.md')
+        ix0, one0 = open(ixf, encoding='utf-8').read(), open(onef, encoding='utf-8').read()
+        sys.path.insert(0, HERE)
+        import index_onepage as IO
+
+        def br7b():
+            L = ix0.split('\n')
+            first = next(i for i, l in enumerate(L) if l.startswith('| M1_IE'))
+            L.insert(first, '| M1_IE\\插隊.md | 插在中間 | x | 無 | 有效 |')
+            t = '\n'.join(L)
+            w(ixf, t)
+            w(onef, IO.build(t))
+            tm = time.time()
+            os.utime(ixf, (tm, tm))
+
+        def fx7b():
+            w(ixf, ix0)
+            w(onef, one0)
+            tm = time.time()
+            os.utime(ixf, (tm, tm))
+        cases.append((7, '索引第 1 節中間插一列、一頁版跟著重產(條號位移)', br7b, fx7b))
         # 12 檢查點
         rf = os.path.join(dc, '5_產出', '測試子項結果.md')
         rf0 = open(rf, encoding='utf-8').read()
