@@ -32,6 +32,8 @@
   第 1、10、13、15 項的工單範圍都含往來資料夾的中樞指令檔
  17 封閉清單(00_中樞必讀 第 13 條;往來 003 第一項 4):5_產出\\更新包\\包清單\\*.json 每一份,
     git rev-list base_commit..MANIFEST 的 target_commit 裡每個 commit 都要在清單某一項的 commits 裡;多一個 → 不過
+ 18 禁止 heredoc 寫檔(往來 003 第五項;heredoc 吃反斜線第四次):掃 Claude Code 對話紀錄(~\\.claude\\projects\\<本專案>\\*.jsonl
+    與 subagents\\*.jsonl),生效時間(2026-10-19T03:10Z = 003 開立)之後執行過的 Bash 指令出現 heredoc(<<EOF / <<'EOF' / <<-EOF)→ 不過
  16 閘自檢(預防一第 3 點):今天的 tools\\gate_selfcheck.py 跑過,且每道閘都翻紅(讀 3_過程\\閘自檢\\<今天>.json)
 
 用法:python tools/preflight.py [--dc D:\\smartpn-datacenter\\DC] [--order 工單.md ...]
@@ -662,9 +664,50 @@ def c_packlist(dc, repo=None):
     return (not why), (';'.join(why) if why else '%d 份清單、%d 個 commit 全在清單內' % (len(files), n))
 
 
+HEREDOC = re.compile(r"<<-?\s*['\"]?[A-Za-z_][A-Za-z0-9_]*['\"]?")
+HEREDOC_SINCE = '2026-10-19T03:10:00Z'
+TRANSCRIPTS = os.path.join(os.path.expanduser('~'), '.claude', 'projects', 'D--smartpn-mp-model-wt')
+
+
+def c_heredoc(dc, root=None, since=None):
+    import json
+    root = root or os.environ.get('PREFLIGHT_TRANSCRIPTS') or TRANSCRIPTS
+    since = since or HEREDOC_SINCE
+    files = glob.glob(os.path.join(root, '*.jsonl')) + glob.glob(os.path.join(root, '*', 'subagents', '*.jsonl'))
+    if not files:
+        return False, '找不到對話紀錄(%s),無從證明沒用 heredoc' % root
+    hits, n = [], 0
+    for f in files:
+        if datetime.datetime.fromtimestamp(os.path.getmtime(f), datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ') < since:
+            continue
+        with open(f, encoding='utf-8', errors='replace') as fh:
+            for ln in fh:
+                if '"Bash"' not in ln:
+                    continue
+                try:
+                    d = json.loads(ln)
+                except ValueError:
+                    continue
+                ts = d.get('timestamp') or ''
+                if ts < since:
+                    continue
+                msg = d.get('message') or {}
+                for c in (msg.get('content') if isinstance(msg, dict) and isinstance(msg.get('content'), list) else []):
+                    if c.get('type') == 'tool_use' and c.get('name') == 'Bash':
+                        n += 1
+                        cmd = (c.get('input') or {}).get('command', '')
+                        # 雙引號字串裡的「<<'EOF'」是被引用的字,不是 shell 的 heredoc(例:python -c "...<<'EOF'...")
+                        bare = re.sub(r'"(?:' + chr(92) + chr(92) + r'.|[^"' + chr(92) + chr(92) + r'])*"', '""', cmd)
+                        if HEREDOC.search(bare):
+                            hits.append('%s %s「%s」' % (os.path.basename(f)[:12], ts[:19], cmd[:60].replace('\n', ' ')))
+    if hits:
+        return False, '生效後用了 heredoc %d 次:%s' % (len(hits), hits[:3])
+    return True, '生效後 Bash 指令 %d 筆,heredoc 0' % n
+
+
 def run(dc, given=None, today=None):
     res = [c1(dc, given), c2(dc), c3(dc), c4(dc), c5(dc), c6(dc), c7(dc), c8(dc), c_snapshot(dc, today), c9(dc, given), c_errbook(dc),
-           c_checkpoint(dc), c_cite(dc, given), c_clause(dc), c_judge(dc, given), c_selfcheck(dc, today), c_packlist(dc)]
+           c_checkpoint(dc), c_cite(dc, given), c_clause(dc), c_judge(dc, given), c_selfcheck(dc, today), c_packlist(dc), c_heredoc(dc)]
     return res
 
 

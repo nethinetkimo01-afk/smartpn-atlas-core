@@ -23,6 +23,12 @@ import check_readline as CR      # noqa: E402
 import redframe as RF            # noqa: E402
 
 REAL = r'D:\smartpn-datacenter\DC'
+TR = []
+
+
+def _tr_line(cmd):
+    ts = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    return json.dumps({'timestamp': ts, 'message': {'content': [{'type': 'tool_use', 'name': 'Bash', 'input': {'command': cmd}}]}})
 PK_SHAS = []
 CITE_OK = '- 依 `假引用來源.md` 第 4 行的「未填顯示紅字未填,零顯示灰色零」做。'
 ORDER0 = ('# 工單\n\n## 第一項 · 測試\n\n依 `10_SPEC.md` §5-7 做,照判定帳 #1。\n' + CITE_OK + '\n\n'
@@ -86,6 +92,11 @@ def build(base):
                   'items': [{'#': 1, '項目': '清單內那一項', 'commits': [shas[1]]}]}, ensure_ascii=False))
     w(os.path.join(dc, '5_產出', '更新包', 'T', 'MANIFEST.json'), json.dumps({'target_commit': g('rev-parse', shas[1])}))
     PK_SHAS[:] = shas
+    # 18 禁止 heredoc:假的對話紀錄資料夾,一筆不含 heredoc 的 Bash 指令(時間 = 現在)
+    tdir = os.path.join(base, 'transcripts')
+    os.environ['PREFLIGHT_TRANSCRIPTS'] = tdir
+    TR[:] = [os.path.join(tdir, 's.jsonl'), _tr_line('python tools/x.py')]
+    w(TR[0], TR[1] + '\n')
     # 檢查點:結果檔先寫、狀態檔後寫(狀態檔寫到子項名稱)
     w(os.path.join(dc, '5_產出', '測試子項結果.md'), '# 結果\n')
     w(os.path.join(dc, '3_過程', '檢查點帳.md'), '# 檢查點帳\n\n| # | 完成時間 | 子項 | 結果檔 | Drive 檔 id |\n|---|---|---|---|---|\n'
@@ -271,6 +282,10 @@ def main():
         mf0 = open(mf, encoding='utf-8').read()
         cases.append((17, '包的目標 commit 改成清單外多一個 commit 的那一版(封閉清單多一項)',
                       lambda: w(mf, json.dumps({'target_commit': PK_SHAS[2]})), lambda: w(mf, mf0)))
+        # 18 禁止 heredoc:紀錄裡多一筆用 heredoc 寫檔的指令
+        cases.append((18, '對話紀錄多一筆 heredoc 寫檔(python - <<EOF)',
+                      lambda: w(TR[0], TR[1] + '\n' + _tr_line("python - <<'EOF'\nopen('a','w').write('x')\nEOF") + '\n'),
+                      lambda: w(TR[0], TR[1] + '\n')))
         # 16 閘自檢
         gs = os.path.join(dc, '3_過程', '閘自檢', today_s() + '.json')
         gs0 = open(gs, encoding='utf-8').read()
