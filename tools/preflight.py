@@ -8,7 +8,8 @@
   2 00_索引.md 的修改日 ≥ 1_規格\\ 底下任一檔的修改日(索引自己與 _一頁、作廢檔、歷史資料夾不算)
   3 DC 根目錄只有五個主檔;無同名重複(「 (1)」這種 Drive 副本)、無未歸檔的 _作廢
   4 每個模組 1_規格\\Mx\\ 頂層只有一份合併規格(10_SPEC_合併版*,不含作廢)
-  5 五個主檔內無 sha256 / commit 號(git 短碼、C-編號)/ exit code / 日期戳(反引號內的路徑是指標,不算)/ 控制字元(反引號內也算)
+  5 五個主檔內無 sha256 / commit 號(git 短碼、C-編號)/ exit code / 日期戳(反引號內的路徑是指標,不算)/ 控制字元(反引號內也算);
+    3_過程 頂層各帳(.md)無控制字元
   6 1_規格\\Mx\\ 頂層不得有「定案_」「修正單_」「規格書修正單_」開頭的檔(不含作廢)
   7 1_規格\\00_索引_一頁.md 與「用 00_索引.md 重產」逐字相同(索引更新就要重產:tools\\index_onepage.py)
   8 3_過程\\中樞判定帳.md 每一筆有 模組 / 節次 / 依據 三欄,且節次指的檔在索引查得到;查不到的筆數點名
@@ -161,6 +162,9 @@ def dirty_hits(text):
     return hits
 
 
+CTRL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]')
+
+
 def c5(dc):
     why = []
     for f in MAIN:
@@ -170,7 +174,30 @@ def c5(dc):
         h = dirty_hits(read(p))
         if h:
             why.append('%s %d 處(例 L%d %s「%s」)' % (f, len(h), h[0][0], h[0][1], h[0][2]))
-    return (not why), ';'.join(why)
+    # 3_過程 頂層的帳(工具與執行端天天寫):只查控制字元(錯誤帳第 7 筆;2026-10-19 引用補註又寫進一個 NUL)。
+    # 8~9 月就壞掉的 6 本(原文是 \\3、\\03 還是 \\003 已無從確定,不猜著修)記在 3_過程\\控制字元_既有.json:
+    # 照報不照擋;某本的個數變多、或出現基準外的帳有控制字元 → 不過。
+    base = {}
+    bp = os.path.join(dc, '3_過程', '控制字元_既有.json')
+    if os.path.exists(bp):
+        import json
+        base = json.load(open(bp, encoding='utf-8'))
+    known = []
+    for p in sorted(glob.glob(os.path.join(dc, '3_過程', '*.md'))):
+        t = read(p)
+        n = len(CTRL.findall(t))
+        if not n:
+            continue
+        f = os.path.basename(p)
+        if n <= base.get(f, 0):
+            known.append(f)
+            continue
+        m = CTRL.search(t)
+        ln = t.count('\n', 0, m.start()) + 1
+        why.append('3_過程\\%s 控制字元 %d 個(基準 %d;例 L%d 0x%02x)' % (f, n, base.get(f, 0), ln, ord(m.group(0))))
+    if why:
+        return False, ';'.join(why)
+    return True, ('3_過程 既有控制字元 %d 本照報' % len(known)) if known else ''
 
 
 def c6(dc):

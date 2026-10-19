@@ -139,6 +139,10 @@ def main():
         st = os.path.join(dc, '00_現在狀態.md')
         s0 = open(st, encoding='utf-8').read()
         cases.append((5, '00_現在狀態.md 混進一行「build=82b1f19d8138」', lambda: w(st, s0 + '\nbuild=82b1f19d8138\n'), lambda: w(st, s0)))
+        eb5 = os.path.join(dc, '3_過程', '錯誤帳.md')
+        cases.append((5, '3_過程 的帳混進一個 NUL(heredoc 把 \\00 吃成八進位,2026-10-19 實得)',
+                      lambda: w(eb5, open(eb5, encoding='utf-8').read() + 'x `DC' + chr(0) + '_y`\n'),
+                      lambda: w(eb5, open(eb5, encoding='utf-8').read().replace('x `DC' + chr(0) + '_y`\n', ''))))
         cases.append((5, '00_現在狀態.md 反引號路徑裡混進控制字元(heredoc 把 \\2026 吃成八進位)',
                       lambda: w(st, s0 + '\n見 `5_產出' + chr(0x82) + '61017_預防`\n'), lambda: w(st, s0)))
         # 6 模組底下新增定案檔
