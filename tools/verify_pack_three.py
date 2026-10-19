@@ -14,8 +14,34 @@ import importlib.util
 import json
 import os
 import shutil
+import stat
 import sys
 import tempfile
+import time
+
+
+def _clear_ro(func, path, exc):
+    """rmtree 碰到唯讀檔 / 唯讀資料夾:拿掉唯讀屬性再刪一次。"""
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def rm_tree_retry(path, tries=10):
+    """移走包內碼那一步用。根因(2026-10-19 實得三次 WinError 5):DC 裡的安裝包資料夾帶 Windows「唯讀」屬性
+    (雲端硬碟同步後才有;10-17 那包當時沒有),copytree 把屬性一起複製,rmdir 唯讀資料夾被拒 —— 檔刪得掉、資料夾刪不掉。
+    做法:碰到存取被拒先拿掉唯讀再刪;仍不行再等 1 秒重試,最多 tries 次。最後確認路徑真的不在(破壞有下成功)才回;
+    沒刪掉就丟例外,不得當成「移走了」。"""
+    for i in range(tries):
+        try:
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(path, onexc=_clear_ro)
+            else:
+                shutil.rmtree(path, onerror=_clear_ro)
+        except PermissionError:
+            time.sleep(1)
+        if not os.path.exists(path):
+            return i + 1
+    raise RuntimeError('移不走 %s(重試 %d 次仍在)' % (path, tries))
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 sys.dont_write_bytecode = True
@@ -113,13 +139,15 @@ def main():
         print('\n二 移走包內碼必紅')
         pa = os.path.join(tmp, 'notree')
         shutil.copytree(pack, pa)
-        shutil.rmtree(os.path.join(pa, 'tree'))
+        n_try = rm_tree_retry(os.path.join(pa, 'tree'))
+        print('  (tree/ 移走:第 %d 次成功,路徑已不在)' % n_try)
         ok, det = integrity(pa, root)
         ck('2-1 整個 tree/ 移走 → 0-5 擋', ok is False, det)
         pb = os.path.join(tmp, 'onefile')
         shutil.copytree(pack, pb)
         victim = 'tree/flask_backend/serve.py' if 'tree/flask_backend/serve.py' in files else tree[0]
         os.remove(os.path.join(pb, *victim.split('/')))
+        assert not os.path.exists(os.path.join(pb, *victim.split('/'))), '破壞沒下成功:%s 還在' % victim
         ok, det = integrity(pb, root)
         ck('2-2 移走一個程式樹檔(%s)→ 0-5 擋且指名該檔' % victim, ok is False and victim in det, det[:300])
     finally:
