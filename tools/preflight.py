@@ -36,6 +36,8 @@
     git rev-list base_commit..MANIFEST 的 target_commit 裡每個 commit 都要在清單某一項的 commits 裡;多一個 → 不過
  18 禁止 heredoc 寫檔(往來 003 第五項;heredoc 吃反斜線第四次):掃 Claude Code 對話紀錄(~\\.claude\\projects\\<本專案>\\*.jsonl
     與 subagents\\*.jsonl),生效時間(2026-10-19T03:10Z = 003 開立)之後執行過的 Bash 指令出現 heredoc(<<EOF / <<'EOF' / <<-EOF)→ 不過
+ 19 事實表是唯一真相(往來 006 第四項):DC 根目錄 + 1_規格 現行層的 .md,凡出現 00_事實表.md 涵蓋的事的值(FACT_RULES 有樣式的那幾件),
+    與表裡「Jim確認 / 中樞裁定」那一列的現行值不同 → 不過,印哪個檔哪一行對表裡哪一列;待確認或現行值留空的事不比對,只記「未定」
  16 閘自檢(預防一第 3 點):今天的 tools\\gate_selfcheck.py 跑過,且每道閘都翻紅(讀 3_過程\\閘自檢\\<今天>.json)
 
 用法:python tools/preflight.py [--dc D:\\smartpn-datacenter\\DC] [--order 工單.md ...]
@@ -143,7 +145,7 @@ def c2(dc):
 
 def c3(dc):
     files = sorted(f for f in os.listdir(dc) if os.path.isfile(os.path.join(dc, f)))
-    extra = [f for f in files if f not in MAIN]
+    extra = [f for f in files if f not in MAIN and f != FACTS]   # 00_事實表.md = 乾淨區(往來 006 第二項)
     missing = [f for f in MAIN if f not in files]
     dup = [f for f in files if re.search(r'\s\(\d+\)\.', f)]
     void = [f for f in files if '作廢' in f]
@@ -762,9 +764,83 @@ def c_heredoc(dc, root=None, since=None):
     return True, '生效後 Bash 指令 %d 筆,heredoc 0' % n
 
 
+# ── 19 事實表是唯一真相(往來 006 第四項)──────────────────────────────────────
+FACTS = '00_事實表.md'
+# 事 → (抓值的樣式(第 1 組 = 值), 正規化)。只放能機械判定、不會把合法引述誤判的樣式;
+# 表裡有、這裡沒有的事 = 「不比對(無樣式)」照報,不當過也不當紅。
+_lo = lambda s: s.lower().rstrip('\\/')  # noqa: E731
+FACT_RULES = {
+    '129 的電腦名稱': (re.compile(r'(?i)\b(ME-?129)\b'), lambda s: s.upper()),
+    '129 的正式入口埠': (re.compile(r'(?i)\b(?:ME-?129|172\.16\.1\.29):(\d{2,5})\b'), str),
+    '129 的正式入口網址': (re.compile(r'(?i)\b(https?://(?:ME-?129|172\.16\.1\.29)(?::\d{2,5})?)'), _lo),
+    '開發站的測試帳號與密碼': (re.compile(r'(?:5140|測試站)[^\n]{0,120}?密碼\s*/?\s*`?([A-Za-z0-9._-]+)'), str),
+    '共享資料夾(更新)': (re.compile(r'(\\\\[\w.-]+\\[^\s`|]*?IE系統更新)'), _lo),
+    '共享資料夾(備份)': (re.compile(r'(\\\\[\w.-]+\\[^\s`|]*?IE系統備份)'), _lo),
+    'Jim 真檔存放處(本機)': (re.compile(r'([A-Za-z]:\\[^\s`|]*?0_原始檔_Jim)'), _lo),
+}
+
+
+def fact_rows(dc):
+    """回傳 {事: (列號, 現行值, 確認狀態)};讀不到表 → None。"""
+    p = os.path.join(dc, FACTS)
+    if not os.path.exists(p):
+        return None
+    out = {}
+    for c in table_rows(read(p)):
+        if len(c) < 4 or c[0] in ('#', '---') or c[1] == '事':
+            continue
+        out[c[1]] = (c[0], c[2], c[3].strip('`'))
+    return out
+
+
+def fact_value(name, cell):
+    """表格的現行值格 → 正規化後的值(取第一個反引號內的字;密碼取 密碼 後面那個)。"""
+    rule = FACT_RULES[name]
+    vals = re.findall(r'`([^`]+)`', cell)
+    if not vals:
+        return None
+    v = vals[-1] if name == '開發站的測試帳號與密碼' else vals[0]
+    return rule[1](v)
+
+
+def clean_layer(dc):
+    out = [os.path.join(dc, f) for f in sorted(os.listdir(dc)) if f.endswith('.md') and f != FACTS and os.path.isfile(os.path.join(dc, f))]
+    for root, dirs, files in os.walk(os.path.join(dc, '1_規格')):
+        dirs[:] = sorted(d for d in dirs if d != '9_歸檔' and '歷史' not in d and '作廢' not in d)
+        out += [os.path.join(root, f) for f in sorted(files) if f.endswith('.md') and '作廢' not in f]
+    return out
+
+
+def c_facts(dc):
+    rows = fact_rows(dc)
+    if rows is None:
+        return False, '沒有 %s(乾淨區),無從比對' % FACTS
+    want, undecided, norule = {}, [], []
+    for name, (no, val, st) in rows.items():
+        if st not in ('Jim確認', '中樞裁定') or not val.strip():
+            undecided.append(no)
+        elif name not in FACT_RULES:
+            norule.append(no)
+        else:
+            want[name] = (no, fact_value(name, val))
+    bad = []
+    for p in clean_layer(dc):
+        rel = os.path.relpath(p, dc)
+        for i, ln in enumerate(read(p).split('\n'), 1):
+            for name, (no, v) in want.items():
+                for m in FACT_RULES[name][0].finditer(ln):
+                    got = FACT_RULES[name][1](m.group(1))
+                    if got != v:
+                        bad.append('%s L%d「%s」≠ 事實表第 %s 列 %s' % (rel, i, m.group(1), no, v))
+    tail = '比對 %d 件、未定 %d 件(%s)、不比對(無樣式)%d 件' % (len(want), len(undecided), ','.join(undecided), len(norule))
+    if bad:
+        return False, '%d 處與事實表不同:%s;%s' % (len(bad), bad[:5], tail)
+    return True, tail
+
+
 def run(dc, given=None, today=None):
     res = [c1(dc, given), c2(dc), c3(dc), c4(dc), c5(dc), c6(dc), c7(dc), c8(dc), c_snapshot(dc, today), c9(dc, given), c_errbook(dc),
-           c_checkpoint(dc), c_cite(dc, given), c_clause(dc), c_judge(dc, given), c_selfcheck(dc, today), c_packlist(dc), c_heredoc(dc)]
+           c_checkpoint(dc), c_cite(dc, given), c_clause(dc), c_judge(dc, given), c_selfcheck(dc, today), c_packlist(dc), c_heredoc(dc), c_facts(dc)]
     return res
 
 

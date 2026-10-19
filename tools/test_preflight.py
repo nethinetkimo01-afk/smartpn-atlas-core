@@ -103,6 +103,13 @@ def build(base):
     w(os.path.join(share, '129現場驗收單.md'), '# x\n')
     w(os.path.join(share, '_歷史包', '作廢_舊包', 'a.txt'), 'x\n')
     w(os.path.join(dc, '5_產出', '_歷史', '作廢_舊結果.md'), '# x\n')
+    # 19 事實表:兩件中樞裁定(埠、網址)+ 一件待確認(不比對);乾淨層一行寫對的網址(對照組:對的值不紅)
+    w(os.path.join(dc, '00_事實表.md'), '# 00_事實表\n\n| # | 事 | 現行值 | 確認狀態 | 出處 | 其他已知版本(髒) |\n|---|---|---|---|---|---|\n'
+      '| 2a | 129 的正式入口埠 | `5000` | `中樞裁定` | 假出處 | 無 |\n'
+      '| 2b | 129 的正式入口網址 | `http://ME129:5000` | `中樞裁定` | 假出處 | 無 |\n'
+      '| 4 | 129 的資料庫位置 |  | `待確認` | 無 | 無 |\n')
+    with open(os.path.join(dc, '00_中樞工作法.md'), 'a', encoding='utf-8', newline='\n') as f:
+        f.write('\n員工書籤 http://ME129:5000\n')
     # 檢查點:結果檔先寫、狀態檔後寫(狀態檔寫到子項名稱)
     w(os.path.join(dc, '5_產出', '測試子項結果.md'), '# 結果\n')
     w(os.path.join(dc, '3_過程', '檢查點帳.md'), '# 檢查點帳\n\n| # | 完成時間 | 子項 | 結果檔 | Drive 檔 id |\n|---|---|---|---|---|\n'
@@ -307,6 +314,15 @@ def main():
         cases.append((14, '表格式規則條文的「驗收方式」格留空白',
                       lambda: (w(ms, RF.replace_once(M2_SPEC, '| Jim | 照抄 |', '| Jim |  |')), keep_old(ms)),
                       lambda: (w(ms, M2_SPEC), keep_old(ms))))
+        # 19 事實表(往來 006 第四項指定:乾淨檔寫一個與事實表不同的埠 → 翻紅;改回去轉綠)
+        wf = os.path.join(dc, '00_中樞工作法.md')
+        wf0 = open(wf, encoding='utf-8').read()
+        cases.append((19, '乾淨檔 00_中樞工作法.md 寫「http://ME129:5001」(與事實表埠 5000 不同,006 指定)',
+                      lambda: w(wf, wf0 + '另一處寫 http://ME129:5001\n'), lambda: w(wf, wf0)))
+        ff = os.path.join(dc, '00_事實表.md')
+        ff0 = open(ff, encoding='utf-8').read()
+        cases.append((19, '事實表埠那一列改成 5001(乾淨層原本對的 5000 變成不同)',
+                      lambda: w(ff, RF.replace_once(ff0, '| `5000` |', '| `5001` |')), lambda: w(ff, ff0)))
         # 15 判定三欄擋
         cases.append((15, '工單引用判定帳沒有的 #9',
                       lambda: w(o, RF.replace_once(t0, '照判定帳 #1', '照判定帳 #9')), lambda: w(o, t0)))
