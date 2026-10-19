@@ -25,6 +25,8 @@ import redframe as RF            # noqa: E402
 REAL = r'D:\smartpn-datacenter\DC'
 CITE_OK = '- 依 `假引用來源.md` 第 4 行的「未填顯示紅字未填,零顯示灰色零」做。'
 ORDER0 = '# 工單\n\n## 第一項 · 測試\n\n依 `10_SPEC.md` §5-7 做,照判定帳 #1。\n' + CITE_OK + '\n'
+CHAN0 = ('# 往來測試\n\n## 第一項 · 測試\n\n| 欄 | 內容 |\n|---|---|\n| **模組** | B 線 |\n'
+         '| **規格節次** | `10_SPEC.md` §5-7 |\n| **依據 Jim 哪一句** | 2099-12-31「照規格做」 |\n\n做一件事。\n')
 M2_SPEC = ('# 假合併規格\n\n## 條號:a1 §一\n\n- **類型**:規則 — 測試\n- **狀態**:狀態待查\n'
            '- **驗收方式**:驗收缺 — 原文沒有驗收標示段,本條屬規則\n- **紅向**:紅向缺\n- **條文逐字**:x\n\n'
            '## 條號:a1 §二\n\n- **類型**:紀錄 — 測試\n- **條文逐字**:y\n\n'
@@ -62,6 +64,7 @@ def build(base):
     w(os.path.join(dc, '1_規格', '00_索引_逐節.md'), '# 逐節\n')
     subprocess.run([sys.executable, os.path.join(HERE, 'index_onepage.py'), '--dc', dc], capture_output=True)
     w(os.path.join(dc, '2_指令', '工單_測試.md'), ORDER0)
+    w(os.path.join(dc, '2_指令', '00_中樞與執行端往來', '001_中樞_測試_20991231.md'), CHAN0)
     w(os.path.join(dc, '3_過程', '引用補註.md'), '# 引用補註\n\n| 工單 | 行 | 該行開頭 | 引用檔 | 行號 | 說明 |\n|---|---|---|---|---|---|\n')
     w(os.path.join(dc, '3_過程', '閘自檢', today_s() + '.json'), json.dumps({'day': today_s(), 'gates': 3, 'runs': [], 'red': []}))
     # 檢查點:結果檔先寫、狀態檔後寫(狀態檔寫到子項名稱)
@@ -211,6 +214,10 @@ def main():
         cases.append((15, '判定帳多一筆「依據」空白的 #2,工單引用它(第 8 項也同時紅)',
                       lambda: (w(jd, j0 + '| 2 | t | M1_IE | `10_SPEC.md` §5-7 |  | z |\n'), w(o, RF.replace_once(t0, '照判定帳 #1', '照判定帳 #2'))),
                       lambda: (w(jd, j0), w(o, t0)), [8, 15]))
+        # 15b 往來指令一項缺三欄之一
+        chf = os.path.join(dc, '2_指令', '00_中樞與執行端往來', '001_中樞_測試_20991231.md')
+        cases.append((15, '往來指令檔第一項拿掉「依據 Jim 哪一句」那一行(往來協定四:三欄缺一該項無效)',
+                      lambda: w(chf, RF.replace_once(CHAN0, '| **依據 Jim 哪一句** | 2099-12-31「照規格做」 |\n', '')), lambda: w(chf, CHAN0)))
         # 16 閘自檢
         gs = os.path.join(dc, '3_過程', '閘自檢', today_s() + '.json')
         gs0 = open(gs, encoding='utf-8').read()

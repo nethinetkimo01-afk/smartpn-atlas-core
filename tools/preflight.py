@@ -24,7 +24,9 @@
  14 條文源頭擋(預防三):每個模組的合併規格,類型 = 規則 的每一條「驗收方式」「紅向」兩欄都要有字
     (原文沒寫就標「驗收缺」「紅向缺」,標了也算填;沒標類型的當規則查);認得「## 條號」區塊式與六欄表格式(要有「條號」欄)兩種
  15 判定三欄擋(預防四):中樞判定帳每一筆 模組 / 節次 / 依據 Jim 哪一句 三欄缺一 → 該筆無效;
-    工單引用(判定帳 #N、判定 #N)無效或不存在的判定 → 不過
+    工單引用(判定帳 #N、判定 #N)無效或不存在的判定 → 不過;
+    往來資料夾(2_指令\\00_中樞與執行端往來\\NNN_中樞_*.md)每個「## 第N項」三欄缺一 → 該項無效 → 不過(往來協定四)
+  第 1、10、13、15 項的工單範圍都含往來資料夾的中樞指令檔
  16 閘自檢(預防一第 3 點):今天的 tools\\gate_selfcheck.py 跑過,且每道閘都翻紅(讀 3_過程\\閘自檢\\<今天>.json)
 
 用法:python tools/preflight.py [--dc D:\\smartpn-datacenter\\DC] [--order 工單.md ...]
@@ -52,6 +54,7 @@ DIRTY = [
 ]
 BACKTICK = re.compile(r'`[^`]*`')
 SPECFILE = re.compile(r'([^\s`\\/「」()(),、:]+?(?: \(\d+\))?\.(?:md|xlsx|csv))')   # 認得 Drive 副本的「 (1)」檔名
+CHANNEL = '00_中樞與執行端往來'       # 往來協定(2026-10-19):中樞指令只從這裡來,每一項要帶三欄
 SUPERSEDE_BAD = re.compile(r'(較新|較舊|有紅向|沒紅向|無紅向)')
 SUPERSEDE_CTX = re.compile(r'取代|蓋過|蓋掉|為準|勝過|優先')
 NEGATION = re.compile(r'不構成|不得|不算|不是|刪掉|不准|禁止|不可')
@@ -79,7 +82,8 @@ def orders(dc, given):
     if given:
         return given
     d = os.path.join(dc, '2_指令')
-    return sorted(glob.glob(os.path.join(d, '工單_*.md')) + glob.glob(os.path.join(d, '夜間工單_*.md')))
+    return sorted(glob.glob(os.path.join(d, '工單_*.md')) + glob.glob(os.path.join(d, '夜間工單_*.md'))
+                  + glob.glob(os.path.join(d, CHANNEL, '[0-9][0-9][0-9]_中樞_*.md')))
 
 
 def c1(dc, given):
@@ -522,7 +526,28 @@ def judge_rows(dc):
     return rows
 
 
+def channel_items(dc, given=None):
+    """往來資料夾的中樞指令:每個「## 第N項」要有 模組 / 規格節次 / 依據 Jim 哪一句 三欄且有字。回傳 [(檔, 項, 缺哪欄)]。"""
+    bad = []
+    for o in orders(dc, given):
+        if CHANNEL not in o:
+            continue
+        for sec in re.split(r'(?m)^##\s+', read(o))[1:]:
+            head = sec.split('\n', 1)[0].strip()
+            if not re.match(r'第\s*\S+\s*項', head):
+                continue
+            miss = []
+            for col in ('模組', '規格節次', '依據 Jim 哪一句'):
+                m = re.search(r'(?m)^\|\s*\**%s\**\s*\|\s*(.*?)\s*\|\s*$' % re.escape(col), sec)
+                if not m or EMPTY_CELL.match(m.group(1).strip()):
+                    miss.append(col)
+            if miss:
+                bad.append((os.path.basename(o), head[:16], '/'.join(miss)))
+    return bad
+
+
 def c_judge(dc, given=None):
+    chan = channel_items(dc, given)
     rows = judge_rows(dc)
     invalid = {k: v for k, v in rows.items() if v}
     bad = []
@@ -536,8 +561,10 @@ def c_judge(dc, given=None):
                     bad.append('%s L%d 引用判定 #%d,它缺 %s(無效)' % (os.path.basename(o), i, k, '/'.join(rows[k])))
     head = '判定帳 %d 筆、三欄齊 %d、無效 %d%s' % (len(rows), len(rows) - len(invalid), len(invalid),
                                          (' %s' % sorted(invalid)) if invalid else '')
+    if chan:
+        bad += ['%s〈%s〉缺 %s(該項無效,不得執行)' % c for c in chan]
     if bad:
-        return False, head + ';工單引用無效判定 %d 處:%s' % (len(bad), bad[:3])
+        return False, head + ';%d 處:%s' % (len(bad), bad[:3])
     return True, head if rows else '0 筆(母體空)'
 
 
