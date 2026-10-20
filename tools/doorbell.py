@@ -14,12 +14,23 @@
 
 00_心跳.md 是唯一准原地覆寫的產出檔(012 第一項 B)。
 
+往來 017(心跳分不出死活):
+- 第一項 派工期間本輪行程每 BEAT_SEC(預設 2 分)寫一次週期心跳 —— 只在派出去的 claude 還活著時寫,
+  只更新「時間」與「現在在做」,狀態維持「開工」。
+- 第二項 拿到輪鎖後、掃編號之前先判上一輪:心跳狀態「開工」且超過 DEAD_SEC(預設 5 分)沒動 = 上一輪無聲死亡,
+  心跳帳記一行;本輪照常接手,派工指示寫明死在哪一項、那一項從頭重做。
+- 第三項 派工時寫 CURRENT(D:\\smartpn-station\\doorbell_current.json,不進 DC / repo):pid、現在在做、起始時間;
+  派出去的 claude 每次 --beat 更新項目與起始時間;週期心跳順手記可用記憶體;claude 正常結束(exit 0)才刪。
+  claude 異常結束(被砍 / exit 非 0)→ 不寫收工、不刪 CURRENT,留給下一輪判死並寫進心跳帳。
+
 另兩個入口:
   --hold <誰>        互動 session 開工時在背景跑,持輪鎖到被停為止(避免排程與互動 session 同樹互殺)
-  --beat <狀態> <在做> [<上一輪結果>]   持鎖者(互動 session)自己寫心跳
+  --beat <狀態> <在做> [<上一輪結果>]   持鎖者(互動 session / 派出去的 claude)自己寫心跳
 
-測試用環境變數:DOORBELL_DC、DOORBELL_LOCKDIR、DOORBELL_DISPATCH(claude / none)、DOORBELL_NOW。
+測試用環境變數:DOORBELL_DC、DOORBELL_LOCKDIR、DOORBELL_DISPATCH(claude / none)、DOORBELL_NOW、
+DOORBELL_CLAUDE(.py = 用本 python 跑的假 claude)、DOORBELL_CURRENT、DOORBELL_BEAT_SEC、DOORBELL_DEAD_SEC。
 """
+import ctypes
 import datetime
 import json
 import msvcrt
@@ -46,8 +57,12 @@ def _dispatch_mode():
 
 DISPATCH = _dispatch_mode()
 WORK = r'D:\smartpn-mp-model-wt'
-CLAUDE = r'C:\Users\jim\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe'
+CLAUDE = os.environ.get('DOORBELL_CLAUDE',
+                        r'C:\Users\jim\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe')
 ROUND_TIMEOUT = 6 * 3600          # 一輪最長 6 小時;超過算不過(下一輪會因鎖已放而接手)
+CURRENT = os.environ.get('DOORBELL_CURRENT', r'D:\smartpn-station\doorbell_current.json')   # 017 第三項:不進 DC、不進 repo
+BEAT_SEC = int(os.environ.get('DOORBELL_BEAT_SEC') or 120)    # 017 第一項:中樞定的預設值,不是門檻
+DEAD_SEC = int(os.environ.get('DOORBELL_DEAD_SEC') or 300)    # 017 第一項:同上
 
 CHANNEL_REL = r'2_指令\00_中樞與執行端往來'
 HEART_REL = '00_心跳.md'
@@ -113,6 +128,125 @@ def log_line(line):
     open(f, 'a', encoding='utf-8', newline='\n').write(line.replace('\n', ' ') + '\n')
 
 
+def read_heart():
+    """00_心跳.md → {'時間':…, '狀態':…, '現在在做':…, '上一輪結果':…};讀不到 → {}。"""
+    try:
+        text = open(p(HEART_REL), encoding='utf-8').read()
+    except OSError:
+        return {}
+    out = {}
+    for ln in text.split('\n'):
+        k, sep, v = ln.partition(':')
+        if sep:
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _ts(s):
+    try:
+        return datetime.datetime.fromisoformat(s)
+    except (TypeError, ValueError):
+        return None
+
+
+def judge_dead(h, at=None):
+    """017 第一項判準:狀態「開工」且 現在 − 心跳時間 > DEAD_SEC ⇒ 疑似死亡。回傳 (死了沒, 沒動幾秒)。
+    時間讀不懂而狀態是開工 → 判死(不得當成還在跑)。"""
+    if h.get('狀態') != '開工':
+        return False, None
+    t, n = _ts(h.get('時間')), _ts(at or now())
+    if t is None or n is None:
+        return True, None
+    age = (n - t).total_seconds()
+    return age > DEAD_SEC, age
+
+
+def avail_mem():
+    """可用 / 總實體記憶體(MB);查不到 → None(不得猜數字)。"""
+    class MS(ctypes.Structure):
+        _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong),
+                    ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
+                    ('ullTotalPageFile', ctypes.c_ulonglong), ('ullAvailPageFile', ctypes.c_ulonglong),
+                    ('ullTotalVirtual', ctypes.c_ulonglong), ('ullAvailVirtual', ctypes.c_ulonglong),
+                    ('ullAvailExtendedVirtual', ctypes.c_ulonglong)]
+    try:
+        m = MS()
+        m.dwLength = ctypes.sizeof(MS)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            return None
+        return '可用 %d MB / 總 %d MB' % (m.ullAvailPhys // 2**20, m.ullTotalPhys // 2**20)
+    except Exception:
+        return None
+
+
+def pid_alive(pid):
+    try:
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, int(pid))          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+        k.CloseHandle(h)
+        return bool(ok) and code.value == 259               # STILL_ACTIVE
+    except Exception:
+        return None
+
+
+# ---------- current 檔(017 第三項) ----------
+
+def read_current():
+    try:
+        return json.load(open(CURRENT, encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def write_current(d):
+    os.makedirs(os.path.dirname(CURRENT), exist_ok=True)
+    tmp = CURRENT + '.tmp'
+    json.dump(d, open(tmp, 'w', encoding='utf-8'), ensure_ascii=False)
+    os.replace(tmp, CURRENT)
+
+
+def drop_current():
+    try:
+        os.remove(CURRENT)
+    except OSError:
+        pass
+
+
+def periodic_beat():
+    """週期心跳:只改時間與現在在做,狀態維持開工,上一輪結果照舊;可用記憶體記進 CURRENT。"""
+    h = read_heart()
+    cur = read_current() or {}
+    doing = cur.get('item') or h.get('現在在做') or '不明'
+    if cur:
+        cur.update(mem=avail_mem() or '記憶體未知', mem_at=now(), mem_when='週期心跳')
+        write_current(cur)
+    beat('開工', doing, h.get('上一輪結果', last_result()))
+
+
+def prev_death():
+    """017 第二項:上一輪死了 → 心跳帳記一行並回傳 {'doing','at'};沒死 → None。"""
+    h = read_heart()
+    dead, age = judge_dead(h)
+    if not dead:
+        return None
+    doing, at = h.get('現在在做', '不明'), h.get('時間', '不明')
+    cur = read_current()
+    if cur:
+        alive = pid_alive(cur.get('pid', 0))
+        extra = ' current:項目「%s」起 %s,pid %s(現在%s);最後記錄的記憶體 %s(%s,%s) |' % (
+            cur.get('item', '不明'), cur.get('start', '不明'), cur.get('pid', '不明'),
+            {True: '還在', False: '已不在', None: '查不到'}[alive],
+            cur.get('mem', '記憶體未知'), cur.get('mem_when', '時機不明'), cur.get('mem_at', '時間不明'))
+    else:
+        extra = ' current 檔不在 |'
+    log_line('| %s | 上一輪無聲死亡 | 死在:%s | 最後心跳:%s,沒有收工行 |%s' % (now(), doing, at, extra))
+    return {'doing': doing, 'at': at}
+
+
 def last_result():
     try:
         return open(os.path.join(LOCKDIR, 'last_result.txt'), encoding='utf-8').read().strip() or '無紀錄'
@@ -175,17 +309,37 @@ def dispatch(task_line, logname):
     env = dict(os.environ, DOORBELL_CHILD='1',
                ATLAS_LEAK_VOCAB=r'D:\smartpn-secrets\leak_vocab.txt',
                ATLAS_RECON_DIR=r'D:\smartpn-secrets\real_db_for_recon')
+    exe = [sys.executable, CLAUDE] if CLAUDE.lower().endswith('.py') else [CLAUDE]
     with open(lp, 'w', encoding='utf-8', errors='replace') as out:
         try:
-            r = subprocess.run([CLAUDE, '-p', PROMPT % {'dc': DC, 'task': task_line},
-                                '--permission-mode', 'bypassPermissions'],
-                               cwd=WORK, stdout=out, stderr=subprocess.STDOUT, env=env,
-                               timeout=ROUND_TIMEOUT, creationflags=0x08000000)   # CREATE_NO_WINDOW
-        except subprocess.TimeoutExpired:
-            return '不過', '派工超過 %d 小時被停(log %s)' % (ROUND_TIMEOUT // 3600, logname)
+            child = subprocess.Popen(exe + ['-p', PROMPT % {'dc': DC, 'task': task_line},
+                                            '--permission-mode', 'bypassPermissions'],
+                                     cwd=WORK, stdout=out, stderr=subprocess.STDOUT, env=env,
+                                     creationflags=0x08000000)   # CREATE_NO_WINDOW
         except OSError as e:
             return '不過', '派工起不來:%s' % e
-    return ('過' if r.returncode == 0 else '不過'), 'claude 結束 exit %d(log %s)' % (r.returncode, logname)
+        write_current({'pid': child.pid, 'item': '開場(讀協定與工單)', 'start': now(), 'round_log': logname,
+                       'mem': avail_mem() or '記憶體未知', 'mem_at': now(), 'mem_when': '派工起點'})
+        t0 = time.time()
+        nxt = t0 + BEAT_SEC
+        while True:
+            try:
+                rc = child.wait(timeout=max(0.2, min(5.0, nxt - time.time())))
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            if time.time() - t0 > ROUND_TIMEOUT:
+                child.kill()                          # 只停自己派的這一支,不連帶(不得 /T)
+                child.wait()
+                drop_current()
+                return '不過', '派工超過 %d 小時被停(log %s)' % (ROUND_TIMEOUT // 3600, logname)
+            if time.time() >= nxt and child.poll() is None:
+                periodic_beat()                       # 017 第一項:claude 還活著才寫
+                nxt += BEAT_SEC
+    if rc == 0:
+        drop_current()
+        return '過', 'claude 結束 exit 0(log %s)' % logname
+    return None, 'claude 異常結束 exit %d,pid %d(log %s)' % (rc, child.pid, logname)
 
 
 # ---------- 入口 ----------
@@ -197,13 +351,22 @@ def round_():
                  % (now(), holder(), '、'.join(unreplied()) or '無'))
         return 0
     set_holder('排程輪')
+    dead = prev_death()                               # 017 第二項:掃編號之前先判上一輪
     prev = last_result()
+    if dead:
+        prev = '不過:上一輪無聲死亡,死在 %s(最後心跳 %s)' % (dead['doing'], dead['at'])
     nums = unreplied()
     stamp = now().replace(':', '').replace('-', '')[:15]
+    redo = ''
+    if dead:
+        redo = ('上一輪無聲死亡:死在「%s」(最後心跳 %s,沒有收工行)。那一項從頭重做,'
+                '不得把上一輪做到一半留下的檔案或紀錄當成做完。' % (dead['doing'], dead['at']))
     if nums:
         doing = '往來 %s(未回報,照協定執行)' % '、'.join(nums)
         beat('開工', doing, prev)
-        ok, why = dispatch('本輪找到未回報的中樞編號:%s。' % '、'.join(nums), 'round_%s.log' % stamp)
+        ok, why = dispatch('本輪找到未回報的中樞編號:%s。%s' % ('、'.join(nums), redo), 'round_%s.log' % stamp)
+        if ok is None:
+            return died(fh, why)
         res = '%s:%s' % (ok, why)
         beat('收工', '無', res)
     else:
@@ -219,7 +382,9 @@ def round_():
             doing = '佇列:%s(在等執行端)' % '、'.join(q)
             beat('開工', doing, prev)
             ok, why = dispatch('往來資料夾沒有未回報的編號。接 DC\\00_任務順序.md 的佇列,'
-                               '做「在等誰」= 執行端 的線:%s。' % '、'.join(q), 'round_%s.log' % stamp)
+                               '做「在等誰」= 執行端 的線:%s。%s' % ('、'.join(q), redo), 'round_%s.log' % stamp)
+            if ok is None:
+                return died(fh, why)
             res = '%s:%s' % (ok, why)
             beat('收工', '無', res)
         else:
@@ -228,6 +393,18 @@ def round_():
     save_result(res)
     fh.close()
     return 0
+
+
+def died(fh, why):
+    """派出去的 claude 異常結束:不寫收工(心跳停在開工,過 DEAD_SEC 由下一輪判死並接手)、不刪 CURRENT。"""
+    cur = read_current()
+    if cur is not None:                               # 017 第三項「當時的可用記憶體」:死後幾秒內就量,最接近當時
+        cur.update(mem=avail_mem() or '記憶體未知', mem_at=now(), mem_when='發現 claude 結束當下')
+        write_current(cur)
+    log_line('| %s | 派工中斷 | %s | 00_心跳.md 留在「開工」不寫收工;CURRENT 不刪,下一輪判死後接手 |' % (now(), why))
+    save_result('不過:' + why)
+    fh.close()
+    return 1
 
 
 def hold(who):
@@ -249,7 +426,18 @@ def main(argv):
         return hold(argv[1])
     if len(argv) >= 3 and argv[0] == '--beat':
         last = argv[3] if len(argv) >= 4 else last_result()
+        if os.environ.get('DOORBELL_CHILD') == '1':   # 017 第三項:派出去的 claude 每開始一項先記進 CURRENT
+            cur = read_current()
+            if cur is not None:
+                cur.update(item=argv[2], start=now())
+                write_current(cur)
         beat(argv[1], argv[2], last)
+        return 0
+    if argv and argv[0] == '--judge':             # 017 第一項判準,唯讀:中樞 / 驗收用
+        h = read_heart()
+        dead, age = judge_dead(h)
+        print('%s|%s|%s|%s' % ('疑似死亡' if dead else '不判死', h.get('狀態', '無心跳'), h.get('時間', ''),
+                                '' if age is None else int(age)))
         return 0
     if argv and argv[0] == '--scan':
         print(unreplied())

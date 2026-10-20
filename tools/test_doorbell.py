@@ -8,6 +8,15 @@
   S6 佇列有事:「在等誰」有執行端 → 收工,現在在做寫出那條線
   S7 佇列讀不懂:沒有「現在的位置」表 → 上一輪結果寫不過,不得當成佇列空
   R1 紅向:鎖拿掉(永遠拿得到)→ S3 必須翻紅;過紅向框架
+往來 017(假 claude = 本檔產生的 .py,經 DOORBELL_CLAUDE 派;週期 2 秒、判死 5 秒,真預設值另由 acc_017 實跑):
+  H-1 週期心跳會動:派工期間(假 claude 只在開頭 --beat 一次)00_心跳.md 時間至少再前進 2 次,狀態維持開工
+  H-2 判得出死亡:taskkill /PID <假 claude> /F(不加 /T)→ 下一輪心跳帳有「上一輪無聲死亡」且寫出死在哪一項,
+      current 內容(pid、可用記憶體)一起寫進那一行;被砍那一輪沒有收工行
+  H-3 真的接手:同一輪重派 901,寫出回報、收工
+  H-4 不當成做完:重派的指示寫明死在「901 第一項」、從頭重做
+  H-5 current 檔會清:正常收工後 current 不存在(先斷言派工期間它真的在、pid 是假 claude)
+  H-6 活著不誤判:工作已跑超過判死秒數、週期心跳在動 → --judge 不判死;下一輪疊跑、心跳帳沒有死亡行
+  RH-1 週期心跳拿掉 → H-1 翻紅;RH-2 判準改「開工就算活著」→ H-2 翻紅;RH-3 不重做被砍那則 → H-3 翻紅
 用法:python tools/test_doorbell.py
 """
 import os
@@ -40,7 +49,141 @@ def mk(tmp, files, queue):
 
 def env(tmp, dc, t):
     return dict(os.environ, DOORBELL_DC=dc, DOORBELL_LOCKDIR=os.path.join(tmp, 'lock'),
-                DOORBELL_DISPATCH='none', DOORBELL_NOW=t)
+                DOORBELL_DISPATCH='none', DOORBELL_NOW=t,
+                DOORBELL_CURRENT=os.path.join(tmp, 'station', 'doorbell_current.json'))
+
+
+FAKE = r'''# -*- coding: utf-8 -*-
+import os, subprocess, sys, time
+ctl = os.environ['FAKE_CTL']
+prompt = sys.argv[sys.argv.index('-p') + 1]
+n = len([f for f in os.listdir(ctl) if f.startswith('prompt_')])
+open(os.path.join(ctl, 'prompt_%d.txt' % n), 'w', encoding='utf-8').write(prompt)
+secs = float(open(os.path.join(ctl, 'secs.txt')).read())
+subprocess.run([sys.executable, os.environ['FAKE_DOORBELL'], '--beat', '開工', '901 第一項'], env=os.environ)
+open(os.path.join(ctl, 'started_%d' % n), 'w').write(str(os.getpid()))
+time.sleep(secs)
+ch = os.path.join(os.environ['DOORBELL_DC'], '2_指令', '00_中樞與執行端往來')
+open(os.path.join(ch, '901_執行端_回報_x.md'), 'w', encoding='utf-8').write('ok\n')
+'''
+
+
+def henv(tmp, dc, ctl, script):
+    e = env(tmp, dc, '')
+    e.pop('DOORBELL_NOW')
+    e.pop('DOORBELL_CHILD', None)                 # 本測試可能由門鈴派出的 claude 跑;別讓子測試誤以為自己是派出去的
+    e.update(DOORBELL_DISPATCH='claude', DOORBELL_CLAUDE=os.path.join(ctl, 'fake_claude.py'),
+             DOORBELL_BEAT_SEC='2', DOORBELL_DEAD_SEC='5', FAKE_CTL=ctl, FAKE_DOORBELL=script)
+    return e
+
+
+def wait_for(cond, secs):
+    end = time.time() + secs
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def heart_kv(dc):
+    out = {}
+    for ln in heart(dc).decode('utf-8', errors='replace').split('\n'):
+        k, sep, v = ln.partition(':')
+        if sep:
+            out[k] = v
+    return out
+
+
+def run_h(script):
+    import json
+    res = []
+    tmp = tempfile.mkdtemp(prefix='db_h_')
+    try:
+        dc = mk(tmp, ['901_中樞_測試.md'], Q_JIM)
+        ctl = os.path.join(tmp, 'ctl')
+        os.makedirs(ctl)
+        open(os.path.join(ctl, 'fake_claude.py'), 'w', encoding='utf-8').write(FAKE)
+        cur_p = os.path.join(tmp, 'station', 'doorbell_current.json')
+        e = henv(tmp, dc, ctl, script)
+        cmd = [sys.executable, script]
+
+        # H-1:假 claude 跑 7 秒,只在開頭 beat 一次
+        open(os.path.join(ctl, 'secs.txt'), 'w').write('7')
+        r = subprocess.Popen(cmd, env=e)
+        wait_for(lambda: os.path.exists(os.path.join(ctl, 'started_0')), 20)
+        t_fake = heart_kv(dc).get('時間', '')
+        seen, cur_seen = [], None
+        while r.poll() is None:
+            h = heart_kv(dc)
+            if h.get('狀態') == '開工' and h.get('時間', '') > t_fake and h['時間'] not in seen:
+                seen.append(h['時間'])
+            if cur_seen is None and os.path.exists(cur_p):
+                try:
+                    cur_seen = json.load(open(cur_p, encoding='utf-8'))
+                except ValueError:
+                    pass
+            time.sleep(0.2)
+        h_end = heart_kv(dc)
+        res.append(('H-1', len(seen) >= 2, '假 claude beat 於 %s 之後,開工狀態下時間再前進 %d 次:%s' % (t_fake, len(seen), seen)))
+        # H-5:先斷言 current 在派工期間真的存在、pid 是假 claude,才談收工後消失
+        fake_pid = open(os.path.join(ctl, 'started_0')).read().strip()
+        ok5 = (cur_seen is not None and str(cur_seen.get('pid')) == fake_pid and cur_seen.get('item') == '901 第一項'
+               and h_end.get('狀態') == '收工' and not os.path.exists(cur_p))
+        res.append(('H-5', ok5, '派工中 current=%s;收工後存在=%s;心跳狀態=%s' % (
+            cur_seen and {k: cur_seen.get(k) for k in ('pid', 'item')}, os.path.exists(cur_p), h_end.get('狀態'))))
+
+        # H-6:跑 9 秒(> 判死 5 秒);第 7 秒時 --judge 與下一輪
+        os.remove(os.path.join(dc, CH, '901_執行端_回報_x.md'))
+        open(os.path.join(ctl, 'secs.txt'), 'w').write('9')
+        lg0 = len(hlog(dc))
+        r = subprocess.Popen(cmd, env=e)
+        wait_for(lambda: os.path.exists(os.path.join(ctl, 'started_1')), 20)
+        time.sleep(6.5)
+        j = go(script, e, '--judge').stdout.strip()
+        go(script, e)
+        r.wait(timeout=60)
+        new = hlog(dc)[lg0:]
+        ok6 = j.startswith('不判死|開工') and '| 疊跑 |' in new and '無聲死亡' not in new
+        res.append(('H-6', ok6, 'judge=%s;疊跑行=%s;死亡行=%s' % (j, '| 疊跑 |' in new, '無聲死亡' in new)))
+
+        # H-2:跑 60 秒,假 claude beat 後 taskkill /PID /F(不加 /T)
+        os.remove(os.path.join(dc, CH, '901_執行端_回報_x.md'))
+        open(os.path.join(ctl, 'secs.txt'), 'w').write('60')
+        lg0 = len(hlog(dc))
+        r = subprocess.Popen(cmd, env=e)
+        wait_for(lambda: os.path.exists(os.path.join(ctl, 'started_2')), 20)
+        wait_for(lambda: os.path.exists(cur_p) and '901 第一項' in open(cur_p, encoding='utf-8').read(), 10)
+        time.sleep(2.5)                                   # 至少一次週期心跳,讓 current 記到記憶體
+        pid = open(os.path.join(ctl, 'started_2')).read().strip()
+        k = subprocess.run(['taskkill', '/PID', pid, '/F'], capture_output=True, encoding='utf-8', errors='replace')
+        rc = r.wait(timeout=60)
+        killed_round = hlog(dc)[lg0:]
+        time.sleep(6)                                     # > 判死 5 秒
+        open(os.path.join(ctl, 'secs.txt'), 'w').write('1')
+        lg1 = len(hlog(dc))
+        go(script, e)
+        new = hlog(dc)[lg1:]
+        dl = [ln for ln in new.split('\n') if '| 上一輪無聲死亡 |' in ln]   # 狀態欄;開工行的上一輪結果欄也會提到,不算
+        ok2 = (k.returncode == 0 and '| 收工 |' not in killed_round and len(dl) == 1
+               and '死在:901 第一項' in dl[0] and ('pid %s' % pid) in dl[0] and 'MB' in dl[0]
+               and '發現 claude 結束當下' in dl[0])
+        res.append(('H-2', ok2, 'taskkill rc=%d;被砍那一輪 exit=%d、收工行=%s;死亡行=%s' % (
+            k.returncode, rc, '| 收工 |' in killed_round, dl)))
+        # H-3:同一輪重派並寫出回報
+        rep = os.path.exists(os.path.join(dc, CH, '901_執行端_回報_x.md'))
+        res.append(('H-3', rep and os.path.exists(os.path.join(ctl, 'started_3')) and heart_kv(dc).get('狀態') == '收工',
+                    '重派=%s;回報=%s;心跳=%s' % (os.path.exists(os.path.join(ctl, 'started_3')), rep, heart_kv(dc).get('狀態'))))
+        # H-4:重派的指示要求從頭重做被砍那一項
+        try:
+            pr = open(os.path.join(ctl, 'prompt_3.txt'), encoding='utf-8').read()
+        except OSError:
+            pr = ''
+        ok4 = '901' in pr and '死在「901 第一項」' in pr and '從頭重做' in pr
+        res.append(('H-4', ok4, '重派指示含死在「901 第一項」=%s、從頭重做=%s' % ('死在「901 第一項」' in pr, '從頭重做' in pr)))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return res
 
 
 def go(script, e, *args):
@@ -117,21 +260,41 @@ def run(script):
     return res
 
 
+REDS = [
+    # (名稱, 被測, 哪一組, 原句, 改成)
+    ('輪鎖拿掉(永遠拿得到)', 'S3', run,
+     'msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)', 'pass'),
+    ('RH-1 週期心跳拿掉(只剩開工 / 收工)', 'H-1', run_h,
+     'periodic_beat()                       # 017 第一項:claude 還活著才寫', 'pass'),
+    ('RH-2 判準改成「只要狀態是開工就算活著」', 'H-2', run_h,
+     "    if h.get('狀態') != '開工':\n        return False, None",
+     "    if h.get('狀態') == '開工':\n        return False, None"),
+    ('RH-3 看到未回報編號但不重做被砍那一則', 'H-3', run_h,
+     '    nums = unreplied()\n    stamp',
+     "    nums = [n for n in unreplied() if not (dead and n in dead['doing'])]\n    stamp"),
+]
+
+
 if __name__ == '__main__':
-    base = run(DOORBELL)
-    for fid, ok, got in base:
+    base_s, base_h = run(DOORBELL), run_h(DOORBELL)
+    for fid, ok, got in base_s + base_h:
         print(('✓' if ok else '✗'), fid, got)
-    assert all(ok for _, ok, _ in base), '正向沒全過'
-    tmp = tempfile.mkdtemp(prefix='db_red_')
-    try:
-        src = open(DOORBELL, encoding='utf-8').read()
-        red = RF.replace_once(src, 'msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)', 'pass')
-        assert 'msvcrt.locking(' not in red
-        rs = os.path.join(tmp, 'doorbell.py')
-        open(rs, 'w', encoding='utf-8').write(red)
-        v = RF.judge('輪鎖拿掉(永遠拿得到)', 'S3', RF.observations(base), run(rs))
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    print(' ', v.state, getattr(v, 'why', ''))
-    print(RF.summary([v]))
-    sys.exit(0 if v.state == RF.VALID else 1)
+    assert all(ok for _, ok, _ in base_s + base_h), '正向沒全過'
+    vs = []
+    for name, target, fn, old, new in REDS:
+        tmp = tempfile.mkdtemp(prefix='db_red_')
+        try:
+            red = RF.replace_once(open(DOORBELL, encoding='utf-8').read(), old, new)
+            rs = os.path.join(tmp, 'doorbell.py')
+            open(rs, 'w', encoding='utf-8').write(red)
+            got = fn(rs)
+            for fid, ok, g in got:
+                if fid == target:
+                    print('   紅向「%s」→ %s %s' % (name, '✗' if not ok else '✓', g))
+            vs.append(RF.judge(name, target, RF.observations(base_s if fn is run else base_h), got))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    for v in vs:
+        print(' ', v.line())
+    print(RF.summary(vs))
+    sys.exit(0 if all(v.state == RF.VALID for v in vs) else 1)

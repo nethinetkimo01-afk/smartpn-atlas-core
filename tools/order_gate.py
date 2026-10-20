@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import preflight as P            # noqa: E402
 
-CH_DEFAULT = os.path.join(r'D:\smartpn-datacenter\DC', '2_指令', P.CHANNEL)
+CH_DEFAULT = os.path.join(os.environ.get('DOORBELL_DC') or r'D:\smartpn-datacenter\DC', '2_指令', P.CHANNEL)   # 門鈴沙盒驗收指到沙盒 DC(往來 017)
 
 
 def resolve(order, ch):
