@@ -39,6 +39,17 @@ DB = os.path.join(HOME, 'station.db')
 PIDF = os.path.join(HOME, 'station.pid')
 LOG = os.path.join(HOME, 'station.log')
 TIMEOUT = 20          # ★Jim:任何外部呼叫一律設逾時,最多 20 秒
+# 往來 022 第一項第 32 筆(中樞裁定 2026-10-20):5140 的備份不得送進真共享 `IE系統備份`(會污染正式備份區、
+#   並在那裡跑 30 天輪替刪舊檔)⇒ 起站一律把共享備份目的地指到本機 share_test;目的地是 UNC 就不起站。
+BACKUP_SHARE = os.path.join(HOME, 'share_test')
+
+
+def backup_share():
+    """5140 的共享備份目的地;是 UNC(\\\\主機\\…)⇒ 擋下不起站。"""
+    d = BACKUP_SHARE
+    if not d or d.replace('/', '\\').startswith('\\\\'):
+        raise SystemExit('★5140 的備份目的地不得是 UNC 路徑(往來 022 第 32 筆):%r' % d)
+    return d
 
 # C-1481(中樞裁 2026-10-15):seed 只建結構、套 migration,★不得補任何帳號。
 #   原本每次 start 都補回 admin/manager/editor/s7ed2/viewer(密碼寫死),會推翻 10-14 刪帳號裁定(C-1468)。
@@ -141,8 +152,10 @@ def start():
             print('已經在跑了:%s(%s)' % (BASE, msg))
             return 0
         raise SystemExit('★埠 %d 有人在聽,★但 /api/health 不通:%s' % (PORT, msg))
+    share = backup_share()
+    os.makedirs(share, exist_ok=True)
     seed()
-    env = dict(os.environ, ATLAS_DB=DB, ATLAS_PORT=str(PORT),
+    env = dict(os.environ, ATLAS_DB=DB, ATLAS_PORT=str(PORT), ATLAS_BACKUP_SHARE=share,
                SKIP_SCHEMA_GUARD='1', PYTHONIOENCODING='utf-8')
     env.pop('ATLAS_ALLOW_FAULT_INJECT', None)   # ★故障注入是測試用的,常駐站不開
     log = open(LOG, 'a', encoding='utf-8', errors='replace')

@@ -31,6 +31,8 @@
  15 判定三欄擋(預防四):中樞判定帳每一筆 模組 / 節次 / 依據 Jim 哪一句 三欄缺一 → 該筆無效;
     工單引用(判定帳 #N、判定 #N)無效或不存在的判定 → 不過;
     往來資料夾(2_指令\\00_中樞與執行端往來\\NNN_中樞_*.md)每個「## 第N項」三欄缺一 → 該項無效 → 不過(往來協定四)
+    工單某行把「中樞裁」當出處、那一行沒帶判定帳編號、判定帳也沒有一筆寫「<工單檔名> 行<行號>」→ 不過
+    (往來 022 第一項第 1 筆;流程用語 待/要/等/請中樞裁、中樞裁定/裁示、「中樞裁:」當場裁定 不算)
   第 1、10、13、15 項的工單範圍都含往來資料夾的中樞指令檔
  17 封閉清單(00_流程〈規格書規矩〉第 13 條,往來 015 從 00_中樞必讀 搬去;往來 003 第一項 4):5_產出\\更新包\\包清單\\*.json 每一份,
     git rev-list base_commit..MANIFEST 的 target_commit 裡每個 commit 都要在清單某一項的 commits 裡;多一個 → 不過
@@ -624,6 +626,31 @@ JUDGE_REF = re.compile(r'(?:中樞)?判定帳?\s*#\s*(\d+)|中樞判定帳[^\n|]
 EMPTY_CELL = re.compile(r'^(|-|—|無|原文未載|未載|待補|\?|？)$')
 
 
+# 2026-10-20 加(往來 022 第一項第 1 筆中樞裁定「工單寫『中樞裁』卻沒進判定帳 ⇒ 等同引用無效判定」):
+# 工單某一行把「中樞裁」當出處用,那一行要嘛自己帶判定帳編號,要嘛判定帳有一筆寫明「<工單檔名> 行<行號>」
+# (不用「L<行號>」:判定帳那一列同時有節次檔名,第 13 項會把 L 號當成引那個檔的行號)。
+# 不算引用的(流程用語 / 狀態詞 / 當場下的裁定 / 引號裡只講這個詞):待中樞裁、要中樞裁、等中樞裁、請中樞裁、
+# 中樞裁定、中樞裁示、「中樞裁:…」「中樞裁逐詞:」、「中樞裁」(前後都是引號)。
+ZSC_CITE = re.compile(r'(?<![待要等請])中樞裁(?![定示])(?![^\s,，。、]{0,3}[:：])')
+
+
+def judge_text(dc):
+    p = os.path.join(dc, '3_過程', '中樞判定帳.md')
+    return read(p) if os.path.exists(p) else ''
+
+
+def zsc_uncited(dc, given=None):
+    """工單裡把「中樞裁」當出處、卻沒掛判定帳的行 → ['檔 Lnn', …]。"""
+    jt = judge_text(dc)
+    bad = []
+    for o in orders(dc, given):
+        bn = os.path.basename(o)
+        for i, ln in enumerate(read(o).split('\n'), 1):
+            if ZSC_CITE.search(ln.replace('「中樞裁」', '')) and not JUDGE_REF.search(ln) and ('%s 行%d' % (bn, i)) not in jt:
+                bad.append('%s L%d' % (bn, i))
+    return bad
+
+
 def judge_rows(dc):
     p = os.path.join(dc, '3_過程', '中樞判定帳.md')
     rows = {}
@@ -706,6 +733,7 @@ def c_judge(dc, given=None):
                                          (' %s' % sorted(invalid)) if invalid else '')
     if chan:
         bad += ['%s〈%s〉缺 %s(該項無效,不得執行)' % c for c in chan]
+    bad += ['%s 寫「中樞裁」當出處,判定帳沒有這一筆(等同引用無效判定)' % z for z in zsc_uncited(dc, given)]
     if bad:
         return False, head + ';%d 處:%s' % (len(bad), bad[:3])
     return True, head if rows else '0 筆(母體空)'

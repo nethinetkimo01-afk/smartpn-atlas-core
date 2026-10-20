@@ -102,6 +102,48 @@ def scan(root):
     return hits
 
 
+CLEANUP_REL = 'deploy_129/_cleanup_old.py'
+
+
+def cleanup_task_check(path, tag, record=True):
+    """往來 022 第 5 筆:用 path 那一份 _cleanup_old 的 plan()(注入假排程內容,不碰真排程器)驗三件。
+    回 [六-1 過, 六-2 過, 六-3 過, 觀測值]。record=False(紅向那一輪)只回值、不記進 RES。"""
+    import importlib.util
+    import shutil
+    spec = importlib.util.spec_from_file_location('cleanup_under_test_%d' % id(path), path)
+    C = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(C)
+    base = tempfile.mkdtemp(prefix='sg_cleanup_')
+    try:
+        tgt = os.path.join(base, 'target')
+        old = os.path.join(base, 'OldSmartPN')
+        os.makedirs(os.path.join(tgt, 'flask_backend'))
+        os.makedirs(os.path.join(old, 'app', 'flask_backend'))
+        open(os.path.join(old, 'app', 'flask_backend', 'serve.py'), 'w').write('# old\n')
+        xml = {
+            'OLD_IN_DIR': '<Command>%s</Command><Arguments>%s</Arguments>' % (os.path.join(old, 'python', 'python.exe'),
+                                                                            os.path.join(old, 'app', 'flask_backend', 'boot.py')),
+            'OLD_ELSEWHERE': '<Command>C:\\Elsewhere_022\\run.exe</Command><Arguments>--x</Arguments>',
+            'NOT_ON_LIST': '<Command>%s</Command>' % os.path.join(old, 'python', 'python.exe'),
+        }
+        cfg = {'cleanup': {'old_dirs': [{'path': old, 'install_root': os.path.join(old, 'app')}],
+                           'old_tasks': ['OLD_IN_DIR', 'OLD_ELSEWHERE']}}
+        p = C.plan(cfg, tgt, None, wl=[], tasks_xml=lambda n: xml.get(n), env={}, procs=[])
+        dele = [it.get('name') for it in p['delete'] if it['kind'] == 'task']
+        rep = {it.get('name'): it['why'] for it in p['report'] if it['kind'] == 'task'}
+        obs = {'delete': dele, 'report': rep}
+        r1 = dele == ['OLD_IN_DIR']
+        r2 = 'OLD_ELSEWHERE' not in dele and 'OLD_ELSEWHERE' in rep and '只報不刪' in rep['OLD_ELSEWHERE']
+        r3 = 'NOT_ON_LIST' not in dele and 'NOT_ON_LIST' not in rep
+        if record:
+            ck('六-1%s 名字在清單上、動作指向要刪的舊目錄 ⇒ 列進刪除' % tag, r1, obs)
+            ck('六-2%s 名字在清單上、動作指向別處 ⇒ 不刪,並報出來(理由寫「只報不刪」)' % tag, r2, obs)
+            ck('六-3%s 名字不在清單上 ⇒ 不刪也不碰(逐名,不靠動作內容去找)' % tag, r3, obs)
+        return [r1, r2, r3, obs]
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
 def main():
     led = os.path.join(tempfile.mkdtemp(prefix='sg_'), 'ledger.jsonl')
     os.environ['ATLAS_SCHED_LEDGER'] = led
@@ -186,9 +228,32 @@ def main():
         raised = 'not in the allow-list' in str(e)
     ck('四-2 一個不在白名單、卻會啟動舊伺服器的排程 ⇒ 不動它,並停手(RuntimeError,請人工處理)', raised)
 
+    # ── 六 清舊套排程(往來 022 第一項第 5 筆,中樞裁定 2026-10-20)──
+    #   Jim 2026-10-15「全部刪除」位階高於 C-1458;做法:清舊套排程時逐名比對「要刪的目錄」是不是確實指向舊安裝路徑,
+    #   指向別處的不刪並報出來。舊系統的排程本來就不在本系統註冊紀錄裡 ⇒ _cleanup_old.py 不走 sched_guard 的紀錄關,
+    #   改由這一節證明它的那一關(名字在清單上 + 動作指向要刪的舊目錄)真的擋得住。期望值跟著改,不是放寬:
+    #   五-1 對其他檔照舊一處都不准;_cleanup_old.py 只准那一行 /Delete,且必須六-1~六-3 全過。
+    ok6 = cleanup_task_check(os.path.join(ROOT, 'deploy_129', '_cleanup_old.py'), '')
+    src_c = io.open(os.path.join(ROOT, 'deploy_129', '_cleanup_old.py'), encoding='utf-8', newline='').read()
+    mech6, red6 = None, None
+    try:
+        bad_c = RF.replace_once(src_c, 'hits = [r for r in old_roots if (norm(r) + os.sep) in (act_n + os.sep)]',
+                                'hits = old_roots[:]  # 紅向:拿掉「動作指向舊目錄」那一關(名字在清單上就算)')
+        d6 = tempfile.mkdtemp(prefix='sg_cleanup_red_')
+        io.open(os.path.join(d6, '_cleanup_old.py'), 'w', encoding='utf-8', newline='').write(bad_c)
+        red6 = cleanup_task_check(os.path.join(d6, '_cleanup_old.py'), '(紅向)', record=False)
+    except RF.RedInvalid as ex:
+        mech6 = str(ex)
+    judge('紅向④ _cleanup_old 拿掉「動作指向舊目錄」那一關', '六-2', [('六-2', ok6[1], ok6[3])],
+          [('六-2', red6[1], red6[3])] if red6 is not None else [], mech6)
+
     # ── 五 靜態掃描 ──
-    hits = scan(ROOT)
-    ck('五-1 全樹沒有任何一處(sched_guard 以外)直接 `schtasks … /delete`、`/change … /disable`、Unregister-/Disable-/Set-ScheduledTask', not hits, hits[:8])
+    hits_all = scan(ROOT)
+    hits = [h for h in hits_all if h[0] != CLEANUP_REL]
+    hits_c = [h for h in hits_all if h[0] == CLEANUP_REL]
+    ck('五-1 全樹沒有任何一處(sched_guard 與 _cleanup_old 以外)直接 `schtasks … /delete`、`/change … /disable`、Unregister-/Disable-/Set-ScheduledTask', not hits, hits[:8])
+    ck('五-1b _cleanup_old.py 只有 delete_item 那一行 /Delete(往來 022 第 5 筆),且六-1~六-3 全過',
+       len(hits_c) == 1 and "_run(['schtasks', '/Delete', '/TN', it['name'], '/F'])" in hits_c[0][2] and all(ok6[:3]), (hits_c, ok6[:3]))
     d = tempfile.mkdtemp(prefix='sgscan_')
     open(os.path.join(d, 'bad.py'), 'w', encoding='utf-8').write("import subprocess\nsubprocess.run(['schtasks', '/delete', '/tn', 'X', '/f'])\n")
     open(os.path.join(d, 'bad2.ps1'), 'w', encoding='utf-8').write("Get-ScheduledTask | Where-Object { $_.TaskName -like 'SMARTPN*' } | Unregister-ScheduledTask -Confirm:$false\n")

@@ -329,6 +329,9 @@ def main():
         cases.append((15, '判定帳多一筆「依據」空白的 #2,工單引用它(第 8 項也同時紅)',
                       lambda: (w(jd, j0 + '| 2 | t | M1_IE | `10_SPEC.md` §5-7 |  | z |\n'), w(o, RF.replace_once(t0, '照判定帳 #1', '照判定帳 #2'))),
                       lambda: (w(jd, j0), w(o, t0)), [8, 15]))
+        # 15c 往來 022 第一項第 1 筆:工單寫「中樞裁」當出處、判定帳沒有這一筆
+        cases.append((15, '工單多一行「出處「中樞裁 + 2099-12-31 + 依位階」」,判定帳沒有寫這一行',
+                      lambda: w(o, t0 + '\n出處「中樞裁 + 2099-12-31 + 依位階」。\n'), lambda: w(o, t0)))
         # 15b 往來指令一項缺三欄之一
         chf = os.path.join(dc, '2_指令', '00_中樞與執行端往來', '001_中樞_測試_20991231.md')
         cases.append((15, '往來指令檔第一項拿掉「依據 Jim 哪一句」那一行(往來協定四:三欄缺一該項無效)',
@@ -370,6 +373,18 @@ def main():
         bad3, res3 = flips(dc, 10)
         w(o, t0)
         ck('第 10 項對照組:「「較新蓋較舊」不構成取代依據」這類否定 / 引述句不誤紅', 10 not in bad3, P.line(res3))
+        # 第 15 項對照組(往來 022 第一項第 1 筆):流程用語不誤紅;判定帳寫明「檔名 L行號」後轉綠
+        w(o, t0 + '\n要中樞裁 → 寫進待中樞裁。等中樞裁定。**中樞裁:搬。** 工單寫「中樞裁」卻沒進判定帳。依中樞裁示。\n')
+        bad4, res4 = flips(dc, 15)
+        ck('第 15 項對照組:待/要/等中樞裁、中樞裁定/裁示、「中樞裁:」、引號裡的「中樞裁」不誤紅', 15 not in bad4, P.line(res4))
+        n_o = len(t0.split('\n')) + 1
+        w(o, t0 + '\n出處「中樞裁 + 2099-12-31 + 依位階」。\n')
+        bad5, _ = flips(dc, 15)
+        w(jd, j0 + '| 2 | t | M1_IE | `10_SPEC.md` §5-7 | 「照規格做」 | 補登 工單_測試.md 行%d |\n' % n_o)
+        bad6, res6 = flips(dc, 15)
+        w(jd, j0)
+        w(o, t0)
+        ck('第 15 項:「中樞裁」當出處先紅,判定帳補一筆寫「工單_測試.md 行%d」後轉綠' % n_o, 15 in bad5 and 15 not in bad6, P.line(res6))
         # 第 8 項母體:判定帳 0 筆時照實印「0 筆(母體空)」
         w(jd, j0.split('| 1 |')[0])
         ok8, why8 = P.c8(dc)
@@ -386,12 +401,21 @@ def main():
         snap('20991230')
         rc0, out0 = snap('20991231')
         ck('dc_snapshot 對照組:兩天之間沒動 → 新增 0 / 改名 0 / 變大 0、紅:無、exit 0', rc0 == 0 and '新增 0 / 改名 0 / 變大 0;紅:無' in out0, out0[:200])
+        # 往來 022 第一項第 15 筆:主檔變大 30% 以內只記不紅(對照組);變大 50% 必須紅
+        nb0 = len(s0.encode('utf-8'))
+        w(st, s0 + '\n多一行\n')
+        rcs, outs = snap('21000101')
+        nbs = len(open(st, encoding='utf-8').read().encode('utf-8'))
+        ck('dc_snapshot 對照組:主檔只變大 %d→%d b(%.0f%%,30%% 以內)→ 記進「變大 1」、紅:無、exit 0' % (nb0, nbs, (nbs - nb0) * 100.0 / nb0),
+           nbs > nb0 and nbs <= nb0 * 1.3 and rcs == 0 and '變大 1;紅:無' in outs, outs[:200])
         extra = os.path.join(dc, '00_多出來的.md')
         w(extra, 'x\n')
-        w(st, s0 + '\n多一行讓主檔變大\n')
+        w(st, s0 + '\n多一行\n' + 'x' * (nbs // 2 + 1) + '\n')
+        nb1 = len(open(st, encoding='utf-8').read().encode('utf-8'))
+        ck('dc_snapshot 紅向前提:主檔比前一次快照變大 50%% 以上(%d→%d b)' % (nbs, nb1), nb1 >= nbs * 1.5, (nbs, nb1))
         w(os.path.join(dc, '1_規格', 'M1_IE', '新規格檔.md'), 'x\n')
         os.rename(os.path.join(dc, '2_指令', '工單_測試.md'), os.path.join(dc, '2_指令', '工單_改名後.md'))
-        rc1, out1 = snap('21000101')
+        rc1, out1 = snap('21000102')
         v = RF.judge('dc_snapshot 紅向', 'snap', RF.observations([('snap', rc0 == 0, (rc0, out0.split('\n')[0]))]),
                      [('snap', rc1 == 0, (rc1, out1.split('\n')[0]))])
         VERDICTS.append(v); print('  ' + v.line())

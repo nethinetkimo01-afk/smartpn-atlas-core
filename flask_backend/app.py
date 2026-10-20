@@ -4572,6 +4572,9 @@ def system_version_status():
 
 @app.route('/api/system/update', methods=['POST'])
 def system_update():
+    # 【已失效 · 不呼叫】2026-10-20 中樞裁定(往來 022 第一項第 6 筆):不是現行合約。
+    #   它要觸發的「每晚 git 更新排程」已從安裝鏈移除(1_規格\M1_IE\129部署基準.md L58);
+    #   前端沒有任何一頁呼叫它(實查 2026-10-20)。端點保留不刪,紅向 4a 判作廢。
     err = _require_updater()
     if err: return err
     # ★單一通道（中樞 2026-07-20）：按更新鍵**不在服務進程內跑 git**。
