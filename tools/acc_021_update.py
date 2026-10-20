@@ -219,7 +219,7 @@ def main():
         return wait_health(port, 90)
 
     def make_pack(n, name, extra=None, fill=0):
-        for old in glob.glob(os.path.join(upd_local, '第%d批_*' % n)):    # 同一批號只留這一包(下一包選得唯一)
+        for old in glob.glob(os.path.join(upd_local, '第*批_*')):    # 共享裡只留這一包(下一包選得唯一,不會撿到前一個情境留下的包)
             shutil.rmtree(old, ignore_errors=True)
         CUR['k'] = CUR.get('k', 0) + 1
         d = os.path.join(upd_local, '第%d批_%s%d' % (n, name, CUR['k'])); pg = os.path.join(d, 'program', 'flask_backend')
@@ -469,6 +469,25 @@ def main():
             lg = runlog()[log0:]
             ck('P3b', 'P2 日誌:哪一步(換程式)、作業系統原始錯誤(winerror)、執行身分;回滾後核對批次與筆數', '權限不足:停在「換程式」' in lg and 'winerror=' in lg
                and '執行身分:' in lg and '回滾後核對' in lg, lg[-800:])
+        if want('U4'):
+            # 2-24 (c):故意做一個會卡住的包(升級庫睡 12 秒,沙盒把升級庫時限設 4 秒)→ 逾時中止、回滾、服務可用、畫面有錯誤編號
+            mig0 = io.open(os.path.join(be, 'migrate.py'), encoding='utf-8').read()
+            make_pack(2, '卡住', extra={'migrate.py': mig0 + '\n\nif __name__ == "__main__":\n    import time as _t\n    _t.sleep(12)\n'})
+            s_cfg = json.load(open(sj, encoding='utf-8')); s_cfg0 = dict(s_cfg)
+            s_cfg['steps_s'] = dict(s_cfg.get('steps_s') or {}); s_cfg['steps_s']['migrate'] = 4
+            json.dump(s_cfg, open(sj, 'w', encoding='utf-8'))
+            h_b = health(port); c_b = counts(dbp)
+            o = run_update()
+            json.dump(s_cfg0, open(sj, 'w', encoding='utf-8'))
+            res = o['res'] or {}
+            h_a = health(port)
+            mg = login(); st, sj3 = mg.call('/api/update/status')
+            lat = ((sj3 or {}).get('latest') or {}) if isinstance(sj3, dict) else {}
+            print('   U4 觀測:', {k: res.get(k) for k in ('ok', 'code', 'reason', 'elapsed_s')})
+            ck('U4', '2-24 (c):卡住的包 → 逾時 E-UPD-30、已回滾系統維持原版本、服務可用、批次舊、筆數不變、畫面拿得到錯誤編號',
+               res.get('ok') is False and res.get('code') == 'E-UPD-30' and '已回滾,系統維持原版本' in (res.get('reason') or '')
+               and listening(port) and h_a and h_b and h_a.get('batch') == h_b.get('batch') and counts(dbp) == c_b and lat.get('code') == 'E-UPD-30',
+               (res.get('code'), res.get('reason'), h_b and h_b.get('batch'), h_a and h_a.get('batch'), lat.get('code'), all_diff(dbp)))
         if want('P4'):
             files = [os.path.join(ROOT, 'flask_backend', f) for f in ('update_key.py', 'first_boot.py', 'update_common.py', 'standby.py', 'watchdog.py', 'boot.py')]
             files += [os.path.join(ROOT, 'station_watch.py'), os.path.join(ROOT, 'atlas_upd.js'), os.path.join(ROOT, 'ie_list.html')]
