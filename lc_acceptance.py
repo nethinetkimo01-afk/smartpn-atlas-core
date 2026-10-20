@@ -140,12 +140,18 @@ def _full_precision(blob, ws):
 # ---------- 伺服器 ----------
 
 class Srv:
-    def __init__(self, root, port, tmp):
+    def __init__(self, root, port, tmp, empty_lc=False):
         self.port, self.base = port, 'http://127.0.0.1:%d' % port
         self.db = os.path.join(tmp, 'sbx_%d.db' % port)
         src = sqlite3.connect(STATION_DB)
         dst = sqlite3.connect(self.db)
         src.backup(dst)                                        # 線上一致複本(含 WAL 內容)
+        if empty_lc:                                           # 5140 已載入 LC 表(C-1546 後):首次匯入的前提在沙盒裡自己造(只清複本)
+            for tb in ('lc_cost', 'lc_import_log', 'lc_import_pending'):
+                if dst.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tb,)).fetchone():
+                    dst.execute('DELETE FROM %s' % tb)
+            dst.commit()
+            assert dst.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='lc_cost'").fetchone()[0] == 0 or dst.execute('SELECT COUNT(*) FROM lc_cost').fetchone()[0] == 0
         dst.close()
         src.close()
         for d in ('bk', 'share'):
@@ -380,7 +386,7 @@ def check_screen(srv, shots):
                         bad.append(x)
                     if (not num) and not (x['ta'] == 'left' and abs(x['dl']) <= 1.5):
                         bad.append(x)
-                th_ok = meas['th'] == ['left'] * 4 + ['center'] * 8
+                th_ok = meas['th'] == ['center'] * 12      # 10_SPEC §47-2-A(往來 016 第一項):表頭一律置中;原期望前四欄 left 已改,不是放寬
                 rec('驗收8-對齊(真畫面量)', not bad and th_ok, '前 40 列 × 12 欄 = %d 格量過,不合 %d 格 %s;表頭 %s' % (len(meas['out']), len(bad), bad[:2], meas['th']))
                 pg.fill('#q-art', K['art_q'])
                 pg.click('#q-go')
@@ -460,7 +466,7 @@ RED = [
 def red_run(tmp, rows, key, port):
     r = [x for x in RED if x[0] == key][0]
     root = code_copy(tmp, key, [(r[2], r[3], r[4])])
-    srv = Srv(root, port, tmp)
+    srv = Srv(root, port, tmp, empty_lc=True)
     n0 = len(RESULTS)
     try:
         m, pv, cm = first_import(srv, rows)
@@ -492,7 +498,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix='lc_acc_')
     reds = []
     try:
-        srv = Srv(HERE, 5871, tmp)
+        srv = Srv(HERE, 5871, tmp, empty_lc=True)
         try:
             m, pv, cm = first_import(srv, rows)
             check_import(pv, cm, m, rows)

@@ -3,8 +3,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LC 成本表</title>
 <!-- 往來 008 / 009 / 010:LC 成本表查詢頁(只在 5140 測試站)。
-     欄序固定照原檔 A~L、不重排;文字欄靠左、數值欄居中(Jim 2026-10-17「數字類的都居中,文字類的都靠左」;C9 三方矛盾未結,結案若不同本頁跟著改);
-     數值照存值原樣顯示,不四捨五入、不補零(因此本頁不載 atlas_table.js —— 它會靠右並補零);空值顯示「—」。
+     欄序固定照原檔 A~L、不重排;對齊照 10_SPEC §47-2-A(Jim 2026-10-20):表頭一律置中、文字欄靠左、數值欄置中(「—」照數值欄置中);
+     數值照存值原樣顯示,不四捨五入、不補零(因此本頁不載 atlas_table.js —— 它會補零);空值顯示「—」。
      看:五個角色都可;匯入 / 範本 / 匯入記錄:manager、admin,其餘角色節點數 0(從 DOM 拿掉),直打 API 403。 -->
 <style>
   :root{--line:#e4e9f2;--ink:#1d1d1f;--mut:#8a8a8e}
@@ -33,6 +33,7 @@
   th{position:sticky;top:0;background:#f7f9fc;color:#4a5568;font-size:12px;font-weight:600}
   .lc-t{text-align:left}
   .lc-n{text-align:center;font-variant-numeric:tabular-nums}
+  #grid th{text-align:center}
   .msg{padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:13px;display:none}
   .msg.err{background:#fdecea;color:#b71c1c;display:block}
   #imp-modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:flex-start;justify-content:center;z-index:50;overflow:auto;padding:30px 12px}

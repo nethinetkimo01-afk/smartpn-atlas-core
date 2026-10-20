@@ -1,10 +1,11 @@
-/* atlas_table.js — 全系統表格對齊基準(規格書修正單_20261009_表格對齊基準)
+/* atlas_table.js — 全系統表格對齊基準(10_SPEC §47-2-A,Jim 2026-10-20 裁定;取代 規格書修正單_20261009_表格對齊基準 條 2「數字靠右」)
  *
- * 一處定義、靠 class 套用(條 10):
- *   .a-t 文字欄 → 靠左(頭身同向)      條 1
- *   .a-n 數字欄 → 靠右 + 等寬數字      條 2、4、6、9
- *   .a-c 操作欄 → 置中(勾選框/按鈕/序號/狀態/是否) 條 3
- * 表頭一律與該欄內容同向;表頭兩行時垂直置中(條 8);「—」跟著欄走(條 4)。
+ * 一處定義、靠 class 套用(2-27 條 10):
+ *   .a-t 文字欄 → 靠左                  §47-2-A 內容 · 文字
+ *   .a-n 數字欄 → 置中 + 等寬數字        §47-2-A 內容 · 數字(2-27 條 4、6、9 照舊)
+ *   .a-c 操作欄 → 置中(勾選框/按鈕/序號/狀態/是否) 2-27 條 3
+ * 表頭(th)一律置中,不分欄型(§47-2-A 表頭);表頭兩行時垂直置中(2-27 條 8)。
+ * 「—」與空白看欄的性質不看單一格:跟著欄走(§47-2-A;2-27 條 4)。
  * 同一欄小數位數不足補零(條 5):只補純文字顯示格,只補到該欄現有最大位數,不改任何值、不改輸入框。
  * 分類看的是【這一欄畫面上的內容】,不寫死哪個表哪一欄 —— 日後新增表格直接引這支檔就套得上。
  * 純 UI 元件、不含任何資料(與 atlas_dialog.js 同一類)。
@@ -14,11 +15,13 @@
   if (window.AtlasTable) return;
   var CSS = [
     '.a-t{text-align:left !important}',
-    '.a-n{text-align:right !important;font-variant-numeric:tabular-nums}',
+    '.a-n{text-align:center !important;font-variant-numeric:tabular-nums}',
     '.a-c{text-align:center !important}',
     'th.a-t,th.a-n,th.a-c{vertical-align:middle}',
+    'table:not([data-no-align]) th{text-align:center !important}',
     '.a-t input:not([type=checkbox]):not([type=radio]):not([type=hidden]),.a-t select{text-align:left}',
-    '.a-n input:not([type=checkbox]):not([type=radio]):not([type=hidden]){text-align:right;font-variant-numeric:tabular-nums}',
+    '.a-n input:not([type=checkbox]):not([type=radio]):not([type=hidden]){text-align:center !important;font-variant-numeric:tabular-nums}',
+    '.a-n select{text-align:center !important;text-align-last:center}',   /* 數字欄的下拉(連刀等)與輸入框一樣置中 */
     '.a-c input[type=checkbox],.a-c input[type=radio]{margin-left:auto;margin-right:auto}',
     /* 工具列按鈕(規格書修正單_20261009_工具列按鈕與更新鈕 條 1~6):字一律一行、寬度由字撐開;
        同高、同字級、同上下內距;一列放不下 ⇒ 工具列換成兩列,每顆按鈕本身永遠一行。IE、編製表、勾選表、DS-04 共用這一處。 */
@@ -140,7 +143,7 @@
     clearTimeout(timer);
     timer = setTimeout(function () { run(); }, 60);
   }
-  window.AtlasTable = { apply: run, version: '20261009-1' };
+  window.AtlasTable = { apply: run, version: '20261020-1' };
   function boot() {
     run();
     try {

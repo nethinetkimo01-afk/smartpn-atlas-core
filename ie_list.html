@@ -45,6 +45,7 @@ th{background:#eef2fa;font-weight:700;text-align:left}
 #grid thead tr.tabrow th{position:sticky;top:0;z-index:7;height:34px;padding:0;border:none;background:#fff;box-shadow:none;vertical-align:bottom;white-space:nowrap}
 #grid thead tr.tabrow th.tabfix{left:0;z-index:8;background:#fff}
 #grid thead tr.tabrow th.tabcell{z-index:9;background:#fff}
+#grid thead tr.tabrow th.tabcell{text-align:left !important}   /* §47-2-A 表頭置中管欄名;這一格裝的是頁簽按鈕,不是欄名 */
 #grid thead tr.hdr th{top:34px}
 /* border-collapse 下,黏住的格子【邊框那 1px】不跟著黏、背景也不蓋到它 ⇒ 兩列之間會露出底下捲動中的字(實拍:表頭上緣一排小點)。
    在每個表頭格的上緣補一條 2px 的同底色,把那條縫蓋掉。 */
@@ -1047,6 +1048,6 @@ buildTabs();
 loadAll();
 </script>
 <!-- 表格對齊基準 20261009:對齊只在 atlas_table.js 定義(class 套用),本頁不另寫 -->
-<script src="/atlas_table.js?v=20261009-1"></script>
+<script src="/atlas_table.js?v=20261020-1"></script>
 </body>
 </html>
