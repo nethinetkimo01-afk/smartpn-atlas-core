@@ -636,23 +636,56 @@ def judge_rows(dc):
     return rows
 
 
+COLS3 = ('模組', '規格節次', '依據 Jim 哪一句')
+ITEM_HEAD = re.compile(r'(?m)^(#{2,4})\s+(.+?)\s*$')
+ITEM_NO = re.compile(r'第\s*[0-9０-９一二三四五六七八九十百零]+\s*項')
+
+
+def col_value(sec, col):
+    """一欄的值:表格列 `| **模組** | 值 |` 或條列 `- **模組**:值`(全形 / 半形冒號)。沒有這一欄 → None。"""
+    m = re.search(r'(?m)^\|\s*\**%s\**\s*\|\s*(.*?)\s*\|\s*$' % re.escape(col), sec)
+    if not m:
+        m = re.search(r'(?m)^\s*[-*]\s*\**%s\**\s*[::]\s*(.*?)\s*$' % re.escape(col), sec)
+    return None if not m else m.group(1).strip()
+
+
+def order_items(text):
+    """一則中樞指令裡的「執行項」與各缺哪幾欄 → [(標題, [缺的欄])]。
+    執行項 = 二~四級標題,且 ①它自己那一段(到下一個標題為止)出現三欄任一欄;或 ②標題寫「第X項」而整段(含子標題)一欄都沒有。
+    2026-10-20 改(往來 011 第 24 筆根因):原本只認「## 」開頭、標題以「第X項」起頭、表格格式 ——
+    「### 第一項」「## 一 · 第一項」「- **模組**:」三種寫法都看不到,008~013 的三欄等於從沒被查過。"""
+    hs = [(m.start(), len(m.group(1)), m.group(2), m.end()) for m in ITEM_HEAD.finditer(text)]
+    out = []
+    anc = []                                  # [(級, 是不是執行項)]:祖先標題
+    for i, (pos, lv, title, end) in enumerate(hs):
+        while anc and anc[-1][0] >= lv:
+            anc.pop()
+        inside_item = any(a[1] for a in anc)  # 已在某個執行項底下 → 是那一項的一部分(例 010「### 008 第三項怎麼改」),不另算一項
+        nxt = hs[i + 1][0] if i + 1 < len(hs) else len(text)
+        stop = next((h[0] for h in hs[i + 1:] if h[1] <= lv), len(text))
+        own, full = text[end:nxt], text[end:stop]
+        has_own = any(col_value(own, c) is not None for c in COLS3)
+        if inside_item:
+            is_item = has_own             # 執行項底下的子標題:自己帶欄才是另一項,否則是母項的一部分
+        else:
+            is_item = has_own or bool(ITEM_NO.search(title) and not any(col_value(full, c) is not None for c in COLS3))
+        anc.append((lv, is_item))
+        if not is_item:
+            continue
+        miss = [c for c in COLS3 if col_value(own, c) is None or EMPTY_CELL.match(col_value(own, c))]
+        out.append((title, miss))
+    return out
+
+
 def channel_items(dc, given=None):
-    """往來資料夾的中樞指令:每個「## 第N項」要有 模組 / 規格節次 / 依據 Jim 哪一句 三欄且有字。回傳 [(檔, 項, 缺哪欄)]。"""
+    """往來資料夾的中樞指令:每個執行項要有 模組 / 規格節次 / 依據 Jim 哪一句 三欄且有字。回傳 [(檔, 項, 缺哪欄)](只列缺的)。"""
     bad = []
     for o in orders(dc, given):
         if CHANNEL not in o:
             continue
-        for sec in re.split(r'(?m)^##\s+', read(o))[1:]:
-            head = sec.split('\n', 1)[0].strip()
-            if not re.match(r'第\s*\S+\s*項', head):
-                continue
-            miss = []
-            for col in ('模組', '規格節次', '依據 Jim 哪一句'):
-                m = re.search(r'(?m)^\|\s*\**%s\**\s*\|\s*(.*?)\s*\|\s*$' % re.escape(col), sec)
-                if not m or EMPTY_CELL.match(m.group(1).strip()):
-                    miss.append(col)
+        for title, miss in order_items(read(o)):
             if miss:
-                bad.append((os.path.basename(o), head[:16], '/'.join(miss)))
+                bad.append((os.path.basename(o), title[:24], '/'.join(miss)))
     return bad
 
 
