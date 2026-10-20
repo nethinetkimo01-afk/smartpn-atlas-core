@@ -233,16 +233,16 @@ def apply(port, db_path, mode=None):
     if not nxt:
         return {'ok': False, 'error': '已是最新'}
     fb = os.path.join(HERE, 'first_boot.py')           # 程式自帶的那一支(不依賴共享資料夾裡有沒有)
-    if not os.path.exists(fb):
-        fb = os.path.abspath(os.path.join(nxt[1], '..', 'first_boot.py'))
+    # 2-18 條 1:不得從網路位置直接執行任何腳本 ⇒ 本機沒有 first_boot.py 就不開始,不改用共享資料夾那一份(2026-10-20 拿掉該退路)
     if not os.path.exists(fb):
         _log('error', '更新程式 first_boot.py 找不到')
         return {'ok': False, 'error': '更新沒有開始'}
     mode = mode or os.environ.get('ATLAS_UPDATE_MODE') or 'station'
     os.makedirs(DATA, exist_ok=True)
     now = time.time()
-    uc.write_json(RESULT, {'running': True, 'target': nxt[0], 'from': st['current'], 'ts': now, 'step': 'stage',
-                           'step_label': uc.STEP_LABEL['stage'], 'step_at': now,
+    # 第一步是權限預檢(2-18 條 16;2026-10-20 起),畫面一開始顯示的就是它,不是「下載更新檔」
+    uc.write_json(RESULT, {'running': True, 'target': nxt[0], 'from': st['current'], 'ts': now, 'step': 'precheck',
+                           'step_label': uc.STEP_LABEL['precheck'], 'step_at': now,
                            'at': time.strftime('%Y-%m-%d %H:%M:%S')})
     uc.write_json(os.path.join(DATA, 'update_env.json'), {k: v for k, v in os.environ.items() if k.startswith('ATLAS_') or k == 'SKIP_SCHEMA_GUARD'})
     cmd = [sys.executable, fb, '--mode', mode, '--port', str(port), '--tree', TREE,

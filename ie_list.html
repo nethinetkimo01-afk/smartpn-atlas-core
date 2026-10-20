@@ -1012,6 +1012,8 @@ async function refreshUpdateKey(){
       // 規格 20261009:畫面要看得到「現在做到哪一步」
       const g=s.progress; const lab=(g&&g.step_label)?g.step_label:'';
       _upd.tip=(g&&g.step_label)?('更新中:'+g.step_label+'('+Math.round(g.elapsed_s)+' 秒)'):'更新中,請稍候';
+      // 2-24 條 8 / 2-18 條 8:目前在哪一步要常駐顯示在畫面上(訊息區,不放在按鈕旁邊 —— 版面規格 T-d)
+      { const m=$('msg'); if(m){ m.textContent=_upd.tip; m.className='msg ok'; } }
       if(s.poll_timeout_s) _upd.limit=s.poll_timeout_s;
       updPaint('busy', lab);
     }
@@ -1026,6 +1028,8 @@ async function refreshUpdateKey(){
   }catch(e){ return null; }
 }
 function updFailText(L){
+  // 2-24 條 9:回滾失敗(E-UPD-15)不得再接「資料未動」—— 那時系統沒有回到原版本,只說「請找 Jim」
+  if(L.code==='E-UPD-15') return '更新失敗('+L.code+'):'+(L.reason||'回滾失敗,請找 Jim');
   return '更新失敗('+(L.code||'E-UPD-99')+'):'+(L.reason||'更新沒有完成')+',仍是第 '+(L.from==null?'?':L.from)+' 批,資料未動';
 }
 async function applyUpdate(){

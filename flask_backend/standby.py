@@ -30,9 +30,22 @@ h1{font-size:22px;margin:0 0 14px}p{font-size:17px;line-height:1.7;margin:6px 0}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#e8a317;margin-right:8px;animation:b 1.2s infinite}@keyframes b{50%{opacity:.25}}</style></head>
 <body><div class="box">@@BODY@@</div>
 <script>(function(){function ok(){fetch('/api/health',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.ok){location.reload();}}).catch(function(){});}
-setInterval(ok,3000);})();</script></body></html>'''
+function st(){fetch('/api/update/notice',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){var e=document.getElementById('updstep');if(e&&j&&j.step_label){e.textContent='目前步驟:'+j.step_label;}}).catch(function(){});}
+setInterval(ok,3000);setInterval(st,2000);})();</script></body></html>'''
 
-UPD = u'''<h1><span class="dot"></span>系統更新中,約 %(m)d 分鐘</h1><p>請稍候,完成後畫面會自動恢復。</p><p class="sub">不需要重新整理,也不需要重新登入。</p>
+# 2-24 條 8:更新期間畫面要顯示現在在哪一步 —— 讀更新行程寫的結果檔(running 時的 step_label),只給步驟名稱,不給路徑 / 行程編號
+RESULT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'update_result.json')
+
+
+def step_label():
+    try:
+        with open(RESULT, encoding='utf-8-sig') as f:
+            r = json.load(f)
+        return r.get('step_label') if r.get('running') else None
+    except Exception:
+        return None
+
+UPD = u'''<h1><span class="dot"></span>系統更新中,約 %(m)d 分鐘</h1><p id="updstep">%(s)s</p><p>請稍候,完成後畫面會自動恢復。</p><p class="sub">不需要重新整理,也不需要重新登入。</p>
 <div class="sep"></div>
 <p>Hệ thống đang cập nhật, khoảng %(m)d phút.</p><p class="sub">Vui lòng chờ, màn hình sẽ tự khôi phục.</p>
 <div class="sep"></div>
@@ -62,11 +75,12 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
-        info = {'ok': False, 'standby': A.mode, 'minutes': A.minutes}
+        lab = step_label() if A.mode == 'updating' else None
+        info = {'ok': False, 'standby': A.mode, 'minutes': A.minutes, 'step_label': lab}
         path = self.path.split('?')[0]
         if path.startswith('/api/') or path.endswith('.js'):
             return self._send(503, 'application/json', json.dumps(info))
-        body = (UPD % {'m': A.minutes}) if A.mode == 'updating' else DOWN
+        body = (UPD % {'m': A.minutes, 's': ('目前步驟:' + lab) if lab else ''}) if A.mode == 'updating' else DOWN
         self._send(503, 'text/html', PAGE.replace('@@BODY@@', body))
 
     do_POST = do_PUT = do_DELETE = do_GET

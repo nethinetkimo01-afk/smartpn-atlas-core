@@ -30,14 +30,16 @@
   }
   function hideBar() { if (bar && bar.parentNode) bar.parentNode.removeChild(bar); bar = null; }
 
-  function goAway(mode, minutes) {
+  function goAway(mode, minutes, step) {
     away = true; hideBar();
     if (minutes) hint = minutes;
     var m = minutes || hint || 3, html;
+    // 2-24 條 8:更新中要看得到現在在哪一步(備援頁回的 step_label;只有步驟名稱)
+    var sl = (mode !== 'down' && step) ? '<p id="updstep">目前步驟:' + String(step).replace(/[<>&]/g, '') + '</p>' : '';
     if (mode === 'down') {
       html = '<h1 style="font-size:22px;margin:0 0 14px">系統暫時無法使用</h1><p>您不需要做任何處理。</p><p>請聯繫相關人員。</p><hr><p>Hệ thống tạm thời không sử dụng được.</p><p>Bạn không cần làm gì cả.</p><p>Vui lòng liên hệ người phụ trách.</p><hr><p>The system is temporarily unavailable.</p><p>No action is needed from you.</p><p>Please contact the responsible person.</p>';
     } else {
-      html = '<h1 style="font-size:22px;margin:0 0 14px">系統更新中,約 ' + m + ' 分鐘</h1><p>請稍候,完成後畫面會自動恢復。</p><p style="color:#51607f">不需要重新整理,也不需要重新登入。</p><hr><p>Hệ thống đang cập nhật, khoảng ' + m + ' phút.</p><p style="color:#51607f">Vui lòng chờ, màn hình sẽ tự khôi phục.</p><hr><p>The system is being updated (about ' + m + ' minutes).</p><p style="color:#51607f">Please wait. This page will recover by itself.</p>';
+      html = '<h1 style="font-size:22px;margin:0 0 14px">系統更新中,約 ' + m + ' 分鐘</h1>' + sl + '<p>請稍候,完成後畫面會自動恢復。</p><p style="color:#51607f">不需要重新整理,也不需要重新登入。</p><hr><p>Hệ thống đang cập nhật, khoảng ' + m + ' phút.</p><p style="color:#51607f">Vui lòng chờ, màn hình sẽ tự khôi phục.</p><hr><p>The system is being updated (about ' + m + ' minutes).</p><p style="color:#51607f">Please wait. This page will recover by itself.</p>';
     }
     if (!ov) {
       ov = $('div', 'position:fixed;inset:0;z-index:2147483001;background:rgba(244,246,250,.97);display:flex;align-items:center;justify-content:center;font:17px/1.7 "Microsoft JhengHei",system-ui,Arial,sans-serif;color:#1f2a44');
@@ -57,7 +59,7 @@
       .then(function (r) { return r.json().then(function (j) { return { st: r.status, j: j }; }, function () { return { st: r.status, j: {} }; }); })
       .then(function (x) {
         var j = x.j || {};
-        if (x.st === 503 || j.standby) { fails = 3; goAway(j.standby === 'down' ? 'down' : 'updating', j.minutes); return; }
+        if (x.st === 503 || j.standby) { fails = 3; goAway(j.standby === 'down' ? 'down' : 'updating', j.minutes, j.step_label); return; }
         if (x.st !== 200) { netFail(); return; }
         if (away) {                                                   // 服務回來了
           health(function (h) {

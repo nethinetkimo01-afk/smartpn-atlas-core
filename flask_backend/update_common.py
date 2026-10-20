@@ -40,7 +40,7 @@ DEFAULTS = {
     'tmp_dir': '',               # 本機暫存位置;空 = 自動(129 安裝樹 <C:\\SmartPN>\\app ⇒ <C:\\SmartPN>\\_tmp;其它 ⇒ <tree>\\flask_backend\\data\\update_stage)
     'field_lock': False,         # True = 現場(manager)不得按更新鍵,只有 admin 能按(規格條 16:129 的鈕在 5140 真機成功前不交給現場)
 }
-STEP_LABEL = {'countdown': '倒數中,請先存檔', 'stage': '下載更新檔', 'backup': '備份資料庫', 'stop': '停止服務', 'swap': '換程式', 'migrate': '升級資料庫',
+STEP_LABEL = {'precheck': '權限預檢', 'countdown': '倒數中,請先存檔', 'stage': '下載更新檔', 'backup': '備份資料庫', 'stop': '停止服務', 'swap': '換程式', 'migrate': '升級資料庫',
               'start': '啟動服務', 'health': '檢查服務', 'verify': '核對資料筆數', 'rollback': '回滾'}
 
 
@@ -135,6 +135,15 @@ def boot_time():
         return 0
 
 
+def _same_file(a, b):
+    """兩個檔內容相同?讀不到(被鎖)⇒ False(呼叫者照常去複製)。"""
+    try:
+        import filecmp
+        return os.path.isfile(b) and filecmp.cmp(a, b, shallow=False)
+    except Exception:
+        return False
+
+
 def unswap(tree, rbdir):
     n = 0
     for dp, dn, fn in os.walk(rbdir):
@@ -143,7 +152,13 @@ def unswap(tree, rbdir):
             rel = os.path.relpath(src, rbdir)
             if rel == '_added.txt':
                 continue
-            shutil.copy2(src, os.path.join(tree, rel))
+            dst = os.path.join(tree, rel)
+            # 2026-10-20(2-18 條 15 / 021 P-2):換程式中途被擋下的那個檔根本沒被蓋掉(內容 = 備份)⇒ 不必、也不該再寫它
+            #   (它可能還被鎖著,硬寫會讓回滾自己失敗);內容不同的才寫回。
+            if _same_file(src, dst):
+                n += 1
+                continue
+            shutil.copy2(src, dst)
             n += 1
     ap = os.path.join(rbdir, '_added.txt')
     if os.path.exists(ap):
@@ -252,6 +267,119 @@ def _incident(marker, code, reason, extra=''):
                 STEP_LABEL.get(marker.get('phase'), marker.get('phase')), code, reason, marker.get('backup'), extra))
     except Exception:
         pass
+
+
+# ── 看門狗維護模式(2-24 條 10~13)──────────────────────────────────────────
+# 換版開始前寫這個旗標,看門狗看到它就暫停重啟;換版結束或逾時中止後清掉。
+# 旗標自帶最長時限 until(= 更新總逾時,條 13):過了時限,看門狗自己把旗標刪掉、恢復接管 —— 更新行程死在半路也不會永遠停在維護。
+MAINT = os.path.join(DATA, 'update_maintenance.json')
+
+
+def maint_enter(seconds, pid=None, step=''):
+    now = time.time()
+    write_json(MAINT, {'since': now, 'until': now + float(seconds), 'pid': pid or os.getpid(), 'step': step})
+
+
+def maint_exit():
+    try:
+        os.remove(MAINT)
+        return True
+    except OSError:
+        return not os.path.exists(MAINT)
+
+
+def maint_state(path=None):
+    """看門狗每一輪問一次。回 'active'(維護中,不要重啟)/ None(沒有旗標,照常)。
+    旗標過了最長時限 ⇒ 刪掉旗標、回 'expired'(看門狗照常接管)。旗標壞了(讀不到 until)⇒ 當作過期,不得卡住看門狗。"""
+    p = path or MAINT
+    if not os.path.exists(p):
+        return None
+    m = read_json(p) or {}
+    try:
+        until = float(m.get('until'))
+    except Exception:
+        until = 0
+    if time.time() < until:
+        return 'active'
+    try:
+        os.remove(p)
+    except OSError:
+        pass
+    return 'expired'
+
+
+# ── 權限(2-18 條 15、16)──────────────────────────────────────────────────
+# 本機動作被作業系統或安全軟體擋下的錯誤:存取被拒 5、共用違規 32、鎖定違規 33、沒有該權限 1314
+LOCAL_DENIED = {5, 32, 33, 1314}
+
+
+def local_denied(ex):
+    return isinstance(ex, PermissionError) or getattr(ex, 'winerror', None) in LOCAL_DENIED
+
+
+def identity():
+    """當時的執行身分(日誌用):網域\\帳號;拿不到就寫拿不到,不猜。"""
+    try:
+        u = os.environ.get('USERNAME') or ''
+        d = os.environ.get('USERDOMAIN') or ''
+        import getpass
+        u = u or getpass.getuser()
+        return ('%s\\%s' % (d, u)) if d else u
+    except Exception:
+        return '(查不到執行身分)'
+
+
+def os_error_text(ex):
+    """作業系統回的原始錯誤(日誌用):winerror / errno / 系統訊息 / 檔名。"""
+    return 'winerror=%s errno=%s %s 檔=%s' % (getattr(ex, 'winerror', None), getattr(ex, 'errno', None),
+                                            getattr(ex, 'strerror', None) or str(ex), getattr(ex, 'filename', None))
+
+
+def _probe_write(d):
+    """在 d 裡做一次最小的試寫:建 → 寫 → 刪。回 None = 過;否則回例外。"""
+    try:
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, '_perm_probe_%d.tmp' % os.getpid())
+        with open(p, 'w') as f:
+            f.write('x')
+        os.remove(p)
+        return None
+    except Exception as e:                       # noqa: BLE001
+        return e
+
+
+def _probe_kill_right(pid):
+    """服務控制的試查:對該 pid 要一次「可結束」的控制代碼(PROCESS_TERMINATE),拿得到就放掉 —— 不結束它。"""
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x0001, False, int(pid))
+    if not h:
+        err = ctypes.GetLastError()
+        if err == 87:                            # 參數錯 = 行程已不在,不算權限問題
+            return None
+        e = OSError(None, ctypes.FormatError(err).strip(), None, err)
+        return e
+    k.CloseHandle(h)
+    return None
+
+
+def perm_precheck(stage, tree, pids=()):
+    """權限預檢(2-18 條 16):暫存目錄、程式樹各試寫一次,服務控制(要停的那幾個 pid)各試查一次。
+    回 [(項目, 位置, 例外)](空 = 全過)。不改任何東西:試寫的檔當場刪掉,試查不結束行程。"""
+    bad = []
+    e = _probe_write(stage)
+    if e is not None:
+        bad.append(('暫存目錄', stage, e))
+    for d in (os.path.join(tree, 'flask_backend'), tree):
+        e = _probe_write(d)
+        if e is not None:
+            bad.append(('程式樹', d, e))
+            break
+    for pid in pids:
+        if pid:
+            e = _probe_kill_right(pid)
+            if e is not None:
+                bad.append(('服務控制', 'pid %s' % pid, e))
+    return bad
 
 
 # ── 備援頁(standby.py)與更新通知 ──────────────────────────────────────────

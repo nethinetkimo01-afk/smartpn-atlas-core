@@ -172,6 +172,20 @@ def main_loop(max_iterations=None):
     n = 0
     while max_iterations is None or n < max_iterations:
         n += 1
+        # 2-24 條 10~13:更新流程換版期間會寫維護旗標 ⇒ 這一圈不重啟、不動備援頁(服務本來就短暫不在)。
+        #   旗標過了最長時限(= 更新總逾時)會被 maint_state 自己刪掉 ⇒ 下一圈照常接管,不會永遠停在維護。
+        try:
+            import update_common as _uc
+            _ms = _uc.maint_state()
+        except Exception:
+            _ms = None
+        if _ms == 'active':
+            write_status('maintenance', '更新換版中,暫停重啟')
+            if max_iterations is None or n < max_iterations:
+                time.sleep(INTERVAL)
+            continue
+        if _ms == 'expired':
+            log('維護模式超過最長時限,自動解除,恢復接管')
         try:                           # 備援頁(更新失敗留下的)佔著埠 ≠ 服務活著:先讓出埠,再往下走「重啟」
             import update_common as _uc
             if _uc.standby_alive():

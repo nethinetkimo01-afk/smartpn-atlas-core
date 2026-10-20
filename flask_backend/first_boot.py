@@ -214,11 +214,29 @@ def watchdog_alive(tree):
         return False
 
 
+def station_watch_pids():
+    """5140 測試站的看門狗(station_watch.py,pythonw 起)現在的 pid 清單;查不到 ⇒ []。"""
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command',
+                            "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | "
+                            "Where-Object { $_.CommandLine -like '*station_watch.py*' } | ForEach-Object { $_.ProcessId }"],
+                           capture_output=True, timeout=60, creationflags=0x08000000)
+        return [int(x) for x in (r.stdout or b'').decode('ascii', 'replace').split() if x.isdigit()]
+    except Exception:
+        return []
+
+
 def kill_pid(pid):
     """★只殺這一個行程,【絕不加 /T】。
     加了 /T 會把它底下整棵樹殺光;2026-10-09 11:10 的 5140 事故就是這樣 —— 更新行程當時是服務的子行程,
     停站那一刀把更新行程自己一起殺了。現在更新行程也改成獨立起(update_key.apply),雙重保險。"""
-    subprocess.run(['taskkill', '/PID', str(pid), '/F'], capture_output=True, creationflags=0x08000000)
+    r = subprocess.run(['taskkill', '/PID', str(pid), '/F'], capture_output=True, creationflags=0x08000000)
+    if r.returncode != 0:
+        out = (r.stdout or b'') + (r.stderr or b'')
+        txt = out.decode('cp950', 'replace') + out.decode('utf-8', 'replace')
+        if 'Access is denied' in txt or '存取被拒' in txt or '拒絕存取' in txt:
+            # 2-18 條 15:停服務被作業系統擋下 ⇒ 丟出權限錯誤,由呼叫者停在這一步、回滾(不重試、不提權)
+            raise PermissionError(5, '結束行程被拒(taskkill):%s' % txt.strip()[:160], 'pid %s' % pid)
 
 
 def stop_station(mode, tree, port):
@@ -247,6 +265,12 @@ def start_station(mode, tree, port, db):
         return
     be = os.path.join(tree, 'flask_backend')
     env = dict(os.environ, ATLAS_PORT=str(port), ATLAS_DB=db, PYTHONIOENCODING='utf-8')
+    if mode == 'service':
+        # 2-24 條 11~12:129 的服務由看門狗起。先解除維護模式(否則看門狗看到旗標不會起服務);
+        #   看門狗若還活著(例如排程在換版期間把它起回來、被維護旗標擋著)⇒ 交給它把服務拉起來,不再多起一隻(兩隻看門狗會打架)。
+        uc.maint_exit()
+        if watchdog_alive(tree):
+            return None
     log = io.open(os.path.join(be, 'data', 'station_boot.log'), 'ab')
     if mode == 'service':
         # 129:起的是【看門狗】(它會起服務並一直守著);跟開機排程跑的是同一支 boot.py,所以更新後的狀態 = 重開機後的狀態
@@ -328,7 +352,12 @@ def _free_mb(path):
         if up == p:
             break
         p = up
-    return int(shutil.disk_usage(p).free // (1 << 20))
+    # 可用空間是整個磁碟的事:查磁碟根(對暫存目錄本身查,目錄被拒寫時連查都被拒,錯誤還不帶檔名 —— 2026-10-20 沙盒實得)
+    root = os.path.splitdrive(p)[0]
+    try:
+        return int(shutil.disk_usage((root + os.sep) if root else p).free // (1 << 20))
+    except OSError:
+        return int(shutil.disk_usage(p).free // (1 << 20))
 
 
 def stage_pack(pack, stage, reserve_mb, cancel=None):
@@ -358,7 +387,15 @@ def stage_pack(pack, stage, reserve_mb, cancel=None):
             raise RuntimeError('下載更新檔被取消(逾時)')
         src, dst = os.path.join(pack, rel), os.path.join(stage, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copyfile(src, dst)
+        try:
+            shutil.copyfile(src, dst)
+        except OSError as e:
+            # 2-18 條 15:Windows 的 CopyFile2 被拒時不帶檔名,分不出是「讀共享被拒」還是「寫本機暫存被拒」。
+            #   就地試寫一次暫存那一層:寫不進去 ⇒ 是本機權限(帶上本機檔名丟出);寫得進去 ⇒ 照原樣丟(共享那一側)。
+            if uc.local_denied(e) and uc._probe_write(os.path.dirname(dst)) is not None:
+                raise PermissionError(getattr(e, 'errno', None) or 13, '寫本機暫存被拒(原始 winerror=%s %s)'
+                                      % (getattr(e, 'winerror', None), getattr(e, 'strerror', None) or e), dst)
+            raise
         hs, hd = _sha_file(src), _sha_file(dst)
         if hs != hd:
             raise HashMismatch(rel, '本機副本與來源不同')
@@ -469,16 +506,38 @@ def _rollback(a, bk, rbdir, child, phase):
             uc.standby_stop(a.port)
             start_station(a.mode, a.tree, a.port, a.db)
             h = wait_up(a.port)
+            uc.maint_exit()                                   # 2-24 條 11:換版結束(回滾也是)⇒ 解除維護模式
             if h and a.mode == 'service':
                 for _ in range(40):
                     if watchdog_alive(a.tree):
                         break
                     time.sleep(1)
-            return h and listening(a.port)
+            if not (h and listening(a.port)):
+                return False
+            # 2-24 條 3 / 驗收 (f):回滾成功 = 服務回到可用,且批次是舊批次、資料筆數與更新前相同(不只看埠與登入頁)
+            mk = CTX.get('marker') or {}
+            prev = mk.get('prev_batch')
+            hh = health(a.port) or {}
+            if not hh.get('ok'):
+                say('回滾後健康頁沒過:%s' % hh)
+                return False
+            if prev is not None and hh.get('batch') != prev:
+                say('回滾後批次 %s,不是更新前的第 %s 批' % (hh.get('batch'), prev))
+                return False
+            before = CTX.get('before')
+            if before is not None:
+                bad = diff_counts(before, row_counts(a.db), set(uc.settings()['rowcount_ignore']))
+                if bad:
+                    say('回滾後資料筆數與更新前不同:%s' % bad[:6])
+                    return False
+                say('回滾後核對:批次 %s、%d 張表筆數與更新前相同' % (hh.get('batch'), len(before)))
+            return True
         ok = run_step('rollback', go, use_total=False)
     except Exception as e:
         say('★回滾本身出錯:%s %s' % (type(e).__name__, e))
         ok = False
+    finally:
+        uc.maint_exit()
     say('⑤回滾:服務%s' % ('回來了' if ok else '★沒回來'))
     return bool(ok)
 
@@ -487,7 +546,8 @@ def _finish_fail(code, reason, a, bk, rbdir, child, phase):
     fail(code, reason)
     ok = _rollback(a, bk, rbdir, child, phase)
     if ok:
-        FAIL['reason'] = reason + ' → 已回滾,系統維持原版本'
+        # 2-18 條 15 的白話逐字:「這一步需要系統管理員權限,已回到原版本」
+        FAIL['reason'] = reason + (',已回到原版本' if code == 'E-UPD-07' else ' → 已回滾,系統維持原版本')
         try:
             os.remove(uc.MARKER)                    # 回滾做完了才清標記
         except OSError:
@@ -525,7 +585,7 @@ def _main():
     prog0 = uc.read_json(uc.RESULT) or {}
     if prog0.get('running') and prog0.get('ts'):
         T0 = float(prog0['ts'])                     # 總時限從按下更新鈕那一刻算起
-    progress('stage')
+    progress('precheck')                            # 第一步 = 權限預檢(2-18 條 16)
 
     n, pack = (None, a.pack) if a.pack else newest_pack(a.packdir)
     if not pack or not os.path.isdir(pack):
@@ -543,6 +603,23 @@ def _main():
     stage = uc.stage_dir(a.tree)
     CTX['stage'] = stage
 
+    # ⓪- 權限預檢(2-18 條 16):更新鍵按下去的第一步。暫存目錄、程式樹試寫,服務控制試查;任何一項不過 ⇒ 不開始更新,系統維持原狀。
+    progress('precheck')
+    _pids = [listen_pid(a.port)]
+    if a.mode == 'service':
+        try:
+            _pids.append(int(io.open(os.path.join(a.tree, 'flask_backend', 'watchdog.lock'), encoding='utf-8').read().strip()))
+        except Exception:
+            pass
+    _bad = uc.perm_precheck(stage, a.tree, [p for p in _pids if p and p != os.getpid()])
+    if _bad:
+        fail('E-UPD-06', '需要系統管理員權限才能更新')
+        for _what, _where, _ex in _bad:
+            say('權限預檢不過:%s(%s);作業系統回:%s;執行身分:%s' % (_what, _where, uc.os_error_text(_ex), uc.identity()))
+        say('需要系統管理員權限才能更新,系統維持原狀')
+        return 1
+    say('⓪-權限預檢:暫存目錄、程式樹、服務控制都過(執行身分 %s)' % uc.identity())
+
     def do_stage():
         return stage_pack(pack, stage, uc.settings()['tmp_reserve_mb'], CANCEL)
     try:
@@ -555,6 +632,10 @@ def _main():
             fail('E-UPD-04', '空間不足,需要 %d MB(本機暫存 %s 只剩 %d MB),版本沒換' % (e.need_mb, stage, e.free_mb))
         elif isinstance(e, HashMismatch):
             fail('E-UPD-05', '更新檔雜湊不符(%s),未執行,版本沒換' % e.rel)
+        elif uc.local_denied(e) and str(getattr(e, 'filename', '') or '').lower().startswith(os.path.abspath(stage).lower()):
+            # 2-18 條 15:寫本機暫存被作業系統 / 安全軟體擋下(不是共享認證)⇒ 停在這一步、不重試;此時還沒動任何東西
+            fail('E-UPD-07', '這一步需要系統管理員權限,已回到原版本(停在:下載更新檔)')
+            say('權限不足:下載更新檔;作業系統回:%s;執行身分:%s' % (uc.os_error_text(e), uc.identity()))
         elif _denied(e):
             fail('E-UPD-02', '更新路徑認證被拒,版本沒換')
         else:
@@ -620,6 +701,9 @@ def _main():
     try:
         # ② 停站(只殺站的 pid,不加 /T)
         phase = 'stop'
+        # 2-24 條 11、13:換版開始前通知看門狗進入維護模式(暫停重啟);最長時限 = 更新總逾時,過了看門狗自己解除
+        uc.maint_enter(uc.settings()['total_s'], step='stop')
+        CTX['watch_before'] = station_watch_pids() if a.mode == 'station' else None
         stopped = run_step('stop', stop_station, a.mode, a.tree, a.port)
         say('②停站:%s' % ('停掉了' if stopped else '★停不掉'))
         if stopped:
@@ -627,6 +711,7 @@ def _main():
         if not stopped:
             return _finish_fail('E-UPD-17', '服務停不下來', a, bk, rbdir, child, 'stop')
         before = row_counts(a.db)                   # 服務已停:此刻的筆數 = 更新前的基準
+        CTX['before'] = before
         # ③ 換程式
         phase = 'swap'
         files, added = run_step('swap', swap, pack, a.tree, rbdir, CANCEL)
@@ -689,6 +774,13 @@ def _main():
             say('資料筆數與更新前不同:%s' % bad[:6])
             return _finish_fail('E-UPD-19', '更新後資料筆數與更新前不同(%s 等 %d 張表)' % (bad[0][0], len(bad)), a, bk, rbdir, child, 'verify')
         say('④b資料筆數核對:%d 張表與更新前相同' % len(before))
+        # 2-24 條 11~12:換版結束 ⇒ 解除維護模式,並確認看門狗還活著
+        uc.maint_exit()
+        if a.mode == 'station' and CTX.get('watch_before'):
+            if not station_watch_pids():
+                say('解除維護模式後,原本在跑的測試站看門狗不見了')
+                return _finish_fail('E-UPD-18', '更新後看門狗沒有在跑', a, bk, rbdir, child, 'verify')
+            say('④c看門狗:解除維護模式後還在(pid %s)' % station_watch_pids())
         # 成功:清標記(最後一步,在結果檔之前)
         try:
             os.remove(uc.MARKER)
@@ -699,6 +791,11 @@ def _main():
     except StepTimeout as e:
         return _finish_fail('E-UPD-30', '更新逾時(%s)' % e, a, bk, rbdir, child, phase)
     except Exception as e:
+        if uc.local_denied(e):
+            # 2-18 條 15:動到檔案或行程的步驟被作業系統 / 安全軟體擋下 ⇒ 立刻停在這一步、不重試、不提權、不繞路,回滾。
+            _lab = uc.STEP_LABEL.get(phase, phase)
+            say('權限不足:停在「%s」;作業系統回:%s;執行身分:%s' % (_lab, uc.os_error_text(e), uc.identity()))
+            return _finish_fail('E-UPD-07', '「%s」這一步需要系統管理員權限' % _lab, a, bk, rbdir, child, phase)
         say('例外:%s %s' % (type(e).__name__, e))
         return _finish_fail('E-UPD-99', '更新中途出錯(%s)' % type(e).__name__, a, bk, rbdir, child, phase)
 
@@ -741,6 +838,8 @@ def main():
     except Exception as e:
         say('例外:%s %s' % (type(e).__name__, e))
         say('失敗,已退回原版')
+    finally:
+        uc.maint_exit()                 # 不論怎麼結束,維護模式都不得留著(2-24 條 13;留下的也會被時限自動解除)
     try:
         batch = None
         if rc == 0:

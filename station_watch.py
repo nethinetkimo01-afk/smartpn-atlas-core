@@ -115,6 +115,22 @@ def tick():
     ★★兩個都要 = ★更嚴,★不是更鬆:★只看 ㈠ ⇒ 站在聽卻每一發都 500 會被判成活;
       ★只看 ㈡ ⇒ ★裁定逐字那一句【只看 LISTENING】就沒有落地。
     """
+    # 2-24 條 10~13:更新流程換版期間寫維護旗標 ⇒ 這一輪不重起站(服務本來就短暫不在);
+    #   旗標過了最長時限(= 更新總逾時)由 maint_state 自己刪掉 ⇒ 下一輪照常接管。
+    try:
+        sys.path.insert(0, station.FB)
+        import update_common as _uc
+        _ms = _uc.maint_state()
+    except Exception:
+        _ms = None
+    if _ms == 'active':
+        if not _state.get('maint'):
+            print('%s 更新換版中(維護模式),暫停重起' % time.strftime('%H:%M:%S'))
+        _state['maint'] = True
+        return
+    if _state.get('maint') or _ms == 'expired':
+        print('%s 維護模式%s,恢復接管' % (time.strftime('%H:%M:%S'), '超過最長時限自動解除' if _ms == 'expired' else '已解除'))
+    _state['maint'] = False
     lp = station._listen_pid()
     ok, _msg = station.health()
     up = bool(lp) and ok
