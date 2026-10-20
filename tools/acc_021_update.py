@@ -38,7 +38,8 @@ LOCAL_BASE = r'D:\smartpn-datacenter\DC\9_待刪'
 RES = []
 OBS = {}
 CUR = {'pack': None}
-PW = 'Acc021-Mgr-2026x'          # 沙盒臨時庫裡的帳號,跑完連庫一起刪
+import secrets as _secrets
+PW = 'Acc-' + _secrets.token_urlsafe(18) + '-9x'   # 沙盒臨時帳號的密碼:每次執行當場隨機產生,只在記憶體(022 第零節第 7 條:不把密碼寫進任何檔案)
 
 
 def ck(fid, name, ok, got=''):
@@ -194,8 +195,8 @@ def main():
     env.pop('ATLAS_ALLOW_FAULT_INJECT', None)
     seed = ("import os,sys,sqlite3\nsys.path.insert(0,%r)\nimport database as db, migrate\ndb.init_db()\n"
             "c=sqlite3.connect(%r); migrate.apply_all(c, verbose=False); c.commit(); c.close()\n"
-            "db.create_user('mgr','經理','manager',%r)\nprint('SEED_OK')\n") % (be, dbp, PW)
-    r = subprocess.run([sys.executable, '-c', seed], cwd=be, env=env, capture_output=True, timeout=300)
+            "db.create_user('mgr','經理','manager',os.environ['ACC_PW'])\nprint('SEED_OK')\n") % (be, dbp)
+    r = subprocess.run([sys.executable, '-c', seed], cwd=be, env=dict(env, ACC_PW=PW), capture_output=True, timeout=300)
     ck('S0', '沙盒臨時樹與臨時庫建好', b'SEED_OK' in r.stdout, (r.stdout + r.stderr)[-400:])
     if b'SEED_OK' not in r.stdout:
         return 1
