@@ -145,7 +145,7 @@ def c2(dc):
 
 def c3(dc):
     files = sorted(f for f in os.listdir(dc) if os.path.isfile(os.path.join(dc, f)))
-    extra = [f for f in files if f not in MAIN and f != FACTS]   # 00_事實表.md = 乾淨區(往來 006 第二項)
+    extra = [f for f in files if f not in MAIN and f not in (FACTS, HEART)]   # 00_事實表.md = 乾淨區(往來 006 第二項);00_心跳.md(往來 012 第一項 B)
     missing = [f for f in MAIN if f not in files]
     dup = [f for f in files if re.search(r'\s\(\d+\)\.', f)]
     void = [f for f in files if '作廢' in f]
@@ -766,6 +766,7 @@ def c_heredoc(dc, root=None, since=None):
 
 # ── 19 事實表是唯一真相(往來 006 第四項)──────────────────────────────────────
 FACTS = '00_事實表.md'
+HEART = '00_心跳.md'          # 門鈴每輪原地覆寫的現況檔(往來 012 第一項 B)
 # 事 → (抓值的樣式(第 1 組 = 值), 正規化)。只放能機械判定、不會把合法引述誤判的樣式;
 # 表裡有、這裡沒有的事 = 「不比對(無樣式)」照報,不當過也不當紅。
 _lo = lambda s: s.lower().rstrip('\\/')  # noqa: E731

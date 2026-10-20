@@ -16,6 +16,7 @@ import sys
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 MAIN = ['00_中樞必讀.md', '00_流程_從0到驗收完成.md', '00_中樞工作法.md', '00_任務順序.md', '00_現在狀態.md']
+ROOT_OK = ['00_事實表.md', '00_心跳.md']     # 主檔以外准放根目錄的(往來 006 第二項、012 第一項 B)
 SKIP_DIRS = {'dc_snapshot', '.git'}
 
 
@@ -48,7 +49,7 @@ def compare(old, new):
             really_new.append(a)
     grown = sorted(p for p in set(old) & set(new) if new[p][0] > old[p][0])
     red = []
-    root_new = [a for a in really_new + [r[1] for r in renamed] if os.sep not in a and a not in MAIN]
+    root_new = [a for a in really_new + [r[1] for r in renamed] if os.sep not in a and a not in MAIN and a not in ROOT_OK]
     if root_new:
         red.append('根目錄多檔 %s' % root_new[:5])
     main_grown = [p for p in grown if p in MAIN]
