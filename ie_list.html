@@ -121,6 +121,23 @@ tr.mrow.mine td.mk{color:#1f7a4d}
 .eolr-sw button{padding:4px 12px;border:none;background:#fff;color:#1a2744;cursor:pointer;font-size:12px}
 .eolr-sw button.on{background:#4a6cf7;color:#fff;font-weight:700}
 #langbox .muted{color:#a9b6cf;font-size:12px}
+/* 往來 020 · 10_SPEC §5-2-F 固定區欄位篩選。篩選鈕是空按鈕、三角用邊框畫 ⇒ 表頭的字(innerText)不變。
+   F-3:已套用篩選的欄,鈕變實心綠底白三角,與未篩選的白底灰三角分得出來。 */
+#grid thead tr.hdr th[data-col]{padding-right:18px}
+.fbtn{position:absolute;right:2px;top:50%;margin-top:-8px;width:14px;height:16px;padding:0;border:1px solid #cbd5e6;border-radius:3px;background:#fff;cursor:pointer;box-sizing:border-box}
+.fbtn::after{content:'';position:absolute;left:3px;top:5px;border-left:3px solid transparent;border-right:3px solid transparent;border-top:4px solid #6b7a99}
+.fbtn.on{background:#1f7a4d;border-color:#1f7a4d}
+.fbtn.on::after{border-top-color:#fff}
+#fpanel{position:fixed;z-index:250;display:none;background:#fff;border:1px solid #cbd5e6;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.18);width:240px;padding:8px;font-size:12px;text-align:left}
+#fpanel .fp-hd{font-weight:700;margin-bottom:6px;color:#1a2744}
+#fpanel .fp-q{width:100%;box-sizing:border-box;padding:4px 7px;border:1px solid #cbd5e6;border-radius:4px;font-size:12px;height:28px}
+#fpanel .fp-bar{display:flex;gap:6px;margin:6px 0}
+#fpanel .fp-list{max-height:260px;overflow:auto;border:1px solid #e2e8f3;border-radius:4px;padding:3px 0}
+#fpanel .fp-it{display:flex;align-items:center;gap:6px;padding:2px 8px;cursor:pointer;white-space:nowrap}
+#fpanel .fp-it:hover{background:#eef2fa}
+#fpanel .fp-ft{display:flex;gap:6px;justify-content:flex-end;margin-top:8px}
+#fpanel .btn{height:26px;padding:3px 10px}
+#fpanel .btn:disabled{background:#e6e9ef;color:#98a2b3;border-color:#d5dae3;cursor:not-allowed}
 </style>
 </head>
 <body>
@@ -134,6 +151,8 @@ tr.mrow.mine td.mk{color:#1f7a4d}
 <!-- 固定鈕只留這四個；其餘操作一律收進滑鼠右鍵選單 -->
 <div class="bar">
   <input id="q" class="search" oninput="render()">
+  <!-- 往來 020 · §5-2-F F-10:一按回到未篩選(只清欄位篩選,不動搜尋框) -->
+  <button class="btn" id="btn-flt-clear" onclick="fltClearAll()"></button>
   <button class="btn g" id="btn-new-shoe" onclick="newShoe()"></button>
   <button class="btn" id="btn-reload" onclick="loadAll()"></button>
   <button class="btn" id="btn-export" onclick="exportCap()"></button>
@@ -181,7 +200,7 @@ tr.mrow.mine td.mk{color:#1f7a4d}
 <script src="/atlas_dialog.js?v=f077-1"></script>
 <!-- ★I-B1 三語層（IE_UI_SPEC §六）。同一套供應機制、同一份語言表 —— 列表頁與編輯頁
      **不各自維護一份字**（D-42：第二份表述必然先過期）。 -->
-<script src="/atlas_i18n.js?v=ib1-1"></script>
+<script src="/atlas_i18n.js?v=20261020-bf"></script>
 
 <script>
 if(!window.AtlasI18n){   // ★載不到要看得見，不是整頁空白（同 ie_model_edit.html）
@@ -361,15 +380,15 @@ function render(){
   let h='<thead><tr class="tabrow"><th class="tabfix" colspan="'+nFixed+'"></th>'+
         '<th class="tabcell" colspan="'+GROUPS[GTAB].length+'"><div class="gtabs" id="gtabs" role="tablist"></div></th></tr>'+
         '<tr class="hdr">'+
-        (showMine?'<th style="width:76px" data-col="mine">'+T('list.col.mine')+'</th>':'')+
-        '<th style="width:64px" data-col="season">'+T('list.col.season')+'</th>'+
-        '<th style="width:120px" data-col="shoe">'+T('list.col.shoe')+'</th>'+
-        '<th style="width:120px" data-col="model">'+T('list.col.model')+'</th>'+
-        '<th style="width:110px" data-col="art">'+T('list.col.art')+'</th>'+
-        '<th style="width:84px" data-col="labor">'+T('list.col.labor')+'</th>'+
-        '<th style="width:56px" data-col="eolr">'+T('list.col.eolr')+'</th>'+
-        '<th style="width:76px" data-col="effcsa">'+T('list.col.effcsa')+'</th>'+
-        '<th style="width:76px" data-col="effc2b">'+T('list.col.effc2b')+'</th>';
+        (showMine?'<th style="width:76px" data-col="mine">'+T('list.col.mine')+fbtn('mine')+'</th>':'')+
+        '<th style="width:64px" data-col="season">'+T('list.col.season')+fbtn('season')+'</th>'+
+        '<th style="width:120px" data-col="shoe">'+T('list.col.shoe')+fbtn('shoe')+'</th>'+
+        '<th style="width:120px" data-col="model">'+T('list.col.model')+fbtn('model')+'</th>'+
+        '<th style="width:110px" data-col="art">'+T('list.col.art')+fbtn('art')+'</th>'+
+        '<th style="width:84px" data-col="labor">'+T('list.col.labor')+fbtn('labor')+'</th>'+
+        '<th style="width:56px" data-col="eolr">'+T('list.col.eolr')+fbtn('eolr')+'</th>'+
+        '<th style="width:76px" data-col="effcsa">'+T('list.col.effcsa')+fbtn('effcsa')+'</th>'+
+        '<th style="width:76px" data-col="effc2b">'+T('list.col.effc2b')+fbtn('effc2b')+'</th>';
   GORDER.forEach(g=>GROUPS[g].forEach(c=>{ h+='<th class="g g-'+g+'" data-gcol="'+g+'.'+c[0]+'">'+T(c[1])+'</th>'; }));
   h+='</tr></thead><tbody>';
   const shown=new Set();
@@ -389,18 +408,27 @@ function render(){
     else if(!cur.locked && r.locked){ g.rows[g.rows.indexOf(cur)]=r; g.byE[ek]=r; }
   });
   groups.forEach(g=>g.rows.sort((a,b)=>(a.eolr==null?1e9:a.eolr)-(b.eolr==null?1e9:b.eolr)));
+  // 往來 020 · §5-2-F:每一列算出固定區 9 欄「畫面上的值」(fRowVals);FALL = 全部列,FPOP = 過了搜尋框的列(值清單母體的起點,F-2 / F-d)。
+  FALL=[]; FPOP=[];
   groups.forEach(gp=>{
     const r0=gp.rows[0]; const b=byModel[r0.model_id]||{rows:[],header_ids:[],arts:[]};
+    const mine=isMine(b);
+    gp.vals=gp.rows.map(r=>fRowVals(r,gp,mine));
+    gp.vals.forEach(v=>FALL.push(v));
     const hay=norm(r0.shoe+' '+r0.model_key+' '+(r0.arts||[]).join(' ')+' '+gp.arts.join(' '));
     if(q && hay.indexOf(q)<0) return;
     shown.add(r0.shoe);
+    gp.vals.forEach(v=>FPOP.push(v));
+    // F-3 / F-6:各欄條件 AND;一組只剩幾列 rowspan 就是幾(兩列都被篩掉整組不顯示)
+    gp.vis=gp.rows.filter((r,i)=>fPass(gp.vals[i]));
+    if(!gp.vis.length) return;
     n++;
-    const mine=isMine(b); if(mine) nMine++;
+    if(mine) nMine++;
     // ★哪幾個 EOLR 底下真的有資料 —— 雙擊要帶「有資料的那一個」進去(同 C-637/Jim 2026-08-03 追加驗收)。
     const hasE = (b.rows||[]).filter(r=>['cutting','stitching','assembly','stf']
                     .some(s=>r[s]!==null&&r[s]!==undefined)).map(r=>r.eolr);
     const openE = hasE.length? hasE[0] : ((b.rows&&b.rows[0]&&b.rows[0].eolr)?b.rows[0].eolr:60);
-    gp.rows.forEach((r,i)=>{
+    gp.vis.forEach((r,i)=>{
       const nl = !r.locked;
       h+='<tr class="mrow'+(mine?' mine':'')+(nl?' nolock':'')+'" data-model="'+r.model_id+'"'+
          ' data-key="'+esc(r.model_key)+'" data-shoe="'+esc(r.shoe)+'" data-art="'+esc(gp.arts.join(','))+'" data-eolr="'+(r.eolr==null?'':r.eolr)+'"'+
@@ -411,7 +439,7 @@ function render(){
          ' data-hids="'+esc((r.header_ids||[]).join(','))+'"'+
          (mine?'':' data-readonly="1" title="'+T('list.tip.readonly')+'"')+'>';
       if(i===0){
-        const rs=' rowspan="'+gp.rows.length+'"';
+        const rs=' rowspan="'+gp.vis.length+'"';
         h+=(showMine?'<td class="mineflag"'+rs+'>'+
            (mine?'<span class="tag-mine">'+T('list.tag.mine')+'</span>'
                  :'<span class="tag-not">'+T('list.tag.not')+'</span>')+'</td>':'')+
@@ -435,8 +463,12 @@ function render(){
   const NC = showMine? 9 : 8;
   let nUn=0;
   UNASSIGNED.forEach(u=>{
+    const fv_={mine:AtlasI18n.t('list.tag.unassigned'),season:'',shoe:u.shoe,model:'',art:(u.arts||[]).join(', '),labor:'',eolr:u.eolr,effcsa:'',effc2b:''};
+    FALL.push(fNorm(fv_));
     const hay=norm((u.shoe||'')+' '+(u.arts||[]).join(' '));
     if(q && hay.indexOf(q)<0) return;
+    FPOP.push(fNorm(fv_));
+    if(!fPass(fNorm(fv_))) return;
     nUn++;
     h+='<tr class="mrow unassigned" data-header="'+u.header_id+'" data-eolr="'+u.eolr+'">'+
        (showMine?'<td class="mineflag"><span class="tag-not">'+T('list.tag.unassigned')+'</span></td>':'')+
@@ -449,14 +481,21 @@ function render(){
        '<td class="effcsa-cell mp"></td><td class="effc2b-cell mp"></td>'+
        groupCells(()=>'')+'</tr>';
   });
+  let nPend=0;
   PENDING_SHOES.forEach(s=>{
     if(shown.has(s)) return;
+    const fv_=fNorm({mine:'',season:'',shoe:s,model:'',art:'',labor:'',eolr:'',effcsa:'',effc2b:''});
+    FALL.push(fv_);
     if(q && norm(s).indexOf(q)<0) return;
+    FPOP.push(fv_);
+    if(!fPass(fv_)) return;
+    nPend++;
     h+='<tr class="mrow" data-shoe="'+esc(s)+'">'+(showMine?'<td class="mineflag"></td>':'')+
        '<td class="season-cell"></td><td class="shoe">'+esc(s)+'</td>'+
        '<td colspan="'+(NC-(showMine?3:2))+'" style="color:#888">'+T('list.nomodel')+'</td></tr>';
   });
-  if(!n && !nUn && !PENDING_SHOES.length) h+='<tr><td colspan="'+NC+'" style="color:#888" id="st-empty">'+
+  if(fActive() && !n && !nUn && !nPend) h+='<tr><td colspan="'+NC+'" style="color:#888" id="st-nomatch">'+T('flt.nomatch')+'</td></tr>';
+  else if(!n && !nUn && !PENDING_SHOES.length) h+='<tr><td colspan="'+NC+'" style="color:#888" id="st-empty">'+
       T('list.empty')+(CAN_MANAGE()?T('list.empty.mgr'):T('list.empty.ed'))+'</td></tr>';
   const wrap=document.querySelector('.wrap'); const st=wrap?wrap.scrollTop:0;
   $('grid').innerHTML=h+'</tbody>';
@@ -464,8 +503,104 @@ function render(){
   buildTabs();                         // 頁簽列在表頭裡(每次重畫表頭就重建)
   if(wrap) wrap.scrollTop=st;          // 重畫(例如搜尋、重新載入)也不讓捲動位置跳回頂端
   bindRows();
+  bindFilterBtns();
   applyFreeze();
 }
+
+// ══ 往來 020 · 10_SPEC §5-2-F 固定區欄位篩選 ═══════════════════════════════════════════════
+// F-8:篩選狀態只在記憶體 —— 不寫資料、不進版本、不存 localStorage,重新整理即回未篩選。
+// FILT[欄] = Set(勾選的值);沒有那個鍵 = 該欄未篩選。值 = 該格畫面上的字;空白與「—」併成一個 FBLANK(面板寫「(空白)」)。
+// F-7:切頁簽(setTab)不重畫列,篩選與列集合自然保留。F-4:搜尋框照舊在 render() 開頭先篩,欄位篩選再 AND 上去。
+const FBLANK='\u0000blank';
+let FILT={}, FALL=[], FPOP=[], FOPEN=null;
+function fVal(v){ const s=String(v==null?'':v).trim(); return (s===''||s==='—')?FBLANK:s; }
+function fNorm(o){ const r={}; Object.keys(o).forEach(k=>{ r[k]=fVal(o[k]); }); return r; }
+function fRowVals(r,gp,mine){
+  // 與 render() 畫出來的字一致(fmtV 的 info 會 esc,這裡取原值)
+  const raw=v=>(v===null||v===undefined)?'':String(v);
+  return fNorm({
+    mine: mine?AtlasI18n.t('list.tag.mine'):AtlasI18n.t('list.tag.not'),
+    season: raw(r.season), shoe: raw(r.shoe), model: (r.model_key||'').trim(),
+    art: gp.arts.join(', '), labor: raw(r.labor_count),
+    eolr: r.eolr==null?'':String(r.eolr),
+    effcsa: fmtV('eff','csa',r.eff_csa), effc2b: fmtV('eff','c2b',r.eff_c2b)
+  });
+}
+function fActive(){ return Object.keys(FILT).length>0; }
+// F-3:多欄一律 AND;except = 開面板的那一欄(母體算的是「其他條件下還看得到的列」,該欄自己的勾選不縮它,才勾得回來)
+function fPass(v,except){
+  for(const c in FILT){ if(c===except) continue; if(!FILT[c].has(v[c])) return false; }
+  return true;
+}
+function fbtn(c){
+  return '<button type="button" class="fbtn'+(FILT[c]?' on':'')+'" data-fcol="'+c+'" title="'+esc(AtlasI18n.t('flt.tip'))+'" aria-label="'+esc(AtlasI18n.t('flt.tip'))+'"></button>';
+}
+function bindFilterBtns(){
+  document.querySelectorAll('#grid .fbtn').forEach(b=>{
+    b.addEventListener('mousedown',e=>e.stopPropagation());
+    b.addEventListener('click',e=>{ e.stopPropagation(); e.preventDefault();
+      const c=b.getAttribute('data-fcol');
+      if(FOPEN===c){ fClose(); return; }
+      fOpen(c,b); });
+  });
+}
+function fSortVals(a){
+  const num=a.filter(x=>x!==FBLANK).every(x=>!isNaN(Number(x)));
+  const s=a.filter(x=>x!==FBLANK).sort(num?(x,y)=>Number(x)-Number(y):(x,y)=>x.localeCompare(y));
+  if(a.indexOf(FBLANK)>=0) s.push(FBLANK);        // F-2:(空白)是獨立一項,不得從清單消失
+  return s;
+}
+function fOpen(c,btn){
+  const T=k=>esc(AtlasI18n.t(k));
+  // F-2 第 1 件:母體 = 目前畫面上還看得到的列(過了搜尋框 + 其他欄的篩選),不是全庫
+  const seen=new Set(); FPOP.forEach(v=>{ if(fPass(v,c)) seen.add(v[c]); });
+  const vals=fSortVals(Array.from(seen));
+  const cur=FILT[c];
+  let p=document.getElementById('fpanel');
+  if(!p){ p=document.createElement('div'); p.id='fpanel'; document.body.appendChild(p);
+          p.addEventListener('mousedown',e=>e.stopPropagation()); }
+  const th=btn.closest('th');
+  p.innerHTML='<div class="fp-hd">'+esc(th?th.textContent.trim():c)+'</div>'+
+    '<input class="fp-q" type="text" placeholder="'+T('flt.search')+'">'+
+    '<div class="fp-bar"><button type="button" class="btn" data-a="all">'+T('flt.all')+'</button>'+
+    '<button type="button" class="btn" data-a="clear">'+T('flt.clear')+'</button></div>'+
+    '<div class="fp-list">'+vals.map((v,i)=>'<label class="fp-it"><input type="checkbox" data-i="'+i+'"'+
+      ((!cur||cur.has(v))?' checked':'')+'><span>'+esc(v===FBLANK?AtlasI18n.t('flt.blank'):v)+'</span></label>').join('')+'</div>'+
+    '<div class="fp-ft"><button type="button" class="btn g" data-a="ok">'+T('flt.ok')+'</button>'+
+    '<button type="button" class="btn" data-a="cancel">'+T('flt.cancel')+'</button></div>';
+  const boxes=Array.prototype.slice.call(p.querySelectorAll('.fp-list input'));
+  const okb=p.querySelector('[data-a="ok"]');
+  const sync=()=>{ okb.disabled=!boxes.some(x=>x.checked); };
+  boxes.forEach(x=>x.addEventListener('change',sync));
+  // F-5:值搜尋小框的比對沿用 atlasNorm(不另寫 toLowerCase)
+  p.querySelector('.fp-q').addEventListener('input',e=>{
+    const k=atlasNorm(e.target.value.trim());
+    boxes.forEach(x=>{ const t=x.parentNode.textContent; x.parentNode.style.display=(!k||atlasNorm(t).indexOf(k)>=0)?'':'none'; });
+  });
+  const shownBoxes=()=>boxes.filter(x=>x.parentNode.style.display!=='none');
+  p.querySelector('[data-a="all"]').addEventListener('click',()=>{ shownBoxes().forEach(x=>{ x.checked=true; }); sync(); });
+  p.querySelector('[data-a="clear"]').addEventListener('click',()=>{ shownBoxes().forEach(x=>{ x.checked=false; }); sync(); });
+  p.querySelector('[data-a="cancel"]').addEventListener('click',fClose);
+  okb.addEventListener('click',()=>{            // F-2 第 4 件:按確定才套用
+    const sel=new Set(boxes.filter(x=>x.checked).map(x=>vals[Number(x.getAttribute('data-i'))]));
+    if(!sel.size) return;
+    if(sel.size===vals.length) delete FILT[c]; else FILT[c]=sel;
+    fClose(); render();
+  });
+  sync();
+  p.style.display='block';
+  const r=btn.getBoundingClientRect();
+  const left=Math.max(4,Math.min(r.left,window.innerWidth-p.offsetWidth-8));
+  let top=r.bottom+4; if(top+p.offsetHeight>window.innerHeight-4) top=Math.max(4,window.innerHeight-p.offsetHeight-4);
+  p.style.left=left+'px'; p.style.top=top+'px';
+  FOPEN=c;
+  p.querySelector('.fp-q').focus();
+}
+function fClose(){ const p=document.getElementById('fpanel'); if(p) p.style.display='none'; FOPEN=null; }
+document.addEventListener('mousedown',()=>{ if(FOPEN) fClose(); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape' && FOPEN) fClose(); });
+// F-10:工具列「清除全部篩選」—— 各欄面板的「清除」只動該欄
+function fltClearAll(){ FILT={}; fClose(); render(); }
 
 // ★規格 1-4:左側固定區 9 欄凍結。left 一律現量(同 C-1299 的理由:欄寬由 table-layout 決定,寫死會錯位)。
 const FRZ=[['mine','td.mineflag'],['season','td.season-cell'],['shoe','td.shoe'],['model','td.mk'],['art','td.arts-cell'],
@@ -808,6 +943,7 @@ function applyStaticText(){
   set('btn-review-queue', AtlasI18n.t('list.reviewq'));   // ★★C-928(規格 8-4-8)
   set('btn-review-hist',  AtlasI18n.t('list.reviewhist'));  // ★★C-1031(規格 8-4-13)
   set('btn-lc', AtlasI18n.t('lc.entry'));   // 2026-10-19 LC 成本表入口字面走三語
+  set('btn-flt-clear', AtlasI18n.t('flt.clearall'));   // 往來 020 · §5-2-F F-10
   set('btn-summary-import', AtlasI18n.t('imp.btn'));   // 2026-10-08 導入表入口字面走三語
   set('btn-summary-log',    AtlasI18n.t('imp.btn.log'));
   set('grid-loading',AtlasI18n.t('st.loading'));
