@@ -10,6 +10,8 @@
 3. 寫 00_心跳.md(開工)→ 有編號:派一個 claude -p 照協定執行;
    沒有編號:看 00_任務順序.md「現在的位置」表的「在等誰」欄,有「執行端」= 佇列有事,派工;
    沒有 = 佇列空。
+   往來 023 第二項(取代 _協定.md 五 A 第 3 條):「還剩幾步」= 0 的線不算;照表由上而下取第一條派工;
+   連續兩輪佇列空 ⇒ 第三輪開場重讀往來資料夾與佇列各一次,仍空才寫佇列空,心跳帳記「已複查」。
 4. 寫 00_心跳.md(收工 / 佇列空)。歷程每次都 append 進 3_過程\\心跳帳.md。
 
 00_心跳.md 是唯一准原地覆寫的產出檔(012 第一項 B)。
@@ -90,8 +92,16 @@ def unreplied(channel=None):
     return sorted(hub - rep)
 
 
+def remaining(cell):
+    """「還剩幾步」格 → 第一個整數;沒有數字 → None(讀不出來不當成 0,不得因此寫佇列空)。"""
+    m = re.search(r'\d[\d,]*', cell.replace('*', ''))
+    return int(m.group(0).replace(',', '')) if m else None
+
+
 def queue_waiting_on_executor(text):
-    """00_任務順序.md「現在的位置」表裡,「在等誰」欄有「執行端」的線。表找不到 → None(不當成佇列空)。"""
+    """00_任務順序.md「現在的位置」表裡,「在等誰」欄有「執行端」、且還有剩餘步數的線,照表由上而下。
+    往來 023 第二項(取代 _協定.md 五 A 第 3 條):「還剩幾步」= 0 的線不算;讀不出數字的照算(不當成 0)。
+    表找不到 → None(不當成佇列空)。"""
     m = re.search(r'^## 現在的位置\s*$(.*?)(?=^## |\Z)', text, re.M | re.S)
     if not m:
         return None
@@ -102,12 +112,33 @@ def queue_waiting_on_executor(text):
     if '在等誰' not in head:
         return None
     k = head.index('在等誰')
+    j = head.index('還剩幾步') if '還剩幾步' in head else None
     out = []
     for r in rows[2:]:
         cells = [c.strip() for c in r.strip('|').split('|')]
         if len(cells) > k and '執行端' in cells[k]:
+            if j is not None and len(cells) > j and remaining(cells[j]) == 0:
+                continue
             out.append(cells[0].replace('*', ''))
     return out
+
+
+def empty_streak():
+    try:
+        return int(open(os.path.join(LOCKDIR, 'empty_streak.txt'), encoding='utf-8').read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def save_empty_streak(n):
+    open(os.path.join(LOCKDIR, 'empty_streak.txt'), 'w', encoding='utf-8', newline='\n').write('%d\n' % n)
+
+
+def read_queue():
+    try:
+        return queue_waiting_on_executor(open(p(QUEUE_REL), encoding='utf-8').read())
+    except OSError:
+        return None
 
 
 # ---------- 心跳 ----------
@@ -359,6 +390,11 @@ def round_():
     if dead:
         prev = '不過:上一輪無聲死亡,死在 %s(最後心跳 %s)' % (dead['doing'], dead['at'])
     nums = unreplied()
+    streak = empty_streak()
+    rechecked = False
+    if not nums and streak >= 2:                      # 023 第二項:連續兩輪佇列空 ⇒ 第三輪開場先重讀往來資料夾與佇列各一次
+        nums = unreplied()
+        rechecked = True
     stamp = now().replace(':', '').replace('-', '')[:15]
     redo = ''
     if dead:
@@ -373,26 +409,36 @@ def round_():
         res = '%s:%s' % (ok, why)
         beat('收工', '無', res)
     else:
-        try:
-            q = queue_waiting_on_executor(open(p(QUEUE_REL), encoding='utf-8').read())
-        except OSError:
-            q = None
+        q = read_queue()
+        if rechecked and not q:
+            q = read_queue()
         if q is None:
             beat('開工', '讀 00_任務順序.md', prev)
             res = '不過:00_任務順序.md 讀不到「現在的位置 / 在等誰」,無法判斷佇列'
             beat('收工', '無', res)
         elif q:
-            doing = '佇列:%s(在等執行端)' % '、'.join(q)
+            doing = '佇列:%s(在等執行端;其餘還有剩:%s)' % (q[0], '、'.join(q[1:]) or '無')
             beat('開工', doing, prev)
             ok, why = dispatch('往來資料夾沒有未回報的編號。接 DC\\00_任務順序.md 的佇列,'
-                               '做「在等誰」= 執行端 的線:%s。%s' % ('、'.join(q), redo), 'round_%s.log' % stamp)
+                               '照「現在的位置」表由上而下取第一條還有剩餘步數、「在等誰」= 執行端 的線:%s'
+                               '(其餘在等執行端的線:%s)。做完把那一列的「還剩幾步」改掉。'
+                               '那幾條線還有剩餘步數就不得寫「佇列空」。%s'
+                               % (q[0], '、'.join(q[1:]) or '無', redo), 'round_%s.log' % stamp)
             if ok is None:
                 return died(fh, why)
             res = '%s:%s' % (ok, why)
             beat('收工', '無', res)
         else:
-            res = '過:沒有未回報編號,佇列裡沒有在等執行端的線'
+            if rechecked:
+                log_line('| %s | 已複查 | 連續 %d 輪佇列空,本輪開場重讀往來資料夾與 00_任務順序.md 各一次 | 仍然空 |'
+                         % (now(), streak))
+            res = '過:沒有未回報編號,佇列裡沒有在等執行端且還有剩餘步數的線'
             beat('佇列空', '無', prev)
+            save_empty_streak(streak + 1)
+            save_result(res)
+            fh.close()
+            return 0
+    save_empty_streak(0)
     save_result(res)
     fh.close()
     return 0

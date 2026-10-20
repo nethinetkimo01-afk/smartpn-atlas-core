@@ -8,6 +8,7 @@
   S6 佇列有事:「在等誰」有執行端 → 收工,現在在做寫出那條線
   S7 佇列讀不懂:沒有「現在的位置」表 → 上一輪結果寫不過,不得當成佇列空
   R1 紅向:鎖拿掉(永遠拿得到)→ S3 必須翻紅;過紅向框架
+往來 023 第二項(取代 _協定.md 五 A 第 3 條):Q1~Q5 見 run_q();紅向 RQ-1~RQ-5 各翻 Q1~Q5
 往來 017(假 claude = 本檔產生的 .py,經 DOORBELL_CLAUDE 派;週期 2 秒、判死 5 秒,真預設值另由 acc_017 實跑):
   H-1 週期心跳會動:派工期間(假 claude 只在開頭 --beat 一次)00_心跳.md 時間至少再前進 2 次,狀態維持開工
   H-2 判得出死亡:taskkill /PID <假 claude> /F(不加 /T)→ 下一輪心跳帳有「上一輪無聲死亡」且寫出死在哪一項,
@@ -205,6 +206,43 @@ def hlog(dc):
         return ''
 
 
+def qtab(*rows):
+    return ('## 現在的位置\n\n| 線 | 到哪 | 還剩幾步 | 下一件事 | 在等誰 |\n|---|---|---|---|---|\n'
+            + ''.join('| **%s** | x | %s | y | %s |\n' % r for r in rows) + '\n## 下一節\n')
+
+
+def run_q(script, tmp):
+    """往來 023 第二項:Q1 有剩餘的執行端線 ⇒ 不得寫佇列空、去做那條線;Q2 剩 0 的不算;
+    Q3 由上而下取第一條還有剩的;Q4 剩餘讀不出數字不當成 0;Q5 連續兩輪佇列空 ⇒ 第三輪記「已複查」。"""
+    res = []
+
+    def one(name, queue, t='2026-10-20T11:00:00+08:00'):
+        dc = mk(os.path.join(tmp, name), ['001_中樞_a.md', '001_執行端_回報_x.md'], queue)
+        go(script, env(os.path.join(tmp, name), dc, t))
+        return dc, heart(dc).decode('utf-8'), hlog(dc)
+
+    dc, h, lg = one('q1', qtab(('C 129', '2', 'Jim'), ('補 · M1 驗收缺', '115 條', '**執行端**')))
+    res.append(('Q1', '佇列空' not in h and '狀態:收工' in h and '| 開工 | 佇列:補 · M1 驗收缺' in lg,
+                h.replace('\n', ' / ')))
+    dc, h, lg = one('q2', qtab(('補 · M1 驗收缺', '0 條', '**執行端**'), ('C 129', '2', 'Jim')))
+    res.append(('Q2', '狀態:佇列空' in h and '佇列:' not in lg, h.replace('\n', ' / ')))
+    dc, h, lg = one('q3', qtab(('補 · M1 驗收缺', '0 條', '執行端'), ('補 · M2 驗收缺', '25 條', '執行端'),
+                               ('補 · M1 紅向缺', '545 條', '執行端')))
+    res.append(('Q3', '| 開工 | 佇列:補 · M2 驗收缺(在等執行端;其餘還有剩:補 · M1 紅向缺)' in lg,
+                [ln for ln in lg.split('\n') if '佇列:' in ln][:1]))
+    dc, h, lg = one('q4', qtab(('補 · M1 驗收缺', '—', '執行端')))
+    res.append(('Q4', '佇列空' not in h and '佇列:補 · M1 驗收缺' in lg, h.replace('\n', ' / ')))
+    q = qtab(('C 129', '2', 'Jim'))
+    dc = mk(os.path.join(tmp, 'q5'), ['001_中樞_a.md', '001_執行端_回報_x.md'], q)
+    marks = []
+    for i, t in enumerate(('11:00', '11:30', '12:00')):
+        go(script, env(os.path.join(tmp, 'q5'), dc, '2026-10-20T%s:00+08:00' % t))
+        marks.append(hlog(dc).count('| 已複查 |'))
+    h = heart(dc).decode('utf-8')
+    res.append(('Q5', marks == [0, 0, 1] and '狀態:佇列空' in h, '各輪後「已複查」行數 %s' % marks))
+    return res
+
+
 def run(script):
     res = []
     tmp = tempfile.mkdtemp(prefix='db_t_')
@@ -255,6 +293,7 @@ def run(script):
         go(script, env(tmp, dc, '2026-10-20T10:30:00+08:00'))
         h = heart(dc).decode('utf-8')
         res.append(('S7', '上一輪結果:不過' in h and '佇列空' not in h, h.replace('\n', ' / ')))
+        res += run_q(script, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return res
@@ -270,8 +309,20 @@ REDS = [
      "    if h.get('狀態') != '開工':\n        return False, None",
      "    if h.get('狀態') == '開工':\n        return False, None"),
     ('RH-3 看到未回報編號但不重做被砍那一則', 'H-3', run_h,
-     '    nums = unreplied()\n    stamp',
-     "    nums = [n for n in unreplied() if not (dead and n in dead['doing'])]\n    stamp"),
+     '    nums = unreplied()\n    streak',
+     "    nums = [n for n in unreplied() if not (dead and n in dead['doing'])]\n    streak"),
+    # 往來 023 第二項
+    ('RQ-1 門鈴看不到「在等誰 = 執行端」的線(023 紅向:留一條執行端線卻寫佇列空)', 'Q1', run,
+     "if len(cells) > k and '執行端' in cells[k]:", 'if False:'),
+    ('RQ-2 「還剩幾步」= 0 的線照算', 'Q2', run,
+     'remaining(cells[j]) == 0:', 'remaining(cells[j]) == -1:'),
+    ('RQ-3 不由上而下取第一條(改取最後一條)', 'Q3', run,
+     "doing = '佇列:%s(在等執行端;其餘還有剩:%s)' % (q[0], '、'.join(q[1:]) or '無')",
+     "doing = '佇列:%s(在等執行端;其餘還有剩:%s)' % (q[-1], '、'.join(q[:-1]) or '無')"),
+    ('RQ-4 讀不出數字當成 0', 'Q4', run,
+     'return int(m.group(0).replace(\',\', \'\')) if m else None', 'return int(m.group(0).replace(\',\', \'\')) if m else 0'),
+    ('RQ-5 連續兩輪佇列空不複查', 'Q5', run,
+     'if not nums and streak >= 2:', 'if False:'),
 ]
 
 
