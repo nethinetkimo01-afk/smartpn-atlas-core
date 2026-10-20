@@ -30,6 +30,7 @@ def basis(f):
      ('backup_restore_api', '第 33 列(還原:只有 admin)'),
      ('api_users_create api_users_update api_users_reset_password api_users_permissions api_users_delete', '第 27/28 列(帳號;admin 管 manager/agent、manager 管 editor/viewer;只停用不刪除)'),
      ('api_summary_import_preview api_summary_import_commit', '第 38 列(總結欄位導入:admin、manager 可)'),
+     ('api_lc_import_preview api_lc_import_commit', '第 38 列(LC 成本表匯入,往來 009:與導入表同權限,admin、manager 可)'),
      ('api_agent_query', '第 30 列(agent 查詢功能:只有 admin)'),
      ('api_update_apply system_update', '第 31 列(更新鍵:只有 manager;規格條 16 現場鎖開時改只有 admin)'),
      ('api_change_own_password api_login api_logout', '第 29 列(改自己的密碼:全角色)/ 登入登出'),

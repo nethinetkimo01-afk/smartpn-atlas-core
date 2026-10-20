@@ -2168,6 +2168,55 @@ MIGRATIONS = [
             'ALTER TABLE bianzhi_group_manual DROP COLUMN last_actual',
         ],
     },
+    {
+        'id': 'M065',
+        'desc': (
+            '2026-10-19(往來 008 / 009 / 010;2-10 第六節 條 7 改版、12-LC、13-LC):LC 成本表 —— 外部資料第二張表(條 7 改版:可多張,上傳格式與流程只有一套)。'
+            '① `lc_cost`:一列 = 一個 Model + ART(**文字鍵,不掛 model.id**:12-LC 系統裡還沒有這個 Model 也照樣存,等 Model 建起來才接得上);'
+            '欄 = 原檔 A~L(Update Outsole Tooling 存文字,保留前導零;八個數值欄存 REAL 完整精度,不四捨五入);不進版本、不受鎖定影響(條 16)。'
+            '② `lc_import_log`:匯入記錄(誰 / 何時 / 檔名 / sha256 / 新增幾列 / 更新幾列 / 無變動幾列 / 本次未提供幾列 / 改了哪幾格;**上傳檔本體不存**,010 第四節)。'
+            '③ `lc_import_pending`:上傳後、確認前的預覽暫存(存解析結果,不存檔案;確認後刪該筆)。'
+            '加表不刪表、不動既有欄;可回退:`down` DROP 三張表。'),
+        'sql': [
+            '''CREATE TABLE IF NOT EXISTS lc_cost (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                model TEXT NOT NULL,
+                art TEXT NOT NULL,
+                tooling TEXT, art_desc TEXT,
+                total_lc REAL, bottom REAL, treatment REAL, ctb REAL,
+                cut REAL, stitching REAL, stockfitting REAL, assembly REAL,
+                created_at TEXT, created_by TEXT,
+                updated_at TEXT, updated_by TEXT,
+                UNIQUE (model, art))''',
+            '''CREATE TABLE IF NOT EXISTS lc_import_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                actor TEXT NOT NULL DEFAULT '',
+                actor_role TEXT NOT NULL DEFAULT '',
+                filename TEXT NOT NULL DEFAULT '',
+                sha256 TEXT NOT NULL DEFAULT '',
+                mode TEXT NOT NULL DEFAULT '',
+                total_rows INTEGER NOT NULL DEFAULT 0,
+                added_rows INTEGER NOT NULL DEFAULT 0,
+                updated_rows INTEGER NOT NULL DEFAULT 0,
+                unchanged_rows INTEGER NOT NULL DEFAULT 0,
+                not_provided_rows INTEGER NOT NULL DEFAULT 0,
+                changed_cells INTEGER NOT NULL DEFAULT 0,
+                detail TEXT NOT NULL DEFAULT '')''',
+            '''CREATE TABLE IF NOT EXISTS lc_import_pending (
+                token TEXT PRIMARY KEY,
+                actor TEXT NOT NULL DEFAULT '',
+                filename TEXT NOT NULL DEFAULT '',
+                sha256 TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                payload TEXT NOT NULL DEFAULT '')''',
+        ],
+        'down': [
+            'DROP TABLE IF EXISTS lc_import_pending',
+            'DROP TABLE IF EXISTS lc_import_log',
+            'DROP TABLE IF EXISTS lc_cost',
+        ],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────

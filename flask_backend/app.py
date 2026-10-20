@@ -570,6 +570,9 @@ _ACT_RULES = [
     ('GET',  r'^/api/summary/import/template$',           'import',  '總結欄位導入表:下載空白範本', ''),
     ('POST', r'^/api/summary/import/preview$',            'import',  '總結欄位導入表:上傳預覽', ''),
     ('POST', r'^/api/summary/import/commit$',             'import',  '總結欄位導入表:確認匯入', ''),
+    ('GET',  r'^/api/lc/import/template$',                'import',  'LC 成本表:下載空白範本', ''),
+    ('POST', r'^/api/lc/import/preview$',                 'import',  'LC 成本表:上傳預覽', ''),
+    ('POST', r'^/api/lc/import/commit$',                  'import',  'LC 成本表:確認匯入', ''),
     ('POST', r'^/api/backup/restore$',                    'backup',  '還原備份',   ''),
     ('POST', r'^/api/machine_types$',                     'machine', '機器名稱:新增', ''),
     ('PUT',  r'^/api/machine_types/(\d+)$',              'machine', '機器名稱:修改(改名/停用/啟用/排序)', 'machine'),
@@ -4019,6 +4022,66 @@ def api_summary_import_log():
     err = _require_manager()
     if err: return err
     return jsonify(db.summary_import_log_list())
+
+
+# ══ LC 成本表(往來 008 / 009 / 010;2-10 條 7 改版、12-LC、13-LC)═════════════════════════════════
+#   看查詢表:五個角色都可(比照權限總表第 39 列);匯入 / 範本 / 記錄:manager、admin(條 15、權限總表第 38 列,與導入表同一道閘)。
+@app.route('/lc')
+def lc_page():
+    return send_from_directory('..', 'lc_query.html')
+
+
+@app.route('/api/lc', methods=['GET'])
+def api_lc_query():
+    """查詢表資料:?model=&art=&desc=,各自包含比對、不分大小寫,三者交集(009 第二節)。"""
+    a = request.args
+    return jsonify(db.lc_query(a.get('model', ''), a.get('art', ''), a.get('desc', '')))
+
+
+@app.route('/api/lc/import/template', methods=['GET'])
+def api_lc_import_template():
+    """LC 表空白範本(條 18):一列欄名 = 原檔 A~L 第 2 列逐字。"""
+    err = _require_manager()
+    if err: return err
+    import io as _io
+    from flask import send_file
+    return send_file(_io.BytesIO(db.lc_template_bytes()), as_attachment=True, download_name='LC成本表_空白範本.xlsx',
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@app.route('/api/lc/import/preview', methods=['POST'])
+def api_lc_import_preview():
+    """LC 表:上傳 .xlsx → 只回預覽(新增 / 更新 / 無變動 / 本次未提供),不寫 LC 表。上傳檔讀進記憶體,不落地(010 第四節)。"""
+    err = _require_manager()
+    if err: return err
+    f = request.files.get('file')
+    if not f or not (f.filename or '').lower().endswith('.xlsx'):
+        return jsonify({'ok': False, 'error': '請選一個 Excel 檔(.xlsx)', 'error_key': 'imp.err.notxlsx'}), 400
+    data = f.read(_IMPORT_MAX_BYTES + 1)
+    if len(data) > _IMPORT_MAX_BYTES:
+        return jsonify({'ok': False, 'error': '檔案太大(上限 5 MB)', 'error_key': 'imp.err.toobig'}), 400
+    me = _auth_user() or {}
+    r = db.lc_import_preview(me.get('username', ''), os.path.basename(f.filename), data)
+    return jsonify(r), (200 if r.get('ok') else r.get('code', 400))
+
+
+@app.route('/api/lc/import/commit', methods=['POST'])
+def api_lc_import_commit():
+    """LC 表:manager / admin 看過預覽後才寫(條 11、13、17;12-LC 不刪)。"""
+    err = _require_manager()
+    if err: return err
+    d = request.get_json(silent=True) or {}
+    me = _auth_user() or {}
+    r = db.lc_import_commit(me.get('username', ''), me.get('role', ''), d.get('token'), d.get('mode'))
+    return jsonify(r), (200 if r.get('ok') else r.get('code', 400))
+
+
+@app.route('/api/lc/import/log', methods=['GET'])
+def api_lc_import_log():
+    """LC 表匯入記錄(條 14 + 010 第四節:含 sha256、新增 / 更新 / 本次未提供列數)。manager、admin。"""
+    err = _require_manager()
+    if err: return err
+    return jsonify(db.lc_import_log_list())
 
 
 # ══════════════════════════════════════════════════════════════════════════

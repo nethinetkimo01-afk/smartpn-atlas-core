@@ -1,0 +1,200 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LC 成本表</title>
+<!-- 往來 008 / 009 / 010:LC 成本表查詢頁(只在 5140 測試站)。
+     欄序固定照原檔 A~L、不重排;文字欄靠左、數值欄居中(Jim 2026-10-17「數字類的都居中,文字類的都靠左」;C9 三方矛盾未結,結案若不同本頁跟著改);
+     數值照存值原樣顯示,不四捨五入、不補零(因此本頁不載 atlas_table.js —— 它會靠右並補零);空值顯示「—」。
+     看:五個角色都可;匯入 / 範本 / 匯入記錄:manager、admin,其餘角色節點數 0(從 DOM 拿掉),直打 API 403。 -->
+<style>
+  :root{--line:#e4e9f2;--ink:#1d1d1f;--mut:#8a8a8e}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,"Microsoft JhengHei",sans-serif;color:var(--ink);background:#f5f5f7}
+  .hdr{background:#1a2744;color:#fff;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .hdr h1{font-size:16px;margin:0;font-weight:600}
+  .hdr a{color:#cdd6f4;font-size:13px;text-decoration:none}
+  .hdr .muted{color:#cdd6f4;font-size:12px;margin-right:6px}
+  .eolr-sw{display:inline-flex;border:1px solid #4a5a80;border-radius:6px;overflow:hidden}
+  .eolr-sw button{border:0;background:transparent;color:#cdd6f4;padding:4px 10px;font-size:12px;cursor:pointer}
+  .eolr-sw button.on{background:#cdd6f4;color:#1a2744}
+  .wrap{margin:16px auto;padding:0 16px;max-width:1500px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+  .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .bar label{font-size:12px;color:var(--mut)}
+  .bar input{padding:5px 8px;border:1px solid #c7c7cc;border-radius:6px;font-size:13px;width:170px}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer;white-space:nowrap}
+  .btn:hover{background:#f0f4fb}
+  .btn.g{background:#1a2744;color:#fff;border-color:#1a2744}
+  .hint{font-size:12px;color:var(--mut);margin-top:6px}
+  #count{font-size:13px;font-weight:600;margin:4px 0 8px}
+  .tw{overflow:auto;max-height:70vh}
+  table{border-collapse:collapse;font-size:13px;width:100%}
+  th,td{padding:6px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{position:sticky;top:0;background:#f7f9fc;color:#4a5568;font-size:12px;font-weight:600}
+  .lc-t{text-align:left}
+  .lc-n{text-align:center;font-variant-numeric:tabular-nums}
+  .msg{padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:13px;display:none}
+  .msg.err{background:#fdecea;color:#b71c1c;display:block}
+  #imp-modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:flex-start;justify-content:center;z-index:50;overflow:auto;padding:30px 12px}
+  .imp-box{background:#fff;border-radius:10px;max-width:980px;width:100%;box-shadow:0 8px 30px rgba(0,0,0,.2)}
+  .imp-hd{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .imp-bd{padding:12px 16px;font-size:13px}
+  .imp-cols{font-family:Consolas,monospace;font-size:12px;background:#f5f7fb;padding:6px 8px;border-radius:6px}
+  .imp-err{color:#b71c1c}.imp-warn{color:#8a5a00}.imp-ok{color:#1b5e20}
+  .imp-t{border-collapse:collapse;font-size:12px;margin:6px 0 10px}
+  .imp-t td,.imp-t th{border:1px solid var(--line);padding:3px 7px;position:static}
+</style>
+<div class="hdr">
+  <h1 id="h-title"></h1>
+  <div><span id="langbox"></span></div>
+  <a href="/ie-list" id="h-back"></a>
+</div>
+<div class="wrap">
+  <div id="msg" class="msg"></div>
+  <div class="card">
+    <div class="bar">
+      <label for="q-model">Model</label><input id="q-model" autocomplete="off">
+      <label for="q-art">Article ID</label><input id="q-art" autocomplete="off">
+      <label for="q-desc">Article DESC</label><input id="q-desc" autocomplete="off">
+      <button type="button" class="btn g" id="q-go"></button>
+      <button type="button" class="btn" id="q-clear"></button>
+      <span style="flex:1"></span>
+      <button type="button" class="btn" id="btn-lc-import" style="display:none"></button>
+      <button type="button" class="btn" id="btn-lc-log" style="display:none"></button>
+    </div>
+    <div class="hint" id="q-hint"></div>
+  </div>
+  <div class="card">
+    <div id="count"></div>
+    <div class="tw"><table id="grid"><thead><tr id="grid-head"></tr></thead><tbody id="grid-body"></tbody></table></div>
+  </div>
+</div>
+<script src="/atlas_i18n.js?v=lc-1"></script>
+<script>
+const HEAD=['Update Outsole Tooling','Article DESC','Model','Article ID','Total LC','Bottom','Treatment','CTB','Cut','Stitching','Stockffiting','Assembly'];   // 原檔 A~L 第 2 列逐字,各語言都不翻
+const FIELD=['tooling','art_desc','model','art','total_lc','bottom','treatment','ctb','cut','stitching','stockfitting','assembly'];
+const NUMF=new Set(['total_lc','bottom','treatment','ctb','cut','stitching','stockfitting','assembly']);
+const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const T=(k,a)=>AtlasI18n.t(k,a), IT=(k,a)=>esc(T(k,a));
+const $=id=>document.getElementById(id);
+let ME=null, LAST=null;
+const CAN_MANAGE=()=>!!ME && ['admin','manager'].includes(ME.role);
+const cellv=(f,v)=>(v===null||v===undefined||v==='')?'—':(NUMF.has(f)?String(v):v);   // 數值:JS 數字原樣轉字串,不四捨五入、不補零
+function staticText(){
+  document.title=T('lc.title');
+  $('h-title').textContent=T('lc.title'); $('h-back').textContent=T('lc.back');
+  $('q-go').textContent=T('lc.q.go'); $('q-clear').textContent=T('lc.q.clear'); $('q-hint').textContent=T('lc.q.hint');
+  const bi=$('btn-lc-import'), bl=$('btn-lc-log');
+  if(bi) bi.textContent=T('lc.btn.import'); if(bl) bl.textContent=T('lc.btn.log');
+  if(!$('langsw')) $('langbox').innerHTML=AtlasI18n.switcherHtml();
+  $('grid-head').innerHTML=HEAD.map((h,i)=>'<th class="'+(NUMF.has(FIELD[i])?'lc-n':'lc-t')+'">'+esc(h)+'</th>').join('');
+}
+function render(){
+  if(!LAST){ $('count').textContent=T('lc.loading'); return; }
+  $('count').textContent=T('lc.count',{n:LAST.count,t:LAST.total});
+  $('grid-body').innerHTML=LAST.rows.length? LAST.rows.map(r=>'<tr>'+FIELD.map(f=>'<td class="'+(NUMF.has(f)?'lc-n':'lc-t')+'">'+esc(cellv(f,r[f]))+'</td>').join('')+'</tr>').join('')
+    : '<tr><td class="lc-t" colspan="12">'+IT('lc.none')+'</td></tr>';
+}
+async function query(){
+  const p=new URLSearchParams({model:$('q-model').value,art:$('q-art').value,desc:$('q-desc').value});
+  try{
+    const r=await fetch('/api/lc?'+p.toString(),{credentials:'same-origin'});
+    const j=await r.json();
+    if(!j.ok) throw new Error(j.error||('HTTP '+r.status));
+    LAST=j; render();
+  }catch(e){ const m=$('msg'); m.textContent=e.message; m.className='msg err'; }
+}
+$('q-go').onclick=query;
+$('q-clear').onclick=()=>{ ['q-model','q-art','q-desc'].forEach(i=>$(i).value=''); query(); };
+['q-model','q-art','q-desc'].forEach(i=>$(i).addEventListener('keydown',e=>{ if(e.key==='Enter') query(); }));
+
+// ══ 匯入(manager / admin;流程與導入表同一套:預覽不寫 → 確認 → 先備份 → 整筆交易 → 留記錄)══════
+let _imp=null, _view={mode:'',data:null};
+const imsg=j=>j && j.error_key ? T(j.error_key, j.error_args||{}) : ((j&&j.error)||'');
+function impClose(){ const m=$('imp-modal'); if(m) m.remove(); _imp=null; _view={mode:'',data:null}; }
+function impShell(titleKey, body){
+  const old=$('imp-modal'); if(old) old.remove();
+  const m=document.createElement('div'); m.id='imp-modal';
+  m.innerHTML='<div class="imp-box"><div class="imp-hd"><b>'+IT(titleKey)+'</b><button type="button" class="btn" id="imp-x">'+IT('imp.close')+'</button></div><div class="imp-bd" id="imp-bd">'+body+'</div></div>';
+  document.body.appendChild(m); $('imp-x').onclick=impClose;
+}
+function openImport(){
+  _view={mode:'intro',data:null};
+  impShell('lc.imp.title','<p>'+IT('lc.imp.intro1')+'</p><p class="imp-cols">'+esc(HEAD.join(' | '))+'</p><p>'+IT('lc.imp.intro2')+'</p>'+
+    '<p><button type="button" class="btn" id="imp-tpl">'+IT('imp.template')+'</button></p>'+
+    '<p><input type="file" id="imp-file" accept=".xlsx"> <button type="button" class="btn g" id="imp-go">'+IT('imp.go')+'</button></p><div id="imp-out"></div>');
+  $('imp-tpl').onclick=()=>{ location.href='/api/lc/import/template'; };
+  $('imp-go').onclick=impPreview;
+}
+async function impPreview(){
+  const f=$('imp-file').files[0], out=$('imp-out');
+  if(!f){ out.innerHTML='<p class="imp-err">'+IT('imp.choosefirst')+'</p>'; return; }
+  out.innerHTML='<p>'+IT('imp.reading')+'</p>';
+  const fd=new FormData(); fd.append('file',f);
+  let j; try{ const r=await fetch('/api/lc/import/preview',{method:'POST',body:fd,credentials:'same-origin'}); j=await r.json().catch(()=>({ok:false,error:'HTTP '+r.status})); }catch(e){ j={ok:false,error:e.message}; }
+  if(!j.ok){ out.innerHTML='<p class="imp-err">'+esc(imsg(j)||T('imp.err.generic'))+'</p>'; return; }
+  impShowPreview(j);
+}
+function impShowPreview(j){
+  _view={mode:'preview',data:j}; _imp=j;
+  const s=j.summary;
+  let h='<p>'+IT('lc.imp.sum',{f:j.filename,h:j.header_row,t:s.total_rows,a:s.added_rows,u:s.updated_rows,c:s.changed_cells,s:s.unchanged_rows,np:s.not_provided_rows})+'</p>';
+  if(s.excluded_model_blank||s.excluded_tooling_zero) h+='<p class="imp-warn">'+IT('lc.imp.excluded',{m:s.excluded_model_blank,z:s.excluded_tooling_zero})+'</p>';
+  if(s.not_in_ie_rows) h+='<p class="imp-warn">'+IT('lc.imp.notinie',{n:s.not_in_ie_rows})+'</p>';
+  if(j.missing_cols&&j.missing_cols.length) h+='<p class="imp-warn">'+IT('imp.missingcols',{c:j.missing_cols.join(', ')})+'</p>';
+  if(j.ignored_cols&&j.ignored_cols.length) h+='<p class="imp-warn">'+IT('imp.ignoredcols',{c:j.ignored_cols.join(', ')})+'</p>';
+  if(s.duplicate_rows) h+='<p class="imp-warn">'+IT('imp.dups',{n:s.duplicate_rows})+'</p>';
+  if(j.bad&&j.bad.length) h+='<p class="imp-warn">'+IT('imp.bad',{n:s.bad_cells,list:j.bad.slice(0,8).map(b=>T('imp.bad.item',{row:b.row,col:b.col,value:b.value})).join('; ')+(j.bad.length>8?' …':'')})+'</p>';
+  if(j.changes.length) h+='<p><b>'+IT('imp.chg.title')+'</b>'+(j.changes_total>j.changes.length?IT('imp.chg.partial',{a:j.changes.length,b:j.changes_total}):'')+'</p><table class="imp-t" id="imp-chg"><tr><th>Model</th><th>Article ID</th><th>'+IT('imp.th.field')+'</th><th>'+IT('imp.th.oldnew')+'</th></tr>'+
+    j.changes.map(c=>'<tr><td>'+esc(c.model)+'</td><td>'+esc(c.art)+'</td><td>'+esc(c.label)+'</td><td>'+(c.had_old?esc(String(c.old)):'—')+' → <b>'+esc(String(c.new))+'</b></td></tr>').join('')+'</table>';
+  if(j.not_provided.length) h+='<p><b>'+IT('lc.imp.np.title')+'</b></p><table class="imp-t" id="imp-np"><tr><th>Model</th><th>Article ID</th></tr>'+
+    j.not_provided.map(n=>'<tr><td>'+esc(n.model)+'</td><td>'+esc(n.art)+'</td></tr>').join('')+'</table>';
+  if(j.added.length) h+='<p><b>'+IT('lc.imp.added.title')+'</b></p><table class="imp-t" id="imp-add"><tr><th>'+IT('imp.th.row')+'</th><th>Model</th><th>Article ID</th><th>'+IT('lc.th.inie')+'</th></tr>'+
+    j.added.map(a=>'<tr><td>'+a.row+'</td><td>'+esc(a.model)+'</td><td>'+esc(a.art)+'</td><td>'+IT(a.in_ie?'lc.yes':'lc.no')+'</td></tr>').join('')+'</table>';
+  // 已有值的格要覆蓋 → 照條 13 二選一;沒有要覆蓋的 → 一顆「確認匯入」。沒有任何變動也可以確認:這一次上傳(含本次未提供幾列)照樣留記錄
+  if(!(s.added_rows||s.changed_cells)) h+='<p class="imp-warn">'+IT('lc.imp.onlylog')+'</p>';
+  h+= s.overwrite_cells ? '<p>'+IT('imp.act.title')+'</p><p><button type="button" class="btn g" id="imp-ow">'+IT('imp.ow')+'</button> <button type="button" class="btn" id="imp-sk">'+IT('imp.sk')+'</button> <button type="button" class="btn" id="imp-cancel">'+IT('imp.cancel')+'</button></p>'
+        : '<p><button type="button" class="btn g" id="imp-ow">'+IT('lc.imp.commit')+'</button> <button type="button" class="btn" id="imp-cancel">'+IT('imp.cancel')+'</button></p>';
+  impShell('lc.imp.title','<div id="imp-out">'+h+'</div>');
+  const ow=$('imp-ow'), sk=$('imp-sk'), cn=$('imp-cancel');
+  if(ow) ow.onclick=()=>impCommit('overwrite'); if(sk) sk.onclick=()=>impCommit('skip'); if(cn) cn.onclick=impClose;
+}
+async function impCommit(mode){
+  if(!_imp) return;
+  const out=$('imp-out'); out.insertAdjacentHTML('afterbegin','<p>'+IT('imp.committing')+'</p>');
+  let j; try{ const r=await fetch('/api/lc/import/commit',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:_imp.token,mode:mode})}); j=await r.json().catch(()=>({ok:false,error:'HTTP '+r.status})); }catch(e){ j={ok:false,error:e.message}; }
+  if(!j.ok){ out.innerHTML='<p class="imp-err">'+esc(imsg(j)||T('imp.err.generic'))+'</p>'; return; }
+  _imp=null; impShowDone(j); query();
+}
+function impShowDone(j){
+  _view={mode:'done',data:j};
+  impShell('lc.imp.title','<p class="imp-ok" id="imp-done">'+IT('lc.imp.done',{a:j.added_rows,u:j.updated_rows,c:j.changed_cells,s:j.unchanged_rows,np:j.not_provided_rows,b:j.backup||''})+(j.skipped_cells?IT('imp.done.skipped',{s:j.skipped_cells}):'')+' '+IT('imp.done.log')+'</p>');
+}
+async function openLog(){
+  _view={mode:'log',data:null};
+  impShell('lc.btn.log','<p>'+IT('imp.loading')+'</p>');
+  let j; try{ const r=await fetch('/api/lc/import/log',{credentials:'same-origin'}); j=await r.json(); }catch(e){ $('imp-bd').innerHTML='<p class="imp-err">'+esc(e.message)+'</p>'; return; }
+  impShowLog(j);
+}
+function impShowLog(j){
+  _view={mode:'log',data:j};
+  const L=j.log||[];
+  let h=L.length?'':'<p>'+IT('imp.log.none')+'</p>';
+  L.forEach(r=>{
+    h+='<details><summary>'+IT('lc.log.sum',{at:r.at,who:r.actor,role:r.actor_role,file:r.filename,a:r.added_rows,u:r.updated_rows,c:r.changed_cells,np:r.not_provided_rows,mode:T(r.mode==='overwrite'?'imp.log.mode.ow':'imp.log.mode.sk')})+'</summary>'+
+       '<p class="imp-cols">sha256 '+esc(r.sha256)+'</p>'+
+       (r.changes.length?'<table class="imp-t"><tr><th>Model</th><th>Article ID</th><th>'+IT('imp.th.field')+'</th><th>'+IT('imp.th.oldnew')+'</th></tr>'+r.changes.map(c=>'<tr><td>'+esc(c.model)+'</td><td>'+esc(c.art)+'</td><td>'+esc(c.label)+'</td><td>'+(c.had_old?esc(String(c.old)):'—')+' → <b>'+esc(String(c.new))+'</b></td></tr>').join('')+'</table>':'<p>'+IT('imp.log.nochg')+'</p>')+'</details>';
+  });
+  impShell('lc.btn.log',h);
+}
+function repaint(){ const v=_view; if(!$('imp-modal')) return; if(v.mode==='intro') openImport(); else if(v.mode==='preview') impShowPreview(v.data); else if(v.mode==='done') impShowDone(v.data); else if(v.mode==='log') impShowLog(v.data); }
+
+async function boot(){
+  try{ const r=await fetch('/api/me',{credentials:'same-origin'}); const j=await r.json(); ME=j&&j.user; }catch(e){ ME=null; }
+  ['btn-lc-import','btn-lc-log'].forEach(id=>{ const b=$(id); if(b){ if(CAN_MANAGE()) b.style.display=''; else b.remove(); } });   // editor / viewer / agent:節點數 0
+  const bi=$('btn-lc-import'), bl=$('btn-lc-log'); if(bi) bi.onclick=openImport; if(bl) bl.onclick=openLog;
+  staticText(); render(); query();
+}
+AtlasI18n.onChange(function(){ staticText(); render(); repaint(); });
+boot();
+</script>

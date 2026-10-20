@@ -52,7 +52,8 @@ put('e', '''ie_stages save_ob delete_ob api_model_review_submit api_model_review
  api_model_ie_import_zone api_model_ie_group_create api_model_ie_group_update api_model_ie_group_delete api_model_post_ops ie_stage_delete''')
 # 明文給 admin 的列:機器名稱(34)、備份設定(32 系統維運)、帳號(27/28)、總結導入(38)
 put('am', '''machine_types_add_api machine_types_update_api machine_types_delete_api equipment_types_add equipment_types_update equipment_types_delete
- backup_settings_post_api api_users_update api_users_permissions api_summary_import_preview api_summary_import_commit''')
+ backup_settings_post_api api_users_update api_users_permissions api_summary_import_preview api_summary_import_commit
+ api_lc_import_preview api_lc_import_commit''')   # LC 成本表匯入與導入表同權限(往來 009:條 15 與權限總表第 38 列不改,兩張表同權限)
 put('m', '_probe_update_status')   # 更新鍵閘(第 31 列)的探針:只有 manager
 # 只有 admin:表上有明文(第 30 列 agent 查詢)或【規格缺】(見 SPEC_GAP)
 put('a', 'api_agent_query')

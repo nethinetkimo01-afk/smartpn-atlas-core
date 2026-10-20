@@ -14859,6 +14859,302 @@ def summary_import_log_list(limit=100):
     finally:
         conn.close()
 
+# ══ LC 成本表(往來 008 / 009 / 010;2-10 第六節 條 7 改版、12-LC、13-LC)══════════════════════════════════
+#   外部資料第二張表。上傳格式與流程照條 8~19(與上面導入表同一套:上傳 → 預覽不寫 → manager / admin 確認 → 先備份整庫 → 整筆交易 → 留記錄)。
+#   與導入表不同的只有 12-LC:對不上的 Model + ART 照樣新增進 LC 表(不建 Model);LC 表有、這次檔案沒有的 → 不刪、不清值,列為「本次未提供」。
+#   上傳檔本體不存(010 第四節):暫存只放解析結果,確認後刪;記錄只留檔名與 sha256。
+LC_KEY_COLS = ('Model', 'Article ID')            # 對應鍵 = C 欄 Model + D 欄 Article ID(= ART;條 10)
+LC_COLS = [                                      # 原檔 A~L 欄名逐字(第 2 列;008 第二項)→ 庫欄
+    ('Update Outsole Tooling', 'tooling', 'text'), ('Article DESC', 'art_desc', 'text'),
+    ('Total LC', 'total_lc', 'num'), ('Bottom', 'bottom', 'num'), ('Treatment', 'treatment', 'num'), ('CTB', 'ctb', 'num'),
+    ('Cut', 'cut', 'num'), ('Stitching', 'stitching', 'num'), ('Stockffiting', 'stockfitting', 'num'), ('Assembly', 'assembly', 'num'),
+]
+LC_HEADERS = ['Update Outsole Tooling', 'Article DESC', 'Model', 'Article ID', 'Total LC', 'Bottom', 'Treatment', 'CTB',
+              'Cut', 'Stitching', 'Stockffiting', 'Assembly']           # 範本 / 查詢表欄序 = 原檔 A~L,不重排(009 第二節)
+_LC_LABEL = {f: lab for lab, f, _t in LC_COLS}
+LC_SHEET = 'Sheet 1'                              # 008 第二節規則 1:只取 Sheet 1
+
+
+def lc_template_bytes():
+    """LC 表自己的空白範本(條 18):只有一列欄名,欄名 = A~L 第 2 列逐字。"""
+    import io as _io
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = LC_SHEET
+    ws.append(LC_HEADERS)
+    for i in range(1, ws.max_column + 1):
+        ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = 18
+    buf = _io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _lc_cell_text(c):
+    """一格 → 文字。數字格若格式是全 0(例 `00000`)→ 照格式補前導零(A 欄 Update Outsole Tooling 是代碼,不是數量)。"""
+    v = c.value
+    if v is None:
+        return None
+    fmt = getattr(c, 'number_format', '') or ''
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and float(v) == int(v):
+        s = str(int(v))
+        if fmt and set(fmt) == {'0'}:
+            s = s.zfill(len(fmt))
+        return s
+    t = str(v).strip()
+    return t or None
+
+
+def _lc_parse_xlsx(data):
+    """讀 LC .xlsx。欄名列 = 第 1 列;第 1 列找不到 Model + Article ID 而第 2 列有 → 第 2 列(品牌原檔第 1 列是分組標題,008 第二節規則 2)。
+    只取 A~L 那 12 個欄名(其餘忽略,條 8 / 規則 1);C 欄 Model 空白 → 不匯(規則 3);A 欄 = 00000 → 不匯(規則 4)。
+    同一 Model + ART 重複 → 以最後一列為準;數值格解析不了 → 跳過該格列進預覽;空白格 = 沒給值(不清掉舊值)。"""
+    import io as _io
+    import openpyxl
+    wb = openpyxl.load_workbook(_io.BytesIO(data), data_only=True, read_only=True)
+    ws = wb[LC_SHEET] if LC_SHEET in wb.sheetnames else wb.worksheets[0]
+    rows = list(ws.iter_rows())
+    wb.close()
+    if not rows:
+        raise ValueError('檔案是空的:欄名列要有 Model 與 Article ID')
+    hdr_row, idx = None, None
+    for hr in (0, 1):
+        if hr >= len(rows):
+            break
+        names = [(_lc_cell_text(c) or '') for c in rows[hr]]
+        m = {}
+        for i, n in enumerate(names):
+            if n and n.casefold() not in m:
+                m[n.casefold()] = i
+        if all(k.casefold() in m for k in LC_KEY_COLS):
+            hdr_row, idx = hr, m
+            break
+    if idx is None:
+        raise ValueError('第 1、2 列都找不到必要欄名「Model」與「Article ID」(欄名要一字不差;順序不限)')
+    names = [(_lc_cell_text(c) or '') for c in rows[hdr_row]]
+    known = {h.casefold() for h in LC_HEADERS}
+    ignored = [n for n in names if n and n.casefold() not in known]
+    missing = [lab for lab, _f, _t in LC_COLS if lab.casefold() not in idx]
+    cols = [(lab, f, typ, idx[lab.casefold()]) for lab, f, typ in LC_COLS if lab.casefold() in idx]
+    im, ia = idx['model'], idx['article id']
+    it = idx.get('update outsole tooling')
+    out, bad, seen, dups = [], [], {}, []
+    ex_model, ex_zero = [], []
+    for n, r in enumerate(rows[hdr_row + 1:], start=hdr_row + 2):
+        cells = list(r)
+        if all(c.value is None or str(c.value).strip() == '' for c in cells):
+            continue
+        get = lambda i: _lc_cell_text(cells[i]) if (i is not None and i < len(cells)) else None
+        model, art = get(im), get(ia)
+        if not model:
+            ex_model.append(n)                                   # 規則 3:Model 空白不匯
+            continue
+        if it is not None and get(it) == '00000':
+            ex_zero.append(n)                                    # 規則 4:A 欄 00000 不匯
+            continue
+        if not art:
+            bad.append({'row': n, 'col': 'Article ID', 'value': '', 'why': 'Article ID 是空的,這一列跳過', 'why_key': 'lc.why.noart'})
+            continue
+        vals = {}
+        for lab, f, typ, ci in cols:
+            c = cells[ci] if ci < len(cells) else None
+            raw = None if c is None else c.value
+            if raw is None or str(raw).strip() == '':
+                continue
+            if typ == 'num':
+                try:
+                    x = float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) else float(str(raw).strip().replace(',', ''))
+                    if x != x or x in (float('inf'), float('-inf')):
+                        raise ValueError
+                    vals[f] = x
+                except ValueError:
+                    bad.append({'row': n, 'col': lab, 'value': str(raw)[:30], 'why': '不是有效的數字,這一格不匯入', 'why_key': 'imp.why.badnum'})
+            else:
+                vals[f] = _lc_cell_text(c)
+        key = (model, art)
+        if key in seen:
+            dups.append({'row': n, 'model': model, 'art': art, 'same_as_row': seen[key]})
+            out = [x for x in out if (x['model'], x['art']) != key]
+        seen[key] = n
+        out.append({'row': n, 'model': model, 'art': art, 'values': vals})
+    return {'rows': out, 'bad': bad, 'dups': dups, 'ignored_cols': ignored, 'missing_cols': missing,
+            'header_row': hdr_row + 1, 'excluded_model_blank': ex_model, 'excluded_tooling_zero': ex_zero}
+
+
+def _lc_existing(conn):
+    try:
+        return {(r['model'], r['art']): dict(r) for r in conn.execute('SELECT * FROM lc_cost')}
+    except sqlite3.OperationalError:
+        return {}
+
+
+def _lc_same(ov, nv):
+    if ov is None or nv is None:
+        return ov is None and nv is None
+    if isinstance(nv, float):
+        try:
+            return float(ov) == nv                              # 存值逐位元比:不四捨五入
+        except (TypeError, ValueError):
+            return False
+    return str(ov) == str(nv)
+
+
+def lc_import_preview(actor, filename, data):
+    """上傳 → 比對 → 預覽(★不寫 LC 表;只存一份解析結果等 manager 確認)。12-LC 四種情形逐列分類。"""
+    import hashlib
+    import secrets
+    sha = hashlib.sha256(data).hexdigest()
+    try:
+        parsed = _lc_parse_xlsx(data)
+    except Exception as e:
+        return {'ok': False, 'error': '讀不懂這個檔案:%s' % e, 'error_key': 'imp.err.parse', 'error_args': {'e': str(e)}, 'code': 400}
+    conn = get_conn()
+    try:
+        old = _lc_existing(conn)
+        try:
+            ie_keys = {(r['model_key'], r['art']) for r in conn.execute(
+                'SELECT m.model_key AS model_key, a.art AS art FROM ob_articles a JOIN model m ON m.id = a.model_id')}
+        except sqlite3.OperationalError:
+            ie_keys = set()
+        added, changes, upd_keys, unchanged = [], [], set(), 0
+        for rec in parsed['rows']:
+            key = (rec['model'], rec['art'])
+            o = old.get(key)
+            if o is None:
+                added.append({'row': rec['row'], 'model': rec['model'], 'art': rec['art'], 'values': rec['values'],
+                              'in_ie': key in ie_keys})
+                continue
+            ch = [{'row': rec['row'], 'model': rec['model'], 'art': rec['art'], 'field': f, 'label': _LC_LABEL[f],
+                   'old': o.get(f), 'new': nv, 'had_old': o.get(f) is not None}
+                  for f, nv in rec['values'].items() if not _lc_same(o.get(f), nv)]   # 13-LC:只比值欄,鍵不在 values 裡
+            if ch:
+                changes.extend(ch)
+                upd_keys.add(key)
+            else:
+                unchanged += 1
+        fkeys = {(r['model'], r['art']) for r in parsed['rows']}
+        not_provided = [{'model': k[0], 'art': k[1]} for k in sorted(old) if k not in fkeys]   # 不刪、不清值、不標作廢
+        token = secrets.token_hex(16)
+        payload = {'added': added, 'changes': changes, 'updated_rows': len(upd_keys), 'unchanged_rows': unchanged,
+                   'not_provided': not_provided, 'total': len(parsed['rows']), 'bad': parsed['bad'], 'dups': parsed['dups']}
+        conn.execute('DELETE FROM lc_import_pending WHERE created_at < datetime(\'now\',\'localtime\',\'-1 day\')')
+        conn.execute('INSERT INTO lc_import_pending (token, actor, filename, sha256, payload) VALUES (?,?,?,?,?)',
+                     (token, actor, filename, sha, json.dumps(payload, ensure_ascii=False)))
+        conn.commit()
+    finally:
+        conn.close()
+    overwrite_n = sum(1 for c in changes if c['had_old'])
+    return {'ok': True, 'token': token, 'filename': filename, 'sha256': sha, 'header_row': parsed['header_row'],
+            'summary': {'total_rows': len(parsed['rows']), 'added_rows': len(added), 'updated_rows': len(upd_keys),
+                        'unchanged_rows': unchanged, 'not_provided_rows': len(not_provided),
+                        'changed_cells': len(changes), 'overwrite_cells': overwrite_n, 'new_cells': len(changes) - overwrite_n,
+                        'not_in_ie_rows': sum(1 for a in added if not a['in_ie']),
+                        'bad_cells': len(parsed['bad']), 'duplicate_rows': len(parsed['dups']),
+                        'excluded_model_blank': len(parsed['excluded_model_blank']),
+                        'excluded_tooling_zero': len(parsed['excluded_tooling_zero'])},
+            'added': [{k: a[k] for k in ('row', 'model', 'art', 'in_ie')} for a in added[:300]],
+            'changes': changes[:500], 'changes_total': len(changes),
+            'not_provided': not_provided[:300],
+            'bad': parsed['bad'][:100], 'dups': parsed['dups'][:50],
+            'ignored_cols': parsed['ignored_cols'], 'missing_cols': parsed['missing_cols']}
+
+
+def lc_import_commit(actor, role, token, mode):
+    """manager / admin 確認後才寫。新增列一律寫;已有值的格照 mode(條 13:'overwrite' 整批覆蓋 | 'skip' 整批跳過已有值、只補空的)。
+    ★先備份整庫(不成就不寫,條 17);★整筆一個交易;★「本次未提供」的列一筆都不碰(12-LC);★留記錄(條 14),上傳檔不存。"""
+    if mode not in ('overwrite', 'skip'):
+        return {'ok': False, 'error': '請選「整批覆蓋」或「整批跳過」', 'error_key': 'imp.err.mode', 'code': 400}
+    conn = get_conn()
+    try:
+        row = conn.execute('SELECT * FROM lc_import_pending WHERE token=?', (token or '',)).fetchone()
+        if not row:
+            return {'ok': False, 'error': '找不到這次的預覽(可能已經確認過、或已過期)。請重新上傳檔案。', 'error_key': 'imp.err.nopending', 'code': 404}
+        pl = json.loads(row['payload'])
+        filename, sha = row['filename'], row['sha256']
+    finally:
+        conn.close()
+    try:
+        import db_backup
+        bk = db_backup.backup(src=DB_PATH)
+    except Exception as e:
+        return {'ok': False, 'error': '匯入前自動備份沒成功,所以沒有匯入任何東西(%s)' % type(e).__name__, 'error_key': 'imp.err.backup', 'error_args': {'e': type(e).__name__}, 'code': 500}
+    conn = get_conn()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        for a in pl['added']:
+            fs = [f for f in a['values'] if f in _LC_LABEL]
+            conn.execute('INSERT INTO lc_cost (model, art, %s created_at, created_by, updated_at, updated_by) VALUES (?, ?, %s '
+                         'datetime(\'now\',\'localtime\'), ?, datetime(\'now\',\'localtime\'), ?)'
+                         % (''.join(f + ', ' for f in fs), ''.join('?, ' for _ in fs)),
+                         [a['model'], a['art']] + [a['values'][f] for f in fs] + [actor, actor])
+        applied = []
+        for c in pl['changes']:
+            if mode == 'skip' and c['had_old']:
+                continue
+            f = c['field']
+            assert f in _LC_LABEL                                   # 欄名只能是白名單(組 SQL 用);鍵欄不在白名單 → 13-LC 改不到鍵
+            conn.execute('UPDATE lc_cost SET %s=?, updated_at=datetime(\'now\',\'localtime\'), updated_by=? WHERE model=? AND art=?' % f,
+                         (c['new'], actor, c['model'], c['art']))
+            applied.append(c)
+        conn.execute("""INSERT INTO lc_import_log (actor, actor_role, filename, sha256, mode, total_rows, added_rows, updated_rows,
+                        unchanged_rows, not_provided_rows, changed_cells, detail) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     (actor, role, filename, sha, mode, pl['total'], len(pl['added']), len({(c['model'], c['art']) for c in applied}),
+                      pl['unchanged_rows'], len(pl['not_provided']), len(applied),
+                      json.dumps({'changes': applied[:2000], 'added': [{'model': a['model'], 'art': a['art']} for a in pl['added'][:2000]],
+                                  'not_provided': pl['not_provided'][:2000], 'skipped_cells': len(pl['changes']) - len(applied),
+                                  'backup': os.path.basename(str(bk.get('path', '')))}, ensure_ascii=False)))
+        conn.execute('DELETE FROM lc_import_pending WHERE token=?', (token,))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return {'ok': False, 'error': '匯入失敗,整筆都沒有寫入(%s)' % type(e).__name__, 'error_key': 'imp.err.rollback', 'error_args': {'e': type(e).__name__}, 'code': 500}
+    finally:
+        conn.close()
+    return {'ok': True, 'mode': mode, 'added_rows': len(pl['added']), 'updated_rows': len({(c['model'], c['art']) for c in applied}),
+            'unchanged_rows': pl['unchanged_rows'], 'not_provided_rows': len(pl['not_provided']),
+            'changed_cells': len(applied), 'skipped_cells': len(pl['changes']) - len(applied),
+            'backup': os.path.basename(str(bk.get('path', '')))}
+
+
+def lc_import_log_list(limit=100):
+    conn = get_conn()
+    try:
+        out = []
+        for r in conn.execute('SELECT id, at, actor, actor_role, filename, sha256, mode, total_rows, added_rows, updated_rows, unchanged_rows, '
+                              'not_provided_rows, changed_cells, detail FROM lc_import_log ORDER BY id DESC LIMIT ?', (int(limit),)):
+            d = dict(r)
+            try:
+                dd = json.loads(d.pop('detail') or '{}')
+            except Exception:
+                dd = {}
+            d['changes'] = dd.get('changes', [])
+            d['skipped_cells'] = dd.get('skipped_cells', 0)
+            out.append(d)
+        return {'ok': True, 'log': out}
+    except sqlite3.OperationalError:
+        return {'ok': True, 'log': []}
+    finally:
+        conn.close()
+
+
+def lc_query(model='', art='', desc=''):
+    """查詢表(009 第二節):三個條件任一可空、可併用(交集);各自「包含比對、不分大小寫」。
+    排序 Model 升冪、同 Model 內 Article ID 升冪。數值原樣回(不四捨五入、不補零);空值回 None(畫面顯示「—」)。"""
+    conds = [(f, (v or '').strip().casefold()) for f, v in (('model', model), ('art', art), ('art_desc', desc))]
+    conn = get_conn()
+    try:
+        try:
+            allrows = [dict(r) for r in conn.execute('SELECT model, art, tooling, art_desc, total_lc, bottom, treatment, ctb, cut, stitching, '
+                                                     'stockfitting, assembly FROM lc_cost')]
+        except sqlite3.OperationalError:
+            allrows = []
+    finally:
+        conn.close()
+    hit = [r for r in allrows if all((not q) or (q in (r.get(f) or '').casefold()) for f, q in conds)]
+    hit.sort(key=lambda r: (r['model'], r['art']))
+    return {'ok': True, 'total': len(allrows), 'count': len(hit), 'rows': hit, 'headers': LC_HEADERS}
+
+
 def __getattr__(name):
     """模組層動態屬性(PEP 562):`CUTTING_ZONES_SPEC` / `ZONES_FALLBACK` 不再是常數,而是即時從分區清單來源導出(1045 條 3)。"""
     if name == 'CUTTING_ZONES_SPEC':
