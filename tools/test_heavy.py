@@ -8,10 +8,16 @@
   M-5 不自動重開:(a) taskkill /PID <子命令> /F → heavy 回非 0、心跳帳「重活中斷」、之後子命令沒有第二次開始;
       (b) taskkill /PID <heavy 本身> /F(不加 /T)→ 子命令跟著結束(Job)、沒有第二次開始;
           過判死秒數後跑一輪門鈴 → 心跳帳有「上一輪無聲死亡」且死在那件重活
-  RM-1 門檻判斷拿掉 → M-2 翻紅;RM-2 允許並行(鎖拿掉)→ M-3 翻紅;RM-3 被砍後自動重開 → M-5 翻紅;過紅向框架
+  M-6 (025 第一項)不設 HEAVY_MIN_MB 時門檻依類:類 1 / 3 = 2048、類 2 / 4 = 900
+  M-7 (025 第二項)分段重活:開工中的心跳寫得出「第 N 段 / 共 M 段」,段數往前走
+  M-8 (025 第三項)假重活永遠量不到門檻跑 4 輪:第 1、2 輪 exit 75 不回報;第 3 輪 exit 76、【未解】回報(三輪數字 + 行程表)、
+      心跳帳「重活卡三輪已回報」;第 4 輪連續數已歸 0
+  RM-1 門檻判斷拿掉 → M-2 翻紅;RM-2 允許並行(鎖拿掉)→ M-3 翻紅;RM-3 被砍後自動重開 → M-5 翻紅;
+  RM-4 門檻不分類 → M-6;RM-5 心跳不寫段 → M-7;RM-6 卡三輪不回報 → M-8;過紅向框架
 用法:python tools/test_heavy.py
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -42,6 +48,15 @@ while time.time() < end:
 open(os.path.join(ctl, 'end_%s_%d' % (tag, n)), 'w').write('%.3f' % time.time())
 '''
 
+SEGJOB = r'''# -*- coding: utf-8 -*-
+import sys, time
+for i in range(1, 4):
+    print('第 %d 段 / 共 3 段:段名%d' % (i, i), flush=True)
+    for j in range(5):
+        print('段內輸出 %d-%d' % (i, j), flush=True)
+        time.sleep(0.5)
+'''
+
 
 def mk(tmp):
     dc = os.path.join(tmp, 'DC')
@@ -51,6 +66,7 @@ def mk(tmp):
     ctl = os.path.join(tmp, 'ctl')
     os.makedirs(ctl)
     open(os.path.join(ctl, 'job.py'), 'w', encoding='utf-8').write(JOB)
+    open(os.path.join(ctl, 'segjob.py'), 'w', encoding='utf-8').write(SEGJOB)
     return dc, ctl
 
 
@@ -211,6 +227,51 @@ def run(script):
                     '(b) 砍 heavy:子命令跟著結束=%s、開始 %d 次、無聲死亡行死在被砍的重活=%s' % (
                         rc_a not in (0, None), '| 重活中斷 |' in hlog(dc), len(starts(ctl, 'K')),
                         child_dead, len(starts(ctl, 'W')), bool(dl) and '死在:重活 被砍的重活' in dl[0])))
+
+        # M-6(025 第一項):不設 HEAVY_MIN_MB 時門檻依類 —— 類 1 / 3 = 2048、類 2 / 4 = 900
+        e6 = env(tmp, dc)
+        e6.pop('HEAVY_MIN_MB')
+        got6 = {}
+        for k in ('1', '2', '3', '4'):
+            r = subprocess.run([sys.executable, script, 'mem', k], env=e6, capture_output=True, encoding='utf-8', errors='replace')
+            try:
+                got6[k] = int(r.stdout.split('門檻 ')[1].split(' MB')[0])
+            except (IndexError, ValueError):
+                got6[k] = None
+        res.append(('M-6', got6 == {'1': 2048, '2': 900, '3': 2048, '4': 900}, '各類門檻 %s(期望 1/3=2048、2/4=900)' % got6))
+
+        # M-7(025 第二項):分段重活 ⇒ 開工中的心跳寫得出「第 N 段 / 共 3 段」,且段數往前走
+        h = subprocess.Popen([sys.executable, script, 'run', '4', '分段測試重活', '--', sys.executable,
+                              os.path.join(ctl, 'segjob.py')], env=e, stdout=subprocess.DEVNULL)
+        segs = []
+        while h.poll() is None:
+            d = heart_kv(dc).get('現在在做', '')
+            mm = re.search(r'第 (\d+) 段 / 共 3 段', d) if '分段測試重活' in d else None
+            if mm and mm.group(1) not in segs:
+                segs.append(mm.group(1))
+            time.sleep(0.2)
+        res.append(('M-7', len(segs) >= 2 and segs == sorted(segs), '開工中心跳寫出的段 %s(至少 2 段、往前走)' % segs))
+
+        # M-8(025 第三項):假重活永遠量不到門檻,跑 3 輪 ⇒ 第 1、2 輪 exit 75 不回報;第 3 輪 exit 76、
+        #   有【未解】回報(三輪數字 + 行程表)、心跳帳「重活卡三輪已回報」;第 4 輪連續數已歸 0(exit 75)
+        e8 = env(tmp, dc, HEAVY_MIN_MB=str(10 ** 7))
+        rep = os.path.join(dc, '5_產出', '重活卡三輪')
+        lg0 = len(hlog(dc))
+        rcs, nrep = [], []
+        for i in range(4):
+            rcs.append(subprocess.run(heavy_cmd(script, ctl, 'm8', 0.5, name='卡住測試重活'), env=e8,
+                                      capture_output=True).returncode)
+            nrep.append(len(os.listdir(rep)) if os.path.isdir(rep) else 0)
+        body = ''
+        if nrep[2]:
+            body = open(os.path.join(rep, os.listdir(rep)[0]), encoding='utf-8').read()
+        rows = [ln for ln in body.split('\n') if ln.startswith('| ') and ' MB' not in ln and ln.count('|') == 8]
+        new = hlog(dc)[lg0:]
+        ok8 = (rcs == [75, 75, 76, 75] and nrep[:3] == [0, 0, 1] and '【未解】' in body and body.count('| 10000000 |') == 3
+               and len(rows) >= 3 and '| 重活卡三輪已回報 |' in new and not starts(ctl, 'm8'))
+        res.append(('M-8', ok8, 'exit %s;回報檔數 %s;【未解】=%s;三輪數字列=%d;行程列=%d;心跳帳已回報行=%s;子命令開始=%s' % (
+            rcs, nrep, '【未解】' in body, body.count('| 10000000 |'), len(rows), '| 重活卡三輪已回報 |' in new,
+            bool(starts(ctl, 'm8')))))
     finally:
         time.sleep(1)
         shutil.rmtree(tmp, ignore_errors=True)
@@ -223,6 +284,11 @@ REDS = [
     ('RM-3 被砍後自動重開', 'M-5', '    th.join(timeout=10)\n',
      '    if rc != 0:\n        child = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)\n'
      '        rc = child.wait()\n    th.join(timeout=10)\n'),
+    ('RM-4 門檻不分類(一律 2048)', 'M-6', "KIND_MIN_MB = {'1': 2048, '2': 900, '3': 2048, '4': 900}",
+     "KIND_MIN_MB = {'1': 2048, '2': 2048, '3': 2048, '4': 2048}"),
+    ('RM-5 心跳不寫段', 'M-7', "            seg = ('%s;' % state['seg'].replace('|', '/')) if state.get('seg') else ''",
+     "            seg = ''"),
+    ('RM-6 卡三輪不回報(只延)', 'M-8', 'STUCK_ROUNDS = 3', 'STUCK_ROUNDS = 10 ** 6'),
 ]
 
 

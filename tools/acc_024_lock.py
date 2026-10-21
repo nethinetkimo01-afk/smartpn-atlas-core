@@ -8,9 +8,12 @@
 ★沙盒:station.db 線上複本 + 另一個埠(lc_acceptance.Srv,沙盒內自建五角色帳號);
   驗收用的 Model 在複本裡自建(ACC024-M1 一個 ART、ACC024-M2 兩個 ART),5140 本體不動。
   暫存一律在 DC\\9_待刪(00_中樞必讀 二:資料中心以外不得留暫存),跑完刪掉。
-★記憶體:瀏覽器驗收照 020 裁定屬重活 ⇒ 開跑前量可用記憶體,低於 2 GB 不開始,寫「未驗」並 exit 75。
-★紅向 RG-1(024 第二項):把條 3 的提示拿掉(核准時直接換版)⇒ g-1、g-是、g-否 必須翻紅。
-用法:python tools\\acc_024_lock.py --out <結果.json> [--shots <截圖夾>] [--red RG-1] [--only-pos]
+★記憶體:瀏覽器逐格驗收屬重活類 4(往來 025 第一項)⇒ 門檻 900 MB;每一段開始前量,低於門檻不開始、exit 75。
+★分段(往來 025 第二項,A-4 第 5 條):一個檢查一段,共 16 段(SEGS);每段結果 append 進 --out(jsonl),
+  被砍 ⇒ 下一輪從下一段接著跑(沙盒與跨段值存在 DC\\9_待刪\\acc024_seg);被砍那一段還原成段起點快照再跑;
+  被測程式碼指紋變了 ⇒ 整份重來。全部段跑完才刪暫存。
+★紅向 RG-1(024 第二項):把條 3 的提示拿掉(核准時直接換版)⇒ g-1、g-否 必須翻紅(第 16 段,獨立新沙盒)。
+用法:python tools\\heavy.py run 4 acc024 -- python tools\\acc_024_lock.py --out <分段結果.jsonl> [--summary <彙總.json>] [--shots <截圖夾>]
 """
 import argparse
 import json
@@ -32,7 +35,7 @@ import lc_acceptance as LA          # noqa: E402  Srv / Client / USERS / PW
 import c9_acceptance as C9          # noqa: E402  code_copy(紅向的程式複本)/ login
 
 SANDBOX_PARENT = r'D:\smartpn-datacenter\DC\9_待刪'
-MIN_MB = int(os.environ.get('HEAVY_MIN_MB') or 2048)
+MIN_MB = heavy.min_mb('4')                       # 025 第一項:瀏覽器逐格驗收 900 MB
 RESULTS = []
 
 # 條文逐字(`2-03`)—— 比對用,不得改
@@ -231,6 +234,8 @@ def hist_rows(pg, srv):
     """/ie/reviews 歷史表每一列的格子字(畫面上讀)。"""
     pg.goto(srv.base + '/ie/reviews', wait_until='networkidle')
     pg.wait_for_timeout(1500)
+    pg.click('#tab-hist')                         # 審核記錄在另一個頁簽(預設隱藏);照使用者的路徑先點頁簽
+    pg.wait_for_timeout(800)
     return pg.evaluate("""()=>[...document.querySelectorAll('#panel-hist table.hist tbody tr')].map(
         tr=>[...tr.querySelectorAll('td')].map(td=>td.innerText.trim()))""")
 
@@ -240,80 +245,144 @@ def banner(pg):
         return b ? {shown: b.style.display!=='none' && !!b.offsetParent, text: b.textContent.trim()} : null}""")
 
 
-def run_suite(srv, shots, phase):
-    from playwright.sync_api import sync_playwright
-    out = {}
+# ── 分段(往來 025 第二項,A-4 第 5 條)──────────────────────────────────────
+# 一個檢查一段;每段跑前先把沙盒庫還原成「該段起點」的快照(上一次跑到一半被砍的段,從乾淨的起點重跑這一段),
+# 每段跑完把結果 append 進結果檔、把下一段要用的值寫進 ctx.json,下一輪從下一段接著跑;已跑完的段不重跑,
+# 除非被測的程式碼(flask_backend 與頁面檔)改過 —— 指紋不同就整份沙盒重建、從第 1 段來。
+# 執行順序照原驗收流程(5 在 3a 之前:g 否要在 120 仍鎖定時測「按否不得跳第二個提示」);段名照 025 清單。
+SEGS = ['1', 'a', '8', '7', '7a', 'b', 'g-1', 'g-是', '5', '3a', '6', 'd', '2c', 'c', '2b', 'RG-1']
+SEG_DIR = os.path.join(SANDBOX_PARENT, 'acc024_seg')
+PORT, RED_PORT = 5880, 5881
 
-    def R(fid, ok, got):
-        out[fid] = rec(fid, ok, got, phase)
 
-    seed = py_in_sandbox(srv, SEED % {'fb': os.path.join(srv.root, 'flask_backend'), 'db': srv.db, 'm1': M1, 'm2': M2})
-    line = [x for x in seed.splitlines() if x.startswith('SEED ')]
-    assert line, seed[-1500:]
-    ids = json.loads(line[0][5:])
-    m1, m2 = ids[M1], ids[M2]
-    ed_api = LA.Client(srv, 'editor')
-    mg_api = LA.Client(srv, 'manager')
-    # 前置:editor 填一道(part 只填在 60;120 只填實際人數 —— 條 2c 要看 120 頁讀得到 60 填的 part)
-    for mid in (m1, m2):
-        for eolr, body in ((60, {'part_name': 'ACC024-P1', 'actual_operators': 2}), (120, {'actual_operators': 3})):
-            st, j = ed_api.call('PUT', '/api/model/%d/ie_row' % mid,
-                                dict(body, eolr=eolr, segment='cutting', zone=ZONE, seq=1))
-            assert st == 200 and j.get('ok'), (mid, eolr, st, j)
-    rec('前提:沙盒自建 %s(1 ART)/ %s(2 ART),editor 已指派、各填 1 道' % (M1, M2), True, ids, '前提')
+def code_fp(root=HERE):
+    """被測程式碼指紋:flask_backend 底下 .py/.html/.js + 根目錄頁面檔(.html/.js/.css)。"""
+    import hashlib
+    h = hashlib.sha256()
+    files = []
+    for dp, dn, fn in os.walk(os.path.join(root, 'flask_backend')):
+        dn[:] = [d for d in dn if d not in ('data', '__pycache__')]
+        files += [os.path.join(dp, f) for f in fn if f.endswith(('.py', '.html', '.js'))]
+    files += [os.path.join(root, f) for f in os.listdir(root) if f.endswith(('.html', '.js', '.css'))]
+    files.append(os.path.abspath(__file__))       # 驗收程式本身改過也算(修了驗收 ⇒ 結果要重跑,不得沿用舊段)
+    for f in sorted(files):
+        h.update(os.path.relpath(f, root).encode('utf-8'))
+        h.update(open(f, 'rb').read())
+    return h.hexdigest()[:16]
 
-    with sync_playwright() as pw:
-        br = pw.chromium.launch()
-        ctx_e, ed = C9.login(br, srv, 'editor')
-        ctx_m, mg = C9.login(br, srv, 'manager')
-        errs = []
-        for p in (ed, mg):
-            p.on('pageerror', lambda e: errs.append(str(e)))
 
-        # ── 條 1:manager / admin 畫面上沒有「設為鎖定版 / 解鎖」鈕 ───────────────
+class SegSrv(LA.Srv):
+    """沙盒服務:庫不存在 ⇒ 照 LA.Srv 建複本與帳號;庫已在(續跑)⇒ 只起服務,不重建。"""
+    def __init__(self, root, port, tmp):
+        self.root = root
+        db_ = os.path.join(tmp, 'sbx_%d.db' % port)
+        if not os.path.exists(db_):
+            super().__init__(root, port, tmp)
+            return
+        self.port, self.base, self.db = port, 'http://127.0.0.1:%d' % port, db_
+        env = dict(os.environ, ATLAS_DB=self.db, ATLAS_PORT=str(port), SKIP_SCHEMA_GUARD='1', PYTHONIOENCODING='utf-8',
+                   ATLAS_BACKUP_DIR=os.path.join(tmp, 'bk_%d' % port), ATLAS_BACKUP_SHARE=os.path.join(tmp, 'share_%d' % port))
+        env.pop('ATLAS_ALLOW_FAULT_INJECT', None)
+        self.log = open(os.path.join(tmp, 'srv_%d.log' % port), 'a', encoding='utf-8', errors='replace')
+        self.p = subprocess.Popen([LA.PY, '-u', 'serve.py'], cwd=os.path.join(root, 'flask_backend'), env=env,
+                                  stdout=self.log, stderr=subprocess.STDOUT)
+        for _ in range(120):
+            if self.p.poll() is not None:
+                raise SystemExit('沙盒服務起不來(rc=%s),log %s' % (self.p.returncode, self.log.name))
+            try:
+                LA.urllib.request.urlopen(self.base + '/api/health', timeout=2).read()
+                return
+            except Exception:
+                time.sleep(0.5)
+        raise SystemExit('沙盒服務 60 秒沒起來')
+
+
+class Seg:
+    """一段:起沙盒服務、開瀏覽器、依需要登入角色;結束時關乾淨。"""
+    def __init__(self, root, port, tmp, ctx):
+        self.srv = SegSrv(root, port, tmp)
+        self.ctx = ctx
+        from playwright.sync_api import sync_playwright
+        self._pw = sync_playwright().start()
+        self.br = self._pw.chromium.launch()
+        self.pages, self.apis = {}, {}
+
+    def pg(self, role):
+        if role not in self.pages:
+            ctx_, p = C9.login(self.br, self.srv, role)
+            p.on('pageerror', lambda e: self.ctx.setdefault('errs', []).append(str(e)))
+            self.pages[role] = p
+        return self.pages[role]
+
+    def api(self, role):
+        if role not in self.apis:
+            self.apis[role] = LA.Client(self.srv, role)
+        return self.apis[role]
+
+    def close(self):
+        try:
+            self.br.close()
+            self._pw.stop()
+        finally:
+            self.srv.stop()
+
+
+def seg_body(name, S, shots, R):
+    """各段內容。S = Seg;c = 跨段的值(存 ctx.json)。"""
+    srv, c = S.srv, S.ctx
+    if name == '1':
+        if 'm1' not in c:
+            seed = py_in_sandbox(srv, SEED % {'fb': os.path.join(srv.root, 'flask_backend'), 'db': srv.db, 'm1': M1, 'm2': M2})
+            line = [x for x in seed.splitlines() if x.startswith('SEED ')]
+            assert line, seed[-1500:]
+            ids = json.loads(line[0][5:])
+            c['m1'], c['m2'] = ids[M1], ids[M2]
+            for mid in (c['m1'], c['m2']):
+                for eolr, body in ((60, {'part_name': 'ACC024-P1', 'actual_operators': 2}), (120, {'actual_operators': 3})):
+                    st, j = S.api('editor').call('PUT', '/api/model/%d/ie_row' % mid,
+                                                 dict(body, eolr=eolr, segment='cutting', zone=ZONE, seq=1))
+                    assert st == 200 and j.get('ok'), (mid, eolr, st, j)
+            rec('前提:沙盒自建 %s(1 ART)/ %s(2 ART),editor 已指派、各填 1 道' % (M1, M2), True, ids, '前提')
         cnt = {}
-        ctx_a, ad = C9.login(br, srv, 'admin')
-        for who, p in (('manager', mg), ('admin', ad)):
-            for path in ('/ie-list', '/ie-edit?model_id=%d&eolr=60&segment=cutting' % m1):
+        for who in ('manager', 'admin'):
+            p = S.pg(who)
+            for path in ('/ie-list', '/ie-edit?model_id=%d&eolr=60&segment=cutting' % c['m1']):
                 p.goto(srv.base + path, wait_until='networkidle')
                 p.wait_for_timeout(1200)
                 cnt['%s %s' % (who, path.split('?')[0])] = p.evaluate(
                     """()=>[...document.querySelectorAll('button,[role=menuitem],#ctx-lock,#ctx-unlock,li')].filter(
                         b=>b.offsetParent && /^(設為鎖定版|解鎖|鎖定)$/.test((b.textContent||'').trim())).length""")
         R('1', all(v == 0 for v in cnt.values()), '看得到的「設為鎖定版 / 解鎖 / 鎖定」鈕數 %s' % cnt)
-
-        # ── 第一次鎖定:60 送審 → 核准(此時沒有鎖定版,不得跳條 3 提示)─────────
-        s0 = min(stages(ed_api, m1))
+        return
+    m1, m2 = c['m1'], c['m2']
+    ed, mg = S.pg('editor'), S.pg('manager')
+    if name == 'a':
+        c['s0'] = s0 = min(stages(S.api('editor'), m1))
         msg60 = editor_submit(ed, srv, m1, 60)
         rid60 = pending_of(srv, m1, 60)
         seen60 = manager_approve(mg, srv, rid60, [], shots, 'first60') if rid60 else []
         R('前置-60 鎖定', locked_map(srv, m1).get(60) == s0 and not any(d['msg'] == P1 for d in seen60),
           'editor 訊息 %r;review %s;出現的框 %s;通過帳 %s' % (msg60, rid60, [d['title'] for d in seen60], approved_rows(srv, m1)))
-
-        # ── (a):60 鎖定後 120 仍可送審、核准,不跳提示 ───────────────────────────
         msg120 = editor_submit(ed, srv, m1, 120)
         rid120 = pending_of(srv, m1, 120)
         seen120 = manager_approve(mg, srv, rid120, [], shots, 'a120') if rid120 else []
         R('a', rid120 is not None and [d['title'] for d in seen120] == ['通過送審'] and locked_map(srv, m1) == {60: s0, 120: s0},
           'editor 訊息 %r;出現的框 %s;通過帳 %s' % (msg120, [(d['title'], d['msg']) for d in seen120], approved_rows(srv, m1)))
-
-        # ── 條 8:四角色橫幅同一句 ───────────────────────────────────────────────
-        ctx_v, vw = C9.login(br, srv, 'viewer')
-        bn = {}
-        en = {}
-        for who, p in (('editor', ed), ('manager', mg), ('viewer', vw), ('admin', ad)):
+    elif name in ('8', '7'):
+        bn, en = {}, {}
+        for who in ('editor', 'manager', 'viewer', 'admin'):
+            p = S.pg(who)
             goto_edit(p, srv, m1, 60)
             bn[who] = banner(p)
             en[who] = p.evaluate("()=>document.querySelectorAll('#grid input:not([disabled]),#grid select:not([disabled])').length")
-        R('8', all(b and b['shown'] and b['text'] == BANNER for b in bn.values()), '橫幅 %s' % bn)
-        # ── 條 7:manager / viewer / admin 不能編輯(畫面上可鍵入格 0;API 寫入被擋)──
-        st7, j7 = mg_api.call('PUT', '/api/model/%d/ie_row' % m1, dict(eolr=60, segment='cutting', zone=ZONE, seq=1, part_name='MGR-TRY'))
-        R('7', en['manager'] == 0 and en['viewer'] == 0 and en['admin'] == 0 and en['editor'] > 0 and (st7 in (401, 403) or j7.get('ok') is False),
-          '可鍵入格數 %s;manager 直打寫入 HTTP %s %s' % (en, st7, str(j7)[:120]))
-        for c in (ctx_v, ctx_a):
-            c.close()
-
-        # ── 條 7a:editor 開鎖定版 —— 工具鈕都在、按得動;儲存灰掉 ───────────────
+        if name == '8':
+            R('8', all(b and b['shown'] and b['text'] == BANNER for b in bn.values()), '橫幅 %s' % bn)
+        else:
+            st7, j7 = S.api('manager').call('PUT', '/api/model/%d/ie_row' % m1,
+                                            dict(eolr=60, segment='cutting', zone=ZONE, seq=1, part_name='MGR-TRY'))
+            R('7', en['manager'] == 0 and en['viewer'] == 0 and en['admin'] == 0 and en['editor'] > 0 and (st7 in (401, 403) or j7.get('ok') is False),
+              '可鍵入格數 %s;manager 直打寫入 HTTP %s %s' % (en, st7, str(j7)[:120]))
+    elif name == '7a':
         goto_edit(ed, srv, m1, 60)
         tools = ed.evaluate("""()=>{const q=s=>[...document.querySelectorAll(s)];
             const f=s=>({n:q(s).length, vis:q(s).filter(b=>b.offsetParent).length, en:q(s).filter(b=>b.offsetParent&&!b.disabled).length});
@@ -322,42 +391,42 @@ def run_suite(srv, shots, phase):
                     save_disabled: !!(sv&&sv.disabled), save_as_visible: !!(document.getElementById('btn-save-as')||{}).offsetParent}}""")
         R('7a', all(tools[k]['en'] > 0 for k in ('ins', 'del', 'merge', 'imp', 'addpost')) and tools['save_disabled'] and tools['save_as_visible'],
           '工具鈕(總 / 看得到 / 按得動)%s' % tools)
-
-        # ── (b):改一格 → 儲存按不下去 → 另存新版 → 多一個草稿、原鎖定版不變 ────
-        before_b = part_of(ed_api, m1, 60, s0)
+    elif name == 'b':
+        s0, api = c['s0'], S.api('editor')
+        before_b = part_of(api, m1, 60, s0)
         sb = editor_change_and_save_as(ed, srv, m1, 60, 'ACC024-P2', 'ACC024-V2')
-        st_b = stages(ed_api, m1)
-        v2 = max(st_b)
-        R('b', sb['save_disabled_after'] and len(st_b) == 2 and st_b[v2] == 'ACC024-V2' and part_of(ed_api, m1, 60, s0) == before_b
-          and ('ACC024-P2' in [p for _, p in part_of(ed_api, m1, 60, v2)]),
+        st_b = stages(api, m1)
+        c['v2'] = v2 = max(st_b)
+        R('b', sb['save_disabled_after'] and len(st_b) == 2 and st_b[v2] == 'ACC024-V2' and part_of(api, m1, 60, s0) == before_b
+          and ('ACC024-P2' in [p for _, p in part_of(api, m1, 60, v2)]),
           '改後儲存灰 %s;版本 %s;原鎖定版 %s → %s;新版 %s;訊息 %r' % (sb['save_disabled_after'], st_b, before_b,
-                                                                      part_of(ed_api, m1, 60, s0), part_of(ed_api, m1, 60, v2), sb['msg']))
-
-        # ── (g) 是 + 條 3 / 4 + 條 3a 否 ──────────────────────────────────────
-        msg_g = editor_submit(ed, srv, m1, 60)
+                                                                      part_of(api, m1, 60, s0), part_of(api, m1, 60, v2), sb['msg']))
+    elif name == 'g-1':
+        editor_submit(ed, srv, m1, 60)
         rid_g = pending_of(srv, m1, 60)
-        lock_before = approved_rows(srv, m1)
+        c['lock_before_g'] = approved_rows(srv, m1)
         seen_g = manager_approve(mg, srv, rid_g, [('ok', None), ('cancel', None)], shots, 'g_yes') if rid_g else []
+        c['seen_g'] = seen_g
         p1 = seen_g[1] if len(seen_g) > 1 else None
         R('g-1', p1 is not None and p1['msg'] == P1 and p1['ok'] == '是' and p1['cancel'] == '否',
           '核准後第二個框 %s(期望字面 %r)' % (p1, P1))
+    elif name == 'g-是':
+        s0, v2, seen_g = c['s0'], c['v2'], c['seen_g']
         lm = locked_map(srv, m1)
-        R('g-是', lm.get(60) == v2, '按是之後通過帳 %s(原 %s;期望 60 → %s)' % (approved_rows(srv, m1), lock_before, v2))
+        R('g-是', lm.get(60) == v2, '按是之後通過帳 %s(原 %s;期望 60 → %s)' % (approved_rows(srv, m1), c['lock_before_g'], v2))
         p2 = seen_g[2] if len(seen_g) > 2 else None
         R('3a-提示', p2 is not None and p2['msg'] == P2_FMT.format(120), '第三個框 %s(期望 %r)' % (p2, P2_FMT.format(120)))
         R('3a-否', lm.get(120) == s0, '按否之後 120 的鎖定版 %s(期望維持 %s)' % (lm.get(120), s0))
         hr = hist_rows(mg, srv)
-        names = stages(ed_api, m1)
+        names = stages(S.api('editor'), m1)
         want = '%s → %s' % (names[s0], names[v2])
         hit = [r for r in hr if len(r) > 9 and r[9] == want]
         R('4', bool(hit) and hit[0][6] == 'lc_manager' and hit[0][8] not in ('', '—') and hit[0][4] == '已通過',
           '歷史表「鎖定版換版」= %r 的列 %s(期望 誰=lc_manager、時間有值、動作=已通過)' % (want, hit[:1]))
         if shots:
             mg.screenshot(path=os.path.join(shots, 'g_yes_歷史表.png'), full_page=True)
-
-        # ── (g) 否 + 條 5 ────────────────────────────────────────────────────
+    elif name == '5':
         editor_change_and_save_as(ed, srv, m1, 60, 'ACC024-P4', 'ACC024-V4')
-        v4 = max(stages(ed_api, m1))
         editor_submit(ed, srv, m1, 60)
         rid_n = pending_of(srv, m1, 60)
         lock_before_n = approved_rows(srv, m1)
@@ -371,67 +440,73 @@ def run_suite(srv, shots, phase):
           '通過帳 前 %s / 後 %s;送審 %s 狀態 %s 原因 %r;出現的框 %s' % (lock_before_n, approved_rows(srv, m1), rid_n,
                                                                    rr.get('status'), rr.get('reject_reason'), [d['title'] for d in seen_n]))
         hr = hist_rows(mg, srv)
-        R('5-看得到原因', any(len(r) > 5 and r[5] == edited and r[4] == '已駁回' for r in hr), '歷史表駁回列 %s' % [r for r in hr if len(r) > 5 and r[4] == '已駁回'][:2])
-
-        # ── 條 3a 是 ─────────────────────────────────────────────────────────
+        R('5-看得到原因', any(len(r) > 5 and r[5] == edited and r[4] == '已駁回' for r in hr),
+          '歷史表駁回列 %s' % [r for r in hr if len(r) > 5 and r[4] == '已駁回'][:2])
+    elif name == '3a':
         editor_change_and_save_as(ed, srv, m1, 60, 'ACC024-P5', 'ACC024-V5')
-        v5 = max(stages(ed_api, m1))
+        v5 = max(stages(S.api('editor'), m1))
         editor_submit(ed, srv, m1, 60)
-        rid_y = pending_of(srv, m1, 60)
+        c['rid_y'] = rid_y = pending_of(srv, m1, 60)
         seen_y = manager_approve(mg, srv, rid_y, [('ok', None), ('ok', None)], shots, '3a_yes') if rid_y else []
         lm = locked_map(srv, m1)
         R('3a-是', lm.get(60) == v5 and 120 not in lm, '按是 / 是之後通過帳 %s;出現的框 %s' % (approved_rows(srv, m1), [d['msg'] for d in seen_y]))
         hr = hist_rows(mg, srv)
+        cn = sqlite3.connect(srv.db)
+        try:
+            dbrow = cn.execute("SELECT id,status,reject_reason,eolr FROM ie_review WHERE reject_reason=?", (OTHER_LABEL,)).fetchall()
+        finally:
+            cn.close()
         R('3a-記錄', any(OTHER_LABEL in ' '.join(r) for r in hr),
-          '歷史表含「%s」的列 %s;資料庫 ie_review 該列 %s' % (OTHER_LABEL, [r for r in hr if OTHER_LABEL in ' '.join(r)][:1],
-                                                         sqlite3.connect(srv.db).execute("SELECT id,status,reject_reason,eolr FROM ie_review WHERE reject_reason=?", (OTHER_LABEL,)).fetchall()))
+          '歷史表含「%s」的列 %s;資料庫 ie_review 該列 %s' % (OTHER_LABEL, [r for r in hr if OTHER_LABEL in ' '.join(r)][:1], dbrow))
+        if shots:
+            mg.screenshot(path=os.path.join(shots, '3a_歷史表.png'), full_page=True)
         goto_edit(ed, srv, m1, 120)
         sub_vis = ed.evaluate("()=>{const b=document.getElementById('btn-submit-review');return !!(b&&b.offsetParent)}")
         R('3a-可重送', sub_vis, '120 頁送審鈕看得到 %s' % sub_vis)
-
-        # ── 條 6:反審核 = 解鎖 ─────────────────────────────────────────────────
+    elif name == '6':
+        rid_y = c.get('rid_y')
         mg.goto(srv.base + '/ie/reviews', wait_until='networkidle')
         mg.wait_for_timeout(1500)
-        ub = mg.locator('#btn-unapprove-%d' % rid_y) if rid_y else mg.locator('#none')
+        mg.click('#tab-hist')                     # 反審核鈕在審核記錄頁簽裡
+        mg.wait_for_timeout(800)
+        ub =mg.locator('#btn-unapprove-%d' % rid_y) if rid_y else mg.locator('#none')
         n_ub = ub.count()
         if n_ub == 1:
             ub.click()
             dlg(mg, ok=True)
             mg.wait_for_timeout(1500)
         R('6', n_ub == 1 and 60 not in locked_map(srv, m1), '反審核鈕 %d 顆;之後通過帳 %s' % (n_ub, approved_rows(srv, m1)))
-
-        # ── (d):插入一列 → 另存新版存得起來 ────────────────────────────────────
-        msg_d = editor_submit(ed, srv, m1, 60)
+    elif name == 'd':
+        api = S.api('editor')
+        editor_submit(ed, srv, m1, 60)
         rid_d = pending_of(srv, m1, 60)
         if rid_d:
             manager_approve(mg, srv, rid_d, [], shots, 'd_lock')
         base_d = locked_map(srv, m1).get(60)
-        n_before = len(part_of(ed_api, m1, 60, base_d)) if base_d else -1
+        n_before = len(part_of(api, m1, 60, base_d)) if base_d else -1
         sd = editor_change_and_save_as(ed, srv, m1, 60, 'ACC024-P6', 'ACC024-V6', insert=True)
-        v6 = max(stages(ed_api, m1))
-        n_after = len(part_of(ed_api, m1, 60, v6))
-        R('d', base_d is not None and v6 != base_d and n_after == n_before + 1 and len(part_of(ed_api, m1, 60, base_d)) == n_before and sd['save_disabled_after'],
+        v6 = max(stages(api, m1))
+        n_after = len(part_of(api, m1, 60, v6))
+        R('d', base_d is not None and v6 != base_d and n_after == n_before + 1 and len(part_of(api, m1, 60, base_d)) == n_before and sd['save_disabled_after'],
           '鎖定版 %s 道數 %s;新版 %s 道數 %s;插入後儲存灰 %s;訊息 %r' % (base_d, n_before, v6, n_after, sd['save_disabled_after'], sd['msg']))
-
-        # ── 條 2c:兩個 EOLR 共用一份工序(120 頁讀得到 60 填的部位)──────────────
+    elif name == '2c':
         goto_edit(ed, srv, m2, 120)
         p120 = ed.evaluate("()=>{const i=document.querySelector('tr[data-zone=\"%s\"][data-seq=\"1\"] input.part');return i?i.value:null}" % ZONE)
         R('2c', p120 == 'ACC024-P1', '%s 的 120 頁第 1 道部位 %r(只在 60 填過 ACC024-P1)' % (M2, p120))
-
-        # ── (c) / 條 2a:兩個 ART 一起送、一起鎖、記錄寫得出兩個 ─────────────────
+    elif name == 'c':
         editor_submit(ed, srv, m2, 60)
         rid_c = pending_of(srv, m2, 60)
         mg.goto(srv.base + '/ie/reviews', wait_until='networkidle')
         mg.wait_for_timeout(1500)
         card_txt = mg.locator('.qcard[data-id="%d"]' % rid_c).inner_text() if rid_c else ''
-        manager_approve(mg, srv, rid_c, [], shots, 'c') if rid_c else None
+        if rid_c:
+            manager_approve(mg, srv, rid_c, [], shots, 'c')
         ap2 = approved_rows(srv, m2)
         hr = hist_rows(mg, srv)
         hrow = [r for r in hr if r and 'ACC024-B1' in r[0] and 'ACC024-B2' in r[0]]
         R('c', 'ACC024-B1' in card_txt and 'ACC024-B2' in card_txt and len(ap2) == 1 and ap2[0][1] == 'ACC024-B1,ACC024-B2' and bool(hrow),
           '待審卡 %r;通過帳 %s;歷史表兩個 ART 的列 %s' % (card_txt.replace('\n', ' ')[:160], ap2, hrow[:1]))
-
-        # ── 條 2b:送審後 ART 組成變了 → 核准被擋 ────────────────────────────────
+    elif name == '2b':
         editor_submit(ed, srv, m2, 120)
         rid_2b = pending_of(srv, m2, 120)
         o = py_in_sandbox(srv, ADD_ART % {'fb': os.path.join(srv.root, 'flask_backend'), 'db': srv.db, 'mid': m2, 'art': 'ACC024-B3'})
@@ -440,11 +515,9 @@ def run_suite(srv, shots, phase):
         R('2b', 'ART_OK' in o and bool(fail) and ART_CHANGED.split(',')[0] in fail[0]['msg'] and '請重新送審' in fail[0]['msg']
           and 120 not in locked_map(srv, m2),
           '加 ART %s;出現的框 %s;條文字面 %r;通過帳 %s' % ('ART_OK' in o, [(d['title'], d['msg']) for d in seen_2b], ART_CHANGED, approved_rows(srv, m2)))
-        out['_2b_verbatim'] = bool(fail) and fail[0]['msg'] == ART_CHANGED
-
-        R('Z', not errs, 'JS 例外 %s' % errs[:3])
-        br.close()
-    return out
+        c['2b_verbatim'] = {'程式字面': fail[0]['msg'] if fail else None, '條文字面': ART_CHANGED,
+                            '逐字相同': bool(fail) and fail[0]['msg'] == ART_CHANGED}
+        R('Z', not c.get('errs'), '全部正向段累計 JS 例外 %s' % (c.get('errs') or [])[:3])
 
 
 RED = [
@@ -459,63 +532,140 @@ RED = [
 ]
 
 
-class Srv(LA.Srv):
-    def __init__(self, root, port, tmp):
-        self.root = root
-        super().__init__(root, port, tmp)
-
-
-def one_run(root, port, tmp, shots, phase):
-    srv = Srv(root, port, tmp)
+def red_seg(key, what, want, edits, R):
+    """紅向段:程式複本打壞 + 獨立新沙盒,只走到 g-1 與 g-否 所需的前置(種資料 → 60、120 鎖定 → V2 送審核准 → V4 送審按否)。"""
+    tmp = tempfile.mkdtemp(prefix='acc024red_', dir=SANDBOX_PARENT)
+    got = {}
     try:
-        return run_suite(srv, shots, phase)
+        root = C9.code_copy(tmp, key, edits)
+        S = Seg(root, RED_PORT, tmp, {})
+        try:
+            def Rr(fid, ok, g):
+                got[fid] = rec(fid, ok, g, '紅向 %s:%s' % (key, what))
+            for n in ('1', 'a', 'b', 'g-1', '5'):
+                seg_body(n, S, None, Rr)
+        finally:
+            S.close()
     finally:
-        srv.stop()
+        shutil.rmtree(tmp, ignore_errors=True)
+    flipped = [k for k in want if not got.get(k)]
+    R('%s 翻紅(%s)' % (key, what), flipped == want,
+      '應翻紅 %s;實際翻紅 %s;其他也紅的 %s' % (want, flipped, [k for k, v in got.items() if not v and k not in want]))
+    return {'key': key, 'what': what, 'want_red': want, 'flipped': flipped, 'checks': got}
+
+
+def db_copy(src, dst):
+    """sqlite 線上一致複本(含 -wal 裡已提交的內容;服務被 kill 時 WAL 不一定併回主檔,不能只複製主檔)。"""
+    for x in ('', '-wal', '-shm'):
+        if os.path.exists(dst + x):
+            os.remove(dst + x)
+    s, d = sqlite3.connect(src), sqlite3.connect(dst)
+    try:
+        s.backup(d)
+    finally:
+        d.close()
+        s.close()
+
+
+def load_done(out, fp):
+    done = []
+    if os.path.exists(out):
+        for ln in open(out, encoding='utf-8'):
+            try:
+                x = json.loads(ln)
+            except ValueError:
+                continue
+            if x.get('fp') == fp and x.get('seg') in SEGS:
+                done.append(x['seg'])
+    return done
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--out', required=True)
+    ap.add_argument('--out', required=True, help='分段結果檔(jsonl,每段一行 append)')
+    ap.add_argument('--summary', help='全部段跑完後的彙總 json')
     ap.add_argument('--shots')
-    ap.add_argument('--only-pos', action='store_true')
-    ap.add_argument('--red', help='只跑這一道紅向(RG-1);不跑正向')
     a = ap.parse_args()
-    mb = heavy.avail_mb()
-    if mb is None or mb < MIN_MB:
-        res = {'未驗': True, 'avail_mb': mb, 'min_mb': MIN_MB, 'why': '可用記憶體不足 2 GB(020 裁:瀏覽器驗收不得硬跑),沒有開跑'}
-        json.dump(res, open(a.out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
-        print('未驗:可用 %s MB < %d MB,沒有開跑' % (mb, MIN_MB))
-        return 75
+    fp = code_fp()
+    os.makedirs(SEG_DIR, exist_ok=True)
+    ctx_p = os.path.join(SEG_DIR, 'ctx.json')
+    ctx = json.load(open(ctx_p, encoding='utf-8')) if os.path.exists(ctx_p) else {}
+    if ctx.get('fp') != fp:                       # 被測程式碼改過(或第一次)⇒ 整份沙盒重建,從第 1 段來
+        shutil.rmtree(SEG_DIR, ignore_errors=True)
+        os.makedirs(SEG_DIR)
+        ctx = {'fp': fp}
+        json.dump(ctx, open(ctx_p, 'w', encoding='utf-8'), ensure_ascii=False)
+    done = load_done(a.out, fp)
     if a.shots:
         os.makedirs(a.shots, exist_ok=True)
-    tmp = tempfile.mkdtemp(prefix='acc024_', dir=SANDBOX_PARENT)
-    try:
-        base = {} if a.red else one_run(HERE, 5880, tmp, a.shots, '正向')
-        reds = []
-        if not a.only_pos:
-            for key, what, want, edits in RED:
-                if a.red and key != a.red:
-                    continue
-                mb = heavy.avail_mb()
-                if mb is None or mb < MIN_MB:
-                    reds.append({'key': key, 'what': what, '未驗': True, 'avail_mb': mb})
-                    rec('%s 翻紅(%s)' % (key, what), False, '未驗:可用 %s MB < %d MB' % (mb, MIN_MB), '紅向')
-                    continue
-                root = C9.code_copy(tmp, key, edits)
-                n0 = len(RESULTS)
-                r = one_run(root, 5881, tmp, None, '紅向 %s:%s' % (key, what))
-                flipped = [k for k in want if not r.get(k)]
-                reds.append({'key': key, 'what': what, 'want_red': want, 'flipped': flipped, 'ok': flipped == want,
-                             'also_red': [k for k, v in r.items() if not v and k not in want and not k.startswith('_')], 'checks': RESULTS[n0:]})
-                rec('%s 翻紅(%s)' % (key, what), flipped == want,
-                    '應翻紅 %s;實際翻紅 %s;其他也紅的 %s' % (want, flipped, reds[-1]['also_red']), '紅向')
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    pos = [x for x in RESULTS if x['phase'] in ('正向', '紅向')]
-    res = {'pass': sum(x['ok'] for x in pos), 'total': len(pos), 'positive': base, 'reds': reds, 'results': RESULTS}
-    json.dump(res, open(a.out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
-    print('正向 + 紅向判定 %d / %d 過' % (res['pass'], res['total']))
-    return 0 if res['pass'] == res['total'] else 1
+    db_ = os.path.join(SEG_DIR, 'sbx_%d.db' % PORT)
+    for i, name in enumerate(SEGS, 1):
+        if name in done:
+            print('第 %d 段 / 共 %d 段:%s 已跑過(同一份程式碼),跳過' % (i, len(SEGS), name), flush=True)
+            continue
+        mb = heavy.avail_mb()
+        if mb is None or mb < MIN_MB:
+            print('未開始第 %d 段 / 共 %d 段:%s —— 可用 %s MB < %d MB(A-4 第 2 條,不得硬跑);已跑完的段保留,下一輪從這一段接著跑'
+                  % (i, len(SEGS), name, mb, MIN_MB), flush=True)
+            return 75
+        print('第 %d 段 / 共 %d 段:%s 開始(可用 %s MB)' % (i, len(SEGS), name, mb), flush=True)
+        snap = os.path.join(SEG_DIR, 'before_%02d.db' % i)
+        if name == '1' and os.path.exists(db_):  # 第 1 段上一次沒跑完 ⇒ 沙盒庫整個重建
+            for x in ('', '-wal', '-shm'):
+                if os.path.exists(db_ + x):
+                    os.remove(db_ + x)
+        if os.path.exists(db_):                   # 段起點快照:上一次這一段跑到一半被砍 ⇒ 還原成起點再跑
+            if os.path.exists(snap):
+                db_copy(snap, db_)
+                print('  第 %d 段上一次沒跑完,沙盒庫還原成這一段的起點' % i, flush=True)
+            else:
+                db_copy(db_, snap)
+        n0 = len(RESULTS)
+        t0 = time.time()
+        segres = {}
+
+        def R(fid, ok, got):
+            segres[fid] = rec(fid, ok, got, '紅向' if name.startswith('R') else '正向')
+        work = dict(ctx)
+        reds = None
+        try:
+            if name == 'RG-1':
+                key, what, want, edits = RED[0]
+                reds = red_seg(key, what, want, edits, R)
+            else:
+                S = Seg(HERE, PORT, SEG_DIR, work)
+                try:
+                    seg_body(name, S, a.shots, R)
+                finally:
+                    S.close()
+        except Exception as e:                    # 段內出例外 = 這一段不過(照實記),不當成被砍;段照樣記為跑完
+            rec('段 %s 例外' % name, False, '%s: %s' % (type(e).__name__, str(e)[:400]), '正向')
+        line = {'seg': name, 'n': i, 'total': len(SEGS), 'fp': fp, 't': time.strftime('%Y-%m-%d %H:%M:%S'),
+                'avail_mb_before': mb, 'secs': round(time.time() - t0, 1), 'checks': RESULTS[n0:]}
+        if reds:
+            line['red'] = reds
+        if name == '2b':
+            line['2b_verbatim'] = work.get('2b_verbatim')
+        with open(a.out, 'a', encoding='utf-8') as f:
+            f.write(json.dumps(line, ensure_ascii=False) + '\n')
+        ctx = work
+        json.dump(ctx, open(ctx_p, 'w', encoding='utf-8'), ensure_ascii=False)
+        if os.path.exists(snap):
+            os.remove(snap)
+        print('第 %d 段 / 共 %d 段:%s 結束(%s 秒;本段 %d / %d 過)' % (
+            i, len(SEGS), name, line['secs'], sum(x['ok'] for x in line['checks']), len(line['checks'])), flush=True)
+    allc = []
+    for ln in open(a.out, encoding='utf-8'):
+        x = json.loads(ln)
+        if x.get('fp') == fp:
+            allc += [c for c in x['checks'] if c['phase'] != '前提']
+    npass = sum(c['ok'] for c in allc)
+    if a.summary:
+        json.dump({'fp': fp, 'pass': npass, 'total': len(allc), 'checks': allc}, open(a.summary, 'w', encoding='utf-8'),
+                  ensure_ascii=False, indent=1)
+    print('全部 %d 段跑完:判定 %d / %d 過' % (len(SEGS), npass, len(allc)), flush=True)
+    shutil.rmtree(SEG_DIR, ignore_errors=True)    # 暫存跑完即刪
+    return 0 if npass == len(allc) else 1
 
 
 if __name__ == '__main__':
