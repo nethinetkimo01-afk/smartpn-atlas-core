@@ -274,7 +274,9 @@ async function loadHistory(useCache){          // ★★C-1233:同 loadQueue,★
       <td>${esc(r.stage_name||('#'+(r.stage_id??'')))}</td>
       <td>${esc(r.submitted_by||'—')}</td>
       <td>${esc((window.atlasLocalTime?atlasLocalTime(r.submitted_at):r.submitted_at)||'—')}</td>
-      <td><span class="st st-${r.status}${r.approval_void?' st-approved-void':''}">${stName[r.status]||esc(r.status)}</span></td>
+      <td><span class="st st-${r.status}${r.approval_void?' st-approved-void':''}">${stName[r.status]||esc(r.status)}</span>${/* ★2-03 條 3a(往來 024 / 025 第四項,C-1563):另一個 EOLR 被連帶解除的那一列,後端記成 unapproved、原因寫在 reject_reason
+              「因另一 EOLR 換版而解除」;【駁回原因】那一欄只對 rejected 顯示 ⇒ 實得畫面上看不到這一句(025 第四項疑點 1)。
+              ⇒ 只在 unapproved 而且有原因時,把原因標在【動作】格底下;一般反審核(原因空)不多出任何字。 */''}${r.status==='unapproved' && String(r.reject_reason||'').trim() ? '<div class="sub" style="font-size:11px;color:#889">'+esc(r.reject_reason)+'</div>' : ''}</td>
       <td class="rr">${/* ★★C-1032(規格 8-4-14【二】):【駁回原因】—— ★值 = 後端 get_reviews() 本來就回的 reject_reason(★後端 0 位元)。★非 rejected 的列 ⇒ 、—。★rejected 而原因是空字串(★直呼 API 帶 reason:'' 進來的那種)⇒ 、(未填)、—— ★不得印成、—、,那會跟【不是駁回】混成同一格。 */''}${r.status==='rejected' ? (String(r.reject_reason||'').trim() ? esc(r.reject_reason) : '（未填）') : '—'}</td>
       <td>${esc(r.reviewed_by||'—')}</td>
       <td>${esc(r.source||'—')}</td>

@@ -169,8 +169,9 @@ def maybe_dlg(pg, wait=2500):
                                msg:(document.getElementById('atlas-dlg-msg')||{}).textContent||''})""")
 
 
-def goto_edit(pg, srv, mid, eolr):
-    pg.goto(srv.base + '/ie-edit?model_id=%d&eolr=%d&segment=cutting' % (mid, eolr), wait_until='networkidle')
+def goto_edit(pg, srv, mid, eolr, sid=None):
+    pg.goto(srv.base + '/ie-edit?model_id=%d&eolr=%d&segment=cutting' % (mid, eolr) + ('&stage_id=%d' % sid if sid else ''),
+            wait_until='networkidle')
     pg.wait_for_timeout(1500)
 
 
@@ -186,10 +187,12 @@ def editor_submit(pg, srv, mid, eolr):
     return pg.locator('#msg').inner_text() if pg.locator('#msg').count() else ''
 
 
-def editor_change_and_save_as(pg, srv, mid, eolr, new_part, name, insert=False):
-    """editor 開鎖定版 → 改一格(或插入一列)→ 另存新版。回 {save_disabled_before, save_disabled_after, msg}。"""
-    goto_edit(pg, srv, mid, eolr)
-    out = {'save_disabled_before': pg.evaluate("()=>{const b=document.getElementById('btn-save');return !!(b&&b.disabled)}")}
+def editor_change_and_save_as(pg, srv, mid, eolr, new_part, name, insert=False, sid=None):
+    """editor 開鎖定版 → 改一格(或插入一列)→ 另存新版。回 {save_disabled_before, save_disabled_after, msg, opened}。
+    sid:明確開哪一版(探針實得:核准後編輯頁預設可能開到被駁回的舊草稿,不是鎖定版)。"""
+    goto_edit(pg, srv, mid, eolr, sid)
+    out = {'save_disabled_before': pg.evaluate("()=>{const b=document.getElementById('btn-save');return !!(b&&b.disabled)}"),
+           'opened': pg.evaluate("()=>{try{return {stage:STAGE_ID, locked:LOCKED}}catch(e){return null}}")}
     if insert:
         pg.locator('tr[data-zone="%s"][data-seq="1"] .btn-ins' % ZONE).first.click()
         pg.wait_for_timeout(1200)
@@ -484,11 +487,14 @@ def seg_body(name, S, shots, R):
             manager_approve(mg, srv, rid_d, [], shots, 'd_lock')
         base_d = locked_map(srv, m1).get(60)
         n_before = len(part_of(api, m1, 60, base_d)) if base_d else -1
-        sd = editor_change_and_save_as(ed, srv, m1, 60, 'ACC024-P6', 'ACC024-V6', insert=True)
+        sd = editor_change_and_save_as(ed, srv, m1, 60, 'ACC024-P6', 'ACC024-V6', insert=True, sid=base_d)
         v6 = max(stages(api, m1))
         n_after = len(part_of(api, m1, 60, v6))
-        R('d', base_d is not None and v6 != base_d and n_after == n_before + 1 and len(part_of(api, m1, 60, base_d)) == n_before and sd['save_disabled_after'],
-          '鎖定版 %s 道數 %s;新版 %s 道數 %s;插入後儲存灰 %s;訊息 %r' % (base_d, n_before, v6, n_after, sd['save_disabled_after'], sd['msg']))
+        opened = sd.get('opened') or {}
+        R('d', base_d is not None and opened.get('stage') == base_d and opened.get('locked') is True and v6 != base_d
+          and n_after == n_before + 1 and len(part_of(api, m1, 60, base_d)) == n_before and sd['save_disabled_after'],
+          '開的版 %s(鎖定版 %s);鎖定版道數 %s → %s;新版 %s 道數 %s;插入後儲存灰 %s;訊息 %r' % (
+              opened, base_d, n_before, len(part_of(api, m1, 60, base_d)), v6, n_after, sd['save_disabled_after'], sd['msg']))
     elif name == '2c':
         goto_edit(ed, srv, m2, 120)
         p120 = ed.evaluate("()=>{const i=document.querySelector('tr[data-zone=\"%s\"][data-seq=\"1\"] input.part');return i?i.value:null}" % ZONE)
@@ -592,7 +598,9 @@ def main():
     ctx = json.load(open(ctx_p, encoding='utf-8')) if os.path.exists(ctx_p) else {}
     if ctx.get('fp') != fp:                       # 被測程式碼改過(或第一次)⇒ 整份沙盒重建,從第 1 段來
         shutil.rmtree(SEG_DIR, ignore_errors=True)
-        os.makedirs(SEG_DIR)
+        os.makedirs(SEG_DIR, exist_ok=True)          # 雲端硬碟同步偶爾留下空夾;夾裡不得還有舊沙盒
+        left = [os.path.join(dp, f) for dp, _, fs in os.walk(SEG_DIR) for f in fs]   # 空的子夾(bk / share)可以留
+        assert not left, '舊沙盒刪不乾淨,不得在舊庫上續跑:%s' % left
         ctx = {'fp': fp}
         json.dump(ctx, open(ctx_p, 'w', encoding='utf-8'), ensure_ascii=False)
     done = load_done(a.out, fp)
@@ -658,7 +666,7 @@ def main():
     for ln in open(a.out, encoding='utf-8'):
         x = json.loads(ln)
         if x.get('fp') == fp:
-            allc += [c for c in x['checks'] if c['phase'] != '前提']
+            allc += [c for c in x['checks'] if c['phase'] in ('正向', '紅向')]   # 紅向沙盒裡的子檢查(本來就該紅)不進分母,只算「翻紅」那一條
     npass = sum(c['ok'] for c in allc)
     if a.summary:
         json.dump({'fp': fp, 'pass': npass, 'total': len(allc), 'checks': allc}, open(a.summary, 'w', encoding='utf-8'),
