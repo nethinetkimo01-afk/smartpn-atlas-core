@@ -4411,17 +4411,12 @@ def ie_stage_delete(header_id, stage_id):
 # ── 第 10 批:更新鍵(規格 M1_IE\規格書修正單_20261005_更新鍵 條 3~6)──────────────
 #   ★條 3:只有 manager 看得到、按得到 ⇒ viewer / editor / admin 一律 403(畫面那邊也不長出節點)。
 def _require_updater():
-    """更新鍵(權限總表第 31 列):平時只有 manager;admin 一律 403(2026-10-14 D-4)。
-    例外:規格條 16 的現場鎖(update_common 設定 field_lock=True)開啟時,倒過來——只有 admin(Jim 本人)能按、manager 不能。"""
+    """更新鍵(權限總表第 31 列):只有 manager;editor / viewer / admin 一律 403(規格 2-05 129取包 條 6;2026-10-14 D-4)。
+    ★往來 045 第一項:原本的「field_lock=True ⇒ 倒過來只准 admin」分支已拿掉 —— 它查不到任何條文(註解引的「規格條 16」查不到這句),
+      而且出廠 true 時前端 admin 不建節點、後端 manager 403 ⇒ 沒有任何角色按得到更新。設定檔的 field_lock 鍵讀到也忽略。"""
     u = _auth_user()
-    try:
-        import update_common as _uc
-        _lock = bool(_uc.settings().get('field_lock'))
-    except Exception:
-        _lock = False
-    allowed = ('admin',) if _lock else ('manager',)
-    if not u or u['role'] not in allowed:
-        return jsonify({'ok': False, 'error': ('更新由 Jim 執行(現場鎖已開)' if _lock else '只有主管(manager)可以使用更新鍵')}), 403
+    if not u or u['role'] != 'manager':
+        return jsonify({'ok': False, 'error': '只有主管(manager)可以使用更新鍵'}), 403
     return None
 
 
@@ -4480,10 +4475,8 @@ def _inject_upd_script(resp):
 def api_update_apply():
     err = _require_updater()
     if err: return err
-    import update_key, update_common
-    # 規格條 16:在 5140 用 service 模式真機成功前,現場(manager)不得按更新鍵;要更新由 admin(Jim 指派的人)按
-    if update_common.settings().get('field_lock') and (_auth_user() or {}).get('role') != 'admin':
-        return jsonify({'ok': False, 'error': '更新由 Jim 執行,請聯絡 Jim', 'code': 'E-UPD-LOCK'}), 403
+    import update_key
+    # ★往來 045 第一項:field_lock(E-UPD-LOCK)分支已拿掉 —— 查不到條文;權限一律照條 6 由 _require_updater 判(只有 manager)。
     return jsonify(update_key.apply(os.environ.get('ATLAS_PORT', '5140'), db.DB_PATH if hasattr(db, 'DB_PATH') else os.environ.get('ATLAS_DB', '')))
 
 

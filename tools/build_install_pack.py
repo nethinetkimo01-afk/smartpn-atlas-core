@@ -97,11 +97,13 @@ def copy_app(dst):
         n += 1
     # 規格條 16:129 的更新鈕在 5140 用 service 模式真機按過成功之前,不得交給現場的人按 ⇒ 安裝包出廠 field_lock=true
     #(只有 admin 能按)。條 15 滿足後,由 Jim 的指示改這一個旗標,不必改程式。
+    # ★【作廢 · 往來 045 第一項】上面兩行註解查不到條文(條 16 沒有「只有 admin 能按」這句),原文不刪。
+    #   照 2-05 條 6:只有 manager 看得到、按得動 ⇒ 出廠不再寫 field_lock;程式也已不讀這個鍵。
     _us = os.path.join(dst, 'flask_backend', 'update_settings.json')
     if os.path.isfile(_us):
         _d = json.load(open(_us, encoding='utf-8-sig'))
-        _d['field_lock'] = True
-        json.dump(_d, open(_us, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+        if _d.pop('field_lock', None) is not None:
+            json.dump(_d, open(_us, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     os.makedirs(os.path.join(dst, 'spec'), exist_ok=True)
     shutil.copy2(SPEC_XLSX, os.path.join(dst, 'spec', 'IE_spec_Jim.xlsx'))      # ASCII 檔名:啟動腳本裡不得出現非 ASCII
     os.makedirs(os.path.join(dst, 'flask_backend', 'data'), exist_ok=True)       # 空的資料夾;庫在安裝時才建

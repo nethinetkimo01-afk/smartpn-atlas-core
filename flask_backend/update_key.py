@@ -196,8 +196,8 @@ def status():
             # ★畫面只拿得到批號;路徑、檔名、包資料夾名一概不回
             'available': ({'batch': nxt[0]} if nxt else None),
             # ★規格書修正單_20261009_工具列按鈕與更新鈕 條 11:連不到更新路徑 ⇒ 鈕灰色、提示「連不到更新路徑」(不是綠色)
-            'reachable': bool(sc['ok']), 'reach_code': sc['code'], 'poll_timeout_s': st['total_s'] + st['countdown_s'] + 30,
-            'field_lock': bool(st['field_lock'])}
+            'reachable': bool(sc['ok']), 'reach_code': sc['code'], 'poll_timeout_s': st['total_s'] + st['countdown_s'] + 30}
+            # ★往來 045 第一項:'field_lock' 不再回(分支已拿掉)
 
 
 def spawn_independent(cmd, cwd):

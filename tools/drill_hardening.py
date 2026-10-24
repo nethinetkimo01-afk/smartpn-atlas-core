@@ -341,17 +341,18 @@ def main():
            res and res.get('ok') is False and res.get('code') == 'E-UPD-19' and h and h.get('batch') == batch_before and counts(dbp) == before, (res, counts(dbp) == before))
         shutil.rmtree(os.path.join(upd, '第3批_會刪資料'), ignore_errors=True)
         mg = relogin()
-        # ── H9:現場鎖(規格條 16)──
-        _cfg = json.loads(open(sj, encoding='utf-8').read()); _cfg['field_lock'] = True
-        open(sj, 'w', encoding='utf-8').write(json.dumps(_cfg))
-        make_pack(9, '鎖測試')
-        st, j = mg.call('/api/update/apply', {})
-        j = json.loads(j) if isinstance(j, str) and j[:1] == '{' else j
-        ck('H9', '現場鎖開著:manager 按更新 → 403、E-UPD-LOCK、沒有開始更新(結果檔不是 running)', st == 403 and j.get('code') == 'E-UPD-LOCK'
-           and not (json.load(open(os.path.join(data, 'update_result.json'), encoding='utf-8')).get('running')), (st, j))
-        _cfg['field_lock'] = False
-        open(sj, 'w', encoding='utf-8').write(json.dumps(_cfg))
-        shutil.rmtree(os.path.join(upd, '第9批_鎖測試'), ignore_errors=True)
+        # ── H9:現場鎖(規格條 16)── 【作廢 · 往來 045 第一項】field_lock 分支已拿掉(查不到條文),這一項沒有東西可測;
+        #   原文留成註解不刪。取代它的驗收 = test_045_field_lock.py(RF-7 / RF-8 / RF-9)。
+        # _cfg = json.loads(open(sj, encoding='utf-8').read()); _cfg['field_lock'] = True
+        # open(sj, 'w', encoding='utf-8').write(json.dumps(_cfg))
+        # make_pack(9, '鎖測試')
+        # st, j = mg.call('/api/update/apply', {})
+        # j = json.loads(j) if isinstance(j, str) and j[:1] == '{' else j
+        # ck('H9', '現場鎖開著:manager 按更新 → 403、E-UPD-LOCK、沒有開始更新(結果檔不是 running)', st == 403 and j.get('code') == 'E-UPD-LOCK'
+        #    and not (json.load(open(os.path.join(data, 'update_result.json'), encoding='utf-8')).get('running')), (st, j))
+        # _cfg['field_lock'] = False
+        # open(sj, 'w', encoding='utf-8').write(json.dumps(_cfg))
+        # shutil.rmtree(os.path.join(upd, '第9批_鎖測試'), ignore_errors=True)
         # ── H11:雜湊不符 ──
         make_pack(3, '雜湊壞', bad_declared=True)
         before = counts(dbp); batch_before = health(port).get('batch')

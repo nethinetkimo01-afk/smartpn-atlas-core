@@ -29,7 +29,9 @@ def m_d3(a, d, ie, mo):
 def m_d4(a, d, ie, mo):
     # ★AF 修(2026-10-17):閘已從 inline `u['role'] not in ('manager',)` 收進 `_require_updater()`
     #   (權限總表第 31 列;規格條 16 現場鎖),舊錨點 0 次;改回舊行為 = 平時白名單放回 admin。
-    a = sub(a, "allowed = ('admin',) if _lock else ('manager',)", "allowed = ('admin',) if _lock else ('manager', 'admin')")
+    # ★往來 045 第一項:field_lock 分支拿掉後,錨點改到新的那一行(破壞意思不變)
+    a = sub(a, "    if not u or u['role'] != 'manager':\n        return jsonify({'ok': False, 'error': '只有主管(manager)可以使用更新鍵'})",
+            "    if not u or u['role'] not in ('manager', 'admin'):\n        return jsonify({'ok': False, 'error': '只有主管(manager)可以使用更新鍵'})")
     ie = sub(ie, "if(!ME || ME.role!=='manager') return;   // D-4", "if(!ME || (ME.role!=='manager' && ME.role!=='admin')) return;   // D-4")
     return a, d, ie, mo
 def m_d5(a, d, ie, mo):

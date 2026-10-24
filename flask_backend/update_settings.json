@@ -19,6 +19,5 @@
   "login_attempts"
  ],
  "countdown_s": 180,
- "est_minutes": 1,
- "field_lock": false
+ "est_minutes": 1
 }
