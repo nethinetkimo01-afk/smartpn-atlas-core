@@ -9,6 +9,7 @@
   S7 佇列讀不懂:沒有「現在的位置」表 → 上一輪結果寫不過,不得當成佇列空
   R1 紅向:鎖拿掉(永遠拿得到)→ S3 必須翻紅;過紅向框架
 往來 023 第二項(取代 _協定.md 五 A 第 3 條):Q1~Q5 見 run_q();紅向 RQ-1~RQ-5 各翻 Q1~Q5
+往來 027 第一項(再取代):D1 不等任何人 ⇒ 派;D2 Jim / 中樞 ⇒ 跳過;D3 封閉清單以外 ⇒ 擋下回報;紅向 RD-1~RD-3 各翻 D1~D3
 往來 017(假 claude = 本檔產生的 .py,經 DOORBELL_CLAUDE 派;週期 2 秒、判死 5 秒,真預設值另由 acc_017 實跑):
   H-1 週期心跳會動:派工期間(假 claude 只在開頭 --beat 一次)00_心跳.md 時間至少再前進 2 次,狀態維持開工
   H-2 判得出死亡:taskkill /PID <假 claude> /F(不加 /T)→ 下一輪心跳帳有「上一輪無聲死亡」且寫出死在哪一項,
@@ -119,7 +120,8 @@ def run_h(script):
             h = heart_kv(dc)
             if h.get('狀態') == '開工' and h.get('時間', '') > t_fake and h['時間'] not in seen:
                 seen.append(h['時間'])
-            if cur_seen is None and os.path.exists(cur_p):
+            # 派工起點先寫「開場」項,假 claude --beat 之後才是 901 第一項 —— 讀到後者為止(027 實得:只讀第一次會競態假紅)
+            if (cur_seen is None or cur_seen.get('item') != '901 第一項') and os.path.exists(cur_p):
                 try:
                     cur_seen = json.load(open(cur_p, encoding='utf-8'))
                 except ValueError:
@@ -228,7 +230,7 @@ def run_q(script, tmp):
     res.append(('Q2', '狀態:佇列空' in h and '佇列:' not in lg, h.replace('\n', ' / ')))
     dc, h, lg = one('q3', qtab(('補 · M1 驗收缺', '0 條', '執行端'), ('補 · M2 驗收缺', '25 條', '執行端'),
                                ('補 · M1 紅向缺', '545 條', '執行端')))
-    res.append(('Q3', '| 開工 | 佇列:補 · M2 驗收缺(在等執行端;其餘還有剩:補 · M1 紅向缺)' in lg,
+    res.append(('Q3', '| 開工 | 佇列:補 · M2 驗收缺(執行端可做;其餘可做:補 · M1 紅向缺)' in lg,
                 [ln for ln in lg.split('\n') if '佇列:' in ln][:1]))
     dc, h, lg = one('q4', qtab(('補 · M1 驗收缺', '—', '執行端')))
     res.append(('Q4', '佇列空' not in h and '佇列:補 · M1 驗收缺' in lg, h.replace('\n', ' / ')))
@@ -240,6 +242,16 @@ def run_q(script, tmp):
         marks.append(hlog(dc).count('| 已複查 |'))
     h = heart(dc).decode('utf-8')
     res.append(('Q5', marks == [0, 0, 1] and '狀態:佇列空' in h, '各輪後「已複查」行數 %s' % marks))
+    # 往來 027 第一項:D1 不等任何人 ⇒ 派出去;D2 Jim / 中樞 ⇒ 跳過;D3 封閉清單以外 ⇒ 擋下回報、不派、不寫佇列空
+    dc, h, lg = one('d1', qtab(('B 新版 IE', '**4**', '不等任何人(C9 已裁)'), ('A 編制表', '4', '中樞'),
+                               ('補 · M1 驗收缺', '0', '執行端')))
+    res.append(('D1', '佇列空' not in h and '狀態:收工' in h and '| 開工 | 佇列:B 新版 IE(執行端可做;其餘可做:無)' in lg,
+                [ln for ln in lg.split('\n') if '| 開工 |' in ln or '佇列空' in ln][:1] or h.replace('\n', ' / ')))
+    dc, h, lg = one('d2', qtab(('C 129', '4', 'Jim'), ('治理', '147 條', 'Jim、中樞'), ('A 編制表', '4', '**中樞**(等裁)')))
+    res.append(('D2', '狀態:佇列空' in h and '佇列:' not in lg, h.replace('\n', ' / ')))
+    dc, h, lg = one('d3', qtab(('B 新版 IE', '4', '待定'), ('補 · M1 驗收缺', '3', '執行端')))
+    res.append(('D3', '佇列空' not in h and '佇列:' not in lg and '上一輪結果:不過' in h and 'B 新版 IE〈待定〉' in h
+                and '| 擋下 |' in lg, h.replace('\n', ' / ')))
     return res
 
 
@@ -313,16 +325,23 @@ REDS = [
      "    nums = [n for n in unreplied() if not (dead and n in dead['doing'])]\n    streak"),
     # 往來 023 第二項
     ('RQ-1 門鈴看不到「在等誰 = 執行端」的線(023 紅向:留一條執行端線卻寫佇列空)', 'Q1', run,
-     "if len(cells) > k and '執行端' in cells[k]:", 'if False:'),
+     'if w not in WHO_SKIP:', 'if False:'),
     ('RQ-2 「還剩幾步」= 0 的線照算', 'Q2', run,
      'remaining(cells[j]) == 0:', 'remaining(cells[j]) == -1:'),
     ('RQ-3 不由上而下取第一條(改取最後一條)', 'Q3', run,
-     "doing = '佇列:%s(在等執行端;其餘還有剩:%s)' % (q[0], '、'.join(q[1:]) or '無')",
-     "doing = '佇列:%s(在等執行端;其餘還有剩:%s)' % (q[-1], '、'.join(q[:-1]) or '無')"),
+     "doing = '佇列:%s(執行端可做;其餘可做:%s)' % (q[0], '、'.join(q[1:]) or '無')",
+     "doing = '佇列:%s(執行端可做;其餘可做:%s)' % (q[-1], '、'.join(q[:-1]) or '無')"),
     ('RQ-4 讀不出數字當成 0', 'Q4', run,
      'return int(m.group(0).replace(\',\', \'\')) if m else None', 'return int(m.group(0).replace(\',\', \'\')) if m else 0'),
     ('RQ-5 連續兩輪佇列空不複查', 'Q5', run,
      'if not nums and streak >= 2:', 'if False:'),
+    # 往來 027 第一項
+    ('RD-1 換回舊判法(只認「在等誰」含 執行端)⇒ 不等任何人的線判佇列空', 'D1', run,
+     'if w not in WHO_SKIP:', "if '執行端' in cells[k]:"),
+    ('RD-2 排除法拿掉(Jim / 中樞 也派)', 'D2', run,
+     'if w not in WHO_SKIP:', 'if True:'),
+    ('RD-3 封閉清單以外的字面不擋、猜成可做', 'D3', run,
+     "        if w is None:\n            bad.append", "        if False:\n            bad.append"),
 ]
 
 

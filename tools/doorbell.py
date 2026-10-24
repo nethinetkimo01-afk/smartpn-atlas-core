@@ -10,6 +10,8 @@
 3. 寫 00_心跳.md(開工)→ 有編號:派一個 claude -p 照協定執行;
    沒有編號:看 00_任務順序.md「現在的位置」表的「在等誰」欄,有「執行端」= 佇列有事,派工;
    沒有 = 佇列空。
+   往來 027 第一項(再取代 023 第二項版):改看「下一件事誰做」—— 「在等誰」字首是 Jim / 中樞 才跳過,
+   其餘(執行端、不等任何人)都算可做;字首不在封閉清單(Jim / 中樞 / 執行端 / 不等任何人)⇒ 擋下回報,不猜。
    往來 023 第二項(取代 _協定.md 五 A 第 3 條):「還剩幾步」= 0 的線不算;照表由上而下取第一條派工;
    連續兩輪佇列空 ⇒ 第三輪開場重讀往來資料夾與佇列各一次,仍空才寫佇列空,心跳帳記「已複查」。
 4. 寫 00_心跳.md(收工 / 佇列空)。歷程每次都 append 進 3_過程\\心跳帳.md。
@@ -98,10 +100,26 @@ def remaining(cell):
     return int(m.group(0).replace(',', '')) if m else None
 
 
+WHO = ('Jim', '中樞', '執行端', '不等任何人')   # 往來 027 第一項:「在等誰」欄封閉清單,不得自行擴充
+WHO_SKIP = ('Jim', '中樞')
+
+
+def who_head(cell):
+    """「在等誰」格 → 字首那一個詞(去 ** 與空白;括號說明不看);不在封閉清單 → None(不得猜)。"""
+    s = cell.replace('*', '').strip()
+    for w in WHO:
+        if s.startswith(w):
+            return w
+    return None
+
+
 def queue_waiting_on_executor(text):
-    """00_任務順序.md「現在的位置」表裡,「在等誰」欄有「執行端」、且還有剩餘步數的線,照表由上而下。
-    往來 023 第二項(取代 _協定.md 五 A 第 3 條):「還剩幾步」= 0 的線不算;讀不出數字的照算(不當成 0)。
-    表找不到 → None(不當成佇列空)。"""
+    """00_任務順序.md「現在的位置」表裡,執行端可做、且還有剩餘步數的線,照表由上而下。
+    往來 027 第一項(取代 _協定.md 五 A 第 3 條 C-1559 版):看【下一件事誰做】不看【在等誰】——
+    「在等誰」字首是 Jim / 中樞 才跳過,其餘(執行端、不等任何人)一律算執行端可做。
+    往來 023 第二項(沿用):「還剩幾步」= 0 的線不算;讀不出數字的照算(不當成 0)。
+    表找不到 → None(不當成佇列空)。
+    「在等誰」字首不在封閉清單(027 RD-3)→ 回 ('BAD', [線〈字面〉, ...]):整輪擋下回報,不派、不寫佇列空。"""
     m = re.search(r'^## 現在的位置\s*$(.*?)(?=^## |\Z)', text, re.M | re.S)
     if not m:
         return None
@@ -113,13 +131,21 @@ def queue_waiting_on_executor(text):
         return None
     k = head.index('在等誰')
     j = head.index('還剩幾步') if '還剩幾步' in head else None
-    out = []
+    out, bad = [], []
     for r in rows[2:]:
         cells = [c.strip() for c in r.strip('|').split('|')]
-        if len(cells) > k and '執行端' in cells[k]:
+        if len(cells) <= k:
+            continue
+        w = who_head(cells[k])
+        if w is None:
+            bad.append('%s〈%s〉' % (cells[0].replace('*', ''), cells[k]))
+            continue
+        if w not in WHO_SKIP:
             if j is not None and len(cells) > j and remaining(cells[j]) == 0:
                 continue
             out.append(cells[0].replace('*', ''))
+    if bad:
+        return ('BAD', bad)
     return out
 
 
@@ -418,12 +444,19 @@ def round_():
             beat('開工', '讀 00_任務順序.md', prev)
             res = '不過:00_任務順序.md 讀不到「現在的位置 / 在等誰」,無法判斷佇列'
             beat('收工', '無', res)
+        elif isinstance(q, tuple):                    # 027 RD-3:封閉清單以外的字面 ⇒ 擋下回報,不猜
+            beat('開工', '讀 00_任務順序.md', prev)
+            res = ('不過:00_任務順序.md「在等誰」欄有封閉清單(Jim / 中樞 / 執行端 / 不等任何人)以外的字面:%s;'
+                   '不派工、也不當成沒事做,待中樞改表' % '、'.join(q[1]))
+            log_line('| %s | 擋下 | 在等誰字面不在封閉清單 | %s |' % (now(), '、'.join(q[1])))
+            beat('收工', '無', res)
         elif q:
-            doing = '佇列:%s(在等執行端;其餘還有剩:%s)' % (q[0], '、'.join(q[1:]) or '無')
+            doing = '佇列:%s(執行端可做;其餘可做:%s)' % (q[0], '、'.join(q[1:]) or '無')
             beat('開工', doing, prev)
             ok, why = dispatch('往來資料夾沒有未回報的編號。接 DC\\00_任務順序.md 的佇列,'
-                               '照「現在的位置」表由上而下取第一條還有剩餘步數、「在等誰」= 執行端 的線:%s'
-                               '(其餘在等執行端的線:%s)。做完把那一列的「還剩幾步」改掉。'
+                               '照「現在的位置」表由上而下取第一條還有剩餘步數、「在等誰」字首不是 Jim / 中樞 的線'
+                               '(往來 027 第一項:看下一件事誰做):%s'
+                               '(其餘執行端可做的線:%s)。做完把那一列的「還剩幾步」改掉。'
                                '那幾條線還有剩餘步數就不得寫「佇列空」。%s'
                                % (q[0], '、'.join(q[1:]) or '無', redo), 'round_%s.log' % stamp)
             if ok is None:
@@ -434,7 +467,7 @@ def round_():
             if rechecked:
                 log_line('| %s | 已複查 | 連續 %d 輪佇列空,本輪開場重讀往來資料夾與 00_任務順序.md 各一次 | 仍然空 |'
                          % (now(), streak))
-            res = '過:沒有未回報編號,佇列裡沒有在等執行端且還有剩餘步數的線'
+            res = '過:沒有未回報編號,佇列裡沒有執行端可做(在等誰字首不是 Jim / 中樞)且還有剩餘步數的線'
             beat('佇列空', '無', prev)
             save_empty_streak(streak + 1)
             save_result(res)
