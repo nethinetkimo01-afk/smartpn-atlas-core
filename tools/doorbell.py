@@ -205,7 +205,7 @@ def read_queue():
 
 def beat(state, doing, last):
     t = now()
-    body = '時間:%s\n狀態:%s\n現在在做:%s\n上一輪結果:%s\n' % (t, state, doing, last)
+    body = '時間:%s\n狀態:%s\n現在在做:%s\n上一輪結果:%s\n' % (t, state, doing, last) + progress_lines(doing)   # 035 第二項第 1 點
     open(p(HEART_REL), 'w', encoding='utf-8', newline='\n').write(body)        # 唯一例外:原地覆寫
     log_line('| %s | %s | %s | %s |' % (t, state, doing, last))
 
@@ -349,6 +349,229 @@ def save_result(r):
     open(os.path.join(LOCKDIR, 'last_result.txt'), 'w', encoding='utf-8', newline='\n').write(r + '\n')
 
 
+# ---------- 往來 035 第二項:進度四行 / 空轉警報 / 入口檔活不活(043 線二第 2~4 步) ----------
+
+PROG_REL = r'3_過程\進度_輪_歷史.jsonl'
+ASK_REL = r'3_過程\要Jim出手.md'
+ASK_DONE_REL = r'3_過程\要Jim出手_已撤.md'
+STALL_ROUNDS = 3                 # 00_制度_指揮中心.md 1-3「門檻:連續幾圈沒動 >= 3」(Jim 2026-09-03 13:11)
+ASK_HEAD = ('# 要 Jim 出手(門鈴寫;取代已死的 `出手訊息.md` 的角色)\n\n'
+            '> 往來 035 第二項第 2 點:一則一列五格。判準只准是 key,key 要在 `tools\\doorbell.py` 的 `CHECKS` 查得到;'
+            '查不到 ⇒ 當場 raise。判準成立 ⇒ 那一則不貼,連同幾點撤的、實得是什麼記進 `要Jim出手_已撤.md`(撤掉不等於刪掉)。\n\n'
+            '| 編號 | 訊息逐字 | 機械判準 key | 出處 | 撤了沒 |\n|---|---|---|---|---|\n')
+ASK_DONE_HEAD = ('# 要 Jim 出手 · 已撤(append,不覆寫)\n\n'
+                 '| 編號 | 訊息逐字 | 機械判準 key | 出處 | 撤的時間 | 撤的實得 |\n|---|---|---|---|---|---|\n')
+# 入口檔活不活(035 第二項第 3 點):檔 → 門檻秒數。00_心跳.md 狀態不是「開工」時(收工 / 佇列空 / 需要 Jim 介入),
+# 兩輪之間本來就隔一個門鈴間隔(30 分)⇒ 門檻加一個間隔,否則每一輪開場都會假紅(執行端判法,回報交中樞看)。
+ENTRY_CHECK = [(HEART_REL, 600), (QUEUE_REL, 48 * 3600)]
+ROUND_GAP_SEC = 30 * 60
+
+
+def queue_steps(text):
+    """「現在的位置」表 → {線: 還剩幾步(int)};讀不出數字的線不算(不當成 0)。"""
+    m = re.search(r'^## 現在的位置\s*$(.*?)(?=^## |\Z)', text, re.M | re.S)
+    if not m:
+        return {}
+    rows = [r for r in m.group(1).split('\n') if r.startswith('|')]
+    if len(rows) < 2:
+        return {}
+    head = [c.strip() for c in rows[0].strip('|').split('|')]
+    if '還剩幾步' not in head:
+        return {}
+    j = head.index('還剩幾步')
+    line = head.index('線') if '線' in head else 0
+    out = {}
+    for r in rows[2:]:
+        cells = [c.strip() for c in r.strip('|').split('|')]
+        if len(cells) > max(j, line):
+            n = remaining(cells[j])
+            if n is not None:
+                out[cells[line].replace('*', '')] = n
+    return out
+
+
+def prog_records():
+    out = []
+    try:
+        for ln in open(p(PROG_REL), encoding='utf-8'):
+            ln = ln.strip()
+            if ln:
+                out.append(json.loads(ln))
+    except OSError:
+        pass
+    return out
+
+
+def prog_summary(recs):
+    """→ (X, Y, 上一次往前走的時間, 連續幾輪沒動);沒有紀錄 → None。
+    「往前走」= X 比前一筆大;第一筆算往前走(035:第一次建表兩格都寫本次,連續 = 0)。"""
+    if not recs:
+        return None
+    k = 0
+    for i in range(1, len(recs)):
+        if recs[i]['X'] > recs[i - 1]['X']:
+            k = i
+    return recs[-1]['X'], recs[-1]['Y'], recs[k]['at'], len(recs) - 1 - k
+
+
+def progress_round(rid):
+    """一輪一筆:Y = 每條線第一次看到的「還剩幾步」(之後變大 ⇒ 中樞改了母體,照新值)之和,X = Σ(該線總數 − 現在剩幾步)。"""
+    try:
+        steps = queue_steps(open(p(QUEUE_REL), encoding='utf-8').read())
+    except OSError:
+        steps = {}
+    recs = prog_records()
+    tot = dict(recs[-1].get('tot', {})) if recs else {}
+    for n, r in steps.items():
+        if n not in tot or r > tot[n]:
+            tot[n] = r
+    tot = {n: t for n, t in tot.items() if n in steps}
+    y = sum(tot.values())
+    x = sum(tot[n] - steps[n] for n in steps)
+    rec = {'round': rid, 'X': x, 'Y': y, 'at': now(), 'rem': steps, 'tot': tot}
+    with open(p(PROG_REL), 'a', encoding='utf-8', newline='\n') as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+    return prog_summary(recs + [rec])
+
+
+def progress_lines(doing):
+    """Jim 1-2 四行,順序照他逐字不得換。還沒有任何一輪的紀錄 → 照實寫「還沒有紀錄」,不編數字。"""
+    s = prog_summary(prog_records())
+    if s is None:
+        return '進度:還沒有紀錄\n上一次數字往前走:還沒有紀錄\n連續幾輪沒動:還沒有紀錄\n現在在做:%s\n' % doing
+    return '進度:總計 %d / %d\n上一次數字往前走:%s\n連續幾輪沒動:%d\n現在在做:%s\n' % (s[0], s[1], s[2], s[3], doing)
+
+
+def _chrome_auth_ok():
+    import importlib.util
+    path = os.path.join(HERE, 'close_chrome_038.py')
+    if not os.path.exists(path):                      # 測試把本檔拷到暫存夾跑時指回真的那一支
+        path = os.path.join(WORK, 'tools', 'close_chrome_038.py')
+    spec = importlib.util.spec_from_file_location('close_chrome_038', path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m.check_auth()
+
+
+# 機械判準:key → 函式(ctx) 回 (成立了沒, 實得一句)。成立 = 這則訊息該撤。
+CHECKS = {
+    'progress_stalled': lambda ctx: (ctx['streak'] < STALL_ROUNDS, '連續幾輪沒動 = %d' % ctx['streak']),
+    'heavy1_need_chrome': lambda ctx: _chrome_auth_ok(),
+}
+
+
+def ask_rows():
+    """要Jim出手.md → [ [編號, 訊息, key, 出處, 撤了沒], ... ](只認五格的資料列)。"""
+    try:
+        text = open(p(ASK_REL), encoding='utf-8').read()
+    except OSError:
+        return []
+    out = []
+    for ln in text.split('\n'):
+        if not ln.startswith('|') or ln.startswith('|---'):
+            continue
+        cells = [c.strip() for c in ln.strip().strip('|').split('|')]
+        if len(cells) == 5 and cells[0] != '編號':
+            out.append(cells)
+    return out
+
+
+def ask_write(rows):
+    body = ASK_HEAD + ''.join('| %s |\n' % ' | '.join(r) for r in rows)
+    open(p(ASK_REL), 'w', encoding='utf-8', newline='\n').write(body)
+
+
+def ask_review(ctx):
+    """每一則照 key 判;key 不在 CHECKS ⇒ 當場 raise(035 第二項第 2 點)。成立的搬去已撤。回剩下的列。"""
+    rows = ask_rows()
+    keep, gone = [], []
+    for r in rows:
+        if r[2] not in CHECKS:
+            raise KeyError('要Jim出手.md 第 %s 則的判準 key「%s」不在 CHECKS 裡(往來 035 第二項第 2 點:當場 raise)' % (r[0], r[2]))
+        ok, why = CHECKS[r[2]](ctx)
+        (gone if ok else keep).append((r, why))
+    if gone:
+        f = p(ASK_DONE_REL)
+        if not os.path.exists(f):
+            open(f, 'w', encoding='utf-8', newline='\n').write(ASK_DONE_HEAD)
+        with open(f, 'a', encoding='utf-8', newline='\n') as fh:
+            for r, why in gone:
+                fh.write('| %s | %s | %s | %s | %s | %s |\n' % (r[0], r[1], r[2], r[3], now(), why.replace('|', '/')))
+                log_line('| %s | 要Jim出手 撤 | %s %s | %s |' % (now(), r[0], r[2], why.replace('|', '/')))
+        ask_write([r for r, _ in keep])
+    return [r for r, _ in keep]
+
+
+def ask_post(key, msg, src, rows):
+    n = 1 + max([int(r[0][2:]) for r in rows if re.match(r'^J-\d+$', r[0])] + [0])
+    for f in (ASK_DONE_REL,):
+        try:
+            n = max(n, 1 + max([int(x) for x in re.findall(r'^\| J-(\d+) ', open(p(f), encoding='utf-8').read(), re.M)] + [0]))
+        except OSError:
+            pass
+    rows = rows + [['J-%03d' % n, msg.replace('|', '/'), key, src, '未撤']]
+    ask_write(rows)
+    log_line('| %s | 要Jim出手 貼 | J-%03d %s | %s |' % (now(), n, key, msg.replace('|', '/')))
+    return rows
+
+
+def demoted():
+    try:
+        return json.load(open(os.path.join(LOCKDIR, 'demoted.json'), encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+
+
+def save_demoted(v):
+    json.dump(v, open(os.path.join(LOCKDIR, 'demoted.json'), 'w', encoding='utf-8'), ensure_ascii=False)
+
+
+def finish(state, doing, res, line=None):
+    """一輪的收場:記一筆進度 → 空轉警報(1-3 三件,順序不得換)→ 寫收場心跳。"""
+    rid = now()
+    s = progress_round(rid)
+    streak = s[3] if s else 0
+    ctx = {'streak': streak}
+    rows = ask_review(ctx)
+    if streak >= STALL_ROUNDS:
+        stuck = line or (read_heart().get('現在在做') or doing)
+        # 每滿 3 輪沒動才觸發一次(第 3、6、9…輪):換上來的下一項也給它 3 輪,不是一換上來就跟著被排到最後
+        fire = streak % STALL_ROUNDS == 0
+        if fire:                                                                                                       # 1
+            ask_post('progress_stalled', '卡住三圈:卡在 %s,連續 %d 輪沒動(進度 %d / %d 自 %s 起沒有往前走)'
+                     % (stuck, streak, s[0], s[1], s[2]), '往來 035 第二項第 2 點;`00_制度_指揮中心.md` 1-3', rows)
+        beat('需要 Jim 介入:%s' % stuck, doing, res)                                                                    # 2
+        if fire and line:                                                                                              # 3
+            d = demoted()
+            if line not in d:
+                save_demoted(d + [line])
+        return
+    if demoted():
+        save_demoted([])                              # 判準成立(又往前走了)⇒ 排到最後的那一項回原位
+    beat(state, doing, res)
+
+
+def entry_check():
+    """035 第二項第 3 點:每輪開場量入口檔 mtime,超過門檻 ⇒ 判死、心跳帳記一行。回 [判死的檔]。"""
+    dead = []
+    t = time.time()
+    h = read_heart()
+    for rel, lim in ENTRY_CHECK:
+        try:
+            age = t - os.path.getmtime(p(rel))
+        except OSError:
+            log_line('| %s | 入口檔判死 | %s 不存在 | 往來 035 第二項第 3 點 |' % (now(), rel))
+            dead.append(rel)
+            continue
+        if rel == HEART_REL and h.get('狀態') != '開工':
+            lim += ROUND_GAP_SEC
+        if age > lim:
+            log_line('| %s | 入口檔判死 | %s 已 %d 分鐘沒更新(門檻 %d 分) | 往來 035 第二項第 3 點 |'
+                     % (now(), rel, age // 60, lim // 60))
+            dead.append(rel)
+    return dead
+
+
 # ---------- 鎖 ----------
 
 def take_lock():
@@ -448,6 +671,7 @@ def round_():
         return 0
     set_holder('排程輪')
     dead = prev_death()                               # 017 第二項:掃編號之前先判上一輪
+    entry_check()                                     # 035 第二項第 3 點:入口檔活不活
     prev = last_result()
     if dead:
         prev = '不過:上一輪無聲死亡,死在 %s(最後心跳 %s)' % (dead['doing'], dead['at'])
@@ -469,22 +693,25 @@ def round_():
         if ok is None:
             return died(fh, why)
         res = '%s:%s' % (ok, why)
-        beat('收工', '無', res)
+        finish('收工', '無', res)
     else:
         q = read_queue()
         if rechecked and not q:
             q = read_queue()
+        if isinstance(q, list) and len(q) > 1:        # 035 第二項第 2 點之 3:空轉三輪的那一項排到最後
+            d = demoted()
+            q = [x for x in q if x not in d] + [x for x in q if x in d]
         if q is None:
             beat('開工', '讀 00_任務順序.md', prev)
             res = '不過:00_任務順序.md 讀不到「現在的位置 / 在等誰」,無法判斷佇列'
-            beat('收工', '無', res)
+            finish('收工', '無', res)
         elif isinstance(q, tuple):                    # 027 RD-3:封閉清單以外的字面 ⇒ 擋下回報,不猜
             beat('開工', '讀 00_任務順序.md', prev)
             res = ('不過:00_任務順序.md「在等誰」欄有封閉清單(Jim / 中樞 / 執行端 / 不等任何人 / 暫停)以外的字面,'
                    '或可做的線「急」不是 1~9 整數(往來 043 第一項):%s;'
                    '不派工、也不當成沒事做,待中樞改表' % '、'.join(q[1]))
             log_line('| %s | 擋下 | 在等誰字面不在封閉清單 / 急欄不合 | %s |' % (now(), '、'.join(q[1])))
-            beat('收工', '無', res)
+            finish('收工', '無', res)
         elif q:
             doing = '佇列:%s(執行端可做;其餘可做:%s)' % (q[0], '、'.join(q[1:]) or '無')
             beat('開工', doing, prev)
@@ -497,7 +724,7 @@ def round_():
             if ok is None:
                 return died(fh, why)
             res = '%s:%s' % (ok, why)
-            beat('收工', '無', res)
+            finish('收工', '無', res, line=q[0])
         else:
             if rechecked:
                 log_line('| %s | 已複查 | 連續 %d 輪佇列空,本輪開場重讀往來資料夾與 00_任務順序.md 各一次 | 仍然空 |'
@@ -505,7 +732,7 @@ def round_():
             res = '過:沒有未回報編號,佇列裡沒有執行端可做(在等誰字首不是 Jim / 中樞 / 暫停)且還有剩餘步數的線'
             # 往來 035 第四項第 1 點:沒有事做 ⇒ 只跑 preflight 第 3、5、12 項,其餘十六項跳過;結果記心跳帳
             log_line('| %s | 佇列空 · 簡化自檢 | %s | 其餘十六項跳過 |' % (now(), simple_selfcheck()))
-            beat('佇列空', '無', prev)
+            finish('佇列空', '無', prev)
             save_empty_streak(streak + 1)
             save_result(res)
             fh.close()

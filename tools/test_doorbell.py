@@ -309,7 +309,9 @@ def run(script):
         go(script, env(tmp, dc, '2026-10-20T10:00:00+08:00'))
         h = heart(dc).decode('utf-8')
         lg = hlog(dc)
-        res.append(('S6', '狀態:收工' in h and '| 開工 | 佇列:B 新版 IE' in lg, h.replace('\n', ' / ')))
+        # 往來 035 第二項第 2 點(2026-10-24):同一個暫存 DC 前面幾輪進度沒動 ⇒ 第 3 輪起收場狀態照規則寫「需要 Jim 介入:<線>」,也算收場
+        res.append(('S6', ('狀態:收工' in h or '狀態:需要 Jim 介入:B 新版 IE' in h) and '| 開工 | 佇列:B 新版 IE' in lg,
+                    h.replace('\n', ' / ')))
         # S7 佇列讀不懂
         open(os.path.join(dc, '00_任務順序.md'), 'w', encoding='utf-8').write('# 沒有表\n')
         go(script, env(tmp, dc, '2026-10-20T10:30:00+08:00'))
