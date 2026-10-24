@@ -150,6 +150,23 @@ def queue_waiting_on_executor(text):
     return out
 
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def simple_selfcheck():
+    """佇列空的輪:跑 preflight --items 3,5,12(往來 035 第四項第 1 點),回一行結果;跑不起來照實回,不當成過。"""
+    try:
+        pf = os.environ.get('DOORBELL_PREFLIGHT') or os.path.join(HERE, 'preflight.py')     # 測試把本檔拷到暫存夾跑時指回真的那一支
+        r = subprocess.run([sys.executable, pf, '--dc', DC, '--items', '3,5,12'],
+                           capture_output=True, encoding='utf-8', errors='replace', timeout=300,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        out = (r.stdout or '').strip().splitlines()
+        err = (r.stderr or '').strip().splitlines()
+        return (out[-1] if out else 'preflight 簡化沒有輸出(rc=%d;%s)' % (r.returncode, err[-1] if err else '無錯誤訊息')).replace('|', '/')[:600]
+    except Exception as e:
+        return 'preflight 簡化跑不起來:%s' % type(e).__name__
+
+
 def empty_streak():
     try:
         return int(open(os.path.join(LOCKDIR, 'empty_streak.txt'), encoding='utf-8').read().strip() or 0)
@@ -469,6 +486,8 @@ def round_():
                 log_line('| %s | 已複查 | 連續 %d 輪佇列空,本輪開場重讀往來資料夾與 00_任務順序.md 各一次 | 仍然空 |'
                          % (now(), streak))
             res = '過:沒有未回報編號,佇列裡沒有執行端可做(在等誰字首不是 Jim / 中樞 / 暫停)且還有剩餘步數的線'
+            # 往來 035 第四項第 1 點:沒有事做 ⇒ 只跑 preflight 第 3、5、12 項,其餘十六項跳過;結果記心跳帳
+            log_line('| %s | 佇列空 · 簡化自檢 | %s | 其餘十六項跳過 |' % (now(), simple_selfcheck()))
             beat('佇列空', '無', prev)
             save_empty_streak(streak + 1)
             save_result(res)

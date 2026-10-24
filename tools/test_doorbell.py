@@ -53,7 +53,8 @@ def mk(tmp, files, queue):
 def env(tmp, dc, t):
     return dict(os.environ, DOORBELL_DC=dc, DOORBELL_LOCKDIR=os.path.join(tmp, 'lock'),
                 DOORBELL_DISPATCH='none', DOORBELL_NOW=t,
-                DOORBELL_CURRENT=os.path.join(tmp, 'station', 'doorbell_current.json'))
+                DOORBELL_CURRENT=os.path.join(tmp, 'station', 'doorbell_current.json'),
+                DOORBELL_PREFLIGHT=os.path.join(HERE, 'preflight.py'))
 
 
 FAKE = r'''# -*- coding: utf-8 -*-
@@ -298,6 +299,11 @@ def run(script):
         go(script, env(tmp, dc, '2026-10-20T09:30:00+08:00'))
         h = heart(dc).decode('utf-8')
         res.append(('S5', '狀態:佇列空' in h and '時間:2026-10-20T09:30:00+08:00' in h, h.replace('\n', ' / ')))
+        # S8(往來 035 第四項第 1 點):佇列空的輪只跑 preflight 第 3、5、12 項,心跳帳記「佇列空 · 簡化自檢」與三項結果
+        lg = hlog(dc)
+        s8 = [ln for ln in lg.split('\n') if '佇列空 · 簡化自檢' in ln]
+        res.append(('S8', len(s8) == 1 and 'preflight 簡化 3、5、12:' in s8[0] and '第 3 項' in s8[0] and '第 12 項' in s8[0]
+                    and '其餘十六項跳過' in s8[0] and '第 4 項' not in s8[0], s8 or lg[-300:]))
         # S6 佇列有事
         open(os.path.join(dc, '00_任務順序.md'), 'w', encoding='utf-8').write(Q_EXE)
         go(script, env(tmp, dc, '2026-10-20T10:00:00+08:00'))
@@ -351,6 +357,9 @@ REDS = [
      "WHO_SKIP = ('Jim', '中樞', '暫停')", "WHO_SKIP = ('Jim', '中樞')"),
     ('RD-4b 封閉清單換回 027 版(沒有暫停)⇒ 暫停線不是佇列空(被擋下)', 'D4', run,
      "WHO = ('Jim', '中樞', '執行端', '不等任何人', '暫停')", "WHO = ('Jim', '中樞', '執行端', '不等任何人')"),
+    # 往來 035 第四項第 1 點
+    ('RS-8 佇列空的輪不跑簡化自檢(拿掉那一行)', 'S8', run,
+     "            log_line('| %s | 佇列空 · 簡化自檢 | %s | 其餘十六項跳過 |' % (now(), simple_selfcheck()))\n", ''),
 ]
 
 

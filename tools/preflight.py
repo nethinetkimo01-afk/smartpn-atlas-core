@@ -910,11 +910,41 @@ def line(res):
     return 'preflight 1~%d:' % len(res) + '/'.join(('過' + ('(%s)' % why if why else '')) if ok else '不過(%s)' % why for ok, why in res)
 
 
+# 往來 035 第四項第 1 點:佇列空的輪只跑第 3、5、12 項(落檔與狀態一致性),其餘十六項跳過。項號 = run() 裡的順序。
+ITEMS = {3: lambda dc, given, today: c3(dc), 5: lambda dc, given, today: c5(dc), 12: lambda dc, given, today: c_checkpoint(dc)}
+
+
+def run_items(dc, items, given=None, today=None):
+    """只跑指定項號(目前只開放 ITEMS 裡的三項);回 [(項號, ok, why)]。項號不在 ITEMS ⇒ 該項判不過(不默默略過)。"""
+    out = []
+    for n in items:
+        f = ITEMS.get(n)
+        if f is None:
+            out.append((n, False, '項號 %d 沒有開放單獨跑' % n))
+            continue
+        try:
+            ok, why = f(dc, given, today)
+        except Exception as e:                      # 一項炸掉不得拖垮其餘兩項;照實判不過
+            ok, why = False, '這一項跑到一半丟例外 %s: %s' % (type(e).__name__, str(e)[:120])
+        out.append((n, ok, why))
+    return out
+
+
+def line_items(res):
+    return 'preflight 簡化 %s:' % '、'.join(str(n) for n, _o, _w in res) + '/'.join(
+        ('第 %d 項過' % n + ('(%s)' % why if why else '')) if ok else '第 %d 項不過(%s)' % (n, why) for n, ok, why in res)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dc', default=r'D:\smartpn-datacenter\DC')
     ap.add_argument('--order', nargs='*')
+    ap.add_argument('--items', help='只跑這幾項(逗號分隔,例 3,5,12;往來 035 第四項第 1 點)')
     a = ap.parse_args()
+    if a.items:
+        res = run_items(a.dc, [int(x) for x in a.items.split(',') if x.strip()], a.order)
+        print(line_items(res))
+        sys.exit(0 if all(ok for _n, ok, _w in res) else 1)
     res = run(a.dc, a.order)
     print(line(res))
     sys.exit(0 if all(ok for ok, _ in res) else 1)
