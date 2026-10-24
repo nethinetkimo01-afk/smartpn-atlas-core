@@ -10,6 +10,7 @@
   R1 紅向:鎖拿掉(永遠拿得到)→ S3 必須翻紅;過紅向框架
 往來 023 第二項(取代 _協定.md 五 A 第 3 條):Q1~Q5 見 run_q();紅向 RQ-1~RQ-5 各翻 Q1~Q5
 往來 027 第一項(再取代):D1 不等任何人 ⇒ 派;D2 Jim / 中樞 ⇒ 跳過;D3 封閉清單以外 ⇒ 擋下回報;紅向 RD-1~RD-3 各翻 D1~D3
+往來 028 第一項:D4 暫停 ⇒ 跳過;紅向 RD-4(跳過清單換回 027 版)/ RD-4b(封閉清單換回 027 版)各翻 D4;RD-5 在真表複本上做(tools/check_028_queue.py)
 往來 017(假 claude = 本檔產生的 .py,經 DOORBELL_CLAUDE 派;週期 2 秒、判死 5 秒,真預設值另由 acc_017 實跑):
   H-1 週期心跳會動:派工期間(假 claude 只在開頭 --beat 一次)00_心跳.md 時間至少再前進 2 次,狀態維持開工
   H-2 判得出死亡:taskkill /PID <假 claude> /F(不加 /T)→ 下一輪心跳帳有「上一輪無聲死亡」且寫出死在哪一項,
@@ -252,6 +253,9 @@ def run_q(script, tmp):
     dc, h, lg = one('d3', qtab(('B 新版 IE', '4', '待定'), ('補 · M1 驗收缺', '3', '執行端')))
     res.append(('D3', '佇列空' not in h and '佇列:' not in lg and '上一輪結果:不過' in h and 'B 新版 IE〈待定〉' in h
                 and '| 擋下 |' in lg, h.replace('\n', ' / ')))
+    # 往來 028 第一項:D4 暫停 ⇒ 跳過(不論剩幾步),同表別條也沒得做 ⇒ 佇列空
+    dc, h, lg = one('d4', qtab(('C 129', '2', '暫停(Jim 裁定一次做好一次更新)'), ('補 · M1 驗收缺', '0', '執行端')))
+    res.append(('D4', '狀態:佇列空' in h and '佇列:' not in lg and '| 擋下 |' not in lg, h.replace('\n', ' / ')))
     return res
 
 
@@ -342,6 +346,11 @@ REDS = [
      'if w not in WHO_SKIP:', 'if True:'),
     ('RD-3 封閉清單以外的字面不擋、猜成可做', 'D3', run,
      "        if w is None:\n            bad.append", "        if False:\n            bad.append"),
+    # 往來 028 第一項
+    ('RD-4 跳過清單換回 027 版(只跳 Jim / 中樞)⇒ 暫停線被派出去', 'D4', run,
+     "WHO_SKIP = ('Jim', '中樞', '暫停')", "WHO_SKIP = ('Jim', '中樞')"),
+    ('RD-4b 封閉清單換回 027 版(沒有暫停)⇒ 暫停線不是佇列空(被擋下)', 'D4', run,
+     "WHO = ('Jim', '中樞', '執行端', '不等任何人', '暫停')", "WHO = ('Jim', '中樞', '執行端', '不等任何人')"),
 ]
 
 
