@@ -131,9 +131,20 @@ def scan(dc=DC_DEFAULT, tree=None):
     if unread:
         return False, '掃了 %d 檔;讀不動 %d 個(指名):%s' % (nfile, len(unread), unread[:5]), hits
     if hits:
-        return False, '掃了 %d 檔;密碼字串出現在 %d 檔、%d 處,例 %s' % (
-            nfile, len(hits), sum(k for _, k in hits), [os.path.basename(p) for p, _ in hits[:5]]), hits
+        # 往來 046 第三項第 2 節:更新包裡的命中標【已知 · 更新包副本 · 往來 046 第三項】,與受管檔案【分開計數】;
+        # 不合併成一個數字、不排除在掃描之外 —— 判定照舊:任一處命中 ⇒ 不過。
+        pack = [(p, k) for p, k in hits if is_pack_copy(dc, p)]
+        rest = [(p, k) for p, k in hits if not is_pack_copy(dc, p)]
+        return False, '掃了 %d 檔;受管檔案 %d 檔、%d 處,例 %s ‖ 更新包副本 %d 檔、%d 處【已知 · 更新包副本 · 往來 046 第三項】' % (
+            nfile, len(rest), sum(k for _, k in rest), [os.path.basename(p) for p, _ in rest[:5]],
+            len(pack), sum(k for _, k in pack)), hits
     return True, '掃了 %d 檔;0 處' % nfile, hits
+
+
+def is_pack_copy(dc, p):
+    """往來 046 第三項:路徑在 DC\\5_產出\\更新包\\ 底下 ⇒ 更新包副本(只用來分開計數,不影響判定)。"""
+    base = os.path.normcase(os.path.join(os.path.abspath(dc), '5_產出', '更新包')) + os.sep
+    return os.path.normcase(os.path.abspath(p)).startswith(base)
 
 
 def main(argv):
