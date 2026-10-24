@@ -306,8 +306,10 @@ function reachableMax(steps){
   return steps.length;
 }
 function gateReason(steps, id){
-  const prev = steps.find(s=>s.id===id-1);
-  return prev ? `需先完成第 ${prev.id} 步「${prev.name}」（目前：${(FLOW_STEP_STATES[prev.status]||{}).label||prev.status}）` : '尚未解鎖';
+  // const prev = steps.find(s=>s.id===id-1);
+  // return prev ? `需先完成第 ${prev.id} 步「${prev.name}」（目前：${(FLOW_STEP_STATES[prev.status]||{}).label||prev.status}）` : '尚未解鎖';
+  // ★往來 038 第三項第 3 點:上面兩行已被取代(原文不刪)—— 照 M2 合併規格 J09 驗收 1 原文:上一步沒完成時下一步顯示「尚未就緒」
+  return '尚未就緒';
 }
 function flowGateMsg(msg){ showToast('🔒 ' + msg, 3000); }
 
@@ -315,6 +317,9 @@ function gotoStep(n){
   if (!_FLOW) return;
   const reach = reachableMax(_FLOW.steps);
   if (n > reach) { flowGateMsg(gateReason(_FLOW.steps, n)); return; }
+  // ★往來 038 第三項第 2 點:卡 2 沒有頁可去(/eolr-settings 已拿掉),點下去只說明這一步看什麼
+  const _st = _FLOW.steps.find(s=>s.id===n);
+  if (_st && !_st.page && _st.note) { showToast(_st.note, 4000); return; }
   // 回退到上游輸入步驟(①②③) → 標記下游需重算
   if (n < _curStep && n <= 3) _recalcNeeded = true;
   _curStep = n;

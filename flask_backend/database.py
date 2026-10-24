@@ -14472,9 +14472,12 @@ def get_bianzhi_flow_state(month):
         steps = [
             {'id': 1, 'key': 'import', 'name': '匯入 DS-04', 'status': s1,
              'detail': f'{n_orders} 筆訂單 / {n_leans} LEAN', 'page': '/ds04'},
-            {'id': 2, 'key': 'eolr', 'name': 'EOLR 確認', 'status': s2,
-             # 'detail': f'{n_eolr}/{n_leans} LEAN 已設 EOLR', 'page': '/eolr-settings'},   ← 往來 029 第二項取代,原文不刪
-             'detail': f'{n_sched_ok}/{len(sched_arts)} ART 有核准鎖定版', 'page': '/eolr-settings'},
+            # {'id': 2, 'key': 'eolr', 'name': 'EOLR 確認', 'status': s2,   ← 往來 038 第三項第 1 點取代(名稱改「IE 版本確認」),原文不刪
+            # 'detail': f'{n_eolr}/{n_leans} LEAN 已設 EOLR', 'page': '/eolr-settings'},   ← 往來 029 第二項取代,原文不刪
+            # 'detail': f'{n_sched_ok}/{len(sched_arts)} ART 有核准鎖定版', 'page': '/eolr-settings'},   ← 往來 038 第三項第 2 點取代(拿掉連結:那一頁 C-1516 起回 410),原文不刪
+            {'id': 2, 'key': 'eolr', 'name': 'IE 版本確認', 'status': s2,
+             'detail': f'{n_sched_ok}/{len(sched_arts)} ART 有核准鎖定版', 'page': None,
+             'note': '這一步看的是 IE 核准鎖定版,沒有要維護的設定'},
             {'id': 3, 'key': 'allocate', 'name': '部件調度', 'status': s3,
              'detail': (f'{n_alloc_chk}/{n_alloc} 已勾選' if n_alloc else '本月尚無勾選項'), 'page': '/allocation'},
             {'id': 4, 'key': 'compute', 'name': '計算編制', 'status': s4,
