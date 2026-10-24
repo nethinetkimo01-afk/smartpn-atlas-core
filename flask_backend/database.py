@@ -14426,7 +14426,12 @@ def get_bianzhi_flow_state(month):
         def st(done, doing):
             return 'locked' if done else ('doing' if doing else 'todo')
         s1 = st(n_orders > 0, False)
-        s2 = st(n_eolr >= n_leans and n_leans > 0, 0 < n_eolr < n_leans)
+        # s2 = st(n_eolr >= n_leans and n_leans > 0, 0 < n_eolr < n_leans)
+        # ★往來 029 第二項(C-1567):上面那一行【已被 `e1 §全檔` 條 5 取代 · Jim 2026-10-15「不維護對應關係,簡化流程」】
+        #   原文不刪。卡 2 不再數 LEAN × EOLR(`lean_eolr_settings` 自 C-1516 起寫不進 ⇒ 舊判準永遠 0/N);
+        #   改判【該月要用的 ART 都取得到核准鎖定版】(`KA §二` 條 6 前半句,未被取代的那半)。沒有要用的 ART ⇒ 不算完成(不靠空集合變綠)。
+        n_sched_ok = len(sched_arts) - len(missing_ie)
+        s2 = st(bool(sched_arts) and not missing_ie, bool(sched_arts) and 0 < n_sched_ok < len(sched_arts))
         s3 = st(n_alloc > 0 and n_alloc_chk == n_alloc, n_alloc > 0 and n_alloc_chk < n_alloc)
         s4_done = (n_unit > 0 or n_leanhc > 0)
         s4 = 'error' if (s4_done and missing_ie) else st(s4_done, False)
@@ -14436,7 +14441,8 @@ def get_bianzhi_flow_state(month):
             {'id': 1, 'key': 'import', 'name': '匯入 DS-04', 'status': s1,
              'detail': f'{n_orders} 筆訂單 / {n_leans} LEAN', 'page': '/ds04'},
             {'id': 2, 'key': 'eolr', 'name': 'EOLR 確認', 'status': s2,
-             'detail': f'{n_eolr}/{n_leans} LEAN 已設 EOLR', 'page': '/eolr-settings'},
+             # 'detail': f'{n_eolr}/{n_leans} LEAN 已設 EOLR', 'page': '/eolr-settings'},   ← 往來 029 第二項取代,原文不刪
+             'detail': f'{n_sched_ok}/{len(sched_arts)} ART 有核准鎖定版', 'page': '/eolr-settings'},
             {'id': 3, 'key': 'allocate', 'name': '部件調度', 'status': s3,
              'detail': (f'{n_alloc_chk}/{n_alloc} 已勾選' if n_alloc else '本月尚無勾選項'), 'page': '/allocation'},
             {'id': 4, 'key': 'compute', 'name': '計算編制', 'status': s4,
