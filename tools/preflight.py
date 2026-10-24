@@ -900,9 +900,65 @@ def c_facts(dc):
     return True, tail
 
 
+# ── 第 20 項 · 已讀閘(往來 033 第四項)──────────────────────────────────────────────
+#   中樞工單第一行必須是「已讀:中樞必讀 <modifiedTime> / 索引一頁 <modifiedTime>」,兩個時間戳與那兩個檔的現值逐字相符;
+#   缺行、對不上、寫成日期(猜得到,不算證據)⇒ 該則工單不得執行。現值 = 本機檔 mtime 換 UTC、毫秒截斷
+#   (Drive 的 modifiedTime 就是同步這個值;2026-10-24 實測 00_中樞必讀.md 2026-10-20T05:06:04.064Z 兩邊逐字相同)。
+#   生效時點:編號 033 起(033 第四項第 2 點「不是例外清單」);027~032 不補登。
+READ_FROM = 33
+READ_LINE = re.compile(r'^已讀[::]\s*中樞必讀\s+(\S+)\s*/\s*索引一頁\s+(\S+)\s*$')
+
+
+def drive_ts(p):
+    t = os.stat(p).st_mtime
+    d = datetime.datetime.fromtimestamp(t, datetime.timezone.utc)
+    return d.strftime('%Y-%m-%dT%H:%M:%S') + '.%03dZ' % (d.microsecond // 1000)
+
+
+def readline_problem(order_path, dc):
+    """回 None(已讀行齊且時間戳逐字相符)或缺什麼的一句話。"""
+    try:
+        first = read(order_path).lstrip('﻿').split('\n', 1)[0].strip()
+    except Exception as e:
+        return '讀不到工單第一行(%s)' % type(e).__name__
+    m = READ_LINE.match(first)
+    if not m:
+        return '第一行不是「已讀:中樞必讀 <時間戳> / 索引一頁 <時間戳>」(實得「%s」)' % first[:60]
+    try:
+        want = (drive_ts(os.path.join(dc, '00_中樞必讀.md')), drive_ts(os.path.join(dc, '1_規格', '00_索引_一頁.md')))
+    except OSError as e:
+        return '讀不到 00_中樞必讀.md / 00_索引_一頁.md 的現值(%s),不能判 ⇒ 不過' % type(e).__name__
+    bad = []
+    for name, got, w in (('中樞必讀', m.group(1), want[0]), ('索引一頁', m.group(2), want[1])):
+        if got != w:
+            bad.append('%s 寫 %s、現值 %s' % (name, got, w))
+    return ('已讀行時間戳對不上:' + ';'.join(bad)) if bad else None
+
+
+def c_readline(dc):
+    ch = os.path.join(dc, '2_指令', CHANNEL)
+    if not os.path.isdir(ch):
+        return False, '沒有往來資料夾'
+    names = os.listdir(ch)
+    done = {n[:3] for n in names if re.match(r'\d{3}_執行端_回報_', n)}
+    bad, n_chk = [], 0
+    for n in sorted(names):
+        m = re.match(r'(\d{3})_中樞_.*\.md$', n)
+        if not m or int(m.group(1)) < READ_FROM or m.group(1) in done:
+            continue
+        n_chk += 1
+        why = readline_problem(os.path.join(ch, n), dc)
+        if why:
+            bad.append('%s:%s' % (n[:3], why))
+    if bad:
+        return False, '未回報的中樞工單 %d 則中 %d 則已讀閘不過:%s' % (n_chk, len(bad), bad[:5])
+    return True, '未回報的中樞工單(033 起)%d 則已讀行都對' % n_chk
+
+
 def run(dc, given=None, today=None):
     res = [c1(dc, given), c2(dc), c3(dc), c4(dc), c5(dc), c6(dc), c7(dc), c8(dc), c_snapshot(dc, today), c9(dc, given), c_errbook(dc),
-           c_checkpoint(dc), c_cite(dc, given), c_clause(dc), c_judge(dc, given), c_selfcheck(dc, today), c_packlist(dc), c_heredoc(dc), c_facts(dc)]
+           c_checkpoint(dc), c_cite(dc, given), c_clause(dc), c_judge(dc, given), c_selfcheck(dc, today), c_packlist(dc), c_heredoc(dc), c_facts(dc),
+           c_readline(dc)]
     return res
 
 

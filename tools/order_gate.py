@@ -102,6 +102,13 @@ def check(order, frag, ch=CH_DEFAULT, force_dry=False):
         print('找不到工單:%s(往來資料夾 %s)' % (order, ch))
         return 2
     text = P.read(p)
+    n0 = order_no(p)
+    if n0 is not None and n0 >= P.READ_FROM:          # 往來 033 第四項:已讀閘不過 ⇒ 該則工單整則不得執行
+        dc = os.environ.get('ORDER_GATE_DC') or os.environ.get('DOORBELL_DC') or r'D:\smartpn-datacenter\DC'   # 現值永遠讀這一個 DC 的兩個檔
+        why = P.readline_problem(p, dc)
+        if why:
+            print('拒絕執行:%s 已讀閘不過 —— %s' % (os.path.basename(p), why))
+            return 1
     items = [(t, m) for t, m in P.order_items(text) if frag in t]
     if not items:
         print('找不到這一項:%s 裡沒有標題含「%s」的執行項 → 不得當成可執行' % (os.path.basename(p), frag))

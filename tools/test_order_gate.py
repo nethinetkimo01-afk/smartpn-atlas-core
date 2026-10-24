@@ -19,6 +19,7 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import redframe as RF            # noqa: E402
+import preflight as P            # noqa: E402
 
 FAKE = '''# 往來 999 · 假工單(驗閘用)
 
@@ -81,7 +82,11 @@ if __name__ == '__main__':
     try:
         ch = os.path.join(tmp, 'ch')
         os.makedirs(ch)
-        open(os.path.join(ch, '999_中樞_假工單_20991231.md'), 'w', encoding='utf-8').write(FAKE)
+        # 往來 033 第四項起:編號 ≥ 033 的工單第一行要是已讀行(時間戳 = 真 DC 那兩個檔的現值);假工單照規矩補上,驗的仍是三欄
+        _dc = r'D:\smartpn-datacenter\DC'
+        _rl = '已讀:中樞必讀 %s / 索引一頁 %s' % (P.drive_ts(os.path.join(_dc, '00_中樞必讀.md')),
+                                              P.drive_ts(os.path.join(_dc, '1_規格', '00_索引_一頁.md')))
+        open(os.path.join(ch, '999_中樞_假工單_20991231.md'), 'w', encoding='utf-8').write(_rl + '\n\n' + FAKE)
         base = run(os.path.join(HERE, 'order_gate.py'), ch)
         for fid, ok, got in base:
             print(('✓' if ok else '✗'), fid, got)
