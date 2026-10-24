@@ -14,6 +14,7 @@ preflight 第 15 項以前只「報」:每次開工都印,執行端沒逐項看�
 門鈴派出去的 claude 的指示裡也要求每一項先跑 check(tools/doorbell.py PROMPT)。
 """
 import glob
+import re
 import os
 import sys
 
@@ -35,12 +36,73 @@ def reject_line(fname, title, miss):
     return '拒絕執行:%s〈%s〉缺 %s' % (fname, title, '/'.join(miss))
 
 
-def check(order, frag, ch=CH_DEFAULT):
+# ── 往來 034 第一項:判準乾跑閘(標記法;_協定.md 四-2)────────────────────────────────
+#   改判準 / 門檻 / 排序 / 封閉清單的項,該項標題底下(到下一個同級或更高級標題為止)要有
+#   <!-- 乾跑表:<編號> 開始 --> … <!-- 乾跑表:<編號> 結束 -->,中間至少一列以 | 起頭的表格。
+#   ★``` 程式碼區塊裡的一律不算(抄錄條文不構成乾跑表);判準不比對表頭文字,錨是那一對標記。
+#   ★判斷「是不是改判準」:``` 外出現 判準 / 門檻 / 排序 / 封閉清單 任一 ⇒ 是;有沒有改動語判不出來的一律當成是(034 第一項第 3 點)。
+#   ★生效時點:編號 034 起(034 第一項第 4 點「不是例外清單」);`dryrun` 子命令不看編號,紅向 RG-9 用。
+DRY_FROM = 34
+DRY_KW = re.compile(r'判準|門檻|排序|封閉清單')
+# 標記必須單獨佔一行(真的 HTML 註解);寫在行內程式碼裡講到它(例 034 第一項第 3 點)不算
+MARK_S = re.compile(r'(?m)^[ \t]*<!--\s*乾跑表[::]\s*\S+?\s*開始\s*-->[ \t]*$')
+MARK_E = re.compile(r'(?m)^[ \t]*<!--\s*乾跑表[::]\s*\S+?\s*結束\s*-->[ \t]*$')
+
+
+def item_section(text, title):
+    """該項標題之後到下一個同級或更高級標題之前的全文(含子標題)。找不到 → None。"""
+    hs = [(m.start(), len(m.group(1)), m.group(2), m.end()) for m in P.ITEM_HEAD.finditer(text)]
+    for i, (pos, lv, t, end) in enumerate(hs):
+        if t == title:
+            stop = next((h[0] for h in hs[i + 1:] if h[1] <= lv), len(text))
+            return text[end:stop]
+    return None
+
+
+def strip_fences(sec):
+    """拿掉 ``` 程式碼區塊:只有【整行以 ``` 開頭】才是區塊的開 / 關(Markdown 規則);行內寫到 ``` 不算。
+    沒關上的區塊一路算到段尾(寧可多拿掉,不讓抄錄條文漏進來當成乾跑表)。"""
+    out, inside = [], False
+    for ln in sec.split('\n'):
+        if ln.lstrip().startswith('```'):
+            inside = not inside
+            continue
+        if not inside:
+            out.append(ln)
+    return '\n'.join(out)
+
+
+def dryrun_problem(text, title):
+    """回 None(不需要或有乾跑表)或缺什麼的一句話。"""
+    sec = item_section(text, title)
+    if sec is None:
+        return '找不到該項的段落'
+    bare = strip_fences(sec)
+    if not (DRY_KW.search(title) or DRY_KW.search(bare)):
+        return None
+    s = MARK_S.search(bare)
+    if not s:
+        return '缺 判準乾跑表(該項底下沒有「乾跑表 開始」標記;``` 內的不算)'
+    e = MARK_E.search(bare, s.end())
+    if not e:
+        return '缺 判準乾跑表(有「開始」沒有「結束」標記)'
+    if not re.search(r'(?m)^\s*\|', bare[s.end():e.start()]):
+        return '缺 判準乾跑表(兩個標記之間沒有表格)'
+    return None
+
+
+def order_no(path):
+    m = re.match(r'(\d{3})_', os.path.basename(path))
+    return int(m.group(1)) if m else None
+
+
+def check(order, frag, ch=CH_DEFAULT, force_dry=False):
     p = resolve(order, ch)
     if not p:
         print('找不到工單:%s(往來資料夾 %s)' % (order, ch))
         return 2
-    items = [(t, m) for t, m in P.order_items(P.read(p)) if frag in t]
+    text = P.read(p)
+    items = [(t, m) for t, m in P.order_items(text) if frag in t]
     if not items:
         print('找不到這一項:%s 裡沒有標題含「%s」的執行項 → 不得當成可執行' % (os.path.basename(p), frag))
         return 2
@@ -51,6 +113,14 @@ def check(order, frag, ch=CH_DEFAULT):
     if miss:
         print(reject_line(os.path.basename(p), t, miss))
         return 1
+    n = order_no(p)
+    if force_dry or (n is not None and n >= DRY_FROM):
+        why = dryrun_problem(text, t)
+        if why:
+            print('拒絕執行:%s〈%s〉%s' % (os.path.basename(p), t, why))
+            return 1
+        print('可執行:%s〈%s〉三欄齊;判準乾跑閘過' % (os.path.basename(p), t))
+        return 0
     print('可執行:%s〈%s〉三欄齊' % (os.path.basename(p), t))
     return 0
 
@@ -71,6 +141,8 @@ def main(argv):
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     if len(argv) >= 3 and argv[0] == 'check':
         return check(argv[1], argv[2], argv[3] if len(argv) > 3 else CH_DEFAULT)
+    if len(argv) >= 3 and argv[0] == 'dryrun':          # 不看編號,一律套判準乾跑閘(往來 034 紅向 RG-9 用)
+        return check(argv[1], argv[2], argv[3] if len(argv) > 3 else CH_DEFAULT, force_dry=True)
     if argv and argv[0] == 'list':
         return list_all(argv[1] if len(argv) > 1 else CH_DEFAULT)
     print(__doc__)
