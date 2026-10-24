@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """往來 029 第四項 · 外移 P / Q / R 分流(`database._moved_bucket`)驗收 + 紅向。
 
-RB-1 資料裡放繁體「折邊」⇒ 落到 Q;簡體「折边」同樣 Q;同材共裁 / 自動化 / ATOM ⇒ P;成型 ⇒ R
+RB-1 資料裡放繁體「折邊」⇒ 落到 Q;同材共裁 / 自動化 / ATOM ⇒ P;成型 ⇒ R;电脑针车 ⇒ Q
+RB-1s 簡體「折边」⇒ Q(往來 038 第四項:繁簡兩種寫法各自明文列在 Q,分開判)
 RB-1b 全形「ＡＴＯＭ」⇒ P(NFKC 那一道真的在起作用)
 紅向:
   RB-0 程式複本把「折邊」放回 P(029 之前的歸屬)⇒ RB-1 必翻紅
-  RB-2 程式複本把 atlasNorm 那一道(_zone_norm)拿掉 ⇒ 029 要求 RB-1 翻紅
-       ★NFKC + 小寫不做繁簡轉換(邊 / 边 是兩個字),Q 兩種寫法都列 ⇒ 拿掉它 RB-1 不會紅;照實記,不改判準
-  RB-2b 同 RB-2 ⇒ RB-1b 必翻紅(證明那一道不是空的)
+  RB-2′ 程式複本把簡體「折边」從 Q 拿掉 ⇒ RB-1s 必翻紅(038 第四項第 2 點;證明是明文列的,不是字體碰巧)
+  RB-3 程式複本把繁體「折邊」從 Q 拿掉 ⇒ RB-1 必翻紅(038 第四項第 2 點)
+  RB-2b 拿掉 atlasNorm 那一道(_zone_norm)⇒ RB-1b 必翻紅(證明那一道不是空的)
+  ★原 RB-2「拿掉 atlasNorm ⇒ RB-1 翻紅」做不出來(NFKC 不做繁簡),038 第四項第 2 點已改寫成 RB-2′ / RB-3;原文見 git 歷史
 用法:python tools/test_029_fold.py
 """
 import json
@@ -19,7 +21,7 @@ import sys
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOX = r'D:\smartpn-datacenter\DC\9_待刪\029_fold'
-CASES = [('RB-1', '折邊', 'Q'), ('RB-1', '折边', 'Q'), ('RB-1', '同材共裁', 'P'), ('RB-1', '自動化', 'P'),
+CASES = [('RB-1', '折邊', 'Q'), ('RB-1s', '折边', 'Q'), ('RB-1', '同材共裁', 'P'), ('RB-1', '自動化', 'P'),
          ('RB-1', 'ATOM', 'P'), ('RB-1', '成型', 'R'), ('RB-1', '电脑针车', 'Q'), ('RB-1b', 'ＡＴＯＭ', 'P')]
 PROBE = r'''
 import json, sys
@@ -29,6 +31,7 @@ print('JSON' + json.dumps({z: db._moved_bucket(z) for z in %(zs)r}, ensure_ascii
 '''
 NORM_OLD = "    return unicodedata.normalize('NFKC', str(s or '')).lower()"
 P_OLD = "MOVED_P_ZONES = {_zone_norm(z) for z in AUTO_ZONES | {'同材共裁', '自動化'}}"
+Q_OLD = "MOVED_Q_ZONES = {_zone_norm(z) for z in ('電腦針車', 'CNC', '电脑针车', '折边', '折邊')}"
 
 
 def probe(fb):
@@ -64,7 +67,8 @@ def main():
         print(('✓' if ok else '✗'), fid, v)
     reds = [
         ('RB-0 折邊放回 P(029 之前的歸屬)', P_OLD, "MOVED_P_ZONES = {_zone_norm(z) for z in AUTO_ZONES | {'同材共裁', '折邊', '自動化'}}", 'RB-1', True),
-        ('RB-2 拿掉 atlasNorm 那一道(029 要求翻 RB-1)', NORM_OLD, '    return str(s or \'\')', 'RB-1', True),
+        ('RB-2′ 簡體「折边」從 Q 拿掉', Q_OLD, Q_OLD.replace(", '折边'", ''), 'RB-1s', True),
+        ('RB-3 繁體「折邊」從 Q 拿掉', Q_OLD, Q_OLD.replace(", '折邊'", ''), 'RB-1', True),
         ('RB-2b 拿掉 atlasNorm 那一道 ⇒ RB-1b', NORM_OLD, '    return str(s or \'\')', 'RB-1b', True),
     ]
     out = []
@@ -72,12 +76,12 @@ def main():
         d = copy_with('R%d' % i, old, new)
         r = probe(d)
         flipped = not r[target][0]
+        others = sorted(k for k, v in r.items() if not v[0] and k != target)
         out.append((name, target, flipped))
-        print('%s 紅向 %s ⇒ %s %s;%s' % ('✓' if flipped else '✗', name, target, '翻紅' if flipped else '沒紅', r[target][1]))
+        print('%s 紅向 %s ⇒ %s %s;%s;其他也紅的 %s' % ('✓' if flipped else '✗', name, target, '翻紅' if flipped else '沒紅', r[target][1], others))
         shutil.rmtree(d, ignore_errors=True)
-    ok = all(v[0] for v in base.values()) and out[0][2] and out[2][2]
-    print('判定:正向 %s / RB-0 %s / RB-2 %s(預期沒紅,見檔頭) / RB-2b %s' % (
-        all(v[0] for v in base.values()), out[0][2], out[1][2], out[2][2]))
+    ok = all(v[0] for v in base.values()) and all(f for _n, _t, f in out)
+    print('判定:正向 %s / %s' % (all(v[0] for v in base.values()), ' / '.join('%s %s' % (n.split(' ')[0], f) for n, _t, f in out)))
     return 0 if ok else 1
 
 
