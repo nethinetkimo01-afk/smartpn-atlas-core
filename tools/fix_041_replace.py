@@ -14,7 +14,16 @@ REPL = '〔密碼不記錄 · 往來041〕'
 
 
 def main():
-    scan, out, segs = sys.argv[1], sys.argv[2], set(sys.argv[3:])
+    # --skip-ext .py   :跳過該副檔名(程式檔另交中樞裁,第 4 輪);--skip-binary:跳過二進位命中(換成不同長度會弄壞 .db)
+    args, skip_ext, skip_bin = sys.argv[1:], set(), False
+    while '--skip-ext' in args:
+        i = args.index('--skip-ext')
+        skip_ext.add(args[i + 1].lower())
+        del args[i:i + 2]
+    if '--skip-binary' in args:
+        args.remove('--skip-binary')
+        skip_bin = True
+    scan, out, segs = args[0], args[1], set(args[2:])
     tok = os.environ.get('ATLAS_SCAN_TOKEN', '')
     if not tok:
         print('沒給 ATLAS_SCAN_TOKEN,不動(fail-closed)')
@@ -30,9 +39,9 @@ def main():
         d = json.loads(ln)
         if d['kind'] != 'seg' or d['seg'] not in segs:
             continue
-        files = [(p, ls) for p, ls in d['hits']] + [(p, None) for p in d['binary_hits']]
+        files = [(p, ls) for p, ls in d['hits']] + ([] if skip_bin else [(p, None) for p in d['binary_hits']])
         for p, ls in files:
-            if p in done:
+            if p in done or os.path.splitext(p)[1].lower() in skip_ext:
                 continue
             b = open(p, 'rb').read()
             n = b.count(bt)

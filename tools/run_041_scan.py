@@ -8,6 +8,7 @@ ATLAS_SCAN_TOKEN,不印、不寫檔;先比對指紋與第 1 輪 jsonl 的 fp 相
 用法:python tools/run_041_scan.py scan     → 經 heavy.py 類 1 跑 scan_041_pw.py
       python tools/run_041_scan.py fix <段名> [...]  → 跑 fix_041_replace.py
       python tools/run_041_scan.py fixall     → 對 jsonl 裡全部 seg 跑 fix(已處理的檔自動跳過)
+      python tools/run_041_scan.py fixdocs    → 同 fixall,但 .py 與二進位命中不換(交中樞裁)
 """
 import hashlib
 import json
@@ -57,13 +58,15 @@ def main():
                sys.executable, os.path.join(HERE, 'scan_041_pw.py'), SCAN]
     elif mode == 'fix':
         cmd = [sys.executable, os.path.join(HERE, 'fix_041_replace.py'), SCAN, FIX] + sys.argv[2:]
-    elif mode == 'fixall':
+    elif mode in ('fixall', 'fixdocs'):
         segs = []
         for ln in open(SCAN, encoding='utf-8'):
             d = json.loads(ln)
             if d['kind'] == 'seg' and d['seg'] not in segs:
                 segs.append(d['seg'])
-        cmd = [sys.executable, os.path.join(HERE, 'fix_041_replace.py'), SCAN, FIX] + segs
+        # fixdocs(第 4 輪):程式檔(.py)與二進位命中不換,另交中樞裁
+        skip = ['--skip-ext', '.py', '--skip-binary'] if mode == 'fixdocs' else []
+        cmd = [sys.executable, os.path.join(HERE, 'fix_041_replace.py')] + skip + [SCAN, FIX] + segs
     else:
         print('不認得的模式', mode)
         sys.exit(2)
