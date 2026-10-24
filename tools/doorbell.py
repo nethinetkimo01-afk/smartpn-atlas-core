@@ -132,22 +132,38 @@ def queue_waiting_on_executor(text):
         return None
     k = head.index('在等誰')
     j = head.index('還剩幾步') if '還剩幾步' in head else None
+    # 往來 043 第一項:表第一欄「急」(1~9 整數,1 最急)。先取可做的線(028 判準不變),再照「急」由小到大、同急照表由上而下。
+    # 「急」空白 / 非整數 / 超出 1~9 ⇒ 擋下回報、不派(照 028 對封閉清單的做法)。只驗【可做的線】——
+    # 043 第一項乾跑表裡 跳過 / 不算 的列(治理、C 129、補 ×3)沒給急數。表沒有「急」欄 ⇒ 照 028 舊判法(由上而下)。
+    u = head.index('急') if '急' in head else None
+    line = head.index('線') if '線' in head else 0
     out, bad = [], []
-    for r in rows[2:]:
+    for n, r in enumerate(rows[2:]):
         cells = [c.strip() for c in r.strip('|').split('|')]
         if len(cells) <= k:
             continue
+        name = cells[line].replace('*', '') if len(cells) > line else ''
         w = who_head(cells[k])
         if w is None:
-            bad.append('%s〈%s〉' % (cells[0].replace('*', ''), cells[k]))
+            bad.append('%s〈%s〉' % (name, cells[k]))
             continue
         if w not in WHO_SKIP:
             if j is not None and len(cells) > j and remaining(cells[j]) == 0:
                 continue
-            out.append(cells[0].replace('*', ''))
+            if u is not None:
+                uc = cells[u].replace('*', '').strip() if len(cells) > u else ''
+                if not URG_RE.match(uc):
+                    bad.append('%s〈急:%s〉' % (name, uc or '空白'))
+                    continue
+                out.append((int(uc), n, name))
+            else:
+                out.append((0, n, name))
     if bad:
         return ('BAD', bad)
-    return out
+    return [x[2] for x in sorted(out)]
+
+
+URG_RE = re.compile(r'^[1-9]$')      # 往來 043 第一項:「急」只准 1~9 的整數
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -464,16 +480,17 @@ def round_():
             beat('收工', '無', res)
         elif isinstance(q, tuple):                    # 027 RD-3:封閉清單以外的字面 ⇒ 擋下回報,不猜
             beat('開工', '讀 00_任務順序.md', prev)
-            res = ('不過:00_任務順序.md「在等誰」欄有封閉清單(Jim / 中樞 / 執行端 / 不等任何人 / 暫停)以外的字面:%s;'
+            res = ('不過:00_任務順序.md「在等誰」欄有封閉清單(Jim / 中樞 / 執行端 / 不等任何人 / 暫停)以外的字面,'
+                   '或可做的線「急」不是 1~9 整數(往來 043 第一項):%s;'
                    '不派工、也不當成沒事做,待中樞改表' % '、'.join(q[1]))
-            log_line('| %s | 擋下 | 在等誰字面不在封閉清單 | %s |' % (now(), '、'.join(q[1])))
+            log_line('| %s | 擋下 | 在等誰字面不在封閉清單 / 急欄不合 | %s |' % (now(), '、'.join(q[1])))
             beat('收工', '無', res)
         elif q:
             doing = '佇列:%s(執行端可做;其餘可做:%s)' % (q[0], '、'.join(q[1:]) or '無')
             beat('開工', doing, prev)
             ok, why = dispatch('往來資料夾沒有未回報的編號。接 DC\\00_任務順序.md 的佇列,'
-                               '照「現在的位置」表由上而下取第一條還有剩餘步數、「在等誰」字首不是 Jim / 中樞 / 暫停 的線'
-                               '(往來 027 第一項:看下一件事誰做;028 第一項:暫停線不得派):%s'
+                               '取「現在的位置」表還有剩餘步數、「在等誰」字首不是 Jim / 中樞 / 暫停 的線,照「急」由小到大、同急由上而下的第一條'
+                               '(往來 027 第一項:看下一件事誰做;028 第一項:暫停線不得派;043 第一項:照急排):%s'
                                '(其餘執行端可做的線:%s)。做完把那一列的「還剩幾步」改掉。'
                                '那幾條線還有剩餘步數就不得寫「佇列空」。%s'
                                % (q[0], '、'.join(q[1:]) or '無', redo), 'round_%s.log' % stamp)
