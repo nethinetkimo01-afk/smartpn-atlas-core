@@ -389,7 +389,9 @@ function render(){
         '<th style="width:56px" data-col="eolr">'+T('list.col.eolr')+fbtn('eolr')+'</th>'+
         '<th style="width:76px" data-col="effcsa">'+T('list.col.effcsa')+fbtn('effcsa')+'</th>'+
         '<th style="width:76px" data-col="effc2b">'+T('list.col.effc2b')+fbtn('effc2b')+'</th>';
-  GORDER.forEach(g=>GROUPS[g].forEach(c=>{ h+='<th class="g g-'+g+'" data-gcol="'+g+'.'+c[0]+'">'+T(c[1])+'</th>'; }));
+  // 人數 / PPH / 標時 / 效率對比 四組的欄性質是數字(2-27 條 2;fmtV 一律畫成數字):表頭宣告 data-kind="n",
+  //   整欄都是「—」時 atlas_table.js 照宣告置中,不靠猜表頭字(§47-2-A「看欄的性質,不看單一格的值」;B-A 第四批)
+  GORDER.forEach(g=>GROUPS[g].forEach(c=>{ h+='<th class="g g-'+g+'" data-gcol="'+g+'.'+c[0]+'"'+(g!=='info'?' data-kind="n"':'')+'>'+T(c[1])+'</th>'; }));
   h+='</tr></thead><tbody>';
   const shown=new Set();
   let n=0, nMine=0;
@@ -1188,6 +1190,6 @@ buildTabs();
 loadAll();
 </script>
 <!-- 表格對齊基準 20261009:對齊只在 atlas_table.js 定義(class 套用),本頁不另寫 -->
-<script src="/atlas_table.js?v=20261020-1"></script>
+<script src="/atlas_table.js?v=20261024-1"></script>
 </body>
 </html>

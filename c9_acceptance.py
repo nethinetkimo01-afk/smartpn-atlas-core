@@ -33,10 +33,14 @@ def rec(fid, ok, got, phase='正向'):
 
 
 MEASURE = r"""
-(sel) => {
+(arg) => {
+  // arg = 選擇器字串,或 {sel, numTab}。numTab = 這一頁簽是 IE 總表的人數 / PPH / 標時 / 效率對比(規格 1-1 頁簽順序前四個;
+  //   2-27 條 2:人數、PPH、標時、Eff、E-PPH、Diff 都是數字欄)⇒ 固定區以外、整欄都是佔位字的欄判數字(B-A 第四批補;不讀程式給的 class)
+  const sel = (arg && typeof arg === 'object') ? arg.sel : arg;
+  const numTab = !!(arg && typeof arg === 'object' && arg.numTab);
   const PH = new Set(['', '—', '-', '–', '無IE資料', '(尚未掛)', 'N/A']);
   const NUM = /^[-+]?[\d,]*\.?\d+%?$/;
-  const HEAD_NUM = /(人數|PPH|標時|Eff|E-PPH|Diff|編制|EOLR|訂單量|數量|CT|ST|寬放率|層數|片數|刀數|碼數|Labor|直工|間工|直間比|上月|本月|合計|小計|工時|時間|时间|速度|夾板|夹板|換梭|换梭|%)/i;   // 2-27 條 2 名單 + 簡體欄名(編輯頁針車段表頭是簡體)
+  const HEAD_NUM = /(人數|PPH|標時|Eff|E-PPH|Diff|編制|EOLR|訂單量|數量|CT|ST|寬放率|層數|片數|刀數|碼數|連刀|Interlock|Ghép dao|Dao liên|Labor|直工|間工|直間比|上月|本月|合計|小計|工時|時間|时间|速度|夾板|夹板|換梭|换梭|%)/i;   // 2-27 條 2 名單 + 簡體欄名(編輯頁針車段表頭是簡體)
   const HEAD_ACT = /^(#|⊞|No\.?|序號|序|STT|狀態|Status|操作|選|勾選|外移|移出|鎖定|外包鞋面|是否)$/i;
   const ta = el => { const a = getComputedStyle(el).textAlign; return a === 'end' ? 'right' : a === 'start' ? 'left' : a; };
   const vis = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
@@ -45,6 +49,8 @@ MEASURE = r"""
   document.querySelectorAll(sel || 'table').forEach((tb, ti) => {
     if (!vis(tb) || tb.hasAttribute('data-no-align')) return;
     const occ = [], byCol = {};
+    const tr0 = tb.querySelector('tr.tabrow');
+    const nfix = tr0 && tr0.cells.length ? (tr0.cells[0].colSpan || 1) : Infinity;   // 頁簽列第一格跨的欄數 = 固定區欄數
     Array.from(tb.rows).forEach((tr, r) => {
       occ[r] = occ[r] || [];
       let c = 0;
@@ -73,7 +79,7 @@ MEASURE = r"""
       let kind;
       if (act >= o.b.length * 0.8 || o.h.some(h => HEAD_ACT.test(h.textContent.trim()))) kind = 'act';
       else if (real.length) kind = real.every(v => NUM.test(v)) ? 'num' : 'txt';
-      else kind = HEAD_NUM.test(htxt) ? 'num' : 'txt';
+      else kind = (numTab && +k >= nfix) || HEAD_NUM.test(htxt) ? 'num' : 'txt';
       const cells = o.b.map(td => { const inp = inpOf(td); const v = (inp ? (inp.value || '') : td.textContent).trim();
         return {v: v.slice(0, 16), ta: ta(inp || td), ph: PH.has(v), btn: !inp && !!td.querySelector('button,.btn,input[type=checkbox]')}; });
       cols.push({t: ti, c: +k, head: htxt.slice(0, 30), kind, cells});
@@ -129,7 +135,7 @@ def measure_all(srv, shots=None, tag='正向'):
             for i in range(len(names)):
                 pg.locator('#gtabs button.gtab').nth(i).click()
                 pg.wait_for_timeout(450)
-                m = pg.evaluate(MEASURE, '#grid')
+                m = pg.evaluate(MEASURE, {'sel': '#grid', 'numTab': i < 4})      # 頁簽順序固定(規格 1-1):前四個是數字頁簽
                 m['tab'] = names[i]
                 out[rnd].append(m)
                 if shots and rnd == 'list':
@@ -236,6 +242,13 @@ RED = [
     ('RC-3', '把「—」的格改判成文字欄', ['C9-c'], [
         ('atlas_table.js', '      o.body.forEach(function (td) { setCls(td, kind); });',
          "      o.body.forEach(function (td) { setCls(td, PH[cellText(td)] ? 't' : kind); });"),
+    ]),
+    # B-A 第四批(2026-10-24)補:整欄都是「—」的數字欄靠「表頭宣告」與「名單」判,拿掉就要紅
+    ('RC-4', '拿掉 IE 總表人數 / PPH / 標時 / 效率對比表頭的 data-kind 宣告', ['C9-b'], [
+        ('ie_list.html', "+(g!=='info'?' data-kind=\"n\"':'')", ''),
+    ]),
+    ('RC-5', 'atlas_table.js 名單拿掉「連刀」', ['C9-e'], [
+        ('atlas_table.js', '碼數|連刀|Interlock|Ghép dao|Dao liên|', '碼數|'),
     ]),
 ]
 
