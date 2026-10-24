@@ -13200,6 +13200,30 @@ def set_eolr_setting(lean, month, eolr, updated_by=''):
 
 CUTTING_ZONES   = {'裁斷機', '裁斷手工', 'ATOM', 'Laser', 'EMMA', 'YINGHUI'}  # Task H: 裁斷手工=手工標時裁斷區，計入裁斷理論
 AUTO_ZONES      = {'ATOM', 'Laser', 'EMMA', 'YINGHUI'}   # can be checked out
+
+
+def _zone_norm(s):
+    """與前端 atlasNorm 同一規則:NFKC + 小寫(往來 029 第四項:分流兩邊一律先過這一道再比)。"""
+    import unicodedata
+    return unicodedata.normalize('NFKC', str(s or '')).lower()
+
+
+# 往來 029 第四項(C-1568):外移 P / Q / R 分流。折邊歸 Q(Jim 2026-10-24「電腦針車」);P 不再收折邊。
+#   Q 繁簡兩種寫法都列(NFKC 不做繁簡轉換,邊 / 边 是兩個字)。
+MOVED_P_ZONES = {_zone_norm(z) for z in AUTO_ZONES | {'同材共裁', '自動化'}}
+MOVED_Q_ZONES = {_zone_norm(z) for z in ('電腦針車', 'CNC', '电脑针车', '折边', '折邊')}
+MOVED_R_ZONES = {_zone_norm(z) for z in ('成型', '貼底', '大底課')}
+
+
+def _moved_bucket(zone):
+    z = _zone_norm(zone)
+    if z in MOVED_P_ZONES:
+        return 'P'
+    if z in MOVED_Q_ZONES:
+        return 'Q'
+    if z in MOVED_R_ZONES:
+        return 'R'
+    return None
 STITCH_ZONES    = {'電腦針車', '折边'}
 ASSEMBLY_ZONES  = {'成型主區', '成型UV', '水蜘蛛'}
 STF_ZONES       = {'打粗', '照射'}
@@ -13989,14 +14013,22 @@ def get_bianzhi_detail(month):
         for a, zmap in moved_av.items():
           for z, mp in zmap.items():
             z = z or ''
-            # P: cutting moved (auto zones in allocation)
-            if z in AUTO_ZONES or z in {'同材共裁', '折邊', '自動化'}:
+            # ★往來 029 第四項(C-1568):下面這一段【已被 Jim 2026-10-24「電腦針車」取代】—— 原文不刪,改走 _moved_bucket():
+            # # P: cutting moved (auto zones in allocation)
+            # if z in AUTO_ZONES or z in {'同材共裁', '折邊', '自動化'}:
+            #     moved_p[a] = moved_p.get(a, 0) + mp
+            # # Q: computer stitching
+            # elif z in {'電腦針車', 'CNC', '电脑针车', '折边'}:
+            #     moved_q[a] = moved_q.get(a, 0) + mp
+            # # R: sole / 大底
+            # elif z in {'成型', '貼底', '大底課'}:
+            #     moved_r[a] = moved_r.get(a, 0) + mp
+            b = _moved_bucket(z)
+            if b == 'P':
                 moved_p[a] = moved_p.get(a, 0) + mp
-            # Q: computer stitching
-            elif z in {'電腦針車', 'CNC', '电脑针车', '折边'}:
+            elif b == 'Q':
                 moved_q[a] = moved_q.get(a, 0) + mp
-            # R: sole / 大底
-            elif z in {'成型', '貼底', '大底課'}:
+            elif b == 'R':
                 moved_r[a] = moved_r.get(a, 0) + mp
 
         # Manual bianzhi（+ Task BZ：协理给 K 欄，手工，存 manager_mp）
