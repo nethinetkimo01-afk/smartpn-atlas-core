@@ -156,10 +156,33 @@ def cases(script):
     t, r = e7.run()
     n45 = e7.ledger().count('入口檔判死 | 00_心跳.md') - n0
     chk('P-7', n35 == 0 and n45 == 1, '收工 35 分鐘前判死行數 %d(期望 0);45 分鐘前之後 %d(期望 1)' % (n35, n45))
+
+    # 043 第五項第 4 點:每 10 輪寫一行;連續 3 次寫不出可驗產出(檢查點帳沒新增)⇒ 警報
+    ckh = '| 序 | 時間 | 子項 | 結果檔 | Drive |\n|---|---|---|---|---|\n| 1 | t | 起點 | x | y |\n'
+    for tag, add_at in (('P-8', None), ('P-9', 25)):
+        e8 = Env('ten_%s_%d' % (tag, len(os.listdir(BOX))), script)
+        e8.q(5, 3)
+        ck = os.path.join(e8.dc, '3_過程', '檢查點帳.md')
+        open(ck, 'w', encoding='utf-8').write(ckh)
+        for i in range(1, 31):
+            if i == add_at:
+                open(ck, 'a', encoding='utf-8').write('| 2 | t | 第 %d 輪補的一筆 | x | y |\n' % i)
+            e8.run()
+        lg = e8.ledger()
+        ten = [ln for ln in lg.split('\n') if '| 十輪產出 |' in ln]
+        ask = e8.read(r'3_過程\要Jim出手.md')
+        if tag == 'P-8':
+            chk('P-8', len(ten) == 3 and '連續寫不出 3 次' in ten[-1] and '| ten_rounds_no_output |' in ask,
+                '十輪行 %d 行,最後 %s;要Jim出手含 ten=%s' % (len(ten), ten[-1:] , '| ten_rounds_no_output |' in ask))
+        else:
+            chk('P-9', len(ten) == 3 and '連續寫不出 0 次' in ten[-1] and 'ten_rounds_no_output' not in ask,
+                '十輪行 %d 行,最後 %s;要Jim出手含 ten=%s' % (len(ten), ten[-1:], 'ten_rounds_no_output' in ask))
     return res
 
 
 MUTS = [
+    ('RP-7 十輪寫不出不叫(門檻改 99)', 'P-8', 'k >= 3 and k % 3 == 0', 'k >= 99 and k % 3 == 0'),
+    ('RP-8 有新增檢查點也當寫不出', 'P-9', '    k = 0 if new else k + 1', '    k = k + 1'),
     ('RP-1 心跳拿掉進度四行', 'P-1', ' + progress_lines(doing)   # 035 第二項第 1 點', ''),
     ('RP-2 門檻改 99', 'P-3', 'STALL_ROUNDS = 3 ', 'STALL_ROUNDS = 99 '),
     ('RP-3 未知 key 不 raise(當成成立)', 'P-5',

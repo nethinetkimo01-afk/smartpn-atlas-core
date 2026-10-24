@@ -390,6 +390,50 @@ def queue_steps(text):
     return out
 
 
+CK_REL = r'3_過程\檢查點帳.md'
+TEN = 10                         # 043 第五項第 4 點:每 10 輪寫一行;連續 3 次寫不出 ⇒ 警報三件(035 第四項第 3 點)
+
+
+def checkpoint_names():
+    """檢查點帳每一筆(三件齊才寫得進去 = 可驗產出)的「編號 子項」,照帳上順序。"""
+    out = []
+    try:
+        for ln in open(p(CK_REL), encoding='utf-8'):
+            m = re.match(r'^\|\s*(\d+)\s*\|[^|]*\|\s*([^|]+?)\s*\|', ln)
+            if m:
+                out.append('%s %s' % (m.group(1), m.group(2)))
+    except OSError:
+        pass
+    return out
+
+
+def ten_round_check(recs):
+    """每滿 10 輪一次:這 10 輪新增的檢查點(可驗產出)寫進心跳帳;回 (這次是不是第 10 輪, 連續幾次寫不出)。"""
+    n = len(recs)
+    if n == 0 or n % TEN:
+        return False, None
+    now_ck = recs[-1].get('ck') or []
+    old_ck = (recs[-TEN - 1].get('ck') or []) if n > TEN else (recs[0].get('ck') or [])   # 第一個十輪:跟第 1 輪比
+    new = [c for c in now_ck if c not in set(old_ck)]
+    streak_f = os.path.join(LOCKDIR, 'ten_empty.txt')
+    try:
+        k = int(open(streak_f, encoding='utf-8').read().strip() or 0)
+    except (OSError, ValueError):
+        k = 0
+    k = 0 if new else k + 1
+    open(streak_f, 'w', encoding='utf-8', newline='\n').write('%d\n' % k)
+    log_line('| %s | 十輪產出 | 第 %d~%d 輪新增檢查點 %d 筆:%s | 連續寫不出 %d 次(往來 043 第五項第 4 點) |'
+             % (now(), n - TEN + 1, n, len(new), ('、'.join(new)[:300] or '寫不出可驗產出').replace('|', '/'), k))
+    return True, k
+
+
+def ten_empty():
+    try:
+        return int(open(os.path.join(LOCKDIR, 'ten_empty.txt'), encoding='utf-8').read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
 def prog_records():
     out = []
     try:
@@ -428,7 +472,7 @@ def progress_round(rid):
     tot = {n: t for n, t in tot.items() if n in steps}
     y = sum(tot.values())
     x = sum(tot[n] - steps[n] for n in steps)
-    rec = {'round': rid, 'X': x, 'Y': y, 'at': now(), 'rem': steps, 'tot': tot}
+    rec = {'round': rid, 'X': x, 'Y': y, 'at': now(), 'rem': steps, 'tot': tot, 'ck': checkpoint_names()}
     with open(p(PROG_REL), 'a', encoding='utf-8', newline='\n') as f:
         f.write(json.dumps(rec, ensure_ascii=False) + '\n')
     return prog_summary(recs + [rec])
@@ -457,6 +501,7 @@ def _chrome_auth_ok():
 CHECKS = {
     'progress_stalled': lambda ctx: (ctx['streak'] < STALL_ROUNDS, '連續幾輪沒動 = %d' % ctx['streak']),
     'heavy1_need_chrome': lambda ctx: _chrome_auth_ok(),
+    'ten_rounds_no_output': lambda ctx: (ctx['ten_empty'] < 3, '連續寫不出可驗產出的十輪 = %d 次' % ctx['ten_empty']),
 }
 
 
@@ -531,8 +576,19 @@ def finish(state, doing, res, line=None):
     rid = now()
     s = progress_round(rid)
     streak = s[3] if s else 0
-    ctx = {'streak': streak}
+    tenth, k = ten_round_check(prog_records())
+    ctx = {'streak': streak, 'ten_empty': ten_empty()}
     rows = ask_review(ctx)
+    if tenth and k is not None and k >= 3 and k % 3 == 0:   # 043 第五項第 4 點 / 035 第四項第 3 點:連續 3 次寫不出 ⇒ 警報三件
+        stuck = line or (read_heart().get('現在在做') or doing)
+        rows = ask_post('ten_rounds_no_output', '連續 %d 個十輪寫不出可驗產出(檢查點帳沒有新增),卡在 %s' % (k, stuck),
+                        '往來 043 第五項第 4 點;035 第四項第 3 點', rows)                                         # 1
+        beat('需要 Jim 介入:%s' % stuck, doing, res)                                                            # 2
+        if line:                                                                                               # 3
+            d = demoted()
+            if line not in d:
+                save_demoted(d + [line])
+        return
     if streak >= STALL_ROUNDS:
         stuck = line or (read_heart().get('現在在做') or doing)
         # 每滿 3 輪沒動才觸發一次(第 3、6、9…輪):換上來的下一項也給它 3 輪,不是一換上來就跟著被排到最後
