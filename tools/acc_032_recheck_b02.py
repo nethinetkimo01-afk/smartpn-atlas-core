@@ -328,10 +328,33 @@ def seg06():
 
 
 # ───────────────────────── 22 · §5-9-6-5 ─────────────────────────
+def open_rows_all():
+    """02_OUT 開放問題狀態表的每一列,三個地方都收:現行 02_OUT、10-08 整理前全文、以及歷次【搬,不刪】進
+    3_過程\\回覆歷史.md 的那幾段表(第 3 批實查補:第 1 版只看前兩處,漏了回覆歷史 ⇒ 第 2 批第 22、30 條誤判找不到)。
+    只收【開放問題狀態表】標題之後、到下一個 # 標題為止的表格列。⇒ [(檔, 行號, 列)]"""
+    out = []
+    for p in (os.path.join(DC, '2_指令', '02_OUT.md'),
+              os.path.join(DC, '9_歸檔', 'autorun_已停用', '02_OUT_20261008整理前_全文.md'),
+              os.path.join(DC, '3_過程', '回覆歷史.md')):
+        if not os.path.exists(p):
+            continue
+        lines = rd(p).split('\n')
+        on = False
+        for i, ln in enumerate(lines, 1):
+            if '開放問題狀態表' in ln:
+                on = True
+                continue
+            if on and ln.startswith('#') and '開放問題狀態表' not in ln and not ln.startswith('###   '):
+                on = False
+            if on and ln.startswith('|') and not set(ln.replace('|', '').strip()) <= set('-: '):
+                out.append((os.path.relpath(p, DC), i, ln))
+    return out
+
+
 def open_table_rows():
     cur = rd(os.path.join(DC, '2_指令', '02_OUT.md'))
-    arc = rd(os.path.join(DC, '9_歸檔', 'autorun_已停用', '02_OUT_20261008整理前_全文.md'))
-    hit = [ln[:80] for ln in arc.split('\n') if ln.startswith('|') and ('fail-loud' in ln or '說明文字' in ln or '說明句' in ln)]
+    hit = ['%s L%d %s' % (f, i, ln[:80]) for f, i, ln in open_rows_all()
+           if ('fail-loud' in ln or '說明文字' in ln or '說明句' in ln)]
     return '開放問題狀態表' in cur, hit
 
 
