@@ -3303,6 +3303,12 @@ def api_model_lock(model_id):
             # ★修正單 ⑥:鎖定看【這一版】—— 同 Model 的草稿版不算鎖定
             return jsonify(dict(db.stage_lock_state(model_id, _sid, eolr=request.args.get('eolr', type=int)), ok=True))
         return jsonify(dict(db.model_lock_state(model_id), ok=True))
+    # ★往來 038 第二項(規格 2-03 條 1「不再有獨立的『設為鎖定版 / 解鎖』鈕」;Jim 2026-10-24「哪來的鎖定功能?我只有審核功能」):
+    #   POST / DELETE 停用,回 410。畫面入口早已拿掉(C-1293),這兩個 method 沒有合法呼叫者,留著就是一條繞過審核改鎖定狀態的路。
+    #   ★`lock_model()` 函式不動 —— 審核核准(approve_review)那條路呼叫它,那是 2-03 條 1 認可的唯一產生方式。
+    #   ★下面原本的鎖定 / 解鎖程式碼一行不刪(原文不刪),只是走不到。
+    return jsonify({'ok': False, 'code': 'GONE',
+                    'error': '這個功能已停用:鎖定版只透過審核核准產生,沒有獨立的設為鎖定版 / 解鎖(規格 2-03 條 1)'}), 410
     err = _require_manager()
     # ★★C-1033(規格 8-4-15【三】①②【四】①):★上面那一行【err = _require_manager()】
     #   ★已被 8-4-15 取代 · Jim · 2026-09-11 —— ★原文不刪。
