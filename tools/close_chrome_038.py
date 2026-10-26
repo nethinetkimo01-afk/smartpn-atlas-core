@@ -29,7 +29,7 @@ import subprocess
 import sys
 import time
 
-sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+if sys.stdout is not None: sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # 往來 052 第 83 筆:pythonw 沒有 stdout
 LEDGER = os.environ.get('CHROME_LEDGER', r'D:\smartpn-datacenter\DC\3_過程\心跳帳.md')
 AUTH_DIR = os.environ.get('CHROME_AUTH_DIR', r'D:\smartpn-secrets\chrome')
 HEAVY1_MIN_MB = 2048            # A-4 第 2 條(025 第一項)類 1 門檻

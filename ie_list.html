@@ -1019,7 +1019,6 @@ async function refreshUpdateKey(){
       if(s.poll_timeout_s) _upd.limit=s.poll_timeout_s;
       updPaint('busy', lab);
     }
-    else if(s.field_lock && ME.role!=='admin'){ _upd.tip='更新由 Jim 執行\n請聯絡 Jim\n目前版本:'+cur; updPaint('gray'); }
     else if(!s.reachable){      // 規格 條 11:連不到(或認證被拒)⇒ 灰色按不動,提示「連不到更新路徑」,不得是綠色
       _upd.tip='連不到更新路徑'+(s.reach_code==='E-UPD-02'?'\n(認證被拒 E-UPD-02)':'\n(E-UPD-01)')+'\n目前版本:'+cur;
       updPaint('gray');

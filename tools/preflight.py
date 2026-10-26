@@ -43,7 +43,7 @@
  16 閘自檢(預防一第 3 點):今天的 tools\\gate_selfcheck.py 跑過,且每道閘都翻紅(讀 3_過程\\閘自檢\\<今天>.json)
  21 密碼字串出現即紅(往來 043 第四項;另立,不改第 19 項):受管檔案(1_規格 / 2_指令 / 3_過程 / 5_產出 / 9_歸檔 / 程式樹)
     出現密碼字串 → 不過;比對字串不在本檔,由 tools\\pw_presence.py 從 D:\\smartpn-secrets\\pw_scan\\ 讀(DPAPI);讀不到 → 不過。
-    全樹約 4.4 萬檔、實測 5 分 41 秒 ⇒ 全套 preflight 是類 1 重活,經 heavy.py 起
+    全樹約 4.4 萬檔、實測 5 分 41 秒。往來 052 第 43 筆:preflight 不在 018 A-4 封閉清單裡,不算類 1 重活,直接跑、不經 heavy.py
 
 用法:python tools/preflight.py [--dc D:\\smartpn-datacenter\\DC] [--order 工單.md ...]
   不給 --order:檢查 2_指令\\ 頂層全部 工單_*.md / 夜間工單_*.md。
@@ -968,7 +968,7 @@ def run(dc, given=None, today=None):
 def c_pw(dc):
     """21 密碼字串出現即紅(往來 043 第四項;另立,不改第 19 項):受管檔案(1_規格 / 2_指令 / 3_過程 / 5_產出 / 9_歸檔 / 程式樹)
     出現密碼字串 ⇒ 不過。比對字串不寫進本檔:由 tools\\pw_presence.py 從 D:\\smartpn-secrets\\pw_scan\\ 讀(DPAPI)。
-    讀不到 / 解不開 ⇒ 不能舉證 ⇒ 不過。全樹約 4.4 萬檔、實測 5 分 41 秒 ⇒ 全套 preflight 屬類 1 重活。"""
+    讀不到 / 解不開 ⇒ 不能舉證 ⇒ 不過。全樹約 4.4 萬檔、實測 5 分 41 秒(往來 052 第 43 筆:preflight 直接跑,不經 heavy.py)。"""
     import pw_presence
     ok, why, _hits = pw_presence.scan(dc)
     return ok, why
@@ -980,7 +980,7 @@ def line(res):
 
 # 往來 035 第四項第 1 點:佇列空的輪只跑第 3、5、12 項(落檔與狀態一致性),其餘十六項跳過。項號 = run() 裡的順序。
 ITEMS = {3: lambda dc, given, today: c3(dc), 5: lambda dc, given, today: c5(dc), 12: lambda dc, given, today: c_checkpoint(dc),
-         21: lambda dc, given, today: c_pw(dc)}         # 往來 043 第四項:可單獨跑(類 1 重活,經 heavy.py)
+         21: lambda dc, given, today: c_pw(dc)}         # 往來 043 第四項:可單獨跑(往來 052 第 43 筆:直接跑,不經 heavy.py)
 
 
 def run_items(dc, items, given=None, today=None):

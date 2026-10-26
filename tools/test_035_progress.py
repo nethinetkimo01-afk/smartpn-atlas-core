@@ -8,7 +8,7 @@
   P-3 再連跑 3 輪不動 ⇒ 連續 3;要Jim出手.md 有 progress_stalled「未撤」一則;心跳狀態「需要 Jim 介入:甲」;
       demoted = [甲];下一輪派工先派乙(甲排到最後)
   P-4 甲 4→3 再跑一輪 ⇒ 那一則從要Jim出手.md 撤掉、搬進 要Jim出手_已撤.md(有撤的時間與實得);demoted 清空;派回甲
-  P-5 要Jim出手.md 放一則 key = no_such_key ⇒ 那一輪 raise(行程非 0、輸出有 KeyError 與 key 名)
+  P-5 要Jim出手.md 放一則 key = no_such_key ⇒ ask_review raise;往來 052 第 83 筆起:例外照實記進心跳帳(有 KeyError 與 key 名)、收工照寫、行程 0
   P-6 入口檔:00_任務順序.md mtime 改成 49 小時前 ⇒ 心跳帳「入口檔判死 00_任務順序.md」;對照組(剛寫過)沒有那一行
   P-7 00_心跳.md 狀態「收工」、mtime 35 分鐘前 ⇒ 不判死(兩輪之間隔一個間隔);45 分鐘前 ⇒ 判死
   紅向 RP-1 心跳拿掉進度四行 ⇒ P-1;RP-2 門檻改 99 ⇒ P-3;RP-3 未知 key 不 raise(當成成立)⇒ P-5;
@@ -127,8 +127,11 @@ def cases(script):
     open(os.path.join(e5.dc, '3_過程', '要Jim出手.md'), 'w', encoding='utf-8').write(
         '| 編號 | 訊息逐字 | 機械判準 key | 出處 | 撤了沒 |\n|---|---|---|---|---|\n| J-009 | 測試訊息 | no_such_key | 測試 | 未撤 |\n')
     t, r = e5.run()
-    chk('P-5', r.returncode != 0 and 'KeyError' in r.stderr and 'no_such_key' in r.stderr,
-        'rc=%d;stderr 尾 %s' % (r.returncode, r.stderr[-200:].replace('\n', ' ')))
+    # 往來 052 第 83 筆取代「行程非 0」:ask_review 的例外照實記進心跳帳(KeyError + key 名),收工心跳照樣寫
+    lg5 = [ln for ln in e5.ledger().split('\n') if '收場 ask_review 例外' in ln]
+    chk('P-5', r.returncode == 0 and len(lg5) == 1 and 'KeyError' in lg5[0] and 'no_such_key' in lg5[0]
+        and '狀態:收工' in e5.heart(),
+        'rc=%d;心跳帳例外行 %s;心跳收工=%s' % (r.returncode, lg5, '狀態:收工' in e5.heart()))
 
     e6 = Env('entry_%d' % len(os.listdir(BOX)), script)
     e6.q(5, 3)

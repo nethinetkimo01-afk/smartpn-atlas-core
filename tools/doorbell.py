@@ -648,7 +648,12 @@ def finish(state, doing, res, line=None):
     streak = s[3] if s else 0
     tenth, k = ten_round_check(prog_records())
     ctx = {'streak': streak, 'ten_empty': ten_empty()}
-    rows = ask_review(ctx)
+    try:
+        rows = ask_review(ctx)
+    except Exception as e:                            # 往來 052 第 83 筆:例外照實記進心跳帳,收工心跳與 save_result 照樣寫
+        log_line('| %s | 收場 ask_review 例外 | %s: %s | 照樣往下寫收工心跳與 save_result(往來 052 第 83 筆) |'
+                 % (now(), type(e).__name__, str(e).replace('|', '/').replace('\n', ' ')[:400]))
+        rows = ask_rows()
     if tenth and k is not None and k >= 3 and k % 3 == 0:   # 043 第五項第 4 點 / 035 第四項第 3 點:連續 3 次寫不出 ⇒ 警報三件
         stuck = line or _bare(read_heart().get('現在在做') or doing)
         rows = ask_post('ten_rounds_no_output', '連續 %d 個十輪寫不出可驗產出(檢查點帳沒有新增),卡在 %s' % (k, stuck),
