@@ -252,9 +252,9 @@ def css(tag_rule):
 
 
 # ───────────── 81 · 50-1(頁首不得被任何一層蓋住;B17.i247)─────────────
-TH_BTN = ('#grid table.zt thead tr:first-child th:first-child{position:fixed !important;left:0 !important;top:0 !important;'
+TH_BTN = ('#grid table.zt thead tr.hdr2 th.frz-1{position:fixed !important;left:0 !important;top:0 !important;'
           'width:140px !important;height:var(--top-h) !important;z-index:30 !important}')
-TH_PT = ('#grid table.zt thead tr:first-child th:nth-child(2){position:fixed !important;left:calc(50% - 10px) !important;top:0 !important;'
+TH_PT = ('#grid table.zt thead tr.hdr2 th.frz-2{position:fixed !important;left:calc(50% - 10px) !important;top:0 !important;'
          'width:20px !important;height:var(--top-h) !important;z-index:30 !important}')
 TOPZ6 = '.top{z-index:6 !important}'
 TABSZ6 = '#tabs{z-index:6 !important}'
@@ -274,18 +274,18 @@ def seg01():
     U0 = uiA('base')[2]
     base = jrun(B17, B17.i247, **ua_sw(U0))
     out = []
-    _, made, U = uiA('thbtn', css(TH_BTN))
+    _, made, U = uiA('thbtn2', css(TH_BTN))
     ps = pts17(U)
     cov = [p['五顆鈕'].get('btn-back') for p in ps if str(p['五顆鈕'].get('btn-back', '')).startswith('命中 TH')]
     out.append(dao_need('① 頁首五顆鈕其中一顆(#btn-back)在某一時點被 th 蓋住 ⇒ 20 之 20 那一格',
-                        'HEAD 樹複本 ie_model_edit.html CSS 加一條:每張表 thead 第一列第一顆 th 固定在左上角(140 px 寬、頁首高、z-index 30)蓋住 #btn-back;沙盒站 + 真瀏覽器跑 probe uiA 原樣',
+                        'HEAD 樹複本 ie_model_edit.html CSS 加一條:每張表 thead 欄名列(tr.hdr2)第一顆凍結 th(frz-1) 固定在左上角(140 px 寬、頁首高、z-index 30)蓋住 #btn-back;沙盒站 + 真瀏覽器跑 probe uiA 原樣',
                         base, jrun(B17, B17.i247, **ua_sw(U)), [0], made,
                         (bool(cov), '12 個時點 #btn-back 被 th 蓋住 %d 個(例 %s);五顆鈕命中合計 %d / 60' % (len(cov), cov[:1], sum(p['五顆命中'] for p in ps)))))
-    _, made, U = uiA('thpt', css(TH_PT))
+    _, made, U = uiA('thpt2', css(TH_PT))
     ps = pts17(U)
     mid = [p['五點'][2] for p in ps if len(p['五點']) == 5 and str(p['五點'][2]).startswith('TH')]
     out.append(dao_need('② 頁首帶其中一個代表點(水平 3/6)命中 th ⇒ 20/20 那一格',
-                        'HEAD 樹複本 ie_model_edit.html CSS 加一條:每張表 thead 第一列第二顆 th 固定在視窗水平正中(20 px 寬、頁首高、z-index 30);沙盒站 + 真瀏覽器跑 probe uiA 原樣',
+                        'HEAD 樹複本 ie_model_edit.html CSS 加一條:每張表 thead 欄名列(tr.hdr2)第二顆凍結 th(frz-2) 固定在視窗水平正中(20 px 寬、頁首高、z-index 30);沙盒站 + 真瀏覽器跑 probe uiA 原樣',
                         base, jrun(B17, B17.i247, **ua_sw(U)), [1], made,
                         (bool(mid), '12 個時點第 3 個代表點命中 th %d 個(例 %s);五點命中合計 %d / 60' % (len(mid), mid[:1], sum(p['五點命中'] for p in ps)))))
     _, made, U = uiA('topz6', css(TOPZ6))
@@ -432,7 +432,8 @@ def seg05():
 TABBZ = (LS, '<div class="top"><h1 id="pg-title"></h1>', '<div class="tabs" style="display:none"><button id="tab-bz">編制表</button></div><div class="top"><h1 id="pg-title"></h1>')
 SHELL_BZ = ("onclick=\"onTabClick('bianche')\">編制表</button>", "onclick=\"onTabClick('bianche')\">編製表</button>")
 SHELLTXT = ('app_shell.html',) + SHELL_BZ
-IFRAME0 = (LS, '    BLOCKS=d.models||[];', '    BLOCKS=(window.top!==window.self)?[]:(d.models||[]);')
+# 第 9 批第 1 趟實得:列表頁的列是從 SUM(/api/ie_summary)畫的,不是 BLOCKS ⇒ 改 BLOCKS 那一刀列數不變(殼裡仍 114 列)⇒ 第 2 趟改 SUM
+IFRAME0 = (LS, '    SUM=sm.rows||[];', '    SUM=(window.top!==window.self)?[]:(sm.rows||[]);')
 
 
 def u18_sw(U, **kw):
@@ -468,10 +469,10 @@ def seg06():
     mt = (U.get('殼 切換') or {}).get('.main-tabs 按鈕')
     out.append(dao_need('② .main-tabs 字面差一個字 ⇒ 逐字 IE表 / 編制表那一格', 'HEAD 樹複本 app_shell.html 編制表那一顆字面改「編製表」;沙盒站 + 真瀏覽器跑 probe ui 原樣',
                         base, jrun(B18, B18.i260, **u18_sw(U)), [1], made, (mt == ['IE表', '編製表'], '殼 .main-tabs %s' % mt)))
-    _, made, U = ui18('iframe0', edit_f(IFRAME0))
+    _, made, U = ui18('iframe0b', edit_f(IFRAME0))
     sh = U.get('殼 切換') or {}
     L = U.get('列表頁 四角色') or {}
-    out.append(dao_need('③ 切回 IE 表之後 tr.mrow = 0 ⇒ 那一格', 'HEAD 樹複本 ie_list.html loadAll() 在 iframe 裡(window.top≠self)時 BLOCKS 給空陣列(直開 /ie-list 照常);沙盒站 + 真瀏覽器跑 probe ui 原樣',
+    out.append(dao_need('③ 切回 IE 表之後 tr.mrow = 0 ⇒ 那一格', 'HEAD 樹複本 ie_list.html loadAll() 在 iframe 裡(window.top≠self)時 SUM 給空陣列(直開 /ie-list 照常);沙盒站 + 真瀏覽器跑 probe ui 原樣',
                         base, jrun(B18, B18.i260, **u18_sw(U)), [2], made,
                         (sh.get('切回 IE 表 tr.mrow') == 0 and (L.get('editor') or {}).get('列數 tr.mrow', 0) > 0,
                          '殼裡切回 IE 表 tr.mrow %s;直開 /ie-list editor %s 列' % (sh.get('切回 IE 表 tr.mrow'), (L.get('editor') or {}).get('列數 tr.mrow')))))
@@ -481,7 +482,8 @@ def seg06():
 
 
 # ───────────── 87 · 52-5(editor 看得到全部列;B18.i261)─────────────
-DROP1 = (LS, '    BLOCKS=d.models||[];', "    BLOCKS=d.models||[]; if(ME.role==='data_entry') BLOCKS=BLOCKS.slice(0,-1);")
+MEOK = '    if(me.user){ ME={role:me.user.role,id:me.user.id}; }'
+DROP1 = (LS, MEOK, MEOK + " if(ME.role==='data_entry'){ const _m=SUM.length?SUM[SUM.length-1].model_id:null; SUM=SUM.filter(r=>r.model_id!==_m); }")
 NOTA1 = (I18N, "'ctx.notassigned': { zh: '此型體未分派給你'", "'ctx.notassigned': { zh: '此型體未分派給您'")
 MINEMSG = (LS, '  if(CAN_EDIT_THIS){\n', "  if(CAN_EDIT_THIS){ body+=item('ctx-redrun',AtlasI18n.t('ctx.notassigned'),'0');\n")
 VIEW1 = (I18N, "'ctx.viewonly': { zh: '查看（唯讀帳號沒有可改的動作）'", "'ctx.viewonly': { zh: '查看（唯讀帳號沒有可改的動做）'")
@@ -499,10 +501,10 @@ def seg07():
     U0 = ui18('base')[2]
     base = jrun(B18, B18.i261, **u18_sw(U0))
     out = []
-    _, made, U = ui18('drop1', edit_f(DROP1))
+    _, made, U = ui18('drop1b', edit_f(DROP1))
     L = U.get('列表頁 四角色') or {}
     e, m = L.get('editor') or {}, L.get('manager') or {}
-    out.append(dao_need('① editor 看到的列數比同一趟 manager 少 ⇒ 列數相等那一格', 'HEAD 樹複本 ie_list.html loadAll() editor 角色時 BLOCKS 少最後一組;沙盒站 + 真瀏覽器跑 probe ui 原樣',
+    out.append(dao_need('① editor 看到的列數比同一趟 manager 少 ⇒ 列數相等那一格', 'HEAD 樹複本 ie_list.html loadAll() editor 角色時 SUM 拿掉最後一個 Model 的列;沙盒站 + 真瀏覽器跑 probe ui 原樣',
                         base, jrun(B18, B18.i261, **u18_sw(U)), [0], made,
                         (e.get('列數 tr.mrow', 0) < m.get('列數 tr.mrow', 0), 'editor %s 列 / manager %s 列' % (e.get('列數 tr.mrow'), m.get('列數 tr.mrow')))))
     out.append(stuck('① 寫死列數、或【分派給我】/【非我維護】其中一邊 = 0 ⇒ 必判不合', '病在量表寫法 ⇒ 本道沒造'))
@@ -725,8 +727,10 @@ def j277(m, U, uid):
     ]
 
 
-SLICE20 = (ED, '(opts||[]).forEach(o=>{', '(opts||[]).slice(0,20).forEach(o=>{')
-NOMSEG = (DB, "                'machine_segment',          # ★2026-10-07:這台機器實際所屬的段(兩個下拉的第一層)\n", '')
+# 第 9 批第 1 趟實得:切段後第二層是 mtOptionsFor() 重組的、不走 srcSelect() ⇒ 改 srcSelect 那一刀切段後照樣 20 / 29 / 14 ⇒ 第 2 趟改 mtOptionsFor
+SLICE20 = (ED, '  let o=(MT_BY_SEG[seg]||[]).map(mk);', '  let o=(MT_BY_SEG[seg]||[]).slice(0,20).map(mk);')
+# 第 9 批第 1 趟實得:後端不帶 machine_segment,前端 mtSegOfValue() 照機器名字反查仍回 Assembly ⇒ 第 2 趟改前端:第一層一律回本頁段
+NOMSEG = (ED, '  if(k && rs && MT_SEGS.includes(rs)) return rs;', '  return MACHINE_SEG_LABEL||MT_SEGS[0];   // redrun:第一層不看存的段、不照名字反查')
 MTG_CACHE = ('\n\n# redrun:兩個下拉的字典第一次算完就記住,之後新增 / 停用都不再現撈(要重起站才看得到)\n'
              '_redrun_mtg_orig = machine_types_grouped\n_redrun_mtg_memo = []\n\n\n'
              'def machine_types_grouped():\n    if not _redrun_mtg_memo:\n        _redrun_mtg_memo.append(_redrun_mtg_orig())\n    return _redrun_mtg_memo[0]\n')
@@ -743,19 +747,19 @@ def seg10():
     U0s, A0s = U0.get('277~279 畫面') or {}, A0.get('277~279') or {}
     base = frun(j277, A0s, U0s, D0)
     out = []
-    _, made, U = ui19('slice20', edit_f(SLICE20))
+    _, made, U = ui19('slice20b', edit_f(SLICE20))
     E = U.get('277~279 畫面') or {}
     mis = {s: (E[s].get('切段後第二層選項數'), E[s].get('該段啟用筆數(grouped)')) for s in ('stitching', 'assembly', 'stf')
            if s in E and any(v != (E[s].get('該段啟用筆數(grouped)') or {}).get(k) for k, v in (E[s].get('切段後第二層選項數') or {}).items())}
-    out.append(dao_need('(a) 第二層筆數與 machine_type 該段啟用筆數不同(第二層寫死只取前 20 台)⇒ 必紅', 'HEAD 樹複本 ie_model_edit.html srcSelect() 選項清單 .slice(0,20);沙盒站 + 真瀏覽器跑 probe ui(第 19 批)原樣',
+    out.append(dao_need('(a) 第二層筆數與 machine_type 該段啟用筆數不同(第二層寫死只取前 20 台)⇒ 必紅', 'HEAD 樹複本 ie_model_edit.html mtOptionsFor() 第二層選項清單 .slice(0,20);沙盒站 + 真瀏覽器跑 probe ui(第 19 批)原樣',
                         base, frun(j277, A0s, E, D0), [0], made, (bool(mis), '切段後第二層 vs 啟用筆數 不同的頁 %s' % str(mis)[:250])))
-    _, made, U = ui19('nomseg', edit_f(NOMSEG))
+    _, made, U = ui19('nomsegb', edit_f(NOMSEG))
     E = U.get('277~279 畫面') or {}
     a2 = E.get('(a2)') or {}
     lib = a2.get('庫裡那一列') or []
-    out.append(dao_need('(a2) 重整後第一層跑回原值 ⇒ 必紅', 'HEAD 樹複本 database.py 取 IE 表那一段帶出欄位清單拿掉 machine_segment(存檔照常、讀回來不帶第一層);沙盒站 + 真瀏覽器跑 probe ui 原樣',
+    out.append(dao_need('(a2) 重整後第一層跑回原值 ⇒ 必紅', 'HEAD 樹複本 ie_model_edit.html mtSegOfValue() 一律回本頁那一段(不看存的 machine_segment、不照名字反查;存檔照常);沙盒站 + 真瀏覽器跑 probe ui 原樣',
                         base, frun(j277, A0s, E, D0), [1], made,
-                        (bool(lib) and lib[0].get('machine_segment') == 'Assembly' and isinstance(a2.get('重整後'), dict) and a2['重整後'].get('第一層') != 'Assembly',
+                        ((a2.get('選') or {}).get('選的是 Assembly 段的機器') is True and isinstance(a2.get('重整後'), dict) and a2['重整後'].get('第一層') != 'Assembly',
                          '庫裡那一列 %s;重整後 %s' % (lib, a2.get('重整後')))))
     _, made, A = api19('mtgcache', append_f(DB, MTG_CACHE))
     Am = A.get('277~279') or {}
