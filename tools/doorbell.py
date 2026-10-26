@@ -571,6 +571,11 @@ def save_demoted(v):
     json.dump(v, open(os.path.join(LOCKDIR, 'demoted.json'), 'w', encoding='utf-8'), ensure_ascii=False)
 
 
+def _bare(doing):
+    """卡在哪一項 ≠ 待中樞裁存量:把 with_pending 加的尾巴拿掉再拿去當「卡在」(往來 050 第二項)。"""
+    return re.sub(r'[\(（]待中樞裁(?:還剩|清單讀不到)[^\)）]*[\)）]$', '', doing)
+
+
 def finish(state, doing, res, line=None):
     """一輪的收場:記一筆進度 → 空轉警報(1-3 三件,順序不得換)→ 寫收場心跳。"""
     rid = now()
@@ -580,7 +585,7 @@ def finish(state, doing, res, line=None):
     ctx = {'streak': streak, 'ten_empty': ten_empty()}
     rows = ask_review(ctx)
     if tenth and k is not None and k >= 3 and k % 3 == 0:   # 043 第五項第 4 點 / 035 第四項第 3 點:連續 3 次寫不出 ⇒ 警報三件
-        stuck = line or (read_heart().get('現在在做') or doing)
+        stuck = line or _bare(read_heart().get('現在在做') or doing)
         rows = ask_post('ten_rounds_no_output', '連續 %d 個十輪寫不出可驗產出(檢查點帳沒有新增),卡在 %s' % (k, stuck),
                         '往來 043 第五項第 4 點;035 第四項第 3 點', rows)                                         # 1
         beat('需要 Jim 介入:%s' % stuck, doing, res)                                                            # 2
@@ -590,7 +595,7 @@ def finish(state, doing, res, line=None):
                 save_demoted(d + [line])
         return
     if streak >= STALL_ROUNDS:
-        stuck = line or (read_heart().get('現在在做') or doing)
+        stuck = line or _bare(read_heart().get('現在在做') or doing)
         # 每滿 3 輪沒動才觸發一次(第 3、6、9…輪):換上來的下一項也給它 3 輪,不是一換上來就跟著被排到最後
         fire = streak % STALL_ROUNDS == 0
         if fire:                                                                                                       # 1
@@ -605,6 +610,58 @@ def finish(state, doing, res, line=None):
     if demoted():
         save_demoted([])                              # 判準成立(又往前走了)⇒ 排到最後的那一項回原位
     beat(state, doing, res)
+
+
+PENDING_REL = r'5_產出\待中樞裁_20261017起.md'
+
+
+def hub_pending():
+    """往來 050 第二項:待中樞裁存量。主筆 `| N |` 沒有對應 `| N-裁 |` 列、段·項欄也不是「已裁」⇒ 算還沒裁。
+    回 (還剩幾筆, 最早那一筆的號, 那一筆的日期);讀不到清單 → None。
+    日期 = 該筆段·項欄第一個「往來 NNN」那則中樞工單檔名上的日期;指不到 → 「日期不明」(不猜)。"""
+    try:
+        t = open(p(PENDING_REL), encoding='utf-8').read()
+    except OSError:
+        return None
+    main, ruled = {}, set()
+    for line in t.split('\n'):
+        m = re.match(r'^\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|', line)
+        if not m:
+            continue
+        k = m.group(1)
+        if re.fullmatch(r'\d+', k):
+            main[int(k)] = m.group(2)
+        elif re.fullmatch(r'\d+-裁', k):
+            ruled.add(int(k[:-2]))
+    pend = [n for n in sorted(main) if n not in ruled and not main[n].startswith('已裁')]
+    if not pend:
+        return 0, None, None
+    first = pend[0]
+    day = '日期不明'
+    m = re.search(r'往來\s*(\d{3})', main[first])
+    if m:
+        ch = p(CHANNEL_REL)
+        for d in (ch, os.path.join(ch, '_已結案')):
+            try:
+                names = os.listdir(d)
+            except OSError:
+                continue
+            hit = [n for n in names if re.match(r'^%s_中樞_.*_(\d{8})\.md$' % m.group(1), n)]
+            if hit:
+                s = re.search(r'_(\d{8})\.md$', hit[0]).group(1)
+                day = '%s-%s-%s' % (s[:4], s[4:6], s[6:])
+                break
+    return len(pend), first, day
+
+
+def with_pending(doing):
+    """往來 050 第二項:待中樞裁非空 ⇒ 心跳「現在在做」寫出還剩幾筆、最早一筆哪一天。"""
+    r = hub_pending()
+    if r is None:
+        return '%s(待中樞裁清單讀不到:%s)' % (doing, PENDING_REL)
+    if r[0] == 0:
+        return doing
+    return '%s(待中樞裁還剩 %d 筆,最早第 %d 筆 %s;往來 050 第二項)' % (doing, r[0], r[1], r[2])
 
 
 def entry_check():
@@ -744,7 +801,7 @@ def round_():
                 '不得把上一輪做到一半留下的檔案或紀錄當成做完。' % (dead['doing'], dead['at']))
     if nums:
         doing = '往來 %s(未回報,照協定執行)' % '、'.join(nums)
-        beat('開工', doing, prev)
+        beat('開工', with_pending(doing), prev)
         ok, why = dispatch('本輪找到未回報的中樞編號:%s。%s' % ('、'.join(nums), redo), 'round_%s.log' % stamp)
         if ok is None:
             return died(fh, why)
@@ -758,11 +815,11 @@ def round_():
             d = demoted()
             q = [x for x in q if x not in d] + [x for x in q if x in d]
         if q is None:
-            beat('開工', '讀 00_任務順序.md', prev)
+            beat('開工', with_pending('讀 00_任務順序.md'), prev)
             res = '不過:00_任務順序.md 讀不到「現在的位置 / 在等誰」,無法判斷佇列'
             finish('收工', '無', res)
         elif isinstance(q, tuple):                    # 027 RD-3:封閉清單以外的字面 ⇒ 擋下回報,不猜
-            beat('開工', '讀 00_任務順序.md', prev)
+            beat('開工', with_pending('讀 00_任務順序.md'), prev)
             res = ('不過:00_任務順序.md「在等誰」欄有封閉清單(Jim / 中樞 / 執行端 / 不等任何人 / 暫停)以外的字面,'
                    '或可做的線「急」不是 1~9 整數(往來 043 第一項):%s;'
                    '不派工、也不當成沒事做,待中樞改表' % '、'.join(q[1]))
@@ -770,7 +827,7 @@ def round_():
             finish('收工', '無', res)
         elif q:
             doing = '佇列:%s(執行端可做;其餘可做:%s)' % (q[0], '、'.join(q[1:]) or '無')
-            beat('開工', doing, prev)
+            beat('開工', with_pending(doing), prev)
             ok, why = dispatch('往來資料夾沒有未回報的編號。接 DC\\00_任務順序.md 的佇列,'
                                '取「現在的位置」表還有剩餘步數、「在等誰」字首不是 Jim / 中樞 / 暫停 的線,照「急」由小到大、同急由上而下的第一條'
                                '(往來 027 第一項:看下一件事誰做;028 第一項:暫停線不得派;043 第一項:照急排):%s'
@@ -788,7 +845,7 @@ def round_():
             res = '過:沒有未回報編號,佇列裡沒有執行端可做(在等誰字首不是 Jim / 中樞 / 暫停)且還有剩餘步數的線'
             # 往來 035 第四項第 1 點:沒有事做 ⇒ 只跑 preflight 第 3、5、12 項,其餘十六項跳過;結果記心跳帳
             log_line('| %s | 佇列空 · 簡化自檢 | %s | 其餘十六項跳過 |' % (now(), simple_selfcheck()))
-            finish('佇列空', '無', prev)
+            finish('佇列空', with_pending('無'), prev)   # 往來 050 第二項:佇列空輪沒有開場心跳,存量寫在這一行
             save_empty_streak(streak + 1)
             save_result(res)
             fh.close()
