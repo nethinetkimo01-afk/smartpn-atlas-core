@@ -65,7 +65,7 @@ def probe(mod, fn, tag, mutate=None, args=(), patch=None, rename=None):
                        capture_output=True, encoding='utf-8', errors='replace', timeout=3000)
     io.open(os.path.join(d, '_probe.log'), 'w', encoding='utf-8').write('rc=%s\n%s\n--- stderr\n%s' % (r.returncode, r.stdout[-6000:], r.stderr[-6000:]))
     for src, dst in (rename or {}).items():
-        if os.path.exists(os.path.join(d, src)):
+        if src != dst and os.path.exists(os.path.join(d, src)):     # 基線 case=None 時 src = dst(同一檔),不拷
             shutil.copyfile(os.path.join(d, src), os.path.join(d, dst))
     print('   probe %s %s %s → rc=%s(%s)' % (mod, fn, tag, r.returncode, made if isinstance(made, str) else made[1][:60]), flush=True)
     cleanup(t)
