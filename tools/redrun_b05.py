@@ -374,8 +374,8 @@ ART_NOWRITE = ("        mat = materialize_model_ie_from_art(conn, model_id, hid,
                "        mat = materialize_model_ie_from_art(conn, model_id, hid, a, user=user)\n        conn.rollback()\n        return {'ok': True, 'model_id': model_id, 'header_id': hid, 'art': a,")
 ART_NOCHK = ("        if not conn.execute('SELECT 1 FROM model WHERE id=?', (model_id,)).fetchone():\n            return {'ok': False, 'error': 'Model 不存在（model_id=%r）' % (model_id,)}\n        before = conn.execute(",
              "        if False:\n            return {'ok': False, 'error': 'Model 不存在（model_id=%r）' % (model_id,)}\n        before = conn.execute(")
-AS_LIST = ("    const eds=(us.users||[]).filter(u=>u.role==='data_entry'&&u.active!==0);",
-           "    const eds=(us.users||[]).filter(u=>(u.role==='data_entry'||u.role==='manager')&&u.active!==0);")
+AS_LIST = ("    const eds=(us.users||[]).filter(u=>u.role==='data_entry'&&u.active!==0);",       # manager 呼叫 /api/users 只看得到 editor / viewer(list_users_for)
+           "    const eds=(us.users||[]).filter(u=>(u.role==='data_entry'||u.role==='read_only')&&u.active!==0);")  # ⇒ 多放 viewer 才造得出【清單多一個非 editor】
 AS_VALID = ("      validate:(v)=>eds.some(x=>x.username===v.trim().toLowerCase())\n        ? null : AtlasI18n.t('dlg.assign.bad',{v:v})",
             "      validate:(v)=>null")
 AS_MSG = ("    msg(AtlasI18n.t('msg.assign.ok',{who:u.display_name}),true);", "    msg(AtlasI18n.t('msg.assign.ok',{who:u.username}),true);")
@@ -417,13 +417,22 @@ def fjudged(seg, p):
         return R.run(seg)
 
 
-def fseg(seg, cases, note_extra=()):
+def fseg(seg, cases, note_extra=(), need=None):
+    """need = {tag: fn(J) → (紅向欄要的狀態真的出現了沒, 實得)};沒出現 ⇒ 那一道 跑不了(判法第 3 步:破壞要真的造上去)。"""
     p0, _ = fprobe('base')
     base = fjudged(seg, p0)
     out = []
     for tag, name, rel, pair, idx in cases:
         p, made = fprobe(tag, edit_f(rel, *pair))
-        out.append(R.dao(name, 'HEAD 樹複本 %s;沙盒站 + 真瀏覽器跑 probe func 原樣' % rel, base, fjudged(seg, p), idx, made))
+        how = 'HEAD 樹複本 %s;沙盒站 + 真瀏覽器跑 probe func 原樣' % rel
+        if need and tag in need and os.path.exists(p):
+            got, why = need[tag](json.load(io.open(p, encoding='utf-8')))
+            if not got:
+                d = R.cant(name, how, '破壞造不上去:原句改上去了(%s),但紅向欄要的那個狀態沒出現 —— %s' % (made[1][:60] if not isinstance(made, str) else made, why))
+                d['造上去'] = made
+                out.append(d)
+                continue
+        out.append(R.dao(name, how, base, fjudged(seg, p), idx, made))
     out += list(note_extra)
     return out, '基線 = 同一支 probe func 在 HEAD 樹複本上重量(沙盒站、沙盒帳號每趟隨機密碼不落檔)'
 
@@ -438,17 +447,23 @@ def seg08():
     return fseg(B11.seg12, (
         ('art_null', '① 新增的 ART 的 model_id 為空', DB, ART_NULL, [0]),
         ('art_nowrite', '① 新增只加在畫面、不寫庫(重整仍在必紅)', DB, ART_NOWRITE, [0]),
-        ('art_nochk', '② 拿掉該端點【要指定 Model】那一道檢查(不指定 Model 直打成功、ob_articles +1 必紅)', DB, ART_NOCHK, [1])))
+        ('art_nochk', '② 拿掉該端點【要指定 Model】那一道檢查(不指定 Model 直打成功、ob_articles +1 必紅)', DB, ART_NOCHK, [1])),
+        need={'art_nochk': lambda J: (lambda f: (any(v[1] is True for v in (f.get('不指定 Model 直打') or {}).values())
+                                                 or (f.get('直打前後 ob_articles 列數') or [0, 0])[0] != (f.get('直打前後 ob_articles 列數') or [0, 0])[1],
+                                                 '直打 (status, ok) %s、ob_articles %s(add_art_to_model 那一道拿掉後,_ensure_model_header 第二道【Model 不存在】仍擋;單一破壞造不出【直打成功】)'
+                                                 % (f.get('不指定 Model 直打'), f.get('直打前後 ob_articles 列數'))))(J.get('功能03') or {})})
 
 
 def seg09():
     return fseg(B11.seg14, (
-        ('as_list', '① 可分派清單多出 manager 帳號', 'ie_list.html', AS_LIST, [0]),
+        ('as_list2', '① 可分派清單多出 viewer 帳號', 'ie_list.html', AS_LIST, [0]),
         ('as_valid', '② 打不在清單裡的帳號按得下去(框被關掉)', 'ie_list.html', AS_VALID, [1]),
         ('as_msg', '③ 打清單內的帳號,訊息不含該人顯示名', 'ie_list.html', AS_MSG, [2]),
         ('as_nowrite', '④ set_ie_assignment 沒寫入(該 (header, user) 那一列不在)', DB, AS_NOWRITE, [3])),
         (stuck('① 驗法改用 in 而不是逐行逐字比 ⇒ 必判不合', '—', '病在量表比法 ⇒ 本道沒造'),
-         stuck('④ 對本來就在的人拿【列數不變】判沒生效 ⇒ 必判不合', '—', '病在量表判準 ⇒ 本道沒造')))
+         stuck('④ 對本來就在的人拿【列數不變】判沒生效 ⇒ 必判不合', '—', '病在量表判準 ⇒ 本道沒造')),
+        need={'as_list2': lambda J: (lambda L: (dict(L.get('我的帳號在清單(逐字)') or []).get('b11_view') is True,
+                                                '框裡清單(逐字)%s' % L.get('我的帳號在清單(逐字)')))((J.get('功能06') or {}).get('① 分派框清單') or {})})
 
 
 def seg10():
