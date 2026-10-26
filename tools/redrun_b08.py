@@ -197,6 +197,12 @@ FULL2DISP = ((ED, "' data-full=\"'+(val===null||val===undefined?'':esc(String(va
               "el.setAttribute('data-full', (v===null||v===undefined)?'':String(fmtCol(v,z,c)));"))
 ROUND1 = (DB, "        out['theory_operators'] = st / (div if div is not None\n                                        else mp_divisor(eolr, segment))",
           "        out['theory_operators'] = round(st / (div if div is not None\n                                        else mp_divisor(eolr, segment)), 1)")
+# 第 8 批第 1 趟實得:後端取位那一刀(ROUND1)造上去了,但裁斷頁理論人數是前端 recalc() 現算、putVal() 寫進 data-full,
+# 後端那個值被蓋掉(data-full 一位小數以內 0 / 17 格)⇒ 第 2 趟改在前端【存值那一步】先四捨五入到一位(顯示層不動)。
+ROUND1_FE = ((ED, "' data-full=\"'+(val===null||val===undefined?'':esc(String(val)))+'\"'+",
+              "' data-full=\"'+(val===null||val===undefined?'':esc(String(Math.round(val*10)/10)))+'\"'+"),
+             (ED, "el.setAttribute('data-full', (v===null||v===undefined)?'':String(v));",
+              "el.setAttribute('data-full', (v===null||v===undefined)?'':String(Math.round(v*10)/10));"))
 
 
 def th_rows(U):
@@ -214,11 +220,11 @@ def seg01():
                         'HEAD 樹複本 ie_model_edit.html derInput() 與 putVal() 兩處 data-full 改寫成 fmtCol / fmt 之後的字串;沙盒站 + 真瀏覽器跑 probe ui40 原樣',
                         base, jrun(B14, B14.i210, UI40=U1), [0], made,
                         (bool(th) and same == len(th), '裁斷頁理論人數有值的格 %d 格,顯示 == data-full 的 %d 格(例 %s)' % (len(th), same, th[:2]))))
-    _, made, U2 = ui40('round1', edit_f(ROUND1))
+    _, made, U2 = ui40('round1fe', edit_f(*ROUND1_FE))
     th = [x for x in th_rows(U2) if x[3] not in (None, '')]
     dec1 = sum(1 for x in th if len((x[3].split('.') + [''])[1]) <= 1)
-    out.append(dao_need('② 把值四捨五入後存回去(後端回給畫面的理論人數先取到一位)⇒ 那一格必須翻紅',
-                        'HEAD 樹複本 database.py 列層 theory_operators 回傳前 round(…, 1);沙盒站 + 真瀏覽器跑 probe ui40 原樣',
+    out.append(dao_need('② 把值四捨五入後存回去(畫面存進值那一層之前先取到一位)⇒ 那一格必須翻紅',
+                        'HEAD 樹複本 ie_model_edit.html derInput() 與 putVal() 寫 data-full 之前 Math.round(v*10)/10(顯示層 fmtCol 不動);沙盒站 + 真瀏覽器跑 probe ui40 原樣',
                         base, jrun(B14, B14.i210, UI40=U2), [1], made,
                         (bool(th) and dec1 == len(th), '裁斷頁理論人數 data-full 一位小數以內的 %d / %d 格(例 %s);換層前後公式欄 D %s' % (dec1, len(th), th[:2], U2.get('40-3 ② 值那一層換成顯示那一層')))))
     sp1 = sp_sec(B14.SP, '## 32-5 ', '## 32-6 ', '相對誤差 <= 1e-9 才算相同', '相對誤差 <= 1e-9 才算相等')
