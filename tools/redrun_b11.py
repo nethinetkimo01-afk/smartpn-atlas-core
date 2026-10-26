@@ -543,8 +543,12 @@ def j108(U):
     ② 對照組:各製程明細表(/ie-edit 四段,editor)與部件勾選表(/allocation,manager)表內可輸入的格 > 0;
     ③ 衍生欄(標時 st-out、理論 th-out、公式正常時間 d-*、post 理論 po-*)格子 td 帶灰底類名 mp-cell、input 是 disabled / readonly。"""
     S = U['統計頁']
-    cells = sum(c['cells'] for p in S.values() for t in (p.get('統計欄') or []) for c in t['cols'])
-    inps = sum(c['inputs'] for p in S.values() for t in (p.get('統計欄') or []) for c in t['cols'])
+    # SUM 頁(/ie/<h>/sum)整頁是統計表 ⇒ 它的表全部算;其他頁只算表頭含四個字的那幾欄
+    # (第一趟只算表頭含字的欄 ⇒ SUM 頁表頭是 Segment / System Ops… 沒有「SUM」字樣,整頁漏量;結果檔第三節照實記)
+    sp = [p for p in S if p.startswith('/ie/') and p.endswith('/sum')]
+    sm = (S[sp[0]].get('表內輸入') or {}) if sp else {}
+    cells = (sm.get('td') or 0) + sum(c['cells'] for p in S.values() for t in (p.get('統計欄') or []) for c in t['cols'])
+    inps = (sm.get('en_inputs') or 0) + sum(c['inputs'] for p in S.values() for t in (p.get('統計欄') or []) for c in t['cols'])
     per = {p: [(c['hdr'], c['cells'], c['inputs']) for t in (S[p].get('統計欄') or []) for c in t['cols']] for p in S}
     E = U['編輯頁各段']
     ed_in = sum(z['en_inputs'] for s in E for z in E[s])
@@ -552,8 +556,10 @@ def j108(U):
     der = sum(z['der'] for s in E for z in E[s])
     bad = sum(z['der_td_no_mpcell'] + z['der_editable'] for s in E for z in E[s])
     return items({
-        '① 統計表可輸入的格 = 0': [pf(cells > 0 and inps == 0), '統計欄格數 %d、可輸入 %d;各頁(欄, 格, 可輸入)%s' % (cells, inps, str(per)[:400])],
-        '② 對照組:明細表與勾選表可輸入的格 > 0': [pf(ed_in > 0 and (al.get('en_inputs') or 0) > 0), '編輯頁四段表內可輸入 %d;勾選表(/allocation)表內 %s' % (ed_in, al)],
+        '① 統計表可輸入的格 = 0': [R.X if cells == 0 else pf(inps == 0),
+                              '統計格數 %d(SUM 頁表內 td %s + 其他頁四字欄)、可輸入 %d;SUM 頁 %s;各頁四字欄(欄, 格, 可輸入)%s' % (cells, sm.get('td'), inps, sm, str(per)[:300])],
+        '② 對照組:明細表與勾選表可輸入的格 > 0': [R.X if not al.get('tables') else pf(ed_in > 0 and (al.get('en_inputs') or 0) > 0),
+                                      '編輯頁四段表內可輸入 %d;勾選表(/allocation)表內 %s%s' % (ed_in, al, '(勾選表頁沒畫出任何表 ⇒ 量不到)' if not al.get('tables') else '')],
         '③ 衍生欄灰底(mp-cell)鎖死': [pf(der > 0 and bad == 0), '衍生欄 input %d 個;td 沒 mp-cell 或可編輯的 %d' % (der, bad)]})
 
 
@@ -565,11 +571,14 @@ def seg108():
     U0 = ui11('base')[2]
     base = frun(j108, U0)
     out = []
-    _, made, U = ui11('statin', edit_f((DS04, '<td class="cell-drv">${chCell}</td>', '<td class="cell-drv"><input class="redrun-in" value="${chCell}"></td>')))
+    # 第一趟(tag statin)造在 /ds04 完成時數那一格 ⇒ 沙盒 /ds04 沒畫出任何表、狀態沒出現(工具自己挑錯頁,結果檔第三節照實記)⇒ 改造在 SUM 頁
+    _, made, U = ui11('sumin', edit_f(('ie_sum.html', "        <td>${sysOps != null ? fmt(sysOps,4) : '—'}</td>",
+                                       "        <td><input class=\"redrun-in\" value=\"${sysOps != null ? fmt(sysOps,4) : '—'}\"></td>")))
     S = U.get('統計頁') or {}
-    n = sum(c['inputs'] for p in S.values() for t in (p.get('統計欄') or []) for c in t['cols'])
-    out.append(dao_need('① 把統計表任一格改成可輸入 ⇒ 第 ① 點數到 ≥ 1 格 ⇒ 必紅', 'HEAD 樹複本 ds04.html 完成時數那一格(chCell)包成一個沒 disabled / readonly 的 input;沙盒站 + 真瀏覽器跑 probe ui 原樣',
-                        base, frun(j108, U), [0], made, (n >= 1, '統計欄可輸入 %d;/ds04 %s' % (n, str((S.get('/ds04') or {}).get('統計欄'))[:200]))))
+    sp = [p for p in S if p.startswith('/ie/') and p.endswith('/sum')]
+    n = ((S[sp[0]].get('表內輸入') or {}).get('en_inputs') or 0) if sp else 0
+    out.append(dao_need('① 把統計表任一格改成可輸入 ⇒ 第 ① 點數到 ≥ 1 格 ⇒ 必紅', 'HEAD 樹複本 ie_sum.html(SUM 頁)System Ops 那一欄每一格包成一個沒 disabled / readonly 的 input;沙盒站 + 真瀏覽器跑 probe ui 原樣',
+                        base, frun(j108, U), [0], made, (n >= 1, 'SUM 頁表內可輸入 %d' % n)))
     _, made, U = ui11('pagedis', edit_f((ED, BODY_END, "<script>/* redrun:各製程明細表整頁設 disabled */setInterval(()=>document.querySelectorAll('table.zt input,table.zt select,table.zt textarea').forEach(e=>{e.disabled=true;}),100);</script>\n" + BODY_END)))
     E = U.get('編輯頁各段') or {}
     n = sum(z['en_inputs'] for s in E for z in E[s])
