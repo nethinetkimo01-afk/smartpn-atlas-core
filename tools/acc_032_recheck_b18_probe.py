@@ -45,7 +45,7 @@ LIVE = P13.LIVE
 SPEC = os.path.join(DC, '1_規格', 'M1_IE', '10_SPEC.md')
 PACKS = os.path.join(DC, '5_產出', '更新包')
 DEV = os.path.join(ROOT, '_devstation')
-UNC_BASE = r'\\127.0.0.1\D$\smartpn-datacenter\DC\9_待刪\032_recheck'
+UNC_BASE = r'\\127.0.0.1\D$\smartpn-station\沙盒\032_recheck'
 
 
 def rd(p):

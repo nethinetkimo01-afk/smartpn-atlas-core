@@ -24,7 +24,7 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, 'close_chrome_038.py')
 HEAVY = os.path.join(HERE, 'heavy.py')
-BOX = os.path.join(r'D:\smartpn-datacenter\DC\9_待刪', '042_chrome_' + time.strftime('%Y%m%d_%H%M%S'))
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '042_chrome_' + time.strftime('%Y%m%d_%H%M%S'))
 
 AUTH_043 = ('Jim 2026-10-24 15:22 逐字「所以你會有30小時,去跑我的系統跟控制中心,\n'
             '包含我說的指揮中心等,去做好,然後所有需求依此流程作業」\n'

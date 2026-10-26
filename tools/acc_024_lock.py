@@ -34,7 +34,7 @@ import heavy                        # noqa: E402  avail_mb(與 018 同一個量�
 import lc_acceptance as LA          # noqa: E402  Srv / Client / USERS / PW
 import c9_acceptance as C9          # noqa: E402  code_copy(紅向的程式複本)/ login
 
-SANDBOX_PARENT = r'D:\smartpn-datacenter\DC\9_待刪'
+SANDBOX_PARENT = r'D:\smartpn-station\沙盒'
 MIN_MB = heavy.min_mb('4')                       # 025 第一項:瀏覽器逐格驗收 900 MB
 RESULTS = []
 

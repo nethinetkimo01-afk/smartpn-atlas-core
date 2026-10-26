@@ -18,7 +18,7 @@ import sys
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 HERE = os.path.dirname(os.path.abspath(__file__))
 CH = r'D:\smartpn-datacenter\DC\2_指令\00_中樞與執行端往來'
-BOX = r'D:\smartpn-datacenter\DC\9_待刪\034_dryrun'
+BOX = r'D:\smartpn-station\沙盒\034_dryrun'
 S = '<!-- 乾跑表:034第一項 開始 -->'
 E = '<!-- 乾跑表:034第一項 結束 -->'
 

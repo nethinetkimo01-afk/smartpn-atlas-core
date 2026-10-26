@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import acc_032_recheck_b13 as J13       # noqa: E402  只借 S / rd / verdict / git
 
 DC = r'D:\smartpn-datacenter\DC'
-BOX = os.path.join(DC, '9_待刪', '032_recheck')
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '032_recheck')
 RESDIR = os.path.join(DC, '5_產出', '032_往來', '查已實作退回')
 LIST = os.path.join(RESDIR, '第14批_清單.json')
 JSONL = os.path.join(RESDIR, '第14批_結果.jsonl')

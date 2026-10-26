@@ -11,7 +11,7 @@ import tempfile
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-BOX = r'D:\smartpn-datacenter\DC\9_待刪\ba4_box'
+BOX = r'D:\smartpn-station\沙盒\ba4_box'
 
 
 def main():

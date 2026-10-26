@@ -18,7 +18,7 @@ if sys.stdout is not None:
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, 'doorbell.py')
 PYW = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
-BOX = os.path.join(r'D:\smartpn-datacenter\DC\9_待刪', 'test052_' + time.strftime('%Y%m%dT%H%M%S'))
+BOX = os.path.join(r'D:\smartpn-station\沙盒', 'test052_' + time.strftime('%Y%m%dT%H%M%S'))
 CH = os.path.join('2_指令', '00_中樞與執行端往來')
 INJECT_AT = '    rows = ask_rows()\n    keep, gone = [], []\n'
 INJECT = "    raise RuntimeError('往來052紅向3故意丟的例外')\n"

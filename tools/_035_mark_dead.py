@@ -22,7 +22,7 @@ def mt(path):
 
 
 def main():
-    box = os.path.join(DC, '9_待刪', '035_標死前_' + time.strftime('%Y%m%d_%H%M%S'))
+    box = os.path.join(r'D:\smartpn-station\沙盒', '035_標死前_' + time.strftime('%Y%m%d_%H%M%S'))
     os.makedirs(box)
     todo = [
         (r'3_過程\14_進度看板.md', None),

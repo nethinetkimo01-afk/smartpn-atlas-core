@@ -38,7 +38,7 @@ LIVE = P13.LIVE
 fp5140 = P18.fp5140
 OLD = os.path.join(DC, '5_產出', '舊系統資料_20261009')
 LIST = os.path.join(DC, '5_產出', '032_往來', '查已實作退回', '第20批_清單.json')
-UNC_BASE = r'\\127.0.0.1\D$\smartpn-datacenter\DC\9_待刪\032_recheck'
+UNC_BASE = r'\\127.0.0.1\D$\smartpn-station\沙盒\032_recheck'
 TOK_LOG = ('pbkdf2$', '$2b$', 'sha256$', 'scrypt:')
 
 

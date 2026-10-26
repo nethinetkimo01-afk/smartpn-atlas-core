@@ -21,7 +21,7 @@ import textwrap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DC = r'D:\smartpn-datacenter\DC'
-BOX = os.path.join(DC, '9_待刪', 'redrun')
+BOX = os.path.join(r'D:\smartpn-station\沙盒', 'redrun')
 OUT = os.path.join(DC, '5_產出', '031_往來', '跑M1紅向')
 LIVE = r'D:\smartpn-station\station.db'
 SPEC = os.path.join(DC, '1_規格', 'M1_IE', '10_SPEC.md')

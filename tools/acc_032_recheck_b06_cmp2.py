@@ -8,7 +8,7 @@ import sys
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 RES = os.path.join(r'D:\smartpn-datacenter\DC', '5_產出', '032_往來', '查已實作退回', '第06批_結果.jsonl')
-BOX = os.path.join(r'D:\smartpn-datacenter\DC', '9_待刪', '032_recheck')
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '032_recheck')
 cut = sys.argv[1]
 old, new = {}, {}
 for ln in io.open(RES, encoding='utf-8'):

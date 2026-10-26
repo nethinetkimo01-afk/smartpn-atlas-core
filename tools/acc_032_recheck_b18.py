@@ -19,7 +19,7 @@ import sys
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DC = r'D:\smartpn-datacenter\DC'
-BOX = os.path.join(DC, '9_待刪', '032_recheck')
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '032_recheck')
 RESDIR = os.path.join(DC, '5_產出', '032_往來', '查已實作退回')
 LIST = os.path.join(RESDIR, '第18批_清單.json')
 JSONL = os.path.join(RESDIR, '第18批_結果.jsonl')

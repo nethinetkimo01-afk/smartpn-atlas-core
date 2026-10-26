@@ -42,7 +42,7 @@ def say(*a):
 
 
 def sandbox(tag):
-    root = os.path.join(DC_REAL, '9_待刪', '017_門鈴沙盒_%s_%s' % (STAMP, tag))
+    root = os.path.join(r'D:\smartpn-station\沙盒', '017_門鈴沙盒_%s_%s' % (STAMP, tag))
     dc = os.path.join(root, 'DC')
     os.makedirs(os.path.join(dc, T.CH))
     os.makedirs(os.path.join(dc, '3_過程'))

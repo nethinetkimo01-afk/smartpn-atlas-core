@@ -16,7 +16,7 @@ import doorbell  # noqa: E402
 
 DC = r'D:\smartpn-datacenter\DC'
 REAL = os.path.join(DC, '00_任務順序.md')
-BOX = os.path.join(DC, '9_待刪', '028_queue')
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '028_queue')
 
 
 def main():

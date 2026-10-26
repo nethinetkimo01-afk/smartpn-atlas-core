@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, 'tools'))
 import redframe as RF  # noqa: E402
 
-SANDBOX_ROOT = r'D:\smartpn-datacenter\DC\9_待刪'
+SANDBOX_ROOT = r'D:\smartpn-station\沙盒'
 ROLES = ['manager', 'admin', 'data_entry', 'read_only', 'agent']
 
 CHILD = r'''

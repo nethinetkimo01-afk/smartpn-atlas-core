@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import acc_032_recheck_b09 as B9            # noqa: E402  只借 tree()
 
 DC = r'D:\smartpn-datacenter\DC'
-BOX = os.path.join(DC, '9_待刪', '032_recheck')
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '032_recheck')
 LIVE = r'D:\smartpn-station\station.db'
 PY = sys.executable
 PW = secrets.token_urlsafe(18)          # 沙盒自建帳號的密碼:每趟隨機,不落檔(往來 041)

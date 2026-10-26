@@ -12,7 +12,7 @@ import sys
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 DC = r'D:\smartpn-datacenter\DC'
-BOX = os.path.join(DC, '9_待刪', '032_recheck')
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '032_recheck')
 OUTD = os.path.join(DC, '5_產出', '032_往來', '查已實作退回')
 LIST = json.load(io.open(os.path.join(OUTD, '第19批_清單.json'), encoding='utf-8'))
 

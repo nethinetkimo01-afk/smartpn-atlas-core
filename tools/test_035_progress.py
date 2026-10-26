@@ -25,7 +25,7 @@ import time
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, 'doorbell.py')
-BOX = os.path.join(r'D:\smartpn-datacenter\DC\9_待刪', '035_prog_' + time.strftime('%Y%m%d_%H%M%S'))
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '035_prog_' + time.strftime('%Y%m%d_%H%M%S'))
 
 
 def table(a, b):

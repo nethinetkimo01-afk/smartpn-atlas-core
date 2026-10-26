@@ -37,7 +37,7 @@ sys.path.insert(0, ROOT)
 DC = r'D:\smartpn-datacenter\DC'
 TOOLS = os.path.join(DC, '3_過程', '工具')
 sys.path.insert(0, TOOLS)
-BOX = os.path.join(DC, '9_待刪', '032_recheck')
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '032_recheck')
 ARCH = os.path.join(DC, '3_過程', '封存', '落檔_202609')
 ORDER = ['editor', 'manager', 'viewer', 'admin']
 

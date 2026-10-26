@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import acc_032_recheck_b11_probe as P11     # noqa: E402  只借 pick_tree / q / one / sha
 
 DC = r'D:\smartpn-datacenter\DC'
-BOX = os.path.join(DC, '9_待刪', '032_recheck')
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '032_recheck')
 LIVE = r'D:\smartpn-station\station.db'
 SRC_TOOLS = os.path.join(DC, '3_過程', '工具')
 TOOLS = os.path.join(BOX, 'b13_tools')

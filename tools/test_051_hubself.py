@@ -19,7 +19,7 @@ import preflight as P   # noqa: E402
 
 DC = r'D:\smartpn-datacenter\DC'
 CH = os.path.join(DC, '2_指令', P.CHANNEL)
-BOX = os.path.join(DC, '9_待刪', 'gate051_probe')
+BOX = os.path.join(r'D:\smartpn-station\沙盒', 'gate051_probe')
 SRC = glob.glob(os.path.join(CH, '051_中樞_*.md'))[0]
 REP = sorted(glob.glob(os.path.join(CH, '0[0-9][0-9]_執行端_回報_*.md')))[-1]
 FRAG = 'preflight 加第 22 項'

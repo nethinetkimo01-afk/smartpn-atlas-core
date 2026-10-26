@@ -20,7 +20,7 @@ import sys
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BOX = r'D:\smartpn-datacenter\DC\9_待刪\029_fold'
+BOX = r'D:\smartpn-station\沙盒\029_fold'
 CASES = [('RB-1', '折邊', 'Q'), ('RB-1s', '折边', 'Q'), ('RB-1', '同材共裁', 'P'), ('RB-1', '自動化', 'P'),
          ('RB-1', 'ATOM', 'P'), ('RB-1', '成型', 'R'), ('RB-1', '电脑针车', 'Q'), ('RB-1b', 'ＡＴＯＭ', 'P')]
 PROBE = r'''

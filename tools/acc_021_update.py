@@ -33,8 +33,8 @@ import urllib.request
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-UNC_BASE = r'\\127.0.0.1\D$\smartpn-datacenter\DC\9_待刪'
-LOCAL_BASE = r'D:\smartpn-datacenter\DC\9_待刪'
+UNC_BASE = r'\\127.0.0.1\D$\smartpn-station\沙盒'
+LOCAL_BASE = r'D:\smartpn-station\沙盒'
 RES = []
 OBS = {}
 CUR = {'pack': None}

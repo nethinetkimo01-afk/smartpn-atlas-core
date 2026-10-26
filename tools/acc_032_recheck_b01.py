@@ -28,7 +28,7 @@ DC = A.DC
 OUT = os.path.join(DC, '5_產出', '032_往來', '查已實作退回')
 LIST = os.path.join(OUT, '第01批_清單.json')
 RES = os.path.join(OUT, '第01批_結果.jsonl')
-A.BOX = os.path.join(DC, '9_待刪', '032_recheck')
+A.BOX = os.path.join(r'D:\smartpn-station\沙盒', '032_recheck')
 SPEC = A.SPEC
 P, F, X = A.P, A.F, A.X
 

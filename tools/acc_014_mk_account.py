@@ -321,7 +321,7 @@ def main():
     ap.add_argument('--out', required=True)
     a = ap.parse_args()
     ts = datetime.now().strftime('%Y%m%d_%H%M%S')
-    tmp = os.path.join(DC, '9_待刪', '014_建帳號沙盒_%s' % ts)
+    tmp = os.path.join(r'D:\smartpn-station\沙盒', '014_建帳號沙盒_%s' % ts)
     os.makedirs(tmp)
     name, pw = 'acc014_%s' % secrets.token_hex(3), new_pw()
     red_name, red_pw = 'red014_%s' % secrets.token_hex(3), new_pw()

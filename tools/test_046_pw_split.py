@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import pw_presence as PP     # noqa: E402
 
-BOX = os.path.join(r'D:\smartpn-datacenter\DC\9_待刪', '046_pw_' + time.strftime('%Y%m%d_%H%M%S'))
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '046_pw_' + time.strftime('%Y%m%d_%H%M%S'))
 
 
 def run(tools, dc, tree):

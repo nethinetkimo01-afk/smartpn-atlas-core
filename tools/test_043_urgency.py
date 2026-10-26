@@ -20,7 +20,7 @@ import time
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, 'doorbell.py')
-BOX = os.path.join(r'D:\smartpn-datacenter\DC\9_待刪', '043_urgency_' + time.strftime('%Y%m%d_%H%M%S'))
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '043_urgency_' + time.strftime('%Y%m%d_%H%M%S'))
 REAL_Q = r'D:\smartpn-datacenter\DC\00_任務順序.md'
 
 HEAD = '## 現在的位置\n\n| 急 | 線 | 到哪 | 還剩幾步 | 下一件事 | 在等誰 |\n|---|---|---|---|---|---|\n'

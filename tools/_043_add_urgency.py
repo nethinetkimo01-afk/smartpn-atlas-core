@@ -26,7 +26,7 @@ def main():
     if '| 急 | 線 |' in s:
         print('已經有急欄,不重做')
         return 2
-    bak_dir = r'D:\smartpn-datacenter\DC\9_待刪'
+    bak_dir = r'D:\smartpn-station\沙盒'
     bak = bak_dir + '\\00_任務順序_改前_043第一項_' + time.strftime('%Y%m%d_%H%M%S') + '.md'
     shutil.copyfile(P, bak)
     lines = s.split('\n')

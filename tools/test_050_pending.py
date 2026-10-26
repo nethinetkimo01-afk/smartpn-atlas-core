@@ -29,7 +29,7 @@ import time
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, 'doorbell.py')
-BOX = os.path.join(r'D:\smartpn-datacenter\DC\9_待刪', '050_pending_' + time.strftime('%Y%m%d_%H%M%S'))
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '050_pending_' + time.strftime('%Y%m%d_%H%M%S'))
 REAL_DC = r'D:\smartpn-datacenter\DC'
 HEAD = '# 待中樞裁\n\n| # | 段 · 項 | 問題 | 依據 | 目前 |\n|---|---|---|---|---|\n'
 

@@ -16,7 +16,7 @@ import tempfile
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-BOX = r'D:\smartpn-datacenter\DC\9_待刪\acc041_box'
+BOX = r'D:\smartpn-station\沙盒\acc041_box'
 PORT = 5291
 PAGES = [('首頁', '/'), ('IE 總表', '/ie-list'), ('編輯頁(不帶參數)', '/ie-edit'), ('編輯頁(第一個 Model)', '/ie-edit?model_id={mid}'),
          ('LC 成本表', '/lc'), ('編制表', '/bianche')]

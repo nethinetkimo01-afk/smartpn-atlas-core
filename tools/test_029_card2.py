@@ -20,7 +20,7 @@ import sys
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BOX = r'D:\smartpn-datacenter\DC\9_待刪\029_card2'
+BOX = r'D:\smartpn-station\沙盒\029_card2'
 STATION = r'D:\smartpn-station\station.db'
 NEW = "        s2 = st(bool(sched_arts) and not missing_ie, bool(sched_arts) and 0 < n_sched_ok < len(sched_arts))"
 OLD = "        s2 = st(n_eolr >= n_leans and n_leans > 0, 0 < n_eolr < n_leans)"

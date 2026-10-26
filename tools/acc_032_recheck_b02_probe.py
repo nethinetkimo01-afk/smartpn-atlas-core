@@ -29,7 +29,7 @@ sys.path.insert(0, ROOT)
 DC = r'D:\smartpn-datacenter\DC'
 TOOLS = os.path.join(DC, '3_過程', '工具')
 sys.path.insert(0, TOOLS)
-BOX = os.path.join(DC, '9_待刪', '032_recheck')
+BOX = os.path.join(r'D:\smartpn-station\沙盒', '032_recheck')
 BAK = r'D:\smartpn-datacenter\_待Jim刪除_20261024\9_待刪'
 JIM_NOW = os.path.join(DC, '4_參考', '_ARCHIVE', '20260906', '01_IN_2026-09-04_說明文字判準改白名單.md')
 ORDER = ['editor', 'manager', 'viewer', 'admin']

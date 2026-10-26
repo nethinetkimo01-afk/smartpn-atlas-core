@@ -19,7 +19,7 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 HERE = os.path.dirname(os.path.abspath(__file__))
 DC = r'D:\smartpn-datacenter\DC'
 CH = os.path.join(DC, '2_指令', '00_中樞與執行端往來')
-BOX = r'D:\smartpn-datacenter\DC\9_待刪\033_readgate'
+BOX = r'D:\smartpn-station\沙盒\033_readgate'
 FRAG = '已讀閘'
 
 
