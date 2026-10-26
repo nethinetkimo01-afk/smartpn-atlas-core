@@ -958,10 +958,83 @@ def c_readline(dc):
     return True, '未回報的中樞工單(033 起)%d 則已讀行都對' % n_chk
 
 
+# ── 第 22 項 · 中樞自驗段(往來 051 第一項)──────────────────────────────────────────
+#   中樞工單(NNN_中樞_*.md)全文要有一段標題逐字是「## 中樞自驗」,底下至少 4 條編號項(「1.」起頭),每一條非空。
+#   閘只看有沒有、空不空,不判內容對不對。缺段 / 條數少於 4 / 任一條空白 ⇒ 該則工單整則不得執行(order_gate 比照三欄缺)。
+#   ``` 程式碼區塊裡的一律不算(抄錄不構成自驗段)。回報檔(NNN_執行端_回報_*.md)不適用。
+#   生效時點:編號 051 起(051 第二節「不得回頭重發 050 以前的舊工單;050 照原樣跑」);`order_gate.py hubself` 不看編號(紅向用)。
+HUBSELF_FROM = 51
+# 標題後面只准跟一個括號說明(051 本檔是「## 中樞自驗(本則自己先照做一次)」,051 紅向 1 要它綠);「## 中樞自驗段落」之類不算
+HUBSELF_HEAD = re.compile(r'(?m)^##[ \t]+中樞自驗[ \t]*(?:[(（][^\n()（）]*[)）])?[ \t]*$')
+HUBSELF_NEXT = re.compile(r'(?m)^#{1,2}[ \t]')
+HUBSELF_NUM = re.compile(r'(?m)^[ \t]*\d+\.(?=\s|$)')
+
+
+def no_fence(text):
+    """拿掉 ``` 區塊(整行以 ``` 開頭才是開 / 關;沒關上的一路算到尾)。"""
+    out, inside = [], False
+    for ln in text.split('\n'):
+        if ln.lstrip().startswith('```'):
+            inside = not inside
+            continue
+        if not inside:
+            out.append(ln)
+    return '\n'.join(out)
+
+
+def hubself_problem(path):
+    """回 None(有「## 中樞自驗」段且 ≥ 4 條編號項都非空,或不是中樞工單)或缺什麼的一句話。"""
+    if not re.match(r'\d{3}_中樞_', os.path.basename(path)):
+        return None
+    try:
+        text = no_fence(read(path))
+    except Exception as e:
+        return '讀不到工單(%s)' % type(e).__name__
+    m = HUBSELF_HEAD.search(text)
+    if not m:
+        return '缺「## 中樞自驗」段'
+    nx = HUBSELF_NEXT.search(text, m.end())
+    sec = text[m.end():nx.start() if nx else len(text)]
+    marks = list(HUBSELF_NUM.finditer(sec))
+    bodies = []
+    for i, k in enumerate(marks):
+        body = sec[k.end():marks[i + 1].start() if i + 1 < len(marks) else len(sec)]
+        body = '\n'.join(ln for ln in body.split('\n') if not re.fullmatch(r'\s*([-*_]\s*){3,}\s*', ln))   # 分隔線不算內容
+        bodies.append(body.strip())
+    empty = [i + 1 for i, b in enumerate(bodies) if not b]
+    why = []
+    if len(bodies) < 4:
+        why.append('「## 中樞自驗」段只有 %d 條編號項(要 4 條)' % len(bodies))
+    if empty:
+        why.append('第 %s 條空白' % '、'.join(map(str, empty)))
+    return ';'.join(why) or None
+
+
+def c_hubself(dc):
+    """22 未回報的中樞工單(051 起)要有「## 中樞自驗」段(往來 051 第一項)。"""
+    ch = os.path.join(dc, '2_指令', CHANNEL)
+    if not os.path.isdir(ch):
+        return False, '沒有往來資料夾'
+    names = os.listdir(ch)
+    done = {n[:3] for n in names if re.match(r'\d{3}_執行端_回報_', n)}
+    bad, n_chk = [], 0
+    for n in sorted(names):
+        m = re.match(r'(\d{3})_中樞_.*\.md$', n)
+        if not m or int(m.group(1)) < HUBSELF_FROM or m.group(1) in done:
+            continue
+        n_chk += 1
+        why = hubself_problem(os.path.join(ch, n))
+        if why:
+            bad.append('%s:%s' % (n[:3], why))
+    if bad:
+        return False, '未回報的中樞工單 %d 則中 %d 則中樞自驗段不過:%s' % (n_chk, len(bad), bad[:5])
+    return True, '未回報的中樞工單(051 起)%d 則中樞自驗段都齊' % n_chk
+
+
 def run(dc, given=None, today=None):
     res = [c1(dc, given), c2(dc), c3(dc), c4(dc), c5(dc), c6(dc), c7(dc), c8(dc), c_snapshot(dc, today), c9(dc, given), c_errbook(dc),
            c_checkpoint(dc), c_cite(dc, given), c_clause(dc), c_judge(dc, given), c_selfcheck(dc, today), c_packlist(dc), c_heredoc(dc), c_facts(dc),
-           c_readline(dc), c_pw(dc)]
+           c_readline(dc), c_pw(dc), c_hubself(dc)]
     return res
 
 
@@ -980,7 +1053,8 @@ def line(res):
 
 # 往來 035 第四項第 1 點:佇列空的輪只跑第 3、5、12 項(落檔與狀態一致性),其餘十六項跳過。項號 = run() 裡的順序。
 ITEMS = {3: lambda dc, given, today: c3(dc), 5: lambda dc, given, today: c5(dc), 12: lambda dc, given, today: c_checkpoint(dc),
-         21: lambda dc, given, today: c_pw(dc)}         # 往來 043 第四項:可單獨跑(往來 052 第 43 筆:直接跑,不經 heavy.py)
+         21: lambda dc, given, today: c_pw(dc),         # 往來 043 第四項:可單獨跑(往來 052 第 43 筆:直接跑,不經 heavy.py)
+         22: lambda dc, given, today: c_hubself(dc)}    # 往來 051 第一項
 
 
 def run_items(dc, items, given=None, today=None):

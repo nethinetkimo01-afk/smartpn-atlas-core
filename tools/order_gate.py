@@ -9,6 +9,8 @@ preflight 第 15 項以前只「報」:每次開工都印,執行端沒逐項看�
       找不到 / 片段對到不只一項 → exit 2(不得當成可執行)
   python tools/order_gate.py list [<往來資料夾>]
       列出往來資料夾所有工單的執行項,缺欄的逐條印「拒絕執行:…」;有任何一項缺 → exit 1(回報第一行用)
+  python tools/order_gate.py hubself <工單或回報路徑>
+      只判「## 中樞自驗」段(preflight 第 22 項同一支 hubself_problem;不看編號;回報檔一律過)→ 過 exit 0 / 不過 exit 1
 
 判法與 preflight 第 15 項是同一支 `preflight.order_items()`(單一表述,不另寫一套)。
 門鈴派出去的 claude 的指示裡也要求每一項先跑 check(tools/doorbell.py PROMPT)。
@@ -109,7 +111,12 @@ def check(order, frag, ch=CH_DEFAULT, force_dry=False):
         if why:
             print('拒絕執行:%s 已讀閘不過 —— %s' % (os.path.basename(p), why))
             return 1
-    items = [(t, m) for t, m in P.order_items(text) if frag in t]
+    if n0 is not None and n0 >= P.HUBSELF_FROM:       # 往來 051 第一項:中樞自驗段不過 ⇒ 該則工單整則不得執行(比照三欄缺)
+        why = P.hubself_problem(p)
+        if why:
+            print('拒絕執行:%s 中樞自驗閘不過 —— %s' % (os.path.basename(p), why))
+            return 1
+    items =[(t, m) for t, m in P.order_items(text) if frag in t]
     if not items:
         print('找不到這一項:%s 裡沒有標題含「%s」的執行項 → 不得當成可執行' % (os.path.basename(p), frag))
         return 2
@@ -150,6 +157,10 @@ def main(argv):
         return check(argv[1], argv[2], argv[3] if len(argv) > 3 else CH_DEFAULT)
     if len(argv) >= 3 and argv[0] == 'dryrun':          # 不看編號,一律套判準乾跑閘(往來 034 紅向 RG-9 用)
         return check(argv[1], argv[2], argv[3] if len(argv) > 3 else CH_DEFAULT, force_dry=True)
+    if len(argv) >= 2 and argv[0] == 'hubself':         # 不看編號,只判一個檔的「## 中樞自驗」段(往來 051 紅向用;回報檔一律過)
+        why = P.hubself_problem(argv[1])
+        print(('中樞自驗閘不過:%s —— %s' % (os.path.basename(argv[1]), why)) if why else ('中樞自驗閘過:%s' % os.path.basename(argv[1])))
+        return 1 if why else 0
     if argv and argv[0] == 'list':
         return list_all(argv[1] if len(argv) > 1 else CH_DEFAULT)
     print(__doc__)
