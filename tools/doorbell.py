@@ -572,8 +572,73 @@ def save_demoted(v):
 
 
 def _bare(doing):
-    """卡在哪一項 ≠ 待中樞裁存量:把 with_pending 加的尾巴拿掉再拿去當「卡在」(往來 050 第二項)。"""
-    return re.sub(r'[\(（]待中樞裁(?:還剩|清單讀不到)[^\)）]*[\)）]$', '', doing)
+    """卡在哪一項 ≠ 待中樞裁存量 / 乾淨資料變大:把開場加的尾巴拿掉再拿去當「卡在」(往來 050 第二、四項)。"""
+    while True:
+        s = re.sub(r'[\(（](?:待中樞裁(?:還剩|清單讀不到)|乾淨資料變大)[^\)）]*[\)）]$', '', doing)
+        if s == doing:
+            return s
+        doing = s
+
+
+CLEAN_RELS = ('00_現在狀態.md', '00_任務順序.md')   # 往來 050 第四項:這兩份每輪只能持平或變小
+
+
+def _longest_growth(old, new):
+    """哪一格變長:逐行比,取長大最多的那一行;表格列再比到第幾格。回 (行號, 第幾格或 None, 多幾 b, 開頭字)。"""
+    import difflib
+    a, b = old.split('\n'), new.split('\n')
+    best = None
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op == 'equal':
+            continue
+        for k in range(j1, j2):
+            o = a[i1 + (k - j1)] if op == 'replace' and i1 + (k - j1) < i2 else ''
+            g = len(b[k].encode('utf-8')) - len(o.encode('utf-8'))
+            if best is None or g > best[2]:
+                cell = None
+                if o.startswith('|') and b[k].startswith('|'):
+                    oc, nc = o.split('|'), b[k].split('|')
+                    if len(oc) == len(nc):
+                        d = [len(nc[c].encode('utf-8')) - len(oc[c].encode('utf-8')) for c in range(len(nc))]
+                        cell = d.index(max(d))
+                best = (k + 1, cell, g, b[k].strip()[:24])
+    return best
+
+
+def clean_growth(save=True):
+    """往來 050 第四項:跟上一輪開場比 byte 數;變大 ⇒ 回一句(變大多少、哪一格變長),持平 / 變小 ⇒ ''。
+    上一輪的副本存 LOCKDIR\\clean_prev\\(不進 DC、不進 repo);第一次沒有副本 ⇒ 只存不比。"""
+    prev = os.path.join(LOCKDIR, 'clean_prev')
+    out = []
+    for rel in CLEAN_RELS:
+        try:
+            new = open(p(rel), encoding='utf-8').read()
+        except OSError:
+            out.append('%s 讀不到' % rel)
+            continue
+        f = os.path.join(prev, rel)
+        try:
+            old = open(f, encoding='utf-8').read()
+        except OSError:
+            old = None
+        if old is not None:
+            nb, ob = len(new.encode('utf-8')), len(old.encode('utf-8'))
+            if nb > ob:
+                g = _longest_growth(old, new)
+                where = ('第 %d 行%s「%s…」+%d b' % (g[0], '' if g[1] is None else ' 第 %d 格' % g[1], g[3], g[2])) if g else '指不到哪一行'
+                out.append('%s %d → %d b 多 %d b,最長的一處:%s' % (rel, ob, nb, nb - ob, where))   # 尾巴裡不得有括號(_bare 靠括號剝)
+        if save:
+            os.makedirs(prev, exist_ok=True)
+            open(f, 'w', encoding='utf-8', newline='').write(new)
+    return ('(乾淨資料變大:%s;往來 050 第四項)' % ';'.join(out)) if out else ''
+
+
+_GROWTH = ''
+
+
+def opening(doing):
+    """開場心跳的「現在在做」:待中樞裁存量(050 第二項)+ 乾淨資料變大(050 第四項)。"""
+    return with_pending(doing) + _GROWTH
 
 
 def finish(state, doing, res, line=None):
@@ -785,6 +850,8 @@ def round_():
     set_holder('排程輪')
     dead = prev_death()                               # 017 第二項:掃編號之前先判上一輪
     entry_check()                                     # 035 第二項第 3 點:入口檔活不活
+    global _GROWTH
+    _GROWTH = clean_growth()                          # 050 第四項:兩份乾淨資料跟上一輪開場比,變大 ⇒ 寫進開場心跳
     prev = last_result()
     if dead:
         prev = '不過:上一輪無聲死亡,死在 %s(最後心跳 %s)' % (dead['doing'], dead['at'])
@@ -801,7 +868,7 @@ def round_():
                 '不得把上一輪做到一半留下的檔案或紀錄當成做完。' % (dead['doing'], dead['at']))
     if nums:
         doing = '往來 %s(未回報,照協定執行)' % '、'.join(nums)
-        beat('開工', with_pending(doing), prev)
+        beat('開工', opening(doing), prev)
         ok, why = dispatch('本輪找到未回報的中樞編號:%s。%s' % ('、'.join(nums), redo), 'round_%s.log' % stamp)
         if ok is None:
             return died(fh, why)
@@ -815,11 +882,11 @@ def round_():
             d = demoted()
             q = [x for x in q if x not in d] + [x for x in q if x in d]
         if q is None:
-            beat('開工', with_pending('讀 00_任務順序.md'), prev)
+            beat('開工', opening('讀 00_任務順序.md'), prev)
             res = '不過:00_任務順序.md 讀不到「現在的位置 / 在等誰」,無法判斷佇列'
             finish('收工', '無', res)
         elif isinstance(q, tuple):                    # 027 RD-3:封閉清單以外的字面 ⇒ 擋下回報,不猜
-            beat('開工', with_pending('讀 00_任務順序.md'), prev)
+            beat('開工', opening('讀 00_任務順序.md'), prev)
             res = ('不過:00_任務順序.md「在等誰」欄有封閉清單(Jim / 中樞 / 執行端 / 不等任何人 / 暫停)以外的字面,'
                    '或可做的線「急」不是 1~9 整數(往來 043 第一項):%s;'
                    '不派工、也不當成沒事做,待中樞改表' % '、'.join(q[1]))
@@ -827,7 +894,7 @@ def round_():
             finish('收工', '無', res)
         elif q:
             doing = '佇列:%s(執行端可做;其餘可做:%s)' % (q[0], '、'.join(q[1:]) or '無')
-            beat('開工', with_pending(doing), prev)
+            beat('開工', opening(doing), prev)
             ok, why = dispatch('往來資料夾沒有未回報的編號。接 DC\\00_任務順序.md 的佇列,'
                                '取「現在的位置」表還有剩餘步數、「在等誰」字首不是 Jim / 中樞 / 暫停 的線,照「急」由小到大、同急由上而下的第一條'
                                '(往來 027 第一項:看下一件事誰做;028 第一項:暫停線不得派;043 第一項:照急排):%s'
@@ -845,7 +912,7 @@ def round_():
             res = '過:沒有未回報編號,佇列裡沒有執行端可做(在等誰字首不是 Jim / 中樞 / 暫停)且還有剩餘步數的線'
             # 往來 035 第四項第 1 點:沒有事做 ⇒ 只跑 preflight 第 3、5、12 項,其餘十六項跳過;結果記心跳帳
             log_line('| %s | 佇列空 · 簡化自檢 | %s | 其餘十六項跳過 |' % (now(), simple_selfcheck()))
-            finish('佇列空', with_pending('無'), prev)   # 往來 050 第二項:佇列空輪沒有開場心跳,存量寫在這一行
+            finish('佇列空', opening('無'), prev)   # 往來 050 第二項:佇列空輪沒有開場心跳,存量寫在這一行
             save_empty_streak(streak + 1)
             save_result(res)
             fh.close()
