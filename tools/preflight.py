@@ -115,15 +115,24 @@ def onepage_numbers(dc):
     return set(re.findall(r'(?m)^\|\s*(\d+-(?:[A-Z]-)?\d{2})\s*\|', read(p)))
 
 
+C1_ITEM_FROM = 40   # 往來 057「040 第二項」:生效時點照 040「從 040 之後落檔的工單起」(含 040 本檔)
+
+
 def c1(dc, given):
     idx = index_text(dc)
     nums = onepage_numbers(dc)
     bad = []
     for o in orders(dc, given):
-        secs = re.split(r'(?m)^##\s+', read(o))[1:]
+        text = read(o)
+        m40 = re.match(r'(\d{3})_中樞_', os.path.basename(o))
+        if m40 and CHANNEL in o and int(m40.group(1)) >= C1_ITEM_FROM:
+            # 往來 057(040 第二項保守版):新格式「## 一 · 第一項…」舊判法一項都不查、恆過 ⇒ 040 起改逐項(order_items)看
+            secs = [t + '\n' + (item_text(text, t) or '') for t, _m in order_items(text)]
+        else:
+            secs = re.split(r'(?m)^##\s+', text)[1:]
         for s in secs:
             head = s.split('\n', 1)[0].strip()
-            if not re.match(r'第\s*\S+\s*項', head):
+            if not (m40 and CHANNEL in o and int(m40.group(1)) >= C1_ITEM_FROM) and not re.match(r'第\s*\S+\s*項', head):
                 continue
             files = set(m.group(1) for m in SPECFILE.finditer(s))
             # 往來協定四:規格節次可寫「索引一頁的條號」(例 `2-27`);只認反引號裡、且一頁索引查得到的條號

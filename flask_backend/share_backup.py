@@ -141,6 +141,13 @@ def copy_daily(path):
     st, v = _put(path, 'daily')
     if st == 'ok':
         return '共享備份成功:%s(順手清掉過期 %d 份)' % (v[0], len(v[1]))
+    env_dst = (os.environ.get('ATLAS_BACKUP_SHARE') or '').strip()
+    if st == 'skip' and env_dst and not env_dst.startswith('\\\\'):
+        # 往來 057 第 46 筆②:測試站(5140 起站帶 ATLAS_BACKUP_SHARE = 本機路徑,station.py)不寫共享備份是設計如此 ⇒ 記 info。
+        # 129 走 backup_target.json(不帶這個環境變數),沒設 / 不是 UNC 照舊記 error。
+        msg = '測試站不寫共享備份(設計如此)'
+        _log('info', msg)
+        return msg
     msg = '共享備份失敗,本機那份照常保留:%s' % v
     _log('error', msg)
     return msg
