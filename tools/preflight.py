@@ -44,6 +44,9 @@
  21 密碼字串出現即紅(往來 043 第四項;另立,不改第 19 項):受管檔案(1_規格 / 2_指令 / 3_過程 / 5_產出 / 9_歸檔 / 程式樹)
     出現密碼字串 → 不過;比對字串不在本檔,由 tools\\pw_presence.py 從 D:\\smartpn-secrets\\pw_scan\\ 讀(DPAPI);讀不到 → 不過。
     全樹約 4.4 萬檔、實測 5 分 41 秒。往來 052 第 43 筆:preflight 不在 018 A-4 封閉清單裡,不算類 1 重活,直接跑、不經 heavy.py
+ 22 未回報的中樞工單(051 起)要有「## 中樞自驗」段(往來 051 第一項)
+ 23 未回報的中樞工單(060 起)每一項:具體數字 / 行號 / 檔案路徑那一行要帶出處(實得: / 推導:…沒驗過 / 【未量】 / 【要先查】);
+    三欄、``` 區塊、乾跑表、紅向與結果檔小節不算(往來 060 第一項;order_gate check 同一支 prov_problems)
 
 用法:python tools/preflight.py [--dc D:\\smartpn-datacenter\\DC] [--order 工單.md ...]
   不給 --order:檢查 2_指令\\ 頂層全部 工單_*.md / 夜間工單_*.md。
@@ -1034,8 +1037,82 @@ def c_hubself(dc):
 def run(dc, given=None, today=None):
     res = [c1(dc, given), c2(dc), c3(dc), c4(dc), c5(dc), c6(dc), c7(dc), c8(dc), c_snapshot(dc, today), c9(dc, given), c_errbook(dc),
            c_checkpoint(dc), c_cite(dc, given), c_clause(dc), c_judge(dc, given), c_selfcheck(dc, today), c_packlist(dc), c_heredoc(dc), c_facts(dc),
-           c_readline(dc), c_pw(dc), c_hubself(dc)]
+           c_readline(dc), c_pw(dc), c_hubself(dc), c_prov(dc)]
     return res
+
+
+# ── 23 數字與引用要帶出處(往來 060 第一項;只加,第 1~22 項一字不動)──────────────
+# 工單(060 起)每一個執行項裡,出現具體數字(檔數 / 位元組 / 筆數 / 行號 / 百分比 / 時間長度)或檔案路徑的那一行,
+# 同一行要有出處三種寫法之一:`實得:…` / `推導:…沒驗過` / 【未量】或【要先查】。缺 ⇒ 該項不過(order_gate exit 1)。
+# 不算的行:三欄那三行、``` 區塊、乾跑表兩個標記之間、標題含「紅向」或「結果檔」的小節(寫的是測試動作與要產出的檔,不是事實斷言)。
+# 「第 N 筆 / 項 / 條…」是編號不是量值;「」裡的字是引語不是量值 —— 兩者先抹掉再判數字。
+PROV_FROM = 60
+PROV_OK = re.compile(r'實得\s*[::]|推導\s*[::].*沒驗過|【未量】|【要先查】')
+PROV_ID = re.compile(r'第\s*[\d,~～\-、\s]+\s*(?:筆|項|條|節|點|批|輪|部|段|道|件|次|則|欄|層|步|類|號|格|章|組|台|版|天|列)')
+PROV_NUM = re.compile(r'(?<![\w.])\d[\d,]*(?:\.\d+)?\s*(?:個檔|筆|檔|位元組|bytes?|[KMG]B|b(?![A-Za-z])|%|％|分鐘|秒|小時|列|天)')
+PROV_LINENO = re.compile(r'第\s*\d+\s*(?:[~～\-]\s*\d+\s*)?行|(?<![A-Za-z0-9])L\d+')
+PROV_PATH = re.compile(r'[A-Za-z]:\\|[^\s`\\「」()(),、:;*|〈〉<>]+\\[^\s`「」]|[^\s`\\/「」()(),、:;*|〈〉<>]+?\.(?:md|py|csv|txt|json|bat|html|js|xlsx|db)(?![A-Za-z])')
+PROV_COLS = re.compile(r'^\s*(?:[-*]\s*|\|\s*)\**(?:模組|規格節次|依據 Jim 哪一句)\**')
+
+
+def item_text(text, title):
+    """該項標題之後到下一個同級或更高級標題之前的全文(與 order_gate.item_section 同一判法)。"""
+    hs = [(m.start(), len(m.group(1)), m.group(2), m.end()) for m in ITEM_HEAD.finditer(text)]
+    for i, (pos, lv, t, end) in enumerate(hs):
+        if t == title:
+            stop = next((h[0] for h in hs[i + 1:] if h[1] <= lv), len(text))
+            return text[end:stop]
+    return None
+
+
+def prov_problems(text, title):
+    """回 [(該項內第幾行, 缺出處的東西, 那一行前 60 字)]。"""
+    sec = item_text(text, title) or ''
+    out, fence, dry, skip = [], False, False, False
+    for i, ln in enumerate(sec.split('\n'), 1):
+        if ln.lstrip().startswith('```'):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        if re.match(r'\s*<!--\s*乾跑表', ln):
+            dry = '開始' in ln
+            continue
+        if dry:
+            continue
+        if re.match(r'\s*#{2,6}\s', ln):
+            skip = bool(re.search(r'紅向|結果檔', ln))
+            continue
+        if skip or PROV_COLS.match(ln) or PROV_OK.search(ln):
+            continue
+        bare = PROV_ID.sub('', re.sub(r'「[^「」]*」', '', ln))
+        what = [m.group(0) for m in PROV_NUM.finditer(bare)] + [m.group(0) for m in PROV_LINENO.finditer(bare)]
+        what += [m.group(0) for m in PROV_PATH.finditer(re.sub(r'「[^「」]*」', '', ln))]
+        if what:
+            out.append((i, what[:3], ln.strip()[:60]))
+    return out
+
+
+def c_prov(dc):
+    """23 未回報的中樞工單(060 起)每一項:數字與引用要帶出處(往來 060 第一項)。"""
+    ch = os.path.join(dc, '2_指令', CHANNEL)
+    if not os.path.isdir(ch):
+        return False, '沒有往來資料夾'
+    names = os.listdir(ch)
+    done = {n[:3] for n in names if re.match(r'\d{3}_執行端_回報_', n)}
+    bad, n_chk = [], 0
+    for n in sorted(names):
+        m = re.match(r'(\d{3})_中樞_.*\.md$', n)
+        if not m or int(m.group(1)) < PROV_FROM or m.group(1) in done:
+            continue
+        n_chk += 1
+        t = read(os.path.join(ch, n))
+        for title, _miss in order_items(t):
+            for i, what, s in prov_problems(t, title):
+                bad.append('%s〈%s〉項內第 %d 行 %s 沒有出處' % (n, title[:16], i, what))
+    if bad:
+        return False, '%d 處數字 / 引用沒有出處,例 %s' % (len(bad), bad[:3])
+    return True, '' if n_chk else '0 則(母體空)'
 
 
 def c_pw(dc):
@@ -1054,7 +1131,8 @@ def line(res):
 # 往來 035 第四項第 1 點:佇列空的輪只跑第 3、5、12 項(落檔與狀態一致性),其餘十六項跳過。項號 = run() 裡的順序。
 ITEMS = {3: lambda dc, given, today: c3(dc), 5: lambda dc, given, today: c5(dc), 12: lambda dc, given, today: c_checkpoint(dc),
          21: lambda dc, given, today: c_pw(dc),         # 往來 043 第四項:可單獨跑(往來 052 第 43 筆:直接跑,不經 heavy.py)
-         22: lambda dc, given, today: c_hubself(dc)}    # 往來 051 第一項
+         22: lambda dc, given, today: c_hubself(dc),    # 往來 051 第一項
+         23: lambda dc, given, today: c_prov(dc)}       # 往來 060 第一項
 
 
 def run_items(dc, items, given=None, today=None):

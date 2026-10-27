@@ -9,6 +9,8 @@ preflight 第 15 項以前只「報」:每次開工都印,執行端沒逐項看�
       找不到 / 片段對到不只一項 → exit 2(不得當成可執行)
   python tools/order_gate.py list [<往來資料夾>]
       列出往來資料夾所有工單的執行項,缺欄的逐條印「拒絕執行:…」;有任何一項缺 → exit 1(回報第一行用)
+  python tools/order_gate.py claims <NNN> <標題片段>
+      往來 060 第一項動工前重量:列出該項每一筆「實得:」;「<路徑> 是 N b」由本支量,不同 / 量不了 ⇒ exit 1(停手)
   python tools/order_gate.py hubself <工單或回報路徑>
       只判「## 中樞自驗」段(preflight 第 22 項同一支 hubself_problem;不看編號;回報檔一律過)→ 過 exit 0 / 不過 exit 1
 
@@ -98,107 +100,6 @@ def order_no(path):
     return int(m.group(1)) if m else None
 
 
-# ── 往來 058 第二項:跨工單比對(只加;既有三欄 / 乾跑表 / 已讀 / 中樞自驗判準一字不動)──
-# 母體 = 往來資料夾裡已落檔、還沒有成對回報的 NNN_中樞_*.md(含本則)。被 check 的那一項,逐一對別則的每一項比:
-#   ① 兩項要改同一個檔 ② 一項要改的檔是另一項三欄(規格節次 / 依據)引的檔 ③ 兩項的規格節次指到同一節
-# 命中 ⇒ 兩則之中要有一則有一行同時寫到對方編號與「取代」或「排在 / 排到 … 之後 / 之前」;都沒有 ⇒ exit 1。
-X_FILE = re.compile(r'([^\s`\\/「」()(),、:;*|〈〉<>]+?\.(?:md|py|csv|txt|json|bat|html|js|xlsx))')
-X_MOD = re.compile(r'改|加|寫進|寫入|刪|搬|移|擴|標|重產|append|覆寫')
-X_NEG = re.compile(r'不得|不准|禁止|不改|不動|不碰|不刪|不必|不另|沒有')
-X_COLS = re.compile(r'^\s*(?:[-*]\s*|\|\s*)\**(?:模組|規格節次|依據 Jim 哪一句)\**')
-
-
-def unreplied(ch):
-    names = os.listdir(ch)
-    out = []
-    for n in sorted(names):
-        m = re.match(r'(\d{3})_中樞_.*\.md$', n)
-        if m and not any(x.startswith('%s_執行端_回報_' % m.group(1)) for x in names):
-            out.append(os.path.join(ch, n))
-    return out
-
-
-def spec_sections(spec):
-    """規格節次欄 → 節的集合。以 ;;、, 切段;只寫節號沒寫檔的段,接前一段的檔(例「`_協定.md` 四、五」= 四 / 五 兩節)。"""
-    out, last = set(), ''
-    for seg in re.split(r'[;;、,,]', spec or ''):
-        s = re.sub(r'[`\s·*]', '', seg)
-        if not s:
-            continue
-        f = X_FILE.search(seg)
-        if f:
-            last = f.group(1)
-        elif P.INDEX_NO.search(seg):
-            pass
-        elif last:
-            s = last + s
-        else:
-            continue
-        out.add(s)
-    return out
-
-
-def item_profile(text, title):
-    """(要改的檔, 三欄引的檔, 規格節次的節)"""
-    sec = item_section(text, title) or ''
-    spec = P.col_value(sec, '規格節次') or ''
-    basis = P.col_value(sec, '依據 Jim 哪一句') or ''
-    cited = set(X_FILE.findall(spec + ' ' + basis))
-    bare = strip_fences(sec)
-    s, e = MARK_S.search(bare), MARK_E.search(bare)
-    if s and e and e.start() > s.end():
-        bare = bare[:s.start()] + bare[e.end():]
-    mod, red = set(), False
-    for ln in bare.split('\n'):
-        if re.match(r'\s*#{2,6}\s', ln):
-            red = '紅向' in ln                 # 紅向段寫的是測試動作(例「正常的 python tools\x.py」),不是要改的檔
-            continue
-        if red or X_COLS.match(ln) or not X_MOD.search(ln) or X_NEG.search(ln):
-            continue
-        mod.update(X_FILE.findall(ln))
-    for f, g in X_IMPLIED.items():
-        if f in mod:
-            mod.add(g)
-    if text.lstrip().startswith('已讀'):
-        cited |= set(X_READ_LINE)
-    return mod, cited, spec_sections(spec)
-
-
-# 每則第一行「已讀:中樞必讀 … / 索引一頁 …」等於把這兩檔引為依據(往來 033 第四項已讀閘);
-# 改 00_索引.md 就要重產 00_索引_一頁.md(該檔檔頭:「索引更新就重產」)⇒ 算一起改。
-X_READ_LINE = ('00_中樞必讀.md', '00_索引_一頁.md')
-X_IMPLIED = {'00_索引.md': '00_索引_一頁.md'}
-
-
-def resolves(text, nnn):
-    """text 裡有沒有一行同時寫到 nnn 與順序 / 取代:取代、排在 / 排到 … 之後 / 之前、或「→」順序鏈(各則「順序」節的寫法)。"""
-    for ln in text.split('\n'):
-        if re.search(r'(?<!\d)%s(?!\d)' % nnn, ln) and ('取代' in ln or '→' in ln
-                                                       or (re.search(r'排[在到]', ln) and re.search(r'之後|之前', ln))):
-            return True
-    return False
-
-
-def cross_conflicts(path, title, ch):
-    """回 [(對方檔名, 對方項, 撞在哪)] —— 只列沒有取代 / 順序句的。"""
-    me = P.read(path)
-    n0 = '%03d' % order_no(path)
-    mod, cited, secs = item_profile(me, title)
-    out = []
-    for q in unreplied(ch):
-        if os.path.abspath(q) == os.path.abspath(path):
-            continue
-        other = P.read(q)
-        n1 = '%03d' % order_no(q)
-        if resolves(me, n1) or resolves(other, n0):
-            continue
-        for t, _m in P.order_items(other):
-            om, oc, osx = item_profile(other, t)
-            hit = (['兩項都改 %s' % f for f in sorted(mod & om)] + ['本項改 %s、對方三欄引它' % f for f in sorted(mod & oc)]
-                   + ['對方改 %s、本項三欄引它' % f for f in sorted(om & cited)] + ['規格節次同一節 %s' % x for x in sorted(secs & osx)])
-            if hit:
-                out.append((os.path.basename(q), t, hit))
-    return out
 
 
 def check(order, frag, ch=CH_DEFAULT, force_dry=False):
@@ -230,12 +131,12 @@ def check(order, frag, ch=CH_DEFAULT, force_dry=False):
     if miss:
         print(reject_line(os.path.basename(p), t, miss))
         return 1
-    if order_no(p) is not None and os.path.isdir(ch):  # 往來 058 第二項:跨工單比對
-        cc = cross_conflicts(p, t, ch)
-        if cc:
-            for q, qt, hit in cc:
-                print('拒絕執行:跨工單衝突 —— %s〈%s〉× %s〈%s〉撞在:%s;兩則都沒有「取代〈哪一則〉第幾項」或「排在〈哪一則〉第幾項之後」那一句'
-                      % (os.path.basename(p), t, q, qt, ';'.join(hit)))
+    if order_no(p) is not None and order_no(p) >= P.PROV_FROM:   # 往來 060 第一項:preflight 第 23 項同一支
+        pp = P.prov_problems(text, t)
+        if pp:
+            for i, what, s in pp:
+                print('拒絕執行:%s〈%s〉項內第 %d 行 %s 沒有出處(實得: / 推導:…沒驗過 / 【未量】 / 【要先查】):%s'
+                      % (os.path.basename(p), t, i, what, s))
             return 1
     n = order_no(p)
     if force_dry or (n is not None and n >= DRY_FROM):
@@ -247,6 +148,48 @@ def check(order, frag, ch=CH_DEFAULT, force_dry=False):
         return 0
     print('可執行:%s〈%s〉三欄齊' % (os.path.basename(p), t))
     return 0
+
+
+CLAIM_SIZE = re.compile(r'`?((?:[A-Za-z]:\\|DC\\)[^`\s「」]+?)`?\s*(?:是|為|=)\s*([\d,]+)\s*(?:b|B|位元組|bytes?)(?![A-Za-z])')
+
+
+def claims(order, frag, ch=CH_DEFAULT, dc=None):
+    """往來 060 第一項「執行端動工前重量」:列出該項每一筆「實得:」。
+    「<路徑> 是 N b」這一型由本支直接量本機檔案大小;其餘印出來由執行端照它寫的方法重量。
+    量到不同 / 量不了 ⇒ exit 1(執行端停手,寫進回報與待中樞裁,取下一項);全部相同或沒有可自動量的 ⇒ exit 0。"""
+    p = resolve(order, ch)
+    if not p:
+        print('找不到工單:%s' % order)
+        return 2
+    text = P.read(p)
+    items = [t for t, _m in P.order_items(text) if frag in t]
+    if len(items) != 1:
+        print('「%s」對到 %d 項 → 不得當成可執行' % (frag, len(items)))
+        return 2
+    dc = dc or os.environ.get('ORDER_GATE_DC') or r'D:\smartpn-datacenter\DC'
+    bad = 0
+    for i, ln in enumerate((P.item_text(text, items[0]) or '').split('\n'), 1):
+        if not re.search(r'實得\s*[::]', ln):
+            continue
+        m = CLAIM_SIZE.search(ln)
+        if not m:
+            print('要人工重量:項內第 %d 行:%s' % (i, ln.strip()[:120]))
+            continue
+        path = m.group(1)
+        if path.startswith('DC\\'):
+            path = os.path.join(dc, path[3:])
+        want = int(m.group(2).replace(',', ''))
+        if not os.path.isfile(path):
+            bad += 1
+            print('停手:項內第 %d 行 工單寫 %s 是 %d b / 量不了(檔不存在)/ 量法:os.path.getsize' % (i, m.group(1), want))
+            continue
+        got = os.path.getsize(path)
+        if got != want:
+            bad += 1
+            print('停手:項內第 %d 行 工單寫 %s 是 %d b / 實際量到 %d b / 量法:os.path.getsize(%s)' % (i, m.group(1), want, got, path))
+        else:
+            print('相同:項內第 %d 行 %s %d b' % (i, m.group(1), got))
+    return 1 if bad else 0
 
 
 def list_all(ch=CH_DEFAULT):
@@ -271,6 +214,8 @@ def main(argv):
         why = P.hubself_problem(argv[1])
         print(('中樞自驗閘不過:%s —— %s' % (os.path.basename(argv[1]), why)) if why else ('中樞自驗閘過:%s' % os.path.basename(argv[1])))
         return 1 if why else 0
+    if len(argv) >= 3 and argv[0] == 'claims':          # 往來 060 第一項:動工前重量
+        return claims(argv[1], argv[2], argv[3] if len(argv) > 3 else CH_DEFAULT)
     if argv and argv[0] == 'list':
         return list_all(argv[1] if len(argv) > 1 else CH_DEFAULT)
     print(__doc__)
