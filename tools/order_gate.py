@@ -98,6 +98,109 @@ def order_no(path):
     return int(m.group(1)) if m else None
 
 
+# ── 往來 058 第二項:跨工單比對(只加;既有三欄 / 乾跑表 / 已讀 / 中樞自驗判準一字不動)──
+# 母體 = 往來資料夾裡已落檔、還沒有成對回報的 NNN_中樞_*.md(含本則)。被 check 的那一項,逐一對別則的每一項比:
+#   ① 兩項要改同一個檔 ② 一項要改的檔是另一項三欄(規格節次 / 依據)引的檔 ③ 兩項的規格節次指到同一節
+# 命中 ⇒ 兩則之中要有一則有一行同時寫到對方編號與「取代」或「排在 / 排到 … 之後 / 之前」;都沒有 ⇒ exit 1。
+X_FILE = re.compile(r'([^\s`\\/「」()(),、:;*|〈〉<>]+?\.(?:md|py|csv|txt|json|bat|html|js|xlsx))')
+X_MOD = re.compile(r'改|加|寫進|寫入|刪|搬|移|擴|標|重產|append|覆寫')
+X_NEG = re.compile(r'不得|不准|禁止|不改|不動|不碰|不刪|不必|不另|沒有')
+X_COLS = re.compile(r'^\s*(?:[-*]\s*|\|\s*)\**(?:模組|規格節次|依據 Jim 哪一句)\**')
+
+
+def unreplied(ch):
+    names = os.listdir(ch)
+    out = []
+    for n in sorted(names):
+        m = re.match(r'(\d{3})_中樞_.*\.md$', n)
+        if m and not any(x.startswith('%s_執行端_回報_' % m.group(1)) for x in names):
+            out.append(os.path.join(ch, n))
+    return out
+
+
+def spec_sections(spec):
+    """規格節次欄 → 節的集合。以 ;;、, 切段;只寫節號沒寫檔的段,接前一段的檔(例「`_協定.md` 四、五」= 四 / 五 兩節)。"""
+    out, last = set(), ''
+    for seg in re.split(r'[;;、,,]', spec or ''):
+        s = re.sub(r'[`\s·*]', '', seg)
+        if not s:
+            continue
+        f = X_FILE.search(seg)
+        if f:
+            last = f.group(1)
+        elif P.INDEX_NO.search(seg):
+            pass
+        elif last:
+            s = last + s
+        else:
+            continue
+        out.add(s)
+    return out
+
+
+def item_profile(text, title):
+    """(要改的檔, 三欄引的檔, 規格節次的節)"""
+    sec = item_section(text, title) or ''
+    spec = P.col_value(sec, '規格節次') or ''
+    basis = P.col_value(sec, '依據 Jim 哪一句') or ''
+    cited = set(X_FILE.findall(spec + ' ' + basis))
+    bare = strip_fences(sec)
+    s, e = MARK_S.search(bare), MARK_E.search(bare)
+    if s and e and e.start() > s.end():
+        bare = bare[:s.start()] + bare[e.end():]
+    mod, red = set(), False
+    for ln in bare.split('\n'):
+        if re.match(r'\s*#{2,6}\s', ln):
+            red = '紅向' in ln                 # 紅向段寫的是測試動作(例「正常的 python tools\x.py」),不是要改的檔
+            continue
+        if red or X_COLS.match(ln) or not X_MOD.search(ln) or X_NEG.search(ln):
+            continue
+        mod.update(X_FILE.findall(ln))
+    for f, g in X_IMPLIED.items():
+        if f in mod:
+            mod.add(g)
+    if text.lstrip().startswith('已讀'):
+        cited |= set(X_READ_LINE)
+    return mod, cited, spec_sections(spec)
+
+
+# 每則第一行「已讀:中樞必讀 … / 索引一頁 …」等於把這兩檔引為依據(往來 033 第四項已讀閘);
+# 改 00_索引.md 就要重產 00_索引_一頁.md(該檔檔頭:「索引更新就重產」)⇒ 算一起改。
+X_READ_LINE = ('00_中樞必讀.md', '00_索引_一頁.md')
+X_IMPLIED = {'00_索引.md': '00_索引_一頁.md'}
+
+
+def resolves(text, nnn):
+    """text 裡有沒有一行同時寫到 nnn 與順序 / 取代:取代、排在 / 排到 … 之後 / 之前、或「→」順序鏈(各則「順序」節的寫法)。"""
+    for ln in text.split('\n'):
+        if re.search(r'(?<!\d)%s(?!\d)' % nnn, ln) and ('取代' in ln or '→' in ln
+                                                       or (re.search(r'排[在到]', ln) and re.search(r'之後|之前', ln))):
+            return True
+    return False
+
+
+def cross_conflicts(path, title, ch):
+    """回 [(對方檔名, 對方項, 撞在哪)] —— 只列沒有取代 / 順序句的。"""
+    me = P.read(path)
+    n0 = '%03d' % order_no(path)
+    mod, cited, secs = item_profile(me, title)
+    out = []
+    for q in unreplied(ch):
+        if os.path.abspath(q) == os.path.abspath(path):
+            continue
+        other = P.read(q)
+        n1 = '%03d' % order_no(q)
+        if resolves(me, n1) or resolves(other, n0):
+            continue
+        for t, _m in P.order_items(other):
+            om, oc, osx = item_profile(other, t)
+            hit = (['兩項都改 %s' % f for f in sorted(mod & om)] + ['本項改 %s、對方三欄引它' % f for f in sorted(mod & oc)]
+                   + ['對方改 %s、本項三欄引它' % f for f in sorted(om & cited)] + ['規格節次同一節 %s' % x for x in sorted(secs & osx)])
+            if hit:
+                out.append((os.path.basename(q), t, hit))
+    return out
+
+
 def check(order, frag, ch=CH_DEFAULT, force_dry=False):
     p = resolve(order, ch)
     if not p:
@@ -127,6 +230,13 @@ def check(order, frag, ch=CH_DEFAULT, force_dry=False):
     if miss:
         print(reject_line(os.path.basename(p), t, miss))
         return 1
+    if order_no(p) is not None and os.path.isdir(ch):  # 往來 058 第二項:跨工單比對
+        cc = cross_conflicts(p, t, ch)
+        if cc:
+            for q, qt, hit in cc:
+                print('拒絕執行:跨工單衝突 —— %s〈%s〉× %s〈%s〉撞在:%s;兩則都沒有「取代〈哪一則〉第幾項」或「排在〈哪一則〉第幾項之後」那一句'
+                      % (os.path.basename(p), t, q, qt, ';'.join(hit)))
+            return 1
     n = order_no(p)
     if force_dry or (n is not None and n >= DRY_FROM):
         why = dryrun_problem(text, t)
