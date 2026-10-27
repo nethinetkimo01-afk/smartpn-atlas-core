@@ -103,6 +103,16 @@ def scan(root):
 
 
 CLEANUP_REL = 'deploy_129/_cleanup_old.py'
+# 往來 057 第 45 筆:兩支測試檔清的是自己建的假排程 ⇒ 五-1 白名單,逐檔逐行逐字寫死(不得用萬用字元);
+# 行號或字一變就不算白名單,照舊紅。
+SCAN_ALLOW = (
+    ('test_cleanup_old.py', 81, "subprocess.run(['schtasks', '/Delete', '/TN', TASK, '/F'], capture_output=True)"),
+    ('test_install_drill_v2.py', 203, "subprocess.run(['schtasks', '/delete', '/tn', t, '/f'], capture_output=True)"),
+)
+
+
+def not_allowed(hits):
+    return [h for h in hits if (h[0], h[1], h[2]) not in SCAN_ALLOW]
 
 
 def cleanup_task_check(path, tag, record=True):
@@ -249,9 +259,14 @@ def main():
 
     # ── 五 靜態掃描 ──
     hits_all = scan(ROOT)
-    hits = [h for h in hits_all if h[0] != CLEANUP_REL]
+    hits = not_allowed([h for h in hits_all if h[0] != CLEANUP_REL])
     hits_c = [h for h in hits_all if h[0] == CLEANUP_REL]
-    ck('五-1 全樹沒有任何一處(sched_guard 與 _cleanup_old 以外)直接 `schtasks … /delete`、`/change … /disable`、Unregister-/Disable-/Set-ScheduledTask', not hits, hits[:8])
+    allow_hit = [h for h in hits_all if (h[0], h[1], h[2]) in SCAN_ALLOW]
+    ck('五-1a 白名單兩行(往來 057 第 45 筆)都還在原檔原行原字(白名單沒有空掛)', len(allow_hit) == len(SCAN_ALLOW), allow_hit)
+    ck('五-1c 白名單不是萬用:同字搬到別行、或同行換一個字 ⇒ 不算白名單',
+       not_allowed([('test_cleanup_old.py', 82, SCAN_ALLOW[0][2]), ('test_install_drill_v2.py', 203, SCAN_ALLOW[1][2] + ' ')])
+       == [('test_cleanup_old.py', 82, SCAN_ALLOW[0][2]), ('test_install_drill_v2.py', 203, SCAN_ALLOW[1][2] + ' ')])
+    ck('五-1 全樹沒有任何一處(sched_guard 與 _cleanup_old 以外,及 057 第 45 筆白名單兩行以外)直接 `schtasks … /delete`、`/change … /disable`、Unregister-/Disable-/Set-ScheduledTask', not hits, hits[:8])
     ck('五-1b _cleanup_old.py 只有 delete_item 那一行 /Delete(往來 022 第 5 筆),且六-1~六-3 全過',
        len(hits_c) == 1 and "_run(['schtasks', '/Delete', '/TN', it['name'], '/F'])" in hits_c[0][2] and all(ok6[:3]), (hits_c, ok6[:3]))
     d = tempfile.mkdtemp(prefix='sgscan_')

@@ -35,7 +35,8 @@
 直到下一輪正常收工(finish)才拿掉。
 
 另兩個入口:
-  --hold <誰>        互動 session 開工時在背景跑,持輪鎖到被停為止(避免排程與互動 session 同樹互殺)
+  --hold <誰>        互動 session 開工時在背景跑,持輪鎖到被停為止(避免排程與互動 session 同樹互殺);
+                     持鎖期間心跳是「開工」⇒ 每 BEAT_SEC 刷新時間(往來 057 第 39 筆)
   --beat <狀態> <在做> [<上一輪結果>]   持鎖者(互動 session / 派出去的 claude)自己寫心跳
 
 測試用環境變數:DOORBELL_DC、DOORBELL_LOCKDIR、DOORBELL_DISPATCH(claude / none)、DOORBELL_NOW、
@@ -1041,7 +1042,16 @@ def hold(who):
     log_line('| %s | 互動持鎖 | %s | 排程輪在此期間會疊跑結束 |' % (now(), who))
     print('持鎖:%s(停掉本行程即放鎖)' % who, flush=True)
     while True:
-        time.sleep(60)
+        time.sleep(BEAT_SEC)
+        hold_beat()
+
+
+def hold_beat():
+    """往來 057 第 39 筆:互動持鎖期間也每 BEAT_SEC 刷新心跳時間,與排程輪一致(017 第一項)。
+    只在心跳狀態是「開工」時刷新,狀態、現在在做、上一輪結果照舊;收工 / 佇列空不動(不會被判死,不必刷)。"""
+    h = read_heart()
+    if h.get('狀態') == '開工':
+        beat('開工', h.get('現在在做') or '不明', h.get('上一輪結果', last_result()))
 
 
 def main(argv):

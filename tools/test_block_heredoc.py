@@ -23,12 +23,20 @@ BLOCK = [
     ('P2', 'python - <<EOF\nprint(1)\nEOF'),
     ('P3', 'cat <<-END > y.txt\n\tz\nEND'),
     ('P4', "cd x; python -I - <<'X' 2>/dev/null || true\nX\necho skip"),
+    # 往來 057 第 37 筆:從 stdin 跑 Python(沒有 heredoc 也擋)
+    ('P5', 'python3 -'),
+    ('P6', 'cd x && python - 2>/dev/null; true'),
+    ('P7', 'python -I - < x.py'),
 ]
 PASS = [
     ('N1', 'Bash', 'python tools/preflight.py | head -1'),
     ('N2', 'Bash', 'python -c "s = \'<<EOF\'; print(s)"'),
     ('N3', 'Bash', 'git commit -q -F - <<< ""'),
     ('N4', 'Write', "cat > x <<'EOF'"),
+    ('N5', 'Bash', 'python tools\\x.py'),
+    ('N6', 'Bash', 'python -c "import sys; print(sys.argv)" -'),
+    ('N7', 'Bash', 'python -m pytest -q tools/test_x.py'),
+    ('N8', 'Bash', 'python tools/order_gate.py check 057 "-"'),
 ]
 
 
@@ -64,8 +72,14 @@ try:
     rh = os.path.join(tmp, 'hooks', 'block_heredoc.py')
     open(rh, 'w', encoding='utf-8').write(red)
     v = RF.judge('鉤子判法拿掉(永遠放行)', 'P1', RF.observations(base), run(rh))
+    # R2(往來 057 第 37 筆):stdin 判法拿掉 → P5(python3 -)必須翻紅
+    red2 = RF.replace_once(src, 'if stdin_python(cmd):', 'if False and stdin_python(cmd):')
+    assert 'if False and stdin_python(cmd):' in red2
+    open(rh, 'w', encoding='utf-8').write(red2)
+    v2 = RF.judge('stdin 判法拿掉(python - 放行)', 'P5', RF.observations(base), run(rh))
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
-print(' ', v.state, v.name if hasattr(v, 'name') else '', getattr(v, 'why', ''))
-print(RF.summary([v]))
-sys.exit(0 if v.state == RF.VALID else 1)
+for x in (v, v2):
+    print(' ', x.state, x.name if hasattr(x, 'name') else '', getattr(x, 'why', ''))
+print(RF.summary([v, v2]))
+sys.exit(0 if v.state == RF.VALID and v2.state == RF.VALID else 1)
