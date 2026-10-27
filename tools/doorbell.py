@@ -28,12 +28,19 @@
   派出去的 claude 每次 --beat 更新項目與起始時間;週期心跳順手記可用記憶體;claude 正常結束(exit 0)才刪。
   claude 異常結束(被砍 / exit 非 0)→ 不寫收工、不刪 CURRENT,留給下一輪判死並寫進心跳帳。
 
+往來 055 第二項(門鈴看門狗):排程輪開場拿不到輪鎖、持鎖者是「排程輪」且已持鎖超過 STUCK_SEC(預設 180 分)
+⇒ 心跳帳記「上一輪逾時收掉」一行、換一把新鎖(round_epoch.txt 加 1,鎖檔改 round.<N>.lock)、本輪照常開工。
+不殺任何行程(Windows 檔案鎖別的行程放不掉,所以換鎖不是解鎖;舊行程自己結束或留著都不管)。
+互動持鎖(--hold)不收。收掉過 ⇒ 心跳「現在在做」尾巴加「(上一輪逾時收掉,見心跳帳 HH:MM)」,
+直到下一輪正常收工(finish)才拿掉。
+
 另兩個入口:
   --hold <誰>        互動 session 開工時在背景跑,持輪鎖到被停為止(避免排程與互動 session 同樹互殺)
   --beat <狀態> <在做> [<上一輪結果>]   持鎖者(互動 session / 派出去的 claude)自己寫心跳
 
 測試用環境變數:DOORBELL_DC、DOORBELL_LOCKDIR、DOORBELL_DISPATCH(claude / none)、DOORBELL_NOW、
-DOORBELL_CLAUDE(.py = 用本 python 跑的假 claude)、DOORBELL_CURRENT、DOORBELL_BEAT_SEC、DOORBELL_DEAD_SEC。
+DOORBELL_CLAUDE(.py = 用本 python 跑的假 claude)、DOORBELL_CURRENT、DOORBELL_BEAT_SEC、DOORBELL_DEAD_SEC、
+DOORBELL_STUCK_SEC。
 """
 import ctypes
 import datetime
@@ -68,6 +75,7 @@ ROUND_TIMEOUT = 6 * 3600          # 一輪最長 6 小時;超過算不過(下一
 CURRENT = os.environ.get('DOORBELL_CURRENT', r'D:\smartpn-station\doorbell_current.json')   # 017 第三項:不進 DC、不進 repo
 BEAT_SEC = int(os.environ.get('DOORBELL_BEAT_SEC') or 120)    # 017 第一項:中樞定的預設值,不是門檻
 DEAD_SEC = int(os.environ.get('DOORBELL_DEAD_SEC') or 300)    # 017 第一項:同上
+STUCK_SEC = int(os.environ.get('DOORBELL_STUCK_SEC') or 180 * 60)   # 往來 055 第二項:逾時門檻,不是判準
 
 CHANNEL_REL = r'2_指令\00_中樞與執行端往來'
 HEART_REL = '00_心跳.md'
@@ -205,6 +213,8 @@ def read_queue():
 
 def beat(state, doing, last):
     t = now()
+    doing = doing + note_suffix(doing)                # 往來 055 第二項第 2 點
+
     body = '時間:%s\n狀態:%s\n現在在做:%s\n上一輪結果:%s\n' % (t, state, doing, last) + progress_lines(doing)   # 035 第二項第 1 點
     open(p(HEART_REL), 'w', encoding='utf-8', newline='\n').write(body)        # 唯一例外:原地覆寫
     log_line('| %s | %s | %s | %s |' % (t, state, doing, last))
@@ -574,7 +584,7 @@ def save_demoted(v):
 def _bare(doing):
     """卡在哪一項 ≠ 待中樞裁存量 / 乾淨資料變大:把開場加的尾巴拿掉再拿去當「卡在」(往來 050 第二、四項)。"""
     while True:
-        s = re.sub(r'[\(（](?:待中樞裁(?:還剩|清單讀不到)|乾淨資料變大)[^\)）]*[\)）]$', '', doing)
+        s = re.sub(r'[\(（](?:待中樞裁(?:還剩|清單讀不到)|乾淨資料變大|上一輪逾時收掉)[^\)）]*[\)）]$', '', doing)
         if s == doing:
             return s
         doing = s
@@ -643,6 +653,7 @@ def opening(doing):
 
 def finish(state, doing, res, line=None):
     """一輪的收場:記一筆進度 → 空轉警報(1-3 三件,順序不得換)→ 寫收場心跳。"""
+    clear_note()                                      # 往來 055 第二項第 2 點:正常收工才拿掉括號
     rid = now()
     s = progress_round(rid)
     streak = s[3] if s else 0
@@ -757,16 +768,95 @@ def entry_check():
 
 # ---------- 鎖 ----------
 
+_MY_EPOCH = None                                      # 本行程拿到的是第幾把鎖(往來 055 第二項)
+
+
+def lock_epoch():
+    """往來 055 第二項:現在用第幾把輪鎖(LOCKDIR\\round_epoch.txt;沒有 = 0 = 原本的 round.lock)。"""
+    try:
+        return int(open(os.path.join(LOCKDIR, 'round_epoch.txt'), encoding='utf-8').read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
 def take_lock():
     """拿到 → 回傳開著的檔案(行程活著就一直持有);拿不到 → None。"""
+    global _MY_EPOCH
     os.makedirs(LOCKDIR, exist_ok=True)
-    fh = open(os.path.join(LOCKDIR, 'round.lock'), 'a+b')
+    n = lock_epoch()
+    fh = open(os.path.join(LOCKDIR, 'round.lock' if n == 0 else 'round.%d.lock' % n), 'a+b')
     try:
         fh.seek(0)
         msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
     except OSError:
         fh.close()
         return None
+    _MY_EPOCH = n
+    return fh
+
+
+NOTE_NAME = 'timeout_note.json'
+
+
+def read_note():
+    try:
+        return json.load(open(os.path.join(LOCKDIR, NOTE_NAME), encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def note_suffix(doing):
+    """往來 055 第二項第 2 點:收掉過 ⇒「現在在做」尾巴加一句,直到下一輪正常收工。"""
+    n = read_note()
+    if not n:
+        return ''
+    s = '(上一輪逾時收掉,見心跳帳 %s)' % n.get('at', '時間不明')
+    return '' if s in doing else s
+
+
+def clear_note():
+    """finish() 開頭呼叫:收掉的那一輪自己不清;之後(同一把鎖或更新的鎖)正常收工的那一輪才清。
+    被收掉的舊行程(鎖比較舊)晚點收工也不清。"""
+    n = read_note()
+    if not n or n.get('pid') == os.getpid() or _MY_EPOCH is None or _MY_EPOCH < n.get('epoch', 0):
+        return
+    try:
+        os.remove(os.path.join(LOCKDIR, NOTE_NAME))
+    except OSError:
+        pass
+
+
+def holder_start(h):
+    """holder.txt「誰 / pid N / ISO 時間」→ (誰, pid, 開始時間);讀不懂的欄回 None。"""
+    parts = [x.strip() for x in h.split(' / ')]
+    if len(parts) < 3:
+        return None, None, None
+    m = re.match(r'pid (\d+)$', parts[-2])
+    return ' / '.join(parts[:-2]), (int(m.group(1)) if m else None), _ts(parts[-1])
+
+
+def watchdog():
+    """往來 055 第二項第 1 點:輪鎖被「排程輪」持有超過 STUCK_SEC ⇒ 心跳帳記一行、換一把新鎖、回傳開著的新鎖;
+    沒逾時 / 不是排程輪 / 時間讀不懂 → None(照舊判疊跑)。不殺任何行程。"""
+    h = holder()
+    who, pid, t = holder_start(h)
+    n = _ts(now())
+    if who != '排程輪' or t is None or n is None:
+        return None
+    age = (n - t).total_seconds()
+    if age <= STUCK_SEC:
+        return None
+    doing = (read_heart().get('現在在做') or '不明').replace('|', '/')
+    log_line('| %s | 上一輪逾時收掉 | 開始時間:%s / 已跑 %d 分鐘 / 持鎖 pid %s / 最後一次 beat 的「現在在做」逐字:%s '
+             '| 只換新鎖、沒有殺任何行程;門檻 %d 分(往來 055 第二項) |'
+             % (now(), t.isoformat(), age // 60, pid if pid is not None else '不明', doing, STUCK_SEC // 60))
+    e = lock_epoch() + 1
+    open(os.path.join(LOCKDIR, 'round_epoch.txt'), 'w', encoding='utf-8', newline='\n').write('%d\n' % e)
+    fh = take_lock()
+    if fh is None:                                    # 新鎖被別人先拿走:照疊跑
+        return None
+    with open(os.path.join(LOCKDIR, NOTE_NAME), 'w', encoding='utf-8') as f:
+        json.dump({'at': n.strftime('%H:%M'), 'pid': os.getpid(), 'epoch': e}, f, ensure_ascii=False)
     return fh
 
 
@@ -848,6 +938,8 @@ def dispatch(task_line, logname):
 
 def round_():
     fh = take_lock()
+    if fh is None:
+        fh = watchdog()                               # 往來 055 第二項:持鎖超過 STUCK_SEC ⇒ 換新鎖照常開工
     if fh is None:
         log_line('| %s | 疊跑 | 持鎖者:%s | 本輪直接結束,00_心跳.md 未動;唯讀掃到未回報:%s |'
                  % (now(), holder(), '、'.join(unreplied()) or '無'))
