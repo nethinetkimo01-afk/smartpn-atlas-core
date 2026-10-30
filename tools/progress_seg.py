@@ -28,8 +28,10 @@ def segments(text):
     out = []
     for m in SEG.finditer(text, 0, end0):
         s = m.start()
-        e = text.find('\n', s)
+        e = text.find('\n\n', s)                     # 一段到下一個空行(docstring 那一句;原本只取第一行,子彈列會留在原處)
         e = end0 if e < 0 or e > end0 else e
+        nxt = SEG.search(text, s + 1, e)              # 下一段緊接在後、中間沒空行 ⇒ 切在下一段之前
+        e = text.rfind('\n', s, nxt.start()) if nxt else e
         out.append((s, e, text.count('\n', 0, s) + 1, text[s:e]))
     return out
 
