@@ -1062,6 +1062,14 @@ PROV_NUM = re.compile(r'(?<![\w.])\d[\d,]*(?:\.\d+)?\s*(?:個檔|筆|檔|位元�
 PROV_LINENO = re.compile(r'第\s*\d+\s*(?:[~～\-]\s*\d+\s*)?行|(?<![A-Za-z0-9])L\d+')
 PROV_PATH = re.compile(r'[A-Za-z]:\\|[^\s`\\「」()(),、:;*|〈〉<>]+\\[^\s`「」]|[^\s`\\/「」()(),、:;*|〈〉<>]+?\.(?:md|py|csv|txt|json|bat|html|js|xlsx|db)(?![A-Za-z])')
 PROV_COLS = re.compile(r'^\s*(?:[-*]\s*|\|\s*)\**(?:模組|規格節次|依據 Jim 哪一句)\**')
+# 往來 071 第一項收窄:只有【描述現況】的子句要出處;【指派動作】【禁止動作】【工單要產生的新檔名】不要。
+# 一行先抹掉「」引語,再照全形逗號 / 分號 / 句號 / 全形冒號切子句(半形逗號 / 冒號不切:數字千分位、磁碟代號);
+# 子句有指派 / 禁止語(PROV_ACT)且沒有現況語(PROV_STATE)⇒ 該子句不判;其餘子句照 060 原判法判數字 / 行號 / 路徑。
+# 兩者都有(例「現在已寫進 X 共 50 筆」)⇒ 照判,寧可多擋。
+PROV_CLAUSE = re.compile('[，；;。：]')   # 全形逗號 / 全形分號 / 半形分號 / 句號 / 全形冒號
+PROV_CODE = re.compile(r'`[^`]*`')                        # 反引號裡是路徑 / 檔名本身,不拿來判指派 / 現況語(例 `_已結案\`)
+PROV_ACT = re.compile(r'不得|不要|不准|禁止|不碰|不殺|不關|不刪|不進|勿|一律|只留|把|將|請|寫|移|放|建|存|搬|落檔|量|跑|截圖|照抄|標出|列出|打開|改|刪|產生|⇒')
+PROV_STATE = re.compile(r'現在|目前|現行|現有|共\s*\d|已|了|讀到|量到|實測|還剩|剩下|是|有\s*\d')
 
 
 def item_text(text, title):
@@ -1094,9 +1102,14 @@ def prov_problems(text, title):
             continue
         if skip or PROV_COLS.match(ln) or PROV_OK.search(ln):
             continue
-        bare = PROV_ID.sub('', re.sub(r'「[^「」]*」', '', ln))
-        what = [m.group(0) for m in PROV_NUM.finditer(bare)] + [m.group(0) for m in PROV_LINENO.finditer(bare)]
-        what += [m.group(0) for m in PROV_PATH.finditer(re.sub(r'「[^「」]*」', '', ln))]
+        what = []
+        for cl in PROV_CLAUSE.split(re.sub(r'「[^「」]*」', '', ln)):   # 往來 071 第一項:逐子句判,指派 / 禁止子句不要出處
+            talk = PROV_CODE.sub('', cl)
+            if PROV_ACT.search(talk) and not PROV_STATE.search(talk):
+                continue
+            bare = PROV_ID.sub('', cl)
+            what += [m.group(0) for m in PROV_NUM.finditer(bare)] + [m.group(0) for m in PROV_LINENO.finditer(bare)]
+            what += [m.group(0) for m in PROV_PATH.finditer(cl)]
         if what:
             out.append((i, what[:3], ln.strip()[:60]))
     return out
