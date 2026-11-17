@@ -1801,7 +1801,8 @@ def add_art():
     header_id = data.get('header_id')
     if not art or not header_id:
         return jsonify({'ok': False, 'error': 'art and header_id required'}), 400
-    return jsonify(db.add_art_to_header(art, int(header_id)))
+    # IE-O04：ART 已在別 Model → 409（與 /api/model/<id>/add_art 同 `_dup_json`）
+    return _dup_json(db.add_art_to_header(art, int(header_id)))
 
 # ── Lookup ────────────────────────────────────────────────────────────────────
 
@@ -3142,10 +3143,11 @@ def ie_add_art():
     # ★F-028（Jim 2026-08-01 更正 F-027）：**新增 ART 是編輯者做得到的事**。
     #   manager only 的是「建鞋型／刪鞋型／Model 管理／鎖定解鎖／審核」——新增 ART 不在其中。
     #   原本掛 _require_manager() → 編輯者 403（C-007c 動線實測 E-10 實得）。
+    # ★IE-O04／備查 WD-IE-01：已掛別 Model 的 ART 再掛 → 409 + 指名現掛 Model（`_dup_json`）。
     err = _require_art_adder()
     if err: return err
     d = request.get_json(force=True) or {}
-    return jsonify(db.add_art_to_header(d.get('art', ''), d.get('header_id')))
+    return _dup_json(db.add_art_to_header(d.get('art', ''), d.get('header_id')))
 
 # ── Model 車 v2（M022）：Model 唯一鍵層 + ART 移轉（只動歸屬指標，ie_process 零觸碰）──
 @app.route('/api/models', methods=['GET'])

@@ -1764,24 +1764,8 @@ def delete_ie_stage(stage_id, header_id, user=None):
         conn.close()
 
 # ── IE ART management ────────────────────────────────────────────────────────
-
-def add_art_to_header(art, header_id):
-    art = art.strip()
-    if not art:
-        return {'ok': False, 'error': 'ART不能空白'}
-    conn = get_conn()
-    try:
-        existing = conn.execute('SELECT id FROM ob_header WHERE id=?', (header_id,)).fetchone()
-        if not existing:
-            conn.close()
-            return {'ok': False, 'error': '鞋型不存在'}
-        conn.execute('INSERT OR IGNORE INTO ob_articles (header_id, art) VALUES (?,?)', (header_id, art))
-        conn.commit()
-        return {'ok': True}
-    except Exception as e:
-        return {'ok': False, 'error': str(e)}
-    finally:
-        conn.close()
+# ★`add_art_to_header` 定義在下方「★c-2c 修復」段（與 `add_art_to_model` 同檔、
+#   含 IE-O04 跨 Model 擋掛）。此處不留第二份舊實作，避免後定義覆蓋前定義時漏改。
 
 def update_ie_header_season(header_id, season):
     conn = get_conn()
@@ -2280,16 +2264,46 @@ def update_ie_mp(header_id, cutting, stitching, assembly, stock):
 
 
 def add_art_to_header(art, header_id):
-    """Add an ART to an existing ob_header. Silently ignores if already present."""
+    """Add an ART to an existing ob_header.
+
+    ★IE-O04／備查 WD-IE-01：若此 header 已歸屬某 Model，且該 ART 已掛在別的 Model →
+      當場擋下並指名現掛哪一個（與 `add_art_to_model` 同口徑）。同 Model 同 ART 亦擋。
+      header 尚無 model_id（未歸屬）→ 仍只掛 header，不發明 Model。
+    """
+    a = (art or '').strip()
+    if not a:
+        return {'ok': False, 'error': 'ART不能空白'}
     conn = get_conn()
     try:
-        conn.execute(
-            'INSERT OR IGNORE INTO ob_articles (header_id, art) VALUES (?,?)',
-            (header_id, art.strip())
-        )
+        if not conn.execute('SELECT 1 FROM ob_header WHERE id=?', (header_id,)).fetchone():
+            return {'ok': False, 'error': '鞋型不存在'}
+        # 此 header 目前掛在哪個 Model（兄弟 ART 的 model_id；無 → 未歸屬）
+        row = conn.execute(
+            'SELECT model_id FROM ob_articles WHERE header_id=? AND model_id IS NOT NULL '
+            'ORDER BY id LIMIT 1', (header_id,)).fetchone()
+        mid = row['model_id'] if row else None
+        if mid is not None:
+            other = _art_other_model(conn, a, mid)
+            if other:
+                return _art_in_other_model_error(a, other)
+            ex = _unique_find(conn, mid, a)
+            if ex:
+                return _unique_dup_error(a, ex, code='ART_DUP_IN_MODEL')
+            conn.execute(
+                'INSERT OR IGNORE INTO ob_articles (header_id, art, model_id) VALUES (?,?,?)',
+                (header_id, a, mid))
+        else:
+            # 未歸屬 header：仍擋「此 ART 已掛在任一 Model」(再掛等於第二掛)
+            other = _art_other_model(conn, a, None)
+            if other:
+                return _art_in_other_model_error(a, other)
+            conn.execute(
+                'INSERT OR IGNORE INTO ob_articles (header_id, art) VALUES (?,?)',
+                (header_id, a))
         conn.commit()
         return {'ok': True}
     except Exception as e:
+        conn.rollback()
         return {'ok': False, 'error': str(e)}
     finally:
         conn.close()
@@ -2668,9 +2682,19 @@ def _art_other_model(conn, art, model_id, exclude=()):
 
 
 def _art_in_other_model_error(art, other):
-    nm = (other.get('display_name') or other.get('model_key') or ('#%s' % other['model_id']))
+    """IE-O04／備查 WD-IE-01：擋第二掛時必須指名現掛哪一個 Model。
+
+    ★指名鍵＝model_key（Model 編號）。display_name 是鞋型名，F-007 允許多 Model 同鞋名，
+      只報鞋名會指不清是哪一顆 Model。model_key 空（IE-P10 匯空）→ 顯示「—」並帶 model_id。
+    """
+    key = (other.get('model_key') or '').strip() or '—'
+    nm = (other.get('display_name') or '').strip()
+    mid = other.get('model_id')
+    where = 'Model「%s」%s' % (key, ('(鞋型 %s)' % nm) if nm else '')
+    if key == '—' and mid is not None:
+        where += '(model_id=%s)' % mid
     return {'ok': False, 'code': 'ART_IN_OTHER_MODEL', 'current_model': other,
-            'error': 'ART「%s」已經掛在 Model「%s」底下;同一個 ART 不能掛在兩個 Model。要換請先從那個 Model 搬移,不要重複新增。' % (art, nm)}
+            'error': 'ART「%s」已經掛在 %s 底下;同一個 ART 不能掛在兩個 Model。要換請先從那個 Model 搬移,不要重複新增。' % (art, where)}
 
 
 # ── ★防呆:Model + ART + EOLR 唯一值不得建出第二筆(規格書修正單_20261012_唯一值重複…_v2 條 6;Jim 2026-10-12 13:56「未來要做防呆」)──
