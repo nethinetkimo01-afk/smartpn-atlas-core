@@ -192,6 +192,8 @@ tr.mrow.mine td.mk{color:#1f7a4d}
   <button class="btn" id="btn-machine-admin" onclick="location.href='/admin/machine-types'">機器名稱</button>
   <!-- ★2026-10-19 往來 009 第二節:LC 成本表查詢頁入口。看 = 五個角色都可;匯入在查詢頁內,只有 manager / admin 有入口 -->
   <button class="btn" id="btn-lc" onclick="location.href='/lc'"></button>
+  <!-- ★CHG-11／WD-IE-AI-01：AI 整理資料本機試跑入口（乾淨樣例；不寫回；不接正式 API） -->
+  <button class="btn" id="btn-ai-organize" onclick="location.href='/ie/ai-organize'">AI整理試跑</button>
   <!-- ★2026-10-08 中樞裁:IE 表頁簽也要有【帳號管理】入口(原本只掛在編制表頁簽)。位置與樣式比照上面【機器名稱】。
        權限與原來完全相同:admin / manager 看得到、進得去;editor / viewer 入口節點數 0(從 DOM 拿掉,不是 display:none);
        直打 /api/users 後端仍回 403(_require_manager,一個字沒動)。 -->

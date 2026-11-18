@@ -1,0 +1,63 @@
+{
+  "meta": {
+    "layer": "L3",
+    "hygiene": "clean",
+    "label": "clean",
+    "source": "WD-IE-AI-01 synthetic sample (not live DB; not L0/L1; de-identified)",
+    "change_id": "CHG-20261118-16",
+    "work_order": "WD-IE-AI-01",
+    "note": "驗收／試跑唯一輸入樣例；禁止當正式庫寫回目標；鞋型／ART 為合成假名"
+  },
+  "rows": [
+    {
+      "model": "DEMO-ALPHA",
+      "shoe": "Demo Alpha W",
+      "art": "ART-A1",
+      "eolr": "R1",
+      "status": "approved",
+      "cutting": 12.0,
+      "stitching": 28.5,
+      "assembly": 16.0
+    },
+    {
+      "model": "DEMO-ALPHA",
+      "shoe": "Demo Alpha W",
+      "art": "ART-A2",
+      "eolr": "R1",
+      "status": "approved",
+      "cutting": 11.5,
+      "stitching": 27.0,
+      "assembly": 15.5
+    },
+    {
+      "model": "DEMO-ALPHA",
+      "shoe": "Demo Alpha W",
+      "art": "ART-A1",
+      "eolr": "R0",
+      "status": "draft",
+      "cutting": 10.0,
+      "stitching": 25.0,
+      "assembly": 14.0
+    },
+    {
+      "model": "DEMO-BETA",
+      "shoe": "Demo Beta",
+      "art": "ART-B01",
+      "eolr": "R2",
+      "status": "approved",
+      "cutting": 8.0,
+      "stitching": 18.0,
+      "assembly": 9.5
+    },
+    {
+      "model": "DEMO-BETA",
+      "shoe": "Demo Beta",
+      "art": "ART-B02",
+      "eolr": "R2",
+      "status": "approved",
+      "cutting": 8.5,
+      "stitching": 19.0,
+      "assembly": 10.0
+    }
+  ]
+}

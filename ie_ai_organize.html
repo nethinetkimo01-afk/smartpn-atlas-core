@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 整理資料試跑（本機／mock）</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Microsoft JhengHei',Arial,sans-serif;background:#f5f7fa;color:#333;font-size:14px}
+.topbar{background:#1a2744;color:#fff;padding:12px 24px;display:flex;align-items:center;gap:16px}
+.topbar a{color:#aad4ff;text-decoration:none;font-size:13px}
+.topbar .title{font-size:16px;font-weight:bold;flex:1}
+.badge{font-size:11px;background:#c45c26;color:#fff;padding:2px 8px;border-radius:3px}
+.page{max-width:920px;margin:24px auto;padding:0 16px}
+.card{background:#fff;border:1px solid #dde3ee;padding:20px;margin-bottom:16px}
+h2{font-size:16px;color:#1a2744;margin-bottom:6px}
+.sub{font-size:12px;color:#666;margin-bottom:12px;line-height:1.6}
+label{display:block;font-size:13px;margin:10px 0 4px;color:#444}
+textarea,input{width:100%;padding:8px 10px;border:1px solid #ccc;border-radius:4px;font-size:14px;font-family:inherit}
+textarea{min-height:72px;resize:vertical}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button{padding:7px 14px;border:0;border-radius:4px;background:#1a2744;color:#fff;font-size:13px;cursor:pointer}
+button.sec{background:#5a6a88}
+pre{white-space:pre-wrap;background:#f2f5fb;border:1px solid #e2e8f2;border-radius:4px;padding:12px;margin-top:12px;font-family:inherit;font-size:13px;min-height:80px}
+.meta{font-size:12px;color:#666;margin-top:8px}
+.err{color:#b00020}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a href="/ie-list">← 返回 IE 清單</a>
+  <span class="title">AI 整理資料試跑</span>
+  <span class="badge">本機 mock · 不寫回原表 · 不接正式 API</span>
+</div>
+<div class="page">
+  <div class="card">
+    <h2>依需求整理乾淨資料</h2>
+    <div class="sub">
+      CHG-11／WD-IE-AI-01：正式 API 未接前本機可測路徑。預設讀乾淨 L3 樣例
+      （<code>verification/wd_ie_ai_01/fixtures/clean_sample_rows.json</code>）。
+      結果只顯示；不連正式庫寫回；與既有 agent 查詢（讀通過版總表）分開。
+    </div>
+    <label for="demand">需求句</label>
+    <input id="demand" value="依 Model 分組" placeholder="例如：依 Model 分組／列出 ART／比較 EOLR／只看通過版並整理摘要">
+    <div class="row">
+      <button type="button" id="btn-run">整理（用乾淨樣例）</button>
+      <button type="button" class="sec" id="btn-art">列出 ART</button>
+      <button type="button" class="sec" id="btn-eolr">比較 EOLR</button>
+      <button type="button" class="sec" id="btn-sum">摘要（通過版）</button>
+    </div>
+    <label for="ans">整理結果（文字）</label>
+    <pre id="ans">（尚未執行）</pre>
+    <div class="meta" id="meta"></div>
+  </div>
+</div>
+<script>
+function esc(s){return String(s==null?'':s);}
+async function runOrganize(demand){
+  var ans=document.getElementById('ans');
+  var meta=document.getElementById('meta');
+  ans.textContent='整理中…'; meta.textContent=''; meta.className='meta';
+  try{
+    var r=await fetch('/api/ie/ai/organize',{
+      method:'POST',credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({demand:demand, use_clean_fixture:true})
+    });
+    var d=await r.json();
+    if(!d.ok){
+      ans.textContent=d.error||('HTTP '+r.status);
+      meta.className='meta err';
+      meta.textContent='失敗';
+      return;
+    }
+    ans.textContent=d.text||'';
+    meta.textContent='mode='+esc(d.mode)+' · rows='+esc(d.row_count)+
+      ' · write_back='+esc(d.write_back)+' · live_api='+esc(d.live_api)+
+      ' · mock='+esc(d.mock)+' · source='+esc(d.source_label);
+  }catch(e){
+    ans.textContent=String(e&&e.message||e);
+    meta.className='meta err';
+    meta.textContent='請求失敗（需本機登入後的 Flask）';
+  }
+}
+document.getElementById('btn-run').onclick=function(){
+  runOrganize(document.getElementById('demand').value.trim());
+};
+document.getElementById('btn-art').onclick=function(){
+  document.getElementById('demand').value='列出 ART';
+  runOrganize('列出 ART');
+};
+document.getElementById('btn-eolr').onclick=function(){
+  document.getElementById('demand').value='比較 EOLR';
+  runOrganize('比較 EOLR');
+};
+document.getElementById('btn-sum').onclick=function(){
+  document.getElementById('demand').value='只看通過版並整理摘要';
+  runOrganize('只看通過版並整理摘要');
+};
+</script>
+</body>
+</html>

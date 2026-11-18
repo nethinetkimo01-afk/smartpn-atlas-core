@@ -2650,6 +2650,63 @@ def agent_log_page():
     if err: return _deny_page()
     return send_from_directory('..', 'agent_log.html')
 
+
+# ── WD-IE-AI-01 / CHG-20261118-16：AI 整理資料本機試跑（乾淨輸入；不寫回；不接正式 API）──
+def _wd_ie_ai_organize_mod():
+    """Load verification/wd_ie_ai_01/organize.py without polluting package imports."""
+    import importlib.util
+    path = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', 'verification', 'wd_ie_ai_01', 'organize.py'))
+    spec = importlib.util.spec_from_file_location('wd_ie_ai_01_organize', path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError('organize.py missing')
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@app.route('/ie/ai-organize')
+def page_ie_ai_organize():
+    """IE 畫面入口雛形：本機／mock 整理頁（需登入；不假接正式 AI）。"""
+    if not session.get('user_id'):
+        return redirect('/login')
+    return send_from_directory('..', 'ie_ai_organize.html')
+
+
+@app.route('/api/ie/ai/organize', methods=['POST'])
+def api_ie_ai_organize():
+    """需求句＋乾淨樣例／呼叫端 rows → 文字整理結果。
+
+    - 不讀正式 IE 表當權威輸入（與 /api/agent/query 分開）
+    - 不寫回任何 Model／IE／審核表
+    - 不呼叫外部 AI API
+    """
+    if not session.get('user_id'):
+        return jsonify({'ok': False, 'error': '請先登入'}), 401
+    d = request.get_json(silent=True) or {}
+    demand = (d.get('demand') or d.get('question') or d.get('q') or '').strip()
+    if not demand:
+        return jsonify({'ok': False, 'error': '請輸入需求句'}), 400
+    try:
+        org = _wd_ie_ai_organize_mod()
+        rows = d.get('rows')
+        if rows is not None:
+            if not isinstance(rows, list) or not rows:
+                return jsonify({'ok': False, 'error': 'rows 必須為非空陣列'}), 400
+            result = org.organize(demand, rows, source_label='caller-supplied rows (caller must be clean)')
+        else:
+            # 預設／明確要求：只吃乾淨 fixture
+            result = org.organize_from_fixture(demand)
+        # 明確拒絕寫回旗標被竄改
+        result['write_back'] = False
+        result['live_api'] = False
+        result['mock'] = True
+        return jsonify(result)
+    except ValueError as e:
+        return jsonify({'ok': False, 'error': str(e)}), 400
+    except Exception as e:
+        return jsonify({'ok': False, 'error': '整理失敗: ' + str(e)}), 500
+
+
 def _agent_matrix_refusal(target):
     """agent 不設功能矩陣(規格書修正單_20261006_agent角色 條 1、3:權限等同 viewer,不得開任何寫入接口)。"""
     if target.get('role') == 'agent':
