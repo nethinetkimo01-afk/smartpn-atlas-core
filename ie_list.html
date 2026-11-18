@@ -73,13 +73,31 @@ td.effcsa-cell,td.effc2b-cell{text-align:right;font-family:Consolas,monospace;ba
 #grid [data-col="shoe"],#grid td.shoe{width:120px;min-width:120px;max-width:120px}
 #grid [data-col="model"],#grid td.mk{width:120px;min-width:120px;max-width:120px}
 #grid [data-col="art"],#grid td.arts-cell{width:110px;min-width:110px;max-width:110px}
-#grid td.arts-cell{white-space:normal;overflow-wrap:anywhere}      /* 一列的 ART 逗號分隔,放不下就換行(不撐寬欄) */
+/* ★★CHG-10／AC-PROD-UI-ART／CHG-20261118-15：ART 欄預設單列、不換行撐高；
+   依欄寬顯示約 1～3 個；其餘 hover 浮層全文，或 +/- 展開浮層（預設收回）。
+   舊：white-space:normal + overflow-wrap ⇒ 多 ART 整列失控變高（Jim 截圖）。 */
+#grid td.arts-cell{white-space:nowrap;overflow:visible;vertical-align:middle;position:sticky}
+#grid td.arts-cell .arts-box{display:inline-flex;align-items:center;gap:3px;max-width:100%;position:relative;vertical-align:middle}
+#grid td.arts-cell .arts-preview{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:78px;line-height:18px}
+#grid td.arts-cell .arts-more{color:#6b7a99;font-weight:700;margin-left:2px}
+#grid td.arts-cell .arts-tog{flex:0 0 auto;width:16px;height:16px;padding:0;border:1px solid #cbd5e6;background:#fff;color:#1a2744;border-radius:3px;font-size:11px;line-height:14px;cursor:pointer}
+#grid td.arts-cell .arts-tog:hover{background:#eef2fa}
+#grid td.arts-cell .arts-float{
+  display:none;position:absolute;left:0;top:calc(100% + 2px);z-index:40;
+  min-width:140px;max-width:280px;padding:6px 8px;background:#fff;color:#1a2744;
+  border:1px solid #cbd5e6;border-radius:4px;box-shadow:0 6px 18px rgba(20,30,50,.18);
+  white-space:normal;overflow-wrap:anywhere;line-height:1.45;font-size:12px;font-weight:400}
+#grid td.arts-cell .arts-box:hover .arts-float,
+#grid td.arts-cell .arts-box.arts-open .arts-float{display:block}
+#grid td.arts-cell .arts-box.arts-open .arts-tog{background:#1a2744;color:#fff;border-color:#1a2744}
 #grid [data-col="labor"],#grid td.labor-cell{width:84px;min-width:84px;max-width:84px}
 #grid [data-col="eolr"],#grid td.eolr-cell{width:56px;min-width:56px;max-width:56px}
 #grid [data-col="effcsa"],#grid td.effcsa-cell,#grid [data-col="effc2b"],#grid td.effc2b-cell{width:76px;min-width:76px;max-width:76px}
 #grid .g{width:92px;min-width:92px}
 /* ★規格 1-3:切頁簽時列完全不動 —— 五組欄位的格子全部同時存在,頁簽只切顯示哪一組;列高固定,不因內容折行而變。 */
 #grid tbody td{height:30px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+/* CHG-10：覆寫上一行 overflow，讓 hover／+/- 浮層可伸出；列高仍鎖 30px */
+#grid tbody td.arts-cell{overflow:visible;max-width:110px;height:30px;line-height:18px}
 #grid .g{display:none;min-width:84px}
 #grid[data-tab="hc"] .g-hc,#grid[data-tab="pph"] .g-pph,#grid[data-tab="std"] .g-std,
 #grid[data-tab="eff"] .g-eff,#grid[data-tab="info"] .g-info{display:table-cell}
@@ -214,6 +232,50 @@ if(!window.AtlasI18n){   // ★載不到要看得見，不是整頁空白（同 
 const $=id=>document.getElementById(id);
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function msg(t,ok){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err');}
+/* ★★CHG-10／AC-PROD-UI-ART：ART 依欄寬估可見數（約 1～3）；多出的不進預設列。 */
+function artsVisibleCount(arts, cellW){
+  const n=(arts&&arts.length)||0; if(n<=1) return n;
+  const w=cellW||110;
+  const sample=arts.slice(0,Math.min(3,n));
+  const avg=sample.reduce((s,a)=>s+String(a||'').length,0)/sample.length;
+  // 110px ART 欄經驗值：一般 6 碼可放約 2；長碼／窄欄退 1；短碼＋較寬可到 3
+  let nShow=2;
+  if(avg>=8 || w<100) nShow=1;
+  else if(avg<=4 && w>=130) nShow=3;
+  return Math.max(1, Math.min(3, nShow, n));
+}
+function fmtArtsCell(arts){
+  if(!arts||!arts.length) return '<span style="color:#aaa">'+T('list.noart')+'</span>';
+  const allTxt=arts.map(a=>String(a||'')).join(', ');
+  const allEsc=arts.map(esc).join(', ');
+  const vis=artsVisibleCount(arts,110);
+  if(arts.length<=vis){
+    return '<span class="arts-box" data-art-count="'+arts.length+'" data-art-vis="'+vis+'" data-collapsed="0">'+
+           '<span class="arts-preview" title="'+esc(allTxt)+'">'+allEsc+'</span></span>';
+  }
+  const shown=arts.slice(0,vis).map(esc).join(', ');
+  const more=arts.length-vis;
+  return '<span class="arts-box" data-art-count="'+arts.length+'" data-art-vis="'+vis+'" data-collapsed="1">'+
+         '<span class="arts-preview" title="'+esc(allTxt)+'">'+shown+
+         ' <span class="arts-more">+'+more+'</span></span>'+
+         '<button type="button" class="arts-tog" aria-expanded="false" aria-label="ART expand" title="+ / −">+</button>'+
+         '<span class="arts-float" role="tooltip">'+allEsc+'</span></span>';
+}
+function bindArtsToggles(root){
+  (root||document).querySelectorAll('td.arts-cell .arts-tog').forEach(btn=>{
+    if(btn._artBound) return; btn._artBound=1;
+    btn.addEventListener('click',ev=>{
+      ev.preventDefault(); ev.stopPropagation();
+      const box=btn.closest('.arts-box'); if(!box) return;
+      const open=box.classList.toggle('arts-open');
+      box.setAttribute('data-collapsed', open?'0':'1');
+      btn.setAttribute('aria-expanded', open?'true':'false');
+      btn.textContent=open?'−':'+';
+    });
+    btn.addEventListener('mousedown',ev=>ev.stopPropagation());
+    btn.addEventListener('dblclick',ev=>{ ev.preventDefault(); ev.stopPropagation(); });
+  });
+}
 async function api(p,o){
   const r=await fetch(p,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o||{}));
   if(r.status===401){location.href='/login';throw new Error('未登入')}
@@ -448,7 +510,7 @@ function render(){
            '<td class="season-cell"'+rs+'>'+fmtV('info','season',r.season)+'</td>'+
            '<td class="shoe"'+rs+'>'+esc(r.shoe)+'</td>'+
            '<td class="mk"'+rs+'>'+((r.model_key||'').trim()?esc(r.model_key):'—')+'</td>'+       // Model 欄空 ⇒「—」(⑫ r19:—=這一格沒有值;不是留白、不拿鞋名頂替)
-           '<td class="arts-cell"'+rs+'>'+(gp.arts.length?gp.arts.map(esc).join(', '):'<span style="color:#aaa">'+T('list.noart')+'</span>')+'</td>'+
+           '<td class="arts-cell"'+rs+'>'+fmtArtsCell(gp.arts)+'</td>'+
            '<td class="labor-cell"'+rs+'>'+fmtV('info','labor_count',r.labor_count)+'</td>';
       }
       // ★C-637:沒有任何版本時 EOLR 欄顯示「—」(5-7:無值顯示「—」,絕不顯 0)
@@ -477,7 +539,7 @@ function render(){
        '<td class="season-cell"></td>'+
        '<td class="shoe">'+esc(u.shoe)+'</td>'+
        '<td class="mk">—</td>'+
-       '<td class="arts-cell">'+(u.arts||[]).map(esc).join(', ')+'</td>'+
+       '<td class="arts-cell">'+fmtArtsCell(u.arts||[])+'</td>'+
        '<td class="labor-cell"></td>'+
        '<td class="eolr-cell">'+u.eolr+'</td>'+
        '<td class="effcsa-cell mp"></td><td class="effc2b-cell mp"></td>'+
@@ -505,6 +567,7 @@ function render(){
   buildTabs();                         // 頁簽列在表頭裡(每次重畫表頭就重建)
   if(wrap) wrap.scrollTop=st;          // 重畫(例如搜尋、重新載入)也不讓捲動位置跳回頂端
   bindRows();
+  bindArtsToggles($('grid'));
   bindFilterBtns();
   applyFreeze();
 }
