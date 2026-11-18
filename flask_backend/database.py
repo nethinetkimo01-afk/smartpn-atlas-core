@@ -1228,15 +1228,69 @@ def withdraw_ie_review(header_id, user):
     finally:
         conn.close()
 
+def review_unique_key(row):
+    """CHG-09／R-LOCK：審核列表唯一值鍵 = Model + ART + EOLR。
+    鞋名不算鍵。ART 用送審當時記在 ie_review.art 的組成（art_rec／art）；
+    EOLR 優先 ie_review.eolr，缺則 header.eolr。"""
+    mk = (row.get('model_key') or '').strip()
+    if not mk:
+        mk = 'header:%s' % (row.get('header_id') if row.get('header_id') is not None else '')
+    art = (row.get('art_rec') or row.get('art') or '')
+    art = str(art).replace('、', ',').strip()
+    eolr = row.get('eolr')
+    if eolr is None or eolr == '':
+        eolr_s = ''
+    else:
+        try:
+            eolr_s = str(int(eolr))
+        except (TypeError, ValueError):
+            eolr_s = str(eolr).strip()
+    return '%s|%s|%s' % (mk, art, eolr_s)
+
+
+def collapse_reviews_to_current(rows):
+    """同 Model+ART+EOLR 只留現行一列（禁鞋型／ART 堆歷史並排）。
+    選現行優先序：pending → 現行通過(approved 且非 approval_void) → 其餘取最新。
+    輸入假定已按 submitted_at DESC, id DESC。歷史列掛在 history_rows（不含現行）。"""
+    groups = {}
+    order = []
+    for r in rows or []:
+        k = review_unique_key(r)
+        if k not in groups:
+            groups[k] = []
+            order.append(k)
+        groups[k].append(r)
+    out = []
+    for k in order:
+        g = groups[k]
+        pend = [x for x in g if x.get('status') == 'pending']
+        live = [x for x in g if x.get('status') == 'approved' and not x.get('approval_void')]
+        if pend:
+            cur = pend[0]
+        elif live:
+            cur = live[0]
+        else:
+            cur = g[0]
+        cur = dict(cur)
+        cur['review_unique_key'] = k
+        hist = [dict(x) for x in g if x.get('id') != cur.get('id')]
+        cur['history_rows'] = hist
+        cur['history_count'] = len(hist)
+        out.append(cur)
+    return out
+
+
 def get_reviews(header_id=None, status=None):
     """送審記錄查詢。status 省略 → 全部（審核歷史）；status='pending' → 待審佇列。
-    附 model_name + first art 供顯示。LEFT JOIN 讓孤兒記錄仍查得到。"""
+    附 model_name + first art 供顯示。LEFT JOIN 讓孤兒記錄仍查得到。
+    CHG-09：多回 eolr（COALESCE review／header）供唯一值鍵 Model+ART+EOLR。"""
     conn = get_conn()
     try:
         q = '''SELECT r.id, r.header_id, r.stage_id, r.model_stage_id, r.stage_name, r.status,
                       r.submitted_by, r.submitted_at, r.reviewed_by, r.reviewed_at, r.reject_reason,
                       r.source,
                       h.model_name, r.art AS art_rec,
+                      COALESCE(r.eolr, h.eolr) AS eolr,
                       (SELECT art FROM ob_articles WHERE header_id=r.header_id ORDER BY id LIMIT 1) AS art,
                       -- ★★C-1233(規格 10_SPEC 8-4-24):★多回【Model】那一欄(model_key)。
                       --   ★上面 h.model_name 是【鞋名】(= model.display_name),不是 Model;
@@ -1254,7 +1308,12 @@ def get_reviews(header_id=None, status=None):
         if header_id: q += ' AND r.header_id=?'; params.append(header_id)
         if status:    q += ' AND r.status=?';    params.append(status)
         q += ' ORDER BY r.submitted_at DESC, r.id DESC'
-        rows = conn.execute(q, params).fetchall()
+        try:
+            rows = conn.execute(q, params).fetchall()
+        except Exception:
+            # 舊庫缺 ie_review.eolr：退回不含 r.eolr 的 SELECT（仍帶 header.eolr）
+            q = q.replace('COALESCE(r.eolr, h.eolr) AS eolr,', 'h.eolr AS eolr,')
+            rows = conn.execute(q, params).fetchall()
         out = [dict(r) for r in rows]
         # ★★C-631:★同一版再送審再通過的那幾筆,要把【逐格差異】一起帶回去
         #   —— ★畫面不另外打一支 API:★一列記錄與它的差異是同一件事,分兩次拿會對不齊。
@@ -1307,6 +1366,8 @@ def get_reviews(header_id=None, status=None):
             _lp = _lmap.get(r['id'])
             r['lock_prev_stage_id'] = _lp[0] if _lp else None
             r['lock_prev_stage_name'] = _lp[1] if _lp else None
+            # CHG-09／R-LOCK：每列附唯一值鍵，供列表收斂／顯示／排序
+            r['review_unique_key'] = review_unique_key(r)
         return out
     finally:
         conn.close()

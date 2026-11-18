@@ -4297,11 +4297,13 @@ def ie_review_queue():
     #   `_unit_allowed()` 逐字 `if u.get('role') == 'admin': return True`
     #   ⇒ ★★單換角色閘★擋不住 admin(★庫裡記過:安全閂防的是【它被寫下來時的世界】)
     #   ⇒ ★★這一道要★排在它★前面。★`_unit_allowed()` 那一支★一個字都沒動。
+    # ★★CHG-09：pending 亦按 Model+ART+EOLR 收斂（同鍵多筆 pending 只留現行一列）。
     err = _require_auditor()
     if err: return err
     if not _unit_allowed('audit', _require_manager() is None):    # Task T：審核 單元雙層防線
         return _unit_403('audit')
-    return jsonify({'ok': True, 'reviews': db.get_reviews(status='pending')})
+    return jsonify({'ok': True, 'reviews': db.collapse_reviews_to_current(
+        db.get_reviews(status='pending'))})
 
 @app.route('/api/ie/review/history', methods=['GET'])
 def ie_review_history():
@@ -4311,9 +4313,14 @@ def ie_review_history():
     #       err = _require_manager()
     #   ★改成 _require_review_reader():admin / manager / data_entry ⇒ 200;read_only ⇒ 403。
     #   ★★同一支檔裡【佇列 / 通過 / 駁回 / 反審核】那幾支★一個字都沒動(★一次一刀)。
+    # ★★CHG-09／R-LOCK（WD-IE-REVIEW-01／CHG-20261118-14）:
+    #   reviews＝現行唯一值 Model+ART+EOLR 一列（collapse）；history＝未收斂全量（drill-down）。
+    #   禁鞋型／ART 堆歷史並排當現行。舊客戶端只讀 reviews 即可。
     err = _require_review_reader()
     if err: return err
-    return jsonify({'ok': True, 'reviews': db.get_reviews(status=None)})
+    all_rows = db.get_reviews(status=None)
+    current = db.collapse_reviews_to_current(all_rows)
+    return jsonify({'ok': True, 'reviews': current, 'history': all_rows})
 
 @app.route('/api/ie/review/<int:review_id>/approve', methods=['POST'])
 def ie_review_approve(review_id):

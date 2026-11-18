@@ -45,6 +45,11 @@ td.cd{font-size:12px;line-height:1.5;max-width:340px}
 .find-l{font-size:13px;color:#3a4a66;white-space:nowrap}
 .find-i{flex:1;max-width:420px;box-sizing:border-box;padding:8px 11px;font-size:14px;border:1px solid #c7c7cc;border-radius:6px}
 .find-c{padding:7px 16px;font-size:13px;border-radius:6px;cursor:pointer;border:1px solid #c7c7cc;background:#fff}
+/* CHG-09：歷史 drill-down（現行一列下展開同鍵舊列；預設收） */
+tr.hist-cur td{background:#fff}
+tr.hist-old td{background:#f7f8fb;color:#5a6578;font-size:12px}
+button.hist-tog{border:1px solid #c7c7cc;background:#fff;border-radius:4px;padding:1px 7px;font-size:11px;cursor:pointer;margin-left:6px;color:#3a4a66}
+.eolr-pill{font-weight:600;color:#243a63}
 </style>
 </head>
 <body>
@@ -60,13 +65,13 @@ td.cd{font-size:12px;line-height:1.5;max-width:340px}
   </div>
   <div class="find" id="find-queue">
     <label class="find-l" for="q-queue" data-c6="2">查詢</label>
-    <input class="find-i" id="q-queue" type="text" autocomplete="off" data-c6="2" placeholder="鞋名 / Model / ART">
+    <input class="find-i" id="q-queue" type="text" autocomplete="off" data-c6="2" placeholder="Model / ART / EOLR">
     <button type="button" class="find-c" id="c-queue">清空</button>
   </div>
   <div class="panel" id="panel-queue"></div>
   <div class="find" id="find-hist" style="display:none">
     <label class="find-l" for="q-hist" data-c6="2">查詢</label>
-    <input class="find-i" id="q-hist" type="text" autocomplete="off" data-c6="2" placeholder="鞋名 / Model / ART">
+    <input class="find-i" id="q-hist" type="text" autocomplete="off" data-c6="2" placeholder="Model / ART / EOLR">
     <button type="button" class="find-c" id="c-hist">清空</button>
   </div>
   <div class="panel" id="panel-hist" style="display:none"></div>
@@ -102,17 +107,18 @@ let ROWS_Q = [], ROWS_H = [];
 function atlasNorm(s){ return String(s==null?'':s).normalize('NFKC').toLowerCase(); }   // 全系統搜尋統一比對(工單 20261017 第十六項第 4 件):NFKC + 小寫,兩邊都過
 function qWord(id){ const e = document.getElementById(id); return e ? String(e.value||'').trim() : ''; }
 function qFilter(rows, id){
-  // ★三種找法吃**同一個**輸入框（與分區匯入 `ie_import_sources` 同一個口徑：
-  //   Jim 逐字「用鞋名 或 art 或 model 去找」—— ★他要的是【找得到】，
-  //   ★不是先選一種分類再打字）。
-  //   ★`model_name` ＝ 鞋名（現撈 ob_header.model_name ＝ model.display_name）
-  //   ★`model_key`  ＝ Model（C-1233 同一刀在 get_reviews() 多回的那一欄）
-  //   ★`art`        ＝ ART
+  // ★CHG-09／R-LOCK：查詢鍵＝Model + ART + EOLR（鞋名可附帶找，但列表不以鞋型堆歷史）。
+  //   ★`model_key`  ＝ Model
+  //   ★`art`        ＝ ART（送審組成）
+  //   ★`eolr`       ＝ EOLR
+  //   ★`model_name` ＝ 鞋名（僅輔助找得到；非唯一鍵）
   const q = atlasNorm(qWord(id));
   if(!q) return rows;
-  return rows.filter(r => [r.model_name, r.model_key, r.art]
+  return rows.filter(r => [r.model_key, r.art, r.eolr, r.model_name, r.review_unique_key]
     .some(v => atlasNorm(v).includes(q)));
 }
+function fmtEolr(v){ return (v===0 || v) ? String(v) : '—'; }
+function fmtArt(r){ return (r.art || r.art_rec || '—'); }
 function bindFind(){
   // ★即時過濾（打一個字就少一批）——★呈現決定，★不問 Jim（第 0 層逐字）。
   const w = [['q-queue','c-queue',()=>loadQueue(true)],
@@ -218,10 +224,13 @@ async function loadQueue(useCache){
               + esc(qWord('q-queue')) + '</div>'; return; }
   if(!rows.length){ p.innerHTML='<div class="empty" data-c6="7" data-c7="5-10-1">目前沒有待審核的送審 🎉</div>'; return; }
   p.innerHTML = rows.map(r=>`
-    <div class="qcard" data-id="${r.id}">
+    <div class="qcard" data-id="${r.id}" data-uk="${esc(r.review_unique_key||'')}">
       <div class="meta">
-        <div class="model" data-c6="3">${esc(r.model_name||'(已刪鞋型)')} <span class="sub" data-c6="3">ART ${esc(r.art||'—')}</span></div>
-        <div class="sub" data-c6="3">送審版本：<b data-c6="3">${esc(r.stage_name||('#'+(r.stage_id??'')))}</b>　送審人：${esc(r.submitted_by||'—')}　送審時間：${esc((window.atlasLocalTime?atlasLocalTime(r.submitted_at):r.submitted_at)||'—')}</div>
+        <div class="model" data-c6="3">${esc(r.model_key||'(無 Model)')}
+          <span class="sub" data-c6="3">ART ${esc(fmtArt(r))}</span>
+          <span class="sub eolr-pill" data-c6="3">EOLR ${esc(fmtEolr(r.eolr))}</span>
+        </div>
+        <div class="sub" data-c6="3">${r.model_name?('鞋名：'+esc(r.model_name)+'　'):''}送審版本：<b data-c6="3">${esc(r.stage_name||('#'+(r.stage_id??'')))}</b>　送審人：${esc(r.submitted_by||'—')}　送審時間：${esc((window.atlasLocalTime?atlasLocalTime(r.submitted_at):r.submitted_at)||'—')}</div>
       </div>
       <div class="qbtns">
         <button class="b-view" onclick="viewIE(${r.header_id},${r.model_id||0},${r.model_stage_id||0})">查看</button>
@@ -266,38 +275,60 @@ async function loadHistory(useCache){          // ★★C-1233:同 loadQueue,★
   //   描述的是★已經不存在的母體 ⇒ ★改成【尚無審核記錄】(★原文不刪)。
   // ★★C-1032(規格 8-4-14【二】):★下面表頭加一欄【駁回原因】在【動作】右邊。★舊那一行逐字(★它在模板裡,★只能挪到這裡來留):
   //   <th>動作</th><th>誰</th><th>時間</th><th>逐格差異</th><th>反審核</th></tr></thead><tbody>` +
-  p.innerHTML = `<table class="hist"><thead><tr>
-      <th>鞋型 / ART</th><th>版本</th><th>送審人</th><th>送審時間</th>
-      <th>動作</th><th>駁回原因</th><th>誰</th><th>來源</th><th>時間</th><th>鎖定版換版</th><th>逐格差異</th><th>反審核</th></tr></thead><tbody>` +
-    rowsC1032.map(r=>`<tr>
-      <td>${esc(r.model_name||'(已刪)')}<div class="sub" style="font-size:11px;color:#889">${esc(r.art||'')}${r.art_changed?' <b style="color:#b00020">ART 組成已變更</b>':''}</div></td>
+  // ★★CHG-09／R-LOCK：表頭改 Model / ART / EOLR；母體已是現行一列（後端 collapse）；
+  //   同鍵歷史預設收在 drill-down，禁鞋型／ART 堆歷史並排。
+  //   舊欄名「鞋型 / ART」已廢（不得再當現行表頭）。
+  function histCells(r, opts){
+    const o = opts || {};
+    const histN = Number(r.history_count||0);
+    const tog = (!o.old && histN>0)
+      ? `<button type="button" class="hist-tog" data-uk="${esc(r.review_unique_key||'')}" onclick="toggleHist(this)">歷史 ${histN}</button>`
+      : '';
+    const shoeHint = (!o.old && r.model_name)
+      ? `<div class="sub" style="font-size:11px;color:#889">鞋名 ${esc(r.model_name)}</div>` : '';
+    return `<td>${esc(r.model_key||'(無 Model)')}${shoeHint}${tog}</td>
+      <td>${esc(fmtArt(r))}${r.art_changed?' <b style="color:#b00020">ART 組成已變更</b>':''}</td>
+      <td class="eolr-pill">${esc(fmtEolr(r.eolr))}</td>
       <td>${esc(r.stage_name||('#'+(r.stage_id??'')))}</td>
       <td>${esc(r.submitted_by||'—')}</td>
       <td>${esc((window.atlasLocalTime?atlasLocalTime(r.submitted_at):r.submitted_at)||'—')}</td>
-      <td><span class="st st-${r.status}${r.approval_void?' st-approved-void':''}">${stName[r.status]||esc(r.status)}</span>${/* ★2-03 條 3a(往來 024 / 025 第四項,C-1563):另一個 EOLR 被連帶解除的那一列,後端記成 unapproved、原因寫在 reject_reason
-              「因另一 EOLR 換版而解除」;【駁回原因】那一欄只對 rejected 顯示 ⇒ 實得畫面上看不到這一句(025 第四項疑點 1)。
-              ⇒ 只在 unapproved 而且有原因時,把原因標在【動作】格底下;一般反審核(原因空)不多出任何字。 */''}${r.status==='unapproved' && String(r.reject_reason||'').trim() ? '<div class="sub" style="font-size:11px;color:#889">'+esc(r.reject_reason)+'</div>' : ''}</td>
-      <td class="rr">${/* ★★C-1032(規格 8-4-14【二】):【駁回原因】—— ★值 = 後端 get_reviews() 本來就回的 reject_reason(★後端 0 位元)。★非 rejected 的列 ⇒ 、—。★rejected 而原因是空字串(★直呼 API 帶 reason:'' 進來的那種)⇒ 、(未填)、—— ★不得印成、—、,那會跟【不是駁回】混成同一格。 */''}${r.status==='rejected' ? (String(r.reject_reason||'').trim() ? esc(r.reject_reason) : '（未填）') : '—'}</td>
+      <td><span class="st st-${r.status}${r.approval_void?' st-approved-void':''}">${stName[r.status]||esc(r.status)}</span>${r.status==='unapproved' && String(r.reject_reason||'').trim() ? '<div class="sub" style="font-size:11px;color:#889">'+esc(r.reject_reason)+'</div>' : ''}</td>
+      <td class="rr">${r.status==='rejected' ? (String(r.reject_reason||'').trim() ? esc(r.reject_reason) : '（未填）') : '—'}</td>
       <td>${esc(r.reviewed_by||'—')}</td>
       <td>${esc(r.source||'—')}</td>
       <td>${esc((window.atlasLocalTime?atlasLocalTime(r.reviewed_at):r.reviewed_at)||'—')}</td>
-      <td>${/* ★★C-1298(規格 51-4 驗收③:★同一筆看得到【誰 / 何時 / 原版本 → 新版本】四項齊)
-              ——★【誰】【何時】是左邊那兩格;★這一格 = 【原版本 → 新版本】。
-              ★值讀後端 get_reviews() 回的 lock_prev_stage_name(★權威是 ie_review 那一列,
-              ★M048 加的欄);★沒換過版的列 ⇒ ★【—】(★不印空白:空白分不出【沒換】與【壞了】)。 */''
-          }${r.lock_prev_stage_name
+      <td>${r.lock_prev_stage_name
               ? esc(r.lock_prev_stage_name) + ' → ' + esc(r.stage_name||('#'+(r.stage_id??'')))
               : '—'}</td>
       <td class="cd">${(r.cell_diffs||[]).length
           ? (r.cell_diffs||[]).map(d=>`<div>${esc(d.zone)} 第${esc(d.seq)}列 ${esc(d.field)}：${esc(d.old||'（空）')} → <b>${esc(d.new||'（空）')}</b></div>`).join('')
           : '<span class="sub" style="color:#889">—</span>'}</td>
-      <td>${/* ★★C-986(G-163 · 規格 8-4-8-c-1 條 1／2):★那顆鈕★在 ⟺ 這一列是 approved ★而且★這一版★現在★還是這個 Model 的通過版。★口徑★不在這裡算 —— ★讀後端那一欄 approval_void(★C-985 立的,★權威是通過帳 model_ie_stage_approved)。 ★不是的時候 ⇒ ★那一格★空的(★節點數 0),★不是 disabled、★不是灰鈕。 */
-            /* ★★C-1031(規格 8-4-13【一】那張表):★【反審核】= 【能做】那一面 ⇒ ★★editor 那一格★空的
-               (★節點數 0),★不是 disabled、★不是灰鈕。★★舊那一行的條件★原文留著,★只在前面加 CAN_AUDIT()。 */
-            (CAN_AUDIT_C1032() && r.status==='approved' && !r.approval_void)
+      <td>${(!o.old && CAN_AUDIT_C1032() && r.status==='approved' && !r.approval_void)
             ? `<button class="b-no" id="btn-unapprove-${r.id}" onclick="unapprove(${r.id})">反審核</button>`
-            : ''}</td>
-    </tr>`).join('') + '</tbody></table>';
+            : ''}</td>`;
+  }
+  let body = '';
+  for(const r of rowsC1032){
+    const uk = r.review_unique_key || '';
+    body += `<tr class="hist-cur" data-id="${r.id}" data-uk="${esc(uk)}">${histCells(r)}</tr>`;
+    const olds = r.history_rows || [];
+    for(const h of olds){
+      body += `<tr class="hist-old" data-parent-uk="${esc(uk)}" hidden>${histCells(h, {old:true})}</tr>`;
+    }
+  }
+  p.innerHTML = `<table class="hist"><thead><tr>
+      <th>Model</th><th>ART</th><th>EOLR</th><th>版本</th><th>送審人</th><th>送審時間</th>
+      <th>動作</th><th>駁回原因</th><th>誰</th><th>來源</th><th>時間</th><th>鎖定版換版</th><th>逐格差異</th><th>反審核</th></tr></thead><tbody>` +
+    body + '</tbody></table>';
+}
+function toggleHist(btn){
+  const uk = btn.getAttribute('data-uk') || '';
+  const rows = Array.from(document.querySelectorAll('tr.hist-old'))
+    .filter(tr => (tr.getAttribute('data-parent-uk')||'') === uk);
+  let open = false;
+  rows.forEach(tr => { tr.hidden = !tr.hidden; if(!tr.hidden) open = true; });
+  const n = rows.length;
+  btn.textContent = open ? ('收合歷史 '+n) : ('歷史 '+n);
 }
 
 // ★B-6(中樞 2026-10-13 10:15):「查看」原本開舊的 header 路頁面 /ie/<header_id>/detail,與編輯頁長得不一樣;
