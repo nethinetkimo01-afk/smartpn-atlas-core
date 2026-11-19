@@ -139,9 +139,12 @@ tr.mrow.mine td.mk{color:#1f7a4d}
 .eolr-sw button{padding:4px 12px;border:none;background:#fff;color:#1a2744;cursor:pointer;font-size:12px}
 .eolr-sw button.on{background:#4a6cf7;color:#fff;font-weight:700}
 #langbox .muted{color:#a9b6cf;font-size:12px}
-/* 往來 020 · 10_SPEC §5-2-F 固定區欄位篩選。篩選鈕是空按鈕、三角用邊框畫 ⇒ 表頭的字(innerText)不變。
+/* 往來 020 · 10_SPEC §5-2-F 欄位篩選（固定區）＋ CHG-20261119-09／J11：右側可見變動欄同款。
+   篩選鈕是空按鈕、三角用邊框畫 ⇒ 表頭的字(innerText)不變。
    F-3:已套用篩選的欄,鈕變實心綠底白三角,與未篩選的白底灰三角分得出來。 */
-#grid thead tr.hdr th[data-col]{padding-right:18px}
+#grid thead tr.hdr th[data-col],
+#grid thead tr.hdr th[data-gcol]{padding-right:18px}
+/* sticky 表頭本身已是定位容器；勿改成 relative，否則會蓋掉 sticky */
 .fbtn{position:absolute;right:2px;top:50%;margin-top:-8px;width:14px;height:16px;padding:0;border:1px solid #cbd5e6;border-radius:3px;background:#fff;cursor:pointer;box-sizing:border-box}
 .fbtn::after{content:'';position:absolute;left:3px;top:5px;border-left:3px solid transparent;border-right:3px solid transparent;border-top:4px solid #6b7a99}
 .fbtn.on{background:#1f7a4d;border-color:#1f7a4d}
@@ -455,7 +458,11 @@ function render(){
         '<th style="width:76px" data-col="effc2b">'+T('list.col.effc2b')+fbtn('effc2b')+'</th>';
   // 人數 / PPH / 標時 / 效率對比 四組的欄性質是數字(2-27 條 2;fmtV 一律畫成數字):表頭宣告 data-kind="n",
   //   整欄都是「—」時 atlas_table.js 照宣告置中,不靠猜表頭字(§47-2-A「看欄的性質,不看單一格的值」;B-A 第四批)
-  GORDER.forEach(g=>GROUPS[g].forEach(c=>{ h+='<th class="g g-'+g+'" data-gcol="'+g+'.'+c[0]+'"'+(g!=='info'?' data-kind="n"':'')+'>'+T(c[1])+'</th>'; }));
+  // ★CHG-20261119-09／J11：每個可見變動欄表頭也掛 Excel 式篩選鈕（鍵＝g.k，與 fRowVals 一致）
+  GORDER.forEach(g=>GROUPS[g].forEach(c=>{
+    const gk=g+'.'+c[0];
+    h+='<th class="g g-'+g+'" data-gcol="'+gk+'"'+(g!=='info'?' data-kind="n"':'')+'>'+T(c[1])+fbtn(gk)+'</th>';
+  }));
   h+='</tr></thead><tbody>';
   const shown=new Set();
   let n=0, nMine=0;
@@ -474,7 +481,7 @@ function render(){
     else if(!cur.locked && r.locked){ g.rows[g.rows.indexOf(cur)]=r; g.byE[ek]=r; }
   });
   groups.forEach(g=>g.rows.sort((a,b)=>(a.eolr==null?1e9:a.eolr)-(b.eolr==null?1e9:b.eolr)));
-  // 往來 020 · §5-2-F:每一列算出固定區 9 欄「畫面上的值」(fRowVals);FALL = 全部列,FPOP = 過了搜尋框的列(值清單母體的起點,F-2 / F-d)。
+  // 往來 020 · §5-2-F＋J11:每一列算出固定區＋全部變動欄「畫面上的值」(fRowVals);FALL = 全部列,FPOP = 過了搜尋框的列(值清單母體的起點,F-2 / F-d)。
   FALL=[]; FPOP=[];
   groups.forEach(gp=>{
     const r0=gp.rows[0]; const b=byModel[r0.model_id]||{rows:[],header_ids:[],arts:[]};
@@ -530,6 +537,7 @@ function render(){
   let nUn=0;
   UNASSIGNED.forEach(u=>{
     const fv_={mine:AtlasI18n.t('list.tag.unassigned'),season:'',shoe:u.shoe,model:'',art:(u.arts||[]).join(', '),labor:'',eolr:u.eolr,effcsa:'',effc2b:''};
+    fBlankGroups(fv_);
     FALL.push(fNorm(fv_));
     const hay=norm((u.shoe||'')+' '+(u.arts||[]).join(' '));
     if(q && hay.indexOf(q)<0) return;
@@ -550,7 +558,9 @@ function render(){
   let nPend=0;
   PENDING_SHOES.forEach(s=>{
     if(shown.has(s)) return;
-    const fv_=fNorm({mine:'',season:'',shoe:s,model:'',art:'',labor:'',eolr:'',effcsa:'',effc2b:''});
+    const rawPend={mine:'',season:'',shoe:s,model:'',art:'',labor:'',eolr:'',effcsa:'',effc2b:''};
+    fBlankGroups(rawPend);
+    const fv_=fNorm(rawPend);
     FALL.push(fv_);
     if(q && norm(s).indexOf(q)<0) return;
     FPOP.push(fv_);
@@ -574,24 +584,32 @@ function render(){
   applyFreeze();
 }
 
-// ══ 往來 020 · 10_SPEC §5-2-F 固定區欄位篩選 ═══════════════════════════════════════════════
+// ══ 往來 020 · 10_SPEC §5-2-F 欄位篩選（固定區）＋ CHG-20261119-09／J11（可見變動欄）════════
 // F-8:篩選狀態只在記憶體 —— 不寫資料、不進版本、不存 localStorage,重新整理即回未篩選。
 // FILT[欄] = Set(勾選的值);沒有那個鍵 = 該欄未篩選。值 = 該格畫面上的字;空白與「—」併成一個 FBLANK(面板寫「(空白)」)。
+// 變動欄鍵＝「頁簽.欄」(例 hc.cutting、info.material);切頁簽隱藏的欄若仍有 FILT 仍會 AND(與 Excel 多欄篩選一致)。
 // F-7:切頁簽(setTab)不重畫列,篩選與列集合自然保留。F-4:搜尋框照舊在 render() 開頭先篩,欄位篩選再 AND 上去。
 const FBLANK='\u0000blank';
 let FILT={}, FALL=[], FPOP=[], FOPEN=null;
 function fVal(v){ const s=String(v==null?'':v).trim(); return (s===''||s==='—')?FBLANK:s; }
 function fNorm(o){ const r={}; Object.keys(o).forEach(k=>{ r[k]=fVal(o[k]); }); return r; }
+function fBlankGroups(o){ GORDER.forEach(g=>GROUPS[g].forEach(c=>{ o[g+'.'+c[0]]=''; })); return o; }
 function fRowVals(r,gp,mine){
-  // 與 render() 畫出來的字一致(fmtV 的 info 會 esc,這裡取原值)
+  // 與 render() 畫出來的字一致(info 取原值;數字欄用 fmtV 與格面同字)
   const raw=v=>(v===null||v===undefined)?'':String(v);
-  return fNorm({
+  const o={
     mine: mine?AtlasI18n.t('list.tag.mine'):AtlasI18n.t('list.tag.not'),
     season: raw(r.season), shoe: raw(r.shoe), model: (r.model_key||'').trim(),
     art: gp.arts.join(', '), labor: raw(r.labor_count),
     eolr: r.eolr==null?'':String(r.eolr),
     effcsa: fmtV('eff','csa',r.eff_csa), effc2b: fmtV('eff','c2b',r.eff_c2b)
-  });
+  };
+  GORDER.forEach(g=>GROUPS[g].forEach(c=>{
+    const key=g+'.'+c[0];
+    if(g==='info') o[key]=raw(r[c[0]]);
+    else o[key]=fmtV(g,c[0],(r[g]||{})[c[0]]);
+  }));
+  return fNorm(o);
 }
 function fActive(){ return Object.keys(FILT).length>0; }
 // F-3:多欄一律 AND;except = 開面板的那一欄(母體算的是「其他條件下還看得到的列」,該欄自己的勾選不縮它,才勾得回來)
