@@ -1,0 +1,347 @@
+{
+  "work_order": "WD-IE-FORMULA-OBS-01",
+  "change_id": "CHG-20261119-08",
+  "tip_tree": "D:\\smartpn-mp-model-wt",
+  "passed": 31,
+  "total": 31,
+  "ok": true,
+  "code_change": false,
+  "checks": [
+    {
+      "name": "safety_tip_branch_env",
+      "ok": true,
+      "detail": {
+        "tree": "D:\\smartpn-mp-model-wt",
+        "atlas_db": "D:\\smartpn-mp-model-wt\\flask_backend\\data\\atlas.db",
+        "prod": false,
+        "live_deploy": false
+      }
+    },
+    {
+      "name": "constants_stf_190",
+      "ok": true,
+      "detail": 190.0
+    },
+    {
+      "name": "constants_row_eolr_default_190",
+      "ok": true,
+      "detail": 190.0
+    },
+    {
+      "name": "mp_divisor_csa_60",
+      "ok": true,
+      "detail": 60.0
+    },
+    {
+      "name": "mp_divisor_csa_120",
+      "ok": true,
+      "detail": 30.0
+    },
+    {
+      "name": "mp_divisor_stf_ignores_model_eolr",
+      "ok": true,
+      "detail": {
+        "60": 18.94736842105263,
+        "120": 18.94736842105263
+      }
+    },
+    {
+      "name": "excel_spec_readable",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "process_eolr_zones_five",
+      "ok": true,
+      "detail": {
+        "got": [
+          [
+            "assembly",
+            "成型UV"
+          ],
+          [
+            "stf",
+            "打粗"
+          ],
+          [
+            "stf",
+            "水洗"
+          ],
+          [
+            "stf",
+            "照射"
+          ],
+          [
+            "stf",
+            "貼底"
+          ]
+        ],
+        "expected": [
+          [
+            "assembly",
+            "成型UV"
+          ],
+          [
+            "stf",
+            "打粗"
+          ],
+          [
+            "stf",
+            "水洗"
+          ],
+          [
+            "stf",
+            "照射"
+          ],
+          [
+            "stf",
+            "貼底"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "allowance_family_stitching_針車主流_eolr60",
+      "ok": true,
+      "detail": {
+        "zone_used": "針車主流",
+        "std": 110.00000000000001,
+        "theory": 1.8333333333333335,
+        "std_exp": 110.00000000000001,
+        "theory_exp": 1.8333333333333335,
+        "tt": 60.0
+      }
+    },
+    {
+      "name": "allowance_family_stitching_針車主流_eolr120",
+      "ok": true,
+      "detail": {
+        "zone_used": "針車主流",
+        "std": 110.00000000000001,
+        "theory": 3.666666666666667,
+        "std_exp": 110.00000000000001,
+        "theory_exp": 3.666666666666667,
+        "tt": 30.0
+      }
+    },
+    {
+      "name": "allowance_family_assembly_成型主流_eolr60",
+      "ok": true,
+      "detail": {
+        "zone_used": "成型主流",
+        "std": 110.00000000000001,
+        "theory": 1.8333333333333335,
+        "std_exp": 110.00000000000001,
+        "theory_exp": 1.8333333333333335,
+        "tt": 60.0
+      }
+    },
+    {
+      "name": "allowance_family_assembly_成型支流_eolr120",
+      "ok": true,
+      "detail": {
+        "zone_used": "成型支流",
+        "std": 110.00000000000001,
+        "theory": 3.666666666666667,
+        "std_exp": 110.00000000000001,
+        "theory_exp": 3.666666666666667,
+        "tt": 30.0
+      }
+    },
+    {
+      "name": "row_eolr_family_assembly_成型UV_eolr60",
+      "ok": true,
+      "detail": {
+        "std": 55.00000000000001,
+        "theory": 2.9027777777777786,
+        "std_exp": 55.00000000000001,
+        "theory_exp": 2.9027777777777786,
+        "model_tt_theory_would_be": 0.9166666666666667
+      }
+    },
+    {
+      "name": "row_eolr_family_assembly_成型UV_eolr120",
+      "ok": true,
+      "detail": {
+        "std": 55.00000000000001,
+        "theory": 2.9027777777777786,
+        "std_exp": 55.00000000000001,
+        "theory_exp": 2.9027777777777786,
+        "model_tt_theory_would_be": 1.8333333333333335
+      }
+    },
+    {
+      "name": "row_eolr_family_stf_打粗_eolr60",
+      "ok": true,
+      "detail": {
+        "std": 55.00000000000001,
+        "theory": 2.9027777777777786,
+        "std_exp": 55.00000000000001,
+        "theory_exp": 2.9027777777777786,
+        "model_tt_theory_would_be": 0.9166666666666667
+      }
+    },
+    {
+      "name": "row_eolr_family_stf_貼底_eolr120",
+      "ok": true,
+      "detail": {
+        "std": 55.00000000000001,
+        "theory": 2.9027777777777786,
+        "std_exp": 55.00000000000001,
+        "theory_exp": 2.9027777777777786,
+        "model_tt_theory_would_be": 1.8333333333333335
+      }
+    },
+    {
+      "name": "row_eolr_override_95",
+      "ok": true,
+      "detail": {
+        "theory": 1.4513888888888893,
+        "exp": 1.4513888888888893
+      }
+    },
+    {
+      "name": "obs_json_loaded",
+      "ok": true,
+      "detail": {
+        "n": 8
+      }
+    },
+    {
+      "name": "obs_csa_ratio_cutting_eolr60",
+      "ok": true,
+      "detail": {
+        "ratio": 59.99999999999999,
+        "tt_exp": 60.0,
+        "note": "companion E/$B$4 with $B$4=3600/EOLR; NOT raw EOLR"
+      }
+    },
+    {
+      "name": "obs_csa_ratio_stitching_eolr60",
+      "ok": true,
+      "detail": {
+        "ratio": 60.0,
+        "tt_exp": 60.0,
+        "note": "companion E/$B$4 with $B$4=3600/EOLR; NOT raw EOLR"
+      }
+    },
+    {
+      "name": "obs_csa_ratio_cutting_eolr120",
+      "ok": true,
+      "detail": {
+        "ratio": 29.999999999999996,
+        "tt_exp": 30.0,
+        "note": "companion E/$B$4 with $B$4=3600/EOLR; NOT raw EOLR"
+      }
+    },
+    {
+      "name": "obs_csa_ratio_stitching_eolr120",
+      "ok": true,
+      "detail": {
+        "ratio": 30.0,
+        "tt_exp": 30.0,
+        "note": "companion E/$B$4 with $B$4=3600/EOLR; NOT raw EOLR"
+      }
+    },
+    {
+      "name": "obs_stf_ratio_eolr60",
+      "ok": true,
+      "detail": {
+        "ratio": 18.947368421052627,
+        "stf_tt_exp": 18.94736842105263,
+        "theory_60": 25.37608333333334,
+        "theory_120": 25.37608333333334,
+        "note": "companion F/(3600/C); C default 190; independent of model EOLR"
+      }
+    },
+    {
+      "name": "obs_stf_ratio_eolr120",
+      "ok": true,
+      "detail": {
+        "ratio": 18.947368421052627,
+        "stf_tt_exp": 18.94736842105263,
+        "theory_60": 25.37608333333334,
+        "theory_120": 25.37608333333334,
+        "note": "companion F/(3600/C); C default 190; independent of model EOLR"
+      }
+    },
+    {
+      "name": "obs_assembly_mix_eolr60",
+      "ok": true,
+      "detail": {
+        "ratio": 57.33572127545651,
+        "model_tt": 60.0,
+        "s1_csa_std": 928.5100000000002,
+        "s2_uv_std": 20.350000000000016,
+        "note": "companion: 主流/支流=$B$4; 成型UV=F/(3600/C) → expected drift"
+      }
+    },
+    {
+      "name": "obs_assembly_mix_eolr120",
+      "ok": true,
+      "detail": {
+        "ratio": 29.62931865238009,
+        "model_tt": 30.0,
+        "s1_csa_std": 928.5100000000002,
+        "s2_uv_std": 20.349999999999998,
+        "note": "companion: 主流/支流=$B$4; 成型UV=F/(3600/C) → expected drift"
+      }
+    },
+    {
+      "name": "assembly_zones_list",
+      "ok": true,
+      "detail": [
+        "成型主流",
+        "成型支流",
+        "成型UV",
+        "其它直工"
+      ]
+    },
+    {
+      "name": "synth_assembly_mix_drift_eolr60",
+      "ok": true,
+      "detail": {
+        "z_csa": "成型主流",
+        "z_uv": "成型UV",
+        "std": 132.0,
+        "theory": 2.9944444444444445,
+        "ratio": 44.08163265306123,
+        "tt": 60.0
+      }
+    },
+    {
+      "name": "synth_assembly_mix_drift_eolr120",
+      "ok": true,
+      "detail": {
+        "z_csa": "成型主流",
+        "z_uv": "成型UV",
+        "std": 132.0,
+        "theory": 4.827777777777778,
+        "ratio": 27.34177215189873,
+        "tt": 30.0
+      }
+    },
+    {
+      "name": "fd_gaps_still_open_no_invent",
+      "ok": true,
+      "detail": [
+        "FD-SUM",
+        "FD-SOURCE-NAT",
+        "FD-ROUND",
+        "FD-DBMAP",
+        "FD-POST",
+        "FD-TT-SEM"
+      ]
+    },
+    {
+      "name": "verdict_obs_drift_expected_not_bug",
+      "ok": true,
+      "detail": {
+        "cutting_stitching": "ratio=3600/model_EOLR (=TT/$B$4)",
+        "stf": "ratio=3600/190 (row_eolr / STF process)",
+        "assembly": "mix CSA TT + UV row_eolr → slight drift",
+        "code_change": false
+      }
+    }
+  ]
+}

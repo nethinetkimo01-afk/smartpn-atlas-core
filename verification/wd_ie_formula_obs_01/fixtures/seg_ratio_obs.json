@@ -1,0 +1,82 @@
+[
+  {
+    "shoe": "S6-OBS-SHOE",
+    "eolr": 60,
+    "locked": true,
+    "seg": "cutting",
+    "std": 309.38589974937344,
+    "theory": 5.156431662489558,
+    "actual": 8.0,
+    "std_over_theory": 59.99999999999999
+  },
+  {
+    "shoe": "S6-OBS-SHOE",
+    "eolr": 60,
+    "locked": true,
+    "seg": "stitching",
+    "std": 1100.44,
+    "theory": 18.340666666666667,
+    "actual": 24.0,
+    "std_over_theory": 60.0
+  },
+  {
+    "shoe": "S6-OBS-SHOE",
+    "eolr": 60,
+    "locked": true,
+    "seg": "assembly",
+    "std": 948.8600000000002,
+    "theory": 16.54919444444445,
+    "actual": 21.5,
+    "std_over_theory": 57.33572127545651
+  },
+  {
+    "shoe": "S6-OBS-SHOE",
+    "eolr": 60,
+    "locked": true,
+    "seg": "stf",
+    "std": 480.81000000000006,
+    "theory": 25.37608333333334,
+    "actual": 29.0,
+    "std_over_theory": 18.947368421052627
+  },
+  {
+    "shoe": "S6-OBS-SHOE",
+    "eolr": 120,
+    "locked": true,
+    "seg": "cutting",
+    "std": 309.38589974937344,
+    "theory": 10.312863324979116,
+    "actual": 15.0,
+    "std_over_theory": 29.999999999999996
+  },
+  {
+    "shoe": "S6-OBS-SHOE",
+    "eolr": 120,
+    "locked": true,
+    "seg": "stitching",
+    "std": 1100.44,
+    "theory": 36.681333333333335,
+    "actual": 47.0,
+    "std_over_theory": 30.0
+  },
+  {
+    "shoe": "S6-OBS-SHOE",
+    "eolr": 120,
+    "locked": true,
+    "seg": "assembly",
+    "std": 948.8600000000002,
+    "theory": 32.02436111111112,
+    "actual": 39.0,
+    "std_over_theory": 29.62931865238009
+  },
+  {
+    "shoe": "S6-OBS-SHOE",
+    "eolr": 120,
+    "locked": true,
+    "seg": "stf",
+    "std": 480.81000000000006,
+    "theory": 25.37608333333334,
+    "actual": 29.0,
+    "std_over_theory": 18.947368421052627
+  }
+]
