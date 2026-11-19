@@ -58,9 +58,14 @@ th{background:#eef2fa;font-weight:700;text-align:left}
 #grid thead th[data-col="mine"],#grid thead th[data-col="season"],#grid thead th[data-col="shoe"],
 #grid thead th[data-col="model"],#grid thead th[data-col="art"],#grid thead th[data-col="labor"],
 #grid thead th[data-col="eolr"],#grid thead th[data-col="effcsa"],#grid thead th[data-col="effc2b"]{z-index:6;position:sticky}
+/* ★AHIS-49／CHG-20261119-12：左欄 sticky z-index 由左到右遞減。
+   同層 z-index:4 時，後畫的 ART 若 left 微偏會蓋住 Model（C-1299 註解實得）⇒ 號碼欄「不見」。 */
 #grid td.mineflag,#grid td.season-cell,#grid td.shoe,#grid td.mk,#grid td.arts-cell,#grid td.labor-cell,
 #grid td.eolr-cell,#grid td.effcsa-cell,#grid td.effc2b-cell{position:sticky;z-index:4;
   background:#fff;box-shadow:inset -1px 0 0 #e2e8f3}
+#grid td.mineflag{z-index:12}#grid td.season-cell{z-index:11}#grid td.shoe{z-index:10}
+#grid td.mk{z-index:9}#grid td.arts-cell{z-index:8}#grid td.labor-cell{z-index:7}
+#grid td.eolr-cell{z-index:6}#grid td.effcsa-cell{z-index:5}#grid td.effc2b-cell{z-index:4}
 #grid tr.mrow:hover td.mineflag,#grid tr.mrow:hover td.season-cell,#grid tr.mrow:hover td.shoe,#grid tr.mrow:hover td.mk,
 #grid tr.mrow:hover td.arts-cell,#grid tr.mrow:hover td.labor-cell,#grid tr.mrow:hover td.eolr-cell,
 #grid tr.mrow:hover td.effcsa-cell,#grid tr.mrow:hover td.effc2b-cell{background:#f0f4ff}
@@ -79,17 +84,19 @@ td.effcsa-cell,td.effc2b-cell{text-align:right;font-family:Consolas,monospace;ba
 #grid td.arts-cell{white-space:nowrap;overflow:visible;vertical-align:middle;position:sticky}
 #grid td.arts-cell .arts-box{display:inline-flex;align-items:center;gap:3px;max-width:100%;position:relative;vertical-align:middle}
 #grid td.arts-cell .arts-preview{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:78px;line-height:18px}
-#grid td.arts-cell .arts-more{color:#6b7a99;font-weight:700;margin-left:2px}
-#grid td.arts-cell .arts-tog{flex:0 0 auto;width:16px;height:16px;padding:0;border:1px solid #cbd5e6;background:#fff;color:#1a2744;border-radius:3px;font-size:11px;line-height:14px;cursor:pointer}
+#grid td.arts-cell .arts-more{color:#6b7a99;font-weight:700;margin-left:2px;cursor:pointer}
+#grid td.arts-cell .arts-tog{flex:0 0 auto;width:16px;height:16px;padding:0;border:1px solid #cbd5e6;background:#fff;color:#1a2744;border-radius:3px;font-size:11px;line-height:14px;cursor:pointer;position:relative;z-index:2}
 #grid td.arts-cell .arts-tog:hover{background:#eef2fa}
-#grid td.arts-cell .arts-float{
-  display:none;position:absolute;left:0;top:calc(100% + 2px);z-index:40;
-  min-width:140px;max-width:280px;padding:6px 8px;background:#fff;color:#1a2744;
-  border:1px solid #cbd5e6;border-radius:4px;box-shadow:0 6px 18px rgba(20,30,50,.18);
-  white-space:normal;overflow-wrap:anywhere;line-height:1.45;font-size:12px;font-weight:400}
-#grid td.arts-cell .arts-box:hover .arts-float,
-#grid td.arts-cell .arts-box.arts-open .arts-float{display:block}
+/* ★AHIS-49：浮層改 fixed／掛在 body（#arts-float-portal）。
+   舊 absolute 浮層被 `.wrap{overflow:auto}`＋右鄰 sticky 不透明底蓋住 ⇒ 按 + 無可見展開。 */
+#arts-float-portal{
+  display:none;position:fixed;z-index:280;min-width:140px;max-width:320px;padding:6px 8px;
+  background:#fff;color:#1a2744;border:1px solid #cbd5e6;border-radius:4px;
+  box-shadow:0 6px 18px rgba(20,30,50,.18);white-space:normal;overflow-wrap:anywhere;
+  line-height:1.45;font-size:12px;font-weight:400}
+#arts-float-portal.on{display:block}
 #grid td.arts-cell .arts-box.arts-open .arts-tog{background:#1a2744;color:#fff;border-color:#1a2744}
+#grid td.arts-cell .arts-float{display:none}
 #grid [data-col="labor"],#grid td.labor-cell{width:84px;min-width:84px;max-width:84px}
 #grid [data-col="eolr"],#grid td.eolr-cell{width:56px;min-width:56px;max-width:56px}
 #grid [data-col="effcsa"],#grid td.effcsa-cell,#grid [data-col="effc2b"],#grid td.effc2b-cell{width:76px;min-width:76px;max-width:76px}
@@ -258,32 +265,98 @@ function fmtArtsCell(arts){
   const allEsc=arts.map(esc).join(', ');
   const vis=artsVisibleCount(arts,110);
   if(arts.length<=vis){
-    return '<span class="arts-box" data-art-count="'+arts.length+'" data-art-vis="'+vis+'" data-collapsed="0">'+
+    return '<span class="arts-box" data-art-count="'+arts.length+'" data-art-vis="'+vis+'" data-collapsed="0" data-art-full="'+esc(allTxt)+'">'+
            '<span class="arts-preview" title="'+esc(allTxt)+'">'+allEsc+'</span></span>';
   }
   const shown=arts.slice(0,vis).map(esc).join(', ');
   const more=arts.length-vis;
-  return '<span class="arts-box" data-art-count="'+arts.length+'" data-art-vis="'+vis+'" data-collapsed="1">'+
+  return '<span class="arts-box" data-art-count="'+arts.length+'" data-art-vis="'+vis+'" data-collapsed="1" data-art-full="'+esc(allTxt)+'">'+
          '<span class="arts-preview" title="'+esc(allTxt)+'">'+shown+
          ' <span class="arts-more">+'+more+'</span></span>'+
          '<button type="button" class="arts-tog" aria-expanded="false" aria-label="ART expand" title="+ / −">+</button>'+
-         '<span class="arts-float" role="tooltip">'+allEsc+'</span></span>';
+         '<span class="arts-float" hidden>'+allEsc+'</span></span>';
 }
-function bindArtsToggles(root){
-  (root||document).querySelectorAll('td.arts-cell .arts-tog').forEach(btn=>{
-    if(btn._artBound) return; btn._artBound=1;
-    btn.addEventListener('click',ev=>{
-      ev.preventDefault(); ev.stopPropagation();
-      const box=btn.closest('.arts-box'); if(!box) return;
-      const open=box.classList.toggle('arts-open');
-      box.setAttribute('data-collapsed', open?'0':'1');
-      btn.setAttribute('aria-expanded', open?'true':'false');
-      btn.textContent=open?'−':'+';
-    });
-    btn.addEventListener('mousedown',ev=>ev.stopPropagation());
-    btn.addEventListener('dblclick',ev=>{ ev.preventDefault(); ev.stopPropagation(); });
+function artsFloatPortal(){
+  let p=document.getElementById('arts-float-portal');
+  if(!p){
+    p=document.createElement('div');
+    p.id='arts-float-portal';
+    p.setAttribute('role','tooltip');
+    document.body.appendChild(p);
+  }
+  return p;
+}
+function closeArtsFloat(){
+  const p=document.getElementById('arts-float-portal');
+  if(p){ p.classList.remove('on'); p.textContent=''; p._owner=null; }
+  document.querySelectorAll('td.arts-cell .arts-box.arts-open').forEach(box=>{
+    box.classList.remove('arts-open');
+    box.setAttribute('data-collapsed','1');
+    const btn=box.querySelector('.arts-tog');
+    if(btn){ btn.setAttribute('aria-expanded','false'); btn.textContent='+'; }
   });
 }
+function placeArtsFloat(box){
+  const p=artsFloatPortal();
+  const full=box.getAttribute('data-art-full')||'';
+  p.textContent=full;
+  p.classList.add('on');
+  p._owner=box;
+  const r=box.getBoundingClientRect();
+  let left=r.left, top=r.bottom+2;
+  // 先顯示再量寬高，避免被視窗裁切
+  const pw=p.offsetWidth||180, ph=p.offsetHeight||40;
+  if(left+pw>window.innerWidth-4) left=Math.max(4, window.innerWidth-pw-4);
+  if(top+ph>window.innerHeight-4) top=Math.max(4, r.top-ph-2);
+  p.style.left=left+'px'; p.style.top=top+'px';
+}
+function toggleArtsBox(box, wantOpen){
+  if(!box) return;
+  const open = (wantOpen==null)? !box.classList.contains('arts-open') : !!wantOpen;
+  document.querySelectorAll('td.arts-cell .arts-box.arts-open').forEach(b=>{
+    if(b!==box){ b.classList.remove('arts-open'); b.setAttribute('data-collapsed','1');
+      const ob=b.querySelector('.arts-tog'); if(ob){ ob.setAttribute('aria-expanded','false'); ob.textContent='+'; } }
+  });
+  box.classList.toggle('arts-open', open);
+  box.setAttribute('data-collapsed', open?'0':'1');
+  const btn=box.querySelector('.arts-tog');
+  if(btn){ btn.setAttribute('aria-expanded', open?'true':'false'); btn.textContent=open?'−':'+'; }
+  if(open) placeArtsFloat(box);
+  else {
+    const p=document.getElementById('arts-float-portal');
+    if(p){ p.classList.remove('on'); p.textContent=''; p._owner=null; }
+  }
+}
+function bindArtsToggles(root){
+  (root||document).querySelectorAll('td.arts-cell .arts-box[data-collapsed="1"]').forEach(box=>{
+    if(box._artBound) return; box._artBound=1;
+    const activate=ev=>{
+      ev.preventDefault(); ev.stopPropagation();
+      toggleArtsBox(box);
+    };
+    const btn=box.querySelector('.arts-tog');
+    if(btn){
+      btn.addEventListener('click', activate);
+      btn.addEventListener('mousedown',ev=>ev.stopPropagation());
+      btn.addEventListener('dblclick',ev=>{ ev.preventDefault(); ev.stopPropagation(); });
+    }
+    const more=box.querySelector('.arts-more');
+    if(more){
+      more.addEventListener('click', activate);
+      more.addEventListener('mousedown',ev=>ev.stopPropagation());
+    }
+  });
+}
+document.addEventListener('click',ev=>{
+  const p=document.getElementById('arts-float-portal');
+  if(!p||!p.classList.contains('on')) return;
+  if(ev.target.closest('#arts-float-portal')) return;
+  if(ev.target.closest('td.arts-cell .arts-box.arts-open')) return;
+  closeArtsFloat();
+});
+document.addEventListener('keydown',ev=>{ if(ev.key==='Escape') closeArtsFloat(); });
+window.addEventListener('scroll',()=>{ const p=document.getElementById('arts-float-portal'); if(p&&p.classList.contains('on')&&p._owner) placeArtsFloat(p._owner); }, true);
+window.addEventListener('resize',()=>{ const p=document.getElementById('arts-float-portal'); if(p&&p.classList.contains('on')&&p._owner) placeArtsFloat(p._owner); });
 async function api(p,o){
   const r=await fetch(p,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o||{}));
   if(r.status===401){location.href='/login';throw new Error('未登入')}
@@ -520,7 +593,7 @@ function render(){
                  :'<span class="tag-not">'+T('list.tag.not')+'</span>')+'</td>':'')+
            '<td class="season-cell"'+rs+'>'+fmtV('info','season',r.season)+'</td>'+
            '<td class="shoe"'+rs+'>'+esc(r.shoe)+'</td>'+
-           '<td class="mk"'+rs+'>'+((r.model_key||'').trim()?esc(r.model_key):'—')+'</td>'+       // Model 欄空 ⇒「—」(⑫ r19:—=這一格沒有值;不是留白、不拿鞋名頂替)
+           '<td class="mk" data-col="model"'+rs+'>'+((r.model_key||(b&&b.model_key)||'').trim()?esc((r.model_key||(b&&b.model_key)||'').trim()):'—')+'</td>'+       // Model 欄空 ⇒「—」(⑫ r19:—=這一格沒有值;不是留白、不拿鞋名頂替)；AHIS-49：data-col + BLOCKS fallback
            '<td class="arts-cell"'+rs+'>'+fmtArtsCell(gp.arts)+'</td>'+
            '<td class="labor-cell"'+rs+'>'+fmtV('info','labor_count',r.labor_count)+'</td>';
       }
@@ -694,11 +767,14 @@ const FRZ=[['mine','td.mineflag'],['season','td.season-cell'],['shoe','td.shoe']
 function applyFreeze(){
   const ths=Array.prototype.slice.call(document.querySelectorAll('#grid thead th'));
   let acc=0, n=0;
-  FRZ.forEach(function(p){
+  // 表頭左欄 z-index 與 body 同序（左高右低），避免 ART 表頭蓋住 Model 表頭
+  const zBase=20;
+  FRZ.forEach(function(p, i){
     const th=ths.filter(function(t){return t.getAttribute('data-col')===p[0];})[0];
     if(!th) return;
     const w=th.getBoundingClientRect().width;
     th.style.left=acc+'px';
+    th.style.zIndex=String(zBase-i);
     document.querySelectorAll('#grid '+p[1]).forEach(function(td){td.style.left=acc+'px';});
     acc+=w; n++;
   });
