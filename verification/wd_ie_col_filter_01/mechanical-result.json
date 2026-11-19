@@ -1,0 +1,157 @@
+{
+  "ok": true,
+  "passed": 18,
+  "total": 18,
+  "change_id": "CHG-20261119-09",
+  "work_order": "WD-IE-COL-FILTER-01",
+  "checks": [
+    {
+      "name": "ie_list.html present",
+      "ok": true,
+      "detail": "D:\\smartpn-mp-model-wt\\ie_list.html"
+    },
+    {
+      "name": "GROUPS parse",
+      "ok": true,
+      "detail": {
+        "hc": [
+          "cutting",
+          "stitching",
+          "assembly",
+          "stf",
+          "csa",
+          "c2b"
+        ],
+        "pph": [
+          "cs",
+          "assembly",
+          "stf",
+          "csa",
+          "c2b"
+        ],
+        "std": [
+          "cutting",
+          "stitching",
+          "assembly",
+          "stf",
+          "total"
+        ],
+        "eff": [
+          "hc_cs",
+          "hc_assembly",
+          "hc_stf",
+          "e_pph_csa",
+          "e_pph_c2b",
+          "diff_csa",
+          "diff_c2b"
+        ],
+        "info": [
+          "material",
+          "category",
+          "color",
+          "mid_size",
+          "outsole_size"
+        ]
+      }
+    },
+    {
+      "name": "group key count >= 20",
+      "ok": true,
+      "detail": 28
+    },
+    {
+      "name": "metric headers attach fbtn via gk",
+      "ok": true,
+      "detail": {
+        "uses_var_fbtn": true,
+        "literal_missing": [
+          "hc.cutting",
+          "hc.stitching",
+          "hc.assembly",
+          "hc.stf",
+          "hc.csa"
+        ]
+      }
+    },
+    {
+      "name": "fixed-zone fbtn still present",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "fRowVals fills group keys",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "fBlankGroups helper",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "fltClearAll kept",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "setTab does not clear FILT",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "edit page has no fbtn/fpanel J11 surface",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "review page has no fbtn/fpanel J11 surface",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "CSS pads data-gcol headers",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "CSS does not force relative on gcol (keep sticky)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "filter season FW26 → 2 rows",
+      "ok": true,
+      "detail": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "name": "AND season+hc.cutting → shoe A only",
+      "ok": true,
+      "detail": [
+        "A"
+      ]
+    },
+    {
+      "name": "blank/— merge on hc.cutting → shoe B",
+      "ok": true,
+      "detail": [
+        "B"
+      ]
+    },
+    {
+      "name": "panel pop under other filters includes blank+1.0",
+      "ok": true,
+      "detail": [
+        "\u0000blank",
+        "1.0"
+      ]
+    },
+    {
+      "name": "CHG / J11 markers in source",
+      "ok": true,
+      "detail": null
+    }
+  ]
+}

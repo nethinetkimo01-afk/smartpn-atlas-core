@@ -1,0 +1,19 @@
+WD-IE-COL-FILTER-01 mechanical 18/18
+PASS ie_list.html present | "D:\\smartpn-mp-model-wt\\ie_list.html"
+PASS GROUPS parse | {"hc": ["cutting", "stitching", "assembly", "stf", "csa", "c2b"], "pph": ["cs", "assembly", "stf", "csa", "c2b"], "std": ["cutting", "stitching", "assembly", "stf", "total"], "eff": ["hc_cs", "hc_assembly", "hc_stf", "e_pph_csa", "e_pph_c2b", "diff_csa", "diff_c2b"], "info": ["material", "category", "color", "mid_size", "outsole_size"]}
+PASS group key count >= 20 | 28
+PASS metric headers attach fbtn via gk | {"uses_var_fbtn": true, "literal_missing": ["hc.cutting", "hc.stitching", "hc.assembly", "hc.stf", "hc.csa"]}
+PASS fixed-zone fbtn still present | []
+PASS fRowVals fills group keys
+PASS fBlankGroups helper
+PASS fltClearAll kept
+PASS setTab does not clear FILT
+PASS edit page has no fbtn/fpanel J11 surface
+PASS review page has no fbtn/fpanel J11 surface
+PASS CSS pads data-gcol headers
+PASS CSS does not force relative on gcol (keep sticky)
+PASS filter season FW26 → 2 rows | ["A", "B"]
+PASS AND season+hc.cutting → shoe A only | ["A"]
+PASS blank/— merge on hc.cutting → shoe B | ["B"]
+PASS panel pop under other filters includes blank+1.0 | ["\u0000blank", "1.0"]
+PASS CHG / J11 markers in source
