@@ -1,0 +1,102 @@
+{
+  "change_id": "CHG-20261119-07",
+  "work_order_id": "WD-IE-SHEETS-01",
+  "branch_tip_base": "895860a",
+  "atlas_db": "C:\\Users\\jim\\AppData\\Local\\Temp\\wd_ie_sheets01_9lcdgc75\\atlas_sheets01.db",
+  "passed": 13,
+  "failed": 0,
+  "total": 13,
+  "checks": [
+    {
+      "name": "ATLAS_DB is temp (not prod / not ME129)",
+      "ok": true,
+      "detail": "C:\\Users\\jim\\AppData\\Local\\Temp\\wd_ie_sheets01_9lcdgc75\\atlas_sheets01.db"
+    },
+    {
+      "name": "symbol get_ie_sheet_names",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "source: get_ie_sheet_names uses GROUP BY sheet_name",
+      "ok": true,
+      "detail": "SELECT sheet_name FROM ie_sheet_data WHERE header_id=? '\n            'GROUP BY sheet_name ORDER BY MIN(id)',\n            (header_id,)\n        ).fetchall()\n     "
+    },
+    {
+      "name": "source: no DISTINCT+ORDER BY MIN in get_ie_sheet_names",
+      "ok": true,
+      "detail": "cleared"
+    },
+    {
+      "name": "source: get_ie_model_detail still GROUP BY sheet_name ORDER BY MIN(id)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "root-cause: old DISTINCT+ORDER BY MIN still raises",
+      "ok": true,
+      "detail": "misuse of aggregate: MIN()"
+    },
+    {
+      "name": "root-cause message mentions aggregate/MIN",
+      "ok": true,
+      "detail": "misuse of aggregate: MIN()"
+    },
+    {
+      "name": "empty header → ok + sheets=[]",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "sheets": []
+      }
+    },
+    {
+      "name": "seeded header → ok",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "sheets": [
+          "Cutting",
+          "Stitching",
+          "Assembly",
+          "SUM"
+        ]
+      }
+    },
+    {
+      "name": "sheet order = first-insert order Cutting→Stitching→Assembly→SUM",
+      "ok": true,
+      "detail": [
+        "Cutting",
+        "Stitching",
+        "Assembly",
+        "SUM"
+      ]
+    },
+    {
+      "name": "distinct names only (no duplicate Cutting)",
+      "ok": true,
+      "detail": [
+        "Cutting",
+        "Stitching",
+        "Assembly",
+        "SUM"
+      ]
+    },
+    {
+      "name": "single-sheet header → ['OnlyOne']",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "sheets": [
+          "OnlyOne"
+        ]
+      }
+    },
+    {
+      "name": "route /api/ie/<id>/sheets calls get_ie_sheet_names",
+      "ok": true,
+      "detail": null
+    }
+  ]
+}

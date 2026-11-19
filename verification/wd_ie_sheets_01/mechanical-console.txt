@@ -1,0 +1,19 @@
+PASS	ATLAS_DB is temp (not prod / not ME129)	C:\Users\jim\AppData\Local\Temp\wd_ie_sheets01_9lcdgc75\atlas_sheets01.db
+PASS	symbol get_ie_sheet_names	None
+PASS	source: get_ie_sheet_names uses GROUP BY sheet_name	SELECT sheet_name FROM ie_sheet_data WHERE header_id=? '
+            'GROUP BY sheet_name ORDER BY MIN(id)',
+            (header_id,)
+        ).fetchall()
+     
+PASS	source: no DISTINCT+ORDER BY MIN in get_ie_sheet_names	cleared
+PASS	source: get_ie_model_detail still GROUP BY sheet_name ORDER BY MIN(id)	None
+PASS	root-cause: old DISTINCT+ORDER BY MIN still raises	misuse of aggregate: MIN()
+PASS	root-cause message mentions aggregate/MIN	misuse of aggregate: MIN()
+PASS	empty header → ok + sheets=[]	{'ok': True, 'sheets': []}
+PASS	seeded header → ok	{'ok': True, 'sheets': ['Cutting', 'Stitching', 'Assembly', 'SUM']}
+PASS	sheet order = first-insert order Cutting→Stitching→Assembly→SUM	['Cutting', 'Stitching', 'Assembly', 'SUM']
+PASS	distinct names only (no duplicate Cutting)	['Cutting', 'Stitching', 'Assembly', 'SUM']
+PASS	single-sheet header → ['OnlyOne']	{'ok': True, 'sheets': ['OnlyOne']}
+PASS	route /api/ie/<id>/sheets calls get_ie_sheet_names	None
+
+TOTAL 13/13 (failed=0)

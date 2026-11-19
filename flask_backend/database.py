@@ -2156,11 +2156,17 @@ def list_ie_records(header_ids=None):
 
 
 def get_ie_sheet_names(header_id):
-    """Return ordered list of sheet names stored for this header."""
+    """Return ordered list of sheet names stored for this header.
+
+    ★CHG-20261119-07 / WD-IE-SHEETS-01：舊 SQL 用 DISTINCT + ORDER BY MIN(id)
+    觸發 SQLite「misuse of aggregate: MIN()」→ `/api/ie/<id>/sheets` 500。
+    與同檔 `get_ie_model_detail` 對齊：GROUP BY sheet_name ORDER BY MIN(id)。
+    """
     conn = get_conn()
     try:
         rows = conn.execute(
-            'SELECT DISTINCT sheet_name FROM ie_sheet_data WHERE header_id=? ORDER BY MIN(id)',
+            'SELECT sheet_name FROM ie_sheet_data WHERE header_id=? '
+            'GROUP BY sheet_name ORDER BY MIN(id)',
             (header_id,)
         ).fetchall()
         return {'ok': True, 'sheets': [r['sheet_name'] for r in rows]}
