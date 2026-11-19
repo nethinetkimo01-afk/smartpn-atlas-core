@@ -39,12 +39,16 @@ th,td{border:1px solid #e2e8f3;padding:5px 8px;font-size:12px}
 th{background:#eef2fa;font-weight:700;text-align:left}
 /* ★★C-1299(規格 52-2):欄頭固定在上方。`border-collapse:collapse` 下 sticky 格的
    邊框不畫 ⇒ 用 inset box-shadow 補回下邊線。 */
-#grid thead th{position:sticky;top:0;z-index:5;box-shadow:inset 0 -1px 0 #cbd5e6}
+/* ★AHIS-50／CHG-20261119-13：thead 整層 z 必須高於 tbody 左欄 sticky。
+   AHIS-49 把 body 左欄拉到 12～4 後，捲動時資料列會畫在淺藍表頭／頁簽列上面
+  （Jim 截圖 media/jim-ie-list-sticky-scroll-bug-20261119.png）。
+   層級：body 左欄 1～9 ＜ hdr 20～ ＜ tabrow 40～。 */
+#grid thead th{position:sticky;top:0;z-index:20;background:#eef2fa;box-shadow:inset 0 -1px 0 #cbd5e6}
 /* ★2026-10-09 規格書修正單_20261009_頁簽位置:頁簽列在【變動欄區正上方】(表頭上面多一列),
    左緣與第一個變動欄切齊;固定區上方留空。上下捲動時與表頭一起釘住(sticky top),左右捲動時頁簽不動(sticky left=固定區總寬)。 */
-#grid thead tr.tabrow th{position:sticky;top:0;z-index:7;height:34px;padding:0;border:none;background:#fff;box-shadow:none;vertical-align:bottom;white-space:nowrap}
-#grid thead tr.tabrow th.tabfix{left:0;z-index:8;background:#fff}
-#grid thead tr.tabrow th.tabcell{z-index:9;background:#fff}
+#grid thead tr.tabrow th{position:sticky;top:0;z-index:40;height:34px;padding:0;border:none;background:#fff;box-shadow:none;vertical-align:bottom;white-space:nowrap}
+#grid thead tr.tabrow th.tabfix{left:0;z-index:41;background:#fff}
+#grid thead tr.tabrow th.tabcell{z-index:42;background:#fff}
 #grid thead tr.tabrow th.tabcell{text-align:left !important}   /* §47-2-A 表頭置中管欄名;這一格裝的是頁簽按鈕,不是欄名 */
 #grid thead tr.hdr th{top:34px}
 /* border-collapse 下,黏住的格子【邊框那 1px】不跟著黏、背景也不蓋到它 ⇒ 兩列之間會露出底下捲動中的字(實拍:表頭上緣一排小點)。
@@ -57,15 +61,15 @@ th{background:#eef2fa;font-weight:700;text-align:left}
    我的 / 季度 / 鞋名 / Model / ART / Labor count / EOLR / Eff CSA / Eff C2B,永遠顯示、凍結在左。 */
 #grid thead th[data-col="mine"],#grid thead th[data-col="season"],#grid thead th[data-col="shoe"],
 #grid thead th[data-col="model"],#grid thead th[data-col="art"],#grid thead th[data-col="labor"],
-#grid thead th[data-col="eolr"],#grid thead th[data-col="effcsa"],#grid thead th[data-col="effc2b"]{z-index:6;position:sticky}
-/* ★AHIS-49／CHG-20261119-12：左欄 sticky z-index 由左到右遞減。
-   同層 z-index:4 時，後畫的 ART 若 left 微偏會蓋住 Model（C-1299 註解實得）⇒ 號碼欄「不見」。 */
+#grid thead th[data-col="eolr"],#grid thead th[data-col="effcsa"],#grid thead th[data-col="effc2b"]{z-index:21;position:sticky}
+/* ★AHIS-49／CHG-20261119-12：左欄 sticky z-index 由左到右遞減（同層時 ART 會蓋住 Model）。
+   ★AHIS-50：body 最高 9 ＜ thead hdr 20／tabrow 40，避免捲動時資料列蓋過表頭。 */
 #grid td.mineflag,#grid td.season-cell,#grid td.shoe,#grid td.mk,#grid td.arts-cell,#grid td.labor-cell,
-#grid td.eolr-cell,#grid td.effcsa-cell,#grid td.effc2b-cell{position:sticky;z-index:4;
+#grid td.eolr-cell,#grid td.effcsa-cell,#grid td.effc2b-cell{position:sticky;z-index:1;
   background:#fff;box-shadow:inset -1px 0 0 #e2e8f3}
-#grid td.mineflag{z-index:12}#grid td.season-cell{z-index:11}#grid td.shoe{z-index:10}
-#grid td.mk{z-index:9}#grid td.arts-cell{z-index:8}#grid td.labor-cell{z-index:7}
-#grid td.eolr-cell{z-index:6}#grid td.effcsa-cell{z-index:5}#grid td.effc2b-cell{z-index:4}
+#grid td.mineflag{z-index:9}#grid td.season-cell{z-index:8}#grid td.shoe{z-index:7}
+#grid td.mk{z-index:6}#grid td.arts-cell{z-index:5}#grid td.labor-cell{z-index:4}
+#grid td.eolr-cell{z-index:3}#grid td.effcsa-cell{z-index:2}#grid td.effc2b-cell{z-index:1}
 #grid tr.mrow:hover td.mineflag,#grid tr.mrow:hover td.season-cell,#grid tr.mrow:hover td.shoe,#grid tr.mrow:hover td.mk,
 #grid tr.mrow:hover td.arts-cell,#grid tr.mrow:hover td.labor-cell,#grid tr.mrow:hover td.eolr-cell,
 #grid tr.mrow:hover td.effcsa-cell,#grid tr.mrow:hover td.effc2b-cell{background:#f0f4ff}
@@ -767,8 +771,8 @@ const FRZ=[['mine','td.mineflag'],['season','td.season-cell'],['shoe','td.shoe']
 function applyFreeze(){
   const ths=Array.prototype.slice.call(document.querySelectorAll('#grid thead th'));
   let acc=0, n=0;
-  // 表頭左欄 z-index 與 body 同序（左高右低），避免 ART 表頭蓋住 Model 表頭
-  const zBase=20;
+  // 表頭左欄 z-index：左高右低（ART 不蓋 Model），且整層高於 body 左欄（AHIS-50：body≤9）
+  const zBase=30;
   FRZ.forEach(function(p, i){
     const th=ths.filter(function(t){return t.getAttribute('data-col')===p[0];})[0];
     if(!th) return;
