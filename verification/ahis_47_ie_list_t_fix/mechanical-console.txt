@@ -1,0 +1,14 @@
+AHIS-47 mechanical 13/13
+[OK] module-level T helper present: const T=(k,v)=>esc(AtlasI18n.t(k,v));
+[OK] fmtArtsCell defined: line-ish ok
+[OK] T defined before fmtArtsCell: {'T': 16985, 'fmt': 17585}
+[OK] fmtArtsCell still uses T('list.noart'): None
+[OK] no function-local const T= shadow: []
+[OK] node fmtArtsCell([]) with module T: {'ok': True, 'html': '<span style="color:#aaa">(none)</span>'}
+[OK] no ReferenceError T is not defined: None
+[OK] tip admin row active: {'id': 4, 'username': 'admin', 'role': 'admin', 'active': 1}
+[OK] GET /ie-list 200 with admin session: 200
+[OK] served ie-list contains module T: None
+[OK] served ie-list has no loadfail marker baked-in: comment/error string absent from served HTML
+[OK] GET /api/ie_model_list 200: {'status': 200, 'n_models': 1}
+[OK] tip data has empty-arts rows (bug trigger class): {'empty_arts_models': 1, 'n_models': 1}

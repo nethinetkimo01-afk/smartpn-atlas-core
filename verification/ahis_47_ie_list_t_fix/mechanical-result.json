@@ -1,0 +1,91 @@
+{
+  "change_id": "CHG-20261119-11",
+  "task": "AHIS-47",
+  "passed": 13,
+  "total": 13,
+  "ok": true,
+  "checks": [
+    {
+      "name": "module-level T helper present",
+      "ok": true,
+      "detail": "const T=(k,v)=>esc(AtlasI18n.t(k,v));"
+    },
+    {
+      "name": "fmtArtsCell defined",
+      "ok": true,
+      "detail": "line-ish ok"
+    },
+    {
+      "name": "T defined before fmtArtsCell",
+      "ok": true,
+      "detail": {
+        "T": 16985,
+        "fmt": 17585
+      }
+    },
+    {
+      "name": "fmtArtsCell still uses T('list.noart')",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "no function-local const T= shadow",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "node fmtArtsCell([]) with module T",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "html": "<span style=\"color:#aaa\">(none)</span>"
+      }
+    },
+    {
+      "name": "no ReferenceError T is not defined",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "tip admin row active",
+      "ok": true,
+      "detail": {
+        "id": 4,
+        "username": "admin",
+        "role": "admin",
+        "active": 1
+      }
+    },
+    {
+      "name": "GET /ie-list 200 with admin session",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "served ie-list contains module T",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "served ie-list has no loadfail marker baked-in",
+      "ok": true,
+      "detail": "comment/error string absent from served HTML"
+    },
+    {
+      "name": "GET /api/ie_model_list 200",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "n_models": 1
+      }
+    },
+    {
+      "name": "tip data has empty-arts rows (bug trigger class)",
+      "ok": true,
+      "detail": {
+        "empty_arts_models": 1,
+        "n_models": 1
+      }
+    }
+  ]
+}
