@@ -29,6 +29,9 @@ RESULT = os.path.join(DATA, 'update_result.json')
 PACK_RE = re.compile(r'^第(\d+)批(?:_(.*))?$')
 SCAN_TIMEOUT = 8          # 秒:共享資料夾連不上時不讓畫面卡住
 _LOG_LAST = {}
+# 129 第一包預設取包 UNC（Jim extras #2／#7／#14）。站上若缺 update_source.json＝更新鍵不完整；
+# 只在「檔案不存在」時寫入，絕不覆蓋各站已改過的設定（與 SITE_CONFIG 不覆蓋原則一致）。
+DEFAULT_UNC = r'\\172.16.1.222\ME_Storage\ME Library\IE系統更新'
 
 
 def _log(level, message):
@@ -44,8 +47,54 @@ def _log(level, message):
         pass
 
 
+def ensure_source_config():
+    """缺 update_source.json 時自動補預設 UNC（只建不蓋）。回 True＝檔案可用。"""
+    if os.path.isfile(CONF):
+        return True
+    try:
+        with io.open(CONF, 'w', encoding='utf-8') as f:
+            json.dump({
+                'unc': DEFAULT_UNC,
+                'drive_letter_note': r'Y:\ME Library\IE系統更新(只是備註:磁碟代號每台機器各自掛,程式不讀這一行,只讀 unc)',
+                'note': 'auto-seeded: station lacked update_source.json (update-key first-pack gap); edit unc only if this site uses another share',
+                'seeded_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+            }, f, ensure_ascii=False, indent=2)
+            f.write('\n')
+        _log('warn', 'update_source.json 缺失,已自動寫入預設取包 UNC(E-UPD-SEED)')
+        return True
+    except Exception as e:
+        _log('error', 'update_source.json 無法建立:%s' % e)
+        return False
+
+
+def write_source_unc(unc):
+    """manager 設定取包 UNC。必須是 \\\\ 開頭;寫入後下次 scan 生效。回 (ok, error)。"""
+    unc = (unc or '').strip()
+    if not unc.startswith('\\\\'):
+        return False, '更新來源必須是 UNC 路徑(\\\\主機\\分享\\…),不得用磁碟代號'
+    try:
+        prev = None
+        if os.path.isfile(CONF):
+            try:
+                with io.open(CONF, encoding='utf-8-sig') as f:
+                    prev = json.load(f)
+            except Exception:
+                prev = {}
+        out = dict(prev or {})
+        out['unc'] = unc
+        out['updated_at'] = time.strftime('%Y-%m-%d %H:%M:%S')
+        with io.open(CONF, 'w', encoding='utf-8') as f:
+            json.dump(out, f, ensure_ascii=False, indent=2)
+            f.write('\n')
+        return True, None
+    except Exception as e:
+        return False, '%s: %s' % (type(e).__name__, e)
+
+
 def source_dir():
-    """取包來源(UNC)。設定檔 `update_source.json` 的 `unc`;磁碟代號那一欄只是備註,程式不讀。"""
+    """取包來源(UNC)。設定檔 `update_source.json` 的 `unc`;磁碟代號那一欄只是備註,程式不讀。
+    檔案缺失時先 ensure_source_config()（129 第一包缺口補齊）,仍讀不到才回 None→E-UPD-01。"""
+    ensure_source_config()
     try:
         with io.open(CONF, encoding='utf-8-sig') as f:
             unc = (json.load(f).get('unc') or '').strip()

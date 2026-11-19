@@ -567,6 +567,8 @@ _ACT_RULES = [
     ('POST', r'^/api/ie/review/(\d+)/reject$',           'review',  '駁回',       'review'),
     ('POST', r'^/api/ie/review/(\d+)/unapprove$',        'review',  '反審核',     'review'),
     ('POST', r'^/api/update/apply$',                      'update',  '更新鍵:開始更新', ''),
+    ('GET',  r'^/api/update/source$',                     'update',  '更新鍵:讀取包來源', ''),
+    ('POST', r'^/api/update/source$',                    'update',  '更新鍵:設定包來源', ''),
     ('GET',  r'^/api/summary/import/template$',           'import',  '總結欄位導入表:下載空白範本', ''),
     ('POST', r'^/api/summary/import/preview$',            'import',  '總結欄位導入表:上傳預覽', ''),
     ('POST', r'^/api/summary/import/commit$',             'import',  '總結欄位導入表:確認匯入', ''),
@@ -4544,6 +4546,26 @@ def api_update_apply():
     import update_key
     # ★往來 045 第一項:field_lock(E-UPD-LOCK)分支已拿掉 —— 查不到條文;權限一律照條 6 由 _require_updater 判(只有 manager)。
     return jsonify(update_key.apply(os.environ.get('ATLAS_PORT', '5140'), db.DB_PATH if hasattr(db, 'DB_PATH') else os.environ.get('ATLAS_DB', '')))
+
+
+@app.route('/api/update/source', methods=['GET', 'POST'])
+def api_update_source():
+    """更新取包 UNC（Jim extras #13／#14）。GET=目前設定(無密);POST=manager 寫入 update_source.json。
+    缺檔時 GET 會先走 ensure_source_config 補預設 UNC（CHG-20261119-10）。"""
+    err = _require_updater()
+    if err:
+        return err
+    import update_key
+    if request.method == 'GET':
+        update_key.ensure_source_config()
+        unc = update_key.source_dir()
+        return jsonify({'ok': True, 'unc': unc, 'configured': bool(unc),
+                        'has_file': os.path.isfile(update_key.CONF)})
+    d = request.get_json(silent=True) or {}
+    ok, err_msg = update_key.write_source_unc(d.get('unc'))
+    if not ok:
+        return jsonify({'ok': False, 'error': err_msg}), 400
+    return jsonify({'ok': True, 'unc': update_key.source_dir()})
 
 
 # 本站(這支程式行程)的啟動時間;health 印出來(2026-10-09 預防)

@@ -33,6 +33,8 @@ SKIP_LIB = {'site-packages', 'test', 'tests', 'idlelib', 'tkinter', 'turtledemo'
 SKIP_DLL = {'_tkinter.pyd', 'tcl86t.dll', 'tk86t.dll'}
 APP_SKIP_DIRS = {'tests', 'test_output', 'backup', 'data', '__pycache__', 'wheels', 'node_modules', '.git'}
 APP_SKIP_EXT = {'.pyc', '.log', '.db', '.db-wal', '.db-shm', '.bak'}
+# 與 build_update_pack 同口徑：暫存／探針檔不得進安裝包（CHG-20261119-10）
+_SCRATCH_NAME_RE = re.compile(r'^(_tmp_|tmp_|scratch_)', re.I)
 
 
 def sha(p):
@@ -87,6 +89,8 @@ def copy_app(dst):
         if not keep:
             continue
         if any(p in APP_SKIP_DIRS for p in parts[:-1]) or os.path.splitext(parts[-1])[1].lower() in APP_SKIP_EXT:
+            continue
+        if _SCRATCH_NAME_RE.match(parts[-1]) or parts[-1].endswith(('.tmp.py', '.tmp.html')):
             continue
         src = os.path.join(REPO, *parts)
         if not os.path.isfile(src):

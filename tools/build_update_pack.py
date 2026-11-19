@@ -13,6 +13,9 @@ import build_install_pack as B   # noqa: E402
 
 BASE_MANIFEST = r'D:\smartpn-datacenter\DC\5_產出\更新包\SmartPN_Install_129\payload\MANIFEST.json'
 SITE_CONFIG = {'flask_backend/update_source.json', 'flask_backend/backup_target.json', 'flask_backend/update_settings.json'}   # 各站自己的設定,更新不得覆蓋
+# 工作樹暫存／探針不得進更新包（CHG-20261119-10：更新鍵出包衛生）
+import re as _re_pack
+_SCRATCH_NAME_RE = _re_pack.compile(r'^(_tmp_|tmp_|scratch_)', _re_pack.I)
 SCOPE_DEFAULT = '版面三件(表格對齊、工具列按鈕不折行與更新鈕三態、頁簽搬到變動欄正上方)、健康頁多印批次與啟動時間、關掉假的「有新版本」訊號、更新取包先落地再換版'
 
 
@@ -24,6 +27,8 @@ def diff_files(base):
         if not keep:
             continue
         if any(p in B.APP_SKIP_DIRS for p in parts[:-1]) or os.path.splitext(parts[-1])[1].lower() in B.APP_SKIP_EXT:
+            continue
+        if _SCRATCH_NAME_RE.match(parts[-1]) or parts[-1].endswith(('.tmp.py', '.tmp.html')):
             continue
         key = '/'.join(parts)
         if key in SITE_CONFIG:
