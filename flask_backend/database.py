@@ -14262,10 +14262,35 @@ def get_bianzhi_detail(month):
             # ★第三批第 11 條(v3 b §② A4「手填格空著的就是空著」):編制沒填就是沒填,不再拿合計 L 預設顯示(原本顯示 45)
             #   原寫法 `if bz is None and k is not None: bz = k` 保留在此註記供對照
 
+            # 舊欄外移P/Q/R＋C2B＝合計+外移：保留計算供對帳／舊測試，畫面改走三大塊。
             p_ext = round(sum(moved_p.get(a, 0) for a in arts), 1)
             q_ext = round(sum(moved_q.get(a, 0) for a in arts), 1)
             r_ext = round(sum(moved_r.get(a, 0) for a in arts), 1)
-            c2b   = round((k or 0) + p_ext + q_ext + r_ext, 1) if k is not None else None  # T=L+Q+R+S
+            c2b   = round((k or 0) + p_ext + q_ext + r_ext, 1) if k is not None else None  # 舊式 T=L+P+Q+R
+
+            # ★2026-11-25 定案三大塊（CHG-20261125／定案_20261125）：
+            #   IE人數＝裁斷／偵測(=針車)／成型；移出人數＝欄位保留、邏輯未提供→不實作；
+            #   最終人數＝IE人數−移出人數（移出未實作時按 0 計，使最終＝IE）。
+            #   不得用舊外移P/Q/R 頂替移出計算。
+            moved_out_cutting = moved_out_stitching = moved_out_assembly = None  # 邏輯未提供
+            def _final_hc(ie_v, moved_v):
+                if ie_v is None:
+                    return None
+                return round(float(ie_v) - float(moved_v or 0), 1)
+            final_cutting = _final_hc(cut, moved_out_cutting)
+            final_stitching = _final_hc(stch, moved_out_stitching)
+            final_assembly = _final_hc(asm, moved_out_assembly)
+            ie_headcount = (round(cut + stch + asm, 1)
+                            if None not in (cut, stch, asm) else None)
+            moved_out_total = None  # 邏輯未提供 → 合計亦不算
+            final_headcount = (round(ie_headcount - 0.0, 1)
+                               if ie_headcount is not None else None)  # 移出未實作＝0
+            # ★2026-11-26 Jim 四點③：編制＝最終裁斷+偵測(=針車)+成型+協理給（計算；不用手填 headcount）
+            #   協理給未填當 0；最終三段缺任一 → 編制 None（fail-loud）
+            xie_for_bz = 0.0 if xie is None else float(xie)
+            bianzhi_computed = (
+                round(final_cutting + final_stitching + final_assembly + xie_for_bz, 1)
+                if None not in (final_cutting, final_stitching, final_assembly) else None)
 
             # 版本控制 Step 4a: 該 model 的 art 是否有鎖定版 IE
             has_locked = any(a in locked_arts for a in arts)
@@ -14280,13 +14305,15 @@ def get_bianzhi_detail(month):
                 else:
                     p_ext = q_ext = r_ext = 0.0
                     c2b = round(k, 1) if k is not None else None
+                # 三大塊最終人數仍可依 IE MP 顯示（與鎖定無關的 mp 取數）；移出維持未實作
 
             if lean not in lean_map:
                 lean_map[lean] = {
                     'lean': lean, 'lean_major': _lean_major(lean),
                     'eolr': eolr, 'models': [],
-                    # ★第三批第 11 條:上月實際人數(v3 b §② O 欄,一個線別一格,與 M 編制同列)——存在該線別的 #LEAN 鍵
+                    # 2026-11-26 四點④：畫面「本月編制」（原「上月實際」）；仍存 #LEAN.last_actual，手填
                     'last_actual': last_actual_map.get((lean, LEAN_ROW_KEY)),
+                    'month_bianzhi': last_actual_map.get((lean, LEAN_ROW_KEY)),
                 }
             # Step 4b: 該 model 主線(針車/成型)有沒有填實際人數（沒填→前端可淡色提示）
             has_actual = has_locked and any(art_has_actual.get(a) for a in arts)
@@ -14311,9 +14338,22 @@ def get_bianzhi_detail(month):
                 'ie_eolr': rim['ie_eolr'], 'ie_eolr_chosen': rim['ie_eolr_chosen'], 'ie_eolr_default': rim['ie_eolr_default'],
                 'ie_eolr_manual': rim['ie_eolr_manual'], 'ie_eolr_why': rim['ie_eolr_why'], 'ie_eolr_missing': rim['ie_eolr_missing'],
                 'prog_eolr': [v for v in g.get('prog_eolr', []) if v is not None],
-                'xieligei': xie,                          # Task BZ：协理给 K 欄
-                'total_k': k, 'bianzhi': bz,
-                'p_ext': p_ext, 'q_ext': q_ext, 'r_ext': r_ext, 'c2b': c2b,
+                'xieligei': xie,                          # Task BZ：协理给 K 欄（手填）
+                'total_k': k,
+                'bianzhi': bianzhi_computed,             # 2026-11-26：計算欄＝最終三段+協理給
+                'bianzhi_manual': bz,                    # 舊手填 headcount 留底對帳，畫面不用
+                'p_ext': p_ext, 'q_ext': q_ext, 'r_ext': r_ext, 'c2b': c2b,  # 舊欄保留對帳
+                # 三大塊（2026-11-25）：IE人數／移出人數／最終人數
+                'ie_cutting': cut, 'ie_stitching': stch, 'ie_assembly': asm,
+                'ie_headcount': ie_headcount,
+                'moved_out_cutting': moved_out_cutting,
+                'moved_out_stitching': moved_out_stitching,
+                'moved_out_assembly': moved_out_assembly,
+                'moved_out_total': moved_out_total,
+                'final_cutting': final_cutting,
+                'final_stitching': final_stitching,
+                'final_assembly': final_assembly,
+                'final_headcount': final_headcount,
             })
 
         # Sort leans, compute totals
@@ -14326,11 +14366,12 @@ def get_bianzhi_detail(month):
 
         leans_sorted = sorted(lean_map.values(), key=lambda x: _lean_sort(x['lean']))
         for lg in leans_sorted:
-            # 直工小計 N = SUM(編制 M)；人力小計 P = SUM(C2B 人數)（規格 §一 區塊B N/P 小計）
+            # 直工小計 N = SUM(編制)；人力小計 P = SUM(最終人數)
             lg['total_bianzhi'] = round(sum(
                 (m['bianzhi'] or 0) for m in lg['models'] if m['bianzhi'] is not None), 1)
             lg['labor_subtotal'] = round(sum(
-                (m['c2b'] or 0) for m in lg['models'] if m['c2b'] is not None), 1)
+                (m['final_headcount'] or 0) for m in lg['models']
+                if m.get('final_headcount') is not None), 1)
 
         return {'ok': True, 'leans': leans_sorted}
     except Exception as e:
