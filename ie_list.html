@@ -546,93 +546,101 @@ function render(){
   const shown=new Set();
   let n=0, nMine=0;
   const byModel={}; BLOCKS.forEach(b=>{ byModel[b.model_id]=b; });
-  // ★2026-10-12(規格書修正單_Model欄匯空值 條 4;⑫IE總表 r5、r6、r7):一列 = 鞋名(Model)+ EOLR,該列的 ART 逗號分隔;
-  //   同一個鞋名的各 EOLR 列前六欄上下合併(鞋名 rowspan)。不是一個 ART 一列。
-  //   SUM 後端是 Model+ART+EOLR 一筆,這裡依 model_id 收攏:每個 EOLR 取一筆代表列(有鎖定版的優先),ART 取聯集。
-  const groups=[]; const gidx={};
+  // ★CHG-20261129-01／Jim Ruling #5：一列 = Model + ART + EOLR（唯一鍵）。
+  //   舊：依 model_id 收攏、ART 逗號聯集、同 Model 各 EOLR rowspan —— 違反一列一鍵。
+  //   SUM 後端已是 ART×EOLR；此處逐筆畫列，同鍵只留一筆（有鎖定版優先）。
+  const ukRows=[]; const ukIdx={};
   SUM.forEach(r=>{
-    const key=String(r.model_id);
-    let g=gidx[key];
-    if(!g){ g={key:key,rows:[],arts:[],byE:{}}; gidx[key]=g; groups.push(g); }
-    if(r.art && g.arts.indexOf(r.art)<0) g.arts.push(r.art);
-    const ek=String(r.eolr==null?'':r.eolr), cur=g.byE[ek];
-    if(!cur){ g.byE[ek]=r; g.rows.push(r); }
-    else if(!cur.locked && r.locked){ g.rows[g.rows.indexOf(cur)]=r; g.byE[ek]=r; }
+    const art=String(r.art==null?'':r.art);
+    const ek=String(r.eolr==null?'':r.eolr);
+    const key=String(r.model_id)+'\u0001'+art+'\u0001'+ek;
+    const cur=ukIdx[key];
+    if(!cur){ ukIdx[key]=r; ukRows.push(r); }
+    else if(!cur.locked && r.locked){
+      const i=ukRows.indexOf(cur); if(i>=0) ukRows[i]=r; ukIdx[key]=r;
+    }
   });
-  groups.forEach(g=>g.rows.sort((a,b)=>(a.eolr==null?1e9:a.eolr)-(b.eolr==null?1e9:b.eolr)));
+  ukRows.sort((a,b)=>{
+    const mk=String(a.model_key||'').localeCompare(String(b.model_key||''),'en',{sensitivity:'base'});
+    if(mk) return mk;
+    const aa=String(a.art||'').localeCompare(String(b.art||''),'en',{sensitivity:'base'});
+    if(aa) return aa;
+    return (a.eolr==null?1e9:a.eolr)-(b.eolr==null?1e9:b.eolr);
+  });
   // 往來 020 · §5-2-F＋J11:每一列算出固定區＋全部變動欄「畫面上的值」(fRowVals);FALL = 全部列,FPOP = 過了搜尋框的列(值清單母體的起點,F-2 / F-d)。
   FALL=[]; FPOP=[];
-  groups.forEach(gp=>{
-    const r0=gp.rows[0]; const b=byModel[r0.model_id]||{rows:[],header_ids:[],arts:[]};
+  ukRows.forEach(r=>{
+    const b=byModel[r.model_id]||{rows:[],header_ids:[],arts:[]};
     const mine=isMine(b);
-    gp.vals=gp.rows.map(r=>fRowVals(r,gp,mine));
-    gp.vals.forEach(v=>FALL.push(v));
-    const hay=norm(r0.shoe+' '+r0.model_key+' '+(r0.arts||[]).join(' ')+' '+gp.arts.join(' '));
+    const artOne=(r.art==null||r.art==='')?[]:[String(r.art)];
+    const gp={arts:artOne, rows:[r]};
+    const vals=fRowVals(r,gp,mine);
+    FALL.push(vals);
+    const hay=norm(r.shoe+' '+r.model_key+' '+(r.art||'')+' '+(r.arts||[]).join(' '));
     if(q && hay.indexOf(q)<0) return;
-    shown.add(r0.shoe);
-    gp.vals.forEach(v=>FPOP.push(v));
-    // F-3 / F-6:各欄條件 AND;一組只剩幾列 rowspan 就是幾(兩列都被篩掉整組不顯示)
-    gp.vis=gp.rows.filter((r,i)=>fPass(gp.vals[i]));
-    if(!gp.vis.length) return;
+    shown.add(r.shoe);
+    FPOP.push(vals);
+    if(!fPass(vals)) return;
     n++;
     if(mine) nMine++;
     // ★哪幾個 EOLR 底下真的有資料 —— 雙擊要帶「有資料的那一個」進去(同 C-637/Jim 2026-08-03 追加驗收)。
-    const hasE = (b.rows||[]).filter(r=>['cutting','stitching','assembly','stf']
-                    .some(s=>r[s]!==null&&r[s]!==undefined)).map(r=>r.eolr);
-    const openE = hasE.length? hasE[0] : ((b.rows&&b.rows[0]&&b.rows[0].eolr)?b.rows[0].eolr:60);
-    gp.vis.forEach((r,i)=>{
-      const nl = !r.locked;
-      h+='<tr class="mrow'+(mine?' mine':'')+(nl?' nolock':'')+'" data-model="'+r.model_id+'"'+
-         ' data-key="'+esc(r.model_key)+'" data-shoe="'+esc(r.shoe)+'" data-art="'+esc(gp.arts.join(','))+'" data-eolr="'+(r.eolr==null?'':r.eolr)+'"'+
-         ' data-locked="'+(r.locked?'1':'0')+'"'+
-         ' data-open-eolr="'+openE+'" data-has-eolr="'+hasE.join(',')+'"'+
-         ' data-mine="'+(mine?'1':'0')+'"'+
-         ' data-assign-block="'+esc(b.assign_block||'')+'"'+
-         ' data-hids="'+esc((r.header_ids||[]).join(','))+'"'+
-         (mine?'':' data-readonly="1" title="'+T('list.tip.readonly')+'"')+'>';
-      if(i===0){
-        const rs=' rowspan="'+gp.vis.length+'"';
-        h+=(showMine?'<td class="mineflag"'+rs+'>'+
-           (mine?'<span class="tag-mine">'+T('list.tag.mine')+'</span>'
-                 :'<span class="tag-not">'+T('list.tag.not')+'</span>')+'</td>':'')+
-           '<td class="season-cell"'+rs+'>'+fmtV('info','season',r.season)+'</td>'+
-           '<td class="shoe"'+rs+'>'+esc(r.shoe)+'</td>'+
-           '<td class="mk" data-col="model"'+rs+'>'+((r.model_key||(b&&b.model_key)||'').trim()?esc((r.model_key||(b&&b.model_key)||'').trim()):'—')+'</td>'+       // Model 欄空 ⇒「—」(⑫ r19:—=這一格沒有值;不是留白、不拿鞋名頂替)；AHIS-49：data-col + BLOCKS fallback
-           '<td class="arts-cell"'+rs+'>'+fmtArtsCell(gp.arts)+'</td>'+
-           '<td class="labor-cell"'+rs+'>'+fmtV('info','labor_count',r.labor_count)+'</td>';
-      }
-      // ★C-637:沒有任何版本時 EOLR 欄顯示「—」(5-7:無值顯示「—」,絕不顯 0)
-      h+='<td class="eolr-cell">'+(r.eolr==null?'—':r.eolr)+'</td>'+
-         '<td class="effcsa-cell mp">'+fmtV('eff','csa',r.eff_csa)+'</td>'+
-         '<td class="effc2b-cell mp">'+fmtV('eff','c2b',r.eff_c2b)+'</td>'+
-         groupCells((g,k)=>{
-           if(g==='info') return fmtV('info',k,r[k]);
-           return fmtV(g,k,(r[g]||{})[k]);
-         })+'</tr>';
-    });
+    const hasE = (b.rows||[]).filter(rr=>['cutting','stitching','assembly','stf']
+                    .some(s=>rr[s]!==null&&rr[s]!==undefined)).map(rr=>rr.eolr);
+    const openE = hasE.length? hasE[0] : ((b.rows&&b.rows[0]&&b.rows[0].eolr)?b.rows[0].eolr:(r.eolr==null?60:r.eolr));
+    const nl = !r.locked;
+    h+='<tr class="mrow'+(mine?' mine':'')+(nl?' nolock':'')+'" data-model="'+r.model_id+'"'+
+       ' data-key="'+esc(r.model_key)+'" data-shoe="'+esc(r.shoe)+'" data-art="'+esc(r.art||'')+'" data-eolr="'+(r.eolr==null?'':r.eolr)+'"'+
+       ' data-locked="'+(r.locked?'1':'0')+'"'+
+       ' data-open-eolr="'+openE+'" data-has-eolr="'+hasE.join(',')+'"'+
+       ' data-mine="'+(mine?'1':'0')+'"'+
+       ' data-assign-block="'+esc(b.assign_block||'')+'"'+
+       ' data-hids="'+esc((r.header_ids||[]).join(','))+'"'+
+       (mine?'':' data-readonly="1" title="'+T('list.tip.readonly')+'"')+'>'+
+       (showMine?'<td class="mineflag">'+
+         (mine?'<span class="tag-mine">'+T('list.tag.mine')+'</span>'
+               :'<span class="tag-not">'+T('list.tag.not')+'</span>')+'</td>':'')+
+       '<td class="season-cell">'+fmtV('info','season',r.season)+'</td>'+
+       '<td class="shoe">'+esc(r.shoe)+'</td>'+
+       '<td class="mk" data-col="model">'+((r.model_key||(b&&b.model_key)||'').trim()?esc((r.model_key||(b&&b.model_key)||'').trim()):'—')+'</td>'+
+       '<td class="arts-cell">'+fmtArtsCell(artOne)+'</td>'+
+       '<td class="labor-cell">'+fmtV('info','labor_count',r.labor_count)+'</td>'+
+       // ★C-637:沒有任何版本時 EOLR 欄顯示「—」(5-7:無值顯示「—」,絕不顯 0)
+       '<td class="eolr-cell">'+(r.eolr==null?'—':r.eolr)+'</td>'+
+       '<td class="effcsa-cell mp">'+fmtV('eff','csa',r.eff_csa)+'</td>'+
+       '<td class="effc2b-cell mp">'+fmtV('eff','c2b',r.eff_c2b)+'</td>'+
+       groupCells((g,k)=>{
+         if(g==='info') return fmtV('info',k,r[k]);
+         return fmtV(g,k,(r[g]||{})[k]);
+       })+'</tr>';
   });
   // 還沒有 Model 的鞋型(剛新增的)也要看得到,否則使用者不知道自己剛建了什麼
+  // ★CHG-20261129-01：未掛 Model 列亦一 ART（＋EOLR）一列，不堆逗號 ART。
   const NC = showMine? 9 : 8;
   let nUn=0;
   UNASSIGNED.forEach(u=>{
-    const fv_={mine:AtlasI18n.t('list.tag.unassigned'),season:'',shoe:u.shoe,model:'',art:(u.arts||[]).join(', '),labor:'',eolr:u.eolr,effcsa:'',effc2b:''};
-    fBlankGroups(fv_);
-    FALL.push(fNorm(fv_));
-    const hay=norm((u.shoe||'')+' '+(u.arts||[]).join(' '));
-    if(q && hay.indexOf(q)<0) return;
-    FPOP.push(fNorm(fv_));
-    if(!fPass(fNorm(fv_))) return;
-    nUn++;
-    h+='<tr class="mrow unassigned" data-header="'+u.header_id+'" data-eolr="'+u.eolr+'">'+
-       (showMine?'<td class="mineflag"><span class="tag-not">'+T('list.tag.unassigned')+'</span></td>':'')+
-       '<td class="season-cell"></td>'+
-       '<td class="shoe">'+esc(u.shoe)+'</td>'+
-       '<td class="mk">—</td>'+
-       '<td class="arts-cell">'+fmtArtsCell(u.arts||[])+'</td>'+
-       '<td class="labor-cell"></td>'+
-       '<td class="eolr-cell">'+u.eolr+'</td>'+
-       '<td class="effcsa-cell mp"></td><td class="effc2b-cell mp"></td>'+
-       groupCells(()=>'')+'</tr>';
+    const arts=(u.arts&&u.arts.length)?u.arts:[''];
+    arts.forEach(art=>{
+      const artOne=(art==null||art==='')?[]:[String(art)];
+      const fv_={mine:AtlasI18n.t('list.tag.unassigned'),season:'',shoe:u.shoe,model:'',art:artOne.join(', '),labor:'',eolr:u.eolr,effcsa:'',effc2b:''};
+      fBlankGroups(fv_);
+      const fvN=fNorm(fv_);
+      FALL.push(fvN);
+      const hay=norm((u.shoe||'')+' '+(art||''));
+      if(q && hay.indexOf(q)<0) return;
+      FPOP.push(fvN);
+      if(!fPass(fvN)) return;
+      nUn++;
+      h+='<tr class="mrow unassigned" data-header="'+u.header_id+'" data-art="'+esc(art||'')+'" data-eolr="'+u.eolr+'">'+
+         (showMine?'<td class="mineflag"><span class="tag-not">'+T('list.tag.unassigned')+'</span></td>':'')+
+         '<td class="season-cell"></td>'+
+         '<td class="shoe">'+esc(u.shoe)+'</td>'+
+         '<td class="mk">—</td>'+
+         '<td class="arts-cell">'+fmtArtsCell(artOne)+'</td>'+
+         '<td class="labor-cell"></td>'+
+         '<td class="eolr-cell">'+u.eolr+'</td>'+
+         '<td class="effcsa-cell mp"></td><td class="effc2b-cell mp"></td>'+
+         groupCells(()=>'')+'</tr>';
+    });
   });
   let nPend=0;
   PENDING_SHOES.forEach(s=>{
@@ -679,7 +687,7 @@ function fRowVals(r,gp,mine){
   const o={
     mine: mine?AtlasI18n.t('list.tag.mine'):AtlasI18n.t('list.tag.not'),
     season: raw(r.season), shoe: raw(r.shoe), model: (r.model_key||'').trim(),
-    art: gp.arts.join(', '), labor: raw(r.labor_count),
+    art: (gp.arts&&gp.arts.length)?gp.arts.join(', '):(r.art==null?'':String(r.art)), labor: raw(r.labor_count),
     eolr: r.eolr==null?'':String(r.eolr),
     effcsa: fmtV('eff','csa',r.eff_csa), effc2b: fmtV('eff','c2b',r.eff_c2b)
   };
