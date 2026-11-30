@@ -37,7 +37,12 @@ import _backup_129 as bk          # noqa: E402  三地與既有備份鏈同一�
 # ── 9-2 白名單常數(逐名;測試 test_cleanup_old 擋住:這幾項一定在、而且放進刪除清單一定被擋)──
 WL_BACKUP_DIRS = (r'D:\atlas_backup', r'D:\smartpn-secrets\backup\129', r'D:\atlas_backup_129')
 WL_BACKUP_FILE_PATTERNS = ('換庫前備份_*.db', '進場前庫備份_*.db', 'atlas_129_*.zip', '舊安裝清除前備份_*.zip')
-WL_INTERPRETERS = (r'C:\Python314',)
+# Live ME129 2026-11-30: listener/watchdog = ie5 AppData Python314.
+# C:\Python314 曾於 2026-11-28 capture 出現 → 次候選，勿當唯一。
+WL_INTERPRETERS = (
+    r'C:\Users\ie5\AppData\Local\Programs\Python\Python314',
+    r'C:\Python314',
+)
 BACKUP_NAME = '舊安裝清除前備份_%s.zip'
 PACK_MARKERS = ('MANIFEST.json', '_pack_main.py', '_deploy_129.py', 'INSTALL_129.bat', 'install_129.py', '一鍵安裝.bat')
 ENV_KEYS = {'機器層': (r'SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'HKLM'),

@@ -90,7 +90,10 @@ def scen_w(mod, tag=''):
     ck('W1 常數含三個備份目錄', all(x in mod.WL_BACKUP_DIRS for x in (r'D:\atlas_backup', r'D:\smartpn-secrets\backup\129', r'D:\atlas_backup_129')), mod.WL_BACKUP_DIRS)
     ck('W2 常數含備份檔樣式 換庫前備份_*.db / 進場前庫備份_*.db / atlas_129_*.zip',
        all(x in mod.WL_BACKUP_FILE_PATTERNS for x in ('換庫前備份_*.db', '進場前庫備份_*.db', 'atlas_129_*.zip')), mod.WL_BACKUP_FILE_PATTERNS)
-    ck('W3 常數含新套直譯器 C:\\Python314', r'C:\Python314' in mod.WL_INTERPRETERS, mod.WL_INTERPRETERS)
+    ck('W3 常數含 live ME129 ie5 AppData Python314（主）與 C:\\Python314（次）',
+       r'C:\Users\ie5\AppData\Local\Programs\Python\Python314' in mod.WL_INTERPRETERS
+       and r'C:\Python314' in mod.WL_INTERPRETERS,
+       mod.WL_INTERPRETERS)
     base = os.path.join(BASE, 'w' + tag)
     tgt = mk_target(base)
     here = os.path.join(base, 'oneclick')
