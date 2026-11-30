@@ -4573,7 +4573,27 @@ import time as _time_boot_mod
 _time_boot = _time_boot_mod
 _BOOT_AT = _time_boot.strftime('%Y-%m-%d %H:%M:%S')
 # ★規格 20261009驗收要在上線版上做 三:版本標示由程式自己算(程式檔指紋,服務啟動這一刻固定),不讀手寫的 update_state.json
-import version_info as _vi
+# F2/F3:即使不經 serve.py(開發 app.run),也用本檔旁邊的 version_info 絕對路徑載入。
+def _pin_version_info():
+    import importlib.util
+    be = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(be, 'version_info.py')
+    if not os.path.isfile(path):
+        raise RuntimeError('version_info.py missing next to app.py: %s' % path)
+    # 已由 serve 釘過且路徑相同 ⇒ 重用;否則強制蓋掉外來 sys.modules['version_info']
+    cur = sys.modules.get('version_info')
+    if cur is not None and os.path.abspath(getattr(cur, '__file__', '') or '') == os.path.abspath(path):
+        if hasattr(cur, 'bind_runtime'):
+            cur.bind_runtime(be_dir=be)
+        return cur
+    spec = importlib.util.spec_from_file_location('version_info', path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules['version_info'] = mod
+    spec.loader.exec_module(mod)
+    if hasattr(mod, 'bind_runtime'):
+        mod.bind_runtime(be_dir=be)
+    return mod
+_vi = _pin_version_info()
 _vi.startup()
 
 
@@ -4625,7 +4645,8 @@ def health():
                      #   commit = 程式自己問 git(服務啟動時算);★不印完整路徑(依 規格書修正單_20261009_129台帳與可見性 第三節;
                      #   中樞 09:50 要「DB 路徑」是下錯,已作廢);版本不讀 update_state.json。
                      'commit': _vi.current().get('commit'),
-                     'started_at': _BOOT_AT})
+                     'started_at': _BOOT_AT,
+                     'boot_token': _vi.current().get('boot_token')})
 
 # ── System update ─────────────────────────────────────────────────────────────
 
