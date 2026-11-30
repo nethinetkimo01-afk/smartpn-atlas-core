@@ -27,10 +27,24 @@ STATE = os.path.join(DATA, 'update_state.json')
 MARKER = os.path.join(DATA, 'update_in_progress.json')
 SETTINGS = os.path.join(HERE, 'update_settings.json')
 
+
+def bind_install_tree(tree):
+    """離線包用 pack 內 first_boot 驅動時,狀態檔必須寫進【安裝樹】而非 pack。"""
+    global HERE, DATA, RESULT, STATE, MARKER, SETTINGS, MAINT, STANDBY_PID, NOTICE
+    HERE = os.path.join(os.path.abspath(tree), 'flask_backend')
+    DATA = os.path.join(HERE, 'data')
+    RESULT = os.path.join(DATA, 'update_result.json')
+    STATE = os.path.join(DATA, 'update_state.json')
+    MARKER = os.path.join(DATA, 'update_in_progress.json')
+    SETTINGS = os.path.join(HERE, 'update_settings.json')
+    MAINT = os.path.join(DATA, 'update_maintenance.json')
+    STANDBY_PID = os.path.join(DATA, 'standby.pid')
+    NOTICE = os.path.join(DATA, 'update_notice.json')
+
 # 初值 = 預演實測 ×5(實測表見 DC\5_產出\更新逾時實測_20261009.md);現場要調只改 update_settings.json,不改程式。
 DEFAULTS = {
     'total_s': 900,
-    'steps_s': {'stage': 180, 'backup': 180, 'stop': 60, 'swap': 120, 'migrate': 300, 'start': 120, 'health': 120,
+    'steps_s': {'stage': 180, 'backup': 180, 'stop': 60, 'swap': 120, 'stamp': 30, 'migrate': 300, 'start': 120, 'health': 120,
                 'verify': 60, 'rollback': 300},
     # 筆數比對時略過的表(這幾張本來就會在更新期間變動)
     'rowcount_ignore': ['activity_log', 'system_log', 'sessions', 'login_attempts'],
@@ -40,7 +54,8 @@ DEFAULTS = {
     'tmp_dir': '',               # 本機暫存位置;空 = 自動(129 安裝樹 <C:\\SmartPN>\\app ⇒ <C:\\SmartPN>\\_tmp;其它 ⇒ <tree>\\flask_backend\\data\\update_stage)
     # ★往來 045 第一項:'field_lock' 鍵已拿掉(查不到條文);設定檔裡有這個鍵 ⇒ 讀到也忽略。
 }
-STEP_LABEL = {'precheck': '權限預檢', 'countdown': '倒數中,請先存檔', 'stage': '下載更新檔', 'backup': '備份資料庫', 'stop': '停止服務', 'swap': '換程式', 'migrate': '升級資料庫',
+STEP_LABEL = {'precheck': '權限預檢', 'countdown': '倒數中,請先存檔', 'stage': '下載更新檔', 'backup': '備份資料庫', 'stop': '停止服務', 'swap': '換程式',
+              'stamp': '寫入批次戳記', 'migrate': '升級資料庫',
               'start': '啟動服務', 'health': '檢查服務', 'verify': '核對資料筆數', 'rollback': '回滾'}
 
 

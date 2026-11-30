@@ -23,6 +23,23 @@ STATIC_EXT = ('.html', '.js', '.css')      # 靜態檔(最上層);中樞 2026101
 _LIVE_CACHE = {}
 
 
+def bind_runtime(app_dir=None, be_dir=None):
+    """F2/F3:釘死這次行程的樹。serve/app 用本檔絕對路徑載入後呼叫。
+    之後 compute/startup/build_manifest 一律吃這棵樹,不吃 PYTHONPATH 外來模組的 __file__。"""
+    global APP, HERE, _FIXED, _LIVE_CACHE
+    if be_dir:
+        HERE = os.path.abspath(be_dir)
+        APP = os.path.dirname(HERE)
+    elif app_dir:
+        APP = os.path.abspath(app_dir)
+        HERE = os.path.join(APP, 'flask_backend')
+    else:
+        return APP
+    _FIXED.clear()
+    _LIVE_CACHE.clear()
+    return APP
+
+
 def _files(app_dir):
     out = []
     be = os.path.join(app_dir, 'flask_backend')
@@ -139,15 +156,29 @@ def _git_commit(app_dir):
         return None
 
 
-def startup():
-    """服務啟動時呼叫一次(app 載入時)。之後 `current()` 一律回這一份。"""
+def _read_boot_token():
+    """FAIL#11: stamp 寫入的一次性 token;舊行程不會有新 token → 健檢可識破卡死指紋。"""
+    p = os.path.join(HERE, 'data', 'update_boot_token.json')
+    try:
+        with io.open(p, encoding='utf-8-sig') as f:
+            return (json.load(f) or {}).get('token')
+    except Exception:
+        return None
+
+
+def startup(app_dir=None):
+    """服務啟動時呼叫一次(app 載入時)。之後 `current()` 一律回這一份。
+    F3:一律對 bind_runtime／參數指定的樹 compute,不帶參數時用模組 APP(已應被 serve 釘死)。"""
     if not _FIXED:
-        c = compute()
-        pp = _parts()
-        m = build_manifest()
+        ad = os.path.abspath(app_dir or APP)
+        c = compute(ad)
+        pp = _parts(ad)
+        m = build_manifest(ad)
         ok = bool(m) and m.get('fingerprint') == c['fingerprint']
         _FIXED.update({'build': c['fingerprint'], 'files': c['files'], 'code_fp': pp['code'], 'static_fp': pp['static'], 'batch_verified': ok,
-                       'batch': (m.get('batch') if ok else None), 'commit': _git_commit(APP)})
+                       'batch': (m.get('batch') if ok else None), 'commit': _git_commit(ad),
+                       'boot_token': _read_boot_token(),
+                       'app_dir': ad, 'version_info_file': os.path.abspath(__file__)})
     return _FIXED
 
 

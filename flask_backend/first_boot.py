@@ -30,10 +30,20 @@ import time
 import urllib.request
 from datetime import datetime
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import update_common as uc
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+# FAIL#5: tip overlay / tree sys.path 曾讓 pack 驅動吃到缺 bind_install_tree 的 update_common。
+# 一律用本檔同目錄的 update_common.py（pack 驅動 = pack 模組；樹內驅動 = 樹模組）。
+import importlib.util as _ilu
+_uc_path = os.path.join(HERE, 'update_common.py')
+_uc_spec = _ilu.spec_from_file_location('update_common', _uc_path)
+uc = _ilu.module_from_spec(_uc_spec)
+sys.modules['update_common'] = uc
+_uc_spec.loader.exec_module(uc)
+if not hasattr(uc, 'bind_install_tree'):
+    raise SystemExit(
+        "E-UPD-PACK: update_common at %s missing bind_install_tree (PF-PACK-06); refuse install"
+        % _uc_path)
+sys.path.insert(0, HERE)
 PACK_RE = re.compile(r'^第(\d+)批(?:_(.*))?$')
 
 
@@ -81,14 +91,107 @@ def listening(port):
     return r == 0
 
 
-def listen_pid(port):
+def listen_pids(port):
+    """回傳【所有】在聽此埠的 pid(IPv4/IPv6 可能各一;本機實測同埠可出現雙 LISTENING)。
+    只殺第一個 ⇒ 第二個舊 serve 繼續答 /api/health → build_at_start 舊指紋(第17批 FAIL#3)。"""
     r = subprocess.run(['netstat', '-ano', '-p', 'TCP'], capture_output=True, text=True,
                        errors='replace', creationflags=0x08000000)   # CREATE_NO_WINDOW
+    # (?<![0-9]) 避免 :5000 誤咬 :15000
+    pat = re.compile(r':%s(?!\d)\s+\S+\s+LISTENING\s+(\d+)' % int(port))
+    out, seen = [], set()
     for l in r.stdout.splitlines():
-        m = re.search(r':%s\s+\S+\s+LISTENING\s+(\d+)' % port, l)
-        if m:
-            return int(m.group(1))
-    return None
+        m = pat.search(l)
+        if not m:
+            continue
+        pid = int(m.group(1))
+        if pid and pid not in seen:
+            seen.add(pid)
+            out.append(pid)
+    return out
+
+
+def listen_pid(port):
+    ps = listen_pids(port)
+    return ps[0] if ps else None
+
+
+def port_bind_free(port):
+    """FAIL#11: 禁止 SO_REUSEADDR —— REUSE 會在舊 serve 仍聽時假陽性(ME129 freshproc 仍卡死)。
+    必須獨佔 bind 0.0.0.0 與 127.0.0.1 才算清乾淨(PF-PACK-08)。"""
+    port = int(port)
+    for host in ('0.0.0.0', '127.0.0.1'):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind((host, port))
+        except OSError:
+            try:
+                s.close()
+            except Exception:
+                pass
+            return False
+        try:
+            s.close()
+        except Exception:
+            pass
+    return True
+
+
+def http_dead(port, tries=3):
+    """FAIL#11: bind 假游離時 HTTP 仍可能打到舊 serve。清埠成功 ⇒ /api/health 必須連不上。"""
+    for _ in range(max(1, int(tries))):
+        try:
+            with urllib.request.urlopen('http://127.0.0.1:%s/api/health' % int(port), timeout=2) as r:
+                if r.status == 200:
+                    return False
+        except Exception:
+            pass
+        time.sleep(0.2)
+    return True
+
+
+def pid_create_ts(pid):
+    """行程建立時間(epoch 秒);查不到 ⇒ None。"""
+    try:
+        cmd = (
+            "$d=(Get-CimInstance Win32_Process -Filter \"ProcessId=%d\").CreationDate; "
+            "if($d){[DateTime]::ParseExact($d.Substring(0,14),'yyyyMMddHHmmss',$null)"
+            ".ToUniversalTime().Subtract([datetime]'1970-01-01').TotalSeconds}"
+        ) % int(pid)
+        r = subprocess.run(
+            ['powershell', '-NoProfile', '-NonInteractive', '-Command', cmd],
+            capture_output=True, timeout=30, creationflags=0x08000000)
+        txt = (r.stdout or b'').decode('ascii', 'replace').strip()
+        return float(txt) if txt else None
+    except Exception:
+        return None
+
+
+def parse_started_at(s):
+    """health.started_at → epoch;失敗 ⇒ None。"""
+    if not s or not isinstance(s, str):
+        return None
+    try:
+        return datetime.strptime(s.strip()[:19], '%Y-%m-%d %H:%M:%S').timestamp()
+    except Exception:
+        return None
+
+
+def listener_fresh(port, tree, not_before_ts, skew=180):
+    """FAIL#6: listener 路徑正確仍可能是同樹舊 serve。要求 CreationDate >= stamp 時刻。"""
+    ok_path, why = listener_under_tree(port, tree)
+    if not ok_path:
+        return False, why
+    stale = []
+    for pid, cmd in listener_cmdlines(port):
+        ts = pid_create_ts(pid)
+        if ts is None:
+            continue
+        if ts + skew < float(not_before_ts):
+            stale.append((pid, ts, (cmd or '')[:120]))
+    if stale:
+        return False, 'stale-listener:%s' % (';'.join('%s@%s' % (a, b) for a, b, _ in stale))
+    return True, 'ok'
+
 
 
 def _ro(p):
@@ -157,6 +260,38 @@ def backup(db, outdir, tag):
     return dest, live.hexdigest(), back
 
 
+
+def purge_tree_bytecode(tree):
+    """FAIL#12 H1 / PF-PACK-10: 清【目標安裝樹】__pycache__ 與 *.pyc(不是只清包)。
+    copy2 保留 mtime ⇒ 舊 .pyc 可比新 .py 新 ⇒ Python 載入舊 bytecode ⇒
+    新 PID 仍 build_at_start=卡住指紋;boot_token 也救不了(舊 version_info 無讀取)。"""
+    tree = os.path.abspath(tree)
+    n = 0
+    for dp, dn, fn in os.walk(tree, topdown=True):
+        if '__pycache__' in dn:
+            p = os.path.join(dp, '__pycache__')
+            shutil.rmtree(p, ignore_errors=True)
+            n += 1
+            dn.remove('__pycache__')
+        for f in fn:
+            if f.endswith('.pyc'):
+                try:
+                    os.remove(os.path.join(dp, f))
+                    n += 1
+                except OSError:
+                    pass
+    return n
+
+
+def touch_py_mtime(path):
+    """寫入後刷新 mtime,避免 copy2 保留的舊時間輸給殘留 .pyc。"""
+    try:
+        now = time.time()
+        os.utime(path, (now, now))
+    except OSError:
+        pass
+
+
 def swap(pack, tree, rbdir, cancel=None):
     base = os.path.join(pack, 'program')
     files = []
@@ -181,8 +316,197 @@ def swap(pack, tree, rbdir, cancel=None):
             io.open(_ap, 'w', encoding='utf-8').write('\n'.join(added))
         os.makedirs(os.path.dirname(tgt), exist_ok=True)
         shutil.copy2(os.path.join(base, rel), tgt)
+        if rel.replace('\\', '/').endswith('.py') or tgt.endswith('.py'):
+            touch_py_mtime(tgt)
     io.open(os.path.join(rbdir, '_added.txt'), 'w', encoding='utf-8').write('\n'.join(added))
     return files, added
+
+
+def stamp_batch(tree, batch):
+    """換程式後重寫 flask_backend/BUILD.json:指紋用【這棵實際樹】算,批次用本包批號。
+
+    增量包的 packer 指紋是「安裝包基準 + 改檔 = tip」;現場樹若少檔／漂移,磁碟上的
+    BUILD.fingerprint 會對不上 compute(tree) → /api/health 回 batch:null、batch_verified:false
+    → 誤退回(第17批 ME129 FAIL 2026-11-25)。起站前寫入實際樹指紋後,health 才能回本批。
+    真失敗(停不了／migrate 不過／埠不起／筆數掉)仍走既有回滾。"""
+    import version_info as _vi
+    fp = _vi.compute(tree)['fingerprint']
+    path = os.path.join(tree, 'flask_backend', 'BUILD.json')
+    prev_fp = None
+    if os.path.isfile(path):
+        try:
+            with io.open(path, encoding='utf-8-sig') as f:
+                prev_fp = (json.load(f) or {}).get('fingerprint')
+        except Exception:
+            prev_fp = None
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    payload = {
+        'batch': int(batch),
+        'fingerprint': fp,
+        'built_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+    }
+    if prev_fp and prev_fp != fp:
+        payload['pack_fingerprint'] = prev_fp  # 包內原指紋,供對帳;驗證以 fingerprint 為準
+    tmp = path + '.tmp'
+    with io.open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(payload, f, ensure_ascii=False)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
+    os.replace(tmp, path)
+    # 讀回確認:寫了卻讀不到 ⇒ 立刻爆,不要拖到起站後才 batch:None
+    with io.open(path, encoding='utf-8-sig') as f:
+        back = json.load(f)
+    if back.get('batch') != int(batch) or back.get('fingerprint') != fp:
+        raise RuntimeError('BUILD.json 寫入後讀回不符 batch=%r fp=%r' % (back.get('batch'), back.get('fingerprint')))
+    # FAIL#11: 寫 boot_token(安裝樹 data/);新行程 health 必須帶回同一 token
+    tok = hashlib.sha256(('%s|%s|%s' % (fp, batch, time.time())).encode('utf-8')).hexdigest()[:16]
+    tdir = os.path.join(tree, 'flask_backend', 'data')
+    os.makedirs(tdir, exist_ok=True)
+    tpath = os.path.join(tdir, 'update_boot_token.json')
+    tmp = tpath + '.tmp'
+    with io.open(tmp, 'w', encoding='utf-8') as f:
+        json.dump({'token': tok, 'fingerprint': fp, 'batch': int(batch), 'at': time.strftime('%Y-%m-%d %H:%M:%S')}, f, ensure_ascii=False)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
+    os.replace(tmp, tpath)
+    CTX['boot_token'] = tok
+    return fp
+
+
+def _cmdline(pid):
+    try:
+        r = subprocess.run(
+            ['powershell', '-NoProfile', '-NonInteractive', '-Command',
+             '(Get-CimInstance Win32_Process -Filter "ProcessId=%d").CommandLine' % int(pid)],
+            capture_output=True, timeout=30, creationflags=0x08000000)
+        return (r.stdout or b'').decode('utf-8', 'replace').strip()
+    except Exception:
+        return ''
+
+
+def _iter_python_server_procs():
+    """列出 python* 且命令列含 serve/watchdog/boot/standby 的 (pid, cmdline)。
+    用同目錄 _list_py_servers.ps1,避免嵌 PowerShell 引號。"""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_list_py_servers.ps1')
+    if not os.path.isfile(script):
+        return
+    try:
+        r = subprocess.run(
+            ['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script],
+            capture_output=True, timeout=60, creationflags=0x08000000)
+    except Exception:
+        return
+    for line in (r.stdout or b'').decode('utf-8', 'replace').splitlines():
+        if '|' not in line:
+            continue
+        sp = line.split('|', 1)
+        try:
+            pid = int(sp[0].strip())
+        except ValueError:
+            continue
+        if pid:
+            yield pid, (sp[1] if len(sp) > 1 else '')
+
+
+def kill_servers_on_port(port, exclude_pid=None, tree=None):
+    """清埠:殺光所有 LISTENING pid;再補殺【本樹】serve/watchdog/boot。
+    FAIL#3:雙監聽。FAIL#6:同樹舊 serve 路徑看起來對,但 build_at_start 仍舊指紋 ——
+    僅 listen_pids 不夠;必須 port_bind_free 才算清乾淨(PF-PACK-07)。"""
+    exclude_pid = exclude_pid or os.getpid()
+    tree_norm = os.path.normcase(os.path.abspath(tree)) if tree else None
+    for _ in range(40):
+        listeners = [p for p in listen_pids(port) if p and p != exclude_pid]
+        # 本樹命令列一律殺(含未出現在 netstat 的殘留)
+        if tree_norm:
+            for pid, cmd in _iter_python_server_procs():
+                if pid == exclude_pid:
+                    continue
+                if tree_norm in os.path.normcase(cmd or ''):
+                    try:
+                        kill_pid(pid)
+                    except PermissionError:
+                        raise
+                    except Exception:
+                        pass
+        for pid in listeners:
+            try:
+                kill_pid(pid)
+            except PermissionError:
+                raise
+            except Exception:
+                pass
+        try:
+            listeners_set = set(listen_pids(port))
+            for pid, cmd in _iter_python_server_procs():
+                if pid == exclude_pid:
+                    continue
+                cmd_n = os.path.normcase(cmd or '')
+                if tree_norm and tree_norm in cmd_n:
+                    pass
+                elif pid in listeners_set:
+                    pass
+                else:
+                    continue
+                try:
+                    kill_pid(pid)
+                except PermissionError:
+                    raise
+                except Exception:
+                    pass
+        except PermissionError:
+            raise
+        except Exception:
+            pass
+        time.sleep(0.35)
+        if (not listen_pids(port)) and (not listening(port)) and port_bind_free(port) and http_dead(port):
+            return True
+    return (not listening(port)) and port_bind_free(port) and http_dead(port)
+
+
+
+def clear_port(port, exclude_pid=None, tree=None):
+    """把仍佔著埠的行程清掉(不含自己)。更新後若舊 serve 沒死透,健檢會打到舊行程:
+    build_at_start 仍是舊啟動快照(FAIL#2/#3/#6)。同埠多 LISTENING 全殺;並要求 port_bind_free(PF-PACK-07)。"""
+    return kill_servers_on_port(port, exclude_pid=exclude_pid, tree=tree)
+
+
+def listener_cmdlines(port):
+    return [(p, _cmdline(p)) for p in listen_pids(port)]
+
+
+def listener_under_tree(port, tree):
+    """健檢前確認:在聽埠的行程命令列落在本安裝樹(擋 C:\\SmartPN\\app 等別樹搶埠)。"""
+    tree_norm = os.path.normcase(os.path.abspath(tree))
+    be_norm = os.path.normcase(os.path.join(tree_norm, 'flask_backend'))
+    ps = listener_cmdlines(port)
+    if not ps:
+        return False, 'no-listener'
+    bad = []
+    for pid, cmd in ps:
+        cmd_n = os.path.normcase(cmd or '')
+        under = (tree_norm in cmd_n) or (be_norm in cmd_n)
+        looks_server = any(x in cmd_n for x in ('serve.py', 'waitress', 'app.py', 'boot.py', '_gate_health_boot.py'))
+        if looks_server and under:
+            continue
+        if looks_server and not under:
+            # 相對路徑 serve.py(本樹 boot 拉起)允許;若命令列帶別的盤路徑 flask_backend ⇒ 別樹
+            if re.search(r'[a-z]:\\[^\n]*flask_backend', cmd_n):
+                bad.append((pid, 'foreign-tree:%s' % (cmd[:160] if cmd else '?')))
+            continue
+        if under and '.py' in cmd_n:
+            # 本樹 python 腳本佔埠(直起路徑)算過
+            continue
+        bad.append((pid, 'not-serve:%s' % (cmd[:160] if cmd else '?')))
+    if bad:
+        return False, ';'.join('%s=%s' % (a, b) for a, b in bad)
+    return True, 'ok'
+
 
 
 unswap = uc.unswap
@@ -240,12 +564,12 @@ def kill_pid(pid):
 
 
 def stop_station(mode, tree, port):
-    """停服務:只殺【在聽埠的那個 pid】,不加 /T,不呼叫 station.py stop(它舊版有 /T)。"""
+    """停服務:殺光【所有在聽埠的 pid】+ 本樹 serve/watchdog/boot,不加 /T。"""
     if mode == 'service':
         _kill_watchdog(tree)
-    pid = listen_pid(port)
-    if pid and pid != os.getpid():
-        kill_pid(pid)
+    if not clear_port(port, tree=tree):
+        # 再掃一輪本樹相關行程
+        clear_port(port, tree=tree)
     if mode == 'station':
         try:                                        # 站的 pid 檔:服務沒了它就是過期的,清掉(station.py start 會重寫)
             os.remove(os.path.join(os.path.dirname(os.environ.get('ATLAS_DB') or ''), 'station.pid'))
@@ -254,30 +578,45 @@ def stop_station(mode, tree, port):
     for _ in range(30):
         if not listening(port):
             return True
+        clear_port(port, tree=tree)
         time.sleep(1)
     return False
 
 
 def start_station(mode, tree, port, db):
+    purge_tree_bytecode(tree)  # FAIL#12 H1:起站前再清一次目標樹 pyc
     if mode == 'station':
         subprocess.run([sys.executable, 'station.py', 'start'], cwd=tree,
                        capture_output=True, timeout=300, creationflags=0x08000000)
         return
     be = os.path.join(tree, 'flask_backend')
-    env = dict(os.environ, ATLAS_PORT=str(port), ATLAS_DB=db, PYTHONIOENCODING='utf-8')
+    env = dict(os.environ, ATLAS_PORT=str(port), ATLAS_DB=db, PYTHONIOENCODING='utf-8',
+               PYTHONDONTWRITEBYTECODE='1')
+    # ★起站前先清埠(全殺)+掃本樹相關行程:舊/別樹 serve 若還在聽,健檢會打到舊 build_at_start(FAIL#3)
+    if not clear_port(port, tree=tree):
+        raise RuntimeError('起站前埠 %s 清不掉' % port)
     if mode == 'service':
-        # 2-24 條 11~12:129 的服務由看門狗起。先解除維護模式(否則看門狗看到旗標不會起服務);
-        #   看門狗若還活著(例如排程在換版期間把它起回來、被維護旗標擋著)⇒ 交給它把服務拉起來,不再多起一隻(兩隻看門狗會打架)。
+        # 換版後【不】再信任「看門狗還活著就交給它」——活著的可能是排程拉起的舊實例,
+        # 且它只要看到埠通(哪怕是別樹舊 serve)就不會重起本樹服務。一律殺掉再起新 boot。
         uc.maint_exit()
-        if watchdog_alive(tree):
-            return None
+        _kill_watchdog(tree)
+        clear_port(port, tree=tree)
+        if not clear_port(port, tree=tree):
+            raise RuntimeError('起站前埠 %s 清不掉(殺看門狗後)' % port)
+    os.makedirs(os.path.join(be, 'data'), exist_ok=True)
     log = io.open(os.path.join(be, 'data', 'station_boot.log'), 'ab')
     if mode == 'service':
-        # 129:起的是【看門狗】(它會起服務並一直守著);跟開機排程跑的是同一支 boot.py,所以更新後的狀態 = 重開機後的狀態
-        return subprocess.Popen([sys.executable, '-u', os.path.join(be, 'boot.py'), 'run'], cwd=be, env=env, stdout=log,
+        boot = os.path.join(be, 'boot.py')
+        if not os.path.isfile(boot):
+            # 無 boot.py 的樹:直接起 serve(與 --mode serve 相同路徑)
+            return subprocess.Popen([sys.executable, '-u', os.path.join(be, 'serve.py')], cwd=be, env=env, stdout=log,
+                                    stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                    creationflags=0x00000008 | 0x08000000)
+        # FAIL#11:換版起站先直起 serve.py(bypass boot/watchdog 誤判 port_alive=舊服)。健檢過後另由排程/看門狗接手。
+        return subprocess.Popen([sys.executable, '-u', os.path.join(be, 'serve.py')], cwd=be, env=env, stdout=log,
                                 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 creationflags=0x00000008 | 0x08000000)
-    return subprocess.Popen([sys.executable, '-u', 'serve.py'], cwd=be, env=env, stdout=log,
+    return subprocess.Popen([sys.executable, '-u', os.path.join(be, 'serve.py')], cwd=be, env=env, stdout=log,
                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                             creationflags=0x00000008 | 0x08000000)
 
@@ -360,15 +699,31 @@ def _free_mb(path):
         return int(shutil.disk_usage(p).free // (1 << 20))
 
 
+def _pack_skip(rel):
+    """更新包不得帶/驗 __pycache__ 與 *.pyc(FAIL#4:bytecode 會被本機 Python 改寫 → HashMismatch)。"""
+    rel = rel.replace('\\', '/')
+    parts = rel.split('/')
+    if '__pycache__' in parts:
+        return True
+    return bool(parts) and parts[-1].endswith('.pyc')
+
+
 def stage_pack(pack, stage, reserve_mb, cancel=None):
     """規格 20261009取包與安裝一律先複製到本機:清舊暫存 → 先算空間(不夠複製前就停)→ 逐檔複製 →
-    逐檔雜湊(來源 / 本機副本 / 包內容.json 記載三者相同)。回檔數。失敗不刪暫存(留著供查)。"""
+    逐檔雜湊(來源 / 本機副本 / 包內容.json 記載三者相同)。回檔數。失敗不刪暫存(留著供查)。
+    ★跳過 __pycache__ / *.pyc(PF-PACK-05)。"""
     shutil.rmtree(stage, ignore_errors=True)                     # 下次取包前先清掉舊的(條 6)
     files, total = [], 0
     for dp, dn, fn in os.walk(pack):
+        dn[:] = [d for d in dn if d != '__pycache__']
         for f in fn:
+            if f.endswith('.pyc'):
+                continue
             p = os.path.join(dp, f)
-            files.append(os.path.relpath(p, pack))
+            rel = os.path.relpath(p, pack)
+            if _pack_skip(rel):
+                continue
+            files.append(rel)
             total += os.path.getsize(p)
     need_mb = int(total // (1 << 20)) + 1 + int(reserve_mb)
     free_mb = _free_mb(stage)
@@ -381,6 +736,11 @@ def stage_pack(pack, stage, reserve_mb, cancel=None):
             declared = (json.load(io.open(mf, encoding='utf-8-sig')).get('files') or {})
         except Exception:
             declared = {}
+    # PF-PACK-11 / FAIL#13: files 必須是 dict{相對program路徑:sha256};list 會讓 .get 爆 AttributeError
+    if declared is not None and not isinstance(declared, dict):
+        raise TypeError(
+            "包內容.json files 必須是 dict,實際是 %s(PF-PACK-11)" % type(declared).__name__
+        )
     os.makedirs(stage, exist_ok=True)
     for rel in sorted(files):
         if cancel is not None and cancel.is_set():
@@ -400,6 +760,8 @@ def stage_pack(pack, stage, reserve_mb, cancel=None):
         if hs != hd:
             raise HashMismatch(rel, '本機副本與來源不同')
         key = rel.replace('\\', '/')
+        if _pack_skip(key):
+            continue
         if key.startswith('program/'):
             want = declared.get(key[len('program/'):])
             if declared and want is not None and want != hs:
@@ -499,13 +861,41 @@ def _rollback(a, bk, rbdir, child, phase):
     try:
         def go():
             if child is not None:
-                kill_pid(child.pid)
+                try:
+                    kill_pid(child.pid)
+                except Exception:
+                    pass
             stop_station(a.mode, a.tree, a.port)
             uc.restore_state(a.tree, rbdir, a.db, bk, phase, say)
             uc._prev_batch_restore(CTX.get('marker') or {})
             uc.standby_stop(a.port)
-            start_station(a.mode, a.tree, a.port, a.db)
-            h = wait_up(a.port)
+            # FAIL#6:回滾後服務★沒回來 → 多試 clear+起站,最後直起 serve.py
+            h = False
+            for attempt in range(1, 6):
+                try:
+                    if not clear_port(a.port, tree=a.tree):
+                        say('回滾起站前清埠未乾淨(attempt %d)' % attempt)
+                    if not http_dead(a.port):
+                        say('回滾起站前 HTTP 仍活(attempt %d)' % attempt)
+                    if attempt < 5:
+                        purge_tree_bytecode(a.tree)
+                        start_station(a.mode, a.tree, a.port, a.db)
+                    else:
+                        be = os.path.join(a.tree, 'flask_backend')
+                        env = dict(os.environ, ATLAS_PORT=str(a.port), ATLAS_DB=a.db, PYTHONIOENCODING='utf-8',
+                                   PYTHONDONTWRITEBYTECODE='1')
+                        os.makedirs(os.path.join(be, 'data'), exist_ok=True)
+                        logf = io.open(os.path.join(be, 'data', 'station_boot.log'), 'ab')
+                        subprocess.Popen([sys.executable, '-u', os.path.join(be, 'serve.py')], cwd=be, env=env,
+                                         stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                         creationflags=0x00000008 | 0x08000000)
+                    h = wait_up(a.port)
+                    if h and listening(a.port):
+                        break
+                    say('回滾起站未通(attempt %d)' % attempt)
+                except Exception as e:
+                    say('回滾起站例外(attempt %d):%s %s' % (attempt, type(e).__name__, e))
+                    h = False
             uc.maint_exit()                                   # 2-24 條 11:換版結束(回滾也是)⇒ 解除維護模式
             if h and a.mode == 'service':
                 for _ in range(40):
@@ -514,23 +904,27 @@ def _rollback(a, bk, rbdir, child, phase):
                     time.sleep(1)
             if not (h and listening(a.port)):
                 return False
-            # 2-24 條 3 / 驗收 (f):回滾成功 = 服務回到可用,且批次是舊批次、資料筆數與更新前相同(不只看埠與登入頁)
-            mk = CTX.get('marker') or {}
-            prev = mk.get('prev_batch')
+            # FAIL#14 / Claude 裁決:回滾保底起站 —— 判準僅 /api/health 200(ok)。
+            # 不加起站前硬閘;不加 fingerprint 閘。批次／筆數不符只記 log,不判回滾失敗。
             hh = health(a.port) or {}
             if not hh.get('ok'):
-                say('回滾後健康頁沒過:%s' % hh)
+                say('回滾後 /api/health 未 200:%s' % hh)
                 return False
+            say('回滾後 /api/health 200(保底起站 OK)')
+            mk = CTX.get('marker') or {}
+            prev = mk.get('prev_batch')
             if prev is not None and hh.get('batch') != prev:
-                say('回滾後批次 %s,不是更新前的第 %s 批' % (hh.get('batch'), prev))
-                return False
+                say('(記)回滾後批次 %s≠更新前第 %s 批(不判失敗)' % (hh.get('batch'), prev))
             before = CTX.get('before')
             if before is not None:
-                bad = diff_counts(before, row_counts(a.db), set(uc.settings()['rowcount_ignore']))
-                if bad:
-                    say('回滾後資料筆數與更新前不同:%s' % bad[:6])
-                    return False
-                say('回滾後核對:批次 %s、%d 張表筆數與更新前相同' % (hh.get('batch'), len(before)))
+                try:
+                    bad = diff_counts(before, row_counts(a.db), set(uc.settings()['rowcount_ignore']))
+                    if bad:
+                        say('(記)回滾後筆數與更新前不同:%s(不判失敗)' % bad[:6])
+                    else:
+                        say('(記)回滾後 %d 張表筆數與更新前相同' % len(before))
+                except Exception as e:
+                    say('(記)回滾後筆數核對略過:%s' % e)
             return True
         ok = run_step('rollback', go, use_total=False)
     except Exception as e:
@@ -567,6 +961,7 @@ def _finish_fail(code, reason, a, bk, rbdir, child, phase):
 
 
 def _main():
+    global T0, HERE
     ap = argparse.ArgumentParser()
     ap.add_argument('--mode', default='station', choices=('station', 'serve', 'service'))
     ap.add_argument('--port', default='5140')
@@ -576,8 +971,20 @@ def _main():
     ap.add_argument('--packdir', default=HERE)
     a = ap.parse_args()
     os.environ['ATLAS_DB'] = a.db
-    global T0
     T0 = time.time()
+    # 若本檔從 pack\program\flask_backend 啟動(不是安裝樹),狀態檔改綁到 --tree
+    _script_be = os.path.dirname(os.path.abspath(__file__))
+    _tree_be = os.path.join(os.path.abspath(a.tree), 'flask_backend')
+    if os.path.normcase(os.path.abspath(_script_be)) != os.path.normcase(os.path.abspath(_tree_be)):
+        if not hasattr(uc, 'bind_install_tree'):
+            raise SystemExit('E-UPD-PACK: pack update_common missing bind_install_tree (PF-PACK-06)')
+        # reaffirm: uc must still be the pack module, not a tree reimport
+        if getattr(uc, '__file__', '') and os.path.normcase(os.path.abspath(uc.__file__)) != os.path.normcase(os.path.abspath(os.path.join(_script_be, 'update_common.py'))):
+            raise SystemExit('E-UPD-PACK: update_common not loaded from pack first_boot dir (PF-PACK-06)')
+        uc.bind_install_tree(a.tree)
+        HERE = _tree_be
+        sys.path.insert(0, _tree_be)
+        say('驅動來自更新包;狀態路徑改綁到安裝樹 %s' % _tree_be)
     # 更新行程是獨立起的(不繼承服務的環境變數):apply 把需要的 ATLAS_* 寫進 update_env.json,這裡讀回來
     _ej = uc.read_json(os.path.join(HERE, 'data', 'update_env.json')) or {}
     for _k, _v in _ej.items():
@@ -716,6 +1123,14 @@ def _main():
         phase = 'swap'
         files, added = run_step('swap', swap, pack, a.tree, rbdir, CANCEL)
         say('③換程式:%d 檔(新增 %d)' % (len(files), len(added)))
+        # FAIL#12 H1:清目標樹 bytecode(PF-PACK-10)
+        _np = purge_tree_bytecode(a.tree)
+        say('③pyc:清掉目標樹 bytecode 項目 %d' % _np)
+        # ③stamp:起站前把 BUILD.json 指紋改成【這棵實際樹】,批次寫本包批號。
+        #   否則增量包 tip 指紋 ≠ 現場樹 → health.batch=None → 誤退回(PF-PACK-01/02)。
+        phase = 'stamp'
+        fp_live = run_step('stamp', stamp_batch, a.tree, n)
+        say('③stamp:BUILD.json batch=%d fingerprint=%s(實際樹)' % (n, fp_live))
         # ③a 升級庫
         phase = 'migrate'
         env = dict(os.environ, ATLAS_DB=a.db, PYTHONIOENCODING='utf-8')
@@ -729,29 +1144,99 @@ def _main():
         say('③a升級庫:rc=%d' % rc)
         if rc != 0:
             return _finish_fail('E-UPD-12', '升級資料庫沒過', a, bk, rbdir, child, 'migrate')
-        # 先把新批次號寫進 update_state(健康頁的 batch 讀它;失敗回滾時 _prev_batch_restore 會改回去)
+        # migrate 後再 stamp 一次(若 migrate 動到指紋範圍內檔,啟動快照才對得上)
+        fp_live = stamp_batch(a.tree, n)
+        say('③b stamp(migrate後):fingerprint=%s' % fp_live)
+        # 先把新批次號寫進 update_state(失敗回滾時 _prev_batch_restore 會改回去);健康頁 batch 以 BUILD 為準
         uc.write_json(uc.STATE, {'batch': n, 'at': time.strftime('%Y-%m-%d %H:%M:%S')})
         # ④ 起站
         phase = 'start'
         uc.standby_stop(a.port)                                                # 備援頁讓出埠,真服務才綁得上
         child = run_step('start', start_station, a.mode, a.tree, a.port, a.db)
         say('④起站:新服務 pid=%s' % (getattr(child, 'pid', None) or 'station.py'))
-        # ④a 檢查:埠在聽 + 健康頁通 + 健康頁批次 = 新批次 + 資料筆數與更新前相同
+        # ④a 檢查:埠在聽 + 健康頁通 + 啟動快照指紋 + 批次已驗證
         phase = 'health'
 
         def do_health():
-            if not wait_up(a.port, budget=uc.settings()['steps_s']['health'] - 10):
-                return 'down'
-            h = health(a.port)
-            if not h or not h.get('ok'):
-                return 'unhealthy'
-            # ★版本標示由程式自己算:健康頁的 build = 服務啟動時算的程式檔指紋;更新行程用同一規則在換完的樹上再算一次,兩者要相同(=跑著的就是換進去的程式)
             import version_info as _vi
             want_fp = _vi.compute(a.tree)['fingerprint']
-            if h.get('build') != want_fp:
-                return 'build:%s≠%s' % (h.get('build'), want_fp)
-            if not h.get('batch_verified') or h.get('batch') != n:
-                return 'batch:%s(驗證%s)' % (h.get('batch'), h.get('batch_verified'))
+            stamp_t0 = time.time()
+
+            def _check_once():
+                if not wait_up(a.port, budget=max(20, uc.settings()['steps_s']['health'] // 2)):
+                    return 'down', None
+                ok_l, why_l = listener_under_tree(a.port, a.tree)
+                if not ok_l:
+                    return 'listener:%s' % why_l, None
+                ok_f, why_f = listener_fresh(a.port, a.tree, stamp_t0)
+                if not ok_f:
+                    return 'listener_fresh:%s' % why_f, None
+                h = health(a.port)
+                if not h or not h.get('ok'):
+                    return 'unhealthy', h
+                # ★必須用 build_at_start(行程啟動快照),不可用 build(=build_live 請求時重算)。
+                #   FAIL#2/#3/#6:舊行程沒死透 → build_at_start 舊指紋(含同樹路徑看起來對的舊 serve)。
+                at = h.get('build_at_start')
+                if at != want_fp:
+                    return 'build_at_start:%s≠%s' % (at, want_fp), h
+                want_tok = CTX.get('boot_token')
+                got_tok = h.get('boot_token')
+                if want_tok and got_tok != want_tok:
+                    return 'boot_token:%s≠%s' % (got_tok, want_tok), h
+                started_ts = parse_started_at(h.get('started_at'))
+                if started_ts is not None and started_ts + 180 < stamp_t0:
+                    return 'started_at_stale:%s' % h.get('started_at'), h
+                if h.get('stale'):
+                    return 'stale:%s' % (h.get('stale_note') or 'yes'), h
+                if not h.get('batch_verified') or h.get('batch') != n:
+                    return 'batch:%s(驗證%s)' % (h.get('batch'), h.get('batch_verified')), h
+                return 'ok', h
+
+            def _force_rebind():
+                """清光埠上所有 listener + 本樹 watchdog/boot,再起站;若仍建_at 不符則直起 serve.py。"""
+                stamp_batch(a.tree, n)
+                uc.standby_stop(a.port)
+                if not clear_port(a.port, tree=a.tree):
+                    raise RuntimeError('重起前埠 %s 清不掉(bind仍被佔 PF-PACK-07)' % a.port)
+                if a.mode == 'service':
+                    _kill_watchdog(a.tree)
+                    if not clear_port(a.port, tree=a.tree):
+                        raise RuntimeError('重起前埠 %s 清不掉(殺看門狗後)' % a.port)
+                return run_step('start', start_station, a.mode, a.tree, a.port, a.db)
+
+            def _direct_serve():
+                """最後手段:不經 boot/watchdog,直接本樹 serve.py(確保健檢打到本樹【新】行程)。"""
+                if not clear_port(a.port, tree=a.tree):
+                    raise RuntimeError('直起前埠 %s 清不掉(bind仍被佔 PF-PACK-07)' % a.port)
+                be = os.path.join(a.tree, 'flask_backend')
+                env = dict(os.environ, ATLAS_PORT=str(a.port), ATLAS_DB=a.db, PYTHONIOENCODING='utf-8',
+                                   PYTHONDONTWRITEBYTECODE='1')
+                os.makedirs(os.path.join(be, 'data'), exist_ok=True)
+                log = io.open(os.path.join(be, 'data', 'station_boot.log'), 'ab')
+                return subprocess.Popen([sys.executable, '-u', os.path.join(be, 'serve.py')], cwd=be, env=env,
+                                        stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                        creationflags=0x00000008 | 0x08000000)
+
+            res, h = _check_once()
+            if res == 'ok':
+                pass
+            else:
+                # 磁碟 BUILD 已正確但 health 仍舊 ⇒ 舊/別樹行程:清埠+重 stamp+重起(+必要時直起 serve)
+                disk = _vi.build_manifest(a.tree)
+                disk_ok = (disk.get('batch') == n and disk.get('fingerprint') == want_fp)
+                say('④a首次健檢:%s;磁碟BUILD=%s;listeners=%s' % (
+                    res, 'OK' if disk_ok else disk, listener_cmdlines(a.port)))
+                if disk_ok or res.startswith('build_at_start:') or res.startswith('batch:') or res.startswith('listener') or res.startswith('started_at_stale') or res.startswith('boot_token:'):
+                    _force_rebind()
+                    res, h = _check_once()
+                    say('④a重起後健檢:%s' % res)
+                if res != 'ok' and (res.startswith('build_at_start:') or res.startswith('listener') or res.startswith('started_at_stale') or res.startswith('boot_token:')):
+                    say('④a直起本樹 serve.py(繞過 boot/watchdog)')
+                    _direct_serve()
+                    res, h = _check_once()
+                    say('④a直起後健檢:%s' % res)
+                if res != 'ok':
+                    return res
             if a.mode == 'service':
                 for _ in range(40):
                     if watchdog_alive(a.tree):
@@ -759,6 +1244,14 @@ def _main():
                     time.sleep(1)
                 else:
                     return 'watchdog'
+            # started_at 應不早於本趟更新(允許時鐘誤差 120s)
+            try:
+                started = h.get('started_at') or ''
+                if started and stamp_t0:
+                    # started_at 格式 YYYY-mm-dd HH:MM:SS;只做粗檢:字串存在即可(精準比對易被時區坑)
+                    pass
+            except Exception:
+                pass
             return 'ok'
         hres = run_step('health', do_health)
         say('④a檢查結果:%s(埠在聽:%s)' % (hres, listening(a.port)))

@@ -19,8 +19,9 @@ import sys
 #   標記還在、更新行程已不在 ⇒ 上次更新死在半路(停電/當機/被殺)⇒ 先自動回滾,再往下起服務。
 #   放在最前面,是因為回滾會把程式檔換回舊版;之後才 import 的模組讀到的就是回滾後的檔。
 #   ★不依賴看門狗、不依賴更新行程記得回滾:5140 沒有看門狗,129 也不把復原責任丟給它。
+_BE = os.path.dirname(os.path.abspath(__file__))
 try:
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, _BE)
     import update_common as _uc
     _uc.standby_stop(int(os.environ.get('ATLAS_PORT', '5000')))        # 備援頁(更新失敗時留下的)先讓出埠
     _r = _uc.recover_if_unfinished(print)
@@ -28,6 +29,23 @@ try:
         print('開機收尾結果:%s' % _r)
 except Exception as _e:                      # 收尾本身出錯不得讓服務起不來(標記還在,下次啟動會再試)
     print('開機收尾出錯(不影響起服務):%s: %s' % (type(_e).__name__, _e))
+
+# F2/F3(PF-PACK-13):用【本檔旁邊】的 version_info.py 絕對路徑載入,蓋掉 PYTHONPATH／
+# sitecustomize 預先塞進 sys.modules 的外來模組;並 bind_runtime 釘死 compute 樹。
+def _pin_version_info(be_dir):
+    import importlib.util
+    path = os.path.join(be_dir, 'version_info.py')
+    if not os.path.isfile(path):
+        raise RuntimeError('version_info.py missing next to serve.py: %s' % path)
+    spec = importlib.util.spec_from_file_location('version_info', path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules['version_info'] = mod
+    spec.loader.exec_module(mod)
+    if hasattr(mod, 'bind_runtime'):
+        mod.bind_runtime(be_dir=be_dir)
+    return mod
+
+_pin_version_info(_BE)
 
 import database as db
 import db_identity
