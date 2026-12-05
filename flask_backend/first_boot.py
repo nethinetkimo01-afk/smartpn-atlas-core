@@ -538,6 +538,28 @@ def watchdog_alive(tree):
         return False
 
 
+def start_watchdog(tree, port=None, db=None):
+    """明示重拉本樹 watchdog（PF-PACK-16／B4 FAIL 2026-12-05）。
+    FAIL#11 換版刻意殺狗＋直起 serve 後，禁只等排程／舊實例自己回來；等同 start.bat／me129_first_update.start_watchdog。"""
+    be = os.path.join(tree, 'flask_backend')
+    wd = os.path.join(be, 'watchdog.py')
+    if not os.path.isfile(wd):
+        return False
+    env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1')
+    if port is not None:
+        env['ATLAS_PORT'] = str(port)
+    if db:
+        env['ATLAS_DB'] = db
+    try:
+        os.makedirs(be, exist_ok=True)
+        log = io.open(os.path.join(be, 'watchdog.log'), 'ab')
+        subprocess.Popen([sys.executable, '-u', wd], cwd=be, env=env, stdout=log, stderr=subprocess.STDOUT,
+                         stdin=subprocess.DEVNULL, creationflags=0x00000008 | 0x08000000)
+        return True
+    except Exception:
+        return False
+
+
 def station_watch_pids():
     """5140 測試站的看門狗(station_watch.py,pythonw 起)現在的 pid 清單;查不到 ⇒ []。"""
     try:
@@ -612,7 +634,8 @@ def start_station(mode, tree, port, db):
             return subprocess.Popen([sys.executable, '-u', os.path.join(be, 'serve.py')], cwd=be, env=env, stdout=log,
                                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                     creationflags=0x00000008 | 0x08000000)
-        # FAIL#11:換版起站先直起 serve.py(bypass boot/watchdog 誤判 port_alive=舊服)。健檢過後另由排程/看門狗接手。
+        # FAIL#11:換版起站先直起 serve.py(bypass boot/watchdog 誤判 port_alive=舊服)。
+        # PF-PACK-16:健檢欄位過後必須由 do_health 明示 start_watchdog 再驗 alive（禁只等排程自回）。
         return subprocess.Popen([sys.executable, '-u', os.path.join(be, 'serve.py')], cwd=be, env=env, stdout=log,
                                 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 creationflags=0x00000008 | 0x08000000)
@@ -1238,6 +1261,11 @@ def _main():
                 if res != 'ok':
                     return res
             if a.mode == 'service':
+                # PF-PACK-16 / B4 FAIL 2026-12-05: serve-only 健檢過後明示重拉本樹狗，再驗 alive。
+                if not watchdog_alive(a.tree):
+                    say('④a明示重拉本樹 watchdog（serve-only 後）')
+                    if not start_watchdog(a.tree, port=a.port, db=a.db):
+                        return 'watchdog'
                 for _ in range(40):
                     if watchdog_alive(a.tree):
                         break
