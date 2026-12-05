@@ -90,6 +90,11 @@ thead th:last-child{border-right:none}
 .row-menu{position:absolute;left:0;top:24px;background:#fff;border:1px solid #ddd;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.15);z-index:100;min-width:160px;padding:4px 0;white-space:nowrap}
 .row-menu div{padding:7px 14px;font-size:13px;cursor:pointer;color:#222}.row-menu div:hover{background:#f5f7ff}
 .row-menu .menu-danger{color:#c62828}.row-menu .menu-danger:hover{background:#ffebee}
+.btn-export-uk{background:#0a7d55;color:#fff;border:none;border-radius:4px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer}
+.btn-export-uk:hover{background:#086b48}
+.export-menu{position:absolute;right:0;top:22px;background:#fff;border:1px solid #ddd;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.15);z-index:120;min-width:140px;padding:4px 0;white-space:nowrap}
+.export-menu div{padding:7px 14px;font-size:12px;cursor:pointer;color:#222}.export-menu div:hover{background:#e8f5e9}
+.export-cell{position:relative;text-align:center;padding:2px 4px;white-space:nowrap;border-right:1px solid #e4e9f2}
 .modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:200;align-items:center;justify-content:center}
 .modal-box{background:#fff;border-radius:10px;padding:28px;box-shadow:0 8px 32px rgba(0,0,0,.3)}
 .modal-title{color:#1a2744;margin-bottom:16px;font-size:16px;font-weight:600}
@@ -211,17 +216,18 @@ thead th:last-child{border-right:none}
         <th style="width:46px;text-align:center;border-right:1px solid #c8d5ed;padding:4px 2px"></th>
         <th id="th-season" style="min-width:70px">生產季度</th>
         <th id="th-model"  class="th-left" style="min-width:180px">鞋型</th>
-        <th id="th-arts"   class="th-left" style="min-width:140px">ART 列表</th>
+        <th id="th-arts"   class="th-left" style="min-width:100px">ART</th>
         <th id="th-mat"    class="th-left" style="min-width:100px">材料類</th>
         <th id="th-eolr"   style="min-width:60px">EOLR</th>
         <th id="th-cut"    style="min-width:72px">裁斷MP</th>
         <th id="th-stitch" style="min-width:72px">針車MP</th>
         <th id="th-asm"    style="min-width:72px">成型MP</th>
         <th id="th-sf"     style="min-width:72px">貼底</th>
+        <th id="th-export" style="min-width:72px">輸出</th>
       </tr>
     </thead>
     <tbody id="ie-tbody">
-      <tr><td colspan="10" class="loading">載入中...</td></tr>
+      <tr><td colspan="11" class="loading">載入中...</td></tr>
     </tbody>
   </table>
 </div>
@@ -230,35 +236,41 @@ thead th:last-child{border-right:none}
 const LANGS = {
   zh:{
     title:'IE 標準化界面 · MP 一覽',
-    col_season:'生產季度',col_model:'鞋型',col_arts:'ART 列表',col_mat:'材料類',
+    col_season:'生產季度',col_model:'鞋型',col_arts:'ART',col_mat:'材料類',
     col_eolr:'EOLR',col_cut:'裁斷MP',col_stitch:'針車MP',col_asm:'成型MP',col_sf:'貼底',
+    col_export:'輸出',
     search_ph:'搜尋鞋型 / ART...',btn_reload:'重新載入',btn_new:'＋ 新增鞋型',
-    stats:(n,m)=>`共 ${n} 款鞋型 · ${m} 款缺 MP`,
+    stats:(n,m)=>`共 ${n} 唯一鍵 · ${m} 缺 MP`,
     loading:'載入中...',offline:'伺服器離線',empty:'無記錄',back:'← DS-03',
     detail:'▶ 細表',
+    export_btn:'輸出', export_print:'列印', export_xlsx:'輸出成excel', export_pdf:'輸出成pdf',
   },
   en:{
     title:'IE Interface · MP Overview',
-    col_season:'Season',col_model:'Model Name',col_arts:'ART List',col_mat:'Material',
+    col_season:'Season',col_model:'Model Name',col_arts:'ART',col_mat:'Material',
     col_eolr:'EOLR',col_cut:'Cutting MP',col_stitch:'Stitching MP',col_asm:'Assembly MP',col_sf:'Stockfitting',
+    col_export:'Export',
     search_ph:'Search model / ART...',btn_reload:'Reload',btn_new:'+ New Model',
-    stats:(n,m)=>`${n} models · ${m} missing MP`,
+    stats:(n,m)=>`${n} unique keys · ${m} missing MP`,
     loading:'Loading...',offline:'Server offline',empty:'No records',back:'← DS-03',
     detail:'▶ Detail',
+    export_btn:'Export', export_print:'Print', export_xlsx:'Export Excel', export_pdf:'Export PDF',
   },
   vi:{
     title:'Giao diện IE · Tổng quan MP',
-    col_season:'Mùa',col_model:'Tên giày',col_arts:'Danh sách ART',col_mat:'Nguyên liệu',
+    col_season:'Mùa',col_model:'Tên giày',col_arts:'ART',col_mat:'Nguyên liệu',
     col_eolr:'EOLR',col_cut:'MP Cắt',col_stitch:'MP May',col_asm:'MP Lắp ráp',col_sf:'Stockfitting',
+    col_export:'Xuất',
     search_ph:'Tìm kiểu giày / ART...',btn_reload:'Tải lại',btn_new:'+ Thêm kiểu',
-    stats:(n,m)=>`${n} kiểu giày · ${m} thiếu MP`,
+    stats:(n,m)=>`${n} khóa · ${m} thiếu MP`,
     loading:'Đang tải...',offline:'Máy chủ offline',empty:'Không có dữ liệu',back:'← DS-03',
     detail:'▶ Chi tiết',
+    export_btn:'Xuất', export_print:'In', export_xlsx:'Excel', export_pdf:'PDF',
   },
 };
 let currentLang = localStorage.getItem('ie_lang') || 'zh';
 let allRecords = [];
-let allGroups  = [];
+let allUkRows  = [];
 let MY_ASSIGNED_IDS = new Set();
 let showOnlyAssigned = false;
 function L(k){ return LANGS[currentLang][k]; }
@@ -278,14 +290,15 @@ function setLang(lang){
   document.getElementById('th-stitch').textContent   = d.col_stitch;
   document.getElementById('th-asm').textContent      = d.col_asm;
   document.getElementById('th-sf').textContent       = d.col_sf;
+  const thEx = document.getElementById('th-export');
+  if(thEx) thEx.textContent = d.col_export;
   document.getElementById('search').placeholder      = d.search_ph;
   document.getElementById('btn-reload').textContent  = d.btn_reload;
   document.getElementById('btn-back').textContent    = d.back;
   document.getElementById('btn-new-model').textContent = d.btn_new;
   document.querySelectorAll('.btn-lang').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
   updateStats();
-  // Re-render to update detail link text
-  if (allGroups.length) renderGroupedTable(allGroups);
+  if (allUkRows.length) renderUkTable(allUkRows);
 }
 
 function fixStickyOffsets(){
@@ -319,69 +332,55 @@ function isMissing(r){
   return !r||((!r.cutting||parseFloat(r.cutting)===0)&&(!r.stitching||parseFloat(r.stitching)===0)&&(!r.assembly||parseFloat(r.assembly)===0));
 }
 
-// ── Grouping ──────────────────────────────────────────────────────────────────
+// ── Unique key rows (Model + ART + EOLR) · CHG-20261205-01 ────────────────────
 function normKey(name){
   return (name||'').replace(/\s+Target Output.*$/i,'').replace(/\s{2,}/g,' ').trim().toLowerCase();
 }
 
-function groupByModel(records){
-  const map = new Map();
-  records.forEach(r=>{
-    const key = normKey(r.model_name);
-    if(!map.has(key)) map.set(key,{model_name:r.model_name||'',arts:[],mat:'',season:'',r60:null,r120:null,id60:null,id120:null});
-    const g = map.get(key);
-    (r.arts||[]).forEach(a=>{ if(!g.arts.includes(a)) g.arts.push(a); });
-    if(!g.mat && r.material) g.mat = r.material;
-    if(!g.season && r.season) g.season = r.season;
-    const eolr = parseInt(r.eolr, 10);
-    if(eolr===60)  { g.r60=r;  g.id60=r.id; }
-    if(eolr===120) { g.r120=r; g.id120=r.id; }
+function expandUniqueKeyRows(records){
+  const rows = [];
+  (records||[]).forEach(r=>{
+    const arts = (r.arts && r.arts.length) ? r.arts : [''];
+    arts.forEach(art=>{
+      rows.push({
+        id: r.id,
+        model_name: r.model_name||'',
+        art: art||'',
+        eolr: parseInt(r.eolr,10)||0,
+        season: r.season||'',
+        material: r.material||'',
+        cutting: r.cutting, stitching: r.stitching, assembly: r.assembly, stock: r.stock,
+        my_assigned: !!r.my_assigned,
+      });
+    });
   });
-  const groups = [...map.values()];
-  groups.sort((a,b)=>normKey(a.model_name).localeCompare(normKey(b.model_name)));
-  return groups;
+  rows.sort((a,b)=>{
+    const c = normKey(a.model_name).localeCompare(normKey(b.model_name));
+    if(c) return c;
+    const d = String(a.art).localeCompare(String(b.art));
+    if(d) return d;
+    return (a.eolr||0)-(b.eolr||0);
+  });
+  return rows;
 }
 
-// ── Render ────────────────────────────────────────────────────────────────────
-function mpRow(r){
-  if(!r) return '<td class="mp-cell"><span class="mp-na">—</span></td>'.repeat(4);
-  return `<td class="mp-cell">${mpText(r.cutting)}</td>`+
-         `<td class="mp-cell">${mpText(r.stitching)}</td>`+
-         `<td class="mp-cell">${mpText(r.assembly)}</td>`+
-         `<td class="mp-cell">${mpText(r.stock)}</td>`;
+function canUseExportBtn(){
+  // #15：編輯員即可（data_entry / manager / admin）
+  return !!(CURRENT_USER && ['admin','manager','data_entry'].includes(CURRENT_USER.role));
 }
 
-function renderGroup(g){
-  const has60  = !!g.r60;
-  const has120 = !!g.r120;
-  const both   = has60 && has120;
-  const linkId = g.id120 || g.id60 || 0;
-
-  const chips      = g.arts.map(a=>`<span class="art-chip">${esc(a)}</span>`).join('');
+function renderUkRow(u){
+  const linkId = u.id || 0;
   const detailHref = linkId ? `/ie/${linkId}/detail` : '#';
-  const detailTxt  = L('detail');
-  const isMyAssigned = [g.id60, g.id120].some(id => id && MY_ASSIGNED_IDS.has(id));
+  const isMyAssigned = linkId && MY_ASSIGNED_IDS.has(linkId);
   const assignedBadge = isMyAssigned ? '<span class="badge-assigned">我的指派</span>' : '';
-
-  const seasonVal = esc(g.season||'—');
-  const modelVal  = `<a href="/ie/${linkId}" class="model-link">${fmtModel(g.model_name)}</a>${assignedBadge}`+
-    (linkId ? `<br><a href="${detailHref}" class="detail-link">${esc(detailTxt)}</a>` : '');
-  const artsVal   = chips || '<span style="color:#aaa;font-size:11px">—</span>';
-  const matVal    = matText(g.mat);
-  const modelJ    = esc(JSON.stringify(g.model_name));
-
-  function leftCells(rs){
-    const r = rs ? ' rowspan="2"' : '';
-    return `<td class="season-cell"${r}>${seasonVal}</td>`+
-           `<td class="model-cell"${r}>${modelVal}</td>`+
-           `<td class="arts-cell"${r}>${artsVal}</td>`+
-           `<td class="mat-cell"${r}>${matVal}</td>`;
-  }
-
-  let rows = '';
+  const modelJ = esc(JSON.stringify(u.model_name));
+  const artJ = esc(JSON.stringify(u.art||''));
+  const eolrCls = u.eolr===60 ? 'eolr-60' : (u.eolr===120 ? 'eolr-120' : '');
+  const eolrHtml = u.eolr ? `<span class="${eolrCls}">${u.eolr}</span>` : '—';
 
   const canEdit = CURRENT_USER && ['admin','manager'].includes(CURRENT_USER.role);
-  const menuId  = `menu-${linkId}`;
+  const menuId  = `menu-${linkId}-${esc(u.art)}-${u.eolr}`;
   const actBtn  = canEdit
     ? `<button class="btn-dot-menu" onclick="toggleMenu('${menuId}',event)" title="操作選單">···</button>`
     : '';
@@ -396,77 +395,75 @@ function renderGroup(g){
        </div>`
     : '';
 
-  if(has60){
-    const rs = both ? ' rowspan="2"' : '';
-    rows += `<tr class="tr-eolr ${both ? 'tr-model-first' : 'tr-single'}">
-      <td class="act-cell"${rs} style="position:relative">${actBtn}${actMenu}</td>
-      ${leftCells(both)}
-      <td class="eolr-cell"><span class="eolr-60">60</span></td>
-      ${mpRow(g.r60)}
-    </tr>`;
-  }
+  const expId = `exp-${linkId}-${esc(u.art)}-${u.eolr}`;
+  const exportCell = canUseExportBtn() && u.art
+    ? `<td class="export-cell">
+         <button class="btn-export-uk" onclick="toggleExportMenu('${expId}',event)">${esc(L('export_btn'))}</button>
+         <div id="${expId}" class="export-menu" style="display:none">
+           <div onclick="doStandardExport(${linkId},${artJ},${u.eolr},'print')">${esc(L('export_print'))}</div>
+           <div onclick="doStandardExport(${linkId},${artJ},${u.eolr},'xlsx')">${esc(L('export_xlsx'))}</div>
+           <div onclick="doStandardExport(${linkId},${artJ},${u.eolr},'pdf')">${esc(L('export_pdf'))}</div>
+         </div>
+       </td>`
+    : `<td class="export-cell"><span style="color:#ccc">—</span></td>`;
 
-  if(has120){
-    rows += `<tr class="tr-eolr ${both ? 'tr-model-second' : 'tr-single'}">
-      ${!has60 ? `<td class="act-cell" style="position:relative">${actBtn}${actMenu}${leftCells(false)}` : ''}
-      <td class="eolr-cell"><span class="eolr-120">120</span></td>
-      ${mpRow(g.r120)}
-    </tr>`;
-  }
-
-  if(!has60 && !has120){
-    rows = `<tr class="tr-eolr tr-single">
-      <td class="act-cell" style="position:relative">${actBtn}${actMenu}</td>
-      ${leftCells(false)}
-      <td class="eolr-cell">—</td>
-      <td class="mp-cell" colspan="4"><span class="mp-na">—</span></td>
-    </tr>`;
-  }
-
-  return rows;
+  return `<tr class="tr-eolr tr-single">
+    <td class="act-cell" style="position:relative">${actBtn}${actMenu}</td>
+    <td class="season-cell">${esc(u.season||'—')}</td>
+    <td class="model-cell"><a href="/ie/${linkId}" class="model-link">${fmtModel(u.model_name)}</a>${assignedBadge}
+      ${linkId?`<br><a href="${detailHref}" class="detail-link">${esc(L('detail'))}</a>`:''}</td>
+    <td class="arts-cell">${u.art?`<span class="art-chip">${esc(u.art)}</span>`:'<span style="color:#aaa">—</span>'}</td>
+    <td class="mat-cell">${matText(u.material)}</td>
+    <td class="eolr-cell">${eolrHtml}</td>
+    <td class="mp-cell">${mpText(u.cutting)}</td>
+    <td class="mp-cell">${mpText(u.stitching)}</td>
+    <td class="mp-cell">${mpText(u.assembly)}</td>
+    <td class="mp-cell">${mpText(u.stock)}</td>
+    ${exportCell}
+  </tr>`;
 }
 
 function updateStats(){
-  if(!allGroups.length){ document.getElementById('stats').textContent='—'; return; }
-  const missing = allGroups.filter(g=>isMissing(g.r60)&&isMissing(g.r120)).length;
-  document.getElementById('stats').textContent = L('stats')(allGroups.length, missing);
+  if(!allUkRows.length){ document.getElementById('stats').textContent='—'; return; }
+  const missing = allUkRows.filter(u=>isMissing(u)).length;
+  document.getElementById('stats').textContent = L('stats')(allUkRows.length, missing);
 }
 
 // ── Data ──────────────────────────────────────────────────────────────────────
 async function loadData(){
-  document.getElementById('ie-tbody').innerHTML=`<tr><td colspan="10" class="loading">${esc(L('loading'))}</td></tr>`;
+  document.getElementById('ie-tbody').innerHTML=`<tr><td colspan="11" class="loading">${esc(L('loading'))}</td></tr>`;
   try{
     const res  = await fetch('/api/ie/list');
     const data = await res.json();
     allRecords = data.ok ? (data.records||[]) : [];
     MY_ASSIGNED_IDS = new Set(allRecords.filter(r=>r.my_assigned).map(r=>r.id));
-    allGroups  = groupByModel(allRecords);
-    renderGroupedTable(allGroups);
+    allUkRows  = expandUniqueKeyRows(allRecords);
+    renderUkTable(allUkRows);
     updateStats();
     fixStickyOffsets();
   }catch(e){
-    document.getElementById('ie-tbody').innerHTML=`<tr><td colspan="10" class="empty">${esc(L('offline'))}</td></tr>`;
+    document.getElementById('ie-tbody').innerHTML=`<tr><td colspan="11" class="empty">${esc(L('offline'))}</td></tr>`;
   }
 }
 
-function renderGroupedTable(groups){
+function renderUkTable(rows){
   const tbody = document.getElementById('ie-tbody');
-  let visible = groups;
+  let visible = rows;
   if(showOnlyAssigned && MY_ASSIGNED_IDS.size > 0){
-    visible = groups.filter(g=>[g.id60,g.id120].some(id=>id && MY_ASSIGNED_IDS.has(id)));
+    visible = rows.filter(u=>u.id && MY_ASSIGNED_IDS.has(u.id));
   }
-  if(!visible.length){ tbody.innerHTML=`<tr><td colspan="10" class="empty">${esc(L('empty'))}</td></tr>`; return; }
-  tbody.innerHTML = visible.map(renderGroup).join('');
+  if(!visible.length){ tbody.innerHTML=`<tr><td colspan="11" class="empty">${esc(L('empty'))}</td></tr>`; return; }
+  tbody.innerHTML = visible.map(renderUkRow).join('');
 }
 
 function filterTable(){
   const q = document.getElementById('search').value.toLowerCase();
-  if(!q){ renderGroupedTable(allGroups); return; }
-  const filtered = allRecords.filter(r=>
-    (r.model_name||'').toLowerCase().includes(q)||
-    (r.arts||[]).some(a=>a.toLowerCase().includes(q))
+  if(!q){ renderUkTable(allUkRows); return; }
+  const filtered = allUkRows.filter(u=>
+    (u.model_name||'').toLowerCase().includes(q)||
+    (u.art||'').toLowerCase().includes(q)
   );
-  renderGroupedTable(groupByModel(filtered));
+  renderUkTable(filtered);
 }
 
 function toggleMyAssign(){
@@ -565,12 +562,59 @@ async function doLogout(){
 // ── Row menu ──────────────────────────────────────────────────────────────────
 function toggleMenu(menuId, ev){
   ev.stopPropagation();
-  document.querySelectorAll('.row-menu').forEach(m=>{ if(m.id!==menuId) m.style.display='none'; });
+  document.querySelectorAll('.row-menu,.export-menu').forEach(m=>{ if(m.id!==menuId) m.style.display='none'; });
   const m = document.getElementById(menuId);
   if(!m) return;
   m.style.display = m.style.display==='none' ? 'block' : 'none';
 }
-document.addEventListener('click', ()=>document.querySelectorAll('.row-menu').forEach(m=>m.style.display='none'));
+function toggleExportMenu(menuId, ev){
+  ev.stopPropagation();
+  document.querySelectorAll('.row-menu,.export-menu').forEach(m=>{ if(m.id!==menuId) m.style.display='none'; });
+  const m = document.getElementById(menuId);
+  if(!m) return;
+  m.style.display = m.style.display==='none' ? 'block' : 'none';
+}
+document.addEventListener('click', ()=>document.querySelectorAll('.row-menu,.export-menu').forEach(m=>m.style.display='none'));
+
+// 標準輸出（#15/#16）· 不冒充產能導出
+async function doStandardExport(headerId, art, eolr, format){
+  document.querySelectorAll('.export-menu').forEach(m=>m.style.display='none');
+  if(!headerId || !art){ alert('缺少唯一鍵（header / ART）'); return; }
+  const q = new URLSearchParams({
+    header_id: String(headerId),
+    art: String(art),
+    eolr: String(eolr||''),
+    format: format,
+  });
+  const url = '/api/ie/export/standard?' + q.toString();
+  if(format === 'print'){
+    window.open(url, '_blank');
+    return;
+  }
+  try{
+    const r = await fetch(url);
+    if(!r.ok){
+      let msg = '輸出失敗';
+      if(r.status === 401) msg = '請先登入';
+      else if(r.status === 403) msg = '需要編輯員以上權限才能輸出';
+      else { try{ msg = (await r.json()).error || msg; }catch(_){} }
+      alert(msg);
+      return;
+    }
+    const cd = r.headers.get('Content-Disposition') || '';
+    let filename = format === 'pdf' ? 'export.pdf' : 'export.xlsx';
+    const m = /filename\*?=(?:UTF-8''|")?([^\";]+)/i.exec(cd);
+    if(m) filename = decodeURIComponent(m[1].replace(/"/g,''));
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  }catch(e){
+    alert('輸出失敗：' + (e && e.message ? e.message : e));
+  }
+}
 
 // ── Actions ───────────────────────────────────────────────────────────────────
 async function addArtToModel(headerId, modelName){
@@ -707,9 +751,9 @@ function openMetaModal(headerId, modelName){
   _metaHeaderId = headerId;
   document.getElementById('meta-title').textContent = `修改季度 / 材料類 — ${modelName}`;
   // Pre-fill from current group data
-  const g = allGroups.find(x=>x.id60===headerId||x.id120===headerId);
+  const g = allUkRows.find(x=>x.id===headerId);
   document.getElementById('meta-season').value   = (g && g.season)   ? g.season   : '';
-  document.getElementById('meta-material').value = (g && g.mat)      ? g.mat      : '';
+  document.getElementById('meta-material').value = (g && g.material) ? g.material : '';
   document.getElementById('meta-msg').textContent = '';
   document.getElementById('modal-meta').style.display='flex';
   document.getElementById('meta-season').focus();
