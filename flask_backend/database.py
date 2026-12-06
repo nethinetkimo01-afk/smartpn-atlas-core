@@ -4093,6 +4093,10 @@ def get_bianzhi_detail(month):
             manual_map[(r['lean'], r['model_name'])] = r['headcount'] or 0
             xie_map[(r['lean'], r['model_name'])] = r['manager_mp'] or 0
 
+        # 本月編制（線別一格；存 bianche_lean_hc.headcount）
+        lean_hc_map = {r['lean']: r['headcount'] for r in conn.execute(
+            'SELECT lean, headcount FROM bianche_lean_hc WHERE month=?', (month,)).fetchall()}
+
         # Build lean → model rows
         lean_map = {}
         for row in order_rows:
@@ -4116,29 +4120,57 @@ def get_bianzhi_detail(month):
             else:
                 cut = stch = asm = None
 
-            # Task BZ：K 欄 协理给（手工，默認0）；合計 L = SUM(H:K) = 裁斷+針車+成型+协理给
+            # Task BZ：协理给（手工，默認0）
             xie = xie_map.get((lean, model), 0) or 0
-            k = round((cut or 0) + (stch or 0) + (asm or 0) + xie, 1) if has_ie else None
-            bz = manual_map.get((lean, model))
-            if bz is None and k is not None:
-                bz = k  # default bianzhi = calculated
+            bz_manual = manual_map.get((lean, model))
 
-            p_ext = round(sum(moved_p.get(a, 0) for a in arts), 1)
-            q_ext = round(sum(moved_q.get(a, 0) for a in arts), 1)
-            r_ext = round(sum(moved_r.get(a, 0) for a in arts), 1)
-            c2b   = round((k or 0) + p_ext + q_ext + r_ext, 1) if k is not None else None  # T=L+Q+R+S
+            # tip-3：QRS＝移出人數正名（舊 p_ext/q_ext → moved_out_*；畫面／API 去 c2b／p_ext）
+            # 成型移出恆 0（SG／五欄）；針車＝折边＋電腦針車勾選量；裁斷＝同材／自動／折邊勾選量
+            moved_out_cutting = round(sum(moved_p.get(a, 0) for a in arts), 1)
+            moved_out_stitching = round(sum(moved_q.get(a, 0) for a in arts), 1)
+            moved_out_assembly = 0.0  # 成型移出恆 0
+
+            def _final_hc(ie_v, moved_v):
+                if ie_v is None:
+                    return None
+                return round(float(ie_v) - float(moved_v or 0), 1)
+
+            final_cutting = _final_hc(cut, moved_out_cutting)
+            final_stitching = _final_hc(stch, moved_out_stitching)
+            final_assembly = _final_hc(asm, moved_out_assembly)
+            ie_headcount = (round(cut + stch + asm, 1)
+                            if None not in (cut, stch, asm) else None)
+            moved_out_total = round(
+                (moved_out_cutting or 0) + (moved_out_stitching or 0) + (moved_out_assembly or 0), 1)
+            final_headcount = (round(
+                (final_cutting or 0) + (final_stitching or 0) + (final_assembly or 0), 1)
+                if None not in (final_cutting, final_stitching, final_assembly) else None)
+            # tip 四點③：編制＝最終裁斷+偵測(=針車)+成型+協理給（計算；協理給空＝0）
+            xie_for_bz = 0.0 if xie is None else float(xie)
+            bianzhi_computed = (
+                round(final_cutting + final_stitching + final_assembly + xie_for_bz, 1)
+                if None not in (final_cutting, final_stitching, final_assembly) else None)
+            # 舊合計 L 形（IE三段+协理）— 顯示/對帳用 total_k，不當最終
+            k = round((cut or 0) + (stch or 0) + (asm or 0) + xie_for_bz, 1) if has_ie else None
 
             # 版本控制 Step 4a: 該 model 的 art 是否有鎖定版 IE
             has_locked = any(a in locked_arts for a in arts)
             if not has_locked:
-                # 沒鎖定版 → MP 全空（前端顯示紅底+tooltip），保留 manual 編制不動
-                cut = stch = asm = k = p_ext = q_ext = r_ext = c2b = None
+                # 沒鎖定版 → MP 全空（前端顯示紅底+tooltip）；移出／最終／編制一併清空
+                cut = stch = asm = k = None
                 xie = None
+                moved_out_cutting = moved_out_stitching = None
+                moved_out_assembly = 0.0
+                moved_out_total = None
+                final_cutting = final_stitching = final_assembly = None
+                ie_headcount = final_headcount = bianzhi_computed = None
 
             if lean not in lean_map:
                 lean_map[lean] = {
                     'lean': lean, 'lean_major': _lean_major(lean),
-                    'eolr': eolr, 'models': []
+                    'eolr': eolr, 'models': [],
+                    # tip 四點④：本月編制（線別手填；存 lean_hc）
+                    'month_bianzhi': lean_hc_map.get(lean),
                 }
             # Step 4b: 該 model 主線(針車/成型)有沒有填實際人數（沒填→前端可淡色提示）
             has_actual = has_locked and any(art_has_actual.get(a) for a in arts)
@@ -4147,9 +4179,21 @@ def get_bianzhi_detail(month):
                 'qty': qty, 'is_outsource': bool(is_out), 'has_ie': has_ie,
                 'has_locked': has_locked, 'has_actual': has_actual,
                 'cutting': cut, 'stitching': stch, 'assembly': asm,
-                'xieligei': xie,                          # Task BZ：协理给 K 欄
-                'total_k': k, 'bianzhi': bz,
-                'p_ext': p_ext, 'q_ext': q_ext, 'r_ext': r_ext, 'c2b': c2b,
+                'xieligei': xie,                          # Task BZ：协理给
+                'total_k': k,
+                'bianzhi': bianzhi_computed,             # 計算欄＝最終三段+協理給
+                'bianzhi_manual': bz_manual,             # 舊手填 headcount 留底，畫面不用
+                # 三大塊：IE人數／移出人數／最終人數（tip-3；無 c2b／p_ext）
+                'ie_cutting': cut, 'ie_stitching': stch, 'ie_assembly': asm,
+                'ie_headcount': ie_headcount,
+                'moved_out_cutting': moved_out_cutting,
+                'moved_out_stitching': moved_out_stitching,
+                'moved_out_assembly': moved_out_assembly,
+                'moved_out_total': moved_out_total,
+                'final_cutting': final_cutting,
+                'final_stitching': final_stitching,
+                'final_assembly': final_assembly,
+                'final_headcount': final_headcount,
             })
 
         # Sort leans, compute totals
@@ -4162,11 +4206,12 @@ def get_bianzhi_detail(month):
 
         leans_sorted = sorted(lean_map.values(), key=lambda x: _lean_sort(x['lean']))
         for lg in leans_sorted:
-            # 直工小計 N = SUM(編制 M)；人力小計 P = SUM(C2B 人數)（規格 §一 區塊B N/P 小計）
+            # 直工小計 N = SUM(編制)；人力小計 P = SUM(最終人數)
             lg['total_bianzhi'] = round(sum(
                 (m['bianzhi'] or 0) for m in lg['models'] if m['bianzhi'] is not None), 1)
             lg['labor_subtotal'] = round(sum(
-                (m['c2b'] or 0) for m in lg['models'] if m['c2b'] is not None), 1)
+                (m['final_headcount'] or 0) for m in lg['models']
+                if m.get('final_headcount') is not None), 1)
 
         return {'ok': True, 'leans': leans_sorted}
     except Exception as e:
