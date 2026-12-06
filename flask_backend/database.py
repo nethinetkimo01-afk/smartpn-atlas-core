@@ -12600,13 +12600,28 @@ def _ds04_lean_key(l): return DS04_LEAN_ORDER.index(l) if l in DS04_LEAN_ORDER e
 def _ensure_ds04_ext(conn):
     """Add estimated_completion / per_hour_output columns if they don't exist yet."""
     existing = {r[1] for r in conn.execute('PRAGMA table_info(ds04_orders)').fetchall()}
+    changed = False
     if 'estimated_completion' not in existing:
         conn.execute("ALTER TABLE ds04_orders ADD COLUMN estimated_completion TEXT DEFAULT ''")
-        conn.commit()
+        changed = True
     # d24（M025）：小時排量源頭欄。防禦式補欄——舊庫未跑 M025 也能用（與上同型）。
+    # tip php import: parse_ds04 說明表「小時排量」→ this col (no invent).
     if 'per_hour_output' not in existing:
         conn.execute("ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL")
+        changed = True
+    if changed:
         conn.commit()
+
+def _ds04_php_value(r):
+    """Map record 小時排量 / per_hour_output → float or None. No invent."""
+    v = r.get('小時排量', r.get('per_hour_output'))
+    if v is None or v == '':
+        return None
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
 
 def ds04_import(records, user='', version_name=None):
     """匯入 DS-04：**寫一個版本名稱＝建立一個版本**（M021 接線；中樞裁定 2026-07-24#4）。
@@ -12620,9 +12635,11 @@ def ds04_import(records, user='', version_name=None):
       舊庫未套 M021 → 沒有 `ds04_version` 表 → **退回舊的覆蓋行為並在回傳裡明講**（相容，但不隱瞞）。
     ★變更記錄照舊：與**前一個現用版**逐鍵比對數量差異（reimport／_add／_remove）——
       版本化之後這份差異記錄仍然有用（它回答「這次改了什麼」，版本回答「上次長什麼樣」）。
+    per_hour_output: from record 小時排量 (說明表 rate_right join); null if absent.
     """
     conn = get_conn()
     try:
+        _ensure_ds04_ext(conn)
         ts = now_iso()
         versioned = _has_version_table(conn)
         vid = None
@@ -12656,10 +12673,11 @@ def ds04_import(records, user='', version_name=None):
             conn.executemany(
                 '''INSERT INTO ds04_orders
                    (dept, lean, model_name, art, order_no, qty, delivery_date, is_outsource_upper,
-                    created_at, version_id)
-                   VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                    per_hour_output, created_at, version_id)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
                 [(r['部門'], r['LEAN'], r['鞋型名稱'], r['ART'], r['訂單號'],
-                  int(r['數量'] or 0), r['交期'], 1 if r['外包鞋面'] == 'Y' else 0, ts, vid)
+                  int(r['數量'] or 0), r['交期'], 1 if r['外包鞋面'] == 'Y' else 0,
+                  _ds04_php_value(r), ts, vid)
                  for r in records])
             # 切成現用版（★放在插入之後：切早了，中途失敗會留下一個空的現用版）
             conn.execute('UPDATE ds04_version SET is_current=0')
@@ -12668,10 +12686,12 @@ def ds04_import(records, user='', version_name=None):
             conn.execute('DELETE FROM ds04_orders')       # 相容路徑：舊庫（未套 M021）維持舊行為
             conn.executemany(
                 '''INSERT INTO ds04_orders
-                   (dept, lean, model_name, art, order_no, qty, delivery_date, is_outsource_upper, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?)''',
+                   (dept, lean, model_name, art, order_no, qty, delivery_date, is_outsource_upper,
+                    per_hour_output, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)''',
                 [(r['部門'], r['LEAN'], r['鞋型名稱'], r['ART'], r['訂單號'],
-                  int(r['數量'] or 0), r['交期'], 1 if r['外包鞋面'] == 'Y' else 0, ts)
+                  int(r['數量'] or 0), r['交期'], 1 if r['外包鞋面'] == 'Y' else 0,
+                  _ds04_php_value(r), ts)
                  for r in records])
 
         # ── 決策①: 比對差異寫變更記錄 (僅在有前一版基準時) ──
