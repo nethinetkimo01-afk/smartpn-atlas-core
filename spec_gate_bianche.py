@@ -58,12 +58,14 @@ def main():
             txt = cont.inner_text()
             if unit == 'CSA':
                 # 12 欄 + 小計 + 紅底(缺IE) + 欄寬對齊
-                b12 = ['鞋型','訂單','裁斷','針車','成型','协理给','合計','編制','外移P','外移Q','外移R','C2B']
-                miss = [c for c in b12 if c not in txt]
-                rec(f'[CSA] 區塊B 12 欄', not miss, f'缺={miss}')
-                subN = '直工小計' in txt; subP = '人力小計' in txt
+                # tip-3：三大塊 IE／移出／最終；禁外移PQR／C2B
+                b3 = ['鞋型','訂單','IE人數','移出人數','最終人數','协理给','編制','本月編制','偵測']
+                miss = [c for c in b3 if c not in txt]
+                bad = [c for c in ['外移P','外移Q','外移R','C2B ='] if c in txt]
+                rec(f'[CSA] 區塊B 三大塊欄', not miss and not bad, f'缺={miss} 禁見={bad}')
+                subN = '直工小計' in txt; subP = ('最終人數小計' in txt) or ('人力小計' in txt)
                 subRows = pg.eval_on_selector_all(f'[data-bz-unit="CSA"] .lean-subtotal-row', "e=>e.length")
-                rec(f'[CSA] 每 LEAN 直工小計(N)+人力小計(P)', subN and subP and subRows>0, f'N={subN} P={subP} 小計列={subRows}')
+                rec(f'[CSA] 每 LEAN 直工小計(N)+最終人數小計(P)', subN and subP and subRows>0, f'N={subN} P={subP} 小計列={subRows}')
                 nMan = pg.eval_on_selector_all(f'[data-bz-unit="CSA"] .manual-cell', "e=>e.length")
                 nFor = pg.eval_on_selector_all(f'[data-bz-unit="CSA"] .formula-cell', "e=>e.length")
                 rec(f'[CSA] 手工格 manual-cell + 公式格 formula-cell', nMan>0 and nFor>0, f'manual={nMan} formula={nFor}')

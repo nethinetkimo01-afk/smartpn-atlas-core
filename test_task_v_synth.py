@@ -129,9 +129,19 @@ def expect_model(m):
     stch = round(m['A1'] + m['A2'], 1)                              # 電腦針車+折边 actual
     asm = round(m['B1'] + m['B2'], 1)                               # 成型主區+水蜘蛛 actual
     k = round(cut + stch + asm, 1)
-    moved_q = m['A1'] if m['art'] == 'VART002' else 0               # 只有 VART002 勾選承接（電腦針車 actual=A1）
-    c2b = round(k + moved_q, 1)
-    return dict(cut=cut, stch=stch, asm=asm, k=k, c2b=c2b)
+    moved_out_cutting = 0.0
+    moved_out_stitching = m['A1'] if m['art'] == 'VART002' else 0.0  # 只有 VART002 勾選承接（電腦針車 actual=A1）
+    moved_out_assembly = 0.0  # 成型移出恆 0
+    final_cutting = round(cut - moved_out_cutting, 1)
+    final_stitching = round(stch - moved_out_stitching, 1)
+    final_assembly = round(asm - moved_out_assembly, 1)
+    bianzhi = round(final_cutting + final_stitching + final_assembly, 1)  # 协理给缺＝0
+    return dict(cut=cut, stch=stch, asm=asm, k=k,
+                moved_out_cutting=moved_out_cutting,
+                moved_out_stitching=moved_out_stitching,
+                moved_out_assembly=moved_out_assembly,
+                final_cutting=final_cutting, final_stitching=final_stitching,
+                final_assembly=final_assembly, bianzhi=bianzhi)
 
 
 def main():
@@ -150,16 +160,24 @@ def main():
             e = expect_model(m); g = got.get(m['model'])
             if not g: diffs.append(f"{m['model']}: 缺席"); continue
             checked += 1
-            for key, gkey in [('cut','cutting'),('stch','stitching'),('asm','assembly'),('k','total_k'),('c2b','c2b')]:
-                if round((g[gkey] or 0),1) != e[key]:
-                    diffs.append(f"{m['model']}.{gkey}: code={g[gkey]} expect={e[key]}")
+            for key, gkey in [
+                ('cut','cutting'),('stch','stitching'),('asm','assembly'),('k','total_k'),
+                ('moved_out_stitching','moved_out_stitching'),
+                ('moved_out_assembly','moved_out_assembly'),
+                ('final_stitching','final_stitching'),('bianzhi','bianzhi')]:
+                if round((g.get(gkey) or 0),1) != e[key]:
+                    diffs.append(f"{m['model']}.{gkey}: code={g.get(gkey)} expect={e[key]}")
+            if 'c2b' in g or 'p_ext' in g:
+                diffs.append(f"{m['model']}: 不應含 c2b/p_ext 鍵")
         sample = IE_MODELS[0]; es = expect_model(sample); gs = got[sample['model']]
         rec("Step6 MP：20 型體 get_bianzhi_detail == 獨立期望（0 差異）",
             not diffs and checked==20,
             f"checked={checked}/20 diffs={len(diffs)}\n"
             f"樣本 {sample['model']}(eolr{sample['eolr']}): 裁斷 code={gs['cutting']}/期望{es['cut']} "
             f"針車 code={gs['stitching']}/期望{es['stch']} 成型 code={gs['assembly']}/期望{es['asm']} "
-            f"K code={gs['total_k']}/期望{es['k']} C2B code={gs['c2b']}/期望{es['c2b']}\n" + "\n".join(diffs[:8]))
+            f"K code={gs['total_k']}/期望{es['k']} 移出針={gs.get('moved_out_stitching')}/期望{es['moved_out_stitching']} "
+            f"成型移出={gs.get('moved_out_assembly')}/期望{es['moved_out_assembly']} "
+            f"編制={gs.get('bianzhi')}/期望{es['bianzhi']}\n" + "\n".join(diffs[:8]))
     except Exception as ex:
         import traceback; rec("Step6 MP 0差異", False, traceback.format_exc())
 
@@ -174,7 +192,7 @@ def main():
     except Exception as ex:
         rec("連刀公式", False, f"EXC {ex}")
 
-    # ══ 3) offline 撥人路徑：VART002 c2b = k + moved_q ══
+    # ══ 3) offline 撥人路徑：VART002 moved_out_stitching＝電腦針車 actual；最終＝IE−移出；無 c2b ══
     try:
         det = db.get_bianzhi_detail(MONTH)
         g = None
@@ -182,9 +200,14 @@ def main():
             for mo in lg['models']:
                 if mo['model_name']=='VMODEL-02': g=mo
         m2 = next(m for m in IE_MODELS if m['art']=='VART002'); e=expect_model(m2)
-        ok = round(g['c2b'],1)==e['c2b'] and round(g['q_ext'],1)==m2['A1']
-        rec("offline 撥人：勾選承接後 c2b=k+moved_q（電腦針車實際人數）",
-            ok, f"VMODEL-02 q_ext code={g['q_ext']}/期望{m2['A1']} c2b code={g['c2b']}/期望{e['c2b']} (k={e['k']})")
+        ok = (round(g['moved_out_stitching'],1)==e['moved_out_stitching']
+              and round(g['moved_out_assembly'] or 0,1)==0
+              and round(g['final_stitching'],1)==e['final_stitching']
+              and 'c2b' not in g and 'p_ext' not in g)
+        rec("offline 撥人：勾選承接後 moved_out_stitching＝針車實際；成型移出＝0；無 c2b",
+            ok, f"VMODEL-02 moved_out_stitching={g.get('moved_out_stitching')}/期望{e['moved_out_stitching']} "
+                f"final_stitching={g.get('final_stitching')}/期望{e['final_stitching']} "
+                f"moved_out_assembly={g.get('moved_out_assembly')} keys_c2b={'c2b' in g}")
     except Exception as ex:
         rec("offline 撥人", False, f"EXC {ex}")
 
