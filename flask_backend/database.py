@@ -1590,33 +1590,153 @@ def _locked_stage_clause(a='ie_process'):
     return (f"{a}.stage_id = (SELECT s.id FROM ie_stage s "
             f"WHERE s.header_id = {a}.header_id AND COALESCE(s.is_approved,0)=1 LIMIT 1)")
 
-# 有鎖定版的 ART 集合（該 art 所屬 header 有 is_approved=1 的 stage）。
+def _table_exists(conn, name):
+    r = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+    ).fetchone()
+    return bool(r)
+
+
+def _col_exists(conn, table, col):
+    try:
+        return any(r[1] == col for r in conn.execute(
+            f'PRAGMA table_info({table})').fetchall())
+    except Exception:
+        return False
+
+
+# 有鎖定版的 ART 集合（header ie_stage 鎖定，或 tip Model IE 鎖定）。
 def _locked_arts(conn):
-    return {r[0] for r in conn.execute(
+    arts = {r[0] for r in conn.execute(
         'SELECT DISTINCT oa.art FROM ob_articles oa '
         'JOIN ie_stage s ON s.header_id=oa.header_id AND COALESCE(s.is_approved,0)=1'
     ).fetchall()}
+    # tip 主路：model_ie_stage_approved（IE 顯示／移出同袋）
+    if (_table_exists(conn, 'model_ie_stage_approved')
+            and _col_exists(conn, 'ob_articles', 'model_id')):
+        arts |= {r[0] for r in conn.execute(
+            'SELECT DISTINCT oa.art FROM ob_articles oa '
+            'JOIN model_ie_stage_approved a ON a.model_id=oa.model_id '
+            'WHERE oa.model_id IS NOT NULL'
+        ).fetchall()}
+    elif (_table_exists(conn, 'model_ie_stage')
+            and _col_exists(conn, 'ob_articles', 'model_id')):
+        arts |= {r[0] for r in conn.execute(
+            'SELECT DISTINCT oa.art FROM ob_articles oa '
+            'JOIN model_ie_stage s ON s.model_id=oa.model_id '
+            ' AND COALESCE(s.is_approved,0)=1 '
+            'WHERE oa.model_id IS NOT NULL'
+        ).fetchall()}
+    return arts
 
 
 # 版本控制 Step 4c: 外移(撥人)人力改用「實際人數」基礎。
-# 對已勾選承接(is_checked=1)的 allocation_item，即時 join 對應鎖定版 ie_process，
+# 對已勾選承接(is_checked=1)的 allocation_item，即時 join 對應鎖定版 IE 袋，
 # 取 actual_operators 加總（NULL 當 0），取代 allocation_item.theory_mp 舊快照。
+# tip：IE人數走 model_ie_process（+ approved／row_actual）；ie_process 常為 0 →
+# 移出必須同袋，不可只 join header ie_process。
 # 勾選邏輯(is_checked)不變——只有承接的才算；只換「人力數字」的來源。
 def _moved_actual_by_art_zone(conn, month):
-    rows = conn.execute(
-        'SELECT ai.art AS art, ai.zone AS zone, '
-        '       SUM(COALESCE(ip.actual_operators,0)) AS moved '
-        'FROM allocation_item ai '
-        'LEFT JOIN ie_process ip '
-        '  ON ip.header_id=ai.header_id AND ip.zone=ai.zone AND ip.seq=ai.seq '
-        '  AND ip.process_name=ai.process_name '
-        "  AND (ip.flag IS NULL OR ip.flag != 'deleted') AND " + _locked_stage_clause('ip') + ' '
-        'WHERE ai.is_checked=1 AND ai.month=? '
-        'GROUP BY ai.art, ai.zone', (month,)).fetchall()
+    has_mip = (_table_exists(conn, 'model_ie_process')
+               and _col_exists(conn, 'ob_articles', 'model_id'))
+    has_mra = has_mip and _table_exists(conn, 'model_ie_row_actual')
+    has_msa = has_mip and _table_exists(conn, 'model_ie_stage_approved')
+    has_mis = has_mip and _table_exists(conn, 'model_ie_stage')
+    mip_has_actual_col = has_mip and _col_exists(conn, 'model_ie_process', 'actual_operators')
+    mip_has_flag = has_mip and _col_exists(conn, 'model_ie_process', 'flag')
+
+    # model actual: prefer model_ie_row_actual at approved EOLR; else mip.actual_operators if col
+    if has_mip and (has_msa or has_mis):
+        if has_msa:
+            stage_ok = (
+                'mip.stage_id IN (SELECT a.stage_id FROM model_ie_stage_approved a '
+                'WHERE a.model_id=oa.model_id)'
+            )
+            eolr_pick = (
+                '(SELECT a.eolr FROM model_ie_stage_approved a '
+                ' WHERE a.model_id=oa.model_id ORDER BY a.eolr DESC LIMIT 1)'
+            )
+        else:
+            stage_ok = (
+                'mip.stage_id IN (SELECT s.id FROM model_ie_stage s '
+                'WHERE s.model_id=oa.model_id AND COALESCE(s.is_approved,0)=1)'
+            )
+            # no approved-eolr table → match any single row_actual via subquery LIMIT 1
+            eolr_pick = (
+                '(SELECT mra2.eolr FROM model_ie_row_actual mra2 '
+                ' WHERE mra2.row_id=mip.id ORDER BY mra2.eolr DESC LIMIT 1)'
+            )
+        flag_ok = (" AND (mip.flag IS NULL OR mip.flag != 'deleted')"
+                   if mip_has_flag else '')
+        # tip CANON_EOLR=0 工序體；若列無 eolr 欄則略過
+        eolr0 = ''
+        if _col_exists(conn, 'model_ie_process', 'eolr'):
+            eolr0 = ' AND COALESCE(mip.eolr,0)=0'
+
+        if has_mra:
+            model_act = (
+                '(SELECT mra.actual_operators FROM model_ie_row_actual mra '
+                ' WHERE mra.row_id=mip.id AND mra.eolr=' + eolr_pick + ' LIMIT 1)'
+            )
+        elif mip_has_actual_col:
+            model_act = 'mip.actual_operators'
+        else:
+            model_act = 'NULL'
+        if has_mra and mip_has_actual_col:
+            model_act = f'COALESCE({model_act}, mip.actual_operators)'
+
+        sql = (
+            'SELECT ai.art AS art, ai.zone AS zone, '
+            '       SUM(COALESCE(' + model_act + ', ip.actual_operators, 0)) AS moved '
+            'FROM allocation_item ai '
+            'LEFT JOIN ob_articles oa '
+            '  ON oa.art=ai.art AND (ai.header_id IS NULL OR oa.header_id=ai.header_id) '
+            'LEFT JOIN model_ie_process mip '
+            '  ON oa.model_id IS NOT NULL AND mip.model_id=oa.model_id '
+            ' AND mip.zone=ai.zone AND mip.seq=ai.seq '
+            ' AND mip.process_name=ai.process_name '
+            + eolr0 + flag_ok + ' AND ' + stage_ok + ' '
+            'LEFT JOIN ie_process ip '
+            '  ON ip.header_id=ai.header_id AND ip.zone=ai.zone AND ip.seq=ai.seq '
+            ' AND ip.process_name=ai.process_name '
+            " AND (ip.flag IS NULL OR ip.flag != 'deleted') AND "
+            + _locked_stage_clause('ip') + ' '
+            'WHERE ai.is_checked=1 AND ai.month=? '
+            'GROUP BY ai.art, ai.zone'
+        )
+        rows = conn.execute(sql, (month,)).fetchall()
+    else:
+        # legacy：僅 header ie_process 鎖定版
+        rows = conn.execute(
+            'SELECT ai.art AS art, ai.zone AS zone, '
+            '       SUM(COALESCE(ip.actual_operators,0)) AS moved '
+            'FROM allocation_item ai '
+            'LEFT JOIN ie_process ip '
+            '  ON ip.header_id=ai.header_id AND ip.zone=ai.zone AND ip.seq=ai.seq '
+            '  AND ip.process_name=ai.process_name '
+            "  AND (ip.flag IS NULL OR ip.flag != 'deleted') AND "
+            + _locked_stage_clause('ip') + ' '
+            'WHERE ai.is_checked=1 AND ai.month=? '
+            'GROUP BY ai.art, ai.zone', (month,)).fetchall()
     out = {}
     for r in rows:
         out.setdefault(r['art'], {})[r['zone']] = r['moved'] or 0
     return out
+
+
+def _moved_buckets_from_actual(moved_av):
+    """P／Q／R buckets from art→zone moved map. 成型移出恒由呼叫端硬碼 0。"""
+    moved_p, moved_q, moved_r = {}, {}, {}
+    for a, zmap in (moved_av or {}).items():
+        for z, mp in zmap.items():
+            z = z or ''
+            if z in AUTO_ZONES or z in {'同材共裁', '折邊', '自動化'}:
+                moved_p[a] = moved_p.get(a, 0) + mp
+            elif z in {'電腦針車', 'CNC', '电脑针车', '折边'}:
+                moved_q[a] = moved_q.get(a, 0) + mp
+            elif z in {'成型', '貼底', '大底課'}:
+                moved_r[a] = moved_r.get(a, 0) + mp
+    return moved_p, moved_q, moved_r
 
 
 # 版本控制 Step 2: 某 stage 是否為鎖定版(對外基準，不可覆蓋)。
@@ -4090,23 +4210,9 @@ def get_bianzhi_detail(month):
         locked_arts = _locked_arts(conn)   # 有鎖定版的 art（供 has_locked 判斷）
 
         # Allocation moved per art+zone type
-        # 版本控制 Step 4c: 外移人力改用實際人數(即時抓鎖定版)，勾選(is_checked)邏輯不變
-        moved_p = {}  # P: same-cut / auto / fold — stays in CSA as ext
-        moved_q = {}  # Q: computer stitching
-        moved_r = {}  # R: sole attachment / 大底課
+        # 版本控制 Step 4c: 外移人力改用實際人數(即時抓鎖定版 IE 袋＝model 優先)，勾選不變
         moved_av = _moved_actual_by_art_zone(conn, month)
-        for a, zmap in moved_av.items():
-          for z, mp in zmap.items():
-            z = z or ''
-            # P: cutting moved (auto zones in allocation)
-            if z in AUTO_ZONES or z in {'同材共裁', '折邊', '自動化'}:
-                moved_p[a] = moved_p.get(a, 0) + mp
-            # Q: computer stitching
-            elif z in {'電腦針車', 'CNC', '电脑针车', '折边'}:
-                moved_q[a] = moved_q.get(a, 0) + mp
-            # R: sole / 大底
-            elif z in {'成型', '貼底', '大底課'}:
-                moved_r[a] = moved_r.get(a, 0) + mp
+        moved_p, moved_q, moved_r = _moved_buckets_from_actual(moved_av)
 
         # Manual bianzhi per model（+ Task BZ：协理给 K 欄，手工，存 manager_mp）
         manual_map = {}; xie_map = {}
