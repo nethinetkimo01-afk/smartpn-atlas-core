@@ -14262,17 +14262,12 @@ def get_bianzhi_detail(month):
             # ★第三批第 11 條(v3 b §② A4「手填格空著的就是空著」):編制沒填就是沒填,不再拿合計 L 預設顯示(原本顯示 45)
             #   原寫法 `if bz is None and k is not None: bz = k` 保留在此註記供對照
 
-            # 舊欄外移P/Q/R＋C2B＝合計+外移：保留計算供對帳／舊測試，畫面改走三大塊。
-            p_ext = round(sum(moved_p.get(a, 0) for a in arts), 1)
-            q_ext = round(sum(moved_q.get(a, 0) for a in arts), 1)
-            r_ext = round(sum(moved_r.get(a, 0) for a in arts), 1)
-            c2b   = round((k or 0) + p_ext + q_ext + r_ext, 1) if k is not None else None  # 舊式 T=L+P+Q+R
+            # tip-3／06600e4：QRS＝移出人數正名（舊 p_ext/q_ext → moved_out_*；畫面／API 去 c2b／p_ext）
+            # 成型移出恆 0（SG／五欄）；針車＝折边＋電腦針車勾選量；裁斷＝同材／自動／折邊勾選量
+            moved_out_cutting = round(sum(moved_p.get(a, 0) for a in arts), 1)
+            moved_out_stitching = round(sum(moved_q.get(a, 0) for a in arts), 1)
+            moved_out_assembly = 0.0  # 成型移出恆 0
 
-            # ★2026-11-25 定案三大塊（CHG-20261125／定案_20261125）：
-            #   IE人數＝裁斷／偵測(=針車)／成型；移出人數＝欄位保留、邏輯未提供→不實作；
-            #   最終人數＝IE人數−移出人數（移出未實作時按 0 計，使最終＝IE）。
-            #   不得用舊外移P/Q/R 頂替移出計算。
-            moved_out_cutting = moved_out_stitching = moved_out_assembly = None  # 邏輯未提供
             def _final_hc(ie_v, moved_v):
                 if ie_v is None:
                     return None
@@ -14282,9 +14277,11 @@ def get_bianzhi_detail(month):
             final_assembly = _final_hc(asm, moved_out_assembly)
             ie_headcount = (round(cut + stch + asm, 1)
                             if None not in (cut, stch, asm) else None)
-            moved_out_total = None  # 邏輯未提供 → 合計亦不算
-            final_headcount = (round(ie_headcount - 0.0, 1)
-                               if ie_headcount is not None else None)  # 移出未實作＝0
+            moved_out_total = round(
+                (moved_out_cutting or 0) + (moved_out_stitching or 0) + (moved_out_assembly or 0), 1)
+            final_headcount = (round(
+                (final_cutting or 0) + (final_stitching or 0) + (final_assembly or 0), 1)
+                if None not in (final_cutting, final_stitching, final_assembly) else None)
             # ★2026-11-26 Jim 四點③：編制＝最終裁斷+偵測(=針車)+成型+協理給（計算；不用手填 headcount）
             #   協理給未填當 0；最終三段缺任一 → 編制 None（fail-loud）
             xie_for_bz = 0.0 if xie is None else float(xie)
@@ -14295,17 +14292,15 @@ def get_bianzhi_detail(month):
             # 版本控制 Step 4a: 該 model 的 art 是否有鎖定版 IE
             has_locked = any(a in locked_arts for a in arts)
             if not has_locked:
-                # 沒鎖定版 → **舊算法欄**全空;外移量:本月這一列的 ART 有被勾走的道 → 量不出來(None、C2B 空);
-                #   ★第三批第 11 條:一道都沒被勾走 → 外移 = 0(e2 §四「該製程沒有被勾走的道 → 外移 = 0」),
-                #   C2B = 合計 L + 0(原本整格空白;對帳實得 L=50、外移 0 → 依規格應為 50)。
+                # tip-3：沒鎖定版 → 舊 legacy 欄清空；移出／最終／編制一併清空（成型移出仍恆 0）
                 cut_lg = stch_lg = asm_lg = None
-                if any(a in moved_av_arts for a in arts):
-                    p_ext = q_ext = r_ext = None
-                    c2b = None
-                else:
-                    p_ext = q_ext = r_ext = 0.0
-                    c2b = round(k, 1) if k is not None else None
-                # 三大塊最終人數仍可依 IE MP 顯示（與鎖定無關的 mp 取數）；移出維持未實作
+                moved_out_cutting = moved_out_stitching = None
+                moved_out_assembly = 0.0
+                moved_out_total = None
+                final_cutting = final_stitching = final_assembly = None
+                # 48h Model-MP 路徑仍可顯示 IE；鎖定紅底由前端 has_locked 處理
+                # 但 tip-3 產品：最終／編制隨移出清空
+                final_headcount = bianzhi_computed = None
 
             if lean not in lean_map:
                 lean_map[lean] = {
@@ -14342,8 +14337,7 @@ def get_bianzhi_detail(month):
                 'total_k': k,
                 'bianzhi': bianzhi_computed,             # 2026-11-26：計算欄＝最終三段+協理給
                 'bianzhi_manual': bz,                    # 舊手填 headcount 留底對帳，畫面不用
-                'p_ext': p_ext, 'q_ext': q_ext, 'r_ext': r_ext, 'c2b': c2b,  # 舊欄保留對帳
-                # 三大塊（2026-11-25）：IE人數／移出人數／最終人數
+                # tip-3：三大塊 IE人數／移出人數／最終人數；無 c2b／p_ext（舊外移欄不回傳）
                 'ie_cutting': cut, 'ie_stitching': stch, 'ie_assembly': asm,
                 'ie_headcount': ie_headcount,
                 'moved_out_cutting': moved_out_cutting,
