@@ -2907,9 +2907,71 @@ def _art_order_qty(conn, art):
     return 0.0
 
 
+def _header_ie_prefill_rows(conn, header_id):
+    """Locked／effective header ie_process rows for TARGET_ZONES (legacy bag)."""
+    try:
+        return conn.execute('''
+            SELECT zone, seq, process_name, part_name, standard_time
+            FROM ie_process
+            WHERE header_id=? AND (flag IS NULL OR flag != 'deleted')
+              AND {eff}
+              AND zone IN ({ph})
+            ORDER BY zone, seq, id
+        '''.format(eff=_eff_stage_clause('ie_process'),
+                   ph=','.join('?' * len(TARGET_ZONES))),
+            [header_id] + TARGET_ZONES).fetchall()
+    except Exception:
+        return []
+
+
+def _model_ie_prefill_rows(conn, model_id):
+    """Locked model_ie_process TARGET_ZONES — tip bag when header ie_process=0."""
+    if not model_id:
+        return []
+    if not (_table_exists(conn, 'model_ie_process')
+            and _col_exists(conn, 'ob_articles', 'model_id')):
+        return []
+    has_msa = _table_exists(conn, 'model_ie_stage_approved')
+    has_mis = _table_exists(conn, 'model_ie_stage')
+    if not (has_msa or has_mis):
+        return []
+    if has_msa:
+        stage_ok = (
+            'mip.stage_id IN (SELECT a.stage_id FROM model_ie_stage_approved a '
+            'WHERE a.model_id=?)'
+        )
+    else:
+        stage_ok = (
+            'mip.stage_id IN (SELECT s.id FROM model_ie_stage s '
+            'WHERE s.model_id=? AND COALESCE(s.is_approved,0)=1)'
+        )
+    flag_ok = ''
+    if _col_exists(conn, 'model_ie_process', 'flag'):
+        flag_ok = " AND (mip.flag IS NULL OR mip.flag != 'deleted')"
+    eolr0 = ''
+    if _col_exists(conn, 'model_ie_process', 'eolr'):
+        eolr0 = ' AND COALESCE(mip.eolr,0)=0'
+    ph = ','.join('?' * len(TARGET_ZONES))
+    try:
+        return conn.execute(
+            'SELECT mip.zone AS zone, mip.seq AS seq, mip.process_name AS process_name, '
+            '       mip.part_name AS part_name, mip.standard_time AS standard_time '
+            'FROM model_ie_process mip '
+            'WHERE mip.model_id=? AND ' + stage_ok + eolr0 + flag_ok +
+            ' AND mip.zone IN (' + ph + ') '
+            'ORDER BY mip.zone, mip.seq, mip.id',
+            [model_id, model_id] + TARGET_ZONES).fetchall()
+    except Exception:
+        return []
+
+
 def prefill_allocation(header_id=None, month=None):
-    """Step 2: scan ie_process target zones → seed allocation_item rows.
-    header_id=None → prefill every ob_header. Idempotent (INSERT OR IGNORE on unique key).
+    """Step 2: seed allocation_item from IE target zones.
+
+    Prefer locked header `ie_process`. When empty (tip live shape:
+    ie_process=0／model_ie_process filled), fall back per-ART to locked
+    `model_ie_process` — same bag as moved_out join (PR#5).
+    Idempotent (INSERT OR IGNORE on unique key).
     """
     conn = get_conn()
     try:
@@ -2921,32 +2983,38 @@ def prefill_allocation(header_id=None, month=None):
             hdr_ids = [r[0] for r in conn.execute('SELECT id FROM ob_header').fetchall()]
 
         inserted = 0
+        source = 'ie_process'
         for hid in hdr_ids:
             meta = conn.execute('SELECT eolr FROM ob_header WHERE id=?', (hid,)).fetchone()
             if not meta:
                 continue
             eolr = int(meta['eolr'] or 120)
             divisor = 3600.0 / eolr
-            arts = [r['art'] for r in conn.execute(
-                'SELECT art FROM ob_articles WHERE header_id=? ORDER BY id', (hid,)).fetchall()]
-            if not arts:
-                arts = [None]
-            try:
-                rows = conn.execute('''
-                    SELECT zone, seq, process_name, part_name, standard_time
-                    FROM ie_process
-                    WHERE header_id=? AND (flag IS NULL OR flag != 'deleted')
-                      AND {eff}
-                      AND zone IN ({ph})
-                    ORDER BY zone, seq, id
-                '''.format(eff=_eff_stage_clause('ie_process'), ph=','.join('?' * len(TARGET_ZONES))),
-                    [hid] + TARGET_ZONES).fetchall()
-            except Exception:
-                rows = []
-            for art in arts:
+            if _col_exists(conn, 'ob_articles', 'model_id'):
+                art_rows = conn.execute(
+                    'SELECT art, model_id FROM ob_articles WHERE header_id=? ORDER BY id',
+                    (hid,)).fetchall()
+            else:
+                art_rows = conn.execute(
+                    'SELECT art, NULL AS model_id FROM ob_articles WHERE header_id=? ORDER BY id',
+                    (hid,)).fetchall()
+            if not art_rows:
+                art_rows = [{'art': None, 'model_id': None}]
+            header_rows = _header_ie_prefill_rows(conn, hid)
+            if header_rows:
+                source = 'ie_process'
+            for art_row in art_rows:
+                art = art_row['art']
+                model_id = art_row['model_id']
+                rows = list(header_rows)
+                if not rows:
+                    rows = _model_ie_prefill_rows(conn, model_id)
+                    if rows:
+                        source = 'model_ie_process'
                 # look up lean from ds04_orders for this art
                 lean_row = conn.execute(
-                    'SELECT lean FROM ds04_orders WHERE art=? AND COALESCE(is_deleted,0)=0 LIMIT 1', (art,)).fetchone() if art else None
+                    'SELECT lean FROM ds04_orders WHERE art=? AND COALESCE(is_deleted,0)=0 LIMIT 1',
+                    (art,)).fetchone() if art else None
                 lean_val = lean_row['lean'] if lean_row else ''
                 for r in rows:
                     zone = r['zone']
@@ -2963,7 +3031,8 @@ def prefill_allocation(header_id=None, month=None):
                           zone, theory_mp, _zone_unit(zone), default_checked, month))
                     inserted += cur.rowcount
         conn.commit()
-        return {'ok': True, 'inserted': inserted, 'month': month, 'headers': len(hdr_ids)}
+        return {'ok': True, 'inserted': inserted, 'month': month,
+                'headers': len(hdr_ids), 'source': source}
     except Exception as e:
         return {'ok': False, 'error': str(e)}
     finally:

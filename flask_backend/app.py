@@ -123,9 +123,26 @@ ALLOC_USERS = {
     'dacu':    {'role': 'unit_user', 'unit': '打粗水洗照射',  'name': '打粗水洗照射'},
 }
 def _current_user():
+    """Allocation identity: ALLOC_USERS session first; else bridge sys_users.
+
+    tip live uses ie5／manager via `/api/login` (user_id), not `/api/allocation/login`.
+    Without this bridge, `/api/allocation/me` → user:null and prefill/check stay unusable
+    even after tip `_closed_endpoint` is removed.
+    manager／admin map to alloc admin (預填＋代勞勾選／跨單位).
+    """
     u = session.get('alloc_user')
     if u and u in ALLOC_USERS:
         return {'username': u, **ALLOC_USERS[u]}
+    uid = session.get('user_id')
+    if uid:
+        su = db.get_user_by_id(uid)
+        if su and su.get('role') in ('admin', 'manager'):
+            return {
+                'username': su.get('username') or 'sys',
+                'role': 'admin',
+                'unit': None,
+                'name': su.get('display_name') or su.get('username') or 'sys',
+            }
     return None
 
 # ── sys_users session auth helper ────────────────────────────────────────────
