@@ -589,7 +589,7 @@ _ACT_RULES = [
     ('POST', r'^/api/machine_types$',                     'machine', '機器名稱:新增', ''),
     ('PUT',  r'^/api/machine_types/(\d+)$',              'machine', '機器名稱:修改(改名/停用/啟用/排序)', 'machine'),
     ('DELETE', r'^/api/machine_types/(\d+)$',            'machine', '機器名稱:刪除', 'machine'),
-    ('GET',  r'^/api/ie/export/(capacity|\d+)$',         'export',  '匯出 Excel', ''),
+    ('GET',  r'^/api/ie/export/(capacity|standard|\d+)$', 'export',  '匯出 Excel', ''),
     ('GET',  r'^/api/bianche/export$',                    'export',  '匯出 Excel(編制表)', ''),
     ('GET',  r'^/api/ds04/export$',                       'export',  '匯出 Excel(進度表)', ''),
     ('GET',  r'^/api/allocation/export(_ref)?$',          'export',  '匯出 Excel(勾選)', ''),
@@ -1107,6 +1107,65 @@ def ie_export(header_id):
     filename = f'IE_{safe_name}.xlsx'
     return send_file(buf, as_attachment=True, download_name=filename,
                      mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@app.route('/api/ie/export/standard', methods=['GET'])
+def ie_export_standard():
+    """IE 標準輸出（唯一鍵 Model+ART+EOLR）· per-version 2026-12-12
+    規格：ie-export-button-spec-v2 · ie-export-per-version-ruling-20261212
+    format=xlsx|pdf|print；編輯員+；草稿可輸出；可選 stage_id＝眼前版本。
+    不冒充舊 /api/ie/export/<header_id>；產能導出仍走 /capacity。
+    """
+    err = _require_editplus()
+    if err:
+        return err
+    if not _unit_allowed('export', True):
+        return _unit_403('export')
+    from flask import send_file, Response
+    try:
+        import ie_standard_export as iex
+    except ImportError:
+        return jsonify({'ok': False, 'error': 'ie_standard_export module missing'}), 500
+
+    header_id = request.args.get('header_id', type=int)
+    art = (request.args.get('art') or '').strip()
+    eolr = request.args.get('eolr', type=int)
+    stage_id = request.args.get('stage_id', type=int)
+    fmt = (request.args.get('format') or 'xlsx').strip().lower()
+    if not header_id or not art:
+        return _bad('header_id and art required')
+    if fmt not in ('xlsx', 'pdf', 'print'):
+        return _bad('format must be xlsx|pdf|print')
+
+    payload = iex.build_export_payload(header_id, art, eolr, stage_id=stage_id)
+    if not payload.get('ok'):
+        return jsonify(payload), 404
+    stem = payload['meta']['filename_stem']
+
+    if fmt == 'print':
+        html = iex.build_print_html(payload)
+        return Response(html, mimetype='text/html; charset=utf-8')
+
+    if fmt == 'xlsx':
+        if not HAS_XLSX:
+            return jsonify({'ok': False, 'error': 'openpyxl not installed'}), 500
+        data = iex.build_xlsx_bytes(payload)
+        bio = __import__('io').BytesIO(data)
+        return send_file(
+            bio,
+            as_attachment=True,
+            download_name=f'{stem}.xlsx',
+            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+
+    try:
+        data = iex.build_pdf_bytes(payload)
+    except RuntimeError as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'pdf build failed: {e}'}), 500
+    bio = __import__('io').BytesIO(data)
+    return send_file(bio, as_attachment=True, download_name=f'{stem}.pdf', mimetype='application/pdf')
 
 
 @app.route('/api/ie/export/capacity', methods=['GET'])

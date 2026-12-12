@@ -23,6 +23,17 @@ body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:#f4f6fb;col
 .btn{padding:5px 12px;border:1px solid #cbd5e6;background:#fff;color:#1a2744;border-radius:4px;cursor:pointer;font-size:12px}
 .btn.g{background:#1f7a4d;color:#fff;border-color:#1f7a4d}
 .btn.d{background:#eef2fa}
+/* Jim 2026-12-12：輸出＝版本頁功能（非總表-only）· /api/ie/export/standard */
+.btn-export-uk{background:#0a7d55;color:#fff;border:none;border-radius:4px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn-export-uk:hover{background:#086b48}
+.export-wrap{position:relative;display:none;align-items:center;margin-right:4px}
+.export-menu{position:absolute;left:0;top:30px;background:#fff;border:1px solid #ddd;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.15);z-index:230;min-width:148px;padding:4px 0;white-space:nowrap;display:none;color:#222}
+.export-menu div{padding:7px 14px;font-size:12px;cursor:pointer}
+.export-menu div:hover{background:#e8f5e9}
+.export-menu .export-art{font-weight:600;color:#0a7d55;background:#f3faf6}
+.export-menu .export-art:hover{background:#e0f2e9}
+.export-menu .export-sep{height:1px;background:#eee;margin:4px 0;padding:0;cursor:default}
+.export-menu .export-sep:hover{background:#eee}
 .eolr-sw{display:flex;gap:0;border:1px solid #4a6cf7;border-radius:4px;overflow:hidden}
 .eolr-sw button{padding:5px 14px;border:none;background:#fff;color:#1a2744;cursor:pointer;font-size:12px}
 .eolr-sw button.on{background:#4a6cf7;color:#fff;font-weight:700}
@@ -293,6 +304,11 @@ table.zt{width:max-content;min-width:100%}
   <select id="stage-sel" style="display:none;margin-right:6px;padding:4px 6px;font-size:13px;
           border:1px solid #b7c4e0;border-radius:4px" onchange="switchStage(this.value)"></select>
   <span id="stage-state" style="display:none;margin-right:8px;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:700"></span>
+  <!-- Jim 2026-12-12：輸出掛版本頁（已核准版｜草稿旁），同 /api/ie/export/standard -->
+  <div class="export-wrap" id="exportWrap">
+    <button type="button" class="btn-export-uk" id="btn-export-uk" onclick="toggleExportMenu(event)">輸出</button>
+    <div id="exportMenu" class="export-menu" role="menu"></div>
+  </div>
   <button class="btn" id="btn-save-as" style="display:none" onclick="saveAsStage()"></button>
   <!-- ★★C-653（S14 K8 E-15／裁定 5，Jim 2026-08-18）删除一個【未通過】的版。
        ★這一顆只在【目前選的那一版 `can_delete`】時才出現（`loadStages()` 決定）——
@@ -2603,6 +2619,7 @@ async function saveGroupHc(gid, el){
 // ══ ★★C-055（2026-08-15，G-33）版本下拉 ＋ 另存新檔 ══════════════════════════
 // 規格 8-2。API 層早就通了（`GET/POST /api/model/<id>/ie_stages`），本輪補的是入口。
 let STAGES=[], STAGE_ID=(parseInt(new URLSearchParams(location.search).get('stage_id')||'',10)||null);   // B-6:審核佇列「查看」帶版本進來
+let EXPORT_ARTS=[];   // Jim 2026-12-12：/api/model/<id>/arts → 輸出唯一鍵
 // ★徽章文字**由後端的 `badge`／`badge_date` 決定**，前端只負責翻譯 ——
 //   前端自己判 approved/was_approved/draft ＝ 第二份判準，必然與列表頁分岔（D-42）。
 function stageLabel(s){
@@ -2710,6 +2727,115 @@ async function loadStages(){
   if(ROLE_READY && !CAN_SAVEAS){
     const sa2_ = $('btn-save-as');
     if(sa2_) sa2_.remove();
+  }
+  refreshExportUi();   // Jim 2026-12-12：版本下拉旁「輸出」
+}
+// ── Jim 2026-12-12：版本頁「輸出」（列印／xlsx／pdf）→ /api/ie/export/standard ─
+function refreshExportUi(){
+  const wrap = $('exportWrap');
+  if (!wrap) return;
+  // #15：編輯員＋（data_entry／manager／admin）；viewer 隱藏；不因無通過版隱藏
+  let can = true;
+  if (ROLE_READY) {
+    const role = MY_ROLE_C1293;
+    can = role === 'data_entry' || role === 'manager' || role === 'admin';
+  }
+  wrap.style.display = (can && MODEL_ID) ? 'inline-flex' : 'none';
+  if (wrap.style.display !== 'none') loadExportArts();
+}
+async function loadExportArts(){
+  if (!MODEL_ID) { EXPORT_ARTS = []; return; }
+  try{
+    const r = await api('/api/model/'+MODEL_ID+'/arts');
+    const all = (r && r.arts) ? r.arts : [];
+    // 眼前 EOLR：同 Model 下該 EOLR 的 ART；若無則退全部（仍一 ART 一檔）
+    const matched = all.filter(a => !a.eolr || Number(a.eolr) === Number(EOLR));
+    EXPORT_ARTS = (matched.length ? matched : all).map(a => ({
+      art: a.art, header_id: a.header_id, eolr: a.eolr || EOLR
+    }));
+  }catch(e){ EXPORT_ARTS = []; }
+}
+function toggleExportMenu(ev){
+  if (ev) ev.stopPropagation();
+  const menu = $('exportMenu');
+  if (!menu) return;
+  const open = menu.style.display === 'block';
+  menu.style.display = open ? 'none' : 'block';
+  if (!open) fillExportMenu(menu);
+}
+document.addEventListener('click', ()=>{
+  const menu = $('exportMenu');
+  if (menu) menu.style.display = 'none';
+});
+function fillExportMenu(menu){
+  const arts = EXPORT_ARTS || [];
+  if (!arts.length){
+    menu.innerHTML = '<div style="color:#888;cursor:default">此 Model 無 ART</div>';
+    return;
+  }
+  const items = [];
+  if (arts.length === 1){
+    const a = arts[0];
+    const hid = a.header_id;
+    items.push(`<div onclick="doStandardExport(${hid},'${escAttr(a.art)}',${Number(a.eolr||EOLR)},'print')">列印</div>`);
+    items.push(`<div onclick="doStandardExport(${hid},'${escAttr(a.art)}',${Number(a.eolr||EOLR)},'xlsx')">輸出成excel</div>`);
+    items.push(`<div onclick="doStandardExport(${hid},'${escAttr(a.art)}',${Number(a.eolr||EOLR)},'pdf')">輸出成pdf</div>`);
+  } else {
+    arts.forEach(a=>{
+      const hid = a.header_id;
+      items.push(`<div class="export-art">${esc(a.art)}</div>`);
+      items.push(`<div onclick="doStandardExport(${hid},'${escAttr(a.art)}',${Number(a.eolr||EOLR)},'print')">　列印</div>`);
+      items.push(`<div onclick="doStandardExport(${hid},'${escAttr(a.art)}',${Number(a.eolr||EOLR)},'xlsx')">　輸出成excel</div>`);
+      items.push(`<div onclick="doStandardExport(${hid},'${escAttr(a.art)}',${Number(a.eolr||EOLR)},'pdf')">　輸出成pdf</div>`);
+      items.push('<div class="export-sep"></div>');
+    });
+  }
+  menu.innerHTML = items.join('');
+}
+function escAttr(s){ return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
+async function doStandardExport(headerId, art, eolr, format){
+  const menu = $('exportMenu');
+  if (menu) menu.style.display = 'none';
+  if (!headerId || !art){
+    await AtlasDialog.alert({title:'無法輸出', message:'缺少唯一鍵（header / ART）'});
+    return;
+  }
+  const q = new URLSearchParams({
+    header_id: String(headerId),
+    art: String(art),
+    eolr: String(eolr || EOLR || ''),
+    format: format,
+  });
+  // 眼前版本 = model_ie_stage id（後端 tip 路徑認得；同 API）
+  const sid = SCRATCH_ID ? SCRATCH_SRC : STAGE_ID;
+  if (sid) q.set('stage_id', String(sid));
+  const url = '/api/ie/export/standard?' + q.toString();
+  if (format === 'print'){
+    window.open(url, '_blank');
+    return;
+  }
+  try{
+    const r = await fetch(url, {credentials:'same-origin'});
+    if (!r.ok){
+      let msgTxt = '輸出失敗';
+      if (r.status === 401) msgTxt = '請先登入';
+      else if (r.status === 403) msgTxt = '需要編輯員以上權限才能輸出';
+      else { try{ msgTxt = (await r.json()).error || msgTxt; }catch(_){ } }
+      await AtlasDialog.alert({title:'輸出失敗', message:String(msgTxt)});
+      return;
+    }
+    const cd = r.headers.get('Content-Disposition') || '';
+    let filename = format === 'pdf' ? 'export.pdf' : 'export.xlsx';
+    const m = /filename\*?=(?:UTF-8''|")?([^\";]+)/i.exec(cd);
+    if (m) filename = decodeURIComponent(m[1].replace(/"/g,''));
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  }catch(e){
+    await AtlasDialog.alert({title:'輸出失敗', message:String(e && e.message ? e.message : e)});
   }
 }
 async function switchStage(id){
@@ -3704,6 +3830,7 @@ async function saveAll(){
     //   ⇒ 問不到角色 ＝ 不給送審入口(fail-closed);★然後補跑一次那支唯一的顯示規則。
     ROLE_READY = true;
     applyReviewUi();
+    refreshExportUi();   // Jim 2026-12-12：角色就緒後再判「輸出」可見
     if(READONLY){
       $('btn-save').style.display='none';
       renderLegend();                       // ★唯讀那句話也在語言表裡（legend.readonly）
