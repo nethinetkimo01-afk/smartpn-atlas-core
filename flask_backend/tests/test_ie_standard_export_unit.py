@@ -150,6 +150,9 @@ class TestIeStandardExportHelpers(unittest.TestCase):
         self.assertIn('font-size:28pt', html)  # 頁標題
         self.assertIn('font-size:14pt', html)  # SUM 正文
         self.assertIn('font-size:12pt', html)  # 流程表正文
+        # style="..." 內禁嵌雙引號（否則字級被截斷）
+        self.assertNotRegex(html, r'style="[^"]*font-family:[^"]*"[A-Za-z]')
+        self.assertIn("font-family:Arial,'Helvetica Neue'", html)
         self.assertIn('table.shell td{border:none', html)
         self.assertIn('border-top:', html)  # 金樣必要線（inline）
         self.assertGreater(html.count('<td'), html.count('border-top:'))  # 有無框空格

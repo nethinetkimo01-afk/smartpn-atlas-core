@@ -1010,12 +1010,15 @@ def _outer_border_sides(ws, r: int, c: int, rs: int = 1, cs: int = 1):
 
 
 def _font_family_css(name: str | None) -> str:
-    """金樣主字＝Arial；零星宋体照出；CJK 後備不覆寫字級。"""
+    """金樣主字＝Arial；零星宋体照出；CJK 後備不覆寫字級。
+
+    單引號包字名：style=\"...\" 內禁再嵌雙引號，否則瀏覽器截斷字級。
+    """
     n = (name or '').strip()
     low = n.lower()
     if n and ('宋' in n or low in ('simsun', 'nsimsun', 'stsong')):
-        return '"SimSun","宋体",Arial,sans-serif'
-    return 'Arial,"Helvetica Neue",Helvetica,"Microsoft YaHei",sans-serif'
+        return "SimSun,'宋体',Arial,sans-serif"
+    return "Arial,'Helvetica Neue',Helvetica,'Microsoft YaHei',sans-serif"
 
 
 def _rgb_css(color) -> str | None:
