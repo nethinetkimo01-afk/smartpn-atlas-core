@@ -150,9 +150,19 @@ except Exception:
 #   現在勾選分配的身分只從【真正用密碼登入的帳號】導出:admin → 管理身分;其他角色沒有分配身分。
 #   (單位帳號 tongcai / dianno / dacu 已刪;日後要開放另立規格,走一般帳號規則。)
 def _current_user():
+    """Allocation identity from tip sys login (`_auth_user`).
+
+    tip live uses ie5／manager via `/api/login` (user_id). admin／manager →
+    alloc admin (預填＋代勞勾選／跨單位). Does not revive ALLOC_USERS.
+    """
     u = _auth_user()
-    if u and u.get('role') == 'admin':
-        return {'username': u['username'], 'role': 'admin', 'unit': None, 'name': u.get('display_name') or u['username']}
+    if u and u.get('role') in ('admin', 'manager'):
+        return {
+            'username': u['username'],
+            'role': 'admin',
+            'unit': None,
+            'name': u.get('display_name') or u['username'],
+        }
     return None
 
 # ── sys_users session auth helper ────────────────────────────────────────────
@@ -1557,7 +1567,6 @@ def alloc_leans():
 
 @app.route('/api/allocation/prefill', methods=['POST'])
 def alloc_prefill():
-    return _closed_endpoint()   # 上線期間封閉(規格缺 6 支,見權限總表「上線期間封閉」列);原本的角色判斷在下面,留作解封時參考
     u = _current_user()
     if not u or u['role'] != 'admin':
         return jsonify({'ok': False, 'error': 'admin only'}), 403
@@ -1580,7 +1589,6 @@ def alloc_items():
 
 @app.route('/api/allocation/check', methods=['POST'])
 def alloc_check():
-    return _closed_endpoint()   # 上線期間封閉(規格缺 6 支,見權限總表「上線期間封閉」列);原本的角色判斷在下面,留作解封時參考
     mb = _matrix_block('select_parts')          # Task T：勾選部件 單元雙層防線（僅擋明確矩陣帳號）
     if mb: return mb
     u = _current_user()

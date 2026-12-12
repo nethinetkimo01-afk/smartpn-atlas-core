@@ -9786,33 +9786,153 @@ def _locked_stage_clause(a='ie_process'):
     return (f"{a}.stage_id = (SELECT s.id FROM ie_stage s "
             f"WHERE s.header_id = {a}.header_id AND COALESCE(s.is_approved,0)=1 LIMIT 1)")
 
-# 有鎖定版的 ART 集合（該 art 所屬 header 有 is_approved=1 的 stage）。
+def _table_exists(conn, name):
+    r = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+    ).fetchone()
+    return bool(r)
+
+
+def _col_exists(conn, table, col):
+    try:
+        return any(r[1] == col for r in conn.execute(
+            f'PRAGMA table_info({table})').fetchall())
+    except Exception:
+        return False
+
+
+# 有鎖定版的 ART 集合（header ie_stage 鎖定，或 tip Model IE 鎖定）。
 def _locked_arts(conn):
-    return {r[0] for r in conn.execute(
+    arts = {r[0] for r in conn.execute(
         'SELECT DISTINCT oa.art FROM ob_articles oa '
         'JOIN ie_stage s ON s.header_id=oa.header_id AND COALESCE(s.is_approved,0)=1'
     ).fetchall()}
+    # tip 主路：model_ie_stage_approved（IE 顯示／移出同袋）
+    if (_table_exists(conn, 'model_ie_stage_approved')
+            and _col_exists(conn, 'ob_articles', 'model_id')):
+        arts |= {r[0] for r in conn.execute(
+            'SELECT DISTINCT oa.art FROM ob_articles oa '
+            'JOIN model_ie_stage_approved a ON a.model_id=oa.model_id '
+            'WHERE oa.model_id IS NOT NULL'
+        ).fetchall()}
+    elif (_table_exists(conn, 'model_ie_stage')
+            and _col_exists(conn, 'ob_articles', 'model_id')):
+        arts |= {r[0] for r in conn.execute(
+            'SELECT DISTINCT oa.art FROM ob_articles oa '
+            'JOIN model_ie_stage s ON s.model_id=oa.model_id '
+            ' AND COALESCE(s.is_approved,0)=1 '
+            'WHERE oa.model_id IS NOT NULL'
+        ).fetchall()}
+    return arts
 
 
 # 版本控制 Step 4c: 外移(撥人)人力改用「實際人數」基礎。
-# 對已勾選承接(is_checked=1)的 allocation_item，即時 join 對應鎖定版 ie_process，
+# 對已勾選承接(is_checked=1)的 allocation_item，即時 join 對應鎖定版 IE 袋，
 # 取 actual_operators 加總（NULL 當 0），取代 allocation_item.theory_mp 舊快照。
+# tip：IE人數走 model_ie_process（+ approved／row_actual）；ie_process 常為 0 →
+# 移出必須同袋，不可只 join header ie_process。
 # 勾選邏輯(is_checked)不變——只有承接的才算；只換「人力數字」的來源。
 def _moved_actual_by_art_zone(conn, month):
-    rows = conn.execute(
-        'SELECT ai.art AS art, ai.zone AS zone, '
-        '       SUM(COALESCE(ip.actual_operators,0)) AS moved '
-        'FROM allocation_item ai '
-        'LEFT JOIN ie_process ip '
-        '  ON ip.header_id=ai.header_id AND ip.zone=ai.zone AND ip.seq=ai.seq '
-        '  AND ip.process_name=ai.process_name '
-        "  AND (ip.flag IS NULL OR ip.flag != 'deleted') AND " + _locked_stage_clause('ip') + ' '
-        'WHERE ai.is_checked=1 AND ai.month=? '
-        'GROUP BY ai.art, ai.zone', (month,)).fetchall()
+    has_mip = (_table_exists(conn, 'model_ie_process')
+               and _col_exists(conn, 'ob_articles', 'model_id'))
+    has_mra = has_mip and _table_exists(conn, 'model_ie_row_actual')
+    has_msa = has_mip and _table_exists(conn, 'model_ie_stage_approved')
+    has_mis = has_mip and _table_exists(conn, 'model_ie_stage')
+    mip_has_actual_col = has_mip and _col_exists(conn, 'model_ie_process', 'actual_operators')
+    mip_has_flag = has_mip and _col_exists(conn, 'model_ie_process', 'flag')
+
+    # model actual: prefer model_ie_row_actual at approved EOLR; else mip.actual_operators if col
+    if has_mip and (has_msa or has_mis):
+        if has_msa:
+            stage_ok = (
+                'mip.stage_id IN (SELECT a.stage_id FROM model_ie_stage_approved a '
+                'WHERE a.model_id=oa.model_id)'
+            )
+            eolr_pick = (
+                '(SELECT a.eolr FROM model_ie_stage_approved a '
+                ' WHERE a.model_id=oa.model_id ORDER BY a.eolr DESC LIMIT 1)'
+            )
+        else:
+            stage_ok = (
+                'mip.stage_id IN (SELECT s.id FROM model_ie_stage s '
+                'WHERE s.model_id=oa.model_id AND COALESCE(s.is_approved,0)=1)'
+            )
+            # no approved-eolr table → match any single row_actual via subquery LIMIT 1
+            eolr_pick = (
+                '(SELECT mra2.eolr FROM model_ie_row_actual mra2 '
+                ' WHERE mra2.row_id=mip.id ORDER BY mra2.eolr DESC LIMIT 1)'
+            )
+        flag_ok = (" AND (mip.flag IS NULL OR mip.flag != 'deleted')"
+                   if mip_has_flag else '')
+        # tip CANON_EOLR=0 工序體；若列無 eolr 欄則略過
+        eolr0 = ''
+        if _col_exists(conn, 'model_ie_process', 'eolr'):
+            eolr0 = ' AND COALESCE(mip.eolr,0)=0'
+
+        if has_mra:
+            model_act = (
+                '(SELECT mra.actual_operators FROM model_ie_row_actual mra '
+                ' WHERE mra.row_id=mip.id AND mra.eolr=' + eolr_pick + ' LIMIT 1)'
+            )
+        elif mip_has_actual_col:
+            model_act = 'mip.actual_operators'
+        else:
+            model_act = 'NULL'
+        if has_mra and mip_has_actual_col:
+            model_act = f'COALESCE({model_act}, mip.actual_operators)'
+
+        sql = (
+            'SELECT ai.art AS art, ai.zone AS zone, '
+            '       SUM(COALESCE(' + model_act + ', ip.actual_operators, 0)) AS moved '
+            'FROM allocation_item ai '
+            'LEFT JOIN ob_articles oa '
+            '  ON oa.art=ai.art AND (ai.header_id IS NULL OR oa.header_id=ai.header_id) '
+            'LEFT JOIN model_ie_process mip '
+            '  ON oa.model_id IS NOT NULL AND mip.model_id=oa.model_id '
+            ' AND mip.zone=ai.zone AND mip.seq=ai.seq '
+            ' AND mip.process_name=ai.process_name '
+            + eolr0 + flag_ok + ' AND ' + stage_ok + ' '
+            'LEFT JOIN ie_process ip '
+            '  ON ip.header_id=ai.header_id AND ip.zone=ai.zone AND ip.seq=ai.seq '
+            ' AND ip.process_name=ai.process_name '
+            " AND (ip.flag IS NULL OR ip.flag != 'deleted') AND "
+            + _locked_stage_clause('ip') + ' '
+            'WHERE ai.is_checked=1 AND ai.month=? '
+            'GROUP BY ai.art, ai.zone'
+        )
+        rows = conn.execute(sql, (month,)).fetchall()
+    else:
+        # legacy：僅 header ie_process 鎖定版
+        rows = conn.execute(
+            'SELECT ai.art AS art, ai.zone AS zone, '
+            '       SUM(COALESCE(ip.actual_operators,0)) AS moved '
+            'FROM allocation_item ai '
+            'LEFT JOIN ie_process ip '
+            '  ON ip.header_id=ai.header_id AND ip.zone=ai.zone AND ip.seq=ai.seq '
+            '  AND ip.process_name=ai.process_name '
+            "  AND (ip.flag IS NULL OR ip.flag != 'deleted') AND "
+            + _locked_stage_clause('ip') + ' '
+            'WHERE ai.is_checked=1 AND ai.month=? '
+            'GROUP BY ai.art, ai.zone', (month,)).fetchall()
     out = {}
     for r in rows:
         out.setdefault(r['art'], {})[r['zone']] = r['moved'] or 0
     return out
+
+
+def _moved_buckets_from_actual(moved_av):
+    """P／Q／R buckets from art→zone moved map. 成型移出恒由呼叫端硬碼 0。"""
+    moved_p, moved_q, moved_r = {}, {}, {}
+    for a, zmap in (moved_av or {}).items():
+        for z, mp in zmap.items():
+            z = z or ''
+            if z in AUTO_ZONES or z in {'同材共裁', '折邊', '自動化'}:
+                moved_p[a] = moved_p.get(a, 0) + mp
+            elif z in {'電腦針車', 'CNC', '电脑针车', '折边'}:
+                moved_q[a] = moved_q.get(a, 0) + mp
+            elif z in {'成型', '貼底', '大底課'}:
+                moved_r[a] = moved_r.get(a, 0) + mp
+    return moved_p, moved_q, moved_r
 
 
 # 版本控制 Step 2: 某 stage 是否為鎖定版(對外基準，不可覆蓋)。
@@ -12204,9 +12324,71 @@ def get_allocation_demand(month=None):
         conn.close()
 
 
+def _header_ie_prefill_rows(conn, header_id):
+    """Locked／effective header ie_process rows for TARGET_ZONES (legacy bag)."""
+    try:
+        return conn.execute('''
+            SELECT zone, seq, process_name, part_name, standard_time
+            FROM ie_process
+            WHERE header_id=? AND (flag IS NULL OR flag != 'deleted')
+              AND {eff}
+              AND zone IN ({ph})
+            ORDER BY zone, seq, id
+        '''.format(eff=_eff_stage_clause('ie_process'),
+                   ph=','.join('?' * len(TARGET_ZONES))),
+            [header_id] + TARGET_ZONES).fetchall()
+    except Exception:
+        return []
+
+
+def _model_ie_prefill_rows(conn, model_id):
+    """Locked model_ie_process TARGET_ZONES — tip bag when header ie_process=0."""
+    if not model_id:
+        return []
+    if not (_table_exists(conn, 'model_ie_process')
+            and _col_exists(conn, 'ob_articles', 'model_id')):
+        return []
+    has_msa = _table_exists(conn, 'model_ie_stage_approved')
+    has_mis = _table_exists(conn, 'model_ie_stage')
+    if not (has_msa or has_mis):
+        return []
+    if has_msa:
+        stage_ok = (
+            'mip.stage_id IN (SELECT a.stage_id FROM model_ie_stage_approved a '
+            'WHERE a.model_id=?)'
+        )
+    else:
+        stage_ok = (
+            'mip.stage_id IN (SELECT s.id FROM model_ie_stage s '
+            'WHERE s.model_id=? AND COALESCE(s.is_approved,0)=1)'
+        )
+    flag_ok = ''
+    if _col_exists(conn, 'model_ie_process', 'flag'):
+        flag_ok = " AND (mip.flag IS NULL OR mip.flag != 'deleted')"
+    eolr0 = ''
+    if _col_exists(conn, 'model_ie_process', 'eolr'):
+        eolr0 = ' AND COALESCE(mip.eolr,0)=0'
+    ph = ','.join('?' * len(TARGET_ZONES))
+    try:
+        return conn.execute(
+            'SELECT mip.zone AS zone, mip.seq AS seq, mip.process_name AS process_name, '
+            '       mip.part_name AS part_name, mip.standard_time AS standard_time '
+            'FROM model_ie_process mip '
+            'WHERE mip.model_id=? AND ' + stage_ok + eolr0 + flag_ok +
+            ' AND mip.zone IN (' + ph + ') '
+            'ORDER BY mip.zone, mip.seq, mip.id',
+            [model_id, model_id] + TARGET_ZONES).fetchall()
+    except Exception:
+        return []
+
+
 def prefill_allocation(header_id=None, month=None):
-    """Step 2: scan ie_process target zones → seed allocation_item rows.
-    header_id=None → prefill every ob_header. Idempotent (INSERT OR IGNORE on unique key).
+    """Step 2: seed allocation_item from IE target zones.
+
+    Prefer locked header `ie_process`. When empty (tip live shape:
+    ie_process=0／model_ie_process filled), fall back per-ART to locked
+    `model_ie_process` — same bag as moved_out join (PR#5).
+    Idempotent (INSERT OR IGNORE on unique key).
     """
     conn = get_conn()
     try:
@@ -12218,32 +12400,38 @@ def prefill_allocation(header_id=None, month=None):
             hdr_ids = [r[0] for r in conn.execute('SELECT id FROM ob_header').fetchall()]
 
         inserted = 0
+        source = 'ie_process'
         for hid in hdr_ids:
             meta = conn.execute('SELECT eolr FROM ob_header WHERE id=?', (hid,)).fetchone()
             if not meta:
                 continue
             eolr = int(meta['eolr'] or 120)
             divisor = 3600.0 / eolr
-            arts = [r['art'] for r in conn.execute(
-                'SELECT art FROM ob_articles WHERE header_id=? ORDER BY id', (hid,)).fetchall()]
-            if not arts:
-                arts = [None]
-            try:
-                rows = conn.execute('''
-                    SELECT zone, seq, process_name, part_name, standard_time
-                    FROM ie_process
-                    WHERE header_id=? AND (flag IS NULL OR flag != 'deleted')
-                      AND {eff}
-                      AND zone IN ({ph})
-                    ORDER BY zone, seq, id
-                '''.format(eff=_eff_stage_clause('ie_process'), ph=','.join('?' * len(TARGET_ZONES))),
-                    [hid] + TARGET_ZONES).fetchall()
-            except Exception:
-                rows = []
-            for art in arts:
+            if _col_exists(conn, 'ob_articles', 'model_id'):
+                art_rows = conn.execute(
+                    'SELECT art, model_id FROM ob_articles WHERE header_id=? ORDER BY id',
+                    (hid,)).fetchall()
+            else:
+                art_rows = conn.execute(
+                    'SELECT art, NULL AS model_id FROM ob_articles WHERE header_id=? ORDER BY id',
+                    (hid,)).fetchall()
+            if not art_rows:
+                art_rows = [{'art': None, 'model_id': None}]
+            header_rows = _header_ie_prefill_rows(conn, hid)
+            if header_rows:
+                source = 'ie_process'
+            for art_row in art_rows:
+                art = art_row['art']
+                model_id = art_row['model_id']
+                rows = list(header_rows)
+                if not rows:
+                    rows = _model_ie_prefill_rows(conn, model_id)
+                    if rows:
+                        source = 'model_ie_process'
                 # look up lean from ds04_orders for this art
                 lean_row = conn.execute(
-                    'SELECT lean FROM ds04_orders WHERE art=? AND COALESCE(is_deleted,0)=0 LIMIT 1', (art,)).fetchone() if art else None
+                    'SELECT lean FROM ds04_orders WHERE art=? AND COALESCE(is_deleted,0)=0 LIMIT 1',
+                    (art,)).fetchone() if art else None
                 lean_val = lean_row['lean'] if lean_row else ''
                 for r in rows:
                     zone = r['zone']
@@ -12260,7 +12448,8 @@ def prefill_allocation(header_id=None, month=None):
                           zone, theory_mp, _zone_unit(zone), default_checked, month))
                     inserted += cur.rowcount
         conn.commit()
-        return {'ok': True, 'inserted': inserted, 'month': month, 'headers': len(hdr_ids)}
+        return {'ok': True, 'inserted': inserted, 'month': month,
+                'headers': len(hdr_ids), 'source': source}
     except Exception as e:
         return {'ok': False, 'error': str(e)}
     finally:
