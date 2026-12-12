@@ -889,7 +889,7 @@ async function doStandardExport(art, format){
     return;
   }
   try{
-    const r = await fetch(url);
+    const r = await fetch(url, {credentials:'same-origin'});
     if (!r.ok){
       let msg = '輸出失敗';
       if (r.status === 401) msg = '請先登入';
@@ -900,8 +900,10 @@ async function doStandardExport(art, format){
     }
     const cd = r.headers.get('Content-Disposition') || '';
     let filename = format === 'pdf' ? 'export.pdf' : 'export.xlsx';
-    const m = /filename\*?=(?:UTF-8''|")?([^\";]+)/i.exec(cd);
-    if (m) filename = decodeURIComponent(m[1].replace(/"/g,''));
+    const mStar = /filename\*=(?:UTF-8''|utf-8'')([^;]+)/i.exec(cd);
+    const mPlain = /filename="([^"]+)"/i.exec(cd) || /filename=([^;]+)/i.exec(cd);
+    if (mStar) filename = decodeURIComponent(mStar[1].trim().replace(/"/g,''));
+    else if (mPlain) filename = decodeURIComponent(mPlain[1].trim().replace(/"/g,''));
     const blob = await r.blob();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);

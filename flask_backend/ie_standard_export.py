@@ -345,36 +345,170 @@ def _hdr_block(meta: dict) -> list[tuple[str, object]]:
     ]
 
 
-def _sheet_sum_c2b(meta, cutting, stitching, assembly, stf):
-    def sum_ops(rows, zones=None, exclude=None):
-        total = 0.0
-        for r in rows:
-            z = r.get('zone') or ''
-            if zones is not None and z not in zones:
-                continue
-            if exclude and z in exclude:
-                continue
-            v = r.get('actual_operators')
-            if v is None:
-                continue
-            try:
-                total += float(v)
-            except (TypeError, ValueError):
-                pass
-        return round(total, 4) if total else ''
+def _txt(v) -> str:
+    if v is None:
+        return ''
+    return str(v)
 
-    rows = [
-        {'區段': '裁断', '产量(双/H)': meta['eolr'], '人员': sum_ops(cutting, CUTTING_MACHINE | {'裁斷手工'})},
-        {'區段': '电脑针车', '产量(双/H)': meta['eolr'], '人员': sum_ops(stitching, {CS_ZONE})},
-        {'區段': '针车', '产量(双/H)': meta['eolr'], '人员': sum_ops(stitching, exclude={CS_ZONE, '水蜘蛛'})},
-        {'區段': '成型', '产量(双/H)': meta['eolr'], '人员': sum_ops(assembly, exclude={'水蜘蛛'})},
-        {'區段': '大底课', '产量(双/H)': meta['eolr'], '人员': sum_ops(stf, exclude={'水蜘蛛'})},
+
+def _num(v):
+    if v is None or v == '':
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _sum_ops(rows, zones=None, exclude=None):
+    total = 0.0
+    any_v = False
+    for r in rows:
+        z = r.get('zone') or ''
+        if zones is not None and z not in zones:
+            continue
+        if exclude and z in exclude:
+            continue
+        v = _num(r.get('actual_operators'))
+        if v is None:
+            continue
+        any_v = True
+        total += v
+    return round(total, 4) if any_v else ''
+
+
+def _sum_std(rows, zones=None, exclude=None):
+    total = 0.0
+    any_v = False
+    for r in rows:
+        z = r.get('zone') or ''
+        if zones is not None and z not in zones:
+            continue
+        if exclude and z in exclude:
+            continue
+        v = _num(r.get('standard_time'))
+        if v is None:
+            continue
+        any_v = True
+        total += v
+    return round(total, 4) if any_v else ''
+
+
+def _template_path():
+    """Resolve standard template（repo tip／pack 皆可）。"""
+    from pathlib import Path
+    here = Path(__file__).resolve()
+    candidates = [
+        here.parent / 'standards' / 'ie-standard-export-template.xlsx',
+        here.parents[1] / 'docs' / 'standards' / 'ie-standard-export-template.xlsx',
+        here.parents[1] / 'flask_backend' / 'standards' / 'ie-standard-export-template.xlsx',
     ]
+    for p in candidates:
+        if p.is_file():
+            return str(p)
+    return None
+
+
+def _set_cell(ws, row, col, value):
+    from openpyxl.cell.cell import MergedCell
+    cell = ws.cell(row, col)
+    if isinstance(cell, MergedCell):
+        # write into the top-left of the merge that owns this cell
+        for mr in ws.merged_cells.ranges:
+            if cell.coordinate in mr:
+                ws.cell(mr.min_row, mr.min_col).value = value
+                return
+        return
+    cell.value = value
+
+
+def _clear_block(ws, r1, r2, c1, c2):
+    """Clear sample data/formula cells in a detail block (layout labels outside range stay)."""
+    from openpyxl.cell.cell import MergedCell
+    for r in range(r1, r2 + 1):
+        for c in range(c1, c2 + 1):
+            cell = ws.cell(r, c)
+            if isinstance(cell, MergedCell):
+                continue
+            cell.value = None
+
+
+def _shoe_line(meta: dict) -> str:
+    return f"Tên hình thể  鞋型名称 :  {meta.get('shoe') or ''}"
+
+
+def _eolr_line(meta: dict) -> str:
+    return f"EOLR : {meta.get('eolr') if meta.get('eolr') is not None else ''}"
+
+
+def _tt_line(meta: dict) -> str:
+    tt = meta.get('tt')
+    if tt is None or tt == '':
+        return 'TT :  (秒/双 )'
+    return f'TT : {tt} (秒/双 )'
+
+
+def _apply_cutting_post_headers(ws):
+    """#14：涂边≠洪毛邊；範本缺印线/画线、打磨、連刀、後製實際 → 加欄。"""
+    # R5 group titles
+    _set_cell(ws, 5, 22, '涂边\n涂边')  # was 洪毛邊
+    # Expand after 热压 (24-25): 印线/画线、打磨、連刀（標時／實際）
+    _set_cell(ws, 5, 26, '印线/画线')
+    _set_cell(ws, 5, 28, '打磨')
+    _set_cell(ws, 5, 30, '連刀')
+    for col, label in (
+        (26, '標准時間 (秒/双)'),
+        (27, '實際\n(人)'),
+        (28, '標准時間 (秒/双)'),
+        (29, '實際\n(人)'),
+        (30, '連刀'),
+    ):
+        _set_cell(ws, 7, col, label)
+    # 後製實際：在各組理論旁加實際欄（#14 系統有則出）
+    # 削皮 18-19 → 加 實際於既有結構：用 19 作理論仍可；另在列寫 ops 到新欄困難
+    # 實務：削皮/贴补强/涂边/热压 的「理論」欄改接受實際人數（系統 post_*_ops），
+    # 標時仍寫 post_*_std；不發明理論公式。
+    _set_cell(ws, 6, 19, '實際\n(人)')
+    _set_cell(ws, 7, 19, '實際\n(人)')
+    _set_cell(ws, 6, 21, '實際\n(人)')
+    _set_cell(ws, 7, 21, '實際\n(人)')
+    _set_cell(ws, 6, 23, '實際\n(人)')
+    _set_cell(ws, 7, 23, '實際\n(人)')
+    _set_cell(ws, 6, 25, '實際\n(人)')
+    _set_cell(ws, 7, 25, '實際\n(人)')
+
+
+def _sheet_sum_c2b(meta, cutting, stitching, assembly, stf):
+    rows = [
+        {'區段': '裁断', '产量(双/H)': meta['eolr'], '人员': _sum_ops(cutting, CUTTING_MACHINE | {'裁斷手工'})},
+        {'區段': '电脑针车', '产量(双/H)': meta['eolr'], '人员': _sum_ops(stitching, {CS_ZONE})},
+        {'區段': '针车', '产量(双/H)': meta['eolr'], '人员': _sum_ops(stitching, exclude={CS_ZONE, '水蜘蛛'})},
+        {'區段': '成型', '产量(双/H)': meta['eolr'], '人员': _sum_ops(assembly, exclude={'水蜘蛛'})},
+        {'區段': '大底课', '产量(双/H)': meta['eolr'], '人员': _sum_ops(stf, exclude={'水蜘蛛'})},
+    ]
+    packing = _sum_ops(cutting, {'包裝', '包装'}) or _sum_ops(assembly, {'包裝', '包装'}) or _sum_ops(stf, {'包裝', '包装'})
     return {
         'title': '生产流程 IE 分析表',
         'header': _hdr_block(meta),
         'columns': ['區段', '产量(双/H)', '人员'],
         'rows': rows,
+        'rollup': {
+            'cutting_ops': _sum_ops(cutting, CUTTING_MACHINE | {'裁斷手工'}),
+            'cs_ops': _sum_ops(stitching, {CS_ZONE}),
+            'stitch_ops': _sum_ops(stitching, exclude={CS_ZONE, '水蜘蛛'}),
+            'assy_ops': _sum_ops(assembly, exclude={'水蜘蛛'}),
+            'stf_ops': _sum_ops(stf, exclude={'水蜘蛛'}),
+            'cutting_tct': _sum_std(cutting, CUTTING_MACHINE | {'裁斷手工'} | AC_ZONES),
+            'cs_tct': _sum_std(stitching, {CS_ZONE}),
+            'stitch_tct': _sum_std(stitching, exclude={CS_ZONE, '水蜘蛛'}),
+            'assy_tct': _sum_std(assembly, exclude={'水蜘蛛'}),
+            'stf_tct': _sum_std(stf, exclude={'水蜘蛛'}),
+            'packing_ops': packing,  # #11 Packing＝包裝
+            'prepare_ops': _sum_ops(stf, PREPARE_ZONES),
+            'stock_ops': _sum_ops(stf, STOCK_ZONES),
+            'prepare_tct': _sum_std(stf, PREPARE_ZONES),
+            'stock_tct': _sum_std(stf, STOCK_ZONES),
+        },
     }
 
 
@@ -458,43 +592,260 @@ def _sheet_sum_stock(meta, stf):
     return _sheet_generic(meta, stf, title='组底生产流程 IE 分析表')
 
 
-def build_xlsx_bytes(payload: dict) -> bytes:
-    from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+def _fill_sum_c2b(ws, meta, sheet):
+    roll = sheet.get('rollup') or {}
+    _set_cell(ws, 5, 11, meta.get('season') or '')
+    _set_cell(ws, 5, 18, meta.get('category') or '')  # #7 鞋型系列
+    _set_cell(ws, 6, 11, meta.get('shoe') or '')
+    _set_cell(ws, 6, 19, meta.get('art') or '')  # #1 一檔一 ART
+    _set_cell(ws, 6, 20, None)
+    _set_cell(ws, 6, 21, None)
+    _set_cell(ws, 7, 11, meta.get('material') or '')
+    _set_cell(ws, 7, 18, None)  # 颜色 · #6 空
+    _set_cell(ws, 8, 11, None)  # 楦号
+    _set_cell(ws, 8, 18, None)  # 底模
+    # #16 審核可見欄＋版本（頁首；原 IE編號位留空改標狀態）
+    _set_cell(ws, 2, 19, f"版本:{meta.get('stage_name') or ''}｜{meta.get('audit_status') or ''}")
+    eolr = meta.get('eolr')
+    for col in (5, 8, 11, 14, 17, 20):
+        _set_cell(ws, 11, col, eolr)  # #13 产量＝EOLR
+    _set_cell(ws, 12, 5, roll.get('cutting_ops') if roll.get('cutting_ops') != '' else None)
+    _set_cell(ws, 12, 8, roll.get('cs_ops') if roll.get('cs_ops') != '' else None)
+    _set_cell(ws, 12, 11, roll.get('stitch_ops') if roll.get('stitch_ops') != '' else None)
+    _set_cell(ws, 12, 14, roll.get('assy_ops') if roll.get('assy_ops') != '' else None)
+    _set_cell(ws, 12, 17, roll.get('stf_ops') if roll.get('stf_ops') != '' else None)
+    _set_cell(ws, 14, 5, roll.get('cutting_tct') if roll.get('cutting_tct') != '' else None)
+    _set_cell(ws, 14, 8, roll.get('cs_tct') if roll.get('cs_tct') != '' else None)
+    _set_cell(ws, 14, 11, roll.get('stitch_tct') if roll.get('stitch_tct') != '' else None)
+    _set_cell(ws, 14, 14, roll.get('assy_tct') if roll.get('assy_tct') != '' else None)
+    _set_cell(ws, 14, 17, roll.get('stf_tct') if roll.get('stf_tct') != '' else None)
+    # #11 Packing；Costing labor＝Labor count（系統無則留空，不發明）
+    _set_cell(ws, 21, 6, roll.get('packing_ops') if roll.get('packing_ops') != '' else None)
+    _set_cell(ws, 16, 6, meta.get('labor_count') if meta.get('labor_count') not in (None, '') else None)
 
-    wb = Workbook()
-    wb.remove(wb.active)
-    hdr_font = Font(bold=True, color='FFFFFF')
-    hdr_fill = PatternFill('solid', fgColor='1A2744')
-    meta_fill = PatternFill('solid', fgColor='E8EEF7')
-    thin = Border(
-        left=Side(style='thin', color='C0C8D8'),
-        right=Side(style='thin', color='C0C8D8'),
-        bottom=Side(style='thin', color='C0C8D8'),
-    )
-    for name in SHEET_ORDER:
-        sheet = payload['sheets'][name]
-        ws = wb.create_sheet(name)  # #9 already trimmed
-        ws.append([sheet.get('title') or name])
-        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max(6, len(sheet['columns'])))
-        # header block — 審核狀態 visible (#16)
-        for label, val in sheet['header']:
-            ws.append([label, val])
-            ws.cell(ws.max_row, 1).fill = meta_fill
-            ws.cell(ws.max_row, 1).font = Font(bold=True)
-        ws.append([])
-        ws.append(sheet['columns'])
-        for ci, _ in enumerate(sheet['columns'], 1):
-            cell = ws.cell(ws.max_row, ci)
-            cell.font = hdr_font
-            cell.fill = hdr_fill
-            cell.alignment = Alignment(horizontal='center')
-            cell.border = thin
-        for row in sheet['rows']:
-            ws.append([row.get(c, '') for c in sheet['columns']])
-        from openpyxl.utils import get_column_letter
-        for ci in range(1, max(2, len(sheet['columns']) + 1)):
-            ws.column_dimensions[get_column_letter(ci)].width = 14
+
+def _cutting_data_rows(sheet):
+    return list(sheet.get('rows') or [])
+
+
+def _fill_cutting(ws, meta, sheet):
+    _set_cell(ws, 3, 2, _shoe_line(meta))
+    _set_cell(ws, 3, 10, _eolr_line(meta))
+    _set_cell(ws, 3, 18, _tt_line(meta))
+    _set_cell(ws, 3, 22, f"{meta.get('audit_status') or ''}")  # #16 可見
+    _apply_cutting_post_headers(ws)
+    _clear_block(ws, 8, 80, 1, 32)
+    rows = _cutting_data_rows(sheet)
+    for i, row in enumerate(rows[:70]):
+        r = 8 + i
+        _set_cell(ws, r, 2, row.get('材料类别') or None)
+        _set_cell(ws, r, 5, row.get('序号') if row.get('序号') != '' else None)
+        _set_cell(ws, r, 6, row.get('部件名称') or None)
+        _set_cell(ws, r, 10, row.get('层数') if row.get('层数') != '' else None)
+        _set_cell(ws, r, 11, row.get('片数') if row.get('片数') != '' else None)
+        _set_cell(ws, r, 12, row.get('刀数/H') if row.get('刀数/H') != '' else None)
+        _set_cell(ws, r, 13, row.get('操作時間') if row.get('操作時間') != '' else None)
+        _set_cell(ws, r, 14, row.get('寬放%') if row.get('寬放%') != '' else None)
+        _set_cell(ws, r, 15, row.get('標時') if row.get('標時') != '' else None)
+        _set_cell(ws, r, 17, row.get('實際') if row.get('實際') != '' else None)
+        # 削皮
+        _set_cell(ws, r, 18, row.get('削皮標時') if row.get('削皮標時') != '' else None)
+        _set_cell(ws, r, 19, row.get('削皮實際') if row.get('削皮實際') != '' else None)
+        # 贴补强
+        _set_cell(ws, r, 20, row.get('贴补强標時') if row.get('贴补强標時') != '' else None)
+        _set_cell(ws, r, 21, row.get('贴补强實際') if row.get('贴补强實際') != '' else None)
+        # 涂边（#14；非洪毛邊）
+        _set_cell(ws, r, 22, row.get('涂边標時') if row.get('涂边標時') != '' else None)
+        _set_cell(ws, r, 23, row.get('涂边實際') if row.get('涂边實際') != '' else None)
+        # 热压
+        _set_cell(ws, r, 24, row.get('热压標時') if row.get('热压標時') != '' else None)
+        _set_cell(ws, r, 25, row.get('热压實際') if row.get('热压實際') != '' else None)
+        # #14 加欄
+        _set_cell(ws, r, 26, row.get('印线/画线標時') if row.get('印线/画线標時') != '' else None)
+        _set_cell(ws, r, 27, row.get('印线/画线實際') if row.get('印线/画线實際') != '' else None)
+        _set_cell(ws, r, 28, row.get('打磨標時') if row.get('打磨標時') != '' else None)
+        _set_cell(ws, r, 29, row.get('打磨實際') if row.get('打磨實際') != '' else None)
+        _set_cell(ws, r, 30, row.get('連刀') if row.get('連刀') != '' else None)
+
+
+def _fill_ac(ws, meta, sheet):
+    _set_cell(ws, 3, 2, _shoe_line(meta))
+    _set_cell(ws, 3, 8, _eolr_line(meta))
+    _set_cell(ws, 3, 14, _tt_line(meta))
+    _set_cell(ws, 3, 18, meta.get('audit_status') or '')
+    _clear_block(ws, 7, 40, 1, 20)
+    for i, row in enumerate(sheet.get('rows') or []):
+        r = 7 + i
+        # AC 用 generic 列：材料缺則空；序號／部件／操作／寬放／標時／實際／機器
+        _set_cell(ws, r, 4, row.get('序号') if row.get('序号') != '' else None)
+        _set_cell(ws, r, 5, row.get('部件') or row.get('流程名稱') or None)
+        _set_cell(ws, r, 10, row.get('操作時間') if row.get('操作時間') != '' else None)
+        _set_cell(ws, r, 11, row.get('寬放%') if row.get('寬放%') != '' else None)
+        _set_cell(ws, r, 12, row.get('標時') if row.get('標時') != '' else None)
+        _set_cell(ws, r, 15, row.get('實際') if row.get('實際') != '' else None)
+        _set_cell(ws, r, 16, row.get('机器名稱') or row.get('分区') or None)
+
+
+def _fill_cs(ws, meta, sheet):
+    _set_cell(ws, 3, 2, _shoe_line(meta))
+    _set_cell(ws, 3, 8, _eolr_line(meta))
+    _set_cell(ws, 3, 14, _tt_line(meta))
+    _set_cell(ws, 3, 18, meta.get('audit_status') or '')
+    _clear_block(ws, 9, 40, 1, 19)
+    for i, row in enumerate(sheet.get('rows') or []):
+        r = 9 + i
+        _set_cell(ws, r, 2, row.get('序号') if row.get('序号') != '' else None)
+        _set_cell(ws, r, 3, row.get('流程名稱') or None)
+        _set_cell(ws, r, 13, row.get('操作時間') if row.get('操作時間') != '' else None)
+        _set_cell(ws, r, 14, row.get('寬放%') if row.get('寬放%') != '' else None)
+        _set_cell(ws, r, 15, row.get('標時') if row.get('標時') != '' else None)
+        _set_cell(ws, r, 18, row.get('實際') if row.get('實際') != '' else None)
+
+
+def _fill_generic_process(ws, meta, sheet, data_start_row, nt_col=9, allow_col=10, std_col=11, act_col=14, mach_col=15):
+    _set_cell(ws, 3, 2, _shoe_line(meta))
+    # EOLR / TT cell positions vary slightly; callers set before or we try common
+    _clear_block(ws, data_start_row, data_start_row + 80, 1, 21)
+    for i, row in enumerate(sheet.get('rows') or []):
+        r = data_start_row + i
+        _set_cell(ws, r, 2, row.get('序号') if row.get('序号') != '' else None)
+        _set_cell(ws, r, 3, row.get('流程名稱') or row.get('部件') or None)
+        _set_cell(ws, r, nt_col, row.get('操作時間') if row.get('操作時間') != '' else None)
+        _set_cell(ws, r, allow_col, row.get('寬放%') if row.get('寬放%') != '' else None)
+        _set_cell(ws, r, std_col, row.get('標時') if row.get('標時') != '' else None)
+        _set_cell(ws, r, act_col, row.get('實際') if row.get('實際') != '' else None)
+        _set_cell(ws, r, mach_col, row.get('机器名稱') or None)
+
+
+def _fill_stitching(ws, meta, sheet):
+    _set_cell(ws, 3, 2, _shoe_line(meta))
+    _set_cell(ws, 3, 9, _eolr_line(meta))
+    _set_cell(ws, 3, 15, _tt_line(meta))
+    _set_cell(ws, 3, 18, meta.get('audit_status') or '')
+    _fill_generic_process(ws, meta, sheet, 8)
+
+
+def _fill_assembly(ws, meta, sheet):
+    _set_cell(ws, 3, 2, _shoe_line(meta))
+    _set_cell(ws, 3, 9, _eolr_line(meta))
+    _set_cell(ws, 3, 15, _tt_line(meta))
+    _set_cell(ws, 3, 18, meta.get('audit_status') or '')
+    _fill_generic_process(ws, meta, sheet, 8)
+
+
+def _fill_prepare(ws, meta, sheet):
+    _set_cell(ws, 3, 2, _shoe_line(meta))
+    _set_cell(ws, 3, 9, _eolr_line(meta))
+    _set_cell(ws, 3, 15, _tt_line(meta))
+    _set_cell(ws, 3, 18, meta.get('audit_status') or '')
+    _clear_block(ws, 7, 50, 1, 21)
+    # zone group headers + rows
+    rows = sheet.get('rows') or []
+    r = 7
+    last_zone = None
+    for row in rows:
+        zone = row.get('分区') or ''
+        if zone and zone != last_zone:
+            _set_cell(ws, r, 2, zone)
+            r += 1
+            last_zone = zone
+        _set_cell(ws, r, 2, row.get('序号') if row.get('序号') != '' else None)
+        _set_cell(ws, r, 3, row.get('流程名稱') or None)
+        _set_cell(ws, r, 8, row.get('操作時間') if row.get('操作時間') != '' else None)
+        _set_cell(ws, r, 9, row.get('寬放%') if row.get('寬放%') != '' else None)
+        _set_cell(ws, r, 10, row.get('標時') if row.get('標時') != '' else None)
+        _set_cell(ws, r, 13, row.get('實際') if row.get('實際') != '' else None)
+        _set_cell(ws, r, 14, row.get('机器名稱') or None)
+        r += 1
+
+
+def _fill_stock(ws, meta, sheet):
+    _set_cell(ws, 3, 2, _shoe_line(meta))
+    _set_cell(ws, 3, 8, _eolr_line(meta))
+    _set_cell(ws, 3, 13, _tt_line(meta))
+    _set_cell(ws, 3, 16, meta.get('audit_status') or '')
+    _clear_block(ws, 7, 50, 1, 19)
+    for i, row in enumerate(sheet.get('rows') or []):
+        r = 8 + i
+        _set_cell(ws, r, 2, row.get('序号') if row.get('序号') != '' else None)
+        _set_cell(ws, r, 3, row.get('流程名稱') or None)
+        _set_cell(ws, r, 7, row.get('操作時間') if row.get('操作時間') != '' else None)
+        _set_cell(ws, r, 8, row.get('寬放%') if row.get('寬放%') != '' else None)
+        _set_cell(ws, r, 9, row.get('標時') if row.get('標時') != '' else None)
+        _set_cell(ws, r, 12, row.get('實際') if row.get('實際') != '' else None)
+        _set_cell(ws, r, 13, row.get('机器名稱') or None)
+
+
+def _fill_sum_stock_full(ws, meta, c2b_sheet):
+    roll = (c2b_sheet or {}).get('rollup') or {}
+    _set_cell(ws, 5, 10, meta.get('season') or '')
+    _set_cell(ws, 5, 17, meta.get('category') or '')
+    _set_cell(ws, 6, 10, meta.get('shoe') or '')
+    _set_cell(ws, 6, 17, meta.get('art') or '')
+    _set_cell(ws, 6, 18, None)
+    _set_cell(ws, 6, 19, None)
+    _set_cell(ws, 7, 10, meta.get('material') or '')
+    _set_cell(ws, 7, 17, None)
+    _set_cell(ws, 8, 10, None)
+    _set_cell(ws, 8, 17, None)
+    _set_cell(ws, 2, 18, f"版本:{meta.get('stage_name') or ''}｜{meta.get('audit_status') or ''}")
+    eolr = meta.get('eolr')
+    for col in (6, 9, 12, 15, 18):
+        _set_cell(ws, 11, col, eolr)
+    _set_cell(ws, 12, 6, roll.get('prepare_ops') if roll.get('prepare_ops') != '' else None)
+    # 水洗／照射 split not always available — leave blank if only prepare aggregate
+    _set_cell(ws, 12, 15, roll.get('stock_ops') if roll.get('stock_ops') != '' else None)
+    _set_cell(ws, 14, 6, roll.get('prepare_tct') if roll.get('prepare_tct') != '' else None)
+    _set_cell(ws, 14, 15, roll.get('stock_tct') if roll.get('stock_tct') != '' else None)
+
+
+def build_xlsx_bytes(payload: dict) -> bytes:
+    """依標準範本外形填值（表數／表名／欄序）；#9 去 PREPARE 尾空白；不發明公式。"""
+    from openpyxl import Workbook, load_workbook
+
+    meta = payload['meta']
+    sheets = payload['sheets']
+    tpl = _template_path()
+    if not tpl:
+        # 無範本時退回最小九頁形狀（仍禁尾空白）— 不應在 tip pack 發生
+        wb = Workbook()
+        wb.remove(wb.active)
+        for name in SHEET_ORDER:
+            ws = wb.create_sheet(name)
+            ws.append([sheets[name].get('title') or name])
+            for label, val in sheets[name]['header']:
+                ws.append([label, val])
+            ws.append(sheets[name]['columns'])
+            for row in sheets[name]['rows']:
+                ws.append([row.get(c, '') for c in sheets[name]['columns']])
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    wb = load_workbook(tpl)
+    # #9：PREPARE 尾空白 → 去尾
+    if 'PREPARE ' in wb.sheetnames:
+        ws = wb['PREPARE ']
+        ws.title = 'PREPARE'
+    # 確保九頁齊、順序正確
+    missing = [n for n in SHEET_ORDER if n not in wb.sheetnames]
+    if missing:
+        raise RuntimeError(f'template missing sheets: {missing}')
+
+    _fill_sum_c2b(wb['SUM C2B'], meta, sheets['SUM C2B'])
+    _fill_cutting(wb['CUTTING'], meta, sheets['CUTTING'])
+    _fill_ac(wb['AC'], meta, sheets['AC'])
+    _fill_cs(wb['CS'], meta, sheets['CS'])
+    _fill_stitching(wb['STITCHING'], meta, sheets['STITCHING'])
+    _fill_assembly(wb['ASSEMBLLY'], meta, sheets['ASSEMBLLY'])
+    _fill_sum_stock_full(wb['SUM STOCK'], meta, sheets['SUM C2B'])
+    _fill_prepare(wb['PREPARE'], meta, sheets['PREPARE'])
+    _fill_stock(wb['STOCK'], meta, sheets['STOCK'])
+
+    # 維持 SHEET_ORDER
+    for i, name in enumerate(SHEET_ORDER):
+        wb.move_sheet(name, offset=i - wb.sheetnames.index(name))
+
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -504,90 +855,111 @@ def build_print_html(payload: dict) -> str:
     meta = payload['meta']
     parts = [
         '<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8">',
-        f'<title>{_esc(meta["filename_stem"])}</title>',
+        f'<title>{_esc(_txt(meta["filename_stem"]))}</title>',
         '<style>',
-        'body{font-family:Segoe UI,Arial,sans-serif;font-size:12px;color:#111;margin:16px}',
-        'h1{font-size:16px;margin:0 0 8px} h2{font-size:14px;margin:24px 0 8px;border-bottom:1px solid #333}',
+        'body{font-family:"Microsoft YaHei","Noto Sans CJK TC",sans-serif;font-size:12px;color:#111;margin:16px}',
+        'h1{font-size:16px;margin:0 0 8px} h2{font-size:14px;margin:24px 0 8px;border-bottom:1px solid #333;page-break-before:always}',
+        'h2:first-of-type{page-break-before:avoid}',
         'table{border-collapse:collapse;width:100%;margin:8px 0 16px}',
         'th,td{border:1px solid #999;padding:4px 6px;text-align:left}',
         'th{background:#1a2744;color:#fff} .meta td{border:none;padding:2px 8px 2px 0}',
-        '.audit{font-weight:700;color:#0a5} @media print{.noprint{display:none}}',
+        '.audit{font-weight:700;color:#0a5} @media print{.noprint{display:none} h2{page-break-before:always}}',
         '</style></head><body>',
-        f'<div class="noprint"><button onclick="window.print()">列印</button></div>',
-        f'<h1>{_esc(meta["shoe"])} · {_esc(meta["stage_name"])} · '
-        f'<span class="audit">{_esc(meta["audit_status"])}</span></h1>',
+        '<div class="noprint"><button onclick="window.print()">列印</button></div>',
+        f'<h1>{_esc(_txt(meta["shoe"]))} · {_esc(_txt(meta["stage_name"]))} · '
+        f'<span class="audit">{_esc(_txt(meta["audit_status"]))}</span></h1>',
         '<table class="meta">',
     ]
     for label, val in _hdr_block(meta):
-        parts.append(f'<tr><td><b>{_esc(label)}</b></td><td>{_esc(val)}</td></tr>')
+        parts.append(f'<tr><td><b>{_esc(_txt(label))}</b></td><td>{_esc(_txt(val))}</td></tr>')
     parts.append('</table>')
     for name in SHEET_ORDER:
         sheet = payload['sheets'][name]
-        parts.append(f'<h2>{_esc(name)} — {_esc(sheet.get("title") or "")}</h2>')
+        parts.append(f'<h2>{_esc(_txt(name))} — {_esc(_txt(sheet.get("title") or ""))}</h2>')
         parts.append('<table><thead><tr>')
         for c in sheet['columns']:
-            parts.append(f'<th>{_esc(c)}</th>')
+            parts.append(f'<th>{_esc(_txt(c))}</th>')
         parts.append('</tr></thead><tbody>')
         if not sheet['rows']:
             parts.append(f'<tr><td colspan="{len(sheet["columns"])}">（無明細）</td></tr>')
         for row in sheet['rows']:
             parts.append('<tr>')
             for c in sheet['columns']:
-                parts.append(f'<td>{_esc(row.get(c, ""))}</td>')
+                parts.append(f'<td>{_esc(_txt(row.get(c, "")))}</td>')
             parts.append('</tr>')
         parts.append('</tbody></table>')
     parts.append(
-        f'<div style="margin-top:24px;font-size:11px;color:#555">版本：{_esc(meta["stage_name"])}　'
-        f'狀態：{_esc(meta["audit_status"])}</div>'
+        f'<div style="margin-top:24px;font-size:11px;color:#555">版本：{_esc(_txt(meta["stage_name"]))}　'
+        f'狀態：{_esc(_txt(meta["audit_status"]))}</div>'
     )
     parts.append('</body></html>')
     return ''.join(parts)
 
 
+def _register_pdf_font():
+    """Prefer CJK-capable font so 審核／鞋型／版本可見（含 ASCII）。"""
+    import os
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    # Built-in CID fonts：中英皆可，不依賴主機字型檔（tip／ME129 皆穩）
+    try:
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        pdfmetrics.registerFont(UnicodeCIDFont('STSong-Light'))
+        return 'STSong-Light'
+    except Exception:
+        pass
+
+    candidates = (
+        ('/usr/share/fonts/truetype/wqy/wqy-microhei.ttc', 'WQYMicroHei', 0),
+        ('/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf', 'DroidSansFallback', 0),
+        ('C:/Windows/Fonts/msyh.ttc', 'MicrosoftYaHei', 0),
+        ('C:/Windows/Fonts/simsun.ttc', 'SimSun', 0),
+        ('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 'DejaVuSans', None),
+    )
+    for path, name, sub in candidates:
+        if not os.path.exists(path):
+            continue
+        try:
+            if sub is None:
+                pdfmetrics.registerFont(TTFont(name, path))
+            else:
+                pdfmetrics.registerFont(TTFont(name, path, subfontIndex=sub))
+            return name
+        except Exception:
+            continue
+    return 'Helvetica'
+
+
 def build_pdf_bytes(payload: dict) -> bytes:
-    """Simple multi-page PDF（值表；不發明公式）。reportlab optional."""
+    """Multi-page PDF（同資料內容；值表；不發明公式）。"""
     try:
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4, landscape
-        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
         from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, PageBreak
-        from reportlab.pdfbase import pdfmetrics
-        from reportlab.pdfbase.ttfonts import TTFont
     except ImportError as e:
         raise RuntimeError('reportlab not installed') from e
 
-    # Prefer a CJK-capable font if present; else Helvetica (ASCII fallback note)
-    font_name = 'Helvetica'
-    for path, name in (
-        ('/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc', 'NotoSansCJK'),
-        ('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', 'NotoSansCJK'),
-        ('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 'DejaVuSans'),
-    ):
-        try:
-            import os
-            if os.path.exists(path):
-                pdfmetrics.registerFont(TTFont(name, path))
-                font_name = name
-                break
-        except Exception:
-            continue
-
+    font_name = _register_pdf_font()
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=24, rightMargin=24, topMargin=24, bottomMargin=24)
     styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(name='CJKTitle', fontName=font_name, fontSize=12, leading=16, spaceAfter=6))
+    styles.add(ParagraphStyle(name='CJKBody', fontName=font_name, fontSize=8, leading=11))
     story = []
     meta = payload['meta']
     title = f'{meta["shoe"]} | {meta["stage_name"]} | {meta["audit_status"]}'
-    story.append(Paragraph(_pdf_escape(title, font_name), styles['Heading2']))
+    story.append(Paragraph(_pdf_escape(title, font_name), styles['CJKTitle']))
     story.append(Spacer(1, 8))
 
     for i, name in enumerate(SHEET_ORDER):
         if i:
             story.append(PageBreak())
         sheet = payload['sheets'][name]
-        story.append(Paragraph(_pdf_escape(f'{name} — {sheet.get("title") or ""}', font_name), styles['Heading3']))
-        hdr_lines = '　'.join(f'{k}:{v}' for k, v in sheet['header'])
-        story.append(Paragraph(_pdf_escape(hdr_lines, font_name), styles['Normal']))
+        story.append(Paragraph(_pdf_escape(f'{name} — {sheet.get("title") or ""}', font_name), styles['CJKTitle']))
+        hdr_lines = '　'.join(f'{k}:{_txt(v)}' for k, v in sheet['header'])
+        story.append(Paragraph(_pdf_escape(hdr_lines, font_name), styles['CJKBody']))
         story.append(Spacer(1, 6))
         data = [sheet['columns']]
         for row in sheet['rows'][:80]:
@@ -609,23 +981,19 @@ def build_pdf_bytes(payload: dict) -> bytes:
         story.append(Spacer(1, 8))
         story.append(Paragraph(
             _pdf_escape(f'版本：{meta["stage_name"]}　狀態：{meta["audit_status"]}', font_name),
-            styles['Normal'],
+            styles['CJKBody'],
         ))
     doc.build(story)
     return buf.getvalue()
 
 
 def _cell(v) -> str:
-    if v is None:
-        return ''
-    return str(v)
+    return _txt(v)
 
 
 def _pdf_escape(text: str, font_name: str) -> str:
-    # reportlab Paragraph uses XML-ish; escape & < >
-    s = str(text or '')
+    s = _txt(text)
     s = s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
     if font_name == 'Helvetica':
-        # drop non-latin to avoid crash when no CJK font
         s = ''.join(ch if ord(ch) < 128 else '?' for ch in s)
     return s

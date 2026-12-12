@@ -1,11 +1,66 @@
 # -*- coding: utf-8 -*-
-"""Unit smoke for IE standard export · CHG-20261205-01 (no DB wipe)."""
+"""Unit smoke for IE standard export · AHIS-117 template align + print/pdf."""
+import io
 import os
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _sample_payload():
+    import ie_standard_export as iex
+    meta = {
+        'shoe': 'ADIPOW',
+        'stage_name': 'V3',
+        'audit_status': '未審核',
+        'art': 'SIMART01',
+        'eolr': 60,
+        'tt': 30,
+        'season': 'FW26',
+        'category': 'Originals',
+        'material': '网布',
+        'filename_stem': 'ADIPOW_V3_未審核',
+        'labor_count': '',
+    }
+    cutting_row = iex._cutting_row({
+        'mat_cat': '反毛皮', 'seq': 1, 'part_name': '前片',
+        'layers_per_cut': 1, 'qty_per_pair': 2, 'cut_per_hour': 320,
+        'normal_time': 10, 'allowance_pct': 10, 'standard_time': 11,
+        'actual_operators': 1, 'post_edge_std': 4.2, 'post_edge_ops': 0.5,
+        'post_marking_std': 1.1, 'post_polish_std': 2.2, 'interlock_cut': 1,
+        'zone': '裁斷機',
+    })
+    sheets = {}
+    for name in iex.SHEET_ORDER:
+        if name == 'SUM C2B':
+            sheets[name] = iex._sheet_sum_c2b(meta, [
+                {'zone': '裁斷機', 'actual_operators': 1, 'standard_time': 11},
+            ], [
+                {'zone': '電腦針車', 'actual_operators': 2, 'standard_time': 20},
+                {'zone': '針車主流', 'actual_operators': 3, 'standard_time': 30},
+            ], [
+                {'zone': '成型', 'actual_operators': 4, 'standard_time': 40},
+            ], [
+                {'zone': '打粗', 'actual_operators': 1, 'standard_time': 5},
+                {'zone': '貼底', 'actual_operators': 2, 'standard_time': 8},
+            ])
+        elif name == 'CUTTING':
+            sheets[name] = {
+                'title': '裁斷',
+                'header': iex._hdr_block(meta),
+                'columns': list(cutting_row.keys()),
+                'rows': [cutting_row],
+            }
+        else:
+            sheets[name] = {
+                'title': name,
+                'header': iex._hdr_block(meta),
+                'columns': ['序号', '流程名稱', '操作時間', '寬放%', '標時', '實際', '机器名稱', '分区'],
+                'rows': [{'序号': 1, '流程名稱': 'demo', '操作時間': 10, '寬放%': 10,
+                          '標時': 11, '實際': 1, '机器名稱': '手工', '分区': '打粗'}],
+            }
+    return {'ok': True, 'meta': meta, 'sheets': sheets}
 
 
 class TestIeStandardExportHelpers(unittest.TestCase):
@@ -23,35 +78,47 @@ class TestIeStandardExportHelpers(unittest.TestCase):
         self.assertEqual(iex._safe_filename_part('V3/a'), 'V3-a')
         self.assertEqual(iex._short_shoe('SIM015 Demo Target Output 120'), 'SIM015 Demo')
 
-    def test_build_xlsx_empty_payload_shape(self):
+    def test_template_path_exists(self):
         import ie_standard_export as iex
-        meta = {
-            'shoe': 'SIM015',
-            'stage_name': 'V1',
-            'audit_status': '未審核',
-            'art': 'SIMART01',
-            'eolr': 60,
-            'tt': 30,
-            'season': 'FW26',
-            'category': '',
-            'material': '',
-            'filename_stem': 'SIM015_V1_未審核',
-        }
-        sheets = {}
-        for name in iex.SHEET_ORDER:
-            sheets[name] = {
-                'title': name,
-                'header': iex._hdr_block(meta),
-                'columns': ['序号', '流程名稱'],
-                'rows': [],
-            }
-        payload = {'ok': True, 'meta': meta, 'sheets': sheets}
-        data = iex.build_xlsx_bytes(payload)
-        self.assertGreater(len(data), 100)
-        # audit visible in header block
-        audit_labels = [k for k, _ in iex._hdr_block(meta)]
-        self.assertIn('審核狀態', audit_labels)
-        self.assertEqual(dict(iex._hdr_block(meta))['審核狀態'], '未審核')
+        path = iex._template_path()
+        self.assertIsNotNone(path, 'ie-standard-export-template.xlsx missing')
+        self.assertTrue(os.path.isfile(path))
+
+    def test_build_xlsx_matches_template_shape(self):
+        from openpyxl import load_workbook
+        import ie_standard_export as iex
+        data = iex.build_xlsx_bytes(_sample_payload())
+        self.assertGreater(len(data), 1000)
+        wb = load_workbook(io.BytesIO(data))
+        self.assertEqual(wb.sheetnames, list(iex.SHEET_ORDER))
+        self.assertNotIn('PREPARE ', wb.sheetnames)
+        ws = wb['SUM C2B']
+        self.assertEqual(ws['K6'].value, 'ADIPOW')
+        self.assertEqual(str(ws['S6'].value), 'SIMART01')
+        self.assertEqual(ws['E11'].value, 60)  # 产量＝EOLR
+        audit_cell = str(ws['S2'].value or '')
+        self.assertIn('未審核', audit_cell)
+        self.assertIn('V3', audit_cell)
+        cut = wb['CUTTING']
+        # #14 涂边 header（非洪毛邊）
+        self.assertIn('涂边', str(cut.cell(5, 22).value or ''))
+        self.assertNotIn('洪毛邊', str(cut.cell(5, 22).value or ''))
+        self.assertEqual(cut.cell(8, 6).value, '前片')
+        self.assertEqual(cut.cell(8, 22).value, 4.2)  # 涂边標時
+
+    def test_print_html_handles_int_meta(self):
+        import ie_standard_export as iex
+        html = iex.build_print_html(_sample_payload())
+        self.assertIn('未審核', html)
+        self.assertIn('60', html)
+        self.assertIn('列印', html)
+        self.assertIn('SUM C2B', html)
+
+    def test_pdf_bytes_cjk(self):
+        import ie_standard_export as iex
+        data = iex.build_pdf_bytes(_sample_payload())
+        self.assertTrue(data.startswith(b'%PDF'))
+        self.assertGreater(len(data), 1000)
 
 
 if __name__ == '__main__':

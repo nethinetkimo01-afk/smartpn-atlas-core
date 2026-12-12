@@ -1151,12 +1151,18 @@ def ie_export_standard():
             return jsonify({'ok': False, 'error': 'openpyxl not installed'}), 500
         data = iex.build_xlsx_bytes(payload)
         bio = __import__('io').BytesIO(data)
-        return send_file(
+        resp = send_file(
             bio,
             as_attachment=True,
             download_name=f'{stem}.xlsx',
             mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         )
+        # #16 檔名含中文「審核｜未審核」：補 RFC5987，避免部分瀏覽器亂碼／下載失敗
+        from urllib.parse import quote
+        resp.headers['Content-Disposition'] = (
+            f"attachment; filename=\"export.xlsx\"; filename*=UTF-8''{quote(stem + '.xlsx')}"
+        )
+        return resp
 
     try:
         data = iex.build_pdf_bytes(payload)
@@ -1165,7 +1171,12 @@ def ie_export_standard():
     except Exception as e:
         return jsonify({'ok': False, 'error': f'pdf build failed: {e}'}), 500
     bio = __import__('io').BytesIO(data)
-    return send_file(bio, as_attachment=True, download_name=f'{stem}.pdf', mimetype='application/pdf')
+    resp = send_file(bio, as_attachment=True, download_name=f'{stem}.pdf', mimetype='application/pdf')
+    from urllib.parse import quote
+    resp.headers['Content-Disposition'] = (
+        f"attachment; filename=\"export.pdf\"; filename*=UTF-8''{quote(stem + '.pdf')}"
+    )
+    return resp
 
 
 @app.route('/api/ie/export/capacity', methods=['GET'])
