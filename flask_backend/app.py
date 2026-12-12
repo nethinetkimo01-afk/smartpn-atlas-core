@@ -1682,9 +1682,9 @@ def ds04_import_file():
                 qty = int(float(str(qty_raw).strip() or 0))
             except Exception:
                 return _bad(f'第 {ri} 列「數量」不是數字：{qty_raw!r}')
-            if not str(g('LEAN') or '').strip():
-                return _bad(f'第 {ri} 列「LEAN」不可空白')
-            records.append({'部門': g('部門') or '', 'LEAN': g('LEAN') or '', '鞋型名稱': g('鞋型名稱') or '',
+            # tip-3／L-A：扁平 UI 允許空 LEAN（對齊路徑 A）；寫入 lean=''
+            lean_val = str(g('LEAN') or '').strip()
+            records.append({'部門': g('部門') or '', 'LEAN': lean_val, '鞋型名稱': g('鞋型名稱') or '',
                             'ART': g('ART') or '', '訂單號': g('訂單號') or '', '數量': qty,
                             '交期': g('交期') or '', '外包鞋面': g('外包鞋面') or ''})
         if not records:

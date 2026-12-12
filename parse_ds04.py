@@ -1,15 +1,18 @@
 """
 DS-04 Progress Table Parser
-Rules per Jim 2026-06-15:
-- Sheets: 1部-12部 (incl 11部(2)); skip 說明表/外包/lay ra
+Rules per Jim 2026-06-15 (+ hub 2026-12-05 outsource-sheet fix):
+- Sheets: 1部-12部 (incl 11部(2)); skip 說明表/lay ra for order rows
 - LEAN: col A 加七A组 → 7A
 - Instruction cols: ALL cols scanned (G/P/W/AH and others)
 - Model title row: non-MF, has parenthesised code containing /
 - Instruction row: starts with MF
 - Multi-order (MF...-01-02--56-36): SUM qtys → 92, keep combined order no
-- 外包鞋面 A: inline in instruction string → Y
-- 外包鞋面 B: col B standalone "外包鞋面" → all subsequent instr Y until next model title
+- 外包鞋面 (authoritative): from sheets whose name normalizes to 「外包*」
+  (e.g. 「外包  (永好)」／「外包  (三联)」). Not a main-table column == 'Y'.
+  Dept-row flag = 訂單號 on sheet OR ART on sheet; sheet-only MF rows appended (LEAN blank).
+  Inline / col-B markers are ignored for the stored flag.
 - Skip pure-numeric cells (totals)
+- Output fields only: 部門／LEAN／鞋型名稱／ART／訂單號／數量／交期／外包鞋面
 """
 import openpyxl, re, os, sys
 import io
@@ -152,13 +155,106 @@ def parse_sheet(ws, dept_name):
 
     return records, unparsed
 
+# ── Outsource sheets (authoritative 外包鞋面 source) ───────────────────────────
+ORDER_KEY_RE = re.compile(r'(MF\d{4}[A-Z]{1,2}\d{4,6}(?:-\d+)+)')
+
+def _norm_sheet_name(name):
+    """Collapse all whitespace so '外包  (永好)' / '外包 (永好)' / trailing spaces match."""
+    return re.sub(r'\s+', '', (name or '').strip())
+
+def is_outsource_sheet(name):
+    return _norm_sheet_name(name).startswith('外包')
+
+def parse_outsource_sheet(ws, dept_label):
+    """Parse MF instructions on an 外包* calendar sheet into the same 8 fields.
+    LEAN left blank (sheet has no LEAN groups). 外包鞋面 always Y.
+    """
+    records = []
+    unparsed = []
+    col_model = {}
+    for row in ws.iter_rows(values_only=True):
+        if not row:
+            continue
+        for j, v in enumerate(row):
+            if v is None:
+                continue
+            s = str(v).strip()
+            if not s or PURE_NUM_RE.match(s):
+                continue
+            if is_model_title(s):
+                col_model[j] = extract_model_name(s)
+                continue
+            if not s.upper().startswith('MF'):
+                continue
+            result = parse_mf(s)
+            if result:
+                order_no, art, qty, date, _ = result
+                records.append({
+                    '部門': dept_label,
+                    'LEAN': '',
+                    '鞋型名稱': col_model.get(j, ''),
+                    'ART': art,
+                    '訂單號': order_no,
+                    '數量': qty,
+                    '交期': date,
+                    '外包鞋面': 'Y',
+                })
+            else:
+                # still harvest key if format is odd
+                keys = ORDER_KEY_RE.findall(s)
+                if keys:
+                    for order_no in keys:
+                        m = re.match(r'^MF\d{4}([A-Z]{1,2}\d{4,6})', order_no)
+                        art = m.group(1) if m else ''
+                        records.append({
+                            '部門': dept_label,
+                            'LEAN': '',
+                            '鞋型名稱': col_model.get(j, ''),
+                            'ART': art,
+                            '訂單號': order_no,
+                            '數量': '0',
+                            '交期': '',
+                            '外包鞋面': 'Y',
+                        })
+                else:
+                    unparsed.append(f"  [{dept_label}] {s!r}")
+    return records, unparsed
+
+def collect_outsource_from_workbook(wb):
+    """Return (sheet_names, records, order_nos, arts) from every 外包* sheet."""
+    found_sheets = []
+    records = []
+    unparsed = []
+    for sh_name in wb.sheetnames:
+        if not is_outsource_sheet(sh_name):
+            continue
+        found_sheets.append(sh_name)
+        dept_label = _norm_sheet_name(sh_name)  # e.g. 外包(永好)
+        recs, unp = parse_outsource_sheet(wb[sh_name], dept_label)
+        records.extend(recs)
+        unparsed.extend(unp)
+    order_nos = {r['訂單號'] for r in records}
+    arts = {r['ART'] for r in records if r.get('ART')}
+    return found_sheets, records, order_nos, arts, unparsed
+
+def apply_outsource_sheet_flags(dept_records, order_nos, arts):
+    """Replace marker/col assumption.
+    Flag a 1部–12部 row if its 訂單號 is on an 外包* sheet, or its ART appears there
+    (June gold: exact 訂單號 overlap with dept sheets is often 0; ART is the join).
+    """
+    for r in dept_records:
+        if r.get('訂單號') in order_nos or r.get('ART') in arts:
+            r['外包鞋面'] = 'Y'
+        else:
+            r['外包鞋面'] = ''
+
 # ── Main ──────────────────────────────────────────────────────────────────────
-SRC = r'data\source_files\廠務編制\2026年6月份正式进度表 5 30.xlsx'
+_DEFAULT_SRC = r'data\source_files\廠務編制\2026年6月份正式进度表 5 30.xlsx'
+SRC = os.environ.get('SMARTPN_SCHEDULE') or _DEFAULT_SRC
 wb = openpyxl.load_workbook(SRC, data_only=True)
 
 all_records = []
 all_unparsed = []
-dept_stats = {}
 
 for sh_name in wb.sheetnames:
     clean = sh_name.strip()
@@ -169,9 +265,37 @@ for sh_name in wb.sheetnames:
     recs, unparsed = parse_sheet(ws, dept)
     all_records.extend(recs)
     all_unparsed.extend(unparsed)
-    waibao_cnt = sum(1 for r in recs if r['外包鞋面'] == 'Y')
-    dept_stats[dept] = {'total': len(recs), 'waibao': waibao_cnt}
-    print(f"  {dept:12s}: {len(recs):4d} rows, {waibao_cnt:3d} 外包鞋面")
+
+out_sheets, out_recs, out_orders, out_arts, out_unparsed = collect_outsource_from_workbook(wb)
+all_unparsed.extend(out_unparsed)
+apply_outsource_sheet_flags(all_records, out_orders, out_arts)
+
+# Append sheet-only orders (not already present by 訂單號) so 外包分頁製令 enter ds04
+existing_orders = {r['訂單號'] for r in all_records}
+added_from_sheet = 0
+for r in out_recs:
+    if r['訂單號'] not in existing_orders:
+        all_records.append(r)
+        existing_orders.add(r['訂單號'])
+        added_from_sheet += 1
+
+# Recompute per-dept 外包 counts after sheet overlay
+dept_stats = {}
+for r in all_records:
+    d = r['部門']
+    if d not in dept_stats:
+        dept_stats[d] = {'total': 0, 'waibao': 0}
+    dept_stats[d]['total'] += 1
+    if r['外包鞋面'] == 'Y':
+        dept_stats[d]['waibao'] += 1
+
+for dept, s in dept_stats.items():
+    print(f"  {dept:12s}: {s['total']:4d} rows, {s['waibao']:3d} 外包鞋面")
+
+if out_sheets:
+    print(f"  外包分頁: {out_sheets!r} → 製令鍵 {len(out_orders)} / ART {len(out_arts)} / 新增列 {added_from_sheet}")
+else:
+    print("  外包分頁: 【無】（未認到名稱 normalize 後以「外包」開頭的分頁）")
 
 total = len(all_records)
 total_waibao = sum(1 for r in all_records if r['外包鞋面'] == 'Y')
@@ -210,7 +334,10 @@ try:
     with open(txt_path, 'w', encoding='utf-8') as f:
         f.write("DS-04 進度表解析摘要\n")
         f.write(f"來源: {SRC}\n")
-        f.write(f"總計: {total} 筆, {total_waibao} 外包鞋面\n\n")
+        f.write(f"總計: {total} 筆, {total_waibao} 外包鞋面\n")
+        f.write(f"外包判定: 分頁 membership（normalize 後「外包*」；訂單號或 ART）\n")
+        f.write(f"外包分頁: {out_sheets!r}\n")
+        f.write(f"外包製令鍵數: {len(out_orders)}; ART數: {len(out_arts)}; 分頁新增列: {added_from_sheet}\n\n")
         f.write(f"{'部門':10s} {'筆數':>6s} {'外包':>6s}\n")
         f.write('-' * 28 + '\n')
         for dept, s in dept_stats.items():

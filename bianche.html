@@ -175,9 +175,10 @@ body{font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;background:#FFFF
       </div>
       <span class="zone-count" id="detailCount"></span>
     </div>
-    <!-- CSA：鞋型 LEAN 明細 -->
+    <!-- CSA：鞋型 LEAN 明細（三大塊：IE人數／移出人數／最終人數；無 C2B／舊PQR欄名） -->
     <div class="unit-pane" data-bz-unit="CSA" style="padding:10px 14px">
       <div class="unit-total" id="total-CSA"></div>
+      <div style="font-size:11px;color:#3C3C43;margin:0 0 8px;line-height:1.45">結構：<b>IE人數</b>（裁斷／偵測＝針車／成型）→ <b>移出人數</b>（QRS＝移出；成型恆 0）→ <b>最終人數＝IE−移出</b>。畫面無 C2B。OCS／RB／QC 仍為部門手填人數（無 IE 三段）。</div>
       <div id="csaDetailContainer"><div class="loading-msg">載入中…</div></div>
     </div>
     <!-- OCS / RB / QC：部門群組人數（get_bianche_dept 結構）-->
@@ -487,7 +488,7 @@ function renderDetail(data) {
   const csaTot = leans.reduce((s,lg)=> s + (Number(lg.total_bianzhi)||0), 0);
   const ct = document.getElementById('total-CSA'); if(ct) ct.textContent = `CSA 直工本月（各 LEAN 直工小計 N 加總）＝ ${fmtN(round1(csaTot))}`;
   if (!leans.length) {
-    // Task BZ（正式庫形狀）：無資料不得空白——顯示 12 欄結構 + 明確狀態 + 小計列（狀態看得見）
+    // Task BZ（正式庫形狀）：無資料不得空白——顯示三大塊結構 + 明確狀態 + 小計列（狀態看得見）
     document.getElementById('csaDetailContainer').innerHTML = emptyDetailTable();
     document.getElementById('detailCount').textContent = '本月無 DS-04 排程訂單（未匯入）';
     return;
@@ -535,59 +536,63 @@ function toggleLean(lean) {
   if (arr) arr.style.transform = hidden ? '' : 'rotate(-90deg)';
 }
 
-// Task BZ-2：全部 LEAN 明細＝同一張表的分組——強制 table-layout:fixed + 共用 colgroup 固定各欄寬，
-// 跨 LEAN 同名欄位 offsetLeft/寬度完全一致（誤差 0px）。編制欄固定寬，不因空 input 撐寬。
-const BZ_COLW = [200,80,70,70,70,70,75,80,70,70,70,75]; // 鞋型|訂單|裁斷|針車|成型|协理给|合計|編制|外移P|Q|R|C2B
-const BZ_TABLE_W = BZ_COLW.reduce((a,b)=>a+b,0);        // = 1000px
+// Task BZ-2：全部 LEAN 明細＝同一張表的分組——強制 table-layout:fixed + 共用 colgroup。
+// tip-3／三大塊：IE人數／移出人數／最終人數；合計只加訂單量；編制＝計算；本月編制手填；無 C2B／舊PQR欄名。
+const BZ_COLW = [200,80, 58,58,58, 58,58,58, 58,58,58, 70,70,70];
+// 鞋型|訂單| IE裁斷|偵測|成型 | 移出×3 | 最終×3 | 协理给|編制|本月編制
+const BZ_TABLE_W = BZ_COLW.reduce((a,b)=>a+b,0);
 function bzColgroup(){ return '<colgroup>' + BZ_COLW.map(w=>`<col style="width:${w}px">`).join('') + '</colgroup>'; }
 function bzTableOpen(){ return `<table class="proc-table bz-fixed" style="table-layout:fixed;width:${BZ_TABLE_W}px">${bzColgroup()}`; }
+function bzThead(){
+  return `<thead>
+    <tr>
+      <th rowspan="2" class="left">鞋型 / ART</th>
+      <th rowspan="2">訂單量</th>
+      <th colspan="3" title="從裁斷／偵測(=針車)／成型表取得">IE人數</th>
+      <th colspan="3" title="移出人數（QRS＝移出；成型恆 0）">移出人數</th>
+      <th colspan="3" title="最終人數 = IE人數 − 移出人數">最終人數</th>
+      <th rowspan="2" title="协理给（手工）">协理给</th>
+      <th rowspan="2" title="編制＝最終裁斷+偵測(=針車)+成型+協理給（計算）">編制</th>
+      <th rowspan="2" title="本月編制（手填；一個線別一格,填在小計列）">本月編制</th>
+    </tr>
+    <tr>
+      <th>裁斷</th><th title="規格用語偵測＝tip 針車製程">偵測</th><th>成型</th>
+      <th>裁斷</th><th>偵測</th><th>成型</th>
+      <th>裁斷</th><th>偵測</th><th>成型</th>
+    </tr>
+  </thead>`;
+}
 
-// Task BZ：無資料時仍呈現 12 欄結構 + 明確狀態（不空白），手工/公式格結構就緒待匯入
+// Task BZ：無資料時仍呈現三大塊結構 + 明確狀態（不空白）
 function emptyDetailTable() {
   return `<div style="margin:6px 0 10px;padding:10px 14px;border-radius:8px;background:#FFF6E5;border:1px solid #f0d98a;color:#B26A00;font-size:12px;font-weight:600">
     ⚠ 本月無 DS-04 排程訂單（未匯入）——請於上方流程①「⬆ 選檔上傳 DS-04」匯入後，此處即顯示各 LEAN 明細。
   </div>
-  ${bzTableOpen()}<thead><tr>
-    <th class="left">鞋型 / ART</th><th>訂單量</th>
-    <th>裁斷</th><th>針車</th><th>成型</th><th>协理给</th><th>合計</th><th>編制</th>
-    <th>外移P</th><th>外移Q</th><th>外移R</th><th>C2B</th>
-  </tr></thead><tbody>
+  ${bzTableOpen()}${bzThead()}<tbody>
     <tr><td class="left" style="color:#8E8E93">（待匯入）</td><td class="formula-cell"></td>
       <td class="formula-cell"></td><td class="formula-cell"></td><td class="formula-cell"></td>
+      <td class="formula-cell">0</td><td class="formula-cell"></td><td class="formula-cell"></td>
+      <td class="formula-cell"></td><td class="formula-cell"></td><td class="formula-cell"></td>
       <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" disabled placeholder="协理给"></td>
-      <td class="formula-cell"></td>
-      <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" disabled placeholder="編制"></td>
-      <td class="formula-cell"></td><td class="formula-cell"></td><td class="formula-cell"></td><td class="formula-cell"></td></tr>
+      <td class="formula-cell" title="編制＝最終三段+協理給"></td>
+      <td class="formula-cell"></td></tr>
     <tr class="lean-subtotal-row" style="border-top:1px solid #C7C7CC">
       <td class="left" style="border:none;background:transparent;font-weight:700;color:#8E8E93">↳ 小計</td>
-      <td colspan="6" style="border:none;background:transparent;text-align:right;font-weight:700">直工小計 N＝<b>0</b></td>
+      <td colspan="11" style="border:none;background:transparent;text-align:right;font-weight:700">直工小計 N＝<b>0</b></td>
       <td style="border:none;background:transparent;text-align:right;font-weight:700">0</td>
-      <td colspan="3" style="border:none;background:transparent;text-align:right;font-weight:700">人力小計 P＝<b>0</b></td>
-      <td style="border:none;background:transparent;text-align:right;font-weight:700">0</td></tr>
+      <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" disabled placeholder="本月編制"></td>
+    </tr>
   </tbody></table>`;
 }
 
 function renderLeanTable(lg) {
   const rows = lg.models || [];
   if (!rows.length) return '<div class="no-data" style="padding:16px">無訂單</div>';
-  // Task BZ：區塊B 12 欄（鞋型/ART|訂單|裁斷|針車|成型|协理给|合計|編制|外移P|外移Q|外移R|C2B）
-  // Task BZ-2：固定欄寬（共用 colgroup），跨 LEAN 完全對齊
-  let h = `${bzTableOpen()}
-    <thead><tr>
-      <th class="left">鞋型 / ART</th>
-      <th>訂單量</th>
-      <th>裁斷</th><th>針車</th><th>成型</th>
-      <th title="协理给（手工）">协理给</th>
-      <th title="合計 = 裁斷+針車+成型+协理给">合計</th>
-      <th>編制</th>
-      <th title="同材共裁/自動裁斷/折邊">外移P</th>
-      <th title="電腦針車">外移Q</th>
-      <th title="大底課">外移R</th>
-      <th title="C2B = 合計+外移P+外移Q+外移R">C2B</th>
-    </tr></thead><tbody>`;
+  // tip-3：三大塊 IE人數／移出人數／最終人數（整個 CSA LEAN 明細）；無 C2B／舊PQR欄名
+  let h = `${bzTableOpen()}${bzThead()}<tbody>`;
 
-  const sumFields = ['qty','cutting','stitching','assembly','xieligei','total_k','bianzhi','p_ext','q_ext','r_ext','c2b'];
-  const sums = {}; for (const f of sumFields) sums[f] = 0;
+  // tip 四點①：合計列只加總訂單量；其餘欄合計列空白
+  let sumQty = 0;
 
   for (const r of rows) {
     const noIe = !r.has_ie;
@@ -597,52 +602,57 @@ function renderLeanTable(lg) {
     const mp = (v, dflt='') => noLock
       ? `<td class="formula-cell" style="background:#FDECEA" title="${LOCK_TIP}"></td>`
       : `<td class="formula-cell">${fmtN(v) || dflt}</td>`;
+    const moAsm = (r.moved_out_assembly != null ? r.moved_out_assembly : 0);
     h += `<tr>
       <td class="left">${esc(r.model_name)}${r.is_outsource?'<span class="badge-outsource">外包</span>':''}${noLock?'<span class="badge-noie" style="background:#FDECEA;color:#B71C1C" title="'+LOCK_TIP+'">未鎖定</span>':(noIe?'<span class="badge-noie">無IE</span>':'')}<div style="font-size:9px;color:#8E8E93;margin-top:1px">${esc(r.arts)}</div></td>
       <td class="formula-cell">${r.qty?r.qty.toLocaleString():''}</td>
       ${mp(r.cutting)}
       ${mp(r.stitching)}
       ${mp(r.assembly)}
+      ${mp(r.moved_out_cutting, '0')}
+      ${mp(r.moved_out_stitching, '0')}
+      ${mp(moAsm, '0')}
+      ${mp(r.final_cutting)}
+      ${mp(r.final_stitching)}
+      ${mp(r.final_assembly)}
       <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" step="0.5"
         value="${r.xieligei??''}" placeholder="" oninput="blockNonNumeric(this)"
         onblur="saveXieligei('${esc(lg.lean)}','${esc(r.model_name)}',this)" ${_CAN_EDIT?'':'disabled'}></td>
-      ${mp(r.total_k)}
-      <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" step="0.5"
-        value="${r.bianzhi??''}" placeholder="" oninput="blockNonNumeric(this)"
-        onblur="saveBianzhi('${esc(lg.lean)}','${esc(r.model_name)}',this)"
-        ${_CAN_EDIT?'':'disabled'}></td>
-      ${mp(r.p_ext, '0')}
-      ${mp(r.q_ext, '0')}
-      ${mp(r.r_ext, '0')}
-      ${mp(r.c2b)}
+      <td class="formula-cell" title="編制＝最終裁斷+偵測+成型+協理給">${noLock?'':(fmtN(r.bianzhi) || '')}</td>
+      <td class="formula-cell"></td>
     </tr>`;
-    for (const f of sumFields) sums[f] += Number(r[f]) || 0;
+    sumQty += Number(r.qty) || 0;
   }
 
   const st = 'border-top:2px solid #C7C7CC;background:#FFFFFF;font-weight:600';
   const sc = 'class="formula-cell" style="font-weight:600"';
+  const scEmpty = 'class="formula-cell" style="font-weight:600;color:#C7C7CC"';
+  // 合計：只加總訂單量；其餘欄空白（四點①）
   h += `<tr class="sum-row" style="${st}">
     <td class="left" style="font-weight:700">合計</td>
-    <td ${sc}>${sums.qty ? sums.qty.toLocaleString() : '0'}</td>
-    <td ${sc}>${fmtN(sums.cutting)||'0'}</td>
-    <td ${sc}>${fmtN(sums.stitching)||'0'}</td>
-    <td ${sc}>${fmtN(sums.assembly)||'0'}</td>
-    <td ${sc}>${fmtN(sums.xieligei)||'0'}</td>
-    <td ${sc}>${fmtN(sums.total_k)||'0'}</td>
-    <td ${sc}>${fmtN(sums.bianzhi)||'0'}</td>
-    <td ${sc}>${fmtN(sums.p_ext)||'0'}</td>
-    <td ${sc}>${fmtN(sums.q_ext)||'0'}</td>
-    <td ${sc}>${fmtN(sums.r_ext)||'0'}</td>
-    <td ${sc}>${fmtN(sums.c2b)||'0'}</td>
+    <td ${sc}>${sumQty ? sumQty.toLocaleString() : '0'}</td>
+    <td ${scEmpty}></td><td ${scEmpty}></td><td ${scEmpty}></td>
+    <td ${scEmpty}></td><td ${scEmpty}></td><td ${scEmpty}></td>
+    <td ${scEmpty}></td><td ${scEmpty}></td><td ${scEmpty}></td>
+    <td ${scEmpty}></td>
+    <td ${scEmpty}></td>
+    <td ${scEmpty}></td>
   </tr>`;
-  // Task BZ：LEAN 底部 直工小計(N)、人力小計(P)——無框純數字、粗體、上方細線分隔（規格三章）
+  // LEAN 底部：直工小計 N＝編制；本月編制＝手填；最終人數小計 P
   const subCell = 'style="border:none;background:transparent;text-align:right;font-weight:700;color:#1C1C1E;font-family:Consolas,monospace"';
+  const monthBz = lg.month_bianzhi;
   h += `<tr class="lean-subtotal-row" style="border-top:1px solid #C7C7CC">
     <td class="left" style="border:none;background:transparent;font-weight:700;color:#8E8E93">↳ 小計</td>
-    <td colspan="6" ${subCell}>直工小計 N＝<b>${fmtN(lg.total_bianzhi)||'0'}</b></td>
+    <td colspan="11" ${subCell}>直工小計 N＝<b>${fmtN(lg.total_bianzhi)||'0'}</b></td>
     <td ${subCell}>${fmtN(lg.total_bianzhi)||'0'}</td>
-    <td colspan="3" ${subCell}>人力小計 P＝<b>${fmtN(lg.labor_subtotal)||'0'}</b></td>
-    <td ${subCell}>${fmtN(lg.labor_subtotal)||'0'}</td>
+    <td class="actual-cell manual-cell" style="padding:0"><input class="bz-inp" type="number" step="1"
+      value="${monthBz??''}" placeholder="未填" oninput="blockNonNumeric(this)" title="本月編制（手填；存 lean_hc）"
+      onblur="saveMonthBianzhi('${esc(lg.lean)}',this)" ${_CAN_EDIT?'':'disabled'}></td>
+  </tr>
+  <tr class="lean-subtotal-row">
+    <td class="left" style="border:none;background:transparent"></td>
+    <td colspan="12" ${subCell}>最終人數小計 P＝<b>${fmtN(lg.labor_subtotal)||'0'}</b>（IE−移出）</td>
+    <td style="border:none;background:transparent"></td>
   </tr>`;
   h += '</tbody></table>';
   return h;
@@ -669,13 +679,14 @@ async function saveMonthlyKey(key, inp) {
   else { inp.style.boxShadow='inset 0 0 0 2px #FF3B30'; showToast('儲存失敗'); }
 }
 
-async function saveBianzhi(lean, modelName, inp) {
+// 本月編制（線別一格；空白＝未填；存 bianche_lean_hc）
+async function saveMonthBianzhi(lean, inp) {
   const val = parseFloat(inp.value);
-  const r = await fetch('/api/bianzhi/lean_bianzhi', {
+  const r = await fetch('/api/bianche/lean_hc', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({lean, model_name:modelName, month:month(), bianzhi: isNaN(val)?null:val})
+    body: JSON.stringify({lean, month:month(), headcount: isNaN(val)?null:val})
   }).then(r=>r.json()).catch(()=>({ok:false}));
-  if (r.ok) { inp.style.boxShadow=''; showToast('已儲存'); loadSummaryOnly(); }
+  if (r.ok) { inp.style.boxShadow=''; showToast('已儲存'); loadAll(); }
   else { inp.style.boxShadow='inset 0 0 0 2px #FF3B30'; showToast('儲存失敗'); }
 }
 
