@@ -3,12 +3,14 @@
 
 規格：docs/ie-export-button-spec-v2-20261205.md（#15/#16）
 + docs/ie-export-print-pdf-same-as-excel-ruling-20261212.md（列印／PDF＝Excel 金樣外形）
++ docs/ie-export-print-layout-polish-20261212.md（直式／金樣格線／正文 12–14pt）
 + docs/ie-export-per-version-ruling-20261212.md（版本頁必帶眼前 stage_id）
 - 一檔＝一唯一鍵；九頁；禁 tab 尾空白
 - 檔名 {鞋型}_{版本}_{審核|未審核}
 - 檔內可見審核|未審核；IE master；xlsx 填值不發明公式
 - 列印／PDF／Excel 同源：填 `ie-standard-export-template.xlsx`（Jim「標準輸出格式.xlsx」）
 - 禁止列印另造三欄直表 HTML 冒充標準
+- 列印／PDF：portrait；格線跟金樣 cell border；正文約 12–14pt
 - 不冒充舊 /api/ie/export/<header_id>
 - tip：ie_process 空時讀 model_ie_process（同 API；不另開端點）
 """
@@ -957,6 +959,64 @@ def _merge_span_maps(ws, max_row: int, max_col: int):
     return spans, skip
 
 
+_BORDER_WIDTH = {
+    'hair': '0.5px',
+    'thin': '1px',
+    'medium': '1.5px',
+    'thick': '2px',
+    'double': '3px',
+}
+
+
+def _border_side_css(side) -> str | None:
+    """openpyxl BorderSide → CSS border value；無 style＝不畫線。"""
+    if side is None or not getattr(side, 'style', None):
+        return None
+    style = side.style
+    width = _BORDER_WIDTH.get(style, '1px')
+    if style in ('dotted', 'dashDot', 'dashDotDot'):
+        line = 'dotted'
+    elif style in ('dashed', 'mediumDashed', 'slantDashDot'):
+        line = 'dashed'
+    elif style == 'double':
+        line = 'double'
+    else:
+        line = 'solid'
+    return f'{width} {line} #222'
+
+
+def _pick_border_side(sides):
+    for side in sides:
+        if side is not None and getattr(side, 'style', None):
+            return side
+    return None
+
+
+def _outer_border_sides(ws, r: int, c: int, rs: int = 1, cs: int = 1):
+    """金樣必要線：merge／單格外框四邊（跟 Excel cell border，禁全表 GRID）。"""
+    top = _pick_border_side(ws.cell(r, cc).border.top for cc in range(c, c + cs))
+    bottom = _pick_border_side(
+        ws.cell(r + rs - 1, cc).border.bottom for cc in range(c, c + cs)
+    )
+    left = _pick_border_side(ws.cell(rr, c).border.left for rr in range(r, r + rs))
+    right = _pick_border_side(
+        ws.cell(rr, c + cs - 1).border.right for rr in range(r, r + rs)
+    )
+    return {'top': top, 'right': right, 'bottom': bottom, 'left': left}
+
+
+def _border_css_attr(ws, r: int, c: int, rs: int = 1, cs: int = 1) -> str:
+    sides = _outer_border_sides(ws, r, c, rs, cs)
+    parts = []
+    for name in ('top', 'right', 'bottom', 'left'):
+        css = _border_side_css(sides[name])
+        if css:
+            parts.append(f'border-{name}:{css}')
+    if not parts:
+        return ''
+    return f' style="{";".join(parts)}"'
+
+
 def _sheet_to_html_table(ws, name: str, sheet: dict) -> str:
     max_row, max_col = _sheet_render_bounds(name, sheet, ws)
     spans, skip = _merge_span_maps(ws, max_row, max_col)
@@ -974,36 +1034,46 @@ def _sheet_to_html_table(ws, name: str, sheet: dict) -> str:
             if cs > 1:
                 attrs.append(f'colspan="{cs}"')
             attr = (' ' + ' '.join(attrs)) if attrs else ''
-            parts.append(f'<td{attr}>{_esc(text)}</td>')
+            border_attr = _border_css_attr(ws, r, c, rs, cs)
+            parts.append(f'<td{attr}{border_attr}>{_esc(text)}</td>')
         parts.append('</tr>')
     parts.append('</table>')
     return ''.join(parts)
 
 
 def build_print_html(payload: dict) -> str:
-    """列印＝金樣外形（填好的 workbook 格子＋merge），禁三欄直表另殼。"""
+    """列印＝金樣外形（填好的 workbook 格子＋merge），禁三欄直表另殼。
+
+    版面 polish（Jim 2026-12-12 已鎖）：直式 portrait；格線＝金樣 cell border；
+    正文約 12–14pt。
+    """
     meta = payload['meta']
     wb = _build_filled_workbook(payload)
     parts = [
         '<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8">',
         f'<title>{_esc(_txt(meta["filename_stem"]))}</title>',
         '<style>',
-        'body{font-family:"Microsoft YaHei","Noto Sans CJK TC",sans-serif;font-size:11px;color:#111;margin:12px}',
-        'h1{font-size:15px;margin:0 0 6px}',
-        'h2{font-size:13px;margin:20px 0 6px;border-bottom:1px solid #333;page-break-before:always}',
+        # Jim 鎖：portrait · 去多餘格線 · 正文 12–14pt（頁首略大）
+        'body{font-family:"Microsoft YaHei","Noto Sans CJK TC",sans-serif;'
+        'font-size:12pt;color:#111;margin:12px;line-height:1.35}',
+        'h1{font-size:14pt;margin:0 0 6px}',
+        'h2{font-size:13pt;margin:20px 0 6px;border-bottom:1px solid #333;page-break-before:always}',
         'h2:first-of-type{page-break-before:avoid}',
+        '.meta{font-size:12pt;margin:0 0 8px}',
         'table.shell{border-collapse:collapse;width:100%;margin:6px 0 14px;table-layout:fixed}',
-        'table.shell td{border:1px solid #888;padding:2px 4px;vertical-align:middle;word-wrap:break-word;white-space:pre-wrap}',
+        # 預設無格線；必要線由 td inline border-*（跟金樣）畫上
+        'table.shell td{border:none;padding:3px 5px;vertical-align:middle;'
+        'word-wrap:break-word;white-space:pre-wrap;font-size:12pt}',
         '.audit{font-weight:700;color:#0a5}',
-        '.note{font-size:10px;color:#555;margin-top:8px}',
+        '.note{font-size:11pt;color:#555;margin-top:8px}',
         '@media print{.noprint{display:none} h2{page-break-before:always} body{margin:0}}',
-        '@page{size:landscape}',
+        '@page{size:A4 portrait;margin:10mm}',
         '</style></head><body>',
         '<div class="noprint"><button onclick="window.print()">列印</button>',
-        '<span style="margin-left:12px;color:#555">版面＝標準輸出格式.xlsx（金樣）</span></div>',
+        '<span style="margin-left:12px;color:#555">版面＝標準輸出格式.xlsx（金樣）· 直式</span></div>',
         f'<h1>{_esc(_txt(meta["shoe"]))} · {_esc(_txt(meta["stage_name"]))} · '
         f'<span class="audit">{_esc(_txt(meta["audit_status"]))}</span></h1>',
-        f'<div>IE編號：{_esc(_txt(meta.get("ie_number") or ""))}　'
+        f'<div class="meta">IE編號：{_esc(_txt(meta.get("ie_number") or ""))}　'
         f'颜色：{_esc(_txt(meta.get("color") or ""))}　'
         f'楦号：{_esc(_txt(meta.get("last_no") or ""))}　'
         f'底模模号：{_esc(_txt(meta.get("outsole_tooling") or ""))}</div>',
@@ -1056,13 +1126,29 @@ def _register_pdf_font():
     return 'Helvetica'
 
 
+_PDF_BORDER_PT = {
+    'hair': 0.4,
+    'thin': 0.7,
+    'medium': 1.1,
+    'thick': 1.6,
+    'double': 1.6,
+}
+
+
+def _pdf_border_weight(side) -> float | None:
+    if side is None or not getattr(side, 'style', None):
+        return None
+    return _PDF_BORDER_PT.get(side.style, 0.7)
+
+
 def _sheet_to_pdf_table(ws, name: str, sheet: dict, font_name: str, cell_style, Paragraph):
-    """同源金樣格子 → reportlab Table（含 SPAN＝merge）。"""
+    """同源金樣格子 → reportlab Table（含 SPAN＝merge；格線跟金樣）。"""
     from reportlab.platypus import Table, TableStyle
     from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
 
     max_row, max_col = _sheet_render_bounds(name, sheet, ws)
-    spans, _skip = _merge_span_maps(ws, max_row, max_col)
+    spans, skip = _merge_span_maps(ws, max_row, max_col)
     data = []
     for r in range(1, max_row + 1):
         row = []
@@ -1071,31 +1157,61 @@ def _sheet_to_pdf_table(ws, name: str, sheet: dict, font_name: str, cell_style, 
             # Paragraph 讓長雙語欄頭可換行
             row.append(Paragraph(_pdf_escape(text, font_name), cell_style) if text else '')
         data.append(row)
-    # 欄寬均分橫向頁
-    page_w = 842 - 36  # landscape A4 approx usable
-    col_w = max(14, page_w / max_col)
+    # 直式 A4 可用寬（左右 margin 18）
+    page_w = A4[0] - 36
+    col_w = max(12, page_w / max_col)
     t = Table(data, colWidths=[col_w] * max_col, repeatRows=0)
+    # 正文約 12pt（寬表略收 leading）；禁全表 GRID
     style_cmds = [
         ('FONTNAME', (0, 0), (-1, -1), font_name),
-        ('FONTSIZE', (0, 0), (-1, -1), 5.5),
-        ('GRID', (0, 0), (-1, -1), 0.2, colors.grey),
+        ('FONTSIZE', (0, 0), (-1, -1), 12),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('LEFTPADDING', (0, 0), (-1, -1), 1),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 1),
-        ('TOPPADDING', (0, 0), (-1, -1), 1),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 1),
+        ('LEFTPADDING', (0, 0), (-1, -1), 2),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 2),
+        ('TOPPADDING', (0, 0), (-1, -1), 2),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
     ]
     for (r1, c1), (rs, cs) in spans.items():
         # reportlab: (col, row) 0-index
         style_cmds.append(('SPAN', (c1 - 1, r1 - 1), (c1 - 1 + cs - 1, r1 - 1 + rs - 1)))
+
+    # 金樣必要線：只畫有 border 的外框邊
+    drawn = set()
+    for r in range(1, max_row + 1):
+        for c in range(1, max_col + 1):
+            if (r, c) in skip:
+                continue
+            rs, cs = spans.get((r, c), (1, 1))
+            sides = _outer_border_sides(ws, r, c, rs, cs)
+            # reportlab cell span covers (c-1 .. c+cs-2, r-1 .. r+rs-2)
+            c0, r0 = c - 1, r - 1
+            c1i, r1i = c - 1 + cs - 1, r - 1 + rs - 1
+            mapping = (
+                ('top', 'LINEABOVE', (c0, r0), (c1i, r0)),
+                ('bottom', 'LINEBELOW', (c0, r1i), (c1i, r1i)),
+                ('left', 'LINEBEFORE', (c0, r0), (c0, r1i)),
+                ('right', 'LINEAFTER', (c1i, r0), (c1i, r1i)),
+            )
+            for side_name, cmd, start, end in mapping:
+                w = _pdf_border_weight(sides[side_name])
+                if w is None:
+                    continue
+                key = (cmd, start, end)
+                if key in drawn:
+                    continue
+                drawn.add(key)
+                style_cmds.append((cmd, start, end, w, colors.HexColor('#222222')))
     t.setStyle(TableStyle(style_cmds))
     return t
 
 
 def build_pdf_bytes(payload: dict) -> bytes:
-    """PDF＝與 Excel 同源金樣版面（填好的 workbook＋merge），禁三欄直表另殼。"""
+    """PDF＝與 Excel 同源金樣版面（填好的 workbook＋merge），禁三欄直表另殼。
+
+    版面 polish：A4 portrait；格線＝金樣；正文約 12pt。
+    """
     try:
-        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.lib.pagesizes import A4
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
         from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak
     except ImportError as e:
@@ -1104,20 +1220,23 @@ def build_pdf_bytes(payload: dict) -> bytes:
     font_name = _register_pdf_font()
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
-        buf, pagesize=landscape(A4),
+        buf, pagesize=A4,  # portrait（金樣 page_setup.orientation＝portrait）
         leftMargin=18, rightMargin=18, topMargin=18, bottomMargin=18,
     )
     styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle(name='CJKTitle', fontName=font_name, fontSize=11, leading=14, spaceAfter=4))
-    styles.add(ParagraphStyle(name='CJKCell', fontName=font_name, fontSize=5.5, leading=7))
-    styles.add(ParagraphStyle(name='CJKBody', fontName=font_name, fontSize=8, leading=10))
+    styles.add(ParagraphStyle(name='CJKTitle', fontName=font_name, fontSize=14, leading=18, spaceAfter=4))
+    styles.add(ParagraphStyle(name='CJKCell', fontName=font_name, fontSize=12, leading=14))
+    styles.add(ParagraphStyle(name='CJKBody', fontName=font_name, fontSize=11, leading=14))
     story = []
     meta = payload['meta']
     wb = _build_filled_workbook(payload)
     title = f'{meta["shoe"]} | {meta["stage_name"]} | {meta["audit_status"]}'
     story.append(Paragraph(_pdf_escape(title, font_name), styles['CJKTitle']))
     story.append(Paragraph(
-        _pdf_escape('外形金樣：標準輸出格式.xlsx → ie-standard-export-template.xlsx', font_name),
+        _pdf_escape(
+            '外形金樣：標準輸出格式.xlsx → ie-standard-export-template.xlsx（直式）',
+            font_name,
+        ),
         styles['CJKBody'],
     ))
     story.append(Spacer(1, 6))

@@ -143,6 +143,13 @@ class TestIeStandardExportHelpers(unittest.TestCase):
         self.assertNotIn('<th>區段</th>', html)
         self.assertNotIn('<th>产量(双/H)</th>', html)
         self.assertNotIn('<th>人员</th>', html)
+        # Jim 2026-12-12 版面 polish：直式／正文 12pt／禁全表格線
+        self.assertIn('portrait', html)
+        self.assertNotIn('size:landscape', html)
+        self.assertIn('font-size:12pt', html)
+        self.assertIn('table.shell td{border:none', html)
+        self.assertIn('border-top:', html)  # 金樣必要線（inline）
+        self.assertGreater(html.count('<td'), html.count('border-top:'))  # 有無框空格
 
     def test_pdf_bytes_template_shell(self):
         import ie_standard_export as iex
@@ -150,6 +157,9 @@ class TestIeStandardExportHelpers(unittest.TestCase):
         self.assertTrue(data.startswith(b'%PDF'))
         # 同源寬表 PDF 應明顯大於舊三欄簡表（~40KB）
         self.assertGreater(len(data), 20000)
+        # portrait A4 MediaBox（寬 < 高）
+        self.assertIn(b'/MediaBox', data)
+        self.assertIn(b'595', data)  # A4 寬 pt
 
 
 if __name__ == '__main__':
