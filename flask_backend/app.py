@@ -4119,8 +4119,28 @@ def api_ie_model_list():
 @app.route('/api/ie_summary', methods=['GET'])
 def api_ie_summary():
     """IE 總表的頁簽資料(人數 / PPH / 標時 / 效率對比 / 鞋型資訊):一列 = Model + ART + EOLR;
-    只認已核准鎖定版,沒有鎖定版的列全部回 null(畫面顯示「—」)。四個角色都看得到。"""
+    只認已核准鎖定版,沒有鎖定版的列全部回 null(畫面顯示「—」)。四個角色都看得到。
+    Jim 2026-12-12：鞋型資訊四欄（颜色／楦号手填；底模＝LC tooling；IE編號＝公式）不跟鎖定閘。"""
     return jsonify(db.ie_summary())
+
+
+@app.route('/api/ie/model_art_handfill', methods=['POST'])
+def api_model_art_handfill():
+    """鞋型資訊手填：颜色／楦号（Jim 2026-12-12）。編輯員+。Install=NO tip-only。"""
+    err = _require_editplus()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    me = _auth_user() or {}
+    # 允許明確傳 color／last_no（含空字串清值）；未帶鍵＝不改
+    kw = {}
+    if 'color' in d:
+        kw['color'] = d.get('color')
+    if 'last_no' in d:
+        kw['last_no'] = d.get('last_no')
+    r = db.save_model_art_handfill(
+        me.get('username', ''), d.get('model_id'), d.get('art'), **kw)
+    return jsonify(r), (200 if r.get('ok') else r.get('code', 400))
 
 
 _IMPORT_MAX_BYTES = 5 * 1024 * 1024

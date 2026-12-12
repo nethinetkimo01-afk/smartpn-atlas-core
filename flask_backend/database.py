@@ -14986,6 +14986,133 @@ def _summary_info_map(conn):
     return m
 
 
+def compose_ie_number(model_key, art, eolr, version_name):
+    """Jim 2026-12-12 硬鎖：IE編號／輸出頁首＝Model + ART + EOLR + 版本號（字串相接，不另發明分隔）。"""
+    return '%s%s%s%s' % (
+        (model_key or '').strip(),
+        (art or '').strip(),
+        '' if eolr is None else str(eolr).strip(),
+        (version_name or '').strip(),
+    )
+
+
+def lc_outsole_tooling(conn, model_key, art):
+    """底模模号＝LC「Update Outsole Tooling」→ `lc_cost.tooling`。
+
+    路徑：lc_cost UNIQUE(model, art)；model 為 LC 文字鍵（對 tip `model.model_key`）。
+    先 model_key+art 精準；找不到再 art-only（恰一筆才取）。無表／無命中 → None。
+    """
+    art = (art or '').strip()
+    mk = (model_key or '').strip()
+    if not art:
+        return None
+    try:
+        if mk:
+            row = conn.execute(
+                'SELECT tooling FROM lc_cost WHERE model=? AND art=? LIMIT 1',
+                (mk, art),
+            ).fetchone()
+            if row and (row['tooling'] or '').strip():
+                return (row['tooling'] or '').strip()
+        rows = conn.execute(
+            'SELECT tooling FROM lc_cost WHERE art=? AND tooling IS NOT NULL AND TRIM(tooling)!=\'\'',
+            (art,),
+        ).fetchall()
+        if len(rows) == 1:
+            return (rows[0]['tooling'] or '').strip()
+    except sqlite3.OperationalError:
+        return None
+    return None
+
+
+def _stage_name_for_summary(conn, model_id, eolr, locked):
+    """鞋型資訊 IE編號用版本名：鎖定列取通過版；否則有效版；皆無 → 空。"""
+    if model_id is None:
+        return ''
+    try:
+        if locked and eolr is not None:
+            row = conn.execute(
+                '''SELECT s.stage_name FROM model_ie_stage_approved a
+                     JOIN model_ie_stage s ON s.id=a.stage_id
+                    WHERE a.model_id=? AND a.eolr=?
+                    ORDER BY a.approved_at DESC LIMIT 1''',
+                (model_id, int(eolr)),
+            ).fetchone()
+            if row and (row['stage_name'] or '').strip():
+                return (row['stage_name'] or '').strip()
+        sid = _model_active_stage(conn, model_id)
+        if sid:
+            row = conn.execute(
+                'SELECT stage_name FROM model_ie_stage WHERE id=?', (sid,)
+            ).fetchone()
+            if row:
+                return (row['stage_name'] or '').strip()
+    except sqlite3.OperationalError:
+        pass
+    return ''
+
+
+def save_model_art_handfill(actor, model_id, art, color=None, last_no=None):
+    """鞋型資訊手填：颜色／楦号（Jim 2026-12-12；未指來源＝手填）。寫 model_art_info。"""
+    try:
+        mid = int(model_id)
+    except (TypeError, ValueError):
+        return {'ok': False, 'error': 'model_id required', 'code': 400}
+    art = (art or '').strip()
+    if not art:
+        return {'ok': False, 'error': 'art required', 'code': 400}
+    conn = get_conn()
+    try:
+        m = conn.execute('SELECT id FROM model WHERE id=?', (mid,)).fetchone()
+        if not m:
+            return {'ok': False, 'error': 'Model 不存在', 'code': 404}
+        cur = conn.execute(
+            'SELECT id FROM model_art_info WHERE model_id=? AND art=?', (mid, art)
+        ).fetchone()
+        if not cur:
+            conn.execute(
+                'INSERT INTO model_art_info (model_id, art, updated_at, updated_by) '
+                'VALUES (?,?,datetime(\'now\',\'localtime\'),?)',
+                (mid, art, actor or ''),
+            )
+        # 只更新呼叫端有帶的鍵（None＝略過；空字串＝清成空）
+        sets = []
+        args = []
+        if color is not None:
+            sets.append('color=?')
+            args.append(str(color).strip() or None)
+        if last_no is not None:
+            sets.append('last_no=?')
+            args.append(str(last_no).strip() or None)
+        if not sets:
+            return {'ok': False, 'error': 'no fields', 'code': 400}
+        sets.append("updated_at=datetime('now','localtime')")
+        sets.append('updated_by=?')
+        args.append(actor or '')
+        args.extend([mid, art])
+        conn.execute(
+            'UPDATE model_art_info SET %s WHERE model_id=? AND art=?' % (', '.join(sets)),
+            args,
+        )
+        conn.commit()
+        row = conn.execute(
+            'SELECT color, last_no FROM model_art_info WHERE model_id=? AND art=?',
+            (mid, art),
+        ).fetchone()
+        return {
+            'ok': True,
+            'model_id': mid,
+            'art': art,
+            'color': row['color'] if row else None,
+            'last_no': row['last_no'] if row else None,
+        }
+    except sqlite3.OperationalError as e:
+        conn.rollback()
+        return {'ok': False, 'error': str(e), 'code': 500}
+    finally:
+        conn.close()
+
+
 def ie_summary():
     """IE 總表的頁簽資料:一列 = Model + ART + EOLR。回 {ok, rows[], config}。"""
     cfg = summary_config()
@@ -14993,28 +15120,61 @@ def ie_summary():
     conn = get_conn()
     try:
         info = _summary_info_map(conn)
+        # LC tooling map：model_key|art → tooling；art-only fallback if unique
+        tooling_by_ma = {}
+        tooling_by_art = {}
+        try:
+            for r in conn.execute('SELECT model, art, tooling FROM lc_cost'):
+                t = (r['tooling'] or '').strip()
+                if not t:
+                    continue
+                tooling_by_ma[((r['model'] or '').strip(), (r['art'] or '').strip())] = t
+                tooling_by_art.setdefault((r['art'] or '').strip(), []).append(t)
+        except sqlite3.OperationalError:
+            pass
+        stage_cache = {}
+        rows = []
+        for b in base['models']:
+            arts = b['arts'] or ['']
+            mk = (b.get('model_key') or '').strip()
+            for art in arts:
+                inf = info.get((b['model_id'], art)) or {}
+                for r in b['rows']:
+                    locked = bool(r.get('locked'))
+                    v = summary_row_values(r['eolr'], locked, r.get('actual'), r.get('std'), inf, cfg)
+                    # Jim 四欄：颜色／楦号＝手填（不跟鎖定閘）；底模＝LC；IE編號＝公式
+                    color = inf.get('color')
+                    last_no = inf.get('last_no')
+                    t = tooling_by_ma.get((mk, art))
+                    if t is None:
+                        alts = tooling_by_art.get(art) or []
+                        t = alts[0] if len(alts) == 1 else None
+                    sk = (b['model_id'], r['eolr'], locked)
+                    if sk not in stage_cache:
+                        stage_cache[sk] = _stage_name_for_summary(
+                            conn, b['model_id'], r['eolr'], locked)
+                    stage_name = stage_cache[sk]
+                    ie_no = compose_ie_number(mk, art, r['eolr'], stage_name)
+                    rows.append({
+                        'model_id': b['model_id'], 'model_key': b['model_key'], 'shoe': b['shoe'], 'art': art,
+                        'arts': b['arts'], 'header_ids': b['header_ids'], 'eolr': r['eolr'], 'locked': locked,
+                        'season': inf.get('season'), 'labor_count': inf.get('labor_count'),
+                        # ★規格 1-6 / 驗收 (h):沒有鎖定版的列,「右側全部欄位」(含鞋型資訊頁簽)一律「—」;
+                        #   季度、Labor count 在固定區,不屬於那一句,照導入表顯示。
+                        'material': inf.get('material') if locked else None,
+                        'category': inf.get('category') if locked else None,
+                        'mid_size': inf.get('mid_size') if locked else None,
+                        'outsole_size': inf.get('outsole_size') if locked else None,
+                        # Jim 2026-12-12 四欄（鞋型資訊）
+                        'color': color,
+                        'last_no': last_no,
+                        'outsole_tooling': t,
+                        'ie_number': ie_no or None,
+                        'stage_name': stage_name or None,
+                        'has_import': bool(inf), **v})
+        return {'ok': True, 'rows': rows, 'config': cfg}
     finally:
         conn.close()
-    rows = []
-    for b in base['models']:
-        arts = b['arts'] or ['']
-        for art in arts:
-            inf = info.get((b['model_id'], art)) or {}
-            for r in b['rows']:
-                v = summary_row_values(r['eolr'], r.get('locked'), r.get('actual'), r.get('std'), inf, cfg)
-                rows.append({
-                    'model_id': b['model_id'], 'model_key': b['model_key'], 'shoe': b['shoe'], 'art': art,
-                    'arts': b['arts'], 'header_ids': b['header_ids'], 'eolr': r['eolr'], 'locked': bool(r.get('locked')),
-                    'season': inf.get('season'), 'labor_count': inf.get('labor_count'),
-                    # ★規格 1-6 / 驗收 (h):沒有鎖定版的列,「右側全部欄位」(含鞋型資訊頁簽)一律「—」;
-                    #   季度、Labor count 在固定區,不屬於那一句,照導入表顯示。
-                    'material': inf.get('material') if r.get('locked') else None,
-                    'category': inf.get('category') if r.get('locked') else None,
-                    'color': inf.get('color') if r.get('locked') else None,
-                    'mid_size': inf.get('mid_size') if r.get('locked') else None,
-                    'outsole_size': inf.get('outsole_size') if r.get('locked') else None,
-                    'has_import': bool(inf), **v})
-    return {'ok': True, 'rows': rows, 'config': cfg}
 
 
 # ───────────────────────────── 導入表(規格第六節 6-7 ~ 6-17)─────────────────────────────

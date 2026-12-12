@@ -667,6 +667,9 @@
     'sum.material': { zh: '材料類', en: 'Material', vi: 'Vật liệu' },
     'sum.category': { zh: 'Category', en: 'Category', vi: 'Category' },
     'sum.color': { zh: '顏色', en: 'Color', vi: 'Màu' },
+    'sum.last_no': { zh: '楦号', en: 'Last no.', vi: 'Số phom' },
+    'sum.outsole_tooling': { zh: '底模模号', en: 'Outsole tooling', vi: 'Mã số đế' },
+    'sum.ie_number': { zh: 'IE編號', en: 'IE no.', vi: 'Mã số IE' },
     'sum.midsize': { zh: '中碼數', en: 'Mid size', vi: 'Size giữa' },
     'sum.outsole': { zh: '大底碼', en: 'Outsole size', vi: 'Size đế' },
     /* ★2026-10-08 導入表畫面字面(10-08b 第四節 19:繁中 / English / Tiếng Việt 一次給齊) */

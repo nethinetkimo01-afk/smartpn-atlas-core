@@ -20,6 +20,11 @@ def _sample_payload():
         'season': 'FW26',
         'category': 'Originals',
         'material': '网布',
+        'color': '深藍',
+        'last_no': '61BAS',
+        'outsole_tooling': 'AD-68782',
+        'ie_number': 'SIM015-ADIPOWSIMART0160V3',
+        'model_key': 'SIM015-ADIPOW',
         'filename_stem': 'ADIPOW_V3_未審核',
         'labor_count': '',
     }
@@ -72,6 +77,13 @@ class TestIeStandardExportHelpers(unittest.TestCase):
         self.assertIn('PREPARE', iex.SHEET_ORDER)
         self.assertNotIn('PREPARE ', iex.SHEET_ORDER)
 
+    def test_ie_number_compose(self):
+        import database as db
+        self.assertEqual(
+            db.compose_ie_number('SIM015-ADIPOW', 'SIMART01', 60, 'V3'),
+            'SIM015-ADIPOWSIMART0160V3',
+        )
+
     def test_filename_stem_parts(self):
         import ie_standard_export as iex
         self.assertEqual(iex._safe_filename_part('SIM015'), 'SIM015')
@@ -96,9 +108,12 @@ class TestIeStandardExportHelpers(unittest.TestCase):
         self.assertEqual(ws['K6'].value, 'ADIPOW')
         self.assertEqual(str(ws['S6'].value), 'SIMART01')
         self.assertEqual(ws['E11'].value, 60)  # 产量＝EOLR
-        audit_cell = str(ws['S2'].value or '')
-        self.assertIn('未審核', audit_cell)
-        self.assertIn('V3', audit_cell)
+        # Jim 2026-12-12：S2＝IE編號（Model+ART+EOLR+版本）；颜色／楦号／底模有值
+        self.assertEqual(str(ws['S2'].value or ''), 'SIM015-ADIPOWSIMART0160V3')
+        self.assertEqual(str(ws['R7'].value or ''), '深藍')
+        self.assertEqual(str(ws['K8'].value or ''), '61BAS')
+        self.assertEqual(str(ws['R8'].value or ''), 'AD-68782')
+        self.assertEqual(str(ws['B2'].value or ''), '未審核')  # #16 仍可見
         cut = wb['CUTTING']
         # #14 涂边 header（非洪毛邊）
         self.assertIn('涂边', str(cut.cell(5, 22).value or ''))
@@ -115,6 +130,9 @@ class TestIeStandardExportHelpers(unittest.TestCase):
         self.assertIn('列印', html)
         self.assertIn('SUM C2B', html)
         self.assertIn('標準輸出格式.xlsx', html)
+        self.assertIn('SIM015-ADIPOWSIMART0160V3', html)  # IE編號
+        self.assertIn('61BAS', html)  # 楦号
+        self.assertIn('AD-68782', html)  # 底模
         # SUM 金樣橫向區段（非 payload 三欄「區段／产量／人员」直表）
         self.assertIn('电脑针车', html)
         self.assertIn('产量', html)

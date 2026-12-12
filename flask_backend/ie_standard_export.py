@@ -270,16 +270,45 @@ def resolve_export_context(
         shoe = _short_shoe(h['model_name'] or '')
         fname = f'{_safe_filename_part(shoe)}_{_safe_filename_part(stage_name)}_{audit}'
 
+        # Jim 2026-12-12 四欄：颜色／楦号手填（model_art_info）；底模＝LC tooling；IE編號＝公式
+        model_key = ''
+        color = ''
+        last_no = ''
+        outsole_tooling = ''
+        if model_id is not None:
+            mk_row = conn.execute(
+                'SELECT model_key FROM model WHERE id=?', (model_id,)
+            ).fetchone()
+            model_key = (mk_row['model_key'] if mk_row else '') or ''
+            try:
+                info = conn.execute(
+                    'SELECT color, last_no FROM model_art_info WHERE model_id=? AND art=?',
+                    (model_id, art),
+                ).fetchone()
+                if info:
+                    color = (info['color'] or '') if 'color' in info.keys() else ''
+                    last_no = (info['last_no'] or '') if 'last_no' in info.keys() else ''
+            except Exception:
+                pass
+            outsole_tooling = db.lc_outsole_tooling(conn, model_key, art) or ''
+        # header 路也可能有 season/material 以外的 category；鞋型資訊手填優先於空
+        ie_number = db.compose_ie_number(model_key, art, use_eolr, stage_name)
+
         return {
             'ok': True,
             'header_id': header_id,
             'art': art,
             'eolr': use_eolr,
             'model_name': h['model_name'] or '',
+            'model_key': model_key,
             'shoe': shoe,
             'season': h['season'] or '',
             'material': h['material'] or '',
             'category': (h['category'] if 'category' in h.keys() else '') or '',
+            'color': color or '',
+            'last_no': last_no or '',
+            'outsole_tooling': outsole_tooling or '',
+            'ie_number': ie_number,
             'stage_id': stage_id,
             'stage_name': stage_name,
             'audit_status': audit,
@@ -338,6 +367,7 @@ def _hdr_block(meta: dict) -> list[tuple[str, object]]:
         ('鞋型名称', meta['shoe']),
         ('版本', meta['stage_name']),
         ('審核狀態', meta['audit_status']),
+        ('IE編號', meta.get('ie_number') or ''),
         ('Article', meta['art']),
         ('EOLR', meta['eolr']),
         ('TT(秒/双)', meta.get('tt') if meta.get('tt') is not None else ''),
@@ -345,6 +375,9 @@ def _hdr_block(meta: dict) -> list[tuple[str, object]]:
         ('生产季度', meta.get('season') or ''),
         ('鞋型系列', meta.get('category') or ''),
         ('材料类', meta.get('material') or ''),
+        ('颜色', meta.get('color') or ''),
+        ('楦号', meta.get('last_no') or ''),
+        ('底模模号', meta.get('outsole_tooling') or ''),
     ]
 
 
@@ -604,11 +637,12 @@ def _fill_sum_c2b(ws, meta, sheet):
     _set_cell(ws, 6, 20, None)
     _set_cell(ws, 6, 21, None)
     _set_cell(ws, 7, 11, meta.get('material') or '')
-    _set_cell(ws, 7, 18, None)  # 颜色 · #6 空
-    _set_cell(ws, 8, 11, None)  # 楦号
-    _set_cell(ws, 8, 18, None)  # 底模
-    # #16 審核可見欄＋版本（頁首；原 IE編號位留空改標狀態）
-    _set_cell(ws, 2, 19, f"版本:{meta.get('stage_name') or ''}｜{meta.get('audit_status') or ''}")
+    _set_cell(ws, 7, 18, meta.get('color') or None)  # 颜色 · 鞋型資訊手填
+    _set_cell(ws, 8, 11, meta.get('last_no') or None)  # 楦号 · 手填
+    _set_cell(ws, 8, 18, meta.get('outsole_tooling') or None)  # 底模＝LC Update Outsole Tooling
+    # Jim 2026-12-12：S2＝IE編號（Model+ART+EOLR+版本號）；#16 審核另可見（同列左側）
+    _set_cell(ws, 2, 19, meta.get('ie_number') or '')
+    _set_cell(ws, 2, 2, meta.get('audit_status') or '')
     eolr = meta.get('eolr')
     for col in (5, 8, 11, 14, 17, 20):
         _set_cell(ws, 11, col, eolr)  # #13 产量＝EOLR
@@ -788,10 +822,11 @@ def _fill_sum_stock_full(ws, meta, c2b_sheet):
     _set_cell(ws, 6, 18, None)
     _set_cell(ws, 6, 19, None)
     _set_cell(ws, 7, 10, meta.get('material') or '')
-    _set_cell(ws, 7, 17, None)
-    _set_cell(ws, 8, 10, None)
-    _set_cell(ws, 8, 17, None)
-    _set_cell(ws, 2, 18, f"版本:{meta.get('stage_name') or ''}｜{meta.get('audit_status') or ''}")
+    _set_cell(ws, 7, 17, meta.get('color') or None)
+    _set_cell(ws, 8, 10, meta.get('last_no') or None)
+    _set_cell(ws, 8, 17, meta.get('outsole_tooling') or None)
+    _set_cell(ws, 2, 18, meta.get('ie_number') or '')
+    _set_cell(ws, 2, 2, meta.get('audit_status') or '')
     eolr = meta.get('eolr')
     for col in (6, 9, 12, 15, 18):
         _set_cell(ws, 11, col, eolr)
@@ -968,6 +1003,10 @@ def build_print_html(payload: dict) -> str:
         '<span style="margin-left:12px;color:#555">版面＝標準輸出格式.xlsx（金樣）</span></div>',
         f'<h1>{_esc(_txt(meta["shoe"]))} · {_esc(_txt(meta["stage_name"]))} · '
         f'<span class="audit">{_esc(_txt(meta["audit_status"]))}</span></h1>',
+        f'<div>IE編號：{_esc(_txt(meta.get("ie_number") or ""))}　'
+        f'颜色：{_esc(_txt(meta.get("color") or ""))}　'
+        f'楦号：{_esc(_txt(meta.get("last_no") or ""))}　'
+        f'底模模号：{_esc(_txt(meta.get("outsole_tooling") or ""))}</div>',
     ]
     for name in SHEET_ORDER:
         sheet = payload['sheets'][name]

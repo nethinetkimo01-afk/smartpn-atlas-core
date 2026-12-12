@@ -2217,6 +2217,37 @@ MIGRATIONS = [
             'DROP TABLE IF EXISTS lc_cost',
         ],
     },
+    {
+        'id': 'M066',
+        'desc': (
+            '2026-12-12 Jim 鞋型資訊四欄硬鎖：`model_art_info.last_no`（楦号・手填）；'
+            '颜色沿用 `color` 手填；底模模号＝LC `Update Outsole Tooling`（lc_cost.tooling）自動；'
+            'IE編號＝Model+ART+EOLR+版本號自動（不存欄）。可回退：DROP COLUMN last_no。'),
+        'sql': [
+            'ALTER TABLE model_art_info ADD COLUMN last_no TEXT',
+        ],
+        'down': [
+            # SQLite <3.35 無 DROP COLUMN；重建縮回舊欄集
+            '''CREATE TABLE model_art_info__m066 (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_id INTEGER NOT NULL REFERENCES model(id) ON DELETE CASCADE,
+                art TEXT NOT NULL,
+                season TEXT, material TEXT, category TEXT, color TEXT,
+                mid_size TEXT, outsole_size TEXT,
+                hc_cs REAL, hc_assembly REAL, hc_stf REAL,
+                labor_count TEXT,
+                updated_at TEXT, updated_by TEXT,
+                UNIQUE (model_id, art))''',
+            '''INSERT INTO model_art_info__m066
+                (id, model_id, art, season, material, category, color, mid_size, outsole_size,
+                 hc_cs, hc_assembly, hc_stf, labor_count, updated_at, updated_by)
+               SELECT id, model_id, art, season, material, category, color, mid_size, outsole_size,
+                      hc_cs, hc_assembly, hc_stf, labor_count, updated_at, updated_by
+                 FROM model_art_info''',
+            'DROP TABLE model_art_info',
+            'ALTER TABLE model_art_info__m066 RENAME TO model_art_info',
+        ],
+    },
 ]
 
 # ── R12-D1／D2：表重建（補 FK/UNIQUE）與 migration 回退 ────────────────────────

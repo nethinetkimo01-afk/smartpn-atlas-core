@@ -117,6 +117,9 @@ tr.nolock td.mp,tr.nolock td.effcsa-cell,tr.nolock td.effc2b-cell{color:#a9b0c0}
 /* 選中的頁簽與正下方表頭同底色、中間不留縫(往下多蓋 1px 吃掉表頭上緣那條線);沒選中的底色較淡(規格 頁簽位置 條 5) */
 .gtab{padding:6px 16px;border:1px solid #cbd5e6;border-bottom:none;background:#f7f9fd;color:#6b7a99;border-radius:5px 5px 0 0;cursor:pointer;font-size:13px;white-space:nowrap;line-height:20px}
 .gtab.on{background:#eef2fa;color:#1a2744;font-weight:700;position:relative;z-index:9;margin-bottom:-1px;padding-bottom:7px}
+/* Jim 2026-12-12：鞋型資訊手填（颜色／楦号）＝黃底，與編輯頁手填源頭同色 */
+input.info-hf{width:100%;box-sizing:border-box;border:1px solid #e0b98c;background:#fff4e5;border-radius:3px;padding:2px 4px;font-size:12px;font-family:inherit;color:#1a2744}
+input.info-hf:focus{outline:2px solid #e0b98c;outline-offset:0}
 #imp-modal{position:fixed;inset:0;background:rgba(20,30,50,.45);z-index:200;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:30px 12px}
 .imp-box{background:#fff;border-radius:8px;max-width:980px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.3)}
 .imp-hd{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-bottom:1px solid #e2e8f3}
@@ -482,8 +485,10 @@ const GROUPS = {
   pph: [['cs','sum.cs_st'],['assembly','seg.assembly'],['stf','seg.stf'],['csa','sum.csa'],['c2b','sum.c2b']],
   std: [['cutting','seg.cutting'],['stitching','seg.stitching'],['assembly','seg.assembly'],['stf','seg.stf'],['total','sum.stdtotal']],
   eff: [['hc_cs','sum.hc_cs'],['hc_assembly','sum.hc_asm'],['hc_stf','sum.hc_stf'],['e_pph_csa','sum.epph_csa'],['e_pph_c2b','sum.epph_c2b'],['diff_csa','sum.diff_csa'],['diff_c2b','sum.diff_c2b']],
-  info:[['material','sum.material'],['category','sum.category'],['color','sum.color'],['mid_size','sum.midsize'],['outsole_size','sum.outsole']]
+  // Jim 2026-12-12：四欄在鞋型資訊 — 颜色／楦号手填；底模＝LC；IE編號＝公式；其餘導入欄保留
+  info:[['color','sum.color'],['last_no','sum.last_no'],['outsole_tooling','sum.outsole_tooling'],['ie_number','sum.ie_number'],['material','sum.material'],['category','sum.category'],['mid_size','sum.midsize'],['outsole_size','sum.outsole']]
 };
+const INFO_HANDFILL = {color:1, last_no:1};   // 可手填存檔；底模／IE編號唯讀
 const GORDER = ['hc','pph','std','eff','info'];
 const GTAB_KEY = {hc:'list.gtab.hc', pph:'list.gtab.pph', std:'list.gtab.std', eff:'list.gtab.eff', info:'list.gtab.info'};
 // ★規格 3-1:只有人數頁簽的 CSA、C2B 兩欄是整數(後端已無條件進位);其餘所有數字欄一律畫到小數第一位,值那一層不動
@@ -492,6 +497,32 @@ function fmtV(g,k,v){
   if(g==='info') return esc(v);
   if(g==='hc' && (k==='csa'||k==='c2b')) return String(Math.round(Number(v)));
   return Number(v).toFixed(1);
+}
+function fmtInfoCell(r,k){
+  // Jim 四欄：颜色／楦号＝黃底手填；底模／IE編號＝自動唯讀
+  if(INFO_HANDFILL[k] && CAN_EDIT() && r.model_id){
+    const val=(r[k]==null||r[k]==='')?'':String(r[k]);
+    const ik=k==='last_no'?'last_no':k;
+    return '<input class="info-hf" data-field="'+k+'" data-model="'+r.model_id+'" data-art="'+esc(r.art||'')+'" value="'+esc(val)+'" title="'+esc(AtlasI18n.t('sum.'+ik))+'" />';
+  }
+  return fmtV('info',k,r[k]);
+}
+async function saveInfoHandfill(inp){
+  if(!inp||!CAN_EDIT()) return;
+  const field=inp.getAttribute('data-field');
+  const mid=inp.getAttribute('data-model');
+  const art=inp.getAttribute('data-art')||'';
+  const body={model_id:Number(mid), art:art};
+  body[field]=inp.value;
+  try{
+    const j=await api('/api/ie/model_art_handfill',{method:'POST',body:JSON.stringify(body)});
+    SUM.forEach(row=>{
+      if(String(row.model_id)===String(mid) && String(row.art||'')===art){
+        if(j.color!==undefined) row.color=j.color;
+        if(j.last_no!==undefined) row.last_no=j.last_no;
+      }
+    });
+  }catch(e){ msg(String(e&&e.message||e), false); }
 }
 function buildTabs(){
   const box=$('gtabs'); if(!box) return;
@@ -606,7 +637,7 @@ function render(){
          '<td class="effcsa-cell mp">'+fmtV('eff','csa',r.eff_csa)+'</td>'+
          '<td class="effc2b-cell mp">'+fmtV('eff','c2b',r.eff_c2b)+'</td>'+
          groupCells((g,k)=>{
-           if(g==='info') return fmtV('info',k,r[k]);
+           if(g==='info') return fmtInfoCell(r,k);
            return fmtV(g,k,(r[g]||{})[k]);
          })+'</tr>';
     });
@@ -660,7 +691,17 @@ function render(){
   bindRows();
   bindArtsToggles($('grid'));
   bindFilterBtns();
+  bindInfoHandfill($('grid'));
   applyFreeze();
+}
+function bindInfoHandfill(root){
+  if(!root) return;
+  root.querySelectorAll('input.info-hf').forEach(inp=>{
+    inp.addEventListener('click',e=>e.stopPropagation());
+    inp.addEventListener('mousedown',e=>e.stopPropagation());
+    inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); inp.blur(); }});
+    inp.addEventListener('change',()=>saveInfoHandfill(inp));
+  });
 }
 
 // ══ 往來 020 · 10_SPEC §5-2-F 欄位篩選（固定區）＋ CHG-20261119-09／J11（可見變動欄）════════
