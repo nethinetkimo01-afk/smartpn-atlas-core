@@ -143,13 +143,17 @@ class TestIeStandardExportHelpers(unittest.TestCase):
         self.assertNotIn('<th>區段</th>', html)
         self.assertNotIn('<th>产量(双/H)</th>', html)
         self.assertNotIn('<th>人员</th>', html)
-        # Jim 2026-12-12 版面 polish：直式／正文 12pt／禁全表格線
+        # Jim 2026-12-12 HARD：直式／字級＝金樣逐格／禁全表格線／禁自創加大
         self.assertIn('portrait', html)
         self.assertNotIn('size:landscape', html)
-        self.assertIn('font-size:12pt', html)
+        self.assertIn('font-family:Arial', html)
+        self.assertIn('font-size:28pt', html)  # 頁標題
+        self.assertIn('font-size:14pt', html)  # SUM 正文
+        self.assertIn('font-size:12pt', html)  # 流程表正文
         self.assertIn('table.shell td{border:none', html)
         self.assertIn('border-top:', html)  # 金樣必要線（inline）
         self.assertGreater(html.count('<td'), html.count('border-top:'))  # 有無框空格
+        self.assertIn('<colgroup>', html)  # 欄寬跟金樣
 
     def test_pdf_bytes_template_shell(self):
         import ie_standard_export as iex
