@@ -106,19 +106,32 @@ class TestIeStandardExportHelpers(unittest.TestCase):
         self.assertEqual(cut.cell(8, 6).value, '前片')
         self.assertEqual(cut.cell(8, 22).value, 4.2)  # 涂边標時
 
-    def test_print_html_handles_int_meta(self):
+    def test_print_html_matches_template_shell(self):
+        """列印＝金樣外形：橫向 SUM 矩陣／CUTTING 寬表 merge；禁三欄直表另殼。"""
         import ie_standard_export as iex
         html = iex.build_print_html(_sample_payload())
         self.assertIn('未審核', html)
         self.assertIn('60', html)
         self.assertIn('列印', html)
         self.assertIn('SUM C2B', html)
+        self.assertIn('標準輸出格式.xlsx', html)
+        # SUM 金樣橫向區段（非 payload 三欄「區段／产量／人员」直表）
+        self.assertIn('电脑针车', html)
+        self.assertIn('产量', html)
+        self.assertIn('colspan=', html)  # merge 意
+        self.assertIn('涂边', html)
+        self.assertNotIn('洪毛邊', html)
+        # 舊三欄直表欄頭不得當主表 thead
+        self.assertNotIn('<th>區段</th>', html)
+        self.assertNotIn('<th>产量(双/H)</th>', html)
+        self.assertNotIn('<th>人员</th>', html)
 
-    def test_pdf_bytes_cjk(self):
+    def test_pdf_bytes_template_shell(self):
         import ie_standard_export as iex
         data = iex.build_pdf_bytes(_sample_payload())
         self.assertTrue(data.startswith(b'%PDF'))
-        self.assertGreater(len(data), 1000)
+        # 同源寬表 PDF 應明顯大於舊三欄簡表（~40KB）
+        self.assertGreater(len(data), 20000)
 
 
 if __name__ == '__main__':

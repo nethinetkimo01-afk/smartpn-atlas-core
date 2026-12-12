@@ -2,10 +2,13 @@
 """IE 標準輸出（唯一鍵：Model + ART + EOLR）· CHG-20261205-01 / WD-ME129-PACK-01
 
 規格：docs/ie-export-button-spec-v2-20261205.md（#15/#16）
++ docs/ie-export-print-pdf-same-as-excel-ruling-20261212.md（列印／PDF＝Excel 金樣外形）
 + docs/ie-export-per-version-ruling-20261212.md（版本頁必帶眼前 stage_id）
 - 一檔＝一唯一鍵；九頁；禁 tab 尾空白
 - 檔名 {鞋型}_{版本}_{審核|未審核}
 - 檔內可見審核|未審核；IE master；xlsx 填值不發明公式
+- 列印／PDF／Excel 同源：填 `ie-standard-export-template.xlsx`（Jim「標準輸出格式.xlsx」）
+- 禁止列印另造三欄直表 HTML 冒充標準
 - 不冒充舊 /api/ie/export/<header_id>
 - tip：ie_process 空時讀 model_ie_process（同 API；不另開端點）
 """
@@ -799,15 +802,19 @@ def _fill_sum_stock_full(ws, meta, c2b_sheet):
     _set_cell(ws, 14, 15, roll.get('stock_tct') if roll.get('stock_tct') != '' else None)
 
 
-def build_xlsx_bytes(payload: dict) -> bytes:
-    """依標準範本外形填值（表數／表名／欄序）；#9 去 PREPARE 尾空白；不發明公式。"""
+def _build_filled_workbook(payload: dict):
+    """同源金樣殼：複製 `ie-standard-export-template.xlsx` 再填值（#9／#14／#16）。
+
+    金樣原名：Jim「標準輸出格式.xlsx」→ `docs/standards/ie-standard-export-template.xlsx`
+    （runtime：`flask_backend/standards/ie-standard-export-template.xlsx`）。
+    Excel／列印／PDF 皆由此 workbook 出發，禁止另造三欄直表。
+    """
     from openpyxl import Workbook, load_workbook
 
     meta = payload['meta']
     sheets = payload['sheets']
     tpl = _template_path()
     if not tpl:
-        # 無範本時退回最小九頁形狀（仍禁尾空白）— 不應在 tip pack 發生
         wb = Workbook()
         wb.remove(wb.active)
         for name in SHEET_ORDER:
@@ -818,16 +825,12 @@ def build_xlsx_bytes(payload: dict) -> bytes:
             ws.append(sheets[name]['columns'])
             for row in sheets[name]['rows']:
                 ws.append([row.get(c, '') for c in sheets[name]['columns']])
-        buf = io.BytesIO()
-        wb.save(buf)
-        return buf.getvalue()
+        return wb
 
     wb = load_workbook(tpl)
-    # #9：PREPARE 尾空白 → 去尾
     if 'PREPARE ' in wb.sheetnames:
         ws = wb['PREPARE ']
         ws.title = 'PREPARE'
-    # 確保九頁齊、順序正確
     missing = [n for n in SHEET_ORDER if n not in wb.sheetnames]
     if missing:
         raise RuntimeError(f'template missing sheets: {missing}')
@@ -842,55 +845,138 @@ def build_xlsx_bytes(payload: dict) -> bytes:
     _fill_prepare(wb['PREPARE'], meta, sheets['PREPARE'])
     _fill_stock(wb['STOCK'], meta, sheets['STOCK'])
 
-    # 維持 SHEET_ORDER
     for i, name in enumerate(SHEET_ORDER):
         wb.move_sheet(name, offset=i - wb.sheetnames.index(name))
+    return wb
 
+
+def build_xlsx_bytes(payload: dict) -> bytes:
+    """依標準範本外形填值（表數／表名／欄序）；#9 去 PREPARE 尾空白；不發明公式。"""
+    wb = _build_filled_workbook(payload)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
 
 
+def _display_cell_value(value) -> str:
+    """Print/PDF 顯示值：已填值照出；殘留公式不發明計算結果（空白）。"""
+    if value is None:
+        return ''
+    if isinstance(value, bool):
+        return 'TRUE' if value else 'FALSE'
+    if isinstance(value, (int, float)):
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value)
+    s = str(value).strip()
+    if s.startswith('='):
+        return ''
+    return s
+
+
+def _sheet_render_bounds(name: str, sheet: dict, ws) -> tuple[int, int]:
+    """列印／PDF 裁切範圍：金樣外形＋本檔資料列；避開範本殘列。"""
+    n_rows = len(sheet.get('rows') or [])
+    if name in ('SUM C2B', 'SUM STOCK'):
+        max_row = 28
+        max_col = 22
+    elif name == 'CUTTING':
+        max_row = max(12, 8 + n_rows + 1)
+        max_col = 32
+    elif name in ('AC', 'CS'):
+        max_row = max(12, 9 + n_rows + 1)
+        max_col = 20
+    elif name in ('STITCHING', 'ASSEMBLLY'):
+        max_row = max(12, 8 + n_rows + 1)
+        max_col = 20
+    elif name == 'PREPARE':
+        max_row = max(12, 7 + n_rows * 2 + 2)
+        max_col = 18
+    else:  # STOCK
+        max_row = max(12, 8 + n_rows + 1)
+        max_col = 18
+    max_row = min(max_row, ws.max_row or max_row)
+    max_col = min(max_col, ws.max_column or max_col)
+    return max_row, max_col
+
+
+def _merge_span_maps(ws, max_row: int, max_col: int):
+    """回傳 top-left → (rowspan, colspan)，以及被 merge 覆蓋而應跳過的格子。"""
+    spans = {}
+    skip = set()
+    for mr in ws.merged_cells.ranges:
+        r1, c1, r2, c2 = mr.min_row, mr.min_col, mr.max_row, mr.max_col
+        if r1 > max_row or c1 > max_col:
+            continue
+        r2 = min(r2, max_row)
+        c2 = min(c2, max_col)
+        rs = r2 - r1 + 1
+        cs = c2 - c1 + 1
+        if rs <= 1 and cs <= 1:
+            continue
+        spans[(r1, c1)] = (rs, cs)
+        for r in range(r1, r2 + 1):
+            for c in range(c1, c2 + 1):
+                if (r, c) != (r1, c1):
+                    skip.add((r, c))
+    return spans, skip
+
+
+def _sheet_to_html_table(ws, name: str, sheet: dict) -> str:
+    max_row, max_col = _sheet_render_bounds(name, sheet, ws)
+    spans, skip = _merge_span_maps(ws, max_row, max_col)
+    parts = ['<table class="shell">']
+    for r in range(1, max_row + 1):
+        parts.append('<tr>')
+        for c in range(1, max_col + 1):
+            if (r, c) in skip:
+                continue
+            rs, cs = spans.get((r, c), (1, 1))
+            text = _display_cell_value(ws.cell(r, c).value)
+            attrs = []
+            if rs > 1:
+                attrs.append(f'rowspan="{rs}"')
+            if cs > 1:
+                attrs.append(f'colspan="{cs}"')
+            attr = (' ' + ' '.join(attrs)) if attrs else ''
+            parts.append(f'<td{attr}>{_esc(text)}</td>')
+        parts.append('</tr>')
+    parts.append('</table>')
+    return ''.join(parts)
+
+
 def build_print_html(payload: dict) -> str:
+    """列印＝金樣外形（填好的 workbook 格子＋merge），禁三欄直表另殼。"""
     meta = payload['meta']
+    wb = _build_filled_workbook(payload)
     parts = [
         '<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8">',
         f'<title>{_esc(_txt(meta["filename_stem"]))}</title>',
         '<style>',
-        'body{font-family:"Microsoft YaHei","Noto Sans CJK TC",sans-serif;font-size:12px;color:#111;margin:16px}',
-        'h1{font-size:16px;margin:0 0 8px} h2{font-size:14px;margin:24px 0 8px;border-bottom:1px solid #333;page-break-before:always}',
+        'body{font-family:"Microsoft YaHei","Noto Sans CJK TC",sans-serif;font-size:11px;color:#111;margin:12px}',
+        'h1{font-size:15px;margin:0 0 6px}',
+        'h2{font-size:13px;margin:20px 0 6px;border-bottom:1px solid #333;page-break-before:always}',
         'h2:first-of-type{page-break-before:avoid}',
-        'table{border-collapse:collapse;width:100%;margin:8px 0 16px}',
-        'th,td{border:1px solid #999;padding:4px 6px;text-align:left}',
-        'th{background:#1a2744;color:#fff} .meta td{border:none;padding:2px 8px 2px 0}',
-        '.audit{font-weight:700;color:#0a5} @media print{.noprint{display:none} h2{page-break-before:always}}',
+        'table.shell{border-collapse:collapse;width:100%;margin:6px 0 14px;table-layout:fixed}',
+        'table.shell td{border:1px solid #888;padding:2px 4px;vertical-align:middle;word-wrap:break-word;white-space:pre-wrap}',
+        '.audit{font-weight:700;color:#0a5}',
+        '.note{font-size:10px;color:#555;margin-top:8px}',
+        '@media print{.noprint{display:none} h2{page-break-before:always} body{margin:0}}',
+        '@page{size:landscape}',
         '</style></head><body>',
-        '<div class="noprint"><button onclick="window.print()">列印</button></div>',
+        '<div class="noprint"><button onclick="window.print()">列印</button>',
+        '<span style="margin-left:12px;color:#555">版面＝標準輸出格式.xlsx（金樣）</span></div>',
         f'<h1>{_esc(_txt(meta["shoe"]))} · {_esc(_txt(meta["stage_name"]))} · '
         f'<span class="audit">{_esc(_txt(meta["audit_status"]))}</span></h1>',
-        '<table class="meta">',
     ]
-    for label, val in _hdr_block(meta):
-        parts.append(f'<tr><td><b>{_esc(_txt(label))}</b></td><td>{_esc(_txt(val))}</td></tr>')
-    parts.append('</table>')
     for name in SHEET_ORDER:
         sheet = payload['sheets'][name]
-        parts.append(f'<h2>{_esc(_txt(name))} — {_esc(_txt(sheet.get("title") or ""))}</h2>')
-        parts.append('<table><thead><tr>')
-        for c in sheet['columns']:
-            parts.append(f'<th>{_esc(_txt(c))}</th>')
-        parts.append('</tr></thead><tbody>')
-        if not sheet['rows']:
-            parts.append(f'<tr><td colspan="{len(sheet["columns"])}">（無明細）</td></tr>')
-        for row in sheet['rows']:
-            parts.append('<tr>')
-            for c in sheet['columns']:
-                parts.append(f'<td>{_esc(_txt(row.get(c, "")))}</td>')
-            parts.append('</tr>')
-        parts.append('</tbody></table>')
+        parts.append(f'<h2>{_esc(_txt(name))}</h2>')
+        parts.append(_sheet_to_html_table(wb[name], name, sheet))
     parts.append(
-        f'<div style="margin-top:24px;font-size:11px;color:#555">版本：{_esc(_txt(meta["stage_name"]))}　'
-        f'狀態：{_esc(_txt(meta["audit_status"]))}</div>'
+        f'<div class="note">版本：{_esc(_txt(meta["stage_name"]))}　'
+        f'狀態：{_esc(_txt(meta["audit_status"]))}　'
+        f'外形金樣：標準輸出格式.xlsx → ie-standard-export-template.xlsx</div>'
     )
     parts.append('</body></html>')
     return ''.join(parts)
@@ -931,54 +1017,81 @@ def _register_pdf_font():
     return 'Helvetica'
 
 
+def _sheet_to_pdf_table(ws, name: str, sheet: dict, font_name: str, cell_style, Paragraph):
+    """同源金樣格子 → reportlab Table（含 SPAN＝merge）。"""
+    from reportlab.platypus import Table, TableStyle
+    from reportlab.lib import colors
+
+    max_row, max_col = _sheet_render_bounds(name, sheet, ws)
+    spans, _skip = _merge_span_maps(ws, max_row, max_col)
+    data = []
+    for r in range(1, max_row + 1):
+        row = []
+        for c in range(1, max_col + 1):
+            text = _display_cell_value(ws.cell(r, c).value)
+            # Paragraph 讓長雙語欄頭可換行
+            row.append(Paragraph(_pdf_escape(text, font_name), cell_style) if text else '')
+        data.append(row)
+    # 欄寬均分橫向頁
+    page_w = 842 - 36  # landscape A4 approx usable
+    col_w = max(14, page_w / max_col)
+    t = Table(data, colWidths=[col_w] * max_col, repeatRows=0)
+    style_cmds = [
+        ('FONTNAME', (0, 0), (-1, -1), font_name),
+        ('FONTSIZE', (0, 0), (-1, -1), 5.5),
+        ('GRID', (0, 0), (-1, -1), 0.2, colors.grey),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 1),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 1),
+        ('TOPPADDING', (0, 0), (-1, -1), 1),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 1),
+    ]
+    for (r1, c1), (rs, cs) in spans.items():
+        # reportlab: (col, row) 0-index
+        style_cmds.append(('SPAN', (c1 - 1, r1 - 1), (c1 - 1 + cs - 1, r1 - 1 + rs - 1)))
+    t.setStyle(TableStyle(style_cmds))
+    return t
+
+
 def build_pdf_bytes(payload: dict) -> bytes:
-    """Multi-page PDF（同資料內容；值表；不發明公式）。"""
+    """PDF＝與 Excel 同源金樣版面（填好的 workbook＋merge），禁三欄直表另殼。"""
     try:
-        from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4, landscape
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, PageBreak
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak
     except ImportError as e:
         raise RuntimeError('reportlab not installed') from e
 
     font_name = _register_pdf_font()
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=24, rightMargin=24, topMargin=24, bottomMargin=24)
+    doc = SimpleDocTemplate(
+        buf, pagesize=landscape(A4),
+        leftMargin=18, rightMargin=18, topMargin=18, bottomMargin=18,
+    )
     styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle(name='CJKTitle', fontName=font_name, fontSize=12, leading=16, spaceAfter=6))
-    styles.add(ParagraphStyle(name='CJKBody', fontName=font_name, fontSize=8, leading=11))
+    styles.add(ParagraphStyle(name='CJKTitle', fontName=font_name, fontSize=11, leading=14, spaceAfter=4))
+    styles.add(ParagraphStyle(name='CJKCell', fontName=font_name, fontSize=5.5, leading=7))
+    styles.add(ParagraphStyle(name='CJKBody', fontName=font_name, fontSize=8, leading=10))
     story = []
     meta = payload['meta']
+    wb = _build_filled_workbook(payload)
     title = f'{meta["shoe"]} | {meta["stage_name"]} | {meta["audit_status"]}'
     story.append(Paragraph(_pdf_escape(title, font_name), styles['CJKTitle']))
-    story.append(Spacer(1, 8))
+    story.append(Paragraph(
+        _pdf_escape('外形金樣：標準輸出格式.xlsx → ie-standard-export-template.xlsx', font_name),
+        styles['CJKBody'],
+    ))
+    story.append(Spacer(1, 6))
 
     for i, name in enumerate(SHEET_ORDER):
         if i:
             story.append(PageBreak())
         sheet = payload['sheets'][name]
-        story.append(Paragraph(_pdf_escape(f'{name} — {sheet.get("title") or ""}', font_name), styles['CJKTitle']))
-        hdr_lines = '　'.join(f'{k}:{_txt(v)}' for k, v in sheet['header'])
-        story.append(Paragraph(_pdf_escape(hdr_lines, font_name), styles['CJKBody']))
+        story.append(Paragraph(_pdf_escape(name, font_name), styles['CJKTitle']))
+        story.append(_sheet_to_pdf_table(ws=wb[name], name=name, sheet=sheet,
+                                         font_name=font_name, cell_style=styles['CJKCell'],
+                                         Paragraph=Paragraph))
         story.append(Spacer(1, 6))
-        data = [sheet['columns']]
-        for row in sheet['rows'][:80]:
-            data.append([_cell(row.get(c, '')) for c in sheet['columns']])
-        if len(sheet['rows']) > 80:
-            data.append(['…'] + [''] * (len(sheet['columns']) - 1))
-        if len(data) == 1:
-            data.append(['（無明細）'] + [''] * (len(sheet['columns']) - 1))
-        t = Table(data, repeatRows=1)
-        t.setStyle(TableStyle([
-            ('FONTNAME', (0, 0), (-1, -1), font_name),
-            ('FONTSIZE', (0, 0), (-1, -1), 7),
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1A2744')),
-            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-            ('GRID', (0, 0), (-1, -1), 0.25, colors.grey),
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ]))
-        story.append(t)
-        story.append(Spacer(1, 8))
         story.append(Paragraph(
             _pdf_escape(f'版本：{meta["stage_name"]}　狀態：{meta["audit_status"]}', font_name),
             styles['CJKBody'],
