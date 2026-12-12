@@ -1,0 +1,490 @@
+# -*- coding: utf-8 -*-
+"""IE 標準輸出（唯一鍵：Model + ART + EOLR）· CHG-20261205-01 / WD-ME129-PACK-01
+
+規格：docs/ie-export-button-spec-v2-20261205.md（#15/#16）
+- 一檔＝一唯一鍵；九頁；禁 tab 尾空白
+- 檔名 {鞋型}_{版本}_{審核|未審核}
+- 檔內可見審核|未審核；IE master；xlsx 填值不發明公式
+- 不冒充舊 /api/ie/export/<header_id>
+"""
+from __future__ import annotations
+
+import io
+import re
+from html import escape as _esc
+
+import database as db
+
+# #9：tab 名禁尾空白（範本「PREPARE 」→「PREPARE」）
+SHEET_ORDER = [
+    'SUM C2B',
+    'CUTTING',
+    'AC',
+    'CS',
+    'STITCHING',
+    'ASSEMBLLY',
+    'SUM STOCK',
+    'PREPARE',
+    'STOCK',
+]
+
+AC_ZONES = {'ATOM', 'Laser', 'EMMA', 'YINGHUI', '移印', '轉印'}
+CUTTING_MACHINE = {'裁斷機', '裁斷手工'}
+CS_ZONE = '電腦針車'
+PREPARE_ZONES = {'打粗', '照射', '水洗'}
+STOCK_ZONES = {'貼底'}
+
+
+def _short_shoe(model_name: str) -> str:
+    if not model_name:
+        return '未命名'
+    s = re.sub(r'\s+Target Output.*$', '', model_name, flags=re.I)
+    s = re.sub(r'\s{2,}', ' ', s).strip()
+    return s or '未命名'
+
+
+def _safe_filename_part(s: str) -> str:
+    s = (s or '').strip()
+    s = re.sub(r'[\\/:*?"<>|\r\n\t]+', '-', s)
+    s = re.sub(r'\s+', '', s)
+    return s or 'X'
+
+
+def _audit_label(conn, header_id: int, stage_id) -> str:
+    """審核＝該版本 manager 已按確認（ie_review.status=approved）；否則未審核。"""
+    if not stage_id:
+        return '未審核'
+    row = conn.execute(
+        "SELECT 1 FROM ie_review WHERE header_id=? AND stage_id=? AND status='approved' LIMIT 1",
+        (header_id, stage_id),
+    ).fetchone()
+    return '審核' if row else '未審核'
+
+
+def _load_process_rows(conn, header_id: int, art: str, stage_id, segment: str):
+    stage_filter = ' AND stage_id=?' if stage_id else ''
+    params = [header_id, segment, art]
+    if stage_id:
+        params.append(stage_id)
+    # art 過濾：列屬該 ART，或 art 空白（header 共用列）
+    rows = conn.execute(
+        '''
+        SELECT id, zone, seq, process_name, part_name, flag, art,
+               normal_time, allowance_pct, standard_time, tct,
+               actual_operators, machine, cut_per_hour, qty_per_pair,
+               layers_per_cut, process_name_vi, process_name_zh, mat_cat,
+               equipment_type, interlock_cut,
+               post_marking_std, post_marking_ops,
+               post_skiving_std, post_skiving_ops,
+               post_attach_std, post_attach_ops,
+               post_edge_std, post_edge_ops,
+               post_heat_std, post_heat_ops,
+               post_polish_std, post_polish_ops,
+               value_type, is_locked, source_sheet, formula
+        FROM ie_process
+        WHERE header_id=? AND segment=?
+          AND (flag IS NULL OR flag != 'deleted')
+          AND (art IS NULL OR art='' OR art=?)
+        ''' + stage_filter + '''
+        ORDER BY zone, seq ASC, id
+        ''',
+        params,
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def resolve_export_context(header_id: int, art: str, eolr: int | None = None) -> dict:
+    """Resolve meta for one unique key. Returns ok/error + fields for filename/header."""
+    conn = db.get_conn()
+    try:
+        h = conn.execute('SELECT * FROM ob_header WHERE id=?', (header_id,)).fetchone()
+        if not h:
+            return {'ok': False, 'error': '鞋型不存在'}
+        art = (art or '').strip()
+        if not art:
+            return {'ok': False, 'error': 'art required'}
+        art_ok = conn.execute(
+            'SELECT 1 FROM ob_articles WHERE header_id=? AND art=? LIMIT 1',
+            (header_id, art),
+        ).fetchone()
+        if not art_ok:
+            return {'ok': False, 'error': f'ART 不屬於此鞋型：{art}'}
+        use_eolr = int(eolr) if eolr is not None else int(h['eolr'] or 0)
+        if use_eolr and int(h['eolr'] or 0) and use_eolr != int(h['eolr']):
+            return {'ok': False, 'error': f'EOLR 不符（列={use_eolr}，header={h["eolr"]}）'}
+        use_eolr = int(h['eolr'] or use_eolr or 0)
+
+        stage_id = db._effective_stage_id(conn, header_id)
+        stage_row = None
+        if stage_id:
+            stage_row = conn.execute(
+                'SELECT id, stage_name, COALESCE(is_approved,0) AS is_approved FROM ie_stage WHERE id=?',
+                (stage_id,),
+            ).fetchone()
+        stage_name = (stage_row['stage_name'] if stage_row else None) or '無版本'
+        audit = _audit_label(conn, header_id, stage_id)
+        shoe = _short_shoe(h['model_name'] or '')
+        fname = f'{_safe_filename_part(shoe)}_{_safe_filename_part(stage_name)}_{audit}'
+
+        # CT for TT（#13）：優先取有效版非零 tct 中位數
+        ct_row = conn.execute(
+            '''
+            SELECT tct FROM ie_process
+            WHERE header_id=? AND (art IS NULL OR art='' OR art=?)
+              AND tct IS NOT NULL AND tct > 0
+              AND (flag IS NULL OR flag != 'deleted')
+            ''' + (' AND stage_id=?' if stage_id else '') + '''
+            ORDER BY id LIMIT 1
+            ''',
+            ([header_id, art, stage_id] if stage_id else [header_id, art]),
+        ).fetchone()
+        ct = ct_row['tct'] if ct_row else None
+
+        return {
+            'ok': True,
+            'header_id': header_id,
+            'art': art,
+            'eolr': use_eolr,
+            'model_name': h['model_name'] or '',
+            'shoe': shoe,
+            'season': h['season'] or '',
+            'material': h['material'] or '',
+            'category': (h['category'] if 'category' in h.keys() else '') or '',
+            'stage_id': stage_id,
+            'stage_name': stage_name,
+            'audit_status': audit,
+            'filename_stem': fname,
+            'ct': ct,
+            'tt': ct,  # #13 TT＝CT
+        }
+    finally:
+        conn.close()
+
+
+def build_export_payload(header_id: int, art: str, eolr: int | None = None) -> dict:
+    meta = resolve_export_context(header_id, art, eolr)
+    if not meta.get('ok'):
+        return meta
+    conn = db.get_conn()
+    try:
+        stage_id = meta['stage_id']
+        cutting = _load_process_rows(conn, header_id, art, stage_id, 'cutting')
+        stitching = _load_process_rows(conn, header_id, art, stage_id, 'stitching')
+        assembly = _load_process_rows(conn, header_id, art, stage_id, 'assembly')
+        stf = _load_process_rows(conn, header_id, art, stage_id, 'stf')
+
+        sheets = {
+            'SUM C2B': _sheet_sum_c2b(meta, cutting, stitching, assembly, stf),
+            'CUTTING': _sheet_cutting(meta, cutting),
+            'AC': _sheet_zone_filter(meta, cutting, AC_ZONES, title='自動化'),
+            'CS': _sheet_zone_filter(meta, stitching, {CS_ZONE}, title='电脑針車'),
+            'STITCHING': _sheet_zone_exclude(meta, stitching, {CS_ZONE}, title='針車'),
+            'ASSEMBLLY': _sheet_generic(meta, assembly, title='成型'),
+            'SUM STOCK': _sheet_sum_stock(meta, stf),
+            'PREPARE': _sheet_zone_filter(meta, stf, PREPARE_ZONES, title='准备'),
+            'STOCK': _sheet_zone_filter(meta, stf, STOCK_ZONES, title='贴底'),
+        }
+        return {'ok': True, 'meta': meta, 'sheets': sheets}
+    finally:
+        conn.close()
+
+
+def _hdr_block(meta: dict) -> list[tuple[str, object]]:
+    return [
+        ('鞋型名称', meta['shoe']),
+        ('版本', meta['stage_name']),
+        ('審核狀態', meta['audit_status']),
+        ('Article', meta['art']),
+        ('EOLR', meta['eolr']),
+        ('TT(秒/双)', meta.get('tt') if meta.get('tt') is not None else ''),
+        ('产量(双/H)', meta['eolr']),
+        ('生产季度', meta.get('season') or ''),
+        ('鞋型系列', meta.get('category') or ''),
+        ('材料类', meta.get('material') or ''),
+    ]
+
+
+def _sheet_sum_c2b(meta, cutting, stitching, assembly, stf):
+    def sum_ops(rows, zones=None, exclude=None):
+        total = 0.0
+        for r in rows:
+            z = r.get('zone') or ''
+            if zones is not None and z not in zones:
+                continue
+            if exclude and z in exclude:
+                continue
+            v = r.get('actual_operators')
+            if v is None:
+                continue
+            try:
+                total += float(v)
+            except (TypeError, ValueError):
+                pass
+        return round(total, 4) if total else ''
+
+    rows = [
+        {'區段': '裁断', '产量(双/H)': meta['eolr'], '人员': sum_ops(cutting, CUTTING_MACHINE | {'裁斷手工'})},
+        {'區段': '电脑针车', '产量(双/H)': meta['eolr'], '人员': sum_ops(stitching, {CS_ZONE})},
+        {'區段': '针车', '产量(双/H)': meta['eolr'], '人员': sum_ops(stitching, exclude={CS_ZONE, '水蜘蛛'})},
+        {'區段': '成型', '产量(双/H)': meta['eolr'], '人员': sum_ops(assembly, exclude={'水蜘蛛'})},
+        {'區段': '大底课', '产量(双/H)': meta['eolr'], '人员': sum_ops(stf, exclude={'水蜘蛛'})},
+    ]
+    return {
+        'title': '生产流程 IE 分析表',
+        'header': _hdr_block(meta),
+        'columns': ['區段', '产量(双/H)', '人员'],
+        'rows': rows,
+    }
+
+
+def _cutting_row(r: dict) -> dict:
+    return {
+        '材料类别': r.get('mat_cat') or '',
+        '序号': r.get('seq') if r.get('seq') is not None else '',
+        '部件名称': r.get('part_name') or r.get('process_name') or '',
+        '层数': r.get('layers_per_cut') if r.get('layers_per_cut') is not None else '',
+        '片数': r.get('qty_per_pair') if r.get('qty_per_pair') is not None else '',
+        '刀数/H': r.get('cut_per_hour') if r.get('cut_per_hour') is not None else '',
+        '操作時間': r.get('normal_time') if r.get('normal_time') is not None else '',
+        '寬放%': r.get('allowance_pct') if r.get('allowance_pct') is not None else '',
+        '標時': r.get('standard_time') if r.get('standard_time') is not None else '',
+        '理論': '',
+        '實際': r.get('actual_operators') if r.get('actual_operators') is not None else '',
+        '印线/画线標時': r.get('post_marking_std') if r.get('post_marking_std') is not None else '',
+        '印线/画线實際': r.get('post_marking_ops') if r.get('post_marking_ops') is not None else '',
+        '削皮標時': r.get('post_skiving_std') if r.get('post_skiving_std') is not None else '',
+        '削皮實際': r.get('post_skiving_ops') if r.get('post_skiving_ops') is not None else '',
+        '贴补强標時': r.get('post_attach_std') if r.get('post_attach_std') is not None else '',
+        '贴补强實際': r.get('post_attach_ops') if r.get('post_attach_ops') is not None else '',
+        '涂边標時': r.get('post_edge_std') if r.get('post_edge_std') is not None else '',
+        '涂边實際': r.get('post_edge_ops') if r.get('post_edge_ops') is not None else '',
+        '热压標時': r.get('post_heat_std') if r.get('post_heat_std') is not None else '',
+        '热压實際': r.get('post_heat_ops') if r.get('post_heat_ops') is not None else '',
+        '打磨標時': r.get('post_polish_std') if r.get('post_polish_std') is not None else '',
+        '打磨實際': r.get('post_polish_ops') if r.get('post_polish_ops') is not None else '',
+        '連刀': r.get('interlock_cut') if r.get('interlock_cut') is not None else '',
+        '分区': r.get('zone') or '',
+    }
+
+
+def _sheet_cutting(meta, cutting):
+    rows = [_cutting_row(r) for r in cutting if (r.get('zone') or '') in CUTTING_MACHINE or (r.get('zone') or '') == '裁斷手工']
+    if not rows:
+        # IE master：若無裁斷機分區，仍出全部 cutting（除 AC 自動化區）
+        rows = [_cutting_row(r) for r in cutting if (r.get('zone') or '') not in AC_ZONES]
+    cols = list(rows[0].keys()) if rows else list(_cutting_row({}).keys())
+    return {
+        'title': '裁斷流程 IE 分析表',
+        'header': _hdr_block(meta),
+        'columns': cols,
+        'rows': rows,
+    }
+
+
+def _generic_row(r: dict) -> dict:
+    return {
+        '序号': r.get('seq') if r.get('seq') is not None else '',
+        '流程名稱': r.get('process_name') or '',
+        '部件': r.get('part_name') or '',
+        '操作時間': r.get('normal_time') if r.get('normal_time') is not None else '',
+        '寬放%': r.get('allowance_pct') if r.get('allowance_pct') is not None else '',
+        '標時': r.get('standard_time') if r.get('standard_time') is not None else '',
+        '實際': r.get('actual_operators') if r.get('actual_operators') is not None else '',
+        '机器名稱': r.get('machine') or r.get('equipment_type') or '',
+        '分区': r.get('zone') or '',
+    }
+
+
+def _sheet_zone_filter(meta, rows, zones, title=''):
+    data = [_generic_row(r) for r in rows if (r.get('zone') or '') in zones]
+    cols = list(data[0].keys()) if data else list(_generic_row({}).keys())
+    return {'title': title, 'header': _hdr_block(meta), 'columns': cols, 'rows': data}
+
+
+def _sheet_zone_exclude(meta, rows, exclude, title=''):
+    data = [_generic_row(r) for r in rows if (r.get('zone') or '') not in exclude]
+    cols = list(data[0].keys()) if data else list(_generic_row({}).keys())
+    return {'title': title, 'header': _hdr_block(meta), 'columns': cols, 'rows': data}
+
+
+def _sheet_generic(meta, rows, title=''):
+    data = [_generic_row(r) for r in rows]
+    cols = list(data[0].keys()) if data else list(_generic_row({}).keys())
+    return {'title': title, 'header': _hdr_block(meta), 'columns': cols, 'rows': data}
+
+
+def _sheet_sum_stock(meta, stf):
+    return _sheet_generic(meta, stf, title='组底生产流程 IE 分析表')
+
+
+def build_xlsx_bytes(payload: dict) -> bytes:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    hdr_font = Font(bold=True, color='FFFFFF')
+    hdr_fill = PatternFill('solid', fgColor='1A2744')
+    meta_fill = PatternFill('solid', fgColor='E8EEF7')
+    thin = Border(
+        left=Side(style='thin', color='C0C8D8'),
+        right=Side(style='thin', color='C0C8D8'),
+        bottom=Side(style='thin', color='C0C8D8'),
+    )
+    for name in SHEET_ORDER:
+        sheet = payload['sheets'][name]
+        ws = wb.create_sheet(name)  # #9 already trimmed
+        ws.append([sheet.get('title') or name])
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max(6, len(sheet['columns'])))
+        # header block — 審核狀態 visible (#16)
+        for label, val in sheet['header']:
+            ws.append([label, val])
+            ws.cell(ws.max_row, 1).fill = meta_fill
+            ws.cell(ws.max_row, 1).font = Font(bold=True)
+        ws.append([])
+        ws.append(sheet['columns'])
+        for ci, _ in enumerate(sheet['columns'], 1):
+            cell = ws.cell(ws.max_row, ci)
+            cell.font = hdr_font
+            cell.fill = hdr_fill
+            cell.alignment = Alignment(horizontal='center')
+            cell.border = thin
+        for row in sheet['rows']:
+            ws.append([row.get(c, '') for c in sheet['columns']])
+        from openpyxl.utils import get_column_letter
+        for ci in range(1, max(2, len(sheet['columns']) + 1)):
+            ws.column_dimensions[get_column_letter(ci)].width = 14
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def build_print_html(payload: dict) -> str:
+    meta = payload['meta']
+    parts = [
+        '<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8">',
+        f'<title>{_esc(meta["filename_stem"])}</title>',
+        '<style>',
+        'body{font-family:Segoe UI,Arial,sans-serif;font-size:12px;color:#111;margin:16px}',
+        'h1{font-size:16px;margin:0 0 8px} h2{font-size:14px;margin:24px 0 8px;border-bottom:1px solid #333}',
+        'table{border-collapse:collapse;width:100%;margin:8px 0 16px}',
+        'th,td{border:1px solid #999;padding:4px 6px;text-align:left}',
+        'th{background:#1a2744;color:#fff} .meta td{border:none;padding:2px 8px 2px 0}',
+        '.audit{font-weight:700;color:#0a5} @media print{.noprint{display:none}}',
+        '</style></head><body>',
+        f'<div class="noprint"><button onclick="window.print()">列印</button></div>',
+        f'<h1>{_esc(meta["shoe"])} · {_esc(meta["stage_name"])} · '
+        f'<span class="audit">{_esc(meta["audit_status"])}</span></h1>',
+        '<table class="meta">',
+    ]
+    for label, val in _hdr_block(meta):
+        parts.append(f'<tr><td><b>{_esc(label)}</b></td><td>{_esc(val)}</td></tr>')
+    parts.append('</table>')
+    for name in SHEET_ORDER:
+        sheet = payload['sheets'][name]
+        parts.append(f'<h2>{_esc(name)} — {_esc(sheet.get("title") or "")}</h2>')
+        parts.append('<table><thead><tr>')
+        for c in sheet['columns']:
+            parts.append(f'<th>{_esc(c)}</th>')
+        parts.append('</tr></thead><tbody>')
+        if not sheet['rows']:
+            parts.append(f'<tr><td colspan="{len(sheet["columns"])}">（無明細）</td></tr>')
+        for row in sheet['rows']:
+            parts.append('<tr>')
+            for c in sheet['columns']:
+                parts.append(f'<td>{_esc(row.get(c, ""))}</td>')
+            parts.append('</tr>')
+        parts.append('</tbody></table>')
+    parts.append(
+        f'<div style="margin-top:24px;font-size:11px;color:#555">版本：{_esc(meta["stage_name"])}　'
+        f'狀態：{_esc(meta["audit_status"])}</div>'
+    )
+    parts.append('</body></html>')
+    return ''.join(parts)
+
+
+def build_pdf_bytes(payload: dict) -> bytes:
+    """Simple multi-page PDF（值表；不發明公式）。reportlab optional."""
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, PageBreak
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+    except ImportError as e:
+        raise RuntimeError('reportlab not installed') from e
+
+    # Prefer a CJK-capable font if present; else Helvetica (ASCII fallback note)
+    font_name = 'Helvetica'
+    for path, name in (
+        ('/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc', 'NotoSansCJK'),
+        ('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', 'NotoSansCJK'),
+        ('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 'DejaVuSans'),
+    ):
+        try:
+            import os
+            if os.path.exists(path):
+                pdfmetrics.registerFont(TTFont(name, path))
+                font_name = name
+                break
+        except Exception:
+            continue
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=24, rightMargin=24, topMargin=24, bottomMargin=24)
+    styles = getSampleStyleSheet()
+    story = []
+    meta = payload['meta']
+    title = f'{meta["shoe"]} | {meta["stage_name"]} | {meta["audit_status"]}'
+    story.append(Paragraph(_pdf_escape(title, font_name), styles['Heading2']))
+    story.append(Spacer(1, 8))
+
+    for i, name in enumerate(SHEET_ORDER):
+        if i:
+            story.append(PageBreak())
+        sheet = payload['sheets'][name]
+        story.append(Paragraph(_pdf_escape(f'{name} — {sheet.get("title") or ""}', font_name), styles['Heading3']))
+        hdr_lines = '　'.join(f'{k}:{v}' for k, v in sheet['header'])
+        story.append(Paragraph(_pdf_escape(hdr_lines, font_name), styles['Normal']))
+        story.append(Spacer(1, 6))
+        data = [sheet['columns']]
+        for row in sheet['rows'][:80]:
+            data.append([_cell(row.get(c, '')) for c in sheet['columns']])
+        if len(sheet['rows']) > 80:
+            data.append(['…'] + [''] * (len(sheet['columns']) - 1))
+        if len(data) == 1:
+            data.append(['（無明細）'] + [''] * (len(sheet['columns']) - 1))
+        t = Table(data, repeatRows=1)
+        t.setStyle(TableStyle([
+            ('FONTNAME', (0, 0), (-1, -1), font_name),
+            ('FONTSIZE', (0, 0), (-1, -1), 7),
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1A2744')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('GRID', (0, 0), (-1, -1), 0.25, colors.grey),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ]))
+        story.append(t)
+        story.append(Spacer(1, 8))
+        story.append(Paragraph(
+            _pdf_escape(f'版本：{meta["stage_name"]}　狀態：{meta["audit_status"]}', font_name),
+            styles['Normal'],
+        ))
+    doc.build(story)
+    return buf.getvalue()
+
+
+def _cell(v) -> str:
+    if v is None:
+        return ''
+    return str(v)
+
+
+def _pdf_escape(text: str, font_name: str) -> str:
+    # reportlab Paragraph uses XML-ish; escape & < >
+    s = str(text or '')
+    s = s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+    if font_name == 'Helvetica':
+        # drop non-latin to avoid crash when no CJK font
+        s = ''.join(ch if ord(ch) < 128 else '?' for ch in s)
+    return s

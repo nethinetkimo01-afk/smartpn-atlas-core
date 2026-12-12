@@ -529,6 +529,63 @@ def ie_export_capacity():
     return send_file(bio, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                      as_attachment=True, download_name='IE_capacity_summary.xlsx')
 
+
+@app.route('/api/ie/export/standard', methods=['GET'])
+def ie_export_standard():
+    """IE 標準輸出（唯一鍵 Model+ART+EOLR）· CHG-20261205-01 / WD-ME129-PACK-01
+    規格：ie-export-button-spec-v2 · #15/#16
+    format=xlsx|pdf|print；編輯員+（data_entry/manager/admin）；草稿可輸出。
+    不冒充舊 /api/ie/export/<header_id>；產能導出仍走 /capacity。
+    """
+    err = _require_editplus()
+    if err:
+        return err
+    from flask import send_file, Response
+    try:
+        import ie_standard_export as iex
+    except ImportError:
+        return jsonify({'ok': False, 'error': 'ie_standard_export module missing'}), 500
+
+    header_id = request.args.get('header_id', type=int)
+    art = (request.args.get('art') or '').strip()
+    eolr = request.args.get('eolr', type=int)
+    fmt = (request.args.get('format') or 'xlsx').strip().lower()
+    if not header_id or not art:
+        return _bad('header_id and art required')
+    if fmt not in ('xlsx', 'pdf', 'print'):
+        return _bad('format must be xlsx|pdf|print')
+
+    payload = iex.build_export_payload(header_id, art, eolr)
+    if not payload.get('ok'):
+        return jsonify(payload), 404
+    stem = payload['meta']['filename_stem']
+
+    if fmt == 'print':
+        html = iex.build_print_html(payload)
+        return Response(html, mimetype='text/html; charset=utf-8')
+
+    if fmt == 'xlsx':
+        if not HAS_XLSX:
+            return jsonify({'ok': False, 'error': 'openpyxl not installed'}), 500
+        data = iex.build_xlsx_bytes(payload)
+        bio = __import__('io').BytesIO(data)
+        return send_file(
+            bio,
+            as_attachment=True,
+            download_name=f'{stem}.xlsx',
+            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+
+    # pdf
+    try:
+        data = iex.build_pdf_bytes(payload)
+    except RuntimeError as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'pdf build failed: {e}'}), 500
+    bio = __import__('io').BytesIO(data)
+    return send_file(bio, as_attachment=True, download_name=f'{stem}.pdf', mimetype='application/pdf')
+
 @app.route('/api/ie/cutting', methods=['GET'])
 def ie_cutting_api():
     art  = request.args.get('art', '').strip() or None
