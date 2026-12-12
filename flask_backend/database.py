@@ -3181,11 +3181,29 @@ def _ds04_dept_key(d): return DS04_DEPT_ORDER.index(d) if d in DS04_DEPT_ORDER e
 def _ds04_lean_key(l): return DS04_LEAN_ORDER.index(l) if l in DS04_LEAN_ORDER else 999
 
 def _ensure_ds04_ext(conn):
-    """Add estimated_completion column if it doesn't exist yet."""
+    """Add estimated_completion / per_hour_output columns if missing."""
     existing = {r[1] for r in conn.execute('PRAGMA table_info(ds04_orders)').fetchall()}
+    changed = False
     if 'estimated_completion' not in existing:
         conn.execute("ALTER TABLE ds04_orders ADD COLUMN estimated_completion TEXT DEFAULT ''")
+        changed = True
+    if 'per_hour_output' not in existing:
+        # tip: /ds04 #fPerHour; parse_ds04 說明表「小時排量」→ this col
+        conn.execute("ALTER TABLE ds04_orders ADD COLUMN per_hour_output REAL")
+        changed = True
+    if changed:
         conn.commit()
+
+def _ds04_php_value(r):
+    """Map record 小時排量 / per_hour_output → float or None. No invent."""
+    v = r.get('小時排量', r.get('per_hour_output'))
+    if v is None or v == '':
+        return None
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
 
 def ds04_import(records, user=''):
     """Bulk-replace all ds04_orders rows.
@@ -3194,9 +3212,11 @@ def ds04_import(records, user=''):
     覆蓋前後以 (dept,lean,art,order_no) 為鍵比對數量，數量變動寫入 ds04_edit_log
     (action='reimport' 改量 / 'reimport_add' 新增 / 'reimport_remove' 消失)。
     首次匯入(空基準)只建立基準、不記 add，避免噪音；之後每次上傳才產生差異記錄。
-    覆蓋本身(DELETE+INSERT)邏輯不變。"""
+    覆蓋本身(DELETE+INSERT)邏輯不變。
+    per_hour_output: from record 小時排量 (說明表 rate_right join); null if absent."""
     conn = get_conn()
     try:
+        _ensure_ds04_ext(conn)
         ts = now_iso()
         # ── 決策①: 覆蓋前快照 (key -> qty 加總) ──
         old_map = {}
@@ -3210,14 +3230,16 @@ def ds04_import(records, user=''):
             k = (r['部門'] or '', r['LEAN'] or '', r['ART'] or '', r['訂單號'] or '')
             new_map[k] = new_map.get(k, 0) + int(r['數量'] or 0)
 
-        # ── 覆蓋 (原邏輯不動) ──
+        # ── 覆蓋 (原邏輯不動；另寫 per_hour_output) ──
         conn.execute('DELETE FROM ds04_orders')
         conn.executemany(
             '''INSERT INTO ds04_orders
-               (dept, lean, model_name, art, order_no, qty, delivery_date, is_outsource_upper, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?)''',
+               (dept, lean, model_name, art, order_no, qty, delivery_date,
+                is_outsource_upper, per_hour_output, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?)''',
             [(r['部門'], r['LEAN'], r['鞋型名稱'], r['ART'], r['訂單號'],
-              int(r['數量'] or 0), r['交期'], 1 if r['外包鞋面'] == 'Y' else 0, ts)
+              int(r['數量'] or 0), r['交期'], 1 if r['外包鞋面'] == 'Y' else 0,
+              _ds04_php_value(r), ts)
              for r in records]
         )
 

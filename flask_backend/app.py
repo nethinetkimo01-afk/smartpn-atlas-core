@@ -1611,6 +1611,7 @@ _DS04_ALIASES = {
     '數量':     ['數量', '数量', 'qty', 'quantity', 'pcs', 'pairs'],
     '交期':     ['交期', 'delivery', 'deliverydate', 'due', 'duedate'],
     '外包鞋面': ['外包鞋面', '外包', 'outsource', 'outsourceupper'],
+    '小時排量': ['小時排量', '小时排量', 'perhouroutput', 'per_hour_output', 'php', 'eolr', '小時產出'],
 }
 
 def _ds04_map_header(header):
@@ -1684,9 +1685,11 @@ def ds04_import_file():
                 return _bad(f'第 {ri} 列「數量」不是數字：{qty_raw!r}')
             # tip-3／L-A：扁平 UI 允許空 LEAN（對齊路徑 A）；寫入 lean=''
             lean_val = str(g('LEAN') or '').strip()
+            php_raw = g('小時排量') if '小時排量' in idx else ''
             records.append({'部門': g('部門') or '', 'LEAN': lean_val, '鞋型名稱': g('鞋型名稱') or '',
                             'ART': g('ART') or '', '訂單號': g('訂單號') or '', '數量': qty,
-                            '交期': g('交期') or '', '外包鞋面': g('外包鞋面') or ''})
+                            '交期': g('交期') or '', '外包鞋面': g('外包鞋面') or '',
+                            '小時排量': php_raw})
         if not records:
             return _bad('檔案無資料列')
         return jsonify(db.ds04_import(records, user=(_auth_user() or {}).get('username', '')))

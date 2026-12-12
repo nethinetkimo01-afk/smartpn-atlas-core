@@ -211,6 +211,7 @@ CREATE TABLE IF NOT EXISTS ds04_orders (
     delivery_date            TEXT DEFAULT '',
     is_outsource_upper       INTEGER DEFAULT 0,
     estimated_completion     TEXT DEFAULT '',
+    per_hour_output          REAL,
     created_at               TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ds04_dept   ON ds04_orders(dept);
