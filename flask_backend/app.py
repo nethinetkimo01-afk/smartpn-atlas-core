@@ -1112,8 +1112,8 @@ def ie_export(header_id):
 @app.route('/api/ie/export/standard', methods=['GET'])
 def ie_export_standard():
     """IE 標準輸出（唯一鍵 Model+ART+EOLR）· per-version 2026-12-12
-    規格：ie-export-button-spec-v2 · ie-export-per-version-ruling-20261212
-    format=xlsx|pdf|print；編輯員+；草稿可輸出；可選 stage_id＝眼前版本。
+    規格：ie-export-button-spec-v2 · print/pdf=excel-gold · per-version-ruling
+    format=xlsx|pdf|print（三通道同金樣殼）；編輯員+；草稿可輸出；可選 stage_id。
     不冒充舊 /api/ie/export/<header_id>；產能導出仍走 /capacity。
     """
     err = _require_editplus()
