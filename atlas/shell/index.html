@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SmartPN Atlas · 頁職殼 mock（第二刀）</title>
+  <style>
+    :root {
+      --bg: #f3efe6;
+      --ink: #1a1f1c;
+      --muted: #5c655e;
+      --line: #c9c2b4;
+      --panel: #fffdf8;
+      --accent: #1f6b4a;
+      --accent-soft: #d7eee3;
+      --warn: #8a4b12;
+      --fail: #8b1e1e;
+      --ok: #1f6b4a;
+      --mono: "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+      --sans: "Source Sans 3", "Noto Sans TC", "Segoe UI", sans-serif;
+      --display: "Fraunces", "Noto Serif TC", Georgia, serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      font-family: var(--sans);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #e7f2ea 0%, transparent 55%),
+        radial-gradient(900px 500px at 100% 0%, #efe6d4 0%, transparent 50%),
+        var(--bg);
+      min-height: 100vh;
+    }
+    header.app {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 1rem;
+      align-items: end;
+      padding: 1.25rem 1.5rem 1rem;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255,253,248,0.88);
+      backdrop-filter: blur(6px);
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+    .brand {
+      font-family: var(--display);
+      font-size: clamp(1.6rem, 2.4vw, 2.1rem);
+      letter-spacing: -0.02em;
+      margin: 0;
+      line-height: 1.1;
+    }
+    .brand span { color: var(--accent); }
+    .sub {
+      margin: 0.35rem 0 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+      max-width: 46rem;
+    }
+    .hard {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      line-height: 1.45;
+      color: var(--muted);
+      text-align: right;
+      border-left: 1px solid var(--line);
+      padding-left: 1rem;
+    }
+    .hard b { color: var(--ink); font-weight: 600; }
+    .layout {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 0;
+      min-height: calc(100vh - 110px);
+    }
+    nav.rail {
+      border-right: 1px solid var(--line);
+      background: rgba(255,253,248,0.7);
+      padding: 1rem 0.75rem 2rem;
+      overflow: auto;
+    }
+    nav.rail h2 {
+      margin: 0.5rem 0.5rem 0.4rem;
+      font-size: 0.72rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .nav-btn {
+      display: block;
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      padding: 0.55rem 0.65rem;
+      border-radius: 8px;
+      cursor: pointer;
+      font: inherit;
+      font-size: 0.92rem;
+      margin-bottom: 2px;
+    }
+    .nav-btn:hover { background: #efe8da; }
+    .nav-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .nav-btn .meta {
+      display: block;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      color: var(--muted);
+      margin-top: 0.15rem;
+    }
+    .chain-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      padding: 0.85rem 1.25rem;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+    }
+    .chip {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 0.35rem 0.75rem;
+      font-size: 0.85rem;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .chip:hover { border-color: var(--accent); }
+    .chip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .chip.done { box-shadow: inset 0 0 0 1px var(--accent-soft); }
+    main {
+      padding: 1.25rem 1.5rem 2.5rem;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 1.15rem 1.25rem 1.35rem;
+      box-shadow: 0 10px 30px rgba(40, 35, 20, 0.04);
+    }
+    .eyebrow {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin: 0 0 0.35rem;
+    }
+    h1.page-title {
+      font-family: var(--display);
+      font-size: clamp(1.4rem, 2vw, 1.85rem);
+      margin: 0 0 0.4rem;
+      letter-spacing: -0.02em;
+    }
+    .job {
+      color: var(--muted);
+      margin: 0 0 1rem;
+      max-width: 48rem;
+      line-height: 1.5;
+    }
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 1rem;
+    }
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+      nav.rail { border-right: 0; border-bottom: 1px solid var(--line); }
+      .grid2 { grid-template-columns: 1fr; }
+      header.app { grid-template-columns: 1fr; }
+      .hard { text-align: left; border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 0.75rem; }
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      padding: 0.45rem 0.35rem;
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; }
+    .badge {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      padding: 0.15rem 0.45rem;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: #fff;
+    }
+    .badge.ok { color: var(--ok); border-color: #9dceb8; background: var(--accent-soft); }
+    .badge.fail { color: var(--fail); border-color: #e0b0b0; background: #f8ecec; }
+    .badge.warn { color: var(--warn); border-color: #e2c39a; background: #fff4e6; }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 1rem;
+    }
+    .btn {
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #fff;
+      border-radius: 10px;
+      padding: 0.55rem 0.95rem;
+      font: inherit;
+      font-size: 0.92rem;
+      cursor: pointer;
+    }
+    .btn.secondary {
+      background: #fff;
+      color: var(--accent);
+    }
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .log {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      background: #1a1f1c;
+      color: #d7e7dc;
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+      white-space: pre-wrap;
+      max-height: 280px;
+      overflow: auto;
+      margin: 0;
+    }
+    .note {
+      margin-top: 0.85rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      margin-bottom: 0.85rem;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header class="app">
+    <div>
+      <p class="brand">SmartPN <span>Atlas</span></p>
+      <p class="sub">第二刀 · KEEP 15 頁職可點 mock 殼 · 訂單鏈 Register→Create ID→Permissions→Find-Same→Exchange→BOSS · 串 #102 allowlist＋找同／找相似 · ≠ tip 大改外觀 · ≠ invent HTTP</p>
+    </div>
+    <div class="hard" id="hardBanner">
+      Install=<b>NO</b><br />
+      PRIVATE-by-default · wholesale＝報廢<br />
+      內部 route only · §6 意圖未過
+    </div>
+  </header>
+
+  <div class="chain-strip" id="chainStrip" aria-label="訂單鏈步驟"></div>
+
+  <div class="layout">
+    <nav class="rail" id="pageRail" aria-label="KEEP 頁職"></nav>
+    <main>
+      <div class="status-bar">
+        <span class="badge" id="routeBadge">route: —</span>
+        <span class="badge" id="coverageBadge">coverage: —</span>
+        <span class="badge" id="chainOkBadge">chain: —</span>
+      </div>
+      <section class="panel" id="pagePanel">
+        <p class="eyebrow" id="pageEyebrow">loading…</p>
+        <h1 class="page-title" id="pageTitle">—</h1>
+        <p class="job" id="pageJob">—</p>
+        <div id="pageBody"></div>
+        <div class="actions" id="pageActions"></div>
+        <p class="note" id="pageNote"></p>
+      </section>
+      <section class="panel" style="margin-top:1rem" id="antiExfilPanel">
+        <p class="eyebrow">#102 Anti-exfil · 同 fixture 自驗</p>
+        <h1 class="page-title" style="font-size:1.25rem">欄位×賬號 allowlist</h1>
+        <div id="antiExfilBody"></div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    /** Fallback if chain_state.json cannot be fetched (file://). Rebuilt by build_shell_data. */
+    let STATE = null;
+
+    const GROUP_LABEL = {
+      journey: "客戶旅程",
+      boss: "老闆結果面",
+      menu: "功能表組",
+      surface: "四表面形名",
+    };
+
+    function $(id) { return document.getElementById(id); }
+
+    function parseHash() {
+      const raw = (location.hash || "").replace(/^#/, "");
+      if (!raw) return null;
+      try { return decodeURIComponent(raw); } catch (_) { return raw; }
+    }
+
+    function setHash(routeKey) {
+      if (location.hash.replace(/^#/, "") === routeKey) {
+        render();
+        return;
+      }
+      location.hash = encodeURIComponent(routeKey);
+    }
+
+    function pageByRoute(routeKey) {
+      return STATE.pages.find(p => p.route_key === routeKey) || STATE.pages[0];
+    }
+
+    function chainStepForPage(page) {
+      return STATE.chain_steps.find(s => s.page_job_key === page.key) || null;
+    }
+
+    function stepResult(stepId) {
+      return (STATE.chain_run.steps || []).find(s => s.step === stepId) || null;
+    }
+
+    function renderRail(activeRoute) {
+      const rail = $("pageRail");
+      const groups = ["journey", "boss", "menu", "surface"];
+      let html = "";
+      for (const g of groups) {
+        html += `<h2>${GROUP_LABEL[g] || g}</h2>`;
+        for (const p of STATE.pages.filter(x => x.group === g)) {
+          const active = p.route_key === activeRoute ? "active" : "";
+          const title = p.job_plain.split("——")[0];
+          html += `<button class="nav-btn ${active}" data-route="${p.route_key}" type="button">
+            ${title}
+            <span class="meta">${p.route_key}</span>
+          </button>`;
+        }
+      }
+      rail.innerHTML = html;
+      rail.querySelectorAll("button[data-route]").forEach(btn => {
+        btn.addEventListener("click", () => setHash(btn.getAttribute("data-route")));
+      });
+    }
+
+    function renderChainStrip(activePage) {
+      const strip = $("chainStrip");
+      strip.innerHTML = STATE.chain_steps.map(s => {
+        const res = stepResult(s.step);
+        const active = activePage && activePage.key === s.page_job_key ? "active" : "";
+        const done = res && res.ok ? "done" : "";
+        return `<button type="button" class="chip ${active} ${done}" data-route="${s.route_key}">${s.reader_title}</button>`;
+      }).join("");
+      strip.querySelectorAll("button[data-route]").forEach(btn => {
+        btn.addEventListener("click", () => setHash(btn.getAttribute("data-route")));
+      });
+    }
+
+    function kvTable(obj) {
+      const rows = Object.entries(obj || {}).map(([k, v]) => {
+        const val = typeof v === "object" ? JSON.stringify(v, null, 0) : String(v);
+        return `<tr><th>${k}</th><td>${escapeHtml(val)}</td></tr>`;
+      }).join("");
+      return `<table><tbody>${rows}</tbody></table>`;
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderStepBody(stepId, res) {
+      if (!res) return `<p class="note">尚無此步 fixture 結果。</p>`;
+      const d = res.detail || {};
+      if (stepId === "register") {
+        return `<div class="grid2"><div>${kvTable(d.org)}<p class="note">${escapeHtml(d.spec_gap || "")}</p></div>
+          <pre class="log" id="stepLog">register ok=${res.ok}</pre></div>`;
+      }
+      if (stepId === "create_material_id") {
+        return `<div class="grid2"><div>${kvTable(d.material)}<p class="note">新建材料預設 ${escapeHtml(d.default_visibility)} · ${escapeHtml(d.spec_gap || "")}</p></div>
+          <pre class="log">create_id ok=${res.ok}</pre></div>`;
+      }
+      if (stepId === "permissions") {
+        return `<div class="grid2"><div>
+          <p><span class="badge ok">PRIVATE-by-default</span>
+             <span class="badge">receipt OPT-IN default=${d.exchange_receipt_opt_in_default}</span></p>
+          ${kvTable(d.grants)}
+          <p class="note">Buyer-Z grants＝[]（未 allow）· ${escapeHtml(d.spec_gap || "")}</p>
+        </div><pre class="log">permissions ok=${res.ok}</pre></div>`;
+      }
+      if (stepId === "find_same") {
+        const rows = (d.matches || []).map(m =>
+          `<tr><td>${escapeHtml(m.candidate_code)}</td><td><span class="badge">${escapeHtml(m.reader)}</span></td><td>${escapeHtml(m.kind)}</td></tr>`
+        ).join("");
+        return `<div class="grid2"><div>
+          <p class="eyebrow">比對物性（禁分數）</p>
+          ${kvTable(d.own)}
+          <table><thead><tr><th>候選</th><th>讀者語</th><th>kind</th></tr></thead><tbody>${rows}</tbody></table>
+          <p class="note">${escapeHtml(d.spec_gap || "")}</p>
+        </div><pre class="log">find_same ok=${res.ok} · no_score=${d.no_score}</pre></div>`;
+      }
+      if (stepId === "exchange") {
+        return `<div class="grid2"><div>
+          ${kvTable({
+            intent: d.request && d.request.intent,
+            not: d.request && d.request.not,
+            mapping_signed: d.request && d.request.mapping_signed,
+            receipt_opt_in: d.receipt_opt_in,
+            buyer: d.request && d.request.buyer,
+            share_verdict: d.share_verdict,
+          })}
+          <p class="eyebrow">Buyer 經 allowlist 實得欄</p>
+          ${kvTable(d.share_fields || {})}
+          <p class="note">${escapeHtml(d.spec_gap || "")}</p>
+        </div><pre class="log">exchange ok=${res.ok}</pre></div>`;
+      }
+      if (stepId === "boss") {
+        return `<div class="grid2"><div>
+          <p><b>${escapeHtml(d.product_name || "SmartPN Atlas")}</b> · 數字＝${escapeHtml(d.numbers)}</p>
+          <ul>${(d.shell_labels || []).map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
+          <p class="note">${escapeHtml(d.spec_gap || "")}</p>
+        </div><pre class="log">boss ok=${res.ok}</pre></div>`;
+      }
+      return `<pre class="log">${escapeHtml(JSON.stringify(res, null, 2))}</pre>`;
+    }
+
+    function renderNonChainPage(page) {
+      return `<p class="note">本頁＝KEEP 頁職殼（${escapeHtml(page.group)}）。訂單鏈主路＝旅程五步＋BOSS。cite：${escapeHtml(page.cite)}</p>
+        <pre class="log">${escapeHtml(page.route_key)}
+pillar=${escapeHtml(page.pillar)}
+coverage=${escapeHtml(page.coverage)}</pre>`;
+    }
+
+    function nextChainRoute(page) {
+      const idx = STATE.chain_steps.findIndex(s => s.page_job_key === page.key);
+      if (idx < 0 || idx >= STATE.chain_steps.length - 1) return null;
+      return STATE.chain_steps[idx + 1].route_key;
+    }
+
+    function prevChainRoute(page) {
+      const idx = STATE.chain_steps.findIndex(s => s.page_job_key === page.key);
+      if (idx <= 0) return null;
+      return STATE.chain_steps[idx - 1].route_key;
+    }
+
+    function renderActions(page) {
+      const actions = $("pageActions");
+      const prev = prevChainRoute(page);
+      const next = nextChainRoute(page);
+      const bits = [];
+      if (prev) bits.push(`<button class="btn secondary" type="button" data-go="${prev}">上一步</button>`);
+      if (next) bits.push(`<button class="btn" type="button" data-go="${next}">下一步 · 訂單鏈</button>`);
+      if (!next && chainStepForPage(page)) {
+        bits.push(`<button class="btn secondary" type="button" data-go="${STATE.chain_steps[0].route_key}">回到註冊</button>`);
+      }
+      actions.innerHTML = bits.join("") || `<span class="badge warn">非訂單鏈主步 · 左側可切 15 頁職</span>`;
+      actions.querySelectorAll("button[data-go]").forEach(btn => {
+        btn.addEventListener("click", () => setHash(btn.getAttribute("data-go")));
+      });
+    }
+
+    function renderAntiExfil() {
+      const ae = STATE.chain_run.anti_exfil || {};
+      const row = (name, obj) => {
+        if (!obj) return "";
+        const ok = obj.ok;
+        return `<tr>
+          <td>${escapeHtml(name)}</td>
+          <td><span class="badge ${ok ? "ok" : "fail"}">${ok ? "OK" : "FAIL"}</span></td>
+          <td><pre class="log" style="max-height:120px">${escapeHtml(JSON.stringify(obj, null, 2))}</pre></td>
+        </tr>`;
+      };
+      $("antiExfilBody").innerHTML = `
+        <p><span class="badge ${ae.all_ok ? "ok" : "fail"}">#102 bundle ${ae.all_ok ? "OK" : "FAIL"}</span></p>
+        <table>
+          <thead><tr><th>場景</th><th>結果</th><th>細節</th></tr></thead>
+          <tbody>
+            ${row("A Buyer-X allow only", ae.scenario_a)}
+            ${row("A′ Buyer-Y subset", ae.scenario_a_buyer_y)}
+            ${row("B wholesale＝報廢", ae.scenario_b)}
+            ${row("C adapter-only", ae.scenario_c)}
+          </tbody>
+        </table>`;
+    }
+
+    function render() {
+      if (!STATE) return;
+      const route = parseHash() || STATE.pages[0].route_key;
+      const page = pageByRoute(route);
+      const chain = chainStepForPage(page);
+      const res = chain ? stepResult(chain.step) : null;
+      const title = page.job_plain.split("——")[0];
+
+      renderRail(page.route_key);
+      renderChainStrip(page);
+
+      $("routeBadge").textContent = "route: " + page.route_key;
+      $("coverageBadge").textContent = "coverage: " + page.coverage;
+      $("chainOkBadge").className = "badge " + (STATE.chain_run.all_ok ? "ok" : "fail");
+      $("chainOkBadge").textContent = "chain+#102: " + (STATE.chain_run.all_ok ? "OK" : "FAIL");
+
+      $("pageEyebrow").textContent = (chain ? ("訂單鏈 · " + chain.step) : ("頁職 · " + page.group))
+        + " · pillar=" + page.pillar;
+      $("pageTitle").textContent = title;
+      $("pageJob").textContent = page.job_plain;
+      $("pageBody").innerHTML = chain
+        ? renderStepBody(chain.step, res)
+        : renderNonChainPage(page);
+      $("pageNote").textContent = (res && res.note) || page.cite || "";
+      renderActions(page);
+      renderAntiExfil();
+    }
+
+    async function boot() {
+      try {
+        const res = await fetch("./chain_state.json", { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        STATE = await res.json();
+      } catch (err) {
+        $("pageEyebrow").textContent = "無法載入 chain_state.json";
+        $("pageTitle").textContent = "請用靜態伺服提供本目錄";
+        $("pageJob").textContent = "python3 -m atlas.shell.build_shell_data && cd atlas/shell && python3 -m http.server 8765";
+        $("pageBody").innerHTML = `<pre class="log">${escapeHtml(String(err))}</pre>`;
+        return;
+      }
+      if (!parseHash()) {
+        history.replaceState(null, "", "#" + encodeURIComponent(STATE.chain_steps[0].route_key));
+      }
+      window.addEventListener("hashchange", render);
+      render();
+    }
+
+    boot();
+  </script>
+</body>
+</html>
