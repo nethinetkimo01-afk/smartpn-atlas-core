@@ -44,9 +44,9 @@ KEEP_PAGE_JOBS: Tuple[PageJob, ...] = (
     ),
     PageJob(
         "journey.create_material_id",
-        "建立統一料號——交換前先建站得住的料號；退場不歸還；主鈕＝建立／確認料號",
+        "建立統一料號——交換前先建站得住的料號；退場不歸還；主鈕＝建立／確認料號；＝供應商面職（view-raw／view-secondary），≠客人／Brand 建碼",
         Coverage.FULL,
-        "KEEP #83 步2 · view-raw／view-secondary",
+        "KEEP #83 步2 · Supplier view-raw／view-secondary · role-page-cite-gate",
         "journey",
     ),
     PageJob(

@@ -50,6 +50,13 @@ class TestPageJobs(unittest.TestCase):
         job = get_page_job("journey.permissions")
         self.assertIn("預設不公開", job.job_plain)
 
+    def test_create_id_is_supplier_surface(self):
+        job = get_page_job("journey.create_material_id")
+        self.assertIn("供應商面", job.job_plain)
+        self.assertIn("view-raw", job.job_plain)
+        self.assertIn("view-secondary", job.job_plain)
+        self.assertIn("≠客人", job.job_plain)
+
 
 class TestRoutes(unittest.TestCase):
     def test_skeleton_matches_page_jobs(self):
