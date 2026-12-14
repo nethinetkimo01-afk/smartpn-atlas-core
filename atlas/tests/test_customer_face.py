@@ -1,4 +1,4 @@
-"""Customer-face shell · separate entry · string cells · ≠ Supplier gold."""
+"""Customer-face shell · journey next · empty/error · ≠ Supplier gold."""
 
 from __future__ import annotations
 
@@ -97,6 +97,65 @@ class TestCustomerFaceBossAndRegister(unittest.TestCase):
         self.assertIn("customer.boss", self.html)
 
 
+class TestCustomerFaceJourneyNext(unittest.TestCase):
+    """旅程下一屏：權限／選擇性開放＋找同／找相似 · 買家視角 · 禁 invent 分數。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.html = CUSTOMER_SHELL.read_text(encoding="utf-8")
+
+    def test_permissions_cells(self):
+        missing = [c for c in cfs.PERMISSIONS_CELLS if c not in self.html]
+        self.assertEqual(missing, [], msg=f"permissions missing: {missing}")
+
+    def test_findsame_cells(self):
+        missing = [c for c in cfs.FINDSAME_CELLS if c not in self.html]
+        self.assertEqual(missing, [], msg=f"findsame missing: {missing}")
+
+    def test_no_invented_match_score(self):
+        findsame_start = self.html.index('id="screen-findsame"')
+        findsame_end = self.html.index('id="screen-empty"')
+        block = self.html[findsame_start:findsame_end]
+        for banned in ("score", "Score", "權重%", "match%", "相似度分"):
+            self.assertNotIn(banned, block)
+        self.assertIn(cfs.FINDSAME_NO_SCORE, block)
+
+    def test_journey_hash_routes(self):
+        self.assertIn("customer.permissions", self.html)
+        self.assertIn("customer.findsame", self.html)
+        self.assertIn('data-go="permissions"', self.html)
+        self.assertIn('data-go="findsame"', self.html)
+        self.assertIn('data-role="customer-permissions"', self.html)
+        self.assertIn('data-role="customer-findsame"', self.html)
+
+
+class TestCustomerFaceEmptyError(unittest.TestCase):
+    """空態／錯態讀者語 · cite empty-error wire · 禁 invent 錯誤碼。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.html = CUSTOMER_SHELL.read_text(encoding="utf-8")
+
+    def test_empty_cells(self):
+        missing = [c for c in cfs.EMPTY_CELLS if c not in self.html]
+        self.assertEqual(missing, [], msg=f"empty missing: {missing}")
+
+    def test_error_cells(self):
+        missing = [c for c in cfs.ERROR_CELLS if c not in self.html]
+        self.assertEqual(missing, [], msg=f"error missing: {missing}")
+
+    def test_no_invented_error_codes(self):
+        for banned in ("ERR_", "HTTP 4", "HTTP 5", "status_code", "error_code="):
+            self.assertNotIn(banned, self.html)
+        self.assertIn("禁 invent", self.html)
+
+    def test_empty_error_hash_routes(self):
+        self.assertIn("customer.empty", self.html)
+        self.assertIn("customer.error", self.html)
+        self.assertIn('data-go="empty"', self.html)
+        self.assertIn('data-go="error"', self.html)
+
+
 class TestCustomerFaceNotSupplierCanonical(unittest.TestCase):
     """禁把 Supplier view-* 當客戶面正本。"""
 
@@ -114,7 +173,11 @@ class TestCustomerFaceNotSupplierCanonical(unittest.TestCase):
 
     def test_surface_marker(self):
         self.assertIn("客戶面", self.html)
-        self.assertIn("data-role=\"customer-first-viewport\"", self.html)
+        self.assertIn('data-role="customer-first-viewport"', self.html)
+
+    def test_all_customer_cells_present(self):
+        missing = [c for c in cfs.all_customer_cells() if c not in self.html]
+        self.assertEqual(missing, [], msg=f"all-cells missing: {missing}")
 
 
 if __name__ == "__main__":

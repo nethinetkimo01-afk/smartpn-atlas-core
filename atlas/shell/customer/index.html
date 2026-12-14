@@ -19,6 +19,7 @@
   --mute:#5A736A;
   --paper:#FBFDFA;
   --glow:rgba(184,137,58,.22);
+  --warn:#8B3A2F;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;font-family:Manrope,system-ui,sans-serif;color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased}
@@ -100,6 +101,8 @@ a{color:inherit}
   transition:border-color .15s ease, background .15s ease;
 }
 .btn-ghost:hover{border-color:rgba(231,240,236,.7);background:rgba(255,255,255,.04)}
+.btn-ghost.on-light{color:var(--ink);border-color:var(--line)}
+.btn-ghost.on-light:hover{border-color:var(--ink-soft);background:rgba(11,28,24,.03)}
 .mock-banner{
   margin-top:2.2rem;font-size:.78rem;letter-spacing:.04em;
   color:rgba(231,240,236,.45);
@@ -110,7 +113,7 @@ a{color:inherit}
   z-index:2;font-size:.72rem;color:rgba(231,240,236,.4);text-align:right;max-width:22ch;
 }
 
-/* —— shared shell chrome for register / boss —— */
+/* —— shared shell chrome —— */
 .shell-bar{
   display:flex;align-items:center;gap:14px;
   padding:14px clamp(16px,4vw,36px);
@@ -179,6 +182,70 @@ a{color:inherit}
 .pillar-panel{display:none}
 .pillar-panel.active{display:block}
 
+/* journey next · permissions / findsame */
+.journey-chip{
+  display:inline-flex;align-items:center;gap:6px;
+  font-size:.72rem;font-weight:700;letter-spacing:.03em;
+  color:var(--brass-deep);background:rgba(184,137,58,.12);
+  padding:4px 10px;border-radius:4px;margin-bottom:1rem;
+}
+.result-block{
+  border:1px solid var(--line);border-radius:12px;padding:18px 16px;
+  background:linear-gradient(165deg,#fff 0%,var(--mist) 100%);
+  margin-bottom:14px;animation:rise .5s ease both;
+}
+.result-block h2{
+  font-size:.95rem;font-weight:700;margin-bottom:8px;color:var(--ink-soft);
+}
+.result-block p{font-size:.92rem;line-height:1.55;color:var(--mute);max-width:52ch}
+.rule-line{
+  display:flex;gap:10px;align-items:flex-start;
+  padding:12px 0;border-bottom:1px solid var(--line);font-size:.92rem;line-height:1.5;
+}
+.rule-line:last-child{border-bottom:none}
+.rule-mark{
+  flex:0 0 auto;width:22px;height:22px;border-radius:50%;
+  background:var(--ink);color:var(--fog);font-size:.7rem;font-weight:700;
+  display:inline-flex;align-items:center;justify-content:center;margin-top:2px;
+}
+.split-two{
+  display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:1rem 0 1.2rem;
+}
+@media(max-width:640px){.split-two{grid-template-columns:1fr}}
+.kind-card{
+  border:1px solid var(--line);border-radius:10px;padding:16px;
+  background:#fff;
+}
+.kind-card .label{font-size:.72rem;font-weight:700;color:var(--brass-deep);letter-spacing:.04em;margin-bottom:6px}
+.kind-card .body{font-size:.92rem;line-height:1.5;color:var(--ink-soft)}
+
+/* empty / error states · reader language */
+.state-hero{
+  min-height:58vh;display:flex;flex-direction:column;justify-content:center;
+  max-width:36rem;
+}
+.state-hero.empty-tone{
+  background:
+    radial-gradient(80% 60% at 20% 0%, rgba(184,137,58,.08), transparent 55%),
+    linear-gradient(180deg, var(--fog), var(--paper));
+  margin:-clamp(24px,5vw,48px) -clamp(16px,4vw,36px) 0;
+  padding:clamp(40px,8vw,72px) clamp(16px,4vw,36px) clamp(24px,4vw,40px);
+  border-radius:0 0 24px 24px;
+}
+.state-hero.error-tone{
+  background:
+    radial-gradient(70% 50% at 85% 10%, rgba(139,58,47,.1), transparent 50%),
+    linear-gradient(180deg, #F7F1EF, var(--paper));
+  margin:-clamp(24px,5vw,48px) -clamp(16px,4vw,36px) 0;
+  padding:clamp(40px,8vw,72px) clamp(16px,4vw,36px) clamp(24px,4vw,40px);
+  border-radius:0 0 24px 24px;
+}
+.state-kicker{font-size:.75rem;font-weight:700;letter-spacing:.06em;color:var(--mute);margin-bottom:.8rem}
+.state-hero.error-tone .state-kicker{color:var(--warn)}
+.state-hero h1{margin-bottom:.7rem}
+.state-body{font-size:1.05rem;line-height:1.55;color:var(--ink-soft);max-width:36ch;margin-bottom:1rem}
+.panel .mock-banner{color:var(--mute)}
+
 @media(max-width:640px){
   .face-aside-note{display:none}
   .cta-group{flex-direction:column;align-items:stretch}
@@ -225,8 +292,8 @@ a{color:inherit}
       <div class="placeholder">席次計價主張可見 · 真價＝【規格缺】</div>
     </div>
     <div class="actions">
-      <button type="button" class="btn-primary" data-go="boss">繼續 · 看老闆結果</button>
-      <button type="button" class="btn-ghost" data-go="face" style="color:var(--ink);border-color:var(--line)">返回首屏</button>
+      <button type="button" class="btn-primary" data-go="permissions">下一步 · 權限與可見</button>
+      <button type="button" class="btn-ghost on-light" data-go="boss">看老闆結果</button>
     </div>
   </div>
 </section>
@@ -282,18 +349,147 @@ a{color:inherit}
     </div>
 
     <div class="actions">
-      <button type="button" class="btn-primary" data-go="register">去註冊／進場</button>
-      <button type="button" class="btn-ghost" data-go="face" style="color:var(--ink);border-color:var(--line)">回首屏</button>
+      <button type="button" class="btn-primary" data-go="permissions">權限與可見</button>
+      <button type="button" class="btn-ghost on-light" data-go="findsame">找同／找相似</button>
     </div>
-    <p class="mock-banner" style="color:var(--mute);margin-top:1.6rem">客戶面 ≠ Supplier Portal · hash 路由 only · Install=NO</p>
+    <p class="mock-banner" style="margin-top:1.6rem">客戶面 ≠ Supplier Portal · hash 路由 only · Install=NO</p>
+  </div>
+</section>
+
+<!-- ========== 步 3 · 權限／選擇性開放（買家視角） ========== -->
+<section id="screen-permissions" class="screen" data-role="customer-permissions">
+  <header class="shell-bar">
+    <div class="shell-brand">SmartPN <span>Atlas</span></div>
+    <span class="shell-tag">權限</span>
+    <div class="shell-spacer"></div>
+    <button type="button" class="shell-link" data-go="boss">← 老闆結果</button>
+  </header>
+  <div class="panel">
+    <div class="journey-chip">旅程步 3 · 一步一職</div>
+    <h1>權限與可見</h1>
+    <p class="lead">預設不公開；誰能看／誰能換＝選擇性開放；可撤銷</p>
+    <div class="note">買家視角：你只看被選擇性開放的範圍——其餘預設關閉</div>
+
+    <div class="result-block">
+      <h2>治理結果語</h2>
+      <p>預設關閉（PRIVATE）——還沒授權，不能看、也不能換。</p>
+    </div>
+    <div class="rule-line">
+      <span class="rule-mark">1</span>
+      <div>誰能看／誰能換＝選擇性開放 · 可撤銷</div>
+    </div>
+    <div class="rule-line">
+      <span class="rule-mark">2</span>
+      <div>交換存證＝選配且預設關</div>
+    </div>
+    <div class="note" style="margin-top:1.2rem">【規格缺】完整權限矩陣／角色表 · 禁 invent · 禁假 schema PASS</div>
+
+    <div class="actions">
+      <button type="button" class="btn-primary" data-go="findsame">下一步 · 找同／找相似</button>
+      <button type="button" class="btn-ghost on-light" data-go="error">看開放失敗示意</button>
+    </div>
+    <div class="actions" style="margin-top:.6rem">
+      <button type="button" class="btn-ghost on-light">選擇性開放</button>
+      <button type="button" class="btn-ghost on-light">撤銷開放</button>
+    </div>
+    <p class="mock-banner" style="margin-top:1.4rem">UI＝【mock】· 非可跑 ACL · Install=NO</p>
+  </div>
+</section>
+
+<!-- ========== 步 4 · 找同／找相似（錢／決策語） ========== -->
+<section id="screen-findsame" class="screen" data-role="customer-findsame">
+  <header class="shell-bar">
+    <div class="shell-brand">SmartPN <span>Atlas</span></div>
+    <span class="shell-tag">找同</span>
+    <div class="shell-spacer"></div>
+    <button type="button" class="shell-link" data-go="permissions">← 權限</button>
+  </header>
+  <div class="panel">
+    <div class="journey-chip">旅程步 4 · 錢／決策語</div>
+    <h1>找同／找相似</h1>
+    <p class="lead">欄位跟內容都一樣＝找同；部分不同＝找相似</p>
+    <div class="note">結果用語偏錢／決策：對得上才能往下談，對不上就先別估成</div>
+
+    <div class="split-two">
+      <div class="kind-card">
+        <div class="label">找同</div>
+        <div class="body">找同＝欄位跟內容都一樣</div>
+      </div>
+      <div class="kind-card">
+        <div class="label">找相似</div>
+        <div class="body">找相似＝部分不同 · 仍可決策對齊</div>
+      </div>
+    </div>
+
+    <div class="money-grid" aria-label="找同決策錢語 mock">
+      <div class="money-card">
+        <div class="k">對齊後可談額【mock】</div>
+        <div class="v">【mock】$210k</div>
+        <span class="tag">【mock】</span>
+      </div>
+    </div>
+
+    <div class="note">禁 invent 分數／權重／查詢 API</div>
+    <div class="note">【規格缺】Find-Same 產品正名／算法／查詢 API</div>
+
+    <div class="actions">
+      <button type="button" class="btn-primary">找同／物性對齊</button>
+      <button type="button" class="btn-ghost on-light" data-go="empty">看空結果示意</button>
+    </div>
+    <p class="mock-banner" style="margin-top:1.4rem">客戶面 ≠ Brand DIRTY 搜尋 · 無分數欄 · Install=NO</p>
+  </div>
+</section>
+
+<!-- ========== 空態 · cite find-same empty ========== -->
+<section id="screen-empty" class="screen" data-role="customer-empty">
+  <header class="shell-bar">
+    <div class="shell-brand">SmartPN <span>Atlas</span></div>
+    <span class="shell-tag">空態</span>
+    <div class="shell-spacer"></div>
+    <button type="button" class="shell-link" data-go="findsame">← 找同</button>
+  </header>
+  <div class="panel">
+    <div class="state-hero empty-tone">
+      <div class="state-kicker">EMPTY · 讀者語</div>
+      <h1>還沒有搜尋結果</h1>
+      <p class="state-body">還沒有搜尋結果。沒有可對齊的候選。</p>
+      <p class="lead" style="margin-bottom:0">空態＝設計示意【mock】· 查詢 I/O／結果列 schema＝【規格缺】</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn-primary" data-go="findsame">回找同／找相似</button>
+      <button type="button" class="btn-ghost on-light" data-go="boss">回老闆結果</button>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 錯態 · cite permissions error ========== -->
+<section id="screen-error" class="screen" data-role="customer-error">
+  <header class="shell-bar">
+    <div class="shell-brand">SmartPN <span>Atlas</span></div>
+    <span class="shell-tag">錯態</span>
+    <div class="shell-spacer"></div>
+    <button type="button" class="shell-link" data-go="permissions">← 權限</button>
+  </header>
+  <div class="panel">
+    <div class="state-hero error-tone">
+      <div class="state-kicker">ERROR · 讀者語 · 禁錯誤碼</div>
+      <h1>這次開放／分享沒完成</h1>
+      <p class="state-body">這次開放／分享沒完成。</p>
+      <p class="lead" style="margin-bottom:0">錯誤＝讀者語示意【mock】· 錯誤碼／ACL 寫入失敗碼＝【規格缺】· 禁 invent</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn-primary" data-go="permissions">回權限與可見</button>
+      <button type="button" class="btn-ghost on-light" data-go="face">回首屏</button>
+    </div>
   </div>
 </section>
 
 <script>
 (function () {
-  var SCREENS = ["face", "register", "boss"];
+  var SCREENS = ["face", "register", "boss", "permissions", "findsame", "empty", "error"];
 
   function show(name) {
+    if (SCREENS.indexOf(name) < 0) name = "face";
     SCREENS.forEach(function (s) {
       var el = document.getElementById("screen-" + s);
       if (el) el.classList.toggle("active", s === name);
@@ -307,9 +503,21 @@ a{color:inherit}
 
   function fromHash() {
     var h = (location.hash || "").replace(/^#/, "");
-    if (h === "customer.register" || h === "register") return "register";
-    if (h === "customer.boss" || h === "boss") return "boss";
-    return "face";
+    var map = {
+      "customer.register": "register",
+      "register": "register",
+      "customer.boss": "boss",
+      "boss": "boss",
+      "customer.permissions": "permissions",
+      "permissions": "permissions",
+      "customer.findsame": "findsame",
+      "findsame": "findsame",
+      "customer.empty": "empty",
+      "empty": "empty",
+      "customer.error": "error",
+      "error": "error"
+    };
+    return map[h] || "face";
   }
 
   document.querySelectorAll("[data-go]").forEach(function (btn) {

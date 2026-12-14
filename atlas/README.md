@@ -9,6 +9,7 @@ Logic + **Supplier Portal 金樣殼** + **客戶面第一殼【mock】** for Sma
 | **First** | 37 labels · 15 KEEP page jobs · internal routes · #102 A/B/C · find-same/similar |
 | **Second → hub fix** | Order-chain runner · shell **對齊 Supplier 金樣**（`view-raw`／`view-secondary`）· 禁客人旅程亂殼 · wire #102 + find-match |
 | **Customer face** | 客戶面首屏／進場／BOSS 錢語殼 · **分離入口** · ≠ Supplier view-* 正本 |
+| **Customer journey** | 權限／選擇性開放＋找同／找相似＋空／錯態讀者語 · 禁 invent 分數／錯誤碼 |
 
 ## Modules
 
@@ -22,7 +23,7 @@ Logic + **Supplier Portal 金樣殼** + **客戶面第一殼【mock】** for Sma
 | `fixtures.py` | Demo／sim fixtures（模擬用） |
 | `order_chain.py` | Acceptance order-chain runner |
 | `gold_strings.py` | Supplier CLEAN gold cells（§6.2） |
-| `customer_face_strings.py` | 客戶面首屏／進場／BOSS 錢語字串（【mock】） |
+| `customer_face_strings.py` | 客戶面首屏／進場／BOSS／權限／找同／空錯態字串（【mock】） |
 | `shell/` | Supplier Portal 金樣殼 · `index.html` + `chain_state.json` |
 | `shell/customer/` | 客戶面第一殼 · `index.html`（分離入口） |
 
@@ -43,11 +44,13 @@ cd atlas/shell && python3 -m http.server 8765
 ```bash
 cd atlas/shell && python3 -m http.server 8765
 # open http://127.0.0.1:8765/customer/  → title = SmartPN Atlas — 客戶面
-# hash：#customer.face｜#customer.register｜#customer.boss
+# hash：#customer.face｜register｜boss｜permissions｜findsame｜empty｜error
 ```
 
 - 首屏＝品牌先＋一句＋短支持＋一 CTA 組＋一 dominant visual plane
 - CTA → 註冊／進場 或 看老闆結果（錢語數字標【mock】）
+- 旅程下一屏＝權限與可見（買家視角）＋找同／找相似（錢／決策語 · 無分數）
+- 空態／錯態＝讀者語【mock】· **禁 invent** 錯誤碼
 - **≠** Supplier Portal · **禁**把 `view-*` 當客戶面正本 · Install=**NO** · wire≠PASS
 
 ## HARD
