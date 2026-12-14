@@ -843,43 +843,46 @@ document.addEventListener('click', ()=>{
   if (menu) menu.style.display = 'none';
 });
 function fillExportMenu(menu){
+  // Jim 2026-12-14：選單只三格式；禁按 ART／版本巢狀拆。多 ART 共用一表 → 一格式觸發各唯一值各一包。
   const arts = HEADER_ARTS.length ? HEADER_ARTS : [];
   if (!arts.length){
-    menu.innerHTML = '<div style="color:#888;cursor:default">此鞋型無 ART</div>';
+    menu.innerHTML = '<div style="color:#888;cursor:default">此鞋型無 ART（無唯一值）</div>';
     return;
   }
-  const items = [];
-  if (arts.length === 1){
-    const a = arts[0];
-    items.push(`<div onclick="doStandardExport('${escAttr(a)}','print')">列印</div>`);
-    items.push(`<div onclick="doStandardExport('${escAttr(a)}','xlsx')">輸出成excel</div>`);
-    items.push(`<div onclick="doStandardExport('${escAttr(a)}','pdf')">輸出成pdf</div>`);
-  } else {
-    arts.forEach(a=>{
-      items.push(`<div class="export-art">${escHtml(a)}</div>`);
-      items.push(`<div onclick="doStandardExport('${escAttr(a)}','print')">　列印</div>`);
-      items.push(`<div onclick="doStandardExport('${escAttr(a)}','xlsx')">　輸出成excel</div>`);
-      items.push(`<div onclick="doStandardExport('${escAttr(a)}','pdf')">　輸出成pdf</div>`);
-      items.push('<div class="export-sep"></div>');
-    });
-  }
-  menu.innerHTML = items.join('');
+  menu.innerHTML = [
+    `<div onclick="doStandardExportPack('print')">列印</div>`,
+    `<div onclick="doStandardExportPack('xlsx')">輸出成excel</div>`,
+    `<div onclick="doStandardExportPack('pdf')">輸出成pdf</div>`,
+  ].join('');
 }
 function escAttr(s){ return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
 function escHtml(s){
   return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
-async function doStandardExport(art, format){
+function listExportUniqueKeys(){
+  // 唯一值＝Model+ART+EOLR；本頁 header 可列多 ART、共用一表
+  const eolr = HEADER_EOLR || EOLR || '';
+  return (HEADER_ARTS || []).filter(Boolean).map(art => ({
+    header_id: HID, art: String(art), eolr: String(eolr),
+  }));
+}
+async function doStandardExportPack(format){
   const menu = document.getElementById('exportMenu');
   if (menu) menu.style.display = 'none';
-  if (!HID || !art){
-    await AtlasDialog.alert({title:'無法輸出', message:'缺少唯一鍵（header / ART）'});
+  const keys = listExportUniqueKeys();
+  if (!HID || !keys.length){
+    await AtlasDialog.alert({title:'無法輸出', message:'缺少唯一值（Model＋ART＋EOLR）'});
     return;
   }
+  for (const k of keys){
+    await doStandardExportOne(k.header_id, k.art, k.eolr, format);
+  }
+}
+async function doStandardExportOne(headerId, art, eolr, format){
   const q = new URLSearchParams({
-    header_id: String(HID),
+    header_id: String(headerId),
     art: String(art),
-    eolr: String(HEADER_EOLR || EOLR || ''),
+    eolr: String(eolr || ''),
     format: format,
   });
   if (STAGE && STAGE.id) q.set('stage_id', String(STAGE.id));
@@ -895,7 +898,7 @@ async function doStandardExport(art, format){
       if (r.status === 401) msg = '請先登入';
       else if (r.status === 403) msg = '需要編輯員以上權限才能輸出';
       else { try{ msg = (await r.json()).error || msg; }catch(_){ } }
-      await AtlasDialog.alert({title:'輸出失敗', message:String(msg)});
+      await AtlasDialog.alert({title:'輸出失敗', message:String(msg) + '（ART ' + art + '）'});
       return;
     }
     const cd = r.headers.get('Content-Disposition') || '';

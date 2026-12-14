@@ -2748,7 +2748,7 @@ async function loadExportArts(){
   try{
     const r = await api('/api/model/'+MODEL_ID+'/arts');
     const all = (r && r.arts) ? r.arts : [];
-    // 眼前 EOLR：同 Model 下該 EOLR 的 ART；若無則退全部（仍一 ART 一檔）
+    // 眼前 EOLR：同 Model 下該 EOLR 的 ART；若無則退全部（一唯一值一檔；選單不按 ART 拆）
     const matched = all.filter(a => !a.eolr || Number(a.eolr) === Number(EOLR));
     EXPORT_ARTS = (matched.length ? matched : all).map(a => ({
       art: a.art, header_id: a.header_id, eolr: a.eolr || EOLR
@@ -2768,36 +2768,42 @@ document.addEventListener('click', ()=>{
   if (menu) menu.style.display = 'none';
 });
 function fillExportMenu(menu){
+  // Jim 2026-12-14：選單只三格式；禁按 ART／版本巢狀拆。多 ART 共用一表 → 一格式觸發各唯一值各一包。
   const arts = EXPORT_ARTS || [];
   if (!arts.length){
-    menu.innerHTML = '<div style="color:#888;cursor:default">此 Model 無 ART</div>';
+    menu.innerHTML = '<div style="color:#888;cursor:default">此 Model 無 ART（無唯一值）</div>';
     return;
   }
-  const items = [];
-  if (arts.length === 1){
-    const a = arts[0];
-    const hid = a.header_id;
-    items.push(`<div onclick="doStandardExport(${hid},'${escAttr(a.art)}',${Number(a.eolr||EOLR)},'print')">列印</div>`);
-    items.push(`<div onclick="doStandardExport(${hid},'${escAttr(a.art)}',${Number(a.eolr||EOLR)},'xlsx')">輸出成excel</div>`);
-    items.push(`<div onclick="doStandardExport(${hid},'${escAttr(a.art)}',${Number(a.eolr||EOLR)},'pdf')">輸出成pdf</div>`);
-  } else {
-    arts.forEach(a=>{
-      const hid = a.header_id;
-      items.push(`<div class="export-art">${esc(a.art)}</div>`);
-      items.push(`<div onclick="doStandardExport(${hid},'${escAttr(a.art)}',${Number(a.eolr||EOLR)},'print')">　列印</div>`);
-      items.push(`<div onclick="doStandardExport(${hid},'${escAttr(a.art)}',${Number(a.eolr||EOLR)},'xlsx')">　輸出成excel</div>`);
-      items.push(`<div onclick="doStandardExport(${hid},'${escAttr(a.art)}',${Number(a.eolr||EOLR)},'pdf')">　輸出成pdf</div>`);
-      items.push('<div class="export-sep"></div>');
-    });
-  }
-  menu.innerHTML = items.join('');
+  menu.innerHTML = [
+    `<div onclick="doStandardExportPack('print')">列印</div>`,
+    `<div onclick="doStandardExportPack('xlsx')">輸出成excel</div>`,
+    `<div onclick="doStandardExportPack('pdf')">輸出成pdf</div>`,
+  ].join('');
 }
 function escAttr(s){ return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
-async function doStandardExport(headerId, art, eolr, format){
+function listExportUniqueKeys(){
+  // 唯一值＝Model+ART+EOLR；一張 IE 表可列多 ART、共用一表
+  return (EXPORT_ARTS || []).filter(a => a && a.art && a.header_id).map(a => ({
+    header_id: a.header_id,
+    art: String(a.art),
+    eolr: Number(a.eolr || EOLR || 0),
+  }));
+}
+async function doStandardExportPack(format){
   const menu = $('exportMenu');
   if (menu) menu.style.display = 'none';
+  const keys = listExportUniqueKeys();
+  if (!keys.length){
+    await AtlasDialog.alert({title:'無法輸出', message:'缺少唯一值（Model＋ART＋EOLR）'});
+    return;
+  }
+  for (const k of keys){
+    await doStandardExportOne(k.header_id, k.art, k.eolr, format);
+  }
+}
+async function doStandardExportOne(headerId, art, eolr, format){
   if (!headerId || !art){
-    await AtlasDialog.alert({title:'無法輸出', message:'缺少唯一鍵（header / ART）'});
+    await AtlasDialog.alert({title:'無法輸出', message:'缺少唯一值（header / ART）'});
     return;
   }
   const q = new URLSearchParams({
@@ -2806,7 +2812,7 @@ async function doStandardExport(headerId, art, eolr, format){
     eolr: String(eolr || EOLR || ''),
     format: format,
   });
-  // 眼前版本 = model_ie_stage id（後端 tip 路徑認得；同 API）
+  // 眼前版本 = model_ie_stage id（頁面 stage；不在輸出選單拆版本）
   const sid = SCRATCH_ID ? SCRATCH_SRC : STAGE_ID;
   if (sid) q.set('stage_id', String(sid));
   const url = '/api/ie/export/standard?' + q.toString();
@@ -2821,7 +2827,7 @@ async function doStandardExport(headerId, art, eolr, format){
       if (r.status === 401) msgTxt = '請先登入';
       else if (r.status === 403) msgTxt = '需要編輯員以上權限才能輸出';
       else { try{ msgTxt = (await r.json()).error || msgTxt; }catch(_){ } }
-      await AtlasDialog.alert({title:'輸出失敗', message:String(msgTxt)});
+      await AtlasDialog.alert({title:'輸出失敗', message:String(msgTxt) + '（ART ' + art + '）'});
       return;
     }
     const cd = r.headers.get('Content-Disposition') || '';
