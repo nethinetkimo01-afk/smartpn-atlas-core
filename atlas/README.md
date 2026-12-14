@@ -1,6 +1,6 @@
-# Atlas (`atlas/`) — first knife + hub acceptance Supplier gold shell
+# Atlas (`atlas/`) — Supplier gold shell + Customer face mock
 
-Logic + **Supplier Portal 金樣殼** for SmartPN **Atlas** (≠ IE / 編制). Formal SaaS Install = **NO**.
+Logic + **Supplier Portal 金樣殼** + **客戶面第一殼【mock】** for SmartPN **Atlas** (≠ IE / 編制). Formal SaaS Install = **NO**.
 
 ## Knives
 
@@ -8,6 +8,7 @@ Logic + **Supplier Portal 金樣殼** for SmartPN **Atlas** (≠ IE / 編制). F
 |---|---|
 | **First** | 37 labels · 15 KEEP page jobs · internal routes · #102 A/B/C · find-same/similar |
 | **Second → hub fix** | Order-chain runner · shell **對齊 Supplier 金樣**（`view-raw`／`view-secondary`）· 禁客人旅程亂殼 · wire #102 + find-match |
+| **Customer face** | 客戶面首屏／進場／BOSS 錢語殼 · **分離入口** · ≠ Supplier view-* 正本 |
 
 ## Modules
 
@@ -20,7 +21,10 @@ Logic + **Supplier Portal 金樣殼** for SmartPN **Atlas** (≠ IE / 編制). F
 | `find_match.py` | 找同＝identical · 找相似＝similar · no scores |
 | `fixtures.py` | Demo／sim fixtures（模擬用） |
 | `order_chain.py` | Acceptance order-chain runner |
+| `gold_strings.py` | Supplier CLEAN gold cells（§6.2） |
+| `customer_face_strings.py` | 客戶面首屏／進場／BOSS 錢語字串（【mock】） |
 | `shell/` | Supplier Portal 金樣殼 · `index.html` + `chain_state.json` |
+| `shell/customer/` | 客戶面第一殼 · `index.html`（分離入口） |
 
 ## Clickable shell（Supplier 金樣）
 
@@ -34,12 +38,25 @@ cd atlas/shell && python3 -m http.server 8765
 - Hash＝內部 `atlas.page.*` only（≠ invent 產品 HTTP path／埠契約）
 - 訂單鏈 chip ＋ 驗收自測：找同／找相似、#102 A/B/C
 
+## Clickable shell（客戶面 · 分離入口）
+
+```bash
+cd atlas/shell && python3 -m http.server 8765
+# open http://127.0.0.1:8765/customer/  → title = SmartPN Atlas — 客戶面
+# hash：#customer.face｜#customer.register｜#customer.boss
+```
+
+- 首屏＝品牌先＋一句＋短支持＋一 CTA 組＋一 dominant visual plane
+- CTA → 註冊／進場 或 看老闆結果（錢語數字標【mock】）
+- **≠** Supplier Portal · **禁**把 `view-*` 當客戶面正本 · Install=**NO** · wire≠PASS
+
 ## HARD
 
 - Install = **NO** · Pack19 **HOLD** · no tip invent
 - Do **not** invent endpoint / port / URL / I/O formulas / match scores
 - F6 / F7 parked · PRIVATE-by-default · wholesale take = protection model failed
 - §6.2：建碼頁逐格對 Supplier 金樣 · 禁「看起來差不多」客人旅程殼
+- 客戶面美化**不**改壞供應商金樣測
 
 ## Self-test
 
