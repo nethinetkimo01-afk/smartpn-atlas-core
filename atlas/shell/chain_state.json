@@ -1,13 +1,15 @@
 {
   "product": "SmartPN Atlas",
-  "knife": "second-knife-page-job-shell",
+  "knife": "hub-acceptance-supplier-gold-shell",
   "hard": {
     "install": "NO",
     "invent_http": false,
     "ui_column_order_change": false,
-    "section_6_intent": "未過 · 本殼＝頁職 mock · 非 tip 大改外觀",
+    "section_6_intent": "建碼＝對齊 Supplier 金樣 view-raw／view-secondary（§6.2）· 禁客人旅程亂殼",
     "private_by_default": true,
-    "f6_f7": "park"
+    "f6_f7": "park",
+    "surface": "Supplier Portal",
+    "create_id_role": "supplier"
   },
   "routes_note": "hash = internal route_key only · ≠ HTTP path／port／URL",
   "chain_steps": [
@@ -61,9 +63,9 @@
     },
     {
       "key": "journey.create_material_id",
-      "job_plain": "建立統一料號——交換前先建站得住的料號；退場不歸還；主鈕＝建立／確認料號",
+      "job_plain": "建立統一料號——交換前先建站得住的料號；退場不歸還；主鈕＝建立／確認料號；＝供應商面職（view-raw／view-secondary），≠客人／Brand 建碼",
       "coverage": "齊",
-      "cite": "KEEP #83 步2 · view-raw／view-secondary",
+      "cite": "KEEP #83 步2 · Supplier view-raw／view-secondary · role-page-cite-gate",
       "group": "journey",
       "route_key": "atlas.page.journey.create_material_id",
       "pillar": "Identity",
@@ -370,13 +372,13 @@
         "ok": true,
         "detail": {
           "own": {
-            "成分 Composition": "RPET",
-            "顏色 Color": "Black",
+            "版本 Version": "1",
             "幅寬 Width": "150",
             "重量 Weight": "200",
-            "版本 Version": "1",
+            "產品名稱 Name": "RPET Mesh",
             "分類 Category": "Knit",
-            "產品名稱 Name": "RPET Mesh"
+            "成分 Composition": "RPET",
+            "顏色 Color": "Black"
           },
           "matches": [
             {

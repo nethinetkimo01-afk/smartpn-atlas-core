@@ -1,44 +1,45 @@
-# Atlas (`atlas/`) — first + second knife
+# Atlas (`atlas/`) — first knife + hub acceptance Supplier gold shell
 
-Logic shell + **clickable KEEP page-job mock** for SmartPN **Atlas** (≠ IE / 編制). Formal SaaS instance = **none yet**.
+Logic + **Supplier Portal 金樣殼** for SmartPN **Atlas** (≠ IE / 編制). Formal SaaS Install = **NO**.
 
 ## Knives
 
 | Knife | What |
 |---|---|
 | **First** | 37 labels · 15 KEEP page jobs · internal routes · #102 A/B/C · find-same/similar |
-| **Second** | Order-chain fixture runner · clickable page-job shell · wire #102 + find-match into Register→…→Exchange→BOSS |
+| **Second → hub fix** | Order-chain runner · shell **對齊 Supplier 金樣**（`view-raw`／`view-secondary`）· 禁客人旅程亂殼 · wire #102 + find-match |
 
 ## Modules
 
 | Path | Role |
 |---|---|
 | `fields.py` | 37 Demo form-labels + source cite |
-| `page_jobs.py` | 15 KEEP page jobs |
+| `page_jobs.py` | 15 KEEP page jobs（建碼＝**供應商面**） |
 | `routes.py` | Internal page-job route keys only — **not** HTTP paths |
 | `share_allowlist.py` | #102 field×account · A pass / B 報廢 / C adapter-only |
 | `find_match.py` | 找同＝identical · 找相似＝similar · no scores |
 | `fixtures.py` | Demo／sim fixtures（模擬用） |
 | `order_chain.py` | Acceptance order-chain runner |
-| `shell/` | Clickable mock · `index.html` + `chain_state.json` |
+| `shell/` | Supplier Portal 金樣殼 · `index.html` + `chain_state.json` |
 
-## Clickable shell（第二刀）
+## Clickable shell（Supplier 金樣）
 
 ```bash
 python3 -m atlas.shell.build_shell_data
 cd atlas/shell && python3 -m http.server 8765
-# open http://127.0.0.1:8765/  → hash routes = atlas.page.* only
+# open http://127.0.0.1:8765/  → title = SmartPN Atlas — Supplier Portal
 ```
 
-Hash navigation uses internal `route_key` values (e.g. `#atlas.page.journey.register`).
-This is **not** an invented product HTTP API / port / URL contract.
+- 建統一料號＝**供應商** `view-raw`（原物料）＋`view-secondary`（二次加工）· `regenSpn` → `SPA-MAT-` · COMP=`SPA-COMP-XXXX`
+- Hash＝內部 `atlas.page.*` only（≠ invent 產品 HTTP path／埠契約）
+- 訂單鏈 chip ＋ 驗收自測：找同／找相似、#102 A/B/C
 
 ## HARD
 
-- Install = **NO** · Pack19 **HOLD** · no tip
+- Install = **NO** · Pack19 **HOLD** · no tip invent
 - Do **not** invent endpoint / port / URL / I/O formulas / match scores
 - F6 / F7 parked · PRIVATE-by-default · wholesale take = protection model failed
-- §6 / §6.1: no Demo tip visual / column-order / pagination redesign（本殼＝頁職 mock）
+- §6.2：建碼頁逐格對 Supplier 金樣 · 禁「看起來差不多」客人旅程殼
 
 ## Self-test
 

@@ -89,6 +89,62 @@ class TestShellPayload(unittest.TestCase):
         data = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(len(data["pages"]), 15)
         self.assertTrue(data["chain_run"]["all_ok"])
+        self.assertEqual(data["hard"]["create_id_role"], "supplier")
+        self.assertEqual(data["hard"]["surface"], "Supplier Portal")
+
+
+class TestSupplierGoldShell(unittest.TestCase):
+    """§6.2：建碼頁＝Supplier 金樣字串 · 禁客人旅程亂殼。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.shell = (
+            Path(__file__).resolve().parents[1] / "shell" / "index.html"
+        ).read_text(encoding="utf-8")
+
+    def test_title_supplier_portal(self):
+        self.assertIn("SmartPN Atlas — Supplier Portal", self.shell)
+
+    def test_create_id_views_present(self):
+        self.assertIn('id="view-raw"', self.shell)
+        self.assertIn('id="view-secondary"', self.shell)
+
+    def test_raw_labels_and_regen(self):
+        for needle in (
+            "GS1 Code（選填）",
+            "SmartPN Code（自動產生）",
+            "產品名稱 Name",
+            "分類 Category",
+            "成分 Composition",
+            "版本 Version",
+            "重新產生",
+            "function regenSpn",
+            "SPA-MAT-",
+            "SPN_CHARS='23456789ABCDFGHJKLMNPQRSTUVWXYZ'",
+        ):
+            self.assertIn(needle, self.shell)
+
+    def test_secondary_labels_and_comp_format(self):
+        for needle in (
+            "Input 材料（從現有 Product 選）",
+            "加工方式 Process",
+            "比例 Ratio",
+            "Output 材料名稱",
+            "新 SmartPN Code（自動）",
+            "Lead Time (days)",
+            "SPA-COMP-XXXX",
+            "儲存 — 設定權限",
+        ):
+            self.assertIn(needle, self.shell)
+
+    def test_no_customer_journey_shell(self):
+        self.assertNotIn("客戶旅程", self.shell)
+        self.assertNotIn("GROUP_LABEL", self.shell)
+
+    def test_acceptance_panels_present(self):
+        self.assertIn('id="view-findsame"', self.shell)
+        self.assertIn('id="view-antiexfil"', self.shell)
+        self.assertIn("bootAcceptance", self.shell)
 
 
 if __name__ == "__main__":

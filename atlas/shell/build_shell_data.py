@@ -47,14 +47,16 @@ def build_payload() -> dict:
         )
     return {
         "product": "SmartPN Atlas",
-        "knife": "second-knife-page-job-shell",
+        "knife": "hub-acceptance-supplier-gold-shell",
         "hard": {
             "install": "NO",
             "invent_http": False,
             "ui_column_order_change": False,
-            "section_6_intent": "未過 · 本殼＝頁職 mock · 非 tip 大改外觀",
+            "section_6_intent": "建碼＝對齊 Supplier 金樣 view-raw／view-secondary（§6.2）· 禁客人旅程亂殼",
             "private_by_default": True,
             "f6_f7": "park",
+            "surface": "Supplier Portal",
+            "create_id_role": "supplier",
         },
         "routes_note": "hash = internal route_key only · ≠ HTTP path／port／URL",
         "chain_steps": [
