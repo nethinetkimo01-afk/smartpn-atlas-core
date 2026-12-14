@@ -21,6 +21,50 @@ NAV: Tuple[str, ...] = (
     "Requests",
 )
 
+# view-company · Drive #85 §2.1 · KEEP #104 步1 進場與註冊（供應商面）
+COMPANY: Tuple[str, ...] = (
+    "基本資料",
+    "認證",
+    "財務資料夾",
+    "關務資料夾",
+    "子公司",
+    "公司名稱 (中)",
+    "Company Name (EN)",
+    "國家 Country",
+    "DUNS",
+    "地址 Address",
+    "簡介 Description",
+    "銀行名稱 Bank Name",
+    "銀行帳號 Account No.",
+    "Swift Code / BIC",
+    "收款幣別 Currency",
+    "發票抬頭 Invoice Title",
+    "稅號 / VAT No.",
+    "主要輸出 HS Code",
+    "原產地 Country of Origin",
+    "EORI Number",
+    "新增認證 + 上傳文件",
+    "移除",
+    "新增子公司",
+    "儲存",
+    "取消",
+)
+
+# view-pricing · Drive #85 §2.5 · 單價／報價（供應商面）
+PRICING: Tuple[str, ...] = (
+    "報價單建立 · 授權帳號查看 · 有效期",
+    "Product",
+    "Product + Option",
+    "Product + Option + 備註",
+    "報價材料 (Product)",
+    "Option",
+    "報價單價 (USD / m)",
+    "有效期限",
+    "授權帳號（公司 · 單位 · 帳號）",
+    "本期範圍：報價記錄交換；最終成交單價暫不記錄。",
+    "建立報價單",
+)
+
 # view-raw / view-secondary — create-id (already aligned; regression only)
 CREATE_RAW: Tuple[str, ...] = (
     "GS1 Code（選填）",
@@ -122,6 +166,8 @@ BOSS: Tuple[str, ...] = (
 )
 
 PAGE_GOLD: Dict[str, Tuple[str, ...]] = {
+    "company": COMPANY,
+    "pricing": PRICING,
     "create_raw": CREATE_RAW,
     "create_secondary": CREATE_SECONDARY,
     "permission": PERMISSION,

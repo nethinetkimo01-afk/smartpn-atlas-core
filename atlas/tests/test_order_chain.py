@@ -148,7 +148,7 @@ class TestSupplierGoldShell(unittest.TestCase):
 
 
 class TestSupplierGoldPageAlign(unittest.TestCase):
-    """§6.2 加深：權限／找同／交換／Mapping／BOSS 金樣逐格字串相等。"""
+    """§6.2 加深：公司／單價／權限／找同／交換／Mapping／BOSS 金樣逐格字串相等。"""
 
     @classmethod
     def setUpClass(cls):
@@ -169,9 +169,59 @@ class TestSupplierGoldPageAlign(unittest.TestCase):
             msg=f"{name} gold cells missing: {missing}",
         )
 
+    def _view_body(self, view_id: str, next_view_id: str) -> str:
+        start = self.shell.index(f'id="{view_id}"')
+        end = self.shell.index(f'id="{next_view_id}"')
+        return self.shell[start:end]
+
     def test_title_and_nav(self):
         self.assertIn(self.title, self.shell)
         self._assert_cells("nav", self.nav)
+
+    def test_company_gold_cells(self):
+        self._assert_cells("company", self.page_gold["company"])
+        body = self._view_body("view-company", "view-raw")
+        for label in (
+            "基本資料",
+            "認證",
+            "財務資料夾",
+            "關務資料夾",
+            "子公司",
+            "公司名稱 (中)",
+            "Company Name (EN)",
+            "國家 Country",
+            "DUNS",
+            "地址 Address",
+            "簡介 Description",
+            "銀行名稱 Bank Name",
+            "銀行帳號 Account No.",
+            "Swift Code / BIC",
+            "收款幣別 Currency",
+            "發票抬頭 Invoice Title",
+            "稅號 / VAT No.",
+            "主要輸出 HS Code",
+            "原產地 Country of Origin",
+            "EORI Number",
+            "新增認證 + 上傳文件",
+            "新增子公司",
+        ):
+            self.assertIn(label, body, msg=f"view-company missing {label!r}")
+
+    def test_pricing_gold_cells(self):
+        self._assert_cells("pricing", self.page_gold["pricing"])
+        body = self._view_body("view-pricing", "view-mapping")
+        for label in (
+            "報價單建立 · 授權帳號查看 · 有效期",
+            "Product + Option + 備註",
+            "報價材料 (Product)",
+            "Option",
+            "報價單價 (USD / m)",
+            "有效期限",
+            "授權帳號（公司 · 單位 · 帳號）",
+            "本期範圍：報價記錄交換；最終成交單價暫不記錄。",
+            "建立報價單",
+        ):
+            self.assertIn(label, body, msg=f"view-pricing missing {label!r}")
 
     def test_permission_gold_cells(self):
         self._assert_cells("permission", self.page_gold["permission"])
@@ -182,9 +232,7 @@ class TestSupplierGoldPageAlign(unittest.TestCase):
     def test_exchange_gold_cells(self):
         self._assert_cells("exchange", self.page_gold["exchange"])
         # #33–#37 must live in view-requests body (not only optionCard)
-        start = self.shell.index('id="view-requests"')
-        end = self.shell.index('id="view-findsame"')
-        body = self.shell[start:end]
+        body = self._view_body("view-requests", "view-findsame")
         for label in (
             "顏色 Color",
             "幅寬 Width",
