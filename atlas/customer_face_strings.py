@@ -1,11 +1,12 @@
-"""Customer-face shell strings (UX wire · journey next · empty/error).
+"""Customer-face shell strings (UX wire · journey · exchange/mapping · empty/error).
 
 HARD:
   - Customer face ≠ Supplier gold (view-* not canonical here)
   - Numbers / money language = 【mock】 · no invent formula / endpoint / price / score
   - Install = NO · wire ≠ PASS
   - Empty/error = reader language only · no invent error codes
-Cite: customer-ui-ux-wire · KEEP #104 · journey-empty-error-states
+  - Exchange ≠ transaction · receipt OPT-IN · unsigned mapping = no exchange
+Cite: customer-ui-ux-wire · KEEP #104 · exchange-step · mapping-signoff · exchange-receipt-optin · journey-empty-error
 """
 
 from __future__ import annotations
@@ -75,6 +76,29 @@ FINDSAME_SPEC_GAP = "【規格缺】Find-Same 產品正名／算法／查詢 API
 FINDSAME_MOCK_DECISION = "對齊後可談額【mock】"
 FINDSAME_MOCK_VALUE = "【mock】$210k"
 
+# 步 5 · 提出交換請求（cite exchange-step · receipt OPT-IN · KEEP #104）
+EXCHANGE_TITLE = "提出交換請求"
+EXCHANGE_JOB = "發起交換意圖 · 不是成交／下單；未簽署 mapping 不參與交換；收據＝選配"
+EXCHANGE_LEAD = "物性對得上才談換 · 提出請求≠成交 · 收據＝OPT-IN · 私有交易不中樞"
+EXCHANGE_CTA = "提出交換請求"
+EXCHANGE_NO_TX = "這不是成交／下單。"
+EXCHANGE_GATE_UNSIGNED = "未簽署 mapping 不參與交換"
+EXCHANGE_RECEIPT_OFF = "交換收據預設關——還沒選配存證。"
+EXCHANGE_RECEIPT_OPTIN = "交換存證＝選配且預設關 · 只記事件（誰／何時／哪批授權）· 不存交換內容"
+EXCHANGE_SPEC_GAP = "【規格缺】協議／API／握手／收據 schema · 禁 invent endpoint"
+EXCHANGE_API_NOTE = "交換架構 API 可行性＝unverified（風險註 only）"
+
+# Mapping 簽署狀態簡殼（cite mapping-signoff D4 · 少鈕 · 讀者語）
+MAPPING_TITLE = "Mapping 簽署狀態"
+MAPPING_JOB = "Owner 對增量 mapping 簽核 · 非統一價 · 非交易"
+MAPPING_LEAD = "簽核＝Owner 對增量對齊負責 · 未簽就不能換"
+MAPPING_STATUS_UNSIGNED = "簽署狀態【mock】：尚未簽署"
+MAPPING_STATUS_HINT = "未簽署＝不能參與交換"
+MAPPING_INCREMENTAL = "Mapping＝增量 · 不假装一次補完原生 schema"
+MAPPING_NO_VERIFIED = "禁假 Verified／假整包審核 PASS"
+MAPPING_SPEC_GAP = "【規格缺】簽核寫測／誰可按／通過句 · 禁 invent 欄表"
+MAPPING_CTA_BACK = "回提出交換請求"
+
 # 空態／錯態（cite journey-empty-error-states · 讀者語 · 禁 invent 錯誤碼）
 EMPTY_TITLE = "還沒有搜尋結果"
 EMPTY_BODY = "還沒有搜尋結果。沒有可對齊的候選。"
@@ -83,6 +107,15 @@ ERROR_TITLE = "這次開放／分享沒完成"
 ERROR_BODY = "這次開放／分享沒完成。"
 ERROR_SUPPORT = "錯誤＝讀者語示意【mock】· 錯誤碼／ACL 寫入失敗碼＝【規格缺】· 禁 invent"
 
+# 交換空／錯態（複用 empty／error 模式 · cite empty-error 步 5）
+EXCHANGE_EMPTY_TITLE = "還沒有交換請求"
+EXCHANGE_EMPTY_BODY = "還沒有交換請求。交換收據預設關——還沒選配存證。"
+EXCHANGE_EMPTY_SUPPORT = "空態＝設計示意【mock】· 請求／收據 schema＝【規格缺】"
+EXCHANGE_ERROR_TITLE = "這次交換沒完成"
+EXCHANGE_ERROR_BODY = "這次交換沒完成。存證沒記下（若已選配）。"
+EXCHANGE_ERROR_SUPPORT = "錯誤＝讀者語示意【mock】· 錯誤碼／endpoint＝【規格缺】· 禁 invent"
+EXCHANGE_DENIED = "你還沒被授權交換。收據沒開 OPT-IN——不會記事件。這不是成交／下單。"
+
 # Forbidden as customer canonical (role-page-cite-gate)
 FORBIDDEN_SUPPLIER_CANONICAL: Tuple[str, ...] = (
     'id="view-raw"',
@@ -90,6 +123,8 @@ FORBIDDEN_SUPPLIER_CANONICAL: Tuple[str, ...] = (
     'id="view-company"',
     'id="view-pricing"',
     'id="view-permission"',
+    'id="view-mapping"',
+    'id="view-requests"',
     "SPA-MAT-",
     "SPA-COMP-XXXX",
     "function regenSpn",
@@ -145,6 +180,31 @@ FINDSAME_CELLS: Tuple[str, ...] = (
     FINDSAME_MOCK_VALUE,
 )
 
+EXCHANGE_CELLS: Tuple[str, ...] = (
+    EXCHANGE_TITLE,
+    EXCHANGE_JOB,
+    EXCHANGE_LEAD,
+    EXCHANGE_CTA,
+    EXCHANGE_NO_TX,
+    EXCHANGE_GATE_UNSIGNED,
+    EXCHANGE_RECEIPT_OFF,
+    EXCHANGE_RECEIPT_OPTIN,
+    EXCHANGE_SPEC_GAP,
+    EXCHANGE_API_NOTE,
+)
+
+MAPPING_CELLS: Tuple[str, ...] = (
+    MAPPING_TITLE,
+    MAPPING_JOB,
+    MAPPING_LEAD,
+    MAPPING_STATUS_UNSIGNED,
+    MAPPING_STATUS_HINT,
+    MAPPING_INCREMENTAL,
+    MAPPING_NO_VERIFIED,
+    MAPPING_SPEC_GAP,
+    MAPPING_CTA_BACK,
+)
+
 EMPTY_CELLS: Tuple[str, ...] = (
     EMPTY_TITLE,
     EMPTY_BODY,
@@ -157,6 +217,19 @@ ERROR_CELLS: Tuple[str, ...] = (
     ERROR_SUPPORT,
 )
 
+EXCHANGE_EMPTY_CELLS: Tuple[str, ...] = (
+    EXCHANGE_EMPTY_TITLE,
+    EXCHANGE_EMPTY_BODY,
+    EXCHANGE_EMPTY_SUPPORT,
+)
+
+EXCHANGE_ERROR_CELLS: Tuple[str, ...] = (
+    EXCHANGE_ERROR_TITLE,
+    EXCHANGE_ERROR_BODY,
+    EXCHANGE_ERROR_SUPPORT,
+    EXCHANGE_DENIED,
+)
+
 
 def all_customer_cells() -> Tuple[str, ...]:
     return (
@@ -165,6 +238,10 @@ def all_customer_cells() -> Tuple[str, ...]:
         *BOSS_CELLS,
         *PERMISSIONS_CELLS,
         *FINDSAME_CELLS,
+        *EXCHANGE_CELLS,
+        *MAPPING_CELLS,
         *EMPTY_CELLS,
         *ERROR_CELLS,
+        *EXCHANGE_EMPTY_CELLS,
+        *EXCHANGE_ERROR_CELLS,
     )

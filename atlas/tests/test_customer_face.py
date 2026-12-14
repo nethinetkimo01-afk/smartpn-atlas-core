@@ -1,4 +1,4 @@
-"""Customer-face shell · journey next · empty/error · ≠ Supplier gold."""
+"""Customer-face shell · journey · exchange/mapping · empty/error · ≠ Supplier gold."""
 
 from __future__ import annotations
 
@@ -114,7 +114,7 @@ class TestCustomerFaceJourneyNext(unittest.TestCase):
 
     def test_no_invented_match_score(self):
         findsame_start = self.html.index('id="screen-findsame"')
-        findsame_end = self.html.index('id="screen-empty"')
+        findsame_end = self.html.index('id="screen-exchange"')
         block = self.html[findsame_start:findsame_end]
         for banned in ("score", "Score", "權重%", "match%", "相似度分"):
             self.assertNotIn(banned, block)
@@ -127,6 +127,58 @@ class TestCustomerFaceJourneyNext(unittest.TestCase):
         self.assertIn('data-go="findsame"', self.html)
         self.assertIn('data-role="customer-permissions"', self.html)
         self.assertIn('data-role="customer-findsame"', self.html)
+        self.assertIn('data-go="exchange"', self.html)
+
+
+class TestCustomerFaceExchangeMapping(unittest.TestCase):
+    """步 5 交換請求＋Mapping 簽署狀態 · OPT-IN · 未簽不交換 · ≠成交。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.html = CUSTOMER_SHELL.read_text(encoding="utf-8")
+
+    def test_exchange_cells(self):
+        missing = [c for c in cfs.EXCHANGE_CELLS if c not in self.html]
+        self.assertEqual(missing, [], msg=f"exchange missing: {missing}")
+
+    def test_mapping_cells(self):
+        missing = [c for c in cfs.MAPPING_CELLS if c not in self.html]
+        self.assertEqual(missing, [], msg=f"mapping missing: {missing}")
+
+    def test_exchange_optin_and_unsigned_gate(self):
+        start = self.html.index('id="screen-exchange"')
+        end = self.html.index('id="screen-mapping"')
+        block = self.html[start:end]
+        self.assertIn(cfs.EXCHANGE_RECEIPT_OFF, block)
+        self.assertIn(cfs.EXCHANGE_GATE_UNSIGNED, block)
+        self.assertIn(cfs.EXCHANGE_NO_TX, block)
+        self.assertNotIn("成交完成", block)
+        self.assertNotIn("下單成功", block)
+
+    def test_mapping_unsigned_blocks_exchange(self):
+        start = self.html.index('id="screen-mapping"')
+        end = self.html.index('id="screen-xempty"')
+        block = self.html[start:end]
+        self.assertIn(cfs.MAPPING_STATUS_UNSIGNED, block)
+        self.assertIn(cfs.MAPPING_STATUS_HINT, block)
+        self.assertIn(cfs.MAPPING_NO_VERIFIED, block)
+        self.assertNotIn("Verified badge", block)
+
+    def test_exchange_mapping_hash_routes(self):
+        self.assertIn("customer.exchange", self.html)
+        self.assertIn("customer.mapping", self.html)
+        self.assertIn('data-go="exchange"', self.html)
+        self.assertIn('data-go="mapping"', self.html)
+        self.assertIn('data-role="customer-exchange"', self.html)
+        self.assertIn('data-role="customer-mapping"', self.html)
+
+    def test_no_invented_exchange_endpoint(self):
+        start = self.html.index('id="screen-exchange"')
+        end = self.html.index('id="screen-mapping"')
+        block = self.html[start:end]
+        for banned in ("https://api.", "/v1/exchange", "POST /exchange", "endpoint="):
+            self.assertNotIn(banned, block)
+        self.assertIn(cfs.EXCHANGE_SPEC_GAP, block)
 
 
 class TestCustomerFaceEmptyError(unittest.TestCase):
@@ -144,6 +196,12 @@ class TestCustomerFaceEmptyError(unittest.TestCase):
         missing = [c for c in cfs.ERROR_CELLS if c not in self.html]
         self.assertEqual(missing, [], msg=f"error missing: {missing}")
 
+    def test_exchange_empty_error_cells(self):
+        missing_e = [c for c in cfs.EXCHANGE_EMPTY_CELLS if c not in self.html]
+        missing_x = [c for c in cfs.EXCHANGE_ERROR_CELLS if c not in self.html]
+        self.assertEqual(missing_e, [], msg=f"exchange-empty missing: {missing_e}")
+        self.assertEqual(missing_x, [], msg=f"exchange-error missing: {missing_x}")
+
     def test_no_invented_error_codes(self):
         for banned in ("ERR_", "HTTP 4", "HTTP 5", "status_code", "error_code="):
             self.assertNotIn(banned, self.html)
@@ -152,8 +210,12 @@ class TestCustomerFaceEmptyError(unittest.TestCase):
     def test_empty_error_hash_routes(self):
         self.assertIn("customer.empty", self.html)
         self.assertIn("customer.error", self.html)
+        self.assertIn("customer.xempty", self.html)
+        self.assertIn("customer.xerror", self.html)
         self.assertIn('data-go="empty"', self.html)
         self.assertIn('data-go="error"', self.html)
+        self.assertIn('data-go="xempty"', self.html)
+        self.assertIn('data-go="xerror"', self.html)
 
 
 class TestCustomerFaceNotSupplierCanonical(unittest.TestCase):

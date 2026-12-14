@@ -351,6 +351,7 @@ a{color:inherit}
     <div class="actions">
       <button type="button" class="btn-primary" data-go="permissions">權限與可見</button>
       <button type="button" class="btn-ghost on-light" data-go="findsame">找同／找相似</button>
+      <button type="button" class="btn-ghost on-light" data-go="exchange">提出交換請求</button>
     </div>
     <p class="mock-banner" style="margin-top:1.6rem">客戶面 ≠ Supplier Portal · hash 路由 only · Install=NO</p>
   </div>
@@ -433,10 +434,135 @@ a{color:inherit}
     <div class="note">【規格缺】Find-Same 產品正名／算法／查詢 API</div>
 
     <div class="actions">
-      <button type="button" class="btn-primary">找同／物性對齊</button>
+      <button type="button" class="btn-primary" data-go="exchange">下一步 · 提出交換請求</button>
+      <button type="button" class="btn-ghost on-light">找同／物性對齊</button>
       <button type="button" class="btn-ghost on-light" data-go="empty">看空結果示意</button>
     </div>
     <p class="mock-banner" style="margin-top:1.4rem">客戶面 ≠ Brand DIRTY 搜尋 · 無分數欄 · Install=NO</p>
+  </div>
+</section>
+
+<!-- ========== 步 5 · 提出交換請求（OPT-IN 收據 · 未簽不交換） ========== -->
+<section id="screen-exchange" class="screen" data-role="customer-exchange">
+  <header class="shell-bar">
+    <div class="shell-brand">SmartPN <span>Atlas</span></div>
+    <span class="shell-tag">交換</span>
+    <div class="shell-spacer"></div>
+    <button type="button" class="shell-link" data-go="findsame">← 找同</button>
+  </header>
+  <div class="panel">
+    <div class="journey-chip">旅程步 5 · 一步一職</div>
+    <h1>提出交換請求</h1>
+    <p class="lead">發起交換意圖 · 不是成交／下單；未簽署 mapping 不參與交換；收據＝選配</p>
+    <div class="note">物性對得上才談換 · 提出請求≠成交 · 收據＝OPT-IN · 私有交易不中樞</div>
+
+    <div class="result-block">
+      <h2>交換閘</h2>
+      <p>未簽署 mapping 不參與交換</p>
+    </div>
+    <div class="result-block">
+      <h2>OPT-IN 收據（白話）</h2>
+      <p>交換收據預設關——還沒選配存證。</p>
+      <p style="margin-top:.6rem">交換存證＝選配且預設關 · 只記事件（誰／何時／哪批授權）· 不存交換內容</p>
+    </div>
+    <div class="rule-line">
+      <span class="rule-mark">≠</span>
+      <div>這不是成交／下單。</div>
+    </div>
+    <div class="note" style="margin-top:1.2rem">【規格缺】協議／API／握手／收據 schema · 禁 invent endpoint</div>
+    <div class="note">交換架構 API 可行性＝unverified（風險註 only）</div>
+
+    <div class="actions">
+      <button type="button" class="btn-primary">提出交換請求</button>
+      <button type="button" class="btn-ghost on-light" data-go="mapping">看 Mapping 簽署狀態</button>
+    </div>
+    <div class="actions" style="margin-top:.6rem">
+      <button type="button" class="btn-ghost on-light" data-go="xempty">看空請求示意</button>
+      <button type="button" class="btn-ghost on-light" data-go="xerror">看交換失敗示意</button>
+    </div>
+    <p class="mock-banner" style="margin-top:1.4rem">UI＝【mock】· ≠可跑握手 · Install=NO · wire≠PASS</p>
+  </div>
+</section>
+
+<!-- ========== Mapping 簽署狀態簡殼 ========== -->
+<section id="screen-mapping" class="screen" data-role="customer-mapping">
+  <header class="shell-bar">
+    <div class="shell-brand">SmartPN <span>Atlas</span></div>
+    <span class="shell-tag">Mapping</span>
+    <div class="shell-spacer"></div>
+    <button type="button" class="shell-link" data-go="exchange">← 交換</button>
+  </header>
+  <div class="panel">
+    <div class="journey-chip">治理／簽核 · 少鈕</div>
+    <h1>Mapping 簽署狀態</h1>
+    <p class="lead">Owner 對增量 mapping 簽核 · 非統一價 · 非交易</p>
+    <div class="note">簽核＝Owner 對增量對齊負責 · 未簽就不能換</div>
+
+    <div class="result-block">
+      <h2>目前狀態</h2>
+      <p>簽署狀態【mock】：尚未簽署</p>
+      <p style="margin-top:.6rem;font-weight:600;color:var(--ink-soft)">未簽署＝不能參與交換</p>
+    </div>
+    <div class="rule-line">
+      <span class="rule-mark">+</span>
+      <div>Mapping＝增量 · 不假装一次補完原生 schema</div>
+    </div>
+    <div class="rule-line">
+      <span class="rule-mark">!</span>
+      <div>禁假 Verified／假整包審核 PASS</div>
+    </div>
+    <div class="note" style="margin-top:1.2rem">【規格缺】簽核寫測／誰可按／通過句 · 禁 invent 欄表</div>
+
+    <div class="actions">
+      <button type="button" class="btn-primary" data-go="exchange">回提出交換請求</button>
+      <button type="button" class="btn-ghost on-light" data-go="boss">回老闆結果</button>
+    </div>
+    <p class="mock-banner" style="margin-top:1.4rem">客戶面 ≠ Supplier view-mapping · Install=NO</p>
+  </div>
+</section>
+
+<!-- ========== 交換空態 · cite empty-error 步5 Empty ========== -->
+<section id="screen-xempty" class="screen" data-role="customer-exchange-empty">
+  <header class="shell-bar">
+    <div class="shell-brand">SmartPN <span>Atlas</span></div>
+    <span class="shell-tag">空態</span>
+    <div class="shell-spacer"></div>
+    <button type="button" class="shell-link" data-go="exchange">← 交換</button>
+  </header>
+  <div class="panel">
+    <div class="state-hero empty-tone">
+      <div class="state-kicker">EMPTY · 交換 · 讀者語</div>
+      <h1>還沒有交換請求</h1>
+      <p class="state-body">還沒有交換請求。交換收據預設關——還沒選配存證。</p>
+      <p class="lead" style="margin-bottom:0">空態＝設計示意【mock】· 請求／收據 schema＝【規格缺】</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn-primary" data-go="exchange">回提出交換請求</button>
+      <button type="button" class="btn-ghost on-light" data-go="findsame">回找同／找相似</button>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 交換錯態 · cite empty-error 步5 Error／Denied ========== -->
+<section id="screen-xerror" class="screen" data-role="customer-exchange-error">
+  <header class="shell-bar">
+    <div class="shell-brand">SmartPN <span>Atlas</span></div>
+    <span class="shell-tag">錯態</span>
+    <div class="shell-spacer"></div>
+    <button type="button" class="shell-link" data-go="exchange">← 交換</button>
+  </header>
+  <div class="panel">
+    <div class="state-hero error-tone">
+      <div class="state-kicker">ERROR · 交換 · 讀者語 · 禁錯誤碼</div>
+      <h1>這次交換沒完成</h1>
+      <p class="state-body">這次交換沒完成。存證沒記下（若已選配）。</p>
+      <p class="lead">你還沒被授權交換。收據沒開 OPT-IN——不會記事件。這不是成交／下單。</p>
+      <p class="lead" style="margin-bottom:0">錯誤＝讀者語示意【mock】· 錯誤碼／endpoint＝【規格缺】· 禁 invent</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn-primary" data-go="exchange">回提出交換請求</button>
+      <button type="button" class="btn-ghost on-light" data-go="mapping">看 Mapping 簽署狀態</button>
+    </div>
   </div>
 </section>
 
@@ -486,7 +612,10 @@ a{color:inherit}
 
 <script>
 (function () {
-  var SCREENS = ["face", "register", "boss", "permissions", "findsame", "empty", "error"];
+  var SCREENS = [
+    "face", "register", "boss", "permissions", "findsame",
+    "exchange", "mapping", "xempty", "xerror", "empty", "error"
+  ];
 
   function show(name) {
     if (SCREENS.indexOf(name) < 0) name = "face";
@@ -512,6 +641,14 @@ a{color:inherit}
       "permissions": "permissions",
       "customer.findsame": "findsame",
       "findsame": "findsame",
+      "customer.exchange": "exchange",
+      "exchange": "exchange",
+      "customer.mapping": "mapping",
+      "mapping": "mapping",
+      "customer.xempty": "xempty",
+      "xempty": "xempty",
+      "customer.xerror": "xerror",
+      "xerror": "xerror",
       "customer.empty": "empty",
       "empty": "empty",
       "customer.error": "error",
