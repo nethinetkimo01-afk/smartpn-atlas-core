@@ -242,5 +242,46 @@ class TestCustomerFaceNotSupplierCanonical(unittest.TestCase):
         self.assertEqual(missing, [], msg=f"all-cells missing: {missing}")
 
 
+class TestCustomerFaceMotionLayers(unittest.TestCase):
+    """客戶面 2–3 層 intentional motion · 禁彈跳／紫 glow · ≠ 供應商金樣。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.html = CUSTOMER_SHELL.read_text(encoding="utf-8")
+
+    def test_motion_cells(self):
+        missing = [c for c in cfs.MOTION_CELLS if c not in self.html]
+        self.assertEqual(missing, [], msg=f"motion missing: {missing}")
+
+    def test_three_layers_declared(self):
+        self.assertIn("enter-fade", self.html)
+        self.assertIn("cta-touch", self.html)
+        self.assertIn("screen-in", self.html)
+        self.assertIn(cfs.MOTION_LAYERS_MARK, self.html)
+
+    def test_no_bounce_or_purple_glow_noise(self):
+        # 禁炫技：彈跳／紫 glow 當客戶正本
+        lower = self.html.lower()
+        for banned in (
+            "bounce",
+            "cubic-bezier(.68,-0.55",
+            "#7c3aed",
+            "#8b5cf6",
+            "purple",
+            "indigo",
+        ):
+            self.assertNotIn(banned, lower)
+
+    def test_screen_switch_replays_entering(self):
+        self.assertIn("is-entering", self.html)
+        self.assertIn("offsetWidth", self.html)
+        self.assertIn("screen-in", self.html)
+
+    def test_supplier_shell_has_no_customer_motion_layers(self):
+        supplier = SUPPLIER_SHELL.read_text(encoding="utf-8")
+        self.assertNotIn(cfs.MOTION_LAYERS_MARK, supplier)
+        self.assertNotIn("@keyframes enter-fade", supplier)
+
+
 if __name__ == "__main__":
     unittest.main()

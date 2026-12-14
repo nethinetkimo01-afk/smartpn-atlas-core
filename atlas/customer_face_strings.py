@@ -116,6 +116,25 @@ EXCHANGE_ERROR_BODY = "這次交換沒完成。存證沒記下（若已選配）
 EXCHANGE_ERROR_SUPPORT = "錯誤＝讀者語示意【mock】· 錯誤碼／endpoint＝【規格缺】· 禁 invent"
 EXCHANGE_DENIED = "你還沒被授權交換。收據沒開 OPT-IN——不會記事件。這不是成交／下單。"
 
+# Intentional motion layers（客戶面動效 · 禁彈跳／紫 glow · ≠ 供應商金樣）
+MOTION_LAYERS_MARK = 'data-motion-layers="enter-fade,cta-touch,screen-in"'
+MOTION_ENTER_FADE = "@keyframes enter-fade"
+MOTION_SCREEN_IN = "@keyframes screen-in"
+MOTION_CTA_TOUCH = "data-motion-layer=\"cta-touch\""
+MOTION_REDUCED = "prefers-reduced-motion"
+MOTION_IS_ENTERING = "is-entering"
+MOTION_CTA_PRESS = "scale(.985)"
+
+MOTION_CELLS: Tuple[str, ...] = (
+    MOTION_LAYERS_MARK,
+    MOTION_ENTER_FADE,
+    MOTION_SCREEN_IN,
+    MOTION_CTA_TOUCH,
+    MOTION_REDUCED,
+    MOTION_IS_ENTERING,
+    MOTION_CTA_PRESS,
+)
+
 # Forbidden as customer canonical (role-page-cite-gate)
 FORBIDDEN_SUPPLIER_CANONICAL: Tuple[str, ...] = (
     'id="view-raw"',
@@ -244,4 +263,5 @@ def all_customer_cells() -> Tuple[str, ...]:
         *ERROR_CELLS,
         *EXCHANGE_EMPTY_CELLS,
         *EXCHANGE_ERROR_CELLS,
+        *MOTION_CELLS,
     )
