@@ -259,6 +259,72 @@ a{color:inherit}
 .state-body{font-size:1.05rem;line-height:1.55;color:var(--ink-soft);max-width:36ch;margin-bottom:1rem}
 .panel .mock-banner{color:var(--mute)}
 
+/* —— UX polish · permissions / exchange · 漂亮·好用·簡單 —— */
+.panel-compose{
+  position:relative;
+  padding-top:clamp(28px,5vw,52px);
+}
+.panel-compose::before{
+  content:"";position:absolute;left:50%;top:0;transform:translateX(-50%);
+  width:min(100vw,1100px);height:220px;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(55% 80% at 12% 0%, rgba(184,137,58,.11), transparent 60%),
+    radial-gradient(50% 70% at 88% 20%, rgba(90,140,120,.1), transparent 55%);
+}
+.panel-compose > *{position:relative;z-index:1}
+.outcome-hero{
+  margin:0 0 1.35rem;
+  padding:1.35rem 0 1.2rem;
+  border-bottom:1px solid var(--line);
+}
+.outcome-hero .outcome-kicker{
+  font-size:.72rem;font-weight:700;letter-spacing:.06em;
+  color:var(--brass-deep);margin-bottom:.55rem;
+}
+.outcome-hero .outcome-line{
+  font-family:"Instrument Serif",Georgia,serif;
+  font-size:clamp(1.35rem,3.2vw,1.85rem);line-height:1.25;letter-spacing:-.02em;
+  color:var(--ink);max-width:28ch;margin-bottom:.55rem;
+}
+.outcome-hero .outcome-sub{
+  font-size:.95rem;line-height:1.55;color:var(--mute);max-width:44ch;
+}
+.quiet-rules{
+  display:flex;flex-direction:column;gap:.15rem;
+  margin:0 0 1.1rem;padding:0;
+}
+.quiet-rules .rule-line{
+  padding:10px 0;border-bottom:1px solid var(--line);
+}
+.quiet-rules .rule-line:last-child{border-bottom:none}
+.advanced-fold{
+  margin-top:1.1rem;padding-top:.85rem;border-top:1px dashed var(--line);
+}
+.advanced-fold summary{
+  list-style:none;cursor:pointer;font-size:.8rem;font-weight:700;
+  color:var(--mute);letter-spacing:.02em;user-select:none;
+}
+.advanced-fold summary::-webkit-details-marker{display:none}
+.advanced-fold summary::after{content:" · 展開";font-weight:600;opacity:.7}
+.advanced-fold[open] summary::after{content:" · 收合"}
+.advanced-fold .actions{margin-top:.75rem}
+.gate-pill{
+  display:inline-flex;align-items:center;gap:8px;
+  font-size:.82rem;font-weight:700;color:var(--ink-soft);
+  background:rgba(184,137,58,.1);border:1px solid rgba(184,137,58,.28);
+  padding:8px 12px;border-radius:6px;margin-bottom:1rem;max-width:100%;
+}
+.gate-pill .dot{
+  width:8px;height:8px;border-radius:50%;background:var(--brass);flex:0 0 auto;
+}
+.intent-stack p{
+  font-size:.92rem;line-height:1.55;color:var(--mute);max-width:48ch;margin-bottom:.55rem;
+}
+.intent-stack p:last-child{margin-bottom:0}
+.spec-quiet{
+  font-size:.8rem;line-height:1.45;color:var(--mute);margin:1rem 0 0;max-width:52ch;
+}
+
 @media(max-width:640px){
   .face-aside-note{display:none}
   .cta-group{flex-direction:column;align-items:stretch}
@@ -388,34 +454,41 @@ a{color:inherit}
     <div class="shell-spacer"></div>
     <button type="button" class="shell-link" data-go="boss">← 老闆結果</button>
   </header>
-  <div class="panel">
+  <div class="panel panel-compose">
     <div class="journey-chip">旅程步 3 · 一步一職</div>
     <h1>權限與可見</h1>
     <p class="lead">預設不公開；誰能看／誰能換＝選擇性開放；可撤銷</p>
-    <div class="note">買家視角：你只看被選擇性開放的範圍——其餘預設關閉</div>
 
-    <div class="result-block">
-      <h2>治理結果語</h2>
-      <p>預設關閉（PRIVATE）——還沒授權，不能看、也不能換。</p>
+    <div class="outcome-hero">
+      <div class="outcome-kicker">治理結果 · 買家視角</div>
+      <p class="outcome-line">預設關閉（PRIVATE）——還沒授權，不能看、也不能換。</p>
+      <p class="outcome-sub">買家視角：你只看被選擇性開放的範圍——其餘預設關閉</p>
     </div>
-    <div class="rule-line">
-      <span class="rule-mark">1</span>
-      <div>誰能看／誰能換＝選擇性開放 · 可撤銷</div>
+
+    <div class="quiet-rules">
+      <div class="rule-line">
+        <span class="rule-mark">1</span>
+        <div>誰能看／誰能換＝選擇性開放 · 可撤銷</div>
+      </div>
+      <div class="rule-line">
+        <span class="rule-mark">2</span>
+        <div>交換存證＝選配且預設關</div>
+      </div>
     </div>
-    <div class="rule-line">
-      <span class="rule-mark">2</span>
-      <div>交換存證＝選配且預設關</div>
-    </div>
-    <div class="note" style="margin-top:1.2rem">【規格缺】完整權限矩陣／角色表 · 禁 invent · 禁假 schema PASS</div>
 
     <div class="actions">
       <button type="button" class="btn-primary" data-go="findsame">下一步 · 找同／找相似</button>
       <button type="button" class="btn-ghost on-light" data-go="error">看開放失敗示意</button>
     </div>
-    <div class="actions" style="margin-top:.6rem">
-      <button type="button" class="btn-ghost on-light">選擇性開放</button>
-      <button type="button" class="btn-ghost on-light">撤銷開放</button>
-    </div>
+
+    <details class="advanced-fold">
+      <summary>進階 · 開放／撤銷（mock）</summary>
+      <div class="actions">
+        <button type="button" class="btn-ghost on-light">選擇性開放</button>
+        <button type="button" class="btn-ghost on-light">撤銷開放</button>
+      </div>
+      <p class="spec-quiet">【規格缺】完整權限矩陣／角色表 · 禁 invent · 禁假 schema PASS</p>
+    </details>
     <p class="mock-banner" style="margin-top:1.4rem">UI＝【mock】· 非可跑 ACL · Install=NO</p>
   </div>
 </section>
@@ -473,36 +546,41 @@ a{color:inherit}
     <div class="shell-spacer"></div>
     <button type="button" class="shell-link" data-go="findsame">← 找同</button>
   </header>
-  <div class="panel">
+  <div class="panel panel-compose">
     <div class="journey-chip">旅程步 5 · 一步一職</div>
     <h1>提出交換請求</h1>
     <p class="lead">發起交換意圖 · 不是成交／下單；未簽署 mapping 不參與交換；收據＝選配</p>
-    <div class="note">物性對得上才談換 · 提出請求≠成交 · 收據＝OPT-IN · 私有交易不中樞</div>
 
-    <div class="result-block">
-      <h2>交換閘</h2>
-      <p>未簽署 mapping 不參與交換</p>
+    <div class="outcome-hero">
+      <div class="outcome-kicker">請求意圖 · 結果語先</div>
+      <p class="outcome-line">物性對得上才談換 · 提出請求≠成交 · 收據＝OPT-IN · 私有交易不中樞</p>
+      <p class="outcome-sub">這不是成交／下單。</p>
     </div>
-    <div class="result-block">
-      <h2>OPT-IN 收據（白話）</h2>
+
+    <div class="gate-pill" role="status">
+      <span class="dot" aria-hidden="true"></span>
+      <span>未簽署 mapping 不參與交換</span>
+    </div>
+
+    <div class="intent-stack">
       <p>交換收據預設關——還沒選配存證。</p>
-      <p style="margin-top:.6rem">交換存證＝選配且預設關 · 只記事件（誰／何時／哪批授權）· 不存交換內容</p>
+      <p>交換存證＝選配且預設關 · 只記事件（誰／何時／哪批授權）· 不存交換內容</p>
     </div>
-    <div class="rule-line">
-      <span class="rule-mark">≠</span>
-      <div>這不是成交／下單。</div>
-    </div>
-    <div class="note" style="margin-top:1.2rem">【規格缺】協議／API／握手／收據 schema · 禁 invent endpoint</div>
-    <div class="note">交換架構 API 可行性＝unverified（風險註 only）</div>
 
     <div class="actions">
       <button type="button" class="btn-primary">提出交換請求</button>
       <button type="button" class="btn-ghost on-light" data-go="mapping">看 Mapping 簽署狀態</button>
     </div>
-    <div class="actions" style="margin-top:.6rem">
-      <button type="button" class="btn-ghost on-light" data-go="xempty">看空請求示意</button>
-      <button type="button" class="btn-ghost on-light" data-go="xerror">看交換失敗示意</button>
-    </div>
+
+    <details class="advanced-fold">
+      <summary>進階 · 空／錯示意與規格缺</summary>
+      <div class="actions">
+        <button type="button" class="btn-ghost on-light" data-go="xempty">看空請求示意</button>
+        <button type="button" class="btn-ghost on-light" data-go="xerror">看交換失敗示意</button>
+      </div>
+      <p class="spec-quiet">【規格缺】協議／API／握手／收據 schema · 禁 invent endpoint</p>
+      <p class="spec-quiet">交換架構 API 可行性＝unverified（風險註 only）</p>
+    </details>
     <p class="mock-banner" style="margin-top:1.4rem">UI＝【mock】· ≠可跑握手 · Install=NO · wire≠PASS</p>
   </div>
 </section>
