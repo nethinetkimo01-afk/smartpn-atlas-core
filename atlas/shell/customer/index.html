@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmartPN Atlas — 客戶面</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#0B1C18;
+  --ink-soft:#1A332C;
+  --mist:#E7F0EC;
+  --fog:#F4F8F6;
+  --brass:#B8893A;
+  --brass-deep:#8F6A28;
+  --line:rgba(11,28,24,.12);
+  --mute:#5A736A;
+  --paper:#FBFDFA;
+  --glow:rgba(184,137,58,.22);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;font-family:Manrope,system-ui,sans-serif;color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer}
+a{color:inherit}
+
+/* —— screens —— */
+.screen{display:none;min-height:100%}
+.screen.active{display:block}
+
+/* —— FIRST VIEWPORT · one composition —— */
+#screen-face{
+  position:relative;min-height:100vh;overflow:hidden;
+  color:var(--fog);
+}
+.dominant-visual-plane{
+  position:absolute;inset:0;z-index:0;
+  background:
+    radial-gradient(120% 80% at 78% 18%, rgba(184,137,58,.28), transparent 55%),
+    radial-gradient(90% 70% at 12% 88%, rgba(90,140,120,.35), transparent 50%),
+    linear-gradient(155deg, #071410 0%, #0F2A22 42%, #16352C 72%, #0B1C18 100%);
+}
+.dominant-visual-plane::before{
+  content:"";position:absolute;inset:0;
+  background:
+    repeating-linear-gradient(-18deg, transparent 0 14px, rgba(255,255,255,.015) 14px 15px);
+  opacity:.7;
+  animation:drift 22s linear infinite;
+}
+.dominant-visual-plane::after{
+  content:"";position:absolute;right:-8%;top:8%;width:58vmin;height:58vmin;border-radius:50%;
+  border:1px solid rgba(231,240,236,.12);
+  box-shadow:0 0 0 48px rgba(231,240,236,.03), inset 0 0 80px rgba(184,137,58,.08);
+  animation:pulse 8s ease-in-out infinite;
+}
+@keyframes drift{to{transform:translate3d(40px,-24px,0)}}
+@keyframes pulse{0%,100%{transform:scale(1);opacity:.9}50%{transform:scale(1.04);opacity:1}}
+@keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+
+.face-inner{
+  position:relative;z-index:1;min-height:100vh;
+  display:flex;flex-direction:column;justify-content:center;
+  padding:clamp(28px,6vw,72px) clamp(24px,7vw,96px);
+  max-width:920px;
+}
+.brand{
+  font-family:"Instrument Serif",Georgia,serif;
+  font-size:clamp(2.6rem,7vw,4.6rem);
+  line-height:.95;letter-spacing:-.02em;
+  margin-bottom:1.4rem;
+  animation:rise .7s ease both;
+}
+.brand em{font-style:italic;color:var(--brass);font-weight:400}
+.headline{
+  font-size:clamp(1.15rem,2.4vw,1.55rem);
+  font-weight:600;line-height:1.35;max-width:28ch;
+  margin-bottom:.7rem;
+  animation:rise .7s .08s ease both;
+}
+.supporting{
+  font-size:.95rem;color:rgba(231,240,236,.72);max-width:42ch;line-height:1.55;
+  margin-bottom:1.8rem;
+  animation:rise .7s .14s ease both;
+}
+.cta-group{
+  display:flex;flex-wrap:wrap;gap:12px;align-items:center;
+  animation:rise .7s .22s ease both;
+}
+.btn-primary{
+  background:var(--brass);color:var(--ink);border:none;
+  padding:14px 26px;border-radius:4px;font-weight:700;font-size:.95rem;
+  transition:transform .15s ease, background .15s ease;
+}
+.btn-primary:hover{background:#c99a4a;transform:translateY(-1px)}
+.btn-ghost{
+  background:transparent;color:var(--fog);
+  border:1px solid rgba(231,240,236,.35);
+  padding:13px 22px;border-radius:4px;font-weight:600;font-size:.95rem;
+  transition:border-color .15s ease, background .15s ease;
+}
+.btn-ghost:hover{border-color:rgba(231,240,236,.7);background:rgba(255,255,255,.04)}
+.mock-banner{
+  margin-top:2.2rem;font-size:.78rem;letter-spacing:.04em;
+  color:rgba(231,240,236,.45);
+  animation:rise .7s .3s ease both;
+}
+.face-aside-note{
+  position:absolute;right:clamp(16px,4vw,40px);bottom:clamp(16px,4vw,36px);
+  z-index:2;font-size:.72rem;color:rgba(231,240,236,.4);text-align:right;max-width:22ch;
+}
+
+/* —— shared shell chrome for register / boss —— */
+.shell-bar{
+  display:flex;align-items:center;gap:14px;
+  padding:14px clamp(16px,4vw,36px);
+  border-bottom:1px solid var(--line);background:var(--fog);
+  position:sticky;top:0;z-index:20;
+}
+.shell-brand{
+  font-family:"Instrument Serif",Georgia,serif;font-size:1.35rem;letter-spacing:-.01em;
+}
+.shell-brand span{color:var(--brass)}
+.shell-tag{
+  font-size:.72rem;font-weight:600;color:var(--mute);
+  border:1px solid var(--line);padding:3px 8px;border-radius:999px;
+}
+.shell-spacer{flex:1}
+.shell-link{
+  background:none;border:none;color:var(--mute);font-size:.85rem;font-weight:600;
+}
+.shell-link:hover{color:var(--ink)}
+.panel{padding:clamp(24px,5vw,48px) clamp(16px,4vw,36px);max-width:880px;margin:0 auto}
+.panel h1{
+  font-family:"Instrument Serif",Georgia,serif;
+  font-size:clamp(1.8rem,4vw,2.6rem);letter-spacing:-.02em;margin-bottom:.5rem;
+}
+.panel .lead{color:var(--mute);font-size:.98rem;line-height:1.55;margin-bottom:1.4rem;max-width:48ch}
+.note{
+  background:var(--mist);border-left:3px solid var(--brass);
+  padding:12px 14px;font-size:.88rem;line-height:1.5;color:var(--ink-soft);margin-bottom:1.2rem;
+}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:1.2rem}
+
+/* register · one job */
+.field-ghost{
+  border:1px dashed var(--line);border-radius:8px;padding:16px;margin-bottom:12px;
+  background:rgba(255,255,255,.55);
+}
+.field-ghost label{display:block;font-size:.72rem;font-weight:700;color:var(--mute);letter-spacing:.04em;margin-bottom:6px;text-transform:uppercase}
+.field-ghost .placeholder{font-size:.95rem;color:var(--mute)}
+
+/* boss · money language */
+.pillar-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:1.4rem}
+.pillar-btn{
+  border:1px solid var(--line);background:#fff;color:var(--ink-soft);
+  padding:8px 14px;border-radius:999px;font-size:.82rem;font-weight:600;
+}
+.pillar-btn.active{background:var(--ink);color:var(--fog);border-color:var(--ink)}
+.money-grid{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;
+  margin-bottom:1.4rem;
+}
+.money-card{
+  background:linear-gradient(165deg, #fff 0%, var(--mist) 100%);
+  border:1px solid var(--line);border-radius:12px;padding:18px 16px;
+  box-shadow:0 10px 30px rgba(11,28,24,.04);
+  animation:rise .55s ease both;
+}
+.money-card .k{font-size:.78rem;font-weight:600;color:var(--mute);margin-bottom:8px}
+.money-card .v{
+  font-family:"Instrument Serif",Georgia,serif;font-size:1.85rem;letter-spacing:-.02em;
+}
+.money-card .tag{
+  display:inline-block;margin-top:8px;font-size:.7rem;font-weight:700;
+  color:var(--brass-deep);background:rgba(184,137,58,.12);padding:2px 7px;border-radius:4px;
+}
+.boss-copy{font-size:.95rem;line-height:1.6;color:var(--ink-soft);max-width:52ch}
+.pillar-panel{display:none}
+.pillar-panel.active{display:block}
+
+@media(max-width:640px){
+  .face-aside-note{display:none}
+  .cta-group{flex-direction:column;align-items:stretch}
+  .btn-primary,.btn-ghost{width:100%;text-align:center}
+}
+</style>
+</head>
+<body>
+
+<!-- ========== FIRST VIEWPORT ========== -->
+<section id="screen-face" class="screen active" data-role="customer-first-viewport">
+  <div class="dominant-visual-plane" aria-hidden="true"></div>
+  <div class="face-inner">
+    <div class="brand">SmartPN <em>Atlas</em></div>
+    <h1 class="headline">少摩擦交換，身分對得上，規則說得清</h1>
+    <p class="supporting">本屏＝賣點情境 mock · SaaS 形已鎖 · 可跑實例尚未建</p>
+    <div class="cta-group" role="group" aria-label="進場 CTA">
+      <button type="button" class="btn-primary" data-go="register">註冊／進場</button>
+      <button type="button" class="btn-ghost" data-go="boss">看老闆結果</button>
+    </div>
+    <p class="mock-banner">UI＝【mock】· SaaS＝none yet · Install=NO · ≠正式實例</p>
+  </div>
+  <p class="face-aside-note">客戶面殼 · 與 Supplier Portal 分離入口</p>
+</section>
+
+<!-- ========== REGISTER · 一步一職 ========== -->
+<section id="screen-register" class="screen" data-role="customer-register">
+  <header class="shell-bar">
+    <div class="shell-brand">SmartPN <span>Atlas</span></div>
+    <span class="shell-tag">客戶面</span>
+    <div class="shell-spacer"></div>
+    <button type="button" class="shell-link" data-go="face">← 首屏</button>
+  </header>
+  <div class="panel">
+    <h1>進場與註冊</h1>
+    <p class="lead">組織／供應身分能主張進來；席次計價主張可見</p>
+    <div class="note">【規格缺】auth／email／法律／開戶 API · 禁 invent</div>
+    <div class="field-ghost">
+      <label>組織／供應身分主張</label>
+      <div class="placeholder">（mock 占位 · 非可跑開戶）</div>
+    </div>
+    <div class="field-ghost">
+      <label>席次計價主張</label>
+      <div class="placeholder">席次計價主張可見 · 真價＝【規格缺】</div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn-primary" data-go="boss">繼續 · 看老闆結果</button>
+      <button type="button" class="btn-ghost" data-go="face" style="color:var(--ink);border-color:var(--line)">返回首屏</button>
+    </div>
+  </div>
+</section>
+
+<!-- ========== BOSS 錢語／結果 ========== -->
+<section id="screen-boss" class="screen" data-role="customer-boss">
+  <header class="shell-bar">
+    <div class="shell-brand">SmartPN <span>Atlas</span></div>
+    <span class="shell-tag">老闆結果</span>
+    <div class="shell-spacer"></div>
+    <button type="button" class="shell-link" data-go="face">← 首屏</button>
+  </header>
+  <div class="panel">
+    <h1>老闆結果</h1>
+    <p class="lead">結果先開 · 錢語／決策語 · 數字＝展示用【mock】</p>
+
+    <div class="pillar-row" role="tablist" aria-label="四柱結果">
+      <button type="button" class="pillar-btn active" data-pillar="motivation">為何換（Motivation）</button>
+      <button type="button" class="pillar-btn" data-pillar="identity">身分對齊（Identity）</button>
+      <button type="button" class="pillar-btn" data-pillar="governance">規則清楚（Governance）</button>
+      <button type="button" class="pillar-btn" data-pillar="decision">怎麼決定（Decision）</button>
+    </div>
+
+    <div class="money-grid" aria-label="錢語 mock">
+      <div class="money-card">
+        <div class="k">交換摩擦成本【mock】</div>
+        <div class="v">【mock】$128k</div>
+        <span class="tag">【mock】</span>
+      </div>
+      <div class="money-card">
+        <div class="k">對齊後可決策額【mock】</div>
+        <div class="v">【mock】$420k</div>
+        <span class="tag">【mock】</span>
+      </div>
+      <div class="money-card">
+        <div class="k">規則說清節省【mock】</div>
+        <div class="v">【mock】$36k</div>
+        <span class="tag">【mock】</span>
+      </div>
+    </div>
+
+    <div id="pillar-motivation" class="pillar-panel active">
+      <p class="boss-copy">為何換：少摩擦交換＋身分可對上＋規則可說清。本面＝賣點結果敘事【mock】，不是供應商表單殼，也不是正式 KPI。</p>
+    </div>
+    <div id="pillar-identity" class="pillar-panel">
+      <p class="boss-copy">身分對齊：統一料號主張站得住，退場不歸還。細節下鑽另頁 · 本屏只留老闆語結果。</p>
+    </div>
+    <div id="pillar-governance" class="pillar-panel">
+      <p class="boss-copy">規則清楚：預設不公開；誰能看／誰能換＝選擇性開放。治理結果語優先於矩陣表單。</p>
+    </div>
+    <div id="pillar-decision" class="pillar-panel">
+      <p class="boss-copy">怎麼決定：欄位跟內容都一樣＝找同；部分不同＝找相似。禁 invent 分數／權重；用語偏錢／決策。</p>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="btn-primary" data-go="register">去註冊／進場</button>
+      <button type="button" class="btn-ghost" data-go="face" style="color:var(--ink);border-color:var(--line)">回首屏</button>
+    </div>
+    <p class="mock-banner" style="color:var(--mute);margin-top:1.6rem">客戶面 ≠ Supplier Portal · hash 路由 only · Install=NO</p>
+  </div>
+</section>
+
+<script>
+(function () {
+  var SCREENS = ["face", "register", "boss"];
+
+  function show(name) {
+    SCREENS.forEach(function (s) {
+      var el = document.getElementById("screen-" + s);
+      if (el) el.classList.toggle("active", s === name);
+    });
+    if (history.replaceState) {
+      history.replaceState(null, "", "#customer." + name);
+    } else {
+      location.hash = "customer." + name;
+    }
+  }
+
+  function fromHash() {
+    var h = (location.hash || "").replace(/^#/, "");
+    if (h === "customer.register" || h === "register") return "register";
+    if (h === "customer.boss" || h === "boss") return "boss";
+    return "face";
+  }
+
+  document.querySelectorAll("[data-go]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      show(btn.getAttribute("data-go"));
+    });
+  });
+
+  document.querySelectorAll(".pillar-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var id = btn.getAttribute("data-pillar");
+      document.querySelectorAll(".pillar-btn").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      document.querySelectorAll(".pillar-panel").forEach(function (p) {
+        p.classList.toggle("active", p.id === "pillar-" + id);
+      });
+    });
+  });
+
+  window.addEventListener("hashchange", function () {
+    show(fromHash());
+  });
+  show(fromHash());
+})();
+</script>
+</body>
+</html>
