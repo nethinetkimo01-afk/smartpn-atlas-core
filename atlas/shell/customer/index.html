@@ -259,7 +259,7 @@ a{color:inherit}
 .state-body{font-size:1.05rem;line-height:1.55;color:var(--ink-soft);max-width:36ch;margin-bottom:1rem}
 .panel .mock-banner{color:var(--mute)}
 
-/* —— UX polish · permissions / exchange / findsame / boss · 漂亮·好用·簡單 —— */
+/* —— UX polish · register / empty·error / permissions / exchange / findsame / boss —— */
 .panel-compose{
   position:relative;
   padding-top:clamp(28px,5vw,52px);
@@ -351,6 +351,31 @@ a{color:inherit}
 .spec-quiet{
   font-size:.8rem;line-height:1.45;color:var(--mute);margin:1rem 0 0;max-width:52ch;
 }
+/* register · seats claim visible · no invent price */
+.claim-lead{
+  margin:0 0 1.1rem;padding:1rem 0 0;border-top:1px solid var(--line);
+}
+.claim-lead .claim-k{
+  font-size:.72rem;font-weight:700;letter-spacing:.05em;color:var(--brass-deep);margin-bottom:.45rem;
+}
+.claim-lead .claim-line{
+  font-size:.95rem;line-height:1.5;color:var(--ink-soft);max-width:44ch;
+}
+/* empty / error · recoverable · one composition · no dashboard */
+.state-recover{
+  margin-top:.35rem;padding-top:.2rem;
+}
+.state-recover .actions{margin-top:.9rem}
+.panel-compose .state-hero.empty-tone,
+.panel-compose .state-hero.error-tone{
+  margin:0 0 0;padding:1.2rem 0 1.35rem;border-radius:0;
+  background:transparent;min-height:0;
+  border-bottom:1px solid var(--line);
+}
+.panel-compose .state-hero.empty-tone .state-body,
+.panel-compose .state-hero.error-tone .state-body{
+  font-size:1.08rem;
+}
 
 @media(max-width:640px){
   .face-aside-note{display:none}
@@ -387,30 +412,51 @@ a{color:inherit}
   <p class="face-aside-note">客戶面殼 · 與 Supplier Portal 分離入口</p>
 </section>
 
-<!-- ========== REGISTER · 一步一職 ========== -->
+<!-- ========== REGISTER · 步1 短進場 · 主鈕少 · 席次主張可見 · 禁 invent 價 ========== -->
 <section id="screen-register" class="screen" data-role="customer-register">
   <header class="shell-bar">
     <div class="shell-brand">SmartPN <span>Atlas</span></div>
-    <span class="shell-tag">客戶面</span>
+    <span class="shell-tag">進場</span>
     <div class="shell-spacer"></div>
     <button type="button" class="shell-link" data-go="face">← 首屏</button>
   </header>
-  <div class="panel">
+  <div class="panel panel-compose">
+    <div class="journey-chip">旅程步 1 · 一步一職</div>
     <h1>進場與註冊</h1>
     <p class="lead">組織／供應身分能主張進來；席次計價主張可見</p>
-    <div class="note">【規格缺】auth／email／法律／開戶 API · 禁 invent</div>
-    <div class="field-ghost">
-      <label>組織／供應身分主張</label>
-      <div class="placeholder">（mock 占位 · 非可跑開戶）</div>
+
+    <div class="outcome-hero">
+      <div class="outcome-kicker">進場意圖 · 結果語先</div>
+      <p class="outcome-line">先主張組織／供應身分 · 以帳號／席次計</p>
+      <p class="outcome-sub">不是老闆結果首屏、不是五步填表 wizard · 試用不是免費</p>
     </div>
-    <div class="field-ghost">
-      <label>席次計價主張</label>
-      <div class="placeholder">席次計價主張可見 · 真價＝【規格缺】</div>
+
+    <div class="claim-lead" aria-label="席次計價主張">
+      <div class="claim-k">席次主張 · 可見 ≠ 價已鎖</div>
+      <p class="claim-line">席次計價主張可見 · 真價＝【規格缺】</p>
     </div>
+
     <div class="actions">
-      <button type="button" class="btn-primary" data-go="permissions">下一步 · 權限與可見</button>
-      <button type="button" class="btn-ghost on-light" data-go="boss">看老闆結果</button>
+      <button type="button" class="btn-primary" data-go="permissions">註冊／進場</button>
+      <button type="button" class="btn-ghost on-light" data-go="permissions">繼續</button>
     </div>
+
+    <details class="advanced-fold">
+      <summary>進階 · 主張占位／規格缺</summary>
+      <div class="field-ghost">
+        <label>組織／供應身分主張</label>
+        <div class="placeholder">（mock 占位 · 非可跑開戶）</div>
+      </div>
+      <div class="field-ghost">
+        <label>席次計價主張</label>
+        <div class="placeholder">席次計價主張可見 · 真價＝【規格缺】</div>
+      </div>
+      <p class="spec-quiet">【規格缺】auth／email／法律／開戶 API · 禁 invent</p>
+      <div class="actions">
+        <button type="button" class="btn-ghost on-light" data-go="boss">看老闆結果</button>
+      </div>
+    </details>
+    <p class="mock-banner" style="margin-top:1.4rem">UI＝【mock】· SaaS＝none yet · Install=NO · wire≠PASS</p>
   </div>
 </section>
 
@@ -669,7 +715,7 @@ a{color:inherit}
   </div>
 </section>
 
-<!-- ========== 交換空態 · cite empty-error 步5 Empty ========== -->
+<!-- ========== 交換空態 · cite empty-error 步5 Empty · 可恢復 · 不堆儀表板 ========== -->
 <section id="screen-xempty" class="screen" data-role="customer-exchange-empty">
   <header class="shell-bar">
     <div class="shell-brand">SmartPN <span>Atlas</span></div>
@@ -677,21 +723,27 @@ a{color:inherit}
     <div class="shell-spacer"></div>
     <button type="button" class="shell-link" data-go="exchange">← 交換</button>
   </header>
-  <div class="panel">
+  <div class="panel panel-compose">
     <div class="state-hero empty-tone">
       <div class="state-kicker">EMPTY · 交換 · 讀者語</div>
       <h1>還沒有交換請求</h1>
       <p class="state-body">還沒有交換請求。交換收據預設關——還沒選配存證。</p>
-      <p class="lead" style="margin-bottom:0">空態＝設計示意【mock】· 請求／收據 schema＝【規格缺】</p>
     </div>
-    <div class="actions">
-      <button type="button" class="btn-primary" data-go="exchange">回提出交換請求</button>
-      <button type="button" class="btn-ghost on-light" data-go="findsame">回找同／找相似</button>
+    <div class="state-recover">
+      <div class="actions">
+        <button type="button" class="btn-primary" data-go="exchange">回提出交換請求</button>
+        <button type="button" class="btn-ghost on-light" data-go="findsame">回找同／找相似</button>
+      </div>
     </div>
+    <details class="advanced-fold">
+      <summary>進階 · 規格缺</summary>
+      <p class="spec-quiet">空態＝設計示意【mock】· 請求／收據 schema＝【規格缺】</p>
+    </details>
+    <p class="mock-banner" style="margin-top:1.4rem">UI＝【mock】· 禁 invent schema · Install=NO</p>
   </div>
 </section>
 
-<!-- ========== 交換錯態 · cite empty-error 步5 Error／Denied ========== -->
+<!-- ========== 交換錯態 · cite empty-error 步5 Error／Denied · 可恢復 ========== -->
 <section id="screen-xerror" class="screen" data-role="customer-exchange-error">
   <header class="shell-bar">
     <div class="shell-brand">SmartPN <span>Atlas</span></div>
@@ -699,22 +751,28 @@ a{color:inherit}
     <div class="shell-spacer"></div>
     <button type="button" class="shell-link" data-go="exchange">← 交換</button>
   </header>
-  <div class="panel">
+  <div class="panel panel-compose">
     <div class="state-hero error-tone">
       <div class="state-kicker">ERROR · 交換 · 讀者語 · 禁錯誤碼</div>
       <h1>這次交換沒完成</h1>
       <p class="state-body">這次交換沒完成。存證沒記下（若已選配）。</p>
-      <p class="lead">你還沒被授權交換。收據沒開 OPT-IN——不會記事件。這不是成交／下單。</p>
-      <p class="lead" style="margin-bottom:0">錯誤＝讀者語示意【mock】· 錯誤碼／endpoint＝【規格缺】· 禁 invent</p>
+      <p class="outcome-sub" style="margin-top:.55rem">你還沒被授權交換。收據沒開 OPT-IN——不會記事件。這不是成交／下單。</p>
     </div>
-    <div class="actions">
-      <button type="button" class="btn-primary" data-go="exchange">回提出交換請求</button>
-      <button type="button" class="btn-ghost on-light" data-go="mapping">看 Mapping 簽署狀態</button>
+    <div class="state-recover">
+      <div class="actions">
+        <button type="button" class="btn-primary" data-go="exchange">回提出交換請求</button>
+        <button type="button" class="btn-ghost on-light" data-go="mapping">看 Mapping 簽署狀態</button>
+      </div>
     </div>
+    <details class="advanced-fold">
+      <summary>進階 · 規格缺</summary>
+      <p class="spec-quiet">錯誤＝讀者語示意【mock】· 錯誤碼／endpoint＝【規格缺】· 禁 invent</p>
+    </details>
+    <p class="mock-banner" style="margin-top:1.4rem">UI＝【mock】· 禁 invent 錯誤碼 · Install=NO</p>
   </div>
 </section>
 
-<!-- ========== 空態 · cite find-same empty ========== -->
+<!-- ========== 空態 · cite find-same empty · 讀者語 · 可恢復 · 不堆儀表板 ========== -->
 <section id="screen-empty" class="screen" data-role="customer-empty">
   <header class="shell-bar">
     <div class="shell-brand">SmartPN <span>Atlas</span></div>
@@ -722,21 +780,27 @@ a{color:inherit}
     <div class="shell-spacer"></div>
     <button type="button" class="shell-link" data-go="findsame">← 找同</button>
   </header>
-  <div class="panel">
+  <div class="panel panel-compose">
     <div class="state-hero empty-tone">
-      <div class="state-kicker">EMPTY · 讀者語</div>
+      <div class="state-kicker">EMPTY · 找同 · 讀者語</div>
       <h1>還沒有搜尋結果</h1>
       <p class="state-body">還沒有搜尋結果。沒有可對齊的候選。</p>
-      <p class="lead" style="margin-bottom:0">空態＝設計示意【mock】· 查詢 I/O／結果列 schema＝【規格缺】</p>
     </div>
-    <div class="actions">
-      <button type="button" class="btn-primary" data-go="findsame">回找同／找相似</button>
-      <button type="button" class="btn-ghost on-light" data-go="boss">回老闆結果</button>
+    <div class="state-recover">
+      <div class="actions">
+        <button type="button" class="btn-primary" data-go="findsame">回找同／找相似</button>
+        <button type="button" class="btn-ghost on-light" data-go="boss">回老闆結果</button>
+      </div>
     </div>
+    <details class="advanced-fold">
+      <summary>進階 · 規格缺</summary>
+      <p class="spec-quiet">空態＝設計示意【mock】· 查詢 I/O／結果列 schema＝【規格缺】</p>
+    </details>
+    <p class="mock-banner" style="margin-top:1.4rem">UI＝【mock】· 禁 invent 分數／查詢 API · Install=NO</p>
   </div>
 </section>
 
-<!-- ========== 錯態 · cite permissions error ========== -->
+<!-- ========== 錯態 · cite permissions error · 讀者語 · 可恢復 · 禁錯誤碼 ========== -->
 <section id="screen-error" class="screen" data-role="customer-error">
   <header class="shell-bar">
     <div class="shell-brand">SmartPN <span>Atlas</span></div>
@@ -744,17 +808,23 @@ a{color:inherit}
     <div class="shell-spacer"></div>
     <button type="button" class="shell-link" data-go="permissions">← 權限</button>
   </header>
-  <div class="panel">
+  <div class="panel panel-compose">
     <div class="state-hero error-tone">
-      <div class="state-kicker">ERROR · 讀者語 · 禁錯誤碼</div>
+      <div class="state-kicker">ERROR · 權限 · 讀者語 · 禁錯誤碼</div>
       <h1>這次開放／分享沒完成</h1>
       <p class="state-body">這次開放／分享沒完成。</p>
-      <p class="lead" style="margin-bottom:0">錯誤＝讀者語示意【mock】· 錯誤碼／ACL 寫入失敗碼＝【規格缺】· 禁 invent</p>
     </div>
-    <div class="actions">
-      <button type="button" class="btn-primary" data-go="permissions">回權限與可見</button>
-      <button type="button" class="btn-ghost on-light" data-go="face">回首屏</button>
+    <div class="state-recover">
+      <div class="actions">
+        <button type="button" class="btn-primary" data-go="permissions">回權限與可見</button>
+        <button type="button" class="btn-ghost on-light" data-go="face">回首屏</button>
+      </div>
     </div>
+    <details class="advanced-fold">
+      <summary>進階 · 規格缺</summary>
+      <p class="spec-quiet">錯誤＝讀者語示意【mock】· 錯誤碼／ACL 寫入失敗碼＝【規格缺】· 禁 invent</p>
+    </details>
+    <p class="mock-banner" style="margin-top:1.4rem">UI＝【mock】· 禁 invent 錯誤碼 · Install=NO</p>
   </div>
 </section>
 
