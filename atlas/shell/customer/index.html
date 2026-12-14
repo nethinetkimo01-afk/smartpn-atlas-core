@@ -259,7 +259,7 @@ a{color:inherit}
 .state-body{font-size:1.05rem;line-height:1.55;color:var(--ink-soft);max-width:36ch;margin-bottom:1rem}
 .panel .mock-banner{color:var(--mute)}
 
-/* —— UX polish · permissions / exchange · 漂亮·好用·簡單 —— */
+/* —— UX polish · permissions / exchange / findsame / boss · 漂亮·好用·簡單 —— */
 .panel-compose{
   position:relative;
   padding-top:clamp(28px,5vw,52px);
@@ -288,6 +288,33 @@ a{color:inherit}
 }
 .outcome-hero .outcome-sub{
   font-size:.95rem;line-height:1.55;color:var(--mute);max-width:44ch;
+}
+.money-lead{
+  margin:.85rem 0 0;
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:10px 16px;
+}
+.money-lead .k{font-size:.78rem;font-weight:600;color:var(--mute)}
+.money-lead .v{
+  font-family:"Instrument Serif",Georgia,serif;
+  font-size:clamp(1.55rem,3vw,1.95rem);letter-spacing:-.02em;color:var(--ink);
+}
+.money-lead .tag{
+  font-size:.7rem;font-weight:700;color:var(--brass-deep);
+  background:rgba(184,137,58,.12);padding:2px 7px;border-radius:4px;
+}
+.money-quiet{
+  display:flex;flex-direction:column;gap:.55rem;margin:.75rem 0 0;
+}
+.money-quiet .row{
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 14px;
+  font-size:.88rem;color:var(--ink-soft);
+}
+.money-quiet .row .v{
+  font-family:"Instrument Serif",Georgia,serif;font-size:1.15rem;
+}
+.pillar-row.compact{gap:6px;margin-bottom:1.1rem}
+.pillar-row.compact .pillar-btn{
+  padding:7px 12px;font-size:.78rem;border-radius:8px;
 }
 .quiet-rules{
   display:flex;flex-direction:column;gap:.15rem;
@@ -387,7 +414,7 @@ a{color:inherit}
   </div>
 </section>
 
-<!-- ========== BOSS 錢語／結果 ========== -->
+<!-- ========== BOSS 錢語／結果 · Motivation 一職 · 結果先開 ========== -->
 <section id="screen-boss" class="screen" data-role="customer-boss">
   <header class="shell-bar">
     <div class="shell-brand">SmartPN <span>Atlas</span></div>
@@ -395,33 +422,26 @@ a{color:inherit}
     <div class="shell-spacer"></div>
     <button type="button" class="shell-link" data-go="face">← 首屏</button>
   </header>
-  <div class="panel">
+  <div class="panel panel-compose">
     <h1>老闆結果</h1>
     <p class="lead">結果先開 · 錢語／決策語 · 數字＝展示用【mock】</p>
 
-    <div class="pillar-row" role="tablist" aria-label="四柱結果">
+    <div class="outcome-hero">
+      <div class="outcome-kicker">Motivation · 為何換</div>
+      <p class="outcome-line">為什麼要換成這套——錢與摩擦站得住嗎？</p>
+      <p class="outcome-sub">少摩擦交換＋對得上＋規則可說清——不是多一個填表系統。情境示意 · ≠ 已量測。</p>
+      <div class="money-lead" aria-label="錢語 mock 主槽">
+        <span class="k">交換摩擦成本【mock】</span>
+        <span class="v">【mock】$128k</span>
+        <span class="tag">【mock】</span>
+      </div>
+    </div>
+
+    <div class="pillar-row compact" role="tablist" aria-label="四柱結果">
       <button type="button" class="pillar-btn active" data-pillar="motivation">為何換（Motivation）</button>
       <button type="button" class="pillar-btn" data-pillar="identity">身分對齊（Identity）</button>
       <button type="button" class="pillar-btn" data-pillar="governance">規則清楚（Governance）</button>
       <button type="button" class="pillar-btn" data-pillar="decision">怎麼決定（Decision）</button>
-    </div>
-
-    <div class="money-grid" aria-label="錢語 mock">
-      <div class="money-card">
-        <div class="k">交換摩擦成本【mock】</div>
-        <div class="v">【mock】$128k</div>
-        <span class="tag">【mock】</span>
-      </div>
-      <div class="money-card">
-        <div class="k">對齊後可決策額【mock】</div>
-        <div class="v">【mock】$420k</div>
-        <span class="tag">【mock】</span>
-      </div>
-      <div class="money-card">
-        <div class="k">規則說清節省【mock】</div>
-        <div class="v">【mock】$36k</div>
-        <span class="tag">【mock】</span>
-      </div>
     </div>
 
     <div id="pillar-motivation" class="pillar-panel active">
@@ -440,9 +460,28 @@ a{color:inherit}
     <div class="actions">
       <button type="button" class="btn-primary" data-go="permissions">權限與可見</button>
       <button type="button" class="btn-ghost on-light" data-go="findsame">找同／找相似</button>
-      <button type="button" class="btn-ghost on-light" data-go="exchange">提出交換請求</button>
     </div>
-    <p class="mock-banner" style="margin-top:1.6rem">客戶面 ≠ Supplier Portal · hash 路由 only · Install=NO</p>
+
+    <details class="advanced-fold">
+      <summary>進階 · 其他錢語槽／下鑽（mock）</summary>
+      <div class="money-quiet" aria-label="次要錢語 mock">
+        <div class="row">
+          <span class="k">對齊後可決策額【mock】</span>
+          <span class="v">【mock】$420k</span>
+          <span class="tag">【mock】</span>
+        </div>
+        <div class="row">
+          <span class="k">規則說清節省【mock】</span>
+          <span class="v">【mock】$36k</span>
+          <span class="tag">【mock】</span>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn-ghost on-light" data-go="exchange">提出交換請求</button>
+      </div>
+      <p class="spec-quiet">席次單價／ROI／KPI 公式＝【規格缺】· 禁 invent · 零學習＝UX 目標 ≠ PASS</p>
+    </details>
+    <p class="mock-banner" style="margin-top:1.4rem">客戶面 ≠ Supplier Portal · hash 路由 only · Install=NO · wire≠PASS</p>
   </div>
 </section>
 
@@ -493,7 +532,7 @@ a{color:inherit}
   </div>
 </section>
 
-<!-- ========== 步 4 · 找同／找相似（錢／決策語） ========== -->
+<!-- ========== 步 4 · 找同／找相似（錢／決策語先 · 一職） ========== -->
 <section id="screen-findsame" class="screen" data-role="customer-findsame">
   <header class="shell-bar">
     <div class="shell-brand">SmartPN <span>Atlas</span></div>
@@ -501,40 +540,48 @@ a{color:inherit}
     <div class="shell-spacer"></div>
     <button type="button" class="shell-link" data-go="permissions">← 權限</button>
   </header>
-  <div class="panel">
-    <div class="journey-chip">旅程步 4 · 錢／決策語</div>
+  <div class="panel panel-compose">
+    <div class="journey-chip">旅程步 4 · 一步一職</div>
     <h1>找同／找相似</h1>
     <p class="lead">欄位跟內容都一樣＝找同；部分不同＝找相似</p>
-    <div class="note">結果用語偏錢／決策：對得上才能往下談，對不上就先別估成</div>
 
-    <div class="split-two">
-      <div class="kind-card">
-        <div class="label">找同</div>
-        <div class="body">找同＝欄位跟內容都一樣</div>
-      </div>
-      <div class="kind-card">
-        <div class="label">找相似</div>
-        <div class="body">找相似＝部分不同 · 仍可決策對齊</div>
-      </div>
-    </div>
-
-    <div class="money-grid" aria-label="找同決策錢語 mock">
-      <div class="money-card">
-        <div class="k">對齊後可談額【mock】</div>
-        <div class="v">【mock】$210k</div>
+    <div class="outcome-hero">
+      <div class="outcome-kicker">錢／決策語 · 結果先</div>
+      <p class="outcome-line">結果用語偏錢／決策：對得上才能往下談，對不上就先別估成</p>
+      <p class="outcome-sub">物性對得上才往下談；對不上 → 先別拍板。公開目錄可發現 ≠ 私有交易庫。</p>
+      <div class="money-lead" aria-label="找同決策錢語 mock">
+        <span class="k">對齊後可談額【mock】</span>
+        <span class="v">【mock】$210k</span>
         <span class="tag">【mock】</span>
       </div>
     </div>
 
-    <div class="note">禁 invent 分數／權重／查詢 API</div>
-    <div class="note">【規格缺】Find-Same 產品正名／算法／查詢 API</div>
+    <div class="quiet-rules">
+      <div class="rule-line">
+        <span class="rule-mark">＝</span>
+        <div>找同＝欄位跟內容都一樣</div>
+      </div>
+      <div class="rule-line">
+        <span class="rule-mark">≈</span>
+        <div>找相似＝部分不同 · 仍可決策對齊</div>
+      </div>
+    </div>
 
     <div class="actions">
-      <button type="button" class="btn-primary" data-go="exchange">下一步 · 提出交換請求</button>
-      <button type="button" class="btn-ghost on-light">找同／物性對齊</button>
-      <button type="button" class="btn-ghost on-light" data-go="empty">看空結果示意</button>
+      <button type="button" class="btn-primary">找同／物性對齊</button>
+      <button type="button" class="btn-ghost on-light" data-go="exchange">下一步 · 提出交換請求</button>
     </div>
-    <p class="mock-banner" style="margin-top:1.4rem">客戶面 ≠ Brand DIRTY 搜尋 · 無分數欄 · Install=NO</p>
+
+    <details class="advanced-fold">
+      <summary>進階 · 搜尋／空態／規格缺</summary>
+      <div class="actions">
+        <button type="button" class="btn-ghost on-light">搜尋</button>
+        <button type="button" class="btn-ghost on-light" data-go="empty">看空結果示意</button>
+      </div>
+      <p class="spec-quiet">禁 invent 分數／權重／查詢 API</p>
+      <p class="spec-quiet">【規格缺】Find-Same 產品正名／算法／查詢 API</p>
+    </details>
+    <p class="mock-banner" style="margin-top:1.4rem">客戶面 ≠ Brand DIRTY 搜尋 · 無分數欄 · Install=NO · wire≠PASS</p>
   </div>
 </section>
 
