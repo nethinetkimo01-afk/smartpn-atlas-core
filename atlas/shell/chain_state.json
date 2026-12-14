@@ -373,12 +373,12 @@
         "detail": {
           "own": {
             "版本 Version": "1",
-            "幅寬 Width": "150",
-            "重量 Weight": "200",
-            "產品名稱 Name": "RPET Mesh",
             "分類 Category": "Knit",
-            "成分 Composition": "RPET",
-            "顏色 Color": "Black"
+            "產品名稱 Name": "RPET Mesh",
+            "顏色 Color": "Black",
+            "重量 Weight": "200",
+            "幅寬 Width": "150",
+            "成分 Composition": "RPET"
           },
           "matches": [
             {

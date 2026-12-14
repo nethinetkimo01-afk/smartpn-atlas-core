@@ -147,5 +147,67 @@ class TestSupplierGoldShell(unittest.TestCase):
         self.assertIn("bootAcceptance", self.shell)
 
 
+class TestSupplierGoldPageAlign(unittest.TestCase):
+    """§6.2 加深：權限／找同／交換／Mapping／BOSS 金樣逐格字串相等。"""
+
+    @classmethod
+    def setUpClass(cls):
+        from atlas.gold_strings import PAGE_GOLD, TITLE, NAV
+
+        cls.shell = (
+            Path(__file__).resolve().parents[1] / "shell" / "index.html"
+        ).read_text(encoding="utf-8")
+        cls.page_gold = PAGE_GOLD
+        cls.title = TITLE
+        cls.nav = NAV
+
+    def _assert_cells(self, name: str, cells):
+        missing = [c for c in cells if c not in self.shell]
+        self.assertEqual(
+            missing,
+            [],
+            msg=f"{name} gold cells missing: {missing}",
+        )
+
+    def test_title_and_nav(self):
+        self.assertIn(self.title, self.shell)
+        self._assert_cells("nav", self.nav)
+
+    def test_permission_gold_cells(self):
+        self._assert_cells("permission", self.page_gold["permission"])
+
+    def test_find_same_gold_cells(self):
+        self._assert_cells("find_same", self.page_gold["find_same"])
+
+    def test_exchange_gold_cells(self):
+        self._assert_cells("exchange", self.page_gold["exchange"])
+        # #33–#37 must live in view-requests body (not only optionCard)
+        start = self.shell.index('id="view-requests"')
+        end = self.shell.index('id="view-findsame"')
+        body = self.shell[start:end]
+        for label in (
+            "顏色 Color",
+            "幅寬 Width",
+            "重量 Weight",
+            "單價 Price",
+            "LT (days)",
+            "Send",
+            "Revoke",
+            "＋ 授權新帳號",
+        ):
+            self.assertIn(label, body, msg=f"view-requests missing {label!r}")
+
+    def test_mapping_gold_cells(self):
+        self._assert_cells("mapping", self.page_gold["mapping"])
+
+    def test_boss_gold_cells(self):
+        self._assert_cells("boss", self.page_gold["boss"])
+
+    def test_create_id_regression_no_rollback(self):
+        self._assert_cells("create_raw", self.page_gold["create_raw"])
+        self._assert_cells("create_secondary", self.page_gold["create_secondary"])
+        self.assertNotIn("客戶旅程", self.shell)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -503,9 +503,26 @@ code{background:#E8F0FE;padding:1px 6px;border-radius:4px;font-size:12px}
       </div>
     </div>
 
-    <!-- Requests (received) -->
+    <!-- Requests (received) · Drive #85 §2.8 · 交換＝Send／Revoke／＋ 授權新帳號＋#33–#37 -->
     <div class="view fade-in" id="view-requests">
-      <div class="page-header"><div class="page-title">Requests</div><div class="page-sub">Brand / Factory 發來的即時對話</div></div>
+      <div class="page-header"><div class="page-title">Requests</div><div class="page-sub">提出交換請求 · ≠成交／下單 · 未簽署 mapping 不參與任何交換 · 收據＝選配 OPT-IN</div></div>
+      <div class="warn-box"><span>🔒</span><span>未簽署批次<strong>不參與任何交換</strong>。交換意圖 only · <strong>≠成交／下單</strong>。</span></div>
+      <div class="form-card"><div class="form-card-title">交換請求欄位（#33–#37 · Drive #85 · 本體無區塊名）</div>
+        <div class="form-grid">
+          <div class="form-group"><label class="form-label">顏色 Color</label><input class="form-input" placeholder="Black" value="Black"></div>
+          <div class="form-group"><label class="form-label">幅寬 Width</label><input class="form-input" placeholder='58"' value='58"'></div>
+          <div class="form-group"><label class="form-label">重量 Weight</label><input class="form-input" placeholder="220 g/m²" value="220"></div>
+          <div class="form-group"><label class="form-label">單價 Price</label><input class="form-input" placeholder="2.00" value="2.00"></div>
+          <div class="form-group"><label class="form-label">LT (days)</label><input class="form-input" placeholder="30" value="30"></div>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn-primary" onclick="alert('Send · 交換意圖（fixture · ≠握手 API）')">Send</button>
+          <button type="button" class="btn-secondary" onclick="alert('Revoke · 撤銷授權（fixture）')">Revoke</button>
+          <button type="button" class="btn-dashed" onclick="alert('授權新帳號（公司 · 單位 · 帳號）')">＋ 授權新帳號</button>
+        </div>
+        <div style="font-size:12px;color:#86868B;margin-top:10px">金樣鈕＝Send／Revoke／＋ 授權新帳號 · 禁 invent 交換協議／收據 schema／握手 endpoint</div>
+      </div>
+      <div class="section-title">對話（Demo 殼）</div>
       <div class="req-layout">
         <div class="req-list" id="req-list"></div>
         <div class="req-thread">
@@ -517,10 +534,21 @@ code{background:#E8F0FE;padding:1px 6px;border-radius:4px;font-size:12px}
     </div>
 
 
-    <!-- 找同／找相似（驗收 · 物性對齊 · 禁 invent 分數） -->
+    <!-- 找同／找相似（KEEP #104 步4 · 物性對齊 · 禁 invent 分數 · ≠ Brand DIRTY 算法） -->
     <div class="view fade-in" id="view-findsame">
       <div class="page-header"><div class="page-title">找同／找相似</div><div class="page-sub">欄位跟內容都一樣＝找同；部分不同＝找相似 · 禁 invent 分數／權重（plain-cut #4）</div></div>
-      <div class="info-box">物性欄 cite Supplier CLEAN #18–#21／#33–#35。本頁結果＝訂單鏈 fixture 自驗（模擬用）· ≠ 正式 match endpoint。</div>
+      <div class="info-box">物性欄 cite Supplier CLEAN #18–#21／#33–#35。本頁結果＝訂單鏈 fixture 自驗（模擬用）· ≠ 正式 match endpoint · Brand Find-Same＝DIRTY／park · 禁升 CLEAN。</div>
+      <div class="form-card"><div class="form-card-title">金樣分類（字串相等 · 無 score）</div>
+        <table class="match-table"><thead><tr><th>kind</th><th>讀者語</th><th>定義（KEEP）</th></tr></thead>
+          <tbody>
+            <tr><td>identical</td><td>找同</td><td>欄位跟內容都一樣＝找同</td></tr>
+            <tr><td>similar</td><td>找相似</td><td>部分不同＝找相似</td></tr>
+            <tr><td>unrelated</td><td>無關</td><td>無可對齊物性重疊</td></tr>
+          </tbody>
+        </table>
+        <p style="font-size:12px;color:#86868B;margin-top:10px">no_score＝true · 禁 invent 分數／權重／tolerance</p>
+        <div style="font-size:12px;color:#86868B;margin-top:8px">物性比較鍵：產品名稱 Name · 分類 Category · 成分 Composition · 版本 Version · 顏色 Color · 幅寬 Width · 重量 Weight（Price ≠ 物性鎖）</div>
+      </div>
       <div class="form-card"><div class="form-card-title">本庫物性（模擬用）</div>
         <div id="findOwnBody"></div>
       </div>
@@ -633,7 +661,7 @@ function renderFolders(){
       <table class="gtable"><thead><tr><th>公司</th><th>單位</th><th>帳號</th><th>狀態</th><th></th></tr></thead><tbody>
       ${f.grants.map(g=>`<tr><td>${g[0]}</td><td style="color:#86868B">${g[1]}</td><td>${g[2]}</td><td><span class="status-ok">Active</span></td><td><button class="btn-link-red">Revoke</button></td></tr>`).join('')}
       </tbody></table>
-      <button class="btn-dashed" style="margin-top:8px" onclick="alert('授權新帳號（公司 · 單位 · 帳號）')">+ 授權新帳號</button>
+      <button class="btn-dashed" style="margin-top:8px" onclick="alert('授權新帳號（公司 · 單位 · 帳號）')">＋ 授權新帳號</button>
     </div></div>`).join('');
 }
 
