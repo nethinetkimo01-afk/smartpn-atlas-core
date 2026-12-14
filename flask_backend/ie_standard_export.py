@@ -6,12 +6,14 @@
 + docs/ie-export-print-exact-gold-typography-20261212.md（字體／字級＝金樣逐格；禁自創加大）
 + docs/ie-export-print-layout-polish-20261212.md（直式／金樣格線；字號段已廢）
 + docs/ie-export-per-version-ruling-20261212.md（版本頁必帶眼前 stage_id）
++ docs/ie-export-unique-key-one-pack-20261214.md（唯一值一包；版本＝頁尾淺灰；禁右上黑字版本行）
 - 一檔＝一唯一鍵；九頁；禁 tab 尾空白
 - 檔名 {鞋型}_{版本}_{審核|未審核}
 - 檔內可見審核|未審核；IE master；xlsx 填值不發明公式
 - 列印／PDF／Excel 同源：填 `ie-standard-export-template.xlsx`（Jim「標準輸出格式.xlsx」）
 - 禁止列印另造三欄直表 HTML 冒充標準
 - 列印／PDF：portrait；格線跟金樣；字體／字級逐格跟金樣（標題 28／SUM 14／流程 12）
+- 版本名＝頁尾淺灰字（三通道）；禁頁首／右上黑字版本行
 - 不冒充舊 /api/ie/export/<header_id>
 - tip：ie_process 空時讀 model_ie_process（同 API；不另開端點）
 """
@@ -840,6 +842,23 @@ def _fill_sum_stock_full(ws, meta, c2b_sheet):
     _set_cell(ws, 14, 15, roll.get('stock_tct') if roll.get('stock_tct') != '' else None)
 
 
+def _version_footer_text(meta: dict) -> str:
+    """Jim 2026-12-14：版本＝頁尾淺灰字（非右上黑字版本行）。"""
+    name = _txt(meta.get('stage_name') or '')
+    return f'版本：{name}' if name else '版本：'
+
+
+def _apply_version_footer(wb, meta: dict) -> None:
+    """Excel 各頁 odd/even Footer 置中淺灰版本字；不寫進右上格。"""
+    text = _version_footer_text(meta)
+    for name in list(wb.sheetnames):
+        ws = wb[name]
+        for footer in (ws.oddFooter, ws.evenFooter):
+            footer.center.text = text
+            footer.center.size = 8
+            footer.center.color = '999999'
+
+
 def _build_filled_workbook(payload: dict):
     """同源金樣殼：複製 `ie-standard-export-template.xlsx` 再填值（#9／#14／#16）。
 
@@ -859,10 +878,14 @@ def _build_filled_workbook(payload: dict):
             ws = wb.create_sheet(name)
             ws.append([sheets[name].get('title') or name])
             for label, val in sheets[name]['header']:
+                # 版本不進頁首黑字列；改走頁尾淺灰（_apply_version_footer）
+                if label == '版本':
+                    continue
                 ws.append([label, val])
             ws.append(sheets[name]['columns'])
             for row in sheets[name]['rows']:
                 ws.append([row.get(c, '') for c in sheets[name]['columns']])
+        _apply_version_footer(wb, meta)
         return wb
 
     wb = load_workbook(tpl)
@@ -885,6 +908,7 @@ def _build_filled_workbook(payload: dict):
 
     for i, name in enumerate(SHEET_ORDER):
         wb.move_sheet(name, offset=i - wb.sheetnames.index(name))
+    _apply_version_footer(wb, meta)
     return wb
 
 
@@ -1159,12 +1183,15 @@ def build_print_html(payload: dict) -> str:
         'word-wrap:break-word;white-space:pre-wrap;line-height:1.2}',
         '.audit{font-weight:700;color:#0a5}',
         '.note.chrome{font-size:9pt;color:#555;margin-top:8px}',
-        '@media print{.noprint{display:none} h2.chrome{page-break-before:always} body{margin:0}}',
+        # Jim 2026-12-14：版本＝頁尾淺灰；禁右上／頁首黑字版本行
+        '.ver-footer{font-size:9pt;color:#999;margin:18px 0 0;text-align:center}',
+        '@media print{.noprint{display:none} h2.chrome{page-break-before:always} body{margin:0}'
+        ' .ver-footer{position:fixed;bottom:6mm;left:0;right:0}}',
         '@page{size:A4 portrait;margin:10mm}',
         '</style></head><body>',
         '<div class="noprint"><button onclick="window.print()">列印</button>',
         '<span style="margin-left:12px;color:#555">版面＝標準輸出格式.xlsx（金樣）· 直式 · 字級＝金樣逐格</span></div>',
-        f'<h1 class="chrome">{_esc(_txt(meta["shoe"]))} · {_esc(_txt(meta["stage_name"]))} · '
+        f'<h1 class="chrome">{_esc(_txt(meta["shoe"]))} · '
         f'<span class="audit">{_esc(_txt(meta["audit_status"]))}</span></h1>',
         f'<div class="meta chrome">IE編號：{_esc(_txt(meta.get("ie_number") or ""))}　'
         f'颜色：{_esc(_txt(meta.get("color") or ""))}　'
@@ -1176,9 +1203,11 @@ def build_print_html(payload: dict) -> str:
         parts.append(f'<h2 class="chrome">{_esc(_txt(name))}</h2>')
         parts.append(_sheet_to_html_table(wb[name], name, sheet))
     parts.append(
-        f'<div class="note chrome">版本：{_esc(_txt(meta["stage_name"]))}　'
-        f'狀態：{_esc(_txt(meta["audit_status"]))}　'
+        f'<div class="note chrome">狀態：{_esc(_txt(meta["audit_status"]))}　'
         f'外形金樣：標準輸出格式.xlsx → ie-standard-export-template.xlsx</div>'
+    )
+    parts.append(
+        f'<div class="ver-footer">{_esc(_version_footer_text(meta))}</div>'
     )
     parts.append('</body></html>')
     return ''.join(parts)
@@ -1361,10 +1390,16 @@ def build_pdf_bytes(payload: dict) -> bytes:
         buf, pagesize=A4,  # portrait（金樣 page_setup.orientation＝portrait）
         leftMargin=18, rightMargin=18, topMargin=18, bottomMargin=18,
     )
+    from reportlab.lib.colors import HexColor
     styles = getSampleStyleSheet()
     # chrome 註腳用小字；表內字級走 styles_by_pt
     styles.add(ParagraphStyle(name='CJKTitle', fontName=font_name, fontSize=12, leading=14, spaceAfter=4))
     styles.add(ParagraphStyle(name='CJKBody', fontName=font_name, fontSize=9, leading=11))
+    # Jim 2026-12-14：版本＝頁尾淺灰；禁標題黑字版本行
+    styles.add(ParagraphStyle(
+        name='VerFooter', fontName=font_name, fontSize=8, leading=10,
+        textColor=HexColor('#999999'), alignment=1,
+    ))
     styles_by_pt = {}
     for pt in (9, 10, 11, 12, 14, 16, 18, 20, 24, 28):
         styles_by_pt[float(pt)] = ParagraphStyle(
@@ -1376,7 +1411,8 @@ def build_pdf_bytes(payload: dict) -> bytes:
     story = []
     meta = payload['meta']
     wb = _build_filled_workbook(payload)
-    title = f'{meta["shoe"]} | {meta["stage_name"]} | {meta["audit_status"]}'
+    # 頁首 chrome：鞋型＋審核；版本不進黑字標題
+    title = f'{meta["shoe"]} | {meta["audit_status"]}'
     story.append(Paragraph(_pdf_escape(title, font_name), styles['CJKTitle']))
     story.append(Paragraph(
         _pdf_escape(
@@ -1386,6 +1422,15 @@ def build_pdf_bytes(payload: dict) -> bytes:
         styles['CJKBody'],
     ))
     story.append(Spacer(1, 6))
+
+    ver_text = _version_footer_text(meta)
+
+    def _draw_ver_footer(canvas, _doc):
+        canvas.saveState()
+        canvas.setFillColor(HexColor('#999999'))
+        canvas.setFont(font_name, 8)
+        canvas.drawCentredString(A4[0] / 2.0, 10, ver_text)
+        canvas.restoreState()
 
     for i, name in enumerate(SHEET_ORDER):
         if i:
@@ -1398,10 +1443,10 @@ def build_pdf_bytes(payload: dict) -> bytes:
         ))
         story.append(Spacer(1, 6))
         story.append(Paragraph(
-            _pdf_escape(f'版本：{meta["stage_name"]}　狀態：{meta["audit_status"]}', font_name),
+            _pdf_escape(f'狀態：{meta["audit_status"]}', font_name),
             styles['CJKBody'],
         ))
-    doc.build(story)
+    doc.build(story, onFirstPage=_draw_ver_footer, onLaterPages=_draw_ver_footer)
     return buf.getvalue()
 
 

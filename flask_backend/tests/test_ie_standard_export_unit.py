@@ -114,6 +114,9 @@ class TestIeStandardExportHelpers(unittest.TestCase):
         self.assertEqual(str(ws['K8'].value or ''), '61BAS')
         self.assertEqual(str(ws['R8'].value or ''), 'AD-68782')
         self.assertEqual(str(ws['B2'].value or ''), '未審核')  # #16 仍可見
+        # Jim 2026-12-14：版本＝頁尾淺灰；禁右上黑字版本行
+        self.assertEqual(str(ws.oddFooter.center.text or ''), '版本：V3')
+        self.assertEqual(str(ws.oddFooter.center.color or '').upper(), '999999')
         cut = wb['CUTTING']
         # #14 涂边 header（非洪毛邊）
         self.assertIn('涂边', str(cut.cell(5, 22).value or ''))
@@ -157,6 +160,11 @@ class TestIeStandardExportHelpers(unittest.TestCase):
         self.assertIn('border-top:', html)  # 金樣必要線（inline）
         self.assertGreater(html.count('<td'), html.count('border-top:'))  # 有無框空格
         self.assertIn('<colgroup>', html)  # 欄寬跟金樣
+        # Jim 2026-12-14：版本＝頁尾淺灰；禁 h1 黑字版本行
+        self.assertIn('class="ver-footer"', html)
+        self.assertIn('版本：V3', html)
+        self.assertIn('color:#999', html)
+        self.assertNotIn('ADIPOW · V3 ·', html)
 
     def test_pdf_bytes_template_shell(self):
         import ie_standard_export as iex
