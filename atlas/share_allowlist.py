@@ -8,13 +8,22 @@ Jim HARD:
   - do NOT invent endpoint path / port / URL / formal schema names
 
 Sim placeholders F1–F4 are narrative stand-ins (cite #102 §5), not Demo field #38+.
+
+Field folders (欄位資料夾) — REQUIRED for permission UX (cite menu-map /
+drive extract §2.4 / gold-align):
+  「資料夾 → 勾選欄位 → 授權給（公司 · 單位 · 帳號）」
+  「授權以「資料夾」為單位，授權對象 = 公司 + 單位 + 個人帳號。」
+  「新增欄位資料夾」
+Authorize by folder (folder → fields → account), not field-by-field only.
+Demo folder evidence (permissions-wire): 財務資料夾 Financial #7–11 ·
+關務資料夾 Customs #12–15. No invented formal API schema names.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Dict, FrozenSet, Iterable, Mapping, Optional, Set
+from typing import Dict, FrozenSet, Iterable, Mapping, Optional, Set, Tuple
 
 
 class ProtectionModelFailed(Exception):
@@ -30,6 +39,49 @@ class ShareVerdict(str, Enum):
     FAIL_WHOLESALE = "FAIL_WHOLESALE"
 
 
+@dataclass(frozen=True)
+class FieldFolder:
+    """
+    欄位資料夾 — permission UX unit (REQUIRED).
+
+    label_cite = Demo / extract wording only · folder_key = internal narrative
+    key (not a formal API schema name).
+    """
+
+    folder_key: str
+    label_cite: str
+    field_keys: FrozenSet[str]
+
+
+@dataclass(frozen=True)
+class GrantTarget:
+    """
+    授權對象 = 公司 + 單位 + 個人帳號 (cite extract §2.4 / menu-map).
+
+    Not a formal API schema — narrative carry for folder grant UX.
+    Share resolution still keys by account (field×account #102).
+    """
+
+    company: str
+    unit: str
+    account: str
+
+
+# Demo evidence folders (permissions-wire §3.3) — cite only, ≠ native schema PASS
+DEMO_FIELD_FOLDERS: Tuple[FieldFolder, ...] = (
+    FieldFolder(
+        folder_key="financial",
+        label_cite="財務資料夾 Financial",
+        field_keys=frozenset({"#7", "#8", "#9", "#10", "#11"}),
+    ),
+    FieldFolder(
+        folder_key="customs",
+        label_cite="關務資料夾 Customs",
+        field_keys=frozenset({"#12", "#13", "#14", "#15"}),
+    ),
+)
+
+
 @dataclass
 class ShareAllowlist:
     """
@@ -37,6 +89,10 @@ class ShareAllowlist:
 
     owner_account always sees own fields via existing system (not via share path).
     Unlisted account+field = PRIVATE (not shared).
+
+    Permission UX: folders are REQUIRED — grant_folder expands folder→fields→account.
+    Direct grant(fields) remains for #102 A/B/C field×account sim; production UX
+    path is folder-based (cite extract).
     """
 
     owner_account: str
@@ -44,16 +100,77 @@ class ShareAllowlist:
     grants: Dict[str, FrozenSet[str]] = field(default_factory=dict)
     # narrative: all private-library field keys held by supplier (sim)
     private_library_fields: FrozenSet[str] = field(default_factory=frozenset)
+    # folder_key -> FieldFolder
+    folders: Dict[str, FieldFolder] = field(default_factory=dict)
+    # account -> frozenset of folder_keys granted (UX unit)
+    folder_grants: Dict[str, FrozenSet[str]] = field(default_factory=dict)
+
+    def define_folder(self, folder: FieldFolder) -> None:
+        """Register a 欄位資料夾 (e.g. after 「新增欄位資料夾」)."""
+        self.folders[folder.folder_key] = folder
 
     def allowed_fields_for(self, account: str) -> FrozenSet[str]:
         if account == self.owner_account:
             # Owner self-maintain path is outside buyer share; share_request still
             # uses grants only for buyer accounts.
             return frozenset(self.private_library_fields)
-        return self.grants.get(account, frozenset())
+        return self.grants.get(account, frozenset()) | self._fields_from_folders(
+            account
+        )
+
+    def _fields_from_folders(self, account: str) -> FrozenSet[str]:
+        keys: Set[str] = set()
+        for folder_key in self.folder_grants.get(account, frozenset()):
+            folder = self.folders.get(folder_key)
+            if folder is not None:
+                keys |= set(folder.field_keys)
+        return frozenset(keys)
 
     def grant(self, account: str, fields: Iterable[str]) -> None:
+        """Direct field×account grant (#102 A/B/C sim). UX prefers grant_folder."""
         self.grants[account] = frozenset(fields)
+
+    def grant_folder(self, target: GrantTarget, folder_key: str) -> None:
+        """
+        Authorize by folder (REQUIRED permission UX).
+
+        Expands folder → fields → account into the allowlist.
+        Target = 公司 + 單位 + 個人帳號 (cite extract); share keys by account.
+        """
+        if folder_key not in self.folders:
+            raise KeyError(
+                f"unknown field folder (define_folder first): {folder_key}"
+            )
+        account = target.account
+        prev = self.folder_grants.get(account, frozenset())
+        self.folder_grants[account] = prev | frozenset({folder_key})
+        # Materialize into field grants so share_request / Scenario A stay unified
+        expanded = self.grants.get(account, frozenset()) | self.folders[
+            folder_key
+        ].field_keys
+        self.grants[account] = frozenset(expanded)
+
+    def revoke_folder(self, target: GrantTarget, folder_key: str) -> None:
+        """Revoke one folder grant (cite menu-map Revoke). Recompute field grants."""
+        account = target.account
+        prev = self.folder_grants.get(account, frozenset())
+        self.folder_grants[account] = prev - frozenset({folder_key})
+        # Rebuild field grants from remaining folders only (drop direct-only? keep
+        # intersection: remove this folder's fields unless still covered).
+        remaining_folder_fields = self._fields_from_folders(account)
+        # Fields that were only from this folder drop; keep fields still in other
+        # folders. Direct grant() fields that are not in any remaining folder and
+        # not in the revoked folder's exclusive set are ambiguous — for UX path
+        # we treat grants as folder-derived after folder revoke of that key:
+        revoked_fields = self.folders.get(
+            folder_key, FieldFolder(folder_key, "", frozenset())
+        ).field_keys
+        kept_direct = self.grants.get(account, frozenset()) - revoked_fields
+        self.grants[account] = frozenset(kept_direct | remaining_folder_fields)
+
+    def permission_ux_requires_folder(self) -> bool:
+        """Hard product UX rule: 欄位資料夾 required for permission authorize path."""
+        return True
 
 
 @dataclass(frozen=True)
@@ -108,10 +225,12 @@ def share_request(
 
     PRIVATE-by-default: fields not in allowlist are omitted (not soft-opened).
     """
-    allowed = allowlist.allowed_fields_for(account)
-    # Buyer path never uses owner self-view; if account has no grants, allowed empty.
+    # Buyers: field grants ∪ folder→fields (欄位資料夾 UX REQUIRED).
+    # Owner: allowed_fields_for returns private library (self path · not buyer share).
     if account != allowlist.owner_account:
-        allowed = allowlist.grants.get(account, frozenset())
+        allowed = allowlist.allowed_fields_for(account)
+    else:
+        allowed = frozenset(allowlist.private_library_fields)
 
     private = allowlist.private_library_fields or frozenset(library_row.keys())
 
