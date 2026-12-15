@@ -27,6 +27,11 @@ CTA_PRIMARY = "註冊／進場"
 CTA_SECONDARY = "看老闆結果"
 VISUAL_PLANE_MARK = "dominant-visual-plane"
 MOCK_BANNER = "UI＝【mock】· SaaS＝none yet · Install=NO · ≠正式實例"
+# First viewport deepen · Motivation stage＋Register path clarity（≠ second headline／≠ wizard）
+FACE_STAGE = "賣點 · 為何換 · 【mock】"
+CTA_PATH_HINT = "主路徑＝進場與註冊 · 不是五步填表開場"
+FACE_PLANE_ALIGN = "plane-align"
+FACE_SPEC_GAP_ASSET = "【規格缺】定稿 Brand 視覺資產"
 
 # Register mock（步 1 · 短進場殼 · 一步一職）
 REGISTER_TITLE = "進場與註冊"
@@ -158,6 +163,10 @@ FIRST_VIEWPORT_CELLS: Tuple[str, ...] = (
     CTA_SECONDARY,
     VISUAL_PLANE_MARK,
     MOCK_BANNER,
+    FACE_STAGE,
+    CTA_PATH_HINT,
+    FACE_PLANE_ALIGN,
+    FACE_SPEC_GAP_ASSET,
 )
 
 BOSS_CELLS: Tuple[str, ...] = (

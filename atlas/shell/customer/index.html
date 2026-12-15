@@ -30,7 +30,7 @@ a{color:inherit}
 .screen{display:none;min-height:100%}
 .screen.active{display:block}
 
-/* —— FIRST VIEWPORT · one composition —— */
+/* —— FIRST VIEWPORT · one composition · polish #4 deepen —— */
 #screen-face{
   position:relative;min-height:100vh;overflow:hidden;
   color:var(--fog);
@@ -38,25 +38,57 @@ a{color:inherit}
 .dominant-visual-plane{
   position:absolute;inset:0;z-index:0;
   background:
-    radial-gradient(120% 80% at 78% 18%, rgba(184,137,58,.28), transparent 55%),
-    radial-gradient(90% 70% at 12% 88%, rgba(90,140,120,.35), transparent 50%),
-    linear-gradient(155deg, #071410 0%, #0F2A22 42%, #16352C 72%, #0B1C18 100%);
+    radial-gradient(110% 78% at 82% 12%, rgba(184,137,58,.32), transparent 52%),
+    radial-gradient(88% 68% at 8% 92%, rgba(90,140,120,.38), transparent 48%),
+    radial-gradient(50% 40% at 48% 48%, rgba(231,240,236,.04), transparent 70%),
+    linear-gradient(158deg, #06110E 0%, #0D261F 38%, #16352C 70%, #0A1A15 100%);
 }
 .dominant-visual-plane::before{
   content:"";position:absolute;inset:0;
   background:
-    repeating-linear-gradient(-18deg, transparent 0 14px, rgba(255,255,255,.015) 14px 15px);
-  opacity:.7;
-  animation:drift 28s linear infinite;
+    repeating-linear-gradient(-18deg, transparent 0 16px, rgba(255,255,255,.014) 16px 17px);
+  opacity:.65;
+  animation:drift 32s linear infinite;
 }
 .dominant-visual-plane::after{
-  content:"";position:absolute;right:-8%;top:8%;width:58vmin;height:58vmin;border-radius:50%;
-  border:1px solid rgba(231,240,236,.12);
-  box-shadow:0 0 0 48px rgba(231,240,236,.03), inset 0 0 80px rgba(184,137,58,.08);
-  animation:pulse 10s ease-in-out infinite;
+  content:"";position:absolute;right:-10%;top:4%;width:64vmin;height:64vmin;border-radius:50%;
+  border:1px solid rgba(231,240,236,.14);
+  box-shadow:
+    0 0 0 36px rgba(231,240,236,.025),
+    0 0 0 72px rgba(231,240,236,.018),
+    inset 0 0 90px rgba(184,137,58,.1);
+  animation:pulse 12s ease-in-out infinite;
+}
+/* 交換／對齊氣氛層 · 禁 invent Brand 資產 · 非卡牆 */
+.plane-align{
+  position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:
+    linear-gradient(115deg, transparent 42%, rgba(184,137,58,.07) 50%, transparent 58%),
+    linear-gradient(295deg, transparent 40%, rgba(231,240,236,.05) 52%, transparent 64%);
+  opacity:.85;
+  animation:align-drift 22s ease-in-out infinite alternate;
+}
+.plane-orbit{
+  position:absolute;right:6%;bottom:12%;width:42vmin;height:42vmin;border-radius:50%;
+  border:1px solid rgba(184,137,58,.16);
+  box-shadow:inset 0 0 40px rgba(184,137,58,.06);
+  animation:pulse 14s ease-in-out infinite reverse;
+}
+.plane-orbit::before{
+  content:"";position:absolute;left:18%;top:22%;width:10px;height:10px;border-radius:50%;
+  background:rgba(184,137,58,.45);
+  box-shadow:0 0 18px rgba(184,137,58,.25);
+}
+.plane-mesh{
+  position:absolute;left:-5%;top:18%;width:36vmin;height:36vmin;
+  border:1px solid rgba(231,240,236,.08);border-radius:42% 58% 55% 45%;
+  transform:rotate(-12deg);
+  opacity:.55;
+  animation:drift 40s linear infinite reverse;
 }
 /* —— intentional motion layers（漂亮／好用／簡單 · 禁彈跳／紫 glow）—— */
 @keyframes drift{to{transform:translate3d(28px,-16px,0)}}
+@keyframes align-drift{from{transform:translate3d(0,0,0)}to{transform:translate3d(12px,-8px,0)}}
 @keyframes pulse{0%,100%{transform:scale(1);opacity:.92}50%{transform:scale(1.02);opacity:1}}
 @keyframes enter-fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes screen-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
@@ -64,31 +96,42 @@ a{color:inherit}
 .face-inner{
   position:relative;z-index:1;min-height:100vh;
   display:flex;flex-direction:column;justify-content:center;
-  padding:clamp(28px,6vw,72px) clamp(24px,7vw,96px);
-  max-width:920px;
+  padding:clamp(32px,7vw,88px) clamp(24px,7vw,104px);
+  max-width:40rem;
+}
+.face-stage{
+  font-size:.72rem;font-weight:700;letter-spacing:.08em;
+  color:rgba(184,137,58,.88);margin-bottom:1.05rem;
+  animation:enter-fade .55s ease both;
 }
 .brand{
   font-family:"Instrument Serif",Georgia,serif;
-  font-size:clamp(2.6rem,7vw,4.6rem);
-  line-height:.95;letter-spacing:-.02em;
-  margin-bottom:1.4rem;
-  animation:enter-fade .65s ease both;
+  font-size:clamp(2.85rem,7.4vw,5rem);
+  line-height:.92;letter-spacing:-.025em;
+  margin-bottom:1.55rem;
+  animation:enter-fade .65s .04s ease both;
+  text-shadow:0 1px 0 rgba(0,0,0,.12);
 }
 .brand em{font-style:italic;color:var(--brass);font-weight:400}
 .headline{
-  font-size:clamp(1.15rem,2.4vw,1.55rem);
-  font-weight:600;line-height:1.35;max-width:28ch;
-  margin-bottom:.7rem;
-  animation:enter-fade .65s .07s ease both;
+  font-size:clamp(1.18rem,2.5vw,1.62rem);
+  font-weight:600;line-height:1.35;max-width:26ch;
+  margin-bottom:.75rem;
+  animation:enter-fade .65s .1s ease both;
 }
 .supporting{
-  font-size:.95rem;color:rgba(231,240,236,.72);max-width:42ch;line-height:1.55;
-  margin-bottom:1.8rem;
-  animation:enter-fade .65s .12s ease both;
+  font-size:.95rem;color:rgba(231,240,236,.74);max-width:40ch;line-height:1.55;
+  margin-bottom:1.95rem;
+  animation:enter-fade .65s .15s ease both;
 }
 .cta-group{
   display:flex;flex-wrap:wrap;gap:12px;align-items:center;
-  animation:enter-fade .65s .18s ease both;
+  animation:enter-fade .65s .2s ease both;
+}
+.cta-path{
+  margin-top:.85rem;font-size:.78rem;line-height:1.45;
+  color:rgba(231,240,236,.5);max-width:36ch;
+  animation:enter-fade .65s .24s ease both;
 }
 /* CTA 輕觸 · 無彈跳 */
 .btn-primary{
@@ -111,9 +154,9 @@ a{color:inherit}
 .btn-ghost.on-light:hover{border-color:var(--ink-soft);background:rgba(11,28,24,.03)}
 .btn-ghost.on-light:active{background:rgba(11,28,24,.06)}
 .mock-banner{
-  margin-top:2.2rem;font-size:.78rem;letter-spacing:.04em;
+  margin-top:1.85rem;font-size:.78rem;letter-spacing:.04em;
   color:rgba(231,240,236,.45);
-  animation:enter-fade .65s .26s ease both;
+  animation:enter-fade .65s .3s ease both;
 }
 /* 屏切換 · 輕淡入（is-entering 由 show() 重觸發） */
 .screen.active.is-entering > .panel,
@@ -123,7 +166,8 @@ a{color:inherit}
 .pillar-panel.active{animation:enter-fade .32s ease both}
 .face-aside-note{
   position:absolute;right:clamp(16px,4vw,40px);bottom:clamp(16px,4vw,36px);
-  z-index:2;font-size:.72rem;color:rgba(231,240,236,.4);text-align:right;max-width:22ch;
+  z-index:2;font-size:.72rem;color:rgba(231,240,236,.38);text-align:right;max-width:22ch;
+  line-height:1.45;
 }
 
 /* —— shared shell chrome —— */
@@ -379,13 +423,20 @@ a{color:inherit}
 
 @media(max-width:640px){
   .face-aside-note{display:none}
+  .plane-mesh{opacity:.28}
+  .plane-orbit{right:-18%;bottom:8%;width:48vmin;height:48vmin}
+  .face-inner{padding:clamp(28px,8vw,48px) clamp(20px,6vw,28px);max-width:100%}
+  .brand{font-size:clamp(2.55rem,12vw,3.4rem);margin-bottom:1.25rem}
+  .headline{max-width:100%}
   .cta-group{flex-direction:column;align-items:stretch}
   .btn-primary,.btn-ghost{width:100%;text-align:center}
+  .cta-path{max-width:100%}
 }
 @media(prefers-reduced-motion:reduce){
   .dominant-visual-plane::before,
   .dominant-visual-plane::after,
-  .brand,.headline,.supporting,.cta-group,.mock-banner,
+  .plane-align,.plane-orbit,.plane-mesh,
+  .face-stage,.brand,.headline,.supporting,.cta-group,.cta-path,.mock-banner,
   .money-card,.result-block,.pillar-panel.active,
   .screen.active.is-entering > .panel,
   .screen.active.is-entering > .face-inner{animation:none!important}
@@ -396,10 +447,15 @@ a{color:inherit}
 </head>
 <body data-motion-layers="enter-fade,cta-touch,screen-in">
 
-<!-- ========== FIRST VIEWPORT ========== -->
+<!-- ========== FIRST VIEWPORT · 賣點一構圖 · 主 CTA→Register · ≠五步 wizard ========== -->
 <section id="screen-face" class="screen active is-entering" data-role="customer-first-viewport" data-motion-layer="enter-fade">
-  <div class="dominant-visual-plane" aria-hidden="true"></div>
+  <div class="dominant-visual-plane" aria-hidden="true">
+    <div class="plane-align"></div>
+    <div class="plane-mesh"></div>
+    <div class="plane-orbit"></div>
+  </div>
   <div class="face-inner">
+    <p class="face-stage">賣點 · 為何換 · 【mock】</p>
     <div class="brand">SmartPN <em>Atlas</em></div>
     <h1 class="headline">少摩擦交換，身分對得上，規則說得清</h1>
     <p class="supporting">本屏＝賣點情境 mock · SaaS 形已鎖 · 可跑實例尚未建</p>
@@ -407,9 +463,10 @@ a{color:inherit}
       <button type="button" class="btn-primary" data-go="register">註冊／進場</button>
       <button type="button" class="btn-ghost" data-go="boss">看老闆結果</button>
     </div>
+    <p class="cta-path">主路徑＝進場與註冊 · 不是五步填表開場 · 結果／錢語可另看</p>
     <p class="mock-banner">UI＝【mock】· SaaS＝none yet · Install=NO · ≠正式實例</p>
   </div>
-  <p class="face-aside-note">客戶面殼 · 與 Supplier Portal 分離入口</p>
+  <p class="face-aside-note">客戶面殼 · 與 Supplier Portal 分離入口<br>【規格缺】定稿 Brand 視覺資產</p>
 </section>
 
 <!-- ========== REGISTER · 步1 短進場 · 主鈕少 · 席次主張可見 · 禁 invent 價 ========== -->
